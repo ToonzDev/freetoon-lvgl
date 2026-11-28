@@ -21,6 +21,7 @@
  *
  * All static files live under PWA_ROOT (/mnt/data/pwa/). */
 #define _GNU_SOURCE      /* strcasestr */
+#include "notify_ext.h"
 #include "pwa_server.h"
 #include "boxtalk.h"
 #include "homeassistant.h"
@@ -2031,6 +2032,9 @@ static int path_is_public(const char * path) {
     /* heartbeat of the Toon that drives this Toon's boiler; the handler
      * only takes private addresses (and only the master when one is set) */
     if (!strcmp(path, "/api/v1/boiler/remote")) return 1;
+    /* notifications from outside (#102): the handler wants the token and a
+     * private address, not a login */
+    if (!strcmp(path, "/api/notify")) return 1;
     return 0;
 }
 
@@ -3000,6 +3004,43 @@ static int handle_boiler_remote_post(int fd, const char * body) {
     return send_json_response(fd, 200, "{\"ok\":true}");
 }
 
+/* POST /api/notify (#102): a large notification on the screen. Needs
+ * notifications switched on, a private (LAN) address and the token: header
+ * "X-FreeToon-Token: <t>", "Authorization: Bearer <t>" or "token" in the
+ * JSON. Body: see notify_ext.h. */
+static int token_eq(const char * a, const char * b) {       /* no early exit */
+    size_t la = strlen(a), lb = strlen(b);
+    unsigned d = (unsigned)(la ^ lb);
+    for (size_t i = 0; i < la && i < lb; i++) d |= (unsigned)(a[i] ^ b[i]);
+    return la > 0 && d == 0;
+}
+static int handle_notify_post(int fd, const char * req, const char * body) {
+    if (!settings.notify_enabled || !settings.notify_token[0])
+        return send_json_response(fd, 403, "{\"error\":\"notifications are off (Instellingen > Meldingen)\"}");
+    struct sockaddr_in peer;
+    socklen_t pl = sizeof peer;
+    if (getpeername(fd, (struct sockaddr *)&peer, &pl) != 0 || peer.sin_family != AF_INET)
+        return send_json_response(fd, 403, "{\"error\":\"ipv4 only\"}");
+    uint32_t a = ntohl(peer.sin_addr.s_addr);
+    if (!((a >> 24) == 10 || (a >> 20) == 0xac1 || (a >> 16) == 0xc0a8 || (a >> 24) == 127))
+        return send_json_response(fd, 403, "{\"error\":\"LAN only\"}");
+    char tok[100] = "";
+    if (!req_header(req, "X-FreeToon-Token", tok, sizeof tok)) {
+        char au[96];
+        if (req_header(req, "Authorization", au, sizeof au) && !strncasecmp(au, "Bearer ", 7))
+            snprintf(tok, sizeof tok, "%s", au + 7);
+        else
+            extract_str(body, "token", tok, sizeof tok);
+    }
+    if (!token_eq(tok, settings.notify_token))
+        return send_json_response(fd, 401, "{\"error\":\"bad or missing token\"}");
+    int rc = notify_ext_post_json(body, strlen(body), "HTTP");
+    if (rc == NOTIFY_ERR_BAD)  return send_json_response(fd, 400, "{\"error\":\"need title or text\"}");
+    if (rc == NOTIFY_ERR_RATE) return send_json_response(fd, 429, "{\"error\":\"too many (10 per minute)\"}");
+    if (rc != NOTIFY_OK)       return send_json_response(fd, 403, "{\"error\":\"notifications are off\"}");
+    return send_json_response(fd, 200, "{\"ok\":true}");
+}
+
 /* POST /api/v1/solar/source: only from the Toon itself (the app's daemon). */
 static int handle_solar_source_post(int fd, const char * body) {
     struct sockaddr_in peer;
@@ -3458,6 +3499,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/schema"))         return handle_schema_post(fd, req, body);
         if (!strcmp(path, "/api/v1/boiler/remote")) return handle_boiler_remote_post(fd, body);
         if (!strcmp(path, "/api/v1/solar/source")) return handle_solar_source_post(fd, body);
+        if (!strcmp(path, "/api/notify")) return handle_notify_post(fd, req, body);
         /* POST /api/v1/marketplace/apps/<id>/state */
         if (!strncmp(path, "/api/v1/marketplace/apps/", 25)) {
             const char * tail = path + 25;

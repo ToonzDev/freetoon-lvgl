@@ -1334,6 +1334,18 @@ int main(int argc, char ** argv) {
                 for (int ms = 1100; ms > 0; ms -= 20) { lv_timer_handler(); lv_tick_inc(20); }
                 tap_pressed = 0; pump(10);
             }
+            else if (!strncmp(argv[a], "smodal:", 7)) {    /* a settings modal (needs the settings screen open) */
+                extern void screen_settings_sim_modal(const char * which);
+                screen_settings_sim_modal(argv[a] + 7);
+                pump(20);
+            }
+            else if (!strncmp(argv[a], "notify:", 7)) {
+                /* a notification as /api/notify or MQTT would post it */
+                extern int notify_ext_post_json(const char *, size_t, const char *);
+                int rc = notify_ext_post_json(argv[a] + 7, strlen(argv[a] + 7), "Sim");
+                fprintf(stderr, "[sim] notify rc=%d\n", rc);
+                pump(5);
+            }
             else if (!strncmp(argv[a], "type:", 5)) {
                 /* text into the focused textarea + OK (READY), as the keyboard does */
                 lv_obj_t * ta = sim_find_focused_ta(lv_layer_top());

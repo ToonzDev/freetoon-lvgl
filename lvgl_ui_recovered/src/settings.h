@@ -474,6 +474,13 @@ typedef struct {
      * matches the physical meter. Set by typing the meter reading in
      * Instellingen; display only (hcb_rrd keeps the raw counter). m3. */
     double water_offset_m3;
+    /* Notifications from outside (#102, notify_ext.c): on/off, the token
+     * POST /api/notify needs, and quiet hours (from == to: none) in which
+     * only "urgent" wakes a dark screen. */
+    int  notify_enabled;
+    char notify_token[40];
+    int  notify_quiet_from;
+    int  notify_quiet_to;
 } settings_t;
 
 #define FORECAST_AUTO   0

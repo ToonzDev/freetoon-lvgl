@@ -7,6 +7,7 @@
  * bridge reads -- because settings.mqtt_* is the marketplace *subscriber*
  * config and is empty on stock installs.
  */
+#include "notify_ext.h"
 #include "ha_mqtt.h"
 #include "boxtalk.h"
 
@@ -33,6 +34,7 @@
 #define T_STATE     "freetoon/toon/state"
 #define T_CMD_SETP  "freetoon/toon/cmd/setpoint"
 #define T_CMD_PRES  "freetoon/toon/cmd/preset"
+#define T_NOTIFY    "freetoon/toon/notify"      /* notifications from outside (#102) */
 
 /* Shared device block (HA groups all entities under one "Toon" device). */
 #define HA_DEV "\"dev\":{\"ids\":[\"freetoon_toon\"],\"name\":\"Toon\"," \
@@ -257,6 +259,10 @@ static void publish_state(int fd) {
 /* ---- inbound commands --------------------------------------------------- */
 
 static void handle_cmd(const char * topic, const char * payload, int plen) {
+    if (strcmp(topic, T_NOTIFY) == 0) {              /* JSON, see notify_ext.h */
+        if (plen > 0) notify_ext_post_json(payload, (size_t)plen, "MQTT");
+        return;
+    }
     char v[32];
     int n = plen < (int)sizeof(v) - 1 ? plen : (int)sizeof(v) - 1;
     memcpy(v, payload, n); v[n] = 0;
@@ -313,6 +319,7 @@ static void run_once(void) {
     publish_discovery(fd);
     mq_sub(fd, 1, T_CMD_SETP);
     mq_sub(fd, 2, T_CMD_PRES);
+    mq_sub(fd, 3, T_NOTIFY);
     publish_state(fd);
 
     time_t next_pub  = time(NULL) + HA_PUBLISH_S;

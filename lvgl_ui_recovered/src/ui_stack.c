@@ -8,6 +8,7 @@
  * is polled from the main loop and, after settings.auto_dim_seconds of no
  * activity, pushes the dim screen and lowers the backlight.
  */
+#include "notify_ext.h"
 #include "screens.h"
 #include "settings.h"
 #include "backlight.h"
@@ -429,4 +430,5 @@ void ui_init(void) {
     ui_push(home);
     ui_mark_activity();
     apply_active_brightness();
+    notify_ext_init();          /* notifications from outside (#102) */
 }

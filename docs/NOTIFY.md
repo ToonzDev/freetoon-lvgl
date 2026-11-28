@@ -1,0 +1,122 @@
+# Meldingen van buiten (FreeToon)
+
+FreeToon kan grote meldingen op het scherm tonen die van buiten komen: van Home Assistant, Homey, Node-RED, een script of MQTT.
+
+Zet het aan via **Instellingen → Meldingen → "Meldingen van buiten toestaan"**. Daar staan ook je **sleutel** (token), de **stille uren** en een knop **Testmelding**.
+
+## Hoe het eruitziet
+
+Een melding vult het hele scherm: een gekleurde balk bovenaan, een icoon, een grote titel, de tekst, de afzender met de tijd, en een grote **OK**-knop. Elke melding komt ook in de **inbox** van de Toon.
+
+| priority | balk | gedrag |
+|---|---|---|
+| `info` | blauw | alleen als het scherm aan is; anders alleen in de inbox |
+| `normal` (standaard) | oranje | maakt het scherm wakker en sluit na `timeout` seconden (standaard 60). In de stille uren blijft een donker scherm donker. |
+| `urgent` | rood, knipperend | maakt het scherm altijd wakker, ook in de stille uren; blijft staan tot je op OK tikt |
+
+- **Meerdere meldingen** worden na elkaar getoond, met "+2 wachtend" rechtsboven. Een `urgent`-melding gaat voor.
+- **Zelfde `id`:** een melding met hetzelfde `id` vervangt de vorige.
+- **Limiet:** maximaal 10 meldingen per minuut.
+
+## De melding (JSON)
+
+```json
+{
+  "title": "Er staat iemand voor de deur",
+  "text": "Voordeur - de pakketbezorger",
+  "priority": "normal",
+  "icon": "door",
+  "timeout": 60,
+  "sender": "Home Assistant",
+  "id": "deurbel"
+}
+```
+
+- **Verplicht:** `title` of `text`. De rest mag weg.
+- **Regels:** `\n` in de tekst geeft een nieuwe regel.
+- **Iconen:**
+  - `bell` (standaard)
+  - `door`
+  - `warning`
+  - `water`
+  - `fire`
+  - `bin`
+  - `mail`
+  - `power`
+  - `ok`
+  - `none` (geen icoon)
+- **Weghalen:** `{"id":"deurbel","clear":true}` haalt de melding weer van het scherm.
+- **Tekens:** accenten worden omgezet naar letters die het scherm kent (é → e); emoji vallen weg.
+
+## Via HTTP
+
+```
+POST http://<ip-van-de-toon>:10081/api/notify
+X-FreeToon-Token: <sleutel>
+Content-Type: application/json
+
+{"title":"Wasmachine klaar","priority":"info","icon":"ok"}
+```
+
+- **Sleutel meesturen:** de sleutel mag ook als `Authorization: Bearer <sleutel>` of als `"token"` in de JSON.
+- **Alleen het eigen netwerk:** de Toon neemt alleen meldingen aan van adressen in je eigen netwerk (192.168.x.x, 10.x.x.x, 172.16–31.x.x).
+
+**curl:**
+```
+curl -X POST http://192.168.1.50:10081/api/notify \
+  -H "X-FreeToon-Token: 0123abcd..." \
+  -d '{"title":"Test","text":"Hallo vanaf de laptop"}'
+```
+
+**Antwoorden:**
+
+| code | betekenis |
+|---|---|
+| 200 | ok |
+| 400 | titel of tekst ontbreekt |
+| 401 | sleutel ontbreekt of is fout |
+| 403 | meldingen staan uit, of het adres is niet uit je eigen netwerk |
+| 429 | te veel meldingen in een minuut |
+
+**Home Assistant** (`configuration.yaml`):
+```yaml
+rest_command:
+  toon_melding:
+    url: "http://192.168.1.50:10081/api/notify"
+    method: POST
+    headers:
+      X-FreeToon-Token: !secret toon_token
+    content_type: "application/json"
+    payload: >-
+      {{ {"title": title, "text": text | default(""), "priority": priority | default("normal"),
+          "icon": icon | default("bell"), "sender": "Home Assistant"} | tojson }}
+```
+
+In een automatisering:
+```yaml
+action: rest_command.toon_melding
+data:
+  title: "Er staat iemand voor de deur"
+  text: "Voordeur"
+  icon: door
+```
+
+**Homey:** gebruik een HTTP-kaart in een flow (bijvoorbeeld uit de app "HTTP request flow cards"). Kies POST naar de URL hierboven, met de header `X-FreeToon-Token` en de JSON als body.
+
+## Via MQTT
+
+FreeToon gebruikt de broker uit `/mnt/data/mqtt.cfg`, dezelfde als de Home Assistant-koppeling over MQTT. Stuur de JSON naar het topic:
+
+```
+freetoon/toon/notify
+```
+
+Hier is geen sleutel nodig: de broker regelt de toegang. "Meldingen van buiten toestaan" moet wel aan staan.
+
+Home Assistant:
+```yaml
+action: mqtt.publish
+data:
+  topic: freetoon/toon/notify
+  payload: '{"title":"Waterlekkage!","text":"Meterkast","priority":"urgent","icon":"water"}'
+```

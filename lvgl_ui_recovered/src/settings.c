@@ -175,6 +175,8 @@ settings_t settings = {
     .ha_solar_total_entity = "",
     .tile_flows          = "auto",
     .rate_elec_kwh       = 0.30f,
+    .notify_quiet_from   = 23,
+    .notify_quiet_to     = 7,
     .rate_gas_m3         = 1.35f,
     .stats_show_euro     = 0,
     .dyn_elec            = 0,
@@ -248,6 +250,10 @@ void settings_load(void) {
         else if (strcmp(k, "dim_sleep_away_black") == 0) settings.dim_sleep_away_black = iv;
         else if (strcmp(k, "dim_home_black")       == 0) settings.dim_home_black = iv ? 1 : 0;
         else if (strcmp(k, "water_tile_mode")      == 0) settings.water_tile_mode = iv ? 1 : 0;
+        else if (strcmp(k, "notify_enabled")       == 0) settings.notify_enabled = iv ? 1 : 0;
+        else if (strcmp(k, "notify_quiet_from")    == 0) settings.notify_quiet_from = (iv >= 0 && iv <= 23) ? iv : 23;
+        else if (strcmp(k, "notify_quiet_to")      == 0) settings.notify_quiet_to = (iv >= 0 && iv <= 23) ? iv : 7;
+        else if (strcmp(k, "notify_token")         == 0) snprintf(settings.notify_token, sizeof settings.notify_token, "%s", v);
         else if (strcmp(k, "auto_brightness")   == 0) settings.auto_brightness   = iv;
         else if (strcmp(k, "touch_swap_xy")     == 0) settings.touch_swap_xy     = iv;
         else if (strcmp(k, "touch_invert_x")    == 0) settings.touch_invert_x    = iv;
@@ -1086,6 +1092,10 @@ static void settings_write_file(void) {
     fprintf(f, "dim_home_black=%d\n", settings.dim_home_black);
     fprintf(f, "water_tile_mode=%d\n", settings.water_tile_mode);
     fprintf(f, "water_offset_m3=%.4f\n", settings.water_offset_m3);
+    fprintf(f, "notify_enabled=%d\n", settings.notify_enabled);
+    fprintf(f, "notify_token=%s\n", settings.notify_token);
+    fprintf(f, "notify_quiet_from=%d\n", settings.notify_quiet_from);
+    fprintf(f, "notify_quiet_to=%d\n", settings.notify_quiet_to);
     fprintf(f, "auto_brightness=%d\n",   settings.auto_brightness);
     fprintf(f, "touch_swap_xy=%d\n",     settings.touch_swap_xy);
     fprintf(f, "touch_invert_x=%d\n",    settings.touch_invert_x);
