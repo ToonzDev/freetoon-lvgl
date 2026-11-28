@@ -966,3 +966,7 @@
 - **Telegram** (2026-11-28): /melding [info|normal|urgent] Titel + next lines = text (also /melding_urgent, /notify), approved chats only, sender "Telegram: <name>"; tested with a fake Bot API (scratchpad tg_fake) in `toonui-sim telegram`.
 - **Later**: action buttons with a callback / MQTT result, camera stills.
 - **Sim**: nav steps "notify:<json>" and "smodal:<name>" (needs the settings screen: tap 990,30 first).
+
+### 103. Release 1.0.24: notifications from outside, "Dit jaar", Weer nu, page 3, HA/Domoticz tiles, WiFi QR, x11vnc
+- **Status**: Prepared (2026-11-28) in release_v1.0.24/ (built from the "chore(release): 1.0.24" commit, BUILD_VERSION=1.0.24, helpers and libttysniff.so copied from 1.0.23 as their sources are unchanged, index.* from web/build.sh, x11vnc + x11vnc-toon1 from the TSC multitouch build). To publish: push, tag 1.0.24 on the release commit, publish non-prerelease with all files.
+- **Contents**: #102 notifications from outside (HTTP, MQTT, Telegram), #100 Statistieken "Dit jaar", #98 "Weer nu" tile, #99 round thermostat programme buttons, #101 water tile today / correction, page 3 + edit pencils, HA / Domoticz on Integratie tiles, WiFi QR tile, #95 /agenda web page, #97 screen off in Thuis, #96 x11vnc in the release, ventilation relay list, WiFi status line, long press is not a tap, folded app texts.
