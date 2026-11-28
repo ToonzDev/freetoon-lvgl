@@ -1108,6 +1108,7 @@ static void set_commands(void) {
         "{\"command\":\"prog_w\",\"description\":\"%s %s\"},"
         "{\"command\":\"auto_a\",\"description\":\"%s\"},"
         "{\"command\":\"auto_u\",\"description\":\"%s\"},"
+        "{\"command\":\"%s\",\"description\":\"%s\"},"
         "{\"command\":\"help\",\"description\":\"%s\"}]",
         tr("Toon gegevens", "Toon status"),
         tr("Energie verbruik", "Energy usage"),
@@ -1117,6 +1118,8 @@ static void set_commands(void) {
         tr("Programma", "Program"), tr("Weg", "Away"),
         tr("Auto programma aan", "Auto program on"),
         tr("Auto programma uit", "Auto program off"),
+        tr("melding", "notify"),
+        tr("Melding op het scherm: /melding tekst", "Notification on the screen: /notify text"),
         tr("Alle commando's, ook /therm_xx", "All commands, incl. /therm_xx"));
     const char * kv[] = { json, NULL };
     char resp[512];
