@@ -6273,10 +6273,23 @@ static const lv_img_dsc_t * get_scaled_icon(const lv_img_dsc_t * src) {
 
 #define SETT_TILE_W 232
 #define SETT_TILE_H 104
+#ifdef SIM
+/* Sim: the settings tiles by title, so "stile:<title>" can click one
+ * (manual screenshots). Reset when the settings screen is built again. */
+static struct { char title[40]; lv_obj_t * obj; } g_sim_tiles[64];
+static int g_sim_ntiles = 0;
+#endif
+
 static void make_tile(int x, int y, const lv_img_dsc_t * icon, const char * sym,
                       const char * title, const char * caption, lv_event_cb_t cb) {
     lv_obj_t * parent = scr_tiles_cont ? scr_tiles_cont : scr_root;
     lv_obj_t * tile = lv_btn_create(parent);
+#ifdef SIM
+    if (g_sim_ntiles < 64) {
+        snprintf(g_sim_tiles[g_sim_ntiles].title, sizeof g_sim_tiles[0].title, "%s", title);
+        g_sim_tiles[g_sim_ntiles++].obj = tile;
+    }
+#endif
     lv_obj_set_size(tile, SX(SETT_TILE_W), SY(SETT_TILE_H));
     lv_obj_set_pos(tile, x, y);
     lv_obj_set_style_bg_color(tile, lv_color_hex(THEME_CARD_BG), 0);
@@ -7077,6 +7090,9 @@ static void open_mqtt_modal(lv_event_t * e) {
 
 lv_obj_t * screen_settings_create(void) {
     if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
+#ifdef SIM
+    g_sim_ntiles = 0;               /* tiles of the screen built below */
+#endif
     if (scr_root) {
         lv_obj_del(scr_root);
         scr_root = NULL;
@@ -7225,5 +7241,15 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);
     else if (!strcmp(which, "integrations")) open_integrations_modal(NULL);
     else if (!strcmp(which, "notify"))  open_notify_modal(NULL);
+}
+/* Sim: click the settings tile with this title ("stile:<title>"). The
+ * latest tile with that title wins (the screen may have been rebuilt). */
+int screen_settings_sim_tile(const char * title) {
+    for (int i = g_sim_ntiles - 1; i >= 0; i--)
+        if (!strcasecmp(g_sim_tiles[i].title, title) && g_sim_tiles[i].obj && lv_obj_is_valid(g_sim_tiles[i].obj)) {
+            lv_event_send(g_sim_tiles[i].obj, LV_EVENT_CLICKED, NULL);
+            return 0;
+        }
+    return -1;
 }
 #endif

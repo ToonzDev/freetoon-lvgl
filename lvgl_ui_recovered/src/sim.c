@@ -1334,6 +1334,11 @@ int main(int argc, char ** argv) {
                 for (int ms = 1100; ms > 0; ms -= 20) { lv_timer_handler(); lv_tick_inc(20); }
                 tap_pressed = 0; pump(10);
             }
+            else if (!strncmp(argv[a], "stile:", 6)) {     /* click a settings tile by title (settings screen open) */
+                extern int screen_settings_sim_tile(const char * title);
+                if (screen_settings_sim_tile(argv[a] + 6) != 0) fprintf(stderr, "[sim] stile: no tile '%s'\n", argv[a] + 6);
+                pump(30);
+            }
             else if (!strncmp(argv[a], "smodal:", 7)) {    /* a settings modal (needs the settings screen open) */
                 extern void screen_settings_sim_modal(const char * which);
                 screen_settings_sim_modal(argv[a] + 7);

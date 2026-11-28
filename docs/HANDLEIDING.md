@@ -1,0 +1,637 @@
+# FreeToon: handleiding
+
+*Voor FreeToon 1.0.24 en nieuwer. Geldt voor de Toon 1 en de Toon 2.*
+
+FreeToon is een nieuwe, open schil voor de (geroote) Eneco/Quby **Toon** en **Toon 2**. Het vervangt alleen wat je op het scherm ziet. De techniek eronder blijft de originele software van de Toon: de thermostaatregeling, de aansturing van de ketel, de meteradapter, Z-Wave en WiFi. Je kunt daardoor altijd terug naar de originele Eneco-interface.
+
+Deze handleiding legt uit hoe je FreeToon bedient en instelt. De schermafdrukken komen van een Toon 2 (1024 x 600). Op een Toon 1 (800 x 480) ziet alles er hetzelfde uit, alleen kleiner:
+
+![Toon 1](handleiding/60-toon1-home.png)
+
+> De getallen op de schermafdrukken (verbruik, meterstanden, agenda) zijn voorbeeldgegevens.
+
+## Inhoud
+
+1. [Installeren, bijwerken en terug naar Eneco](#1-installeren-bijwerken-en-terug-naar-eneco)
+2. [Het beginscherm](#2-het-beginscherm)
+3. [De indeling aanpassen](#3-de-indeling-aanpassen)
+4. [Het dimscherm](#4-het-dimscherm)
+5. [Thermostaat, programma en ketel](#5-thermostaat-programma-en-ketel)
+6. [Weer](#6-weer)
+7. [Statistieken](#7-statistieken)
+8. [Apparaten: lampen, stekkers en zonwering](#8-apparaten-lampen-stekkers-en-zonwering)
+9. [Energie, water en zon koppelen](#9-energie-water-en-zon-koppelen)
+10. [Integratie-tegels en de Marketplace](#10-integratie-tegels-en-de-marketplace)
+11. [Meldingen en Telegram](#11-meldingen-en-telegram)
+12. [Agenda, afval, nieuws, familie en animaties](#12-agenda-afval-nieuws-familie-en-animaties)
+13. [Op afstand: browser, telefoon, tweede Toon en VNC](#13-op-afstand-browser-telefoon-tweede-toon-en-vnc)
+14. [Alle instellingen van A tot Z](#14-alle-instellingen-van-a-tot-z)
+15. [Problemen oplossen](#15-problemen-oplossen)
+
+---
+
+## 1. Installeren, bijwerken en terug naar Eneco
+
+### Wat heb je nodig
+
+- Een **geroote** Toon 1 of Toon 2 (met SSH-toegang). Een Toon met de ToonStore van de Toon Software Collective is geroot.
+- Een internetverbinding op de Toon, voor het downloaden en voor het weer.
+
+### Installeren
+
+**Via de ToonStore (makkelijkst).** Installeer de app **FreeToon** uit de ToonStore en start de installatie vanuit die app. De Toon haalt de nieuwste versie op en start daarna in FreeToon.
+
+**Via SSH.** Log in op de Toon (`root`) en voer uit:
+
+```
+curl -fsSL https://raw.githubusercontent.com/ToonzDev/freetoon-lvgl/main/scripts/toon-selfinstall.sh | sh
+```
+
+Het script doet het volgende:
+- het haalt de nieuwste release op en controleert de downloads;
+- het zet FreeToon en de hulpprogramma's in `/mnt/data/`;
+- het richt het opstarten in en start de interface.
+
+### Bijwerken
+
+- **Melding:** FreeToon kijkt één keer per dag of er een nieuwe versie is. Is die er, dan krijg je een melding met **Installeer nu**.
+- **Zelf kijken:** via **Instellingen → Update → Controleer**. In hetzelfde venster:
+  - **Auto-update 's nachts (~02:00):** installeert een nieuwe versie 's nachts vanzelf.
+  - **Beta / dev:** ook testversies aanbieden. Laat dit uit als je een stabiele Toon wilt.
+  - **Apps ook automatisch:** werkt ook de apps uit de Marketplace vanzelf bij.
+- **Tijdens de update** zie je de voortgang in stappen. Aan het eind herstart de interface: het scherm toont even het FreeToon-logo en daarna het beginscherm.
+
+![Update](handleiding/30-inst-update.png)
+
+### Terug naar de originele Eneco-interface
+
+- **Bootkiezer.** Bij het opstarten zie je 10 seconden de keuze tussen **freetoon-lvgl**, **Stock thema** (FreeToon in de stijl van de originele Toon) en **Stock qt-gui** (de originele Eneco-interface). Tik je niets aan, dan start FreeToon.
+- **Instellingen → UI-modus → Naar standaard qt-gui...** schakelt blijvend terug naar de Eneco-interface. In dat venster zet je de bootkiezer ook aan of uit.
+
+![Bootkiezer](handleiding/50-bootpicker.png)
+
+![UI-modus](handleiding/30-inst-ui-modus.png)
+
+---
+
+## 2. Het beginscherm
+
+![Beginscherm](handleiding/01-home.png)
+
+Standaard zie je:
+- **links:** de klok en de thermostaat;
+- **midden:** de agenda;
+- **rechts:** afval, energie, ventilatie, familie en water;
+- **onderaan:** de weersverwachting per 3 uur.
+
+### Wat gebeurt er als je tikt
+
+| Op het scherm | Tikken | Lang ingedrukt houden |
+|---|---|---|
+| **Thermostaat** | **+ / −** past de gewenste temperatuur aan; **Comfort / Thuis / Slapen / Weg** kiest een programma; tik op de temperatuur voor het [thermostaatscherm](#5-thermostaat-programma-en-ketel) | — |
+| **Energie** | [Statistieken](#7-statistieken) | Tegels toewijzen |
+| **Water** | Statistieken (water) | Tegels toewijzen |
+| **Afval** | Ophaaldata | — |
+| **Agenda** | Agenda met afspraken | — |
+| **Ventilatie** | Knoppen Laag / Hoog / Auto / Timer | Tegels toewijzen |
+| **Familie** | Kaart met waar iedereen is | Tegels toewijzen |
+| **Weersverwachting** | [Weerscherm](#6-weer) met radar | — |
+| **Bliksem-knop** (rechtsboven) | [Apparaten](#8-apparaten-lampen-stekkers-en-zonwering). De knop verschijnt zodra er een koppeling met lampen of stekkers is, behalve als je al een Verlichting-tegel hebt. | — |
+| **Envelop met een getal** (rechtsboven) | De inbox: berichten van de Toon, van FreeToon en [meldingen](#11-meldingen-en-telegram) | — |
+| **Tandwiel** (rechtsboven) | [Instellingen](#14-alle-instellingen-van-a-tot-z) | Scherm direct dimmen |
+
+**Vegen:**
+- **naar links:** naar pagina 2 (en pagina 3, als je die hebt);
+- **naar rechts:** op de eerste pagina opent dit Apparaten.
+
+De stipjes rechtsonder laten zien op welke pagina je bent.
+
+### Pagina 2 en 3
+
+Pagina 2 (en een optionele pagina 3) bevat **Integratie-tegels**. Dat zijn tegels die je zelf koppelt aan een app uit de Marketplace, een apparaat uit Home Assistant of Domoticz, of de WiFi-QR-code. Een lege tegel toont **"Tik om te koppelen"**.
+
+Met het **potlood** rechtsboven open je de [indeling](#3-de-indeling-aanpassen) van die pagina.
+
+![Pagina 2](handleiding/02-home-pagina2.png)
+
+### Licht thema en Stock thema
+
+- **Licht thema:** **Instellingen → Scherm → Licht thema** maakt alle schermen licht.
+- **Stock thema:** **Thema startscherm** geeft het beginscherm de look van de originele Toon. Je kiest het ook in de bootkiezer.
+
+![Licht thema](handleiding/01b-home-licht.png)
+
+![Stock thema](handleiding/01c-home-stockthema.png)
+
+---
+
+## 3. De indeling aanpassen
+
+Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is een raster; elke tegel is een blok dat je verplaatst en van grootte verandert.
+
+![Indeling](handleiding/13-indeling.png)
+
+- **Een tegel selecteren:** tik erop. Sleep hem daarna naar een andere plek.
+- **Knoppen onderaan:**
+  - **W− / W+ / H− / H+:** smaller, breder, lager of hoger.
+  - **+ Tegel:** kies eerst een grootte (Klein 3x2, Half 6x2, Groot 6x4, Breed 12x2), dan het type. Is er geen ruimte, dan schuiven de andere tegels op.
+  - **Verberg** en **Verwijder:** een tegel tijdelijk of definitief weghalen.
+  - **Pagina:** wisselt tussen pagina 1, 2 en 3.
+  - **Indelingen:** bewaar verschillende indelingen onder een naam en wissel ertussen.
+- **Opslaan** zet de nieuwe indeling op het beginscherm.
+
+**Tegeltypes:**
+
+| Type | Wat het toont |
+|---|---|
+| Klok / Datum | Klok en datum |
+| Thermostaat | Temperatuur, programma-knoppen, + en − |
+| Thermostaat (rond) | Een draaiknop met de gewenste temperatuur. Maak de tegel hoger dan hij breed is, dan komen Comfort / Thuis / Slapen / Weg eronder. |
+| Weer | Verwachting per 3 uur of per dag |
+| Weer nu | Buitentemperatuur met weericoon, in de grootte van de klok |
+| Neerslag | Buienradar-grafiek voor de komende uren |
+| Nieuws (ticker) / Nieuws (overzicht) | Lopende nieuwskoppen of een lijst met koppen |
+| Agenda | De eerstvolgende afspraken |
+| Energie, Water, Ventilatie, Familie, Afval | Zoals op het standaard beginscherm |
+| Verlichting | Tot 8 lampen met aan/uit (en schuifjes waar ze passen) |
+| Slimme stekker | Een Z-Wave- of HomeWizard-stekker aan/uit met vermogen |
+| Binnenklimaat | Luchtvochtigheid, CO2 en TVOC (alleen Toon 2) |
+| Klok Studio | Een analoge klok met een wijzerplaat naar keuze |
+| Homey flows | Knoppen die een Homey-flow starten |
+| WiFi QR | QR-code waarmee bezoek op je (gast)WiFi komt |
+| Sonos | Bediening van een Sonos-speler (app uit de Marketplace) |
+| Integratie | Een vrij te koppelen tegel, zie [hoofdstuk 10](#10-integratie-tegels-en-de-marketplace) |
+
+**Tegels rechts op het standaard beginscherm.** Wat de vier tegels rechts tonen (Energie, Familie, Ventilatie, Water), kies je ook via **Instellingen → Tegels**, of door een van die tegels lang ingedrukt te houden.
+
+---
+
+## 4. Het dimscherm
+
+Na een tijdje zonder aanraking dimt de Toon. Je ziet dan een rustig scherm met grote cijfers. Tik op het scherm om terug te gaan.
+
+![Dimscherm](handleiding/03-dimscherm.png)
+
+### Je eigen dimscherm
+
+Met **Instellingen → Dim indeling** stel je het dimscherm net als het beginscherm in met blokken. Je zet het zo aan. De blokken zijn:
+- Klok, Datum, Klok Studio
+- Thermostaat, Thermostaat (rond), Ketel
+- Weer nu, Weer strip, Neerslag
+- Afval, Familie, Ventilatie, Agenda
+- Stroom, Gas, Stroom dag, Zon
+- Binnenklimaat, Integratie
+
+![Dim indeling](handleiding/14-dim-indeling.png)
+
+![Eigen dimscherm](handleiding/04-dimscherm-grid.png)
+
+### Instellingen voor het dimscherm (Instellingen → Scherm)
+
+- **Automatisch dimmen bij inactiviteit** en de **wachttijd**.
+- **Helderheid actief** en **Helderheid gedimd**, en **Auto-helderheid** met de lichtsensor (Toon 2).
+- **Scherm uit:**
+  - **Scherm uit bij Slapen en Weg:** het scherm gaat helemaal uit in plaats van te dimmen.
+  - **Scherm uit bij Thuis:** hetzelfde in het programma Thuis.
+- **Weergave:**
+  - **Dunne letters op dimscherm:** een dunnere letter voor de klok en de temperatuur.
+  - **Ook nachttemperatuur in voorspelling op dimscherm**, bijvoorbeeld "22°/12°".
+  - **Verbruiksbalken op dimscherm**: drie balken voor stroom nu, gas en stroom vandaag, met de opties ernaast.
+- Weer en afval op het dimscherm zet je aan bij **Weer** en **Afval**.
+
+![Scherm](handleiding/30-inst-scherm.png)
+
+Verder naar beneden in hetzelfde venster:
+- **Klok Studio:** wijzerplaten voor de Klok Studio-tegel.
+- **Auto-helderheid.**
+- **De verbruiksbalken.**
+- **Thema startscherm** en **Licht thema.**
+- **VNC.**
+
+![Scherm, onderste deel](handleiding/32-inst-scherm-onder.png)
+
+---
+
+## 5. Thermostaat, programma en ketel
+
+### Het thermostaatscherm
+
+Tik op de temperatuur op het beginscherm.
+
+![Thermostaat](handleiding/05-thermostaat.png)
+
+Hier zie je:
+- de kamertemperatuur en de gewenste temperatuur;
+- **Programma** (het weekschema loopt) of **Handmatig**;
+- de programma-knoppen;
+- de ketelstatus;
+- luchtvochtigheid en CO2 (Toon 2), de waterstand van je watermeter en de aanvoer- en retourtemperatuur van de CV.
+
+### Programma (weekschema)
+
+Via **Programma** rechtsboven of **Instellingen → Programma**. Per dag zie je de blokken Comfort / Thuis / Slapen / Weg.
+- **Wijzig:** een schakelpunt aanpassen.
+- **+ Schakelpunt:** een schakelpunt toevoegen.
+- **Voorverwarmen** (rechtsboven): de Toon begint op tijd met stoken, zodat het bij het begin van een blok al warm is. De Toon leert zelf hoe snel je huis opwarmt.
+
+![Programma](handleiding/06-programma.png)
+
+### Voorkeurstemperaturen
+
+**Instellingen → Voorkeuren**: de temperatuur voor Comfort, Thuis, Slapen en Weg.
+
+![Voorkeuren](handleiding/30-inst-voorkeuren.png)
+
+### Verwarming
+
+**Instellingen → Verwarming:**
+- **Correctie binnentemperatuur:** wijkt de Toon af van een losse thermometer, dan corrigeer je dat hier. Het is dezelfde instelling als in de Eneco-interface.
+- **Voorverwarmen** aan of uit.
+- **Ketelregeling:** OpenTherm of Aan/Uit. Dit schrijft direct naar de ketel; je krijgt eerst een bevestigingsvraag.
+
+![Verwarming](handleiding/30-inst-verwarming.png)
+
+### OT Bridge (gevorderd)
+
+**Instellingen → OT Bridge** kiest hoe de Toon met de ketel praat:
+- **Direct:** de normale situatie.
+- **Via OTGW:** alleen als je een OpenTherm Gateway hebt.
+
+De testknoppen controleren de OTGW en de keteladapter.
+
+### Ketel via een andere Toon
+
+Heb je twee Toons en hangt de ketel aan de Toon in een andere ruimte? Dan bepaalt deze Toon wanneer er gestookt wordt. Vul in **Instellingen → Ketel via Toon** het IP-adres van de ketel-Toon in, met het aan- en uit-setpoint.
+
+![Ketel via Toon](handleiding/30-inst-ketel-via-toon.png)
+
+---
+
+## 6. Weer
+
+Tik op de weersverwachting op het beginscherm. Je ziet de Buienradar-kaart (Radar, 3 uur, 24 uur) en de verwachting per 3 uur. **14 dagen** toont een grafiek voor de komende twee weken; tik op een dag voor de details.
+
+![Weer](handleiding/08-weer.png)
+
+**Instellingen → Weer:**
+- **Plaats:** FreeToon zoekt zelf de Buienradar-id op. Je kunt de id ook zelf invullen, of breedte- en lengtegraad.
+- **Weer tonen op dimscherm.**
+- **5-daagse verwachting** in plaats van per 3 uur.
+- **Gevoelstemperatuur tonen.**
+
+![Weer instellen](handleiding/30-inst-weer.png)
+
+---
+
+## 7. Statistieken
+
+Tik op de Energie- of Water-tegel, of kies **Instellingen → Energie**.
+
+![Statistieken nu](handleiding/09-statistieken-nu.png)
+
+**Tabbladen:**
+- **Bovenaan:** Elektriciteit, Zon, Gas, Water, CV bar en Stekkers (als je slimme stekkers hebt).
+- **Periodes:**
+  - **Nu:** het laatste uur per 5 minuten.
+  - **Uren, Dagen, Weken, Maanden, Jaren.**
+  - **Dit jaar:** zie hieronder.
+
+**Gebruik:**
+- **Pijltjes:** ga terug in de tijd.
+- **Op een staaf tikken:** toont de precieze waarde.
+- **Teruglevering:** bij Elektriciteit zie je die als groene staven onder de nullijn.
+- **Euro:** rekent om naar geld. Tik op de tarieven om ze aan te passen.
+  - **Dynamisch contract:** zet in hetzelfde venster **Dynamisch stroom- of gascontract** aan. Dan rekent FreeToon met de echte uurprijzen.
+- **Meterstanden:** toont de huidige standen van je meters.
+
+![Maanden](handleiding/10-statistieken-maanden.png)
+
+### Dit jaar
+
+**Dit jaar** zet januari tot en met december van dit jaar naast hetzelfde maand van vorig jaar:
+- **Grijze staven:** vorig jaar.
+- **Gekleurde staven:** dit jaar.
+- **Doorzichtige staven:** de **verwachting** voor de maanden die nog komen. Dat is vorig jaar maal je trend dit jaar: verbruik je tot nu toe 5% meer, dan rekent hij voor december 5% meer dan vorig december.
+- **De lopende maand:** heeft een doorzichtig verlengstuk tot het verwachte maandtotaal.
+- **Links:** het totaal tot nu toe, dezelfde periode vorig jaar (met het verschil) en de verwachting voor het hele jaar.
+- **Pijltje naar links:** eerdere jaren, bijvoorbeeld 2025 tegenover 2024.
+
+![Dit jaar](handleiding/11-statistieken-ditjaar.png)
+
+![Dit jaar met waarde](handleiding/12-statistieken-tip.png)
+
+---
+
+## 8. Apparaten: lampen, stekkers en zonwering
+
+De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent **Apparaten**: alle lampen, stekkers en zonwering uit al je koppelingen in één lijst, per ruimte.
+
+![Apparaten](handleiding/15-apparaten.png)
+
+**Waar de apparaten vandaan komen:**
+
+| Bron | Instellen via |
+|---|---|
+| Home Assistant | Instellingen → Home Assistant (host + Long-Lived Access Token), daarna **Apparaten beheren...** |
+| Homey | Instellingen → Homey (IP-adres + API-sleutel) |
+| Domoticz | Instellingen → Domoticz (host, eventueel gebruiker) |
+| Philips Hue | Instellingen → Philips Hue: IP van de bridge, dan **Koppelen met Bridge** en de knop op de bridge indrukken |
+| Z-Wave (ingebouwd in de Toon) | Instellingen → Z-Wave: apparaten toevoegen, verwijderen en hernoemen |
+| HomeWizard-stekkers | Instellingen → Integraties → HomeWizard stekker 1-4 (IP en naam) |
+
+**Schakelschema.** Bovenin Apparaten staat **Schakelschema**. Daarmee zet je lampen en stekkers op vaste tijden aan of uit, desgewenst met **Willekeurig ±20 min** (handig als je op vakantie bent). Je kunt dit ook in de browser instellen: `http://<toon>:10081/schema`.
+
+**Verlichting-tegel.** Houd de tegel lang ingedrukt om te kiezen welke lampen erop staan.
+
+![Home Assistant](handleiding/30-inst-home-assistant.png)
+
+---
+
+## 9. Energie, water en zon koppelen
+
+Alles hieronder staat in **Instellingen → Integraties**.
+
+![Integraties](handleiding/30-inst-integraties.png)
+
+### Energiebron
+
+Waar komt je stroom- en gasverbruik vandaan?
+- **Toon meteradapter:** de standaard Eneco-meteradapter op de slimme meter.
+- **HomeWizard P1:** vul het IP in en zet de schakelaar aan.
+- **Zuidwijk / ESPHome P1:** een eigen P1-lezer.
+- **Home Assistant:** de sensoren die je in Home Assistant kiest.
+
+Zet in de HomeWizard Energy-app per apparaat **Lokale API** aan, en geef het apparaat een vast IP-adres in je router.
+
+**Energiegeschiedenis → Controleren / herstellen** repareert de geschiedenis als die na een meterwissel niet klopt.
+
+### Water
+
+- **Watermeter (HomeWizard)** of de **ToonWater-sensor**.
+- **Watertegel: verbruik vandaag** toont de liters van vandaag in plaats van de meterstand.
+- **Meterstand water (m3):** typ in wat je fysieke meter aangeeft. FreeToon onthoudt het verschil, zodat de stand op de Toon gelijk loopt met je meter.
+
+![Water](handleiding/31-inst-integraties-water.png)
+
+### Zon
+
+- **HomeWizard kWh-meter (zon)**, en een tweede voor een tweede omvormer.
+- **Een omvormer direct uitlezen:** installeer de app **Omvormers** uit de Marketplace. Die ondersteunt onder meer:
+  - Enphase, SolarEdge (ook de cloud), Solis en Growatt;
+  - Huawei, Hoymiles, Fronius, SMA, Kostal, SAJ, Zeversolar, OpenDTU en SolaX;
+  - PVOutput en Domoticz;
+  - Modbus en SunSpec.
+
+  Instellen doe je in de browser: `http://<toon>:10081/solar`.
+- **Statistieken:** de opbrengst komt in de statistieken onder **Zon**.
+
+### Ventilatie
+
+- **Itho-ventilatie:** NRG-Itho-WiFi.
+- **Ventilatie via Homey (Shelly):** een ventilatiebox die je met twee relais schakelt, bijvoorbeeld met een Shelly Plus 2PM. Via **Instellen** kies je welke relais Laag en Hoog geven.
+
+### Overig
+
+- **Home Assistant (gordijnen, Life360):** de gordijnenbalk en de familie-tegel.
+- **Videostream / Camera knop:** voor een deurbel of camera; instellen bij Home Assistant → Deurbel.
+- **Offline tegels volledig verbergen:** tegels zonder gegevens verdwijnen in plaats van "--" te tonen.
+
+---
+
+## 10. Integratie-tegels en de Marketplace
+
+### Marketplace
+
+**Instellingen → Marketplace** toont apps die je met één tik installeert. Voorbeelden:
+- Temperatuur Logger, Crypto Tracker, AEX & Aandelen;
+- Sonos, Domoticz, Teletekst, Verkeer;
+- Omvormers.
+
+Zijn er updates voor je apps, dan staat dat onder de Marketplace-tegel ("1 app-update(s) beschikbaar").
+
+![Marketplace](handleiding/30-inst-marketplace.png)
+
+### Een Integratie-tegel koppelen
+
+Tik op een lege Integratie-tegel, of houd een tegel lang ingedrukt. Dan kies je wat de tegel toont:
+- **een geïnstalleerde app** (bijvoorbeeld Teletekst of Crypto);
+- **Home Assistant:** kies een entiteit. Een lamp of schakelaar zet je dan met een tik aan of uit; een sensor toont de waarde.
+- **Domoticz:** kies een apparaat (zelfde werking);
+- **WiFi QR-code:** zie hieronder;
+- **Ingebouwd:** Energie, Water, Ventilatie, Familie of Agenda.
+
+Met **Auto-wisselen** laat je één tegel rouleren langs meerdere integraties (instelbaar interval).
+
+![Tegels toewijzen](handleiding/30-inst-tegels.png)
+
+### WiFi QR-code voor bezoek
+
+De WiFi QR-tegel (of een Integratie-tegel met WiFi QR) toont een QR-code. Daarmee komt je bezoek met de camera van de telefoon op je WiFi.
+- **Tik op de tegel:** de QR-code verschijnt groot op het scherm. Het **wachtwoord staat er nooit bij**.
+- **Netwerk kiezen:** tik in **Instellingen → WiFi** op **Gast-QR**, of houd de tegel lang ingedrukt (met pincode als die aan staat).
+  - **Netwerk van de Toon zelf:** het netwerk waar de Toon op zit.
+  - **Een gastnetwerk:** kies het uit de scanlijst en vul het wachtwoord in. Je ziet het daarna alleen als sterretjes.
+
+![WiFi QR instellen](handleiding/42-wifi-qr.png)
+
+---
+
+## 11. Meldingen en Telegram
+
+### Grote meldingen van buiten
+
+Home Assistant, Homey, Node-RED, een script, MQTT of Telegram kunnen een grote melding op het scherm zetten. Bijvoorbeeld als de deurbel gaat, de wasmachine klaar is of er water lekt.
+
+![Melding](handleiding/40-melding-normaal.png)
+
+![Dringende melding](handleiding/41-melding-urgent.png)
+
+**Prioriteiten:**
+- **info** (blauw): alleen als het scherm aan is.
+- **normal** (oranje): maakt het scherm wakker en sluit na een minuut.
+- **urgent** (rood): maakt het scherm altijd wakker en blijft staan tot je op **OK** tikt.
+
+**Stille uren:** in de stille uren (standaard 23:00–07:00) laat een normale melding een donker scherm met rust.
+
+**Inbox:** elke melding komt ook in de inbox.
+
+**Aanzetten:** in **Instellingen → Meldingen**. Daar staan ook je **sleutel**, de **stille uren** en de knop **Testmelding**.
+
+![Meldingen](handleiding/30-inst-meldingen.png)
+
+Voorbeelden voor Home Assistant, Homey, MQTT en curl staan in [NOTIFY.md](NOTIFY.md). Het kortst:
+
+```
+POST http://<toon>:10081/api/notify
+X-FreeToon-Token: <sleutel>
+{"title":"Er staat iemand voor de deur","priority":"normal","icon":"door"}
+```
+
+### Telegram-bot
+
+Met **Instellingen → Telegram** bedien je de Toon via Telegram:
+
+1. Maak een bot via **@BotFather** in Telegram en vul het bot-token in.
+2. Stuur `/start` naar je bot. Keur de chat daarna goed op de Toon.
+
+**Commando's:**
+
+| Commando | Wat het doet |
+|---|---|
+| `/info` | Temperatuur, programma, ketel |
+| `/energie` | Verbruik nu en vandaag |
+| `/prog_c` `/prog_t` `/prog_s` `/prog_w` | Programma Comfort / Thuis / Slapen / Weg |
+| `/auto_a` / `/auto_u` | Weekprogramma aan / uit |
+| `/therm_195` | Gewenste temperatuur 19,5 °C (`/therm_20` = 20 °C) |
+| `/melding Pizza is er!` | Grote melding op het scherm. De eerste regel is de titel. `/melding_urgent ...` voor dringend. |
+
+**Meldingen naar Telegram:** de bot stuurt zelf een bericht bij een ketelstoring, een lage waterdruk (onder 0,8 bar) of als de thermostaat niet bereikbaar is. Per chat zet je dat aan of uit.
+
+![Telegram](handleiding/30-inst-telegram.png)
+
+---
+
+## 12. Agenda, afval, nieuws, familie en animaties
+
+### Agenda
+
+**Instellingen → Agenda:**
+- **Bronnen:** een Home Assistant-agenda en/of iCal-links (.ics), bijvoorbeeld van Google Agenda of Outlook.
+- **Toon import** neemt de agenda-links over uit de agenda-app van de ToonStore, als je die eerder gebruikte.
+- **Meldingen** geeft een herinnering een aantal minuten voor een afspraak.
+
+Lange iCal-links plak je makkelijker in de browser: `http://<toon>:10081/agenda`.
+
+![Agenda](handleiding/30-inst-agenda.png)
+
+### Afval
+
+**Instellingen → Afval:**
+- **Afvalverwerker:** kies je afvalverwerker en vul postcode en huisnummer in, of gebruik een eigen iCal-link.
+- **Dimscherm:** **Afval-waarschuwingsvenster** en **-tijd** bepalen vanaf wanneer de bak op het dimscherm staat, bijvoorbeeld vanaf 3 dagen vooraf om 18:00.
+
+![Afval](handleiding/30-inst-afval.png)
+
+### Nieuws
+
+**Instellingen → Nieuwslezer:**
+- **Ticker:** de nieuwsticker op het beginscherm, met je eigen RSS-feeds en de snelheid.
+- **Lijst:** tik op de ticker voor de koppen. Bij elk artikel staat een QR-code, zodat je het op je telefoon leest.
+
+![Nieuwslezer](handleiding/30-inst-nieuwslezer.png)
+
+### Familie
+
+**Waar iedereen is:** via **Instellingen → Home Assistant → Trackers**. Daar kies je maximaal drie personen of trackers uit Home Assistant (bijvoorbeeld Life360).
+
+### Animaties
+
+**Instellingen → Animaties:**
+- **Automatisch:** verjaardagen uit de agenda en seizoenseffecten (Sinterklaas, vuurwerk, sneeuw).
+- **Handmatig:** ballonnen, confetti, hartjes en meer, tot het eind van de dag.
+
+![Animaties](handleiding/30-inst-animaties.png)
+
+---
+
+## 13. Op afstand: browser, telefoon, tweede Toon en VNC
+
+### In de browser of op je telefoon
+
+Open `http://<ip-van-de-toon>:10081/` op je telefoon, tablet of pc. Je krijgt dezelfde FreeToon-interface als op de Toon. Op een telefoon kun je hem **aan je beginscherm toevoegen**.
+
+**Instellingen → Webtoegang:**
+- het adres;
+- **Login vereist:** een gebruikersnaam en wachtwoord voor de browser;
+- **Wachtwoord resetten**.
+
+![Webtoegang](handleiding/30-inst-webtoegang.png)
+
+Extra pagina's in de browser:
+
+| Adres | Wat |
+|---|---|
+| `/agenda` | iCal-links plakken |
+| `/homey` | Homey instellen |
+| `/solar` | De app Omvormers instellen |
+| `/schema` | Schakelschema voor lampen en stekkers |
+| `/logs` | Logbestanden bekijken |
+| `/diag` | Diagnoserapport (handig bij een vraag op het forum) |
+
+### Een tweede Toon (clientmodus)
+
+**Instellingen → Clientmodus** maakt van een tweede Toon een kopie van de eerste (de master):
+- **Weergave:** hij toont de thermostaat, ketel, energie en lampen van de master.
+- **Bediening:** gaat naar de master.
+
+Vul het IP van de master in. Heeft de master een login voor Webtoegang, vul dan ook die gebruiker en dat wachtwoord in.
+
+![Clientmodus](handleiding/30-inst-clientmodus.png)
+
+### VNC
+
+Met **Instellingen → Scherm → VNC schermovername** zie en bedien je het scherm van de Toon vanaf je pc. Gebruik een VNC-programma op poort 5900.
+
+---
+
+## 14. Alle instellingen van A tot Z
+
+Het tandwiel rechtsboven opent **Instellingen**.
+
+![Instellingen](handleiding/20-instellingen.png)
+
+![Instellingen onder](handleiding/20b-instellingen-onder.png)
+
+| Tegel | Wat je er instelt | Zie |
+|---|---|---|
+| **Adapters** | Status en test van de meteradapter en de keteladapter. **Beheren** voor meters toevoegen en verwijderen (ook een analoge zonnemeter). | [schermafdruk](handleiding/30-inst-adapters.png) |
+| **Afval** | Afvalverwerker, waarschuwing op het dimscherm | [12](#afval) |
+| **Agenda** | iCal-links, Home Assistant-agenda, herinneringen | [12](#agenda) |
+| **Animaties** | Feestelijke effecten | [12](#animaties) |
+| **Auto-wisselen** | Een tegel laten rouleren langs integraties | [schermafdruk](handleiding/30-inst-auto-wisselen.png) |
+| **Clientmodus** | Deze Toon als kopie van een andere Toon | [13](#een-tweede-toon-clientmodus) |
+| **Dim indeling** | Je eigen dimscherm | [4](#4-het-dimscherm) |
+| **Domoticz** | Host en gebruiker, **Licht/zonwering** | [schermafdruk](handleiding/30-inst-domoticz.png) |
+| **Energie** | Opent de statistieken | [7](#7-statistieken) |
+| **Home Assistant** | Host, token, apparaten, energie-sensoren, deurbel/camera, trackers, agenda | [8](#8-apparaten-lampen-stekkers-en-zonwering) |
+| **Homey** | IP-adres en API-sleutel (maak die in de Homey-webapp: Instellingen > API-sleutels) | [schermafdruk](handleiding/30-inst-homey.png) |
+| **Indeling** | Het beginscherm indelen | [3](#3-de-indeling-aanpassen) |
+| **Integraties** | Energiebron, water, zon, ventilatie, stekkers | [9](#9-energie-water-en-zon-koppelen) |
+| **Ketel via Toon** | De ketel hangt aan een andere Toon | [5](#ketel-via-een-andere-toon) |
+| **Marketplace** | Apps installeren en bijwerken | [10](#marketplace) |
+| **Meldingen** | Meldingen van buiten, stille uren, sleutel | [11](#11-meldingen-en-telegram) |
+| **MQTT** | Broker, gebruiker, **Topics ontdekken**. Met een broker ingesteld verschijnt de Toon ook vanzelf in Home Assistant (MQTT-discovery): als thermostaat die je kunt bedienen, met ketel- en luchtsensoren. | [schermafdruk](handleiding/30-inst-mqtt.png) |
+| **Nieuwslezer** | Nieuwsticker en RSS-feeds | [12](#nieuws) |
+| **OT Bridge** | Direct of via een OpenTherm Gateway | [schermafdruk](handleiding/30-inst-ot-bridge.png) |
+| **Philips Hue** | Bridge koppelen, lampen bekijken | [schermafdruk](handleiding/30-inst-philips-hue.png) |
+| **Pincode** | Een pincode van 4-6 cijfers voor instellingen, voorkeurstemperaturen, + en − en het programma | [schermafdruk](handleiding/30-inst-pincode.png) |
+| **Programma** | Weekschema | [5](#programma-weekschema) |
+| **Scherm** | Dimmen, helderheid, scherm uit, thema's, Klok Studio, VNC | [4](#4-het-dimscherm) |
+| **Schoonmaken** | Het scherm 30 seconden op slot om het schoon te vegen | [schermafdruk](handleiding/30-inst-schoonmaken.png) |
+| **Tegels** | Wat de vier tegels rechts op het beginscherm tonen | [10](#een-integratie-tegel-koppelen) |
+| **Telegram** | Bot, chats, meldingen | [11](#telegram-bot) |
+| **Temperatuurlog** | Grafiek van kamer, gewenste temperatuur en buiten (24 uur) | [schermafdruk](handleiding/30-inst-temperatuurlog.png) |
+| **UI herstarten** | De interface herstarten, of de hele Toon | [schermafdruk](handleiding/30-inst-ui-herstarten.png) |
+| **UI-modus** | FreeToon of de Eneco-interface, bootkiezer | [1](#terug-naar-de-originele-eneco-interface) |
+| **Update** | Versie, bijwerken, automatisch bijwerken | [1](#bijwerken) |
+| **Verwarming** | Temperatuurcorrectie, voorverwarmen, keteltype | [5](#verwarming) |
+| **Voorkeuren** | Temperatuur per programma | [5](#voorkeurstemperaturen) |
+| **Webtoegang** | Bediening via de browser, login | [13](#in-de-browser-of-op-je-telefoon) |
+| **Weer** | Plaats, weer op het dimscherm | [6](#6-weer) |
+| **WiFi** | Netwerken zoeken en verbinden, Gast-QR | [schermafdruk](handleiding/30-inst-wifi.png) |
+| **Z-Wave** | De ingebouwde Z-Wave: apparaten toevoegen, verwijderen, hernoemen | [schermafdruk](handleiding/30-inst-z-wave.png) |
+
+---
+
+## 15. Problemen oplossen
+
+| Probleem | Wat te doen |
+|---|---|
+| Het scherm reageert niet meer | **Instellingen → UI herstarten**, of houd de Toon even zonder stroom |
+| FreeToon start niet | Na drie mislukte starts schakelt de Toon zelf terug naar de Eneco-interface. Je kunt ook in de bootkiezer **Stock qt-gui** kiezen. |
+| Er staat "--" op een tegel | De bron geeft geen gegevens. Controleer het IP-adres en, bij HomeWizard, of de **Lokale API** aan staat. Zie de log via `http://<toon>:10081/logs`. |
+| Een vraag op het forum | Stuur het diagnoserapport mee: `http://<toon>:10081/diag` (er staan geen wachtwoorden in) |
+| Problemen met de ketel | Op de pagina `/logs` kun je een **ketel-log** starten. Die legt een minuut de communicatie met de ketel vast. |
+| Je wilt terug naar Eneco | **Instellingen → UI-modus → Naar standaard qt-gui...** |
+
+Vragen, fouten en wensen zijn welkom op het forum of op GitHub: <https://github.com/ToonzDev/freetoon-lvgl>.

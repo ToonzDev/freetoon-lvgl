@@ -13,6 +13,8 @@ of side processes brings the hardware back to life (boiler, P1 meter, vent,
 weather, packages) and exposes everything over a tiny progressive web app so
 you can also drive the house from your phone.
 
+**📖 Gebruikershandleiding (Nederlands): [docs/HANDLEIDING.md](docs/HANDLEIDING.md)**: alle schermen, instellingen en koppelingen, met schermafdrukken.
+
 ![Demo](docs/demo.gif)
 
 *9-frame loop pulled live from the device framebuffer at v0.7.4 —
