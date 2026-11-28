@@ -289,6 +289,17 @@ static void sb_strip_shadow(lv_obj_t * o) {
 static void pump(int frames) {
     for (int i = 0; i < frames; i++) { lv_timer_handler(); lv_tick_inc(16); usleep(1000); }
 }
+/* The focused textarea under o (the "type:" nav step). */
+lv_obj_t * sim_find_focused_ta(lv_obj_t * o) {
+    if (!o) return NULL;
+    if (lv_obj_check_type(o, &lv_textarea_class) && lv_obj_has_state(o, LV_STATE_FOCUSED)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t * r = sim_find_focused_ta(lv_obj_get_child(o, i));
+        if (r) return r;
+    }
+    return NULL;
+}
+
 static void sim_tap(int x, int y) {
     tap_x = x; tap_y = y; tap_pressed = 1; pump(25);
     tap_pressed = 0;                          pump(25);
@@ -519,6 +530,7 @@ static void mock_state(void) {
     if (getenv("SIM_WX_ICON")) snprintf(weather_state.current_icon, sizeof weather_state.current_icon, "%s", getenv("SIM_WX_ICON"));   /* e.g. "aa" = clear night (moon) */
     /* SIM_WATER_LPM=<l/min>: a HomeWizard watermeter that is pouring (dim water indicator). */
     if (getenv("SIM_WATER_LPM")) { hw_state.connected_water = 1; hw_state.water_lpm = (float)atof(getenv("SIM_WATER_LPM")); }
+    if (getenv("SIM_WATER_M3"))  { hw_state.connected_water = 1; hw_state.water_total_m3 = (float)atof(getenv("SIM_WATER_M3")); }
     static const char * hlbl[] = { "Nu", "16:00", "19:00", "22:00", "01:00", "04:00" };
     static const char * hic[]  = { "a",  "a",     "a",     "aa",    "aa",    "aa"   };
     static const float  htmp[] = { 22.6f,26,24,19,16,15 };
@@ -1321,6 +1333,16 @@ int main(int argc, char ** argv) {
                 tap_x = x; tap_y = y; tap_pressed = 1;
                 for (int ms = 1100; ms > 0; ms -= 20) { lv_timer_handler(); lv_tick_inc(20); }
                 tap_pressed = 0; pump(10);
+            }
+            else if (!strncmp(argv[a], "type:", 5)) {
+                /* text into the focused textarea + OK (READY), as the keyboard does */
+                lv_obj_t * ta = sim_find_focused_ta(lv_layer_top());
+                if (!ta) ta = sim_find_focused_ta(lv_scr_act());
+                if (ta) {
+                    lv_textarea_set_text(ta, argv[a] + 5);
+                    lv_event_send(ta, LV_EVENT_READY, NULL);
+                } else fprintf(stderr, "[sim] type: no focused textarea\n");
+                pump(20);
             }
             else if (sscanf(argv[a], "%d,%d", &x, &y) == 2) sim_tap(x, y);
             else if (!strncmp(argv[a], "wait:", 5))   /* let background fetches land */

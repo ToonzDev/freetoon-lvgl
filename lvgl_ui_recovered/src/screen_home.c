@@ -1851,7 +1851,14 @@ static void render_local_into(const char * id, lv_obj_t * title,
         if (title) ui_label_set_text(title, tr("Water", "Water"));
         if ((water_enabled() || settings.client_mode) && hw_state.connected_water) {
             if (main) ui_label_set_text_fmt(main, "%.1f L/min", hw_state.water_lpm);
-            if (sub)  ui_label_set_text_fmt(sub, "%.2f m3", hw_state.water_total_m3);
+            if (sub) {
+                if (settings.water_tile_mode == 1 && energy_water_today_m3() >= 0)
+                    ui_label_set_text_fmt(sub, tr("vandaag %.0f L", "today %.0f L"), (double)energy_water_today_m3() * 1000.0);
+                else if (water_meter_m3() >= 0)
+                    ui_label_set_text_fmt(sub, "%.2f m3", water_meter_m3());
+                else
+                    ui_label_set_text(sub, "");
+            }
         } else {
             if (main) ui_label_set_text(main, "--");
             if (sub)  ui_label_set_text(sub, "");
@@ -2184,6 +2191,20 @@ static void update_tile_wxnow(void) {
         snprintf(d, sizeof d, "%s", weather_state.current_desc);
         hy_fold_text(d);              /* the UI fonts have no Latin-1 */
         ui_label_set_text(wxn_desc, d);
+    }
+}
+
+/* The Water tile's big number: the meter reading (with the user's
+ * correction), or today's usage in litres (Instellingen > Integraties). */
+static void water_main_text(char * b, size_t n) {
+    if (settings.water_tile_mode == 1) {
+        float t = energy_water_today_m3();
+        if (t < 0) snprintf(b, n, "--");
+        else       snprintf(b, n, tr("%.0f L vandaag", "%.0f L today"), (double)t * 1000.0);
+    } else {
+        double m = water_meter_m3();
+        if (m < 0) snprintf(b, n, "-- m3");
+        else       snprintf(b, n, "%.3f m3", m);
     }
 }
 
@@ -3307,7 +3328,7 @@ static void refresh_cb(lv_timer_t * t) {
             if (lbl_inbox_sub)  ui_label_set_text(lbl_inbox_sub, "");
         } else {
             if (lbl_inbox_main)
-                ui_label_set_text_fmt(lbl_inbox_main, "%.3f m3", hw_state.water_total_m3);
+                { char wb[32]; water_main_text(wb, sizeof wb); ui_label_set_text(lbl_inbox_main, wb); }
             if (lbl_inbox_sub) {
                 if (hw_state.water_lpm > 0.05f)
                     ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min  +%.1f L",
@@ -3558,7 +3579,7 @@ static void refresh_cb(lv_timer_t * t) {
             if (lbl_inbox_sub)  ui_label_set_text(lbl_inbox_sub, "");
         } else {
             if (lbl_inbox_main)
-                ui_label_set_text_fmt(lbl_inbox_main, "%.3f m3", hw_state.water_total_m3);
+                { char wb[32]; water_main_text(wb, sizeof wb); ui_label_set_text(lbl_inbox_main, wb); }
             if (lbl_inbox_sub) {
                 if (hw_state.water_lpm > 0.05f)
                     ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min  +%.1f L",
@@ -3644,7 +3665,7 @@ static void refresh_cb(lv_timer_t * t) {
             if (lbl_inbox_sub)  ui_label_set_text(lbl_inbox_sub, "");
         } else {
             if (lbl_inbox_main)
-                ui_label_set_text_fmt(lbl_inbox_main, "%.3f m3", hw_state.water_total_m3);
+                { char wb[32]; water_main_text(wb, sizeof wb); ui_label_set_text(lbl_inbox_main, wb); }
             if (lbl_inbox_sub)
                 ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min", hw_state.water_lpm);
         }

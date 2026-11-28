@@ -247,6 +247,7 @@ void settings_load(void) {
         else if (strcmp(k, "dim_brightness")    == 0) settings.dim_brightness    = iv;
         else if (strcmp(k, "dim_sleep_away_black") == 0) settings.dim_sleep_away_black = iv;
         else if (strcmp(k, "dim_home_black")       == 0) settings.dim_home_black = iv ? 1 : 0;
+        else if (strcmp(k, "water_tile_mode")      == 0) settings.water_tile_mode = iv ? 1 : 0;
         else if (strcmp(k, "auto_brightness")   == 0) settings.auto_brightness   = iv;
         else if (strcmp(k, "touch_swap_xy")     == 0) settings.touch_swap_xy     = iv;
         else if (strcmp(k, "touch_invert_x")    == 0) settings.touch_invert_x    = iv;
@@ -400,6 +401,7 @@ void settings_load(void) {
             snprintf(settings.master_web_pass, sizeof settings.master_web_pass, "%s", v);
         else if (strcmp(k, "rate_elec_kwh")   == 0) settings.rate_elec_kwh = strtof(v, NULL);
         else if (strcmp(k, "rate_gas_m3")     == 0) settings.rate_gas_m3   = strtof(v, NULL);
+        else if (strcmp(k, "water_offset_m3") == 0) settings.water_offset_m3 = strtod(v, NULL);
         else if (strcmp(k, "stats_show_euro") == 0) settings.stats_show_euro = iv;
         else if (strncmp(k, "tile_slot_home_", 15) == 0) {
             int n = atoi(k + 15);                  /* tile_slot_home_0 .. _3 */
@@ -1082,6 +1084,8 @@ static void settings_write_file(void) {
     fprintf(f, "dim_brightness=%d\n",    settings.dim_brightness);
     fprintf(f, "dim_sleep_away_black=%d\n", settings.dim_sleep_away_black);
     fprintf(f, "dim_home_black=%d\n", settings.dim_home_black);
+    fprintf(f, "water_tile_mode=%d\n", settings.water_tile_mode);
+    fprintf(f, "water_offset_m3=%.4f\n", settings.water_offset_m3);
     fprintf(f, "auto_brightness=%d\n",   settings.auto_brightness);
     fprintf(f, "touch_swap_xy=%d\n",     settings.touch_swap_xy);
     fprintf(f, "touch_invert_x=%d\n",    settings.touch_invert_x);

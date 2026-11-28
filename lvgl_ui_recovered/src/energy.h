@@ -15,6 +15,11 @@ float energy_power_w(void);          /* watts; negative = exporting */
 float energy_gas_m3(void);           /* cumulative m³, or <0 when unavailable */
 float energy_gas_hour_m3(void);      /* trailing hour m³, or <0 when unavailable */
 float energy_gas_today_m3(void);     /* today's gas in m³, or <0 when unavailable */
+/* The water meter reading as shown: the meter's total + the user's
+ * correction (settings.water_offset_m3). <0 when no reading. */
+double water_meter_m3(void);
+/* Water used since local midnight in m³, <0 when unavailable. */
+float energy_water_today_m3(void);
 float energy_elec_today_kwh(void);   /* today's electricity in kWh, or <0 when unavailable */
 const char * energy_offline_label(void);   /* "P1 offline" / "Initializing..." etc */
 

@@ -20,6 +20,7 @@
 #include "ui_lazy.h"
 #include "display.h"
 #include "settings.h"
+#include "energy.h"   /* water_meter_m3 */
 #include "theme.h"
 #include "i18n.h"
 #include "domoticz.h"
@@ -4515,6 +4516,53 @@ static void on_int_toonwater_host(lv_event_t * e) {
         lv_obj_add_state(sw_int_p1_water, LV_STATE_CHECKED);
 }
 
+/* Water tile: meter reading or today's usage. */
+static void on_water_tile_mode(lv_event_t * e) {
+    settings.water_tile_mode = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+}
+/* "Meterstand water": the user types what the physical meter shows; the
+ * difference with the meter's own total becomes the correction. Empty =
+ * no correction. Commit on defocus / delete, like the host fields. */
+static void water_reading_text(char * b, size_t n) {
+    double m = water_meter_m3();
+    if (m < 0) b[0] = 0;
+    else       snprintf(b, n, "%.3f", m);
+}
+static void on_water_reading(lv_event_t * e) {
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c != LV_EVENT_DEFOCUSED && c != LV_EVENT_DELETE && c != LV_EVENT_READY) return;
+    lv_obj_t * ta = lv_event_get_target(e);
+    const char * v = lv_textarea_get_text(ta);
+    if (!v) return;
+    char cur[32];
+    water_reading_text(cur, sizeof cur);
+    if (strcmp(v, cur) == 0) return;                      /* unchanged */
+    char t[32]; size_t o = 0;
+    for (; *v && o + 1 < sizeof t; v++) {                  /* "1.234,567" or "1234,567" -> 1234.567 */
+        if (isdigit((unsigned char)*v)) t[o++] = *v;
+        else if (*v == ',' || *v == '.') t[o++] = '.';
+    }
+    t[o] = 0;
+    /* thousands dots: keep only the last separator */
+    char * last = strrchr(t, '.');
+    if (last) { char u[32]; size_t k = 0; for (char * p = t; *p; p++) if (*p != '.' || p == last) u[k++] = *p; u[k] = 0; snprintf(t, sizeof t, "%s", u); }
+    if (!t[0]) {
+        settings.water_offset_m3 = 0;
+    } else if (hw_state.connected_water && hw_state.water_total_m3 > 0) {
+        double want = strtod(t, NULL);
+        settings.water_offset_m3 = want - (double)hw_state.water_total_m3;
+    } else {
+        return;                                            /* no meter reading to compare with */
+    }
+    settings_save();
+    fprintf(stderr, "[settings] water meter correction %.4f m3\n", settings.water_offset_m3);
+    if (c != LV_EVENT_DELETE) {
+        water_reading_text(cur, sizeof cur);
+        lv_textarea_set_text(ta, cur);
+    }
+}
+
 /* ============== Ventilation via Homey (vent_homey.c) ============== */
 /* A plain fan (off / low / high) on two relays Homey knows, e.g. a Shelly
  * Plus 2PM in switch mode. Pick the two relay devices and which relays make
@@ -4732,6 +4780,26 @@ static void open_integrations_modal(lv_event_t * e) {
         lv_textarea_set_placeholder_text(ta, tr("IP, leeg = HomeWizard", "IP, empty = HomeWizard"));
         lv_textarea_set_text(ta, settings.toonwater_host);
         lv_obj_add_event_cb(ta, on_int_toonwater_host, LV_EVENT_ALL, NULL);
+    }
+    y += 84;
+
+    r = panel_row(p, y, tr("Watertegel: verbruik vandaag", "Water tile: usage today"), NULL);
+    row_switch(r, settings.water_tile_mode, on_water_tile_mode);
+    y += 84;
+
+    /* the physical meter's reading: sets the correction */
+    r = panel_row(p, y, tr("Meterstand water (m3)", "Water meter reading (m3)"), NULL);
+    {
+        lv_obj_t * ta = lv_textarea_create(r);
+        lv_obj_set_size(ta, SX(300), SY(44));
+        lv_obj_align(ta, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+        lv_textarea_set_one_line(ta, true);
+        lv_textarea_set_accepted_chars(ta, "0123456789.,");
+        lv_textarea_set_placeholder_text(ta, tr("zoals op de meter", "as on the meter"));
+        char cur[32];
+        water_reading_text(cur, sizeof cur);
+        lv_textarea_set_text(ta, cur);
+        lv_obj_add_event_cb(ta, on_water_reading, LV_EVENT_ALL, NULL);
     }
     y += 84;
 

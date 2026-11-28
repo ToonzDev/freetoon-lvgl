@@ -183,6 +183,102 @@ static float gas_since_midnight(float cum_m3) {
     return out < 0 ? 0.0f : out;               /* meter swap / bad sample */
 }
 
+/* --- water used since local midnight ---------------------------------------
+ * As gas_since_midnight: reading now - reading at 00:00. The 00:00 reading
+ * is the hourly sample of water_quantity (litres; FreeToon pushes it for a
+ * HomeWizard water meter / ToonWater; hcb_rrd keeps water only in
+ * "10yrhours"). Until it is known, the first reading seen today is the
+ * baseline. The user's offset cancels out, so the raw counter is used. */
+static pthread_mutex_t g_wb_mtx = PTHREAD_MUTEX_INITIALIZER;
+static int    g_wb_day = -1, g_wb_exact = 0, g_wb_busy = 0;
+static double g_wb_m3 = -1, g_wb_cur = -1;
+static long   g_wb_last_try = 0, g_wb_last_seen = 0;
+#define WATER_MAX_DAY_M3 30.0
+
+static void * water_baseline_thread(void * arg) {
+    int day = (int)(intptr_t)arg;
+    time_t now = time(NULL);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    lt.tm_hour = 0; lt.tm_min = 0; lt.tm_sec = 0; lt.tm_isdst = -1;
+    long midnight = (long)mktime(&lt);
+    char url[256], want[40];
+    snprintf(url, sizeof url,
+        "http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=water_quantity&rra=10yrhours"
+        "&from=%ld&to=%ld&readableTime=1&nullForNaN=1", midnight - 3600, midnight + 60);
+    snprintf(want, sizeof want, "%02d-%02d-%04d 00:00:00", lt.tm_mday, lt.tm_mon + 1, lt.tm_year + 1900);
+    static char body[2048];   /* one thread at a time (g_wb_busy) */
+    double v = -1;
+    if (http_fetch(url, body, sizeof body) == 0) {
+        const char * p = strstr(body, want);
+        if (p && (p = strchr(p + strlen(want), ':'))) {
+            p++;
+            while (*p == ' ') p++;
+            if (*p != 'n') v = strtod(p, NULL);
+        }
+    }
+    pthread_mutex_lock(&g_wb_mtx);
+    if (v > 0 && day == g_wb_day && !g_wb_exact) {
+        double m3 = v / 1000.0;
+        if (g_wb_cur > 0 && (m3 > g_wb_cur + 0.001 || g_wb_cur - m3 > WATER_MAX_DAY_M3)) {
+            fprintf(stderr, "[energy] water at 00:00 from hcb_rrd %.3f m3 does not fit current "
+                            "reading %.3f m3: ignored\n", m3, g_wb_cur);
+        } else {
+            g_wb_m3 = m3;
+            fprintf(stderr, "[energy] water at 00:00 from hcb_rrd: %.3f m3\n", g_wb_m3);
+        }
+        g_wb_exact = 1;
+    }
+    g_wb_busy = 0;
+    pthread_mutex_unlock(&g_wb_mtx);
+    return NULL;
+}
+
+static float water_since_midnight(double cum_m3) {
+    if (cum_m3 <= 0) return -1.0f;
+    time_t now = time(NULL);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    int day = (lt.tm_year + 1900) * 1000 + lt.tm_yday;
+    float out;
+    pthread_mutex_lock(&g_wb_mtx);
+    if (day != g_wb_day) {
+        int rolled = g_wb_day >= 0 && g_wb_last_seen > 0 && (long)now - g_wb_last_seen < 900;
+        g_wb_day = day;
+        g_wb_m3 = cum_m3;
+        g_wb_exact = rolled;
+        g_wb_last_try = 0;
+    }
+    g_wb_cur = cum_m3;
+    g_wb_last_seen = (long)now;
+    if (cum_m3 < g_wb_m3 - 0.001) {            /* new meter / counter reset */
+        fprintf(stderr, "[energy] water reading %.3f below today's baseline %.3f m3: rebased\n",
+                cum_m3, g_wb_m3);
+        g_wb_m3 = cum_m3;
+        g_wb_exact = 1;
+    }
+    if (!g_wb_exact && !g_wb_busy && !settings.client_mode && (long)now - g_wb_last_try >= 600) {
+        g_wb_busy = 1;
+        g_wb_last_try = (long)now;
+        pthread_t t;
+        if (pthread_create(&t, NULL, water_baseline_thread, (void *)(intptr_t)day) == 0) pthread_detach(t);
+        else g_wb_busy = 0;
+    }
+    out = (float)(cum_m3 - g_wb_m3);
+    pthread_mutex_unlock(&g_wb_mtx);
+    return out < 0 ? 0.0f : out;
+}
+
+double water_meter_m3(void) {
+    if (!hw_state.connected_water || hw_state.water_total_m3 <= 0) return -1.0;
+    return (double)hw_state.water_total_m3 + settings.water_offset_m3;
+}
+
+float energy_water_today_m3(void) {
+    if (!hw_state.connected_water) return -1.0f;
+    return water_since_midnight((double)hw_state.water_total_m3);
+}
+
 /* Today's total gas in m³ (<0 when unavailable). Was the trailing hour for a
  * HomeWizard/ESPHome P1 and the meter total for Home Assistant. */
 float energy_gas_today_m3(void) {

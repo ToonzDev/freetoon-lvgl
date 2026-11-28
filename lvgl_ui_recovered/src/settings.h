@@ -468,6 +468,12 @@ typedef struct {
     /* Screen off (black, backlight 0) when dimmed in the Thuis preset too,
      * next to dim_sleep_away_black for Slapen / Weg. */
     int  dim_home_black;
+    /* Water tile: 0 = meter reading (m3), 1 = today's usage (litres). */
+    int    water_tile_mode;
+    /* Added to the water meter's total wherever the reading is shown, so it
+     * matches the physical meter. Set by typing the meter reading in
+     * Instellingen; display only (hcb_rrd keeps the raw counter). m3. */
+    double water_offset_m3;
 } settings_t;
 
 #define FORECAST_AUTO   0

@@ -9,6 +9,7 @@
 #include "homewizard.h"
 #include "icons.h"
 #include "settings.h"
+#include "energy.h"   /* water_meter_m3 */
 #include "theme.h"
 #include "pin_modal.h"
 #include "ui_lazy.h"
@@ -153,10 +154,10 @@ static void refresh_cb(lv_timer_t * t) {
         /* 3 decimals — every litre poured ticks the displayed total. */
         if (hw_state.water_lpm > 0.05f)
             ui_label_set_text_fmt(lbl_water, "%.3f m3  /  %.1f L/min",
-                                  hw_state.water_total_m3, hw_state.water_lpm);
+                                  water_meter_m3(), hw_state.water_lpm);
         else
             ui_label_set_text_fmt(lbl_water, "%.3f m3",
-                                  hw_state.water_total_m3);
+                                  water_meter_m3());
     } else {
         ui_label_set_text(lbl_water, tr("Water -- m3", "Water -- m3"));
     }
