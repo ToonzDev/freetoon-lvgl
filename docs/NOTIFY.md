@@ -103,6 +103,23 @@ data:
 
 **Homey:** gebruik een HTTP-kaart in een flow (bijvoorbeeld uit de app "HTTP request flow cards"). Kies POST naar de URL hierboven, met de header `X-FreeToon-Token` en de JSON als body.
 
+## Via Telegram
+
+Heb je de FreeToon Telegram-bot ingesteld (Instellingen → Telegram)? Dan kan elke goedgekeurde chat een melding sturen:
+
+```
+/melding Pizza is er!
+/melding_urgent Waterlekkage!
+De meterkast staat onder water
+/melding info Wasmachine klaar
+```
+
+- **Titel en tekst:** de eerste regel is de titel, de volgende regels zijn de tekst.
+- **Prioriteit:** zet `info`, `normal` of `urgent` (of `dringend`) direct na het commando, of als `/melding_urgent`.
+- **Afzender:** de melding toont "Telegram: <naam>" als afzender.
+- **Engels:** `/notify` werkt ook.
+- **Antwoord:** de bot meldt of het gelukt is. Staan de meldingen uit, of zijn het er te veel in een minuut, dan zegt de bot dat.
+
 ## Via MQTT
 
 FreeToon gebruikt de broker uit `/mnt/data/mqtt.cfg`, dezelfde als de Home Assistant-koppeling over MQTT. Stuur de JSON naar het topic:

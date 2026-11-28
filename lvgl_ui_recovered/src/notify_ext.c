@@ -156,45 +156,8 @@ static void remove_at(int i) {
     g_qn--;
 }
 
-int notify_ext_post_json(const char * body, size_t len, const char * via) {
-    if (!settings.notify_enabled) return NOTIFY_ERR_OFF;
-    static char b[2048];
-    static pthread_mutex_t pm = PTHREAD_MUTEX_INITIALIZER;   /* guards b */
-    pthread_mutex_lock(&pm);
-    if (len >= sizeof b) len = sizeof b - 1;
-    memcpy(b, body, len);
-    b[len] = 0;
-
-    nx_t n;
-    memset(&n, 0, sizeof n);
-    json_str(b, "id", n.id, sizeof n.id);
-    hy_fold_text(n.id);
-
-    if (json_true(b, "clear")) {                           /* {"id":"x","clear":true} */
-        pthread_mutex_unlock(&pm);
-        if (!n.id[0]) return NOTIFY_ERR_BAD;
-        pthread_mutex_lock(&g_mtx);
-        int i = find_id(n.id);
-        if (i == 0 && g_shown) g_close = 1;
-        else if (i >= 0) remove_at(i);
-        pthread_mutex_unlock(&g_mtx);
-        notify_clear("extern", n.id);
-        fprintf(stderr, "[notify] clear '%s'\n", n.id);
-        return NOTIFY_OK;
-    }
-
-    json_str(b, "title", n.title, sizeof n.title);
-    if (!json_str(b, "text", n.text, sizeof n.text)) json_str(b, "message", n.text, sizeof n.text);
-    json_str(b, "sender", n.sender, sizeof n.sender);
-    json_str(b, "icon", n.icon, sizeof n.icon);
-    char pr[16] = "";
-    json_str(b, "priority", pr, sizeof pr);
-    n.prio = !strcasecmp(pr, "urgent") || !strcasecmp(pr, "high") ? PR_URGENT
-           : !strcasecmp(pr, "info") || !strcasecmp(pr, "low") ? PR_INFO : PR_NORMAL;
-    n.timeout = 60;
-    json_int(b, "timeout", &n.timeout);
-    pthread_mutex_unlock(&pm);
-
+/* Fold, check and queue one notification; also to the inbox. */
+static int post_core(nx_t n, const char * via) {
     hy_fold_text(n.title);
     fold_lines(n.text);
     hy_fold_text(n.sender);
@@ -251,6 +214,65 @@ int notify_ext_post_json(const char * body, size_t len, const char * via) {
     notify_show("extern", key, inbox);
     fprintf(stderr, "[notify] %s via %s: '%s' (prio %d, %d s)\n", key, via ? via : "?", n.title, n.prio, n.timeout);
     return NOTIFY_OK;
+}
+
+int notify_ext_post_json(const char * body, size_t len, const char * via) {
+    if (!settings.notify_enabled) return NOTIFY_ERR_OFF;
+    static char b[2048];
+    static pthread_mutex_t pm = PTHREAD_MUTEX_INITIALIZER;   /* guards b */
+    pthread_mutex_lock(&pm);
+    if (len >= sizeof b) len = sizeof b - 1;
+    memcpy(b, body, len);
+    b[len] = 0;
+
+    nx_t n;
+    memset(&n, 0, sizeof n);
+    json_str(b, "id", n.id, sizeof n.id);
+    hy_fold_text(n.id);
+
+    if (json_true(b, "clear")) {                           /* {"id":"x","clear":true} */
+        pthread_mutex_unlock(&pm);
+        if (!n.id[0]) return NOTIFY_ERR_BAD;
+        pthread_mutex_lock(&g_mtx);
+        int i = find_id(n.id);
+        if (i == 0 && g_shown) g_close = 1;
+        else if (i >= 0) remove_at(i);
+        pthread_mutex_unlock(&g_mtx);
+        notify_clear("extern", n.id);
+        fprintf(stderr, "[notify] clear '%s'\n", n.id);
+        return NOTIFY_OK;
+    }
+
+    json_str(b, "title", n.title, sizeof n.title);
+    if (!json_str(b, "text", n.text, sizeof n.text)) json_str(b, "message", n.text, sizeof n.text);
+    json_str(b, "sender", n.sender, sizeof n.sender);
+    json_str(b, "icon", n.icon, sizeof n.icon);
+    char pr[16] = "";
+    json_str(b, "priority", pr, sizeof pr);
+    n.prio = !strcasecmp(pr, "urgent") || !strcasecmp(pr, "high") ? PR_URGENT
+           : !strcasecmp(pr, "info") || !strcasecmp(pr, "low") ? PR_INFO : PR_NORMAL;
+    n.timeout = 60;
+    json_int(b, "timeout", &n.timeout);
+    pthread_mutex_unlock(&pm);
+
+    return post_core(n, via);
+}
+
+int notify_ext_post(const char * title, const char * text, const char * priority,
+                    const char * icon, const char * sender, const char * id) {
+    if (!settings.notify_enabled) return NOTIFY_ERR_OFF;
+    nx_t n;
+    memset(&n, 0, sizeof n);
+    snprintf(n.title, sizeof n.title, "%s", title ? title : "");
+    snprintf(n.text, sizeof n.text, "%s", text ? text : "");
+    snprintf(n.icon, sizeof n.icon, "%s", icon ? icon : "");
+    snprintf(n.sender, sizeof n.sender, "%s", sender ? sender : "");
+    snprintf(n.id, sizeof n.id, "%s", id ? id : "");
+    const char * pr = priority ? priority : "";
+    n.prio = !strcasecmp(pr, "urgent") || !strcasecmp(pr, "high") ? PR_URGENT
+           : !strcasecmp(pr, "info") || !strcasecmp(pr, "low") ? PR_INFO : PR_NORMAL;
+    n.timeout = 60;
+    return post_core(n, sender);
 }
 
 void notify_ext_new_token(void) {

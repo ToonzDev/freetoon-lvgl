@@ -34,6 +34,11 @@
  * default sender ("HTTP", "MQTT", "Test"). */
 int  notify_ext_post_json(const char * body, size_t len, const char * via);
 
+/* The same without JSON (Telegram): priority "info" / "normal" / "urgent",
+ * NULL = defaults. Timeout 60 s. Returns NOTIFY_OK / NOTIFY_ERR_*. */
+int  notify_ext_post(const char * title, const char * text, const char * priority,
+                     const char * icon, const char * sender, const char * id);
+
 /* Create the LVGL drain timer. Call once on the LVGL thread (ui_init). */
 void notify_ext_init(void);
 

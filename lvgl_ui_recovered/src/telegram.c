@@ -18,6 +18,7 @@
  * through the telegram_* accessors.
  */
 #define _GNU_SOURCE
+#include "notify_ext.h"
 #include "telegram.h"
 #include "settings.h"
 
@@ -821,7 +822,9 @@ static void build_help(char * out, size_t n, const char * unknown, long long cha
         "  /prog_s  Activeer programma Slapen\n"
         "  /auto_a  Zet auto programma aan\n"
         "  /auto_u  Zet auto programma uit\n"
-        "  /therm_xx (6-30) Pas de thermostaat aan. Voeg een 5 toe voor een halve graad.\n\n"
+        "  /therm_xx (6-30) Pas de thermostaat aan. Voeg een 5 toe voor een halve graad.\n"
+        "  /melding tekst   Grote melding op het scherm (eerste regel = titel)\n"
+        "  /melding_urgent tekst   Dringend: maakt het scherm altijd wakker\n\n"
         "  Voorbeeld:\n"
         "    /prog_c    voor programma Comfort\n"
         "    /therm_19  voor thermostaat op 19 graden\n"
@@ -835,7 +838,9 @@ static void build_help(char * out, size_t n, const char * unknown, long long cha
         "  /prog_s  Program Sleep\n"
         "  /auto_a  Auto program on\n"
         "  /auto_u  Auto program off\n"
-        "  /therm_xx (6-30) Set the thermostat. Add a 5 for half a degree.\n\n"
+        "  /therm_xx (6-30) Set the thermostat. Add a 5 for half a degree.\n"
+        "  /notify text   Large notification on the screen (first line = title)\n"
+        "  /notify_urgent text   Urgent: always wakes the screen\n\n"
         "  Examples:\n"
         "    /prog_c    for program Comfort\n"
         "    /therm_19  for 19 degrees\n"
@@ -915,6 +920,63 @@ static void handle_command(long long chat, const char * who, const char * raw) {
         sleep(2);
         size_t o = (size_t)snprintf(reply, sizeof reply, "%s", ack);
         build_info(reply + o, sizeof reply - o);
+    } else if (!strcmp(cmd, "/melding") || !strcmp(cmd, "/notify")) {
+        /* "/melding [info|urgent] Titel\nTekst" or "/melding_urgent ..." */
+        size_t o = (size_t)snprintf(reply, sizeof reply, "%s", ack);
+        const char * r = raw;
+        while (*r == ' ') r++;
+        while (*r && *r != ' ' && *r != '\n' && *r != '_' && *r != '@') r++;   /* the command */
+        char prio[12] = "";
+        if (*r == '_') {                                    /* /melding_urgent */
+            r++;
+            size_t k = 0;
+            while (*r && *r != ' ' && *r != '\n' && *r != '@' && k + 1 < sizeof prio) prio[k++] = *r++;
+            prio[k] = 0;
+        }
+        if (*r == '@') while (*r && *r != ' ' && *r != '\n') r++;   /* /melding@my_bot */
+        while (*r == ' ') r++;
+        if (!prio[0]) {                                     /* /melding urgent ... */
+            static const char * const w[] = { "info", "normal", "normaal", "urgent", "dringend" };
+            for (size_t k = 0; k < sizeof w / sizeof w[0]; k++) {
+                size_t wl = strlen(w[k]);
+                if (!strncasecmp(r, w[k], wl) && (r[wl] == ' ' || r[wl] == '\n')) {
+                    snprintf(prio, sizeof prio, "%s", w[k]);
+                    r += wl;
+                    while (*r == ' ' || *r == '\n') r++;
+                    break;
+                }
+            }
+        }
+        if (!strcasecmp(prio, "dringend")) snprintf(prio, sizeof prio, "urgent");
+        if (!strcasecmp(prio, "normaal"))  snprintf(prio, sizeof prio, "normal");
+        char title[96] = "", body[400] = "";
+        const char * nl = strchr(r, '\n');                /* first line = title, rest = text */
+        if (nl) {
+            size_t tl = (size_t)(nl - r);
+            if (tl >= sizeof title) tl = sizeof title - 1;
+            memcpy(title, r, tl); title[tl] = 0;
+            snprintf(body, sizeof body, "%s", nl + 1);
+        } else {
+            snprintf(title, sizeof title, "%s", r);
+        }
+        char sender[48];
+        snprintf(sender, sizeof sender, "Telegram: %s", who ? who : "");
+        int rc = title[0] ? notify_ext_post(title, body, prio, NULL, sender, NULL) : NOTIFY_ERR_BAD;
+        if (rc == NOTIFY_OK)
+            snprintf(reply + o, sizeof reply - o, "%s", tr("Melding staat op de Toon.", "Notification is on the Toon."));
+        else if (rc == NOTIFY_ERR_OFF) {
+            snprintf(reply + o, sizeof reply - o, "%s", tr("Meldingen staan uit op de Toon (Instellingen &gt; Meldingen).",
+                                                           "Notifications are off on the Toon (Settings &gt; Notifications)."));
+            result = tr("Uit", "Off");
+        } else if (rc == NOTIFY_ERR_RATE) {
+            snprintf(reply + o, sizeof reply - o, "%s", tr("Te veel meldingen, probeer het over een minuut weer.",
+                                                           "Too many notifications, try again in a minute."));
+            result = tr("Te veel", "Too many");
+        } else {
+            snprintf(reply + o, sizeof reply - o, "%s", tr("Zet de tekst achter het commando: /melding Pizza is er!",
+                                                           "Put the text after the command: /notify Pizza is here!"));
+            result = tr("Fout", "Error");
+        }
     } else if (!strcmp(cmd, "/therm") && parse_therm(arg) > 0) {
         int rc = canonical_state_set_setpoint(parse_therm(arg));
         if (rc != 0) result = tr("Fout", "Error");
@@ -935,7 +997,7 @@ static void handle_update(const char * u, const char * e, int first_batch) {
     if (!msg) return;
     const char * me = js_skip(msg, e);
     if (!me) return;
-    char text[256];
+    char text[600];
     if (!js_str(js_get(msg, me, "text"), me, text, sizeof text)) return;
     const char * chat = js_get(msg, me, "chat");
     if (!chat) return;
