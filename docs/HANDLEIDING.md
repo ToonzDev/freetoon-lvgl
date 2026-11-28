@@ -538,25 +538,98 @@ Lange iCal-links plak je makkelijker in de browser: `http://<toon>:10081/agenda`
 
 ### In de browser of op je telefoon
 
-Open `http://<ip-van-de-toon>:10081/` op je telefoon, tablet of pc. Je krijgt dezelfde FreeToon-interface als op de Toon. Op een telefoon kun je hem **aan je beginscherm toevoegen**.
+Open `http://<ip-van-de-toon>:10081/` op je telefoon, tablet of pc. Je krijgt dezelfde FreeToon-interface als op de Toon, met alle schermen en ook **Instellingen**: je kunt dus alles ook in de browser instellen, met een gewoon toetsenbord. Alleen de Telegram-bot stel je op de Toon zelf in. Op een telefoon kun je de pagina **aan je beginscherm toevoegen**.
+
+In de browser tik je met de muis. Lang indrukken (bijvoorbeeld om een tegel toe te wijzen) doe je door de muisknop even ingedrukt te houden.
+
+#### Inloggen
 
 **Instellingen → Webtoegang:**
-- het adres;
-- **Login vereist:** een gebruikersnaam en wachtwoord voor de browser;
-- **Wachtwoord resetten**.
+- **het adres** dat je in de browser opent;
+- **Login vereist (browser):** met een gebruikersnaam en wachtwoord. Staat dit aan, dan vraagt elke browser eerst om in te loggen (`/login`);
+- **Wachtwoord resetten:** het wachtwoord wordt leeg. Bij het volgende bezoek vraagt de browser je een nieuw wachtwoord te kiezen.
+
+Zet je de schakelaar uit, dan kan iedereen in je thuisnetwerk zonder wachtwoord bij de Toon.
 
 ![Webtoegang](handleiding/30-inst-webtoegang.png)
 
-Extra pagina's in de browser:
+Naast de volledige interface heeft de Toon een paar losse pagina's. Die zijn handig voor dingen die op het Toon-toetsenbord lastig zijn, zoals lange links en sleutels. Ze vallen onder dezelfde login. Elke pagina heeft onderaan een knop **Terug naar Toon**.
 
-| Adres | Wat |
-|---|---|
-| `/agenda` | iCal-links plakken |
-| `/homey` | Homey instellen |
-| `/solar` | De app Omvormers instellen |
-| `/schema` | Schakelschema voor lampen en stekkers |
-| `/logs` | Logbestanden bekijken |
-| `/diag` | Diagnoserapport (handig bij een vraag op het forum) |
+#### `/agenda`: agenda's
+
+- **Agenda aan:** zet de agenda op de Toon aan of uit.
+- **iCal-links (.ics), één per regel:** plak hier je agenda-links.
+  - **Google Agenda:** Instellingen → je agenda → *Geheim adres in iCal-indeling*.
+  - **Outlook.com:** Agenda delen → ICS-link.
+  - **Webcal:** een link die met `webcal://` begint (of zonder `https://`) wordt vanzelf goed gezet. Dubbele links worden overgeslagen.
+- **Home Assistant-kalender (optioneel):** bijvoorbeeld `calendar.familie`.
+- **Melding op de Toon voor een afspraak begint** en **Hoeveel minuten van tevoren** (1 tot 1440).
+- **Opslaan:** daarna haalt de Toon de agenda meteen op. De pagina ververst vanzelf tot de afspraken binnen zijn.
+- **Status** onderaan, bijvoorbeeld *Geladen: 12 komende afspraken* of *Nog niet geladen*. Werkt een link niet, kijk dan in het logboek (`/logs`).
+
+#### `/homey`: Homey
+
+Voor een **Homey Pro (2023)**.
+- **Adres:** het IP-adres, eventueel met poort.
+- **API-sleutel:** maak er een in de Homey web-app (my.homey.app) → Instellingen → API-sleutels. Geef de sleutel deze rechten:
+  - apparaten bekijken en bedienen;
+  - zones bekijken;
+  - flows bekijken en starten.
+
+  Is er al een sleutel ingesteld, dan zie je sterretjes. Laat het veld leeg om de sleutel te houden. Verander je het adres, vul dan ook de sleutel opnieuw in.
+- **Opslaan + verbinden:** de pagina ververst tot de verbinding er is.
+- **Status:**
+  - *Verbonden: 40 apparaten, 12 flows*.
+  - *API-sleutel geweigerd*: verkeerde sleutel of te weinig rechten.
+  - *Geen verbinding*: controleer het adres.
+  - *Onverwacht antwoord*: is dit wel een Homey Pro?
+
+#### `/solar`: zonnepanelen en de app Omvormers
+
+- **Bovenaan:** de **bron** van de zonnestroom en het vermogen **nu**. Met de app Omvormers ook wat de omvormer meldt: vermogen, opbrengst vandaag en totaal, en hoe lang geleden.
+- **Zonder de app:** de pagina zegt dat je eerst **Omvormers** uit de Marketplace installeert.
+- **Met de app:** het instelformulier van de app:
+  - **Merk:** kies je omvormer of portal. Er zijn lokale koppelingen en cloud-koppelingen:
+    - **lokaal:** Enphase Envoy, Solis/Omnik-wifistick, Fronius, SMA, Kostal, ZeverSolar, SAJ, FP4ALL, openDTU;
+    - **cloud of portal:** SolisCloud, SolarEdge, GoodWe, Growatt, Huawei FusionSolar, Hoymiles, PVOutput, SolaxCloud;
+    - **Modbus TCP:** SunSpec (onder meer SolarEdge), Huawei SUN2000, Sungrow; Growatt en Solis via een RS485-TCP-gateway;
+    - **Domoticz:** een zonne-apparaat in Domoticz.
+  - **De velden eronder** hangen af van het merk. Bij elk veld staat uitleg waar je de gegevens vindt.
+    - **Lokaal:** het **IP-adres**, soms met een gebruikersnaam en wachtwoord (bij een wifi-stick meestal admin / admin) of een **token** (Enphase met firmware 7 of hoger).
+    - **Cloud:** **API-sleutels** (bijvoorbeeld KeyId en KeySecret bij SolisCloud), of je inloggegevens van het portal.
+    - **SolarEdge-cloud:** een knop om de Toon bij SolarEdge te **koppelen**. Je logt dan in bij SolarEdge en komt daarna vanzelf terug op deze pagina.
+- **Opslaan:** binnen enkele seconden leest de app de omvormer opnieuw uit. De pagina ververst tot de eerste meting er is.
+
+#### `/schema`: schakelschema
+
+Zet stekkers en lampen op vaste tijden aan of uit. Dit is hetzelfde schema als **Apparaten → Schakelschema** op de Toon.
+- **Bovenaan:** de eerstvolgende schakeling (**Volgende:**).
+- **Regels:** elke regel heeft **Bewerken**, **Uitzetten / Aanzetten** en **Verwijderen**.
+- **+ Nieuwe regel** (of Bewerken):
+  - **Apparaat:** alle lampen en stekkers van Home Assistant, Homey, Domoticz, Hue, Z-Wave en HomeWizard. Apparaten die offline zijn, krijgen *(offline)* erachter.
+  - **Actie:** Aan of Uit.
+  - **Moment:** *Vaste tijd*, *Zonsopkomst* of *Zonsondergang*.
+  - **Tijd:** bij een vaste tijd.
+  - **Verschuiving in minuten:** bij zon, van −180 tot 180. Bijvoorbeeld 30 minuten na zonsondergang.
+  - **Dagen:** ma t/m zo.
+  - **Willekeurig ±20 min:** elke dag een ander tijdstip, zodat het lijkt alsof er iemand thuis is.
+  - **Actief.**
+- **Tweede Toon (clientmodus):** het schema draait op de hoofd-Toon. Stel het daar in.
+
+#### `/logs`: logboeken en hulp bij problemen
+
+- **Logbestanden:** `toonui.log` (en de vorige, `toonui.log.1`), `ui_launcher.log`, `x11vnc.log` en de logs van je apps. Elk met **Bekijken** en **Download**.
+- **Diagnose (`freetoon-diag.txt`):** een rapport voor support. Het bevat de processen, de OT Bridge, de ketelstatus en de laatste ketelregels, zonder wachtwoorden. Ook bereikbaar als `http://<toon>:10081/diag`, en zelfs onder de Eneco-interface via `http://<toon>/freetoon-diag.txt` (elke minuut ververst).
+- **Ketel-log:** legt **60 minuten** vast wat de thermostaat met de ketelmodule uitwisselt.
+  - **Starten:** happ_thermstat herstart dan even.
+  - **Tijdens het opnemen:** de pagina toont hoe lang het nog loopt.
+  - **Download:** na afloop, of ook onder de Eneco-interface via `http://<toon>/freetoon-ketellog.txt`.
+  - **Wanneer gebruiken:** handig als de ketel niet doet wat je verwacht en iemand op het forum wil meekijken.
+- **Onderaan:** links naar `/homey` en `/solar`.
+
+#### Voor de techneuten
+
+De Toon heeft ook een API (`/api/...`) waarmee je hem vanuit scripts of domotica bedient. Voorbeelden: de huidige toestand opvragen, de temperatuur of het programma zetten, of [grote meldingen](#11-meldingen-en-telegram) sturen (`/api/notify`, zie [NOTIFY.md](NOTIFY.md)).
 
 ### Een tweede Toon (clientmodus)
 
@@ -631,7 +704,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | FreeToon start niet | Na drie mislukte starts schakelt de Toon zelf terug naar de Eneco-interface. Je kunt ook in de bootkiezer **Stock qt-gui** kiezen. |
 | Er staat "--" op een tegel | De bron geeft geen gegevens. Controleer het IP-adres en, bij HomeWizard, of de **Lokale API** aan staat. Zie de log via `http://<toon>:10081/logs`. |
 | Een vraag op het forum | Stuur het diagnoserapport mee: `http://<toon>:10081/diag` (er staan geen wachtwoorden in) |
-| Problemen met de ketel | Op de pagina `/logs` kun je een **ketel-log** starten. Die legt een minuut de communicatie met de ketel vast. |
+| Problemen met de ketel | Op de pagina `/logs` kun je een **ketel-log** starten. Die legt 60 minuten de communicatie met de ketel vast, zie [/logs](#logs-logboeken-en-hulp-bij-problemen). |
 | Je wilt terug naar Eneco | **Instellingen → UI-modus → Naar standaard qt-gui...** |
 
 Vragen, fouten en wensen zijn welkom op het forum of op GitHub: <https://github.com/ToonzDev/freetoon-lvgl>.
