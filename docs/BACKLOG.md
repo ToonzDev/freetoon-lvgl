@@ -1015,3 +1015,7 @@
 ### 111. Statistics: UI restart going from Dit jaar to another tab
 - **Status**: Fixed (2026-11-29, 7ce6ca3); crash seen on .16 (free(): invalid pointer), not reproducible in the sim.
 - **Cause**: LVGL 8.3 lv_chart_add_series() leaves x_points uninitialised on a non-scatter chart and lv_chart_remove_series() frees it. The Dit jaar view adds a second series and removes it when leaving the view. Fix: clear x_points right after adding. Affects 1.0.24.
+
+### 112. Release 1.0.25: feel temperature, dim bar names, Domoticz selector/login, Dit jaar crash fix
+- **Status**: Prepared (2026-11-29) in release_v1.0.25/ (built from the "chore(release): 1.0.25" commit, BUILD_VERSION=1.0.25, helpers, libttysniff.so and x11vnc copied from 1.0.24 as their sources are unchanged, index.* from web/build.sh). To publish: tag 1.0.25 on the release commit, publish non-prerelease with all files.
+- **Contents**: #110 feel temperature, #111 Dit jaar crash (in 1.0.24), dim bar names, dim dial hot water, #106 Dim scherm altijd uit, wide Scherm window, #107 Domoticz list per filter, #108 Domoticz password + HTTP Basic first, #109 selector switches, empty filter, pin buttons removed, remote page round thermostat.
