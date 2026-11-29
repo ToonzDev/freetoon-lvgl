@@ -77,6 +77,15 @@ static lv_obj_t * dim_thresh_lbl[3] = {0};
 static lv_obj_t * dim_rain_chart = NULL;
 static lv_chart_series_t * dim_rain_ser = NULL;
 static lv_obj_t * dim_rain_lbl_times[4] = {0};
+/* How many time labels fit under the graph: 4 (Nu, +1h, +2h, end), 3 (Nu, middle,
+ * end) or 2 (Nu, end). Set when the block is built, from the graph width. */
+static int dim_rain_nlab = 4;
+/* Time label i is used in the current mode (labels 1 and 2 are the middle ones). */
+static int dim_rain_lbl_used(int i) {
+    if (i == 0 || i == 3) return 1;
+    if (i == 1) return dim_rain_nlab >= 3;
+    return dim_rain_nlab >= 4;
+}
 static lv_obj_t * dim_vent_fan  = NULL;   /* spinning fan icon */
 static lv_obj_t * dim_vent_lbl  = NULL;   /* "57 %" — actual ExhFanSpeed */
 static lv_obj_t * dim_img_water = NULL;   /* drop icon, visible while pouring */
@@ -1086,7 +1095,8 @@ static void refresh_cb(lv_timer_t * t) {
                 if (dim_thresh_lbl[i]) ui_obj_clear_flag(dim_thresh_lbl[i], LV_OBJ_FLAG_HIDDEN);
             }
             for (int i = 0; i < 4; i++) {
-                if (dim_rain_lbl_times[i]) ui_obj_clear_flag(dim_rain_lbl_times[i], LV_OBJ_FLAG_HIDDEN);
+                if (dim_rain_lbl_times[i] && dim_rain_lbl_used(i))
+                    ui_obj_clear_flag(dim_rain_lbl_times[i], LV_OBJ_FLAG_HIDDEN);
             }
             int n = rsnap.count_3h;
             if (n <= 0) n = 38;
@@ -1097,7 +1107,8 @@ static void refresh_cb(lv_timer_t * t) {
             lv_chart_refresh(dim_rain_chart);
             if (rsnap.count_3h > 0) {
                 if (dim_rain_lbl_times[0]) ui_label_set_text(dim_rain_lbl_times[0], tr("Nu", "Now"));
-                if (dim_rain_lbl_times[1]) ui_label_set_text(dim_rain_lbl_times[1], rsnap.points_3h[n / 3].time_str);
+                if (dim_rain_lbl_times[1]) ui_label_set_text(dim_rain_lbl_times[1],
+                        rsnap.points_3h[dim_rain_nlab >= 4 ? n / 3 : n / 2].time_str);
                 if (dim_rain_lbl_times[2]) ui_label_set_text(dim_rain_lbl_times[2], rsnap.points_3h[2 * n / 3].time_str);
                 if (dim_rain_lbl_times[3]) {
                     ui_label_set_text(dim_rain_lbl_times[3], rsnap.points_3h[n - 1].time_str);
@@ -1631,19 +1642,30 @@ lv_obj_t * screen_dim_grid_create(void) {
         ui_obj_set_style_img_recolor_opa(r_icon, 255, 0);
         ui_obj_align(r_icon, LV_ALIGN_LEFT_MID, 2, 0);
 
-        dim_rain_lbl_title = lv_label_create(rhdr);
-        ui_obj_set_style_text_color(dim_rain_lbl_title, lv_color_hex(0xffffff), 0);
-        ui_obj_set_style_text_font(dim_rain_lbl_title, SF(16), 0);
-        ui_label_set_text(dim_rain_lbl_title, tr("Neerslag", "Rain"));
-        lv_obj_align_to(dim_rain_lbl_title, r_icon, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
+        /* In a narrow block (2 cells) there is no room for the "Neerslag" title
+         * next to the status text: the drop icon says it already. */
+        int show_title = rbw >= 170;
+        dim_rain_lbl_title = NULL;
+        if (show_title) {
+            dim_rain_lbl_title = lv_label_create(rhdr);
+            ui_obj_set_style_text_color(dim_rain_lbl_title, lv_color_hex(0xffffff), 0);
+            ui_obj_set_style_text_font(dim_rain_lbl_title, SF(16), 0);
+            ui_label_set_text(dim_rain_lbl_title, tr("Neerslag", "Rain"));
+            lv_obj_align_to(dim_rain_lbl_title, r_icon, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
+        }
 
         dim_rain_lbl_status = lv_label_create(rhdr);
         ui_obj_set_style_text_color(dim_rain_lbl_status, lv_color_hex(0xc4dcee), 0);
         ui_obj_set_style_text_font(dim_rain_lbl_status, SF(13), 0);
-        if (rbw > 200) lv_obj_set_width(dim_rain_lbl_status, rbw - 140);
         lv_label_set_long_mode(dim_rain_lbl_status, LV_LABEL_LONG_DOT);
         ui_label_set_text(dim_rain_lbl_status, "");
-        ui_obj_align(dim_rain_lbl_status, LV_ALIGN_RIGHT_MID, -2, 0);
+        if (show_title) {
+            if (rbw > 200) lv_obj_set_width(dim_rain_lbl_status, rbw - 140);
+            ui_obj_align(dim_rain_lbl_status, LV_ALIGN_RIGHT_MID, -2, 0);
+        } else {
+            lv_obj_set_width(dim_rain_lbl_status, rbw - 30);        /* icon + margins */
+            lv_obj_align_to(dim_rain_lbl_status, r_icon, LV_ALIGN_OUT_RIGHT_MID, 4, 0);
+        }
 
         dim_rain_chart = lv_chart_create(bx_r);
         int label_w = (rbw > 180) ? 44 : 0;
@@ -1664,9 +1686,11 @@ lv_obj_t * screen_dim_grid_create(void) {
 
         lv_chart_set_type(dim_rain_chart, LV_CHART_TYPE_BAR);
         lv_chart_set_range(dim_rain_chart, LV_CHART_AXIS_PRIMARY_Y, 0, 100);
+        /* Horizontal lines at the Licht / Matig / Zwaar levels (thirds of the graph,
+         * where the labels on the left sit): faint, but visible on the dark graph. */
         lv_chart_set_div_line_count(dim_rain_chart, 4, 4);
-        ui_obj_set_style_line_color(dim_rain_chart, lv_color_hex(0x223344), LV_PART_MAIN);
-        lv_obj_set_style_line_opa(dim_rain_chart, LV_OPA_50, LV_PART_MAIN);
+        ui_obj_set_style_line_color(dim_rain_chart, lv_color_hex(0x3d5a78), LV_PART_MAIN);
+        lv_obj_set_style_line_opa(dim_rain_chart, LV_OPA_60, LV_PART_MAIN);
         lv_obj_set_style_pad_column(dim_rain_chart, 1, LV_PART_MAIN);
         lv_obj_set_style_radius(dim_rain_chart, 2, LV_PART_ITEMS);
 
@@ -1686,6 +1710,9 @@ lv_obj_t * screen_dim_grid_create(void) {
             }
         }
 
+        /* Time labels are ~35 px wide: four fit from ~170 px of graph, three
+         * (Nu, middle, end) from ~110 px, else only Nu and the end. */
+        dim_rain_nlab = chart_w >= 170 ? 4 : (chart_w >= 110 ? 3 : 2);
         for (int i = 0; i < 4; i++) {
             dim_rain_lbl_times[i] = lv_label_create(bx_r);
             ui_obj_set_style_text_color(dim_rain_lbl_times[i], lv_color_hex(0xc4dcee), 0);
@@ -1695,14 +1722,21 @@ lv_obj_t * screen_dim_grid_create(void) {
                 lv_obj_align_to(dim_rain_lbl_times[i], dim_rain_chart, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 2);
             } else if (i == 3) {
                 lv_obj_align_to(dim_rain_lbl_times[i], dim_rain_chart, LV_ALIGN_OUT_BOTTOM_RIGHT, 0, 2);
-            } else {
+            } else if (dim_rain_nlab == 3) {
+                if (i == 1) lv_obj_align_to(dim_rain_lbl_times[i], dim_rain_chart, LV_ALIGN_OUT_BOTTOM_MID, 0, 2);
+            } else if (dim_rain_nlab >= 4) {
                 lv_obj_align_to(dim_rain_lbl_times[i], dim_rain_chart, LV_ALIGN_OUT_BOTTOM_LEFT, (chart_w * i) / 3 - 6, 2);
             }
+            if (!dim_rain_lbl_used(i)) ui_obj_add_flag(dim_rain_lbl_times[i], LV_OBJ_FLAG_HIDDEN);
         }
 
         dim_rain_lbl_empty = lv_label_create(bx_r);
         ui_obj_set_style_text_color(dim_rain_lbl_empty, lv_color_hex(0xffffff), 0);
         ui_obj_set_style_text_font(dim_rain_lbl_empty, SF(15), 0);
+        /* wraps onto two lines in a narrow block instead of running off its edges */
+        lv_obj_set_width(dim_rain_lbl_empty, rbw - 8);
+        lv_label_set_long_mode(dim_rain_lbl_empty, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_align(dim_rain_lbl_empty, LV_TEXT_ALIGN_CENTER, 0);
         ui_label_set_text(dim_rain_lbl_empty, tr("Geen neerslag verwacht", "No rain expected"));
         ui_obj_align(dim_rain_lbl_empty, LV_ALIGN_CENTER, 0, 0);
         ui_obj_add_flag(dim_rain_lbl_empty, LV_OBJ_FLAG_HIDDEN);
