@@ -305,6 +305,94 @@ static const lv_font_t * pick_date_font(const char * txt, lv_coord_t max_w, lv_c
     return &lv_font_montserrat_14;
 }
 
+/* ---- radiator+flame glyph: tint and fill follow the modulation ------------
+ * Tint: 8 steps. Step 8 is the original glyph colour (0xff8866); lower steps
+ * fade towards a dark red, so "more red" = "more heat". An OpenTherm boiler
+ * reports its modulation: >0..12.5 % is step 1, ..25 % step 2, ... ..100 %
+ * step 8; 0 % hides the glyph. An on/off boiler has no modulation: firing =
+ * full red and a full flame.
+ * Fill: the flame (drop) left of the radiator also fills from the bottom with
+ * the modulation percentage, in the full red. The part of the drop that is not
+ * filled is always the step-1 red. */
+#define DIM_FLAME_STEPS 8
+#define DIM_FLAME_RED   0xff8866
+/* The flame in icon_radiator (32x28): columns 0..9, rows 4..20 (drop) + 21..22 (stem). */
+#define DIM_FLAME_W     10
+#define DIM_FLAME_Y0    4
+#define DIM_FLAME_ROWS  17      /* the drop itself; the 2 stem rows below it are always lit */
+#define DIM_FLAME_STEM  2
+
+static uint32_t dim_flame_color(int step) {
+    const int r0 = 0x6a, g0 = 0x20, b0 = 0x18;      /* step 0: dark red */
+    const int r1 = 0xff, g1 = 0x88, b1 = 0x66;      /* step 8: the original red */
+    int r = r0 + (r1 - r0) * step / DIM_FLAME_STEPS;
+    int g = g0 + (g1 - g0) * step / DIM_FLAME_STEPS;
+    int b = b0 + (b1 - b0) * step / DIM_FLAME_STEPS;
+    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+}
+
+/* Two clipped copies of the glyph, children of it (so they move and hide with
+ * it), created on first use:
+ *   child 0: the whole drop in the step-1 red - the "not filled" part of the
+ *            drop is always this colour, whatever the tint of the radiator;
+ *   child 1: the filled part, in the full red, growing from the bottom. */
+static lv_obj_t * dim_flame_copy(lv_obj_t * img, int idx, uint32_t color) {
+    lv_obj_t * clip = lv_obj_get_child(img, idx);
+    if (clip) return clip;
+    clip = lv_obj_create(img);
+    lv_obj_remove_style_all(clip);
+    lv_obj_clear_flag(clip, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_width(clip, DIM_FLAME_W);
+    lv_obj_t * in = lv_img_create(clip);
+    lv_img_set_src(in, &icon_radiator);
+    lv_img_set_zoom(in, 256);
+    lv_obj_set_style_img_recolor(in, lv_color_hex(color), 0);
+    lv_obj_set_style_img_recolor_opa(in, 255, 0);
+    lv_obj_clear_flag(in, LV_OBJ_FLAG_CLICKABLE);
+    return clip;
+}
+
+void dim_flame_apply(lv_obj_t * img) {
+    if (!img) return;
+    int step = 0;
+    int fill_rows = 0;
+    if (toon_state.burner_on) {
+        if (toon_state.boiler_type == 0) {              /* OpenTherm: follow the modulation */
+            float mod = toon_state.modulation_level;
+            if (mod > 0.0f) {
+                if (mod > 100.0f) mod = 100.0f;
+                step = (int)((mod * DIM_FLAME_STEPS + 99.999f) / 100.0f);   /* ceil(mod / 12.5) */
+                if (step < 1) step = 1;
+                fill_rows = (int)(mod * DIM_FLAME_ROWS / 100.0f + 0.5f);
+                if (fill_rows < 1) fill_rows = 1;       /* >0 % always shows something */
+            }
+        } else {
+            step = DIM_FLAME_STEPS;                     /* on/off boiler: firing = full red */
+            fill_rows = DIM_FLAME_ROWS;
+        }
+    }
+    if (step <= 0) {
+        ui_obj_add_flag(img, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    ui_obj_set_style_img_recolor(img, lv_color_hex(dim_flame_color(step)), 0);
+
+    /* the whole drop in the step-1 red (the unfilled part) ... */
+    lv_obj_t * base = dim_flame_copy(img, 0, dim_flame_color(1));
+    lv_obj_set_pos(base, 0, DIM_FLAME_Y0);
+    lv_obj_set_height(base, DIM_FLAME_ROWS + DIM_FLAME_STEM);
+    lv_obj_t * bin = lv_obj_get_child(base, 0);
+    if (bin) lv_obj_set_pos(bin, 0, -DIM_FLAME_Y0);
+    /* ... and the filled part in the full red on top of it, from the bottom */
+    lv_obj_t * clip = dim_flame_copy(img, 1, DIM_FLAME_RED);
+    int top = DIM_FLAME_Y0 + DIM_FLAME_ROWS - fill_rows;
+    lv_obj_set_pos(clip, 0, top);
+    lv_obj_set_height(clip, fill_rows + DIM_FLAME_STEM);
+    lv_obj_t * in = lv_obj_get_child(clip, 0);
+    if (in) lv_obj_set_pos(in, 0, -top);                   /* keep the copy aligned with the glyph */
+    ui_obj_clear_flag(img, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (lv_scr_act() != scr_root) return;
@@ -431,12 +519,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* Show the radiator-with-flame glyph next to the indoor temp when the
      * boiler is firing CH — original-Toon style. No "90 C" target text:
      * the glyph itself is the signal. */
-    if (dim_img_flame) {
-        if (toon_state.burner_on)
-            ui_obj_clear_flag(dim_img_flame, LV_OBJ_FLAG_HIDDEN);
-        else
-            ui_obj_add_flag(dim_img_flame, LV_OBJ_FLAG_HIDDEN);
-    }
+    dim_flame_apply(dim_img_flame);
     if (lbl_burner) ui_obj_add_flag(lbl_burner, LV_OBJ_FLAG_HIDDEN);
     if (dim_img_faucet && dim_img_drop) {
         if (toon_state.dhw_on) {
