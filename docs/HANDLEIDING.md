@@ -334,7 +334,7 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 |---|---|
 | Home Assistant | Instellingen → Home Assistant (host + Long-Lived Access Token), daarna **Apparaten beheren...** |
 | Homey | Instellingen → Homey (IP-adres + API-sleutel) |
-| Domoticz | Instellingen → Domoticz (host, eventueel gebruiker) |
+| Domoticz | Instellingen → Domoticz (host, eventueel gebruiker en wachtwoord). Tip: maak in Domoticz een gebruiker die alleen de apparaten deelt die je op de Toon wilt (Setup > Users > Set Devices); dan blijft de lijst op de Toon kort. |
 | Philips Hue | Instellingen → Philips Hue: IP van de bridge, dan **Koppelen met Bridge** en de knop op de bridge indrukken |
 | Z-Wave (ingebouwd in de Toon) | Instellingen → Z-Wave: apparaten toevoegen, verwijderen en hernoemen |
 | HomeWizard-stekkers | Instellingen → Integraties → HomeWizard stekker 1-4 (IP en naam) |
@@ -664,7 +664,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Auto-wisselen** | Een tegel laten rouleren langs integraties | [schermafdruk](handleiding/30-inst-auto-wisselen.png) |
 | **Clientmodus** | Deze Toon als kopie van een andere Toon | [13](#een-tweede-toon-clientmodus) |
 | **Dim indeling** | Je eigen dimscherm | [4](#4-het-dimscherm) |
-| **Domoticz** | Host en gebruiker, **Licht/zonwering** | [schermafdruk](handleiding/30-inst-domoticz.png) |
+| **Domoticz** | Host, gebruiker en wachtwoord (een eigen Domoticz-gebruiker beperkt welke apparaten de Toon ziet), **Licht/zonwering** | [schermafdruk](handleiding/30-inst-domoticz.png) |
 | **Energie** | Opent de statistieken | [7](#7-statistieken) |
 | **Home Assistant** | Host, token, apparaten, energie-sensoren, deurbel/camera, trackers, agenda | [8](#8-apparaten-lampen-stekkers-en-zonwering) |
 | **Homey** | IP-adres en API-sleutel (maak die in de Homey-webapp: Instellingen > API-sleutels) | [schermafdruk](handleiding/30-inst-homey.png) |

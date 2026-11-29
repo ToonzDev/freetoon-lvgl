@@ -422,6 +422,24 @@ static int dz_login(void) {
     return ok;
 }
 
+/* With a user set, log in as that user BEFORE the first request. The ladder
+ * used to try without a login first: when the Toon's address is in
+ * Domoticz's "Local Networks" (no login needed) that already succeeds, as
+ * admin, so a Domoticz user with only a few devices never took effect. */
+static void dz_ensure_login(void) {
+    if (settings.domoticz_user[0] && !g_dmzsid[0]) dz_login();
+}
+
+/* Settings changed (host / user / password): forget the session, so the
+ * next request logs in again - with the new user, not the old cookie. */
+void domoticz_reset_session(void) {
+    session_jar_path();
+    pthread_mutex_lock(&g_sess_lock);
+    remove(g_jar);
+    g_dmzsid[0] = 0;
+    pthread_mutex_unlock(&g_sess_lock);
+}
+
 /* Fetch the light/blind list and parse it into domoticz_state. Returns 0 on
  * success. This is the DATA path; the WebSocket below is only a change-trigger.
  *
@@ -438,6 +456,7 @@ static int http_getdevices(void) {
     char url[400];
 
     session_jar_path();
+    dz_ensure_login();
     snprintf(url, sizeof url, "http://%s:%s/%s", host, port, QUERY);
     if (http_fetch_cookies(url, g_jar, body, sizeof body) == 0 && strstr(body, "\"result\""))
         return parse_devices(body);
@@ -458,6 +477,7 @@ static int dz_get(const char * query, char * body, size_t n) {
     char host[80], port[8], url[400];
     parse_host(host, sizeof host, port, sizeof port);
     session_jar_path();
+    dz_ensure_login();
     snprintf(url, sizeof url, "http://%s:%s/%s", host, port, query);
     if (http_fetch_cookies(url, g_jar, body, n) == 0 && strstr(body, "\"status\"")) return 0;
     if (settings.domoticz_user[0] && dz_login() &&
@@ -569,6 +589,7 @@ int domoticz_probe(void) {
     int reached = 0;
 
     session_jar_path();
+    dz_ensure_login();
     snprintf(url, sizeof url, "http://%s:%s/%s", host, port, QUERY);
     if (http_fetch_cookies(url, g_jar, body, sizeof body) == 0) {
         reached = 1;
@@ -686,6 +707,7 @@ static void * action_thread(void * arg) {
     char host[80], port[8];
     parse_host(host, sizeof host, port, sizeof port);
     session_jar_path();
+    dz_ensure_login();
     snprintf(url, sizeof url, "http://%s:%s/%s", host, port, path);
     int ok = http_fetch_cookies(url, g_jar, body, sizeof body) == 0 &&
              strstr(body, "\"status\"");

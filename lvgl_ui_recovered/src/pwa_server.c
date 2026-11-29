@@ -1566,12 +1566,16 @@ static int handle_settings_post(int fd, const char * body) {
     if (extract_int(body, "enable_vent", &iv))        settings.enable_vent = !!iv;
     if (extract_int(body, "enable_ha", &iv))          settings.enable_ha = !!iv;
     if (extract_int(body, "enable_domoticz", &iv))    settings.enable_domoticz = !!iv;
-    if (extract_str(body, "domoticz_host", sv, sizeof sv))
-        snprintf(settings.domoticz_host, sizeof settings.domoticz_host, "%s", sv);
-    if (extract_str(body, "domoticz_user", sv, sizeof sv))
-        snprintf(settings.domoticz_user, sizeof settings.domoticz_user, "%s", sv);
-    if (extract_str(body, "domoticz_pass", sv, sizeof sv))
-        snprintf(settings.domoticz_pass, sizeof settings.domoticz_pass, "%s", sv);
+    {
+        int dz_changed = 0;
+        if (extract_str(body, "domoticz_host", sv, sizeof sv) && strcmp(sv, settings.domoticz_host)) {
+            snprintf(settings.domoticz_host, sizeof settings.domoticz_host, "%s", sv); dz_changed = 1; }
+        if (extract_str(body, "domoticz_user", sv, sizeof sv) && strcmp(sv, settings.domoticz_user)) {
+            snprintf(settings.domoticz_user, sizeof settings.domoticz_user, "%s", sv); dz_changed = 1; }
+        if (extract_str(body, "domoticz_pass", sv, sizeof sv) && strcmp(sv, settings.domoticz_pass)) {
+            snprintf(settings.domoticz_pass, sizeof settings.domoticz_pass, "%s", sv); dz_changed = 1; }
+        if (dz_changed) domoticz_reset_session();   /* next request logs in with the new values */
+    }
     if (extract_int(body, "enable_zwave", &iv))       settings.enable_zwave = !!iv;
     if (extract_int(body, "vnc_enabled", &iv)) {
         int nv = !!iv;

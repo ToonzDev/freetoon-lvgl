@@ -2213,6 +2213,7 @@ static void open_adapters(lv_event_t * e) {
  * itself (previously PWA-only). "View lights/blinds" opens the device list. */
 static lv_obj_t * ta_domoticz_host = NULL;
 static lv_obj_t * ta_domoticz_user = NULL;
+static lv_obj_t * ta_domoticz_pass = NULL;
 static lv_obj_t * lbl_domoticz_result = NULL;
 
 static void on_domoticz_enabled_change(lv_event_t * e) {
@@ -2231,8 +2232,19 @@ static void on_domoticz_apply_click(lv_event_t * e) {
     const char * u = lv_textarea_get_text(ta_domoticz_user);
     snprintf(settings.domoticz_host, sizeof(settings.domoticz_host), "%s", h ? h : "");
     snprintf(settings.domoticz_user, sizeof(settings.domoticz_user), "%s", u ? u : "");
+    /* password: empty field = keep the stored one; no user = no password */
+    const char * pw = ta_domoticz_pass ? lv_textarea_get_text(ta_domoticz_pass) : NULL;
+    if (!settings.domoticz_user[0]) settings.domoticz_pass[0] = 0;
+    else if (pw && pw[0]) snprintf(settings.domoticz_pass, sizeof(settings.domoticz_pass), "%s", pw);
+    if (ta_domoticz_pass) {
+        lv_textarea_set_text(ta_domoticz_pass, "");
+        lv_textarea_set_placeholder_text(ta_domoticz_pass, settings.domoticz_pass[0]
+            ? tr("ingesteld - leeg laten om te houden", "set - leave empty to keep") : "");
+    }
     if (settings.domoticz_host[0]) settings.enable_domoticz = 1;
     settings_save();
+    extern void domoticz_reset_session(void);
+    domoticz_reset_session();      /* log in again, as this user */
     extern int domoticz_start(void);
     domoticz_start();    /* (re)connect with the new host */
     if (!lbl_domoticz_result) return;
@@ -2291,6 +2303,21 @@ static void open_domoticz(lv_event_t * e) {
     lv_obj_align(ta_domoticz_user, LV_ALIGN_TOP_LEFT, SX(260), y);
     lv_textarea_set_one_line(ta_domoticz_user, true);
     lv_textarea_set_text(ta_domoticz_user, settings.domoticz_user);
+    y += is_t1 ? 48 : 58;
+
+    lv_obj_t * lpw = lv_label_create(p);
+    lv_obj_set_style_text_color(lpw, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lpw, SF(22), 0);
+    lv_label_set_text(lpw, tr("Wachtwoord (opt):", "Password (opt):"));
+    lv_obj_align(lpw, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
+    ta_domoticz_pass = lv_textarea_create(p);
+    lv_obj_set_size(ta_domoticz_pass, SX(420), SY(44));
+    lv_obj_align(ta_domoticz_pass, LV_ALIGN_TOP_LEFT, SX(260), y);
+    lv_textarea_set_one_line(ta_domoticz_pass, true);
+    lv_textarea_set_password_mode(ta_domoticz_pass, true);
+    lv_textarea_set_text(ta_domoticz_pass, "");
+    lv_textarea_set_placeholder_text(ta_domoticz_pass, settings.domoticz_pass[0]
+        ? tr("ingesteld - leeg laten om te houden", "set - leave empty to keep") : "");
     y += is_t1 ? 52 : 62;
 
     lv_obj_t * b_apply = lv_btn_create(p);
@@ -2314,7 +2341,15 @@ static void open_domoticz(lv_event_t * e) {
     lv_obj_set_width(lbl_domoticz_result, SX(770));
     lv_label_set_long_mode(lbl_domoticz_result, LV_LABEL_LONG_WRAP);
     lv_obj_align(lbl_domoticz_result, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_label_set_text(lbl_domoticz_result, tr("Stel de Domoticz-host in en kies Opslaan + verbinden.", "Set the Domoticz host, then Save + connect."));
+    lv_label_set_text(lbl_domoticz_result, tr(
+        "Stel de Domoticz-host in en kies Opslaan + verbinden.\n"
+        "Tip: maak in Domoticz een gebruiker die alleen de apparaten deelt die je op de Toon wilt "
+        "(Setup > Users > Set Devices) en vul die hier in. Ziet de Toon toch alle apparaten? "
+        "Haal dan zijn adres weg bij Setup > Settings > Local Networks.",
+        "Set the Domoticz host, then Save + connect.\n"
+        "Tip: create a Domoticz user that only shares the devices you want on the Toon "
+        "(Setup > Users > Set Devices) and enter it here. Does the Toon still see every device? "
+        "Then remove its address under Setup > Settings > Local Networks."));
 }
 
 /* Athom Homey Pro config (BACKLOG #28): host + API key + connection test.
