@@ -2061,7 +2061,14 @@ static void reload_and_render(void) {
         lv_label_set_text(lbl_metric_name, metric_title(selected_metric));
         lv_obj_clear_flag(lbl_metric_name, LV_OBJ_FLAG_HIDDEN);
         if (btn_plug_next) lv_obj_add_flag(btn_plug_next, LV_OBJ_FLAG_HIDDEN);
-        if (!g_cs_cur) g_cs_cur = lv_chart_add_series(chart, lv_color_hex(metrics[selected_metric].color), LV_CHART_AXIS_PRIMARY_Y);
+        if (!g_cs_cur) {
+            g_cs_cur = lv_chart_add_series(chart, lv_color_hex(metrics[selected_metric].color), LV_CHART_AXIS_PRIMARY_Y);
+            /* LVGL 8.3 leaves x_points uninitialised for non-scatter charts
+             * and lv_chart_remove_series() frees it: on the Toon that was a
+             * stale pointer -> "free(): invalid pointer", UI restart when
+             * going from Dit jaar to another tab (user report). */
+            if (g_cs_cur) { g_cs_cur->x_points = NULL; g_cs_cur->x_ext_buf_assigned = 0; }
+        }
         lv_chart_set_series_color(chart, cs, lv_color_hex(YR_PREV_COLOR));
         lv_chart_set_series_color(chart, g_cs_cur, lv_color_hex(metrics[selected_metric].color));
         render_year();
