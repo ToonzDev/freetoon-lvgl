@@ -138,17 +138,22 @@ static double feed_sources(long now) {
     }
     if (hw_state.connected_kwh) w += hw_state.kwh_power_w;
 
-    if (solar_app_active()) {
+    /* Each inverter-app system is its own source. System 1 keeps the id it
+     * had before there were two (its running total continues). */
+    for (int slot = 1; slot <= SOLAR_APP_SLOTS; slot++) {
+        if (!solar_app_slot_active(slot)) continue;
         solar_app_state_t st;
-        solar_app_get(&st);
+        solar_app_get(slot, &st);
+        char app[40];
+        snprintf(app, sizeof app, slot > 1 ? "%s#%d" : "%s", st.app, slot);
         if (st.total_wh > 0) {
-            snprintf(id, sizeof id, "app:%s:%s", st.app, st.brand);
+            snprintf(id, sizeof id, "app:%s:%s", app, st.brand);
             sacc_feed(&g_acc, id, SACC_LIFETIME, st.total_wh, now);
         } else if (st.today_wh >= 0) {
-            snprintf(id, sizeof id, "app:%s:%s:today", st.app, st.brand);
+            snprintf(id, sizeof id, "app:%s:%s:today", app, st.brand);
             sacc_feed(&g_acc, id, SACC_DAILY, st.today_wh, now);
         }
-        w += solar_app_power_w();
+        w += solar_app_slot_power_w(slot);
     }
     /* HA: the lifetime total counts when set (the W sensor then only gives
      * the live power, else the same panels would count twice). */

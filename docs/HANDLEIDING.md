@@ -599,6 +599,7 @@ Voor een **Homey Pro (2023)**.
     - **Cloud:** **API-sleutels** (bijvoorbeeld KeyId en KeySecret bij SolisCloud), of je inloggegevens van het portal.
     - **SolarEdge-cloud:** een knop om de Toon bij SolarEdge te **koppelen**. Je logt dan in bij SolarEdge en komt daarna vanzelf terug op deze pagina.
 - **Opslaan:** binnen enkele seconden leest de app de omvormer opnieuw uit. De pagina ververst tot de eerste meting er is.
+- **Twee installaties:** heb je twee omvormers, bijvoorbeeld een SolarEdge en een GoodWe? Open onderaan **Omvormer 2 (tweede installatie)** en stel de tweede daar in, met hetzelfde formulier. FreeToon telt de opbrengst van beide op (Zon-tegel, dimscherm, statistieken); de tegel van de app toont de som. Kies niet twee keer dezelfde omvormer, en geen HomeWizard kWh-meter die dezelfde panelen meet: dan telt de opbrengst dubbel. Vanaf FreeToon 1.0.26 en Omvormers 0.7.0.
 
 #### `/schema`: schakelschema
 

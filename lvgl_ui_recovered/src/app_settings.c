@@ -58,13 +58,35 @@ static char * manifest(const char * id) {
 }
 
 /* settings.file, checked to be a plain file name */
-static int conf_path(const char * id, const char * man, char * out, size_t n) {
+/* Instance 1: the settings file itself; instance 2 (a second system,
+ * "settings.instances": 2): the same name with _2 before the extension
+ * (inverters.conf -> inverters_2.conf). */
+static int conf_path(const char * id, const char * man, int inst, char * out, size_t n) {
     char file[64] = "", dir[256];
     if (!mj_str(man, "settings.file", file, sizeof file) || !file[0]) return -1;
     if (strchr(file, '/') || file[0] == '.') return -1;
     if (app_settings_dir(id, dir, sizeof dir)) return -1;
+    if (inst == 2) {
+        char * dot = strrchr(file, '.');
+        if (dot) {
+            char ext[32];
+            snprintf(ext, sizeof ext, "%s", dot);
+            *dot = 0;
+            snprintf(out, n, "%s/%s_2%s", dir, file, ext);
+        } else snprintf(out, n, "%s/%s_2", dir, file);
+        return 0;
+    }
     snprintf(out, n, "%s/%s", dir, file);
     return 0;
+}
+
+int app_settings_instances(const char * id) {
+    char * man = manifest(id);
+    if (!man) return 0;
+    double v = 1;
+    int k = (mj_num(man, "settings.instances", &v) && v >= 2) ? 2 : 1;
+    free(man);
+    return k;
 }
 
 static int kv_find(const kv_t * kv, const char * k) {
@@ -124,13 +146,13 @@ static int kv_store(const char * path, const kv_t * kv) {
     return 0;
 }
 
-int app_settings_get(const char * id, const char * key, char * out, size_t n) {
+int app_settings_get(const char * id, int inst, const char * key, char * out, size_t n) {
     out[0] = 0;
     char * man = manifest(id);
     if (!man) return 0;
     char path[320];
     int found = 0;
-    if (!conf_path(id, man, path, sizeof path)) {
+    if (!conf_path(id, man, inst, path, sizeof path)) {
         kv_t * kv = malloc(sizeof *kv);
         if (kv) {
             kv_load(path, kv);
@@ -283,19 +305,20 @@ static int expand(char * dst, size_t n, const char * src, const char * man, cons
     return all;
 }
 
-int app_settings_form(const char * id, const char * action, const char * redirect, char * buf, size_t n, int * pos) {
+int app_settings_form(const char * id, int inst, const char * action, const char * redirect, char * buf, size_t n, int * pos) {
     char * man = manifest(id);
     if (!man) return -1;
     char path[320];
-    if (!mj_find(man, "settings.fields", NULL) || conf_path(id, man, path, sizeof path)) { free(man); return -1; }
+    if (!mj_find(man, "settings.fields", NULL) || conf_path(id, man, inst, path, sizeof path)) { free(man); return -1; }
     kv_t * kv = malloc(sizeof *kv);
     if (!kv) { free(man); return -1; }
     kv_load(path, kv);
 
     char t[600], e[1200];
-    if (mj_str(man, "settings.intro", t, sizeof t) && t[0]) { esc(e, sizeof e, t); ap(buf, n, pos, "<p>%s</p>", e); }
+    if (inst != 2 && mj_str(man, "settings.intro", t, sizeof t) && t[0]) { esc(e, sizeof e, t); ap(buf, n, pos, "<p>%s</p>", e); }
     esc(e, sizeof e, action);
     ap(buf, n, pos, "<form method=\"post\" action=\"%s\" autocomplete=\"off\">", e);
+    if (inst == 2) ap(buf, n, pos, "<input type=\"hidden\" name=\"_inst\" value=\"2\">");
     for (int i = 0; i < 40; i++) {
         char fp[32];
         snprintf(fp, sizeof fp, "settings.fields[%d]", i);
@@ -366,8 +389,8 @@ int app_settings_form(const char * id, const char * action, const char * redirec
             else snprintf(phs, sizeof phs, "%s", ph);
             esc(e, sizeof e, phs);
             ap(buf, n, pos, "<input type=\"password\" name=\"%s\" placeholder=\"%s\" autocomplete=\"new-password\">", key, e);
-            if (set) ap(buf, n, pos, "<span class=\"cb\"><input type=\"checkbox\" name=\"clear_%s\" value=\"1\" id=\"c_%s\">"
-                                     "<label for=\"c_%s\">wissen</label></span>", key, key, key);
+            if (set) ap(buf, n, pos, "<span class=\"cb\"><input type=\"checkbox\" name=\"clear_%s\" value=\"1\" id=\"c%d_%s\">"
+                                     "<label for=\"c%d_%s\">wissen</label></span>", key, inst, key, inst, key);
         } else {
             char ec[AS_VAL_LEN * 2];
             esc(ec, sizeof ec, cur);
@@ -379,10 +402,12 @@ int app_settings_form(const char * id, const char * action, const char * redirec
     }
     ap(buf, n, pos,
         "<button class=\"btn\">Opslaan</button></form>"
-        "<script>(function(){function u(){document.querySelectorAll('[data-show]').forEach(function(r){"
+        /* scoped to this form: a page can hold two (two systems) */
+        "<script>(function(){var f=document.currentScript.previousElementSibling;"
+        "function u(){f.querySelectorAll('[data-show]').forEach(function(r){"
         "var s=r.getAttribute('data-show'),i=s.indexOf('='),k=s.slice(0,i),v=s.slice(i+1).split('|'),"
-        "e=document.querySelector('[name=\"'+k+'\"]');r.style.display=(!e||v.indexOf(e.value)>=0)?'':'none';});}"
-        "document.querySelectorAll('select').forEach(function(s){s.addEventListener('change',u);});u();})();</script>");
+        "e=f.querySelector('[name=\"'+k+'\"]');r.style.display=(!e||v.indexOf(e.value)>=0)?'':'none';});}"
+        "f.querySelectorAll('select').forEach(function(s){s.addEventListener('change',u);});u();})();</script>");
     free(kv);
     free(man);
     return 0;
@@ -400,12 +425,12 @@ static int in_list(const char * list, const char * key) {
     return 0;
 }
 
-int app_settings_save(const char * id, const char * body, char * msg, size_t msgn) {
+int app_settings_save(const char * id, int inst, const char * body, char * msg, size_t msgn) {
     msg[0] = 0;
     char * man = manifest(id);
     if (!man) { snprintf(msg, msgn, "App niet gevonden."); return -1; }
     char path[320];
-    if (!mj_find(man, "settings.fields", NULL) || conf_path(id, man, path, sizeof path)) {
+    if (!mj_find(man, "settings.fields", NULL) || conf_path(id, man, inst, path, sizeof path)) {
         free(man);
         snprintf(msg, msgn, "Deze app heeft geen instellingen.");
         return -1;

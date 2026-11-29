@@ -6,10 +6,15 @@
 /* Solar production measured by a marketplace app (BACKLOG #60): the app's
  * daemon reads an inverter and POSTs every poll to 127.0.0.1:10081
  * /api/v1/solar/source
- *   {"app":"inverters","brand":"enphase","ok":1,"power_w":1024,
+ *   {"app":"inverters","slot":1,"brand":"enphase","ok":1,"power_w":1024,
  *    "today_wh":21674,"total_wh":4111344,"msg":""}
  * (today_wh / total_wh -1 = not reported; ok 0 + msg = why there is no
- * reading). The core decides what to do with it (energy_solar_w()). */
+ * reading). "slot" (1 or 2, default 1) is the system: an app can read two
+ * inverters (e.g. SolarEdge + GoodWe, BACKLOG #113); their readings add up.
+ * The core answers {"ok":true,"slots":2}, so an app knows it may send slot 2.
+ * The core decides what to do with it (energy_solar_w()). */
+
+#define SOLAR_APP_SLOTS 2
 
 typedef struct {
     char   app[32];
@@ -25,13 +30,20 @@ typedef struct {
 
 /* Parse and store one post. 0 = accepted, -1 = malformed. */
 int  solar_app_post(const char * json);
-/* Copy of the current state (thread-safe). */
-void solar_app_get(solar_app_state_t * out);
-/* 1 while an app is the solar source: it posts (last post < 10 min), has an
- * inverter type set and gave a reading in the last 24 h (an inverter or its
- * WiFi stick sleeps at night, the source stays). */
+/* Copy of the state of system `slot` (1..SOLAR_APP_SLOTS; thread-safe).
+ * last_post 0 = that system never posted. */
+void solar_app_get(int slot, solar_app_state_t * out);
+/* 1 while system `slot` is a solar source: it posts (last post < 10 min),
+ * has an inverter type set and gave a reading in the last 24 h (an inverter
+ * or its WiFi stick sleeps at night, the source stays). */
+int  solar_app_slot_active(int slot);
+/* 1 while any system is a solar source. */
 int  solar_app_active(void);
-/* Production now: the last reading while fresh (< 5 min), else 0. */
+/* 1 while system `slot` posts (last post < 10 min), reading or not. */
+int  solar_app_slot_posting(int slot);
+/* Production now of system `slot`: the last reading while fresh (< 5 min), else 0. */
+float solar_app_slot_power_w(int slot);
+/* Production now, all active systems summed. */
 float solar_app_power_w(void);
 
 #endif

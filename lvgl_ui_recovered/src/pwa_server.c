@@ -3054,20 +3054,24 @@ static int handle_solar_source_post(int fd, const char * body) {
         return send_status(fd, 403, "Forbidden", "{\"err\":\"local only\"}");
     if (solar_app_post(body) != 0)
         return send_status(fd, 400, "Bad Request", "{\"err\":\"need {\\\"app\\\":...}\"}");
-    return send_json_response(fd, 200, "{\"ok\":true}");
+    /* "slots": this core keeps a second system apart (the app only starts it then) */
+    return send_json_response(fd, 200, "{\"ok\":true,\"slots\":2}");
 }
 
 static time_t g_solar_saved_at;
 
 /* Every source that counts now (they add up, see energy_solar_w()). */
 static const char * solar_source_name(char * buf, size_t n) {
-    solar_app_state_t a;
-    solar_app_get(&a);
     size_t o = 0;
     buf[0] = 0;
 #define SRC_ADD(...) do { if (o < n) { if (o) o += (size_t)snprintf(buf + o, n - o, " + "); \
                           if (o < n) o += (size_t)snprintf(buf + o, n - o, __VA_ARGS__); } } while (0)
-    if (solar_app_active()) SRC_ADD("Omvormer-app (%s)", a.brand);
+    for (int slot = 1; slot <= SOLAR_APP_SLOTS; slot++) {
+        if (!solar_app_slot_active(slot)) continue;
+        solar_app_state_t a;
+        solar_app_get(slot, &a);
+        SRC_ADD("Omvormer-app (%s)", a.brand);
+    }
     if ((settings.hw_kwh_host[0] || settings.hw_kwh2_host[0]) && hw_state.connected_kwh)
         SRC_ADD("HomeWizard kWh-meter%s", settings.hw_kwh_host[0] && settings.hw_kwh2_host[0] ? "s" : "");
     if (settings.enable_ha && (ha_state.have_solar || ha_state.have_solar_total))
@@ -3080,26 +3084,49 @@ static const char * solar_source_name(char * buf, size_t n) {
 
 /* The OAuth callback on this Toon as the browser reaches it ("http://<Host>/solar/callback"),
  * for an app's "Koppelen" button (app_settings.c {REDIRECT}). */
-static void solar_redirect_uri(const char * req, char * out, size_t n) {
+static void solar_redirect_uri(const char * req, int inst, char * out, size_t n) {
     char host[128] = "";
     if (req) req_header(req, "Host", host, sizeof host);
     for (const char * p = host; *p; p++)
         if (!(isalnum((unsigned char)*p) || strchr(".:-[]", *p))) { host[0] = 0; break; }
     if (!host[0]) snprintf(host, sizeof host, "toon:10081");
-    snprintf(out, n, "http://%s/solar/callback", host);
+    snprintf(out, n, "http://%s/solar/callback%s", host, inst == 2 ? "2" : "");
+}
+
+/* Status line of one inverter-app system. */
+static void solar_slot_status(char * body, size_t cap, int * pos, int slot, const char * label, time_t now) {
+    solar_app_state_t a;
+    solar_app_get(slot, &a);
+    if (!a.last_post) {
+        *pos += snprintf(body + *pos, cap - *pos, "<br><b>%s:</b> nog geen bericht van de app", label);
+        return;
+    }
+    char m[200];
+    html_attr_esc(m, sizeof m, a.msg);
+    if (a.ok) *pos += snprintf(body + *pos, cap - *pos, "<br><b>%s:</b> %.0f W", label, a.power_w);
+    else *pos += snprintf(body + *pos, cap - *pos, "<br><b>%s:</b> <span class=\"msg\">%s</span>", label, m);
+    if (a.today_wh >= 0) *pos += snprintf(body + *pos, cap - *pos, ", vandaag %.1f kWh", a.today_wh / 1000.0);
+    if (a.total_wh >= 0) *pos += snprintf(body + *pos, cap - *pos, ", totaal %.0f kWh", a.total_wh / 1000.0);
+    *pos += snprintf(body + *pos, cap - *pos, " <small>(%lds geleden)</small>", (long)(now - a.last_post));
 }
 
 static int handle_solar_get(int fd, const char * req, const char * msg) {
-    size_t cap = 32 * 1024;
+    size_t cap = 96 * 1024;      /* two forms (two systems) */
     char * body = malloc(cap);
     if (!body) return send_status(fd, 500, "Internal Server Error", "oom");
-    char app_id[48] = "", app_name[80] = "", src[80], ename[200];
+    char app_id[48] = "", app_name[80] = "", src[160], ename[200];
     int have_app = app_settings_find_solar(app_id, sizeof app_id, app_name, sizeof app_name);
-    solar_app_state_t a;
-    solar_app_get(&a);
+    int ninst = have_app ? app_settings_instances(app_id) : 0;
+    char type2[64] = "";
+    if (ninst >= 2) app_settings_get(app_id, 2, "TYPE", type2, sizeof type2);
+    solar_app_state_t a, a2;
+    solar_app_get(1, &a);
+    solar_app_get(2, &a2);
+    int two = ninst >= 2 && (type2[0] || solar_app_slot_posting(2));
     time_t now = time(NULL);
     /* Just saved: reload every 3 s until the app has posted with the new settings (max 30 s). */
-    int refresh = g_solar_saved_at && now - g_solar_saved_at < 30 && a.last_post <= g_solar_saved_at;
+    time_t last_post = a.last_post > a2.last_post ? a.last_post : a2.last_post;
+    int refresh = g_solar_saved_at && now - g_solar_saved_at < 30 && last_post <= g_solar_saved_at;
 
     int pos = snprintf(body, cap,
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
@@ -3122,26 +3149,34 @@ static int handle_solar_get(int fd, const char * req, const char * msg) {
     pos += snprintf(body + pos, cap - pos,
         "<div class=\"st\"><b>Bron:</b> %s<br><b>Nu:</b> %.0f W", solar_source_name(src, sizeof src),
         energy_have_solar() ? (double)energy_solar_w() : 0.0);
-    if (have_app && a.last_post) {
-        char m[200];
-        html_attr_esc(m, sizeof m, a.msg);
-        if (a.ok) pos += snprintf(body + pos, cap - pos, "<br><b>Omvormer:</b> %.0f W", a.power_w);
-        else pos += snprintf(body + pos, cap - pos, "<br><b>Omvormer:</b> <span class=\"msg\">%s</span>", m);
-        if (a.today_wh >= 0) pos += snprintf(body + pos, cap - pos, ", vandaag %.1f kWh", a.today_wh / 1000.0);
-        if (a.total_wh >= 0) pos += snprintf(body + pos, cap - pos, ", totaal %.0f kWh", a.total_wh / 1000.0);
-        pos += snprintf(body + pos, cap - pos, " <small>(%lds geleden)</small>", (long)(now - a.last_post));
-    } else if (have_app) {
-        pos += snprintf(body + pos, cap - pos, "<br><b>Omvormer:</b> nog geen bericht van de app");
+    if (have_app) {
+        solar_slot_status(body, cap, &pos, 1, two ? "Omvormer 1" : "Omvormer", now);
+        if (two) solar_slot_status(body, cap, &pos, 2, "Omvormer 2", now);
     }
     pos += snprintf(body + pos, cap - pos, "</div>");
 
     if (have_app) {
         html_attr_esc(ename, sizeof ename, app_name);
-        pos += snprintf(body + pos, cap - pos, "<h2>Omvormer (app %s)</h2>", ename);
         char redir[200];
-        solar_redirect_uri(req, redir, sizeof redir);
-        if (app_settings_form(app_id, "/solar", redir, body, cap, &pos) != 0)
+        solar_redirect_uri(req, 1, redir, sizeof redir);
+        pos += snprintf(body + pos, cap - pos, "<h2>Omvormer%s (app %s)</h2>", ninst >= 2 ? " 1" : "", ename);
+        if (app_settings_form(app_id, 1, "/solar", redir, body, cap, &pos) != 0)
             pos += snprintf(body + pos, cap - pos, "<p>De app heeft geen instellingen.</p>");
+        if (ninst >= 2) {
+            /* A second system (e.g. SolarEdge + GoodWe): its production is added
+             * to the first one. Folded away until it is set up. */
+            solar_redirect_uri(req, 2, redir, sizeof redir);
+            pos += snprintf(body + pos, cap - pos,
+                "<details%s style=\"margin-top:24px\"><summary style=\"cursor:pointer;color:#38bdf8;font-size:17px;font-weight:bold\">"
+                "Omvormer 2 (tweede installatie)</summary>"
+                "<p>Heb je twee installaties, bijvoorbeeld een SolarEdge en een GoodWe? Stel de tweede hier in; "
+                "FreeToon telt de opbrengst van beide op. Kies hier niet dezelfde omvormer als hierboven, "
+                "en geen HomeWizard kWh-meter die dezelfde panelen meet: dan telt de opbrengst dubbel.</p>",
+                type2[0] ? " open" : "");
+            if (app_settings_form(app_id, 2, "/solar", redir, body, cap, &pos) != 0)
+                pos += snprintf(body + pos, cap - pos, "<p>De app heeft geen instellingen.</p>");
+            pos += snprintf(body + pos, cap - pos, "</details>");
+        }
     } else {
         pos += snprintf(body + pos, cap - pos,
             "<h2>Omvormer</h2><p>Wil je je omvormer rechtstreeks uitlezen (Enphase, Solis, Omnik)? "
@@ -3170,10 +3205,12 @@ static int handle_solar_post(int fd, const char * req, const char * body) {
     char app_id[48] = "", app_name[80] = "", msg[300];
     if (!app_settings_find_solar(app_id, sizeof app_id, app_name, sizeof app_name))
         return handle_solar_get(fd, req, "Geen omvormer-app geïnstalleerd.");
-    if (app_settings_save(app_id, body, msg, sizeof msg) != 0)
+    /* the second system's form starts with the hidden field _inst=2 */
+    int inst = (!strncmp(body, "_inst=2", 7) || strstr(body, "&_inst=2")) && app_settings_instances(app_id) >= 2 ? 2 : 1;
+    if (app_settings_save(app_id, inst, body, msg, sizeof msg) != 0)
         return handle_solar_get(fd, req, msg);
     g_solar_saved_at = time(NULL);
-    fprintf(stderr, "[pwa] solar: settings of app %s saved via web\n", app_id);
+    fprintf(stderr, "[pwa] solar: settings of app %s (system %d) saved via web\n", app_id, inst);
     return send_redirect(fd, "/solar?saved", NULL);
 }
 
@@ -3197,7 +3234,9 @@ static int handle_solar_callback(int fd, const char * req) {
     for (const char * p = q + 1; p < end && o + 1 < sizeof qs; p++)
         if (isalnum((unsigned char)*p) || strchr("-._~%&=+", *p)) qs[o++] = *p;
     qs[o] = 0;
-    snprintf(path, sizeof path, "%s/oauth_callback", dir);
+    /* /solar/callback2: the second system (its daemon reads oauth_callback_2) */
+    int inst = !strncmp(sp ? sp + 1 : "", "/solar/callback2", 16) ? 2 : 1;
+    snprintf(path, sizeof path, "%s/oauth_callback%s", dir, inst == 2 ? "_2" : "");
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     int wfd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (wfd < 0 || write(wfd, qs, o) != (ssize_t)o) {
