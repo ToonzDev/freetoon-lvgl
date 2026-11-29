@@ -42,6 +42,7 @@ static lv_obj_t * dim_img_faucet;  /* DHW faucet — visible only on dhw_on */
 static lv_obj_t * dim_img_drop;    /* paired water-drop next to the faucet */
 static lv_obj_t * wx_icon = NULL;
 static lv_obj_t * lbl_outside = NULL;
+static lv_obj_t * lbl_wx_other = NULL;   /* the other temperature, next to the icon */
 static lv_obj_t * waste_icon = NULL;
 static lv_obj_t * waste_icon_2 = NULL;   /* 2nd bin shown when same day has 2 types */
 static lv_obj_t * lbl_waste = NULL;
@@ -532,6 +533,12 @@ static void refresh_cb(lv_timer_t * t) {
             ui_obj_add_flag(lbl_outside_temp, LV_OBJ_FLAG_HIDDEN);
         }
     }
+    if (lbl_wx_other) {
+        char o[24] = "";
+        if (settings.show_dim_weather) weather_other_temp_text(o, sizeof o);
+        ui_label_set_text(lbl_wx_other, o);
+        if (wx_icon) lv_obj_align_to(lbl_wx_other, wx_icon, LV_ALIGN_OUT_RIGHT_MID, SX(6), 0);
+    }
     if (wx_icon) {
         if (settings.show_dim_weather && weather_state.connected) {
             ui_img_set_src(wx_icon, weather_icon_for_lg(weather_state.current_icon));
@@ -1006,6 +1013,13 @@ lv_obj_t * screen_dim_create(void) {
     ui_obj_set_style_img_recolor(wx_icon, lv_color_hex(0xffffff), 0);
     ui_obj_set_style_img_recolor_opa(wx_icon, 255, 0);
     lv_obj_align_to(wx_icon, lbl_outside_temp, LV_ALIGN_OUT_BOTTOM_MID, 0, SY(2));
+
+    /* The other temperature ("voelt 3°"), small, right of the icon. */
+    lbl_wx_other = lv_label_create(scr_root);
+    ui_obj_set_style_text_color(lbl_wx_other, lv_color_hex(0xbbbbbb), 0);
+    ui_obj_set_style_text_font(lbl_wx_other, SF(22), 0);
+    ui_label_set_text(lbl_wx_other, "");
+    lv_obj_align_to(lbl_wx_other, wx_icon, LV_ALIGN_OUT_RIGHT_MID, SX(6), 0);
 
     /* No "Buiten" caption: the big temp + icon speak for themselves. */
     lbl_outside = NULL;

@@ -49,6 +49,7 @@ static lv_obj_t * dim_img_faucet;  /* DHW faucet — visible only on dhw_on */
 static lv_obj_t * dim_img_drop;    /* paired water-drop next to the faucet */
 static lv_obj_t * wx_icon = NULL;
 static lv_obj_t * lbl_outside = NULL;
+static lv_obj_t * lbl_wx_other = NULL;   /* the other temperature, next to the icon */
 static lv_obj_t * waste_icon = NULL;
 static lv_obj_t * waste_icon_2 = NULL;   /* 2nd bin shown when same day has 2 types */
 static lv_obj_t * lbl_waste = NULL;
@@ -772,6 +773,11 @@ static void refresh_cb(lv_timer_t * t) {
             ui_obj_add_flag(lbl_outside_temp, LV_OBJ_FLAG_HIDDEN);
         }
     }
+    if (lbl_wx_other) {
+        char o[24] = "";
+        if (settings.show_dim_weather) weather_other_temp_text(o, sizeof o);
+        ui_label_set_text(lbl_wx_other, o);
+    }
     if (wx_icon) {
         if (settings.show_dim_weather && weather_state.connected) {
             ui_img_set_src(wx_icon, weather_icon_for_lg(weather_state.current_icon));
@@ -1172,10 +1178,24 @@ lv_obj_t * screen_dim_grid_create(void) {
     lv_obj_set_width(lbl_outside_temp, LV_SIZE_CONTENT);
     ui_label_set_text(lbl_outside_temp, "--");
 
-    wx_icon = lv_img_create(wcol);
+    /* Icon with the other temperature ("voelt 3°") small next to it. */
+    lv_obj_t * irow = lv_obj_create(wcol);
+    lv_obj_remove_style_all(irow);
+    lv_obj_set_size(irow, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(irow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(irow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(irow, SX(6), 0);
+    ui_obj_clear_flag(irow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    wx_icon = lv_img_create(irow);
     ui_img_set_src(wx_icon, &icon_wx_cloud_lg);
     ui_obj_set_style_img_recolor(wx_icon, lv_color_hex(0xffffff), 0);
     ui_obj_set_style_img_recolor_opa(wx_icon, 255, 0);
+
+    lbl_wx_other = lv_label_create(irow);
+    ui_obj_set_style_text_color(lbl_wx_other, lv_color_hex(0xbbbbbb), 0);
+    ui_obj_set_style_text_font(lbl_wx_other, SF(22), 0);
+    ui_label_set_text(lbl_wx_other, "");
 
     /* A low block (e.g. 3x2) has no room for the 80 px icon under the big
      * temperature: the box clipped it to its top half (a "half moon" at

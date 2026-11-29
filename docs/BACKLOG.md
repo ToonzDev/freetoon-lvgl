@@ -1006,3 +1006,12 @@
 - **Request**: the tile showed a selector switch's state; switching it to a level was not possible.
 - **What**: tile_ext_apply_dz() recognises SwitchType "Selector": LevelNames (plain "Off|Laag|.." or base64 in newer Domoticz), Level and LevelOffHidden; the value is the current level's name. tile_ext_tap() returns 2 for a selector; screen_home.c shows a card with a button per level (current one marked, Off left out when hidden, tap outside or X closes); tile_ext_set_level() -> domoticz_set_selector_async() (Set Level, no 0-100 clamp) and shows the new level at once. Sim: nav mode now starts Domoticz too (enable_domoticz + domoticz_host).
 - **Not covered**: selector switches in the Apparaten hub / Verlichting tile (lights list) still toggle as on/off.
+
+### 110. Outside temperature and feel temperature together
+- **Status**: Implemented (2026-11-29), sim-rendered Toon 1 + 2 (home tile 4x2, 3x2, 2x2, 2x3; classic dim; dim grid).
+- **Request**: show both the outside and the feel temperature; the existing switch decides which one is big.
+- **What**: weather_other_temp_text() gives the temperature the big number does not show, as "voelt 3°" (big = real) or "echt 6°" (big = feel, Instellingen > Weer > Gevoelstemperatuur tonen). Weer nu tile: under the icon, or under the temperature when the caption would shrink the big number (2x2). Classic dim: right of the icon. Dim grid weather block: next to the icon. Sim: SIM_FEEL_TEMP.
+
+### 111. Statistics: UI restart going from Dit jaar to another tab
+- **Status**: Fixed (2026-11-29, 7ce6ca3); crash seen on .16 (free(): invalid pointer), not reproducible in the sim.
+- **Cause**: LVGL 8.3 lv_chart_add_series() leaves x_points uninitialised on a non-scatter chart and lv_chart_remove_series() frees it. The Dit jaar view adds a second series and removes it when leaving the view. Fix: clear x_points right after adding. Affects 1.0.24.

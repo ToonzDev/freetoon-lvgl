@@ -505,6 +505,7 @@ static void mock_state(void) {
     weather_state.current_temp = 22.6f;
     weather_state.feel_temp    = 22.0f;
     if (getenv("SIM_OUT_TEMP")) weather_state.current_temp = weather_state.feel_temp = (float)atof(getenv("SIM_OUT_TEMP"));
+    if (getenv("SIM_FEEL_TEMP")) weather_state.feel_temp = (float)atof(getenv("SIM_FEEL_TEMP"));
     /* SIM_RAIN=1: a 3-hour Buienradar curve (a shower around +1 h) for the
      * Neerslag tile / dim block. */
     if (getenv("SIM_RAIN")) {

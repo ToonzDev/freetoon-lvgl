@@ -1,5 +1,6 @@
 #ifndef TOON_WEATHER_H
 #define TOON_WEATHER_H
+#include <stddef.h>
 
 #define WEATHER_FORECAST_DAYS  5
 /* 6 so the home/dim strips can render 5 future slots after skipping
@@ -86,6 +87,8 @@ extern int weather_ext_count;
 
 /* Returns either real temperature (default) or feel temperature per settings.weather_use_feel */
 float weather_display_temp(void);
+/* The other one of the two, as "voelt 3°" / "echt 6°" ("" when offline). */
+void weather_other_temp_text(char * out, size_t n);
 float weather_hour_display_temp(const weather_hour_t * h);
 void weather_get_lat_lon(double * lat, double * lon);
 

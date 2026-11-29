@@ -153,7 +153,7 @@ static lv_obj_t * lbl_cl_hum = NULL;       /* big "45%" */
  * block on the home screen. Big temperature with the weather icon next to
  * it, the Buienradar description under it; tap = weather screen. */
 static lv_obj_t * tile_wxnow = NULL;
-static lv_obj_t * wxn_temp = NULL, * wxn_icon = NULL, * wxn_desc = NULL;
+static lv_obj_t * wxn_temp = NULL, * wxn_icon = NULL, * wxn_desc = NULL, * wxn_other = NULL;
 static lv_coord_t wxn_temp_w = 0;           /* room for the temperature text */
 static lv_obj_t * lbl_cl_quality = NULL;   /* air-quality word, coloured */
 static lv_obj_t * lbl_cl_air = NULL;       /* "CO2 650  TVOC 120" */
@@ -2171,9 +2171,15 @@ static void update_tile_wxnow(void) {
         ui_label_set_text(wxn_temp, "--");
         if (wxn_icon) ui_obj_add_flag(wxn_icon, LV_OBJ_FLAG_HIDDEN);
         if (wxn_desc) ui_label_set_text(wxn_desc, "");
+        if (wxn_other) ui_label_set_text(wxn_other, "");
         return;
     }
     dim_set_outside_temp(wxn_temp, weather_display_temp(), wxn_temp_w);
+    if (wxn_other) {
+        char o[24];
+        weather_other_temp_text(o, sizeof o);
+        ui_label_set_text(wxn_other, o);
+    }
     if (wxn_icon) {
         char ic[8];
         snprintf(ic, sizeof ic, "%s", weather_state.current_icon);
@@ -5556,16 +5562,30 @@ lv_obj_t * screen_home_create(void) {
             static const int sizes[] = { 64, 48, 36, 28 };   /* 64 = the home clock (LT_CLOCK) */
             const lv_font_t * f = SF(28);
             int col = 0, lh = 0, icon_px = 40;
+            /* Under the icon: the other temperature, small ("voelt 3°"). */
+            lv_point_t capsz;
+            lv_txt_get_size(&capsz, tr("voelt -18°", "actual -18°"), SF(16), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            int cap_h = lv_font_get_line_height(SF(16));
+            int cap_t = 0;        /* 1 = caption under the temperature (small tiles) */
             for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
                 const lv_font_t * c = SF(sizes[i]);
                 lv_point_t sz;
                 lv_txt_get_size(&sz, "-18°", c, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
                 int h = lv_font_get_line_height(c);
                 int ip = h * 9 / 10; if (ip > 80) ip = 80;          /* icon_wx_*_lg are 80 px */
-                if (h <= avail && sz.x + SX(10) + ip <= cw) { f = c; lh = h; icon_px = ip; col = 0; break; }
-                int ipc = avail - h - 4; if (ipc > 80) ipc = 80;
+                int ipb = ip > avail ? avail : ip;
+                if (ip + cap_h > avail) ip = avail - cap_h;
+                int icw = ip > capsz.x ? ip : capsz.x;
+                if (h <= avail && ip >= 32 && sz.x + SX(10) + icw <= cw) { f = c; lh = h; icon_px = ip; col = 0; break; }
+                /* The caption is wider than the icon: under the temperature
+                 * it costs no width (a 2x2 tile keeps its big number). */
+                int tw = sz.x > capsz.x ? sz.x : capsz.x;
+                if (h + cap_h <= avail && ipb >= 24 && tw + SX(10) + ipb <= cw) {
+                    f = c; lh = h; icon_px = ipb; col = 0; cap_t = 1; break;
+                }
+                int ipc = avail - h - 4 - cap_h; if (ipc > 80) ipc = 80;
                 if (ipc >= 40 && sz.x <= cw) { f = c; lh = h; icon_px = ipc; col = 1; break; }
-                f = c; lh = h; icon_px = ip;                       /* smallest: best effort */
+                f = c; lh = h; icon_px = ip < 24 ? 24 : ip;        /* smallest: best effort */
             }
 
             lv_obj_t * row = lv_obj_create(tile_wxnow);
@@ -5576,21 +5596,55 @@ lv_obj_t * screen_home_create(void) {
             lv_obj_set_style_pad_column(row, SX(10), 0);
             lv_obj_set_style_pad_row(row, 4, 0);
             ui_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-            int blk = col ? lh + 4 + icon_px : lh;
+            int icw = cap_t ? icon_px : (icon_px > capsz.x ? icon_px : capsz.x);
+            int blk = col ? lh + 4 + icon_px + cap_h
+                    : cap_t ? (lh + cap_h > icon_px ? lh + cap_h : icon_px)
+                    : (lh > icon_px + cap_h ? lh : icon_px + cap_h);
             ui_obj_align(row, LV_ALIGN_TOP_MID, 0, top + (avail - blk) / 2);
 
-            wxn_icon = lv_img_create(row);
+            /* icol: the icon with the caption under it; with cap_t the
+             * caption goes under the temperature instead (tcol). */
+            lv_obj_t * icol = lv_obj_create(row);
+            lv_obj_remove_style_all(icol);
+            lv_obj_set_size(icol, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_flex_flow(icol, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(icol, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            ui_obj_clear_flag(icol, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_t * tcol = row;
+            if (cap_t) {
+                tcol = lv_obj_create(row);
+                lv_obj_remove_style_all(tcol);
+                lv_obj_set_size(tcol, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+                lv_obj_set_flex_flow(tcol, LV_FLEX_FLOW_COLUMN);
+                lv_obj_set_flex_align(tcol, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+                ui_obj_clear_flag(tcol, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+            }
+
+            wxn_icon = lv_img_create(icol);
             ui_img_set_src(wxn_icon, &icon_wx_cloud_lg);
             ui_obj_set_style_img_recolor_opa(wxn_icon, 255, 0);
             lv_img_set_size_mode(wxn_icon, LV_IMG_SIZE_MODE_REAL);
             lv_img_set_zoom(wxn_icon, (uint16_t)(icon_px * 256 / 80));
             ui_obj_add_flag(wxn_icon, LV_OBJ_FLAG_HIDDEN);
 
-            wxn_temp = lv_label_create(row);
+            if (!cap_t) {
+                wxn_other = lv_label_create(icol);
+                ui_obj_set_style_text_color(wxn_other, lv_color_hex(COL_TEXT_DIM), 0);
+                ui_obj_set_style_text_font(wxn_other, SF(16), 0);
+                ui_label_set_text(wxn_other, "");
+            }
+
+            wxn_temp = lv_label_create(tcol);
             ui_obj_set_style_text_color(wxn_temp, lv_color_hex(COL_TEXT_HI), 0);
             ui_obj_set_style_text_font(wxn_temp, f, 0);
             ui_label_set_text(wxn_temp, "--");
-            wxn_temp_w = col ? cw : cw - icon_px - SX(10);
+            if (cap_t) {
+                wxn_other = lv_label_create(tcol);
+                ui_obj_set_style_text_color(wxn_other, lv_color_hex(COL_TEXT_DIM), 0);
+                ui_obj_set_style_text_font(wxn_other, SF(16), 0);
+                ui_label_set_text(wxn_other, "");
+            }
+            wxn_temp_w = col ? cw : cw - icw - SX(10);
 
             if (show_desc) {
                 wxn_desc = lv_label_create(tile_wxnow);
@@ -6333,7 +6387,7 @@ void screen_home_destroy(void) {
         tile_hflows = NULL;
         tile_tdial = NULL;
         tile_wifiqr = NULL;
-        tile_wxnow = NULL; wxn_temp = wxn_icon = wxn_desc = NULL;
+        tile_wxnow = NULL; wxn_temp = wxn_icon = wxn_desc = wxn_other = NULL;
         wq_tile_forget();
         for (int k = 0; k < TILE_SLOT_HOME_N; k++) hs_tile[k] = hs_title[k] = hs_main[k] = hs_sub[k] = NULL;
         g_hs_count = 0;

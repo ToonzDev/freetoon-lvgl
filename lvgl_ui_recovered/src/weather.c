@@ -14,6 +14,7 @@
 #include "shell_util.h"
 #include "http.h"
 #include "settings.h"
+#include "i18n.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,18 @@ float weather_display_temp(void) {
     if (settings.weather_use_feel)
         return weather_state.feel_temp;
     return weather_state.current_temp;
+}
+
+/* The temperature the big number does NOT show, as a short caption for next
+ * to the weather icon: "voelt 3°" under the real temperature, "echt 6°"
+ * under the feel temperature (Instellingen > Weer decides which is big). */
+void weather_other_temp_text(char * out, size_t n) {
+    if (!out || !n) return;
+    if (!weather_state.connected) { out[0] = 0; return; }
+    float v = settings.weather_use_feel ? weather_state.current_temp : weather_state.feel_temp;
+    int t = (int)(v < 0 ? v - 0.5f : v + 0.5f);
+    snprintf(out, n, settings.weather_use_feel ? tr("echt %d°", "actual %d°")
+                                               : tr("voelt %d°", "feels %d°"), t);
 }
 
 float weather_hour_display_temp(const weather_hour_t * h) {
