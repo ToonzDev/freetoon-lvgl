@@ -465,8 +465,11 @@ typedef struct {
     char wifiqr_pass[64];
     int  wifiqr_sec;
     int  wifiqr_hidden;
-    /* Screen off (black, backlight 0) when dimmed in the Thuis preset too,
-     * next to dim_sleep_away_black for Slapen / Weg. */
+    /* "Dim scherm altijd uit": dimming always switches the screen off
+     * (black, backlight 0) - never the dim screen, in every program. The
+     * name is from 1.0.24, when it meant "also in Thuis"; kept for the cfg
+     * key, the web API and the plugin ABI. dim_sleep_away_black does the
+     * same for Slapen / Weg only. */
     int  dim_home_black;
     /* Water tile: 0 = meter reading (m3), 1 = today's usage (litres). */
     int    water_tile_mode;

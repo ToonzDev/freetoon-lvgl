@@ -130,11 +130,12 @@ lv_obj_t * screen_black_create(void) {
 static inline int is_sleep_or_away(void) {
     return (toon_state.active_state == 2 || toon_state.active_state == 3);
 }
-/* Dimmed = screen off (black, backlight 0)? Slapen / Weg with
- * dim_sleep_away_black, Thuis (1) with dim_home_black. */
+/* Dimmed = screen off (black, backlight 0)? Always with dim_home_black
+ * ("Dim scherm altijd uit": never the dim screen, whatever the program),
+ * else in Slapen / Weg with dim_sleep_away_black. */
 static int want_black(void) {
+    if (settings.dim_home_black) return 1;
     if (settings.dim_sleep_away_black && is_sleep_or_away()) return 1;
-    if (settings.dim_home_black && toon_state.active_state == 1) return 1;
     return 0;
 }
 

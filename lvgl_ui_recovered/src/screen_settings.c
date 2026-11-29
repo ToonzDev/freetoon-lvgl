@@ -1044,10 +1044,11 @@ static void open_display_modal(lv_event_t * e) {
     y += 82;
 
     /* Screen off on sleep / away presets (pure black + backlight 0) */
-    r = panel_row(p, y, tr("Scherm uit bij Slapen en Weg", "Screen off on Sleep and Away"), NULL);
+    r = panel_row(p, y, tr("Dim scherm uit bij Slapen en Weg", "Dim screen off on Sleep and Away"), NULL);
     row_switch(r, settings.dim_sleep_away_black, on_dim_sleep_away_black_change);
     y += 82;
-    r = panel_row(p, y, tr("Scherm uit bij Thuis", "Screen off on Home"), NULL);
+    /* never the dim screen: dimming always switches the screen off */
+    r = panel_row(p, y, tr("Dim scherm altijd uit", "Dim screen always off"), NULL);
     row_switch(r, settings.dim_home_black, on_dim_home_black_change);
     y += 82;
 

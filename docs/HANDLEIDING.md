@@ -191,8 +191,8 @@ Met **Instellingen → Dim indeling** stel je het dimscherm net als het beginsch
 - **Automatisch dimmen bij inactiviteit** en de **wachttijd**.
 - **Helderheid actief** en **Helderheid gedimd**, en **Auto-helderheid** met de lichtsensor (Toon 2).
 - **Scherm uit:**
-  - **Scherm uit bij Slapen en Weg:** het scherm gaat helemaal uit in plaats van te dimmen.
-  - **Scherm uit bij Thuis:** hetzelfde in het programma Thuis.
+  - **Dim scherm uit bij Slapen en Weg:** in de programma's Slapen en Weg gaat het scherm helemaal uit in plaats van te dimmen.
+  - **Dim scherm altijd uit:** het scherm gaat altijd helemaal uit in plaats van te dimmen, in elk programma en ook bij handmatig. Je ziet het dimscherm dan nooit.
 - **Weergave:**
   - **Dunne letters op dimscherm:** een dunnere letter voor de klok en de temperatuur.
   - **Ook nachttemperatuur in voorspelling op dimscherm**, bijvoorbeeld "22°/12°".
