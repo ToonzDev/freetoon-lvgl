@@ -21,7 +21,6 @@
 #include "theme.h"
 #include "ui_lazy.h"
 #include "homey.h"
-#include "tile_lights.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -47,7 +46,6 @@ typedef struct {
     lv_obj_t * btn;
     lv_obj_t * btn_lbl;
     lv_obj_t * sl;
-    lv_obj_t * pin;                  /* "on the Verlichting home tile" toggle */
 } hrow_t;
 
 static lv_obj_t   * scr_root = NULL;
@@ -132,29 +130,8 @@ static void on_open (lv_event_t * e) { cover(e, "up"); }
 static void on_stop (lv_event_t * e) { cover(e, "idle"); }
 static void on_close(lv_event_t * e) { cover(e, "down"); }
 
-/* The home button puts a device on the Verlichting tile (tile_lights.h):
- * a free button, or else the second one (the first moves up). */
-static char g_tile_ref[TL_SLOTS][TL_REF_LEN + 4];
-static void tile_refs(void) {
-    for (int k = 0; k < TL_SLOTS; k++) {
-        tl_src_t s = tl_resolve(k);
-        tl_ref(&s, g_tile_ref[k], sizeof g_tile_ref[k]);
-    }
-}
-static int is_pinned(const char * id) {
-    for (int k = 0; k < TL_SLOTS; k++)
-        if (!strncmp(g_tile_ref[k], "hy:", 3) && !strcmp(g_tile_ref[k] + 3, id)) return 1;
-    return 0;
-}
-static void on_pin(lv_event_t * e) {
-    hrow_t * r = ev_row(e);
-    if (!r) return;
-    char ref[TL_REF_LEN + 4];
-    snprintf(ref, sizeof ref, "hy:%s", r->id);
-    tile_refs();
-    tl_pin(ref, !is_pinned(r->id), 1);
-    refresh_rows();
-}
+/* No "on the Verlichting tile" button here any more: that tile's lamps are
+ * chosen with a long press on the tile (screen_tile_lights.c). */
 
 static void back_async(void * unused) { (void)unused; ui_pop(); }
 static void on_back(lv_event_t * e) { (void)e; lv_async_call(back_async, NULL); }
@@ -213,7 +190,7 @@ static void build_card(int i) {
     lv_obj_set_style_pad_all(c, 8, 0);
     lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
 
-    int ctl_w = r->cover ? 3 * 52 + 8 : r->toggle ? 64 + 44 : r->run ? 84 : 0;
+    int ctl_w = r->cover ? 3 * 52 + 8 : r->toggle ? 64 : r->run ? 84 : 0;
     lv_obj_t * nm = lv_label_create(c);
     lv_obj_set_width(nm, lv_pct(100));
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
@@ -240,8 +217,6 @@ static void build_card(int i) {
         r->btn = mk_btn(c, "--", 64, 34, COL_OFF, on_toggle, ri);
         r->btn_lbl = lv_obj_get_child(r->btn, 0);
         lv_obj_align(r->btn, LV_ALIGN_TOP_RIGHT, 0, 0);
-        r->pin = mk_btn(c, LV_SYMBOL_HOME, 38, 34, COL_OFF, on_pin, ri);
-        lv_obj_align(r->pin, LV_ALIGN_TOP_RIGHT, -70, 0);
     } else if (r->run) {
         lv_obj_t * b = mk_btn(c, tr("Start", "Run"), 84, 36, 0x2e5e8a, on_toggle, ri);
         lv_obj_set_style_text_color(lv_obj_get_child(b, 0), lv_color_hex(0xffffff), 0);
@@ -310,7 +285,6 @@ static int row_text(hrow_t * r, const hy_dev_t * d, char * out, size_t osz) {
 }
 
 static void refresh_rows(void) {
-    tile_refs();
     homey_lock();
     for (int i = 0; i < nrows; i++) {
         hrow_t * r = &rows[i];
@@ -326,8 +300,6 @@ static void refresh_rows(void) {
             ui_label_set_text(r->btn_lbl, on == 1 ? tr("Aan", "On") : on == 0 ? tr("Uit", "Off") : "--");
             ui_obj_set_style_bg_color(r->btn, lv_color_hex(on == 1 ? COL_ON : COL_OFF), 0);
         }
-        if (r->pin)
-            ui_obj_set_style_bg_color(r->pin, lv_color_hex(is_pinned(r->id) ? 0xddaa44 : COL_OFF), 0);   /* Verlichting tile accent */
         if (r->sl && d && !lv_obj_has_state(r->sl, LV_STATE_PRESSED)) {
             if (!d->available) lv_obj_add_state(r->sl, LV_STATE_DISABLED);
             else lv_obj_clear_state(r->sl, LV_STATE_DISABLED);
