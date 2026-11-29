@@ -544,6 +544,10 @@ static void dim_dial_update(void) {
             snprintf(b, sizeof b, "%s", toon_state.burner_on ? tr("Verwarmen", "Heating") : tr("Voorverwarmen", "Pre-heating"));
         ui_label_set_text(dim_dl_state, b);
         ui_obj_clear_flag(dim_dl_state, LV_OBJ_FLAG_HIDDEN);
+    } else if (toon_state.dhw_on && !dim_dl_small) {
+        /* as the home tile (tile_dial.c): hot water is shown too (user report) */
+        ui_label_set_text(dim_dl_state, tr("Warm water", "Hot water"));
+        ui_obj_clear_flag(dim_dl_state, LV_OBJ_FLAG_HIDDEN);
     } else {
         ui_obj_add_flag(dim_dl_state, LV_OBJ_FLAG_HIDDEN);
     }
