@@ -751,12 +751,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* Show the radiator-with-flame glyph next to the indoor temp when the
      * boiler is firing CH — original-Toon style. No "90 C" target text:
      * the glyph itself is the signal. */
-    if (dim_img_flame) {
-        if (toon_state.burner_on)
-            ui_obj_clear_flag(dim_img_flame, LV_OBJ_FLAG_HIDDEN);
-        else
-            ui_obj_add_flag(dim_img_flame, LV_OBJ_FLAG_HIDDEN);
-    }
+    dim_flame_apply(dim_img_flame);
     if (lbl_burner) ui_obj_add_flag(lbl_burner, LV_OBJ_FLAG_HIDDEN);
     if (dim_img_faucet && dim_img_drop) {
         if (toon_state.dhw_on) {

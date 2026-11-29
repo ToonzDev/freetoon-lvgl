@@ -36,6 +36,9 @@ void screen_home_open_news(void);
 lv_obj_t * screen_thermostat_create(void);
 lv_obj_t * screen_dim_create(void);
 lv_obj_t * screen_dim_grid_create(void);   /* custom grid dim (opt-in); used by screen_dim_create */
+/* Radiator+flame glyph on the dim screens: hidden when the burner is off, else
+ * red in 8 steps with the OpenTherm modulation (on/off boilers: full red). */
+void dim_flame_apply(lv_obj_t * img);
 /* Dim screens: font for the big clock + indoor/outdoor temperature — Bold, or
  * thin Regular (same size) when settings.dim_thin_font is set. */
 const lv_font_t * dim_big_font(void);
