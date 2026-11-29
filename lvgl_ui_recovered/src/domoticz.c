@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <ctype.h>
 #include <stdint.h>
 #include <unistd.h>
 #include <pthread.h>
@@ -118,15 +119,48 @@ static void url_pct(const char * in, char * out, size_t osz) {
 
 /* Build "http://[user:pass@]host/<path>" for the control GETs. host may include
  * a scheme; we normalise to bare host:port. */
+/* Percent-encode everything but unreserved chars (user / password in a URL). */
+static void url_userinfo(const char * in, char * out, size_t osz) {
+    size_t o = 0;
+    for (const unsigned char * p = (const unsigned char *)in; *p && o + 4 < osz; p++) {
+        if (isalnum(*p) || *p == '-' || *p == '.' || *p == '_' || *p == '~') out[o++] = (char)*p;
+        else o += (size_t)snprintf(out + o, osz - o, "%%%02X", *p);
+    }
+    out[o] = 0;
+}
+
 static void build_url(char * out, size_t osz, const char * path) {
     const char * host = settings.domoticz_host;
     if (strncmp(host, "http://", 7) == 0)  host += 7;
     else if (strncmp(host, "https://", 8) == 0) host += 8;
-    if (settings.domoticz_user[0])
-        snprintf(out, osz, "http://%s:%s@%s/%s",
-                 settings.domoticz_user, settings.domoticz_pass, host, path);
-    else
+    if (settings.domoticz_user[0]) {
+        char u[100], pw[200];
+        url_userinfo(settings.domoticz_user, u, sizeof u);
+        url_userinfo(settings.domoticz_pass, pw, sizeof pw);
+        snprintf(out, osz, "http://%s:%s@%s/%s", u, pw, host, path);
+    } else
         snprintf(out, osz, "http://%s/%s", host, path);
+}
+
+/* With a user set, ask with HTTP Basic first. Domoticz applies Basic as that
+ * user even for a client in its "Trusted/Local Networks", while a logincheck
+ * from such a client gets no session cookie at all - so the cookie route ran
+ * as admin and a Domoticz user limited to a few devices had no effect (seen
+ * on Domoticz 2025.2). Remembered per session: a Domoticz that refuses Basic
+ * costs one extra request, then the cookie ladder below is used. */
+static int g_basic = 0;     /* 0 = untried, 1 = works, -1 = refused */
+static int dz_basic(const char * path, char * body, size_t n) {
+    if (!settings.domoticz_user[0] || g_basic < 0) return 0;
+    char url[600], st[8] = "";
+    build_url(url, sizeof url, path);
+    int ok = http_fetch(url, body, n) == 0 && mj_str(body, "status", st, sizeof st) &&
+             strcmp(st, "OK") == 0;
+    if (g_basic == 0) {
+        g_basic = ok ? 1 : -1;
+        fprintf(stderr, "[domoticz] HTTP Basic as '%s': %s\n", settings.domoticz_user,
+                ok ? "ok" : "refused, using session login");
+    }
+    return ok;
 }
 
 /* Copy the string value of "key" : "value" from a JSON object slice. */
@@ -437,6 +471,7 @@ void domoticz_reset_session(void) {
     pthread_mutex_lock(&g_sess_lock);
     remove(g_jar);
     g_dmzsid[0] = 0;
+    g_basic = 0;
     pthread_mutex_unlock(&g_sess_lock);
 }
 
@@ -455,6 +490,7 @@ static int http_getdevices(void) {
     static char body[64 * 1024];
     char url[400];
 
+    if (dz_basic(QUERY, body, sizeof body)) return parse_devices(body);
     session_jar_path();
     dz_ensure_login();
     snprintf(url, sizeof url, "http://%s:%s/%s", host, port, QUERY);
@@ -476,6 +512,7 @@ static int http_getdevices(void) {
 static int dz_get(const char * query, char * body, size_t n) {
     char host[80], port[8], url[400];
     parse_host(host, sizeof host, port, sizeof port);
+    if (dz_basic(query, body, n)) return 0;
     session_jar_path();
     dz_ensure_login();
     snprintf(url, sizeof url, "http://%s:%s/%s", host, port, query);
@@ -596,6 +633,7 @@ int domoticz_probe(void) {
     char url[400];
     int reached = 0;
 
+    if (dz_basic(QUERY, body, sizeof body)) { parse_devices(body); return domoticz_state.count; }
     session_jar_path();
     dz_ensure_login();
     snprintf(url, sizeof url, "http://%s:%s/%s", host, port, QUERY);
@@ -714,6 +752,7 @@ static void * action_thread(void * arg) {
      * on failure), HTTP Basic as the last resort. */
     char host[80], port[8];
     parse_host(host, sizeof host, port, sizeof port);
+    if (dz_basic(path, body, sizeof body)) { free(a); return NULL; }
     session_jar_path();
     dz_ensure_login();
     snprintf(url, sizeof url, "http://%s:%s/%s", host, port, path);

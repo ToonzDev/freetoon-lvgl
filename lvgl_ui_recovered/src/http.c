@@ -18,6 +18,31 @@
 #include <sys/time.h>
 #include <errno.h>
 
+/* "user:pass" (percent-encoded, as in a URL) -> base64 for a Basic header. */
+static void basic_auth_b64(const char * ui, char * out, size_t osz) {
+    char raw[192];
+    size_t n = 0;
+    for (const char * p = ui; *p && n + 1 < sizeof raw; p++) {
+        if (*p == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) {
+            char h[3] = { p[1], p[2], 0 };
+            raw[n++] = (char)strtol(h, NULL, 16);
+            p += 2;
+        } else raw[n++] = *p;
+    }
+    static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t o = 0;
+    for (size_t i = 0; i < n && o + 5 < osz; i += 3) {
+        unsigned v = (unsigned char)raw[i] << 16;
+        if (i + 1 < n) v |= (unsigned char)raw[i + 1] << 8;
+        if (i + 2 < n) v |= (unsigned char)raw[i + 2];
+        out[o++] = T[(v >> 18) & 63];
+        out[o++] = T[(v >> 12) & 63];
+        out[o++] = i + 1 < n ? T[(v >> 6) & 63] : '=';
+        out[o++] = i + 2 < n ? T[v & 63] : '=';
+    }
+    out[o] = 0;
+}
+
 static int socket_http_fetch(const char * url, char * out, size_t out_max, int timeout_s) {
     const char * p = url + 7;
     const char * slash = strchr(p, '/');
@@ -26,6 +51,19 @@ static int socket_http_fetch(const char * url, char * out, size_t out_max, int t
     if (hlen == 0 || hlen >= sizeof(host_port)) return -1;
     memcpy(host_port, p, hlen);
     host_port[hlen] = '\0';
+
+    /* http://user:pass@host/ -> Basic header. Without this the userinfo was
+     * taken for the host name, the lookup failed and curl was never tried,
+     * so Basic auth (Domoticz) silently never worked. */
+    char auth[280] = "";
+    char * at = strrchr(host_port, '@');
+    if (at) {
+        *at = '\0';
+        char b64[256];
+        basic_auth_b64(host_port, b64, sizeof b64);
+        snprintf(auth, sizeof auth, "Authorization: Basic %s\r\n", b64);
+        memmove(host_port, at + 1, strlen(at + 1) + 1);
+    }
 
     const char * path = slash ? slash : "/";
 
@@ -70,8 +108,9 @@ static int socket_http_fetch(const char * url, char * out, size_t out_max, int t
         "GET %s HTTP/1.0\r\n"
         "Host: %s\r\n"
         "User-Agent: toonui/1.0\r\n"
+        "%s"
         "Connection: close\r\n\r\n",
-        path, host);
+        path, host, auth);
     if (req_len <= 0 || req_len >= (int)sizeof(req) || send(s, req, req_len, 0) != req_len) {
         close(s);
         return -2;
