@@ -1166,6 +1166,9 @@ static void refresh_cb(lv_timer_t * t) {
                 if (dim_rain_lbl_times[0]) ui_label_set_text(dim_rain_lbl_times[0], tr("Nu", "Now"));
                 if (dim_rain_lbl_times[1]) ui_label_set_text(dim_rain_lbl_times[1],
                         rsnap.points_3h[dim_rain_nlab >= 4 ? n / 3 : n / 2].time_str);
+                /* centred: re-align now that the label has its text (its width) */
+                if (dim_rain_lbl_times[1] && dim_rain_chart && dim_rain_nlab == 3)
+                    lv_obj_align_to(dim_rain_lbl_times[1], dim_rain_chart, LV_ALIGN_OUT_BOTTOM_MID, 0, 2);
                 if (dim_rain_lbl_times[2]) ui_label_set_text(dim_rain_lbl_times[2], rsnap.points_3h[2 * n / 3].time_str);
                 if (dim_rain_lbl_times[3]) {
                     ui_label_set_text(dim_rain_lbl_times[3], rsnap.points_3h[n - 1].time_str);
@@ -1701,7 +1704,7 @@ lv_obj_t * screen_dim_grid_create(void) {
 
         /* In a narrow block (2 cells) there is no room for the "Neerslag" title
          * next to the status text: the drop icon says it already. */
-        int show_title = rbw >= 170;
+        int show_title = rbw > 200;    /* Toon 2 2-cell block is 170 px: no room */
         dim_rain_lbl_title = NULL;
         if (show_title) {
             dim_rain_lbl_title = lv_label_create(rhdr);

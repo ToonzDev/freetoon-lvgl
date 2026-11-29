@@ -309,7 +309,8 @@ static const lv_font_t * pick_date_font(const char * txt, lv_coord_t max_w, lv_c
  * Tint: 8 steps. Step 8 is the original glyph colour (0xff8866); lower steps
  * fade towards a dark red, so "more red" = "more heat". An OpenTherm boiler
  * reports its modulation: >0..12.5 % is step 1, ..25 % step 2, ... ..100 %
- * step 8; 0 % hides the glyph. An on/off boiler has no modulation: firing =
+ * step 8; 0 % while burning (minimum fire, or no modulation data) is step 1.
+ * Burner off hides the glyph. An on/off boiler has no modulation: firing =
  * full red and a full flame.
  * Fill: the flame (drop) left of the radiator also fills from the bottom with
  * the modulation percentage, in the full red. The part of the drop that is not
@@ -358,14 +359,16 @@ void dim_flame_apply(lv_obj_t * img) {
     int fill_rows = 0;
     if (toon_state.burner_on) {
         if (toon_state.boiler_type == 0) {              /* OpenTherm: follow the modulation */
+            /* 0 % relative modulation while burning = minimum fire (and
+             * boilers/adapters without modulation data always report 0):
+             * still show the glyph at step 1 with a minimal fill. */
             float mod = toon_state.modulation_level;
-            if (mod > 0.0f) {
-                if (mod > 100.0f) mod = 100.0f;
-                step = (int)((mod * DIM_FLAME_STEPS + 99.999f) / 100.0f);   /* ceil(mod / 12.5) */
-                if (step < 1) step = 1;
-                fill_rows = (int)(mod * DIM_FLAME_ROWS / 100.0f + 0.5f);
-                if (fill_rows < 1) fill_rows = 1;       /* >0 % always shows something */
-            }
+            if (mod < 0.0f) mod = 0.0f;
+            if (mod > 100.0f) mod = 100.0f;
+            step = (int)((mod * DIM_FLAME_STEPS + 99.999f) / 100.0f);   /* ceil(mod / 12.5) */
+            if (step < 1) step = 1;
+            fill_rows = (int)(mod * DIM_FLAME_ROWS / 100.0f + 0.5f);
+            if (fill_rows < 1) fill_rows = 1;           /* burning always shows something */
         } else {
             step = DIM_FLAME_STEPS;                     /* on/off boiler: firing = full red */
             fill_rows = DIM_FLAME_ROWS;
