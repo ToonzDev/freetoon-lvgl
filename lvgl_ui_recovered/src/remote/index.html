@@ -383,7 +383,10 @@ function applyLayout() {
     var el, bind = BIND_IDX[tl.t] !== undefined ? binds[BIND_IDX[tl.t]] : "";
     if (tl.t === 12) { if (!tl.id) return; el = makeSlot(tl.id, si++); }
     else if (bind) el = makeSlot(bind, si++);
-    else el = grid.querySelector('[data-lt="' + (tl.t === 4 ? 3 : tl.t) + '"]');
+    /* one card for two tile types: news summary (4) -> the news card (3), the
+       round thermostat (20) -> the thermostat card (1); on the Toon the round
+       one replaces the classic one, which is then not in the layout at all */
+    else el = grid.querySelector('[data-lt="' + (tl.t === 4 ? 3 : tl.t === 20 ? 1 : tl.t) + '"]');
     if (!el || inLayout[el.id]) return;
     inLayout[el.id] = tl;
     var row = (tl.p || 0) * 8 + tl.r + 1;
@@ -391,7 +394,7 @@ function applyLayout() {
     el.style.gridRow = row + " / span " + tl.h;
     /* order = reading order for narrow screens (wide ones use the cell); there
        the clock and thermostat come first, like the Toon's left column. */
-    el.style.order = String(tl.t === 14 && !tl.p ? -2 : tl.t === 1 && !tl.p ? -1 : row * 100 + tl.c);
+    el.style.order = String(tl.t === 14 && !tl.p ? -2 : (tl.t === 1 || tl.t === 20) && !tl.p ? -1 : row * 100 + tl.c);
     next = Math.max(next, row + tl.h);
   });
   ["t-radar", "t-curtain", "t-inbox"].filter(function (id) { return !inLayout[id]; })
