@@ -580,6 +580,7 @@ void screen_settings_close_modals(void) {
 
 /* Build a dimmed full-screen backdrop + centred panel. Returns the panel;
    caller positions its content below y≈64 (title + close button live there). */
+static int g_modal_wide = 0;   /* next modal_open: near screen width (set just before the call) */
 static lv_obj_t * modal_open(const char * title, int panel_h) {
     /* Parent on the TOP LAYER, not lv_scr_act(): the Settings grid scrolls, and
      * a backdrop parented to the scrolled screen sits at content-(0,0) — i.e.
@@ -600,11 +601,16 @@ static lv_obj_t * modal_open(const char * title, int panel_h) {
     lv_obj_add_event_cb(cur_modal, modal_close, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t * panel = lv_obj_create(cur_modal);
+    /* Width: 860, or near screen width when g_modal_wide is set: the rows stay
+     * 800 wide, so the extra room is an empty strip on the right, next to
+     * the scrollbar, to swipe the list without catching a slider. */
+    int mw = g_modal_wide ? DISP_HOR - SX(24) : SX(860);
+    g_modal_wide = 0;
     int h = SY(panel_h);
     if (h > DISP_VER - SUNI(20))
         h = DISP_VER - SUNI(20);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(panel, SX(860), h);
+    lv_obj_set_size(panel, mw, h);
     lv_obj_center(panel);
     lv_obj_set_style_bg_color(panel, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
     lv_obj_set_style_border_width(panel, 0, 0);
@@ -617,7 +623,7 @@ static lv_obj_t * modal_open(const char * title, int panel_h) {
      * Starts at (0,0) so existing callers' y-offsets (e.g. y=70) place content
      * cleanly below the fixed 64px header. */
     lv_obj_t * body = lv_obj_create(panel);
-    lv_obj_set_size(body, SX(860), h);
+    lv_obj_set_size(body, mw, h);
     lv_obj_set_pos(body, 0, 0);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(body, 0, 0);
@@ -631,7 +637,7 @@ static lv_obj_t * modal_open(const char * title, int panel_h) {
 
     /* Fixed top header bar on top of the scrolling body so title & "X" never scroll off. */
     lv_obj_t * hdr = lv_obj_create(panel);
-    lv_obj_set_size(hdr, SX(860), SY(64));
+    lv_obj_set_size(hdr, mw, SY(64));
     lv_obj_set_pos(hdr, 0, 0);
     lv_obj_set_style_bg_color(hdr, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
     lv_obj_set_style_bg_opa(hdr, LV_OPA_COVER, 0);
@@ -1007,6 +1013,8 @@ static void on_clockstudio_open(lv_event_t * e) { (void)e; cs_open_settings(CS_H
 
 static void open_display_modal(lv_event_t * e) {
     (void)e;
+    /* wide, with a free strip right of the rows: a long list of sliders */
+    g_modal_wide = 1;
     lv_obj_t * p = modal_open(tr("Scherm", "Display"), 560);
     /* Six rows don't fit a fixed panel on a 600px screen — let it scroll. */
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
