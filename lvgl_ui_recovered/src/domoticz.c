@@ -493,7 +493,15 @@ static int g_dz_list_complete = 1;
  * there). Returns 1 when the answer was complete (its array really ended). */
 static int dz_collect(const char * body, dz_item_t * out, int * n, int max, int * seen) {
     const char * cur = dz_first(body), * p, * end;
-    if (!cur) return 0;
+    if (!cur) {
+        /* Domoticz leaves "result" out when a filter matches no device (e.g.
+         * no weather devices): {"status":"OK","title":"Devices"}. jsoncpp sorts
+         * keys, so "status" comes after "result" - present without "result"
+         * means a complete, empty answer, not a cut-off one. */
+        char st[8] = "";
+        return !mj_find(body, "result", NULL) && mj_str(body, "status", st, sizeof st) &&
+               strcmp(st, "OK") == 0;
+    }
     while (*n < max && (p = dz_next(&cur, &end)) != NULL) {
         char idx[16] = "";
         (*seen)++;
