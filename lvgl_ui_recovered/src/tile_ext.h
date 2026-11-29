@@ -12,6 +12,7 @@
 #include <stddef.h>
 
 #define TILE_EXT_SLOTS 33          /* = TILE_SLOT_COUNT; settings.tile_slot_ext */
+#define TILE_EXT_LEVELS 12         /* selector switch levels kept per tile */
 enum { TEXT_NONE = 0, TEXT_HA = 1, TEXT_DZ = 2 };
 
 typedef struct {
@@ -24,6 +25,12 @@ typedef struct {
     int    on;                     /* switchable: current state */
     int    have;                   /* a value arrived */
     int    error;                  /* last fetch failed / not found */
+    /* Domoticz selector switch: named levels, set with "Set Level" 0/10/20.. */
+    int    selector;               /* 1 = a selector switch */
+    int    level;                  /* current level (0, 10, 20, ...) */
+    int    nlevels;                /* names in levels[] (index i = level i*10) */
+    int    off_hidden;             /* Domoticz "LevelOffHidden": no "Off" (level 0) to choose */
+    char   levels[TILE_EXT_LEVELS][24];
 } tile_ext_t;
 
 /* Binding (UI thread). kind TEXT_NONE clears. Saves settings, asks the
@@ -33,8 +40,12 @@ int  tile_ext_kind(int slot);                      /* TEXT_* of a slot (from set
 int  tile_ext_get(int slot, tile_ext_t * out);     /* 1 = bound (out filled) */
 /* "Home Assistant: sensor.x" / "Domoticz: apparaat 12" for the assign dialog. */
 void tile_ext_describe(int slot, char * out, size_t n);
-/* Tap on the tile: toggles a switchable entity/device. 1 = handled. */
+/* Tap on the tile: toggles a switchable entity/device. 1 = handled;
+ * 2 = a Domoticz selector switch: the caller shows the levels to choose
+ * from (tile_ext_get) and calls tile_ext_set_level. */
 int  tile_ext_tap(int slot);
+/* Set a selector switch to a level (0, 10, 20, ...). */
+void tile_ext_set_level(int slot, int level);
 /* Title / value / age line for a tile. */
 void tile_ext_age(time_t changed, char * out, size_t n);
 

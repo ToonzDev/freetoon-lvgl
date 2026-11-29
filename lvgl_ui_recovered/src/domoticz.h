@@ -48,6 +48,9 @@ void domoticz_switch_async(int idx, const char * cmd);   /* "On"/"Off"/"Toggle"/
 /* Dimmer level 0..100 ("Set Level"; Domoticz switches the light on with it).
  * Updates domoticz_state at once so the UI does not jump back until the next poll. */
 void domoticz_set_level_async(int idx, int pct);
+/* Selector switch: "Set Level" to one of its levels (0, 10, 20, ...; not a
+ * percentage, can be above 100). */
+void domoticz_set_selector_async(int idx, int level);
 
 /* Every used device (sensors too), for the Integratie-tile picker. Blocking
  * (one HTTP call per Domoticz filter); returns the count, or -1 when Domoticz

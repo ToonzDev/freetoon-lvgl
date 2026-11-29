@@ -496,6 +496,7 @@ static void on_tile_longpress(lv_event_t * e) {
 }
 
 static void open_family_map(lv_event_t * e);
+static void selector_open(int slot);   /* Domoticz selector switch levels (below) */
 
 int open_integration_by_id(const char * b) {
     if (!b || !b[0]) return 0;
@@ -558,7 +559,11 @@ int open_integration_by_id(const char * b) {
 
 static int check_slot_integration_open(int slot) {
     const char * b = tile_slots_binding(slot);
-    if (b && !strcmp(b, "local:ext")) return tile_ext_tap(slot);   /* toggle, or nothing for a sensor */
+    if (b && !strcmp(b, "local:ext")) {             /* toggle, nothing for a sensor, or the selector levels */
+        int r = tile_ext_tap(slot);
+        if (r == 2) selector_open(slot);
+        return r ? 1 : 0;
+    }
     if (b && !strcmp(b, "local:wifiqr")) { wq_show_big(); return 1; }   /* the QR code full screen */
     return open_integration_by_id(b);
 }
@@ -3821,6 +3826,92 @@ static void home_show_page(int n) {
 /* LVGL sends CLICKED on release even after LONG_PRESSED: a long press on a
  * slot tile opened "Tegel toewijzen" AND then acted as a tap (opened the app
  * or the WiFi QR over the dialog, or toggled an HA switch). */
+/* ---- Domoticz selector switch on an Integratie tile: pick a level ---- */
+static lv_obj_t * g_sel_modal = NULL;
+static int g_sel_slot = -1;
+static void selector_close(void) {
+    if (g_sel_modal) { lv_obj_del(g_sel_modal); g_sel_modal = NULL; }
+}
+static void on_selector_bg(lv_event_t * e) {
+    if (lv_event_get_target(e) == g_sel_modal) selector_close();     /* tap outside the card */
+}
+static void on_selector_close(lv_event_t * e) { (void)e; selector_close(); }
+static void on_selector_pick(lv_event_t * e) {
+    int level = (int)(intptr_t)lv_event_get_user_data(e);
+    tile_ext_set_level(g_sel_slot, level);
+    selector_close();
+}
+static void selector_open(int slot) {
+    tile_ext_t c;
+    if (!tile_ext_get(slot, &c) || !c.selector || c.nlevels < 1) return;
+    selector_close();
+    g_sel_slot = slot;
+    int light = settings.home_light_mode;
+    g_sel_modal = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(g_sel_modal);
+    lv_obj_set_size(g_sel_modal, DISP_HOR, DISP_VER);
+    lv_obj_set_style_bg_color(g_sel_modal, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(g_sel_modal, LV_OPA_60, 0);
+    lv_obj_add_flag(g_sel_modal, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(g_sel_modal, on_selector_bg, LV_EVENT_CLICKED, NULL);
+
+    int first = c.off_hidden ? 1 : 0;
+    int n = c.nlevels - first;
+    int cols = n > 6 ? 3 : (n > 2 ? 2 : n);
+    int rows = (n + cols - 1) / cols;
+    int bw = SX(cols == 3 ? 220 : 280), bh = SY(64), gap = SX(12);
+    int cw = cols * bw + (cols + 1) * gap;
+    int ch = SY(80) + rows * (bh + gap) + gap;
+    lv_obj_t * card = lv_obj_create(g_sel_modal);
+    lv_obj_set_size(card, cw, ch);
+    lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_hex(light ? 0xffffff : 0x16243a), 0);
+    lv_obj_set_style_border_width(card, 0, 0);
+    lv_obj_set_style_radius(card, 16, 0);
+    lv_obj_set_style_pad_all(card, 0, 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);             /* taps on the card do not close */
+
+    lv_obj_t * t = lv_label_create(card);
+    lv_obj_set_style_text_font(t, SF(24), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(COL_TEXT_HI), 0);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(t, cw - SX(100));
+    lv_label_set_text(t, c.name);
+    lv_obj_set_pos(t, gap + SX(4), SY(22));
+
+    lv_obj_t * x = lv_btn_create(card);
+    lv_obj_set_size(x, SX(56), SY(48));
+    lv_obj_align(x, LV_ALIGN_TOP_RIGHT, -gap, SY(12));
+    lv_obj_set_style_bg_color(x, lv_color_hex(light ? 0xd0d8e2 : 0x2a3a52), 0);
+    lv_obj_add_event_cb(x, on_selector_close, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * xl = lv_label_create(x);
+    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
+    lv_obj_set_style_text_color(xl, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_center(xl);
+
+    for (int i = 0; i < n; i++) {
+        int li = first + i;                                    /* level index: level = li * 10 */
+        int act = li * 10 == c.level;
+        lv_obj_t * b = lv_btn_create(card);
+        lv_obj_set_size(b, bw, bh);
+        lv_obj_set_pos(b, gap + (i % cols) * (bw + gap), SY(80) + (i / cols) * (bh + gap));
+        lv_obj_set_style_radius(b, 12, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(act ? 0x2f6fd6 : (light ? 0xe2e8f0 : 0x24344c)), 0);
+        lv_obj_set_style_border_width(b, act ? 2 : 0, 0);
+        lv_obj_set_style_border_color(b, lv_color_hex(light ? 0x14202e : 0xffffff), 0);
+        lv_obj_add_event_cb(b, on_selector_pick, LV_EVENT_CLICKED, (void *)(intptr_t)(li * 10));
+        lv_obj_t * l = lv_label_create(b);
+        lv_obj_set_style_text_font(l, SF(20), 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(act ? 0xffffff : COL_TEXT_HI), 0);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(l, bw - SX(16));
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_text(l, c.levels[li]);
+        lv_obj_center(l);
+    }
+}
+
 static int after_long_press(lv_event_t * e) {
     lv_indev_t * in = lv_event_get_indev(e);
     return in && in->proc.long_pr_sent;

@@ -1317,6 +1317,11 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "nav")) {
         const char * out = (argc > 2) ? argv[2] : "/tmp/sim_nav.ppm";
         ui_init();                 /* home + ui stack so ui_push navigation works */
+        /* Domoticz against a local mock, as in the single-screen mode */
+        if (settings.enable_domoticz && settings.domoticz_host[0]) {
+            extern int domoticz_start(void);
+            if (domoticz_start() != 0) fprintf(stderr, "[sim] domoticz_start failed\n");
+        }
         pump(100);
         if (getenv("TOONUI_SIM_PAGE2")) { screen_home_force_page(1); pump(40); }  /* page 2 is gesture-only */
         if (getenv("TOONUI_SIM_PAGE"))  { screen_home_force_page(atoi(getenv("TOONUI_SIM_PAGE"))); pump(40); }  /* 1 = page 2, 2 = page 3 */

@@ -234,8 +234,49 @@ void tile_ext_apply_ha(const char * entity_id, const char * json, int ok) {
     pthread_mutex_unlock(&g_mtx);
 }
 
+/* Domoticz LevelNames: "Off|Laag|Midden|Hoog" (older versions) or the same
+ * base64-encoded (newer). Splits into names[]; returns the count. */
+static int b64val(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+static int dz_level_names(const char * in, char names[][24], int max) {
+    char plain[400];
+    if (strchr(in, '|')) {
+        snprintf(plain, sizeof plain, "%s", in);
+    } else {                                        /* base64 */
+        size_t o = 0; int acc = 0, bits = 0;
+        for (const char * p = in; *p && o + 1 < sizeof plain; p++) {
+            int v = b64val(*p);
+            if (v < 0) continue;                    /* '=' padding, stray chars */
+            acc = (acc << 6) | v; bits += 6;
+            if (bits >= 8) { bits -= 8; plain[o++] = (char)((acc >> bits) & 0xFF); }
+        }
+        plain[o] = 0;
+        if (!strchr(plain, '|')) return 0;
+    }
+    int n = 0;
+    for (char * s = plain; n < max; ) {
+        char * bar = strchr(s, '|');
+        if (bar) *bar = 0;
+        snprintf(names[n], 24, "%.23s", s);
+        hy_fold_text(names[n]);
+        n++;
+        if (!bar) break;
+        s = bar + 1;
+    }
+    return n;
+}
+
 void tile_ext_apply_dz(int idx, const char * obj, const char * end, int ok) {
     char name[64] = "", data[64] = "", stype[32] = "", status[40] = "", lu[32] = "", usage[40] = "";
+    char lnames[400] = "", lvl[16] = "", offh[8] = "";
+    char levels[TILE_EXT_LEVELS][24];
+    int nlev = 0, level = 0;
     if (ok && obj) {
         jget(obj, end, "Name", name, sizeof name);
         jget(obj, end, "Data", data, sizeof data);
@@ -245,11 +286,25 @@ void tile_ext_apply_dz(int idx, const char * obj, const char * end, int ok) {
         jget(obj, end, "SwitchType", stype, sizeof stype);
         jget(obj, end, "Status", status, sizeof status);
         jget(obj, end, "LastUpdate", lu, sizeof lu);
+        jget(obj, end, "LevelNames", lnames, sizeof lnames);
+        jget(obj, end, "Level", lvl, sizeof lvl);
+        jget(obj, end, "LevelOffHidden", offh, sizeof offh);
     }
     int sw = !strcmp(stype, "On/Off") || !strcmp(stype, "Dimmer");
+    int sel = !strcmp(stype, "Selector");
+    if (sel) {
+        nlev = dz_level_names(lnames, levels, TILE_EXT_LEVELS);
+        level = atoi(lvl);
+        if (nlev < 2) sel = 0;                       /* no usable names: show it as before */
+    }
     char val[64] = "";
     int on = 0;
-    if (sw) {
+    if (sel) {
+        int i = level / 10;
+        if (i >= 0 && i < nlev) snprintf(val, sizeof val, "%s", levels[i]);
+        else snprintf(val, sizeof val, "%s", status);
+        on = level > 0;
+    } else if (sw) {
         on = status[0] && strcmp(status, "Off") != 0;
         if (!strcmp(status, "On") || !strcmp(status, "Off")) snprintf(val, sizeof val, "%s", on ? tr("Aan", "On") : tr("Uit", "Off"));
         else snprintf(val, sizeof val, "%s", status);        /* "Set Level: 40 %" */
@@ -289,9 +344,32 @@ void tile_ext_apply_dz(int idx, const char * obj, const char * end, int ok) {
         snprintf(c->value, sizeof c->value, "%s", val[0] ? val : "--");
         snprintf(c->name, sizeof c->name, "%s", name);
         if (ch > 0) c->changed = ch;
-        c->switchable = sw;
+        c->switchable = sw || sel;
         c->on = on;
+        c->selector = sel;
+        c->level = level;
+        c->nlevels = sel ? nlev : 0;
+        c->off_hidden = sel && (!strcmp(offh, "true") || !strcmp(offh, "1"));
+        for (int k = 0; k < c->nlevels; k++) snprintf(c->levels[k], sizeof c->levels[k], "%.23s", levels[k]);
         c->have = 1;
+    }
+    pthread_mutex_unlock(&g_mtx);
+}
+
+void tile_ext_set_level(int slot, int level) {
+    if (slot < 0 || slot >= TILE_EXT_SLOTS) return;
+    tile_ext_t c;
+    if (!tile_ext_get(slot, &c) || c.kind != TEXT_DZ || !c.selector) return;
+    domoticz_set_selector_async(atoi(c.id), level);
+    /* show the chosen level at once; the next Domoticz value confirms it */
+    pthread_mutex_lock(&g_mtx);
+    tile_ext_t * g = &g_cache[slot];
+    if (g->kind == TEXT_DZ && !strcmp(g->id, c.id) && g->selector) {
+        g->level = level;
+        g->on = level > 0;
+        int i = level / 10;
+        if (i >= 0 && i < g->nlevels) snprintf(g->value, sizeof g->value, "%s", g->levels[i]);
+        g->changed = time(NULL);
     }
     pthread_mutex_unlock(&g_mtx);
 }
@@ -300,6 +378,7 @@ int tile_ext_tap(int slot) {
     tile_ext_t c;
     if (!tile_ext_get(slot, &c)) return 0;
     if (!c.switchable || !c.have) return 1;         /* a sensor: a tap does nothing */
+    if (c.kind == TEXT_DZ && c.selector) return 2;   /* the caller shows the levels */
     if (c.kind == TEXT_HA) ha_entity_toggle_async(c.id);
     else if (c.kind == TEXT_DZ) domoticz_switch_async(atoi(c.id), "Toggle");
     /* show the new state at once; the backend's next value confirms it */
