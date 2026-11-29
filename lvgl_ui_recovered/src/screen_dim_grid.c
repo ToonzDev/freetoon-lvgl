@@ -220,49 +220,108 @@ static void en_set_bar(lv_obj_t * fill, lv_obj_t * lbl,
 /* One vertical segmented bar (classic Toon style) inside the energy/gas block:
  * 12 stacked segment rectangles lighting up bottom->top (green -> yellow),
  * with a value label positioned underneath it. */
+/* Largest font from `fonts` (big → small) whose rendering of `sample` fits
+ * max_w wide and max_h tall; the last entry when none fits. */
+static const lv_font_t * en_pick_font(const lv_font_t * const * fonts, int n,
+                                      const char * sample, int max_w, int max_h) {
+    for (int i = 0; i < n; i++) {
+        lv_point_t sz;
+        lv_txt_get_size(&sz, sample, fonts[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (sz.x <= max_w && lv_font_get_line_height(fonts[i]) <= max_h) return fonts[i];
+    }
+    return fonts[n - 1];
+}
+
+/* Fonts and segment size of a vertical bar in a bw x bh block, with top_pad
+ * pixels kept free above it. Shared so the top gap can be derived from the
+ * 1x3 block's segment height. */
+typedef struct {
+    const lv_font_t * vfont, * ufont;
+    int lbl_total_h, lbl_gap, unit_gap, val_h;
+    int with_name;                 /* a grey name line fits under the value */
+    int sh, gp;
+} en_vbar_geom_t;
+
+static void en_vbar_geom(int bw, int bh, int top_pad, en_vbar_geom_t * g) {
+    int is_1col = (DISP_HOR < 1000) ? (bw < 70) : (bw < 90);
+
+    /* Value / unit fonts grow with the block: the largest that fits the block
+     * width and about a sixth of its height. A 1-col block shows the value
+     * with the unit on a line below; a wider block shows "value unit". */
+    static const lv_font_t * const vfonts[] = {
+        &lv_font_montserrat_48, &lv_font_montserrat_36, &lv_font_montserrat_28,
+        &lv_font_montserrat_24, &lv_font_montserrat_22, &lv_font_montserrat_20,
+        &lv_font_montserrat_18, &lv_font_montserrat_14, &lv_font_montserrat_12,
+    };
+    static const lv_font_t * const ufonts[] = {
+        &lv_font_montserrat_24, &lv_font_montserrat_22, &lv_font_montserrat_20,
+        &lv_font_montserrat_18, &lv_font_montserrat_14, &lv_font_montserrat_12,
+    };
+    const int NV = (int)(sizeof vfonts / sizeof vfonts[0]);
+    const int NU = (int)(sizeof ufonts / sizeof ufonts[0]);
+    int min_vh = is_1col ? ((DISP_VER < 600) ? 16 : 18) : ((DISP_VER < 600) ? 18 : 22);
+    int txt_h_budget = bh / 6 > min_vh ? bh / 6 : min_vh;
+    g->vfont = en_pick_font(vfonts, NV, is_1col ? "8888" : "88.8 kWh", bw - 4, txt_h_budget);
+    /* sized for the longest name ("vandaag") so the name line is not clipped */
+    g->ufont = is_1col ? en_pick_font(ufonts, NU, "vandaag", bw - 4, (txt_h_budget * 3) / 4) : NULL;
+
+    g->val_h = lv_font_get_line_height(g->vfont);
+    int unit_h = g->ufont ? lv_font_get_line_height(g->ufont) : 0;
+    g->unit_gap = g->ufont ? 1 : 0;
+    g->lbl_gap = (DISP_VER < 600) ? 3 : 4;
+    g->lbl_total_h = g->val_h + g->unit_gap + unit_h;
+
+    /* + one line for the bar's name ("nu", "vandaag", "gas", "zon"), only
+     * when the block is tall enough for it next to the smallest segments */
+    int name_h = g->ufont ? unit_h : g->val_h;
+    g->with_name = bh >= (DIM_GRID_NSEG * 2 + (DIM_GRID_NSEG - 1)) + g->lbl_gap
+                         + g->lbl_total_h + name_h + top_pad + 4;
+    if (g->with_name) g->lbl_total_h += name_h;
+
+    int avail_th = bh - g->lbl_total_h - g->lbl_gap - top_pad - 4;
+
+    /* Segments fill the free height: 12 segments + 11 gaps. */
+    g->gp = avail_th / 60;
+    if (g->gp < 1) g->gp = 1;
+    if (g->gp > 4) g->gp = 4;
+    g->sh = (avail_th - (DIM_GRID_NSEG - 1) * g->gp) / DIM_GRID_NSEG;
+    if (g->sh < 2) g->sh = 2;
+    if (g->sh > 24) g->sh = 24;
+}
+
+/* Fixed gap above every vertical bar, so all bars start at the same distance
+ * from the top whatever their block height. */
+#define EN_VBAR_TOP_PAD 8
+static int en_vbar_top_pad(void) {
+    return EN_VBAR_TOP_PAD;
+}
+
 static void en_make_vbar(lv_obj_t * parent, int bw, int bh,
                          lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t ** lbl, lv_obj_t ** unit_lbl) {
     if (!parent) return;
     int is_1col = (DISP_HOR < 1000) ? (bw < 70) : (bw < 90);
-    int sw = (DISP_HOR < 1000) ? (is_1col ? 22 : 26) : (is_1col ? 28 : 34);
+    int base_sw = (DISP_HOR < 1000) ? (is_1col ? 22 : 26) : (is_1col ? 28 : 34);
 
-    int val_h, unit_h, unit_gap, lbl_gap, lbl_total_h;
-    if (is_1col) {
-        val_h = (DISP_VER < 600) ? 16 : 18;
-        unit_h = (DISP_VER < 600) ? 12 : 14;
-        unit_gap = 1;
-        lbl_gap = (DISP_VER < 600) ? 3 : 4;
-        lbl_total_h = val_h + unit_gap + unit_h;
-    } else {
-        val_h = (DISP_VER < 600) ? 18 : 22;
-        unit_h = 0;
-        unit_gap = 0;
-        lbl_gap = (DISP_VER < 600) ? 2 : 4;
-        lbl_total_h = val_h;
-    }
-    /* + one line for the bar's name ("nu", "vandaag", "gas", "zon"), only
-     * when the block is tall enough for it next to the smallest segments */
-    int name_h = is_1col ? unit_h : val_h;
-    int with_name = bh >= (DIM_GRID_NSEG * 2 + (DIM_GRID_NSEG - 1)) + lbl_gap + lbl_total_h + name_h + 4;
-    if (with_name) lbl_total_h += name_h;
+    int top_pad = en_vbar_top_pad();
+    en_vbar_geom_t g;
+    en_vbar_geom(bw, bh, top_pad, &g);
+    const lv_font_t * vfont = g.vfont;
+    const lv_font_t * ufont = g.ufont;
+    int val_h = g.val_h, unit_gap = g.unit_gap, lbl_gap = g.lbl_gap;
+    int sh = g.sh, gp = g.gp;
+    int with_name = g.with_name;     /* room for the bar-name line (en_set_vbar_color) */
 
-    int avail_th = bh - lbl_total_h - lbl_gap;
-
-    int sh = 2, gp = 1;
-    if (avail_th >= 80) {
-        sh = (DISP_VER < 600) ? (is_1col ? 4 : 5) : (is_1col ? 5 : 6);
-        gp = 2;
-    } else if (avail_th >= 50) {
-        sh = (DISP_VER < 600) ? 3 : (is_1col ? 3 : 4);
-        gp = (DISP_VER < 600) ? 1 : (is_1col ? 1 : 2);
-    } else {
-        sh = 2;
-        gp = 1;
-    }
+    /* Bar width follows segment height, never narrower than the classic look. */
+    int sw = sh * 5;
+    /* keep the slim classic look: at most twice the old width */
+    int max_sw = base_sw * 2;
+    if (sw > max_sw) sw = max_sw;
+    if (sw < base_sw) sw = base_sw;
+    if (sw > bw - 8) sw = bw - 8 > 8 ? bw - 8 : 8;
 
     int th = DIM_GRID_NSEG * sh + (DIM_GRID_NSEG - 1) * gp;
-    int total_h = th + lbl_gap + lbl_total_h;
-    int y0 = (bh > total_h) ? (bh - total_h) / 2 : 1;
+    /* Same top gap for every bar; rounding leftovers go below the label. */
+    int y0 = top_pad;
     int x0 = (bw > sw) ? (bw - sw) / 2 : 4;
 
     for (int i = 0; i < DIM_GRID_NSEG; i++) {
@@ -279,8 +338,6 @@ static void en_make_vbar(lv_obj_t * parent, int bw, int bh,
 
     *lbl = lv_label_create(parent);
     ui_obj_set_style_text_color(*lbl, lv_color_hex(0xffffff), 0);
-    const lv_font_t * vfont = is_1col ? ((DISP_VER < 600) ? &lv_font_montserrat_14 : &lv_font_montserrat_18)
-                                      : ((DISP_VER < 600) ? &lv_font_montserrat_18 : &lv_font_montserrat_22);
     ui_obj_set_style_text_font(*lbl, vfont, 0);
     lv_obj_set_style_text_align(*lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(*lbl, bw > 0 ? bw : LV_SIZE_CONTENT);
@@ -293,7 +350,6 @@ static void en_make_vbar(lv_obj_t * parent, int bw, int bh,
         if (is_1col) {
             *unit_lbl = lv_label_create(parent);
             ui_obj_set_style_text_color(*unit_lbl, lv_color_hex(0xbbbbbb), 0);
-            const lv_font_t * ufont = (DISP_VER < 600) ? &lv_font_montserrat_12 : &lv_font_montserrat_14;
             ui_obj_set_style_text_font(*unit_lbl, ufont, 0);
             lv_obj_set_style_text_align(*unit_lbl, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_set_width(*unit_lbl, bw > 0 ? bw : LV_SIZE_CONTENT);
@@ -913,8 +969,10 @@ static void refresh_cb(lv_timer_t * t) {
         char eday_val[16], eday_unit[16];
 
         if (e_conn) {
-            if (e >= 1000) {
-                snprintf(epwr_val, sizeof epwr_val, "%.1f", e / 1000.0f);
+            if (e >= 1000) {                       /* kW: 3.45 / 34.5 / 345 */
+                float kw = e / 1000.0f;
+                snprintf(epwr_val, sizeof epwr_val,
+                         kw < 10.0f ? "%.2f" : (kw < 100.0f ? "%.1f" : "%.0f"), kw);
                 snprintf(epwr_unit, sizeof epwr_unit, "kW");
             } else {
                 snprintf(epwr_val, sizeof epwr_val, "%.0f", e);
@@ -926,7 +984,8 @@ static void refresh_cb(lv_timer_t * t) {
         }
 
         if (g_conn) {
-            snprintf(gas_val, sizeof gas_val, "%.2f", g);
+            /* fewer decimals as the number grows, so it fits the block */
+            snprintf(gas_val, sizeof gas_val, g < 10.0f ? "%.2f" : (g < 100.0f ? "%.1f" : "%.0f"), g);
             snprintf(gas_unit, sizeof gas_unit, (g_today >= 0) ? "m3" : "m3/h");
         } else {
             snprintf(gas_val, sizeof gas_val, "--");
@@ -934,8 +993,10 @@ static void refresh_cb(lv_timer_t * t) {
         }
 
         if (s_conn) {
-            if (s >= 1000) {
-                snprintf(sol_val, sizeof sol_val, "%.1f", s / 1000.0f);
+            if (s >= 1000) {                       /* kW: 3.45 / 34.5 / 345, like Stroom */
+                float skw = s / 1000.0f;
+                snprintf(sol_val, sizeof sol_val,
+                         skw < 10.0f ? "%.2f" : (skw < 100.0f ? "%.1f" : "%.0f"), skw);
                 snprintf(sol_unit, sizeof sol_unit, "kW");
             } else {
                 snprintf(sol_val, sizeof sol_val, "%.0f", s);
@@ -947,8 +1008,9 @@ static void refresh_cb(lv_timer_t * t) {
         }
 
         if (ed_conn) {
-            if (ed < 10.0f) snprintf(eday_val, sizeof eday_val, "%.2f", ed);
-            else            snprintf(eday_val, sizeof eday_val, "%.1f", ed);
+            if (ed < 10.0f)       snprintf(eday_val, sizeof eday_val, "%.2f", ed);
+            else if (ed < 100.0f) snprintf(eday_val, sizeof eday_val, "%.1f", ed);
+            else                  snprintf(eday_val, sizeof eday_val, "%.0f", ed);
             snprintf(eday_unit, sizeof eday_unit, "kWh");
         } else {
             snprintf(eday_val, sizeof eday_val, "--");
