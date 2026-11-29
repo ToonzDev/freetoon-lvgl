@@ -190,17 +190,31 @@ static void en_make_bar(lv_obj_t * parent, int w, int y, uint32_t color,
     *lbl = lv_label_create(parent);
     ui_obj_set_style_text_color(*lbl, lv_color_hex(color), 0);
     ui_obj_set_style_text_font(*lbl, &lv_font_montserrat_18, 0);
+    lv_label_set_recolor(*lbl, true);        /* grey bar name before the value */
     ui_label_set_text(*lbl, "");
     ui_obj_align(*lbl, LV_ALIGN_TOP_LEFT, 4, y + 13);
 }
+/* Value with the bar's name in grey in front: "Stroom vandaag  4.5 kWh",
+ * or the short name ("vandaag") when the long one does not fit the bar. */
 static void en_set_bar(lv_obj_t * fill, lv_obj_t * lbl,
-                       int tw, float ratio, const char * txt) {
+                       int tw, float ratio, const char * txt,
+                       const char * name, const char * short_name) {
     if (ratio < 0) ratio = 0;
     if (ratio > 1) ratio = 1;
     int w = (int)(ratio * tw + 0.5f);
     if (ratio > 0 && w < 3) w = 3;
     lv_obj_set_width(fill, w);
-    ui_label_set_text(lbl, txt);
+    char b[80];
+    const char * names[] = { name, short_name, "" };     /* "" = no room: value only */
+    for (int i = 0; i < 3; i++) {
+        if (names[i][0]) snprintf(b, sizeof b, "#8a96a3 %s#  %s", names[i], txt);
+        else             snprintf(b, sizeof b, "%s", txt);
+        lv_point_t sz;
+        lv_txt_get_size(&sz, b, lv_obj_get_style_text_font(lbl, LV_PART_MAIN), 0, 0,
+                        LV_COORD_MAX, LV_TEXT_FLAG_RECOLOR);
+        if (sz.x <= tw) break;
+    }
+    ui_label_set_text(lbl, b);
 }
 
 /* One vertical segmented bar (classic Toon style) inside the energy/gas block:
@@ -226,6 +240,11 @@ static void en_make_vbar(lv_obj_t * parent, int bw, int bh,
         lbl_gap = (DISP_VER < 600) ? 2 : 4;
         lbl_total_h = val_h;
     }
+    /* + one line for the bar's name ("nu", "vandaag", "gas", "zon"), only
+     * when the block is tall enough for it next to the smallest segments */
+    int name_h = is_1col ? unit_h : val_h;
+    int with_name = bh >= (DIM_GRID_NSEG * 2 + (DIM_GRID_NSEG - 1)) + lbl_gap + lbl_total_h + name_h + 4;
+    if (with_name) lbl_total_h += name_h;
 
     int avail_th = bh - lbl_total_h - lbl_gap;
 
@@ -265,6 +284,8 @@ static void en_make_vbar(lv_obj_t * parent, int bw, int bh,
     ui_obj_set_style_text_font(*lbl, vfont, 0);
     lv_obj_set_style_text_align(*lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(*lbl, bw > 0 ? bw : LV_SIZE_CONTENT);
+    lv_label_set_recolor(*lbl, true);        /* grey name line (wide bars) */
+    lv_obj_set_user_data(*lbl, (void *)(intptr_t)with_name);   /* en_set_vbar_color */
     ui_label_set_text(*lbl, "");
     lv_obj_set_pos(*lbl, 0, y0 + th + lbl_gap);
 
@@ -285,7 +306,7 @@ static void en_make_vbar(lv_obj_t * parent, int bw, int bh,
 }
 
 static void en_set_vbar_color(lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t * lbl, lv_obj_t * unit_lbl,
-                              float ratio, const char * val, const char * unit,
+                              float ratio, const char * val, const char * unit, const char * name,
                               uint32_t col_low, uint32_t col_high) {
     if (ratio < 0) ratio = 0;
     if (ratio > 1) ratio = 1;
@@ -298,19 +319,26 @@ static void en_set_vbar_color(lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t * lbl, lv
         uint32_t c = (fb < lit) ? (fb < 7 ? col_low : col_high) : 0x2A3540;
         ui_obj_set_style_bg_color(segs[i], lv_color_hex(c), 0);
     }
+    /* The name under value + unit: the units alone did not say what a bar
+     * shows (user suggestion). The narrow layout's unit label is grey already. */
+    int with_name = lbl && lv_obj_get_user_data(lbl) != NULL;   /* room for it (en_make_vbar) */
     if (unit_lbl) {
+        char u[48];
+        if (with_name) snprintf(u, sizeof u, "%s\n%s", unit, name);
+        else           snprintf(u, sizeof u, "%s", unit);
         if (lbl) ui_label_set_text(lbl, val);
-        ui_label_set_text(unit_lbl, unit);
+        ui_label_set_text(unit_lbl, u);
     } else if (lbl) {
-        char comb[32];
-        snprintf(comb, sizeof comb, "%s %s", val, unit);
+        char comb[64];
+        if (with_name) snprintf(comb, sizeof comb, "%s %s\n#8a96a3 %s#", val, unit, name);
+        else           snprintf(comb, sizeof comb, "%s %s", val, unit);
         ui_label_set_text(lbl, comb);
     }
 }
 
 static void en_set_vbar(lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t * lbl, lv_obj_t * unit_lbl,
-                        float ratio, const char * val, const char * unit) {
-    en_set_vbar_color(segs, lbl, unit_lbl, ratio, val, unit, 0x689F38, 0xCCCC33);
+                        float ratio, const char * val, const char * unit, const char * name) {
+    en_set_vbar_color(segs, lbl, unit_lbl, ratio, val, unit, name, 0x689F38, 0xCCCC33);
 }
 
 static void on_wake_tap(lv_event_t * e) {
@@ -936,15 +964,18 @@ static void refresh_cb(lv_timer_t * t) {
         snprintf(sdisp, sizeof sdisp, "%s %s", sol_val,  sol_unit);
         snprintf(eddisp, sizeof eddisp, "%s %s", eday_val, eday_unit);
 
-        en_set_bar(en_pwr_fill, en_pwr_lbl, en_pwr_w, er, edisp);
-        en_set_bar(en_gas_fill, en_gas_lbl, en_gas_w, gr, gdisp);
-        en_set_bar(en_sol_fill, en_sol_lbl, en_sol_w, sr, sdisp);
-        en_set_bar(en_eday_fill, en_eday_lbl, en_eday_w, edr, eddisp);
+        en_set_bar(en_pwr_fill, en_pwr_lbl, en_pwr_w, er, edisp, tr("Stroom nu", "Power now"), tr("nu", "now"));
+        en_set_bar(en_gas_fill, en_gas_lbl, en_gas_w, gr, gdisp,
+                   g_today >= 0 ? tr("Gas vandaag", "Gas today") : tr("Gas per uur", "Gas per hour"), tr("gas", "gas"));
+        en_set_bar(en_sol_fill, en_sol_lbl, en_sol_w, sr, sdisp, tr("Zon nu", "Solar now"), tr("zon", "solar"));
+        en_set_bar(en_eday_fill, en_eday_lbl, en_eday_w, edr, eddisp,
+                   tr("Stroom vandaag", "Power today"), tr("vandaag", "today"));
 
-        en_set_vbar(en_pwr_segs, en_pwr_vlbl, en_pwr_vunit, er, epwr_val, epwr_unit);
-        en_set_vbar(en_gas_segs, en_gas_vlbl, en_gas_vunit, gr, gas_val,  gas_unit);
-        en_set_vbar_color(en_sol_segs, en_sol_vlbl, en_sol_vunit, sr, sol_val, sol_unit, 0xE5A93B, 0xFFD54F);
-        en_set_vbar(en_eday_segs, en_eday_vlbl, en_eday_vunit, edr, eday_val, eday_unit);
+        en_set_vbar(en_pwr_segs, en_pwr_vlbl, en_pwr_vunit, er, epwr_val, epwr_unit, tr("nu", "now"));
+        en_set_vbar(en_gas_segs, en_gas_vlbl, en_gas_vunit, gr, gas_val,  gas_unit, tr("gas", "gas"));
+        en_set_vbar_color(en_sol_segs, en_sol_vlbl, en_sol_vunit, sr, sol_val, sol_unit, tr("zon", "solar"),
+                          0xE5A93B, 0xFFD54F);
+        en_set_vbar(en_eday_segs, en_eday_vlbl, en_eday_vunit, edr, eday_val, eday_unit, tr("vandaag", "today"));
 
         /* show_dim_bars off → hide blocks' contents.
          * dim_bars_vertical chooses horizontal mini-bars vs classic vertical segmented bars. */

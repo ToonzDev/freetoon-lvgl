@@ -170,6 +170,7 @@ static void dim_make_bar(lv_obj_t ** env, lv_obj_t ** fill,
     ui_obj_set_style_text_color(*cap, lv_color_hex(0xffffff), 0);
     ui_obj_set_style_text_font(*cap, (DISP_VER < 600) ? &lv_font_montserrat_14 : &lv_font_montserrat_18, 0);
     lv_obj_set_style_text_align(*cap, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_recolor(*cap, true);        /* grey name line under value + unit */
     ui_label_set_text(*cap, "");
 }
 
@@ -221,7 +222,8 @@ static void dim_layout_bars(void) {
 /* Apply a value to a bar slot. ratio 0..1 of the envelope. Hidden when !show. */
 static void dim_bar_set(lv_obj_t * env, lv_obj_t * fill, lv_obj_t * cap,
                         lv_obj_t * segs[DIM_NSEG],
-                        int show, float ratio, uint32_t color, const char * txt) {
+                        int show, float ratio, uint32_t color, const char * txt,
+                        const char * name) {
     if (!env) return;
     if (!show) {
         ui_obj_add_flag(env, LV_OBJ_FLAG_HIDDEN);
@@ -257,10 +259,19 @@ static void dim_bar_set(lv_obj_t * env, lv_obj_t * fill, lv_obj_t * cap,
 
     ui_obj_clear_flag(env, LV_OBJ_FLAG_HIDDEN);
     if (cap) {
-        ui_label_set_text(cap, txt);
+        /* value / unit / which bar it is ("nu", "vandaag", "gas"), the
+         * name in grey: the units alone did not say what a bar shows. */
+        char full[64];
+        snprintf(full, sizeof full, "%s\n#8a96a3 %s#", txt, name ? name : "");
+        ui_label_set_text(cap, name && name[0] ? full : txt);
         ui_obj_set_style_text_color(cap, lv_color_hex(0xffffff), 0);
         ui_obj_set_style_text_font(cap, (DISP_VER < 600) ? &lv_font_montserrat_14 : &lv_font_montserrat_18, 0);
         lv_obj_align_to(cap, env, LV_ALIGN_OUT_BOTTOM_MID, 0, SY(10));
+        /* the outer bar sits close to the edge: keep "vandaag" on screen */
+        lv_obj_update_layout(cap);
+        lv_coord_t cx = lv_obj_get_x(cap), cw = lv_obj_get_width(cap);
+        if (cx < 4) lv_obj_set_x(cap, 4);
+        else if (cx + cw > DISP_HOR - 4) lv_obj_set_x(cap, DISP_HOR - 4 - cw);
         ui_obj_clear_flag(cap, LV_OBJ_FLAG_HIDDEN);
     }
 }
@@ -660,9 +671,12 @@ static void refresh_cb(lv_timer_t * t) {
             snprintf(edtxt, sizeof edtxt, "--\nkWh");
         }
 
-        dim_bar_set(bar_gas_env,  bar_gas_fill,  bar_gas_cap,  bar_gas_segs,  show, gr,  0xffffff, gtxt);
-        dim_bar_set(bar_eact_env, bar_eact_fill, bar_eact_cap, bar_eact_segs, show, er,  0xffffff, etxt);
-        dim_bar_set(bar_eday_env, bar_eday_fill, bar_eday_cap, bar_eday_segs, show, edr, 0xffffff, edtxt);
+        dim_bar_set(bar_gas_env,  bar_gas_fill,  bar_gas_cap,  bar_gas_segs,  show, gr,  0xffffff, gtxt,
+                    tr("gas", "gas"));
+        dim_bar_set(bar_eact_env, bar_eact_fill, bar_eact_cap, bar_eact_segs, show, er,  0xffffff, etxt,
+                    tr("nu", "now"));
+        dim_bar_set(bar_eday_env, bar_eday_fill, bar_eday_cap, bar_eday_segs, show, edr, 0xffffff, edtxt,
+                    tr("vandaag", "today"));
     }
 }
 
