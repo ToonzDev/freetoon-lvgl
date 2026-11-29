@@ -53,6 +53,9 @@ void domoticz_set_level_async(int idx, int pct);
  * (one HTTP call); returns the count, or -1 when Domoticz did not answer. */
 typedef struct { int idx; char name[48]; char type[40]; char data[40]; } dz_item_t;
 int  domoticz_list_all(dz_item_t * out, int max);
+/* 0 when the last domoticz_list_all() answer was cut off (slow Domoticz,
+ * curl time limit), so the list misses devices at the end. */
+int  domoticz_list_complete(void);
 /* Integratie tiles showing a Domoticz device (tile_ext.c): fetch them now (async). */
 void domoticz_tiles_refresh_async(void);
 

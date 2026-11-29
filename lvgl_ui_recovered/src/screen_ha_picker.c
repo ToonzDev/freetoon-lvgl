@@ -127,6 +127,9 @@ static void load_tile_list(void) {
             snprintf(idx, sizeof idx, "%d", d[i].idx);
             add_row(d[i].name, detail, idx);
         }
+        if (n > 0 && !domoticz_list_complete())
+            list_message(tr("Lijst onvolledig: Domoticz antwoordde niet op tijd. Probeer het opnieuw.",
+                            "List incomplete: Domoticz did not answer in time. Try again."));
         free(d);
         return;
     }

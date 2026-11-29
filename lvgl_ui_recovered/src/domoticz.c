@@ -18,9 +18,11 @@
 #include "tile_ext.h"
 #include "http.h"
 #include "settings.h"
+#include "minijson.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <stdint.h>
 #include <unistd.h>
 #include <pthread.h>
@@ -153,13 +155,34 @@ static int jstr(const char * p, const char * end, const char * key, char * out, 
     return n > 0;
 }
 
+/* The device objects of a getdevices answer, one at a time: start with
+ * dz_first(body), then dz_next() until it returns NULL. Each object comes
+ * with its real end (one past its '}'), skipping strings and nested values
+ * - a device whose Data or Description holds a '{' or '}' (a text sensor
+ * with JSON, common with MQTT) used to throw the old strchr('}') walk off,
+ * so later devices went missing from the lists. */
+static const char * dz_first(const char * body) {
+    const char * a = body ? mj_find(body, "result", NULL) : NULL;
+    return (a && *a == '[') ? a + 1 : NULL;
+}
+static const char * dz_next(const char ** cur, const char ** oend) {
+    const char * p = *cur;
+    if (!p) return NULL;
+    while (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t' || *p == ',') p++;
+    if (*p != '{') return NULL;                       /* ']' = done, or a cut-off answer */
+    int len = 0;
+    const char * o = mj_find(p, "", &len);
+    if (!o || len <= 0) return NULL;
+    *oend = o + len;
+    *cur = o + len;
+    return o;
+}
+
 static int parse_devices(const char * body) {
     int n = 0;
-    const char * p = strstr(body, "\"result\"");
-    if (!p) return -1;
-    while (n < DOMOTICZ_MAX_DEV && (p = strstr(p, "{")) != NULL) {
-        const char * end = strstr(p, "}");
-        if (!end) break;
+    if (!strstr(body, "\"result\"")) return -1;
+    const char * cur = dz_first(body), * p, * end;
+    while (n < DOMOTICZ_MAX_DEV && (p = dz_next(&cur, &end)) != NULL) {
         char idx[16] = "", name[40] = "", stype[32] = "", status[40] = "", level[8] = "";
         jstr(p, end, "idx", idx, sizeof idx);
         jstr(p, end, "Name", name, sizeof name);
@@ -178,7 +201,6 @@ static int parse_devices(const char * body) {
             d->level = (d->kind == DZ_SWITCH) ? -1 : atoi(level);
             n++;
         }
-        p = end + 1;
     }
     domoticz_state.count = n;
     return 0;
@@ -445,35 +467,67 @@ static int dz_get(const char * query, char * body, size_t n) {
     return -1;
 }
 
+static int g_dz_list_complete = 1;
+
+/* Add the devices of one getdevices answer to out[] (skipping idx already
+ * there). Returns 1 when the answer was complete (its array really ended). */
+static int dz_collect(const char * body, dz_item_t * out, int * n, int max, int * seen) {
+    const char * cur = dz_first(body), * p, * end;
+    if (!cur) return 0;
+    while (*n < max && (p = dz_next(&cur, &end)) != NULL) {
+        char idx[16] = "";
+        (*seen)++;
+        if (!mj_str(p, "idx", idx, sizeof idx)) continue;
+        int id = (int)strtol(idx, NULL, 10), dup = 0;
+        for (int k = 0; k < *n && !dup; k++) dup = out[k].idx == id;
+        if (dup) continue;                               /* in two filters (temp + weather) */
+        dz_item_t * it = &out[*n];
+        it->idx = id;
+        if (!mj_str(p, "Name", it->name, sizeof it->name)) it->name[0] = 0;
+        if (!mj_str(p, "Type", it->type, sizeof it->type)) it->type[0] = 0;
+        if (!mj_str(p, "Data", it->data, sizeof it->data)) it->data[0] = 0;
+        if (it->name[0]) (*n)++;
+    }
+    if (*n >= max) return 1;
+    while (cur && (*cur == ' ' || *cur == '\n' || *cur == '\r' || *cur == '\t' || *cur == ',')) cur++;
+    return cur && *cur == ']';
+}
+static int dz_item_cmp(const void * a, const void * b) {
+    return strcasecmp(((const dz_item_t *)a)->name, ((const dz_item_t *)b)->name);
+}
+
+/* Every used device, for the Integratie-tile picker. Asked per Domoticz
+ * filter (lights / switches, temperature, weather, utility - CO2 and other
+ * meters are "utility") instead of all at once: on a large installation the
+ * single list took longer than curl's 8 s and came back cut off, so the
+ * devices at the end were missing (user report: CO2 sensors). Merged and
+ * sorted by name here. */
 int domoticz_list_all(dz_item_t * out, int max) {
     if (!settings.domoticz_host[0]) return -1;
+    static const char * const FILTERS[] = { "light", "temp", "weather", "utility" };
     size_t cap = 768 * 1024;
     char * body = malloc(cap);
     if (!body) return -1;
-    if (dz_get("json.htm?type=command&param=getdevices&used=true&order=Name", body, cap) != 0) {
-        free(body);
-        return -1;
-    }
-    int n = 0;
-    const char * p = strstr(body, "\"result\"");
-    while (p && n < max && (p = strchr(p, '{')) != NULL) {
-        const char * end = strchr(p, '}');
-        if (!end) break;
-        char idx[16] = "";
-        jstr(p, end, "idx", idx, sizeof idx);
-        if (idx[0]) {
-            dz_item_t * it = &out[n];
-            it->idx = (int)strtol(idx, NULL, 10);
-            jstr(p, end, "Name", it->name, sizeof it->name);
-            jstr(p, end, "Type", it->type, sizeof it->type);
-            jstr(p, end, "Data", it->data, sizeof it->data);
-            if (it->name[0]) n++;
-        }
-        p = end + 1;
+    int n = 0, seen = 0, answered = 0, complete = 1;
+    for (size_t f = 0; f < sizeof FILTERS / sizeof FILTERS[0] && n < max; f++) {
+        char q[120];
+        snprintf(q, sizeof q, "json.htm?type=command&param=getdevices&filter=%s&used=true&order=Name", FILTERS[f]);
+        if (dz_get(q, body, cap) != 0) { complete = 0; continue; }
+        answered++;
+        int ok = dz_collect(body, out, &n, max, &seen);
+        if (!ok) complete = 0;
+        fprintf(stderr, "[domoticz] device list %s: %zu bytes%s\n", FILTERS[f], strlen(body),
+                ok ? "" : " - INCOMPLETE (answer cut off)");
     }
     free(body);
+    if (!answered) return -1;
+    if (n > 1) qsort(out, (size_t)n, sizeof *out, dz_item_cmp);
+    g_dz_list_complete = complete;
+    fprintf(stderr, "[domoticz] device list: %d devices (%d objects)%s\n",
+            n, seen, complete ? "" : " - INCOMPLETE");
     return n;
 }
+int domoticz_list_complete(void) { return g_dz_list_complete; }
 
 /* Integratie tiles: read each bound device (getdevices&rid=<idx>). */
 static pthread_mutex_t g_tile_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -488,9 +542,8 @@ static void dz_poll_tiles(int only_dirty) {
         char q[96];
         snprintf(q, sizeof q, "json.htm?type=command&param=getdevices&rid=%d", idx);
         int ok = dz_get(q, body, sizeof body) == 0;
-        const char * o = ok ? strstr(body, "\"result\"") : NULL;
-        o = o ? strchr(o, '{') : NULL;
-        const char * end = o ? strchr(o, '}') : NULL;
+        const char * cur = ok ? dz_first(body) : NULL, * end = NULL;
+        const char * o = dz_next(&cur, &end);
         tile_ext_apply_dz(idx, o, end, ok && o && end);
     }
     pthread_mutex_unlock(&g_tile_mtx);
