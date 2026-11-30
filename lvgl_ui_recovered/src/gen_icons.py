@@ -65,44 +65,51 @@ def flame_alpha(x, y):
     if d >=  1:    return 0
     return int((1 - d) * 0.5 * 255)
 
-# --- FAUCET BODY ---
-# Side-view faucet: vertical pipe on left, horizontal arm to the right at top,
-# then bends down into a spout. (~32 wide x 28 tall, padded with blank around.)
-def faucet_alpha(x, y):
-    # All coords in image-space (W_FAUC, H_FAUC = 40x40)
-    a = 0
-    # Vertical pipe on left edge: x in [4,9], y in [4,30]
-    if 4 <= x <= 9 and 4 <= y <= 30: a = 255
-    # Horizontal arm top: x in [4,30], y in [4,9]
-    if 4 <= x <= 30 and 4 <= y <= 9: a = 255
-    # Downturn at right end: x in [25,30], y in [4,24]
-    if 25 <= x <= 30 and 4 <= y <= 24: a = 255
-    # Spout opening (slightly wider square): x in [23,32], y in [22,28]
-    if 23 <= x <= 32 and 22 <= y <= 28: a = 255
-    # Handle on top: x in [12,20], y in [0,4]
-    if 12 <= x <= 20 and 0 <= y <= 4: a = 255
-    # Soft AA: 1-pixel border feather
-    if a == 0:
-        # Check immediate neighbors — if any neighbor is on edge, soften
-        return 0
-    return a
+# Status icons (radiator 32x28, faucet 32x28, drop 20x28) share one height,
+# 28 px, so they line up in the thermostat's status row. 4x4 supersampled.
+def _ss(fn, x, y):
+    n = 0
+    for sy in range(4):
+        for sx in range(4):
+            if fn(x + (sx + 0.5) / 4.0, y + (sy + 0.5) / 4.0): n += 1
+    return n * 255 // 16
 
-# --- RED DROP (small teardrop, falls under spout) ---
-W_DROP, H_DROP = 14, 18
+def _rrect(px, py, x0, y0, x1, y1, r):
+    """Inside the rounded rectangle [x0,x1] x [y0,y1] with corner radius r."""
+    if not (x0 <= px <= x1 and y0 <= py <= y1): return False
+    cx = min(max(px, x0 + r), x1 - r)
+    cy = min(max(py, y0 + r), y1 - r)
+    return (px - cx) ** 2 + (py - cy) ** 2 <= r * r
+
+def _teardrop(px, py, cx, top, r):
+    """Point at (cx, top), round bottom: circle of radius r whose lowest point is
+    3.0 r below the tip (two tangent lines from the tip to the circle)."""
+    cy = top + 2.0 * r
+    if (px - cx) ** 2 + (py - cy) ** 2 <= r * r: return True
+    d = cy - top
+    L = math.sqrt(d * d - r * r)
+    ty = top + L * L / d                        # height of the tangent points
+    if top <= py <= ty:
+        return abs(px - cx) <= (py - top) * r / L
+    return False
+
+# --- FAUCET (hot water running): side view, handle on top, spout to the
+# right, a drop falling from it. 32x28.
+W_FAUC, H_FAUC = 32, 28
+def _faucet_on(px, py):
+    if _rrect(px, py, 5.0, 0.5, 19.0, 4.0, 1.7): return True          # handle
+    if 10.5 <= px <= 13.5 and 3.5 <= py <= 8.5: return True           # stem
+    if _rrect(px, py, 1.0, 8.0, 26.0, 15.0, 3.0): return True         # body
+    if 20.0 <= px <= 26.0 and 11.0 <= py <= 19.0: return True         # spout down
+    if _rrect(px, py, 19.0, 17.5, 27.0, 20.0, 1.0): return True       # spout lip
+    return _teardrop(px, py, 23.0, 21.5, 2.2)                         # the drop
+def faucet_alpha(x, y):
+    return _ss(_faucet_on, x, y)
+
+# --- DROP (water flow, blue on the dim/home screens): 20x28
+W_DROP, H_DROP = 20, 28
 def drop_alpha(x, y):
-    cx = W_DROP / 2.0 - 0.5
-    t = y / (H_DROP - 1)
-    # Drop shape: pointed at top, round at bottom
-    if t < 0.4:
-        half = (W_DROP / 2.0 - 1.0) * (t / 0.4)
-    else:
-        # rounded bottom
-        r = (t - 0.4) / 0.6
-        half = (W_DROP / 2.0 - 1.0) * math.sqrt(max(0.0, 1.0 - (1.0-r)*(1.0-r)))
-    d = abs(x - cx) - half
-    if d <= -1: return 255
-    if d >=  1: return 0
-    return int((1 - d) * 0.5 * 255)
+    return _ss(lambda px, py: _teardrop(px, py, 10.0, 0.6, 8.8), x, y)
 
 def gen(name, w, h, fn, outfile):
     arr = [fn(x, y) for y in range(h) for x in range(w)]
@@ -113,27 +120,34 @@ gen("icon_flame",  W_FLAME, H_FLAME, flame_alpha,  "icon_flame.h")
 gen("icon_faucet", W_FAUC,  H_FAUC,  faucet_alpha, "icon_faucet.h")
 gen("icon_drop",   W_DROP,  H_DROP,  drop_alpha,   "icon_drop.h")
 
+# Flame left of the radiator: a zigzag outline (three tongues of different
+# height, the highest a little right of the middle) over a round-shouldered
+# base, in the 11 x 25 px area x 0..11, y 1..26.
+_FLAME_PX = [(6, 1), (7.5, 6), (9.5, 4), (9.5, 10), (11, 9), (11, 20), (8.5, 26), (2.5, 26),
+             (0, 20), (0, 11), (1.5, 13), (2, 7), (4, 9)]
+
+def _inside(poly, px, py):
+    n, c = len(poly), False
+    for i in range(n):
+        (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % n]
+        if (y1 > py) != (y2 > py) and px < x1 + (py - y1) * (x2 - x1) / (y2 - y1):
+            c = not c
+    return c
+
+def _flame_on(px, py):
+    return _inside(_FLAME_PX, px, py)
+
 # --- RADIATOR + FLAME (compact 32x28) — Toon-style CH-heating glyph.
 # Layout (column ranges in image-space):
 #   x  0..9    : small upright flame
 #   x 12..31   : 4 vertical radiator fins with top + bottom caps
 W_RAD, H_RAD = 32, 28
 def radiator_alpha(x, y):
-    # Mini-flame on the left, top-aligned, 10x16
-    if 0 <= x <= 9 and 4 <= y <= 22:
-        fx, fy = x, y - 4
-        FW, FH = 10, 18
-        cx = FW / 2.0 - 0.5
-        t = fy / (FH - 1)
-        if t < 0.85:
-            half = (FW / 2.0 - 0.5) * math.sqrt(max(0.0, t / 0.85))
-        else:
-            r = (1.0 - t) / 0.15
-            half = (FW / 2.0 - 0.5) * math.sqrt(max(0.0, r))
-        half += 0.3 * math.sin(t * math.pi * 3.0)
-        d = abs(fx - cx) - half
-        if d <= -1: return 255
-        if d <   1: return int((1 - d) * 0.5 * 255)
+    # Flame on the left (x 0..10, nearly the full height): a round base, a
+    # tip that leans to the right and a second, smaller tongue on the left,
+    # so it reads as a flame and not as a drop. 4x4 supersampled.
+    if 0 <= x <= 11:
+        return _ss(_flame_on, x, y)
     # Radiator on the right
     R_X0, R_X1 = 12, 31           # body extent
     R_Y0, R_Y1 = 4, 25            # body extent
@@ -252,23 +266,33 @@ def milk_alpha(x, y):
     if on_body or on_gable_l or on_gable_r or on_cap: return 255
     return 0
 
-# Leaf for "GFT" — teardrop with midrib, 40x40, bounds x in [8, 32]
+# Leaf for "GFT" — line drawing like the paper and plastic icons: the leaf's
+# outline, a midrib and a short stem, tip to the top right. (It used to be a
+# filled leaf whose midrib lay inside the fill, so it showed as a plain white
+# oval.) s = 1 for the 40x40 icon, 2 for the 80x80 one. 4x4 supersampled.
+def _leaf_on(px, py, s):
+    dx, dy = px - 20.0 * s, py - 20.0 * s
+    u = (dx - dy) * 0.70710678          # along the leaf, + towards the tip
+    v = (dx + dy) * 0.70710678          # across the leaf
+    L, Wd = 17.0 * s, 9.5 * s           # half length, half width
+    line = 1.4 * s                      # half the line width
+    if abs(u) <= L:
+        half = Wd * math.sqrt(max(0.0, 1.0 - (u / L) ** 2)) ** 1.15
+        if half - 2 * line <= abs(v) <= half: return True          # outline
+        if abs(v) <= line * 0.8 and u <= L - 2 * line: return True # midrib
+    if -L - 4.0 * s <= u <= -L + line and abs(v) <= line * 0.8: return True  # stem
+    return False
+
+def _leaf_alpha(x, y, s):
+    n = 0
+    for sy in range(4):
+        for sx in range(4):
+            if _leaf_on(x + (sx + 0.5) / 4.0, y + (sy + 0.5) / 4.0, s): n += 1
+    return n * 255 // 16
+
 W_LEAF, H_LEAF = 40, 40
 def leaf_alpha(x, y):
-    cx, cy = 20, 20
-    dx, dy = x - cx, y - cy
-    import math
-    a = math.radians(-45)
-    u =  dx * math.cos(a) + dy * math.sin(a)
-    v = -dx * math.sin(a) + dy * math.cos(a)
-    half = 8.5 * math.sqrt(max(0.0, 1.0 - (u / 16.0) ** 2)) if abs(u) <= 16.0 else -1.0
-    on_body = abs(v) <= half and abs(u) <= 16.0
-    on_rib  = abs(v) <= 0.8 and abs(u) <= 16.0
-    if on_body or on_rib:
-        d = abs(v) - half
-        if d > -1: return int(max(0.0, min(1.0, (1.0 - d) * 0.5)) * 255)
-        return 255
-    return 0
+    return _leaf_alpha(x, y, 1)
 
 gen("icon_news",  W_NEWS, H_NEWS, news_alpha,  "icon_news.h")
 gen("icon_milk",  W_MILK, H_MILK, milk_alpha,  "icon_milk.h")
@@ -277,19 +301,7 @@ print("Wrote icon_news.h, icon_milk.h, icon_leaf.h")
 
 # 80x80 versions for dim screen
 def leaf_alpha_lg(x, y):
-    cx, cy = 40.0, 40.0
-    dx, dy = x - cx, y - cy
-    a = math.radians(-45)
-    u =  dx * math.cos(a) + dy * math.sin(a)
-    v = -dx * math.sin(a) + dy * math.cos(a)
-    half = 17.0 * math.sqrt(max(0.0, 1.0 - (u / 32.0) ** 2)) if abs(u) <= 32.0 else -1.0
-    on_body = abs(v) <= half and abs(u) <= 32.0
-    on_rib  = abs(v) <= 1.6 and abs(u) <= 32.0
-    if on_body or on_rib:
-        d = abs(v) - half
-        if d > -1.0: return int(max(0.0, min(1.0, (1.0 - d) * 0.5)) * 255)
-        return 255
-    return 0
+    return _leaf_alpha(x, y, 2)
 
 def milk_alpha_lg(x, y):
     on_body = ((16 <= x <= 19 or 61 <= x <= 64) and 30 <= y <= 72) or (70 <= y <= 72 and 16 <= x <= 64)

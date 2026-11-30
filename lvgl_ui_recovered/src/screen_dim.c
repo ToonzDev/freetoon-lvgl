@@ -305,26 +305,27 @@ static const lv_font_t * pick_date_font(const char * txt, lv_coord_t max_w, lv_c
 }
 
 /* ---- radiator+flame glyph: tint and fill follow the modulation ------------
- * Tint: 8 steps. Step 8 is the original glyph colour (0xff8866); lower steps
+ * Tint: 8 steps. Step 8 is the red of the hot-water tap (0xff5544); lower steps
  * fade towards a dark red, so "more red" = "more heat". An OpenTherm boiler
  * reports its modulation: >0..12.5 % is step 1, ..25 % step 2, ... ..100 %
  * step 8; 0 % while burning (minimum fire, or no modulation data) is step 1.
  * Burner off hides the glyph. An on/off boiler has no modulation: firing =
  * full red and a full flame.
- * Fill: the flame (drop) left of the radiator also fills from the bottom with
+ * Fill: the flame left of the radiator also fills from the bottom with
  * the modulation percentage, in the full red. The part of the drop that is not
  * filled is always the step-1 red. */
 #define DIM_FLAME_STEPS 8
-#define DIM_FLAME_RED   0xff8866
-/* The flame in icon_radiator (32x28): columns 0..9, rows 4..20 (drop) + 21..22 (stem). */
-#define DIM_FLAME_W     10
-#define DIM_FLAME_Y0    4
-#define DIM_FLAME_ROWS  17      /* the drop itself; the 2 stem rows below it are always lit */
-#define DIM_FLAME_STEM  2
+#define DIM_FLAME_RED   0xff5544      /* = the hot-water tap's red */
+/* The flame in icon_radiator (32x28): columns 0..10, rows 1..25, + its bottom
+ * edge in row 26 (always lit). */
+#define DIM_FLAME_W     11
+#define DIM_FLAME_Y0    1
+#define DIM_FLAME_ROWS  25      /* the flame itself; the edge row below it is always lit */
+#define DIM_FLAME_STEM  1
 
 static uint32_t dim_flame_color(int step) {
     const int r0 = 0x6a, g0 = 0x20, b0 = 0x18;      /* step 0: dark red */
-    const int r1 = 0xff, g1 = 0x88, b1 = 0x66;      /* step 8: the original red */
+    const int r1 = 0xff, g1 = 0x55, b1 = 0x44;      /* step 8: DIM_FLAME_RED, the tap's red */
     int r = r0 + (r1 - r0) * step / DIM_FLAME_STEPS;
     int g = g0 + (g1 - g0) * step / DIM_FLAME_STEPS;
     int b = b0 + (b1 - b0) * step / DIM_FLAME_STEPS;
@@ -395,6 +396,23 @@ void dim_flame_apply(lv_obj_t * img) {
     ui_obj_clear_flag(img, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* x shift that puts the '.' of a label's text on the label's own centre */
+static lv_coord_t dim_dot_center_dx(lv_obj_t * lbl) {
+    const char * t = lv_label_get_text(lbl);
+    const char * dot = t ? strchr(t, '.') : NULL;
+    if (!dot) return 0;
+    const lv_font_t * f = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
+    char pre[16];
+    size_t k = (size_t)(dot - t);
+    if (k >= sizeof pre) return 0;
+    memcpy(pre, t, k); pre[k] = 0;
+    lv_point_t s_all, s_pre, s_dot;
+    lv_txt_get_size(&s_all, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_pre, pre, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_dot, ".", f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return s_all.x / 2 - (s_pre.x + s_dot.x / 2);
+}
+
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (lv_scr_act() != scr_root) return;
@@ -440,9 +458,9 @@ static void refresh_cb(lv_timer_t * t) {
     else
         ui_label_set_text(lbl_temp, "...");
     lv_obj_update_layout(lbl_temp);
-    if (dim_img_flame) lv_obj_align_to(dim_img_flame, lbl_temp, LV_ALIGN_OUT_BOTTOM_MID, 0, SY(8));
-    if (dim_img_faucet) lv_obj_align_to(dim_img_faucet, lbl_temp, LV_ALIGN_OUT_BOTTOM_MID, -SX(10), SY(8));
-    if (dim_img_drop) lv_obj_align_to(dim_img_drop, dim_img_faucet, LV_ALIGN_OUT_RIGHT_MID, SX(8), 0);
+    /* the decimal point on the screen's centre line, so the number does not
+     * shift sideways when a digit changes */
+    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, dim_dot_center_dx(lbl_temp), SY(40));
 
     /* Setpoint / program state displayed in small font (CR2) */
     if (lbl_setpoint) {
@@ -453,9 +471,6 @@ static void refresh_cb(lv_timer_t * t) {
             ui_label_set_text(lbl_setpoint, prog);
         }
         lv_obj_update_layout(lbl_setpoint);
-        if (dim_img_flame) lv_obj_align_to(dim_img_flame, lbl_setpoint, LV_ALIGN_OUT_BOTTOM_MID, 0, SY(8));
-        if (dim_img_faucet) lv_obj_align_to(dim_img_faucet, lbl_setpoint, LV_ALIGN_OUT_BOTTOM_MID, -SX(10), SY(8));
-        if (dim_img_drop) lv_obj_align_to(dim_img_drop, dim_img_faucet, LV_ALIGN_OUT_RIGHT_MID, SX(8), 0);
     }
 
     if (lbl_metrics) {
@@ -501,19 +516,33 @@ static void refresh_cb(lv_timer_t * t) {
     /* Live water-flow indicator on dim, right side below the radiator slot
      * so it can co-exist with the CH flame. Same visibility rules as the
      * home-tile version: drop+L/m while pouring, "+X.X L" briefly after. */
-    if (dim_img_water && dim_lbl_water) {
+    /* Water: ONE tap, red while the boiler makes hot water, blue for cold
+     * water only, with the HomeWizard flow ("8.5 L/m", or "+12.0 L" just
+     * after) next to it in the same colour. */
+    int water_txt = 0;
+    if (dim_lbl_water) {
         if (hw_state.connected_water && hw_state.water_lpm > 0.05f) {
-            ui_label_set_text_fmt(dim_lbl_water, "%.1f L/m",
-                                  hw_state.water_lpm);
-            ui_obj_clear_flag(dim_img_water, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_clear_flag(dim_lbl_water, LV_OBJ_FLAG_HIDDEN);
+            ui_label_set_text_fmt(dim_lbl_water, "%.1f L/m", hw_state.water_lpm);
+            water_txt = 1;
         } else if (hw_state.connected_water && hw_state.water_session_l > 0) {
-            ui_label_set_text_fmt(dim_lbl_water, "+%.1f L",
-                                  hw_state.water_session_l);
-            ui_obj_clear_flag(dim_img_water, LV_OBJ_FLAG_HIDDEN);
+            ui_label_set_text_fmt(dim_lbl_water, "+%.1f L", hw_state.water_session_l);
+            water_txt = 1;
+        }
+    }
+    if (dim_img_water) ui_obj_add_flag(dim_img_water, LV_OBJ_FLAG_HIDDEN);   /* the tap is the water icon */
+    if (dim_img_drop)  ui_obj_add_flag(dim_img_drop,  LV_OBJ_FLAG_HIDDEN);   /* the tap has its own drop */
+    if (dim_img_faucet && dim_lbl_water) {
+        uint32_t col = toon_state.dhw_on ? 0xff5544 : 0x66bbff;
+        if (toon_state.dhw_on || water_txt) {
+            ui_obj_set_style_img_recolor(dim_img_faucet, lv_color_hex(col), 0);
+            ui_obj_clear_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            ui_obj_add_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (water_txt) {
+            ui_obj_set_style_text_color(dim_lbl_water, lv_color_hex(col), 0);
             ui_obj_clear_flag(dim_lbl_water, LV_OBJ_FLAG_HIDDEN);
         } else {
-            ui_obj_add_flag(dim_img_water, LV_OBJ_FLAG_HIDDEN);
             ui_obj_add_flag(dim_lbl_water, LV_OBJ_FLAG_HIDDEN);
         }
     }
@@ -523,15 +552,6 @@ static void refresh_cb(lv_timer_t * t) {
      * the glyph itself is the signal. */
     dim_flame_apply(dim_img_flame);
     if (lbl_burner) ui_obj_add_flag(lbl_burner, LV_OBJ_FLAG_HIDDEN);
-    if (dim_img_faucet && dim_img_drop) {
-        if (toon_state.dhw_on) {
-            ui_obj_clear_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_clear_flag(dim_img_drop,   LV_OBJ_FLAG_HIDDEN);
-        } else {
-            ui_obj_add_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_add_flag(dim_img_drop,   LV_OBJ_FLAG_HIDDEN);
-        }
-    }
 
     /* Vent — fan icon spin tracks fan_rpm; label shows the ventilation MODE
        (Low/High/Auto/Medium/Timer) + pct + remaining ("Auto 3 %" or
@@ -1017,50 +1037,46 @@ lv_obj_t * screen_dim_create(void) {
     lbl_metrics  = NULL;
     lbl_burner   = NULL;
 
-    /* Toon-style radiator+flame glyph, parked underneath setpoint */
-    dim_img_flame = lv_img_create(scr_root);
+    /* Status row under the setpoint line, as on the grid dim screen: radiator
+     * (CH firing), then one tap (red: hot water, blue: cold water only) with
+     * the HomeWizard flow ("12.4 L/m") next to it. A centred flex row, so
+     * whatever is visible sits side by side. */
+    lv_obj_t * wrow = lv_obj_create(scr_root);
+    lv_obj_remove_style_all(wrow);
+    lv_obj_set_size(wrow, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(wrow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(wrow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(wrow, 8, 0);
+    ui_obj_clear_flag(wrow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    ui_obj_align(wrow, LV_ALIGN_CENTER, 0, SY(90) + SY(34));
+
+    dim_img_flame = lv_img_create(wrow);
     ui_img_set_src(dim_img_flame, &icon_radiator);
     lv_img_set_zoom(dim_img_flame, 256);
-    ui_obj_set_style_img_recolor(dim_img_flame, lv_color_hex(0xff8866), 0);
+    ui_obj_set_style_img_recolor(dim_img_flame, lv_color_hex(0xff5544), 0);
     ui_obj_set_style_img_recolor_opa(dim_img_flame, 255, 0);
-    lv_obj_align_to(dim_img_flame, lbl_setpoint, LV_ALIGN_OUT_BOTTOM_MID, 0, SY(8));
     ui_obj_add_flag(dim_img_flame, LV_OBJ_FLAG_HIDDEN);
 
-    /* DHW faucet fully red — see screen_home.c for rationale. */
-    dim_img_faucet = lv_img_create(scr_root);
+    dim_img_faucet = lv_img_create(wrow);
     ui_img_set_src(dim_img_faucet, &icon_faucet);
     lv_img_set_zoom(dim_img_faucet, 256);
     ui_obj_set_style_img_recolor(dim_img_faucet, lv_color_hex(0xff5544), 0);
     ui_obj_set_style_img_recolor_opa(dim_img_faucet, 255, 0);
-    lv_obj_align_to(dim_img_faucet, lbl_setpoint, LV_ALIGN_OUT_BOTTOM_MID, -SX(10), SY(8));
     ui_obj_add_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
 
-    /* DHW drop in RED to distinguish from the blue cold-water-flow drop */
-    dim_img_drop = lv_img_create(scr_root);
+    /* no longer shown (the tap has its own drop and is the water icon); kept
+     * as hidden objects so the refresh code stays the same as the grid's */
+    dim_img_drop = lv_img_create(wrow);
     ui_img_set_src(dim_img_drop, &icon_drop);
-    lv_img_set_zoom(dim_img_drop, 256);
-    ui_obj_set_style_img_recolor(dim_img_drop, lv_color_hex(0xff5544), 0);
-    ui_obj_set_style_img_recolor_opa(dim_img_drop, 255, 0);
-    lv_obj_align_to(dim_img_drop, dim_img_faucet, LV_ALIGN_OUT_RIGHT_MID, SX(8), 0);
     ui_obj_add_flag(dim_img_drop, LV_OBJ_FLAG_HIDDEN);
-
-    /* Live water flow — drop icon + "X.X L/m" right of the indoor temp,
-     * sits below the radiator slot so both can be visible at once. */
-    dim_img_water = lv_img_create(scr_root);
+    dim_img_water = lv_img_create(wrow);
     ui_img_set_src(dim_img_water, &icon_drop);
-    lv_img_set_zoom(dim_img_water, 256);
-    ui_obj_set_style_img_recolor(dim_img_water, lv_color_hex(0x66bbff), 0);
-    ui_obj_set_style_img_recolor_opa(dim_img_water, 255, 0);
-    ui_obj_align(dim_img_water, LV_ALIGN_CENTER, SX(130), SY(80));
     ui_obj_add_flag(dim_img_water, LV_OBJ_FLAG_HIDDEN);
 
-    dim_lbl_water = lv_label_create(scr_root);
+    dim_lbl_water = lv_label_create(wrow);
     ui_obj_set_style_text_color(dim_lbl_water, lv_color_hex(0x66bbff), 0);
     ui_obj_set_style_text_font(dim_lbl_water, &lv_font_montserrat_22, 0);
     ui_label_set_text(dim_lbl_water, "");
-    /* Left edge right of the drop: centred on a fixed point, a wide value
-     * ("12.4 L/m") ran over the drop. */
-    lv_obj_align_to(dim_lbl_water, dim_img_water, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
     ui_obj_add_flag(dim_lbl_water, LV_OBJ_FLAG_HIDDEN);
 
     /* Vent — small fan icon top-RIGHT (mirrors the waste icon on top-LEFT)
@@ -1081,7 +1097,9 @@ lv_obj_t * screen_dim_create(void) {
     /* Mirror the radiator+flame at (+145, +45): vent indicator sits to the
      * LEFT of the big indoor temp at the same offset. Label tucks under it
      * so the preset/% stays glanceable without crowding the temp row. */
-    ui_obj_align(dim_vent_fan, LV_ALIGN_CENTER, SX(-145), SY(45));
+    /* left of the big indoor temperature, clear of it (at -145 it sat on the
+     * "2" of "20.0") */
+    ui_obj_align(dim_vent_fan, LV_ALIGN_CENTER, SX(-235), SY(45));
     ui_obj_add_flag(dim_vent_fan, LV_OBJ_FLAG_HIDDEN);
 
     dim_vent_lbl = lv_label_create(scr_root);
@@ -1090,7 +1108,7 @@ lv_obj_t * screen_dim_create(void) {
     ui_label_set_text(dim_vent_lbl, "-- %");
     lv_obj_set_style_text_align(dim_vent_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(dim_vent_lbl, SX(120));
-    ui_obj_align(dim_vent_lbl, LV_ALIGN_CENTER, SX(-145), SY(85));
+    ui_obj_align(dim_vent_lbl, LV_ALIGN_CENTER, SX(-235), SY(85));
     ui_obj_add_flag(dim_vent_lbl, LV_OBJ_FLAG_HIDDEN);
 
     /* Weather cluster (right column): fixed top/width coordinates instead of

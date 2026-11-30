@@ -67,7 +67,7 @@
 #define COL_TEXT_HI     (settings.home_light_mode ? 0x1e2838 : 0xffffff)
 #define COL_TEXT_DIM    (settings.home_light_mode ? 0x687c94 : 0x88aabb)
 #define COL_TEMP_YELLOW (settings.home_light_mode ? 0xd97706 : 0xffcc44)
-#define COL_BURNER_RED  0xff6644
+#define COL_BURNER_RED  0xff5544      /* the radiator: same red as the hot-water tap */
 
 static lv_obj_t * scr_root = NULL;
 
@@ -77,6 +77,16 @@ static lv_obj_t * lbl_t_clock_colon = NULL;   /* pulsing ":" overlay */
 static lv_obj_t * lbl_t_clock_m = NULL;
 static lv_obj_t * lbl_t_temp;
 static int th_is_compact = 0;
+static int th_tile_h = 0;      /* thermostat tile height (px) */
+static int th_icons_below = 0; /* status icons under the digits, not level with their top */
+/* Status icon size: full size only in a wide tile; a little smaller in a
+ * 4-5 column one, so the room temperature can be larger between them. */
+static int th_icon_zoom(int th_w) {
+    if (th_is_compact) return 180;
+    if (DISP_VER < 600) return 200;
+    return th_w >= 420 ? 256 : 200;
+}
+static int th_temp_dy = 0;     /* room temperature moved up when its font grew (digit top stays) */
 static lv_obj_t * lbl_t_setpoint;
 static lv_obj_t * lbl_t_burner;
 static lv_obj_t * lbl_t_pressure;
@@ -497,6 +507,141 @@ static void make_tile(lv_obj_t * parent, int x, int y, int w, int h, int ltype,
 }
 
 /* ---------- navigation handlers ---------- */
+/* Decimal point in the middle: the x shift that puts the '.' of a label's text
+ * (e.g. "20.5°C") on the label's own centre line, so the temperature does not
+ * move sideways when a digit changes width. 0 when the text has no '.'. */
+static lv_coord_t th_dot_center_dx(const char * t, const lv_font_t * f) {
+    const char * dot = t ? strchr(t, '.') : NULL;
+    if (!dot || !f) return 0;
+    char pre[24];
+    size_t k = (size_t)(dot - t);
+    if (k >= sizeof pre) return 0;
+    memcpy(pre, t, k); pre[k] = 0;
+    lv_point_t s_all, s_pre, s_dot;
+    lv_txt_get_size(&s_all, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_pre, pre, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_dot, ".", f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return s_all.x / 2 - (s_pre.x + s_dot.x / 2);
+}
+
+/* Width a label needs when its '.' sits in the middle: twice the wider half. */
+static lv_coord_t th_dot_center_w(const char * t, const lv_font_t * f) {
+    lv_point_t s;
+    lv_txt_get_size(&s, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_coord_t dx = th_dot_center_dx(t, f);
+    return s.x + 2 * (dx < 0 ? -dx : dx);
+}
+
+/* Room temperature font of the thermostat tile: the largest Montserrat
+ * Regular readout size whose "28.8°C" (dot in the middle) fits the width and
+ * whose digits fit the height `avail_h`. Never smaller than `min_f`.
+ * Heights are of the digits themselves, not the font's line box (the fonts'
+ * line boxes differ a lot: the 64 px subset font has hardly any). */
+static int th_digit_top(const lv_font_t * f) {     /* empty rows above the digits in the line box */
+    lv_font_glyph_dsc_t g;
+    if (!lv_font_get_glyph_dsc(f, &g, '0', 0)) return 0;
+    return lv_font_get_line_height(f) - f->base_line - (g.box_h + g.ofs_y);
+}
+static int th_digit_h(const lv_font_t * f) {
+    lv_font_glyph_dsc_t g;
+    return lv_font_get_glyph_dsc(f, &g, '0', 0) ? g.box_h : lv_font_get_line_height(f);
+}
+static const lv_font_t * th_fit_temp_font(int avail_w, int avail_h, const lv_font_t * min_f) {
+    const lv_font_t * cand[] = {
+        &lv_font_montserrat_96_thin, &lv_font_montserrat_76_thin, &lv_font_montserrat_64_custom,
+        &lv_font_montserrat_48, &lv_font_montserrat_36,
+    };
+    for (unsigned i = 0; i < sizeof cand / sizeof cand[0]; i++) {
+        const lv_font_t * f = cand[i];
+        if (th_digit_h(f) <= th_digit_h(min_f)) break;
+        if (th_digit_h(f) <= avail_h && th_dot_center_w("28.8°C", f) <= avail_w) return f;
+    }
+    return min_f;
+}
+
+/* Put `obj` (a child of the thermostat tile) with its top-left at screen
+ * coordinates (ax, ay). */
+static void th_place_abs(lv_obj_t * obj, lv_coord_t ax, lv_coord_t ay) {
+    lv_area_t pc;
+    lv_obj_get_content_coords(lv_obj_get_parent(obj), &pc);
+    lv_obj_set_align(obj, LV_ALIGN_TOP_LEFT);
+    lv_obj_set_pos(obj, ax - pc.x1, ay - pc.y1);
+}
+
+/* Status icons of the thermostat tile, level with the top of the digits of
+ * the room temperature (or in a row under them, when that lets the
+ * temperature be larger: th_icons_below): the tap on the left, its left edge on the left edge
+ * of the Comfort button (red: the boiler makes hot water, blue: cold water
+ * only, from the HomeWizard flow); the radiator on the right, its right edge
+ * on the right edge of the Weg button (boiler heating). The flow ("8.5 L/m",
+ * "+12.0 L" just after) goes under the tap, also from the Comfort button's
+ * left edge, when there is room for it there; else only the tap shows. */
+static void th_status_update(void) {
+    if (!lbl_t_temp || !tile_btn_preset[0] || !tile_btn_preset[3]) return;
+    int flow = 0;
+    if (tile_lbl_water) {
+        if (hw_state.connected_water && hw_state.water_lpm > 0.05f) {
+            ui_label_set_text_fmt(tile_lbl_water, "%.1f L/m", hw_state.water_lpm);
+            flow = 1;
+        } else if (hw_state.connected_water && hw_state.water_session_l > 0) {
+            ui_label_set_text_fmt(tile_lbl_water, "+%.1f L", hw_state.water_session_l);
+            flow = 1;
+        }
+    }
+    if (tile_img_water) ui_obj_add_flag(tile_img_water, LV_OBJ_FLAG_HIDDEN);   /* the tap is the water icon */
+    if (tile_img_drop)  ui_obj_add_flag(tile_img_drop,  LV_OBJ_FLAG_HIDDEN);   /* the tap has its own drop */
+    lv_obj_t * th = lv_obj_get_parent(lbl_t_temp);
+    lv_obj_update_layout(th);
+    lv_area_t tc, p0, p3;
+    lv_obj_get_coords(lbl_t_temp, &tc);
+    lv_obj_get_coords(tile_btn_preset[0], &p0);
+    lv_obj_get_coords(tile_btn_preset[3], &p3);
+    const lv_font_t * tf = lv_obj_get_style_text_font(lbl_t_temp, LV_PART_MAIN);
+    lv_coord_t top = tc.y1 + th_digit_top(tf);
+    if (th_icons_below) top += th_digit_h(tf) + (th_is_compact ? 4 : 8);   /* a row under the digits */
+
+    /* the zoomed pictures are drawn from the top-left (pivot 0,0), so the
+     * layout box's top-left is the picture's */
+    if (tile_img_flame) {
+        if (toon_state.burner_on) {
+            lv_coord_t vw = icon_radiator.header.w * lv_img_get_zoom(tile_img_flame) / 256;
+            th_place_abs(tile_img_flame, p3.x2 + 1 - vw, top);
+            ui_obj_clear_flag(tile_img_flame, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            ui_obj_add_flag(tile_img_flame, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (!tile_img_faucet) return;
+    if (!(toon_state.dhw_on || flow)) {
+        ui_obj_add_flag(tile_img_faucet, LV_OBJ_FLAG_HIDDEN);
+        if (tile_lbl_water) ui_obj_add_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    uint32_t col = toon_state.dhw_on ? 0xff5544 : (settings.home_light_mode ? 0x0284c7 : 0x66bbff);
+    ui_obj_set_style_img_recolor(tile_img_faucet, lv_color_hex(col), 0);
+    th_place_abs(tile_img_faucet, p0.x1, top);
+    ui_obj_clear_flag(tile_img_faucet, LV_OBJ_FLAG_HIDDEN);
+    if (!tile_lbl_water) return;
+    if (!flow) { ui_obj_add_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN); return; }
+    ui_obj_set_style_text_color(tile_lbl_water, lv_color_hex(col), 0);
+    lv_coord_t ih = icon_faucet.header.h * lv_img_get_zoom(tile_img_faucet) / 256;
+    lv_coord_t iw = icon_faucet.header.w * lv_img_get_zoom(tile_img_faucet) / 256;
+    if (th_icons_below) {                       /* icon row: the flow right of the tap */
+        lv_obj_update_layout(tile_lbl_water);
+        th_place_abs(tile_lbl_water, p0.x1 + iw + 4, top + (ih - lv_obj_get_height(tile_lbl_water)) / 2);
+    } else {
+        th_place_abs(tile_lbl_water, p0.x1, top + ih + 2);
+    }
+    ui_obj_clear_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(tile_lbl_water);
+    /* room for it? not in a 2-row-high tile, clear of the temperature and of
+     * the preset buttons */
+    lv_area_t la;
+    lv_obj_get_coords(tile_lbl_water, &la);
+    if (th_tile_h < SY(200) || (!th_icons_below && la.x2 > tc.x1 - 2) || la.y2 > p0.y1 - 6)
+        ui_obj_add_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void open_thermostat(lv_event_t * e) {
     (void)e;
     ui_push(screen_thermostat_create());
@@ -2764,11 +2909,10 @@ static void refresh_cb(lv_timer_t * t) {
     if (toon_state.indoor_temp > 0) {
         ui_label_set_text_fmt(lbl_t_temp, "%.1f°C", toon_state.indoor_temp);
         lv_obj_update_layout(lbl_t_temp);
-        int temp_y = th_is_compact ? 2 : (DISP_VER < 600 ? 6 : 14);
-        ui_obj_align(lbl_t_temp, LV_ALIGN_TOP_MID, 0, temp_y);
-        if (tile_img_flame) lv_obj_align_to(tile_img_flame, lbl_t_temp, LV_ALIGN_OUT_BOTTOM_MID, 0, th_is_compact ? 2 : 4);
-        if (tile_img_faucet) lv_obj_align_to(tile_img_faucet, lbl_t_temp, LV_ALIGN_OUT_BOTTOM_MID, -10, th_is_compact ? 2 : 4);
-        if (tile_img_drop) lv_obj_align_to(tile_img_drop, tile_img_faucet, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
+        int temp_y = (th_is_compact ? 2 : (DISP_VER < 600 ? 6 : 14)) + th_temp_dy;
+        ui_obj_align(lbl_t_temp, LV_ALIGN_TOP_MID,
+                     th_dot_center_dx(lv_label_get_text(lbl_t_temp),
+                                      lv_obj_get_style_text_font(lbl_t_temp, LV_PART_MAIN)), temp_y);
     }
     /* Setpoint visible at all times; the "to" prefix only when the CH
      * burner is actively heating toward it (idle just shows the target
@@ -2785,6 +2929,13 @@ static void refresh_cb(lv_timer_t * t) {
             ui_label_set_text_fmt(lbl_t_setpoint, "%.1f°C", toon_state.setpoint);
     } else {
         ui_label_set_text(lbl_t_setpoint, "");
+    }
+    /* plain "20.5°C": its '.' in the middle too (a "naar ..." text stays centred) */
+    {
+        const char * st = lv_label_get_text(lbl_t_setpoint);
+        lv_coord_t dx = (st && st[0] >= '0' && st[0] <= '9')
+            ? th_dot_center_dx(st, lv_obj_get_style_text_font(lbl_t_setpoint, LV_PART_MAIN)) : 0;
+        ui_obj_align(lbl_t_setpoint, LV_ALIGN_CENTER, dx, 0);
     }
 
     /* Mirror the stock UI's setActiveProgramState() (Toon mobile.js, the HCB web
@@ -2862,19 +3013,7 @@ static void refresh_cb(lv_timer_t * t) {
     }
 
     if (lbl_t_burner) ui_label_set_text(lbl_t_burner, "");
-    if (toon_state.burner_on) {
-        if (tile_img_flame)  ui_obj_clear_flag(tile_img_flame,  LV_OBJ_FLAG_HIDDEN);
-        if (tile_img_faucet) ui_obj_add_flag(tile_img_faucet, LV_OBJ_FLAG_HIDDEN);
-        if (tile_img_drop)   ui_obj_add_flag(tile_img_drop,   LV_OBJ_FLAG_HIDDEN);
-    } else if (toon_state.dhw_on) {
-        if (tile_img_flame)  ui_obj_add_flag(tile_img_flame, LV_OBJ_FLAG_HIDDEN);
-        if (tile_img_faucet) ui_obj_clear_flag(tile_img_faucet, LV_OBJ_FLAG_HIDDEN);
-        if (tile_img_drop)   ui_obj_clear_flag(tile_img_drop,   LV_OBJ_FLAG_HIDDEN);
-    } else {
-        if (tile_img_flame)  ui_obj_add_flag(tile_img_flame,  LV_OBJ_FLAG_HIDDEN);
-        if (tile_img_faucet) ui_obj_add_flag(tile_img_faucet, LV_OBJ_FLAG_HIDDEN);
-        if (tile_img_drop)   ui_obj_add_flag(tile_img_drop,   LV_OBJ_FLAG_HIDDEN);
-    }
+    th_status_update();
 
     if (lbl_t_pressure) {
         if (toon_state.water_pressure > 0.1f)
@@ -3396,26 +3535,9 @@ static void refresh_cb(lv_timer_t * t) {
             }
         }
     }
-    /* Drop + L/m indicator on the big heater tile — visible whenever a tap
-     * is open so the user sees the flow at a glance without checking the
-     * (smaller) Water tile. Stays up briefly after the tap closes to show
-     * the just-poured total. */
-    if (tile_img_water && tile_lbl_water) {
-        if (hw_state.connected_water && hw_state.water_lpm > 0.05f) {
-            ui_label_set_text_fmt(tile_lbl_water, "%.1f L/m",
-                                  hw_state.water_lpm);
-            ui_obj_clear_flag(tile_img_water, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_clear_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
-        } else if (hw_state.connected_water && hw_state.water_session_l > 0) {
-            ui_label_set_text_fmt(tile_lbl_water, "+%.1f L",
-                                  hw_state.water_session_l);
-            ui_obj_clear_flag(tile_img_water, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_clear_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            ui_obj_add_flag(tile_img_water, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_add_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
+    /* tap + L/m on the thermostat tile (th_status_update: tap left of the
+     * temperature, radiator right of it) */
+    th_status_update();
     /* (water_spinner visibility decided ONCE at the bottom of refresh_cb
      * with the proper connected_water + >0.05 LPM gate. This earlier copy
      * was a splat-recovery duplicate with a too-loose 0.01 threshold and
@@ -3647,26 +3769,9 @@ static void refresh_cb(lv_timer_t * t) {
             }
         }
     }
-    /* Drop + L/m indicator on the big heater tile — visible whenever a tap
-     * is open so the user sees the flow at a glance without checking the
-     * (smaller) Water tile. Stays up briefly after the tap closes to show
-     * the just-poured total. */
-    if (tile_img_water && tile_lbl_water) {
-        if (hw_state.connected_water && hw_state.water_lpm > 0.05f) {
-            ui_label_set_text_fmt(tile_lbl_water, "%.1f L/m",
-                                  hw_state.water_lpm);
-            ui_obj_clear_flag(tile_img_water, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_clear_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
-        } else if (hw_state.connected_water && hw_state.water_session_l > 0) {
-            ui_label_set_text_fmt(tile_lbl_water, "+%.1f L",
-                                  hw_state.water_session_l);
-            ui_obj_clear_flag(tile_img_water, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_clear_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            ui_obj_add_flag(tile_img_water, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_add_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
+    /* tap + L/m on the thermostat tile (th_status_update: tap left of the
+     * temperature, radiator right of it) */
+    th_status_update();
     /* (water_spinner visibility decided ONCE at the bottom of refresh_cb
      * with the proper connected_water + >0.05 LPM gate. This earlier copy
      * was a splat-recovery duplicate with a too-loose 0.01 threshold and
@@ -4811,6 +4916,7 @@ lv_obj_t * screen_home_create(void) {
         }
     }
     th_is_compact = (th_h <= 210 || th_w <= 270);
+    th_tile_h = th_h;
 
     ui_obj_set_style_bg_color(th, lv_color_hex(COL_TILE_BG), 0);
     ui_obj_set_style_border_width(th, 0, 0);
@@ -4835,7 +4941,8 @@ lv_obj_t * screen_home_create(void) {
     /* Flame / burner indicator sitting horizontally right next to the temp value */
     tile_img_flame = lv_img_create(th);
     ui_img_set_src(tile_img_flame, &icon_radiator);
-    lv_img_set_zoom(tile_img_flame, (th_is_compact ? 180 : (DISP_VER < 600 ? 200 : 256)));
+    lv_img_set_zoom(tile_img_flame, th_icon_zoom(th_w));
+    lv_img_set_pivot(tile_img_flame, 0, 0);      /* zoomed from the top-left (th_status_update) */
     ui_obj_set_style_img_recolor(tile_img_flame, lv_color_hex(COL_BURNER_RED), 0);
     ui_obj_set_style_img_recolor_opa(tile_img_flame, 255, 0);
     lv_obj_align_to(tile_img_flame, lbl_t_temp, LV_ALIGN_OUT_BOTTOM_MID, 0, th_is_compact ? 2 : 4);
@@ -4843,10 +4950,11 @@ lv_obj_t * screen_home_create(void) {
 
     tile_img_faucet = lv_img_create(th);
     ui_img_set_src(tile_img_faucet, &icon_faucet);
-    lv_img_set_zoom(tile_img_faucet, (th_is_compact ? 180 : (DISP_VER < 600 ? 200 : 256)));
+    lv_img_set_zoom(tile_img_faucet, th_icon_zoom(th_w));
+    lv_img_set_pivot(tile_img_faucet, 0, 0);
     ui_obj_set_style_img_recolor(tile_img_faucet, lv_color_hex(0xff5544), 0);
     ui_obj_set_style_img_recolor_opa(tile_img_faucet, 255, 0);
-    lv_obj_align_to(tile_img_faucet, lbl_t_temp, LV_ALIGN_OUT_BOTTOM_MID, -10, th_is_compact ? 2 : 4);
+    lv_obj_align_to(tile_img_faucet, lbl_t_temp, LV_ALIGN_OUT_BOTTOM_MID, 0, th_is_compact ? 2 : 4);
     ui_obj_add_flag(tile_img_faucet, LV_OBJ_FLAG_HIDDEN);
 
     tile_img_drop = lv_img_create(th);
@@ -4893,6 +5001,23 @@ lv_obj_t * screen_home_create(void) {
         font_sp = SF(28);
     } else {
         font_sp = th_is_compact ? SF(18) : (DISP_VER < 600 ? SF(20) : SF(24));
+    }
+    /* never wider than the room between the - and + buttons (it ran into
+     * them on a 4x4 tile): the largest size that fits "naar 28.8°C" there */
+    {
+        static const lv_font_t * const sp_sizes[] = {
+            &lv_font_montserrat_36, &lv_font_montserrat_28, &lv_font_montserrat_24, &lv_font_montserrat_22,
+            &lv_font_montserrat_20, &lv_font_montserrat_18, &lv_font_montserrat_14, &lv_font_montserrat_12,
+        };
+        int room = th_w - 2 * (th_is_compact ? 6 : 10) - 2 * (4 + btn_sz_w) - 12;
+        const char * widest = tr("naar 28.8°C", "to 28.8°C");
+        lv_point_t sz;
+        lv_txt_get_size(&sz, widest, font_sp, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        for (unsigned i = 0; sz.x > room && i < sizeof sp_sizes / sizeof sp_sizes[0]; i++) {
+            if (lv_font_get_line_height(sp_sizes[i]) >= lv_font_get_line_height(font_sp)) continue;
+            font_sp = sp_sizes[i];
+            lv_txt_get_size(&sz, widest, font_sp, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        }
     }
     ui_obj_set_style_text_font(lbl_t_setpoint, font_sp, 0);
     ui_label_set_text(lbl_t_setpoint, "--.-°C");
@@ -4989,6 +5114,59 @@ lv_obj_t * screen_home_create(void) {
         lv_obj_center(pl);
     }
 
+    /* Room temperature as large as the tile allows: it may grow into the free
+     * space above the preset buttons. The tap and the radiator sit left and
+     * right of its digits (th_status_update), so the width keeps room for
+     * both, or, when that gives a larger temperature, in a row under the
+     * digits (th_icons_below), so the height keeps room for them. */
+    {
+        int pad = th_is_compact ? 6 : 10;
+        int temp_y = th_is_compact ? 2 : (DISP_VER < 600 ? 6 : 14);
+        int prow_y = (th_h - 2 * pad) - 4 - sp_row_h - 8 - p_row_h;
+        int zoom = th_icon_zoom(th_w);
+        int gap = th_is_compact ? 4 : 8;
+        int side = icon_radiator.header.w * zoom / 256 + gap;
+        int row  = icon_radiator.header.h * zoom / 256 + gap;
+        int cw = th_w - 2 * pad;
+        int top_o   = th_digit_top(font_temp);           /* digits keep their top line */
+        int below_o = lv_font_get_line_height(font_temp) - top_o - th_digit_h(font_temp);
+        int avail_h = prow_y - (temp_y + top_o) - below_o - 4;
+        const lv_font_t * f_side  = th_fit_temp_font(cw - 2 * side, avail_h, font_temp);
+        const lv_font_t * f_below = th_fit_temp_font(cw - 8, avail_h - row, font_temp);
+        th_icons_below = th_digit_h(f_below) > th_digit_h(f_side);
+        const lv_font_t * f = th_icons_below ? f_below : f_side;
+        th_temp_dy = 0;
+        /* Too low or narrow even for the normal size (a 2-row tile on Toon 1:
+         * the digits ran into the C/T/S/W buttons): the preset row a little
+         * lower and closer, the digits up to the top, and then the largest
+         * smaller size that fits. */
+        if (f == font_temp && (th_digit_h(font_temp) > avail_h ||
+                               th_dot_center_w("28.8°C", font_temp) > cw - 2 * side)) {
+            int pb = p_btn_h - 4;
+            for (int i = 0; i < 4; i++) if (tile_btn_preset[i]) lv_obj_set_height(tile_btn_preset[i], pb);
+            lv_obj_set_height(p_row, pb + 2);
+            lv_obj_align_to(p_row, sp_row, LV_ALIGN_OUT_TOP_MID, 0, -4);
+            int room_h = prow_y + 4 + 4 - 1 - 3;              /* digits from y 1, 3 px above the buttons */
+            static const lv_font_t * const smaller[] = {
+                &lv_font_montserrat_36, &lv_font_montserrat_28, &lv_font_montserrat_24,
+                &lv_font_montserrat_22, &lv_font_montserrat_20, &lv_font_montserrat_18,
+            };
+            const lv_font_t * g = font_temp;
+            for (unsigned i = 0; i < sizeof smaller / sizeof smaller[0]; i++) {
+                if (th_digit_h(smaller[i]) > th_digit_h(font_temp)) continue;
+                g = smaller[i];
+                if (th_digit_h(g) <= room_h && th_dot_center_w("28.8°C", g) <= cw - 2 * side) break;
+            }
+            th_icons_below = 0;
+            ui_obj_set_style_text_font(lbl_t_temp, g, 0);
+            th_temp_dy = 1 - temp_y - th_digit_top(g);            /* digits at the top */
+            f = font_temp;                                      /* font already set */
+        }
+        if (f != font_temp) {
+            ui_obj_set_style_text_font(lbl_t_temp, f, 0);
+            th_temp_dy = top_o - th_digit_top(f);
+        }
+    }
 
     /* Clean up unused legacy tile widgets */
     tile_btn_mode_manual  = NULL;
