@@ -171,24 +171,22 @@ Look up the touchscreen by name (`/sys/class/input/event*/device/name` containin
 
 ## 5. Start hook on ReToon
 
-`/mnt/data/toon-os/bootscripts/99-freetoon.sh` (sketch):
+The script is [scripts/retoon/99-freetoon.sh](../scripts/retoon/99-freetoon.sh), installed as `/mnt/data/toon-os/bootscripts/99-freetoon.sh` (executable). It:
 
-```sh
-#!/bin/sh
-[ -x /mnt/data/toonui ] || exit 0
+1. does nothing on the original software (no `/etc/retoon-version`) or without `/mnt/data/toonui`;
+2. remounts `/mnt/data` read-write while FreeToon runs. This is pending agreement with ReToon (section 7, question 1);
+3. starts the stock statistics stack when `/mnt/data/freetoon-stock-chroot.sh` exists (Phase 2);
+4. starts every installed marketplace app in its own respawn loop, as its inittab row does on stock;
+5. stops ReToon's UI (`S50toon-ui stop`) and runs FreeToon in a loop, so "UI herstarten" works. S90 does not restart a script that exits.
 
-/mnt/data/freetoon-stock-chroot.sh start     # hcb_comm, hcb_config, hcb_rrd, lighttpd :10080 (section 2.1)
-
-/etc/init.d/S50toon-ui stop                  # hand the screen over from ReToon's UI
-echo 0 > /sys/class/vtconsole/vtcon1/bind 2>/dev/null || true
-
-while true; do                               # S90 does not restart a script that exits
-    /mnt/data/toonui >> /tmp/toonui.log 2>&1
-    sleep 2
-done
-```
+"Terug naar ReToon" in FreeToon (Instellingen > UI-modus) leaves the marker `/run/freetoon-to-retoon` and exits. The script then stops the apps and the stock stack, makes `/mnt/data` read-only again and starts ReToon's UI.
 
 Removing the script, or `chmod -x`, gives plain ReToon at the next start. A restart without "Always start ReToon" returns to stock FreeToon.
+
+**On ReToon, FreeToon itself** (Phase 1):
+- finds the touchscreen by name, on both platforms;
+- refuses the OpenTherm adapter mode switch (`quby_bridge` would take the boiler port from `toon-boilerd`) and the boiler sniffer (`ketellog`);
+- replaces "Naar standaard qt-gui" with "Terug naar ReToon".
 
 ---
 

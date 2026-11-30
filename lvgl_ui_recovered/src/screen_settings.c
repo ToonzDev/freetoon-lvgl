@@ -17,6 +17,7 @@
 #include "screens.h"
 #include "shell_util.h"
 #include "boiler_remote.h"
+#include "platform.h"
 #include "ui_lazy.h"
 #include "display.h"
 #include "settings.h"
@@ -1901,11 +1902,20 @@ static void on_uimode_confirm_yes(lv_event_t * e) {
     if (sw_uimode_dbg)  lv_obj_add_flag(sw_uimode_dbg, LV_OBJ_FLAG_HIDDEN);
     if (lbl_uimode_dbg) lv_obj_add_flag(lbl_uimode_dbg, LV_OBJ_FLAG_HIDDEN);
     if (lbl_uimode_body) {
-        lv_label_set_text(lbl_uimode_body, tr("Bezig met overschakelen naar qt-gui...\nEven geduld.",
-                                              "Switching to qt-gui...\nPlease wait."));
+        lv_label_set_text(lbl_uimode_body, platform_is_retoon()
+            ? tr("Bezig met teruggaan naar ReToon...\nEven geduld.", "Going back to ReToon...\nPlease wait.")
+            : tr("Bezig met overschakelen naar qt-gui...\nEven geduld.", "Switching to qt-gui...\nPlease wait."));
         lv_obj_set_style_text_color(lbl_uimode_body, lv_color_hex(0xffcc66), 0);
     }
     lv_refr_now(NULL);
+
+    /* ReToon: no inittab, no quby_bridge, no qt-gui - the boot script starts
+     * ReToon's own UI when it sees the marker. */
+    if (platform_is_retoon()) {
+        settings_save();
+        uimode_confirm_dismiss();
+        platform_exit_to_retoon();
+    }
 
     qtlog_apply(g_qtgui_debug);          /* enable/disable stock-UI logging for this boot */
     write_ui_choice(1);
@@ -1981,7 +1991,8 @@ static void on_uimode_to_qtgui(lv_event_t * e) {
     lv_obj_t * dt = lv_label_create(dlg);
     lv_obj_set_style_text_font(dt, SF(28), 0);
     lv_obj_set_style_text_color(dt, lv_color_hex(0xffcc66), 0);
-    lv_label_set_text(dt, tr("Overschakelen naar standaard qt-gui?", "Switch to stock qt-gui?"));
+    lv_label_set_text(dt, platform_is_retoon() ? tr("Terug naar ReToon?", "Back to ReToon?")
+                                         : tr("Overschakelen naar standaard qt-gui?", "Switch to stock qt-gui?"));
     lv_obj_align(dt, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lbl_uimode_body = lv_label_create(dlg);
@@ -1989,7 +2000,14 @@ static void on_uimode_to_qtgui(lv_event_t * e) {
     lv_obj_set_style_text_color(lbl_uimode_body, lv_color_hex(0xddddee), 0);
     lv_label_set_long_mode(lbl_uimode_body, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(lbl_uimode_body, SX(712));
-    lv_label_set_text(lbl_uimode_body,
+    if (platform_is_retoon()) lv_label_set_text(lbl_uimode_body,
+        tr("De freetoon-UI sluit af en het scherm van ReToon neemt het over. "
+           "ReToon blijft de ketel regelen. Om terug te komen naar freetoon: "
+           "herstart de Toon.",
+           "The freetoon UI exits and ReToon's own screen takes over. "
+           "ReToon keeps driving the boiler. To come back to freetoon: "
+           "restart the Toon."));
+    else lv_label_set_text(lbl_uimode_body,
         tr("De freetoon-UI sluit af en de originele Eneco-UI neemt het "
            "daarna over. Onze hulpbruggen (p1bridge, "
            "quby_bridge) gaan inactief zodat de standaard meteradapter / "
@@ -2018,6 +2036,10 @@ static void on_uimode_to_qtgui(lv_event_t * e) {
     lv_obj_set_size(sw_uimode_dbg, SX(84), SY(42));
     lv_obj_align(sw_uimode_dbg, LV_ALIGN_BOTTOM_RIGHT, 0, SY(-80));
     if (g_qtgui_debug) lv_obj_add_state(sw_uimode_dbg, LV_STATE_CHECKED);
+    if (platform_is_retoon()) {             /* qt-gui logging means nothing on ReToon */
+        lv_obj_add_flag(lbl_uimode_dbg, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(sw_uimode_dbg, LV_OBJ_FLAG_HIDDEN);
+    }
     lv_obj_add_event_cb(sw_uimode_dbg, on_qtgui_debug_toggle, LV_EVENT_VALUE_CHANGED, NULL);
 
     b_uimode_no = lv_btn_create(dlg);
@@ -2038,7 +2060,7 @@ static void on_uimode_to_qtgui(lv_event_t * e) {
     lv_obj_set_style_radius(b_uimode_yes, 12, 0);
     lv_obj_add_event_cb(b_uimode_yes, on_uimode_confirm_yes, LV_EVENT_CLICKED, NULL);
     lv_obj_t * b_yes_l = lv_label_create(b_uimode_yes);
-    lv_label_set_text(b_yes_l, tr("Naar qt-gui", "Switch to qt-gui"));
+    lv_label_set_text(b_yes_l, platform_is_retoon() ? tr("Naar ReToon", "To ReToon") : tr("Naar qt-gui", "Switch to qt-gui"));
     lv_obj_set_style_text_font(b_yes_l, SF(22), 0);
     lv_obj_center(b_yes_l);
 }
@@ -4232,12 +4254,15 @@ static void open_uimode_modal(lv_event_t * e) {
 
     r = panel_row(p, y, tr("Huidige UI", "Current UI"), &lbl_uimode_current);
     lv_label_set_text(lbl_uimode_current,
-        read_ui_choice() ? tr("standaard qt-gui", "stock qt-gui") : "freetoon-lvgl");
+        platform_is_retoon() ? tr("freetoon-lvgl op ReToon", "freetoon-lvgl on ReToon")
+        : read_ui_choice() ? tr("standaard qt-gui", "stock qt-gui") : "freetoon-lvgl");
     y += 84;
 
-    r = panel_row(p, y, tr("Bootkiezer (10 s bij opstarten)", "Boot picker (10 s at boot)"), NULL);
-    sw_uimode_picker = row_switch(r, settings.boot_picker_enabled, on_uimode_picker);
-    y += 84;
+    if (!platform_is_retoon()) {         /* the boot picker is part of the stock ui_launcher.sh */
+        r = panel_row(p, y, tr("Bootkiezer (10 s bij opstarten)", "Boot picker (10 s at boot)"), NULL);
+        sw_uimode_picker = row_switch(r, settings.boot_picker_enabled, on_uimode_picker);
+        y += 84;
+    }
 
     /* Switch-to-qt-gui button. Lives below the rows because tapping it
      * fires a destructive action — keep it visually distinct from the
@@ -4249,7 +4274,8 @@ static void open_uimode_modal(lv_event_t * e) {
     lv_obj_set_style_radius(b_switch, 12, 0);
     lv_obj_add_event_cb(b_switch, on_uimode_to_qtgui, LV_EVENT_CLICKED, NULL);
     lv_obj_t * bsw_l = lv_label_create(b_switch);
-    lv_label_set_text(bsw_l, tr("Naar standaard qt-gui...", "Switch to stock qt-gui..."));
+    lv_label_set_text(bsw_l, platform_is_retoon() ? tr("Terug naar ReToon...", "Back to ReToon...")
+                                                  : tr("Naar standaard qt-gui...", "Switch to stock qt-gui..."));
     lv_obj_set_style_text_font(bsw_l, SF(22), 0);
     lv_obj_set_style_text_color(bsw_l, lv_color_hex(0xffffff), 0);
     lv_obj_center(bsw_l);
@@ -5911,6 +5937,16 @@ static void on_mode_wireless_click(lv_event_t * e) { (void)e; set_mode_and_repai
 
 static void on_apply_click(lv_event_t * e) {
     (void)e;
+    /* ReToon: the boiler port belongs to ReToon's toon-boilerd. quby_bridge /
+     * ot_mode_switch.sh would take /dev/ttymxc0 away from it. */
+    if (platform_is_retoon()) {
+        lv_label_set_text(lbl_apply_warning,
+            tr("Op ReToon regelt ReToon de ketel. Deze instelling geldt alleen op de "
+               "originele Toon-software.",
+               "On ReToon, ReToon drives the boiler. This setting only applies to the "
+               "original Toon software."));
+        return;
+    }
     /* Persist text-area edits into settings before applying. */
     const char * h = lv_textarea_get_text(ta_otgw_host);
     const char * u = lv_textarea_get_text(ta_otgw_user);
@@ -7256,7 +7292,8 @@ lv_obj_t * screen_settings_create(void) {
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_REFRESH, tr("UI herstarten", "Restart UI"),
               tr("UI of Toon herstarten", "restart UI or Toon"), open_restart_confirm); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_POWER, tr("UI-modus", "UI mode"),
-              tr("freetoon vs qt-gui", "freetoon vs qt-gui"), open_uimode_modal); n++;
+              platform_is_retoon() ? tr("freetoon vs ReToon", "freetoon vs ReToon")
+                                   : tr("freetoon vs qt-gui", "freetoon vs qt-gui"), open_uimode_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_DOWNLOAD, tr("Update", "Update"),
               tr("versie & bijwerken", "version & update"), open_about_modal); n++;
     make_tile(GX(n), GY(n), &icon_flame, NULL, tr("Verwarming", "Heating"),

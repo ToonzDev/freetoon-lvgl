@@ -3,6 +3,7 @@
  * starts the BoxTalk client, then hands off to the screen stack.
  */
 #include "logstamp.h"
+#include "platform.h"
 #include "lvgl/lvgl.h"
 #include "fbdev.h"   /* vendored copy: cutout + page-flip extras (not the submodule's) */
 #include "lv_drivers/indev/evdev.h"
@@ -97,7 +98,12 @@ static void init_display_and_input(void) {
     toon1_touch_init();
     indev_drv.read_cb = toon1_touch_read;
 #else
-    evdev_init();
+    {   /* the touchscreen by name: event1 on stock Toon 2, event0 on ReToon */
+        char tdev[32];
+        platform_touch_device(tdev, sizeof tdev, EVDEV_NAME);
+        fprintf(stderr, "[touch] %s\n", tdev);
+        evdev_set_file(tdev);
+    }
     indev_drv.read_cb = evdev_read_with_activity;
 #endif
     lv_indev_drv_register(&indev_drv);

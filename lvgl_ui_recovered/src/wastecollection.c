@@ -701,15 +701,22 @@ static void * waste_thread(void * arg) {
                     waste_state.items[2].label, waste_state.items[2].date,
                     waste_state.items[3].label, waste_state.items[3].date);
 
-        /* If waste fetch failed (e.g. WiFi still connecting on boot),
-         * retry quickly (every 10s) until we get our first successful fetch,
-         * rather than sleeping 4 hours! */
+        /* If waste fetch failed (e.g. WiFi still connecting on boot), retry
+         * soon rather than sleeping 4 hours - but back off (10 s, 20 s, 40 s,
+         * ... up to 30 min) so a fetch that keeps failing does not hit the
+         * provider every 10 s (e.g. a wrong address, or on ReToon a data
+         * partition the helper cannot write to). A settings save resets it. */
+        static int fail_wait = 0;
         if (!waste_state.connected && is_waste_configured()) {
-            for (int s = 0; s < 10 && !waste_state.wake_fetch; s++)
+            fail_wait = fail_wait ? fail_wait * 2 : 10;
+            if (fail_wait > 30 * 60) fail_wait = 30 * 60;
+            for (int s = 0; s < fail_wait && !waste_state.wake_fetch; s++)
                 sleep(1);
+            if (waste_state.wake_fetch) fail_wait = 0;
             waste_state.wake_fetch = 0;
             continue;
         }
+        fail_wait = 0;
 
         /* Sleep in 10 s steps so a settings-save wake_fetch arrives quickly. */
         for (int s = 0; s < 4 * 60 * 60 && !waste_state.wake_fetch; s += 10)

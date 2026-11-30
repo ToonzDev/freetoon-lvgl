@@ -8,6 +8,7 @@
  * and ui_launcher.sh dispatches to the chosen binary based on rc.
  */
 #include "bootpick.h"
+#include "platform.h"
 #include "display.h"
 #include "i18n.h"
 #include "settings.h"
@@ -350,7 +351,12 @@ int bootpick_run(void) {
     toon1_touch_init();
     indev_drv.read_cb = toon1_touch_read;
 #else
-    evdev_init();
+    {   /* the touchscreen by name: event1 on stock Toon 2, event0 on ReToon */
+        char tdev[32];
+        platform_touch_device(tdev, sizeof tdev, EVDEV_NAME);
+        fprintf(stderr, "[touch] %s\n", tdev);
+        evdev_set_file(tdev);
+    }
     indev_drv.read_cb = evdev_read;
 #endif
     lv_indev_drv_register(&indev_drv);
