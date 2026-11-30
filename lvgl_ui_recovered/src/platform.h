@@ -30,4 +30,19 @@ const char * platform_touch_device(char * buf, size_t n, const char * dflt);
 #define PLATFORM_TO_RETOON_MARKER "/run/freetoon-to-retoon"
 void platform_exit_to_retoon(void);
 
+/* Stock software: start ReToon exactly as the ReToon app's button does
+ * (ToonSoftwareCollective/ReToon, RetoonApp.qml request("install")): write
+ * the board, the request "install" and "external-retoon" to the tsc helper,
+ * which runs the app's retoon.sh as root. That script checks or installs
+ * ReToon (the first time it downloads the newest image), reports in
+ * /tmp/retoon.status and restarts the Toon into ReToon.
+ * platform_retoon_app_available(): the ReToon app and the tsc helper exist.
+ * platform_start_retoon(): 0 = request handed to tsc. */
+#define PLATFORM_RETOON_APP "/qmf/qml/apps/retoon/retoon.sh"
+int platform_retoon_app_available(void);
+int platform_start_retoon(void);
+/* /tmp/retoon.status: {"state":..,"step":..,"steps":..,"text":..}.
+ * 1 = read; state e.g. "busy", "ready", "error", "restarting". */
+int platform_retoon_status(char * state, size_t sn, int * step, int * steps, char * text, size_t tn);
+
 #endif

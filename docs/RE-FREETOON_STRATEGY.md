@@ -210,7 +210,7 @@ On top of this comes ongoing work: features must be tested on both stock and ReT
 
 ## 7. Questions for Igor (ReToon)
 
-1. **Writable area:** may `/mnt/data` (or a subfolder such as `qmf/var/hcb_rrd` and FreeToon's own files) be read-write while FreeToon runs? Or does ReToon prefer a supported writable area for add-ons?
+1. **Writable area:** may `/mnt/data` (or a subfolder such as `qmf/var/hcb_rrd` and FreeToon's own files) be read-write while FreeToon runs? Or does ReToon prefer a supported writable area for add-ons? Seen on the test Toon: the boot script remounted `/mnt/data` read-write, and about 11 seconds later a ReToon daemon finished its own save with an unconditional remount read-only. FreeToon cannot keep it writable on its own; ReToon would need to leave it read-write while an add-on asks for it (for example a hold file or a counter in its save helper).
 2. **Stock daemons:** is it acceptable to run `hcb_comm`, `hcb_config`, `hcb_rrd` and the stock lighttpd (moved off port 80) from p2 in a chroot alongside ReToon?
 3. **Stable interface:** can the `retoon/*` topics and the `retoon/boiler/set` commands be treated as a stable interface?
 4. **Weekly program:** how should an add-on change the program: through a command on `retoon/boiler/set`, or by another agreed method?

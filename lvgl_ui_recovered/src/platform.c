@@ -1,5 +1,6 @@
 /* Stock Toon software vs. ReToon OS - see platform.h. */
 #include "platform.h"
+#include "minijson.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,4 +39,57 @@ void platform_exit_to_retoon(void) {
     fprintf(stderr, "[platform] back to ReToon's own UI - exiting\n");
     fflush(NULL);
     _exit(0);
+}
+
+/* ---- stock -> ReToon, through the ReToon app (see platform.h) ---- */
+#define RETOON_STATUS "/tmp/retoon.status"
+
+int platform_retoon_app_available(void) {
+    if (getenv("SIM_RETOON_APP")) return !platform_is_retoon();     /* sim: pretend the app is there */
+    return !platform_is_retoon() && access(PLATFORM_RETOON_APP, R_OK) == 0 &&
+           access("/usr/bin/tsc", X_OK) == 0;
+}
+
+static int write_small(const char * path, const char * text) {
+    FILE * f = fopen(path, "w");
+    if (!f) return -1;
+    int ok = fputs(text, f) >= 0;
+    if (fclose(f) != 0) ok = 0;
+    return ok ? 0 : -1;
+}
+
+int platform_start_retoon(void) {
+    if (!platform_retoon_app_available()) return -1;
+    unlink(RETOON_STATUS);                 /* no status from an earlier run */
+#ifdef TOON1
+    const char * board = "toon1";
+#else
+    const char * board = "toon2";
+#endif
+    /* same order as RetoonApp.qml: the command for tsc last */
+    if (write_small("/tmp/retoon.board", board) ||
+        write_small("/tmp/retoon.request", "install") ||
+        write_small("/tmp/tsc.command", "external-retoon")) {
+        fprintf(stderr, "[platform] could not hand the ReToon request to tsc\n");
+        return -1;
+    }
+    fprintf(stderr, "[platform] ReToon requested through the ReToon app (%s)\n", board);
+    return 0;
+}
+
+int platform_retoon_status(char * state, size_t sn, int * step, int * steps, char * text, size_t tn) {
+    char buf[1024];
+    FILE * f = fopen(RETOON_STATUS, "r");
+    if (!f) return 0;
+    size_t k = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[k] = 0;
+    double v;
+    state[0] = text[0] = 0;
+    *step = *steps = 0;
+    mj_str(buf, "state", state, sn);
+    mj_str(buf, "text", text, tn);
+    if (mj_num(buf, "step", &v)) *step = (int)v;
+    if (mj_num(buf, "steps", &v)) *steps = (int)v;
+    return state[0] != 0 || text[0] != 0;
 }

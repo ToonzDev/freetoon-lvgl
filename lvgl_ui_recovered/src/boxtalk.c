@@ -1253,6 +1253,11 @@ static int send_query(const char* destuuid, const char* service, const char* sta
 
 /* ---- protocol startup ---- */
 static int connect_loop(void) {
+    /* Every 2 s for the first minute (stock: hcb_comm comes up at boot),
+     * then every 30 s, logging only the first failure and every 20th: on
+     * ReToon without the stock chroot nothing listens on :1337 and the log
+     * (in RAM) would otherwise grow by a line every 2 s. */
+    int fails = 0;
     while (1) {
         sock_fd = socket(AF_INET, SOCK_STREAM, 0);
         if (sock_fd < 0) { sleep(2); continue; }
@@ -1264,9 +1269,12 @@ static int connect_loop(void) {
             fprintf(stderr, "[bxt] connected to 127.0.0.1:1337\n");
             return 0;
         }
+        int err = errno;
         close(sock_fd); sock_fd = -1;
-        fprintf(stderr, "[bxt] connect failed (errno=%d), retrying...\n", errno);
-        sleep(2);
+        fails++;
+        if (fails == 1 || fails % 20 == 0)
+            fprintf(stderr, "[bxt] connect failed (errno=%d, attempt %d), retrying...\n", err, fails);
+        sleep(fails < 30 ? 2 : 30);
     }
 }
 
