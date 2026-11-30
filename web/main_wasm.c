@@ -61,7 +61,7 @@ static struct { int x, y, pressed; } g_pt = { 0, 0, 0 };
 static void wasm_flush(lv_disp_drv_t * drv, const lv_area_t * area, lv_color_t * px) {
     SDL_Rect r = { area->x1, area->y1,
                    area->x2 - area->x1 + 1, area->y2 - area->y1 + 1 };
-    /* lv_color_t == 4B (LV_COLOR_DEPTH=32) → pitch = w * 4 */
+    /* pitch = w * sizeof(lv_color_t): 2 B on Toon 1 (16 bpp), 4 B on Toon 2 */
     SDL_UpdateTexture(g_tex, &r, px, r.w * sizeof(lv_color_t));
     SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
     SDL_RenderPresent(g_ren);
@@ -274,7 +274,14 @@ int main(int argc, char * argv[]) {
                              SDL_WINDOWPOS_UNDEFINED,
                              LV_HOR_RES, LV_VER_RES, SDL_WINDOW_SHOWN);
     g_ren = SDL_CreateRenderer(g_win, -1, 0);
+    /* The texture must match lv_color_t: Toon 1 builds at 16 bpp (RGB565, see
+     * lv_conf.h), Toon 2 at 32 bpp. A 32-bit texture fed 16-bit pixels shows
+     * the screen twice, squeezed, in wrong (purple) colours. */
+#if LV_COLOR_DEPTH == 16
+    g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_RGB565,
+#else
     g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ARGB8888,
+#endif
                               SDL_TEXTUREACCESS_STREAMING,
                               LV_HOR_RES, LV_VER_RES);
     if (!g_win || !g_ren || !g_tex) {
