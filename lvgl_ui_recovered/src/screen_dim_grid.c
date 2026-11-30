@@ -137,6 +137,11 @@ static void thermo_place_temp(void) {
     /* same baseline as the normal font: its bottom (minus base_line) stays put */
     lv_coord_t dy = -14 + (lv_font_get_line_height(n) / 2 - n->base_line)
                         - (lv_font_get_line_height(f) / 2 - f->base_line);
+    /* 2 and 3 rows high: a little higher, so the setpoint line and the icons
+     * under it have room */
+    int rows = g_dim_blocks[DB_THERMO].h;
+    if (rows <= 2) dy -= SY(4);
+    else if (rows == 3) dy -= SY(8);
     lv_coord_t dx = 0;
     const char * t = lv_label_get_text(lbl_temp);
     const char * dot = t ? strchr(t, '.') : NULL;
@@ -783,19 +788,33 @@ static void refresh_cb(lv_timer_t * t) {
     /* Live water-flow indicator on dim, right side below the radiator slot
      * so it can co-exist with the CH flame. Same visibility rules as the
      * home-tile version: drop+L/m while pouring, "+X.X L" briefly after. */
-    if (dim_img_water && dim_lbl_water) {
+    /* Water: ONE tap, red while the boiler makes hot water, blue for cold
+     * water only, with the HomeWizard flow ("8.5 L/m", or "+12.0 L" just
+     * after) next to it in the same colour. */
+    int water_txt = 0;
+    if (dim_lbl_water) {
         if (hw_state.connected_water && hw_state.water_lpm > 0.05f) {
-            ui_label_set_text_fmt(dim_lbl_water, "%.1f L/m",
-                                  hw_state.water_lpm);
-            ui_obj_clear_flag(dim_img_water, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_clear_flag(dim_lbl_water, LV_OBJ_FLAG_HIDDEN);
+            ui_label_set_text_fmt(dim_lbl_water, "%.1f L/m", hw_state.water_lpm);
+            water_txt = 1;
         } else if (hw_state.connected_water && hw_state.water_session_l > 0) {
-            ui_label_set_text_fmt(dim_lbl_water, "+%.1f L",
-                                  hw_state.water_session_l);
-            ui_obj_clear_flag(dim_img_water, LV_OBJ_FLAG_HIDDEN);
+            ui_label_set_text_fmt(dim_lbl_water, "+%.1f L", hw_state.water_session_l);
+            water_txt = 1;
+        }
+    }
+    if (dim_img_water) ui_obj_add_flag(dim_img_water, LV_OBJ_FLAG_HIDDEN);   /* the tap is the water icon */
+    if (dim_img_drop)  ui_obj_add_flag(dim_img_drop,  LV_OBJ_FLAG_HIDDEN);   /* the tap has its own drop */
+    if (dim_img_faucet && dim_lbl_water) {
+        uint32_t col = toon_state.dhw_on ? 0xff5544 : 0x66bbff;
+        if (toon_state.dhw_on || water_txt) {
+            ui_obj_set_style_img_recolor(dim_img_faucet, lv_color_hex(col), 0);
+            ui_obj_clear_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            ui_obj_add_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (water_txt) {
+            ui_obj_set_style_text_color(dim_lbl_water, lv_color_hex(col), 0);
             ui_obj_clear_flag(dim_lbl_water, LV_OBJ_FLAG_HIDDEN);
         } else {
-            ui_obj_add_flag(dim_img_water, LV_OBJ_FLAG_HIDDEN);
             ui_obj_add_flag(dim_lbl_water, LV_OBJ_FLAG_HIDDEN);
         }
     }
@@ -805,15 +824,6 @@ static void refresh_cb(lv_timer_t * t) {
      * the glyph itself is the signal. */
     dim_flame_apply(dim_img_flame);
     if (lbl_burner) ui_obj_add_flag(lbl_burner, LV_OBJ_FLAG_HIDDEN);
-    if (dim_img_faucet && dim_img_drop) {
-        if (toon_state.dhw_on) {
-            ui_obj_clear_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_clear_flag(dim_img_drop,   LV_OBJ_FLAG_HIDDEN);
-        } else {
-            ui_obj_add_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_add_flag(dim_img_drop,   LV_OBJ_FLAG_HIDDEN);
-        }
-    }
 
     /* Vent — fan icon spin tracks fan_rpm; label shows the ventilation MODE
        (Low/High/Auto/Medium/Timer) + pct + remaining ("Auto 3 %" or
@@ -1419,18 +1429,37 @@ lv_obj_t * screen_dim_grid_create(void) {
 
     lbl_setpoint = lv_label_create(bx_t);
     ui_obj_set_style_text_color(lbl_setpoint, lv_color_hex(0xdddddd), 0);
-    ui_obj_set_style_text_font(lbl_setpoint, SF(20), 0);
+    /* Setpoint line and status icons under the temperature. A 2-row block is
+     * too low for both at the normal size (the icons were cut off at the
+     * bottom): smaller text, both moved up. From 6 columns wide (3+ rows)
+     * the text is a little larger, there is room for it. */
+    int low = g_dim_blocks[DB_THERMO].h <= 2;
+    int rows = g_dim_blocks[DB_THERMO].h;
+    int sp_y = (DISP_VER < 600 ? 28 : 34);
+    int st_y = sp_y + SY(30);
+    if (rows <= 2) {           /* icons may touch the bottom of the block */
+        sp_y = DISP_VER < 600 ? 21 : 26;
+        st_y = sp_y + SY(28);
+    } else if (rows == 3) {    /* more room between text and icons, clear of the bottom */
+        sp_y = DISP_VER < 600 ? 23 : 28;
+        st_y = sp_y + SY(40);
+    } else {                   /* 4+ rows: plenty of room, keep the icons well clear of the text */
+        st_y = sp_y + SY(46);
+    }
+    ui_obj_set_style_text_font(lbl_setpoint,
+                               low ? SF(18) : (g_dim_blocks[DB_THERMO].w >= 6 ? SF(24) : SF(20)), 0);
     lv_obj_set_width(lbl_setpoint, (tbw > 0) ? tbw : LV_PCT(100));
     lv_obj_set_style_text_align(lbl_setpoint, LV_TEXT_ALIGN_CENTER, 0);
     ui_label_set_text(lbl_setpoint, "");
-    ui_obj_align(lbl_setpoint, LV_ALIGN_CENTER, 0, (DISP_VER < 600 ? 28 : 34));
+    ui_obj_align(lbl_setpoint, LV_ALIGN_CENTER, 0, sp_y);
 
     lbl_program  = NULL;
     lbl_metrics  = NULL;
     lbl_burner   = NULL;
 
-    /* Status row under the setpoint line: radiator (CH firing), faucet +
-     * red drop (hot water), blue drop + "12.4 L/m" (HomeWizard water flow).
+    /* Status row under the setpoint line: radiator (CH firing), then one tap
+     * (red: hot water, blue: cold water only) with the HomeWizard flow
+     * ("12.4 L/m") next to it.
      * A flex row, centred, so whatever is visible sits side by side and the
      * row re-centres when an icon appears or the text changes. (The water
      * flow used to be a separate row in the radiator's spot: user photo of
@@ -1442,12 +1471,12 @@ lv_obj_t * screen_dim_grid_create(void) {
     lv_obj_set_flex_align(wrow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(wrow, 8, 0);
     ui_obj_clear_flag(wrow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    ui_obj_align(wrow, LV_ALIGN_CENTER, 0, (DISP_VER < 600 ? 28 : 34) + SY(30));
+    ui_obj_align(wrow, LV_ALIGN_CENTER, 0, st_y);
 
     dim_img_flame = lv_img_create(wrow);
     ui_img_set_src(dim_img_flame, &icon_radiator);
     lv_img_set_zoom(dim_img_flame, 256);
-    ui_obj_set_style_img_recolor(dim_img_flame, lv_color_hex(0xff8866), 0);
+    ui_obj_set_style_img_recolor(dim_img_flame, lv_color_hex(0xff5544), 0);
     ui_obj_set_style_img_recolor_opa(dim_img_flame, 255, 0);
     ui_obj_add_flag(dim_img_flame, LV_OBJ_FLAG_HIDDEN);
 
