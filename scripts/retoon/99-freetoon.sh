@@ -29,6 +29,9 @@ CHROOT=/mnt/data/freetoon-stock-chroot.sh
 
 [ -e /etc/retoon-version ] || exit 0
 [ -x "$FT" ] || exit 0
+# ReToon keeps the clock in UTC and sets the zone per program, as
+# S50toon-ui does for its own UI; without this FreeToon shows UTC.
+[ -f /etc/profile.d/timezone.sh ] && . /etc/profile.d/timezone.sh
 rm -f "$MARK"
 mkdir -p /var/volatile/tmp          # FreeToon's temp files and logs (stock path)
 
