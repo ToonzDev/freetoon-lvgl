@@ -398,7 +398,9 @@ static int ws_connect(void) {
      * default "Login Page" / 2026.x mode, which ignores Basic). g_dmzsid is
      * seeded by the http_getdevices()→dz_login() that runs before we connect. */
     char auth[160] = "";
-    if (settings.domoticz_user[0]) {
+    /* Basic only without a session: Domoticz logs every Basic request as a
+     * login, so with a cookie it would log one more per (re)connect. */
+    if (settings.domoticz_user[0] && !g_dmzsid[0]) {
         char up[100]; snprintf(up, sizeof up, "%s:%s",
                                settings.domoticz_user, settings.domoticz_pass);
         char b[140]; b64enc((unsigned char *)up, (int)strlen(up), b);
