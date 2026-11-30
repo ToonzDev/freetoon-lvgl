@@ -148,9 +148,32 @@ static void build_url(char * out, size_t osz, const char * path) {
  * as admin and a Domoticz user limited to a few devices had no effect (seen
  * on Domoticz 2025.2). Remembered per session: a Domoticz that refuses Basic
  * costs one extra request, then the cookie ladder below is used. */
-static int g_basic = 0;     /* 0 = untried, 1 = works, -1 = refused */
+static void parse_host(char * host, size_t hsz, char * port, size_t psz);
+static int g_basic = 0;     /* 0 = untried, 1 = works, -1 = refused / not needed */
 static int dz_basic(const char * path, char * body, size_t n) {
     if (!settings.domoticz_user[0] || g_basic < 0) return 0;
+    /* Domoticz logs every Basic request as a new "Login successful" (Basic
+     * gets no session cookie), so use Basic only where it is needed. First a
+     * request without any login (not logged by Domoticz): refused means the
+     * Toon is not in Domoticz's trusted networks, so the session login below
+     * runs as the user and logs in once. Accepted means trusted: a session
+     * would run as admin (seen on Domoticz 2025.2: logincheck OK, no cookie),
+     * so only Basic makes a limited user work - and each request is logged. */
+    if (g_basic == 0) {
+        char host[80], port[8], plain[400], st[8] = "";
+        parse_host(host, sizeof host, port, sizeof port);
+        snprintf(plain, sizeof plain, "http://%s:%s/%s", host, port, path);
+        int open = http_fetch(plain, body, n) == 0 && mj_str(body, "status", st, sizeof st) &&
+                   strcmp(st, "OK") == 0;
+        if (!open) {
+            g_basic = -1;
+            fprintf(stderr, "[domoticz] login needed: session login as '%s' (Domoticz logs it once)\n",
+                    settings.domoticz_user);
+            return 0;
+        }
+        fprintf(stderr, "[domoticz] Toon is in Domoticz's trusted networks: HTTP Basic as '%s' "
+                "(Domoticz logs each request as a login)\n", settings.domoticz_user);
+    }
     char url[600], st[8] = "";
     build_url(url, sizeof url, path);
     int ok = http_fetch(url, body, n) == 0 && mj_str(body, "status", st, sizeof st) &&
@@ -683,10 +706,24 @@ static void * dz_thread(void * arg) {
             continue;
         }
         time_t last_ping = time(NULL), last_fetch = time(NULL), last_tiles = time(NULL);
+        /* A push asks for a refresh; refreshes are at most DZ_REFRESH_GAP s
+         * apart, and a push inside that gap is remembered, not dropped, so
+         * the last change of a burst still shows. (Every refresh is a few
+         * requests, and with a user in Domoticz's trusted networks each one
+         * is logged there as a login.) */
+        enum { DZ_REFRESH_GAP = 5 };
+        int pending = 0;
         for (;;) {
+            if (pending && time(NULL) - last_fetch >= DZ_REFRESH_GAP) {
+                if (http_getdevices() == 0) domoticz_state.connected = 1;
+                dz_poll_tiles(0);
+                last_fetch = last_tiles = time(NULL);
+                pending = 0;
+            }
             fd_set rs; FD_ZERO(&rs); FD_SET(fd, &rs);
-            /* 5 s wake-ups: a tile bound just now gets its first value soon */
-            struct timeval tv = { .tv_sec = 5, .tv_usec = 0 };
+            /* 5 s wake-ups: a tile bound just now gets its first value soon;
+             * 1 s while a refresh is waiting for its turn */
+            struct timeval tv = { .tv_sec = pending ? 1 : 5, .tv_usec = 0 };
             int s = select(fd + 1, &rs, NULL, NULL, &tv);
             if (s < 0) { if (errno == EINTR) continue; break; }
             if (s == 0) {
@@ -703,13 +740,9 @@ static void * dz_thread(void * arg) {
             }
             int n = ws_recv_msg(fd, msg, sizeof msg);
             if (n < 0) break;
-            /* Any push = a Domoticz change → refresh over HTTP (debounced to
-             * once a second so a burst of pushes doesn't hammer the API). */
-            if (time(NULL) - last_fetch >= 1) {
-                if (http_getdevices() == 0) domoticz_state.connected = 1;
-                dz_poll_tiles(0);
-                last_fetch = last_tiles = time(NULL);
-            }
+            /* Any push = a Domoticz change → refresh over HTTP (at the top of
+             * the loop, at most every DZ_REFRESH_GAP s). */
+            pending = 1;
             if (time(NULL) - last_ping > 45) {
                 if (ws_send(fd, 0x9, NULL, 0) < 0) break;
                 last_ping = time(NULL);
