@@ -154,6 +154,48 @@ static lv_obj_t * lbl_cl_hum = NULL;       /* big "45%" */
  * it, the Buienradar description under it; tap = weather screen. */
 static lv_obj_t * tile_wxnow = NULL;
 static lv_obj_t * wxn_temp = NULL, * wxn_icon = NULL, * wxn_desc = NULL, * wxn_other = NULL;
+static lv_obj_t * wxn_title = NULL;         /* the place from the weather settings */
+static char wxn_title_txt[48];             /* what it was set to (a "..." changes the label text) */
+static const char * wxnow_title(void) {
+    return settings.weather_location[0] ? settings.weather_location : tr("Buiten", "Outside");
+}
+/* The place as the tile title: the normal title font, smaller (16, 14) for
+ * a long name, and only then cut off with "..." on one line. */
+static void wxnow_title_set(void) {
+    if (!wxn_title || !tile_wxnow) return;
+    const char * t = wxnow_title();
+    lv_coord_t w = lv_obj_get_content_width(tile_wxnow);
+    static const int sizes[] = { 18, 16, 14 };
+    const lv_font_t * f = SF(14);
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        lv_point_t sz;
+        lv_txt_get_size(&sz, t, SF(sizes[i]), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        f = SF(sizes[i]);
+        if (sz.x <= w) break;
+    }
+    ui_obj_set_style_text_font(wxn_title, f, 0);
+    lv_obj_set_width(wxn_title, w);
+    lv_label_set_long_mode(wxn_title, LV_LABEL_LONG_CLIP);
+    /* Still too wide: cut it ourselves, "..." on one line (LVGL's own dots
+     * break the line first, at a "-": "'s-Hertogenbosch" became "'s..."). */
+    char buf[64];
+    snprintf(buf, sizeof buf, "%s", t);
+    lv_point_t sz;
+    lv_txt_get_size(&sz, buf, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    if (sz.x > w) {
+        size_t len = strlen(buf);
+        while (len > 1) {
+            do len--; while (len > 0 && ((unsigned char)buf[len] & 0xC0) == 0x80);   /* whole UTF-8 chars */
+            char tryb[sizeof buf];
+            if (len > sizeof buf - 4) len = sizeof buf - 4;
+            snprintf(tryb, sizeof tryb, "%.*s...", (int)len, buf);
+            lv_txt_get_size(&sz, tryb, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x <= w) { memcpy(buf, tryb, sizeof buf); break; }
+        }
+    }
+    ui_label_set_text(wxn_title, buf);
+    snprintf(wxn_title_txt, sizeof wxn_title_txt, "%s", t);
+}
 static lv_coord_t wxn_temp_w = 0;           /* room for the temperature text */
 static lv_obj_t * lbl_cl_quality = NULL;   /* air-quality word, coloured */
 static lv_obj_t * lbl_cl_air = NULL;       /* "CO2 650  TVOC 120" */
@@ -2167,6 +2209,7 @@ static void update_tile_smartplug(void) {
 /* Binnenklimaat tile: "--" for any value the sensor hasn't reported (0). */
 static void update_tile_wxnow(void) {
     if (!tile_wxnow || !wxn_temp) return;
+    if (wxn_title && strcmp(wxn_title_txt, wxnow_title())) wxnow_title_set();   /* place changed in the settings */
     if (!weather_state.connected) {
         ui_label_set_text(wxn_temp, "--");
         if (wxn_icon) ui_obj_add_flag(wxn_icon, LV_OBJ_FLAG_HIDDEN);
@@ -5544,10 +5587,12 @@ lv_obj_t * screen_home_create(void) {
         /* "Weer nu" tile: outside temperature + icon, like the dim screen */
         if (layout_find(LT_WEATHER_NOW)) {
             tile_t wx_t;
-            make_tile(scr_root, 0, 0, 200, 200, LT_WEATHER_NOW, tr("Buiten", "Outside"), 0x4488aa, open_forecast, &wx_t);
+            make_tile(scr_root, 0, 0, 200, 200, LT_WEATHER_NOW, wxnow_title(), 0x4488aa, open_forecast, &wx_t);
             tile_wxnow = wx_t.tile;
             lv_obj_update_layout(tile_wxnow);
             int cw = lv_obj_get_content_width(tile_wxnow);
+            wxn_title = wx_t.title;
+            wxnow_title_set();                         /* fits a long place name */
             int ch = lv_obj_get_content_height(tile_wxnow);
             int top = SY(40);                          /* under the title */
             int avail = ch - top;
@@ -6387,7 +6432,7 @@ void screen_home_destroy(void) {
         tile_hflows = NULL;
         tile_tdial = NULL;
         tile_wifiqr = NULL;
-        tile_wxnow = NULL; wxn_temp = wxn_icon = wxn_desc = wxn_other = NULL;
+        tile_wxnow = NULL; wxn_temp = wxn_icon = wxn_desc = wxn_other = wxn_title = NULL;
         wq_tile_forget();
         for (int k = 0; k < TILE_SLOT_HOME_N; k++) hs_tile[k] = hs_title[k] = hs_main[k] = hs_sub[k] = NULL;
         g_hs_count = 0;
