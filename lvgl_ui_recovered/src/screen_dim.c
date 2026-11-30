@@ -448,7 +448,7 @@ static void refresh_cb(lv_timer_t * t) {
     if (lbl_setpoint) {
         const char * prog = program_label();
         if (toon_state.setpoint > 0) {
-            ui_label_set_text_fmt(lbl_setpoint, "%s - %.1f°C", prog, toon_state.setpoint);
+            ui_label_set_text_fmt(lbl_setpoint, "%s: %.1f°C", prog, toon_state.setpoint);
         } else {
             ui_label_set_text(lbl_setpoint, prog);
         }

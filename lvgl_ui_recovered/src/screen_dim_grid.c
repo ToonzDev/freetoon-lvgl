@@ -114,6 +114,47 @@ static lv_obj_t * dim_box(int id, int * ow, int * oh) {
     return c;
 }
 
+/* ---- THERMO block: the indoor temperature ----------------------------------
+ * A 6x3 or 6x4 block gets a larger temperature (116 px on Toon 2, 96 px on
+ * Toon 1); its digits keep the same bottom line, the extra size grows up. */
+static int thermo_big(void) {
+    const dim_block_t * b = &g_dim_blocks[DB_THERMO];
+    return b->w == 6 && (b->h == 3 || b->h == 4);
+}
+static const lv_font_t * dim_thermo_font(void) {
+    if (!thermo_big()) return dim_big_font();
+    if (DISP_VER < 600)
+        return settings.dim_thin_font ? &lv_font_montserrat_96_thin : &lv_font_montserrat_96_custom;
+    return settings.dim_thin_font ? &lv_font_montserrat_116_thin : &lv_font_montserrat_116_bold;
+}
+/* Place lbl_temp: 14 px above the block centre for the normal font. From 6
+ * columns wide the decimal point sits in the middle of the block, so "19.5"
+ * and "20.0" do not shift sideways (a narrower block has no room for that). */
+static void thermo_place_temp(void) {
+    if (!lbl_temp) return;
+    const lv_font_t * f = lv_obj_get_style_text_font(lbl_temp, LV_PART_MAIN);
+    const lv_font_t * n = dim_big_font();
+    /* same baseline as the normal font: its bottom (minus base_line) stays put */
+    lv_coord_t dy = -14 + (lv_font_get_line_height(n) / 2 - n->base_line)
+                        - (lv_font_get_line_height(f) / 2 - f->base_line);
+    lv_coord_t dx = 0;
+    const char * t = lv_label_get_text(lbl_temp);
+    const char * dot = t ? strchr(t, '.') : NULL;
+    if (g_dim_blocks[DB_THERMO].w >= 6 && dot) {
+        char pre[16];
+        size_t k = (size_t)(dot - t);
+        if (k < sizeof pre) {
+            memcpy(pre, t, k); pre[k] = 0;
+            lv_point_t s_all, s_pre, s_dot;
+            lv_txt_get_size(&s_all, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            lv_txt_get_size(&s_pre, pre, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            lv_txt_get_size(&s_dot, ".", f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            dx = s_all.x / 2 - (s_pre.x + s_dot.x / 2);
+        }
+    }
+    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, dx, dy);
+}
+
 /* ---- gridded ENERGY block: power (W) + gas (m³/h) as value + thin bar ----
  * Replaces the old screen-edge VERTICAL bars, which were not part of the grid
  * and so overlapped whatever blocks landed at the edges (vent on the left, the
@@ -674,20 +715,22 @@ static void refresh_cb(lv_timer_t * t) {
     else
         ui_label_set_text(lbl_temp, "...");
     lv_obj_update_layout(lbl_temp);
+    thermo_place_temp();
 
-    /* Setpoint & program state under room temp */
+    /* Setpoint & program state under room temp. "Thuis: 19.5°C", not
+     * "Thuis - 19.5°C": the dash read as a minus sign (-19.5 degrees). */
     if (lbl_setpoint) {
         const char * prog = program_label();
         if (toon_state.setpoint > 0) {
             if (boxtalk_preheat_shown()) {
                 char eta[32];
                 boxtalk_preheat_eta(eta, sizeof eta);
-                ui_label_set_text_fmt(lbl_setpoint, "%s - %s %.1f°C%s", prog, tr("naar", "to"),
+                ui_label_set_text_fmt(lbl_setpoint, "%s: %s %.1f°C%s", prog, tr("naar", "to"),
                                       boxtalk_preheat_target(), eta);
             } else if (toon_state.burner_on)
-                ui_label_set_text_fmt(lbl_setpoint, "%s - naar %.1f°C", prog, toon_state.setpoint);
+                ui_label_set_text_fmt(lbl_setpoint, "%s: naar %.1f°C", prog, toon_state.setpoint);
             else
-                ui_label_set_text_fmt(lbl_setpoint, "%s - %.1f°C", prog, toon_state.setpoint);
+                ui_label_set_text_fmt(lbl_setpoint, "%s: %.1f°C", prog, toon_state.setpoint);
         } else {
             ui_label_set_text(lbl_setpoint, prog ? prog : "");
         }
@@ -1180,11 +1223,13 @@ static void refresh_cb(lv_timer_t * t) {
 /* Built once and kept: re-apply the big font (thin/bold setting) on every
  * load; refresh_cb() then re-aligns the clock and the icons. */
 static void apply_big_font(void) {
-    lv_obj_t * big[] = { lbl_clock_colon, lbl_clock_h, lbl_clock_m, lbl_temp, lbl_outside_temp };
+    lv_obj_t * big[] = { lbl_clock_colon, lbl_clock_h, lbl_clock_m, lbl_outside_temp };
     const lv_font_t * f = dim_big_font();
     for (unsigned i = 0; i < sizeof big / sizeof big[0]; i++)
         if (big[i] && lv_obj_get_style_text_font(big[i], LV_PART_MAIN) != f)
             ui_obj_set_style_text_font(big[i], f, 0);
+    if (lbl_temp && lv_obj_get_style_text_font(lbl_temp, LV_PART_MAIN) != dim_thermo_font())
+        ui_obj_set_style_text_font(lbl_temp, dim_thermo_font(), 0);
 }
 
 static void on_screen_loaded(lv_event_t * e) {
@@ -1388,9 +1433,9 @@ lv_obj_t * screen_dim_grid_create(void) {
     int tbw = 0, tbh = 0; lv_obj_t * bx_t = dim_box(DB_THERMO, &tbw, &tbh); (void)tbh;
     lbl_temp = lv_label_create(bx_t);
     ui_obj_set_style_text_color(lbl_temp, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_text_font(lbl_temp, dim_big_font(), 0);
+    ui_obj_set_style_text_font(lbl_temp, dim_thermo_font(), 0);
     ui_label_set_text(lbl_temp, "--.-°C");
-    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, 0, -14);
+    thermo_place_temp();
 
     lbl_setpoint = lv_label_create(bx_t);
     ui_obj_set_style_text_color(lbl_setpoint, lv_color_hex(0xdddddd), 0);
