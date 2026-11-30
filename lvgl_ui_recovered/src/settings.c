@@ -312,6 +312,7 @@ void settings_load(void) {
         else if (strcmp(k, "weather_location_id") == 0) settings.weather_location_id = iv;
         else if (strcmp(k, "forecast_mode")     == 0) settings.forecast_mode       = iv;
         else if (strcmp(k, "weather_use_feel")  == 0) settings.weather_use_feel    = iv;
+        else if (strcmp(k, "show_dim_place")    == 0) settings.show_dim_place      = iv;
         else if (strcmp(k, "weather_location")  == 0)
             snprintf(settings.weather_location,
                      sizeof settings.weather_location, "%s", v);
@@ -1145,6 +1146,7 @@ static void settings_write_file(void) {
     fprintf(f, "weather_location_id=%d\n", settings.weather_location_id);
     fprintf(f, "forecast_mode=%d\n",       settings.forecast_mode);
     fprintf(f, "weather_use_feel=%d\n",    settings.weather_use_feel);
+    fprintf(f, "show_dim_place=%d\n",      settings.show_dim_place);
     fprintf(f, "ot_bridge_mode=%s\n",      settings.ot_bridge_mode);
     fprintf(f, "otgw_host=%s\n",           settings.otgw_host);
     fprintf(f, "otgw_user=%s\n",           settings.otgw_user);

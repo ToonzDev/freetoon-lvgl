@@ -43,6 +43,7 @@ static lv_obj_t * dim_img_drop;    /* paired water-drop next to the faucet */
 static lv_obj_t * wx_icon = NULL;
 static lv_obj_t * lbl_outside = NULL;
 static lv_obj_t * lbl_wx_other = NULL;   /* the other temperature, next to the icon */
+static lv_obj_t * lbl_wx_place = NULL;   /* the weather place, under the icon (Instellingen > Weer) */
 static lv_obj_t * waste_icon = NULL;
 static lv_obj_t * waste_icon_2 = NULL;   /* 2nd bin shown when same day has 2 types */
 static lv_obj_t * lbl_waste = NULL;
@@ -50,8 +51,6 @@ static lv_obj_t * waste_box_ptr = NULL;
 static lv_obj_t * dim_fc_icon[WEATHER_FORECAST_DAYS];
 static lv_obj_t * dim_fc_day[WEATHER_FORECAST_DAYS];
 static lv_obj_t * dim_fc_temp[WEATHER_FORECAST_DAYS];
-/* City header above the forecast strip — mirrors the home tile. */
-static lv_obj_t * dim_lbl_city = NULL;
 /* Life360 — stacked TOP_RIGHT under lbl_outside, opposite the waste block. */
 static lv_obj_t * dim_lbl_life360_a = NULL;
 static lv_obj_t * dim_lbl_life360_b   = NULL;
@@ -581,19 +580,6 @@ static void refresh_cb(lv_timer_t * t) {
     }
     /* Forecast strip — 3-hourly to match home screen. Falls back to daily
      * if the hourly feed hasn't populated yet (first 30 s after boot). */
-    /* City header — weather only. */
-    if (dim_lbl_city) {
-        if (settings.show_dim_weather && weather_state.connected) {
-            const char * city = settings.weather_location[0]
-                                ? settings.weather_location : tr("Verwachting", "Forecast");
-            ui_label_set_text_fmt(dim_lbl_city, tr("%s  -  %.1f°C nu", "%s  -  %.1f°C now"),
-                                  city, weather_display_temp());
-            ui_obj_clear_flag(dim_lbl_city, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            ui_obj_add_flag(dim_lbl_city, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
-
     /* Life360 — top-right stack under the outside temp. Name prefix +
      * address; colour still identifies who's who. Hidden until data lands. */
     if (dim_lbl_life360_a) {
@@ -635,6 +621,16 @@ static void refresh_cb(lv_timer_t * t) {
         if (settings.show_dim_weather) weather_other_temp_text(o, sizeof o);
         ui_label_set_text(lbl_wx_other, o);
         if (wx_icon) lv_obj_align_to(lbl_wx_other, wx_icon, LV_ALIGN_OUT_RIGHT_MID, SX(6), 0);
+    }
+    if (lbl_wx_place) {
+        if (settings.show_dim_place && settings.show_dim_weather && weather_state.connected &&
+            settings.weather_location[0]) {
+            ui_label_set_text(lbl_wx_place, settings.weather_location);
+            if (wx_icon) lv_obj_align_to(lbl_wx_place, wx_icon, LV_ALIGN_OUT_BOTTOM_MID, 0, SY(2));
+            ui_obj_clear_flag(lbl_wx_place, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            ui_obj_add_flag(lbl_wx_place, LV_OBJ_FLAG_HIDDEN);
+        }
     }
     if (wx_icon) {
         if (settings.show_dim_weather && weather_state.connected) {
@@ -1121,6 +1117,17 @@ lv_obj_t * screen_dim_create(void) {
     ui_label_set_text(lbl_wx_other, "");
     lv_obj_align_to(lbl_wx_other, wx_icon, LV_ALIGN_OUT_RIGHT_MID, SX(6), 0);
 
+    /* The weather place, small and centred under the icon (optional:
+     * Instellingen > Weer > Plaats op dimscherm). */
+    lbl_wx_place = lv_label_create(scr_root);
+    ui_obj_set_style_text_color(lbl_wx_place, lv_color_hex(0x999999), 0);
+    ui_obj_set_style_text_font(lbl_wx_place, SF(18), 0);
+    lv_obj_set_width(lbl_wx_place, SX(300));
+    lv_obj_set_style_text_align(lbl_wx_place, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(lbl_wx_place, LV_LABEL_LONG_DOT);
+    ui_label_set_text(lbl_wx_place, "");
+    ui_obj_add_flag(lbl_wx_place, LV_OBJ_FLAG_HIDDEN);
+
     /* No "Buiten" caption: the big temp + icon speak for themselves. */
     lbl_outside = NULL;
 
@@ -1176,8 +1183,6 @@ lv_obj_t * screen_dim_create(void) {
     ui_obj_align(lbl_waste, LV_ALIGN_TOP_LEFT, SX(10), waste_lbl_y);
     ui_obj_add_flag(lbl_waste, LV_OBJ_FLAG_HIDDEN);
 
-    /* (City header above forecast strip removed — location moved under wx icon) */
-    dim_lbl_city = NULL;
     waste_box_ptr = NULL;  /* absolute layout doesn't use the box pointer */
 
     /* 5-day forecast strip across the bottom of dim (#49): per day a lighter

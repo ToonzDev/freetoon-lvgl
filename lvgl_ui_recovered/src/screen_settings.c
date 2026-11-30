@@ -87,7 +87,7 @@ static lv_obj_t * sl_home_timeout, * lbl_home_timeout_val;
 static lv_obj_t * sl_act,      * lbl_act_val;
 static lv_obj_t * sl_dim,      * lbl_dim_val;
 static lv_obj_t * sw_dim_wx;
-static lv_obj_t * sw_forecast_mode, * sw_weather_feel;
+static lv_obj_t * sw_forecast_mode, * sw_weather_feel, * sw_dim_place;
 static lv_obj_t * sw_dim_waste;
 static lv_obj_t * sw_dim_bars;
 static lv_obj_t * lbl_dim_elec_scale_val  = NULL;
@@ -158,6 +158,10 @@ static void on_forecast_mode_change(lv_event_t * e) {
 }
 static void on_weather_feel_change(lv_event_t * e) {
     settings.weather_use_feel = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+}
+static void on_dim_place_change(lv_event_t * e) {
+    settings.show_dim_place = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
 
@@ -1165,6 +1169,10 @@ static void open_weather_modal(lv_event_t * e) {
 
     r = panel_row(p, y, tr("Gevoelstemperatuur tonen", "Show feel temperature"), NULL);
     sw_weather_feel = row_switch(r, settings.weather_use_feel, on_weather_feel_change);
+    y += 82;
+
+    r = panel_row(p, y, tr("Plaats op dimscherm", "Place on dim screen"), NULL);
+    sw_dim_place = row_switch(r, settings.show_dim_place, on_dim_place_change);
     y += 82;
 
     /* City name (cosmetic) + Buienradar GeoNames id (used by the API). */

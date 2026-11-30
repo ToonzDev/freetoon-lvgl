@@ -484,6 +484,8 @@ typedef struct {
     char notify_token[40];
     int  notify_quiet_from;
     int  notify_quiet_to;
+    /* the weather place (weather_location) on the dim screen, 0/1 */
+    int  show_dim_place;
 } settings_t;
 
 #define FORECAST_AUTO   0

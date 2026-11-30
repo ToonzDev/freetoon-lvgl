@@ -58,7 +58,7 @@ static lv_obj_t * dim_fc_icon[WEATHER_FORECAST_DAYS];
 static lv_obj_t * dim_fc_day[WEATHER_FORECAST_DAYS];
 static lv_obj_t * dim_fc_temp[WEATHER_FORECAST_DAYS];
 /* City header above the forecast strip — mirrors the home tile. */
-static lv_obj_t * dim_lbl_city = NULL;
+static lv_obj_t * lbl_wx_place = NULL;   /* the weather place, under the icon (Instellingen > Weer) */
 /* Life360 — stacked TOP_RIGHT under lbl_outside, opposite the waste block. */
 static lv_obj_t * dim_lbl_life360_a = NULL;
 static lv_obj_t * dim_lbl_life360_b   = NULL;
@@ -819,16 +819,14 @@ static void refresh_cb(lv_timer_t * t) {
     }
     /* Forecast strip — 3-hourly to match home screen. Falls back to daily
      * if the hourly feed hasn't populated yet (first 30 s after boot). */
-    /* City header — weather only. */
-    if (dim_lbl_city) {
-        if (settings.show_dim_weather && weather_state.connected) {
-            const char * city = settings.weather_location[0]
-                                ? settings.weather_location : tr("Verwachting", "Forecast");
-            ui_label_set_text_fmt(dim_lbl_city, tr("%s  -  %.1f°C nu", "%s  -  %.1f°C now"),
-                                  city, weather_display_temp());
-            ui_obj_clear_flag(dim_lbl_city, LV_OBJ_FLAG_HIDDEN);
+    /* The weather place under the icon (when the block had room for it). */
+    if (lbl_wx_place) {
+        if (settings.show_dim_place && settings.show_dim_weather && weather_state.connected &&
+            settings.weather_location[0]) {
+            ui_label_set_text(lbl_wx_place, settings.weather_location);
+            ui_obj_clear_flag(lbl_wx_place, LV_OBJ_FLAG_HIDDEN);
         } else {
-            ui_obj_add_flag(dim_lbl_city, LV_OBJ_FLAG_HIDDEN);
+            ui_obj_add_flag(lbl_wx_place, LV_OBJ_FLAG_HIDDEN);
         }
     }
 
@@ -1337,6 +1335,28 @@ lv_obj_t * screen_dim_grid_create(void) {
 
     lbl_outside = NULL;
 
+    /* The weather place as a third line under the icon (optional:
+     * Instellingen > Weer > Plaats op dimscherm) - only when the block has
+     * room for it under the icon, like the bar names. */
+    lbl_wx_place = lv_label_create(wcol);
+    ui_obj_set_style_text_color(lbl_wx_place, lv_color_hex(0x999999), 0);
+    ui_obj_set_style_text_font(lbl_wx_place, SF(18), 0);
+    lv_obj_set_width(lbl_wx_place, wbw > 16 ? wbw - 16 : SX(200));
+    lv_obj_set_style_text_align(lbl_wx_place, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(lbl_wx_place, LV_LABEL_LONG_DOT);
+    ui_label_set_text(lbl_wx_place, "Place");
+    if (wbh > 0) {
+        lv_obj_update_layout(scr_root);
+        lv_area_t pa, ba;
+        lv_obj_get_coords(lbl_wx_place, &pa);
+        lv_obj_get_coords(bx_w, &ba);
+        if (pa.y2 > ba.y2 - 2) { lv_obj_del(lbl_wx_place); lbl_wx_place = NULL; }   /* no room */
+    }
+    if (lbl_wx_place) {
+        ui_label_set_text(lbl_wx_place, "");
+        ui_obj_add_flag(lbl_wx_place, LV_OBJ_FLAG_HIDDEN);
+    }
+
     /* Moon phase icon removed per CR11 */
     dim_moon_img = NULL;
 
@@ -1478,7 +1498,6 @@ lv_obj_t * screen_dim_grid_create(void) {
     ui_obj_align(dim_lbl_life360_b, LV_ALIGN_TOP_RIGHT, -4, 34);
     ui_obj_add_flag(dim_lbl_life360_b, LV_OBJ_FLAG_HIDDEN);
 
-    dim_lbl_city  = NULL;
     waste_box_ptr = NULL;
 
     /* ---- FORECAST: 5 day columns across the block (#49): lighter icon with
