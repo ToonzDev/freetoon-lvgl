@@ -93,3 +93,17 @@ int platform_retoon_status(char * state, size_t sn, int * step, int * steps, cha
     if (mj_num(buf, "steps", &v)) *steps = (int)v;
     return state[0] != 0 || text[0] != 0;
 }
+
+/* ---- ReToon start-up (main.c, before the thermostat sources start) ---- */
+#include "settings.h"
+int platform_client_mode_kept = 0;
+
+void platform_retoon_startup(void) {
+    if (!platform_is_retoon()) return;
+    if (settings.client_mode) {
+        platform_client_mode_kept = 1;
+        settings.client_mode = 0;
+        fprintf(stderr, "[platform] ReToon: client mode off for this run (the thermostat is ReToon's); "
+                        "kept in the settings file for the original software\n");
+    }
+}

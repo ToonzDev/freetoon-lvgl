@@ -30,6 +30,13 @@ const char * platform_touch_device(char * buf, size_t n, const char * dflt);
 #define PLATFORM_TO_RETOON_MARKER "/run/freetoon-to-retoon"
 void platform_exit_to_retoon(void);
 
+/* ReToon: the thermostat is ReToon's, so FreeToon's client mode is switched
+ * off in memory at start-up (platform_retoon_startup, from main.c before the
+ * thermostat sources start). settings_save() keeps the value in the settings
+ * file, so the original software still starts as a client. */
+extern int platform_client_mode_kept;
+void platform_retoon_startup(void);
+
 /* Stock software: start ReToon exactly as the ReToon app's button does
  * (ToonSoftwareCollective/ReToon, RetoonApp.qml request("install")): write
  * the board, the request "install" and "external-retoon" to the tsc helper,

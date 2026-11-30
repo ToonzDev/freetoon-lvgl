@@ -164,6 +164,8 @@ int main(int argc, char** argv) {
      * tile_slots_subscribe_all() has something to subscribe to. */
     tile_slots_init();
 
+    platform_retoon_startup();      /* ReToon: client mode off for this run (platform.h) */
+
     /* BoxTalk client: maintains local HCB connection for WiFi (hcb_netcon) and system daemons */
     if (boxtalk_start() != 0)
         fprintf(stderr, "[main] boxtalk_start failed\n");
@@ -189,8 +191,12 @@ int main(int argc, char** argv) {
         extern int solar_rrd_start(void);   /* Zon statistics from all solar sources (#60) */
         if (solar_rrd_start() != 0)
             fprintf(stderr, "[main] solar_rrd_start failed\n");
-        if (otgw_start() != 0)
+        if (!platform_is_retoon() && otgw_start() != 0)   /* ReToon: toon-boilerd owns the boiler */
             fprintf(stderr, "[main] otgw_start failed\n");
+    }
+    if (platform_is_retoon()) {     /* the thermostat from ReToon over MQTT */
+        extern int retoon_bridge_start(void);
+        if (retoon_bridge_start() != 0) fprintf(stderr, "[main] retoon_bridge_start failed\n");
     }
     /* Network, cloud & local smart home integrations — started only when configured and enabled */
     if (settings.enable_vent && settings.vent_host[0]) {
