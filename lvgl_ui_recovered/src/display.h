@@ -59,6 +59,10 @@ LV_FONT_DECLARE(lv_font_montserrat_96_custom)
  * glyph range — used by the dim screen when settings.dim_thin_font is on. */
 LV_FONT_DECLARE(lv_font_montserrat_96_thin)
 LV_FONT_DECLARE(lv_font_montserrat_76_thin)
+/* 116 px Bold/Regular, same glyph range: the indoor temperature of a 6x3 or
+ * 6x4 thermostat block on the Toon 2 dim screen. */
+LV_FONT_DECLARE(lv_font_montserrat_116_bold)
+LV_FONT_DECLARE(lv_font_montserrat_116_thin)
 static inline const lv_font_t * disp_font(int design_px) {
     int px = (design_px * DISP_HOR) / DESIGN_HOR;
     if (px >= 80) return &lv_font_montserrat_96_custom;
