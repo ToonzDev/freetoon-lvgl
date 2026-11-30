@@ -15,9 +15,11 @@
 #include "icons.h"
 #include "settings.h"
 #include "theme.h"
-#include "lvgl/src/extra/libs/gif/lv_gif.h"
+#include "lvgl/src/extra/libs/gif/gifdec.h"
+#include "lvgl/src/extra/others/snapshot/lv_snapshot.h"
 #include "buienradar_rain.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -34,7 +36,7 @@ static lv_obj_t * fc_wind_arrow[WEATHER_FORECAST_DAYS];
 static lv_obj_t * radar_img = NULL;
 static int radar_loaded = 0;
 /* Identity of the GIF file we loaded. weather.c swaps in each new radar by
- * `mv`, which gives a new inode; lv_gif keeps the old file open, so without
+ * `mv`, which gives a new inode; an open decoder keeps the old file, so without
  * this check the radar stayed at whatever it was on first view. */
 static ino_t  radar_ino = 0;
 static time_t radar_mtime = 0;
@@ -55,7 +57,6 @@ static int radar_file_new(void) {
 }
 static lv_timer_t * refresh_timer = NULL;
 
-static int radar_zoom = 200;
 
 static int fc_view_mode = 0; /* 0 = Radar, 1 = 3h, 2 = 24h */
 static lv_obj_t * btn_view_radar = NULL;
@@ -68,6 +69,235 @@ static lv_obj_t * fc_rain_lbl_status = NULL;
 static lv_obj_t * fc_rain_lbl_empty = NULL;
 static lv_obj_t * fc_thresh_lbl[3] = {0};
 static lv_obj_t * fc_rain_lbl_times[5] = {0};
+
+/* ---- radar: frames scaled once, played from memory ---------------------------
+ * Buienradar's radar is a 550x512 GIF of a few frames. Drawing it as an lv_gif
+ * with lv_img_set_zoom() scaled every frame, on every redraw, in software, on a
+ * CPU without a floating point unit: slow. Now each frame is decoded and scaled
+ * once, when a GIF is loaded, and kept as a plain TRUE_COLOR image; playing the
+ * animation only swaps the image source, which is just a copy to the screen.
+ *
+ * The scaling is LVGL's own: the decoded frame is shown in a hidden, off-screen box
+ * of the final size with the same zoom as before, and lv_snapshot_take() renders that
+ * box into a buffer (LV_USE_SNAPSHOT in lv_conf.h). Decoding is one frame per timer
+ * tick, so the screen stays responsive.
+ *
+ * Memory: the frames only exist while this screen is on show. They are freed
+ * when it is left and rebuilt when it is opened again.
+ * A frame is dw x dh x sizeof(lv_color_t): on Toon 1 (16 bit) 344x320x2 =
+ * 215 KB, on Toon 2 (32 bit) 434x404x4 = 700 KB. While a new GIF is converted
+ * the old frames stay on screen, so for a moment two sets are in memory. */
+#define RADAR_MAX_FRAMES 16
+#define RADAR_FRAME_RADIUS 12      /* corner radius of the frame the radar sits in */
+
+typedef struct {
+    lv_img_dsc_t * img;         /* lv_snapshot: LV_IMG_CF_TRUE_COLOR, drawn 1:1 */
+    uint32_t delay_ms;          /* how long this frame stays on screen */
+} radar_frame_t;
+
+typedef struct {
+    radar_frame_t f[RADAR_MAX_FRAMES];
+    int n;
+} radar_set_t;
+
+static radar_set_t * radar_cur  = NULL;        /* the frames on show */
+static radar_set_t * radar_next = NULL;        /* the set being built from a new GIF */
+static gd_GIF *      radar_dec  = NULL;        /* decoder of the GIF being converted */
+static lv_timer_t *  radar_load_timer = NULL;  /* one frame decoded per tick */
+static lv_timer_t *  radar_anim_timer = NULL;
+static int           radar_idx = 0;            /* frame on show */
+
+static void radar_set_free(radar_set_t * set) {
+    if (!set) return;
+    for (int i = 0; i < set->n; i++) {
+        lv_img_cache_invalidate_src(set->f[i].img);     /* the cache must not keep our pointer */
+        lv_snapshot_free(set->f[i].img);
+    }
+    free(set);
+}
+
+/* The frame the image shows is about to go away: hide the image, or point it at `to`. */
+static void radar_show(const radar_frame_t * f) {
+    if (!radar_img) return;
+    if (!f) {
+        lv_obj_add_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    int resized = lv_obj_get_width(radar_img) != f->img->header.w || lv_obj_get_height(radar_img) != f->img->header.h;
+    lv_img_set_src(radar_img, f->img);
+    if (resized) lv_obj_center(radar_img);
+    if (fc_view_mode == 0) lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void radar_anim_run(int run) {
+    if (!radar_anim_timer) return;
+    if (run && radar_cur && radar_cur->n > 1) lv_timer_resume(radar_anim_timer);
+    else lv_timer_pause(radar_anim_timer);
+}
+
+static void radar_anim_cb(lv_timer_t * t) {
+    if (!radar_cur || radar_cur->n < 2) return;
+    radar_idx = (radar_idx + 1) % radar_cur->n;
+    radar_show(&radar_cur->f[radar_idx]);
+    lv_timer_set_period(t, radar_cur->f[radar_idx].delay_ms);
+}
+
+/* The hidden box the frames are scaled in: the decoded GIF canvas as an image with the
+ * radar zoom, in a box of the size it is shown at. Off screen (nothing of it is ever
+ * drawn to the display) and only there while a GIF is being converted. */
+static lv_obj_t *  radar_snap_box = NULL;         /* what is snapshotted: a square in the card colour ... */
+static lv_obj_t *  radar_snap_img = NULL;         /* ... with a rounded, clipping box holding the picture */
+static int          radar_snap_shift = 0;         /* picture moved right by this, so the timestamp keeps its margin */
+static lv_img_dsc_t radar_snap_src;               /* gifdec's canvas, as an image */
+
+static void radar_snap_free(void) {
+    if (radar_snap_box) lv_obj_del(radar_snap_box);
+    radar_snap_box = NULL;
+    radar_snap_img = NULL;
+}
+
+/* The picture fills the radar frame edge to edge, with the frame's rounded corners:
+ * zoomed so the GIF covers the whole inside of the frame (the long side of the GIF is
+ * cropped a little), the four corners cut off in the card colour. Rendered once here,
+ * so the frames are plain opaque rectangles that are copied to the screen. */
+static int radar_snap_make(int sw, int sh, int side) {
+    lv_obj_t * parent = radar_img ? lv_obj_get_parent(radar_img) : NULL;
+    if (!parent) return 0;
+    int zoom = (side * 256 + sh - 1) / sh;            /* cover: the larger of the two */
+    int zoom_w = (side * 256 + sw - 1) / sw;
+    if (zoom_w > zoom) zoom = zoom_w;
+    /* Crop only on the right (the view buttons cover it): the left edge keeps the timestamp
+     * ("ma 01:20") away from the border. */
+    radar_snap_shift = (sw * zoom / 256 - side) / 2;
+    if (radar_snap_shift < 0) radar_snap_shift = 0;
+
+    lv_obj_t * box = lv_obj_create(parent);           /* the square that is snapshotted */
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, side, side);
+    lv_obj_set_pos(box, -3000, 0);                    /* off screen: only the snapshot ever draws it */
+    lv_obj_set_style_bg_color(box, lv_color_hex(THEME_CARD_BG), 0);   /* shows in the corners */
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t * round = lv_obj_create(box);            /* the rounded window onto the picture */
+    lv_obj_remove_style_all(round);
+    lv_obj_set_size(round, side, side);
+    lv_obj_set_pos(round, 0, 0);
+    lv_obj_set_style_radius(round, RADAR_FRAME_RADIUS - 1, 0);        /* inside the 1 px border */
+    lv_obj_set_style_clip_corner(round, true, 0);
+    lv_obj_clear_flag(round, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t * im = lv_img_create(round);
+    lv_obj_clear_flag(im, LV_OBJ_FLAG_CLICKABLE);
+    lv_img_set_zoom(im, zoom);
+    radar_snap_box = box;
+    radar_snap_img = im;
+    return 1;
+}
+
+/* Stop converting a GIF and drop what was built so far. */
+static void radar_load_abort(void) {
+    if (radar_load_timer) { lv_timer_del(radar_load_timer); radar_load_timer = NULL; }
+    if (radar_dec) { gd_close_gif(radar_dec); radar_dec = NULL; }
+    radar_snap_free();
+    if (radar_next) {
+        /* the image may be showing frame 0 of the set being built (first load) */
+        if (!radar_cur) radar_show(NULL);
+        radar_set_free(radar_next);
+        radar_next = NULL;
+    }
+}
+
+/* Everything radar goes: conversion, frames, animation. */
+static void radar_free_all(void) {
+    radar_load_abort();
+    if (radar_anim_timer) { lv_timer_del(radar_anim_timer); radar_anim_timer = NULL; }
+    radar_show(NULL);
+    radar_set_free(radar_cur);
+    radar_cur = NULL;
+    radar_idx = 0;
+    radar_loaded = 0;
+}
+
+/* All frames are converted (or the GIF ended / went wrong): put the new set on show. */
+static void radar_load_finish(void) {
+    if (radar_load_timer) { lv_timer_del(radar_load_timer); radar_load_timer = NULL; }
+    if (radar_dec) { gd_close_gif(radar_dec); radar_dec = NULL; }
+    radar_snap_free();
+    radar_set_t * set = radar_next;
+    radar_next = NULL;
+    if (!set || set->n == 0) { radar_set_free(set); return; }
+
+    radar_set_t * old = radar_cur;
+    radar_cur = set;
+    radar_idx = 0;
+    radar_show(&radar_cur->f[0]);            /* the image leaves the old frames ... */
+    radar_set_free(old);                      /* ... before they are freed */
+    if (!radar_anim_timer) {
+        radar_anim_timer = lv_timer_create(radar_anim_cb, radar_cur->f[0].delay_ms, NULL);
+    } else {
+        lv_timer_set_period(radar_anim_timer, radar_cur->f[0].delay_ms);
+        lv_timer_reset(radar_anim_timer);
+    }
+    radar_anim_run(scr_root && lv_scr_act() == scr_root && fc_view_mode == 0);
+}
+
+static void radar_load_step(lv_timer_t * t) {
+    (void)t;
+    if (!radar_dec || !radar_next) { radar_load_abort(); return; }
+    if (radar_next->n >= RADAR_MAX_FRAMES || gd_get_frame(radar_dec) != 1) { radar_load_finish(); return; }
+
+    radar_dec->loop_count = -1;      /* the GIF's own "loop forever" would never end the conversion */
+    int sw = radar_dec->width, sh = radar_dec->height;
+    int side = radar_img ? lv_obj_get_content_width(lv_obj_get_parent(radar_img)) : 0;
+    if (side < 16) { radar_load_finish(); return; }
+    gd_render_frame(radar_dec, radar_dec->canvas);
+
+    if (!radar_snap_box && !radar_snap_make(sw, sh, side)) { radar_load_finish(); return; }
+    radar_snap_src.header.always_zero = 0;
+    radar_snap_src.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;       /* what gifdec's canvas is, as in lv_gif */
+    radar_snap_src.header.w = sw;
+    radar_snap_src.header.h = sh;
+    radar_snap_src.data = radar_dec->canvas;
+    lv_img_cache_invalidate_src(&radar_snap_src);                /* same pointer, new pixels */
+    lv_img_set_src(radar_snap_img, &radar_snap_src);
+    lv_obj_align(radar_snap_img, LV_ALIGN_CENTER, radar_snap_shift, 0);
+    lv_obj_update_layout(radar_snap_box);
+
+    radar_frame_t * f = &radar_next->f[radar_next->n];
+    f->img = lv_snapshot_take(radar_snap_box, LV_IMG_CF_TRUE_COLOR);
+    if (!f->img) { radar_load_finish(); return; }                /* out of memory: play what there is */
+    f->delay_ms = radar_dec->gce.delay * 10u;
+    if (f->delay_ms < 20) f->delay_ms = 20;
+    radar_next->n++;
+    if (radar_next->n == 1 && !radar_cur) radar_show(f);   /* first look while the rest follows */
+}
+
+/* Start converting RADAR_FILE (a first set, or a replacement for the one on show). */
+static void radar_load_start(void) {
+    radar_load_abort();
+    radar_dec = gd_open_gif_file("S:" RADAR_FILE);
+    if (!radar_dec) { radar_loaded = 0; return; }
+    radar_dec->loop_count = -1;               /* a looping GIF must end once: we want each frame once */
+    radar_next = calloc(1, sizeof *radar_next);
+    if (!radar_next) { gd_close_gif(radar_dec); radar_dec = NULL; radar_loaded = 0; return; }
+    radar_loaded = 1;
+    radar_note_loaded();
+    radar_load_timer = lv_timer_create(radar_load_step, 5, NULL);
+}
+
+/* The radar is wanted (radar view): load it when there is no frame set yet, or the GIF on
+ * disk is a newer one than the frames on show. `loading_screen`: called while this screen
+ * is being loaded, when lv_scr_act() is still the previous one. */
+static void radar_ensure_for(int loading_screen) {
+    if (!scr_root || fc_view_mode != 0) return;
+    if (!loading_screen && lv_scr_act() != scr_root) return;
+    if (radar_load_timer) return;                         /* already converting */
+    if (access(RADAR_FILE, R_OK) != 0) return;
+    if (!radar_cur || radar_file_new()) radar_load_start();
+}
+static void radar_ensure(void) { radar_ensure_for(0); }
+static void radar_ensure_after_load(void) { radar_ensure_for(1); }
 
 static void update_forecast_view_mode(void) {
     if (!scr_root) return;
@@ -86,18 +316,13 @@ static void update_forecast_view_mode(void) {
     }
 
     if (fc_view_mode == 0) {
-        if (radar_img) {
-            lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
-            lv_gif_t * g = (lv_gif_t *)radar_img;
-            if (g->timer) lv_timer_resume(g->timer);
-        }
+        if (radar_img && radar_cur) lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
+        radar_anim_run(1);
+        radar_ensure();
         if (fc_rain_cont) lv_obj_add_flag(fc_rain_cont, LV_OBJ_FLAG_HIDDEN);
     } else {
-        if (radar_img) {
-            lv_obj_add_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
-            lv_gif_t * g = (lv_gif_t *)radar_img;
-            if (g->timer) lv_timer_pause(g->timer);
-        }
+        if (radar_img) lv_obj_add_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
+        radar_anim_run(0);
         if (fc_rain_cont) lv_obj_clear_flag(fc_rain_cont, LV_OBJ_FLAG_HIDDEN);
 
         buienradar_rain_snapshot_t snap;
@@ -241,10 +466,7 @@ static void on_day_card_clicked(lv_event_t * e) {
 
 static void on_back(lv_event_t * e) {
     (void)e;
-    if (radar_img) {
-        lv_gif_t * g = (lv_gif_t *)radar_img;
-        if (g->timer) lv_timer_pause(g->timer);
-    }
+    radar_anim_run(0);
     ui_pop();
 }
 
@@ -252,16 +474,10 @@ static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (!scr_root) return;
     if (lv_scr_act() != scr_root) {
-        if (radar_img) {
-            lv_gif_t * g = (lv_gif_t *)radar_img;
-            if (g->timer) lv_timer_pause(g->timer);
-        }
+        radar_anim_run(0);
         return;
     }
-    if (radar_img && fc_view_mode == 0) {
-        lv_gif_t * g = (lv_gif_t *)radar_img;
-        if (g->timer) lv_timer_resume(g->timer);
-    }
+    if (fc_view_mode == 0) radar_anim_run(1);
     if (fc_view_mode != 0) {
         update_forecast_view_mode();
     }
@@ -270,15 +486,8 @@ static void refresh_cb(lv_timer_t * t) {
     lv_label_set_text(lbl_title, wx.weatherreport_title);
     lv_label_set_text(lbl_body,  wx.weatherreport_text);
 
-    /* (Re)load when a new radar GIF has arrived — only while the radar view
-     * is showing, since loading restarts the GIF animation timer. */
-    if (radar_img && fc_view_mode == 0 && radar_file_new()) {
-        lv_gif_set_src(radar_img, "S:" RADAR_FILE);
-        lv_img_set_zoom(radar_img, radar_zoom);
-        lv_obj_center(radar_img);
-        radar_loaded = 1;
-        radar_note_loaded();
-    }
+    /* (Re)load when a new radar GIF has arrived — only while the radar view is showing. */
+    if (radar_img && fc_view_mode == 0 && radar_file_new()) radar_ensure();
 
     int show_hourly = settings.forecast_mode != FORECAST_DAILY
                       && wx.hour_count > 0;
@@ -344,17 +553,20 @@ static void refresh_cb(lv_timer_t * t) {
     }
 }
 
+/* The frames live as long as the screen is on show: built when it is loaded, freed
+ * when another screen takes over (back, the dim screen, a detail screen). */
+static void on_screen_event(lv_event_t * e) {
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_SCREEN_LOAD_START) radar_ensure_after_load();
+    else if (code == LV_EVENT_SCREEN_UNLOADED || code == LV_EVENT_DELETE) radar_free_all();
+}
+
 static int scr_light_mode = -1;
 
 lv_obj_t * screen_forecast_create(void) {
-    if (scr_root && scr_light_mode == settings.home_light_mode) {
-        if (radar_img) {
-            lv_gif_t * g = (lv_gif_t *)radar_img;
-            if (g->timer) lv_timer_resume(g->timer);
-        }
-        return scr_root;
-    }
+    if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
     if (scr_root) {
+        radar_free_all();
         lv_obj_del(scr_root);
         scr_root = NULL;
         radar_img = NULL;
@@ -375,6 +587,7 @@ lv_obj_t * screen_forecast_create(void) {
     scr_root = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(scr_root, on_screen_event, LV_EVENT_ALL, NULL);
 
     /* Close button top-right */
     lv_obj_t * close_btn = lv_btn_create(scr_root);
@@ -403,26 +616,22 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_set_size(radar_frame, rf_sz, rf_sz);
     lv_obj_set_pos(radar_frame, rf_x, rf_y);
     lv_obj_set_style_bg_color(radar_frame, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_radius(radar_frame, 12, 0);
+    lv_obj_set_style_radius(radar_frame, RADAR_FRAME_RADIUS, 0);
     lv_obj_set_style_border_color(radar_frame, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(radar_frame, 1, 0);
     lv_obj_set_style_pad_all(radar_frame, 0, 0);
-    lv_obj_set_style_clip_corner(radar_frame, true, 0);
+    /* No clip_corner here: with it every redraw of the radar went through a corner mask
+     * (and no plain copy to the screen). The rounded corners are in the pictures instead
+     * (radar_snap_make), and the border is drawn over them. */
+    lv_obj_set_style_border_post(radar_frame, true, 0);
     lv_obj_clear_flag(radar_frame, LV_OBJ_FLAG_SCROLLABLE);
 
     /* Buienradar radar GIF. With our local gifdec patch the no-GCT
        case is now accepted; the per-frame LCT populates the palette. */
-    radar_img = lv_gif_create(radar_frame);
-    if (access(RADAR_FILE, R_OK) == 0) {
-        lv_gif_set_src(radar_img, "S:" RADAR_FILE);
-        radar_loaded = 1;
-        radar_note_loaded();
-    } else {
-        radar_loaded = 0;
-    }
-    radar_zoom = (DISP_VER < 600) ? 160 : 202;
-    lv_img_set_zoom(radar_img, radar_zoom);
-    lv_obj_center(radar_img);
+    radar_img = lv_img_create(radar_frame);
+    lv_obj_add_flag(radar_img, LV_OBJ_FLAG_HIDDEN);      /* until the first frame is converted */
+    lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_CLICKABLE);
+    radar_loaded = 0;
 
     /* Expanded Rain Forecast container (3h / 24h charts) inside radar_frame */
     fc_rain_cont = lv_obj_create(radar_frame);
