@@ -72,6 +72,23 @@ Result:
 - **Not tested:** the test Toon is a FreeToon client of another Toon, so the thermostat on screen was the master's. ReToon's own thermostat has not been tried yet.
 - **Problem:** with `/mnt/data` read-only, FreeToon cannot save. The waste-calendar fetch could not write its file and retried every ~11 seconds, which also hits the provider. Saving must be solved before longer runs (section 4.4).
 
+### 2.3 Toon 1 (ReToon 1.87, 2026-12-01)
+
+Phase 0 and a smoke test on a test Toon 1:
+
+| Item | Result |
+|---|---|
+| System | Kernel 6.12.73 (armv5te), Buildroot 2025.02.12, **glibc 2.41** (`/lib/ld-linux.so.3`). |
+| FreeToon binary | The 1.0.27 Toon 1 binary passes `ld.so --verify` and runs unchanged. |
+| Touchscreen | `/dev/input/event0` (TSC2007), which FreeToon's Toon 1 touch driver already opens. |
+| Display | 800×480, 16 bpp, the same as stock Toon 1. |
+| Memory | 123 MB, about 90 MB available; about 88 MB with FreeToon running. |
+| Storage | The stock root filesystem and `/mnt/data` are one UBI volume (`ubi0:rootfs`). ReToon mounts it **read-only** at `/mnt/ubi` (the stock root) and at `/mnt/data`, and remounts it read-write only while saving, as on the Toon 2. ReToon's documentation, which says the Toon 1 keeps it read-write, is outdated. About 12.7 MB is free after ReToon's own files. |
+| Stock software | Reachable read-only at `/mnt/ubi`: `hcb_comm`, `hcb_config`, `hcb_rrd` and lighttpd are there and their libraries resolve, so the chroot approach of section 2.1 applies. |
+| Thermostat | `toon-boilerd` on `/dev/ttymxc1`, the same MQTT topics and fields; `retoon/climate` has no humidity (a Toon 1 has no humidity sensor). |
+
+Smoke test with the boot script (section 5): FreeToon 1.0.27 started on top of ReToon with the local time zone, no splash bar, the marketplace apps running, and the thermostat bridge connected within a second.
+
 ---
 
 ## 3. Stock Toon OS vs. ReToon OS
@@ -80,9 +97,9 @@ Result:
 |---|---|---|---|
 | **Display, backlight** | `/dev/fb0`, `/sys/class/backlight` | The same | None. |
 | **Touchscreen** | Hardcoded `/dev/input/event1` | `event0` on Toon 2 (ReToon's own UI looks up the device named "…ouchscreen") | **Small:** look up the touchscreen by name in `/sys/class/input/event*/device/name`. |
-| **C library** | glibc 2.21 era | Toon 2: glibc 2.41. Toon 1: glibc (defconfig) | **None:** the existing binaries load. |
+| **C library** | glibc 2.21 era | glibc 2.41 on both Toons | **None:** the existing binaries load. |
 | **HTTP / TLS** | `/usr/bin/curl` | `/usr/bin/curl` + OpenSSL | None. |
-| **Storage** | `/mnt/data` read-write | **Toon 2:** `/mnt/data` read-only. ReToon's daemons remount read-write only while saving.<br>**Toon 1:** read-write (UBIFS). | **Needed (Toon 2):** a save wrapper, or a writable area agreed with ReToon (section 4.4). |
+| **Storage** | `/mnt/data` read-write | `/mnt/data` read-only on **both** Toons. ReToon's daemons remount read-write only while saving. | **Needed:** a writable area agreed with ReToon (section 4.4). |
 | **Statistics history** | `hcb_rrd` on `:10080` | **Stock `hcb_rrd` in a chroot of p2** (section 2.1) | **Small–medium:** make the chroot setup permanent; `hcb_rrd` needs a writable data folder. |
 | **Thermostat, boiler** | `happ_thermstat` over BoxTalk | `toon-boilerd` (owns the boiler serial port) over local MQTT | **Large:** MQTT bridge (section 4.2). Running stock `happ_thermstat` is not an option, because it would compete with `toon-boilerd` for the boiler. |
 | **Room sensors** | BoxTalk | `retoon/climate` (temperature, humidity, illuminance, temp_offset) | Part of the bridge. |
@@ -196,7 +213,7 @@ Estimates are in full working days. The tests in section 2 already cover most of
 
 | Phase | Goal | Work | Days |
 |---|---|---|---|
-| 0 | ABI and feasibility | **Done on Toon 2** (section 2). Still to do: the same check on Toon 1 (glibc per defconfig; `/mnt/data` read-write). | ½ (Toon 1) |
+| 0 | ABI and feasibility | **Done on both Toons** (sections 2 and 2.3). | - |
 | 1 | UI and web page on ReToon | `platform.c`, touchscreen lookup, save wrapper, boot script, no retry storms on failed saves | 1–2 |
 | 2 | Statistics history | Chroot script for `hcb_comm`, `hcb_config`, `hcb_rrd` and lighttpd; writable `hcb_rrd` folder per section 4.4 | 1–2 |
 | 3 | Energy | `retoon/meter` → live tiles and `hcb_rrd` loggers | 2–3 |
@@ -215,4 +232,4 @@ On top of this comes ongoing work: features must be tested on both stock and ReT
 3. **Stable interface:** can the `retoon/*` topics and the `retoon/boiler/set` commands be treated as a stable interface?
 4. **Weekly program:** how should an add-on change the program: through a command on `retoon/boiler/set`, or by another agreed method?
 5. **Modulation:** would ReToon publish modulation as a named field, instead of only `id17`?
-6. **Toon 1:** is the stock root filesystem also intact and reachable on a Toon 1 running ReToon?
+6. ~~**Toon 1:** is the stock root filesystem also intact and reachable on a Toon 1 running ReToon?~~ Answered: yes, read-only at `/mnt/ubi` (section 2.3). On the Toon 1 it is the same UBI volume as `/mnt/data`, so question 1 applies there too.
