@@ -152,6 +152,13 @@ static void push_impl(lv_obj_t * scr, int own) {
 }
 
 void ui_push(lv_obj_t * scr)       { push_impl(scr, 0); }
+
+/* 1 while `scr` is on the navigation stack: on show, or covered by a screen
+ * pushed on top of it (a detail screen, the dim screen). */
+int ui_stack_has(lv_obj_t * scr) {
+    for (int i = 0; scr && i < sp; i++) if (stack[i] == scr) return 1;
+    return 0;
+}
 void ui_push_owned(lv_obj_t * scr) { push_impl(scr, 1); }
 
 void ui_pop(void) {
