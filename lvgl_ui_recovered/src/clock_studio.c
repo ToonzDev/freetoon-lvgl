@@ -644,39 +644,50 @@ static void build_digital(cs_face_t * f, int x, int y, int w, int h, const struc
         date_h = df->line_height;
     }
     int sec = g_cs_cfg[f->which].seconds;
-    /* The colon is the centre of the face: hours end at its left edge, minutes
-     * start at its right edge (fixed-width labels, so nothing shifts when a
-     * digit changes). With seconds, the right half also holds them. */
-    const lv_font_t * tf = fit_font(sec ? "88:888" : "88:88", w, h - date_h, 1);
+    const lv_font_t * tf = fit_font(sec ? "88:88" : "88:88", sec ? w * 80 / 100 : w, h - date_h, 1);
     lv_obj_t * col = mk_plain(f->box);
     lv_obj_set_pos(col, x, y);
     lv_obj_set_size(col, w, h);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     int th = tf->line_height;
-    int wd = lv_txt_get_width("88", 2, tf, 0, LV_TEXT_FLAG_NONE);
-    int wc = lv_txt_get_width(":", 1, tf, 0, LV_TEXT_FLAG_NONE);
-    int cx0 = (w - wc) / 2;                        /* left edge of the colon */
-    lv_obj_t * row = mk_plain(col);
-    lv_obj_set_size(row, w, th);
-    lv_obj_t * lc = mk_label(row, tf, f->c_fg, ":");
-    lv_obj_set_pos(lc, cx0, 0);
-    f->l_time = mk_label(row, tf, f->c_fg, "--");            /* hours */
-    lv_label_set_long_mode(f->l_time, LV_LABEL_LONG_CLIP);
-    lv_obj_set_width(f->l_time, wd);
-    lv_obj_set_style_text_align(f->l_time, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_pos(f->l_time, cx0 - wd, 0);
-    f->l_time2 = mk_label(row, tf, f->c_fg, "--");           /* minutes */
-    lv_label_set_long_mode(f->l_time2, LV_LABEL_LONG_CLIP);
-    lv_obj_set_width(f->l_time2, wd);
-    lv_obj_set_style_text_align(f->l_time2, LV_TEXT_ALIGN_LEFT, 0);
-    lv_obj_set_pos(f->l_time2, cx0 + wc, 0);
-    if (sec) {
-        int gap = LV_MAX(2, th / 12);
-        int sx = cx0 + wc + wd + gap;
-        const lv_font_t * sf = fit_font("88", LV_MAX(w - sx, 1), th * 45 / 100, 1);
+    if (!sec) {
+        /* No seconds: the colon is the centre of the face. Hours end at its
+         * left edge, minutes start at its right edge (fixed-width labels, so
+         * nothing shifts when a digit changes). */
+        int wd = lv_txt_get_width("88", 2, tf, 0, LV_TEXT_FLAG_NONE);
+        int wc = lv_txt_get_width(":", 1, tf, 0, LV_TEXT_FLAG_NONE);
+        int cx0 = (w - wc) / 2;                    /* left edge of the colon */
+        lv_obj_t * row = mk_plain(col);
+        lv_obj_set_size(row, w, th);
+        lv_obj_t * lc = mk_label(row, tf, f->c_fg, ":");
+        lv_obj_set_pos(lc, cx0, 0);
+        f->l_time = mk_label(row, tf, f->c_fg, "--");        /* hours */
+        lv_label_set_long_mode(f->l_time, LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(f->l_time, wd);
+        lv_obj_set_style_text_align(f->l_time, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_pos(f->l_time, cx0 - wd, 0);
+        f->l_time2 = mk_label(row, tf, f->c_fg, "--");       /* minutes */
+        lv_label_set_long_mode(f->l_time2, LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(f->l_time2, wd);
+        lv_obj_set_style_text_align(f->l_time2, LV_TEXT_ALIGN_LEFT, 0);
+        lv_obj_set_pos(f->l_time2, cx0 + wc, 0);
+    } else {
+        /* With seconds: time and seconds are one group, centred as a whole
+         * (the colon is not the centre). The seconds label has a FIXED width,
+         * so a new second changes nothing but its own digits; the group only
+         * re-centres when the minute changes, once a minute. */
+        lv_obj_t * row = mk_plain(col);
+        lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+        lv_obj_set_style_pad_column(row, LV_MAX(2, th / 12), 0);
+        f->l_time = mk_label(row, tf, f->c_fg, "--:--");
+        const lv_font_t * sf = fit_font("88", w * 18 / 100, th * 45 / 100, 1);
         f->l_sec = mk_label(row, sf, f->c_acc, "--");
-        lv_obj_set_pos(f->l_sec, sx, th - sf->line_height - th / 8);
+        lv_label_set_long_mode(f->l_sec, LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(f->l_sec, lv_txt_get_width("88", 2, sf, 0, LV_TEXT_FLAG_NONE));
+        lv_obj_set_style_pad_bottom(f->l_sec, th / 8, 0);
     }
     if (df) {
         f->l_date = mk_label(col, df, f->c_fg, d);
