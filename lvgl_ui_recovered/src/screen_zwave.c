@@ -863,6 +863,15 @@ static void on_enable_toggled(lv_event_t * e) {
         : tr("Schakel bediening in om apparaten te beheren.", "Enable control to manage devices."));
 }
 
+/* A tap on the "Bediening aan" label toggles the switch next to it. */
+static void on_enable_label(lv_event_t * e) {
+    (void)e;
+    if (!sw_enable) return;
+    if (lv_obj_has_state(sw_enable, LV_STATE_CHECKED)) lv_obj_clear_state(sw_enable, LV_STATE_CHECKED);
+    else lv_obj_add_state(sw_enable, LV_STATE_CHECKED);
+    lv_event_send(sw_enable, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
 /* ===================================================================== */
 /* List rendering                                                        */
 /* ===================================================================== */
@@ -1124,6 +1133,12 @@ lv_obj_t * screen_zwave_create(void) {
     lv_obj_set_style_text_font(en_lbl, SF(18), 0);
     lv_label_set_text(en_lbl, tr("Bediening aan", "Enable control"));
     lv_obj_align_to(en_lbl, sw_enable, LV_ALIGN_OUT_LEFT_MID, SX(-14), 0);
+    /* Small and near the top edge, where a Toon 1's resistive touch is least
+     * accurate: a larger touch area, and a tap on the label toggles it too. */
+    lv_obj_set_ext_click_area(sw_enable, SX(20));
+    lv_obj_add_flag(en_lbl, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(en_lbl, SX(16));
+    lv_obj_add_event_cb(en_lbl, on_enable_label, LV_EVENT_CLICKED, NULL);
 
     bar_actions = lv_obj_create(scr_root);
     lv_obj_set_size(bar_actions, SX(980), SY(76));
