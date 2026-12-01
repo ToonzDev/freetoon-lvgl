@@ -18,7 +18,6 @@
 #include "tile_flows.h"
 #include "buienradar_rain.h"
 #include "platform.h"
-#include "retoon_bridge.h"
 #include "settings.h"
 #include "homeassistant.h"
 #include "layout.h"
@@ -1360,8 +1359,6 @@ int main(int argc, char ** argv) {
             extern int domoticz_start(void);
             if (domoticz_start() != 0) fprintf(stderr, "[sim] domoticz_start failed\n");
         }
-        /* SIM_RETOON=1: the thermostat from a (fake) ReToon broker, RETOON_MQTT=host:port */
-        if (platform_is_retoon()) { retoon_bridge_start(); usleep(800000); }
         pump(100);
         if (getenv("TOONUI_SIM_PAGE2")) { screen_home_force_page(1); pump(40); }  /* page 2 is gesture-only */
         if (getenv("TOONUI_SIM_PAGE"))  { screen_home_force_page(atoi(getenv("TOONUI_SIM_PAGE"))); pump(40); }  /* 1 = page 2, 2 = page 3 */
@@ -1455,8 +1452,6 @@ int main(int argc, char ** argv) {
         if (domoticz_start() != 0) fprintf(stderr, "[sim] domoticz_start failed\n");
         usleep(1500000);
     }
-    /* SIM_RETOON=1: the thermostat from a (fake) ReToon broker, RETOON_MQTT=host:port */
-    if (platform_is_retoon()) { retoon_bridge_start(); usleep(800000); }
     /* Marketplace apps as on the Toon (/mnt/data/integrations/<id>/manifest.json);
      * SIM_INTEG_VALUE="<id>|<value>|<subtitle>" stands in for the app's tile post. */
     {

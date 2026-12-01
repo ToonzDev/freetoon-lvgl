@@ -704,8 +704,8 @@ static void * waste_thread(void * arg) {
         /* If waste fetch failed (e.g. WiFi still connecting on boot), retry
          * soon rather than sleeping 4 hours - but back off (10 s, 20 s, 40 s,
          * ... up to 30 min) so a fetch that keeps failing does not hit the
-         * provider every 10 s (e.g. a wrong address, or on ReToon a data
-         * partition the helper cannot write to). A settings save resets it. */
+         * provider every 10 s (e.g. a wrong address, or a data partition
+         * the helper cannot write to). A settings save resets it. */
         static int fail_wait = 0;
         if (!waste_state.connected && is_waste_configured()) {
             fail_wait = fail_wait ? fail_wait * 2 : 10;

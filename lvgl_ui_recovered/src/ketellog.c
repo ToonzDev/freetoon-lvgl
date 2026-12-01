@@ -1,7 +1,6 @@
 /* Boiler serial capture front-end (BACKLOG #64), see ketellog.h and
  * scripts/ketellog.sh for the mechanism. */
 #include "ketellog.h"
-#include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,7 +54,6 @@ void ketellog_get_status(ketellog_status_t * st) {
 }
 
 int ketellog_start(int minutes) {
-    if (platform_is_retoon()) return -1;   /* hooks into happ_thermstat, which ReToon does not run */
     if (access(KL_SCRIPT, R_OK) != 0 || access(KL_LIB, R_OK) != 0) return -1;
     if (access(KL_RUNNING, F_OK) == 0) return 0;          /* already starting */
     if (minutes < 5) minutes = 5;

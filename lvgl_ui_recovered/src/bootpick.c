@@ -351,7 +351,7 @@ int bootpick_run(void) {
     toon1_touch_init();
     indev_drv.read_cb = toon1_touch_read;
 #else
-    {   /* the touchscreen by name: event1 on stock Toon 2, event0 on ReToon */
+    {   /* the touchscreen by name: event1 on the Toon 2 (platform.h) */
         char tdev[32];
         platform_touch_device(tdev, sizeof tdev, EVDEV_NAME);
         fprintf(stderr, "[touch] %s\n", tdev);

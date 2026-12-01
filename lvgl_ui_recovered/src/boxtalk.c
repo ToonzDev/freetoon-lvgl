@@ -10,8 +10,6 @@
  * just hunt for attribute values and child-element text via strstr.
  */
 #include "boxtalk.h"
-#include "platform.h"
-#include "retoon_bridge.h"
 #include "i18n.h"
 #include "inbox.h"
 #include "schedule.h"
@@ -967,7 +965,6 @@ static int netcon_action(const char * verb, const char * inner, const char * tag
 
 /* Current wireless connection info (read-only — no scan). */
 int boxtalk_wifi_get_status(void) {
-    if (platform_is_retoon()) return retoon_wifi_get_status();   /* ReToon: toon-wifi */
     netcon_response_ready = 0;
     return netcon_action("GetWirelessNetworkInformation", NULL, "wfi");
 }
@@ -975,7 +972,6 @@ int boxtalk_wifi_get_status(void) {
 /* Trigger a scan + return the visible networks. NOTE: briefly disrupts the
  * wireless interface (hcb_netcon re-inits to scan). */
 int boxtalk_wifi_scan(void) {
-    if (platform_is_retoon()) return retoon_wifi_scan();
     netcon_response_ready = 0;
     return netcon_action("GetWirelessNetworks", NULL, "wfs");
 }
@@ -983,7 +979,6 @@ int boxtalk_wifi_scan(void) {
 /* Connect to an SSID. key may be empty for open networks. ssid/key must be
  * pre-sanitised (no XML metacharacters). */
 int boxtalk_wifi_connect(const char * ssid, const char * key) {
-    if (platform_is_retoon()) return retoon_wifi_connect(ssid, key);
     char inner[256];
     snprintf(inner, sizeof inner,
         "<SSID>%s</SSID><EncryptionKey>%s</EncryptionKey>", ssid, key ? key : "");
@@ -993,7 +988,6 @@ int boxtalk_wifi_connect(const char * ssid, const char * key) {
 /* Disconnect / clear the current wireless config (hcb_netcon ResetWirelessNetwork).
  * NOTE: on a WiFi-only Toon this drops it off the network until reconnected. */
 int boxtalk_wifi_disconnect(void) {
-    if (platform_is_retoon()) return -1;          /* toon-wifi has no disconnect */
     return netcon_action("ResetWirelessNetwork", NULL, "wfx");
 }
 
@@ -1122,7 +1116,6 @@ int boxtalk_set_object_config(const char * config_xml) {
  * descriptor name string is "Thermostat") — NOT "ThermostatInfo" (queries)
  * and NOT "specific1" (that route returns "Not implemented"). */
 int boxtalk_get_boiler_type(void) {
-    if (platform_is_retoon()) return 0;          /* ReToon publishes it with the boiler state */
     if (!s_therm_settings_uuid[0]) bt_seed_thermostat_settings_uuid();
     const char * dest = s_therm_settings_uuid[0] ? s_therm_settings_uuid : (g_therm_pub[0] ? g_therm_pub : THERMD_UUID);
     char buf[512];
@@ -1136,7 +1129,6 @@ int boxtalk_get_boiler_type(void) {
 }
 
 int boxtalk_set_boiler_type(int type) {
-    if (platform_is_retoon()) return retoon_set_boiler_type(type);
     if (type != 0 && type != 1) return -1;
     if (!s_therm_settings_uuid[0]) bt_seed_thermostat_settings_uuid();
     const char * dest = s_therm_settings_uuid[0] ? s_therm_settings_uuid : (g_therm_pub[0] ? g_therm_pub : THERMD_UUID);
@@ -1162,7 +1154,6 @@ int boxtalk_set_boiler_type(int type) {
  * the switch always shows happ's value and a change made elsewhere (qt-gui,
  * app, web) is never overridden from here. */
 int boxtalk_set_preheating(int enable) {
-    if (platform_is_retoon()) { (void)enable; return -1; }   /* ReToon pre-heats by itself */
     enable = enable ? 1 : 0;
     if (settings.client_mode) {
         fprintf(stderr, "[bxt] SetPreheating ignored in client mode\n");
@@ -1210,7 +1201,6 @@ void boxtalk_preheat_eta(char * buf, int len) {
  * happ_thermstat, GetTempOffset -> <offset>-1.0</offset><measuredTemp>2265
  * </measuredTemp>, AdjustTempOffset(<offset>) sets the absolute offset. */
 int boxtalk_get_temp_offset(void) {
-    if (platform_is_retoon()) return 0;          /* ReToon publishes it in retoon/climate */
     char buf[512];
     snprintf(buf, sizeof(buf),
         "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
@@ -1222,7 +1212,6 @@ int boxtalk_get_temp_offset(void) {
 }
 
 int boxtalk_set_temp_offset(float deg) {
-    if (platform_is_retoon()) { (void)deg; return -1; }      /* ReToon: set in ReToon */
     if (deg < -6.0f) deg = -6.0f;
     if (deg >  6.0f) deg =  6.0f;
     /* Snap to 0.1 so "-0.0" can't happen and the value matches what
@@ -1265,9 +1254,9 @@ static int send_query(const char* destuuid, const char* service, const char* sta
 /* ---- protocol startup ---- */
 static int connect_loop(void) {
     /* Every 2 s for the first minute (stock: hcb_comm comes up at boot),
-     * then every 30 s, logging only the first failure and every 20th: on
-     * ReToon without the stock chroot nothing listens on :1337 and the log
-     * (in RAM) would otherwise grow by a line every 2 s. */
+     * then every 30 s, logging only the first failure and every 20th: when
+     * nothing listens on :1337 the log (in RAM) would otherwise grow by a
+     * line every 2 s. */
     int fails = 0;
     while (1) {
         sock_fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -1444,7 +1433,6 @@ static void send_initial_handshake(void) {
 }
 
 void boxtalk_request_setpoint_refresh(void) {
-    if (platform_is_retoon()) return;            /* ReToon pushes its state */
     send_query("b822de89-ecbd-4f6f-9fd2-5cac18fc06c4", "ThermostatInfo", "CurrentSetpoint");
 }
 
@@ -1455,7 +1443,6 @@ void boxtalk_request_setpoint_refresh(void) {
    periodic poll loop + wake-screen handler call this to force a fresh
    value into toon_state.indoor_temp. */
 void boxtalk_request_indoor_refresh(void) {
-    if (platform_is_retoon()) return;
     if (g_therm_pub[0])
         send_query(g_therm_pub, "ThermostatInfo", "CurrentTemperature");
     send_query(THERMD_UUID, "ThermostatInfo", "CurrentTemperature");
@@ -1463,7 +1450,6 @@ void boxtalk_request_indoor_refresh(void) {
 }
 
 void boxtalk_request_boiler_refresh(void) {
-    if (platform_is_retoon()) return;
     /* The boilerDev/BoilerInfo path rejects CurrentBoiler* names. The boiler
        flow/return temps are exposed on happ_thermstat's ThermostatInfo
        service under the plural names seen in the binary. */
@@ -1784,7 +1770,6 @@ static int sim_preset_temps[4] = { 2050, 1950, 1500, 1700 };
 #endif
 
 int boxtalk_set_setpoint(float temp) {
-    if (platform_is_retoon()) return retoon_set_setpoint(temp);   /* ReToon: toon-boilerd over MQTT */
     int centi = (int)(temp * 100.0f + 0.5f);
     if (centi < 500)  centi = 500;   /* 5°C floor */
     if (centi > 3000) centi = 3000;  /* 30°C cap  */
@@ -1834,7 +1819,6 @@ int boxtalk_set_setpoint(float temp) {
  * schedule daemon snaps to when it transitions. Returns centi-°C
  * (1850 = 18.50 °C) or -1 on error / unknown response. */
 int boxtalk_get_state_value(int state) {
-    if (platform_is_retoon()) return retoon_preset_centi(state);  /* from ReToon's thermostat.json */
     if (state < 0 || state > 3) return -1;
 #ifdef SIM
     return sim_preset_temps[state];
@@ -1859,7 +1843,6 @@ int boxtalk_get_state_value(int state) {
 }
 
 int boxtalk_set_state_value(int state, int centi) {
-    if (platform_is_retoon()) { (void)state; (void)centi; return -1; }   /* ReToon: set in ReToon */
     if (state < 0 || state > 3) return -1;
     if (centi < 500)  centi = 500;
     if (centi > 3000) centi = 3000;
@@ -1895,7 +1878,6 @@ int boxtalk_set_state_value(int state, int centi) {
  * the setpoint never followed. PROG_* are defined in boxtalk.h. */
 
 int boxtalk_set_program(int preset) {
-    if (platform_is_retoon()) return retoon_set_program(preset);
     if (preset < 0 || preset > 3) return -1;   /* preset = comfort level 0..3 */
     int mode;
 #ifdef SIM
@@ -1952,7 +1934,6 @@ int boxtalk_set_program(int preset) {
 }
 
 int boxtalk_set_manual(void) {
-    if (platform_is_retoon()) return retoon_set_manual();
 #ifdef SIM
     clear_temp_override();
     toon_state.program_state = PROG_MANUAL;
@@ -1993,7 +1974,6 @@ int boxtalk_set_manual(void) {
 }
 
 int boxtalk_set_manual_preset(int preset) {
-    if (platform_is_retoon()) return retoon_set_manual_preset(preset);
     if (preset < 0 || preset > 3) return -1;
 #ifdef SIM
     clear_temp_override();
@@ -2039,7 +2019,6 @@ int boxtalk_set_manual_preset(int preset) {
 }
 
 int boxtalk_resume_schedule(void) {
-    if (platform_is_retoon()) return retoon_resume_schedule();
     clear_temp_override();
     int now_state = schedule_program_now();
 #ifdef SIM
@@ -2157,7 +2136,7 @@ static void* bxt_thread(void* arg) {
     (void)arg;
     while (1) {
         if (connect_loop() != 0) { sleep(2); continue; }
-        if (!settings.client_mode && !platform_is_retoon()) toon_state.connected = 1;   /* ReToon: the bridge */
+        if (!settings.client_mode) toon_state.connected = 1;
         rxlen = 0;
         send_initial_handshake();
 
@@ -2192,7 +2171,7 @@ static void* bxt_thread(void* arg) {
             }
         }
         close(sock_fd); sock_fd = -1;
-        if (!settings.client_mode && !platform_is_retoon()) toon_state.connected = 0;
+        if (!settings.client_mode) toon_state.connected = 0;
         sleep(1);
     }
     return NULL;
@@ -2203,7 +2182,7 @@ int boxtalk_start(void) {
     pthread_t th;
     if (pthread_create(&th, NULL, bxt_thread, NULL) != 0) return -1;
     pthread_detach(th);
-    if (!settings.client_mode && !platform_is_retoon()) {    /* ReToon: no happ_thermstat to poll */
+    if (!settings.client_mode) {
         pthread_t poll;
         if (pthread_create(&poll, NULL, http_poll_thread, NULL) == 0)
             pthread_detach(poll);

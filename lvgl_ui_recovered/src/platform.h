@@ -2,59 +2,12 @@
 #define TOON_PLATFORM_H
 #include <stddef.h>
 
-/* Which operating system FreeToon runs on (docs/RE-FREETOON_STRATEGY.md).
- *
- *   stock   the original Toon software (Quby rootfs): BoxTalk :1337,
- *           lighttpd :10080, happ_thermstat, inittab + ui_launcher.sh.
- *   ReToon  ReToon OS (/etc/retoon-version): the boiler belongs to
- *           toon-boilerd (MQTT 127.0.0.1:1883), FreeToon is started by
- *           /mnt/data/toon-os/bootscripts/99-freetoon.sh, and the stock
- *           hcb_comm / hcb_rrd may run in a chroot of the stock partition.
- *
- * The stock paths stay exactly as they were; ReToon only switches off what
- * would fight ReToon for the hardware (quby_bridge, the boiler sniffer, the
- * qt-gui switch) and swaps "switch to qt-gui" for "back to ReToon".
- * Sim: SIM_RETOON=1 pretends ReToon. */
-
-int platform_is_retoon(void);
+/* (FreeToon on ReToon OS was tried and removed again: docs/RETOON.md,
+ * git tag retoon-experiment.) */
 
 /* The touchscreen's evdev node: the first /sys/class/input/eventN whose
- * device name contains "ouchscreen" (stock Toon 2: event1 "Solomon SSD254x
- * Touchscreen"; ReToon Toon 2: event0 "Solomon SSD2543 Touchscreen").
- * Falls back to `dflt` when none is found. */
+ * device name contains "ouchscreen" (Toon 2: event1 "Solomon SSD254x
+ * Touchscreen"). Falls back to `dflt` when none is found. */
 const char * platform_touch_device(char * buf, size_t n, const char * dflt);
-
-/* ReToon: leave FreeToon and hand the screen back to ReToon's own UI. The
- * boot script sees the marker when toonui exits and starts S50toon-ui
- * instead of FreeToon again. Does not return. */
-#define PLATFORM_TO_RETOON_MARKER "/run/freetoon-to-retoon"
-void platform_exit_to_retoon(void);
-
-/* ReToon: end its start-up picture (toon-splash) and wait until it has
- * exited, right before FreeToon's first frame (main.c). Until then the
- * picture stays up while FreeToon builds its screens. */
-void platform_end_retoon_splash(void);
-
-/* ReToon: the thermostat is ReToon's, so FreeToon's client mode is switched
- * off in memory at start-up (platform_retoon_startup, from main.c before the
- * thermostat sources start). settings_save() keeps the value in the settings
- * file, so the original software still starts as a client. */
-extern int platform_client_mode_kept;
-void platform_retoon_startup(void);
-
-/* Stock software: start ReToon exactly as the ReToon app's button does
- * (ToonSoftwareCollective/ReToon, RetoonApp.qml request("install")): write
- * the board, the request "install" and "external-retoon" to the tsc helper,
- * which runs the app's retoon.sh as root. That script checks or installs
- * ReToon (the first time it downloads the newest image), reports in
- * /tmp/retoon.status and restarts the Toon into ReToon.
- * platform_retoon_app_available(): the ReToon app and the tsc helper exist.
- * platform_start_retoon(): 0 = request handed to tsc. */
-#define PLATFORM_RETOON_APP "/qmf/qml/apps/retoon/retoon.sh"
-int platform_retoon_app_available(void);
-int platform_start_retoon(void);
-/* /tmp/retoon.status: {"state":..,"step":..,"steps":..,"text":..}.
- * 1 = read; state e.g. "busy", "ready", "error", "restarting". */
-int platform_retoon_status(char * state, size_t sn, int * step, int * steps, char * text, size_t tn);
 
 #endif

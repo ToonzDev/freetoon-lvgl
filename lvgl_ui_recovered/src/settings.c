@@ -3,7 +3,6 @@
  * No JSON parser dependency. Loads defaults if file missing.
  */
 #include "settings.h"
-#include "platform.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -1189,7 +1188,7 @@ static void settings_write_file(void) {
     fprintf(f, "sonos_host=%s\n",      settings.sonos_host);
     fprintf(f, "sonos_port=%d\n",      settings.sonos_port);
     fprintf(f, "sonos_zone=%s\n",      settings.sonos_zone);
-    fprintf(f, "client_mode=%d\n",     settings.client_mode || platform_client_mode_kept);   /* ReToon: platform.h */
+    fprintf(f, "client_mode=%d\n",     settings.client_mode);
     fprintf(f, "master_host=%s\n",     settings.master_host);
     fprintf(f, "master_web_user=%s\n", settings.master_web_user);
     fprintf(f, "master_web_pass=%s\n", settings.master_web_pass);
