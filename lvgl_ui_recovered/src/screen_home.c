@@ -560,12 +560,12 @@ static const lv_font_t * th_fit_temp_font(int avail_w, int avail_h, const lv_fon
 }
 
 /* Put `obj` (a child of the thermostat tile) with its top-left at screen
- * coordinates (ax, ay). */
+ * coordinates (ax, ay). Compare-before-set (ui_obj_align): this runs on every
+ * refresh, and lv_obj_set_align always restyles and redraws the object. */
 static void th_place_abs(lv_obj_t * obj, lv_coord_t ax, lv_coord_t ay) {
     lv_area_t pc;
     lv_obj_get_content_coords(lv_obj_get_parent(obj), &pc);
-    lv_obj_set_align(obj, LV_ALIGN_TOP_LEFT);
-    lv_obj_set_pos(obj, ax - pc.x1, ay - pc.y1);
+    ui_obj_align(obj, LV_ALIGN_TOP_LEFT, ax - pc.x1, ay - pc.y1);
 }
 
 /* Status icons of the thermostat tile, level with the top of the digits of
@@ -632,14 +632,16 @@ static void th_status_update(void) {
     } else {
         th_place_abs(tile_lbl_water, p0.x1, top + ih + 2);
     }
-    ui_obj_clear_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_update_layout(tile_lbl_water);
+    lv_obj_update_layout(tile_lbl_water);      /* a hidden label is laid out too */
     /* room for it? not in a 2-row-high tile, clear of the temperature and of
-     * the preset buttons */
+     * the preset buttons. Decided before showing it, so a label without room
+     * is not shown and hidden again (= redrawn) on every refresh. */
     lv_area_t la;
     lv_obj_get_coords(tile_lbl_water, &la);
     if (th_tile_h < SY(200) || (!th_icons_below && la.x2 > tc.x1 - 2) || la.y2 > p0.y1 - 6)
         ui_obj_add_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
+    else
+        ui_obj_clear_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void open_thermostat(lv_event_t * e) {
@@ -2906,9 +2908,11 @@ static void refresh_cb(lv_timer_t * t) {
         ui_label_set_text(lbl_t_date, dt);
     }
 
-    if (toon_state.indoor_temp > 0) {
-        ui_label_set_text_fmt(lbl_t_temp, "%.1f°C", toon_state.indoor_temp);
-        lv_obj_update_layout(lbl_t_temp);
+    /* also the "--.-°C" placeholder: th_temp_dy (font grown or digits moved
+     * up in a low tile) applies to it too, else it sits on the preset row */
+    {
+        if (toon_state.indoor_temp > 0)
+            ui_label_set_text_fmt(lbl_t_temp, "%.1f°C", toon_state.indoor_temp);
         int temp_y = (th_is_compact ? 2 : (DISP_VER < 600 ? 6 : 14)) + th_temp_dy;
         ui_obj_align(lbl_t_temp, LV_ALIGN_TOP_MID,
                      th_dot_center_dx(lv_label_get_text(lbl_t_temp),
@@ -3535,9 +3539,6 @@ static void refresh_cb(lv_timer_t * t) {
             }
         }
     }
-    /* tap + L/m on the thermostat tile (th_status_update: tap left of the
-     * temperature, radiator right of it) */
-    th_status_update();
     /* (water_spinner visibility decided ONCE at the bottom of refresh_cb
      * with the proper connected_water + >0.05 LPM gate. This earlier copy
      * was a splat-recovery duplicate with a too-loose 0.01 threshold and
@@ -3769,9 +3770,6 @@ static void refresh_cb(lv_timer_t * t) {
             }
         }
     }
-    /* tap + L/m on the thermostat tile (th_status_update: tap left of the
-     * temperature, radiator right of it) */
-    th_status_update();
     /* (water_spinner visibility decided ONCE at the bottom of refresh_cb
      * with the proper connected_water + >0.05 LPM gate. This earlier copy
      * was a splat-recovery duplicate with a too-loose 0.01 threshold and

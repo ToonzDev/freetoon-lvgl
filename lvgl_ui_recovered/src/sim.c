@@ -480,6 +480,7 @@ static void mock_state(void) {
     toon_state.dhw_on        = 0;
     if (getenv("SIM_OT")) { toon_state.burner_on = 1; toon_state.modulation_level = 45.0f; }   /* OT boiler firing */
     if (getenv("SIM_MOD")) toon_state.modulation_level = (float)atof(getenv("SIM_MOD"));   /* e.g. SIM_OT=1 SIM_MOD=0 */
+    if (getenv("SIM_NO_TEMP")) toon_state.indoor_temp = 0;   /* no room temperature yet ("--.-°C") */
     if (getenv("SIM_DHW")) toon_state.dhw_on = 1;   /* hot water being drawn (faucet + red drop on dim) */
     toon_state.program_state = 1;   /* scheme mode = PROG_BASE (weekly schedule) */
     toon_state.active_state  = 1;   /* live comfort preset = Home */
