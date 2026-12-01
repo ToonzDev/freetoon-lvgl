@@ -109,8 +109,10 @@ LD         := $(CROSS)gcc
 
 # Build-time version stamp — `git describe --tags` from the repo root.
 # Falls back to "dev" when there's no git directory (release tarball, etc.).
-# Update-check polls GitHub and compares against this.
-BUILD_VERSION := $(shell cd ../.. && git describe --tags --always --dirty 2>/dev/null || echo dev)
+# Update-check polls GitHub and compares against this. Only version tags
+# (1.0.x, v0.9.x) count: another tag (e.g. retoon-experiment) would else
+# become the version of every build after it.
+BUILD_VERSION := $(shell cd ../.. && git describe --tags --match '[0-9]*' --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
 
 # LVGL needs LV_CONF_INCLUDE_SIMPLE so it picks up lv_conf.h from current dir
 CFLAGS  := $(SYSROOTFLAG) $(ARCHFLAGS) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function \

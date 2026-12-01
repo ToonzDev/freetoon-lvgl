@@ -25,7 +25,7 @@ project(freetoon_wasm C)
 # always report -dirty; the release passes the clean tag instead.
 if(NOT FT_BUILD_VERSION)
     execute_process(
-        COMMAND git -C ${CMAKE_CURRENT_LIST_DIR} describe --tags --always --dirty
+        COMMAND git -C ${CMAKE_CURRENT_LIST_DIR} describe --tags --match [0-9]* --match v[0-9]* --always --dirty
         OUTPUT_VARIABLE FT_BUILD_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE
         ERROR_QUIET)
 endif()
