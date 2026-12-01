@@ -4767,6 +4767,20 @@ lv_obj_t * screen_home_create(void) {
     ui_obj_set_style_text_font(lbl_t_clock_m, font_clock, 0);
     ui_label_set_text(lbl_t_clock_m, "--");
 
+    /* The colon is the centre of the clock: hours and minutes get the same
+     * fixed width ("88"), the hours right-aligned and the minutes left-aligned
+     * against it. Before, the row was centred as a whole, so 11:11 and 20:00
+     * put the colon in different places. */
+    {
+        int wd = lv_txt_get_width("88", 2, font_clock, 0, LV_TEXT_FLAG_NONE);
+        lv_label_set_long_mode(lbl_t_clock_h, LV_LABEL_LONG_CLIP);
+        lv_label_set_long_mode(lbl_t_clock_m, LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(lbl_t_clock_h, wd);
+        lv_obj_set_width(lbl_t_clock_m, wd);
+        lv_obj_set_style_text_align(lbl_t_clock_h, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_style_text_align(lbl_t_clock_m, LV_TEXT_ALIGN_LEFT, 0);
+    }
+
     /* Date label centered horizontally */
     lbl_t_date = lv_label_create(tile_clock);
     ui_obj_set_style_text_color(lbl_t_date, lv_color_hex(COL_TEXT_DIM), 0);
