@@ -611,6 +611,14 @@ static void set_time_labels(cs_face_t * f) {
         lv_label_set_text(f->l_time, t);
         snprintf(t, sizeof t, "%02d", f->mm);
         lv_label_set_text(f->l_time2, t);
+    } else if (f->face == CS_FACE_DIGITAL && f->l_time2) {
+        /* hours and minutes are separate labels either side of the colon, so
+         * the colon stays in the middle whatever the digits are */
+        if (g_cs_cfg[f->which].h12) snprintf(t, sizeof t, "%d", h);
+        else                        snprintf(t, sizeof t, "%02d", h);
+        lv_label_set_text(f->l_time, t);
+        snprintf(t, sizeof t, "%02d", f->mm);
+        lv_label_set_text(f->l_time2, t);
     } else if (f->l_time) {
         if (g_cs_cfg[f->which].h12) snprintf(t, sizeof t, "%d:%02d", h, f->mm);
         else                        snprintf(t, sizeof t, "%02d:%02d", h, f->mm);
@@ -636,23 +644,39 @@ static void build_digital(cs_face_t * f, int x, int y, int w, int h, const struc
         date_h = df->line_height;
     }
     int sec = g_cs_cfg[f->which].seconds;
-    int tw = sec ? w * 80 / 100 : w;
-    const lv_font_t * tf = fit_font("88:88", tw, h - date_h, 1);
+    /* The colon is the centre of the face: hours end at its left edge, minutes
+     * start at its right edge (fixed-width labels, so nothing shifts when a
+     * digit changes). With seconds, the right half also holds them. */
+    const lv_font_t * tf = fit_font(sec ? "88:888" : "88:88", w, h - date_h, 1);
     lv_obj_t * col = mk_plain(f->box);
     lv_obj_set_pos(col, x, y);
     lv_obj_set_size(col, w, h);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    int th = tf->line_height;
+    int wd = lv_txt_get_width("88", 2, tf, 0, LV_TEXT_FLAG_NONE);
+    int wc = lv_txt_get_width(":", 1, tf, 0, LV_TEXT_FLAG_NONE);
+    int cx0 = (w - wc) / 2;                        /* left edge of the colon */
     lv_obj_t * row = mk_plain(col);
-    lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    lv_obj_set_style_pad_column(row, LV_MAX(2, tf->line_height / 12), 0);
-    f->l_time = mk_label(row, tf, f->c_fg, "--:--");
+    lv_obj_set_size(row, w, th);
+    lv_obj_t * lc = mk_label(row, tf, f->c_fg, ":");
+    lv_obj_set_pos(lc, cx0, 0);
+    f->l_time = mk_label(row, tf, f->c_fg, "--");            /* hours */
+    lv_label_set_long_mode(f->l_time, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(f->l_time, wd);
+    lv_obj_set_style_text_align(f->l_time, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_pos(f->l_time, cx0 - wd, 0);
+    f->l_time2 = mk_label(row, tf, f->c_fg, "--");           /* minutes */
+    lv_label_set_long_mode(f->l_time2, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(f->l_time2, wd);
+    lv_obj_set_style_text_align(f->l_time2, LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_set_pos(f->l_time2, cx0 + wc, 0);
     if (sec) {
-        const lv_font_t * sf = fit_font("88", w * 18 / 100, tf->line_height * 45 / 100, 1);
+        int gap = LV_MAX(2, th / 12);
+        int sx = cx0 + wc + wd + gap;
+        const lv_font_t * sf = fit_font("88", LV_MAX(w - sx, 1), th * 45 / 100, 1);
         f->l_sec = mk_label(row, sf, f->c_acc, "--");
-        lv_obj_set_style_pad_bottom(f->l_sec, tf->line_height / 8, 0);
+        lv_obj_set_pos(f->l_sec, sx, th - sf->line_height - th / 8);
     }
     if (df) {
         f->l_date = mk_label(col, df, f->c_fg, d);

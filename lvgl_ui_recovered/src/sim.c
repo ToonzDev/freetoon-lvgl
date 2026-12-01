@@ -14,6 +14,7 @@
 #include "lvgl/lvgl.h"
 #include "display.h"
 #include "screens.h"
+#include "clock_studio.h"
 #include "tile_flows.h"
 #include "buienradar_rain.h"
 #include "platform.h"
@@ -711,6 +712,37 @@ static lv_obj_t * sim_plugin_create(void) {
     if (!f) { fprintf(stderr, "[sim] plugin: %s\n", h ?"no screen_create" : (so ? dlerror() : "set SIM_PLUGIN")); return lv_obj_create(NULL); }
     return f();
 }
+/* "clockfaces": Klok Studio faces at the sizes in SIM_CS_SIZES ("WxH,WxH,..."),
+ * packed left to right. SIM_CS_FACE=<CS_FACE_* number> SIM_CS_SEC=1 SIM_CS_H12=1
+ * SIM_CS_DATE=1; the time comes from TOONUI_SIM_TIME. Prints "[clockfaces] x y w h"
+ * per face so a script can check where the colon sits. */
+static lv_obj_t * sim_clockfaces_create(void) {
+    lv_obj_t * scr = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
+    lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    cs_load();
+    cs_cfg_t * c = &g_cs_cfg[CS_HOME];
+    if (getenv("SIM_CS_FACE")) c->face = atoi(getenv("SIM_CS_FACE"));
+    c->seconds = getenv("SIM_CS_SEC") ? atoi(getenv("SIM_CS_SEC")) : 0;
+    c->h12     = getenv("SIM_CS_H12") ? atoi(getenv("SIM_CS_H12")) : 0;
+    c->date    = getenv("SIM_CS_DATE") ? atoi(getenv("SIM_CS_DATE")) : 0;
+    c->scale   = 100;
+    c->title[0] = 0;
+    const char * sz = getenv("SIM_CS_SIZES");
+    if (!sz) sz = "160x100,240x120,320x160,400x200";
+    int x = 10, y = 10, rowh = 0;
+    char buf[256]; snprintf(buf, sizeof buf, "%s", sz);
+    for (char * tok = strtok(buf, ","); tok; tok = strtok(NULL, ",")) {
+        int w = 0, h = 0;
+        if (sscanf(tok, "%dx%d", &w, &h) != 2) continue;
+        if (x + w > 790) { x = 10; y += rowh + 10; rowh = 0; }
+        cs_create(scr, CS_HOME, CS_CTX_TILE, x, y, w, h);
+        fprintf(stderr, "[clockfaces] %d %d %d %d\n", x, y, w, h);
+        x += w + 10; if (h > rowh) rowh = h;
+    }
+    return scr;
+}
+
 static const struct { const char * name; create_fn fn; } SCREENS[] = {
     { "home",        screen_home_create },
     { "home_stock",  screen_home_stock_create },
@@ -720,6 +752,7 @@ static const struct { const char * name; create_fn fn; } SCREENS[] = {
     { "schedule",    screen_schedule_create },
     { "stats",       screen_stats_create },
     { "prices",      screen_prices_create },
+    { "clockfaces",  sim_clockfaces_create },
     { "forecast",    screen_forecast_create },
     { "weather14",   screen_weather14_create },
     { "heater",      screen_heater_advanced_create },
