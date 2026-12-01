@@ -37,4 +37,11 @@ int  retoon_preset_centi(int preset);
 /* 1 while the bridge is connected to ReToon's broker and has a boiler state. */
 int  retoon_bridge_connected(void);
 
+
+/* WiFi on ReToon (retoon_wifi.c): ReToon's toon-wifi, answers in
+ * netcon_response_buf as hcb_netcon's XML. 0 = started (one at a time). */
+int  retoon_wifi_get_status(void);
+int  retoon_wifi_scan(void);
+int  retoon_wifi_connect(const char * ssid, const char * key);
+
 #endif

@@ -19,6 +19,7 @@
 #include "display.h"
 #include "i18n.h"
 #include "boxtalk.h"
+#include "platform.h"
 #include "http.h"
 #include "settings.h"
 #include "theme.h"
@@ -291,6 +292,13 @@ static void disc_close(void) {
 static void on_disc_cancel(lv_event_t * e) { (void)e; disc_close(); }
 static void on_disc_confirm(lv_event_t * e) {
     (void)e;
+    if (platform_is_retoon()) {             /* ReToon's toon-wifi has no disconnect */
+        if (lbl_hint) lv_label_set_text(lbl_hint,
+            tr("Loskoppelen kan niet op ReToon. Kies een ander netwerk via Scan.",
+               "Disconnecting is not possible on ReToon. Choose another network via Scan."));
+        disc_close();
+        return;
+    }
     boxtalk_wifi_disconnect();
     if (lbl_hint) lv_label_set_text(lbl_hint,
         tr("Verbinding verbroken. Tik op Scan om opnieuw te verbinden.", "Disconnected. Tap Scan to reconnect."));
@@ -532,11 +540,12 @@ lv_obj_t * screen_wifi_create(void) {
     lv_obj_set_style_text_font(dl, SF(22), 0);
     lv_label_set_text(dl, tr("Verbreek", "Disconnect"));
     lv_obj_center(dl);
+    if (platform_is_retoon()) lv_obj_add_flag(disc, LV_OBJ_FLAG_HIDDEN);   /* toon-wifi has no disconnect */
 
     /* QR code of the (guest) network for visitors (tile_wifiqr.c) */
     lv_obj_t * qrb = lv_btn_create(scr_root);
     lv_obj_set_size(qrb, SX(130), SY(52));
-    lv_obj_align(qrb, LV_ALIGN_TOP_RIGHT, SX(-356), SY(14));
+    lv_obj_align(qrb, LV_ALIGN_TOP_RIGHT, platform_is_retoon() ? SX(-176) : SX(-356), SY(14));
     lv_obj_set_style_bg_color(qrb, lv_color_hex(0x2f8f6f), 0);
     lv_obj_set_style_radius(qrb, 10, 0);
     lv_obj_set_ext_click_area(qrb, 8);

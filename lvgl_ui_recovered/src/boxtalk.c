@@ -967,6 +967,7 @@ static int netcon_action(const char * verb, const char * inner, const char * tag
 
 /* Current wireless connection info (read-only — no scan). */
 int boxtalk_wifi_get_status(void) {
+    if (platform_is_retoon()) return retoon_wifi_get_status();   /* ReToon: toon-wifi */
     netcon_response_ready = 0;
     return netcon_action("GetWirelessNetworkInformation", NULL, "wfi");
 }
@@ -974,6 +975,7 @@ int boxtalk_wifi_get_status(void) {
 /* Trigger a scan + return the visible networks. NOTE: briefly disrupts the
  * wireless interface (hcb_netcon re-inits to scan). */
 int boxtalk_wifi_scan(void) {
+    if (platform_is_retoon()) return retoon_wifi_scan();
     netcon_response_ready = 0;
     return netcon_action("GetWirelessNetworks", NULL, "wfs");
 }
@@ -981,6 +983,7 @@ int boxtalk_wifi_scan(void) {
 /* Connect to an SSID. key may be empty for open networks. ssid/key must be
  * pre-sanitised (no XML metacharacters). */
 int boxtalk_wifi_connect(const char * ssid, const char * key) {
+    if (platform_is_retoon()) return retoon_wifi_connect(ssid, key);
     char inner[256];
     snprintf(inner, sizeof inner,
         "<SSID>%s</SSID><EncryptionKey>%s</EncryptionKey>", ssid, key ? key : "");
@@ -990,6 +993,7 @@ int boxtalk_wifi_connect(const char * ssid, const char * key) {
 /* Disconnect / clear the current wireless config (hcb_netcon ResetWirelessNetwork).
  * NOTE: on a WiFi-only Toon this drops it off the network until reconnected. */
 int boxtalk_wifi_disconnect(void) {
+    if (platform_is_retoon()) return -1;          /* toon-wifi has no disconnect */
     return netcon_action("ResetWirelessNetwork", NULL, "wfx");
 }
 
