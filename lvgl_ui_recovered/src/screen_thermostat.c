@@ -3,6 +3,7 @@
  * setpoint adjustment. Reachable from the home tile.
  */
 #include "screens.h"
+#include "flame_anim.h"
 #include "i18n.h"
 #include "display.h"
 #include "boxtalk.h"
@@ -304,6 +305,7 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_set_style_img_recolor_opa(img_temp_flame, 255, 0);
     lv_obj_align(img_temp_flame, LV_ALIGN_CENTER, SX(145), SY(-75));
     lv_obj_add_flag(img_temp_flame, LV_OBJ_FLAG_HIDDEN);
+    flame_anim_attach(img_temp_flame);
 
     /* Program preset buttons — two rows centered horizontally below the indoor temp.
      * Row 1 (SY(-20)): Scheduled / Manual mode toggle (2 wider buttons).

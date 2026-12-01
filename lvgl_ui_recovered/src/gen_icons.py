@@ -137,17 +137,37 @@ def _inside(poly, px, py):
 def _flame_on(px, py):
     return _inside(_FLAME_PX, px, py)
 
+# Flicker: the same flame with the four tips (polygon points 0, 2, 4, 11) moved
+# a little. Frame 0 is the still flame above. The screens play 0-1-2-1.
+_FLAME_TIPS = {
+    0: {},                                                   # the still flame
+    # 1: centre tongue tall, side tongues low
+    1: {0: (6, 1), 1: (7, 9), 2: (10, 8), 3: (9.5, 12.5), 4: (11, 12), 11: (2, 10), 12: (4, 12.5)},
+    # 2: side tongues tall, centre low
+    2: {0: (6, 7), 1: (7.5, 10), 2: (9.5, 1.5), 3: (9.5, 8), 4: (11, 4), 11: (2, 2.5), 12: (4, 8.5)},
+    # 3: leaning right
+    3: {0: (9, 1.5), 1: (8, 7), 2: (10.5, 4), 3: (10, 10), 4: (11, 8), 11: (3.5, 5), 12: (4.5, 9.5)},
+    # 4: leaning left
+    4: {0: (3, 1.5), 1: (6, 7), 2: (8, 7.5), 3: (9, 11), 4: (11, 12), 11: (0.8, 3), 12: (3, 8)},
+}
+def _flame_poly_frame(k):
+    p = list(_FLAME_PX)
+    for i, xy in _FLAME_TIPS[k].items():
+        p[i] = xy
+    return p
+
 # --- RADIATOR + FLAME (compact 32x28) — Toon-style CH-heating glyph.
 # Layout (column ranges in image-space):
 #   x  0..9    : small upright flame
 #   x 12..31   : 4 vertical radiator fins with top + bottom caps
 W_RAD, H_RAD = 32, 28
-def radiator_alpha(x, y):
+def radiator_alpha(x, y, frame=0):
     # Flame on the left (x 0..10, nearly the full height): a round base, a
     # tip that leans to the right and a second, smaller tongue on the left,
     # so it reads as a flame and not as a drop. 4x4 supersampled.
     if 0 <= x <= 11:
-        return _ss(_flame_on, x, y)
+        poly = _flame_poly_frame(frame)
+        return _ss(lambda px, py: _inside(poly, px, py), x, y)
     # Radiator on the right
     R_X0, R_X1 = 12, 31           # body extent
     R_Y0, R_Y1 = 4, 25            # body extent
@@ -161,6 +181,10 @@ def radiator_alpha(x, y):
             return 255
     return 0
 gen("icon_radiator", W_RAD, H_RAD, radiator_alpha, "icon_radiator.h")
+gen("icon_radiator_1", W_RAD, H_RAD, lambda x, y: radiator_alpha(x, y, 1), "icon_radiator_1.h")
+gen("icon_radiator_2", W_RAD, H_RAD, lambda x, y: radiator_alpha(x, y, 2), "icon_radiator_2.h")
+gen("icon_radiator_3", W_RAD, H_RAD, lambda x, y: radiator_alpha(x, y, 3), "icon_radiator_3.h")
+gen("icon_radiator_4", W_RAD, H_RAD, lambda x, y: radiator_alpha(x, y, 4), "icon_radiator_4.h")
 # (icon_fan moved to BGRA emit below — alpha-8 fan + rotation = LVGL 8.3 bug)
 
 # --- FAN (3-blade) — used by the Vent tile, rotated via lv_img_set_angle.

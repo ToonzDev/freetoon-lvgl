@@ -6,6 +6,7 @@
  * Tap a tile to navigate to its detail screen.
  */
 #include "screens.h"
+#include "flame_anim.h"
 #include "ui_lazy.h"
 #include "i18n.h"
 #include "display.h"   /* SX()/SY() scaling for Toon 1 (800x480) vs Toon 2 (1024x600) */
@@ -4945,6 +4946,7 @@ lv_obj_t * screen_home_create(void) {
     ui_obj_set_style_img_recolor_opa(tile_img_flame, 255, 0);
     lv_obj_align_to(tile_img_flame, lbl_t_temp, LV_ALIGN_OUT_BOTTOM_MID, 0, th_is_compact ? 2 : 4);
     ui_obj_add_flag(tile_img_flame, LV_OBJ_FLAG_HIDDEN);
+    flame_anim_attach(tile_img_flame);
 
     tile_img_faucet = lv_img_create(th);
     ui_img_set_src(tile_img_faucet, &icon_faucet);
