@@ -30,6 +30,11 @@ const char * platform_touch_device(char * buf, size_t n, const char * dflt);
 #define PLATFORM_TO_RETOON_MARKER "/run/freetoon-to-retoon"
 void platform_exit_to_retoon(void);
 
+/* ReToon: end its start-up picture (toon-splash) and wait until it has
+ * exited, right before FreeToon's first frame (main.c). Until then the
+ * picture stays up while FreeToon builds its screens. */
+void platform_end_retoon_splash(void);
+
 /* ReToon: the thermostat is ReToon's, so FreeToon's client mode is switched
  * off in memory at start-up (platform_retoon_startup, from main.c before the
  * thermostat sources start). settings_save() keeps the value in the settings

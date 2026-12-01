@@ -292,6 +292,11 @@ int main(int argc, char** argv) {
     extern void sched_init(void);
     sched_init();
 
+    /* ReToon: its start-up picture has been up while the screens were built;
+     * end it now and draw the whole screen over it (platform.h). */
+    platform_end_retoon_splash();
+    lv_obj_invalidate(lv_scr_act());
+
     fprintf(stderr, "[main] entering LVGL loop\n");
     uint32_t last_idle_check = 0;
     struct timespec ts;

@@ -107,3 +107,17 @@ void platform_retoon_startup(void) {
                         "kept in the settings file for the original software\n");
     }
 }
+
+/* ReToon: end its start-up picture (toon-splash, left running by
+ * S50toon-ui stop while FreeToon builds its screens) and wait until it has
+ * really exited: on SIGTERM it first runs its bar full, redrawing the
+ * picture, and would otherwise paint over FreeToon's first frame. */
+void platform_end_retoon_splash(void) {
+    if (!platform_is_retoon()) return;
+    if (system("killall toon-splash 2>/dev/null") != 0) return;     /* not running */
+    for (int i = 0; i < 30; i++) {                                  /* at most 3 s */
+        usleep(100 * 1000);
+        if (system("pidof toon-splash >/dev/null 2>&1") != 0) break;
+    }
+    fprintf(stderr, "[platform] ReToon start-up picture ended\n");
+}

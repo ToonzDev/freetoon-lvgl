@@ -51,14 +51,11 @@ for m in /mnt/data/integrations/*/manifest.json; do
 done
 
 # Hand the screen over from ReToon's own UI. Its "stop" starts the start-up
-# picture (toon-splash --stop, in the background) for while ReToon shuts
-# down; end it, as S50toon-ui start does, or its bar keeps drawing over
-# FreeToon.
+# picture (toon-splash --stop, in the background); it stays up while
+# FreeToon builds its screens, and FreeToon ends it right before its first
+# frame (platform_end_retoon_splash): killed here, it ran its bar over
+# FreeToon's first frame and left the screen half logo, half FreeToon.
 /etc/init.d/S50toon-ui stop
-for i in 1 2 3 4 5; do
-    sleep 1
-    killall toon-splash 2>/dev/null && break
-done
 echo 0 > /sys/class/vtconsole/vtcon1/bind 2>/dev/null
 
 while [ ! -e "$MARK" ]; do
