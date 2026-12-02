@@ -709,16 +709,16 @@ static int parse_buienradar_extras(const char * body) {
 
    Buienradar's animation API, rendered at exactly the size the rain screen
    shows it (RADAR_PX square: 338 on a Toon 1, 428 on a Toon 2), so the frames
-   need no scaling. history=1&forecast=15: 16 frames, 10 minutes apart, from
-   just before now to ~2.5 hours ahead (RADAR_MAX_FRAMES in screen_forecast.c
-   is 16). ~410 KB (Toon 1) / ~570 KB (Toon 2). The URL is built here from
-   numbers only, so it needs no quoting. */
+   need no scaling. history=1&forecast=12 (RADAR_HISTORY / RADAR_FORECAST):
+   13 frames, 10 minutes apart, from just before now to 2 hours ahead.
+   ~400 KB (Toon 1) / ~540 KB (Toon 2). The URL is built here from numbers
+   only, so it needs no quoting. */
 #define RADAR_URL_FMT "https://image.buienradar.nl/2.0/image/animation/RadarMapRainNL" \
     "?height=%d&width=%d&renderBackground=True&renderBranding=False&renderText=True" \
-    "&history=1&forecast=15"
+    "&history=%d&forecast=%d"
 static int fetch_radar_image(void) {
     char cmd[512], url[256];
-    snprintf(url, sizeof url, RADAR_URL_FMT, RADAR_PX, RADAR_PX);
+    snprintf(url, sizeof url, RADAR_URL_FMT, RADAR_PX, RADAR_PX, RADAR_HISTORY, RADAR_FORECAST);
     snprintf(cmd, sizeof(cmd),
         "/usr/bin/curl -s -k -L --max-time 90 -A 'toonui/1.0' "   /* ~410 KB: allow a busy Toon 1 time */
         "-o /tmp/toonui_radar.gif.tmp '%s' && mv /tmp/toonui_radar.gif.tmp /tmp/toonui_radar.gif",
