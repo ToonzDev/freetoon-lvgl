@@ -71,8 +71,16 @@ static lv_obj_t * fc_rain_lbl_empty = NULL;
 static lv_obj_t * fc_thresh_lbl[3] = {0};
 static lv_obj_t * fc_rain_lbl_times[5] = {0};
 
+/* ---- radar player: play/pause + time slider (code below radar_anim_cb).
+ * Plays by itself; the slider shows and picks the frame. Runs on the frames
+ * scaled once (radar_cur), so a seek is only an image swap. */
+static lv_obj_t * radar_bar = NULL, * radar_btn = NULL, * radar_btn_lbl = NULL, * radar_slider = NULL;
+static int radar_playing = 1;
+
 /* ---- radar: frames scaled once, played from memory ---------------------------
- * Buienradar's radar is a 550x512 GIF of a few frames. Drawing it as an lv_gif
+ * Buienradar's radar is a GIF of 16 frames, fetched at exactly RADAR_PX square
+ * (weather.c), so the zoom below is 1:1 and the step only decodes the frame and
+ * bakes in the rounded corners. (It was a 550x512 GIF, scaled.) Drawing it as an lv_gif
  * with lv_img_set_zoom() scaled every frame, on every redraw, in software, on a
  * CPU without a floating point unit: slow. Now each frame is decoded and scaled
  * once, when a GIF is loaded, and kept as a plain TRUE_COLOR image; playing the
@@ -85,9 +93,10 @@ static lv_obj_t * fc_rain_lbl_times[5] = {0};
  *
  * Memory: the frames only exist while this screen is on show. They are freed
  * when it is left and rebuilt when it is opened again.
- * A frame is dw x dh x sizeof(lv_color_t): on Toon 1 (16 bit) 344x320x2 =
- * 215 KB, on Toon 2 (32 bit) 434x404x4 = 700 KB. While a new GIF is converted
- * the old frames stay on screen, so for a moment two sets are in memory. */
+ * A frame is side x side x sizeof(lv_color_t): on Toon 1 (16 bit) 338x338x2 =
+ * 228 KB (16 frames 3.7 MB), on Toon 2 (32 bit) 428x428x4 = 733 KB (16 frames
+ * 11.7 MB). While a new GIF is converted the old frames stay on screen, so for
+ * a moment two sets are in memory. */
 #define RADAR_MAX_FRAMES 16
 #define RADAR_FRAME_RADIUS 12      /* corner radius of the frame the radar sits in */
 
@@ -135,11 +144,45 @@ static void radar_anim_run(int run) {
     else lv_timer_pause(radar_anim_timer);
 }
 
+/* Slider range and position follow the frames on show; no bar below 2 frames. */
+static void radar_slider_sync(void) {
+    if (!radar_slider) return;
+    int n = radar_cur ? radar_cur->n : 0;
+    lv_slider_set_range(radar_slider, 0, n > 1 ? n - 1 : 1);
+    lv_slider_set_value(radar_slider, radar_idx, LV_ANIM_OFF);
+    if (n > 1) lv_obj_clear_flag(radar_bar, LV_OBJ_FLAG_HIDDEN);
+    else       lv_obj_add_flag(radar_bar, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void radar_anim_cb(lv_timer_t * t) {
-    if (!radar_cur || radar_cur->n < 2) return;
+    if (!radar_cur || radar_cur->n < 2 || !radar_playing) return;
     radar_idx = (radar_idx + 1) % radar_cur->n;
     radar_show(&radar_cur->f[radar_idx]);
+    if (radar_slider) lv_slider_set_value(radar_slider, radar_idx, LV_ANIM_OFF);
     lv_timer_set_period(t, radar_cur->f[radar_idx].delay_ms);
+}
+
+static void radar_seek(int k) {
+    if (!radar_cur || radar_cur->n <= 0) return;
+    if (k < 0) k = 0;
+    if (k >= radar_cur->n) k = radar_cur->n - 1;
+    radar_idx = k;
+    radar_show(&radar_cur->f[k]);
+    if (radar_slider) lv_slider_set_value(radar_slider, k, LV_ANIM_OFF);
+}
+static void radar_btn_paint(void) {
+    if (radar_btn_lbl) lv_label_set_text(radar_btn_lbl, radar_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+}
+static void on_radar_btn(lv_event_t * e) {
+    (void)e;
+    radar_playing = !radar_playing;
+    radar_btn_paint();
+}
+/* Dragging the slider pauses and shows that frame. */
+static void on_radar_slider(lv_event_t * e) {
+    radar_playing = 0;
+    radar_btn_paint();
+    radar_seek(lv_slider_get_value(lv_event_get_target(e)));
 }
 
 /* The hidden box the frames are scaled in: the decoded GIF canvas as an image with the
@@ -333,6 +376,7 @@ static void radar_free_all(void) {
     radar_cur = NULL;
     radar_idx = 0;
     radar_loaded = 0;
+    radar_slider_sync();
 }
 
 /* All frames are converted (or the GIF ended / went wrong): put the new set on show. */
@@ -349,6 +393,7 @@ static void radar_load_finish(void) {
     radar_idx = 0;
     radar_show(&radar_cur->f[0]);            /* the image leaves the old frames ... */
     radar_set_free(old);                      /* ... before they are freed */
+    radar_slider_sync();
     if (!radar_anim_timer) {
         radar_anim_timer = lv_timer_create(radar_anim_cb, radar_cur->f[0].delay_ms, NULL);
     } else {
@@ -813,7 +858,10 @@ static void on_screen_event(lv_event_t * e) {
         if (!ui_stack_has(scr_root) || ui_is_dimmed()) radar_free_all();
         else radar_anim_run(0);                         /* covered: keep the frames, stop the timer */
     }
-    else if (code == LV_EVENT_DELETE) radar_free_all();
+    else if (code == LV_EVENT_DELETE) {
+        radar_free_all();
+        radar_bar = radar_btn = radar_btn_lbl = radar_slider = NULL;   /* go with the screen */
+    }
 }
 
 static int scr_light_mode = -1;
@@ -836,6 +884,7 @@ lv_obj_t * screen_forecast_create(void) {
         fc_rain_lbl_empty = NULL;
         for (int i = 0; i < 3; i++) fc_thresh_lbl[i] = NULL;
         for (int i = 0; i < 5; i++) fc_rain_lbl_times[i] = NULL;
+        radar_bar = radar_btn = radar_btn_lbl = radar_slider = NULL;
     }
     scr_light_mode = settings.home_light_mode;
 
@@ -864,7 +913,7 @@ lv_obj_t * screen_forecast_create(void) {
     /* Radar image — buienradar serves a 500x512 PNG of the Netherlands
        precipitation map. Our weather thread saves it to disk every 5 min;
        we render via LVGL's stdio FS driver + PNG decoder. */
-    int rf_sz = (DISP_VER < 600) ? 340 : 430;
+    int rf_sz = RADAR_BOX_PX;
     int rf_x = (DISP_VER < 600) ? 12 : 18;
     int rf_y = (DISP_VER < 600) ? 12 : 16;
     lv_obj_t * radar_frame = lv_obj_create(scr_root);
@@ -887,6 +936,34 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_add_flag(radar_img, LV_OBJ_FLAG_HIDDEN);      /* until the first frame is converted */
     lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_CLICKABLE);
     radar_loaded = 0;
+
+    /* Transport bar over the bottom of the map: play/pause + time slider. */
+    radar_bar = lv_obj_create(radar_frame);
+    lv_obj_remove_style_all(radar_bar);
+    lv_obj_set_size(radar_bar, rf_sz, SY(52));
+    lv_obj_align(radar_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_color(radar_bar, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_bg_opa(radar_bar, LV_OPA_80, 0);
+    lv_obj_clear_flag(radar_bar, LV_OBJ_FLAG_SCROLLABLE);
+    radar_btn = lv_btn_create(radar_bar);
+    lv_obj_set_size(radar_btn, SX(48), SY(38));
+    lv_obj_align(radar_btn, LV_ALIGN_LEFT_MID, SX(8), 0);
+    lv_obj_set_style_radius(radar_btn, 10, 0);
+    lv_obj_set_style_shadow_width(radar_btn, 0, 0);
+    lv_obj_set_style_bg_color(radar_btn, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_ext_click_area(radar_btn, 8);
+    lv_obj_add_event_cb(radar_btn, on_radar_btn, LV_EVENT_CLICKED, NULL);
+    radar_btn_lbl = lv_label_create(radar_btn);
+    lv_obj_set_style_text_color(radar_btn_lbl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_center(radar_btn_lbl);
+    radar_slider = lv_slider_create(radar_bar);
+    lv_obj_set_size(radar_slider, rf_sz - SX(48) - SX(8) * 2 - SX(28), SY(8));
+    lv_obj_align(radar_slider, LV_ALIGN_LEFT_MID, SX(8) + SX(48) + SX(18), 0);
+    lv_obj_set_ext_click_area(radar_slider, 16);
+    lv_obj_add_event_cb(radar_slider, on_radar_slider, LV_EVENT_VALUE_CHANGED, NULL);
+    radar_playing = 1;
+    radar_btn_paint();
+    radar_slider_sync();             /* hidden until a set of 2+ frames is on show */
 
     /* Expanded Rain Forecast container (3h / 24h charts) inside radar_frame */
     fc_rain_cont = lv_obj_create(radar_frame);
