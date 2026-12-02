@@ -61,12 +61,14 @@ static int http_get_body(const char * path_qs, char * out, size_t outsz) {
     return 0;
 }
 #else
-static int http_get_body(const char * path_qs, char * out, size_t outsz) {
+/* `local`: always this Toon (127.0.0.1), also in client mode, where the
+ * requests otherwise go to the master (its hcb_rrd, hdrv_zwave, ...). */
+static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int local) {
     const char * host = "127.0.0.1";
     char host_buf[64];
     char port_buf[16] = "80";
     int custom_port = 0;
-    if (settings.client_mode && settings.master_host[0]) {
+    if (!local && settings.client_mode && settings.master_host[0]) {
         snprintf(host_buf, sizeof(host_buf), "%s", settings.master_host);
         char * colon = strchr(host_buf, ':');
         if (colon) {
@@ -84,7 +86,7 @@ static int http_get_body(const char * path_qs, char * out, size_t outsz) {
     if (custom_port) {
         ports[0] = port_buf;
         nports = 1;
-    } else if (settings.client_mode) {
+    } else if (!local && settings.client_mode) {
         ports[0] = "80";
         ports[1] = "10080";
         nports = 2;
@@ -135,6 +137,9 @@ static int http_get_body(const char * path_qs, char * out, size_t outsz) {
     out[got] = 0;
     close(s);
     return 0;
+}
+static int http_get_body(const char * path_qs, char * out, size_t outsz) {
+    return http_get_body_at(path_qs, out, outsz, 0);
 }
 #endif
 
@@ -276,4 +281,16 @@ int stats_http_get(const char * path_qs, char * out, size_t outsz) {
     if (!out || outsz < 2) return -1;
     out[0] = 0;
     return http_get_body(path_qs, out, outsz);
+}
+
+/* As stats_http_get, but always this Toon itself, also in client mode
+ * (a client's own hdrv_zwave). The web build has only the one host. */
+int stats_http_get_local(const char * path_qs, char * out, size_t outsz) {
+    if (!out || outsz < 2) return -1;
+    out[0] = 0;
+#ifdef WASM_BUILD
+    return http_get_body(path_qs, out, outsz);
+#else
+    return http_get_body_at(path_qs, out, outsz, 1);
+#endif
 }

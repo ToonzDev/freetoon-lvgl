@@ -390,7 +390,8 @@ void tl_enumerate(tl_enum_cb cb, void * ctx) {
         for (int i = 0; zwave_get_switch(i, &d); i++) {
             snprintf(ref, sizeof ref, "zw:%s", d.uuid);
             char lb[64];
-            cb(ctx, "Z-Wave", ref, zwave_label(&d, lb, sizeof lb), 1, 0);
+            cb(ctx, d.remote ? tr("Z-Wave (master-Toon)", "Z-Wave (master Toon)") : "Z-Wave",
+               ref, zwave_label(&d, lb, sizeof lb), 1, 0);
         }
     }
 }

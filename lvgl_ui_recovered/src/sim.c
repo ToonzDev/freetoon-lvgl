@@ -483,14 +483,18 @@ static void mock_state(void) {
     if (getenv("SIM_OT")) { toon_state.burner_on = 1; toon_state.modulation_level = 45.0f; }   /* OT boiler firing */
     if (getenv("SIM_MOD")) toon_state.modulation_level = (float)atof(getenv("SIM_MOD"));   /* e.g. SIM_OT=1 SIM_MOD=0 */
     if (getenv("SIM_NO_TEMP")) toon_state.indoor_temp = 0;   /* no room temperature yet ("--.-°C") */
-    if (getenv("SIM_DHW")) toon_state.dhw_on = 1;
-    /* SIM_ZWAVE="uuid:name:node,uuid:name:node": Z-Wave switches (on), as
-     * hdrv_zwave lists them; a rename lives in toonui_zwave_names.cfg */
-    if (getenv("SIM_ZWAVE")) {
+    if (getenv("SIM_DHW")) toon_state.dhw_on = 1;   /* hot water being drawn (faucet + red drop on dim) */
+    /* SIM_ZWAVE="uuid:name:node,uuid:name:node": this Toon's Z-Wave switches
+     * (on), as hdrv_zwave lists them; SIM_ZWAVE_MASTER: the master's, as its
+     * state frames bring them (shown in client mode). A rename lives in
+     * toonui_zwave_names.cfg. */
+    for (int which = 0; which < 2; which++) {
+        const char * spec = getenv(which ? "SIM_ZWAVE_MASTER" : "SIM_ZWAVE");
+        if (!spec) continue;
         zwave_dev_t zd[ZWAVE_DEV_MAX];
         int nz = 0;
         char buf[512];
-        snprintf(buf, sizeof buf, "%s", getenv("SIM_ZWAVE"));
+        snprintf(buf, sizeof buf, "%s", spec);
         for (char * sv = NULL, * tok = strtok_r(buf, ",", &sv); tok && nz < ZWAVE_DEV_MAX; tok = strtok_r(NULL, ",", &sv)) {
             char * c1 = strchr(tok, ':'); if (!c1) continue; *c1++ = 0;
             char * c2 = strchr(c1, ':');  if (c2) *c2++ = 0;
@@ -503,8 +507,9 @@ static void mock_state(void) {
             zd[nz].state = 1;
             nz++;
         }
-        zwave_set_devices_from_remote(nz, zd);
-    }   /* hot water being drawn (faucet + red drop on dim) */
+        if (which) zwave_set_devices_from_remote(nz, zd);
+        else       zwave_sim_set_local(nz, zd);
+    }
     toon_state.program_state = 1;   /* scheme mode = PROG_BASE (weekly schedule) */
     toon_state.active_state  = 1;   /* live comfort preset = Home */
     /* Sim-only: SIM_MANUAL=1 emulates manual hold — happ reports programState=0

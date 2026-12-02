@@ -16,6 +16,7 @@ typedef struct {
     int  is_switch;
     int  state;        /* 0 off, 1 on, -1 unknown */
     float power_w;     /* Live power consumption from CurrentElectricityFlow */
+    int  remote;       /* client mode: one of the master's devices (switched through it) */
 } zwave_dev_t;
 
 /* Read-only accessors used by pwa_server's render_state_json. */
@@ -38,5 +39,8 @@ const char * zwave_label(const zwave_dev_t * d, char * out, size_t outsz);
  * master's. Idempotent; the next refresh of the Z-Wave admin screen on the
  * WASM client reads the mirrored data. */
 void zwave_set_devices_from_remote(int n, const zwave_dev_t * src);
+#ifdef SIM
+void zwave_sim_set_local(int n, const zwave_dev_t * src);   /* sim: own list */
+#endif
 
 #endif

@@ -546,13 +546,13 @@ static void parse_devices_json_buf(const char * body) {
 
 static void sync_states_from_json(void) {
     static char body[64 * 1024];
-    if (stats_http_get("hdrv_zwave?action=getDevices.json", body, sizeof body) != 0) return;
+    if (stats_http_get_local("hdrv_zwave?action=getDevices.json", body, sizeof body) != 0) return;
     sync_states_from_json_buf(body);
 }
 
 void zwave_poll(void) {
     static char body[64 * 1024];
-    if (stats_http_get("hdrv_zwave?action=getDevices.json", body, sizeof body) != 0) return;
+    if (stats_http_get_local("hdrv_zwave?action=getDevices.json", body, sizeof body) != 0) return;
     if (g_dev_count == 0) {
         parse_devices_json_buf(body);
     } else {
@@ -1231,11 +1231,71 @@ lv_obj_t * screen_zwave_create(void) {
  * g_dev[] into the SSE frame and the slave applies it here so the admin
  * screen's list view (build_rows() → g_dev) shows the same nodes. */
 int zwave_dev_count(void) { return g_dev_count; }
-/* Switch count of the current list without polling (zwave_get_switch polls
- * when the list is empty — too costly for a per-tick check). */
+/* ---- own and master switches (client mode) -------------------------------
+ * On a Toon, g_dev[] is this Toon's own controller (hdrv_zwave on 127.0.0.1,
+ * also in client mode). In client mode the master's list comes in with its
+ * state frames (client_link.c) and lives in g_rdev[]: the tiles list this
+ * Toon's switches first, then the master's. A master switch is switched
+ * through the master (POST /api/zwave/switch); this Toon's controller does
+ * not know it. The web build has no controller: there the master's list is
+ * g_dev[] itself, as before. */
+#ifdef WASM_BUILD
+#define ZW_SPLIT 0
+#else
+#define ZW_SPLIT 1
+#endif
+static zw_dev_t g_rdev[MAX_ZW_DEV];
+static int      g_rdev_count = 0;
+/* a master switch just switched here: its old state may still come in with
+ * the next frames, so keep the new one for a few seconds */
+static char     g_rsettle_uuid[40];
+static int      g_rsettle_state;
+static time_t   g_rsettle_until;
+
+static int zw_rcount(void) { return (ZW_SPLIT && settings.client_mode) ? g_rdev_count : 0; }
+
+/* Load the own list when it is empty, at most every 30 s: a client without
+ * Z-Wave devices of its own keeps an empty list while the master's switches
+ * are listed, and the tiles ask every second. */
+static void zw_lazy_poll(void) {
+    static time_t last;
+    time_t now = time(NULL);
+    if (g_dev_count > 0 || (last && now - last < 30 && now >= last)) return;
+    last = now;
+    zwave_poll();
+}
+
+/* The idx-th switch: this Toon's first, then the master's. */
+static zw_dev_t * zw_switch_at(int idx) {
+    if (idx < 0) return NULL;
+    int seen = 0;
+    for (int i = 0; i < g_dev_count; i++)
+        if (g_dev[i].is_switch && seen++ == idx) return &g_dev[i];
+    for (int i = 0; i < zw_rcount(); i++)
+        if (g_rdev[i].is_switch && seen++ == idx) return &g_rdev[i];
+    return NULL;
+}
+
+static void zw_switch(zw_dev_t * d, int on) {
+    d->state = on ? 1 : 0;
+    if (d->remote) {
+        snprintf(g_rsettle_uuid, sizeof g_rsettle_uuid, "%s", d->uuid);
+        g_rsettle_state = d->state;
+        g_rsettle_until = time(NULL) + 6;
+        extern int client_link_zwave_set(const char * uuid, int on);
+        client_link_zwave_set(d->uuid, on);
+    } else {
+        g_switch_settle_until = time(NULL) + 5;
+        boxtalk_zwave_basic_set(d->uuid, d->node_id, on ? 1 : 0);
+    }
+}
+
+/* Switch count of the current lists without polling (zwave_get_switch polls
+ * when the own list is empty — too costly for a per-tick check). */
 int zwave_switch_count_cached(void) {
     int c = 0;
     for (int i = 0; i < g_dev_count; i++) if (g_dev[i].is_switch) c++;
+    for (int i = 0; i < zw_rcount(); i++) if (g_rdev[i].is_switch) c++;
     return c;
 }
 int zwave_dev_at(int i, zwave_dev_t * out) {
@@ -1246,53 +1306,59 @@ int zwave_dev_at(int i, zwave_dev_t * out) {
 
 int zwave_get_switch(int idx, zwave_dev_t * out) {
     if (!out || idx < 0) return 0;
-    if (g_dev_count == 0) zwave_poll();
-    int seen = 0;
-    for (int i = 0; i < g_dev_count; i++) {
-        if (!g_dev[i].is_switch) continue;
-        if (seen++ == idx) {
-            *out = g_dev[i];
-            return 1;
-        }
-    }
-    return 0;
+    zw_lazy_poll();
+    zw_dev_t * d = zw_switch_at(idx);
+    if (!d) return 0;
+    *out = *d;
+    return 1;
 }
 
 int zwave_toggle_switch(int idx) {
     if (idx < 0) return 0;
-    if (g_dev_count == 0) zwave_poll();
-    int seen = 0;
-    for (int i = 0; i < g_dev_count; i++) {
-        if (!g_dev[i].is_switch) continue;
-        if (seen++ == idx) {
-            int want = (g_dev[i].state == 1) ? 0 : 1;
-            g_dev[i].state = want;
-            g_switch_settle_until = time(NULL) + 5;
-            boxtalk_zwave_basic_set(g_dev[i].uuid, g_dev[i].node_id, want);
-            return 1;
-        }
-    }
-    return 0;
+    zw_lazy_poll();
+    zw_dev_t * d = zw_switch_at(idx);
+    if (!d) return 0;
+    zw_switch(d, d->state == 1 ? 0 : 1);
+    return 1;
 }
 
 /* Switch the Z-Wave switch with this uuid on or off (schedules: by uuid, not
  * by list position, which changes when plugs are added). 1 = found. */
 int zwave_set_switch_uuid(const char * uuid, int on) {
     if (!uuid || !uuid[0]) return 0;
-    if (g_dev_count == 0) zwave_poll();
-    for (int i = 0; i < g_dev_count; i++) {
-        if (!g_dev[i].is_switch || strcmp(g_dev[i].uuid, uuid)) continue;
-        g_dev[i].state = on ? 1 : 0;
-        g_switch_settle_until = time(NULL) + 5;
-        boxtalk_zwave_basic_set(g_dev[i].uuid, g_dev[i].node_id, on ? 1 : 0);
+    zw_lazy_poll();
+    for (int idx = 0; ; idx++) {
+        zw_dev_t * d = zw_switch_at(idx);
+        if (!d) return 0;
+        if (strcmp(d->uuid, uuid)) continue;
+        zw_switch(d, on);
         return 1;
     }
-    return 0;
 }
 
 void zwave_set_devices_from_remote(int n, const zwave_dev_t * src) {
     if (n < 0) n = 0;
     if (n > MAX_ZW_DEV) n = MAX_ZW_DEV;
+    if (!ZW_SPLIT) {                       /* web build: the master's list is the list */
+        for (int i = 0; i < n; i++) g_dev[i] = src[i];
+        g_dev_count = n;
+        return;
+    }
+    int settle = time(NULL) < g_rsettle_until;
+    for (int i = 0; i < n; i++) {
+        g_rdev[i] = src[i];
+        g_rdev[i].remote = 1;
+        if (settle && !strcmp(g_rdev[i].uuid, g_rsettle_uuid)) g_rdev[i].state = g_rsettle_state;
+    }
+    g_rdev_count = n;
+}
+
+#ifdef SIM
+/* Sim: this Toon's own list (SIM_ZWAVE), as hdrv_zwave would give it. */
+void zwave_sim_set_local(int n, const zwave_dev_t * src) {
+    if (n < 0) n = 0;
+    if (n > MAX_ZW_DEV) n = MAX_ZW_DEV;
     for (int i = 0; i < n; i++) g_dev[i] = src[i];
     g_dev_count = n;
 }
+#endif

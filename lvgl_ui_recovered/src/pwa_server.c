@@ -1371,6 +1371,23 @@ static int handle_hw_socket(int fd, const char * body) {
     return send_status(fd, 200, "OK", "{\"ok\":1}");
 }
 
+/* POST /api/zwave/switch {"uuid":"...","on":0|1} — switch one of this Toon's
+ * Z-Wave switches for a client Toon (client_link_zwave_set), which shows the
+ * master's plugs next to its own. Only a switch in this Toon's own list. */
+static int handle_zwave_switch(int fd, const char * body) {
+    char uuid[40];
+    int on;
+    if (!extract_str(body, "uuid", uuid, sizeof uuid) || !uuid[0] || !extract_int(body, "on", &on))
+        return send_status(fd, 400, "Bad Request", "{\"err\":\"need {\\\"uuid\\\":\\\"...\\\",\\\"on\\\":0|1}\"}");
+    zwave_dev_t z;
+    for (int i = 0; zwave_dev_at(i, &z); i++) {
+        if (!z.is_switch || strcmp(z.uuid, uuid)) continue;
+        boxtalk_zwave_basic_set(z.uuid, z.node_id, on ? 1 : 0);   /* send_msg is locked */
+        return send_status(fd, 200, "OK", "{\"ok\":1}");
+    }
+    return send_status(fd, 404, "Not Found", "{\"err\":\"no such Z-Wave switch\"}");
+}
+
 /* POST /api/ha/toggle {"id":"switch.x"} — toggle a Home Assistant light or
  * switch from the remote page. Only entities the user added in the device
  * manager can be switched: the id is looked up there, never passed on as-is. */
@@ -3526,6 +3543,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/api/schedule")) return handle_schedule_post(fd, body);
         if (!strcmp(path, "/api/curtain"))  return handle_curtain(fd, body);
         if (!strcmp(path, "/api/hw/socket")) return handle_hw_socket(fd, body);
+        if (!strcmp(path, "/api/zwave/switch")) return handle_zwave_switch(fd, body);
         if (!strcmp(path, "/api/ha/toggle")) return handle_ha_toggle(fd, body);
         if (!strcmp(path, "/api/dz/toggle")) return handle_dz_toggle(fd, body);
         if (!strcmp(path, "/api/homey/toggle")) return handle_homey_toggle(fd, body);

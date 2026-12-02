@@ -1032,3 +1032,31 @@ int client_link_start(void) {
     fprintf(stderr, "[client_link] slave mode → master %s\n", settings.master_host);
     return 0;
 }
+
+/* A Z-Wave switch of the master (#118 follow-up): the master switches it on
+ * its own controller. Off-thread like the socket above. The uuid comes from
+ * the master's own list; only hex digits and '-' are passed on. */
+typedef struct { char uuid[40]; int on; } zw_req_t;
+static void * zwave_set_thread(void * arg) {
+    zw_req_t r = *(zw_req_t *)arg;
+    free(arg);
+    char b[96];
+    snprintf(b, sizeof b, "{\"uuid\":\"%s\",\"on\":%d}", r.uuid, r.on ? 1 : 0);
+    if (post_json("/api/zwave/switch", b) != 0)
+        fprintf(stderr, "[client] Z-Wave %s switch via master failed\n", r.uuid);
+    return NULL;
+}
+int client_link_zwave_set(const char * uuid, int on) {
+    if (!uuid || !uuid[0] || strlen(uuid) >= 40) return -1;
+    for (const char * c = uuid; *c; c++)
+        if (!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'f') || (*c >= 'A' && *c <= 'F') || *c == '-'))
+            return -1;
+    zw_req_t * r = malloc(sizeof *r);
+    if (!r) return -1;
+    snprintf(r->uuid, sizeof r->uuid, "%s", uuid);
+    r->on = on;
+    pthread_t t;
+    if (pthread_create(&t, NULL, zwave_set_thread, r) != 0) { free(r); return -1; }
+    pthread_detach(t);
+    return 0;
+}
