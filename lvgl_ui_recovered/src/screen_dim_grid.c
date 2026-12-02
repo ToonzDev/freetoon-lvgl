@@ -630,6 +630,7 @@ static lv_obj_t * dim_boiler_row(lv_obj_t * col, int w, const char * caption, co
  * large in the middle, "naar 21,0" under it, the boiler state over it while
  * heating. Dim colours: nothing bright at night. */
 static lv_obj_t * dim_dl_arc = NULL, * dim_dl_room = NULL, * dim_dl_sp = NULL, * dim_dl_state = NULL;
+static lv_obj_t * dim_dl_flame = NULL;   /* left of the state text while heating (flickers: flame_anim.c) */
 static uint32_t   dim_dl_col = 0xffffffff;
 static int        dim_dl_small;   /* too small for the state line: the ring colour says it */
 static void dim_dial_update(void) {
@@ -656,12 +657,15 @@ static void dim_dial_update(void) {
             snprintf(b, sizeof b, "%s", toon_state.burner_on ? tr("Verwarmen", "Heating") : tr("Voorverwarmen", "Pre-heating"));
         ui_label_set_text(dim_dl_state, b);
         ui_obj_clear_flag(dim_dl_state, LV_OBJ_FLAG_HIDDEN);
+        if (dim_dl_flame) ui_obj_clear_flag(dim_dl_flame, LV_OBJ_FLAG_HIDDEN);
     } else if (toon_state.dhw_on && !dim_dl_small) {
         /* as the home tile (tile_dial.c): hot water is shown too (user report) */
         ui_label_set_text(dim_dl_state, tr("Warm water", "Hot water"));
         ui_obj_clear_flag(dim_dl_state, LV_OBJ_FLAG_HIDDEN);
+        if (dim_dl_flame) ui_obj_add_flag(dim_dl_flame, LV_OBJ_FLAG_HIDDEN);
     } else {
         ui_obj_add_flag(dim_dl_state, LV_OBJ_FLAG_HIDDEN);
+        if (dim_dl_flame) ui_obj_add_flag(dim_dl_flame, LV_OBJ_FLAG_HIDDEN);
     }
     uint32_t col = heat ? 0xd8642a : 0x2f6fae;
     if (col != dim_dl_col) {
@@ -1675,7 +1679,7 @@ lv_obj_t * screen_dim_grid_create(void) {
     }
 
     /* ---- Thermostaat (rond) (DB_DIAL): read-only dial. Both Toons. ---- */
-    dim_dl_arc = dim_dl_room = dim_dl_sp = dim_dl_state = NULL;
+    dim_dl_arc = dim_dl_room = dim_dl_sp = dim_dl_state = dim_dl_flame = NULL;
     dim_dl_col = 0xffffffff;
     if (g_dim_blocks[DB_DIAL].visible) {
         int bw = 0, bh = 0;
@@ -1713,11 +1717,31 @@ lv_obj_t * screen_dim_grid_create(void) {
         ui_obj_set_style_text_font(dim_dl_sp, sm, 0);
         ui_label_set_text(dim_dl_sp, "");
         lv_obj_align(dim_dl_sp, LV_ALIGN_CENTER, 0, lh / 2 + SY(6));
-        dim_dl_state = lv_label_create(bx);
+        /* the state line: flame (while heating, as the round home tile) + text */
+        lv_obj_t * srow = lv_obj_create(bx);
+        lv_obj_remove_style_all(srow);
+        lv_obj_set_size(srow, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(srow, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(srow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(srow, 5, 0);
+        lv_obj_clear_flag(srow, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(srow, LV_ALIGN_CENTER, 0, -lh / 2 - SY(12));
+        dim_dl_flame = lv_img_create(srow);
+        lv_img_set_src(dim_dl_flame, &icon_flame);
+        lv_obj_set_style_img_recolor(dim_dl_flame, lv_color_hex(0xd8642a), 0);
+        lv_obj_set_style_img_recolor_opa(dim_dl_flame, 255, 0);
+        {   /* as high as the state text (zoom counted in the layout) */
+            int ih = (int)icon_flame.header.h, th = lv_font_get_line_height(sm);
+            int z = ih > 0 ? th * 256 / ih : 256;
+            lv_img_set_size_mode(dim_dl_flame, LV_IMG_SIZE_MODE_REAL);
+            lv_img_set_zoom(dim_dl_flame, (uint16_t)(z < 64 ? 64 : z > 256 ? 256 : z));
+        }
+        ui_obj_add_flag(dim_dl_flame, LV_OBJ_FLAG_HIDDEN);
+        flame_anim_attach(dim_dl_flame);
+        dim_dl_state = lv_label_create(srow);
         ui_obj_set_style_text_color(dim_dl_state, lv_color_hex(0xd8642a), 0);
         ui_obj_set_style_text_font(dim_dl_state, sm, 0);
         ui_label_set_text(dim_dl_state, "");
-        lv_obj_align(dim_dl_state, LV_ALIGN_CENTER, 0, -lh / 2 - SY(12));
         ui_obj_add_flag(dim_dl_state, LV_OBJ_FLAG_HIDDEN);
         dim_dial_update();
     }
