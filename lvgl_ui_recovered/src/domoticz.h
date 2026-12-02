@@ -65,5 +65,6 @@ int  domoticz_list_complete(void);
 void domoticz_reset_session(void);
 /* Integratie tiles showing a Domoticz device (tile_ext.c): fetch them now (async). */
 void domoticz_tiles_refresh_async(void);
+void domoticz_refresh_soon(void);   /* fetch the device list again within ~5 s (a setting changed) */
 
 #endif

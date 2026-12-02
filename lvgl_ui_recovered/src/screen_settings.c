@@ -2257,6 +2257,12 @@ static void on_domoticz_enabled_change(lv_event_t * e) {
     settings_save();
     if (settings.enable_domoticz) domoticz_start();   /* once; it reads flag + host live */
 }
+static void on_domoticz_hidden_change(lv_event_t * e) {
+    settings.domoticz_show_hidden =
+        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+    domoticz_refresh_soon();                          /* the list follows within ~5 s */
+}
 static void on_domoticz_view_click(lv_event_t * e) {
     (void)e;
     ui_push(screen_domoticz_create());
@@ -2312,8 +2318,17 @@ static void open_domoticz(lv_event_t * e) {
     int is_t1 = (DISP_VER < 600);
     int y = is_t1 ? 60 : 70;
 
+    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);          /* one row more than fits on a Toon 1 */
+    lv_obj_set_scroll_dir(p, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
+
     lv_obj_t * r_en = panel_row(p, y, tr("Domoticz inschakelen", "Domoticz enabled"), NULL);
     row_switch(r_en, settings.enable_domoticz, on_domoticz_enabled_change);
+    y += is_t1 ? 72 : 88;
+
+    /* Hidden devices ('$' name, used on a room plan only) */
+    lv_obj_t * r_hid = panel_row(p, y, tr("Verborgen apparaten tonen ($)", "Show hidden devices ($)"), NULL);
+    row_switch(r_hid, settings.domoticz_show_hidden, on_domoticz_hidden_change);
     y += is_t1 ? 72 : 88;
 
     lv_obj_t * lh = lv_label_create(p);

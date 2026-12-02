@@ -235,6 +235,21 @@ static const char * dz_next(const char ** cur, const char ** oend) {
     return o;
 }
 
+/* Hidden devices (Instellingen > Domoticz): Domoticz hides a device whose
+ * name starts with '$' from its lists, and getdevices leaves them out unless
+ * asked with displayhidden=1. They are shown without the '$'. */
+/* A setting that changes the list (show hidden): fetch it again at the next
+ * wake-up of the poll loop (within 5 s), as after a push. */
+static volatile int g_dz_refresh_req = 0;
+void domoticz_refresh_soon(void) { g_dz_refresh_req = 1; }
+
+static const char * dz_hidden_q(void) {
+    return settings.domoticz_show_hidden ? "&displayhidden=1" : "";
+}
+static void dz_unhide_name(char * name) {
+    if (name[0] == '$') memmove(name, name + 1, strlen(name));
+}
+
 static int parse_devices(const char * body) {
     int n = 0;
     if (!strstr(body, "\"result\"")) return -1;
@@ -243,6 +258,7 @@ static int parse_devices(const char * body) {
         char idx[16] = "", name[40] = "", stype[32] = "", status[40] = "", level[8] = "";
         jstr(p, end, "idx", idx, sizeof idx);
         jstr(p, end, "Name", name, sizeof name);
+        dz_unhide_name(name);
         jstr(p, end, "SwitchType", stype, sizeof stype);
         jstr(p, end, "Status", status, sizeof status);
         jstr(p, end, "Level", level, sizeof level);
@@ -508,8 +524,9 @@ void domoticz_reset_session(void) {
  * failure, (re)login and retry once; (3) finally HTTP Basic embedded in the URL
  * for a Domoticz explicitly set to "Basic Authentication" mode. */
 static int http_getdevices(void) {
-    static const char QUERY[] =
-        "json.htm?type=command&param=getdevices&filter=light&used=true&order=Name";
+    char QUERY[128];
+    snprintf(QUERY, sizeof QUERY, "json.htm?type=command&param=getdevices&filter=light&used=true&order=Name%s",
+             dz_hidden_q());
     char host[80], port[8];
     parse_host(host, sizeof host, port, sizeof port);
     static char body[64 * 1024];
@@ -574,6 +591,7 @@ static int dz_collect(const char * body, dz_item_t * out, int * n, int max, int 
         dz_item_t * it = &out[*n];
         it->idx = id;
         if (!mj_str(p, "Name", it->name, sizeof it->name)) it->name[0] = 0;
+        dz_unhide_name(it->name);
         if (!mj_str(p, "Type", it->type, sizeof it->type)) it->type[0] = 0;
         if (!mj_str(p, "Data", it->data, sizeof it->data)) it->data[0] = 0;
         if (it->name[0]) (*n)++;
@@ -601,7 +619,8 @@ int domoticz_list_all(dz_item_t * out, int max) {
     int n = 0, seen = 0, answered = 0, complete = 1;
     for (size_t f = 0; f < sizeof FILTERS / sizeof FILTERS[0] && n < max; f++) {
         char q[120];
-        snprintf(q, sizeof q, "json.htm?type=command&param=getdevices&filter=%s&used=true&order=Name", FILTERS[f]);
+        snprintf(q, sizeof q, "json.htm?type=command&param=getdevices&filter=%s&used=true&order=Name%s",
+                 FILTERS[f], dz_hidden_q());
         if (dz_get(q, body, cap) != 0) { complete = 0; continue; }
         answered++;
         int ok = dz_collect(body, out, &n, max, &seen);
@@ -716,6 +735,7 @@ static void * dz_thread(void * arg) {
         enum { DZ_REFRESH_GAP = 5 };
         int pending = 0;
         for (;;) {
+            if (g_dz_refresh_req) { g_dz_refresh_req = 0; pending = 1; }   /* a setting changed */
             if (pending && time(NULL) - last_fetch >= DZ_REFRESH_GAP) {
                 if (http_getdevices() == 0) domoticz_state.connected = 1;
                 dz_poll_tiles(0);

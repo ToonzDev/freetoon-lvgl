@@ -491,6 +491,10 @@ typedef struct {
      * only when rain is expected within 2 hours. */
     int  radar_tile_mode;
     int  radar_dim_mode;
+    /* Domoticz: also list hidden devices (a name starting with '$', hidden
+     * in Domoticz's own lists but used on a room plan), shown without the
+     * '$'. 0/1, default 0. */
+    int  domoticz_show_hidden;
 } settings_t;
 
 #define FORECAST_AUTO   0
