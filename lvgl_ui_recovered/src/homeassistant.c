@@ -956,18 +956,25 @@ static int fetch_doorbell_snapshot(void) {
     if (settings.doorbell_stream_url[0]) {
         char snap_url[350];
         snprintf(snap_url, sizeof(snap_url), "%s", settings.doorbell_stream_url);
-        char * h = strstr(snap_url, "/stream.html?src=");
-        if (h) {
+        /* go2rtc: its player page (stream.html) and its MJPEG stream
+         * (api/stream.mjpeg, which stays empty when go2rtc cannot transcode
+         * the camera's H.264) both have a single-frame form, api/frame.jpeg */
+        static const char * const G2R[] = { "/stream.html?src=", "/api/stream.mjpeg?src=" };
+        for (size_t k = 0; k < sizeof G2R / sizeof G2R[0]; k++) {
+            char * h = strstr(snap_url, G2R[k]);
+            if (!h) continue;
             char rest[128];
-            snprintf(rest, sizeof(rest), "%s", h + 17);
+            snprintf(rest, sizeof(rest), "%s", h + strlen(G2R[k]));
             snprintf(h, sizeof(snap_url) - (h - snap_url), "/api/frame.jpeg?src=%s", rest);
+            break;
         }
         if (strstr(snap_url, "frame.jpeg") || strstr(snap_url, ".jpg") || strstr(snap_url, ".jpeg")) {
             char cmd[1024], tmp[160], qurl[720];
             snprintf(tmp, sizeof(tmp), "%s.tmp", DOORBELL_SNAP_PATH);
             if (!sh_is_http_url(snap_url) || !sh_quote(qurl, sizeof qurl, snap_url)) return -1;
+            /* 8 s: go2rtc starts a transcoder per frame request (~2 s seen) */
             snprintf(cmd, sizeof(cmd),
-                "/usr/bin/curl -s --max-time 4 --connect-timeout 2 -o '%s' %s 2>/dev/null",
+                "/usr/bin/curl -s --max-time 8 --connect-timeout 2 -o '%s' %s 2>/dev/null",
                 tmp, qurl);
             int rc = system(cmd);
             if (rc == 0) {
@@ -976,8 +983,12 @@ static int fetch_doorbell_snapshot(void) {
                     rename(tmp, DOORBELL_SNAP_PATH);
                     return 0;
                 }
-                unlink(tmp);
             }
+            unlink(tmp);
+            /* No fall-back to HA's camera snapshot here: for a camera that
+             * streams on request (Eufy) that is the picture of the last
+             * ring, which replaced the live frames after one slow request. */
+            return -1;
         }
     }
     if (!g_token[0] || !ha_id_safe(settings.doorbell_camera)) return -1;
@@ -1006,14 +1017,14 @@ static int fetch_doorbell_snapshot(void) {
  * the UI redraws it. Server-transcoded MJPEG (e.g. a Frigate/go2rtc resized
  * stream) keeps the Toon's job to cheap JPEG decode. Runs in the poll thread;
  * returns when doorbell_live clears or the stream drops. */
-static void stream_doorbell_mjpeg(void) {
+static int stream_doorbell_mjpeg(void) {   /* frames written */
     char cmd[1024], qurl[720];
     if (!sh_is_http_url(settings.doorbell_stream_url) ||
-        !sh_quote(qurl, sizeof qurl, settings.doorbell_stream_url)) return;
+        !sh_quote(qurl, sizeof qurl, settings.doorbell_stream_url)) return 0;
     snprintf(cmd, sizeof(cmd),
         "/usr/bin/curl -s --max-time 120 %s 2>/dev/null", qurl);
     FILE * p = popen(cmd, "r");
-    if (!p) return;
+    if (!p) return 0;
 
     /* Accumulate bytes, split on JPEG SOI(FFD8FF)/EOI(FFD9). We don't parse the
      * MIME boundary — scanning for JPEG markers is simpler and boundary-agnostic.
@@ -1025,9 +1036,9 @@ static void stream_doorbell_mjpeg(void) {
     #define DB_MJPEG_MAX (2 * 1024 * 1024)
     static unsigned char * buf = NULL;
     static size_t cap = 0;
-    if (!buf) { cap = 512 * 1024; buf = malloc(cap); if (!buf) { cap = 0; pclose(p); return; } }
+    if (!buf) { cap = 512 * 1024; buf = malloc(cap); if (!buf) { cap = 0; pclose(p); return 0; } }
     size_t len = 0, eoi_from = 2;          /* EOI search resumes here (big frames) */
-    int have_soi = 0, logged = 0;
+    int have_soi = 0, logged = 0, frames = 0;
     char tmp[160];
     snprintf(tmp, sizeof(tmp), "%s.tmp", DOORBELL_SNAP_PATH);
     int fd = fileno(p);
@@ -1075,6 +1086,7 @@ static void stream_doorbell_mjpeg(void) {
                 fclose(fo);
                 rename(tmp, DOORBELL_SNAP_PATH);
                 ha_state.doorbell_frame++;
+                frames++;
             }
             memmove(buf, buf + framelen, len - framelen);
             len -= framelen;
@@ -1083,6 +1095,7 @@ static void stream_doorbell_mjpeg(void) {
         }
     }
     pclose(p);
+    return frames;
 }
 
 /* Watch the doorbell trigger entity. On an off->on transition, fetch a camera
@@ -1440,22 +1453,35 @@ static void dispatch_event(const char * msg) {
  * stream: when the overlay is up, stream MJPEG or re-fetch the still ~1x/s. */
 static void * doorbell_thread(void * arg) {
     (void)arg;
+    int was_live = 0, mjpeg_dead = 0;
     while (1) {
         if (ha_state.doorbell_live) {
+            if (!was_live) { was_live = 1; mjpeg_dead = 0; }   /* the overlay just opened */
             int streamed = 0;
-            if (settings.doorbell_stream_url[0] &&
+            if (!mjpeg_dead && settings.doorbell_stream_url[0] &&
                 (strstr(settings.doorbell_stream_url, "stream.mjpeg") ||
                  strstr(settings.doorbell_stream_url, ".mjpeg"))) {
-                stream_doorbell_mjpeg();
-                streamed = 1;
+                if (stream_doorbell_mjpeg() > 0) {
+                    streamed = 1;
+                } else {
+                    /* no frame at all (go2rtc gives an empty MJPEG stream when
+                     * it cannot transcode the camera's H.264): frames one by
+                     * one for the rest of this overlay (fetch_doorbell_snapshot
+                     * turns go2rtc's stream.mjpeg into frame.jpeg) */
+                    mjpeg_dead = 1;
+                    fprintf(stderr, "[doorbell] MJPEG stream gave no frame - single frames instead\n");
+                }
             }
             if (!streamed) {
                 if (fetch_doorbell_snapshot() == 0) {
                     ha_state.doorbell_frame++;
+                    usleep(200 * 1000);        /* a frame request itself takes ~2 s (go2rtc) */
+                } else {
+                    usleep(800 * 1000);
                 }
-                usleep(800 * 1000);
             }
         } else {
+            was_live = 0;
             usleep(100 * 1000);
         }
     }
