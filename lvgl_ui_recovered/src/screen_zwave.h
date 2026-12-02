@@ -30,6 +30,9 @@ int  zwave_set_switch_uuid(const char * uuid, int on);   /* 1 = found */
 void zwave_poll(void);
 int  zwave_is_switch_device(const char * type, const char * name, const char * cc, int node_id);
 int  zwave_get_custom_name(const char * uuid, int node_id, char * out, size_t outsz);
+/* The name to show for a device: FreeToon's name, else the stock one, else
+ * hdrv_zwave's (name, or type). Cached; UI thread only. Returns `out`. */
+const char * zwave_label(const zwave_dev_t * d, char * out, size_t outsz);
 
 /* Slave-side setter — replace the screen's internal device list with the
  * master's. Idempotent; the next refresh of the Z-Wave admin screen on the

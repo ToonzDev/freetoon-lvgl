@@ -217,7 +217,7 @@ int tl_status(const tl_src_t * s, char * name, size_t n, int * on) {
         zwave_dev_t d;
         if (s->zw_i >= 0 && zw_get(s->zw_i, &d)) {
             known = 1; o = (d.state == 1);
-            snprintf(name, n, "%s", d.name[0] ? d.name : d.type);
+            zwave_label(&d, name, n);          /* FreeToon's name (also after a restart) */
         } else snprintf(name, n, "Z-Wave");
     } else if (s->kind == TL_HY) {
         snprintf(name, n, "Homey");
@@ -389,7 +389,8 @@ void tl_enumerate(tl_enum_cb cb, void * ctx) {
         zwave_dev_t d;
         for (int i = 0; zwave_get_switch(i, &d); i++) {
             snprintf(ref, sizeof ref, "zw:%s", d.uuid);
-            cb(ctx, "Z-Wave", ref, d.name[0] ? d.name : d.type, 1, 0);
+            char lb[64];
+            cb(ctx, "Z-Wave", ref, zwave_label(&d, lb, sizeof lb), 1, 0);
         }
     }
 }

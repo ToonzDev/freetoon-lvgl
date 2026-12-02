@@ -2335,7 +2335,8 @@ static void update_tile_smartplug(void) {
     if (!tile_smartplug) return;
     zwave_dev_t d;
     if (zwave_get_switch(0, &d)) {
-        if (lbl_lt_sp_name) ui_label_set_text(lbl_lt_sp_name, d.name[0] ? d.name : d.type);
+        char lb[64];
+        if (lbl_lt_sp_name) ui_label_set_text(lbl_lt_sp_name, zwave_label(&d, lb, sizeof lb));
         int on = (d.state == 1);
         if (lbl_lt_sp_toggle) ui_label_set_text(lbl_lt_sp_toggle, on ? tr("AAN", "ON") : tr("UIT", "OFF"));
         if (btn_lt_sp_toggle) {

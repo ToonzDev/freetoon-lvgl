@@ -14,6 +14,7 @@
 #include "lvgl/lvgl.h"
 #include "display.h"
 #include "screens.h"
+#include "screen_zwave.h"
 #include "clock_studio.h"
 #include "flame_anim.h"
 #include "tile_flows.h"
@@ -482,7 +483,28 @@ static void mock_state(void) {
     if (getenv("SIM_OT")) { toon_state.burner_on = 1; toon_state.modulation_level = 45.0f; }   /* OT boiler firing */
     if (getenv("SIM_MOD")) toon_state.modulation_level = (float)atof(getenv("SIM_MOD"));   /* e.g. SIM_OT=1 SIM_MOD=0 */
     if (getenv("SIM_NO_TEMP")) toon_state.indoor_temp = 0;   /* no room temperature yet ("--.-°C") */
-    if (getenv("SIM_DHW")) toon_state.dhw_on = 1;   /* hot water being drawn (faucet + red drop on dim) */
+    if (getenv("SIM_DHW")) toon_state.dhw_on = 1;
+    /* SIM_ZWAVE="uuid:name:node,uuid:name:node": Z-Wave switches (on), as
+     * hdrv_zwave lists them; a rename lives in toonui_zwave_names.cfg */
+    if (getenv("SIM_ZWAVE")) {
+        zwave_dev_t zd[ZWAVE_DEV_MAX];
+        int nz = 0;
+        char buf[512];
+        snprintf(buf, sizeof buf, "%s", getenv("SIM_ZWAVE"));
+        for (char * sv = NULL, * tok = strtok_r(buf, ",", &sv); tok && nz < ZWAVE_DEV_MAX; tok = strtok_r(NULL, ",", &sv)) {
+            char * c1 = strchr(tok, ':'); if (!c1) continue; *c1++ = 0;
+            char * c2 = strchr(c1, ':');  if (c2) *c2++ = 0;
+            memset(&zd[nz], 0, sizeof zd[nz]);
+            snprintf(zd[nz].uuid, sizeof zd[nz].uuid, "%s", tok);
+            snprintf(zd[nz].name, sizeof zd[nz].name, "%s", c1);
+            snprintf(zd[nz].type, sizeof zd[nz].type, "NAS_WR01Z");
+            zd[nz].node_id = c2 ? atoi(c2) : nz + 2;
+            zd[nz].is_switch = 1;
+            zd[nz].state = 1;
+            nz++;
+        }
+        zwave_set_devices_from_remote(nz, zd);
+    }   /* hot water being drawn (faucet + red drop on dim) */
     toon_state.program_state = 1;   /* scheme mode = PROG_BASE (weekly schedule) */
     toon_state.active_state  = 1;   /* live comfort preset = Home */
     /* Sim-only: SIM_MANUAL=1 emulates manual hold — happ reports programState=0

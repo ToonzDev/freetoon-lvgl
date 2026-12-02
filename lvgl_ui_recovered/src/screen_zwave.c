@@ -270,8 +270,10 @@ int zwave_get_custom_name(const char * uuid, int node_id, char * out, size_t out
     return 0;
 }
 
+static void zwave_label_forget(void);
 static void zwave_set_custom_name(const char * uuid, const char * name) {
     if (!uuid || !uuid[0]) return;
+    zwave_label_forget();                     /* the shown names follow at once */
     char path[256], tmppath[280];
     const char * dir = zwave_names_dir();
     snprintf(path, sizeof path, "%s/toonui_zwave_names.cfg", dir);
@@ -321,6 +323,48 @@ static void zwave_set_custom_name(const char * uuid, const char * name) {
     }
     fclose(out);
     rename(tmppath, path);
+}
+
+/* ---- the name to show (UI thread) ----------------------------------------
+ * FreeToon's own name (toonui_zwave_names.cfg), else the stock one
+ * (config_happ_smartplug.xml), else what hdrv_zwave reports. hdrv_zwave does
+ * not know FreeToon's names, so after a restart its device list has the old
+ * name again: everything that shows a device name goes through here.
+ * zwave_get_custom_name() reads one or two files, and the home tiles ask
+ * every second, so the answer is cached per device; a rename here empties
+ * the cache, and so does a 5-minute timeout (a stock-side change). */
+#define ZL_CACHE 32
+static struct { char uuid[64]; char name[64]; } zl_cache[ZL_CACHE];
+static int    zl_n;
+static time_t zl_time;
+
+static void zwave_label_forget(void) { zl_n = 0; }
+
+const char * zwave_label(const zwave_dev_t * d, char * out, size_t outsz) {
+    if (!out || outsz == 0) return "";
+    out[0] = 0;
+    if (!d) return out;
+    time_t now = time(NULL);
+    if (now - zl_time > 300 || now < zl_time) { zl_n = 0; zl_time = now; }
+    const char * custom = NULL;
+    if (d->uuid[0]) {
+        for (int i = 0; i < zl_n; i++)
+            if (!strcmp(zl_cache[i].uuid, d->uuid)) { custom = zl_cache[i].name; break; }
+        if (!custom) {
+            char nm[64];
+            if (!zwave_get_custom_name(d->uuid, d->node_id, nm, sizeof nm)) nm[0] = 0;
+            if (zl_n < ZL_CACHE) {
+                snprintf(zl_cache[zl_n].uuid, sizeof zl_cache[zl_n].uuid, "%s", d->uuid);
+                snprintf(zl_cache[zl_n].name, sizeof zl_cache[zl_n].name, "%s", nm);
+                custom = zl_cache[zl_n++].name;
+            } else {
+                snprintf(out, outsz, "%s", nm[0] ? nm : d->name[0] ? d->name : d->type);
+                return out;
+            }
+        }
+    }
+    snprintf(out, outsz, "%s", custom && custom[0] ? custom : d->name[0] ? d->name : d->type);
+    return out;
 }
 
 static int g_rows_built = 0;
@@ -627,7 +671,8 @@ static void on_switch_toggled(lv_event_t * e) {
     d->state = want;
     g_switch_settle_until = time(NULL) + 5;
     boxtalk_zwave_basic_set(d->uuid, d->node_id, want);
-    snprintf(g_status, sizeof g_status, "%s -> %s", d->name[0] ? d->name : d->type, want ? tr("aan", "on") : tr("uit", "off"));
+    char lb[64];
+    snprintf(g_status, sizeof g_status, "%s -> %s", zwave_label(d, lb, sizeof lb), want ? tr("aan", "on") : tr("uit", "off"));
     if (lbl_status) lv_label_set_text(lbl_status, g_status);
     g_poll_ticks = 4;   /* pause polling to let mesh settle */
 }
@@ -713,7 +758,8 @@ static void on_row_rename(lv_event_t * e) {
 
     g_rename_ta = lv_textarea_create(card);
     lv_textarea_set_one_line(g_rename_ta, true);
-    lv_textarea_set_text(g_rename_ta, d->name[0] ? d->name : d->type);
+    char lb[64];
+    lv_textarea_set_text(g_rename_ta, zwave_label(d, lb, sizeof lb));
     lv_obj_set_size(g_rename_ta, SX(608), SY(46));
     lv_obj_align(g_rename_ta, LV_ALIGN_TOP_MID, 0, SY(38));
     lv_obj_set_style_text_font(g_rename_ta, SF(20), 0);
@@ -904,7 +950,8 @@ static void build_rows(void) {
         lv_obj_t * nm = lv_label_create(row);
         lv_obj_set_style_text_font(nm, SF(22), 0);
         lv_obj_set_style_text_color(nm, lv_color_hex(COL_TEXT_HI), 0);
-        lv_label_set_text(nm, d->name[0] ? d->name : d->type);
+        char lb[64];
+        lv_label_set_text(nm, zwave_label(d, lb, sizeof lb));
         lv_obj_align(nm, LV_ALIGN_TOP_LEFT, SX(4), 0);
 
         lv_obj_t * sub = lv_label_create(row);

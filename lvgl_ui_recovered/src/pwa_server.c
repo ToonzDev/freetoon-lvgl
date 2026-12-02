@@ -495,7 +495,11 @@ static int render_state_json(char * body, size_t sz) {
             if (!zwave_dev_at(i, &z)) break;
             char uuid[48], name[80], type[60];
             json_strcpy(uuid, z.uuid, sizeof uuid);
-            json_strcpy(name, z.name, sizeof name);
+            {   /* FreeToon's name for it (hdrv_zwave does not know it); HTTP
+                 * thread: the uncached lookup, not zwave_label() */
+                char cn[64];
+                json_strcpy(name, zwave_get_custom_name(z.uuid, z.node_id, cn, sizeof cn) && cn[0] ? cn : z.name, sizeof name);
+            }
             json_strcpy(type, z.type, sizeof type);
             if (i && p < end) *p++ = ',';
             if (p < end) p += snprintf(p, end-p,
