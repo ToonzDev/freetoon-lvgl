@@ -206,10 +206,9 @@ void client_link_apply_state(const char * j) {
     /* The doorbell fields are this Toon's own UI state: doorbell_live says
      * "my overlay is open, keep fetching frames" and doorbell_seq opens the
      * overlay. Taking the master's values over would stop the live frames
-     * within seconds (the master's overlay is closed) and reopen or close the
-     * overlay. A ring on the master still opens ours: when the master's
-     * doorbell_seq moves, ours moves one step. */
-    static int master_seq = -1;
+     * within seconds (the master's overlay is closed), and the overlay would
+     * open whenever the master's counter differs from ours. A client rings
+     * through its own Home Assistant settings, like any Toon. */
     int own_seq = ha_state.doorbell_seq, own_live = ha_state.doorbell_live;
 
     /* ---- scalars: expand state_fields.def with macros that parse JSON ---- */
@@ -223,12 +222,8 @@ void client_link_apply_state(const char * j) {
     #undef STATE_INT
     #undef STATE_STR
 
-    {
-        int m = ha_state.doorbell_seq;
-        ha_state.doorbell_live = own_live;
-        ha_state.doorbell_seq  = own_seq + (master_seq >= 0 && m != master_seq);
-        master_seq = m;
-    }
+    ha_state.doorbell_live = own_live;
+    ha_state.doorbell_seq  = own_seq;
 
     /* ---- today's electricity / gas as the master shows them (day_kwh,
      * day_gas; a master from before 1.0.29 does not send them). On a client,
