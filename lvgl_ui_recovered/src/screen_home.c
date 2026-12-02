@@ -5796,13 +5796,15 @@ lv_obj_t * screen_home_create(void) {
             tile_t rd_t;
             make_tile(scr_root, 0, 0, 200, 200, LT_RADAR, "Radar", 0x3a77aa, open_forecast, &rd_t);
             tile_radar = rd_t.tile;
+            /* no title: the map says what it is, and gets the whole tile
+             * (as the dim block) */
+            if (rd_t.title) ui_obj_add_flag(rd_t.title, LV_OBJ_FLAG_HIDDEN);
             lv_obj_update_layout(tile_radar);
             int cw = lv_obj_get_content_width(tile_radar);
             int ch = lv_obj_get_content_height(tile_radar);
-            int top = 14 + lv_font_get_line_height(SF(18)) + 6;    /* under the title */
-            lv_obj_t * rv = radar_view_create(tile_radar, cw, ch - top, 8, COL_TILE_BG,
+            lv_obj_t * rv = radar_view_create(tile_radar, cw, ch, 8, COL_TILE_BG,
                                               &settings.radar_tile_mode, 0);
-            if (rv) lv_obj_align(rv, LV_ALIGN_TOP_LEFT, 0, top);
+            if (rv) lv_obj_align(rv, LV_ALIGN_TOP_LEFT, 0, 0);
         }
 
         /* "Weer nu" tile: outside temperature + icon, like the dim screen */
