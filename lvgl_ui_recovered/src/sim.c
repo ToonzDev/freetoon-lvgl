@@ -553,7 +553,7 @@ static void mock_state(void) {
             r.points_3h[i].mm = r.points_3h[i].value / 20.0f;
             snprintf(r.points_3h[i].time_str, sizeof r.points_3h[i].time_str, "%02d:%02d", 16 + (i * 5) / 60, (i * 5) % 60);
         }
-        snprintf(r.summary_3h, sizeof r.summary_3h, "Bui rond 17:00");
+        snprintf(r.summary_3h, sizeof r.summary_3h, "%s", getenv("SIM_RAIN_TEXT") ? getenv("SIM_RAIN_TEXT") : "Bui rond 17:00");   /* SIM_RAIN_TEXT: own sentence */
         r.has_rain_3h = 1;
         r.is_valid = 1;
         r.last_updated = time(NULL);

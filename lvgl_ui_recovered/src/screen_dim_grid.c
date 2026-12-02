@@ -74,6 +74,33 @@ static lv_obj_t * dim_rain_box = NULL;
 static lv_obj_t * dim_rain_hdr = NULL;
 static lv_obj_t * dim_rain_lbl_title = NULL;
 static lv_obj_t * dim_rain_lbl_status = NULL;
+static lv_obj_t * dim_rain_icon = NULL;
+static int        dim_rain_hdr_w = 0;        /* the block width, for the header */
+static int        dim_rain_wide = -1;        /* 1: title hidden, the text uses the row */
+
+/* The rain sentence ("Regen om 20:40, ...") next to the "Neerslag" title
+ * when it fits there; when it does not, the title steps aside and the
+ * sentence takes the whole row after the drop (it was cut off with "...").
+ * The layout only changes when that choice flips. */
+static void dim_rain_header_fit(const char * s) {
+    if (!dim_rain_lbl_title || !dim_rain_lbl_status || !dim_rain_icon) return;
+    int beside = dim_rain_hdr_w - 140;               /* room next to the title */
+    lv_point_t sz;
+    lv_txt_get_size(&sz, s, lv_obj_get_style_text_font(dim_rain_lbl_status, LV_PART_MAIN),
+                    0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int wide = sz.x > beside;
+    if (wide == dim_rain_wide) return;
+    dim_rain_wide = wide;
+    if (wide) {
+        ui_obj_add_flag(dim_rain_lbl_title, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_width(dim_rain_lbl_status, dim_rain_hdr_w - 30);   /* icon + margins */
+        lv_obj_align_to(dim_rain_lbl_status, dim_rain_icon, LV_ALIGN_OUT_RIGHT_MID, 4, 0);
+    } else {
+        ui_obj_clear_flag(dim_rain_lbl_title, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_width(dim_rain_lbl_status, beside);
+        lv_obj_align(dim_rain_lbl_status, LV_ALIGN_RIGHT_MID, -2, 0);
+    }
+}
 static lv_obj_t * dim_rain_lbl_empty = NULL;
 static lv_obj_t * dim_thresh_lbl[3] = {0};
 static lv_obj_t * dim_rain_chart = NULL;
@@ -1188,7 +1215,9 @@ static void refresh_cb(lv_timer_t * t) {
         buienradar_rain_snapshot_t rsnap;
         buienradar_rain_get_snapshot(&rsnap);
         if (dim_rain_lbl_status) {
-            ui_label_set_text(dim_rain_lbl_status, rsnap.summary_3h[0] ? rsnap.summary_3h : "");
+            const char * s = rsnap.summary_3h[0] ? rsnap.summary_3h : "";
+            ui_label_set_text(dim_rain_lbl_status, s);
+            dim_rain_header_fit(s);
         }
         int has_rain = rsnap.has_rain_3h;
         if (rsnap.is_valid && !has_rain) {
@@ -1837,6 +1866,9 @@ lv_obj_t * screen_dim_grid_create(void) {
          * next to the status text: the drop icon says it already. */
         int show_title = rbw > 200;    /* Toon 2 2-cell block is 170 px: no room */
         dim_rain_lbl_title = NULL;
+        dim_rain_icon = r_icon;
+        dim_rain_hdr_w = rbw;
+        dim_rain_wide = -1;            /* dim_rain_header_fit decides on the first text */
         if (show_title) {
             dim_rain_lbl_title = lv_label_create(rhdr);
             ui_obj_set_style_text_color(dim_rain_lbl_title, lv_color_hex(0xffffff), 0);
