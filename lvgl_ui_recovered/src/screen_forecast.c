@@ -702,6 +702,8 @@ static void on_back(lv_event_t * e) {
     ui_pop();
 }
 
+static void fc_fill(void);
+
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (!scr_root) return;
@@ -717,15 +719,22 @@ static void refresh_cb(lv_timer_t * t) {
     if (fc_view_mode != 0) {
         update_forecast_view_mode();
     }
+    /* (Re)load when a new radar GIF has arrived — only while the radar view is showing. */
+    if (radar_img && fc_view_mode == 0 && radar_file_new()) radar_ensure();
+    fc_fill();
+}
+
+/* The report text and the forecast strip from the weather snapshot. Also
+ * called while the screen is being built (it is not the active screen yet,
+ * so refresh_cb does nothing then): the screen opens with what the home
+ * screen just showed instead of "--" until the first refresh, 5 s later. */
+static void fc_fill(void) {
     weather_state_t wx;
     weather_get_snapshot(&wx);
     /* only when the text changed: re-setting the long report re-wraps it
      * every refresh, which the Toon 1 notices */
     if (strcmp(lv_label_get_text(lbl_title), wx.weatherreport_title)) lv_label_set_text(lbl_title, wx.weatherreport_title);
     if (strcmp(lv_label_get_text(lbl_body),  wx.weatherreport_text))  lv_label_set_text(lbl_body,  wx.weatherreport_text);
-
-    /* (Re)load when a new radar GIF has arrived — only while the radar view is showing. */
-    if (radar_img && fc_view_mode == 0 && radar_file_new()) radar_ensure();
 
     int show_hourly = settings.forecast_mode != FORECAST_DAILY
                       && wx.hour_count > 0;
@@ -1118,7 +1127,7 @@ lv_obj_t * screen_forecast_create(void) {
     }
 
     lv_obj_move_foreground(close_btn);
-    refresh_cb(NULL);
+    fc_fill();                  /* at once, with the data the home screen has */
     if (!refresh_timer) refresh_timer = lv_timer_create(refresh_cb, 5000, NULL);
     return scr_root;
 }
