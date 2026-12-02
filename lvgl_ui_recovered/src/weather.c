@@ -15,6 +15,7 @@
 #include "http.h"
 #include "settings.h"
 #include "i18n.h"
+#include "display.h"   /* RADAR_PX */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -704,19 +705,24 @@ static int parse_buienradar_extras(const char * body) {
 
 /* Fetches the radar GIF to disk via curl. We don't write our own libcurl
    binding — popen out, redirect to file, atomic rename. The forecast
-   screen reads /tmp/toonui_radar.gif via LVGL's stdio FS driver + lv_gif. */
+   screen reads /tmp/toonui_radar.gif and converts its frames once.
+
+   Buienradar's animation API, rendered at exactly the size the rain screen
+   shows it (RADAR_PX square: 338 on a Toon 1, 428 on a Toon 2), so the frames
+   need no scaling. history=1&forecast=15: 16 frames, 10 minutes apart, from
+   just before now to ~2.5 hours ahead (RADAR_MAX_FRAMES in screen_forecast.c
+   is 16). ~410 KB (Toon 1) / ~570 KB (Toon 2). The URL is built here from
+   numbers only, so it needs no quoting. */
+#define RADAR_URL_FMT "https://image.buienradar.nl/2.0/image/animation/RadarMapRainNL" \
+    "?height=%d&width=%d&renderBackground=True&renderBranding=False&renderText=True" \
+    "&history=1&forecast=15"
 static int fetch_radar_image(void) {
-    if (!weather_state.radar_url[0]) return -1;
-    /* The URL comes from Buienradar's JSON (fetched without certificate
-       checks), and js_str decodes \' — so it is NOT quote-safe. Require an
-       http(s) URL and shell-quote it. */
-    char cmd[1024], qurl[700];
-    if (!sh_is_http_url(weather_state.radar_url) ||
-        !sh_quote(qurl, sizeof qurl, weather_state.radar_url)) return -1;
+    char cmd[512], url[256];
+    snprintf(url, sizeof url, RADAR_URL_FMT, RADAR_PX, RADAR_PX);
     snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s -k -L --max-time 30 -A 'toonui/1.0' "   /* ~125 KB: ~9 s on a busy Toon 1 */
-        "-o /tmp/toonui_radar.gif.tmp %s && mv /tmp/toonui_radar.gif.tmp /tmp/toonui_radar.gif",
-        qurl);
+        "/usr/bin/curl -s -k -L --max-time 90 -A 'toonui/1.0' "   /* ~410 KB: allow a busy Toon 1 time */
+        "-o /tmp/toonui_radar.gif.tmp '%s' && mv /tmp/toonui_radar.gif.tmp /tmp/toonui_radar.gif",
+        url);
     int rc = system(cmd);
     return (rc == 0) ? 0 : -1;
 }

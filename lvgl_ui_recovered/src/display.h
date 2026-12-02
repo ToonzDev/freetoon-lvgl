@@ -29,6 +29,12 @@
   #define DISP_VER DESIGN_VER
 #endif
 
+/* The radar map on the rain screen (screen_forecast.c): a square box of
+ * RADAR_BOX_PX with a 1 px border, the picture inside it RADAR_PX square.
+ * weather.c fetches the radar at exactly RADAR_PX, so it is never scaled. */
+#define RADAR_BOX_PX ((DISP_VER < 600) ? 340 : 430)
+#define RADAR_PX     (RADAR_BOX_PX - 2)
+
 /* Map a design-space X/Y onto the active panel (identity on Toon 2). */
 #define SX(x)   ((lv_coord_t)(((int)(x) * DISP_HOR) / DESIGN_HOR))
 #define SY(y)   ((lv_coord_t)(((int)(y) * DISP_VER) / DESIGN_VER))
