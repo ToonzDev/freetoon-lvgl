@@ -79,6 +79,10 @@ static void cs_defaults(int which, cs_cfg_t * c) {
 }
 
 static const char * COL_KEYS[CS_COL_COUNT] = { "bg", "fg", "accent", "hour", "min", "sec" };
+/* Background "Tegel": the colour of the other home tiles (screen_home.c
+ * COL_TILE_BG), following light / dark mode. Stored as -2 (-1 = the theme). */
+#define CS_COL_TILE   (-2)
+#define CS_TILE_BG    (settings.home_light_mode ? 0xffffffu : 0x1a2a44u)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -114,7 +118,8 @@ void cs_load(void) {
         else {
             for (int i = 0; i < CS_COL_COUNT; i++)
                 if (!strcmp(k, COL_KEYS[i]))
-                    c->col[i] = (iv < 0) ? -1 : (int)(iv & 0xffffff);
+                    c->col[i] = (iv == CS_COL_TILE && i == CS_COL_BG) ? CS_COL_TILE
+                              : (iv < 0) ? -1 : (int)(iv & 0xffffff);
         }
     }
     fclose(f);
@@ -134,7 +139,8 @@ void cs_save(void) {
                 p, c->face, p, c->theme, p, c->seconds, p, c->date, p, c->h12,
                 p, c->scale, p, c->radius, p, c->title);
         for (int i = 0; i < CS_COL_COUNT; i++) {
-            if (c->col[i] < 0) fprintf(f, "%s.%s=-1\n", p, COL_KEYS[i]);
+            if (c->col[i] < 0) fprintf(f, "%s.%s=%d\n", p, COL_KEYS[i],
+                                       c->col[i] == CS_COL_TILE ? CS_COL_TILE : -1);
             else               fprintf(f, "%s.%s=0x%06x\n", p, COL_KEYS[i], c->col[i]);
         }
     }
@@ -179,7 +185,13 @@ static lv_timer_t * g_tick = NULL;
 
 static lv_color_t cfg_color(const cs_cfg_t * c, int slot, int transparent) {
     if (c->col[slot] >= 0) return lv_color_hex((uint32_t)c->col[slot]);
+    if (c->col[slot] == CS_COL_TILE) return lv_color_hex(CS_TILE_BG);
     uint32_t v = THEMES[c->theme][slot];
+    /* On the white tile of light mode the theme's light ink would vanish:
+     * dark ink there, as the white theme has. */
+    if (c->col[CS_COL_BG] == CS_COL_TILE && settings.home_light_mode &&
+        (slot == CS_COL_FG || slot == CS_COL_HOUR || slot == CS_COL_MIN))
+        v = THEMES[CS_THEME_WHITE][slot];
     /* The white theme has dark ink; on the black dim screen (no own
      * background) that would be invisible — use light ink there. */
     if (transparent && c->theme == CS_THEME_WHITE &&
@@ -1161,7 +1173,7 @@ static void on_m_slider(lv_event_t * e) {
 static void on_m_color(lv_event_t * e) {
     intptr_t ud = (intptr_t)lv_event_get_user_data(e);
     int slot = (int)(ud >> 8), idx = (int)(ud & 0xff);
-    g_cs_cfg[m_which].col[slot] = (idx == 0xff) ? -1 : (int)SWATCHES[idx];
+    g_cs_cfg[m_which].col[slot] = (idx == 0xff) ? -1 : (idx == 0xfe) ? CS_COL_TILE : (int)SWATCHES[idx];
     m_changed();
     m_build_list_async();
 }
@@ -1238,12 +1250,27 @@ static void m_color_row(const char * title, int slot) {
     lv_obj_set_style_radius(th, 8, 0);
     lv_obj_set_style_bg_color(th, lv_color_hex(0x223344), 0);
     lv_obj_set_style_border_color(th, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_border_width(th, c->col[slot] < 0 ? 3 : 0, 0);
+    lv_obj_set_style_border_width(th, c->col[slot] == -1 ? 3 : 0, 0);
     lv_obj_add_event_cb(th, on_m_color, LV_EVENT_CLICKED, (void *)(intptr_t)((slot << 8) | 0xff));
     lv_obj_t * tl = lv_label_create(th);
     lv_label_set_text(tl, tr("Thema", "Theme"));
     lv_obj_set_style_text_font(tl, SF(14), 0);
     lv_obj_center(tl);
+    if (slot == CS_COL_BG && m_which == CS_HOME) {      /* "Tegel": as the other tiles */
+        lv_obj_t * tb = lv_btn_create(r);
+        lv_obj_set_size(tb, SX(76), sz);
+        lv_obj_set_style_radius(tb, 8, 0);
+        lv_obj_set_style_bg_color(tb, lv_color_hex(CS_TILE_BG), 0);
+        lv_obj_set_style_shadow_width(tb, 0, 0);
+        lv_obj_set_style_border_color(tb, lv_color_hex(0x4aa3ff), 0);
+        lv_obj_set_style_border_width(tb, c->col[slot] == CS_COL_TILE ? 3 : 1, 0);
+        lv_obj_add_event_cb(tb, on_m_color, LV_EVENT_CLICKED, (void *)(intptr_t)((slot << 8) | 0xfe));
+        lv_obj_t * tbl = lv_label_create(tb);
+        lv_label_set_text(tbl, tr("Tegel", "Tile"));
+        lv_obj_set_style_text_font(tbl, SF(14), 0);
+        lv_obj_set_style_text_color(tbl, lv_color_hex(settings.home_light_mode ? 0x1c2430 : 0xe6eef7), 0);
+        lv_obj_center(tbl);
+    }
     for (int i = 0; i < N_SWATCH; i++) {
         lv_obj_t * b = lv_btn_create(r);
         lv_obj_set_size(b, sz, sz);
