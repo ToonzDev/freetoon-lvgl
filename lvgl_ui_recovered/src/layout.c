@@ -435,6 +435,7 @@ void layout_type_min(int type, int * min_w, int * min_h) {
         case LT_WIFIQR:       w = 2; h = 2; break;
         case LT_WEATHER_NOW:  w = 2; h = 2; break;
         case LT_RADAR:        w = 2; h = 2; break;
+        case LT_CAMERA:       w = 2; h = 1; break;
         default:              w = 0; h = 0; break;
     }
     if (min_w) *min_w = w;
@@ -466,6 +467,7 @@ const char * layout_type_name(int type) {
         case LT_WIFIQR:      return "WiFi QR";
         case LT_WEATHER_NOW: return "Weer nu";
         case LT_RADAR:       return "Radar";
+        case LT_CAMERA:      return "Camera";
         default:             return "?";
     }
 }

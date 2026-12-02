@@ -159,6 +159,7 @@ static lv_obj_t * tile_clockstudio = NULL;
 static lv_obj_t * tile_hflows = NULL;
 static lv_obj_t * tile_wifiqr = NULL;        /* WiFi QR (LT_WIFIQR, tile_wifiqr.c) */
 static lv_obj_t * tile_radar = NULL;         /* Radar (LT_RADAR, radar_view.c) */
+static lv_obj_t * tile_camera = NULL;        /* Camera (LT_CAMERA): ha_doorbell_open() */
 static lv_obj_t * tile_tdial = NULL;         /* round thermostat (LT_THERMO_DIAL, tile_dial.c) */        /* Homey flows (LT_HOMEY_FLOWS, tile_flows.c) */   /* Klok Studio (LT_CLOCKSTUDIO, #55) */
 static void on_clockstudio_click(lv_event_t * e) { (void)e; cs_open_fullscreen(); }
 static lv_obj_t * lbl_cl_hum = NULL;       /* big "45%" */
@@ -1050,6 +1051,10 @@ static void open_stats(lv_event_t * e) {
     (void)e;
     if (check_slot_integration_open(0)) return;
     ui_push(screen_stats_create());
+}
+static void open_camera(lv_event_t * e) {
+    (void)e;
+    ha_doorbell_open();               /* start the stream, then the doorbell overlay */
 }
 static void open_forecast(lv_event_t * e) {
     (void)e;
@@ -3981,6 +3986,13 @@ static void home_show_page(int n) {
             else ui_obj_add_flag(tile_radar, LV_OBJ_FLAG_HIDDEN);
         }
     }
+    if (tile_camera) {
+        const layout_tile_t * Lc = settings.custom_layout_enabled ? layout_find(LT_CAMERA) : NULL;
+        if (Lc && Lc->page == 0) {
+            if (n == 0 && Lc->visible) ui_obj_clear_flag(tile_camera, LV_OBJ_FLAG_HIDDEN);
+            else ui_obj_add_flag(tile_camera, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
     if (tile_hflows) {
         const layout_tile_t * Lf = settings.custom_layout_enabled ? layout_find(LT_HOMEY_FLOWS) : NULL;
         if (Lf && Lf->page == 0) {
@@ -5807,6 +5819,33 @@ lv_obj_t * screen_home_create(void) {
             if (rv) lv_obj_align(rv, LV_ALIGN_TOP_LEFT, 0, 0);
         }
 
+        /* Camera tile: tap = start the doorbell camera's stream in HA and open the
+         * doorbell overlay (Instellingen > Home Assistant > Deurbel) */
+        if (layout_find(LT_CAMERA)) {
+            tile_t cm_t;
+            make_tile(scr_root, 0, 0, 200, 100, LT_CAMERA, "Camera", 0x7a5c9e, open_camera, &cm_t);
+            tile_camera = cm_t.tile;
+            if (cm_t.title) ui_obj_add_flag(cm_t.title, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_update_layout(tile_camera);
+            int ch = lv_obj_get_content_height(tile_camera);
+            lv_obj_t * col = lv_obj_create(tile_camera);
+            lv_obj_remove_style_all(col);
+            lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_flex_flow(col, ch >= SY(150) ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_gap(col, SX(10), 0);
+            lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_center(col);
+            lv_obj_t * ic = lv_label_create(col);
+            ui_obj_set_style_text_font(ic, ch >= SY(150) ? &lv_font_montserrat_48 : &lv_font_montserrat_28, 0);
+            ui_obj_set_style_text_color(ic, lv_color_hex(0xb39ddb), 0);
+            ui_label_set_text(ic, LV_SYMBOL_VIDEO);
+            lv_obj_t * tl = lv_label_create(col);
+            ui_obj_set_style_text_font(tl, SF(20), 0);
+            ui_obj_set_style_text_color(tl, lv_color_hex(COL_TEXT_HI), 0);
+            ui_label_set_text(tl, tr("Camera", "Camera"));
+        }
+
         /* "Weer nu" tile: outside temperature + icon, like the dim screen */
         if (layout_find(LT_WEATHER_NOW)) {
             tile_t wx_t;
@@ -6656,6 +6695,7 @@ void screen_home_destroy(void) {
         tile_tdial = NULL;
         tile_wifiqr = NULL;
         tile_radar = NULL;
+        tile_camera = NULL;
         tile_wxnow = NULL; wxn_temp = wxn_icon = wxn_desc = wxn_other = wxn_title = NULL;
         wq_tile_forget();
         for (int k = 0; k < TILE_SLOT_HOME_N; k++) hs_tile[k] = hs_title[k] = hs_main[k] = hs_sub[k] = NULL;

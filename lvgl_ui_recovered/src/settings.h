@@ -495,6 +495,11 @@ typedef struct {
      * in Domoticz's own lists but used on a room plan), shown without the
      * '$'. 0/1, default 0. */
     int  domoticz_show_hidden;
+    /* Camera tile (LT_CAMERA): opens the doorbell overlay by hand. First
+     * this HA entity is run to start the camera's stream (a Eufy doorbell
+     * only streams when asked): automation.* is triggered, script.* /
+     * scene.* turned on, button.* pressed. "" = only open the overlay. */
+    char doorbell_start[64];
 } settings_t;
 
 #define FORECAST_AUTO   0

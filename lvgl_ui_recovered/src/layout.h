@@ -46,6 +46,7 @@ typedef enum {
     LT_WIFIQR,          /* QR code of a (guest) WiFi network (tile_wifiqr.c) */
     LT_WEATHER_NOW,     /* "Weer nu": outside temperature + weather icon (as DB_WEATHER on the dim screen) */
     LT_RADAR,           /* Buienradar radar map, still or animated (radar_view.c) */
+    LT_CAMERA,          /* doorbell camera: tap = start the stream + the doorbell overlay */
     LT_COUNT
 } layout_tile_type_t;
 

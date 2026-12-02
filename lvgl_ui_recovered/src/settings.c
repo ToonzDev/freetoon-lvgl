@@ -45,6 +45,7 @@ settings_t settings = {
     .radar_tile_mode = 2,           /* radar tile: animated when rain is expected */
     .radar_dim_mode = 0,            /* radar dim block: still */
     .domoticz_show_hidden = 0,      /* Domoticz '$' devices: not listed */
+    .doorbell_start = "",           /* Camera tile: no HA start entity */
     .language          = 0,   /* LANG_NL */
     .dim_bars_swap     = 0,
     .dim_bars_vertical = 0,
@@ -319,6 +320,8 @@ void settings_load(void) {
         else if (strcmp(k, "radar_tile_mode")   == 0) settings.radar_tile_mode     = iv;
         else if (strcmp(k, "radar_dim_mode")    == 0) settings.radar_dim_mode      = iv;
         else if (strcmp(k, "domoticz_show_hidden") == 0) settings.domoticz_show_hidden = iv ? 1 : 0;
+        else if (strcmp(k, "doorbell_start") == 0)
+            snprintf(settings.doorbell_start, sizeof settings.doorbell_start, "%s", v);
         else if (strcmp(k, "weather_location")  == 0)
             snprintf(settings.weather_location,
                      sizeof settings.weather_location, "%s", v);
@@ -1156,6 +1159,7 @@ static void settings_write_file(void) {
     fprintf(f, "radar_tile_mode=%d\n",     settings.radar_tile_mode);
     fprintf(f, "radar_dim_mode=%d\n",      settings.radar_dim_mode);
     fprintf(f, "domoticz_show_hidden=%d\n", settings.domoticz_show_hidden);
+    fprintf(f, "doorbell_start=%s\n",      settings.doorbell_start);
     fprintf(f, "ot_bridge_mode=%s\n",      settings.ot_bridge_mode);
     fprintf(f, "otgw_host=%s\n",           settings.otgw_host);
     fprintf(f, "otgw_user=%s\n",           settings.otgw_user);

@@ -1388,6 +1388,13 @@ int main(int argc, char ** argv) {
             extern int domoticz_start(void);
             if (domoticz_start() != 0) fprintf(stderr, "[sim] domoticz_start failed\n");
         }
+        /* Home Assistant against a local mock (e.g. the Camera tile: service
+         * call + doorbell overlay with its live frames) */
+        if (settings.enable_ha && settings.ha_host[0]) {
+            if (ha_start() != 0) fprintf(stderr, "[sim] ha_start failed\n");
+            extern void doorbell_ui_init(void);
+            doorbell_ui_init();
+        }
         pump(100);
         if (getenv("TOONUI_SIM_PAGE2")) { screen_home_force_page(1); pump(40); }  /* page 2 is gesture-only */
         if (getenv("TOONUI_SIM_PAGE"))  { screen_home_force_page(atoi(getenv("TOONUI_SIM_PAGE"))); pump(40); }  /* 1 = page 2, 2 = page 3 */

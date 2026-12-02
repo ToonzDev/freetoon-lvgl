@@ -5029,6 +5029,7 @@ static lv_obj_t * ta_doorbell_entity    = NULL;
 static lv_obj_t * ta_doorbell_camera    = NULL;
 static lv_obj_t * ta_doorbell_seconds   = NULL;
 static lv_obj_t * ta_doorbell_stream    = NULL;
+static lv_obj_t * ta_doorbell_start     = NULL;   /* Camera tile: HA entity to start the stream */
 static lv_obj_t * ta_life360_a_entity   = NULL;
 static lv_obj_t * ta_life360_a_name     = NULL;
 static lv_obj_t * ta_life360_b_entity   = NULL;
@@ -5129,6 +5130,7 @@ static void on_ha_entities_save(lv_event_t * e) {
     SAVE_TA(ta_doorbell_entity,    settings.doorbell_entity);
     SAVE_TA(ta_doorbell_camera,    settings.doorbell_camera);
     SAVE_TA(ta_doorbell_stream,    settings.doorbell_stream_url);
+    SAVE_TA(ta_doorbell_start,     settings.doorbell_start);
     SAVE_TA(ta_life360_a_entity,   settings.life360_a_entity);
     SAVE_TA(ta_life360_a_name,     settings.life360_a_name);
     SAVE_TA(ta_life360_b_entity,   settings.life360_b_entity);
@@ -5289,6 +5291,9 @@ static void open_ha_entities_modal(lv_event_t * e) {
         lv_textarea_set_text(ta_doorbell_seconds, sec_str);
     }
     y = ha_field_row(p, y, tr("MJPEG-stream-URL:", "MJPEG stream URL:"), settings.doorbell_stream_url, "http://.../stream.mjpeg", tw, &ta_doorbell_stream, NULL);
+    /* Camera tile: the HA automation / script / button that starts the
+     * stream before the overlay opens (a Eufy camera streams on request) */
+    y = ha_field_row(p, y, tr("Start bij openen:", "Start on open:"), settings.doorbell_start, "automation.doorbell_start_p2p_stream", tw, &ta_doorbell_start, "automation");
     y += 8;
 
     /* ── Family / Trackers ── */

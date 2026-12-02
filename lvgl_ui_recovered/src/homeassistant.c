@@ -599,6 +599,24 @@ void ha_device_run_async(int type, const char * entity_id) {
     ha_service_async(type == HADEV_SCENE ? "scene" : "script", "turn_on", entity_id);
 }
 
+/* Camera tile: open the doorbell overlay by hand. First start the camera's
+ * stream in HA (settings.doorbell_start; a Eufy doorbell only streams when
+ * asked, as the ring automation does), then show the overlay as on a ring:
+ * its live loop fetches the frames while it is up. UI thread. */
+void ha_doorbell_open(void) {
+    const char * e = settings.doorbell_start;
+    if (e[0]) {
+        char dom[24];
+        snprintf(dom, sizeof dom, "%.*s", (int)strcspn(e, "."), e);
+        const char * svc = !strcmp(dom, "automation") ? "trigger"
+                         : !strcmp(dom, "button") || !strcmp(dom, "input_button") ? "press"
+                         : "turn_on";                  /* script, scene, input_boolean, switch */
+        fprintf(stderr, "[ha] camera tile: %s.%s %s\n", dom, svc, e);
+        ha_service_async(dom, svc, e);
+    }
+    ha_state.doorbell_seq++;                           /* the overlay opens (doorbell.c) */
+}
+
 /* ---- list editing (settings device manager) ---- */
 int ha_device_add(int type, const char * entity_id, const char * name, int pin) {
     pthread_mutex_lock(&g_dev_mtx);
@@ -1821,7 +1839,8 @@ int ha_start(void) {
         fprintf(stderr, "[ha] settings changed — reconnecting (host=%s)\n", HA_HOST);
     }
     /* Doorbell live-footage runs separately so it never blocks the WS stream. */
-    if (!bell_started && (settings.doorbell_entity[0] || settings.doorbell_camera[0])) {
+    if (!bell_started && (settings.doorbell_entity[0] || settings.doorbell_camera[0] ||
+                          settings.doorbell_stream_url[0])) {
         pthread_t d;
         if (pthread_create(&d, NULL, doorbell_thread, NULL) == 0) { pthread_detach(d); bell_started = 1; }
     }
