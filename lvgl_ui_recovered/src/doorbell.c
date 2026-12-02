@@ -96,7 +96,7 @@ static void on_dismiss(lv_timer_t * t) { (void)t; dismiss_timer = NULL; close_ov
 static void update_frame(void) {
     int w, h;
     lv_color_t * px = decode_snapshot(&w, &h);
-    if (!px) return;
+    if (!px) { fprintf(stderr, "[doorbell] frame %d: decode failed\n", ha_state.doorbell_frame); return; }
     if (!canvas && overlay) {
         if (err_label) { lv_obj_del(err_label); err_label = NULL; }
         canvas = lv_canvas_create(overlay);

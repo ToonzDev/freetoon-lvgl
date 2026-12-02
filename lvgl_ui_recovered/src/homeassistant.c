@@ -976,13 +976,16 @@ static int fetch_doorbell_snapshot(void) {
             snprintf(cmd, sizeof(cmd),
                 "/usr/bin/curl -s --max-time 8 --connect-timeout 2 -o '%s' %s 2>/dev/null",
                 tmp, qurl);
+            time_t t0 = time(NULL);
             int rc = system(cmd);
-            if (rc == 0) {
-                struct stat st;
-                if (stat(tmp, &st) == 0 && st.st_size > 100) {
-                    rename(tmp, DOORBELL_SNAP_PATH);
-                    return 0;
-                }
+            struct stat st;
+            long sz = (stat(tmp, &st) == 0) ? (long)st.st_size : -1;
+            if (rc != 0 || sz <= 100)   /* e.g. 0 bytes while the camera's stream starts */
+                fprintf(stderr, "[doorbell] frame request: no frame (rc=%d, %ld bytes, %ld s)\n",
+                        rc, sz, (long)(time(NULL) - t0));
+            if (rc == 0 && sz > 100) {
+                rename(tmp, DOORBELL_SNAP_PATH);
+                return 0;
             }
             unlink(tmp);
             /* No fall-back to HA's camera snapshot here: for a camera that
