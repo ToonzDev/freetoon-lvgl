@@ -208,22 +208,24 @@ void client_link_apply_state(const char * j) {
      * overlay. Taking the master's values over would stop the live frames
      * within seconds (the master's overlay is closed), and the overlay would
      * open whenever the master's counter differs from ours. A client rings
-     * through its own Home Assistant settings, like any Toon. */
-    int own_seq = ha_state.doorbell_seq, own_live = ha_state.doorbell_live;
+     * through its own Home Assistant settings, like any Toon.
+     * They are never written here, not even briefly: the UI thread polls
+     * doorbell_seq every 200 ms, and a moment with the master's value in it
+     * was enough to open the overlay. */
+    #define STATE_OWN(p) ((const void *)(p) == (const void *)&ha_state.doorbell_seq || \
+                          (const void *)(p) == (const void *)&ha_state.doorbell_live)
 
     /* ---- scalars: expand state_fields.def with macros that parse JSON ---- */
     #define STATE_NUM(g, f, jname, fmt)  do { double _d; (void)fmt; \
         if (jnum(j, #jname, &_d)) g.f = (float)_d; } while (0);
     #define STATE_INT(g, f, jname)       do { int _v; \
-        if (jint(j, #jname, &_v)) g.f = _v; } while (0);
+        if (!STATE_OWN(&g.f) && jint(j, #jname, &_v)) g.f = _v; } while (0);
     #define STATE_STR(g, f, jname)       jstr(j, #jname, (char *)g.f, sizeof g.f);
     #include "state_fields.def"
     #undef STATE_NUM
     #undef STATE_INT
     #undef STATE_STR
-
-    ha_state.doorbell_live = own_live;
-    ha_state.doorbell_seq  = own_seq;
+    #undef STATE_OWN
 
     /* ---- today's electricity / gas as the master shows them (day_kwh,
      * day_gas; a master from before 1.0.29 does not send them). On a client,
