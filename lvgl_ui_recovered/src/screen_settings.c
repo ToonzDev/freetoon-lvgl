@@ -4817,6 +4817,9 @@ static void open_energy_stats(lv_event_t * e) {
 
 static void open_integrations_modal(lv_event_t * e) {
     (void)e;
+    /* wide, with a free strip right of the rows to scroll (as Scherm): a
+     * long list of switches */
+    g_modal_wide = 1;
     lv_obj_t * p = modal_open(tr("Integraties", "Integrations"), 710);
     /* more rows than a 600 px screen holds (Ventilatie via Homey): scroll */
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
