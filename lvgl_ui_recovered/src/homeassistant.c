@@ -1016,17 +1016,34 @@ static void stream_doorbell_mjpeg(void) {
     if (!p) return;
 
     /* Accumulate bytes, split on JPEG SOI(FFD8FF)/EOI(FFD9). We don't parse the
-     * MIME boundary — scanning for JPEG markers is simpler and boundary-agnostic. */
-    static unsigned char buf[256 * 1024];
-    size_t len = 0;
-    int have_soi = 0;
+     * MIME boundary — scanning for JPEG markers is simpler and boundary-agnostic.
+     * read() (not fread, which waits until the whole buffer is full) hands
+     * over what has arrived; the buffer grows up to DB_MJPEG_MAX, as a frame
+     * of a 2K camera (go2rtc MJPEG of a Eufy doorbell) is well over 256 KB:
+     * the old fixed 256 KB buffer dropped every frame and only the first
+     * snapshot showed. */
+    #define DB_MJPEG_MAX (2 * 1024 * 1024)
+    static unsigned char * buf = NULL;
+    static size_t cap = 0;
+    if (!buf) { cap = 512 * 1024; buf = malloc(cap); if (!buf) { cap = 0; pclose(p); return; } }
+    size_t len = 0, eoi_from = 2;          /* EOI search resumes here (big frames) */
+    int have_soi = 0, logged = 0;
     char tmp[160];
     snprintf(tmp, sizeof(tmp), "%s.tmp", DOORBELL_SNAP_PATH);
+    int fd = fileno(p);
 
     while (ha_state.doorbell_live) {
-        size_t n = fread(buf + len, 1, sizeof(buf) - len, p);
-        if (n == 0) break;                 /* stream ended / timed out */
-        len += n;
+        if (len == cap) {                  /* a frame larger than the buffer: grow */
+            unsigned char * nb = cap < DB_MJPEG_MAX ? realloc(buf, cap * 2) : NULL;
+            if (nb) { buf = nb; cap *= 2; }
+            else {
+                fprintf(stderr, "[doorbell] MJPEG frame over %d KB dropped\n", DB_MJPEG_MAX / 1024);
+                len = 0; have_soi = 0; eoi_from = 2;
+            }
+        }
+        ssize_t n = read(fd, buf + len, cap - len);
+        if (n <= 0) break;                 /* stream ended / timed out */
+        len += (size_t)n;
 
         for (;;) {
             if (!have_soi) {
@@ -1040,16 +1057,18 @@ static void stream_doorbell_mjpeg(void) {
                 memmove(buf, buf + i, len - i);   /* drop pre-SOI junk */
                 len -= i;
                 have_soi = 1;
+                eoi_from = 2;
             }
             /* find EOI (FFD9) after the SOI */
             size_t j;
-            for (j = 2; j + 1 < len; j++)
+            for (j = eoi_from; j + 1 < len; j++)
                 if (buf[j] == 0xFF && buf[j+1] == 0xD9) break;
-            if (j + 1 >= len) {             /* incomplete frame */
-                if (len >= sizeof(buf)) { len = 0; have_soi = 0; }  /* oversized — resync */
+            if (j + 1 >= len) {             /* incomplete frame: read more (grows above) */
+                eoi_from = j > 2 ? j : 2;   /* the last byte may start FFD9 */
                 break;
             }
             size_t framelen = j + 2;
+            if (!logged) { logged = 1; fprintf(stderr, "[doorbell] MJPEG stream: first frame %zu KB\n", framelen / 1024); }
             FILE * fo = fopen(tmp, "wb");
             if (fo) {
                 fwrite(buf, 1, framelen, fo);
@@ -1060,6 +1079,7 @@ static void stream_doorbell_mjpeg(void) {
             memmove(buf, buf + framelen, len - framelen);
             len -= framelen;
             have_soi = 0;
+            eoi_from = 2;
         }
     }
     pclose(p);
