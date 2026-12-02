@@ -432,6 +432,11 @@ void tile_slots_on_notify(const char * service_id, const char * xml) {
 /* ===================================================================== */
 /* Init — scan + register integrations + ask boxtalk to subscribe         */
 /* ===================================================================== */
+/* Apps installed on this Toon itself (at start-up): a client with apps of
+ * its own does not take the master's list (client_link.c). */
+static int g_local_integ = 0;
+int tile_slots_own_app_count(void) { return g_local_integ; }
+
 int tile_slots_init(void) {
     g_integ_count = 0;
     DIR * d = opendir(INTEG_ROOT);
@@ -451,6 +456,7 @@ int tile_slots_init(void) {
     }
     closedir(d);
 
+    g_local_integ = g_integ_count;
     fprintf(stderr, "[tiles] %d integrations registered\n", g_integ_count);
     return 0;
 }

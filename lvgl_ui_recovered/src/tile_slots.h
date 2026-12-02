@@ -155,6 +155,7 @@ void tile_slots_on_notify(const char * service_id, const char * xml);
  * any plug-and-play install on the master shows up on every WASM client
  * within a few seconds — no rebuild needed. */
 void tile_slots_set_from_remote(int n, const integration_meta_t * src);
+int  tile_slots_own_app_count(void);  /* apps installed on this Toon (at start-up) */
 
 /* Update an integration's live values directly (e.g. from REST API) */
 void tile_slots_set_value(const char * integration_id, const char * val, const char * sub, const char * alert);

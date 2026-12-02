@@ -185,6 +185,21 @@ static int walk_object(const char ** pp, char * out, size_t outsz) {
     return 1;
 }
 
+/* A client with a source of its own for a list (its own Domoticz login,
+ * news, calendar, marketplace apps, MQTT banners) keeps its own list: the
+ * master's frames would overwrite it every few seconds and the two would
+ * alternate (seen with Domoticz once the frames came in whole). The
+ * master's list fills what the client does not have. The web build has no
+ * sources of its own. */
+static int own_source(int has) {
+#ifdef WASM_BUILD
+    (void)has;
+    return 0;
+#else
+    return has;
+#endif
+}
+
 void client_link_apply_state(const char * j) {
     if (!j || *j != '{') return;
 
@@ -332,6 +347,7 @@ void client_link_apply_state(const char * j) {
     }
 
     /* ---- calendar events ---- */
+    if (!own_source(settings.calendar_enabled && (settings.calendar_ics_url[0] || settings.calendar_ha_entity[0])))
     {
         /* Parsed into a private buffer and handed to the UI thread with
          * calendar_publish(): this runs on the reader thread, and writing
@@ -353,6 +369,7 @@ void client_link_apply_state(const char * j) {
     }
 
     /* ---- news ticker (title + link + body + feed) ---- */
+    if (!own_source(settings.news_enabled))
     {
         const char * p = find_array(j, "news");
         int idx = 0;
@@ -374,6 +391,7 @@ void client_link_apply_state(const char * j) {
      * Mirrors the master's whole g_integ[]. Plug-and-play: install on the
      * master => next SSE frame carries the new entry => tile_slots picks it
      * up => existing renderer paints the new tile without any rebuild. */
+    if (!own_source(tile_slots_own_app_count() > 0))
     {
         const char * p = find_array(j, "integrations");
         integration_meta_t tmp[MAX_INSTALLED_INTEGRATIONS];
@@ -404,6 +422,7 @@ void client_link_apply_state(const char * j) {
     }
 
     /* ---- packages: delivery banner queue ---- */
+    if (!own_source(settings.mqtt_enabled && settings.mqtt_host[0]))
     {
         const char * p = find_array(j, "pkg_banners");
         packages_banner_t tmp[PACKAGES_BANNER_MAX];
@@ -440,7 +459,13 @@ void client_link_apply_state(const char * j) {
         if (p) zwave_set_devices_from_remote(idx, tmp);
     }
 
-    /* ---- Domoticz devices ---- */
+    /* ---- Domoticz devices ----
+     * Only for a client without Domoticz of its own. A client that polls
+     * Domoticz itself (and switches it directly, with its own login, which
+     * may see fewer devices) keeps its own list: both writing it made the
+     * list flip between the two every few seconds. The web build has no
+     * poller of its own. */
+    if (!own_source(settings.enable_domoticz && settings.domoticz_host[0]))
     {
         const char * p = find_array(j, "dz");
         int idx = 0, v;
