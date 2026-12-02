@@ -41,6 +41,7 @@
 #include <stdarg.h>
 
 #define MASTER_PORT 10081
+#define SSE_LINE_MAX (256 * 1024)   /* largest state frame taken from the master */
 
 /* Host must be a bare IP/hostname (optionally :port) — reject anything that
  * could break out of the single-quoted curl argument. */
@@ -865,12 +866,38 @@ static void * reader_thread(void * arg) {
                      url);
             FILE * f = popen(cmd, "r");
             if (!f) { toon_state.connected = 0; sleep(5); continue; }
+            /* A frame is one "data:" line with the whole state; it grew past
+             * the 8 KB of `line` (14 KB seen: HA, Domoticz, Z-Wave), and
+             * then everything after 8 KB was lost - the Z-Wave, Domoticz and
+             * socket lists at the end. So a line is gathered in pieces into a
+             * buffer that grows (up to SSE_LINE_MAX; a longer one is
+             * dropped). */
+            static char * sse = NULL;
+            static size_t sse_cap = 0;
+            size_t sse_len = 0;
+            int sse_drop = 0;
             while (fgets(line, sizeof line, f)) {
-                if (strncmp(line, "data:", 5) == 0) {
-                    char * j = line + 5;
+                size_t n = strlen(line);
+                if (!sse_drop) {
+                    if (sse_len + n + 1 > sse_cap) {
+                        size_t want = sse_cap ? sse_cap : 16384;
+                        while (want < sse_len + n + 1) want *= 2;
+                        char * nb = want <= SSE_LINE_MAX ? realloc(sse, want) : NULL;
+                        if (nb) { sse = nb; sse_cap = want; }
+                        else    { sse_drop = 1; }
+                    }
+                    if (!sse_drop) { memcpy(sse + sse_len, line, n + 1); sse_len += n; }
+                }
+                if (n == 0 || line[n - 1] != '\n') continue;     /* the line goes on */
+                if (!sse_drop && strncmp(sse, "data:", 5) == 0) {
+                    char * j = sse + 5;
                     while (*j == ' ') j++;
                     if (*j == '{') client_link_apply_state(j);
+                } else if (sse_drop) {
+                    fprintf(stderr, "[client_link] state frame over %d KB dropped\n", SSE_LINE_MAX / 1024);
                 }
+                sse_len = 0;
+                sse_drop = 0;
             }
             pclose(f);
             toon_state.connected = 0;

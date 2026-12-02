@@ -1345,10 +1345,17 @@ void zwave_set_devices_from_remote(int n, const zwave_dev_t * src) {
         return;
     }
     int settle = time(NULL) < g_rsettle_until;
+    int sw = 0;
     for (int i = 0; i < n; i++) {
         g_rdev[i] = src[i];
         g_rdev[i].remote = 1;
         if (settle && !strcmp(g_rdev[i].uuid, g_rsettle_uuid)) g_rdev[i].state = g_rsettle_state;
+        if (g_rdev[i].is_switch) sw++;
+    }
+    static int last_n = -1, last_sw = -1;
+    if (n != last_n || sw != last_sw) {
+        fprintf(stderr, "[zwave] master list: %d devices, %d switches\n", n, sw);
+        last_n = n; last_sw = sw;
     }
     g_rdev_count = n;
 }
