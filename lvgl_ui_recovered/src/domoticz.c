@@ -258,6 +258,7 @@ static int parse_devices(const char * body) {
         char idx[16] = "", name[40] = "", stype[32] = "", status[40] = "", level[8] = "";
         jstr(p, end, "idx", idx, sizeof idx);
         jstr(p, end, "Name", name, sizeof name);
+        int hidden = name[0] == '$';
         dz_unhide_name(name);
         jstr(p, end, "SwitchType", stype, sizeof stype);
         jstr(p, end, "Status", status, sizeof status);
@@ -272,6 +273,7 @@ static int parse_devices(const char * body) {
             d->on = !(strcmp(status, "Off") == 0 || strcmp(status, "Closed") == 0 ||
                       strcmp(status, "Stopped") == 0);
             d->level = (d->kind == DZ_SWITCH) ? -1 : atoi(level);
+            d->hidden = hidden;
             n++;
         }
     }

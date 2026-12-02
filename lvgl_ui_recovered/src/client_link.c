@@ -481,6 +481,7 @@ void client_link_apply_state(const char * j) {
         char obj[160];
         while (p && idx < DOMOTICZ_MAX_DEV && walk_object(&p, obj, sizeof obj)) {
             domoticz_dev_t * d = &domoticz_state.dev[idx];
+            d->hidden = 0;                       /* the master does not say */
             int vv;
             if (jint(obj, "idx",   &vv)) d->idx   = vv;
             if (jint(obj, "kind",  &vv)) d->kind  = vv;

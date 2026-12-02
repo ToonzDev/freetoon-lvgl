@@ -22,6 +22,7 @@ typedef struct {
     char name[40];
     volatile int on;          /* 0/1 (for blinds: 1 = open) */
     volatile int level;       /* 0..100 dimmer/blind level, -1 if n/a */
+    int  hidden;              /* hidden in Domoticz ('$' name; listed with domoticz_show_hidden) */
 } domoticz_dev_t;
 
 typedef struct {

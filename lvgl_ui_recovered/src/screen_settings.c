@@ -2257,9 +2257,31 @@ static void on_domoticz_enabled_change(lv_event_t * e) {
     settings_save();
     if (settings.enable_domoticz) domoticz_start();   /* once; it reads flag + host live */
 }
+/* Hidden devices off: they also leave the Verlichting tile ("not shown" means
+ * not pinned either; a pinned one would else stay as "Dev #<idx>"). Their
+ * places become empty; the older T1/T2 picks go back to none. */
+static int dz_idx_hidden(int idx) {
+    for (int i = 0; i < domoticz_state.count && i < DOMOTICZ_MAX_DEV; i++)
+        if (domoticz_state.dev[i].idx == idx) return domoticz_state.dev[i].hidden;
+    return 0;
+}
+static void dz_unpin_hidden(void) {
+    char * refs[8] = { settings.tile_light1, settings.tile_light2, settings.tile_light3,
+                       settings.tile_light4, settings.tile_light5, settings.tile_light6,
+                       settings.tile_light7, settings.tile_light8 };
+    for (int i = 0; i < 8; i++)
+        if (!strncmp(refs[i], "dz:", 3) && dz_idx_hidden(atoi(refs[i] + 3))) {
+            fprintf(stderr, "[domoticz] hidden device %s unpinned from the Verlichting tile\n", refs[i]);
+            refs[i][0] = 0;
+        }
+    if (settings.domoticz_tile_idx1 > 0 && dz_idx_hidden(settings.domoticz_tile_idx1)) settings.domoticz_tile_idx1 = -1;
+    if (settings.domoticz_tile_idx2 > 0 && dz_idx_hidden(settings.domoticz_tile_idx2)) settings.domoticz_tile_idx2 = -1;
+}
+
 static void on_domoticz_hidden_change(lv_event_t * e) {
     settings.domoticz_show_hidden =
         lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    if (!settings.domoticz_show_hidden) dz_unpin_hidden();   /* while the list still has them */
     settings_save();
     domoticz_refresh_soon();                          /* the list follows within ~5 s */
 }
