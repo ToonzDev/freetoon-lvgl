@@ -78,7 +78,7 @@ static lv_obj_t * radar_bar = NULL, * radar_btn = NULL, * radar_btn_lbl = NULL, 
 static int radar_playing = 1;
 
 /* ---- radar: frames scaled once, played from memory ---------------------------
- * Buienradar's radar is a GIF of 16 frames, fetched at exactly RADAR_PX square
+ * Buienradar's radar is a GIF of RADAR_FRAMES (13) frames, fetched at exactly RADAR_PX square
  * (weather.c), so the zoom below is 1:1 and the step only decodes the frame and
  * bakes in the rounded corners. (It was a 550x512 GIF, scaled.) Drawing it as an lv_gif
  * with lv_img_set_zoom() scaled every frame, on every redraw, in software, on a
@@ -94,10 +94,12 @@ static int radar_playing = 1;
  * Memory: the frames only exist while this screen is on show. They are freed
  * when it is left and rebuilt when it is opened again.
  * A frame is side x side x sizeof(lv_color_t): on Toon 1 (16 bit) 338x338x2 =
- * 228 KB (16 frames 3.7 MB), on Toon 2 (32 bit) 428x428x4 = 733 KB (16 frames
- * 11.7 MB). While a new GIF is converted the old frames stay on screen, so for
+ * 228 KB (13 frames 3.0 MB), on Toon 2 (32 bit) 428x428x4 = 733 KB (13 frames
+ * 9.5 MB). While a new GIF is converted the old frames stay on screen, so for
  * a moment two sets are in memory. */
-#define RADAR_MAX_FRAMES 16
+#define RADAR_MAX_FRAMES RADAR_FRAMES
+#define RADAR_PLAY_MS    500       /* per place on the slider (Buienradar's own frame delay) */
+
 #define RADAR_FRAME_RADIUS 12      /* corner radius of the frame the radar sits in */
 
 typedef struct {
@@ -114,7 +116,11 @@ static radar_set_t * radar_cur  = NULL;        /* the frames on show */
 static radar_set_t * radar_next = NULL;        /* the set being built from a new GIF */
 static lv_timer_t *  radar_load_timer = NULL;  /* runs the conversion, step by step */
 static lv_timer_t *  radar_anim_timer = NULL;
-static int           radar_idx = 0;            /* frame on show */
+static int           radar_idx = 0;            /* place on the slider, 0..RADAR_FRAMES-1;
+                                                * its frame may not be built yet */
+static lv_obj_t *    radar_frame_obj = NULL;   /* the bordered box the radar sits in */
+static lv_obj_t *    radar_track = NULL;       /* the slider track (our own) ... */
+static lv_obj_t *    radar_buffer = NULL;      /* ... and its lighter, built part */
 
 static void radar_set_free(radar_set_t * set) {
     if (!set) return;
@@ -138,37 +144,83 @@ static void radar_show(const radar_frame_t * f) {
     if (fc_view_mode == 0) lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* The frame for place k on the slider. The slider always has RADAR_FRAMES
+ * places, as if every frame were there: a place whose frame is not built yet
+ * shows the newest frame that is (NULL: none at all). While a first set is
+ * still being built (no set on show yet) its finished frames are used. */
+static const radar_frame_t * radar_frame_at(int k) {
+    const radar_set_t * s = (radar_cur && radar_cur->n > 0) ? radar_cur
+                          : (radar_next && radar_next->n > 0) ? radar_next : NULL;
+    if (!s) return NULL;
+    return &s->f[k < s->n ? k : s->n - 1];
+}
+
+static void radar_anim_cb(lv_timer_t * t);
+
+/* The player runs whenever the radar view is on show, with or without frames. */
 static void radar_anim_run(int run) {
-    if (!radar_anim_timer) return;
-    if (run && radar_cur && radar_cur->n > 1) lv_timer_resume(radar_anim_timer);
+    if (!radar_anim_timer) {
+        if (!run) return;
+        radar_anim_timer = lv_timer_create(radar_anim_cb, RADAR_PLAY_MS, NULL);
+    }
+    if (run) lv_timer_resume(radar_anim_timer);
     else lv_timer_pause(radar_anim_timer);
 }
 
-/* Slider range and position follow the frames on show; no bar below 2 frames. */
+/* The slider is always there, always RADAR_FRAMES places: a new frame or a
+ * new set never moves the knob; playing only moves it to a built frame. */
 static void radar_slider_sync(void) {
     if (!radar_slider) return;
-    int n = radar_cur ? radar_cur->n : 0;
-    lv_slider_set_range(radar_slider, 0, n > 1 ? n - 1 : 1);
+    lv_slider_set_range(radar_slider, 0, RADAR_FRAMES - 1);
     lv_slider_set_value(radar_slider, radar_idx, LV_ANIM_OFF);
-    if (n > 1) lv_obj_clear_flag(radar_bar, LV_OBJ_FLAG_HIDDEN);
-    else       lv_obj_add_flag(radar_bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(radar_bar, LV_OBJ_FLAG_HIDDEN);
 }
 
+static void radar_show_place(void) {
+    const radar_frame_t * f = radar_frame_at(radar_idx);
+    if (f) radar_show(f);
+}
+
+/* Buffer bar: the slider track is dark; the part whose frames are built is
+ * filled lighter (like a video player's buffer). It grows frame by frame to
+ * the whole track, and stays full when the radar is ready, so finishing never
+ * changes the colour. A new GIF replacing a full set: the full set plays on,
+ * so the track stays full. */
+static void radar_build_hint(void) {
+    if (!radar_track || !radar_buffer) return;
+    lv_coord_t w = lv_obj_get_width(radar_track);
+    /* the frames that can be played: a whole set, or a first set growing.
+     * The fill reaches one step past the newest built frame (the one being
+     * built now), so it shows ahead of the knob even when that caught up. */
+    int n = radar_cur ? RADAR_FRAMES : radar_next ? radar_next->n : 0;
+    lv_obj_set_width(radar_buffer, n >= RADAR_FRAMES - 1 ? w : w * n / (RADAR_FRAMES - 1));
+}
+
+/* 1 if place k may be played: its frame is built. */
+static int radar_place_ready(int k) {
+    const radar_set_t * s = radar_cur ? radar_cur : radar_next;
+    return s && k < s->n;
+}
+
+/* Play: move on only when the next frame is built. While a first set is
+ * still being built the knob waits for each frame, so it moves slower. */
 static void radar_anim_cb(lv_timer_t * t) {
-    if (!radar_cur || radar_cur->n < 2 || !radar_playing) return;
-    radar_idx = (radar_idx + 1) % radar_cur->n;
-    radar_show(&radar_cur->f[radar_idx]);
+    (void)t;
+    if (!radar_playing) return;
+    int nx = radar_idx + 1;
+    if (nx >= RADAR_FRAMES || (radar_cur && nx >= radar_cur->n)) nx = 0;   /* end (or a short GIF): wrap */
+    if (!radar_place_ready(nx)) return;                                   /* not built yet: wait */
+    radar_idx = nx;
     if (radar_slider) lv_slider_set_value(radar_slider, radar_idx, LV_ANIM_OFF);
-    lv_timer_set_period(t, radar_cur->f[radar_idx].delay_ms);
+    radar_show_place();
 }
 
 static void radar_seek(int k) {
-    if (!radar_cur || radar_cur->n <= 0) return;
     if (k < 0) k = 0;
-    if (k >= radar_cur->n) k = radar_cur->n - 1;
+    if (k >= RADAR_FRAMES) k = RADAR_FRAMES - 1;
     radar_idx = k;
-    radar_show(&radar_cur->f[k]);
     if (radar_slider) lv_slider_set_value(radar_slider, k, LV_ANIM_OFF);
+    radar_show_place();
 }
 static void radar_btn_paint(void) {
     if (radar_btn_lbl) lv_label_set_text(radar_btn_lbl, radar_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
@@ -191,6 +243,7 @@ static void on_radar_slider(lv_event_t * e) {
 static lv_obj_t *  radar_snap_box = NULL;         /* what is snapshotted: a square in the card colour ... */
 static lv_obj_t *  radar_snap_img = NULL;         /* ... with a rounded, clipping box holding the picture */
 static lv_obj_t *  radar_snap_round = NULL;       /* that rounded box (slid up per strip) */
+static lv_obj_t *  radar_snap_ring = NULL;        /* the frame look behind it (slid up too) */
 static int          radar_snap_shift = 0;         /* picture moved right by this, so the timestamp keeps its margin */
 static lv_img_dsc_t radar_snap_src;               /* gifdec's canvas, as an image */
 
@@ -199,6 +252,7 @@ static void radar_snap_free(void) {
     radar_snap_box = NULL;
     radar_snap_img = NULL;
     radar_snap_round = NULL;
+    radar_snap_ring = NULL;
 }
 
 /* The picture fills the radar frame edge to edge, with the frame's rounded corners:
@@ -220,9 +274,25 @@ static int radar_snap_make(int sw, int sh, int side) {
     lv_obj_remove_style_all(box);
     lv_obj_set_size(box, side, side);
     lv_obj_set_pos(box, -3000, 0);                    /* off screen: only the snapshot ever draws it */
-    lv_obj_set_style_bg_color(box, lv_color_hex(THEME_CARD_BG), 0);   /* shows in the corners */
+    /* The corners of the (square) frames must look exactly like what is
+     * under them on screen, or they show as faint pixels round the rounded
+     * border: the screen background outside the frame's curve, and the
+     * frame itself (card colour, 1 px border) - drawn here as the real frame
+     * is, its outer edge 1 px outside this box. */
+    lv_obj_set_style_bg_color(box, lv_color_hex(THEME_BG), 0);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
     lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t * ring = lv_obj_create(box);             /* the frame, as on screen */
+    lv_obj_remove_style_all(ring);
+    lv_obj_set_size(ring, side + 2, side + 2);
+    lv_obj_set_pos(ring, -1, -1);
+    lv_obj_set_style_radius(ring, RADAR_FRAME_RADIUS, 0);
+    lv_obj_set_style_bg_color(ring, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_bg_opa(ring, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(ring, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(ring, 1, 0);
+    lv_obj_clear_flag(ring, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t * round = lv_obj_create(box);            /* the rounded window onto the picture */
     lv_obj_remove_style_all(round);
@@ -238,6 +308,7 @@ static int radar_snap_make(int sw, int sh, int side) {
     radar_snap_box = box;
     radar_snap_img = im;
     radar_snap_round = round;
+    radar_snap_ring = ring;
     return 1;
 }
 
@@ -364,7 +435,9 @@ static void radar_load_abort(void) {
         if (!radar_cur) radar_show(NULL);
         radar_set_free(radar_next);
         radar_next = NULL;
+        if (!radar_cur) radar_show_place();     /* (nothing left to show) */
     }
+    radar_build_hint();
 }
 
 /* Everything radar goes: conversion, frames, animation. */
@@ -377,6 +450,7 @@ static void radar_free_all(void) {
     radar_idx = 0;
     radar_loaded = 0;
     radar_slider_sync();
+    radar_build_hint();
 }
 
 /* All frames are converted (or the GIF ended / went wrong): put the new set on show. */
@@ -390,17 +464,9 @@ static void radar_load_finish(void) {
 
     radar_set_t * old = radar_cur;
     radar_cur = set;
-    radar_idx = 0;
-    radar_show(&radar_cur->f[0]);            /* the image leaves the old frames ... */
+    radar_show_place();                       /* same place: the image leaves the old frames ... */
     radar_set_free(old);                      /* ... before they are freed */
-    radar_slider_sync();
-    if (!radar_anim_timer) {
-        radar_anim_timer = lv_timer_create(radar_anim_cb, radar_cur->f[0].delay_ms, NULL);
-    } else {
-        lv_timer_set_period(radar_anim_timer, radar_cur->f[0].delay_ms);
-        lv_timer_reset(radar_anim_timer);
-    }
-    radar_anim_run(scr_root && lv_scr_act() == scr_root && fc_view_mode == 0);
+    radar_build_hint();
 }
 
 /* The UI part of the conversion runs in small steps so the screen stays usable
@@ -474,6 +540,7 @@ static int radar_scale_strip(void) {
     uint32_t bpp = LV_COLOR_SIZE / 8;
     lv_obj_set_height(radar_snap_box, hh);              /* the box is the strip ... */
     lv_obj_set_y(radar_snap_round, -y0);                /* ... the picture slides up behind it */
+    lv_obj_set_y(radar_snap_ring, -1 - y0);             /* ... and the frame look with it */
     lv_obj_update_layout(radar_snap_box);
     lv_img_dsc_t part;
     if (lv_snapshot_take_to_buf(radar_snap_box, LV_IMG_CF_TRUE_COLOR, &part,
@@ -521,7 +588,8 @@ static void radar_load_step(lv_timer_t * t) {
         radar_next->n++;
         /* no frames on show yet: show each new frame as soon as it is ready,
          * so the radar starts moving while the rest is still converted */
-        if (!radar_cur) radar_show(f);
+        if (!radar_cur) radar_show_place();
+        radar_build_hint();
     }
     uint32_t took = lv_tick_elaps(t0);
     lv_timer_set_period(t, took * 2 > RADAR_STEP_MIN_MS ? took * 2 : RADAR_STEP_MIN_MS);
@@ -561,6 +629,7 @@ static void radar_load_start(void) {
     radar_loaded = 1;
     radar_note_loaded();
     radar_load_timer = lv_timer_create(radar_load_step, RADAR_STEP_FIRST_MS, NULL);
+    radar_build_hint();
 }
 
 /* The radar is wanted (radar view): load it when there is no frame set yet, or the GIF on
@@ -593,7 +662,7 @@ static void update_forecast_view_mode(void) {
     }
 
     if (fc_view_mode == 0) {
-        if (radar_img && radar_cur) lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
+        if (radar_img && radar_frame_at(radar_idx)) lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
         radar_anim_run(1);
         radar_ensure();
         if (fc_rain_cont) lv_obj_add_flag(fc_rain_cont, LV_OBJ_FLAG_HIDDEN);
@@ -843,7 +912,12 @@ static void refresh_cb(lv_timer_t * t) {
  * Switching to 3 uur / 24 uur keeps them too. */
 static void on_screen_event(lv_event_t * e) {
     lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_SCREEN_LOAD_START) radar_ensure_after_load();
+    /* Opened (again): always playing, whatever it was when left. */
+    if (code == LV_EVENT_SCREEN_LOAD_START) {
+        radar_playing = 1;
+        radar_btn_paint();
+        radar_ensure_after_load();
+    }
     else if (code == LV_EVENT_SCREEN_LOADED) { if (fc_view_mode == 0) radar_anim_run(1); }
     else if (code == LV_EVENT_SCREEN_UNLOADED) {
         if (!ui_stack_has(scr_root) || ui_is_dimmed()) radar_free_all();
@@ -852,6 +926,8 @@ static void on_screen_event(lv_event_t * e) {
     else if (code == LV_EVENT_DELETE) {
         radar_free_all();
         radar_bar = radar_btn = radar_btn_lbl = radar_slider = NULL;   /* go with the screen */
+        radar_frame_obj = NULL;
+        radar_track = radar_buffer = NULL;
     }
 }
 
@@ -876,6 +952,8 @@ lv_obj_t * screen_forecast_create(void) {
         for (int i = 0; i < 3; i++) fc_thresh_lbl[i] = NULL;
         for (int i = 0; i < 5; i++) fc_rain_lbl_times[i] = NULL;
         radar_bar = radar_btn = radar_btn_lbl = radar_slider = NULL;
+        radar_frame_obj = NULL;
+        radar_track = radar_buffer = NULL;
     }
     scr_light_mode = settings.home_light_mode;
 
@@ -920,6 +998,7 @@ lv_obj_t * screen_forecast_create(void) {
      * (radar_snap_make), and the border is drawn over them. */
     lv_obj_set_style_border_post(radar_frame, true, 0);
     lv_obj_clear_flag(radar_frame, LV_OBJ_FLAG_SCROLLABLE);
+    radar_frame_obj = radar_frame;
 
     /* Buienradar radar GIF. With our local gifdec patch the no-GCT
        case is now accepted; the per-frame LCT populates the palette. */
@@ -928,10 +1007,42 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_CLICKABLE);
     radar_loaded = 0;
 
-    /* Transport bar over the bottom of the map: play/pause + time slider. */
-    radar_bar = lv_obj_create(radar_frame);
+    /* Hidden play/pause: a tap in the centre of the map only. An invisible
+     * box of half the map's size around its centre, cut back so it keeps
+     * `gap` away from the view buttons (top right) and the play bar (bottom):
+     * a missed tap on those never pauses the radar. Under them in the
+     * stacking order, and under the 3 h / 24 h charts. */
+    {
+        const int gap = SX(28);
+        int side = rf_sz - 2;                                /* inside the 1 px border */
+        int stack_bottom = 6 + 3 * 26 + 2 * 4 + 6;          /* the view-button stack (pill_bar) */
+        int stack_left = side - 6 - (((DISP_VER < 600) ? 70 : 80) + 6);
+        int bar_top = side - SY(52);                         /* the play bar */
+        int x0 = side / 4, x1 = side - side / 4;
+        int y0 = side / 4, y1 = side - side / 4;
+        if (y0 < stack_bottom + gap && x1 > stack_left - gap) y0 = stack_bottom + gap;
+        if (y1 > bar_top - gap) y1 = bar_top - gap;
+        lv_obj_t * tap = lv_obj_create(radar_frame);
+        lv_obj_remove_style_all(tap);
+        lv_obj_set_pos(tap, x0, y0);
+        lv_obj_set_size(tap, x1 - x0, y1 > y0 ? y1 - y0 : 1);
+        lv_obj_clear_flag(tap, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_event_cb(tap, on_radar_btn, LV_EVENT_CLICKED, NULL);
+    }
+    /* Transport bar over the bottom of the map: play/pause + time slider.
+     * Its bottom corners follow the frame's rounded ones (a clipping box a
+     * little taller than the bar, so only its bottom corners cut anything),
+     * or the bar's square corners show as faint pixels outside the border. */
+    lv_obj_t * bar_clip = lv_obj_create(radar_frame);
+    lv_obj_remove_style_all(bar_clip);
+    lv_obj_set_size(bar_clip, rf_sz - 2, SY(52) + RADAR_FRAME_RADIUS);
+    lv_obj_align(bar_clip, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_radius(bar_clip, RADAR_FRAME_RADIUS - 1, 0);   /* inside the 1 px border */
+    lv_obj_set_style_clip_corner(bar_clip, true, 0);
+    lv_obj_clear_flag(bar_clip, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    radar_bar = lv_obj_create(bar_clip);
     lv_obj_remove_style_all(radar_bar);
-    lv_obj_set_size(radar_bar, rf_sz, SY(52));
+    lv_obj_set_size(radar_bar, rf_sz - 2, SY(52));
     lv_obj_align(radar_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_style_bg_color(radar_bar, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_bg_opa(radar_bar, LV_OPA_80, 0);
@@ -947,21 +1058,42 @@ lv_obj_t * screen_forecast_create(void) {
     radar_btn_lbl = lv_label_create(radar_btn);
     lv_obj_set_style_text_color(radar_btn_lbl, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_center(radar_btn_lbl);
+    lv_coord_t sl_w = rf_sz - SX(48) - SX(8) * 2 - SX(28), sl_h = SY(8);
+    lv_coord_t sl_x = SX(8) + SX(48) + SX(18);
+    /* our own track under the slider: dark, the built part a bit lighter */
+    radar_track = lv_obj_create(radar_bar);
+    lv_obj_remove_style_all(radar_track);
+    lv_obj_set_size(radar_track, sl_w, sl_h);
+    lv_obj_align(radar_track, LV_ALIGN_LEFT_MID, sl_x, 0);
+    lv_obj_set_style_radius(radar_track, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(radar_track, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_style_bg_opa(radar_track, LV_OPA_COVER, 0);
+    lv_obj_set_style_clip_corner(radar_track, true, 0);
+    lv_obj_clear_flag(radar_track, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    radar_buffer = lv_obj_create(radar_track);
+    lv_obj_remove_style_all(radar_buffer);
+    lv_obj_set_size(radar_buffer, 0, sl_h);
+    lv_obj_set_style_bg_color(radar_buffer, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_bg_opa(radar_buffer, LV_OPA_40, 0);
+    lv_obj_clear_flag(radar_buffer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     radar_slider = lv_slider_create(radar_bar);
-    lv_obj_set_size(radar_slider, rf_sz - SX(48) - SX(8) * 2 - SX(28), SY(8));
-    lv_obj_align(radar_slider, LV_ALIGN_LEFT_MID, SX(8) + SX(48) + SX(18), 0);
+    lv_obj_set_size(radar_slider, sl_w, sl_h);
+    lv_obj_align(radar_slider, LV_ALIGN_LEFT_MID, sl_x, 0);
+    lv_obj_set_style_bg_opa(radar_slider, LV_OPA_TRANSP, LV_PART_MAIN);   /* our track shows */
     lv_obj_set_ext_click_area(radar_slider, 16);
     lv_obj_add_event_cb(radar_slider, on_radar_slider, LV_EVENT_VALUE_CHANGED, NULL);
     radar_playing = 1;
     radar_btn_paint();
-    radar_slider_sync();             /* hidden until a set of 2+ frames is on show */
+    radar_slider_sync();             /* always there, also before the first frame */
+    radar_build_hint();
 
     /* Expanded Rain Forecast container (3h / 24h charts) inside radar_frame */
     fc_rain_cont = lv_obj_create(radar_frame);
-    lv_obj_set_size(fc_rain_cont, rf_sz, rf_sz);
+    lv_obj_set_size(fc_rain_cont, rf_sz - 2, rf_sz - 2);   /* inside the 1 px border */
     lv_obj_set_pos(fc_rain_cont, 0, 0);
     lv_obj_set_style_bg_color(fc_rain_cont, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_width(fc_rain_cont, 0, 0);
+    lv_obj_set_style_radius(fc_rain_cont, RADAR_FRAME_RADIUS - 1, 0);   /* the frame's curve */
     lv_obj_set_style_pad_all(fc_rain_cont, 8, 0);
     lv_obj_clear_flag(fc_rain_cont, LV_OBJ_FLAG_SCROLLABLE);
     if (fc_view_mode == 0) lv_obj_add_flag(fc_rain_cont, LV_OBJ_FLAG_HIDDEN);

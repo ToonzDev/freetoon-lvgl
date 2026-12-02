@@ -34,6 +34,11 @@
  * weather.c fetches the radar at exactly RADAR_PX, so it is never scaled. */
 #define RADAR_BOX_PX ((DISP_VER < 600) ? 340 : 430)
 #define RADAR_PX     (RADAR_BOX_PX - 2)
+/* Frames asked from Buienradar, 10 minutes apart: RADAR_HISTORY before now,
+ * RADAR_FORECAST after. The radar slider always shows RADAR_FRAMES places. */
+#define RADAR_HISTORY  1
+#define RADAR_FORECAST 12
+#define RADAR_FRAMES   (RADAR_HISTORY + RADAR_FORECAST)
 
 /* Map a design-space X/Y onto the active panel (identity on Toon 2). */
 #define SX(x)   ((lv_coord_t)(((int)(x) * DISP_HOR) / DESIGN_HOR))
