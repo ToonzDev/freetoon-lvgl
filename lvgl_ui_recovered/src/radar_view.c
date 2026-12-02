@@ -41,8 +41,39 @@ typedef struct {
     int       done, stop, alive;
     gd_GIF *  g;
     int       n;
+    int       only;             /* -1: every frame; else hand over only this one */
     int       inline_decode;    /* no thread (the web build): the UI steps decode */
 } rv_job_t;
+
+/* Number of frames in a GIF, from its block structure (nothing decoded):
+ * the still picture needs to know which frame is "now". 0: not readable. */
+static int rv_gif_frames(const char * path) {
+    FILE * f = fopen(path, "rb");
+    if (!f) return 0;
+    unsigned char h[13];
+    int n = 0;
+    if (fread(h, 1, 13, f) != 13 || memcmp(h, "GIF", 3)) { fclose(f); return 0; }
+    if (h[10] & 0x80) fseek(f, 3L * (1 << ((h[10] & 7) + 1)), SEEK_CUR);   /* global colour table */
+    for (;;) {
+        int c = fgetc(f);
+        if (c == 0x2C) {                                  /* image */
+            unsigned char d[9];
+            if (fread(d, 1, 9, f) != 9) break;
+            if (d[8] & 0x80) fseek(f, 3L * (1 << ((d[8] & 7) + 1)), SEEK_CUR);
+            if (fgetc(f) == EOF) break;                   /* LZW minimum code size */
+            n++;
+        } else if (c == 0x21) {                           /* extension */
+            if (fgetc(f) == EOF) break;
+        } else {
+            break;                                        /* 0x3B trailer, or junk */
+        }
+        int len;                                          /* the data sub-blocks */
+        while ((len = fgetc(f)) > 0) fseek(f, len, SEEK_CUR);
+        if (len == EOF) break;
+    }
+    fclose(f);
+    return n;
+}
 
 static void rv_job_free(rv_job_t * j) {
     if (j->g) gd_close_gif(j->g);
@@ -64,7 +95,8 @@ static int rv_job_open(rv_job_t * j) {
     return b0 && b1;
 }
 
-/* 1: decoded, 0: no free buffer (or stopped), -1: no more frames */
+/* 1: decoded, 2: decoded but not wanted (j->only), 0: no free buffer (or
+ * stopped), -1: no more frames */
 static int rv_job_decode_next(rv_job_t * j) {
     int slot = -1;
     pthread_mutex_lock(&j->mu);
@@ -72,9 +104,13 @@ static int rv_job_decode_next(rv_job_t * j) {
     for (int k = 0; k < 2 && slot < 0; k++) if (j->state[k] == 0) slot = k;
     pthread_mutex_unlock(&j->mu);
     if (stop || slot < 0) return 0;
-    if (j->n >= RV_MAX_FRAMES || gd_get_frame(j->g) != 1) return -1;
+    if (j->n >= RV_MAX_FRAMES || (j->only >= 0 && j->n > j->only) ||
+        gd_get_frame(j->g) != 1) return -1;
     j->g->loop_count = -1;
+    /* also for a frame that is not handed over: this composes the canvas
+     * the next frames are drawn on */
     gd_render_frame(j->g, j->g->canvas);
+    if (j->only >= 0 && j->n < j->only) { j->n++; return 2; }
     memcpy(j->buf[slot], j->g->canvas, (size_t)j->w * j->h * j->px);
     pthread_mutex_lock(&j->mu);
     j->delay[slot] = j->g->gce.delay * 10u;
@@ -90,7 +126,7 @@ static void * rv_job_thread(void * arg) {
         for (;;) {
             int r = rv_job_decode_next(j);
             if (r < 0) break;
-            if (r > 0) { usleep(20000); continue; }     /* a breather for the UI */
+            if (r > 0) { usleep(20000); continue; }     /* a breather for the UI (also after a skipped frame) */
             pthread_mutex_lock(&j->mu);
             int stop = j->stop;
             pthread_mutex_unlock(&j->mu);
@@ -118,6 +154,7 @@ typedef struct {
     int          n, idx;
     rv_frame_t   nf[RV_MAX_FRAMES];     /* the set being built */
     int          nn, building;
+    int          full, build_full;      /* f[] / the build: every frame (else only "now") */
     ino_t        ino;                   /* the GIF the frames came from */
     time_t       mtime;
 
@@ -202,17 +239,24 @@ static void rv_anim_cb(lv_timer_t * t) {
     lv_timer_set_period(t, v->f[v->idx].delay_ms);
 }
 
-/* Animate, or stand still on the "now" frame, as the mode says. */
+/* The mode wants the map moving now (whatever frames there are). */
+static int rv_want_anim(rv_t * v) {
+    int m = v->mode ? *v->mode : 0;
+    return m == 1 || (m == 2 && rv_rain_expected());
+}
+
+/* Animate, or stand still on the "now" frame, as the mode says. A still
+ * picture is built from the "now" frame alone; when the map should move,
+ * rv_tick_cb first builds the full set. */
 static void rv_apply_mode(rv_t * v) {
     if (v->n == 0) return;
-    int m = v->mode ? *v->mode : 0;
-    int animate = v->n > 1 && rv_on_show(v) && (m == 1 || (m == 2 && rv_rain_expected()));
+    int animate = v->full && v->n > 1 && rv_on_show(v) && rv_want_anim(v);
     if (animate) {
         if (!v->anim) v->anim = lv_timer_create(rv_anim_cb, v->f[v->idx].delay_ms, v);
         else if (v->anim->paused) lv_timer_resume(v->anim);
     } else {
         if (v->anim) lv_timer_pause(v->anim);
-        int now = rv_now_index(v->n);
+        int now = v->full ? rv_now_index(v->n) : v->n - 1;
         if (v->idx != now) { v->idx = now; rv_show(v, v->f[now].img); }
     }
 }
@@ -327,7 +371,8 @@ static void rv_build_finish(rv_t * v) {
     memcpy(v->f, v->nf, sizeof v->f);
     v->n = v->nn;
     v->nn = 0;
-    v->idx = rv_now_index(v->n);
+    v->full = v->build_full;
+    v->idx = v->full ? rv_now_index(v->n) : v->n - 1;   /* a still build has only "now" */
     rv_show(v, v->f[v->idx].img);                 /* the picture leaves the old frames ... */
     rv_frames_free(old, on);                      /* ... before they are freed */
     if (v->anim) lv_timer_set_period(v->anim, v->f[v->idx].delay_ms);
@@ -376,7 +421,9 @@ static void rv_step_cb(lv_timer_t * t) {
     lv_timer_set_period(t, took * 2 > RV_STEP_MIN_MS ? took * 2 : RV_STEP_MIN_MS);
 }
 
-static void rv_build_start(rv_t * v, const struct stat * st) {
+/* `full`: every frame (to animate); else only the "now" frame, which saves
+ * the scaling of the other frames and the decoding of the ones after it. */
+static void rv_build_start(rv_t * v, const struct stat * st, int full) {
     rv_job_t * j = calloc(1, sizeof *j);
     if (!j) return;
     pthread_mutex_t mu0 = PTHREAD_MUTEX_INITIALIZER;   /* no pthread_mutex_init: Toon 1 ABI */
@@ -384,6 +431,13 @@ static void rv_build_start(rv_t * v, const struct stat * st) {
     snprintf(j->path, sizeof j->path, "S:%s", RV_FILE);
     j->px = (LV_COLOR_DEPTH == 32) ? 4 : (LV_COLOR_DEPTH == 16) ? 3 : 2;
     j->alive = 1;
+    j->only = -1;
+    if (!full) {
+        int nf = rv_gif_frames(RV_FILE);
+        if (nf > 0) j->only = rv_now_index(nf < RV_MAX_FRAMES ? nf : RV_MAX_FRAMES);
+        else full = 1;                            /* not countable: take them all */
+    }
+    v->build_full = full;                         /* (set before the thread starts) */
     int threaded = 0;
 #ifndef __EMSCRIPTEN__
     pthread_t th;
@@ -411,9 +465,13 @@ static void rv_tick_cb(lv_timer_t * t) {
         return;
     }
     struct stat st;
-    if (!v->building && stat(RV_FILE, &st) == 0 &&
-        (v->n == 0 || st.st_ino != v->ino || st.st_mtime != v->mtime))
-        rv_build_start(v, &st);
+    if (!v->building && stat(RV_FILE, &st) == 0) {
+        int want = rv_want_anim(v);
+        if (v->n == 0 || st.st_ino != v->ino || st.st_mtime != v->mtime)
+            rv_build_start(v, &st, want);         /* a new GIF: what the mode needs */
+        else if (want && !v->full)
+            rv_build_start(v, &st, 1);            /* still -> moving: now every frame */
+    }
     rv_apply_mode(v);
 }
 

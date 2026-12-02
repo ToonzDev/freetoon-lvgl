@@ -15,7 +15,9 @@
  * Toon 2, 0.6 MB on a Toon 1).
  *
  * `mode` points at the setting (settings.radar_tile_mode / radar_dim_mode),
- * read every second:
+ * read every second. A still picture is converted from the "now" frame
+ * alone (the frames after it are not even decoded); the full set is only
+ * converted when the map should move.
  *   0  still: the "now" frame (the 4th of 6: two forecast frames follow)
  *   1  animated
  *   2  animated only while rain is expected within 2 hours
