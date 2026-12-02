@@ -4,6 +4,10 @@
 #include "lvgl/lvgl.h"
 
 extern const lv_img_dsc_t icon_flame;
+extern const lv_img_dsc_t icon_flame_1;     /* flicker frames of the round thermostat's flame */
+extern const lv_img_dsc_t icon_flame_2;
+extern const lv_img_dsc_t icon_flame_3;
+extern const lv_img_dsc_t icon_flame_4;
 extern const lv_img_dsc_t icon_chart;
 extern const lv_img_dsc_t icon_faucet;
 extern const lv_img_dsc_t icon_drop;

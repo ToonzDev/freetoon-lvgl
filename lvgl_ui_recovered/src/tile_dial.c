@@ -7,6 +7,7 @@
 #include "theme.h"
 #include "ui_lazy.h"
 #include "icons.h"
+#include "flame_anim.h"
 #include "boxtalk.h"
 #include "pin_modal.h"
 #include <stdio.h>
@@ -219,6 +220,7 @@ void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open) {
         lv_img_set_zoom(g_flame, (uint16_t)(z < 64 ? 64 : z > 256 ? 256 : z));
     }
     ui_obj_add_flag(g_flame, LV_OBJ_FLAG_HIDDEN);
+    flame_anim_attach(g_flame);              /* flickers while shown (flame_anim.c) */
     g_state = lv_label_create(row);
     lv_obj_set_style_text_font(g_state, small, 0);
     lv_obj_set_style_text_color(g_state, lv_color_hex(COL_DIM), 0);

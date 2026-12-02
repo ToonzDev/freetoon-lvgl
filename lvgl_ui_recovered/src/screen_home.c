@@ -606,7 +606,11 @@ static void th_status_update(void) {
     if (tile_img_flame) {
         if (toon_state.burner_on) {
             lv_coord_t vw = icon_radiator.header.w * lv_img_get_zoom(tile_img_flame) / 256;
-            th_place_abs(tile_img_flame, p3.x2 + 1 - vw, top);
+            /* beside the digits: right edge on Weg's right edge; in the row
+             * under them: in the middle, under the temperature (the tap stays
+             * on the left) */
+            lv_coord_t x = th_icons_below ? (p0.x1 + p3.x2 + 1 - vw) / 2 : p3.x2 + 1 - vw;
+            th_place_abs(tile_img_flame, x, top);
             ui_obj_clear_flag(tile_img_flame, LV_OBJ_FLAG_HIDDEN);
         } else {
             ui_obj_add_flag(tile_img_flame, LV_OBJ_FLAG_HIDDEN);

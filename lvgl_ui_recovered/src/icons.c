@@ -1,6 +1,10 @@
 /* Single-TU wrapper that pulls in the generated bitmap headers. */
 #include "icons.h"
 #include "icon_flame.h"
+#include "icon_flame_1.h"
+#include "icon_flame_2.h"
+#include "icon_flame_3.h"
+#include "icon_flame_4.h"
 #include "icon_chart.h"
 #include "icon_faucet.h"
 #include "icon_drop.h"

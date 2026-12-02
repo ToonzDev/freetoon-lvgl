@@ -43,14 +43,26 @@ def write_alpha8(name, arr, w, h, fout):
 # --- FLAME shape ---
 # Teardrop pointing up. Half-width at row y (0=top, H_FLAME-1=bottom):
 #   widens from 1 to ~W_FLAME/2 across upper 75%, then rounds back in.
-def flame_alpha(x, y):
-    cx = W_FLAME / 2.0 - 0.5
-    # vertical normalized position 0..1 from top to bottom
-    t = y / (H_FLAME - 1)
+# Flicker frames for the round thermostat's flame (flame_anim.c), like the
+# radiator's below: (tip drop in px, width factor, tip lean in px). Frame 0 is
+# the still flame. The lean moves the tip most and leaves the base in place.
+_FLAME_FRAMES = {
+    0: (0.0, 1.00,  0.0),
+    1: (0.0, 0.90,  0.0),     # tall and slim
+    2: (4.0, 1.04,  0.0),     # low and full
+    3: (1.5, 0.96,  3.0),     # leaning right
+    4: (1.5, 0.96, -3.0),     # leaning left
+}
+def flame_alpha(x, y, frame=0):
+    drop, wf, lean = _FLAME_FRAMES[frame]
+    # vertical normalized position 0..1 from the (lowered) tip to the bottom
+    t = (y - drop) / (H_FLAME - 1 - drop)
+    if t < 0: return 0
+    cx = W_FLAME / 2.0 - 0.5 + lean * (1.0 - t) ** 2
     # Clean symmetric flame teardrop: a sharp point at the top, swelling to
     # a rounded belly around t=0.7, then tucking back in at the base. No
     # flicker "wiggle" (it just made the 32px render look lumpy/asymmetric).
-    maxhalf = W_FLAME / 2.0 - 1.5
+    maxhalf = (W_FLAME / 2.0 - 1.5) * wf
     if t < 0.7:
         # upper body — smooth widening from the tip (slightly more than a
         # straight line so the point reads as a flame, not a triangle)
@@ -117,6 +129,8 @@ def gen(name, w, h, fn, outfile):
         write_alpha8(name, arr, w, h, f)
 
 gen("icon_flame",  W_FLAME, H_FLAME, flame_alpha,  "icon_flame.h")
+for _k in (1, 2, 3, 4):
+    gen(f"icon_flame_{_k}", W_FLAME, H_FLAME, lambda x, y, k=_k: flame_alpha(x, y, k), f"icon_flame_{_k}.h")
 gen("icon_faucet", W_FAUC,  H_FAUC,  faucet_alpha, "icon_faucet.h")
 gen("icon_drop",   W_DROP,  H_DROP,  drop_alpha,   "icon_drop.h")
 
