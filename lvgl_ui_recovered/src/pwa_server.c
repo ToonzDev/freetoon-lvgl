@@ -208,6 +208,14 @@ static int render_state_json(char * body, size_t sz) {
     if (p < end) p += snprintf(p, end-p, "\"ui_language\":%d,\"ui_light\":%d,",
         settings.language, settings.home_light_mode);
 
+    /* ---- today's electricity and gas as this Toon shows them, whatever the
+     * source (meter adapter, P1, HA): a client shows them on its bars. The
+     * state above carries only P1 meter readings, so a client of a master
+     * with a meter adapter had "--" there. <0 = unknown. (The energy_*
+     * functions lock their own state, so the HTTP thread may call them.) */
+    if (p < end) p += snprintf(p, end-p, "\"day_kwh\":%.3f,\"day_gas\":%.3f,",
+        (double)energy_elec_today_kwh(), (double)energy_gas_today_m3());
+
     /* ---- home-screen layout, so the remote page mirrors it live: the visible
      * tiles of the custom layout (type, page, grid cell, span; a slot tile also
      * carries its bound integration id). Without a custom layout the home

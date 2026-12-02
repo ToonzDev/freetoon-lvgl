@@ -214,6 +214,15 @@ void client_link_apply_state(const char * j) {
     #undef STATE_INT
     #undef STATE_STR
 
+    /* ---- today's electricity / gas as the master shows them (day_kwh,
+     * day_gas; a master from before 1.0.29 does not send them). On a client,
+     * energy_elec_today_kwh() / energy_gas_today_m3() take these first. */
+    {
+        double d;
+        if (jnum(j, "day_kwh", &d) && d >= 0) meter_state.elec_today_kwh = (float)d;
+        if (jnum(j, "day_gas", &d) && d >= 0) meter_state.gas_today_m3 = (float)d;
+    }
+
     /* ---- weather hourly forecast array ---- */
     {
         const char * p = find_array(j, "wx_hours");
