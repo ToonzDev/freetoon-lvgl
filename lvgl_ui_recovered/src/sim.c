@@ -15,6 +15,7 @@
 #include "display.h"
 #include "screens.h"
 #include "clock_studio.h"
+#include "flame_anim.h"
 #include "tile_flows.h"
 #include "buienradar_rain.h"
 #include "platform.h"
@@ -448,6 +449,7 @@ static void mock_state(void) {
     }
     toon_state.connected     = 1;
     toon_state.msg_count     = 1;
+    flame_anim_enabled   = !(getenv("SIM_ANIM") && !strcmp(getenv("SIM_ANIM"), "0"));   /* SIM_ANIM=0: still flame (sheets) */
     toon_state.boiler_type   = getenv("SIM_OT") ? 0 : 1;   /* 1 = on/off; SIM_OT=1: OpenTherm (0) */
     toon_state.water_pressure= 1.8f;/* 1.8 bar */
     toon_state.indoor_temp   = 20.0f;

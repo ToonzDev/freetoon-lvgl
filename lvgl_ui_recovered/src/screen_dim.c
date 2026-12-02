@@ -4,6 +4,7 @@
  * No colour, no icons; this is the screen we want visible while idle.
  */
 #include "screens.h"
+#include "flame_anim.h"
 #include "ui_lazy.h"
 #include "display.h"
 #include "i18n.h"
@@ -1056,6 +1057,7 @@ lv_obj_t * screen_dim_create(void) {
     ui_obj_set_style_img_recolor(dim_img_flame, lv_color_hex(0xff5544), 0);
     ui_obj_set_style_img_recolor_opa(dim_img_flame, 255, 0);
     ui_obj_add_flag(dim_img_flame, LV_OBJ_FLAG_HIDDEN);
+    flame_anim_attach(dim_img_flame);
 
     dim_img_faucet = lv_img_create(wrow);
     ui_img_set_src(dim_img_faucet, &icon_faucet);
