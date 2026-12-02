@@ -5,6 +5,7 @@
  */
 #include "screens.h"
 #include "flame_anim.h"
+#include "radar_view.h"
 #include "ui_lazy.h"
 #include "display.h"
 #include "i18n.h"
@@ -1744,6 +1745,17 @@ lv_obj_t * screen_dim_grid_create(void) {
         ui_label_set_text(dim_dl_state, "");
         ui_obj_add_flag(dim_dl_state, LV_OBJ_FLAG_HIDDEN);
         dim_dial_update();
+    }
+
+    /* ---- Radar (DB_RADAR): the Buienradar map, still by default
+     * (Instellingen > Weer). Subdued, on the black dim background. ---- */
+    if (g_dim_blocks[DB_RADAR].visible) {
+        int rw = 0, rh = 0;
+        lv_obj_t * bx = dim_box(DB_RADAR, &rw, &rh);
+        int m = SX(4);
+        lv_obj_t * rv = radar_view_create(bx, rw - 2 * m, rh - 2 * m, 10, 0x000000,
+                                          &settings.radar_dim_mode, 1);
+        if (rv) lv_obj_center(rv);
     }
 
     /* ---- Integratie (DB_INTEG): an app's tile value. Both Toons. ---- */

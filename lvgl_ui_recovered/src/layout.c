@@ -434,6 +434,7 @@ void layout_type_min(int type, int * min_w, int * min_h) {
         case LT_THERMO_DIAL:  w = 2; h = 2; break;
         case LT_WIFIQR:       w = 2; h = 2; break;
         case LT_WEATHER_NOW:  w = 2; h = 2; break;
+        case LT_RADAR:        w = 2; h = 2; break;
         default:              w = 0; h = 0; break;
     }
     if (min_w) *min_w = w;
@@ -464,6 +465,7 @@ const char * layout_type_name(int type) {
         case LT_THERMO_DIAL: return "Thermostaat (rond)";
         case LT_WIFIQR:      return "WiFi QR";
         case LT_WEATHER_NOW: return "Weer nu";
+        case LT_RADAR:       return "Radar";
         default:             return "?";
     }
 }
@@ -504,6 +506,7 @@ static const dim_block_t DIM_DEFAULTS[DB_COUNT] = {
     [DB_BOILER]   = { 0, 4, 3, 2, 0 },   /* Ketel: flow/return/pressure (default hidden) */
     [DB_INTEG]    = { 0, 4, 3, 2, 0 },   /* Integratie: an app's value (default hidden) */
     [DB_DIAL]     = { 0, 3, 3, 3, 0 },   /* Thermostaat (rond): square, read-only (default hidden) */
+    [DB_RADAR]    = { 0, 3, 3, 3, 0 },   /* Radar: Buienradar map (default hidden) */
 };
 
 void dim_layout_reset_default(void) {
@@ -570,6 +573,7 @@ const char * dim_block_name(int id) {
         case DB_BOILER:   return "Ketel";
         case DB_INTEG:    return "Integratie";
         case DB_DIAL:     return "Thermostaat (rond)";
+        case DB_RADAR:    return "Radar";
     }
     return "?";
 }

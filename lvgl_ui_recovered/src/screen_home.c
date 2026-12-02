@@ -32,6 +32,7 @@
 #include "tile_slots.h"
 #include "tile_ext.h"
 #include "tile_wifiqr.h"
+#include "radar_view.h"
 #include "homey_parse.h"   /* hy_fold_text */
 #include "layout.h"
 #include "clock_studio.h"
@@ -157,6 +158,7 @@ static lv_obj_t * tile_climate = NULL;
 static lv_obj_t * tile_clockstudio = NULL;
 static lv_obj_t * tile_hflows = NULL;
 static lv_obj_t * tile_wifiqr = NULL;        /* WiFi QR (LT_WIFIQR, tile_wifiqr.c) */
+static lv_obj_t * tile_radar = NULL;         /* Radar (LT_RADAR, radar_view.c) */
 static lv_obj_t * tile_tdial = NULL;         /* round thermostat (LT_THERMO_DIAL, tile_dial.c) */        /* Homey flows (LT_HOMEY_FLOWS, tile_flows.c) */   /* Klok Studio (LT_CLOCKSTUDIO, #55) */
 static void on_clockstudio_click(lv_event_t * e) { (void)e; cs_open_fullscreen(); }
 static lv_obj_t * lbl_cl_hum = NULL;       /* big "45%" */
@@ -3971,6 +3973,13 @@ static void home_show_page(int n) {
             else ui_obj_add_flag(tile_wifiqr, LV_OBJ_FLAG_HIDDEN);
         }
     }
+    if (tile_radar) {
+        const layout_tile_t * Lr = settings.custom_layout_enabled ? layout_find(LT_RADAR) : NULL;
+        if (Lr && Lr->page == 0) {
+            if (n == 0 && Lr->visible) ui_obj_clear_flag(tile_radar, LV_OBJ_FLAG_HIDDEN);
+            else ui_obj_add_flag(tile_radar, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
     if (tile_hflows) {
         const layout_tile_t * Lf = settings.custom_layout_enabled ? layout_find(LT_HOMEY_FLOWS) : NULL;
         if (Lf && Lf->page == 0) {
@@ -5780,6 +5789,21 @@ lv_obj_t * screen_home_create(void) {
             wq_tile_build(tile_wifiqr, wq_t.title);
         }
 
+        /* Radar tile: the Buienradar map, still or animated (Instellingen > Weer);
+         * tap = the forecast screen with the full radar */
+        if (layout_find(LT_RADAR)) {
+            tile_t rd_t;
+            make_tile(scr_root, 0, 0, 200, 200, LT_RADAR, "Radar", 0x3a77aa, open_forecast, &rd_t);
+            tile_radar = rd_t.tile;
+            lv_obj_update_layout(tile_radar);
+            int cw = lv_obj_get_content_width(tile_radar);
+            int ch = lv_obj_get_content_height(tile_radar);
+            int top = 14 + lv_font_get_line_height(SF(18)) + 6;    /* under the title */
+            lv_obj_t * rv = radar_view_create(tile_radar, cw, ch - top, 8, COL_TILE_BG,
+                                              &settings.radar_tile_mode, 0);
+            if (rv) lv_obj_align(rv, LV_ALIGN_TOP_LEFT, 0, top);
+        }
+
         /* "Weer nu" tile: outside temperature + icon, like the dim screen */
         if (layout_find(LT_WEATHER_NOW)) {
             tile_t wx_t;
@@ -6628,6 +6652,7 @@ void screen_home_destroy(void) {
         tile_hflows = NULL;
         tile_tdial = NULL;
         tile_wifiqr = NULL;
+        tile_radar = NULL;
         tile_wxnow = NULL; wxn_temp = wxn_icon = wxn_desc = wxn_other = wxn_title = NULL;
         wq_tile_forget();
         for (int k = 0; k < TILE_SLOT_HOME_N; k++) hs_tile[k] = hs_title[k] = hs_main[k] = hs_sub[k] = NULL;

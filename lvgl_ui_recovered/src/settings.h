@@ -486,6 +486,11 @@ typedef struct {
     int  notify_quiet_to;
     /* the weather place (weather_location) on the dim screen, 0/1 */
     int  show_dim_place;
+    /* Radar map (radar_view.c) on the home tile (LT_RADAR) and the dim block
+     * (DB_RADAR): 0 = still (the "now" frame), 1 = animated, 2 = animated
+     * only when rain is expected within 2 hours. */
+    int  radar_tile_mode;
+    int  radar_dim_mode;
 } settings_t;
 
 #define FORECAST_AUTO   0

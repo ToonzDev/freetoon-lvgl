@@ -45,6 +45,7 @@ typedef enum {
     LT_THERMO_DIAL,     /* round thermostat: dial + knob (tile_dial.c) */
     LT_WIFIQR,          /* QR code of a (guest) WiFi network (tile_wifiqr.c) */
     LT_WEATHER_NOW,     /* "Weer nu": outside temperature + weather icon (as DB_WEATHER on the dim screen) */
+    LT_RADAR,           /* Buienradar radar map, still or animated (radar_view.c) */
     LT_COUNT
 } layout_tile_type_t;
 
@@ -91,6 +92,7 @@ typedef enum {
     DB_BOILER,       /* Ketel: flow + return temperature + CH pressure */
     DB_INTEG,        /* Integratie: a marketplace app's tile value (tile_slots TILE_SLOT_DIM) */
     DB_DIAL,         /* Thermostaat (rond): read-only dial like the home tile (tile_dial.c) */
+    DB_RADAR,        /* Buienradar radar map, still or animated (radar_view.c) */
     DB_COUNT
 } dim_block_id_t;
 

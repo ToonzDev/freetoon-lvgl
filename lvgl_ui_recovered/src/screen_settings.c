@@ -1150,6 +1150,23 @@ static void open_display_modal(lv_event_t * e) {
     y += 82;
 }
 
+/* Radar mode dropdown: the event's user data is the setting it changes. The
+ * radar views read the setting every second, so no rebuild is needed. */
+static void on_radar_mode(lv_event_t * e) {
+    int * mode = lv_event_get_user_data(e);
+    *mode = (int)lv_dropdown_get_selected(lv_event_get_target(e));
+    settings_save();
+}
+static void radar_mode_dd(lv_obj_t * row, int * mode) {
+    lv_obj_t * dd = lv_dropdown_create(row);
+    lv_dropdown_set_options(dd, tr("Stilstaand\nBewegend\nBewegend bij regen",
+                                   "Still\nAnimated\nAnimated when rain is expected"));
+    lv_dropdown_set_selected(dd, (uint16_t)(*mode >= 0 && *mode <= 2 ? *mode : 0));
+    lv_obj_set_width(dd, SX(300));
+    lv_obj_align(dd, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+    lv_obj_add_event_cb(dd, on_radar_mode, LV_EVENT_VALUE_CHANGED, mode);
+}
+
 static void open_weather_modal(lv_event_t * e) {
     (void)e;
     lv_obj_t * p = modal_open(tr("Weer", "Weather"), 580);
@@ -1172,6 +1189,16 @@ static void open_weather_modal(lv_event_t * e) {
 
     r = panel_row(p, y, tr("Plaats op dimscherm", "Place on dim screen"), NULL);
     sw_dim_place = row_switch(r, settings.show_dim_place, on_dim_place_change);
+    y += 82;
+
+    /* Radar tile / dim block (radar_view.c): still, animated, or animated
+     * only when rain is expected. The tile and the block are placed with
+     * Indeling / Dim indeling ("Radar"). */
+    r = panel_row(p, y, tr("Radar-tegel", "Radar tile"), NULL);
+    radar_mode_dd(r, &settings.radar_tile_mode);
+    y += 82;
+    r = panel_row(p, y, tr("Radar op dimscherm", "Radar on dim screen"), NULL);
+    radar_mode_dd(r, &settings.radar_dim_mode);
     y += 82;
 
     /* City name (cosmetic) + Buienradar GeoNames id (used by the API). */
