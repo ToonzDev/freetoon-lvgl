@@ -47,6 +47,13 @@ typedef struct {
     volatile int    max_preheat_time;   /* happ "maxPreheatTime", minutes; 0 = off */
     volatile float  next_setpoint;      /* °C — happ "nextSetpoint" (next block), 0 = unknown */
     volatile int    next_time;          /* happ "nextTime", epoch s of next block, 0 = unknown */
+    /* Verwarmingsinstallatie (qt-gui Instellingen > Verwarming), from
+     * happ_thermstat GetChSettings: heatingType 3 = Standaard (90°, 3°/h),
+     * 0 = Handmatig; the max flow temperature and the max heating rate. */
+    volatile int    ch_inst_valid;      /* 1 once GetChSettings has answered */
+    volatile int    ch_heating_type;
+    volatile float  ch_max_temp;        /* °C, maxHeaterTemp (6..90) */
+    volatile float  ch_max_rate;        /* °C per hour, maxHeatingRate (1..8) */
 } toon_state_t;
 
 #define PROG_MANUAL        0   /* manual hold, no schedule */
@@ -169,6 +176,14 @@ void  boxtalk_preheat_eta(char * buf, int len);
    setter re-reads with GetTempOffset. Clamped to qt-gui's ±6.0, 0.1 steps. */
 int boxtalk_get_temp_offset(void);
 int boxtalk_set_temp_offset(float deg);
+/* Verwarmingsinstallatie, shared with qt-gui (service "Thermostat"):
+   GetChSettings fills toon_state.ch_*; SetChSettings writes heatingType
+   (CH_INST_STANDARD / CH_INST_MANUAL), max flow temperature 6..90 °C and
+   max heating rate 1..8 °C per hour, then reads them back. Not on a client. */
+#define CH_INST_STANDARD 3
+#define CH_INST_MANUAL   0
+int boxtalk_get_ch_settings(void);
+int boxtalk_set_ch_settings(int type, int max_temp, int max_rate);
 
 /* ---- hcb_config (ConfigProvider) plumbing ---- */
 extern volatile int config_response_ready;

@@ -29,6 +29,7 @@ static lv_obj_t * lbl_burner;
 static lv_obj_t * lbl_ch_hdr;
 static lv_obj_t * lbl_flow;
 static lv_obj_t * lbl_return;
+static lv_obj_t * lbl_req;      /* requested CH water temperature */
 static lv_obj_t * img_flame;
 static lv_obj_t * img_faucet;
 static lv_obj_t * img_drop;
@@ -398,6 +399,10 @@ static void refresh_cb(lv_timer_t * t) {
          * forwards the zero unchanged. Mark it n/a so this row doesn't look
          * like a UI bug. */
         ui_label_set_text(lbl_return, tr("Retour  n.v.t.", "Return  n/a"));
+    if (toon_state.ch_setpoint > 0)
+        ui_label_set_text_fmt(lbl_req, tr("Gevraagd  %.0f°C", "Requested  %.0f°C"), toon_state.ch_setpoint);
+    else
+        ui_label_set_text(lbl_req, tr("Gevraagd  -- C", "Requested  -- C"));
 
     /* Radiator+flame next to the big indoor-temp — visible while CH fires. */
     if (img_temp_flame) {
@@ -695,6 +700,15 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_align(lbl_return, LV_ALIGN_BOTTOM_RIGHT, -40,
                  SY(-192) - (DISP_VER < 600 ? 8 : 0));
     lv_label_set_text(lbl_return, tr("Retour  -- C", "Return  -- C"));
+
+    /* The water temperature happ_thermstat asks of the boiler
+     * (currentInternalBoilerSetpoint), under the measured ones. */
+    lbl_req = lv_label_create(scr_root);
+    lv_obj_set_style_text_color(lbl_req, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lbl_req, SF(22), 0);
+    lv_obj_align(lbl_req, LV_ALIGN_BOTTOM_RIGHT, -40,
+                 SY(-164) - (DISP_VER < 600 ? 8 : 0));
+    lv_label_set_text(lbl_req, tr("Gevraagd  -- C", "Requested  -- C"));
 
     /* "Advanced" button */
     lv_obj_t * adv = lv_btn_create(scr_root);

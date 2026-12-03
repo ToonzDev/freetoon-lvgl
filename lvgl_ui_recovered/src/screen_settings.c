@@ -812,9 +812,182 @@ static void on_preheat_settings_toggle(lv_event_t * e) {
     preheat_row_sync();
 }
 
+/* ---- Verwarmingsinstallatie (qt-gui Instellingen > Verwarming) ----------
+ * Standaard (90°, max. 3°/uur) or Handmatig: Aanvoertemperatuur 6..90° and
+ * Max. opwarmsnelheid 1..8° per uur. happ_thermstat owns the values (shared
+ * with qt-gui): read with GetChSettings, written with SetChSettings. */
+static lv_obj_t * lbl_chinst_val = NULL;
+static lv_obj_t * chinst_dlg = NULL, * chinst_lbl_temp = NULL, * chinst_lbl_rate = NULL;
+static lv_obj_t * chinst_btn_std = NULL, * chinst_btn_man = NULL, * chinst_manual_box = NULL;
+static int chinst_type = CH_INST_STANDARD, chinst_temp = 90, chinst_rate = 3;
+static int chinst_shown = -2;   /* last painted (type*10000 + temp*100 + rate), -1 = unknown */
+
+static void chinst_row_sync(void) {
+    if (!lbl_chinst_val || settings.client_mode) return;
+    int key = toon_state.ch_inst_valid
+            ? toon_state.ch_heating_type * 10000 + (int)(toon_state.ch_max_temp + 0.5f) * 100
+              + (int)(toon_state.ch_max_rate + 0.5f)
+            : -1;
+    if (key == chinst_shown) return;
+    chinst_shown = key;
+    if (!toon_state.ch_inst_valid)
+        lv_label_set_text(lbl_chinst_val, tr("Onbekend", "Unknown"));
+    else
+        lv_label_set_text_fmt(lbl_chinst_val, tr("%s (%d\xC2\xB0, max. %d\xC2\xB0 /uur)", "%s (%d\xC2\xB0, max. %d\xC2\xB0 /hour)"),
+                              toon_state.ch_heating_type == CH_INST_MANUAL ? tr("Handmatig", "Manual")
+                                                                           : tr("Standaard", "Default"),
+                              (int)(toon_state.ch_max_temp + 0.5f), (int)(toon_state.ch_max_rate + 0.5f));
+}
+
+static void chinst_paint(void) {
+    if (!chinst_dlg) return;
+    int man = chinst_type == CH_INST_MANUAL;
+    lv_obj_set_style_bg_color(chinst_btn_std, lv_color_hex(man ? THEME_BTN_BG : THEME_BTN_ACCENT), 0);
+    lv_obj_set_style_bg_color(chinst_btn_man, lv_color_hex(man ? THEME_BTN_ACCENT : THEME_BTN_BG), 0);
+    if (man) lv_obj_clear_flag(chinst_manual_box, LV_OBJ_FLAG_HIDDEN);
+    else     lv_obj_add_flag(chinst_manual_box, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text_fmt(chinst_lbl_temp, "%d\xC2\xB0", chinst_temp);
+    lv_label_set_text_fmt(chinst_lbl_rate, tr("%d\xC2\xB0 per uur", "%d\xC2\xB0 per hour"), chinst_rate);
+}
+static void chinst_close(void) {
+    if (chinst_dlg) { lv_obj_del_async(chinst_dlg); chinst_dlg = NULL; }
+}
+/* Also when the Verwarming window closes with the dialog still open. */
+static void on_chinst_deleted(lv_event_t * e) {
+    if (lv_event_get_target(e) == chinst_dlg) chinst_dlg = NULL;
+}
+static void on_chinst_type(lv_event_t * e) {
+    chinst_type = (int)(intptr_t)lv_event_get_user_data(e);
+    if (chinst_type == CH_INST_MANUAL && toon_state.ch_heating_type != CH_INST_MANUAL
+        && chinst_temp == 90 && chinst_rate == 3) {
+        chinst_temp = 80;   /* qt-gui's starting point for Handmatig */
+    }
+    chinst_paint();
+}
+static void on_chinst_step(lv_event_t * e) {
+    int code = (int)(intptr_t)lv_event_get_user_data(e);   /* 1/-1 temp, 2/-2 rate */
+    if (code == 1  && chinst_temp < 90) chinst_temp++;
+    if (code == -1 && chinst_temp > 6)  chinst_temp--;
+    if (code == 2  && chinst_rate < 8)  chinst_rate++;
+    if (code == -2 && chinst_rate > 1)  chinst_rate--;
+    chinst_paint();
+}
+static void on_chinst_cancel(lv_event_t * e) { (void)e; chinst_close(); }
+static void on_chinst_save(lv_event_t * e) {
+    (void)e;
+    boxtalk_set_ch_settings(chinst_type, chinst_temp, chinst_rate);
+    chinst_shown = -2;              /* repaint the row from the read-back */
+    chinst_close();
+}
+
+static lv_obj_t * chinst_btn(lv_obj_t * par, const char * txt, lv_coord_t w, lv_coord_t h,
+                             lv_event_cb_t cb, intptr_t ud) {
+    lv_obj_t * b = lv_btn_create(par);
+    lv_obj_set_size(b, w, h);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)ud);
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_font(l, SF(20), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_center(l);
+    return b;
+}
+
+/* "-  value  +" with a caption above, inside the manual box. */
+static lv_obj_t * chinst_stepper(lv_obj_t * par, lv_coord_t x, const char * caption, int code) {
+    lv_obj_t * c = lv_label_create(par);
+    lv_label_set_text(c, caption);
+    lv_obj_set_style_text_font(c, SF(18), 0);
+    lv_obj_set_style_text_color(c, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_align(c, LV_ALIGN_TOP_LEFT, x, 0);
+    lv_obj_t * b = chinst_btn(par, "-", SX(64), SY(56), on_chinst_step, -code);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, x, SY(32));
+    b = chinst_btn(par, "+", SX(64), SY(56), on_chinst_step, code);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, x + SX(228), SY(32));
+    lv_obj_t * v = lv_label_create(par);
+    lv_obj_set_style_text_font(v, SF(24), 0);
+    lv_obj_set_style_text_color(v, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_width(v, SX(156));
+    lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(v, LV_ALIGN_TOP_LEFT, x + SX(68), SY(46));
+    return v;
+}
+
+static void open_chinst_dialog(lv_event_t * e) {
+    (void)e;
+    if (chinst_dlg || !cur_modal || settings.client_mode) return;
+    if (!toon_state.ch_inst_valid) { boxtalk_get_ch_settings(); return; }
+    chinst_type = toon_state.ch_heating_type == CH_INST_MANUAL ? CH_INST_MANUAL : CH_INST_STANDARD;
+    chinst_temp = (int)(toon_state.ch_max_temp + 0.5f);
+    chinst_rate = (int)(toon_state.ch_max_rate + 0.5f);
+
+    /* over the Verwarming window, gone with it */
+    chinst_dlg = lv_obj_create(cur_modal);
+    lv_obj_remove_style_all(chinst_dlg);
+    lv_obj_set_size(chinst_dlg, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(chinst_dlg, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(chinst_dlg, LV_OPA_60, 0);
+    lv_obj_add_flag(chinst_dlg, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(chinst_dlg, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(chinst_dlg, on_chinst_cancel, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(chinst_dlg, on_chinst_deleted, LV_EVENT_DELETE, NULL);
+
+    lv_obj_t * p = lv_obj_create(chinst_dlg);
+    lv_obj_set_size(p, SX(680), SY(430));
+    lv_obj_center(p);
+    lv_obj_set_style_bg_color(p, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_color(p, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_radius(p, 16, 0);
+    lv_obj_set_style_pad_all(p, SX(24), 0);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t * t = lv_label_create(p);
+    lv_label_set_text(t, tr("Verwarmingsinstallatie", "Heating installation"));
+    lv_obj_set_style_text_font(t, SF(28), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    lv_coord_t bw = SX(305);
+    chinst_btn_std = chinst_btn(p, tr("Standaard (90\xC2\xB0, max. 3\xC2\xB0 /uur)", "Default (90\xC2\xB0, max. 3\xC2\xB0 /hour)"),
+                                bw, SY(56), on_chinst_type, CH_INST_STANDARD);
+    lv_obj_align(chinst_btn_std, LV_ALIGN_TOP_LEFT, 0, SY(50));
+    chinst_btn_man = chinst_btn(p, tr("Handmatig", "Manual"), bw, SY(56), on_chinst_type, CH_INST_MANUAL);
+    lv_obj_align(chinst_btn_man, LV_ALIGN_TOP_RIGHT, 0, SY(50));
+
+    chinst_manual_box = lv_obj_create(p);
+    lv_obj_remove_style_all(chinst_manual_box);
+    lv_obj_set_size(chinst_manual_box, LV_PCT(100), SY(100));
+    lv_obj_align(chinst_manual_box, LV_ALIGN_TOP_LEFT, 0, SY(130));
+    lv_obj_clear_flag(chinst_manual_box, LV_OBJ_FLAG_SCROLLABLE);
+    chinst_lbl_temp = chinst_stepper(chinst_manual_box, 0, tr("Aanvoertemperatuur", "Flow temperature"), 1);
+    chinst_lbl_rate = chinst_stepper(chinst_manual_box, SX(334), tr("Max. opwarmsnelheid", "Max. heating rate"), 2);
+
+    lv_obj_t * note = lv_label_create(p);
+    lv_obj_set_width(note, LV_PCT(100));
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(note, tr("Gedeeld met de Eneco-weergave; het wordt direct in de thermostaat opgeslagen.",
+                               "Shared with the Eneco UI; stored in the thermostat straight away."));
+    lv_obj_set_style_text_font(note, SF(16), 0);
+    lv_obj_set_style_text_color(note, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_align(note, LV_ALIGN_TOP_LEFT, 0, SY(244));
+
+    lv_obj_t * b = chinst_btn(p, tr("Annuleren", "Cancel"), bw, SY(56), on_chinst_cancel, 0);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    b = chinst_btn(p, tr("Opslaan", "Save"), bw, SY(56), on_chinst_save, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_ACCENT), 0);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    chinst_paint();
+}
+
 /* ============================ live ticks ============================ */
 
 static void heating_tick(void) {
+    chinst_row_sync();
     offset_sync();
     preheat_row_sync();
     if (s_ot_err_display_countdown > 0) {
@@ -1712,7 +1885,7 @@ static void open_waste_modal(lv_event_t * e) {
 
 static void open_heating_modal(lv_event_t * e) {
     (void)e;
-    lv_obj_t * p = modal_open(tr("Verwarming", "Heating"), 540);
+    lv_obj_t * p = modal_open(tr("Verwarming", "Heating"), 600);
     int y = 70;
 
     /* indoor temp calibration */
@@ -1743,6 +1916,26 @@ static void open_heating_modal(lv_event_t * e) {
         preheat_row_sync();
     }
     y += 75;
+
+    /* Verwarmingsinstallatie: Standaard / Handmatig (max flow temperature,
+     * max heating rate); tap the row for the dialog. */
+    lv_obj_t * r_ci = panel_row(p, y, tr("Verwarmingsinstallatie", "Heating installation"), &lbl_chinst_val);
+    lv_obj_set_style_text_font(lbl_chinst_val, SF(20), 0);
+    lv_obj_align(lbl_chinst_val, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    chinst_shown = -2;
+    if (settings.client_mode) {
+        lv_label_set_text(lbl_chinst_val, tr("Beheerd door Master", "Managed by Master"));
+    } else {
+        lv_obj_t * ed = lv_label_create(r_ci);
+        lv_label_set_text(ed, tr("Wijzigen " LV_SYMBOL_RIGHT, "Change " LV_SYMBOL_RIGHT));
+        lv_obj_set_style_text_font(ed, SF(20), 0);
+        lv_obj_set_style_text_color(ed, lv_color_hex(THEME_ACCENT_BLUE), 0);
+        lv_obj_align(ed, LV_ALIGN_RIGHT_MID, 0, 0);
+        lv_obj_add_event_cb(r_ci, open_chinst_dialog, LV_EVENT_CLICKED, NULL);
+        chinst_row_sync();
+        boxtalk_get_ch_settings();
+    }
+    y += 85;
 
     /* boiler control type */
     lv_obj_t * box = lv_obj_create(p);
@@ -7365,6 +7558,12 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);
     else if (!strcmp(which, "integrations")) open_integrations_modal(NULL);
     else if (!strcmp(which, "notify"))  open_notify_modal(NULL);
+    else if (!strcmp(which, "heating")) open_heating_modal(NULL);
+    else if (!strcmp(which, "chinst"))  { open_heating_modal(NULL); open_chinst_dialog(NULL); }
+    else if (!strcmp(which, "chinstman")) {
+        open_heating_modal(NULL); open_chinst_dialog(NULL);
+        chinst_type = CH_INST_MANUAL; chinst_temp = 60; chinst_rate = 2; chinst_paint();
+    }
 }
 /* Sim: click the settings tile with this title ("stile:<title>"). The
  * latest tile with that title wins (the screen may have been rebuilt). */

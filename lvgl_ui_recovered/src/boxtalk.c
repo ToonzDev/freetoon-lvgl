@@ -871,6 +871,23 @@ static void handle_msg(const char* xml) {
                 fprintf(stderr, "[bxt] temp offset = %+.1f\n", v);
             }
         }
+        /* GetChSettings response: the Verwarmingsinstallatie (qt-gui's
+           heatingType / maxHeaterTemp / maxHeatingRate). */
+        if (!settings.client_mode && strstr(xml, "GetChSettingsResponse")) {
+            float t, mt, mr;
+            if (elem_text_float(xml, "heatingType", &t) &&
+                elem_text_float(xml, "maxHeaterTemp", &mt) &&
+                elem_text_float(xml, "maxHeatingRate", &mr)) {
+                toon_state.ch_heating_type = (int)t;
+                toon_state.ch_max_temp = mt;
+                toon_state.ch_max_rate = mr;
+                toon_state.ch_inst_valid = 1;
+                fprintf(stderr, "[bxt] CH settings: type %d, max %.0f C, %.0f C/h\n", (int)t, mt, mr);
+            } else {
+                static int chs_log_n = 0;
+                if (chs_log_n++ < 2) fprintf(stderr, "[bxt] GetChSettings answer not understood: %.300s\n", xml);
+            }
+        }
         /* GetBoilerType / SetBoilerType response — both echo the boiler type
            back in an <ot> element (0=OpenTherm, 1=On/Off). Log raw the first
            few times so the verb/serviceid can be confirmed on-device. */
@@ -1230,6 +1247,63 @@ int boxtalk_set_temp_offset(float deg) {
     fprintf(stderr, "[bxt] AdjustTempOffset offset=%s rc=%d\n", val, rc);
     if (rc == 0) { toon_state.temp_offset = tenths / 10.0f; toon_state.temp_offset_valid = 1; }
     boxtalk_get_temp_offset();   /* no response to Adjust: read it back */
+    return rc;
+}
+
+/* ---- Verwarmingsinstallatie (shared with qt-gui) ----
+ * qt-gui ThermostatSettingsApp.qml: GetChSettings -> GetChSettingsResponse
+ * with heatingType / maxHeaterTemp / maxHeatingRate / heaterFuelType;
+ * SetChSettings(heatingType, maxHeaterTemp, maxHeatingRate). Its screen
+ * offers Standaard (type 3, 90°, 3°/h) and Handmatig (type 0, 6..90°,
+ * 1..8°/h). happ_thermstat persists them in config_happ_thermstat.xml. */
+int boxtalk_get_ch_settings(void) {
+#ifdef SIM
+    if (!toon_state.ch_inst_valid) {
+        toon_state.ch_heating_type = CH_INST_STANDARD;
+        toon_state.ch_max_temp = 90.0f;
+        toon_state.ch_max_rate = 3.0f;
+        toon_state.ch_inst_valid = 1;
+    }
+    return 0;
+#endif
+    if (settings.client_mode) return -1;
+    char buf[512];
+    snprintf(buf, sizeof(buf),
+        "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
+        "serviceid=\"urn:hcb-hae-com:serviceId:Thermostat\" requestid=\"%d-gch\">"
+        "<u:GetChSettings xmlns:u=\"urn:hcb-hae-com:service:Thermostat:1\">"
+        "</u:GetChSettings></action>",
+        OUR_UUID, THERMD_UUID, getpid());
+    return send_msg(buf);
+}
+
+int boxtalk_set_ch_settings(int type, int max_temp, int max_rate) {
+    if (type != CH_INST_STANDARD && type != CH_INST_MANUAL) return -1;
+    if (type == CH_INST_STANDARD) { max_temp = 90; max_rate = 3; }   /* as qt-gui's "Standaard" */
+    if (max_temp < 6)  max_temp = 6;
+    if (max_temp > 90) max_temp = 90;
+    if (max_rate < 1)  max_rate = 1;
+    if (max_rate > 8)  max_rate = 8;
+#ifdef SIM
+    toon_state.ch_heating_type = type;
+    toon_state.ch_max_temp = (float)max_temp;
+    toon_state.ch_max_rate = (float)max_rate;
+    toon_state.ch_inst_valid = 1;
+    fprintf(stderr, "[bxt] SetChSettings type=%d max=%d rate=%d (sim)\n", type, max_temp, max_rate);
+    return 0;
+#endif
+    if (settings.client_mode) return -1;
+    char buf[640];
+    snprintf(buf, sizeof(buf),
+        "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
+        "serviceid=\"urn:hcb-hae-com:serviceId:Thermostat\" requestid=\"%d-sch\">"
+        "<u:SetChSettings xmlns:u=\"urn:hcb-hae-com:service:Thermostat:1\">"
+        "<heatingType>%d</heatingType><maxHeaterTemp>%d</maxHeaterTemp>"
+        "<maxHeatingRate>%d</maxHeatingRate></u:SetChSettings></action>",
+        OUR_UUID, THERMD_UUID, getpid(), type, max_temp, max_rate);
+    int rc = send_msg(buf);
+    fprintf(stderr, "[bxt] SetChSettings type=%d max=%d rate=%d rc=%d\n", type, max_temp, max_rate, rc);
+    boxtalk_get_ch_settings();   /* read back what happ_thermstat kept */
     return rc;
 }
 
