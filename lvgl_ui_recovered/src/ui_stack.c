@@ -108,6 +108,7 @@ void ui_refresh_theme(void) {
 
 static uint32_t last_activity_ms = 0;
 static int      is_dimmed = 0;
+static void     set_dim_timers(int dimmed);
 static int      is_black_screen = 0;
 
 static lv_obj_t * scr_black = NULL;
@@ -208,6 +209,7 @@ void ui_dim_now(void) {
         is_black_screen = 0;
     }
     is_dimmed = 1;
+    set_dim_timers(1);
     wake_pending = 0;
     dim_suppress_wake_until = lv_tick_get() + 600; /* ignore lingering touch while releasing */
     lv_indev_t * id = lv_indev_get_next(NULL);
@@ -220,6 +222,27 @@ void ui_dim_now(void) {
 
 int ui_is_dimmed(void) {
     return is_dimmed;
+}
+
+/* While the dim (or black) screen is up nothing moves faster than the 1 s
+   clock, yet LVGL still runs the display refresh timer every 20 ms and polls
+   the touchscreen every 30 ms. Each of those wakes the CPU, which keeps the
+   Toon 1's i.MX27 out of its idle state and warms the case right next to the
+   room-temperature sensor (the reading drifts ~0.5 C up after a restart).
+   Slow both timers down while dimmed and restore the defaults on wake.
+   A touch is still picked up within DIM_INDEV_PERIOD_MS. Dim-screen
+   animations need the normal frame rate, so leave the timers alone then. */
+#define DIM_REFR_PERIOD_MS   100
+#define DIM_INDEV_PERIOD_MS  100
+static void set_dim_timers(int dimmed) {
+    int slow = dimmed && !settings.anim_dim_enabled;
+    lv_disp_t * d = lv_disp_get_default();
+    if (d && d->refr_timer)
+        lv_timer_set_period(d->refr_timer, slow ? DIM_REFR_PERIOD_MS : LV_DISP_DEF_REFR_PERIOD);
+    for (lv_indev_t * id = lv_indev_get_next(NULL); id; id = lv_indev_get_next(id)) {
+        if (id->driver && id->driver->read_timer)
+            lv_timer_set_period(id->driver->read_timer, slow ? DIM_INDEV_PERIOD_MS : LV_INDEV_DEF_READ_PERIOD);
+    }
 }
 
 /* Set the active backlight — either the fixed value, or following the ambient
@@ -250,6 +273,7 @@ void ui_idle_tick(void) {
         boxtalk_request_indoor_refresh();
         ui_pop();
         is_dimmed = 0;
+        set_dim_timers(0);
         is_black_screen = 0;
         lv_obj_clear_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
         apply_active_brightness();
@@ -393,6 +417,7 @@ void ui_idle_tick(void) {
             is_black_screen = 0;
         }
         is_dimmed = 1;
+        set_dim_timers(1);
         lv_obj_add_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
     }
 }
