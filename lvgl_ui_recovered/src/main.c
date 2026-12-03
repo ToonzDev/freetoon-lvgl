@@ -294,9 +294,13 @@ int main(int argc, char** argv) {
     while (1) {
         uint32_t delay_ms = lv_timer_handler();
         /* Sleep until the next timer is due (1..10 ms) so animation frames
-         * keep a regular cadence instead of a fixed 5 ms after a slow frame. */
+         * keep a regular cadence instead of a fixed 5 ms after a slow frame.
+         * While dimmed, trust LVGL's own "next timer due" up to 100 ms: the
+         * 10 ms cap alone woke the CPU ~100x/s on an unchanging screen,
+         * which on a Toon 1 warms the room-temperature sensor. */
+        uint32_t max_sleep_ms = ui_is_dimmed() ? 100 : 10;
         if (delay_ms < 1)  delay_ms = 1;
-        if (delay_ms > 10) delay_ms = 10;
+        if (delay_ms > max_sleep_ms) delay_ms = max_sleep_ms;
         usleep(delay_ms * 1000u);
         /* Advance LVGL's clock by REAL elapsed wall time, not a fixed 5ms. A
          * slow render makes one iteration take far longer than 5ms; the old
