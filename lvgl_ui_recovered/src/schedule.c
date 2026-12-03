@@ -133,6 +133,44 @@ int schedule_add(const schedule_entry_t * e) {
     return 0;
 }
 
+/* Copy the switch points of day `from` to every day in `to_mask` (bit d =
+ * day d, 0 = Monday), replacing what those days had - as qt-gui's "Kopieer".
+ * Nothing changes unless the result fits SCHEDULE_MAX. The caller saves
+ * (schedule_save() recomputes the end times). */
+int schedule_copy_day(int from, unsigned to_mask) {
+    if (from < 0 || from > 6) return -1;
+    to_mask &= 0x7f & ~(1u << from);
+    int nfrom = 0, kept = 0, ndays = 0;
+    for (int d = 0; d < 7; d++) if (to_mask & (1u << d)) ndays++;
+    for (int i = 0; i < schedule_count; i++) {
+        int d = schedule_entries[i].start_day;
+        if (d == from) nfrom++;
+        if (!(to_mask & (1u << d))) kept++;
+    }
+    if (nfrom == 0 || ndays == 0) return SCHEDULE_COPY_NOTHING;
+    if (kept + nfrom * ndays > SCHEDULE_MAX) return SCHEDULE_COPY_FULL;
+
+    schedule_entry_t src[SCHEDULE_MAX], out[SCHEDULE_MAX];
+    int ns = 0, no = 0;
+    for (int i = 0; i < schedule_count; i++) {
+        if (schedule_entries[i].start_day == from) src[ns++] = schedule_entries[i];
+        if (!(to_mask & (1u << schedule_entries[i].start_day))) out[no++] = schedule_entries[i];
+    }
+    for (int d = 0; d < 7; d++) {
+        if (!(to_mask & (1u << d))) continue;
+        for (int k = 0; k < ns; k++) {
+            schedule_entry_t e = src[k];
+            e.start_day = d;
+            e.end_day = d;        /* schedule_save() recomputes the ends */
+            out[no++] = e;
+        }
+    }
+    memcpy(schedule_entries, out, (size_t)no * sizeof out[0]);
+    schedule_count = no;
+    qsort(schedule_entries, schedule_count, sizeof(schedule_entry_t), compare_entries);
+    return 0;
+}
+
 int schedule_remove(int idx) {
     if (idx < 0 || idx >= schedule_count) return -1;
     memmove(&schedule_entries[idx], &schedule_entries[idx + 1],

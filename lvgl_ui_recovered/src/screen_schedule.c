@@ -53,6 +53,7 @@ static lv_obj_t * lbl_preheat = NULL;
 static void rebuild_day_list(void);
 static void rebuild_timeline(void);
 static void show_edit_modal(int idx);   /* idx<0 = add new */
+static void on_copy_day(lv_event_t * e);
 
 static void on_back(lv_event_t * e) { (void)e; ui_pop(); }
 
@@ -264,6 +265,174 @@ static void rebuild_day_list(void) {
     lv_obj_set_style_text_color(add_lbl, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_text_font(add_lbl, SF(18), 0);
     lv_obj_center(add_lbl);
+
+    /* "Kopieer dag": this day's switch points to other days (as qt-gui) */
+    if (row_count > 0) {
+        lv_obj_t * cp = lv_btn_create(day_list);
+        lv_obj_set_size(cp, 180, 50);
+        lv_obj_set_pos(cp, 190, row_y + 4);
+        lv_obj_set_style_bg_color(cp, lv_color_hex(THEME_BTN_BG), 0);
+        lv_obj_set_style_radius(cp, 10, 0);
+        lv_obj_add_event_cb(cp, on_copy_day, LV_EVENT_CLICKED, NULL);
+        lv_obj_t * cl = lv_label_create(cp);
+        lv_label_set_text(cl, tr("Kopieer dag", "Copy day"));
+        lv_obj_set_style_text_color(cl, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(cl, SF(18), 0);
+        lv_obj_center(cl);
+    }
+}
+
+/* ---------- copy-day dialog ----------
+ * qt-gui's "Kopieer <dag> naar:": pick the target days (the source day is
+ * greyed out), Kopiëren replaces their switch points with this day's. */
+static lv_obj_t * copy_modal = NULL;
+static lv_obj_t * copy_day_btn[7];
+static lv_obj_t * copy_msg = NULL;
+static unsigned   copy_mask = 0;
+
+static void copy_paint(void) {
+    for (int d = 0; d < 7; d++) {
+        if (!copy_day_btn[d]) continue;
+        int on = (copy_mask >> d) & 1;
+        lv_obj_set_style_bg_color(copy_day_btn[d], lv_color_hex(on ? THEME_BTN_ACCENT : THEME_BTN_BG), 0);
+        lv_obj_set_style_border_width(copy_day_btn[d], on ? 2 : 0, 0);
+    }
+}
+static void copy_close(void) {
+    if (copy_modal) { lv_obj_del_async(copy_modal); copy_modal = NULL; copy_msg = NULL; }
+    for (int d = 0; d < 7; d++) copy_day_btn[d] = NULL;
+}
+static void on_copy_toggle(lv_event_t * e) {
+    int d = (int)(intptr_t)lv_event_get_user_data(e);
+    if (d == selected_day) return;
+    copy_mask ^= 1u << d;
+    copy_paint();
+}
+static void on_copy_quick(lv_event_t * e) {
+    unsigned m = (unsigned)(uintptr_t)lv_event_get_user_data(e);
+    copy_mask = m & ~(1u << selected_day);
+    copy_paint();
+}
+static void copy_apply(void * ctx) {
+    (void)ctx;
+    int rc = schedule_copy_day(selected_day, copy_mask);
+    if (rc == SCHEDULE_COPY_FULL) {
+        if (copy_msg) lv_label_set_text_fmt(copy_msg, tr("Te veel schakelpunten (max. %d): kies minder dagen.",
+                                                         "Too many switch points (max. %d): pick fewer days."), SCHEDULE_MAX);
+        return;
+    }
+    if (rc != 0) {
+        if (copy_msg) lv_label_set_text(copy_msg, tr("Kies eerst een of meer dagen.", "Pick one or more days first."));
+        return;
+    }
+    fprintf(stderr, "[sched] copied %s to day mask 0x%02x\n", schedule_day_short(selected_day), copy_mask);
+    if (schedule_save() == 0) {
+        rebuild_timeline();
+        rebuild_day_list();
+    }
+    copy_close();
+}
+static void on_copy_go(lv_event_t * e) {
+    (void)e;
+    if (!copy_mask) {
+        if (copy_msg) lv_label_set_text(copy_msg, tr("Kies eerst een of meer dagen.", "Pick one or more days first."));
+        return;
+    }
+    pin_gate(copy_apply, NULL);
+}
+static void on_copy_cancel(lv_event_t * e) { (void)e; copy_close(); }
+
+static lv_obj_t * copy_btn(lv_obj_t * par, const char * txt, int w, int h, const lv_font_t * f,
+                           lv_event_cb_t cb, uintptr_t ud) {
+    lv_obj_t * b = lv_btn_create(par);
+    lv_obj_set_size(b, w, h);
+    lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_radius(b, 10, 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)ud);
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_center(l);
+    return b;
+}
+
+static void on_copy_day(lv_event_t * e) {
+    (void)e;
+    if (copy_modal) return;
+    copy_mask = 0;
+    int is_small = (DISP_VER < 550);
+    copy_modal = lv_obj_create(lv_scr_act());
+    lv_obj_set_size(copy_modal, DISP_HOR, DISP_VER);
+    lv_obj_set_pos(copy_modal, 0, 0);
+    lv_obj_set_style_bg_color(copy_modal, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(copy_modal, 220, 0);
+    lv_obj_set_style_border_width(copy_modal, 0, 0);
+    lv_obj_set_style_radius(copy_modal, 0, 0);
+    lv_obj_set_style_pad_all(copy_modal, 0, 0);
+    lv_obj_clear_flag(copy_modal, LV_OBJ_FLAG_SCROLLABLE);
+
+    int pw = is_small ? 660 : 820, ph = is_small ? 340 : 440, pad = is_small ? 14 : 24;
+    lv_obj_t * panel = lv_obj_create(copy_modal);
+    lv_obj_set_size(panel, pw, ph);
+    lv_obj_align(panel, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_radius(panel, 16, 0);
+    lv_obj_set_style_border_color(panel, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(panel, 1, 0);
+    lv_obj_set_style_pad_all(panel, pad, 0);
+    lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+
+    const lv_font_t * fb = is_small ? SF(18) : SF(22);
+    lv_obj_t * title = lv_label_create(panel);
+    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(title, is_small ? SF(20) : SF(26), 0);
+    lv_label_set_text_fmt(title, tr("Kopieer %s naar:", "Copy %s to:"), schedule_day_short(selected_day));
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    /* the seven days */
+    int inner = pw - 2 * pad, gap = is_small ? 6 : 10;
+    int dw = (inner - 6 * gap) / 7, dh = is_small ? 52 : 70;
+    for (int d = 0; d < 7; d++) {
+        copy_day_btn[d] = copy_btn(panel, schedule_day_short(d), dw, dh, fb, on_copy_toggle, (uintptr_t)d);
+        lv_obj_align(copy_day_btn[d], LV_ALIGN_TOP_LEFT, d * (dw + gap), is_small ? 44 : 62);
+        if (d == selected_day) {
+            lv_obj_add_state(copy_day_btn[d], LV_STATE_DISABLED);
+            lv_obj_set_style_bg_opa(copy_day_btn[d], LV_OPA_40, LV_STATE_DISABLED);
+        }
+    }
+    /* quick picks */
+    int qw = is_small ? 150 : 190, qh = is_small ? 40 : 50, qy = is_small ? 110 : 152;
+    lv_obj_t * q = copy_btn(panel, tr("Werkdagen", "Weekdays"), qw, qh, fb, on_copy_quick, 0x1f);
+    lv_obj_align(q, LV_ALIGN_TOP_LEFT, 0, qy);
+    q = copy_btn(panel, tr("Weekend", "Weekend"), qw, qh, fb, on_copy_quick, 0x60);
+    lv_obj_align(q, LV_ALIGN_TOP_LEFT, qw + gap, qy);
+    q = copy_btn(panel, tr("Alle dagen", "All days"), qw, qh, fb, on_copy_quick, 0x7f);
+    lv_obj_align(q, LV_ALIGN_TOP_LEFT, 2 * (qw + gap), qy);
+
+    copy_msg = lv_label_create(panel);
+    lv_obj_set_width(copy_msg, inner);
+    lv_label_set_long_mode(copy_msg, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(copy_msg, is_small ? SF(16) : SF(18), 0);
+    lv_obj_set_style_text_color(copy_msg, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_label_set_text(copy_msg, tr("De schakelpunten van de gekozen dagen worden vervangen.",
+                                   "The switch points of the chosen days are replaced."));
+    lv_obj_align(copy_msg, LV_ALIGN_TOP_LEFT, 0, qy + qh + (is_small ? 12 : 22));
+
+    int bb_h = is_small ? 40 : 56, bb_w = is_small ? 145 : 190;
+    lv_obj_t * go = lv_btn_create(panel);
+    lv_obj_set_size(go, bb_w, bb_h);
+    lv_obj_align(go, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_set_style_bg_color(go, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x3388aa), 0);
+    lv_obj_add_event_cb(go, on_copy_go, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * l = lv_label_create(go); lv_label_set_text(l, tr("Kopieer", "Copy"));   /* (no ë in the font) */
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(l, fb, 0);
+    lv_obj_center(l);
+    lv_obj_t * cancel = copy_btn(panel, tr("Annuleren", "Cancel"), bb_w, bb_h, fb, on_copy_cancel, 0);
+    lv_obj_align(cancel, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    copy_paint();
 }
 
 /* ---------- edit modal ---------- */
@@ -602,12 +771,15 @@ static int scr_light_mode = -1;
 lv_obj_t * screen_schedule_create(void) {
     if (scr_root && scr_light_mode == settings.home_light_mode) {
         /* Refresh data each time we enter (in case schedule changed elsewhere) */
+        copy_close();                      /* no copy dialog left open from last time */
         schedule_load();
         rebuild_timeline();
         rebuild_day_list();
         return scr_root;
     }
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
+    copy_modal = copy_msg = NULL;          /* went with the old screen */
+    for (int d = 0; d < 7; d++) copy_day_btn[d] = NULL;
     scr_light_mode = settings.home_light_mode;
     memset(hour_labels, 0, sizeof(hour_labels));
     timeline_now_line = NULL;

@@ -26,6 +26,14 @@ int schedule_save(void);
 /* Append a new entry — used by the day-edit UI. Returns 0 if accepted. */
 int schedule_add(const schedule_entry_t * e);
 
+/* Copy day `from`'s switch points to the days in to_mask (bit d = day d,
+   0 = Monday), replacing theirs. 0 = done (then schedule_save()),
+   SCHEDULE_COPY_NOTHING = no source points / no target days,
+   SCHEDULE_COPY_FULL = would exceed SCHEDULE_MAX (nothing changed). */
+#define SCHEDULE_COPY_NOTHING -1
+#define SCHEDULE_COPY_FULL    -2
+int schedule_copy_day(int from, unsigned to_mask);
+
 /* Remove entry at index. */
 int schedule_remove(int idx);
 
