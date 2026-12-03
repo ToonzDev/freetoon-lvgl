@@ -568,6 +568,20 @@ static int dz_get(const char * query, char * body, size_t n) {
     return -1;
 }
 
+/* One device's getdevices answer (raw JSON), with FreeToon's own Domoticz
+ * login - for the Omvormers app's Domoticz source, whose own request has no
+ * login (it failed once Domoticz no longer trusted the Toon). Hidden
+ * devices ($ name) are included: a solar meter is often hidden. 0 = body. */
+int domoticz_get_device(int idx, char * body, size_t n) {
+    if (idx <= 0 || !settings.domoticz_host[0]) return -1;
+    char q[120];
+    snprintf(q, sizeof q, "json.htm?type=command&param=getdevices&rid=%d&displayhidden=1", idx);
+    if (dz_get(q, body, n) == 0 && strstr(body, "\"result\"")) return 0;
+    snprintf(q, sizeof q, "json.htm?type=devices&rid=%d&displayhidden=1", idx);   /* Domoticz before 2023.2 */
+    if (dz_get(q, body, n) == 0 && strstr(body, "\"result\"")) return 0;
+    return -1;
+}
+
 static int g_dz_list_complete = 1;
 
 /* Add the devices of one getdevices answer to out[] (skipping idx already

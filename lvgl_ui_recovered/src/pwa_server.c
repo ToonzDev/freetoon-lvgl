@@ -2106,6 +2106,7 @@ static int path_is_public(const char * path) {
     if (!strncmp(path, "/api/v1/marketplace/", 20)) return 1;
     /* inverter app daemon on the Toon itself; the handler refuses other peers */
     if (!strcmp(path, "/api/v1/solar/source")) return 1;
+    if (!strncmp(path, "/api/v1/domoticz/device?", 24)) return 1;   /* the same: loopback only */
     /* heartbeat of the Toon that drives this Toon's boiler; the handler
      * only takes private addresses (and only the master when one is set) */
     if (!strcmp(path, "/api/v1/boiler/remote")) return 1;
@@ -3242,6 +3243,29 @@ static int handle_solar_source_post(int fd, const char * body) {
     return send_json_response(fd, 200, "{\"ok\":true,\"slots\":2}");
 }
 
+/* GET /api/v1/domoticz/device?idx=N: one Domoticz device, fetched with
+ * FreeToon's own Domoticz login. Only from the Toon itself: the Omvormers
+ * app's Domoticz source asks here when its own (login-less) request finds
+ * nothing, e.g. once the Toon is no longer a trusted network in Domoticz. */
+static int handle_domoticz_device_get(int fd, const char * path) {
+    struct sockaddr_in peer;
+    socklen_t pl = sizeof peer;
+    if (getpeername(fd, (struct sockaddr *)&peer, &pl) != 0 || peer.sin_family != AF_INET ||
+        ntohl(peer.sin_addr.s_addr) != 0x7f000001)
+        return send_status(fd, 403, "Forbidden", "{\"err\":\"local only\"}");
+    const char * q = strstr(path, "idx=");
+    int idx = q ? atoi(q + 4) : 0;
+    if (idx <= 0) return send_status(fd, 400, "Bad Request", "{\"err\":\"need idx\"}");
+    static char body[16384];                 /* one device; only this thread at a time */
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&mu);
+    int rc = settings.enable_domoticz ? domoticz_get_device(idx, body, sizeof body) : -1;
+    int ret = rc == 0 ? send_json_response(fd, 200, body)
+                      : send_status(fd, 502, "Bad Gateway", "{\"err\":\"Domoticz did not give this device\"}");
+    pthread_mutex_unlock(&mu);
+    return ret;
+}
+
 static time_t g_solar_saved_at;
 
 /* Every source that counts now (they add up, see energy_solar_w()). */
@@ -3652,6 +3676,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/api/v1/boiler"))             return handle_v1_boiler_get(fd);
         if (!strcmp(path, "/api/v1/sensors"))            return handle_v1_sensors_get(fd);
         if (!strcmp(path, "/api/v1/energy/live"))        return handle_v1_energy_live_get(fd);
+        if (!strncmp(path, "/api/v1/domoticz/device?", 24)) return handle_domoticz_device_get(fd, path);
 
         /* ---- Legacy / PWA endpoints ---- */
         if (!strcmp(path, "/api/state"))         return handle_state(fd);

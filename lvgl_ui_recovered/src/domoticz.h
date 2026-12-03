@@ -1,5 +1,6 @@
 #ifndef TOON_DOMOTICZ_H
 #define TOON_DOMOTICZ_H
+#include <stddef.h>   /* size_t */
 
 /* Domoticz JSON-API client — an alternative to Home Assistant for users who
  * run Domoticz for their lights + blinds. Talks to the device's HTTP JSON API
@@ -58,6 +59,9 @@ void domoticz_set_selector_async(int idx, int level);
  * did not answer. */
 typedef struct { int idx; char name[48]; char type[40]; char data[40]; } dz_item_t;
 int  domoticz_list_all(dz_item_t * out, int max);
+/* One device's raw getdevices JSON with FreeToon's Domoticz login (hidden
+ * devices included); 0 = body filled. For /api/v1/domoticz/device. */
+int  domoticz_get_device(int idx, char * body, size_t n);
 /* 0 when the last domoticz_list_all() answer was cut off (slow Domoticz,
  * curl time limit), so the list misses devices at the end. */
 int  domoticz_list_complete(void);
