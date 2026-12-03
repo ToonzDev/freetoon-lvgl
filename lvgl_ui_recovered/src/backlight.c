@@ -69,6 +69,13 @@ static void * als_thread(void * arg) {
     return NULL;
 }
 void backlight_als_start(void) {
+#ifdef TOON1
+    /* The Toon 1 has no LTR-303 ambient light sensor, so the poller would
+       only wake the CPU every 3 s to scan /sys/bus/iio for nothing. Skip it:
+       backlight_als_raw() stays -1 and auto-brightness keeps its fixed-level
+       fallback. */
+    return;
+#endif
     pthread_t t;
     if (pthread_create(&t, NULL, als_thread, NULL) == 0) pthread_detach(t);
 }
