@@ -53,6 +53,7 @@
 #include <string.h>
 #include <ctype.h>          /* isalnum — install id sanity check */
 #include <pthread.h>
+#include "client_link.h"   /* /client page: client_link_check_master */
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -2885,6 +2886,117 @@ static int handle_homey_get(int fd, const char * msg) {
     return sock_send_all(fd, body, pos);
 }
 
+/* ---- /client: Clientmodus (master Toon and its web login) ----------------
+ * The same settings as Instellingen > Clientmodus on the Toon, including the
+ * master check before saving (client_link_check_master); saving restarts the
+ * UI, as client mode only takes effect at start-up. The password is never
+ * sent back to the browser: empty = keep the stored one. */
+static int handle_client_get(int fd, const char * msg, int msg_ok) {
+    char host_esc[200], user_esc[200], status[240];
+    html_attr_esc(host_esc, sizeof host_esc, settings.master_host);
+    html_attr_esc(user_esc, sizeof user_esc, settings.master_web_user[0] ? settings.master_web_user : "admin");
+    if (!settings.client_mode)
+        snprintf(status, sizeof status, "Uit: deze Toon is zelf de master of staat alleen.");
+    else if (!toon_state.connected)
+        snprintf(status, sizeof status, "Aan, maar niet verbonden met %s.", settings.master_host);
+    else if (client_link_master_is_freetoon())
+        snprintf(status, sizeof status, "Verbonden met FreeToon-master %s.", settings.master_host);
+    else
+        snprintf(status, sizeof status, "Verbonden met %s als standaard Toon (geen FreeToon, of de login klopt niet).",
+                 settings.master_host);
+
+    char body[5120];
+    int pos = snprintf(body, sizeof body,
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        "<title>FreeToon - Clientmodus</title><style>"
+        "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1a2a;color:#e2e8f0;margin:0;padding:24px;line-height:1.5}"
+        ".card{max-width:600px;margin:0 auto;background:#1e293b;border-radius:12px;padding:24px}"
+        "h1{margin-top:0;font-size:22px;color:#38bdf8}p{color:#94a3b8;font-size:14px}"
+        "label{display:block;margin:14px 0 4px;font-size:14px}"
+        "input[type=text],input[type=password]{width:100%%;box-sizing:border-box;padding:9px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:15px}"
+        ".chk{display:flex;gap:8px;align-items:center;margin-top:14px}"
+        ".btn{background:#2563eb;color:#fff;border:0;padding:9px 18px;border-radius:6px;font-size:14px;cursor:pointer;margin-top:18px;text-decoration:none;display:inline-block}"
+        ".btn-sec{background:#334155;color:#e2e8f0}.st{background:#0f172a;border-radius:8px;padding:10px 14px;margin-top:18px}"
+        ".ok{color:#4ade80}.err{color:#f87171}</style></head><body><div class=\"card\"><h1>Clientmodus</h1>"
+        "<p>Als client toont deze Toon de thermostaat en ketel van een master-Toon en stuurt de bediening "
+        "daarheen. Gebruiker en wachtwoord zijn die van Webtoegang op de master (leeg als die geen login heeft). "
+        "Bij Opslaan wordt de master eerst gecontroleerd; daarna herstart de FreeToon-weergave.</p>"
+        "%s%s%s%s%s"
+        "<form method=\"post\" action=\"/client\">"
+        "<label class=\"chk\"><input type=\"checkbox\" name=\"on\" value=\"1\"%s> Clientmodus aan</label>"
+        "<label>IP-adres van de master</label>"
+        "<input type=\"text\" name=\"host\" value=\"%s\" placeholder=\"192.168.1.20\" autocomplete=\"off\">"
+        "<label>Web-gebruiker van de master</label>"
+        "<input type=\"text\" name=\"user\" value=\"%s\" autocomplete=\"off\">"
+        "<label>Web-wachtwoord van de master%s</label>"
+        "<input type=\"password\" name=\"pass\" placeholder=\"%s\" autocomplete=\"new-password\">"
+        "<button class=\"btn\">Opslaan</button></form>"
+        "<div class=\"st\"><b>Status:</b> %s</div>"
+        "<p style=\"margin-top:20px;text-align:center\"><a href=\"/\" class=\"btn btn-sec\">&larr; Terug naar Toon</a></p>"
+        "</div></body></html>",
+        msg ? "<p class=\"" : "", msg ? (msg_ok ? "ok" : "err") : "", msg ? "\">" : "", msg ? msg : "", msg ? "</p>" : "",
+        settings.client_mode ? " checked" : "",
+        host_esc, user_esc,
+        settings.master_web_pass[0] ? " (ingesteld - leeg laten om te houden)" : "",
+        settings.master_web_pass[0] ? "********" : "",
+        status);
+    if (pos < 0 || pos >= (int)sizeof body) return send_status(fd, 500, "Internal Server Error", "page too large");
+    char hdr[200];
+    int hn = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\n"
+        "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n", pos);
+    if (sock_send_all(fd, hdr, hn) < 0) return -1;
+    return sock_send_all(fd, body, pos);
+}
+
+static void * client_restart_thread(void * a) {
+    (void)a;
+    sleep(2);                         /* let the answer reach the browser first */
+    extern void ui_request_restart(void);
+    fprintf(stderr, "[pwa] client mode saved via /client - restarting the UI\n");
+    ui_request_restart();
+    return NULL;
+}
+
+static int handle_client_post(int fd, const char * req, const char * body) {
+    if (!homey_same_origin(req))
+        return send_status(fd, 403, "Forbidden", "cross-site request refused");
+    char on[8] = "", host[sizeof settings.master_host] = "", user[sizeof settings.master_web_user] = "";
+    char pass[sizeof settings.master_web_pass] = "";
+    form_get(body, "on", on, sizeof on);
+    form_get(body, "host", host, sizeof host);
+    form_get(body, "user", user, sizeof user);
+    form_get(body, "pass", pass, sizeof pass);
+    settings_sanitize_str(host); settings_sanitize_str(user); settings_sanitize_str(pass);
+    char * h = host; while (*h == ' ') h++;
+    memmove(host, h, strlen(h) + 1);
+    for (size_t L = strlen(host); L && host[L - 1] == ' '; ) host[--L] = 0;
+    if (!user[0]) snprintf(user, sizeof user, "admin");
+    if (!pass[0]) snprintf(pass, sizeof pass, "%s", settings.master_web_pass);   /* keep */
+    int want = on[0] != 0;
+
+    if (want) {
+        char msg[200];
+        int rc = client_link_check_master(host, user, pass, msg, sizeof msg);
+        if (rc != CL_CHECK_OK && rc != CL_CHECK_STOCK) {
+            char m2[260];
+            snprintf(m2, sizeof m2, "%s Niets opgeslagen.", msg);
+            return handle_client_get(fd, m2, 0);
+        }
+    }
+    settings.client_mode = want;
+    snprintf(settings.master_host, sizeof settings.master_host, "%s", host);
+    snprintf(settings.master_web_user, sizeof settings.master_web_user, "%s", user);
+    snprintf(settings.master_web_pass, sizeof settings.master_web_pass, "%s", pass);
+    settings_save();
+    pthread_t t;
+    if (pthread_create(&t, NULL, client_restart_thread, NULL) == 0) pthread_detach(t);
+    return handle_client_get(fd, want ? "Master gecontroleerd en opgeslagen. De FreeToon-weergave herstart nu; "
+                                        "vernieuw deze pagina over een halve minuut."
+                                      : "Clientmodus uit, opgeslagen. De FreeToon-weergave herstart nu.", 1);
+}
+
 static int handle_homey_post(int fd, const char * req, const char * body) {
     if (!homey_same_origin(req))
         return send_status(fd, 403, "Forbidden", "cross-site request refused");
@@ -3568,6 +3680,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/ketellog") || !strcmp(path, "/ketellog?view"))
             return handle_ketellog_get(fd, path[9] == '?');
         if (!strcmp(path, "/homey"))       return handle_homey_get(fd, NULL);
+        if (!strcmp(path, "/client"))      return handle_client_get(fd, NULL, 0);
         if (!strcmp(path, "/agenda"))       return handle_agenda_get(fd, NULL);
         if (!strcmp(path, "/agenda?saved")) return handle_agenda_get(fd, "Opgeslagen. De Toon haalt de agenda nu op.");
         if (!strcmp(path, "/homey?saved")) return handle_homey_get(fd, "Opgeslagen.");
@@ -3611,6 +3724,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/ketellog/start")) { ketellog_start(60); return send_redirect(fd, "/logs", NULL); }
         if (!strcmp(path, "/ketellog/stop"))  { ketellog_stop();    return send_redirect(fd, "/logs", NULL); }
         if (!strcmp(path, "/homey"))          return handle_homey_post(fd, req, body);
+        if (!strcmp(path, "/client"))         return handle_client_post(fd, req, body);
         if (!strcmp(path, "/agenda"))         return handle_agenda_post(fd, req, body);
         if (!strcmp(path, "/solar"))          return handle_solar_post(fd, req, body);
         if (!strcmp(path, "/schema"))         return handle_schema_post(fd, req, body);
