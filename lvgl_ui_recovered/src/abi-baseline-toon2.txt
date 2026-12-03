@@ -114,6 +114,7 @@ remove@GLIBC_2.4
 rename@GLIBC_2.4
 select@GLIBC_2.4
 send@GLIBC_2.4
+setpriority@GLIBC_2.4
 setsockopt@GLIBC_2.4
 setvbuf@GLIBC_2.4
 shutdown@GLIBC_2.4

@@ -36,6 +36,7 @@
 #include <unistd.h>
 #include <time.h>
 #include <signal.h>
+#include <sys/resource.h>
 
 /* Wrap evdev_read so any PR event marks activity for the idle timer. */
 static void evdev_read_with_activity(lv_indev_drv_t * drv, lv_indev_data_t * data) {
@@ -45,15 +46,13 @@ static void evdev_read_with_activity(lv_indev_drv_t * drv, lv_indev_data_t * dat
 
 /* DISP_HOR / DISP_VER come from display.h (per-target geometry).
  *
- * 100-line partial draw buffer. A bigger (third-screen) buffer was tried to cut
- * the per-scroll-frame render-pass count on the object-dense Settings/list
- * screens — measured zero difference, confirming scrolling is pixel-bound
- * (every visible pixel recomputed each frame as the list moves) against the
- * ARM926 + uncached framebuffer, not pass overhead. Reverted to keep RAM low. */
-#define DRAW_BUF_LINES 100
+ * FULL-SCREEN draw buffer: the whole dirty region is composed off-screen and
+ * flushed in ONE memcpy, so scrolling never shows a half-drawn frame (the old
+ * 100-line buffer flushed horizontal bands to the live framebuffer). Buffer
+ * size does not change render speed (pixel-bound). 768 KB at 16bpp 800x480. */
+#define DRAW_BUF_LINES DISP_VER
 
 static lv_color_t buf1[DISP_HOR * DRAW_BUF_LINES];
-static lv_color_t buf2[DISP_HOR * DRAW_BUF_LINES];
 
 /* Framebuffer + LVGL + touch bring-up. Skipped entirely in headless WASM-host
  * mode so the stock qt-gui can own the panel while we still run the data
@@ -78,7 +77,8 @@ static void init_display_and_input(void) {
      * rendering cached + one streaming memcpy. See git history if revisiting
      * (e.g. on a cached-fb platform). */
     static lv_disp_draw_buf_t draw_buf;
-    lv_disp_draw_buf_init(&draw_buf, buf1, buf2, DISP_HOR * DRAW_BUF_LINES);
+    /* Single buffer: the flush is synchronous, a second one cannot overlap. */
+    lv_disp_draw_buf_init(&draw_buf, buf1, NULL, DISP_HOR * DRAW_BUF_LINES);
     static lv_disp_drv_t disp_drv;
     lv_disp_drv_init(&disp_drv);
     disp_drv.draw_buf = &draw_buf;
@@ -115,6 +115,10 @@ int main(int argc, char** argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
     logstamp_start();      /* "YYYY-MM-DD HH:MM:SS " in front of every log line */
+
+    /* Modest nice (-5): the renderer shares one 400 MHz core with the pollers;
+     * traces showed ~20% of a heavy scroll frame lost to preemption. Needs root. */
+    setpriority(PRIO_PROCESS, 0, -5);
 
     /* Boot-picker mode: ui_launcher.sh runs us with --bootpick at boot.
      * We render only the picker screen and exit with rc 0 (freetoon)
@@ -292,8 +296,12 @@ int main(int argc, char** argv) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     uint32_t last_tick_ms = (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u);
     while (1) {
-        lv_timer_handler();
-        usleep(5000);
+        uint32_t delay_ms = lv_timer_handler();
+        /* Sleep until the next timer is due (1..10 ms) so animation frames
+         * keep a regular cadence instead of a fixed 5 ms after a slow frame. */
+        if (delay_ms < 1)  delay_ms = 1;
+        if (delay_ms > 10) delay_ms = 10;
+        usleep(delay_ms * 1000u);
         /* Advance LVGL's clock by REAL elapsed wall time, not a fixed 5ms. A
          * slow render makes one iteration take far longer than 5ms; the old
          * fixed lv_tick_inc(5) then made lv_tick lag wall-clock badly, so
