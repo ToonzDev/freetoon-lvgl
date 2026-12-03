@@ -13,6 +13,7 @@
  * character set before being interpolated into the curl command line.
  */
 #include "client_link.h"
+#include "i18n.h"
 #include "shell_util.h"
 #include "settings.h"
 #include "boxtalk.h"
@@ -118,6 +119,76 @@ static int master_login(void) {
         fprintf(stderr, "[client_link] sign-in on master %s failed — check the username "
                         "and password in Settings > Client mode\n", settings.master_host);
     return ok ? 0 : -1;
+}
+
+/* Check a master before Client mode is saved (Settings > Clientmodus,
+ * "Toepassen"): FreeToon's web port answering, then its login with these
+ * credentials (own cookie file, the running link is left alone), else a
+ * stock Toon's happ_thermstat on port 80. Blocks up to ~15 s: call it off
+ * the UI thread. Returns CL_CHECK_*; `msg` gets one line for the screen. */
+int client_link_check_master(const char * host, const char * user, const char * pass,
+                             char * msg, size_t n) {
+    if (!host || !host_ok(host)) {
+        snprintf(msg, n, "%s", tr("Ongeldig master-adres.", "Invalid master address."));
+        return CL_CHECK_UNREACHABLE;
+    }
+    char cmd[320], code[8] = "";
+    snprintf(cmd, sizeof cmd,
+        "curl -s -m 5 -o /dev/null -w '%%{http_code}' 'http://%s:%d/api/state' 2>/dev/null",
+        host, MASTER_PORT);
+    FILE * f = popen(cmd, "r");
+    if (f) { if (!fgets(code, sizeof code, f)) code[0] = 0; pclose(f); }
+    int http = atoi(code);
+    if (http == 200) {
+        snprintf(msg, n, tr("FreeToon-master %s gevonden (zonder login).", "FreeToon master %s found (no login)."), host);
+        return CL_CHECK_OK;
+    }
+    if (http > 0) {                                   /* FreeToon, behind its login */
+        if (!pass || !pass[0]) {
+            snprintf(msg, n, "%s", tr("De master vraagt een login: vul gebruiker en wachtwoord in.",
+                                      "The master asks for a login: fill in user and password."));
+            return CL_CHECK_BAD_LOGIN;
+        }
+        const char * jar = "/var/volatile/tmp/ft_master_check";
+        unlink(jar);
+        snprintf(cmd, sizeof cmd,
+            "curl -s -m 8 -o /dev/null -c %s --data-binary @- 'http://%s:%d/login' 2>/dev/null",
+            jar, host, MASTER_PORT);
+        int ok = 0;
+        FILE * w = popen(cmd, "w");
+        if (w) {
+            char u[100], p[100];
+            form_enc(u, sizeof u, (user && user[0]) ? user : "admin");
+            form_enc(p, sizeof p, pass);
+            fprintf(w, "user=%s&pass=%s", u, p);
+            pclose(w);
+            FILE * j = fopen(jar, "r");
+            if (j) {
+                char line[256];
+                while (!ok && fgets(line, sizeof line, j)) ok = strstr(line, "ft_sess") != NULL;
+                fclose(j);
+            }
+        }
+        unlink(jar);
+        if (ok) {
+            snprintf(msg, n, tr("Ingelogd op FreeToon-master %s.", "Signed in on FreeToon master %s."), host);
+            return CL_CHECK_OK;
+        }
+        snprintf(msg, n, "%s", tr("Inloggen op de master mislukt: controleer gebruiker en wachtwoord "
+                                  "(Webtoegang op de master; hoofdletters tellen mee).",
+                                  "Signing in on the master failed: check user and password "
+                                  "(Web access on the master; case matters)."));
+        return CL_CHECK_BAD_LOGIN;
+    }
+    char url[256], buf[512];
+    snprintf(url, sizeof url, "http://%s:80/happ_thermstat?action=getThermostatInfo", host);
+    if (http_fetch_to(url, buf, sizeof buf, 4) == 0 && strstr(buf, "currentTemp")) {
+        snprintf(msg, n, tr("Standaard Toon %s gevonden (geen FreeToon): geen login nodig.",
+                            "Stock Toon %s found (no FreeToon): no login needed."), host);
+        return CL_CHECK_STOCK;
+    }
+    snprintf(msg, n, tr("Master %s niet bereikbaar.", "Master %s not reachable."), host);
+    return CL_CHECK_UNREACHABLE;
 }
 
 /* GET from a FreeToon master with the session cookie; signs in and retries

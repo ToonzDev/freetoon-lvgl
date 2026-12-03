@@ -60,6 +60,7 @@
 #include <ctype.h>
 #include <unistd.h>
 #include <pthread.h>
+#include "client_link.h"   /* client_link_check_master */
 #include <sys/stat.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -3507,9 +3508,68 @@ static void open_boiler_remote_modal(lv_event_t * e) {
     modal_timer = lv_timer_create(modal_timer_cb, 1000, NULL);
 }
 
-/* Client mode: this Toon mirrors a master Toon over its PWA API. */
+/* Client mode: this Toon mirrors a master Toon over its PWA API.
+ * "Toepassen" with client mode on first checks the master (address, and its
+ * web login with the user / password typed here) in a thread; only when it
+ * answers is the setting saved and the UI restarted, else the reason shows. */
+static lv_obj_t * lbl_client_status = NULL, * btn_client_apply = NULL;
+static volatile int client_check_state = 0;   /* 0 idle, 1 running, 2 done */
+static int  client_check_rc = 0;
+static char client_check_msg[200];
+static char client_check_host[64], client_check_user[64], client_check_pass[64];
+
+static void client_apply_save(void);
+
+static void * client_check_thread(void * a) {
+    (void)a;
+    char msg[200];
+    int rc = client_link_check_master(client_check_host, client_check_user, client_check_pass,
+                                      msg, sizeof msg);
+    snprintf(client_check_msg, sizeof client_check_msg, "%s", msg);
+    client_check_rc = rc;
+    client_check_state = 2;
+    return NULL;
+}
+
+static void client_check_tick(void) {
+    if (client_check_state != 2 || !lbl_client_status) return;
+    client_check_state = 0;
+    int ok = client_check_rc == CL_CHECK_OK || client_check_rc == CL_CHECK_STOCK;
+    lv_obj_set_style_text_color(lbl_client_status, lv_color_hex(ok ? 0x66cc88 : 0xff6655), 0);
+    lv_label_set_text(lbl_client_status, client_check_msg);
+    lv_obj_scroll_to_view(lbl_client_status, LV_ANIM_ON);
+    if (btn_client_apply) lv_obj_clear_state(btn_client_apply, LV_STATE_DISABLED);
+    fprintf(stderr, "[settings] client mode check: %s\n", client_check_msg);
+    if (ok) client_apply_save();
+}
+
 static void on_client_apply(lv_event_t * e) {
     (void)e;
+    int on = sw_client ? lv_obj_has_state(sw_client, LV_STATE_CHECKED) : settings.client_mode;
+    if (!on || !ta_master || !lbl_client_status) { client_apply_save(); return; }
+    if (client_check_state == 1) return;                /* already checking */
+    const char * h = lv_textarea_get_text(ta_master);
+    const char * u = ta_master_user ? lv_textarea_get_text(ta_master_user) : "";
+    const char * pw = ta_master_pass ? lv_textarea_get_text(ta_master_pass) : "";
+    snprintf(client_check_host, sizeof client_check_host, "%s", h ? h : "");
+    snprintf(client_check_user, sizeof client_check_user, "%s", (u && *u) ? u : "admin");
+    snprintf(client_check_pass, sizeof client_check_pass, "%s", pw ? pw : "");
+    lv_obj_set_style_text_color(lbl_client_status, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_text(lbl_client_status, tr("Master controleren...", "Checking the master..."));
+    lv_obj_scroll_to_view(lbl_client_status, LV_ANIM_ON);
+    if (btn_client_apply) lv_obj_add_state(btn_client_apply, LV_STATE_DISABLED);
+    client_check_state = 1;
+    pthread_t t;
+    if (pthread_create(&t, NULL, client_check_thread, NULL) == 0) {
+        pthread_detach(t);
+    } else {                                            /* no thread: save as before */
+        client_check_state = 0;
+        if (btn_client_apply) lv_obj_clear_state(btn_client_apply, LV_STATE_DISABLED);
+        client_apply_save();
+    }
+}
+
+static void client_apply_save(void) {
     if (sw_client) settings.client_mode = lv_obj_has_state(sw_client, LV_STATE_CHECKED) ? 1 : 0;
     if (ta_master) {
         const char * h = lv_textarea_get_text(ta_master);
@@ -3608,6 +3668,18 @@ static void open_client_modal(lv_event_t * e) {
     lv_label_set_text(bl, tr("Toepassen & herstarten", "Apply & restart"));
     lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);
     lv_obj_center(bl);
+    btn_client_apply = btn;
+
+    /* the master check's result, next to the button */
+    lbl_client_status = lv_label_create(p);
+    lv_obj_set_style_text_font(lbl_client_status, SF(18), 0);
+    lv_obj_set_width(lbl_client_status, SX(780));
+    lv_label_set_long_mode(lbl_client_status, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(lbl_client_status, "");
+    lv_obj_align(lbl_client_status, LV_ALIGN_TOP_LEFT, SX(4), y + SY(60));
+    client_check_state = 0;
+    modal_tick_fn = client_check_tick;
+    modal_timer = lv_timer_create(modal_timer_cb, 300, NULL);
 }
 
 /* Auto-rotate: page-2 slot 1 cycles through the checked integrations. */
@@ -7572,6 +7644,8 @@ void screen_settings_sim_modal(const char * which) {
         open_heating_modal(NULL); open_chinst_dialog(NULL);
         chinst_type = CH_INST_MANUAL; chinst_temp = 60; chinst_rate = 2; chinst_paint();
     }
+    else if (!strcmp(which, "client"))      open_client_modal(NULL);
+    else if (!strcmp(which, "clientapply")) on_client_apply(NULL);   /* "Toepassen" in that window */
 }
 /* Sim: click the settings tile with this title ("stile:<title>"). The
  * latest tile with that title wins (the screen may have been rebuilt). */

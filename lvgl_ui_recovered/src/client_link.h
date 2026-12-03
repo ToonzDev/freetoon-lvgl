@@ -1,5 +1,6 @@
 #ifndef TOON_CLIENT_LINK_H
 #define TOON_CLIENT_LINK_H
+#include <stddef.h>   /* size_t */
 
 /* Client ("slave") mode: this Toon mirrors a master Toon over the master's
  * PWA HTTP API instead of talking to local HCB daemons. When settings.
@@ -14,6 +15,14 @@ int client_link_manual_preset(int preset);/* manual hold at preset temperature  
 int client_link_resume_schedule(void);   /* resume schedule on master Toon      */
 int client_link_hold_preset(int preset); /* POST /api/program  {"hold":n}       */
 int client_link_master_is_freetoon(void);
+/* Check a master before saving Client mode (blocks up to ~15 s, not on the
+   UI thread); msg gets one line for the screen. */
+#define CL_CHECK_OK           0
+#define CL_CHECK_STOCK        1
+#define CL_CHECK_BAD_LOGIN   -1
+#define CL_CHECK_UNREACHABLE -2
+int client_link_check_master(const char * host, const char * user, const char * pass,
+                             char * msg, size_t n);
 int client_link_heating_set(const char * json);  /* POST /api/heating (FreeToon master) */
 int client_link_socket_set(int i, int on);    /* POST /api/hw/socket, off-thread */
 int client_link_zwave_set(const char * uuid, int on);   /* POST /api/zwave/switch, off-thread */
