@@ -108,6 +108,7 @@ void ui_refresh_theme(void) {
 
 static uint32_t last_activity_ms = 0;
 static int      is_dimmed = 0;
+static void     set_dim_timers(int dimmed);
 static int      is_black_screen = 0;
 
 static lv_obj_t * scr_black = NULL;
@@ -208,6 +209,7 @@ void ui_dim_now(void) {
         is_black_screen = 0;
     }
     is_dimmed = 1;
+    set_dim_timers(1);
     wake_pending = 0;
     dim_suppress_wake_until = lv_tick_get() + 600; /* ignore lingering touch while releasing */
     lv_indev_t * id = lv_indev_get_next(NULL);
@@ -220,6 +222,76 @@ void ui_dim_now(void) {
 
 int ui_is_dimmed(void) {
     return is_dimmed;
+}
+
+/* While the dim (or black) screen is up nothing moves faster than the 1 s
+   clock, yet LVGL still runs the display refresh timer every 20 ms and polls
+   the touchscreen every 30 ms. Each of those wakes the CPU, which keeps the
+   Toon 1's i.MX27 out of its idle state and warms the case right next to the
+   room-temperature sensor (the reading drifts ~0.5 C up after a restart).
+   Slow both timers to 1 s while dimmed (the dim screen changes at most once
+   a second) and restore the defaults on wake. A touch is not delayed: the
+   main loop waits on the touchscreen itself while dimmed and runs the read
+   timer as soon as it fires (see main.c). Dim-screen
+   animations need the normal frame rate, so leave the timers alone then. */
+#define DIM_REFR_PERIOD_MS  1000
+#define DIM_INDEV_PERIOD_MS 1000
+/* FreeToon's own timers (home-screen refresh, animation queue 50 ms, HA
+   command queue 100 ms, doorbell watch 200 ms, ...) keep running under the
+   dim screen too, each at its own phase, and still woke the Toon 1 ~90x/s.
+   While dimmed, stretch every timer shorter than DIM_APP_MIN_PERIOD_MS to
+   that period and put the original back on wake. A timer created while
+   dimmed keeps its own period; one deleted while dimmed is simply not found
+   on restore. */
+#define DIM_APP_MIN_PERIOD_MS 1000
+#define DIM_MAX_STRETCHED      64
+static struct { lv_timer_t * t; uint32_t period; } stretched[DIM_MAX_STRETCHED];
+static int n_stretched = 0;
+
+static void stretch_app_timers(lv_timer_t * skip_a, lv_timer_t * skip_b) {
+    n_stretched = 0;
+    for (lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) {
+        if (t == skip_a || t == skip_b) continue;
+        if (t->period >= DIM_APP_MIN_PERIOD_MS) continue;
+        if (n_stretched >= DIM_MAX_STRETCHED) break;
+        stretched[n_stretched].t = t;
+        stretched[n_stretched].period = t->period;
+        n_stretched++;
+        lv_timer_set_period(t, DIM_APP_MIN_PERIOD_MS);
+    }
+}
+
+static void restore_app_timers(void) {
+    for (int i = 0; i < n_stretched; i++) {
+        for (lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) {
+            if (t == stretched[i].t) {
+                if (t->period == DIM_APP_MIN_PERIOD_MS)   /* not changed meanwhile */
+                    lv_timer_set_period(t, stretched[i].period);
+                break;
+            }
+        }
+    }
+    n_stretched = 0;
+}
+
+static void set_dim_timers(int dimmed) {
+    /* Radar or animations on the dim screen need their own frame rate. */
+    int slow = dimmed && !settings.anim_dim_enabled && !settings.radar_dim_mode;
+    if (slow && n_stretched == 0) {
+        lv_disp_t * dd = lv_disp_get_default();
+        lv_indev_t * id0 = lv_indev_get_next(NULL);
+        stretch_app_timers(dd ? dd->refr_timer : NULL,
+                           (id0 && id0->driver) ? id0->driver->read_timer : NULL);
+    } else if (!slow) {
+        restore_app_timers();
+    }
+    lv_disp_t * d = lv_disp_get_default();
+    if (d && d->refr_timer)
+        lv_timer_set_period(d->refr_timer, slow ? DIM_REFR_PERIOD_MS : LV_DISP_DEF_REFR_PERIOD);
+    for (lv_indev_t * id = lv_indev_get_next(NULL); id; id = lv_indev_get_next(id)) {
+        if (id->driver && id->driver->read_timer)
+            lv_timer_set_period(id->driver->read_timer, slow ? DIM_INDEV_PERIOD_MS : LV_INDEV_DEF_READ_PERIOD);
+    }
 }
 
 /* Set the active backlight — either the fixed value, or following the ambient
@@ -250,6 +322,7 @@ void ui_idle_tick(void) {
         boxtalk_request_indoor_refresh();
         ui_pop();
         is_dimmed = 0;
+        set_dim_timers(0);
         is_black_screen = 0;
         lv_obj_clear_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
         apply_active_brightness();
@@ -393,6 +466,7 @@ void ui_idle_tick(void) {
             is_black_screen = 0;
         }
         is_dimmed = 1;
+        set_dim_timers(1);
         lv_obj_add_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
     }
 }
