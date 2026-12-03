@@ -82,6 +82,76 @@ float energy_gas_hour_m3(void) {
  * on a background thread. Until that is known (or when it isn't there, e.g.
  * the first day after installing) the first reading seen today is the
  * baseline, i.e. "since start-up". */
+/* --- today's baselines kept over a UI restart --------------------------------
+ * "Today" = reading now - reading at 00:00. The 00:00 reading comes from
+ * hcb_rrd when that holds this meter (the Toon's own meter adapter); with a
+ * reading from elsewhere (Domoticz, HA, a HomeWizard P1, ...) it is the first
+ * reading seen today - and a UI restart used to start "today" at 0 again
+ * (user report: gas of the day reset). So each baseline is kept in a small
+ * file: one line "<name> <day> <value> <exact>", written when a day starts,
+ * when the exact 00:00 value is found and on a meter swap (a few writes a
+ * day), read back once after a start. */
+static pthread_mutex_t g_dbf_mtx = PTHREAD_MUTEX_INITIALIZER;
+
+static const char * daybase_path(void) {
+    static char buf[256];
+    const char * d = getenv("TOONUI_DATA_DIR");
+    if (d && *d) { snprintf(buf, sizeof buf, "%s/freetoon_daybase.txt", d); return buf; }
+    return "/mnt/data/freetoon_daybase.txt";
+}
+
+/* 1 = found today's baseline for `name` */
+static int daybase_load(const char * name, int day, double * val, int * exact) {
+    pthread_mutex_lock(&g_dbf_mtx);
+    FILE * f = fopen(daybase_path(), "r");
+    int found = 0;
+    if (f) {
+        char n[16]; int d, ex; double v;
+        while (!found && fscanf(f, "%15s %d %lf %d", n, &d, &v, &ex) == 4)
+            if (!strcmp(n, name) && d == day && v > 0) { *val = v; *exact = ex; found = 1; }
+        fclose(f);
+    }
+    pthread_mutex_unlock(&g_dbf_mtx);
+    return found;
+}
+
+static void daybase_save(const char * name, int day, double val, int exact) {
+    pthread_mutex_lock(&g_dbf_mtx);
+    char lines[8][64]; int nl = 0;
+    FILE * f = fopen(daybase_path(), "r");
+    if (f) {                                   /* keep the other meters' lines */
+        char n[16]; int d, ex; double v;
+        while (nl < 7 && fscanf(f, "%15s %d %lf %d", n, &d, &v, &ex) == 4)
+            if (strcmp(n, name)) snprintf(lines[nl++], sizeof lines[0], "%s %d %.4f %d", n, d, v, ex);
+        fclose(f);
+    }
+    snprintf(lines[nl++], sizeof lines[0], "%s %d %.4f %d", name, day, val, exact ? 1 : 0);
+    char tmp[280];
+    snprintf(tmp, sizeof tmp, "%s.tmp", daybase_path());
+    f = fopen(tmp, "w");
+    if (f) {
+        for (int i = 0; i < nl; i++) fprintf(f, "%s\n", lines[i]);
+        if (fclose(f) == 0) rename(tmp, daybase_path());
+    }
+    pthread_mutex_unlock(&g_dbf_mtx);
+}
+
+/* Start of a day (or the first reading after a start): today's baseline from
+ * the file when it is plausible for this reading, else this reading. */
+static void daybase_begin(const char * name, int first_call, int day, double cur, double max_day,
+                          int rolled, double * base, int * exact) {
+    double v; int ex;
+    if (first_call && daybase_load(name, day, &v, &ex) && v <= cur + 0.001 && cur - v <= max_day) {
+        *base = v;
+        *exact = ex;
+        fprintf(stderr, "[energy] %s: today's baseline %.3f kept from before the restart\n", name, v);
+        return;
+    }
+    *base = cur;
+    *exact = rolled;
+    daybase_save(name, day, cur, rolled);
+}
+
 static pthread_mutex_t g_gb_mtx = PTHREAD_MUTEX_INITIALIZER;
 static int    g_gb_day = -1;           /* year*1000 + yday of the baseline */
 static double g_gb_m3 = -1;            /* cumulative m3 at 00:00 */
@@ -129,10 +199,12 @@ static void * gas_baseline_thread(void * arg) {
             fprintf(stderr, "[energy] gas at 00:00 from hcb_rrd %.3f m3 does not fit current "
                             "reading %.3f m3 (old meter adapter data?): ignored\n", m3, g_gb_cur);
             g_gb_exact = 1;                    /* don't keep asking today */
+            daybase_save("gas", day, g_gb_m3, 1);   /* (nor after a restart) */
         } else {
             g_gb_m3 = m3;
             g_gb_exact = 1;
             fprintf(stderr, "[energy] gas at 00:00 from hcb_rrd: %.3f m3\n", g_gb_m3);
+            daybase_save("gas", day, g_gb_m3, 1);
         }
     }
     g_gb_busy = 0;
@@ -152,9 +224,9 @@ static float gas_since_midnight(float cum_m3) {
         /* Running across midnight with a fresh reading: our own first value
          * of the day IS the 00:00 reading — no need for hcb_rrd. */
         int rolled = g_gb_day >= 0 && g_gb_last_seen > 0 && (long)now - g_gb_last_seen < 900;
+        int first = g_gb_day < 0;
         g_gb_day = day;
-        g_gb_m3 = cum_m3;
-        g_gb_exact = rolled;
+        daybase_begin("gas", first, day, cum_m3, GAS_MAX_DAY_M3, rolled, &g_gb_m3, &g_gb_exact);
         g_gb_last_try = 0;
     }
     g_gb_cur = cum_m3;
@@ -169,6 +241,7 @@ static float gas_since_midnight(float cum_m3) {
                 cum_m3, g_gb_m3);
         g_gb_m3 = cum_m3;
         g_gb_exact = 1;                        /* don't fetch the old 00:00 value again */
+        daybase_save("gas", day, g_gb_m3, 1);
     }
     /* look the 00:00 reading up: at once, then every 10 min until found */
     if (!g_gb_exact && !g_gb_busy && !settings.client_mode && (long)now - g_gb_last_try >= 600) {
@@ -228,6 +301,7 @@ static void * water_baseline_thread(void * arg) {
             fprintf(stderr, "[energy] water at 00:00 from hcb_rrd: %.3f m3\n", g_wb_m3);
         }
         g_wb_exact = 1;
+        daybase_save("water", day, g_wb_m3, 1);
     }
     g_wb_busy = 0;
     pthread_mutex_unlock(&g_wb_mtx);
@@ -244,9 +318,9 @@ static float water_since_midnight(double cum_m3) {
     pthread_mutex_lock(&g_wb_mtx);
     if (day != g_wb_day) {
         int rolled = g_wb_day >= 0 && g_wb_last_seen > 0 && (long)now - g_wb_last_seen < 900;
+        int first = g_wb_day < 0;
         g_wb_day = day;
-        g_wb_m3 = cum_m3;
-        g_wb_exact = rolled;
+        daybase_begin("water", first, day, cum_m3, WATER_MAX_DAY_M3, rolled, &g_wb_m3, &g_wb_exact);
         g_wb_last_try = 0;
     }
     g_wb_cur = cum_m3;
@@ -256,6 +330,7 @@ static float water_since_midnight(double cum_m3) {
                 cum_m3, g_wb_m3);
         g_wb_m3 = cum_m3;
         g_wb_exact = 1;
+        daybase_save("water", day, g_wb_m3, 1);
     }
     if (!g_wb_exact && !g_wb_busy && !settings.client_mode && (long)now - g_wb_last_try >= 600) {
         g_wb_busy = 1;
@@ -349,6 +424,7 @@ static void * elec_baseline_thread(void * arg) {
             fprintf(stderr, "[energy] elec at 00:00 from hcb_rrd: %.3f kWh\n", g_eb_kwh);
         }
         g_eb_exact = 1;
+        daybase_save("elec", day, g_eb_kwh, 1);
     }
     g_eb_busy = 0;
     pthread_mutex_unlock(&g_eb_mtx);
@@ -365,9 +441,9 @@ static float elec_since_midnight(double cum_kwh) {
     pthread_mutex_lock(&g_eb_mtx);
     if (day != g_eb_day) {
         int rolled = g_eb_day >= 0 && g_eb_last_seen > 0 && (long)now - g_eb_last_seen < 900;
-        g_eb_day = day;
-        g_eb_kwh = cum_kwh;
-        g_eb_exact = rolled;               /* see gas_since_midnight */
+        int first = g_eb_day < 0;
+        g_eb_day = day;                    /* see gas_since_midnight */
+        daybase_begin("elec", first, day, cum_kwh, ELEC_MAX_DAY_KWH, rolled, &g_eb_kwh, &g_eb_exact);
         g_eb_last_try = 0;
     }
     g_eb_cur = cum_kwh;
@@ -378,6 +454,7 @@ static float elec_since_midnight(double cum_kwh) {
                 cum_kwh, g_eb_kwh);
         g_eb_kwh = cum_kwh;
         g_eb_exact = 1;
+        daybase_save("elec", day, g_eb_kwh, 1);
     }
     if (!g_eb_exact && !g_eb_busy && !settings.client_mode && (long)now - g_eb_last_try >= 600) {
         g_eb_busy = 1;
