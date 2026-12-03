@@ -19,5 +19,6 @@
 
 int  toon1_touch_init(void);
 void toon1_touch_read(lv_indev_drv_t * drv, lv_indev_data_t * data);
+int  toon1_touch_fd(void);   /* -1 when the touchscreen is not open */
 
 #endif

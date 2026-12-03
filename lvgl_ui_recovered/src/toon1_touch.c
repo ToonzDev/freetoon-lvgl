@@ -118,13 +118,31 @@ int toon1_touch_init(void) {
     return 0;
 }
 
+/* For the main loop: wait on the touchscreen instead of polling it while
+   the dim screen is up. */
+int toon1_touch_fd(void) {
+    return g_fd;
+}
+
+/* A tap whose press AND release both arrive between two reads used to be
+   lost: only the final (released) state reached LVGL. With the touch read
+   slowed down on the dim screen that happens easily, so report such a tap
+   as pressed now and released on the very next read. */
+static int g_pending_release = 0;
+
 void toon1_touch_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
-    (void)drv;
     if (g_fd < 0) {
         data->state = LV_INDEV_STATE_RELEASED;
         return;
     }
+    if (g_pending_release) {
+        g_pending_release = 0;
+        /* point stays the last one: LVGL pre-fills it before read_cb */
+        data->state = LV_INDEV_STATE_RELEASED;
+        return;
+    }
     int prev_pressed = g_pressed;
+    int saw_press = 0;
     struct input_event ev;
     while (read(g_fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
         if (ev.type == EV_ABS) {
@@ -150,11 +168,19 @@ void toon1_touch_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
                 /* Fallback when the driver doesn't emit BTN_TOUCH:
                  * any non-zero pressure counts as "down". */
                 if (!g_pressed) g_pressed = (ev.value > 0);
+                if (g_pressed) saw_press = 1;
             }
         } else if (ev.type == EV_KEY && ev.code == BTN_TOUCH) {
             g_pressed = (ev.value != 0);
+            if (g_pressed) saw_press = 1;
         }
         /* EV_SYN frames the report; values accumulate into g_x/g_y/g_pressed. */
+    }
+    int report_pressed = g_pressed;
+    if (saw_press && !g_pressed && !prev_pressed) {
+        report_pressed = 1;
+        g_pending_release = 1;
+        if (drv->read_timer) lv_timer_ready(drv->read_timer);   /* release on the next pass */
     }
     /* Apply user-configured axis transforms. Resistive panels are mounted
      * any-which-way; three booleans cover all 8 orientations. Tweak in
@@ -169,8 +195,8 @@ void toon1_touch_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
         if (cy >= DISP_VER) cy = DISP_VER - 1;
         data->point.x = (lv_coord_t)cx;
         data->point.y = (lv_coord_t)cy;
-        data->state   = g_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-        if (g_pressed && !prev_pressed) ui_mark_activity();
+        data->state   = report_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+        if (report_pressed && !prev_pressed) ui_mark_activity();
         return;
     }
     if (settings.touch_swap_xy) {
@@ -187,8 +213,8 @@ void toon1_touch_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
 
     data->point.x = out_x;
     data->point.y = out_y;
-    data->state   = g_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-    if (g_pressed && !prev_pressed) ui_mark_activity();
+    data->state   = report_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    if (report_pressed && !prev_pressed) ui_mark_activity();
 }
 
 #endif /* TOON1 */
