@@ -325,7 +325,10 @@ static const lv_font_t * pick_date_font(const char * txt, lv_coord_t max_w, lv_c
 #define DIM_FLAME_STEM  1
 
 static uint32_t dim_flame_color(int step) {
-    const int r0 = 0x6a, g0 = 0x20, b0 = 0x18;      /* step 0: dark red */
+    /* step 0: a warm dark red that still shows on the dimmed backlight
+     * (user request: was 0x6a2018, dull at low modulation; step 1, minimum
+     * fire, is now about 0xc0402f) */
+    const int r0 = 0xb7, g0 = 0x3d, b0 = 0x2c;
     const int r1 = 0xff, g1 = 0x55, b1 = 0x44;      /* step 8: DIM_FLAME_RED, the tap's red */
     int r = r0 + (r1 - r0) * step / DIM_FLAME_STEPS;
     int g = g0 + (g1 - g0) * step / DIM_FLAME_STEPS;
