@@ -7,6 +7,7 @@
  * lives in one struct per view, so a tile and a dim block can each have one. */
 #include "radar_view.h"
 #include "buienradar_rain.h"
+#include "display.h"   /* RADAR_HISTORY */
 #include "lvgl/src/extra/libs/gif/gifdec.h"
 #include "lvgl/src/extra/others/snapshot/lv_snapshot.h"
 #include <stdio.h>
@@ -209,9 +210,13 @@ static void rv_show(rv_t * v, const lv_img_dsc_t * d) {
     if (lv_obj_has_flag(v->img, LV_OBJ_FLAG_HIDDEN)) lv_obj_clear_flag(v->img, LV_OBJ_FLAG_HIDDEN);
 }
 
-/* The frame for "now": Buienradar's map ends with two forecast frames
- * (+10 and +20 minutes) after the latest radar picture. */
-static int rv_now_index(int n) { return n >= 3 ? n - 3 : n - 1; }
+/* The frame for "now": weather.c asks Buienradar's animation for
+ * RADAR_HISTORY frames up to the latest radar picture, then the forecast
+ * (display.h), so "now" is the last history frame: frame 0 with history=1. */
+static int rv_now_index(int n) {
+    int k = RADAR_HISTORY - 1;
+    return k < n ? k : n - 1;
+}
 
 static int rv_rain_expected(void) {
     static buienradar_rain_snapshot_t s;        /* ~1.5 KB: not on the stack */
