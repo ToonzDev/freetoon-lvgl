@@ -89,6 +89,7 @@ pause@GLIBC_2.4
 pclose@GLIBC_2.4
 perror@GLIBC_2.4
 pipe@GLIBC_2.4
+poll@GLIBC_2.4
 popen@GLIBC_2.4
 pow@GLIBC_2.4
 printf@GLIBC_2.4
