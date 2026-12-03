@@ -36,6 +36,7 @@
 #include <unistd.h>
 #include <time.h>
 #include <signal.h>
+#include <poll.h>
 
 /* Wrap evdev_read so any PR event marks activity for the idle timer. */
 static void evdev_read_with_activity(lv_indev_drv_t * drv, lv_indev_data_t * data) {
@@ -58,6 +59,8 @@ static lv_color_t buf1[DISP_HOR * DRAW_BUF_LINES];
  * mode so the stock qt-gui can own the panel while we still run the data
  * daemons + pwa_server. The disp/indev driver structs are static so LVGL's
  * retained pointers stay valid after this returns. */
+static lv_indev_t * g_touch_indev = NULL;
+
 static void init_display_and_input(void) {
     lv_init();
 
@@ -106,7 +109,42 @@ static void init_display_and_input(void) {
     }
     indev_drv.read_cb = evdev_read_with_activity;
 #endif
-    lv_indev_drv_register(&indev_drv);
+    g_touch_indev = lv_indev_drv_register(&indev_drv);
+}
+
+/* The touchscreen's file descriptor, for waiting on it while dimmed. */
+static int touch_fd(void) {
+#ifdef TOON1
+    extern int toon1_touch_fd(void);
+    return toon1_touch_fd();
+#else
+    extern int evdev_fd;   /* lv_drivers/indev/evdev.c */
+    return evdev_fd;
+#endif
+}
+
+/* Sleep until LVGL's next timer is due. While the dim screen is up the
+   touch read only runs once a second, so wait on the touchscreen instead:
+   a touch ends the wait at once and its read timer runs on the next pass.
+   Returns 1 when a touch ended the wait. */
+static int wait_for_next(uint32_t delay_ms) {
+    int fd = ui_is_dimmed() ? touch_fd() : -1;
+    if (fd < 0) {
+        usleep(delay_ms * 1000u);
+        return 0;
+    }
+    struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+    int n = poll(&pfd, 1, (int)delay_ms);
+    if (n > 0 && (pfd.revents & POLLIN)) {
+        if (g_touch_indev && g_touch_indev->driver && g_touch_indev->driver->read_timer)
+            lv_timer_ready(g_touch_indev->driver->read_timer);
+        return 1;
+    }
+    /* A broken fd (device gone: POLLERR/POLLHUP/POLLNVAL) makes poll()
+       return at once on every pass; sleep normally so that can never
+       turn into a busy loop. */
+    if (n > 0) usleep(delay_ms * 1000u);
+    return 0;
 }
 
 static void on_sigpipe(int sig) { (void)sig; }
@@ -288,16 +326,25 @@ int main(int argc, char** argv) {
 
     fprintf(stderr, "[main] entering LVGL loop\n");
     uint32_t last_idle_check = 0;
+    int touch_kick = 0;
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     uint32_t last_tick_ms = (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u);
     while (1) {
         uint32_t delay_ms = lv_timer_handler();
         /* Sleep until the next timer is due (1..10 ms) so animation frames
-         * keep a regular cadence instead of a fixed 5 ms after a slow frame. */
+         * keep a regular cadence instead of a fixed 5 ms after a slow frame.
+         * While dimmed, trust LVGL's own "next timer due" up to 1 s: the
+         * 10 ms cap alone woke the CPU ~100x/s on an unchanging screen,
+         * which on a Toon 1 warms the room-temperature sensor. */
+        uint32_t max_sleep_ms = ui_is_dimmed() ? 1000 : 10;
         if (delay_ms < 1)  delay_ms = 1;
-        if (delay_ms > 10) delay_ms = 10;
-        usleep(delay_ms * 1000u);
+        if (delay_ms > max_sleep_ms) delay_ms = max_sleep_ms;
+        /* A touch seen in the previous wait has just been read by
+         * lv_timer_handler(): run the idle tick now so a wake is not
+         * held back until the next 200 ms check. */
+        int force_idle = touch_kick;
+        touch_kick = wait_for_next(delay_ms);
         /* Advance LVGL's clock by REAL elapsed wall time, not a fixed 5ms. A
          * slow render makes one iteration take far longer than 5ms; the old
          * fixed lv_tick_inc(5) then made lv_tick lag wall-clock badly, so
@@ -310,7 +357,7 @@ int main(int argc, char** argv) {
         last_tick_ms = now_ms;
         /* Cheap idle check ~5x/sec; ui_idle_tick only acts on timeout. */
         uint32_t now = lv_tick_get();
-        if (now - last_idle_check > 200) {
+        if (now - last_idle_check > 200 || force_idle) {
             ui_idle_tick();
             last_idle_check = now;
         }
