@@ -500,6 +500,18 @@ typedef struct {
      * only streams when asked): automation.* is triggered, script.* /
      * scene.* turned on, button.* pressed. "" = only open the overlay. */
     char doorbell_start[64];
+
+    /* Quick thermostat actions (thermo_quick.c). Unix times, 0 = not active;
+     * kept here so a UI restart still ends them on time. */
+    int   boost_until;              /* Boost +1 °C ends */
+    int   boost_target_centi;       /* the setpoint the boost set */
+    int   boost_prev_centi;         /* the setpoint before the boost */
+    int   boost_prev_mode;          /* program_state before: PROG_MANUAL / PROG_LOCKEDBASE / ... */
+    int   boost_prev_preset;        /* active_state before (the held preset) */
+    int   holiday_until;            /* holiday (Away, held) ends, programme resumes */
+    int   holiday_prev_mode;        /* program_state before: PROG_MANUAL = manual Away,
+                                     * then back to holiday_prev_centi */
+    int   holiday_prev_centi;
 } settings_t;
 
 #define FORECAST_AUTO   0

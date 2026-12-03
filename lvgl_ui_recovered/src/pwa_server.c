@@ -960,6 +960,15 @@ static int handle_program(int fd, const char * body) {
         boxtalk_resume_schedule();
         return send_status(fd, 200, "OK", "{\"ok\":1}");
     }
+    /* {"hold":0-3}: hold that preset until changed (a client's Holiday). */
+    if (extract_float(body, "hold", &v)) {
+        int s = (int)v;
+        if (s < 0 || s > 3)
+            return send_status(fd, 400, "Bad Request", "{\"err\":\"hold must be 0-3\"}");
+        if (boxtalk_hold_preset(s) != 0)
+            return send_status(fd, 502, "Bad Gateway", "{\"err\":\"thermostat did not answer\"}");
+        return send_status(fd, 200, "OK", "{\"ok\":1}");
+    }
     /* {"preset":0-3}: a preset button, with the home tile's semantics — while
      * the program runs it switches until the next program point, in manual
      * mode it sets the preset's temperature and stays manual. */

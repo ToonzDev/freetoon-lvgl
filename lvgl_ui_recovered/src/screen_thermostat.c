@@ -14,6 +14,7 @@
 #include "theme.h"
 #include "pin_modal.h"
 #include "ui_lazy.h"
+#include "thermo_quick.h"
 #include <stdio.h>
 #include <time.h>
 
@@ -78,6 +79,191 @@ static void on_program_tap(lv_event_t * e) {
     int s = prog_state[idx];
     pin_gate(program_tap_apply, (void *)(intptr_t)s);
 }
+
+#ifndef WASM_BUILD
+/* ---- quick actions: Boost +1° and Holiday (thermo_quick.c) ------------------
+ * Idea and first version: Lourens Meek (PR #16). Not in the web build: the
+ * end times are kept by the Toon, a browser tab could not end them. */
+static lv_obj_t * btn_boost = NULL, * lbl_boost = NULL;
+static lv_obj_t * btn_holiday = NULL, * lbl_holiday = NULL;
+static lv_obj_t * hol_modal = NULL, * hol_lbl_date = NULL;
+static time_t     hol_until = 0;
+
+#define QUICK_ON_BOOST   0xcc7733   /* as Comfort */
+#define QUICK_ON_HOLIDAY 0x557788   /* as Weg (Away) */
+
+static void quick_style(lv_obj_t * b, lv_obj_t * l, int on, int usable, uint32_t on_col) {
+    int light = settings.home_light_mode;
+    ui_obj_set_style_bg_color(b, lv_color_hex(on ? on_col : (light ? 0xd0d8e2 : 0x243242)), 0);
+    ui_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff
+                                   : !usable ? (light ? 0x8a96a6 : 0x4e6070)
+                                   : (light ? 0x1e2838 : 0x88aabb)), 0);
+}
+
+static void quick_paint(void) {
+    if (!lbl_boost || !lbl_holiday) return;
+    int boost = thermo_boost_active(), hol = thermo_holiday_active();
+    if (boost) {
+        struct tm tm; time_t u = (time_t)settings.boost_until;
+        localtime_r(&u, &tm);
+        ui_label_set_text_fmt(lbl_boost, tr("Boost tot %02d:%02d", "Boost to %02d:%02d"), tm.tm_hour, tm.tm_min);
+    } else {
+        ui_label_set_text(lbl_boost, "Boost +1\xC2\xB0");
+    }
+    quick_style(btn_boost, lbl_boost, boost, !hol, QUICK_ON_BOOST);
+    if (hol) {
+        struct tm tm; time_t u = (time_t)settings.holiday_until;
+        localtime_r(&u, &tm);
+        ui_label_set_text_fmt(lbl_holiday, tr("Terug %d %s", "Back %d %s"), tm.tm_mday, i18n_month_short(tm.tm_mon));
+    } else {
+        ui_label_set_text(lbl_holiday, tr("Vakantie", "Holiday"));
+    }
+    quick_style(btn_holiday, lbl_holiday, hol, 1, QUICK_ON_HOLIDAY);
+}
+
+static void boost_apply(void * c) {
+    (void)c;
+    if (thermo_boost_active()) thermo_boost_stop();
+    else                       thermo_boost_start();
+    quick_paint();
+}
+static void on_boost(lv_event_t * e) {
+    (void)e;
+    if (thermo_holiday_active()) return;          /* the holiday holds Away */
+    pin_gate(boost_apply, NULL);
+}
+
+static void hol_paint(void) {
+    if (!hol_lbl_date) return;
+    struct tm tm;
+    localtime_r(&hol_until, &tm);
+    lv_label_set_text_fmt(hol_lbl_date, "%s %d %s  %02d:00", i18n_day_short(tm.tm_wday), tm.tm_mday,
+                          i18n_month_short(tm.tm_mon), tm.tm_hour);
+}
+static void hol_close(void) {
+    if (hol_modal) { lv_obj_del_async(hol_modal); hol_modal = NULL; hol_lbl_date = NULL; }
+}
+static void on_hol_step(lv_event_t * e) {
+    long d = (long)(intptr_t)lv_event_get_user_data(e);   /* seconds */
+    time_t n = hol_until + d, now = time(NULL);
+    if (n < now + 3600) return;                 /* at least an hour ahead */
+    if (n > now + 60L * 86400) return;          /* at most 60 days */
+    hol_until = n;
+    hol_paint();
+}
+static void hol_start_apply(void * c) { (void)c; thermo_holiday_start(hol_until); quick_paint(); }
+static void hol_stop_apply(void * c)  { (void)c; thermo_holiday_stop(); quick_paint(); }
+static void on_hol_start(lv_event_t * e)  { (void)e; hol_close(); pin_gate(hol_start_apply, NULL); }
+static void on_hol_stop(lv_event_t * e)   { (void)e; hol_close(); pin_gate(hol_stop_apply, NULL); }
+static void on_hol_cancel(lv_event_t * e) { (void)e; hol_close(); }
+
+static lv_obj_t * hol_btn(lv_obj_t * par, const char * txt, lv_coord_t w, uint32_t bg,
+                          lv_event_cb_t cb, intptr_t ud) {
+    lv_obj_t * b = lv_btn_create(par);
+    lv_obj_set_size(b, w, SY(52));
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)ud);
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_center(l);
+    return b;
+}
+
+/* Pick the return day and hour: default a week ahead at 17:00, 1 h to 60
+ * days. A child of the thermostat screen, so it goes when the screen goes. */
+static void on_holiday(lv_event_t * e) {
+    (void)e;
+    if (hol_modal || !scr_root) return;
+    int active = thermo_holiday_active();
+    if (active) {
+        hol_until = (time_t)settings.holiday_until;
+    } else {
+        time_t t = time(NULL) + 7 * 86400;
+        struct tm tm; localtime_r(&t, &tm);
+        tm.tm_hour = 17; tm.tm_min = 0; tm.tm_sec = 0; tm.tm_isdst = -1;
+        hol_until = mktime(&tm);
+    }
+    hol_modal = lv_obj_create(scr_root);
+    lv_obj_remove_style_all(hol_modal);
+    lv_obj_set_size(hol_modal, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(hol_modal, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(hol_modal, LV_OPA_60, 0);
+    lv_obj_add_flag(hol_modal, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(hol_modal, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(hol_modal, on_hol_cancel, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t * p = lv_obj_create(hol_modal);
+    lv_obj_set_size(p, SX(600), SY(340));
+    lv_obj_center(p);
+    lv_obj_set_style_bg_color(p, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_color(p, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_radius(p, 16, 0);
+    lv_obj_set_style_pad_all(p, SX(24), 0);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);          /* taps stay in the panel */
+
+    lv_obj_t * t = lv_label_create(p);
+    lv_label_set_text(t, tr("Vakantie", "Holiday"));
+    lv_obj_set_style_text_font(t, SF(28), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_t * h = lv_label_create(p);
+    lv_label_set_text(h, tr("Weg tot je terug bent, daarna weer het programma",
+                            "Away until you are back, then the programme again"));
+    lv_obj_set_style_text_font(h, SF(16), 0);
+    lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_align(h, LV_ALIGN_TOP_LEFT, 0, SY(40));
+
+    lv_obj_t * tl = lv_label_create(p);
+    lv_label_set_text(tl, tr("Terug op", "Back on"));
+    lv_obj_set_style_text_font(tl, SF(16), 0);
+    lv_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_align(tl, LV_ALIGN_TOP_MID, 0, SY(78));
+    hol_lbl_date = lv_label_create(p);
+    lv_obj_set_style_text_font(hol_lbl_date, SF(36), 0);
+    lv_obj_set_style_text_color(hol_lbl_date, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(hol_lbl_date, LV_ALIGN_TOP_MID, 0, SY(100));
+    hol_paint();
+
+    lv_coord_t sw = SX(118);
+    lv_obj_t * b;
+    b = hol_btn(p, tr("- dag", "- day"), sw, THEME_BTN_BG, on_hol_step, -86400);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, SY(160));
+    b = hol_btn(p, tr("+ dag", "+ day"), sw, THEME_BTN_BG, on_hol_step, 86400);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, sw + SX(8), SY(160));
+    b = hol_btn(p, tr("- uur", "- hour"), sw, THEME_BTN_BG, on_hol_step, -3600);
+    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -(sw + SX(8)), SY(160));
+    b = hol_btn(p, tr("+ uur", "+ hour"), sw, THEME_BTN_BG, on_hol_step, 3600);
+    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 0, SY(160));
+
+    lv_coord_t bw = SX(268);
+    b = hol_btn(p, active ? tr("Vakantie stoppen", "End holiday") : tr("Annuleren", "Cancel"),
+                bw, THEME_BTN_BG, active ? on_hol_stop : on_hol_cancel, 0);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    b = hol_btn(p, active ? tr("Datum opslaan", "Save date") : tr("Vakantie starten", "Start holiday"),
+                bw, THEME_BTN_ACCENT, on_hol_start, 0);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+}
+
+/* Right column, under "Programma" (and the BoxTalk line under it). */
+static lv_obj_t * quick_pill(lv_coord_t y, lv_event_cb_t cb, lv_obj_t ** out_lbl) {
+    lv_obj_t * b = lv_btn_create(scr_root);
+    lv_obj_set_size(b, 180, 44);
+    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -12, y);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    *out_lbl = lv_label_create(b);
+    lv_obj_set_style_text_font(*out_lbl, SF(18), 0);
+    lv_obj_center(*out_lbl);
+    return b;
+}
+#endif
 
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
@@ -146,6 +332,9 @@ static void refresh_cb(lv_timer_t * t) {
             ui_obj_set_style_text_color(bl, lv_color_hex(active ? 0xffffff : (settings.home_light_mode ? 0x1e2838 : 0x88aabb)), 0);
         }
     }
+#ifndef WASM_BUILD
+    quick_paint();
+#endif
     if (toon_state.humidity > 0)
         ui_label_set_text_fmt(lbl_humidity, tr("RV %.0f%%", "RH %.0f%%"), toon_state.humidity);
     if (toon_state.eco2 || toon_state.tvoc)
@@ -225,11 +414,20 @@ static void refresh_cb(lv_timer_t * t) {
 static int scr_light_mode = -1;
 
 lv_obj_t * screen_thermostat_create(void) {
-    if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;  /* cached */
+    if (scr_root && scr_light_mode == settings.home_light_mode) {   /* cached */
+#ifndef WASM_BUILD
+        hol_close();                       /* reopened: no holiday dialog left open */
+#endif
+        return scr_root;
+    }
     if (scr_root) {
         lv_obj_del(scr_root);
         scr_root = NULL;
     }
+#ifndef WASM_BUILD
+    btn_boost = lbl_boost = btn_holiday = lbl_holiday = NULL;   /* went with the old screen */
+    hol_modal = hol_lbl_date = NULL;
+#endif
     scr_light_mode = settings.home_light_mode;
 
     scr_root = lv_obj_create(NULL);
@@ -287,6 +485,13 @@ lv_obj_t * screen_thermostat_create(void) {
     if (toon_state.connected) {
         lv_obj_add_flag(lbl_conn, LV_OBJ_FLAG_HIDDEN);
     }
+
+#ifndef WASM_BUILD
+    /* Quick actions under it: Boost +1° for an hour, Holiday. */
+    btn_boost   = quick_pill(125, on_boost, &lbl_boost);
+    btn_holiday = quick_pill(179, on_holiday, &lbl_holiday);
+    quick_paint();
+#endif
 
     /* Big indoor temp */
     lbl_temp = lv_label_create(scr_root);

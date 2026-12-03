@@ -107,6 +107,8 @@ int boxtalk_set_manual_preset(int preset);
 /* Resume schedule = pick the preset the schedule says is active right
  * now and call set_program(N). Used by the on-screen "Scheduled" toggle. */
 int boxtalk_resume_schedule(void);
+/* Hold preset 0..3 until changed (LOCKEDBASE), in one command. */
+int boxtalk_hold_preset(int preset);
 /* Drive the temporary-override expiry. Call from a 1 s UI tick. When a
  * +/- nudge is outstanding and the schedule's "current preset" rolls
  * over (next switch point passed), this auto-calls resume_schedule. */

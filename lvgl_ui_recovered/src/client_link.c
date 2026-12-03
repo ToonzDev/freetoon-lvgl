@@ -1042,6 +1042,29 @@ int client_link_program(int state) {
     return post_json("/api/program", b);
 }
 
+/* Hold a preset until changed (LOCKEDBASE) on the master, in one command. */
+int client_link_hold_preset(int preset) {
+    if (preset < 0 || preset > 3) return -1;
+    if (g_is_stock_master) {
+        char url[512], buf[256];
+        get_stock_url(url, sizeof url, "happ_thermstat?action=changeSchemeState&state=8&temperatureState=%d", preset);
+        return http_fetch_to(url, buf, sizeof buf, 3);
+    }
+    char b[32];
+    snprintf(b, sizeof b, "{\"hold\":%d}", preset);
+    if (post_json("/api/program", b) == 0) return 0;
+    /* A master older than 1.0.30 answers 400 to "hold": then straight to its
+     * happ_thermstat, as boxtalk_set_state_value does for a client. */
+    if (!host_ok(settings.master_host)) return -1;
+    char url[256], buf[256];
+    snprintf(url, sizeof url,
+             "http://%s:10080/happ_thermstat?action=changeSchemeState&state=8&temperatureState=%d",
+             settings.master_host, preset);
+    int rc = http_fetch_to(url, buf, sizeof buf, 3);
+    fprintf(stderr, "[client_link] hold preset %d via the master's happ_thermstat rc=%d\n", preset, rc);
+    return rc;
+}
+
 int client_link_manual_preset(int preset) {
     if (preset < 0 || preset > 3) return -1;
     if (g_is_stock_master) {
@@ -1054,8 +1077,12 @@ int client_link_manual_preset(int preset) {
         }
         return rc;
     }
-    char b[48];
-    snprintf(b, sizeof b, "{\"mode\":0,\"state\":%d}", preset);
+    /* {"preset":n}: on a master in manual mode, manual at that preset's
+     * temperature. ({"mode":0,"state":n} was sent before, but the master
+     * ignores "mode" and runs the preset-tap logic, which turns the
+     * programme on from manual.) */
+    char b[32];
+    snprintf(b, sizeof b, "{\"preset\":%d}", preset);
     return post_json("/api/program", b);
 }
 
@@ -1068,9 +1095,10 @@ int client_link_resume_schedule(void) {
         if (rc == 0) toon_state.program_state = 1;
         return rc;
     }
-    char b[32];
-    snprintf(b, sizeof b, "{\"state\":-2}");
-    return post_json("/api/program", b);
+    /* {"resume":1}: handle_program's own "back to the weekly programme". It
+     * used to send {"state":-2}, which the master reads as a negative state
+     * = Manual, so "Programma" on a client put the master in manual mode. */
+    return post_json("/api/program", "{\"resume\":1}");
 }
 
 /* HomeWizard Energy Socket on the master (#37). post_json blocks on curl, and

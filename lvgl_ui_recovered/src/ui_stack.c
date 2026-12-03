@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include "clock_studio.h"     /* cs_close_settings: every build, not only SIM */
 #include "energy_prices.h"    /* ep_tick */
+#include "thermo_quick.h"     /* thermo_quick_tick */
 #ifdef SIM
 #include "layout.h"
 #endif
@@ -236,6 +237,7 @@ void ui_idle_tick(void) {
      * only written here, on the UI thread (see calendar.c). */
     calendar_apply_pending();
     ep_tick();
+    thermo_quick_tick();               /* end Boost / Holiday on time */
 
     /* Process any queued wake first so a touch immediately undims, even
        if the on-screen click handler couldn't run for some reason. */

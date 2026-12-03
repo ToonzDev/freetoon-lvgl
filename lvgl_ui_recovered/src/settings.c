@@ -322,6 +322,14 @@ void settings_load(void) {
         else if (strcmp(k, "domoticz_show_hidden") == 0) settings.domoticz_show_hidden = iv ? 1 : 0;
         else if (strcmp(k, "doorbell_start") == 0)
             snprintf(settings.doorbell_start, sizeof settings.doorbell_start, "%s", v);
+        else if (strcmp(k, "boost_until")        == 0) settings.boost_until        = iv > 0 ? iv : 0;
+        else if (strcmp(k, "boost_target_centi") == 0) settings.boost_target_centi = iv;
+        else if (strcmp(k, "boost_prev_centi")   == 0) settings.boost_prev_centi   = iv;
+        else if (strcmp(k, "boost_prev_mode")    == 0) settings.boost_prev_mode    = iv;
+        else if (strcmp(k, "boost_prev_preset")  == 0) settings.boost_prev_preset  = iv;
+        else if (strcmp(k, "holiday_until")      == 0) settings.holiday_until      = iv > 0 ? iv : 0;
+        else if (strcmp(k, "holiday_prev_mode")  == 0) settings.holiday_prev_mode  = iv;
+        else if (strcmp(k, "holiday_prev_centi") == 0) settings.holiday_prev_centi = iv;
         else if (strcmp(k, "weather_location")  == 0)
             snprintf(settings.weather_location,
                      sizeof settings.weather_location, "%s", v);
@@ -1160,6 +1168,14 @@ static void settings_write_file(void) {
     fprintf(f, "radar_dim_mode=%d\n",      settings.radar_dim_mode);
     fprintf(f, "domoticz_show_hidden=%d\n", settings.domoticz_show_hidden);
     fprintf(f, "doorbell_start=%s\n",      settings.doorbell_start);
+    fprintf(f, "boost_until=%d\n",         settings.boost_until);
+    fprintf(f, "boost_target_centi=%d\n",  settings.boost_target_centi);
+    fprintf(f, "boost_prev_centi=%d\n",    settings.boost_prev_centi);
+    fprintf(f, "boost_prev_mode=%d\n",     settings.boost_prev_mode);
+    fprintf(f, "boost_prev_preset=%d\n",   settings.boost_prev_preset);
+    fprintf(f, "holiday_until=%d\n",       settings.holiday_until);
+    fprintf(f, "holiday_prev_mode=%d\n",   settings.holiday_prev_mode);
+    fprintf(f, "holiday_prev_centi=%d\n",  settings.holiday_prev_centi);
     fprintf(f, "ot_bridge_mode=%s\n",      settings.ot_bridge_mode);
     fprintf(f, "otgw_host=%s\n",           settings.otgw_host);
     fprintf(f, "otgw_user=%s\n",           settings.otgw_user);

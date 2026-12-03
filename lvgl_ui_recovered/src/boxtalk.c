@@ -2049,6 +2049,50 @@ int boxtalk_resume_schedule(void) {
     return rc;
 }
 
+/* Hold a preset until changed (LOCKEDBASE), in one command: the same end
+ * state as tapping the preset twice, without depending on what the first
+ * tap does (the toggle logic in boxtalk_set_program). Holiday uses it. */
+int boxtalk_hold_preset(int preset) {
+    if (preset < 0 || preset > 3) return -1;
+    clear_temp_override();
+#ifdef SIM
+    toon_state.program_state = PROG_LOCKEDBASE;
+    toon_state.active_state  = preset;
+    toon_state.setpoint      = sim_preset_temps[preset] / 100.0f;
+    toon_state.msg_count++;
+    extern void canonical_state_notify(uint32_t);
+    canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_BOILER);
+    return 0;
+#endif
+#ifdef WASM_BUILD
+    extern void wasm_push_event(const char *, const char *);
+    char body[24];
+    snprintf(body, sizeof body, "{\"hold\":%d}", preset);
+    wasm_push_event("/api/program", body);
+    toon_state.active_state = preset;
+    return 0;
+#endif
+    if (settings.client_mode) {
+        extern int client_link_hold_preset(int);
+        int rc = client_link_hold_preset(preset);
+        if (rc == 0) {
+            toon_state.program_state = PROG_LOCKEDBASE;
+            toon_state.active_state  = preset;
+        }
+        return rc;
+    }
+    char q[80];
+    snprintf(q, sizeof(q),
+             "action=changeSchemeState&state=%d&temperatureState=%d", PROG_LOCKEDBASE, preset);
+    int rc = http_get_thermstat(q);
+    fprintf(stderr, "[bxt] hold preset %d (changeSchemeState state=8) rc=%d\n", preset, rc);
+    if (rc == 0) {
+        toon_state.program_state = PROG_LOCKEDBASE;
+        toon_state.active_state  = preset;
+    }
+    return rc;
+}
+
 /* +/- on the home tile = temporary override that auto-reverts to the
  * schedule at the next switch point.
  *
