@@ -45,15 +45,14 @@ static void evdev_read_with_activity(lv_indev_drv_t * drv, lv_indev_data_t * dat
 
 /* DISP_HOR / DISP_VER come from display.h (per-target geometry).
  *
- * 100-line partial draw buffer. A bigger (third-screen) buffer was tried to cut
- * the per-scroll-frame render-pass count on the object-dense Settings/list
- * screens — measured zero difference, confirming scrolling is pixel-bound
- * (every visible pixel recomputed each frame as the list moves) against the
- * ARM926 + uncached framebuffer, not pass overhead. Reverted to keep RAM low. */
-#define DRAW_BUF_LINES 100
+ * FULL-SCREEN draw buffer: each changed area is drawn off-screen whole and
+ * flushed in one memcpy, so a scrolling list no longer reaches the live
+ * framebuffer in 100-line bands (half-drawn frames). Buffer size does not
+ * change render speed (pixel-bound). 1.5 MB on a Toon 2 (32 bpp), 768 KB on
+ * a Toon 1 (16 bpp). */
+#define DRAW_BUF_LINES DISP_VER
 
 static lv_color_t buf1[DISP_HOR * DRAW_BUF_LINES];
-static lv_color_t buf2[DISP_HOR * DRAW_BUF_LINES];
 
 /* Framebuffer + LVGL + touch bring-up. Skipped entirely in headless WASM-host
  * mode so the stock qt-gui can own the panel while we still run the data
@@ -71,14 +70,15 @@ static void init_display_and_input(void) {
 
     fbdev_init();
 
-    /* Partial-mode double buffer in cached RAM, then memcpy to the fb in
+    /* Partial-mode buffer in cached RAM, then memcpy to the fb in
      * flush. We tried hardware page-flip (render straight into the fb pages +
      * FBIOPAN_DISPLAY) but it was a net loss: the i.MX27 fb is uncached, so
      * LVGL's blend/AA read-modify-write rendering into it is slower than
      * rendering cached + one streaming memcpy. See git history if revisiting
      * (e.g. on a cached-fb platform). */
     static lv_disp_draw_buf_t draw_buf;
-    lv_disp_draw_buf_init(&draw_buf, buf1, buf2, DISP_HOR * DRAW_BUF_LINES);
+    /* Single buffer: the flush is synchronous, a second one cannot overlap. */
+    lv_disp_draw_buf_init(&draw_buf, buf1, NULL, DISP_HOR * DRAW_BUF_LINES);
     static lv_disp_drv_t disp_drv;
     lv_disp_drv_init(&disp_drv);
     disp_drv.draw_buf = &draw_buf;
@@ -292,8 +292,12 @@ int main(int argc, char** argv) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     uint32_t last_tick_ms = (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u);
     while (1) {
-        lv_timer_handler();
-        usleep(5000);
+        uint32_t delay_ms = lv_timer_handler();
+        /* Sleep until the next timer is due (1..10 ms) so animation frames
+         * keep a regular cadence instead of a fixed 5 ms after a slow frame. */
+        if (delay_ms < 1)  delay_ms = 1;
+        if (delay_ms > 10) delay_ms = 10;
+        usleep(delay_ms * 1000u);
         /* Advance LVGL's clock by REAL elapsed wall time, not a fixed 5ms. A
          * slow render makes one iteration take far longer than 5ms; the old
          * fixed lv_tick_inc(5) then made lv_tick lag wall-clock badly, so

@@ -93,6 +93,13 @@
  * the panel won't show more. */
 #define LV_DISP_DEF_REFR_PERIOD 20      /*[ms]*/
 
+/* NOTE: LV_INV_BUF_SIZE deliberately left at its default (32). Counter-intuitive
+ * but measured: on this software renderer the per-dirty-area overhead (a full
+ * object-tree walk per area) dominates, NOT pixel fill. Raising it to 128 kept
+ * a scrolling list as ~30 separate row-strips (30 tree walks + choppy band
+ * updates) instead of letting it overflow into ONE atomic full-screen redraw,
+ * which is both faster and smoother here. Keep it low so dense updates coalesce. */
+
 /*Input device read period in milliseconds*/
 #define LV_INDEV_DEF_READ_PERIOD 30     /*[ms]*/
 
