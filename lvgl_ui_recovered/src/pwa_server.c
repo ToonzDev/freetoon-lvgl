@@ -3696,13 +3696,21 @@ static void * pwa_thread(void * arg) {
     (void)arg;
     int srv = socket(AF_INET, SOCK_STREAM, 0);
     if (srv < 0) { perror("[pwa] socket"); return NULL; }
+    /* Close-on-exec: every curl / script toonui starts would otherwise keep
+     * a copy of this socket, and a long-lived one (a client's state-stream
+     * curl) held :10081 after a UI restart, so the new toonui's bind failed
+     * and the web page stayed away until the next restart. */
+    fcntl(srv, F_SETFD, FD_CLOEXEC);
     int one = 1;
     setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
     struct sockaddr_in a = { .sin_family = AF_INET,
                              .sin_port   = htons(PWA_PORT),
                              .sin_addr   = { htonl(INADDR_ANY) } };
-    if (bind(srv, (struct sockaddr *)&a, sizeof(a)) != 0) {
-        perror("[pwa] bind"); close(srv); return NULL;
+    /* Still taken (a leftover process from before this fix): retry rather
+     * than give up, so the page comes back once that process ends. */
+    for (int tries = 0; bind(srv, (struct sockaddr *)&a, sizeof(a)) != 0; tries++) {
+        if (tries == 0) perror("[pwa] bind (retrying every 5 s)");
+        sleep(5);
     }
     listen(srv, 8);
     fprintf(stderr, "[pwa] listening on :%d  root=%s (max %d clients)\n",
@@ -3717,6 +3725,7 @@ static void * pwa_thread(void * arg) {
     while (1) {
         int c = accept(srv, NULL, NULL);
         if (c < 0) continue;
+        fcntl(c, F_SETFD, FD_CLOEXEC);   /* not into the curl / scripts a handler starts */
         pthread_mutex_lock(&g_pwa_clients_mu);
         if (g_pwa_active_clients >= PWA_MAX_CLIENTS) {
             pthread_mutex_unlock(&g_pwa_clients_mu);
