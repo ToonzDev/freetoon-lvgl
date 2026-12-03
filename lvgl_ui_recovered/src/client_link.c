@@ -1042,6 +1042,18 @@ int client_link_program(int state) {
     return post_json("/api/program", b);
 }
 
+/* Heating settings on a FreeToon master (/api/heating, 1.0.30+): the room
+ * temperature correction, pre-heating and the Verwarmingsinstallatie. A
+ * stock master has no such interface (happ_thermstat's HTTP has no handler
+ * for them, only BoxTalk inside the Toon). */
+int client_link_master_is_freetoon(void) { return !g_is_stock_master; }
+int client_link_heating_set(const char * json) {
+    if (g_is_stock_master || !json) return -1;
+    int rc = post_json("/api/heating", json);
+    fprintf(stderr, "[client_link] heating %s via the master rc=%d\n", json, rc);
+    return rc;
+}
+
 /* Hold a preset until changed (LOCKEDBASE) on the master, in one command. */
 int client_link_hold_preset(int preset) {
     if (preset < 0 || preset > 3) return -1;

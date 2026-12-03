@@ -968,6 +968,12 @@ int main(int argc, char ** argv) {
     if (getenv("SIM_BOILER_REMOTE") && strcmp(argc > 1 ? argv[1] : "", "webserve")) {
         extern int boiler_remote_start(void); boiler_remote_start();
     }
+    /* SIM_CLIENT_LINK=1 with client_mode=1 + master_host in toonui.cfg: the
+     * screen modes run as a client of that master (state mirrored, writes
+     * sent to it), e.g. against a `webserve` sim. */
+    if (getenv("SIM_CLIENT_LINK") && settings.client_mode) {
+        extern int client_link_start(void); client_link_start();
+    }
     layout_load_named(settings.active_layout);  /* home-tile layout: active preset */
     dim_layout_load();  /* dim block layout (seeds defaults if no file) */
     /* Sim-only: exercise a custom layout. $TOONUI_SIM_CUSTOM_LAYOUT turns it on

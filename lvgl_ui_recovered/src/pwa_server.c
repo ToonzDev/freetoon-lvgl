@@ -953,6 +953,40 @@ static int handle_schedule_post(int fd, const char * body) {
     return send_status(fd, 200, "OK", ok);
 }
 
+/* POST /api/heating: the heating settings a client Toon may change on this
+ * master (its own settings window does the same through BoxTalk):
+ *   {"offset":-1.0}                        room temperature correction, -6..6
+ *   {"preheat":0|1}                        pre-heating (voorverwarmen)
+ *   {"ch_type":3|0,"ch_max":n,"ch_rate":n} Verwarmingsinstallatie
+ * The values come back to the clients in the state frames. */
+static int handle_heating(int fd, const char * body) {
+    if (settings.client_mode)
+        return send_status(fd, 409, "Conflict", "{\"err\":\"this Toon is a client\"}");
+    float v, t, m, r;
+    int done = 0, rc = 0;
+    if (extract_float(body, "offset", &v)) {
+        if (v < -6.0f || v > 6.0f)
+            return send_status(fd, 400, "Bad Request", "{\"err\":\"offset must be -6..6\"}");
+        rc |= boxtalk_set_temp_offset(v); done = 1;
+    }
+    if (extract_float(body, "preheat", &v)) {
+        rc |= boxtalk_set_preheating(v != 0.0f); done = 1;
+    }
+    if (extract_float(body, "ch_type", &t)) {
+        int type = (int)t;
+        if (type != CH_INST_STANDARD && type != CH_INST_MANUAL)
+            return send_status(fd, 400, "Bad Request", "{\"err\":\"ch_type must be 3 or 0\"}");
+        if (!extract_float(body, "ch_max", &m))  m = 90.0f;
+        if (!extract_float(body, "ch_rate", &r)) r = 3.0f;
+        rc |= boxtalk_set_ch_settings(type, (int)(m + 0.5f), (int)(r + 0.5f)); done = 1;
+    }
+    if (!done)
+        return send_status(fd, 400, "Bad Request", "{\"err\":\"need offset, preheat or ch_type\"}");
+    if (rc)
+        return send_status(fd, 502, "Bad Gateway", "{\"err\":\"the thermostat did not take it\"}");
+    return send_status(fd, 200, "OK", "{\"ok\":1}");
+}
+
 static int handle_program(int fd, const char * body) {
     float v;
     /* {"resume":1}: back to the weekly program (the home tile's "Programma"). */
@@ -3557,6 +3591,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/api/setpoint")) return handle_setpoint(fd, body);
         if (!strcmp(path, "/api/animation")) return handle_animation_post(fd, body);
         if (!strcmp(path, "/api/program"))  return handle_program(fd, body);
+        if (!strcmp(path, "/api/heating"))  return handle_heating(fd, body);
         if (!strcmp(path, "/api/schedule")) return handle_schedule_post(fd, body);
         if (!strcmp(path, "/api/curtain"))  return handle_curtain(fd, body);
         if (!strcmp(path, "/api/hw/socket")) return handle_hw_socket(fd, body);

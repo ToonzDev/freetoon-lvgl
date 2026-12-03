@@ -353,6 +353,14 @@ static void on_auto_brightness_change(lv_event_t * e) {
     }
 }
 #endif
+/* Heating settings (correction, pre-heating, Verwarmingsinstallatie) can't be
+ * changed here: a client whose master doesn't take them (a stock master, or
+ * FreeToon before /api/heating). A client with a FreeToon master changes the
+ * master's, through boxtalk.c. */
+static int heat_readonly(void) {
+    return settings.client_mode && !boxtalk_heating_remote();
+}
+
 /* Room-temp correction: happ_thermstat owns it (shared with qt-gui), the
  * slider works in tenths of a degree over qt-gui's ±6.0 range. Dragging only
  * updates the label; the value is written once, on release. */
@@ -372,7 +380,7 @@ static void on_offset_change(lv_event_t * e) {
     lv_obj_t * s = lv_event_get_target(e);
     int v = lv_slider_get_value(s);
     offset_label(v);
-    if (lv_event_get_code(e) == LV_EVENT_RELEASED && !settings.client_mode
+    if (lv_event_get_code(e) == LV_EVENT_RELEASED && !heat_readonly()
         && toon_state.temp_offset_valid && v != offset_tenths_now())
         boxtalk_set_temp_offset(v / 10.0f);
 }
@@ -380,7 +388,7 @@ static void on_offset_change(lv_event_t * e) {
 /* Keep the slider in step with happ_thermstat (startup read arriving late,
  * or the read-back after a write) unless the user is dragging it. */
 static void offset_sync(void) {
-    if (!sl_offset || settings.client_mode) return;
+    if (!sl_offset || heat_readonly()) return;
     if (lv_obj_has_state(sl_offset, LV_STATE_PRESSED)) return;
     if (!toon_state.temp_offset_valid) {
         lv_obj_add_state(sl_offset, LV_STATE_DISABLED);
@@ -790,7 +798,7 @@ static void on_boiler_switch(lv_event_t * e) {
 static int s_preheat_shown = -1;
 
 static void preheat_row_sync(void) {
-    if (!lbl_preheat_val || !sw_preheat_settings || settings.client_mode) return;
+    if (!lbl_preheat_val || !sw_preheat_settings || heat_readonly()) return;
     int en = toon_state.preheating_enabled ? 1 : 0;
     int st = (en && boxtalk_preheat_shown()) ? 2 : en;
     if (st == s_preheat_shown) return;
@@ -823,7 +831,7 @@ static int chinst_type = CH_INST_STANDARD, chinst_temp = 90, chinst_rate = 3;
 static int chinst_shown = -2;   /* last painted (type*10000 + temp*100 + rate), -1 = unknown */
 
 static void chinst_row_sync(void) {
-    if (!lbl_chinst_val || settings.client_mode) return;
+    if (!lbl_chinst_val || heat_readonly()) return;
     int key = toon_state.ch_inst_valid
             ? toon_state.ch_heating_type * 10000 + (int)(toon_state.ch_max_temp + 0.5f) * 100
               + (int)(toon_state.ch_max_rate + 0.5f)
@@ -918,7 +926,7 @@ static lv_obj_t * chinst_stepper(lv_obj_t * par, lv_coord_t x, const char * capt
 
 static void open_chinst_dialog(lv_event_t * e) {
     (void)e;
-    if (chinst_dlg || !cur_modal || settings.client_mode) return;
+    if (chinst_dlg || !cur_modal || heat_readonly()) return;
     if (!toon_state.ch_inst_valid) { boxtalk_get_ch_settings(); return; }
     chinst_type = toon_state.ch_heating_type == CH_INST_MANUAL ? CH_INST_MANUAL : CH_INST_STANDARD;
     chinst_temp = (int)(toon_state.ch_max_temp + 0.5f);
@@ -1890,7 +1898,7 @@ static void open_heating_modal(lv_event_t * e) {
 
     /* indoor temp calibration */
     lv_obj_t * r = panel_row(p, y, tr("Correctie binnentemperatuur", "Indoor temp offset"), &lbl_offset_val);
-    if (settings.client_mode) {
+    if (heat_readonly()) {
         lv_label_set_text(lbl_offset_val, tr("Beheerd door Master", "Managed by Master"));
         sl_offset = row_slider(r, -60, 60, 0, on_offset_change);
         lv_obj_add_state(sl_offset, LV_STATE_DISABLED);
@@ -1908,7 +1916,7 @@ static void open_heating_modal(lv_event_t * e) {
     /* row_switch also moves the value label left of the switch. */
     sw_preheat_settings = row_switch(r_ph, toon_state.preheating_enabled, on_preheat_settings_toggle);
     s_preheat_shown = -1;
-    if (settings.client_mode) {
+    if (heat_readonly()) {
         /* The slave's own happ_thermstat doesn't drive the boiler. */
         lv_obj_add_state(sw_preheat_settings, LV_STATE_DISABLED);
         lv_label_set_text(lbl_preheat_val, tr("Beheerd door Master", "Managed by Master"));
@@ -1923,7 +1931,7 @@ static void open_heating_modal(lv_event_t * e) {
     lv_obj_set_style_text_font(lbl_chinst_val, SF(20), 0);
     lv_obj_align(lbl_chinst_val, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     chinst_shown = -2;
-    if (settings.client_mode) {
+    if (heat_readonly()) {
         lv_label_set_text(lbl_chinst_val, tr("Beheerd door Master", "Managed by Master"));
     } else {
         lv_obj_t * ed = lv_label_create(r_ci);

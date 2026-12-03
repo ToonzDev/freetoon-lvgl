@@ -13,6 +13,8 @@ int client_link_program(int state);      /* POST /api/program  {"state":n}      
 int client_link_manual_preset(int preset);/* manual hold at preset temperature   */
 int client_link_resume_schedule(void);   /* resume schedule on master Toon      */
 int client_link_hold_preset(int preset); /* POST /api/program  {"hold":n}       */
+int client_link_master_is_freetoon(void);
+int client_link_heating_set(const char * json);  /* POST /api/heating (FreeToon master) */
 int client_link_socket_set(int i, int on);    /* POST /api/hw/socket, off-thread */
 int client_link_zwave_set(const char * uuid, int on);   /* POST /api/zwave/switch, off-thread */
 

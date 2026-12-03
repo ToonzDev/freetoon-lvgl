@@ -1170,11 +1170,31 @@ int boxtalk_set_boiler_type(int type) {
  * persists it as maxPreheatTime; the getThermostatInfo poll reads it back, so
  * the switch always shows happ's value and a change made elsewhere (qt-gui,
  * app, web) is never overridden from here. */
+/* A client changes the heating settings through a FreeToon master that
+ * mirrors them (its state frames carry the *_valid flags only since
+ * /api/heating exists); with a stock or older master they are read-only. */
+int boxtalk_heating_remote(void) {
+    extern int client_link_master_is_freetoon(void);
+    return settings.client_mode && client_link_master_is_freetoon() &&
+           (toon_state.temp_offset_valid || toon_state.ch_inst_valid);
+}
+static int heating_via_master(const char * json) {
+    extern int client_link_heating_set(const char *);
+    if (!boxtalk_heating_remote()) {
+        fprintf(stderr, "[bxt] heating setting ignored: the master does not take it (%s)\n", json);
+        return -1;
+    }
+    return client_link_heating_set(json);
+}
+
 int boxtalk_set_preheating(int enable) {
     enable = enable ? 1 : 0;
     if (settings.client_mode) {
-        fprintf(stderr, "[bxt] SetPreheating ignored in client mode\n");
-        return -1;
+        char j[24];
+        snprintf(j, sizeof j, "{\"preheat\":%d}", enable);
+        int rc = heating_via_master(j);
+        if (rc == 0) toon_state.preheating_enabled = enable;
+        return rc;
     }
     char buf[512];
     snprintf(buf, sizeof(buf),
@@ -1236,6 +1256,13 @@ int boxtalk_set_temp_offset(float deg) {
     int tenths = (int)(deg * 10.0f + (deg < 0 ? -0.5f : 0.5f));
     char val[16];
     snprintf(val, sizeof val, "%s%d.%d", tenths < 0 ? "-" : "", abs(tenths) / 10, abs(tenths) % 10);
+    if (settings.client_mode) {
+        char j[32];
+        snprintf(j, sizeof j, "{\"offset\":%s}", val);
+        int rc = heating_via_master(j);
+        if (rc == 0) toon_state.temp_offset = tenths / 10.0f;
+        return rc;
+    }
     char buf[512];
     snprintf(buf, sizeof(buf),
         "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
@@ -1257,6 +1284,7 @@ int boxtalk_set_temp_offset(float deg) {
  * offers Standaard (type 3, 90°, 3°/h) and Handmatig (type 0, 6..90°,
  * 1..8°/h). happ_thermstat persists them in config_happ_thermstat.xml. */
 int boxtalk_get_ch_settings(void) {
+    if (settings.client_mode) return -1;   /* a client gets the master's in the state frames */
 #ifdef SIM
     if (!toon_state.ch_inst_valid) {
         toon_state.ch_heating_type = CH_INST_STANDARD;
@@ -1284,6 +1312,17 @@ int boxtalk_set_ch_settings(int type, int max_temp, int max_rate) {
     if (max_temp > 90) max_temp = 90;
     if (max_rate < 1)  max_rate = 1;
     if (max_rate > 8)  max_rate = 8;
+    if (settings.client_mode) {      /* first, so a client sim sends it too */
+        char j[64];
+        snprintf(j, sizeof j, "{\"ch_type\":%d,\"ch_max\":%d,\"ch_rate\":%d}", type, max_temp, max_rate);
+        int rc = heating_via_master(j);
+        if (rc == 0) {
+            toon_state.ch_heating_type = type;
+            toon_state.ch_max_temp = (float)max_temp;
+            toon_state.ch_max_rate = (float)max_rate;
+        }
+        return rc;
+    }
 #ifdef SIM
     toon_state.ch_heating_type = type;
     toon_state.ch_max_temp = (float)max_temp;
@@ -1292,7 +1331,6 @@ int boxtalk_set_ch_settings(int type, int max_temp, int max_rate) {
     fprintf(stderr, "[bxt] SetChSettings type=%d max=%d rate=%d (sim)\n", type, max_temp, max_rate);
     return 0;
 #endif
-    if (settings.client_mode) return -1;
     char buf[640];
     snprintf(buf, sizeof(buf),
         "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
@@ -1492,6 +1530,8 @@ static void send_initial_handshake(void) {
     boxtalk_get_boiler_type();
     /* Seed the room-temp correction (shared with qt-gui) for the Settings UI. */
     boxtalk_get_temp_offset();
+    /* ... and the Verwarmingsinstallatie (also mirrored to client Toons). */
+    boxtalk_get_ch_settings();
     /* Boiler flow/return temps — BoilerInfo is query-only (no notifies). */
     boxtalk_request_boiler_refresh();
 

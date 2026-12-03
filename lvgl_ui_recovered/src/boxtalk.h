@@ -184,6 +184,10 @@ int boxtalk_set_temp_offset(float deg);
 #define CH_INST_MANUAL   0
 int boxtalk_get_ch_settings(void);
 int boxtalk_set_ch_settings(int type, int max_temp, int max_rate);
+/* 1 on a client Toon whose FreeToon master takes the heating settings
+   (temperature correction, pre-heating, Verwarmingsinstallatie) through
+   /api/heating; the setters above then go there. */
+int boxtalk_heating_remote(void);
 
 /* ---- hcb_config (ConfigProvider) plumbing ---- */
 extern volatile int config_response_ready;
