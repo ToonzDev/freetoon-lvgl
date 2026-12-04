@@ -18,6 +18,7 @@
 #include <math.h>
 #include <time.h>
 #include <ctype.h>
+#include <pthread.h>
 
 /* "DD-MM-YYYY HH:MM:SS" (the Toon's local time) -> unix time; 0 if not. */
 static long readable_to_ts(const char * k, size_t len) {
@@ -85,7 +86,7 @@ int hist_read(const char * series, const char * res, long from, long to,
     char * body = malloc(bsz);
     if (!body) return HIST_EUNREACH;
     int rc = stats_http_get_timeout(qs, body, bsz, (flags & HIST_LOCAL) != 0,
-                                    (flags & HIST_QUICK) ? 2 : 4);
+                                    (flags & HIST_QUICK) ? 2 : (flags & HIST_SLOW) ? 60 : 4);
     if (rc != 0 || !body[0]) { free(body); return HIST_EUNREACH; }
     int n = hist_parse(body, out, max);
     free(body);
@@ -100,4 +101,58 @@ int hist_last(const char * series, const char * res, double * v, long * ts, int 
     if (v) *v = pt.v;
     if (ts) *ts = pt.ts;
     return 0;
+}
+
+/* setRrdData: GET /hcb_rrd?action=setRrdData&loggerName=X&rra=Y&samples=
+ * URL-encoded {"<ts>":<value>,...}; hcb_rrd answers {"result":"ok"} or an
+ * error ("unknown logger", "trying to write ... after RRA range"). Sent
+ * in-process, in batches (the old rrd_push started a curl per sample). */
+#define WRITE_BATCH 400
+
+int hist_write(const char * series, const char * res, const hist_pt_t * pts, int n) {
+    if (!series || !series[0] || !res || !pts || n < 0) return HIST_EERROR;
+    const char * key = "loggerName";
+    if (series[0] == '@') { key = "logger"; series++; }
+    size_t cap = (size_t)WRITE_BATCH * 48 + 512;
+    char * qs = malloc(cap);
+    char resp[512];
+    if (!qs) return HIST_EUNREACH;
+    int written = 0, i = 0;
+    while (i < n) {
+        int len = snprintf(qs, cap, "hcb_rrd?action=setRrdData&%s=%s&rra=%s&samples=%%7B", key, series, res);
+        int in_batch = 0;
+        for (; i < n && in_batch < WRITE_BATCH; i++) {
+            if (isnan(pts[i].v)) continue;
+            len += snprintf(qs + len, cap - (size_t)len, "%s%%22%ld%%22%%3A%.3f",
+                            in_batch ? "%2C" : "", pts[i].ts, pts[i].v);
+            in_batch++;
+        }
+        if (!in_batch) break;
+        snprintf(qs + len, cap - (size_t)len, "%%7D");
+        if (stats_http_get_timeout(qs, resp, sizeof resp, 1, 3) != 0 || !resp[0]) { free(qs); return HIST_EUNREACH; }
+        if (!strstr(resp, "\"ok\"")) {
+            int rc = strstr(resp, "unknown logger") ? HIST_ENOSERIES : HIST_EERROR;
+            /* once per series/resolution: a missing logger would otherwise
+             * log on every push */
+            static char seen[24][64];
+            static int nseen;
+            static pthread_mutex_t seen_mtx = PTHREAD_MUTEX_INITIALIZER;
+            char k[64];
+            snprintf(k, sizeof k, "%s/%s", series, res);
+            int known = 0;
+            pthread_mutex_lock(&seen_mtx);
+            for (int j = 0; j < nseen && !known; j++) known = !strcmp(seen[j], k);
+            if (!known && nseen < 24) snprintf(seen[nseen++], sizeof seen[0], "%s", k);
+            pthread_mutex_unlock(&seen_mtx);
+            if (!known) {
+                const char * body = strstr(resp, "\r\n\r\n");
+                fprintf(stderr, "[hist] write %s refused (logged once): %.160s\n", k, body ? body + 4 : resp);
+            }
+            free(qs);
+            return written ? written : rc;
+        }
+        written += in_batch;
+    }
+    free(qs);
+    return written;
 }

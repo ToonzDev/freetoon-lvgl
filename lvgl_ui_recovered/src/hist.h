@@ -28,6 +28,8 @@ typedef struct {
 #define HIST_QUICK 0x02   /* short timeouts (2 s instead of 4): for poll threads that
                              must not stall long, e.g. the BoxTalk poll thread
                              that also drives the flame icon */
+#define HIST_SLOW  0x04   /* long timeouts (60 s): reading years of data, which
+                             takes the store a while on a Toon 1 */
 
 /* Samples of `series` at resolution `res`, oldest first, into out[0..max-1].
  * from/to (unix time) limit the period; 0/0 = the whole archive, which the
@@ -56,6 +58,19 @@ int hist_delta(const char * series, const char * res, long from, long to,
  * Returns 1 and fills *v, 0 when there is none (or it has no value), or a
  * HIST_E* code. */
 int hist_value_at(const char * series, const char * res, long ts, double * v, int flags);
+
+/* The newest sample with a value in [from, to]. Returns 1 and fills *v (and
+ * *ts if given), 0 when there is none, or a HIST_E* code. */
+int hist_newest(const char * series, const char * res, long from, long to,
+                double * v, long * ts, int flags);
+
+/* Write samples into `series` at resolution `res` (this Toon's store, also
+ * in client mode). Samples without a value (NaN) are skipped; an existing
+ * sample for the same period is overwritten. Returns the number written or
+ * a HIST_E* code (the store refuses e.g. a time outside the archive). */
+int hist_write(const char * series, const char * res, const hist_pt_t * pts, int n);
+/* One sample; 0 on success. */
+int hist_put(const char * series, const char * res, long ts, double v);
 
 /* Parse a store answer (hcb_rrd getRrdData JSON, with or without HTTP
  * headers) into out[]. Exposed for hist_eneco.c and its test. Returns the

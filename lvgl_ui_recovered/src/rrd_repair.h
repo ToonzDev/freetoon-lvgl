@@ -20,7 +20,8 @@
  */
 
 /* ---- pure core (host-testable) ---- */
-typedef struct { long ts; double v; } rrd_pt_t;   /* v = NAN: empty slot */
+#include "hist.h"
+typedef hist_pt_t rrd_pt_t;   /* v = NAN: empty slot */
 
 typedef struct {
     double min_step;   /* smallest one-day jump that can be a counter step (raw units) */

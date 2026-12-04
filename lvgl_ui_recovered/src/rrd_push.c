@@ -1,42 +1,14 @@
 /*
- * Pushes samples into hcb_rrd's setRrdData HTTP endpoint.
- * Format mirrors what the TSC toonWater plugin uses:
- *   GET /hcb_rrd?action=setRrdData&loggerName=X&rra=Y&samples=URLEnc{"TS":VAL}
+ * hcb_rrd logger management: does a logger exist, create a counter logger,
+ * point the stock meter loggers at a device or "placeholder". Specific to
+ * Eneco's hcb_rrd; writing and reading samples go through hist.h
+ * (hist_write / hist_put, hist_read), backlog #121.
  */
 #include "rrd_push.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-int rrd_push(const char * logger_name, const char * rra,
-             long ts, double value) {
-    if (!logger_name || !rra) return -1;
-    /* JSON body: {"<ts>":<value>}. Build then URL-encode the special chars. */
-    char json[96];
-    snprintf(json, sizeof(json), "{\"%ld\":%.3f}", ts, value);
-
-    char enc[256];
-    char * dst = enc;
-    for (const char * p = json; *p && dst < enc + sizeof(enc) - 4; p++) {
-        unsigned char c = (unsigned char)*p;
-        if ((c >= '0' && c <= '9') || c == '.' || c == '-') {
-            *dst++ = (char)c;
-        } else if (c == '{') { memcpy(dst, "%7B", 3); dst += 3; }
-        else if (c == '}')   { memcpy(dst, "%7D", 3); dst += 3; }
-        else if (c == '"')   { memcpy(dst, "%22", 3); dst += 3; }
-        else if (c == ':')   { memcpy(dst, "%3A", 3); dst += 3; }
-        else                 { *dst++ = '_'; }
-    }
-    *dst = 0;
-
-    char cmd[640];
-    snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s --max-time 3 "
-        "'http://localhost:10080/hcb_rrd?action=setRrdData&loggerName=%s&rra=%s&samples=%s' >/dev/null 2>&1",
-        logger_name, rra, enc);
-    int rc = system(cmd);
-    return (rc == 0) ? 0 : -1;
-}
 
 /* ---- counter loggers (HomeWizard Energy Sockets, #48) ---- */
 #include "boxtalk.h"
@@ -270,36 +242,6 @@ int rrd_logger_set_device(const char * name, const char * dev) {
     return rc;
 }
 
-#include "http.h"
-int rrd_last_value(const char * name, const char * rra, long from, long to, double * out) {
-    static char body[24 * 1024];
-    static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
-    char url[256];
-    snprintf(url, sizeof url,
-             "http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=%s&rra=%s&from=%ld&to=%ld&nullForNaN=1",
-             name, rra, from, to);
-    pthread_mutex_lock(&mtx);
-    int rc = -1;
-    if (http_fetch_to(url, body, sizeof body, 8) == 0 && body[0] == '{') {
-        /* {"<ts>":<value>,"<ts>":null,...} */
-        long best_ts = -1;
-        for (const char * p = body; (p = strchr(p, '"')) != NULL; ) {
-            char * e;
-            long ts = strtol(p + 1, &e, 10);
-            if (e == p + 1 || *e != '"') { p++; continue; }
-            const char * v = e + 1;
-            while (*v == ':' || *v == ' ') v++;
-            if (*v != 'n' && *v != 'N') {
-                char * ve;
-                double d = strtod(v, &ve);
-                if (ve != v && ts > best_ts) { best_ts = ts; *out = d; rc = 0; }
-            }
-            p = v;
-        }
-    }
-    pthread_mutex_unlock(&mtx);
-    return rc;
-}
 
 static void meter_loggers_sync_locked(void);
 void rrd_meter_loggers_sync(void) {

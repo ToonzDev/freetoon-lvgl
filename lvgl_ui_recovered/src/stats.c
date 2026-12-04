@@ -122,11 +122,16 @@ static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int 
     }
     if (s < 0) return -1;
 
-    char req[1024];
-    int n = snprintf(req, sizeof(req),
+    /* sized to the path: history writes (hist_write) send hundreds of
+     * samples in the query string */
+    size_t rsz = strlen(path_qs) + strlen(host) + 96;
+    char * req = malloc(rsz);
+    if (!req) { close(s); return -1; }
+    int n = snprintf(req, rsz,
         "GET /%s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n",
         path_qs, host);
-    if (send(s, req, n, 0) != n) { close(s); return -1; }
+    if (n < 0 || (size_t)n >= rsz || send(s, req, (size_t)n, 0) != n) { free(req); close(s); return -1; }
+    free(req);
     /* Read everything we can; the hcb_rrd response is small JSON for 5min
        archives (<10 KB). */
     size_t got = 0;

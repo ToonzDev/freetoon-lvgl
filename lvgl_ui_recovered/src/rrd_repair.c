@@ -196,88 +196,41 @@ static void free_data(void) {
     }
 }
 
-/* getRrdData with unix-time keys -> ascending points. */
+/* All samples of one archive in [from, to], ascending (hist.h). The store
+ * needs time for years of data, on a Toon 1 especially: HIST_SLOW. */
 static int fetch(const char * logger, const char * rra, long from, long to, rrd_pt_t ** out, int * n) {
     *out = NULL; *n = 0;
-    char cmd[400];
-    snprintf(cmd, sizeof cmd,
-        "/usr/bin/curl -s --max-time 60 'http://127.0.0.1:10080/hcb_rrd?action=getRrdData"
-        "&loggerName=%s&rra=%s&from=%ld&to=%ld&nullForNaN=1' 2>/dev/null", logger, rra, from, to);
-    FILE * p = popen(cmd, "r");
-    if (!p) return -1;
-    size_t cap = 256 * 1024, len = 0;
-    char * b = malloc(cap);
-    while (b) {
-        if (len + 1 >= cap) {
-            if (cap >= 8u * 1024 * 1024) break;
-            char * nb = realloc(b, cap * 2);
-            if (!nb) break;
-            b = nb; cap *= 2;
-        }
-        size_t r = fread(b + len, 1, cap - 1 - len, p);
-        if (r == 0) break;
-        len += r;
-    }
-    pclose(p);
-    if (!b || len == 0) { free(b); return -1; }
-    b[len] = 0;
-    int ncap = 4096;
-    rrd_pt_t * pts = malloc(sizeof *pts * (size_t)ncap);
-    const char * s = b;
-    while (pts && (s = strchr(s, '"'))) {
-        char * e;
-        long ts = strtol(s + 1, &e, 10);
-        if (*e != '"') { s++; continue; }
-        s = strchr(e, ':');
-        if (!s) break;
-        s++;
-        while (*s == ' ') s++;
-        double v = NAN;
-        if (*s != 'n' && *s != 'N') v = strtod(s, NULL);
-        if (*n == ncap) {
-            rrd_pt_t * np = realloc(pts, sizeof *pts * (size_t)(ncap *= 2));
-            if (!np) break;
-            pts = np;
-        }
-        pts[(*n)++] = (rrd_pt_t){ ts, v };
-    }
-    free(b);
+    long bin = strstr(rra, "days") ? 86400 : 3600;
+    int max = (int)((to - from) / bin) + 16;
+    rrd_pt_t * pts = malloc(sizeof *pts * (size_t)max);
     if (!pts) return -1;
+    int got = hist_read(logger, rra, from, to, max, pts, HIST_LOCAL | HIST_SLOW);
+    if (got < 0) { free(pts); return -1; }
     *out = pts;
+    *n = got;
     return 0;
 }
 
-/* setRrdData in batches of up to 500 samples. Returns samples written or -1. */
+/* Write the samples whose value changed (by 0.5 or more) through hist_write.
+ * Returns samples written or -1. */
 static int write_changed(const char * logger, const char * rra, const rrd_pt_t * pts,
                          const double * nv, int n) {
-    size_t cap = 500 * 40 + 512;
-    char * url = malloc(cap);
-    if (!url) return -1;
-    int written = 0, i = 0;
-    while (i < n) {
-        int len = snprintf(url, cap, "/usr/bin/curl -s --max-time 30 'http://127.0.0.1:10080/hcb_rrd"
-                           "?action=setRrdData&loggerName=%s&rra=%s&samples=%%7B", logger, rra);
-        int in_batch = 0;
-        for (; i < n && in_batch < 500; i++) {
-            if (isnan(nv[i]) || isnan(pts[i].v) || fabs(nv[i] - pts[i].v) < 0.5) continue;
-            len += snprintf(url + len, cap - (size_t)len, "%s%%22%ld%%22%%3A%.0f",
-                            in_batch ? "%2C" : "", pts[i].ts, nv[i]);
-            in_batch++;
-        }
-        if (!in_batch) break;
-        snprintf(url + len, cap - (size_t)len, "%%7D' 2>/dev/null");
-        FILE * p = popen(url, "r");
-        char resp[128] = "";
-        if (p) { size_t r = fread(resp, 1, sizeof resp - 1, p); resp[r] = 0; pclose(p); }
-        if (!strstr(resp, "\"ok\"")) {
-            fprintf(stderr, "[rrdfix] %s/%s write failed: %s\n", logger, rra, resp);
-            free(url);
-            return -1;
-        }
-        written += in_batch;
+    rrd_pt_t * w = malloc(sizeof *w * (size_t)(n > 0 ? n : 1));
+    if (!w) return -1;
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        if (isnan(nv[i]) || isnan(pts[i].v) || fabs(nv[i] - pts[i].v) < 0.5) continue;
+        w[k].ts = pts[i].ts;
+        w[k].v  = nv[i];
+        k++;
     }
-    free(url);
-    return written;
+    int rc = k ? hist_write(logger, rra, w, k) : 0;
+    free(w);
+    if (rc < 0 || rc != k) {
+        fprintf(stderr, "[rrdfix] %s/%s write failed (%d of %d)\n", logger, rra, rc, k);
+        return -1;
+    }
+    return k;
 }
 
 /* Copy the logger's .dat/.rra files into the backup dir. */

@@ -19,6 +19,7 @@
 #include "solar_acc.h"
 #include "solar_app.h"
 #include "rrd_push.h"
+#include "hist.h"
 #include "settings.h"
 #include "homewizard.h"
 #include "homeassistant.h"
@@ -218,8 +219,8 @@ static void * solar_rrd_thread(void * arg) {
 
         if (!floored) {                        /* continue from what the statistics hold */
             double h = 0, d = 0;
-            int okh = rrd_last_value(LOGGERS[0], "5yrhours", now - 3 * 86400, now, &h) == 0;
-            int okd = rrd_last_value(LOGGERS[0], "10yrdays", now - 400 * 86400L, now, &d) == 0;
+            int okh = hist_newest(LOGGERS[0], "5yrhours", now - 3 * 86400, now, &h, NULL, HIST_LOCAL) == 1;
+            int okd = hist_newest(LOGGERS[0], "10yrdays", now - 400 * 86400L, now, &d, NULL, HIST_LOCAL) == 1;
             double fl = (okh && h > d) ? h : (okd ? d : (okh ? h : 0));
             if (fl > g_acc.total_wh)
                 fprintf(stderr, "[solar-rrd] continue from %.0f Wh in elec_solar_quantity (was %.0f)\n",
@@ -231,27 +232,27 @@ static void * solar_rrd_thread(void * arg) {
              * now when the archive has nothing at its label yet. */
             double x;
             long ch = bin(now, 3600), cd = bin(now, 86400);
-            if (rrd_last_value(LOGGERS[0], "5yrhours", ch - 60, ch + 60, &x) != 0) last_h = 0;
-            if (rrd_last_value(LOGGERS[0], "10yrdays", cd - 60, cd + 60, &x) != 0) last_d = 0;
+            if (hist_newest(LOGGERS[0], "5yrhours", ch - 60, ch + 60, &x, NULL, HIST_LOCAL) != 1) last_h = 0;
+            if (hist_newest(LOGGERS[0], "10yrdays", cd - 60, cd + 60, &x, NULL, HIST_LOCAL) != 1) last_d = 0;
         }
 
         long b5 = bin(now, 300), bh = bin(now, 3600), bd = bin(now, 86400);
         if (b5 != last_5) {                    /* the 5 minutes that just closed */
-            if (flow_n > 0) rrd_push(LOGGERS[1], "5min", b5, flow_sum / flow_n);
+            if (flow_n > 0) hist_put(LOGGERS[1], "5min", b5, flow_sum / flow_n);
             flow_sum = 0; flow_n = 0; last_5 = b5;
         }
         if (bh != last_h) {                    /* the hour (and day) that just closed */
             double v = (double)(long long)(g_acc.total_wh + 0.5);
-            rrd_push(LOGGERS[0], "5yrhours", bh, v);
+            hist_put(LOGGERS[0], "5yrhours", bh, v);
             fix_h = bh; fix_d = 0; fix_v = v; fix_t = now + 600;
-            if (bd != last_d) { rrd_push(LOGGERS[0], "10yrdays", bd, v); fix_d = bd; last_d = bd; }
+            if (bd != last_d) { hist_put(LOGGERS[0], "10yrdays", bd, v); fix_d = bd; last_d = bd; }
             fprintf(stderr, "[solar-rrd] hour %ld: total %.0f Wh\n", bh, v);
             last_h = bh;
             sacc_save(&g_acc, ACC_PATH);
             last_save = now;
         } else if (fix_t && now >= fix_t) {    /* once more, in case hcb_rrd closed the slot late */
-            rrd_push(LOGGERS[0], "5yrhours", fix_h, fix_v);
-            if (fix_d) rrd_push(LOGGERS[0], "10yrdays", fix_d, fix_v);
+            hist_put(LOGGERS[0], "5yrhours", fix_h, fix_v);
+            if (fix_d) hist_put(LOGGERS[0], "10yrdays", fix_d, fix_v);
             fix_t = 0;
         }
         if (now - last_save >= 900) {          /* counters catch up after a reboot; power sources lose < 15 min */

@@ -10,6 +10,7 @@
 #include "homewizard.h"
 #include "meteradapter.h"
 #include "rrd_push.h"
+#include "hist.h"
 #include "settings.h"
 #include "canonical_state.h"
 #include "http.h"
@@ -581,9 +582,9 @@ static void push_to_rrd(void) {
         last_5min = b5;
         /* Flow archives — 5-minute live values from HomeWizard. */
         if (hw_state.connected_p1)
-            rrd_push("elec_flow",  "5min", b5, hw_state.power_w);
+            hist_put("elec_flow",  "5min", b5, hw_state.power_w);
         if (hw_state.connected_water)
-            rrd_push("water_flow", "5min", b5, hw_state.water_lpm);
+            hist_put("water_flow", "5min", b5, hw_state.water_lpm);
     }
     if (bh != last_hour) {
         last_hour = bh;
@@ -591,15 +592,15 @@ static void push_to_rrd(void) {
            cumulative reading as integer in milli-units (litres for water,
            Wh for electricity, m³x1000 for gas). */
         if (hw_state.connected_p1) {
-            rrd_push("elec_quantity_nt", "5yrhours", bh,
+            hist_put("elec_quantity_nt", "5yrhours", bh,
                      hw_state.kwh_import_t1 * 1000.0);
-            rrd_push("elec_quantity_lt", "5yrhours", bh,
+            hist_put("elec_quantity_lt", "5yrhours", bh,
                      hw_state.kwh_import_t2 * 1000.0);
-            rrd_push("gas_quantity",     "5yrhours", bh,
+            hist_put("gas_quantity",     "5yrhours", bh,
                      hw_state.gas_m3 * 1000.0);
         }
         if (hw_state.connected_water)
-            rrd_push("water_quantity", "10yrhours", bh,
+            hist_put("water_quantity", "10yrhours", bh,
                      hw_state.water_total_m3 * 1000.0);
     }
     if (bd != last_day) {
@@ -607,11 +608,11 @@ static void push_to_rrd(void) {
         /* Daily cumulative — same value rolled into the daily archive
            for the long-term graphs. */
         if (hw_state.connected_p1) {
-            rrd_push("elec_quantity_nt", "10yrdays", bd,
+            hist_put("elec_quantity_nt", "10yrdays", bd,
                      hw_state.kwh_import_t1 * 1000.0);
-            rrd_push("elec_quantity_lt", "10yrdays", bd,
+            hist_put("elec_quantity_lt", "10yrdays", bd,
                      hw_state.kwh_import_t2 * 1000.0);
-            rrd_push("gas_quantity",     "10yrdays", bd,
+            hist_put("gas_quantity",     "10yrdays", bd,
                      hw_state.gas_m3 * 1000.0);
         }
     }
@@ -662,15 +663,15 @@ static void socket_rrd_tick(void) {
         if (now - made_t[i] < 20) continue;                    /* let hcb_rrd load it */
         double wh = S->total_kwh * 1000.0;
         if (last_h[i] != bh) {                                 /* the hour that just closed (label = its end) */
-            rrd_push(name, "1monthhour", bh, wh);
+            hist_put(name, "1monthhour", bh, wh);
             last_h[i] = bh; wh_h[i] = wh; fix_h[i] = bh; fix_d[i] = 0; fix_t[i] = now + 600;
             if (last_d[i] != bd) {                             /* and the (UTC) day that just closed */
-                rrd_push(name, "1yearday", bd, wh);
+                hist_put(name, "1yearday", bd, wh);
                 last_d[i] = bd; wh_d[i] = wh; fix_d[i] = bd;
             }
         } else if (fix_t[i] && now >= fix_t[i]) {              /* once more, in case hcb_rrd closed the slot late */
-            rrd_push(name, "1monthhour", fix_h[i], wh_h[i]);
-            if (fix_d[i]) rrd_push(name, "1yearday", fix_d[i], wh_d[i]);
+            hist_put(name, "1monthhour", fix_h[i], wh_h[i]);
+            if (fix_d[i]) hist_put(name, "1yearday", fix_d[i], wh_d[i]);
             fix_t[i] = 0;
         }
     }
