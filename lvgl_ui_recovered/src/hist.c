@@ -31,3 +31,14 @@ int hist_delta(const char * series, const char * res, long from, long to,
     if (latest) *latest = last;
     return used;
 }
+
+int hist_value_at(const char * series, const char * res, long ts, double * v, int flags) {
+    hist_pt_t pts[8];
+    /* the period ending at ts and a little after it, so the store has the
+     * sample in range whatever its bin length (up to an hour) */
+    int n = hist_read(series, res, ts - 3600, ts + 60, 8, pts, flags);
+    if (n < 0) return n;
+    for (int i = 0; i < n; i++)
+        if (pts[i].ts == ts && !isnan(pts[i].v)) { if (v) *v = pts[i].v; return 1; }
+    return 0;
+}

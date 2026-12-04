@@ -9,6 +9,7 @@
 #include "energy_prices.h"
 #include "settings.h"
 #include "http.h"
+#include "hist.h"
 #include "stats.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -374,42 +375,18 @@ static int prices_for(int com, long d0, long d1, float * px, int want_future) {
     return n;
 }
 
-/* ---- hourly meter readings (hcb_rrd, unix-time keys) ------------------- */
-typedef struct { long ts; double v; } rpt_t;
+/* ---- hourly meter readings (hist.h) ------------------------------------ */
+typedef hist_pt_t rpt_t;
 
 static int fetch_usage(const char * logger, long from, long to, rpt_t ** out) {
     *out = NULL;
-    char qs[320];
-    snprintf(qs, sizeof qs, "hcb_rrd?action=getRrdData&loggerName=%s&rra=5yrhours&from=%ld&to=%ld&nullForNaN=1",
-             logger, from, to);
-    size_t cap = (size_t)((to - from) / 3600 + 4) * 40 + 4096;
-    char * b = malloc(cap);
-    if (!b) return -1;
-    int n = 0;
-    if (stats_fetch_raw(qs, b, cap) == 0) {
-        char * s = strstr(b, "\r\n\r\n");
-        s = s ? s + 4 : b;
-        if (!strstr(s, "\"error\"")) {
-            int ncap = (int)((to - from) / 3600 + 4);
-            rpt_t * pts = malloc(sizeof *pts * (size_t)ncap);
-            while (pts && n < ncap && (s = strchr(s, '"'))) {
-                char * e;
-                long ts = strtol(s + 1, &e, 10);
-                if (*e != '"' || ts < 1000000000L) { s++; continue; }
-                s = strchr(e, ':');
-                if (!s) break;
-                s++;
-                while (*s == ' ') s++;
-                double v = NAN;
-                if (*s != 'n' && *s != 'N') v = strtod(s, NULL);
-                pts[n++] = (rpt_t){ ts, v };
-            }
-            *out = pts;
-            free(b);
-            return pts ? n : -1;
-        }
-    }
-    free(b);
+    int ncap = (int)((to - from) / 3600 + 4);
+    rpt_t * pts = malloc(sizeof *pts * (size_t)ncap);
+    if (!pts) return -1;
+    int n = hist_read(logger, "5yrhours", from, to, ncap, pts, 0);
+    if (n >= 0) { *out = pts; return n; }
+    free(pts);
+    n = 0;
 #ifdef SIM
     /* No hcb_rrd in the simulator: a plausible synthetic meter (Wh / L). */
     {

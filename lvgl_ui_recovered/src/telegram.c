@@ -20,6 +20,7 @@
 #define _GNU_SOURCE
 #include "notify_ext.h"
 #include "telegram.h"
+#include "hist.h"
 #include "settings.h"
 
 #include <stdio.h>
@@ -736,37 +737,18 @@ static double rrd_today(const char * logger) {
     localtime_r(&now, &tm);
     tm.tm_hour = 0; tm.tm_min = 0; tm.tm_sec = 0;
     time_t mid = mktime(&tm);
-    char url[256];
-    snprintf(url, sizeof url,
-             "http://127.0.0.1/hcb_rrd?action=getRrdData&loggerName=%s&rra=5yrhours"
-             "&readableTime=0&nullForNaN=1&from=%ld", logger, (long)(mid - 3600));
-    static char buf[8192];      /* only the poll thread calls this */
-    if (http_fetch_to(url, buf, sizeof buf, 6) != 0) return -1;
-    const char * e = buf + strlen(buf);
-    const char * p = js_ws(buf, e);
-    if (p >= e || *p != '{') return -1;
-    p++;
+    hist_pt_t pts[64];                                   /* hist.h */
+    int n = hist_read(logger, "5yrhours", (long)(mid - 3600), (long)now, 64, pts, HIST_LOCAL);
+    if (n < 0) return -1;
     long long base_ts = -1, first_ts = -1, last_ts = -1;
     double base_v = 0, first_v = 0, last_v = 0;
-    for (;;) {
-        p = js_ws(p, e);
-        if (p >= e || *p != '"') break;
-        long long ts = strtoll(p + 1, NULL, 10);
-        p = js_skip_str(p, e);
-        if (!p) break;
-        p = js_ws(p, e);
-        if (p >= e || *p != ':') break;
-        p = js_ws(p + 1, e);
-        const char * ve = js_skip(p, e);
-        if (!ve) break;
-        if (*p != 'n') {
-            double v = strtod(p, NULL);
-            if (ts <= (long long)mid && ts > base_ts) { base_ts = ts; base_v = v; }
-            if (first_ts < 0 || ts < first_ts) { first_ts = ts; first_v = v; }
-            if (ts > last_ts) { last_ts = ts; last_v = v; }
-        }
-        p = js_ws(ve, e);
-        if (p < e && *p == ',') p++;
+    for (int i = 0; i < n; i++) {
+        if (isnan(pts[i].v)) continue;
+        long long ts = pts[i].ts;
+        double v = pts[i].v;
+        if (ts <= (long long)mid && ts > base_ts) { base_ts = ts; base_v = v; }
+        if (first_ts < 0 || ts < first_ts) { first_ts = ts; first_v = v; }
+        if (ts > last_ts) { last_ts = ts; last_v = v; }
     }
     if (last_ts < 0) return -1;
     double start = base_ts >= 0 ? base_v : first_v;

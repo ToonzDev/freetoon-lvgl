@@ -52,6 +52,11 @@ int hist_last(const char * series, const char * res, double * v, long * ts, int 
 int hist_delta(const char * series, const char * res, long from, long to,
                double * delta, double * latest, int flags);
 
+/* The sample stored for exactly time ts (e.g. a meter reading at 00:00).
+ * Returns 1 and fills *v, 0 when there is none (or it has no value), or a
+ * HIST_E* code. */
+int hist_value_at(const char * series, const char * res, long ts, double * v, int flags);
+
 /* Parse a store answer (hcb_rrd getRrdData JSON, with or without HTTP
  * headers) into out[]. Exposed for hist_eneco.c and its test. Returns the
  * count, or HIST_ENOSERIES / HIST_EERROR for an error answer. */

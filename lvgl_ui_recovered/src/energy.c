@@ -1,4 +1,5 @@
 #include "energy.h"
+#include "hist.h"
 #include "settings.h"
 #include "meteradapter.h"
 #include "homewizard.h"
@@ -172,21 +173,8 @@ static void * gas_baseline_thread(void * arg) {
     localtime_r(&now, &lt);
     lt.tm_hour = 0; lt.tm_min = 0; lt.tm_sec = 0; lt.tm_isdst = -1;
     long midnight = (long)mktime(&lt);
-    char url[256], want[40];
-    snprintf(url, sizeof url,
-        "http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=gas_quantity&rra=5yrhours"
-        "&from=%ld&to=%ld&readableTime=1&nullForNaN=1", midnight - 3600, midnight + 60);
-    snprintf(want, sizeof want, "%02d-%02d-%04d 00:00:00", lt.tm_mday, lt.tm_mon + 1, lt.tm_year + 1900);
-    static char body[2048];   /* one thread at a time (g_gb_busy) */
-    double v = -1;
-    if (http_fetch(url, body, sizeof body) == 0) {
-        const char * p = strstr(body, want);
-        if (p && (p = strchr(p + strlen(want), ':'))) {
-            p++;
-            while (*p == ' ') p++;
-            if (*p != 'n') v = strtod(p, NULL);
-        }
-    }
+    double v = -1;   /* the 00:00 reading (hist.h), dm3 */
+    if (hist_value_at("gas_quantity", "5yrhours", midnight, &v, HIST_LOCAL) != 1) v = -1;
     pthread_mutex_lock(&g_gb_mtx);
     /* gas_quantity is the stock happ_pwrusage logger: hcb_rrd keeps sampling
      * the meter adapter's (last known) counter into it next to our pushes.
@@ -275,21 +263,8 @@ static void * water_baseline_thread(void * arg) {
     localtime_r(&now, &lt);
     lt.tm_hour = 0; lt.tm_min = 0; lt.tm_sec = 0; lt.tm_isdst = -1;
     long midnight = (long)mktime(&lt);
-    char url[256], want[40];
-    snprintf(url, sizeof url,
-        "http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=water_quantity&rra=10yrhours"
-        "&from=%ld&to=%ld&readableTime=1&nullForNaN=1", midnight - 3600, midnight + 60);
-    snprintf(want, sizeof want, "%02d-%02d-%04d 00:00:00", lt.tm_mday, lt.tm_mon + 1, lt.tm_year + 1900);
-    static char body[2048];   /* one thread at a time (g_wb_busy) */
-    double v = -1;
-    if (http_fetch(url, body, sizeof body) == 0) {
-        const char * p = strstr(body, want);
-        if (p && (p = strchr(p + strlen(want), ':'))) {
-            p++;
-            while (*p == ' ') p++;
-            if (*p != 'n') v = strtod(p, NULL);
-        }
-    }
+    double v = -1;   /* the 00:00 reading (hist.h), litres */
+    if (hist_value_at("water_quantity", "10yrhours", midnight, &v, HIST_LOCAL) != 1) v = -1;
     pthread_mutex_lock(&g_wb_mtx);
     if (v > 0 && day == g_wb_day && !g_wb_exact) {
         double m3 = v / 1000.0;
@@ -388,30 +363,9 @@ static void * elec_baseline_thread(void * arg) {
     localtime_r(&now, &lt);
     lt.tm_hour = 0; lt.tm_min = 0; lt.tm_sec = 0; lt.tm_isdst = -1;
     long midnight = (long)mktime(&lt);
-    char url[256], want[40];
-    snprintf(url, sizeof url,
-        "http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=elec_quantity_nt&rra=5yrhours"
-        "&from=%ld&to=%ld&readableTime=1&nullForNaN=1", midnight - 3600, midnight + 60);
-    snprintf(want, sizeof want, "%02d-%02d-%04d 00:00:00", lt.tm_mday, lt.tm_mon + 1, lt.tm_year + 1900);
-    static char body[2048];
-    double v_nt = -1, v_lt = -1;
-    if (http_fetch(url, body, sizeof body) == 0) {
-        const char * p = strstr(body, want);
-        if (p && (p = strchr(p + strlen(want), ':'))) {
-            p++; while (*p == ' ') p++;
-            if (*p != 'n') v_nt = strtod(p, NULL);
-        }
-    }
-    snprintf(url, sizeof url,
-        "http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=elec_quantity_lt&rra=5yrhours"
-        "&from=%ld&to=%ld&readableTime=1&nullForNaN=1", midnight - 3600, midnight + 60);
-    if (http_fetch(url, body, sizeof body) == 0) {
-        const char * p = strstr(body, want);
-        if (p && (p = strchr(p + strlen(want), ':'))) {
-            p++; while (*p == ' ') p++;
-            if (*p != 'n') v_lt = strtod(p, NULL);
-        }
-    }
+    double v_nt = -1, v_lt = -1;   /* the 00:00 readings (hist.h), Wh */
+    if (hist_value_at("elec_quantity_nt", "5yrhours", midnight, &v_nt, HIST_LOCAL) != 1) v_nt = -1;
+    if (hist_value_at("elec_quantity_lt", "5yrhours", midnight, &v_lt, HIST_LOCAL) != 1) v_lt = -1;
     pthread_mutex_lock(&g_eb_mtx);
     if ((v_nt > 0 || v_lt > 0) && day == g_eb_day && !g_eb_exact) {
         double kwh = ((v_nt > 0 ? v_nt : 0) + (v_lt > 0 ? v_lt : 0)) / 1000.0;
