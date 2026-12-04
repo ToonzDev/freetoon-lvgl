@@ -20,6 +20,7 @@
 #include "hist.h"
 #include "settings.h"
 #include "meteradapter.h"
+#include "ma_admin.h"
 #include "boxtalk.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,7 +153,12 @@ static void add(const char * name, long now, double v) {
 static void feed(long now) {
     /* the meter adapter (energy source 0); other sources reach us through
      * hist_shadow_write */
-    if (settings.energy_source == 0) {
+    /* Only while a meter adapter is linked: after it is removed,
+     * happ_pwrusage keeps publishing 0 W and its last readings, while
+     * hcb_rrd records nothing. */
+    static ma_info_t mi;                    /* large: not on the stack */
+    ma_get_info(&mi);
+    if (settings.energy_source == 0 && mi.n > 0) {
         if (meter_state.reading_elec_normal_wh > 0) add("elec_quantity_nt", now, meter_state.reading_elec_normal_wh);
         if (meter_state.reading_elec_low_wh > 0)    add("elec_quantity_lt", now, meter_state.reading_elec_low_wh);
         if (meter_state.reading_prod_normal_wh > 0) add("elec_quantity_nt_produ", now, meter_state.reading_prod_normal_wh);
@@ -179,7 +185,8 @@ static void flush_all(void) {
 /* ---- comparison with hcb_rrd ---------------------------------------- */
 static void compare_one(hs_t * s, const char * name, const hs_arch_def_t * a, long now) {
     enum { CMP_MAX = 1500 };
-    long from = now - 86400, to = now - a->bin_len;     /* closed bins of the last day */
+    /* the closed bins of the last day (for a day archive: the last closed day) */
+    long to = now - a->bin_len, from = to - (a->bin_len >= 86400 ? a->bin_len : 86400);
     hist_pt_t * own = malloc(sizeof *own * CMP_MAX), * ref = malloc(sizeof *ref * CMP_MAX);
     if (!own || !ref) { free(own); free(ref); return; }
     int no = hs_read(s, a->name, from, to, CMP_MAX, own);
