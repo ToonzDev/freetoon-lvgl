@@ -3,6 +3,7 @@
  * `{"DD-MM-YYYY HH:MM:SS": value, ...}` into a stats_series_t.
  */
 #include "stats.h"
+#include "hist.h"
 #include "settings.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -156,77 +157,32 @@ int stats_fetch_range(const char * logger_name, const char * rra,
     series->min = +1e30; series->max = -1e30;
     if (max_samples <= 0 || max_samples > STATS_MAX_SAMPLES)
         max_samples = STATS_MAX_SAMPLES;
-    char qs[400];
-    /* "@<uuid>": address the logger by its uuid (hcb_rrd "logger=") instead of
-     * its name ("loggerName="). */
-    const char * key = "loggerName";
-    if (logger_name[0] == '@') { key = "logger"; logger_name++; }
-    if (from_ts > 0 && to_ts > from_ts) {
-        snprintf(qs, sizeof(qs),
-            "hcb_rrd?action=getRrdData&%s=%s&rra=%s&from=%ld&to=%ld&readableTime=1&nullForNaN=1&samples=%d",
-            key, logger_name, rra, from_ts, to_ts, max_samples);
-    } else {
-        snprintf(qs, sizeof(qs),
-            "hcb_rrd?action=getRrdData&%s=%s&rra=%s&readableTime=1&nullForNaN=1&samples=%d",
-            key, logger_name, rra, max_samples);
-    }
-    static char body[256 * 1024];
-    if (http_get_body(qs, body, sizeof(body)) != 0) return -1;
-
-    /* Locate body after \r\n\r\n */
-    char * p = strstr(body, "\r\n\r\n");
-    p = p ? p + 4 : body;
-
-    /* If error response, bail */
-    if (strstr(p, "\"error\"")) {
+    /* through the history interface (hist.h); "@<uuid>" addresses a logger
+     * by its uuid */
+    hist_pt_t * pts = malloc(sizeof(hist_pt_t) * (size_t)max_samples);
+    if (!pts) return -1;
+    int n = hist_read(logger_name, rra, from_ts, to_ts, max_samples, pts, 0);
+    if (n == HIST_EUNREACH) { free(pts); return -1; }
+    if (n == HIST_ENOSERIES) {
         /* A logger this Toon doesn't have (e.g. the *_produ teruglevering
          * counters without a P1 export, asked for by every Elektriciteit
          * view): say so once per logger, not on every view. */
-        if (strstr(p, "unknown logger")) {
-            static char seen[16][48];
-            static int nseen;
-            for (int i = 0; i < nseen; i++)
-                if (!strcmp(seen[i], logger_name)) return -2;
-            if (nseen < 16) snprintf(seen[nseen++], sizeof seen[0], "%s", logger_name);
-            fprintf(stderr, "[stats] %s: no such logger on this Toon (logged once)\n", logger_name);
-            return -2;
-        }
-        fprintf(stderr, "[stats] %s/%s error: %.200s\n", logger_name, rra, p);
+        static char seen[16][48];
+        static int nseen;
+        free(pts);
+        for (int i = 0; i < nseen; i++)
+            if (!strcmp(seen[i], logger_name)) return -2;
+        if (nseen < 16) snprintf(seen[nseen++], sizeof seen[0], "%s", logger_name);
+        fprintf(stderr, "[stats] %s: no such logger on this Toon (logged once)\n", logger_name);
         return -2;
     }
-
-    /* Walk the JSON: find each "DD-MM-YYYY HH:MM:SS": <value-or-null> pair. */
-    while (series->n < max_samples) {
-        char * key_start = strchr(p, '"');
-        if (!key_start) break;
-        char * key_end = strchr(key_start + 1, '"');
-        if (!key_end) break;
-        /* Skip closing brace */
-        if (key_end - key_start > 25) { p = key_end + 1; continue; }
-
-        /* Key contents */
-        char dt[32];
-        size_t klen = (size_t)(key_end - key_start - 1);
-        if (klen >= sizeof(dt)) klen = sizeof(dt) - 1;
-        memcpy(dt, key_start + 1, klen);
-        dt[klen] = 0;
-
-        /* After key comes ": <value>" */
-        char * colon = strchr(key_end + 1, ':');
-        if (!colon) break;
-        char * v = colon + 1;
-        while (*v == ' ') v++;
-
-        double val;
-        if (strncmp(v, "null", 4) == 0 || strncmp(v, "NaN", 3) == 0) {
-            val = NAN;
-            p = v + (v[0] == 'n' ? 4 : 3);
-        } else {
-            char * end;
-            val = strtod(v, &end);
-            p = end;
-        }
-
+    if (n < 0) {
+        fprintf(stderr, "[stats] %s/%s: error answer\n", logger_name, rra);
+        free(pts);
+        return -2;
+    }
+    for (int i = 0; i < n; i++) {
+        double val = pts[i].v;
         /* Filter clearly bogus samples — water_flow once returned
          * -2,029,354 which dragged the chart's Y range so wide that
          * the real trace vanished. The cap has to stay above plausible
@@ -236,31 +192,20 @@ int stats_fetch_range(const char * logger_name, const char * rra,
          * catches the outlier values that wrecked the chart range. */
         if (!isnan(val) && (val < -1e10 || val > 1e10)) val = NAN;
         series->samples[series->n] = val;
-        /* Short label: "DD-MM HH:MM" (positions 0-4 = "DD-MM", 11-15 = "HH:MM") */
-        if (klen >= 16) {
-            snprintf(series->labels[series->n], sizeof(series->labels[0]),
-                     "%c%c-%c%c %c%c:%c%c",
-                     dt[0], dt[1], dt[3], dt[4],
-                     dt[11], dt[12], dt[14], dt[15]);
-        } else {
-            strncpy(series->labels[series->n], dt, sizeof(series->labels[0]) - 1);
-            series->labels[series->n][sizeof(series->labels[0]) - 1] = 0;
-        }
-        /* 2-digit year from "DD-MM-YYYY..." (positions 8-9). Used by the Year
-         * view to bucket/label across multiple calendar years. */
-        if (klen >= 10) {
-            series->year2[series->n][0] = dt[8];
-            series->year2[series->n][1] = dt[9];
-            series->year2[series->n][2] = 0;
-        } else {
-            series->year2[series->n][0] = 0;
-        }
+        /* Short label "DD-MM HH:MM" and the 2-digit year (the Year view
+         * buckets and labels across calendar years), in local time */
+        time_t t = (time_t)pts[i].ts;
+        struct tm tm;
+        localtime_r(&t, &tm);
+        strftime(series->labels[series->n], sizeof(series->labels[0]), "%d-%m %H:%M", &tm);
+        strftime(series->year2[series->n], sizeof(series->year2[0]), "%y", &tm);
         if (!isnan(val)) {
             if (val < series->min) series->min = val;
             if (val > series->max) series->max = val;
         }
         series->n++;
     }
+    free(pts);
     if (series->min > series->max) { series->min = 0; series->max = 0; }
     fprintf(stderr, "[stats] %s/%s: %d samples min=%.2f max=%.2f\n",
             logger_name, rra, series->n, series->min, series->max);
