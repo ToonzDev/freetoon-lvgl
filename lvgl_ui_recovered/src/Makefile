@@ -149,7 +149,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  screen_dim_layout_editor.c screen_dim_grid.c flame_anim.c thermo_quick.c \
                  screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c \
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
-                 stats.c hist.c hist_eneco.c hist_store.c airhist.c homewizard.c p1esphome.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c inbox.c rrd_push.c rrd_repair.c templogger.c \
+                 stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c homewizard.c p1esphome.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c inbox.c rrd_push.c rrd_repair.c templogger.c \
                  wastecollection.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
                  notify.c healthcheck.c pwa_server.c canonical_state.c packages.c mqtt_client.c \
                  schedule.c icons.c backlight.c settings.c bootpick.c update_check.c app_updates.c telegram.c \
@@ -353,8 +353,8 @@ test-hist:
 	    -o ../build-test/hist_store_test ../tests/hist_store_test.c hist_store.c -lm -lpthread
 	../build-test/hist_store_test
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
-	    -o ../build-test/hist_eneco_test ../tests/hist_eneco_test.c hist.c hist_eneco.c -lm -lpthread
+	    -o ../build-test/hist_eneco_test ../tests/hist_eneco_test.c hist.c hist_eneco.c ../tests/hist_shadow_stub.c -lm -lpthread
 	../build-test/hist_eneco_test
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
-	    -o ../build-test/hist_calc_test ../tests/hist_calc_test.c hist.c hist_eneco.c -lm -lpthread
+	    -o ../build-test/hist_calc_test ../tests/hist_calc_test.c hist.c hist_eneco.c ../tests/hist_shadow_stub.c -lm -lpthread
 	../build-test/hist_calc_test

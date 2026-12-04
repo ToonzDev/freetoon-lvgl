@@ -227,6 +227,9 @@ int main(int argc, char** argv) {
         extern int solar_rrd_start(void);   /* Zon statistics from all solar sources (#60) */
         if (solar_rrd_start() != 0)
             fprintf(stderr, "[main] solar_rrd_start failed\n");
+        extern int hist_shadow_start(void);  /* own history store next to hcb_rrd (#121 B2) */
+        if (hist_shadow_start() != 0)
+            fprintf(stderr, "[main] hist_shadow_start failed\n");
         if (otgw_start() != 0)
             fprintf(stderr, "[main] otgw_start failed\n");
     }

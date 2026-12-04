@@ -1,0 +1,264 @@
+/*
+ * hist_shadow: our own history store (hist_store.c) running next to hcb_rrd,
+ * backlog #121 step B2 (docs/ENECO-INVENTORY.md section 7).
+ *
+ * Only active when /mnt/data/freetoon_hist/enabled exists, so a release
+ * writes nothing new to a Toon until we decide so. Then:
+ *   - everything FreeToon writes to hcb_rrd through hist_write (HomeWizard,
+ *     ESPHome P1, solar, plugs) is written into our store too
+ *     (hist_shadow_write, called by hist_eneco.c);
+ *   - what hcb_rrd samples by itself is fed here once a minute: the meter
+ *     adapter's counters and power, the CH pressure and the boiler flow /
+ *     return temperatures;
+ *   - closed bins go to flash every 10 minutes;
+ *   - every 6 hours the last 24 hours of each series are compared with
+ *     hcb_rrd, one log line per archive ("[hist-shadow] ...").
+ * Reading still comes from hcb_rrd (hist_read); that switches in step B5.
+ */
+#include "hist_shadow.h"
+#include "hist_store.h"
+#include "hist.h"
+#include "settings.h"
+#include "meteradapter.h"
+#include "boxtalk.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <time.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <sys/stat.h>
+
+#ifndef HIST_DIR
+#define HIST_DIR "/mnt/data/freetoon_hist"
+#endif
+#define FEED_S      60
+#define FLUSH_S     600
+#define COMPARE_S   (6 * 3600)
+
+/* ---- the series and their archives (design table) ------------------- */
+static const hs_arch_def_t A_COUNTER[] = { { "5yrhours", 3600, 43830, HS_LAST }, { "10yrdays", 86400, 3653, HS_LAST } };
+static const hs_arch_def_t A_WATER[]   = { { "10yrhours", 3600, 87660, HS_LAST } };
+static const hs_arch_def_t A_FLOW[]    = { { "5min", 300, 8928, HS_AVG } };
+static const hs_arch_def_t A_PRESS[]   = { { "30days", 60, 43200, HS_LAST } };
+static const hs_arch_def_t A_BOILER[]  = { { "30days", 60, 43200, HS_LAST }, { "year", 3600, 8765, HS_AVG } };
+static const hs_arch_def_t A_PLUG[]    = { { "1monthhour", 3600, 744, HS_LAST }, { "1yearday", 86400, 365, HS_LAST } };
+
+typedef struct {
+    const char * name;
+    int scale;                       /* stored as round(v * 10^scale) */
+    const hs_arch_def_t * a;
+    int na;
+} series_def_t;
+
+#define N_OF(x) ((int)(sizeof (x) / sizeof (x)[0]))
+static const series_def_t SERIES[] = {
+    { "elec_quantity_nt",           0, A_COUNTER, N_OF(A_COUNTER) },
+    { "elec_quantity_lt",           0, A_COUNTER, N_OF(A_COUNTER) },
+    { "elec_quantity_nt_produ",     0, A_COUNTER, N_OF(A_COUNTER) },
+    { "elec_quantity_lt_produ",     0, A_COUNTER, N_OF(A_COUNTER) },
+    { "elec_quantity",              0, A_COUNTER, N_OF(A_COUNTER) },
+    { "gas_quantity",               0, A_COUNTER, N_OF(A_COUNTER) },
+    { "elec_solar_quantity",        0, A_COUNTER, N_OF(A_COUNTER) },
+    { "water_quantity",             0, A_WATER,   N_OF(A_WATER) },
+    { "elec_flow",                  0, A_FLOW,    N_OF(A_FLOW) },
+    { "elec_produ_flow",            0, A_FLOW,    N_OF(A_FLOW) },
+    { "elec_solar_flow",            0, A_FLOW,    N_OF(A_FLOW) },
+    { "gas_flow",                   0, A_FLOW,    N_OF(A_FLOW) },
+    { "water_flow",                 2, A_FLOW,    N_OF(A_FLOW) },
+    { "thermstat_boilerChPressure", 2, A_PRESS,   N_OF(A_PRESS) },
+    { "thermstat_boilerTemp",       2, A_BOILER,  N_OF(A_BOILER) },
+    { "thermstat_boilerRetTemp",    2, A_BOILER,  N_OF(A_BOILER) },
+};
+#define N_SERIES N_OF(SERIES)
+
+/* Plug counters have names chosen at run time; they get the plug layout. */
+#define MAX_PLUGS 12
+typedef struct { char name[64]; hs_t * s; } plug_t;
+
+static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
+static hs_t * g_store[N_SERIES];
+static plug_t g_plug[MAX_PLUGS];
+static int    g_nplug;
+static int    g_on = -1;          /* -1 = not checked yet */
+
+static int enabled(void) {
+    if (g_on < 0) {
+        struct stat st;
+        g_on = stat(HIST_DIR "/enabled", &st) == 0;
+        if (g_on) fprintf(stderr, "[hist-shadow] on: own history store in " HIST_DIR "\n");
+    }
+    return g_on;
+}
+
+static int find_series(const char * name) {
+    for (int i = 0; i < N_SERIES; i++) if (!strcmp(SERIES[i].name, name)) return i;
+    return -1;
+}
+
+static int safe_name(const char * n) {
+    if (!n || !n[0] || strlen(n) > 48) return 0;
+    for (const char * c = n; *c; c++)
+        if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '-'))
+            return 0;
+    return 1;
+}
+
+/* The store of a named series, opened on first use (g_mtx held). */
+static hs_t * store_for(const char * name, int plug_ok) {
+    char path[160];
+    int i = find_series(name);
+    if (i >= 0) {
+        if (!g_store[i]) {
+            snprintf(path, sizeof path, HIST_DIR "/%s.fth", name);
+            g_store[i] = hs_open(path, SERIES[i].scale, SERIES[i].a, SERIES[i].na);
+            if (!g_store[i]) fprintf(stderr, "[hist-shadow] cannot open %s\n", path);
+        }
+        return g_store[i];
+    }
+    if (!plug_ok || !safe_name(name)) return NULL;
+    for (int k = 0; k < g_nplug; k++) if (!strcmp(g_plug[k].name, name)) return g_plug[k].s;
+    if (g_nplug == MAX_PLUGS) return NULL;
+    snprintf(path, sizeof path, HIST_DIR "/%s.fth", name);
+    hs_t * s = hs_open(path, 0, A_PLUG, N_OF(A_PLUG));
+    if (!s) return NULL;
+    snprintf(g_plug[g_nplug].name, sizeof g_plug[0].name, "%s", name);
+    g_plug[g_nplug++].s = s;
+    return s;
+}
+
+/* ---- copies of what FreeToon writes to hcb_rrd ----------------------- */
+void hist_shadow_write(const char * series, const char * res, const hist_pt_t * pts, int n) {
+    if (!enabled() || !series || series[0] == '@' || !res || n <= 0) return;
+    int plug = !strcmp(res, "1monthhour") || !strcmp(res, "1yearday");
+    pthread_mutex_lock(&g_mtx);
+    hs_t * s = store_for(series, plug);
+    if (s)
+        for (int k = 0; k < n; k++)
+            if (!isnan(pts[k].v)) hs_put(s, res, pts[k].ts, pts[k].v);
+    pthread_mutex_unlock(&g_mtx);
+}
+
+/* ---- feeding what hcb_rrd samples by itself ------------------------- */
+static void add(const char * name, long now, double v) {
+    if (isnan(v)) return;
+    pthread_mutex_lock(&g_mtx);
+    hs_t * s = store_for(name, 0);
+    if (s) hs_add(s, now, v);
+    pthread_mutex_unlock(&g_mtx);
+}
+
+static void feed(long now) {
+    /* the meter adapter (energy source 0); other sources reach us through
+     * hist_shadow_write */
+    if (settings.energy_source == 0) {
+        if (meter_state.reading_elec_normal_wh > 0) add("elec_quantity_nt", now, meter_state.reading_elec_normal_wh);
+        if (meter_state.reading_elec_low_wh > 0)    add("elec_quantity_lt", now, meter_state.reading_elec_low_wh);
+        if (meter_state.reading_prod_normal_wh > 0) add("elec_quantity_nt_produ", now, meter_state.reading_prod_normal_wh);
+        if (meter_state.reading_prod_low_wh > 0)    add("elec_quantity_lt_produ", now, meter_state.reading_prod_low_wh);
+        if (meter_state.reading_gas_l > 0)          add("gas_quantity", now, meter_state.reading_gas_l);
+        if (meter_state.connected) {
+            add("elec_flow", now, meter_state.power_w);
+            if (meter_state.gas_now_m3h >= 0) add("gas_flow", now, meter_state.gas_now_m3h * 1000.0);
+        }
+    }
+    /* the boiler, as hcb_rrd's thermstat_* loggers sample it */
+    if (toon_state.water_pressure > 0.05f) add("thermstat_boilerChPressure", now, toon_state.water_pressure);
+    if (toon_state.boiler_out_temp > 0.0f) add("thermstat_boilerTemp", now, toon_state.boiler_out_temp);
+    if (toon_state.boiler_in_temp > 0.0f)  add("thermstat_boilerRetTemp", now, toon_state.boiler_in_temp);
+}
+
+static void flush_all(void) {
+    pthread_mutex_lock(&g_mtx);
+    for (int i = 0; i < N_SERIES; i++) if (g_store[i]) hs_flush(g_store[i]);
+    for (int k = 0; k < g_nplug; k++) hs_flush(g_plug[k].s);
+    pthread_mutex_unlock(&g_mtx);
+}
+
+/* ---- comparison with hcb_rrd ---------------------------------------- */
+static void compare_one(hs_t * s, const char * name, const hs_arch_def_t * a, long now) {
+    enum { CMP_MAX = 1500 };
+    long from = now - 86400, to = now - a->bin_len;     /* closed bins of the last day */
+    hist_pt_t * own = malloc(sizeof *own * CMP_MAX), * ref = malloc(sizeof *ref * CMP_MAX);
+    if (!own || !ref) { free(own); free(ref); return; }
+    int no = hs_read(s, a->name, from, to, CMP_MAX, own);
+    int nr = hist_read(name, a->name, from, to, CMP_MAX, ref, HIST_LOCAL);
+    if (no < 0 || nr < 0) {
+        fprintf(stderr, "[hist-shadow] %s/%s: not compared (own %d, hcb_rrd %d)\n", name, a->name, no, nr);
+        free(own); free(ref);
+        return;
+    }
+    int both = 0, equal = 0, only_own = 0, only_ref = 0;
+    double maxdiff = 0, maxrel = 0;
+    long worst_ts = 0;
+    for (int i = 0, j = 0; i < no || j < nr; ) {
+        long ti = i < no ? own[i].ts : 0x7fffffffL, tj = j < nr ? ref[j].ts : 0x7fffffffL;
+        if (ti < tj) { if (!isnan(own[i].v)) only_own++; i++; continue; }
+        if (tj < ti) { if (!isnan(ref[j].v)) only_ref++; j++; continue; }
+        int vo = !isnan(own[i].v), vr = !isnan(ref[j].v);
+        if (vo && vr) {
+            both++;
+            double d = fabs(own[i].v - ref[j].v);
+            double rel = d / (fabs(ref[j].v) > 1e-9 ? fabs(ref[j].v) : 1.0);
+            if (d <= 1.0 || rel <= 0.005) equal++;
+            if (d > maxdiff) { maxdiff = d; maxrel = rel; worst_ts = tj; }
+        } else if (vo) only_own++;
+        else if (vr) only_ref++;
+        i++; j++;
+    }
+    if (both || only_own || only_ref)
+        fprintf(stderr, "[hist-shadow] %s/%s last 24h: %d bins in both, %d equal; only own %d, only hcb_rrd %d; "
+                        "largest difference %.3f (%.1f%%) at %ld\n",
+                name, a->name, both, equal, only_own, only_ref, maxdiff, maxrel * 100.0, worst_ts);
+    free(own); free(ref);
+}
+
+static void compare_all(long now) {
+    /* the stores are thread-safe; g_mtx only guards the table, and the
+     * comparison reads hcb_rrd over HTTP, so copy the pointers first */
+    hs_t * st[N_SERIES + MAX_PLUGS];
+    const char * nm[N_SERIES + MAX_PLUGS];
+    const hs_arch_def_t * ad[N_SERIES + MAX_PLUGS];
+    int na[N_SERIES + MAX_PLUGS], n = 0;
+    pthread_mutex_lock(&g_mtx);
+    for (int i = 0; i < N_SERIES; i++)
+        if (g_store[i]) { st[n] = g_store[i]; nm[n] = SERIES[i].name; ad[n] = SERIES[i].a; na[n] = SERIES[i].na; n++; }
+    for (int k = 0; k < g_nplug; k++) { st[n] = g_plug[k].s; nm[n] = g_plug[k].name; ad[n] = A_PLUG; na[n] = N_OF(A_PLUG); n++; }
+    pthread_mutex_unlock(&g_mtx);
+    for (int k = 0; k < n; k++)
+        for (int a = 0; a < na[k]; a++) compare_one(st[k], nm[k], &ad[k][a], now);
+}
+
+/* ---- the thread ----------------------------------------------------- */
+static void * shadow_thread(void * arg) {
+    (void)arg;
+    long last_flush = (long)time(NULL), last_cmp = last_flush;
+    for (;;) {
+        sleep(FEED_S);
+        long now = (long)time(NULL);
+        if (now < 1600000000L) continue;               /* clock not set yet */
+        feed(now);
+        if (now - last_flush >= FLUSH_S) { flush_all(); last_flush = now; }
+        /* "touch .../compare_now": flush and compare at once (testing) */
+        int asked = access(HIST_DIR "/compare_now", F_OK) == 0;
+        if (asked) { unlink(HIST_DIR "/compare_now"); flush_all(); }
+        if (asked || now - last_cmp >= COMPARE_S) { compare_all(now); last_cmp = now; }
+    }
+    return NULL;
+}
+
+int hist_shadow_start(void) {
+    if (!enabled()) return 0;
+    if (settings.client_mode) return 0;               /* a client keeps no history */
+    pthread_t t;
+    if (pthread_create(&t, NULL, shadow_thread, NULL) != 0) return -1;
+    pthread_detach(t);
+    return 0;
+}
+
+void hist_shadow_compare_now(void) {
+    if (!enabled()) return;
+    flush_all();
+    compare_all((long)time(NULL));
+}

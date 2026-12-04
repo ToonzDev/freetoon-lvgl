@@ -12,6 +12,7 @@
  */
 #include "hist.h"
 #include "stats.h"
+#include "hist_shadow.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -111,6 +112,9 @@ int hist_last(const char * series, const char * res, double * v, long * ts, int 
 
 int hist_write(const char * series, const char * res, const hist_pt_t * pts, int n) {
     if (!series || !series[0] || !res || !pts || n < 0) return HIST_EERROR;
+    /* step B2: our own store gets a copy, also of a series hcb_rrd lacks
+     * (a shortcut through this backend for the shadow phase only) */
+    hist_shadow_write(series, res, pts, n);
     const char * key = "loggerName";
     if (series[0] == '@') { key = "logger"; series++; }
     size_t cap = (size_t)WRITE_BATCH * 48 + 512;
