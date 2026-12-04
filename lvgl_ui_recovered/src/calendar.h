@@ -47,7 +47,8 @@ void calendar_refresh_async(void);  /* on-demand refresh on a detached thread (U
  * calendar. Colours come from a palette in list order, or from the /agenda
  * page (settings.calendar_feed_style); names from the page, else the feed's
  * own X-WR-CALNAME. A client Toon uses the master's (calendar_set_remote_feeds). */
-#define CAL_PALETTE_N 8
+#define CAL_PALETTE_N    16   /* 8 calm colours (also the automatic ones) + 8 bright */
+#define CAL_PALETTE_AUTO 8    /* the automatic assignment uses the first 8 */
 extern const unsigned int cal_palette[CAL_PALETTE_N];
 int          calendar_feed_count(void);          /* calendars set up (iCal links + HA) */
 int          calendar_feed_exists(int feed);
@@ -55,6 +56,7 @@ unsigned int calendar_feed_color(int feed);      /* 0xRRGGBB */
 int          calendar_feed_color_index(int feed);/* palette index; -1 = not a palette colour */
 void         calendar_feed_name(int feed, char * out, size_t n);   /* "" when unknown */
 int          calendar_colors_on(void);           /* setting on and more than one calendar */
+void         calendar_set_feed_color(int feed, int pal);   /* palette index, -1 = automatic; caller saves */
 /* An agenda to show: set up here, or (client Toon) the master's arrives. */
 int          calendar_configured(void);
 /* client Toon: the master's calendars, from its state frame ("cal_feeds") */

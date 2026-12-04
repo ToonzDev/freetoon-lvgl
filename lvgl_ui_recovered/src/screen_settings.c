@@ -4083,6 +4083,118 @@ static void on_cal_feed_remove(lv_event_t * e) {
     cal_feeds_rebuild();
 }
 
+/* ---- colour per calendar, picked on the Toon ------------------------------
+ * A tap on a link's row (or on the HA calendar's swatch) opens this dialog:
+ * Automatisch or one of the palette colours; saved at once (as /agenda). */
+static lv_obj_t * calcol_dlg = NULL;
+static lv_obj_t * calcol_ha_sw = NULL;      /* the HA calendar's swatch in the window */
+static int        calcol_feed = 0;
+
+static void calcol_close(void) {
+    if (calcol_dlg) { lv_obj_del_async(calcol_dlg); calcol_dlg = NULL; }
+}
+static void on_calcol_deleted(lv_event_t * e) {
+    if (lv_event_get_target(e) == calcol_dlg) calcol_dlg = NULL;
+}
+static void on_calcol_cancel(lv_event_t * e) { (void)e; calcol_close(); }
+static void on_calcol_pick(lv_event_t * e) {
+    int pal = (int)(intptr_t)lv_event_get_user_data(e);   /* -1 = Automatisch */
+    calendar_set_feed_color(calcol_feed, pal);
+    settings_save();
+    calcol_close();
+    cal_feeds_rebuild();
+    if (calcol_ha_sw) lv_obj_set_style_bg_color(calcol_ha_sw, lv_color_hex(calendar_feed_color(0)), 0);
+}
+
+static void calcol_open(int feed) {
+    if (calcol_dlg || !cur_modal) return;
+    calcol_feed = feed;
+    int cur = -1;                              /* the current choice: a palette colour of its own? */
+    {
+        char key[8];
+        snprintf(key, sizeof key, "%d=", feed);
+        const char * s = strstr(settings.calendar_feed_style, key);
+        if (s && (s == settings.calendar_feed_style || s[-1] == ';') && isxdigit((unsigned char)s[strlen(key)]))
+            cur = calendar_feed_color_index(feed);
+    }
+    calcol_dlg = lv_obj_create(cur_modal);
+    lv_obj_remove_style_all(calcol_dlg);
+    lv_obj_set_size(calcol_dlg, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(calcol_dlg, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(calcol_dlg, LV_OPA_60, 0);
+    lv_obj_add_flag(calcol_dlg, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(calcol_dlg, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(calcol_dlg, on_calcol_cancel, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(calcol_dlg, on_calcol_deleted, LV_EVENT_DELETE, NULL);
+
+    lv_obj_t * p = lv_obj_create(calcol_dlg);
+    lv_obj_set_size(p, SX(620), SY(320));
+    lv_obj_center(p);
+    lv_obj_set_style_bg_color(p, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_color(p, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_radius(p, 16, 0);
+    lv_obj_set_style_pad_all(p, SX(22), 0);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);
+
+    char nm[32];
+    calendar_feed_name(feed, nm, sizeof nm);
+    lv_obj_t * t = lv_label_create(p);
+    lv_obj_set_width(t, LV_PCT(100));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    if (nm[0]) lv_label_set_text_fmt(t, tr("Kleur voor %s", "Colour for %s"), nm);
+    else       lv_label_set_text(t, tr("Kleur voor deze agenda", "Colour for this calendar"));
+    lv_obj_set_style_text_font(t, SF(24), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    /* the colours in rows of 8 (calm, then bright), Automatisch and
+     * Annuleren below */
+    lv_coord_t inner = SX(620) - 2 * SX(22), gap = SX(10);
+    lv_coord_t sw = (inner - 7 * gap) / 8, sh = SY(56);
+    for (int c = 0; c < CAL_PALETTE_N; c++) {
+        lv_obj_t * b = lv_btn_create(p);
+        lv_obj_set_size(b, sw, sh);
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, (c % 8) * (sw + gap), SY(52) + (c / 8) * (sh + gap));
+        lv_obj_set_style_radius(b, 10, 0);
+        lv_obj_set_style_shadow_width(b, 0, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(cal_palette[c]), 0);
+        /* the current one outlined (white; black around the white swatch) */
+        lv_obj_set_style_border_color(b, lv_color_hex(cal_palette[c] == 0xffffff ? 0x000000 : 0xffffff), 0);
+        lv_obj_set_style_border_width(b, c == cur ? 3 : 0, 0);
+        lv_obj_set_ext_click_area(b, 4);
+        lv_obj_add_event_cb(b, on_calcol_pick, LV_EVENT_CLICKED, (void *)(intptr_t)c);
+    }
+    lv_coord_t bw = (inner - gap) / 2, bh = SY(54);
+    lv_obj_t * a = lv_btn_create(p);
+    lv_obj_set_size(a, bw, bh);
+    lv_obj_align(a, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_set_style_bg_color(a, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_style_border_color(a, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_border_width(a, cur < 0 ? 2 : 0, 0);
+    lv_obj_add_event_cb(a, on_calcol_pick, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+    lv_obj_t * al = lv_label_create(a);
+    lv_label_set_text(al, tr("Automatisch", "Automatic"));
+    lv_obj_set_style_text_font(al, SF(20), 0);
+    lv_obj_set_style_text_color(al, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_center(al);
+    lv_obj_t * cn = lv_btn_create(p);
+    lv_obj_set_size(cn, bw, bh);
+    lv_obj_align(cn, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    lv_obj_set_style_bg_color(cn, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_add_event_cb(cn, on_calcol_cancel, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * cl = lv_label_create(cn);
+    lv_label_set_text(cl, tr("Annuleren", "Cancel"));
+    lv_obj_set_style_text_font(cl, SF(20), 0);
+    lv_obj_set_style_text_color(cl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_center(cl);
+}
+static void on_cal_feed_color(lv_event_t * e) {
+    if (!settings.calendar_colors) return;
+    calcol_open((int)(intptr_t)lv_event_get_user_data(e));
+}
+
 static void cal_feeds_rebuild(void) {
     if (!cal_feeds_list) return;
     lv_obj_clean(cal_feeds_list);
@@ -4104,6 +4216,8 @@ static void cal_feeds_rebuild(void) {
             lv_obj_set_style_border_side(btn, LV_BORDER_SIDE_LEFT, 0);
             lv_obj_set_style_border_width(btn, SX(6), 0);
             lv_obj_set_style_border_color(btn, lv_color_hex(calendar_feed_color(i + 1)), 0);
+            /* a tap on the row: choose its colour */
+            lv_obj_add_event_cb(btn, on_cal_feed_color, LV_EVENT_CLICKED, (void *)(intptr_t)(i + 1));
         }
 
         /* Delete button on the right */
@@ -4286,16 +4400,23 @@ static void open_calendar_modal(lv_event_t * e) {
     lv_textarea_set_one_line(ta_cal_ha, true);
     lv_textarea_set_placeholder_text(ta_cal_ha, "calendar.gezin");
     lv_textarea_set_text(ta_cal_ha, settings.calendar_ha_entity);
+    calcol_ha_sw = NULL;
+    calcol_dlg = NULL;
     if (settings.calendar_colors && settings.calendar_ha_entity[0]) {
-        /* the HA calendar's colour, as its bar in the agenda (feed 0) */
+        /* the HA calendar's colour, as its bar in the agenda (feed 0); a tap
+         * chooses it */
         lv_obj_t * sw = lv_obj_create(p);
         lv_obj_remove_style_all(sw);
-        lv_obj_set_size(sw, SX(8), SY(44));
+        lv_obj_set_size(sw, SX(14), SY(44));
         lv_obj_align(sw, LV_ALIGN_TOP_LEFT, SX(482), SY(y));
-        lv_obj_set_style_radius(sw, 3, 0);
+        lv_obj_set_style_radius(sw, 4, 0);
         lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(sw, lv_color_hex(calendar_feed_color(0)), 0);
-        lv_obj_clear_flag(sw, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(sw, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(sw, SX(14));
+        lv_obj_add_event_cb(sw, on_cal_feed_color, LV_EVENT_CLICKED, (void *)(intptr_t)0);
+        calcol_ha_sw = sw;
     }
     y += 56;
 
@@ -7685,6 +7806,7 @@ void screen_settings_sim_modal(const char * which) {
     }
     else if (!strcmp(which, "client"))      open_client_modal(NULL);
     else if (!strcmp(which, "clientapply")) on_client_apply(NULL);   /* "Toepassen" in that window */
+    else if (!strcmp(which, "calcol"))  { open_calendar_modal(NULL); calcol_open(2); }
 }
 /* Sim: click the settings tile with this title ("stile:<title>"). The
  * latest tile with that title wins (the screen may have been rebuilt). */

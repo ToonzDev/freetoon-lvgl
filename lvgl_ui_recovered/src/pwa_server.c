@@ -3059,7 +3059,9 @@ static void html_text_esc(char * dst, size_t n, const char * s) {   /* for <text
  * the iCal links): its host, a name and a colour (Automatisch or one of the
  * palette). Only the host of a link is shown, never its secret path. */
 static const char * const CAL_COL_NAMES[CAL_PALETTE_N] = {
-    "Blauw", "Groen", "Oranje", "Rood", "Paars", "Turkoois", "Roze", "Grijs" };
+    "Blauw", "Groen", "Oranje", "Rood", "Paars", "Turkoois", "Roze", "Grijs",
+    "Helder blauw", "Helder groen", "Geel", "Helder rood", "Helder paars", "Cyaan",
+    "Helder oranje", "Wit" };
 
 /* 1 = this calendar has a colour of its own (not Automatisch) */
 static int cal_style_has(int feed) {
@@ -3265,7 +3267,8 @@ static int handle_agenda_post(int fd, const char * req, const char * body) {
             settings_sanitize_str(nm);
             for (char * c = nm; *c; c++) if (*c == ';' || *c == '|' || *c == '=') *c = ' ';
             nm[24] = 0;
-            int ci = (cv[0] >= '0' && cv[0] <= '7') ? cv[0] - '0' : -1;
+            int ci = (cv[0] >= '0' && cv[0] <= '9') ? atoi(cv) : -1;
+            if (ci >= CAL_PALETTE_N) ci = -1;
             if (ci < 0 && !nm[0]) continue;
             char colhex[8] = "";                  /* empty: the automatic colour */
             if (ci >= 0) snprintf(colhex, sizeof colhex, "%06x", cal_palette[ci]);

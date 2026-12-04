@@ -330,6 +330,16 @@ const unsigned int cal_palette[CAL_PALETTE_N] = {
     0x20b2c8,   /* teal   */
     0xe0709a,   /* pink   */
     0x8a9aa8,   /* grey   */
+    /* bright (user request): easier to tell apart, picked by hand only;
+     * not every one shows well on both the dark and the light theme */
+    0x1e6bff,   /* bright blue   */
+    0x00d24f,   /* bright green  */
+    0xffe100,   /* yellow        */
+    0xff1f1f,   /* bright red    */
+    0xb000ff,   /* bright purple */
+    0x00e1ff,   /* cyan          */
+    0xff7a00,   /* orange        */
+    0xffffff,   /* white         */
 };
 
 static char g_feed_calname[CAL_FEEDS][32];   /* X-WR-CALNAME per feed, under cal_mtx */
@@ -405,21 +415,21 @@ int calendar_feed_color_index(int feed) {
     }
     /* automatic: the iCal links in list order, then the HA calendar, each
      * the next palette colour not chosen by hand for another calendar */
-    unsigned used = 0;
+    unsigned used = 0;                                     /* calm colours picked by hand */
     for (int f = 0; f < CAL_FEEDS; f++)
         if (style_lookup(f, &c, NULL, 0))
-            for (int i = 0; i < CAL_PALETTE_N; i++) if (cal_palette[i] == c) used |= 1u << i;
-    if (used == (1u << CAL_PALETTE_N) - 1) used = 0;      /* all taken by hand: just cycle */
+            for (int i = 0; i < CAL_PALETTE_AUTO; i++) if (cal_palette[i] == c) used |= 1u << i;
+    if (used == (1u << CAL_PALETTE_AUTO) - 1) used = 0;   /* all taken by hand: just cycle */
     int nics = ics_feed_count(), next = 0;
     for (int k = 0; k <= nics; k++) {
         int f = k < nics ? k + 1 : 0;                     /* 1..n, then HA */
         if (f != feed && style_lookup(f, &c, NULL, 0)) continue;
         int tries = 0;
-        while ((used >> next) & 1 && tries++ < CAL_PALETTE_N) next = (next + 1) % CAL_PALETTE_N;
+        while ((used >> next) & 1 && tries++ < CAL_PALETTE_AUTO) next = (next + 1) % CAL_PALETTE_AUTO;
         if (f == feed) return next;
-        next = (next + 1) % CAL_PALETTE_N;
+        next = (next + 1) % CAL_PALETTE_AUTO;
     }
-    return (feed >= 1 ? feed - 1 : nics) % CAL_PALETTE_N;  /* not set up: as before */
+    return (feed >= 1 ? feed - 1 : nics) % CAL_PALETTE_AUTO;  /* not set up: as before */
 }
 
 unsigned int calendar_feed_color(int feed) {
@@ -443,6 +453,30 @@ void calendar_feed_name(int feed, char * out, size_t n) {
         snprintf(out, n, "%s", nm[0] ? nm : g_feed_calname[feed]);
     }
     pthread_mutex_unlock(&cal_mtx);
+}
+
+/* Set one calendar's colour in settings.calendar_feed_style (palette index,
+ * -1 = automatic), keeping its name and the other calendars' entries. The
+ * caller saves the settings. */
+void calendar_set_feed_color(int feed, int pal) {
+    if (feed < 0 || feed >= CAL_FEEDS) return;
+    char col[CAL_FEEDS][8], nm[CAL_FEEDS][32];
+    memset(col, 0, sizeof col);
+    memset(nm, 0, sizeof nm);
+    for (int f = 0; f < CAL_FEEDS; f++) {
+        unsigned int c;
+        if (style_lookup(f, &c, nm[f], sizeof nm[f])) snprintf(col[f], sizeof col[f], "%06x", c);
+    }
+    if (pal >= 0 && pal < CAL_PALETTE_N) snprintf(col[feed], sizeof col[feed], "%06x", cal_palette[pal]);
+    else col[feed][0] = 0;
+    char out[sizeof settings.calendar_feed_style] = "";
+    size_t sp = 0;
+    for (int f = 0; f < CAL_FEEDS; f++) {
+        if (!col[f][0] && !nm[f][0]) continue;
+        int r = snprintf(out + sp, sizeof out - sp, "%s%d=%s|%s", sp ? ";" : "", f, col[f], nm[f]);
+        if (r > 0 && (size_t)r < sizeof out - sp) sp += (size_t)r;
+    }
+    snprintf(settings.calendar_feed_style, sizeof settings.calendar_feed_style, "%s", out);
 }
 
 int calendar_colors_on(void) {
