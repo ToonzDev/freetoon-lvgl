@@ -90,3 +90,28 @@ ReToon's MQTT currently offers `retoon/boiler` and `retoon/boiler/set`. The **pr
 3. ~~hcb_rrd load on the Toon 1: own load or caused by clients?~~ Answered 2026-12-04: its own load, from floating point without an FPU (see section 1).
 4. **The writable FreeToon folder under ReToon**, and how much room it has. The history store has to fit in the roughly 12.7 MB free on a Toon 1.
 5. **Import:** the `.rra` format is Eneco's own. Reading it back via getRrdData before the switch, then writing it into our own store, avoids having to understand the files themselves.
+
+## 6. Step plan (agreed 2026-12-04)
+
+Preparation that works on today's stock software, so the switch to ReToon later is small. Steps A to C don't depend on each other or on ReToon.
+
+**A. A layer between FreeToon and Eneco.** Each Eneco function gets a small FreeToon interface, with Eneco as its first implementation: history (`hist_*`), meter readings, WiFi, messages, sensors. Replacing a part then means writing a second implementation behind the interface, not searching the whole code. This is done one part at a time, and users notice nothing. **History first.**
+
+**B. Our own history store, alongside hcb_rrd ("shadow mode").**
+1. A format based on what FreeToon shows (hour / day / month / year per meter), in whole numbers (Wh, litres, 0.01 °C) and appended in small records. Floating point is slow on the Toon 1, which has no FPU (section 1).
+2. Store and feed run next to hcb_rrd on the test Toons, compared every day.
+3. Import of the existing history via getRrdData.
+4. CPU and flash writes measured on the Toon 1.
+5. FreeToon reads from its own store; hcb_rrd only keeps feeding it. Later hcb_rrd goes.
+
+**C. Z-Wave research, read-only.**
+1. Listen in on the serial line between hdrv_zwave and the chip (Toon 1: `/dev/ttymxc2`; Toon 2: to be found) while including, reading the meter adapter and switching a plug.
+2. The meter adapter (HAE_METER_v2) reports standard Z-Wave meter classes (0x32, 0x3c-0x3e, Multi Channel 0x60) and no encryption.
+3. Check on a test Toon that the network (HomeID, nodes) can be taken over without pairing again. A Serial API controller keeps its node table in the chip.
+
+**D. A Z-Wave simulator in the sim** (a fake meter adapter and plug), to develop our own client without a real network.
+
+**E. Questions for TheHogNL**, in one go: the writable folder and its size; the Z-Wave chip directly or through `toon-zwaved`; presets and the weekly program on MQTT; whether `retoon/meter` is complete and stable.
+
+### Progress
+- 2026-12-04: step plan agreed; started on A (history interface).
