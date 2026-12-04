@@ -38,6 +38,8 @@ static lv_obj_t * scr_root = NULL;
 static lv_obj_t * lbl_clock_h = NULL;
 static lv_obj_t * lbl_clock_m = NULL;
 static lv_obj_t * lbl_clock_colon = NULL;   /* pulsing ":" overlay */
+static lv_obj_t * bx_clock_box = NULL;      /* the clock's dim block */
+static int clock_gap = 8;                   /* px between the colon and the digits */
 static lv_obj_t * lbl_date;
 static lv_obj_t * lbl_temp;
 static lv_obj_t * lbl_setpoint;
@@ -706,6 +708,13 @@ static void refresh_cb(lv_timer_t * t) {
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
+#ifdef SIM
+    {   /* deterministic renders: TOONUI_SIM_TIME="20:08:00" (as clock_studio.c) */
+        const char * st = getenv("TOONUI_SIM_TIME");
+        int h, m, s;
+        if (st && sscanf(st, "%d:%d:%d", &h, &m, &s) == 3) { tm.tm_hour = h; tm.tm_min = m; tm.tm_sec = s; }
+    }
+#endif
     char clk_h[8], clk_m[8];
     strftime(clk_h, sizeof(clk_h), "%H", &tm);
     strftime(clk_m, sizeof(clk_m), "%M", &tm);
@@ -718,8 +727,8 @@ static void refresh_cb(lv_timer_t * t) {
     ui_obj_align(lbl_clock_colon, LV_ALIGN_CENTER, settings.dim_center_width
                  ? (lv_obj_get_width(lbl_clock_h) - lv_obj_get_width(lbl_clock_m)) / 2 : 0, 0);
     lv_obj_update_layout(lbl_clock_colon);
-    lv_obj_align_to(lbl_clock_h, lbl_clock_colon, LV_ALIGN_OUT_LEFT_MID, -8, 0);
-    lv_obj_align_to(lbl_clock_m, lbl_clock_colon, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
+    lv_obj_align_to(lbl_clock_h, lbl_clock_colon, LV_ALIGN_OUT_LEFT_MID, -clock_gap, 0);
+    lv_obj_align_to(lbl_clock_m, lbl_clock_colon, LV_ALIGN_OUT_RIGHT_MID, clock_gap, 0);
     char dt[64];
     snprintf(dt, sizeof(dt), "%s\n%d %s",
              i18n_day_long(tm.tm_wday),
@@ -1236,9 +1245,51 @@ static void refresh_cb(lv_timer_t * t) {
 
 /* Built once and kept: re-apply the big font (thin/bold setting) on every
  * load; refresh_cb() then re-aligns the clock and the icons. */
+/* Widest rendering of two digits whose first one is first_lo..first_hi. */
+static int clock_pair_w(const lv_font_t * f, char first_lo, char first_hi) {
+    int best = 0;
+    for (char a = first_lo; a <= first_hi; a++)
+        for (char b = '0'; b <= '9'; b++) {
+            char s[3] = { a, b, 0 };
+            lv_point_t sz;
+            lv_txt_get_size(&sz, s, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x > best) best = sz.x;
+        }
+    return best;
+}
+
+/* The clock font: the big dim font when every time (00:00..23:59) fits the
+ * clock's block, else a step smaller (a 3-wide block on the Toon 1 is only
+ * 200 px, and the thin digits differ in width: "13:51" fitted, "13:53" did
+ * not). Before going down a size the gap around the colon shrinks. Sets
+ * clock_gap. */
+static const lv_font_t * clock_font(void) {
+    const lv_font_t * big = dim_big_font();
+    clock_gap = 8;
+    if (!bx_clock_box) return big;
+    lv_obj_update_layout(bx_clock_box);
+    int avail = lv_obj_get_content_width(bx_clock_box) - 4;
+    if (avail <= 0) return big;
+    const lv_font_t * cand[4]; int n = 0;
+    cand[n++] = big;
+    if (big != &lv_font_montserrat_76_thin && big != &lv_font_montserrat_76_bold)
+        cand[n++] = settings.dim_thin_font ? &lv_font_montserrat_76_thin : &lv_font_montserrat_76_bold;
+    cand[n++] = &lv_font_montserrat_64_custom;
+    for (int i = 0; i < n; i++) {
+        int hw = clock_pair_w(cand[i], '0', '2'), mw = clock_pair_w(cand[i], '0', '5');
+        int side = hw > mw ? hw : mw;
+        lv_point_t c;
+        lv_txt_get_size(&c, ":", cand[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        for (int gap = 8; gap >= 2; gap -= 3)
+            if (2 * side + c.x + 2 * gap <= avail) { clock_gap = gap; return cand[i]; }
+    }
+    clock_gap = 2;
+    return cand[n - 1];
+}
+
 static void apply_big_font(void) {
     lv_obj_t * big[] = { lbl_clock_colon, lbl_clock_h, lbl_clock_m };
-    const lv_font_t * f = dim_big_font();
+    const lv_font_t * f = clock_font();
     for (unsigned i = 0; i < sizeof big / sizeof big[0]; i++)
         if (big[i] && lv_obj_get_style_text_font(big[i], LV_PART_MAIN) != f)
             ui_obj_set_style_text_font(big[i], f, 0);
@@ -1275,27 +1326,29 @@ lv_obj_t * screen_dim_grid_create(void) {
 
     /* Clock — custom 96pt Montserrat inside its customizable dim box (DB_CLOCK) */
     lv_obj_t * bx_clock = dim_box(DB_CLOCK, NULL, NULL);
+    bx_clock_box = bx_clock;
+    const lv_font_t * clk_f = clock_font();   /* fits the block (sets clock_gap) */
     lbl_clock_colon = lv_label_create(bx_clock);
     ui_obj_set_style_text_color(lbl_clock_colon, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_text_font(lbl_clock_colon, dim_big_font(), 0);
+    ui_obj_set_style_text_font(lbl_clock_colon, clk_f, 0);
     ui_label_set_text(lbl_clock_colon, ":");
     ui_obj_align(lbl_clock_colon, LV_ALIGN_CENTER, 0, 0);
 
     lbl_clock_h = lv_label_create(bx_clock);
     ui_obj_set_style_text_color(lbl_clock_h, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_text_font(lbl_clock_h, dim_big_font(), 0);
+    ui_obj_set_style_text_font(lbl_clock_h, clk_f, 0);
     ui_label_set_text(lbl_clock_h, "--");
 
     lbl_clock_m = lv_label_create(bx_clock);
     ui_obj_set_style_text_color(lbl_clock_m, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_text_font(lbl_clock_m, dim_big_font(), 0);
+    ui_obj_set_style_text_font(lbl_clock_m, clk_f, 0);
     ui_label_set_text(lbl_clock_m, "--");
 
     lv_obj_update_layout(lbl_clock_colon);
     lv_obj_update_layout(lbl_clock_h);
     lv_obj_update_layout(lbl_clock_m);
-    lv_obj_align_to(lbl_clock_h, lbl_clock_colon, LV_ALIGN_OUT_LEFT_MID, -8, 0);
-    lv_obj_align_to(lbl_clock_m, lbl_clock_colon, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
+    lv_obj_align_to(lbl_clock_h, lbl_clock_colon, LV_ALIGN_OUT_LEFT_MID, -clock_gap, 0);
+    lv_obj_align_to(lbl_clock_m, lbl_clock_colon, LV_ALIGN_OUT_RIGHT_MID, clock_gap, 0);
 
     /* Date — inside its customizable dim box (DB_DATE) */
     int dw = 0, dh = 0;
