@@ -92,6 +92,21 @@ static void close_overlay(void) {
 static void on_tap(lv_event_t * e)     { (void)e; close_overlay(); }
 static void on_dismiss(lv_timer_t * t) { (void)t; dismiss_timer = NULL; close_overlay(); }
 
+/* TJpgDec only scales by 1/2, 1/4 or 1/8, so the decoded size depends on the
+ * camera's resolution (the first frames after a ring can come in smaller than
+ * the live ones). Zoom the canvas so every frame fills the screen height (or
+ * width), whatever its resolution. */
+static void fit_canvas(int w, int h) {
+    lv_coord_t sw = lv_disp_get_hor_res(NULL), sh = lv_disp_get_ver_res(NULL);
+    if (w <= 0 || h <= 0) return;
+    uint32_t zw = (uint32_t)sw * 256 / (uint32_t)w, zh = (uint32_t)sh * 256 / (uint32_t)h;
+    uint32_t z = zw < zh ? zw : zh;
+    if (z < 1) z = 1;
+    if (z > 2048) z = 2048;
+    lv_img_set_zoom(canvas, (uint16_t)z);
+    lv_obj_center(canvas);
+}
+
 /* Swap in a freshly-decoded frame without rebuilding the overlay (no flicker). */
 static void update_frame(void) {
     int w, h;
@@ -100,10 +115,11 @@ static void update_frame(void) {
     if (!canvas && overlay) {
         if (err_label) { lv_obj_del(err_label); err_label = NULL; }
         canvas = lv_canvas_create(overlay);
+        lv_obj_move_background(canvas);   /* keep the "Deurbel" label on top */
     }
     if (!canvas) { lv_mem_free(px); return; }
     lv_canvas_set_buffer(canvas, px, w, h, LV_IMG_CF_TRUE_COLOR);
-    lv_obj_center(canvas);
+    fit_canvas(w, h);
     if (cur_px) lv_mem_free(cur_px);
     cur_px = px;
     lv_obj_invalidate(canvas);
@@ -130,7 +146,7 @@ static void show_overlay(void) {
     if (cur_px) {
         canvas = lv_canvas_create(overlay);
         lv_canvas_set_buffer(canvas, cur_px, w, h, LV_IMG_CF_TRUE_COLOR);
-        lv_obj_center(canvas);
+        fit_canvas(w, h);
     } else {
         err_label = lv_label_create(overlay);
         lv_obj_set_style_text_color(err_label, lv_color_hex(0xffffff), 0);

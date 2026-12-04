@@ -1581,6 +1581,13 @@ int main(int argc, char ** argv) {
                 pump(20);
             }
             else if (sscanf(argv[a], "%d,%d", &x, &y) == 2) sim_tap(x, y);
+            else if (!strcmp(argv[a], "doorbell")) {   /* ring: popup with the JPEG at DOORBELL_SNAP_PATH */
+                static int db_init = 0;
+                extern void doorbell_ui_init(void);
+                if (!db_init && !(settings.enable_ha && settings.ha_host[0])) { doorbell_ui_init(); db_init = 1; }
+                ha_state.doorbell_seq++;
+                pump(20);
+            }
             else if (!strncmp(argv[a], "wait:", 5))   /* let background fetches land */
                 for (int ms = atoi(argv[a] + 5); ms > 0; ms -= 20) {
                     lv_timer_handler(); lv_tick_inc(20); usleep(20000); ep_tick();
