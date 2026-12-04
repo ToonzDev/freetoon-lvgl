@@ -66,10 +66,10 @@ The order runs from the most gain with the least risk to the hardest part. Each 
 | 5 | **hcb_netcon** (WiFi) | ReToon's `toon-wifi` | yes; already worked in the `retoon-experiment` tag (`retoon_wifi.c`) | 1 week | low |
 | 6 | **hdrv_sensory** (Toon 2) | ReToon's `retoon/climate` (humidity) and `retoon/voc` | yes; the exact eCO2/TVOC format still has to be checked | 1 week | low |
 | 7 | **happ_pwrusage + hdrv_p1** (meter adapter) | ReToon's `retoon/meter`; or HomeWizard / ESPHome P1, which FreeToon already supports | partly: `retoon/meter` publishes only while `toon-zwaved` runs | 2-4 weeks | medium: energy figures are what most users look at |
-| 8 | **hdrv_zwave + happ_smartplug** (Z-Wave plugs) | either our own Z-Wave Serial API client, or leave Z-Wave to Home Assistant (Z-Wave JS through ReToon's `toon-zwaved` on :6639) | raw pass-through only, one client at a time | own client: 2-3 months; via HA: 1-2 weeks | high for our own client |
+| 8 | **hdrv_zwave + happ_smartplug** (Z-Wave: meter adapter and plugs) | **our own Z-Wave Serial API client** (decided 2026-12-04: our users have no Home Assistant), talking to the chip directly or through ReToon's `toon-zwaved` on :6639 | raw pass-through only, one client at a time | 2-3 months | high |
 | 9 | **hcb_comm + lighttpd** | nothing; they go once 1-8 are done. Client mode moves fully to FreeToon-to-FreeToon over :10081 (that path already exists for FreeToon masters). | n/a | 1-2 weeks | medium: client mode has to be retested |
 
-Without the thermostat this comes to roughly **2.5-4 months part-time**, in line with the 2026-12-03 estimate in #121. The span depends almost entirely on step 8.
+Without the thermostat this comes to roughly **2.5-4 months part-time**, in line with the 2026-12-03 estimate in #121. The span depends almost entirely on step 8, our own Z-Wave client.
 
 **Steps that can run in parallel** (several agents): 1 (store and import), 2, 5 and 6 touch separate code. 7 and 8 both depend on how the meter adapter reaches the Toon (Z-Wave), so they belong together. 9 comes last.
 
@@ -85,7 +85,7 @@ ReToon's MQTT currently offers `retoon/boiler` and `retoon/boiler/set`. The **pr
 ## 5. Open questions before starting
 
 1. **The meter adapter:** how does it reach the Toon under ReToon? Is `retoon/meter` complete (electricity normal and low tariff, gas, water) and always available, or only while `toon-zwaved` runs?
-2. **Z-Wave:** do we drive it ourselves or leave it to HA? This decides step 8, and with it most of the total effort. The question for TheHogNL / Igor is still open (#121, "first step").
+2. **Z-Wave: decided 2026-12-04, we build our own client** (our users have no Home Assistant). Still open with TheHogNL / Igor: does our client use the chip directly, with `toon-zwaved` off, or go through `toon-zwaved`? And can the existing network (HomeID, included meter adapters and plugs) be taken over without pairing everything again?
 3. **hcb_rrd load on the Toon 1:** measure again with .16 off (no client reading statistics) to separate its own load from the load caused by clients.
 4. **The writable FreeToon folder under ReToon**, and how much room it has. The history store has to fit in the roughly 12.7 MB free on a Toon 1.
 5. **Import:** the `.rra` format is Eneco's own. Reading it back via getRrdData before the switch, then writing it into our own store, avoids having to understand the files themselves.
