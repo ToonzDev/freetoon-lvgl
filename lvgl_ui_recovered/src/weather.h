@@ -44,7 +44,7 @@ typedef struct {
     float feel_temp;         /* °C (feel temperature) */
     int   wind_bft;
     char  wind_dir[6];
-    char  icon[8];           /* first letter compatible with weather_icon_for */
+    char  icon[8];           /* first letter compatible with wxicon_set */
 } weather_hour_t;
 
 typedef struct {

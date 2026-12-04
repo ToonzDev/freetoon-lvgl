@@ -595,7 +595,7 @@
   - **Only used in their own file (~25)**: could become `static` (no size win; keeps the exported surface plugins can bind to small).
   - **Unreachable on device**: `screen_dim_stock.c` (465 lines, only the sim opens it) — decide: wire into the stock theme or delete. `icon_ha` / `icon_domoticz` image data: last user was the #53 lights handle.
   - **Settings**: `sonos_port`, `vnc_pass` are loaded/saved but never read (keep the struct fields — removing shifts plugin offsets; can drop load/save + export entry). `_reserved_temp_offset` is a deliberate placeholder.
-  - Not dead: monocypher's unused API (vendored library), icons reached via `weather_icon_for` / `waste_icon_for_label` / `moon_phase_icon`, `client_link_apply_state` / `video_*` (used by `web/` WASM client).
+  - Not dead: monocypher's unused API (vendored library), icons reached via `wxicon_set` / `waste_icon_for_label` / `moon_phase_slot`, `client_link_apply_state` / `video_*` (used by `web/` WASM client).
 
 ### 51. Fetch Log Files Without SSH/SCP
 - **Status**: Done (2026-11-15, 728fb17): /logs HTML index + /log raw tail on :10081, 256 KB rotation in healthcheck.c + ui_launcher.sh.

@@ -16,42 +16,6 @@
 #include "icon_radiator_4.h"
 #include "icon_ha.h"
 #include "icon_domoticz.h"
-#include "icon_wx_sun.h"
-#include "icon_wx_sun_cloud.h"
-#include "icon_wx_cloud.h"
-#include "icon_wx_rain_light.h"
-#include "icon_wx_rain_heavy.h"
-#include "icon_wx_thunder.h"
-#include "icon_wx_bolt.h"
-#include "icon_wx_moon.h"
-#include "icon_wx_moon_new.h"
-#include "icon_wx_moon_wax_cres.h"
-#include "icon_wx_moon_first_q.h"
-#include "icon_wx_moon_wax_gib.h"
-#include "icon_wx_moon_full.h"
-#include "icon_wx_moon_wan_gib.h"
-#include "icon_wx_moon_last_q.h"
-#include "icon_wx_moon_wan_cres.h"
-#include "icon_wx_snow.h"
-#include "icon_wx_fog.h"
-#include "icon_wx_sun_lg.h"
-#include "icon_wx_sun_cloud_lg.h"
-#include "icon_wx_cloud_lg.h"
-#include "icon_wx_rain_light_lg.h"
-#include "icon_wx_rain_heavy_lg.h"
-#include "icon_wx_thunder_lg.h"
-#include "icon_wx_bolt_lg.h"
-#include "icon_wx_moon_lg.h"
-#include "icon_wx_moon_new_lg.h"
-#include "icon_wx_moon_wax_cres_lg.h"
-#include "icon_wx_moon_first_q_lg.h"
-#include "icon_wx_moon_wax_gib_lg.h"
-#include "icon_wx_moon_full_lg.h"
-#include "icon_wx_moon_wan_gib_lg.h"
-#include "icon_wx_moon_last_q_lg.h"
-#include "icon_wx_moon_wan_cres_lg.h"
-#include "icon_wx_snow_lg.h"
-#include "icon_wx_fog_lg.h"
 #include "icon_trash_lg.h"
 #include "icon_trash.h"
 #include "icon_news.h"
@@ -117,60 +81,6 @@ unsigned int waste_accent_for_label(const char * label) {
     return settings.home_light_mode ? 0x4b5563 : 0x888888;                                          /* Restafval */
 }
 
-/* Buienradar code → icon. Mapping from their public documentation
-   (https://www.buienradar.nl/overbuienradar/gratis-weerdata).
-   Night variants (double-letter codes "aa","bb","dd",...) substitute a
-   moon for the sun so the icon doesn't show a glowing sun at midnight.
-   Partly-cloudy 'bb' returns the plain cloud — for the bicolor home-
-   forecast slot a separate moon overlay is layered on top via
-   set_forecast_icon(), but the single-icon callers (dim screen) get a
-   clean cloud-only fallback. */
-static int wx_is_night(const char * letter) {
-    return letter && letter[0] && letter[1] == letter[0];
-}
-
-const lv_img_dsc_t * weather_icon_for(const char * letter) {
-    if (!letter || !letter[0]) return &icon_wx_cloud;
-    int night = wx_is_night(letter);
-    switch (letter[0]) {
-        /* Buienradar icon letters (python-buienradar condition table). */
-        case 'a':                                       /* onbewolkt */
-            return night ? moon_phase_icon(40) : &icon_wx_sun;
-        case 'b': case 'j': case 'o': case 'r':     /* half / licht bewolkt */
-            return night ? &icon_wx_cloud : &icon_wx_sun_cloud;
-        case 'c': case 'p':                             /* (zwaar) bewolkt */
-            return &icon_wx_cloud;
-        case 'd': case 'n':                             /* mist(banken) */
-            return &icon_wx_fog;
-        case 'f': case 'k': case 'm':                 /* lichte regen / buien */
-            return &icon_wx_rain_light;
-        case 'h': case 'l': case 'q':                 /* regen / buien */
-            return &icon_wx_rain_heavy;
-        case 'g': case 's':                             /* onweer */
-            return &icon_wx_thunder;
-        case 'i': case 't': case 'u': case 'v': case 'w':  /* sneeuw, natte sneeuw */
-            return &icon_wx_snow;
-        default:
-            return &icon_wx_cloud;
-    }
-}
-
-const lv_img_dsc_t * weather_icon_for_lg(const char * letter) {
-    if (!letter || !letter[0]) return &icon_wx_cloud_lg;
-    int night = wx_is_night(letter);
-    switch (letter[0]) {
-        case 'a': return night ? moon_phase_icon(80) : &icon_wx_sun_lg;
-        case 'b': case 'j': case 'o': case 'r': return night ? &icon_wx_cloud_lg : &icon_wx_sun_cloud_lg;
-        case 'c': case 'p': return &icon_wx_cloud_lg;
-        case 'd': case 'n': return &icon_wx_fog_lg;
-        case 'f': case 'k': case 'm': return &icon_wx_rain_light_lg;
-        case 'h': case 'l': case 'q': return &icon_wx_rain_heavy_lg;
-        case 'g': case 's': return &icon_wx_thunder_lg;
-        case 'i': case 't': case 'u': case 'v': case 'w': return &icon_wx_snow_lg;
-        default:  return &icon_wx_cloud_lg;
-    }
-}
-
 /* Moon phase 0..1 (0 = new, 0.5 = full) now: time since a known new moon
  * (2000-01-06 18:14 UTC) modulo the mean synodic month. Off by at most
  * ~15 h against the true phase, well within one of the 8 icon slots.
@@ -233,47 +143,9 @@ int is_daytime_now(void) {
     return !(nowUT >= set && nowUT < rise);    /* event wraps midnight UTC */
 }
 
-const lv_img_dsc_t * moon_phase_icon(int size_px) {
-    double p = current_moon_phase01();
-    /* Map 0..1 to 8 phase slots — quantise to nearest 1/8th. */
-    int slot = (int)(p * 8.0 + 0.5) % 8;
-    if (size_px >= 60) {
-        switch (slot) {
-            case 0: return &icon_wx_moon_new_lg;
-            case 1: return &icon_wx_moon_wax_cres_lg;
-            case 2: return &icon_wx_moon_first_q_lg;
-            case 3: return &icon_wx_moon_wax_gib_lg;
-            case 4: return &icon_wx_moon_full_lg;
-            case 5: return &icon_wx_moon_wan_gib_lg;
-            case 6: return &icon_wx_moon_last_q_lg;
-            case 7: return &icon_wx_moon_wan_cres_lg;
-        }
-        return &icon_wx_moon_lg;
-    }
-    switch (slot) {
-        case 0: return &icon_wx_moon_new;
-        case 1: return &icon_wx_moon_wax_cres;
-        case 2: return &icon_wx_moon_first_q;
-        case 3: return &icon_wx_moon_wax_gib;
-        case 4: return &icon_wx_moon_full;
-        case 5: return &icon_wx_moon_wan_gib;
-        case 6: return &icon_wx_moon_last_q;
-        case 7: return &icon_wx_moon_wan_cres;
-    }
-    return &icon_wx_moon;
+/* The moon phase as one of 8 slots: 0 new, 2 first quarter, 4 full, 6 last quarter. */
+int moon_phase_slot(void) {
+    return (int)(current_moon_phase01() * 8.0 + 0.5) % 8;
 }
 
-unsigned int weather_icon_color_for(const char * letter) {
-    if (!letter || !letter[0]) return 0xc8d4e0;
-    switch (letter[0]) {
-        case 'a':                       return 0xffd24a;   /* sun        — warm yellow */
-        case 'b': case 'j': case 'o': case 'r': return 0xf2c66a;   /* sun+cloud  — softer yellow */
-        case 'c': case 'p':             return 0xc8d4e0;   /* cloud      — blue-grey  */
-        case 'd': case 'n':             return 0x9aa6b3;   /* fog        — neutral grey */
-        case 'f': case 'k': case 'm':   return 0x6aa8ff;   /* rain_light — sky blue   */
-        case 'h': case 'l': case 'q':   return 0x3a78d6;   /* rain_heavy — deep blue  */
-        case 'g': case 's':             return 0xffb938;   /* thunder    — amber bolt */
-        case 'i': case 't': case 'u': case 'v': case 'w': return 0xe8f0ff;   /* snow       — ice white  */
-        default:                        return 0xc8d4e0;
-    }
-}
+

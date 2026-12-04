@@ -6,6 +6,7 @@
  * Tap a tile to navigate to its detail screen.
  */
 #include "screens.h"
+#include "wxblock.h"
 #include "flame_anim.h"
 #include "ui_lazy.h"
 #include "i18n.h"
@@ -167,7 +168,7 @@ static lv_obj_t * lbl_cl_hum = NULL;       /* big "45%" */
  * block on the home screen. Big temperature with the weather icon next to
  * it, the Buienradar description under it; tap = weather screen. */
 static lv_obj_t * tile_wxnow = NULL;
-static lv_obj_t * wxn_temp = NULL, * wxn_icon = NULL, * wxn_desc = NULL, * wxn_other = NULL;
+static wxn_t * wxn_blk = NULL;               /* the "Weer nu" block (wxblock.c) */
 static lv_obj_t * wxn_title = NULL;         /* the place from the weather settings */
 static char wxn_title_txt[48];             /* what it was set to (a "..." changes the label text) */
 static const char * wxnow_title(void) {
@@ -210,7 +211,6 @@ static void wxnow_title_set(void) {
     ui_label_set_text(wxn_title, buf);
     snprintf(wxn_title_txt, sizeof wxn_title_txt, "%s", t);
 }
-static lv_coord_t wxn_temp_w = 0;           /* room for the temperature text */
 static lv_obj_t * lbl_cl_quality = NULL;   /* air-quality word, coloured */
 static lv_obj_t * lbl_cl_air = NULL;       /* "CO2 650  TVOC 120" */
 static int        cl_wide = 0;             /* tile wide enough for "Lucht: Goed" */
@@ -225,12 +225,7 @@ static lv_obj_t * water_spinner;
 static lv_obj_t * forecast_box;
 static lv_obj_t * lbl_outside_main;
 static lv_obj_t * lbl_outside_sub;
-static lv_obj_t * fc_day_lbl[WEATHER_FORECAST_DAYS];
-static lv_obj_t * fc_temp_lbl[WEATHER_FORECAST_DAYS];
-static lv_obj_t * fc_wind_lbl[WEATHER_FORECAST_DAYS];
-static lv_obj_t * fc_desc_lbl[WEATHER_FORECAST_DAYS];
-static lv_obj_t * fc_wind_arrow[WEATHER_FORECAST_DAYS];
-static lv_obj_t * fc_icon[WEATHER_FORECAST_DAYS];
+static wxb_t * hb_blk[WEATHER_FORECAST_DAYS];   /* the forecast band: one weather block per column */
 static lv_obj_t * envelope_btn;
 static lv_obj_t * envelope_badge;
 static lv_obj_t * envelope_badge_lbl;
@@ -238,82 +233,6 @@ static lv_obj_t * lbl_forecast_city = NULL;
 static lv_obj_t * lbl_life360_a = NULL;
 static lv_obj_t * lbl_life360_b = NULL;
 static lv_obj_t * lbl_life360_c = NULL;
-/* Bicolor partly-cloudy overlay — yellow sun layered on top of the
- * white cloud for 'b'/'j' Buienradar codes. Hidden for all other codes;
- * set_forecast_icon() manages visibility + src + recolor. */
-static lv_obj_t * fc_icon_sun[WEATHER_FORECAST_DAYS];
-
-/* Buienradar uses a single-letter code for daytime weather and a
- * double-letter code ("aa", "bb", "rr", "nn") for the same condition
- * at night. We detect the double-letter as "night-time" and substitute
- * a moon-flavoured rendering: clear nights become a plain moon icon,
- * partly-cloudy nights become moon-behind-cloud (instead of sun-behind-
- * cloud). Other conditions keep their daytime appearance — at night,
- * rain and snow still LOOK like rain and snow. */
-static int is_night_code(const char * letter) {
-    if (!letter || !letter[0] || !letter[1]) return 0;
-    return letter[0] == letter[1];   /* "aa","bb","rr","nn" → night variant */
-}
-
-static void set_forecast_icon(lv_obj_t * cloud, lv_obj_t * sun,
-                              const char * letter) {
-    if (!cloud) return;
-    int is_night   = is_night_code(letter);
-    int is_partly  = letter && (letter[0] == 'b' || letter[0] == 'j' ||
-                                 letter[0] == 'o' || letter[0] == 'r');
-    int is_thunder = letter && (letter[0] == 'g' || letter[0] == 's');
-    int is_clear   = letter && letter[0] == 'a';
-
-    /* Clear sky at night → moon icon, no overlay needed. */
-    if (is_night && is_clear) {
-        ui_img_set_src(cloud, moon_phase_icon(40));
-        ui_obj_set_style_img_recolor(cloud, lv_color_hex(settings.home_light_mode ? 0x485868 : 0xe8edf2), 0);   /* moon white / moon slate */
-        if (sun) ui_obj_add_flag(sun, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-
-    if (is_partly) {
-        /* Partly cloudy — white cloud + sun overlay (day) or moon overlay
-         * (night). The night variant ("bb") swaps the yellow sun for a
-         * pale moon so the slot doesn't render a sun glyph at midnight. */
-        ui_img_set_src(cloud, weather_icon_for("c"));            /* plain cloud */
-        ui_obj_set_style_img_recolor(cloud, lv_color_hex(settings.home_light_mode ? 0x64748b : 0xf0f4f8), 0);
-        if (sun) {
-            if (is_night) {
-                ui_img_set_src(sun, moon_phase_icon(40));
-                ui_obj_set_style_img_recolor(sun, lv_color_hex(settings.home_light_mode ? 0x485868 : 0xe8edf2), 0);
-            } else {
-                ui_img_set_src(sun, weather_icon_for("a"));      /* plain sun */
-                ui_obj_set_style_img_recolor(sun, lv_color_hex(settings.home_light_mode ? 0xd97706 : 0xffd24a), 0);
-            }
-            ui_obj_set_style_img_recolor_opa(sun, 255, 0);
-            ui_obj_clear_flag(sun, LV_OBJ_FLAG_HIDDEN);
-        }
-    } else if (is_thunder) {
-        /* Thunder — dark-gray storm cloud + yellow bolt overlay.
-         * Single-recolor would have made the whole pictogram amber and
-         * lost the "stormy" reading. Use the bolt-only icon (no cloud
-         * portion) overlaid on a separately-recolored gray cloud. */
-        ui_img_set_src(cloud, weather_icon_for("c"));            /* plain cloud */
-        ui_obj_set_style_img_recolor(cloud, lv_color_hex(settings.home_light_mode ? 0x475569 : 0x6a7888), 0);   /* stormy gray */
-        if (sun) {
-            ui_img_set_src(sun, &icon_wx_bolt);
-            ui_obj_set_style_img_recolor(sun, lv_color_hex(settings.home_light_mode ? 0xd97706 : 0xffd24a), 0);
-            ui_obj_set_style_img_recolor_opa(sun, 255, 0);
-            ui_obj_clear_flag(sun, LV_OBJ_FLAG_HIDDEN);
-        }
-    } else {
-        ui_img_set_src(cloud, weather_icon_for(letter));
-        uint32_t c = weather_icon_color_for(letter);
-        if (settings.home_light_mode && (c == 0xc8d4e0 || c == 0xe8f0ff || c == 0xf0f4f8 || c == 0x9aa6b3)) {
-            c = (c == 0xe8f0ff) ? 0x3b82f6 : 0x64748b;
-        } else if (settings.home_light_mode && (c == 0xffd24a || c == 0xf2c66a)) {
-            c = 0xd97706;
-        }
-        ui_obj_set_style_img_recolor(cloud, lv_color_hex(c), 0);
-        if (sun) ui_obj_add_flag(sun, LV_OBJ_FLAG_HIDDEN);
-    }
-}
 
 /* Nearest enabled Montserrat font for a target pixel height (enabled sizes:
  * 12,14,18,20,22,…). Scales the forecast text when the tile is resized smaller
@@ -2414,46 +2333,61 @@ static void update_tile_smartplug(void) {
     }
 }
 
+/* The forecast band: hourly (starting at the next slot, "now" is in the header),
+ * continued with the daily forecast past the hourly horizon, or daily only. */
+static void home_band_fill(void) {
+    int show_hourly = settings.forecast_mode != FORECAST_DAILY
+                      && weather_state.hour_count > 0;
+    for (int i = 0; i < WEATHER_FORECAST_DAYS; i++) {
+        if (!hb_blk[i]) continue;
+        wxb_data_t d;
+        memset(&d, 0, sizeof d);
+        d.temp = d.temp2 = WXB_NO_TEMP;
+        d.wind_bft = -1;
+        const weather_day_t * dd = NULL;
+        if (show_hourly) {
+            int si = i + 1;
+            if (si < weather_state.hour_count) {
+                const weather_hour_t * h = &weather_state.hours[si];
+                snprintf(d.label, sizeof d.label, "%s", h->label);
+                d.temp = weather_hour_display_temp(h);
+                snprintf(d.icon, sizeof d.icon, "%s", h->icon);
+                snprintf(d.wind_dir, sizeof d.wind_dir, "%s", h->wind_dir);
+                d.wind_bft = h->wind_bft;
+            } else if (si - weather_state.hour_count < weather_state.day_count) {
+                dd = &weather_state.days[si - weather_state.hour_count];
+            }
+        } else if (i < weather_state.day_count) {
+            dd = &weather_state.days[i];
+        }
+        if (dd) {
+            snprintf(d.label, sizeof d.label, "%s", dd->day);
+            d.temp = dd->max_temp;
+            d.temp2 = dd->min_temp;
+            snprintf(d.icon, sizeof d.icon, "%s", dd->icon);
+            snprintf(d.wind_dir, sizeof d.wind_dir, "%s", dd->wind_dir);
+            d.wind_bft = dd->wind_bft;
+        }
+        wxb_set(hb_blk[i], &d);
+    }
+}
+
 /* Binnenklimaat tile: "--" for any value the sensor hasn't reported (0). */
 static void update_tile_wxnow(void) {
-    if (!tile_wxnow || !wxn_temp) return;
+    if (!tile_wxnow || !wxn_blk) return;
     if (wxn_title && strcmp(wxn_title_txt, wxnow_title())) wxnow_title_set();   /* place changed in the settings */
-    if (!weather_state.connected) {
-        ui_label_set_text(wxn_temp, "--");
-        if (wxn_icon) ui_obj_add_flag(wxn_icon, LV_OBJ_FLAG_HIDDEN);
-        if (wxn_desc) ui_label_set_text(wxn_desc, "");
-        if (wxn_other) ui_label_set_text(wxn_other, "");
-        return;
+    wxn_data_t d;
+    memset(&d, 0, sizeof d);
+    if (weather_state.connected) {
+        d.valid = 1;
+        d.temp = weather_display_temp();
+        snprintf(d.icon, sizeof d.icon, "%s", weather_state.current_icon);
+        if (!d.icon[0] && weather_state.day_count > 0) snprintf(d.icon, sizeof d.icon, "%s", weather_state.days[0].icon);
+        weather_other_temp_text(d.other, sizeof d.other);
+        snprintf(d.desc, sizeof d.desc, "%s", weather_state.current_desc);
+        hy_fold_text(d.desc);              /* the UI fonts have no Latin-1 */
     }
-    dim_set_outside_temp(wxn_temp, weather_display_temp(), wxn_temp_w);
-    if (wxn_other) {
-        char o[24];
-        weather_other_temp_text(o, sizeof o);
-        ui_label_set_text(wxn_other, o);
-    }
-    if (wxn_icon) {
-        char ic[8];
-        snprintf(ic, sizeof ic, "%s", weather_state.current_icon);
-        if (!ic[0] && weather_state.day_count > 0) snprintf(ic, sizeof ic, "%s", weather_state.days[0].icon);
-        if (ic[0]) {
-            uint32_t c = weather_icon_color_for(ic);
-            if (settings.home_light_mode && (c == 0xc8d4e0 || c == 0xe8f0ff || c == 0xf0f4f8 || c == 0x9aa6b3))
-                c = (c == 0xe8f0ff) ? 0x3b82f6 : 0x64748b;
-            else if (settings.home_light_mode && (c == 0xffd24a || c == 0xf2c66a))
-                c = 0xd97706;
-            ui_img_set_src(wxn_icon, weather_icon_for_lg(ic));
-            ui_obj_set_style_img_recolor(wxn_icon, lv_color_hex(c), 0);
-            ui_obj_clear_flag(wxn_icon, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            ui_obj_add_flag(wxn_icon, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
-    if (wxn_desc) {
-        char d[80];
-        snprintf(d, sizeof d, "%s", weather_state.current_desc);
-        hy_fold_text(d);              /* the UI fonts have no Latin-1 */
-        ui_label_set_text(wxn_desc, d);
-    }
+    wxn_set(wxn_blk, &d);
 }
 
 /* The Water tile's big number: the meter reading (with the user's
@@ -3617,95 +3551,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* Forecast band: honour settings.forecast_mode (auto / forced hourly /
        forced daily). Forced-hourly still falls back to daily if the hourly
        fetch has nothing yet. */
-    int show_hourly = settings.forecast_mode != FORECAST_DAILY
-                      && weather_state.hour_count > 0;
-    if (show_hourly) {
-        /* The "Medemblik - X.X C now" header above the strip already shows
-         * the current hour's value, so start at index 1 (the next 3-hour
-         * slot) to avoid duplicating it in the first column. */
-        for (int i = 0; i < WEATHER_FORECAST_DAYS; i++) {
-            int si = i + 1;     /* skip slot 0 — that's "now" */
-            if (si < weather_state.hour_count) {
-                const weather_hour_t * h = &weather_state.hours[si];
-                ui_label_set_text(fc_day_lbl[i], h->label);
-                ui_label_set_text_fmt(fc_temp_lbl[i], "%.0f\xc2\xb0",
-                                      weather_hour_display_temp(h));
-                set_forecast_icon(fc_icon[i], fc_icon_sun[i], h->icon);
-                if (h->wind_dir[0]) {
-                    ui_label_set_text_fmt(fc_wind_lbl[i], "%s %d",
-                                          h->wind_dir, h->wind_bft);
-                    int ang = wind_dir_angle(h->wind_dir);
-                    if (fc_wind_arrow[i] && ang >= 0) {
-                        lv_img_set_angle(fc_wind_arrow[i], ang);
-                        ui_obj_clear_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                    } else if (fc_wind_arrow[i]) {
-                        ui_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                    }
-                } else {
-                    ui_label_set_text(fc_wind_lbl[i], "");
-                    if (fc_wind_arrow[i])
-                        ui_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                }
-            } else {
-                /* Past the hourly horizon — fall back to the daily forecast
-                 * so the last column(s) still carry signal. Index into days[]
-                 * starting at 0 (tomorrow / first daily entry available). */
-                int di = si - weather_state.hour_count;
-                if (di >= weather_state.day_count) {
-                    ui_label_set_text(fc_day_lbl[i], "");
-                    ui_label_set_text(fc_temp_lbl[i], "");
-                    ui_label_set_text(fc_wind_lbl[i], "");
-                    if (fc_wind_arrow[i])
-                        ui_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                    continue;
-                }
-                const weather_day_t * d = &weather_state.days[di];
-                ui_label_set_text(fc_day_lbl[i], d->day);
-                ui_label_set_text_fmt(fc_temp_lbl[i],
-                                      "%.0f\xc2\xb0 (%.0f\xc2\xb0)",
-                                      d->max_temp, d->min_temp);
-                set_forecast_icon(fc_icon[i], fc_icon_sun[i], d->icon);
-                if (d->wind_dir[0]) {
-                    ui_label_set_text_fmt(fc_wind_lbl[i], "%s %d",
-                                          d->wind_dir, d->wind_bft);
-                    int ang = wind_dir_angle(d->wind_dir);
-                    if (fc_wind_arrow[i] && ang >= 0) {
-                        lv_img_set_angle(fc_wind_arrow[i], ang);
-                        ui_obj_clear_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                    } else if (fc_wind_arrow[i]) {
-                        ui_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                    }
-                } else {
-                    ui_label_set_text(fc_wind_lbl[i], "");
-                    if (fc_wind_arrow[i])
-                        ui_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                }
-            }
-        }
-    } else {
-        for (int i = 0; i < weather_state.day_count
-                     && i < WEATHER_FORECAST_DAYS; i++) {
-            const weather_day_t * d = &weather_state.days[i];
-            ui_label_set_text(fc_day_lbl[i], d->day);
-            ui_label_set_text_fmt(fc_temp_lbl[i],
-                                  "%.0f\xc2\xb0 (%.0f\xc2\xb0)",
-                                  d->max_temp, d->min_temp);
-            set_forecast_icon(fc_icon[i], fc_icon_sun[i], d->icon);
-            if (d->wind_dir[0]) {
-                ui_label_set_text_fmt(fc_wind_lbl[i], "%s %d",
-                                      d->wind_dir, d->wind_bft);
-                int ang = wind_dir_angle(d->wind_dir);
-                if (fc_wind_arrow[i] && ang >= 0) {
-                    lv_img_set_angle(fc_wind_arrow[i], ang);
-                    ui_obj_clear_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                }
-            } else {
-                ui_label_set_text(fc_wind_lbl[i], "");
-                if (fc_wind_arrow[i])
-                    ui_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-            }
-        }
-    }
+    home_band_fill();
     /* Show the spinner only while water is actually flowing. */
     if (water_spinner) {
         if (hw_state.connected_water && hw_state.water_lpm > 0.05f)
@@ -3760,24 +3606,6 @@ static void refresh_cb(lv_timer_t * t) {
                 ui_label_set_text_fmt(lbl_life360_c, "%s: %s",
                     settings.life360_c_name[0] ? settings.life360_c_name : "C",
                     ha_state.loc_c[0]   ? ha_state.loc_c   : "?");
-        }
-    }
-
-    /* Forecast band — splat-recovery left two more copies of this
-       writer further down; gate them on the same hourly/daily decision so
-       the data the first writer painted isn't immediately overwritten. */
-    if (!show_hourly) {
-        for (int i = 0; i < weather_state.day_count
-                     && i < WEATHER_FORECAST_DAYS; i++) {
-            const weather_day_t * d = &weather_state.days[i];
-            if (fc_day_lbl[i])
-                ui_label_set_text(fc_day_lbl[i], d->day);
-            if (fc_temp_lbl[i])
-                ui_label_set_text_fmt(fc_temp_lbl[i],
-                                      "%.0f\xc2\xb0 (%.0f\xc2\xb0)",
-                                      d->max_temp, d->min_temp);
-            if (fc_desc_lbl[i])
-                ui_label_set_text(fc_desc_lbl[i], d->desc);
         }
     }
 
@@ -3843,25 +3671,6 @@ static void refresh_cb(lv_timer_t * t) {
             ui_label_set_text_fmt(lbl_outside_main, "%.1f°C", weather_display_temp());
         else
             ui_label_set_text(lbl_outside_main, "-- C");
-    }
-
-    /* Forecast band — third splat-recovery copy of the daily writer;
-       same gating as the earlier two. */
-    if (!show_hourly) {
-        for (int i = 0; i < weather_state.day_count
-                     && i < WEATHER_FORECAST_DAYS; i++) {
-            const weather_day_t * d = &weather_state.days[i];
-            ui_label_set_text(fc_day_lbl[i], d->day);
-            ui_label_set_text_fmt(fc_temp_lbl[i],
-                                  "%.0f\xc2\xb0 (%.0f\xc2\xb0)",
-                                  d->max_temp, d->min_temp);
-            set_forecast_icon(fc_icon[i], fc_icon_sun[i], d->icon);
-            if (d->wind_dir[0])
-                ui_label_set_text_fmt(fc_wind_lbl[i], "%s %d",
-                                      d->wind_dir, d->wind_bft);
-            else
-                ui_label_set_text(fc_wind_lbl[i], "");
-        }
     }
 
     /* Energy bottom tile: live power only (gas removed per CR10) */
@@ -5905,112 +5714,8 @@ lv_obj_t * screen_home_create(void) {
             wxnow_title_set();                         /* fits a long place name */
             int ch = lv_obj_get_content_height(tile_wxnow);
             int top = SY(40);                          /* under the title */
-            int avail = ch - top;
-            int desc_h = lv_font_get_line_height(SF(16)) + 2;
-            int show_desc = avail >= SY(110);          /* room for a description line */
-            if (show_desc) avail -= desc_h;
-            /* The home clock's size (SF(64)), smaller only when it does not
-             * fit: icon next to the temperature
-             * (wide tiles), else the icon under it (narrow, tall tiles, as
-             * on the dim screen). Width is checked against "-18°", the
-             * shortest text dim_set_outside_temp falls back to. */
-            static const int sizes[] = { 64, 48, 36, 28 };   /* 64 = the home clock (LT_CLOCK) */
-            const lv_font_t * f = SF(28);
-            int col = 0, lh = 0, icon_px = 40;
-            /* Under the icon: the other temperature, small ("voelt 3°"). */
-            lv_point_t capsz;
-            lv_txt_get_size(&capsz, tr("voelt -18°", "actual -18°"), SF(16), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            int cap_h = lv_font_get_line_height(SF(16));
-            int cap_t = 0;        /* 1 = caption under the temperature (small tiles) */
-            for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
-                const lv_font_t * c = SF(sizes[i]);
-                lv_point_t sz;
-                lv_txt_get_size(&sz, "-18°", c, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-                int h = lv_font_get_line_height(c);
-                int ip = h * 9 / 10; if (ip > 80) ip = 80;          /* icon_wx_*_lg are 80 px */
-                int ipb = ip > avail ? avail : ip;
-                if (ip + cap_h > avail) ip = avail - cap_h;
-                int icw = ip > capsz.x ? ip : capsz.x;
-                if (h <= avail && ip >= 32 && sz.x + SX(10) + icw <= cw) { f = c; lh = h; icon_px = ip; col = 0; break; }
-                /* The caption is wider than the icon: under the temperature
-                 * it costs no width (a 2x2 tile keeps its big number). */
-                int tw = sz.x > capsz.x ? sz.x : capsz.x;
-                if (h + cap_h <= avail && ipb >= 24 && tw + SX(10) + ipb <= cw) {
-                    f = c; lh = h; icon_px = ipb; col = 0; cap_t = 1; break;
-                }
-                int ipc = avail - h - 4 - cap_h; if (ipc > 80) ipc = 80;
-                if (ipc >= 40 && sz.x <= cw) { f = c; lh = h; icon_px = ipc; col = 1; break; }
-                f = c; lh = h; icon_px = ip < 24 ? 24 : ip;        /* smallest: best effort */
-            }
-
-            lv_obj_t * row = lv_obj_create(tile_wxnow);
-            lv_obj_remove_style_all(row);
-            lv_obj_set_size(row, cw, LV_SIZE_CONTENT);
-            lv_obj_set_flex_flow(row, col ? LV_FLEX_FLOW_COLUMN_REVERSE : LV_FLEX_FLOW_ROW);
-            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            lv_obj_set_style_pad_column(row, SX(10), 0);
-            lv_obj_set_style_pad_row(row, 4, 0);
-            ui_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-            int icw = cap_t ? icon_px : (icon_px > capsz.x ? icon_px : capsz.x);
-            int blk = col ? lh + 4 + icon_px + cap_h
-                    : cap_t ? (lh + cap_h > icon_px ? lh + cap_h : icon_px)
-                    : (lh > icon_px + cap_h ? lh : icon_px + cap_h);
-            ui_obj_align(row, LV_ALIGN_TOP_MID, 0, top + (avail - blk) / 2);
-
-            /* icol: the icon with the caption under it; with cap_t the
-             * caption goes under the temperature instead (tcol). */
-            lv_obj_t * icol = lv_obj_create(row);
-            lv_obj_remove_style_all(icol);
-            lv_obj_set_size(icol, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-            lv_obj_set_flex_flow(icol, LV_FLEX_FLOW_COLUMN);
-            lv_obj_set_flex_align(icol, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            ui_obj_clear_flag(icol, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_t * tcol = row;
-            if (cap_t) {
-                tcol = lv_obj_create(row);
-                lv_obj_remove_style_all(tcol);
-                lv_obj_set_size(tcol, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-                lv_obj_set_flex_flow(tcol, LV_FLEX_FLOW_COLUMN);
-                lv_obj_set_flex_align(tcol, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-                ui_obj_clear_flag(tcol, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-            }
-
-            wxn_icon = lv_img_create(icol);
-            ui_img_set_src(wxn_icon, &icon_wx_cloud_lg);
-            ui_obj_set_style_img_recolor_opa(wxn_icon, 255, 0);
-            lv_img_set_size_mode(wxn_icon, LV_IMG_SIZE_MODE_REAL);
-            lv_img_set_zoom(wxn_icon, (uint16_t)(icon_px * 256 / 80));
-            ui_obj_add_flag(wxn_icon, LV_OBJ_FLAG_HIDDEN);
-
-            if (!cap_t) {
-                wxn_other = lv_label_create(icol);
-                ui_obj_set_style_text_color(wxn_other, lv_color_hex(COL_TEXT_DIM), 0);
-                ui_obj_set_style_text_font(wxn_other, SF(16), 0);
-                ui_label_set_text(wxn_other, "");
-            }
-
-            wxn_temp = lv_label_create(tcol);
-            ui_obj_set_style_text_color(wxn_temp, lv_color_hex(COL_TEXT_HI), 0);
-            ui_obj_set_style_text_font(wxn_temp, f, 0);
-            ui_label_set_text(wxn_temp, "--");
-            if (cap_t) {
-                wxn_other = lv_label_create(tcol);
-                ui_obj_set_style_text_color(wxn_other, lv_color_hex(COL_TEXT_DIM), 0);
-                ui_obj_set_style_text_font(wxn_other, SF(16), 0);
-                ui_label_set_text(wxn_other, "");
-            }
-            wxn_temp_w = col ? cw : cw - icw - SX(10);
-
-            if (show_desc) {
-                wxn_desc = lv_label_create(tile_wxnow);
-                ui_obj_set_style_text_color(wxn_desc, lv_color_hex(COL_TEXT_DIM), 0);
-                ui_obj_set_style_text_font(wxn_desc, SF(16), 0);
-                lv_obj_set_width(wxn_desc, cw);
-                lv_obj_set_style_text_align(wxn_desc, LV_TEXT_ALIGN_CENTER, 0);
-                lv_label_set_long_mode(wxn_desc, LV_LABEL_LONG_DOT);
-                ui_obj_align(wxn_desc, LV_ALIGN_BOTTOM_MID, 0, 0);
-                ui_label_set_text(wxn_desc, "");
-            }
+            /* the generic "weather now" block fills the rest of the tile */
+            wxn_blk = wxn_create(tile_wxnow, 0, top, cw, ch - top, WXN_DESC | WXN_LIGHT | WXN_BUBBLE);
             update_tile_wxnow();
         }
 
@@ -6334,71 +6039,12 @@ lv_obj_t * screen_home_create(void) {
         float hscale = sh < 1.0f ? sh : 1.0f;
         if (hscale < 0.5f) hscale = 0.5f;
 
-        const lv_font_t * f_day  = font_for((int)(18 * hscale));
-        const lv_font_t * f_temp = font_for((int)(20 * hscale));
-        const lv_font_t * f_wind = font_for((int)(18 * hscale));
-        int dy = (int)(2 * hscale);
-
-        /* Weather columns: day/date on row 1, min/max temp on row 2,
-         * weather icon centered, wind direction arrow + speed at bottom. */
-        for (int i = 0; i < WEATHER_FORECAST_DAYS; i++) {
-            lv_obj_t * col = lv_obj_create(forecast_box);
-            lv_obj_set_size(col, col_w - 4, inner_h);
-            lv_obj_set_pos(col, i * col_w + 2, 0);
-            ui_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
-            ui_obj_set_style_border_width(col, 0, 0);
-            lv_obj_set_style_pad_all(col, 0, 0);
-            ui_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE);
-            ui_obj_add_flag(col, LV_OBJ_FLAG_EVENT_BUBBLE);
-
-            fc_day_lbl[i] = lv_label_create(col);
-            ui_obj_set_style_text_color(fc_day_lbl[i], lv_color_hex(COL_TEXT_HI), 0);
-            ui_obj_set_style_text_font(fc_day_lbl[i], f_day, 0);
-            ui_label_set_text(fc_day_lbl[i], "--");
-            ui_obj_align(fc_day_lbl[i], LV_ALIGN_TOP_MID, 0, 0);
-
-            fc_temp_lbl[i] = lv_label_create(col);
-            ui_obj_set_style_text_color(fc_temp_lbl[i], lv_color_hex(COL_TEMP_YELLOW), 0);
-            ui_obj_set_style_text_font(fc_temp_lbl[i], f_temp, 0);
-            ui_label_set_text(fc_temp_lbl[i], "");
-            ui_obj_align(fc_temp_lbl[i], LV_ALIGN_TOP_MID, 0, (int)(20 * hscale));
-
-            /* Big weather icon centered in the column */
-            fc_icon[i] = lv_img_create(col);
-            ui_obj_set_style_img_recolor(fc_icon[i], lv_color_hex(settings.home_light_mode ? 0x64748b : 0xc8d4e0), 0);
-            ui_obj_set_style_img_recolor_opa(fc_icon[i], 255, 0);
-            ui_img_set_src(fc_icon[i], weather_icon_for_lg("c"));   /* default cloud */
-            ui_obj_align(fc_icon[i], LV_ALIGN_CENTER, 0, (int)(10 * hscale));
-            ui_obj_add_flag(fc_icon[i], LV_OBJ_FLAG_EVENT_BUBBLE);
-
-            /* Sun overlay for partly-cloudy codes */
-            fc_icon_sun[i] = lv_img_create(col);
-            ui_img_set_src(fc_icon_sun[i], weather_icon_for("a"));
-            lv_img_set_zoom(fc_icon_sun[i], 180);   /* 70 % of cloud size */
-            ui_obj_set_style_img_recolor(fc_icon_sun[i], lv_color_hex(settings.home_light_mode ? 0xd97706 : 0xffd24a), 0);
-            ui_obj_set_style_img_recolor_opa(fc_icon_sun[i], 255, 0);
-            lv_obj_align_to(fc_icon_sun[i], fc_icon[i], LV_ALIGN_TOP_LEFT, -6, -6);
-            ui_obj_add_flag(fc_icon_sun[i], LV_OBJ_FLAG_HIDDEN);
-            ui_obj_add_flag(fc_icon_sun[i], LV_OBJ_FLAG_EVENT_BUBBLE);
-
-            fc_wind_lbl[i] = lv_label_create(col);
-            ui_obj_set_style_text_color(fc_wind_lbl[i], lv_color_hex(COL_TEXT_DIM), 0);
-            ui_obj_set_style_text_font(fc_wind_lbl[i], f_wind, 0);
-            ui_label_set_text(fc_wind_lbl[i], "");
-            ui_obj_align(fc_wind_lbl[i], LV_ALIGN_BOTTOM_MID, 16, -dy);
-
-            /* Wind-direction arrow next to the wind label */
-            fc_wind_arrow[i] = lv_img_create(col);
-            ui_img_set_src(fc_wind_arrow[i], &icon_wind_arrow);
-            lv_img_set_pivot(fc_wind_arrow[i], 16, 16);
-            ui_obj_set_style_img_recolor(fc_wind_arrow[i], lv_color_hex(COL_TEXT_DIM), 0);
-            ui_obj_set_style_img_recolor_opa(fc_wind_arrow[i], 255, 0);
-            ui_obj_align(fc_wind_arrow[i], LV_ALIGN_BOTTOM_MID, -26, -dy);
-            ui_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_EVENT_BUBBLE);
-            ui_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-
-            fc_desc_lbl[i] = NULL;
-        }
+        /* One generic weather block per column (wxblock.c): it picks the font and
+         * icon size from the column size, so the parts never overlap. */
+        for (int i = 0; i < WEATHER_FORECAST_DAYS; i++)
+            hb_blk[i] = wxb_create(forecast_box, i * col_w + 2, 0, col_w - 4, inner_h,
+                                   WXB_AUTO, WXB_LIGHT | WXB_BUBBLE | WXB_TWOTONE);
+        (void)hscale;
     }
 
     /* Bottom row removed entirely — the live W + cumulative gas now live
@@ -6744,7 +6390,7 @@ void screen_home_destroy(void) {
         tile_wifiqr = NULL;
         tile_radar = NULL;
         tile_camera = NULL;
-        tile_wxnow = NULL; wxn_temp = wxn_icon = wxn_desc = wxn_other = wxn_title = NULL;
+        tile_wxnow = NULL; wxn_blk = NULL; wxn_title = NULL;
         wq_tile_forget();
         for (int k = 0; k < TILE_SLOT_HOME_N; k++) hs_tile[k] = hs_title[k] = hs_main[k] = hs_sub[k] = NULL;
         g_hs_count = 0;
@@ -6765,13 +6411,7 @@ void screen_home_destroy(void) {
         lbl_outside_main = NULL;
         lbl_outside_sub = NULL;
         for (int i = 0; i < WEATHER_FORECAST_DAYS; i++) {
-            fc_day_lbl[i] = NULL;
-            fc_temp_lbl[i] = NULL;
-            fc_wind_lbl[i] = NULL;
-            fc_desc_lbl[i] = NULL;
-            fc_wind_arrow[i] = NULL;
-            fc_icon[i] = NULL;
-            fc_icon_sun[i] = NULL;
+            hb_blk[i] = NULL;
         }
         envelope_btn = NULL;
         envelope_badge = NULL;

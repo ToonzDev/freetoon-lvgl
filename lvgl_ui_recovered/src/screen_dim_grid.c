@@ -4,6 +4,7 @@
  * No colour, no icons; this is the screen we want visible while idle.
  */
 #include "screens.h"
+#include "wxblock.h"
 #include "flame_anim.h"
 #include "radar_view.h"
 #include "ui_lazy.h"
@@ -38,29 +39,21 @@ static lv_obj_t * lbl_clock_h = NULL;
 static lv_obj_t * lbl_clock_m = NULL;
 static lv_obj_t * lbl_clock_colon = NULL;   /* pulsing ":" overlay */
 static lv_obj_t * lbl_date;
-static lv_obj_t * dim_moon_img;   /* moon-phase widget — always shown */
 static lv_obj_t * lbl_temp;
 static lv_obj_t * lbl_setpoint;
-static lv_obj_t * lbl_outside_temp = NULL;
-static lv_coord_t g_wx_box_w = 300;   /* weather block width, for fitting the temp */
 static lv_obj_t * lbl_program;
 static lv_obj_t * lbl_metrics;     /* TVOC / eCO2 / CH-water-pressure row */
 static lv_obj_t * lbl_burner;      /* "90 C" when CH, hidden otherwise */
 static lv_obj_t * dim_img_flame;   /* CH flame — paired with lbl_burner */
 static lv_obj_t * dim_img_faucet;  /* DHW faucet — visible only on dhw_on */
 static lv_obj_t * dim_img_drop;    /* paired water-drop next to the faucet */
-static lv_obj_t * wx_icon = NULL;
-static lv_obj_t * lbl_outside = NULL;
-static lv_obj_t * lbl_wx_other = NULL;   /* the other temperature, next to the icon */
+static wxn_t * dim_wxn = NULL;           /* the weather block (wxblock.c) */
 static lv_obj_t * waste_icon = NULL;
 static lv_obj_t * waste_icon_2 = NULL;   /* 2nd bin shown when same day has 2 types */
 static lv_obj_t * lbl_waste = NULL;
 static lv_obj_t * waste_box_ptr = NULL;
-static lv_obj_t * dim_fc_icon[WEATHER_FORECAST_DAYS];
-static lv_obj_t * dim_fc_day[WEATHER_FORECAST_DAYS];
-static lv_obj_t * dim_fc_temp[WEATHER_FORECAST_DAYS];
+static wxb_t * dim_fc_blk[WEATHER_FORECAST_DAYS];
 /* City header above the forecast strip — mirrors the home tile. */
-static lv_obj_t * lbl_wx_place = NULL;   /* the weather place, under the icon (Instellingen > Weer) */
 /* Life360 — stacked TOP_RIGHT under lbl_outside, opposite the waste block. */
 static lv_obj_t * dim_lbl_life360_a = NULL;
 static lv_obj_t * dim_lbl_life360_b   = NULL;
@@ -738,19 +731,6 @@ static void refresh_cb(lv_timer_t * t) {
     ui_obj_set_style_text_font(lbl_date, df, 0);
     ui_label_set_text(lbl_date, dt);
 
-    /* Moon (top-right, beside the current-weather icon): white at night,
-       hidden during the day. Day/night from a real sunrise/sunset calc. */
-    if (dim_moon_img) {
-        if (is_daytime_now()) {
-            ui_obj_add_flag(dim_moon_img, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            const lv_img_dsc_t * ph = moon_phase_icon(80);
-            if (lv_img_get_src(dim_moon_img) != ph)
-                ui_img_set_src(dim_moon_img, ph);
-            ui_obj_clear_flag(dim_moon_img, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
-
     /* Always paint values: if data not yet present, fall back to a
        "wait..." marker instead of leaving the stale "-- C" default. */
     if (toon_state.indoor_temp > 0)
@@ -897,30 +877,8 @@ static void refresh_cb(lv_timer_t * t) {
         }
     }
 
-    if (wx_icon) {
-        if (settings.show_dim_weather && weather_state.day_count > 0) {
-            const char * ic = weather_state.days[0].icon;
-            ui_img_set_src(wx_icon, weather_icon_for_lg(ic));
-            ui_obj_set_style_img_recolor(wx_icon,
-                lv_color_hex(weather_icon_color_for(ic)), 0);
-            ui_obj_clear_flag(wx_icon, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            ui_obj_add_flag(wx_icon, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
     /* Forecast strip — 3-hourly to match home screen. Falls back to daily
      * if the hourly feed hasn't populated yet (first 30 s after boot). */
-    /* The weather place under the icon (when the block had room for it). */
-    if (lbl_wx_place) {
-        if (settings.show_dim_place && settings.show_dim_weather && weather_state.connected &&
-            settings.weather_location[0]) {
-            ui_label_set_text(lbl_wx_place, settings.weather_location);
-            ui_obj_clear_flag(lbl_wx_place, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            ui_obj_add_flag(lbl_wx_place, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
-
     /* Life360 — top-right stack under the outside temp. Name prefix +
      * address; colour still identifies who's who. Hidden until data lands. */
     if (dim_lbl_life360_a) {
@@ -945,29 +903,24 @@ static void refresh_cb(lv_timer_t * t) {
     }
 
     /* Forecast strip: 5 days, weekday + max temperature + lighter icon (#49). */
-    dim_fc_paint_strip(dim_fc_icon, dim_fc_day, dim_fc_temp, WEATHER_FORECAST_DAYS);
-    if (lbl_outside_temp) {
+    dim_fc_paint_strip(dim_fc_blk, WEATHER_FORECAST_DAYS);
+    if (dim_wxn) {
+        wxn_data_t d;
+        memset(&d, 0, sizeof d);
         if (settings.show_dim_weather && weather_state.connected) {
-            dim_set_outside_temp(lbl_outside_temp, weather_display_temp(), g_wx_box_w);
-            ui_obj_clear_flag(lbl_outside_temp, LV_OBJ_FLAG_HIDDEN);
+            d.valid = 1;
+            d.temp = weather_display_temp();
+            snprintf(d.icon, sizeof d.icon, "%s", weather_state.current_icon);
+            if (!d.icon[0] && weather_state.day_count > 0)
+                snprintf(d.icon, sizeof d.icon, "%s", weather_state.days[0].icon);
+            weather_other_temp_text(d.other, sizeof d.other);
+            if (settings.show_dim_place && settings.weather_location[0])
+                snprintf(d.place, sizeof d.place, "%s", settings.weather_location);
+            lv_obj_clear_flag(wxn_obj(dim_wxn), LV_OBJ_FLAG_HIDDEN);
         } else {
-            ui_obj_add_flag(lbl_outside_temp, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(wxn_obj(dim_wxn), LV_OBJ_FLAG_HIDDEN);
         }
-    }
-    if (lbl_wx_other) {
-        char o[24] = "";
-        if (settings.show_dim_weather) weather_other_temp_text(o, sizeof o);
-        ui_label_set_text(lbl_wx_other, o);
-    }
-    if (wx_icon) {
-        if (settings.show_dim_weather && weather_state.connected) {
-            ui_img_set_src(wx_icon, weather_icon_for_lg(weather_state.current_icon));
-            ui_obj_clear_flag(wx_icon, LV_OBJ_FLAG_HIDDEN);
-            if (lbl_outside) ui_obj_clear_flag(lbl_outside, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            ui_obj_add_flag(wx_icon, LV_OBJ_FLAG_HIDDEN);
-            if (lbl_outside) ui_obj_add_flag(lbl_outside, LV_OBJ_FLAG_HIDDEN);
-        }
+        wxn_set(dim_wxn, &d);
     }
 
     /* Waste: next upcoming pickup — simplified and persistent for symmetry. */
@@ -1284,7 +1237,7 @@ static void refresh_cb(lv_timer_t * t) {
 /* Built once and kept: re-apply the big font (thin/bold setting) on every
  * load; refresh_cb() then re-aligns the clock and the icons. */
 static void apply_big_font(void) {
-    lv_obj_t * big[] = { lbl_clock_colon, lbl_clock_h, lbl_clock_m, lbl_outside_temp };
+    lv_obj_t * big[] = { lbl_clock_colon, lbl_clock_h, lbl_clock_m };
     const lv_font_t * f = dim_big_font();
     for (unsigned i = 0; i < sizeof big / sizeof big[0]; i++)
         if (big[i] && lv_obj_get_style_text_font(big[i], LV_PART_MAIN) != f)
@@ -1368,103 +1321,33 @@ lv_obj_t * screen_dim_grid_create(void) {
      * the left edge and the temp to the right edge. ---- */
     int wbw = 0, wbh = 0;
     lv_obj_t * bx_w = dim_box(DB_WEATHER, &wbw, &wbh);
-    g_wx_box_w = wbw;
 
     /* Outside temp in the same big font as the room temp (readable from
      * across the room), weather icon centred underneath, no caption. The
      * text falls back to "8.4°" / "8°" when the block is too narrow. */
-    lv_obj_t * wcol = lv_obj_create(bx_w);
-    lv_obj_remove_style_all(wcol);
-    lv_obj_set_size(wcol, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(wcol, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(wcol, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    ui_obj_clear_flag(wcol, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    ui_obj_align(wcol, LV_ALIGN_TOP_MID, 0, SY(26));
-
-    lbl_outside_temp = lv_label_create(wcol);
-    ui_obj_set_style_text_color(lbl_outside_temp, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_text_font(lbl_outside_temp, dim_big_font(), 0);
-    lv_label_set_long_mode(lbl_outside_temp, LV_LABEL_LONG_CLIP);
-    lv_obj_set_width(lbl_outside_temp, LV_SIZE_CONTENT);
-    ui_label_set_text(lbl_outside_temp, "--");
-
-    /* Icon with the other temperature ("voelt 3°") small next to it. */
-    lv_obj_t * irow = lv_obj_create(wcol);
-    lv_obj_remove_style_all(irow);
-    lv_obj_set_size(irow, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(irow, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(irow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(irow, SX(6), 0);
-    ui_obj_clear_flag(irow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-    wx_icon = lv_img_create(irow);
-    ui_img_set_src(wx_icon, &icon_wx_cloud_lg);
-    ui_obj_set_style_img_recolor(wx_icon, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_img_recolor_opa(wx_icon, 255, 0);
-
-    lbl_wx_other = lv_label_create(irow);
-    ui_obj_set_style_text_color(lbl_wx_other, lv_color_hex(0xbbbbbb), 0);
-    ui_obj_set_style_text_font(lbl_wx_other, SF(22), 0);
-    ui_label_set_text(lbl_wx_other, "");
-
-    /* A low block (e.g. 3x2) has no room for the 80 px icon under the big
-     * temperature: the box clipped it to its top half (a "half moon" at
-     * night). Scale the icon down to the room that is left; with
-     * SIZE_MODE_REAL the column (and its centring) follows the scaled size. */
-    if (wbh > 0) {
-        lv_obj_update_layout(scr_root);
-        lv_area_t ia, ba;
-        lv_obj_get_coords(wx_icon, &ia);
-        lv_obj_get_coords(bx_w, &ba);
-        int room = (int)ba.y2 - (int)ia.y1 - 4;           /* px left under the temp */
-        int full = lv_obj_get_height(wx_icon);            /* 80 */
-        if (full > 0 && room < full) {
-            if (room < full * 3 / 10) room = full * 3 / 10;  /* never smaller than ~24 px */
-            lv_img_set_size_mode(wx_icon, LV_IMG_SIZE_MODE_REAL);
-            lv_img_set_zoom(wx_icon, (uint16_t)(room * 256 / full));
-        }
-    }
-
-    /* Line the outside temp up with the clock: both use SF(96), so equal
-     * label tops give equal digit tops. Only when the clock's top falls
-     * inside the weather block's height (same row band in the dim editor);
-     * otherwise keep the default offset. */
+    /* The generic "weather now" block (wxblock.c): temperature, icon under it
+     * with the other temperature beside the icon, the place under that when the
+     * block has room. It picks the biggest dim font that fits the block. */
+    int wy = SY(26);
+    /* Line the outside temp up with the clock: both use the same big font, so
+     * equal label tops give equal digit tops. Only when the clock's top falls
+     * inside the weather block's height (same row band in the dim editor). */
     if (g_dim_blocks[DB_CLOCK].visible && lbl_clock_colon) {
         lv_obj_update_layout(scr_root);
         lv_area_t ca, wa;
         lv_obj_get_coords(lbl_clock_colon, &ca);
         lv_obj_get_coords(bx_w, &wa);
         lv_coord_t dy = ca.y1 - wa.y1;
-        if (dy >= 0 && dy + lv_obj_get_height(wcol) <= lv_area_get_height(&wa))
-            ui_obj_align(wcol, LV_ALIGN_TOP_MID, 0, dy);
+        if (dy >= 0 && dy < lv_area_get_height(&wa) / 2) wy = dy;
     }
-
-    lbl_outside = NULL;
-
-    /* The weather place as a third line under the icon (optional:
-     * Instellingen > Weer > Plaats op dimscherm) - only when the block has
-     * room for it under the icon, like the bar names. */
-    lbl_wx_place = lv_label_create(wcol);
-    ui_obj_set_style_text_color(lbl_wx_place, lv_color_hex(0x999999), 0);
-    ui_obj_set_style_text_font(lbl_wx_place, SF(18), 0);
-    lv_obj_set_width(lbl_wx_place, wbw > 16 ? wbw - 16 : SX(200));
-    lv_obj_set_style_text_align(lbl_wx_place, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(lbl_wx_place, LV_LABEL_LONG_DOT);
-    ui_label_set_text(lbl_wx_place, "Place");
-    if (wbh > 0) {
-        lv_obj_update_layout(scr_root);
-        lv_area_t pa, ba;
-        lv_obj_get_coords(lbl_wx_place, &pa);
-        lv_obj_get_coords(bx_w, &ba);
-        if (pa.y2 > ba.y2 - 2) { lv_obj_del(lbl_wx_place); lbl_wx_place = NULL; }   /* no room */
-    }
-    if (lbl_wx_place) {
-        ui_label_set_text(lbl_wx_place, "");
-        ui_obj_add_flag(lbl_wx_place, LV_OBJ_FLAG_HIDDEN);
-    }
+    int wh = wbh > 0 ? wbh - wy : SY(260);
+    if (wh < 24) wh = 24;
+    dim_wxn = wxn_create(bx_w, 0, wy, wbw > 0 ? wbw : SX(300), wh,
+                         WXN_DIM | WXN_ICON_BELOW | WXN_PLACE);
 
     /* Moon phase icon removed per CR11 */
-    dim_moon_img = NULL;
+
+    /* Moon phase icon removed per CR11 */
 
     /* ---- WASTE: bin icon(s) centred top, label centred below ---- */
     int sbw = 0, sbh = 0; lv_obj_t * bx_s = dim_box(DB_WASTE, &sbw, &sbh); (void)sbh;
@@ -1631,8 +1514,7 @@ lv_obj_t * screen_dim_grid_create(void) {
     int fcw = 0, fch = 0; lv_obj_t * bx_c = dim_box(DB_FORECAST, &fcw, &fch);
     int col_w = fcw / WEATHER_FORECAST_DAYS;
     for (int i = 0; i < WEATHER_FORECAST_DAYS; i++)
-        dim_fc_build(bx_c, i * col_w, 0, col_w, fch,
-                     &dim_fc_icon[i], &dim_fc_day[i], &dim_fc_temp[i]);
+        dim_fc_blk[i] = dim_fc_build(bx_c, i * col_w, 0, col_w, fch);
 
     /* ---- STROOM (power) + GAS + ZON: separate single-metric blocks, each a value +
      * mini-bar. Independent so they can be placed/sized on their own. ---- */

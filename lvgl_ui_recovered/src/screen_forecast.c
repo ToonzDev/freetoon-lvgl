@@ -18,6 +18,7 @@
 #include "lvgl/src/extra/libs/gif/gifdec.h"
 #include "lvgl/src/extra/others/snapshot/lv_snapshot.h"
 #include "buienradar_rain.h"
+#include "wxblock.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,12 +29,8 @@
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * lbl_title;
 static lv_obj_t * lbl_body;
-static lv_obj_t * fc_day_lbl[WEATHER_FORECAST_DAYS];
-static lv_obj_t * fc_temp_lbl[WEATHER_FORECAST_DAYS];
-static lv_obj_t * fc_desc_lbl[WEATHER_FORECAST_DAYS];
-static lv_obj_t * fc_icon[WEATHER_FORECAST_DAYS];
-static lv_obj_t * fc_wind_lbl[WEATHER_FORECAST_DAYS];
-static lv_obj_t * fc_wind_arrow[WEATHER_FORECAST_DAYS];
+/* The 5 cards under the radar: one reusable weather block each (wxblock.c). */
+static wxb_t * fc_blk[WEATHER_FORECAST_DAYS];
 static lv_obj_t * radar_img = NULL;
 static int radar_loaded = 0;
 /* Identity of the GIF file we loaded. weather.c swaps in each new radar by
@@ -852,65 +849,29 @@ static void fc_fill(void) {
 
     int show_hourly = settings.forecast_mode != FORECAST_DAILY
                       && wx.hour_count > 0;
-    if (show_hourly) {
-        for (int i = 0; i < wx.hour_count
-                     && i < WEATHER_FORECAST_DAYS; i++) {
+    for (int i = 0; i < WEATHER_FORECAST_DAYS; i++) {
+        if (!fc_blk[i]) continue;
+        wxb_data_t d;
+        memset(&d, 0, sizeof d);
+        d.temp = d.temp2 = WXB_NO_TEMP;
+        d.wind_bft = -1;
+        if (show_hourly && i < wx.hour_count) {
             const weather_hour_t * h = &wx.hours[i];
-            lv_label_set_text(fc_day_lbl[i], h->label);
-            lv_label_set_text_fmt(fc_temp_lbl[i], "%.0f\xc2\xb0",
-                                  weather_hour_display_temp(h));
-            if (fc_icon[i]) {
-                lv_img_set_src(fc_icon[i], weather_icon_for_lg(h->icon));
-                lv_obj_set_style_img_recolor(fc_icon[i],
-                    lv_color_hex(weather_icon_color_for(h->icon)), 0);
-            }
-            if (fc_wind_lbl[i]) {
-                if (h->wind_dir[0])
-                    lv_label_set_text_fmt(fc_wind_lbl[i], "%s %d Bft",
-                                          h->wind_dir, h->wind_bft);
-                else
-                    lv_label_set_text(fc_wind_lbl[i], "");
-            }
-            if (fc_wind_arrow[i]) {
-                int ang = wind_dir_angle(h->wind_dir);
-                if (ang >= 0) {
-                    lv_img_set_angle(fc_wind_arrow[i], ang);
-                    lv_obj_clear_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                } else {
-                    lv_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                }
-            }
-        }
-    } else {
-        for (int i = 0; i < wx.day_count
-                     && i < WEATHER_FORECAST_DAYS; i++) {
-            const weather_day_t * d = &wx.days[i];
-            lv_label_set_text(fc_day_lbl[i], d->day);
-            lv_label_set_text_fmt(fc_temp_lbl[i],
-                                  "%.0f\xc2\xb0 (%.0f\xc2\xb0)",
-                                  d->max_temp, d->min_temp);
-            if (fc_icon[i]) {
-                lv_img_set_src(fc_icon[i], weather_icon_for_lg(d->icon));
-                lv_obj_set_style_img_recolor(fc_icon[i],
-                    lv_color_hex(weather_icon_color_for(d->icon)), 0);
-            }
-            if (fc_wind_lbl[i]) {
-                if (d->wind_dir[0])
-                    lv_label_set_text_fmt(fc_wind_lbl[i], "%s %d Bft",
-                                          d->wind_dir, d->wind_bft);
-                else
-                    lv_label_set_text(fc_wind_lbl[i], "");
-            }
-            if (fc_wind_arrow[i]) {
-                int ang = wind_dir_angle(d->wind_dir);
-                if (ang >= 0) {
-                    lv_img_set_angle(fc_wind_arrow[i], ang);
-                    lv_obj_clear_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                } else {
-                    lv_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-                }
-            }
-        }
+            snprintf(d.label, sizeof d.label, "%s", h->label);
+            d.temp = weather_hour_display_temp(h);
+            snprintf(d.icon, sizeof d.icon, "%s", h->icon);
+            snprintf(d.wind_dir, sizeof d.wind_dir, "%s", h->wind_dir);
+            d.wind_bft = h->wind_bft;
+        } else if (!show_hourly && i < wx.day_count) {
+            const weather_day_t * dd = &wx.days[i];
+            snprintf(d.label, sizeof d.label, "%s", dd->day);
+            d.temp = dd->max_temp;
+            d.temp2 = dd->min_temp;
+            snprintf(d.icon, sizeof d.icon, "%s", dd->icon);
+            snprintf(d.wind_dir, sizeof d.wind_dir, "%s", dd->wind_dir);
+            d.wind_bft = dd->wind_bft;
+        } else continue;
+        wxb_set(fc_blk[i], &d);
     }
 }
 
@@ -948,6 +909,7 @@ lv_obj_t * screen_forecast_create(void) {
         radar_free_all();
         lv_obj_del(scr_root);
         scr_root = NULL;
+        memset(fc_blk, 0, sizeof fc_blk);   /* freed with their parent */
         radar_img = NULL;
         radar_loaded = 0;
         btn_view_radar = NULL;
@@ -1255,66 +1217,12 @@ lv_obj_t * screen_forecast_create(void) {
     int strip_y = (DISP_VER < 600) ? 384 : 476;
     int strip_h = (DISP_VER < 600) ? 86  : 112;
     for (int i = 0; i < WEATHER_FORECAST_DAYS; i++) {
-        lv_obj_t * col = lv_obj_create(scr_root);
-        lv_obj_set_size(col, col_w - 8, strip_h);
-        lv_obj_set_pos(col, 10 + i * col_w, strip_y);
-        lv_obj_set_style_bg_color(col, lv_color_hex(THEME_CARD_BG), 0);
-        lv_obj_set_style_radius(col, 10, 0);
-        lv_obj_set_style_border_width(col, 0, 0);
-        lv_obj_set_style_pad_all(col, 6, 0);
-        lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+        fc_blk[i] = wxb_create(scr_root, 10 + i * col_w, strip_y, col_w - 8, strip_h,
+                               WXB_AUTO, WXB_CARD | WXB_TWOTONE | WXB_LIGHT);
+        lv_obj_t * col = fc_blk[i]->root;
         lv_obj_add_flag(col, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_ext_click_area(col, 4);
-        lv_obj_set_style_bg_color(col, lv_color_hex(settings.home_light_mode ? 0xccdae8 : 0x223348), LV_STATE_PRESSED);
         lv_obj_add_event_cb(col, on_day_card_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-
-        /* Centred big icon */
-        fc_icon[i] = lv_img_create(col);
-        lv_img_set_src(fc_icon[i], &icon_wx_cloud_lg);
-        lv_obj_set_style_img_recolor(fc_icon[i], lv_color_hex(settings.home_light_mode ? 0x64748b : 0xddeeff), 0);
-        lv_obj_set_style_img_recolor_opa(fc_icon[i], 255, 0);
-        if (DISP_VER < 600) {
-            lv_img_set_zoom(fc_icon[i], 120);
-            lv_obj_align(fc_icon[i], LV_ALIGN_CENTER, 0, 5);
-        } else {
-            lv_img_set_zoom(fc_icon[i], 160);
-            lv_obj_align(fc_icon[i], LV_ALIGN_CENTER, 0, 7);
-        }
-
-        /* Wind-direction arrow + Bft at the bottom of each column. */
-        fc_wind_arrow[i] = lv_img_create(col);
-        lv_img_set_src(fc_wind_arrow[i], &icon_wind_arrow);
-        lv_img_set_pivot(fc_wind_arrow[i], 16, 16);
-        lv_obj_align(fc_wind_arrow[i], LV_ALIGN_BOTTOM_LEFT, 0, 0);
-        lv_obj_add_flag(fc_wind_arrow[i], LV_OBJ_FLAG_HIDDEN);
-
-        fc_wind_lbl[i] = lv_label_create(col);
-        lv_obj_set_style_text_color(fc_wind_lbl[i], lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_set_style_text_font(fc_wind_lbl[i], (DISP_VER < 600) ? SF(14) : SF(16), 0);
-        lv_label_set_text(fc_wind_lbl[i], "");
-        /* right of the 32 px arrow, centred on it (was 20 / 26 px from the
-         * left edge: inside the arrow) */
-        {
-            int aw = (int)icon_wind_arrow.header.w, ah = (int)icon_wind_arrow.header.h;
-            int lh = lv_font_get_line_height(lv_obj_get_style_text_font(fc_wind_lbl[i], LV_PART_MAIN));
-            lv_obj_align(fc_wind_lbl[i], LV_ALIGN_BOTTOM_LEFT, aw + ((DISP_VER < 600) ? 4 : 8), -(ah - lh) / 2);
-        }
-
-        /* Day and temperature stacked vertically to avoid horizontal overlap */
-        fc_day_lbl[i] = lv_label_create(col);
-        lv_obj_set_style_text_color(fc_day_lbl[i], lv_color_hex(THEME_TEXT_HI), 0);
-        lv_obj_set_style_text_font(fc_day_lbl[i], (DISP_VER < 600) ? SF(14) : SF(18), 0);
-        lv_label_set_text(fc_day_lbl[i], "--");
-        lv_obj_align(fc_day_lbl[i], LV_ALIGN_TOP_MID, 0, (DISP_VER < 600 ? 1 : 2));
-
-        fc_temp_lbl[i] = lv_label_create(col);
-        lv_obj_set_style_text_color(fc_temp_lbl[i], lv_color_hex(THEME_WARN_ORANGE), 0);
-        lv_obj_set_style_text_font(fc_temp_lbl[i], (DISP_VER < 600) ? SF(14) : SF(18), 0);
-        lv_label_set_text(fc_temp_lbl[i], "");
-        lv_obj_align(fc_temp_lbl[i], LV_ALIGN_TOP_MID, 0, (DISP_VER < 600 ? 17 : 22));
-
-        /* Verbose desc moved to the title body — match the home band. */
-        fc_desc_lbl[i] = NULL;
     }
 
     /* "14 dagen": the 14-day chart (screen_weather14.c), left of the close button */

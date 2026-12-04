@@ -584,9 +584,14 @@ static void mock_state(void) {
     static const char * hic[]  = { "a",  "a",     "a",     "aa",    "aa",    "aa"   };
     static const float  htmp[] = { 22.6f,26,24,19,16,15 };
     weather_state.hour_count = WEATHER_FORECAST_HOURS;
+    char hicbuf[64] = ""; const char * hicv[6] = { 0 };
+    if (getenv("SIM_WX_HOURS")) {                 /* e.g. "b,bb,f,q,aa,c": the hourly icon codes */
+        snprintf(hicbuf, sizeof hicbuf, "%s", getenv("SIM_WX_HOURS"));
+        int k = 0; for (char * t = strtok(hicbuf, ","); t && k < 6; t = strtok(NULL, ",")) hicv[k++] = t;
+    }
     for (int i = 0; i < WEATHER_FORECAST_HOURS; i++) {
         snprintf(weather_state.hours[i].label, 8, "%s", hlbl[i]);
-        snprintf(weather_state.hours[i].icon, 8, "%s", hic[i]);
+        snprintf(weather_state.hours[i].icon, 8, "%s", hicv[i] ? hicv[i] : hic[i]);
         weather_state.hours[i].temperature = htmp[i];
         weather_state.hours[i].wind_bft = 2;
         snprintf(weather_state.hours[i].wind_dir, 6, "ZO");
@@ -607,6 +612,45 @@ static void mock_state(void) {
         weather_state.days[i].wind_bft = 3;
         snprintf(weather_state.days[i].wind_dir, 6, "ZW");
     }
+
+    /* SIM_WX_CASE=<0..9>: one of ten mock weather situations (temperatures from -18 to 35,
+     * every kind of icon, short and long wind directions) to look for clipping. */
+    if (getenv("SIM_WX_CASE")) {
+        static const struct {
+            float cur, feel; const char * ci, * desc; int bft; const char * dir;
+            const char * hi[6]; float ht[6]; const char * di[5]; float mx[5], mn[5];
+        } C[10] = {
+            /* 0 */ { 20.0f, 19.0f, "a",  "Zonnig",        2, "ZO",  {"a","a","b","bb","aa","aa"}, {20,22,21,17,14,12},   {"a","b","c","f","a"}, {20,21,19,17,22},  {10,11,9,8,12} },
+            /* 1 */ { -18.4f,-27.0f,"i",  "Sneeuw",        8, "NNO", {"i","i","w","t","v","i"},    {-18,-17,-15,-18,-19,-20},{"i","w","c","i","a"},{-15,-14,-12,-16,-10},{-22,-21,-20,-24,-19} },
+            /* 2 */ { -5.0f, -9.0f, "c",  "Bewolkt",       3, "ZW",  {"c","c","d","d","n","c"},    {-5,-4,-6,-7,-8,-8},      {"d","c","j","a","i"},{-3,-2,0,1,-1},  {-8,-9,-7,-5,-6} },
+            /* 3 */ { 0.0f,  -4.0f, "f",  "Lichte regen",  4, "W",   {"f","k","m","i","w","t"},    {1,0,0,-1,-1,-2},         {"f","i","w","c","a"},{1,0,1,2,3},     {-2,-3,-1,-2,-4} },
+            /* 4 */ { 9.6f,   7.0f, "h",  "Regen",         7, "ZZW", {"h","l","q","g","s","q"},    {10,10,9,9,8,8},          {"h","q","l","g","c"},{10,11,9,8,9},   {6,7,5,4,5} },
+            /* 5 */ { 35.4f, 38.0f, "a",  "Zonnig en heet",1, "Z",   {"a","a","a","b","bb","aa"},  {35,36,34,30,27,25},       {"a","a","b","a","g"},{35,36,34,33,31}, {22,23,21,20,19} },
+            /* 6 */ { 8.2f,   6.0f, "aa", "Helder",        2, "O",   {"aa","aa","bb","bb","cc","aa"},{8,7,6,6,5,5},          {"a","b","c","aa","a"},{9,10,8,7,9},    {3,4,2,1,3} },
+            /* 7 */ { 3.5f,   1.0f, "d",  "Mist",          1, "NW",  {"d","d","n","n","dd","d"},   {4,3,3,2,2,3},            {"d","n","d","c","a"},{5,4,5,6,7},     {1,0,1,2,2} },
+            /* 8 */ { 27.3f, 29.0f, "g",  "Onweer",        6, "WZW", {"g","s","g","b","c","g"},    {27,26,25,24,23,22},      {"g","s","h","c","a"},{27,25,24,23,26},{18,17,16,15,17} },
+            /* 9 */ { -9.9f,-15.0f, "j",  "Half bewolkt",  5, "ONO", {"j","o","r","j","aa","bb"},  {-10,-11,-12,-13,-14,-15},{"j","o","r","j","i"},{-9,-10,-11,-12,-8},{-14,-15,-16,-17,-13} },
+        };
+        int k = atoi(getenv("SIM_WX_CASE")); if (k < 0 || k > 9) k = 0;
+        weather_state.current_temp = weather_state.feel_temp = C[k].cur;
+        weather_state.feel_temp = C[k].feel;
+        snprintf(weather_state.current_icon, sizeof weather_state.current_icon, "%s", C[k].ci);
+        snprintf(weather_state.current_desc, sizeof weather_state.current_desc, "%s", C[k].desc);
+        for (int i = 0; i < WEATHER_FORECAST_HOURS && i < 6; i++) {
+            snprintf(weather_state.hours[i].icon, 8, "%s", C[k].hi[i]);
+            weather_state.hours[i].temperature = C[k].ht[i];
+            weather_state.hours[i].feel_temp = C[k].ht[i] - 3;
+            weather_state.hours[i].wind_bft = C[k].bft;
+            snprintf(weather_state.hours[i].wind_dir, 6, "%s", C[k].dir);
+        }
+        for (int i = 0; i < WEATHER_FORECAST_DAYS; i++) {
+            snprintf(weather_state.days[i].icon, 8, "%s", C[k].di[i]);
+            weather_state.days[i].max_temp = C[k].mx[i];
+            weather_state.days[i].min_temp = C[k].mn[i];
+            weather_state.days[i].wind_bft = C[k].bft;
+            snprintf(weather_state.days[i].wind_dir, 6, "%s", C[k].dir);
+        }
+    }
     /* SIM_WX14=1: a synthetic 14-day forecast (winter-like) for the
      * "14 dagen" chart; day 0 also has hours so a tap opens the hour view. */
     if (getenv("SIM_WX14")) {
@@ -623,7 +667,10 @@ static void mock_state(void) {
             snprintf(E->date_iso, sizeof E->date_iso, "2026-%02d-%02d", 26 + i > 30 ? 12 : 11, 26 + i > 30 ? i - 4 : 26 + i);
             snprintf(E->icon, sizeof E->icon, "%s", ic[i]);
             snprintf(E->desc, sizeof E->desc, "%s", i == 3 ? "Lichte regen" : "Half bewolkt");
-            E->max_temp = mx[i]; E->min_temp = mn[i]; E->rain_chance = rn[i];
+            /* SIM_WX14 + SIM_WX_CASE: shift the 14 days to the temperature of the case and vary the icons */
+            float off = getenv("SIM_WX_CASE") ? weather_state.current_temp - 1.0f : 0.0f;
+            if (getenv("SIM_WX_CASE")) { static const char * cy[8] = { "a","b","c","f","h","g","i","d" }; snprintf(E->icon, sizeof E->icon, "%s", cy[i % 8]); }
+            E->max_temp = mx[i] + off; E->min_temp = mn[i] + off; E->rain_chance = rn[i];
             E->rain_mm = rn[i] / 25.0f; E->wind_bft = 2 + i % 3; E->wind_deg = 135;
             snprintf(E->wind_dir, sizeof E->wind_dir, "ZO");
             E->cloud = 75; snprintf(E->sunrise, 6, "08:3%d", i % 10); snprintf(E->sunset, 6, "16:2%d", 8 - i % 9);
@@ -633,8 +680,9 @@ static void mock_state(void) {
         for (int h = 0; h < 12; h++) {
             weather_hourly_slot_t * H = &weather_state.days[0].hours[h];
             snprintf(H->label, sizeof H->label, "%02d:00", 12 + h);
-            snprintf(H->icon, sizeof H->icon, "j");
-            H->temperature = 1.0f - h * 0.2f; H->feel_temp = H->temperature - 3; H->wind_bft = 2;
+            { static const char * hy[12] = { "j","a","aa","f","h","g","i","d","c","b","bb","r" };
+              snprintf(H->icon, sizeof H->icon, "%s", getenv("SIM_WX_CASE") ? hy[h] : "j"); }
+            H->temperature = (getenv("SIM_WX_CASE") ? weather_state.current_temp + (h - 5) * 0.8f : 1.0f) - h * 0.2f; H->feel_temp = H->temperature - 3; H->wind_bft = 2;
             snprintf(H->wind_dir, sizeof H->wind_dir, "ZO"); H->wind_deg = 135;
         }
     }
@@ -749,6 +797,8 @@ typedef lv_obj_t * (*create_fn)(void);
 /* "plugin": a marketplace UI plugin (.so) from SIM_PLUGIN, built for the
  * host (e.g. make sim in an integration); its screen_create(). */
 #include <dlfcn.h>
+#include "wxblock.h"
+#include "wxicon.h"
 static lv_obj_t * sim_plugin_create(void) {
     const char * so = getenv("SIM_PLUGIN");
     void * h = so ? dlopen(so, RTLD_NOW | RTLD_GLOBAL) : NULL;
@@ -787,7 +837,77 @@ static lv_obj_t * sim_clockfaces_create(void) {
     return scr;
 }
 
+/* "wxblocks": the reusable weather block (wxblock.c) at several sizes, layouts and styles.
+ * SIM_WXB="<layout>[+flags]@WxH,..." with layout stack|side|row|auto and flags
+ * c=card t=temp first b=big temp d=dim icon n=no wind, e.g. "side+c@150x86,stack+ct@120x140". */
+static lv_obj_t * sim_wxblocks_create(void) {
+    lv_obj_t * scr = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(getenv("SIM_WXB_BG") ? (unsigned)strtoul(getenv("SIM_WXB_BG"), NULL, 16) : 0x0e1626), 0);
+    lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    const char * sz = getenv("SIM_WXB");
+    if (!sz) sz = "stack+c@110x140,stack+ct@130x150,side+c@150x86,side+cb@190x100,row+c@390x40,stack@90x120,auto+c@70x80,side+c@110x60";
+    static const char * lbl[] = { "Nu", "16:00", "19:00", "22:00", "01:00", "04:00" };
+    static const char * ic[]  = { "a", "b", "f", "aa", "q", "g" };
+    static const float  tp[]  = { 23, 26, 24, 19, 16, 15 };
+    static const char * wd[]  = { "ZO", "ZW", "NNW", "O", "ZZO", "W" };
+    int x = 10, y = 10, rowh = 0, n = 0;
+    char buf[512]; snprintf(buf, sizeof buf, "%s", sz);
+    for (char * tok = strtok(buf, ","); tok; tok = strtok(NULL, ","), n++) {
+        char * at = strchr(tok, '@'); if (!at) continue;
+        *at = 0; int w = 0, h = 0;
+        if (sscanf(at + 1, "%dx%d", &w, &h) != 2) continue;
+        char * pl = strchr(tok, '+'); unsigned fl = 0;
+        if (pl) { *pl++ = 0; for (; *pl; pl++) fl |= *pl=='c' ? WXB_CARD : *pl=='t' ? WXB_TEMP_FIRST : *pl=='b' ? WXB_BIG_TEMP : *pl=='d' ? WXB_ICON_DIM : *pl=='n' ? WXB_NO_WIND : 0; }
+        wxb_layout_t l = !strcmp(tok, "stack") ? WXB_STACK : !strcmp(tok, "side") ? WXB_SIDE : !strcmp(tok, "row") ? WXB_ROW : WXB_AUTO;
+        if (x + w > DISP_HOR - 10) { x = 10; y += rowh + 10; rowh = 0; }
+        wxb_t * b = wxb_create(scr, x, y, w, h, l, fl);
+        wxb_data_t d; memset(&d, 0, sizeof d);
+        snprintf(d.label, sizeof d.label, "%s", lbl[n % 6]);
+        d.temp = tp[n % 6]; d.temp2 = WXB_NO_TEMP;
+        snprintf(d.icon, sizeof d.icon, "%s", ic[n % 6]);
+        snprintf(d.wind_dir, sizeof d.wind_dir, "%s", wd[n % 6]);
+        d.wind_bft = 2 + n % 3;
+        wxb_set(b, &d);
+        x += w + 10; if (h > rowh) rowh = h;
+    }
+    return scr;
+}
+
+/* "wxicons": every weather icon kind, on a dark and a light background, at 80, 56 and 40 px. */
+static lv_obj_t * sim_wxicons_create(void) {
+    lv_obj_t * scr = lv_obj_create(NULL);
+    lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(0x0e1626), 0);
+    static const char * L[] = { "a", "aa", "b", "bb", "c", "d", "f", "h", "g", "i" };
+    static const char * N[] = { "sun", "moon", "partly day", "partly night", "cloud", "fog", "light rain", "heavy rain", "thunder", "snow" };
+    int n = 10, cw = DISP_HOR / n;
+    for (int half = 0; half < 2; half++) {
+        int y0 = half ? DISP_VER / 2 : 0;
+        if (half) {
+            lv_obj_t * bg = lv_obj_create(scr);
+            lv_obj_remove_style_all(bg);
+            lv_obj_set_size(bg, DISP_HOR, DISP_VER - y0); lv_obj_set_pos(bg, 0, y0);
+            lv_obj_set_style_bg_color(bg, lv_color_hex(0xffffff), 0); lv_obj_set_style_bg_opa(bg, LV_OPA_COVER, 0);
+        }
+        for (int i = 0; i < n; i++) {
+            int cx = i * cw + cw / 2;
+            wxicon_t * a = wxicon_create(scr); wxicon_set(a, L[i], 80, cx, y0 + 60, DISP_HOR, DISP_VER, half ? WXI_LIGHT : 0);
+            wxicon_t * b = wxicon_create(scr); wxicon_set(b, L[i], 56, cx, y0 + 140, DISP_HOR, DISP_VER, half ? WXI_LIGHT : 0);
+            wxicon_t * c = wxicon_create(scr); wxicon_set(c, L[i], 40, cx, y0 + 196, DISP_HOR, DISP_VER, half ? WXI_LIGHT : 0);
+            wxicon_t * d = wxicon_create(scr); wxicon_set(d, L[i], 40, cx, y0 + 246, DISP_HOR, DISP_VER, half ? (WXI_LIGHT | WXI_SOFT) : WXI_SOFT);
+            lv_obj_t * t = lv_label_create(scr);
+            lv_obj_set_style_text_font(t, &lv_font_montserrat_12, 0);
+            lv_obj_set_style_text_color(t, lv_color_hex(half ? 0x334455 : 0xaabbcc), 0);
+            lv_label_set_text(t, N[i]);
+            lv_obj_set_pos(t, cx - 24, y0 + 268);
+        }
+    }
+    return scr;
+}
+
 static const struct { const char * name; create_fn fn; } SCREENS[] = {
+    { "wxicons",     sim_wxicons_create },
+    { "wxblocks",    sim_wxblocks_create },
     { "home",        screen_home_create },
     { "home_stock",  screen_home_stock_create },
     { "dim",         screen_dim_create },
@@ -1490,6 +1610,8 @@ int main(int argc, char ** argv) {
     create_fn fn = screen_home_create;
     for (int i = 0; i < N_SCREENS; i++)
         if (!strcmp(mode, SCREENS[i].name)) { fn = SCREENS[i].fn; break; }
+    if (!strcmp(mode, "dimgrid")) { settings.dim_custom_enabled = 1; fn = screen_dim_create; }   /* custom dim */
+    if (!strcmp(mode, "dim"))     { settings.dim_custom_enabled = 0; fn = screen_dim_create; }   /* classic dim */
     /* Homey as on the Toon (main.c): with enable_homey + homey_host in the
      * cfg (TOONUI_DATA_DIR) and HOMEY_SIM_KEY, e.g. against a local mock. */
     if (settings.enable_homey && settings.homey_host[0]) {
