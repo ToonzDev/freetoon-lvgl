@@ -44,6 +44,12 @@ void dim_flame_apply(lv_obj_t * img);
 /* Dim screens: font for the big clock + indoor/outdoor temperature — Bold, or
  * thin Regular (same size) when settings.dim_thin_font is set. */
 const lv_font_t * dim_big_font(void);
+/* The small "°C" hanging at the top right of the big room temperature, and the
+ * y offset that puts its top level with the top of the big digits. */
+const lv_font_t * dim_unit_font(void);
+lv_coord_t dim_unit_dy(const lv_font_t * big, const lv_font_t * unit);
+/* Put the unit label at the top right of the number, level with the digits. */
+void dim_unit_place(lv_obj_t * unit, lv_obj_t * num);
 /* Dim screens: outside temperature in the big room-temp font. Picks the
  * longest of "8.4°C" / "8.4°" / "8°" that fits max_w with the label's font. */
 void dim_set_outside_temp(lv_obj_t * lbl, float t, lv_coord_t max_w);

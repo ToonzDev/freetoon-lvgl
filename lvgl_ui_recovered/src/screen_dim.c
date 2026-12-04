@@ -32,6 +32,7 @@ static lv_obj_t * lbl_clock_m = NULL;
 static lv_obj_t * lbl_clock_colon = NULL;   /* pulsing ":" overlay */
 static lv_obj_t * lbl_date;
 static lv_obj_t * lbl_temp;
+static lv_obj_t * lbl_temp_unit;   /* small "°C" next to lbl_temp */
 static lv_obj_t * lbl_setpoint;
 static lv_obj_t * lbl_program;
 static lv_obj_t * lbl_metrics;     /* TVOC / eCO2 / CH-water-pressure row */
@@ -441,20 +442,30 @@ static void refresh_cb(lv_timer_t * t) {
 
     /* Always paint values: if data not yet present, fall back to a
        "wait..." marker instead of leaving the stale "-- C" default. */
-    if (toon_state.indoor_temp > 0)
-        ui_label_set_text_fmt(lbl_temp, "%.1f°C", toon_state.indoor_temp);
+    const int have_temp = toon_state.indoor_temp > 0;
+    if (have_temp)
+        ui_label_set_text_fmt(lbl_temp, "%.1f", toon_state.indoor_temp);
     else
         ui_label_set_text(lbl_temp, "...");
     lv_obj_update_layout(lbl_temp);
     /* the decimal point on the screen's centre line, so the number does not
      * shift sideways when a digit changes */
     ui_obj_align(lbl_temp, LV_ALIGN_CENTER, settings.dim_center_width ? 0 : dim_dot_center_dx(lbl_temp), SY(40));
+    /* the unit hangs small at the top right of the number; it is not part of
+     * the centring, so the dot stays on the clock's colon */
+    if (have_temp) {
+        ui_obj_clear_flag(lbl_temp_unit, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_update_layout(lbl_temp_unit);
+        dim_unit_place(lbl_temp_unit, lbl_temp);
+    } else {
+        ui_obj_add_flag(lbl_temp_unit, LV_OBJ_FLAG_HIDDEN);
+    }
 
     /* Setpoint / program state displayed in small font (CR2) */
     if (lbl_setpoint) {
         const char * prog = program_label();
         if (toon_state.setpoint > 0) {
-            ui_label_set_text_fmt(lbl_setpoint, "%s: %.1f°C", prog, toon_state.setpoint);
+            ui_label_set_text_fmt(lbl_setpoint, "%s: %.1f°", prog, toon_state.setpoint);
         } else {
             ui_label_set_text(lbl_setpoint, prog);
         }
@@ -741,7 +752,7 @@ static void refresh_cb(lv_timer_t * t) {
 }
 
 void dim_set_outside_temp(lv_obj_t * lbl, float t, lv_coord_t max_w) {
-    static const char * const fmts[] = { "%.1f°C", "%.1f°", "%.0f°" };
+    static const char * const fmts[] = { "%.1f°", "%.0f°" };
     const lv_font_t * f = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
     char b[24] = "";
     for (size_t i = 0; i < sizeof fmts / sizeof fmts[0]; i++) {
@@ -814,6 +825,26 @@ const lv_font_t * dim_big_font(void) {
     if (f == &lv_font_montserrat_96_custom) return &lv_font_montserrat_96_thin;
     if (f == &lv_font_montserrat_76_bold)   return &lv_font_montserrat_76_thin;
     return f;
+}
+
+const lv_font_t * dim_unit_font(void) {
+    /* Toon 1 (96 px digits) 56 px, Toon 2 (116 px digits) 72 px: the same
+     * share of the digit height on both. */
+    return DISP_VER < 600 ? &lv_font_montserrat_56_unit : &lv_font_montserrat_72_unit;
+}
+
+lv_coord_t dim_unit_dy(const lv_font_t * big, const lv_font_t * unit) {
+    lv_font_glyph_dsc_t gb, gu;
+    if (!lv_font_get_glyph_dsc(big, &gb, '0', 0) || !lv_font_get_glyph_dsc(unit, &gu, 'C', 0)) return 0;
+    int top_big  = big->line_height  - big->base_line  - (gb.ofs_y + gb.box_h);
+    int top_unit = unit->line_height - unit->base_line - (gu.ofs_y + gu.box_h);
+    return (lv_coord_t)(top_big - top_unit);
+}
+
+void dim_unit_place(lv_obj_t * unit, lv_obj_t * num) {
+    const lv_font_t * f = lv_obj_get_style_text_font(num, LV_PART_MAIN);
+    lv_obj_align_to(unit, num, LV_ALIGN_OUT_RIGHT_TOP, SX(4),
+                    dim_unit_dy(f, lv_obj_get_style_text_font(unit, LV_PART_MAIN)));
 }
 
 /* The dim screen is built once and kept, so a changed font setting is applied
@@ -909,8 +940,13 @@ lv_obj_t * screen_dim_create(void) {
     lbl_temp = lv_label_create(scr_root);
     ui_obj_set_style_text_color(lbl_temp, lv_color_hex(0xffffff), 0);
     ui_obj_set_style_text_font(lbl_temp, dim_big_font(), 0);
-    ui_label_set_text(lbl_temp, "--.-°C");
+    ui_label_set_text(lbl_temp, "--.-");
     ui_obj_align(lbl_temp, LV_ALIGN_CENTER, 0, SY(40));
+
+    lbl_temp_unit = lv_label_create(scr_root);
+    ui_obj_set_style_text_color(lbl_temp_unit, lv_color_hex(0xffffff), 0);
+    ui_obj_set_style_text_font(lbl_temp_unit, dim_unit_font(), 0);
+    ui_label_set_text(lbl_temp_unit, "°C");
 
     lbl_setpoint = lv_label_create(scr_root);
     ui_obj_set_style_text_color(lbl_setpoint, lv_color_hex(0xffffff), 0);
