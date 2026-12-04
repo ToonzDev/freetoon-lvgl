@@ -51,6 +51,7 @@ static lv_obj_t * lbl_ketlog    = NULL;
 static lv_timer_t * refresh_timer = NULL;
 
 static int  g_met_found  = 0;     /* HAE_METER node present in Z-Wave list */
+static int  g_met_scanned = 0;    /* a Z-Wave device list has come in */
 static int  g_query_ticks = 0;
 
 /* probe_happ_pwrusage is provided by meteradapter.c (declared in meteradapter.h) */
@@ -65,6 +66,7 @@ static void scan_met_found(void) {
     if (!zwave_response_ready) return;
     const char * p = strstr(zwave_response_buf, "HAE_METER");
     g_met_found = (p != NULL);
+    g_met_scanned = 1;
     if (g_met_found) {
         char snippet[64] = {0};
         strncpy(snippet, p, sizeof(snippet) - 1);
@@ -84,7 +86,10 @@ static void scan_met_found(void) {
 /* Status text                                                           */
 /* ===================================================================== */
 static void update_meter_labels(void) {
-    int online = meter_state.connected;
+    /* Power readings alone do not prove an adapter: happ_pwrusage keeps
+     * publishing (0 W) after the adapter is removed. Once the Z-Wave list
+     * is in, "Online" needs the HAE_METER node in it as well. */
+    int online = meter_state.connected && (g_met_found || !g_met_scanned);
     uint32_t col = online ? COL_GREEN : (g_met_found ? COL_AMBER : COL_RED);
     lv_obj_set_style_text_color(lbl_met_state, lv_color_hex(col), 0);
 
