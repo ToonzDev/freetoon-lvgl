@@ -117,3 +117,27 @@ Preparation that works on today's stock software, so the switch to ReToon later 
 - 2026-12-04: step plan agreed; started on A (history interface).
 - 2026-12-04: **A for history done.** `hist.h` (hist_read / hist_last / hist_delta / hist_value_at / hist_newest / hist_write / hist_put), with `hist_eneco.c` on hcb_rrd as the only implementation. Every read and write of measured history goes through it (Stats screen, current values, today's use, day baselines, energy prices, Telegram, HomeWizard / solar pushes, history repair). Only the web app's `/api/rrd` proxy still passes requests to hcb_rrd as they are. Writes are now sent in-process in batches instead of one curl process per sample. Commits ecb629d, b1f70d8, d2de36d, cf0e0db.
 - 2026-12-04: test data: .18's history (686,000 values) copied into .16 through getRrdData / setRrdData, a first version of the step B import. .16's own history is saved in `/mnt/data/hcb_rrd.bak-pre-import-18`.
+
+## 7. Step B: our own history store (design, 2026-12-04)
+
+**What it must hold** (what FreeToon reads today; names stay hcb_rrd's so the switch is transparent):
+
+| Series | Kind | Unit stored | Archives |
+|---|---|---|---|
+| elec_quantity_nt / _lt, elec_quantity_nt_produ / _lt_produ, elec_quantity, gas_quantity, elec_solar_quantity | counter (last) | Wh / dm3 | hour × 5 years, day × 10 years |
+| water_quantity | counter (last) | litres | hour × 10 years |
+| elec_flow, elec_produ_flow, elec_solar_flow, gas_flow, water_flow | gauge (average) | W, dm3/h, 0.01 l/min | 5 min × 31 days |
+| thermstat_boilerChPressure, thermstat_boilerTemp, thermstat_boilerRetTemp | gauge (last) | 0.01 bar, 0.01 °C | minute × 30 days; the temperatures also hour × 1 year (average) |
+| plug counters (HomeWizard sockets, Z-Wave plugs) | counter (last) | Wh | hour × 31 days, day × 1 year |
+
+The thermostat minute series that only Eneco's own apps use (setpoint, program state, ...) are left out. FreeToon keeps its own temperature log.
+
+**Format.** One file per series in `/mnt/data/freetoon_hist/`: a small header (format version, scale, and per archive its bin length, bin count, consolidation and newest bin), then one 32-bit whole number per bin (`INT32_MIN` = no data). The value is stored as a whole number in the unit above, so a Toon 1 without an FPU computes nothing in floating point when storing. Bins are aligned to the epoch and labelled with their end time, as hcb_rrd does (its day bins also run from 00:00 UTC). A bin's place in the file is `bin % bins`, a ring as in RRD. Bins skipped after a pause are emptied when the newest bin moves on.
+
+**Writing.** The open bin is consolidated in RAM (last value, or sum and count for an average). Closed bins are written every 10 minutes, as a few bytes in place (`pwrite`) plus the header, never the whole file. A power cut loses at most those 10 minutes; the open bin of a counter is restored by the next reading anyway.
+
+**Size.** About 2.5 MB for everything above, against 5.5-7 MB for hcb_rrd (which stores 8-byte doubles and archives FreeToon doesn't use). That fits the roughly 12.7 MB free on a Toon 1 under ReToon.
+
+**Reading** answers as hcb_rrd does (a sample per bin, end time, NaN for none, including the open bin). When more bins are asked than `max`, groups of bins are combined: the last value for a counter, the average for an average.
+
+**Order:** B1 the store (`hist_store.c`) with host tests; B2 a meter-readings interface (all counters as doubles, whatever the source: meter adapter, HomeWizard, ESPHome P1, HA), then the store fed from it in shadow mode next to hcb_rrd on .16 and .24, compared daily; B3 import from hcb_rrd (as done for .18 → .16); B4 CPU and flash writes measured on the Toon 1; B5 `hist_read` from our own store.
