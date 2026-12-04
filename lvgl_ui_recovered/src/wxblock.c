@@ -487,9 +487,11 @@ void wxn_set(wxn_t * b, const wxn_data_t * d) {
         tx = (b->flags & WXN_RIGHT) ? w - tww : (w - tww) / 2; ty = ytop;
         int mid = tx + tww / 2;                       /* the icon group is centred under the temperature */
         if (dim) {
-            int gw = ip + (capw ? 6 + capw : 0); (void)gw;
-            int gx = mid - ip / 2;                     /* the icon is centred under the temperature, the caption goes to its right */
-            if (capw && gx + ip + 6 + capw > w - 6) gx = w - 6 - (ip + 6 + capw);   /* keep the caption inside the block */
+            int gw = ip + (capw ? 6 + capw : 0);
+            /* classic dim (WXN_RIGHT): the icon centred under the temperature, the
+             * caption to its right; custom dim: icon + caption centred together */
+            int gx = (b->flags & WXN_RIGHT) ? mid - ip / 2 : mid - gw / 2;
+            if (gx + gw > w - 6) gx = w - 6 - gw;      /* keep the caption inside the block */
             if (gx < 0) gx = 0;
             icx = gx + ip / 2; icy = ytop + lhh + 4 + ip / 2;
             cx = gx + ip + 6; cy = icy - ch / 2; cap_beside = 1;
