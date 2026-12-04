@@ -10,6 +10,7 @@
 #include "i18n.h"
 #include "weather.h"
 #include "icons.h"
+#include "wxicon.h"
 #include "settings.h"
 #include "theme.h"
 
@@ -100,11 +101,10 @@ static void show_detail(int i) {
     lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);      /* taps on the card don't close */
 
-    lv_obj_t * ic = lv_img_create(card);
-    lv_img_set_src(ic, weather_icon_for(D->icon));
-    lv_obj_set_style_img_recolor(ic, lv_color_hex(weather_icon_color_for(D->icon)), 0);
-    lv_obj_set_style_img_recolor_opa(ic, 255, 0);
-    lv_obj_align(ic, LV_ALIGN_TOP_RIGHT, SX(-20), SY(16));
+    lv_obj_update_layout(card);
+    wxicon_t * ic = wxicon_create(card);
+    wxicon_set(ic, D->icon, 40, lv_obj_get_width(card) - SX(20) - 20, SY(16) + 20,
+               lv_obj_get_width(card), lv_obj_get_height(card), settings.home_light_mode ? WXI_LIGHT : 0);
 
     lv_obj_t * t = lv_label_create(card);
     lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
@@ -281,13 +281,8 @@ lv_obj_t * screen_weather14_create(void) {
         lv_obj_update_layout(l2);
         lv_obj_set_pos(l2, cx - lv_obj_get_width(l2) / 2, y_day + SY(22));
 
-        lv_obj_t * ic = lv_img_create(scr_root);
-        lv_img_set_src(ic, weather_icon_for(D->icon));
-        lv_obj_set_style_img_recolor(ic, lv_color_hex(weather_icon_color_for(D->icon)), 0);
-        lv_obj_set_style_img_recolor_opa(ic, 255, 0);
-        lv_obj_update_layout(ic);
-        lv_obj_set_pos(ic, cx - lv_obj_get_width(ic) / 2, y_icon);
-        lv_obj_clear_flag(ic, LV_OBJ_FLAG_CLICKABLE);
+        wxicon_t * ic = wxicon_create(scr_root);
+        wxicon_set(ic, D->icon, 40, cx, y_icon + 20, DISP_HOR, DISP_VER, settings.home_light_mode ? WXI_LIGHT : 0);
 
         int ymax = y_top + (int)((tmax - D->max_temp) / (tmax - tmin) * (float)(y_bot - y_top));
         int ymin = y_top + (int)((tmax - D->min_temp) / (tmax - tmin) * (float)(y_bot - y_top));

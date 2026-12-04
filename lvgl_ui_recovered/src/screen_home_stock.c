@@ -12,6 +12,8 @@
  * are Open Sans (fonts_opensans.h).
  */
 #include "screens.h"
+#include "wxblock.h"
+#include "wxicon.h"
 #include "ui_lazy.h"
 #include "i18n.h"
 #include "display.h"
@@ -94,6 +96,7 @@ static const struct { const char * key; const char * nl; const char * en; int li
 
 typedef struct {
     lv_obj_t * card, * title, * val, * sub, * icon, * banner;
+    wxicon_t * wxi;                 /* the weather tile's icon (wxicon.c) */
     lv_obj_t * gauge[N_ESEG];
     int type, idx;
     char key[48];
@@ -158,6 +161,21 @@ static lv_obj_t * mklabel(lv_obj_t * par, const char * txt, const lv_font_t * fo
     lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
     return l;
+}
+
+/* The weather icon of a stock tile (weather, solar): as big as fits in the space between the title and
+ * the value, never touching either. The icon is drawn about 15 % bigger than its box. */
+static void place_wx_icon(slot_t * s, const char * letter) {
+    if (!s->wxi) return;
+    lv_obj_update_layout(s->card);
+    int cw = lv_obj_get_width(s->card), chh = lv_obj_get_height(s->card);
+    int top = s->title ? lv_obj_get_y(s->title) + lv_obj_get_height(s->title) : SY(30);
+    int bot = s->val ? lv_obj_get_y(s->val) : chh - SY(60);
+    int room = bot - top - 4;
+    int sz = room * 100 / 118;
+    if (sz > 56) sz = 56;
+    if (sz < 24) sz = 24;
+    wxicon_set(s->wxi, letter, sz, cw / 2, top + 2 + room / 2, cw, chh, WXI_LIGHT);
 }
 
 /* ---- native-drawn icons -------------------------------------------------- */
@@ -257,6 +275,7 @@ static void on_lights_handle(lv_event_t * e) {
 static void render_slot(slot_t * s) {
     lv_obj_clean(s->card);
     s->title = s->val = s->sub = s->icon = s->banner = NULL;
+    s->wxi = NULL;
     for (int i = 0; i < N_ESEG; i++) s->gauge[i] = NULL;
     int t = s->type;
     if (t == TT_EMPTY) {   /* faint "+" — long-press (or tap) to add a tile */
@@ -322,14 +341,10 @@ static void render_slot(slot_t * s) {
         s->val = mklabel(s->card, "-- Watt", OSL(30), C_TITLE); lv_obj_align(s->val, LV_ALIGN_BOTTOM_MID, 0, SY(-14));
         break; }
     case TT_SOLAR:
-        s->icon = lv_img_create(s->card);
-        lv_img_set_src(s->icon, &icon_wx_sun_lg);
-        lv_obj_set_style_img_recolor(s->icon, lv_color_hex(0xF5A623), 0);
-        lv_obj_set_style_img_recolor_opa(s->icon, LV_OPA_COVER, 0);
-        lv_obj_align(s->icon, LV_ALIGN_CENTER, 0, SY(-26));   /* same as the weather tile */
-        lv_obj_clear_flag(s->icon, LV_OBJ_FLAG_CLICKABLE);
+        s->wxi = wxicon_create(s->card);                       /* the sun, same place and size as on the weather tile */
         s->val = mklabel(s->card, "-- Watt", OSL(30), C_TITLE);
         lv_obj_align(s->val, LV_ALIGN_BOTTOM_MID, 0, SY(-32));
+        place_wx_icon(s, "a");
         s->sub = mklabel(s->card, "", OSR(15), C_SECOND);
         lv_obj_align(s->sub, LV_ALIGN_BOTTOM_MID, 0, SY(-12));
         break;
@@ -351,10 +366,7 @@ static void render_slot(slot_t * s) {
         lv_obj_add_flag(s->banner, LV_OBJ_FLAG_HIDDEN);
         break; }
     case TT_WEATHER:
-        s->icon = lv_img_create(s->card);
-        lv_img_set_src(s->icon, &icon_wx_cloud_lg);
-        lv_obj_align(s->icon, LV_ALIGN_CENTER, 0, SY(-26));
-        lv_obj_clear_flag(s->icon, LV_OBJ_FLAG_CLICKABLE);
+        s->wxi = wxicon_create(s->card);
         s->val = mklabel(s->card, "--°", OSL(30), C_TITLE);   lv_obj_align(s->val, LV_ALIGN_BOTTOM_MID, 0, SY(-34));
         s->sub = mklabel(s->card, "", OSR(15), C_SECOND);     lv_obj_align(s->sub, LV_ALIGN_BOTTOM_MID, 0, SY(-12));
         break;
@@ -525,11 +537,7 @@ static void refresh_slot(slot_t * s) {
         }
         snprintf(b, sizeof b, "%.1f°", weather_display_temp()); comma(b); lv_label_set_text(s->val, b);
         lv_label_set_text(s->sub, weather_state.current_desc[0] ? weather_state.current_desc : tr("Buiten", "Outside"));
-        if (s->icon && weather_state.current_icon[0]) {
-            lv_img_set_src(s->icon, weather_icon_for_lg(weather_state.current_icon));
-            lv_obj_set_style_img_recolor(s->icon, lv_color_hex(weather_icon_color_for(weather_state.current_icon)), 0);
-            lv_obj_set_style_img_recolor_opa(s->icon, LV_OPA_COVER, 0);
-        }
+        place_wx_icon(s, weather_state.current_icon);    /* between the title and the temperature */
         break; }
     case TT_INTEGRATION: {
         const char * k = s->key;

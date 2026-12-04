@@ -37,6 +37,7 @@
 #include "backlight.h"
 #include "boxtalk.h"
 #include "icons.h"
+#include "wxicon.h"
 #include "tile_slots.h"
 #include "tile_ext.h"
 #include "tile_wifiqr.h"
@@ -7594,7 +7595,7 @@ lv_obj_t * screen_settings_create(void) {
               tr("wijzigingen vergrendelen", "lock changes"), open_pin_settings_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LIST, tr("Programma", "Schedule"),
               tr("weekschema thermostaat", "weekly thermostat schedule"), open_program_screen); n++;
-    make_tile(GX(n), GY(n), &icon_wx_sun, NULL, tr("Scherm", "Display"),
+    make_tile(GX(n), GY(n), wxicon_flat_sun(), NULL, tr("Scherm", "Display"),
               tr("scherminstellingen", "display settings"), open_display_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_EYE_CLOSE, tr("Schoonmaken", "Clean"),
               tr("30 s schermvergrendeling", "30 s screen lock"), open_clean_modal); n++;
@@ -7618,7 +7619,7 @@ lv_obj_t * screen_settings_create(void) {
               tr("schema-streefwaarden", "scheme setpoints"), open_presets_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_WIFI, tr("Webtoegang", "Web Access"),
               tr("bediening via browser", "remote via browser"), open_web_modal); n++;
-    make_tile(GX(n), GY(n), &icon_wx_cloud, NULL, tr("Weer", "Weather"),
+    make_tile(GX(n), GY(n), wxicon_flat_cloud(), NULL, tr("Weer", "Weather"),
               tr("weer op dimscherm", "weather on dim"), open_weather_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_WIFI, "WiFi",
               tr("zoeken & verbinden", "scan & connect"), open_wifi); n++;

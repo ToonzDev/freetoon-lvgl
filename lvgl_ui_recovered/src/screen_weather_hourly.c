@@ -8,6 +8,7 @@
 #include "i18n.h"
 #include "weather.h"
 #include "icons.h"
+#include "wxicon.h"
 #include "settings.h"
 #include "theme.h"
 #include <stdio.h>
@@ -176,12 +177,11 @@ static void render_active_day(void) {
         lv_obj_align(lbl_t, LV_ALIGN_LEFT_MID, col_time_x, 0);
 
         /* 2. Weer Icoon */
-        lv_obj_t * img_i = lv_img_create(row);
-        lv_img_set_src(img_i, weather_icon_for(slot->icon));
-        lv_obj_set_style_img_recolor(img_i, lv_color_hex(weather_icon_color_for(slot->icon)), 0);
-        lv_obj_set_style_img_recolor_opa(img_i, 255, 0);
-        lv_img_set_zoom(img_i, (DISP_VER < 600) ? 110 : 130);
-        lv_obj_align(img_i, LV_ALIGN_LEFT_MID, col_icon_x, 0);
+        lv_obj_update_layout(row);
+        wxicon_t * img_i = wxicon_create(row);
+        int hsz = (DISP_VER < 600) ? 28 : 32;
+        wxicon_set(img_i, slot->icon, hsz, col_icon_x + 20, lv_obj_get_height(row) / 2,
+                   lv_obj_get_width(row), lv_obj_get_height(row), settings.home_light_mode ? WXI_LIGHT : 0);
 
         /* 3. Temperatuur */
         lv_obj_t * lbl_temp = lv_label_create(row);
