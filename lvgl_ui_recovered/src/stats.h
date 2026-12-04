@@ -38,6 +38,8 @@ int stats_fetch(const char * logger_name, const char * rra,
  * HTTP response incl. headers. 0 on success. */
 int stats_http_get(const char * path_qs, char * out, size_t outsz);
 int stats_http_get_local(const char * path_qs, char * out, size_t outsz);   /* this Toon, also in client mode */
+/* Either of the above with its socket timeout in seconds (default 4). */
+int stats_http_get_timeout(const char * path_qs, char * out, size_t outsz, int local, int timeout_s);
 
 /* Fetch raw history JSON for an explicit [from_ts, to_ts] time range. */
 int stats_fetch_range(const char * logger_name, const char * rra,

@@ -64,7 +64,7 @@ static int http_get_body(const char * path_qs, char * out, size_t outsz) {
 #else
 /* `local`: always this Toon (127.0.0.1), also in client mode, where the
  * requests otherwise go to the master (its hcb_rrd, hdrv_zwave, ...). */
-static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int local) {
+static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int local, int timeout_s) {
     const char * host = "127.0.0.1";
     char host_buf[64];
     char port_buf[16] = "80";
@@ -111,7 +111,7 @@ static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int 
         for (rp = res; rp != NULL; rp = rp->ai_next) {
             s = socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
             if (s < 0) continue;
-            struct timeval tv = { .tv_sec = 4, .tv_usec = 0 };
+            struct timeval tv = { .tv_sec = timeout_s > 0 ? timeout_s : 4, .tv_usec = 0 };
             setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
             setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
             if (connect(s, rp->ai_addr, rp->ai_addrlen) == 0) break;
@@ -140,7 +140,7 @@ static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int 
     return 0;
 }
 static int http_get_body(const char * path_qs, char * out, size_t outsz) {
-    return http_get_body_at(path_qs, out, outsz, 0);
+    return http_get_body_at(path_qs, out, outsz, 0, 4);
 }
 #endif
 
@@ -236,6 +236,20 @@ int stats_http_get_local(const char * path_qs, char * out, size_t outsz) {
 #ifdef WASM_BUILD
     return http_get_body(path_qs, out, outsz);
 #else
-    return http_get_body_at(path_qs, out, outsz, 1);
+    return http_get_body_at(path_qs, out, outsz, 1, 4);
+#endif
+}
+
+/* As stats_http_get / stats_http_get_local, with the socket timeout in
+ * seconds (per connect, send and receive). For callers on a poll thread that
+ * must not stall long (hist.h HIST_QUICK). */
+int stats_http_get_timeout(const char * path_qs, char * out, size_t outsz, int local, int timeout_s) {
+    if (!out || outsz < 2) return -1;
+    out[0] = 0;
+#ifdef WASM_BUILD
+    (void)local; (void)timeout_s;
+    return http_get_body(path_qs, out, outsz);
+#else
+    return http_get_body_at(path_qs, out, outsz, local, timeout_s);
 #endif
 }

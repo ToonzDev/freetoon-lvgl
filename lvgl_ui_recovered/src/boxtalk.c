@@ -21,6 +21,8 @@
 #include "http.h"
 #include "canonical_state.h"
 #include "stats.h"
+#include "hist.h"
+#include <math.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1646,25 +1648,13 @@ static int http_get_thermstat_full(const char* path_with_query, char* out_body, 
 #define RRD_NO_LOGGER (-2)
 #define RRD_MAX_AGE   (15 * 60)
 static int rrd_last_value(const char* logger, float* out) {
-    char path[192], body[256];
-    snprintf(path, sizeof(path),
-             "/hcb_rrd?action=getRrdData&loggerName=%s&rra=30days&samples=1", logger);
-    if (http_get_local(path, body, sizeof(body)) != 0) return -1;
-    if (strstr(body, "unknown logger")) return RRD_NO_LOGGER;
-    if (strstr(body, "\"error\"")) return -1;
-    const char* k1 = strchr(body, '"');
-    const char* k2 = k1 ? strchr(k1 + 1, '"') : NULL;
-    const char* col = k2 ? strchr(k2 + 1, ':') : NULL;
-    if (!col) return -1;
-    long ts = strtol(k1 + 1, NULL, 10);
+    double v;
+    long ts;
+    int rc = hist_last(logger, "30days", &v, &ts, HIST_LOCAL | HIST_QUICK);   /* hist.h */
+    if (rc == HIST_ENOSERIES) return RRD_NO_LOGGER;
+    if (rc != 0 || isnan(v)) return -1;
     if (ts > 0 && (long)time(NULL) - ts > RRD_MAX_AGE) return -1;
-    col++;
-    while (*col == ' ' || *col == '\t' || *col == '"') col++;
-    if (!strncmp(col, "NaN", 3) || !strncmp(col, "nan", 3) || !strncmp(col, "null", 4)) return -1;
-    char* end = NULL;
-    float v = strtof(col, &end);
-    if (end == col) return -1;
-    *out = v;
+    *out = (float)v;
     return 0;
 }
 
@@ -1814,30 +1804,11 @@ static void* http_poll_thread(void* arg) {
         if (!g_press_live_at && !g_press_expired &&
             (++press_poll_cnt >= 5 || toon_state.water_pressure <= 0.05f)) {
             press_poll_cnt = 0;
-            char rrd_buf[256];
-            int rrc = http_fetch_to("http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=thermstat_boilerChPressure&rra=30days&samples=1",
-                                    rrd_buf, sizeof rrd_buf, 2);
-            if (rrc != 0) {
-                rrc = http_fetch_to("http://127.0.0.1/hcb_rrd?action=getRrdData&loggerName=thermstat_boilerChPressure&rra=30days&samples=1",
-                                    rrd_buf, sizeof rrd_buf, 2);
-            }
-            if (rrc == 0 && !strstr(rrd_buf, "\"error\"")) {
-                const char * col = NULL;
-                const char * k1 = strchr(rrd_buf, '"');
-                if (k1) {
-                    const char * k2 = strchr(k1 + 1, '"');
-                    if (k2) col = strchr(k2 + 1, ':');
-                }
-                if (!col) col = strchr(rrd_buf, ':');
-                if (col) {
-                    col++;
-                    while (*col == ' ' || *col == '\t') col++;
-                    if (strncmp(col, "NaN", 3) != 0 && strncmp(col, "nan", 3) != 0 && strncmp(col, "null", 4) != 0) {
-                        float bp = (float)atof(col);
-                        if (bp > 0.05f && set_water_pressure_raw(bp)) {   /* a seed, not live */
-                            if (!g_press_seed_at) g_press_seed_at = time(NULL);
-                        }
-                    }
+            double bpd;
+            if (hist_last("thermstat_boilerChPressure", "30days", &bpd, NULL, HIST_LOCAL | HIST_QUICK) == 0 && !isnan(bpd)) {
+                float bp = (float)bpd;
+                if (bp > 0.05f && set_water_pressure_raw(bp)) {   /* a seed, not live */
+                    if (!g_press_seed_at) g_press_seed_at = time(NULL);
                 }
             }
         }

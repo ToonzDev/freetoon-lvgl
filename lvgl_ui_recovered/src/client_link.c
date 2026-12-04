@@ -13,6 +13,8 @@
  * character set before being interpolated into the curl command line.
  */
 #include "client_link.h"
+#include "hist.h"
+#include <math.h>
 #include "i18n.h"
 #include "shell_util.h"
 #include "settings.h"
@@ -646,57 +648,6 @@ static int parse_json_float(const char * j, const char * key, float * out) {
     return 1;
 }
 
-static int parse_rrd_val(const char * body, float * out) {
-    if (!body) return 0;
-    /* Skip key in quotes if present to avoid colons inside timestamps */
-    const char * col = NULL;
-    const char * k1 = strchr(body, '"');
-    if (k1) {
-        const char * k2 = strchr(k1 + 1, '"');
-        if (k2) col = strchr(k2 + 1, ':');
-    }
-    if (!col) col = strchr(body, ':');
-    if (!col) return 0;
-    col++;
-    while (*col == ' ' || *col == '\t') col++;
-    if (strncmp(col, "NaN", 3) == 0 || strncmp(col, "nan", 3) == 0 || strncmp(col, "null", 4) == 0) return 0;
-    *out = (float)atof(col);
-    return 1;
-}
-
-static int parse_rrd_delta(const char * body, float * out_delta, float * out_latest) {
-    if (!body || !out_delta) return 0;
-    const char * p = strchr(body, '{');
-    if (!p) p = body;
-    float first = -1.0f, last = -1.0f;
-    while (*p) {
-        const char * k1 = strchr(p, '"');
-        if (!k1) break;
-        const char * k2 = strchr(k1 + 1, '"');
-        if (!k2) break;
-        const char * col = strchr(k2 + 1, ':');
-        if (!col) break;
-        const char * v = col + 1;
-        while (*v == ' ' || *v == '\t') v++;
-        if (strncmp(v, "null", 4) != 0 && strncmp(v, "NaN", 3) != 0 && strncmp(v, "nan", 3) != 0) {
-            char * endp = NULL;
-            float val = strtof(v, &endp);
-            if (endp != v && val >= 0.0f) {
-                if (first < 0.0f) first = val;
-                last = val;
-            }
-            p = (endp && endp > v) ? endp : v + 1;
-        } else {
-            p = v + 4;
-        }
-    }
-    if (first >= 0.0f && last >= first) {
-        *out_delta = (last - first) / 1000.0f;
-        if (out_latest) *out_latest = last / 1000.0f;
-        return 1;
-    }
-    return 0;
-}
 
 static time_t s_client_burner_last_on = 0;
 static void client_update_burner(int bi) {
@@ -845,10 +796,10 @@ static void poll_stock_master(void) {
                 }
             } else {
                 /* Fallback to hcb_rrd elec_flow */
-                get_stock_url(url, sizeof url, "hcb_rrd?action=getRrdData&loggerName=elec_flow&rra=5min&samples=1");
-                if (http_fetch_to(url, buf, sizeof buf, 2) == 0) {
-                    float pw = 0.0f;
-                    if (parse_rrd_val(buf, &pw)) {
+                double pwd;
+                if (hist_last("elec_flow", "5min", &pwd, NULL, HIST_QUICK) == 0 && !isnan(pwd)) {
+                    {
+                        float pw = (float)pwd;
                         meter_state.power_w = pw;
                         meter_state.connected = 1;
                         hw_state.power_w = pw;
@@ -868,37 +819,23 @@ static void poll_stock_master(void) {
             localtime_r(&now_ts, &ltm);
             ltm.tm_hour = 0; ltm.tm_min = 0; ltm.tm_sec = 0;
             time_t midnight = mktime(&ltm);
-            get_stock_url(url, sizeof url,
-                     "hcb_rrd?action=getRrdData&loggerName=gas_quantity&rra=5yrhours&from=%ld&to=%ld&readableTime=1&nullForNaN=1&samples=24",
-                     (long)midnight, (long)now_ts);
-            if (http_fetch_to(url, buf, sizeof buf, 2) == 0) {
-                float d = 0.0f, tot = 0.0f;
-                if (parse_rrd_delta(buf, &d, &tot)) {
-                    meter_state.gas_today_m3 = d;
-                    meter_state.gas_m3 = tot;
-                    hw_state.gas_m3 = tot;
-                    hw_state.gas_hour_m3 = d;
-                    hw_state.connected_p1 = 1;
-                }
+            /* the master's hourly counters (hist.h): dm3 -> m3, Wh -> kWh */
+            double d, tot;
+            if (hist_delta("gas_quantity", "5yrhours", (long)midnight, (long)now_ts, &d, &tot, HIST_QUICK) > 0) {
+                meter_state.gas_today_m3 = (float)(d / 1000.0);
+                meter_state.gas_m3 = (float)(tot / 1000.0);
+                hw_state.gas_m3 = (float)(tot / 1000.0);
+                hw_state.gas_hour_m3 = (float)(d / 1000.0);
+                hw_state.connected_p1 = 1;
             }
 
-            /* Electricity day total from hcb_rrd */
+            /* Electricity day total */
             float e_tot = 0.0f;
             int have_e = 0;
-            get_stock_url(url, sizeof url,
-                     "hcb_rrd?action=getRrdData&loggerName=elec_quantity_nt&rra=5yrhours&from=%ld&to=%ld&readableTime=1&nullForNaN=1&samples=24",
-                     (long)midnight, (long)now_ts);
-            if (http_fetch_to(url, buf, sizeof buf, 2) == 0) {
-                float d = 0.0f;
-                if (parse_rrd_delta(buf, &d, NULL)) { e_tot += d; have_e = 1; }
-            }
-            get_stock_url(url, sizeof url,
-                     "hcb_rrd?action=getRrdData&loggerName=elec_quantity_lt&rra=5yrhours&from=%ld&to=%ld&readableTime=1&nullForNaN=1&samples=24",
-                     (long)midnight, (long)now_ts);
-            if (http_fetch_to(url, buf, sizeof buf, 2) == 0) {
-                float d = 0.0f;
-                if (parse_rrd_delta(buf, &d, NULL)) { e_tot += d; have_e = 1; }
-            }
+            if (hist_delta("elec_quantity_nt", "5yrhours", (long)midnight, (long)now_ts, &d, NULL, HIST_QUICK) > 0)
+                { e_tot += (float)(d / 1000.0); have_e = 1; }
+            if (hist_delta("elec_quantity_lt", "5yrhours", (long)midnight, (long)now_ts, &d, NULL, HIST_QUICK) > 0)
+                { e_tot += (float)(d / 1000.0); have_e = 1; }
             if (have_e) meter_state.elec_today_kwh = e_tot;
 
             /* Water pressure from hcb_rrd */
@@ -914,17 +851,11 @@ static void poll_stock_master(void) {
             };
             static int press_idx = 0;
             int n_press = (int)(sizeof(press_sources) / sizeof(press_sources[0]));
-            get_stock_url(url, sizeof url, "hcb_rrd?action=getRrdData&loggerName=%s&rra=%s&samples=1",
-                     press_sources[press_idx].name, press_sources[press_idx].rra);
-            int prc = http_fetch_to(url, buf, sizeof buf, 2);
-            if (prc != 0) {
-                get_stock_url(url, sizeof url, "hcb_rrd?action=getRrdData&loggerName=%s&rra=%s&samples=1",
-                         press_sources[press_idx].name, press_sources[press_idx].rra);
-                prc = http_fetch_to(url, buf, sizeof buf, 2);
-            }
-            if (prc == 0) {
-                float bp = 0.0f;
-                if (parse_rrd_val(buf, &bp) && bp > 0.05f) {
+            double bpd;
+            int prc = hist_last(press_sources[press_idx].name, press_sources[press_idx].rra, &bpd, NULL, HIST_QUICK);
+            if (prc == 0 || prc == HIST_ENOSERIES) {
+                float bp = (float)bpd;
+                if (prc == 0 && !isnan(bpd) && bp > 0.05f) {
                     client_set_water_pressure(bp);
                 } else {
                     press_idx = (press_idx + 1) % n_press;
@@ -942,11 +873,11 @@ static void poll_stock_master(void) {
             };
             static int flow_idx = 0;
             int n_flow = (int)(sizeof(flow_sources) / sizeof(flow_sources[0]));
-            get_stock_url(url, sizeof url, "hcb_rrd?action=getRrdData&loggerName=%s&rra=%s&samples=1",
-                     flow_sources[flow_idx].name, flow_sources[flow_idx].rra);
-            if (http_fetch_to(url, buf, sizeof buf, 2) == 0) {
-                float tf = 0.0f;
-                if (parse_rrd_val(buf, &tf) && tf > 0.0f) {
+            double tfd;
+            int frc = hist_last(flow_sources[flow_idx].name, flow_sources[flow_idx].rra, &tfd, NULL, HIST_QUICK);
+            if (frc == 0 || frc == HIST_ENOSERIES) {
+                float tf = (float)tfd;
+                if (frc == 0 && !isnan(tfd) && tf > 0.0f) {
                     toon_state.boiler_out_temp = (tf > 150.0f) ? tf / 100.0f : tf;
                 } else {
                     flow_idx = (flow_idx + 1) % n_flow;
@@ -963,11 +894,11 @@ static void poll_stock_master(void) {
             };
             static int ret_idx = 0;
             int n_ret = (int)(sizeof(ret_sources) / sizeof(ret_sources[0]));
-            get_stock_url(url, sizeof url, "hcb_rrd?action=getRrdData&loggerName=%s&rra=%s&samples=1",
-                     ret_sources[ret_idx].name, ret_sources[ret_idx].rra);
-            if (http_fetch_to(url, buf, sizeof buf, 2) == 0) {
-                float tr = 0.0f;
-                if (parse_rrd_val(buf, &tr) && tr > 0.0f) {
+            double trd;
+            int rrc2 = hist_last(ret_sources[ret_idx].name, ret_sources[ret_idx].rra, &trd, NULL, HIST_QUICK);
+            if (rrc2 == 0 || rrc2 == HIST_ENOSERIES) {
+                float tr = (float)trd;
+                if (rrc2 == 0 && !isnan(trd) && tr > 0.0f) {
                     toon_state.boiler_in_temp = (tr > 150.0f) ? tr / 100.0f : tr;
                 } else {
                     ret_idx = (ret_idx + 1) % n_ret;

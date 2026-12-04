@@ -84,7 +84,8 @@ int hist_read(const char * series, const char * res, long from, long to,
     size_t bsz = (size_t)max * 40 + 4096;
     char * body = malloc(bsz);
     if (!body) return HIST_EUNREACH;
-    int rc = (flags & HIST_LOCAL) ? stats_http_get_local(qs, body, bsz) : stats_http_get(qs, body, bsz);
+    int rc = stats_http_get_timeout(qs, body, bsz, (flags & HIST_LOCAL) != 0,
+                                    (flags & HIST_QUICK) ? 2 : 4);
     if (rc != 0 || !body[0]) { free(body); return HIST_EUNREACH; }
     int n = hist_parse(body, out, max);
     free(body);

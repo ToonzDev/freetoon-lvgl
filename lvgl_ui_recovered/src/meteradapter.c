@@ -7,6 +7,7 @@
  * notifies dry up (meter unplugged / not included in the Z-Wave network).
  */
 #include "meteradapter.h"
+#include "hist.h"
 #include "settings.h"
 #include "canonical_state.h"
 #include "http.h"
@@ -249,45 +250,6 @@ float meteradapter_power_w(void) {
     return meter_state.power_w;
 }
 
-static int parse_rrd_delta(const char * body, float * out_delta, float * out_latest) {
-    if (!body || !out_delta) return 0;
-    const char * p = strchr(body, '{');
-    if (!p) p = body;
-    /* Sum the positive steps instead of last - first: when the meter is
-     * replaced mid-day the counter drops to near 0 and last < first, which
-     * used to discard the whole day. A drop is skipped; usage after it is
-     * still counted. */
-    float first = -1.0f, last = -1.0f, sum = 0.0f;
-    while (*p) {
-        const char * k1 = strchr(p, '"');
-        if (!k1) break;
-        const char * k2 = strchr(k1 + 1, '"');
-        if (!k2) break;
-        const char * col = strchr(k2 + 1, ':');
-        if (!col) break;
-        const char * v = col + 1;
-        while (*v == ' ' || *v == '\t') v++;
-        if (strncmp(v, "null", 4) != 0 && strncmp(v, "NaN", 3) != 0 && strncmp(v, "nan", 3) != 0) {
-            char * endp = NULL;
-            float val = strtof(v, &endp);
-            if (endp != v && val >= 0.0f) {
-                if (first < 0.0f) first = val;
-                else if (val > last) sum += val - last;
-                last = val;
-            }
-            p = (endp && endp > v) ? endp : v + 1;
-        } else {
-            p = v + 4;
-        }
-    }
-    if (first >= 0.0f) {
-        *out_delta = sum / 1000.0f;
-        if (out_latest) *out_latest = last / 1000.0f;
-        return 1;
-    }
-    return 0;
-}
-
 static void *watchdog_thread(void *arg) {
     (void)arg;
     int rrd_tick = 11; /* trigger RRD gas query on first loop after 5s */
@@ -317,45 +279,24 @@ static void *watchdog_thread(void *arg) {
                 localtime_r(&now, &ltm);
                 ltm.tm_hour = 0; ltm.tm_min = 0; ltm.tm_sec = 0;
                 time_t midnight = mktime(&ltm);
-                char rrd_url[256];
-                snprintf(rrd_url, sizeof rrd_url,
-                         "http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=gas_quantity&rra=5yrhours&from=%ld&to=%ld&readableTime=1&nullForNaN=1&samples=24",
-                         (long)midnight, (long)now);
-                char rrd_buf[2048];
-                if (http_fetch_to(rrd_url, rrd_buf, sizeof rrd_buf, 2) == 0) {
-                    float d = 0.0f, tot = 0.0f;
-                    if (parse_rrd_delta(rrd_buf, &d, &tot)) {
-                        meter_state.gas_today_m3 = d;
-                        meter_state.gas_m3 = tot;
-                    }
+                /* today's use from the hourly counters (hist.h): dm3 -> m3, Wh -> kWh */
+                double d, tot;
+                if (hist_delta("gas_quantity", "5yrhours", (long)midnight, (long)now, &d, &tot,
+                               HIST_LOCAL | HIST_QUICK) > 0) {
+                    meter_state.gas_today_m3 = (float)(d / 1000.0);
+                    meter_state.gas_m3 = (float)(tot / 1000.0);
                 }
 
-                /* Query RRD elec_quantity hourly archive to compute today's electricity import */
+                /* electricity import today: normal + low tariff, else the single counter */
                 float e_tot = 0.0f;
                 int have_e = 0;
-                snprintf(rrd_url, sizeof rrd_url,
-                         "http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=elec_quantity_nt&rra=5yrhours&from=%ld&to=%ld&readableTime=1&nullForNaN=1&samples=24",
-                         (long)midnight, (long)now);
-                if (http_fetch_to(rrd_url, rrd_buf, sizeof rrd_buf, 2) == 0) {
-                    float d = 0.0f;
-                    if (parse_rrd_delta(rrd_buf, &d, NULL)) { e_tot += d; have_e = 1; }
-                }
-                snprintf(rrd_url, sizeof rrd_url,
-                         "http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=elec_quantity_lt&rra=5yrhours&from=%ld&to=%ld&readableTime=1&nullForNaN=1&samples=24",
-                         (long)midnight, (long)now);
-                if (http_fetch_to(rrd_url, rrd_buf, sizeof rrd_buf, 2) == 0) {
-                    float d = 0.0f;
-                    if (parse_rrd_delta(rrd_buf, &d, NULL)) { e_tot += d; have_e = 1; }
-                }
-                if (!have_e) {
-                    snprintf(rrd_url, sizeof rrd_url,
-                             "http://127.0.0.1:10080/hcb_rrd?action=getRrdData&loggerName=elec_quantity&rra=5yrhours&from=%ld&to=%ld&readableTime=1&nullForNaN=1&samples=24",
-                             (long)midnight, (long)now);
-                    if (http_fetch_to(rrd_url, rrd_buf, sizeof rrd_buf, 2) == 0) {
-                        float d = 0.0f;
-                        if (parse_rrd_delta(rrd_buf, &d, NULL)) { e_tot = d; have_e = 1; }
-                    }
-                }
+                if (hist_delta("elec_quantity_nt", "5yrhours", (long)midnight, (long)now, &d, NULL,
+                               HIST_LOCAL | HIST_QUICK) > 0) { e_tot += (float)(d / 1000.0); have_e = 1; }
+                if (hist_delta("elec_quantity_lt", "5yrhours", (long)midnight, (long)now, &d, NULL,
+                               HIST_LOCAL | HIST_QUICK) > 0) { e_tot += (float)(d / 1000.0); have_e = 1; }
+                if (!have_e &&
+                    hist_delta("elec_quantity", "5yrhours", (long)midnight, (long)now, &d, NULL,
+                               HIST_LOCAL | HIST_QUICK) > 0) { e_tot = (float)(d / 1000.0); have_e = 1; }
                 if (have_e) meter_state.elec_today_kwh = e_tot;
             }
         }

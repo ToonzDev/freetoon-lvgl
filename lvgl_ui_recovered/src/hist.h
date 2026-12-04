@@ -25,6 +25,9 @@ typedef struct {
 } hist_pt_t;
 
 #define HIST_LOCAL 0x01   /* this Toon, also in client mode */
+#define HIST_QUICK 0x02   /* short timeouts (2 s instead of 4): for poll threads that
+                             must not stall long, e.g. the BoxTalk poll thread
+                             that also drives the flame icon */
 
 /* Samples of `series` at resolution `res`, oldest first, into out[0..max-1].
  * from/to (unix time) limit the period; 0/0 = the whole archive, which the
@@ -41,6 +44,13 @@ int hist_read(const char * series, const char * res, long from, long to,
 /* The newest sample of `series`. Returns 0 and fills *v (NaN = no data) and,
  * if ts is given, *ts; a negative HIST_E* code as hist_read. */
 int hist_last(const char * series, const char * res, double * v, long * ts, int flags);
+
+/* Usage of a meter counter over [from, to]: the sum of its rises (a drop,
+ * e.g. a replaced meter, is skipped), in the counter's own unit (Wh, dm3).
+ * *latest gets the newest reading. Returns the number of readings used
+ * (0 = none in the period, *delta / *latest untouched) or a HIST_E* code. */
+int hist_delta(const char * series, const char * res, long from, long to,
+               double * delta, double * latest, int flags);
 
 /* Parse a store answer (hcb_rrd getRrdData JSON, with or without HTTP
  * headers) into out[]. Exposed for hist_eneco.c and its test. Returns the
