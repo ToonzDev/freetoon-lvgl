@@ -115,3 +115,5 @@ Preparation that works on today's stock software, so the switch to ReToon later 
 
 ### Progress
 - 2026-12-04: step plan agreed; started on A (history interface).
+- 2026-12-04: **A for history done.** `hist.h` (hist_read / hist_last / hist_delta / hist_value_at / hist_newest / hist_write / hist_put), with `hist_eneco.c` on hcb_rrd as the only implementation. Every read and write of measured history goes through it (Stats screen, current values, today's use, day baselines, energy prices, Telegram, HomeWizard / solar pushes, history repair). Only the web app's `/api/rrd` proxy still passes requests to hcb_rrd as they are. Writes are now sent in-process in batches instead of one curl process per sample. Commits ecb629d, b1f70d8, d2de36d, cf0e0db.
+- 2026-12-04: test data: .18's history (686,000 values) copied into .16 through getRrdData / setRrdData, a first version of the step B import. .16's own history is saved in `/mnt/data/hcb_rrd.bak-pre-import-18`.
