@@ -79,6 +79,7 @@ static lv_obj_t * lbl_t_clock_h = NULL;
 static lv_obj_t * lbl_t_clock_colon = NULL;   /* pulsing ":" overlay */
 static lv_obj_t * lbl_t_clock_m = NULL;
 static lv_obj_t * lbl_t_temp;
+static lv_obj_t * lbl_t_temp_unit;   /* small "°C" at the top right of lbl_t_temp */
 static int th_is_compact = 0;
 static int th_tile_h = 0;      /* thermostat tile height (px) */
 static int th_icons_below = 0; /* status icons under the digits, not level with their top */
@@ -455,6 +456,42 @@ static lv_coord_t th_dot_center_w(const char * t, const lv_font_t * f) {
     return s.x + 2 * (dx < 0 ? -dx : dx);
 }
 
+/* The small "°C" next to the room temperature: the font whose C is about 0.68
+ * of the height of the digits of `f`. */
+static const lv_font_t * th_unit_font(const lv_font_t * f);
+static int th_digit_h(const lv_font_t * f);
+static const lv_font_t * th_unit_font(const lv_font_t * f) {
+    static const lv_font_t * const cand[] = {
+        &lv_font_montserrat_72_unit, &lv_font_montserrat_56_unit, &lv_font_montserrat_48, &lv_font_montserrat_36,
+        &lv_font_montserrat_28, &lv_font_montserrat_24, &lv_font_montserrat_22, &lv_font_montserrat_20,
+        &lv_font_montserrat_18, &lv_font_montserrat_14, &lv_font_montserrat_12,
+    };
+    const int target = th_digit_h(f) * 68 / 100;
+    const lv_font_t * best = cand[0];
+    int best_d = 1 << 20;
+    for (unsigned i = 0; i < sizeof cand / sizeof cand[0]; i++) {
+        lv_font_glyph_dsc_t g;
+        if (!lv_font_get_glyph_dsc(cand[i], &g, 'C', 0)) continue;
+        int d = g.box_h > target ? g.box_h - target : target - g.box_h;
+        if (d < best_d) { best_d = d; best = cand[i]; }
+    }
+    return best;
+}
+
+/* Width the room temperature needs: "28.8" with its '.' in the middle and the
+ * small unit hanging at the right, so twice the wider half. */
+static lv_coord_t th_temp_fit_w(const lv_font_t * f) {
+    const char * t = "28.8";
+    lv_point_t s_all, s_pre, s_dot, s_unit;
+    lv_txt_get_size(&s_all, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_pre, "28", f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_dot, ".", f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_unit, "°C", th_unit_font(f), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_coord_t left = s_pre.x + s_dot.x / 2;
+    lv_coord_t right = s_all.x - left + 4 + s_unit.x;
+    return 2 * (left > right ? left : right);
+}
+
 /* Room temperature font of the thermostat tile: the largest Montserrat
  * Regular readout size whose "28.8°C" (dot in the middle) fits the width and
  * whose digits fit the height `avail_h`. Never smaller than `min_f`.
@@ -477,7 +514,7 @@ static const lv_font_t * th_fit_temp_font(int avail_w, int avail_h, const lv_fon
     for (unsigned i = 0; i < sizeof cand / sizeof cand[0]; i++) {
         const lv_font_t * f = cand[i];
         if (th_digit_h(f) <= th_digit_h(min_f)) break;
-        if (th_digit_h(f) <= avail_h && th_dot_center_w("28.8°C", f) <= avail_w) return f;
+        if (th_digit_h(f) <= avail_h && th_temp_fit_w(f) <= avail_w) return f;
     }
     return min_f;
 }
@@ -2906,12 +2943,27 @@ static void refresh_cb(lv_timer_t * t) {
     /* also the "--.-°C" placeholder: th_temp_dy (font grown or digits moved
      * up in a low tile) applies to it too, else it sits on the preset row */
     {
-        if (toon_state.indoor_temp > 0)
-            ui_label_set_text_fmt(lbl_t_temp, "%.1f°C", toon_state.indoor_temp);
+        const int have_t = toon_state.indoor_temp > 0;
+        if (have_t)
+            ui_label_set_text_fmt(lbl_t_temp, "%.1f", toon_state.indoor_temp);
         int temp_y = (th_is_compact ? 2 : (DISP_VER < 600 ? 6 : 14)) + th_temp_dy;
+        const lv_font_t * tfont = lv_obj_get_style_text_font(lbl_t_temp, LV_PART_MAIN);
         ui_obj_align(lbl_t_temp, LV_ALIGN_TOP_MID,
-                     th_dot_center_dx(lv_label_get_text(lbl_t_temp),
-                                      lv_obj_get_style_text_font(lbl_t_temp, LV_PART_MAIN)), temp_y);
+                     th_dot_center_dx(lv_label_get_text(lbl_t_temp), tfont), temp_y);
+        /* the unit hangs small at the top right of the number, outside the
+         * centring, so the '.' stays in the middle */
+        if (lbl_t_temp_unit) {
+            if (have_t) {
+                const lv_font_t * uf = th_unit_font(tfont);
+                ui_obj_set_style_text_font(lbl_t_temp_unit, uf, 0);
+                ui_obj_clear_flag(lbl_t_temp_unit, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_update_layout(lbl_t_temp);
+                lv_obj_update_layout(lbl_t_temp_unit);
+                lv_obj_align_to(lbl_t_temp_unit, lbl_t_temp, LV_ALIGN_OUT_RIGHT_TOP, 4, dim_unit_dy(tfont, uf));
+            } else {
+                ui_obj_add_flag(lbl_t_temp_unit, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
     }
     /* Setpoint visible at all times; the "to" prefix only when the CH
      * burner is actively heating toward it (idle just shows the target
@@ -2921,11 +2973,11 @@ static void refresh_cb(lv_timer_t * t) {
          * "To 20.0° in 1h30"); the countdown is left out here because the
          * label sits between the -/+ buttons. */
         if (boxtalk_preheat_shown())
-            ui_label_set_text_fmt(lbl_t_setpoint, tr("naar %.1f°C", "to %.1f°C"), boxtalk_preheat_target());
+            ui_label_set_text_fmt(lbl_t_setpoint, tr("naar %.1f°", "to %.1f°"), boxtalk_preheat_target());
         else if (toon_state.burner_on)
-            ui_label_set_text_fmt(lbl_t_setpoint, tr("naar %.1f°C", "to %.1f°C"), toon_state.setpoint);
+            ui_label_set_text_fmt(lbl_t_setpoint, tr("naar %.1f°", "to %.1f°"), toon_state.setpoint);
         else
-            ui_label_set_text_fmt(lbl_t_setpoint, "%.1f°C", toon_state.setpoint);
+            ui_label_set_text_fmt(lbl_t_setpoint, "%.1f°", toon_state.setpoint);
     } else {
         ui_label_set_text(lbl_t_setpoint, "");
     }
@@ -4817,8 +4869,13 @@ lv_obj_t * screen_home_create(void) {
         font_temp = th_is_compact ? SF(36) : (DISP_VER < 600 ? SF(36) : SF(48));
     }
     ui_obj_set_style_text_font(lbl_t_temp, font_temp, 0);
-    ui_label_set_text(lbl_t_temp, "--.-°C");
+    ui_label_set_text(lbl_t_temp, "--.-");
     ui_obj_align(lbl_t_temp, LV_ALIGN_TOP_MID, 0, (th_is_compact ? 2 : (DISP_VER < 600 ? 6 : 14)));
+    lbl_t_temp_unit = lv_label_create(th);
+    ui_obj_set_style_text_color(lbl_t_temp_unit, lv_color_hex(COL_TEMP_YELLOW), 0);
+    ui_obj_set_style_text_font(lbl_t_temp_unit, th_unit_font(font_temp), 0);
+    ui_label_set_text(lbl_t_temp_unit, "°C");
+    ui_obj_add_flag(lbl_t_temp_unit, LV_OBJ_FLAG_HIDDEN);
 
     /* Flame / burner indicator sitting horizontally right next to the temp value */
     tile_img_flame = lv_img_create(th);
@@ -4893,7 +4950,7 @@ lv_obj_t * screen_home_create(void) {
             &lv_font_montserrat_20, &lv_font_montserrat_18, &lv_font_montserrat_14, &lv_font_montserrat_12,
         };
         int room = th_w - 2 * (th_is_compact ? 6 : 10) - 2 * (4 + btn_sz_w) - 12;
-        const char * widest = tr("naar 28.8°C", "to 28.8°C");
+        const char * widest = tr("naar 28.8°", "to 28.8°");
         lv_point_t sz;
         lv_txt_get_size(&sz, widest, font_sp, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         for (unsigned i = 0; sz.x > room && i < sizeof sp_sizes / sizeof sp_sizes[0]; i++) {
@@ -4903,7 +4960,7 @@ lv_obj_t * screen_home_create(void) {
         }
     }
     ui_obj_set_style_text_font(lbl_t_setpoint, font_sp, 0);
-    ui_label_set_text(lbl_t_setpoint, "--.-°C");
+    ui_label_set_text(lbl_t_setpoint, "--.-°");
     ui_obj_align(lbl_t_setpoint, LV_ALIGN_CENTER, 0, 0);
 
     lv_obj_t * btn_up = lv_btn_create(sp_row);
@@ -5024,7 +5081,7 @@ lv_obj_t * screen_home_create(void) {
          * lower and closer, the digits up to the top, and then the largest
          * smaller size that fits. */
         if (f == font_temp && (th_digit_h(font_temp) > avail_h ||
-                               th_dot_center_w("28.8°C", font_temp) > cw - 2 * side)) {
+                               th_temp_fit_w(font_temp) > cw - 2 * side)) {
             int pb = p_btn_h - 4;
             for (int i = 0; i < 4; i++) if (tile_btn_preset[i]) lv_obj_set_height(tile_btn_preset[i], pb);
             lv_obj_set_height(p_row, pb + 2);
@@ -5038,7 +5095,7 @@ lv_obj_t * screen_home_create(void) {
             for (unsigned i = 0; i < sizeof smaller / sizeof smaller[0]; i++) {
                 if (th_digit_h(smaller[i]) > th_digit_h(font_temp)) continue;
                 g = smaller[i];
-                if (th_digit_h(g) <= room_h && th_dot_center_w("28.8°C", g) <= cw - 2 * side) break;
+                if (th_digit_h(g) <= room_h && th_temp_fit_w(g) <= cw - 2 * side) break;
             }
             th_icons_below = 0;
             ui_obj_set_style_text_font(lbl_t_temp, g, 0);
@@ -6344,6 +6401,7 @@ void screen_home_destroy(void) {
         lbl_t_clock_colon = NULL;
         lbl_t_clock_m = NULL;
         lbl_t_temp = NULL;
+        lbl_t_temp_unit = NULL;
         lbl_t_setpoint = NULL;
         lbl_t_burner = NULL;
         lbl_t_pressure = NULL;

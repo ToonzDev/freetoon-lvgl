@@ -545,12 +545,12 @@ static void refresh_slot(slot_t * s) {
             float r = 0, sp = 0, out = 0;
             templogger_get_latest(&r, &sp, &out);
             if (r > 0.0f) {
-                snprintf(b, sizeof b, "%.1f °C", r);
+                snprintf(b, sizeof b, "%.1f°", r);
                 comma(b);
                 lv_label_set_text(s->val, b);
                 lv_obj_set_style_text_font(s->val, OSR(28), 0);
             } else {
-                lv_label_set_text(s->val, "-- °C");
+                lv_label_set_text(s->val, "--°");
                 lv_obj_set_style_text_font(s->val, OSR(28), 0);
             }
             if (out > -50.0f && sp > 0.0f) {
