@@ -734,7 +734,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* Always paint values: if data not yet present, fall back to a
        "wait..." marker instead of leaving the stale "-- C" default. */
     if (toon_state.indoor_temp > 0)
-        ui_label_set_text_fmt(lbl_temp, "%.1f°C", toon_state.indoor_temp);
+        ui_label_set_text_fmt(lbl_temp, "%.1f°", toon_state.indoor_temp);
     else
         ui_label_set_text(lbl_temp, "...");
     lv_obj_update_layout(lbl_temp);
@@ -748,12 +748,12 @@ static void refresh_cb(lv_timer_t * t) {
             if (boxtalk_preheat_shown()) {
                 char eta[32];
                 boxtalk_preheat_eta(eta, sizeof eta);
-                ui_label_set_text_fmt(lbl_setpoint, "%s: %s %.1f°C%s", prog, tr("naar", "to"),
+                ui_label_set_text_fmt(lbl_setpoint, "%s: %s %.1f°%s", prog, tr("naar", "to"),
                                       boxtalk_preheat_target(), eta);
             } else if (toon_state.burner_on)
-                ui_label_set_text_fmt(lbl_setpoint, "%s: naar %.1f°C", prog, toon_state.setpoint);
+                ui_label_set_text_fmt(lbl_setpoint, "%s: naar %.1f°", prog, toon_state.setpoint);
             else
-                ui_label_set_text_fmt(lbl_setpoint, "%s: %.1f°C", prog, toon_state.setpoint);
+                ui_label_set_text_fmt(lbl_setpoint, "%s: %.1f°", prog, toon_state.setpoint);
         } else {
             ui_label_set_text(lbl_setpoint, prog ? prog : "");
         }
@@ -1378,7 +1378,7 @@ lv_obj_t * screen_dim_grid_create(void) {
     lbl_temp = lv_label_create(bx_t);
     ui_obj_set_style_text_color(lbl_temp, lv_color_hex(0xffffff), 0);
     ui_obj_set_style_text_font(lbl_temp, dim_thermo_font(), 0);
-    ui_label_set_text(lbl_temp, "--.-°C");
+    ui_label_set_text(lbl_temp, "--.-°");
     thermo_place_temp();
 
     lbl_setpoint = lv_label_create(bx_t);
