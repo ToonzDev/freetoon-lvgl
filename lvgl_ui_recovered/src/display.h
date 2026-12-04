@@ -74,6 +74,9 @@ LV_FONT_DECLARE(lv_font_montserrat_76_thin)
  * 6x4 thermostat block on the Toon 2 dim screen. */
 LV_FONT_DECLARE(lv_font_montserrat_116_bold)
 LV_FONT_DECLARE(lv_font_montserrat_116_thin)
+/* only the degree sign and the C: the small unit next to the dim temperature */
+LV_FONT_DECLARE(lv_font_montserrat_56_unit)
+LV_FONT_DECLARE(lv_font_montserrat_72_unit)
 static inline const lv_font_t * disp_font(int design_px) {
     int px = (design_px * DISP_HOR) / DESIGN_HOR;
     if (px >= 80) return &lv_font_montserrat_96_custom;

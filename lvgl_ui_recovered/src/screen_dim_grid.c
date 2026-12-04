@@ -42,6 +42,7 @@ static lv_obj_t * bx_clock_box = NULL;      /* the clock's dim block */
 static int clock_gap = 8;                   /* px between the colon and the digits */
 static lv_obj_t * lbl_date;
 static lv_obj_t * lbl_temp;
+static lv_obj_t * lbl_temp_unit;   /* small "°C" hanging at the top right of lbl_temp */
 static lv_obj_t * lbl_setpoint;
 static lv_obj_t * lbl_program;
 static lv_obj_t * lbl_metrics;     /* TVOC / eCO2 / CH-water-pressure row */
@@ -151,6 +152,12 @@ static const lv_font_t * dim_thermo_font(void) {
         return settings.dim_thin_font ? &lv_font_montserrat_96_thin : &lv_font_montserrat_96_custom;
     return settings.dim_thin_font ? &lv_font_montserrat_116_thin : &lv_font_montserrat_116_bold;
 }
+/* From 6 columns wide the decimal point is centred and the unit hangs small at
+ * the top right of the number, outside the centring. A narrower block has no
+ * room for that: its text keeps a plain "°" and is centred as a whole. */
+static int thermo_hang_unit(void) {
+    return g_dim_blocks[DB_THERMO].w >= 6 && !settings.dim_center_width;
+}
 /* Place lbl_temp: 14 px above the block centre for the normal font. From 6
  * columns wide the decimal point sits in the middle of the block, so "19.5"
  * and "20.0" do not shift sideways (a narrower block has no room for that). */
@@ -182,6 +189,15 @@ static void thermo_place_temp(void) {
         }
     }
     ui_obj_align(lbl_temp, LV_ALIGN_CENTER, dx, dy);
+    if (lbl_temp_unit) {
+        if (dot && thermo_hang_unit()) {
+            ui_obj_clear_flag(lbl_temp_unit, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_update_layout(lbl_temp_unit);
+            dim_unit_place(lbl_temp_unit, lbl_temp);
+        } else {
+            ui_obj_add_flag(lbl_temp_unit, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
 }
 
 /* ---- gridded ENERGY block: power (W) + gas (m³/h) as value + thin bar ----
@@ -743,7 +759,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* Always paint values: if data not yet present, fall back to a
        "wait..." marker instead of leaving the stale "-- C" default. */
     if (toon_state.indoor_temp > 0)
-        ui_label_set_text_fmt(lbl_temp, "%.1f°", toon_state.indoor_temp);
+        ui_label_set_text_fmt(lbl_temp, thermo_hang_unit() ? "%.1f" : "%.1f°", toon_state.indoor_temp);
     else
         ui_label_set_text(lbl_temp, "...");
     lv_obj_update_layout(lbl_temp);
@@ -1431,7 +1447,12 @@ lv_obj_t * screen_dim_grid_create(void) {
     lbl_temp = lv_label_create(bx_t);
     ui_obj_set_style_text_color(lbl_temp, lv_color_hex(0xffffff), 0);
     ui_obj_set_style_text_font(lbl_temp, dim_thermo_font(), 0);
-    ui_label_set_text(lbl_temp, "--.-°");
+    ui_label_set_text(lbl_temp, thermo_hang_unit() ? "--.-" : "--.-°");
+    lbl_temp_unit = lv_label_create(bx_t);
+    ui_obj_set_style_text_color(lbl_temp_unit, lv_color_hex(0xffffff), 0);
+    ui_obj_set_style_text_font(lbl_temp_unit, dim_unit_font(), 0);
+    ui_label_set_text(lbl_temp_unit, "°C");
+    lv_obj_update_layout(lbl_temp);
     thermo_place_temp();
 
     lbl_setpoint = lv_label_create(bx_t);

@@ -453,7 +453,7 @@ static void mock_state(void) {
     flame_anim_enabled   = !(getenv("SIM_ANIM") && !strcmp(getenv("SIM_ANIM"), "0"));   /* SIM_ANIM=0: still flame (sheets) */
     toon_state.boiler_type   = getenv("SIM_OT") ? 0 : 1;   /* 1 = on/off; SIM_OT=1: OpenTherm (0) */
     toon_state.water_pressure= 1.8f;/* 1.8 bar */
-    toon_state.indoor_temp   = 20.0f;
+    toon_state.indoor_temp   = getenv("SIM_IN_TEMP") ? (float)atof(getenv("SIM_IN_TEMP")) : 20.0f;   /* SIM_IN_TEMP=7.0: room temperature */
     toon_state.setpoint      = getenv("SIM_OT") ? 21.0f : 19.5f;   /* SIM_OT: heat demand */
     toon_state.ch_setpoint   = 55.0f;
     toon_state.humidity      = 53.0f;
