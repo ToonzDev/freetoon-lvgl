@@ -1,0 +1,91 @@
+# FreeToon without Eneco software: inventory (backlog #121)
+
+**Status: inventory, 2026-12-04.** Nothing is being replaced yet. This document lists every part of Eneco's software (the "HCBv2" processes) that still runs under FreeToon. For each part it gives what FreeToon uses it for, what it costs, and how it could be replaced. It is the starting point for #121: the ReToon kernel and OS, with our own replacements on top.
+
+**Out of scope: the thermostat.** happ_thermstat, the boiler side and the OpenTherm link stay out of this plan. ReToon's kernel has its own thermostat (`toon-boilerd`, over MQTT; see docs/RETOON.md, section 4.3). Section 4 only lists what FreeToon will need from it.
+
+Measured on the test Toons: .16 (Toon 2, a client of .24) and .24 (Toon 1, standalone), both running FreeToon 1.0.30-11.
+
+---
+
+## 1. What runs, and what it costs
+
+CPU is the average over 5 minutes, measured on 2026-12-04 at about 14:55 (100% = one full CPU core).
+
+| Process | Toon 2 (.16) | Toon 1 (.24) | Used by FreeToon? |
+|---|---|---|---|
+| **hcb_rrd** (statistics) | 0.04% | **12.4%** | yes, heavily |
+| toonui (FreeToon itself) | 4.7% | 4.4% | n/a |
+| **hdrv_zwave** (Z-Wave) | 3.3% | 3.5% | yes |
+| hdrv_sensory (Toon 2 sensors) | 1.0% | n/a | yes, indirectly |
+| happ_thermstat | 0.6% | 0.7% | yes (out of scope) |
+| lighttpd (:80 / :10080) | 0.1% | 0.7% | yes |
+| all other HCBv2 processes | < 0.2% each | < 0.4% each | see section 2 |
+
+- **hcb_rrd on the Toon 1 is the biggest cost**: about three times FreeToon's own CPU. A single snapshot even showed it at 75%. It works in bursts. On the Toon 2 it hardly registers, which matches TheHogNL's remark that it hurts "especially on a Toon 1". Part of the Toon 1 load may come from .16, which as a client reads its statistics from .24. That still has to be checked with .16 switched off.
+- **Store on .24:** 25 loggers in 67 files, 5.5 MB. Eight loggers keep a 345 KB file of 30 days of minute data that is rewritten every minute. Others keep 5-minute files for a day or a week, hourly files for 5 or 10 years, and daily files for 10 years. On .16 the store is 6.9 MB in 84 files.
+- **Memory:** the Toon 1 has 123 MB of RAM, with about 52 MB free while everything runs. Each HCBv2 process keeps 17 to 40 MB of address space mapped (VSZ). hcb_comm maps 302 MB, which is mostly virtual.
+- **Disk:** the Toon 1's root filesystem is 88% full, with 12.4 MB free.
+
+## 2. Each Eneco part: what FreeToon uses it for
+
+"Master" means a standalone or master Toon. A client Toon gets these from its master. Source files are in `lvgl_ui_recovered/src`.
+
+| Eneco part | What FreeToon uses it for | Where in FreeToon | Weight |
+|---|---|---|---|
+| **hcb_comm** (BoxTalk bus, 127.0.0.1:1337) | The transport for everything in this table. In client mode FreeToon also connects to the master's :1337. | boxtalk.c, tile_slots.c, schedule.c | core; goes away when the parts below are gone |
+| **lighttpd :10080 / :80** | Serves the `/happ_thermstat`, `/hcb_rrd`, `/hcb_config`, `/happ_pwrusage` and `/hdrv_zwave` endpoints. Client Toons use the master's port 80. The web app's `/api/rrd` is proxied to `/hcb_rrd`. | boxtalk.c, stats.c, client_link.c, pwa_server.c | core; goes away with its backends |
+| **hcb_rrd** | Reads history (getRrdData): gas, electricity (normal and low tariff, flow), water, CH pressure, Z-Wave plug and solar loggers. Writes samples (setRrdData) when the data comes from HomeWizard P1, ESPHome P1, HA or solar. Repairs history after a meter switch. Reads `config_hcb_rrd.xml`. | stats.c, energy.c, meteradapter.c, energy_prices.c, rrd_push.c, rrd_repair.c, plugs.c, homewizard.c, solar_rrd.c | **core** (Stats, Energy) |
+| **hcb_config** | `SetObjectConfig` for the weekly program (thermostat side), for creating counter loggers (HomeWizard plugs, solar), and for repointing the meter loggers. | boxtalk.c, schedule.c, rrd_push.c, solar_rrd.c | the logger work goes away with our own history store |
+| **happ_pwrusage** | Live power and gas usage. FreeToon subscribes to the `powerUsage` / `gasUsage` datasets and polls `GetCurrentUsage`. | boxtalk.c, meteradapter.c, client_link.c | **core** for the default energy source (Eneco meter adapter) |
+| **hdrv_p1** (meter adapter) | Reads and sets the meter adapter's sensor and meter configuration (`usageDevicesInfo`, Get/SetSensorConfiguration, SetMeterConfiguration). | ma_admin.c, screen_meteradapters.c | feature (master only) |
+| **hdrv_zwave** | Z-Wave network: list devices, heal, rename, include and exclude (meter adapter or plug). Switches plugs on and off. Reads plug names and live watts. | boxtalk.c, ma_admin.c, screen_zwave.c, plugs.c, screen_adapters.c | feature. **Also carries the meter adapter**, which talks Z-Wave to the Toon |
+| **happ_smartplug** | `EnableDevice`, so the plug gets its loggers. Plug names from `config_happ_smartplug.xml`. | ma_admin.c, screen_zwave.c, plugs.c | minor |
+| **hcb_netcon** | WiFi: current network, scan, connect, reset. The WiFi QR tile reads `config_hcb_netcon.xml`. | boxtalk.c, screen_wifi.c, screen_settings.c, tile_wifiqr.c | **core** (WiFi setup) |
+| **happ_usermsg** | The inbox (`notifications` dataset), plus creating and deleting FreeToon's own messages (health check, package updates, notify_ext). | inbox.c, notify.c, screen_home.c | feature |
+| **hdrv_sensory** (Toon 2) | Humidity, eCO2 and TVOC, through the HumiditySensor and vocSensor services. FreeToon keeps its own eCO2/TVOC history (airhist.c). Light comes straight from the ltr303 sensor, not from Eneco. | boxtalk.c, airhist.c, backlight.c | feature (Toon 2) |
+| **hdrv_hue** | Only `config_hdrv_hue.xml`, read once to seed the Hue bridge address and user. After that FreeToon talks to the bridge directly. | settings.c | minor |
+| happ_thermstat | Out of scope; see section 4. | | |
+
+**Running, but not used by FreeToon:** happ_eventmgr, happ_scsync, hcb_watchdog, hcb_bxtproxy (Eneco cloud), and on the Toon 2 also happ_hvac, happ_kpi and happ_weather. (Weather comes from Buienradar and other online sources.)
+
+**Eneco files FreeToon writes directly:** a backup copy of `config_happ_thermstat.xml` after a program change (thermostat side), and `cp` backups of `hcb_rrd` files before a history repair. FreeToon's own temperature log sits in `/mnt/data/qmf/var` in the old temperaturelogger format. There is also `/etc/inittab`, which is a system file rather than an Eneco one.
+
+**tsc** (ToonSoftwareCollective helper): FreeToon only reads `/mnt/data/tsc/water_userSettings.json`.
+
+## 3. Replacements, in a proposed order
+
+The order runs from the most gain with the least risk to the hardest part. Each step is useful on its own, and most also help on today's stock software.
+
+| # | Replace | With | What ReToon already has | Effort (rough) | Risk |
+|---|---|---|---|---|---|
+| 1 | **hcb_rrd** + the `/hcb_rrd` web endpoint | FreeToon's own history store; client Toons and the web app read it through :10081. Plus a one-time import of the existing `.rra` files. | nothing | 3-5 weeks | low; stock hcb_rrd can keep running alongside until the store is trusted |
+| 2 | **happ_usermsg** | FreeToon's own inbox store (most messages are FreeToon's own already) | nothing needed | 1 week | low |
+| 3 | **hcb_config** (logger part) | goes away with step 1 | n/a | included in step 1 | low |
+| 4 | **hdrv_hue** | nothing: the seed from its config is only needed once | n/a | hours | none |
+| 5 | **hcb_netcon** (WiFi) | ReToon's `toon-wifi` | yes; already worked in the `retoon-experiment` tag (`retoon_wifi.c`) | 1 week | low |
+| 6 | **hdrv_sensory** (Toon 2) | ReToon's `retoon/climate` (humidity) and `retoon/voc` | yes; the exact eCO2/TVOC format still has to be checked | 1 week | low |
+| 7 | **happ_pwrusage + hdrv_p1** (meter adapter) | ReToon's `retoon/meter`; or HomeWizard / ESPHome P1, which FreeToon already supports | partly: `retoon/meter` publishes only while `toon-zwaved` runs | 2-4 weeks | medium: energy figures are what most users look at |
+| 8 | **hdrv_zwave + happ_smartplug** (Z-Wave plugs) | either our own Z-Wave Serial API client, or leave Z-Wave to Home Assistant (Z-Wave JS through ReToon's `toon-zwaved` on :6639) | raw pass-through only, one client at a time | own client: 2-3 months; via HA: 1-2 weeks | high for our own client |
+| 9 | **hcb_comm + lighttpd** | nothing; they go once 1-8 are done. Client mode moves fully to FreeToon-to-FreeToon over :10081 (that path already exists for FreeToon masters). | n/a | 1-2 weeks | medium: client mode has to be retested |
+
+Without the thermostat this comes to roughly **2.5-4 months part-time**, in line with the 2026-12-03 estimate in #121. The span depends almost entirely on step 8.
+
+**Steps that can run in parallel** (several agents): 1 (store and import), 2, 5 and 6 touch separate code. 7 and 8 both depend on how the meter adapter reaches the Toon (Z-Wave), so they belong together. 9 comes last.
+
+## 4. The thermostat (out of scope): what FreeToon needs from ReToon
+
+So that the ReToon side can be checked against it, this is what FreeToon uses happ_thermstat for today:
+- **Reading:** room temperature (calibrated), setpoint, program state, burner and modulation, preheat, CH pressure, and flow and return temperature.
+- **Controlling:** setpoint, program on/off and hold (presets), the weekly program, temperature correction, preheat, boiler type, and the installation settings (heating type, maximum water temperature).
+- **Features built on top:** Boost, Vakantie (holiday), copy day, and a client Toon controlling its master.
+
+ReToon's MQTT currently offers `retoon/boiler` and `retoon/boiler/set`. The **presets and the weekly program are not on MQTT**; they sit in `toon-boilerd`'s `thermostat.json` (RETOON.md, section 4.3). That is the open point on the ReToon side: FreeToon needs a supported way to read and change them.
+
+## 5. Open questions before starting
+
+1. **The meter adapter:** how does it reach the Toon under ReToon? Is `retoon/meter` complete (electricity normal and low tariff, gas, water) and always available, or only while `toon-zwaved` runs?
+2. **Z-Wave:** do we drive it ourselves or leave it to HA? This decides step 8, and with it most of the total effort. The question for TheHogNL / Igor is still open (#121, "first step").
+3. **hcb_rrd load on the Toon 1:** measure again with .16 off (no client reading statistics) to separate its own load from the load caused by clients.
+4. **The writable FreeToon folder under ReToon**, and how much room it has. The history store has to fit in the roughly 12.7 MB free on a Toon 1.
+5. **Import:** the `.rra` format is Eneco's own. Reading it back via getRrdData before the switch, then writing it into our own store, avoids having to understand the files themselves.

@@ -1059,7 +1059,8 @@
 - **Open**: does happ_thermstat write OpenTherm DID 57 (max CH setpoint) with the Verwarmingsinstallatie? Check with a Ketel-log on .18.
 
 ### 121. FreeToon without Eneco software: ReToon kernel + own replacements (future)
-- **Status**: Idea (2026-12-03), not started. Follows #115 / #116 (stopped 2026-12-01, tag `retoon-experiment`, docs/RETOON.md).
+- **Status**: Inventory done (2026-12-04): **docs/ENECO-INVENTORY.md** (what runs, what FreeToon uses each Eneco part for, measured cost, replacement order, open questions). Thermostat out of scope: ReToon's own thermostat over MQTT. Implementation not started. Follows #115 / #116 (stopped 2026-12-01, tag `retoon-experiment`, docs/RETOON.md).
+- **Measured 2026-12-04**: hcb_rrd averages 12.4% CPU on the Toon 1 (.24), three times FreeToon itself; 0.04% on the Toon 2. hdrv_zwave ~3.5% on both.
 - **Why reopen**: TheHogNL (ToonSoftwareCollective), asked by the user: write access for FreeToon "is really no problem". But hcb_rrd itself is heavy on disk and CPU, especially on a Toon 1. Suggested direction:
   1. the ReToon kernel (and OS);
   2. reverse engineer / replace the Eneco binaries FreeToon still needs;
