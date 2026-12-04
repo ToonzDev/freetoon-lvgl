@@ -70,6 +70,7 @@ inet_pton@GLIBC_2.4
 ioctl@GLIBC_2.4
 kill@GLIBC_2.4
 listen@GLIBC_2.4
+llround@GLIBC_2.4
 localtime@GLIBC_2.4
 localtime_r@GLIBC_2.4
 log10@GLIBC_2.4
@@ -92,6 +93,7 @@ pipe@GLIBC_2.4
 poll@GLIBC_2.4
 popen@GLIBC_2.4
 pow@GLIBC_2.4
+pread@GLIBC_2.4
 printf@GLIBC_2.4
 pthread_attr_init@GLIBC_2.4
 pthread_attr_setdetachsta@GLIBC_2.4
@@ -102,9 +104,12 @@ pthread_cond_timedwait@GLIBC_2.4
 pthread_cond_wait@GLIBC_2.4
 pthread_create@GLIBC_2.4
 pthread_detach@GLIBC_2.4
+pthread_mutex_destroy@GLIBC_2.4
+pthread_mutex_init@GLIBC_2.4
 pthread_mutex_lock@GLIBC_2.4
 pthread_mutex_unlock@GLIBC_2.4
 puts@GLIBC_2.4
+pwrite@GLIBC_2.4
 qsort@GLIBC_2.4
 raise@GLIBC_2.4
 rand@GLIBC_2.4
