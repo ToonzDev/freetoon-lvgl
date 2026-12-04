@@ -52,6 +52,9 @@ int hs_flush(hs_t * s);
  * or HIST_ENOSERIES when there is no archive `res`. */
 int hs_read(hs_t * s, const char * res, long from, long to, int max, hist_pt_t * out);
 
+/* hs_flush, then make sure it is on flash (fsync). 0 = ok. */
+int hs_sync(hs_t * s);
+
 /* Flush and close. */
 void hs_close(hs_t * s);
 

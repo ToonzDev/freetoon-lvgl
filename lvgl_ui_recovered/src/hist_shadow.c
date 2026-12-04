@@ -237,6 +237,104 @@ static void compare_all(long now) {
         for (int a = 0; a < na[k]; a++) compare_one(st[k], nm[k], &ad[k][a], now);
 }
 
+/* ---- B3: one-time import of hcb_rrd's history ----------------------- */
+/* Per series: read every archive whole from hcb_rrd, write it into our
+ * store, make sure it is on flash, read it back and compare, and only then
+ * write the marker <series>.imported. An interrupted import runs again at
+ * the next start; writing the same values twice changes nothing. A series
+ * hcb_rrd lacks, or that has no value at all, gets no file. */
+#define IMPORT_DELAY_S 300      /* after start: let the Toon finish booting */
+#define IMPORT_PAUSE_S 5        /* between archives: hcb_rrd is slow on a Toon 1 */
+
+static int import_series(int i) {
+    const series_def_t * sd = &SERIES[i];
+    char mark[160];
+    snprintf(mark, sizeof mark, HIST_DIR "/%s.imported", sd->name);
+    if (access(mark, F_OK) == 0) return 0;
+    long now = (long)time(NULL);
+    hist_pt_t * pts[HS_MAX_ARCH] = { 0 };
+    int npt[HS_MAX_ARCH] = { 0 }, total = 0, missing = 0;
+    time_t t0 = time(NULL);
+    for (int a = 0; a < sd->na; a++) {
+        const hs_arch_def_t * ad = &sd->a[a];
+        int max = ad->nbins + 2;
+        pts[a] = malloc(sizeof *pts[a] * (size_t)max);
+        if (!pts[a]) { missing = -1; break; }
+        int n = hist_read(sd->name, ad->name, now - (long)ad->bin_len * ad->nbins, now, max, pts[a],
+                          HIST_LOCAL | HIST_SLOW);
+        if (n == HIST_ENOSERIES) { missing++; npt[a] = 0; continue; }
+        if (n < 0) {                                     /* hcb_rrd not reachable: try later */
+            fprintf(stderr, "[hist-import] %s/%s: hcb_rrd did not answer (%d), next start\n", sd->name, ad->name, n);
+            for (int k = 0; k <= a; k++) free(pts[k]);
+            return -1;
+        }
+        npt[a] = n;
+        for (int k = 0; k < n; k++) if (!isnan(pts[a][k].v)) total++;
+        sleep(IMPORT_PAUSE_S);
+    }
+    int rc = 0;
+    if (missing < 0) rc = -1;
+    else if (total > 0) {
+        pthread_mutex_lock(&g_mtx);
+        hs_t * s = store_for(sd->name, 0);
+        pthread_mutex_unlock(&g_mtx);
+        if (!s) rc = -1;
+        for (int a = 0; a < sd->na && rc == 0; a++)
+            for (int k = 0; k < npt[a]; k++)
+                if (!isnan(pts[a][k].v)) hs_put(s, sd->a[a].name, pts[a][k].ts, pts[a][k].v);
+        if (rc == 0 && hs_sync(s) != 0) rc = -1;
+        /* read back and compare: whole numbers in the store, so allow the
+         * rounding of the scale */
+        double tol = 0.5;
+        for (int k = 0; k < sd->scale; k++) tol /= 10.0;
+        int checked = 0, equal = 0;
+        for (int a = 0; a < sd->na && rc == 0; a++) {
+            const hs_arch_def_t * ad = &sd->a[a];
+            int max = ad->nbins + 2;
+            hist_pt_t * back = malloc(sizeof *back * (size_t)max);
+            if (!back) { rc = -1; break; }
+            int nb = hs_read(s, ad->name, now - (long)ad->bin_len * ad->nbins, now, max, back);
+            for (int k = 0, j = 0; k < npt[a]; k++) {
+                if (isnan(pts[a][k].v)) continue;
+                while (j < nb && back[j].ts < pts[a][k].ts) j++;
+                checked++;
+                if (j < nb && back[j].ts == pts[a][k].ts && fabs(back[j].v - pts[a][k].v) <= tol + 1e-9) equal++;
+            }
+            free(back);
+        }
+        fprintf(stderr, "[hist-import] %s: %d values from hcb_rrd in %ld s; read back %d, equal %d\n",
+                sd->name, total, (long)(time(NULL) - t0), checked, equal);
+        if (rc == 0 && equal != checked) rc = -1;        /* keep it unmarked: try again next start */
+    } else {
+        fprintf(stderr, "[hist-import] %s: nothing in hcb_rrd%s\n", sd->name, missing ? " (no such logger)" : "");
+    }
+    for (int a = 0; a < sd->na; a++) free(pts[a]);
+    if (rc == 0) {
+        FILE * f = fopen(mark, "w");
+        if (f) { fprintf(f, "%ld %d\n", (long)time(NULL), total); fflush(f); fsync(fileno(f)); fclose(f); }
+    }
+    return rc;
+}
+
+static void * import_thread(void * arg) {
+    (void)arg;
+    sleep(IMPORT_DELAY_S);
+    while ((long)time(NULL) < 1600000000L) sleep(60);   /* clock not set yet */
+    /* "touch .../reimport": import everything again */
+    if (access(HIST_DIR "/reimport", F_OK) == 0) {
+        unlink(HIST_DIR "/reimport");
+        for (int i = 0; i < N_SERIES; i++) {
+            char mark[160];
+            snprintf(mark, sizeof mark, HIST_DIR "/%s.imported", SERIES[i].name);
+            unlink(mark);
+        }
+    }
+    int failed = 0;
+    for (int i = 0; i < N_SERIES; i++) if (import_series(i) != 0) failed++;
+    if (failed) fprintf(stderr, "[hist-import] %d series not done, again at the next start\n", failed);
+    return NULL;
+}
+
 /* ---- the thread ----------------------------------------------------- */
 static void * shadow_thread(void * arg) {
     (void)arg;
@@ -261,6 +359,8 @@ int hist_shadow_start(void) {
     pthread_t t;
     if (pthread_create(&t, NULL, shadow_thread, NULL) != 0) return -1;
     pthread_detach(t);
+    pthread_t ti;
+    if (pthread_create(&ti, NULL, import_thread, NULL) == 0) pthread_detach(ti);
     return 0;
 }
 

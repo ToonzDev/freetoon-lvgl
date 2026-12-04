@@ -384,3 +384,8 @@ void hs_close(hs_t * s) {
     pthread_mutex_destroy(&s->mtx);
     free(s);
 }
+
+int hs_sync(hs_t * s) {
+    if (!s || hs_flush(s) != 0) return -1;
+    return fsync(s->fd) == 0 ? 0 : -1;
+}
