@@ -399,12 +399,24 @@ static int render_state_json(char * body, size_t sz) {
         json_strcpy(sum, e->summary, sizeof sum);
         if (i && p < end) *p++ = ',';
         if (p < end) p += snprintf(p, end-p,
-            "{\"date\":\"%s\",\"time\":\"%s\",\"sum\":\"%s\"}",
-            e->date, e->time, sum);
+            "{\"date\":\"%s\",\"time\":\"%s\",\"sum\":\"%s\",\"feed\":%d}",
+            e->date, e->time, sum, e->feed);
     }
     int cal_conn = calendar_state.connected;
     calendar_unlock();
     if (p < end) p += snprintf(p, end-p, "],\"cal_connected\":%d,", cal_conn);
+    /* which calendar: colour and name per calendar, so a client shows the
+     * master's (calendar_set_remote_feeds) */
+    if (p < end) p += snprintf(p, end-p, "\"cal_feeds\":[");
+    for (int f = 0, k = 0; f < CAL_FEEDS; f++) {
+        if (!calendar_feed_exists(f)) continue;
+        char nm[32], nmj[48];
+        calendar_feed_name(f, nm, sizeof nm);
+        json_strcpy(nmj, nm, sizeof nmj);
+        if (p < end) p += snprintf(p, end-p, "%s{\"f\":%d,\"c\":\"%06x\",\"n\":\"%s\"}",
+                                   k++ ? "," : "", f, calendar_feed_color(f), nmj);
+    }
+    if (p < end) p += snprintf(p, end-p, "],");
 
     /* ---- news ticker (title + link + body + feed index)
      * Body is the RSS <description> (HTML-stripped, up to ~900 chars). Without
@@ -3043,8 +3055,79 @@ static void html_text_esc(char * dst, size_t n, const char * s) {   /* for <text
     if (n) dst[o] = 0;
 }
 
+/* "Kleuren per agenda": one row per calendar set up (feed 0 = HA, 1..8 =
+ * the iCal links): its host, a name and a colour (Automatisch or one of the
+ * palette). Only the host of a link is shown, never its secret path. */
+static const char * const CAL_COL_NAMES[CAL_PALETTE_N] = {
+    "Blauw", "Groen", "Oranje", "Rood", "Paars", "Turkoois", "Roze", "Grijs" };
+
+/* 1 = this calendar has a colour of its own (not Automatisch) */
+static int cal_style_has(int feed) {
+    char key[8];
+    snprintf(key, sizeof key, "%d=", feed);
+    const char * s = settings.calendar_feed_style;
+    while (*s) {
+        if (!strncmp(s, key, strlen(key))) return isxdigit((unsigned char)s[strlen(key)]) != 0;
+        s = strchr(s, ';');
+        if (!s) break;
+        s++;
+    }
+    return 0;
+}
+
+static int agenda_feed_rows(char * out, size_t n) {
+    size_t pos = 0;
+    out[0] = 0;
+    char urls[sizeof settings.calendar_ics_url];
+    snprintf(urls, sizeof urls, "%s", settings.calendar_ics_url);
+    char host[CAL_FEEDS][64];
+    memset(host, 0, sizeof host);
+    char * save = NULL;
+    int k = 0;
+    for (char * u = strtok_r(urls, "\r\n;,", &save); u && k < CAL_FEEDS - 1; u = strtok_r(NULL, "\r\n;,", &save)) {
+        while (*u == ' ' || *u == '\t') u++;
+        const char * h = !strncmp(u, "webcal://", 9) ? u + 9 : !strncmp(u, "https://", 8) ? u + 8
+                       : !strncmp(u, "http://", 7) ? u + 7 : NULL;
+        if (!h) continue;
+        k++;
+        size_t j = 0;
+        while (h[j] && h[j] != '/' && h[j] != '?' && j < sizeof host[k] - 1) { host[k][j] = h[j]; j++; }
+        host[k][j] = 0;
+    }
+    if (settings.calendar_ha_entity[0]) snprintf(host[0], sizeof host[0], "%s", settings.calendar_ha_entity);
+    for (int f = 1; f <= CAL_FEEDS; f++) {
+        int feed = f % CAL_FEEDS;                 /* the iCal links first, the HA calendar last */
+        if (!host[feed][0]) continue;
+        char nm[32], nme[96], he[160];
+        calendar_feed_name(feed, nm, sizeof nm);
+        html_attr_esc(nme, sizeof nme, nm);
+        html_text_esc(he, sizeof he, host[feed]);
+        int sel = cal_style_has(feed) ? calendar_feed_color_index(feed) : -1;
+        int r = snprintf(out + pos, n - pos,
+            "<div class=\"cf\"><span class=\"sw\" style=\"background:#%06x\"></span>"
+            "<span class=\"src\">%s %s</span>"
+            "<input type=\"text\" name=\"n%d\" value=\"%s\" placeholder=\"naam\" maxlength=\"24\" autocomplete=\"off\">"
+            "<select name=\"c%d\"><option value=\"a\"%s>Automatisch</option>",
+            calendar_feed_color(feed), feed ? "iCal" : "HA", he, feed, nme, feed, sel < 0 ? " selected" : "");
+        if (r < 0 || (size_t)r >= n - pos) return -1;
+        pos += (size_t)r;
+        for (int c = 0; c < CAL_PALETTE_N; c++) {
+            r = snprintf(out + pos, n - pos, "<option value=\"%d\"%s>%s</option>", c, sel == c ? " selected" : "",
+                         CAL_COL_NAMES[c]);
+            if (r < 0 || (size_t)r >= n - pos) return -1;
+            pos += (size_t)r;
+        }
+        r = snprintf(out + pos, n - pos, "</select></div>");
+        if (r < 0 || (size_t)r >= n - pos) return -1;
+        pos += (size_t)r;
+    }
+    return (int)pos;
+}
+
 static int handle_agenda_get(int fd, const char * msg) {
     char ics[sizeof settings.calendar_ics_url * 2], ha[sizeof settings.calendar_ha_entity * 6], status[200];
+    char rows[6144];                          /* on the connection thread's stack (256 KB) */
+    if (agenda_feed_rows(rows, sizeof rows) < 0) rows[0] = 0;
     html_text_esc(ics, sizeof ics, settings.calendar_ics_url);
     html_attr_esc(ha, sizeof ha, settings.calendar_ha_entity);
     calendar_lock();
@@ -3057,11 +3140,15 @@ static int handle_agenda_get(int fd, const char * msg) {
     /* just saved: reload a few times until the first fetch is in */
     int refresh = msg && settings.calendar_enabled && !con;
 
-    char body[9000];
+    char body[16384];
     int pos = snprintf(body, sizeof body,
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">%s"
         "<title>FreeToon - Agenda</title><style>"
+        ".cf{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}"
+        ".cf .sw{width:14px;height:28px;border-radius:3px;flex:none}"
+        ".cf .src{flex:1 1 180px;font-size:13px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+        ".cf input{flex:1 1 140px;width:auto}.cf select{padding:8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f8fafc}"
         "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1a2a;color:#e2e8f0;margin:0;padding:24px;line-height:1.5}"
         ".card{max-width:720px;margin:0 auto;background:#1e293b;border-radius:12px;padding:24px}"
         "h1{margin-top:0;font-size:22px;color:#38bdf8}p{color:#94a3b8;font-size:14px}"
@@ -3085,6 +3172,9 @@ static int handle_agenda_get(int fd, const char * msg) {
         "<div class=\"row\"><input type=\"checkbox\" id=\"nt\" name=\"notify\" value=\"1\"%s><label for=\"nt\">Melding op de Toon voor een afspraak begint</label></div>"
         "<label>Hoeveel minuten van tevoren</label>"
         "<input type=\"number\" name=\"lead\" min=\"1\" max=\"1440\" value=\"%d\" style=\"max-width:140px\">"
+        "<div class=\"row\"><input type=\"checkbox\" id=\"cc\" name=\"colors\" value=\"1\"%s><label for=\"cc\">"
+        "Kleur per agenda (een gekleurd balkje bij elke afspraak, bij twee of meer agenda's)</label></div>"
+        "%s%s%s"
         "<br><button class=\"btn\">Opslaan</button></form>"
         "<div class=\"st\"><b>Status:</b> %s</div>"
         "<p style=\"margin-top:20px;text-align:center\"><a href=\"/\" class=\"btn btn-sec\">&larr; Terug naar Toon</a></p>"
@@ -3095,6 +3185,10 @@ static int handle_agenda_get(int fd, const char * msg) {
         ics, ha,
         settings.calendar_notify_enabled ? " checked" : "",
         settings.calendar_notify_lead_min > 0 ? settings.calendar_notify_lead_min : 15,
+        settings.calendar_colors ? " checked" : "",
+        rows[0] ? "<p style=\"margin:8px 0 0\">Per agenda een naam en kleur (Automatisch = op volgorde). "
+                  "Heb je de links hierboven gewijzigd? Sla dan eerst op.</p>" : "",
+        rows, "",
         status);
     if (pos < 0 || pos >= (int)sizeof body) return send_status(fd, 500, "Internal Server Error", "page too large");
     char hdr[200];
@@ -3155,6 +3249,31 @@ static int handle_agenda_post(int fd, const char * req, const char * body) {
     settings.calendar_enabled = form_get(body, "enabled", v, sizeof v) ? 1 : 0;
     settings.calendar_notify_enabled = form_get(body, "notify", v, sizeof v) ? 1 : 0;
     settings.calendar_notify_lead_min = m;
+    settings.calendar_colors = form_get(body, "colors", v, sizeof v) ? 1 : 0;
+    /* per calendar a name and a colour: "<feed>=<RRGGBB>|<name>;..." (a feed
+     * left on Automatisch with no name is left out) */
+    {
+        char style[sizeof settings.calendar_feed_style] = "";
+        size_t sp = 0;
+        for (int f = 0; f < CAL_FEEDS; f++) {
+            char kn[8], kc[8], nm[40] = "", cv[8] = "";
+            snprintf(kn, sizeof kn, "n%d", f);
+            snprintf(kc, sizeof kc, "c%d", f);
+            int have_n = form_get(body, kn, nm, sizeof nm);
+            int have_c = form_get(body, kc, cv, sizeof cv);
+            if (!have_n && !have_c) continue;
+            settings_sanitize_str(nm);
+            for (char * c = nm; *c; c++) if (*c == ';' || *c == '|' || *c == '=') *c = ' ';
+            nm[24] = 0;
+            int ci = (cv[0] >= '0' && cv[0] <= '7') ? cv[0] - '0' : -1;
+            if (ci < 0 && !nm[0]) continue;
+            char colhex[8] = "";                  /* empty: the automatic colour */
+            if (ci >= 0) snprintf(colhex, sizeof colhex, "%06x", cal_palette[ci]);
+            int r = snprintf(style + sp, sizeof style - sp, "%s%d=%s|%s", sp ? ";" : "", f, colhex, nm);
+            if (r > 0 && (size_t)r < sizeof style - sp) sp += (size_t)r;
+        }
+        snprintf(settings.calendar_feed_style, sizeof settings.calendar_feed_style, "%s", style);
+    }
     settings_save();
     if (settings.calendar_enabled) calendar_refresh_async();
     int n = 0;

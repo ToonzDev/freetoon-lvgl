@@ -1404,6 +1404,46 @@ static void format_agenda_date(const char * ymd, time_t now, char * out, size_t 
     snprintf(out, outsz, "%.5s", ymd + 5);
 }
 
+/* Which calendar (user request): a small bar in the calendar's colour left of
+ * each agenda line. The bars are children of the labels' parent, marked with
+ * LV_OBJ_FLAG_USER_1 and found again on every fill (no pointers to go stale
+ * when the home screen is rebuilt); only changed values are written. */
+#define AG_BAR_MAX 20
+static void agenda_bars(lv_obj_t * lbl_dates, int n, int on) {
+    lv_obj_t * par = lbl_dates ? lv_obj_get_parent(lbl_dates) : NULL;
+    if (!par) return;
+    lv_obj_t * bars[AG_BAR_MAX];
+    int nb = 0;
+    uint32_t cnt = lv_obj_get_child_cnt(par);
+    for (uint32_t i = 0; i < cnt && nb < AG_BAR_MAX; i++) {
+        lv_obj_t * c = lv_obj_get_child(par, i);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_USER_1)) bars[nb++] = c;
+    }
+    int want = on ? (n < AG_BAR_MAX ? n : AG_BAR_MAX) : 0;
+    const lv_font_t * f = lv_obj_get_style_text_font(lbl_dates, LV_PART_MAIN);
+    lv_coord_t lh = lv_font_get_line_height(f) + lv_obj_get_style_text_line_space(lbl_dates, LV_PART_MAIN);
+    lv_coord_t y0 = lv_obj_get_y(lbl_dates);
+    for (int i = 0; i < want; i++) {
+        if (i >= nb) {
+            lv_obj_t * b = lv_obj_create(par);
+            lv_obj_remove_style_all(b);
+            lv_obj_add_flag(b, LV_OBJ_FLAG_USER_1);
+            lv_obj_clear_flag(b, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(b, 2, 0);
+            bars[nb++] = b;
+        }
+        lv_obj_t * b = bars[i];
+        lv_coord_t x = 0, y = y0 + i * lh + 3, w = SX(4), h = lh - 6;
+        if (h < 4) h = 4;
+        if (lv_obj_get_x(b) != x || lv_obj_get_y(b) != y) lv_obj_set_pos(b, x, y);
+        if (lv_obj_get_width(b) != w || lv_obj_get_height(b) != h) lv_obj_set_size(b, w, h);
+        ui_obj_set_style_bg_color(b, lv_color_hex(calendar_feed_color(calendar_state.ev[i].feed)), 0);
+        ui_obj_clear_flag(b, LV_OBJ_FLAG_HIDDEN);
+    }
+    for (int i = want; i < nb; i++) ui_obj_add_flag(bars[i], LV_OBJ_FLAG_HIDDEN);
+}
+
 /* Fill an agenda view (dates column + times column + titles column) row for row. */
 static void fill_agenda_view(lv_obj_t * parent, lv_obj_t * lbl_dates, lv_obj_t * lbl_times, lv_obj_t * lbl_titles, lv_coord_t avail_h) {
     if (!lbl_dates || !lbl_times || !lbl_titles) return;
@@ -1421,9 +1461,15 @@ static void fill_agenda_view(lv_obj_t * parent, lv_obj_t * lbl_dates, lv_obj_t *
     lv_coord_t col2_w = SX(38);
     lv_coord_t col3_x = SX(86);
     lv_coord_t col3_w = cw - col3_x - SX(2);
+    int bars_on = calendar_colors_on() && calendar_configured() && calendar_state.count > 0;
+    if (bars_on) {                            /* room for the calendar bars */
+        lv_coord_t off = SX(9);
+        col1_x += off; col2_x += off; col3_x += off; col3_w -= off;
+    }
     if (col3_w < SX(60)) col3_w = SX(60);
 
-    if (!settings.calendar_enabled) {
+    if (!calendar_configured()) {
+        agenda_bars(lbl_dates, 0, 0);
         ui_label_set_text(lbl_dates, "");
         ui_label_set_text(lbl_times, "");
         lv_obj_set_pos(lbl_titles, 0, lv_obj_get_y(lbl_dates));
@@ -1433,6 +1479,7 @@ static void fill_agenda_view(lv_obj_t * parent, lv_obj_t * lbl_dates, lv_obj_t *
     }
 
     if (calendar_state.count <= 0) {
+        agenda_bars(lbl_dates, 0, 0);
         ui_label_set_text(lbl_dates, "");
         ui_label_set_text(lbl_times, "");
         lv_obj_set_pos(lbl_titles, 0, lv_obj_get_y(lbl_dates));
@@ -1502,6 +1549,7 @@ static void fill_agenda_view(lv_obj_t * parent, lv_obj_t * lbl_dates, lv_obj_t *
     ui_label_set_text(lbl_dates, buf_dates);
     ui_label_set_text(lbl_times, buf_times);
     ui_label_set_text(lbl_titles, buf_titles);
+    agenda_bars(lbl_dates, n, bars_on);
 }
 
 /* Fill an agenda slot overlay with upcoming events. */

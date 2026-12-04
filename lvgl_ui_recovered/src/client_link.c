@@ -456,9 +456,28 @@ void client_link_apply_state(const char * j) {
             jstr(obj, "date", e->date,    sizeof e->date);
             jstr(obj, "time", e->time,    sizeof e->time);
             jstr(obj, "sum",  e->summary, sizeof e->summary);
+            int fd;
+            e->feed = (jint(obj, "feed", &fd) && fd >= 0 && fd < CAL_FEEDS) ? (unsigned char)fd : 0;
             idx++;
         }
         if (p) calendar_publish(cal_tmp, idx, jint(j, "cal_connected", &v) ? v : 1);
+        /* the master's colour and name per calendar (FreeToon 1.0.31+) */
+        const char * q = find_array(j, "cal_feeds");
+        if (q) {
+            int nf = 0, ff[CAL_FEEDS], fv;
+            unsigned int fc[CAL_FEEDS];
+            static char fn[CAL_FEEDS][32];
+            char fo[160], hex[8];
+            while (nf < CAL_FEEDS && walk_object(&q, fo, sizeof fo)) {
+                if (!jint(fo, "f", &fv)) continue;
+                ff[nf] = fv;
+                hex[0] = 0; jstr(fo, "c", hex, sizeof hex);
+                fc[nf] = (unsigned int)strtoul(hex, NULL, 16);
+                fn[nf][0] = 0; jstr(fo, "n", fn[nf], sizeof fn[nf]);
+                nf++;
+            }
+            calendar_set_remote_feeds(nf, ff, fc, (const char (*)[32])fn);
+        }
     }
 
     /* ---- news ticker (title + link + body + feed) ---- */

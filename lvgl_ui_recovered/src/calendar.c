@@ -296,6 +296,9 @@ static void cal_now_hhmm(char * out, size_t n) {
 }
 
 /* Append one event to tmp[] if it's today-or-future and not a duplicate. */
+/* The calendar being parsed (refresh thread only): stamped on each event. */
+static int g_cur_feed = 0;
+
 static void add_event(calendar_event_t * tmp, int * n, const char * today,
                       const char * date, const char * time, const char * end_time, const char * summary) {
     if (!date[0] || !summary[0]) return;
@@ -313,7 +316,173 @@ static void add_event(calendar_event_t * tmp, int * n, const char * today,
     snprintf(e->time, sizeof e->time, "%s", time);
     snprintf(e->end_time, sizeof e->end_time, "%s", end_time ? end_time : "");
     snprintf(e->summary, sizeof e->summary, "%s", summary);
+    e->feed = (unsigned char)g_cur_feed;
     (*n)++;
+}
+
+/* ---- which calendar: colours and names ------------------------------------ */
+const unsigned int cal_palette[CAL_PALETTE_N] = {
+    0x4a90d9,   /* blue   */
+    0x2fb37a,   /* green  */
+    0xe0a030,   /* amber  */
+    0xd9534f,   /* red    */
+    0x9b6ad6,   /* purple */
+    0x20b2c8,   /* teal   */
+    0xe0709a,   /* pink   */
+    0x8a9aa8,   /* grey   */
+};
+
+static char g_feed_calname[CAL_FEEDS][32];   /* X-WR-CALNAME per feed, under cal_mtx */
+static struct {
+    int valid, count;
+    unsigned int color[CAL_FEEDS];
+    char name[CAL_FEEDS][32];
+    unsigned char present[CAL_FEEDS];
+} g_remote;                                   /* a client's copy of the master's, under cal_mtx */
+
+/* Number of iCal links in the settings (the same tokens the refresh fetches). */
+static int ics_feed_count(void) {
+    char urls[sizeof settings.calendar_ics_url];
+    snprintf(urls, sizeof urls, "%s", settings.calendar_ics_url);
+    int k = 0;
+    char * save = NULL;
+    for (char * u = strtok_r(urls, "\r\n;,", &save); u; u = strtok_r(NULL, "\r\n;,", &save)) {
+        while (*u == ' ' || *u == '\t') u++;
+        if (!strncmp(u, "webcal://", 9) || !strncmp(u, "http://", 7) || !strncmp(u, "https://", 8)) k++;
+    }
+    return k < CAL_FEEDS - 1 ? k : CAL_FEEDS - 1;
+}
+
+int calendar_feed_exists(int feed) {
+    if (feed < 0 || feed >= CAL_FEEDS) return 0;
+    if (settings.client_mode && g_remote.valid) return g_remote.present[feed];
+    if (feed == 0) return settings.calendar_ha_entity[0] != 0;
+    return feed <= ics_feed_count();
+}
+
+int calendar_feed_count(void) {
+    if (settings.client_mode && g_remote.valid) return g_remote.count;
+    return ics_feed_count() + (settings.calendar_ha_entity[0] ? 1 : 0);
+}
+
+/* This feed's "<feed>=<RRGGBB>|<name>" entry in settings.calendar_feed_style. */
+static int style_lookup(int feed, unsigned int * color, char * name, size_t nn) {
+    char key[8];
+    snprintf(key, sizeof key, "%d=", feed);
+    const char * s = settings.calendar_feed_style;
+    while (s && *s) {
+        if (!strncmp(s, key, strlen(key))) {
+            s += strlen(key);
+            char hex[8] = "";
+            size_t k = 0;
+            while (s[k] && s[k] != '|' && s[k] != ';' && k < 6) { hex[k] = s[k]; k++; }
+            hex[k] = 0;
+            int have_col = (k == 6);
+            if (color && have_col) *color = (unsigned int)strtoul(hex, NULL, 16);
+            s += k;
+            if (name && nn) {
+                name[0] = 0;
+                if (*s == '|') {
+                    s++;
+                    size_t j = 0;
+                    while (s[j] && s[j] != ';' && j < nn - 1) { name[j] = s[j]; j++; }
+                    name[j] = 0;
+                }
+            }
+            return have_col;
+        }
+        s = strchr(s, ';');
+        if (s) s++;
+    }
+    return 0;
+}
+
+int calendar_feed_color_index(int feed) {
+    unsigned int c;
+    if (style_lookup(feed, &c, NULL, 0)) {
+        for (int i = 0; i < CAL_PALETTE_N; i++) if (cal_palette[i] == c) return i;
+        return -1;
+    }
+    /* automatic: the iCal links in list order, then the HA calendar, each
+     * the next palette colour not chosen by hand for another calendar */
+    unsigned used = 0;
+    for (int f = 0; f < CAL_FEEDS; f++)
+        if (style_lookup(f, &c, NULL, 0))
+            for (int i = 0; i < CAL_PALETTE_N; i++) if (cal_palette[i] == c) used |= 1u << i;
+    if (used == (1u << CAL_PALETTE_N) - 1) used = 0;      /* all taken by hand: just cycle */
+    int nics = ics_feed_count(), next = 0;
+    for (int k = 0; k <= nics; k++) {
+        int f = k < nics ? k + 1 : 0;                     /* 1..n, then HA */
+        if (f != feed && style_lookup(f, &c, NULL, 0)) continue;
+        int tries = 0;
+        while ((used >> next) & 1 && tries++ < CAL_PALETTE_N) next = (next + 1) % CAL_PALETTE_N;
+        if (f == feed) return next;
+        next = (next + 1) % CAL_PALETTE_N;
+    }
+    return (feed >= 1 ? feed - 1 : nics) % CAL_PALETTE_N;  /* not set up: as before */
+}
+
+unsigned int calendar_feed_color(int feed) {
+    if (feed < 0 || feed >= CAL_FEEDS) feed = 0;
+    if (settings.client_mode && g_remote.valid) return g_remote.color[feed];
+    unsigned int c;
+    if (style_lookup(feed, &c, NULL, 0)) return c;
+    return cal_palette[calendar_feed_color_index(feed)];
+}
+
+void calendar_feed_name(int feed, char * out, size_t n) {
+    if (!out || !n) return;
+    out[0] = 0;
+    if (feed < 0 || feed >= CAL_FEEDS) return;
+    pthread_mutex_lock(&cal_mtx);
+    if (settings.client_mode && g_remote.valid) {
+        snprintf(out, n, "%s", g_remote.name[feed]);
+    } else {
+        char nm[32] = "";
+        style_lookup(feed, NULL, nm, sizeof nm);
+        snprintf(out, n, "%s", nm[0] ? nm : g_feed_calname[feed]);
+    }
+    pthread_mutex_unlock(&cal_mtx);
+}
+
+int calendar_colors_on(void) {
+    return settings.calendar_colors && calendar_feed_count() > 1;
+}
+
+int calendar_configured(void) {
+    int own = settings.calendar_enabled && (settings.calendar_ha_entity[0] || settings.calendar_ics_url[0]);
+    if (own) return 1;
+    /* a client without its own agenda shows the master's */
+    return settings.client_mode && (calendar_state.connected || calendar_state.count > 0 || g_remote.valid);
+}
+
+void calendar_set_remote_feeds(int count, const int * feed, const unsigned int * color,
+                               const char names[][32]) {
+    pthread_mutex_lock(&cal_mtx);
+    memset(&g_remote, 0, sizeof g_remote);
+    for (int i = 0; i < count; i++) {
+        int f = feed[i];
+        if (f < 0 || f >= CAL_FEEDS) continue;
+        g_remote.present[f] = 1;
+        g_remote.color[f] = color[i];
+        snprintf(g_remote.name[f], sizeof g_remote.name[f], "%s", names[i]);
+        g_remote.count++;
+    }
+    g_remote.valid = 1;
+    pthread_mutex_unlock(&cal_mtx);
+}
+
+/* X-WR-CALNAME of a fetched feed, for its default name (accents folded to
+ * what the font has, as for event titles). */
+static void copy_text(const char * src, char * out, size_t osz);
+static void note_calname(int feed, const char * ics) {
+    if (feed < 0 || feed >= CAL_FEEDS) return;
+    char nm[32] = "";
+    const char * p = strstr(ics, "X-WR-CALNAME:");
+    if (p) copy_text(p + 13, nm, sizeof nm);
+    pthread_mutex_lock(&cal_mtx);
+    snprintf(g_feed_calname[feed], sizeof g_feed_calname[feed], "%s", nm);
+    pthread_mutex_unlock(&cal_mtx);
 }
 
 /* UTF-8 C3-xx (Latin-1 supplement) trail byte → base ASCII letter, or 0.
@@ -857,6 +1026,7 @@ static int calendar_refresh_locked(void) {
         iso_at(start, sizeof start, 0);
         iso_at(end, sizeof end, 92);
         if (ha_fetch_calendar(settings.calendar_ha_entity, start, end, buf, CAL_SCRATCH) == 0) {
+            g_cur_feed = 0;                      /* the HA calendar */
             parse_ha(buf, tmp, &n, today); ok = 1;
         } else {
             failed++;
@@ -913,6 +1083,8 @@ static int calendar_refresh_locked(void) {
                     }
                 }
                 *w = 0;
+                g_cur_feed = feed_no < CAL_FEEDS ? feed_no : CAL_FEEDS - 1;
+                note_calname(g_cur_feed, buf);
                 parse_ics_cal(buf, tmp, &n, today);
                 fprintf(stderr, "[calendar] feed %d: %u bytes, %d upcoming events\n",
                         feed_no, (unsigned)strlen(buf), n - before);

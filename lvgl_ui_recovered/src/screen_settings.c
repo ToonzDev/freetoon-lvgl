@@ -143,6 +143,10 @@ static void on_dim_thin_font_change(lv_event_t * e) {
     settings.dim_thin_font = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
+static void on_dim_center_change(lv_event_t * e) {
+    settings.dim_center_width = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+}
 static void on_dim_fc_min_change(lv_event_t * e) {
     settings.dim_fc_min = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
@@ -1251,6 +1255,13 @@ static void open_display_modal(lv_event_t * e) {
     r = panel_row(p, y, tr("Dunne letters op dimscherm (klok en temperatuur)",
                            "Thin font on dim screen (clock and temperature)"), NULL);
     row_switch(r, settings.dim_thin_font, on_dim_thin_font_change);
+    y += 82;
+
+    /* Off: the colon and the decimal point stay in the middle (nothing
+     * shifts when a digit changes); on: the whole text is centred. */
+    r = panel_row(p, y, tr("Klok en temperatuur op dimscherm in het midden",
+                           "Dim screen clock and temperature centred"), NULL);
+    row_switch(r, settings.dim_center_width, on_dim_center_change);
     y += 82;
 
     /* Forecast on the dim screen: also the night (minimum) temperature. */
@@ -4031,6 +4042,11 @@ static void on_cal_enabled_change(lv_event_t * e) {
     /* starts the calendar thread when switched on after boot, or re-fetches */
     if (settings.calendar_enabled) calendar_refresh_async();
 }
+static void on_cal_colors_change(lv_event_t * e) {
+    settings.calendar_colors = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+    cal_feeds_rebuild();                  /* the colours next to the links come and go */
+}
 static void on_cal_notify_change(lv_event_t * e) {
     settings.calendar_notify_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
 }
@@ -4083,6 +4099,12 @@ static void cal_feeds_rebuild(void) {
         lv_obj_set_style_bg_color(btn, lv_color_hex(THEME_CARD_BG), 0);
         lv_obj_set_style_pad_left(btn, SX(12), 0);
         lv_obj_set_style_pad_right(btn, SX(56), 0);
+        if (settings.calendar_colors) {
+            /* this calendar's colour, as its bar in the agenda (feed i+1) */
+            lv_obj_set_style_border_side(btn, LV_BORDER_SIDE_LEFT, 0);
+            lv_obj_set_style_border_width(btn, SX(6), 0);
+            lv_obj_set_style_border_color(btn, lv_color_hex(calendar_feed_color(i + 1)), 0);
+        }
 
         /* Delete button on the right */
         lv_obj_t * tr_btn = lv_btn_create(btn);
@@ -4247,6 +4269,12 @@ static void open_calendar_modal(lv_event_t * e) {
     sw_cal = row_switch(r, settings.calendar_enabled, on_cal_enabled_change);
     y += 86;
 
+    /* a coloured bar per calendar (with two or more calendars); the names
+     * and colours are set on the web page :10081/agenda */
+    r = panel_row(p, y, tr("Gekleurd balkje per agenda", "Coloured bar per calendar"), NULL);
+    row_switch(r, settings.calendar_colors, on_cal_colors_change);
+    y += 86;
+
     lv_obj_t * l1 = lv_label_create(p);
     lv_obj_set_style_text_color(l1, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(l1, SF(18), 0);
@@ -4258,6 +4286,17 @@ static void open_calendar_modal(lv_event_t * e) {
     lv_textarea_set_one_line(ta_cal_ha, true);
     lv_textarea_set_placeholder_text(ta_cal_ha, "calendar.gezin");
     lv_textarea_set_text(ta_cal_ha, settings.calendar_ha_entity);
+    if (settings.calendar_colors && settings.calendar_ha_entity[0]) {
+        /* the HA calendar's colour, as its bar in the agenda (feed 0) */
+        lv_obj_t * sw = lv_obj_create(p);
+        lv_obj_remove_style_all(sw);
+        lv_obj_set_size(sw, SX(8), SY(44));
+        lv_obj_align(sw, LV_ALIGN_TOP_LEFT, SX(482), SY(y));
+        lv_obj_set_style_radius(sw, 3, 0);
+        lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(sw, lv_color_hex(calendar_feed_color(0)), 0);
+        lv_obj_clear_flag(sw, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    }
     y += 56;
 
     /* Multi-calendar ICS feeds list */

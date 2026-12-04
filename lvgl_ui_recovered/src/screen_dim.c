@@ -431,6 +431,10 @@ static void refresh_cb(lv_timer_t * t) {
     ui_label_set_text(lbl_clock_m, clk_m);
     lv_obj_update_layout(lbl_clock_h);
     lv_obj_update_layout(lbl_clock_m);
+    /* centred on its width (setting): see screen_dim_grid.c */
+    ui_obj_align(lbl_clock_colon, LV_ALIGN_CENTER, settings.dim_center_width
+                 ? (lv_obj_get_width(lbl_clock_h) - lv_obj_get_width(lbl_clock_m)) / 2 : 0, SY(-130));
+    lv_obj_update_layout(lbl_clock_colon);
     lv_obj_align_to(lbl_clock_h, lbl_clock_colon, LV_ALIGN_OUT_LEFT_MID, -SX(8), 0);
     lv_obj_align_to(lbl_clock_m, lbl_clock_colon, LV_ALIGN_OUT_RIGHT_MID, SX(8), 0);
     char dt[64];
@@ -464,7 +468,7 @@ static void refresh_cb(lv_timer_t * t) {
     lv_obj_update_layout(lbl_temp);
     /* the decimal point on the screen's centre line, so the number does not
      * shift sideways when a digit changes */
-    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, dim_dot_center_dx(lbl_temp), SY(40));
+    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, settings.dim_center_width ? 0 : dim_dot_center_dx(lbl_temp), SY(40));
 
     /* Setpoint / program state displayed in small font (CR2) */
     if (lbl_setpoint) {

@@ -512,6 +512,17 @@ typedef struct {
     int   holiday_prev_mode;        /* program_state before: PROG_MANUAL = manual Away,
                                      * then back to holiday_prev_centi */
     int   holiday_prev_centi;
+
+    /* Dim screen clock and room temperature: 0 = the colon / decimal point
+     * stays in the middle (no sideways shift when digits change), 1 = the
+     * whole text is centred on its width (user request). */
+    int   dim_center_width;
+
+    /* Agenda: a coloured bar per calendar (only shown with 2+ calendars),
+     * and per calendar a colour / name from the /agenda page:
+     * "<feed>=<RRGGBB>|<name>;..." (feed 0 = HA, 1..8 = the iCal links). */
+    int   calendar_colors;
+    char  calendar_feed_style[256];
 } settings_t;
 
 #define FORECAST_AUTO   0

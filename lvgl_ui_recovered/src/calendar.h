@@ -1,5 +1,6 @@
 #ifndef TOON_CALENDAR_H
 #define TOON_CALENDAR_H
+#include <stddef.h>   /* size_t */
 
 /* Upcoming-events agenda. Merges two optional sources (settings):
  *   - calendar_ha_entity : a Home Assistant calendar.* entity (REST, Bearer)
@@ -15,7 +16,11 @@ typedef struct {
     char time[8];       /* "HH:MM", empty for all-day */
     char end_time[8];   /* "HH:MM", empty if none */
     char summary[80];
+    unsigned char feed; /* which calendar: 0 = the Home Assistant one, 1..8 = the
+                           iCal links in the order of the list (CAL_FEEDS) */
 } calendar_event_t;
+
+#define CAL_FEEDS 9         /* feed numbers 0..8 */
 
 typedef struct {
     volatile int     connected;     /* 1 after a successful fetch from a source */
@@ -37,5 +42,23 @@ void calendar_unlock(void);
 void calendar_publish(const calendar_event_t * ev, int n, int connected);
 void calendar_apply_pending(void);
 void calendar_refresh_async(void);  /* on-demand refresh on a detached thread (UI-safe) */
+
+/* Which calendar an event comes from (user request): a coloured bar per
+ * calendar. Colours come from a palette in list order, or from the /agenda
+ * page (settings.calendar_feed_style); names from the page, else the feed's
+ * own X-WR-CALNAME. A client Toon uses the master's (calendar_set_remote_feeds). */
+#define CAL_PALETTE_N 8
+extern const unsigned int cal_palette[CAL_PALETTE_N];
+int          calendar_feed_count(void);          /* calendars set up (iCal links + HA) */
+int          calendar_feed_exists(int feed);
+unsigned int calendar_feed_color(int feed);      /* 0xRRGGBB */
+int          calendar_feed_color_index(int feed);/* palette index; -1 = not a palette colour */
+void         calendar_feed_name(int feed, char * out, size_t n);   /* "" when unknown */
+int          calendar_colors_on(void);           /* setting on and more than one calendar */
+/* An agenda to show: set up here, or (client Toon) the master's arrives. */
+int          calendar_configured(void);
+/* client Toon: the master's calendars, from its state frame ("cal_feeds") */
+void         calendar_set_remote_feeds(int count, const int * feed, const unsigned int * color,
+                                       const char names[][32]);
 
 #endif

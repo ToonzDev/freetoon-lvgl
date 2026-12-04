@@ -465,7 +465,9 @@ static void mock_state(void) {
                                        "Afval: GFT aan de straat", "Etentje bij Sanne" };
         static const char * when[] = { "14:00", "18:30", "", "07:00", "19:00" };
         static const int day[] = { 0, 0, 1, 2, 4 };
+        static const unsigned char feed[] = { 1, 2, 1, 3, 2 };   /* which calendar (colours) */
         for (int i = 0; i < 5; i++) {
+            calendar_state.ev[i].feed = feed[i];
             time_t t = now + day[i] * 86400;
             struct tm tm; localtime_r(&t, &tm);
             strftime(calendar_state.ev[i].date, sizeof calendar_state.ev[i].date, "%Y-%m-%d", &tm);
@@ -474,6 +476,19 @@ static void mock_state(void) {
         }
         calendar_state.count = 5;
         calendar_state.connected = 1;
+        if (getenv("SIM_CAL_MANY")) {     /* 40 events over two weeks: agenda pages */
+            static const char * t[] = { "", "08:30", "12:00", "17:15", "19:30" };
+            for (int i = 0; i < 40; i++) {
+                calendar_event_t * e = &calendar_state.ev[i];
+                time_t tt = now + (i / 3) * 86400;
+                struct tm tm; localtime_r(&tt, &tm);
+                strftime(e->date, sizeof e->date, "%Y-%m-%d", &tm);
+                snprintf(e->time, sizeof e->time, "%s", t[i % 5]);
+                snprintf(e->summary, sizeof e->summary, "Afspraak %d met een wat langere omschrijving", i + 1);
+                e->feed = (unsigned char)(1 + i % 3);
+            }
+            calendar_state.count = 40;
+        }
     }
     toon_state.boiler_in_temp  = 35.0f;
     toon_state.boiler_out_temp = 42.0f;

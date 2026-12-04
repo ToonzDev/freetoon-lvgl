@@ -152,6 +152,7 @@ strtok@GLIBC_2.4
 strtok_r@GLIBC_2.4
 strtol@GLIBC_2.4
 strtoll@GLIBC_2.4
+strtoul@GLIBC_2.4
 sync@GLIBC_2.4
 system@GLIBC_2.4
 tan@GLIBC_2.4

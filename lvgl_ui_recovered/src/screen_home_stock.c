@@ -647,7 +647,7 @@ static int tile_is_available(int t) {
         case TT_VENT:
             return settings.enable_vent || (settings.client_mode && vent_state.connected) || vent_state.connected;
         case TT_AGENDA:
-            return settings.calendar_enabled;
+            return calendar_configured();   /* also a client showing the master's */
         case TT_TRACKERS:
             return (settings.enable_ha || (settings.client_mode && ha_state.connected)) &&
                    (settings.life360_a_entity[0] || settings.life360_b_entity[0] || settings.life360_c_entity[0] || ha_state.loc_a[0]);

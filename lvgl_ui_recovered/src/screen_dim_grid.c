@@ -174,7 +174,7 @@ static void thermo_place_temp(void) {
     lv_coord_t dx = 0;
     const char * t = lv_label_get_text(lbl_temp);
     const char * dot = t ? strchr(t, '.') : NULL;
-    if (g_dim_blocks[DB_THERMO].w >= 6 && dot) {
+    if (g_dim_blocks[DB_THERMO].w >= 6 && dot && !settings.dim_center_width) {
         char pre[16];
         size_t k = (size_t)(dot - t);
         if (k < sizeof pre) {
@@ -720,6 +720,11 @@ static void refresh_cb(lv_timer_t * t) {
     ui_label_set_text(lbl_clock_m, clk_m);
     lv_obj_update_layout(lbl_clock_h);
     lv_obj_update_layout(lbl_clock_m);
+    /* centred on its width (setting): the colon moves by half the hours /
+     * minutes width difference, the digits stay attached to it */
+    ui_obj_align(lbl_clock_colon, LV_ALIGN_CENTER, settings.dim_center_width
+                 ? (lv_obj_get_width(lbl_clock_h) - lv_obj_get_width(lbl_clock_m)) / 2 : 0, 0);
+    lv_obj_update_layout(lbl_clock_colon);
     lv_obj_align_to(lbl_clock_h, lbl_clock_colon, LV_ALIGN_OUT_LEFT_MID, -8, 0);
     lv_obj_align_to(lbl_clock_m, lbl_clock_colon, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
     char dt[64];
@@ -1189,8 +1194,19 @@ static void refresh_cb(lv_timer_t * t) {
     /* Agenda / Calendar block — 2-column (dd/mm hh:mm + title), height-adaptive, white text */
     if (dim_agenda_row_count > 0) {
         if (calendar_state.count > 0) {
+            int cal_on = calendar_colors_on();
             for (int r = 0; r < dim_agenda_row_count; r++) {
                 if (!dim_lbl_agenda_time[r] || !dim_lbl_agenda_title[r]) continue;
+                /* which calendar: a bar in its colour left of the time */
+                lv_obj_t * tl = dim_lbl_agenda_time[r];
+                int bar = cal_on && r < calendar_state.count;
+                lv_coord_t pad = bar ? SX(8) : 0;
+                if (lv_obj_get_style_pad_left(tl, LV_PART_MAIN) != pad) {
+                    lv_obj_set_style_border_side(tl, LV_BORDER_SIDE_LEFT, 0);
+                    lv_obj_set_style_pad_left(tl, pad, 0);
+                }
+                ui_obj_set_style_border_width(tl, bar ? SX(4) : 0, 0);
+                if (bar) ui_obj_set_style_border_color(tl, lv_color_hex(calendar_feed_color(calendar_state.ev[r].feed)), 0);
                 if (r < calendar_state.count) {
                     char dt[32];
                     format_agenda_date_time(&calendar_state.ev[r], dt, sizeof(dt));
@@ -1815,6 +1831,7 @@ lv_obj_t * screen_dim_grid_create(void) {
         dim_agenda_row_count = max_fit;
 
         int time_col_w = (DISP_HOR < 1000) ? 92 : 102;
+        if (calendar_colors_on()) time_col_w += 10;   /* room for the calendar bar */
         int title_x = time_col_w + 6;
         int title_w = abw - title_x - 4;
         if (title_w < 50) title_w = 50;

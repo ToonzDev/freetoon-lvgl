@@ -46,6 +46,7 @@ settings_t settings = {
     .radar_dim_mode = 0,            /* radar dim block: still */
     .domoticz_show_hidden = 0,      /* Domoticz '$' devices: not listed */
     .doorbell_start = "",           /* Camera tile: no HA start entity */
+    .calendar_colors = 0,           /* a bar per calendar (with 2+ calendars): off by default */
     .language          = 0,   /* LANG_NL */
     .dim_bars_swap     = 0,
     .dim_bars_vertical = 0,
@@ -330,6 +331,12 @@ void settings_load(void) {
         else if (strcmp(k, "holiday_until")      == 0) settings.holiday_until      = iv > 0 ? iv : 0;
         else if (strcmp(k, "holiday_prev_mode")  == 0) settings.holiday_prev_mode  = iv;
         else if (strcmp(k, "holiday_prev_centi") == 0) settings.holiday_prev_centi = iv;
+        else if (strcmp(k, "dim_center_width")   == 0) settings.dim_center_width   = iv ? 1 : 0;
+        else if (strcmp(k, "calendar_colors")    == 0) settings.calendar_colors    = iv ? 1 : 0;
+        else if (strcmp(k, "calendar_feed_style") == 0) {
+            snprintf(settings.calendar_feed_style, sizeof settings.calendar_feed_style, "%s", v);
+            settings_sanitize_str(settings.calendar_feed_style);
+        }
         else if (strcmp(k, "weather_location")  == 0)
             snprintf(settings.weather_location,
                      sizeof settings.weather_location, "%s", v);
@@ -1176,6 +1183,9 @@ static void settings_write_file(void) {
     fprintf(f, "holiday_until=%d\n",       settings.holiday_until);
     fprintf(f, "holiday_prev_mode=%d\n",   settings.holiday_prev_mode);
     fprintf(f, "holiday_prev_centi=%d\n",  settings.holiday_prev_centi);
+    fprintf(f, "dim_center_width=%d\n",    settings.dim_center_width);
+    fprintf(f, "calendar_colors=%d\n",     settings.calendar_colors);
+    fprintf(f, "calendar_feed_style=%s\n", settings.calendar_feed_style);
     fprintf(f, "ot_bridge_mode=%s\n",      settings.ot_bridge_mode);
     fprintf(f, "otgw_host=%s\n",           settings.otgw_host);
     fprintf(f, "otgw_user=%s\n",           settings.otgw_user);
