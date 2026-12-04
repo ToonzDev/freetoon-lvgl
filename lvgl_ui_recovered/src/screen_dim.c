@@ -442,7 +442,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* Always paint values: if data not yet present, fall back to a
        "wait..." marker instead of leaving the stale "-- C" default. */
     if (toon_state.indoor_temp > 0)
-        ui_label_set_text_fmt(lbl_temp, "%.1f°C", toon_state.indoor_temp);
+        ui_label_set_text_fmt(lbl_temp, "%.1f°", toon_state.indoor_temp);
     else
         ui_label_set_text(lbl_temp, "...");
     lv_obj_update_layout(lbl_temp);
@@ -454,7 +454,7 @@ static void refresh_cb(lv_timer_t * t) {
     if (lbl_setpoint) {
         const char * prog = program_label();
         if (toon_state.setpoint > 0) {
-            ui_label_set_text_fmt(lbl_setpoint, "%s: %.1f°C", prog, toon_state.setpoint);
+            ui_label_set_text_fmt(lbl_setpoint, "%s: %.1f°", prog, toon_state.setpoint);
         } else {
             ui_label_set_text(lbl_setpoint, prog);
         }
@@ -741,7 +741,7 @@ static void refresh_cb(lv_timer_t * t) {
 }
 
 void dim_set_outside_temp(lv_obj_t * lbl, float t, lv_coord_t max_w) {
-    static const char * const fmts[] = { "%.1f°C", "%.1f°", "%.0f°" };
+    static const char * const fmts[] = { "%.1f°", "%.0f°" };
     const lv_font_t * f = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
     char b[24] = "";
     for (size_t i = 0; i < sizeof fmts / sizeof fmts[0]; i++) {
@@ -909,7 +909,7 @@ lv_obj_t * screen_dim_create(void) {
     lbl_temp = lv_label_create(scr_root);
     ui_obj_set_style_text_color(lbl_temp, lv_color_hex(0xffffff), 0);
     ui_obj_set_style_text_font(lbl_temp, dim_big_font(), 0);
-    ui_label_set_text(lbl_temp, "--.-°C");
+    ui_label_set_text(lbl_temp, "--.-°");
     ui_obj_align(lbl_temp, LV_ALIGN_CENTER, 0, SY(40));
 
     lbl_setpoint = lv_label_create(scr_root);
