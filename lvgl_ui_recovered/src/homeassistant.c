@@ -993,6 +993,35 @@ static int fetch_doorbell_snapshot(void) {
              * ring, which replaced the live frames after one slow request. */
             return -1;
         }
+        /* Any other http URL (not an MJPEG stream): a camera's still image
+         * such as .../current.cgi or .../snapshot.cgi, fetched again ~1x/s
+         * while the overlay is up. Only a real JPEG (FF D8) is used; an HTML
+         * page or a multipart stream falls back to HA's camera snapshot, as
+         * before this was added. user:password@ in the URL is passed on. */
+        if (!strstr(snap_url, ".mjpeg") && sh_is_http_url(snap_url)) {
+            char cmd[1024], tmp[160], qurl[720];
+            snprintf(tmp, sizeof(tmp), "%s.tmp", DOORBELL_SNAP_PATH);
+            if (sh_quote(qurl, sizeof qurl, snap_url)) {
+                snprintf(cmd, sizeof(cmd),
+                    "/usr/bin/curl -s --max-time 6 --connect-timeout 2 -o '%s' %s 2>/dev/null",
+                    tmp, qurl);
+                int rc = system(cmd);
+                unsigned char magic[2] = { 0, 0 };
+                FILE * f = rc == 0 ? fopen(tmp, "rb") : NULL;
+                size_t got = f ? fread(magic, 1, 2, f) : 0;
+                if (f) fclose(f);
+                if (got == 2 && magic[0] == 0xFF && magic[1] == 0xD8) {
+                    rename(tmp, DOORBELL_SNAP_PATH);
+                    return 0;
+                }
+                unlink(tmp);
+                static int warned;
+                if (!warned) {
+                    warned = 1;
+                    fprintf(stderr, "[doorbell] camera URL gave no JPEG (rc=%d): HA camera instead, if set\n", rc);
+                }
+            }
+        }
     }
     if (!g_token[0] || !ha_id_safe(settings.doorbell_camera)) return -1;
     char cmd[1024], hp[192], tmp[160];
@@ -1860,7 +1889,19 @@ int ha_discover_entities(const char * domain_prefix,
     return 0;
 }
 
+/* The doorbell frame worker (doorbell_thread): with Home Assistant, or with
+ * only a camera URL (no HA: the overlay is opened through /api/doorbell).
+ * Started once. */
+static int g_bell_started;
+void doorbell_worker_start(void) {
+    if (g_bell_started) return;
+    if (!settings.doorbell_entity[0] && !settings.doorbell_camera[0] && !settings.doorbell_stream_url[0]) return;
+    pthread_t d;
+    if (pthread_create(&d, NULL, doorbell_thread, NULL) == 0) { pthread_detach(d); g_bell_started = 1; }
+}
+
 int ha_start(void) {
+    doorbell_worker_start();               /* also when HA itself stays off */
     if (!settings.enable_ha) {
         fprintf(stderr, "[ha] integration disabled — not starting poller\n");
         return 0;
@@ -1878,7 +1919,7 @@ int ha_start(void) {
     }
     /* Called at start-up and again on every Settings save: start each worker
      * once; a running client is told to reconnect (it re-reads host + token). */
-    static int ws_started = 0, bell_started = 0;
+    static int ws_started = 0;
     if (!ws_started) {
         pthread_t t;
         if (pthread_create(&t, NULL, ha_thread, NULL) == 0) { pthread_detach(t); ws_started = 1; }
@@ -1888,10 +1929,6 @@ int ha_start(void) {
         fprintf(stderr, "[ha] settings changed — reconnecting (host=%s)\n", HA_HOST);
     }
     /* Doorbell live-footage runs separately so it never blocks the WS stream. */
-    if (!bell_started && (settings.doorbell_entity[0] || settings.doorbell_camera[0] ||
-                          settings.doorbell_stream_url[0])) {
-        pthread_t d;
-        if (pthread_create(&d, NULL, doorbell_thread, NULL) == 0) { pthread_detach(d); bell_started = 1; }
-    }
+    doorbell_worker_start();
     return 0;
 }

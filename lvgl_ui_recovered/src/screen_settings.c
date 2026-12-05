@@ -5724,7 +5724,7 @@ static void open_ha_entities_modal(lv_event_t * e) {
         snprintf(sec_str, sizeof(sec_str), "%d", settings.doorbell_seconds);
         lv_textarea_set_text(ta_doorbell_seconds, sec_str);
     }
-    y = ha_field_row(p, y, tr("MJPEG-stream-URL:", "MJPEG stream URL:"), settings.doorbell_stream_url, "http://.../stream.mjpeg", tw, &ta_doorbell_stream, NULL);
+    y = ha_field_row(p, y, tr("Camera-URL (MJPEG of JPEG):", "Camera URL (MJPEG or JPEG):"), settings.doorbell_stream_url, "http://.../stream.mjpeg of .../current.cgi", tw, &ta_doorbell_stream, NULL);
     /* Camera tile: the HA automation / script / button that starts the
      * stream before the overlay opens (a Eufy camera streams on request) */
     y = ha_field_row(p, y, tr("Start bij openen:", "Start on open:"), settings.doorbell_start, "automation.doorbell_start_p2p_stream", tw, &ta_doorbell_start, "automation");

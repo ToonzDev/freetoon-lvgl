@@ -141,6 +141,9 @@ void ha_device_toggle_async(int type, const char * entity_id);      /* light/swi
 void ha_device_set_on_async(int type, const char * entity_id, int on); /* light/switch: turn_on / turn_off */
 void ha_device_cover_async(const char * entity_id, const char * cmd); /* "open"/"stop"/"close" */
 void ha_device_run_async(int type, const char * entity_id);          /* script/scene */
+/* Start the doorbell frame worker (also without Home Assistant, with only a
+ * camera URL). Safe to call more than once. */
+void doorbell_worker_start(void);
 void ha_doorbell_open(void);   /* Camera tile: start the stream (doorbell_start), open the doorbell overlay */
 
 /* List editing for the settings device manager (each persists ha_devices.conf).

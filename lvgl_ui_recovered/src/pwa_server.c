@@ -2125,6 +2125,7 @@ static int path_is_public(const char * path) {
     /* notifications from outside (#102): the handler wants the token and a
      * private address, not a login */
     if (!strcmp(path, "/api/notify")) return 1;
+    if (!strcmp(path, "/api/doorbell")) return 1;     /* the same checks as /api/notify */
     return 0;
 }
 
@@ -3325,26 +3326,57 @@ static int token_eq(const char * a, const char * b) {       /* no early exit */
     for (size_t i = 0; i < la && i < lb; i++) d |= (unsigned)(a[i] ^ b[i]);
     return la > 0 && d == 0;
 }
-static int handle_notify_post(int fd, const char * req, const char * body) {
-    if (!settings.notify_enabled || !settings.notify_token[0])
-        return send_json_response(fd, 403, "{\"error\":\"notifications are off (Instellingen > Meldingen)\"}");
+/* The checks of a push from outside (/api/notify, /api/doorbell):
+ * notifications switched on, a private (LAN) address and the token. 0 = ok;
+ * otherwise the error answer has been sent and its result is in *sent. */
+static int ext_push_auth(int fd, const char * req, const char * body, int * sent) {
+    if (!settings.notify_enabled || !settings.notify_token[0]) {
+        *sent = send_json_response(fd, 403, "{\"error\":\"notifications are off (Instellingen > Meldingen)\"}");
+        return -1;
+    }
     struct sockaddr_in peer;
     socklen_t pl = sizeof peer;
-    if (getpeername(fd, (struct sockaddr *)&peer, &pl) != 0 || peer.sin_family != AF_INET)
-        return send_json_response(fd, 403, "{\"error\":\"ipv4 only\"}");
+    if (getpeername(fd, (struct sockaddr *)&peer, &pl) != 0 || peer.sin_family != AF_INET) {
+        *sent = send_json_response(fd, 403, "{\"error\":\"ipv4 only\"}");
+        return -1;
+    }
     uint32_t a = ntohl(peer.sin_addr.s_addr);
-    if (!((a >> 24) == 10 || (a >> 20) == 0xac1 || (a >> 16) == 0xc0a8 || (a >> 24) == 127))
-        return send_json_response(fd, 403, "{\"error\":\"LAN only\"}");
+    if (!((a >> 24) == 10 || (a >> 20) == 0xac1 || (a >> 16) == 0xc0a8 || (a >> 24) == 127)) {
+        *sent = send_json_response(fd, 403, "{\"error\":\"LAN only\"}");
+        return -1;
+    }
     char tok[100] = "";
     if (!req_header(req, "X-FreeToon-Token", tok, sizeof tok)) {
         char au[96];
         if (req_header(req, "Authorization", au, sizeof au) && !strncasecmp(au, "Bearer ", 7))
             snprintf(tok, sizeof tok, "%s", au + 7);
-        else
+        else if (body)
             extract_str(body, "token", tok, sizeof tok);
     }
-    if (!token_eq(tok, settings.notify_token))
-        return send_json_response(fd, 401, "{\"error\":\"bad or missing token\"}");
+    if (!token_eq(tok, settings.notify_token)) {
+        *sent = send_json_response(fd, 401, "{\"error\":\"bad or missing token\"}");
+        return -1;
+    }
+    return 0;
+}
+
+/* POST /api/doorbell: open the doorbell overlay with the camera picture at
+ * once, as a ring does (a doorbell, Node-RED, a script...). Same checks as
+ * /api/notify. Needs a camera: the camera URL or a Home Assistant camera. */
+static int handle_doorbell_post(int fd, const char * req, const char * body) {
+    int sent;
+    if (ext_push_auth(fd, req, body, &sent) != 0) return sent;
+    if (!settings.doorbell_stream_url[0] && !settings.doorbell_camera[0])
+        return send_json_response(fd, 409, "{\"error\":\"no camera set (Instellingen > Home Assistant > deurbel)\"}");
+    doorbell_worker_start();
+    ha_doorbell_open();        /* starts the camera's stream in HA if set, opens the overlay */
+    fprintf(stderr, "[doorbell] ring via /api/doorbell\n");
+    return send_json_response(fd, 200, "{\"ok\":true}");
+}
+
+static int handle_notify_post(int fd, const char * req, const char * body) {
+    int sent;
+    if (ext_push_auth(fd, req, body, &sent) != 0) return sent;
     int rc = notify_ext_post_json(body, strlen(body), "HTTP");
     if (rc == NOTIFY_ERR_BAD)  return send_json_response(fd, 400, "{\"error\":\"need title or text\"}");
     if (rc == NOTIFY_ERR_RATE) return send_json_response(fd, 429, "{\"error\":\"too many (10 per minute)\"}");
@@ -3878,6 +3910,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/api/v1/boiler/remote")) return handle_boiler_remote_post(fd, body);
         if (!strcmp(path, "/api/v1/solar/source")) return handle_solar_source_post(fd, body);
         if (!strcmp(path, "/api/notify")) return handle_notify_post(fd, req, body);
+        if (!strcmp(path, "/api/doorbell")) return handle_doorbell_post(fd, req, body);
         /* POST /api/v1/marketplace/apps/<id>/state */
         if (!strncmp(path, "/api/v1/marketplace/apps/", 25)) {
             const char * tail = path + 25;
