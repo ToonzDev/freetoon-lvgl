@@ -7,6 +7,9 @@
 int  hist_shadow_start(void);          /* master / standalone; 0 = ok or off */
 /* A copy of what hist_write sends to hcb_rrd (called by hist_eneco.c). */
 void hist_shadow_write(const char * series, const char * res, const hist_pt_t * pts, int n);
+/* An answer to one of our BoxTalk queries (called by boxtalk.c for every
+ * query response); 1 = it was ours. */
+int  hist_shadow_on_response(const char * xml);
 /* Flush and compare with hcb_rrd now (log lines "[hist-shadow] ..."). */
 void hist_shadow_compare_now(void);
 

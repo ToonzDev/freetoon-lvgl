@@ -20,7 +20,6 @@
 #include "hist.h"
 #include "settings.h"
 #include "rrd_push.h"
-#include "stats.h"
 #include "boxtalk.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -150,93 +149,120 @@ static void add(const char * name, long now, double v) {
     pthread_mutex_unlock(&g_mtx);
 }
 
-/* What hcb_rrd samples by itself: each stock logger points at a device
- * (deviceUuid in its config) and reads one variable of it. We read the same
- * variable of the same device from hdrv_zwave once a minute. (First tried
- * happ_pwrusage's meterReading values: on .18 those changed only now and
- * then, so the electricity counters stood still for hours.) A logger set to
- * "placeholder" (a P1 source: FreeToon writes it itself, which reaches us
- * through hist_shadow_write) or to a device that is gone yields nothing, as
- * in hcb_rrd. */
-static const struct { const char * logger, * var; } DEVICE_FED[] = {
-    { "elec_quantity_nt",       "CurrentElectricityQuantity" },
-    { "elec_quantity_lt",       "CurrentElectricityQuantity" },
-    { "elec_quantity_nt_produ", "CurrentElectricityQuantity" },
-    { "elec_quantity_lt_produ", "CurrentElectricityQuantity" },
-    { "elec_quantity",          "CurrentElectricityQuantity" },
-    { "gas_quantity",           "CurrentGasQuantity" },
-    { "elec_solar_quantity",    "CurrentElectricityQuantity" },
-    { "water_quantity",         "CurrentWaterQuantity" },
-    { "elec_flow",              "CurrentElectricityFlow" },
-    { "elec_produ_flow",        "CurrentElectricityFlow" },
-    { "elec_solar_flow",        "CurrentElectricityFlow" },
-    { "gas_flow",               "CurrentGasFlow" },
-    { "water_flow",             "CurrentWaterFlow" },
+/* What hcb_rrd samples by itself: each stock logger names a device, a
+ * service and a state variable (deviceUuid / deviceSvc / deviceVar in its
+ * config); hcb_rrd queries that over BoxTalk. On a Toon with a meter adapter
+ * the devices are hdrv_p1's output devices ("elec_house_nt", ...), not the
+ * Z-Wave devices. We send the same QueryStateVariable once a minute and
+ * store the answer (hist_shadow_on_response, matched by request id).
+ * Earlier tries: happ_pwrusage's meterReading (changes only now and then)
+ * and hdrv_zwave's device list (other devices than the loggers follow).
+ * A logger set to "placeholder" (a P1 source: FreeToon writes it, which
+ * reaches us through hist_shadow_write) or without a device gives nothing,
+ * as in hcb_rrd. */
+static const char * const DEVICE_FED[] = {
+    "elec_quantity_nt", "elec_quantity_lt", "elec_quantity_nt_produ", "elec_quantity_lt_produ",
+    "elec_quantity", "gas_quantity", "elec_solar_quantity", "water_quantity",
+    "elec_flow", "elec_produ_flow", "elec_solar_flow", "gas_flow", "water_flow",
 };
 #define N_DEVICE_FED N_OF(DEVICE_FED)
 #define DEVMAP_REFRESH_S 600
+#define ANSWER_MAX_S     50        /* an answer later than this is dropped */
 
-static char g_dev[N_DEVICE_FED][48];       /* each logger's device uuid ("" = none) */
-static long g_dev_at;
+typedef struct {
+    char dev[48], svc[48], var[48];     /* dev "" = not sampled */
+    char reqid[32];                     /* the open query, "" = none */
+    long asked;
+} src_t;
+static src_t g_src[N_DEVICE_FED];
+static long  g_src_at;
+static pthread_mutex_t g_src_mtx = PTHREAD_MUTEX_INITIALIZER;
+static int   g_answers_logged;
 
-static void refresh_devmap(long now) {
-    if (g_dev_at && now - g_dev_at < DEVMAP_REFRESH_S) return;
-    g_dev_at = now;
-    char line[640];
+static void refresh_sources(long now) {
+    if (g_src_at && now - g_src_at < DEVMAP_REFRESH_S) return;
+    g_src_at = now;
+    char line[900];
     int o = 0;
     for (int i = 0; i < N_DEVICE_FED; i++) {
-        char d[96] = "";
-        int rc = rrd_logger_device(DEVICE_FED[i].logger, d, sizeof d);
-        if (rc != 0) d[0] = 0;
-        if (rc == 0 && o < (int)sizeof line - 80)
-            o += snprintf(line + o, sizeof line - (size_t)o, " %s=%.8s", DEVICE_FED[i].logger, d[0] ? d : "-");
-        if (!strcmp(d, "placeholder") || strlen(d) >= sizeof g_dev[0]) d[0] = 0;
-        snprintf(g_dev[i], sizeof g_dev[0], "%s", d);
+        char d[96] = "", sv[96] = "", v[96] = "";
+        int rc = rrd_logger_source(DEVICE_FED[i], d, sizeof d, sv, sizeof sv, v, sizeof v);
+        if (rc != 0 || !strcmp(d, "placeholder") || strlen(d) >= sizeof g_src[0].dev ||
+            !sv[0] || strlen(sv) >= sizeof g_src[0].svc || !v[0] || strlen(v) >= sizeof g_src[0].var)
+            d[0] = 0;
+        if (rc == 0 && o < (int)sizeof line - 100)
+            o += snprintf(line + o, sizeof line - (size_t)o, " %s=%.8s/%s", DEVICE_FED[i],
+                          d[0] ? d : "-", d[0] ? v : "");
+        pthread_mutex_lock(&g_src_mtx);
+        snprintf(g_src[i].dev, sizeof g_src[i].dev, "%s", d);
+        snprintf(g_src[i].svc, sizeof g_src[i].svc, "%s", sv);
+        snprintf(g_src[i].var, sizeof g_src[i].var, "%s", v);
+        pthread_mutex_unlock(&g_src_mtx);
     }
-    /* which device each logger follows (rc != 0 = no such logger: left out) */
-    fprintf(stderr, "[hist-shadow] devices:%s\n", o ? line : " none");
+    fprintf(stderr, "[hist-shadow] sampling:%s\n", o ? line : " none");
 }
 
-/* In hdrv_zwave's getDevices.json: the object holding "uuid": "<dev>", and
- * in it "<var>": "<number>". NaN or not found = 0. */
-static int device_value(const char * json, const char * dev, const char * var, double * out) {
-    char key[96];
-    snprintf(key, sizeof key, "\"uuid\": \"%s\"", dev);
-    const char * p = strstr(json, key);
-    if (!p) return 0;
-    const char * end = strchr(p, '}');           /* the device objects are flat */
-    snprintf(key, sizeof key, "\"%s\": \"", var);
-    const char * v = strstr(p, key);
-    if (!v || (end && v > end)) return 0;
-    v += strlen(key);
-    char * e;
-    double d = strtod(v, &e);
-    if (e == v || isnan(d)) return 0;
-    *out = d;
+/* "requestid" attribute of the answer, or its <requestId> element. */
+static int response_reqid(const char * xml, char * out, size_t n) {
+    const char * p = strstr(xml, "requestid=\"");
+    const char * e;
+    if (p) { p += 11; e = strchr(p, '"'); }
+    else if ((p = strstr(xml, "<requestId>")) != NULL) { p += 11; e = strchr(p, '<'); }
+    else return 0;
+    if (!e || (size_t)(e - p) >= n) return 0;
+    snprintf(out, n, "%.*s", (int)(e - p), p);
+    return 1;
+}
+
+int hist_shadow_on_response(const char * xml) {
+    if (g_on != 1 || !xml) return 0;
+    char rid[32];
+    if (!response_reqid(xml, rid, sizeof rid)) return 0;
+    int idx = -1;
+    char var[48] = "";
+    long now = (long)time(NULL);
+    pthread_mutex_lock(&g_src_mtx);
+    for (int i = 0; i < N_DEVICE_FED && idx < 0; i++)
+        if (g_src[i].reqid[0] && !strcmp(g_src[i].reqid, rid)) {
+            idx = i;
+            snprintf(var, sizeof var, "%s", g_src[i].var);
+            g_src[i].reqid[0] = 0;
+            if (now - g_src[i].asked > ANSWER_MAX_S) idx = -2;     /* too late */
+        }
+    pthread_mutex_unlock(&g_src_mtx);
+    if (idx == -1) return 0;                      /* not ours */
+    if (idx == -2) return 1;
+    /* <Var>value</Var>; NaN / empty = no value */
+    char open[64];
+    snprintf(open, sizeof open, "<%s>", var);
+    const char * p = strstr(xml, open);
+    double v = NAN;
+    if (p) {
+        char * e;
+        p += strlen(open);
+        v = strtod(p, &e);
+        if (e == p) v = NAN;
+    }
+    if (g_answers_logged < 3 && ++g_answers_logged)
+        fprintf(stderr, "[hist-shadow] answer %s = %s\n", DEVICE_FED[idx], isnan(v) ? "no value" : "ok");
+    if (!isnan(v)) add(DEVICE_FED[idx], now, v);
     return 1;
 }
 
 static void feed(long now) {
-    refresh_devmap(now);
-    int any = 0;
-    for (int i = 0; i < N_DEVICE_FED; i++) if (g_dev[i][0]) any = 1;
-    if (any) {
-        enum { DEV_BUF = 96 * 1024 };
-        char * body = malloc(DEV_BUF);
-        static int n_log = 0;
-        int rc = body ? stats_http_get_timeout("hdrv_zwave?action=getDevices.json", body, DEV_BUF, 1, 4) : -1;
-        if (rc == 0) {
-            int found = 0;
-            for (int i = 0; i < N_DEVICE_FED; i++) {
-                double v;
-                if (g_dev[i][0] && device_value(body, g_dev[i], DEVICE_FED[i].var, &v)) {
-                    add(DEVICE_FED[i].logger, now, v);
-                    found++;
-                }
-            }
-            if (n_log < 3 && ++n_log) fprintf(stderr, "[hist-shadow] device values: %d found (%zu bytes)\n", found, strlen(body));
-        } else if (n_log < 3 && ++n_log) fprintf(stderr, "[hist-shadow] getDevices.json not read (%d)\n", rc);
-        free(body);
+    refresh_sources(now);
+    for (int i = 0; i < N_DEVICE_FED; i++) {
+        src_t q;
+        pthread_mutex_lock(&g_src_mtx);
+        q = g_src[i];
+        pthread_mutex_unlock(&g_src_mtx);
+        if (!q.dev[0]) continue;
+        char rid[32];
+        if (boxtalk_query_var(q.dev, q.svc, q.var, rid, sizeof rid) != 0) continue;
+        pthread_mutex_lock(&g_src_mtx);
+        snprintf(g_src[i].reqid, sizeof g_src[i].reqid, "%s", rid);
+        g_src[i].asked = now;
+        pthread_mutex_unlock(&g_src_mtx);
     }
     /* the boiler, as hcb_rrd's thermstat_* loggers sample it */
     if (toon_state.water_pressure > 0.05f) add("thermstat_boilerChPressure", now, toon_state.water_pressure);

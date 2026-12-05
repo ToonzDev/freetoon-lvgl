@@ -22,6 +22,7 @@
 #include "canonical_state.h"
 #include "stats.h"
 #include "hist.h"
+#include "hist_shadow.h"
 #include <math.h>
 
 #include <stdio.h>
@@ -638,6 +639,7 @@ static char last_query_var[64] = {0};
 
 static void handle_query_response(const char* xml) {
     if (settings.client_mode) return;
+    if (hist_shadow_on_response(xml)) return;   /* an answer to the history store's sampling */
     /* QueryStateVariableResponse wraps the value as <VarName>VAL</VarName>.
        Identify the variable by element name in the response itself — much
        more robust than tracking last_query_var, since multiple queries can
@@ -1362,6 +1364,27 @@ static int send_query(const char* destuuid, const char* service, const char* sta
         "<timeout>30</timeout>"
         "</u:QueryStateVariable></query>",
         OUR_UUID, destuuid, service, getpid(), req, service, state_var, getpid(), req);
+    return send_msg(buf);
+}
+
+/* A state variable of any device on the bus, e.g. the meter devices
+ * hcb_rrd samples. *reqid gets the request id the answer will carry; the
+ * history store matches it (hist_shadow_on_response). 0 = sent. */
+int boxtalk_query_var(const char * dest, const char * service, const char * var,
+                      char * reqid, size_t reqidsz) {
+    if (settings.client_mode || !dest || !service || !var) return -1;
+    int req = __sync_fetch_and_add(&next_req, 1);
+    snprintf(reqid, reqidsz, "%d-%d", getpid(), req);
+    char buf[1024];
+    snprintf(buf, sizeof(buf),
+        "<query class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
+        "serviceid=\"urn:hcb-hae-com:serviceId:%s\" requestid=\"%s\">"
+        "<u:QueryStateVariable xmlns:u=\"urn:hcb-hae-com:service:%s:1\">"
+        "<varName>%s</varName>"
+        "<requestId>%s</requestId>"
+        "<timeout>30</timeout>"
+        "</u:QueryStateVariable></query>",
+        OUR_UUID, dest, service, reqid, service, var, reqid);
     return send_msg(buf);
 }
 

@@ -314,3 +314,40 @@ int rrd_meter_loggers_start(void) {
     pthread_detach(t);
     return 0;
 }
+
+/* What hcb_rrd samples for logger `name`: the device (deviceUuid), its
+ * service (deviceSvc) and the state variable (deviceVar), as in its config.
+ * 0 = logger found (fields may be empty), -1 = no such logger, -2 = config
+ * not readable. The history store's shadow mode samples the same. */
+static int block_elem(const char * blk, const char * tag, char * out, size_t outsz) {
+    char open[48];
+    snprintf(open, sizeof open, "<%s>", tag);
+    const char * p = strstr(blk, open);
+    if (outsz) out[0] = 0;
+    if (!p) return -1;
+    p += strlen(open);
+    const char * e = strchr(p, '<');
+    if (!e || (size_t)(e - p) >= outsz) return -1;
+    snprintf(out, outsz, "%.*s", (int)(e - p), p);
+    return 0;
+}
+
+int rrd_logger_source(const char * name, char * dev, size_t devsz, char * svc, size_t svcsz,
+                      char * var, size_t varsz) {
+    char * cfg = NULL;
+    for (size_t i = 0; !cfg && i < sizeof rrd_cfg_paths / sizeof rrd_cfg_paths[0]; i++)
+        cfg = read_file(rrd_cfg_paths[i]);
+    if (!cfg) return -2;
+    static char blk[4096];
+    pthread_mutex_lock(&g_blk_mtx);
+    int rc = -1;
+    if (logger_block(cfg, name, blk, sizeof blk) == 0) {
+        block_elem(blk, "deviceUuid", dev, devsz);
+        block_elem(blk, "deviceSvc", svc, svcsz);
+        block_elem(blk, "deviceVar", var, varsz);
+        rc = 0;
+    }
+    pthread_mutex_unlock(&g_blk_mtx);
+    free(cfg);
+    return rc;
+}

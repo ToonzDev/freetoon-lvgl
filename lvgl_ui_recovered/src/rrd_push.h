@@ -23,6 +23,10 @@ int  rrd_meter_loggers_start(void);   /* background: after 90 s, then every 10 m
 /* Device a logger samples: "" (none), "placeholder" or a device uuid.
  * 0 = logger found, -1 = no such logger, -2 = config not readable. */
 int  rrd_logger_device(const char * name, char * dev, size_t devsz);
+/* Device, service and variable hcb_rrd samples for a logger (deviceUuid,
+ * deviceSvc, deviceVar). 0 = found, -1 = no such logger, -2 = no config. */
+int  rrd_logger_source(const char * name, char * dev, size_t devsz, char * svc, size_t svcsz,
+                       char * var, size_t varsz);
 /* Point logger `name` at device `dev` (uuid characters or "placeholder"),
  * keeping its uuid and history (SetObjectConfig, verified 2026-11-18). */
 int  rrd_logger_set_device(const char * name, const char * dev);
