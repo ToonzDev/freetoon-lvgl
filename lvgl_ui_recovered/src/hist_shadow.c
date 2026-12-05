@@ -19,8 +19,8 @@
 #include "hist_store.h"
 #include "hist.h"
 #include "settings.h"
-#include "meteradapter.h"
-#include "ma_admin.h"
+#include "rrd_push.h"
+#include "stats.h"
 #include "boxtalk.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -150,24 +150,80 @@ static void add(const char * name, long now, double v) {
     pthread_mutex_unlock(&g_mtx);
 }
 
+/* What hcb_rrd samples by itself: each stock logger points at a device
+ * (deviceUuid in its config) and reads one variable of it. We read the same
+ * variable of the same device from hdrv_zwave once a minute. (First tried
+ * happ_pwrusage's meterReading values: on .18 those changed only now and
+ * then, so the electricity counters stood still for hours.) A logger set to
+ * "placeholder" (a P1 source: FreeToon writes it itself, which reaches us
+ * through hist_shadow_write) or to a device that is gone yields nothing, as
+ * in hcb_rrd. */
+static const struct { const char * logger, * var; } DEVICE_FED[] = {
+    { "elec_quantity_nt",       "CurrentElectricityQuantity" },
+    { "elec_quantity_lt",       "CurrentElectricityQuantity" },
+    { "elec_quantity_nt_produ", "CurrentElectricityQuantity" },
+    { "elec_quantity_lt_produ", "CurrentElectricityQuantity" },
+    { "elec_quantity",          "CurrentElectricityQuantity" },
+    { "gas_quantity",           "CurrentGasQuantity" },
+    { "elec_solar_quantity",    "CurrentElectricityQuantity" },
+    { "water_quantity",         "CurrentWaterQuantity" },
+    { "elec_flow",              "CurrentElectricityFlow" },
+    { "elec_produ_flow",        "CurrentElectricityFlow" },
+    { "elec_solar_flow",        "CurrentElectricityFlow" },
+    { "gas_flow",               "CurrentGasFlow" },
+    { "water_flow",             "CurrentWaterFlow" },
+};
+#define N_DEVICE_FED N_OF(DEVICE_FED)
+#define DEVMAP_REFRESH_S 600
+
+static char g_dev[N_DEVICE_FED][48];       /* each logger's device uuid ("" = none) */
+static long g_dev_at;
+
+static void refresh_devmap(long now) {
+    if (g_dev_at && now - g_dev_at < DEVMAP_REFRESH_S) return;
+    g_dev_at = now;
+    for (int i = 0; i < N_DEVICE_FED; i++) {
+        char d[96] = "";
+        if (rrd_logger_device(DEVICE_FED[i].logger, d, sizeof d) != 0) d[0] = 0;
+        if (!strcmp(d, "placeholder") || strlen(d) >= sizeof g_dev[0]) d[0] = 0;
+        snprintf(g_dev[i], sizeof g_dev[0], "%s", d);
+    }
+}
+
+/* In hdrv_zwave's getDevices.json: the object holding "uuid": "<dev>", and
+ * in it "<var>": "<number>". NaN or not found = 0. */
+static int device_value(const char * json, const char * dev, const char * var, double * out) {
+    char key[96];
+    snprintf(key, sizeof key, "\"uuid\": \"%s\"", dev);
+    const char * p = strstr(json, key);
+    if (!p) return 0;
+    const char * end = strchr(p, '}');           /* the device objects are flat */
+    snprintf(key, sizeof key, "\"%s\": \"", var);
+    const char * v = strstr(p, key);
+    if (!v || (end && v > end)) return 0;
+    v += strlen(key);
+    char * e;
+    double d = strtod(v, &e);
+    if (e == v || isnan(d)) return 0;
+    *out = d;
+    return 1;
+}
+
 static void feed(long now) {
-    /* the meter adapter (energy source 0); other sources reach us through
-     * hist_shadow_write */
-    /* Only while a meter adapter is linked: after it is removed,
-     * happ_pwrusage keeps publishing 0 W and its last readings, while
-     * hcb_rrd records nothing. */
-    static ma_info_t mi;                    /* large: not on the stack */
-    ma_get_info(&mi);
-    if (settings.energy_source == 0 && mi.n > 0) {
-        if (meter_state.reading_elec_normal_wh > 0) add("elec_quantity_nt", now, meter_state.reading_elec_normal_wh);
-        if (meter_state.reading_elec_low_wh > 0)    add("elec_quantity_lt", now, meter_state.reading_elec_low_wh);
-        if (meter_state.reading_prod_normal_wh > 0) add("elec_quantity_nt_produ", now, meter_state.reading_prod_normal_wh);
-        if (meter_state.reading_prod_low_wh > 0)    add("elec_quantity_lt_produ", now, meter_state.reading_prod_low_wh);
-        if (meter_state.reading_gas_l > 0)          add("gas_quantity", now, meter_state.reading_gas_l);
-        if (meter_state.connected) {
-            add("elec_flow", now, meter_state.power_w);
-            if (meter_state.gas_now_m3h >= 0) add("gas_flow", now, meter_state.gas_now_m3h * 1000.0);
+    refresh_devmap(now);
+    int any = 0;
+    for (int i = 0; i < N_DEVICE_FED; i++) if (g_dev[i][0]) any = 1;
+    if (any) {
+        enum { DEV_BUF = 96 * 1024 };
+        char * body = malloc(DEV_BUF);
+        if (body && stats_http_get_timeout("hdrv_zwave?action=getDevices.json", body, DEV_BUF, 1, 4) == 0) {
+            for (int i = 0; i < N_DEVICE_FED; i++) {
+                double v;
+                if (g_dev[i][0] && device_value(body, g_dev[i], DEVICE_FED[i].var, &v))
+                    add(DEVICE_FED[i].logger, now, v);
+            }
         }
+        free(body);
     }
     /* the boiler, as hcb_rrd's thermstat_* loggers sample it */
     if (toon_state.water_pressure > 0.05f) add("thermstat_boilerChPressure", now, toon_state.water_pressure);
@@ -183,7 +239,7 @@ static void flush_all(void) {
 }
 
 /* ---- comparison with hcb_rrd ---------------------------------------- */
-static void compare_one(hs_t * s, const char * name, const hs_arch_def_t * a, long now) {
+static void compare_one(hs_t * s, const char * name, const hs_arch_def_t * a, int scale, long now) {
     enum { CMP_MAX = 1500 };
     /* the closed bins of the last day (for a day archive: the last closed day) */
     long to = now - a->bin_len, from = to - (a->bin_len >= 86400 ? a->bin_len : 86400);
@@ -196,8 +252,11 @@ static void compare_one(hs_t * s, const char * name, const hs_arch_def_t * a, lo
         free(own); free(ref);
         return;
     }
+    /* equal = within one stored unit (1 Wh, 0.01 bar, ...) */
+    double unit = 1.0;
+    for (int k = 0; k < scale; k++) unit /= 10.0;
     int both = 0, equal = 0, only_own = 0, only_ref = 0;
-    double maxdiff = 0, maxrel = 0;
+    double maxdiff = 0, maxrel = 0, sumdiff = 0;
     long worst_ts = 0;
     for (int i = 0, j = 0; i < no || j < nr; ) {
         long ti = i < no ? own[i].ts : 0x7fffffffL, tj = j < nr ? ref[j].ts : 0x7fffffffL;
@@ -208,7 +267,8 @@ static void compare_one(hs_t * s, const char * name, const hs_arch_def_t * a, lo
             both++;
             double d = fabs(own[i].v - ref[j].v);
             double rel = d / (fabs(ref[j].v) > 1e-9 ? fabs(ref[j].v) : 1.0);
-            if (d <= 1.0 || rel <= 0.005) equal++;
+            if (d <= unit + 1e-9) equal++;
+            sumdiff += d;
             if (d > maxdiff) { maxdiff = d; maxrel = rel; worst_ts = tj; }
         } else if (vo) only_own++;
         else if (vr) only_ref++;
@@ -216,8 +276,9 @@ static void compare_one(hs_t * s, const char * name, const hs_arch_def_t * a, lo
     }
     if (both || only_own || only_ref)
         fprintf(stderr, "[hist-shadow] %s/%s last 24h: %d bins in both, %d equal; only own %d, only hcb_rrd %d; "
-                        "largest difference %.3f (%.1f%%) at %ld\n",
-                name, a->name, both, equal, only_own, only_ref, maxdiff, maxrel * 100.0, worst_ts);
+                        "average difference %.3f, largest %.3f (%.1f%%) at %ld\n",
+                name, a->name, both, equal, only_own, only_ref, both ? sumdiff / both : 0.0,
+                maxdiff, maxrel * 100.0, worst_ts);
     free(own); free(ref);
 }
 
@@ -227,14 +288,14 @@ static void compare_all(long now) {
     hs_t * st[N_SERIES + MAX_PLUGS];
     const char * nm[N_SERIES + MAX_PLUGS];
     const hs_arch_def_t * ad[N_SERIES + MAX_PLUGS];
-    int na[N_SERIES + MAX_PLUGS], n = 0;
+    int na[N_SERIES + MAX_PLUGS], sc[N_SERIES + MAX_PLUGS], n = 0;
     pthread_mutex_lock(&g_mtx);
     for (int i = 0; i < N_SERIES; i++)
-        if (g_store[i]) { st[n] = g_store[i]; nm[n] = SERIES[i].name; ad[n] = SERIES[i].a; na[n] = SERIES[i].na; n++; }
-    for (int k = 0; k < g_nplug; k++) { st[n] = g_plug[k].s; nm[n] = g_plug[k].name; ad[n] = A_PLUG; na[n] = N_OF(A_PLUG); n++; }
+        if (g_store[i]) { st[n] = g_store[i]; nm[n] = SERIES[i].name; ad[n] = SERIES[i].a; na[n] = SERIES[i].na; sc[n] = SERIES[i].scale; n++; }
+    for (int k = 0; k < g_nplug; k++) { st[n] = g_plug[k].s; nm[n] = g_plug[k].name; ad[n] = A_PLUG; na[n] = N_OF(A_PLUG); sc[n] = 0; n++; }
     pthread_mutex_unlock(&g_mtx);
     for (int k = 0; k < n; k++)
-        for (int a = 0; a < na[k]; a++) compare_one(st[k], nm[k], &ad[k][a], now);
+        for (int a = 0; a < na[k]; a++) compare_one(st[k], nm[k], &ad[k][a], sc[k], now);
 }
 
 /* ---- B3: one-time import of hcb_rrd's history ----------------------- */
