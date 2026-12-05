@@ -107,6 +107,21 @@ void fbdev_init(void)
     }
 #endif /* FBDEV_DISPLAY_POWER_ON */
 
+    /* happ_thermstat's room-temperature correction reads /tmp/fb0_blank
+     * (readDisplayPowerStatus) to know whether the LCD is powered. The stock
+     * qt-gui always writes "0" there; when the file is missing the display's
+     * self-heating is left out of the correction and the room temperature
+     * reads ~0.8-0.9 C high. FreeToon never blanks the framebuffer, so "0". */
+    {
+        FILE *bf = fopen("/tmp/fb0_blank", "w");
+        if (bf) {
+            fputs("0", bf);
+            fclose(bf);
+        } else {
+            perror("fopen(/tmp/fb0_blank)");
+        }
+    }
+
 #if USE_BSD_FBDEV
     struct fbtype fb;
     unsigned line_length;
