@@ -1059,7 +1059,7 @@
 - **Open**: does happ_thermstat write OpenTherm DID 57 (max CH setpoint) with the Verwarmingsinstallatie? Check with a Ketel-log on .18.
 
 ### 122. Release 1.0.31: agenda colours, weather icons, small °C, doorbell without HA, less drawing
-- **Status**: Prepared (2026-12-05) in release_v1.0.31/ (built from 7cef2f8, BUILD_VERSION=1.0.31; helpers and libttysniff.so copied from 1.0.30, sources unchanged; index.* from web/build.sh). abi-check OK on both targets; ld.so --verify OK on .24 (Toon 1) and .16 (Toon 2).
+- **Status**: PUBLISHED 2026-12-05. Prepared in release_v1.0.31/ (built from 7cef2f8, BUILD_VERSION=1.0.31; helpers and libttysniff.so copied from 1.0.30, sources unchanged; index.* from web/build.sh). abi-check OK on both targets; ld.so --verify OK on .24 (Toon 1) and .16 (Toon 2).
 - **Contents**: agenda colour per calendar + pages without scrolling (3d1e015, de502e2); dim clock centred setting; Toon 1 dim wake-ups (Arjan Waardenburg, PR #34); weather blocks and icons (Hein-Jan Leliveld, PR #35); small °C on dim screens and home tile (PRs #36-#38); LVGL patch 0004 (lv_obj_align_to only sets the align style on change: dim redraw -1/3); doorbell: picture fills the screen, any JPEG camera URL, POST /api/doorbell without HA (0d73bc0); adapters screen Online fix; dim clock fits its block; #121 step A history interface (all history reads/writes through hist.h; writes in-process, HomeWizard path tested on .16 with a fake P1 2026-12-05) and the shadow store (opt-in, off for users); clean stop on SIGTERM.
 
 ### 121. FreeToon without Eneco software: ReToon kernel + own replacements (future)
