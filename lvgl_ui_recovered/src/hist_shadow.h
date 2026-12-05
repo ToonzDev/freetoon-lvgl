@@ -10,6 +10,9 @@ void hist_shadow_write(const char * series, const char * res, const hist_pt_t * 
 /* An answer to one of our BoxTalk queries (called by boxtalk.c for every
  * query response); 1 = it was ours. */
 int  hist_shadow_on_response(const char * xml);
+/* A notification on the bus (called by boxtalk.c for every notify): a
+ * value from a device a logger follows is stored, as hcb_rrd does. */
+void hist_shadow_on_notify(const char * src_uuid, const char * xml);
 /* Flush and compare with hcb_rrd now (log lines "[hist-shadow] ..."). */
 void hist_shadow_compare_now(void);
 

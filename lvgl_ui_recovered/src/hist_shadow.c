@@ -249,6 +249,34 @@ int hist_shadow_on_response(const char * xml) {
     return 1;
 }
 
+/* Devices also send their values as notifications on the bus (the meter
+ * adapter's power every few seconds); hcb_rrd takes those, so a 5-minute
+ * average is built from all of them, not from one query a minute. */
+void hist_shadow_on_notify(const char * src_uuid, const char * xml) {
+    if (g_on != 1 || !src_uuid || !src_uuid[0] || !xml) return;
+    int idx[N_DEVICE_FED], n = 0;
+    char var[N_DEVICE_FED][48];
+    pthread_mutex_lock(&g_src_mtx);
+    for (int i = 0; i < N_DEVICE_FED; i++)
+        if (g_src[i].dev[0] && !strcmp(g_src[i].dev, src_uuid)) {
+            idx[n] = i;
+            snprintf(var[n], sizeof var[n], "%s", g_src[i].var);
+            n++;
+        }
+    pthread_mutex_unlock(&g_src_mtx);
+    long now = (long)time(NULL);
+    for (int k = 0; k < n; k++) {
+        char open[64];
+        snprintf(open, sizeof open, "<%s>", var[k]);
+        const char * p = strstr(xml, open);
+        if (!p) continue;
+        char * e;
+        p += strlen(open);
+        double v = strtod(p, &e);
+        if (e != p && !isnan(v)) add(DEVICE_FED[idx[k]], now, v);
+    }
+}
+
 static void feed(long now) {
     refresh_sources(now);
     for (int i = 0; i < N_DEVICE_FED; i++) {
