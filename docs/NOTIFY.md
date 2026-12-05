@@ -103,6 +103,19 @@ data:
 
 **Homey:** gebruik een HTTP-kaart in een flow (bijvoorbeeld uit de app "HTTP request flow cards"). Kies POST naar de URL hierboven, met de header `X-FreeToon-Token` en de JSON als body.
 
+## Deurbel met camerabeeld
+
+Met dezelfde sleutel kun je ook de deurbelpopup openen, met het beeld van je camera, zonder Home Assistant:
+
+```
+POST http://<ip-van-de-toon>:10081/api/doorbell
+X-FreeToon-Token: <sleutel>
+```
+
+- Zet eerst de **camera-URL** in **Instellingen → Home Assistant → Deurbel → Camera-URL**: een MJPEG-stream (`.../stream.mjpeg`) of een adres dat steeds een nieuwe JPEG geeft (bijvoorbeeld `http://<camera>/current.cgi`). Een gebruikersnaam en wachtwoord kunnen in het adres: `http://gebruiker:wachtwoord@<camera>/current.cgi`.
+- De popup ververst het beeld ongeveer elke seconde en sluit na het aantal seconden uit dezelfde instellingen.
+- Met Home Assistant werkt het ook nog zoals voorheen: de popup opent zodra de trigger-entiteit "aan" gaat.
+
 ## Via Telegram
 
 Heb je de FreeToon Telegram-bot ingesteld (Instellingen → Telegram)? Dan kan elke goedgekeurde chat een melding sturen:
