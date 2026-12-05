@@ -182,12 +182,19 @@ static long g_dev_at;
 static void refresh_devmap(long now) {
     if (g_dev_at && now - g_dev_at < DEVMAP_REFRESH_S) return;
     g_dev_at = now;
+    char line[640];
+    int o = 0;
     for (int i = 0; i < N_DEVICE_FED; i++) {
         char d[96] = "";
-        if (rrd_logger_device(DEVICE_FED[i].logger, d, sizeof d) != 0) d[0] = 0;
+        int rc = rrd_logger_device(DEVICE_FED[i].logger, d, sizeof d);
+        if (rc != 0) d[0] = 0;
+        if (rc == 0 && o < (int)sizeof line - 80)
+            o += snprintf(line + o, sizeof line - (size_t)o, " %s=%.8s", DEVICE_FED[i].logger, d[0] ? d : "-");
         if (!strcmp(d, "placeholder") || strlen(d) >= sizeof g_dev[0]) d[0] = 0;
         snprintf(g_dev[i], sizeof g_dev[0], "%s", d);
     }
+    /* which device each logger follows (rc != 0 = no such logger: left out) */
+    fprintf(stderr, "[hist-shadow] devices:%s\n", o ? line : " none");
 }
 
 /* In hdrv_zwave's getDevices.json: the object holding "uuid": "<dev>", and
@@ -216,13 +223,19 @@ static void feed(long now) {
     if (any) {
         enum { DEV_BUF = 96 * 1024 };
         char * body = malloc(DEV_BUF);
-        if (body && stats_http_get_timeout("hdrv_zwave?action=getDevices.json", body, DEV_BUF, 1, 4) == 0) {
+        static int n_log = 0;
+        int rc = body ? stats_http_get_timeout("hdrv_zwave?action=getDevices.json", body, DEV_BUF, 1, 4) : -1;
+        if (rc == 0) {
+            int found = 0;
             for (int i = 0; i < N_DEVICE_FED; i++) {
                 double v;
-                if (g_dev[i][0] && device_value(body, g_dev[i], DEVICE_FED[i].var, &v))
+                if (g_dev[i][0] && device_value(body, g_dev[i], DEVICE_FED[i].var, &v)) {
                     add(DEVICE_FED[i].logger, now, v);
+                    found++;
+                }
             }
-        }
+            if (n_log < 3 && ++n_log) fprintf(stderr, "[hist-shadow] device values: %d found (%zu bytes)\n", found, strlen(body));
+        } else if (n_log < 3 && ++n_log) fprintf(stderr, "[hist-shadow] getDevices.json not read (%d)\n", rc);
         free(body);
     }
     /* the boiler, as hcb_rrd's thermstat_* loggers sample it */
