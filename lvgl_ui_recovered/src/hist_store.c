@@ -389,3 +389,15 @@ int hs_sync(hs_t * s) {
     if (!s || hs_flush(s) != 0) return -1;
     return fsync(s->fd) == 0 ? 0 : -1;
 }
+
+int hs_checkpoint(hs_t * s) {
+    if (!s) return -1;
+    /* the open bins too, so a stop keeps them; they stay open, a later
+     * sample in the same bin simply replaces the value again */
+    pthread_mutex_lock(&s->mtx);
+    for (int i = 0; i < s->h.narch; i++)
+        if (s->r[i].open_b >= 0 && s->r[i].n > 0)
+            add_pending(&s->r[i], s->r[i].open_b, open_value(&s->r[i], s->h.a[i].cons));
+    pthread_mutex_unlock(&s->mtx);
+    return hs_sync(s);
+}

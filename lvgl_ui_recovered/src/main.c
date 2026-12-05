@@ -147,6 +147,9 @@ static int wait_for_next(uint32_t delay_ms) {
     return 0;
 }
 
+static volatile sig_atomic_t g_stop_sig = 0;
+static void on_sigterm(int sig) { g_stop_sig = sig; }
+
 static void on_sigpipe(int sig) { (void)sig; }
 
 int main(int argc, char** argv) {
@@ -184,6 +187,14 @@ int main(int argc, char** argv) {
         sigemptyset(&sa.sa_mask);
         sa.sa_flags = SA_RESTART;
         sigaction(SIGPIPE, &sa, NULL);
+        /* SIGTERM / SIGINT (killall, ui_launcher): the main loop writes the
+         * history store to flash first, then stops as before. kill -9 (the
+         * installer) cannot be caught: at most ~10 minutes of the 5-minute
+         * and minute series are lost then. */
+        sa.sa_handler = on_sigterm;
+        sa.sa_flags = 0;
+        sigaction(SIGTERM, &sa, NULL);
+        sigaction(SIGINT, &sa, NULL);
     }
 
     fprintf(stderr, "[main] starting toonui%s\n",
@@ -302,7 +313,10 @@ int main(int argc, char** argv) {
          * _exit restart is caught by the toon_wasm_host.sh respawn gate. */
         fprintf(stderr, "[main] headless WASM-host up — qt-gui owns the panel, "
                         "pwa_server serving :10081\n");
-        for (;;) pause();
+        while (!g_stop_sig) pause();             /* SIGTERM: stop as before */
+        signal(g_stop_sig, SIG_DFL);
+        raise(g_stop_sig);
+        return 0;
     }
 
     backlight_als_start();  /* poll the ambient sensor off the UI thread (auto-brightness) */
@@ -348,6 +362,15 @@ int main(int argc, char** argv) {
          * held back until the next 200 ms check. */
         int force_idle = touch_kick;
         touch_kick = wait_for_next(delay_ms);
+        if (g_stop_sig) {
+            extern void hist_shadow_stop(void);
+            hist_shadow_stop();
+            /* the log goes through logstamp's pipe and reader thread: give
+             * it a moment to write the last lines before the process ends */
+            usleep(300000);
+            signal(g_stop_sig, SIG_DFL);
+            raise(g_stop_sig);                     /* stop as before */
+        }
         /* Advance LVGL's clock by REAL elapsed wall time, not a fixed 5ms. A
          * slow render makes one iteration take far longer than 5ms; the old
          * fixed lv_tick_inc(5) then made lv_tick lag wall-clock badly, so

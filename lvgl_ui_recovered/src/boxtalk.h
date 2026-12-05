@@ -231,8 +231,9 @@ int boxtalk_wifi_scan(void);
 int boxtalk_wifi_connect(const char * ssid, const char * key);
 int boxtalk_wifi_disconnect(void);
 
-/* QueryStateVariable to any device; *reqid = the answer's request id. 0 = sent. */
+/* QueryStateVariable to any device; the answer carries `reqid` (chosen and
+ * registered by the caller before the call). 0 = sent. */
 int boxtalk_query_var(const char * dest, const char * service, const char * var,
-                      char * reqid, size_t reqidsz);
+                      const char * reqid);
 
 #endif

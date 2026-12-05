@@ -285,12 +285,20 @@ static void feed(long now) {
         q = g_src[i];
         pthread_mutex_unlock(&g_src_mtx);
         if (!q.dev[0]) continue;
+        /* our own request id, registered before sending: a fast device can
+         * answer before boxtalk_query_var returns */
+        static unsigned seq;
         char rid[32];
-        if (boxtalk_query_var(q.dev, q.svc, q.var, rid, sizeof rid) != 0) continue;
+        snprintf(rid, sizeof rid, "hs%d-%u", (int)getpid(), ++seq);
         pthread_mutex_lock(&g_src_mtx);
         snprintf(g_src[i].reqid, sizeof g_src[i].reqid, "%s", rid);
         g_src[i].asked = now;
         pthread_mutex_unlock(&g_src_mtx);
+        if (boxtalk_query_var(q.dev, q.svc, q.var, rid) != 0) {
+            pthread_mutex_lock(&g_src_mtx);
+            g_src[i].reqid[0] = 0;
+            pthread_mutex_unlock(&g_src_mtx);
+        }
     }
     /* the boiler, as hcb_rrd's thermstat_* loggers sample it */
     if (toon_state.water_pressure > 0.05f) add("thermstat_boilerChPressure", now, toon_state.water_pressure);
@@ -490,6 +498,16 @@ int hist_shadow_start(void) {
     pthread_t ti;
     if (pthread_create(&ti, NULL, import_thread, NULL) == 0) pthread_detach(ti);
     return 0;
+}
+
+void hist_shadow_stop(void) {
+    if (g_on != 1) return;
+    pthread_mutex_lock(&g_mtx);
+    int n = 0;
+    for (int i = 0; i < N_SERIES; i++) if (g_store[i] && hs_checkpoint(g_store[i]) == 0) n++;
+    for (int k = 0; k < g_nplug; k++) if (hs_checkpoint(g_plug[k].s) == 0) n++;
+    pthread_mutex_unlock(&g_mtx);
+    fprintf(stderr, "[hist-shadow] stop: %d series written\n", n);
 }
 
 void hist_shadow_compare_now(void) {

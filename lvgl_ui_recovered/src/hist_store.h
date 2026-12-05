@@ -55,6 +55,10 @@ int hs_read(hs_t * s, const char * res, long from, long to, int max, hist_pt_t *
 /* hs_flush, then make sure it is on flash (fsync). 0 = ok. */
 int hs_sync(hs_t * s);
 
+/* Before the process stops: the open bins too, then hs_sync. The store
+ * stays usable. 0 = ok. */
+int hs_checkpoint(hs_t * s);
+
 /* Flush and close. */
 void hs_close(hs_t * s);
 

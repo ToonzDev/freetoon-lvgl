@@ -1369,13 +1369,12 @@ static int send_query(const char* destuuid, const char* service, const char* sta
 }
 
 /* A state variable of any device on the bus, e.g. the meter devices
- * hcb_rrd samples. *reqid gets the request id the answer will carry; the
- * history store matches it (hist_shadow_on_response). 0 = sent. */
+ * hcb_rrd samples. The caller picks the request id the answer will carry and
+ * registers it BEFORE this call (a device can answer before send returns);
+ * the history store matches it (hist_shadow_on_response). 0 = sent. */
 int boxtalk_query_var(const char * dest, const char * service, const char * var,
-                      char * reqid, size_t reqidsz) {
-    if (settings.client_mode || !dest || !service || !var) return -1;
-    int req = __sync_fetch_and_add(&next_req, 1);
-    snprintf(reqid, reqidsz, "%d-%d", getpid(), req);
+                      const char * reqid) {
+    if (settings.client_mode || !dest || !service || !var || !reqid || !reqid[0]) return -1;
     char buf[1024];
     snprintf(buf, sizeof(buf),
         "<query class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
