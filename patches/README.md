@@ -33,6 +33,15 @@ To apply them by hand:
   The software renderer could not rotate or scale `LV_IMG_CF_ALPHA_8BIT`
   images with recolor; the animation overlay (leaves, hearts) depends on it.
 
+- **`lvgl-0004-align-to-set-align-style-only-on-change.patch`**
+  `lv_obj_align_to` set the align style on every call, and setting a style
+  redraws the object even when the value is the same. FreeToon re-aligns
+  labels on every UI refresh, so labels that did not move were redrawn all
+  the time. With the patch the style is only set when it changes
+  (`lv_obj_set_pos` already compared). Idle redraw on the dim screens went
+  from 0.33-0.37 to 0.22-0.24 screens/s, the home screen to 0.00 (2026-12-05);
+  renders are pixel-identical.
+
 0002 and 0003 were first committed inside the submodule itself (2026-11),
 which made the superproject point at a commit that exists only on one PC: a
 fresh clone could not build. Never commit inside the submodule; add a patch
