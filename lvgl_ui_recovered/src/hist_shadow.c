@@ -102,7 +102,7 @@ static int find_series(const char * name) {
 }
 
 static int safe_name(const char * n) {
-    if (!n || !n[0] || strlen(n) > 48) return 0;
+    if (!n || !n[0] || strlen(n) > 63) return 0;   /* plug loggers are ~50 characters */
     for (const char * c = n; *c; c++)
         if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '-'))
             return 0;
