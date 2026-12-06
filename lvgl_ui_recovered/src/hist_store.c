@@ -269,6 +269,21 @@ static int fill_slots(hs_t * s, int i, int64_t b0, int64_t count, int32_t v) {
     return 0;
 }
 
+/* Write `count` values from bin b0 on (wraps around the ring); of more than
+ * the ring holds only the newest count. */
+static int write_slots(hs_t * s, int i, int64_t b0, const int32_t * v, int64_t count) {
+    disk_arch_t * a = &s->h.a[i];
+    if (count > a->nbins) { v += count - a->nbins; b0 += count - a->nbins; count = a->nbins; }
+    while (count > 0) {
+        int64_t slot = b0 % a->nbins;
+        int64_t run = a->nbins - slot;
+        if (run > count) run = count;
+        if (write_all(s->fd, v, (size_t)run * 4, (off_t)a->data_off + (off_t)slot * 4) != 0) return -1;
+        b0 += run; v += run; count -= run;
+    }
+    return 0;
+}
+
 static int cmp_pend(const void * x, const void * y) {
     const pend_t * p = x, * q = y;
     if (p->b != q->b) return p->b < q->b ? -1 : 1;
@@ -284,14 +299,29 @@ int hs_flush(hs_t * s) {
         ram_arch_t * r = &s->r[i];
         if (!r->npend) continue;
         qsort(r->pend, (size_t)r->npend, sizeof *r->pend, cmp_pend);
-        for (int k = 0; k < r->npend && rc == 0; k++) {
+        /* sorted by bin, then by age: the last entry of a bin wins. Bins
+         * that follow each other go out in one write (an import or a
+         * catch-up after a restart is one write per run, not per bin). */
+        int k = 0;
+        while (k < r->npend && rc == 0) {
             int64_t b = r->pend[k].b;
-            if (k + 1 < r->npend && r->pend[k + 1].b == b) continue;   /* a later value follows */
-            if (a->head >= 0 && b <= a->head - a->nbins) continue;   /* dropped out of the ring */
+            while (k + 1 < r->npend && r->pend[k + 1].b == b) k++;
+            if (a->head >= 0 && b <= a->head - a->nbins) { k++; continue; }   /* dropped out of the ring */
             if (a->head >= 0 && b > a->head + 1)                     /* empty the skipped bins */
                 rc = fill_slots(s, i, a->head + 1, b - a->head - 1, HS_EMPTY);
-            if (rc == 0) rc = fill_slots(s, i, b, 1, r->pend[k].v);
-            if (rc == 0 && b > a->head) a->head = b;
+            int32_t run[512];
+            int n = 0;
+            run[n++] = r->pend[k].v;
+            k++;
+            while (k < r->npend && n < (int)(sizeof run / sizeof run[0])) {
+                int64_t nb = r->pend[k].b;
+                if (nb != b + n) break;
+                while (k + 1 < r->npend && r->pend[k + 1].b == nb) k++;
+                run[n++] = r->pend[k].v;
+                k++;
+            }
+            if (rc == 0) rc = write_slots(s, i, b, run, n);
+            if (rc == 0 && b + n - 1 > a->head) a->head = b + n - 1;
             changed = 1;
         }
         if (rc == 0) { r->npend = 0; r->seq = 0; }

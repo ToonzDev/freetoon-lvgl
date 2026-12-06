@@ -86,7 +86,12 @@ int main(void){
   s=hs_open(S5,0,gas,2);
   long start=T0-43830L*H;
   for(long k=0;k<43830;k++){ hs_put(s,"5yrhours",start+k*H,1000000+k*7); if(k%24==0) hs_put(s,"10yrdays",start+k*H,1000000+k*7); }
-  hs_flush(s); hs_close(s);
+  unsigned long long wb0,ww0,ws0,wb1,ww1,ws1; hs_stats(&wb0,&ww0,&ws0);
+  hs_flush(s);
+  hs_stats(&wb1,&ww1,&ws1);
+  /* consecutive bins in one write per run (the ring wraps once per archive): 43830+3653 bins, a handful of writes */
+  CHECK(ww1-ww0 <= 200 && wb1-wb0 >= (43830ULL+1827)*4);
+  hs_close(s);
   double t1=now_s();
   s=hs_open(S5,0,gas,2);
   n=hs_read(s,"5yrhours",0,0,512,o);
