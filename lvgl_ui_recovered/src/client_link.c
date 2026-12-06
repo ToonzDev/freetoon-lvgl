@@ -23,6 +23,7 @@
 #include "homeassistant.h"
 #include "homewizard.h"
 #include "meteradapter.h"
+#include "energy.h"
 #include "ventilation.h"
 #include "weather.h"
 #include "wastecollection.h"
@@ -305,8 +306,10 @@ void client_link_apply_state(const char * j) {
      * energy_elec_today_kwh() / energy_gas_today_m3() take these first. */
     {
         double d;
-        if (jnum(j, "day_kwh", &d) && d >= 0) meter_state.elec_today_kwh = (float)d;
-        if (jnum(j, "day_gas", &d) && d >= 0) meter_state.gas_today_m3 = (float)d;
+        double dk = -1, dg = -1;
+        if (jnum(j, "day_kwh", &d) && d >= 0) dk = d;
+        if (jnum(j, "day_gas", &d) && d >= 0) dg = d;
+        energy_master_today(dk, dg);
     }
 
     /* ---- weather hourly forecast array ---- */
@@ -788,23 +791,13 @@ static void poll_stock_master(void) {
                 if (p_pu && jnum(p_pu, "value", &pu)) {
                     const char * p_pp = strstr(buf, "\"powerProduction\"");
                     if (p_pp) jnum(p_pp, "value", &pp);
-                    float pw = (float)(pu - pp);
-                    meter_state.power_w = pw;
-                    meter_state.connected = 1;
-                    hw_state.power_w = pw;
-                    hw_state.connected_p1 = 1;
+                    energy_master_power((float)(pu - pp));
                 }
             } else {
                 /* Fallback to hcb_rrd elec_flow */
                 double pwd;
                 if (hist_last("elec_flow", "5min", &pwd, NULL, HIST_QUICK) == 0 && !isnan(pwd)) {
-                    {
-                        float pw = (float)pwd;
-                        meter_state.power_w = pw;
-                        meter_state.connected = 1;
-                        hw_state.power_w = pw;
-                        hw_state.connected_p1 = 1;
-                    }
+                    energy_master_power((float)pwd);
                 }
             }
         }
@@ -822,11 +815,7 @@ static void poll_stock_master(void) {
             /* the master's hourly counters (hist.h): dm3 -> m3, Wh -> kWh */
             double d, tot;
             if (hist_delta("gas_quantity", "5yrhours", (long)midnight, (long)now_ts, &d, &tot, HIST_QUICK) > 0) {
-                meter_state.gas_today_m3 = (float)(d / 1000.0);
-                meter_state.gas_m3 = (float)(tot / 1000.0);
-                hw_state.gas_m3 = (float)(tot / 1000.0);
-                hw_state.gas_hour_m3 = (float)(d / 1000.0);
-                hw_state.connected_p1 = 1;
+                energy_master_gas(tot / 1000.0, d / 1000.0);
             }
 
             /* Electricity day total */
@@ -836,7 +825,7 @@ static void poll_stock_master(void) {
                 { e_tot += (float)(d / 1000.0); have_e = 1; }
             if (hist_delta("elec_quantity_lt", "5yrhours", (long)midnight, (long)now_ts, &d, NULL, HIST_QUICK) > 0)
                 { e_tot += (float)(d / 1000.0); have_e = 1; }
-            if (have_e) meter_state.elec_today_kwh = e_tot;
+            if (have_e) energy_master_today(e_tot, -1);
 
             /* Water pressure from hcb_rrd */
             static const struct {

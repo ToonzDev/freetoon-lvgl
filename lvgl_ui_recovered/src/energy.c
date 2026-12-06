@@ -19,9 +19,34 @@
 extern meter_state_t meter_state;
 extern hw_state_t    hw_state;
 
+/* ---- a client Toon's source: its master (client_link.c) ---------------- */
+#define MASTER_STALE_S 300
+static struct {
+    volatile float power_w;
+    volatile long  power_at;          /* time() of the last power, 0 = never */
+    volatile float gas_m3;            /* the master's gas counter, <0 = not known */
+    volatile float gas_today_m3;      /* <0 = not known */
+    volatile float elec_today_kwh;    /* <0 = not known */
+} g_master = { 0, 0, -1.0f, -1.0f, -1.0f };
+
+void energy_master_power(float w) { g_master.power_w = w; g_master.power_at = (long)time(NULL); }
+void energy_master_gas(double total_m3, double today_m3) {
+    if (total_m3 >= 0) g_master.gas_m3 = (float)total_m3;
+    if (today_m3 >= 0) g_master.gas_today_m3 = (float)today_m3;
+}
+void energy_master_today(double elec_kwh, double gas_m3) {
+    if (elec_kwh >= 0) g_master.elec_today_kwh = (float)elec_kwh;
+    if (gas_m3 >= 0)   g_master.gas_today_m3 = (float)gas_m3;
+}
+static int master_fresh(void) {
+    long at = g_master.power_at;
+    return at > 0 && (long)time(NULL) - at < MASTER_STALE_S;
+}
+
 int energy_connected(void) {
     if (settings.client_mode) {
-        return meter_state.connected || hw_state.connected_p1 || (settings.enable_ha && ha_state.have_power);
+        return master_fresh() || meter_state.connected || hw_state.connected_p1 ||
+               (settings.enable_ha && ha_state.have_power);
     }
     switch (settings.energy_source) {
         case 1:  return settings.enable_p1_elec && hw_state.connected_p1;
@@ -33,6 +58,7 @@ int energy_connected(void) {
 
 float energy_power_w(void) {
     if (settings.client_mode) {
+        if (master_fresh()) return g_master.power_w;
         if (hw_state.connected_p1) return hw_state.power_w;
         if (meter_state.connected) return meter_state.power_w;
         if (settings.enable_ha && ha_state.have_power) return ha_state.energy_power_w;
@@ -48,6 +74,7 @@ float energy_power_w(void) {
 /* Cumulative gas (<0 means "no gas reading available"). */
 float energy_gas_m3(void) {
     if (settings.client_mode) {
+        if (g_master.gas_m3 > 0) return g_master.gas_m3;
         if (hw_state.connected_p1) return hw_state.gas_m3;
         if (meter_state.gas_m3 > 0) return meter_state.gas_m3;
         if (settings.enable_ha && ha_state.have_gas) return ha_state.energy_gas_m3;
@@ -63,6 +90,8 @@ float energy_gas_m3(void) {
 /* Trailing-hour gas. */
 float energy_gas_hour_m3(void) {
     if (settings.client_mode) {
+        /* the master sends no hourly rate: the day so far, as before */
+        if (g_master.gas_today_m3 >= 0) return g_master.gas_today_m3;
         if (hw_state.connected_p1) return hw_state.gas_hour_m3;
         if (meter_state.gas_now_m3h > 0) return meter_state.gas_now_m3h;
         if (meter_state.gas_today_m3 >= 0) return meter_state.gas_today_m3;
@@ -367,6 +396,7 @@ float energy_water_today_m3(void) {
  * HomeWizard/ESPHome P1 and the meter total for Home Assistant. */
 float energy_gas_today_m3(void) {
     if (settings.client_mode) {
+        if (g_master.gas_today_m3 >= 0) return g_master.gas_today_m3;
         if (meter_state.gas_today_m3 >= 0) return meter_state.gas_today_m3;
         if (hw_state.connected_p1 && hw_state.gas_m3 > 0) return gas_since_midnight(hw_state.gas_m3);
         if (settings.enable_ha && ha_state.have_gas) return gas_since_midnight(ha_state.energy_gas_m3);
@@ -459,6 +489,7 @@ static float elec_since_midnight(double cum_kwh) {
 /* Today's total electricity import in kWh (<0 when unavailable). */
 float energy_elec_today_kwh(void) {
     if (settings.client_mode) {
+        if (g_master.elec_today_kwh >= 0) return g_master.elec_today_kwh;
         if (meter_state.elec_today_kwh >= 0) return meter_state.elec_today_kwh;
         if (hw_state.connected_p1) {
             double c = hw_state.kwh_import_total > 0 ? hw_state.kwh_import_total

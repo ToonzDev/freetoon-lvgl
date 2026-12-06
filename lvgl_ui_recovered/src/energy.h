@@ -38,6 +38,14 @@ typedef struct {
 } energy_readings_t;
 int energy_readings(energy_readings_t * r);
 
+/* A client Toon's source: its master's values, handed over by client_link.c
+ * (they used to be written into the meter-adapter and HomeWizard state,
+ * which made the client's own adapter look online). Values < 0 are ignored.
+ * The master counts as connected while its power arrived in the last 5 min. */
+void energy_master_power(float w);
+void energy_master_gas(double total_m3, double today_m3);
+void energy_master_today(double elec_kwh, double gas_m3);
+
 /* Solar production (watts). Independent of energy_source — a meter can only see
  * net export, never gross production, so this always comes from the configured
  * HA production sensor. energy_have_solar() is 0 when it isn't set up. */
