@@ -416,6 +416,15 @@ static void sim_ma_mock(void) {
 
 static void mock_state(void) {
     if (getenv("SIM_MA")) sim_ma_mock();
+    /* SIM_READINGS="<normal Wh>,<low Wh>,<gas l>": the meter adapter's own
+     * registers (happ_pwrusage datasets), as in the "Meterstanden" pop-up */
+    if (getenv("SIM_READINGS")) {
+        double a = -1, b = -1, c = -1;
+        sscanf(getenv("SIM_READINGS"), "%lf,%lf,%lf", &a, &b, &c);
+        meter_state.reading_elec_normal_wh = a;
+        meter_state.reading_elec_low_wh    = b;
+        meter_state.reading_gas_l          = c;
+    }
     /* Hue: a few lamps so the Hue screen has rows to render. */
     {
         static const struct { const char * id, * name; int on, pct, dim; } H[] = {

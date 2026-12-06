@@ -6,6 +6,8 @@
 #include "boxtalk.h"
 #include "homewizard.h"
 #include "meteradapter.h"
+#include "energy.h"
+#include <math.h>
 #include "settings.h"
 #include <stdio.h>
 #include <string.h>
@@ -85,21 +87,26 @@ void canonical_state_get_energy(canonical_energy_t * out) {
     if (!out) return;
     memset(out, 0, sizeof(*out));
 
-    if (hw_state.connected_p1) {
-        out->power_w          = hw_state.power_w;
-        out->kwh_import_t1    = hw_state.kwh_import_t1;
-        out->kwh_import_t2    = hw_state.kwh_import_t2;
-        out->kwh_import_total = hw_state.kwh_import_total;
-        out->kwh_export_total = hw_state.kwh_export_total;
-        out->gas_m3           = hw_state.gas_m3;
-        out->gas_hour_m3      = hw_state.gas_hour_m3;
-        out->voltage_l1       = hw_state.voltage_l1_v;
-        out->current_l1       = hw_state.current_l1_a;
-        out->tariff           = hw_state.tariff;
-        out->connected        = 1;
-    } else if (meter_state.connected) {
-        out->power_w   = meteradapter_power_w();   /* stock "Verbruik nu" */
-        out->connected = 1;
+    /* whatever the energy source (energy.h): HomeWizard / ESPHome P1, the
+     * Toon's meter adapter, Home Assistant. t1 = low, t2 = normal (DSMR). */
+    out->connected = energy_connected();
+    out->power_w   = energy_power_w();
+    energy_readings_t rd;
+    if (energy_readings(&rd)) {
+        #define KWH(x) (isnan(x) ? 0.0f : (float)((x) / 1000.0))
+        out->kwh_import_t1    = KWH(rd.elec_low_wh);
+        out->kwh_import_t2    = KWH(rd.elec_normal_wh);
+        out->kwh_import_total = out->kwh_import_t1 + out->kwh_import_t2;
+        out->kwh_export_total = KWH(rd.prod_low_wh) + KWH(rd.prod_normal_wh);
+        #undef KWH
+    }
+    float g = energy_gas_m3(), gh = energy_gas_hour_m3();
+    out->gas_m3      = g  > 0 ? g  : 0;
+    out->gas_hour_m3 = gh > 0 ? gh : 0;
+    if (hw_state.connected_p1) {   /* only a HomeWizard P1 reports these */
+        out->voltage_l1 = hw_state.voltage_l1_v;
+        out->current_l1 = hw_state.current_l1_a;
+        out->tariff     = hw_state.tariff;
     }
 }
 

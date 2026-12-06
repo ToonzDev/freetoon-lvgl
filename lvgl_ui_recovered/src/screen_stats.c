@@ -300,29 +300,12 @@ static void on_meter_open(lv_event_t * e) {
      * Only without any of those: the hcb_rrd loggers. Those are hcb_rrd's
      * own running totals and can differ from the meter (backlog #38: after a
      * meter swap they kept counting from the old values), so say so. */
-    double e_nt = NAN, e_lt = NAN, gas = NAN, p_nt = NAN, p_lt = NAN;
+    energy_readings_t rd;
+    int have = energy_readings(&rd);
+    double e_nt = rd.elec_normal_wh, e_lt = rd.elec_low_wh, gas = rd.gas_l,
+           p_nt = rd.prod_normal_wh, p_lt = rd.prod_low_wh;
     int from_rrd = 0;
-    #define POS_OR_NAN(x) ((x) > 0 ? (double)(x) : NAN)
-    if (settings.energy_source == 1 && hw_state.connected_p1) {
-        e_nt = POS_OR_NAN(hw_state.kwh_import_t2) * 1000.0;
-        e_lt = POS_OR_NAN(hw_state.kwh_import_t1) * 1000.0;
-        gas  = POS_OR_NAN(hw_state.gas_m3) * 1000.0;
-        p_nt = POS_OR_NAN(hw_state.kwh_export_t2) * 1000.0;
-        p_lt = POS_OR_NAN(hw_state.kwh_export_t1) * 1000.0;
-    } else if (settings.energy_source == 2 && p1esp_state.connected) {
-        e_nt = POS_OR_NAN(p1esp_state.kwh_import_t2) * 1000.0;
-        e_lt = POS_OR_NAN(p1esp_state.kwh_import_t1) * 1000.0;
-        gas  = POS_OR_NAN(p1esp_state.gas_m3) * 1000.0;
-        p_nt = POS_OR_NAN(p1esp_state.kwh_export_t2) * 1000.0;
-        p_lt = POS_OR_NAN(p1esp_state.kwh_export_t1) * 1000.0;
-    } else if (meter_state.reading_elec_normal_wh > 0 || meter_state.reading_elec_low_wh > 0 ||
-               meter_state.reading_gas_l > 0) {
-        e_nt = POS_OR_NAN(meter_state.reading_elec_normal_wh);
-        e_lt = POS_OR_NAN(meter_state.reading_elec_low_wh);
-        gas  = POS_OR_NAN(meter_state.reading_gas_l);
-        p_nt = POS_OR_NAN(meter_state.reading_prod_normal_wh);
-        p_lt = POS_OR_NAN(meter_state.reading_prod_low_wh);
-    } else {
+    if (!have) {
         /* local hcb_rrd (or the master's in client mode), a few small requests */
         e_nt = meter_latest("elec_quantity_nt");
         e_lt = meter_latest("elec_quantity_lt");
@@ -331,12 +314,8 @@ static void on_meter_open(lv_event_t * e) {
         p_lt = meter_latest("elec_quantity_lt_produ");
         from_rrd = !isnan(e_nt) || !isnan(e_lt) || !isnan(gas);
     }
-    #undef POS_OR_NAN
     fprintf(stderr, "[meter] Meterstanden source: %s (normal %.0f, low %.0f, gas %.0f)\n",
-            (settings.energy_source == 1 && hw_state.connected_p1) ? "HomeWizard P1"
-            : (settings.energy_source == 2 && p1esp_state.connected) ? "ESPHome P1"
-            : from_rrd ? "hcb_rrd fallback (no happ_pwrusage dataset)"
-            : (meter_state.reading_elec_normal_wh > 0 || meter_state.reading_gas_l > 0) ? "happ_pwrusage dataset" : "none",
+            have ? rd.source : from_rrd ? "hcb_rrd fallback (no happ_pwrusage dataset)" : "none",
             e_nt, e_lt, gas);
     int has_prod = !isnan(p_nt) || !isnan(p_lt);
 
@@ -1689,7 +1668,7 @@ static void render_chart(void) {
 
         double cur = NAN;
         if (g_time_offset == 0) {
-            if (selected_metric == 0)                                            cur = hw_state.power_w;
+            if (selected_metric == 0 && energy_connected())                      cur = energy_power_w();
             else if (selected_metric == 1 && energy_have_solar())                cur = energy_solar_w();
             else if (selected_metric == 2) {
                 if (energy_gas_hour_m3() >= 0) cur = energy_gas_hour_m3();

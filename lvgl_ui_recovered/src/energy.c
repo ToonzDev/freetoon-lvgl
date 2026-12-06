@@ -8,6 +8,7 @@
 #include "solar_app.h"
 #include "i18n.h"
 #include "http.h"
+#include <math.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -73,6 +74,39 @@ float energy_gas_hour_m3(void) {
             if (meter_state.gas_now_m3h > 0) return meter_state.gas_now_m3h;
             return meter_state.gas_today_m3 >= 0 ? meter_state.gas_today_m3 : -1.0f;
     }
+}
+
+int energy_readings(energy_readings_t * r) {
+    if (!r) return 0;
+    r->elec_normal_wh = r->elec_low_wh = r->prod_normal_wh = r->prod_low_wh = r->gas_l = NAN;
+    r->source = NULL;
+    #define POS_OR_NAN(x) ((x) > 0 ? (double)(x) : NAN)
+    if (settings.energy_source == 1 && hw_state.connected_p1) {
+        r->elec_normal_wh = POS_OR_NAN(hw_state.kwh_import_t2) * 1000.0;
+        r->elec_low_wh    = POS_OR_NAN(hw_state.kwh_import_t1) * 1000.0;
+        r->gas_l          = POS_OR_NAN(hw_state.gas_m3) * 1000.0;
+        r->prod_normal_wh = POS_OR_NAN(hw_state.kwh_export_t2) * 1000.0;
+        r->prod_low_wh    = POS_OR_NAN(hw_state.kwh_export_t1) * 1000.0;
+        r->source = "HomeWizard P1";
+    } else if (settings.energy_source == 2 && p1esp_state.connected) {
+        r->elec_normal_wh = POS_OR_NAN(p1esp_state.kwh_import_t2) * 1000.0;
+        r->elec_low_wh    = POS_OR_NAN(p1esp_state.kwh_import_t1) * 1000.0;
+        r->gas_l          = POS_OR_NAN(p1esp_state.gas_m3) * 1000.0;
+        r->prod_normal_wh = POS_OR_NAN(p1esp_state.kwh_export_t2) * 1000.0;
+        r->prod_low_wh    = POS_OR_NAN(p1esp_state.kwh_export_t1) * 1000.0;
+        r->source = "ESPHome P1";
+    } else if (meter_state.reading_elec_normal_wh > 0 || meter_state.reading_elec_low_wh > 0 ||
+               meter_state.reading_gas_l > 0) {
+        r->elec_normal_wh = POS_OR_NAN(meter_state.reading_elec_normal_wh);
+        r->elec_low_wh    = POS_OR_NAN(meter_state.reading_elec_low_wh);
+        r->gas_l          = POS_OR_NAN(meter_state.reading_gas_l);
+        r->prod_normal_wh = POS_OR_NAN(meter_state.reading_prod_normal_wh);
+        r->prod_low_wh    = POS_OR_NAN(meter_state.reading_prod_low_wh);
+        r->source = "happ_pwrusage dataset";
+    }
+    #undef POS_OR_NAN
+    return !isnan(r->elec_normal_wh) || !isnan(r->elec_low_wh) || !isnan(r->gas_l) ||
+           !isnan(r->prod_normal_wh) || !isnan(r->prod_low_wh);
 }
 
 /* --- gas used since local midnight, for sources that only give a meter

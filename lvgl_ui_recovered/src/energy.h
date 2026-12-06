@@ -23,6 +23,21 @@ float energy_water_today_m3(void);
 float energy_elec_today_kwh(void);   /* today's electricity in kWh, or <0 when unavailable */
 const char * energy_offline_label(void);   /* "P1 offline" / "Initializing..." etc */
 
+/* The meter's own registers (what the stock "Meterstanden" pop-up shows),
+ * from the energy source: a HomeWizard or ESPHome P1 (the telegram totals;
+ * Dutch DSMR tariff 1 = low, tariff 2 = normal) or, otherwise, the Toon's
+ * meter adapter (happ_pwrusage's powerUsage / gasUsage datasets). Wh and
+ * litres; NAN = not known. Returns 1 when any register is known, 0 when
+ * none (the caller may then fall back to the history store). A new source
+ * (ReToon's meter, our own Z-Wave client) is one more branch in energy.c. */
+typedef struct {
+    double elec_normal_wh, elec_low_wh;   /* import */
+    double prod_normal_wh, prod_low_wh;   /* export (production) */
+    double gas_l;
+    const char * source;                  /* for the log: "HomeWizard P1", ... */
+} energy_readings_t;
+int energy_readings(energy_readings_t * r);
+
 /* Solar production (watts). Independent of energy_source — a meter can only see
  * net export, never gross production, so this always comes from the configured
  * HA production sensor. energy_have_solar() is 0 when it isn't set up. */
