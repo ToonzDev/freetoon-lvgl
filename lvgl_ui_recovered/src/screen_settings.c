@@ -36,6 +36,7 @@
 #include "weather.h"
 #include "backlight.h"
 #include "boxtalk.h"
+#include "wifi.h"
 #include "icons.h"
 #include "wxicon.h"
 #include "tile_slots.h"
@@ -1577,28 +1578,13 @@ static lv_obj_t * waste_field(lv_obj_t * p, int x, int y, int w, const char * lb
 
 /* ---- WiFi QR tile (tile_wifiqr.c): which network the QR code holds ---- */
 static lv_obj_t * wq_ta_ssid, * wq_ta_pass, * wq_lbl_cur, * wq_dd_sec;
-/* "Kies netwerk": a scan via hcb_netcon (GetWirelessNetworks, as the WiFi
+/* "Kies netwerk": a scan through wifi.h (today hcb_netcon, as the WiFi
  * screen does), the networks in range as buttons; a pick fills in the name
  * and the security. The Toon's radio is 2.4 GHz only. */
 #define WQ_NET_MAX 32
 static struct { char ssid[48]; int quality; int sec; } wq_net[WQ_NET_MAX];
 static int wq_net_n, wq_scan_secs;
 static lv_obj_t * wq_scan_list, * wq_scan_lbl;
-static int wq_xml(const char * a, const char * end, const char * tag, char * out, size_t n) {
-    char o[32], c[32];
-    snprintf(o, sizeof o, "<%s>", tag);
-    snprintf(c, sizeof c, "</%s>", tag);
-    const char * p = strstr(a, o);
-    if (!p || p >= end) { out[0] = 0; return 0; }
-    p += strlen(o);
-    const char * q = strstr(p, c);
-    if (!q || q > end) { out[0] = 0; return 0; }
-    size_t l = (size_t)(q - p);
-    if (l >= n) l = n - 1;
-    memcpy(out, p, l);
-    out[l] = 0;
-    return 1;
-}
 static void on_wq_pick(lv_event_t * e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     if (i < 0 || i >= wq_net_n) return;
@@ -1610,31 +1596,22 @@ static void on_wq_pick(lv_event_t * e) {
 }
 static void wq_scan_tick(void) {
     if (!wq_scan_list) return;
-    if (netcon_response_ready && strstr(netcon_response_buf, "GetWirelessNetworksResponse")) {
-        const char * buf = netcon_response_buf, * end = buf + strlen(buf);
+    static wifi_ap_t aps[WIFI_MAX_AP];
+    int nap = 0;
+    if (wifi_poll(NULL, aps, WIFI_MAX_AP, &nap) == WIFI_EV_SCAN) {
         wq_net_n = 0;
-        for (const char * a = buf; wq_net_n < WQ_NET_MAX && (a = strstr(a, "<WirelessNetwork>")) != NULL; ) {
-            const char * z = strstr(a, "</WirelessNetwork>");
-            if (!z) break;
-            char ssid[48], q[16], auth[24];
-            if (wq_xml(a, z, "ESSID", ssid, sizeof ssid) && ssid[0]) {
-                wq_xml(a, z, "Quality", q, sizeof q);
-                wq_xml(a, z, "Auth", auth, sizeof auth);
-                int dup = -1;
-                for (int k = 0; k < wq_net_n; k++) if (!strcmp(wq_net[k].ssid, ssid)) dup = k;
-                int qual = (int)strtol(q, NULL, 10);
-                if (dup >= 0) { if (qual > wq_net[dup].quality) wq_net[dup].quality = qual; }
-                else {
-                    snprintf(wq_net[wq_net_n].ssid, sizeof wq_net[0].ssid, "%s", ssid);
-                    wq_net[wq_net_n].quality = qual;
-                    wq_net[wq_net_n].sec = !strcmp(auth, "OPEN") ? 2 : strstr(auth, "WEP") ? 1 : 0;
-                    wq_net_n++;
-                }
+        for (int k = 0; k < nap && wq_net_n < WQ_NET_MAX; k++) {
+            const wifi_ap_t * ap = &aps[k];
+            int dup = -1;
+            for (int m = 0; m < wq_net_n; m++) if (!strcmp(wq_net[m].ssid, ap->ssid)) dup = m;
+            if (dup >= 0) { if (ap->quality > wq_net[dup].quality) wq_net[dup].quality = ap->quality; }
+            else {
+                snprintf(wq_net[wq_net_n].ssid, sizeof wq_net[0].ssid, "%s", ap->ssid);
+                wq_net[wq_net_n].quality = ap->quality;
+                wq_net[wq_net_n].sec = !strcmp(ap->auth, "OPEN") ? 2 : strstr(ap->auth, "WEP") ? 1 : 0;
+                wq_net_n++;
             }
-            a = z + 1;
         }
-        netcon_response_ready = 0;
-        (void)end;
         for (int i = 0; i < wq_net_n; i++)                 /* strongest first */
             for (int j = i + 1; j < wq_net_n; j++)
                 if (wq_net[j].quality > wq_net[i].quality) {
@@ -1681,8 +1658,8 @@ static void on_wq_scan(lv_event_t * e) {
     lv_obj_set_flex_flow(wq_scan_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(wq_scan_list, LV_DIR_VER);
     wq_scan_secs = 0;
-    netcon_response_ready = 0;
-    boxtalk_wifi_scan();
+    wifi_poll(NULL, NULL, 0, NULL);   /* drop an answer still waiting */
+    wifi_request_scan();
     modal_tick_fn = wq_scan_tick;
     modal_timer = lv_timer_create(modal_timer_cb, 1000, NULL);
 }

@@ -1,14 +1,10 @@
 /*
  * WiFi screen — Settings -> WiFi.
  *
- * Native BoxTalk path via boxtalk.c to hcb_netcon (the Toon's network
- * manager, serviceId NetworkInformation, destuuid qb-...:hcb_netcon):
- *   GetWirelessNetworkInformation  -> current link (SSID/signal/IP)
- *   GetWirelessNetworks            -> scan results (briefly re-inits wlan0)
- *   SetWirelessNetworkInformation  -> connect (SSID + EncryptionKey)
- * Responses land in netcon_response_buf; we poll netcon_response_ready in the
- * refresh timer and parse on the UI thread. Internet-reachability is a
- * genuinely external check (http_fetch to 1.1.1.1) run on a worker thread.
+ * Through wifi.h (backlog #121 step A): the current link, a scan, connect
+ * and disconnect; today implemented on Eneco's hcb_netcon (wifi_eneco.c).
+ * wifi_poll() in the refresh timer hands back what arrived. Internet
+ * reachability is a genuinely external check (http_fetch) on a worker thread.
  *
  * WPS: hcb_netcon does NOT expose WPS, and driving wpa_supplicant directly
  * behind hcb_netcon's back would fight its connection management — so WPS is
@@ -18,7 +14,7 @@
 #include "tile_wifiqr.h"   /* QR-code button */
 #include "display.h"
 #include "i18n.h"
-#include "boxtalk.h"
+#include "wifi.h"
 #include "http.h"
 #include "settings.h"
 #include "theme.h"
@@ -36,14 +32,9 @@
 #define COL_OFF      THEME_OFF
 #define COL_ACCENT   THEME_BTN_ACCENT
 
-#define MAX_AP 32
+#define MAX_AP WIFI_MAX_AP
 
-typedef struct {
-    char ssid[48];
-    int  quality;     /* 0..100 */
-    int  signal_dbm;
-    int  secured;     /* 0 = open, 1 = encrypted */
-} ap_t;
+typedef wifi_ap_t ap_t;
 
 static lv_obj_t * scr_root   = NULL;
 static lv_obj_t * lbl_status = NULL;   /* connected SSID + signal + internet */
@@ -63,72 +54,6 @@ static int  g_status_ticks = 0;
 static int  g_status_known = 0;   /* 0 until the first real status response lands;
                                      keeps "querying..." up instead of flashing a
                                      false "not connected" before the query returns */
-
-/* ===================================================================== */
-/* XML helper                                                            */
-/* ===================================================================== */
-static int xml_elem(const char * src, const char * end, const char * key,
-                    char * out, size_t outsz) {
-    char open[40]; snprintf(open, sizeof open, "<%s>", key);
-    const char * p = strstr(src, open);
-    if (!p || p >= end) { if (out && outsz) out[0] = 0; return 0; }
-    p += strlen(open);
-    char close[40]; snprintf(close, sizeof close, "</%s>", key);
-    const char * q = strstr(p, close);
-    if (!q || q > end) { if (out && outsz) out[0] = 0; return 0; }
-    size_t n = (size_t)(q - p);
-    if (n + 1 > outsz) n = outsz - 1;
-    if (out) { memcpy(out, p, n); out[n] = 0; }
-    return 1;
-}
-
-/* "78/100" -> 78 ; "-61 dBm" -> -61 */
-static int parse_lead_int(const char * s) {
-    while (*s == ' ' || *s == '\t') s++;
-    return atoi(s);
-}
-
-/* ===================================================================== */
-/* Response parsing                                                      */
-/* ===================================================================== */
-static void parse_status(const char * buf) {
-    const char * end = buf + strlen(buf);
-    char tmp[64];
-    if (xml_elem(buf, end, "SSID", g_cur_ssid, sizeof g_cur_ssid) ||
-        xml_elem(buf, end, "ESSID", g_cur_ssid, sizeof g_cur_ssid)) {}
-    if (xml_elem(buf, end, "Link_Quality", tmp, sizeof tmp))
-        g_cur_quality = parse_lead_int(tmp);
-    xml_elem(buf, end, "ipAddress", g_cur_ip, sizeof g_cur_ip);
-}
-
-static void parse_scan(const char * buf) {
-    g_ap_count = 0;
-    const char * end = buf + strlen(buf);
-    const char * scan = buf;
-    while (g_ap_count < MAX_AP) {
-        const char * a0 = strstr(scan, "<WirelessNetwork>");
-        if (!a0 || a0 >= end) break;
-        const char * a1 = strstr(a0, "</WirelessNetwork>");
-        if (!a1) break;
-        a0 += strlen("<WirelessNetwork>");
-
-        ap_t * a = &g_ap[g_ap_count];
-        memset(a, 0, sizeof *a);
-        char tmp[64];
-        if (!xml_elem(a0, a1, "ESSID", a->ssid, sizeof a->ssid) || !a->ssid[0]) {
-            scan = a1 + strlen("</WirelessNetwork>");
-            continue;
-        }
-        if (xml_elem(a0, a1, "Quality", tmp, sizeof tmp)) a->quality = parse_lead_int(tmp);
-        if (xml_elem(a0, a1, "Signal", tmp, sizeof tmp))  a->signal_dbm = parse_lead_int(tmp);
-        if (xml_elem(a0, a1, "Auth", tmp, sizeof tmp))
-            a->secured = (strcmp(tmp, "OPEN") != 0 && tmp[0]);
-        else
-            a->secured = 1;
-        g_ap_count++;
-        scan = a1 + strlen("</WirelessNetwork>");
-    }
-}
 
 /* ===================================================================== */
 /* Internet reachability (genuinely external — worker thread)            */
@@ -172,7 +97,7 @@ static void on_conn_go(lv_event_t * e) {
         }
         key[o] = 0;
     }
-    boxtalk_wifi_connect(g_conn_ssid, key);
+    wifi_connect(g_conn_ssid, key);
     lv_label_set_text_fmt(lbl_hint, tr("Verbinden met %s ...", "Connecting to %s ..."), g_conn_ssid);
     g_status_ticks = 0;
     conn_close();
@@ -277,7 +202,7 @@ static void on_ap_clicked(lv_event_t * e) {
 static void on_scan(lv_event_t * e) {
     (void)e;
     g_scanning = 1;
-    boxtalk_wifi_scan();
+    wifi_request_scan();
     lv_label_set_text(lbl_hint, tr("Scannen... (wifi valt even kort weg)", "Scanning... (wifi may blip for a moment)"));
 }
 
@@ -291,7 +216,7 @@ static void disc_close(void) {
 static void on_disc_cancel(lv_event_t * e) { (void)e; disc_close(); }
 static void on_disc_confirm(lv_event_t * e) {
     (void)e;
-    boxtalk_wifi_disconnect();
+    wifi_disconnect();
     if (lbl_hint) lv_label_set_text(lbl_hint,
         tr("Verbinding verbroken. Tik op Scan om opnieuw te verbinden.", "Disconnected. Tap Scan to reconnect."));
     g_cur_ssid[0] = 0; g_internet = -1; g_status_ticks = 0;
@@ -394,23 +319,27 @@ static void build_rows(void) {
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (!scr_root || lv_scr_act() != scr_root) return;
-    if (netcon_response_ready) {
-        if (strstr(netcon_response_buf, "GetWirelessNetworksResponse")) {
-            parse_scan(netcon_response_buf);
+    wifi_link_t link;
+    int nap = 0;
+    int ev = wifi_poll(&link, g_ap, MAX_AP, &nap);
+    if (ev != WIFI_EV_NONE) {
+        if (ev == WIFI_EV_SCAN) {
+            g_ap_count = nap;
             g_scanning = 0;
             build_rows();
             lv_label_set_text_fmt(lbl_hint, tr("%d netwerk%s gevonden.", "%d network%s found."),
                                   g_ap_count, g_ap_count == 1 ? "" : tr("en", "s"));   /* "netwerken" */
-        } else if (strstr(netcon_response_buf, "GetWirelessNetworkInformationResponse")) {
-            parse_status(netcon_response_buf);
+        } else {
+            snprintf(g_cur_ssid, sizeof g_cur_ssid, "%s", link.ssid);
+            if (link.quality >= 0) g_cur_quality = link.quality;
+            snprintf(g_cur_ip, sizeof g_cur_ip, "%s", link.ip);
             g_status_known = 1;   /* we now have a real answer to render */
         }
-        netcon_response_ready = 0;
     }
 
     /* Periodic status refresh (~5 s) + internet recheck. */
     if (g_status_ticks <= 0) {
-        boxtalk_wifi_get_status();
+        wifi_request_status();
         kick_internet_check();
         g_status_ticks = 5;
     } else {
