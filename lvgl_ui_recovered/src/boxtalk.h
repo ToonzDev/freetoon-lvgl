@@ -231,7 +231,7 @@ extern volatile int netcon_scan_ready;
 extern char         netcon_scan_buf[16384];
 int boxtalk_wifi_get_status(void);
 int boxtalk_wifi_scan(void);
-int boxtalk_wifi_connect(const char * ssid, const char * key);
+int boxtalk_wifi_set(const char * args);   /* SetWirelessNetworkInformation (wifi_eneco.c) */
 int boxtalk_wifi_disconnect(void);
 
 /* QueryStateVariable to any device; the answer carries `reqid` (chosen and

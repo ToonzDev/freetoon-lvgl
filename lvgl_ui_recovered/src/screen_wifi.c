@@ -76,7 +76,7 @@ static void kick_internet_check(void) {
 /* ===================================================================== */
 /* Connect modal                                                         */
 /* ===================================================================== */
-static char       g_conn_ssid[48];
+static ap_t       g_conn_ap;        /* the network being connected to, from the scan */
 static lv_obj_t * g_conn_ta = NULL;
 static lv_obj_t * g_conn_modal = NULL;
 
@@ -87,25 +87,18 @@ static void conn_close(void) {
 static void on_conn_cancel(lv_event_t * e) { (void)e; conn_close(); }
 static void on_conn_go(lv_event_t * e) {
     (void)e;
+    /* the password as typed: wifi_eneco.c escapes it for hcb_netcon (this
+     * used to drop < > & " ' here, silently making such a password wrong) */
     char key[96] = "";
-    if (g_conn_ta) {
-        const char * src = lv_textarea_get_text(g_conn_ta);
-        size_t o = 0;
-        for (const char * p = src; *p && o + 1 < sizeof key; p++) {
-            unsigned char c = (unsigned char)*p;
-            if (c == '<' || c == '>' || c == '&' || c == '"' || c == '\'' || c < 0x20) continue;
-            key[o++] = (char)c;
-        }
-        key[o] = 0;
-    }
-    wifi_connect(g_conn_ssid, key);
-    lv_label_set_text_fmt(lbl_hint, tr("Verbinden met %s ...", "Connecting to %s ..."), g_conn_ssid);
+    if (g_conn_ta) snprintf(key, sizeof key, "%s", lv_textarea_get_text(g_conn_ta));
+    wifi_connect(&g_conn_ap, key);
+    lv_label_set_text_fmt(lbl_hint, tr("Verbinden met %s ...", "Connecting to %s ..."), g_conn_ap.ssid);
     g_status_ticks = 0;
     conn_close();
 }
 
 static void open_connect_modal(ap_t * a) {
-    snprintf(g_conn_ssid, sizeof g_conn_ssid, "%s", a->ssid);
+    g_conn_ap = *a;
 
     g_conn_modal = lv_obj_create(scr_root);
     lv_obj_set_size(g_conn_modal, LV_HOR_RES, LV_VER_RES);

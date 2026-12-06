@@ -18,7 +18,8 @@ typedef struct {
     char ssid[48];
     int  quality;      /* 0..100 */
     int  signal_dbm;
-    char auth[24];     /* as reported: "OPEN", "WEP", "WPA2", ... ("" = unknown) */
+    char auth[24];     /* as reported: "OPEN", "WEP", "WPA2-PSK", ... ("" = unknown) */
+    char enc[24];      /* as reported, e.g. "autodetect" ("" = unknown) */
     char bssid[18];    /* the access point (router) address, lower case, "" = unknown */
     int  secured;      /* 0 = open, 1 = needs a key */
 } wifi_ap_t;
@@ -37,9 +38,10 @@ enum { WIFI_EV_NONE = 0, WIFI_EV_STATUS, WIFI_EV_SCAN };
 int wifi_request_status(void);
 /* Scan for networks. Note: hcb_netcon briefly re-inits the interface. */
 int wifi_request_scan(void);
-/* Connect; key may be "" for an open network. ssid / key must not contain
- * XML metacharacters (the caller checks). */
-int wifi_connect(const char * ssid, const char * key);
+/* Connect to a network from the scan (its name, security and router
+ * address are used, as the stock Toon software does); key is the password
+ * as typed (any characters), ignored for an open network. */
+int wifi_connect(const wifi_ap_t * ap, const char * key);
 /* Forget the current network. On a WiFi-only Toon this drops it off the
  * network until it is connected again. */
 int wifi_disconnect(void);

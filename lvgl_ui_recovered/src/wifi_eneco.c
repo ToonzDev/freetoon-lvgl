@@ -17,7 +17,52 @@
 
 int wifi_request_status(void) { return boxtalk_wifi_get_status(); }
 int wifi_request_scan(void)   { return boxtalk_wifi_scan(); }
-int wifi_connect(const char * ssid, const char * key) { return boxtalk_wifi_connect(ssid, key); }
+/* text into XML: & < > " ' escaped; 0 when it does not fit */
+static int xml_esc(char * out, size_t n, const char * s) {
+    size_t o = 0;
+    for (; s && *s; s++) {
+        const char * r = NULL;
+        switch (*s) {
+            case '&': r = "&amp;"; break;
+            case '<': r = "&lt;"; break;
+            case '>': r = "&gt;"; break;
+            case '"': r = "&quot;"; break;
+            case '\'': r = "&apos;"; break;
+        }
+        size_t l = r ? strlen(r) : 1;
+        if (o + l + 1 > n) { out[0] = 0; return 0; }
+        if (r) memcpy(out + o, r, l); else out[o] = *s;
+        o += l;
+    }
+    out[o] = 0;
+    return 1;
+}
+
+/* As the stock InternetSettingsApp (connectToWifi): type dhcp, iface
+ * wlan0, essid, enc and auth from the scan, bssid = the router picked,
+ * key unless the network is open. hcb_netcon ignored FreeToon's old
+ * <SSID> / <EncryptionKey>, so connecting never worked. */
+int wifi_connect(const wifi_ap_t * ap, const char * key) {
+    if (!ap || !ap->ssid[0]) return -1;
+    const char * auth = ap->auth[0] ? ap->auth : (ap->secured ? "WPA2-PSK" : "OPEN");
+    const char * enc  = ap->enc[0] ? ap->enc : "autodetect";
+    int open = !strcmp(auth, "OPEN");
+    char essid[200], k[400], au[64], en[64], args[900];
+    if (!xml_esc(essid, sizeof essid, ap->ssid) || !xml_esc(au, sizeof au, auth) ||
+        !xml_esc(en, sizeof en, enc) || !xml_esc(k, sizeof k, open ? "" : (key ? key : "")))
+        return -1;
+    int n = snprintf(args, sizeof args,
+        "<type>dhcp</type><iface>wlan0</iface><essid>%s</essid><enc>%s</enc><auth>%s</auth>",
+        essid, en, au);
+    if (ap->bssid[0])
+        n += snprintf(args + n, sizeof args - (size_t)n, "<bssid>%s</bssid>", ap->bssid);
+    if (!open)
+        n += snprintf(args + n, sizeof args - (size_t)n, "<key>%s</key>", k);
+    if (n <= 0 || (size_t)n >= sizeof args) return -1;
+    fprintf(stderr, "[wifi] connect to \"%s\" (auth %s, enc %s, router %s, %s)\n",
+            ap->ssid, auth, enc, ap->bssid[0] ? ap->bssid : "any", open ? "open" : "with password");
+    return boxtalk_wifi_set(args);
+}
 int wifi_disconnect(void)     { return boxtalk_wifi_disconnect(); }
 
 /* <key>value</key> between src and end */
@@ -31,11 +76,20 @@ static int xml_elem(const char * src, const char * end, const char * key, char *
     p += strlen(open);
     const char * q = strstr(p, close);
     if (!q || q > end) return 0;
-    size_t n = (size_t)(q - p);
     if (out && outsz) {
-        if (n + 1 > outsz) n = outsz - 1;
-        memcpy(out, p, n);
-        out[n] = 0;
+        /* copy, decoding the five XML entities ("Cafe &amp; Co" -> "Cafe & Co") */
+        static const struct { const char * e; char c; } ENT[] = {
+            { "&amp;", '&' }, { "&lt;", '<' }, { "&gt;", '>' }, { "&quot;", '"' }, { "&apos;", '\'' } };
+        size_t o = 0;
+        while (p < q && o + 1 < outsz) {
+            size_t k = 0;
+            for (; k < sizeof ENT / sizeof ENT[0]; k++) {
+                size_t l = strlen(ENT[k].e);
+                if ((size_t)(q - p) >= l && !strncmp(p, ENT[k].e, l)) { out[o++] = ENT[k].c; p += l; break; }
+            }
+            if (k == sizeof ENT / sizeof ENT[0]) out[o++] = *p++;
+        }
+        out[o] = 0;
     }
     return 1;
 }
@@ -96,6 +150,7 @@ static int parse_scan(const char * buf, wifi_ap_t * aps, int max) {
             if (xml_elem(a, z, "Quality", tmp, sizeof tmp)) ap->quality = lead_int(tmp);
             if (xml_elem(a, z, "Signal", tmp, sizeof tmp))  ap->signal_dbm = lead_int(tmp);
             if (xml_elem(a, z, "Address", ap->bssid, sizeof ap->bssid)) lower(ap->bssid);
+            xml_elem(a, z, "Enc", ap->enc, sizeof ap->enc);
             if (xml_elem(a, z, "Auth", ap->auth, sizeof ap->auth))
                 ap->secured = ap->auth[0] && strcmp(ap->auth, "OPEN") != 0;
             else
@@ -122,6 +177,14 @@ int wifi_poll(wifi_link_t * link, wifi_ap_t * aps, int max, int * n) {
     if (strstr(netcon_response_buf, "GetWirelessNetworkInformationResponse")) {
         if (link) parse_status(netcon_response_buf, link);
         ev = WIFI_EV_STATUS;
+    } else if (strstr(netcon_response_buf, "SetWirelessNetworkInformationResponse")) {
+        /* the connect answer: log hcb_netcon's verdict, never the request */
+        const char * end = netcon_response_buf + strlen(netcon_response_buf);
+        char err[160] = "", res[80] = "";
+        xml_elem(netcon_response_buf, end, "error", err, sizeof err);
+        xml_elem(netcon_response_buf, end, "result", res, sizeof res);
+        fprintf(stderr, "[wifi] connect answer: %s%s%s\n", res[0] ? res : "received",
+                err[0] ? ", error: " : "", err);
     }
     netcon_response_ready = 0;
     return ev;

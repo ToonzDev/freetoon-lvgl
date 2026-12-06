@@ -1007,13 +1007,10 @@ int boxtalk_wifi_scan(void) {
     return netcon_action("GetWirelessNetworks", NULL, "wfs");
 }
 
-/* Connect to an SSID. key may be empty for open networks. ssid/key must be
- * pre-sanitised (no XML metacharacters). */
-int boxtalk_wifi_connect(const char * ssid, const char * key) {
-    char inner[256];
-    snprintf(inner, sizeof inner,
-        "<SSID>%s</SSID><EncryptionKey>%s</EncryptionKey>", ssid, key ? key : "");
-    return netcon_action("SetWirelessNetworkInformation", inner, "wfc");
+/* SetWirelessNetworkInformation with the caller's arguments (already XML,
+ * built and escaped by wifi_eneco.c). */
+int boxtalk_wifi_set(const char * args) {
+    return netcon_action("SetWirelessNetworkInformation", args, "wfc");
 }
 
 /* Disconnect / clear the current wireless config (hcb_netcon ResetWirelessNetwork).
