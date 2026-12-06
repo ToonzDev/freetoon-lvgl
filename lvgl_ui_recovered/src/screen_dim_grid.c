@@ -154,7 +154,8 @@ static const lv_font_t * dim_thermo_font(void) {
 }
 /* From 6 columns wide the decimal point is centred and the unit hangs small at
  * the top right of the number, outside the centring. A narrower block has no
- * room for that: its text keeps a plain "°" and is centred as a whole. */
+ * room for that, and "centre on the width" keeps the plain "°" too: then the
+ * ink of the digits is centred and the "°" hangs outside it. */
 static int thermo_hang_unit(void) {
     return g_dim_blocks[DB_THERMO].w >= 6 && !settings.dim_center_width;
 }
@@ -176,7 +177,19 @@ static void thermo_place_temp(void) {
     lv_coord_t dx = 0;
     const char * t = lv_label_get_text(lbl_temp);
     const char * dot = t ? strchr(t, '.') : NULL;
-    if (g_dim_blocks[DB_THERMO].w >= 6 && dot && !settings.dim_center_width) {
+    if (dot && settings.dim_center_width) {
+        /* the ink of the digits on the centre line; the "°" after them
+         * hangs outside (the eye centres the number, not the degree sign) */
+        char num[16];
+        snprintf(num, sizeof num, "%s", t);
+        char * deg = strstr(num, "°");
+        if (deg) *deg = 0;
+        lv_coord_t l, r;
+        dim_txt_ink(num, f, &l, &r);
+        lv_point_t s_all;
+        lv_txt_get_size(&s_all, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        dx = s_all.x / 2 - (l + r) / 2;
+    } else if (g_dim_blocks[DB_THERMO].w >= 6 && dot) {
         char pre[16];
         size_t k = (size_t)(dot - t);
         if (k < sizeof pre) {
@@ -740,8 +753,7 @@ static void refresh_cb(lv_timer_t * t) {
     lv_obj_update_layout(lbl_clock_m);
     /* centred on its width (setting): the colon moves by half the hours /
      * minutes width difference, the digits stay attached to it */
-    ui_obj_align(lbl_clock_colon, LV_ALIGN_CENTER, settings.dim_center_width
-                 ? (lv_obj_get_width(lbl_clock_h) - lv_obj_get_width(lbl_clock_m)) / 2 : 0, 0);
+    ui_obj_align(lbl_clock_colon, LV_ALIGN_CENTER, dim_clock_colon_dx(lbl_clock_h, lbl_clock_m), 0);
     lv_obj_update_layout(lbl_clock_colon);
     lv_obj_align_to(lbl_clock_h, lbl_clock_colon, LV_ALIGN_OUT_LEFT_MID, -clock_gap, 0);
     lv_obj_align_to(lbl_clock_m, lbl_clock_colon, LV_ALIGN_OUT_RIGHT_MID, clock_gap, 0);

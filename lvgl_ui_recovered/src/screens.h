@@ -50,6 +50,16 @@ const lv_font_t * dim_unit_font(void);
 lv_coord_t dim_unit_dy(const lv_font_t * big, const lv_font_t * unit);
 /* Put the unit label at the top right of the number, level with the digits. */
 void dim_unit_place(lv_obj_t * unit, lv_obj_t * num);
+/* "Centre on the width" (settings.dim_center_width) centres what is drawn,
+ * not the glyph cells: a digit's cell has empty space beside the ink, more
+ * on one side than the other. dim_txt_ink gives the text's width and the
+ * left and right edges of its ink; dim_ink_center_dx the x shift that puts
+ * the ink of a centre-aligned label on the centre line; dim_clock_colon_dx
+ * the shift of the clock's colon that centres the ink of "HH:MM" (0 when
+ * the setting is off: the colon stays on the centre line). */
+lv_coord_t dim_txt_ink(const char * t, const lv_font_t * f, lv_coord_t * l, lv_coord_t * r);
+lv_coord_t dim_ink_center_dx(const char * t, const lv_font_t * f);
+lv_coord_t dim_clock_colon_dx(lv_obj_t * h, lv_obj_t * m);
 /* Dim screens: outside temperature in the big room-temp font. Picks the
  * longest of "8.4°C" / "8.4°" / "8°" that fits max_w with the label's font. */
 void dim_set_outside_temp(lv_obj_t * lbl, float t, lv_coord_t max_w);

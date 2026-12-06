@@ -426,8 +426,7 @@ static void refresh_cb(lv_timer_t * t) {
     lv_obj_update_layout(lbl_clock_h);
     lv_obj_update_layout(lbl_clock_m);
     /* centred on its width (setting): see screen_dim_grid.c */
-    ui_obj_align(lbl_clock_colon, LV_ALIGN_CENTER, settings.dim_center_width
-                 ? (lv_obj_get_width(lbl_clock_h) - lv_obj_get_width(lbl_clock_m)) / 2 : 0, SY(-130));
+    ui_obj_align(lbl_clock_colon, LV_ALIGN_CENTER, dim_clock_colon_dx(lbl_clock_h, lbl_clock_m), SY(-130));
     lv_obj_update_layout(lbl_clock_colon);
     lv_obj_align_to(lbl_clock_h, lbl_clock_colon, LV_ALIGN_OUT_LEFT_MID, -SX(8), 0);
     lv_obj_align_to(lbl_clock_m, lbl_clock_colon, LV_ALIGN_OUT_RIGHT_MID, SX(8), 0);
@@ -450,7 +449,9 @@ static void refresh_cb(lv_timer_t * t) {
     lv_obj_update_layout(lbl_temp);
     /* the decimal point on the screen's centre line, so the number does not
      * shift sideways when a digit changes */
-    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, settings.dim_center_width ? 0 : dim_dot_center_dx(lbl_temp), SY(40));
+    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, settings.dim_center_width
+                 ? dim_ink_center_dx(lv_label_get_text(lbl_temp), lv_obj_get_style_text_font(lbl_temp, LV_PART_MAIN))
+                 : dim_dot_center_dx(lbl_temp), SY(40));
     /* the unit hangs small at the top right of the number; it is not part of
      * the centring, so the dot stays on the clock's colon */
     if (have_temp) {
@@ -839,6 +840,45 @@ lv_coord_t dim_unit_dy(const lv_font_t * big, const lv_font_t * unit) {
     int top_big  = big->line_height  - big->base_line  - (gb.ofs_y + gb.box_h);
     int top_unit = unit->line_height - unit->base_line - (gu.ofs_y + gu.box_h);
     return (lv_coord_t)(top_big - top_unit);
+}
+
+lv_coord_t dim_txt_ink(const char * t, const lv_font_t * f, lv_coord_t * l, lv_coord_t * r) {
+    lv_coord_t x = 0, lo = LV_COORD_MAX, hi = -LV_COORD_MAX;
+    uint32_t i = 0;
+    uint32_t c = t ? _lv_txt_encoded_next(t, &i) : 0;
+    while (c) {
+        uint32_t next = _lv_txt_encoded_next(t, &i);
+        lv_font_glyph_dsc_t g;
+        if (lv_font_get_glyph_dsc(f, &g, c, next)) {   /* adv_w includes kerning with `next` */
+            if (g.box_w > 0) {
+                if (x + g.ofs_x < lo) lo = x + g.ofs_x;
+                if (x + g.ofs_x + g.box_w > hi) hi = x + g.ofs_x + g.box_w;
+            }
+            x += g.adv_w;
+        }
+        c = next;
+    }
+    if (lo > hi) { lo = 0; hi = x; }   /* no ink (spaces only): the whole width */
+    if (l) *l = lo;
+    if (r) *r = hi;
+    return x;
+}
+
+lv_coord_t dim_ink_center_dx(const char * t, const lv_font_t * f) {
+    lv_coord_t l, r;
+    lv_coord_t w = dim_txt_ink(t, f, &l, &r);
+    return w / 2 - (l + r) / 2;
+}
+
+lv_coord_t dim_clock_colon_dx(lv_obj_t * h, lv_obj_t * m) {
+    if (!settings.dim_center_width) return 0;
+    lv_coord_t hl, mr, dummy;
+    lv_coord_t wh = dim_txt_ink(lv_label_get_text(h), lv_obj_get_style_text_font(h, LV_PART_MAIN), &hl, &dummy);
+    dim_txt_ink(lv_label_get_text(m), lv_obj_get_style_text_font(m, LV_PART_MAIN), &dummy, &mr);
+    /* the ink runs from (colon centre - colon/2 - gap - wh + hl) to
+     * (colon centre + colon/2 + gap + mr): its middle is colon centre +
+     * (mr - wh + hl) / 2, so the colon moves by the opposite */
+    return (wh - hl - mr) / 2;
 }
 
 void dim_unit_place(lv_obj_t * unit, lv_obj_t * num) {
