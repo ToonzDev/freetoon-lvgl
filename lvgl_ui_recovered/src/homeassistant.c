@@ -996,6 +996,12 @@ static void poll_life360(void) {
                          &ha_state.lat_c, &ha_state.lon_c, 2);
 }
 
+/* curl options for the doorbell camera URL. -k: cameras on the LAN with
+ * https mostly have a self-signed certificate (as wget --no-check-certificate).
+ * --anyauth: user:password@ in the URL works with Basic and Digest login
+ * (Dafang Hacks' lighttpd asks for Digest; curl only sends Basic unasked). */
+#define CAM_CURL_OPTS "-k --anyauth "
+
 /* Fetch a fresh snapshot of the configured doorbell camera into
  * DOORBELL_SNAP_PATH (JPEG). Returns 0 on success. */
 static int fetch_doorbell_snapshot(void) {
@@ -1020,7 +1026,7 @@ static int fetch_doorbell_snapshot(void) {
             if (!sh_is_http_url(snap_url) || !sh_quote(qurl, sizeof qurl, snap_url)) return -1;
             /* 8 s: go2rtc starts a transcoder per frame request (~2 s seen) */
             snprintf(cmd, sizeof(cmd),
-                "/usr/bin/curl -s --max-time 8 --connect-timeout 2 -o '%s' %s 2>/dev/null",
+                "/usr/bin/curl -s " CAM_CURL_OPTS "--max-time 8 --connect-timeout 2 -o '%s' %s 2>/dev/null",
                 tmp, qurl);
             time_t t0 = time(NULL);
             int rc = system(cmd);
@@ -1049,7 +1055,7 @@ static int fetch_doorbell_snapshot(void) {
             snprintf(tmp, sizeof(tmp), "%s.tmp", DOORBELL_SNAP_PATH);
             if (sh_quote(qurl, sizeof qurl, snap_url)) {
                 snprintf(cmd, sizeof(cmd),
-                    "/usr/bin/curl -s --max-time 6 --connect-timeout 2 -o '%s' %s 2>/dev/null",
+                    "/usr/bin/curl -s " CAM_CURL_OPTS "--max-time 6 --connect-timeout 2 -o '%s' %s 2>/dev/null",
                     tmp, qurl);
                 int rc = system(cmd);
                 unsigned char magic[2] = { 0, 0 };
@@ -1100,7 +1106,7 @@ static int stream_doorbell_mjpeg(void) {   /* frames written */
     if (!sh_is_http_url(settings.doorbell_stream_url) ||
         !sh_quote(qurl, sizeof qurl, settings.doorbell_stream_url)) return 0;
     snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s --max-time 120 %s 2>/dev/null", qurl);
+        "/usr/bin/curl -s " CAM_CURL_OPTS "--max-time 120 %s 2>/dev/null", qurl);
     FILE * p = popen(cmd, "r");
     if (!p) return 0;
 
