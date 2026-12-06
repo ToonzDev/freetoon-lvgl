@@ -49,7 +49,7 @@ static char g_cur_ssid[48] = "";
 static int  g_cur_quality = -1;
 static char g_cur_ip[24] = "";
 static volatile int g_internet = -1;   /* -1 unknown, 0 no, 1 yes */
-static int  g_scanning = 0;
+static int  g_scanning = 0;      /* seconds since the scan was asked, 0 = none */
 static int  g_status_ticks = 0;
 static int  g_status_known = 0;   /* 0 until the first real status response lands;
                                      keeps "querying..." up instead of flashing a
@@ -337,8 +337,17 @@ static void refresh_cb(lv_timer_t * t) {
         }
     }
 
-    /* Periodic status refresh (~5 s) + internet recheck. */
-    if (g_status_ticks <= 0) {
+    /* Periodic status refresh (~5 s) + internet recheck; not while a scan
+     * runs (hcb_netcon is busy re-initialising the radio), but at most for
+     * 20 s, in case the scan answer never comes. */
+    if (g_scanning && ++g_scanning > 20) {
+        g_scanning = 0;
+        lv_label_set_text(lbl_hint, tr("Geen antwoord op de scan. Probeer het nog eens.",
+                                       "No answer to the scan. Try again."));
+    }
+    if (g_scanning) {
+        /* wait for the scan */
+    } else if (g_status_ticks <= 0) {
         wifi_request_status();
         kick_internet_check();
         g_status_ticks = 5;

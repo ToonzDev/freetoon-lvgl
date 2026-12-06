@@ -226,6 +226,9 @@ const char * boxtalk_usermsg_uuid(void);
  * netcon_response_buf (poll netcon_response_ready, clear by writing 0). */
 extern volatile int netcon_response_ready;
 extern char         netcon_response_buf[16384];
+/* scan answers (GetWirelessNetworksResponse) have their own slot */
+extern volatile int netcon_scan_ready;
+extern char         netcon_scan_buf[16384];
 int boxtalk_wifi_get_status(void);
 int boxtalk_wifi_scan(void);
 int boxtalk_wifi_connect(const char * ssid, const char * key);

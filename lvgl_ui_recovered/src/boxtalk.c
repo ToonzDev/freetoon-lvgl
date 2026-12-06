@@ -919,14 +919,21 @@ static void handle_msg(const char* xml) {
             zwave_response_ready = 1;
             fprintf(stderr, "[bxt] ZWAVE response %zu bytes\n", n);
         }
-        /* hcb_netcon wireless responses — capture for the WiFi screen. */
+        /* hcb_netcon wireless responses (wifi_eneco.c). A scan answer has
+         * its own slot: the WiFi screen's status request is answered right
+         * after a scan and used to overwrite it before it was read, so the
+         * screen stayed at "Scannen...". */
         if ((strstr(xml, "WirelessNetwork") || strstr(xml, "GetWireless")) &&
             strstr(xml, "class=\"response\"")) {
+            int scan = strstr(xml, "GetWirelessNetworksResponse") != NULL;
+            char * dst = scan ? netcon_scan_buf : netcon_response_buf;
+            size_t cap = scan ? sizeof netcon_scan_buf : sizeof netcon_response_buf;
             size_t n = strlen(xml);
-            if (n >= sizeof(netcon_response_buf)) n = sizeof(netcon_response_buf) - 1;
-            memcpy(netcon_response_buf, xml, n);
-            netcon_response_buf[n] = 0;
-            netcon_response_ready = 1;
+            if (n >= cap) n = cap - 1;
+            memcpy(dst, xml, n);
+            dst[n] = 0;
+            if (scan) { netcon_scan_ready = 1; fprintf(stderr, "[wifi] scan answer, %zu bytes\n", n); }
+            else netcon_response_ready = 1;
         }
         /* ConfigProvider response — capture for schedule / config parser */
         if ((strstr(xml, "GetObjectConfig") || strstr(xml, "GetPackageConfig") ||
@@ -974,6 +981,8 @@ int boxtalk_zwave_heal(void) {
 /* ---- hcb_netcon (WiFi / network manager) plumbing ---- */
 volatile int netcon_response_ready = 0;
 char         netcon_response_buf[16384];
+volatile int netcon_scan_ready = 0;
+char         netcon_scan_buf[16384];
 
 static int netcon_action(const char * verb, const char * inner, const char * tag) {
     char xml[1024];
@@ -994,7 +1003,7 @@ int boxtalk_wifi_get_status(void) {
 /* Trigger a scan + return the visible networks. NOTE: briefly disrupts the
  * wireless interface (hcb_netcon re-inits to scan). */
 int boxtalk_wifi_scan(void) {
-    netcon_response_ready = 0;
+    netcon_scan_ready = 0;
     return netcon_action("GetWirelessNetworks", NULL, "wfs");
 }
 

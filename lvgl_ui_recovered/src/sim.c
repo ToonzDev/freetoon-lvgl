@@ -1754,7 +1754,7 @@ int main(int argc, char ** argv) {
         }
         /* "netscan": a synthetic hcb_netcon scan answer (WiFi QR network picker) */
         if (!strcmp(argv[a], "netscan")) {
-            snprintf(netcon_response_buf, sizeof netcon_response_buf,
+            snprintf(netcon_scan_buf, sizeof netcon_scan_buf,
                 "<action class=\"response\" uuid=\"x\"><GetWirelessNetworksResponse>"
                 "<WirelessNetwork><ESSID>Thuisnet</ESSID><Quality>82/100</Quality><Auth>WPA2</Auth></WirelessNetwork>"
                 "<WirelessNetwork><ESSID>Gasten</ESSID><Quality>78/100</Quality><Auth>WPA2</Auth></WirelessNetwork>"
@@ -1762,7 +1762,7 @@ int main(int argc, char ** argv) {
                 "<WirelessNetwork><ESSID>Gasten</ESSID><Quality>40/100</Quality><Auth>WPA2</Auth></WirelessNetwork>"
                 "<WirelessNetwork><ESSID>Open Cafe</ESSID><Quality>20/100</Quality><Auth>OPEN</Auth></WirelessNetwork>"
                 "</GetWirelessNetworksResponse></action>");
-            netcon_response_ready = 1;
+            netcon_scan_ready = 1;
             pump(80);
             continue;
         }

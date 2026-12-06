@@ -81,15 +81,17 @@ static int parse_scan(const char * buf, wifi_ap_t * aps, int max) {
 
 int wifi_poll(wifi_link_t * link, wifi_ap_t * aps, int max, int * n) {
     if (n) *n = 0;
-    if (!netcon_response_ready) return WIFI_EV_NONE;
-    int ev = WIFI_EV_NONE;
-    if (strstr(netcon_response_buf, "GetWirelessNetworksResponse")) {
+    if (netcon_scan_ready) {          /* a scan answer first: it is the one asked for */
         if (aps && max > 0) {
-            int k = parse_scan(netcon_response_buf, aps, max);
+            int k = parse_scan(netcon_scan_buf, aps, max);
             if (n) *n = k;
         }
-        ev = WIFI_EV_SCAN;
-    } else if (strstr(netcon_response_buf, "GetWirelessNetworkInformationResponse")) {
+        netcon_scan_ready = 0;
+        return WIFI_EV_SCAN;
+    }
+    if (!netcon_response_ready) return WIFI_EV_NONE;
+    int ev = WIFI_EV_NONE;
+    if (strstr(netcon_response_buf, "GetWirelessNetworkInformationResponse")) {
         if (link) parse_status(netcon_response_buf, link);
         ev = WIFI_EV_STATUS;
     }
