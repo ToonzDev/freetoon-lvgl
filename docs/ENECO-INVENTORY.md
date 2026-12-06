@@ -83,10 +83,12 @@ So that the ReToon side can be checked against it, this is what FreeToon uses ha
 
 ReToon's MQTT currently offers `retoon/boiler` and `retoon/boiler/set`. The **presets and the weekly program are not on MQTT**; they sit in `toon-boilerd`'s `thermostat.json` (RETOON.md, section 4.3). That is the open point on the ReToon side: FreeToon needs a supported way to read and change them.
 
+**Answer from Igor (2026-12-06):** the weekly program is in `/mnt/data/toon-os/config/thermostat.json`, and FreeToon may simply overwrite that file itself. So no MQTT topic is needed for it. (Still to check: does `toon-boilerd` notice the change itself, or does it need a restart or a signal?)
+
 ## 5. Open questions before starting
 
 1. **The meter adapter:** how does it reach the Toon under ReToon? Is `retoon/meter` complete (electricity normal and low tariff, gas, water) and always available, or only while `toon-zwaved` runs?
-2. **Z-Wave: decided 2026-12-04, we build our own client** (our users have no Home Assistant). Still open with TheHogNL / Igor: does our client use the chip directly, with `toon-zwaved` off, or go through `toon-zwaved`? And can the existing network (HomeID, included meter adapters and plugs) be taken over without pairing everything again?
+2. **Z-Wave: decided 2026-12-04, we build our own client** (our users have no Home Assistant). Still open with TheHogNL / Igor: does our client use the chip directly, with `toon-zwaved` off, or go through `toon-zwaved`? And can the existing network (HomeID, included meter adapters and plugs) be taken over without pairing everything again? **Igor (2026-12-06):** if we build our own native Z-Wave daemon, `toon-zwaved` is best switched off: our client talks to the chip directly.
 3. ~~hcb_rrd load on the Toon 1: own load or caused by clients?~~ Answered 2026-12-04: its own load, from floating point without an FPU (see section 1).
 4. **The writable FreeToon folder under ReToon**, and how much room it has. The history store has to fit in the roughly 12.7 MB free on a Toon 1.
 5. **Import:** the `.rra` format is Eneco's own. Reading it back via getRrdData before the switch, then writing it into our own store, avoids having to understand the files themselves.
@@ -110,6 +112,8 @@ Preparation that works on today's stock software, so the switch to ReToon later 
 3. Check on a test Toon that the network (HomeID, nodes) can be taken over without pairing again. A Serial API controller keeps its node table in the chip.
 
 **D. A Z-Wave simulator in the sim** (a fake meter adapter and plug), to develop our own client without a real network.
+
+**What stays of ReToon (Igor, 2026-12-06):** probably only the MQTT broker, `toon-sensord` and `toon-boilerd`. The rest (including `toon-zwaved`) can be replaced by FreeToon.
 
 **E. Questions for TheHogNL**, in one go: the writable folder and its size; the Z-Wave chip directly or through `toon-zwaved`; presets and the weekly program on MQTT; whether `retoon/meter` is complete and stable.
 

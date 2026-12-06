@@ -330,8 +330,11 @@ int hs_read(hs_t * s, const char * res, long from, long to, int max, hist_pt_t *
     if (latest < 0) { pthread_mutex_unlock(&s->mtx); return 0; }
     int64_t oldest = latest - a->nbins + 1;
     int64_t lo = oldest, hi = latest;
-    if (from > 0 && to >= from) {          /* from == to: the one bin holding it */
-        lo = bin_of(from, a->bin_len);
+    int ranged = from > 0 && to >= from;
+    if (ranged) {
+        /* as hcb_rrd's getRrdData: the bins that start at or after `from`
+         * (a bin is labelled by its end) up to the one holding `to` */
+        lo = bin_of(from, a->bin_len) + 1;
         hi = bin_of(to, a->bin_len);
         if (lo < oldest) lo = oldest;
         if (hi > latest) hi = latest;
@@ -358,23 +361,20 @@ int hs_read(hs_t * s, const char * res, long from, long to, int max, hist_pt_t *
         }
     }
 
-    /* group bins so at most `max` come out; groups end at hi */
-    int64_t g = (count + max - 1) / max;
+    /* thinning as hcb_rrd: every g-th bin (g = count / max, rounded down),
+     * the last one at hi, at most max + 1 of them, of which the caller
+     * (hist_parse) keeps the first max. A ranged read shows the open bin
+     * as empty, as hcb_rrd does; a read of everything shows its value
+     * (hist_last). */
+    int64_t g = count / max;
+    if (g < 1) g = 1;
+    int64_t npts = (count - 1) / g + 1;
+    if (npts > (int64_t)max + 1) npts = (int64_t)max + 1;
     int n = 0;
-    int64_t first_end = lo + ((count - 1) % g);       /* the first group may be shorter */
-    for (int64_t ge = first_end; ge <= hi; ge += g) {
-        int64_t gs = ge - g + 1;
-        if (gs < lo) gs = lo;
-        int64_t sum = 0; int cnt = 0; int32_t lastv = HS_EMPTY;
-        for (int64_t b = gs; b <= ge; b++) {
-            int32_t v = bin_value(s, i, b, buf, f_lo, buf_n);
-            if (v == HS_EMPTY) continue;
-            sum += v; cnt++; lastv = v;
-        }
-        double val = NAN;
-        if (cnt) val = (a->cons == HS_AVG ? (double)sum / cnt : (double)lastv) / s->mul;
-        out[n].ts = (long)(ge * a->bin_len);
-        out[n].v = val;
+    for (int64_t b = hi - (npts - 1) * g; b <= hi && n < max; b += g) {
+        int32_t v = (ranged && b == r->open_b) ? HS_EMPTY : bin_value(s, i, b, buf, f_lo, buf_n);
+        out[n].ts = (long)(b * a->bin_len);
+        out[n].v = v == HS_EMPTY ? NAN : (double)v / s->mul;
         n++;
     }
     free(buf);

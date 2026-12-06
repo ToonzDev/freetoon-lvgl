@@ -46,10 +46,12 @@ int hs_put(hs_t * s, const char * res, long ts, double v);
  * header. Call every few minutes and before exit. 0 = ok. */
 int hs_flush(hs_t * s);
 
-/* As hist_read: bins of `res` from the one containing `from` up to the one
- * containing `to` (0/0 = the whole archive; from == to = one bin), oldest first; more than `max`
- * bins are combined into groups (last value / average). Returns the count,
- * or HIST_ENOSERIES when there is no archive `res`. */
+/* As hcb_rrd's getRrdData: the bins of `res` that start at or after `from`
+ * (a bin is labelled by its end) up to the one containing `to`, oldest
+ * first; 0/0 = the whole archive. A ranged read shows the still open bin
+ * as empty (NAN), as hcb_rrd does. More than `max` bins: every g-th bin
+ * (g = count / max, rounded down) ending at the newest, the first `max` of
+ * those. Returns the count, or HIST_ENOSERIES when there is no archive `res`. */
 int hs_read(hs_t * s, const char * res, long from, long to, int max, hist_pt_t * out);
 
 /* hs_flush, then make sure it is on flash (fsync). 0 = ok. */

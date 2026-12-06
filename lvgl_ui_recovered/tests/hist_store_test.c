@@ -20,20 +20,23 @@ int main(void){
   /* bin end semantics: at T0 -> bin T0; T0+900 -> bin T0+H */
   hs_add(s,T0,9465309); hs_add(s,T0+900,9465400); hs_add(s,T0+1800,9465459);
   hist_pt_t o[600]; int n;
-  n=hs_read(s,"5yrhours",T0-60,T0+1800,10,o); CHECK(n==2);
-  CHECK(o[0].ts==T0 && o[0].v==9465309); CHECK(o[1].ts==T0+H && o[1].v==9465459); /* open bin included */
+  /* as hcb_rrd: bins starting at or after `from`; a ranged read shows the open bin empty */
+  n=hs_read(s,"5yrhours",T0-60,T0+1800,10,o); CHECK(n==1 && o[0].ts==T0+H && isnan(o[0].v));
+  n=hs_read(s,"5yrhours",T0-H,T0+1800,10,o); CHECK(n==2);
+  CHECK(o[0].ts==T0 && o[0].v==9465309); CHECK(o[1].ts==T0+H && isnan(o[1].v));
+  n=hs_read(s,"5yrhours",0,0,1,o); CHECK(n==1 && o[0].ts==T0+H && o[0].v==9465459);   /* hist_last: open bin's value */
   hs_add(s,T0+H+5,9465500);               /* closes bin T0+H */
   CHECK(hs_flush(s)==0);
   hs_close(s);
   s=hs_open(P,0,gas,2); CHECK(s!=NULL);
-  n=hs_read(s,"5yrhours",T0-60,T0+2*H,10,o); CHECK(n==3);
+  n=hs_read(s,"5yrhours",T0-H,T0+2*H,10,o); CHECK(n==3);
   CHECK(o[0].v==9465309 && o[1].v==9465459 && o[2].ts==T0+2*H && o[2].v==9465500);
-  n=hs_read(s,"10yrdays",T0-60,T0+86400,10,o); CHECK(n==2 && o[0].ts==T0 && o[0].v==9465309 && o[1].v==9465500);
+  n=hs_read(s,"10yrdays",T0-86400,T0+86400,10,o); CHECK(n==2 && o[0].ts==T0 && o[0].v==9465309 && o[1].v==9465500);
   CHECK(hs_read(s,"nosuch",0,0,10,o)==HIST_ENOSERIES);
   /* gap: next sample 3 hours later -> two empty bins */
   hs_add(s,T0+5*H,9466000); hs_add(s,T0+6*H,9466100); hs_flush(s);
-  n=hs_read(s,"5yrhours",T0+2*H,T0+6*H,10,o); CHECK(n==5);
-  CHECK(o[0].v==9465500 && isnan(o[1].v) && isnan(o[2].v) && o[3].v==9466000 && o[4].v==9466100);
+  n=hs_read(s,"5yrhours",T0+H,T0+6*H,10,o); CHECK(n==5);
+  CHECK(o[0].v==9465500 && isnan(o[1].v) && isnan(o[2].v) && o[3].v==9466000 && isnan(o[4].v));   /* T0+6H still open */
   hs_close(s);
   /* layout change -> old file kept aside */
   hs_arch_def_t gas2[1]={{"5yrhours",3600,100,HS_LAST}};
@@ -60,19 +63,21 @@ int main(void){
   s=hs_open(R,0,hr,1);
   for(int k=1;k<=24;k++) hs_put(s,"h",T0+k*H,k*10);
   hs_flush(s);
+  /* bins T0+2H..T0+24H (23): every 3rd ending at T0+24H, 7 points, the first 6 returned */
   n=hs_read(s,"h",T0+H,T0+24*H,6,o); CHECK(n==6);
-  CHECK(o[0].ts==T0+4*H && o[0].v==40 && o[5].ts==T0+24*H && o[5].v==240);
-  n=hs_read(s,"h",T0+H,T0+24*H,5,o); CHECK(n==5 && o[4].v==240 && o[0].ts==T0+4*H);   /* groups of 5, first shorter */
+  CHECK(o[0].ts==T0+6*H && o[0].v==60 && o[5].ts==T0+21*H && o[5].v==210);
+  n=hs_read(s,"h",T0+H,T0+24*H,5,o); CHECK(n==5 && o[0].ts==T0+4*H && o[4].v==200);   /* every 4th */
+  n=hs_read(s,"h",T0+H,T0+24*H,30,o); CHECK(n==23 && o[22].v==240);
   /* put into the past of an existing store, and over the open bin */
   hs_add(s,T0+25*H,250);
   CHECK(hs_put(s,"h",T0+3*H,33)==0); CHECK(hs_put(s,"h",T0+25*H-10,251)==0); hs_flush(s);
-  n=hs_read(s,"h",T0+3*H,T0+3*H,3,o); CHECK(n==1 && o[0].v==33);
-  n=hs_read(s,"h",T0+25*H,T0+25*H,3,o); CHECK(n==1 && o[0].v==251);
+  n=hs_read(s,"h",T0+2*H,T0+3*H,3,o); CHECK(n==1 && o[0].v==33);
+  n=hs_read(s,"h",0,0,1,o); CHECK(n==1 && o[0].ts==T0+25*H && o[0].v==251);
   /* the same bin twice with another in between: the later value wins */
   hs_put(s,"h",T0+10*H,1); hs_put(s,"h",T0+11*H,2); hs_put(s,"h",T0+10*H,3);
-  n=hs_read(s,"h",T0+10*H,T0+10*H,3,o); CHECK(n==1 && o[0].v==3);   /* before flush */
+  n=hs_read(s,"h",T0+9*H,T0+10*H,3,o); CHECK(n==1 && o[0].v==3);   /* before flush */
   hs_flush(s);
-  n=hs_read(s,"h",T0+10*H,T0+11*H,3,o); CHECK(n==2 && o[0].v==3 && o[1].v==2);   /* after */
+  n=hs_read(s,"h",T0+9*H,T0+11*H,3,o); CHECK(n==2 && o[0].v==3 && o[1].v==2);   /* after */
   hs_close(s);
 
   /* a 5-year hourly import: size and speed */
@@ -86,8 +91,9 @@ int main(void){
   s=hs_open(S5,0,gas,2);
   n=hs_read(s,"5yrhours",0,0,512,o);
   double t2=now_s();
-  CHECK(n==510 && o[509].ts==T0-H && o[509].v==1000000+43829*7);
-  n=hs_read(s,"5yrhours",T0-48*H,T0,64,o); CHECK(n==48 && o[47].ts==T0-H && o[47].v==1000000+43829*7);
+  /* every 85th hour ending at the newest, 513 points of which the first 512 */
+  CHECK(n==512 && o[511].ts==T0-86*H && o[511].v==1000000+(43829-85)*7);
+  n=hs_read(s,"5yrhours",T0-48*H,T0,64,o); CHECK(n==47 && o[46].ts==T0-H && o[46].v==1000000+43829*7);
   hs_close(s);
   struct stat st; stat(S5,&st);
   printf("5-year import: %.0f KB, write %.3f s, read+thin %.4f s\n", st.st_size/1024.0, t1-t0, t2-t1);
