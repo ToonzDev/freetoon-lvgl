@@ -2900,6 +2900,104 @@ static int handle_homey_get(int fd, const char * msg) {
     return sock_send_all(fd, body, pos);
 }
 
+/* ---- /ha: Home Assistant address and key (backlog #123) ------------------
+ * The long-lived access token is ~180 characters: pasted here instead of typed
+ * on the Toon's keyboard. Same login and cross-site rule as /client. The key
+ * is never sent back to the browser: empty = keep the stored one. Saving
+ * first tests the address and key (GET /api/), as the Toon would use them. */
+static int handle_ha_get(int fd, const char * msg, int msg_ok) {
+    char host_esc[200], status[200], tok[8];
+    html_attr_esc(host_esc, sizeof host_esc, settings.ha_host);
+    ha_get_token(tok, sizeof tok);                 /* only "set or not" */
+    if (!settings.enable_ha)
+        snprintf(status, sizeof status, "Uit.");
+    else if (!settings.ha_host[0] || !tok[0])
+        snprintf(status, sizeof status, "Aan, maar adres of sleutel ontbreekt.");
+    else if (ha_state.connected)
+        snprintf(status, sizeof status, "Verbonden met Home Assistant.");
+    else
+        snprintf(status, sizeof status, "Aan, maar (nog) niet verbonden.");
+
+    char body[5120];
+    int pos = snprintf(body, sizeof body,
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        "<title>FreeToon - Home Assistant</title><style>"
+        "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1a2a;color:#e2e8f0;margin:0;padding:24px;line-height:1.5}"
+        ".card{max-width:600px;margin:0 auto;background:#1e293b;border-radius:12px;padding:24px}"
+        "h1{margin-top:0;font-size:22px;color:#38bdf8}p{color:#94a3b8;font-size:14px}"
+        "label{display:block;margin:14px 0 4px;font-size:14px}"
+        "input[type=text],input[type=password]{width:100%%;box-sizing:border-box;padding:9px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:15px}"
+        ".chk{display:flex;gap:8px;align-items:center;margin-top:14px}"
+        ".btn{background:#2563eb;color:#fff;border:0;padding:9px 18px;border-radius:6px;font-size:14px;cursor:pointer;margin-top:18px;text-decoration:none;display:inline-block}"
+        ".btn-sec{background:#334155;color:#e2e8f0}.st{background:#0f172a;border-radius:8px;padding:10px 14px;margin-top:18px}"
+        ".ok{color:#4ade80}.err{color:#f87171}</style></head><body><div class=\"card\"><h1>Home Assistant</h1>"
+        "<p>Adres van Home Assistant en een sleutel (long-lived access token). Een sleutel maak je in "
+        "Home Assistant via je profiel (linksonder) &gt; Beveiliging &gt; Langdurige toegangstokens &gt; "
+        "Token aanmaken. Kopieer de hele sleutel en plak hem hieronder. Bij Opslaan wordt de verbinding "
+        "eerst getest; alleen als die werkt, wordt er iets opgeslagen.</p>"
+        "%s%s%s%s%s"
+        "<form method=\"post\" action=\"/ha\">"
+        "<label class=\"chk\"><input type=\"checkbox\" name=\"on\" value=\"1\"%s> Home Assistant aan</label>"
+        "<label>Adres (ip:poort, of https://naam:poort)</label>"
+        "<input type=\"text\" name=\"host\" value=\"%s\" placeholder=\"192.168.1.10:8123\" autocomplete=\"off\">"
+        "<label>Sleutel (token)%s</label>"
+        "<input type=\"password\" name=\"key\" placeholder=\"%s\" autocomplete=\"new-password\">"
+        "<button class=\"btn\">Testen en opslaan</button></form>"
+        "<div class=\"st\"><b>Status:</b> %s</div>"
+        "<p>De rest van de Home Assistant-instellingen (deurbel, gordijnen, lampen) staat op de Toon onder "
+        "Instellingen &gt; Home Assistant.</p>"
+        "<p style=\"margin-top:20px;text-align:center\"><a href=\"/\" class=\"btn btn-sec\">&larr; Terug naar Toon</a></p>"
+        "</div></body></html>",
+        msg ? "<p class=\"" : "", msg ? (msg_ok ? "ok" : "err") : "", msg ? "\">" : "", msg ? msg : "", msg ? "</p>" : "",
+        settings.enable_ha ? " checked" : "",
+        host_esc,
+        tok[0] ? " (ingesteld - leeg laten om te houden)" : "",
+        tok[0] ? "********" : "eyJhbGciOi...",
+        status);
+    if (pos < 0 || pos >= (int)sizeof body) return send_status(fd, 500, "Internal Server Error", "page too large");
+    char hdr[200];
+    int hn = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\n"
+        "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n", pos);
+    if (sock_send_all(fd, hdr, hn) < 0) return -1;
+    return sock_send_all(fd, body, pos);
+}
+
+static int handle_ha_post(int fd, const char * req, const char * body) {
+    if (!homey_same_origin(req))
+        return send_status(fd, 403, "Forbidden", "cross-site request refused");
+    char on[8] = "", host[sizeof settings.ha_host] = "", key[600] = "";
+    form_get(body, "on", on, sizeof on);
+    form_get(body, "host", host, sizeof host);
+    form_get(body, "key", key, sizeof key);
+    settings_sanitize_str(host);
+    char * h = host; while (*h == ' ') h++;
+    memmove(host, h, strlen(h) + 1);
+    for (size_t L = strlen(host); L && host[L - 1] == ' '; ) host[--L] = 0;
+    int want = on[0] != 0;
+
+    if (want) {
+        char msg[300];
+        if (ha_check_login(host, key, msg, sizeof msg) != 0) {
+            char m2[360];
+            snprintf(m2, sizeof m2, "%s Niets opgeslagen.", msg);
+            return handle_ha_get(fd, m2, 0);
+        }
+    }
+    if (key[0] && ha_set_token(key) != 0)
+        return handle_ha_get(fd, "De sleutel kon niet worden opgeslagen. Niets opgeslagen.", 0);
+    settings.enable_ha = want;
+    snprintf(settings.ha_host, sizeof settings.ha_host, "%s", host);
+    settings_save();
+    ha_start();                                   /* starts, or reconnects with the new values */
+    extern int ha_mqtt_start(void);
+    if (want && settings.ha_host[0] && !settings.client_mode) ha_mqtt_start();
+    fprintf(stderr, "[pwa] Home Assistant saved via /ha (on %d, key %s)\n", want, key[0] ? "changed" : "kept");
+    return handle_ha_get(fd, want ? "Verbinding getest en opgeslagen. Home Assistant is verbonden."
+                                   : "Home Assistant uit, opgeslagen.", 1);
+}
+
 /* ---- /client: Clientmodus (master Toon and its web login) ----------------
  * The same settings as Instellingen > Clientmodus on the Toon, including the
  * master check before saving (client_link_check_master); saving restarts the
@@ -3860,6 +3958,7 @@ static int dispatch(int fd, char * req) {
             return handle_ketellog_get(fd, path[9] == '?');
         if (!strcmp(path, "/homey"))       return handle_homey_get(fd, NULL);
         if (!strcmp(path, "/client"))      return handle_client_get(fd, NULL, 0);
+        if (!strcmp(path, "/ha"))          return handle_ha_get(fd, NULL, 0);
         if (!strcmp(path, "/agenda"))       return handle_agenda_get(fd, NULL);
         if (!strcmp(path, "/agenda?saved")) return handle_agenda_get(fd, "Opgeslagen. De Toon haalt de agenda nu op.");
         if (!strcmp(path, "/homey?saved")) return handle_homey_get(fd, "Opgeslagen.");
@@ -3904,6 +4003,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/ketellog/stop"))  { ketellog_stop();    return send_redirect(fd, "/logs", NULL); }
         if (!strcmp(path, "/homey"))          return handle_homey_post(fd, req, body);
         if (!strcmp(path, "/client"))         return handle_client_post(fd, req, body);
+        if (!strcmp(path, "/ha"))             return handle_ha_post(fd, req, body);
         if (!strcmp(path, "/agenda"))         return handle_agenda_post(fd, req, body);
         if (!strcmp(path, "/solar"))          return handle_solar_post(fd, req, body);
         if (!strcmp(path, "/schema"))         return handle_schema_post(fd, req, body);

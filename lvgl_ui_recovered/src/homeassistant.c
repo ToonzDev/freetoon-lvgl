@@ -48,9 +48,8 @@ static const char * ha_scheme(void) { return ha_is_https() ? "https" : "http"; }
  * verification rather than fail every request. */
 static const char * ha_tls_opt(void) { return ha_is_https() ? "-k " : ""; }
 
-/* settings.ha_host minus scheme, trailing slash and any pasted path. */
-static const char * ha_hostport(char * out, size_t outsz) {
-    const char * h = settings.ha_host;
+/* A host string minus scheme, trailing slash and any pasted path. */
+static const char * hostport_of(const char * h, char * out, size_t outsz) {
     if      (strncasecmp(h, "https://", 8) == 0) h += 8;
     else if (strncasecmp(h, "http://",  7) == 0) h += 7;
     snprintf(out, outsz, "%s", h);
@@ -63,6 +62,10 @@ static const char * ha_hostport(char * out, size_t outsz) {
      * simply fails. */
     if (!sh_is_hostport(out)) out[0] = 0;
     return out;
+}
+/* settings.ha_host minus scheme, trailing slash and any pasted path. */
+static const char * ha_hostport(char * out, size_t outsz) {
+    return hostport_of(settings.ha_host, out, outsz);
 }
 
 /* A HA long-lived token is a JWT: [A-Za-z0-9._-]. It is pasted into a curl
@@ -121,13 +124,18 @@ void ha_get_token(char * out, size_t n) {
     if (!g_token[0]) load_token();
     snprintf(out, n, "%s", g_token);
 }
+/* A pasted token without leading / trailing spaces and line ends. */
+static void token_clean(const char * tok, char * out, size_t n) {
+    while (*tok == ' ' || *tok == '\t') tok++;
+    snprintf(out, n, "%s", tok);
+    for (size_t k = strlen(out); k && (out[k-1] == ' ' || out[k-1] == '\n' || out[k-1] == '\r' || out[k-1] == '\t'); k--)
+        out[k-1] = 0;
+}
+
 int ha_set_token(const char * tok) {
     if (!tok) return -1;
-    while (*tok == ' ' || *tok == '\t') tok++;
     char clean[sizeof g_token];
-    snprintf(clean, sizeof clean, "%s", tok);
-    for (size_t n = strlen(clean); n && (clean[n-1] == ' ' || clean[n-1] == '\n' || clean[n-1] == '\r'); n--)
-        clean[n-1] = 0;
+    token_clean(tok, clean, sizeof clean);
     if (clean[0] && !ha_token_safe(clean)) return -1;   /* would be spliced into a shell command */
     tok = clean;
     /* Token file holds a credential: keep it private to root. */
@@ -140,6 +148,44 @@ int ha_set_token(const char * tok) {
     chmod(HA_TOKEN_PATH, 0600);
     snprintf(g_token, sizeof g_token, "%s", tok);   /* live, no restart needed */
     return 0;
+}
+
+/* Test an address and token before they are saved (web page /ha): GET /api/
+ * must answer "API running". token NULL / "" = the stored one. 0 = ok;
+ * otherwise *msg says why (Dutch, for the page). */
+int ha_check_login(const char * host, const char * token, char * msg, size_t n) {
+    char tok[sizeof g_token], hp[192];
+    if (token && token[0]) token_clean(token, tok, sizeof tok);
+    else { if (!g_token[0]) load_token(); snprintf(tok, sizeof tok, "%s", g_token); }
+    if (!host || !hostport_of(host, hp, sizeof hp)[0]) {
+        snprintf(msg, n, "Ongeldig adres: gebruik bijvoorbeeld 192.168.1.10:8123 of https://ha.thuis:8123.");
+        return -1;
+    }
+    if (!tok[0]) { snprintf(msg, n, "Er is nog geen sleutel (token): plak die in het veld."); return -1; }
+    if (!ha_token_safe(tok)) {
+        snprintf(msg, n, "Dit is geen geldige sleutel: alleen letters, cijfers en . _ - (plak de hele sleutel).");
+        return -1;
+    }
+    int https = strncasecmp(host, "https://", 8) == 0;
+    char cmd[700];
+    snprintf(cmd, sizeof cmd,
+        "/usr/bin/curl -s %s--max-time 8 --connect-timeout 4 -w '\\n%%{http_code}' "
+        "-H 'Authorization: Bearer %s' '%s://%s/api/' 2>/dev/null",
+        https ? "-k " : "", tok, https ? "https" : "http", hp);
+    FILE * p = popen(cmd, "r");
+    if (!p) { snprintf(msg, n, "Kon de test niet starten."); return -1; }
+    char body[512] = "";
+    size_t got = fread(body, 1, sizeof body - 1, p);
+    body[got] = 0;
+    pclose(p);
+    const char * nl = strrchr(body, '\n');
+    int code = nl ? atoi(nl + 1) : 0;
+    if (code == 200 && strstr(body, "API running")) { snprintf(msg, n, "Verbonden met Home Assistant."); return 0; }
+    if (code == 401) snprintf(msg, n, "Home Assistant weigert de sleutel (401): maak een nieuwe aan en plak die hier.");
+    else if (code == 0) snprintf(msg, n, "Home Assistant is niet bereikbaar op %s%s. Klopt het adres en de poort (meestal 8123)%s?",
+                                 https ? "https://" : "", hp, https ? "" : ", of gebruikt HA https://");
+    else snprintf(msg, n, "Home Assistant gaf een onverwacht antwoord (HTTP %d).", code);
+    return -1;
 }
 
 /* An entity id / cover group goes straight into a popen'd curl command line,

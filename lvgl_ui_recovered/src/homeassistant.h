@@ -157,6 +157,9 @@ void ha_device_set_pin(int idx, int pin);
 int ha_start(void);
 void ha_get_token(char * out, size_t n);
 int  ha_set_token(const char * tok);
+/* Test an address and token (NULL / "" = the stored token) before saving:
+ * GET /api/. 0 = ok; *msg says why not (Dutch). */
+int  ha_check_login(const char * host, const char * token, char * msg, size_t n);
 
 /* Fire-and-forget actions on the configured curtain cover. Async — the HTTP
  * POST runs on a detached thread so LVGL stays responsive. */
