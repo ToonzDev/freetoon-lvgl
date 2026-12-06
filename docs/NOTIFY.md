@@ -112,7 +112,7 @@ POST http://<ip-van-de-toon>:10081/api/doorbell
 X-FreeToon-Token: <sleutel>
 ```
 
-- Zet eerst de **camera-URL** in **Instellingen → Home Assistant → Deurbel → Camera-URL**: een MJPEG-stream (`.../stream.mjpeg`) of een adres dat steeds een nieuwe JPEG geeft (bijvoorbeeld `http://<camera>/current.cgi`). Een gebruikersnaam en wachtwoord kunnen in het adres: `http://gebruiker:wachtwoord@<camera>/current.cgi`.
+- Zet eerst de **camera-URL** in **Instellingen → Home Assistant → Deurbel → Camera-URL**: een MJPEG-stream (`.../stream.mjpeg`) of een adres dat steeds een nieuwe JPEG geeft (bijvoorbeeld `http://<camera>/current.cgi`). Een gebruikersnaam en wachtwoord kunnen in het adres: `http://gebruiker:wachtwoord@<camera>/current.cgi`. Dat werkt ook met https (ook met een eigen, niet-ondertekend certificaat) en met Basic- en Digest-login, zoals bij Dafang Hacks: `https://gebruiker:wachtwoord@<camera>/cgi-bin/currentpic.cgi`. Staat er een @, : of / in het wachtwoord, schrijf die dan als %40, %3A of %2F.
 - De popup ververst het beeld ongeveer elke seconde en sluit na het aantal seconden uit dezelfde instellingen.
 - Met Home Assistant werkt het ook nog zoals voorheen: de popup opent zodra de trigger-entiteit "aan" gaat.
 
