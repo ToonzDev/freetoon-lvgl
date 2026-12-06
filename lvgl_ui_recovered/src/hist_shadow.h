@@ -13,6 +13,10 @@ int  hist_shadow_on_response(const char * xml);
 /* A notification on the bus (called by boxtalk.c for every notify): a
  * value from a device a logger follows is stored, as hcb_rrd does. */
 void hist_shadow_on_notify(const char * src_uuid, const char * xml);
+/* B5: a read served from our own store (switch file "read_own"); 1 = served
+ * (*n = count), 0 = ask hcb_rrd. */
+int  hist_shadow_read(const char * series, const char * res, long from, long to,
+                      int max, hist_pt_t * out, int * n);
 /* FreeToon is stopping (SIGTERM): write everything, open periods included. */
 void hist_shadow_stop(void);
 /* Flush and compare with hcb_rrd now (log lines "[hist-shadow] ..."). */

@@ -351,3 +351,34 @@ int rrd_logger_source(const char * name, char * dev, size_t devsz, char * svc, s
     free(cfg);
     return rc;
 }
+
+
+/* Loggers in hcb_rrd's config that have an archive named `rra` (the plug
+ * counters have "1monthhour"): their internalAddress into names[]. Returns
+ * the count. For the history store's import. */
+int rrd_loggers_with_rra(const char * rra, char names[][64], int max) {
+    char * cfg = NULL;
+    for (size_t i = 0; !cfg && i < sizeof rrd_cfg_paths / sizeof rrd_cfg_paths[0]; i++)
+        cfg = read_file(rrd_cfg_paths[i]);
+    if (!cfg) return 0;
+    char want[64];
+    snprintf(want, sizeof want, "<name>%s</name>", rra);
+    int n = 0;
+    for (const char * p = cfg; n < max && (p = strstr(p, "<rrdLogger>")) != NULL; ) {
+        const char * e = strstr(p, "</rrdLogger>");
+        if (!e) break;
+        const char * hit = strstr(p, want);
+        const char * ia = strstr(p, "<internalAddress>");
+        if (hit && hit < e && ia && ia < e) {
+            ia += strlen("<internalAddress>");
+            const char * ie = strchr(ia, '<');
+            if (ie && ie < e && (size_t)(ie - ia) < 64 && ie > ia) {
+                snprintf(names[n], 64, "%.*s", (int)(ie - ia), ia);
+                n++;
+            }
+        }
+        p = e + 1;
+    }
+    free(cfg);
+    return n;
+}

@@ -31,4 +31,8 @@ int  rrd_logger_source(const char * name, char * dev, size_t devsz, char * svc, 
  * keeping its uuid and history (SetObjectConfig, verified 2026-11-18). */
 int  rrd_logger_set_device(const char * name, const char * dev);
 
+/* Loggers whose config has an archive named `rra` ("1monthhour" = plug
+ * counters): internalAddress into names[], returns the count. */
+int  rrd_loggers_with_rra(const char * rra, char names[][64], int max);
+
 #endif

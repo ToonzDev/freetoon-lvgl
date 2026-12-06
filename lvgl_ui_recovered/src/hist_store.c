@@ -75,14 +75,26 @@ static int find_arch(const hs_t * s, const char * res) {
     return -1;
 }
 
+/* Write counters for all stores (backlog #121 step B4: what the store costs
+ * the flash). Only grow; hs_stats reads them. */
+static volatile unsigned long long g_wr_bytes, g_wr_calls, g_syncs;
+
 static int write_all(int fd, const void * buf, size_t n, off_t off) {
     const char * p = buf;
     while (n) {
         ssize_t w = pwrite(fd, p, n, off);
         if (w < 0) { if (errno == EINTR) continue; return -1; }
+        __sync_fetch_and_add(&g_wr_bytes, (unsigned long long)w);
+        __sync_fetch_and_add(&g_wr_calls, 1ULL);
         p += w; n -= (size_t)w; off += w;
     }
     return 0;
+}
+
+void hs_stats(unsigned long long * bytes, unsigned long long * writes, unsigned long long * syncs) {
+    if (bytes)  *bytes  = g_wr_bytes;
+    if (writes) *writes = g_wr_calls;
+    if (syncs)  *syncs  = g_syncs;
 }
 
 static int read_all(int fd, void * buf, size_t n, off_t off) {
@@ -387,6 +399,7 @@ void hs_close(hs_t * s) {
 
 int hs_sync(hs_t * s) {
     if (!s || hs_flush(s) != 0) return -1;
+    __sync_fetch_and_add(&g_syncs, 1ULL);
     return fsync(s->fd) == 0 ? 0 : -1;
 }
 

@@ -28,6 +28,7 @@ typedef struct {
 #define HIST_QUICK 0x02   /* short timeouts (2 s instead of 4): for poll threads that
                              must not stall long, e.g. the BoxTalk poll thread
                              that also drives the flame icon */
+#define HIST_ENECO 0x08   /* always hcb_rrd, never our own store (comparison, import) */
 #define HIST_SLOW  0x04   /* long timeouts (60 s): reading years of data, which
                              takes the store a while on a Toon 1 */
 

@@ -59,6 +59,9 @@ int hs_sync(hs_t * s);
  * stays usable. 0 = ok. */
 int hs_checkpoint(hs_t * s);
 
+/* Totals since start, all stores: bytes and calls written, fsyncs. */
+void hs_stats(unsigned long long * bytes, unsigned long long * writes, unsigned long long * syncs);
+
 /* Flush and close. */
 void hs_close(hs_t * s);
 

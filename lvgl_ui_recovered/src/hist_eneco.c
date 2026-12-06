@@ -13,6 +13,7 @@
 #include "hist.h"
 #include "stats.h"
 #include "hist_shadow.h"
+#include "settings.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,6 +73,14 @@ int hist_parse(const char * body, hist_pt_t * out, int max) {
 int hist_read(const char * series, const char * res, long from, long to,
               int max, hist_pt_t * out, int flags) {
     if (!series || !series[0] || !res || !out || max <= 0) return HIST_EERROR;
+    /* B5: this Toon's own store, when switched on (a client keeps asking its
+     * master's hcb_rrd) */
+    {
+        int own_n;
+        if (!(flags & HIST_ENECO) && (!settings.client_mode || (flags & HIST_LOCAL)) &&
+            hist_shadow_read(series, res, from, to, max, out, &own_n))
+            return own_n;
+    }
     /* "@<uuid>": the logger by its uuid (hcb_rrd "logger=") */
     const char * key = "loggerName";
     if (series[0] == '@') { key = "logger"; series++; }

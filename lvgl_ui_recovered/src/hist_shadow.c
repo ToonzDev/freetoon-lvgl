@@ -29,6 +29,7 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 
 #ifndef HIST_DIR
 #define HIST_DIR "/mnt/data/freetoon_hist"
@@ -82,12 +83,15 @@ static hs_t * g_store[N_SERIES];
 static plug_t g_plug[MAX_PLUGS];
 static int    g_nplug;
 static int    g_on = -1;          /* -1 = not checked yet */
+static int    g_read_own;         /* B5: hist_read from our own store (file "read_own") */
 
 static int enabled(void) {
     if (g_on < 0) {
         struct stat st;
         g_on = stat(HIST_DIR "/enabled", &st) == 0;
         if (g_on) fprintf(stderr, "[hist-shadow] on: own history store in " HIST_DIR "\n");
+        g_read_own = g_on && stat(HIST_DIR "/read_own", &st) == 0;
+        if (g_read_own) fprintf(stderr, "[hist-shadow] read_own: statistics are read from the own store\n");
     }
     return g_on;
 }
@@ -105,6 +109,24 @@ static int safe_name(const char * n) {
     return 1;
 }
 
+/* Room for a new store file: its full size (it is created at that size)
+ * plus a margin for the rest of the Toon. A Toon 1 has ~12 MB free on the
+ * volume /mnt/data shares with the system. */
+#define FREE_MARGIN (5L * 1024 * 1024)
+static int room_for(const hs_arch_def_t * a, int n, const char * name) {
+    long need = 512;
+    for (int i = 0; i < n; i++) need += (long)a[i].nbins * 4;
+    struct statvfs v;
+    if (statvfs(HIST_DIR, &v) != 0) return 1;                  /* unknown: let hs_open try */
+    long long avail = (long long)v.f_bavail * (long long)v.f_frsize;
+    if (avail >= need + FREE_MARGIN) return 1;
+    static int warned;
+    if (warned++ < 5)
+        fprintf(stderr, "[hist-shadow] %s: not created, %lld KB free and %ld KB needed (+%ld KB kept free)\n",
+                name, avail / 1024, need / 1024, FREE_MARGIN / 1024);
+    return 0;
+}
+
 /* The store of a named series, opened on first use (g_mtx held). */
 static hs_t * store_for(const char * name, int plug_ok) {
     char path[160];
@@ -112,6 +134,7 @@ static hs_t * store_for(const char * name, int plug_ok) {
     if (i >= 0) {
         if (!g_store[i]) {
             snprintf(path, sizeof path, HIST_DIR "/%s.fth", name);
+            if (access(path, F_OK) != 0 && !room_for(SERIES[i].a, SERIES[i].na, name)) return NULL;
             g_store[i] = hs_open(path, SERIES[i].scale, SERIES[i].a, SERIES[i].na);
             if (!g_store[i]) fprintf(stderr, "[hist-shadow] cannot open %s\n", path);
         }
@@ -121,6 +144,7 @@ static hs_t * store_for(const char * name, int plug_ok) {
     for (int k = 0; k < g_nplug; k++) if (!strcmp(g_plug[k].name, name)) return g_plug[k].s;
     if (g_nplug == MAX_PLUGS) return NULL;
     snprintf(path, sizeof path, HIST_DIR "/%s.fth", name);
+    if (access(path, F_OK) != 0 && !room_for(A_PLUG, N_OF(A_PLUG), name)) return NULL;
     hs_t * s = hs_open(path, 0, A_PLUG, N_OF(A_PLUG));
     if (!s) return NULL;
     snprintf(g_plug[g_nplug].name, sizeof g_plug[0].name, "%s", name);
@@ -267,7 +291,7 @@ void hist_shadow_on_notify(const char * src_uuid, const char * xml) {
     long now = (long)time(NULL);
     for (int k = 0; k < n; k++) {
         char open[64];
-        snprintf(open, sizeof open, "<%s>", var[k]);
+        snprintf(open, sizeof open, "<%.48s>", var[k]);
         const char * p = strstr(xml, open);
         if (!p) continue;
         char * e;
@@ -321,7 +345,7 @@ static void compare_one(hs_t * s, const char * name, const hs_arch_def_t * a, in
     hist_pt_t * own = malloc(sizeof *own * CMP_MAX), * ref = malloc(sizeof *ref * CMP_MAX);
     if (!own || !ref) { free(own); free(ref); return; }
     int no = hs_read(s, a->name, from, to, CMP_MAX, own);
-    int nr = hist_read(name, a->name, from, to, CMP_MAX, ref, HIST_LOCAL);
+    int nr = hist_read(name, a->name, from, to, CMP_MAX, ref, HIST_LOCAL | HIST_ENECO);
     if (no < 0 || nr < 0) {
         fprintf(stderr, "[hist-shadow] %s/%s: not compared (own %d, hcb_rrd %d)\n", name, a->name, no, nr);
         free(own); free(ref);
@@ -382,25 +406,24 @@ static void compare_all(long now) {
 #define IMPORT_DELAY_S 300      /* after start: let the Toon finish booting */
 #define IMPORT_PAUSE_S 5        /* between archives: hcb_rrd is slow on a Toon 1 */
 
-static int import_series(int i) {
-    const series_def_t * sd = &SERIES[i];
+static int import_one(const char * name, int scale, const hs_arch_def_t * defs, int na, int plug) {
     char mark[160];
-    snprintf(mark, sizeof mark, HIST_DIR "/%s.imported", sd->name);
+    snprintf(mark, sizeof mark, HIST_DIR "/%s.imported", name);
     if (access(mark, F_OK) == 0) return 0;
     long now = (long)time(NULL);
     hist_pt_t * pts[HS_MAX_ARCH] = { 0 };
     int npt[HS_MAX_ARCH] = { 0 }, total = 0, missing = 0;
     time_t t0 = time(NULL);
-    for (int a = 0; a < sd->na; a++) {
-        const hs_arch_def_t * ad = &sd->a[a];
+    for (int a = 0; a < na; a++) {
+        const hs_arch_def_t * ad = &defs[a];
         int max = ad->nbins + 2;
         pts[a] = malloc(sizeof *pts[a] * (size_t)max);
         if (!pts[a]) { missing = -1; break; }
-        int n = hist_read(sd->name, ad->name, now - (long)ad->bin_len * ad->nbins, now, max, pts[a],
-                          HIST_LOCAL | HIST_SLOW);
+        int n = hist_read(name, ad->name, now - (long)ad->bin_len * ad->nbins, now, max, pts[a],
+                          HIST_LOCAL | HIST_SLOW | HIST_ENECO);
         if (n == HIST_ENOSERIES) { missing++; npt[a] = 0; continue; }
         if (n < 0) {                                     /* hcb_rrd not reachable: try later */
-            fprintf(stderr, "[hist-import] %s/%s: hcb_rrd did not answer (%d), next start\n", sd->name, ad->name, n);
+            fprintf(stderr, "[hist-import] %s/%s: hcb_rrd did not answer (%d), next start\n", name, ad->name, n);
             for (int k = 0; k <= a; k++) free(pts[k]);
             return -1;
         }
@@ -412,20 +435,20 @@ static int import_series(int i) {
     if (missing < 0) rc = -1;
     else if (total > 0) {
         pthread_mutex_lock(&g_mtx);
-        hs_t * s = store_for(sd->name, 0);
+        hs_t * s = store_for(name, plug);
         pthread_mutex_unlock(&g_mtx);
         if (!s) rc = -1;
-        for (int a = 0; a < sd->na && rc == 0; a++)
+        for (int a = 0; a < na && rc == 0; a++)
             for (int k = 0; k < npt[a]; k++)
-                if (!isnan(pts[a][k].v)) hs_put(s, sd->a[a].name, pts[a][k].ts, pts[a][k].v);
+                if (!isnan(pts[a][k].v)) hs_put(s, defs[a].name, pts[a][k].ts, pts[a][k].v);
         if (rc == 0 && hs_sync(s) != 0) rc = -1;
         /* read back and compare: whole numbers in the store, so allow the
          * rounding of the scale */
         double tol = 0.5;
-        for (int k = 0; k < sd->scale; k++) tol /= 10.0;
+        for (int k = 0; k < scale; k++) tol /= 10.0;
         int checked = 0, equal = 0;
-        for (int a = 0; a < sd->na && rc == 0; a++) {
-            const hs_arch_def_t * ad = &sd->a[a];
+        for (int a = 0; a < na && rc == 0; a++) {
+            const hs_arch_def_t * ad = &defs[a];
             int max = ad->nbins + 2;
             hist_pt_t * back = malloc(sizeof *back * (size_t)max);
             if (!back) { rc = -1; break; }
@@ -439,17 +462,21 @@ static int import_series(int i) {
             free(back);
         }
         fprintf(stderr, "[hist-import] %s: %d values from hcb_rrd in %ld s; read back %d, equal %d\n",
-                sd->name, total, (long)(time(NULL) - t0), checked, equal);
+                name, total, (long)(time(NULL) - t0), checked, equal);
         if (rc == 0 && equal != checked) rc = -1;        /* keep it unmarked: try again next start */
     } else {
-        fprintf(stderr, "[hist-import] %s: nothing in hcb_rrd%s\n", sd->name, missing ? " (no such logger)" : "");
+        fprintf(stderr, "[hist-import] %s: nothing in hcb_rrd%s\n", name, missing ? " (no such logger)" : "");
     }
-    for (int a = 0; a < sd->na; a++) free(pts[a]);
+    for (int a = 0; a < na; a++) free(pts[a]);
     if (rc == 0) {
         FILE * f = fopen(mark, "w");
         if (f) { fprintf(f, "%ld %d\n", (long)time(NULL), total); fflush(f); fsync(fileno(f)); fclose(f); }
     }
     return rc;
+}
+
+static int import_series(int i) {
+    return import_one(SERIES[i].name, SERIES[i].scale, SERIES[i].a, SERIES[i].na, 0);
 }
 
 static void * import_thread(void * arg) {
@@ -464,9 +491,22 @@ static void * import_thread(void * arg) {
             snprintf(mark, sizeof mark, HIST_DIR "/%s.imported", SERIES[i].name);
             unlink(mark);
         }
+        static char pl[MAX_PLUGS][64];
+        int npl = rrd_loggers_with_rra("1monthhour", pl, MAX_PLUGS);
+        for (int k = 0; k < npl; k++) {
+            char mark[160];
+            snprintf(mark, sizeof mark, HIST_DIR "/%.64s.imported", pl[k]);
+            if (safe_name(pl[k])) unlink(mark);
+        }
     }
     int failed = 0;
     for (int i = 0; i < N_SERIES; i++) if (import_series(i) != 0) failed++;
+    /* the plug counters (Z-Wave plugs, HomeWizard sockets): names from
+     * hcb_rrd's config, the plug layout (1monthhour + 1yearday) */
+    static char plugs[MAX_PLUGS][64];
+    int np = rrd_loggers_with_rra("1monthhour", plugs, MAX_PLUGS);
+    for (int k = 0; k < np; k++)
+        if (safe_name(plugs[k]) && import_one(plugs[k], 0, A_PLUG, N_OF(A_PLUG), 1) != 0) failed++;
     if (failed) fprintf(stderr, "[hist-import] %d series not done, again at the next start\n", failed);
     return NULL;
 }
@@ -481,6 +521,18 @@ static void * shadow_thread(void * arg) {
         if (now < 1600000000L) continue;               /* clock not set yet */
         feed(now);
         if (now - last_flush >= FLUSH_S) { flush_all(); last_flush = now; }
+        /* B4: what the store writes to flash, once an hour */
+        static long last_stat;
+        static unsigned long long prev_b, prev_w, prev_s;
+        if (!last_stat) last_stat = now;
+        if (now - last_stat >= 3600) {
+            unsigned long long b, w, sy;
+            hs_stats(&b, &w, &sy);
+            fprintf(stderr, "[hist-shadow] flash last hour: %llu bytes in %llu writes, %llu fsyncs (since start %llu bytes)\n",
+                    b - prev_b, w - prev_w, sy - prev_s, b);
+            prev_b = b; prev_w = w; prev_s = sy;
+            last_stat = now;
+        }
         /* "touch .../compare_now": flush and compare at once (testing) */
         int asked = access(HIST_DIR "/compare_now", F_OK) == 0;
         if (asked) { unlink(HIST_DIR "/compare_now"); flush_all(); }
@@ -498,6 +550,28 @@ int hist_shadow_start(void) {
     pthread_t ti;
     if (pthread_create(&ti, NULL, import_thread, NULL) == 0) pthread_detach(ti);
     return 0;
+}
+
+/* B5: serve a read from our own store, when "read_own" is switched on and
+ * this series has been imported (so its history is complete) and has the
+ * archive asked. 1 = served (*n = count), 0 = let hcb_rrd answer. */
+int hist_shadow_read(const char * series, const char * res, long from, long to,
+                     int max, hist_pt_t * out, int * n) {
+    if (g_on != 1 || !g_read_own || !series || series[0] == '@' || !res) return 0;
+    if (!safe_name(series)) return 0;
+    char mark[160], path[160];
+    snprintf(mark, sizeof mark, HIST_DIR "/%s.imported", series);
+    snprintf(path, sizeof path, HIST_DIR "/%s.fth", series);
+    if (access(mark, F_OK) != 0 || access(path, F_OK) != 0) return 0;
+    int plug = !strcmp(res, "1monthhour") || !strcmp(res, "1yearday");
+    pthread_mutex_lock(&g_mtx);
+    hs_t * s = store_for(series, plug);
+    pthread_mutex_unlock(&g_mtx);
+    if (!s) return 0;
+    int r = hs_read(s, res, from, to, max, out);
+    if (r < 0) return 0;                       /* no such archive here: hcb_rrd */
+    *n = r;
+    return 1;
 }
 
 void hist_shadow_stop(void) {
