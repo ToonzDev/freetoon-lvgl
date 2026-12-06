@@ -21,6 +21,7 @@
 #include "buienradar_rain.h"
 #include "platform.h"
 #include "settings.h"
+#include "update_check.h"
 #include "homeassistant.h"
 #include "layout.h"
 #include "boxtalk.h"
@@ -1660,6 +1661,21 @@ int main(int argc, char ** argv) {
     lv_obj_t * scr = fn();
     lv_scr_load(scr);
     pump(150);
+    /* SIM_CHANGELOG=<file>: the update modal with that text as the release
+     * notes of an available update (a beta Toon gets many releases' notes). */
+    if (getenv("SIM_CHANGELOG")) {
+        extern void update_modal_open(lv_obj_t * parent);
+        FILE * cf = fopen(getenv("SIM_CHANGELOG"), "rb");
+        if (cf) {
+            size_t got = fread(g_update_state.changelog, 1, sizeof g_update_state.changelog - 1, cf);
+            g_update_state.changelog[got] = 0;
+            fclose(cf);
+        }
+        snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "9.9.9");
+        g_update_state.available = 1;
+        update_modal_open(scr);
+        pump(150);
+    }
     /* Steps: "x,y" tap; "scroll:<dy>" scrolls the biggest scroller (+ = down);
      * "kbtype:<text>" / "kbclear" type into / empty the textarea the on-screen
      * keyboard is bound to (what tapping its keys does); "shot:<file>" dumps

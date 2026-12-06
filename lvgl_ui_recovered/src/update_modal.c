@@ -43,6 +43,39 @@ static const char * const UPD_STEPS_EN[UPD_STEP_COUNT] = {
 };
 
 /* Modal state */
+/* LVGL's coordinates end at LV_COORD_MAX (8191 px): a label taller than that
+ * logs "integer overflow while calculating text height" and its lower part
+ * is laid out wrong. A beta-channel Toon gets the notes of many releases
+ * (up to 24 KB), well over that, so the text is cut at a line end once its
+ * wrapped height nears the limit, with an ellipsis at the end. */
+static const char * notes_fit(const char * src, const lv_font_t * f, lv_coord_t w) {
+    static char buf[UPDATE_CHANGELOG_MAX + 8];
+    const lv_coord_t limit = LV_COORD_MAX - 1200;   /* room for the last line and the padding */
+    const lv_coord_t lh = lv_font_get_line_height(f);
+    int32_t h = 0;
+    size_t o = 0;
+    const char * p = src;
+    while (*p) {
+        const char * e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        lv_coord_t lw = len ? lv_txt_get_width(p, (uint32_t)len, f, 0, LV_TEXT_FLAG_NONE) : 0;
+        int rows = w > 0 && lw > w ? (int)((lw + w - 1) / w) + 1 : 1;   /* +1: wrapping at words wastes some */
+        if (h + rows * lh > limit) {
+            snprintf(buf + o, sizeof buf - o, "...");
+            return buf;
+        }
+        h += rows * lh;
+        if (o + len + 1 >= sizeof buf - 4) break;
+        memcpy(buf + o, p, len);
+        o += len;
+        buf[o++] = e ? '\n' : 0;
+        if (!e) return src;   /* all of it fits */
+        p = e + 1;
+    }
+    buf[o] = 0;
+    return buf;
+}
+
 static lv_obj_t *  s_update_modal            = NULL;
 static lv_obj_t *  s_about_status_lbl        = NULL;
 static lv_obj_t *  s_apps_status_lbl         = NULL;   /* marketplace app updates */
@@ -483,8 +516,12 @@ void update_modal_open(lv_obj_t * parent) {
     lv_obj_set_style_text_color(notes, lv_color_hex(settings.home_light_mode ? 0x223042 : 0xc8d4e0), 0);
     lv_label_set_long_mode(notes, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(notes, SX(690));
+    /* apply the width before the text: otherwise the label measures the
+     * (long) notes at its old, tiny width, one word per line, and LVGL
+     * logs "integer overflow while calculating text height" */
+    lv_obj_update_layout(notes);
     lv_label_set_text(notes, g_update_state.changelog[0]
-        ? g_update_state.changelog
+        ? notes_fit(g_update_state.changelog, SF(18), SX(690))
         : g_update_state.release_notes[0]
         ? g_update_state.release_notes
         : "freetoon - an independent LVGL UI for the Eneco Toon, by Ierlandfan/Toonz.\n"
