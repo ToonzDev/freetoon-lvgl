@@ -2915,6 +2915,8 @@ static int handle_ha_get(int fd, const char * msg, int msg_ok) {
         snprintf(status, sizeof status, "Aan, maar adres of sleutel ontbreekt.");
     else if (ha_state.connected)
         snprintf(status, sizeof status, "Verbonden met Home Assistant.");
+    else if (msg_ok == 2)     /* just tested and saved; the connection is being rebuilt */
+        snprintf(status, sizeof status, "Verbonden met Home Assistant (zojuist getest).");
     else
         snprintf(status, sizeof status, "Aan, maar (nog) niet verbonden.");
 
@@ -2995,7 +2997,7 @@ static int handle_ha_post(int fd, const char * req, const char * body) {
     if (want && settings.ha_host[0] && !settings.client_mode) ha_mqtt_start();
     fprintf(stderr, "[pwa] Home Assistant saved via /ha (on %d, key %s)\n", want, key[0] ? "changed" : "kept");
     return handle_ha_get(fd, want ? "Verbinding getest en opgeslagen. Home Assistant is verbonden."
-                                   : "Home Assistant uit, opgeslagen.", 1);
+                                   : "Home Assistant uit, opgeslagen.", want ? 2 : 1);
 }
 
 /* ---- /client: Clientmodus (master Toon and its web login) ----------------

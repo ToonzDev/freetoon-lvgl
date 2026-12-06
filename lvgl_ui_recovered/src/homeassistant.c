@@ -1686,6 +1686,7 @@ static void * ha_thread(void * arg) {
         const char * sub = "{\"id\":1,\"type\":\"subscribe_events\",\"event_type\":\"state_changed\"}";
         if (ws_send(fd, 0x1, (unsigned char *)sub, strlen(sub)) < 0) { close(fd); continue; }
         fprintf(stderr, "[ha] WebSocket connected + subscribed to state_changed\n");
+        ha_state.connected = 1;            /* (was only set by the curtain / REST pollers) */
         time_t last_ping = time(NULL);
         g_ha_reconnect = 0;
         while (!g_ha_reconnect) {
