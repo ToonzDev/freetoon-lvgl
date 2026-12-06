@@ -10,6 +10,7 @@
  */
 #include "wifi.h"
 #include "boxtalk.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,31 @@ static int lead_int(const char * s) {
     return atoi(s);
 }
 
+static void lower(char * s) { for (; *s; s++) *s = (char)tolower((unsigned char)*s); }
+
+/* hcb_netcon turns iw's "Connected to b0:ac:d2:61:9c:63 (on wlan0)" into
+ * <Connected_to_b0>ac:d2:61:9c:63 (on wlan0)</Connected_to_b0>: the first
+ * byte of the address ends up in the tag name. */
+static void parse_bssid(const char * buf, char * out, size_t outsz) {
+    out[0] = 0;
+    const char * p = strstr(buf, "<Connected_to_");
+    if (!p) return;
+    p += strlen("<Connected_to_");
+    char first[4] = "";
+    size_t k = 0;
+    while (*p && *p != '>' && k < 2) first[k++] = *p++;
+    first[k] = 0;
+    if (*p != '>') return;
+    p++;
+    char rest[20];
+    k = 0;
+    while (*p && *p != ' ' && *p != '<' && k + 1 < sizeof rest) rest[k++] = *p++;
+    rest[k] = 0;
+    if (strlen(first) != 2 || strlen(rest) != 14) return;   /* "ac:d2:61:9c:63" */
+    snprintf(out, outsz, "%s:%s", first, rest);
+    lower(out);
+}
+
 static void parse_status(const char * buf, wifi_link_t * l) {
     const char * end = buf + strlen(buf);
     char tmp[64];
@@ -54,6 +80,7 @@ static void parse_status(const char * buf, wifi_link_t * l) {
         xml_elem(buf, end, "ESSID", l->ssid, sizeof l->ssid);
     if (xml_elem(buf, end, "Link_Quality", tmp, sizeof tmp)) l->quality = lead_int(tmp);
     xml_elem(buf, end, "ipAddress", l->ip, sizeof l->ip);
+    parse_bssid(buf, l->bssid, sizeof l->bssid);
 }
 
 static int parse_scan(const char * buf, wifi_ap_t * aps, int max) {
@@ -68,6 +95,7 @@ static int parse_scan(const char * buf, wifi_ap_t * aps, int max) {
         if (xml_elem(a, z, "ESSID", ap->ssid, sizeof ap->ssid) && ap->ssid[0]) {
             if (xml_elem(a, z, "Quality", tmp, sizeof tmp)) ap->quality = lead_int(tmp);
             if (xml_elem(a, z, "Signal", tmp, sizeof tmp))  ap->signal_dbm = lead_int(tmp);
+            if (xml_elem(a, z, "Address", ap->bssid, sizeof ap->bssid)) lower(ap->bssid);
             if (xml_elem(a, z, "Auth", ap->auth, sizeof ap->auth))
                 ap->secured = ap->auth[0] && strcmp(ap->auth, "OPEN") != 0;
             else

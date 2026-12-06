@@ -1752,14 +1752,26 @@ int main(int argc, char ** argv) {
             pump(80);
             continue;
         }
+        /* "netstatusg": connected to the second "Gasten" router of "netscan"
+         * (two routers, one name), in hcb_netcon's own odd form of the address */
+        if (!strcmp(argv[a], "netstatusg")) {
+            snprintf(netcon_response_buf, sizeof netcon_response_buf,
+                "<action class=\"response\" uuid=\"x\"><GetWirelessNetworkInformationResponse>"
+                "<SSID>Gasten</SSID><Link_Quality>40/100</Link_Quality><ipAddress>192.168.178.124</ipAddress>"
+                "<Connected_to_aa>bb:cc:00:00:02 (on wlan0)</Connected_to_aa>"
+                "</GetWirelessNetworkInformationResponse></action>");
+            netcon_response_ready = 1;
+            pump(80);
+            continue;
+        }
         /* "netscan": a synthetic hcb_netcon scan answer (WiFi QR network picker) */
         if (!strcmp(argv[a], "netscan")) {
             snprintf(netcon_scan_buf, sizeof netcon_scan_buf,
                 "<action class=\"response\" uuid=\"x\"><GetWirelessNetworksResponse>"
                 "<WirelessNetwork><ESSID>Thuisnet</ESSID><Quality>82/100</Quality><Auth>WPA2</Auth></WirelessNetwork>"
-                "<WirelessNetwork><ESSID>Gasten</ESSID><Quality>78/100</Quality><Auth>WPA2</Auth></WirelessNetwork>"
+                "<WirelessNetwork><Address>AA:BB:CC:00:00:01</Address><ESSID>Gasten</ESSID><Quality>78/100</Quality><Auth>WPA2</Auth></WirelessNetwork>"
                 "<WirelessNetwork><ESSID>Buren-5G</ESSID><Quality>35/100</Quality><Auth>WPA2</Auth></WirelessNetwork>"
-                "<WirelessNetwork><ESSID>Gasten</ESSID><Quality>40/100</Quality><Auth>WPA2</Auth></WirelessNetwork>"
+                "<WirelessNetwork><Address>AA:BB:CC:00:00:02</Address><ESSID>Gasten</ESSID><Quality>40/100</Quality><Auth>WPA2</Auth></WirelessNetwork>"
                 "<WirelessNetwork><ESSID>Open Cafe</ESSID><Quality>20/100</Quality><Auth>OPEN</Auth></WirelessNetwork>"
                 "</GetWirelessNetworksResponse></action>");
             netcon_scan_ready = 1;

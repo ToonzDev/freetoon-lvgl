@@ -19,6 +19,7 @@ typedef struct {
     int  quality;      /* 0..100 */
     int  signal_dbm;
     char auth[24];     /* as reported: "OPEN", "WEP", "WPA2", ... ("" = unknown) */
+    char bssid[18];    /* the access point (router) address, lower case, "" = unknown */
     int  secured;      /* 0 = open, 1 = needs a key */
 } wifi_ap_t;
 
@@ -26,6 +27,8 @@ typedef struct {
     char ssid[48];     /* "" = not connected */
     int  quality;      /* 0..100, -1 = unknown */
     char ip[24];
+    char bssid[18];    /* the access point it is connected to, lower case, "" = unknown:
+                        * with two routers on one SSID only this one is "connected" */
 } wifi_link_t;
 
 enum { WIFI_EV_NONE = 0, WIFI_EV_STATUS, WIFI_EV_SCAN };

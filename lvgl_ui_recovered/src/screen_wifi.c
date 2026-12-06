@@ -48,6 +48,7 @@ static int  g_ap_count = 0;
 static char g_cur_ssid[48] = "";
 static int  g_cur_quality = -1;
 static char g_cur_ip[24] = "";
+static char g_cur_bssid[18] = "";   /* the router it is connected to ("" = unknown) */
 static volatile int g_internet = -1;   /* -1 unknown, 0 no, 1 yes */
 static int  g_scanning = 0;      /* seconds since the scan was asked, 0 = none */
 static int  g_status_ticks = 0;
@@ -299,7 +300,9 @@ static void build_rows(void) {
         lv_obj_set_style_pad_all(row, 10, 0);
         lv_obj_add_event_cb(row, on_ap_clicked, LV_EVENT_CLICKED, a);
 
-        int connected = (strcmp(a->ssid, g_cur_ssid) == 0);
+        /* the same name on two routers: only the one it is connected to */
+        int connected = strcmp(a->ssid, g_cur_ssid) == 0 &&
+                        (!g_cur_bssid[0] || !a->bssid[0] || strcmp(a->bssid, g_cur_bssid) == 0);
 
         lv_obj_t * nm = lv_label_create(row);
         lv_obj_set_style_text_font(nm, SF(22), 0);
@@ -325,6 +328,9 @@ static void refresh_cb(lv_timer_t * t) {
     if (ev != WIFI_EV_NONE) {
         if (ev == WIFI_EV_SCAN) {
             g_ap_count = nap;
+            for (int i = 0; i < g_ap_count; i++)        /* strongest first */
+                for (int j = i + 1; j < g_ap_count; j++)
+                    if (g_ap[j].quality > g_ap[i].quality) { ap_t x = g_ap[i]; g_ap[i] = g_ap[j]; g_ap[j] = x; }
             g_scanning = 0;
             build_rows();
             lv_label_set_text_fmt(lbl_hint, tr("%d netwerk%s gevonden.", "%d network%s found."),
@@ -333,6 +339,7 @@ static void refresh_cb(lv_timer_t * t) {
             snprintf(g_cur_ssid, sizeof g_cur_ssid, "%s", link.ssid);
             if (link.quality >= 0) g_cur_quality = link.quality;
             snprintf(g_cur_ip, sizeof g_cur_ip, "%s", link.ip);
+            snprintf(g_cur_bssid, sizeof g_cur_bssid, "%s", link.bssid);
             g_status_known = 1;   /* we now have a real answer to render */
         }
     }
