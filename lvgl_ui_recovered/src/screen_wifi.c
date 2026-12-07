@@ -77,6 +77,7 @@ static void kick_internet_check(void) {
 /* Connect modal                                                         */
 /* ===================================================================== */
 static ap_t       g_conn_ap;        /* the network being connected to, from the scan */
+static int        g_conn_secs = 0;  /* seconds since a connect was sent, 0 = none */
 static lv_obj_t * g_conn_ta = NULL;
 static lv_obj_t * g_conn_modal = NULL;
 
@@ -92,6 +93,7 @@ static void on_conn_go(lv_event_t * e) {
     char key[96] = "";
     if (g_conn_ta) snprintf(key, sizeof key, "%s", lv_textarea_get_text(g_conn_ta));
     wifi_connect(&g_conn_ap, key);
+    g_conn_secs = 1;
     lv_label_set_text_fmt(lbl_hint, tr("Verbinden met %s ...", "Connecting to %s ..."), g_conn_ap.ssid);
     g_status_ticks = 0;
     conn_close();
@@ -329,12 +331,27 @@ static void refresh_cb(lv_timer_t * t) {
             lv_label_set_text_fmt(lbl_hint, tr("%d netwerk%s gevonden.", "%d network%s found."),
                                   g_ap_count, g_ap_count == 1 ? "" : tr("en", "s"));   /* "netwerken" */
         } else {
+            /* another network or router: redraw the list, so the green
+             * "(verbonden)" moves with it (it stayed on the old one) */
+            int moved = strcmp(g_cur_ssid, link.ssid) != 0 || strcmp(g_cur_bssid, link.bssid) != 0;
             snprintf(g_cur_ssid, sizeof g_cur_ssid, "%s", link.ssid);
             if (link.quality >= 0) g_cur_quality = link.quality;
             snprintf(g_cur_ip, sizeof g_cur_ip, "%s", link.ip);
             snprintf(g_cur_bssid, sizeof g_cur_bssid, "%s", link.bssid);
             g_status_known = 1;   /* we now have a real answer to render */
+            if (moved && g_ap_count > 0) build_rows();
+            /* a connect that arrived: replace "Verbinden met ..." */
+            if (g_conn_secs > 0 && link.ssid[0] && !strcmp(link.ssid, g_conn_ap.ssid)) {
+                g_conn_secs = 0;
+                lv_label_set_text_fmt(lbl_hint, tr("Verbonden met %s.", "Connected to %s."), link.ssid);
+            }
         }
+    }
+    /* no connection after the stock software's 78 s: say so */
+    if (g_conn_secs > 0 && ++g_conn_secs > 78) {
+        g_conn_secs = 0;
+        lv_label_set_text_fmt(lbl_hint, tr("Verbinden met %s is niet gelukt. Klopt het wachtwoord?",
+                                           "Could not connect to %s. Is the password right?"), g_conn_ap.ssid);
     }
 
     /* Periodic status refresh (~5 s) + internet recheck; not while a scan
