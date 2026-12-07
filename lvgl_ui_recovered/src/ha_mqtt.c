@@ -9,6 +9,7 @@
  */
 #include "notify_ext.h"
 #include "ha_mqtt.h"
+#include "sensors.h"
 #include "boxtalk.h"
 #include "thermostat.h"
 
@@ -300,11 +301,14 @@ static float ext_get(int i) {
     default:       return toon_state.boiler_in_temp;
     }
 }
+/* Room sensor values go through sensors.h (one way in for every source);
+ * clearing an expired value (v = 0) is written directly, as sensors.h
+ * ignores a humidity of 0. */
 static void ext_set(int i, float v) {
     switch (i) {
-    case EXT_CO2:  toon_state.eco2 = (int)(v + 0.5f); break;
-    case EXT_TVOC: toon_state.tvoc = (int)(v + 0.5f); break;
-    case EXT_HUM:  toon_state.humidity = v; break;
+    case EXT_CO2:  if (v > 0) sensors_air((int)(v + 0.5f), -1, "MQTT input"); else toon_state.eco2 = 0; break;
+    case EXT_TVOC: if (v > 0) sensors_air(-1, (int)(v + 0.5f), "MQTT input"); else toon_state.tvoc = 0; break;
+    case EXT_HUM:  if (v > 0) sensors_humidity(v, "MQTT input"); else toon_state.humidity = 0; break;
     case EXT_FLOW: toon_state.boiler_out_temp = v; break;
     default:       toon_state.boiler_in_temp = v; break;
     }
