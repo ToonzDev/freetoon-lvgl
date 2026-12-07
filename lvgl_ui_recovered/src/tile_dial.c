@@ -9,6 +9,7 @@
 #include "icons.h"
 #include "flame_anim.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 #include "pin_modal.h"
 #include <stdio.h>
 #include <string.h>
@@ -49,10 +50,10 @@ static void show_sp(int tenths) {
 
 static void apply_cb(void * ctx) {
     int v = (int)(intptr_t)ctx;
-    boxtalk_setpoint_user(v / 10.0f);
+    thermostat_setpoint_user(v / 10.0f);
 }
-static void up_cb(void * ctx)   { (void)ctx; boxtalk_setpoint_increase(); }
-static void down_cb(void * ctx) { (void)ctx; boxtalk_setpoint_decrease(); }
+static void up_cb(void * ctx)   { (void)ctx; thermostat_setpoint_increase(); }
+static void down_cb(void * ctx) { (void)ctx; thermostat_setpoint_decrease(); }
 
 static void hold(int v) {
     g_hold_val = v;
@@ -98,8 +99,8 @@ static int program_on(void) {
  * otherwise set the preset and stay manual. */
 static void preset_cb(void * ctx) {
     int s = (int)(intptr_t)ctx;
-    if (!program_on() || toon_state.program_state == 0) boxtalk_set_manual_preset(s);
-    else                                                 boxtalk_set_program(s);
+    if (!program_on() || toon_state.program_state == 0) thermostat_set_manual_preset(s);
+    else                                                 thermostat_set_program(s);
 }
 static void on_preset(lv_event_t * e) {
     pin_gate(preset_cb, lv_event_get_user_data(e));

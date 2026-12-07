@@ -4,6 +4,7 @@
 
 #include "canonical_state.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 #include "homewizard.h"
 #include "meteradapter.h"
 #include "energy.h"
@@ -115,7 +116,7 @@ void canonical_state_get_energy(canonical_energy_t * out) {
 int canonical_state_set_setpoint(float temp_c) {
     if (temp_c < 6.0f) temp_c = 6.0f;
     if (temp_c > 30.0f) temp_c = 30.0f;
-    int rc = boxtalk_set_setpoint(temp_c);
+    int rc = thermostat_set_setpoint(temp_c);
     if (rc == 0) {
         canonical_state_notify(CSTATE_EVT_THERMOSTAT);
     }
@@ -124,7 +125,7 @@ int canonical_state_set_setpoint(float temp_c) {
 
 int canonical_state_set_preset(int preset) {
     if (preset < -1 || preset > 3) return -1;
-    int rc = boxtalk_set_program(preset);
+    int rc = thermostat_set_program(preset);
     if (rc == 0) {
         canonical_state_notify(CSTATE_EVT_THERMOSTAT);
     }
@@ -133,7 +134,7 @@ int canonical_state_set_preset(int preset) {
 
 int canonical_state_set_boiler_mode(int mode) {
     if (mode != 0 && mode != 1) return -1;
-    int rc = boxtalk_set_boiler_type(mode);
+    int rc = thermostat_set_boiler_type(mode);
     if (rc == 0) {
         canonical_state_notify(CSTATE_EVT_BOILER);
     }

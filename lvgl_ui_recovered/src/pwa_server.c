@@ -24,6 +24,7 @@
 #include "notify_ext.h"
 #include "pwa_server.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 #include "homeassistant.h"
 #include "schedule.h"
 #include "settings.h"
@@ -831,7 +832,7 @@ static int handle_setpoint(int fd, const char * body) {
         return send_status(fd, 400, "Bad Request",
             "{\"err\":\"need {\\\"value\\\":18.50}\"}");
     }
-    boxtalk_set_setpoint(v);
+    thermostat_set_setpoint(v);
     return send_status(fd, 200, "OK", "{\"ok\":1}");
 }
 
@@ -981,10 +982,10 @@ static int handle_heating(int fd, const char * body) {
     if (extract_float(body, "offset", &v)) {
         if (v < -6.0f || v > 6.0f)
             return send_status(fd, 400, "Bad Request", "{\"err\":\"offset must be -6..6\"}");
-        rc |= boxtalk_set_temp_offset(v); done = 1;
+        rc |= thermostat_set_temp_offset(v); done = 1;
     }
     if (extract_float(body, "preheat", &v)) {
-        rc |= boxtalk_set_preheating(v != 0.0f); done = 1;
+        rc |= thermostat_set_preheating(v != 0.0f); done = 1;
     }
     if (extract_float(body, "ch_type", &t)) {
         int type = (int)t;
@@ -992,7 +993,7 @@ static int handle_heating(int fd, const char * body) {
             return send_status(fd, 400, "Bad Request", "{\"err\":\"ch_type must be 3 or 0\"}");
         if (!extract_float(body, "ch_max", &m))  m = 90.0f;
         if (!extract_float(body, "ch_rate", &r)) r = 3.0f;
-        rc |= boxtalk_set_ch_settings(type, (int)(m + 0.5f), (int)(r + 0.5f)); done = 1;
+        rc |= thermostat_set_ch_settings(type, (int)(m + 0.5f), (int)(r + 0.5f)); done = 1;
     }
     if (!done)
         return send_status(fd, 400, "Bad Request", "{\"err\":\"need offset, preheat or ch_type\"}");
@@ -1005,7 +1006,7 @@ static int handle_program(int fd, const char * body) {
     float v;
     /* {"resume":1}: back to the weekly program (the home tile's "Programma"). */
     if (extract_float(body, "resume", &v) && v != 0.0f) {
-        boxtalk_resume_schedule();
+        thermostat_resume_schedule();
         return send_status(fd, 200, "OK", "{\"ok\":1}");
     }
     /* {"hold":0-3}: hold that preset until changed (a client's Holiday). */
@@ -1013,7 +1014,7 @@ static int handle_program(int fd, const char * body) {
         int s = (int)v;
         if (s < 0 || s > 3)
             return send_status(fd, 400, "Bad Request", "{\"err\":\"hold must be 0-3\"}");
-        if (boxtalk_hold_preset(s) != 0)
+        if (thermostat_hold_preset(s) != 0)
             return send_status(fd, 502, "Bad Gateway", "{\"err\":\"thermostat did not answer\"}");
         return send_status(fd, 200, "OK", "{\"ok\":1}");
     }
@@ -1027,8 +1028,8 @@ static int handle_program(int fd, const char * body) {
         int ps = toon_state.program_state;
         int on_program = (ps == 1 || ps == 2 || ps == 3 || ps == 8) ||
                          (boxtalk_temp_override_origin() >= 0);
-        if (!on_program || ps == 0) boxtalk_set_manual_preset(s);
-        else                        boxtalk_set_program(s);
+        if (!on_program || ps == 0) thermostat_set_manual_preset(s);
+        else                        thermostat_set_program(s);
         return send_status(fd, 200, "OK", "{\"ok\":1}");
     }
     if (!extract_float(body, "state", &v)) {
@@ -1036,8 +1037,8 @@ static int handle_program(int fd, const char * body) {
             "{\"err\":\"need {\\\"state\\\":0-3 or -1}\"}");
     }
     int s = (int)v;
-    if (s < 0) boxtalk_set_manual();
-    else       boxtalk_set_program(s);
+    if (s < 0) thermostat_set_manual();
+    else       thermostat_set_program(s);
     return send_status(fd, 200, "OK", "{\"ok\":1}");
 }
 
@@ -1623,7 +1624,7 @@ static int handle_settings_post(int fd, const char * body) {
     if (extract_int(body, "temp_offset_centi", &iv) && !settings.client_mode) {
         int cur = (int)(toon_state.temp_offset * 100.0f + (toon_state.temp_offset < 0 ? -0.5f : 0.5f));
         if (toon_state.temp_offset_valid && iv / 10 != cur / 10)
-            boxtalk_set_temp_offset(iv / 100.0f);
+            thermostat_set_temp_offset(iv / 100.0f);
     }
     if (extract_int(body, "show_dim_weather", &iv))   settings.show_dim_weather = !!iv;
     if (extract_int(body, "show_dim_waste", &iv))     settings.show_dim_waste = !!iv;

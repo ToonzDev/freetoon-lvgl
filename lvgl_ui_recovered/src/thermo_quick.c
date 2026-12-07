@@ -18,6 +18,7 @@
  */
 #include "thermo_quick.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 #include "settings.h"
 #include <stdio.h>
 #include <time.h>
@@ -42,7 +43,7 @@ int thermo_boost_start(void) {
     int target = cur + BOOST_STEP;
     if (target > 3000) target = 3000;
     if (target == cur) return -1;
-    if (boxtalk_set_setpoint(target / 100.0f) != 0) {
+    if (thermostat_set_setpoint(target / 100.0f) != 0) {
         fprintf(stderr, "[quick] boost not started: the setpoint was not taken\n");
         return -1;
     }
@@ -60,11 +61,11 @@ int thermo_boost_start(void) {
 static void boost_restore(void) {
     int p = settings.boost_prev_preset;
     if (settings.boost_prev_mode == PROG_MANUAL)
-        boxtalk_set_setpoint(settings.boost_prev_centi / 100.0f);
+        thermostat_set_setpoint(settings.boost_prev_centi / 100.0f);
     else if (settings.boost_prev_mode == PROG_LOCKEDBASE && p >= 0 && p <= 3)
-        boxtalk_hold_preset(p);
+        thermostat_hold_preset(p);
     else
-        boxtalk_resume_schedule();
+        thermostat_resume_schedule();
 }
 
 void thermo_boost_stop(void) {
@@ -94,7 +95,7 @@ int thermo_holiday_start(time_t until) {
     int prev_centi = centi_now();
     if (settings.boost_until && centi_now() == settings.boost_target_centi)
         prev_centi = settings.boost_prev_centi;            /* not the boost's setpoint */
-    int rc = was_manual ? boxtalk_set_manual_preset(AWAY_PRESET) : boxtalk_hold_preset(AWAY_PRESET);
+    int rc = was_manual ? thermostat_set_manual_preset(AWAY_PRESET) : thermostat_hold_preset(AWAY_PRESET);
     if (rc != 0) {
         fprintf(stderr, "[quick] holiday not started: the thermostat did not take Away\n");
         return -1;
@@ -114,10 +115,10 @@ void thermo_holiday_stop(void) {
     settings.holiday_until = 0;
     settings_save();
     if (holiday_manual() && settings.holiday_prev_centi >= 500) {
-        boxtalk_set_setpoint(settings.holiday_prev_centi / 100.0f);
+        thermostat_set_setpoint(settings.holiday_prev_centi / 100.0f);
         fprintf(stderr, "[quick] holiday over -> manual %.1f again\n", settings.holiday_prev_centi / 100.0f);
     } else {
-        boxtalk_resume_schedule();
+        thermostat_resume_schedule();
         fprintf(stderr, "[quick] holiday over -> programme\n");
     }
 }

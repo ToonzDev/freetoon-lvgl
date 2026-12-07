@@ -14,6 +14,7 @@
 #include "video.h"
 #include "inbox.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 #ifdef WASM_BUILD
 #  include <emscripten.h>   /* EM_ASM (Life360 map JS-fetch path) */
 #endif
@@ -120,7 +121,7 @@ static lv_obj_t * lbl_t_program;     /* small "Home (temp)" hint under buttons *
 static lv_obj_t * tile_btn_mode_manual  = NULL;
 static lv_obj_t * tile_btn_mode_program = NULL;
 /* Four small one-tap preset buttons sitting just below the mode toggle —
- * Comfort / Home / Sleep / Away. Each fires boxtalk_set_program(N) so the
+ * Comfort / Home / Sleep / Away. Each fires thermostat_set_program(N) so the
  * Toon jumps straight to that preset (and the schedule keeps progressing
  * from there). Active preset gets a white border. */
 static lv_obj_t * tile_btn_preset[4] = {0};
@@ -617,8 +618,8 @@ static void open_thermostat(lv_event_t * e) {
 /* Wrapped via pin_gate so the +/- nudges prompt for the PIN when set.
  * The inner *_apply callbacks do the actual BoxTalk call; pin_gate runs
  * them directly when PIN is off and via the modal when it's on. */
-static void sp_up_apply(void * ctx)   { (void)ctx; boxtalk_setpoint_increase(); }
-static void sp_down_apply(void * ctx) { (void)ctx; boxtalk_setpoint_decrease(); }
+static void sp_up_apply(void * ctx)   { (void)ctx; thermostat_setpoint_increase(); }
+static void sp_down_apply(void * ctx) { (void)ctx; thermostat_setpoint_decrease(); }
 static void on_tile_sp_up(lv_event_t * e)   { (void)e; pin_gate(sp_up_apply,   NULL); }
 static void on_tile_sp_down(lv_event_t * e) { (void)e; pin_gate(sp_down_apply, NULL); }
 
@@ -629,9 +630,9 @@ static void preset_apply(void * ctx) {
     int on_program = (ps == 1 || ps == 2 || ps == 3 || ps == 8) || (boxtalk_temp_override_origin() >= 0);
     if (!on_program || ps == 0) {
         /* When in manual mode, activate preset temperature and stay in manual mode */
-        boxtalk_set_manual_preset(s);
+        thermostat_set_manual_preset(s);
     } else {
-        boxtalk_set_program(s);
+        thermostat_set_program(s);
     }
 }
 static void on_tile_preset(lv_event_t * e) {

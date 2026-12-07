@@ -7,6 +7,7 @@
 #include "i18n.h"
 #include "display.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 #include "homewizard.h"
 #include "icons.h"
 #include "settings.h"
@@ -55,23 +56,23 @@ static const int  prog_state[6] = {-2, -1, 0, 1, 2, 3};
 static void on_open_advanced(lv_event_t * e) { (void)e; ui_push_owned(screen_heater_advanced_create()); }
 /* Gated via pin_modal: setpoint nudges, preset taps, and schedule/manual
  * mode toggle all run through pin_gate so the PIN prompts when enabled. */
-static void sp_up_apply(void * c)   { (void)c; boxtalk_setpoint_increase(); }
-static void sp_down_apply(void * c) { (void)c; boxtalk_setpoint_decrease(); }
+static void sp_up_apply(void * c)   { (void)c; thermostat_setpoint_increase(); }
+static void sp_down_apply(void * c) { (void)c; thermostat_setpoint_decrease(); }
 static void on_setpoint_up(lv_event_t * e)   { (void)e; pin_gate(sp_up_apply,   NULL); }
 static void on_setpoint_down(lv_event_t * e) { (void)e; pin_gate(sp_down_apply, NULL); }
 static void on_back(lv_event_t * e) { ui_pop(); }
 static void on_open_schedule(lv_event_t * e) { (void)e; ui_push(screen_schedule_create()); }
 static void program_tap_apply(void * ctx) {
     int s = (int)(intptr_t)ctx;
-    if      (s == -2) boxtalk_resume_schedule();
-    else if (s == -1) boxtalk_set_manual();
+    if      (s == -2) thermostat_resume_schedule();
+    else if (s == -1) thermostat_set_manual();
     else {
         int ps = toon_state.program_state;
         int on_program = (ps == 1 || ps == 2 || ps == 3 || ps == 8) || (boxtalk_temp_override_origin() >= 0);
         if (!on_program || ps == 0) {
-            boxtalk_set_manual_preset(s);
+            thermostat_set_manual_preset(s);
         } else {
-            boxtalk_set_program(s);
+            thermostat_set_program(s);
         }
     }
 }

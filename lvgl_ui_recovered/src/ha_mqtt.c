@@ -10,6 +10,7 @@
 #include "notify_ext.h"
 #include "ha_mqtt.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -373,19 +374,19 @@ static void handle_cmd(const char * topic, const char * payload, int plen) {
     if (strcmp(topic, T_CMD_SETP) == 0) {
         float tt = (float)atof(v);
         if (tt >= 4.0f && tt <= 35.0f) {
-            boxtalk_set_setpoint(tt);
+            thermostat_set_setpoint(tt);
             fprintf(stderr, "[ha_mqtt] HA -> setpoint %.1f\n", tt);
         }
     } else if (strcmp(topic, T_CMD_PRES) == 0) {
         for (int i = 0; i < 4; i++) {
             if (strcasecmp(v, g_presets[i]) == 0) {
-                boxtalk_set_program(i);
+                thermostat_set_program(i);
                 fprintf(stderr, "[ha_mqtt] HA -> preset %s\n", g_presets[i]);
                 return;
             }
         }
         if (strcasecmp(v, "none") == 0 || strcasecmp(v, "manual") == 0)
-            boxtalk_set_manual();
+            thermostat_set_manual();
     }
 }
 

@@ -36,6 +36,7 @@
 #include "weather.h"
 #include "backlight.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 #include "wifi.h"
 #include "icons.h"
 #include "wxicon.h"
@@ -389,7 +390,7 @@ static void on_offset_change(lv_event_t * e) {
     offset_label(v);
     if (lv_event_get_code(e) == LV_EVENT_RELEASED && !heat_readonly()
         && toon_state.temp_offset_valid && v != offset_tenths_now())
-        boxtalk_set_temp_offset(v / 10.0f);
+        thermostat_set_temp_offset(v / 10.0f);
 }
 
 /* Keep the slider in step with happ_thermstat (startup read arriving late,
@@ -703,7 +704,7 @@ static void confirm_dismiss(void) {
 static void on_boiler_confirm_yes(lv_event_t * e) {
     (void)e;
     if (pending_boiler_type == 0 || pending_boiler_type == 1) {
-        boxtalk_set_boiler_type(pending_boiler_type);
+        thermostat_set_boiler_type(pending_boiler_type);
         if (pending_boiler_type == 0) {
             /* User requested OpenTherm: start a 35-second countdown to verify OT boiler comms.
              * happ_thermstat takes up to ~30s to exhaust retries if no boiler is connected. */
@@ -821,7 +822,7 @@ static void preheat_row_sync(void) {
 static void on_preheat_settings_toggle(lv_event_t * e) {
     (void)e;
     if (!sw_preheat_settings) return;
-    boxtalk_set_preheating(lv_obj_has_state(sw_preheat_settings, LV_STATE_CHECKED));
+    thermostat_set_preheating(lv_obj_has_state(sw_preheat_settings, LV_STATE_CHECKED));
     /* If the send failed, toon_state is unchanged and this flips it back. */
     s_preheat_shown = -1;
     preheat_row_sync();
@@ -890,7 +891,7 @@ static void on_chinst_step(lv_event_t * e) {
 static void on_chinst_cancel(lv_event_t * e) { (void)e; chinst_close(); }
 static void on_chinst_save(lv_event_t * e) {
     (void)e;
-    boxtalk_set_ch_settings(chinst_type, chinst_temp, chinst_rate);
+    thermostat_set_ch_settings(chinst_type, chinst_temp, chinst_rate);
     chinst_shown = -2;              /* repaint the row from the read-back */
     chinst_close();
 }
@@ -934,7 +935,7 @@ static lv_obj_t * chinst_stepper(lv_obj_t * par, lv_coord_t x, const char * capt
 static void open_chinst_dialog(lv_event_t * e) {
     (void)e;
     if (chinst_dlg || !cur_modal || heat_readonly()) return;
-    if (!toon_state.ch_inst_valid) { boxtalk_get_ch_settings(); return; }
+    if (!toon_state.ch_inst_valid) { thermostat_get_ch_settings(); return; }
     chinst_type = toon_state.ch_heating_type == CH_INST_MANUAL ? CH_INST_MANUAL : CH_INST_STANDARD;
     chinst_temp = (int)(toon_state.ch_max_temp + 0.5f);
     chinst_rate = (int)(toon_state.ch_max_rate + 0.5f);
@@ -1041,7 +1042,7 @@ static void heating_tick(void) {
         if (toon_state.ot_comm_error != 0) {
             /* No OpenTherm comms found: move back to On/Off (CR6) */
             s_ot_err_display_countdown = 6;
-            boxtalk_set_boiler_type(1);
+            thermostat_set_boiler_type(1);
             toon_state.boiler_type = 1;
             if (sw_boiler) {
                 lv_obj_add_state(sw_boiler, LV_STATE_CHECKED);
@@ -1931,7 +1932,7 @@ static void open_heating_modal(lv_event_t * e) {
         lv_obj_align(ed, LV_ALIGN_RIGHT_MID, 0, 0);
         lv_obj_add_event_cb(r_ci, open_chinst_dialog, LV_EVENT_CLICKED, NULL);
         chinst_row_sync();
-        boxtalk_get_ch_settings();
+        thermostat_get_ch_settings();
     }
     y += 85;
 
@@ -2016,7 +2017,7 @@ static void on_preset_change(lv_event_t * e) {
         lv_label_set_text_fmt(lbl_preset_val[idx], "%.1f C", snapped / 100.0f);
     if (snapped != last_preset_centi[idx]) {
         last_preset_centi[idx] = snapped;
-        boxtalk_set_state_value(idx, snapped);
+        thermostat_set_state_value(idx, snapped);
     }
 }
 

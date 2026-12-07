@@ -19,6 +19,7 @@
 #include "display.h"
 #include "fonts_opensans.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 #include "icons.h"
 #include "settings.h"
 #include "homeassistant.h"
@@ -218,12 +219,12 @@ static lv_obj_t * make_sprout_icon(lv_obj_t * par) {
 }
 
 /* ---- thermostat control callbacks ---------------------------------------- */
-static void on_sp_up(lv_event_t * e)   { (void)e; boxtalk_setpoint_increase(); }
-static void on_sp_down(lv_event_t * e) { (void)e; boxtalk_setpoint_decrease(); }
+static void on_sp_up(lv_event_t * e)   { (void)e; thermostat_setpoint_increase(); }
+static void on_sp_down(lv_event_t * e) { (void)e; thermostat_setpoint_decrease(); }
 static void on_prog_toggle(lv_event_t * e) {
     lv_obj_t * sw = lv_event_get_target(e);
-    if (lv_obj_has_state(sw, LV_STATE_CHECKED)) boxtalk_resume_schedule();
-    else                                        boxtalk_set_manual();
+    if (lv_obj_has_state(sw, LV_STATE_CHECKED)) thermostat_resume_schedule();
+    else                                        thermostat_set_manual();
 }
 static const int scene_state[4] = { 3, 1, 2, 0 };   /* Weg Thuis / Slapen Comfort */
 static void on_scene(lv_event_t * e) {
@@ -234,9 +235,9 @@ static void on_scene(lv_event_t * e) {
         /* Program off: take the preset's temperature and stay manual, like
          * the FreeToon home and thermostat screens (this used to resume the
          * schedule, switching the program back on). */
-        boxtalk_set_manual_preset(s);
+        thermostat_set_manual_preset(s);
     } else {
-        boxtalk_set_program(s);
+        thermostat_set_program(s);
     }
 }
 static void on_apps_grid(lv_event_t * e) { (void)e; ui_push(screen_settings_create()); }

@@ -19,6 +19,7 @@
 #include "settings.h"
 #include "theme.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 #include "pin_modal.h"
 #include <stdio.h>
 #include <string.h>
@@ -727,7 +728,7 @@ static void on_preheat_toggle(lv_event_t * e) {
     (void)e;
     if (!sw_preheat) return;
     int en = lv_obj_has_state(sw_preheat, LV_STATE_CHECKED) ? 1 : 0;
-    boxtalk_set_preheating(en);
+    thermostat_set_preheating(en);
     /* If the send failed, toon_state is unchanged and this flips it back. */
     ph_last_en = -1;
     update_preheat_ui();

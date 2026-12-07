@@ -55,6 +55,7 @@ int  telegram_send_test(void) { return 0; }
 
 #include "i18n.h"
 #include "boxtalk.h"
+#include "thermostat.h"
 #include "canonical_state.h"
 #include "energy.h"
 #include "schedule.h"
@@ -896,7 +897,7 @@ static void handle_command(long long chat, const char * who, const char * raw) {
         size_t o = (size_t)snprintf(reply, sizeof reply, "%s", ack);
         build_info(reply + o, sizeof reply - o);
     } else if (!strcmp(cmd, "/auto") && (!strcmp(arg, "a") || !strcmp(arg, "u"))) {
-        int rc = arg[0] == 'a' ? boxtalk_resume_schedule() : boxtalk_set_manual();
+        int rc = arg[0] == 'a' ? thermostat_resume_schedule() : thermostat_set_manual();
         if (rc != 0) result = tr("Fout", "Error");
         canonical_state_notify(CSTATE_EVT_THERMOSTAT);
         sleep(2);
