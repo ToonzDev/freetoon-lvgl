@@ -104,4 +104,19 @@ static inline const lv_font_t * disp_font(int design_px) {
 }
 #define SF(px) disp_font(px)
 
+/* Width of the widest two-digit number "00".."99" in font f. Montserrat digits
+ * are not all the same width ("4" is wider than "8"), so a fixed-width clock
+ * label sized for "88" cut off "48" by a pixel or two. */
+static inline int disp_width_2digits(const lv_font_t * f) {
+    int wmax = 0;
+    char t[3] = { 0, 0, 0 };
+    for (int a = 0; a <= 9; a++)
+        for (int b = 0; b <= 9; b++) {
+            t[0] = (char)('0' + a); t[1] = (char)('0' + b);
+            int wv = lv_txt_get_width(t, 2, f, 0, LV_TEXT_FLAG_NONE);
+            if (wv > wmax) wmax = wv;
+        }
+    return wmax;
+}
+
 #endif /* DISPLAY_H */

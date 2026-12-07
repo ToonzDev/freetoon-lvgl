@@ -667,7 +667,7 @@ static void build_digital(cs_face_t * f, int x, int y, int w, int h, const struc
         /* No seconds: the colon is the centre of the face. Hours end at its
          * left edge, minutes start at its right edge (fixed-width labels, so
          * nothing shifts when a digit changes). */
-        int wd = lv_txt_get_width("88", 2, tf, 0, LV_TEXT_FLAG_NONE);
+        int wd = disp_width_2digits(tf);
         int wc = lv_txt_get_width(":", 1, tf, 0, LV_TEXT_FLAG_NONE);
         int cx0 = (w - wc) / 2;                    /* left edge of the colon */
         lv_obj_t * row = mk_plain(col);
@@ -698,7 +698,7 @@ static void build_digital(cs_face_t * f, int x, int y, int w, int h, const struc
         const lv_font_t * sf = fit_font("88", w * 18 / 100, th * 45 / 100, 1);
         f->l_sec = mk_label(row, sf, f->c_acc, "--");
         lv_label_set_long_mode(f->l_sec, LV_LABEL_LONG_CLIP);
-        lv_obj_set_width(f->l_sec, lv_txt_get_width("88", 2, sf, 0, LV_TEXT_FLAG_NONE));
+        lv_obj_set_width(f->l_sec, disp_width_2digits(sf));
         lv_obj_set_style_pad_bottom(f->l_sec, th / 8, 0);
     }
     if (df) {
