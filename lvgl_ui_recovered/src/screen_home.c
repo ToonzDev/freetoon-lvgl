@@ -4808,11 +4808,11 @@ lv_obj_t * screen_home_create(void) {
     ui_label_set_text(lbl_t_clock_m, "--");
 
     /* The colon is the centre of the clock: hours and minutes get the same
-     * fixed width ("88"), the hours right-aligned and the minutes left-aligned
+     * fixed width (the widest two digits), the hours right-aligned and the minutes left-aligned
      * against it. Before, the row was centred as a whole, so 11:11 and 20:00
      * put the colon in different places. */
     {
-        int wd = lv_txt_get_width("88", 2, font_clock, 0, LV_TEXT_FLAG_NONE);
+        int wd = disp_width_2digits(font_clock);   /* widest "00".."99", not "88" */
         lv_label_set_long_mode(lbl_t_clock_h, LV_LABEL_LONG_CLIP);
         lv_label_set_long_mode(lbl_t_clock_m, LV_LABEL_LONG_CLIP);
         lv_obj_set_width(lbl_t_clock_h, wd);

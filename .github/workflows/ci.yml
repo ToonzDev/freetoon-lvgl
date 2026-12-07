@@ -6,6 +6,9 @@
 #   - ASan soak: open/close every owned screen, no leaks / use-after-free.
 #   - idle redraw budget: home/dim must not redraw the whole screen per tick
 #     (Toon 1 CPU).
+#   - layout check: text must not overlap, be cut off or fill its button on Toon 1
+#     and Toon 2 geometry, Dutch and English, dark and light. Known findings are
+#     in scripts/ui_check_allow.txt (the list may only shrink).
 name: CI
 
 on:
@@ -74,6 +77,28 @@ jobs:
         run: sh scripts/ci_redraw_check.sh lvgl_ui_recovered/build-sim/toonui-sim 5
       - name: Idle redraw budget (Toon 1 geometry)
         run: sh scripts/ci_redraw_check.sh lvgl_ui_recovered/build-sim1/toonui-sim1 5
+      # Last in the job, so a layout finding does not hide the redraw results above.
+      - name: Layout check (Toon 2 and Toon 1 geometry; NL/EN, dark/light)
+        id: layout
+        run: |
+          rc=0
+          sh scripts/ui_check_matrix.sh lvgl_ui_recovered/build-sim/toonui-sim "$RUNNER_TEMP/ui_check_toon2" || rc=1
+          sh scripts/ui_check_matrix.sh lvgl_ui_recovered/build-sim1/toonui-sim1 "$RUNNER_TEMP/ui_check_toon1" || rc=1
+          exit $rc
+      # Only when the layout check failed: all screenshots as PNG + the findings, to see what broke.
+      - name: Layout check screenshots to PNG
+        if: failure() && steps.layout.outcome == 'failure'
+        run: python3 scripts/ppm_to_png.py "$RUNNER_TEMP/ui_check_toon1" "$RUNNER_TEMP/ui_check_toon2"
+      - name: Upload layout check screenshots
+        if: failure() && steps.layout.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: layout-check-screenshots
+          path: |
+            ${{ runner.temp }}/ui_check_toon1
+            ${{ runner.temp }}/ui_check_toon2
+          retention-days: 14
+          if-no-files-found: ignore
 
   arm:
     name: ${{ matrix.target }} build + ABI check

@@ -77,13 +77,23 @@ there is no 16 px step.
       and `settings` "large notifications from..." which `font-step-d` fixes (delete those two
       lines when it is merged). Tested in the simulator on Toon 1: main = 0 new, `font-step-d` = 0 new,
       the first font-step version (before the button fixes) = 3 new (exit 1).
-- [ ] TODO CI step: in `.github/workflows/ci.yml`, job `sim`, after "Build sim (Toon 2 and Toon 1 geometry)":
-      run `sh scripts/ui_check_matrix.sh lvgl_ui_recovered/build-sim1/toonui-sim1` (Toon 1) and the
-      same for `build-sim/toonui-sim` (Toon 2). It runs NL/EN x dark/light and fails when a finding
-      is not in the allow-list. Measure the run time first (not measured yet) and put the output in
-      the job log.
-- [ ] TODO CI step, later: also upload the checker output as an artifact so a failure shows which
-      screen and text. Add the data matrix (long names, extreme numbers) when phase 0 has it.
+- [x] CI step (branch `ci-layout-check`, stacked on `ui-checker-docs`): job `sim` in `.github/workflows/ci.yml`
+      runs `sh scripts/ui_check_matrix.sh` on `build-sim` (Toon 2) and `build-sim1` (Toon 1), NL/EN x
+      dark/light, and fails on any finding that is not in `scripts/ui_check_allow.txt`. Run time measured in
+      Docker: about 32 s per binary (65 s for both), almost all of it waiting in the simulator.
+      Merge order: `schedule-add-button` first (it fixes the one Toon 2 finding), then `ui-checker-docs`,
+      then this branch; otherwise the step is red on purpose.
+- [x] Artifact on failure (branch `ci-layout-check`): when the layout check fails, all screenshots
+      (Toon 1 + Toon 2, NL/EN, dark/light, 304 images) are converted to PNG with
+      `scripts/ppm_to_png.py` (pure Python, no pip) and uploaded with the findings as artifact
+      `layout-check-screenshots`, kept 14 days. Measured: about 6 MB (4.2 MB compressed).
+- [x] Flaky finding fixed: the fixed-width clock labels (home clock tile, Klok Studio faces) were sized
+      for "88", but in Montserrat "4" is wider than "8". At any time with a 4 in it ("04", "40", "44",
+      "48") the text was 1-2 px wider than its box (TRUNC). The real clock decided whether CI saw it.
+      Now `disp_width_2digits()` (display.h) sizes them for the widest "00".."99". No pixel changes
+      (only the trailing side bearing was clipped, the ink was never cut); tested at 14:48:48,
+      04:44:44, 20:40:42 and 11:11:11 on Toon 1 and Toon 2, NL and EN.
+- [ ] TODO later: the data matrix (long names, extreme numbers) in the CI run.
 - [ ] Data matrix per screen: empty, normal, long names, extreme numbers, NL/EN, dark/light, Toon 1/2.
       Today the default mock hides many cases (lists show "(laden)", wifi has no networks).
 
