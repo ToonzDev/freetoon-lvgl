@@ -6864,7 +6864,11 @@ static void make_tile(int x, int y, const lv_img_dsc_t * icon, const char * sym,
 #endif
 
     lv_obj_t * c = lv_label_create(tile);
+#ifdef TOON1
+    lv_obj_set_style_text_font(c, SF(12), 0);   /* caption size: a 14 px caption is cut off in a 169 px tile */
+#else
     lv_obj_set_style_text_font(c, SF(14), 0);
+#endif
     lv_obj_set_style_text_color(c, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_width(c, SX(SETT_TILE_W - 16));
     lv_obj_set_height(c, SY(18));
@@ -7719,7 +7723,7 @@ lv_obj_t * screen_settings_create(void) {
         make_tile(GX(n), GY(n), NULL, LV_SYMBOL_DOWNLOAD, "Marketplace", mp_sub, open_marketplace); n++;
     }
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_BELL, tr("Meldingen", "Notifications"),
-              tr("grote meldingen van buiten", "large notifications from outside"), open_notify_modal); n++;
+              tr("grote meldingen van buiten", "notifications from outside"), open_notify_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_WIFI, "MQTT",
               tr("broker + topics", "broker + topics"), open_mqtt_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LIST, tr("Nieuwslezer", "Newsreader"),

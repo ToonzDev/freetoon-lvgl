@@ -185,7 +185,10 @@ lv_obj_t * screen_vent_remote_create(void) {
     lv_label_set_text(hdr, tr("Ventilatie", "Ventilation"));
 
     lv_obj_t * adv = lv_btn_create(scr_root);
-    lv_obj_set_size(adv, SX(150), SY(48));
+    /* width follows the label (16 px font on Toon 1), never less than the old 150 */
+    lv_obj_set_size(adv, LV_SIZE_CONTENT, SY(48));
+    lv_obj_set_style_min_width(adv, SX(150), 0);
+    lv_obj_set_style_pad_hor(adv, SX(14), 0);
     lv_obj_align(adv, LV_ALIGN_TOP_RIGHT, -SX(8), SY(8));
     lv_obj_set_style_bg_color(adv, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_border_color(adv, lv_color_hex(THEME_BORDER), 0);

@@ -406,12 +406,13 @@ static void build_row(int i) {
 
     if (it->ctl == CTL_COVER) {
         lv_obj_t * b;
-        b = mk_btn(c, tr("Dicht", "Close"), 52, 36, on_cover_close, i);
+        /* 58 wide: "Open" in the 14 px font on Toon 1 needs the room */
+        b = mk_btn(c, tr("Dicht", "Close"), 58, 36, on_cover_close, i);
         lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
-        b = mk_btn(c, "Stop", 52, 36, on_cover_stop, i);
-        lv_obj_align(b, LV_ALIGN_RIGHT_MID, -56, 0);
-        b = mk_btn(c, "Open", 52, 36, on_cover_open, i);
-        lv_obj_align(b, LV_ALIGN_RIGHT_MID, -112, 0);
+        b = mk_btn(c, "Stop", 58, 36, on_cover_stop, i);
+        lv_obj_align(b, LV_ALIGN_RIGHT_MID, -62, 0);
+        b = mk_btn(c, "Open", 58, 36, on_cover_open, i);
+        lv_obj_align(b, LV_ALIGN_RIGHT_MID, -124, 0);
     } else if (it->ctl == CTL_RUN) {
         int scene = it->src == SRC_HA && find_ha(it) && find_ha(it)->type == HADEV_SCENE;
         it->btn = mk_btn(c, scene ? tr("Activeer", "Activate") : tr("Start", "Run"), 84, 38, on_toggle, i);
