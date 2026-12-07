@@ -19,6 +19,12 @@ Eneco's software), as the replacement for `hdrv_zwave`. Status and plan:
   is FreeToon talking to this driver directly (a `zwave.h` interface with
   hdrv_zwave and this driver as its two implementations), not imitating
   hdrv_zwave.
+- **What the meter adapter sends** (captured from hdrv_zwave on .24): all its
+  traffic is wrapped in CRC-16 Encapsulation (CC 0x56, handled here), around
+  Multi Channel; its readings very likely come through Meter Table Monitor
+  (CC 0x3D) on endpoints 1-6, which is not decoded yet (no live readings
+  captured so far). hdrv_zwave also writes the controller's node information
+  and makes itself SUC at start; this driver does not.
 
 ## Safety
 
