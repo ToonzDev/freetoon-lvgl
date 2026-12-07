@@ -1,0 +1,127 @@
+#ifndef ZWAVE_PROTO_H
+#define ZWAVE_PROTO_H
+
+#include "zwave_serial.h"
+
+#include <stdint.h>
+#include <stddef.h>
+
+#define ZW_MAX_NODES    232
+#define ZW_MAX_CCS      32
+#define ZW_MAX_READINGS 12
+
+/* Command Classes */
+#define CC_BASIC             0x20
+#define CC_SWITCH_BINARY     0x25
+#define CC_SWITCH_MULTILEVEL 0x26
+#define CC_SENSOR_MULTILEVEL 0x31
+#define CC_METER             0x32
+#define CC_MULTI_CHANNEL     0x60
+#define CC_MANUFACTURER_SPEC 0x72
+#define CC_BATTERY           0x80
+#define CC_WAKE_UP           0x84
+#define CC_VERSION           0x86
+
+/* Meter types (Meter CC) */
+#define METER_ELECTRIC 1
+#define METER_GAS      2
+#define METER_WATER    3
+
+/* One meter value as reported: per endpoint (0 = the node itself), meter
+ * type, rate type (1 = import / consumed, 2 = export / produced) and scale
+ * (electric: 0 kWh, 1 kVAh, 2 W, 3 pulses, 4 V, 5 A, 6 power factor;
+ *  gas / water: 0 m3, 1 ft3, 2 US gallons (water), 3 pulses). */
+typedef struct {
+    uint8_t ep, meter_type, rate, scale;
+    double  value;
+    long    at;          /* time() of the report */
+} zw_reading_t;
+
+typedef struct {
+    uint8_t  node_id;
+    int      present;
+    int      listening;
+    uint8_t  basic_type;
+    uint8_t  generic_type;
+    uint8_t  specific_type;
+    uint8_t  cc_list[ZW_MAX_CCS];
+    size_t   cc_count;
+
+    char     uuid[40];
+    char     name[64];
+    int      state;        /* -1 unknown, 0 off, 1..99 / 255 on (as last reported) */
+    double   power_w;      /* electric W, import, any endpoint (-1 unknown) */
+    double   energy_kwh;   /* electric kWh, import, any endpoint (-1 unknown) */
+    int      battery_pct;  /* -1 unknown */
+    zw_reading_t rd[ZW_MAX_READINGS];
+    int      nrd;
+} zw_node_t;
+
+/* network management (include / exclude) */
+enum { ZW_MGMT_NONE = 0, ZW_MGMT_ADD, ZW_MGMT_REMOVE };
+enum { ZW_RES_NONE = 0, ZW_RES_BUSY, ZW_RES_OK, ZW_RES_FAILED, ZW_RES_TIMEOUT };
+
+/* called for every decoded meter value (logging, a front end) */
+typedef void (*zw_reading_cb_t)(const zw_node_t *node, const zw_reading_t *rd, void *user);
+
+typedef struct {
+    uint8_t   home_id[4];
+    uint8_t   node_id;
+    char      version[32];
+    uint8_t   lib_type;
+    zw_node_t nodes[ZW_MAX_NODES + 1]; /* indexed 1..232 */
+    uint8_t   tx_seq;
+
+    /* SendData: the transmit-status callback being waited for */
+    uint8_t   tx_wait_cb;
+    int       tx_status;               /* -1 pending, else the chip's txStatus (0 = delivered) */
+
+    /* include / exclude: always ended (STOP) on done, failure or timeout */
+    int       mgmt_mode;               /* ZW_MGMT_* */
+    long      mgmt_until_ms;
+    int       mgmt_result;             /* ZW_RES_* of the last one */
+    int       mgmt_stop;               /* STOP to send from tick: 1 with a callback id (after
+                                          ADD PROTOCOL_DONE), 2 with callback 0 (the end) */
+    uint8_t   mgmt_node;               /* node added / removed by it */
+    int       include_active;          /* kept for the BoxTalk front */
+    int       exclude_active;
+
+    /* heal: one node at a time, waiting for each callback */
+    int       heal_next;               /* next node to start, 0 = idle */
+    uint8_t   heal_cb;
+    long      heal_until_ms;
+
+    zw_reading_cb_t on_reading;
+    void     *on_reading_user;
+} zw_controller_t;
+
+/* Read controller metadata and the node list (read-only Serial API calls). */
+int zw_init_controller(zw_serial_t *ser, zw_controller_t *ctrl);
+int zw_refresh_node_info(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id);
+
+/* Switch a node (Basic Set 0x00 / 0xFF). Waits for the transmit-status
+ * callback; the state is only updated when the chip reports delivery. */
+int zw_send_basic_set(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, int on);
+int zw_send_basic_get(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id);
+
+/* Include / exclude for at most timeout_s seconds (0 = 60). */
+int zw_start_include(zw_serial_t *ser, zw_controller_t *ctrl, int timeout_s);
+int zw_stop_include(zw_serial_t *ser, zw_controller_t *ctrl);
+int zw_start_exclude(zw_serial_t *ser, zw_controller_t *ctrl, int timeout_s);
+int zw_stop_exclude(zw_serial_t *ser, zw_controller_t *ctrl);
+/* Heal: start; the nodes are done one by one from zw_proto_tick(). */
+int zw_heal_network(zw_serial_t *ser, zw_controller_t *ctrl);
+
+/* Timeouts and the next heal step; call from the main loop (~every 50 ms). */
+void zw_proto_tick(zw_serial_t *ser, zw_controller_t *ctrl);
+
+/* Unsolicited Serial API REQ dispatcher (pass as zw_serial_set_callback). */
+void zw_proto_on_req(uint8_t func_id, const uint8_t *payload, size_t len, void *user_data);
+
+/* Decode a Meter Report (the command after CC and command byte) into rd;
+ * 0 on success. Exposed for the self-test. */
+int zw_parse_meter_report(const uint8_t *p, size_t len, zw_reading_t *rd);
+/* Human-readable unit of a reading ("kWh", "W", "m3", ...). */
+const char *zw_reading_unit(const zw_reading_t *rd);
+
+#endif /* ZWAVE_PROTO_H */

@@ -1,0 +1,54 @@
+# freetoon_zwave
+
+FreeToon's own Z-Wave Serial API driver: part of backlog #121 (FreeToon without
+Eneco's software), as the replacement for `hdrv_zwave`. Status and plan:
+`docs/ENECO-INVENTORY.md` (sections 3, 5 and 6 C/D, and the Progress list).
+
+## Status (2026-12-07)
+
+- **Usable now: a read-only probe.** It reads the controller (version, HomeID,
+  node list, node types) and then logs every report the network sends, with
+  meter values decoded (Multi Channel, meter type, import/export, unit and
+  precision). It sends nothing that changes the chip or the network.
+- **Not a replacement for hdrv_zwave yet.** The BoxTalk front (`--bxt`) is
+  experimental: it registers under the stock UUID `<host>:hdrv_zwave`, but
+  its protocol is not hdrv_zwave's (FreeToon switches plugs with
+  `SwitchPower:SetTarget` on the device's own UUID and reads
+  `getDevices.json`; the stock device UUIDs end in `dev_N`). The meter
+  adapter's data does not reach happ_pwrusage / hdrv_p1. The intended route
+  is FreeToon talking to this driver directly (a `zwave.h` interface with
+  hdrv_zwave and this driver as its two implementations), not imitating
+  hdrv_zwave.
+
+## Safety
+
+- Refuses to start while `hdrv_zwave` runs (`--force` overrides; never
+  needed). The port is opened with `TIOCEXCL`.
+- No default port except `/dev/ttymxc2` on the Toon 1 build; a Toon 2 needs
+  `-d` (its Z-Wave port is not known yet).
+- Include / exclude always end: on success, on failure, and after their
+  time (60 s default), with the Serial API's STOP; also when the driver stops.
+- Heal goes one node at a time and waits for each callback.
+- A switch counts only after the chip reports delivery.
+- Never sends SetDefault or writes the chip's memory.
+
+## Use
+
+    make TARGET=host test     # self-test against a mock chip (PTY)
+    make TARGET=toon1         # build/toon1/freetoon_zwave-toon1 (+ ABI check)
+    make TARGET=toon2         # build/toon2/freetoon_zwave       (+ ABI check)
+
+On a test Toon, with hdrv_zwave stopped and kept from respawning:
+
+    freetoon_zwave-toon1 --list          # controller and nodes, then exit
+    freetoon_zwave-toon1                 # probe: log reports until SIGTERM
+
+## Files
+
+| File | What |
+|---|---|
+| `zwave_serial.c` | framing (SOF / ACK / NAK / CAN, checksum), retransmission, request / response |
+| `zwave_proto.c` | controller and node info, Basic Set with transmit status, include / exclude, heal, report decoding |
+| `zwave_bxt.c` | the experimental BoxTalk front (`--bxt`) |
+| `zwave_store.c` | node names (`/mnt/data/freetoon_zwave.cfg`) |
+| `bench.c` | self-test with a mock chip (host only) |
