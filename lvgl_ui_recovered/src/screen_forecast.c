@@ -15,8 +15,8 @@
 #include "icons.h"
 #include "settings.h"
 #include "theme.h"
-#include "lvgl/src/extra/libs/gif/gifdec.h"
-#include "lvgl/src/extra/others/snapshot/lv_snapshot.h"
+#include "radar_player.h"
+#include "radar_math.h"
 #include "buienradar_rain.h"
 #include "wxblock.h"
 #include <stdio.h>
@@ -24,7 +24,6 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
-#include <pthread.h>
 
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * lbl_title;
@@ -38,25 +37,20 @@ static int radar_loaded = 0;
 /* Identity of the GIF file we loaded. weather.c swaps in each new radar by
  * `mv`, which gives a new inode; an open decoder keeps the old file, so without
  * this check the radar stayed at whatever it was on first view. */
-static ino_t  radar_ino = 0;
-static time_t radar_mtime = 0;
+static rp_file_id_t radar_seen;
 #define RADAR_FILE WEATHER_RADAR_FILE   /* weather.c fetches it while the radar is on show */
 
-static void radar_note_loaded(void) {
-    struct stat st;
-    if (stat(RADAR_FILE, &st) == 0) { radar_ino = st.st_ino; radar_mtime = st.st_mtime; }
-    else { radar_ino = 0; radar_mtime = 0; }
-}
+static void radar_note_loaded(void) { rp_file_id_get(RADAR_FILE, &radar_seen); }
 
 /* 1 if there is a radar file and it is not the one currently loaded. A GIF
  * too old to pass for now (weather.h: back after hours) does not count: the
  * radar waits for the fresh one, which showing the radar view asks for. */
 static int radar_file_new(void) {
-    struct stat st;
-    if (stat(RADAR_FILE, &st) != 0) return 0;
-    if (weather_radar_age((long)st.st_mtime) > WEATHER_RADAR_SHOW_MAX_S) return 0;
+    rp_file_id_t now;
+    if (!rp_file_id_get(RADAR_FILE, &now)) return 0;
+    if (weather_radar_age((long)now.mtime) > WEATHER_RADAR_SHOW_MAX_S) return 0;
     if (!radar_loaded) return 1;
-    return st.st_ino != radar_ino || st.st_mtime != radar_mtime;
+    return !rp_file_id_same(&now, &radar_seen);
 }
 static lv_timer_t * refresh_timer = NULL;
 
@@ -80,18 +74,17 @@ static lv_obj_t * radar_bar = NULL, * radar_btn = NULL, * radar_btn_lbl = NULL, 
 static int radar_playing = 1;
 
 /* ---- radar: frames scaled once, played from memory ---------------------------
- * Buienradar's radar is a GIF of up to RADAR_FRAMES frames (display.h), fetched at the radar size
- * (weather.c), so the zoom below is 1:1 and the step only decodes the frame and
- * bakes in the rounded corners. (It was a 550x512 GIF, scaled.) Drawing it as an lv_gif
+ * Buienradar's radar is a GIF of up to RADAR_FRAMES (20) frames, fetched at exactly
+ * RADAR_W x RADAR_H (weather.c), so the zoom is 1:1 and the conversion only
+ * decodes the frame and bakes in the rounded corners. Drawing it as an lv_gif
  * with lv_img_set_zoom() scaled every frame, on every redraw, in software, on a
  * CPU without a floating point unit: slow. Now each frame is decoded and scaled
  * once, when a GIF is loaded, and kept as a plain TRUE_COLOR image; playing the
  * animation only swaps the image source, which is just a copy to the screen.
  *
- * The scaling is LVGL's own: the decoded frame is shown in a hidden, off-screen box
- * of the final size with the same zoom as before, and lv_snapshot_take() renders that
- * box into a buffer (LV_USE_SNAPSHOT in lv_conf.h). Decoding is one frame per timer
- * tick, so the screen stays responsive.
+ * The conversion is radar_player.c (shared with the home tile and the dim
+ * block): a decode thread and LVGL's own scaling (lv_snapshot) in small steps,
+ * so the screen stays responsive. This file decides what to show and play.
  *
  * Memory: the frames only exist while this screen is on show. They are freed
  * when it is left and rebuilt when it is opened again.
@@ -99,42 +92,39 @@ static int radar_playing = 1;
  * 245 KB (20 frames 4.9 MB), on Toon 2 (32 bit) 428x444x4 = 760 KB (20 frames
  * 15 MB). While a new GIF is converted the old frames stay on screen, so for
  * a moment two sets are in memory. */
-#define RADAR_MAX_FRAMES RADAR_FRAMES
 #define RADAR_PLAY_MS    500       /* per place on the slider (Buienradar's own frame delay) */
 
 #define RADAR_FRAME_RADIUS 12      /* corner radius of the frame the radar sits in */
 
-typedef struct {
-    lv_img_dsc_t * img;         /* lv_snapshot: LV_IMG_CF_TRUE_COLOR, drawn 1:1 */
-    uint32_t delay_ms;          /* how long this frame stays on screen */
-} radar_frame_t;
-
-typedef struct {
-    radar_frame_t f[RADAR_MAX_FRAMES];
-    int n;
-} radar_set_t;
-
-static radar_set_t * radar_cur  = NULL;        /* the frames on show */
-static radar_set_t * radar_next = NULL;        /* the set being built from a new GIF */
-static lv_timer_t *  radar_load_timer = NULL;  /* runs the conversion, step by step */
-static lv_timer_t *  radar_anim_timer = NULL;
-static int           radar_idx = 0;            /* place on the slider, 0..radar_places()-1;
+static rp_set_t *      radar_cur   = NULL;     /* the frames on show */
+static rp_builder_t *  radar_build = NULL;     /* the conversion of a new GIF, running */
+static lv_timer_t *    radar_anim_timer = NULL;
+static int             radar_idx = 0;          /* place on the slider, 0..radar_places()-1;
                                                 * its frame may not be built yet */
-static lv_obj_t *    radar_frame_obj = NULL;   /* the bordered box the radar sits in */
-static lv_obj_t *    radar_track = NULL;       /* the slider track (our own) ... */
-static lv_obj_t *    radar_buffer = NULL;      /* ... and its lighter, built part */
+static lv_obj_t *      radar_frame_obj = NULL; /* the bordered box the radar sits in */
+static lv_obj_t *      radar_track = NULL;     /* the slider track (our own) ... */
+static lv_obj_t *      radar_buffer = NULL;    /* ... and its lighter, built part */
 
-static void radar_set_free(radar_set_t * set) {
+/* The set that plays: the one on show, else the first one while it is built. */
+static const rp_set_t * radar_play_set(void) {
+    if (radar_cur) return radar_cur;
+    return radar_build ? rp_build_frames(radar_build) : NULL;
+}
+
+/* How many places are built (playable / scrubbable). */
+static int radar_built(void) {
+    const rp_set_t * s = radar_play_set();
+    return s ? s->n : 0;
+}
+
+static void radar_set_free(rp_set_t * set) {
     if (!set) return;
-    for (int i = 0; i < set->n; i++) {
-        lv_img_cache_invalidate_src(set->f[i].img);     /* the cache must not keep our pointer */
-        lv_snapshot_free(set->f[i].img);
-    }
+    rp_set_free(set);
     free(set);
 }
 
 /* The frame the image shows is about to go away: hide the image, or point it at `to`. */
-static void radar_show(const radar_frame_t * f) {
+static void radar_show(const rp_frame_t * f) {
     if (!radar_img) return;
     if (!f) {
         lv_obj_add_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
@@ -150,11 +140,10 @@ static void radar_show(const radar_frame_t * f) {
  * places, as if every frame were there: a place whose frame is not built yet
  * shows the newest frame that is (NULL: none at all). While a first set is
  * still being built (no set on show yet) its finished frames are used. */
-static const radar_frame_t * radar_frame_at(int k) {
-    const radar_set_t * s = (radar_cur && radar_cur->n > 0) ? radar_cur
-                          : (radar_next && radar_next->n > 0) ? radar_next : NULL;
-    if (!s) return NULL;
-    return &s->f[k < s->n ? k : s->n - 1];
+static const rp_frame_t * radar_frame_at(int k) {
+    const rp_set_t * s = radar_play_set();
+    int i = rp_frame_at(k, s ? s->n : 0);
+    return i < 0 ? NULL : &s->f[i];
 }
 
 static void radar_anim_cb(lv_timer_t * t);
@@ -175,7 +164,7 @@ static void radar_anim_run(int run) {
  * is not known yet. With a fixed RADAR_FRAMES the knob could never reach the
  * end of a shorter GIF. */
 static int radar_places(void) {
-    return (radar_cur && radar_cur->n > 0) ? radar_cur->n : RADAR_FRAMES;
+    return rp_places(radar_cur ? radar_cur->n : 0, RADAR_FRAMES);
 }
 
 /* The slider is always there: a new frame never moves the knob; playing only
@@ -189,7 +178,7 @@ static void radar_slider_sync(void) {
 }
 
 static void radar_show_place(void) {
-    const radar_frame_t * f = radar_frame_at(radar_idx);
+    const rp_frame_t * f = radar_frame_at(radar_idx);
     if (f) radar_show(f);
 }
 
@@ -204,22 +193,7 @@ static void radar_build_hint(void) {
     /* the frames that can be played: a whole set, or a first set growing.
      * The fill reaches one step past the newest built frame (the one being
      * built now), so it shows ahead of the knob even when that caught up. */
-    int n = radar_cur ? radar_cur->n : radar_next ? radar_next->n : 0;
-    int last = radar_places() - 1;
-    lv_obj_set_width(radar_buffer, (last <= 0 || n >= last) ? w : w * n / last);
-}
-
-/* How many places are built (playable / scrubbable): the set on show, or the
- * first set while it grows. */
-static int radar_built(void) {
-    const radar_set_t * s = radar_cur ? radar_cur : radar_next;
-    return s ? s->n : 0;
-}
-
-/* 1 if place k may be played: its frame is built. */
-static int radar_place_ready(int k) {
-    const radar_set_t * s = radar_cur ? radar_cur : radar_next;
-    return s && k < s->n;
+    lv_obj_set_width(radar_buffer, rp_buffer_width(w, radar_built(), radar_places()));
 }
 
 /* Play: move on only when the next frame is built. While a first set is
@@ -227,22 +201,17 @@ static int radar_place_ready(int k) {
 static void radar_anim_cb(lv_timer_t * t) {
     (void)t;
     if (!radar_playing) return;
-    int nx = radar_idx + 1;
-    if (nx >= radar_places()) nx = 0;                                     /* end: wrap */
-    if (!radar_place_ready(nx)) return;                                   /* not built yet: wait */
+    int nx = rp_next_place(radar_idx, radar_built(), radar_places());   /* wraps at the end */
+    if (nx < 0) return;                                                  /* not built yet: wait */
     radar_idx = nx;
     if (radar_slider) lv_slider_set_value(radar_slider, radar_idx, LV_ANIM_OFF);
     radar_show_place();
 }
 
 static void radar_seek(int k) {
-    if (k < 0) k = 0;
-    if (k >= radar_places()) k = radar_places() - 1;
     /* not past what is cached: the knob sticks to the newest built frame
      * (none built yet: the first place) */
-    int last = radar_built() - 1;
-    if (last < 0) last = 0;
-    if (k > last) k = last;
+    k = rp_clamp_place(k, radar_built(), radar_places());
     radar_idx = k;
     if (radar_slider) lv_slider_set_value(radar_slider, k, LV_ANIM_OFF);
     radar_show_place();
@@ -290,204 +259,13 @@ static void on_radar_slider(lv_event_t * e) {
     radar_seek(lv_slider_get_value(lv_event_get_target(e)));
 }
 
-/* The hidden box the frames are scaled in: the decoded GIF canvas as an image with the
- * radar zoom, in a box of the size it is shown at. Off screen (nothing of it is ever
- * drawn to the display) and only there while a GIF is being converted. */
-static lv_obj_t *  radar_snap_box = NULL;         /* what is snapshotted: a square in the card colour ... */
-static lv_obj_t *  radar_snap_img = NULL;         /* ... with a rounded, clipping box holding the picture */
-static lv_obj_t *  radar_snap_round = NULL;       /* that rounded box (slid up per strip) */
-static lv_obj_t *  radar_snap_ring = NULL;        /* the frame look behind it (slid up too) */
-static int          radar_snap_shift = 0;         /* picture moved right by this, so the timestamp keeps its margin */
-static lv_img_dsc_t radar_snap_src;               /* gifdec's canvas, as an image */
-
-static void radar_snap_free(void) {
-    if (radar_snap_box) lv_obj_del(radar_snap_box);
-    radar_snap_box = NULL;
-    radar_snap_img = NULL;
-    radar_snap_round = NULL;
-    radar_snap_ring = NULL;
-}
-
-/* The picture fills the radar frame edge to edge, with the frame's rounded corners:
- * zoomed so the GIF covers the whole inside of the frame (the long side of the GIF is
- * cropped a little), the four corners cut off in the card colour. Rendered once here,
- * so the frames are plain opaque rectangles that are copied to the screen. */
-static int radar_snap_make(int sw, int sh, int fw, int fh) {
-    lv_obj_t * parent = radar_img ? lv_obj_get_parent(radar_img) : NULL;
-    if (!parent) return 0;
-    int zoom = (fh * 256 + sh - 1) / sh;              /* cover: the larger of the two */
-    int zoom_w = (fw * 256 + sw - 1) / sw;
-    if (zoom_w > zoom) zoom = zoom_w;
-    /* Crop only on the right (the view buttons cover it): the left edge keeps the timestamp
-     * ("ma 01:20") away from the border. */
-    radar_snap_shift = (sw * zoom / 256 - fw) / 2;
-    if (radar_snap_shift < 0) radar_snap_shift = 0;
-
-    lv_obj_t * box = lv_obj_create(parent);           /* the square that is snapshotted */
-    lv_obj_remove_style_all(box);
-    lv_obj_set_size(box, fw, fh);
-    lv_obj_set_pos(box, -3000, 0);                    /* off screen: only the snapshot ever draws it */
-    /* The corners of the (square) frames must look exactly like what is
-     * under them on screen, or they show as faint pixels round the rounded
-     * border: the screen background outside the frame's curve, and the
-     * frame itself (card colour, 1 px border) - drawn here as the real frame
-     * is, its outer edge 1 px outside this box. */
-    lv_obj_set_style_bg_color(box, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
-    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-    lv_obj_t * ring = lv_obj_create(box);             /* the frame, as on screen */
-    lv_obj_remove_style_all(ring);
-    lv_obj_set_size(ring, fw + 2, fh + 2);
-    lv_obj_set_pos(ring, -1, -1);
-    lv_obj_set_style_radius(ring, RADAR_FRAME_RADIUS, 0);
-    lv_obj_set_style_bg_color(ring, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_bg_opa(ring, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(ring, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(ring, 1, 0);
-    lv_obj_clear_flag(ring, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-    lv_obj_t * round = lv_obj_create(box);            /* the rounded window onto the picture */
-    lv_obj_remove_style_all(round);
-    lv_obj_set_size(round, fw, fh);
-    lv_obj_set_pos(round, 0, 0);
-    lv_obj_set_style_radius(round, RADAR_FRAME_RADIUS - 1, 0);        /* inside the 1 px border */
-    lv_obj_set_style_clip_corner(round, true, 0);
-    lv_obj_clear_flag(round, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-    lv_obj_t * im = lv_img_create(round);
-    lv_obj_clear_flag(im, LV_OBJ_FLAG_CLICKABLE);
-    lv_img_set_zoom(im, zoom);
-    radar_snap_box = box;
-    radar_snap_img = im;
-    radar_snap_round = round;
-    radar_snap_ring = ring;
-    return 1;
-}
-
-/* ---- GIF decoding in a background thread ---------------------------------
- * gifdec is plain C (malloc: LV_MEM_CUSTOM=1; lv_fs on stdio, read only), so the
- * decode of the GIF frames runs in a thread at a low priority, out of the UI's
- * way. It fills two hand-over buffers in turn (decoded frame N+1 while the UI
- * scales frame N). The job is shared by the two threads: whichever lets go of
- * it last frees it, so stopping a conversion never has to wait for the thread. */
-typedef struct {
-    pthread_mutex_t mu;
-    char      path[80];
-    int       px;               /* bytes per pixel of gifdec's canvas */
-    int       w, h;             /* GIF size, set by the thread */
-    uint8_t * buf[2];
-    uint32_t  delay[2];         /* frame delay (ms) of what is in buf[k] */
-    int       seq[2];           /* frame number of what is in buf[k] */
-    int       state[2];         /* 0: free, 1: decoded, 2: being scaled */
-    int       done;             /* the thread decodes no more frames */
-    int       stop;             /* the UI let go of the job: the thread frees it */
-    int       alive;            /* the thread still runs */
-    gd_GIF *  g;                /* the decoder (owned by whoever decodes) */
-    int       n;                /* frames decoded so far */
-    int       inline_decode;    /* no thread (the web build): the UI steps decode */
-} radar_job_t;
-
-static void radar_job_free(radar_job_t * j) {
-    if (j->g) gd_close_gif(j->g);
-    free(j->buf[0]);
-    free(j->buf[1]);
-    free(j);                             /* (a default mutex needs no destroy) */
-}
-
-/* Open the GIF and the two buffers. 0: failed. */
-static int radar_job_open(radar_job_t * j) {
-    gd_GIF * g = gd_open_gif_file(j->path);
-    if (!g) return 0;
-    g->loop_count = -1;                  /* a looping GIF must end once: each frame once */
-    size_t sz = (size_t)g->width * g->height * j->px;
-    uint8_t * b0 = malloc(sz), * b1 = malloc(sz);
-    pthread_mutex_lock(&j->mu);
-    j->g = g;
-    j->w = g->width;
-    j->h = g->height;
-    j->buf[0] = b0;
-    j->buf[1] = b1;
-    pthread_mutex_unlock(&j->mu);
-    return b0 && b1;
-}
-
-/* Decode the next GIF frame into a free buffer.
- * 1: decoded, 0: no free buffer (or stopped), -1: no more frames. */
-static int radar_job_decode_next(radar_job_t * j) {
-    int slot = -1;
-    pthread_mutex_lock(&j->mu);
-    int stop = j->stop;
-    for (int k = 0; k < 2 && slot < 0; k++) if (j->state[k] == 0) slot = k;
-    pthread_mutex_unlock(&j->mu);
-    if (stop || slot < 0) return 0;
-    if (j->n >= RADAR_MAX_FRAMES || gd_get_frame(j->g) != 1) return -1;
-    j->g->loop_count = -1;
-    gd_render_frame(j->g, j->g->canvas);
-    memcpy(j->buf[slot], j->g->canvas, (size_t)j->w * j->h * j->px);   /* a free buffer is only ours */
-    pthread_mutex_lock(&j->mu);
-    j->delay[slot] = j->g->gce.delay * 10u;
-    j->seq[slot] = j->n++;
-    j->state[slot] = 1;
-    pthread_mutex_unlock(&j->mu);
-    return 1;
-}
-
-static void * radar_job_thread(void * arg) {
-    radar_job_t * j = arg;
-    /* (no nice(): not in the Toon 1 firmware's symbol baseline. The thread
-     * shares the CPU with the UI; it pauses between frames below.) */
-    if (radar_job_open(j)) {
-        for (;;) {
-            int r = radar_job_decode_next(j);
-            if (r < 0) break;
-            if (r > 0) { usleep(20000); continue; }   /* a breather for the UI */
-            {                                /* wait for a free buffer, or stop */
-                pthread_mutex_lock(&j->mu);
-                int stop = j->stop;
-                pthread_mutex_unlock(&j->mu);
-                if (stop) break;
-                usleep(10000);
-            }
-        }
-    }
-    pthread_mutex_lock(&j->mu);
-    j->done = 1;
-    j->alive = 0;
-    int stop = j->stop;
-    pthread_mutex_unlock(&j->mu);
-    if (stop) radar_job_free(j);
-    return NULL;
-}
-
-static radar_job_t *  radar_job  = NULL;       /* the decode of the GIF being converted */
-static int            radar_slot = -1;         /* its buffer being scaled, -1: none */
-static int            radar_strip = 0;         /* next strip of that frame to scale */
-static lv_img_dsc_t * radar_wip  = NULL;       /* the frame being scaled, strip by strip */
-
-/* Let go of the decode job (the thread frees it if it still runs). */
-static void radar_job_release(void) {
-    if (!radar_job) return;
-    pthread_mutex_lock(&radar_job->mu);
-    radar_job->stop = 1;
-    int alive = radar_job->alive;
-    pthread_mutex_unlock(&radar_job->mu);
-    if (!alive) radar_job_free(radar_job);
-    radar_job = NULL;
-    radar_slot = -1;
-    if (radar_wip) { lv_snapshot_free(radar_wip); radar_wip = NULL; }
-}
-
 /* Stop converting a GIF and drop what was built so far. */
 static void radar_load_abort(void) {
-    if (radar_load_timer) { lv_timer_del(radar_load_timer); radar_load_timer = NULL; }
-    radar_snap_free();                  /* its image shows a job buffer: before the job goes */
-    radar_job_release();
-    if (radar_next) {
+    if (radar_build) {
         /* the image may be showing frame 0 of the set being built (first load) */
         if (!radar_cur) radar_show(NULL);
-        radar_set_free(radar_next);
-        radar_next = NULL;
+        rp_build_free(radar_build);
+        radar_build = NULL;
         if (!radar_cur) radar_show_place();     /* (nothing left to show) */
     }
     radar_build_hint();
@@ -506,16 +284,18 @@ static void radar_free_all(void) {
     radar_build_hint();
 }
 
-/* All frames are converted (or the GIF ended / went wrong): put the new set on show. */
-static void radar_load_finish(void) {
-    if (radar_load_timer) { lv_timer_del(radar_load_timer); radar_load_timer = NULL; }
-    radar_snap_free();
-    radar_job_release();
-    radar_set_t * set = radar_next;
-    radar_next = NULL;
+/* The conversion is over (all frames, or the GIF ended / went wrong): put the
+ * new set on show. */
+static void radar_on_done(void * ctx) {
+    (void)ctx;
+    rp_builder_t * b = radar_build;
+    radar_build = NULL;
+    rp_set_t * set = calloc(1, sizeof *set);
+    if (set) rp_build_take(b, set);
+    rp_build_free(b);
     if (!set || set->n == 0) { radar_set_free(set); return; }
 
-    radar_set_t * old = radar_cur;
+    rp_set_t * old = radar_cur;
     radar_cur = set;
     radar_slider_sync();                      /* its length: this set's frame count */
     radar_show_place();                       /* same place: the image leaves the old frames ... */
@@ -523,167 +303,48 @@ static void radar_load_finish(void) {
     radar_build_hint();
 }
 
-/* The UI part of the conversion runs in small steps so the screen stays usable
- * while it is going on (on a Toon 1 a whole frame took long enough that a tap
- * on "14 dagen" or the close button was missed). The decode is in the thread
- * above; here each frame is scaled in RADAR_STRIPS horizontal strips, one per
- * step. Between steps the UI gets at least twice the time the step took
- * (RADAR_STEP_MIN_MS or more), and no step runs while a finger is on the
- * screen or while this screen is covered. The first frame is scaled in one go,
- * so it is up at once; after that every finished frame is shown, so the radar
- * moves while the rest is still converted. */
-#define RADAR_STEP_FIRST_MS  40     /* first step: right after the screen has been drawn */
-#define RADAR_STEP_MIN_MS    40
-#define RADAR_STEP_WAIT_MS   15     /* nothing decoded yet: look again soon (cheap) */
-#define RADAR_STRIPS          4
-
-static int radar_touch_down(void) {
-    for (lv_indev_t * i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i))
-        if (i->driver->type == LV_INDEV_TYPE_POINTER && i->proc.state == LV_INDEV_STATE_PRESSED) return 1;
-    return 0;
+/* A frame is finished. No frames on show yet: show each new frame as soon as
+ * it is ready, so the radar starts moving while the rest is still converted. */
+static void radar_on_frame(void * ctx, const rp_frame_t * f) {
+    (void)ctx; (void)f;
+    if (!radar_cur) radar_show_place();
+    radar_build_hint();
 }
 
-/* Take the next decoded frame (lowest frame number) and get its scaling ready.
- * 1: ready, 0: nothing decoded yet, -1: the conversion is over. */
-static int radar_take_frame(void) {
-    radar_job_t * j = radar_job;
-    int slot = -1, done;
-    pthread_mutex_lock(&j->mu);
-    for (int k = 0; k < 2; k++)
-        if (j->state[k] == 1 && (slot < 0 || j->seq[k] < j->seq[slot])) slot = k;
-    if (slot >= 0) j->state[slot] = 2;
-    done = j->done;
-    pthread_mutex_unlock(&j->mu);
-    if (slot < 0) return done ? -1 : 0;
-    if (radar_next->n >= RADAR_MAX_FRAMES) return -1;
-
-    int fw = radar_img ? lv_obj_get_content_width(lv_obj_get_parent(radar_img)) : 0;
-    int fh = radar_img ? lv_obj_get_content_height(lv_obj_get_parent(radar_img)) : 0;
-    if (fw < 16 || fh < 16) return -1;
-    if (!radar_snap_box && !radar_snap_make(j->w, j->h, fw, fh)) return -1;
-    radar_snap_src.header.always_zero = 0;
-    radar_snap_src.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;      /* what gifdec's canvas is, as in lv_gif */
-    radar_snap_src.header.w = j->w;
-    radar_snap_src.header.h = j->h;
-    radar_snap_src.data = j->buf[slot];
-    lv_img_cache_invalidate_src(&radar_snap_src);               /* same pointer, new pixels */
-    lv_img_set_src(radar_snap_img, &radar_snap_src);
-    lv_obj_align(radar_snap_img, LV_ALIGN_CENTER, radar_snap_shift, 0);
-
-    /* the frame, filled strip by strip; freed with lv_snapshot_free like the others */
-    lv_img_dsc_t * d = lv_mem_alloc(sizeof *d);
-    void * px = lv_mem_alloc((size_t)fw * fh * (LV_COLOR_SIZE / 8));
-    if (!d || !px) { lv_mem_free(d); lv_mem_free(px); return -1; }
-    lv_memset_00(d, sizeof *d);
-    d->header.cf = LV_IMG_CF_TRUE_COLOR;
-    d->header.w = fw;
-    d->header.h = fh;
-    d->data_size = (uint32_t)fw * fh * (LV_COLOR_SIZE / 8);
-    d->data = px;
-    radar_wip = d;
-    radar_slot = slot;
-    radar_strip = 0;
-    return 1;
-}
-
-/* Scale the next strip of the frame in progress. 1: the frame is complete. */
-static int radar_scale_strip(void) {
-    int fw = radar_wip->header.w, fh = radar_wip->header.h;
-    int sh = (fh + RADAR_STRIPS - 1) / RADAR_STRIPS;
-    int y0 = radar_strip * sh;
-    int hh = fh - y0 < sh ? fh - y0 : sh;
-    uint32_t bpp = LV_COLOR_SIZE / 8;
-    lv_obj_set_height(radar_snap_box, hh);              /* the box is the strip ... */
-    lv_obj_set_y(radar_snap_round, -y0);                /* ... the picture slides up behind it */
-    lv_obj_set_y(radar_snap_ring, -1 - y0);             /* ... and the frame look with it */
-    lv_obj_update_layout(radar_snap_box);
-    lv_img_dsc_t part;
-    if (lv_snapshot_take_to_buf(radar_snap_box, LV_IMG_CF_TRUE_COLOR, &part,
-                                (uint8_t *)radar_wip->data + (size_t)y0 * fw * bpp,
-                                (uint32_t)hh * fw * bpp) != LV_RES_OK) return -1;
-    radar_strip++;
-    return y0 + hh >= fh;
-}
-
-static void radar_load_step(lv_timer_t * t) {
-    if (!radar_job || !radar_next) { radar_load_abort(); return; }
-    if (radar_touch_down() || !scr_root || lv_scr_act() != scr_root) {   /* the user first */
-        lv_timer_set_period(t, RADAR_STEP_MIN_MS);
-        return;
-    }
-    uint32_t t0 = lv_tick_get();
-    int first = !radar_cur && radar_next->n == 0;
-
-    if (radar_slot < 0) {
-        int r = radar_take_frame();
-        if (r == 0 && radar_job->inline_decode) {   /* no thread: decode here, as a step of its own */
-            if (radar_job_decode_next(radar_job) < 0) radar_job->done = 1;
-            uint32_t took = lv_tick_elaps(t0);
-            lv_timer_set_period(t, first ? 1 : (took * 2 > RADAR_STEP_MIN_MS ? took * 2 : RADAR_STEP_MIN_MS));
-            return;
-        }
-        if (r < 0) { radar_load_finish(); return; }
-        if (r == 0) { lv_timer_set_period(t, RADAR_STEP_WAIT_MS); return; }
-    }
-    int done;
-    do {
-        done = radar_scale_strip();
-    } while (first && done == 0);                 /* the first frame in one go */
-    if (done < 0) { radar_load_finish(); return; }  /* out of memory: play what there is */
-    if (done) {
-        radar_frame_t * f = &radar_next->f[radar_next->n];
-        f->img = radar_wip;
-        radar_wip = NULL;
-        pthread_mutex_lock(&radar_job->mu);
-        f->delay_ms = radar_job->delay[radar_slot];
-        radar_job->state[radar_slot] = 0;         /* the thread may decode into it again */
-        pthread_mutex_unlock(&radar_job->mu);
-        radar_slot = -1;
-        if (f->delay_ms < 20) f->delay_ms = 20;
-        radar_next->n++;
-        /* no frames on show yet: show each new frame as soon as it is ready,
-         * so the radar starts moving while the rest is still converted */
-        if (!radar_cur) radar_show_place();
-        radar_build_hint();
-    }
-    uint32_t took = lv_tick_elaps(t0);
-    lv_timer_set_period(t, took * 2 > RADAR_STEP_MIN_MS ? took * 2 : RADAR_STEP_MIN_MS);
+/* The conversion only runs while this screen is on show. */
+static int radar_on_show(void * ctx) {
+    (void)ctx;
+    return scr_root && lv_scr_act() == scr_root;
 }
 
 /* Start converting RADAR_FILE (a first set, or a replacement for the one on show). */
 static void radar_load_start(void) {
     radar_load_abort();
-    radar_job_t * j = calloc(1, sizeof *j);
-    radar_next = calloc(1, sizeof *radar_next);
-    if (!j || !radar_next) { free(j); free(radar_next); radar_next = NULL; radar_loaded = 0; return; }
-    /* a static initializer, not pthread_mutex_init(): that one is not in the
-     * Toon 1 firmware's symbol baseline (abi-check) */
-    pthread_mutex_t mu0 = PTHREAD_MUTEX_INITIALIZER;
-    j->mu = mu0;
-    snprintf(j->path, sizeof j->path, "S:%s", RADAR_FILE);
-    j->px = (LV_COLOR_DEPTH == 32) ? 4 : (LV_COLOR_DEPTH == 16) ? 3 : 2;   /* gifdec's canvas */
-    j->alive = 1;
-    pthread_t th;
-    int threaded = 0;
-#ifndef __EMSCRIPTEN__
-    threaded = pthread_create(&th, NULL, radar_job_thread, j) == 0;   /* the web build has no threads */
-#endif
-    if (threaded) {
-        pthread_detach(th);
-    } else {
-        j->alive = 0;
-        j->inline_decode = 1;
-        if (!radar_job_open(j)) {
-            radar_job_free(j);
-            free(radar_next); radar_next = NULL;
-            radar_loaded = 0;
-            return;
-        }
+    lv_obj_t * frame = radar_img ? lv_obj_get_parent(radar_img) : NULL;
+    int fw = frame ? lv_obj_get_content_width(frame) : 0;
+    int fh = frame ? lv_obj_get_content_height(frame) : 0;
+    if (fw < 16 || fh < 16) {                  /* no radar picture to fill: nothing to convert */
+        radar_loaded = 1;
+        radar_note_loaded();
+        return;
     }
-    radar_job = j;
+    rp_cfg_t c = {
+        .path = "S:" RADAR_FILE,
+        .parent = frame,
+        .w = fw, .h = fh,
+        .first = 0, .last = RADAR_FRAMES - 1,
+        .bg = THEME_BG,
+        .radius = RADAR_FRAME_RADIUS - 1,      /* inside the 1 px border */
+        .frame_look = 1,
+        .anchor = RP_ANCHOR_LEFT_VCENTER,
+        .delay_min_ms = 20, .delay_fallback_ms = 20,
+        .one_go = radar_cur == NULL,
+        .on_show = radar_on_show, .on_frame = radar_on_frame, .on_done = radar_on_done,
+    };
+    radar_build = rp_build_start(&c);
+    if (!radar_build) { radar_loaded = 0; return; }
     radar_loaded = 1;
     radar_note_loaded();
-    radar_load_timer = lv_timer_create(radar_load_step, RADAR_STEP_FIRST_MS, NULL);
     radar_build_hint();
 }
 
@@ -694,11 +355,11 @@ static void radar_ensure_for(int loading_screen) {
     if (!scr_root || fc_view_mode != 0) return;
     if (!loading_screen && lv_scr_act() != scr_root) return;
     weather_radar_want(1, WEATHER_RADAR_WANT_UI_S);       /* on show: fetch it now if it is old */
-    if (radar_load_timer) return;                         /* already converting */
-    struct stat st;
-    if (stat(RADAR_FILE, &st) != 0 || access(RADAR_FILE, R_OK) != 0) return;
+    if (radar_build) return;                              /* already converting */
+    rp_file_id_t file;
+    if (!rp_file_id_get(RADAR_FILE, &file) || access(RADAR_FILE, R_OK) != 0) return;
     /* too old to pass for now: the empty radar until the fresh one comes */
-    if (weather_radar_age((long)st.st_mtime) > WEATHER_RADAR_SHOW_MAX_S) return;
+    if (weather_radar_age((long)file.mtime) > WEATHER_RADAR_SHOW_MAX_S) return;
     if (!radar_cur || radar_file_new()) radar_load_start();
 }
 static void radar_ensure(void) { radar_ensure_for(0); }
@@ -884,7 +545,7 @@ static void refresh_cb(lv_timer_t * t) {
         radar_anim_run(0);
         /* covered, then the stack under it collapsed (auto-home) or the Toon
          * dimmed: nothing brings this screen back soon, let the frames go */
-        if ((radar_cur || radar_load_timer) && (!ui_stack_has(scr_root) || ui_is_dimmed()))
+        if ((radar_cur || radar_build) && (!ui_stack_has(scr_root) || ui_is_dimmed()))
             radar_free_all();
         return;
     }
@@ -1042,7 +703,7 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_set_style_pad_all(radar_frame, 0, 0);
     /* No clip_corner here: with it every redraw of the radar went through a corner mask
      * (and no plain copy to the screen). The rounded corners are in the pictures instead
-     * (radar_snap_make), and the border is drawn over them. */
+     * (radar_player.c), and the border is drawn over them. */
     lv_obj_set_style_border_post(radar_frame, true, 0);
     lv_obj_clear_flag(radar_frame, LV_OBJ_FLAG_SCROLLABLE);
     radar_frame_obj = radar_frame;
@@ -1382,6 +1043,15 @@ void screen_forecast_test_info(int * idx, int * built, int * playing, int * flas
 void screen_forecast_test_places(int * places, int * slider_max, int * loading) {
     if (places) *places = radar_places();
     if (slider_max) *slider_max = radar_slider ? (int)lv_slider_get_max_value(radar_slider) : -1;
-    if (loading) *loading = (radar_load_timer || radar_next || !radar_cur) ? 1 : 0;
+    if (loading) *loading = (radar_build || !radar_cur) ? 1 : 0;
+}
+
+/* the frames of the set on show (or the first set while it grows), for the CRC dump */
+int screen_forecast_test_frames(const lv_img_dsc_t ** img, uint32_t * delay, int max) {
+    const rp_set_t * s = radar_play_set();
+    int n = s ? s->n : 0;
+    if (n > max) n = max;
+    for (int i = 0; i < n; i++) { img[i] = s->f[i].img; delay[i] = s->f[i].delay_ms; }
+    return n;
 }
 #endif

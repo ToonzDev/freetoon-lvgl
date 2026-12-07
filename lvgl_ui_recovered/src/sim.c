@@ -42,6 +42,7 @@
 #include "calendar.h"
 #include "energy_prices.h"
 #include "homey.h"
+#include "radar_view.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -298,6 +299,16 @@ static void sb_strip_shadow(lv_obj_t * o) {
 
 static void pump(int frames) {
     for (int i = 0; i < frames; i++) { lv_timer_handler(); lv_tick_inc(16); usleep(1000); }
+}
+/* CRC-32 of a buffer (the radar tests compare frames by it) */
+static unsigned rt_crc32(const void * data, size_t n) {
+    const unsigned char * p = data;
+    unsigned c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; i++) {
+        c ^= p[i];
+        for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+    }
+    return ~c;
 }
 /* The focused textarea under o (the "type:" nav step). */
 lv_obj_t * sim_find_focused_ta(lv_obj_t * o) {
@@ -2032,6 +2043,61 @@ int main(int argc, char ** argv) {
         return 0;
     }
 
+    /* radar-crc <radar.gif> tiles|screen: a checksum of every converted frame of
+     * the radar views. Run before and after a change to the player: the lines
+     * must be identical (the frames do not depend on timing). */
+    if (!strcmp(mode, "radar-crc")) {
+        extern void screen_forecast_test_info(int *, int *, int *, int *, int *, int *, int *, int *);
+        extern int screen_forecast_test_frames(const lv_img_dsc_t **, uint32_t *, int);
+        extern int radar_view_test_frames(lv_obj_t *, const lv_img_dsc_t **, uint32_t *, int, int *, int *);
+        const char * gif = (argc > 2) ? argv[2] : "tests/fixtures/radar_test.gif";
+        int tiles = !(argc > 3 && !strcmp(argv[3], "screen"));
+        char cmd[512];
+        snprintf(cmd, sizeof cmd, "cp '%s' " WEATHER_RADAR_FILE, gif);
+        if (system(cmd) != 0) return 2;
+        const lv_img_dsc_t * im[32]; uint32_t dl[32];
+        ui_init();
+        if (tiles) {
+            static int m_anim = 1, m_still = 0;
+            lv_obj_t * scr = lv_obj_create(NULL);
+            lv_scr_load(scr);
+            struct { const char * name; int w, h, r; const int * m; int dim; lv_obj_t * o; } t[] = {
+                { "tile-anim-150x100",  150, 100,  8, &m_anim,  0, NULL },
+                { "tile-still-90x90",    90,  90,  8, &m_still, 0, NULL },
+                { "tile-dim-220x140",   220, 140, 10, &m_anim,  1, NULL },
+            };
+            for (int i = 0; i < 3; i++) {
+                t[i].o = radar_view_create(scr, t[i].w, t[i].h, t[i].r, 0x102030, t[i].m, t[i].dim);
+                lv_obj_set_pos(t[i].o, 10 + 240 * i, 10);
+            }
+            for (int n = 0; n < 30000; n++) {
+                pump(1);
+                int done = 1;
+                for (int i = 0; i < 3; i++) {
+                    int now_i, b, k = radar_view_test_frames(t[i].o, im, dl, 32, &now_i, &b);
+                    if (k <= 0 || b) done = 0;
+                }
+                if (done) break;
+            }
+            for (int i = 0; i < 3; i++) {
+                int now_i = -9, b = -9, k = radar_view_test_frames(t[i].o, im, dl, 32, &now_i, &b);
+                printf("%s frames=%d now=%d building=%d\n", t[i].name, k, now_i, b);
+                for (int f = 0; f < k; f++) printf("  [%d] %ux%u delay=%u crc=%08x\n", f, im[f]->header.w, im[f]->header.h,
+                                                   (unsigned)dl[f], rt_crc32(im[f]->data, im[f]->data_size));
+            }
+        } else {
+            ui_push(screen_forecast_create());
+            int idx, built, playing, fop, a, b2, c, d;
+            for (int n = 0; n < 30000; n++) { pump(1); screen_forecast_test_info(&idx, &built, &playing, &fop, &a, &b2, &c, &d); if (built >= RADAR_FRAMES) break; }
+            pump(20);
+            int k = screen_forecast_test_frames(im, dl, 32);
+            printf("screen frames=%d\n", k);
+            for (int f = 0; f < k; f++) printf("  [%d] %ux%u delay=%u crc=%08x\n", f, im[f]->header.w, im[f]->header.h,
+                                               (unsigned)dl[f], rt_crc32(im[f]->data, im[f]->data_size));
+        }
+        return 0;
+    }
+
     /* radar-test <radar.gif>: the rain screen's radar player, driven by taps,
      * checked by numbers (see scripts/radar_test.sh). Exit 0: all pass. */
     if (!strcmp(mode, "radar-test")) {
@@ -2042,7 +2108,7 @@ int main(int argc, char ** argv) {
         else { fails++; fprintf(stderr, "  FAIL " __VA_ARGS__); } fputc('\n', stderr); } while (0)
         const char * gif = (argc > 2) ? argv[2] : "tests/fixtures/radar_test.gif";
         char cmd[512];
-        snprintf(cmd, sizeof cmd, "cp '%s' /tmp/toonui_radar.gif", gif);
+        snprintf(cmd, sizeof cmd, "cp '%s' " WEATHER_RADAR_FILE, gif);
         if (system(cmd) != 0) { fprintf(stderr, "[radar-test] cannot copy %s\n", gif); return 2; }
         ui_init();
         ui_push(screen_forecast_create());
@@ -2121,8 +2187,8 @@ int main(int argc, char ** argv) {
         char cmd[512];
         snprintf(cmd, sizeof cmd, "cp '%s' %s", gif, src_full);
         if (system(cmd) != 0) { fprintf(stderr, "[radar-demand] cannot copy %s\n", gif); return 2; }
-        /* the still GIF: the fixture cut after its RADAR_HISTORY frames, as
-         * Buienradar sends it for forecast=0 */
+        /* the still GIF: the fixture cut after its RADAR_STILL_FRAMES frames, as
+         * Buienradar sends it for forecast=1 */
         {
             FILE * in = fopen(src_full, "rb"), * out = fopen(src_still, "wb");
             if (!in || !out) { fprintf(stderr, "[radar-demand] cannot write %s\n", src_still); return 2; }
@@ -2130,7 +2196,7 @@ int main(int argc, char ** argv) {
             size_t n = fread(b, 1, sizeof b, in), i = 13, end = 0;
             int frames = 0;
             if (b[10] & 0x80) i += 3u * (1u << ((b[10] & 7) + 1));
-            while (i < n && frames < RADAR_HISTORY) {
+            while (i < n && frames < RADAR_STILL_FRAMES) {
                 unsigned char c = b[i++];
                 if (c == 0x2C) { unsigned char fl = b[i + 8]; i += 9; if (fl & 0x80) i += 3u * (1u << ((fl & 7) + 1)); i++; }
                 else if (c == 0x21) i++;
@@ -2142,7 +2208,7 @@ int main(int argc, char ** argv) {
             fwrite(b, 1, end, out); fputc(0x3B, out);
             fclose(in); fclose(out);
         }
-        RD_CHECK(weather_gif_frames(src_full) > RADAR_HISTORY && weather_gif_frames(src_still) == RADAR_HISTORY,
+        RD_CHECK(weather_gif_frames(src_full) > RADAR_STILL_FRAMES && weather_gif_frames(src_still) == RADAR_STILL_FRAMES,
                  "fixtures: full GIF %d frames, still GIF %d frames", weather_gif_frames(src_full), weather_gif_frames(src_still));
         setenv("TOONUI_RADAR_SRC", src_full, 1);
         setenv("TOONUI_RADAR_SRC_STILL", src_still, 1);
@@ -2225,13 +2291,13 @@ int main(int argc, char ** argv) {
         RD_CHECK(r == 0 && att == att0 && stat(WEATHER_RADAR_FILE, &st) != 0, "no wish, no GIF: no fetch (%d)", r);
         weather_radar_want(0, WEATHER_RADAR_WANT_UI_S);
         r = weather_radar_test_poll();
-        RD_CHECK(r == 1 && weather_gif_frames(WEATHER_RADAR_FILE) == RADAR_HISTORY, "still view, no GIF: the still GIF at once (%d, %d frames)",
+        RD_CHECK(r == 1 && weather_gif_frames(WEATHER_RADAR_FILE) == RADAR_STILL_FRAMES, "still view, no GIF: the still GIF at once (%d, %d frames)",
                  r, weather_gif_frames(WEATHER_RADAR_FILE));
         r = weather_radar_test_poll();
         RD_CHECK(r == 0, "fresh: no second fetch (%d)", r);
         weather_radar_want(1, WEATHER_RADAR_WANT_UI_S);
         r = weather_radar_test_poll();
-        RD_CHECK(r == 2 && weather_gif_frames(WEATHER_RADAR_FILE) > RADAR_HISTORY, "a moving view, still GIF on disk: the full GIF at once (%d)", r);
+        RD_CHECK(r == 2 && weather_gif_frames(WEATHER_RADAR_FILE) > RADAR_STILL_FRAMES, "a moving view, still GIF on disk: the full GIF at once (%d)", r);
         r = weather_radar_test_poll();
         RD_CHECK(r == 0, "fresh full GIF: no fetch (%d)", r);
         struct utimbuf ub;
@@ -2254,7 +2320,7 @@ int main(int argc, char ** argv) {
         weather_radar_test_counts(&att, &got);
         RD_CHECK(r == 0 && att == att0, "right after a failure: no new try (back-off) (%d)", r);
         setenv("TOONUI_RADAR_SRC", src_full, 1);
-        RD_CHECK(weather_gif_frames(WEATHER_RADAR_FILE) > RADAR_HISTORY, "the failure left the old GIF in place");
+        RD_CHECK(weather_gif_frames(WEATHER_RADAR_FILE) > RADAR_STILL_FRAMES, "the failure left the old GIF in place");
 
         /* ---- C: the cadence over simulated hours (weather_radar_due) ---- */
         fprintf(stderr, "[radar-demand] C: cadence, simulated\n");

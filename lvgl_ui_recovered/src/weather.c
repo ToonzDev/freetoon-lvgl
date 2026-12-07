@@ -15,6 +15,7 @@
 #include "http.h"
 #include "settings.h"
 #include "i18n.h"
+#include "radar_math.h"   /* rp_gif_frames */
 #include "display.h"   /* RADAR_W, RADAR_H */
 #include <stdio.h>
 #include <stdlib.h>
@@ -715,9 +716,10 @@ static int parse_buienradar_extras(const char * body) {
    20 frames, 10 minutes apart, from 20 minutes back to 2 h 50 ahead. 18 is
    all the forecast Buienradar gives (more is cut; history is cut at 36;
    checked 7 Dec 2026). About 0.52 MB (Toon 1) / 0.7 MB (Toon 2) per fetch (measured 9 Dec 2026, 19 frames;
-   0.74 MB on a Toon 1 on 10 Dec with rain about). With forecast=0 only the
-   RADAR_HISTORY frames come, the last one "now": 2 frames, ~80 KB (10 Dec) —
-   all a still picture needs.
+   0.74 MB on a Toon 1 on 10 Dec with rain about). With forecast=1 only the
+   RADAR_HISTORY frames and the one for the current time come ("now", what a
+   still picture shows): 3 frames, ~118 KB on a Toon 1 (10 Dec; forecast=0
+   was 2 frames, ~80 KB, but its newest frame is 5-10 minutes old).
 
    Until 1.0.33 this ran every 5 minutes, day and night, whether anything
    showed the radar or not: ~150-200 MB a day per Toon (review of PR #47).
@@ -739,10 +741,10 @@ static int fetch_radar_image(int full) {
     }
 #endif
     snprintf(url, sizeof url, RADAR_URL_FMT, RADAR_H, RADAR_W, RADAR_HISTORY,
-             full ? RADAR_FORECAST : 0);
+             full ? RADAR_FORECAST : RADAR_STILL_FRAMES - RADAR_HISTORY);
     /* -f: an HTTP error leaves the GIF on disk as it was (no error page in its place) */
     snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s -f -k -L --max-time 90 -A 'toonui/1.0' "   /* ~1 MB: allow a busy Toon 1 time */
+        "/usr/bin/curl -s -f -k -L --max-time 90 -A 'toonui/1.0' "   /* ~0.4 MB: allow a busy Toon 1 time */
         "-o " WEATHER_RADAR_FILE ".tmp '%s' && mv " WEATHER_RADAR_FILE ".tmp " WEATHER_RADAR_FILE,
         url);
     int rc = system(cmd);
@@ -753,31 +755,7 @@ static int fetch_radar_image(int full) {
  * the still picture needs to know which frame is "now", the fetch whether
  * the GIF on disk has every frame. 0: not readable. */
 int weather_gif_frames(const char * path) {
-    FILE * f = fopen(path, "rb");
-    if (!f) return 0;
-    unsigned char h[13];
-    int n = 0;
-    if (fread(h, 1, 13, f) != 13 || memcmp(h, "GIF", 3)) { fclose(f); return 0; }
-    if (h[10] & 0x80) fseek(f, 3L * (1 << ((h[10] & 7) + 1)), SEEK_CUR);   /* global colour table */
-    for (;;) {
-        int c = fgetc(f);
-        if (c == 0x2C) {                                  /* image */
-            unsigned char d[9];
-            if (fread(d, 1, 9, f) != 9) break;
-            if (d[8] & 0x80) fseek(f, 3L * (1 << ((d[8] & 7) + 1)), SEEK_CUR);
-            if (fgetc(f) == EOF) break;                   /* LZW minimum code size */
-            n++;
-        } else if (c == 0x21) {                           /* extension */
-            if (fgetc(f) == EOF) break;
-        } else {
-            break;                                        /* 0x3B trailer, or junk */
-        }
-        int len;                                          /* the data sub-blocks */
-        while ((len = fgetc(f)) > 0) fseek(f, len, SEEK_CUR);
-        if (len == EOF) break;
-    }
-    fclose(f);
-    return n;
+    return rp_gif_frames(path);              /* radar_math.c: one counter, with a host test */
 }
 
 /* Monotonic seconds: the wishes and the back-off must not jump with the clock
@@ -838,7 +816,7 @@ static long radar_file_state(int * full) {
         ino = st.st_ino; mt = st.st_mtime; sz = st.st_size;
         frames = weather_gif_frames(WEATHER_RADAR_FILE);
     }
-    *full = frames > RADAR_HISTORY;
+    *full = frames > RADAR_STILL_FRAMES;
     long now = (long)time(NULL);
     /* written "in the future": the clock went back (NTP at boot) — old */
     if ((long)st.st_mtime > now + 60) return WEATHER_RADAR_REFRESH_S;
@@ -871,7 +849,7 @@ static int radar_poll(void) {
     else ok = 0;
     /* not what was asked (no GIF, or a full one without its forecast): a
      * failure — no new try for 5 minutes, as always */
-    if (!ok || frames < 1 || (what == 2 && frames <= RADAR_HISTORY)) {
+    if (!ok || frames < 1 || (what == 2 && frames <= RADAR_STILL_FRAMES)) {
         g_radar_retry_at = mono_s() + WEATHER_RADAR_REFRESH_S;
         fprintf(stderr, "[wx] radar fetch failed (%s, %ld s; %d frames) — next try in %d min\n",
                 what == 2 ? "full" : "still", took, frames, WEATHER_RADAR_REFRESH_S / 60);

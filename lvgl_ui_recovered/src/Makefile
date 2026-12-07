@@ -145,7 +145,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  screen_heater_advanced.c \
                  screen_vent_remote.c screen_vent_advanced.c \
                  screen_lights.c screen_devices.c screen_marketplace.c screen_zwave.c screen_wifi.c wifi_eneco.c msgstore.c msg_eneco.c msg_local.c sensors.c zwave.c zwave_eneco.c zwave_own.c meteradapter_own.c thermostat.c retoon_bridge.c retoon_hvac_ui.c retoon_wifi.c schedule_retoon.c \
-                 screen_adapters.c ketellog.c homey.c homey_parse.c screen_homey.c tile_lights.c screen_tile_lights.c tile_flows.c tile_dial.c tile_wifiqr.c radar_view.c notify_ext.c sound.c vent_homey.c logstamp.c switch_sched_core.c switch_schedule.c screen_switch_schedule.c boiler_remote.c minijson.c platform.c solar_app.c solar_acc.c solar_rrd.c app_settings.c screen_meteradapters.c ma_admin.c plugs.c screen_domoticz.c screen_hue.c screen_calendar.c screen_layout_editor.c screen_efanlamp.c \
+                 screen_adapters.c ketellog.c homey.c homey_parse.c screen_homey.c tile_lights.c screen_tile_lights.c tile_flows.c tile_dial.c tile_wifiqr.c radar_view.c radar_player.c radar_math.c notify_ext.c sound.c vent_homey.c logstamp.c switch_sched_core.c switch_schedule.c screen_switch_schedule.c boiler_remote.c minijson.c platform.c solar_app.c solar_acc.c solar_rrd.c app_settings.c screen_meteradapters.c ma_admin.c plugs.c screen_domoticz.c screen_hue.c screen_calendar.c screen_layout_editor.c screen_efanlamp.c \
                  screen_dim_layout_editor.c screen_dim_grid.c flame_anim.c thermo_quick.c \
                  screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c \
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
@@ -342,6 +342,15 @@ test-homey:
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
 	    -o ../build-test/homey_parse_test ../tests/homey_parse_test.c homey_parse.c -lm
 	../build-test/homey_parse_test ../tests/fixtures
+
+# Host-side unit test for the radar's arithmetic (radar_math.c): frame window,
+# scrubber clamp, play order, new-GIF detection. The fixture GIF has 20 frames.
+.PHONY: test-radar
+test-radar:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/radar_math_test ../tests/radar_math_test.c radar_math.c
+	../build-test/radar_math_test ../tests/fixtures
 
 # Host-side unit test for the solar accumulator (BACKLOG #60). Synthetic values.
 .PHONY: test-solar

@@ -32,6 +32,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Settings keys (loaded = saved)
         run: sh scripts/check_settings_keys.sh
+      - name: Radar arithmetic (unit test, ASan/UBSan)
+        run: make -C lvgl_ui_recovered/src test-radar
       - name: Shell syntax of the installer and on-device scripts
         run: |
           for f in install.sh scripts/inittab_edit.sh scripts/ui_launcher.sh \
@@ -68,6 +70,8 @@ jobs:
         run: |
           cd "$(mktemp -d)"
           "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" soak 30
+      - name: Radar player test (ASan)
+        run: sh scripts/radar_test.sh lvgl_ui_recovered/build-sim-asan/toonui-sim-asan
       - name: Build sim (Toon 2 and Toon 1 geometry)
         working-directory: lvgl_ui_recovered/src
         run: |
@@ -85,6 +89,10 @@ jobs:
         run: |
           sh scripts/radar_test.sh lvgl_ui_recovered/build-sim1/toonui-sim1
           sh scripts/radar_test.sh lvgl_ui_recovered/build-sim1/toonui-sim1 lvgl_ui_recovered/tests/fixtures/radar_test_19.gif
+      - name: Radar frames as stored (Toon 2 geometry)
+        run: sh scripts/radar_golden.sh lvgl_ui_recovered/build-sim/toonui-sim
+      - name: Radar frames as stored (Toon 1 geometry)
+        run: sh scripts/radar_golden.sh lvgl_ui_recovered/build-sim1/toonui-sim1
       # Last in the job, so a layout finding does not hide the redraw results above.
       # Soft fail for now: new findings show as warnings, in the job summary and as an
       # artifact, but they do not make the pipeline red (continue-on-error).

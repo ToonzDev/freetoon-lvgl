@@ -1,0 +1,55 @@
+tile-anim-150x100 frames=15 now=2 building=0
+  [0] 150x100 delay=500 crc=c15b8465
+  [1] 150x100 delay=500 crc=8972b990
+  [2] 150x100 delay=500 crc=e2aa6538
+  [3] 150x100 delay=500 crc=a1bf3603
+  [4] 150x100 delay=500 crc=42d853a0
+  [5] 150x100 delay=500 crc=9312662a
+  [6] 150x100 delay=500 crc=785dce27
+  [7] 150x100 delay=500 crc=ecc4f8e1
+  [8] 150x100 delay=500 crc=1f140334
+  [9] 150x100 delay=500 crc=289ff46d
+  [10] 150x100 delay=500 crc=efb6d7db
+  [11] 150x100 delay=500 crc=36feb005
+  [12] 150x100 delay=500 crc=497ef85e
+  [13] 150x100 delay=500 crc=393c3f90
+  [14] 150x100 delay=500 crc=e13efecc
+tile-still-90x90 frames=1 now=0 building=0
+  [0] 90x90 delay=500 crc=2607c5cc
+tile-dim-220x140 frames=15 now=2 building=0
+  [0] 220x140 delay=500 crc=cfb2c3d9
+  [1] 220x140 delay=500 crc=b8e2a615
+  [2] 220x140 delay=500 crc=40dcf424
+  [3] 220x140 delay=500 crc=073187c7
+  [4] 220x140 delay=500 crc=afea5a41
+  [5] 220x140 delay=500 crc=ffee60b6
+  [6] 220x140 delay=500 crc=089498a0
+  [7] 220x140 delay=500 crc=fc5f53cb
+  [8] 220x140 delay=500 crc=adb14873
+  [9] 220x140 delay=500 crc=7ec58fa2
+  [10] 220x140 delay=500 crc=05032b18
+  [11] 220x140 delay=500 crc=9616f2d2
+  [12] 220x140 delay=500 crc=d0eb3d95
+  [13] 220x140 delay=500 crc=504595ad
+  [14] 220x140 delay=500 crc=bf183ee3
+screen frames=20
+  [0] 428x444 delay=500 crc=6bddc2ef
+  [1] 428x444 delay=500 crc=dc52ddbe
+  [2] 428x444 delay=500 crc=4fed08d2
+  [3] 428x444 delay=500 crc=98c4c04d
+  [4] 428x444 delay=500 crc=329ef869
+  [5] 428x444 delay=500 crc=c88e910d
+  [6] 428x444 delay=500 crc=c30f38df
+  [7] 428x444 delay=500 crc=5f9b5893
+  [8] 428x444 delay=500 crc=e050a13a
+  [9] 428x444 delay=500 crc=eaebc3d1
+  [10] 428x444 delay=500 crc=91e58f47
+  [11] 428x444 delay=500 crc=4dbc2378
+  [12] 428x444 delay=500 crc=70d9fb69
+  [13] 428x444 delay=500 crc=03e6e8bd
+  [14] 428x444 delay=500 crc=16fcaed3
+  [15] 428x444 delay=500 crc=0109483e
+  [16] 428x444 delay=500 crc=bf0ba6d5
+  [17] 428x444 delay=500 crc=2bff7410
+  [18] 428x444 delay=500 crc=43aa7a92
+  [19] 428x444 delay=500 crc=8676f4c5

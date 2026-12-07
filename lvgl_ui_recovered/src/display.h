@@ -39,15 +39,20 @@
 #define RADAR_W      (RADAR_BOX_W - 2)
 #define RADAR_H      (RADAR_BOX_H - 2)
 /* Frames asked from Buienradar, 10 minutes apart: RADAR_HISTORY before now,
- * RADAR_FORECAST after. The radar slider always shows RADAR_FRAMES places.
+ * then the frame for the current time and the forecast after it (together
+ * RADAR_FORECAST). The radar slider always shows RADAR_FRAMES places.
  * Buienradar's limits (checked 7 Dec 2026): history is cut at 36 frames
- * (6 hours back), the forecast at 18 frames (up to 2 h 50 ahead). We take 2
- * back and all 18 ahead = 20 frames: memory on a Toon 1 (245 KB a frame).
- * The last history frame is the newest radar picture ("now" for a still
- * picture). */
+ * (6 hours back), the forecast at 18 frames (the current time and up to
+ * 2 h 50 ahead). We take 2 back and all 18 = 20 frames: memory on a Toon 1
+ * (245 KB a frame). The frame for the current time is frame number
+ * RADAR_HISTORY (counted from 0): "now" for a still picture. */
 #define RADAR_HISTORY  2
 #define RADAR_FORECAST 18
 #define RADAR_FRAMES   (RADAR_HISTORY + RADAR_FORECAST)
+/* A still picture needs the history frames and the one for the current time:
+ * the still GIF (weather.c, forecast=1) has this many frames. More frames:
+ * a full GIF, with a forecast to play. */
+#define RADAR_STILL_FRAMES (RADAR_HISTORY + 1)
 
 /* Map a design-space X/Y onto the active panel (identity on Toon 2). */
 #define SX(x)   ((lv_coord_t)(((int)(x) * DISP_HOR) / DESIGN_HOR))

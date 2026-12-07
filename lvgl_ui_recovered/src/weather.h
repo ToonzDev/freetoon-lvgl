@@ -123,8 +123,9 @@ double weather_coord_atof(const char * s);
  * every WEATHER_RADAR_REFRESH_S while the wish lasts. Nobody asking for
  * `ttl_s` seconds: no fetches.
  * `full`: the moving map is wanted (every frame); 0: only a still picture,
- * for which a GIF of RADAR_HISTORY frames is fetched (~80 KB instead of
- * ~0.7 MB; its last frame is "now"). A full GIF serves a still view too. */
+ * for which a GIF of RADAR_STILL_FRAMES frames is fetched (~118 KB instead
+ * of ~0.7 MB; its last frame is the current time, "now"). A full GIF serves a
+ * still view too. */
 #define WEATHER_RADAR_FILE      "/tmp/toonui_radar.gif"
 #define WEATHER_RADAR_REFRESH_S (5 * 60)
 #define WEATHER_RADAR_WANT_UI_S 12          /* screens re-ask every 1 s (tile/dim) or 5 s (rain screen) */
@@ -142,7 +143,7 @@ long weather_radar_age(long mtime);
 int  weather_gif_frames(const char * path);
 /* Decision (pure, for the tests): what to fetch at monotonic second `now`.
  * age: of the GIF on disk in s, -1 if there is none; file_full: it has more
- * than RADAR_HISTORY frames. 0: nothing, 1: the still GIF, 2: the full one. */
+ * than RADAR_STILL_FRAMES frames. 0: nothing, 1: the still GIF, 2: the full one. */
 int  weather_radar_due(long now, long want_until, long full_until, long retry_at,
                        long age, int file_full);
 
