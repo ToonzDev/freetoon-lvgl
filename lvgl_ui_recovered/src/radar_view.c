@@ -20,6 +20,11 @@
 
 #define RV_FILE        "/tmp/toonui_radar.gif"   /* weather.c */
 #define RV_MAX_FRAMES  16
+/* The GIF has RADAR_FRAMES (20: 20 min back, 2 h 50 ahead, display.h). A tile
+ * only plays a window of it, round "now": up to RV_BACK frames before, RV_FWD
+ * after (there is 1 frame before "now": 14 frames, one more than before). */
+#define RV_BACK        2
+#define RV_FWD         12
 #define RV_STRIPS      4
 #define RV_STEP_MIN_MS 40       /* between steps: at least this, or twice the step */
 #define RV_STEP_WAIT_MS 15      /* nothing decoded yet: look again soon */
@@ -42,7 +47,8 @@ typedef struct {
     int       done, stop, alive;
     gd_GIF *  g;
     int       n;
-    int       only;             /* -1: every frame; else hand over only this one */
+    int       first, last;      /* hand over frames first..last (the rest is only decoded:
+                                 * the canvas of a later frame is drawn on them) */
     int       inline_decode;    /* no thread (the web build): the UI steps decode */
 } rv_job_t;
 
@@ -96,7 +102,7 @@ static int rv_job_open(rv_job_t * j) {
     return b0 && b1;
 }
 
-/* 1: decoded, 2: decoded but not wanted (j->only), 0: no free buffer (or
+/* 1: decoded, 2: decoded but not wanted (before j->first), 0: no free buffer (or
  * stopped), -1: no more frames */
 static int rv_job_decode_next(rv_job_t * j) {
     int slot = -1;
@@ -105,13 +111,12 @@ static int rv_job_decode_next(rv_job_t * j) {
     for (int k = 0; k < 2 && slot < 0; k++) if (j->state[k] == 0) slot = k;
     pthread_mutex_unlock(&j->mu);
     if (stop || slot < 0) return 0;
-    if (j->n >= RV_MAX_FRAMES || (j->only >= 0 && j->n > j->only) ||
-        gd_get_frame(j->g) != 1) return -1;
+    if (j->n > j->last || gd_get_frame(j->g) != 1) return -1;
     j->g->loop_count = -1;
     /* also for a frame that is not handed over: this composes the canvas
      * the next frames are drawn on */
     gd_render_frame(j->g, j->g->canvas);
-    if (j->only >= 0 && j->n < j->only) { j->n++; return 2; }
+    if (j->n < j->first) { j->n++; return 2; }
     memcpy(j->buf[slot], j->g->canvas, (size_t)j->w * j->h * j->px);
     pthread_mutex_lock(&j->mu);
     j->delay[slot] = j->g->gce.delay * 10u;
@@ -155,7 +160,8 @@ typedef struct {
     int          n, idx;
     rv_frame_t   nf[RV_MAX_FRAMES];     /* the set being built */
     int          nn, building;
-    int          full, build_full;      /* f[] / the build: every frame (else only "now") */
+    int          full, build_full;      /* f[] / the build: the window (else only "now") */
+    int          now_i, build_now_i;    /* f[] / the build: where "now" is in the set */
     ino_t        ino;                   /* the GIF the frames came from */
     time_t       mtime;
 
@@ -218,6 +224,15 @@ static int rv_now_index(int n) {
     return k < n ? k : n - 1;
 }
 
+/* The window of GIF frames a build hands over: `nf` frames in the GIF. */
+static void rv_window(int nf, int full, int * first, int * last, int * now_i) {
+    int now = rv_now_index(nf);
+    *first = full ? (now - RV_BACK > 0 ? now - RV_BACK : 0) : now;
+    *last  = full ? (now + RV_FWD < nf - 1 ? now + RV_FWD : nf - 1) : now;
+    if (*last - *first + 1 > RV_MAX_FRAMES) *last = *first + RV_MAX_FRAMES - 1;
+    *now_i = now - *first;
+}
+
 static int rv_rain_expected(void) {
     static buienradar_rain_snapshot_t s;        /* ~1.5 KB: not on the stack */
     buienradar_rain_get_snapshot(&s);
@@ -261,7 +276,7 @@ static void rv_apply_mode(rv_t * v) {
         else if (v->anim->paused) lv_timer_resume(v->anim);
     } else {
         if (v->anim) lv_timer_pause(v->anim);
-        int now = v->full ? rv_now_index(v->n) : v->n - 1;
+        int now = v->full ? v->now_i : v->n - 1;
         if (v->idx != now) { v->idx = now; rv_show(v, v->f[now].img); }
     }
 }
@@ -377,7 +392,8 @@ static void rv_build_finish(rv_t * v) {
     v->n = v->nn;
     v->nn = 0;
     v->full = v->build_full;
-    v->idx = v->full ? rv_now_index(v->n) : v->n - 1;   /* a still build has only "now" */
+    v->now_i = v->build_now_i < v->n ? v->build_now_i : v->n - 1;
+    v->idx = v->full ? v->now_i : v->n - 1;       /* a still build has only "now" */
     rv_show(v, v->f[v->idx].img);                 /* the picture leaves the old frames ... */
     rv_frames_free(old, on);                      /* ... before they are freed */
     if (v->anim) lv_timer_set_period(v->anim, v->f[v->idx].delay_ms);
@@ -436,12 +452,9 @@ static void rv_build_start(rv_t * v, const struct stat * st, int full) {
     snprintf(j->path, sizeof j->path, "S:%s", RV_FILE);
     j->px = (LV_COLOR_DEPTH == 32) ? 4 : (LV_COLOR_DEPTH == 16) ? 3 : 2;
     j->alive = 1;
-    j->only = -1;
-    if (!full) {
-        int nf = rv_gif_frames(RV_FILE);
-        if (nf > 0) j->only = rv_now_index(nf < RV_MAX_FRAMES ? nf : RV_MAX_FRAMES);
-        else full = 1;                            /* not countable: take them all */
-    }
+    int nf = rv_gif_frames(RV_FILE);
+    if (nf <= 0) nf = RADAR_FRAMES;               /* not countable: assume the usual */
+    rv_window(nf, full, &j->first, &j->last, &v->build_now_i);
     v->build_full = full;                         /* (set before the thread starts) */
     int threaded = 0;
 #ifndef __EMSCRIPTEN__

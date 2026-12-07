@@ -29,15 +29,24 @@
   #define DISP_VER DESIGN_VER
 #endif
 
-/* The radar map on the rain screen (screen_forecast.c): a square box of
- * RADAR_BOX_PX with a 1 px border, the picture inside it RADAR_PX square.
- * weather.c fetches the radar at exactly RADAR_PX, so it is never scaled. */
-#define RADAR_BOX_PX ((DISP_VER < 600) ? 340 : 430)
-#define RADAR_PX     (RADAR_BOX_PX - 2)
+/* The radar map on the rain screen (screen_forecast.c): a box of
+ * RADAR_BOX_W x RADAR_BOX_H with a 1 px border, the picture inside it
+ * RADAR_W x RADAR_H. weather.c fetches the radar at exactly that size, so it
+ * is never scaled. Taller than wide: the rain screen has room below the map
+ * (Toon 1: 340 x 364; the strip of days sits 10 px under it). */
+#define RADAR_BOX_W  ((DISP_VER < 600) ? 340 : 430)
+#define RADAR_BOX_H  ((DISP_VER < 600) ? 364 : 446)
+#define RADAR_W      (RADAR_BOX_W - 2)
+#define RADAR_H      (RADAR_BOX_H - 2)
 /* Frames asked from Buienradar, 10 minutes apart: RADAR_HISTORY before now,
- * RADAR_FORECAST after. The radar slider always shows RADAR_FRAMES places. */
-#define RADAR_HISTORY  1
-#define RADAR_FORECAST 12
+ * RADAR_FORECAST after. The radar slider always shows RADAR_FRAMES places.
+ * Buienradar's limits (checked 7 Dec 2026): history is cut at 36 frames
+ * (6 hours back), the forecast at 18 frames (up to 2 h 50 ahead). We take 2
+ * back and all 18 ahead = 20 frames: memory on a Toon 1 (245 KB a frame).
+ * The last history frame is the newest radar picture ("now" for a still
+ * picture). */
+#define RADAR_HISTORY  2
+#define RADAR_FORECAST 18
 #define RADAR_FRAMES   (RADAR_HISTORY + RADAR_FORECAST)
 
 /* Map a design-space X/Y onto the active panel (identity on Toon 2). */

@@ -590,6 +590,15 @@ static void mock_state(void) {
     /* SIM_WATER_LPM=<l/min>: a HomeWizard watermeter that is pouring (dim water indicator). */
     if (getenv("SIM_WATER_LPM")) { hw_state.connected_water = 1; hw_state.water_lpm = (float)atof(getenv("SIM_WATER_LPM")); }
     if (getenv("SIM_WATER_M3"))  { hw_state.connected_water = 1; hw_state.water_total_m3 = (float)atof(getenv("SIM_WATER_M3")); }
+    /* the report on the forecast screen (a typical Buienradar length: about 5 lines on a Toon 1) */
+    snprintf(weather_state.weatherreport_title, sizeof weather_state.weatherreport_title, "%s",
+             getenv("SIM_WX_TITLE") ? getenv("SIM_WX_TITLE") : "Zonnig en warm, later wat wolken");
+    snprintf(weather_state.weatherreport_text, sizeof weather_state.weatherreport_text, "%s",
+        "Vandaag is het overwegend zonnig en warm met in de middag tijdelijk wat meer wolkenvelden. "
+        "De wind is zwak tot matig en komt uit het zuidoosten. Vanavond en vannacht blijft het droog "
+        "met af en toe hoge bewolking. Morgen begint de dag zonnig, in de loop van de middag trekt van "
+        "het westen uit een bui binnen. De temperatuur loopt op tot 26 graden, aan zee blijft het koeler. "
+        "Op woensdag is het wisselend bewolkt met een kans op een enkele bui en een maximum rond 21 graden.");
     static const char * hlbl[] = { "Nu", "16:00", "19:00", "22:00", "01:00", "04:00" };
     static const char * hic[]  = { "a",  "a",     "a",     "aa",    "aa",    "aa"   };
     static const float  htmp[] = { 22.6f,26,24,19,16,15 };
@@ -1615,6 +1624,64 @@ int main(int argc, char ** argv) {
         dump_ppm(out);
         fprintf(stderr, "[sim] nav (%d taps) -> %s  (%dx%d)\n", argc - 3, out, DISP_HOR, DISP_VER);
         return 0;
+    }
+
+    /* radar-test <radar.gif>: the rain screen's radar player, driven by taps,
+     * checked by numbers (see scripts/radar_test.sh). Exit 0: all pass. */
+    if (!strcmp(mode, "radar-test")) {
+        extern void screen_forecast_test_info(int *, int *, int *, int *, int *, int *, int *, int *);
+        int fails = 0, idx, built, playing, fop, sx = 0, sy = 0, mx = 0, my = 0;
+#define RT_INFO() screen_forecast_test_info(&idx, &built, &playing, &fop, &sx, &sy, &mx, &my)
+#define RT_CHECK(cond, ...) do { if (cond) fprintf(stderr, "  ok   " __VA_ARGS__); \
+        else { fails++; fprintf(stderr, "  FAIL " __VA_ARGS__); } fputc('\n', stderr); } while (0)
+        const char * gif = (argc > 2) ? argv[2] : "tests/fixtures/radar_test.gif";
+        char cmd[512];
+        snprintf(cmd, sizeof cmd, "cp '%s' /tmp/toonui_radar.gif", gif);
+        if (system(cmd) != 0) { fprintf(stderr, "[radar-test] cannot copy %s\n", gif); return 2; }
+        ui_init();
+        ui_push(screen_forecast_create());
+        RT_INFO();
+
+        /* 1) scrub to the far end while only a few frames are built: the knob
+         *    stops at the newest built frame */
+        for (int n = 0; n < 4000; n++) { pump(1); RT_INFO(); if (built >= 3) break; }
+        fprintf(stderr, "[radar-test] 1: scrub to the end with %d of %d frames built\n", built, RADAR_FRAMES);
+        RT_CHECK(built >= 3 && built < RADAR_FRAMES - 1, "partly built (%d of %d)", built, RADAR_FRAMES);
+        tap_x = sx; tap_y = sy; tap_pressed = 1; pump(2);
+        RT_INFO();
+        RT_CHECK(idx <= built - 1, "knob at %d, not past the newest built frame (%d built)", idx, built);
+        RT_CHECK(idx < RADAR_FRAMES - 1, "knob did not reach the end (%d of %d)", idx, RADAR_FRAMES - 1);
+        RT_CHECK(!playing, "scrubbing paused the radar");
+        tap_pressed = 0; pump(2);
+
+        /* 2) everything built: the same tap reaches the last frame */
+        for (int n = 0; n < 20000; n++) { pump(1); RT_INFO(); if (built >= RADAR_FRAMES) break; }
+        fprintf(stderr, "[radar-test] 2: scrub to the end with everything built\n");
+        RT_CHECK(built == RADAR_FRAMES, "all frames built (%d of %d)", built, RADAR_FRAMES);
+        tap_x = sx; tap_y = sy; tap_pressed = 1; pump(2); tap_pressed = 0; pump(2);
+        RT_INFO();
+        RT_CHECK(idx == RADAR_FRAMES - 1, "knob at the last frame (%d)", idx);
+
+        /* 3) a tap on the map: play (the slider paused it), the flash shows and fades */
+        fprintf(stderr, "[radar-test] 3: tap on the map\n");
+        RT_INFO();
+        RT_CHECK(!playing && fop == 0, "paused, no flash yet (opa %d)", fop);
+        tap_x = mx; tap_y = my; tap_pressed = 1; pump(3); tap_pressed = 0; pump(3);   /* (the input device is read every 30 ms) */
+        int peak = 0, p = 0;
+        for (int n = 0; n < 30; n++) { pump(1); RT_INFO(); p = playing; if (fop > peak) peak = fop; }
+        RT_CHECK(p == 1, "the tap started playing");
+        RT_CHECK(peak >= 100, "the flash showed (peak opacity %d of 255)", peak);
+        for (int n = 0; n < 80; n++) pump(1);                       /* > 1 s */
+        RT_INFO();
+        RT_CHECK(fop == 0, "the flash faded out again (opa %d)", fop);
+        /* and a tap again: pause, flash again */
+        tap_x = mx; tap_y = my; tap_pressed = 1; pump(3); tap_pressed = 0; pump(3);   /* (the input device is read every 30 ms) */
+        peak = 0;
+        for (int n = 0; n < 30; n++) { pump(1); RT_INFO(); p = playing; if (fop > peak) peak = fop; }
+        RT_CHECK(p == 0, "a second tap paused");
+        RT_CHECK(peak >= 100, "the flash showed again (peak opacity %d)", peak);
+        fprintf(stderr, fails ? "[radar-test] %d FAILED\n" : "[radar-test] all passed\n", fails);
+        return fails ? 1 : 0;
     }
 
     if (!strcmp(mode, "anim")) {
