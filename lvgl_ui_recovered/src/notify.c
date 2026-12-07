@@ -1,62 +1,16 @@
-/* See notify.h for the why. */
+/* See notify.h for the why. The message store itself is msgstore.h. */
 #include "notify.h"
-#include "boxtalk.h"
+#include "msgstore.h"
 #include <stdio.h>
-#include <string.h>
-
-/* Defined in boxtalk.c. */
-extern int boxtalk_send_raw_xml(const char * xml);
-
-/* Device UUIDs come from boxtalk_our_uuid()/boxtalk_usermsg_uuid() at runtime
- * (derived from the Toon's serial) — never hardcoded into the binary. */
-#define NOTIF_SVC      "urn:hcb-hae-com:serviceId:Notification"
-#define NOTIF_NS       "urn:hcb-hae-com:service:Notification:1"
-
-/* Minimal XML-attribute escaping for the body text. Notifications are
- * short single-line strings so this stays simple — & < > only. */
-static void xml_escape(const char * in, char * out, size_t outsz) {
-    size_t o = 0;
-    for (; *in && o < outsz - 6; in++) {
-        switch (*in) {
-            case '&': memcpy(out + o, "&amp;",  5); o += 5; break;
-            case '<': memcpy(out + o, "&lt;",   4); o += 4; break;
-            case '>': memcpy(out + o, "&gt;",   4); o += 4; break;
-            default:  out[o++] = *in;
-        }
-    }
-    out[o] = 0;
-}
 
 int notify_show(const char * type, const char * subType, const char * text) {
     if (!type || !subType || !text) return -1;
-    char esc[256];
-    xml_escape(text, esc, sizeof(esc));
-    char xml[768];
-    snprintf(xml, sizeof(xml),
-        "<action class=\"invoke\" uuid=\"%s\" "
-        "destuuid=\"%s\" serviceid=\"" NOTIF_SVC "\">"
-        "<u:CreateNotification xmlns:u=\"" NOTIF_NS "\">"
-        /* <text>, as the stock Notifications.qml send() does. This used to be
-         * <plainText>, an argument happ_usermsg doesn't know: every message
-         * FreeToon raised showed up in the inbox with an empty body (#40). */
-        "<type>%s</type><subType>%s</subType><text>%s</text>"
-        "</u:CreateNotification></action>",
-        boxtalk_our_uuid(), boxtalk_usermsg_uuid(), type, subType, esc);
-    int rc = boxtalk_send_raw_xml(xml);
-    if (rc != 0) fprintf(stderr, "[notify] show %s/%s failed rc=%d\n",
-                         type, subType, rc);
+    int rc = msgstore_create(type, subType, text);
+    if (rc != 0) fprintf(stderr, "[notify] show %s/%s failed rc=%d\n", type, subType, rc);
     return rc;
 }
 
 int notify_clear(const char * type, const char * subType) {
     if (!type || !subType) return -1;
-    char xml[512];
-    snprintf(xml, sizeof(xml),
-        "<action class=\"invoke\" uuid=\"%s\" "
-        "destuuid=\"%s\" serviceid=\"" NOTIF_SVC "\">"
-        "<u:DeleteNotification xmlns:u=\"" NOTIF_NS "\">"
-        "<type>%s</type><subType>%s</subType>"
-        "</u:DeleteNotification></action>",
-        boxtalk_our_uuid(), boxtalk_usermsg_uuid(), type, subType);
-    return boxtalk_send_raw_xml(xml);
+    return msgstore_delete(type, subType, NULL);
 }

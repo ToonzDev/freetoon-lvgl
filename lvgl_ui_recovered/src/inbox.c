@@ -1,10 +1,12 @@
 /*
- * Inbox model — parses happ_usermsg UpdateDataSet payloads into an array
- * of inbox_msg_t. Read-state stored locally in /mnt/data/toonui_inbox.txt
- * (one UUID per line) since the BoxTalk protocol has no "read" flag.
+ * Inbox model: the list of messages, read state (local, in
+ * /mnt/data/toonui_inbox.txt, one UUID per line, as the store has no read
+ * flag) and holding back the stock "no internet" notices. The messages
+ * themselves come from the message store (msgstore.h; today happ_usermsg,
+ * msg_eneco.c), which hands its whole list to inbox_set_all().
  */
 #include "inbox.h"
-#include "boxtalk.h"
+#include "msgstore.h"
 #include "healthcheck.h"
 #include "settings.h"
 #include <ctype.h>
@@ -43,24 +45,6 @@ void inbox_persist(void) {
     if (!f) return;
     for (int i = 0; i < read_list_n; i++) fprintf(f, "%s\n", read_list[i]);
     fclose(f);
-}
-
-/* Extract `<tag>VALUE</tag>` text. Returns 0 if not found. */
-static int xml_text(const char * begin, const char * end,
-                    const char * tag, char * out, size_t outsz) {
-    char open[40], close[40];
-    snprintf(open,  sizeof(open),  "<%s>",  tag);
-    snprintf(close, sizeof(close), "</%s>", tag);
-    const char * p = strstr(begin, open);
-    if (!p || p >= end) { if (outsz) out[0] = 0; return 0; }
-    p += strlen(open);
-    const char * e = strstr(p, close);
-    if (!e || e > end) { if (outsz) out[0] = 0; return 0; }
-    size_t len = (size_t)(e - p);
-    if (len >= outsz) len = outsz - 1;
-    memcpy(out, p, len);
-    out[len] = 0;
-    return 1;
 }
 
 /* ---- held messages ---------------------------------------------------------
@@ -137,83 +121,9 @@ void inbox_reapply(void) {
     pthread_mutex_unlock(&g_mtx);
 }
 
-void inbox_parse_dataset(const char * xml) {
-    /* Locate <notifications>...</notifications> block. */
-    const char * ns = strstr(xml, "<notifications>");
-    if (!ns) return;
-    ns += strlen("<notifications>");
-    const char * ne = strstr(ns, "</notifications>");
-    if (!ne) return;
-
-    static inbox_msg_t parsed[INBOX_MAX];
-    int count = 0;
-    const char * p = ns;
-    while (p < ne && count < INBOX_MAX) {
-        const char * start = strstr(p, "<notification>");
-        if (!start || start >= ne) break;
-        start += strlen("<notification>");
-        const char * stop = strstr(start, "</notification>");
-        if (!stop || stop > ne) break;
-
-        inbox_msg_t * m = &parsed[count];
-        memset(m, 0, sizeof *m);
-        xml_text(start, stop, "uuid",       m->uuid,     sizeof(m->uuid));
-        xml_text(start, stop, "type",       m->type,     sizeof(m->type));
-        xml_text(start, stop, "subType",    m->sub_type, sizeof(m->sub_type));
-        xml_text(start, stop, "text",       m->text,     sizeof(m->text));
-        if (!m->text[0])   /* sent as <plainText> by FreeToon before #40 */
-            xml_text(start, stop, "plainText", m->text, sizeof(m->text));
-
-        /* Nothing to show: FreeToon's own messages from before #40 reached
-         * happ_usermsg without a body ("telegram / imported" with no text).
-         * Hide those. Only FreeToon's own types: stock ones (error, update,
-         * tsc, ...) may legitimately carry no text and are worded by type. */
-        int ours = !strcmp(m->type, "telegram") || !strcmp(m->type, "calendar") ||
-                   !strcmp(m->type, "integration") || !strcmp(m->type, "package") ||
-                   !strcmp(m->type, "system") ||
-                   (!strcmp(m->type, "update") && !strcmp(m->sub_type, "freetoon"));
-        if (!m->text[0] && ours) {
-            memset(m, 0, sizeof(*m));
-            p = stop + strlen("</notification>");
-            continue;
-        }
-
-        /* CR2: Suppress continuous system notification about Service Center connection */
-        if (strstr(m->text, "Service Center") || strstr(m->text, "Service center") ||
-            strstr(m->text, "service center") || strstr(m->text, "ServiceCenter") ||
-            strstr(m->type, "ServiceCenter") || strstr(m->sub_type, "ServiceCenter")) {
-            memset(m, 0, sizeof(*m));
-            p = stop + strlen("</notification>");
-            continue;
-        }
-
-        /* Suppress the TSC "resource file update" notice ("Er is een TSC
-         * resource file update beschikbaar. Update via TSC menu aub"): it is
-         * acted on in the stock UI's TSC menu, which FreeToon doesn't have (#39). */
-        if (strstr(m->text, "resource file") || strstr(m->text, "Resource file") ||
-            strstr(m->text, "resourcefile") || strstr(m->text, "TSC menu")) {
-            memset(m, 0, sizeof(*m));
-            p = stop + strlen("</notification>");
-            continue;
-        }
-
-        /* Suppress TSC root certificate notification (FreeToon uses curl directly and needs no restart) */
-        if ((strstr(m->text, "vertrouwde") && strstr(m->text, "certificaten")) ||
-            strstr(m->text, "webserver certificaten") ||
-            strstr(m->text, "webcertificaten") ||
-            (strcmp(m->type, "tsc") == 0 && strstr(m->text, "certificaten"))) {
-            memset(m, 0, sizeof(*m));
-            p = stop + strlen("</notification>");
-            continue;
-        }
-
-        char date_buf[24] = {0};
-        if (xml_text(start, stop, "creationDate", date_buf, sizeof(date_buf)))
-            m->creation_date = atol(date_buf);
-        count++;
-        p = stop + strlen("</notification>");
-    }
-
+void inbox_set_all(const inbox_msg_t * parsed, int count) {
+    if (count < 0) count = 0;
+    if (count > INBOX_MAX) count = INBOX_MAX;
     pthread_mutex_lock(&g_mtx);
     long now = (long)time(NULL);
     static long seen[INBOX_MAX];
@@ -244,12 +154,8 @@ void inbox_mark_read(const char * uuid) {
     inbox_persist();
 }
 
-/* Delete from happ_usermsg via BoxTalk + drop from local array. The
-   DeleteNotification verb takes type+subType (not uuid in qt-gui's usage)
-   but accepts uuid-targeting in newer firmwares. Send both for safety. */
-extern int boxtalk_send_raw_xml(const char * xml);   /* declared inline below */
-extern const char * boxtalk_our_uuid(void);
-extern const char * boxtalk_usermsg_uuid(void);
+/* Delete from the message store + drop from the local list at once (the
+ * store's new list follows, but the screen should not wait for it). */
 void inbox_delete(const char * uuid) {
     if (!uuid) return;
     /* find message to get its type/subType */
@@ -266,19 +172,9 @@ void inbox_delete(const char * uuid) {
     }
     if (idx < 0) return;
 
-    char xml[640];
-    snprintf(xml, sizeof(xml),
-        "<action class=\"invoke\" uuid=\"%s\" "
-        "destuuid=\"%s\" "
-        "serviceid=\"urn:hcb-hae-com:serviceId:Notification\">"
-        "<u:DeleteNotification xmlns:u=\"urn:hcb-hae-com:service:Notification:1\">"
-        "<type>%s</type><subType>%s</subType><uuid>%s</uuid>"
-        "</u:DeleteNotification></action>",
-        boxtalk_our_uuid(), boxtalk_usermsg_uuid(), type, st, uuid);
-    boxtalk_send_raw_xml(xml);
+    msgstore_delete(type, st, uuid);
 
-    /* Local removal — happ_usermsg will send a follow-up UpdateDataSet
-       but we drop immediately so the UI feels responsive. */
+    /* local removal now; the store's new list follows */
     pthread_mutex_lock(&g_mtx);
     for (int j = 0; j < g_all_n; j++) {
         if (strcmp(g_all[j].uuid, uuid) == 0) {

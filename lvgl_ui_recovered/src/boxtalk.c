@@ -12,6 +12,7 @@
 #include "boxtalk.h"
 #include "i18n.h"
 #include "inbox.h"
+#include "msgstore.h"
 #include "schedule.h"
 #include "settings.h"
 #include "tile_slots.h"
@@ -798,7 +799,7 @@ static void handle_msg(const char* xml) {
            reverse-engineer the entry shape for the Inbox UI. */
         if (strstr(xml, "happ_usermsg") && strstr(xml, "UpdateDataSet")
             && strstr(xml, "notifications")) {
-            inbox_parse_dataset(xml);
+            msg_eneco_dataset(xml);   /* msgstore.h */
         }
         /* happ_pwrusage powerUsage / gasUsage datasets — meter readings */
         if (!settings.client_mode && strstr(xml, "happ_pwrusage") && strstr(xml, "UpdateDataSet"))

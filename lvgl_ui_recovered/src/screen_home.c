@@ -2900,7 +2900,7 @@ static void refresh_cb(lv_timer_t * t) {
 
     /* Inbox envelope — show it whenever happ_usermsg has messages; the red
      * badge carries the unread count. The inbox model is fed live by the
-     * BoxTalk notifications subscription (inbox_parse_dataset). */
+     * BoxTalk notifications subscription (msg_eneco_dataset). */
     if (envelope_btn && envelope_badge && envelope_badge_lbl) {
         if (inbox_count > 0) {
             ui_obj_clear_flag(envelope_btn, LV_OBJ_FLAG_HIDDEN);

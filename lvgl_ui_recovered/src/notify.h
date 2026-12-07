@@ -1,8 +1,8 @@
 #ifndef TOON_NOTIFY_H
 #define TOON_NOTIFY_H
 
-/* Tiny wrapper around boxtalk_send_raw_xml() that surfaces toon-UI alerts
- * through happ_usermsg's CreateNotification / DeleteNotification verbs.
+/* Raise and clear the Toon's messages through the message store
+ * (msgstore.h; today happ_usermsg's CreateNotification / DeleteNotification).
  * These notifications land in the Inbox tile and the dim screen's alert
  * banner — same path Eneco's qt-gui uses for its own system messages.
  *
