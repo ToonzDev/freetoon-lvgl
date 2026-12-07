@@ -1110,9 +1110,13 @@ static void chart_draw_event_cb(lv_event_t * e) {
         int id = (int)dsc->id;
         int cur = dsc->sub_part_ptr == g_cs_cur;
         if (lv_event_get_code(e) == LV_EVENT_DRAW_PART_BEGIN) {
+            lv_coord_t zy0 = chart_value_y(0);
+            dsc->draw_area->y2 = zy0;
+            if (dsc->draw_area->y1 > zy0) dsc->draw_area->y1 = zy0;
             /* lv_chart reuses one rect descriptor for all bars: set it every time */
             if (dsc->rect_dsc)
-                dsc->rect_dsc->bg_opa = (cur && g_yr_cm >= 0 && id > g_yr_cm) ? LV_OPA_40 : LV_OPA_COVER;
+                dsc->rect_dsc->bg_opa = dsc->value <= 0 ? LV_OPA_TRANSP   /* 0: no bar */
+                                      : (cur && g_yr_cm >= 0 && id > g_yr_cm) ? LV_OPA_40 : LV_OPA_COVER;
         } else if (cur && g_yr_cm >= 0 && id == g_yr_cm && id < 12 && g_yr_fc[id] > g_yr_cur[id]) {
             lv_area_t a = *dsc->draw_area;
             a.y2 = a.y1 - 1;
@@ -1128,14 +1132,19 @@ static void chart_draw_event_cb(lv_event_t * e) {
         }
         return;
     }
-    /* With teruglevering the range goes below 0: lv_chart draws bars up from
-     * the chart's bottom edge, so start them at the zero line instead, and
-     * draw the export of the same bar below it. */
-    if (dsc->part == LV_PART_ITEMS && dsc->type == LV_CHART_DRAW_PART_BAR && dsc->draw_area && g_y_min_s < 0) {
+    /* lv_chart draws bars up from the chart's bottom edge, which is not the
+     * zero line (axis padding, and with teruglevering the range goes below
+     * 0): start every bar at the zero line, and draw the export of the same
+     * bar below it. */
+    if (dsc->part == LV_PART_ITEMS && dsc->type == LV_CHART_DRAW_PART_BAR && dsc->draw_area) {
         lv_coord_t zy = chart_value_y(0);
         if (lv_event_get_code(e) == LV_EVENT_DRAW_PART_BEGIN) {
             dsc->draw_area->y2 = zy;
             if (dsc->draw_area->y1 > zy) dsc->draw_area->y1 = zy;
+            /* a 0 value is an empty slot, not a hairline bar (lv_chart
+             * reuses one rect descriptor for all bars: set it every time) */
+            if (dsc->rect_dsc)
+                dsc->rect_dsc->bg_opa = dsc->value <= 0 ? LV_OPA_TRANSP : LV_OPA_COVER;
         } else if (g_exp_have && dsc->id < (uint32_t)g_bar_count && g_exp_val[dsc->id] > 0) {
             lv_coord_t ev = (lv_coord_t)(g_exp_val[dsc->id] * g_y_scale + 0.5);
             lv_area_t a = *dsc->draw_area;
@@ -1153,6 +1162,12 @@ static void chart_draw_event_cb(lv_event_t * e) {
         return;
     }
     if (lv_event_get_code(e) != LV_EVENT_DRAW_PART_BEGIN) return;
+    /* The bottom of the graph is the 0 line: the box edge (with its rounded
+     * corners) is that line, so do not draw a grid line over it. */
+    if (dsc->type == LV_CHART_DRAW_PART_DIV_LINE_HOR && g_y_min_s == 0 && dsc->line_dsc && dsc->id == 4) {
+        dsc->line_dsc->opa = LV_OPA_TRANSP;
+        return;
+    }
     if (dsc->part == LV_PART_TICKS && dsc->type == LV_CHART_DRAW_PART_TICK_LABEL && dsc->id == LV_CHART_AXIS_PRIMARY_Y) {
         if (dsc->text) {
             int show_euro = settings.stats_show_euro && metric_has_euro();
@@ -1567,6 +1582,24 @@ static void render_chart(void) {
         }
     }
 
+#ifdef SIM
+    /* Simulator only: SIM_STATS_FAKE=1 fills the bars with test values */
+    if (getenv("SIM_STATS_FAKE")) {
+        g_bar_count = 24;
+        for (int i = 0; i < g_bar_count; i++) {
+            g_bar_val[i] = 0.2 + 0.15 * (i % 7) + (i % 3) * 0.1;
+            if (i % 6 == 2 || i == 11) g_bar_val[i] = 0;   /* a few zeros */
+            snprintf(g_bar_label[i], sizeof g_bar_label[0], "%02d", i);
+        }
+        if (getenv("SIM_STATS_EXPORT")) {
+            for (int i = 0; i < g_bar_count; i++) {
+                g_exp_val[i] = (i % 4 == 0) ? 0 : 0.15 * (i % 5);
+                if (g_exp_val[i] > 0) g_exp_have = 1;
+            }
+        }
+    }
+#endif
+
     /* Y range from 0 baseline up to clean quantized nice-step top */
     double hi = 0;
     for (int i = 0; i < g_bar_count; i++) if (g_bar_val[i] > hi) hi = g_bar_val[i];
@@ -1926,6 +1959,16 @@ static void render_year(void) {
      * over the full months both have; early in a month with only January,
      * the running month itself), clamped to 0.5 .. 2. */
     double frac = 1.0;                       /* part of the running month gone */
+#ifdef SIM
+    if (getenv("SIM_STATS_FAKE")) {
+        for (int k = 0; k < 12; k++) {
+            g_yr_prev[k] = 20.0 + 9.0 * ((k * 5) % 7); g_yr_have_prev[k] = 1;
+            g_yr_cur[k] = g_yr_prev[k] * (0.8 + 0.05 * (k % 4)); g_yr_have_cur[k] = 1;
+            if (k == 2) g_yr_have_cur[k] = 0;   /* no data */
+            if (k == 6) g_yr_cur[k] = 0;        /* a real 0 */
+        }
+    }
+#endif
     for (int k = 0; k < 12; k++) g_yr_fc[k] = 0;
     if (g_yr_cm >= 0) {
         static const int mdays[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
@@ -2381,6 +2424,10 @@ lv_obj_t * screen_stats_create(void) {
     g_plug_n = plugs_scan(g_plugs, PLUG_MAX);
     if (g_plug_sel >= g_plug_n) g_plug_sel = 0;
     if (selected_metric == M_PLUG && g_plug_n == 0) selected_metric = 0;
+#ifdef SIM
+    if (getenv("SIM_STATS_METRIC")) selected_metric = atoi(getenv("SIM_STATS_METRIC"));
+    if (getenv("SIM_STATS_PERIOD")) selected_period = (period_t)atoi(getenv("SIM_STATS_PERIOD"));
+#endif
     int n_tabs = g_plug_n > 0 ? N_METRIC : N_METRIC - 1;
     int tab_w = n_tabs == 6 ? 152 : 180, tab_step = n_tabs == 6 ? 165 : 198;
     for (int i = 0; i < N_METRIC; i++) {
@@ -2591,6 +2638,8 @@ lv_obj_t * screen_stats_create(void) {
     lv_obj_set_style_border_color(chart, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(chart, 1, 0);
     lv_obj_set_style_radius(chart, 12, 0);
+    /* the 0 line is the bottom of the graph: no gap below it */
+    lv_obj_set_style_pad_bottom(chart, 0, 0);
     cs = lv_chart_add_series(chart, lv_color_hex(metrics[0].color),
                              LV_CHART_AXIS_PRIMARY_Y);
     lv_obj_add_event_cb(chart, chart_draw_event_cb, LV_EVENT_DRAW_PART_BEGIN, NULL);
