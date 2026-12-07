@@ -35,6 +35,7 @@
 #define T_CMD_SETP  "freetoon/toon/cmd/setpoint"
 #define T_CMD_PRES  "freetoon/toon/cmd/preset"
 #define T_NOTIFY    "freetoon/toon/notify"      /* notifications from outside (#102) */
+#define T_INPUT     "freetoon/toon/input/"      /* sensor values from outside, see below */
 
 /* Shared device block (HA groups all entities under one "Toon" device). */
 #define HA_DEV "\"dev\":{\"ids\":[\"freetoon_toon\"],\"name\":\"Toon\"," \
@@ -256,6 +257,101 @@ static void publish_state(int fd) {
     mq_pub(fd, T_STATE, b, 1);
 }
 
+/* ---- external sensor values ------------------------------------------ */
+
+/* Values the Toon has no sensor for (a Toon 1 has no air sensor; many boilers
+ * report no flow/return temperature) can be fed from outside, e.g. from Home
+ * Assistant with external probes:
+ *   freetoon/toon/input/co2       ppm   300..5000
+ *   freetoon/toon/input/humidity  %     0..100
+ *   freetoon/toon/input/flow      C     0..100   (aanvoer)
+ *   freetoon/toon/input/return    C     0..100   (retour)
+ * Payload: a plain number. An outside value only fills a gap: it is used while
+ * the Toon's own value is 0 (or still the outside value we wrote), so a real
+ * sensor always wins. Not refreshed within EXT_TTL_S, it is dropped again. */
+#define EXT_TTL_S 600
+
+typedef struct {
+    const char *    name;      /* topic suffix */
+    float           lo, hi;    /* accepted range */
+    float           val;       /* last value received */
+    time_t          at;        /* when (0 = never / expired) */
+    float           applied;   /* what we last wrote into toon_state (0 = none) */
+} ext_in_t;
+
+enum { EXT_CO2, EXT_HUM, EXT_FLOW, EXT_RET, EXT_N };
+static ext_in_t g_ext[EXT_N] = {
+    [EXT_CO2]  = { "co2",      300.0f, 5000.0f, 0.0f, 0, 0.0f },
+    [EXT_HUM]  = { "humidity",   0.0f,  100.0f, 0.0f, 0, 0.0f },
+    [EXT_FLOW] = { "flow",       0.0f,  100.0f, 0.0f, 0, 0.0f },
+    [EXT_RET]  = { "return",     0.0f,  100.0f, 0.0f, 0, 0.0f },
+};
+static pthread_mutex_t g_ext_mx = PTHREAD_MUTEX_INITIALIZER;
+
+static float ext_get(int i) {
+    switch (i) {
+    case EXT_CO2:  return (float)toon_state.eco2;
+    case EXT_HUM:  return toon_state.humidity;
+    case EXT_FLOW: return toon_state.boiler_out_temp;
+    default:       return toon_state.boiler_in_temp;
+    }
+}
+static void ext_set(int i, float v) {
+    switch (i) {
+    case EXT_CO2:  toon_state.eco2 = (int)(v + 0.5f); break;
+    case EXT_HUM:  toon_state.humidity = v; break;
+    case EXT_FLOW: toon_state.boiler_out_temp = v; break;
+    default:       toon_state.boiler_in_temp = v; break;
+    }
+}
+/* the value as it reads back from toon_state (eco2 is an int) */
+static float ext_stored(int i, float v) { return i == EXT_CO2 ? (float)(int)(v + 0.5f) : v; }
+
+/* Called about once a second (and on every input): write fresh outside values
+ * into toon_state where the Toon has none, drop expired ones. */
+static void ext_apply(void) {
+    time_t now = time(NULL);
+    pthread_mutex_lock(&g_ext_mx);
+    for (int i = 0; i < EXT_N; i++) {
+        ext_in_t * e = &g_ext[i];
+        float cur = ext_get(i);
+        int ours = (cur == 0.0f) || (e->applied != 0.0f && cur == e->applied);
+        if (e->at && now - e->at > EXT_TTL_S) {
+            e->at = 0;
+            fprintf(stderr, "[ha_mqtt] input %s expired\n", e->name);
+            if (e->applied != 0.0f && cur == e->applied) ext_set(i, 0.0f);
+            e->applied = 0.0f;
+            continue;
+        }
+        if (!e->at) continue;
+        if (!ours) { e->applied = 0.0f; continue; }      /* the Toon has its own value */
+        if (cur != ext_stored(i, e->val)) ext_set(i, e->val);
+        e->applied = ext_stored(i, e->val);
+    }
+    pthread_mutex_unlock(&g_ext_mx);
+}
+
+static void handle_input(const char * name, const char * v) {
+    char * end;
+    float f = strtof(v, &end);
+    if (end == v) return;
+    for (int i = 0; i < EXT_N; i++) {
+        ext_in_t * e = &g_ext[i];
+        if (strcmp(name, e->name) != 0) continue;
+        if (!(f >= e->lo && f <= e->hi)) {
+            fprintf(stderr, "[ha_mqtt] input %s=%s out of range, ignored\n", name, v);
+            return;
+        }
+        pthread_mutex_lock(&g_ext_mx);
+        if (!e->at) fprintf(stderr, "[ha_mqtt] input %s from MQTT\n", name);
+        e->val = f;
+        e->at  = time(NULL);
+        pthread_mutex_unlock(&g_ext_mx);
+        ext_apply();
+        return;
+    }
+}
+
 /* ---- inbound commands --------------------------------------------------- */
 
 static void handle_cmd(const char * topic, const char * payload, int plen) {
@@ -266,6 +362,10 @@ static void handle_cmd(const char * topic, const char * payload, int plen) {
     char v[32];
     int n = plen < (int)sizeof(v) - 1 ? plen : (int)sizeof(v) - 1;
     memcpy(v, payload, n); v[n] = 0;
+    if (strncmp(topic, T_INPUT, sizeof(T_INPUT) - 1) == 0) {
+        handle_input(topic + sizeof(T_INPUT) - 1, v);
+        return;
+    }
     if (strcmp(topic, T_CMD_SETP) == 0) {
         float tt = (float)atof(v);
         if (tt >= 4.0f && tt <= 35.0f) {
@@ -320,6 +420,7 @@ static void run_once(void) {
     mq_sub(fd, 1, T_CMD_SETP);
     mq_sub(fd, 2, T_CMD_PRES);
     mq_sub(fd, 3, T_NOTIFY);
+    mq_sub(fd, 4, T_INPUT "+");
     publish_state(fd);
 
     time_t next_pub  = time(NULL) + HA_PUBLISH_S;
@@ -328,6 +429,7 @@ static void run_once(void) {
     g_reload = 0;
     while (!g_reload) {   /* ha_mqtt_reload(): reconnect with the new mqtt.cfg */
         time_t now = time(NULL);
+        ext_apply();
         if (now >= next_pub)  { publish_state(fd); next_pub  = now + HA_PUBLISH_S; }
         if (now >= next_ping) { if (mq_ping(fd) != 0) break; next_ping = now + (HA_KEEPALIVE_S - 5); }
 
@@ -364,6 +466,7 @@ static void * ha_mqtt_thread(void * arg) {
     (void)arg;
     for (;;) {
         if (load_cfg() == 0 && g_host[0]) run_once();
+        ext_apply();                                       /* expire inputs while offline */
         sleep(5);                                          /* reconnect / retry */
     }
     return NULL;
