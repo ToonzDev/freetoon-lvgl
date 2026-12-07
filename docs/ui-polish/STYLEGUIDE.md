@@ -1,0 +1,117 @@
+# freetoon-lvgl UI style guide (draft)
+
+Status: draft for review. Values marked "check" are taken from the most common value in
+the code today and still need a look at a sheet. Numbers are DESIGN pixels (1024x600)
+unless a device is named; they go through `SX()/SY()/SF()` and scale to Toon 1 (800x480).
+Plan: [PLAN.md](PLAN.md).
+
+## 1. Principles
+1. One look: same header, same spacing, same type everywhere a page is shown.
+2. Tokens, not numbers: no free pixel values or raw colours in screens.
+3. Reuse: anything used twice is a block with `create` and `set(data)`.
+4. Test the size and the data: a block must not overlap at any allowed size or with any data.
+5. Toon 1 first: smallest and slowest device sets the rule.
+
+## 2. Page frame (full pages)
+```
++--------------------------------------------------------------+
+| Title (left)           [extra buttons...]   [ X ]            |  header
++--------------------------------------------------------------+
+| content                                                      |
+```
+| Part | Rule |
+|---|---|
+| Close button (X) | Top right. Toon 2: 70x50, Toon 1: 60x46 (check). Gap to the edge SX(12), to the top SY(12). Radius 12. Colour `THEME_BTN_BG`, icon `THEME_TEXT_HI`. Touch area at least 48 px (`ext_click_area`). Always `ui_pop()`. |
+| Title | Left, x = 24, role `headline`, `THEME_TEXT_HI`, one line, DOT if too long. Optional subtitle under it in role `caption`, colour `THEME_TEXT_DIM`. |
+| Extra header buttons | Left of X, gap 8, same height as X, role `label`. No more than 3. |
+| Header height | 70 (content starts at y = 70). |
+| Side margin | 12 for lists and cards, 24 for the title. |
+| Popup (settings sub-page) | Rounded card over the page, header inside the card with its own X top right. Same X rule. |
+
+Not pages (no frame, no X): home, stock home, dim, dim grid, clock faces, black screen.
+They still follow sections 3 to 6.
+
+## 3. Spacing
+Scale: **4, 8, 12, 16, 24**. No other values.
+| Token | px | Use |
+|---|---|---|
+| `SP_XS` | 4 | inside a chip, between icon and text |
+| `SP_S` | 8 | between buttons, list gap (`pad_row`, `pad_column`) |
+| `SP_M` | 12 | card padding, side margin |
+| `SP_L` | 16 | between groups |
+| `SP_XL` | 24 | title indent, between sections |
+Rules: use flex (`pad_row/pad_column`) for gaps, not hand-placed `y`. Touch targets at least
+48 px high; gap between targets at least 8.
+
+## 4. Type
+Montserrat only (plus the custom readout fonts). Roles map to a design size; `SF()` picks the
+real font. After the font step (body 14 px on Toon 1):
+
+| Role | Design | Toon 2 font | Toon 1 font | Use |
+|---|---|---|---|---|
+| `caption` | 12 | 12 | 12 | tile sub-text, units, hints |
+| `body` | 14 | 14 | 14 | list text, descriptions, help |
+| `label` | 18 | 18 | 16 (needs Montserrat 16, +16 KB) | buttons, row titles, tab names |
+| `title` | 22 | 22 | 18 | card titles, section headers |
+| `headline` | 28 | 28 | 22 | page title |
+| `value` | 36 / 48 | 36 / 48 | 28 / 36 | big numbers in tiles |
+| `readout` | 64 / 96 | custom | custom | dim clock and temperature |
+
+Notes:
+- With step B only, `label` and `body` are both 14 px on Toon 1. With step D (16 px font) `label` is 16 px.
+  In both cases keep the colour difference (`THEME_TEXT_HI` label, `THEME_TEXT_DIM` body).
+- Do not call `SF()` with other sizes in new code. Use the role macros (`UI_FONT_BODY`, ...).
+- Captions of one line only. Long captions: shorter NL and EN text, or `LV_LABEL_LONG_DOT`
+  with a checked minimum width.
+- Keep recolor markers (`#rrggbb text#`) out of measured labels or use two labels.
+
+## 5. Colour
+Only `THEME_*` from `theme.h` plus named status colours. Both dark and light mode must work.
+| Token | Use |
+|---|---|
+| `THEME_BG` | page background |
+| `THEME_CARD_BG`, `THEME_ROW_BG`, `THEME_ROW_BG_ALT` | cards, rows, zebra rows |
+| `THEME_BTN_BG`, `THEME_BTN_ACCENT` | buttons, active button |
+| `THEME_TEXT_HI`, `THEME_TEXT_DIM`, `THEME_TEXT_MUTED` | main, secondary, disabled text |
+| `THEME_BORDER`, `THEME_OFF` | borders, off state |
+| `THEME_ACCENT_BLUE`, `THEME_WARN_ORANGE` | accent, warning |
+| `UI_OK`, `UI_BAD` (new) | green and red state, with a light-mode twin |
+No local `COL_*` aliases and no `lv_color_hex(0x...)` in `screen_*.c`.
+
+## 6. Shape
+| Token | px | Use |
+|---|---|---|
+| `RAD_CARD` | 12 | cards, buttons, X |
+| `RAD_CHIP` | 8 | chips, small buttons |
+| `RAD_PILL` | full | switches, tabs (if round) |
+Border 1 px `THEME_BORDER` only when a card sits on the same colour.
+
+## 7. Blocks
+A block is a `.c/.h` pair like `wxblock`:
+```c
+typedef struct blk blk_t;
+blk_t * blk_create(lv_obj_t * parent, int x, int y, int w, int h, blk_variant_t v, unsigned flags);
+void    blk_set(blk_t * b, const blk_data_t * d);   /* compare before set (ui_lazy.h) */
+```
+Rules:
+1. Layout is a function of `(w, h)` and the data, decided once at create or on size change.
+2. Variants by size: compact, normal, large (`AUTO` picks). Document the minimum size.
+   Below the minimum, hide secondary parts; never overlap.
+3. Every text has a width limit and a long mode (`WRAP` with a height limit, or `DOT`).
+4. `set()` only calls a setter when the value changed (`ui_label_set_text` etc.).
+5. A gallery screen in the sim shows the block at all sizes with all data cases
+   (empty, zero, normal, max, too long, UTF-8, error), NL and EN, dark and light, Toon 1 and 2.
+6. The checker (`SIM_CHECK=1`) reports 0 findings for the gallery, or the gap is in the allow-list.
+7. Register the `.c` in `APP_SRC` in the Makefile.
+
+Existing block: `wxblock` (weather). Candidates: card, section header, list row, toggle row,
+slider row, value tile, button/chip, tile header.
+
+## 8. Checklist for a new or changed screen
+- [ ] Frame: title left, X top right (`ui_page_create`), no own close button.
+- [ ] Spacing from the scale; gaps by flex.
+- [ ] Fonts from roles; colours from `THEME_*`; light mode checked.
+- [ ] Blocks reused where one exists; new repeated parts become a block.
+- [ ] `SIM_CHECK=1` shows no new finding on Toon 1 and Toon 2, NL and EN.
+- [ ] Idle redraw budget and soak still pass.
+- [ ] Sheet with OLD and NEW in the PR text; "only checked in the sim" stated.

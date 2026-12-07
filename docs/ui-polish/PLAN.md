@@ -1,0 +1,227 @@
+# UI polish plan: one look, reusable blocks, no overlap
+
+Status (7 Dec 2026): phase 0 started (branch `ui-checker-docs`, worktree `freetoon-lvgl-uistyle`).
+Font step D is merged into `main` (`4bd30fa`, squash of `font-step-d` `fbc8909`).
+Companion: [STYLEGUIDE.md](STYLEGUIDE.md). Written 7 Dec 2026. Only checked in the
+Toon 1 / Toon 2 simulator, never on a real Toon.
+
+## Goals
+1. A page opened from home has the close button (X) top right, always the same.
+2. Good, equal spacing everywhere (one scale, no free numbers).
+3. UI parts that repeat are reusable blocks, like `wxblock` (the weather block).
+4. Blocks are testable: no overlap when the size changes, none for other data
+   (empty, long, extreme numbers, Dutch/English, light/dark, Toon 1/Toon 2).
+
+## Decisions
+| # | Question | Decision | State |
+|---|---|---|---|
+| 1 | What does X do? | Always top right, closes one level (`ui_pop`). Settings sub-pages are popups over Settings and get a popup variant of the same frame. | proposed |
+| 2 | Home, dim, clock screens in the page frame? | No. They are not pages (no close button). They use the same tokens. | proposed |
+| 3 | Minimum body font on Toon 1 | **D (chosen): caption 12, body 14, label 16, title 18** (B plus the 16 px font). Tile captions in Settings stay 12 px (option 1; rewording at 14 px was tested and not chosen). | **done, merged**: `4bd30fa` on `main` |
+
+### Why the font was 12 px (history)
+`display.h` was added in commit `685f83a` (30 May 2026, "scale layout + text to 800x480").
+The UI was drawn at 1024x600. On Toon 1 the text "stayed full-size and crowded the
+panel", so `SF()/disp_font()` maps a design size through the panel ratio (0.78) to the
+nearest enabled Montserrat. 12 px on Toon 1 is therefore a side effect of
+proportional scaling plus the enabled font list, not a decision about readability.
+`LV_FONT_MONTSERRAT_16` is not enabled (only 12, 14, 18, 20, 22, 24, 28, 36, 48), so
+there is no 16 px step.
+
+## Findings in the code (roadblocks)
+- Close button is copied by hand in about 30 screens. Sizes: 60/70, 68/74, 68/80, 80/88.
+  Four screens (crypto_pick, thermostat, vent_remote, wifi) put it top left.
+  Titles sit at x=15, 18, 24 or centred.
+- Layout is `set_pos`/`align` (430 calls in `screen_settings.c`). Flex/grid are enabled
+  but little used. Several values are raw pixels, not `SX/SY`.
+- 18 screens define their own `COL_*` macros on top of `theme.h`. `screen_dim_grid.c`
+  has 0 `THEME_` uses, `screen_home.c` 6. Raw `lv_color_hex` is everywhere.
+- `SF()` collapses sizes. Toon 1 today: design 11 to 16 all give 12 px; 17 to 20 all
+  give 14 px. After B: design 13 to 20 all give 14 px, so body and label do not differ
+  in size on Toon 1 (use colour and weight).
+- No shared `lv_style_t` in any screen: every object has inline styles (RAM, hard to restyle).
+- LVGL 8.3.11: setters invalidate even when the value is the same. New blocks must use
+  `ui_lazy.h` (compare before set). CI has an idle redraw budget for this.
+- Theme macros read `settings.home_light_mode` when evaluated. Owned screens are rebuilt
+  per open, so they follow. Cached screens (home, dim) need `ui_refresh_theme()`.
+- Navigation is `ui_push` / `ui_pop` / `ui_push_owned`. A frame can sit on top of it.
+- Soak covers 8 of 38 screens. `sim.c` has two separate screen lists (`SCREENS[]`, `OWNED[]`).
+- `sim_sheets.py` lives outside the repo (`/Users/heinjan/.kiro/crew/workspace/toon1/`).
+- Marketplace `.so` plugins use the host (`plugin_abi.h`). Keep new helpers internal;
+  bump `FT_PLUGIN_ABI_VERSION` if an exported function changes.
+- `layout` and `dim_layout` render blank in the sim (check why before using them in tests).
+
+## Phases
+
+### Phase 0: safety net (started)
+- [x] `ui_check.c`: layout checker, simulator only. `SIM_CHECK=1 toonui-sim1 all <dir>`
+      prints `[check] <screen> <KIND> "<text>" x,y wxh detail`.
+      Kinds: TRUNC, WRAPCUT, OVERLAP, ONBTN, OUTSIDE, OFFSCR. Text is measured with the real font.
+- [x] First run on `main` (A) and with body 14 px (B): see "Findings for B" below.
+- [x] False positives fixed: recolor markers are not measured; text clipped away by a parent (carousel pages) is ignored.
+- [x] New check TIGHT: text leaves less than 12 px inside its button.
+- [x] `SIM_LANG=en|nl` and `SIM_LIGHT=0|1`; `scripts/ui_check_matrix.sh` runs all four combinations.
+- [ ] One screen registry (name, create fn, owned, data hook) used by `all`, soak, sheets, checker.
+- [ ] Soak over all screens, not 8.
+- [ ] Move `sim_sheets.py` into `scripts/`, make it deterministic (`faketime`, `SIM_ANIM=0`).
+- [x] Allow-list: `scripts/ui_check_allow.txt` (7 Dec). Findings are matched on screen + kind + text,
+      not on x,y (`ui_check_matrix.sh` normalizes both sides). The file may only shrink: fix the
+      finding, delete the line; adding a line needs a reason in the PR text. Seeded from `main`:
+      `dim` and `dim_grid` "20.0" box overlap (4 px, digits do not touch), plus `templogger` "4 °C"
+      and `settings` "large notifications from..." which `font-step-d` fixes (delete those two
+      lines when it is merged). Tested in the simulator on Toon 1: main = 0 new, `font-step-d` = 0 new,
+      the first font-step version (before the button fixes) = 3 new (exit 1).
+- [ ] TODO CI step: in `.github/workflows/ci.yml`, job `sim`, after "Build sim (Toon 2 and Toon 1 geometry)":
+      run `sh scripts/ui_check_matrix.sh lvgl_ui_recovered/build-sim1/toonui-sim1` (Toon 1) and the
+      same for `build-sim/toonui-sim` (Toon 2). It runs NL/EN x dark/light and fails when a finding
+      is not in the allow-list. Measure the run time first (not measured yet) and put the output in
+      the job log.
+- [ ] TODO CI step, later: also upload the checker output as an artifact so a failure shows which
+      screen and text. Add the data matrix (long names, extreme numbers) when phase 0 has it.
+- [ ] Data matrix per screen: empty, normal, long names, extreme numbers, NL/EN, dark/light, Toon 1/2.
+      Today the default mock hides many cases (lists show "(laden)", wifi has no networks).
+
+### Phase 1: tokens (`ui_style.h`)
+Spacing, radius, type roles, status colours. See STYLEGUIDE.md. No pixel change.
+Delete the 18 local `COL_*` blocks (mechanical commit).
+
+### Phase 2: page frame (`ui_page.c`)
+`ui_page_create(title, flags)` returns root, header, content area. Slots for extra header
+buttons left of X. Popup variant. Migrate: simple owned screens, then forecast, weather,
+schedule, thermostat, adapters, wifi, zwave, then stats, settings, home popups.
+Codemod for identical close blocks, in its own commit.
+Exit: no `LV_SYMBOL_CLOSE` button outside `ui_page.c`; checker shows 0 header findings.
+
+### Phase 2b: font step D (16 px) - DONE, merged (`4bd30fa`)
+D = B plus `LV_FONT_MONTSERRAT_16 1` and, on Toon 1 only (`DISP_HOR < DESIGN_HOR`), `px >= 12` maps to 16 px and `px >= 10` to 14 px. Toon 2 is unchanged.
+Change `disp_font()` (design >= 13 maps to 14 px on Toon 1) together with the fixes in
+"Findings for B". Do it as its own PR with before/after sheets of every changed screen
+(26 of 38 change).
+
+### Phase 3: blocks (the `wxblock` pattern)
+Candidates (confirm by counting repeats): card, section header, list row, toggle row,
+slider row, value tile (big number, unit, caption), button/chip, tile header.
+API like wxblock: `create(parent, x, y, w, h, variant, flags)`, `set(data)`,
+size-driven variants (compact, normal, large), a stated minimum size, compare-before-set.
+Layout from `(w, h)` once, with flex; no re-layout per tick. One block type per PR.
+
+### Phase 4: block test gallery (`blockgrid`)
+For each block: sizes (minimum up to 6x3, odd shapes) x data (empty, zero, normal, max,
+too long, UTF-8 `e` with diaeresis, degree, micro, error) x NL/EN x dark/light x Toon 1/2.
+Run the checker on every cell. A finding means: shrink, wrap, hide secondary text, or
+raise the minimum size. Never clip silently.
+
+### Phase 5: spacing and colour sweep
+Raw numbers to the scale, raw hex to theme colours. `screen_dim_grid.c` and
+`screen_home.c` light mode. `screen_home.c` and `screen_settings.c` last, in small PRs.
+
+### Phase 6: guard rails
+CI grep: no own close button, no raw `lv_color_hex(0x...)` in `screen_*.c` outside an
+allow-list. Checker allow-list only shrinks. Update `.kiro/steering/freetoon.md`.
+
+## Rules for every PR
+- One branch, one worktree, one squashed commit, `Co-authored-by: Kiro <noreply@kiro.dev>`
+  (GitHub fork). Do not push or commit until asked.
+- Codemod commits show no pixel change; design commits come with an OLD/NEW sheet.
+- Record in the PR text: binary size delta, idle redraw budget, soak result, checker findings.
+- ALWAYS build and check BOTH devices before a PR, not only Toon 1:
+  1. Toon 1 and Toon 2 ARM builds + `abi-check` (CI does both; locally Toon 1 with
+     `docker-build-toon1.sh`).
+  2. Toon 1 and Toon 2 simulators (`TARGET=sim1` and `TARGET=sim`), then run the layout checker on
+     both: `sh scripts/ui_check_matrix.sh <binary>` (NL/EN x dark/light). It must report 0 findings
+     that are not in `scripts/ui_check_allow.txt`. A new finding is fixed, or explained in the PR text.
+  3. Look at the sheets (OLD left, NEW right) of every changed screen on both devices for overlap,
+     cut-off text and tight buttons. The font step changed three Toon 2 screens too, and a checker
+     run on Toon 2 found two more issues that Toon 1 did not show.
+- Test on Toon 1 first (smallest, slowest). Say honestly that only the sim was checked.
+- Behaviour stays the same while the look changes (except the agreed X rule).
+
+## Findings for B (body 14 px on Toon 1)
+Checker run on all 38 screens with default mock data, A = today, B = body 14 px.
+Only B adds these (A has 13 findings, B has 23; the 4 dim/dim_grid items in both are
+recolor-label false positives, the rest exist today):
+
+| Screen | Kind | Text | What is wrong |
+|---|---|---|---|
+| settings | TRUNC | "een master-Toon…" (Clientmodus) | tile caption cut |
+| settings | TRUNC | "tegelindeling…" (Indeling) | tile caption cut |
+| settings | TRUNC | "grote meldingen va…" (Meldingen) | tile caption cut |
+| settings | TRUNC | "bridge koppelen &…" | tile caption cut |
+| settings | TRUNC | "wijzigingen…", "weekschema…", "30 s…" | tile captions cut |
+| settings | TRUNC | "voorverwarmen,…", "ingebouwde…" | tile captions cut |
+| wifi | OVERLAP | help text "Tik op Scan om netwerken ... WPS wordt niet ondersteund" | wraps to two lines and runs over the next line |
+
+Seen by eye, not found by the checker (tight but not overlapping):
+- stats: the "Tarieven" label and the two tariff buttons nearly touch.
+- vent_adv: rows are readable, about one row fewer visible.
+
+Not yet covered (default mock data hides them): lists with real data, wifi network list,
+long Homey/Hue/HA names, popups (settings sub-pages), tiles at 1x1 to 6x3, English strings,
+light mode. The data matrix in phase 0 closes this gap.
+
+Fix options per item: shorter caption text (NL and EN), two-line caption area, caption
+12 px for tile subtitles, or wider tile. Decide per item in the font-step PR.
+
+## Risks
+- Touches almost every screen; mitigated by small PRs and sheets.
+- `screen_home.c` (6.5k lines) and `screen_settings.c` (7.8k lines) are the hardest.
+- The checker measures text boxes, not ink. It may miss visual crowding (stats) and
+  flag false positives (recolor labels, intentional overlays). Use an opt-out flag for
+  intended overlays and keep the allow-list in git.
+- Real device not tested; fonts and touch feel may differ.
+
+## Open questions
+- Enable Montserrat 16 px (ladder 12/14/16/18)? Needs a flash/size check on Toon 1.
+- Popup frame: same header as pages, or a lighter one?
+- Are the 2 blank screens in the sim (`layout`, `dim_layout`) a sim issue only?
+
+## Font variants tested on Toon 1 (simulator, 7 Dec 2026)
+| | Caption (design 11-12) | Body (13-15) | Label (16-20) | Title (21-24) |
+|---|---|---|---|---|
+| A today | 12 | 12 | 12 / 14 | 18 |
+| B | 12 | 14 | 14 | 18 |
+| D (16 px step) | 12 | 14 | 16 | 18 |
+
+- Binary: enabling Montserrat 16 adds 16,384 bytes to `toonui-toon1` (3,021,180 to 3,037,564 bytes, +0.54%), abi-check passes.
+  Unused font data costs no CPU. Speed was not measured on a real Toon.
+- Checker (`SIM_CHECK=1`, 38 screens, default mock data): A 13 findings, B 23, D 23. D adds nothing on top of B;
+  the extra B/D findings are the settings tile captions and the wifi help text (see "Findings for B").
+- B and D differ on 28 of 38 screens (buttons, tabs, row titles and group headers become 16 px). By eye on
+  stats and devices: D gives a clear body / label step that B lacks; nothing overlaps.
+- Not yet checked for D: English strings, light mode, real data (long names), popups.
+
+## Font step D: result (7 Dec 2026)
+Commit `fbc8909` on `font-step-d`, merged as `4bd30fa` on `main` (one squashed commit, 9 files, +39/-16).
+Includes the fixes the larger text needed (settings captions stay 12 px on Toon 1, wifi list
+below the help text, "Geavanceerd" buttons grow with their text, devices cover buttons 58 px,
+forecast tabs 12 px on Toon 1, temperature log date markers lower, English caption shortened).
+
+Checked on the committed tree (clean export, simulator unless noted):
+| Check | Result |
+|---|---|
+| Toon 1 ARM build + abi-check | OK, nothing newer than GLIBC_2.21; 3,037,564 bytes (+16,384, +0.54%) |
+| Settings keys (loaded = saved) | OK, 221 keys |
+| ASan soak, 30 rounds | OK, stable (screens=5, timers=12) |
+| Idle redraw budget, Toon 2 | home 0.00, dim 0.22, dimgrid 0.15, thermostat 0.00 (budget 0.05 / 0.50) |
+| Idle redraw budget, Toon 1 | home 0.00, dim 0.24, dimgrid 0.18, thermostat 0.00 |
+| Unit tests | homey parser, solar 25/25, schedule 39/39 |
+| Toon 2 vs main, 38 screens | fonts unchanged; 3 screens differ in geometry only: devices (cover buttons 6 px wider), thermostat ("Geavanceerd" button a few px wider), templogger (date markers lower) |
+| Layout checker, Toon 1, NL/EN, dark/light | 2 findings left (dim, dim_grid: text box of "20.0" overlaps "Thuis: 19.5" by 4 px, digits do not touch; same as main) |
+
+Not checked: a real Toon 1 or Toon 2; the Toon 2 ARM build (needs the Linaro toolchain; CI does it);
+long real data (names), popups, light mode contrast.
+
+Known leftovers (not from this change): doubled help text (wifi, domoticz, zwave), vent_remote slider
+knob cut at the left edge, English date on the thermostat in a Dutch UI, schedule bottom buttons
+(only cut because the list scrolls).
+
+Option not chosen: reword the Settings captions at 14 px (shorter NL/EN text, 0 findings).
+Sheets: `/Users/heinjan/.kiro/crew/workspace/toon1/sheets-font-d/` (28 screens), `sheets-font-d-fixes/`,
+`sheets-settings-captions/`.
+
+## Next
+1. Font step PR is merged; its two lines are gone from `scripts/ui_check_allow.txt`.
+2. Put the checker (`ui_check.c`, `SIM_CHECK`, `SIM_LANG`, `SIM_LIGHT`, `ui_check_matrix.sh`) and these docs on their own branch.
+3. Phase 0 rest: screen registry, soak over all screens, `sim_sheets.py` into `scripts/`,
+   and the CI step for `ui_check_matrix.sh` (the allow-list is done, so CI can start green).
+4. Phase 1 and 2: tokens and the page frame.
