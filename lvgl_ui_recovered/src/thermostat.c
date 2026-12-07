@@ -1,25 +1,41 @@
 /*
- * thermostat.c: picks the implementation of thermostat.h. Today always
- * Eneco's happ_thermstat (boxtalk.c); on ReToon its toon-boilerd
- * (retoon_bridge.c), once that is back.
+ * thermostat.c: picks the implementation of thermostat.h.
+ *   - Eneco's happ_thermstat through boxtalk.c's boxtalk_* (stock software);
+ *   - on ReToon (platform_is_retoon) its toon-boilerd over MQTT
+ *     (retoon_bridge.c). What toon-boilerd does not offer over MQTT returns
+ *     -1: preset temperatures, temperature offset, preheating (it does that
+ *     by itself) and the CH settings.
  */
 #include "thermostat.h"
 #include "boxtalk.h"
+#include "platform.h"
+#include "retoon_bridge.h"
 
-int thermostat_set_setpoint(float temp)          { return boxtalk_set_setpoint(temp); }
-int thermostat_setpoint_increase(void)           { return boxtalk_setpoint_increase(); }
-int thermostat_setpoint_decrease(void)           { return boxtalk_setpoint_decrease(); }
-int thermostat_setpoint_user(float temp)         { return boxtalk_setpoint_user(temp); }
-int thermostat_set_program(int preset)           { return boxtalk_set_program(preset); }
-int thermostat_set_manual(void)                  { return boxtalk_set_manual(); }
-int thermostat_set_manual_preset(int preset)     { return boxtalk_set_manual_preset(preset); }
-int thermostat_resume_schedule(void)             { return boxtalk_resume_schedule(); }
-int thermostat_hold_preset(int preset)           { return boxtalk_hold_preset(preset); }
-int thermostat_set_state_value(int preset, int centi) { return boxtalk_set_state_value(preset, centi); }
-int thermostat_set_boiler_type(int type)         { return boxtalk_set_boiler_type(type); }
-int thermostat_set_preheating(int enable)        { return boxtalk_set_preheating(enable); }
-int thermostat_set_temp_offset(float deg)        { return boxtalk_set_temp_offset(deg); }
-int thermostat_get_ch_settings(void)             { return boxtalk_get_ch_settings(); }
+#define RT platform_is_retoon()
+
+int thermostat_set_setpoint(float temp)      { return RT ? retoon_set_setpoint(temp) : boxtalk_set_setpoint(temp); }
+int thermostat_setpoint_increase(void) {
+    return RT ? retoon_set_setpoint(toon_state.setpoint + 0.5f) : boxtalk_setpoint_increase();
+}
+int thermostat_setpoint_decrease(void) {
+    return RT ? retoon_set_setpoint(toon_state.setpoint - 0.5f) : boxtalk_setpoint_decrease();
+}
+int thermostat_setpoint_user(float temp)     { return RT ? retoon_set_setpoint(temp) : boxtalk_setpoint_user(temp); }
+int thermostat_set_program(int preset)       { return RT ? retoon_set_program(preset) : boxtalk_set_program(preset); }
+int thermostat_set_manual(void)              { return RT ? retoon_set_manual() : boxtalk_set_manual(); }
+int thermostat_set_manual_preset(int preset) { return RT ? retoon_set_manual_preset(preset) : boxtalk_set_manual_preset(preset); }
+int thermostat_resume_schedule(void)         { return RT ? retoon_resume_schedule() : boxtalk_resume_schedule(); }
+/* ReToon: "preset <name> lock" is the second tap on a preset */
+int thermostat_hold_preset(int preset)       { return RT ? retoon_set_program(preset) : boxtalk_hold_preset(preset); }
+int thermostat_set_state_value(int preset, int centi) {
+    if (RT) { (void)preset; (void)centi; return -1; }   /* in ReToon's thermostat.json */
+    return boxtalk_set_state_value(preset, centi);
+}
+int thermostat_set_boiler_type(int type)     { return RT ? retoon_set_boiler_type(type) : boxtalk_set_boiler_type(type); }
+int thermostat_set_preheating(int enable)    { if (RT) { (void)enable; return -1; } return boxtalk_set_preheating(enable); }
+int thermostat_set_temp_offset(float deg)    { if (RT) { (void)deg; return -1; } return boxtalk_set_temp_offset(deg); }
+int thermostat_get_ch_settings(void)         { return RT ? 0 : boxtalk_get_ch_settings(); }
 int thermostat_set_ch_settings(int type, int max_temp, int max_rate) {
+    if (RT) { (void)type; (void)max_temp; (void)max_rate; return -1; }
     return boxtalk_set_ch_settings(type, max_temp, max_rate);
 }

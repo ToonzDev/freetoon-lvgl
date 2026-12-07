@@ -7,6 +7,7 @@
  *      INCLUDES
  *********************/
 #include "fbdev.h"
+#include "platform.h"
 #if USE_FBDEV || USE_BSD_FBDEV
 
 #include <stdlib.h>
@@ -209,7 +210,7 @@ void fbdev_init(void)
 
     /* Clear the entire framebuffer to black so previous bootsplash or
      * unwritten lines don't linger in memory. */
-    if(fbp && screensize > 0) {
+    if(fbp && screensize > 0 && !platform_is_retoon()) {   /* ReToon: its start-up picture stays up; main.c ends it */
         memset(fbp, 0, screensize);
     }
 

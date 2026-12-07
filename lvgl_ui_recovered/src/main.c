@@ -4,6 +4,7 @@
  */
 #include "logstamp.h"
 #include "platform.h"
+#include "retoon_bridge.h"
 #include "lvgl/lvgl.h"
 #include "fbdev.h"   /* vendored copy: cutout + page-flip extras (not the submodule's) */
 #include "lv_drivers/indev/evdev.h"
@@ -213,6 +214,8 @@ int main(int argc, char** argv) {
      * tile_slots_subscribe_all() has something to subscribe to. */
     tile_slots_init();
 
+    platform_retoon_startup();      /* ReToon: client mode off for this run (platform.h) */
+
     /* BoxTalk client: maintains local HCB connection for WiFi (hcb_netcon) and system daemons */
     if (boxtalk_start() != 0)
         fprintf(stderr, "[main] boxtalk_start failed\n");
@@ -241,8 +244,11 @@ int main(int argc, char** argv) {
         extern int hist_shadow_start(void);  /* own history store next to hcb_rrd (#121 B2) */
         if (hist_shadow_start() != 0)
             fprintf(stderr, "[main] hist_shadow_start failed\n");
-        if (otgw_start() != 0)
+        if (!platform_is_retoon() && otgw_start() != 0)   /* ReToon: toon-boilerd owns the boiler */
             fprintf(stderr, "[main] otgw_start failed\n");
+    }
+    if (platform_is_retoon()) {     /* the thermostat from ReToon over MQTT */
+        if (retoon_bridge_start() != 0) fprintf(stderr, "[main] retoon_bridge_start failed\n");
     }
     /* Network, cloud & local smart home integrations — started only when configured and enabled */
     if (settings.enable_vent && settings.vent_host[0]) {
@@ -343,6 +349,11 @@ int main(int argc, char** argv) {
     /* Schakelschema: switch plugs / lights at set times (LVGL timer, master only). */
     extern void sched_init(void);
     sched_init();
+
+    /* ReToon: its start-up picture has been up while the screens were built;
+     * end it now and draw the whole screen over it (platform.h). */
+    platform_end_retoon_splash();
+    lv_obj_invalidate(lv_scr_act());
 
     fprintf(stderr, "[main] entering LVGL loop\n");
     uint32_t last_idle_check = 0;

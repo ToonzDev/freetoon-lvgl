@@ -14,6 +14,8 @@
 #include "inbox.h"
 #include "msgstore.h"
 #include "sensors.h"
+#include "platform.h"
+#include "retoon_bridge.h"
 #include "schedule.h"
 #include "settings.h"
 #include "tile_slots.h"
@@ -1134,6 +1136,7 @@ int boxtalk_set_object_config(const char * config_xml) {
  * descriptor name string is "Thermostat") — NOT "ThermostatInfo" (queries)
  * and NOT "specific1" (that route returns "Not implemented"). */
 int boxtalk_get_boiler_type(void) {
+    if (platform_is_retoon()) return 0;          /* ReToon publishes it with the boiler state */
     if (!s_therm_settings_uuid[0]) bt_seed_thermostat_settings_uuid();
     const char * dest = s_therm_settings_uuid[0] ? s_therm_settings_uuid : (g_therm_pub[0] ? g_therm_pub : THERMD_UUID);
     char buf[512];
@@ -1239,6 +1242,7 @@ void boxtalk_preheat_eta(char * buf, int len) {
  * happ_thermstat, GetTempOffset -> <offset>-1.0</offset><measuredTemp>2265
  * </measuredTemp>, AdjustTempOffset(<offset>) sets the absolute offset. */
 int boxtalk_get_temp_offset(void) {
+    if (platform_is_retoon()) return 0;          /* ReToon publishes it in retoon/climate */
     char buf[512];
     snprintf(buf, sizeof(buf),
         "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
@@ -1568,6 +1572,7 @@ static void send_initial_handshake(void) {
 }
 
 void boxtalk_request_setpoint_refresh(void) {
+    if (platform_is_retoon()) return;            /* ReToon pushes its state */
     send_query("b822de89-ecbd-4f6f-9fd2-5cac18fc06c4", "ThermostatInfo", "CurrentSetpoint");
 }
 
@@ -1578,6 +1583,7 @@ void boxtalk_request_setpoint_refresh(void) {
    periodic poll loop + wake-screen handler call this to force a fresh
    value into toon_state.indoor_temp. */
 void boxtalk_request_indoor_refresh(void) {
+    if (platform_is_retoon()) return;
     if (g_therm_pub[0])
         send_query(g_therm_pub, "ThermostatInfo", "CurrentTemperature");
     send_query(THERMD_UUID, "ThermostatInfo", "CurrentTemperature");
@@ -1585,6 +1591,7 @@ void boxtalk_request_indoor_refresh(void) {
 }
 
 void boxtalk_request_boiler_refresh(void) {
+    if (platform_is_retoon()) return;
     /* The boilerDev/BoilerInfo path rejects CurrentBoiler* names. The boiler
        flow/return temps are exposed on happ_thermstat's ThermostatInfo
        service under the plural names seen in the binary. */
@@ -1923,6 +1930,7 @@ int boxtalk_set_setpoint(float temp) {
  * schedule daemon snaps to when it transitions. Returns centi-°C
  * (1850 = 18.50 °C) or -1 on error / unknown response. */
 int boxtalk_get_state_value(int state) {
+    if (platform_is_retoon()) return retoon_preset_centi(state);  /* from ReToon's thermostat.json */
     if (state < 0 || state > 3) return -1;
 #ifdef SIM
     return sim_preset_temps[state];
@@ -2284,7 +2292,7 @@ static void* bxt_thread(void* arg) {
     (void)arg;
     while (1) {
         if (connect_loop() != 0) { sleep(2); continue; }
-        if (!settings.client_mode) toon_state.connected = 1;
+        if (!settings.client_mode && !platform_is_retoon()) toon_state.connected = 1;   /* ReToon: the bridge */
         rxlen = 0;
         send_initial_handshake();
 
@@ -2319,7 +2327,7 @@ static void* bxt_thread(void* arg) {
             }
         }
         close(sock_fd); sock_fd = -1;
-        if (!settings.client_mode) toon_state.connected = 0;
+        if (!settings.client_mode && !platform_is_retoon()) toon_state.connected = 0;
         sleep(1);
     }
     return NULL;
@@ -2330,7 +2338,7 @@ int boxtalk_start(void) {
     pthread_t th;
     if (pthread_create(&th, NULL, bxt_thread, NULL) != 0) return -1;
     pthread_detach(th);
-    if (!settings.client_mode) {
+    if (!settings.client_mode && !platform_is_retoon()) {    /* ReToon: no happ_thermstat to poll */
         pthread_t poll;
         if (pthread_create(&poll, NULL, http_poll_thread, NULL) == 0)
             pthread_detach(poll);

@@ -6,17 +6,20 @@
  *   SetWirelessNetworkInformation  -> connect (SSID + EncryptionKey)
  *   ResetWirelessNetwork           -> disconnect
  * boxtalk.c puts the answer in netcon_response_buf; wifi_poll() parses it.
- * hcb_netcon has no WPS.
+ * hcb_netcon has no WPS. On ReToon (platform_is_retoon) the requests go
+ * to its toon-wifi (retoon_wifi.c), which answers in the same XML.
  */
 #include "wifi.h"
 #include "boxtalk.h"
+#include "platform.h"
+#include "retoon_bridge.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-int wifi_request_status(void) { return boxtalk_wifi_get_status(); }
-int wifi_request_scan(void)   { return boxtalk_wifi_scan(); }
+int wifi_request_status(void) { return platform_is_retoon() ? retoon_wifi_get_status() : boxtalk_wifi_get_status(); }
+int wifi_request_scan(void)   { return platform_is_retoon() ? retoon_wifi_scan() : boxtalk_wifi_scan(); }
 /* text into XML: & < > " ' escaped; 0 when it does not fit */
 static int xml_esc(char * out, size_t n, const char * s) {
     size_t o = 0;
@@ -44,6 +47,7 @@ static int xml_esc(char * out, size_t n, const char * s) {
  * <SSID> / <EncryptionKey>, so connecting never worked. */
 int wifi_connect(const wifi_ap_t * ap, const char * key) {
     if (!ap || !ap->ssid[0]) return -1;
+    if (platform_is_retoon()) return retoon_wifi_connect(ap->ssid, key ? key : "");   /* ReToon: toon-wifi */
     const char * auth = ap->auth[0] ? ap->auth : (ap->secured ? "WPA2-PSK" : "OPEN");
     const char * enc  = ap->enc[0] ? ap->enc : "autodetect";
     int open = !strcmp(auth, "OPEN");
@@ -63,7 +67,7 @@ int wifi_connect(const wifi_ap_t * ap, const char * key) {
             ap->ssid, auth, enc, ap->bssid[0] ? ap->bssid : "any", open ? "open" : "with password");
     return boxtalk_wifi_set(args);
 }
-int wifi_disconnect(void)     { return boxtalk_wifi_disconnect(); }
+int wifi_disconnect(void)     { return platform_is_retoon() ? -1 /* toon-wifi has no disconnect */ : boxtalk_wifi_disconnect(); }
 
 /* <key>value</key> between src and end */
 static int xml_elem(const char * src, const char * end, const char * key, char * out, size_t outsz) {
