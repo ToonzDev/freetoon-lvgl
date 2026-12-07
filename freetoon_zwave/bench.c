@@ -222,6 +222,31 @@ int zw_run_bench(void) {
     CHECK(ctrl.nodes[6].nrd == 2 && fabs(ctrl.nodes[6].energy_kwh - 1234.567) < 1e-9);
     printf("[bench] Multi Channel + meter store OK\n");
 
+    /* CRC-16 encapsulation, as the meter adapter sends it (frames captured
+     * from hdrv_zwave on .24, 2026-12-07) */
+    const uint8_t cap1[] = { 0x56, 0x01, 0x60, 0x0D, 0x00, 0x01, 0x3D, 0x05 };
+    const uint8_t cap2[] = { 0x56, 0x01, 0x72, 0x07, 0x00, 0x0C, '6','5','0','0','1','1','0','2','0','4','0','1' };
+    CHECK(zw_crc16(cap1, sizeof cap1) == 0x78C9 && zw_crc16(cap2, sizeof cap2) == 0xDC96);
+    /* CRC16[ MultiChannel ep3 [ Meter Report electric import 1234.567 kWh ] ] */
+    uint8_t w[32] = { 0x00, 6, 0, 0x56, 0x01, CC_MULTI_CHANNEL, 0x0D, 0x03, 0x00,
+                      CC_METER, 0x02, 0x21, 0x64, 0x00, 0x12, 0xD6, 0x87 };
+    size_t wl = 17;
+    uint16_t c = zw_crc16(&w[3], wl - 3);
+    w[wl++] = (uint8_t)(c >> 8);
+    w[wl++] = (uint8_t)c;
+    w[2] = (uint8_t)(wl - 3);
+    int before = n_readings;
+    zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, w, wl, &ctrl);
+    CHECK(n_readings == before + 1);
+    int found = 0;
+    for (int i = 0; i < ctrl.nodes[6].nrd; i++)
+        if (ctrl.nodes[6].rd[i].ep == 3 && fabs(ctrl.nodes[6].rd[i].value - 1234.567) < 1e-9) found = 1;
+    CHECK(found);
+    w[wl - 1] ^= 0xFF;   /* a corrupted CRC is dropped */
+    zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, w, wl, &ctrl);
+    CHECK(n_readings == before + 1);
+    printf("[bench] CRC-16 encapsulation OK\n");
+
     /* switching: state only after a delivered transmit status */
     CHECK(zw_send_basic_set(&ser, &ctrl, 3, 1) == 0 && ctrl.nodes[3].state == 1);
     ctrl.nodes[9].present = 1;

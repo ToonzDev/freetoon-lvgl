@@ -16,7 +16,9 @@
 #define CC_SWITCH_MULTILEVEL 0x26
 #define CC_SENSOR_MULTILEVEL 0x31
 #define CC_METER             0x32
+#define CC_CRC16_ENCAP       0x56
 #define CC_MULTI_CHANNEL     0x60
+#define CC_METER_TBL_MONITOR 0x3D
 #define CC_MANUFACTURER_SPEC 0x72
 #define CC_BATTERY           0x80
 #define CC_WAKE_UP           0x84
@@ -121,6 +123,9 @@ void zw_proto_on_req(uint8_t func_id, const uint8_t *payload, size_t len, void *
 /* Decode a Meter Report (the command after CC and command byte) into rd;
  * 0 on success. Exposed for the self-test. */
 int zw_parse_meter_report(const uint8_t *p, size_t len, zw_reading_t *rd);
+/* CRC-16 of the CRC-16 Encapsulation CC (CCITT, start 0x1D0F, over the
+ * command from the 0x56 byte up to the CRC). */
+uint16_t zw_crc16(const uint8_t *p, size_t len);
 /* Human-readable unit of a reading ("kWh", "W", "m3", ...). */
 const char *zw_reading_unit(const zw_reading_t *rd);
 

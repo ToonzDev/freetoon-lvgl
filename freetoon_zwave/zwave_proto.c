@@ -290,11 +290,29 @@ static void store_reading(zw_controller_t *ctrl, zw_node_t *nd, const zw_reading
     if (ctrl->on_reading) ctrl->on_reading(nd, &nd->rd[slot], ctrl->on_reading_user);
 }
 
+uint16_t zw_crc16(const uint8_t *p, size_t len) {
+    uint16_t c = 0x1D0F;
+    for (size_t i = 0; i < len; i++) {
+        c ^= (uint16_t)(p[i] << 8);
+        for (int b = 0; b < 8; b++) c = (c & 0x8000) ? (uint16_t)((c << 1) ^ 0x1021) : (uint16_t)(c << 1);
+    }
+    return c;
+}
+
 static void handle_command(zw_controller_t *ctrl, zw_node_t *nd, uint8_t ep,
                            const uint8_t *cmd, size_t cmd_len, int depth) {
-    if (cmd_len < 2) return;
+    if (cmd_len < 2 || depth > 3) return;
     uint8_t cc = cmd[0], op = cmd[1];
-    if (cc == CC_MULTI_CHANNEL && op == 0x0D && cmd_len >= 6 && depth == 0) {
+    if (cc == CC_CRC16_ENCAP && op == 0x01 && cmd_len >= 6) {
+        /* the meter adapter wraps everything in this (seen on .24):
+         * [0x56 0x01] command [CRC hi][CRC lo] */
+        uint16_t want = (uint16_t)(cmd[cmd_len - 2] << 8 | cmd[cmd_len - 1]);
+        if (zw_crc16(cmd, cmd_len - 2) != want) {
+            fprintf(stderr, "[zw] node %u: CRC-16 mismatch, dropped\n", nd->node_id);
+            return;
+        }
+        handle_command(ctrl, nd, ep, cmd + 2, cmd_len - 4, depth + 1);
+    } else if (cc == CC_MULTI_CHANNEL && op == 0x0D && cmd_len >= 6) {
         /* encapsulation: [src ep] [dst ep] then the command of that endpoint */
         handle_command(ctrl, nd, cmd[2] & 0x7F, cmd + 4, cmd_len - 4, depth + 1);
     } else if ((cc == CC_BASIC || cc == CC_SWITCH_BINARY) && op == 0x03 && cmd_len >= 3) {
