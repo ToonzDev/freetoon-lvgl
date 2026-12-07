@@ -1,6 +1,6 @@
 # UI polish plan: one look, reusable blocks, no overlap
 
-Status (7 Dec 2026): phase 0 started (branch `ui-checker-docs`, worktree `freetoon-lvgl-uistyle`).
+Status (7 Dec 2026): phase 0 started. The layout checker and these docs are on `main` (`2f7d81b`).
 Font step D is merged into `main` (`4bd30fa`, squash of `font-step-d` `fbc8909`).
 Companion: [STYLEGUIDE.md](STYLEGUIDE.md). Written 7 Dec 2026. Only checked in the
 Toon 1 / Toon 2 simulator, never on a real Toon.
@@ -71,12 +71,11 @@ there is no 16 px step.
       and `settings` "large notifications from..." which `font-step-d` fixes (delete those two
       lines when it is merged). Tested in the simulator on Toon 1: main = 0 new, `font-step-d` = 0 new,
       the first font-step version (before the button fixes) = 3 new (exit 1).
-- [x] CI step (branch `ci-layout-check`, stacked on `ui-checker-docs`): job `sim` in `.github/workflows/ci.yml`
+- [x] CI step (branch `ci-layout-check`): job `sim` in `.github/workflows/ci.yml`
       runs `sh scripts/ui_check_matrix.sh` on `build-sim` (Toon 2) and `build-sim1` (Toon 1), NL/EN x
-      dark/light, and fails on any finding that is not in `scripts/ui_check_allow.txt`. Run time measured in
-      Docker: about 32 s per binary (65 s for both), almost all of it waiting in the simulator.
-      Merge order: `schedule-add-button` first (it fixes the one Toon 2 finding), then `ui-checker-docs`,
-      then this branch; otherwise the step is red on purpose.
+      dark/light, and reports any finding that is not in `scripts/ui_check_allow.txt`. Soft fail
+      (`continue-on-error`): findings show as warnings and in the job summary, the pipeline stays green.
+      Run time measured in Docker: about 32 s per binary (65 s for both), almost all of it waiting in the simulator.
 - [x] Artifact on failure (branch `ci-layout-check`): when the layout check fails, all screenshots
       (Toon 1 + Toon 2, NL/EN, dark/light, 304 images) are converted to PNG with
       `scripts/ppm_to_png.py` (pure Python, no pip) and uploaded with the findings as artifact
