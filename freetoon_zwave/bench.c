@@ -249,6 +249,13 @@ int zw_run_bench(void) {
     CHECK(ctrl.home_id[0] == 0xDE && ctrl.node_id == 1);
     CHECK(ctrl.nodes[3].present && ctrl.nodes[6].present && !ctrl.nodes[1].present);
     CHECK(ctrl.nodes[6].generic_type == 0x31);
+    CHECK(!strcmp(ctrl.nodes[3].uuid, "zw-deadbeef-003"));
+    /* a report during start-up, before the HomeID was read, left a
+     * "zw-00000000-..." uuid (seen on .16); the next contact repairs it */
+    snprintf(ctrl.nodes[3].uuid, sizeof ctrl.nodes[3].uuid, "zw-00000000-003");
+    const uint8_t sw_rep[] = { 0x00, 3, 3, CC_SWITCH_BINARY, 0x03, 0xFF };
+    zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, sw_rep, sizeof sw_rep, &ctrl);
+    CHECK(!strcmp(ctrl.nodes[3].uuid, "zw-deadbeef-003") && ctrl.nodes[3].state == 1);
 
     /* Multi Channel encapsulated meter report from node 6, endpoint 2 */
     const uint8_t mc_rep[] = { 0x00, 6, 10, CC_MULTI_CHANNEL, 0x0D, 0x02, 0x00,

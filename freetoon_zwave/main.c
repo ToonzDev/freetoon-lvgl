@@ -10,6 +10,8 @@
  *              setup hdrv_zwave does (node information, SUC role); with
  *              --meter-adapter N also the Eneco meter adapter's setup
  *              (configuration parameter 5 = 1, a first data request).
+ *   --no-setup with --driver: skip the controller setup (a test that only
+ *              switches, without writing the node information / SUC).
  *   --api [p]  FreeToon's HTTP API on 127.0.0.1:p (default 10082, see
  *              zwave_api.c); read-only unless --driver.
  *   --bxt      also the BoxTalk front (zwave_bxt.c: switch, rename,
@@ -80,7 +82,7 @@ static void print_nodes(const zw_controller_t *ctrl, const char *dev) {
 int main(int argc, char **argv) {
     const char *dev = NULL;
     const char *store_path = ZWAVE_DEFAULT_STORE;
-    int use_bxt = 0, list_only = 0, force = 0, driver = 0, api_port = 0, meter_node = 0;
+    int use_bxt = 0, list_only = 0, force = 0, driver = 0, api_port = 0, meter_node = 0, no_setup = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--bench") == 0) {
 #ifdef ZW_BENCH
@@ -96,6 +98,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--list") == 0)  list_only = 1;
         else if (strcmp(argv[i], "--force") == 0) force = 1;
         else if (strcmp(argv[i], "--driver") == 0) driver = 1;
+        else if (strcmp(argv[i], "--no-setup") == 0) no_setup = 1;
         else if (strcmp(argv[i], "--api") == 0) {
             api_port = ZW_API_PORT;
             if (i + 1 < argc && argv[i + 1][0] != '-') api_port = atoi(argv[++i]);
@@ -137,7 +140,9 @@ int main(int argc, char **argv) {
     print_nodes(&ctrl, dev);
     if (list_only) { zw_serial_close(&ser); return 0; }
 
-    if (driver) {
+    if (driver && no_setup) {
+        printf("freetoon_zwave: driver mode without the controller setup (--no-setup)\n");
+    } else if (driver) {
 #ifdef TOON1
         zw_controller_setup(&ser, &ctrl, ZW_NIF_TOON1, ZW_NIF_TOON1_LEN);
 #else

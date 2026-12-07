@@ -22,7 +22,10 @@ static uint8_t next_cb_id(zw_controller_t *ctrl) {
 static void ensure_node_defaults(zw_controller_t *ctrl, uint8_t nid) {
     zw_node_t *n = &ctrl->nodes[nid];
     n->node_id = nid;
-    if (!n->uuid[0])
+    /* a report can come in while the driver starts, before the HomeID is
+     * read (seen on .16): such a "zw-00000000-..." is made again once known */
+    int have_home = ctrl->home_id[0] | ctrl->home_id[1] | ctrl->home_id[2] | ctrl->home_id[3];
+    if (!n->uuid[0] || (have_home && !strncmp(n->uuid, "zw-00000000-", 12)))
         snprintf(n->uuid, sizeof(n->uuid), "zw-%02x%02x%02x%02x-%03u",
                  ctrl->home_id[0], ctrl->home_id[1], ctrl->home_id[2], ctrl->home_id[3], nid);
     if (!n->name[0]) snprintf(n->name, sizeof(n->name), "Z-Wave Node %u", nid);
