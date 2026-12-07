@@ -51,6 +51,30 @@ On a test Toon, with hdrv_zwave stopped and kept from respawning:
 
     freetoon_zwave-toon1 --list          # controller and nodes, then exit
     freetoon_zwave-toon1                 # probe: log reports until SIGTERM
+    freetoon_zwave-toon1 --api           # probe + FreeToon's API (read-only)
+    freetoon_zwave-toon1 --driver --api  # the driver: hdrv_zwave's start-up, API read + write
+    ... --driver --meter-adapter 6       # also the meter adapter's setup (node 6)
+
+Keeping hdrv_zwave off on a test Toon, RAM only (inittab then restarts a
+`sleep` instead of it; remove the file and stop that sleep to go back):
+
+    echo '[ "$XTRAARG" = hdrv_zwave ] && exec sleep 900' > /tmp/etc-default-HCBv2
+    killall hdrv_zwave            # Toon 1: kill $(pidof hdrv_zwave)
+
+FreeToon uses this driver instead of hdrv_zwave when
+`/mnt/data/freetoon_zwave_use` exists at its start (`zwave.c`,
+`zwave_own.c`); remove the file and restart the UI to go back.
+
+## API (127.0.0.1:10082, loopback only)
+
+| Request | Answer |
+|---|---|
+| `GET /nodes` | `{"nodes":[{node, uuid, name, generic, specific, listening, state, power_w, has_meter}]}` |
+| `GET /meters` | `{"readings":[{node, ep, type, rate, unit, value, age_s}]}` |
+| `GET /mgmt` | `{"mode", "result", "node"}` of include / exclude |
+| `GET /switch?node=N&on=0\|1` | `{"ok":1}`; driver mode only (403 in the probe) |
+| `GET /rename?node=N&name=X` | idem (URL-encoded name) |
+| `GET /heal`, `/include?start=1\|0`, `/exclude?start=1\|0` | idem |
 
 ## Files
 
@@ -60,4 +84,5 @@ On a test Toon, with hdrv_zwave stopped and kept from respawning:
 | `zwave_proto.c` | controller and node info, Basic Set with transmit status, include / exclude, heal, report decoding |
 | `zwave_bxt.c` | the experimental BoxTalk front (`--bxt`) |
 | `zwave_store.c` | node names (`/mnt/data/freetoon_zwave.cfg`) |
+| `zwave_api.c` | FreeToon's local HTTP API |
 | `bench.c` | self-test with a mock chip (host only) |

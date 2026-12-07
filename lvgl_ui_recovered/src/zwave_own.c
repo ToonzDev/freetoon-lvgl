@@ -1,0 +1,137 @@
+/*
+ * zwave_own.c: zwave.h on FreeToon's own Z-Wave driver (freetoon_zwave/,
+ * started with --api, and --driver for the actions), over its local HTTP
+ * API on 127.0.0.1:10082 (freetoon_zwave/zwave_api.c):
+ *   /nodes  -> the list and the status ({node, uuid, name, generic, ...})
+ *   /switch?node=N&on=0|1, /rename?node=N&name=..., /heal
+ * The driver knows device classes, not hdrv_zwave's type names and command
+ * class lists, so a node's type is named after its class (SWITCH_BINARY,
+ * METER, ...) and a switch gets command class "25": FreeToon's switch
+ * recognition (zwave_is_switch_device) then works as with hdrv_zwave.
+ */
+#include "zwave_impl.h"
+#include "http.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define OWN_API "http://127.0.0.1:10082"
+
+static int g_want_list;
+
+static const char * class_name(int generic) {
+    switch (generic) {
+        case 0x10: return "SWITCH_BINARY";
+        case 0x11: return "SWITCH_MULTILEVEL";
+        case 0x21: return "SENSOR_MULTILEVEL";
+        case 0x31: return "METER";
+        case 0x02: return "STATIC_CONTROLLER";
+        default:   return "";
+    }
+}
+
+/* "key": number|null|"string" within [p, end); 1 if found */
+static int jfield(const char * p, const char * end, const char * key, char * out, size_t n) {
+    char k[40];
+    snprintf(k, sizeof k, "\"%s\":", key);
+    if (n) out[0] = 0;
+    const char * v = strstr(p, k);
+    if (!v || v >= end) return 0;
+    v += strlen(k);
+    size_t o = 0;
+    if (*v == '"') {                          /* a JSON string: undo \" and \\ */
+        for (v++; v < end && *v && *v != '"' && o + 1 < n; v++) {
+            if (*v == '\\' && v[1]) v++;
+            out[o++] = *v;
+        }
+    } else {
+        while (v < end && *v && *v != ',' && *v != '}' && o + 1 < n) out[o++] = *v++;
+    }
+    out[o] = 0;
+    return 1;
+}
+
+int zwave_own_parse_nodes(const char * json, zwave_node_t * out, int max) {
+    int n = 0;
+    const char * p = json ? strstr(json, "\"nodes\":[") : NULL;
+    if (!p) return -1;
+    while (n < max && (p = strchr(p, '{')) != NULL) {
+        const char * end = strchr(p, '}');
+        if (!end) break;
+        zwave_node_t * d = &out[n];
+        memset(d, 0, sizeof *d);
+        d->state = -1;
+        d->power_w = NAN;
+        char v[80];
+        if (jfield(p, end, "node", v, sizeof v)) d->node_id = atoi(v);
+        jfield(p, end, "uuid", d->uuid, sizeof d->uuid);
+        jfield(p, end, "name", d->name, sizeof d->name);
+        int generic = jfield(p, end, "generic", v, sizeof v) ? atoi(v) : 0;
+        snprintf(d->type, sizeof d->type, "%s", class_name(generic));
+        if (generic == 0x10 || generic == 0x11) snprintf(d->cc, sizeof d->cc, "25");
+        if (jfield(p, end, "state", v, sizeof v)) d->state = atoi(v) < 0 ? -1 : atoi(v) ? 1 : 0;
+        if (jfield(p, end, "power_w", v, sizeof v) && strcmp(v, "null") != 0) d->power_w = (float)atof(v);
+        if (jfield(p, end, "has_meter", v, sizeof v)) d->has_meter = atoi(v);
+        if (d->uuid[0] && d->node_id > 0) n++;
+        p = end + 1;
+    }
+    return n;
+}
+
+static int get(const char * path, char * out, size_t n) {
+    char url[256];
+    snprintf(url, sizeof url, OWN_API "%s", path);
+    return http_fetch_to(url, out, n, 3);
+}
+
+int zwave_own_read_status(zwave_node_t * out, int max) {
+    static char body[32768];
+    if (get("/nodes", body, sizeof body) != 0) return -1;
+    return zwave_own_parse_nodes(body, out, max);
+}
+
+int zwave_own_request_list(void) { g_want_list = 1; return 0; }
+
+int zwave_own_poll_list(zwave_node_t * out, int max, int * n) {
+    if (n) *n = 0;
+    if (!g_want_list) return 0;
+    g_want_list = 0;
+    int k = zwave_own_read_status(out, max);
+    if (k < 0) return 0;
+    if (n) *n = k;
+    return 1;
+}
+
+static int ok_answer(const char * path) {
+    char body[256];
+    return get(path, body, sizeof body) == 0 && strstr(body, "\"ok\":1") ? 0 : -1;
+}
+
+int zwave_own_switch(const char * uuid, int node_id, int on) {
+    (void)uuid;
+    char path[64];
+    snprintf(path, sizeof path, "/switch?node=%d&on=%d", node_id, on ? 1 : 0);
+    return ok_answer(path);
+}
+
+/* the driver's uuids end in the node number: "zw-<homeid>-005" */
+int zwave_own_rename(const char * uuid, const char * name) {
+    const char * dash = uuid ? strrchr(uuid, '-') : NULL;
+    int node = dash ? atoi(dash + 1) : 0;
+    if (node <= 0 || !name) return -1;
+    char path[256], enc[200];
+    size_t o = 0;
+    for (const unsigned char * s = (const unsigned char *)name; *s && o + 4 < sizeof enc; s++) {
+        if ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') ||
+            *s == '-' || *s == '_' || *s == '.')
+            enc[o++] = (char)*s;
+        else
+            o += (size_t)snprintf(enc + o, sizeof enc - o, "%%%02X", *s);
+    }
+    enc[o] = 0;
+    snprintf(path, sizeof path, "/rename?node=%d&name=%s", node, enc);
+    return ok_answer(path);
+}
+
+int zwave_own_heal(void) { return ok_answer("/heal"); }

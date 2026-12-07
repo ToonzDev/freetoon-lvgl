@@ -4,7 +4,7 @@
  *   status       HTTP hdrv_zwave?action=getDevices.json (this Toon's own)
  *   actions      boxtalk_zwave_basic_set / _set_name / _heal (boxtalk.c)
  */
-#include "zwave.h"
+#include "zwave_impl.h"
 #include "boxtalk.h"
 #include "stats.h"
 #include <ctype.h>
@@ -15,12 +15,12 @@
 #include <string.h>
 #include <unistd.h>
 
-int zwave_request_list(void) { return boxtalk_zwave_get_devices(); }
-int zwave_switch(const char * uuid, int node_id, int on) { return boxtalk_zwave_basic_set(uuid, node_id, on ? 1 : 0); }
-int zwave_rename(const char * uuid, const char * name) { return boxtalk_zwave_set_name(uuid, name); }
-int zwave_heal(void) { return boxtalk_zwave_heal(); }
+int zwave_eneco_request_list(void) { return boxtalk_zwave_get_devices(); }
+int zwave_eneco_switch(const char * uuid, int node_id, int on) { return boxtalk_zwave_basic_set(uuid, node_id, on ? 1 : 0); }
+int zwave_eneco_rename(const char * uuid, const char * name) { return boxtalk_zwave_set_name(uuid, name); }
+int zwave_eneco_heal(void) { return boxtalk_zwave_heal(); }
 
-int zwave_remove_device(const char * uuid) {
+int zwave_eneco_remove_device(const char * uuid) {
     if (!uuid || !*uuid) return -1;
     for (const char * s = uuid; *s; s++)          /* goes into XML as is */
         if (!(isalnum((unsigned char)*s) || *s == '-' || *s == ':' || *s == '_' || *s == '.')) return -1;
@@ -100,7 +100,7 @@ static int parse_list_xml(const char * buf, zwave_node_t * out, int max) {
     return n;
 }
 
-int zwave_poll_list(zwave_node_t * out, int max, int * n) {
+int zwave_eneco_poll_list(zwave_node_t * out, int max, int * n) {
     if (n) *n = 0;
     if (!zwave_response_ready) return 0;
     int k = parse_list_xml(zwave_response_buf, out, max);
@@ -176,5 +176,5 @@ static int read_status(int master, zwave_node_t * out, int max) {
     pthread_mutex_unlock(&mtx);
     return n;
 }
-int zwave_read_status(zwave_node_t * out, int max)        { return read_status(0, out, max); }
-int zwave_read_status_master(zwave_node_t * out, int max) { return read_status(1, out, max); }
+int zwave_eneco_read_status(zwave_node_t * out, int max)        { return read_status(0, out, max); }
+int zwave_eneco_read_status_master(zwave_node_t * out, int max) { return read_status(1, out, max); }
