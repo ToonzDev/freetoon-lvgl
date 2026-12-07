@@ -256,7 +256,10 @@ static void rebuild_day_list(void) {
 
     /* "Add" button at the end */
     lv_obj_t * add = lv_btn_create(day_list);
-    lv_obj_set_size(add, 180, 50);
+    /* width follows the label (long English text on Toon 2), never less than the old 180 */
+    lv_obj_set_size(add, LV_SIZE_CONTENT, 50);
+    lv_obj_set_style_min_width(add, 180, 0);
+    lv_obj_set_style_pad_hor(add, 14, 0);
     lv_obj_set_pos(add, 0, row_y + 4);
     lv_obj_set_style_bg_color(add, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x3388aa), 0);
     lv_obj_set_style_radius(add, 10, 0);
@@ -269,9 +272,10 @@ static void rebuild_day_list(void) {
 
     /* "Kopieer dag": this day's switch points to other days (as qt-gui) */
     if (row_count > 0) {
+        lv_obj_update_layout(add);                       /* the add button may have grown */
         lv_obj_t * cp = lv_btn_create(day_list);
         lv_obj_set_size(cp, 180, 50);
-        lv_obj_set_pos(cp, 190, row_y + 4);
+        lv_obj_set_pos(cp, lv_obj_get_width(add) + 10, row_y + 4);
         lv_obj_set_style_bg_color(cp, lv_color_hex(THEME_BTN_BG), 0);
         lv_obj_set_style_radius(cp, 10, 0);
         lv_obj_add_event_cb(cp, on_copy_day, LV_EVENT_CLICKED, NULL);
