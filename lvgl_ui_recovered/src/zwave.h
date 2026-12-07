@@ -45,7 +45,19 @@ int zwave_rename(const char * uuid, const char * name);
 /* Heal the network (neighbour update of every node). */
 int zwave_heal(void);
 /* Remove a node from the driver's list without excluding it (a device that
- * is gone). Add / remove with the device itself are in ma_admin.c for now. */
+ * is gone). Not offered by the own driver. */
 int zwave_remove_device(const char * uuid);
+
+/* 1 when FreeToon's own driver (freetoon_zwave) is in use, 0 for hdrv_zwave. */
+int zwave_own_driver(void);
+/* Add (include = 1) or remove (include = 0) a device with the device itself:
+ * start = 1 starts, 0 stops. With hdrv_zwave this goes through ma_admin.c
+ * (its Administration service and replies); these two are the own driver's
+ * route, which ma_admin.c takes when zwave_own_driver() is 1. */
+int zwave_mgmt(int include, int start);
+/* The outcome of the last add / remove: 0 while it runs, 1 when done
+ * (status "added" / "deleted" / "failed" / "timeout", the node's uuid and
+ * type when known), -1 when the driver does not answer. */
+int zwave_mgmt_result(char * status, size_t sn, char * uuid, size_t un, char * type, size_t tn);
 
 #endif

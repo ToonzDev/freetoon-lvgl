@@ -135,3 +135,56 @@ int zwave_own_rename(const char * uuid, const char * name) {
 }
 
 int zwave_own_heal(void) { return ok_answer("/heal"); }
+
+/* ---- add / remove ---------------------------------------------------------- */
+
+static int g_mgmt_include = -1;     /* the running / last operation: 1 add, 0 remove */
+
+int zwave_own_mgmt(int include, int start) {
+    char path[48];
+    snprintf(path, sizeof path, "/%s?start=%d", include ? "include" : "exclude", start ? 1 : 0);
+    if (start) g_mgmt_include = include ? 1 : 0;
+    return ok_answer(path);
+}
+
+int zwave_own_parse_mgmt(const char * json, char * mode, size_t mn, char * result, size_t rn, int * node) {
+    if (!json || !strstr(json, "\"mode\":")) return -1;
+    const char * end = json + strlen(json);
+    char v[16];
+    jfield(json, end, "mode", mode, mn);
+    jfield(json, end, "result", result, rn);
+    *node = jfield(json, end, "node", v, sizeof v) ? atoi(v) : 0;
+    return 0;
+}
+
+int zwave_own_mgmt_result(char * status, size_t sn, char * uuid, size_t un, char * type, size_t tn) {
+    char body[256], mode[16], result[16];
+    int node = 0;
+    if (sn) status[0] = 0;
+    if (un) uuid[0] = 0;
+    if (tn) type[0] = 0;
+    if (get("/mgmt", body, sizeof body) != 0 ||
+        zwave_own_parse_mgmt(body, mode, sizeof mode, result, sizeof result, &node) != 0) return -1;
+    if (strcmp(mode, "none") != 0 || !strcmp(result, "busy")) return 0;     /* still running */
+    if (!strcmp(result, "ok"))
+        snprintf(status, sn, "%s", g_mgmt_include ? "added" : "deleted");
+    else
+        snprintf(status, sn, "%s", !strcmp(result, "timeout") ? "timeout" : "failed");
+    if (node > 0) {
+        /* the node's uuid and type from the node list; a removed node is no
+         * longer there: its uuid is the driver's scheme, zw-<homeid>-NNN */
+        static zwave_node_t st[ZWAVE_NODE_MAX];
+        int n = zwave_own_read_status(st, ZWAVE_NODE_MAX);
+        for (int i = 0; i < n; i++) {
+            if (st[i].node_id == node) {
+                snprintf(uuid, un, "%s", st[i].uuid);
+                snprintf(type, tn, "%s", st[i].type);
+            }
+        }
+        if (!uuid[0] && n > 0) {
+            const char * dash = strrchr(st[0].uuid, '-');
+            if (dash) snprintf(uuid, un, "%.*s-%03d", (int)(dash - st[0].uuid), st[0].uuid, node);
+        }
+    }
+    return 1;
+}

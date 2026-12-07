@@ -22,6 +22,10 @@ int zwave_own_read_status(zwave_node_t * out, int max);
 int zwave_own_switch(const char * uuid, int node_id, int on);
 int zwave_own_rename(const char * uuid, const char * name);
 int zwave_own_heal(void);
+int zwave_own_mgmt(int include, int start);
+int zwave_own_mgmt_result(char * status, size_t sn, char * uuid, size_t un, char * type, size_t tn);
+/* parse the driver's /mgmt answer (exposed for tests): mode, result, node */
+int zwave_own_parse_mgmt(const char * json, char * mode, size_t mn, char * result, size_t rn, int * node);
 /* parse the driver's /nodes answer (exposed for tests) */
 int zwave_own_parse_nodes(const char * json, zwave_node_t * out, int max);
 

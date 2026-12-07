@@ -45,3 +45,9 @@ int zwave_heal(void) { return own() ? zwave_own_heal() : zwave_eneco_heal(); }
 int zwave_remove_device(const char * uuid) {
     return own() ? -1 /* not offered by the own driver */ : zwave_eneco_remove_device(uuid);
 }
+int zwave_own_driver(void) { return own(); }
+/* hdrv_zwave's add / remove stay in ma_admin.c; only the own driver here */
+int zwave_mgmt(int include, int start) { return own() ? zwave_own_mgmt(include, start) : -1; }
+int zwave_mgmt_result(char * status, size_t sn, char * uuid, size_t un, char * type, size_t tn) {
+    return own() ? zwave_own_mgmt_result(status, sn, uuid, un, type, tn) : -1;
+}

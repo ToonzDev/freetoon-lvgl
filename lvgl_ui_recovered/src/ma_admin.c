@@ -363,7 +363,31 @@ int ma_has_usage(const char * type) {
     pthread_mutex_unlock(&g_mtx);
     return found;
 }
-void ma_get_admin(ma_admin_t * out)         { pthread_mutex_lock(&g_mtx); *out = g_admin; pthread_mutex_unlock(&g_mtx); }
+void ma_get_admin(ma_admin_t * out) {
+    /* the own driver has no reply message: ask it for the outcome while busy
+     * (a local request; the screens poll this about once a second) */
+    pthread_mutex_lock(&g_mtx);
+    int ask = g_admin.busy && zwave_own_driver();
+    pthread_mutex_unlock(&g_mtx);
+    if (ask) {
+        char st[24], uuid[48], typ[48];
+        if (zwave_mgmt_result(st, sizeof st, uuid, sizeof uuid, typ, sizeof typ) == 1) {
+            pthread_mutex_lock(&g_mtx);
+            if (g_admin.busy) {
+                g_admin.busy = 0;
+                snprintf(g_admin.status, sizeof g_admin.status, "%s", st);
+                snprintf(g_admin.dev_type, sizeof g_admin.dev_type, "%s", typ);
+                snprintf(g_admin.uuid, sizeof g_admin.uuid, "%s", uuid);
+                g_admin.seq++;
+            }
+            pthread_mutex_unlock(&g_mtx);
+            fprintf(stderr, "[ma] own driver result: status=%s type=%s uuid=%s\n", st, typ, uuid);
+        }
+    }
+    pthread_mutex_lock(&g_mtx);
+    *out = g_admin;
+    pthread_mutex_unlock(&g_mtx);
+}
 void ma_get_sensor_config(ma_sensconf_t * o){ pthread_mutex_lock(&g_mtx); *o = g_sens;    pthread_mutex_unlock(&g_mtx); }
 void ma_get_caps(ma_caps_t * out)           { pthread_mutex_lock(&g_mtx); *out = g_caps;  pthread_mutex_unlock(&g_mtx); }
 void ma_get_set_result(int * seq, int * ok) { pthread_mutex_lock(&g_mtx); *seq = g_set_seq; *ok = g_set_ok; pthread_mutex_unlock(&g_mtx); }
@@ -393,7 +417,9 @@ static int admin_start(int op, const char * verb, const char * inner) {
     g_admin.busy = 1;
     g_admin.ssa_declined = 0;
     g_admin.status[0] = g_admin.dev_type[0] = g_admin.uuid[0] = 0;
-    int rc = send_admin_locked(verb, inner);
+    /* FreeToon's own driver: its API instead of hdrv_zwave's Administration
+     * service; the outcome is fetched in ma_get_admin() */
+    int rc = zwave_own_driver() ? zwave_mgmt(op == MA_OP_INCLUDE, 1) : send_admin_locked(verb, inner);
     if (rc != 0) g_admin.busy = 0;
     pthread_mutex_unlock(&g_mtx);
     fprintf(stderr, "[ma] %s %s rc=%d\n", verb, inner, rc);
@@ -402,7 +428,8 @@ static int admin_start(int op, const char * verb, const char * inner) {
 
 static int admin_stop(const char * verb, const char * inner) {
     pthread_mutex_lock(&g_mtx);
-    int rc = send_admin_locked(verb, inner);  /* supersedes the running call */
+    int rc = zwave_own_driver() ? zwave_mgmt(g_admin.op == MA_OP_INCLUDE, 0)
+                                : send_admin_locked(verb, inner);  /* supersedes the running call */
     g_admin.busy = 0;
     snprintf(g_admin.status, sizeof g_admin.status, "canceled");
     g_admin.seq++;
@@ -459,6 +486,9 @@ int ma_zwave_is_plug(const char * zw_uuid) {
 
 int ma_enable_plug(const char * zw_uuid) {
     if (!safe_token(zw_uuid)) return -1;
+    /* EnableDevice gives a plug its hcb_rrd loggers through Eneco's
+     * happ_smartplug; with the own driver there is no Eneco side to tell */
+    if (zwave_own_driver()) return 0;
     char xml[768];
     snprintf(xml, sizeof xml,
         "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s:happ_smartplug\" "
