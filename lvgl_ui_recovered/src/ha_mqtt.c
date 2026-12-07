@@ -263,6 +263,7 @@ static void publish_state(int fd) {
  * report no flow/return temperature) can be fed from outside, e.g. from Home
  * Assistant with external probes:
  *   freetoon/toon/input/co2       ppm   300..5000
+ *   freetoon/toon/input/tvoc      ppb   0..60000
  *   freetoon/toon/input/humidity  %     0..100
  *   freetoon/toon/input/flow      C     0..100   (aanvoer)
  *   freetoon/toon/input/return    C     0..100   (retour)
@@ -279,9 +280,10 @@ typedef struct {
     float           applied;   /* what we last wrote into toon_state (0 = none) */
 } ext_in_t;
 
-enum { EXT_CO2, EXT_HUM, EXT_FLOW, EXT_RET, EXT_N };
+enum { EXT_CO2, EXT_TVOC, EXT_HUM, EXT_FLOW, EXT_RET, EXT_N };
 static ext_in_t g_ext[EXT_N] = {
     [EXT_CO2]  = { "co2",      300.0f, 5000.0f, 0.0f, 0, 0.0f },
+    [EXT_TVOC] = { "tvoc",       0.0f, 60000.0f, 0.0f, 0, 0.0f },
     [EXT_HUM]  = { "humidity",   0.0f,  100.0f, 0.0f, 0, 0.0f },
     [EXT_FLOW] = { "flow",       0.0f,  100.0f, 0.0f, 0, 0.0f },
     [EXT_RET]  = { "return",     0.0f,  100.0f, 0.0f, 0, 0.0f },
@@ -291,6 +293,7 @@ static pthread_mutex_t g_ext_mx = PTHREAD_MUTEX_INITIALIZER;
 static float ext_get(int i) {
     switch (i) {
     case EXT_CO2:  return (float)toon_state.eco2;
+    case EXT_TVOC: return (float)toon_state.tvoc;
     case EXT_HUM:  return toon_state.humidity;
     case EXT_FLOW: return toon_state.boiler_out_temp;
     default:       return toon_state.boiler_in_temp;
@@ -299,13 +302,14 @@ static float ext_get(int i) {
 static void ext_set(int i, float v) {
     switch (i) {
     case EXT_CO2:  toon_state.eco2 = (int)(v + 0.5f); break;
+    case EXT_TVOC: toon_state.tvoc = (int)(v + 0.5f); break;
     case EXT_HUM:  toon_state.humidity = v; break;
     case EXT_FLOW: toon_state.boiler_out_temp = v; break;
     default:       toon_state.boiler_in_temp = v; break;
     }
 }
-/* the value as it reads back from toon_state (eco2 is an int) */
-static float ext_stored(int i, float v) { return i == EXT_CO2 ? (float)(int)(v + 0.5f) : v; }
+/* the value as it reads back from toon_state (eco2 and tvoc are ints) */
+static float ext_stored(int i, float v) { return (i == EXT_CO2 || i == EXT_TVOC) ? (float)(int)(v + 0.5f) : v; }
 
 /* Called about once a second (and on every input): write fresh outside values
  * into toon_state where the Toon has none, drop expired ones. */

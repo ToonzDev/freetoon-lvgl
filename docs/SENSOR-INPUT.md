@@ -11,6 +11,7 @@ It uses the broker from **Settings → MQTT** (`/mnt/data/mqtt.cfg`).
 | topic | value | accepted |
 |---|---|---|
 | `freetoon/toon/input/co2` | CO2 in ppm | 300 – 5000 |
+| `freetoon/toon/input/tvoc` | TVOC in ppb | 0 – 60000 |
 | `freetoon/toon/input/humidity` | humidity in % | 0 – 100 |
 | `freetoon/toon/input/flow` | flow (aanvoer) temperature in °C | 0 – 100 |
 | `freetoon/toon/input/return` | return (retour) temperature in °C | 0 – 100 |
@@ -36,6 +37,7 @@ triggers:
   - trigger: state
     entity_id:
       - sensor.indoor_co2
+      - sensor.indoor_tvoc
       - sensor.indoor_humidity
       - sensor.cv_flow_temperature
       - sensor.cv_return_temperature
@@ -45,6 +47,7 @@ actions:
   - variables:
       inputs:
         co2: sensor.indoor_co2
+        tvoc: sensor.indoor_tvoc
         humidity: sensor.indoor_humidity
         flow: sensor.cv_flow_temperature
         return: sensor.cv_return_temperature
