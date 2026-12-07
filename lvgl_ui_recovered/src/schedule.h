@@ -1,5 +1,6 @@
 #ifndef TOON_SCHEDULE_H
 #define TOON_SCHEDULE_H
+#include <stddef.h>
 
 /* Single weekly_recurring schedule entry. */
 typedef struct {
@@ -39,6 +40,15 @@ int schedule_remove(int idx);
 
 /* Update entry at index. */
 int schedule_replace(int idx, const schedule_entry_t * e);
+
+/* ReToon (schedule_retoon.c): the program in toon-boilerd's thermostat.json;
+ * schedule_load / schedule_save use these on ReToon. The parse / format /
+ * splice helpers are exposed for the host test. */
+int schedule_retoon_load(void);
+int schedule_retoon_save(void);
+int schedule_retoon_parse(const char * json);
+int schedule_retoon_format(char * out, size_t sz);
+int schedule_retoon_splice(const char * js, const char * prog, char * out, size_t sz);
 
 /* Returns hex color for a given target_state for consistent UI coloring. */
 unsigned schedule_state_color(int state);

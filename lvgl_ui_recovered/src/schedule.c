@@ -11,6 +11,7 @@
 #include "boxtalk.h"
 #include "i18n.h"
 #include "settings.h"
+#include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -477,6 +478,8 @@ static int read_file_config(void) {
 }
 
 int schedule_load(void) {
+    /* ReToon: the program is in toon-boilerd's thermostat.json */
+    if (platform_is_retoon()) return schedule_retoon_load();
     /* 0. If in slave/client mode, fetch directly from Master Toon (prefer port 80, fallback to 10080) */
     if (settings.client_mode && settings.master_host[0]) {
         char host[128];
@@ -934,6 +937,10 @@ static int http_hcb_set_config(const char * host, int explicit_port, const char 
 
 int schedule_save(void) {
     if (schedule_count <= 0) return -1;
+    if (platform_is_retoon()) {     /* toon-boilerd's thermostat.json (schedule_retoon.c) */
+        qsort(schedule_entries, schedule_count, sizeof(schedule_entry_t), compare_entries);
+        return schedule_retoon_save();
+    }
 
     /* Ensure chronological order */
     qsort(schedule_entries, schedule_count, sizeof(schedule_entry_t), compare_entries);
