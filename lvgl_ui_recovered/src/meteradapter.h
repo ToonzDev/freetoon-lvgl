@@ -58,5 +58,8 @@ void probe_happ_pwrusage(void);
 int  meteradapter_have_solar(void);
 /* "Verbruik nu" as the stock tile: house use with a solar meter, else the grid draw. */
 float meteradapter_power_w(void);
+/* meteradapter_own.c: with FreeToon's own Z-Wave driver (zwave.h), its
+ * meter values into meter_state every 10 s. 1 = started, 0 = not in use. */
+int  meteradapter_own_start(void);
 
 #endif

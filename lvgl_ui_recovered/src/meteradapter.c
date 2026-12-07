@@ -319,5 +319,6 @@ int meteradapter_start(void) {
     pthread_t t;
     if (pthread_create(&t, NULL, watchdog_thread, NULL) != 0) return -1;
     pthread_detach(t);
+    meteradapter_own_start();   /* only with FreeToon's own Z-Wave driver */
     return 0;
 }

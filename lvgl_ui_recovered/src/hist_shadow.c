@@ -21,6 +21,8 @@
 #include "settings.h"
 #include "rrd_push.h"
 #include "boxtalk.h"
+#include "meteradapter.h"
+#include "zwave.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -302,6 +304,20 @@ void hist_shadow_on_notify(const char * src_uuid, const char * xml) {
 }
 
 static void feed(long now) {
+    /* FreeToon's own Z-Wave driver: no Eneco device answers a query; the
+     * meter adapter's values come from the driver into meter_state
+     * (meteradapter_own.c). Counters in Wh / litres, power in W, as the
+     * hcb_rrd loggers. (gas_flow is left out: its unit is not known yet.) */
+    if (zwave_own_driver()) {
+        if (meter_state.reading_elec_normal_wh > 0) add("elec_quantity_nt", now, meter_state.reading_elec_normal_wh);
+        if (meter_state.reading_elec_low_wh > 0)    add("elec_quantity_lt", now, meter_state.reading_elec_low_wh);
+        if (meter_state.reading_prod_normal_wh >= 0 && meter_state.reading_elec_normal_wh > 0)
+            add("elec_quantity_nt_produ", now, meter_state.reading_prod_normal_wh);
+        if (meter_state.reading_prod_low_wh >= 0 && meter_state.reading_elec_low_wh > 0)
+            add("elec_quantity_lt_produ", now, meter_state.reading_prod_low_wh);
+        if (meter_state.reading_gas_l > 0) add("gas_quantity", now, meter_state.reading_gas_l);
+        if (meter_state.connected) add("elec_flow", now, meter_state.power_w);
+    } else {
     refresh_sources(now);
     for (int i = 0; i < N_DEVICE_FED; i++) {
         src_t q;
@@ -323,6 +339,7 @@ static void feed(long now) {
             g_src[i].reqid[0] = 0;
             pthread_mutex_unlock(&g_src_mtx);
         }
+    }
     }
     /* the boiler, as hcb_rrd's thermstat_* loggers sample it */
     if (toon_state.water_pressure > 0.05f) add("thermstat_boilerChPressure", now, toon_state.water_pressure);
