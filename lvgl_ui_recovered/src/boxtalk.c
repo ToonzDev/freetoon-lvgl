@@ -13,6 +13,7 @@
 #include "i18n.h"
 #include "inbox.h"
 #include "msgstore.h"
+#include "sensors.h"
 #include "schedule.h"
 #include "settings.h"
 #include "tile_slots.h"
@@ -489,22 +490,14 @@ static void handle_notify(const char* xml) {
         }
     } else if (strcmp(tail, "HumiditySensor") == 0) {
         float v;
-        if (elem_text_float(xml, "CurrentHumidity", &v)) {
-            if (v > 0.0f && v <= 100.0f) {
-                toon_state.humidity = v;
-                toon_state.msg_count++;
-            }
-        }
+        if (elem_text_float(xml, "CurrentHumidity", &v))
+            sensors_humidity(v, "HumiditySensor");
     } else if (strcmp(tail, "vocSensor") == 0) {
         float v;
-        if (elem_text_float(xml, "eco2", &v)) {
-            toon_state.eco2 = (int)v;
-            toon_state.msg_count++;
-        }
-        if (elem_text_float(xml, "tvoc", &v)) {
-            toon_state.tvoc = (int)v;
-            toon_state.msg_count++;
-        }
+        int eco2 = -1, tvoc = -1;
+        if (elem_text_float(xml, "eco2", &v)) eco2 = (int)v;
+        if (elem_text_float(xml, "tvoc", &v)) tvoc = (int)v;
+        sensors_air(eco2, tvoc, "vocSensor");
     } else if (strcmp(tail, "ThermostatInfo") == 0) {
         float v;
         /* Learn the live (dynamic) thermostat publisher uuid, but do not let
@@ -694,17 +687,13 @@ static void handle_query_response(const char* xml) {
             /* This sensor's seed-query returns tvoc=0 even when the live value
              * (via change-notify) is non-zero — don't let the 0 clobber it,
              * or the home tile and the Stats TVOC graph stay flat at zero. */
-            if (v > 0) {
-                toon_state.tvoc = (int)v;
-                toon_state.msg_count++;
-            }
+            if (v > 0) sensors_air(-1, (int)v, "vocSensor");
             fprintf(stderr, "[bxt] query response tvoc = %d%s\n",
                     (int)v, v > 0 ? "" : " (ignored, keeping live value)");
             return;
         }
         if (elem_text_float(xml, "eco2", &v)) {
-            toon_state.eco2 = (int)v;
-            toon_state.msg_count++;
+            sensors_air((int)v, -1, "vocSensor");
             fprintf(stderr, "[bxt] query response eco2 = %d\n", toon_state.eco2);
             return;
         }
@@ -819,8 +808,8 @@ static void handle_msg(const char* xml) {
                 toon_state.indoor_temp = (v > 80.0f) ? v / 100.0f : v;
                 toon_state.msg_count++;
             }
-            if (elem_text_float(xml, "currentHumidity", &v) && v > 0)
-                toon_state.humidity = v;
+            if (elem_text_float(xml, "currentHumidity", &v))
+                sensors_humidity(v, "happ_thermstat");
             /* Burner state + modulation: the stock flame icon's source. */
             if (elem_text_float(xml, "burnerInfo", &v))
                 update_burner_state((int)v);
@@ -1754,7 +1743,7 @@ static void* http_poll_thread(void* arg) {
                 toon_state.msg_count++;
             }
             int hum = parse_json_int(body, "currentHumidity", 0);
-            if (hum > 0) toon_state.humidity = (float)hum;
+            if (hum > 0) sensors_humidity((float)hum, "happ_thermstat (HTTP)");
             /* Also refresh setpoint from the canonical HTTP view in case a
                concurrent client changed it (cloud, web). Value is centi-°C. */
             int sp = parse_json_int(body, "currentSetpoint", 0);
