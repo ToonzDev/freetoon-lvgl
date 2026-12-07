@@ -1156,7 +1156,7 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_add_event_cb(btn_view_radar, on_view_btn_click, LV_EVENT_CLICKED, (void *)(intptr_t)0);
     lv_obj_t * lr = lv_label_create(btn_view_radar);
     lv_label_set_text(lr, tr("Radar", "Radar"));
-    lv_obj_set_style_text_font(lr, SF(13), 0);
+    lv_obj_set_style_text_font(lr, (DISP_HOR < DESIGN_HOR) ? SF(12) : SF(13), 0);   /* Toon 1: caption size, "24 hours" must fit */
     lv_obj_center(lr);
 
     btn_view_3h = lv_btn_create(pill_bar);
@@ -1167,7 +1167,7 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_add_event_cb(btn_view_3h, on_view_btn_click, LV_EVENT_CLICKED, (void *)(intptr_t)1);
     lv_obj_t * l3 = lv_label_create(btn_view_3h);
     lv_label_set_text(l3, tr("3 uur", "3 hours"));
-    lv_obj_set_style_text_font(l3, SF(13), 0);
+    lv_obj_set_style_text_font(l3, (DISP_HOR < DESIGN_HOR) ? SF(12) : SF(13), 0);   /* Toon 1: caption size, "24 hours" must fit */
     lv_obj_center(l3);
 
     btn_view_24h = lv_btn_create(pill_bar);
@@ -1178,7 +1178,7 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_add_event_cb(btn_view_24h, on_view_btn_click, LV_EVENT_CLICKED, (void *)(intptr_t)2);
     lv_obj_t * l24 = lv_label_create(btn_view_24h);
     lv_label_set_text(l24, tr("24 uur", "24 hours"));
-    lv_obj_set_style_text_font(l24, SF(13), 0);
+    lv_obj_set_style_text_font(l24, (DISP_HOR < DESIGN_HOR) ? SF(12) : SF(13), 0);   /* Toon 1: caption size, "24 hours" must fit */
     lv_obj_center(l24);
 
     update_forecast_view_mode();

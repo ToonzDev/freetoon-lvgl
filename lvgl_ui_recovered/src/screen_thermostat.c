@@ -712,7 +712,10 @@ lv_obj_t * screen_thermostat_create(void) {
 
     /* "Advanced" button */
     lv_obj_t * adv = lv_btn_create(scr_root);
-    lv_obj_set_size(adv, SX(140), SY(44));
+    /* width follows the label (16 px font on Toon 1), never less than the old 140 */
+    lv_obj_set_size(adv, LV_SIZE_CONTENT, SY(44));
+    lv_obj_set_style_min_width(adv, SX(140), 0);
+    lv_obj_set_style_pad_hor(adv, SX(14), 0);
     lv_obj_align(adv, LV_ALIGN_BOTTOM_RIGHT, -SX(20), -SY(20));
     lv_obj_set_style_bg_color(adv, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_add_event_cb(adv, on_open_advanced, LV_EVENT_CLICKED, NULL);

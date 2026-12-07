@@ -510,9 +510,13 @@ lv_obj_t * screen_wifi_create(void) {
     lv_label_set_text(lbl_hint, tr("Tik op Scan om netwerken in de buurt te tonen.  WPS wordt niet ondersteund door de netwerkbeheerder van de Toon.", "Tap Scan to list nearby networks.  WPS is not supported by the Toon's network manager."));
     lv_obj_align(lbl_hint, LV_ALIGN_TOP_LEFT, SX(22), SY(104));
 
+    /* the hint may wrap to two lines (Toon 1, 14 px): the list starts below it */
+    lv_obj_update_layout(lbl_hint);
+    lv_coord_t list_y = lv_obj_get_y(lbl_hint) + lv_obj_get_height(lbl_hint) + SY(8);
+    if (list_y < SY(134)) list_y = SY(134);
     list_box = lv_obj_create(scr_root);
-    lv_obj_set_size(list_box, SX(980), SY(446));
-    lv_obj_align(list_box, LV_ALIGN_TOP_LEFT, SX(22), SY(134));
+    lv_obj_set_size(list_box, SX(980), SY(446) - (list_y - SY(134)));
+    lv_obj_align(list_box, LV_ALIGN_TOP_LEFT, SX(22), list_y);
     lv_obj_set_style_bg_opa(list_box, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(list_box, 0, 0);
     lv_obj_set_style_pad_all(list_box, 4, 0);

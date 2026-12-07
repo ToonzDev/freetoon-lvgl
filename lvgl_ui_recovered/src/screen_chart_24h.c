@@ -575,7 +575,8 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     lv_obj_set_style_text_color(dl, lv_color_hex(0x55aaff), 0);
     lv_label_set_text_fmt(dl, "%02d-%02d " LV_SYMBOL_LEFT,
                           tm_today.tm_mday, tm_today.tm_mon + 1);
-    lv_obj_align_to(dl, cur_line, LV_ALIGN_OUT_LEFT_TOP, SX(-6), SY(10));
+    /* lower than the top y-axis label ("4 °C"), which sits at the same left edge */
+    lv_obj_align_to(dl, cur_line, LV_ALIGN_OUT_LEFT_TOP, SX(-6), SY(30));
 
     lv_obj_t * dr = lv_label_create(scr);
     g_ctx->cursor_lbl_right = dr;
@@ -583,7 +584,7 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     lv_obj_set_style_text_color(dr, lv_color_hex(COL_TEXT_DIM), 0);
     lv_label_set_text_fmt(dr, LV_SYMBOL_RIGHT " %02d-%02d",
                           tm_yesterday.tm_mday, tm_yesterday.tm_mon + 1);
-    lv_obj_align_to(dr, cur_line, LV_ALIGN_OUT_RIGHT_TOP, SX(6), SY(10));
+    lv_obj_align_to(dr, cur_line, LV_ALIGN_OUT_RIGHT_TOP, SX(6), SY(30));
 
     /* Calculate auto bounds and render initial view */
     recalc_auto_range();
