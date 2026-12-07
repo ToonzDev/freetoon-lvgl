@@ -674,7 +674,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Ketel via Toon** | De ketel hangt aan een andere Toon | [5](#ketel-via-een-andere-toon) |
 | **Marketplace** | Apps installeren en bijwerken | [10](#marketplace) |
 | **Meldingen** | Meldingen van buiten, stille uren, sleutel | [11](#11-meldingen-en-telegram) |
-| **MQTT** | Broker, gebruiker, **Topics ontdekken**. Met een broker ingesteld verschijnt de Toon ook vanzelf in Home Assistant (MQTT-discovery): als thermostaat die je kunt bedienen, met ketel- en luchtsensoren. Waarden die de Toon zelf niet meet (CO2, luchtvochtigheid, aanvoer- en retourtemperatuur) kun je via MQTT aanleveren, zie [SENSOR-INPUT.md](SENSOR-INPUT.md). | [schermafdruk](handleiding/30-inst-mqtt.png) |
+| **MQTT** | Broker, gebruiker, **Topics ontdekken**. Met een broker ingesteld verschijnt de Toon ook vanzelf in Home Assistant (MQTT-discovery): als thermostaat die je kunt bedienen, met ketel- en luchtsensoren. Waarden die de Toon zelf niet meet (CO2, TVOC, luchtvochtigheid, aanvoer- en retourtemperatuur) kun je via MQTT aanleveren, zie [SENSOR-INPUT.md](SENSOR-INPUT.md). | [schermafdruk](handleiding/30-inst-mqtt.png) |
 | **Nieuwslezer** | Nieuwsticker en RSS-feeds | [12](#nieuws) |
 | **OT Bridge** | Direct of via een OpenTherm Gateway | [schermafdruk](handleiding/30-inst-ot-bridge.png) |
 | **Philips Hue** | Bridge koppelen, lampen bekijken | [schermafdruk](handleiding/30-inst-philips-hue.png) |

@@ -19,7 +19,7 @@
  * topics and drives boxtalk_set_setpoint() / boxtalk_set_program(), so the
  * thermostat is adjustable from HA. boxtalk's setters are self-locking.
  *
- * Sensor input: freetoon/toon/input/{co2,humidity,flow,return} take a plain
+ * Sensor input: freetoon/toon/input/{co2,tvoc,humidity,flow,return} take a plain
  * number from outside (e.g. HA with external probes) and fill the matching
  * toon_state value while the Toon has none of its own; dropped after 10 min
  * without an update.
