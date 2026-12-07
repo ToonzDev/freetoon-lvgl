@@ -7,6 +7,7 @@
 #include "ma_admin.h"
 #include "boxtalk.h"
 #include "stats.h"
+#include "zwave.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -427,15 +428,8 @@ void ma_admin_timeout(void) {
 
 int ma_force_remove(const char * dev_uuid) {
     if (!safe_token(dev_uuid)) return -1;
-    char xml[1024];
-    snprintf(xml, sizeof xml,
-        "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
-        "serviceid=\"urn:hcb-hae-com:serviceId:specific1\" requestid=\"%d-marm\">"
-        "<u:RemoveDevice xmlns:u=\"urn:hcb-hae-com:service:specific1:1\">"
-        "<uuid>%s</uuid></u:RemoveDevice></action>",
-        boxtalk_our_uuid(), boxtalk_zwave_uuid(), getpid(), dev_uuid);
     fprintf(stderr, "[ma] force RemoveDevice %s\n", dev_uuid);
-    return boxtalk_send_raw_xml(xml);
+    return zwave_remove_device(dev_uuid);   /* zwave.h */
 }
 
 /* Same list the stock AddDeviceScreen accepts as a metering device. */
@@ -449,34 +443,18 @@ int ma_is_meter_type(const char * t) {
 
 int ma_zwave_is_plug(const char * zw_uuid) {
     if (!safe_token(zw_uuid)) return -1;
-    static char body[64 * 1024];
-    if (stats_http_get("hdrv_zwave?action=getDevices.json", body, sizeof body) != 0) return -1;
-    char key[64];
-    snprintf(key, sizeof key, "\"%s\"", zw_uuid);
-    const char * u = strstr(body, key);
-    if (!u) return 0;                                /* not listed (yet) */
-    const char * next_dev = strstr(u + 1, "\"dev_");
-    const char * end = next_dev ? next_dev : u + strlen(u);
-    const char * t = strstr(u, "\"type\":");
-    if (t && t < end && strstr(t, "HAE_METER") && strstr(t, "HAE_METER") < end) return 0;   /* meter adapter */
-
-    /* If it is a known plug/switch model or has switch / meter CC, it is a plug! */
-    const char * cc = strstr(u, "\"ccList\":");
-    if (!cc || cc > end) cc = strstr(u, "\"supportedCC\":");
-    if (cc && cc < end) {
-        if (strstr(cc, "25") || strstr(cc, "32") || strstr(cc, "37") || strstr(cc, "0x25") || strstr(cc, "0x32"))
-            return 1;
-    }
-    if (t && t < end) {
-        if (strstr(t, "NAS_") || strstr(t, "PLUG") || strstr(t, "SWITCH") || strstr(t, "FGWP"))
-            return 1;
-    }
-    const char * q = strstr(u, "\"CurrentElectricityQuantity\"");
-    if (q && q < end) return 1;
-    const char * f = strstr(u, "\"CurrentElectricityFlow\"");
-    if (f && f < end) return 1;
-
-    return 0;
+    static zwave_node_t st[ZWAVE_NODE_MAX];
+    int n = zwave_read_status_master(st, ZWAVE_NODE_MAX);   /* zwave.h */
+    if (n < 0) return -1;
+    const zwave_node_t * d = NULL;
+    for (int i = 0; i < n && !d; i++) if (!strcmp(st[i].uuid, zw_uuid)) d = &st[i];
+    if (!d) return 0;                                /* not listed (yet) */
+    if (strstr(d->type, "HAE_METER")) return 0;      /* meter adapter */
+    /* a known plug / switch model, a switch or meter CC, or electricity values */
+    if (strstr(d->cc, "25") || strstr(d->cc, "32") || strstr(d->cc, "37")) return 1;
+    if (strstr(d->type, "NAS_") || strstr(d->type, "PLUG") || strstr(d->type, "SWITCH") || strstr(d->type, "FGWP"))
+        return 1;
+    return d->has_meter ? 1 : 0;
 }
 
 int ma_enable_plug(const char * zw_uuid) {

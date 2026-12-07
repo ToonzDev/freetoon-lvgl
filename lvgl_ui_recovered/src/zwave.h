@@ -23,6 +23,7 @@ typedef struct {
     char  cc[256];       /* command classes as the driver lists them ("" = unknown) */
     int   state;         /* switch: 0 off, 1 on, -1 not in this answer */
     float power_w;       /* live watts; NAN = not in this answer */
+    int   has_meter;     /* lists electricity values (counter / flow), even NaN */
 } zwave_node_t;
 
 /* Ask for the device list (nodes only, no endpoints). */
@@ -31,8 +32,11 @@ int zwave_request_list(void);
 int zwave_poll_list(zwave_node_t * out, int max, int * n);
 
 /* Every node with its switch state and live watts, read now (blocking).
- * Returns the count, or -1 when the driver does not answer. */
+ * Returns the count, or -1 when the driver does not answer. This Toon's own
+ * network; _master: the Toon whose history is shown (the master on a client
+ * Toon, whose plugs the Stats screen lists). */
 int zwave_read_status(zwave_node_t * out, int max);
+int zwave_read_status_master(zwave_node_t * out, int max);
 
 /* Switch a node on (1) or off (0). */
 int zwave_switch(const char * uuid, int node_id, int on);
@@ -40,5 +44,8 @@ int zwave_switch(const char * uuid, int node_id, int on);
 int zwave_rename(const char * uuid, const char * name);
 /* Heal the network (neighbour update of every node). */
 int zwave_heal(void);
+/* Remove a node from the driver's list without excluding it (a device that
+ * is gone). Add / remove with the device itself are in ma_admin.c for now. */
+int zwave_remove_device(const char * uuid);
 
 #endif

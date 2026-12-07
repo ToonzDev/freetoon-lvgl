@@ -6,6 +6,8 @@
 #include "settings.h"
 #include "homewizard.h"
 #include "screen_zwave.h"
+#include "zwave.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,41 +50,29 @@ static char * read_file(const char * path) {
     return buf;
 }
 
-/* name + CurrentElectricityFlow of one device from getDevices.json:
- * {"dev_10": {"uuid": "...", "name": "Tuin", ..., "CurrentElectricityFlow": "12.59", ...}, ...} */
-static void zwave_info(const char * json, plug_t * p) {
-    char key[64];
-    snprintf(key, sizeof key, "\"%s\"", p->dev_uuid);
-    const char * u = strstr(json, key);
-    if (!u) {
-        const char * colon = strrchr(p->dev_uuid, ':');
-        if (colon) {
-            snprintf(key, sizeof key, "\"%s\"", colon + 1);
-            u = strstr(json, key);
-        }
+/* The driver's node for a plug: by uuid, or by "dev_<node>" (the plug's
+ * device uuid can be "<host>:dev_10", hdrv_zwave's key for node 10). */
+static const zwave_node_t * find_node(const zwave_node_t * st, int n, const char * dev_uuid) {
+    for (int k = 0; k < n; k++)
+        if (st[k].uuid[0] && !strcmp(st[k].uuid, dev_uuid)) return &st[k];
+    const char * colon = strrchr(dev_uuid, ':');
+    const char * key = colon ? colon + 1 : dev_uuid;
+    if (!strncmp(key, "dev_", 4)) {
+        int node = atoi(key + 4);
+        for (int k = 0; k < n; k++)
+            if (node > 0 && st[k].node_id == node) return &st[k];
     }
-    if (!u) return;
-    const char * next_dev = strstr(u + 1, "\"dev_");
-    const char * end = next_dev ? next_dev : u + strlen(u);
+    return NULL;
+}
 
-    const char * s = strstr(u, "\"DeviceName\":");
-    if (!s || s > end) s = strstr(u, "\"name\":");
-    if (s && s < end) {
-        s += (*s == '\"' && s[1] == 'D') ? 13 : 7;
-        while (*s == ' ' || *s == '\"') s++;
-        size_t n = strcspn(s, "\",\r\n}");
-        if (n >= sizeof p->name) n = sizeof p->name - 1;
-        memcpy(p->name, s, n);
-        p->name[n] = 0;
-    }
-    const char * w = strstr(u, "\"CurrentElectricityFlow\"");
-    if (w && w < end) {
-        w += strlen("\"CurrentElectricityFlow\"");
-        while (*w && (*w == ' ' || *w == ':' || *w == '\"')) w++;
-        if (strncmp(w, "NaN", 3) != 0 && strncmp(w, "null", 4) != 0) {
-            p->power_w = (float)atof(w);
-            p->have_power = 1;
-        }
+/* name + live watts of one plug from the driver's status (zwave.h) */
+static void zwave_info(const zwave_node_t * st, int n, plug_t * p) {
+    const zwave_node_t * s = find_node(st, n, p->dev_uuid);
+    if (!s) return;
+    if (s->name[0]) snprintf(p->name, sizeof p->name, "%s", s->name);
+    if (!isnan(s->power_w)) {
+        p->power_w = s->power_w;
+        p->have_power = 1;
     }
 }
 
@@ -102,11 +92,12 @@ static void custom_name(plug_t * p) {
 
 void plugs_refresh_power(plug_t * p, int n) {
     if (n <= 0) return;
-    static char body[64 * 1024];
+    static zwave_node_t st[ZWAVE_NODE_MAX];
     int any_zw = 0;
     for (int i = 0; i < n; i++) if (p[i].hw_slot == -1) any_zw = 1;
-    if (any_zw && stats_http_get("hdrv_zwave?action=getDevices.json", body, sizeof body) == 0)
-        for (int i = 0; i < n; i++) if (p[i].hw_slot == -1) zwave_info(body, &p[i]);
+    int ns = any_zw ? zwave_read_status_master(st, ZWAVE_NODE_MAX) : -1;
+    if (ns > 0)
+        for (int i = 0; i < n; i++) if (p[i].hw_slot == -1) zwave_info(st, ns, &p[i]);
     for (int i = 0; i < n; i++) {
         if (p[i].hw_slot == -1) { custom_name(&p[i]); continue; }
         int s = p[i].hw_slot;                  /* HomeWizard socket */
@@ -220,83 +211,25 @@ int plugs_scan(plug_t * out, int max) {
     free(xml);
 
     if (n == 0) {
-        /* Fallback: discover smart plugs directly from hdrv_zwave?action=getDevices.json
-         * so live power is available even before hcb_rrd creates RRD loggers. */
-        static char d_body[64 * 1024];
-        if (stats_http_get("hdrv_zwave?action=getDevices.json", d_body, sizeof d_body) == 0) {
-            const char * scan_p = d_body;
-            while (n < max && (scan_p = strstr(scan_p, "\"dev_"))) {
-                const char * next = strstr(scan_p + 5, "\"dev_");
-                const char * dend = next ? next : scan_p + strlen(scan_p);
-
-                int node_id = 0;
-                const char * ia = strstr(scan_p, "\"internalAddress\":");
-                if (ia && ia < dend) {
-                    ia += 18;
-                    while (*ia == ' ' || *ia == '\"') ia++;
-                    node_id = atoi(ia);
-                }
-
-                char typ_buf[48] = "";
-                const char * tp = strstr(scan_p, "\"type\":");
-                if (tp && tp < dend) {
-                    tp += 7;
-                    while (*tp == ' ' || *tp == '\"') tp++;
-                    size_t tl = strcspn(tp, "\",\r\n}");
-                    if (tl >= sizeof typ_buf) tl = sizeof typ_buf - 1;
-                    memcpy(typ_buf, tp, tl);
-                    typ_buf[tl] = 0;
-                }
-
-                char name_buf[64] = "";
-                const char * nm = strstr(scan_p, "\"DeviceName\":");
-                if (!nm || nm > dend) nm = strstr(scan_p, "\"name\":");
-                if (nm && nm < dend) {
-                    nm += (*nm == '\"' && nm[1] == 'D') ? 13 : 7;
-                    while (*nm == ' ' || *nm == '\"') nm++;
-                    size_t nl = strcspn(nm, "\",\r\n}");
-                    if (nl >= sizeof name_buf) nl = sizeof name_buf - 1;
-                    memcpy(name_buf, nm, nl);
-                    name_buf[nl] = 0;
-                }
-
-                char cc_buf[256] = "";
-                const char * cc = strstr(scan_p, "\"ccList\":");
-                if (!cc || cc > dend) cc = strstr(scan_p, "\"supportedCC\":");
-                if (cc && cc < dend) {
-                    cc += (*cc == '\"' && cc[1] == 'c') ? 9 : 14;
-                    while (*cc == ' ' || *cc == '\"' || *cc == ':') cc++;
-                    size_t cl = strcspn(cc, "\",\r\n}");
-                    if (cl >= sizeof cc_buf) cl = sizeof cc_buf - 1;
-                    memcpy(cc_buf, cc, cl);
-                    cc_buf[cl] = 0;
-                }
-
-                if (zwave_is_switch_device(typ_buf, name_buf, cc_buf, node_id)) {
-                    plug_t * pl = &out[n];
-                    memset(pl, 0, sizeof *pl);
-                    pl->hw_slot = -1;
-                    /* extract dev_uuid */
-                    const char * u = strstr(scan_p, "\"uuid\":");
-                    if (u && u < dend) {
-                        u += 7;
-                        while (*u == ' ' || *u == '\"') u++;
-                        size_t ul = strcspn(u, "\",\r\n}");
-                        if (ul >= sizeof pl->dev_uuid) ul = sizeof pl->dev_uuid - 1;
-                        memcpy(pl->dev_uuid, u, ul);
-                        pl->dev_uuid[ul] = 0;
-                    }
-                    if (node_id > 0) {
-                        snprintf(pl->logger, sizeof pl->logger, "smartplug_%d", node_id);
-                        snprintf(pl->logger_q, sizeof pl->logger_q, "smartplug_%d", node_id);
-                    }
-                    snprintf(pl->name, sizeof pl->name, "Stekker %d", n + 1);
-                    zwave_info(scan_p, pl);
-                    custom_name(pl);
-                    n++;
-                }
-                scan_p = next ? next : dend;
+        /* Fallback: smart plugs straight from the Z-Wave driver (zwave.h), so
+         * live power is there even before hcb_rrd has made their loggers. */
+        static zwave_node_t st[ZWAVE_NODE_MAX];
+        int ns = zwave_read_status_master(st, ZWAVE_NODE_MAX);
+        for (int k = 0; k < ns && n < max; k++) {
+            const zwave_node_t * s = &st[k];
+            if (!zwave_is_switch_device(s->type, s->name, s->cc, s->node_id)) continue;
+            plug_t * pl = &out[n];
+            memset(pl, 0, sizeof *pl);
+            pl->hw_slot = -1;
+            snprintf(pl->dev_uuid, sizeof pl->dev_uuid, "%s", s->uuid);
+            if (s->node_id > 0) {
+                snprintf(pl->logger, sizeof pl->logger, "smartplug_%d", s->node_id);
+                snprintf(pl->logger_q, sizeof pl->logger_q, "smartplug_%d", s->node_id);
             }
+            snprintf(pl->name, sizeof pl->name, "Stekker %d", n + 1);
+            zwave_info(st, ns, pl);
+            custom_name(pl);
+            n++;
         }
     }
 

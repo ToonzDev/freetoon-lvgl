@@ -7,16 +7,32 @@
 #include "zwave.h"
 #include "boxtalk.h"
 #include "stats.h"
+#include <ctype.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 int zwave_request_list(void) { return boxtalk_zwave_get_devices(); }
 int zwave_switch(const char * uuid, int node_id, int on) { return boxtalk_zwave_basic_set(uuid, node_id, on ? 1 : 0); }
 int zwave_rename(const char * uuid, const char * name) { return boxtalk_zwave_set_name(uuid, name); }
 int zwave_heal(void) { return boxtalk_zwave_heal(); }
+
+int zwave_remove_device(const char * uuid) {
+    if (!uuid || !*uuid) return -1;
+    for (const char * s = uuid; *s; s++)          /* goes into XML as is */
+        if (!(isalnum((unsigned char)*s) || *s == '-' || *s == ':' || *s == '_' || *s == '.')) return -1;
+    char xml[1024];
+    snprintf(xml, sizeof xml,
+        "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
+        "serviceid=\"urn:hcb-hae-com:serviceId:specific1\" requestid=\"%d-marm\">"
+        "<u:RemoveDevice xmlns:u=\"urn:hcb-hae-com:service:specific1:1\">"
+        "<uuid>%s</uuid></u:RemoveDevice></action>",
+        boxtalk_our_uuid(), boxtalk_zwave_uuid(), getpid(), uuid);
+    return boxtalk_send_raw_xml(xml);
+}
 
 static void node_init(zwave_node_t * d) {
     memset(d, 0, sizeof *d);
@@ -138,6 +154,8 @@ static int parse_status_json(const char * body, zwave_node_t * out, int max) {
         if ((json_val(p, dend, "TargetStatus", tmp, sizeof tmp) || json_val(p, dend, "CurrentState", tmp, sizeof tmp)) &&
             (tmp[0] == '0' || tmp[0] == '1'))
             d->state = tmp[0] == '1';
+        d->has_meter = (strstr(p, "\"CurrentElectricityQuantity\"") && strstr(p, "\"CurrentElectricityQuantity\"") < dend) ||
+                       (strstr(p, "\"CurrentElectricityFlow\"") && strstr(p, "\"CurrentElectricityFlow\"") < dend);
         if (json_val(p, dend, "CurrentElectricityFlow", tmp, sizeof tmp) &&
             strncmp(tmp, "NaN", 3) != 0 && strncmp(tmp, "null", 4) != 0 && tmp[0])
             d->power_w = (float)atof(tmp);
@@ -147,13 +165,16 @@ static int parse_status_json(const char * body, zwave_node_t * out, int max) {
     return n;
 }
 
-int zwave_read_status(zwave_node_t * out, int max) {
+static int read_status(int master, zwave_node_t * out, int max) {
     static char body[64 * 1024];
     static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&mtx);
     int n = -1;
-    if (stats_http_get_local("hdrv_zwave?action=getDevices.json", body, sizeof body) == 0)
-        n = parse_status_json(body, out, max);
+    int rc = master ? stats_http_get("hdrv_zwave?action=getDevices.json", body, sizeof body)
+                    : stats_http_get_local("hdrv_zwave?action=getDevices.json", body, sizeof body);
+    if (rc == 0) n = parse_status_json(body, out, max);
     pthread_mutex_unlock(&mtx);
     return n;
 }
+int zwave_read_status(zwave_node_t * out, int max)        { return read_status(0, out, max); }
+int zwave_read_status_master(zwave_node_t * out, int max) { return read_status(1, out, max); }
