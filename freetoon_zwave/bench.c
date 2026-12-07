@@ -247,6 +247,36 @@ int zw_run_bench(void) {
     CHECK(n_readings == before + 1);
     printf("[bench] CRC-16 encapsulation OK\n");
 
+    /* Meter Table Monitor Current Data Reports from the meter adapter on .18
+     * (captured 2026-12-07; after CC 0x3D and command 0x0D) */
+    const uint8_t ep4[] = { 0x00, 0x01, 0x11, 0x00, 0x00, 0x07, 0xEB, 0x0B, 0x11, 0x0E, 0x36, 0x02,
+                            0x60, 0x00, 0x73, 0xC4, 0xE6, 0x67, 0x00, 0x00, 0x01, 0x8F };
+    const uint8_t ep1[] = { 0x00, 0x01, 0x03, 0x00, 0x00, 0x07, 0xEB, 0x0B, 0x11, 0x0E, 0x36, 0x1C,
+                            0x60, 0x00, 0x90, 0xB1, 0x5F, 0x68, 0x00, 0x00, 0x00, 0x38 };
+    zw_reading_t mr[8];
+    int nm = zw_parse_mtm_current(ep4, sizeof ep4, 4, mr, 8);
+    CHECK(nm == 2);
+    CHECK(mr[0].meter_type == METER_ELECTRIC && mr[0].rate == 1 && mr[0].scale == 0 && fabs(mr[0].value - 7587.046) < 1e-9);
+    CHECK(mr[1].scale == 2 && fabs(mr[1].value - 399.0) < 1e-6 && !strcmp(zw_reading_unit(&mr[1]), "W"));
+    nm = zw_parse_mtm_current(ep1, sizeof ep1, 1, mr, 8);
+    CHECK(nm == 2);
+    CHECK(mr[0].meter_type == METER_GAS && mr[0].scale == 0 && fabs(mr[0].value - 9482.591) < 1e-9);
+    CHECK(mr[1].scale == 8 && fabs(mr[1].value - 0.056) < 1e-9 && !strcmp(zw_reading_unit(&mr[1]), "m3/h"));
+    CHECK(zw_parse_mtm_current(ep4, 15, 4, mr, 8) == 0);   /* truncated: nothing */
+    /* the whole frame: CRC16 [ MultiChannel ep4 [ MTM Current Data Report ] ] from node 4 */
+    uint8_t f[64] = { 0x00, 4, 0, 0x56, 0x01, CC_MULTI_CHANNEL, 0x0D, 0x04, 0x00, CC_METER_TBL_MONITOR, 0x0D };
+    size_t fl = 11;
+    memcpy(&f[fl], ep4, sizeof ep4);
+    fl += sizeof ep4;
+    c = zw_crc16(&f[3], fl - 3);
+    f[fl++] = (uint8_t)(c >> 8);
+    f[fl++] = (uint8_t)c;
+    f[2] = (uint8_t)(fl - 3);
+    ctrl.nodes[4].present = 1;
+    zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, f, fl, &ctrl);
+    CHECK(fabs(ctrl.nodes[4].energy_kwh - 7587.046) < 1e-9 && fabs(ctrl.nodes[4].power_w - 399.0) < 1e-6);
+    printf("[bench] Meter Table Monitor (meter adapter, .18 frames) OK\n");
+
     /* switching: state only after a delivered transmit status */
     CHECK(zw_send_basic_set(&ser, &ctrl, 3, 1) == 0 && ctrl.nodes[3].state == 1);
     ctrl.nodes[9].present = 1;

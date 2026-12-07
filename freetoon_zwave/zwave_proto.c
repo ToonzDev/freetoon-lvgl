@@ -245,6 +245,7 @@ void zw_proto_tick(zw_serial_t *ser, zw_controller_t *ctrl) {
 const char *zw_reading_unit(const zw_reading_t *rd) {
     static const char *const EL[] = { "kWh", "kVAh", "W", "pulses", "V", "A", "PF", "?" };
     static const char *const GW[] = { "m3", "ft3", "US gal", "pulses", "?", "?", "?", "?" };
+    if (rd->scale == 8) return "m3/h";   /* gas / water flow (Meter Table Monitor) */
     if (rd->meter_type == METER_ELECTRIC) return EL[rd->scale & 7];
     if (rd->meter_type == METER_GAS || rd->meter_type == METER_WATER) return GW[rd->scale & 7];
     return "?";
@@ -272,6 +273,37 @@ int zw_parse_meter_report(const uint8_t *p, size_t len, zw_reading_t *rd) {
     rd->value      = v;
     rd->at         = (long)time(NULL);
     return 0;
+}
+
+int zw_parse_mtm_current(const uint8_t *p, size_t len, uint8_t ep, zw_reading_t *out, int max) {
+    if (len < 12 || max <= 0) return 0;
+    uint8_t rate = p[1] & 0x03;
+    uint32_t ds = (uint32_t)p[2] | (uint32_t)p[3] << 8 | (uint32_t)p[4] << 16;
+    int gas = (ds & 0x02) != 0;
+    size_t off = 12;                      /* after the time stamp */
+    int n = 0;
+    for (int bit = 0; bit < 24 && n < max; bit++) {
+        if (!(ds & (1u << bit))) continue;
+        if (off + 5 > len) break;
+        uint8_t prec = (uint8_t)(p[off] >> 5);
+        uint32_t u = (uint32_t)p[off + 1] << 24 | (uint32_t)p[off + 2] << 16 |
+                     (uint32_t)p[off + 3] << 8 | p[off + 4];
+        off += 5;
+        double v = (double)(int32_t)u;
+        for (uint8_t i = 0; i < prec; i++) v /= 10.0;
+        zw_reading_t *rd = &out[n];
+        memset(rd, 0, sizeof *rd);
+        rd->ep = ep;
+        rd->rate = rate;
+        rd->at = (long)time(NULL);
+        rd->meter_type = gas ? METER_GAS : METER_ELECTRIC;
+        if (bit == 0)                 { rd->scale = 0; rd->value = v; }          /* kWh / m3 */
+        else if (bit == 4 && !gas)    { rd->scale = 2; rd->value = v * 1000.0; } /* kW -> W */
+        else if (bit == 1 && gas)     { rd->scale = 8; rd->value = v; }          /* m3/h */
+        else continue;                /* a dataset we do not know yet */
+        n++;
+    }
+    return n;
 }
 
 static void store_reading(zw_controller_t *ctrl, zw_node_t *nd, const zw_reading_t *rd) {
@@ -321,6 +353,10 @@ static void handle_command(zw_controller_t *ctrl, zw_node_t *nd, uint8_t ep,
         if (ep == 0 || nd->state < 0) nd->state = cmd[2];
     } else if (cc == CC_BATTERY && op == 0x03 && cmd_len >= 3) {
         nd->battery_pct = (cmd[2] == 0xFF) ? 0 : cmd[2];
+    } else if (cc == CC_METER_TBL_MONITOR && op == 0x0D) {
+        zw_reading_t rds[8];
+        int n = zw_parse_mtm_current(cmd + 2, cmd_len - 2, ep, rds, 8);
+        for (int i = 0; i < n; i++) store_reading(ctrl, nd, &rds[i]);
     } else if (cc == CC_METER && op == 0x02) {
         zw_reading_t rd;
         if (zw_parse_meter_report(cmd + 2, cmd_len - 2, &rd) == 0) {

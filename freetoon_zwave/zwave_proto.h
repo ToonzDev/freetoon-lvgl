@@ -126,6 +126,18 @@ int zw_parse_meter_report(const uint8_t *p, size_t len, zw_reading_t *rd);
 /* CRC-16 of the CRC-16 Encapsulation CC (CCITT, start 0x1D0F, over the
  * command from the 0x56 byte up to the CRC). */
 uint16_t zw_crc16(const uint8_t *p, size_t len);
+/* Decode a Meter Table Monitor Current Data Report (CC 0x3D, command 0x0D;
+ * p = after those two bytes), as the Eneco meter adapter sends it, into at
+ * most max readings; returns how many. Captured on .18 (2026-12-07):
+ *   [reports to follow] [rate: bits 1-0, 1 import / 2 export]
+ *   [dataset: 3-byte bitmask, LSB first] [year 2] [mon] [day] [h] [min] [s]
+ *   per dataset bit: [precision bits 7-5 | scale bits 4-0] [value, 4 bytes]
+ * Dataset bit 0 is the counter (kWh, or m3 for gas); bit 4 the electric
+ * power (kW, stored as W, scale 2); bit 1 the gas flow (m3/h, scale 8). A
+ * dataset with bit 1 is gas, otherwise electricity. (The meter's own time
+ * stamp is not used: on .18 it is off by a year and runs fast.) */
+int zw_parse_mtm_current(const uint8_t *p, size_t len, uint8_t ep, zw_reading_t *out, int max);
+
 /* Human-readable unit of a reading ("kWh", "W", "m3", ...). */
 const char *zw_reading_unit(const zw_reading_t *rd);
 
