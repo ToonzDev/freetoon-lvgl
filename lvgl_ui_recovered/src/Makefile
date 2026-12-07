@@ -163,6 +163,10 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  lv_font_os_reg_13.c lv_font_os_reg_14.c lv_font_os_reg_15.c \
                  lv_font_os_reg_16.c lv_font_os_reg_18.c lv_font_os_reg_20.c \
                  lv_font_os_reg_24.c lv_font_os_reg_30.c lv_font_os_semi_28.c
+# Layout checker: simulator only (SIM_CHECK=1 toonui-sim all <dir>)
+ifneq (,$(filter sim sim1,$(TARGET)))
+APP_SRC += ui_check.c
+endif
 ALL_SRC       := $(APP_SRC) $(LVGL_SRC) $(LVDRV_SRC)
 OBJ           := $(patsubst %.c,$(BUILDDIR)/%.o,$(ALL_SRC))
 

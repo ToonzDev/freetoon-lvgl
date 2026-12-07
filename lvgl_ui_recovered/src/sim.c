@@ -1076,10 +1076,13 @@ static int sim_soak(int rounds) {
     return grew ? 1 : 0;
 }
 
+int ui_check_run(lv_obj_t * root, const char * name);
+static const char * g_check_name = NULL;
 static void render_one(create_fn fn, const char * out) {
     lv_obj_t * scr = fn();
     lv_scr_load(scr);
     pump(150);
+    if (getenv("SIM_CHECK")) ui_check_run(scr, g_check_name ? g_check_name : out);
     dump_ppm(out);
 }
 
@@ -1108,6 +1111,9 @@ int main(int argc, char ** argv) {
     lv_indev_drv_register(&id);
 
     settings_load();   /* defaults when /mnt/data/toonui.cfg is absent */
+    /* checker matrix: SIM_LANG=en|nl, SIM_LIGHT=0|1 */
+    if (getenv("SIM_LANG"))  settings.language = !strcmp(getenv("SIM_LANG"), "en") ? 1 : 0;
+    if (getenv("SIM_LIGHT")) settings.home_light_mode = atoi(getenv("SIM_LIGHT")) ? 1 : 0;
     mock_state();
     { extern void sched_init(void); sched_init(); }
     if (getenv("SIM_BOILER_REMOTE") && strcmp(argc > 1 ? argv[1] : "", "webserve")) {
@@ -1525,6 +1531,7 @@ int main(int argc, char ** argv) {
         char path[256];
         for (int i = 0; i < N_SCREENS; i++) {
             snprintf(path, sizeof path, "%s/sim_%s.ppm", dir, SCREENS[i].name);
+            g_check_name = SCREENS[i].name;
             render_one(SCREENS[i].fn, path);
             fprintf(stderr, "[sim] %-12s -> %s  (%dx%d)\n", SCREENS[i].name, path, DISP_HOR, DISP_VER);
         }

@@ -1,0 +1,10 @@
+# Findings of the simulator layout checker that are accepted for now.
+# Used by scripts/ui_check_matrix.sh: a finding is "known" when its screen + kind + text
+# is on a line here. Position and size do not matter. This file may only SHRINK:
+# fix the finding and delete its line. Adding a line needs a reason in the PR text.
+# Lines are in the form  [check] <screen> <KIND> "<text>"   (text as the checker prints it).
+
+# The text box of the big room temperature overlaps the "Thuis: 19.5" line by about 4 px.
+# The digits do not touch. Dim screens are tuned by hand; leave until the dim block is rebuilt.
+[check] dim OVERLAP "20.0"
+[check] dim_grid OVERLAP "20.0"
