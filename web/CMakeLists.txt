@@ -73,6 +73,7 @@ file(GLOB FT_SOURCES CONFIGURE_DEPENDS ${FREETOON}/*.c)
 list(REMOVE_ITEM FT_SOURCES
     ${FREETOON}/main.c          # Toon-only main; replaced by main_wasm.c
     ${FREETOON}/sim.c           # has own main() (headless render-to-PPM)
+    ${FREETOON}/ui_check.c      # simulator-only layout checker (SIM_CHECK)
     ${FREETOON}/bootpick.c      # Toon-only boot picker
     ${FREETOON}/backlight.c     # /sys/class/backlight (Toon hardware)
     ${FREETOON}/evdump.c        # standalone evdev dumper (uses linux/input.h)
