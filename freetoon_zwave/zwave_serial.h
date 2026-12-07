@@ -75,7 +75,7 @@ typedef struct {
 
 /* Milliseconds on a monotonic clock. */
 long zw_now_ms(void);
-/* 1 when a process with `name` in its command line runs (e.g. hdrv_zwave). */
+/* 1 when a process whose program name (/proc/<pid>/comm) is `name` runs. */
 int  zw_process_running(const char *name);
 
 /* Open a real UART (baud=115200; locked with TIOCEXCL) or a PTY (baud=0). */

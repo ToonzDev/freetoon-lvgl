@@ -35,8 +35,9 @@ uint8_t zw_serial_checksum(const uint8_t *buf, size_t len) {
     return c;
 }
 
-/* 1 when a process named `name` runs (its /proc/<pid>/cmdline contains it:
- * the stock daemons show up as "HCBv2 hdrv_zwave ..."), 0 otherwise. */
+/* 1 when a process with the program name `name` runs (/proc/<pid>/comm,
+ * the kernel's name of the program: the stock daemon is "hdrv_zwave"; a
+ * shell that merely mentions the name in its command line does not count). */
 int zw_process_running(const char *name) {
     DIR *d = opendir("/proc");
     if (!d) return 0;
@@ -47,15 +48,15 @@ int zw_process_running(const char *name) {
         char *end;
         long pid = strtol(e->d_name, &end, 10);
         if (*end || pid <= 0 || pid == (long)self) continue;
-        char path[64], buf[256];
-        snprintf(path, sizeof path, "/proc/%ld/cmdline", pid);
+        char path[64], comm[64];
+        snprintf(path, sizeof path, "/proc/%ld/comm", pid);
         FILE *f = fopen(path, "r");
         if (!f) continue;
-        size_t n = fread(buf, 1, sizeof buf - 1, f);
+        if (fgets(comm, sizeof comm, f)) {
+            comm[strcspn(comm, "\n")] = 0;
+            if (strcmp(comm, name) == 0) found = 1;
+        }
         fclose(f);
-        for (size_t i = 0; i < n; i++) if (buf[i] == 0) buf[i] = ' ';
-        buf[n] = 0;
-        if (strstr(buf, name)) found = 1;
     }
     closedir(d);
     return found;
