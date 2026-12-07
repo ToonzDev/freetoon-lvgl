@@ -41,6 +41,7 @@
 #include "layout.h"
 #include "packages.h"
 #include "screen_zwave.h"
+#include "zwave.h"
 #include "notify.h"
 #include "update_check.h"
 #include "canonical_state.h"
@@ -1446,7 +1447,7 @@ static int handle_zwave_switch(int fd, const char * body) {
     zwave_dev_t z;
     for (int i = 0; zwave_dev_at(i, &z); i++) {
         if (!z.is_switch || strcmp(z.uuid, uuid)) continue;
-        boxtalk_zwave_basic_set(z.uuid, z.node_id, on ? 1 : 0);   /* send_msg is locked */
+        zwave_switch(z.uuid, z.node_id, on ? 1 : 0);   /* zwave.h; send_msg is locked */
         return send_status(fd, 200, "OK", "{\"ok\":1}");
     }
     return send_status(fd, 404, "Not Found", "{\"err\":\"no such Z-Wave switch\"}");

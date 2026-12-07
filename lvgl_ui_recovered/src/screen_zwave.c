@@ -1,17 +1,11 @@
 /*
  * Z-Wave management screen — Settings -> Z-Wave.
  *
- * Talks to the Toon's built-in Z-Wave controller (hdrv_zwave) over the
- * NATIVE BoxTalk bus via boxtalk.c — the same path qt-gui uses — not HTTP.
- *   GetDevices / NodeNeighborUpdate / IncludeDevice / ExcludeDevice /
- *   basicSet / SetDeviceName  on serviceId "specific1", destuuid
- *   qb-...:hdrv_zwave (see boxtalk_zwave_* + reference_toon_zwave_api memory).
- *
- * The device-list response (boxtalk_zwave_get_devices -> zwave_response_buf)
- * is XML: <u:GetDevicesResponse><devices> <device>... </device> ... </devices>.
- * We poll zwave_response_ready in the refresh timer and parse on the UI thread.
- * Fire-and-forget actions call boxtalk_zwave_* directly (send_msg is the same
- * lock-guarded path the thermostat +/- buttons already use from the UI thread).
+ * Talks to the Toon's Z-Wave network through zwave.h (backlog #121 step A;
+ * today zwave_eneco.c on hdrv_zwave): the device list (zwave_request_list,
+ * polled with zwave_poll_list in the refresh timer), switch states and watts
+ * (zwave_read_status), switch / rename / heal. Add and remove go through
+ * ma_admin.c. Actions are fire-and-forget on the UI thread (lock-guarded).
  *
  * "Enable control" gates the write actions and is a pure toonui setting
  * (settings.enable_zwave) — we do NOT poke the stock supportControl flag or
@@ -25,6 +19,8 @@
 #include "boxtalk.h"
 #include "ma_admin.h"
 #include "stats.h"
+#include "zwave.h"
+#include <math.h>
 #include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -370,251 +366,89 @@ const char * zwave_label(const zwave_dev_t * d, char * out, size_t outsz) {
 static int g_rows_built = 0;
 static time_t g_switch_settle_until = 0;
 
-/* Sync switch on/off states and power from hdrv_zwave?action=getDevices.json */
-static void sync_states_from_json_buf(const char * body) {
-    if (!body) return;
+/* Switch states and watts from the driver's status read (zwave.h). */
+static void sync_states_from(const zwave_node_t * st, int n) {
     time_t now = time(NULL);
     for (int i = 0; i < g_dev_count; i++) {
         zw_dev_t * d = &g_dev[i];
         if (!d->is_switch) continue;
-        char needle[64];
-        snprintf(needle, sizeof needle, "\"%s\"", d->uuid);
-        const char * p = strstr(body, needle);
-        if (!p && d->node_id > 0) {
-            snprintf(needle, sizeof needle, "\"dev_%d\"", d->node_id);
-            p = strstr(body, needle);
+        const zwave_node_t * s = NULL;
+        for (int k = 0; k < n && !s; k++)
+            if (!strcmp(st[k].uuid, d->uuid)) s = &st[k];
+        for (int k = 0; k < n && !s; k++)
+            if (d->node_id > 0 && st[k].node_id == d->node_id) s = &st[k];
+        if (!s) continue;
+        if (s->state >= 0) {
+            /* don't overwrite the state while a recent toggle settles; settle
+             * early once the driver reports the commanded state */
+            if (now >= g_switch_settle_until) d->state = s->state;
+            else if (s->state == d->state) g_switch_settle_until = 0;
         }
-        if (p) {
-            const char * next_dev = strstr(p + 1, "\"dev_");
-            const char * end = next_dev ? next_dev : p + strlen(p);
-
-            /* Don't overwrite state while waiting for recent user toggle to settle */
-            if (now >= g_switch_settle_until) {
-                const char * cs = strstr(p, "\"TargetStatus\":");
-                if (!cs || cs > end) cs = strstr(p, "\"CurrentState\":");
-                if (cs && cs < end) {
-                    while (*cs && *cs != ':' && cs < end) cs++;
-                    if (*cs == ':') {
-                        cs++;
-                        while (*cs == ' ' || *cs == '\"') cs++;
-                        if (*cs == '0' || *cs == '1')
-                            d->state = (*cs == '1') ? 1 : 0;
-                    }
-                }
-            } else {
-                /* If driver / device has already recorded the commanded state, settle early */
-                const char * cs = strstr(p, "\"TargetStatus\":");
-                if (!cs || cs > end) cs = strstr(p, "\"CurrentState\":");
-                if (cs && cs < end) {
-                    while (*cs && *cs != ':' && cs < end) cs++;
-                    if (*cs == ':') {
-                        cs++;
-                        while (*cs == ' ' || *cs == '\"') cs++;
-                        if ((*cs == '1' && d->state == 1) || (*cs == '0' && d->state == 0))
-                            g_switch_settle_until = 0;
-                    }
-                }
-            }
-
-            const char * flow = strstr(p, "\"CurrentElectricityFlow\"");
-            if (flow && flow < end) {
-                flow += strlen("\"CurrentElectricityFlow\"");
-                while (*flow && (*flow == ' ' || *flow == ':' || *flow == '\"')) flow++;
-                if (strncmp(flow, "NaN", 3) != 0 && strncmp(flow, "null", 4) != 0) {
-                    d->power_w = (float)atof(flow);
-                }
-            }
-            char custom[64] = "";
-            if (zwave_get_custom_name(d->uuid, d->node_id, custom, sizeof custom) && custom[0]) {
-                snprintf(d->name, sizeof d->name, "%s", custom);
-            }
-        }
+        if (!isnan(s->power_w)) d->power_w = s->power_w;
+        char custom[64] = "";
+        if (zwave_get_custom_name(d->uuid, d->node_id, custom, sizeof custom) && custom[0])
+            snprintf(d->name, sizeof d->name, "%s", custom);
     }
 }
 
-static void parse_devices_json_buf(const char * body) {
-    if (!body) return;
-    const char * p = body;
-    while (g_dev_count < MAX_ZW_DEV && (p = strstr(p, "\"dev_"))) {
-        const char * next = strstr(p + 5, "\"dev_");
-        const char * dend = next ? next : p + strlen(p);
-
-        /* Only real nodes ("dev_4"): skip a node's endpoints ("dev_4.1" — a
-         * meter adapter has one per meter) and "dev_settings_device". The
-         * BoxTalk GetDevices list the Z-Wave screen shows has only nodes, so
-         * these used to flash up in the list and vanish on its first refresh. */
-        {
-            const char * k = p + 5;
-            int numeric = (*k >= '0' && *k <= '9');
-            while (numeric && *k && *k != '"') { if (*k < '0' || *k > '9') numeric = 0; k++; }
-            if (!numeric) { p = next ? next : dend; continue; }
-        }
-
+/* The device list from the status read, when the screen has none yet (the
+ * home tiles use the list without opening this screen). */
+static void list_from_status(const zwave_node_t * st, int n) {
+    for (int k = 0; k < n && g_dev_count < MAX_ZW_DEV; k++) {
         zw_dev_t * d = &g_dev[g_dev_count];
         memset(d, 0, sizeof *d);
-
-        /* Extract uuid */
-        const char * u = strstr(p, "\"uuid\":");
-        if (u && u < dend) {
-            u += 7;
-            while (*u == ' ' || *u == '\"') u++;
-            size_t n = strcspn(u, "\",\r\n}");
-            if (n >= sizeof d->uuid) n = sizeof d->uuid - 1;
-            memcpy(d->uuid, u, n);
-            d->uuid[n] = 0;
-        }
-
-        /* Extract name */
-        const char * nm = strstr(p, "\"DeviceName\":");
-        if (!nm || nm > dend) nm = strstr(p, "\"name\":");
-        if (nm && nm < dend) {
-            nm += (*nm == '\"' && nm[1] == 'D') ? 13 : 7;
-            while (*nm == ' ' || *nm == '\"') nm++;
-            size_t n = strcspn(nm, "\",\r\n}");
-            if (n >= sizeof d->name) n = sizeof d->name - 1;
-            memcpy(d->name, nm, n);
-            d->name[n] = 0;
-        }
-
-        /* Extract type */
-        const char * tp = strstr(p, "\"type\":");
-        if (tp && tp < dend) {
-            tp += 7;
-            while (*tp == ' ' || *tp == '\"') tp++;
-            size_t n = strcspn(tp, "\",\r\n}");
-            if (n >= sizeof d->type) n = sizeof d->type - 1;
-            memcpy(d->type, tp, n);
-            d->type[n] = 0;
-        }
-
-        /* Extract nodeId / internalAddress */
-        const char * ia = strstr(p, "\"internalAddress\":");
-        if (ia && ia < dend) {
-            ia += 18;
-            while (*ia == ' ' || *ia == '\"') ia++;
-            d->node_id = atoi(ia);
-        }
-
-        /* Check switch CC or plug model */
-        const char * cc = strstr(p, "\"ccList\":");
-        if (!cc || cc > dend) cc = strstr(p, "\"supportedCC\":");
-        char cc_buf[256] = "";
-        if (cc && cc < dend) {
-            cc += (*cc == '\"' && cc[1] == 'c') ? 9 : 14;
-            while (*cc == ' ' || *cc == '\"' || *cc == ':') cc++;
-            size_t n = strcspn(cc, "\",\r\n}");
-            if (n >= sizeof cc_buf) n = sizeof cc_buf - 1;
-            memcpy(cc_buf, cc, n);
-            cc_buf[n] = 0;
-        }
-        d->is_switch = zwave_is_switch_device(d->type, d->name, cc_buf, d->node_id);
-
-        /* Switch state */
-        d->state = -1;
-        const char * cs = strstr(p, "\"TargetStatus\":");
-        if (!cs || cs > dend) cs = strstr(p, "\"CurrentState\":");
-        if (cs && cs < dend) {
-            while (*cs && *cs != ':' && cs < dend) cs++;
-            if (*cs == ':') {
-                cs++;
-                while (*cs == ' ' || *cs == '\"') cs++;
-                if (*cs == '0' || *cs == '1')
-                    d->state = (*cs == '1') ? 1 : 0;
-            }
-        }
-
-        /* Live power */
-        const char * flow = strstr(p, "\"CurrentElectricityFlow\"");
-        if (flow && flow < dend) {
-            flow += strlen("\"CurrentElectricityFlow\"");
-            while (*flow && (*flow == ' ' || *flow == ':' || *flow == '\"')) flow++;
-            if (strncmp(flow, "NaN", 3) != 0 && strncmp(flow, "null", 4) != 0) {
-                d->power_w = (float)atof(flow);
-            }
-        }
-
-        /* Apply custom name override if user renamed this device */
+        snprintf(d->uuid, sizeof d->uuid, "%s", st[k].uuid);
+        snprintf(d->name, sizeof d->name, "%s", st[k].name);
+        snprintf(d->type, sizeof d->type, "%s", st[k].type);
+        d->node_id = st[k].node_id;
+        d->is_switch = zwave_is_switch_device(d->type, d->name, st[k].cc, d->node_id);
+        d->state = st[k].state;
+        if (!isnan(st[k].power_w)) d->power_w = st[k].power_w;
         char custom[64] = "";
-        if (zwave_get_custom_name(d->uuid, d->node_id, custom, sizeof custom) && custom[0]) {
+        if (zwave_get_custom_name(d->uuid, d->node_id, custom, sizeof custom) && custom[0])
             snprintf(d->name, sizeof d->name, "%s", custom);
-        }
-
         if (d->uuid[0]) g_dev_count++;
-        p = next ? next : dend;
     }
 }
 
-static void sync_states_from_json(void) {
-    static char body[64 * 1024];
-    if (stats_http_get_local("hdrv_zwave?action=getDevices.json", body, sizeof body) != 0) return;
-    sync_states_from_json_buf(body);
+static void sync_states_from_driver(void) {
+    static zwave_node_t st[ZWAVE_NODE_MAX];
+    int n = zwave_read_status(st, ZWAVE_NODE_MAX);
+    if (n >= 0) sync_states_from(st, n);
 }
 
 void zwave_poll(void) {
-    static char body[64 * 1024];
-    if (stats_http_get_local("hdrv_zwave?action=getDevices.json", body, sizeof body) != 0) return;
-    if (g_dev_count == 0) {
-        parse_devices_json_buf(body);
-    } else {
-        sync_states_from_json_buf(body);
-    }
+    static zwave_node_t st[ZWAVE_NODE_MAX];
+    int n = zwave_read_status(st, ZWAVE_NODE_MAX);
+    if (n < 0) return;
+    if (g_dev_count == 0) list_from_status(st, n);
+    else sync_states_from(st, n);
 }
 
-/* Parse zwave_response_buf (GetDevicesResponse XML) into g_dev[].
- * Returns 1 if rows need rebuilding, 0 if device list/state unchanged. */
-static int parse_devices(void) {
+/* The driver's device list (zwave_poll_list) into g_dev[]. Returns 1 if the
+ * rows need rebuilding, 0 if the list and states are unchanged. */
+static int parse_devices(const zwave_node_t * nodes, int n) {
     zw_dev_t old_dev[MAX_ZW_DEV];
     int old_count = g_dev_count;
     memcpy(old_dev, g_dev, sizeof(old_dev));
 
     g_dev_count = 0;
-    const char * buf = zwave_response_buf;
-    const char * ds = strstr(buf, "<devices>");
-    const char * de = strstr(buf, "</devices>");
-    if (!ds || !de) return 0;
-    ds += strlen("<devices>");
-
-    const char * scan = ds;
-    while (g_dev_count < MAX_ZW_DEV) {
-        const char * d0 = strstr(scan, "<device>");
-        if (!d0 || d0 >= de) break;
-        const char * d1 = strstr(d0, "</device>");
-        if (!d1 || d1 > de) break;
-        d0 += strlen("<device>");
-
+    for (int k = 0; k < n && g_dev_count < MAX_ZW_DEV; k++) {
+        const zwave_node_t * s = &nodes[k];
         zw_dev_t * d = &g_dev[g_dev_count];
         memset(d, 0, sizeof *d);
-        xml_elem(d0, d1, "uuid", d->uuid, sizeof d->uuid);
-        if (!xml_elem(d0, d1, "name", d->name, sizeof d->name) || !d->name[0]) {
-            if (!xml_elem(d0, d1, "deviceName", d->name, sizeof d->name) || !d->name[0]) {
-                xml_elem(d0, d1, "devicename", d->name, sizeof d->name);
-            }
-        }
-        xml_elem(d0, d1, "type", d->type, sizeof d->type);
-
-        char tmp[64];
-        if (xml_elem(d0, d1, "nodeId", tmp, sizeof tmp) && tmp[0])
-            d->node_id = atoi(tmp);
-        else if (xml_elem(d0, d1, "internalAddress", tmp, sizeof tmp))
-            d->node_id = atoi(tmp);
+        snprintf(d->uuid, sizeof d->uuid, "%s", s->uuid);
+        snprintf(d->name, sizeof d->name, "%s", s->name);
+        snprintf(d->type, sizeof d->type, "%s", s->type);
+        d->node_id = s->node_id;
 
         /* Apply custom name override if user renamed this device */
         char custom[64] = "";
-        if (d->uuid[0] && zwave_get_custom_name(d->uuid, d->node_id, custom, sizeof custom) && custom[0]) {
+        if (d->uuid[0] && zwave_get_custom_name(d->uuid, d->node_id, custom, sizeof custom) && custom[0])
             snprintf(d->name, sizeof d->name, "%s", custom);
-        }
+        d->is_switch = zwave_is_switch_device(d->type, d->name, s->cc, d->node_id);
 
-        /* Binary-switch capable */
-        char cc[256] = "";
-        if (xml_elem(d0, d1, "ccList", cc, sizeof cc) ||
-            xml_elem(d0, d1, "cclist", cc, sizeof cc) ||
-            xml_elem(d0, d1, "supportedCC", cc, sizeof cc) ||
-            xml_elem(d0, d1, "supportedCommandClasses", cc, sizeof cc) ||
-            xml_elem(d0, d1, "classes", cc, sizeof cc)) {
-        }
-        d->is_switch = zwave_is_switch_device(d->type, d->name, cc, d->node_id);
-
-        /* Check previous known switch state and power so we don't clobber it */
+        /* Keep the previous known switch state and power */
         int prev_state = -1;
         float prev_power = 0.0f;
         for (int j = 0; j < old_count; j++) {
@@ -625,30 +459,12 @@ static int parse_devices(void) {
             }
         }
         d->power_w = prev_power;
-
-        /* NOTE: Do NOT use <state>! In hdrv_zwave GetDevices XML, <state>1</state>
-         * is the Z-Wave node reachability/alive status, NOT the switch on/off state. */
-        if (xml_elem(d0, d1, "TargetStatus", tmp, sizeof tmp) && tmp[0])
-            d->state = atoi(tmp);
-        else if (xml_elem(d0, d1, "targetStatus", tmp, sizeof tmp) && tmp[0])
-            d->state = atoi(tmp);
-        else if (xml_elem(d0, d1, "CurrentState", tmp, sizeof tmp) && tmp[0])
-            d->state = atoi(tmp);
-        else if (xml_elem(d0, d1, "currentState", tmp, sizeof tmp) && tmp[0])
-            d->state = atoi(tmp);
-        else if (prev_state >= 0)
-            d->state = prev_state;
-        else
-            d->state = 0;
-
+        d->state = s->state >= 0 ? s->state : prev_state >= 0 ? prev_state : 0;
         if (d->uuid[0]) g_dev_count++;
-        scan = d1 + strlen("</device>");
     }
 
-    /* On initial load (before user interaction), sync real state from driver JSON */
-    if (!g_rows_built) {
-        sync_states_from_json();
-    }
+    /* On initial load (before user interaction), sync real state from the driver */
+    if (!g_rows_built) sync_states_from_driver();
 
     if (!g_rows_built || g_dev_count != old_count) return 1;
     for (int i = 0; i < g_dev_count; i++) {
@@ -662,7 +478,7 @@ static int parse_devices(void) {
 }
 
 /* ===================================================================== */
-/* Event handlers (all UI thread; boxtalk_zwave_* are lock-guarded)       */
+/* Event handlers (all UI thread; zwave_* (zwave.h) are lock-guarded)     */
 /* ===================================================================== */
 static void on_switch_toggled(lv_event_t * e) {
     zw_dev_t * d = (zw_dev_t *)lv_event_get_user_data(e);
@@ -670,7 +486,7 @@ static void on_switch_toggled(lv_event_t * e) {
     int want = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
     d->state = want;
     g_switch_settle_until = time(NULL) + 5;
-    boxtalk_zwave_basic_set(d->uuid, d->node_id, want);
+    zwave_switch(d->uuid, d->node_id, want);
     char lb[64];
     snprintf(g_status, sizeof g_status, "%s -> %s", zwave_label(d, lb, sizeof lb), want ? tr("aan", "on") : tr("uit", "off"));
     if (lbl_status) lv_label_set_text(lbl_status, g_status);
@@ -700,7 +516,7 @@ static void on_rename_save(lv_event_t * e) {
         clean[o++] = (char)c;
     }
     clean[o] = 0;
-    boxtalk_zwave_set_name(g_rename_uuid, clean);
+    zwave_rename(g_rename_uuid, clean);
     zwave_set_custom_name(g_rename_uuid, clean);
 
     /* Update in-memory list and redraw immediately so the new name appears right away */
@@ -801,7 +617,7 @@ static void on_delete_confirm(lv_event_t * e) {
     if (g_delete_uuid[0]) {
         ma_force_remove(g_delete_uuid);
         snprintf(g_status, sizeof g_status, "%s", tr("Apparaat verwijderd.", "Device removed."));
-        boxtalk_zwave_get_devices();
+        zwave_request_list();
     }
     delete_close();
 }
@@ -891,7 +707,7 @@ static void on_exclude(lv_event_t * e) {
 }
 static void on_heal(lv_event_t * e) {
     (void)e;
-    boxtalk_zwave_heal();
+    zwave_heal();
     snprintf(g_status, sizeof g_status, "%s", tr("Herstel aangevraagd - routering wordt op de achtergrond bijgewerkt.", "Heal requested - routing update runs in the background."));
 }
 
@@ -998,9 +814,10 @@ static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (!scr_root || lv_scr_act() != scr_root) return;
     /* Poll for a pending GetDevices response. */
-    if (zwave_response_ready) {
-        int need_rebuild = parse_devices();
-        zwave_response_ready = 0;
+    static zwave_node_t s_nodes[ZWAVE_NODE_MAX];
+    int s_n = 0;
+    if (zwave_poll_list(s_nodes, ZWAVE_NODE_MAX, &s_n)) {
+        int need_rebuild = parse_devices(s_nodes, s_n);
         if (need_rebuild) {
             build_rows();
             if (lbl_ctrl)
@@ -1055,7 +872,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* Periodically ask for the device list (every ~3 s, faster right after an
      * action sets g_poll_ticks = 0). */
     if (g_poll_ticks <= 0) {
-        boxtalk_zwave_get_devices();
+        zwave_request_list();
         g_poll_ticks = 3;
     } else {
         g_poll_ticks--;
@@ -1286,7 +1103,7 @@ static void zw_switch(zw_dev_t * d, int on) {
         client_link_zwave_set(d->uuid, on);
     } else {
         g_switch_settle_until = time(NULL) + 5;
-        boxtalk_zwave_basic_set(d->uuid, d->node_id, on ? 1 : 0);
+        zwave_switch(d->uuid, d->node_id, on ? 1 : 0);
     }
 }
 

@@ -7,7 +7,7 @@
  *                   (HAE_METER); happ_pwrusage aggregates it and publishes the
  *                   live power on the ElectricityFlowMeter BoxTalk service
  *                   (see meteradapter.c). "Found" = an HAE_METER node is in the
- *                   Z-Wave device list (native boxtalk_zwave_get_devices);
+ *                   Z-Wave device list (zwave.h: zwave_request_list);
  *                   "Online" = flow notifies are fresh (meter_state.connected).
  *                   A "Pair via Z-Wave" button starts Z-Wave inclusion — gated
  *                   behind an explicit confirm so we never auto-fire a mutating
@@ -23,6 +23,7 @@
 #include "settings.h"
 #include "theme.h"
 #include "boxtalk.h"
+#include "zwave.h"
 #include "meteradapter.h"
 #include "ketellog.h"
 #include <stdio.h>
@@ -59,27 +60,26 @@ static int  g_query_ticks = 0;
 /* ===================================================================== */
 /* Meter Z-Wave "found" detection                                        */
 /* ===================================================================== */
-/* The GetDevices response (zwave_response_buf) lists every node; the meter
- * shows up as an HAE_METER* type. We only need presence, so a substring scan
- * is enough and robust against the XML/JSON shape differences between fw. */
+/* The Z-Wave device list (zwave.h) has every node; the meter shows up as an
+ * HAE_METER* type. */
 static void scan_met_found(void) {
-    if (!zwave_response_ready) return;
-    const char * p = strstr(zwave_response_buf, "HAE_METER");
-    g_met_found = (p != NULL);
+    static zwave_node_t nodes[ZWAVE_NODE_MAX];
+    int n = 0;
+    if (!zwave_poll_list(nodes, ZWAVE_NODE_MAX, &n)) return;
+    const zwave_node_t * m = NULL;
+    for (int i = 0; i < n && !m; i++)
+        if (strstr(nodes[i].type, "HAE_METER")) m = &nodes[i];
+    g_met_found = (m != NULL);
     g_met_scanned = 1;
-    if (g_met_found) {
-        char snippet[64] = {0};
-        strncpy(snippet, p, sizeof(snippet) - 1);
-        snippet[strcspn(snippet, "\" \r\n<")] = '\0';
+    if (m) {
         time_t now = time(NULL);
         fprintf(stderr, "[adapters] Z-Wave meter node found: '%s' (online=%d, last_flow=%ld s ago, power=%.1f W)\n",
-                snippet, meter_state.connected,
+                m->type, meter_state.connected,
                 meter_state.last_flow_s ? (long)(now - meter_state.last_flow_s) : -1L,
                 (double)meter_state.power_w);
     } else {
-        fprintf(stderr, "[adapters] Z-Wave scan: no HAE_METER in device list (buf len: %zu)\n", strlen(zwave_response_buf));
+        fprintf(stderr, "[adapters] Z-Wave scan: no HAE_METER in the device list (%d nodes)\n", n);
     }
-    zwave_response_ready = 0;
 }
 
 /* ===================================================================== */
@@ -159,7 +159,7 @@ static void update_ket_labels(void) {
 static void on_met_test(lv_event_t * e) {
     (void)e;
     fprintf(stderr, "[adapters] on_met_test: query Z-Wave devices + probe happ_pwrusage\n");
-    boxtalk_zwave_get_devices();   /* refresh found-state; flow drives online */
+    zwave_request_list();   /* refresh found-state; flow drives online */
     probe_happ_pwrusage();
     g_query_ticks = 2;
     lv_label_set_text(lbl_met_sub, tr("Z-Wave + live verbruik opvragen...", "Querying Z-Wave + live flow..."));
@@ -197,7 +197,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* Refresh the Z-Wave device list periodically (read-only) so "found"
      * stays current without continuous polling of the value. */
     if (g_query_ticks <= 0) {
-        boxtalk_zwave_get_devices();
+        zwave_request_list();
         if (g_met_found && !meter_state.connected) {
             probe_happ_pwrusage();
         }
