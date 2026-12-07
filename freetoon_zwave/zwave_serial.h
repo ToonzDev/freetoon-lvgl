@@ -28,6 +28,10 @@
 #define FUNC_ID_ZW_REMOVE_NODE_FROM_NETWORK  0x4B
 #define FUNC_ID_ZW_REQUEST_NODE_INFO         0x60
 #define FUNC_ID_ZW_SEND_DATA_ABORT           0x16
+#define FUNC_ID_SERIAL_API_APPL_NODE_INFO    0x03
+#define FUNC_ID_ZW_ENABLE_SUC                0x52
+#define FUNC_ID_ZW_SET_SUC_NODE_ID           0x54
+#define FUNC_ID_ZW_GET_SUC_NODE_ID           0x56
 
 /* ZW_SEND_DATA TX options */
 #define TRANSMIT_OPTION_ACK        0x01

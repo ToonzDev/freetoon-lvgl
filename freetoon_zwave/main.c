@@ -6,6 +6,12 @@
  *              logs every report the network sends (meter values decoded).
  *              Sends nothing that changes the chip or the network.
  *   --list     the probe's node list, then exit.
+ *   --driver   the real driver: writes allowed. At start the controller
+ *              setup hdrv_zwave does (node information, SUC role); with
+ *              --meter-adapter N also the Eneco meter adapter's setup
+ *              (configuration parameter 5 = 1, a first data request).
+ *   --api [p]  FreeToon's HTTP API on 127.0.0.1:p (default 10082, see
+ *              zwave_api.c); read-only unless --driver.
  *   --bxt      also the BoxTalk front (zwave_bxt.c: switch, rename,
  *              include / exclude, heal). Experimental: it uses the stock
  *              UUID <host>:hdrv_zwave and its protocol differs from
@@ -22,6 +28,7 @@
  * opened with TIOCEXCL, so a respawned hdrv_zwave cannot share it.
  */
 #define _GNU_SOURCE
+#include "zwave_api.h"
 #include "zwave_bxt.h"
 #include "zwave_proto.h"
 #include "zwave_serial.h"
@@ -73,7 +80,7 @@ static void print_nodes(const zw_controller_t *ctrl, const char *dev) {
 int main(int argc, char **argv) {
     const char *dev = NULL;
     const char *store_path = ZWAVE_DEFAULT_STORE;
-    int use_bxt = 0, list_only = 0, force = 0;
+    int use_bxt = 0, list_only = 0, force = 0, driver = 0, api_port = 0, meter_node = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--bench") == 0) {
 #ifdef ZW_BENCH
@@ -88,6 +95,12 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--bxt") == 0)   use_bxt = 1;
         else if (strcmp(argv[i], "--list") == 0)  list_only = 1;
         else if (strcmp(argv[i], "--force") == 0) force = 1;
+        else if (strcmp(argv[i], "--driver") == 0) driver = 1;
+        else if (strcmp(argv[i], "--api") == 0) {
+            api_port = ZW_API_PORT;
+            if (i + 1 < argc && argv[i + 1][0] != '-') api_port = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "--meter-adapter") == 0 && i + 1 < argc) meter_node = atoi(argv[++i]);
         else { fprintf(stderr, "unknown option %s (see main.c)\n", argv[i]); return 2; }
     }
 
@@ -124,12 +137,34 @@ int main(int argc, char **argv) {
     print_nodes(&ctrl, dev);
     if (list_only) { zw_serial_close(&ser); return 0; }
 
+    if (driver) {
+#ifdef TOON1
+        zw_controller_setup(&ser, &ctrl, ZW_NIF_TOON1, ZW_NIF_TOON1_LEN);
+#else
+        zw_controller_setup(&ser, &ctrl, ZW_NIF_TOON2, ZW_NIF_TOON2_LEN);
+#endif
+        if (meter_node >= 1 && meter_node <= ZW_MAX_NODES && ctrl.nodes[meter_node].present)
+            zw_meter_adapter_setup(&ser, &ctrl, (uint8_t)meter_node);
+    } else if (meter_node) {
+        fprintf(stderr, "freetoon_zwave: --meter-adapter needs --driver (it writes); ignored\n");
+    }
+    if (use_bxt && !driver) {
+        fprintf(stderr, "freetoon_zwave: --bxt needs --driver (it switches and includes); ignored\n");
+        use_bxt = 0;
+    }
+
+    zw_api_t api;
+    memset(&api, 0, sizeof api);
+    api.listen_fd = -1;
+    if (api_port && zw_api_open(&api, api_port, &ser, &ctrl, store_path, driver) == 0)
+        printf("freetoon_zwave: API on 127.0.0.1:%d (%s)\n", api_port, driver ? "read and write" : "read-only");
+
     zw_bxt_t bxt;
     time_t last_announce = 0;
     if (use_bxt) {
         zw_bxt_init(&bxt, &ser, &ctrl, store_path);
         printf("freetoon_zwave: BoxTalk front on, uuid %s\n", bxt.our_uuid);
-    } else {
+    } else if (!driver) {
         printf("freetoon_zwave: read-only probe; logging reports (Ctrl-C / SIGTERM to stop)\n");
     }
     fflush(stdout);
@@ -148,9 +183,11 @@ int main(int argc, char **argv) {
                 if (zw_bxt_poll(&bxt, 50) < 0) zw_bxt_close(&bxt);
             }
         }
-        zw_serial_poll(&ser, 50);
+        zw_serial_poll(&ser, api.listen_fd >= 0 ? 25 : 50);
+        if (api.listen_fd >= 0) zw_api_poll(&api, 25);
         zw_proto_tick(&ser, &ctrl);
     }
+    zw_api_close(&api);
 
     /* never leave the chip in include / exclude mode */
     if (ctrl.mgmt_mode == ZW_MGMT_ADD) zw_stop_include(&ser, &ctrl);

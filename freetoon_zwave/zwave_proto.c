@@ -143,6 +143,64 @@ int zw_send_basic_get(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id) 
     return zw_send_data(ser, ctrl, node_id, cmd, sizeof(cmd));
 }
 
+/* ---- controller setup, as hdrv_zwave does it --------------------------- */
+
+/* SetApplicationNodeInformation payloads from the captures (2026-12-07):
+ * [device options] [generic: static controller] [specific] [CC count] [CCs] */
+const uint8_t ZW_NIF_TOON1[] = { 0x03, 0x02, 0x01, 0x06, 0x56, 0x72, 0x98, 0x9F, 0xEF, 0x8B };
+const size_t  ZW_NIF_TOON1_LEN = sizeof ZW_NIF_TOON1;
+const uint8_t ZW_NIF_TOON2[] = { 0x03, 0x02, 0x01, 0x13, 0x5E, 0x86, 0x59, 0x85, 0x72, 0x98, 0x9F, 0x5A,
+                                 0x22, 0x73, 0x56, 0xEF, 0x98, 0x9F, 0x85, 0x8E, 0x56, 0x84, 0x60 };
+const size_t  ZW_NIF_TOON2_LEN = sizeof ZW_NIF_TOON2;
+
+int zw_controller_setup(zw_serial_t *ser, zw_controller_t *ctrl, const uint8_t *nif, size_t nif_len) {
+    if (!ser || !ctrl || !nif || !nif_len) return -1;
+    int rc = 0;
+    if (zw_serial_send_frame(ser, ZW_REQ, FUNC_ID_SERIAL_API_APPL_NODE_INFO, nif, nif_len) != 0) rc = -1;
+    uint8_t resp[8];
+    const uint8_t en[2] = { 0x01, 0x01 };                        /* SUC on, ID server */
+    if (zw_serial_request(ser, FUNC_ID_ZW_ENABLE_SUC, en, sizeof en, resp, sizeof resp, 2000) < 1) rc = -1;
+    int suc = zw_serial_request(ser, FUNC_ID_ZW_GET_SUC_NODE_ID, NULL, 0, resp, sizeof resp, 2000) >= 1 ? resp[0] : -1;
+    /* as captured: SetSUCNodeID(this node, on, tx option, capabilities, no callback),
+     * also when it already is the SUC */
+    const uint8_t set[5] = { ctrl->node_id, 0x01, 0x01, 0x00, 0x00 };
+    if (zw_serial_request(ser, FUNC_ID_ZW_SET_SUC_NODE_ID, set, sizeof set, resp, sizeof resp, 2000) < 1) rc = -1;
+    fprintf(stderr, "[zw] controller setup: node information set, SUC was node %d, now %u (%s)\n",
+            suc, ctrl->node_id, rc ? "not all accepted" : "ok");
+    return rc;
+}
+
+int zw_send_cmd(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, uint8_t ep, int crc,
+                const uint8_t *cmd, size_t cmd_len) {
+    uint8_t buf[64];
+    size_t n = 0;
+    if (cmd_len > 40) return -1;
+    if (crc) { buf[n++] = CC_CRC16_ENCAP; buf[n++] = 0x01; }
+    if (ep) { buf[n++] = CC_MULTI_CHANNEL; buf[n++] = 0x0D; buf[n++] = 0x00; buf[n++] = ep; }
+    memcpy(buf + n, cmd, cmd_len);
+    n += cmd_len;
+    if (crc) {
+        uint16_t c = zw_crc16(buf, n);
+        buf[n++] = (uint8_t)(c >> 8);
+        buf[n++] = (uint8_t)c;
+    }
+    return zw_send_data(ser, ctrl, node_id, buf, n);
+}
+
+int zw_meter_adapter_setup(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id) {
+    /* Configuration Set: parameter 5, size 1, value 1 (as hdrv_zwave) */
+    const uint8_t cfg[5] = { 0x70, 0x04, 0x05, 0x01, 0x01 };
+    int rc = zw_send_cmd(ser, ctrl, node_id, 0, 1, cfg, sizeof cfg);
+    /* Current Data Get, dataset as hdrv_zwave asks it per endpoint */
+    static const struct { uint8_t ep, ds; } GET[] = { { 4, 0x11 }, { 6, 0x11 }, { 1, 0x03 } };
+    for (size_t i = 0; i < sizeof GET / sizeof GET[0]; i++) {
+        const uint8_t get[5] = { CC_METER_TBL_MONITOR, 0x0C, GET[i].ds, 0x00, 0x00 };
+        if (zw_send_cmd(ser, ctrl, node_id, GET[i].ep, 1, get, sizeof get) != 0) rc = -1;
+    }
+    fprintf(stderr, "[zw] meter adapter node %u: configured, data asked (%s)\n", node_id, rc ? "not all delivered" : "ok");
+    return rc;
+}
+
 /* ---- include / exclude ------------------------------------------------ */
 
 static int mgmt_start(zw_serial_t *ser, zw_controller_t *ctrl, int mode, int timeout_s) {

@@ -114,6 +114,30 @@ int zw_stop_exclude(zw_serial_t *ser, zw_controller_t *ctrl);
 /* Heal: start; the nodes are done one by one from zw_proto_tick(). */
 int zw_heal_network(zw_serial_t *ser, zw_controller_t *ctrl);
 
+/* What hdrv_zwave does at start (captured on .24 and .18), for when this
+ * driver replaces it: the controller's node information (nif: the bytes of
+ * SetApplicationNodeInformation as hdrv_zwave sends them on that Toon type),
+ * EnableSUC, GetSUCNodeID, SetSUCNodeID (this controller as SUC). WRITES TO
+ * THE CHIP: driver mode only. 0 = all accepted. */
+int zw_controller_setup(zw_serial_t *ser, zw_controller_t *ctrl, const uint8_t *nif, size_t nif_len);
+/* The node information hdrv_zwave sets on a Toon 1 (Z-Wave 3.67) and on a
+ * Toon 2 (SDK 6.1), from the captures. */
+extern const uint8_t ZW_NIF_TOON1[];
+extern const size_t  ZW_NIF_TOON1_LEN;
+extern const uint8_t ZW_NIF_TOON2[];
+extern const size_t  ZW_NIF_TOON2_LEN;
+
+/* Send a command to node (endpoint ep, 0 = the node itself), Multi
+ * Channel encapsulated for ep > 0 and CRC-16 encapsulated when crc is set
+ * (the meter adapter takes everything that way). 0 = delivered. */
+int zw_send_cmd(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, uint8_t ep, int crc,
+                const uint8_t *cmd, size_t cmd_len);
+/* The meter adapter as hdrv_zwave sets it up: configuration parameter 5 =
+ * 1, then a Current Data Get on its meter endpoints (1 gas, 4 normal, 6
+ * low tariff) so values arrive at once. WRITES (a configuration
+ * parameter): driver mode only. */
+int zw_meter_adapter_setup(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id);
+
 /* Timeouts and the next heal step; call from the main loop (~every 50 ms). */
 void zw_proto_tick(zw_serial_t *ser, zw_controller_t *ctrl);
 

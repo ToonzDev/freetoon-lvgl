@@ -3,6 +3,7 @@
  * (host build only: make TARGET=host test). No hardware involved.
  */
 #define _GNU_SOURCE
+#include "zwave_api.h"
 #include "zwave_bxt.h"
 #include "zwave_proto.h"
 #include "zwave_serial.h"
@@ -17,6 +18,8 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <termios.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <unistd.h>
 
 static int fails = 0;
@@ -28,6 +31,11 @@ typedef struct {
     volatile int stop;
     volatile int ignore_add;         /* do not answer ADD_NODE (timeout test) */
     volatile int add_stop_cb, add_stop_final, remove_stop_final, heal_reqs;
+    volatile int nif_n, enable_suc, get_suc, set_suc;
+    uint8_t nif[64], set_suc_pl[8];
+    uint8_t sent[8][64];             /* SendData payloads, in order */
+    volatile int nsent;
+    size_t sent_len[8];
 } mock_chip_t;
 
 static void mock_send_frame(int fd, uint8_t type, uint8_t func_id, const uint8_t *payload, size_t len) {
@@ -85,8 +93,19 @@ static void *mock_chip_thread(void *arg) {
             uint8_t resp[6] = { 0xD3, 0x9C, 0x00, 0x04, 0x10, 0x01 };
             if (pl[0] == 6) { resp[4] = 0x31; resp[5] = 0x02; }   /* a meter */
             mock_send_frame(mc->master_fd, ZW_RES, func_id, resp, sizeof(resp));
+        } else if (func_id == FUNC_ID_SERIAL_API_APPL_NODE_INFO) {
+            mc->nif_n = (int)(plen < sizeof mc->nif ? plen : sizeof mc->nif);
+            memcpy(mc->nif, pl, (size_t)mc->nif_n);
+        } else if (func_id == FUNC_ID_ZW_ENABLE_SUC || func_id == FUNC_ID_ZW_GET_SUC_NODE_ID ||
+                   func_id == FUNC_ID_ZW_SET_SUC_NODE_ID) {
+            if (func_id == FUNC_ID_ZW_ENABLE_SUC) mc->enable_suc++;
+            if (func_id == FUNC_ID_ZW_GET_SUC_NODE_ID) mc->get_suc++;
+            if (func_id == FUNC_ID_ZW_SET_SUC_NODE_ID) { mc->set_suc++; memcpy(mc->set_suc_pl, pl, plen < 8 ? plen : 8); }
+            const uint8_t one[1] = { 0x01 };
+            mock_send_frame(mc->master_fd, ZW_RES, func_id, one, 1);
         } else if (func_id == FUNC_ID_ZW_SEND_DATA && plen >= 4) {
             uint8_t node = pl[0], cb = pl[plen - 1];
+            if (mc->nsent < 8 && plen <= 64) { memcpy(mc->sent[mc->nsent], pl, plen); mc->sent_len[mc->nsent] = plen; mc->nsent++; }
             const uint8_t ok[1] = { 0x01 };
             mock_send_frame(mc->master_fd, ZW_RES, func_id, ok, 1);
             uint8_t st[2] = { cb, (uint8_t)(node == 9 ? 0x01 : 0x00) };   /* node 9: no ACK */
@@ -150,6 +169,32 @@ static int bxt_peer_recv(int fd, char *buf, size_t cap) {
     }
     buf[cap - 1] = '\0';
     return (int)pos;
+}
+
+/* one GET against the driver's API, answered by zw_api_poll in this thread;
+ * returns the HTTP status, the body in out */
+static int api_get(zw_api_t *api, const char *path, char *out, size_t n) {
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(10182);
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(s, (struct sockaddr *)&sa, sizeof sa) != 0) { close(s); return -1; }
+    char req[256];
+    int rl = snprintf(req, sizeof req, "GET %s HTTP/1.0\r\n\r\n", path);
+    if (write(s, req, (size_t)rl) != rl) { close(s); return -1; }
+    zw_api_poll(api, 500);
+    size_t got = 0;
+    ssize_t r;
+    while (got + 1 < n && (r = read(s, out + got, n - 1 - got)) > 0) got += (size_t)r;
+    out[got] = 0;
+    close(s);
+    int code = 0;
+    sscanf(out, "HTTP/1.0 %d", &code);
+    char *body = strstr(out, "\r\n\r\n");
+    if (body) memmove(out, body + 4, strlen(body + 4) + 1);
+    return code;
 }
 
 static int n_readings = 0;
@@ -307,6 +352,50 @@ int zw_run_bench(void) {
     run_loop(&ser, &ctrl, 3000, 1);
     CHECK(ctrl.heal_next == 0 && mc.heal_reqs == 2);
     printf("[bench] heal one by one OK\n");
+
+    /* controller setup and the meter adapter, as hdrv_zwave does it: the
+     * frames must equal the ones captured from hdrv_zwave on .18 */
+    CHECK(zw_controller_setup(&ser, &ctrl, ZW_NIF_TOON2, ZW_NIF_TOON2_LEN) == 0);
+    CHECK(mc.nif_n == (int)ZW_NIF_TOON2_LEN && !memcmp(mc.nif, ZW_NIF_TOON2, ZW_NIF_TOON2_LEN));
+    CHECK(mc.enable_suc == 1 && mc.get_suc == 1 && mc.set_suc == 1);
+    const uint8_t set_suc_cap[5] = { 0x01, 0x01, 0x01, 0x00, 0x00 };          /* .18: 54 01 01 01 00 00 */
+    CHECK(!memcmp(mc.set_suc_pl, set_suc_cap, 5));
+    mc.nsent = 0;
+    ctrl.nodes[4].present = 1;
+    CHECK(zw_meter_adapter_setup(&ser, &ctrl, 4) == 0);
+    /* .18: 13 04 09 56 01 70 04 05 01 01 09 f7 25 <cb> */
+    const uint8_t cfg_cap[12] = { 0x04, 0x09, 0x56, 0x01, 0x70, 0x04, 0x05, 0x01, 0x01, 0x09, 0xF7, 0x25 };
+    CHECK(mc.nsent == 4 && mc.sent_len[0] == 13 && !memcmp(mc.sent[0], cfg_cap, 12));
+    /* .18: 13 04 0d 56 01 60 0d 00 04 3d 0c 11 00 00 19 40 25 <cb> */
+    const uint8_t get_cap[16] = { 0x04, 0x0D, 0x56, 0x01, 0x60, 0x0D, 0x00, 0x04, 0x3D, 0x0C, 0x11, 0x00, 0x00, 0x19, 0x40, 0x25 };
+    CHECK(mc.sent_len[1] == 17 && !memcmp(mc.sent[1], get_cap, 16));
+    printf("[bench] controller + meter adapter setup equal to hdrv_zwave's frames OK\n");
+
+    /* FreeToon's HTTP API: read always, write only in driver mode */
+    {
+        zw_api_t api;
+        const char *store_api = "/tmp/freetoon_zwave_bench_api.cfg";   /* host only */
+        unlink(store_api);
+        CHECK(zw_api_open(&api, 10182, &ser, &ctrl, store_api, 0) == 0);
+        char resp[16384];
+        CHECK(api_get(&api, "/nodes", resp, sizeof resp) == 200);
+        CHECK(strstr(resp, "\"node\":3,") && strstr(resp, "\"node\":6,") && strstr(resp, "\"generic\":49"));
+        CHECK(api_get(&api, "/meters", resp, sizeof resp) == 200);
+        CHECK(strstr(resp, "\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":1234.567") != NULL);
+        CHECK(api_get(&api, "/switch?node=3&on=0", resp, sizeof resp) == 403);   /* probe */
+        CHECK(api_get(&api, "/nosuch", resp, sizeof resp) == 404);
+        zw_api_close(&api);
+        CHECK(zw_api_open(&api, 10182, &ser, &ctrl, store_api, 1) == 0);
+        CHECK(api_get(&api, "/switch?node=3&on=0", resp, sizeof resp) == 200 && strstr(resp, "\"ok\":1"));
+        CHECK(ctrl.nodes[3].state == 0);
+        CHECK(api_get(&api, "/rename?node=3&name=Lamp%20%26%20zo", resp, sizeof resp) == 200);
+        CHECK(!strcmp(ctrl.nodes[3].name, "Lamp & zo"));
+        CHECK(api_get(&api, "/nodes", resp, sizeof resp) == 200 && strstr(resp, "\"name\":\"Lamp & zo\""));
+        CHECK(api_get(&api, "/mgmt", resp, sizeof resp) == 200 && strstr(resp, "\"mode\":\"none\""));
+        zw_api_close(&api);
+        unlink(store_api);
+        printf("[bench] HTTP API (read, 403 in the probe, switch / rename in driver mode) OK\n");
+    }
 
     /* 3. BoxTalk front + store */
     const char *store_path = "/tmp/freetoon_zwave_bench.cfg";   /* host only */
