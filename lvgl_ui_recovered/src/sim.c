@@ -681,7 +681,19 @@ static void mock_state(void) {
             float off = getenv("SIM_WX_CASE") ? weather_state.current_temp - 1.0f : 0.0f;
             if (getenv("SIM_WX_CASE")) { static const char * cy[8] = { "a","b","c","f","h","g","i","d" }; snprintf(E->icon, sizeof E->icon, "%s", cy[i % 8]); }
             E->max_temp = mx[i] + off; E->min_temp = mn[i] + off; E->rain_chance = rn[i];
-            E->rain_mm = rn[i] / 25.0f; E->wind_bft = 2 + i % 3; E->wind_deg = 135;
+            E->rain_mm = rn[i] / 25.0f;
+            /* SIM_WX14_MM=1: rain like the Buienradar page (0, 0,4, 3,1, 4,9 ...); =2: also 12 and 27 mm; =3: 0,1 / 1,9 / 12,8 mm (scale check) */
+            if (getenv("SIM_WX14_MM")) {
+                static const float mmv[14] = { 3.1f,1.7f,0,3.2f,0.4f,0,0,0,0,4.9f,2.3f,0,0,0 };
+                static const int   pcv[14] = { 80,60,5,75,30,0,0,0,10,90,70,0,0,10 };
+                E->rain_mm = mmv[i]; E->rain_chance = pcv[i];
+                if (atoi(getenv("SIM_WX14_MM")) == 3) {
+                    static const float t3[14] = { 0.1f,1.9f,12.8f,0,0.4f,0.1f,1.9f,0,12.8f,0,0,0.1f,0,1.9f };
+                    E->rain_mm = t3[i];
+                }
+                if (atoi(getenv("SIM_WX14_MM")) == 2) { if (i == 3) E->rain_mm = 12.4f; if (i == 10) E->rain_mm = 27.0f; if (i == 4) E->rain_chance = 100; }
+            }
+            E->wind_bft = 2 + i % 3; E->wind_deg = 135;
             snprintf(E->wind_dir, sizeof E->wind_dir, "ZO");
             E->cloud = 75; snprintf(E->sunrise, 6, "08:3%d", i % 10); snprintf(E->sunset, 6, "16:2%d", 8 - i % 9);
         }
