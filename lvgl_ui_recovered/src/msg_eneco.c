@@ -9,6 +9,7 @@
 #include "msgstore.h"
 #include "inbox.h"
 #include "boxtalk.h"
+#include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,7 +31,7 @@ static void xml_escape(const char * in, char * out, size_t outsz) {
     out[o] = 0;
 }
 
-int msgstore_create(const char * type, const char * sub_type, const char * text) {
+int msg_eneco_create(const char * type, const char * sub_type, const char * text) {
     if (!type || !sub_type || !text) return -1;
     char esc[256];
     xml_escape(text, esc, sizeof esc);
@@ -48,7 +49,7 @@ int msgstore_create(const char * type, const char * sub_type, const char * text)
     return boxtalk_send_raw_xml(xml);
 }
 
-int msgstore_delete(const char * type, const char * sub_type, const char * uuid) {
+int msg_eneco_delete(const char * type, const char * sub_type, const char * uuid) {
     if (!type || !sub_type) return -1;
     /* DeleteNotification takes type + subType (qt-gui's usage); newer
      * firmwares also take a uuid, so that goes along when known */
@@ -110,6 +111,9 @@ static int dropped(const inbox_msg_t * m) {
 }
 
 void msg_eneco_dataset(const char * xml) {
+    /* ReToon: the list is msg_local.c's; a stock happ_usermsg that might
+     * still run there (in a chroot) must not replace it */
+    if (platform_is_retoon()) return;
     const char * ns = strstr(xml, "<notifications>");
     if (!ns) return;
     ns += strlen("<notifications>");

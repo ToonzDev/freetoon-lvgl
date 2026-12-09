@@ -20,6 +20,7 @@
 #include "tile_flows.h"
 #include "buienradar_rain.h"
 #include "platform.h"
+#include "msgstore.h"
 #include "settings.h"
 #include "update_check.h"
 #include "homeassistant.h"
@@ -1189,6 +1190,7 @@ int main(int argc, char ** argv) {
     if (getenv("SIM_LANG"))  settings.language = !strcmp(getenv("SIM_LANG"), "en") ? 1 : 0;
     if (getenv("SIM_LIGHT")) settings.home_light_mode = atoi(getenv("SIM_LIGHT")) ? 1 : 0;
     mock_state();
+    msgstore_start();   /* SIM_RETOON=1: the Inbox from $TOONUI_DATA_DIR/freetoon_msgs.json */
     { extern void sched_init(void); sched_init(); }
     if (getenv("SIM_BOILER_REMOTE") && strcmp(argc > 1 ? argv[1] : "", "webserve")) {
         extern int boiler_remote_start(void); boiler_remote_start();
