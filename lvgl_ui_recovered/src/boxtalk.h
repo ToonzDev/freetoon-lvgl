@@ -80,8 +80,11 @@ void boxtalk_lock(void);
 void boxtalk_unlock(void);
 void boxtalk_get_snapshot(toon_state_t * out);
 
-/* Start BoxTalk client in a background thread. Returns 0 on success. */
+/* Start BoxTalk client in a background thread. Returns 0 on success.
+   On ReToon (no Eneco hub) it is not started unless /mnt/data/freetoon_boxtalk
+   exists; boxtalk_running() says whether it was. */
 int boxtalk_start(void);
+int boxtalk_running(void);
 
 /* Send a setpoint change via SetThermostatSetpoint action.
    Called from main thread; thread-safe via internal lock. */

@@ -12,6 +12,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "platform.h"
+#include "client_link.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -478,9 +479,21 @@ static int read_file_config(void) {
 }
 
 int schedule_load(void) {
+    /* A client (on stock or ReToon) shows its master's program: from a
+     * FreeToon master's :10081 (#121 step 9; also a master on ReToon) */
+    if (settings.client_mode && settings.master_host[0] && client_link_schedule_load() > 0) {
+        fprintf(stderr, "[sched] loaded %d entries from the FreeToon master\n", schedule_count);
+        return 0;
+    }
     /* ReToon: the program is in toon-boilerd's thermostat.json */
-    if (platform_is_retoon()) return schedule_retoon_load();
-    /* 0. If in slave/client mode, fetch directly from Master Toon (prefer port 80, fallback to 10080) */
+    if (platform_is_retoon() && !settings.client_mode) return schedule_retoon_load();
+    /* A FreeToon master that did not answer now: keep what its state frames
+     * put in schedule_entries (its hcb_config is not the way round; a master
+     * on ReToon has none) */
+    if (settings.client_mode && settings.master_host[0] && client_link_master_known_freetoon())
+        return 0;
+    /* 0. If in slave/client mode, fetch directly from Master Toon (prefer port 80, fallback to 10080):
+     * a stock master (Eneco's own UI) */
     if (settings.client_mode && settings.master_host[0]) {
         char host[128];
         int explicit_port = 0;
@@ -937,7 +950,7 @@ static int http_hcb_set_config(const char * host, int explicit_port, const char 
 
 int schedule_save(void) {
     if (schedule_count <= 0) return -1;
-    if (platform_is_retoon()) {     /* toon-boilerd's thermostat.json (schedule_retoon.c) */
+    if (platform_is_retoon() && !settings.client_mode) {   /* toon-boilerd's thermostat.json (schedule_retoon.c) */
         qsort(schedule_entries, schedule_count, sizeof(schedule_entry_t), compare_entries);
         return schedule_retoon_save();
     }
@@ -964,6 +977,17 @@ int schedule_save(void) {
 
     /* If in slave/client mode: update Master Toon only, do NOT alter slave's local files or BoxTalk */
     if (settings.client_mode && settings.master_host[0]) {
+        /* a FreeToon master saves it in its own thermostat (stock or ReToon) */
+        if (client_link_schedule_save() == 0) {
+            fprintf(stderr, "[sched] saved %d entries on the FreeToon master\n", schedule_count);
+            return 0;
+        }
+        /* a FreeToon master that did not take it: its hcb_config is not the
+         * way round (none on ReToon); only a stock master gets the old route */
+        if (client_link_master_known_freetoon()) {
+            fprintf(stderr, "[sched] the FreeToon master did not take the program\n");
+            return -1;
+        }
         char host[128];
         int explicit_port = 0;
         parse_host_port(settings.master_host, 0, host, sizeof(host), &explicit_port);

@@ -1086,6 +1086,64 @@ static void render_one(create_fn fn, const char * out) {
     dump_ppm(out);
 }
 
+/* `clientlink` with SIM_CLIENT_API=1: one call per second against the
+ * master, each printed with its outcome (#121 step 9). */
+#include "thermostat.h"
+#include "schedule.h"
+static void sim_client_api_step(int s) {
+    char line[160] = "";
+    switch (s) {
+    case 9: {
+        int c[4] = { -9, -9, -9, -9 };
+        int rc = client_link_presets_get(c);
+        snprintf(line, sizeof line, "presets_get rc=%d [%d %d %d %d] known_freetoon=%d retoon=%d",
+                 rc, c[0], c[1], c[2], c[3], client_link_master_known_freetoon(), platform_is_retoon());
+        break; }
+    case 10: {
+        int rc = thermostat_set_state_value(2, 1450);   /* Sleep 14.5 via thermostat.h */
+        snprintf(line, sizeof line, "thermostat_set_state_value(2, 1450) rc=%d; read back %d",
+                 rc, boxtalk_get_state_value(2));
+        break; }
+    case 11: {
+        int rc = schedule_load();
+        snprintf(line, sizeof line, "schedule_load rc=%d count=%d first=%d@%d %02d:%02d",
+                 rc, schedule_count, schedule_count ? schedule_entries[0].target_state : -1,
+                 schedule_count ? schedule_entries[0].start_day : -1,
+                 schedule_count ? schedule_entries[0].start_hour : -1,
+                 schedule_count ? schedule_entries[0].start_min : -1);
+        break; }
+    case 12: {
+        if (schedule_count > 0) schedule_entries[0].start_min = (schedule_entries[0].start_min + 15) % 60;
+        int want = schedule_count ? schedule_entries[0].start_min : -1;
+        int rc = schedule_save();
+        int got = client_link_schedule_load() > 0 ? schedule_entries[0].start_min : -2;
+        snprintf(line, sizeof line, "schedule_save rc=%d first start_min want %d, master now %d", rc, want, got);
+        break; }
+    case 13: {
+        int rc = thermostat_set_program(3);              /* Away, via thermostat.h */
+        snprintf(line, sizeof line, "thermostat_set_program(3) rc=%d", rc);
+        break; }
+    case 14:
+        snprintf(line, sizeof line, "after set_program: active_state=%d program_state=%d setpoint=%.2f",
+                 toon_state.active_state, toon_state.program_state, (double)toon_state.setpoint);
+        break;
+    case 16:
+        if (inbox_count > 0) {
+            char u[INBOX_UUID_LEN];
+            snprintf(u, sizeof u, "%s", inbox_msgs[0].uuid);
+            int n0 = inbox_count;
+            inbox_delete(u);
+            snprintf(line, sizeof line, "inbox_delete(%s): local %d -> %d (master's answer in the log)",
+                     u, n0, inbox_count);
+        } else snprintf(line, sizeof line, "inbox: master sent no messages");
+        break;
+    case 18:
+        snprintf(line, sizeof line, "thermostat_setpoint_user(19.5) rc=%d", thermostat_setpoint_user(19.5f));
+        break;
+    }
+    if (line[0]) printf("api t=%2ds %s\n", s, line);
+}
+
 int main(int argc, char ** argv) {
     signal(SIGINT, sim_signal_handler);
     signal(SIGTERM, sim_signal_handler);
@@ -1263,13 +1321,26 @@ int main(int argc, char ** argv) {
         if (pwa_start() != 0) return 1;
         if (settings.enable_homey && settings.homey_host[0]) homey_start();   /* as main.c */
         if (getenv("SIM_BOILER_REMOTE")) { extern int boiler_remote_start(void); boiler_remote_start(); }
+        if (getenv("SIM_INBOX")) {      /* two messages for a client's Inbox (clientlink) */
+            extern void boxtalk_sim_feed(const char * xml);
+            boxtalk_sim_feed(
+                "<action class=\"invoke\" uuid=\"qb-1:happ_usermsg\" destuuid=\"qb-1:toonui\" "
+                "serviceid=\"urn:hcb-hae-com:serviceId:specific1\"><u:UpdateDataSet xmlns:u=\"urn:hcb-hae-com:service:specific1:1\">"
+                "<notifications>"
+                "<notification><uuid>m1</uuid><type>system</type><subType>a</subType><text>Bericht een</text></notification>"
+                "<notification><uuid>m2</uuid><type>system</type><subType>b</subType><text>Bericht twee</text></notification>"
+                "</notifications></u:UpdateDataSet></action>");
+        }
         int secs = (argc > 2) ? atoi(argv[2]) : 600;
         for (int s = 0; s < secs; s++) sleep(1);
         return 0;
     }
     /* Client mode against a running master: `toonui-sim clientlink <master> [seconds]`.
      * Uses master_web_user/pass from toonui.cfg; prints the mirrored state and
-     * sends one setpoint after 15 s. */
+     * sends one setpoint after 15 s. With SIM_CLIENT_API=1 it also runs the
+     * calls that need no Eneco software on the master (#121 step 9): the
+     * thermostat through thermostat.h, the preset temperatures, the weekly
+     * program and deleting a message; with SIM_RETOON=1 as a ReToon client. */
     if (!strcmp(mode, "clientlink")) {
         signal(SIGPIPE, SIG_IGN);
         settings.client_mode = 1;
@@ -1277,8 +1348,10 @@ int main(int argc, char ** argv) {
         toon_state.connected = 0; toon_state.setpoint = 0;
         client_link_start();
         int secs = (argc > 3) ? atoi(argv[3]) : 30;
+        int api = getenv("SIM_CLIENT_API") != NULL;
         for (int s = 1; s <= secs; s++) {
             sleep(1);
+            if (api) sim_client_api_step(s);
             if (s % 5 == 0)
                 printf("t=%2ds connected=%d setpoint=%.2f indoor=%.2f\n", s,
                        toon_state.connected, toon_state.setpoint, toon_state.indoor_temp);

@@ -141,6 +141,7 @@ const char* program_label(void) {
 }
 
 static int sock_fd = -1;
+static int g_bxt_running;    /* the client thread was started (boxtalk_start) */
 static pthread_mutex_t send_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* Device UUIDs are derived from the local hostname at startup — on a Toon the
@@ -1885,18 +1886,22 @@ int boxtalk_set_setpoint(float temp) {
     if (centi < 500)  centi = 500;   /* 5°C floor */
     if (centi > 3000) centi = 3000;  /* 30°C cap  */
 #ifdef SIM
-    toon_state.setpoint = centi / 100.0f;
-    if (toon_state.program_state == PROG_MANUAL) {
-        int match = -1;
-        for (int p = 0; p < 4; p++) {
-            if (sim_preset_temps[p] == centi) { match = p; break; }
+    /* the sim fakes the thermostat, except as a client (SIM_CLIENT_LINK /
+     * clientlink): then the master's, as on a Toon */
+    if (!settings.client_mode) {
+        toon_state.setpoint = centi / 100.0f;
+        if (toon_state.program_state == PROG_MANUAL) {
+            int match = -1;
+            for (int p = 0; p < 4; p++) {
+                if (sim_preset_temps[p] == centi) { match = p; break; }
+            }
+            toon_state.active_state = match;
         }
-        toon_state.active_state = match;
+        toon_state.msg_count++;
+        extern void canonical_state_notify(uint32_t);
+        canonical_state_notify(CSTATE_EVT_THERMOSTAT);
+        return 0;
     }
-    toon_state.msg_count++;
-    extern void canonical_state_notify(uint32_t);
-    canonical_state_notify(CSTATE_EVT_THERMOSTAT);
-    return 0;
 #endif
 #ifdef WASM_BUILD
     /* WASM client: same /api/setpoint endpoint the slave bridge already
@@ -1929,11 +1934,31 @@ int boxtalk_set_setpoint(float temp) {
  * 3=Away) has a stored room-setpoint in happ_thermstat — that's what the
  * schedule daemon snaps to when it transitions. Returns centi-°C
  * (1850 = 18.50 °C) or -1 on error / unknown response. */
+/* A client reads its master's four values through the master's :10081 API
+ * (#121 step 9: also a master on ReToon); one request serves the four calls
+ * a settings screen makes in a row. */
+static time_t g_mp_at;                       /* 0 = read again */
+static int master_presets(int state) {
+    static int cache[4];
+    time_t now = time(NULL);
+    if (!g_mp_at || now - g_mp_at > 2) {
+        if (client_link_presets_get(cache) != 0) { g_mp_at = 0; return -2; }
+        g_mp_at = now;
+    }
+    return cache[state];
+}
+
 int boxtalk_get_state_value(int state) {
-    if (platform_is_retoon()) return retoon_preset_centi(state);  /* from ReToon's thermostat.json */
     if (state < 0 || state > 3) return -1;
+    if (settings.client_mode) {               /* the master's, whatever this Toon runs */
+        int v = master_presets(state);
+        if (v != -2) return v;
+        /* not a FreeToon master with /api/presets: its happ_thermstat below */
+    } else if (platform_is_retoon()) {
+        return retoon_preset_centi(state);    /* from ReToon's thermostat.json */
+    }
 #ifdef SIM
-    return sim_preset_temps[state];
+    if (!settings.client_mode) return sim_preset_temps[state];
 #endif
     char body[256];
     char q[64];
@@ -1958,9 +1983,13 @@ int boxtalk_set_state_value(int state, int centi) {
     if (state < 0 || state > 3) return -1;
     if (centi < 500)  centi = 500;
     if (centi > 3000) centi = 3000;
+    if (settings.client_mode) {
+        g_mp_at = 0;
+        if (client_link_preset_set(state, centi) == 0)
+            return 0;                         /* a FreeToon master took it (:10081) */
+    }
 #ifdef SIM
-    sim_preset_temps[state] = centi;
-    return 0;
+    if (!settings.client_mode) { sim_preset_temps[state] = centi; return 0; }
 #endif
     char q[80];
     snprintf(q, sizeof(q),
@@ -1993,17 +2022,21 @@ int boxtalk_set_program(int preset) {
     if (preset < 0 || preset > 3) return -1;   /* preset = comfort level 0..3 */
     int mode;
 #ifdef SIM
-    if      (toon_state.program_state == PROG_LOCKEDBASE) mode = PROG_TEMPOVERRIDE;
-    else if (toon_state.program_state == PROG_MANUAL)     mode = PROG_TEMPOVERRIDE;
-    else if (toon_state.active_state  == preset)          mode = PROG_LOCKEDBASE;
-    else                                                  mode = PROG_TEMPOVERRIDE;
-    toon_state.active_state  = preset;
-    toon_state.program_state = mode;
-    toon_state.setpoint      = sim_preset_temps[preset] / 100.0f;
-    toon_state.msg_count++;
-    extern void canonical_state_notify(uint32_t);
-    canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_BOILER);
-    return 0;
+    /* the sim fakes the thermostat, except as a client (SIM_CLIENT_LINK /
+     * clientlink): then the master's, as on a Toon */
+    if (!settings.client_mode) {
+        if      (toon_state.program_state == PROG_LOCKEDBASE) mode = PROG_TEMPOVERRIDE;
+        else if (toon_state.program_state == PROG_MANUAL)     mode = PROG_TEMPOVERRIDE;
+        else if (toon_state.active_state  == preset)          mode = PROG_LOCKEDBASE;
+        else                                                  mode = PROG_TEMPOVERRIDE;
+        toon_state.active_state  = preset;
+        toon_state.program_state = mode;
+        toon_state.setpoint      = sim_preset_temps[preset] / 100.0f;
+        toon_state.msg_count++;
+        extern void canonical_state_notify(uint32_t);
+        canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_BOILER);
+        return 0;
+    }
 #endif
 #ifdef WASM_BUILD
     /* WASM client: POST the preset to the master, which runs the mode logic. */
@@ -2047,13 +2080,17 @@ int boxtalk_set_program(int preset) {
 
 int boxtalk_set_manual(void) {
 #ifdef SIM
-    clear_temp_override();
-    toon_state.program_state = PROG_MANUAL;
-    toon_state.active_state  = -1;
-    toon_state.msg_count++;
-    extern void canonical_state_notify(uint32_t);
-    canonical_state_notify(CSTATE_EVT_THERMOSTAT);
-    return 0;
+    /* the sim fakes the thermostat, except as a client (SIM_CLIENT_LINK /
+     * clientlink): then the master's, as on a Toon */
+    if (!settings.client_mode) {
+        clear_temp_override();
+        toon_state.program_state = PROG_MANUAL;
+        toon_state.active_state  = -1;
+        toon_state.msg_count++;
+        extern void canonical_state_notify(uint32_t);
+        canonical_state_notify(CSTATE_EVT_THERMOSTAT);
+        return 0;
+    }
 #endif
     if (settings.client_mode) {
         int rc = client_link_program(-1);
@@ -2088,14 +2125,18 @@ int boxtalk_set_manual(void) {
 int boxtalk_set_manual_preset(int preset) {
     if (preset < 0 || preset > 3) return -1;
 #ifdef SIM
-    clear_temp_override();
-    toon_state.program_state = PROG_MANUAL;
-    toon_state.active_state  = preset;
-    toon_state.setpoint      = sim_preset_temps[preset] / 100.0f;
-    toon_state.msg_count++;
-    extern void canonical_state_notify(uint32_t);
-    canonical_state_notify(CSTATE_EVT_THERMOSTAT);
-    return 0;
+    /* the sim fakes the thermostat, except as a client (SIM_CLIENT_LINK /
+     * clientlink): then the master's, as on a Toon */
+    if (!settings.client_mode) {
+        clear_temp_override();
+        toon_state.program_state = PROG_MANUAL;
+        toon_state.active_state  = preset;
+        toon_state.setpoint      = sim_preset_temps[preset] / 100.0f;
+        toon_state.msg_count++;
+        extern void canonical_state_notify(uint32_t);
+        canonical_state_notify(CSTATE_EVT_THERMOSTAT);
+        return 0;
+    }
 #endif
 #ifdef WASM_BUILD
     extern void wasm_push_event(const char *, const char *);
@@ -2134,14 +2175,18 @@ int boxtalk_resume_schedule(void) {
     clear_temp_override();
     int now_state = schedule_program_now();
 #ifdef SIM
-    toon_state.program_state = PROG_BASE;
-    if (now_state < 0 || now_state > 3) now_state = 1;
-    toon_state.active_state  = now_state;
-    toon_state.setpoint      = sim_preset_temps[now_state] / 100.0f;
-    toon_state.msg_count++;
-    extern void canonical_state_notify(uint32_t);
-    canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_BOILER);
-    return 0;
+    /* the sim fakes the thermostat, except as a client (SIM_CLIENT_LINK /
+     * clientlink): then the master's, as on a Toon */
+    if (!settings.client_mode) {
+        toon_state.program_state = PROG_BASE;
+        if (now_state < 0 || now_state > 3) now_state = 1;
+        toon_state.active_state  = now_state;
+        toon_state.setpoint      = sim_preset_temps[now_state] / 100.0f;
+        toon_state.msg_count++;
+        extern void canonical_state_notify(uint32_t);
+        canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_BOILER);
+        return 0;
+    }
 #endif
     if (settings.client_mode) {
         extern int client_link_resume_schedule(void);
@@ -2168,13 +2213,17 @@ int boxtalk_hold_preset(int preset) {
     if (preset < 0 || preset > 3) return -1;
     clear_temp_override();
 #ifdef SIM
-    toon_state.program_state = PROG_LOCKEDBASE;
-    toon_state.active_state  = preset;
-    toon_state.setpoint      = sim_preset_temps[preset] / 100.0f;
-    toon_state.msg_count++;
-    extern void canonical_state_notify(uint32_t);
-    canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_BOILER);
-    return 0;
+    /* the sim fakes the thermostat, except as a client (SIM_CLIENT_LINK /
+     * clientlink): then the master's, as on a Toon */
+    if (!settings.client_mode) {
+        toon_state.program_state = PROG_LOCKEDBASE;
+        toon_state.active_state  = preset;
+        toon_state.setpoint      = sim_preset_temps[preset] / 100.0f;
+        toon_state.msg_count++;
+        extern void canonical_state_notify(uint32_t);
+        canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_BOILER);
+        return 0;
+    }
 #endif
 #ifdef WASM_BUILD
     extern void wasm_push_event(const char *, const char *);
@@ -2253,7 +2302,7 @@ int boxtalk_setpoint_user(float temp) {
 
 void boxtalk_tick(void) {
     static int wifi_poll_ticks = 0;
-    if (++wifi_poll_ticks >= 30) {
+    if (g_bxt_running && ++wifi_poll_ticks >= 30) {     /* hcb_netcon's status */
         wifi_poll_ticks = 0;
         boxtalk_wifi_get_status();
     }
@@ -2333,11 +2382,25 @@ static void* bxt_thread(void* arg) {
     return NULL;
 }
 
+/* ReToon has no Eneco BoxTalk hub (hcb_comm on :1337): nothing to connect
+ * to, so the client is not started and every boxtalk_* request fails at
+ * once (sock_fd -1). Only a setup that runs Eneco's daemons next to ReToon
+ * (docs/RETOON.md, the chroot option) creates this file to keep it. */
+#define BXT_ON_RETOON_FLAG "/mnt/data/freetoon_boxtalk"
+
+int boxtalk_running(void) { return g_bxt_running; }
+
 int boxtalk_start(void) {
     bt_init_dev_uuids();
+    if (platform_is_retoon() && access(BXT_ON_RETOON_FLAG, F_OK) != 0) {
+        fprintf(stderr, "[bxt] ReToon: no Eneco BoxTalk hub, BoxTalk client not started "
+                        "(%s keeps it)\n", BXT_ON_RETOON_FLAG);
+        return 0;
+    }
     pthread_t th;
     if (pthread_create(&th, NULL, bxt_thread, NULL) != 0) return -1;
     pthread_detach(th);
+    g_bxt_running = 1;
     if (!settings.client_mode && !platform_is_retoon()) {    /* ReToon: no happ_thermstat to poll */
         pthread_t poll;
         if (pthread_create(&poll, NULL, http_poll_thread, NULL) == 0)

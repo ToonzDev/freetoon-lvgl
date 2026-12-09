@@ -628,6 +628,7 @@ void client_link_apply_state(const char * j) {
 }
 
 static int g_is_stock_master = 0;
+static int g_master_freetoon = 0;     /* answered as FreeToon at least once */
 
 static int parse_json_val(const char * j, const char * key, int def) {
     char pat[64];
@@ -914,6 +915,7 @@ static void * reader_thread(void * arg) {
         snprintf(url, sizeof url, "http://%s:%d/api/state", settings.master_host, MASTER_PORT);
         if (master_get(url, probe_buf, sizeof probe_buf) == 0 && strstr(probe_buf, "indoor_temp")) {
             g_is_stock_master = 0;
+            g_master_freetoon = 1;
             fprintf(stderr, "[client_link] connected to FreeToon master %s\n", settings.master_host);
             snprintf(url, sizeof url, "http://%s:%d/api/state/stream",
                      settings.master_host, MASTER_PORT);
@@ -967,6 +969,7 @@ static void * reader_thread(void * arg) {
         get_stock_url(url, sizeof url, "happ_thermstat?action=getThermostatInfo");
         if (http_fetch_to(url, probe_buf, sizeof probe_buf, 2) == 0 && strstr(probe_buf, "currentTemp")) {
             g_is_stock_master = 1;
+            g_master_freetoon = 0;
             poll_stock_master();
             sleep(5);
             continue;
@@ -1182,6 +1185,174 @@ int client_link_zwave_set(const char * uuid, int on) {
     r->on = on;
     pthread_t t;
     if (pthread_create(&t, NULL, zwave_set_thread, r) != 0) { free(r); return -1; }
+    pthread_detach(t);
+    return 0;
+}
+
+/* ==== Client mode without Eneco software (#121 step 9) ====
+ * What a client used to do on its master's Eneco interfaces (happ_thermstat
+ * on :10080 for the preset temperatures, hcb_config on :80 / :10080 and
+ * BoxTalk on :1337 for the weekly program) goes to a FreeToon master's own
+ * API on :10081, so it also works with a master on ReToon (which has none of
+ * those). A stock Toon master (Eneco's own UI) keeps the old route: the
+ * callers fall back to it when these return -1 and
+ * client_link_master_known_freetoon() is 0. */
+
+/* 1 once the master answered as FreeToon (its /api/state), 0 while unknown
+ * or when it is a stock Toon. client_link_master_is_freetoon() stays "not a
+ * stock master" for the heating settings. */
+int client_link_master_known_freetoon(void) { return g_master_freetoon && !g_is_stock_master; }
+
+static const char * cl_tmpdir(void) {
+    return access("/var/volatile/tmp", W_OK) == 0 ? "/var/volatile/tmp" : "/tmp";
+}
+
+/* POST a body of any size (the weekly program is several KB, too long for
+ * a command line): curl reads it from stdin, the HTTP status goes to a
+ * file. Returns the status, 0 = no answer. */
+static int post_body_once(const char * path, const char * body) {
+    static volatile int seq;
+    char codef[96], cmd[400];
+    snprintf(codef, sizeof codef, "%s/ft_client_post.%d.%d", cl_tmpdir(), (int)getpid(),
+             __sync_fetch_and_add(&seq, 1));
+    snprintf(cmd, sizeof cmd,
+        "curl -s -m 8 -o /dev/null -w '%%{http_code}' -b " MASTER_JAR " -X POST "
+        "-H 'Content-Type: application/json' --data-binary @- 'http://%s:%d%s' > %s 2>/dev/null",
+        settings.master_host, MASTER_PORT, path, codef);
+    FILE * f = popen(cmd, "w");
+    if (!f) return 0;
+    fputs(body, f);
+    pclose(f);
+    int code = 0;
+    FILE * c = fopen(codef, "r");
+    if (c) { if (fscanf(c, "%d", &code) != 1) code = 0; fclose(c); }
+    unlink(codef);
+    return code;
+}
+
+/* POST to the FreeToon master; signs in once on a redirect. The HTTP status
+ * (0 = no answer). */
+static int post_body(const char * path, const char * body) {
+    if (!host_ok(settings.master_host) || g_is_stock_master) return 0;
+    int code = post_body_once(path, body);
+    if (code == 302 && master_login() == 0) code = post_body_once(path, body);
+    return code;
+}
+
+static int master_api_get(const char * path, char * buf, size_t sz) {
+    if (!host_ok(settings.master_host) || g_is_stock_master) return -1;
+    char url[200];
+    snprintf(url, sizeof url, "http://%s:%d%s", settings.master_host, MASTER_PORT, path);
+    return master_get(url, buf, sz);
+}
+
+/* Preset temperatures (Comfort / Home / Sleep / Away) on the master:
+ * GET /api/presets -> {"presets":[2000,1900,1500,1200]} (centi-degrees,
+ * -1 = unknown). 0 = all four read. */
+int client_link_presets_get(int centi[4]) {
+    char buf[512];
+    if (master_api_get("/api/presets", buf, sizeof buf) != 0) return -1;
+    const char * p = find_array(buf, "presets");
+    if (!p) return -1;               /* a master from before this API: 404 "no" */
+    for (int i = 0; i < 4; i++) {
+        char * e;
+        long v = strtol(p, &e, 10);
+        if (e == p) return -1;
+        centi[i] = (int)v;
+        p = e;
+        while (*p == ',' || *p == ' ') p++;
+    }
+    return 0;
+}
+
+/* POST /api/presets {"state":n,"centi":v}. 0 = the master took it. */
+int client_link_preset_set(int state, int centi) {
+    if (g_is_stock_master) return -1;        /* its happ_thermstat (boxtalk.c) */
+    char b[64];
+    snprintf(b, sizeof b, "{\"state\":%d,\"centi\":%d}", state, centi);
+    int code = post_body("/api/presets", b);
+    fprintf(stderr, "[client_link] preset %d = %d via the master: HTTP %d\n", state, centi, code);
+    return (code >= 200 && code < 300) ? 0 : -1;
+}
+
+/* The master's weekly program (GET /api/schedule) into schedule_entries.
+ * Returns the number of entries, or -1. */
+int client_link_schedule_load(void) {
+    static char buf[16384];
+    if (master_api_get("/api/schedule", buf, sizeof buf) != 0) return -1;
+    const char * p = find_array(buf, "entries");
+    if (!p) return -1;
+    schedule_entry_t tmp[SCHEDULE_MAX];
+    int n = 0;
+    char obj[200];
+    while (n < SCHEDULE_MAX && walk_object(&p, obj, sizeof obj)) {
+        schedule_entry_t * e = &tmp[n];
+        memset(e, 0, sizeof *e);
+        if (!jint(obj, "state", &e->target_state) || !jint(obj, "start_day", &e->start_day) ||
+            !jint(obj, "start_hour", &e->start_hour) || !jint(obj, "start_min", &e->start_min))
+            continue;
+        jint(obj, "end_day", &e->end_day);
+        jint(obj, "end_hour", &e->end_hour);
+        jint(obj, "end_min", &e->end_min);
+        n++;
+    }
+    if (n == 0) return -1;           /* the master always has a program */
+    memcpy(schedule_entries, tmp, (size_t)n * sizeof tmp[0]);
+    schedule_count = n;
+    return n;
+}
+
+/* schedule_entries to the master (POST /api/schedule, which replaces its
+ * whole program and saves it in its own thermostat). 0 = saved. */
+int client_link_schedule_save(void) {
+    if (g_is_stock_master) return -1;        /* its hcb_config (schedule.c) */
+    static char body[SCHEDULE_MAX * 120 + 32];
+    size_t o = (size_t)snprintf(body, sizeof body, "{\"entries\":[");
+    for (int i = 0; i < schedule_count && i < SCHEDULE_MAX; i++) {
+        const schedule_entry_t * e = &schedule_entries[i];
+        o += (size_t)snprintf(body + o, sizeof body - o,
+            "%s{\"state\":%d,\"start_day\":%d,\"start_hour\":%d,\"start_min\":%d,"
+            "\"end_day\":%d,\"end_hour\":%d,\"end_min\":%d}",
+            i ? "," : "", e->target_state, e->start_day, e->start_hour, e->start_min,
+            e->end_day, e->end_hour, e->end_min);
+        if (o >= sizeof body) return -1;
+    }
+    snprintf(body + o, sizeof body - o, "]}");
+    int code = post_body("/api/schedule", body);
+    fprintf(stderr, "[client_link] weekly program (%d entries) to the master: HTTP %d\n",
+            schedule_count, code);
+    return (code >= 200 && code < 300) ? 0 : -1;
+}
+
+/* Delete one of the master's messages (the Inbox on a client shows the
+ * master's list): POST /api/inbox/delete, off the UI thread. */
+typedef struct { char uuid[64], type[48], sub[48]; } inbox_del_t;
+static int json_safe(const char * s) {
+    for (; *s; s++) if (*s == '"' || *s == '\\' || (unsigned char)*s < 0x20) return 0;
+    return 1;
+}
+static void * inbox_delete_thread(void * arg) {
+    inbox_del_t r = *(inbox_del_t *)arg;
+    free(arg);
+    char b[220];
+    snprintf(b, sizeof b, "{\"uuid\":\"%s\",\"type\":\"%s\",\"sub\":\"%s\"}", r.uuid, r.type, r.sub);
+    int code = post_body("/api/inbox/delete", b);
+    fprintf(stderr, "[client_link] message %s deleted on the master: HTTP %d\n", r.uuid, code);
+    return NULL;
+}
+int client_link_inbox_delete(const char * uuid, const char * type, const char * sub) {
+    if (!uuid || !uuid[0] || strlen(uuid) >= 64 || !json_safe(uuid)) return -1;
+    if (!type) type = "";
+    if (!sub) sub = "";
+    if (strlen(type) >= 48 || strlen(sub) >= 48 || !json_safe(type) || !json_safe(sub)) return -1;
+    if (g_is_stock_master) return -1;    /* a stock master has no such interface */
+    inbox_del_t * r = malloc(sizeof *r);
+    if (!r) return -1;
+    snprintf(r->uuid, sizeof r->uuid, "%s", uuid);
+    snprintf(r->type, sizeof r->type, "%s", type);
+    snprintf(r->sub, sizeof r->sub, "%s", sub);
+    pthread_t t;
+    if (pthread_create(&t, NULL, inbox_delete_thread, r) != 0) { free(r); return -1; }
     pthread_detach(t);
     return 0;
 }

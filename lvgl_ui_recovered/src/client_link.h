@@ -27,6 +27,18 @@ int client_link_heating_set(const char * json);  /* POST /api/heating (FreeToon 
 int client_link_socket_set(int i, int on);    /* POST /api/hw/socket, off-thread */
 int client_link_zwave_set(const char * uuid, int on);   /* POST /api/zwave/switch, off-thread */
 
+/* Client mode without Eneco software (#121 step 9): what a client used to
+ * reach on its master's happ_thermstat / hcb_config / BoxTalk goes to a
+ * FreeToon master's :10081 API (also a master on ReToon). -1 = not done
+ * (no FreeToon master, or one from before these endpoints); the callers then
+ * use the stock-master route when client_link_master_known_freetoon() is 0. */
+int client_link_master_known_freetoon(void);   /* answered as FreeToon */
+int client_link_presets_get(int centi[4]);     /* GET  /api/presets             */
+int client_link_preset_set(int state, int centi); /* POST /api/presets          */
+int client_link_schedule_load(void);           /* GET  /api/schedule -> entries */
+int client_link_schedule_save(void);           /* POST /api/schedule            */
+int client_link_inbox_delete(const char * uuid, const char * type, const char * sub); /* off-thread */
+
 /* Parse one /api/state JSON snapshot and merge it into toon_state + ha_state.
  * Same implementation the reader thread uses on each SSE frame, exposed so the
  * WASM build (no curl, no thread — JS does the EventSource) can feed frames in

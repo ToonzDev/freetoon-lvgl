@@ -9,6 +9,7 @@
 #include "msgstore.h"
 #include "healthcheck.h"
 #include "settings.h"
+#include "client_link.h"      /* a client deletes on its master */
 #include <ctype.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -172,7 +173,9 @@ void inbox_delete(const char * uuid) {
     }
     if (idx < 0) return;
 
-    msgstore_delete(type, st, uuid);
+    /* a client's Inbox is its master's list: delete it there (#121 step 9) */
+    if (settings.client_mode) client_link_inbox_delete(uuid, type, st);
+    else                      msgstore_delete(type, st, uuid);
 
     /* local removal now; the store's new list follows */
     pthread_mutex_lock(&g_mtx);

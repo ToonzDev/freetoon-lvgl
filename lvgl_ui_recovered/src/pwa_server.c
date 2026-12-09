@@ -73,6 +73,7 @@
 #include "tile_lights.h"
 #include "switch_schedule.h"
 #include "boiler_remote.h"
+#include "msgstore.h"       /* /api/inbox/delete (client mode, #121 step 9) */
 
 #define PWA_PORT  10081
 #define PWA_ROOT  "/mnt/data/pwa"
@@ -1064,6 +1065,69 @@ static int handle_program(int fd, const char * body) {
     else       thermostat_set_program(s);
     return send_status(fd, 200, "OK", "{\"ok\":1}");
 }
+
+/* ==== Client-mode API (#121 step 9) =====================================
+ * What a client Toon used to do on its master's Eneco software (the preset
+ * temperatures on its happ_thermstat at :10080) or could not do at all
+ * (delete one of the master's messages: it went to the client's own store
+ * and the message came back), so client mode also works with a master on
+ * ReToon. The weekly program already has /api/schedule. A Toon that is
+ * itself a client answers 409: it has no thermostat of its own. */
+
+/* GET /api/presets -> {"presets":[c0,c1,c2,c3]}: Comfort / Home / Sleep /
+ * Away in centi-degrees, -1 where the thermostat gave none. */
+static int handle_presets_get(int fd) {
+    if (settings.client_mode)
+        return send_status(fd, 409, "Conflict", "{\"err\":\"this Toon is a client\"}");
+    int c[4];
+    for (int i = 0; i < 4; i++) c[i] = boxtalk_get_state_value(i);   /* happ_thermstat or ReToon */
+    char b[96];
+    snprintf(b, sizeof b, "{\"presets\":[%d,%d,%d,%d]}", c[0], c[1], c[2], c[3]);
+    return send_status(fd, 200, "OK", b);
+}
+
+/* POST /api/presets {"state":0-3,"centi":500-3000}: one preset temperature. */
+static int handle_presets_post(int fd, const char * body) {
+    if (settings.client_mode)
+        return send_status(fd, 409, "Conflict", "{\"err\":\"this Toon is a client\"}");
+    float st, ce;
+    if (!extract_float(body, "state", &st) || !extract_float(body, "centi", &ce))
+        return send_status(fd, 400, "Bad Request", "{\"err\":\"need state and centi\"}");
+    int s = (int)st, c = (int)(ce + 0.5f);
+    if (s < 0 || s > 3 || c < 500 || c > 3000)
+        return send_status(fd, 400, "Bad Request", "{\"err\":\"state 0-3, centi 500-3000\"}");
+    if (thermostat_set_state_value(s, c) != 0)
+        return send_status(fd, 502, "Bad Gateway", "{\"err\":\"the thermostat did not take it\"}");
+    return send_status(fd, 200, "OK", "{\"ok\":1}");
+}
+
+/* POST /api/inbox/delete {"uuid":".."}: delete one of this Toon's messages
+ * for a client whose Inbox shows them. Only a message in this Toon's own
+ * list, with its own type and subType (nothing from the request goes into
+ * the store's request but a uuid that matched). The store's new list
+ * reaches the clients in the next state frame. */
+static int handle_inbox_delete(int fd, const char * body) {
+    if (settings.client_mode)
+        return send_status(fd, 409, "Conflict", "{\"err\":\"this Toon is a client\"}");
+    char uuid[INBOX_UUID_LEN] = "", type[INBOX_TYPE_LEN] = "", sub[INBOX_TYPE_LEN] = "";
+    extract_str(body, "uuid", uuid, sizeof uuid);
+    if (!uuid[0])
+        return send_status(fd, 400, "Bad Request", "{\"err\":\"need uuid\"}");
+    int found = 0;
+    for (int i = 0; i < inbox_count && i < INBOX_MAX; i++) {
+        if (strcmp(inbox_msgs[i].uuid, uuid)) continue;
+        found = 1;
+        snprintf(type, sizeof type, "%s", inbox_msgs[i].type);
+        snprintf(sub, sizeof sub, "%s", inbox_msgs[i].sub_type);
+        break;
+    }
+    if (!found)
+        return send_status(fd, 404, "Not Found", "{\"err\":\"no such message\"}");
+    if (msgstore_delete(type, sub, uuid) != 0)
+        return send_status(fd, 502, "Bad Gateway", "{\"err\":\"the message store did not take it\"}");
+    return send_status(fd, 200, "OK", "{\"ok\":1}");
+}
+/* ==== end of the client-mode API ======================================== */
 
 /* -------------------------------------------------------------------- */
 /* Carrier-agnostic delivery tracker. State lives in /mnt/data/packages.json
@@ -4164,6 +4228,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/api/packages"))      return handle_packages_get(fd);
         if (!strncmp(path, "/api/animation", 14)) return handle_animation_get(fd, path);
         if (!strcmp(path, "/api/schedule"))      return handle_schedule_get(fd);
+        if (!strcmp(path, "/api/presets"))       return handle_presets_get(fd);     /* client mode */
         if (!strcmp(path, "/api/settings"))      return handle_settings_get(fd);
         if (!strcmp(path, "/api/update/status")) return handle_update_status(fd);
         if (!strcmp(path, "/logs") || !strcmp(path, "/logs/") || !strcmp(path, "/api/logs"))
@@ -4204,6 +4269,8 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/api/program"))  return handle_program(fd, body);
         if (!strcmp(path, "/api/heating"))  return handle_heating(fd, body);
         if (!strcmp(path, "/api/schedule")) return handle_schedule_post(fd, body);
+        if (!strcmp(path, "/api/presets"))  return handle_presets_post(fd, body);      /* client mode */
+        if (!strcmp(path, "/api/inbox/delete")) return handle_inbox_delete(fd, body); /* client mode */
         if (!strcmp(path, "/api/curtain"))  return handle_curtain(fd, body);
         if (!strcmp(path, "/api/hw/socket")) return handle_hw_socket(fd, body);
         if (!strcmp(path, "/api/zwave/switch")) return handle_zwave_switch(fd, body);
