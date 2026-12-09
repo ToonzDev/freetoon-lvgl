@@ -5,10 +5,10 @@ Builds the simulator (Toon 1 = sim1, Toon 2 = sim) from a checkout in Docker (na
 image freetoon-sim:1), renders the screen once per value and puts the pictures side by side,
 with the value as caption. One sheet per device.
 
-Example (the 14-day forecast rain band, four looks):
+Example (the 14-day forecast rain band, three sets of rain amounts):
   python3 scripts/sim_variants.py --screen weather14 \
-      --env SIM_WX14=1 --env SIM_WX14_MM=1 --env SIM_LANG=nl \
-      --vary SIM_WX14_STYLE=1,2,3,4 --out ./sheets
+      --env SIM_WX14=1 --env SIM_LANG=nl \
+      --vary SIM_WX14_MM=1,2,3 --out ./sheets
 
 Options:
   --new PATH     checkout or worktree to build (default: the repo this script is in)

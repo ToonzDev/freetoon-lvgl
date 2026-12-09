@@ -36,7 +36,6 @@
 #define COL_RAIN        (settings.home_light_mode ? 0x0284c7 : 0x38bdf8)
 #define COL_GRID        (settings.home_light_mode ? 0xd5dee8 : 0x22303f)
 
-/* Rain band text is 12 px so "12,8 mm" fits a column on Toon 1. */
 #define RAIN_MM_MIN_SCALE 4.0f      /* mm that fills the bar when no day is wetter */
 
 static lv_obj_t * scr_root = NULL;
@@ -46,7 +45,6 @@ static int s_n = 0;
 static lv_point_t s_pts_max[WEATHER_EXT_DAYS], s_pts_min[WEATHER_EXT_DAYS];
 
 static void on_close(lv_event_t * e) { (void)e; ui_pop(); }
-
 
 /* floor / ceil without libm (no new imports on the Toons) */
 static int ifloor(float v) { int i = (int)v; return (v < (float)i) ? i - 1 : i; }
@@ -137,7 +135,7 @@ static void show_detail(int i) {
     fmt_t(a, sizeof a, D->max_temp); fmt_t(b, sizeof b, D->min_temp);
     snprintf(v, sizeof v, "%s / %s", a, b);
     detail_row(card, &y, tr("Max / min", "Max / min"), v);
-    fmt_dec(a, sizeof a, D->rain_mm);
+    fmt_mm(a, sizeof a, D->rain_mm);        /* as the rain band: a dry day is "0 mm" */
     snprintf(v, sizeof v, "%d%%  (%s mm)", D->rain_chance, a);
     detail_row(card, &y, tr("Kans op neerslag", "Chance of rain"), v);
     snprintf(v, sizeof v, "%s %d Bft", D->wind_dir[0] ? D->wind_dir : "-", D->wind_bft);
@@ -241,7 +239,7 @@ lv_obj_t * screen_weather14_create(void) {
     const int colw = (right - left) / WEATHER_EXT_DAYS;
     const int y_day = SY(70), y_icon = SY(116), y_top = SY(178), y_bot = SY(372);
     const int y_rain = SY(470), rain_h = SY(56);          /* same place and height as before the mm change */
-    const lv_font_t * f_rain = SF(12);
+    const lv_font_t * f_rain = SF(12);      /* 12 px so "12,8 mm" fits a column on Toon 1 */
     const int lh = lv_font_get_line_height(f_rain);
     const int lines = 2;                                /* "3,1 mm" and the chance */
     const int y_lab = y_rain + rain_h + SY(4);
