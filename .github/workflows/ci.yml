@@ -77,6 +77,10 @@ jobs:
         run: sh scripts/ci_redraw_check.sh lvgl_ui_recovered/build-sim/toonui-sim 5
       - name: Idle redraw budget (Toon 1 geometry)
         run: sh scripts/ci_redraw_check.sh lvgl_ui_recovered/build-sim1/toonui-sim1 5
+      - name: Radar player test (Toon 2 geometry)
+        run: sh scripts/radar_test.sh lvgl_ui_recovered/build-sim/toonui-sim
+      - name: Radar player test (Toon 1 geometry)
+        run: sh scripts/radar_test.sh lvgl_ui_recovered/build-sim1/toonui-sim1
       # Last in the job, so a layout finding does not hide the redraw results above.
       # Soft fail for now: new findings show as warnings, in the job summary and as an
       # artifact, but they do not make the pipeline red (continue-on-error).
