@@ -153,6 +153,23 @@ for p in $(ps w | grep -E "integrations-install.sh run|/mnt/data/integrations/" 
 done
 zwave_stop
 [ -x "$CHROOT" ] && "$CHROOT" stop
+rm -f /run/freetoon-app-loop.*
+# Read-only again, as ReToon keeps it. The kernel refuses while a process
+# still has a file there open for writing or runs a replaced (deleted)
+# binary from it, and the apps take a moment to exit after the kill:
+# wait for them, then try a few times (seen on .16 2026-12-09: the first
+# remount came too early and /mnt/data stayed rw).
+i=0
+while [ $i -lt 10 ] && ps w | grep -E "/mnt/data/(integrations/|toonui|freetoon_zwave)" | grep -v grep >/dev/null; do
+    sleep 1
+    i=$((i + 1))
+done
 sync
-mount -o remount,ro /mnt/data
+i=0
+until mount -o remount,ro /mnt/data 2>/dev/null || [ $i -ge 5 ]; do
+    sleep 2
+    sync
+    i=$((i + 1))
+done
+grep -q " /mnt/data [^ ]* ro[, ]" /proc/mounts || echo "$(date) /mnt/data stays read-write (busy)" >> "$LOG"
 /etc/init.d/S50toon-ui start
