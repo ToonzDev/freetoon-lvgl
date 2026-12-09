@@ -12,6 +12,18 @@
  *              (configuration parameter 5 = 1, a first data request).
  *   --no-setup with --driver: skip the controller setup (a test that only
  *              switches, without writing the node information / SUC).
+ *   --meter-adapter N|auto
+ *              with --driver: the meter adapter's node, or "auto": the one
+ *              the store or hdrv_zwave's config names, else the only node
+ *              of the meter class, else the node whose meter-adapter
+ *              readings (Meter Table Monitor) come in first; a meter
+ *              adapter added later through include as well.
+ *   --import   with --driver: once (the store remembers it) take over the
+ *              names and the meter adapter hdrv_zwave, happ_smartplug and
+ *              FreeToon's Z-Wave screen knew (zwave_import.h).
+ *   --import-show [dir]
+ *              print what --import would take over (from dir, default
+ *              /mnt/data/qmf/config) and exit; no chip, nothing written.
  *   --api [p]  FreeToon's HTTP API on 127.0.0.1:p (default 10082, see
  *              zwave_api.c); read-only unless --driver.
  *   --bxt      also the BoxTalk front (zwave_bxt.c: switch, rename,
@@ -20,11 +32,15 @@
  *              hdrv_zwave's, so it is not a drop-in replacement.
  *   --bench    self-test against a mock chip (host build only).
  * Options:
- *   -d <dev>   serial port (Toon 1: /dev/ttymxc2, the default there; on a
- *              Toon 2 it must be given: the port is not known yet).
+ *   -d <dev>   serial port (default: Toon 1 /dev/ttymxc2, Toon 2 /dev/ttymxc1,
+ *              where hdrv_zwave and ReToon's toon-zwaved talk to the chip).
  *   -c <file>  node name store (default /mnt/data/freetoon_zwave.cfg).
- *   --force    start even though hdrv_zwave runs. Never needed in normal
+ *   --force    start even though hdrv_zwave or toon-zwaved runs. Never needed in normal
  *              use: two programs on one port garble each other's frames.
+ *
+ * In driver mode it also ends an include / exclude a previous run left on
+ * the chip. It refuses to start while hdrv_zwave or ReToon's toon-zwaved
+ * runs (--force overrides).
  *
  * Stop hdrv_zwave first (and keep inittab from respawning it); the port is
  * opened with TIOCEXCL, so a respawned hdrv_zwave cannot share it.
@@ -32,6 +48,7 @@
 #define _GNU_SOURCE
 #include "zwave_api.h"
 #include "zwave_bxt.h"
+#include "zwave_import.h"
 #include "zwave_proto.h"
 #include "zwave_serial.h"
 #include "zwave_store.h"
@@ -83,6 +100,7 @@ int main(int argc, char **argv) {
     const char *dev = NULL;
     const char *store_path = ZWAVE_DEFAULT_STORE;
     int use_bxt = 0, list_only = 0, force = 0, driver = 0, api_port = 0, meter_node = 0, no_setup = 0;
+    int meter_auto = 0, do_import = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--bench") == 0) {
 #ifdef ZW_BENCH
@@ -103,7 +121,25 @@ int main(int argc, char **argv) {
             api_port = ZW_API_PORT;
             if (i + 1 < argc && argv[i + 1][0] != '-') api_port = atoi(argv[++i]);
         }
-        else if (strcmp(argv[i], "--meter-adapter") == 0 && i + 1 < argc) meter_node = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--meter-adapter") == 0 && i + 1 < argc) {
+            ++i;
+            if (!strcmp(argv[i], "auto")) meter_auto = 1;
+            else meter_node = atoi(argv[i]);
+        }
+        else if (strcmp(argv[i], "--import") == 0) do_import = 1;
+        else if (strcmp(argv[i], "--import-show") == 0) {
+            const char *dir = (i + 1 < argc && argv[i + 1][0] != '-') ? argv[++i] : NULL;
+            static zw_import_t imp;
+            zw_import_read(dir, NULL, NULL, &imp);
+            printf("freetoon_zwave: import from %s: %d file(s) read, %d entr%s\n",
+                   dir ? dir : ZW_IMPORT_DIR, imp.files, imp.n, imp.n == 1 ? "y" : "ies");
+            for (int k = 0; k < imp.n; k++)
+                printf("  node %3d  %-26s  \"%s\"%s%s\n", imp.e[k].node, imp.e[k].source, imp.e[k].name,
+                       imp.e[k].type[0] ? "  type " : "", imp.e[k].type);
+            if (imp.meter_node) printf("  meter adapter: node %d\n", imp.meter_node);
+            else printf("  meter adapter: none named\n");
+            return 0;
+        }
         else { fprintf(stderr, "unknown option %s (see main.c)\n", argv[i]); return 2; }
     }
 
@@ -111,13 +147,18 @@ int main(int argc, char **argv) {
 #ifdef TOON1
         dev = "/dev/ttymxc2";   /* where hdrv_zwave talks to the chip on a Toon 1 */
 #else
-        fprintf(stderr, "freetoon_zwave: give the serial port with -d (no default on this build)\n");
-        return 2;
+        dev = "/dev/ttymxc1";   /* Toon 2: hdrv_zwave on .18, ReToon's S61toon-zwaved */
 #endif
     }
     if (!force && zw_process_running("hdrv_zwave")) {
         fprintf(stderr, "freetoon_zwave: hdrv_zwave is running; stop it first "
                         "(two programs on one port garble each other's frames)\n");
+        return 3;
+    }
+    /* ReToon's Serial API passthrough (for Z-Wave JS) on the same chip */
+    if (!force && zw_process_running("toon-zwaved")) {
+        fprintf(stderr, "freetoon_zwave: ReToon's toon-zwaved is running; stop it first "
+                        "(/etc/init.d/S61toon-zwaved stop)\n");
         return 3;
     }
 
@@ -130,26 +171,51 @@ int main(int argc, char **argv) {
     memset(&ctrl, 0, sizeof ctrl);
     if (zw_serial_open(&ser, dev, 115200) < 0) return 1;
     zw_serial_set_callback(&ser, zw_proto_on_req, &ctrl);
-    ctrl.on_reading = log_reading;
+    /* the probe logs every value; the driver does not (it runs for days,
+     * and its log is in RAM) */
+    if (!driver) ctrl.on_reading = log_reading;
+    ctrl.meter_auto = driver && meter_auto;
     if (zw_init_controller(&ser, &ctrl) < 0) {
         fprintf(stderr, "freetoon_zwave: controller init failed on %s\n", dev);
         zw_serial_close(&ser);
         return 1;
     }
     zw_store_load(store_path, &ctrl);
+    if (driver && do_import && !ctrl.imported) {
+        static zw_import_t imp;
+        zw_import_read(NULL, NULL, ctrl.home_id, &imp);
+        int ch = zw_import_apply(&imp, &ctrl);
+        printf("freetoon_zwave: import of the Eneco names: %d file(s), %d entr%s, %d change(s)\n",
+               imp.files, imp.n, imp.n == 1 ? "y" : "ies", ch);
+        ctrl.imported = 1;
+        ctrl.store_dirty = 1;
+    }
     print_nodes(&ctrl, dev);
     if (list_only) { zw_serial_close(&ser); return 0; }
 
     if (driver && no_setup) {
         printf("freetoon_zwave: driver mode without the controller setup (--no-setup)\n");
     } else if (driver) {
+        zw_mgmt_reset(&ser);
 #ifdef TOON1
         zw_controller_setup(&ser, &ctrl, ZW_NIF_TOON1, ZW_NIF_TOON1_LEN);
 #else
         zw_controller_setup(&ser, &ctrl, ZW_NIF_TOON2, ZW_NIF_TOON2_LEN);
 #endif
-        if (meter_node >= 1 && meter_node <= ZW_MAX_NODES && ctrl.nodes[meter_node].present)
+        if (meter_node >= 1 && meter_node <= ZW_MAX_NODES && ctrl.nodes[meter_node].present) {
+            if (ctrl.meter_node != meter_node) ctrl.store_dirty = 1;
+            ctrl.meter_node = (uint8_t)meter_node;
             zw_meter_adapter_setup(&ser, &ctrl, (uint8_t)meter_node);
+        } else if (meter_auto) {
+            uint8_t m = zw_pick_meter_adapter(&ctrl);
+            if (m) {
+                if (ctrl.meter_node != m) ctrl.store_dirty = 1;
+                ctrl.meter_node = m;
+                zw_meter_adapter_setup(&ser, &ctrl, m);
+            } else {
+                printf("freetoon_zwave: no meter adapter known yet; waiting for its readings\n");
+            }
+        }
     } else if (meter_node) {
         fprintf(stderr, "freetoon_zwave: --meter-adapter needs --driver (it writes); ignored\n");
     }
@@ -191,6 +257,16 @@ int main(int argc, char **argv) {
         zw_serial_poll(&ser, api.listen_fd >= 0 ? 25 : 50);
         if (api.listen_fd >= 0) zw_api_poll(&api, 25);
         zw_proto_tick(&ser, &ctrl);
+        if (driver && !no_setup && ctrl.meter_setup_pending && ctrl.mgmt_mode == ZW_MGMT_NONE) {
+            ctrl.meter_setup_pending = 0;
+            if (ctrl.meter_node && ctrl.nodes[ctrl.meter_node].present)
+                zw_meter_adapter_setup(&ser, &ctrl, ctrl.meter_node);
+        }
+        if (driver && ctrl.store_dirty) {
+            ctrl.store_dirty = 0;
+            if (zw_store_save(store_path, &ctrl) != 0)
+                fprintf(stderr, "freetoon_zwave: saving %s failed (read-only /mnt/data?)\n", store_path);
+        }
     }
     zw_api_close(&api);
 

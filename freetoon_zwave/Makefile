@@ -7,8 +7,8 @@
 TC_ROOT ?= $(HOME)/toolchains
 TARGET  ?= toon2
 
-SRCS := main.c zwave_serial.c zwave_proto.c zwave_bxt.c zwave_store.c zwave_api.c
-HDRS := zwave_serial.h zwave_proto.h zwave_bxt.h zwave_store.h zwave_api.h
+SRCS := main.c zwave_serial.c zwave_proto.c zwave_bxt.c zwave_store.c zwave_api.c zwave_import.c
+HDRS := zwave_serial.h zwave_proto.h zwave_bxt.h zwave_store.h zwave_api.h zwave_import.h
 
 ifeq ($(TARGET),toon2)
   CROSS := $(TC_ROOT)/linaro/bin/arm-linux-gnueabihf-

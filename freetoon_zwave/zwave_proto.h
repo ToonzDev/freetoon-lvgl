@@ -55,6 +55,7 @@ typedef struct {
     double   power_w;      /* electric W, import, any endpoint (-1 unknown) */
     double   energy_kwh;   /* electric kWh, import, any endpoint (-1 unknown) */
     int      battery_pct;  /* -1 unknown */
+    int      mtm;          /* sent Meter Table Monitor reports: an Eneco meter adapter */
     zw_reading_t rd[ZW_MAX_READINGS];
     int      nrd;
 } zw_node_t;
@@ -93,13 +94,45 @@ typedef struct {
     uint8_t   heal_cb;
     long      heal_until_ms;
 
+    /* controller capabilities (GetControllerCapabilities; -1 = not read):
+     * 0x01 secondary, 0x02 on another network, 0x04 SIS present,
+     * 0x08 real primary, 0x10 SUC */
+    int       caps;
+
+    /* the Eneco meter adapter: its node (0 = none known). meter_auto: the
+     * driver may pick it itself (the node that sends Meter Table Monitor
+     * reports, or a meter added through include); meter_setup_pending: its
+     * setup is still to be sent (from the main loop, driver mode only). */
+    uint8_t   meter_node;
+    int       meter_auto;
+    int       meter_setup_pending;
+    /* the store must be written (a node added / removed, meter adapter
+     * found); the main loop saves it */
+    int       store_dirty;
+    /* the one-time import of hdrv_zwave's / happ_smartplug's names is done
+     * (kept in the store) */
+    int       imported;
+
+    /* remove a failed node: the callback being waited for */
+    uint8_t   rf_cb;
+    int       rf_status;               /* -1 pending, else the callback status */
+
     zw_reading_cb_t on_reading;
     void     *on_reading_user;
 } zw_controller_t;
 
+#define ZW_CAPS_SECONDARY     0x01
+#define ZW_CAPS_OTHER_NETWORK 0x02
+#define ZW_CAPS_REAL_PRIMARY  0x08
+#define ZW_CAPS_SUC           0x10
+
 /* Read controller metadata and the node list (read-only Serial API calls). */
 int zw_init_controller(zw_serial_t *ser, zw_controller_t *ctrl);
 int zw_refresh_node_info(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id);
+/* Bring the node list in line with the chip's (GetInitData): read nodes
+ * that are new, drop nodes that are gone (after an add / remove). Returns
+ * how many changed, -1 when the chip does not answer. Read-only. */
+int zw_sync_node_list(zw_serial_t *ser, zw_controller_t *ctrl);
 
 /* Switch a node (Basic Set 0x00 / 0xFF). Waits for the transmit-status
  * callback; the state is only updated when the chip reports delivery. */
@@ -137,6 +170,23 @@ int zw_send_cmd(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, uint8_
  * low tariff) so values arrive at once. WRITES (a configuration
  * parameter): driver mode only. */
 int zw_meter_adapter_setup(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id);
+
+/* End an include / exclude a previous run may have left on the chip (a
+ * driver killed with SIGKILL, or Z-Wave JS through toon-zwaved): the final
+ * STOP of both, which the chip ignores when idle. Driver mode, at start. */
+void zw_mgmt_reset(zw_serial_t *ser);
+
+/* The meter adapter to set up at start: ctrl->meter_node when that node is
+ * present, else the only present node of the meter class (generic 0x31),
+ * else 0 (then it is found later from its first Meter Table Monitor report
+ * when ctrl->meter_auto is set). */
+uint8_t zw_pick_meter_adapter(const zw_controller_t *ctrl);
+
+/* Remove a node that no longer answers (a broken or lost plug / adapter)
+ * from the chip's list without the device itself: only when the chip
+ * reports it as failed; a node that is not marked yet gets one NOP first.
+ * 0 = removed, -2 = the node answers (use exclude), -1 = error. WRITES. */
+int zw_remove_failed(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id);
 
 /* Timeouts and the next heal step; call from the main loop (~every 50 ms). */
 void zw_proto_tick(zw_serial_t *ser, zw_controller_t *ctrl);

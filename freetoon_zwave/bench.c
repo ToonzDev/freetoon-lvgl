@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include "zwave_api.h"
 #include "zwave_bxt.h"
+#include "zwave_import.h"
 #include "zwave_proto.h"
 #include "zwave_serial.h"
 #include "zwave_store.h"
@@ -17,6 +18,7 @@
 #include <string.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <termios.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -36,7 +38,18 @@ typedef struct {
     uint8_t sent[8][64];             /* SendData payloads, in order */
     volatile int nsent;
     size_t sent_len[8];
+    uint8_t mask[29];                /* the chip's node list (GetInitData) */
+    volatile int caps;               /* GetControllerCapabilities */
+    volatile int add_meter;          /* the added node is a meter adapter */
+    volatile int failed[ZW_MAX_NODES + 1];
+    volatile int rf_calls;
+    volatile int keep_on_remove;     /* exclude of another network's device */
 } mock_chip_t;
+
+static void mask_set(mock_chip_t *mc, int node, int on) {
+    if (on) mc->mask[(node - 1) / 8] |= (uint8_t)(1u << ((node - 1) % 8));
+    else    mc->mask[(node - 1) / 8] &= (uint8_t)~(1u << ((node - 1) % 8));
+}
 
 static void mock_send_frame(int fd, uint8_t type, uint8_t func_id, const uint8_t *payload, size_t len) {
     uint8_t frame[ZW_MAX_FRAME];
@@ -86,12 +99,28 @@ static void *mock_chip_thread(void *arg) {
             const uint8_t resp[5] = { 0xDE, 0xAD, 0xBE, 0xEF, 0x01 };
             mock_send_frame(mc->master_fd, ZW_RES, func_id, resp, sizeof(resp));
         } else if (func_id == FUNC_ID_SERIAL_API_GET_INIT_DATA) {
-            /* nodes 1 (controller), 3 and 6 */
-            const uint8_t resp[6] = { 0x08, 0x00, 0x02, 0x25, 0x00, 0x00 };
+            /* [version] [capabilities] [29] [node mask] */
+            uint8_t resp[3 + 29] = { 0x08, 0x00, 29 };
+            memcpy(resp + 3, mc->mask, 29);
             mock_send_frame(mc->master_fd, ZW_RES, func_id, resp, sizeof(resp));
+        } else if (func_id == FUNC_ID_ZW_GET_CONTROLLER_CAPS) {
+            const uint8_t resp[1] = { (uint8_t)mc->caps };
+            mock_send_frame(mc->master_fd, ZW_RES, func_id, resp, 1);
+        } else if (func_id == FUNC_ID_ZW_IS_FAILED_NODE_ID) {
+            const uint8_t resp[1] = { (uint8_t)(mc->failed[pl[0]] ? 1 : 0) };
+            mock_send_frame(mc->master_fd, ZW_RES, func_id, resp, 1);
+        } else if (func_id == FUNC_ID_ZW_REMOVE_FAILED_NODE_ID) {
+            mc->rf_calls++;
+            uint8_t node = pl[0], cb = pl[1];
+            const uint8_t ok[1] = { 0x00 };
+            mock_send_frame(mc->master_fd, ZW_RES, func_id, ok, 1);
+            uint8_t ev[2] = { cb, (uint8_t)(mc->failed[node] ? 0x01 : 0x00) };
+            if (mc->failed[node]) mask_set(mc, node, 0);
+            mock_send_frame(mc->master_fd, ZW_REQ, func_id, ev, 2);
         } else if (func_id == FUNC_ID_ZW_GET_NODE_PROTOCOL_INFO) {
             uint8_t resp[6] = { 0xD3, 0x9C, 0x00, 0x04, 0x10, 0x01 };
             if (pl[0] == 6) { resp[4] = 0x31; resp[5] = 0x02; }   /* a meter */
+            if (pl[0] == 7 && mc->add_meter) { resp[4] = 0x31; resp[5] = 0x01; }
             mock_send_frame(mc->master_fd, ZW_RES, func_id, resp, sizeof(resp));
         } else if (func_id == FUNC_ID_SERIAL_API_APPL_NODE_INFO) {
             mc->nif_n = (int)(plen < sizeof mc->nif ? plen : sizeof mc->nif);
@@ -109,12 +138,15 @@ static void *mock_chip_thread(void *arg) {
             const uint8_t ok[1] = { 0x01 };
             mock_send_frame(mc->master_fd, ZW_RES, func_id, ok, 1);
             uint8_t st[2] = { cb, (uint8_t)(node == 9 ? 0x01 : 0x00) };   /* node 9: no ACK */
+            if (node == 9) mc->failed[9] = 1;                              /* as a chip marks it */
             mock_send_frame(mc->master_fd, ZW_REQ, func_id, st, sizeof st);
         } else if (func_id == FUNC_ID_ZW_ADD_NODE_TO_NETWORK) {
             uint8_t mode = pl[0] & 0x0F, cb = pl[1];
             if (mode == ADD_NODE_ANY && !mc->ignore_add) {
-                uint8_t ev1[7] = { cb, ADD_NODE_STATUS_ADDING_SLAVE, 7, 3, 0x04, 0x10, 0x01 };
-                mock_send_frame(mc->master_fd, ZW_REQ, func_id, ev1, sizeof(ev1));
+                uint8_t ev1[9] = { cb, ADD_NODE_STATUS_ADDING_SLAVE, 7, 3, 0x04, 0x10, 0x01, 0, 0 };
+                if (mc->add_meter) { ev1[3] = 5; ev1[5] = 0x31; ev1[7] = CC_METER_TBL_MONITOR; ev1[8] = CC_MULTI_CHANNEL; }
+                mock_send_frame(mc->master_fd, ZW_REQ, func_id, ev1, mc->add_meter ? 9 : 7);
+                mask_set(mc, 7, 1);
                 uint8_t ev2[3] = { cb, ADD_NODE_STATUS_PROTOCOL_DONE, 7 };
                 mock_send_frame(mc->master_fd, ZW_REQ, func_id, ev2, sizeof(ev2));
             } else if (mode == ADD_NODE_STOP && cb) {
@@ -127,6 +159,7 @@ static void *mock_chip_thread(void *arg) {
         } else if (func_id == FUNC_ID_ZW_REMOVE_NODE_FROM_NETWORK) {
             uint8_t mode = pl[0] & 0x0F, cb = pl[1];
             if (mode == REMOVE_NODE_ANY) {
+                if (!mc->keep_on_remove) mask_set(mc, 7, 0);
                 uint8_t ev1[3] = { cb, REMOVE_NODE_STATUS_REMOVING_SLAVE, 7 };
                 mock_send_frame(mc->master_fd, ZW_REQ, func_id, ev1, sizeof(ev1));
                 uint8_t ev2[3] = { cb, REMOVE_NODE_STATUS_DONE, 7 };
@@ -236,6 +269,8 @@ int zw_run_bench(void) {
     mock_chip_t mc;
     memset(&mc, 0, sizeof mc);
     mc.master_fd = master;
+    mask_set(&mc, 1, 1); mask_set(&mc, 3, 1); mask_set(&mc, 6, 1);   /* controller, a switch, a meter */
+    mc.caps = ZW_CAPS_REAL_PRIMARY | ZW_CAPS_SUC;
     pthread_t th;
     pthread_create(&th, NULL, mock_chip_thread, &mc);
 
@@ -249,6 +284,7 @@ int zw_run_bench(void) {
     CHECK(ctrl.home_id[0] == 0xDE && ctrl.node_id == 1);
     CHECK(ctrl.nodes[3].present && ctrl.nodes[6].present && !ctrl.nodes[1].present);
     CHECK(ctrl.nodes[6].generic_type == 0x31);
+    CHECK(ctrl.caps == (ZW_CAPS_REAL_PRIMARY | ZW_CAPS_SUC));
     CHECK(!strcmp(ctrl.nodes[3].uuid, "zw-deadbeef-003"));
     /* a report during start-up, before the HomeID was read, left a
      * "zw-00000000-..." uuid (seen on .16); the next contact repairs it */
@@ -378,6 +414,161 @@ int zw_run_bench(void) {
     CHECK(mc.sent_len[1] == 17 && !memcmp(mc.sent[1], get_cap, 16));
     printf("[bench] controller + meter adapter setup equal to hdrv_zwave's frames OK\n");
 
+    /* a secondary controller (included in someone else's network) does not
+     * claim the SUC role */
+    {
+        int en0 = mc.enable_suc, set0 = mc.set_suc, caps0 = ctrl.caps;
+        ctrl.caps = ZW_CAPS_SECONDARY;
+        CHECK(zw_controller_setup(&ser, &ctrl, ZW_NIF_TOON2, ZW_NIF_TOON2_LEN) == 0);
+        CHECK(mc.enable_suc == en0 && mc.set_suc == set0);
+        ctrl.caps = caps0;
+        printf("[bench] secondary controller: SUC left alone OK\n");
+    }
+
+    /* which node is the meter adapter */
+    {
+        ctrl.meter_node = 0;
+        ctrl.nodes[4].present = 1;
+        ctrl.nodes[4].generic_type = 0;
+        ctrl.nodes[4].mtm = 0;
+        CHECK(zw_pick_meter_adapter(&ctrl) == 6);          /* the only node of the meter class */
+        ctrl.nodes[4].mtm = 1;
+        CHECK(zw_pick_meter_adapter(&ctrl) == 4);          /* it sent meter-adapter readings */
+        ctrl.meter_node = 3;
+        CHECK(zw_pick_meter_adapter(&ctrl) == 3);          /* the store / import / option wins */
+        /* found from its first Meter Table Monitor report */
+        ctrl.meter_node = 0;
+        ctrl.nodes[4].mtm = 0;
+        ctrl.meter_auto = 1;
+        ctrl.store_dirty = 0;
+        zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, f, fl, &ctrl);
+        CHECK(ctrl.meter_node == 4 && ctrl.meter_setup_pending && ctrl.store_dirty && ctrl.nodes[4].mtm);
+        ctrl.meter_setup_pending = 0;
+        /* not without meter_auto */
+        ctrl.meter_node = 0;
+        ctrl.meter_auto = 0;
+        zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, f, fl, &ctrl);
+        CHECK(ctrl.meter_node == 0);
+        printf("[bench] meter adapter: chosen, or found from its readings OK\n");
+    }
+
+    /* include a meter adapter in driver mode: it becomes the meter adapter;
+     * exclude it: gone from the list and no longer the meter adapter */
+    {
+        mc.add_meter = 1;
+        ctrl.meter_auto = 1;
+        ctrl.meter_node = 0;
+        ctrl.store_dirty = 0;
+        CHECK(zw_start_include(&ser, &ctrl, 10) == 0);
+        run_loop(&ser, &ctrl, 3000, 1);
+        CHECK(ctrl.mgmt_result == ZW_RES_OK && ctrl.mgmt_node == 7 && ctrl.nodes[7].present);
+        CHECK(ctrl.meter_node == 7 && ctrl.meter_setup_pending && ctrl.store_dirty);
+        CHECK(ctrl.nodes[7].generic_type == 0x31 && ctrl.nodes[7].mtm && ctrl.nodes[7].cc_count == 2);
+        CHECK(ctrl.nodes[7].listening);                    /* read again after the add */
+        CHECK(!ctrl.nodes[4].present);                     /* not in the chip's list: dropped */
+        ctrl.meter_setup_pending = 0;
+        ctrl.store_dirty = 0;
+        CHECK(zw_start_exclude(&ser, &ctrl, 10) == 0);
+        run_loop(&ser, &ctrl, 3000, 1);
+        CHECK(ctrl.mgmt_result == ZW_RES_OK && !ctrl.nodes[7].present && ctrl.meter_node == 0 && ctrl.store_dirty);
+        mc.add_meter = 0;
+        ctrl.meter_auto = 0;
+        /* an exclude that reports a node id of another network leaves ours */
+        mask_set(&mc, 7, 1);
+        CHECK(zw_sync_node_list(&ser, &ctrl) == 1 && ctrl.nodes[7].present);
+        mc.keep_on_remove = 1;                             /* the device was another network's 7 */
+        CHECK(zw_start_exclude(&ser, &ctrl, 10) == 0);
+        run_loop(&ser, &ctrl, 3000, 1);
+        CHECK(ctrl.mgmt_result == ZW_RES_OK && ctrl.mgmt_node == 7 && ctrl.nodes[7].present);
+        mc.keep_on_remove = 0;
+        mask_set(&mc, 7, 0);
+        zw_sync_node_list(&ser, &ctrl);
+        CHECK(!ctrl.nodes[7].present);
+        printf("[bench] include / exclude of a meter adapter, list kept in line with the chip OK\n");
+    }
+
+    /* remove a failed node: only when the chip marks it failed */
+    {
+        mask_set(&mc, 9, 1);
+        ctrl.nodes[9].present = 1;
+        ctrl.nodes[9].listening = 1;
+        mc.failed[9] = 0;
+        CHECK(zw_remove_failed(&ser, &ctrl, 9) == 0);      /* NOP fails -> marked -> removed */
+        CHECK(mc.rf_calls == 1 && !ctrl.nodes[9].present);
+        CHECK(zw_remove_failed(&ser, &ctrl, 3) == -2);     /* it answers: kept */
+        CHECK(mc.rf_calls == 1 && ctrl.nodes[3].present);
+        CHECK(zw_remove_failed(&ser, &ctrl, 1) == -1);     /* the controller itself */
+        printf("[bench] remove failed node OK\n");
+    }
+
+    /* the store keeps the meter adapter and the import marker */
+    {
+        const char *sp = "/tmp/freetoon_zwave_bench_store.cfg";   /* host only */
+        ctrl.meter_node = 6;
+        ctrl.imported = 1;
+        CHECK(zw_store_save(sp, &ctrl) == 0);
+        zw_controller_t *c2 = calloc(1, sizeof *c2);
+        CHECK(zw_store_load(sp, c2) == 0 && c2->meter_node == 6 && c2->imported == 1);
+        free(c2);
+        unlink(sp);
+        ctrl.meter_node = 0;
+        ctrl.imported = 0;
+        printf("[bench] store: meter adapter + import marker OK\n");
+    }
+
+    /* the one-time import of the Eneco names */
+    {
+        const uint8_t hid[4] = { 0xDE, 0xAD, 0xBE, 0xEF };
+        CHECK(zw_import_node_from_key("12", hid) == 12);
+        CHECK(zw_import_node_from_key("eneco-001-123456:hdrv_zwave_dev_6", hid) == 6);
+        CHECK(zw_import_node_from_key("eneco-001-123456:dev_6_1", hid) == 0);   /* an endpoint */
+        CHECK(zw_import_node_from_key("zw-deadbeef-003", hid) == 3);
+        CHECK(zw_import_node_from_key("zw-01020304-003", hid) == 0);            /* another network */
+        CHECK(zw_import_node_from_key("dev_999", hid) == 0);
+        CHECK(zw_import_node_from_key("abc", hid) == 0);
+        const char *dir = "/tmp/freetoon_zwave_bench_import";      /* host only */
+        char path[256];
+        mkdir(dir, 0700);
+        snprintf(path, sizeof path, "%s/config_hdrv_zwave.xml", dir);
+        FILE *fx = fopen(path, "w");
+        fprintf(fx, "<Config><device><nodeId>6</nodeId><name>Meter &amp; co</name><type>HAE_METER_v2</type>"
+                    "<device><uuid>x:dev_6_1</uuid><name>ep</name></device></device>"
+                    "<device><uuid>eneco-001-1:hdrv_zwave_dev_3</uuid><name>Plug hdrv</name>"
+                    "<type>NAS_WR01Z</type></device></Config>\n");
+        fclose(fx);
+        snprintf(path, sizeof path, "%s/config_happ_smartplug.xml", dir);
+        fx = fopen(path, "w");
+        fprintf(fx, "<Config><device><Name>Wasmachine</Name><DevUUID>eneco-001-1:hdrv_zwave_dev_3</DevUUID>"
+                    "</device></Config>\n");
+        fclose(fx);
+        char names[256];
+        snprintf(names, sizeof names, "%s/names.cfg", dir);
+        fx = fopen(names, "w");
+        fprintf(fx, "zw-deadbeef-003=Droger\nsomething=else\n");
+        fclose(fx);
+        static zw_import_t imp;
+        CHECK(zw_import_read(dir, names, hid, &imp) == 4 && imp.files == 3 && imp.meter_node == 6);
+        snprintf(ctrl.nodes[3].name, sizeof ctrl.nodes[3].name, "Z-Wave Node 3");
+        snprintf(ctrl.nodes[6].name, sizeof ctrl.nodes[6].name, "Eigen naam");
+        ctrl.meter_node = 0;
+        CHECK(zw_import_apply(&imp, &ctrl) == 2);         /* node 3 named, the meter adapter */
+        CHECK(!strcmp(ctrl.nodes[3].name, "Droger"));      /* FreeToon's name wins */
+        CHECK(!strcmp(ctrl.nodes[6].name, "Eigen naam"));  /* a name of its own stays */
+        CHECK(ctrl.meter_node == 6);
+        /* without FreeToon's file: the stock UI's plug name wins over hdrv_zwave's */
+        unlink(names);
+        CHECK(zw_import_read(dir, names, hid, &imp) == 3);
+        snprintf(ctrl.nodes[3].name, sizeof ctrl.nodes[3].name, "Z-Wave Node 3");
+        snprintf(ctrl.nodes[6].name, sizeof ctrl.nodes[6].name, "Z-Wave Node 6");
+        CHECK(zw_import_apply(&imp, &ctrl) == 2);
+        CHECK(!strcmp(ctrl.nodes[3].name, "Wasmachine") && !strcmp(ctrl.nodes[6].name, "Meter & co"));
+        snprintf(path, sizeof path, "%s/config_hdrv_zwave.xml", dir); unlink(path);
+        snprintf(path, sizeof path, "%s/config_happ_smartplug.xml", dir); unlink(path);
+        rmdir(dir);
+        CHECK(zw_import_read(dir, names, hid, &imp) == 0 && imp.files == 0);   /* nothing there: fine */
+        printf("[bench] import of hdrv_zwave / happ_smartplug / FreeToon names OK\n");
+    }
+
     /* FreeToon's HTTP API: read always, write only in driver mode */
     {
         zw_api_t api;
@@ -387,6 +578,8 @@ int zw_run_bench(void) {
         char resp[16384];
         CHECK(api_get(&api, "/nodes", resp, sizeof resp) == 200);
         CHECK(strstr(resp, "\"node\":3,") && strstr(resp, "\"node\":6,") && strstr(resp, "\"generic\":49"));
+        CHECK(strstr(resp, "\"meter_adapter\":1}") != NULL);   /* node 6, set by the import */
+        CHECK(api_get(&api, "/remove_failed?node=3", resp, sizeof resp) == 403);   /* probe */
         CHECK(api_get(&api, "/meters", resp, sizeof resp) == 200);
         CHECK(strstr(resp, "\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":1234.567") != NULL);
         CHECK(api_get(&api, "/switch?node=3&on=0", resp, sizeof resp) == 403);   /* probe */

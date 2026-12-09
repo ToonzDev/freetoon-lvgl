@@ -59,9 +59,12 @@ int zw_init_controller(zw_serial_t *ser, zw_controller_t *ctrl) {
     if (!ser || !ctrl) return -1;
     zw_reading_cb_t cb = ctrl->on_reading;
     void *cb_user = ctrl->on_reading_user;
+    int meter_auto = ctrl->meter_auto;
     memset(ctrl, 0, sizeof(*ctrl));
     ctrl->on_reading = cb;
     ctrl->on_reading_user = cb_user;
+    ctrl->meter_auto = meter_auto;
+    ctrl->caps = -1;
     for (int i = 1; i <= ZW_MAX_NODES; i++) node_reset(&ctrl->nodes[i]);
 
     /* Read-only calls only: version, home id, node list, node info. (The
@@ -80,21 +83,37 @@ int zw_init_controller(zw_serial_t *ser, zw_controller_t *ctrl) {
     if (n < 5) return -1;
     memcpy(ctrl->home_id, resp, 4);
     ctrl->node_id = resp[4];
+    /* what this controller is in its network (read-only): a secondary
+     * controller must not make itself SUC (zw_controller_setup) */
+    if (zw_serial_request(ser, FUNC_ID_ZW_GET_CONTROLLER_CAPS, NULL, 0, resp, sizeof(resp), 1500) >= 1)
+        ctrl->caps = resp[0];
 
-    n = zw_serial_request(ser, FUNC_ID_SERIAL_API_GET_INIT_DATA, NULL, 0, resp, sizeof(resp), 2000);
+    return zw_sync_node_list(ser, ctrl) < 0 ? -1 : 0;
+}
+
+int zw_sync_node_list(zw_serial_t *ser, zw_controller_t *ctrl) {
+    uint8_t resp[64];
+    int n = zw_serial_request(ser, FUNC_ID_SERIAL_API_GET_INIT_DATA, NULL, 0, resp, sizeof(resp), 2000);
     if (n < 4) return -1;
     uint8_t mask_len = resp[2];
     if (3u + (size_t)mask_len > (size_t)n) return -1;
-    for (uint8_t byte_idx = 0; byte_idx < mask_len; byte_idx++) {
-        uint8_t bits = resp[3 + byte_idx];
-        for (int bit = 0; bit < 8; bit++) {
-            if (!(bits & (1u << bit))) continue;
-            int nid = byte_idx * 8 + bit + 1;
-            if (nid <= ZW_MAX_NODES && nid != ctrl->node_id)
-                zw_refresh_node_info(ser, ctrl, (uint8_t)nid);
+    int changed = 0;
+    for (int nid = 1; nid <= ZW_MAX_NODES; nid++) {
+        int byte_idx = (nid - 1) / 8, bit = (nid - 1) % 8;
+        int in = byte_idx < mask_len && (resp[3 + byte_idx] & (1u << bit)) && nid != ctrl->node_id;
+        zw_node_t *nd = &ctrl->nodes[nid];
+        if (in && !nd->present) {
+            /* new (or not read yet): its protocol info; the name and uuid
+             * stay when the store gave them already */
+            if (zw_refresh_node_info(ser, ctrl, (uint8_t)nid) == 0) changed++;
+        } else if (!in && nd->present) {
+            fprintf(stderr, "[zw] node %d is no longer in the chip's list\n", nid);
+            node_reset(nd);
+            if (ctrl->meter_node == nid) ctrl->meter_node = 0;
+            changed++;
         }
     }
-    return 0;
+    return changed;
 }
 
 /* SendData and wait for the transmit-status callback. 0 = delivered. */
@@ -160,6 +179,13 @@ int zw_controller_setup(zw_serial_t *ser, zw_controller_t *ctrl, const uint8_t *
     if (!ser || !ctrl || !nif || !nif_len) return -1;
     int rc = 0;
     if (zw_serial_send_frame(ser, ZW_REQ, FUNC_ID_SERIAL_API_APPL_NODE_INFO, nif, nif_len) != 0) rc = -1;
+    if (ctrl->caps >= 0 && (ctrl->caps & ZW_CAPS_SECONDARY)) {
+        /* included in another controller's network (not the Toon's own, as
+         * hdrv_zwave left it): a secondary must not claim the SUC role */
+        fprintf(stderr, "[zw] controller setup: node information set; this chip is a secondary "
+                        "controller (capabilities 0x%02x), SUC left alone\n", ctrl->caps);
+        return rc;
+    }
     uint8_t resp[8];
     const uint8_t en[2] = { 0x01, 0x01 };                        /* SUC on, ID server */
     if (zw_serial_request(ser, FUNC_ID_ZW_ENABLE_SUC, en, sizeof en, resp, sizeof resp, 2000) < 1) rc = -1;
@@ -287,16 +313,26 @@ static void heal_step(zw_serial_t *ser, zw_controller_t *ctrl) {
 void zw_proto_tick(zw_serial_t *ser, zw_controller_t *ctrl) {
     if (!ser || !ctrl) return;
     if (ctrl->mgmt_mode != ZW_MGMT_NONE) {
+        int ended = 0, was_add = ctrl->mgmt_mode == ZW_MGMT_ADD;
         if (ctrl->mgmt_stop == 1) {           /* ADD: PROTOCOL_DONE -> STOP, then DONE follows */
             ctrl->mgmt_stop = 0;
             mgmt_send_stop(ser, ctrl->mgmt_mode, next_cb_id(ctrl));
         } else if (ctrl->mgmt_stop == 2) {    /* DONE / FAILED: the final STOP */
             mgmt_end(ser, ctrl, ZW_RES_NONE);
+            ended = 1;
         } else if (zw_now_ms() >= ctrl->mgmt_until_ms) {
             fprintf(stderr, "[zw] %s: time is up, stopped\n",
                     ctrl->mgmt_mode == ZW_MGMT_ADD ? "include" : "exclude");
             mgmt_end(ser, ctrl, ZW_RES_TIMEOUT);
+            ended = 1;
         }
+        /* the chip's list is the truth: a node excluded from another
+         * network reports a node id that is not ours, and an add that ran
+         * out of time can still have added one */
+        if (ended && zw_sync_node_list(ser, ctrl) != 0) ctrl->store_dirty = 1;
+        /* the added node's listening flag is not in the add callback */
+        if (ended && was_add && ctrl->mgmt_result == ZW_RES_OK && ctrl->mgmt_node)
+            zw_refresh_node_info(ser, ctrl, ctrl->mgmt_node);
     }
     heal_step(ser, ctrl);
 }
@@ -415,6 +451,15 @@ static void handle_command(zw_controller_t *ctrl, zw_node_t *nd, uint8_t ep,
     } else if (cc == CC_BATTERY && op == 0x03 && cmd_len >= 3) {
         nd->battery_pct = (cmd[2] == 0xFF) ? 0 : cmd[2];
     } else if (cc == CC_METER_TBL_MONITOR && op == 0x0D) {
+        /* only the Eneco meter adapter sends these (captures of .18) */
+        nd->mtm = 1;
+        if (ctrl->meter_auto && (!ctrl->meter_node || !ctrl->nodes[ctrl->meter_node].present) &&
+            ctrl->meter_node != nd->node_id) {
+            fprintf(stderr, "[zw] node %u sends meter-adapter readings: taken as the meter adapter\n", nd->node_id);
+            ctrl->meter_node = nd->node_id;
+            ctrl->meter_setup_pending = 1;
+            ctrl->store_dirty = 1;
+        }
         zw_reading_t rds[8];
         int n = zw_parse_mtm_current(cmd + 2, cmd_len - 2, ep, rds, 8);
         for (int i = 0; i < n; i++) store_reading(ctrl, nd, &rds[i]);
@@ -464,10 +509,27 @@ void zw_proto_on_req(uint8_t func_id, const uint8_t *payload, size_t len, void *
             node_reset(nd);
             nd->present = 1;
             ensure_node_defaults(ctrl, nid);
+            /* [cb] [status] [node] [len] [basic] [generic] [specific] [CCs ...] */
+            int has_mtm = 0;
             if (len >= 7) {
                 nd->basic_type    = payload[4];
                 nd->generic_type  = payload[5];
                 nd->specific_type = payload[6];
+                size_t ncc = payload[3] > 3 ? (size_t)payload[3] - 3 : 0;
+                if (7 + ncc > len) ncc = len - 7;
+                if (ncc > ZW_MAX_CCS) ncc = ZW_MAX_CCS;
+                memcpy(nd->cc_list, payload + 7, ncc);
+                nd->cc_count = ncc;
+                for (size_t i = 0; i < ncc; i++) if (payload[7 + i] == CC_METER_TBL_MONITOR) has_mtm = 1;
+            }
+            nd->mtm = has_mtm;
+            /* a meter adapter added while none is known: it becomes the one
+             * (Meter Table Monitor in its node information, or the meter class) */
+            if (ctrl->meter_auto && (has_mtm || nd->generic_type == 0x31) &&
+                (!ctrl->meter_node || !ctrl->nodes[ctrl->meter_node].present || ctrl->meter_node == nid)) {
+                fprintf(stderr, "[zw] include: node %u is a meter adapter\n", nid);
+                ctrl->meter_node = nid;
+                ctrl->meter_setup_pending = 1;
             }
             ctrl->mgmt_node = nid;
         } else if (status == ADD_NODE_STATUS_PROTOCOL_DONE) {
@@ -475,6 +537,7 @@ void zw_proto_on_req(uint8_t func_id, const uint8_t *payload, size_t len, void *
         } else if (status == ADD_NODE_STATUS_DONE) {
             ctrl->mgmt_result = ZW_RES_OK;
             ctrl->mgmt_stop = 2;
+            ctrl->store_dirty = 1;
         } else if (status == ADD_NODE_STATUS_FAILED) {
             ctrl->mgmt_result = ZW_RES_FAILED;
             ctrl->mgmt_stop = 2;
@@ -484,7 +547,10 @@ void zw_proto_on_req(uint8_t func_id, const uint8_t *payload, size_t len, void *
         uint8_t nid    = len >= 3 ? payload[2] : 0;
         if ((status == REMOVE_NODE_STATUS_REMOVING_SLAVE || status == 0x04 /* removing controller */) &&
             nid >= 1 && nid <= ZW_MAX_NODES) {
-            node_reset(&ctrl->nodes[nid]);
+            /* not reset here: a device excluded from another network (a
+             * meter adapter reset from an old Toon) reports its node id
+             * there; zw_sync_node_list drops the node once the chip no
+             * longer lists it */
             ctrl->mgmt_node = nid;
         } else if (status == REMOVE_NODE_STATUS_DONE) {
             ctrl->mgmt_result = ZW_RES_OK;
@@ -493,5 +559,69 @@ void zw_proto_on_req(uint8_t func_id, const uint8_t *payload, size_t len, void *
             ctrl->mgmt_result = ZW_RES_FAILED;
             ctrl->mgmt_stop = 2;
         }
+    } else if (func_id == FUNC_ID_ZW_REMOVE_FAILED_NODE_ID && len >= 2) {
+        /* [cb] [status]: 0 node answers (kept), 1 removed, 2 not removed */
+        if (ctrl->rf_cb && payload[0] == ctrl->rf_cb) ctrl->rf_status = payload[1];
     }
+}
+
+/* ---- start-up and repair ------------------------------------------------ */
+
+void zw_mgmt_reset(zw_serial_t *ser) {
+    mgmt_send_stop(ser, ZW_MGMT_ADD, 0);
+    mgmt_send_stop(ser, ZW_MGMT_REMOVE, 0);
+}
+
+uint8_t zw_pick_meter_adapter(const zw_controller_t *ctrl) {
+    if (ctrl->meter_node && ctrl->nodes[ctrl->meter_node].present) return ctrl->meter_node;
+    int found = 0, count = 0;
+    for (int i = 1; i <= ZW_MAX_NODES; i++) {
+        const zw_node_t *nd = &ctrl->nodes[i];
+        if (!nd->present || i == ctrl->node_id) continue;
+        if (nd->mtm) return (uint8_t)i;                    /* it already sent its readings */
+        if (nd->generic_type == 0x31) { found = i; count++; }
+    }
+    return count == 1 ? (uint8_t)found : 0;               /* two meters: wait for the readings */
+}
+
+static int is_failed(zw_serial_t *ser, uint8_t node_id) {
+    uint8_t req[1] = { node_id }, resp[4];
+    int n = zw_serial_request(ser, FUNC_ID_ZW_IS_FAILED_NODE_ID, req, 1, resp, sizeof resp, 2000);
+    return n >= 1 ? resp[0] != 0 : -1;
+}
+
+int zw_remove_failed(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id) {
+    if (node_id < 1 || node_id > ZW_MAX_NODES || node_id == ctrl->node_id) return -1;
+    if (ctrl->mgmt_mode != ZW_MGMT_NONE || ctrl->heal_next) return -1;   /* one thing at a time */
+    int f = is_failed(ser, node_id);
+    if (f < 0) return -1;
+    if (!f) {
+        /* the chip marks a node failed only after a send to it failed: try
+         * once. A sleeping node cannot answer at all, so it is only removed
+         * when the chip already marked it. */
+        if (!ctrl->nodes[node_id].listening) return -2;
+        const uint8_t nop[1] = { 0x00 };
+        if (zw_send_data(ser, ctrl, node_id, nop, sizeof nop) == 0) return -2;   /* it answers */
+        f = is_failed(ser, node_id);
+        if (f <= 0) return f < 0 ? -1 : -2;
+    }
+    uint8_t cb = next_cb_id(ctrl);
+    uint8_t req[2] = { node_id, cb }, resp[4];
+    ctrl->rf_cb = cb;
+    ctrl->rf_status = -1;
+    int n = zw_serial_request(ser, FUNC_ID_ZW_REMOVE_FAILED_NODE_ID, req, sizeof req, resp, sizeof resp, 2000);
+    if (n < 1 || resp[0] != 0) {             /* not started (return code bits) */
+        ctrl->rf_cb = 0;
+        fprintf(stderr, "[zw] remove failed node %u: not started (0x%02x)\n", node_id, n >= 1 ? resp[0] : 0xFF);
+        return -1;
+    }
+    long until = zw_now_ms() + 30000;
+    while (ctrl->rf_status < 0 && zw_now_ms() < until)
+        if (zw_serial_poll(ser, 100) < 0) break;
+    int st = ctrl->rf_status;
+    ctrl->rf_cb = 0;
+    fprintf(stderr, "[zw] remove failed node %u: %s\n", node_id,
+            st == 1 ? "removed" : st == 0 ? "it answers, kept" : st == 2 ? "not removed" : "no answer");
+    if (zw_sync_node_list(ser, ctrl) != 0) ctrl->store_dirty = 1;
+    return st == 1 ? 0 : st == 0 ? -2 : -1;
 }

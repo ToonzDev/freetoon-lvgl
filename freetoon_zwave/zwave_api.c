@@ -3,7 +3,8 @@
  * 127.0.0.1 only. One request per connection, answered from the main loop
  * (no threads): the controller state is only touched there.
  *
- *   GET /nodes                      {"nodes":[{node, uuid, name, generic, state, power_w, has_meter}]}
+ *   GET /nodes                      {"nodes":[{node, uuid, name, generic, state, power_w, has_meter,
+ *                                   meter_adapter (1 = the Eneco meter adapter)}]}
  *   GET /meters                     {"readings":[{node, ep, type, rate, unit, value, age_s}]}
  *   GET /mgmt                       {"mode":..., "result":..., "node":...}  (include / exclude)
  *   GET /switch?node=N&on=0|1       driver mode only
@@ -11,6 +12,8 @@
  *   GET /heal                       driver mode only
  *   GET /include?start=1|0          driver mode only
  *   GET /exclude?start=1|0          driver mode only
+ *   GET /remove_failed?node=N       driver mode only: a node that no longer
+ *                                   answers; {"ok":0,"err":"alive"} when it does
  * Read-only mode (the probe) answers the others with 403.
  */
 #define _GNU_SOURCE
@@ -126,9 +129,10 @@ static void answer_nodes(zw_api_t *api, char *out, size_t n) {
         else snprintf(pw, sizeof pw, "null");
         o += (size_t)snprintf(out + o, n - o,
             "%s{\"node\":%d,\"uuid\":%s,\"name\":%s,\"generic\":%u,\"specific\":%u,"
-            "\"listening\":%d,\"state\":%d,\"power_w\":%s,\"has_meter\":%d}",
+            "\"listening\":%d,\"state\":%d,\"power_w\":%s,\"has_meter\":%d,\"meter_adapter\":%d}",
             first ? "" : ",", i, uuid, name, nd->generic_type, nd->specific_type,
-            nd->listening, nd->state, pw, nd->nrd > 0);
+            nd->listening, nd->state, pw, nd->nrd > 0,
+            i == api->ctrl->meter_node || nd->mtm);
         first = 0;
     }
     snprintf(out + o, n - o, "]}");
@@ -176,7 +180,7 @@ static void handle(zw_api_t *api, int fd, const char *path) {
         return;
     }
     int write_op = !strcmp(p, "/switch") || !strcmp(p, "/rename") || !strcmp(p, "/heal") ||
-                   !strcmp(p, "/include") || !strcmp(p, "/exclude");
+                   !strcmp(p, "/include") || !strcmp(p, "/exclude") || !strcmp(p, "/remove_failed");
     if (!write_op) { reply(fd, 404, "{\"err\":\"not found\"}"); return; }
     if (!api->writable) { reply(fd, 403, "{\"err\":\"read-only probe (start with --driver)\"}"); return; }
 
@@ -197,6 +201,11 @@ static void handle(zw_api_t *api, int fd, const char *path) {
         rc = atoi(a) ? zw_start_include(api->ser, api->ctrl, 0) : zw_stop_include(api->ser, api->ctrl);
     } else if (!strcmp(p, "/exclude") && query_arg(q, "start", a, sizeof a)) {
         rc = atoi(a) ? zw_start_exclude(api->ser, api->ctrl, 0) : zw_stop_exclude(api->ser, api->ctrl);
+    } else if (!strcmp(p, "/remove_failed") && query_arg(q, "node", a, sizeof a)) {
+        int node = atoi(a);
+        if (node < 1 || node > ZW_MAX_NODES) { reply(fd, 400, "{\"err\":\"bad arguments\"}"); return; }
+        rc = zw_remove_failed(api->ser, api->ctrl, (uint8_t)node);
+        if (rc == -2) { reply(fd, 200, "{\"ok\":0,\"err\":\"alive\"}"); return; }
     } else {
         reply(fd, 400, "{\"err\":\"bad arguments\"}");
         return;

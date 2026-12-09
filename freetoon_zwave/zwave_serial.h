@@ -32,6 +32,9 @@
 #define FUNC_ID_ZW_ENABLE_SUC                0x52
 #define FUNC_ID_ZW_SET_SUC_NODE_ID           0x54
 #define FUNC_ID_ZW_GET_SUC_NODE_ID           0x56
+#define FUNC_ID_ZW_GET_CONTROLLER_CAPS       0x05
+#define FUNC_ID_ZW_REMOVE_FAILED_NODE_ID     0x61
+#define FUNC_ID_ZW_IS_FAILED_NODE_ID         0x62
 
 /* ZW_SEND_DATA TX options */
 #define TRANSMIT_OPTION_ACK        0x01

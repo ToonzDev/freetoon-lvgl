@@ -23,6 +23,13 @@ int zw_store_load(const char *path, zw_controller_t *ctrl) {
         while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) {
             line[--len] = '\0';
         }
+        /* settings: meter=<node of the meter adapter>, imported=1 */
+        if (!strncmp(line, "meter=", 6)) {
+            int m = atoi(line + 6);
+            ctrl->meter_node = (m >= 1 && m <= ZW_MAX_NODES) ? (uint8_t)m : 0;
+            continue;
+        }
+        if (!strncmp(line, "imported=", 9)) { ctrl->imported = 1; continue; }
         /* Format: node_id|uuid|name|state */
         char *p1 = strchr(line, '|');
         if (!p1) continue;
@@ -54,6 +61,8 @@ int zw_store_save(const char *path, const zw_controller_t *ctrl) {
     if (!f) return -1;
 
     fprintf(f, "# freetoon_zwave persistent node store\n");
+    if (ctrl->meter_node) fprintf(f, "meter=%u\n", ctrl->meter_node);
+    if (ctrl->imported) fprintf(f, "imported=1\n");
     for (int i = 1; i <= ZW_MAX_NODES; i++) {
         const zw_node_t *nd = &ctrl->nodes[i];
         if (!nd->present) continue;
