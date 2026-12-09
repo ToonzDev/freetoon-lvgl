@@ -2209,7 +2209,23 @@ static void uimode_yes_to_retoon(void) {
     if (b_uimode_yes) lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
     if (b_uimode_no)  lv_obj_add_flag(b_uimode_no, LV_OBJ_FLAG_HIDDEN);
     settings_save();
-    if (platform_start_retoon() != 0) {
+    int src = platform_start_retoon();
+    if (src == -3 || src == -4) {
+        /* FreeToon's boot script for ReToon (or its Z-Wave driver) is not in
+         * place: ReToon would come up with its own screen instead of FreeToon */
+        uimode_body(src == -4
+            ? tr("ReToon is niet gestart: de Z-Wave-driver van FreeToon ontbreekt.\n"
+                 "Werk FreeToon eerst bij (Instellingen > Update) en probeer het opnieuw.",
+                 "ReToon was not started: FreeToon's Z-Wave driver is missing.\n"
+                 "Update FreeToon first (Settings > Update) and try again.")
+            : tr("ReToon is niet gestart: het opstartscript van FreeToon voor ReToon kon niet "
+                 "worden geplaatst.\nWerk FreeToon eerst bij (Instellingen > Update) en probeer het opnieuw.",
+                 "ReToon was not started: FreeToon's start-up script for ReToon could not be "
+                 "put in place.\nUpdate FreeToon first (Settings > Update) and try again."),
+            0xff8866, 1);
+        return;
+    }
+    if (src != 0) {
         uimode_body(tr("De ReToon-app kon niet gestart worden.", "Could not start the ReToon app."), 0xff8866, 1);
         return;
     }
@@ -7968,6 +7984,9 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "uimode"))     open_uimode_modal(NULL);
     else if (!strcmp(which, "uimodeqt"))   { open_uimode_modal(NULL); uimode_dialog_open(UIM_QTGUI); }
     else if (!strcmp(which, "uimodertn"))  { open_uimode_modal(NULL); uimode_dialog_open(UIM_TO_RETOON); }
+    else if (!strcmp(which, "uimodertnyes")) {        /* and "Ja": SIM_RETOON_NOBOOT=3|4 for the refusals */
+        open_uimode_modal(NULL); uimode_dialog_open(UIM_TO_RETOON); on_uimode_confirm_yes(NULL);
+    }
     else if (!strcmp(which, "uimodeback")) { open_uimode_modal(NULL); uimode_dialog_open(UIM_BACK_TO_RETOON); }
 }
 /* Sim: click the settings tile with this title ("stile:<title>"). The

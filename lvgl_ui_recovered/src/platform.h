@@ -57,8 +57,14 @@ void platform_retoon_startup(void);
  * platform_start_retoon(): 0 = request handed to tsc; -2 = not yet: the
  * statistics are not all in FreeToon's own store (ReToon has no hcb_rrd);
  * hist_ready_for_retoon() (hist.h) gives the Dutch text to show and starts
- * the import when needed. -1 = no app / tsc refused. */
+ * the import when needed. -1 = no app / tsc refused. Right before the
+ * hand-over FreeToon's boot script goes into ReToon's boot script folder
+ * (PLATFORM_RETOON_HELPER place --enable; the ReToon app never touches that
+ * folder), so the first ReToon start runs FreeToon: -3 = the boot script
+ * could not be placed (missing, or not writable), -4 = the Z-Wave driver
+ * /mnt/data/freetoon_zwave is missing. Both mean: update FreeToon first. */
 #define PLATFORM_RETOON_APP "/qmf/qml/apps/retoon/retoon.sh"
+#define PLATFORM_RETOON_HELPER "/mnt/data/freetoon-retoon/freetoon-retoon.sh"
 int platform_retoon_app_available(void);
 int platform_start_retoon(void);
 /* /tmp/retoon.status: {"state":..,"step":..,"steps":..,"text":..}.

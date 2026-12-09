@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/wait.h>
 
 int platform_is_retoon(void) {
     static int cached = -1;
@@ -70,9 +71,32 @@ int platform_start_retoon(void) {
         fprintf(stderr, "[platform] ReToon not started: %s\n", why);
         return -2;
     }
+    /* FreeToon's boot script into ReToon's boot script folder first: the
+     * ReToon app leaves /mnt/data/toon-os/bootscripts alone, so it is there
+     * at the first ReToon start (a newer one stays; one switched off with
+     * chmod -x is switched on: the user asks for FreeToon on ReToon). */
 #ifdef SIM
-    fprintf(stderr, "[platform] sim: would hand the ReToon request to tsc now\n");
+    const char * simfail = getenv("SIM_RETOON_NOBOOT");    /* "3" or "4": test the messages */
+    if (simfail && *simfail) {
+        fprintf(stderr, "[platform] sim: boot script not placed (%s)\n", simfail);
+        return atoi(simfail) == 4 ? -4 : -3;
+    }
+    fprintf(stderr, "[platform] sim: would place the boot script and hand the ReToon request to tsc now\n");
     return 0;
+#else
+    if (access(PLATFORM_RETOON_HELPER, R_OK) != 0) {
+        fprintf(stderr, "[platform] ReToon not started: %s missing (FreeToon installed before ReToon support)\n",
+                PLATFORM_RETOON_HELPER);
+        return -3;
+    }
+    int rc = system("sh " PLATFORM_RETOON_HELPER " place --enable >> /var/volatile/tmp/toonui_retoon.log 2>&1");
+    int code = (rc != -1 && WIFEXITED(rc)) ? WEXITSTATUS(rc) : -1;
+    if (code != 0) {
+        fprintf(stderr, "[platform] ReToon not started: boot script not placed (rc %d, see "
+                        "/var/volatile/tmp/toonui_retoon.log)\n", code);
+        return code == 3 ? -4 : -3;
+    }
+    fprintf(stderr, "[platform] FreeToon's boot script is in ReToon's boot script folder\n");
 #endif
     unlink(RETOON_STATUS);                 /* no status from an earlier run */
 #ifdef TOON1
