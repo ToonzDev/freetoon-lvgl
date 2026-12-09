@@ -5,6 +5,7 @@
  * (hist_write / hist_put, hist_read), backlog #121.
  */
 #include "rrd_push.h"
+#include "hist.h"      /* hist_own_only: ReToon has no hcb_rrd, its loggers are not touched */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +20,7 @@
 static const char * const rrd_cfg_paths[] = { RRD_CFG_PATH, "/qmf/config/config_hcb_rrd.xml" };
 
 int rrd_logger_exists(const char * name) {
+    if (hist_own_only()) return hist_own_has(name);
     const char * const * paths = rrd_cfg_paths;
     char want[96];
     snprintf(want, sizeof want, "<internalAddress>%s</internalAddress>", name);
@@ -39,6 +41,7 @@ int rrd_logger_exists(const char * name) {
  * rrd_appendConfigFromDev), minus the device: deviceVar/Svc/Uuid empty, so
  * hcb_rrd does not sample anything and only takes setRrdData. */
 int rrd_create_counter_logger(const char * name) {
+    if (hist_own_only()) return 0;          /* the own store makes the file on the first write */
     char xml[1024];
     snprintf(xml, sizeof xml,
         "<rrdLogger><package>hcb_rrd</package><name>%s</name><internalAddress>%s</internalAddress>"
@@ -133,6 +136,7 @@ static int block_device(const char * blk, char * dev, size_t devsz) {
 /* hcb_rrd's own uuid of a logger (its .dat/.rra file names), 0 = found.
  * Restricted to uuid characters: it is used in a cp command line. */
 int rrd_logger_uuid(const char * name, char * out, size_t outsz) {
+    if (hist_own_only()) return -1;
     char * cfg = NULL;
     for (size_t i = 0; !cfg && i < sizeof rrd_cfg_paths / sizeof rrd_cfg_paths[0]; i++)
         cfg = read_file(rrd_cfg_paths[i]);
@@ -211,6 +215,7 @@ static int dev_ok(const char * d) {
 static pthread_mutex_t g_blk_mtx = PTHREAD_MUTEX_INITIALIZER;
 
 int rrd_logger_device(const char * name, char * dev, size_t devsz) {
+    if (hist_own_only()) return -2;         /* "config not readable" */
     char * cfg = NULL;
     for (size_t i = 0; !cfg && i < sizeof rrd_cfg_paths / sizeof rrd_cfg_paths[0]; i++)
         cfg = read_file(rrd_cfg_paths[i]);
@@ -229,6 +234,7 @@ int rrd_logger_device(const char * name, char * dev, size_t devsz) {
 
 static int dev_ok(const char * d);
 int rrd_logger_set_device(const char * name, const char * dev) {
+    if (hist_own_only()) return -1;
     if (!dev_ok(dev)) return -1;
     char * cfg = NULL;
     for (size_t i = 0; !cfg && i < sizeof rrd_cfg_paths / sizeof rrd_cfg_paths[0]; i++)
@@ -245,6 +251,7 @@ int rrd_logger_set_device(const char * name, const char * dev) {
 
 static void meter_loggers_sync_locked(void);
 void rrd_meter_loggers_sync(void) {
+    if (hist_own_only()) return;
     /* the sync thread and the history repair (rrd_repair.c) both call this */
     static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&mtx);
@@ -309,6 +316,7 @@ static void * meter_loggers_thread(void * arg) {
 }
 
 int rrd_meter_loggers_start(void) {
+    if (hist_own_only()) return 0;          /* no hcb_rrd loggers to point */
     pthread_t t;
     if (pthread_create(&t, NULL, meter_loggers_thread, NULL) != 0) return -1;
     pthread_detach(t);
@@ -334,6 +342,7 @@ static int block_elem(const char * blk, const char * tag, char * out, size_t out
 
 int rrd_logger_source(const char * name, char * dev, size_t devsz, char * svc, size_t svcsz,
                       char * var, size_t varsz) {
+    if (hist_own_only()) return -2;
     char * cfg = NULL;
     for (size_t i = 0; !cfg && i < sizeof rrd_cfg_paths / sizeof rrd_cfg_paths[0]; i++)
         cfg = read_file(rrd_cfg_paths[i]);
@@ -357,6 +366,7 @@ int rrd_logger_source(const char * name, char * dev, size_t devsz, char * svc, s
  * counters have "1monthhour"): their internalAddress into names[]. Returns
  * the count. For the history store's import. */
 int rrd_loggers_with_rra(const char * rra, char names[][64], int max) {
+    if (hist_own_only()) return 0;
     char * cfg = NULL;
     for (size_t i = 0; !cfg && i < sizeof rrd_cfg_paths / sizeof rrd_cfg_paths[0]; i++)
         cfg = read_file(rrd_cfg_paths[i]);

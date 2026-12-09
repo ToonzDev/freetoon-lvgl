@@ -13,7 +13,19 @@
  *   - closed bins go to flash every 10 minutes;
  *   - every 6 hours the last 24 hours of each series are compared with
  *     hcb_rrd, one log line per archive ("[hist-shadow] ...").
- * Reading still comes from hcb_rrd (hist_read); that switches in step B5.
+ * Reading still comes from hcb_rrd (hist_read), except with the switch file
+ * "read_own" for imported series (step B5).
+ *
+ * On ReToon (hist_own_only, backlog #121 without Eneco) this store is the
+ * only one: always on, every series read from and written to it, imported or
+ * not. It is fed from FreeToon's own sources instead of BoxTalk, once a
+ * minute: the meter readings and power of the energy source (energy.h: the
+ * meter adapter through FreeToon's own Z-Wave driver, ESPHome P1, HA), the
+ * boiler values from the ReToon bridge (toon_state), and the Z-Wave plug
+ * counters from the own driver. A HomeWizard P1 / water meter / sockets and
+ * solar write through hist_write, as on stock. No comparison, no import.
+ * hist_ready_for_retoon() (stock) checks that the import is complete before
+ * the switch.
  */
 #include "hist_shadow.h"
 #include "hist_store.h"
@@ -23,11 +35,18 @@
 #include "boxtalk.h"
 #include "meteradapter.h"
 #include "zwave.h"
+#include "energy.h"
+#include "homewizard.h"
+#include "platform.h"
+#include "http.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <dirent.h>
 #include <unistd.h>
 #include <pthread.h>
 #include <sys/stat.h>
@@ -36,6 +55,46 @@
 #ifndef HIST_DIR
 #define HIST_DIR "/mnt/data/freetoon_hist"
 #endif
+/* A Toon 1 under ReToon mounts the volume that holds the stock /mnt/data at
+ * /mnt/data itself (docs/RETOON.md 4.1): the stock folder may then show up
+ * one level down. Not verified on a device; used only when HIST_DIR is
+ * missing there. */
+#define HIST_DIR_T1_RETOON "/mnt/data/mnt/data/freetoon_hist"
+
+int hist_own_only(void) { return platform_is_retoon(); }
+
+/* The store's folder: TOONUI_HIST_DIR (sim / tests), else HIST_DIR. */
+static char g_dir[200];
+/* once-only set-up without pthread_once (not in the ABI baselines) */
+static pthread_mutex_t g_dir_mtx = PTHREAD_MUTEX_INITIALIZER;
+static volatile int g_dir_done;
+static void dir_init(void) {
+    const char * e = getenv("TOONUI_HIST_DIR");
+    if (e && *e) snprintf(g_dir, sizeof g_dir, "%s", e);
+    else if (hist_own_only() && access(HIST_DIR, F_OK) != 0 && access(HIST_DIR_T1_RETOON, F_OK) == 0)
+        snprintf(g_dir, sizeof g_dir, "%s", HIST_DIR_T1_RETOON);
+    else snprintf(g_dir, sizeof g_dir, "%s", HIST_DIR);
+}
+static const char * hdir(void) {
+    if (!g_dir_done) {
+        pthread_mutex_lock(&g_dir_mtx);
+        if (!g_dir_done) { dir_init(); __sync_synchronize(); g_dir_done = 1; }
+        pthread_mutex_unlock(&g_dir_mtx);
+    }
+    return g_dir;
+}
+/* mkdir -p through the shell: a direct mkdir() would import mkdir@GLIBC_2.4,
+ * which is not in the ABI baselines (see 6ab5c24). Paths are FreeToon's own
+ * (no quotes); 0 = the folder exists. */
+static int mkdir_p(const char * dir) {
+    if (!dir || !dir[0] || strchr(dir, '\'')) return -1;
+    struct stat st;
+    if (stat(dir, &st) == 0 && S_ISDIR(st.st_mode)) return 0;
+    char cmd[400];
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s' 2>/dev/null", dir);
+    if (system(cmd) != 0) return -1;
+    return (stat(dir, &st) == 0 && S_ISDIR(st.st_mode)) ? 0 : -1;
+}
 #define FEED_S      60
 #define FLUSH_S     600
 #define COMPARE_S   (6 * 3600)
@@ -84,18 +143,36 @@ static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
 static hs_t * g_store[N_SERIES];
 static plug_t g_plug[MAX_PLUGS];
 static int    g_nplug;
-static int    g_on = -1;          /* -1 = not checked yet */
+static volatile int g_on = -1;    /* -1 = not checked yet */
 static int    g_read_own;         /* B5: hist_read from our own store (file "read_own") */
+static pthread_mutex_t g_on_mtx = PTHREAD_MUTEX_INITIALIZER;
+
+static void on_init(void) {
+    struct stat st;
+    char p[260];
+    if (hist_own_only()) {           /* ReToon: the only store, always on */
+        mkdir_p(hdir());
+        g_read_own = 1;
+        g_on = 1;
+        fprintf(stderr, "[hist-shadow] ReToon: the own history store in %s is the only one\n", hdir());
+        return;
+    }
+    snprintf(p, sizeof p, "%s/enabled", hdir());
+    int on = stat(p, &st) == 0;
+    if (on) fprintf(stderr, "[hist-shadow] on: own history store in %s\n", hdir());
+    snprintf(p, sizeof p, "%s/read_own", hdir());
+    g_read_own = on && stat(p, &st) == 0;
+    if (g_read_own) fprintf(stderr, "[hist-shadow] read_own: statistics are read from the own store\n");
+    g_on = on;
+}
 
 static int enabled(void) {
     if (g_on < 0) {
-        struct stat st;
-        g_on = stat(HIST_DIR "/enabled", &st) == 0;
-        if (g_on) fprintf(stderr, "[hist-shadow] on: own history store in " HIST_DIR "\n");
-        g_read_own = g_on && stat(HIST_DIR "/read_own", &st) == 0;
-        if (g_read_own) fprintf(stderr, "[hist-shadow] read_own: statistics are read from the own store\n");
+        pthread_mutex_lock(&g_on_mtx);
+        if (g_on < 0) on_init();
+        pthread_mutex_unlock(&g_on_mtx);
     }
-    return g_on;
+    return g_on == 1;
 }
 
 static int find_series(const char * name) {
@@ -115,13 +192,15 @@ static int safe_name(const char * n) {
  * plus a margin for the rest of the Toon. A Toon 1 has ~12 MB free on the
  * volume /mnt/data shares with the system. */
 #define FREE_MARGIN (5L * 1024 * 1024)
+static volatile int g_no_room;    /* a store file was not made for lack of room */
 static int room_for(const hs_arch_def_t * a, int n, const char * name) {
     long need = 512;
     for (int i = 0; i < n; i++) need += (long)a[i].nbins * 4;
     struct statvfs v;
-    if (statvfs(HIST_DIR, &v) != 0) return 1;                  /* unknown: let hs_open try */
+    if (statvfs(hdir(), &v) != 0) return 1;                    /* unknown: let hs_open try */
     long long avail = (long long)v.f_bavail * (long long)v.f_frsize;
     if (avail >= need + FREE_MARGIN) return 1;
+    g_no_room = 1;
     static int warned;
     if (warned++ < 5)
         fprintf(stderr, "[hist-shadow] %s: not created, %lld KB free and %ld KB needed (+%ld KB kept free)\n",
@@ -131,11 +210,11 @@ static int room_for(const hs_arch_def_t * a, int n, const char * name) {
 
 /* The store of a named series, opened on first use (g_mtx held). */
 static hs_t * store_for(const char * name, int plug_ok) {
-    char path[160];
+    char path[300];
     int i = find_series(name);
     if (i >= 0) {
         if (!g_store[i]) {
-            snprintf(path, sizeof path, HIST_DIR "/%s.fth", name);
+            snprintf(path, sizeof path, "%s/%s.fth", hdir(), name);
             if (access(path, F_OK) != 0 && !room_for(SERIES[i].a, SERIES[i].na, name)) return NULL;
             g_store[i] = hs_open(path, SERIES[i].scale, SERIES[i].a, SERIES[i].na);
             if (!g_store[i]) fprintf(stderr, "[hist-shadow] cannot open %s\n", path);
@@ -145,7 +224,7 @@ static hs_t * store_for(const char * name, int plug_ok) {
     if (!plug_ok || !safe_name(name)) return NULL;
     for (int k = 0; k < g_nplug; k++) if (!strcmp(g_plug[k].name, name)) return g_plug[k].s;
     if (g_nplug == MAX_PLUGS) return NULL;
-    snprintf(path, sizeof path, HIST_DIR "/%s.fth", name);
+    snprintf(path, sizeof path, "%s/%s.fth", hdir(), name);
     if (access(path, F_OK) != 0 && !room_for(A_PLUG, N_OF(A_PLUG), name)) return NULL;
     hs_t * s = hs_open(path, 0, A_PLUG, N_OF(A_PLUG));
     if (!s) return NULL;
@@ -303,7 +382,12 @@ void hist_shadow_on_notify(const char * src_uuid, const char * xml) {
     }
 }
 
+static void feed_own(long now);
+
 static void feed(long now) {
+    if (hist_own_only()) {
+        feed_own(now);                     /* ReToon: no BoxTalk */
+    } else
     /* FreeToon's own Z-Wave driver: no Eneco device answers a query; the
      * meter adapter's values come from the driver into meter_state
      * (meteradapter_own.c). Counters in Wh / litres, power in W, as the
@@ -423,9 +507,12 @@ static void compare_all(long now) {
 #define IMPORT_DELAY_S 300      /* after start: let the Toon finish booting */
 #define IMPORT_PAUSE_S 5        /* between archives: hcb_rrd is slow on a Toon 1 */
 
+static volatile int g_import_running;   /* the import thread is busy */
+static volatile int g_import_unreach;   /* hcb_rrd did not answer during the last run */
+
 static int import_one(const char * name, int scale, const hs_arch_def_t * defs, int na, int plug) {
-    char mark[160];
-    snprintf(mark, sizeof mark, HIST_DIR "/%s.imported", name);
+    char mark[300];
+    snprintf(mark, sizeof mark, "%s/%s.imported", hdir(), name);
     if (access(mark, F_OK) == 0) return 0;
     long now = (long)time(NULL);
     hist_pt_t * pts[HS_MAX_ARCH] = { 0 };
@@ -441,6 +528,7 @@ static int import_one(const char * name, int scale, const hs_arch_def_t * defs, 
         if (n == HIST_ENOSERIES) { missing++; npt[a] = 0; continue; }
         if (n < 0) {                                     /* hcb_rrd not reachable: try later */
             fprintf(stderr, "[hist-import] %s/%s: hcb_rrd did not answer (%d), next start\n", name, ad->name, n);
+            g_import_unreach = 1;
             for (int k = 0; k <= a; k++) free(pts[k]);
             return -1;
         }
@@ -496,24 +584,33 @@ static int import_series(int i) {
     return import_one(SERIES[i].name, SERIES[i].scale, SERIES[i].a, SERIES[i].na, 0);
 }
 
+static void write_plug_map(void);
+static pthread_mutex_t g_imp_mtx = PTHREAD_MUTEX_INITIALIZER;
+
+/* arg NULL: at start, after IMPORT_DELAY_S; non-NULL: at once (asked by
+ * hist_ready_for_retoon). One run at a time. */
 static void * import_thread(void * arg) {
-    (void)arg;
-    sleep(IMPORT_DELAY_S);
+    if (!arg) sleep(IMPORT_DELAY_S);
     while ((long)time(NULL) < 1600000000L) sleep(60);   /* clock not set yet */
+    pthread_mutex_lock(&g_imp_mtx);
+    int busy = g_import_running;
+    if (!busy) { g_import_running = 1; g_import_unreach = 0; g_no_room = 0; }
+    pthread_mutex_unlock(&g_imp_mtx);
+    if (busy) return NULL;
+    char p[300];
     /* "touch .../reimport": import everything again */
-    if (access(HIST_DIR "/reimport", F_OK) == 0) {
-        unlink(HIST_DIR "/reimport");
+    snprintf(p, sizeof p, "%s/reimport", hdir());
+    if (access(p, F_OK) == 0) {
+        unlink(p);
         for (int i = 0; i < N_SERIES; i++) {
-            char mark[160];
-            snprintf(mark, sizeof mark, HIST_DIR "/%s.imported", SERIES[i].name);
-            unlink(mark);
+            snprintf(p, sizeof p, "%s/%s.imported", hdir(), SERIES[i].name);
+            unlink(p);
         }
         static char pl[MAX_PLUGS][64];
         int npl = rrd_loggers_with_rra("1monthhour", pl, MAX_PLUGS);
         for (int k = 0; k < npl; k++) {
-            char mark[160];
-            snprintf(mark, sizeof mark, HIST_DIR "/%.64s.imported", pl[k]);
-            if (safe_name(pl[k])) unlink(mark);
+            snprintf(p, sizeof p, "%s/%.64s.imported", hdir(), pl[k]);
+            if (safe_name(pl[k])) unlink(p);
         }
     }
     int failed = 0;
@@ -524,7 +621,11 @@ static void * import_thread(void * arg) {
     int np = rrd_loggers_with_rra("1monthhour", plugs, MAX_PLUGS);
     for (int k = 0; k < np; k++)
         if (safe_name(plugs[k]) && import_one(plugs[k], 0, A_PLUG, N_OF(A_PLUG), 1) != 0) failed++;
+    write_plug_map();               /* which plug is which Z-Wave node, for ReToon */
     if (failed) fprintf(stderr, "[hist-import] %d series not done, again at the next start\n", failed);
+    pthread_mutex_lock(&g_imp_mtx);
+    g_import_running = 0;
+    pthread_mutex_unlock(&g_imp_mtx);
     return NULL;
 }
 
@@ -550,23 +651,44 @@ static void * shadow_thread(void * arg) {
             prev_b = b; prev_w = w; prev_s = sy;
             last_stat = now;
         }
+        if (hist_own_only()) continue;                  /* ReToon: no hcb_rrd to compare with */
         /* "touch .../compare_now": flush and compare at once (testing) */
-        int asked = access(HIST_DIR "/compare_now", F_OK) == 0;
-        if (asked) { unlink(HIST_DIR "/compare_now"); flush_all(); }
+        char p[300];
+        snprintf(p, sizeof p, "%s/compare_now", hdir());
+        int asked = access(p, F_OK) == 0;
+        if (asked) { unlink(p); flush_all(); }
         if (asked || now - last_cmp >= COMPARE_S) { compare_all(now); last_cmp = now; }
     }
     return NULL;
 }
 
+static volatile int g_thread_started;
+
+static int start_threads(int import_now) {
+    pthread_mutex_lock(&g_imp_mtx);
+    int start_feed = !g_thread_started;
+    g_thread_started = 1;
+    pthread_mutex_unlock(&g_imp_mtx);
+    if (start_feed) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, shadow_thread, NULL) != 0) {
+            g_thread_started = 0;
+            return -1;
+        }
+        pthread_detach(t);
+    }
+    if (hist_own_only()) return 0;                      /* ReToon: nothing to import */
+    if (start_feed || import_now) {
+        pthread_t ti;
+        if (pthread_create(&ti, NULL, import_thread, import_now ? (void *)1 : NULL) == 0) pthread_detach(ti);
+    }
+    return 0;
+}
+
 int hist_shadow_start(void) {
     if (!enabled()) return 0;
     if (settings.client_mode) return 0;               /* a client keeps no history */
-    pthread_t t;
-    if (pthread_create(&t, NULL, shadow_thread, NULL) != 0) return -1;
-    pthread_detach(t);
-    pthread_t ti;
-    if (pthread_create(&ti, NULL, import_thread, NULL) == 0) pthread_detach(ti);
-    return 0;
+    return start_threads(0);
 }
 
 /* B5: serve a read from our own store, when "read_own" is switched on and
@@ -576,9 +698,9 @@ int hist_shadow_read(const char * series, const char * res, long from, long to,
                      int max, hist_pt_t * out, int * n) {
     if (g_on != 1 || !g_read_own || !series || series[0] == '@' || !res) return 0;
     if (!safe_name(series)) return 0;
-    char mark[160], path[160];
-    snprintf(mark, sizeof mark, HIST_DIR "/%s.imported", series);
-    snprintf(path, sizeof path, HIST_DIR "/%s.fth", series);
+    char mark[300], path[300];
+    snprintf(mark, sizeof mark, "%s/%s.imported", hdir(), series);
+    snprintf(path, sizeof path, "%s/%s.fth", hdir(), series);
     if (access(mark, F_OK) != 0 || access(path, F_OK) != 0) return 0;
     int plug = !strcmp(res, "1monthhour") || !strcmp(res, "1yearday");
     pthread_mutex_lock(&g_mtx);
@@ -602,7 +724,396 @@ void hist_shadow_stop(void) {
 }
 
 void hist_shadow_compare_now(void) {
-    if (!enabled()) return;
+    if (!enabled() || hist_own_only()) return;
     flush_all();
     compare_all((long)time(NULL));
+}
+
+/* ==== Without Eneco: ReToon (hist_own_only) =============================
+ * Our own store is the only one. Reads never make a file; writes make the
+ * series' file as on stock (design layouts, the plug layout for the plug
+ * archives). */
+static int is_plug_res(const char * res) {
+    return res && (!strcmp(res, "1monthhour") || !strcmp(res, "1yearday"));
+}
+
+/* The store of a series that has a file (g_mtx held); NULL = none. */
+static hs_t * store_existing(const char * name) {
+    char path[300];
+    int i = find_series(name);
+    if (i >= 0 && g_store[i]) return g_store[i];
+    if (i < 0)
+        for (int k = 0; k < g_nplug; k++) if (!strcmp(g_plug[k].name, name)) return g_plug[k].s;
+    snprintf(path, sizeof path, "%s/%s.fth", hdir(), name);
+    if (access(path, F_OK) != 0) return NULL;
+    return store_for(name, i < 0);
+}
+
+int hist_shadow_own_read(const char * series, const char * res, long from, long to,
+                         int max, hist_pt_t * out, int flags) {
+    if (!series || !res || !out || max <= 0) return HIST_EERROR;
+    if (flags & HIST_ENECO) return HIST_EUNREACH;           /* there is no hcb_rrd */
+    enabled();
+    if (series[0] == '@' || !safe_name(series)) return HIST_ENOSERIES;
+    pthread_mutex_lock(&g_mtx);
+    hs_t * s = store_existing(series);
+    pthread_mutex_unlock(&g_mtx);
+    if (!s) return HIST_ENOSERIES;
+    return hs_read(s, res, from, to, max, out);
+}
+
+int hist_shadow_own_write(const char * series, const char * res, const hist_pt_t * pts, int n) {
+    if (!series || !res || !pts || n < 0) return HIST_EERROR;
+    enabled();
+    if (series[0] == '@' || !safe_name(series)) return HIST_ENOSERIES;
+    int plug = is_plug_res(res);
+    int known = plug || find_series(series) >= 0;
+    int w = 0, bad = 0;
+    pthread_mutex_lock(&g_mtx);
+    hs_t * s = store_for(series, plug);
+    if (s)
+        for (int k = 0; k < n; k++) {
+            if (isnan(pts[k].v)) continue;
+            if (hs_put(s, res, pts[k].ts, pts[k].v) == 0) w++; else bad++;
+        }
+    pthread_mutex_unlock(&g_mtx);
+    if (!s) return known ? HIST_EUNREACH : HIST_ENOSERIES;   /* no room / no such series */
+    if (!w && bad) return HIST_EERROR;                         /* no such archive */
+    return w;
+}
+
+int hist_own_has(const char * series) {
+    if (!series || !safe_name(series)) return 0;
+    enabled();
+    char path[300];
+    snprintf(path, sizeof path, "%s/%s.fth", hdir(), series);
+    return access(path, F_OK) == 0;
+}
+
+
+int hist_own_backup(const char * series, const char * dir) {
+    if (!series || !dir || !safe_name(series)) return -1;
+    enabled();
+    pthread_mutex_lock(&g_mtx);
+    hs_t * s = store_existing(series);
+    pthread_mutex_unlock(&g_mtx);
+    if (!s || hs_sync(s) != 0 || mkdir_p(dir) != 0) return -1;
+    char src[300], dst[400];
+    snprintf(src, sizeof src, "%s/%s.fth", hdir(), series);
+    snprintf(dst, sizeof dst, "%s/%s.fth", dir, series);
+    int in = open(src, O_RDONLY), out = in >= 0 ? open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644) : -1;
+    int rc = (in >= 0 && out >= 0) ? 0 : -1;
+    char buf[8192];
+    ssize_t r;
+    while (rc == 0 && (r = read(in, buf, sizeof buf)) != 0) {
+        if (r < 0) { if (errno == EINTR) continue; rc = -1; break; }
+        for (ssize_t o = 0; o < r; ) {
+            ssize_t k = write(out, buf + o, (size_t)(r - o));
+            if (k < 0) { if (errno == EINTR) continue; rc = -1; break; }
+            o += k;
+        }
+    }
+    if (rc == 0 && fsync(out) != 0) rc = -1;
+    if (in >= 0) close(in);
+    if (out >= 0 && close(out) != 0) rc = -1;
+    if (rc == 0) fprintf(stderr, "[hist] %s backed up to %s\n", series, dir);
+    return rc;
+}
+
+/* ---- the plug map: which plug counter belongs to which Z-Wave node ----
+ * "<name> <node> <device uuid or ->" per line, written on stock after the
+ * import from hcb_rrd's config and hdrv_zwave's device list (node 0 = not a
+ * Z-Wave plug, e.g. a HomeWizard socket). On ReToon FreeToon's own driver
+ * reports plugs by node number only. */
+#define PLUG_MAP "plugs.map"
+
+static int node_of_dev(const char * dev, const zwave_node_t * st, int ns) {
+    if (!dev || !dev[0]) return 0;
+    for (int k = 0; k < ns; k++)
+        if (st[k].uuid[0] && !strcmp(st[k].uuid, dev) && st[k].node_id > 0) return st[k].node_id;
+    const char * d = strstr(dev, "dev_");                     /* "<host>:dev_10" */
+    if (d) { int n = atoi(d + 4); if (n > 0 && n < 233) return n; }
+    return 0;
+}
+
+static void write_plug_map(void) {
+    static char names[MAX_PLUGS][64];
+    static zwave_node_t st[ZWAVE_NODE_MAX];
+    int n = rrd_loggers_with_rra("1monthhour", names, MAX_PLUGS);
+    int ns = zwave_read_status(st, ZWAVE_NODE_MAX);
+    if (ns < 0) ns = 0;
+    char path[300], tmp[310];
+    snprintf(path, sizeof path, "%s/" PLUG_MAP, hdir());
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE * f = fopen(tmp, "w");
+    if (!f) return;
+    for (int i = 0; i < n; i++) {
+        if (!safe_name(names[i])) continue;
+        char dev[96] = "";
+        rrd_logger_device(names[i], dev, sizeof dev);
+        int node = strncmp(names[i], "hw_socket_qtty_", 15) ? node_of_dev(dev, st, ns) : 0;
+        int ok = dev[0] != 0;
+        for (const char * c = dev; *c; c++) if (*c == ' ' || *c == '\n') ok = 0;
+        fprintf(f, "%s %d %s\n", names[i], node, ok ? dev : "-");
+    }
+    fflush(f);
+    fsync(fileno(f));
+    if (fclose(f) == 0 && rename(tmp, path) == 0)
+        fprintf(stderr, "[hist-import] plug map: %d plug counter(s), %d Z-Wave node(s) known\n", n, ns);
+    else unlink(tmp);
+}
+
+/* The name of the plug counter for Z-Wave node `node` (map, else
+ * "smartplug_<node>", the name plugs.c uses for a plug without one). */
+static void plug_name_for_node(int node, char * out, size_t n) {
+    char path[300], line[256];
+    snprintf(path, sizeof path, "%s/" PLUG_MAP, hdir());
+    snprintf(out, n, "smartplug_%d", node);
+    FILE * f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        char nm[64];
+        int nd;
+        if (sscanf(line, "%63s %d", nm, &nd) == 2 && nd == node && safe_name(nm)) {
+            snprintf(out, n, "%s", nm);
+            break;
+        }
+    }
+    fclose(f);
+}
+
+static int plug_node_by_name(const char * name) {
+    char path[300], line[256];
+    snprintf(path, sizeof path, "%s/" PLUG_MAP, hdir());
+    if (!strncmp(name, "smartplug_", 10)) return atoi(name + 10);
+    FILE * f = fopen(path, "r");
+    if (!f) return 0;
+    int node = 0;
+    while (fgets(line, sizeof line, f)) {
+        char nm[64];
+        int nd;
+        if (sscanf(line, "%63s %d", nm, &nd) == 2 && !strcmp(nm, name)) { node = nd; break; }
+    }
+    fclose(f);
+    return node;
+}
+
+static int cmp_name(const void * a, const void * b) { return strcmp((const char *)a, (const char *)b); }
+
+int hist_own_plugs(char names[][64], char devs[][48], int max) {
+    enabled();
+    DIR * d = opendir(hdir());
+    if (!d) return 0;
+    char found[MAX_PLUGS * 2][64];
+    int n = 0;
+    struct dirent * e;
+    while ((e = readdir(d)) != NULL && n < (int)(sizeof found / sizeof found[0])) {
+        size_t l = strlen(e->d_name);
+        if (l < 5 || l - 4 >= 64 || strcmp(e->d_name + l - 4, ".fth")) continue;
+        char nm[64];
+        snprintf(nm, sizeof nm, "%.*s", (int)(l - 4), e->d_name);
+        if (find_series(nm) >= 0 || !safe_name(nm)) continue;
+        snprintf(found[n++], 64, "%s", nm);
+    }
+    closedir(d);
+    qsort(found, (size_t)n, sizeof found[0], cmp_name);
+    if (n > max) n = max;
+    for (int i = 0; i < n; i++) {
+        snprintf(names[i], 64, "%.63s", found[i]);
+        int node = strncmp(found[i], "hw_socket_qtty_", 15) ? plug_node_by_name(found[i]) : 0;
+        if (node > 0) snprintf(devs[i], 48, "dev_%d", node);
+        else devs[i][0] = 0;
+    }
+    return n;
+}
+
+/* ---- feeding on ReToon ------------------------------------------------ */
+#define OWN_METERS_URL "http://127.0.0.1:10082/meters"
+#define PLUG_READING_MAX_AGE_S 600
+
+/* Z-Wave plug counters from FreeToon's own driver (its /meters, the same
+ * answer meteradapter_own.c reads): every node except the meter adapter
+ * that reports an electricity counter in kWh. */
+static void feed_plugs(long now) {
+    if (!zwave_own_driver()) return;
+    static char body[16384];                 /* the feed thread only */
+    if (http_fetch_to(OWN_METERS_URL, body, sizeof body, 3) != 0) return;
+    const char * p = strstr(body, "\"readings\":[");
+    if (!p) return;
+    enum { RMAX = 64 };
+    struct { int node, ep; long age; double v; int kwh, gas; } r[RMAX];
+    int nr = 0;
+    while (nr < RMAX && (p = strchr(p, '{')) != NULL) {
+        const char * end = strchr(p, '}');
+        if (!end) break;
+        const char * v;
+        char type[16] = "", unit[8] = "", rate[12] = "";
+        memset(&r[nr], 0, sizeof r[nr]);
+        r[nr].v = NAN;
+        if ((v = strstr(p, "\"node\":")) && v < end) r[nr].node = atoi(v + 7);
+        if ((v = strstr(p, "\"ep\":")) && v < end) r[nr].ep = atoi(v + 5);
+        if ((v = strstr(p, "\"age_s\":")) && v < end) r[nr].age = atol(v + 8);
+        if ((v = strstr(p, "\"value\":")) && v < end) r[nr].v = strtod(v + 8, NULL);
+        if ((v = strstr(p, "\"type\":\"")) && v < end) sscanf(v + 8, "%15[^\"]", type);
+        if ((v = strstr(p, "\"unit\":\"")) && v < end) sscanf(v + 8, "%7[^\"]", unit);
+        if ((v = strstr(p, "\"rate\":\"")) && v < end) sscanf(v + 8, "%11[^\"]", rate);
+        r[nr].kwh = !strcmp(type, "electric") && !strcmp(unit, "kWh") && strcmp(rate, "export");
+        r[nr].gas = !strcmp(type, "gas");
+        nr++;
+        p = end + 1;
+    }
+    /* the meter adapter: gas on endpoint 1 or a counter on endpoint 4 / 6
+     * (as meteradapter_own.c decides) */
+    int meter = 0;
+    for (int i = 0; i < nr && !meter; i++)
+        if ((r[i].ep == 1 && r[i].gas) || ((r[i].ep == 4 || r[i].ep == 6) && r[i].kwh)) meter = r[i].node;
+    for (int i = 0; i < nr; i++) {
+        if (!r[i].kwh || r[i].node <= 0 || r[i].node == meter || isnan(r[i].v) || r[i].v < 0 ||
+            r[i].age > PLUG_READING_MAX_AGE_S) continue;
+        int dup = 0;                         /* one counter per node: the lowest endpoint */
+        for (int j = 0; j < nr && !dup; j++)
+            if (j != i && r[j].kwh && r[j].node == r[i].node && (r[j].ep < r[i].ep || (r[j].ep == r[i].ep && j < i)))
+                dup = 1;
+        if (dup) continue;
+        char name[64];
+        plug_name_for_node(r[i].node, name, sizeof name);
+        pthread_mutex_lock(&g_mtx);
+        hs_t * s = store_for(name, 1);
+        if (s) hs_add(s, now, r[i].v * 1000.0);       /* kWh -> Wh, as hcb_rrd's plug loggers */
+        pthread_mutex_unlock(&g_mtx);
+    }
+}
+
+/* Everything hcb_rrd sampled by itself, from FreeToon's own sources. */
+static void feed_own(long now) {
+    /* A HomeWizard P1 / water meter: homewizard.c writes those series itself
+     * through hist_write, as on stock (same values and tariff mapping as the
+     * history imported from hcb_rrd), so they are not sampled here too. */
+    int hw_p1 = hw_state.connected_p1;
+    /* the meter, whatever the other energy source (energy.h): Wh and litres */
+    energy_readings_t r;
+    if (!hw_p1 && energy_readings(&r)) {
+        add("elec_quantity_nt", now, r.elec_normal_wh);       /* add() skips NaN */
+        add("elec_quantity_lt", now, r.elec_low_wh);
+        add("elec_quantity_nt_produ", now, r.prod_normal_wh);
+        add("elec_quantity_lt_produ", now, r.prod_low_wh);
+        add("gas_quantity", now, r.gas_l);
+    }
+    if (!hw_p1 && energy_connected()) {
+        float w = energy_power_w();                  /* net: negative while exporting */
+        if (isfinite(w)) add("elec_flow", now, w);
+    }
+    feed_plugs(now);
+    /* the boiler (CH pressure, flow / return temperature) comes from the
+     * ReToon bridge into toon_state: fed by feed() for every platform */
+}
+
+/* ---- /api/rrd and a client Toon (hist.h) ------------------------------ */
+#define RRD_API_MAX 20000
+
+static char * err_json(const char * e) {
+    size_t n = strlen(e) + 48;
+    char * b = malloc(n);
+    if (b) snprintf(b, n, "{\"result\": \"error\", \"error\": \"%s\"}", e);
+    return b;
+}
+
+int hist_rrd_answer(const char * query, char ** body) {
+    if (!body) return 0;
+    *body = NULL;
+    hist_query_t q;
+    int ok = hist_query_parse(query, &q) == 0 && q.get;
+    int own = hist_own_only();
+    if (!own) {
+        enabled();
+        if (!ok || g_on != 1 || !g_read_own) return 0;       /* stock: hcb_rrd answers */
+    } else if (!ok) {
+        *body = err_json(q.series[0] && q.res[0] ? "only getRrdData is supported" : "missing loggerName or rra");
+        return *body != NULL;
+    }
+    int max = q.max > 0 && q.max < RRD_API_MAX ? q.max : RRD_API_MAX;
+    hist_pt_t * pts = malloc(sizeof *pts * (size_t)max);
+    if (!pts) return 0;
+    int n;
+    if (own) n = hist_shadow_own_read(q.series, q.res, q.from, q.to, max, pts, HIST_LOCAL);
+    else if (!hist_shadow_read(q.series, q.res, q.from, q.to, max, pts, &n)) { free(pts); return 0; }
+    if (n == HIST_ENOSERIES) *body = err_json("unknown logger");
+    else if (n < 0) *body = err_json("read failed");
+    else *body = hist_format_rrd(pts, n, q.readable, q.null_nan);
+    free(pts);
+    return *body != NULL;
+}
+
+/* ---- stock: ready for the switch to ReToon? (hist.h) ------------------ */
+static void checkpoint_all(void) {
+    pthread_mutex_lock(&g_mtx);
+    for (int i = 0; i < N_SERIES; i++) if (g_store[i]) hs_checkpoint(g_store[i]);
+    for (int k = 0; k < g_nplug; k++) hs_checkpoint(g_plug[k].s);
+    pthread_mutex_unlock(&g_mtx);
+}
+
+const char * hist_ready_for_retoon(void) {
+    static char msg[400];
+    char p[300];
+    if (hist_own_only()) return NULL;
+    if (settings.client_mode) return NULL;         /* a client keeps no history: its master's stays */
+    if (!enabled()) {                              /* the store is off: switch it on now */
+        mkdir_p(hdir());
+        snprintf(p, sizeof p, "%s/enabled", hdir());
+        FILE * f = fopen(p, "w");
+        if (!f) {
+            snprintf(msg, sizeof msg, "De statistieken kunnen niet worden overgezet: FreeToon's eigen "
+                     "opslag (%s) is niet te maken (%s).", hdir(), strerror(errno));
+            return msg;
+        }
+        fclose(f);
+        g_on = 1;
+        fprintf(stderr, "[hist-shadow] switched on for the move to ReToon\n");
+    }
+    /* every series FreeToon shows: the design series and hcb_rrd's plug
+     * counters; a series hcb_rrd lacks is marked too (nothing to import) */
+    int total = 0, done = 0;
+    for (int i = 0; i < N_SERIES; i++) {
+        snprintf(p, sizeof p, "%s/%s.imported", hdir(), SERIES[i].name);
+        total++;
+        done += access(p, F_OK) == 0;
+    }
+    static char plugs[MAX_PLUGS][64];                /* the UI thread only */
+    int np = rrd_loggers_with_rra("1monthhour", plugs, MAX_PLUGS);
+    for (int k = 0; k < np; k++) {
+        if (!safe_name(plugs[k])) continue;
+        snprintf(p, sizeof p, "%s/%.63s.imported", hdir(), plugs[k]);
+        total++;
+        done += access(p, F_OK) == 0;
+    }
+    snprintf(p, sizeof p, "%s/" PLUG_MAP, hdir());
+    int have_map = access(p, F_OK) == 0;
+    if (done == total && have_map) {
+        start_threads(0);                          /* keep feeding until the switch */
+        checkpoint_all();                          /* everything on flash, open periods too */
+        fprintf(stderr, "[hist-shadow] ready for ReToon: %d series in the own store\n", total);
+        return NULL;
+    }
+    int running = g_import_running;
+    if (!running) start_threads(1);                /* import now (also writes the plug map) */
+    if (g_no_room)
+        snprintf(msg, sizeof msg, "Er is te weinig vrije ruimte om de statistieken over te zetten naar "
+                 "FreeToon's eigen opslag (%d van %d klaar). Maak ruimte vrij en probeer het opnieuw.", done, total);
+    else if (g_import_unreach && !running)
+        snprintf(msg, sizeof msg, "De statistieken konden nog niet worden overgezet: de statistiekendienst "
+                 "van de Toon (hcb_rrd) antwoordt niet. Probeer het over een paar minuten opnieuw.");
+    else if (done == total)
+        snprintf(msg, sizeof msg, "De statistieken worden klaargezet voor ReToon. Probeer het over een "
+                 "minuut opnieuw.");
+    else
+        snprintf(msg, sizeof msg, "De statistieken worden eerst overgezet naar FreeToon's eigen opslag "
+                 "(%d van %d klaar). Dat duurt een paar minuten; probeer het daarna opnieuw.", done, total);
+    fprintf(stderr, "[hist-shadow] not ready for ReToon: %d of %d series imported%s\n",
+            done, total, have_map ? "" : ", no plug map yet");
+    return msg;
+}
+
+/* One feed round now, as the feed thread does every minute (host test). */
+void hist_shadow_feed_now(long now) {
+    if (enabled()) feed(now);
 }

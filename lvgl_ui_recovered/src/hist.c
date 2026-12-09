@@ -67,3 +67,80 @@ int hist_put(const char * series, const char * res, long ts, double v) {
     hist_pt_t pt = { ts, v };
     return hist_write(series, res, &pt, 1) == 1 ? 0 : -1;
 }
+
+/* ---- hcb_rrd's getRrdData request and answer (for /api/rrd, hist.h) ---- */
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+/* value of key in a query string, %XX and '+' decoded; 1 = present */
+static int qs_get(const char * qs, const char * key, char * out, size_t n) {
+    size_t kl = strlen(key);
+    for (const char * p = qs; p && *p; ) {
+        const char * amp = strchr(p, '&');
+        const char * end = amp ? amp : p + strlen(p);
+        if ((size_t)(end - p) > kl && !strncmp(p, key, kl) && p[kl] == '=') {
+            size_t o = 0;
+            for (const char * c = p + kl + 1; c < end && o + 1 < n; c++) {
+                if (*c == '%' && c + 2 < end) {
+                    char hx[3] = { c[1], c[2], 0 };
+                    char * e;
+                    long v = strtol(hx, &e, 16);
+                    if (e == hx + 2) { out[o++] = (char)v; c += 2; continue; }
+                }
+                out[o++] = *c == '+' ? ' ' : *c;
+            }
+            out[o] = 0;
+            return 1;
+        }
+        p = amp ? amp + 1 : NULL;
+    }
+    if (n) out[0] = 0;
+    return 0;
+}
+
+int hist_query_parse(const char * qs, hist_query_t * q) {
+    memset(q, 0, sizeof *q);
+    if (!qs) return -1;
+    char v[96];
+    if (qs_get(qs, "action", v, sizeof v)) q->get = !strcmp(v, "getRrdData");
+    /* a name too long for the field is refused, not cut short */
+    if (qs_get(qs, "loggerName", v, sizeof v) && v[0]) {
+        if (strlen(v) < sizeof q->series) memcpy(q->series, v, strlen(v) + 1);
+    } else if (qs_get(qs, "logger", v, sizeof v) && v[0]) {
+        if (strlen(v) + 1 < sizeof q->series) { q->series[0] = '@'; memcpy(q->series + 1, v, strlen(v) + 1); }
+    }
+    if (qs_get(qs, "rra", v, sizeof v) && strlen(v) < sizeof q->res) memcpy(q->res, v, strlen(v) + 1);
+    if (qs_get(qs, "from", v, sizeof v)) q->from = strtol(v, NULL, 10);
+    if (qs_get(qs, "to", v, sizeof v))   q->to   = strtol(v, NULL, 10);
+    if (qs_get(qs, "samples", v, sizeof v)) q->max = atoi(v);
+    if (qs_get(qs, "readableTime", v, sizeof v)) q->readable = atoi(v) != 0;
+    if (qs_get(qs, "nullForNaN", v, sizeof v))   q->null_nan = atoi(v) != 0;
+    if (q->max < 0) q->max = 0;
+    return (q->series[0] && q->res[0]) ? 0 : -1;
+}
+
+char * hist_format_rrd(const hist_pt_t * pts, int n, int readable, int null_nan) {
+    size_t cap = (size_t)(n > 0 ? n : 0) * 48 + 8;
+    char * b = malloc(cap);
+    if (!b) return NULL;
+    size_t o = 0;
+    b[o++] = '{';
+    for (int i = 0; i < n; i++) {
+        char key[32];
+        if (readable) {
+            time_t t = (time_t)pts[i].ts;
+            struct tm tm;
+            localtime_r(&t, &tm);
+            strftime(key, sizeof key, "%d-%m-%Y %H:%M:%S", &tm);
+        } else {
+            snprintf(key, sizeof key, "%ld", pts[i].ts);
+        }
+        char val[32];
+        if (isnan(pts[i].v)) snprintf(val, sizeof val, "%s", null_nan ? "null" : "NaN");
+        else snprintf(val, sizeof val, "%.10g", pts[i].v);
+        o += (size_t)snprintf(b + o, cap - o, "%s\"%s\": %s", i ? ", " : " ", key, val);
+    }
+    snprintf(b + o, cap - o, "%s}", n ? " " : "");
+    return b;
+}

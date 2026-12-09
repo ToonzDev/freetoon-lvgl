@@ -12,7 +12,8 @@
  * Names are still hcb_rrd's: a series is a logger name ("gas_quantity",
  * "elec_quantity_nt", ...) or "@<uuid>" for a logger addressed by uuid, and
  * a resolution is an archive name ("5min", "5yrhours", "10yrdays", ...). Our
- * own store will map these names.
+ * own store (hist_store.c via hist_shadow.c) uses the same names; on ReToon
+ * it is the only store (hist_own_only).
  *
  * Reentrant (no static buffers): safe from worker threads. In client mode
  * the master's history is read, unless HIST_LOCAL is given.
@@ -77,5 +78,53 @@ int hist_put(const char * series, const char * res, long ts, double v);
  * headers) into out[]. Exposed for hist_eneco.c and its test. Returns the
  * count, or HIST_ENOSERIES / HIST_EERROR for an error answer. */
 int hist_parse(const char * body, hist_pt_t * out, int max);
+
+/* ---- without Eneco (backlog #121, ReToon) ------------------------------
+ * 1 when our own store (hist_shadow.c) is the only store: on ReToon, where
+ * hcb_rrd does not run. Every read and write then goes to it, for every
+ * series, imported or not; nothing is asked over BoxTalk or HTTP. */
+int hist_own_only(void);
+
+/* The web app's /api/rrd and a client Toon (through the master's :10081)
+ * ask with hcb_rrd's getRrdData query string; answered from our own store
+ * in hcb_rrd's format when that is where this Toon's history is (ReToon, or
+ * read_own with the series imported). 1 = answered: *body is a malloc'd
+ * JSON text (an error object for a bad or unknown request); 0 = not ours,
+ * ask hcb_rrd. In hist_shadow.c. */
+int hist_rrd_answer(const char * query, char ** body);
+
+/* Pure helpers for that (hist.c, host-tested). */
+typedef struct {
+    char series[72];      /* loggerName, or "@<uuid>" for logger= */
+    char res[24];         /* rra */
+    long from, to;        /* 0/0 = the whole archive */
+    int  max;             /* samples (0 = not given) */
+    int  readable;        /* readableTime=1: "DD-MM-YYYY HH:MM:SS" keys (local time) */
+    int  null_nan;        /* nullForNaN=1: null instead of NaN */
+    int  get;             /* action=getRrdData */
+} hist_query_t;
+/* 0 = parsed (q->get tells whether it is a read), -1 = no logger / rra. */
+int hist_query_parse(const char * qs, hist_query_t * q);
+/* hcb_rrd's answer for pts[0..n-1]: { "<ts>": v, ... }. malloc'd. */
+char * hist_format_rrd(const hist_pt_t * pts, int n, int readable, int null_nan);
+
+/* Stock software, before handing over to ReToon (platform_start_retoon):
+ * NULL when every series FreeToon shows is in our own store (imported from
+ * hcb_rrd and fed since), else a Dutch text for the screen saying why not
+ * yet. When the import has not run it is started (the store switched on if
+ * needed); calling again later shows the progress. On ReToon: NULL. */
+const char * hist_ready_for_retoon(void);
+
+/* ReToon: the plug counters in our own store (Z-Wave plugs and HomeWizard
+ * sockets; hcb_rrd's plug loggers after the import, "smartplug_<node>" for
+ * a plug that came later): names, and the Z-Wave device uuid when known
+ * ("" for a HomeWizard socket). Returns the count. For plugs.c. */
+int hist_own_plugs(char names[][64], char devs[][48], int max);
+
+/* 1 when our own store has a file for `series` (ReToon: rrd_logger_exists). */
+int hist_own_has(const char * series);
+/* Copy the series' file into `dir` (made when missing), written to flash
+ * first: the backup before a history repair on ReToon. 0 = ok. */
+int hist_own_backup(const char * series, const char * dir);
 
 #endif

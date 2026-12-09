@@ -362,3 +362,6 @@ test-hist:
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
 	    -o ../build-test/hist_calc_test ../tests/hist_calc_test.c hist.c hist_eneco.c ../tests/hist_shadow_stub.c -lm -lpthread
 	../build-test/hist_calc_test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/hist_own_test ../tests/hist_own_test.c hist.c hist_eneco.c hist_store.c hist_shadow.c -lm -lpthread
+	../build-test/hist_own_test

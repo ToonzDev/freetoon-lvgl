@@ -233,8 +233,10 @@ static int write_changed(const char * logger, const char * rra, const rrd_pt_t *
     return k;
 }
 
-/* Copy the logger's .dat/.rra files into the backup dir. */
+/* Copy the logger's .dat/.rra files into the backup dir (ReToon: the own
+ * store's file of the series). */
 static int backup_logger(const char * logger, const char * dir) {
+    if (hist_own_only()) return hist_own_backup(logger, dir);
     char uuid[64];
     if (rrd_logger_uuid(logger, uuid, sizeof uuid) != 0) return -1;
     char cmd[512];

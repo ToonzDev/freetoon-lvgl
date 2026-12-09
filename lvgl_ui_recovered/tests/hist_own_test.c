@@ -1,0 +1,259 @@
+/* Host test for the history store without Eneco (backlog #121, ReToon):
+ * hist_read / hist_write on the own store only, /api/rrd answers in hcb_rrd's
+ * format, the plug list, backups, and the stock check before the switch
+ * (hist_ready_for_retoon). Everything outside hist*.c is stubbed here.
+ * make test-hist (in src/) */
+#include "../src/hist.h"
+#include "../src/hist_shadow.h"
+#include "../src/settings.h"
+#include "../src/boxtalk.h"
+#include "../src/meteradapter.h"
+#include "../src/homewizard.h"
+#include "../src/energy.h"
+#include "../src/zwave.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/stat.h>
+
+/* ---- stubs ---- */
+static int g_retoon = 1;
+int platform_is_retoon(void) { return g_retoon; }
+settings_t settings;
+toon_state_t toon_state;
+meter_state_t meter_state;
+hw_state_t hw_state;
+static int stock_http_calls;
+int stats_http_get_timeout(const char * q, char * o, size_t n, int l, int t) {
+    (void)q; (void)n; (void)l; (void)t; stock_http_calls++; o[0] = 0; return -1;
+}
+int boxtalk_query_var(const char * d, const char * s, const char * v, const char * r) {
+    (void)d; (void)s; (void)v; (void)r; return -1;
+}
+int rrd_logger_source(const char * n, char * d, size_t ds, char * s, size_t ss, char * v, size_t vs) {
+    (void)n; (void)d; (void)ds; (void)s; (void)ss; (void)v; (void)vs; return -2;
+}
+static int g_stock_plugs;      /* plug loggers in the (stub) hcb_rrd config */
+int rrd_loggers_with_rra(const char * rra, char names[][64], int max) {
+    (void)rra;
+    int n = 0;
+    if (g_stock_plugs && n < max) snprintf(names[n++], 64, "smartplug_10");
+    if (g_stock_plugs > 1 && n < max) snprintf(names[n++], 64, "hw_socket_qtty_abc");
+    return n;
+}
+int rrd_logger_device(const char * name, char * dev, size_t n) {
+    snprintf(dev, n, "%s", !strcmp(name, "smartplug_10") ? "eneco-001-1:dev_10" : "");
+    return 0;
+}
+static int g_own_driver;
+int zwave_own_driver(void) { return g_own_driver; }
+int zwave_read_status(zwave_node_t * out, int max) { (void)out; (void)max; return -1; }
+/* the own driver's /meters: node 4 = the meter adapter, node 10 = a plug
+ * (two endpoints), node 12 = a plug with a stale reading */
+int http_fetch_to(const char * u, char * o, size_t n, int t) {
+    (void)t;
+    if (!strstr(u, "/meters")) return -1;
+    snprintf(o, n, "{\"readings\":["
+        "{\"node\":4,\"ep\":1,\"type\":\"gas\",\"rate\":\"import\",\"unit\":\"m3\",\"value\":9482.591,\"age_s\":3},"
+        "{\"node\":4,\"ep\":4,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":7587.046,\"age_s\":3},"
+        "{\"node\":10,\"ep\":0,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":68.26,\"age_s\":5},"
+        "{\"node\":10,\"ep\":1,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":1.5,\"age_s\":5},"
+        "{\"node\":10,\"ep\":0,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"W\",\"value\":12,\"age_s\":5},"
+        "{\"node\":12,\"ep\":0,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":3.0,\"age_s\":9000}]}");
+    return 0;
+}
+static int g_readings;
+static double g_nt = 7587046;
+int energy_readings(energy_readings_t * r) {
+    r->elec_normal_wh = g_nt; r->elec_low_wh = 7499868; r->prod_normal_wh = NAN; r->prod_low_wh = NAN;
+    r->gas_l = 9482591; r->source = "test";
+    return g_readings;
+}
+int energy_connected(void) { return g_readings; }
+float energy_power_w(void) { return 512.4f; }
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+
+static long file_size(const char * p) { struct stat st; return stat(p, &st) == 0 ? (long)st.st_size : -1; }
+
+int main(void) {
+    char dir[] = "/tmp/hist_own_test_XXXXXX";
+    if (!mkdtemp(dir)) { perror("mkdtemp"); return 1; }
+    setenv("TOONUI_HIST_DIR", dir, 1);
+    setenv("TZ", "UTC", 1);
+    tzset();
+
+    /* ---- ReToon: the own store is the only one ---- */
+    CHECK(hist_own_only() == 1);
+    hist_pt_t out[64];
+    CHECK(hist_read("gas_quantity", "5yrhours", 0, 0, 10, out, 0) == HIST_ENOSERIES);   /* no file yet */
+    CHECK(!hist_own_has("gas_quantity"));
+    char p[400];
+    snprintf(p, sizeof p, "%s/gas_quantity.fth", dir);
+    CHECK(access(p, F_OK) != 0);                                     /* a read makes no file */
+    long t0 = 1796396400L;                                           /* a whole hour */
+    hist_pt_t w[3] = { { t0, 1000 }, { t0 + 3600, NAN }, { t0 + 7200, 1250.4 } };
+    CHECK(hist_write("gas_quantity", "5yrhours", w, 3) == 2);
+    CHECK(hist_own_has("gas_quantity"));
+    int n = hist_read("gas_quantity", "5yrhours", t0 - 3600, t0 + 7200, 10, out, 0);
+    CHECK(n == 3);
+    if (n == 3) {
+        CHECK(out[0].ts == t0 && out[0].v == 1000);
+        CHECK(out[1].ts == t0 + 3600 && isnan(out[1].v));
+        CHECK(out[2].ts == t0 + 7200 && out[2].v == 1250);          /* whole Wh / dm3 */
+    }
+    double v; long ts;
+    CHECK(hist_last("gas_quantity", "5yrhours", &v, &ts, HIST_LOCAL) == 0 && v == 1250 && ts == t0 + 7200);
+    CHECK(hist_read("gas_quantity", "nosuch", 0, 0, 10, out, 0) == HIST_ENOSERIES);
+    CHECK(hist_read("gas_quantity", "5yrhours", 0, 0, 10, out, HIST_ENECO) == HIST_EUNREACH);
+    CHECK(hist_read("@abc-123", "1monthhour", 0, 0, 10, out, 0) == HIST_ENOSERIES);
+    CHECK(hist_read("../etc", "5yrhours", 0, 0, 10, out, 0) == HIST_ENOSERIES);
+    CHECK(hist_write("not_a_series", "5yrhours", w, 1) == HIST_ENOSERIES);
+    CHECK(hist_write("gas_quantity", "1monthhour", w, 1) == HIST_EERROR);   /* no such archive */
+    double d, latest;
+    CHECK(hist_delta("gas_quantity", "5yrhours", t0 - 3600, t0 + 7200, &d, &latest, 0) == 2 &&
+          d == 250 && latest == 1250);
+    CHECK(stock_http_calls == 0);                                    /* nothing asked from hcb_rrd */
+
+    /* plug counters: any name with the plug archives */
+    CHECK(hist_put("hw_socket_qtty_abc", "1monthhour", t0, 5000) == 0);
+    CHECK(hist_put("smartplug_10", "1monthhour", t0, 7000) == 0);
+    FILE * f;
+    snprintf(p, sizeof p, "%s/plugs.map", dir);
+    f = fopen(p, "w");
+    fprintf(f, "smartplug_10 10 eneco-001-1:dev_10\nhw_socket_qtty_abc 0 -\n");
+    fclose(f);
+    char names[8][64], devs[8][48];
+    int np = hist_own_plugs(names, devs, 8);
+    CHECK(np == 2);
+    if (np == 2) {
+        CHECK(!strcmp(names[0], "hw_socket_qtty_abc") && devs[0][0] == 0);
+        CHECK(!strcmp(names[1], "smartplug_10") && !strcmp(devs[1], "dev_10"));
+    }
+    CHECK(hist_read("smartplug_10", "1monthhour", t0 - 3600, t0, 4, out, 0) == 1 && out[0].v == 7000);
+
+    /* /api/rrd: hcb_rrd's request and answer */
+    hist_query_t q;
+    CHECK(hist_query_parse("action=getRrdData&loggerName=smart%5Fplug&rra=5min&from=10&to=20&samples=5&nullForNaN=1&readableTime=1", &q) == 0);
+    CHECK(q.get && !strcmp(q.series, "smart_plug") && !strcmp(q.res, "5min") && q.from == 10 && q.to == 20 &&
+          q.max == 5 && q.null_nan && q.readable);
+    CHECK(hist_query_parse("action=getRrdData&logger=ab-12&rra=1yearday", &q) == 0 && !strcmp(q.series, "@ab-12"));
+    CHECK(hist_query_parse("action=getRrdData&rra=5min", &q) == -1);
+    char qs[256], * body = NULL;
+    snprintf(qs, sizeof qs, "action=getRrdData&loggerName=gas_quantity&rra=5yrhours&from=%ld&to=%ld&nullForNaN=1&samples=10",
+             t0 - 3600, t0 + 7200);
+    CHECK(hist_rrd_answer(qs, &body) == 1 && body);
+    if (body) {
+        char want[200];
+        snprintf(want, sizeof want, "{ \"%ld\": 1000, \"%ld\": null, \"%ld\": 1250 }", t0, t0 + 3600, t0 + 7200);
+        CHECK(!strcmp(body, want));
+        if (strcmp(body, want)) printf("  got  %s\n  want %s\n", body, want);
+        hist_pt_t back[8];
+        CHECK(hist_parse(body, back, 8) == 3 && back[2].v == 1250 && isnan(back[1].v));
+        free(body); body = NULL;
+    }
+    snprintf(qs, sizeof qs, "action=getRrdData&loggerName=gas_quantity&rra=5yrhours&from=%ld&to=%ld&readableTime=1",
+             t0 - 3600, t0 + 3600);
+    CHECK(hist_rrd_answer(qs, &body) == 1 && body && strstr(body, "\"04-12-2026 16:00:00\": NaN"));
+    if (body) { printf("  readable: %s\n", body); free(body); body = NULL; }
+    CHECK(hist_rrd_answer("action=getRrdData&loggerName=nosuch&rra=5min", &body) == 1 && body &&
+          strstr(body, "unknown logger") && hist_parse(body, out, 4) == HIST_ENOSERIES);
+    free(body); body = NULL;
+    CHECK(hist_rrd_answer("action=setRrdData&loggerName=gas_quantity&rra=5yrhours&samples=%7B%7D", &body) == 1 &&
+          body && strstr(body, "\"error\""));
+    free(body); body = NULL;
+
+    /* the feed on ReToon: FreeToon's own sources, no BoxTalk */
+    g_readings = 1;
+    g_own_driver = 1;
+    toon_state.water_pressure = 1.62f; toon_state.boiler_out_temp = 55.5f; toon_state.boiler_in_temp = 40.25f;
+    snprintf(p, sizeof p, "%s/plugs.map", dir);
+    f = fopen(p, "w");
+    fprintf(f, "elec_plug_tuin 10 eneco-001-1:dev_10\n");           /* node 10 had this hcb_rrd logger */
+    fclose(f);
+    long tf = t0 + 10 * 86400L + 125;
+    hist_shadow_feed_now(tf);
+    CHECK(hist_last("elec_quantity_nt", "5yrhours", &v, NULL, 0) == 0 && v == 7587046);
+    CHECK(hist_last("elec_quantity_lt", "10yrdays", &v, NULL, 0) == 0 && v == 7499868);
+    CHECK(hist_last("gas_quantity", "5yrhours", &v, &ts, 0) == 0 && v == 9482591 && ts == t0 + 10 * 86400L + 3600);
+    CHECK(hist_read("elec_quantity_nt_produ", "5yrhours", 0, 0, 4, out, 0) == HIST_ENOSERIES);   /* no export: no file */
+    CHECK(hist_last("elec_flow", "5min", &v, NULL, 0) == 0 && v == 512);                       /* whole W */
+    CHECK(hist_read("water_quantity", "10yrhours", 0, 0, 4, out, 0) == HIST_ENOSERIES);      /* HomeWizard: homewizard.c */
+    CHECK(hist_last("thermstat_boilerChPressure", "30days", &v, NULL, 0) == 0 && fabs(v - 1.62) < 0.006);
+    CHECK(hist_last("thermstat_boilerTemp", "year", &v, NULL, 0) == 0 && fabs(v - 55.5) < 0.006);
+    CHECK(hist_last("thermstat_boilerRetTemp", "30days", &v, NULL, 0) == 0 && fabs(v - 40.25) < 0.006);
+    CHECK(hist_last("elec_plug_tuin", "1monthhour", &v, NULL, 0) == 0 && v == 68260);          /* kWh -> Wh, ep 0 */
+    CHECK(hist_read("smartplug_4", "1monthhour", 0, 0, 4, out, 0) == HIST_ENOSERIES);          /* the meter adapter */
+    CHECK(hist_read("smartplug_12", "1monthhour", 0, 0, 4, out, 0) == HIST_ENOSERIES);         /* stale reading */
+    /* a later sample in the same hour: the average for "year", as hcb_rrd */
+    toon_state.boiler_out_temp = 60.5f;
+    hist_shadow_feed_now(tf + 60);
+    CHECK(hist_last("thermstat_boilerTemp", "year", &v, NULL, 0) == 0 && fabs(v - 58.0) < 0.006);
+    CHECK(hist_last("thermstat_boilerTemp", "30days", &v, NULL, 0) == 0 && fabs(v - 60.5) < 0.006);
+    /* a HomeWizard P1 writes its own series (homewizard.c), not sampled here */
+    hw_state.connected_p1 = 1;
+    g_nt = 9999999;
+    hist_shadow_feed_now(tf + 120);
+    CHECK(hist_last("elec_quantity_nt", "5yrhours", &v, NULL, 0) == 0 && v == 7587046);
+    hw_state.connected_p1 = 0;
+    g_readings = 0;
+    np = hist_own_plugs(names, devs, 8);
+    CHECK(np == 3 && !strcmp(names[0], "elec_plug_tuin") && !strcmp(devs[0], "dev_10"));
+    CHECK(stock_http_calls == 0);
+
+    /* backup before a history repair */
+    char bdir[400];
+    snprintf(bdir, sizeof bdir, "%s/backup/20261209-1200", dir);
+    CHECK(hist_own_backup("gas_quantity", bdir) == 0);
+    char b1[500], b2[500];
+    snprintf(b1, sizeof b1, "%s/gas_quantity.fth", dir);
+    snprintf(b2, sizeof b2, "%s/gas_quantity.fth", bdir);
+    CHECK(file_size(b2) > 0 && file_size(b2) == file_size(b1));
+    CHECK(hist_own_backup("nosuch", bdir) == -1);
+
+    /* ---- stock: ready for ReToon? ---- */
+    g_retoon = 0;
+    stock_http_calls = 0;
+    g_stock_plugs = 2;
+    snprintf(p, sizeof p, "%s/plugs.map", dir);
+    unlink(p);
+    const char * why = hist_ready_for_retoon();
+    CHECK(why != NULL);
+    if (why) printf("  not ready: %s\n", why);
+    /* the import ran (hcb_rrd stubbed away: nothing imported), give it a moment */
+    for (int i = 0; i < 50 && access(p, F_OK) != 0; i++) usleep(100 * 1000);
+    CHECK(access(p, F_OK) == 0);                                     /* the plug map was written */
+    usleep(300 * 1000);                                              /* the import run ends */
+    why = hist_ready_for_retoon();
+    CHECK(why != NULL && strstr(why, "hcb_rrd"));                     /* hcb_rrd did not answer */
+    if (why) printf("  not ready: %s\n", why);
+    /* every series imported -> ready */
+    const char * all[] = { "elec_quantity_nt", "elec_quantity_lt", "elec_quantity_nt_produ", "elec_quantity_lt_produ",
+                           "elec_quantity", "gas_quantity", "elec_solar_quantity", "water_quantity", "elec_flow",
+                           "elec_produ_flow", "elec_solar_flow", "gas_flow", "water_flow",
+                           "thermstat_boilerChPressure", "thermstat_boilerTemp", "thermstat_boilerRetTemp",
+                           "smartplug_10", NULL };
+    for (int i = 0; all[i]; i++) {
+        snprintf(p, sizeof p, "%s/%s.imported", dir, all[i]);
+        f = fopen(p, "w"); fclose(f);
+    }
+    why = hist_ready_for_retoon();
+    CHECK(why != NULL);                                              /* the HomeWizard socket is missing */
+    if (why) printf("  not ready: %s\n", why);
+    snprintf(p, sizeof p, "%s/hw_socket_qtty_abc.imported", dir);
+    f = fopen(p, "w"); fclose(f);
+    CHECK(hist_ready_for_retoon() == NULL);
+    settings.client_mode = 1;
+    g_stock_plugs = 0;
+    CHECK(hist_ready_for_retoon() == NULL);                           /* a client has nothing to move */
+
+    char cmd[300];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    if (system(cmd) != 0) printf("cleanup failed\n");
+    printf("hist_own_test: %s\n", fails ? "FAILED" : "OK");
+    return fails ? 1 : 0;
+}

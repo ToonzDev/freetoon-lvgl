@@ -7,6 +7,7 @@
 #include "homewizard.h"
 #include "screen_zwave.h"
 #include "zwave.h"
+#include "hist.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -108,34 +109,58 @@ void plugs_refresh_power(plug_t * p, int n) {
     }
 }
 
-int plugs_scan(plug_t * out, int max) {
-    /* Sim / tests: TOONUI_PLUG_LOGGERS="<logger-uuid>=<device-uuid>,..." —
-     * plugs addressed by logger uuid (stats "@uuid"), e.g. against a real
-     * Toon's hcb_rrd in client mode. */
-    const char * sim = getenv("TOONUI_PLUG_LOGGERS");
-    if (sim) {
-        int n = 0;
-        char buf[512];
-        snprintf(buf, sizeof buf, "%s", sim);
-        for (char * tok = strtok(buf, ","); tok && n < max; tok = strtok(NULL, ",")) {
-            char * eq = strchr(tok, '=');
-            plug_t * pl = &out[n];
-            memset(pl, 0, sizeof *pl);
-            if (eq) { *eq = 0; snprintf(pl->dev_uuid, sizeof pl->dev_uuid, "%s", eq + 1); }
-            snprintf(pl->logger, sizeof pl->logger, "%s", tok);
-            snprintf(pl->logger_q, sizeof pl->logger_q, "@%s", tok);
-            pl->hw_slot = -1;
-            snprintf(pl->name, sizeof pl->name, "Stekker %d", n + 1);
-            n++;
-        }
-        plugs_refresh_power(out, n);
-        return n;
+/* The rest of a plug entry once logger and dev_uuid are set: the query
+ * form of the name, the HomeWizard socket it is, a default and custom name.
+ * 1 = usable. */
+static int finish_plug(plug_t * pl, int is_hw, int idx) {
+    /* URL-encode for the getRrdData query string */
+    size_t o = 0;
+    for (const char * c = pl->logger; *c && o + 4 < sizeof pl->logger_q; c++) {
+        unsigned char ch = (unsigned char)*c;
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+            ch == '-' || ch == '_' || ch == '.')
+            pl->logger_q[o++] = (char)ch;
+        else
+            o += (size_t)snprintf(pl->logger_q + o, sizeof pl->logger_q - o, "%%%02X", ch);
     }
+    pl->logger_q[o] = 0;
+    pl->hw_slot = -1;
+    if (is_hw) {                    /* which configured socket is it? */
+        pl->hw_slot = -2;           /* socket no longer set up */
+        for (int i = 0; i < HW_SOCKET_MAX; i++) {
+            char nm[64];
+            if (homewizard_socket_logger(i, nm, sizeof nm) && !strcmp(nm, pl->logger)) { pl->hw_slot = i; break; }
+        }
+    }
+    if (!pl->logger[0]) return 0;
+    snprintf(pl->name, sizeof pl->name, is_hw ? "HomeWizard %d" : "Stekker %d", idx + 1);
+    custom_name(pl);
+    return 1;
+}
+
+/* ReToon: the plug counters in FreeToon's own history store (hist.h). */
+static int scan_own(plug_t * out, int max) {
+    if (settings.client_mode) return -1;
+    char nm[PLUG_MAX * 2][64];
+    char dv[PLUG_MAX * 2][48];
+    int k = hist_own_plugs(nm, dv, PLUG_MAX * 2), n = 0;
+    for (int i = 0; i < k && n < max; i++) {
+        plug_t * pl = &out[n];
+        memset(pl, 0, sizeof *pl);
+        snprintf(pl->logger, sizeof pl->logger, "%s", nm[i]);
+        snprintf(pl->dev_uuid, sizeof pl->dev_uuid, "%s", dv[i]);
+        if (finish_plug(pl, !strncmp(nm[i], "hw_socket_qtty_", 15), n)) n++;
+    }
+    return n;
+}
+
+/* Stock: the plug loggers in hcb_rrd's config. -1 = a client / no config. */
+static int scan_rrd_config(plug_t * out, int max) {
     const char * env = getenv("TOONUI_RRD_XML");     /* sim / tests */
-    if (settings.client_mode && !env) return 0;      /* the plugs live on the master */
+    if (settings.client_mode && !env) return -1;     /* the plugs live on the master */
     char * xml = env ? read_file(env) : read_file("/mnt/data/qmf/config/config_hcb_rrd.xml");
     if (!xml) xml = read_file("/qmf/config/config_hcb_rrd.xml");
-    if (!xml) return 0;
+    if (!xml) return -1;
     int n = 0;
     const char * p = xml;
     while (n < max) {
@@ -180,35 +205,40 @@ int plugs_scan(plug_t * out, int max) {
                     p = b + 12;
                     continue;
                 }
-                /* URL-encode for the getRrdData query string */
-                size_t o = 0;
-                for (const char * c = pl->logger; *c && o + 4 < sizeof pl->logger_q; c++) {
-                    unsigned char ch = (unsigned char)*c;
-                    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-                        ch == '-' || ch == '_' || ch == '.')
-                        pl->logger_q[o++] = (char)ch;
-                    else
-                        o += (size_t)snprintf(pl->logger_q + o, sizeof pl->logger_q - o, "%%%02X", ch);
-                }
-                pl->logger_q[o] = 0;
-                pl->hw_slot = -1;
-                if (is_hw) {                    /* which configured socket is it? */
-                    pl->hw_slot = -2;           /* socket no longer set up */
-                    for (int i = 0; i < HW_SOCKET_MAX; i++) {
-                        char nm[64];
-                        if (homewizard_socket_logger(i, nm, sizeof nm) && !strcmp(nm, pl->logger)) { pl->hw_slot = i; break; }
-                    }
-                }
-                if (pl->logger[0]) {
-                    snprintf(pl->name, sizeof pl->name, is_hw ? "HomeWizard %d" : "Stekker %d", n + 1);
-                    custom_name(pl);
-                    n++;
-                }
+                if (finish_plug(pl, is_hw, n)) n++;
             }
         }
         p = b + 12;
     }
     free(xml);
+    return n;
+}
+
+int plugs_scan(plug_t * out, int max) {
+    /* Sim / tests: TOONUI_PLUG_LOGGERS="<logger-uuid>=<device-uuid>,..." —
+     * plugs addressed by logger uuid (stats "@uuid"), e.g. against a real
+     * Toon's hcb_rrd in client mode. */
+    const char * sim = getenv("TOONUI_PLUG_LOGGERS");
+    if (sim) {
+        int n = 0;
+        char buf[512];
+        snprintf(buf, sizeof buf, "%s", sim);
+        for (char * tok = strtok(buf, ","); tok && n < max; tok = strtok(NULL, ",")) {
+            char * eq = strchr(tok, '=');
+            plug_t * pl = &out[n];
+            memset(pl, 0, sizeof *pl);
+            if (eq) { *eq = 0; snprintf(pl->dev_uuid, sizeof pl->dev_uuid, "%s", eq + 1); }
+            snprintf(pl->logger, sizeof pl->logger, "%s", tok);
+            snprintf(pl->logger_q, sizeof pl->logger_q, "@%s", tok);
+            pl->hw_slot = -1;
+            snprintf(pl->name, sizeof pl->name, "Stekker %d", n + 1);
+            n++;
+        }
+        plugs_refresh_power(out, n);
+        return n;
+    }
+    int n = hist_own_only() ? scan_own(out, max) : scan_rrd_config(out, max);
+    if (n < 0) return 0;                             /* client, or no config */
 
     if (n == 0) {
         /* Fallback: smart plugs straight from the Z-Wave driver (zwave.h), so

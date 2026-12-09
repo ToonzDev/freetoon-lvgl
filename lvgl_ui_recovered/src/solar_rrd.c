@@ -85,6 +85,7 @@ static void saved_set(const char * name, const char * dev) {
 /* Loggers ready for FreeToon's own writes. Returns 1 when one was created
  * or taken over just now (hcb_rrd needs a moment before setRrdData). */
 static int loggers_take(void) {
+    if (hist_own_only()) return 0;          /* ReToon: no hcb_rrd loggers; hist_put writes the own store */
     int changed = 0;
     for (int i = 0; i < 2; i++) {
         char dev[64];
@@ -107,6 +108,7 @@ static int loggers_take(void) {
 
 /* No own source any more: give the loggers back to the device they had. */
 static void loggers_give_back(void) {
+    if (hist_own_only()) return;            /* ReToon: keep the saved devices for the stock software */
     for (int i = 0; i < 2; i++) {
         char saved[64], dev[64];
         saved_get(LOGGERS[i], saved, sizeof saved);

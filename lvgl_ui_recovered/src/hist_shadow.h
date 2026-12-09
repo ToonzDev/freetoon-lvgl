@@ -1,7 +1,8 @@
 #ifndef TOON_HIST_SHADOW_H
 #define TOON_HIST_SHADOW_H
 /* Our own history store next to hcb_rrd (backlog #121 step B2); see
- * hist_shadow.c. Active only with /mnt/data/freetoon_hist/enabled. */
+ * hist_shadow.c. Active only with /mnt/data/freetoon_hist/enabled, or on
+ * ReToon, where it is the only store (hist_own_only, hist.h). */
 #include "hist.h"
 
 int  hist_shadow_start(void);          /* master / standalone; 0 = ok or off */
@@ -17,6 +18,15 @@ void hist_shadow_on_notify(const char * src_uuid, const char * xml);
  * (*n = count), 0 = ask hcb_rrd. */
 int  hist_shadow_read(const char * series, const char * res, long from, long to,
                       int max, hist_pt_t * out, int * n);
+/* ReToon (hist_own_only): every read and write, for every series, from /
+ * to our own store. Read: the count or a HIST_E* code (HIST_ENOSERIES when
+ * there is no such series or archive). Write: the number written or a
+ * HIST_E* code. */
+int  hist_shadow_own_read(const char * series, const char * res, long from, long to,
+                          int max, hist_pt_t * out, int flags);
+int  hist_shadow_own_write(const char * series, const char * res, const hist_pt_t * pts, int n);
+/* One feed round now (the feed thread does one a minute); for the host test. */
+void hist_shadow_feed_now(long now);
 /* FreeToon is stopping (SIGTERM): write everything, open periods included. */
 void hist_shadow_stop(void);
 /* Flush and compare with hcb_rrd now (log lines "[hist-shadow] ..."). */

@@ -73,6 +73,8 @@ int hist_parse(const char * body, hist_pt_t * out, int max) {
 int hist_read(const char * series, const char * res, long from, long to,
               int max, hist_pt_t * out, int flags) {
     if (!series || !series[0] || !res || !out || max <= 0) return HIST_EERROR;
+    /* ReToon: no hcb_rrd; our own store is the only one (hist_own_only) */
+    if (hist_own_only()) return hist_shadow_own_read(series, res, from, to, max, out, flags);
     /* B5: this Toon's own store, when switched on (a client keeps asking its
      * master's hcb_rrd) */
     {
@@ -121,6 +123,7 @@ int hist_last(const char * series, const char * res, double * v, long * ts, int 
 
 int hist_write(const char * series, const char * res, const hist_pt_t * pts, int n) {
     if (!series || !series[0] || !res || !pts || n < 0) return HIST_EERROR;
+    if (hist_own_only()) return hist_shadow_own_write(series, res, pts, n);   /* ReToon */
     /* step B2: our own store gets a copy, also of a series hcb_rrd lacks
      * (a shortcut through this backend for the shadow phase only) */
     hist_shadow_write(series, res, pts, n);
