@@ -1,5 +1,5 @@
 #!/bin/sh
-# freetoon-bootscript-version: 1
+# freetoon-bootscript-version: 2
 # FreeToon on ReToon OS - boot script (docs/RETOON.md, "Installing FreeToon
 # for ReToon").
 #
@@ -114,6 +114,22 @@ rm -f "$MARK"
 mkdir -p /var/volatile/tmp          # FreeToon's temp files and logs (stock path)
 
 mount -o remount,rw /mnt/data
+
+# Keep /mnt/data writable while FreeToon runs. On a Toon 1 (ReToon 1.103,
+# UBIFS) toon-boilerd puts it back to read-only after saving its state, so
+# FreeToon's history store, messages and the Z-Wave driver's store could no
+# longer write (.24, 2026-12-09). Interim, until ReToon has a supported way:
+# every 20 s, read-only again -> writable again, but never while a ReToon
+# update writes its download there (the same lock its own scripts honour).
+( while [ ! -e "$MARK" ]; do
+      sleep 20
+      [ -e "$MARK" ] && break
+      if grep -q " /mnt/data [^ ]* ro[, ]" /proc/mounts && [ ! -d /run/toon/update.lock ]; then
+          if mount -o remount,rw /mnt/data 2>/dev/null; then
+              echo "$(date) /mnt/data was read-only again: made writable" >> "$LOG"
+          fi
+      fi
+  done ) &
 
 [ -x "$CHROOT" ] && "$CHROOT" start
 
