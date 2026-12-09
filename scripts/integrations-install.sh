@@ -185,16 +185,49 @@ if [ -n "$CATALOG" ]; then
             | sed -n "s/.*\"id\":[ ]*\"$ID\"[^}]*\"url\":[ ]*\"\\([^\"]*\\)\".*/\\1/p")
 fi
 
-mkdir -p "$INTEGRATIONS_DIR/$ID"
-
 if [ -n "$URL" ]; then
     log "installing '$ID' from $URL"
-    cd "$INTEGRATIONS_DIR/$ID"
-    curl -fsSL --max-time 60 "$URL" -o /tmp/integration.tgz || die "tarball fetch failed"
-    tar xzf /tmp/integration.tgz || die "tarball extract failed"
-    rm -f /tmp/integration.tgz
+    TGZ=/tmp/integration.$$.tgz                  # RAM on both systems
+    STAGE="$INTEGRATIONS_DIR/.$ID.new"
+    rm -rf "$STAGE"
+    curl -fsSL --max-time 60 "$URL" -o "$TGZ" || { rm -f "$TGZ"; die "tarball fetch failed"; }
+    # Only plain paths inside the app's folder (as ReToon's toon-apps checks).
+    LIST=$(tar -tzf "$TGZ" 2>/dev/null) || { rm -f "$TGZ"; die "tarball damaged"; }
+    if printf '%s\n' "$LIST" | grep -q -e '^/' -e '\.\.'; then
+        rm -f "$TGZ"; die "tarball has paths outside the app folder - refused"
+    fi
+    # Room on /mnt/data (a Toon 1 has ~12 MB free): the unpacked size plus
+    # 1 MB margin, checked BEFORE anything is written, so a full disk never
+    # leaves a half-unpacked (new) or half-overwritten (update) app.
+    NEED_KB=$(tar -tzvf "$TGZ" 2>/dev/null | awk '{ s += $3 } END { printf "%d", s / 1024 + 1024 }')
+    FREE_KB=$(df -k "$INTEGRATIONS_DIR" 2>/dev/null | tail -n 1 | awk '{ print $4 }')
+    case "$FREE_KB" in ''|*[!0-9]*) FREE_KB=0 ;; esac
+    if [ "$FREE_KB" -lt "${NEED_KB:-1024}" ]; then
+        rm -f "$TGZ"
+        die "not enough room on /mnt/data for '$ID': needs ${NEED_KB} kB, ${FREE_KB} kB free - nothing changed"
+    fi
+    # Unpack next to the app's folder; only when that worked, move the files
+    # in one by one (a rename on the same disk: no extra room, each file
+    # whole). Files the app keeps itself (settings, state) stay as they are.
+    mkdir -p "$STAGE" || { rm -f "$TGZ"; die "cannot create $STAGE"; }
+    if ! ( cd "$STAGE" && tar xzf "$TGZ" ); then
+        rm -rf "$STAGE" "$TGZ"
+        die "tarball extract failed - the installed version (if any) is unchanged"
+    fi
+    rm -f "$TGZ"
+    [ -f "$STAGE/manifest.json" ] || { rm -rf "$STAGE"; die "no manifest.json in package - nothing changed"; }
+    mkdir -p "$INTEGRATIONS_DIR/$ID"
+    ( cd "$STAGE" && find . -type d ) | while IFS= read -r d; do
+        mkdir -p "$INTEGRATIONS_DIR/$ID/$d"
+    done
+    ( cd "$STAGE" && find . ! -type d ) | while IFS= read -r f; do
+        mv -f "$STAGE/$f" "$INTEGRATIONS_DIR/$ID/$f" || exit 1
+    done || { rm -rf "$STAGE"; die "could not move the new files in place"; }
+    rm -rf "$STAGE"
+    sync
 elif [ "$ID" = "temperaturelogger" ]; then
     log "using bundled profile for temperaturelogger"
+    mkdir -p "$INTEGRATIONS_DIR/$ID"
     cat > "$INTEGRATIONS_DIR/$ID/manifest.json" <<'EOF'
 {
   "id": "temperaturelogger",
