@@ -128,6 +128,20 @@ Result: `hcb_rrd` returned the existing history (1,591 daily values since June 2
 
 ReToon does not control Z-Wave devices itself. `toon-zwaved` is a raw Serial API passthrough on TCP 6639 (one client) for Z-Wave JS, for example in Home Assistant. It is off by default. It publishes meter-adapter readings on `retoon/meter` only while it runs.
 
+How it is switched (measured on .16, ReToon 1.103, 2026-12-09):
+- `/etc/init.d/S61toon-zwaved` starts it only when `/mnt/data/toon-os/config/zwave.conf` has `mode=remote` or `mode=local` (the Z-Wave switch in ReToon's web interface). Without that file it stays off and publishes `state=off` with `toon-bus put zwave`.
+- Port: `/dev/ttymxc1` on a Toon 2, `/dev/ttymxc2` when `/proc/device-tree/model` contains "Toon 1". On a Toon 2 `toon-boilerd` has `/dev/ttymxc0`.
+- It runs under `start-stop-daemon` with the pidfile `/var/run/toon-zwaved.pid`.
+- At install ReToon copies the original software's Z-Wave keys (S0/S2, `/qmf/var/hdrv_zwave/s2keystore.xml`) to `/mnt/data/toon-os/config/zwave-keys.xml`, for Z-Wave JS.
+
+**FreeToon on ReToon (2026-12-09):** FreeToon drives the chip with its own driver, `freetoon_zwave` (no Eneco software). The boot script `99-freetoon.sh`:
+- starts it as `freetoon_zwave --driver --api --meter-adapter auto --import -d <port>` in a respawn loop, before FreeToon;
+- stops `toon-zwaved` first if it runs, with `S61toon-zwaved stop`. ReToon's setting is not changed, and it is never killed. If it does not stop, FreeToon's driver is not started;
+- on "Terug naar ReToon" stops the driver (SIGTERM) and starts `toon-zwaved` again if it had stopped it;
+- leaves Z-Wave to ReToon when `/mnt/data/freetoon_zwave_off` exists.
+
+The chip keeps the network (HomeID, nodes), so the meter adapter and plugs carry over. Names and which node is the meter adapter are imported once from the original software's `config_hdrv_zwave.xml` and `config_happ_smartplug.xml` (readable in `/mnt/data/qmf/config`) and FreeToon's `toonui_zwave_names.cfg`. See `freetoon_zwave/README.md`.
+
 ---
 
 ## 5. What was built (and removed again)
