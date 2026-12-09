@@ -1788,7 +1788,8 @@ int main(int argc, char ** argv) {
         }
     }
     lv_obj_t * scr = fn();
-    lv_scr_load(scr);
+    if (scr) lv_scr_load(scr);
+    else scr = lv_scr_act();       /* SCR_SELF_PUSH (ha_picker): fn pushed itself */
     pump(150);
     /* SIM_CHANGELOG=<file>: the update modal with that text as the release
      * notes of an available update (a beta Toon gets many releases' notes). */
