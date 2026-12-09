@@ -118,8 +118,10 @@ void zw_ma_sensors(const zw_controller_t *ctrl, const zw_node_t *nd, char *out, 
     if (dig == 2) add_name(out, n, "laserElec");
     else if (p1e) add_name(out, n, "p1Elec");
     if (in1 == 1) add_name(out, n, "analogElec");
-    if (in2 == 1) add_name(out, n, "analogGas");
-    else if (gas) add_name(out, n, "p1Gas");
+    /* never set here: P0 / 1 = 1 may be left over from hdrv_p1 (it never
+     * turns it off), so gas readings count as the smart meter's */
+    if (gas) add_name(out, n, "p1Gas");
+    else if (in2 == 1) add_name(out, n, "analogGas");
     if (in2 == 2) add_name(out, n, "analogHeat");
     if (in1 == 2) add_name(out, n, "analogSolar");
     if (in2 == 3) add_name(out, n, "analogWater");
@@ -313,8 +315,12 @@ void zw_ma_classify(const zw_controller_t *ctrl, const zw_node_t *nd, zw_reading
 }
 
 double zw_ma_gas_factor(const zw_controller_t *ctrl, const zw_node_t *nd) {
+    /* only after an explicit save with analogGas from FreeToon (ma_sensors,
+     * kept in the store): hdrv_p1 never turns P0 off, so P0 = 1 read back,
+     * or a divider in config_hdrv_p1.xml, can be left over while the gas
+     * comes from the smart meter (.24). Without it: the meter's own m3. */
     const zw_ma_params_t *pm = zw_ma_params(zw_ma_model(nd));
-    if (!pm || cfg_val(nd, pm->in2_mode) != 1 || in_list(ctrl->ma_sensors, "p1Gas")) return 1.0;
+    if (!pm || !in_list(ctrl->ma_sensors, "analogGas") || cfg_val(nd, pm->in2_mode) != 1) return 1.0;
     long div = cfg_val(nd, pm->in2_div);
     double adapter_ppm3 = (div > 0 ? div : 400) / 4.0;            /* pulses per m3 it counts with */
     double real_ppm3 = ctrl->gas_divider > 0 ? ctrl->gas_divider : 100.0;

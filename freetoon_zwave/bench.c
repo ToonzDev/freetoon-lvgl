@@ -828,7 +828,26 @@ int zw_run_bench(void) {
         mc.nsent = 0;
         CHECK(zw_ma_set_divider(&ser, &ctrl, "gas", 108, 10, err, sizeof err) == 0);
         CHECK(mc.nsent == 0 && ctrl.gas_divider == 108 && ctrl.gas_divider_type == 10);
-        CHECK(fabs(zw_ma_gas_factor(&ctrl, nd) - 100.0 / 108.0) < 1e-9);
+        CHECK(fabs(zw_ma_gas_factor(&ctrl, nd) - 100.0 / 108.0) < 1e-9);   /* explicit save: applied */
+        /* .24's case: P0 = 1 and divider 108 left over by hdrv_p1, gas from
+         * the smart meter, never saved from FreeToon: the meter's own m3 */
+        {
+            char keep[128];
+            snprintf(keep, sizeof keep, "%s", ctrl.ma_sensors);
+            ctrl.ma_sensors[0] = 0;
+            CHECK(nd->cfg[0].valid && nd->cfg[0].value == 1 && ctrl.gas_divider == 108);
+            CHECK(zw_ma_gas_factor(&ctrl, nd) == 1.0);
+            const uint8_t gas1[] = { 0x00, 0x01, 0x03, 0x00, 0x00, 0x07, 0xEB, 0x0B, 0x11, 0x0E, 0x36, 0x1C,
+                                     0x60, 0x00, 0x90, 0xB1, 0x5F, 0x68, 0x00, 0x00, 0x00, 0x38 };
+            uint8_t gf[64];
+            size_t gl = mtm_frame(gf, MA, 1, 0x01, gas1, sizeof gas1);
+            zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, gf, gl, &ctrl);
+            char ds[128];
+            zw_ma_sensors(&ctrl, nd, ds, sizeof ds);
+            CHECK(strstr(ds, "p1Gas") && !strstr(ds, "analogGas"));        /* not inferred from P0 = 1 */
+            snprintf(ctrl.ma_sensors, sizeof ctrl.ma_sensors, "%s", keep);
+            CHECK(fabs(zw_ma_gas_factor(&ctrl, nd) - 100.0 / 108.0) < 1e-9);
+        }
         /* what a v2 cannot do, or a wrong mix: refused, nothing sent */
         mc.nsent = 0;
         CHECK(zw_ma_set_sensors(&ser, &ctrl, "laserElec", err, sizeof err) == -2);

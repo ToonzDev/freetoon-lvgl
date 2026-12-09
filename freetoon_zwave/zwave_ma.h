@@ -78,7 +78,9 @@ int  zw_ma_set_divider(zw_serial_t *ser, zw_controller_t *ctrl, const char *res,
 void zw_ma_classify(const zw_controller_t *ctrl, const zw_node_t *nd, zw_reading_t *rd);
 /* The factor for analog gas readings: the adapter counts with its own
  * divider (input 2, 400 = 4 x 100 pulses per m3); hdrv_p1 applies the
- * meter's real pulses per m3 on the Toon. 1 for a smart meter's gas. */
+ * meter's real pulses per m3 on the Toon. Only after an explicit save with
+ * analogGas from FreeToon (ctrl->ma_sensors), never from P0 = 1 read back
+ * alone (hdrv_p1 never turns it off); otherwise 1 (the meter's own m3). */
 double zw_ma_gas_factor(const zw_controller_t *ctrl, const zw_node_t *nd);
 
 #endif

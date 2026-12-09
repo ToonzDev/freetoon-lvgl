@@ -147,10 +147,17 @@ not from the endpoint number (as ReToon does).
   start when none is set).
 - Readings get a role (`elec` with tariff normal / low, `elec_analog`,
   `solar`, `gas`, `water`, `heat`) from the model's layout and the rate type.
-  Analog gas (input 2 = gas, no `p1Gas`) is shown as hdrv_p1 does: the
-  adapter counts with 400 / 4 = 100 pulses per m3, so the value is multiplied
-  by 100 / the Toon-side divider (`raw` keeps the adapter's value). The smart
-  meter's gas is its own m3.
+  Analog gas is shown as hdrv_p1 does: the adapter counts with 400 / 4 = 100
+  pulses per m3, so the value is multiplied by 100 / the Toon-side divider
+  (`raw` keeps the adapter's value). **Only after an explicit save with
+  `analogGas` from FreeToon** (`ma_sensors=` in the store, written by
+  `?sensors=`; a save without it clears it) and with input 2 reading back
+  as gas. P0 = 1 read back or a divider in `config_hdrv_p1.xml` alone do not
+  count: hdrv_p1 never turns P0 off, and .24's v2 has P0 = 1 and divider 108
+  left over from a test while its gas comes from the smart meter. Without the
+  save, endpoint 1 gas is the meter's own m3 (factor 1), also in the sensors
+  `/ma_config` reports (`p1Gas` when gas readings come in). The imported
+  divider is kept, ready for when analog gas is chosen.
 - Without a known model (no Manufacturer Specific Report) nothing is written
   and FreeToon's screen stays read-only.
 
