@@ -725,7 +725,8 @@ static void * hw_thread(void * arg) {
  * /mnt/data/tsc/water_userSettings.json ({"urlString":"192.168.1.50",
  * "domMode":"ESP",...}). Adopt it once when FreeToon has no water source yet,
  * so the water meter keeps working after switching to FreeToon. The Domoticz
- * mode of ToonWater is not adopted (FreeToon reads the sensor directly). */
+ * mode of ToonWater is not adopted (FreeToon reads the sensor directly). Only reads
+ * a file in /mnt/data, so it works the same on ReToon (same data partition). */
 static void toonwater_adopt_config(void) {
     if (settings.toonwater_host[0] || settings.p1_water_host[0]) return;
     FILE * f = fopen("/mnt/data/tsc/water_userSettings.json", "r");

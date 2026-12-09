@@ -16,6 +16,11 @@
  * heartbeats and then hears nothing for 15 minutes puts its own happ on the
  * safe (off) setpoint, so a sender that dies while "on" does not leave the
  * boiler heating the cold room towards 30 degrees.
+ *
+ * On ReToon (#121) the sender reads its heat demand from toon-boilerd (the
+ * bridge's "heat") and the safety net sets the safe setpoint through
+ * toon-boilerd. A ReToon Toon cannot be the boiler Toon yet: it has no happ
+ * HTTP for the sender's commands.
  */
 #include <time.h>
 

@@ -366,8 +366,15 @@ static void on_auto_brightness_change(lv_event_t * e) {
  * changed here: a client whose master doesn't take them (a stock master, or
  * FreeToon before /api/heating). A client with a FreeToon master changes the
  * master's, through boxtalk.c. */
+/* The room-temperature offset, pre-heating and the heating installation
+ * are not this Toon's to change: on a client the master's, on ReToon
+ * ReToon's (not on its MQTT interface; it learns pre-heating itself). */
 static int heat_readonly(void) {
-    return settings.client_mode && !boxtalk_heating_remote();
+    return (settings.client_mode && !boxtalk_heating_remote()) || platform_is_retoon();
+}
+static const char * heat_readonly_text(void) {
+    return platform_is_retoon() ? tr("Geregeld door ReToon", "Managed by ReToon")
+                                : tr("Beheerd door Master", "Managed by Master");
 }
 
 /* Room-temp correction: happ_thermstat owns it (shared with qt-gui), the
@@ -1891,7 +1898,7 @@ static void open_heating_modal(lv_event_t * e) {
     /* indoor temp calibration */
     lv_obj_t * r = panel_row(p, y, tr("Correctie binnentemperatuur", "Indoor temp offset"), &lbl_offset_val);
     if (heat_readonly()) {
-        lv_label_set_text(lbl_offset_val, tr("Beheerd door Master", "Managed by Master"));
+        lv_label_set_text(lbl_offset_val, heat_readonly_text());
         sl_offset = row_slider(r, -60, 60, 0, on_offset_change);
         lv_obj_add_state(sl_offset, LV_STATE_DISABLED);
     } else {
@@ -1911,7 +1918,7 @@ static void open_heating_modal(lv_event_t * e) {
     if (heat_readonly()) {
         /* The slave's own happ_thermstat doesn't drive the boiler. */
         lv_obj_add_state(sw_preheat_settings, LV_STATE_DISABLED);
-        lv_label_set_text(lbl_preheat_val, tr("Beheerd door Master", "Managed by Master"));
+        lv_label_set_text(lbl_preheat_val, heat_readonly_text());
     } else {
         preheat_row_sync();
     }
@@ -1924,7 +1931,7 @@ static void open_heating_modal(lv_event_t * e) {
     lv_obj_align(lbl_chinst_val, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     chinst_shown = -2;
     if (heat_readonly()) {
-        lv_label_set_text(lbl_chinst_val, tr("Beheerd door Master", "Managed by Master"));
+        lv_label_set_text(lbl_chinst_val, heat_readonly_text());
     } else {
         lv_obj_t * ed = lv_label_create(r_ci);
         lv_label_set_text(ed, tr("Wijzigen " LV_SYMBOL_RIGHT, "Change " LV_SYMBOL_RIGHT));
@@ -2024,7 +2031,8 @@ static void on_preset_change(lv_event_t * e) {
 
 static void open_presets_modal(lv_event_t * e) {
     (void)e;
-    lv_obj_t * p = modal_open(tr("Voorkeurstemperaturen", "Preset temperatures"), 430);
+    int rt = platform_is_retoon();      /* ReToon's presets: read-only here */
+    lv_obj_t * p = modal_open(tr("Voorkeurstemperaturen", "Preset temperatures"), rt ? 480 : 430);
     static const char * names[4];
     names[0] = tr("Comfort", "Comfort");
     names[1] = tr("Thuis",   "Home");
@@ -2042,9 +2050,22 @@ static void open_presets_modal(lv_event_t * e) {
         lv_obj_align(s, LV_ALIGN_BOTTOM_MID, 0, SY(-2));
         lv_slider_set_range(s, 500, 3000);
         lv_slider_set_value(s, v, LV_ANIM_OFF);
+        if (rt) lv_obj_add_state(s, LV_STATE_DISABLED);
         lv_obj_add_event_cb(s, on_preset_change, LV_EVENT_VALUE_CHANGED,
                             (void *)(intptr_t)i);
         y += 84;
+    }
+    if (rt) {
+        /* toon-boilerd keeps them in its thermostat.json and has no command
+         * to change them over MQTT */
+        lv_obj_t * h = lv_label_create(p);
+        lv_obj_set_style_text_font(h, SF(18), 0);
+        lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(h, SX(800));
+        lv_label_set_text(h, tr("Op ReToon stel je deze temperaturen in ReToon zelf in.",
+                                "On ReToon these temperatures are set in ReToon itself."));
+        lv_obj_align(h, LV_ALIGN_TOP_LEFT, SX(8), SY(y + 4));
     }
 }
 
@@ -6553,6 +6574,17 @@ static void on_mode_wireless_click(lv_event_t * e) { (void)e; set_mode_and_repai
 
 static void on_apply_click(lv_event_t * e) {
     (void)e;
+    /* ReToon: the boiler port belongs to its toon-boilerd; quby_bridge /
+     * ot_mode_switch.sh would take /dev/ttymxc0 away from it. (The tile is
+     * hidden there; this guards any other way in.) */
+    if (platform_is_retoon()) {
+        lv_label_set_text(lbl_apply_warning,
+            tr("Op ReToon regelt ReToon de ketel. Deze instelling geldt alleen op de "
+               "originele Toon-software.",
+               "On ReToon, ReToon drives the boiler. This setting only applies to the "
+               "original Toon software."));
+        return;
+    }
     /* Persist text-area edits into settings before applying. */
     const char * h = lv_textarea_get_text(ta_otgw_host);
     const char * u = lv_textarea_get_text(ta_otgw_user);
@@ -7879,8 +7911,10 @@ lv_obj_t * screen_settings_create(void) {
               tr("broker + topics", "broker + topics"), open_mqtt_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LIST, tr("Nieuwslezer", "Newsreader"),
               tr("RSS-koppenticker", "RSS headlines ticker"), open_news_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_GPS, "OT Bridge",
-              tr("direct / via OTGW", "direct / via OTGW"), open_otbridge_modal); n++;
+    if (!platform_is_retoon()) {   /* ReToon: toon-boilerd owns the boiler port */
+        make_tile(GX(n), GY(n), NULL, LV_SYMBOL_GPS, "OT Bridge",
+                  tr("direct / via OTGW", "direct / via OTGW"), open_otbridge_modal); n++;
+    }
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_CHARGE, "Philips Hue",
               tr("bridge koppelen & lampen", "bridge pairing & lights"), open_hue); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_OK, tr("Pincode", "PIN code"),
@@ -7941,6 +7975,7 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "client"))      open_client_modal(NULL);
     else if (!strcmp(which, "clientapply")) on_client_apply(NULL);   /* "Toepassen" in that window */
     else if (!strcmp(which, "calcol"))  { open_calendar_modal(NULL); calcol_open(2); }
+    else if (!strcmp(which, "presets"))    open_presets_modal(NULL);
     else if (!strcmp(which, "uimode"))     open_uimode_modal(NULL);
     else if (!strcmp(which, "uimodeqt"))   { open_uimode_modal(NULL); uimode_dialog_open(UIM_QTGUI); }
     else if (!strcmp(which, "uimodertn"))  { open_uimode_modal(NULL); uimode_dialog_open(UIM_TO_RETOON); }

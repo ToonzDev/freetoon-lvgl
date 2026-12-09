@@ -740,7 +740,9 @@ autodetect:
         }
     }
 
-    /* Auto-seed Philips Hue from legacy Eneco QMF config if present and not yet configured */
+    /* Auto-seed Philips Hue from legacy Eneco QMF config if present and not yet configured.
+     * Only reads a file: on ReToon /mnt/data is the same data partition, so the
+     * Eneco Hue config is still there (/qmf/config is not); no hdrv_hue needed. */
     if (!settings.hue_host[0]) {
         const char * hpaths[] = {
             "/mnt/data/qmf/config/config_hdrv_hue.xml",

@@ -31,7 +31,10 @@ static long hook_until(void) {
 
 void ketellog_get_status(ketellog_status_t * st) {
     memset(st, 0, sizeof *st);
-    st->available = access(KL_SCRIPT, R_OK) == 0 && access(KL_LIB, R_OK) == 0;
+    /* ReToon: toon-boilerd owns the boiler port and there is no happ_thermstat
+     * to hook into, so no capture: the Adapters screen hides the button */
+    st->available = !platform_is_retoon() &&
+                    access(KL_SCRIPT, R_OK) == 0 && access(KL_LIB, R_OK) == 0;
     struct stat sb;
     if (stat(KETELLOG_LOG, &sb) == 0) st->log_bytes = (long)sb.st_size;
     st->starting = access(KL_RUNNING, F_OK) == 0;

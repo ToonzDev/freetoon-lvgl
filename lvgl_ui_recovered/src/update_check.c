@@ -11,6 +11,7 @@
 #include "settings.h"
 #include "notify.h"
 #include "app_updates.h"
+#include "platform.h"
 void ui_request_restart(void);   /* ui_stack.c (screens.h pulls in LVGL) */
 #include <pthread.h>
 #include <stdio.h>
@@ -297,6 +298,10 @@ static int tag_is_safe(const char * t) {
     return 1;
 }
 
+/* ReToon: why FreeToon does not update itself there (yet) */
+#define RETOON_UPDATE_MSG "Bijwerken kan op ReToon nog niet vanuit FreeToon. Start de Toon opnieuw " \
+    "in de originele software en werk daar bij; ReToon gebruikt daarna dezelfde versie."
+
 /* Run the self-installer detached, logging to log_path (#32). It installs
  * the release this Toon found for its own channel: install.sh is taken from
  * that tag and gets the tag as FREETOON_TAG, so binaries and helper scripts
@@ -307,6 +312,20 @@ static int tag_is_safe(const char * t) {
  * install.sh runs from stdin (sh -s) as before, so its $0 / HERE is
  * unchanged. */
 void update_spawn_installer(const char * log_path, int delay_s) {
+    if (platform_is_retoon()) {
+        /* install.sh is for the original software (inittab, ui_launcher.sh,
+         * /qmf): it must not run on ReToon. The Toon's own FreeToon file
+         * (/mnt/data/toonui) is shared, so updating in the original
+         * software updates ReToon's FreeToon too. The progress window
+         * shows the reason (@@FAIL line). */
+        FILE * f = fopen(log_path, "w");
+        if (f) {
+            fprintf(f, "@@STEP 1/1\n@@FAIL %s\n", RETOON_UPDATE_MSG);
+            fclose(f);
+        }
+        fprintf(stderr, "[update] ReToon: no self-install here (install.sh is for the original software)\n");
+        return;
+    }
     static const char raw[] = "https://raw.githubusercontent.com/ToonzDev/freetoon-lvgl/";
     char tag[UPDATE_VERSION_MAX];
     snprintf(tag, sizeof tag, "%s", g_update_state.latest_version);   /* other thread writes it */
@@ -331,6 +350,11 @@ void update_spawn_installer(const char * log_path, int delay_s) {
 /* Kick off the on-device self-installer (detached) + a Toon banner. Used by
  * the nightly auto-update and the "Update now" button. */
 void update_install_now(void) {
+    if (platform_is_retoon()) {             /* see update_spawn_installer */
+        notify_show("update", "freetoon", RETOON_UPDATE_MSG);
+        fprintf(stderr, "[update] ReToon: %s available, not installed here\n", g_update_state.latest_version);
+        return;
+    }
     char msg[96];
     snprintf(msg, sizeof msg, "Updaten naar %s...",
              g_update_state.latest_version[0] ? g_update_state.latest_version : "nieuwste versie");

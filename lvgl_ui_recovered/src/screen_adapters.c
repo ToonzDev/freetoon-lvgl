@@ -26,6 +26,7 @@
 #include "zwave.h"
 #include "meteradapter.h"
 #include "ketellog.h"
+#include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -146,6 +147,10 @@ static void update_ket_labels(void) {
             tr("Ketel-log klaar (%ld kB): http://<ip-van-de-toon>/freetoon-ketellog.txt",
                "Boiler log ready (%ld kB): http://<toon-ip>/freetoon-ketellog.txt"),
             kl.log_bytes / 1024);
+    } else if (platform_is_retoon()) {
+        lv_label_set_text(lbl_ket_sub,
+            tr("Bedrade OpenTherm-adapter, geregeld door ReToon (toon-boilerd) - koppelen niet nodig.",
+               "Wired OpenTherm adapter, driven by ReToon (toon-boilerd) - no pairing needed."));
     } else {
         lv_label_set_text(lbl_ket_sub,
             tr("Bedrade OpenTherm-adapter (/dev/ttymxc0) - koppelen niet nodig.",
@@ -346,6 +351,8 @@ lv_obj_t * screen_adapters_create(void) {
     mk_btn(kcard, tr("Test", "Test"), 0x2a4060, on_ket_test, NULL);
     lv_obj_t * ket_test = lv_obj_get_child(kcard, lv_obj_get_child_cnt(kcard) - 1);
     lv_obj_align(ket_test, LV_ALIGN_TOP_RIGHT, 0, 0);
+    /* ReToon pushes the boiler state itself: nothing to ask happ_thermstat */
+    if (platform_is_retoon()) lv_obj_add_flag(ket_test, LV_OBJ_FLAG_HIDDEN);
     btn_ketlog = mk_btn(kcard, tr("Ketel-log", "Boiler log"), 0x2a4060, on_ketlog, &lbl_ketlog);
     lv_obj_align(btn_ketlog, LV_ALIGN_TOP_RIGHT, 0, SY(64));
 
