@@ -6,6 +6,7 @@
 #include "zwave_api.h"
 #include "zwave_bxt.h"
 #include "zwave_import.h"
+#include "zwave_ma.h"
 #include "zwave_proto.h"
 #include "zwave_serial.h"
 #include "zwave_store.h"
@@ -35,15 +36,22 @@ typedef struct {
     volatile int add_stop_cb, add_stop_final, remove_stop_final, heal_reqs;
     volatile int nif_n, enable_suc, get_suc, set_suc;
     uint8_t nif[64], set_suc_pl[8];
-    uint8_t sent[8][64];             /* SendData payloads, in order */
+    uint8_t sent[64][64];            /* SendData payloads, in order */
     volatile int nsent;
-    size_t sent_len[8];
+    size_t sent_len[64];
     uint8_t mask[29];                /* the chip's node list (GetInitData) */
     volatile int caps;               /* GetControllerCapabilities */
     volatile int add_meter;          /* the added node is a meter adapter */
     volatile int failed[ZW_MAX_NODES + 1];
     volatile int rf_calls;
     volatile int keep_on_remove;     /* exclude of another network's device */
+    /* a meter adapter on node ma_node: answers Manufacturer Specific and
+     * Configuration Get / Set (CRC-16 encapsulated) as a v2 / v3 / v4 would */
+    volatile int ma_node;
+    int ma_mfr, ma_type, ma_id;
+    int ma_has[8], ma_size[8];
+    long ma_val[8];
+    int ma_no_water;                 /* v3 fw 0.25: mode 3 of input 2 is not stored */
 } mock_chip_t;
 
 static void mask_set(mock_chip_t *mc, int node, int on) {
@@ -62,6 +70,66 @@ static void mock_send_frame(int fd, uint8_t type, uint8_t func_id, const uint8_t
     ssize_t wr = write(fd, frame, len + 5);
     (void)wr;
     usleep(20000);   /* let the driver ACK before the next frame */
+}
+
+/* the mock meter adapter's answer to one command sent to it (CRC-16
+ * encapsulated, as the real one takes everything) */
+static void mock_adapter(mock_chip_t *mc, const uint8_t *cmd, size_t len) {
+    if (len < 6 || cmd[0] != CC_CRC16_ENCAP || cmd[1] != 0x01) return;
+    const uint8_t *in = cmd + 2;
+    size_t il = len - 4;
+    if (il >= 4 && in[0] == CC_MULTI_CHANNEL) return;          /* endpoint commands: no answer here */
+    uint8_t rep[16];
+    size_t rl = 0;
+    if (il >= 2 && in[0] == CC_MANUFACTURER_SPEC && in[1] == 0x04) {
+        const uint8_t r[8] = { CC_MANUFACTURER_SPEC, 0x05, (uint8_t)(mc->ma_mfr >> 8), (uint8_t)mc->ma_mfr,
+                               (uint8_t)(mc->ma_type >> 8), (uint8_t)mc->ma_type,
+                               (uint8_t)(mc->ma_id >> 8), (uint8_t)mc->ma_id };
+        memcpy(rep, r, 8);
+        rl = 8;
+    } else if (il >= 3 && in[0] == CC_CONFIGURATION && in[1] == 0x05 && in[2] < 8 && mc->ma_has[in[2]]) {
+        int p = in[2], s = mc->ma_size[p];
+        rep[0] = CC_CONFIGURATION; rep[1] = 0x06; rep[2] = (uint8_t)p; rep[3] = (uint8_t)s;
+        for (int i = 0; i < s; i++) rep[4 + i] = (uint8_t)((unsigned long)mc->ma_val[p] >> (8 * (s - 1 - i)));
+        rl = (size_t)(4 + s);
+    } else if (il >= 5 && in[0] == CC_CONFIGURATION && in[1] == 0x04 && in[2] < 8 && mc->ma_has[in[2]]) {
+        int p = in[2], s = in[3] & 7;
+        long v = 0;
+        for (int i = 0; i < s && 4 + i < (int)il; i++) v = v << 8 | in[4 + i];
+        if (!(mc->ma_no_water && p == 1 && v == 3)) mc->ma_val[p] = v;
+        return;
+    } else {
+        return;
+    }
+    /* [rxStatus] [node] [len] CRC16[ report ] */
+    uint8_t f[32] = { 0x00, (uint8_t)mc->ma_node, 0, CC_CRC16_ENCAP, 0x01 };
+    memcpy(f + 5, rep, rl);
+    size_t fl = 5 + rl;
+    uint16_t c = zw_crc16(f + 3, fl - 3);
+    f[fl++] = (uint8_t)(c >> 8);
+    f[fl++] = (uint8_t)c;
+    f[2] = (uint8_t)(fl - 3);
+    mock_send_frame(mc->master_fd, ZW_REQ, FUNC_ID_APPLICATION_COMMAND_HANDLER, f, fl);
+}
+
+/* the mock adapter as a model: params present, their sizes and values */
+static void mock_adapter_model(mock_chip_t *mc, int model) {
+    memset(mc->ma_has, 0, sizeof mc->ma_has);
+    memset(mc->ma_val, 0, sizeof mc->ma_val);
+    mc->ma_no_water = 0;
+    if (model == 2) {
+        mc->ma_mfr = 0x0122; mc->ma_type = 0; mc->ma_id = 0;
+        const int sz[4] = { 1, 2, 1, 2 };
+        for (int p = 0; p < 4; p++) { mc->ma_has[p] = 1; mc->ma_size[p] = sz[p]; }
+        mc->ma_val[0] = 1;              /* analog gas left on by the stock software */
+        mc->ma_val[1] = 400;
+    } else {
+        mc->ma_mfr = 0x0130; mc->ma_type = 0x0002; mc->ma_id = model == 4 ? 1 : 0;
+        const int sz[7] = { 0, 1, 4, 1, 4, 1, 4 };
+        for (int p = 1; p <= (model == 4 ? 6 : 5); p++) { mc->ma_has[p] = 1; mc->ma_size[p] = sz[p]; }
+        mc->ma_val[5] = 1;
+        mc->ma_no_water = model == 3;
+    }
 }
 
 static void *mock_chip_thread(void *arg) {
@@ -134,12 +202,13 @@ static void *mock_chip_thread(void *arg) {
             mock_send_frame(mc->master_fd, ZW_RES, func_id, one, 1);
         } else if (func_id == FUNC_ID_ZW_SEND_DATA && plen >= 4) {
             uint8_t node = pl[0], cb = pl[plen - 1];
-            if (mc->nsent < 8 && plen <= 64) { memcpy(mc->sent[mc->nsent], pl, plen); mc->sent_len[mc->nsent] = plen; mc->nsent++; }
+            if (mc->nsent < 64 && plen <= 64) { memcpy(mc->sent[mc->nsent], pl, plen); mc->sent_len[mc->nsent] = plen; mc->nsent++; }
             const uint8_t ok[1] = { 0x01 };
             mock_send_frame(mc->master_fd, ZW_RES, func_id, ok, 1);
             uint8_t st[2] = { cb, (uint8_t)(node == 9 ? 0x01 : 0x00) };   /* node 9: no ACK */
             if (node == 9) mc->failed[9] = 1;                              /* as a chip marks it */
             mock_send_frame(mc->master_fd, ZW_REQ, func_id, st, sizeof st);
+            if (mc->ma_node && node == mc->ma_node) mock_adapter(mc, pl + 2, pl[1]);
         } else if (func_id == FUNC_ID_ZW_ADD_NODE_TO_NETWORK) {
             uint8_t mode = pl[0] & 0x0F, cb = pl[1];
             if (mode == ADD_NODE_ANY && !mc->ignore_add) {
@@ -228,6 +297,53 @@ static int api_get(zw_api_t *api, const char *path, char *out, size_t n) {
     char *body = strstr(out, "\r\n\r\n");
     if (body) memmove(out, body + 4, strlen(body + 4) + 1);
     return code;
+}
+
+/* the first SendData from index `from` on whose command (from its length
+ * byte on, i.e. without the node) starts with want; -1 = none */
+static int find_sent(const mock_chip_t *mc, int from, const uint8_t *want, size_t n) {
+    for (int k = from; k < mc->nsent; k++)
+        if (mc->sent_len[k] > n && !memcmp(mc->sent[k] + 1, want, n)) return k;
+    return -1;
+}
+/* how many Configuration Sets were sent from index `from` on */
+static int count_sets(const mock_chip_t *mc, int from) {
+    int c = 0;
+    for (int k = from; k < mc->nsent; k++)
+        if (mc->sent_len[k] > 6 && mc->sent[k][2] == 0x56 && mc->sent[k][4] == 0x70 && mc->sent[k][5] == 0x04) c++;
+    return c;
+}
+/* a Configuration Set as the driver must send it: [len] 56 01 70 04 p s v.. CRC */
+static size_t cfg_set_frame(uint8_t *out, int param, int size, long value) {
+    uint8_t *c = out + 1;
+    size_t n = 0;
+    c[n++] = 0x56; c[n++] = 0x01; c[n++] = 0x70; c[n++] = 0x04; c[n++] = (uint8_t)param; c[n++] = (uint8_t)size;
+    for (int i = 0; i < size; i++) c[n++] = (uint8_t)((unsigned long)value >> (8 * (size - 1 - i)));
+    uint16_t crc = zw_crc16(c, n);
+    c[n++] = (uint8_t)(crc >> 8);
+    c[n++] = (uint8_t)crc;
+    out[0] = (uint8_t)n;
+    return n + 1;
+}
+/* a Meter Table Monitor Current Data Report from node `node`, endpoint ep,
+ * with the rate type changed: CRC16[ MultiChannel [ 3D 0D payload ] ] */
+static size_t mtm_frame(uint8_t *f, uint8_t node, uint8_t ep, uint8_t rate, const uint8_t *pl, size_t pn) {
+    size_t fl = 0;
+    f[fl++] = 0x00; f[fl++] = node; f[fl++] = 0;
+    f[fl++] = 0x56; f[fl++] = 0x01; f[fl++] = CC_MULTI_CHANNEL; f[fl++] = 0x0D; f[fl++] = ep; f[fl++] = 0x00;
+    f[fl++] = CC_METER_TBL_MONITOR; f[fl++] = 0x0D;
+    memcpy(f + fl, pl, pn);
+    f[fl + 1] = rate;
+    fl += pn;
+    uint16_t c = zw_crc16(f + 3, fl - 3);
+    f[fl++] = (uint8_t)(c >> 8);
+    f[fl++] = (uint8_t)c;
+    f[2] = (uint8_t)(fl - 3);
+    return fl;
+}
+static const zw_reading_t *find_rd(const zw_node_t *nd, uint8_t ep, uint8_t scale) {
+    for (int i = 0; i < nd->nrd; i++) if (nd->rd[i].ep == ep && nd->rd[i].scale == scale) return &nd->rd[i];
+    return NULL;
 }
 
 static int n_readings = 0;
@@ -408,10 +524,16 @@ int zw_run_bench(void) {
     CHECK(zw_meter_adapter_setup(&ser, &ctrl, 4) == 0);
     /* .18: 13 04 09 56 01 70 04 05 01 01 09 f7 25 <cb> */
     const uint8_t cfg_cap[12] = { 0x04, 0x09, 0x56, 0x01, 0x70, 0x04, 0x05, 0x01, 0x01, 0x09, 0xF7, 0x25 };
-    CHECK(mc.nsent == 4 && mc.sent_len[0] == 13 && !memcmp(mc.sent[0], cfg_cap, 12));
+    /* first the model is asked (Manufacturer Specific Get, CRC-16): node 4
+     * does not answer, so the model stays unknown and parameter 5 is set as
+     * hdrv_zwave does */
+    const uint8_t ms_get[8] = { 0x04, 0x06, 0x56, 0x01, 0x72, 0x04, 0x00, 0x00 };
+    CHECK(mc.nsent == 5 && mc.sent_len[0] == 10 && !memcmp(mc.sent[0], ms_get, 6));
+    CHECK(ctrl.nodes[4].mfr_id == -1);
+    CHECK(mc.sent_len[1] == 13 && !memcmp(mc.sent[1], cfg_cap, 12));
     /* .18: 13 04 0d 56 01 60 0d 00 04 3d 0c 11 00 00 19 40 25 <cb> */
     const uint8_t get_cap[16] = { 0x04, 0x0D, 0x56, 0x01, 0x60, 0x0D, 0x00, 0x04, 0x3D, 0x0C, 0x11, 0x00, 0x00, 0x19, 0x40, 0x25 };
-    CHECK(mc.sent_len[1] == 17 && !memcmp(mc.sent[1], get_cap, 16));
+    CHECK(mc.sent_len[2] == 17 && !memcmp(mc.sent[2], get_cap, 16));
     printf("[bench] controller + meter adapter setup equal to hdrv_zwave's frames OK\n");
 
     /* a secondary controller (included in someone else's network) does not
@@ -520,6 +642,7 @@ int zw_run_bench(void) {
      * the frames must equal hdrv_zwave's on .24 (2026-12-09, node 6) */
     {
         ctrl.meter_node = 6;
+        ctrl.nodes[6].mfr_id = 0x0122; ctrl.nodes[6].prod_type = 0; ctrl.nodes[6].prod_id = 0;   /* a v2 */
         mc.nsent = 0;
         CHECK(zw_meter_adapter_config(&ser, &ctrl, 6, 2, 1, 1) == 0);       /* analog electricity on */
         CHECK(zw_meter_adapter_config(&ser, &ctrl, 6, 3, 2, 5999) == 0);    /* 4 x 1500 imp/kWh, truncated */
@@ -530,9 +653,10 @@ int zw_run_bench(void) {
         CHECK(mc.nsent == 2 && mc.sent_len[0] == 13 && !memcmp(mc.sent[0], p2_cap, 12));
         CHECK(mc.sent_len[1] == 14 && !memcmp(mc.sent[1], p3_cap, 13));
         CHECK(zw_meter_adapter_config(&ser, &ctrl, 3, 2, 1, 1) == -1);      /* not the meter adapter */
-        CHECK(zw_meter_adapter_config(&ser, &ctrl, 6, 5, 1, 1) == -1);      /* unknown parameter */
+        CHECK(zw_meter_adapter_config(&ser, &ctrl, 6, 5, 1, 1) == -1);      /* not on a v2 */
         CHECK(zw_meter_adapter_config(&ser, &ctrl, 6, 3, 1, 4000) == -1);   /* does not fit */
         CHECK(mc.nsent == 2);
+        ctrl.nodes[6].mfr_id = ctrl.nodes[6].prod_type = ctrl.nodes[6].prod_id = -1;
         ctrl.meter_node = 0;
         printf("[bench] meter adapter configuration equal to hdrv_zwave's frames OK\n");
     }
@@ -616,7 +740,7 @@ int zw_run_bench(void) {
         char resp[16384];
         CHECK(api_get(&api, "/nodes", resp, sizeof resp) == 200);
         CHECK(strstr(resp, "\"node\":3,") && strstr(resp, "\"node\":6,") && strstr(resp, "\"generic\":49"));
-        CHECK(strstr(resp, "\"meter_adapter\":1}") != NULL);   /* node 6, set by the import */
+        CHECK(strstr(resp, "\"meter_adapter\":1,") != NULL);   /* node 6, set by the import */
         CHECK(api_get(&api, "/remove_failed?node=3", resp, sizeof resp) == 403);   /* probe */
         CHECK(api_get(&api, "/meters", resp, sizeof resp) == 200);
         CHECK(strstr(resp, "\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":1234.567") != NULL);
@@ -633,6 +757,273 @@ int zw_run_bench(void) {
         zw_api_close(&api);
         unlink(store_api);
         printf("[bench] HTTP API (read, 403 in the probe, switch / rename in driver mode) OK\n");
+    }
+
+    /* the meter adapter's model and configuration (zwave_ma.c): a v2 as on
+     * .24 (its frames as hdrv_p1 sent them, capture 2026-12-09), a v3 and a
+     * v4 by the ReToon developer's map (2026-12-09) */
+    {
+        const uint8_t MA = 12;
+        mask_set(&mc, MA, 1);
+        zw_sync_node_list(&ser, &ctrl);
+        CHECK(ctrl.nodes[MA].present && ctrl.nodes[MA].mfr_id == -1);
+        ctrl.meter_node = MA;
+        ctrl.ma_sensors[0] = 0;
+        ctrl.gas_divider = 0;
+        mc.ma_node = MA;
+        char err[160];
+        uint8_t fr[32];
+        size_t fn;
+
+        /* ---- v2 ---- */
+        mock_adapter_model(&mc, 2);
+        mc.nsent = 0;
+        CHECK(zw_ma_identify(&ser, &ctrl, MA) == ZW_MA_V2);
+        zw_node_t *nd = &ctrl.nodes[MA];
+        CHECK(nd->mfr_id == 0x0122 && nd->prod_type == 0 && nd->prod_id == 0);
+        CHECK(nd->cfg[0].valid && nd->cfg[0].size == 1 && nd->cfg[0].value == 1);
+        CHECK(nd->cfg[1].valid && nd->cfg[1].size == 2 && nd->cfg[1].value == 400);
+        CHECK(nd->cfg[3].valid && !nd->cfg[4].valid && !nd->cfg[5].valid);
+        const char *caps[12];
+        int nc = zw_ma_caps(nd, caps, 12);
+        CHECK(nc == 6);
+        for (int k = 0; k < nc; k++) CHECK(strcmp(caps[k], "laserElec") && strcmp(caps[k], "analogWater"));
+        /* setup on a v2: no parameter 5 (hdrv_zwave sends none there), data
+         * asked on 3 / 5 / 1 */
+        mc.nsent = 0;
+        CHECK(zw_meter_adapter_setup(&ser, &ctrl, MA) == 0);
+        CHECK(count_sets(&mc, 0) == 0);
+        const uint8_t get3[8] = { 0x0D, 0x56, 0x01, 0x60, 0x0D, 0x00, 0x03, 0x3D };
+        CHECK(find_sent(&mc, 0, get3, sizeof get3) >= 0);
+
+        /* analogElec: P2 = 1, P3 = 4000 (.24: hdrv_p1's first frames), and
+         * analog gas (left on, P0 = 1) off: P0 = 0 */
+        const uint8_t P2_1[]    = { 0x09, 0x56, 0x01, 0x70, 0x04, 0x02, 0x01, 0x01, 0x8C, 0x67 };
+        const uint8_t P3_4000[] = { 0x0A, 0x56, 0x01, 0x70, 0x04, 0x03, 0x02, 0x0F, 0xA0, 0x8E, 0x05 };
+        const uint8_t P3_5999[] = { 0x0A, 0x56, 0x01, 0x70, 0x04, 0x03, 0x02, 0x17, 0x6F, 0x2C, 0x7C };
+        const uint8_t P0_1[]    = { 0x09, 0x56, 0x01, 0x70, 0x04, 0x00, 0x01, 0x01, 0xE2, 0x07 };
+        const uint8_t P1_400[]  = { 0x0A, 0x56, 0x01, 0x70, 0x04, 0x01, 0x02, 0x01, 0x90, 0x76, 0x31 };
+        mc.nsent = 0;
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "analogElec", err, sizeof err) == 0);
+        int i2 = find_sent(&mc, 0, P2_1, sizeof P2_1), i3 = find_sent(&mc, 0, P3_4000, sizeof P3_4000);
+        CHECK(i2 >= 0 && i3 > i2 && mc.sent_len[i2] == 1 + sizeof P2_1 + 2 && mc.sent_len[i3] == 1 + sizeof P3_4000 + 2);
+        fn = cfg_set_frame(fr, 0, 1, 0);
+        CHECK(find_sent(&mc, i3, fr, fn) > i3);                       /* input 2 off: mode 0 */
+        CHECK(count_sets(&mc, 0) == 3);
+        CHECK(nd->cfg[2].value == 1 && nd->cfg[3].value == 4000 && nd->cfg[0].value == 0);   /* read back */
+        CHECK(!strcmp(ctrl.ma_sensors, "analogElec") && mc.ma_val[3] == 4000);
+        /* SetMeterConfiguration elec 0.6666667 Wh/imp (divider 1499.99925): P3 = 5999 */
+        mc.nsent = 0;
+        CHECK(zw_ma_set_divider(&ser, &ctrl, "elec", 1499.99925, 4, err, sizeof err) == 0);
+        CHECK(count_sets(&mc, 0) == 1 && find_sent(&mc, 0, P3_5999, sizeof P3_5999) == 0 && nd->cfg[3].value == 5999);
+        /* analogElec + analogGas: P2 = 1, P3 = 5999 (kept), P0 = 1, P1 = 400, in hdrv_p1's order */
+        mc.nsent = 0;
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "analogElec,analogGas", err, sizeof err) == 0);
+        i2 = find_sent(&mc, 0, P2_1, sizeof P2_1);
+        i3 = find_sent(&mc, 0, P3_5999, sizeof P3_5999);
+        int i0 = find_sent(&mc, 0, P0_1, sizeof P0_1), i1 = find_sent(&mc, 0, P1_400, sizeof P1_400);
+        CHECK(i2 >= 0 && i3 > i2 && i0 > i3 && i1 > i0 && count_sets(&mc, 0) == 4);
+        CHECK(nd->cfg[0].value == 1 && nd->cfg[1].value == 400);
+        /* the gas divider stays on the Toon (hdrv_p1: P1 never follows it) */
+        mc.nsent = 0;
+        CHECK(zw_ma_set_divider(&ser, &ctrl, "gas", 108, 10, err, sizeof err) == 0);
+        CHECK(mc.nsent == 0 && ctrl.gas_divider == 108 && ctrl.gas_divider_type == 10);
+        CHECK(fabs(zw_ma_gas_factor(&ctrl, nd) - 100.0 / 108.0) < 1e-9);
+        /* what a v2 cannot do, or a wrong mix: refused, nothing sent */
+        mc.nsent = 0;
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "laserElec", err, sizeof err) == -2);
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Elec,analogWater", err, sizeof err) == -2);
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "analogElec,analogSolar", err, sizeof err) == -2);
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "analogGas,analogHeat", err, sizeof err) == -2);
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Gas,analogGas", err, sizeof err) == -2);
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "bogus", err, sizeof err) == -2);
+        CHECK(zw_ma_set_divider(&ser, &ctrl, "solar", 1000, 0, err, sizeof err) == -2);   /* input 1 reads elec */
+        CHECK(zw_ma_set_divider(&ser, &ctrl, "elec", 20000, 0, err, sizeof err) == -2);   /* out of range */
+        CHECK(mc.nsent == 0);
+        /* readings by the v2 layout: 3 / 4 normal tariff, 5 / 6 low; the
+         * direction from the rate; 2 analog; 1 gas (with the divider) */
+        uint8_t mf[64];
+        size_t ml = mtm_frame(mf, MA, 3, 0x01, ep4, sizeof ep4);
+        zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, mf, ml, &ctrl);
+        ml = mtm_frame(mf, MA, 6, 0x02, ep4, sizeof ep4);
+        zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, mf, ml, &ctrl);
+        ml = mtm_frame(mf, MA, 1, 0x01, ep1, sizeof ep1);
+        zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, mf, ml, &ctrl);
+        const zw_reading_t *r = find_rd(nd, 3, 0);
+        CHECK(r && r->role == ZW_ROLE_ELEC && r->tariff == 1 && r->rate == 1 && r->meter_type == METER_ELECTRIC);
+        r = find_rd(nd, 6, 0);
+        CHECK(r && r->role == ZW_ROLE_ELEC && r->tariff == 2 && r->rate == 2);
+        r = find_rd(nd, 1, 0);
+        CHECK(r && r->role == ZW_ROLE_GAS && r->meter_type == METER_GAS);
+        /* switching everything to the smart meter: both analog inputs off (mode 0) */
+        mc.nsent = 0;
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Elec,p1Gas", err, sizeof err) == 0);
+        fn = cfg_set_frame(fr, 2, 1, 0);
+        CHECK(find_sent(&mc, 0, fr, fn) >= 0);
+        fn = cfg_set_frame(fr, 0, 1, 0);
+        CHECK(find_sent(&mc, 0, fr, fn) >= 0 && count_sets(&mc, 0) == 2);
+        CHECK(nd->cfg[2].value == 0 && nd->cfg[0].value == 0 && mc.ma_val[2] == 0 && mc.ma_val[0] == 0);
+        CHECK(zw_ma_gas_factor(&ctrl, nd) == 1.0);                    /* the smart meter's own m3 */
+        char sens[128];
+        zw_ma_sensors(&ctrl, nd, sens, sizeof sens);
+        CHECK(!strcmp(sens, "p1Elec,p1Gas"));
+        /* nothing to change: nothing sent */
+        mc.nsent = 0;
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Elec,p1Gas", err, sizeof err) == 0 && count_sets(&mc, 0) == 0);
+        printf("[bench] meter adapter v2: model, sensors (hdrv_p1's frames), off = mode 0, readback OK\n");
+
+        /* ---- v3 ---- */
+        mock_adapter_model(&mc, 3);
+        memset(nd->cfg, 0, sizeof nd->cfg);
+        nd->mfr_id = nd->prod_type = nd->prod_id = -1;
+        nd->nrd = 0;
+        ctrl.ma_sensors[0] = 0;
+        mc.nsent = 0;
+        CHECK(zw_ma_identify(&ser, &ctrl, MA) == ZW_MA_V3);
+        CHECK(nd->cfg[2].size == 4 && nd->cfg[4].size == 4 && nd->cfg[5].valid && !nd->cfg[6].valid);
+        nc = zw_ma_caps(nd, caps, 12);
+        int laser = 0, water = 0;
+        for (int k = 0; k < nc; k++) { laser |= !strcmp(caps[k], "laserElec"); water |= !strcmp(caps[k], "analogWater"); }
+        CHECK(laser && !water);
+        /* solar on input 1 (3 = 2, 4-byte divider 4 = 4000), heat on input 2
+         * (1 = 2, divider 2 = 400), the digital port stays P1 (5 = 1) */
+        mc.nsent = 0;
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Elec,analogSolar,analogHeat", err, sizeof err) == 0);
+        fn = cfg_set_frame(fr, 3, 1, 2);
+        int s3 = find_sent(&mc, 0, fr, fn);
+        fn = cfg_set_frame(fr, 4, 4, 4000);
+        int s4 = find_sent(&mc, 0, fr, fn);
+        CHECK(fr[0] == 12 && fr[7] == 0x00 && fr[8] == 0x00 && fr[9] == 0x0F && fr[10] == 0xA0);   /* 4 bytes */
+        fn = cfg_set_frame(fr, 1, 1, 2);
+        int s1 = find_sent(&mc, 0, fr, fn);
+        fn = cfg_set_frame(fr, 2, 4, 400);
+        int s2 = find_sent(&mc, 0, fr, fn);
+        fn = cfg_set_frame(fr, 5, 1, 1);
+        int s5 = find_sent(&mc, 0, fr, fn);
+        CHECK(s3 >= 0 && s4 > s3 && s1 > s4 && s2 > s1 && s5 > s2 && count_sets(&mc, 0) == 5);
+        CHECK(mc.ma_val[3] == 2 && mc.ma_val[4] == 4000 && mc.ma_val[1] == 2 && mc.ma_val[2] == 400);
+        /* water is v4 only; a raw mode 3 on a v3 is sent but reads back as it was */
+        mc.nsent = 0;
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "analogWater", err, sizeof err) == -2 && mc.nsent == 0);
+        /* readings by the v3 layout: 3 solar, 4..7 smart meter, 8 heat */
+        ml = mtm_frame(mf, MA, 3, 0x02, ep4, sizeof ep4);
+        zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, mf, ml, &ctrl);
+        ml = mtm_frame(mf, MA, 6, 0x01, ep4, sizeof ep4);
+        zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, mf, ml, &ctrl);
+        ml = mtm_frame(mf, MA, 8, 0x01, ep4, sizeof ep4);
+        zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, mf, ml, &ctrl);
+        r = find_rd(nd, 3, 0);
+        CHECK(r && r->role == ZW_ROLE_SOLAR && r->meter_type == METER_ELECTRIC);
+        r = find_rd(nd, 6, 0);
+        CHECK(r && r->role == ZW_ROLE_ELEC && r->tariff == 2 && r->rate == 1);
+        r = find_rd(nd, 8, 0);
+        CHECK(r && r->role == ZW_ROLE_HEAT && r->meter_type == METER_HEAT);
+        /* laser on the digital port: 5 = 2, and the start-up setup keeps it */
+        mc.nsent = 0;
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "laserElec", err, sizeof err) == 0);
+        CHECK(mc.ma_val[5] == 2 && mc.ma_val[3] == 0 && mc.ma_val[1] == 0);       /* inputs off */
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "laserElec,p1Gas", err, sizeof err) == -2);   /* one port */
+        mc.nsent = 0;
+        CHECK(zw_meter_adapter_setup(&ser, &ctrl, MA) == 0);
+        fn = cfg_set_frame(fr, 5, 1, 2);
+        CHECK(find_sent(&mc, 0, fr, fn) >= 0 && count_sets(&mc, 0) == 1 && mc.ma_val[5] == 2);
+        printf("[bench] meter adapter v3: 4-byte dividers, solar / heat, laser kept at setup OK\n");
+
+        /* ---- v4 ---- */
+        mock_adapter_model(&mc, 4);
+        memset(nd->cfg, 0, sizeof nd->cfg);
+        nd->mfr_id = nd->prod_type = nd->prod_id = -1;
+        nd->nrd = 0;
+        ctrl.ma_sensors[0] = 0;
+        CHECK(zw_ma_identify(&ser, &ctrl, MA) == ZW_MA_V4);
+        CHECK(nd->cfg[6].valid && nd->cfg[6].size == 4);
+        nc = zw_ma_caps(nd, caps, 12);
+        water = 0;
+        for (int k = 0; k < nc; k++) water |= !strcmp(caps[k], "analogWater");
+        CHECK(water && nc == 8);
+        mc.nsent = 0;
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Elec,p1Gas,analogWater", err, sizeof err) == 0);
+        fn = cfg_set_frame(fr, 1, 1, 3);
+        CHECK(find_sent(&mc, 0, fr, fn) >= 0 && mc.ma_val[1] == 3 && mc.ma_val[2] == 400);
+        ml = mtm_frame(mf, MA, 9, 0x01, ep1, sizeof ep1);
+        zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, mf, ml, &ctrl);
+        r = find_rd(nd, 9, 0);
+        CHECK(r && r->role == ZW_ROLE_WATER && r->meter_type == METER_WATER && !strcmp(zw_reading_unit(r), "m3"));
+
+        /* the API: state, set with read-back, 403 in the probe */
+        zw_api_t api;
+        char resp[16384];
+        CHECK(zw_api_open(&api, 10182, &ser, &ctrl, NULL, 0) == 0);
+        CHECK(api_get(&api, "/ma_config", resp, sizeof resp) == 200);
+        CHECK(strstr(resp, "\"model\":\"v4\"") && strstr(resp, "\"analogWater\"]") && strstr(resp, "{\"param\":6,\"size\":4,"));
+        CHECK(strstr(resp, "\"sensors\":[\"p1Elec\",\"p1Gas\",\"analogWater\"]") != NULL);
+        CHECK(api_get(&api, "/ma_config?sensors=p1Elec", resp, sizeof resp) == 403);
+        CHECK(api_get(&api, "/nodes", resp, sizeof resp) == 200 && strstr(resp, "\"prod_id\":1,\"model\":\"v4\""));
+        CHECK(api_get(&api, "/meters", resp, sizeof resp) == 200);
+        CHECK(strstr(resp, "\"type\":\"water\"") && strstr(resp, "\"role\":\"water\"") && strstr(resp, "\"model\":\"v4\""));
+        zw_api_close(&api);
+        CHECK(zw_api_open(&api, 10182, &ser, &ctrl, NULL, 1) == 0);
+        CHECK(api_get(&api, "/ma_config?sensors=p1Elec,analogGas", resp, sizeof resp) == 200);
+        CHECK(strstr(resp, "\"ok\":1,") && strstr(resp, "{\"param\":1,\"size\":1,\"value\":1}"));
+        CHECK(api_get(&api, "/ma_config?sensors=laserElec,p1Gas", resp, sizeof resp) == 200 && strstr(resp, "\"ok\":0,"));
+        CHECK(api_get(&api, "/ma_config?res=gas&divider=120&type=11", resp, sizeof resp) == 200 && strstr(resp, "\"gas_divider\":120,"));
+        /* analog gas on a v4: the m3 with the Toon-side divider (400 / 4 / 120) */
+        ml = mtm_frame(mf, MA, 1, 0x01, ep1, sizeof ep1);
+        zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, mf, ml, &ctrl);
+        CHECK(api_get(&api, "/meters", resp, sizeof resp) == 200);
+        char want[96];
+        snprintf(want, sizeof want, "\"value\":%.3f", 9482.591 * 100.0 / 120.0);
+        CHECK(strstr(resp, want) && strstr(resp, "\"raw\":9482.591"));
+        /* a raw parameter: sent and read back */
+        CHECK(api_get(&api, "/ma_config?param=6&size=4&value=2000", resp, sizeof resp) == 200 && strstr(resp, "\"ok\":1,"));
+        CHECK(mc.ma_val[6] == 2000);
+        zw_api_close(&api);
+        /* the v3 that does not store water: a raw write reads back different */
+        mock_adapter_model(&mc, 3);
+        memset(nd->cfg, 0, sizeof nd->cfg);
+        nd->mfr_id = -1;
+        CHECK(zw_ma_identify(&ser, &ctrl, MA) == ZW_MA_V3);
+        CHECK(zw_api_open(&api, 10182, &ser, &ctrl, NULL, 1) == 0);
+        CHECK(api_get(&api, "/ma_config?param=1&size=1&value=3", resp, sizeof resp) == 200);
+        CHECK(strstr(resp, "\"ok\":0,\"err\":\"reads back different\"") != NULL);
+        zw_api_close(&api);
+        printf("[bench] meter adapter v4: water, API state / set / read-back, gas divider OK\n");
+
+        /* the store keeps the Toon-side settings */
+        const char *sp = "/tmp/freetoon_zwave_bench_ma.cfg";   /* host only */
+        snprintf(ctrl.ma_sensors, sizeof ctrl.ma_sensors, "p1Elec,analogGas");
+        CHECK(zw_store_save(sp, &ctrl) == 0);
+        zw_controller_t *c2 = calloc(1, sizeof *c2);
+        CHECK(zw_store_load(sp, c2) == 0 && c2->gas_divider == 120 && c2->gas_divider_type == 11);
+        CHECK(!strcmp(c2->ma_sensors, "p1Elec,analogGas"));
+        free(c2);
+        unlink(sp);
+        /* hdrv_p1's gas divider from its config (the .24 layout) */
+        const char *dir = "/tmp/freetoon_zwave_bench_p1";
+        mkdir(dir, 0700);
+        char path[256];
+        snprintf(path, sizeof path, "%s/config_hdrv_p1.xml", dir);
+        FILE *fx = fopen(path, "w");
+        fprintf(fx, "<Config><device><package>hdrv_p1</package><type>usageInfo</type>"
+                    "<name>elec_delivered_total.662132df</name><divider_type>4</divider_type><divider>1500.00</divider></device>\n"
+                    "<device><package>hdrv_p1</package><type>usageInfo</type><name>gas.662132df</name>"
+                    "<profile>Metering</profile><devUuid>81c5</devUuid><divider_type>10</divider_type>"
+                    "<divider>108.00</divider><meterType>0</meterType></device></Config>\n");
+        fclose(fx);
+        double gd = 0;
+        int gt = 0;
+        CHECK(zw_import_gas_divider(dir, &gd, &gt) == 1 && gd == 108.0 && gt == 10);
+        unlink(path);
+        rmdir(dir);
+        CHECK(zw_import_gas_divider(dir, &gd, &gt) == 0);
+        printf("[bench] meter adapter: store, hdrv_p1's gas divider OK\n");
+
+        mc.ma_node = 0;
+        mask_set(&mc, MA, 0);
+        zw_sync_node_list(&ser, &ctrl);
+        ctrl.meter_node = 0;
+        ctrl.ma_sensors[0] = 0;
+        ctrl.gas_divider = 0;
     }
 
     /* 3. BoxTalk front + store */

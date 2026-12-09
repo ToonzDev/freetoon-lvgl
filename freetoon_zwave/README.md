@@ -12,7 +12,8 @@ Eneco's software), as the replacement for `hdrv_zwave`. Status and plan:
   opt-in (`/mnt/data/freetoon_zwave_use`) and hdrv_zwave stays the driver.
 - **Driver mode does hdrv_zwave's start-up**: the controller's node
   information, the SUC role (not on a secondary controller), and the meter
-  adapter's setup (configuration parameter 5 = 1, a first data request). The
+  adapter's setup (its model and parameters read first; configuration
+  parameter 5 = 1 on a v3 / v4, none on a v2; a first data request). The
   frames equal hdrv_zwave's on .18 byte for byte.
 - **The meter adapter is found by itself** (`--meter-adapter auto`): the node
   the store or hdrv_zwave's config names, else the only node of the meter
@@ -41,10 +42,13 @@ Eneco's software), as the replacement for `hdrv_zwave`. Status and plan:
   command 0x0D), sent unasked every ~10 s. Endpoint 1 = gas (m3, m3/h),
   4 = electricity normal tariff (kWh, kW), 6 = low tariff, 5 / 7 = export of
   those two. All decoded here (`zw_parse_mtm_current`).
-- **Not done:** setting the meter adapter's configuration from FreeToon (which
-  meters it reads, pulse settings): the frames for analog electricity / gas are
-  known now (section below), but not enough to offer it safely. No S0/S2
-  security (the meter adapter and the plugs seen so far use none).
+- **The meter adapter's configuration** (which meters it reads, the pulse
+  settings) is set from FreeToon's Meetadapters screen, by the adapter's
+  model (v2 / v3 / v4), with every written parameter read back (section
+  below, `zwave_ma.c`). Its readings are labelled by the model's layout and
+  the report's rate type.
+- **Not done:** S0/S2 security (the meter adapter and the plugs seen so far
+  use none).
 - The BoxTalk front (`--bxt`) stays experimental and unused.
 
 ## The meter adapter's configuration (capture on .24, 2026-12-09)
@@ -87,21 +91,74 @@ What follows from it:
   readings is not seen yet. hdrv_zwave also polls MTM Status (`3D 09`) on the
   active endpoints every minute.
 
-**Decision (2026-12-09): the settings stay read-only in FreeToon on the own
-driver.** The Dutch explanation behind "Meters" stays. Reasons:
-- there is no known way back (no "off" frame);
-- analog readings were never seen with a real meter, so their scale (and how
-  hdrv_p1's Toon-side gas divider applies) is unverified;
-- laser, heat and solar were not captured.
+## The meter adapter's models and parameters (from the ReToon developer, 2026-12-09)
 
-For device tests the driver can already send exactly hdrv_p1's frames:
-`GET /ma_config?param=P&size=S&value=V` (driver mode, the meter adapter only,
-parameters 0..3; the self-test checks the frames against the capture byte for
-byte). To turn the screens on we need, on a Toon with a real analog meter or a
-pulse source:
-- the adapter's reports on endpoint 2 / 1 with pulses counted (scale vs. P3 / P1);
-- what P2 = 0 / P0 = 0 does;
-- hdrv_p1's divider handling for gas (pulses x divider vs. the adapter's m3).
+The map below is from the ReToon developer (2026-12-09); the v2 part agrees with
+the capture above. It replaces the earlier "read-only, parameters unknown"
+decision: FreeToon now sets the adapter on the own driver.
+
+**Models** (Manufacturer Specific Report: manufacturer / product type / product id):
+
+| Model | Ids | Seen on |
+|---|---|---|
+| v2 | 0x0122 or 0x0128 / 0x0000 / 0x0000 | .24 |
+| v3 | 0x0130 / 0x0002 / 0x0000 | .18 (endpoints 4 / 6 import) |
+| v4 | 0x0130 / 0x0002 / 0x0001 (PN 2000-0000-15-00) | |
+
+**Configuration parameters** (v2's numbers are one lower than v3 / v4's):
+
+| What | v2 | v3 / v4 | Values |
+|---|---|---|---|
+| input 2 mode | P0 | 1 | 0 off, 1 gas, 2 heat, 3 water (v4 only: a v3 with fw 0.25 does not store 3) |
+| input 2 divider | P1 | 2 | gas: always 400 (hdrv_p1); the gas divider is applied on the Toon |
+| input 1 mode | P2 | 3 | 0 off, 1 electricity (import), 2 solar (export) |
+| input 1 divider | P3 | 4 | 4 x imp/kWh, truncated (4000 = 1000 imp/kWh) |
+| digital port | - | 5 | 1 P1 (smart meter), 2 laser |
+| laser divider | - | 6 | newer firmware only |
+
+Mode 0 switches an input off (verified by the ReToon developer on v3 / v4, not
+on v2). Dividers are 2 bytes on a v2 (as hdrv_p1 sends them) and 4 bytes on
+newer adapters: the driver writes a v3 / v4 divider with the size the adapter
+reports in its Configuration Report, and refuses when that size is not known.
+
+**Endpoints** (Meter Table Monitor): v2 (6): 1 gas, 2 analog import, 3 = 1.8.2,
+4 = 2.8.2, 5 = 1.8.1, 6 = 2.8.1. v3 (8): 1 gas, 2 analog import, 3 analog export
+(solar), 4 = 1.8.2, 5 = 2.8.2, 6 = 1.8.1, 7 = 2.8.1, 8 heat. v4: v3 + 9 water.
+OBIS x.8.1 = tariff 1 = low (hcb `elec_quantity_lt`), x.8.2 = normal (confirmed
+on .18). Import / export comes from the report's rate type (1 import, 2 export),
+not from the endpoint number (as ReToon does).
+
+**What the driver does with it** (`zwave_ma.c`):
+- At start (and after an include) it asks the adapter's Manufacturer Specific
+  Report and reads that model's parameters (Gets only). A v2 gets no parameter
+  5 (hdrv_zwave sends none there, capture .24); a v3 / v4 gets 5 = 1 as
+  hdrv_zwave does on .18, or keeps 2 when the adapter reads a laser.
+- `GET /ma_config?sensors=...` takes FreeToon's (stock) sensor names
+  (`p1Elec`, `analogElec`, `laserElec`, `p1Gas`, `analogGas`, `analogHeat`,
+  `analogSolar`, `analogWater`), checks them against the model (laser only
+  where parameter 5 exists, water only on a v4, one meter per input / port),
+  writes mode then divider per input in hdrv_p1's order (input 1, then
+  input 2), switches an input not chosen off (mode 0, unless it reads 0
+  already), and reads every written parameter back. The input 1 divider the
+  adapter has stays (4000 when none); gas always gets 400.
+- `GET /ma_config?res=elec|solar&divider=D&type=T` writes input 1's divider
+  (4 x D, truncated, as hdrv_p1); `res=gas` keeps the divider on the Toon (the
+  store's `gas_divider`; taken over from `config_hdrv_p1.xml` at the first
+  start when none is set).
+- Readings get a role (`elec` with tariff normal / low, `elec_analog`,
+  `solar`, `gas`, `water`, `heat`) from the model's layout and the rate type.
+  Analog gas (input 2 = gas, no `p1Gas`) is shown as hdrv_p1 does: the
+  adapter counts with 400 / 4 = 100 pulses per m3, so the value is multiplied
+  by 100 / the Toon-side divider (`raw` keeps the adapter's value). The smart
+  meter's gas is its own m3.
+- Without a known model (no Manufacturer Specific Report) nothing is written
+  and FreeToon's screen stays read-only.
+
+**Still unverified on a device:** analog readings with a real meter or pulse
+source (the scale of endpoint 2 / 1 vs. the dividers, and so the gas factor
+above), mode 0 on a v2, the heat meter's units and dataset, and where a laser's
+readings arrive. The raw `GET /ma_config?param=P&size=S&value=V` (now with read
+back) stays for device tests.
 
 ## Safety
 
@@ -153,19 +210,25 @@ original software when `/mnt/data/freetoon_zwave_use` exists at its start
 
 | Request | Answer |
 |---|---|
-| `GET /nodes` | `{"nodes":[{node, uuid, name, generic, specific, listening, state, power_w, has_meter, meter_adapter}]}` |
-| `GET /meters` | `{"readings":[{node, ep, type, rate, unit, value, age_s}]}` |
+| `GET /nodes` | `{"nodes":[{node, uuid, name, generic, specific, listening, state, power_w, has_meter, meter_adapter, mfr_id, prod_type, prod_id, model}]}` (model `v2`..`v4` or `""`) |
+| `GET /meters` | `{"readings":[{node, ep, type, rate, unit, value, age_s[, role, tariff, raw]}], meter_node, model}`; role / tariff / raw for the meter adapter with a known model; type `heat` for its heat input |
+| `GET /ma_config` | the meter adapter: `{node, model, mfr_id, prod_type, prod_id, params:[{param, size, value}], sensors, caps, in1_divider, gas_divider, gas_divider_type, gas_factor}`; read-only, also in the probe (in driver mode it reads the model first while unknown, at most every 5 min) |
+| `GET /ma_config?sensors=a,b` | driver mode only: set the sensors (FreeToon names), read back; the state above with `"ok":1\|0,"err":"..."` |
+| `GET /ma_config?res=elec\|solar\|gas&divider=D&type=T` | idem: an analog meter's pulses (elec / solar in the adapter, gas on the Toon) |
+| `GET /ma_config?refresh=1` | idem: read the model and parameters again |
 | `GET /mgmt` | `{"mode", "result", "node"}` of include / exclude |
 | `GET /switch?node=N&on=0\|1` | `{"ok":1}`; driver mode only (403 in the probe) |
 | `GET /rename?node=N&name=X` | idem (URL-encoded name) |
 | `GET /heal`, `/include?start=1\|0`, `/exclude?start=1\|0` | idem |
 | `GET /remove_failed?node=N` | idem; `{"ok":0,"err":"alive"}` when the node answers. Blocks the driver up to ~40 s |
-| `GET /ma_config?param=P&size=S&value=V` | idem; one configuration parameter (0..3) of the meter adapter, as hdrv_p1 sets it (device tests) |
+| `GET /ma_config?param=P&size=S&value=V` | idem; one configuration parameter raw (v2 0..3, v3 / v4 1..6; sizes 1 / 2 / 4), read back (device tests) |
 
 ## Store (`/mnt/data/freetoon_zwave.cfg`)
 
     meter=6                     # the meter adapter's node
     imported=1                  # the Eneco names were taken over
+    gas_divider=108|10          # analog gas: pulses per m3 | stock unit id (applied on the Toon)
+    ma_sensors=p1Elec,analogGas # the sensors last set from FreeToon
     3|zw-d48b470e-003|Wasmachine|1     # node|uuid|name|state when saved
 
 ## Files
@@ -174,8 +237,9 @@ original software when `/mnt/data/freetoon_zwave_use` exists at its start
 |---|---|
 | `zwave_serial.c` | framing (SOF / ACK / NAK / CAN, checksum), retransmission, request / response |
 | `zwave_proto.c` | controller and node info, node list sync, Basic Set with transmit status, include / exclude, heal, remove failed node, meter adapter choice, report decoding |
-| `zwave_import.c` | the one-time import of the Eneco names and meter adapter |
+| `zwave_import.c` | the one-time import of the Eneco names and meter adapter; hdrv_p1's gas divider |
+| `zwave_ma.c` | the meter adapter: model, configuration (set + read back), readings by role |
 | `zwave_bxt.c` | the experimental BoxTalk front (`--bxt`) |
-| `zwave_store.c` | node names, meter adapter, import marker |
+| `zwave_store.c` | node names, meter adapter, import marker, gas divider, sensors |
 | `zwave_api.c` | FreeToon's local HTTP API |
 | `bench.c` | self-test with a mock chip (host only) |

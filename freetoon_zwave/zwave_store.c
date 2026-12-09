@@ -30,6 +30,18 @@ int zw_store_load(const char *path, zw_controller_t *ctrl) {
             continue;
         }
         if (!strncmp(line, "imported=", 9)) { ctrl->imported = 1; continue; }
+        /* gas_divider=<pulses per m3>|<unit id>, ma_sensors=p1Elec,analogGas (zwave_ma.c) */
+        if (!strncmp(line, "gas_divider=", 12)) {
+            char *bar = strchr(line + 12, '|');
+            ctrl->gas_divider = atof(line + 12);
+            ctrl->gas_divider_type = bar ? atoi(bar + 1) : 0;
+            if (!(ctrl->gas_divider > 0)) ctrl->gas_divider = 0;
+            continue;
+        }
+        if (!strncmp(line, "ma_sensors=", 11)) {
+            snprintf(ctrl->ma_sensors, sizeof ctrl->ma_sensors, "%.127s", line + 11);
+            continue;
+        }
         /* Format: node_id|uuid|name|state */
         char *p1 = strchr(line, '|');
         if (!p1) continue;
@@ -63,6 +75,8 @@ int zw_store_save(const char *path, const zw_controller_t *ctrl) {
     fprintf(f, "# freetoon_zwave persistent node store\n");
     if (ctrl->meter_node) fprintf(f, "meter=%u\n", ctrl->meter_node);
     if (ctrl->imported) fprintf(f, "imported=1\n");
+    if (ctrl->gas_divider > 0) fprintf(f, "gas_divider=%.6g|%d\n", ctrl->gas_divider, ctrl->gas_divider_type);
+    if (ctrl->ma_sensors[0]) fprintf(f, "ma_sensors=%s\n", ctrl->ma_sensors);
     for (int i = 1; i <= ZW_MAX_NODES; i++) {
         const zw_node_t *nd = &ctrl->nodes[i];
         if (!nd->present) continue;

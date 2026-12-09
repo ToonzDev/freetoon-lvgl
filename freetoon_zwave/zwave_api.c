@@ -4,8 +4,10 @@
  * (no threads): the controller state is only touched there.
  *
  *   GET /nodes                      {"nodes":[{node, uuid, name, generic, state, power_w, has_meter,
- *                                   meter_adapter (1 = the Eneco meter adapter)}]}
- *   GET /meters                     {"readings":[{node, ep, type, rate, unit, value, age_s}]}
+ *                                   meter_adapter (1 = the Eneco meter adapter), mfr_id,
+ *                                   prod_type, prod_id, model ("v2".."v4" or "")}]}
+ *   GET /meters                     {"readings":[{node, ep, type, rate, unit, value, age_s
+ *                                   [, role, tariff, raw]}], meter_node, model}
  *   GET /mgmt                       {"mode":..., "result":..., "node":...}  (include / exclude)
  *   GET /switch?node=N&on=0|1       driver mode only
  *   GET /rename?node=N&name=X       driver mode only (name URL-encoded)
@@ -14,14 +16,22 @@
  *   GET /exclude?start=1|0          driver mode only
  *   GET /remove_failed?node=N       driver mode only: a node that no longer
  *                                   answers; {"ok":0,"err":"alive"} when it does
+ *   GET /ma_config                  the meter adapter: model, configuration parameters
+ *                                   read back, sensors, capabilities, dividers (zwave_ma.h)
+ *   GET /ma_config?sensors=a,b      driver mode only: set the sensors (FreeToon names)
+ *   GET /ma_config?res=R&divider=D&type=T
+ *                                   driver mode only: an analog meter's pulses (elec,
+ *                                   solar in the adapter; gas on the Toon)
  *   GET /ma_config?param=P&size=S&value=V
- *                                   driver mode only: one configuration parameter
- *                                   (0..3) of the meter adapter, as hdrv_p1 sets it
- *                                   (zw_meter_adapter_config); for device tests
+ *                                   driver mode only: one configuration parameter, raw
+ *                                   (device tests); all three answer the state read back
+ *                                   with "ok" and "err"
+ *   GET /ma_config?refresh=1        driver mode only: read the model and parameters again
  * Read-only mode (the probe) answers the others with 403.
  */
 #define _GNU_SOURCE
 #include "zwave_api.h"
+#include "zwave_ma.h"
 #include "zwave_store.h"
 
 #include <arpa/inet.h>
@@ -133,33 +143,94 @@ static void answer_nodes(zw_api_t *api, char *out, size_t n) {
         else snprintf(pw, sizeof pw, "null");
         o += (size_t)snprintf(out + o, n - o,
             "%s{\"node\":%d,\"uuid\":%s,\"name\":%s,\"generic\":%u,\"specific\":%u,"
-            "\"listening\":%d,\"state\":%d,\"power_w\":%s,\"has_meter\":%d,\"meter_adapter\":%d}",
+            "\"listening\":%d,\"state\":%d,\"power_w\":%s,\"has_meter\":%d,\"meter_adapter\":%d,"
+            "\"mfr_id\":%d,\"prod_type\":%d,\"prod_id\":%d,\"model\":\"%s\"}",
             first ? "" : ",", i, uuid, name, nd->generic_type, nd->specific_type,
             nd->listening, nd->state, pw, nd->nrd > 0,
-            i == api->ctrl->meter_node || nd->mtm);
+            i == api->ctrl->meter_node || nd->mtm,
+            nd->mfr_id, nd->prod_type, nd->prod_id, zw_ma_model_name(zw_ma_model(nd)));
         first = 0;
     }
     snprintf(out + o, n - o, "]}");
 }
 
 static void answer_meters(zw_api_t *api, char *out, size_t n) {
-    static const char *const TYPE[] = { "?", "electric", "gas", "water" };
+    static const char *const TYPE[] = { "?", "electric", "gas", "water", "heat" };
     static const char *const RATE[] = { "import", "import", "export", "?" };
+    static const char *const TARIFF[] = { "", "normal", "low" };
     size_t o = (size_t)snprintf(out, n, "{\"readings\":[");
     int first = 1;
     long now = (long)time(NULL);
     for (int i = 1; i <= ZW_MAX_NODES; i++) {
         const zw_node_t *nd = &api->ctrl->nodes[i];
-        for (int k = 0; k < nd->nrd && o + 200 < n; k++) {
+        for (int k = 0; k < nd->nrd && o + 260 < n; k++) {
             const zw_reading_t *r = &nd->rd[k];
+            /* analog gas: hdrv_p1's divider, applied on the Toon (zwave_ma.c) */
+            double f = r->role == ZW_ROLE_GAS ? zw_ma_gas_factor(api->ctrl, nd) : 1.0;
             o += (size_t)snprintf(out + o, n - o,
-                "%s{\"node\":%d,\"ep\":%u,\"type\":\"%s\",\"rate\":\"%s\",\"unit\":\"%s\",\"value\":%.3f,\"age_s\":%ld}",
-                first ? "" : ",", i, r->ep, r->meter_type <= 3 ? TYPE[r->meter_type] : "?",
-                RATE[r->rate & 3], zw_reading_unit(r), r->value, now - r->at);
+                "%s{\"node\":%d,\"ep\":%u,\"type\":\"%s\",\"rate\":\"%s\",\"unit\":\"%s\",\"value\":%.3f,\"age_s\":%ld",
+                first ? "" : ",", i, r->ep, r->meter_type <= 4 ? TYPE[r->meter_type] : "?",
+                RATE[r->rate & 3], zw_reading_unit(r), r->value * f, now - r->at);
+            /* the meter adapter's readings by its model's layout */
+            if (r->role)
+                o += (size_t)snprintf(out + o, n - o, ",\"role\":\"%s\",\"tariff\":\"%s\",\"raw\":%.3f",
+                                      zw_ma_role_name(r->role), TARIFF[r->tariff % 3], r->value);
+            o += (size_t)snprintf(out + o, n - o, "}");
             first = 0;
         }
     }
-    snprintf(out + o, n - o, "]}");
+    const zw_node_t *ma = api->ctrl->meter_node ? &api->ctrl->nodes[api->ctrl->meter_node] : NULL;
+    snprintf(out + o, n - o, "],\"meter_node\":%u,\"model\":\"%s\"}", api->ctrl->meter_node,
+             ma ? zw_ma_model_name(zw_ma_model(ma)) : "");
+}
+
+/* GET /ma_config: the meter adapter's model, parameters and sensors; after
+ * a change also "ok" (1 = set and read back equal) and "err" */
+static void answer_ma_config(zw_api_t *api, char *out, size_t n, int ok, const char *err) {
+    const zw_controller_t *c = api->ctrl;
+    const zw_node_t *nd = c->meter_node && c->nodes[c->meter_node].present ? &c->nodes[c->meter_node] : NULL;
+    size_t o = 0;
+    o += (size_t)snprintf(out + o, n - o, "{");
+    if (ok >= 0) {
+        char e[200];
+        json_str(e, sizeof e, err ? err : "");
+        o += (size_t)snprintf(out + o, n - o, "\"ok\":%d,\"err\":%s,", ok, e);
+    }
+    if (!nd) { snprintf(out + o, n - o, "\"node\":0,\"model\":\"\"}"); return; }
+    int model = zw_ma_model(nd);
+    o += (size_t)snprintf(out + o, n - o, "\"node\":%u,\"model\":\"%s\",\"mfr_id\":%d,\"prod_type\":%d,\"prod_id\":%d,\"params\":[",
+                          c->meter_node, zw_ma_model_name(model), nd->mfr_id, nd->prod_type, nd->prod_id);
+    int first = 1;
+    for (int p = 0; p < ZW_NPARAM; p++) {
+        if (!nd->cfg[p].valid) continue;
+        o += (size_t)snprintf(out + o, n - o, "%s{\"param\":%d,\"size\":%u,\"value\":%lu}", first ? "" : ",",
+                              p, nd->cfg[p].size, (unsigned long)nd->cfg[p].value);
+        first = 0;
+    }
+    char sens[128];
+    zw_ma_sensors(c, nd, sens, sizeof sens);
+    o += (size_t)snprintf(out + o, n - o, "],\"sensors\":[");
+    first = 1;
+    for (char *s = sens; *s; ) {
+        char *e = strchr(s, ',');
+        size_t l = e ? (size_t)(e - s) : strlen(s);
+        o += (size_t)snprintf(out + o, n - o, "%s\"%.*s\"", first ? "" : ",", (int)l, s);
+        first = 0;
+        s += l;
+        if (*s == ',') s++;
+    }
+    const char *caps[12];
+    int nc = zw_ma_caps(nd, caps, 12);
+    o += (size_t)snprintf(out + o, n - o, "],\"caps\":[");
+    for (int k = 0; k < nc; k++) o += (size_t)snprintf(out + o, n - o, "%s\"%s\"", k ? "," : "", caps[k]);
+    /* input 1's divider as pulses per kWh (it holds 4 x imp/kWh) */
+    const zw_ma_params_t *pm = zw_ma_params(model);
+    char d1[32] = "null";
+    if (pm && nd->cfg[pm->in1_div].valid && nd->cfg[pm->in1_div].value > 0)
+        snprintf(d1, sizeof d1, "%.6g", nd->cfg[pm->in1_div].value / 4.0);
+    snprintf(out + o, n - o, "],\"in1_divider\":%s,\"gas_divider\":%.6g,\"gas_divider_type\":%d,\"gas_factor\":%.6g}",
+             d1, c->gas_divider > 0 ? c->gas_divider : 100.0, c->gas_divider > 0 ? c->gas_divider_type : 10,
+             zw_ma_gas_factor(c, nd));
 }
 
 static void handle(zw_api_t *api, int fd, const char *path) {
@@ -180,6 +251,22 @@ static void handle(zw_api_t *api, int fd, const char *path) {
         static const char *const RES[] = { "none", "busy", "ok", "failed", "timeout" };
         snprintf(out, sizeof out, "{\"mode\":\"%s\",\"result\":\"%s\",\"node\":%u}",
                  MODE[api->ctrl->mgmt_mode % 3], RES[api->ctrl->mgmt_result % 5], api->ctrl->mgmt_node);
+        reply(fd, 200, out);
+        return;
+    }
+    if (!strcmp(p, "/ma_config") && !*q) {
+        /* the model and settings; in driver mode read from the adapter
+         * while the model is not known (Gets only) */
+        /* (FreeToon asks every 10 s: an adapter that does not answer is
+         * asked again only every 5 minutes, the Gets block the loop) */
+        static long last_try;
+        uint8_t m = api->ctrl->meter_node;
+        if (api->writable && m && api->ctrl->nodes[m].present && !zw_ma_model(&api->ctrl->nodes[m]) &&
+            (!last_try || zw_now_ms() - last_try > 300000)) {
+            last_try = zw_now_ms();
+            zw_ma_identify(api->ser, api->ctrl, m);
+        }
+        answer_ma_config(api, out, sizeof out, -1, NULL);
         reply(fd, 200, out);
         return;
     }
@@ -206,10 +293,39 @@ static void handle(zw_api_t *api, int fd, const char *path) {
         rc = atoi(a) ? zw_start_include(api->ser, api->ctrl, 0) : zw_stop_include(api->ser, api->ctrl);
     } else if (!strcmp(p, "/exclude") && query_arg(q, "start", a, sizeof a)) {
         rc = atoi(a) ? zw_start_exclude(api->ser, api->ctrl, 0) : zw_stop_exclude(api->ser, api->ctrl);
-    } else if (!strcmp(p, "/ma_config") && query_arg(q, "param", a, sizeof a) && query_arg(q, "size", b, sizeof b)) {
-        char c3[24];
-        if (!query_arg(q, "value", c3, sizeof c3)) { reply(fd, 400, "{\"err\":\"bad arguments\"}"); return; }
-        rc = zw_meter_adapter_config(api->ser, api->ctrl, api->ctrl->meter_node, atoi(a), atoi(b), atol(c3));
+    } else if (!strcmp(p, "/ma_config")) {
+        /* sensors=a,b | res=elec&divider=D&type=T | param=P&size=S&value=V |
+         * refresh=1; always answered with the state read back */
+        char err[160] = "", c3[160];
+        uint8_t m = api->ctrl->meter_node;
+        if (query_arg(q, "sensors", c3, sizeof c3)) {
+            rc = zw_ma_set_sensors(api->ser, api->ctrl, c3, err, sizeof err);
+        } else if (query_arg(q, "res", a, sizeof a) && query_arg(q, "divider", b, sizeof b)) {
+            int type = query_arg(q, "type", c3, sizeof c3) ? atoi(c3) : 0;
+            rc = zw_ma_set_divider(api->ser, api->ctrl, a, atof(b), type, err, sizeof err);
+        } else if (query_arg(q, "param", a, sizeof a) && query_arg(q, "size", b, sizeof b) &&
+                   query_arg(q, "value", c3, sizeof c3)) {
+            rc = zw_meter_adapter_config(api->ser, api->ctrl, m, atoi(a), atoi(b), atol(c3));
+            if (rc != 0) snprintf(err, sizeof err, "not sent or not delivered");
+            else if (zw_config_get(api->ser, api->ctrl, m, atoi(a), 2000) != 0) { rc = -3; snprintf(err, sizeof err, "no read-back"); }
+            else if ((long)api->ctrl->nodes[m].cfg[atoi(a)].value != atol(c3)) { rc = -3; snprintf(err, sizeof err, "reads back different"); }
+        } else if (query_arg(q, "refresh", a, sizeof a)) {
+            if (m && api->ctrl->nodes[m].present) {
+                api->ctrl->nodes[m].mfr_id = -1;
+                rc = zw_ma_identify(api->ser, api->ctrl, m) ? 0 : -1;
+            }
+            if (rc) snprintf(err, sizeof err, "model not known");
+        } else {
+            reply(fd, 400, "{\"err\":\"bad arguments\"}");
+            return;
+        }
+        if (api->ctrl->store_dirty && api->store_path) {
+            api->ctrl->store_dirty = 0;
+            zw_store_save(api->store_path, api->ctrl);
+        }
+        answer_ma_config(api, out, sizeof out, rc == 0, err);
+        reply(fd, 200, out);
+        return;
     } else if (!strcmp(p, "/remove_failed") && query_arg(q, "node", a, sizeof a)) {
         int node = atoi(a);
         if (node < 1 || node > ZW_MAX_NODES) { reply(fd, 400, "{\"err\":\"bad arguments\"}"); return; }

@@ -191,6 +191,18 @@ int main(int argc, char **argv) {
         ctrl.imported = 1;
         ctrl.store_dirty = 1;
     }
+    /* hdrv_p1's gas divider, which it applied on the Toon to analog gas:
+     * taken over while none is set here (zwave_ma.c) */
+    if (driver && !(ctrl.gas_divider > 0)) {
+        double gd = 0;
+        int gt = 0;
+        if (zw_import_gas_divider(NULL, &gd, &gt)) {
+            ctrl.gas_divider = gd;
+            ctrl.gas_divider_type = gt;
+            ctrl.store_dirty = 1;
+            printf("freetoon_zwave: gas divider %.6g (type %d) taken over from hdrv_p1\n", gd, gt);
+        }
+    }
     print_nodes(&ctrl, dev);
     if (list_only) { zw_serial_close(&ser); return 0; }
 

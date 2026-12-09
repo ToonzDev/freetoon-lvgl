@@ -1,4 +1,5 @@
 #include "zwave_proto.h"
+#include "zwave_ma.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -37,6 +38,7 @@ static void node_reset(zw_node_t *n) {
     n->battery_pct = -1;
     n->power_w = -1;
     n->energy_kwh = -1;
+    n->mfr_id = n->prod_type = n->prod_id = -1;
 }
 
 int zw_refresh_node_info(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id) {
@@ -109,7 +111,7 @@ int zw_sync_node_list(zw_serial_t *ser, zw_controller_t *ctrl) {
         } else if (!in && nd->present) {
             fprintf(stderr, "[zw] node %d is no longer in the chip's list\n", nid);
             node_reset(nd);
-            if (ctrl->meter_node == nid) ctrl->meter_node = 0;
+            if (ctrl->meter_node == nid) { ctrl->meter_node = 0; ctrl->ma_sensors[0] = 0; }
             changed++;
         }
     }
@@ -217,27 +219,57 @@ int zw_send_cmd(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, uint8_
 }
 
 int zw_meter_adapter_setup(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id) {
-    /* Configuration Set: parameter 5, size 1, value 1 (as hdrv_zwave) */
-    const uint8_t cfg[5] = { 0x70, 0x04, 0x05, 0x01, 0x01 };
-    int rc = zw_send_cmd(ser, ctrl, node_id, 0, 1, cfg, sizeof cfg);
-    /* Current Data Get, dataset as hdrv_zwave asks it per endpoint */
-    static const struct { uint8_t ep, ds; } GET[] = { { 4, 0x11 }, { 6, 0x11 }, { 1, 0x03 } };
+    /* its model and settings first (Gets only): a laser on the digital
+     * port must stay, and a v2 gets no parameter 5 */
+    int model = zw_ma_identify(ser, ctrl, node_id);
+    zw_node_t *nd = &ctrl->nodes[node_id];
+    int rc = 0;
+    if (model != ZW_MA_V2) {
+        /* Configuration Set: parameter 5, size 1, value 1 (as hdrv_zwave on
+         * .18); 2 when it reads back as laser */
+        uint8_t port = (nd->cfg[5].valid && nd->cfg[5].value == 2) ? 2 : 1;
+        const uint8_t cfg[5] = { 0x70, 0x04, 0x05, 0x01, port };
+        rc = zw_send_cmd(ser, ctrl, node_id, 0, 1, cfg, sizeof cfg);
+        if (rc == 0 && nd->cfg[5].valid) nd->cfg[5].value = port;
+    }
+    /* Current Data Get, dataset as hdrv_zwave asks it per endpoint: the
+     * smart meter's import endpoints (v2: 3 / 5; v3, v4: 4 / 6) and gas */
+    const uint8_t e1 = model == ZW_MA_V2 ? 3 : 4, e2 = model == ZW_MA_V2 ? 5 : 6;
+    const struct { uint8_t ep, ds; } GET[] = { { e1, 0x11 }, { e2, 0x11 }, { 1, 0x03 } };
     for (size_t i = 0; i < sizeof GET / sizeof GET[0]; i++) {
         const uint8_t get[5] = { CC_METER_TBL_MONITOR, 0x0C, GET[i].ds, 0x00, 0x00 };
         if (zw_send_cmd(ser, ctrl, node_id, GET[i].ep, 1, get, sizeof get) != 0) rc = -1;
     }
-    fprintf(stderr, "[zw] meter adapter node %u: configured, data asked (%s)\n", node_id, rc ? "not all delivered" : "ok");
+    fprintf(stderr, "[zw] meter adapter node %u (%s): configured, data asked (%s)\n", node_id,
+            model ? zw_ma_model_name(model) : "model unknown", rc ? "not all delivered" : "ok");
     return rc;
+}
+
+int zw_config_get(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, int param, int timeout_ms) {
+    if (node_id < 1 || node_id > ZW_MAX_NODES || param < 0 || param >= ZW_NPARAM) return -1;
+    zw_node_t *nd = &ctrl->nodes[node_id];
+    zw_param_t keep = nd->cfg[param];
+    nd->cfg[param].valid = 0;
+    const uint8_t get[3] = { CC_CONFIGURATION, 0x05, (uint8_t)param };
+    if (zw_send_cmd(ser, ctrl, node_id, 0, 1, get, sizeof get) == 0) {
+        long until = zw_now_ms() + timeout_ms;
+        while (!nd->cfg[param].valid && zw_now_ms() < until)
+            if (zw_serial_poll(ser, 50) < 0) break;
+    }
+    if (nd->cfg[param].valid) return 0;
+    nd->cfg[param] = keep;            /* no answer: what was known stays */
+    return -1;
 }
 
 int zw_meter_adapter_config(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id,
                             int param, int size, long value) {
     if (node_id != ctrl->meter_node || !ctrl->nodes[node_id].present) return -1;
-    if (param < 0 || param > 3 || (size != 1 && size != 2)) return -1;
-    if (value < 0 || value > (size == 1 ? 0xFF : 0xFFFF)) return -1;
-    uint8_t cfg[6] = { 0x70, 0x04, (uint8_t)param, (uint8_t)size, 0, 0 };
-    if (size == 1) cfg[4] = (uint8_t)value;
-    else { cfg[4] = (uint8_t)(value >> 8); cfg[5] = (uint8_t)value; }
+    int model = zw_ma_model(&ctrl->nodes[node_id]);
+    int lo = (model == ZW_MA_V3 || model == ZW_MA_V4) ? 1 : 0, hi = model == ZW_MA_V2 ? 3 : 6;
+    if (param < lo || param > hi || (size != 1 && size != 2 && size != 4)) return -1;
+    if (value < 0 || value > (size == 1 ? 0xFFL : size == 2 ? 0xFFFFL : 0x7FFFFFFFL)) return -1;
+    uint8_t cfg[8] = { 0x70, 0x04, (uint8_t)param, (uint8_t)size, 0, 0, 0, 0 };
+    for (int i = 0; i < size; i++) cfg[4 + i] = (uint8_t)((unsigned long)value >> (8 * (size - 1 - i)));
     int rc = zw_send_cmd(ser, ctrl, node_id, 0, 1, cfg, (size_t)(4 + size));
     fprintf(stderr, "[zw] meter adapter node %u: parameter %d = %ld (%s)\n", node_id, param, value,
             rc ? "not delivered" : "ok");
@@ -357,7 +389,9 @@ const char *zw_reading_unit(const zw_reading_t *rd) {
     static const char *const EL[] = { "kWh", "kVAh", "W", "pulses", "V", "A", "PF", "?" };
     static const char *const GW[] = { "m3", "ft3", "US gal", "pulses", "?", "?", "?", "?" };
     if (rd->scale == 8) return "m3/h";   /* gas / water flow (Meter Table Monitor) */
-    if (rd->meter_type == METER_ELECTRIC) return EL[rd->scale & 7];
+    /* heat: the adapter's heat input sends an energy counter + power (unit not
+     * seen on a real heat meter yet) */
+    if (rd->meter_type == METER_ELECTRIC || rd->meter_type == METER_HEAT) return EL[rd->scale & 7];
     if (rd->meter_type == METER_GAS || rd->meter_type == METER_WATER) return GW[rd->scale & 7];
     return "?";
 }
@@ -426,7 +460,7 @@ static void store_reading(zw_controller_t *ctrl, zw_node_t *nd, const zw_reading
     }
     if (slot < 0) slot = nd->nrd < ZW_MAX_READINGS ? nd->nrd++ : oldest;
     nd->rd[slot] = *rd;
-    if (rd->meter_type == METER_ELECTRIC && rd->rate != 2) {     /* import */
+    if (rd->meter_type == METER_ELECTRIC && rd->rate != 2 && rd->role != ZW_ROLE_SOLAR) {   /* import */
         if (rd->scale == 0) nd->energy_kwh = rd->value;
         else if (rd->scale == 2) nd->power_w = rd->value;
     }
@@ -476,7 +510,24 @@ static void handle_command(zw_controller_t *ctrl, zw_node_t *nd, uint8_t ep,
         }
         zw_reading_t rds[8];
         int n = zw_parse_mtm_current(cmd + 2, cmd_len - 2, ep, rds, 8);
-        for (int i = 0; i < n; i++) store_reading(ctrl, nd, &rds[i]);
+        for (int i = 0; i < n; i++) {
+            zw_ma_classify(ctrl, nd, &rds[i]);     /* by the model's layout, when known */
+            store_reading(ctrl, nd, &rds[i]);
+        }
+    } else if (cc == CC_CONFIGURATION && op == 0x06 && cmd_len >= 5) {
+        /* Configuration Report: [param] [size] [value, big-endian] */
+        uint8_t param = cmd[2], size = cmd[3] & 0x07;
+        if (param < ZW_NPARAM && (size == 1 || size == 2 || size == 4) && cmd_len >= (size_t)(4 + size)) {
+            uint32_t v = 0;
+            for (uint8_t i = 0; i < size; i++) v = v << 8 | cmd[4 + i];
+            nd->cfg[param].value = v;
+            nd->cfg[param].size = size;
+            nd->cfg[param].valid = 1;
+        }
+    } else if (cc == CC_MANUFACTURER_SPEC && op == 0x05 && cmd_len >= 8) {
+        nd->mfr_id    = cmd[2] << 8 | cmd[3];
+        nd->prod_type = cmd[4] << 8 | cmd[5];
+        nd->prod_id   = cmd[6] << 8 | cmd[7];
     } else if (cc == CC_METER && op == 0x02) {
         zw_reading_t rd;
         if (zw_parse_meter_report(cmd + 2, cmd_len - 2, &rd) == 0) {

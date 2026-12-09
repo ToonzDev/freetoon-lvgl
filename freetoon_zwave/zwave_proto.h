@@ -19,6 +19,7 @@
 #define CC_CRC16_ENCAP       0x56
 #define CC_MULTI_CHANNEL     0x60
 #define CC_METER_TBL_MONITOR 0x3D
+#define CC_CONFIGURATION     0x70
 #define CC_MANUFACTURER_SPEC 0x72
 #define CC_BATTERY           0x80
 #define CC_WAKE_UP           0x84
@@ -28,6 +29,15 @@
 #define METER_ELECTRIC 1
 #define METER_GAS      2
 #define METER_WATER    3
+#define METER_HEAT     4   /* Meter CC "heating"; the meter adapter's heat input (zwave_ma.c) */
+
+/* configuration parameters kept per node (the meter adapter's 0..6) */
+#define ZW_NPARAM      8
+typedef struct {
+    uint8_t  valid;      /* a Configuration Report came in */
+    uint8_t  size;       /* 1, 2 or 4 bytes, as the device reported it */
+    uint32_t value;
+} zw_param_t;
 
 /* One meter value as reported: per endpoint (0 = the node itself), meter
  * type, rate type (1 = import / consumed, 2 = export / produced) and scale
@@ -35,6 +45,11 @@
  *  gas / water: 0 m3, 1 ft3, 2 US gallons (water), 3 pulses). */
 typedef struct {
     uint8_t ep, meter_type, rate, scale;
+    /* the meter adapter only (zw_ma_classify): what the value is, from the
+     * model's endpoint layout, the inputs' modes and the report's rate
+     * (ZW_ROLE_*, 0 = not known), and the smart-meter tariff (1 normal =
+     * OBIS x.8.2, 2 low = x.8.1, 0 none) */
+    uint8_t role, tariff;
     double  value;
     long    at;          /* time() of the report */
 } zw_reading_t;
@@ -56,6 +71,10 @@ typedef struct {
     double   energy_kwh;   /* electric kWh, import, any endpoint (-1 unknown) */
     int      battery_pct;  /* -1 unknown */
     int      mtm;          /* sent Meter Table Monitor reports: an Eneco meter adapter */
+    /* Manufacturer Specific Report (-1 = not known): the meter adapter's
+     * model (v2 / v3 / v4) follows from these (zwave_ma.h) */
+    int      mfr_id, prod_type, prod_id;
+    zw_param_t cfg[ZW_NPARAM]; /* Configuration Reports, parameters 0..7 */
     zw_reading_t rd[ZW_MAX_READINGS];
     int      nrd;
 } zw_node_t;
@@ -113,6 +132,14 @@ typedef struct {
      * (kept in the store) */
     int       imported;
 
+    /* the meter adapter's settings that live on the Toon (zwave_ma.c):
+     * the gas divider hdrv_p1 applies itself (pulses per m3, 0 = not set;
+     * its unit id as in config_hdrv_p1.xml) and the sensors last chosen
+     * ("p1Elec,analogGas"; "" = never set here). Kept in the store. */
+    double    gas_divider;
+    int       gas_divider_type;
+    char      ma_sensors[128];
+
     /* remove a failed node: the callback being waited for */
     uint8_t   rf_cb;
     int       rf_status;               /* -1 pending, else the callback status */
@@ -165,19 +192,24 @@ extern const size_t  ZW_NIF_TOON2_LEN;
  * (the meter adapter takes everything that way). 0 = delivered. */
 int zw_send_cmd(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, uint8_t ep, int crc,
                 const uint8_t *cmd, size_t cmd_len);
-/* The meter adapter as hdrv_zwave sets it up: configuration parameter 5 =
- * 1, then a Current Data Get on its meter endpoints (1 gas, 4 normal, 6
- * low tariff) so values arrive at once. WRITES (a configuration
- * parameter): driver mode only. */
+/* The meter adapter as hdrv_zwave sets it up, after reading its model and
+ * configuration (zw_ma_identify): on a v3 / v4 (or an unknown model)
+ * configuration parameter 5 = 1 (the digital port reads P1; 2 = laser is
+ * kept), none on a v2 (hdrv_zwave sends none there, capture .24); then a
+ * Current Data Get on its smart-meter and gas endpoints so values arrive
+ * at once. WRITES (a configuration parameter): driver mode only. */
 int zw_meter_adapter_setup(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id);
-/* One configuration parameter of the meter adapter, as hdrv_p1 sets them
- * (captured on .24, 2026-12-09; CRC-16 encapsulated Configuration Set):
- *   P0 (1 byte)  1 = analog gas meter on        P1 (2 bytes) gas pulses, 400 sent
- *   P2 (1 byte)  1 = analog electricity on      P3 (2 bytes) 4 x imp/kWh (4000 = 1000 imp/kWh)
- * Only parameters 0..3, sizes 1 / 2, and only to the meter adapter. WRITES.
- * 0 = delivered. Not used by FreeToon's screens yet (README). */
+/* One configuration parameter of the meter adapter (CRC-16 encapsulated
+ * Configuration Set, as hdrv_p1 sends them, capture .24 2026-12-09):
+ * parameters 0..3 on a v2, 1..6 on a v3 / v4 (0..6 while the model is not
+ * known), sizes 1 / 2 / 4, only to the meter adapter. The meanings are in
+ * zwave_ma.h. WRITES. 0 = delivered. For device tests; FreeToon's screens
+ * use zw_ma_set_sensors / zw_ma_set_divider. */
 int zw_meter_adapter_config(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id,
                             int param, int size, long value);
+/* Configuration Get of one parameter; waits up to timeout_ms for the
+ * report (stored in node->cfg[param]). 0 = report in. */
+int zw_config_get(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, int param, int timeout_ms);
 
 /* End an include / exclude a previous run may have left on the chip (a
  * driver killed with SIGKILL, or Z-Wave JS through toon-zwaved): the final

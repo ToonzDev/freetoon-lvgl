@@ -63,4 +63,11 @@ int zw_import_is_meter_type(const char *type);
  * uuid) or, with home_id, FreeToon's own "zw-<homeid>-012". 0 = none. */
 int zw_import_node_from_key(const char *key, const uint8_t *home_id);
 
+/* hdrv_p1's gas divider (config_hdrv_p1.xml in dir, NULL = the default
+ * folder): the usageInfo device named "gas.<adapter>", its <divider>
+ * (pulses per m3) and <divider_type> (stock unit id, 10 rev/m3, 11 L/puls).
+ * hdrv_p1 applies it on the Toon to analog gas; the driver does the same
+ * (zwave_ma.c). 1 = found. */
+int zw_import_gas_divider(const char *dir, double *divider, int *type);
+
 #endif

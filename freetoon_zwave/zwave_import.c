@@ -222,6 +222,28 @@ int zw_import_read(const char *dir, const char *names, const uint8_t *home_id, z
     return out->n;
 }
 
+int zw_import_gas_divider(const char *dir, double *divider, int *type) {
+    char path[300];
+    snprintf(path, sizeof path, "%s/config_hdrv_p1.xml", dir ? dir : ZW_IMPORT_DIR);
+    char *x = read_file(path);
+    if (!x) return 0;
+    int found = 0;
+    /* <device> ... <name>gas.<uuid></name> ... <divider_type>10</divider_type><divider>108.00</divider> ... </device> */
+    for (const char *a = x; !found && (a = strstr(a, "<device>")) != NULL; a += 8) {
+        const char *b = strstr(a, "</device>");
+        if (!b) break;
+        char name[96], v[32];
+        if (elem(a, b, "name", name, sizeof name) && !strncmp(name, "gas.", 4) &&
+            elem(a, b, "divider", v, sizeof v) && atof(v) > 0) {
+            *divider = atof(v);
+            *type = elem(a, b, "divider_type", v, sizeof v) ? atoi(v) : 0;
+            found = 1;
+        }
+    }
+    free(x);
+    return found;
+}
+
 static int is_default_name(const zw_node_t *nd) {
     char def[32];
     snprintf(def, sizeof def, "Z-Wave Node %u", nd->node_id);
