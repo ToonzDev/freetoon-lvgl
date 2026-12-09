@@ -52,6 +52,7 @@ static long g_abs_y_min = 0,    g_abs_y_max = 4095;
  * so the touch_swap/invert settings only apply to the linear fallback.
  * Touch /mnt/data/touch_linear to force the old linear mapping. */
 #define POINTERCAL "/etc/pointercal"
+#define RETOON_TOUCHCONF "/mnt/data/toon-os/config/touch.conf"
 static int       g_cal_ok = 0;
 static long long g_cal[7];
 
@@ -65,15 +66,38 @@ static void load_pointercal(void) {
         fprintf(stderr, "[toon1_touch] /mnt/data/touch_linear present: linear mapping\n");
         return;
     }
-    FILE * f = fopen(POINTERCAL, "r");
-    if (!f) return;
     long long c[7];
-    int got = fscanf(f, "%lld %lld %lld %lld %lld %lld %lld",
-                     &c[0], &c[1], &c[2], &c[3], &c[4], &c[5], &c[6]);
-    fclose(f);
-    if (got != 7 || c[6] == 0) {
-        fprintf(stderr, "[toon1_touch] " POINTERCAL " unreadable, using linear mapping\n");
-        return;
+    const char * src = POINTERCAL;
+    FILE * f = fopen(POINTERCAL, "r");
+    if (f) {
+        int got = fscanf(f, "%lld %lld %lld %lld %lld %lld %lld",
+                         &c[0], &c[1], &c[2], &c[3], &c[4], &c[5], &c[6]);
+        fclose(f);
+        if (got != 7 || c[6] == 0) {
+            fprintf(stderr, "[toon1_touch] " POINTERCAL " unreadable, using linear mapping\n");
+            return;
+        }
+    } else {
+        /* ReToon has no /etc/pointercal; its own UI calibrates with
+         * toon-os/config/touch.conf: the raw value at the left, right, top
+         * and bottom edge ("80 3826 3993 164" on .24: Y runs bottom-up on
+         * ReToon's kernel, so the plain 0..4095 mapping turned taps on the
+         * top row into taps at the bottom). Turned into the same linear
+         * form as pointercal, without cross terms. */
+        src = RETOON_TOUCHCONF;
+        f = fopen(RETOON_TOUCHCONF, "r");
+        if (!f) return;
+        long long xl, xr, yt, yb;
+        int got = fscanf(f, "%lld %lld %lld %lld", &xl, &xr, &yt, &yb);
+        fclose(f);
+        if (got != 4 || xr == xl || yb == yt) {
+            fprintf(stderr, "[toon1_touch] " RETOON_TOUCHCONF " unreadable, using linear mapping\n");
+            return;
+        }
+        const long long K = 65536;
+        c[0] = (long long)DISP_HOR * K / (xr - xl); c[1] = 0; c[2] = -xl * c[0];
+        c[3] = 0; c[4] = (long long)DISP_VER * K / (yb - yt); c[5] = -yt * c[4];
+        c[6] = K;
     }
     memcpy(g_cal, c, sizeof g_cal);
     /* Sanity: the raw corners must land around the screen corners (a panel
@@ -90,8 +114,8 @@ static void load_pointercal(void) {
     int sane = xmin < DISP_HOR / 6 && xmax > DISP_HOR * 5 / 6 &&
                ymin < DISP_VER / 6 && ymax > DISP_VER * 5 / 6 &&
                xmax - xmin < DISP_HOR * 3 / 2 && ymax - ymin < DISP_VER * 3 / 2;
-    fprintf(stderr, "[toon1_touch] " POINTERCAL " maps raw corners to x %lld..%lld, y %lld..%lld: %s\n",
-            xmin, xmax, ymin, ymax, sane ? "using factory calibration" : "implausible, using linear mapping");
+    fprintf(stderr, "[toon1_touch] %s maps raw corners to x %lld..%lld, y %lld..%lld: %s\n",
+            src, xmin, xmax, ymin, ymax, sane ? "using that calibration" : "implausible, using linear mapping");
     g_cal_ok = sane;
 }
 
