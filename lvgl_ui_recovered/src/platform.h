@@ -65,4 +65,11 @@ int platform_start_retoon(void);
  * 1 = read; state e.g. "busy", "ready", "error", "restarting". */
 int platform_retoon_status(char * state, size_t sn, int * step, int * steps, char * text, size_t tn);
 
+/* Before the switch to ReToon (UI-modus "Naar ReToon"): NULL when the
+ * history can go along (it is in FreeToon's own store), else a short Dutch
+ * text saying why not, shown to the user. Implemented by the history
+ * stream (hist_*); until that is merged hist_ready_stub.c gives a weak
+ * default that always says yes. */
+const char * hist_ready_for_retoon(void);
+
 #endif

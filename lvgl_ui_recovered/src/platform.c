@@ -70,6 +70,10 @@ int platform_start_retoon(void) {
         fprintf(stderr, "[platform] ReToon not started: %s\n", why);
         return -2;
     }
+#ifdef SIM
+    fprintf(stderr, "[platform] sim: would hand the ReToon request to tsc now\n");
+    return 0;
+#endif
     unlink(RETOON_STATUS);                 /* no status from an earlier run */
 #ifdef TOON1
     const char * board = "toon1";
