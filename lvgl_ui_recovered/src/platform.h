@@ -49,7 +49,10 @@ void platform_retoon_startup(void);
  * ReToon (the first time it downloads the newest image), reports in
  * /tmp/retoon.status and restarts the Toon into ReToon.
  * platform_retoon_app_available(): the ReToon app and the tsc helper exist.
- * platform_start_retoon(): 0 = request handed to tsc. */
+ * platform_start_retoon(): 0 = request handed to tsc; -2 = not yet: the
+ * statistics are not all in FreeToon's own store (ReToon has no hcb_rrd);
+ * hist_ready_for_retoon() (hist.h) gives the Dutch text to show and starts
+ * the import when needed. -1 = no app / tsc refused. */
 #define PLATFORM_RETOON_APP "/qmf/qml/apps/retoon/retoon.sh"
 int platform_retoon_app_available(void);
 int platform_start_retoon(void);

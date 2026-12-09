@@ -1,6 +1,8 @@
 /* Stock Toon software vs. ReToon OS - see platform.h. */
 #include "platform.h"
 #include "minijson.h"
+#include "hist.h"
+#include "hist_shadow.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +36,7 @@ const char * platform_touch_device(char * buf, size_t n, const char * dflt) {
 }
 
 void platform_exit_to_retoon(void) {
+    hist_shadow_stop();                     /* own history store: everything to flash (#121) */
     FILE * f = fopen(PLATFORM_TO_RETOON_MARKER, "w");
     if (f) fclose(f);
     fprintf(stderr, "[platform] back to ReToon's own UI - exiting\n");
@@ -60,6 +63,13 @@ static int write_small(const char * path, const char * text) {
 
 int platform_start_retoon(void) {
     if (!platform_retoon_app_available()) return -1;
+    /* the statistics must be in FreeToon's own store first: ReToon has no
+     * hcb_rrd (backlog #121; the screen shows hist_ready_for_retoon's text) */
+    const char * why = hist_ready_for_retoon();
+    if (why) {
+        fprintf(stderr, "[platform] ReToon not started: %s\n", why);
+        return -2;
+    }
     unlink(RETOON_STATUS);                 /* no status from an earlier run */
 #ifdef TOON1
     const char * board = "toon1";

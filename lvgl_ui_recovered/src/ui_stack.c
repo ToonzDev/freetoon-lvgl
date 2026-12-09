@@ -14,6 +14,7 @@
 #include "backlight.h"
 #include "boxtalk.h"
 #include "calendar.h"
+#include "hist_shadow.h"       /* hist_shadow_stop before a restart */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -63,12 +64,14 @@ void ui_request_reboot(void) {
 }
 #else
 void ui_request_restart(void) {
+    hist_shadow_stop();               /* own history store: everything to flash (#121) */
     FILE * f = fopen(UI_RESTART_MARKER, "w");
     if (f) fclose(f);
     fflush(NULL);
     _exit(0);
 }
 void ui_request_reboot(void) {
+    hist_shadow_stop();               /* own history store: everything to flash (#121) */
     fprintf(stderr, "[system] device reboot requested — syncing and rebooting\n");
     fflush(NULL);
     sync();
