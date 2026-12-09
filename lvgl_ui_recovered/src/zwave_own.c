@@ -122,10 +122,22 @@ int zwave_own_switch(const char * uuid, int node_id, int on) {
     return ok_answer(path);
 }
 
-/* the driver's uuids end in the node number: "zw-<homeid>-005" */
+/* A node's number from its uuid, through the driver's node list. The uuid
+ * is the driver's own "zw-<homeid>-NNN", or, for a device taken over from
+ * hdrv_zwave (freetoon_zwave --import), hdrv_zwave's random device uuid,
+ * which FreeToon's names file and the plug loggers know it by; so the
+ * number cannot be read from the uuid itself. 0 = not found. */
+static int node_of(const char * uuid) {
+    if (!uuid || !uuid[0]) return 0;
+    static zwave_node_t st[ZWAVE_NODE_MAX];
+    int n = zwave_own_read_status(st, ZWAVE_NODE_MAX);
+    for (int i = 0; i < n; i++)
+        if (!strcmp(st[i].uuid, uuid)) return st[i].node_id;
+    return 0;
+}
+
 int zwave_own_rename(const char * uuid, const char * name) {
-    const char * dash = uuid ? strrchr(uuid, '-') : NULL;
-    int node = dash ? atoi(dash + 1) : 0;
+    int node = node_of(uuid);
     if (node <= 0 || !name) return -1;
     char path[256], enc[200];
     size_t o = 0;
@@ -158,8 +170,7 @@ static void * remove_thread(void * arg) {
 }
 
 int zwave_own_remove_device(const char * uuid) {
-    const char * dash = uuid ? strrchr(uuid, '-') : NULL;
-    int node = dash ? atoi(dash + 1) : 0;
+    int node = node_of(uuid);
     if (node <= 0) return -1;
     pthread_t t;
     if (pthread_create(&t, NULL, remove_thread, (void *)(intptr_t)node) != 0) return -1;
@@ -212,9 +223,12 @@ int zwave_own_mgmt_result(char * status, size_t sn, char * uuid, size_t un, char
                 snprintf(type, tn, "%s", st[i].type);
             }
         }
-        if (!uuid[0] && n > 0) {
-            const char * dash = strrchr(st[0].uuid, '-');
-            if (dash) snprintf(uuid, un, "%.*s-%03d", (int)(dash - st[0].uuid), st[0].uuid, node);
+        if (!uuid[0]) {
+            for (int i = 0; i < n && !uuid[0]; i++) {     /* a zw-<homeid>-NNN to copy the HomeID from */
+                const char * dash = strrchr(st[i].uuid, '-');
+                if (!strncmp(st[i].uuid, "zw-", 3) && dash && dash - st[i].uuid == 11)
+                    snprintf(uuid, un, "%.*s-%03d", (int)(dash - st[i].uuid), st[i].uuid, node);
+            }
         }
     }
     return 1;

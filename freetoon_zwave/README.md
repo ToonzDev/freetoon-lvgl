@@ -24,9 +24,12 @@ Eneco's software), as the replacement for `hdrv_zwave`. Status and plan:
   `/mnt/data/qmf/config`) and FreeToon's `toonui_zwave_names.cfg`, and the
   meter adapter (hdrv_zwave's device of type `HAE_METER...`). FreeToon's names
   win over the stock UI's, which win over hdrv_zwave's; a node that already
-  has a name of its own keeps it. The store remembers the import
-  (`imported=1`). The Eneco files' layout is read loosely, as no copy was at
-  hand: `--import-show` prints what would be taken over, without the chip.
+  has a name of its own keeps it. hdrv_zwave gives each device a random uuid
+  (node in `<internalAddress>`); happ_smartplug and FreeToon's names refer to
+  that uuid, so it is the key (stale names are ignored). A taken-over node
+  also keeps hdrv_zwave's uuid as its uuid, so FreeToon's names file and plug
+  loggers keep matching. The store remembers the import (`imported=1`).
+  `--import-show` prints what would be taken over, without the chip.
 - **Add / remove**: include / exclude with a time limit and STOP; after each,
   the node list is read again from the chip (GetInitData), so an exclude of
   another network's device (a meter adapter reset from an old Toon) cannot

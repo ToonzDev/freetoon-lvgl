@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 static const char SRC_HDRV[]  = "config_hdrv_zwave.xml";
 static const char SRC_PLUG[]  = "config_happ_smartplug.xml";
@@ -119,13 +120,33 @@ static void add(zw_import_t *out, int node, const char *name, const char *type, 
     e->source = src;
 }
 
-/* every <device> block of an Eneco config file */
+/* a key to a node: a number / dev_N / zw-<homeid>-NNN, or one of
+ * hdrv_zwave's device uuids (the map read from its config) */
+static int resolve(const zw_import_t *out, const char *key, const uint8_t *home_id) {
+    int node = zw_import_node_from_key(key, home_id);
+    for (int i = 0; !node && i < out->nmap; i++)
+        if (!strcasecmp(out->map[i].uuid, key)) node = out->map[i].node;
+    return node;
+}
+
+/* every <device> block of an Eneco config file. Real layout (.16,
+ * 2026-12-09):
+ *   config_hdrv_zwave.xml      <device><uuid>U</uuid><type>NAS_WR01Z</type>
+ *                              <name>NAS_WR01Z-1</name><internalAddress>8</internalAddress>
+ *                              ...<hardwareAddress>8</hardwareAddress></device>
+ *                              (U random; the node is internalAddress)
+ *   config_happ_smartplug.xml  <device><uuid>own</uuid><name>..</name>
+ *                              <internalAddress>U</internalAddress><dependency>U</dependency>
+ * so hdrv_zwave's file is read first and gives the uuid -> node map */
 static void read_xml(const char *path, const char *src, const uint8_t *home_id, zw_import_t *out) {
     static const char *const K_NODE[] = { "nodeId", "nodeID", "NodeId", "NodeID", "node", "nodeid", NULL };
     static const char *const K_NAME[] = { "name", "Name", "deviceName", "DeviceName", "devicename", NULL };
     static const char *const K_TYPE[] = { "type", "Type", "deviceType", "DeviceType", "devType", NULL };
-    static const char *const K_UUID[] = { "uuid", "UUID", "DevUUID", "devUuid", "devUUID", "ZWUuid", "zwUuid",
-                                          "internalAddress", NULL };
+    /* hdrv_zwave: the node number; the others: a reference to hdrv_zwave's
+     * device (its own <uuid> last: in happ_smartplug that is its own id) */
+    static const char *const K_HDRV[] = { "internalAddress", "hardwareAddress", "uuid", NULL };
+    static const char *const K_REF[] = { "internalAddress", "dependency", "DevUUID", "devUuid", "devUUID",
+                                         "ZWUuid", "zwUuid", "uuid", "UUID", NULL };
     char *buf = read_file(path);
     if (!buf) return;
     out->files++;
@@ -143,13 +164,22 @@ static void read_xml(const char *path, const char *src, const uint8_t *home_id, 
         int node = 0;
         if (first_elem(a, end, K_NODE, v, sizeof v)) node = zw_import_node_from_key(v, home_id);
         if (!node) {
-            for (const char *const *k = K_UUID; *k && !node; k++)
-                if (elem(a, end, *k, v, sizeof v)) node = zw_import_node_from_key(v, home_id);
+            for (const char *const *k = src == SRC_HDRV ? K_HDRV : K_REF; *k && !node; k++)
+                if (elem(a, end, *k, v, sizeof v)) node = resolve(out, v, home_id);
         }
         first_elem(a, end, K_NAME, name, sizeof name);
         first_elem(a, end, K_TYPE, type, sizeof type);
+        char uuid[48] = "";
+        elem(a, end, "uuid", uuid, sizeof uuid);
+        if (node && src == SRC_HDRV && uuid[0] && out->nmap < ZW_IMPORT_MAX) {
+            snprintf(out->map[out->nmap].uuid, sizeof out->map[0].uuid, "%s", uuid);
+            out->map[out->nmap].node = node;
+            out->nmap++;
+        }
         if (node) {
             add(out, node, name, type, src);
+            if (src == SRC_HDRV && uuid[0])     /* FreeToon keys names and plugs by it */
+                snprintf(out->e[out->n - 1].uuid, sizeof out->e[0].uuid, "%s", uuid);
             if (src == SRC_HDRV && zw_import_is_meter_type(type) && !out->meter_node) out->meter_node = node;
         }
         p = end == nested ? nested : b + 9;
@@ -157,8 +187,10 @@ static void read_xml(const char *path, const char *src, const uint8_t *home_id, 
     free(buf);
 }
 
-/* FreeToon's names: key=value, the key a uuid, "dev_N" or "N" */
+/* FreeToon's names */
 static void read_names(const char *path, const uint8_t *home_id, zw_import_t *out) {
+    /* key=value, the key hdrv_zwave's device uuid (as FreeToon saved it
+     * with hdrv_zwave), "dev_N", "N" or the own driver's zw-<homeid>-NNN */
     FILE *f = fopen(path, "r");
     if (!f) return;
     out->files++;
@@ -171,7 +203,7 @@ static void read_names(const char *path, const uint8_t *home_id, zw_import_t *ou
         size_t vl = strlen(val);
         while (vl && (val[vl - 1] == '\n' || val[vl - 1] == '\r')) val[--vl] = 0;
         if (!val[0]) continue;
-        int node = zw_import_node_from_key(line, home_id);
+        int node = resolve(out, line, home_id);     /* stale uuids: no node, ignored */
         if (node) add(out, node, val, "", SRC_NAMES);
     }
     fclose(f);
@@ -200,7 +232,21 @@ int zw_import_apply(const zw_import_t *imp, zw_controller_t *ctrl) {
     int changed = 0;
     for (int node = 1; node <= ZW_MAX_NODES; node++) {
         zw_node_t *nd = &ctrl->nodes[node];
-        if (!nd->present || !is_default_name(nd)) continue;
+        if (!nd->present) continue;
+        /* hdrv_zwave's device uuid becomes the node's uuid: FreeToon's
+         * names file, the plug loggers in config_hcb_rrd.xml and the web
+         * app know the device by it, so they keep matching */
+        if (!strncmp(nd->uuid, "zw-", 3) || !nd->uuid[0]) {
+            for (int i = 0; i < imp->n; i++) {
+                if (imp->e[i].node == node && imp->e[i].uuid[0]) {
+                    snprintf(nd->uuid, sizeof nd->uuid, "%.39s", imp->e[i].uuid);
+                    fprintf(stderr, "[zw] import: node %d keeps hdrv_zwave's uuid %s\n", node, nd->uuid);
+                    changed++;
+                    break;
+                }
+            }
+        }
+        if (!is_default_name(nd)) continue;
         const zw_import_entry_t *best = NULL;
         for (int i = 0; i < imp->n; i++) {
             const zw_import_entry_t *e = &imp->e[i];

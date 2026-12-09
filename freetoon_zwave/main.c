@@ -134,8 +134,9 @@ int main(int argc, char **argv) {
             printf("freetoon_zwave: import from %s: %d file(s) read, %d entr%s\n",
                    dir ? dir : ZW_IMPORT_DIR, imp.files, imp.n, imp.n == 1 ? "y" : "ies");
             for (int k = 0; k < imp.n; k++)
-                printf("  node %3d  %-26s  \"%s\"%s%s\n", imp.e[k].node, imp.e[k].source, imp.e[k].name,
-                       imp.e[k].type[0] ? "  type " : "", imp.e[k].type);
+                printf("  node %3d  %-26s  \"%s\"%s%s%s%s\n", imp.e[k].node, imp.e[k].source, imp.e[k].name,
+                       imp.e[k].type[0] ? "  type " : "", imp.e[k].type,
+                       imp.e[k].uuid[0] ? "  uuid " : "", imp.e[k].uuid);
             if (imp.meter_node) printf("  meter adapter: node %d\n", imp.meter_node);
             else printf("  meter adapter: none named\n");
             return 0;

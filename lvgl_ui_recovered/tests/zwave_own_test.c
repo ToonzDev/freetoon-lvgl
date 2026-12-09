@@ -31,7 +31,7 @@ static const char * NODES =
     "\"specific\":1,\"listening\":1,\"state\":-1,\"power_w\":399.0,\"has_meter\":1,\"meter_adapter\":1},"
     "{\"node\":5,\"uuid\":\"zw-d48b470e-005\",\"name\":\"Qubino\",\"generic\":49,"
     "\"specific\":1,\"listening\":1,\"state\":-1,\"power_w\":null,\"has_meter\":0,\"meter_adapter\":0},"
-    "{\"node\":10,\"uuid\":\"zw-d48b470e-010\",\"name\":\"Wasmachine\",\"generic\":16,"
+    "{\"node\":10,\"uuid\":\"5150f4f8-d2bf-470f-b995-b5775f67fe65\",\"name\":\"Wasmachine\",\"generic\":16,"
     "\"specific\":1,\"listening\":1,\"state\":1,\"power_w\":0.0,\"has_meter\":1,\"meter_adapter\":0}]}";
 static const char * METERS =
     "{\"readings\":[{\"node\":4,\"ep\":4,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":7587.046,\"age_s\":3},"
@@ -41,10 +41,12 @@ static const char * METERS =
     "{\"node\":10,\"ep\":0,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":68.260,\"age_s\":30}]}";
 static const char * MGMT = "{\"mode\":\"none\",\"result\":\"ok\",\"node\":4}";
 
+static char g_last_url[256];
 int http_fetch_to(const char * url, char * out, size_t n, int timeout_s) {
     (void)timeout_s;
+    if (!strstr(url, "/nodes")) snprintf(g_last_url, sizeof g_last_url, "%s", url);
     const char * body = strstr(url, "/nodes") ? NODES : strstr(url, "/meters") ? METERS :
-                        strstr(url, "/mgmt") ? MGMT : strstr(url, "/include") ? "{\"ok\":1}" : NULL;
+                        strstr(url, "/mgmt") ? MGMT : (strstr(url, "/include") || strstr(url, "/rename")) ? "{\"ok\":1}" : NULL;
     if (!body) return -1;
     snprintf(out, n, "%s", body);
     return 0;
@@ -97,6 +99,14 @@ int main(void) {
     char s[24], u[48], t[48];
     CHECK(zwave_own_mgmt_result(s, sizeof s, u, sizeof u, t, sizeof t) == 1);
     CHECK(!strcmp(s, "added") && !strcmp(u, "zw-d48b470e-004") && !strcmp(t, "HAE_METER_v2"));
+
+    /* a plug taken over from hdrv_zwave keeps hdrv_zwave's uuid: the node
+     * comes from the list, not from the uuid's last part */
+    CHECK(!strcmp(st[2].uuid, "5150f4f8-d2bf-470f-b995-b5775f67fe65"));
+    CHECK(zwave_own_rename("5150f4f8-d2bf-470f-b995-b5775f67fe65", "Kerstboom") == 0);
+    CHECK(strstr(g_last_url, "/rename?node=10&name=Kerstboom") != NULL);
+    CHECK(zwave_own_rename("c8802e2c-832d-4739-b6be-000000000012", "x") == -1);   /* unknown: no guess */
+    CHECK(zwave_own_rename("zw-d48b470e-004", "Meter") == 0 && strstr(g_last_url, "node=4&"));
 
     printf("zwave_own_test: %s (%d failures)\n", fails ? "FAILED" : "ALL OK", fails);
     return fails != 0;

@@ -529,44 +529,61 @@ int zw_run_bench(void) {
         const char *dir = "/tmp/freetoon_zwave_bench_import";      /* host only */
         char path[256];
         mkdir(dir, 0700);
+        /* the real layout (.16, 2026-12-09): hdrv_zwave's random device uuid,
+         * the node in internalAddress; happ_smartplug and FreeToon's names
+         * refer to the device by that uuid; stale names in between */
+        const char *U3 = "5150f4f8-d2bf-470f-b995-b5775f67fe65", *U6 = "a0835b8f-9b1e-439c-9f59-c96019142247";
         snprintf(path, sizeof path, "%s/config_hdrv_zwave.xml", dir);
         FILE *fx = fopen(path, "w");
-        fprintf(fx, "<Config><device><nodeId>6</nodeId><name>Meter &amp; co</name><type>HAE_METER_v2</type>"
-                    "<device><uuid>x:dev_6_1</uuid><name>ep</name></device></device>"
-                    "<device><uuid>eneco-001-1:hdrv_zwave_dev_3</uuid><name>Plug hdrv</name>"
-                    "<type>NAS_WR01Z</type></device></Config>\n");
+        fprintf(fx, "<Config><device><package>hdrv_zwave</package><uuid>%s</uuid><type>NAS_WR01Z</type>"
+                    "<name>NAS_WR01Z-1</name><internalAddress>3</internalAddress><visibility>1</visibility>"
+                    "<profile><x>1</x></profile><ccList>5e 72 86</ccList><hardwareAddress>3</hardwareAddress>"
+                    "<manufacturerInfo>m</manufacturerInfo></device>\n"
+                    "<device><package>hdrv_zwave</package><uuid>%s</uuid><type>HAE_METER_v2</type>"
+                    "<name>HAE_METER_v2-1</name><internalAddress>6</internalAddress>"
+                    "<hardwareAddress>6</hardwareAddress></device></Config>\n", U3, U6);
         fclose(fx);
         snprintf(path, sizeof path, "%s/config_happ_smartplug.xml", dir);
         fx = fopen(path, "w");
-        fprintf(fx, "<Config><device><Name>Wasmachine</Name><DevUUID>eneco-001-1:hdrv_zwave_dev_3</DevUUID>"
-                    "</device></Config>\n");
+        fprintf(fx, "<Config><device><package>happ_smartplug</package><uuid>c1d2</uuid><type>settingsDev</type>"
+                    "<name>settings</name><internalAddress>settingsDev</internalAddress></device>\n"
+                    "<device><package>happ_smartplug</package><uuid>a708b7ce-0000-4000-8000-000000000001</uuid>"
+                    "<type>NAS_WR01Z</type><name>Wasmachine</name><internalAddress>%s</internalAddress>"
+                    "<dependency>%s</dependency></device></Config>\n", U3, U3);
         fclose(fx);
         char names[256];
         snprintf(names, sizeof names, "%s/names.cfg", dir);
         fx = fopen(names, "w");
-        fprintf(fx, "zw-deadbeef-003=Droger\nsomething=else\n");
+        fprintf(fx, "c8802e2c-832d-4739-b6be-e558dc6ed8de=Kerstboom\n44e8cc85-6fb9-43ed-ab49-3583c1569e2c=Kerstboom\n"
+                    "%s=KERSTBOOM\n8f3c89f5-bf68-4f3a-820a-acc7d7835ec9=Meteradapter\n", U3);
         fclose(fx);
         static zw_import_t imp;
-        CHECK(zw_import_read(dir, names, hid, &imp) == 4 && imp.files == 3 && imp.meter_node == 6);
+        CHECK(zw_import_read(dir, names, hid, &imp) == 4 && imp.files == 3 && imp.meter_node == 6 && imp.nmap == 2);
         snprintf(ctrl.nodes[3].name, sizeof ctrl.nodes[3].name, "Z-Wave Node 3");
         snprintf(ctrl.nodes[6].name, sizeof ctrl.nodes[6].name, "Eigen naam");
         ctrl.meter_node = 0;
-        CHECK(zw_import_apply(&imp, &ctrl) == 2);         /* node 3 named, the meter adapter */
-        CHECK(!strcmp(ctrl.nodes[3].name, "Droger"));      /* FreeToon's name wins */
+        /* two uuids taken over, node 3 named, the meter adapter */
+        CHECK(zw_import_apply(&imp, &ctrl) == 4);
+        CHECK(!strcmp(ctrl.nodes[3].name, "KERSTBOOM"));   /* FreeToon's name wins; stale ones ignored */
         CHECK(!strcmp(ctrl.nodes[6].name, "Eigen naam"));  /* a name of its own stays */
+        CHECK(!strcmp(ctrl.nodes[3].uuid, U3) && !strcmp(ctrl.nodes[6].uuid, U6));
         CHECK(ctrl.meter_node == 6);
-        /* without FreeToon's file: the stock UI's plug name wins over hdrv_zwave's */
+        /* without FreeToon's file: the stock UI's plug name (found through
+         * the hdrv uuid) wins over hdrv_zwave's; uuids already taken over */
         unlink(names);
         CHECK(zw_import_read(dir, names, hid, &imp) == 3);
         snprintf(ctrl.nodes[3].name, sizeof ctrl.nodes[3].name, "Z-Wave Node 3");
         snprintf(ctrl.nodes[6].name, sizeof ctrl.nodes[6].name, "Z-Wave Node 6");
         CHECK(zw_import_apply(&imp, &ctrl) == 2);
-        CHECK(!strcmp(ctrl.nodes[3].name, "Wasmachine") && !strcmp(ctrl.nodes[6].name, "Meter & co"));
+        CHECK(!strcmp(ctrl.nodes[3].name, "Wasmachine") && !strcmp(ctrl.nodes[6].name, "HAE_METER_v2-1"));
         snprintf(path, sizeof path, "%s/config_hdrv_zwave.xml", dir); unlink(path);
         snprintf(path, sizeof path, "%s/config_happ_smartplug.xml", dir); unlink(path);
         rmdir(dir);
         CHECK(zw_import_read(dir, names, hid, &imp) == 0 && imp.files == 0);   /* nothing there: fine */
-        printf("[bench] import of hdrv_zwave / happ_smartplug / FreeToon names OK\n");
+        /* back to the driver's own uuids for the tests below */
+        snprintf(ctrl.nodes[3].uuid, sizeof ctrl.nodes[3].uuid, "zw-deadbeef-003");
+        snprintf(ctrl.nodes[6].uuid, sizeof ctrl.nodes[6].uuid, "zw-deadbeef-006");
+        printf("[bench] import of hdrv_zwave / happ_smartplug / FreeToon names (real layout) OK\n");
     }
 
     /* FreeToon's HTTP API: read always, write only in driver mode */

@@ -10,10 +10,12 @@
  *                              (HAE_METER_v2 = the meter adapter)
  *   config_happ_smartplug.xml  the plug names given in the stock UI
  *   toonui_zwave_names.cfg     names given in FreeToon's Z-Wave screen
- * The layout of the Eneco files is read loosely (any <device> block with a
- * node number, in an element or as the "dev_N" end of a uuid), as no copy
- * of them was at hand when this was written; --import-show prints what
- * would be taken over without touching the chip or the store.
+ * hdrv_zwave's file gives each device a random uuid and the node in
+ * <internalAddress>; happ_smartplug's file and FreeToon's names file refer
+ * to devices by that uuid (layout checked on .16, 2026-12-09), so it is
+ * read first and gives the uuid -> node map. Entries whose uuid is not in
+ * the map (stale names) are ignored. --import-show prints what would be
+ * taken over without touching the chip or the store.
  */
 #include "zwave_proto.h"
 
@@ -25,6 +27,7 @@ typedef struct {
     int  node;
     char name[64];
     char type[48];
+    char uuid[48];           /* hdrv_zwave's device uuid (only from its file) */
     const char *source;      /* the file it came from (static string) */
 } zw_import_entry_t;
 
@@ -33,6 +36,10 @@ typedef struct {
     int  n;
     int  meter_node;         /* hdrv_zwave's meter adapter (type HAE_METER...), 0 = none */
     int  files;              /* how many of the three files were read */
+    /* hdrv_zwave's device uuid -> node, from its config (happ_smartplug
+     * and FreeToon's names file refer to devices by it) */
+    struct { char uuid[48]; int node; } map[ZW_IMPORT_MAX];
+    int  nmap;
 } zw_import_t;
 
 /* Read the files (dir: Eneco's config folder; names: FreeToon's names
@@ -40,7 +47,9 @@ typedef struct {
  * own "zw-<homeid>-NNN" keys (NULL = skip those). Returns the entry count. */
 int zw_import_read(const char *dir, const char *names, const uint8_t *home_id, zw_import_t *out);
 
-/* Apply to the controller: a name only for a present node that has no name
+/* Apply to the controller: a node still on the driver's own uuid
+ * (zw-<homeid>-NNN) takes hdrv_zwave's device uuid, so FreeToon's names
+ * and plug history stay matched; a name only for a present node that has no name
  * of its own yet (empty or the "Z-Wave Node N" default); FreeToon's names
  * win over the stock UI's, which win over hdrv_zwave's. The meter adapter
  * only when none is known. Returns how many nodes were changed. */
