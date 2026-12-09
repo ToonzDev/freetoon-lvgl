@@ -50,6 +50,9 @@ void platform_exit_to_retoon(void) {
 
 int platform_retoon_app_available(void) {
     if (getenv("SIM_RETOON_APP")) return !platform_is_retoon();     /* sim: pretend the app is there */
+    /* Dormant until FreeToon on ReToon is released for everyone: "Naar
+     * ReToon" only shows with the switch file (testers). */
+    if (access(PLATFORM_RETOON_ENABLE, F_OK) != 0) return 0;
     return !platform_is_retoon() && access(PLATFORM_RETOON_APP, R_OK) == 0 &&
            access("/usr/bin/tsc", X_OK) == 0;
 }

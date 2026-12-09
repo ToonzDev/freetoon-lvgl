@@ -64,6 +64,9 @@ void platform_retoon_startup(void);
  * could not be placed (missing, or not writable), -4 = the Z-Wave driver
  * /mnt/data/freetoon_zwave is missing. Both mean: update FreeToon first. */
 #define PLATFORM_RETOON_APP "/qmf/qml/apps/retoon/retoon.sh"
+/* While FreeToon on ReToon is not released for everyone, "Naar ReToon" is
+ * offered only when this file exists (testers: touch it, restart the UI). */
+#define PLATFORM_RETOON_ENABLE "/mnt/data/freetoon_retoon_enable"
 #define PLATFORM_RETOON_HELPER "/mnt/data/freetoon-retoon/freetoon-retoon.sh"
 int platform_retoon_app_available(void);
 int platform_start_retoon(void);

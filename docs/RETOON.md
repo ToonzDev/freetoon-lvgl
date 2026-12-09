@@ -10,6 +10,8 @@
 
 ## Installing FreeToon for ReToon
 
+**Dormant for now (2026-12-09):** on the original software FreeToon offers "Naar ReToon" (Instellingen > UI-modus) only when `/mnt/data/freetoon_retoon_enable` exists, so a release does not put the switch in front of every user with the ReToon app. Testers: `touch /mnt/data/freetoon_retoon_enable` and restart the UI. Everything else for ReToon only runs on ReToon itself.
+
 The route: install FreeToon on the original software, then switch to ReToon from FreeToon. ReToon keeps the original data partition as `/mnt/data`, so FreeToon's files there are used by both systems.
 
 **What `install.sh` (and the self-update) puts in `/mnt/data`, on both systems:**
