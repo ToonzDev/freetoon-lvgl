@@ -709,7 +709,10 @@ CFG
 # drops rows really pointing there), stops the integrations, and deletes the
 # folder only when no such row is left (no respawn loop on a deleted binary).
 # Without an engine that knows drop_safe, integrations are kept.
-INTEG_CLEANUP='E=/mnt/data/inittab_edit.sh; D=/mnt/data/integrations/
+# D is built in two steps: the literal path with its trailing slash in this
+# sh -c's own command line matched the pkill -f pattern below, and pkill
+# (where it exists, e.g. busybox with pkill) killed this cleanup itself.
+INTEG_CLEANUP='E=/mnt/data/inittab_edit.sh; D=/mnt/data/integrations; D="$D/"
 if [ -x "$E" ] && grep -q drop_safe "$E" 2>/dev/null; then
     for id in $(grep -v "^#" /etc/inittab 2>/dev/null | grep -F "$D" | cut -d: -f1); do
         [ -n "$id" ] && { echo "  removing integration row $id"; "$E" drop_safe "$id" "$D" || true; }
