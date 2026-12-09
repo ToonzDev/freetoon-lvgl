@@ -63,6 +63,7 @@ there is no 16 px step.
 - [x] `SIM_LANG=en|nl` and `SIM_LIGHT=0|1`; `scripts/ui_check_matrix.sh` runs all four combinations.
 - [ ] One screen registry (name, create fn, owned, data hook) used by `all`, soak, sheets, checker.
 - [ ] Soak over all screens, not 8.
+- [x] `scripts/sim_variants.py`: one screen, one env variable, several values side by side on both devices (look alternatives). Used for the 14-day rain band (`SIM_WX14_STYLE` 1..4).
 - [ ] Move `sim_sheets.py` into `scripts/`, make it deterministic (`faketime`, `SIM_ANIM=0`).
 - [x] Allow-list: `scripts/ui_check_allow.txt` (7 Dec). Findings are matched on screen + kind + text,
       not on x,y (`ui_check_matrix.sh` normalizes both sides). The file may only shrink: fix the

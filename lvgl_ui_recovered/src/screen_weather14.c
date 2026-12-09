@@ -1,9 +1,13 @@
 /*
  * 14-day forecast as a chart (Buienradar, weather_ext[]): per day the date,
- * icon, maximum (orange line) and minimum (blue line) and a rain-chance bar.
+ * icon, maximum (orange line) and minimum (blue line) and the rain per day.
  * Opened with "14 dagen" on the weather screen. A tap on a day opens its
  * hourly forecast (the first days, where Buienradar gives hours and
  * weather_state keeps them) or else a detail card with the day values.
+ *
+ * Rain band: per day a bar for the amount of rain, with "3,1" over "mm" and the
+ * chance "80%" under it. The bar scale is 4,0 mm; a wetter day raises it to that
+ * amount rounded up to a whole mm, so a dry week still shows small amounts.
  */
 #include "screens.h"
 #include "display.h"
@@ -32,6 +36,9 @@
 #define COL_RAIN        (settings.home_light_mode ? 0x0284c7 : 0x38bdf8)
 #define COL_GRID        (settings.home_light_mode ? 0xd5dee8 : 0x22303f)
 
+/* Rain band text is 12 px so "12,8 mm" fits a column on Toon 1. */
+#define RAIN_MM_MIN_SCALE 4.0f      /* mm that fills the bar when no day is wetter */
+
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * s_modal = NULL;
 static weather_ext_day_t s_days[WEATHER_EXT_DAYS];
@@ -39,6 +46,7 @@ static int s_n = 0;
 static lv_point_t s_pts_max[WEATHER_EXT_DAYS], s_pts_min[WEATHER_EXT_DAYS];
 
 static void on_close(lv_event_t * e) { (void)e; ui_pop(); }
+
 
 /* floor / ceil without libm (no new imports on the Toons) */
 static int ifloor(float v) { int i = (int)v; return (v < (float)i) ? i - 1 : i; }
@@ -53,6 +61,13 @@ static void fmt_t(char * b, size_t n, float t) {
 static void fmt_dec(char * b, size_t n, double v) {
     snprintf(b, n, "%.1f", v);
     if (settings.language != LANG_EN) { char * d = strchr(b, '.'); if (d) *d = ','; }
+}
+
+/* Rain amount like Buienradar: "0", "0,4", "3,1", "12,8" (a day under 0,05 mm is 0). */
+static void fmt_mm(char * b, size_t n, float mm) {
+    if (mm < 0.05f)       snprintf(b, n, "0");
+    else if (mm >= 99.5f) snprintf(b, n, "%.0f", (double)mm);
+    else                  fmt_dec(b, n, (double)mm);
 }
 
 static void modal_close(void) {
@@ -224,8 +239,17 @@ lv_obj_t * screen_weather14_create(void) {
      * chart (lines), min label, rain bar + %. */
     const int left = SX(12), right = DISP_HOR - SX(12);
     const int colw = (right - left) / WEATHER_EXT_DAYS;
-    const int y_day = SY(70), y_icon = SY(116), y_top = SY(178), y_bot = SY(388);
-    const int y_rain = SY(470), rain_h = SY(56);
+    const int y_day = SY(70), y_icon = SY(116), y_top = SY(178), y_bot = SY(372);
+    const int y_rain = SY(470), rain_h = SY(56);          /* same place and height as before the mm change */
+    const lv_font_t * f_rain = SF(12);
+    const int lh = lv_font_get_line_height(f_rain);
+    const int lines = 2;                                /* "3,1 mm" and the chance */
+    const int y_lab = y_rain + rain_h + SY(4);
+    const int y_end = y_lab + lines * lh + SY(4);       /* bottom of the day columns */
+
+    /* bar scale in mm: 4,0 by default; the wettest day sets it (rounded up to a whole mm) */
+    float mm_full = RAIN_MM_MIN_SCALE;
+    for (int i = 0; i < s_n; i++) if (s_days[i].rain_mm > mm_full) mm_full = (float)iceil(s_days[i].rain_mm);
 
     float tmin = 1e9f, tmax = -1e9f;
     for (int i = 0; i < s_n; i++) {
@@ -239,7 +263,7 @@ lv_obj_t * screen_weather14_create(void) {
     if (s_n > 7) {
         lv_obj_t * sep = lv_obj_create(scr_root);
         lv_obj_remove_style_all(sep);
-        lv_obj_set_size(sep, 2, y_rain + rain_h - y_day + SY(30));
+        lv_obj_set_size(sep, 2, y_end - y_day + SY(6));
         lv_obj_set_pos(sep, left + 7 * colw - 1, y_day - SY(6));
         lv_obj_set_style_bg_color(sep, lv_color_hex(COL_GRID), 0);
         lv_obj_set_style_bg_opa(sep, LV_OPA_COVER, 0);
@@ -254,7 +278,7 @@ lv_obj_t * screen_weather14_create(void) {
         /* tap area for the whole column */
         lv_obj_t * col = lv_obj_create(scr_root);
         lv_obj_remove_style_all(col);
-        lv_obj_set_size(col, colw - 2, y_rain + rain_h + SY(28) - (y_day - SY(8)));
+        lv_obj_set_size(col, colw - 2, y_end - (y_day - SY(8)));
         lv_obj_set_pos(col, left + i * colw + 1, y_day - SY(8));
         lv_obj_set_style_radius(col, 8, 0);
         lv_obj_set_style_bg_color(col, lv_color_hex(THEME_CARD_BG), 0);
@@ -305,9 +329,12 @@ lv_obj_t * screen_weather14_create(void) {
         lv_obj_update_layout(ln);
         lv_obj_set_pos(ln, cx - lv_obj_get_width(ln) / 2, ymin + SY(8));
 
-        /* rain chance: bar from the bottom of its band + % under it */
+        /* rain: bar from the bottom of its band (height = mm), then the labels */
         int rc = D->rain_chance < 0 ? 0 : D->rain_chance > 100 ? 100 : D->rain_chance;
-        int bh = rc * rain_h / 100;
+        float mm = D->rain_mm < 0 ? 0 : D->rain_mm;
+        int bh = (int)(mm / mm_full * (float)rain_h);
+        if (bh > rain_h) bh = rain_h;
+        if (bh < 0) bh = 0;
         lv_obj_t * track = lv_obj_create(scr_root);
         lv_obj_remove_style_all(track);
         lv_obj_set_size(track, colw / 3, rain_h);
@@ -316,22 +343,34 @@ lv_obj_t * screen_weather14_create(void) {
         lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(track, 3, 0);
         lv_obj_clear_flag(track, LV_OBJ_FLAG_CLICKABLE);
-        if (bh > 0) {
+        if (mm >= 0.05f) {            /* even 0,1 mm shows (at least 2 px) */
+            if (bh < 2) bh = 2;
             lv_obj_t * bar = lv_obj_create(scr_root);
             lv_obj_remove_style_all(bar);
-            lv_obj_set_size(bar, colw / 3, bh < 2 ? 2 : bh);
-            lv_obj_set_pos(bar, cx - colw / 6, y_rain + rain_h - (bh < 2 ? 2 : bh));
+            lv_obj_set_size(bar, colw / 3, bh);
+            lv_obj_set_pos(bar, cx - colw / 6, y_rain + rain_h - bh);
             lv_obj_set_style_bg_color(bar, lv_color_hex(COL_RAIN), 0);
             lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
             lv_obj_set_style_radius(bar, 3, 0);
             lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE);
         }
-        lv_obj_t * lr = lv_label_create(scr_root);
-        lv_obj_set_style_text_color(lr, lv_color_hex(rc >= 50 ? COL_RAIN : THEME_TEXT_DIM), 0);
-        lv_obj_set_style_text_font(lr, SF(14), 0);
-        lv_label_set_text_fmt(lr, "%d%%", rc);
-        lv_obj_update_layout(lr);
-        lv_obj_set_pos(lr, cx - lv_obj_get_width(lr) / 2, y_rain + rain_h + SY(4));
+        char mb[16], mmtxt[24], t2[24];
+        fmt_mm(mb, sizeof mb, mm);
+        snprintf(mmtxt, sizeof mmtxt, "%s mm", mb);       /* unit beside the number */
+        int wet = mm >= 0.05f;                         /* dry days are dimmed */
+        uint32_t c_mm = wet ? THEME_TEXT_HI : THEME_TEXT_DIM;
+        uint32_t c_pc = rc >= 50 ? COL_RAIN : THEME_TEXT_DIM;
+        snprintf(t2, sizeof t2, "%d%%", rc);
+        const char * row[2] = { mmtxt, t2 };
+        uint32_t     col_[2] = { c_mm, c_pc };
+        for (int k = 0; k < lines; k++) {
+            lv_obj_t * lr = lv_label_create(scr_root);
+            lv_obj_set_style_text_color(lr, lv_color_hex(col_[k]), 0);
+            lv_obj_set_style_text_font(lr, f_rain, 0);
+            lv_label_set_text(lr, row[k]);
+            lv_obj_update_layout(lr);
+            lv_obj_set_pos(lr, cx - lv_obj_get_width(lr) / 2, y_lab + k * lh);
+        }
     }
 
     lv_obj_t * lmax = lv_line_create(scr_root);
@@ -361,9 +400,13 @@ lv_obj_t * screen_weather14_create(void) {
     lv_obj_t * hint = lv_label_create(scr_root);
     lv_obj_set_style_text_color(hint, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(hint, SF(14), 0);
-    lv_label_set_text(hint, tr("Tik op een dag voor de details  |  bron: Buienradar",
-                               "Tap a day for details  |  source: Buienradar"));
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, SY(-6));
+    lv_label_set_text(hint, tr("Tik op een dag voor de details", "Tap a day for details"));
+    lv_obj_align(hint, LV_ALIGN_BOTTOM_LEFT, SX(12), SY(-6));
+    lv_obj_t * src = lv_label_create(scr_root);       /* attribution, bottom right */
+    lv_obj_set_style_text_color(src, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(src, SF(14), 0);
+    lv_label_set_text(src, tr("bron: www.buienradar.nl", "source: www.buienradar.nl"));
+    lv_obj_align(src, LV_ALIGN_BOTTOM_RIGHT, SX(-12), SY(-6));
 
     lv_obj_move_foreground(close_btn);
     return scr_root;
