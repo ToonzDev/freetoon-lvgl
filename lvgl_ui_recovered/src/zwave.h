@@ -45,7 +45,8 @@ int zwave_rename(const char * uuid, const char * name);
 /* Heal the network (neighbour update of every node). */
 int zwave_heal(void);
 /* Remove a node from the driver's list without excluding it (a device that
- * is gone). Not offered by the own driver. */
+ * is gone). The own driver does this in the background (it takes up to ~40 s)
+ * and only for a node the chip marks as failed; 0 = asked, check the list. */
 int zwave_remove_device(const char * uuid);
 
 /* 1 when FreeToon's own driver (freetoon_zwave) is in use, 0 for hdrv_zwave. */

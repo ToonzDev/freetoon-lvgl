@@ -9,8 +9,13 @@
  * The adapter's endpoints (Meter Table Monitor; captured on .18, matching
  * its hcb_rrd counters): 1 = gas (m3, m3/h), 4 = electricity normal tariff,
  * 6 = low tariff (kWh, W), 5 / 7 = export for those two tariffs.
+ *
+ * The same poll fills the Meetadapters screen's status (ma_own_set_info):
+ * the node the driver marks as the meter adapter (type HAE_METER_v2 in
+ * zwave.h), connected while its readings are fresh, and what it measures.
  */
 #include "meteradapter.h"
+#include "ma_admin.h"
 #include "zwave.h"
 #include "http.h"
 #include <math.h>
@@ -95,18 +100,59 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
     return any;
 }
 
+/* The Meetadapters screen's status from the driver's node list and the
+ * readings. Exposed for the host test. */
+void meteradapter_own_info(const zwave_node_t * nodes, int nn, const own_reading_t * r, int n, ma_info_t * out) {
+    memset(out, 0, sizeof *out);
+    for (int i = 0; i < nn && out->n < MA_MAX_DEV; i++) {
+        if (!strstr(nodes[i].type, "HAE_METER")) continue;
+        ma_dev_t * d = &out->dev[out->n++];
+        snprintf(d->uuid, sizeof d->uuid, "%s", nodes[i].uuid);
+        if (strncmp(nodes[i].name, "Z-Wave Node", 11) != 0)      /* the driver's default name: none */
+            snprintf(d->ident, sizeof d->ident, "%.47s", nodes[i].name);
+        int fresh = 0, elec = 0, gas = 0;
+        for (int k = 0; k < n; k++) {
+            if (r[k].node != nodes[i].node_id) continue;
+            if (r[k].age_s <= READING_MAX_AGE_S) fresh = 1;
+            if (!strcmp(r[k].type, "electric") && !strcmp(r[k].unit, "kWh") && (r[k].ep == 4 || r[k].ep == 6)) elec = 1;
+            if (!strcmp(r[k].type, "gas") && r[k].ep == 1) gas = 1;
+        }
+        d->dev_status = fresh ? 2 : 1;          /* 2 connected, 1 not (no readings) */
+        if (elec && d->n_usage < MA_MAX_USAGE) {
+            ma_usage_t * u = &d->usage[d->n_usage++];
+            snprintf(u->type, sizeof u->type, "elec");
+            u->measure = -1; u->status = fresh; u->meter_type = u->divider_type = -1; u->divider = -1;
+        }
+        if (gas && d->n_usage < MA_MAX_USAGE) {
+            ma_usage_t * u = &d->usage[d->n_usage++];
+            snprintf(u->type, sizeof u->type, "gas");
+            u->measure = -1; u->status = fresh; u->meter_type = u->divider_type = -1; u->divider = -1;
+        }
+    }
+}
+
 static void * own_thread(void * arg) {
     (void)arg;
     static char body[16384];
     static own_reading_t rd[64];
+    static zwave_node_t nodes[ZWAVE_NODE_MAX];
+    static ma_info_t info;
     int logged = 0;
     for (;;) {
+        int n = -1;
         if (http_fetch_to(OWN_METERS_URL, body, sizeof body, 3) == 0) {
-            int n = meteradapter_own_parse(body, rd, 64);
+            n = meteradapter_own_parse(body, rd, 64);
             if (n > 0 && meteradapter_own_apply(rd, n) && !logged) {
                 fprintf(stderr, "[meteradapter] values from FreeToon's own Z-Wave driver (%d readings)\n", n);
                 logged = 1;
             }
+        }
+        /* the screen's status; while the driver does not answer it stays
+         * as it was (seq 0 at first: "waiting for the driver") */
+        int nn = n >= 0 ? zwave_read_status(nodes, ZWAVE_NODE_MAX) : -1;
+        if (nn >= 0) {
+            meteradapter_own_info(nodes, nn, rd, n, &info);
+            ma_own_set_info(&info);
         }
         sleep(10);
     }

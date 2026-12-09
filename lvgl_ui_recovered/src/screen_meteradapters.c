@@ -24,6 +24,7 @@
 #include "settings.h"
 #include "theme.h"
 #include "ma_admin.h"
+#include "zwave.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,7 +44,8 @@ static int  g_info_seq = -1;
 enum {
     F_NONE, F_ADD_INTRO, F_ADD_BUSY, F_ADD_RESULT,
     F_REM_INTRO, F_REM_BUSY, F_REM_RESULT, F_FORCE_CONFIRM, F_REM_VERIFY,
-    F_CFG_LOADING, F_CFG_EDIT, F_CFG_SAVING, F_CFG_RESULT, F_CFG_PULSE, F_CFG_PSAVING
+    F_CFG_LOADING, F_CFG_EDIT, F_CFG_SAVING, F_CFG_RESULT, F_CFG_PULSE, F_CFG_PSAVING,
+    F_CFG_OWN          /* own Z-Wave driver: the meters cannot be set here (see flow_set) */
 };
 static int  g_flow = F_NONE;
 static int  g_admin_seq;
@@ -389,6 +391,7 @@ static const char * usage_name(const char * t) {
     return t;
 }
 static const char * measure_name(int m) {
+    if (m < 0) return "";        /* own driver: not known */
     return m == 1 ? tr("slimme meter", "smart meter") : m == 2 ? tr("laser", "laser") : tr("analoog", "analog");
 }
 
@@ -424,8 +427,10 @@ static char g_card_uuid[MA_MAX_DEV][48];
 static void build_list(const ma_info_t * inf) {
     lv_obj_clean(lst);
     if (inf->seq == 0) {
-        lv_label_set_text(lbl_empty, tr("Wachten op gegevens van de meetadapter-driver (hdrv_p1)...",
-                                        "Waiting for the meter adapter driver (hdrv_p1)..."));
+        lv_label_set_text(lbl_empty, zwave_own_driver()
+                          ? tr("Wachten op de Z-Wave-driver van FreeToon...", "Waiting for FreeToon's Z-Wave driver...")
+                          : tr("Wachten op gegevens van de meetadapter-driver (hdrv_p1)...",
+                               "Waiting for the meter adapter driver (hdrv_p1)..."));
         lv_obj_clear_flag(lbl_empty, LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -472,8 +477,9 @@ static void build_list(const ma_info_t * inf) {
         for (int u = 0; u < d->n_usage && o < sizeof m; u++) {
             char pt[32];
             pulse_text(&d->usage[u], pt, sizeof pt);
-            o += snprintf(m + o, sizeof m - o, "%s%s: %s%s%s", u ? "   " : "",
-                          usage_name(d->usage[u].type), measure_name(d->usage[u].measure),
+            const char * mn = measure_name(d->usage[u].measure);
+            o += snprintf(m + o, sizeof m - o, "%s%s%s%s%s%s", u ? "   " : "",
+                          usage_name(d->usage[u].type), mn[0] ? ": " : "", mn,
                           pt[0] ? ", " : "", pt);
         }
         lv_obj_t * ml = lv_label_create(c);
@@ -534,7 +540,13 @@ static void flow_set(int f) {
         break;
     case F_ADD_RESULT: {
         int ok = !strcmp(g_res.status, "added") && ma_is_meter_type(g_res.dev_type);
-        if (ok)
+        if (ok && zwave_own_driver())
+            ov_text(T_ADD, tr("De meetadapter is gekoppeld. FreeToon leest hem nu uit; de eerste meterstanden "
+                              "komen binnen een minuut.",
+                              "The meter adapter is linked. FreeToon reads it now; the first meter readings "
+                              "arrive within a minute."),
+                    tr("Gekoppeld", "Linked"), COL_GREEN);
+        else if (ok)
             ov_text(T_ADD, tr("De meetadapter is gekoppeld. Stel nu in welke meters hij uitleest.",
                               "The meter adapter is linked. Now choose which meters it reads."),
                     tr("Gekoppeld", "Linked"), COL_GREEN);
@@ -557,7 +569,10 @@ static void flow_set(int f) {
         if (ok) {
             snprintf(g_uuid, sizeof g_uuid, "%s", g_res.uuid);
             g_name[0] = 0;
-            ov_buttons(tr("Meters instellen", "Set up meters"), NULL, tr("Later", "Later"));
+            if (zwave_own_driver())            /* nothing to set here: see F_CFG_OWN */
+                ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
+            else
+                ov_buttons(tr("Meters instellen", "Set up meters"), NULL, tr("Later", "Later"));
         } else
             ov_buttons(tr("Opnieuw", "Try again"), NULL, tr("Sluiten", "Close"));
         break;
@@ -629,6 +644,26 @@ static void flow_set(int f) {
         ov_buttons(tr("Geforceerd verwijderen", "Force remove"), NULL, tr("Annuleren", "Cancel"));
         break;
     case F_CFG_LOADING:
+        if (zwave_own_driver()) {
+            /* Which meters the adapter reads (smart meter, analog, laser) and
+             * the pulse settings are hdrv_p1's work: what it sends the adapter
+             * for that was never captured, and guessed configuration
+             * parameters could stop the adapter from reading the meter. The
+             * settings live in the adapter, so they stay as they are. */
+            g_flow = F_CFG_OWN;
+            ov_text(T_CFG, tr("FreeToon leest de meetadapter hier zelf uit, zonder de Eneco-software. Welke meters "
+                              "de adapter uitleest (slimme meter, analoge meter of laser) en de pulsinstellingen "
+                              "blijven zoals ze in de adapter staan.\n\n"
+                              "Wijzigen kan hier (nog) niet. Wil je iets anders instellen, start dan de originele "
+                              "Toon-software, stel de meters daar in en kom daarna terug.",
+                              "FreeToon reads the meter adapter itself here, without the Eneco software. Which "
+                              "meters the adapter reads (smart meter, analog meter or laser) and the pulse settings "
+                              "stay as they are set in the adapter.\n\n"
+                              "They cannot be changed here (yet). To set something else, start the original Toon "
+                              "software, set the meters there and come back afterwards."), NULL, 0);
+            ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
+            break;
+        }
         g_conf_seq0 = -1; g_caps_seq0 = -1;
         { ma_sensconf_t sc; ma_get_sensor_config(&sc); g_conf_seq0 = sc.seq;
           ma_caps_t cp; ma_get_caps(&cp); g_caps_seq0 = cp.seq; }
@@ -752,7 +787,9 @@ static void tick(lv_timer_t * t) {
             ov_text(T_REM, tr("De meetadapter is verwijderd.", "The meter adapter has been removed."),
                     tr("Verwijderd", "Removed"), COL_GREEN);
             g_flow = F_CFG_RESULT; ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
-        } else if (time(NULL) - g_busy_since > 20) {
+        } else if (time(NULL) - g_busy_since > (g_verify_force && zwave_own_driver() ? 75 : 20)) {
+            /* own driver: the removal takes up to ~40 s, the status comes
+             * every 10 s (meteradapter_own.c) */
             if (g_verify_force) {
                 ov_text(T_REM, tr("De verwijderopdracht is verstuurd, maar de adapter staat nog in de lijst.",
                                   "The remove command was sent, but the adapter is still listed."),

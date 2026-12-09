@@ -1,13 +1,15 @@
 /*
  * zwave.c: picks the implementation of zwave.h.
  *
- * Eneco's hdrv_zwave (zwave_eneco.c) unless the switch file
- * /mnt/data/freetoon_zwave_use exists when FreeToon starts: then FreeToon's
- * own driver (freetoon_zwave/, zwave_own.c), which must run with --api.
- * Like read_own for the history store: opt-in, for test Toons, and the
- * file removed + a restart goes back.
+ * On ReToon always FreeToon's own driver (freetoon_zwave/, zwave_own.c;
+ * started by the boot script with --driver --api): there is no hdrv_zwave.
+ * On the original software Eneco's hdrv_zwave (zwave_eneco.c), unless the
+ * switch file /mnt/data/freetoon_zwave_use exists when FreeToon starts:
+ * then the own driver too (opt-in, for test Toons; the file removed + a
+ * restart goes back).
  */
 #include "zwave_impl.h"
+#include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -17,8 +19,10 @@
 static int own(void) {
     static int v = -1;
     if (v < 0) {
-        v = access(ZWAVE_OWN_SWITCH, F_OK) == 0 || getenv("TOONUI_ZWAVE_OWN") != NULL;
-        if (v) fprintf(stderr, "[zwave] FreeToon's own Z-Wave driver (%s)\n", ZWAVE_OWN_SWITCH);
+        int file = access(ZWAVE_OWN_SWITCH, F_OK) == 0;
+        v = platform_is_retoon() || file || getenv("TOONUI_ZWAVE_OWN") != NULL;
+        if (v) fprintf(stderr, "[zwave] FreeToon's own Z-Wave driver (%s)\n",
+                       platform_is_retoon() ? "ReToon" : file ? ZWAVE_OWN_SWITCH : "TOONUI_ZWAVE_OWN");
     }
     return v;
 }
@@ -43,7 +47,7 @@ int zwave_rename(const char * uuid, const char * name) {
 }
 int zwave_heal(void) { return own() ? zwave_own_heal() : zwave_eneco_heal(); }
 int zwave_remove_device(const char * uuid) {
-    return own() ? -1 /* not offered by the own driver */ : zwave_eneco_remove_device(uuid);
+    return own() ? zwave_own_remove_device(uuid) : zwave_eneco_remove_device(uuid);
 }
 int zwave_own_driver(void) { return own(); }
 /* hdrv_zwave's add / remove stay in ma_admin.c; only the own driver here */

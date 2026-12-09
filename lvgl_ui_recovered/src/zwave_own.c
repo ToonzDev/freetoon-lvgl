@@ -7,11 +7,16 @@
  * The driver knows device classes, not hdrv_zwave's type names and command
  * class lists, so a node's type is named after its class (SWITCH_BINARY,
  * METER, ...) and a switch gets command class "25": FreeToon's switch
- * recognition (zwave_is_switch_device) then works as with hdrv_zwave.
+ * recognition (zwave_is_switch_device) then works as with hdrv_zwave. The
+ * node the driver marks as the Eneco meter adapter gets hdrv_zwave's type
+ * name for it, HAE_METER_v2, so the adapter screens and the plug check
+ * (ma_is_meter_type, ma_zwave_is_plug) treat it as with hdrv_zwave.
  */
 #include "zwave_impl.h"
 #include "http.h"
 #include <math.h>
+#include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,6 +74,8 @@ int zwave_own_parse_nodes(const char * json, zwave_node_t * out, int max) {
         jfield(p, end, "name", d->name, sizeof d->name);
         int generic = jfield(p, end, "generic", v, sizeof v) ? atoi(v) : 0;
         snprintf(d->type, sizeof d->type, "%s", class_name(generic));
+        if (jfield(p, end, "meter_adapter", v, sizeof v) && atoi(v) == 1)
+            snprintf(d->type, sizeof d->type, "HAE_METER_v2");
         if (generic == 0x10 || generic == 0x11) snprintf(d->cc, sizeof d->cc, "25");
         if (jfield(p, end, "state", v, sizeof v)) d->state = atoi(v) < 0 ? -1 : atoi(v) ? 1 : 0;
         if (jfield(p, end, "power_w", v, sizeof v) && strcmp(v, "null") != 0) d->power_w = (float)atof(v);
@@ -135,6 +142,30 @@ int zwave_own_rename(const char * uuid, const char * name) {
 }
 
 int zwave_own_heal(void) { return ok_answer("/heal"); }
+
+/* remove a node that is gone: the driver checks with the chip and may need
+ * ~40 s (a NOP that is not answered, then the chip's removal), so not on
+ * the UI thread; the screens check the device list afterwards */
+static void * remove_thread(void * arg) {
+    int node = (int)(intptr_t)arg;
+    char url[96], body[256];
+    snprintf(url, sizeof url, OWN_API "/remove_failed?node=%d", node);
+    int rc = http_fetch_to(url, body, sizeof body, 60);
+    fprintf(stderr, "[zwave] remove node %d (own driver): %s\n", node,
+            rc != 0 ? "no answer" : strstr(body, "\"ok\":1") ? "removed" :
+            strstr(body, "alive") ? "it still answers, not removed" : "not removed");
+    return NULL;
+}
+
+int zwave_own_remove_device(const char * uuid) {
+    const char * dash = uuid ? strrchr(uuid, '-') : NULL;
+    int node = dash ? atoi(dash + 1) : 0;
+    if (node <= 0) return -1;
+    pthread_t t;
+    if (pthread_create(&t, NULL, remove_thread, (void *)(intptr_t)node) != 0) return -1;
+    pthread_detach(t);
+    return 0;
+}
 
 /* ---- add / remove ---------------------------------------------------------- */
 

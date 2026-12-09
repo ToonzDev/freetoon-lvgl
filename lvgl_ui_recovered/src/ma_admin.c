@@ -120,6 +120,9 @@ static int json_raw(const char * js, const char * key, char * out, size_t sz) {
 }
 
 static int send_p1(const char * verb, const char * inner, const char * tag) {
+    /* with FreeToon's own Z-Wave driver hdrv_p1 has no adapter to talk to
+     * (on ReToon it does not run at all) */
+    if (zwave_own_driver()) return -1;
     char dst[96]; p1_uuid(dst, sizeof dst);
     static char xml[4096];
     snprintf(xml, sizeof xml,
@@ -146,6 +149,7 @@ static int send_admin_locked(const char * verb, const char * inner) {
 /* ------------------------------------------------------------ subscribe */
 
 void ma_subscribe(void) {
+    if (zwave_own_driver()) return;        /* the status comes from meteradapter_own.c */
     char dst[96]; p1_uuid(dst, sizeof dst);
     char xml[1024];
     snprintf(xml, sizeof xml,
@@ -325,7 +329,9 @@ static void parse_admin_reply(const char * xml, int is_include) {
 
 void ma_handle_action(const char * xml) {
     if (strstr(xml, "usageDevicesInfo") && strstr(xml, "UpdateDataSet")) {
-        parse_usage_devices(xml);
+        /* own driver: hdrv_p1 (if it runs at all) no longer reads the
+         * adapter; its stale list must not replace the driver's */
+        if (!zwave_own_driver()) parse_usage_devices(xml);
         return;
     }
     if (!strstr(xml, "class=\"response\"")) return;
@@ -354,6 +360,16 @@ void ma_handle_action(const char * xml) {
 /* -------------------------------------------------------------- public */
 
 void ma_get_info(ma_info_t * out)           { pthread_mutex_lock(&g_mtx); *out = g_info;  pthread_mutex_unlock(&g_mtx); }
+void ma_own_set_info(const ma_info_t * in) {
+    pthread_mutex_lock(&g_mtx);
+    ma_info_t n = *in;
+    n.seq = g_info.seq;
+    if (g_info.seq == 0 || memcmp(&n, &g_info, sizeof n) != 0) {
+        n.seq = g_info.seq + 1;
+        g_info = n;
+    }
+    pthread_mutex_unlock(&g_mtx);
+}
 int ma_has_usage(const char * type) {
     int found = 0;
     pthread_mutex_lock(&g_mtx);

@@ -324,6 +324,15 @@ $(BUILDDIR)/wastefetch: wastefetch.c $(QJS_OBJ)
 clean:
 	rm -rf $(BUILDDIR)
 
+# Host-side test of FreeToon's side of its own Z-Wave driver (#121): the
+# driver's answers (canned) through zwave_own.c and meteradapter_own.c.
+.PHONY: test-zwave-own
+test-zwave-own:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/zwave_own_test ../tests/zwave_own_test.c zwave_own.c meteradapter_own.c -lm -lpthread
+	../build-test/zwave_own_test
+
 # Host-side unit test for the Homey parser (BACKLOG #28). Synthetic fixtures
 # only; uses the host gcc whatever TARGET is set to, with ASan/UBSan.
 .PHONY: test-homey

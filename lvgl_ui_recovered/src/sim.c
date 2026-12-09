@@ -415,7 +415,14 @@ static void sim_ma_mock(void) {
 }
 
 static void mock_state(void) {
-    if (getenv("SIM_MA")) sim_ma_mock();
+    /* SIM_MA=own (with SIM_RETOON=1 or TOONUI_ZWAVE_OWN=1): the meter
+     * adapter from FreeToon's own Z-Wave driver, i.e. its API on
+     * 127.0.0.1:10082 (a stand-in serving /nodes and /meters); the first
+     * poll is awaited so the screen shows it */
+    if (getenv("SIM_MA") && !strcmp(getenv("SIM_MA"), "own")) {
+        extern int meteradapter_own_start(void);
+        if (meteradapter_own_start() > 0) usleep(1500000);
+    } else if (getenv("SIM_MA")) sim_ma_mock();
     /* SIM_READINGS="<normal Wh>,<low Wh>,<gas l>": the meter adapter's own
      * registers (happ_pwrusage datasets), as in the "Meterstanden" pop-up */
     if (getenv("SIM_READINGS")) {

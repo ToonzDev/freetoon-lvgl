@@ -22,6 +22,9 @@ int zwave_own_read_status(zwave_node_t * out, int max);
 int zwave_own_switch(const char * uuid, int node_id, int on);
 int zwave_own_rename(const char * uuid, const char * name);
 int zwave_own_heal(void);
+/* remove a node that no longer answers (the driver's /remove_failed), in a
+ * thread of its own; 0 = started */
+int zwave_own_remove_device(const char * uuid);
 int zwave_own_mgmt(int include, int start);
 int zwave_own_mgmt_result(char * status, size_t sn, char * uuid, size_t un, char * type, size_t tn);
 /* parse the driver's /mgmt answer (exposed for tests): mode, result, node */
