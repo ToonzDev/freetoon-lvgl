@@ -3561,8 +3561,10 @@ static int handle_postnl_post(int fd, const char * req, const char * body) {
     c.custom_name = form_get(body, "custom_name", v, sizeof v) ? 1 : 0;
     c.notify = form_get(body, "notify", v, sizeof v) ? 1 : 0;
 
-    mkdir(POSTNL_CONF_DIR, 0755);
     FILE * f = fopen(POSTNL_CONF_FILE, "w");
+    if (!f) {
+        if (system("mkdir -p " POSTNL_CONF_DIR) == 0) f = fopen(POSTNL_CONF_FILE, "w");
+    }
     if (!f) return handle_postnl_get(fd, "Kon instellingen niet opslaan (schrijffout).");
     fprintf(f, "username=%s\npassword=%s\ndhl_username=%s\ndhl_password=%s\n"
                "interval=%d\nhistory_months=%d\ncustom_name=%d\nnotify=%d\n",
