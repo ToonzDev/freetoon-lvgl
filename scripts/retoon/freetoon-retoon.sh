@@ -13,7 +13,7 @@
 #   - install.sh, on the original software with --if-toon-os (only when
 #     ReToon was installed on this Toon before) and on ReToon itself;
 #   - ui_launcher.sh at every FreeToon start on the original software, with
-#     --if-toon-os (puts it back when it went missing);
+#     --if-toon-os (updates an existing one; never creates one);
 #   - FreeToon's "Naar ReToon" right before it hands over to the ReToon app,
 #     with --enable. The ReToon app's retoon.sh only writes rootfs.squashfs,
 #     boot.scr, config/ and firmware/ in /mnt/data/toon-os and never touches
@@ -26,7 +26,8 @@
 #     FreeToon never undoes a newer boot script;
 #   - one switched off with chmod -x stays off (also when it is replaced),
 #     except with --enable ("Naar ReToon": FreeToon must come up there);
-#     deleting it is not enough, ui_launcher.sh puts it back;
+#     deleting it switches FreeToon on ReToon off too (only "Naar ReToon"
+#     creates a new one);
 #   - written next to its place as a non-executable temporary file, synced,
 #     then renamed: a power cut never leaves half a boot script;
 #   - on ReToon /mnt/data is read-only unless remounted: done here.
@@ -73,6 +74,15 @@ do_place() {
     done
     if [ "$if_toon_os" = 1 ] && [ ! -d "$DATA/toon-os" ]; then
         return 0                    # ReToon was never installed here
+    fi
+    # --if-toon-os (install.sh, ui_launcher.sh on the original software) only
+    # keeps an existing boot script up to date; it never creates one. A user
+    # who has ReToon installed and uses its own UI must not find FreeToon
+    # taking over ReToon's screen after a FreeToon update: only "Naar ReToon"
+    # (--enable) puts a new boot script in place. Deleting it is a valid way
+    # to switch FreeToon on ReToon off.
+    if [ "$if_toon_os" = 1 ] && [ "$enable" != 1 ] && [ ! -e "$DST" ]; then
+        return 0
     fi
     if [ ! -s "$SRC" ] || ! sh -n "$SRC" 2>/dev/null; then
         say "no usable boot script at $SRC"

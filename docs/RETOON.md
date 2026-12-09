@@ -23,7 +23,7 @@ The route: install FreeToon on the original software, then switch to ReToon from
 
 `freetoon-retoon.sh place` copies the parked boot script to `/mnt/data/toon-os/bootscripts/99-freetoon.sh`, where ReToon's `S90toon-bootscripts` starts it at every start. Rules:
 - An installed boot script is only replaced by a newer one (the line `# freetoon-bootscript-version: N`; none counts as 0). Raise that number with every change to `99-freetoon.sh`.
-- One switched off with `chmod -x` stays off, also when it is replaced. Deleting it is not enough: FreeToon on the original software puts it back.
+- One switched off with `chmod -x` stays off, also when it is replaced. Deleting it switches FreeToon on ReToon off as well: FreeToon on the original software only updates an existing boot script and never creates one; only "Naar ReToon" does.
 - Written as a non-executable temporary file next to its place, synced, then renamed; `/mnt/data` is remounted read-write first on ReToon.
 
 **When it is placed:**
