@@ -8,6 +8,7 @@
 #include "screen_zwave.h"
 #include "zwave.h"
 #include "hist.h"
+#include "client_link.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -93,6 +94,19 @@ static void custom_name(plug_t * p) {
 
 void plugs_refresh_power(plug_t * p, int n) {
     if (n <= 0) return;
+    if (settings.client_mode && !getenv("TOONUI_PLUG_LOGGERS")) {
+        /* a client: name and watts as the master reports them (:10081) */
+        plug_t m[PLUG_MAX];
+        int nm = client_link_plugs(m, PLUG_MAX);
+        for (int i = 0; i < n; i++)
+            for (int k = 0; k < nm; k++)
+                if (!strcmp(p[i].logger, m[k].logger)) {
+                    snprintf(p[i].name, sizeof p[i].name, "%s", m[k].name);
+                    p[i].power_w = m[k].power_w;
+                    p[i].have_power = m[k].have_power;
+                }
+        return;
+    }
     static zwave_node_t st[ZWAVE_NODE_MAX];
     int any_zw = 0;
     for (int i = 0; i < n; i++) if (p[i].hw_slot == -1) any_zw = 1;
@@ -235,6 +249,11 @@ int plugs_scan(plug_t * out, int max) {
             n++;
         }
         plugs_refresh_power(out, n);
+        return n;
+    }
+    if (settings.client_mode && !getenv("TOONUI_RRD_XML")) {   /* the plugs live on the master */
+        int n = client_link_plugs(out, max);          /* its /api/plugs (#121 step 9), stock or ReToon */
+        fprintf(stderr, "[plugs] %d smart plug(s) of the master\n", n);
         return n;
     }
     int n = hist_own_only() ? scan_own(out, max) : scan_rrd_config(out, max);

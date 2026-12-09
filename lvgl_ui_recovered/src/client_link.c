@@ -35,6 +35,7 @@
 #include "tile_slots.h"
 #include "packages.h"
 #include "screen_zwave.h"
+#include "plugs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1355,4 +1356,43 @@ int client_link_inbox_delete(const char * uuid, const char * type, const char * 
     if (pthread_create(&t, NULL, inbox_delete_thread, r) != 0) { free(r); return -1; }
     pthread_detach(t);
     return 0;
+}
+
+/* The master's smart plugs for the Stats screen (GET /api/plugs): Z-Wave
+ * plugs and HomeWizard sockets with their history logger, name and live
+ * watts. Read again at most every 5 s (the Stats screen asks on every
+ * redraw of a plug). Returns the count, 0 with a stock or older master. */
+int client_link_plugs(plug_t * out, int max) {
+    static plug_t cache[PLUG_MAX];
+    static int cn;
+    static time_t at;
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&mu);
+    time_t now = time(NULL);
+    if (!at || now - at >= 5) {
+        static char buf[PLUG_MAX * 600 + 64];
+        int n = 0;
+        const char * p = NULL;
+        if (master_api_get("/api/plugs", buf, sizeof buf) == 0) p = find_array(buf, "plugs");
+        char obj[700];
+        while (p && n < PLUG_MAX && walk_object(&p, obj, sizeof obj)) {
+            plug_t * pl = &cache[n];
+            memset(pl, 0, sizeof *pl);
+            double w;
+            if (!jstr(obj, "logger", pl->logger, sizeof pl->logger) || !pl->logger[0]) continue;
+            jstr(obj, "q", pl->logger_q, sizeof pl->logger_q);
+            jstr(obj, "dev", pl->dev_uuid, sizeof pl->dev_uuid);
+            jstr(obj, "name", pl->name, sizeof pl->name);
+            if (!jint(obj, "hw", &pl->hw_slot)) pl->hw_slot = -1;
+            jint(obj, "hp", &pl->have_power);
+            if (jnum(obj, "w", &w)) pl->power_w = (float)w;
+            n++;
+        }
+        cn = p ? n : 0;
+        at = p ? now : 0;
+    }
+    int n = cn < max ? cn : max;
+    memcpy(out, cache, (size_t)n * sizeof *out);
+    pthread_mutex_unlock(&mu);
+    return n;
 }

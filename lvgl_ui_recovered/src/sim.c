@@ -1090,8 +1090,9 @@ static void render_one(create_fn fn, const char * out) {
  * master, each printed with its outcome (#121 step 9). */
 #include "thermostat.h"
 #include "schedule.h"
+#include "plugs.h"
 static void sim_client_api_step(int s) {
-    char line[160] = "";
+    char line[400] = "";
     switch (s) {
     case 9: {
         int c[4] = { -9, -9, -9, -9 };
@@ -1140,6 +1141,14 @@ static void sim_client_api_step(int s) {
     case 18:
         snprintf(line, sizeof line, "thermostat_setpoint_user(19.5) rc=%d", thermostat_setpoint_user(19.5f));
         break;
+    case 20: {
+        plug_t pl[PLUG_MAX];
+        int n = plugs_scan(pl, PLUG_MAX);
+        int o = snprintf(line, sizeof line, "plugs_scan %d:", n);
+        for (int i = 0; i < n && o < (int)sizeof line; i++)
+            o += snprintf(line + o, sizeof line - o, " [%s '%s' hw=%d %.0f W]", pl[i].logger, pl[i].name,
+                          pl[i].hw_slot, pl[i].have_power ? (double)pl[i].power_w : -1.0);
+        break; }
     }
     if (line[0]) printf("api t=%2ds %s\n", s, line);
 }

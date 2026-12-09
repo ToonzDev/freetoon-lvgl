@@ -74,6 +74,7 @@
 #include "switch_schedule.h"
 #include "boiler_remote.h"
 #include "msgstore.h"       /* /api/inbox/delete (client mode, #121 step 9) */
+#include "plugs.h"          /* /api/plugs (client mode, #121 step 9) */
 
 #define PWA_PORT  10081
 #define PWA_ROOT  "/mnt/data/pwa"
@@ -1126,6 +1127,32 @@ static int handle_inbox_delete(int fd, const char * body) {
     if (msgstore_delete(type, sub, uuid) != 0)
         return send_status(fd, 502, "Bad Gateway", "{\"err\":\"the message store did not take it\"}");
     return send_status(fd, 200, "OK", "{\"ok\":1}");
+}
+/* GET /api/plugs -> {"plugs":[{"logger","q","dev","name","hw","w","hp"}]}:
+ * this Toon's smart plugs as its own Stats screen lists them (Z-Wave plugs
+ * and HomeWizard sockets with a history logger), with live watts. A client's
+ * Stats screen shows the master's plugs; it used to read them from the
+ * master's hdrv_zwave on :80 / :10080, which a master on ReToon has not. */
+static int handle_plugs_get(int fd) {
+    if (settings.client_mode)
+        return send_status(fd, 409, "Conflict", "{\"err\":\"this Toon is a client\"}");
+    plug_t pl[PLUG_MAX];
+    int n = plugs_scan(pl, PLUG_MAX);
+    char b[PLUG_MAX * 520 + 32];
+    size_t o = (size_t)snprintf(b, sizeof b, "{\"plugs\":[");
+    for (int i = 0; i < n && o < sizeof b; i++) {
+        char lg[140], q[200], dev[100], name[90];
+        json_strcpy(lg, pl[i].logger, sizeof lg);
+        json_strcpy(q, pl[i].logger_q, sizeof q);
+        json_strcpy(dev, pl[i].dev_uuid, sizeof dev);
+        json_strcpy(name, pl[i].name, sizeof name);
+        o += (size_t)snprintf(b + o, sizeof b - o,
+            "%s{\"logger\":\"%s\",\"q\":\"%s\",\"dev\":\"%s\",\"name\":\"%s\",\"hw\":%d,\"w\":%.1f,\"hp\":%d}",
+            i ? "," : "", lg, q, dev, name, pl[i].hw_slot,
+            pl[i].have_power ? (double)pl[i].power_w : 0.0, pl[i].have_power);
+    }
+    if (o < sizeof b) snprintf(b + o, sizeof b - o, "]}");
+    return send_status(fd, 200, "OK", b);
 }
 /* ==== end of the client-mode API ======================================== */
 
@@ -4229,6 +4256,7 @@ static int dispatch(int fd, char * req) {
         if (!strncmp(path, "/api/animation", 14)) return handle_animation_get(fd, path);
         if (!strcmp(path, "/api/schedule"))      return handle_schedule_get(fd);
         if (!strcmp(path, "/api/presets"))       return handle_presets_get(fd);     /* client mode */
+        if (!strcmp(path, "/api/plugs"))         return handle_plugs_get(fd);       /* client mode */
         if (!strcmp(path, "/api/settings"))      return handle_settings_get(fd);
         if (!strcmp(path, "/api/update/status")) return handle_update_status(fd);
         if (!strcmp(path, "/logs") || !strcmp(path, "/logs/") || !strcmp(path, "/api/logs"))

@@ -1,6 +1,7 @@
 #ifndef TOON_CLIENT_LINK_H
 #define TOON_CLIENT_LINK_H
 #include <stddef.h>   /* size_t */
+#include "plugs.h"    /* plug_t */
 
 /* Client ("slave") mode: this Toon mirrors a master Toon over the master's
  * PWA HTTP API instead of talking to local HCB daemons. When settings.
@@ -38,6 +39,8 @@ int client_link_preset_set(int state, int centi); /* POST /api/presets          
 int client_link_schedule_load(void);           /* GET  /api/schedule -> entries */
 int client_link_schedule_save(void);           /* POST /api/schedule            */
 int client_link_inbox_delete(const char * uuid, const char * type, const char * sub); /* off-thread */
+/* The master's smart plugs (GET /api/plugs) for the Stats screen; count. */
+int client_link_plugs(plug_t * out, int max);
 
 /* Parse one /api/state JSON snapshot and merge it into toon_state + ha_state.
  * Same implementation the reader thread uses on each SSE frame, exposed so the
