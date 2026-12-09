@@ -62,9 +62,70 @@ static int http_get_body(const char * path_qs, char * out, size_t outsz) {
     return 0;
 }
 #else
+/* #121: a FreeToon master answers history reads on its PWA port
+ * (/api/rrd?<getRrdData query>): from its own store on ReToon, where there
+ * is no hcb_rrd nor lighttpd, else proxied to its hcb_rrd. 0 = a 200 answer
+ * in out (headers included); anything else -> the stock ports as before
+ * (an older master, or one with the web login on). */
+#include "client_link.h"
+#define MASTER_PWA_PORT "10081"
+static int master_api_rrd(const char * qs, char * out, size_t outsz, int timeout_s) {
+    char host[64];
+    snprintf(host, sizeof host, "%s", settings.master_host);
+    char * colon = strchr(host, ':');
+    if (colon) *colon = 0;
+    struct addrinfo hints, * res = NULL, * rp;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, MASTER_PWA_PORT, &hints, &res) != 0 || !res) return -1;
+    int s = -1;
+    for (rp = res; rp; rp = rp->ai_next) {
+        s = socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
+        if (s < 0) continue;
+        struct timeval tv = { .tv_sec = timeout_s > 0 ? timeout_s : 4, .tv_usec = 0 };
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+        if (connect(s, rp->ai_addr, rp->ai_addrlen) == 0) break;
+        close(s);
+        s = -1;
+    }
+    freeaddrinfo(res);
+    if (s < 0) return -1;
+    size_t rsz = strlen(qs) + strlen(host) + 96;
+    char * req = malloc(rsz);
+    if (!req) { close(s); return -1; }
+    int n = snprintf(req, rsz, "GET /api/rrd?%s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n", qs, host);
+    int sent = n > 0 && (size_t)n < rsz && send(s, req, (size_t)n, 0) == n;
+    free(req);
+    if (!sent) { close(s); return -1; }
+    size_t got = 0;
+    while (got < outsz - 1) {
+        ssize_t k = recv(s, out + got, outsz - 1 - got, 0);
+        if (k <= 0) break;
+        got += (size_t)k;
+    }
+    out[got] = 0;
+    close(s);
+    int status = 0;
+    if (sscanf(out, "HTTP/%*d.%*d %d", &status) != 1 || status != 200 || !strstr(out, "\r\n\r\n")) {
+        static int logged;
+        if (!logged++) fprintf(stderr, "[stats] master %s:%s /api/rrd: no answer (%d), using its port 80\n",
+                               host, MASTER_PWA_PORT, status);
+        out[0] = 0;
+        return -1;
+    }
+    return 0;
+}
+
 /* `local`: always this Toon (127.0.0.1), also in client mode, where the
  * requests otherwise go to the master (its hcb_rrd, hdrv_zwave, ...). */
 static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int local, int timeout_s) {
+    /* a FreeToon master: its history through :10081 first (#121) */
+    if (!local && settings.client_mode && settings.master_host[0] &&
+        !strncmp(path_qs, "hcb_rrd?action=getRrdData", 25) && client_link_master_is_freetoon() &&
+        master_api_rrd(path_qs + 8, out, outsz, timeout_s) == 0)
+        return 0;
     const char * host = "127.0.0.1";
     char host_buf[64];
     char port_buf[16] = "80";

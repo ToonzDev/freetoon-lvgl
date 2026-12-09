@@ -651,6 +651,29 @@ static int handle_tile_proxy(int fd, const char * query) {
     return 0;
 }
 
+/* ==== #121 history without Eneco: /api/rrd from FreeToon's own store ====
+ * On ReToon there is no hcb_rrd (nor lighttpd :10080): the web app and a
+ * client Toon get the answer hcb_rrd would give, from the own store
+ * (hist_rrd_answer, hist.h). On stock the same with read_own for imported
+ * series; everything else still goes to hcb_rrd (handle_rrd_proxy).
+ * Returns 1 when answered (*rc = the send result), 0 = not ours. */
+#include "hist.h"
+static int handle_rrd_own(int fd, const char * query, int * rc) {
+    char * body = NULL;
+    if (!hist_rrd_answer(query, &body)) return 0;
+    size_t len = strlen(body);
+    char hdr[256];
+    int hn = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\n"
+        "Cache-Control: no-cache\r\nConnection: close\r\n"
+        "Access-Control-Allow-Origin: *\r\n\r\n", len);
+    *rc = 0;
+    if (sock_send_all(fd, hdr, hn) < 0 || (len && sock_send_all(fd, body, len) < 0)) *rc = -1;
+    free(body);
+    return 1;
+}
+/* ==== end #121 history ==== */
+
 /* Proxy /api/rrd?<qs> to local hcb_rrd's /hcb_rrd?<qs>. Lets the WASM client's
  * stats screen pull historical RRD archives — energy/water/gas/temps — without
  * needing localhost/raw sockets. The reply body (date-keyed JSON) is forwarded
@@ -4130,6 +4153,8 @@ static int dispatch(int fd, char * req) {
             return handle_radar_gif(fd);          /* ?t=… = cache-buster */
         if (!strncmp(path, "/api/rrd", 8)) {
             const char * q = strchr(path, '?');
+            int rc;
+            if (handle_rrd_own(fd, q ? q + 1 : "", &rc)) return rc;   /* #121: own store */
             return handle_rrd_proxy(fd, q ? q + 1 : "");
         }
         if (!strncmp(path, "/api/tile", 9)) {
