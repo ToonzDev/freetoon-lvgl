@@ -19,6 +19,8 @@ def read_ppm(path):
     # header: P6 <w> <h> <maxval> then one whitespace byte, then w*h*3 bytes
     pos, fields = 0, []
     while len(fields) < 4:
+        if pos >= len(data):          # empty or cut-off header: stop, do not spin
+            raise ValueError("%s: truncated header" % path)
         while data[pos:pos + 1].isspace():
             pos += 1
         if data[pos:pos + 1] == b"#":
@@ -26,9 +28,10 @@ def read_ppm(path):
                 pos += 1
             continue
         start = pos
-        while not data[pos:pos + 1].isspace():
+        while pos < len(data) and not data[pos:pos + 1].isspace():
             pos += 1
-        fields.append(data[start:pos])
+        if pos > start:
+            fields.append(data[start:pos])
     pos += 1
     if fields[0] != b"P6" or int(fields[3]) != 255:
         raise ValueError("%s: not an 8-bit P6 PPM" % path)
@@ -62,7 +65,11 @@ def main(dirs):
                 if not name.endswith(".ppm"):
                     continue
                 src = os.path.join(root, name)
-                w, h, pix = read_ppm(src)
+                try:
+                    w, h, pix = read_ppm(src)
+                except ValueError as e:       # keep the .ppm, convert the rest
+                    print("skipped %s" % e)
+                    continue
                 write_png(src[:-4] + ".png", w, h, pix)
                 os.remove(src)
                 n += 1
