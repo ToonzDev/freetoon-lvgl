@@ -12,14 +12,28 @@
  * the presets and program_enabled stay as toon-boilerd wrote them. The new
  * file is written next to it and renamed over it, so toon-boilerd never
  * reads half a file.
+ *
+ * The preset temperatures ("presets": {"comfort": 20.5, ...}) are written
+ * the same way (schedule_retoon_set_preset, thermostat.h on ReToon): only
+ * that one number changes, every other key stays as it was.
  */
 #include "schedule.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
 
 #define RT_JSON "/mnt/data/toon-os/config/thermostat.json"
+
+/* the file; RETOON_THERMOSTAT_JSON for tests and the sim (as retoon_bridge.c) */
+static const char * rt_path(void) {
+    const char * e = getenv("RETOON_THERMOSTAT_JSON");
+    return e && *e ? e : RT_JSON;
+}
+
+/* one read-modify-write at a time (UI thread and web API) */
+static pthread_mutex_t g_rt_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static const char * const PRESET[4] = { "comfort", "home", "sleep", "away" };
 
@@ -92,20 +106,44 @@ int schedule_retoon_format(char * out, size_t sz) {
     return o < sz ? 0 : -1;
 }
 
+/* The whole file, or NULL. A file that does not fit is refused: writing a
+ * cut-off copy back would lose its end. */
 static char * read_all(const char * path) {
     FILE * f = fopen(path, "r");
     if (!f) return NULL;
     static char buf[16384];
     size_t n = fread(buf, 1, sizeof buf - 1, f);
+    int more = n == sizeof buf - 1 && fgetc(f) != EOF;
     fclose(f);
+    if (more) {
+        fprintf(stderr, "[sched] ReToon: %s larger than %u bytes, not used\n", path, (unsigned)sizeof buf - 1);
+        return NULL;
+    }
     buf[n] = 0;
     return buf;
 }
 
+/* text over the file: next to it, fsync, rename over it */
+static int write_atomic(const char * path, const char * text) {
+    char tmp[256];
+    snprintf(tmp, sizeof tmp, "%s.freetoon", path);
+    FILE * f = fopen(tmp, "w");
+    if (!f) return -1;
+    size_t len = strlen(text);
+    int ok = fwrite(text, 1, len, f) == len;
+    ok = (fflush(f) == 0) && ok;
+    ok = (fsync(fileno(f)) == 0) && ok;
+    ok = (fclose(f) == 0) && ok;
+    if (!ok || rename(tmp, path) != 0) { unlink(tmp); return -1; }
+    return 0;
+}
+
 int schedule_retoon_load(void) {
-    char * js = read_all(RT_JSON);
+    pthread_mutex_lock(&g_rt_mu);
+    char * js = read_all(rt_path());
+    int n = js ? schedule_retoon_parse(js) : -1;
+    pthread_mutex_unlock(&g_rt_mu);
     if (!js) return -1;
-    int n = schedule_retoon_parse(js);
     fprintf(stderr, "[sched] ReToon: %d switch point(s) from thermostat.json\n", n);
     return n > 0 ? 0 : -1;
 }
@@ -127,21 +165,62 @@ int schedule_retoon_splice(const char * js, const char * prog, char * out, size_
 }
 
 int schedule_retoon_save(void) {
-    char * js = read_all(RT_JSON);
-    if (!js) return -1;
     static char prog[8192], out[24576];
     if (schedule_retoon_format(prog, sizeof prog) != 0) return -1;
-    if (schedule_retoon_splice(js, prog, out, sizeof out) != 0) return -1;
-    char tmp[128];
-    snprintf(tmp, sizeof tmp, "%s.freetoon", RT_JSON);
-    FILE * f = fopen(tmp, "w");
-    if (!f) return -1;
-    size_t len = strlen(out);
-    int ok = fwrite(out, 1, len, f) == len;
-    ok = (fflush(f) == 0) && ok;
-    ok = (fsync(fileno(f)) == 0) && ok;
-    ok = (fclose(f) == 0) && ok;
-    if (!ok || rename(tmp, RT_JSON) != 0) { unlink(tmp); return -1; }
-    fprintf(stderr, "[sched] ReToon: program written to thermostat.json (%d switch points)\n", schedule_count);
-    return 0;
+    pthread_mutex_lock(&g_rt_mu);
+    char * js = read_all(rt_path());
+    int rc = (js && schedule_retoon_splice(js, prog, out, sizeof out) == 0) ? write_atomic(rt_path(), out) : -1;
+    pthread_mutex_unlock(&g_rt_mu);
+    if (rc == 0)
+        fprintf(stderr, "[sched] ReToon: program written to thermostat.json (%d switch points)\n", schedule_count);
+    return rc;
+}
+
+/* js with presets.<name> set to centi / 100 (the "presets" object must be
+ * there; a preset missing from it is added at its start). 0 = done. */
+int schedule_retoon_preset_splice(const char * js, int preset, int centi, char * out, size_t sz) {
+    if (preset < 0 || preset > 3) return -1;
+    const char * p = strstr(js, "\"presets\"");
+    const char * ob = p ? strchr(p + 9, '{') : NULL;
+    if (!ob) return -1;
+    for (const char * c = p + 9; c < ob; c++)          /* only  "presets" : {  */
+        if (*c != ' ' && *c != ':' && *c != '\t' && *c != '\n' && *c != '\r') return -1;
+    const char * oe = strchr(ob, '}');                  /* the presets hold plain numbers */
+    if (!oe) return -1;
+    char val[16];
+    snprintf(val, sizeof val, "%d.%02d", centi / 100, centi % 100);
+    if (val[strlen(val) - 1] == '0') val[strlen(val) - 1] = 0;     /* 20.50 -> 20.5 */
+    char key[16];
+    snprintf(key, sizeof key, "\"%s\"", PRESET[preset]);
+    const char * k = strstr(ob, key);
+    int w;
+    if (k && k < oe) {
+        const char * v = k + strlen(key);
+        while (*v == ' ' || *v == ':' || *v == '\t') v++;
+        const char * ve = v;
+        while ((*ve >= '0' && *ve <= '9') || *ve == '.' || *ve == '-' || *ve == '+' || *ve == 'e' || *ve == 'E') ve++;
+        if (ve == v) return -1;                         /* not a number: leave the file alone */
+        w = snprintf(out, sz, "%.*s%s%s", (int)(v - js), js, val, ve);
+    } else {
+        const char * q = ob + 1;
+        while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') q++;
+        w = snprintf(out, sz, "%.*s%s: %s%s%s", (int)(ob + 1 - js), js, key, val,
+                     *q == '}' ? "" : ", ", ob + 1);
+    }
+    return (w > 0 && (size_t)w < sz) ? 0 : -1;
+}
+
+/* One preset temperature into thermostat.json (toon-boilerd has no MQTT
+ * command for it). centi 500..3000. 0 = written. */
+int schedule_retoon_set_preset(int preset, int centi) {
+    if (preset < 0 || preset > 3 || centi < 500 || centi > 3000) return -1;
+    static char out[24576];
+    pthread_mutex_lock(&g_rt_mu);
+    char * js = read_all(rt_path());
+    int rc = (js && schedule_retoon_preset_splice(js, preset, centi, out, sizeof out) == 0)
+                 ? write_atomic(rt_path(), out) : -1;
+    pthread_mutex_unlock(&g_rt_mu);
+    fprintf(stderr, "[sched] ReToon: preset %s = %d.%02d in thermostat.json rc=%d\n",
+            PRESET[preset], centi / 100, centi % 100, rc);
+    return rc;
 }

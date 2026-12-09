@@ -349,6 +349,15 @@ test-schedule:
 	    -o ../build-test/switch_sched_test ../tests/switch_sched_test.c switch_sched_core.c minijson.c -lm
 	../build-test/switch_sched_test
 
+# Host-side unit test for the weekly program and preset temperatures in
+# ReToon's thermostat.json (#121). Synthetic data, a temp file.
+.PHONY: test-retoon-json
+test-retoon-json:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/schedule_retoon_test ../tests/schedule_retoon_test.c schedule_retoon.c minijson.c -lpthread -lm
+	../build-test/schedule_retoon_test
+
 # Host-side unit tests for the history interface and our own store (#121).
 .PHONY: test-hist
 test-hist:

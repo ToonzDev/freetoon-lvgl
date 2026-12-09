@@ -168,6 +168,10 @@ static void presets_load(void) {
     }
 }
 
+/* thermostat.json was written by FreeToon: read it again on the next call
+ * (its mtime may not have changed within the same second) */
+void retoon_presets_reload(void) { g_pc_mtime = 0; }
+
 int retoon_preset_centi(int preset) {
     if (preset < 0 || preset > 3) return -1;
     presets_load();

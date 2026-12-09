@@ -49,6 +49,10 @@ int schedule_retoon_save(void);
 int schedule_retoon_parse(const char * json);
 int schedule_retoon_format(char * out, size_t sz);
 int schedule_retoon_splice(const char * js, const char * prog, char * out, size_t sz);
+/* A preset's temperature (0..3, centi-degrees) in the same file; the
+ * splice keeps every other key. */
+int schedule_retoon_set_preset(int preset, int centi);
+int schedule_retoon_preset_splice(const char * js, int preset, int centi, char * out, size_t sz);
 
 /* Returns hex color for a given target_state for consistent UI coloring. */
 unsigned schedule_state_color(int state);

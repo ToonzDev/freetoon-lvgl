@@ -3,8 +3,9 @@
  *   - Eneco's happ_thermstat through boxtalk.c's boxtalk_* (stock software);
  *   - on ReToon (platform_is_retoon) its toon-boilerd over MQTT
  *     (retoon_bridge.c). What toon-boilerd does not offer over MQTT returns
- *     -1: preset temperatures, temperature offset, preheating (it does that
- *     by itself) and the CH settings.
+ *     -1: temperature offset, preheating (it does that by itself) and the
+ *     CH settings. The preset temperatures are written into its
+ *     thermostat.json (schedule_retoon.c), as the weekly program.
  *   - in client mode, on either system, the master's thermostat through
  *     boxtalk_* -> client_link.c.
  */
@@ -13,6 +14,7 @@
 #include "platform.h"
 #include "retoon_bridge.h"
 #include "settings.h"
+#include "schedule.h"           /* schedule_retoon_set_preset */
 
 /* A client Toon (also one on ReToon) controls its master's thermostat:
  * boxtalk.c's boxtalk_* hand that to client_link.c (the master's :10081). */
@@ -33,7 +35,13 @@ int thermostat_resume_schedule(void)         { return RT ? retoon_resume_schedul
 /* ReToon: "preset <name> lock" is the second tap on a preset */
 int thermostat_hold_preset(int preset)       { return RT ? retoon_set_program(preset) : boxtalk_hold_preset(preset); }
 int thermostat_set_state_value(int preset, int centi) {
-    if (RT) { (void)preset; (void)centi; return -1; }   /* in ReToon's thermostat.json */
+    if (RT) {               /* in ReToon's thermostat.json, as the weekly program */
+        if (centi < 500)  centi = 500;
+        if (centi > 3000) centi = 3000;
+        int rc = schedule_retoon_set_preset(preset, centi);
+        retoon_presets_reload();
+        return rc;
+    }
     return boxtalk_set_state_value(preset, centi);
 }
 int thermostat_set_boiler_type(int type)     { return RT ? retoon_set_boiler_type(type) : boxtalk_set_boiler_type(type); }

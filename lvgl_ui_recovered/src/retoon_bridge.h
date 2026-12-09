@@ -33,6 +33,7 @@ int  retoon_set_boiler_type(int type);          /* 0 = OpenTherm, 1 = on/off */
 /* Preset temperature from thermostat.json in centi-°C (0..3 = comfort, home,
  * sleep, away), -1 when unknown. */
 int  retoon_preset_centi(int preset);
+void retoon_presets_reload(void);   /* after FreeToon wrote thermostat.json */
 
 /* 1 while the bridge is connected to ReToon's broker and has a boiler state. */
 int  retoon_bridge_connected(void);
