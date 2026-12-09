@@ -170,6 +170,14 @@ int zw_send_cmd(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, uint8_
  * low tariff) so values arrive at once. WRITES (a configuration
  * parameter): driver mode only. */
 int zw_meter_adapter_setup(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id);
+/* One configuration parameter of the meter adapter, as hdrv_p1 sets them
+ * (captured on .24, 2026-12-09; CRC-16 encapsulated Configuration Set):
+ *   P0 (1 byte)  1 = analog gas meter on        P1 (2 bytes) gas pulses, 400 sent
+ *   P2 (1 byte)  1 = analog electricity on      P3 (2 bytes) 4 x imp/kWh (4000 = 1000 imp/kWh)
+ * Only parameters 0..3, sizes 1 / 2, and only to the meter adapter. WRITES.
+ * 0 = delivered. Not used by FreeToon's screens yet (README). */
+int zw_meter_adapter_config(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id,
+                            int param, int size, long value);
 
 /* End an include / exclude a previous run may have left on the chip (a
  * driver killed with SIGKILL, or Z-Wave JS through toon-zwaved): the final

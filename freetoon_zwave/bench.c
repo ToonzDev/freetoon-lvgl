@@ -516,6 +516,27 @@ int zw_run_bench(void) {
         printf("[bench] store: meter adapter + import marker OK\n");
     }
 
+    /* the meter adapter's configuration parameters, as hdrv_p1 sets them:
+     * the frames must equal hdrv_zwave's on .24 (2026-12-09, node 6) */
+    {
+        ctrl.meter_node = 6;
+        mc.nsent = 0;
+        CHECK(zw_meter_adapter_config(&ser, &ctrl, 6, 2, 1, 1) == 0);       /* analog electricity on */
+        CHECK(zw_meter_adapter_config(&ser, &ctrl, 6, 3, 2, 5999) == 0);    /* 4 x 1500 imp/kWh, truncated */
+        /* .24: 13 06 09 56 01 70 04 02 01 01 8c 67 25 <cb> */
+        const uint8_t p2_cap[12] = { 0x06, 0x09, 0x56, 0x01, 0x70, 0x04, 0x02, 0x01, 0x01, 0x8C, 0x67, 0x25 };
+        /* .24: 13 06 0a 56 01 70 04 03 02 17 6f 2c 7c 25 <cb> */
+        const uint8_t p3_cap[13] = { 0x06, 0x0A, 0x56, 0x01, 0x70, 0x04, 0x03, 0x02, 0x17, 0x6F, 0x2C, 0x7C, 0x25 };
+        CHECK(mc.nsent == 2 && mc.sent_len[0] == 13 && !memcmp(mc.sent[0], p2_cap, 12));
+        CHECK(mc.sent_len[1] == 14 && !memcmp(mc.sent[1], p3_cap, 13));
+        CHECK(zw_meter_adapter_config(&ser, &ctrl, 3, 2, 1, 1) == -1);      /* not the meter adapter */
+        CHECK(zw_meter_adapter_config(&ser, &ctrl, 6, 5, 1, 1) == -1);      /* unknown parameter */
+        CHECK(zw_meter_adapter_config(&ser, &ctrl, 6, 3, 1, 4000) == -1);   /* does not fit */
+        CHECK(mc.nsent == 2);
+        ctrl.meter_node = 0;
+        printf("[bench] meter adapter configuration equal to hdrv_zwave's frames OK\n");
+    }
+
     /* the one-time import of the Eneco names */
     {
         const uint8_t hid[4] = { 0xDE, 0xAD, 0xBE, 0xEF };

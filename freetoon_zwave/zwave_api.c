@@ -14,6 +14,10 @@
  *   GET /exclude?start=1|0          driver mode only
  *   GET /remove_failed?node=N       driver mode only: a node that no longer
  *                                   answers; {"ok":0,"err":"alive"} when it does
+ *   GET /ma_config?param=P&size=S&value=V
+ *                                   driver mode only: one configuration parameter
+ *                                   (0..3) of the meter adapter, as hdrv_p1 sets it
+ *                                   (zw_meter_adapter_config); for device tests
  * Read-only mode (the probe) answers the others with 403.
  */
 #define _GNU_SOURCE
@@ -180,7 +184,8 @@ static void handle(zw_api_t *api, int fd, const char *path) {
         return;
     }
     int write_op = !strcmp(p, "/switch") || !strcmp(p, "/rename") || !strcmp(p, "/heal") ||
-                   !strcmp(p, "/include") || !strcmp(p, "/exclude") || !strcmp(p, "/remove_failed");
+                   !strcmp(p, "/include") || !strcmp(p, "/exclude") || !strcmp(p, "/remove_failed") ||
+                   !strcmp(p, "/ma_config");
     if (!write_op) { reply(fd, 404, "{\"err\":\"not found\"}"); return; }
     if (!api->writable) { reply(fd, 403, "{\"err\":\"read-only probe (start with --driver)\"}"); return; }
 
@@ -201,6 +206,10 @@ static void handle(zw_api_t *api, int fd, const char *path) {
         rc = atoi(a) ? zw_start_include(api->ser, api->ctrl, 0) : zw_stop_include(api->ser, api->ctrl);
     } else if (!strcmp(p, "/exclude") && query_arg(q, "start", a, sizeof a)) {
         rc = atoi(a) ? zw_start_exclude(api->ser, api->ctrl, 0) : zw_stop_exclude(api->ser, api->ctrl);
+    } else if (!strcmp(p, "/ma_config") && query_arg(q, "param", a, sizeof a) && query_arg(q, "size", b, sizeof b)) {
+        char c3[24];
+        if (!query_arg(q, "value", c3, sizeof c3)) { reply(fd, 400, "{\"err\":\"bad arguments\"}"); return; }
+        rc = zw_meter_adapter_config(api->ser, api->ctrl, api->ctrl->meter_node, atoi(a), atoi(b), atol(c3));
     } else if (!strcmp(p, "/remove_failed") && query_arg(q, "node", a, sizeof a)) {
         int node = atoi(a);
         if (node < 1 || node > ZW_MAX_NODES) { reply(fd, 400, "{\"err\":\"bad arguments\"}"); return; }

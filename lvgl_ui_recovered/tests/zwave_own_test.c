@@ -78,6 +78,23 @@ int main(void) {
     CHECK(fabs(meter_state.reading_gas_l - 9482591.0) < 0.5);
     CHECK(fabsf(g_flow - 399.0f) < 0.01f);
 
+    /* an adapter like .24's (2026-12-09): export on 4 / 6 - not taken as the
+     * tariff counters; analog electricity on endpoint 2 */
+    {
+        own_reading_t r24[3];
+        memset(r24, 0, sizeof r24);
+        r24[0].node = 6; r24[0].ep = 4; snprintf(r24[0].type, sizeof r24[0].type, "electric");
+        snprintf(r24[0].rate, sizeof r24[0].rate, "export"); snprintf(r24[0].unit, sizeof r24[0].unit, "kWh");
+        r24[0].value = 12.0;
+        r24[1] = r24[0]; r24[1].ep = 2; snprintf(r24[1].rate, sizeof r24[1].rate, "import"); r24[1].value = 345.678;
+        r24[2] = r24[1]; snprintf(r24[2].unit, sizeof r24[2].unit, "W"); r24[2].value = 250.0;
+        meter_state.reading_elec_normal_wh = -1;
+        g_flow = NAN;
+        CHECK(meteradapter_own_apply(r24, 1) == 0 && meter_state.reading_elec_normal_wh < 0);
+        CHECK(meteradapter_own_apply(r24, 3) == 1);
+        CHECK(fabs(meter_state.reading_elec_normal_wh - 345678.0) < 0.5 && fabsf(g_flow - 250.0f) < 0.01f);
+    }
+
     /* the Meetadapters screen's status */
     ma_info_t inf;
     meteradapter_own_info(st, nn, rd, n, &inf);

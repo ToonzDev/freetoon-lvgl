@@ -61,15 +61,21 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
     double kwh[8], w[8], gas_m3 = NAN, gas_m3h = NAN;
     for (int i = 0; i < 8; i++) { kwh[i] = NAN; w[i] = NAN; }
     /* the meter adapter: the node with gas on endpoint 1 or a counter on
-     * endpoint 4 / 6 (a plug with channels must not count) */
+     * endpoint 2 / 4 / 6 (a plug with channels must not count) */
     int node = 0;
     for (int i = 0; i < n && !node; i++)
         if ((r[i].ep == 1 && !strcmp(r[i].type, "gas")) ||
-            ((r[i].ep == 4 || r[i].ep == 6) && !strcmp(r[i].unit, "kWh")))
+            ((r[i].ep == 2 || r[i].ep == 4 || r[i].ep == 6) && !strcmp(r[i].unit, "kWh")))
             node = r[i].node;
     for (int i = 0; i < n; i++) {
         if (r[i].node != node || r[i].age_s > READING_MAX_AGE_S || r[i].ep < 1 || r[i].ep > 7) continue;
         if (!strcmp(r[i].type, "electric")) {
+            /* the endpoint's direction must match the report's: on .18 2 / 4 / 6
+             * report import and 5 / 7 export, but the adapter on .24 reports
+             * export on 4 / 6 (capture 2026-12-09); such a value is not used
+             * rather than shown as the wrong counter */
+            int exp_ep = r[i].ep == 5 || r[i].ep == 7;
+            if (r[i].ep == 3 || (exp_ep ? strcmp(r[i].rate, "export") : strcmp(r[i].rate, "import"))) continue;
             if (!strcmp(r[i].unit, "kWh")) kwh[r[i].ep] = r[i].value;
             else if (!strcmp(r[i].unit, "W")) w[r[i].ep] = r[i].value;
         } else if (!strcmp(r[i].type, "gas") && r[i].ep == 1) {
@@ -77,6 +83,11 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
             else if (!strcmp(r[i].unit, "m3/h")) gas_m3h = r[i].value;
         }
     }
+    /* analog electricity (hdrv_p1's analogElec, configuration P2 = 1) is
+     * read on endpoint 2, one counter: as the normal tariff when the smart
+     * meter endpoints give nothing (capture .24 2026-12-09; values not yet
+     * seen non-zero) */
+    if (isnan(kwh[4]) && isnan(kwh[6]) && !isnan(kwh[2])) { kwh[4] = kwh[2]; if (isnan(w[4])) w[4] = w[2]; }
     int any = 0;
     if (!isnan(kwh[4])) { meter_state.reading_elec_normal_wh = kwh[4] * 1000.0; any = 1; }
     if (!isnan(kwh[6])) { meter_state.reading_elec_low_wh    = kwh[6] * 1000.0; any = 1; }
@@ -114,7 +125,7 @@ void meteradapter_own_info(const zwave_node_t * nodes, int nn, const own_reading
         for (int k = 0; k < n; k++) {
             if (r[k].node != nodes[i].node_id) continue;
             if (r[k].age_s <= READING_MAX_AGE_S) fresh = 1;
-            if (!strcmp(r[k].type, "electric") && !strcmp(r[k].unit, "kWh") && (r[k].ep == 4 || r[k].ep == 6)) elec = 1;
+            if (!strcmp(r[k].type, "electric") && !strcmp(r[k].unit, "kWh") && (r[k].ep == 2 || r[k].ep == 4 || r[k].ep == 6)) elec = 1;
             if (!strcmp(r[k].type, "gas") && r[k].ep == 1) gas = 1;
         }
         d->dev_status = fresh ? 2 : 1;          /* 2 connected, 1 not (no readings) */

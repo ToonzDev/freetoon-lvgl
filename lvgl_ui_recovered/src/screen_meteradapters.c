@@ -645,11 +645,13 @@ static void flow_set(int f) {
         break;
     case F_CFG_LOADING:
         if (zwave_own_driver()) {
-            /* Which meters the adapter reads (smart meter, analog, laser) and
-             * the pulse settings are hdrv_p1's work: what it sends the adapter
-             * for that was never captured, and guessed configuration
-             * parameters could stop the adapter from reading the meter. The
-             * settings live in the adapter, so they stay as they are. */
+            /* Which meters the adapter reads and the pulse settings are
+             * hdrv_p1's work. Its frames for analog electricity / gas are
+             * known (capture .24 2026-12-09, freetoon_zwave/README.md), but
+             * there is no known way back (no "off" frame), analog readings
+             * were never seen with a real meter, the gas divider is applied
+             * by hdrv_p1 on the Toon, and laser / heat / solar are unknown.
+             * The settings live in the adapter, so they stay as they are. */
             g_flow = F_CFG_OWN;
             ov_text(T_CFG, tr("FreeToon leest de meetadapter hier zelf uit, zonder de Eneco-software. Welke meters "
                               "de adapter uitleest (slimme meter, analoge meter of laser) en de pulsinstellingen "

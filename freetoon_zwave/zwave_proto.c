@@ -230,6 +230,20 @@ int zw_meter_adapter_setup(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node
     return rc;
 }
 
+int zw_meter_adapter_config(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id,
+                            int param, int size, long value) {
+    if (node_id != ctrl->meter_node || !ctrl->nodes[node_id].present) return -1;
+    if (param < 0 || param > 3 || (size != 1 && size != 2)) return -1;
+    if (value < 0 || value > (size == 1 ? 0xFF : 0xFFFF)) return -1;
+    uint8_t cfg[6] = { 0x70, 0x04, (uint8_t)param, (uint8_t)size, 0, 0 };
+    if (size == 1) cfg[4] = (uint8_t)value;
+    else { cfg[4] = (uint8_t)(value >> 8); cfg[5] = (uint8_t)value; }
+    int rc = zw_send_cmd(ser, ctrl, node_id, 0, 1, cfg, (size_t)(4 + size));
+    fprintf(stderr, "[zw] meter adapter node %u: parameter %d = %ld (%s)\n", node_id, param, value,
+            rc ? "not delivered" : "ok");
+    return rc;
+}
+
 /* ---- include / exclude ------------------------------------------------ */
 
 static int mgmt_start(zw_serial_t *ser, zw_controller_t *ctrl, int mode, int timeout_s) {

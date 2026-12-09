@@ -41,10 +41,67 @@ Eneco's software), as the replacement for `hdrv_zwave`. Status and plan:
   command 0x0D), sent unasked every ~10 s. Endpoint 1 = gas (m3, m3/h),
   4 = electricity normal tariff (kWh, kW), 6 = low tariff, 5 / 7 = export of
   those two. All decoded here (`zw_parse_mtm_current`).
-- **Not done:** the meter adapter's own configuration (which meters it reads,
-  pulse settings): what hdrv_p1 sends for that was never captured. No S0/S2
+- **Not done:** setting the meter adapter's configuration from FreeToon (which
+  meters it reads, pulse settings): the frames for analog electricity / gas are
+  known now (section below), but not enough to offer it safely. No S0/S2
   security (the meter adapter and the plugs seen so far use none).
 - The BoxTalk front (`--bxt`) stays experimental and unused.
+
+## The meter adapter's configuration (capture on .24, 2026-12-09)
+
+hdrv_zwave's serial line on .24 (Toon 1, original software, meter adapter node
+6 `HAE_METER_v2`, HomeID FDC92B0B), tapped while the meters were changed in
+FreeToon's Meetadapters screen (through hdrv_p1). Every write is a CRC-16
+encapsulated Configuration Set `70 04 <param> <size> <value>` to the node itself:
+
+| FreeToon / hdrv_p1 request | Frames to the adapter |
+|---|---|
+| SetSensorConfiguration p1Elec (none -> smart meter) | none; only Manufacturer Specific / Device Specific Get (`72 06`), `7A 01`, and MTM capability / status / data gets on endpoints 3, 5, 4, 6 |
+| analogElec | P2 = 1 (1 byte), P3 = 4000 (2 bytes) |
+| SetMeterConfiguration elec 0.6666667 Wh/imp (divider 1499.99925, type 4) | P3 = 5999 |
+| analogElec + p1Gas | P2 = 1, P3 = 5999; nothing for p1Gas |
+| analogElec + analogGas | P2 = 1, P3 = 5999, P0 = 1 (1 byte), P1 = 400 (2 bytes) |
+| SetMeterConfiguration gas 12 L/puls (120, type 11), later 108 rev/m3 (type 10) | only P0 = 1 again; P1 stays 400 |
+| analogGas only (electricity -> none) | P0 = 1, P1 = 400; **no frame turns analog electricity off** (P2 stays 1) |
+
+What follows from it:
+- **P2 / P0 switch analog electricity / gas on.** No frame ever turned them off
+  (not when going back to "smart meter" or "none"). So either the adapter reads
+  both inputs anyway, or hdrv_p1 never turns them off.
+- **P3 = 4 x imp/kWh, truncated** (4000 = the default 1000 imp/kWh; 4 x 1499.99925
+  = 5999.997 -> 5999).
+- **The gas divider is applied by hdrv_p1 on the Toon,** not in the adapter.
+  P1 = 400 (4 x 100 pulses/m3, i.e. the 10 L/puls default) never follows the
+  divider. hdrv_p1 keeps the divider per usage in `config_hdrv_p1.xml`
+  (`<name>gas.<adapter>`: `<divider>108.00</divider><divider_type>10</divider_type>`;
+  `elec_delivered_total...`: `1500.00`, type 4).
+- **Endpoints on this adapter:** analog electricity is read on **endpoint 2**
+  (Current Data Get dataset 0x11: counter + power), gas on **endpoint 1** (dataset
+  0x03, for p1Gas and analogGas alike). The smart-meter electricity endpoints 3 / 5
+  report rate 0x81 (import) and 4 / 6 rate 0x82 (export). **On .18, 4 / 6 were
+  import** (checked against hcb_rrd), so the layout differs between adapters (.24's
+  is older and frozen). FreeToon therefore uses a counter only when the report's
+  direction matches the endpoint (`meteradapter_own.c`), and takes endpoint 2 as
+  the counter when 4 / 6 give nothing.
+- All readings in analog mode were 0 (no meter attached), so the scaling of analog
+  readings is not seen yet. hdrv_zwave also polls MTM Status (`3D 09`) on the
+  active endpoints every minute.
+
+**Decision (2026-12-09): the settings stay read-only in FreeToon on the own
+driver.** The Dutch explanation behind "Meters" stays. Reasons:
+- there is no known way back (no "off" frame);
+- analog readings were never seen with a real meter, so their scale (and how
+  hdrv_p1's Toon-side gas divider applies) is unverified;
+- laser, heat and solar were not captured.
+
+For device tests the driver can already send exactly hdrv_p1's frames:
+`GET /ma_config?param=P&size=S&value=V` (driver mode, the meter adapter only,
+parameters 0..3; the self-test checks the frames against the capture byte for
+byte). To turn the screens on we need, on a Toon with a real analog meter or a
+pulse source:
+- the adapter's reports on endpoint 2 / 1 with pulses counted (scale vs. P3 / P1);
+- what P2 = 0 / P0 = 0 does;
+- hdrv_p1's divider handling for gas (pulses x divider vs. the adapter's m3).
 
 ## Safety
 
@@ -100,6 +157,7 @@ original software when `/mnt/data/freetoon_zwave_use` exists at its start
 | `GET /rename?node=N&name=X` | idem (URL-encoded name) |
 | `GET /heal`, `/include?start=1\|0`, `/exclude?start=1\|0` | idem |
 | `GET /remove_failed?node=N` | idem; `{"ok":0,"err":"alive"}` when the node answers. Blocks the driver up to ~40 s |
+| `GET /ma_config?param=P&size=S&value=V` | idem; one configuration parameter (0..3) of the meter adapter, as hdrv_p1 sets it (device tests) |
 
 ## Store (`/mnt/data/freetoon_zwave.cfg`)
 
