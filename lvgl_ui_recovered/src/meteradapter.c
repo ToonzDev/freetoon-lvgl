@@ -13,6 +13,7 @@
 #include "http.h"
 #include "ma_admin.h"
 #include "i18n.h"
+#include "zwave.h"
 #include <pthread.h>
 #include <unistd.h>
 #include <time.h>
@@ -96,6 +97,9 @@ void probe_happ_pwrusage(void) {
     static int log_budget = 5;
     static int last_status = -1; /* 1 = got usage, 0 = null, -2 = fetch error */
 
+    /* FreeToon's own Z-Wave driver (always on ReToon): meteradapter_own.c
+     * feeds meter_state; there is no happ_pwrusage to ask (#121) */
+    if (zwave_own_driver()) return;
     if (http_fetch_to("http://127.0.0.1:10080/happ_pwrusage?action=GetCurrentUsage", buf, sizeof(buf), 2) == 0) {
         float usage_w = 0.0f;
         int got_usage = 0;
@@ -223,6 +227,7 @@ static void poll_solar(void) {
     /* The powerUsage dataset's valueSolar (what the stock "Zon nu" tile
      * shows) wins; this HTTP field is only the fallback without it. */
     if (meter_state.ds_solar_at && (long)time(NULL) - meter_state.ds_solar_at < 60) return;
+    if (zwave_own_driver()) return;     /* no happ_pwrusage with the own driver (#121) */
     char buf[512];
     if (http_fetch_to("http://127.0.0.1:10080/happ_pwrusage?action=GetCurrentUsage", buf, sizeof buf, 2) != 0) return;
     float w;
