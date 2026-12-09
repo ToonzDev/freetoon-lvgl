@@ -4,6 +4,42 @@
 
 [ReToon](https://github.com/ToonSoftwareCollective/ReToon) is a replacement operating system for the Toon 1 and Toon 2 by Igor (ToonSoftwareCollective). It is a smart display and thermostat for Home Assistant.
 
+**Update 2026-12-09:** picked up again as backlog #121 (FreeToon on ReToon without Eneco software, docs/ENECO-INVENTORY.md). The section below describes how it is installed; the rest of this document is the history of the first attempt.
+
+---
+
+## Installing FreeToon for ReToon
+
+The route: install FreeToon on the original software, then switch to ReToon from FreeToon. ReToon keeps the original data partition as `/mnt/data`, so FreeToon's files there are used by both systems.
+
+**What `install.sh` (and the self-update) puts in `/mnt/data`, on both systems:**
+
+| File | Used by |
+|---|---|
+| `toonui`, helpers, `pwa/ui` | FreeToon on both systems (as before) |
+| `freetoon_zwave` | the own Z-Wave driver, the build for this Toon (release asset `freetoon_zwave` or `freetoon_zwave-toon1`). On the original software nothing starts it (only the opt-in `freetoon_zwave_use`) |
+| `freetoon-retoon/99-freetoon.sh` | the boot script, parked |
+| `freetoon-retoon/freetoon-retoon.sh` | the helper that places the boot script (`place`), or removes it (`remove`) |
+
+`freetoon-retoon.sh place` copies the parked boot script to `/mnt/data/toon-os/bootscripts/99-freetoon.sh`, where ReToon's `S90toon-bootscripts` starts it at every start. Rules:
+- An installed boot script is only replaced by a newer one (the line `# freetoon-bootscript-version: N`; none counts as 0). Raise that number with every change to `99-freetoon.sh`.
+- One switched off with `chmod -x` stays off, also when it is replaced. Deleting it is not enough: FreeToon on the original software puts it back.
+- Written as a non-executable temporary file next to its place, synced, then renamed; `/mnt/data` is remounted read-write first on ReToon.
+
+**When it is placed:**
+1. `install.sh` on the original software: when `/mnt/data/toon-os` exists (ReToon was installed here before).
+2. `ui_launcher.sh`, at every FreeToon start on the original software: the same, so a missing or older boot script comes back.
+3. **"Naar ReToon"** (Instellingen > UI-modus, with the ReToon app installed): after `hist_ready_for_retoon()`, and right before the request goes to the ReToon app, `place --enable` (creates the folder; switches a disabled boot script on). If that fails, or `/mnt/data/freetoon_zwave` is missing, ReToon is not started and the dialog says to update FreeToon first.
+4. `install.sh` on ReToon (the self-update).
+
+**Why before the hand-over works:** the ReToon app's `retoon.sh` (ToonSoftwareCollective/ReToon, read 2026-12-09) writes only `toon-os/rootfs.squashfs`, `boot.scr`, `uImage-toon1-flash` / `vendor-uImage` (Toon 1), `config/` (WiFi, thermostat, Z-Wave keys), `firmware/` and a temporary `download/`. It never creates, empties or removes `toon-os/bootscripts/`. A fresh ReToon has no such folder (seen on .24), so FreeToon creates it. Assumption, to confirm with Igor: ReToon's own updates leave `bootscripts/` alone as well.
+
+**Self-update on ReToon:** the update window and the nightly auto-update run the release's `install.sh` as on the original software. It recognises ReToon (`/etc/retoon-version`; Toon 1 by "Toon 1" in `/proc/device-tree/model`, else `uname -m` armv5), downloads into RAM (`/var/volatile/tmp`), remounts `/mnt/data` read-write when needed and replaces every FreeToon file in `/mnt/data` atomically, including the original software's helpers there (plain files that only the original software runs; they must match the new `toonui`, which the original software would otherwise not offer to update). Nothing outside `/mnt/data` is touched: no inittab, `/qmf`, firewall, tsc, OT bridge or qt-gui, and no `ui_choice` / `toonui.cfg` seeding. Then it places the boot script, stops `freetoon_zwave` and `toonui` with SIGTERM (FreeToon writes its history store first; SIGKILL after 10 s) and the boot script's loops start the new ones. The boot script that runs keeps its old version until the next start. `install.sh --uninstall` refuses on ReToon, and so does `install.sh` from a PC against a ReToon Toon.
+
+**Uninstall** (original software) removes the boot script from `toon-os/bootscripts/`, `freetoon-retoon/` and `freetoon_zwave`; ReToon then starts its own UI. The driver's store (`freetoon_zwave.cfg`) and the history stay, like other data. For plain ReToon without uninstalling: `chmod -x /mnt/data/toon-os/bootscripts/99-freetoon.sh`.
+
+**Release recipe:** besides the usual assets, `freetoon_zwave` and `freetoon_zwave-toon1` (`make -C freetoon_zwave TARGET=toon2` / `TARGET=toon1`, from the release commit; both do the ABI check), in `SHA256SUMS`. The two scripts come from `scripts/retoon/` at the release tag, like the other helpers. A release without the driver assets still updates `toonui`; the driver then keeps its old version.
+
 ---
 
 ## 1. Decision
