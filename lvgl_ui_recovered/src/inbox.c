@@ -2,8 +2,9 @@
  * Inbox model: the list of messages, read state (local, in
  * /mnt/data/toonui_inbox.txt, one UUID per line, as the store has no read
  * flag) and holding back the stock "no internet" notices. The messages
- * themselves come from the message store (msgstore.h; today happ_usermsg,
- * msg_eneco.c), which hands its whole list to inbox_set_all().
+ * themselves come from the message store (msgstore.h: happ_usermsg in
+ * msg_eneco.c, or on ReToon FreeToon's own file in msg_local.c), which hands
+ * its whole list to inbox_set_all().
  */
 #include "inbox.h"
 #include "msgstore.h"
@@ -24,21 +25,41 @@ volatile int    inbox_unread = 0;
 #define READ_FILE "/mnt/data/toonui_inbox.txt"
 
 /* Read-uuid persistence — small list of UUIDs marked as read.
-   Loaded into memory at boot; appended-to when the user marks one read. */
+   Loaded from the file on first use; appended-to when the user marks one
+   read. When full, the oldest entry goes (its message is long gone). */
 #define READ_LIST_MAX 64
 static char read_list[READ_LIST_MAX][INBOX_UUID_LEN];
 static int  read_list_n = 0;
+static pthread_once_t read_list_once = PTHREAD_ONCE_INIT;
+
+static void read_list_append(const char * uuid) {
+    if (read_list_n >= READ_LIST_MAX) {
+        memmove(read_list[0], read_list[1], (READ_LIST_MAX - 1) * sizeof read_list[0]);
+        read_list_n = READ_LIST_MAX - 1;
+    }
+    snprintf(read_list[read_list_n], INBOX_UUID_LEN, "%s", uuid);
+    read_list_n++;
+}
+static void read_list_load(void) {
+    FILE * f = fopen(READ_FILE, "r");
+    if (!f) return;
+    char line[80];
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (line[0]) read_list_append(line);
+    }
+    fclose(f);
+}
 
 static int is_in_read_list(const char * uuid) {
+    pthread_once(&read_list_once, read_list_load);
     for (int i = 0; i < read_list_n; i++)
         if (strcmp(read_list[i], uuid) == 0) return 1;
     return 0;
 }
 static void add_to_read_list(const char * uuid) {
     if (is_in_read_list(uuid)) return;
-    if (read_list_n >= READ_LIST_MAX) return;
-    snprintf(read_list[read_list_n], INBOX_UUID_LEN, "%s", uuid);
-    read_list_n++;
+    read_list_append(uuid);
 }
 
 void inbox_persist(void) {
@@ -157,8 +178,12 @@ void inbox_mark_read(const char * uuid) {
 
 /* Delete from the message store + drop from the local list at once (the
  * store's new list follows, but the screen should not wait for it). */
-void inbox_delete(const char * uuid) {
-    if (!uuid) return;
+void inbox_delete(const char * uuid_in) {
+    if (!uuid_in) return;
+    /* A copy: callers pass inbox_msgs[i].uuid, which a store that answers at
+     * once (msg_local.c) overwrites with the next message's uuid. */
+    char uuid[INBOX_UUID_LEN];
+    snprintf(uuid, sizeof uuid, "%s", uuid_in);
     /* find message to get its type/subType */
     char type[INBOX_TYPE_LEN] = "";
     char st[INBOX_TYPE_LEN] = "";
@@ -188,9 +213,16 @@ void inbox_delete(const char * uuid) {
         }
     }
     pthread_mutex_unlock(&g_mtx);
-    memmove(&inbox_msgs[idx], &inbox_msgs[idx + 1],
-            (inbox_count - idx - 1) * sizeof(inbox_msg_t));
-    inbox_count--;
+    /* Find it again: a store that answers at once (msg_local.c) has already
+     * handed over the new list, without this message. */
+    idx = -1;
+    for (int i = 0; i < inbox_count; i++)
+        if (strcmp(inbox_msgs[i].uuid, uuid) == 0) { idx = i; break; }
+    if (idx >= 0) {
+        memmove(&inbox_msgs[idx], &inbox_msgs[idx + 1],
+                (inbox_count - idx - 1) * sizeof(inbox_msg_t));
+        inbox_count--;
+    }
     int unread = 0;
     for (int i = 0; i < inbox_count; i++) if (!inbox_msgs[i].read) unread++;
     inbox_unread = unread;
