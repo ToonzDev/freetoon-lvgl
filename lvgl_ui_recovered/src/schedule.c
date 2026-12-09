@@ -978,13 +978,16 @@ int schedule_save(void) {
     /* If in slave/client mode: update Master Toon only, do NOT alter slave's local files or BoxTalk */
     if (settings.client_mode && settings.master_host[0]) {
         /* a FreeToon master saves it in its own thermostat (stock or ReToon) */
-        if (client_link_schedule_save() == 0) {
+        int crc = client_link_schedule_save();
+        if (crc == 0) {
             fprintf(stderr, "[sched] saved %d entries on the FreeToon master\n", schedule_count);
             return 0;
         }
         /* a FreeToon master that did not take it: its hcb_config is not the
-         * way round (none on ReToon); only a stock master gets the old route */
-        if (client_link_master_known_freetoon()) {
+         * way round (none on ReToon); only a stock master, or a FreeToon
+         * master older than /api/schedule (-2: it answered 404, so it runs
+         * the stock thermostat), gets the old route */
+        if (crc != -2 && client_link_master_known_freetoon()) {
             fprintf(stderr, "[sched] the FreeToon master did not take the program\n");
             return -1;
         }

@@ -1322,7 +1322,12 @@ int client_link_schedule_save(void) {
     int code = post_body("/api/schedule", body);
     fprintf(stderr, "[client_link] weekly program (%d entries) to the master: HTTP %d\n",
             schedule_count, code);
-    return (code >= 200 && code < 300) ? 0 : -1;
+    if (code >= 200 && code < 300) return 0;
+    /* A FreeToon master older than this route (1.0.32 and before) answers
+     * 404: it still runs the stock thermostat, so schedule.c may take the
+     * old hcb_config route. Any other failure stays a failure. */
+    if (code == 404 || code == 405) return -2;
+    return -1;
 }
 
 /* Delete one of the master's messages (the Inbox on a client shows the
