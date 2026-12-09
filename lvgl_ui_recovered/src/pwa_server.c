@@ -2773,7 +2773,8 @@ static int handle_logs_index_get(int fd) {
     pos += snprintf(body + pos, sizeof(body) - pos,
         "<p style=\"margin-top:20px\">Koppelingen: <a href=\"/homey\" style=\"color:#38bdf8\">Homey (adres en API-sleutel)</a>"
         " &middot; <a href=\"/solar\" style=\"color:#38bdf8\">Zonnepanelen (omvormer)</a>"
-        " &middot; <a href=\"/schema\" style=\"color:#38bdf8\">Schakelschema</a></p>"
+        " &middot; <a href=\"/schema\" style=\"color:#38bdf8\">Schakelschema</a>"
+        " &middot; <a href=\"/postnl\" style=\"color:#38bdf8\">PostNL &amp; DHL</a></p>"
         "<p style=\"margin-top:20px;text-align:center\"><a href=\"/\" class=\"btn btn-sec\">&larr; Terug naar Toon</a></p>"
         "</div></body></html>");
 
@@ -3389,6 +3390,192 @@ static int handle_agenda_post(int fd, const char * req, const char * body) {
     return send_redirect(fd, "/agenda?saved", NULL);
 }
 
+/* ---------------------------------------------------------------- /postnl
+ * PostNL & DHL settings page — lets the user paste credentials from a
+ * browser/password manager into /mnt/data/integrations/postnl/postnl.conf. */
+#define POSTNL_CONF_DIR  "/mnt/data/integrations/postnl"
+#define POSTNL_CONF_FILE POSTNL_CONF_DIR "/postnl.conf"
+#define POSTNL_TRIG_FILE POSTNL_CONF_DIR "/reload.trig"
+#define POSTNL_STAT_FILE POSTNL_CONF_DIR "/state.json"
+
+typedef struct {
+    char user[128];
+    char pass[128];
+    char dhl_user[128];
+    char dhl_pass[128];
+    int  interval;
+    int  months;
+    int  custom_name;
+    int  notify;
+} postnl_web_cfg_t;
+
+static void postnl_web_load(postnl_web_cfg_t * c) {
+    memset(c, 0, sizeof *c);
+    c->interval = 120;
+    c->months = 1;
+    c->custom_name = 1;
+    FILE * f = fopen(POSTNL_CONF_FILE, "r");
+    if (!f) return;
+    char line[320];
+    while (fgets(line, sizeof line, f)) {
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = 0;
+        if (!strncmp(line, "username=", 9)) snprintf(c->user, sizeof c->user, "%s", line + 9);
+        else if (!strncmp(line, "password=", 9)) snprintf(c->pass, sizeof c->pass, "%s", line + 9);
+        else if (!strncmp(line, "dhl_username=", 13)) snprintf(c->dhl_user, sizeof c->dhl_user, "%s", line + 13);
+        else if (!strncmp(line, "dhl_password=", 13)) snprintf(c->dhl_pass, sizeof c->dhl_pass, "%s", line + 13);
+        else if (!strncmp(line, "interval=", 9)) {
+            int v = atoi(line + 9);
+            c->interval = (v < 20) ? 20 : (v > 1440 ? 1440 : v);
+        } else if (!strncmp(line, "history_months=", 15)) {
+            int v = atoi(line + 15);
+            c->months = (v < 1) ? 1 : (v > 24 ? 24 : v);
+        } else if (!strncmp(line, "custom_name=", 12)) {
+            c->custom_name = atoi(line + 12) ? 1 : 0;
+        } else if (!strncmp(line, "notify=", 7)) {
+            c->notify = atoi(line + 7) ? 1 : 0;
+        }
+    }
+    fclose(f);
+}
+
+static void postnl_strip_nl(char * s) {
+    for (char * p = s; *p; p++) if (*p == '\r' || *p == '\n') *p = ' ';
+}
+
+static int handle_postnl_get(int fd, const char * msg) {
+    postnl_web_cfg_t c;
+    postnl_web_load(&c);
+
+    char eu[256], edu[256], status[160] = "Nog geen gegevens opgehaald.";
+    html_attr_esc(eu, sizeof eu, c.user);
+    html_attr_esc(edu, sizeof edu, c.dhl_user);
+
+    FILE * sf = fopen(POSTNL_STAT_FILE, "r");
+    if (sf) {
+        char sbuf[512];
+        size_t n = fread(sbuf, 1, sizeof sbuf - 1, sf);
+        sbuf[n] = 0;
+        fclose(sf);
+        char lu[64] = "";
+        int err = 0;
+        extract_str(sbuf, "lastupdate", lu, sizeof lu);
+        const char * ep = strstr(sbuf, "\"error\":");
+        if (ep) err = atoi(ep + 8);
+        if (err) snprintf(status, sizeof status, "Fout bij ophalen (controleer inloggegevens).");
+        else if (lu[0]) snprintf(status, sizeof status, "Laatste update: %s", lu);
+    }
+
+    char body[8192];
+    int pos = snprintf(body, sizeof body,
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        "<title>FreeToon - PostNL &amp; DHL</title><style>"
+        "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1a2a;color:#e2e8f0;margin:0;padding:24px;line-height:1.5}"
+        ".card{max-width:620px;margin:0 auto;background:#1e293b;border-radius:12px;padding:24px}"
+        "h1{margin-top:0;font-size:22px;color:#fb923c}h2{font-size:16px;color:#38bdf8;margin:20px 0 6px}"
+        "p{color:#94a3b8;font-size:14px}label{display:block;margin:10px 0 4px;font-size:14px}"
+        "input[type=text],input[type=password],input[type=number]{width:100%%;box-sizing:border-box;padding:9px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:14px}"
+        ".row{display:flex;align-items:center;gap:8px;margin-top:12px}.row label{margin:0}"
+        ".grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}"
+        ".btn{background:#ea580c;color:#fff;border:0;padding:10px 20px;border-radius:6px;font-size:14px;cursor:pointer;margin-top:18px;text-decoration:none;display:inline-block}"
+        ".btn-sec{background:#334155;color:#e2e8f0}.st{background:#0f172a;border-radius:8px;padding:10px 14px;margin-top:18px}"
+        ".msg{color:#4ade80;font-weight:500}</style></head><body><div class=\"card\">"
+        "<h1>PostNL &amp; DHL Pakketten</h1>"
+        "<p>Vul hieronder uw Mijn PostNL en/of Mijn DHL accountgegevens in. "
+        "Laat een wachtwoord op <code>********</code> staan om het huidige wachtwoord te behouden.</p>"
+        "%s%s%s"
+        "<form method=\"post\" action=\"/postnl\">"
+        "<h2>PostNL</h2>"
+        "<label>PostNL E-mailadres</label>"
+        "<input type=\"text\" name=\"username\" value=\"%s\" autocomplete=\"email\">"
+        "<label>PostNL Wachtwoord</label>"
+        "<input type=\"password\" name=\"password\" value=\"%s\" autocomplete=\"current-password\">"
+        "<h2>DHL (optioneel)</h2>"
+        "<label>DHL E-mailadres</label>"
+        "<input type=\"text\" name=\"dhl_username\" value=\"%s\" autocomplete=\"email\">"
+        "<label>DHL Wachtwoord</label>"
+        "<input type=\"password\" name=\"dhl_password\" value=\"%s\" autocomplete=\"current-password\">"
+        "<h2>Opties</h2>"
+        "<div class=\"grid\">"
+        "<div><label>Interval (min, 20-1440)</label>"
+        "<input type=\"number\" name=\"interval\" min=\"20\" max=\"1440\" value=\"%d\"></div>"
+        "<div><label>Historie (maanden, 1-24)</label>"
+        "<input type=\"number\" name=\"history_months\" min=\"1\" max=\"24\" value=\"%d\"></div>"
+        "</div>"
+        "<div class=\"row\"><input type=\"checkbox\" id=\"cn\" name=\"custom_name\" value=\"1\"%s>"
+        "<label for=\"cn\">Eigen pakketnaam tonen (indien beschikbaar)</label></div>"
+        "<div class=\"row\"><input type=\"checkbox\" id=\"nt\" name=\"notify\" value=\"1\"%s>"
+        "<label for=\"nt\">Pop-up melding op Toon bij nieuw pakket</label></div>"
+        "<button class=\"btn\">Opslaan</button></form>"
+        "<div class=\"st\"><b>Status:</b> %s</div>"
+        "<p style=\"margin-top:20px;text-align:center\"><a href=\"/\" class=\"btn btn-sec\">&larr; Terug naar Toon</a></p>"
+        "</div></body></html>",
+        msg ? "<p class=\"msg\">" : "", msg ? msg : "", msg ? "</p>" : "",
+        eu, c.pass[0] ? "********" : "",
+        edu, c.dhl_pass[0] ? "********" : "",
+        c.interval, c.months,
+        c.custom_name ? " checked" : "",
+        c.notify ? " checked" : "",
+        status);
+    if (pos < 0 || pos >= (int)sizeof body) return send_status(fd, 500, "Internal Server Error", "page too large");
+    char hdr[200];
+    int hn = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\n"
+        "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n", pos);
+    if (sock_send_all(fd, hdr, hn) < 0) return -1;
+    return sock_send_all(fd, body, pos);
+}
+
+static int handle_postnl_post(int fd, const char * req, const char * body) {
+    if (!homey_same_origin(req))
+        return send_status(fd, 403, "Forbidden", "cross-site request refused");
+    postnl_web_cfg_t c;
+    postnl_web_load(&c);
+
+    char tmp[128], iv[16] = "", hm[16] = "", v[8] = "";
+    if (form_get(body, "username", tmp, sizeof tmp)) {
+        postnl_strip_nl(tmp);
+        snprintf(c.user, sizeof c.user, "%s", tmp);
+    }
+    if (form_get(body, "password", tmp, sizeof tmp)) {
+        postnl_strip_nl(tmp);
+        if (strcmp(tmp, "********") != 0) snprintf(c.pass, sizeof c.pass, "%s", tmp);
+    }
+    if (form_get(body, "dhl_username", tmp, sizeof tmp)) {
+        postnl_strip_nl(tmp);
+        snprintf(c.dhl_user, sizeof c.dhl_user, "%s", tmp);
+    }
+    if (form_get(body, "dhl_password", tmp, sizeof tmp)) {
+        postnl_strip_nl(tmp);
+        if (strcmp(tmp, "********") != 0) snprintf(c.dhl_pass, sizeof c.dhl_pass, "%s", tmp);
+    }
+    if (form_get(body, "interval", iv, sizeof iv) && iv[0]) {
+        int n = atoi(iv);
+        c.interval = (n < 20) ? 20 : (n > 1440 ? 1440 : n);
+    }
+    if (form_get(body, "history_months", hm, sizeof hm) && hm[0]) {
+        int n = atoi(hm);
+        c.months = (n < 1) ? 1 : (n > 24 ? 24 : n);
+    }
+    c.custom_name = form_get(body, "custom_name", v, sizeof v) ? 1 : 0;
+    c.notify = form_get(body, "notify", v, sizeof v) ? 1 : 0;
+
+    mkdir(POSTNL_CONF_DIR, 0755);
+    FILE * f = fopen(POSTNL_CONF_FILE, "w");
+    if (!f) return handle_postnl_get(fd, "Kon instellingen niet opslaan (schrijffout).");
+    fprintf(f, "username=%s\npassword=%s\ndhl_username=%s\ndhl_password=%s\n"
+               "interval=%d\nhistory_months=%d\ncustom_name=%d\nnotify=%d\n",
+            c.user, c.pass, c.dhl_user, c.dhl_pass,
+            c.interval, c.months, c.custom_name, c.notify);
+    fclose(f);
+
+    FILE * t = fopen(POSTNL_TRIG_FILE, "w");
+    if (t) { fprintf(t, "1\n"); fclose(t); }
+
+    return send_redirect(fd, "/postnl?saved", NULL);
+}
+
 /* ---------------------------------------------------------------- /solar
  * Solar production (BACKLOG #60). An inverter app (marketplace, e.g.
  * "inverters") POSTs its readings to /api/v1/solar/source; this page shows
@@ -3965,6 +4152,8 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/ha"))          return handle_ha_get(fd, NULL, 0);
         if (!strcmp(path, "/agenda"))       return handle_agenda_get(fd, NULL);
         if (!strcmp(path, "/agenda?saved")) return handle_agenda_get(fd, "Opgeslagen. De Toon haalt de agenda nu op.");
+        if (!strcmp(path, "/postnl"))       return handle_postnl_get(fd, NULL);
+        if (!strcmp(path, "/postnl?saved")) return handle_postnl_get(fd, "Opgeslagen. PostNL & DHL worden nu opnieuw opgehaald.");
         if (!strcmp(path, "/homey?saved")) return handle_homey_get(fd, "Opgeslagen.");
         if (!strcmp(path, "/solar"))       return handle_solar_get(fd, req, NULL);
         if (!strncmp(path, "/solar/callback", 15)) return handle_solar_callback(fd, req);
@@ -4009,6 +4198,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/client"))         return handle_client_post(fd, req, body);
         if (!strcmp(path, "/ha"))             return handle_ha_post(fd, req, body);
         if (!strcmp(path, "/agenda"))         return handle_agenda_post(fd, req, body);
+        if (!strcmp(path, "/postnl"))         return handle_postnl_post(fd, req, body);
         if (!strcmp(path, "/solar"))          return handle_solar_post(fd, req, body);
         if (!strcmp(path, "/schema"))         return handle_schema_post(fd, req, body);
         if (!strcmp(path, "/api/v1/boiler/remote")) return handle_boiler_remote_post(fd, body);
