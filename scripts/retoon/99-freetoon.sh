@@ -18,6 +18,9 @@
 # - "Terug naar ReToon" in FreeToon (Instellingen > UI-modus) leaves the
 #   marker /run/freetoon-to-retoon and exits: the apps stop, /mnt/data goes
 #   back to read-only and ReToon's own UI starts again.
+# - Z-Wave (meter adapter, plugs): FreeToon's own driver
+#   /mnt/data/freetoon_zwave (the build for this Toon), see zwave_start
+#   below. "Terug naar ReToon" stops it and gives the chip back.
 #
 # Not for the original Toon software: there inittab + ui_launcher.sh start
 # FreeToon.
@@ -26,6 +29,75 @@ FT=/mnt/data/toonui
 MARK=/run/freetoon-to-retoon
 LOG=/var/volatile/tmp/toonui.log
 CHROOT=/mnt/data/freetoon-stock-chroot.sh
+
+# ---- Z-Wave ---------------------------------------------------------------
+# FreeToon talks to the Z-Wave chip through its own driver (freetoon_zwave
+# --driver --api, 127.0.0.1:10082); FreeToon uses it by itself on ReToon.
+# The chip has one owner. ReToon's toon-zwaved (a Serial API passthrough on
+# :6639 for Z-Wave JS) runs only when the user switched Z-Wave on in ReToon's
+# web interface (mode=remote|local in /mnt/data/toon-os/config/zwave.conf;
+# /etc/init.d/S61toon-zwaved). If it runs, it is stopped with its own init
+# script for as long as FreeToon runs; ReToon's setting is left as it is,
+# and "Terug naar ReToon" starts it again. It is never killed: if it does not
+# stop, FreeToon's driver is not started (FreeToon then shows no Z-Wave).
+# /mnt/data/freetoon_zwave_off leaves Z-Wave to ReToon altogether.
+ZW=/mnt/data/freetoon_zwave
+ZWLOG=/var/volatile/tmp/freetoon_zwave.log
+ZWOFF=/mnt/data/freetoon_zwave_off
+ZWINIT=/etc/init.d/S61toon-zwaved
+ZWSTOPPED=/run/freetoon-stopped-toon-zwaved
+
+zwave_start() {
+    [ -x "$ZW" ] || return 0
+    if [ -e "$ZWOFF" ]; then
+        echo "$(date) Z-Wave left to ReToon ($ZWOFF)" >> "$ZWLOG"
+        return 0
+    fi
+    # the chip's port, as S61toon-zwaved picks it
+    if grep -q "Toon 1" /proc/device-tree/model 2>/dev/null; then
+        ZWDEV=/dev/ttymxc2
+    else
+        ZWDEV=/dev/ttymxc1
+    fi
+    if pidof toon-zwaved >/dev/null 2>&1; then
+        echo "$(date) stopping ReToon's toon-zwaved while FreeToon runs" >> "$ZWLOG"
+        [ -x "$ZWINIT" ] && "$ZWINIT" stop >> "$ZWLOG" 2>&1 && : > "$ZWSTOPPED"
+        i=0
+        while pidof toon-zwaved >/dev/null 2>&1 && [ $i -lt 10 ]; do
+            sleep 1
+            i=$((i + 1))
+        done
+        if pidof toon-zwaved >/dev/null 2>&1; then
+            echo "$(date) toon-zwaved still runs: FreeToon's Z-Wave driver not started" >> "$ZWLOG"
+            return 0
+        fi
+    fi
+    # respawn loop; a quick exit (chip not answering, port busy) waits longer
+    ( while [ ! -e "$MARK" ]; do
+          if [ -f "$ZWLOG" ] && [ "$(wc -c < "$ZWLOG")" -gt 1048576 ]; then
+              mv -f "$ZWLOG" "$ZWLOG.1"
+          fi
+          t0=$(date +%s)
+          "$ZW" --driver --api --meter-adapter auto --import -d "$ZWDEV" >> "$ZWLOG" 2>&1
+          [ -e "$MARK" ] && break
+          if [ $(($(date +%s) - t0)) -lt 30 ]; then sleep 30; else sleep 5; fi
+      done ) &
+}
+
+zwave_stop() {
+    # SIGTERM: the driver ends a running include / exclude before it exits;
+    # its respawn loop sees the marker and ends too
+    for p in $(pidof freetoon_zwave); do kill "$p" 2>/dev/null; done
+    i=0
+    while pidof freetoon_zwave >/dev/null 2>&1 && [ $i -lt 10 ]; do
+        sleep 1
+        i=$((i + 1))
+    done
+    if [ -e "$ZWSTOPPED" ]; then
+        rm -f "$ZWSTOPPED"
+        [ -x "$ZWINIT" ] && "$ZWINIT" start >> "$ZWLOG" 2>&1
+    fi
+}
 
 [ -e /etc/retoon-version ] || exit 0
 [ -x "$FT" ] || exit 0
@@ -50,6 +122,9 @@ for m in /mnt/data/integrations/*/manifest.json; do
       done ) &
 done
 
+# FreeToon's Z-Wave driver, before FreeToon so its API is there
+zwave_start
+
 # Hand the screen over from ReToon's own UI. Its "stop" starts the start-up
 # picture (toon-splash --stop, in the background); it stays up while
 # FreeToon builds its screens, and FreeToon ends it right before its first
@@ -64,10 +139,12 @@ while [ ! -e "$MARK" ]; do
 done
 
 # Back to ReToon: stop the apps (their respawn loops end on the marker),
-# then the stock stack, make /mnt/data read-only again and start ReToon's UI.
+# FreeToon's Z-Wave driver (toon-zwaved again if it ran before), then the
+# stock stack, make /mnt/data read-only again and start ReToon's UI.
 for p in $(ps w | grep -E "integrations-install.sh run|/mnt/data/integrations/" | grep -v grep | awk '{print $1}'); do
     kill "$p" 2>/dev/null
 done
+zwave_stop
 [ -x "$CHROOT" ] && "$CHROOT" stop
 sync
 mount -o remount,ro /mnt/data
