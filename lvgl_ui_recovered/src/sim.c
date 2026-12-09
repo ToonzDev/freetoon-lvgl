@@ -935,45 +935,65 @@ static lv_obj_t * sim_wxicons_create(void) {
     return scr;
 }
 
-static const struct { const char * name; create_fn fn; } SCREENS[] = {
-    { "wxicons",     sim_wxicons_create },
-    { "wxblocks",    sim_wxblocks_create },
-    { "home",        screen_home_create },
-    { "home_stock",  screen_home_stock_create },
-    { "dim",         screen_dim_create },
-    { "thermostat",  screen_thermostat_create },
-    { "settings",    screen_settings_create },
-    { "schedule",    screen_schedule_create },
-    { "stats",       screen_stats_create },
-    { "prices",      screen_prices_create },
-    { "clockfaces",  sim_clockfaces_create },
-    { "forecast",    screen_forecast_create },
-    { "weather14",   screen_weather14_create },
-    { "heater",      screen_heater_advanced_create },
-    { "vent_remote", screen_vent_remote_create },
-    { "vent_adv",    screen_vent_advanced_create },
-    { "lights",      screen_lights_create },
-    { "devices",     screen_devices_create },
-    { "homey",       screen_homey_create },
-    { "tilelights",  screen_tile_lights_create },
-    { "tileflows",   screen_tile_flows_create },
-    { "plugin",      sim_plugin_create },
-    { "schedule_sw", screen_switch_schedule_create },
-    { "marketplace", screen_marketplace_create },
-    { "zwave",       screen_zwave_create },
-    { "wifi",        screen_wifi_create },
-    { "adapters",    screen_adapters_create },
-    { "meteradapters", screen_meteradapters_create },
-    { "domoticz",    screen_domoticz_create },
-    { "ha_devices",  screen_ha_devices_create },
-    { "layout",      screen_layout_editor_create },
-    { "dim_layout",  screen_dim_layout_editor_create },
-    { "dim_grid",    screen_dim_grid_create },
-    { "bootpick",    screen_bootpick_create },
-    { "crypto_pick", screen_crypto_picker_create },
-    { "crypto",      screen_crypto_create },
-    { "templogger",  screen_templogger_create },
-    { "hue",         screen_hue_create },
+/* ---- screen registry ---------------------------------------------------
+ * The one list of screens. Used by `toonui-sim <name>`, `all` (and with it the
+ * layout checker, SIM_CHECK=1), `redrawstat`, `scrollbench` and `soak`.
+ *   name   what you type after toonui-sim
+ *   fn     create function
+ *   flags  SCR_OWNED     built per open and handed to ui_push_owned (the stack
+ *                        deletes it on back): the soak opens and closes these
+ *          SCR_SELF_PUSH fn pushes itself and returns NULL: not rendered by `all`
+ *   prep   optional: sets up mock data right before fn runs (NULL = none)
+ * Add a new screen here, nowhere else. A screen opened with ui_push_owned in
+ * the app must carry SCR_OWNED so the soak covers it. */
+enum { SCR_OWNED = 1, SCR_SELF_PUSH = 2 };
+typedef struct { const char * name; create_fn fn; unsigned flags; void (*prep)(void); } sim_screen_t;
+
+static lv_obj_t * soak_chart(void) { return screen_chart_24h_create(NULL); }
+static lv_obj_t * soak_ha_picker(void) { screen_ha_picker_open("light", NULL); return NULL; }
+
+static const sim_screen_t SCREENS[] = {
+    { "wxicons",       sim_wxicons_create,                0,         NULL },
+    { "wxblocks",      sim_wxblocks_create,               0,         NULL },
+    { "home",          screen_home_create,                0,         NULL },
+    { "home_stock",    screen_home_stock_create,          0,         NULL },
+    { "dim",           screen_dim_create,                 0,         NULL },
+    { "thermostat",    screen_thermostat_create,          0,         NULL },
+    { "settings",      screen_settings_create,            0,         NULL },
+    { "schedule",      screen_schedule_create,            0,         NULL },
+    { "stats",         screen_stats_create,               0,         NULL },
+    { "prices",        screen_prices_create,              SCR_OWNED, NULL },
+    { "clockfaces",    sim_clockfaces_create,             0,         NULL },
+    { "forecast",      screen_forecast_create,            0,         NULL },
+    { "weather14",     screen_weather14_create,           0,         NULL },
+    { "heater",        screen_heater_advanced_create,     SCR_OWNED, NULL },
+    { "vent_remote",   screen_vent_remote_create,         0,         NULL },
+    { "vent_adv",      screen_vent_advanced_create,       SCR_OWNED, NULL },
+    { "lights",        screen_lights_create,              0,         NULL },
+    { "devices",       screen_devices_create,             SCR_OWNED, NULL },
+    { "homey",         screen_homey_create,               SCR_OWNED, NULL },
+    { "tilelights",    screen_tile_lights_create,         SCR_OWNED, NULL },
+    { "tileflows",     screen_tile_flows_create,          SCR_OWNED, NULL },
+    { "plugin",        sim_plugin_create,                 0,         NULL },
+    { "schedule_sw",   screen_switch_schedule_create,     SCR_OWNED, NULL },
+    { "marketplace",   screen_marketplace_create,         0,         NULL },
+    { "zwave",         screen_zwave_create,               0,         NULL },
+    { "wifi",          screen_wifi_create,                0,         NULL },
+    { "adapters",      screen_adapters_create,            0,         NULL },
+    { "meteradapters", screen_meteradapters_create,       0,         NULL },
+    { "domoticz",      screen_domoticz_create,            0,         NULL },
+    { "ha_devices",    screen_ha_devices_create,          0,         NULL },
+    { "layout",        screen_layout_editor_create,       0,         NULL },
+    { "dim_layout",    screen_dim_layout_editor_create,   0,         NULL },
+    { "dim_grid",      screen_dim_grid_create,            0,         NULL },
+    { "bootpick",      screen_bootpick_create,            0,         NULL },
+    { "crypto_pick",   screen_crypto_picker_create,       SCR_OWNED, NULL },
+    { "crypto",        screen_crypto_create,              0,         NULL },
+    { "templogger",    screen_templogger_create,          0,         NULL },
+    { "hue",           screen_hue_create,                 SCR_OWNED, NULL },
+    { "efanlamp",      screen_efanlamp_create,            SCR_OWNED, NULL },
+    { "chart_24h",     soak_chart,                        SCR_OWNED, NULL },
+    { "ha_picker",     soak_ha_picker,                    SCR_OWNED | SCR_SELF_PUSH, NULL },
 };
 #define N_SCREENS ((int)(sizeof SCREENS / sizeof SCREENS[0]))
 
@@ -986,9 +1006,6 @@ static const struct { const char * name; create_fn fn; } SCREENS[] = {
  * them; these counts can. Build with SAN=-fsanitize=address (see Makefile)
  * to also catch use-after-free in timers / delete handlers. Exit code 0 =
  * stable, 1 = growth. */
-static lv_obj_t * soak_chart(void) { return screen_chart_24h_create(NULL); }
-static lv_obj_t * soak_ha_picker(void) { screen_ha_picker_open("light", NULL); return NULL; }
-
 static int count_timers(void) {
     int n = 0;
     for (lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) n++;
@@ -1025,17 +1042,6 @@ static void * soak_cal_thread(void * arg) {
 }
 
 static int sim_soak(int rounds) {
-    static const struct { const char * name; create_fn fn; } OWNED[] = {
-        { "efanlamp",    screen_efanlamp_create },
-        { "devices",     screen_devices_create },
-        { "chart_24h",   soak_chart },
-        { "hue",         screen_hue_create },
-        { "crypto_pick", screen_crypto_picker_create },
-        { "vent_adv",    screen_vent_advanced_create },
-        { "heater",      screen_heater_advanced_create },
-        { "ha_picker",   soak_ha_picker },       /* pushes itself */
-    };
-    const int n_owned = (int)(sizeof OWNED / sizeof OWNED[0]);
     settings.auto_dim_enabled  = 0;
     settings.auto_home_enabled = 0;
     ui_init();
@@ -1045,8 +1051,10 @@ static int sim_soak(int rounds) {
 
     for (int r = 1; r <= rounds; r++) {
         /* 1. open + back, every screen */
-        for (int i = 0; i < n_owned; i++) {
-            lv_obj_t * s = OWNED[i].fn();
+        for (int i = 0; i < N_SCREENS; i++) {
+            if (!(SCREENS[i].flags & SCR_OWNED)) continue;
+            if (SCREENS[i].prep) SCREENS[i].prep();
+            lv_obj_t * s = SCREENS[i].fn();
             if (s) ui_push_owned(s);
             pump(3);
             ui_pop();
@@ -1633,6 +1641,8 @@ int main(int argc, char ** argv) {
         const char * dir = (argc > 2) ? argv[2] : "/tmp";
         char path[256];
         for (int i = 0; i < N_SCREENS; i++) {
+            if (SCREENS[i].flags & SCR_SELF_PUSH) continue;
+            if (SCREENS[i].prep) SCREENS[i].prep();
             snprintf(path, sizeof path, "%s/sim_%s.ppm", dir, SCREENS[i].name);
             g_check_name = SCREENS[i].name;
             render_one(SCREENS[i].fn, path);

@@ -45,7 +45,7 @@ there is no 16 px step.
 - Theme macros read `settings.home_light_mode` when evaluated. Owned screens are rebuilt
   per open, so they follow. Cached screens (home, dim) need `ui_refresh_theme()`.
 - Navigation is `ui_push` / `ui_pop` / `ui_push_owned`. A frame can sit on top of it.
-- Soak covers 8 of 38 screens. `sim.c` has two separate screen lists (`SCREENS[]`, `OWNED[]`).
+- Soak covered 8 screens and `sim.c` had two screen lists (`SCREENS[]`, `OWNED[]`): fixed by the registry (phase 0).
 - `sim_sheets.py` lives outside the repo (`/Users/heinjan/.kiro/crew/workspace/toon1/`).
 - Marketplace `.so` plugins use the host (`plugin_abi.h`). Keep new helpers internal;
   bump `FT_PLUGIN_ABI_VERSION` if an exported function changes.
@@ -61,9 +61,14 @@ there is no 16 px step.
 - [x] False positives fixed: recolor markers are not measured; text clipped away by a parent (carousel pages) is ignored.
 - [x] New check TIGHT: text leaves less than 12 px inside its button.
 - [x] `SIM_LANG=en|nl` and `SIM_LIGHT=0|1`; `scripts/ui_check_matrix.sh` runs all four combinations.
-- [ ] One screen registry (name, create fn, owned, data hook) used by `all`, soak, sheets, checker.
-- [ ] Soak over all screens, not 8.
 - [x] `scripts/sim_variants.py`: one screen, one env variable, several values side by side on both devices (look alternatives). Used for the 14-day rain band, with `SIM_WX14_MM` 1..3 (three sets of rain amounts; see sim.c).
+- [x] One screen registry (`SCREENS[]` in `sim.c`: name, create fn, flags `SCR_OWNED` / `SCR_SELF_PUSH`,
+      optional `prep` data hook) used by `all` (and so the checker), `redrawstat`, `scrollbench`, the single-screen
+      mode and the soak. `OWNED[]` is gone. `all` also renders `efanlamp` and `chart_24h` now (40 files, was 38);
+      `ha_picker` pushes itself and is soak only. Branch `sim-screen-registry`. A screen opened with
+      `ui_push_owned` in the app must carry `SCR_OWNED`. Still open: `sheets` use the outside script (below).
+- [x] Soak over all owned screens, not 8: 13 now (added `tilelights`, `tileflows`, `schedule_sw`, `prices`, `homey`).
+      ASan, 30 rounds: stable (screens=5, timers=12, same as before), no ASan or leak report.
 - [ ] Move `sim_sheets.py` into `scripts/`, make it deterministic (`faketime`, `SIM_ANIM=0`).
 - [x] Allow-list: `scripts/ui_check_allow.txt` (7 Dec). Findings are matched on screen + kind + text,
       not on x,y (`ui_check_matrix.sh` normalizes both sides). The file may only shrink: fix the
