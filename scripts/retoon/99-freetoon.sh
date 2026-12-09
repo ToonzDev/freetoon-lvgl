@@ -112,14 +112,21 @@ mount -o remount,rw /mnt/data
 [ -x "$CHROOT" ] && "$CHROOT" start
 
 # Marketplace apps: one respawn loop per installed app, like their inittab
-# rows on stock. "run" finds the binary and writes the app's log.
+# rows on stock (ReToon's BusyBox init has no runlevels and its /etc is in
+# RAM, so no inittab rows here). "run" finds the binary and writes the app's
+# log. /run/freetoon-app-loop.<id> tells integrations-install.sh that a loop
+# runs the app: an update then only stops the app's process and the loop
+# starts the new binary; a loop ends when the app is removed (no manifest).
+rm -f /run/freetoon-app-loop.*
 for m in /mnt/data/integrations/*/manifest.json; do
     [ -f "$m" ] || continue
     id=$(basename "$(dirname "$m")")
-    ( while [ ! -e "$MARK" ]; do
+    : > "/run/freetoon-app-loop.$id"
+    ( while [ ! -e "$MARK" ] && [ -f "$m" ]; do
           /bin/sh /mnt/data/integrations-install.sh run "$id"
           sleep 5
-      done ) &
+      done
+      rm -f "/run/freetoon-app-loop.$id" ) &
 done
 
 # FreeToon's Z-Wave driver, before FreeToon so its API is there

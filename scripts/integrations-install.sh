@@ -110,9 +110,43 @@ drop_own_rows() {
     fi
 }
 
+# ReToon OS (#121): BusyBox init (no runlevels, its own inittab format) with
+# /etc in RAM, so no inittab rows at all. FreeToon's boot script
+# (scripts/retoon/99-freetoon.sh) runs each installed app in a respawn loop
+# and marks it with /run/freetoon-app-loop.<id>; a loop ends by itself once
+# the app's manifest is gone. The marker is also why every ReToon path below
+# skips drop_own_rows / inittab_edit.sh.
+RETOON=0
+[ -e /etc/retoon-version ] && RETOON=1
+LOOP_MARK="/run/freetoon-app-loop.$ID"
+
+# ReToon: the app's own respawn loop, for an app installed after boot
+start_retoon_loop() {
+    [ -e "$LOOP_MARK" ] && return 0          # the boot script's loop runs it
+    : > "$LOOP_MARK"
+    # The id is an argument ($1), so this loop's command line does not hold
+    # "integrations-install.sh run <id>" (RUN_PAT): kill_cmdline "$RUN_PAT"
+    # on a later update stops the app, not the loop.
+    nohup /bin/sh -c 'while [ ! -e /run/freetoon-to-retoon ] && [ -f "/mnt/data/integrations/$1/manifest.json" ]; do
+            /bin/sh /mnt/data/integrations-install.sh run "$1"; sleep 5
+        done; rm -f "/run/freetoon-app-loop.$1"' freetoon-app-loop "$ID" \
+        </dev/null >/dev/null 2>&1 &
+    log "ReToon: started the respawn loop for '$ID'"
+}
+
 # =====================================================================
 # UNINSTALL ACTION
 # =====================================================================
+if [ "$ACTION" = "remove" ] && [ "$RETOON" = 1 ]; then
+    log "uninstalling integration '$ID' (ReToon)..."
+    rm -f "$INTEGRATIONS_DIR/$ID/manifest.json"   # ends its respawn loop
+    kill_cmdline "$RUN_PAT"
+    kill_cmdline "$OWN_DIR"
+    rm -rf "$INTEGRATIONS_DIR/$ID"
+    rm -f "/var/volatile/tmp/integration-$ID.log"
+    log "uninstalled '$ID' successfully"
+    exit 0
+fi
 if [ "$ACTION" = "remove" ]; then
     log "uninstalling integration '$ID'..."
     drop_own_rows || die "could not remove inittab rows for '$ID' - integration files left in place"
@@ -129,6 +163,7 @@ fi
 # REWIRE ACTION (FreeToon update): an installed app's row in the new form
 # =====================================================================
 if [ "$ACTION" = "rewire" ]; then
+    [ "$RETOON" = 1 ] && exit 0                  # no inittab rows on ReToon
     [ -f "$INTEGRATIONS_DIR/$ID/manifest.json" ] || exit 0
     if grep -q "^${ROW_ID}:2345:respawn:/bin/sh /mnt/data/integrations-install.sh run ${ID}\$" /etc/inittab 2>/dev/null; then
         exit 0                                   # already the new form: leave it running
@@ -219,6 +254,19 @@ BIN=$(sed -n 's/.*"binary":[ ]*"\([^"]*\)".*/\1/p' "$INTEGRATIONS_DIR/$ID/manife
 [ -x "$INTEGRATIONS_DIR/$ID/$BIN" ] || die "binary '$BIN' missing or not executable"
 
 LOG_PATH="/var/volatile/tmp/integration-$ID.log"
+
+if [ "$RETOON" = 1 ]; then
+    # stop the running instance: its loop starts the new binary; a new app
+    # gets its own loop
+    kill_cmdline "$INTEGRATIONS_DIR/$ID/$BIN"
+    if [ -e "$LOOP_MARK" ]; then
+        kill_cmdline "$RUN_PAT"
+    fi
+    start_retoon_loop
+    log "installed (ReToon) - integration logs at $LOG_PATH"
+    exit 0
+fi
+
 ROW="$ROW_ID:2345:respawn:/bin/sh /mnt/data/integrations-install.sh run $ID"
 
 log "wiring inittab row '$ROW_ID' -> $BIN"
