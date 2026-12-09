@@ -110,6 +110,12 @@ int platform_client_mode_kept = 0;
 
 void platform_retoon_startup(void) {
     if (!platform_is_retoon()) return;
+    if (settings.client_mode && access(PLATFORM_RETOON_CLIENT_FLAG, F_OK) == 0) {
+        fprintf(stderr, "[platform] ReToon: client mode of %s kept (%s): the thermostat is the "
+                        "master's, this Toon's toon-boilerd is left alone\n",
+                settings.master_host, PLATFORM_RETOON_CLIENT_FLAG);
+        return;
+    }
     if (settings.client_mode) {
         platform_client_mode_kept = 1;
         settings.client_mode = 0;

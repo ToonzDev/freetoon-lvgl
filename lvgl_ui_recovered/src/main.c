@@ -247,7 +247,8 @@ int main(int argc, char** argv) {
         if (!platform_is_retoon() && otgw_start() != 0)   /* ReToon: toon-boilerd owns the boiler */
             fprintf(stderr, "[main] otgw_start failed\n");
     }
-    if (platform_is_retoon()) {     /* the thermostat from ReToon over MQTT */
+    if (platform_is_retoon() && !settings.client_mode) {   /* the thermostat from ReToon over MQTT;
+                                                               a client shows its master's */
         if (retoon_bridge_start() != 0) fprintf(stderr, "[main] retoon_bridge_start failed\n");
     }
     /* Network, cloud & local smart home integrations — started only when configured and enabled */

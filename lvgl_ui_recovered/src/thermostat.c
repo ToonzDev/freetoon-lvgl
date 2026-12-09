@@ -5,13 +5,18 @@
  *     (retoon_bridge.c). What toon-boilerd does not offer over MQTT returns
  *     -1: preset temperatures, temperature offset, preheating (it does that
  *     by itself) and the CH settings.
+ *   - in client mode, on either system, the master's thermostat through
+ *     boxtalk_* -> client_link.c.
  */
 #include "thermostat.h"
 #include "boxtalk.h"
 #include "platform.h"
 #include "retoon_bridge.h"
+#include "settings.h"
 
-#define RT platform_is_retoon()
+/* A client Toon (also one on ReToon) controls its master's thermostat:
+ * boxtalk.c's boxtalk_* hand that to client_link.c (the master's :10081). */
+#define RT (platform_is_retoon() && !settings.client_mode)
 
 int thermostat_set_setpoint(float temp)      { return RT ? retoon_set_setpoint(temp) : boxtalk_set_setpoint(temp); }
 int thermostat_setpoint_increase(void) {

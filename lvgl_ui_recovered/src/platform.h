@@ -41,6 +41,11 @@ void platform_end_retoon_splash(void);
  * file, so the original software still starts as a client. */
 extern int platform_client_mode_kept;
 void platform_retoon_startup(void);
+/* With this file a ReToon Toon stays a client of its master (#121 step 9):
+ * the master's thermostat, program, energy and messages over the master's
+ * :10081, as on stock. Opt-in, so a Toon that was a client on stock and now
+ * runs its own boiler on ReToon keeps doing so. */
+#define PLATFORM_RETOON_CLIENT_FLAG "/mnt/data/freetoon_retoon_client"
 
 /* Stock software: start ReToon exactly as the ReToon app's button does
  * (ToonSoftwareCollective/ReToon, RetoonApp.qml request("install")): write
