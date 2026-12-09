@@ -125,7 +125,10 @@ pulse source:
 
 On ReToon `scripts/retoon/99-freetoon.sh` starts it (as
 `/mnt/data/freetoon_zwave`, the build for that Toon) after ReToon's
-`toon-zwaved` is stopped. By hand, with hdrv_zwave / toon-zwaved stopped:
+`toon-zwaved` is stopped. `install.sh` and the self-update put it there,
+on the original software too, from the release assets `freetoon_zwave`
+(Toon 2) and `freetoon_zwave-toon1` (docs/RETOON.md, "Installing FreeToon
+for ReToon"). By hand, with hdrv_zwave / toon-zwaved stopped:
 
     freetoon_zwave --list          # controller and nodes, then exit
     freetoon_zwave                 # probe: log reports until SIGTERM

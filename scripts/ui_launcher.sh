@@ -297,6 +297,15 @@ if [ -f "$DIAG_SH" ]; then
     echo $! > "$DIAG_PIDFILE"
 fi
 
+# FreeToon on ReToon (#121): when ReToon is on this Toon (/mnt/data/toon-os)
+# but its boot script folder lacks FreeToon's boot script (or has an older
+# one), put the parked copy there, so a start in ReToon starts FreeToon.
+# A newer one, or one switched off with chmod -x, is left alone.
+RETOON_HELPER=/mnt/data/freetoon-retoon/freetoon-retoon.sh
+if [ -d /mnt/data/toon-os ] && [ -f "$RETOON_HELPER" ]; then
+    sh "$RETOON_HELPER" place --if-toon-os >> "$LOG" 2>&1 || log "ReToon boot script not placed (rc $?)"
+fi
+
 # Expose the PWA (pwa_server :10081) and VNC (x11vnc :5900) on the LAN. The
 # stock Toon firewall's HCB-INPUT chain drops all inbound TCP except 22/80, so
 # these are unreachable otherwise. Re-add the ACCEPTs every boot (idempotent,

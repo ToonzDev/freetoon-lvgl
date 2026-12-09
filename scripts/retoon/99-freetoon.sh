@@ -1,10 +1,16 @@
 #!/bin/sh
-# FreeToon on ReToon OS - boot script (docs/RE-FREETOON_STRATEGY.md, section 5).
+# freetoon-bootscript-version: 1
+# FreeToon on ReToon OS - boot script (docs/RETOON.md, "Installing FreeToon
+# for ReToon").
 #
-# Install: copy to /mnt/data/toon-os/bootscripts/99-freetoon.sh and make it
-# executable. ReToon's S90toon-bootscripts runs it in the background at every
-# start, after the network. Remove it (or chmod -x) for plain ReToon at the
-# next start.
+# Installed by install.sh and the self-update as
+# /mnt/data/toon-os/bootscripts/99-freetoon.sh (through freetoon-retoon.sh
+# place; a parked copy stays in /mnt/data/freetoon-retoon/). ReToon's
+# S90toon-bootscripts runs it in the background at every start, after the
+# network. chmod -x it for plain ReToon at the next start (deleting it is not
+# enough: FreeToon on the original software puts it back). Raise the version
+# line above with every change: an installed boot script is only replaced by
+# a newer one.
 #
 # What it does:
 # - /mnt/data read-write while FreeToon runs. FreeToon, its marketplace apps

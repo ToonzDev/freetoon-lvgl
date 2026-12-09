@@ -25,17 +25,6 @@ TOON_HOST="${TOON_HOST:-toon}"
 TOON_PASS="${TOON_PASS:-toon}"
 TOON_USER="${TOON_USER:-root}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if [ -d /mnt/data ] && [ -w /mnt/data ]; then
-    DL_DIR="/mnt/data/.freetoon_dl.$$"
-else
-    DL_DIR="/tmp/freetoon.$$"
-fi
-FORCE_DOWNLOAD="${FORCE_DOWNLOAD:-0}"
-
-cleanup() {
-    rm -rf "$DL_DIR" /mnt/data/.freetoon_dl.* /tmp/freetoon.* /var/volatile/tmp/freetoon.* 2>/dev/null || true
-}
-trap cleanup EXIT INT TERM
 
 # Detect if running ON the Toon directly (BusyBox, root, /etc/inittab, /mnt/data)
 IS_LOCAL=0
@@ -48,6 +37,52 @@ IS_TOON1=0
 if [ -f /etc/opkg/arch.conf ] && ! grep -q nxt /etc/opkg/arch.conf 2>/dev/null; then
     IS_TOON1=1
 fi
+
+# ReToon OS (backlog #121): FreeToon's self-update runs this script on the
+# Toon itself there too. ReToon has no /qmf, opkg or inittab rows for
+# FreeToon; its boot script 99-freetoon.sh starts FreeToon, the Z-Wave
+# driver and the apps. Only FreeToon's files in /mnt/data are replaced (the
+# same partition as on the original software); see do_install / retoon_*.
+# The board as ReToon's own scripts tell it (S61toon-zwaved).
+IS_RETOON=0
+if [ -f /etc/retoon-version ] && [ -d /mnt/data ]; then
+    IS_RETOON=1
+    IS_LOCAL=1
+    IS_TOON1=0
+    if grep -q "Toon 1" /proc/device-tree/model 2>/dev/null; then
+        IS_TOON1=1
+    else
+        case "$(uname -m 2>/dev/null)" in armv5*) IS_TOON1=1 ;; esac
+    fi
+fi
+
+# ReToon keeps /mnt/data read-only and remounts it read-write only while it
+# saves (a ReToon daemon may remount it read-only again): checked before
+# every write on ReToon (push, remote).
+data_rw() {
+    [ "$IS_RETOON" = 1 ] || return 0
+    if grep -q " /mnt/data [^ ]* ro[, ]" /proc/mounts 2>/dev/null; then
+        mount -o remount,rw /mnt/data 2>/dev/null || return 1
+    fi
+    return 0
+}
+data_rw || true
+
+if [ "$IS_RETOON" = 1 ] && mkdir -p /var/volatile/tmp 2>/dev/null; then
+    # downloads in RAM: a Toon 1 has ~12 MB free on flash next to ReToon,
+    # and every byte would be written twice (download, then the copy)
+    DL_DIR="/var/volatile/tmp/freetoon.$$"
+elif [ -d /mnt/data ] && [ -w /mnt/data ]; then
+    DL_DIR="/mnt/data/.freetoon_dl.$$"
+else
+    DL_DIR="/tmp/freetoon.$$"
+fi
+FORCE_DOWNLOAD="${FORCE_DOWNLOAD:-0}"
+
+cleanup() {
+    rm -rf "$DL_DIR" /mnt/data/.freetoon_dl.* /tmp/freetoon.* /var/volatile/tmp/freetoon.* 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
 
 say() { echo "[freetoon] $*"; }
 
@@ -110,12 +145,19 @@ resolve_artefacts() {
         WASTEFETCH_BIN="$(pick "${WASTEFETCH_BIN:-}" "$DL_DIR/wastefetch" "$(find_cand wastefetch-toon1 "$HERE/wastefetch-toon1" "$HERE/lvgl_ui_recovered/build-toon1/wastefetch" "$HERE/lvgl_ui_recovered/build1/wastefetch")" "$HERE/wastefetch-toon1")"
         QUBY_BRIDGE_BIN="$(pick "${QUBY_BRIDGE_BIN:-}" "$DL_DIR/quby_bridge" "$(find_cand quby_bridge-toon1 "$HERE/quby_bridge-toon1")" "$HERE/quby_bridge" "$HERE/quby_bridge/quby_bridge")"
         P1_BRIDGE_BIN="$(pick "${P1_BRIDGE_BIN:-}" "$DL_DIR/p1bridge" "$(find_cand p1bridge-toon1 "$HERE/p1bridge-toon1")" "$HERE/p1bridge" "$HERE/p1bridge/p1bridge")"
+        ZWAVE_BIN="$(pick "${ZWAVE_BIN:-}" "$DL_DIR/freetoon_zwave" "$(find_cand freetoon_zwave-toon1 "$HERE/freetoon_zwave-toon1" "$HERE/freetoon_zwave/build/toon1/freetoon_zwave-toon1")")"
     else
         TOONUI_BIN="$(pick "${TOONUI_BIN:-}" "$DL_DIR/toonui" "$(find_cand toonui "$HERE/toonui" "$HERE/lvgl_ui_recovered/build/toonui")" "$HERE/toonui")"
         WASTEFETCH_BIN="$(pick "${WASTEFETCH_BIN:-}" "$DL_DIR/wastefetch" "$(find_cand wastefetch "$HERE/wastefetch" "$HERE/lvgl_ui_recovered/build/wastefetch")" "$HERE/wastefetch")"
         QUBY_BRIDGE_BIN="$(pick "${QUBY_BRIDGE_BIN:-}" "$DL_DIR/quby_bridge" "$(find_cand quby_bridge "$HERE/quby_bridge" "$HERE/quby_bridge/quby_bridge")" "$HERE/quby_bridge")"
         P1_BRIDGE_BIN="$(pick "${P1_BRIDGE_BIN:-}" "$DL_DIR/p1bridge" "$(find_cand p1bridge "$HERE/p1bridge" "$HERE/p1bridge/p1bridge")" "$HERE/p1bridge")"
+        # $HERE/freetoon_zwave is the source folder in a checkout: files only
+        ZWAVE_BIN="$(pick "${ZWAVE_BIN:-}" "$DL_DIR/freetoon_zwave" "$(find_cand freetoon_zwave "$HERE/freetoon_zwave/build/toon2/freetoon_zwave")")"
     fi
+    # FreeToon on ReToon (#121): the boot script and its helper, parked in
+    # /mnt/data/freetoon-retoon/ and placed in toon-os/bootscripts/
+    RETOON_BOOT="$(pick "${RETOON_BOOT:-}"         "$DL_DIR/99-freetoon.sh"        "$HERE/99-freetoon.sh"        "$HERE/scripts/retoon/99-freetoon.sh")"
+    RETOON_HELPER="$(pick "${RETOON_HELPER:-}"     "$DL_DIR/freetoon-retoon.sh"    "$HERE/freetoon-retoon.sh"    "$HERE/scripts/retoon/freetoon-retoon.sh")"
     FBVNC_INPUT="$(pick "${FBVNC_INPUT:-}" "$DL_DIR/fbvnc_input" "$(find_cand fbvnc_input "$HERE/fbvnc_input" "$HERE/../qt_rebuild/fbvnc_input")")"
     INITTAB_EDIT="$(pick "${INITTAB_EDIT:-}"       "$DL_DIR/inittab_edit.sh"       "$HERE/inittab_edit.sh"       "$HERE/scripts/inittab_edit.sh")"
     UI_LAUNCHER="$(pick "${UI_LAUNCHER:-}"         "$DL_DIR/ui_launcher.sh"         "$HERE/ui_launcher.sh"         "$HERE/scripts/ui_launcher.sh")"
@@ -216,6 +258,8 @@ download_artefacts() {
     RAW_TAG="https://raw.githubusercontent.com/$REPO/$TAG"
     RAW_MAIN="https://raw.githubusercontent.com/$REPO/main"
     HELPER_SCRIPTS="inittab_edit.sh ui_launcher.sh companion_gate.sh ot_mode_switch.sh toonvnc.sh integrations-install.sh freetoon_diag.sh ketellog.sh"
+    # FreeToon on ReToon (#121), in scripts/retoon/ of the tag
+    RETOON_SCRIPTS="99-freetoon.sh freetoon-retoon.sh"
 
     # Progress inside this step ("@@SUB 3/12 <name>", shown by the update
     # dialog after the step name): one download each, slow on a Toon 1.
@@ -226,8 +270,13 @@ download_artefacts() {
             _sub_t=$((_sub_t + 1))
         fi
     done
+    for s in $RETOON_SCRIPTS; do
+        if [ "$FORCE_DOWNLOAD" = 1 ] || { [ ! -f "$HERE/scripts/retoon/$s" ] && [ ! -f "$HERE/$s" ]; }; then
+            _sub_t=$((_sub_t + 1))
+        fi
+    done
     if [ "$IS_TOON1" = 1 ]; then _sfx="-toon1"; else _sfx=""; fi
-    for a in "wastefetch$_sfx" "quby_bridge$_sfx" "p1bridge$_sfx" fbvnc_input index.wasm; do
+    for a in "wastefetch$_sfx" "quby_bridge$_sfx" "p1bridge$_sfx" "freetoon_zwave$_sfx" fbvnc_input index.wasm; do
         has_asset "$a" && _sub_t=$((_sub_t + 1))
     done
     if [ "$IS_TOON1" != 1 ] && has_asset "libttysniff.so"; then _sub_t=$((_sub_t + 1)); fi
@@ -247,6 +296,24 @@ download_artefacts() {
                 chmod +x "$DL_DIR/$s"
             else
                 say "Warning: could not fetch a valid $s (keeping the installed copy, if any)"
+            fi
+        fi
+    done
+    # Releases before these files existed have none at their tag: then
+    # nothing is installed for ReToon (no fallback to main here: the boot
+    # script must match the binary of the same release).
+    for s in $RETOON_SCRIPTS; do
+        if [ "$FORCE_DOWNLOAD" = 1 ] || { [ ! -f "$HERE/scripts/retoon/$s" ] && [ ! -f "$HERE/$s" ]; }; then
+            sub "$s"
+            say "Fetching $s ($TAG)..."
+            if fetch "$RAW_TAG/scripts/retoon/$s" "$DL_DIR/$s" 64 sh 30; then
+                chmod +x "$DL_DIR/$s"
+                case "$s" in
+                    99-freetoon.sh) RETOON_BOOT="$DL_DIR/$s" ;;
+                    *)              RETOON_HELPER="$DL_DIR/$s" ;;
+                esac
+            else
+                say "Note: no $s at $TAG (ReToon pieces not updated)"
             fi
         fi
     done
@@ -276,6 +343,16 @@ download_artefacts() {
         sub "$P1_ASSET"; say "Fetching $P1_ASSET..."
         if fetch "$BASE/$P1_ASSET" "$DL_DIR/p1bridge" 10000 elf 60; then
             chmod +x "$DL_DIR/p1bridge" && P1_BRIDGE_BIN="$DL_DIR/p1bridge"
+        fi
+    fi
+
+    # FreeToon's own Z-Wave driver (#121): used on ReToon (started by the
+    # boot script); on the original software only with an opt-in switch file.
+    ZW_ASSET="freetoon_zwave$_sfx"
+    if has_asset "$ZW_ASSET"; then
+        sub "$ZW_ASSET"; say "Fetching $ZW_ASSET..."
+        if fetch "$BASE/$ZW_ASSET" "$DL_DIR/freetoon_zwave" 10000 elf 60; then
+            chmod +x "$DL_DIR/freetoon_zwave" && ZWAVE_BIN="$DL_DIR/freetoon_zwave"
         fi
     fi
 
@@ -322,8 +399,8 @@ download_artefacts() {
         fi
     fi
 
-    # Bundled x11vnc if needed
-    if [ ! -x /usr/bin/x11vnc ] && ! which x11vnc >/dev/null 2>&1 && [ ! -x /mnt/data/x11vnc-bundle/bin/x11vnc ]; then
+    # Bundled x11vnc if needed (not on ReToon: nothing starts VNC there)
+    if [ "$IS_RETOON" != 1 ] && [ ! -x /usr/bin/x11vnc ] && ! which x11vnc >/dev/null 2>&1 && [ ! -x /mnt/data/x11vnc-bundle/bin/x11vnc ]; then
         if has_asset "x11vnc-bundle.tgz"; then
             say "Fetching x11vnc bundle..."
             if fetch "$BASE/x11vnc-bundle.tgz" "$DL_DIR/x11vnc-bundle.tgz" 1000 "" 120; then
@@ -338,11 +415,12 @@ download_artefacts() {
 }
 
 if [ "$IS_LOCAL" = 1 ]; then
-    remote() { sh -c "$*"; }
+    remote() { data_rw || true; sh -c "$*"; }
     push() {
         _src="$1"
         _dest="$2"
         [ -z "$_src" ] && return 0
+        data_rw || true
         if [ "$_src" = "$_dest" ]; then
             chmod +x "$_dest" 2>/dev/null || true
             return 0
@@ -480,6 +558,7 @@ check_artefacts() {
         QUBY_BRIDGE_BIN=""
         P1_BRIDGE_BIN=""
         FBVNC_INPUT=""
+        ZWAVE_BIN=""
     fi
     resolve_artefacts
 
@@ -530,6 +609,51 @@ check_artefacts() {
     [ -n "$FBVNC_INPUT" ] && [ -x "$FBVNC_INPUT" ] || echo "  note: fbvnc_input absent — VNC will be view-only (not fatal)" >&2
 }
 
+# ReToon (#121): stop the processes named $1 that run now and wait until
+# they are gone (SIGTERM, after 10 s SIGKILL). The boot script's respawn
+# loops start the new binary; those new processes are left alone (the PIDs
+# are taken once, before the kill).
+stop_running() {
+    _pids=$(pidof "$1" 2>/dev/null || true)
+    [ -n "$_pids" ] || return 0
+    for _p in $_pids; do kill "$_p" 2>/dev/null || true; done
+    _w=0
+    while [ "$_w" -lt 10 ]; do
+        _left=""
+        for _p in $_pids; do kill -0 "$_p" 2>/dev/null && _left="$_left $_p"; done
+        [ -n "$_left" ] || return 0
+        sleep 1; _w=$((_w + 1))
+    done
+    say "$1 did not stop on SIGTERM - killing it"
+    for _p in $_left; do kill -9 "$_p" 2>/dev/null || true; done
+    return 0
+}
+
+# ReToon (#121), after do_install replaced the files in /mnt/data: nothing
+# of the original software is touched (no inittab, /qmf, firewall, tsc, OT
+# bridge, qt-gui). The boot script is placed (a newer one stays), then the
+# Z-Wave driver and FreeToon are stopped; the boot script's loops start the
+# new binaries (the driver after 5 s, FreeToon after 2 s). FreeToon gets
+# SIGTERM, so it writes its history store to flash first. The boot script
+# that runs now stays the old one until the next start.
+retoon_finish() {
+    echo "@@STEP 6/6: UI herstarten"
+    _h=/mnt/data/freetoon-retoon/freetoon-retoon.sh
+    if [ -f "$_h" ]; then
+        sh "$_h" place || say "Warning: the boot script was not replaced (the installed one stays)"
+    fi
+    sync
+    if [ -n "$ZWAVE_BIN" ] && [ -e "$ZWAVE_BIN" ]; then
+        say "Restarting the Z-Wave driver..."
+        stop_running freetoon_zwave
+    fi
+    rm -rf "$DL_DIR" /var/volatile/tmp/freetoon.* 2>/dev/null || true
+    say "Restarting FreeToon..."
+    echo
+    echo "Installed successfully! ReToon's boot script starts the new FreeToon."
+    stop_running toonui
+}
+
 do_install() {
     say "Verifying artefacts..."
     check_artefacts
@@ -554,7 +678,7 @@ do_install() {
     # stop the running one so init restarts it with the new binary.
     if [ -n "${X11VNC_BIN:-}" ] && [ -e "$X11VNC_BIN" ]; then
         if push "$X11VNC_BIN" /mnt/data/x11vnc; then
-            remote 'grep -q "^vncs:" /etc/inittab 2>/dev/null && { killall x11vnc 2>/dev/null || true; }; true'
+            [ "$IS_RETOON" = 1 ] || remote 'grep -q "^vncs:" /etc/inittab 2>/dev/null && { killall x11vnc 2>/dev/null || true; }; true'
         else
             say "Note: x11vnc not updated - the old one is kept"
         fi
@@ -565,6 +689,20 @@ do_install() {
         say "Note: wastefetch absent — waste calendar provider plugin execution will be unavailable"
     fi
     install_file "$P1_BRIDGE_BIN"   /mnt/data/p1bridge
+    # FreeToon on ReToon (#121), on both systems: /mnt/data is the same
+    # partition under ReToon. The Z-Wave driver (the build for this Toon)
+    # goes to its place; on the original software nothing starts it (only
+    # the opt-in /mnt/data/freetoon_zwave_use). The boot script and its
+    # helper are parked in /mnt/data/freetoon-retoon/; freetoon-retoon.sh
+    # place (below) copies the boot script into toon-os/bootscripts/.
+    install_file "$ZWAVE_BIN"       /mnt/data/freetoon_zwave
+    if [ -n "$RETOON_BOOT" ] && [ -e "$RETOON_BOOT" ] && [ -n "$RETOON_HELPER" ] && [ -e "$RETOON_HELPER" ]; then
+        remote "mkdir -p /mnt/data/freetoon-retoon"
+        install_file "$RETOON_HELPER" /mnt/data/freetoon-retoon/freetoon-retoon.sh
+        install_file "$RETOON_BOOT"   /mnt/data/freetoon-retoon/99-freetoon.sh
+    else
+        say "Note: ReToon boot script not in this release - ReToon pieces not updated"
+    fi
 
     echo "[3/5] Setting up WASM slave UI bundle..."
     if [ -n "$PWA_DIR" ] && [ -d "$PWA_DIR" ] && [ -f "$PWA_DIR/index.wasm" ]; then
@@ -579,6 +717,14 @@ do_install() {
     else
         echo "  (skipping WASM bundle — not found or not built)"
     fi
+
+    if [ "$IS_RETOON" = 1 ]; then
+        retoon_finish
+        return 0
+    fi
+    # ReToon installed on this Toon before (/mnt/data/toon-os): its boot
+    # script folder gets FreeToon's boot script, unless a newer one is there.
+    remote "H=/mnt/data/freetoon-retoon/freetoon-retoon.sh; [ -f \$H ] && sh \$H place --if-toon-os; true" || true
 
     echo "[4/5] Seeding default config..."
     # Default UI on first install is FreeToon on both Toon 1 and Toon 2. (Toon 1
@@ -795,22 +941,44 @@ do_uninstall() {
     remote "[ -f /mnt/data/ketellog.sh ] && sh /mnt/data/ketellog.sh stop >/dev/null 2>&1; rm -f /qmf/www/freetoon-ketellog.txt /var/volatile/tmp/ketellog.txt /var/volatile/tmp/ketellog.txt.old /mnt/data/ketellog.sh /mnt/data/libttysniff.so; true"
     remote "rm -f /mnt/data/toonui /mnt/data/inittab_edit.sh /mnt/data/ui_launcher.sh /mnt/data/companion_gate.sh /mnt/data/toonvnc.sh /mnt/data/ot_mode_switch.sh /mnt/data/fbvnc_input /mnt/data/ui_choice /mnt/data/toonvnc.plain /mnt/data/toonui.cfg /mnt/data/homey.key"
     remote "rm -rf /mnt/data/pwa"
+    # FreeToon on ReToon (#121): the boot script in ReToon's folder (ReToon
+    # then starts its own UI again), the parked copy and the Z-Wave driver.
+    # Its store (/mnt/data/freetoon_zwave.cfg) stays, like the history.
+    remote "H=/mnt/data/freetoon-retoon/freetoon-retoon.sh; if [ -f \$H ]; then sh \$H remove; else rm -f /mnt/data/toon-os/bootscripts/99-freetoon.sh; fi; killall freetoon_zwave 2>/dev/null; rm -rf /mnt/data/freetoon-retoon; rm -f /mnt/data/freetoon_zwave; true"
     remote "kill -HUP 1 2>/dev/null || telinit q 2>/dev/null || true"
     echo "Uninstalled. Stock qt-gui takes over on next launcher cycle."
+}
+
+# From a PC to a Toon that runs ReToon: refused. This script does the stock
+# steps over ssh (inittab, qt-gui), and ReToon has no sftp for scp. On ReToon
+# run it on the Toon itself (FreeToon's update does that).
+refuse_remote_retoon() {
+    [ "$IS_LOCAL" = 0 ] || return 0
+    if remote "[ -f /etc/retoon-version ]" 2>/dev/null; then
+        echo "ERROR: $TOON_HOST runs ReToon. Update FreeToon from its own update window, or run install.sh on the Toon itself." >&2
+        exit 2
+    fi
 }
 
 case "${1:-install}" in
     install|"")
         [ "$IS_LOCAL" = 0 ] && { require sshpass; require ssh; require scp; }
+        refuse_remote_retoon
         do_install
         ;;
     --download|--update)
         FORCE_DOWNLOAD=1
         [ "$IS_LOCAL" = 0 ] && { require sshpass; require ssh; require scp; }
+        refuse_remote_retoon
         do_install
         ;;
     --uninstall)
+        if [ "$IS_RETOON" = 1 ]; then
+            echo "ERROR: uninstall FreeToon from the original software. On ReToon, 'chmod -x /mnt/data/toon-os/bootscripts/99-freetoon.sh' gives ReToon its own UI back at the next start." >&2
+            exit 1
+        fi
         [ "$IS_LOCAL" = 0 ] && { require sshpass; require ssh; require scp; }
+        refuse_remote_retoon
         do_uninstall
         ;;
     -h|--help)
