@@ -52,7 +52,18 @@ static int http_req(const char * ip, const char * path, const char * body,
     { const char * p = getenv("HW_SIM_PORT");   /* fake devices need no root */
       if (p && atoi(p) > 0) a.sin_port = htons((uint16_t)atoi(p)); }
 #endif
-    if (inet_pton(AF_INET, ip, &a.sin_addr) != 1) { close(s); return -1; }
+    /* "a.b.c.d" or "a.b.c.d:port" (a device behind a proxy, or a stand-in
+     * meter on the Toon itself, where :80 is taken) */
+    char addr[48];
+    snprintf(addr, sizeof addr, "%s", ip);
+    char * colon = strchr(addr, ':');
+    if (colon) {
+        *colon = 0;
+        int port = atoi(colon + 1);
+        if (port <= 0 || port > 65535) { close(s); return -1; }
+        a.sin_port = htons((uint16_t)port);
+    }
+    if (inet_pton(AF_INET, addr, &a.sin_addr) != 1) { close(s); return -1; }
     struct timeval tv = {.tv_sec = 3, .tv_usec = 0};
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
