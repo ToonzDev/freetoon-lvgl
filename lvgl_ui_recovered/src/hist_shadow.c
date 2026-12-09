@@ -863,38 +863,89 @@ static void write_plug_map(void) {
     else unlink(tmp);
 }
 
-/* The name of the plug counter for Z-Wave node `node` (map, else
- * "smartplug_<node>", the name plugs.c uses for a plug without one). */
+/* Without a map entry (a store imported before plugs.map existed, as on .16
+ * 2026-12-09): happ_smartplug names a plug's counter "plug_elec_qtty_" +
+ * its hdrv_zwave uuid without the first character, and FreeToon's own
+ * driver keeps that uuid for imported nodes, so counter and node match by
+ * the uuid's tail. */
+static int eneco_plug_tail_match(const char * logger, const char * uuid) {
+    if (strncmp(logger, "plug_elec_qtty_", 15) || !uuid || !uuid[0]) return 0;
+    const char * tail = logger + 15;
+    size_t lt = strlen(tail), lu = strlen(uuid);
+    return lt >= 20 && lu >= lt && !strcmp(uuid + lu - lt, tail);
+}
+
+/* The uuid FreeToon's Z-Wave driver gives `node` ("" if unknown). */
+static void uuid_of_node(int node, char * out, size_t n) {
+    static zwave_node_t st[ZWAVE_NODE_MAX];
+    static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+    out[0] = 0;
+    pthread_mutex_lock(&mtx);
+    int ns = zwave_read_status(st, ZWAVE_NODE_MAX);
+    for (int k = 0; k < ns; k++)
+        if (st[k].node_id == node) { snprintf(out, n, "%s", st[k].uuid); break; }
+    pthread_mutex_unlock(&mtx);
+}
+
+/* The name of the plug counter for Z-Wave node `node`: the map, else an
+ * Eneco counter in the store that matches the node's uuid, else
+ * "smartplug_<node>" (the name plugs.c uses for a plug without one). */
 static void plug_name_for_node(int node, char * out, size_t n) {
     char path[300], line[256];
     snprintf(path, sizeof path, "%s/" PLUG_MAP, hdir());
     snprintf(out, n, "smartplug_%d", node);
     FILE * f = fopen(path, "r");
-    if (!f) return;
-    while (fgets(line, sizeof line, f)) {
-        char nm[64];
-        int nd;
-        if (sscanf(line, "%63s %d", nm, &nd) == 2 && nd == node && safe_name(nm)) {
-            snprintf(out, n, "%s", nm);
-            break;
+    if (f) {
+        int hit = 0;
+        while (!hit && fgets(line, sizeof line, f)) {
+            char nm[64];
+            int nd;
+            if (sscanf(line, "%63s %d", nm, &nd) == 2 && nd == node && safe_name(nm)) {
+                snprintf(out, n, "%s", nm);
+                hit = 1;
+            }
         }
+        fclose(f);
+        if (hit) return;
     }
-    fclose(f);
+    char uuid[64];
+    uuid_of_node(node, uuid, sizeof uuid);
+    if (!uuid[0]) return;
+    DIR * d = opendir(hdir());
+    if (!d) return;
+    struct dirent * e;
+    while ((e = readdir(d)) != NULL) {
+        size_t l = strlen(e->d_name);
+        if (l < 5 || l - 4 >= 64 || strcmp(e->d_name + l - 4, ".fth")) continue;
+        char nm[64];
+        snprintf(nm, sizeof nm, "%.*s", (int)(l - 4), e->d_name);
+        if (safe_name(nm) && eneco_plug_tail_match(nm, uuid)) { snprintf(out, n, "%s", nm); break; }
+    }
+    closedir(d);
 }
 
 static int plug_node_by_name(const char * name) {
     char path[300], line[256];
     snprintf(path, sizeof path, "%s/" PLUG_MAP, hdir());
     if (!strncmp(name, "smartplug_", 10)) return atoi(name + 10);
-    FILE * f = fopen(path, "r");
-    if (!f) return 0;
     int node = 0;
-    while (fgets(line, sizeof line, f)) {
-        char nm[64];
-        int nd;
-        if (sscanf(line, "%63s %d", nm, &nd) == 2 && !strcmp(nm, name)) { node = nd; break; }
+    FILE * f = fopen(path, "r");
+    if (f) {
+        while (fgets(line, sizeof line, f)) {
+            char nm[64];
+            int nd;
+            if (sscanf(line, "%63s %d", nm, &nd) == 2 && !strcmp(nm, name)) { node = nd; break; }
+        }
+        fclose(f);
     }
-    fclose(f);
+    if (node > 0 || strncmp(name, "plug_elec_qtty_", 15) || !zwave_own_driver()) return node;
+    static zwave_node_t st[ZWAVE_NODE_MAX];      /* no map entry: match by uuid tail */
+    static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&mtx);
+    int ns = zwave_read_status(st, ZWAVE_NODE_MAX);
+    for (int k = 0; k < ns && !node; k++)
+        if (st[k].node_id > 0 && eneco_plug_tail_match(name, st[k].uuid)) node = st[k].node_id;
+    pthread_mutex_unlock(&mtx);
     return node;
 }
 
