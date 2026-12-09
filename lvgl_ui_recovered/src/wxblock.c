@@ -364,17 +364,30 @@ static int wxn_pick(wxn_t * b, int avail, int strict) {
         int last = (i == n - 1) && !strict;
         /* icon under the temperature */
         int ipc = avail - l - 4 - (dim ? 0 : b->cap_h);
+        if (dim && i == 0) ipc = ipc * 100 / 115;   /* account for 15% wxicon sprite overhang */
         if (ipc > 80) ipc = 80;
-        if (below && wneg <= w && (ipc >= (strict ? 36 : 28) || last)) {
-            b->f = c; b->lh = l; b->ip = ipc < 24 ? 24 : ipc; b->arr = 2; return 1;
+        int min_ipc = (dim && i == 0) ? 22 : (strict ? 36 : 28);
+        if (below && wneg <= w && (ipc >= min_ipc || last)) {
+            b->f = c; b->lh = l; b->ip = ipc < 22 ? 22 : ipc; b->arr = 2; return 1;
         }
-        /* icon beside the temperature */
-        if (strict && below) continue;              /* the dim screens keep the icon under the temperature */
-        int ip = l * 9 / 10; if (ip > 80) ip = 80;
+        /* icon beside the temperature: on dim screens with the clock font (i == 0), allow a smaller
+         * side-by-side icon when vertical space is too tight to stack below (e.g. 3x2 grid tile). */
+        if (strict && below && !(dim && i == 0)) continue;
+        int ip = (dim && below) ? 40 : (l * 9 / 10);
+        if (ip > 80) ip = 80;
         int ipb = ip > avail ? avail : ip;
         if (ip + b->cap_h > avail) ip = avail - b->cap_h;
-        int icw = ip > b->cap_w_max ? ip : b->cap_w_max;
-        if (l <= avail && ip >= 32 && wneg + b->gap + icw <= w) { b->f = c; b->lh = l; b->ip = ip; b->arr = 0; return 1; }
+        int cap_w = b->cap_w_max;
+        if (dim && below && i == 0 && wneg + b->gap + cap_w > w) {
+            const lv_font_t * fs = SF(16);
+            int sw = tw(tr("voelt -18\xc2\xb0", "actual -18\xc2\xb0"), fs);
+            if (wneg + b->gap + (ip > sw ? ip : sw) <= w) {
+                b->f_cap = fs; b->cap_h = lh(fs); b->cap_w_max = sw;
+                cap_w = sw;
+            }
+        }
+        int icw = ip > cap_w ? ip : cap_w;
+        if (l <= avail && ip >= 28 && wneg + b->gap + icw <= w) { b->f = c; b->lh = l; b->ip = ip; b->arr = 0; return 1; }
         int tcw = wneg > b->cap_w_max ? wneg : b->cap_w_max;
         if (l + b->cap_h <= avail && ipb >= 24 && tcw + b->gap + ipb <= w) { b->f = c; b->lh = l; b->ip = ipb; b->arr = 1; return 1; }
         if (!below && ipc >= 40 && wneg <= w) { b->f = c; b->lh = l; b->ip = ipc; b->arr = 2; return 1; }
@@ -397,7 +410,7 @@ static void wxn_geom(wxn_t * b) {
     if (b->show_desc) avail -= lh(b->f_desc) + 2;
     b->avail = avail;
     b->place_h = 0;
-    if (b->flags & WXN_PLACE) {
+    if ((b->flags & WXN_PLACE) && (!dim || settings.show_dim_place)) {
         /* room for the place line under the icon (the icon is drawn a bit bigger than its box): only when
          * the icon can stay big enough; a smaller font for the temperature is tried first. */
         int ph = lh(b->f_place) + 2;
