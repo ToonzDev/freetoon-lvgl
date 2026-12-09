@@ -19,6 +19,10 @@ int healthcheck_internet_down(void) { return 0; }
 int platform_is_retoon(void) { return 1; }
 const char * boxtalk_our_uuid(void) { return "x"; }
 const char * boxtalk_usermsg_uuid(void) { return "y"; }
+/* client mode is off in this test (settings.client_mode = 0) */
+int client_link_inbox_delete(const char * uuid, const char * type, const char * sub) {
+    (void)uuid; (void)type; (void)sub; return -1;
+}
 static int eneco_sent = 0;
 int boxtalk_send_raw_xml(const char * xml) { (void)xml; eneco_sent++; return 0; }
 

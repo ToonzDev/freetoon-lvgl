@@ -17,10 +17,11 @@
  * safe (off) setpoint, so a sender that dies while "on" does not leave the
  * boiler heating the cold room towards 30 degrees.
  *
- * On ReToon (#121) the sender reads its heat demand from toon-boilerd (the
- * bridge's "heat") and the safety net sets the safe setpoint through
- * toon-boilerd. A ReToon Toon cannot be the boiler Toon yet: it has no happ
- * HTTP for the sender's commands.
+ * Stock software only (#121): on ReToon there is no happ_thermstat on either
+ * side, and the safety net must not set toon-boilerd's setpoint for a
+ * sender that may never have driven it. boiler_remote_start() does nothing
+ * there and the settings tile is hidden, until the user decides how the
+ * feature should work on ReToon.
  */
 #include <time.h>
 

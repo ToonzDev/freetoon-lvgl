@@ -2031,8 +2031,8 @@ static void on_preset_change(lv_event_t * e) {
 
 static void open_presets_modal(lv_event_t * e) {
     (void)e;
-    int rt = platform_is_retoon();      /* ReToon's presets: read-only here */
-    lv_obj_t * p = modal_open(tr("Voorkeurstemperaturen", "Preset temperatures"), rt ? 480 : 430);
+    /* on ReToon thermostat_set_state_value writes toon-boilerd's thermostat.json */
+    lv_obj_t * p = modal_open(tr("Voorkeurstemperaturen", "Preset temperatures"), 430);
     static const char * names[4];
     names[0] = tr("Comfort", "Comfort");
     names[1] = tr("Thuis",   "Home");
@@ -2050,22 +2050,9 @@ static void open_presets_modal(lv_event_t * e) {
         lv_obj_align(s, LV_ALIGN_BOTTOM_MID, 0, SY(-2));
         lv_slider_set_range(s, 500, 3000);
         lv_slider_set_value(s, v, LV_ANIM_OFF);
-        if (rt) lv_obj_add_state(s, LV_STATE_DISABLED);
         lv_obj_add_event_cb(s, on_preset_change, LV_EVENT_VALUE_CHANGED,
                             (void *)(intptr_t)i);
         y += 84;
-    }
-    if (rt) {
-        /* toon-boilerd keeps them in its thermostat.json and has no command
-         * to change them over MQTT */
-        lv_obj_t * h = lv_label_create(p);
-        lv_obj_set_style_text_font(h, SF(18), 0);
-        lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(h, SX(800));
-        lv_label_set_text(h, tr("Op ReToon stel je deze temperaturen in ReToon zelf in.",
-                                "On ReToon these temperatures are set in ReToon itself."));
-        lv_obj_align(h, LV_ALIGN_TOP_LEFT, SX(8), SY(y + 4));
     }
 }
 
@@ -7894,8 +7881,10 @@ lv_obj_t * screen_settings_create(void) {
               tr("tegelindeling bewerken", "tile layout editor"), open_layout_editor); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_PLUS, tr("Integraties", "Integrations"),
               tr("P1 / water / vent / HA", "P1 / water / vent / HA"), open_integrations_modal); n++;
-    make_tile(GX(n), GY(n), &icon_flame, NULL, tr("Ketel via Toon", "Boiler via Toon"),
-              tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal); n++;
+    if (!platform_is_retoon()) {       /* stock only for now (boiler_remote.h) */
+        make_tile(GX(n), GY(n), &icon_flame, NULL, tr("Ketel via Toon", "Boiler via Toon"),
+                  tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal); n++;
+    }
     {
         static char mp_sub[48];
         int mp_upd = app_updates_get(NULL, 0);

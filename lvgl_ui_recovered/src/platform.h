@@ -67,9 +67,8 @@ int platform_retoon_status(char * state, size_t sn, int * step, int * steps, cha
 
 /* Before the switch to ReToon (UI-modus "Naar ReToon"): NULL when the
  * history can go along (it is in FreeToon's own store), else a short Dutch
- * text saying why not, shown to the user. Implemented by the history
- * stream (hist_*); until that is merged hist_ready_stub.c gives a weak
- * default that always says yes. */
+ * text saying why not, shown to the user. Implemented in hist_shadow.c
+ * (declared in hist.h as well). */
 const char * hist_ready_for_retoon(void);
 
 #endif

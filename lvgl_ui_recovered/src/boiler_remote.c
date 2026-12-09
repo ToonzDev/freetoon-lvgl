@@ -4,9 +4,6 @@
 #include "http.h"
 #include "minijson.h"
 #include "platform.h"
-#include "retoon_bridge.h"
-#include "thermostat.h"
-#include "boxtalk.h"
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -47,11 +44,8 @@ static const char * local_base(void) {
     return e && e[0] ? e : "http://127.0.0.1";
 }
 
-/* Own heat demand from happ_thermstat: 1 heat, 0 none, -1 unknown. On
- * ReToon there is no happ_thermstat: toon-boilerd's "heat" (retoon_bridge). */
+/* Own heat demand from happ_thermstat: 1 heat, 0 none, -1 unknown. */
 static int own_demand(void) {
-    if (platform_is_retoon())
-        return retoon_bridge_connected() ? (toon_state.burner_on ? 1 : 0) : -1;
     char url[128], body[1024] = "";
     snprintf(url, sizeof url, "%s/happ_thermstat?action=getThermostatInfo", local_base());
     if (http_fetch_to(url, body, sizeof body, 5) != 0) return -1;
@@ -153,12 +147,6 @@ static void watchdog(time_t now) {
     if (trip) g_st.hb_tripped = 1;
     pthread_mutex_unlock(&g_mtx);
     if (!trip) return;
-    if (platform_is_retoon()) {        /* ReToon: the setpoint goes to toon-boilerd */
-        int rc = thermostat_set_setpoint(safe / 100.0f);
-        fprintf(stderr, "[boiler-remote] no word from %s for %lds: safe setpoint %.1f via ReToon (%s)\n",
-                from, silence, safe / 100.0, rc == 0 ? "ok" : "FAILED");
-        return;
-    }
     char url[128], body[256] = "";
     snprintf(url, sizeof url, "%s/happ_thermstat?action=setSetpoint&Setpoint=%d", local_base(), safe);
     int rc = http_fetch_to(url, body, sizeof body, 5);
@@ -241,6 +229,10 @@ static void * thread_fn(void * arg) {
 int boiler_remote_start(void) {
     static int started;
     if (started) return 0;
+    if (platform_is_retoon()) {        /* stock only for now: see boiler_remote.h */
+        fprintf(stderr, "[boiler-remote] not on ReToon (stock software only for now)\n");
+        return -1;
+    }
     started = 1;
     pthread_t t;
     if (pthread_create(&t, NULL, thread_fn, NULL) != 0) { started = 0; return -1; }
