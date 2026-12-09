@@ -712,7 +712,7 @@ static int parse_buienradar_extras(const char * body) {
    need no scaling. history=2&forecast=18 (RADAR_HISTORY / RADAR_FORECAST):
    20 frames, 10 minutes apart, from 20 minutes back to 2 h 50 ahead. 18 is
    all the forecast Buienradar gives (more is cut; history is cut at 36;
-   checked 7 Dec 2026). About 0.4 MB (Toon 1) per fetch, every 5 minutes.
+   checked 7 Dec 2026). About 0.52 MB (Toon 1) / 0.7 MB (Toon 2) per fetch, every 5 minutes (measured 9 Dec 2026, 19 frames).
    The URL is built here from numbers only, so it needs no quoting. */
 #define RADAR_URL_FMT "https://image.buienradar.nl/2.0/image/animation/RadarMapRainNL" \
     "?height=%d&width=%d&renderBackground=True&renderBranding=False&renderText=True" \

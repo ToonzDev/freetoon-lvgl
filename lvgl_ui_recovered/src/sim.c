@@ -1767,13 +1767,24 @@ int main(int argc, char ** argv) {
         RT_CHECK(!playing, "scrubbing paused the radar");
         tap_pressed = 0; pump(2);
 
-        /* 2) everything built: the same tap reaches the last frame */
-        for (int n = 0; n < 20000; n++) { pump(1); RT_INFO(); if (built >= RADAR_FRAMES) break; }
-        fprintf(stderr, "[radar-test] 2: scrub to the end with everything built\n");
-        RT_CHECK(built == RADAR_FRAMES, "all frames built (%d of %d)", built, RADAR_FRAMES);
+        /* 2) everything built: the same tap reaches the last frame. The GIF
+         *    may have fewer frames than RADAR_FRAMES (Buienradar sent 19 on
+         *    9 Dec): then the slider has that many places and the knob must
+         *    still reach its end. */
+        extern void screen_forecast_test_places(int *, int *, int *);
+        int places = 0, smax = -1, loading = 1;
+        for (int n = 0; n < 20000; n++) {
+            pump(1);
+            screen_forecast_test_places(&places, &smax, &loading);
+            if (!loading) break;
+        }
+        RT_INFO();
+        fprintf(stderr, "[radar-test] 2: scrub to the end with everything built (%d frames in the GIF)\n", built);
+        RT_CHECK(!loading && built > 0 && built <= RADAR_FRAMES, "all frames built (%d, at most %d)", built, RADAR_FRAMES);
+        RT_CHECK(places == built && smax == built - 1, "slider has a place per frame (%d places, max %d)", places, smax);
         tap_x = sx; tap_y = sy; tap_pressed = 1; pump(2); tap_pressed = 0; pump(2);
         RT_INFO();
-        RT_CHECK(idx == RADAR_FRAMES - 1, "knob at the last frame (%d)", idx);
+        RT_CHECK(idx == built - 1, "knob at the last frame (%d of 0..%d)", idx, built - 1);
 
         /* 3) a tap on the map: play (the slider paused it), the flash shows and fades */
         fprintf(stderr, "[radar-test] 3: tap on the map\n");

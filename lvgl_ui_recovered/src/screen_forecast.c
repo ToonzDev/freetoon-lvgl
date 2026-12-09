@@ -77,7 +77,7 @@ static lv_obj_t * radar_bar = NULL, * radar_btn = NULL, * radar_btn_lbl = NULL, 
 static int radar_playing = 1;
 
 /* ---- radar: frames scaled once, played from memory ---------------------------
- * Buienradar's radar is a GIF of RADAR_FRAMES (13) frames, fetched at exactly RADAR_PX square
+ * Buienradar's radar is a GIF of up to RADAR_FRAMES frames (display.h), fetched at the radar size
  * (weather.c), so the zoom below is 1:1 and the step only decodes the frame and
  * bakes in the rounded corners. (It was a 550x512 GIF, scaled.) Drawing it as an lv_gif
  * with lv_img_set_zoom() scaled every frame, on every redraw, in software, on a
@@ -115,7 +115,7 @@ static radar_set_t * radar_cur  = NULL;        /* the frames on show */
 static radar_set_t * radar_next = NULL;        /* the set being built from a new GIF */
 static lv_timer_t *  radar_load_timer = NULL;  /* runs the conversion, step by step */
 static lv_timer_t *  radar_anim_timer = NULL;
-static int           radar_idx = 0;            /* place on the slider, 0..RADAR_FRAMES-1;
+static int           radar_idx = 0;            /* place on the slider, 0..radar_places()-1;
                                                 * its frame may not be built yet */
 static lv_obj_t *    radar_frame_obj = NULL;   /* the bordered box the radar sits in */
 static lv_obj_t *    radar_track = NULL;       /* the slider track (our own) ... */
@@ -143,7 +143,7 @@ static void radar_show(const radar_frame_t * f) {
     if (fc_view_mode == 0) lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
 }
 
-/* The frame for place k on the slider. The slider always has RADAR_FRAMES
+/* The frame for place k on the slider. The slider has radar_places()
  * places, as if every frame were there: a place whose frame is not built yet
  * shows the newest frame that is (NULL: none at all). While a first set is
  * still being built (no set on show yet) its finished frames are used. */
@@ -166,11 +166,21 @@ static void radar_anim_run(int run) {
     else lv_timer_pause(radar_anim_timer);
 }
 
-/* The slider is always there, always RADAR_FRAMES places: a new frame or a
- * new set never moves the knob; playing only moves it to a built frame. */
+/* Places on the slider: the frames of the set on show once one is complete
+ * (Buienradar does not always send RADAR_FRAMES: 19 on 9 Dec, 20 on 7 Dec),
+ * else RADAR_FRAMES while the first set is still being built and its length
+ * is not known yet. With a fixed RADAR_FRAMES the knob could never reach the
+ * end of a shorter GIF. */
+static int radar_places(void) {
+    return (radar_cur && radar_cur->n > 0) ? radar_cur->n : RADAR_FRAMES;
+}
+
+/* The slider is always there: a new frame never moves the knob; playing only
+ * moves it to a built frame. Its length follows the set on show. */
 static void radar_slider_sync(void) {
     if (!radar_slider) return;
-    lv_slider_set_range(radar_slider, 0, RADAR_FRAMES - 1);
+    if (radar_idx > radar_places() - 1) radar_idx = radar_places() - 1;
+    lv_slider_set_range(radar_slider, 0, radar_places() - 1);
     lv_slider_set_value(radar_slider, radar_idx, LV_ANIM_OFF);
     lv_obj_clear_flag(radar_bar, LV_OBJ_FLAG_HIDDEN);
 }
@@ -192,7 +202,8 @@ static void radar_build_hint(void) {
      * The fill reaches one step past the newest built frame (the one being
      * built now), so it shows ahead of the knob even when that caught up. */
     int n = radar_cur ? radar_cur->n : radar_next ? radar_next->n : 0;
-    lv_obj_set_width(radar_buffer, n >= RADAR_FRAMES - 1 ? w : w * n / (RADAR_FRAMES - 1));
+    int last = radar_places() - 1;
+    lv_obj_set_width(radar_buffer, (last <= 0 || n >= last) ? w : w * n / last);
 }
 
 /* How many places are built (playable / scrubbable): the set on show, or the
@@ -214,7 +225,7 @@ static void radar_anim_cb(lv_timer_t * t) {
     (void)t;
     if (!radar_playing) return;
     int nx = radar_idx + 1;
-    if (nx >= RADAR_FRAMES || (radar_cur && nx >= radar_cur->n)) nx = 0;   /* end (or a short GIF): wrap */
+    if (nx >= radar_places()) nx = 0;                                     /* end: wrap */
     if (!radar_place_ready(nx)) return;                                   /* not built yet: wait */
     radar_idx = nx;
     if (radar_slider) lv_slider_set_value(radar_slider, radar_idx, LV_ANIM_OFF);
@@ -223,10 +234,12 @@ static void radar_anim_cb(lv_timer_t * t) {
 
 static void radar_seek(int k) {
     if (k < 0) k = 0;
-    if (k >= RADAR_FRAMES) k = RADAR_FRAMES - 1;
-    /* not past what is cached: the knob sticks to the newest built frame */
+    if (k >= radar_places()) k = radar_places() - 1;
+    /* not past what is cached: the knob sticks to the newest built frame
+     * (none built yet: the first place) */
     int last = radar_built() - 1;
-    if (last >= 0 && k > last) k = last;
+    if (last < 0) last = 0;
+    if (k > last) k = last;
     radar_idx = k;
     if (radar_slider) lv_slider_set_value(radar_slider, k, LV_ANIM_OFF);
     radar_show_place();
@@ -501,6 +514,7 @@ static void radar_load_finish(void) {
 
     radar_set_t * old = radar_cur;
     radar_cur = set;
+    radar_slider_sync();                      /* its length: this set's frame count */
     radar_show_place();                       /* same place: the image leaves the old frames ... */
     radar_set_free(old);                      /* ... before they are freed */
     radar_build_hint();
@@ -1350,5 +1364,13 @@ void screen_forecast_test_info(int * idx, int * built, int * playing, int * flas
         if (map_x) *map_x = (a.x1 + a.x2) / 2;
         if (map_y) *map_y = (a.y1 + a.y2) / 2;
     }
+}
+
+/* Also for "radar-test": the slider's places and its maximum, and whether a
+ * set is still being built (1) or the set on show is complete (0). */
+void screen_forecast_test_places(int * places, int * slider_max, int * loading) {
+    if (places) *places = radar_places();
+    if (slider_max) *slider_max = radar_slider ? (int)lv_slider_get_max_value(radar_slider) : -1;
+    if (loading) *loading = (radar_load_timer || radar_next || !radar_cur) ? 1 : 0;
 }
 #endif
