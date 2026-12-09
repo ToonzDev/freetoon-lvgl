@@ -30,7 +30,8 @@ volatile int    inbox_unread = 0;
 #define READ_LIST_MAX 64
 static char read_list[READ_LIST_MAX][INBOX_UUID_LEN];
 static int  read_list_n = 0;
-static pthread_once_t read_list_once = PTHREAD_ONCE_INIT;
+static int read_list_loaded = 0;
+static pthread_mutex_t read_list_mtx = PTHREAD_MUTEX_INITIALIZER;
 
 static void read_list_append(const char * uuid) {
     if (read_list_n >= READ_LIST_MAX) {
@@ -52,7 +53,11 @@ static void read_list_load(void) {
 }
 
 static int is_in_read_list(const char * uuid) {
-    pthread_once(&read_list_once, read_list_load);
+    if (!read_list_loaded) {        /* no pthread_once: not in the Toons' ABI baseline */
+        pthread_mutex_lock(&read_list_mtx);
+        if (!read_list_loaded) { read_list_load(); read_list_loaded = 1; }
+        pthread_mutex_unlock(&read_list_mtx);
+    }
     for (int i = 0; i < read_list_n; i++)
         if (strcmp(read_list[i], uuid) == 0) return 1;
     return 0;
