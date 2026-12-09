@@ -41,22 +41,45 @@ static const char * METERS =
     "{\"node\":10,\"ep\":0,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":68.260,\"age_s\":30}]}";
 static const char * MGMT = "{\"mode\":\"none\",\"result\":\"ok\",\"node\":4}";
 
+/* a driver that knows the adapter (a v3 like .18, freetoon_zwave/zwave_api.c's
+ * format): the readings labelled by role / tariff, solar and heat included */
+static const char * METERS_V3 =
+    "{\"readings\":[{\"node\":4,\"ep\":4,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":7587.046,\"age_s\":3,\"role\":\"elec\",\"tariff\":\"normal\",\"raw\":7587.046},"
+    "{\"node\":4,\"ep\":4,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"W\",\"value\":399.000,\"age_s\":3,\"role\":\"elec\",\"tariff\":\"normal\",\"raw\":399.000},"
+    "{\"node\":4,\"ep\":6,\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":7499.868,\"age_s\":3,\"role\":\"elec\",\"tariff\":\"low\",\"raw\":7499.868},"
+    "{\"node\":4,\"ep\":5,\"type\":\"electric\",\"rate\":\"export\",\"unit\":\"kWh\",\"value\":12.500,\"age_s\":3,\"role\":\"elec\",\"tariff\":\"normal\",\"raw\":12.500},"
+    "{\"node\":4,\"ep\":7,\"type\":\"electric\",\"rate\":\"export\",\"unit\":\"W\",\"value\":0.000,\"age_s\":3,\"role\":\"elec\",\"tariff\":\"low\",\"raw\":0.000},"
+    "{\"node\":4,\"ep\":3,\"type\":\"electric\",\"rate\":\"export\",\"unit\":\"W\",\"value\":850.000,\"age_s\":3,\"role\":\"solar\",\"tariff\":\"\",\"raw\":850.000},"
+    "{\"node\":4,\"ep\":1,\"type\":\"gas\",\"rate\":\"import\",\"unit\":\"m3\",\"value\":7902.159,\"age_s\":3,\"role\":\"gas\",\"tariff\":\"\",\"raw\":9482.591},"
+    "{\"node\":4,\"ep\":8,\"type\":\"heat\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":321.000,\"age_s\":3,\"role\":\"heat\",\"tariff\":\"\",\"raw\":321.000}"
+    "],\"meter_node\":4,\"model\":\"v3\"}";
+static const char * MA_CONFIG =
+    "{\"node\":4,\"model\":\"v3\",\"mfr_id\":304,\"prod_type\":2,\"prod_id\":0,"
+    "\"params\":[{\"param\":1,\"size\":1,\"value\":1},{\"param\":2,\"size\":4,\"value\":400},{\"param\":3,\"size\":1,\"value\":2},"
+    "{\"param\":4,\"size\":4,\"value\":4000},{\"param\":5,\"size\":1,\"value\":1}],"
+    "\"sensors\":[\"p1Elec\",\"analogGas\",\"analogSolar\"],"
+    "\"caps\":[\"p1Elec\",\"analogElec\",\"laserElec\",\"p1Gas\",\"analogGas\",\"analogHeat\",\"analogSolar\"],"
+    "\"in1_divider\":1000,\"gas_divider\":120,\"gas_divider_type\":11,\"gas_factor\":0.833333}";
+static const char * MA_SET =
+    "{\"ok\":0,\"err\":\"laser and the smart meter share the digital port\",\"node\":4,\"model\":\"v3\",\"mfr_id\":304,"
+    "\"prod_type\":2,\"prod_id\":0,\"params\":[],\"sensors\":[],\"caps\":[],\"in1_divider\":null,"
+    "\"gas_divider\":100,\"gas_divider_type\":10,\"gas_factor\":1}";
+
 static char g_last_url[256];
 int http_fetch_to(const char * url, char * out, size_t n, int timeout_s) {
     (void)timeout_s;
     if (!strstr(url, "/nodes")) snprintf(g_last_url, sizeof g_last_url, "%s", url);
     const char * body = strstr(url, "/nodes") ? NODES : strstr(url, "/meters") ? METERS :
+                        strstr(url, "/ma_config?") ? MA_SET : strstr(url, "/ma_config") ? MA_CONFIG :
                         strstr(url, "/mgmt") ? MGMT : (strstr(url, "/include") || strstr(url, "/rename")) ? "{\"ok\":1}" : NULL;
     if (!body) return -1;
     snprintf(out, n, "%s", body);
     return 0;
 }
 
-/* meteradapter_own.c's own types and helpers (not in a header) */
-typedef struct { int node, ep; char type[12], rate[8], unit[8]; double value; long age_s; } own_reading_t;
-int meteradapter_own_parse(const char * json, own_reading_t * out, int max);
-int meteradapter_own_apply(const own_reading_t * r, int n);
-void meteradapter_own_info(const zwave_node_t * nodes, int nn, const own_reading_t * r, int n, ma_info_t * out);
+/* meteradapter_own.c's screen status (not in a header) */
+void meteradapter_own_info(const zwave_node_t * nodes, int nn, const own_reading_t * r, int n,
+                           const own_ma_t * ma, ma_info_t * out);
 
 int main(void) {
     /* the node list: the meter adapter under hdrv_zwave's type name */
@@ -97,19 +120,82 @@ int main(void) {
 
     /* the Meetadapters screen's status */
     ma_info_t inf;
-    meteradapter_own_info(st, nn, rd, n, &inf);
+    meteradapter_own_info(st, nn, rd, n, NULL, &inf);
     CHECK(inf.n == 1 && !strcmp(inf.dev[0].uuid, "zw-d48b470e-004"));
     CHECK(inf.dev[0].ident[0] == 0);                         /* default name: the screen says "Meetadapter" */
     CHECK(inf.dev[0].dev_status == 2 && inf.dev[0].n_usage == 2);
     CHECK(!strcmp(inf.dev[0].usage[0].type, "elec") && inf.dev[0].usage[0].measure == -1);
     CHECK(!strcmp(inf.dev[0].usage[1].type, "gas"));
     rd[0].age_s = rd[1].age_s = rd[2].age_s = rd[3].age_s = 4000;   /* stale: not connected */
-    meteradapter_own_info(st, nn, rd, n, &inf);
+    meteradapter_own_info(st, nn, rd, n, NULL, &inf);
     CHECK(inf.dev[0].dev_status == 1);
-    meteradapter_own_info(st, 2, rd, 0, &inf);               /* no readings at all */
+    meteradapter_own_info(st, 2, rd, 0, NULL, &inf);         /* no readings at all */
     CHECK(inf.n == 1 && inf.dev[0].dev_status == 1 && inf.dev[0].n_usage == 0);
-    meteradapter_own_info(st + 2, 1, rd, n, &inf);           /* only a plug: no adapter */
+    meteradapter_own_info(st + 2, 1, rd, n, NULL, &inf);     /* only a plug: no adapter */
     CHECK(inf.n == 0);
+
+    /* a driver that knows the model: readings by role (import / export by the
+     * rate, the tariff from the layout), solar, heat, gas already divided */
+    {
+        own_reading_t r3[16];
+        int n3 = meteradapter_own_parse(METERS_V3, r3, 16);
+        CHECK(n3 == 8);
+        CHECK(!strcmp(r3[0].role, "elec") && !strcmp(r3[0].tariff, "normal") && !strcmp(r3[5].role, "solar"));
+        CHECK(!strcmp(r3[7].type, "heat") && !strcmp(r3[7].role, "heat"));
+        memset(&meter_state, 0, sizeof meter_state);
+        g_flow = NAN;
+        CHECK(meteradapter_own_apply(r3, n3) == 1);
+        CHECK(fabs(meter_state.reading_elec_normal_wh - 7587046.0) < 0.5);
+        CHECK(fabs(meter_state.reading_elec_low_wh - 7499868.0) < 0.5);
+        CHECK(fabs(meter_state.reading_prod_normal_wh - 12500.0) < 0.5);
+        CHECK(fabs(meter_state.reading_gas_l - 7902159.0) < 0.5);       /* the driver's divided m3 */
+        CHECK(fabsf(g_flow - 399.0f) < 0.01f);                            /* 399 import - 0 export */
+        CHECK(fabsf(meter_state.solar_w - 850.0f) < 0.01f && meter_state.solar_at > 0);
+        CHECK(fabsf(meter_state.house_w - 1249.0f) < 0.01f && meter_state.house_at > 0);
+        CHECK(fabs(meter_state.heat_kwh - 321.0) < 1e-9 && meter_state.heat_at > 0);
+        /* a v2 like .24: export on 4 / 6 is production, not consumption */
+        own_reading_t r2[2];
+        memset(r2, 0, sizeof r2);
+        r2[0].node = 6; r2[0].ep = 4;
+        snprintf(r2[0].type, sizeof r2[0].type, "electric"); snprintf(r2[0].rate, sizeof r2[0].rate, "export");
+        snprintf(r2[0].unit, sizeof r2[0].unit, "kWh"); snprintf(r2[0].role, sizeof r2[0].role, "elec");
+        snprintf(r2[0].tariff, sizeof r2[0].tariff, "normal");
+        r2[0].value = 12.0;
+        r2[1] = r2[0]; r2[1].ep = 1; r2[1].value = 3.5;
+        snprintf(r2[1].type, sizeof r2[1].type, "water"); snprintf(r2[1].rate, sizeof r2[1].rate, "import");
+        snprintf(r2[1].unit, sizeof r2[1].unit, "m3"); snprintf(r2[1].role, sizeof r2[1].role, "water");
+        memset(&meter_state, 0, sizeof meter_state);
+        meter_state.reading_elec_normal_wh = -1;
+        CHECK(meteradapter_own_apply(r2, 2) == 1);
+        CHECK(meter_state.reading_elec_normal_wh < 0 && fabs(meter_state.reading_prod_normal_wh - 12000.0) < 0.5);
+        CHECK(fabs(meter_state.water_m3 - 3.5) < 1e-9 && meter_state.water_at > 0);
+
+        /* /ma_config: the model's capabilities and the sensors set */
+        own_ma_t ma;
+        CHECK(meteradapter_own_ma(NULL, &ma, 3) == 0);
+        CHECK(!strcmp(g_last_url, "http://127.0.0.1:10082/ma_config"));
+        CHECK(ma.node == 4 && !strcmp(ma.model, "v3") && ma.ok == -1);
+        CHECK(ma.nsens == 3 && !strcmp(ma.sens[1], "analogGas") && ma.ncaps == 7 && !strcmp(ma.caps[2], "laserElec"));
+        CHECK(ma.in1_divider == 1000 && ma.gas_divider == 120 && ma.gas_divider_type == 11);
+        /* the screen's status from it: what is measured how, the pulse settings */
+        meteradapter_own_info(st, nn, r3, n3, &ma, &inf);
+        CHECK(inf.n == 1 && inf.dev[0].n_usage == 3);
+        CHECK(!strcmp(inf.dev[0].usage[0].type, "elec") && inf.dev[0].usage[0].measure == 1);
+        CHECK(!strcmp(inf.dev[0].usage[1].type, "gas") && inf.dev[0].usage[1].measure == 0 &&
+              inf.dev[0].usage[1].divider == 120 && inf.dev[0].usage[1].divider_type == 11);
+        CHECK(!strcmp(inf.dev[0].usage[2].type, "solar") && inf.dev[0].usage[2].measure == 0 &&
+              inf.dev[0].usage[2].divider == 1000 && inf.dev[0].usage[2].divider_type == 0);
+        /* a set the driver refused: ok 0 with its reason */
+        CHECK(meteradapter_own_ma("sensors=laserElec,p1Gas", &ma, 3) == 0);
+        CHECK(strstr(g_last_url, "/ma_config?sensors=laserElec,p1Gas") != NULL);
+        CHECK(ma.ok == 0 && strstr(ma.err, "digital port") && ma.nsens == 0 && ma.in1_divider < 0);
+        /* the model not known: no capabilities, the status as before */
+        CHECK(meteradapter_own_parse_ma("{\"node\":4,\"model\":\"\",\"params\":[],\"sensors\":[],\"caps\":[]}", &ma) == 0);
+        CHECK(ma.model[0] == 0 && ma.ncaps == 0);
+        meteradapter_own_info(st, nn, rd, n, &ma, &inf);
+        CHECK(inf.dev[0].n_usage == 2 && inf.dev[0].usage[0].measure == -1);
+        CHECK(meteradapter_own_parse_ma("garbage", &ma) == -1);
+    }
 
     /* add through the driver: "added", with the adapter's uuid and type */
     CHECK(zwave_own_mgmt(1, 1) == 0);

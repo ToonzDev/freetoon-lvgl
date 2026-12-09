@@ -17,6 +17,13 @@
  *   remove    : Z-Wave exclusion (user presses the adapter button); on
  *               failure "Geforceerd verwijderen" (RemoveDevice) after a
  *               confirm.
+ *
+ * With FreeToon's own Z-Wave driver (no hdrv_p1) the same flows run on the
+ * driver's /ma_config (ma_admin.c): the capabilities come from the
+ * adapter's model (v2 / v3 / v4), so only what that model can read is
+ * offered (water on a v4 only, laser where the adapter has the digital
+ * port parameter). While the model is not known the meters stay read-only
+ * (F_CFG_OWN).
  */
 #include "screens.h"
 #include "display.h"
@@ -45,7 +52,7 @@ enum {
     F_NONE, F_ADD_INTRO, F_ADD_BUSY, F_ADD_RESULT,
     F_REM_INTRO, F_REM_BUSY, F_REM_RESULT, F_FORCE_CONFIRM, F_REM_VERIFY,
     F_CFG_LOADING, F_CFG_EDIT, F_CFG_SAVING, F_CFG_RESULT, F_CFG_PULSE, F_CFG_PSAVING,
-    F_CFG_OWN          /* own Z-Wave driver: the meters cannot be set here (see flow_set) */
+    F_CFG_OWN          /* own Z-Wave driver, adapter model not known: read-only (see flow_set) */
 };
 static int  g_flow = F_NONE;
 static int  g_admin_seq;
@@ -70,8 +77,15 @@ static const res_t RES[] = {
       { "Geen", "Analoog" }, { "None", "Analog" }, 2 },
     { "Zon", "Solar", { NULL, "analogSolar" },
       { "Geen", "Analoog" }, { "None", "Analog" }, 2 },
+    /* own driver only (a v4 adapter): on stock hdrv_p1 water stays as it
+     * is, preserved on save like any sensor not managed here */
+    { "Water", "Water", { NULL, "analogWater" },
+      { "Geen", "Analoog" }, { "None", "Analog" }, 2 },
 };
 #define NRES (int)(sizeof RES / sizeof RES[0])
+#define RES_WATER 4
+
+static int res_managed(int r) { return r != RES_WATER || zwave_own_driver(); }
 
 static ma_sensconf_t g_conf;      /* full config of all adapters (edited copy) */
 static ma_caps_t     g_caps;
@@ -84,12 +98,14 @@ static lv_obj_t * g_bm[NRES];
 static int is_known_sensor(const char * s) {
     for (int r = 0; r < NRES; r++)
         for (int o = 1; o < RES[r].n; o++)
-            if (!strcmp(s, RES[r].sensor[o])) return 1;
+            if (res_managed(r) && !strcmp(s, RES[r].sensor[o])) return 1;
     return 0;
 }
 
 static int cap_ok(const char * s) {
-    if (g_caps.n == 0) return 1;      /* no capability list: offer everything */
+    /* no capability list: offer everything (hdrv_p1); the own driver's list
+     * is the model's, never empty here (F_CFG_OWN otherwise) */
+    if (g_caps.n == 0) return !zwave_own_driver();
     for (int i = 0; i < g_caps.n; i++) if (!strcmp(g_caps.cap[i], s)) return 1;
     return 0;
 }
@@ -116,6 +132,7 @@ static void build_editor(void) {
     for (int r = 0; r < NRES; r++) {
         g_bm[r] = NULL;
         g_sel[r] = 0;
+        if (!res_managed(r)) continue;
         if (d) for (int s = 0; s < d->n; s++)
             for (int o = 1; o < RES[r].n; o++)
                 if (!strcmp(d->sensor[s], RES[r].sensor[o])) g_sel[r] = o;
@@ -168,6 +185,13 @@ static const char * editor_apply(void) {
     if (s[1] && s[2] && !strcmp(s[1], "analogGas"))
         return tr("Analoog gas en warmte gebruiken dezelfde ingang - kies er een.",
                   "Analog gas and heat share one input - pick one.");
+    if (s[RES_WATER] && ((s[1] && !strcmp(s[1], "analogGas")) || s[2]))
+        return tr("Analoog gas, warmte en water gebruiken dezelfde ingang - kies er een.",
+                  "Analog gas, heat and water share one input - pick one.");
+    /* own driver: the laser and the smart meter's P1 cable use the same port */
+    if (zwave_own_driver() && s[0] && !strcmp(s[0], "laserElec") && s[1] && !strcmp(s[1], "p1Gas"))
+        return tr("De laser en de slimme meter (gas) gebruiken dezelfde aansluiting - kies er een.",
+                  "The laser and the smart meter (gas) use the same port - pick one.");
     int any = 0;
     for (int r = 0; r < NRES; r++) if (s[r]) any = 1;
     if (!any)
@@ -540,13 +564,7 @@ static void flow_set(int f) {
         break;
     case F_ADD_RESULT: {
         int ok = !strcmp(g_res.status, "added") && ma_is_meter_type(g_res.dev_type);
-        if (ok && zwave_own_driver())
-            ov_text(T_ADD, tr("De meetadapter is gekoppeld. FreeToon leest hem nu uit; de eerste meterstanden "
-                              "komen binnen een minuut.",
-                              "The meter adapter is linked. FreeToon reads it now; the first meter readings "
-                              "arrive within a minute."),
-                    tr("Gekoppeld", "Linked"), COL_GREEN);
-        else if (ok)
+        if (ok)
             ov_text(T_ADD, tr("De meetadapter is gekoppeld. Stel nu in welke meters hij uitleest.",
                               "The meter adapter is linked. Now choose which meters it reads."),
                     tr("Gekoppeld", "Linked"), COL_GREEN);
@@ -569,10 +587,7 @@ static void flow_set(int f) {
         if (ok) {
             snprintf(g_uuid, sizeof g_uuid, "%s", g_res.uuid);
             g_name[0] = 0;
-            if (zwave_own_driver())            /* nothing to set here: see F_CFG_OWN */
-                ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
-            else
-                ov_buttons(tr("Meters instellen", "Set up meters"), NULL, tr("Later", "Later"));
+            ov_buttons(tr("Meters instellen", "Set up meters"), NULL, tr("Later", "Later"));
         } else
             ov_buttons(tr("Opnieuw", "Try again"), NULL, tr("Sluiten", "Close"));
         break;
@@ -643,34 +658,25 @@ static void flow_set(int f) {
                           "and must be reset before it can be linked again. Continue?"), NULL, 0);
         ov_buttons(tr("Geforceerd verwijderen", "Force remove"), NULL, tr("Annuleren", "Cancel"));
         break;
+    case F_CFG_OWN:
+        /* own driver, the adapter's model not known (it did not answer the
+         * Manufacturer Specific Get): its settings stay as they are */
+        ov_text(T_CFG, tr("FreeToon leest de meetadapter hier zelf uit, zonder de Eneco-software. Het type van "
+                          "deze meetadapter is niet bekend, dus welke meters hij uitleest (slimme meter, analoge "
+                          "meter of laser) en de pulsinstellingen blijven zoals ze in de adapter staan.\n\n"
+                          "Probeer het later nog eens, of stel de meters in met de originele Toon-software.",
+                          "FreeToon reads the meter adapter itself here, without the Eneco software. The type of "
+                          "this meter adapter is not known, so which meters it reads (smart meter, analog meter or "
+                          "laser) and the pulse settings stay as they are set in the adapter.\n\n"
+                          "Try again later, or set the meters with the original Toon software."), NULL, 0);
+        ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
+        break;
     case F_CFG_LOADING:
-        if (zwave_own_driver()) {
-            /* Which meters the adapter reads and the pulse settings are
-             * hdrv_p1's work. Its frames for analog electricity / gas are
-             * known (capture .24 2026-12-09, freetoon_zwave/README.md), but
-             * there is no known way back (no "off" frame), analog readings
-             * were never seen with a real meter, the gas divider is applied
-             * by hdrv_p1 on the Toon, and laser / heat / solar are unknown.
-             * The settings live in the adapter, so they stay as they are. */
-            g_flow = F_CFG_OWN;
-            ov_text(T_CFG, tr("FreeToon leest de meetadapter hier zelf uit, zonder de Eneco-software. Welke meters "
-                              "de adapter uitleest (slimme meter, analoge meter of laser) en de pulsinstellingen "
-                              "blijven zoals ze in de adapter staan.\n\n"
-                              "Wijzigen kan hier (nog) niet. Wil je iets anders instellen, start dan de originele "
-                              "Toon-software, stel de meters daar in en kom daarna terug.",
-                              "FreeToon reads the meter adapter itself here, without the Eneco software. Which "
-                              "meters the adapter reads (smart meter, analog meter or laser) and the pulse settings "
-                              "stay as they are set in the adapter.\n\n"
-                              "They cannot be changed here (yet). To set something else, start the original Toon "
-                              "software, set the meters there and come back afterwards."), NULL, 0);
-            ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
-            break;
-        }
         g_conf_seq0 = -1; g_caps_seq0 = -1;
         { ma_sensconf_t sc; ma_get_sensor_config(&sc); g_conf_seq0 = sc.seq;
           ma_caps_t cp; ma_get_caps(&cp); g_caps_seq0 = cp.seq; }
+        ma_request_caps(g_uuid);           /* first: the own driver takes the adapter from it */
         ma_request_sensor_config();
-        ma_request_caps(g_uuid);
         g_busy_since = time(NULL);
         ov_text(T_CFG, NULL, tr("Gegevens ophalen...", "Fetching settings..."), COL_AMBER);
         ov_buttons(NULL, NULL, tr("Annuleren", "Cancel"));
@@ -813,18 +819,22 @@ static void tick(lv_timer_t * t) {
         ma_sensconf_t sc; ma_get_sensor_config(&sc);
         ma_get_caps(&g_caps);
         int have_conf = sc.seq != g_conf_seq0, have_caps = g_caps.seq != g_caps_seq0;
-        if (have_conf && (have_caps || time(NULL) - g_busy_since > 4)) {
+        int own = zwave_own_driver();
+        if (own && have_caps && g_caps.n == 0) {
+            flow_set(F_CFG_OWN);                 /* the adapter's model is not known */
+        } else if (have_conf && (have_caps || (!own && time(NULL) - g_busy_since > 4))) {
             if (!have_caps) g_caps.n = 0;
             g_conf = sc;
             flow_set(F_CFG_EDIT);
-        } else if (time(NULL) - g_busy_since > 10) {
+        } else if (time(NULL) - g_busy_since > (own ? 25 : 10)) {   /* own: it may read the adapter first */
             ov_text(tr("Meters instellen", "Set up meters"), NULL,
                     tr("Geen antwoord van de meetadapter-driver.", "No answer from the meter adapter driver."), COL_RED);
             g_flow = F_CFG_RESULT; ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
         }
     } else if (g_flow == F_CFG_SAVING) {
         int seq, ok; ma_get_set_result(&seq, &ok);
-        if (seq != g_set_seq0 || time(NULL) - g_busy_since > 10) {
+        /* the own driver writes and reads back each parameter: seconds */
+        if (seq != g_set_seq0 || time(NULL) - g_busy_since > (zwave_own_driver() ? 50 : 10)) {
             int done = seq != g_set_seq0 && ok;
             if (done && pulse_rows_wanted()) { flow_set(F_CFG_PULSE); return; }   /* analog: pulses next */
             ov_text(tr("Meters instellen", "Set up meters"),
@@ -839,7 +849,7 @@ static void tick(lv_timer_t * t) {
          * timeout reports "sent" and the overview shows what the driver took */
         int seq, ok; ma_get_meter_result(&seq, &ok);
         int got = seq - g_mc_seq0;
-        if (got >= g_mc_sent || time(NULL) - g_busy_since > 10) {
+        if (got >= g_mc_sent || time(NULL) - g_busy_since > (zwave_own_driver() ? 50 : 10)) {
             int all = got >= g_mc_sent && ok;
             ma_subscribe();                          /* fresh usageDevicesInfo with the new values */
             ov_text(tr("Meters instellen", "Set up meters"),
@@ -965,7 +975,7 @@ lv_obj_t * screen_meteradapters_create(void) {
     lv_obj_align(ov_body, LV_ALIGN_TOP_LEFT, 0, SY(44));
     ov_rows = lv_obj_create(card);
     lv_obj_remove_style_all(ov_rows);
-    lv_obj_set_size(ov_rows, DISP_HOR - SX(130), SY(240));
+    lv_obj_set_size(ov_rows, DISP_HOR - SX(130), SY(292));   /* up to 5 meter rows (water: own driver, v4) */
     lv_obj_align(ov_rows, LV_ALIGN_TOP_LEFT, 0, SY(84));
     lv_obj_clear_flag(ov_rows, LV_OBJ_FLAG_SCROLLABLE);
     ov_status = lv_label_create(card);

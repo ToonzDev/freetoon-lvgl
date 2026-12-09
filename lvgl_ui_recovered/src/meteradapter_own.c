@@ -1,18 +1,24 @@
 /*
  * meteradapter_own.c: the Eneco meter adapter's values from FreeToon's own
- * Z-Wave driver (freetoon_zwave --api, its /meters), for when that driver
- * replaces hdrv_zwave and happ_pwrusage no longer gets anything (backlog
- * #121). Every 10 s the readings go into meter_state, the same place
- * happ_pwrusage's datasets fill (boxtalk.c), so energy.h and every energy
- * screen work unchanged.
+ * Z-Wave driver (freetoon_zwave --api, its /meters and /ma_config), for when
+ * that driver replaces hdrv_zwave and happ_pwrusage no longer gets anything
+ * (backlog #121). Every 10 s the readings go into meter_state, the same
+ * place happ_pwrusage's datasets fill (boxtalk.c), so energy.h and every
+ * energy screen work unchanged.
  *
- * The adapter's endpoints (Meter Table Monitor; captured on .18, matching
- * its hcb_rrd counters): 1 = gas (m3, m3/h), 4 = electricity normal tariff,
- * 6 = low tariff (kWh, W), 5 / 7 = export for those two tariffs.
+ * A driver that knows the adapter's model (v2 / v3 / v4, freetoon_zwave/
+ * zwave_ma.h) labels each reading with its role (smart meter electricity
+ * with its tariff, analog electricity, solar, gas, water, heat), from the
+ * model's endpoint layout and the report's rate type (import / export);
+ * those labels are used as they are. Without them (an older driver, or the
+ * model not known) the layout seen on .18 is assumed: 1 = gas, 4 = normal
+ * tariff, 6 = low tariff, 5 / 7 their export, 2 = analog electricity, and a
+ * counter only counts when its direction fits the endpoint.
  *
  * The same poll fills the Meetadapters screen's status (ma_own_set_info):
  * the node the driver marks as the meter adapter (type HAE_METER_v2 in
- * zwave.h), connected while its readings are fresh, and what it measures.
+ * zwave.h), connected while its readings are fresh, and what it measures
+ * (from /ma_config's sensors when the model is known).
  */
 #include "meteradapter.h"
 #include "ma_admin.h"
@@ -26,17 +32,17 @@
 #include <time.h>
 #include <unistd.h>
 
-#define OWN_METERS_URL "http://127.0.0.1:10082/meters"
+#define OWN_API "http://127.0.0.1:10082"
 #define READING_MAX_AGE_S 600     /* older values are not used */
 
-typedef struct { int node, ep; char type[12], rate[8], unit[8]; double value; long age_s; } own_reading_t;
-
-/* {"readings":[{"node":4,"ep":4,"type":"electric","rate":"import","unit":"kWh","value":1.0,"age_s":3}, ...]} */
+/* {"readings":[{"node":4,"ep":4,"type":"electric","rate":"import","unit":"kWh","value":1.0,"age_s":3
+ *   [,"role":"elec","tariff":"normal","raw":1.0]}, ...], "meter_node":4, "model":"v3"} */
 int meteradapter_own_parse(const char * json, own_reading_t * out, int max) {
     const char * p = json ? strstr(json, "\"readings\":[") : NULL;
     if (!p) return -1;
+    const char * arr_end = strchr(p, ']');
     int n = 0;
-    while (n < max && (p = strchr(p, '{')) != NULL) {
+    while (n < max && (p = strchr(p, '{')) != NULL && (!arr_end || p < arr_end)) {
         const char * end = strchr(p, '}');
         if (!end) break;
         own_reading_t * r = &out[n];
@@ -49,15 +55,16 @@ int meteradapter_own_parse(const char * json, own_reading_t * out, int max) {
         if ((v = strstr(p, "\"type\":\"")) && v < end) sscanf(v + 8, "%11[^\"]", r->type);
         if ((v = strstr(p, "\"rate\":\"")) && v < end) sscanf(v + 8, "%7[^\"]", r->rate);
         if ((v = strstr(p, "\"unit\":\"")) && v < end) sscanf(v + 8, "%7[^\"]", r->unit);
+        if ((v = strstr(p, "\"role\":\"")) && v < end) sscanf(v + 8, "%11[^\"]", r->role);
+        if ((v = strstr(p, "\"tariff\":\"")) && v < end) sscanf(v + 10, "%7[^\"]", r->tariff);
         n++;
         p = end + 1;
     }
     return n;
 }
 
-/* The readings of the meter adapter into meter_state. Returns 1 when it
- * delivered anything. Exposed for the host test. */
-int meteradapter_own_apply(const own_reading_t * r, int n) {
+/* the old layout (no roles from the driver) */
+static int apply_legacy(const own_reading_t * r, int n) {
     double kwh[8], w[8], gas_m3 = NAN, gas_m3h = NAN;
     for (int i = 0; i < 8; i++) { kwh[i] = NAN; w[i] = NAN; }
     /* the meter adapter: the node with gas on endpoint 1 or a counter on
@@ -85,8 +92,7 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
     }
     /* analog electricity (hdrv_p1's analogElec, configuration P2 = 1) is
      * read on endpoint 2, one counter: as the normal tariff when the smart
-     * meter endpoints give nothing (capture .24 2026-12-09; values not yet
-     * seen non-zero) */
+     * meter endpoints give nothing (capture .24 2026-12-09) */
     if (isnan(kwh[4]) && isnan(kwh[6]) && !isnan(kwh[2])) { kwh[4] = kwh[2]; if (isnan(w[4])) w[4] = w[2]; }
     int any = 0;
     if (!isnan(kwh[4])) { meter_state.reading_elec_normal_wh = kwh[4] * 1000.0; any = 1; }
@@ -111,9 +117,168 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
     return any;
 }
 
-/* The Meetadapters screen's status from the driver's node list and the
- * readings. Exposed for the host test. */
-void meteradapter_own_info(const zwave_node_t * nodes, int nn, const own_reading_t * r, int n, ma_info_t * out) {
+/* The readings of the meter adapter into meter_state. Returns 1 when it
+ * delivered anything. Exposed for the host test. */
+int meteradapter_own_apply(const own_reading_t * r, int n) {
+    int roles = 0;
+    for (int i = 0; i < n; i++) if (r[i].role[0]) roles = 1;
+    if (!roles) return apply_legacy(r, n);
+
+    /* by the driver's labels: [import/export][normal/low] for the smart
+     * meter, the analog input, solar, gas, water, heat */
+    double kwh[2][2] = { { NAN, NAN }, { NAN, NAN } }, w[2][2] = { { NAN, NAN }, { NAN, NAN } };
+    double a_kwh = NAN, a_w = NAN, s_w = NAN, gas_m3 = NAN, gas_m3h = NAN;
+    double wat_m3 = NAN, wat_m3h = NAN, heat_kwh = NAN, heat_w = NAN;
+    for (int i = 0; i < n; i++) {
+        const own_reading_t * x = &r[i];
+        if (!x->role[0] || x->age_s > READING_MAX_AGE_S) continue;
+        int kwh_u = !strcmp(x->unit, "kWh"), w_u = !strcmp(x->unit, "W");
+        int m3 = !strcmp(x->unit, "m3"), m3h = !strcmp(x->unit, "m3/h");
+        int ex = !strcmp(x->rate, "export");
+        if (!strcmp(x->role, "elec")) {
+            int t = !strcmp(x->tariff, "low") ? 1 : 0;
+            if (kwh_u) kwh[ex][t] = x->value;
+            else if (w_u) w[ex][t] = x->value;
+        } else if (!strcmp(x->role, "elec_analog")) {
+            if (kwh_u) a_kwh = x->value; else if (w_u) a_w = x->value;
+        } else if (!strcmp(x->role, "solar")) {
+            if (w_u) s_w = x->value;
+        } else if (!strcmp(x->role, "gas")) {
+            if (m3) gas_m3 = x->value; else if (m3h) gas_m3h = x->value;
+        } else if (!strcmp(x->role, "water")) {
+            if (m3) wat_m3 = x->value; else if (m3h) wat_m3h = x->value;
+        } else if (!strcmp(x->role, "heat")) {
+            if (kwh_u) heat_kwh = x->value; else if (w_u) heat_w = x->value;
+        }
+    }
+    /* an analog electricity meter: one counter, shown as the normal tariff
+     * when there is no smart meter */
+    if (isnan(kwh[0][0]) && isnan(kwh[0][1]) && !isnan(a_kwh)) {
+        kwh[0][0] = a_kwh;
+        if (isnan(w[0][0])) w[0][0] = a_w;
+    }
+    long now = (long)time(NULL);
+    int any = 0;
+    if (!isnan(kwh[0][0])) { meter_state.reading_elec_normal_wh = kwh[0][0] * 1000.0; any = 1; }
+    if (!isnan(kwh[0][1])) { meter_state.reading_elec_low_wh    = kwh[0][1] * 1000.0; any = 1; }
+    if (!isnan(kwh[1][0])) meter_state.reading_prod_normal_wh = kwh[1][0] * 1000.0;
+    if (!isnan(kwh[1][1])) meter_state.reading_prod_low_wh    = kwh[1][1] * 1000.0;
+    if (!isnan(gas_m3)) {
+        meter_state.reading_gas_l = gas_m3 * 1000.0;
+        meter_state.gas_m3 = (float)gas_m3;
+        any = 1;
+    }
+    if (!isnan(gas_m3h)) meter_state.gas_now_m3h = (float)gas_m3h;
+    if (!isnan(wat_m3)) { meter_state.water_m3 = wat_m3; meter_state.water_at = now; any = 1; }
+    if (!isnan(wat_m3h)) meter_state.water_lpm = (float)(wat_m3h * 1000.0 / 60.0);
+    if (!isnan(heat_kwh)) { meter_state.heat_kwh = heat_kwh; meter_state.heat_at = now; any = 1; }
+    if (!isnan(heat_w)) meter_state.heat_w = (float)heat_w;
+    /* live power: import minus export over both tariffs */
+    int have_w = 0;
+    double net = 0;
+    for (int t = 0; t < 2; t++) {
+        if (!isnan(w[0][t])) { net += w[0][t]; have_w = 1; }
+        if (!isnan(w[1][t])) { net -= w[1][t]; have_w = 1; }
+    }
+    if (have_w) { meteradapter_on_flow((float)net); any = 1; }
+    /* an analog solar meter (S0): "Zon nu", and the house's use = grid + solar
+     * (as happ_pwrusage's powerUsage value / valueSolar) */
+    if (!isnan(s_w)) {
+        meter_state.solar_w = (float)s_w;
+        meter_state.solar_at = now;
+        if (have_w) { meter_state.house_w = (float)(net + s_w); meter_state.house_at = now; }
+        any = 1;
+    }
+    return any;
+}
+
+/* ---- /ma_config ----------------------------------------------------------- */
+
+/* a JSON array of strings: "key":["a","b"] */
+static int str_array(const char * js, const char * key, char (*out)[16], int max) {
+    char k[32];
+    snprintf(k, sizeof k, "\"%s\":[", key);
+    const char * p = strstr(js, k);
+    if (!p) return 0;
+    p += strlen(k);
+    int n = 0;
+    while (*p && *p != ']' && n < max) {
+        if (*p == '"') {
+            const char * e = strchr(p + 1, '"');
+            if (!e) break;
+            size_t l = (size_t)(e - p - 1);
+            if (l < 16) { memcpy(out[n], p + 1, l); out[n][l] = 0; n++; }
+            p = e + 1;
+        } else p++;
+    }
+    return n;
+}
+
+static int num(const char * js, const char * key, double * out) {
+    char k[32];
+    snprintf(k, sizeof k, "\"%s\":", key);
+    const char * p = strstr(js, k);
+    if (!p) return 0;
+    p += strlen(k);
+    if (!strncmp(p, "null", 4)) return 0;
+    *out = atof(p);
+    return 1;
+}
+
+int meteradapter_own_parse_ma(const char * js, own_ma_t * out) {
+    memset(out, 0, sizeof *out);
+    out->ok = -1;
+    out->in1_divider = -1;
+    if (!js || !strstr(js, "\"model\":")) return -1;
+    double v;
+    if (num(js, "node", &v)) out->node = (int)v;
+    if (num(js, "ok", &v)) out->ok = (int)v;
+    const char * m = strstr(js, "\"model\":\"");
+    if (m) sscanf(m + 9, "%3[^\"]", out->model);
+    if (m && m[9] == '"') out->model[0] = 0;
+    const char * e = strstr(js, "\"err\":\"");
+    if (e) sscanf(e + 7, "%159[^\"]", out->err);
+    if (e && e[7] == '"') out->err[0] = 0;
+    out->nsens = str_array(js, "sensors", out->sens, 8);
+    out->ncaps = str_array(js, "caps", out->caps, 12);
+    if (num(js, "in1_divider", &v)) out->in1_divider = v;
+    if (num(js, "gas_divider", &v)) out->gas_divider = v;
+    if (num(js, "gas_divider_type", &v)) out->gas_divider_type = (int)v;
+    return 0;
+}
+
+int meteradapter_own_ma(const char * query, own_ma_t * out, int timeout_s) {
+    enum { BODY = 4096 };          /* own buffer: the poll thread and ma_admin.c's workers call this */
+    char url[384];
+    snprintf(url, sizeof url, OWN_API "/ma_config%s%s", query && *query ? "?" : "", query ? query : "");
+    char * buf = malloc(BODY);
+    if (!buf) return -1;
+    int rc = http_fetch_to(url, buf, BODY, timeout_s);
+    if (rc == 0) rc = meteradapter_own_parse_ma(buf, out);
+    free(buf);
+    return rc;
+}
+
+/* ---- the screen's status -------------------------------------------------- */
+
+static void add_usage(ma_dev_t * d, const char * type, int measure, int fresh, double divider, int dtype) {
+    for (int u = 0; u < d->n_usage; u++) if (!strcmp(d->usage[u].type, type)) return;
+    if (d->n_usage >= MA_MAX_USAGE) return;
+    ma_usage_t * u = &d->usage[d->n_usage++];
+    memset(u, 0, sizeof *u);
+    snprintf(u->type, sizeof u->type, "%s", type);
+    u->measure = measure;
+    u->status = fresh;
+    u->meter_type = measure == 0 && strcmp(type, "solar") ? 0 : -1;
+    u->divider_type = divider > 0 ? dtype : -1;
+    u->divider = divider > 0 ? divider : -1;
+}
+
+/* The Meetadapters screen's status from the driver's node list, the
+ * readings and (when the model is known) its /ma_config. Exposed for the
+ * host test; ma may be NULL. */
+void meteradapter_own_info(const zwave_node_t * nodes, int nn, const own_reading_t * r, int n,
+                           const own_ma_t * ma, ma_info_t * out) {
     memset(out, 0, sizeof *out);
     for (int i = 0; i < nn && out->n < MA_MAX_DEV; i++) {
         if (!strstr(nodes[i].type, "HAE_METER")) continue;
@@ -129,16 +294,25 @@ void meteradapter_own_info(const zwave_node_t * nodes, int nn, const own_reading
             if (!strcmp(r[k].type, "gas") && r[k].ep == 1) gas = 1;
         }
         d->dev_status = fresh ? 2 : 1;          /* 2 connected, 1 not (no readings) */
-        if (elec && d->n_usage < MA_MAX_USAGE) {
-            ma_usage_t * u = &d->usage[d->n_usage++];
-            snprintf(u->type, sizeof u->type, "elec");
-            u->measure = -1; u->status = fresh; u->meter_type = u->divider_type = -1; u->divider = -1;
+        if (ma && ma->node == nodes[i].node_id && ma->model[0]) {
+            /* what the adapter is set to read (stock usage types and measure
+             * types: 0 analog, 1 smart meter, 2 laser) */
+            for (int s = 0; s < ma->nsens; s++) {
+                const char * x = ma->sens[s];
+                int measure = !strncmp(x, "p1", 2) ? 1 : !strncmp(x, "laser", 5) ? 2 : 0;
+                const char * type = strstr(x, "Elec") ? "elec" : strstr(x, "Gas") ? "gas" : strstr(x, "Heat") ? "heat" :
+                                    strstr(x, "Solar") ? "solar" : strstr(x, "Water") ? "water" : NULL;
+                if (!type) continue;
+                double div = -1;
+                int dtype = 0;
+                if (measure == 0 && (!strcmp(type, "elec") || !strcmp(type, "solar"))) div = ma->in1_divider;
+                if (measure == 0 && !strcmp(type, "gas")) { div = ma->gas_divider; dtype = ma->gas_divider_type; }
+                add_usage(d, type, measure, fresh, div, dtype);
+            }
+            continue;
         }
-        if (gas && d->n_usage < MA_MAX_USAGE) {
-            ma_usage_t * u = &d->usage[d->n_usage++];
-            snprintf(u->type, sizeof u->type, "gas");
-            u->measure = -1; u->status = fresh; u->meter_type = u->divider_type = -1; u->divider = -1;
-        }
+        if (elec) add_usage(d, "elec", -1, fresh, -1, 0);
+        if (gas)  add_usage(d, "gas", -1, fresh, -1, 0);
     }
 }
 
@@ -148,10 +322,11 @@ static void * own_thread(void * arg) {
     static own_reading_t rd[64];
     static zwave_node_t nodes[ZWAVE_NODE_MAX];
     static ma_info_t info;
+    static own_ma_t ma;
     int logged = 0;
     for (;;) {
         int n = -1;
-        if (http_fetch_to(OWN_METERS_URL, body, sizeof body, 3) == 0) {
+        if (http_fetch_to(OWN_API "/meters", body, sizeof body, 3) == 0) {
             n = meteradapter_own_parse(body, rd, 64);
             if (n > 0 && meteradapter_own_apply(rd, n) && !logged) {
                 fprintf(stderr, "[meteradapter] values from FreeToon's own Z-Wave driver (%d readings)\n", n);
@@ -162,7 +337,8 @@ static void * own_thread(void * arg) {
          * as it was (seq 0 at first: "waiting for the driver") */
         int nn = n >= 0 ? zwave_read_status(nodes, ZWAVE_NODE_MAX) : -1;
         if (nn >= 0) {
-            meteradapter_own_info(nodes, nn, rd, n, &info);
+            int have_ma = meteradapter_own_ma(NULL, &ma, 5) == 0;
+            meteradapter_own_info(nodes, nn, rd, n, have_ma ? &ma : NULL, &info);
             ma_own_set_info(&info);
         }
         sleep(10);

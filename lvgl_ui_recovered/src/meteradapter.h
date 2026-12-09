@@ -40,6 +40,16 @@ typedef struct {
     volatile long  house_at;
     volatile long  ds_solar_at;
     volatile int   ds_solar;
+    /* FreeToon's own Z-Wave driver only (meteradapter_own.c): a water meter
+     * and a heat meter on the adapter's input 2 (v2 / v3 / v4). water_at /
+     * heat_at = time() of the last reading, 0 = none. Heat has no history
+     * series in FreeToon yet: it is only kept here. */
+    volatile double water_m3;
+    volatile float  water_lpm;
+    volatile long   water_at;
+    volatile double heat_kwh;
+    volatile float  heat_w;
+    volatile long   heat_at;
     /* NILM — step-change device detection */
     char   nilm_device[40];      /* matched device name + direction, e.g. "Fridge ON" */
     int    nilm_direction;       /* +1 = on, -1 = off */
@@ -61,5 +71,36 @@ float meteradapter_power_w(void);
 /* meteradapter_own.c: with FreeToon's own Z-Wave driver (zwave.h), its
  * meter values into meter_state every 10 s. 1 = started, 0 = not in use. */
 int  meteradapter_own_start(void);
+
+/* ---- meteradapter_own.c internals, shared with ma_admin.c and the host
+ * test (tests/zwave_own_test.c) ---- */
+/* one reading of the driver's /meters; role / tariff only from a driver
+ * that knows the adapter's model ("elec", "elec_analog", "solar", "gas",
+ * "water", "heat"; "normal" / "low") */
+typedef struct {
+    int node, ep;
+    char type[12], rate[8], unit[8], role[12], tariff[8];
+    double value;
+    long age_s;
+} own_reading_t;
+int  meteradapter_own_parse(const char * json, own_reading_t * out, int max);
+int  meteradapter_own_apply(const own_reading_t * r, int n);
+
+/* the driver's GET /ma_config: the meter adapter's model and settings */
+typedef struct {
+    int    node;                 /* 0 = no meter adapter */
+    char   model[4];             /* "v2" / "v3" / "v4", "" = not known (read-only) */
+    int    nsens, ncaps;
+    char   sens[8][16];          /* FreeToon names: p1Elec, analogGas, ... */
+    char   caps[12][16];
+    double in1_divider;          /* input 1 (analog elec / solar), pulses per kWh; <0 = none */
+    double gas_divider;          /* applied on the Toon, pulses per m3 */
+    int    gas_divider_type;
+    int    ok;                   /* after a change: 1 = set and read back, 0 = not, -1 = no change asked */
+    char   err[160];
+} own_ma_t;
+int  meteradapter_own_parse_ma(const char * json, own_ma_t * out);
+/* GET /ma_config[?query] now (blocking, up to timeout_s). 0 = answered. */
+int  meteradapter_own_ma(const char * query, own_ma_t * out, int timeout_s);
 
 #endif

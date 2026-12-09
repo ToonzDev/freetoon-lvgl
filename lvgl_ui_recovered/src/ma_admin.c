@@ -6,6 +6,7 @@
  */
 #include "ma_admin.h"
 #include "boxtalk.h"
+#include "meteradapter.h"
 #include "stats.h"
 #include "zwave.h"
 #include <stdio.h>
@@ -144,6 +145,70 @@ static int send_admin_locked(const char * verb, const char * inner) {
         "<u:%s xmlns:u=\"urn:hcb-hae-com:service:Administration:1\">%s</u:%s></action>",
         boxtalk_our_uuid(), boxtalk_zwave_uuid(), g_admin_rid, verb, inner, verb);
     return boxtalk_send_raw_xml(xml);
+}
+
+/* ------------------------------------- FreeToon's own Z-Wave driver */
+/* Without hdrv_p1 the meter selection goes to freetoon_zwave's /ma_config
+ * (meteradapter_own.c): the adapter's model gives the capabilities, a set
+ * is written and read back by the driver. Each call runs in a worker
+ * thread (a set with read-back takes seconds) and lands in the same state
+ * hdrv_p1's replies fill, so the screen's flow is the stock one. */
+enum { OWN_GET_CONF = 1, OWN_GET_CAPS, OWN_SET_SENS, OWN_SET_METER };
+typedef struct { int kind; char query[320]; char uuid[48]; } own_job_t;
+static pthread_mutex_t g_own_mtx = PTHREAD_MUTEX_INITIALIZER;   /* one request at a time */
+
+static void * own_job(void * arg) {
+    own_job_t * j = arg;
+    own_ma_t ma;
+    memset(&ma, 0, sizeof ma);
+    pthread_mutex_lock(&g_own_mtx);
+    int rc = meteradapter_own_ma(j->query[0] ? j->query : NULL, &ma, j->kind >= OWN_SET_SENS ? 45 : 15);
+    pthread_mutex_unlock(&g_own_mtx);
+    int ok = rc == 0 && (j->kind < OWN_SET_SENS || ma.ok == 1);
+    pthread_mutex_lock(&g_mtx);
+    if (rc == 0 && (j->kind == OWN_GET_CONF || j->kind == OWN_SET_SENS)) {
+        ma_sensconf_t n; memset(&n, 0, sizeof n);
+        n.n = 1;
+        snprintf(n.dev[0].uuid, sizeof n.dev[0].uuid, "%s", j->uuid);
+        for (int i = 0; i < ma.nsens && i < MA_MAX_SENS; i++)
+            snprintf(n.dev[0].sensor[n.dev[0].n++], sizeof n.dev[0].sensor[0], "%s", ma.sens[i]);
+        n.seq = g_sens.seq + 1;
+        g_sens = n;
+    }
+    if (rc == 0 && j->kind == OWN_GET_CAPS) {
+        ma_caps_t n; memset(&n, 0, sizeof n);
+        snprintf(n.uuid, sizeof n.uuid, "%s", j->uuid);
+        for (int i = 0; i < ma.ncaps && i < MA_MAX_CAPS; i++)
+            snprintf(n.cap[n.n++], sizeof n.cap[0], "%s", ma.caps[i]);
+        n.seq = g_caps.seq + 1;          /* n = 0: model not known, the screen stays read-only */
+        g_caps = n;
+    }
+    if (j->kind == OWN_SET_SENS) { g_set_ok = ok; g_set_seq++; }
+    if (j->kind == OWN_SET_METER) { g_mc_ok = ok; g_mc_seq++; }
+    pthread_mutex_unlock(&g_mtx);
+    fprintf(stderr, "[ma] own driver /ma_config%s%s: %s%s%s\n", j->query[0] ? "?" : "", j->query,
+            rc ? "no answer" : ok ? "ok" : "FAILED", ma.err[0] && rc == 0 ? " - " : "", rc == 0 ? ma.err : "");
+    free(j);
+    return NULL;
+}
+
+static int own_start(int kind, const char * query, const char * uuid) {
+    own_job_t * j = calloc(1, sizeof *j);
+    if (!j) return -1;
+    j->kind = kind;
+    snprintf(j->query, sizeof j->query, "%s", query ? query : "");
+    snprintf(j->uuid, sizeof j->uuid, "%s", uuid ? uuid : "");
+    pthread_t t;
+    if (pthread_create(&t, NULL, own_job, j) != 0) { free(j); return -1; }
+    pthread_detach(t);
+    return 0;
+}
+
+/* the own driver's (only) meter adapter, from the status list */
+static void own_adapter_uuid(char * out, size_t n) {
+    pthread_mutex_lock(&g_mtx);
+    snprintf(out, n, "%s", g_info.n > 0 ? g_info.dev[0].uuid : "");
+    pthread_mutex_unlock(&g_mtx);
 }
 
 /* ------------------------------------------------------------ subscribe */
@@ -416,6 +481,14 @@ void ma_get_meter_result(int * seq, int * ok) { pthread_mutex_lock(&g_mtx); *seq
 int ma_set_meter_config(const char * dev_uuid, const char * resource,
                         int meter_type, double divider, int divider_type) {
     if (!safe_token(dev_uuid) || !safe_token(resource) || !(divider > 0)) return -1;
+    if (zwave_own_driver()) {
+        /* elec / solar: input 1's divider in the adapter; gas: kept on the
+         * Toon by the driver (as hdrv_p1); meter_type is not needed there */
+        char q[128];
+        snprintf(q, sizeof q, "res=%s&divider=%.10g&type=%d", resource, divider, divider_type);
+        fprintf(stderr, "[ma] own driver: meter configuration %s\n", q);
+        return own_start(OWN_SET_METER, q, dev_uuid);
+    }
     char mt[48] = "";
     if (meter_type >= 0) snprintf(mt, sizeof mt, "<meterType>%d</meterType>", meter_type);
     char inner[512];
@@ -516,10 +589,18 @@ int ma_enable_plug(const char * zw_uuid) {
     return boxtalk_send_raw_xml(xml);
 }
 
-int ma_request_sensor_config(void) { return send_p1("GetSensorConfiguration", NULL, "magsc"); }
+int ma_request_sensor_config(void) {
+    if (zwave_own_driver()) {
+        char u[48];
+        own_adapter_uuid(u, sizeof u);
+        return u[0] ? own_start(OWN_GET_CONF, NULL, u) : -1;
+    }
+    return send_p1("GetSensorConfiguration", NULL, "magsc");
+}
 
 int ma_request_caps(const char * dev_uuid) {
     if (!safe_token(dev_uuid)) return -1;
+    if (zwave_own_driver()) return own_start(OWN_GET_CAPS, NULL, dev_uuid);
     pthread_mutex_lock(&g_mtx);
     snprintf(g_caps_want, sizeof g_caps_want, "%s", dev_uuid);
     pthread_mutex_unlock(&g_mtx);
@@ -529,6 +610,23 @@ int ma_request_caps(const char * dev_uuid) {
 }
 
 int ma_set_sensor_config(const ma_sensconf_t * all) {
+    if (zwave_own_driver()) {
+        /* one adapter: its sensors as "sensors=a,b" (names are [A-Za-z0-9]) */
+        char u[48], q[200];
+        own_adapter_uuid(u, sizeof u);
+        int o = snprintf(q, sizeof q, "sensors=");
+        int found = 0;
+        for (int i = 0; i < all->n; i++) {
+            if (strcmp(all->dev[i].uuid, u) != 0) continue;
+            found = 1;
+            for (int s = 0, k = 0; s < all->dev[i].n && o < (int)sizeof q - 20; s++)
+                if (safe_token(all->dev[i].sensor[s]))
+                    o += snprintf(q + o, sizeof q - (size_t)o, "%s%s", k++ ? "," : "", all->dev[i].sensor[s]);
+        }
+        if (!found) return -1;
+        fprintf(stderr, "[ma] own driver: %s\n", q);
+        return own_start(OWN_SET_SENS, q, u);
+    }
     static char inner[3072];
     size_t o = 0;
     o += snprintf(inner + o, sizeof inner - o, "<devices>");

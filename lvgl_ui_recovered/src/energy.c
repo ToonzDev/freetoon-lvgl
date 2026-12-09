@@ -382,12 +382,25 @@ static float water_since_midnight(double cum_m3) {
     return out < 0 ? 0.0f : out;
 }
 
+/* A water meter on the meter adapter (own Z-Wave driver, a v4 adapter's
+ * input 2; meteradapter_own.c): used when no HomeWizard water meter is. */
+static int adapter_water(double * m3) {
+    if (!meter_state.water_at || (long)time(NULL) - meter_state.water_at > 600 || meter_state.water_m3 <= 0) return 0;
+    *m3 = meter_state.water_m3;
+    return 1;
+}
+
 double water_meter_m3(void) {
+    double a;
+    if ((!hw_state.connected_water || hw_state.water_total_m3 <= 0) && adapter_water(&a))
+        return a + settings.water_offset_m3;
     if (!hw_state.connected_water || hw_state.water_total_m3 <= 0) return -1.0;
     return (double)hw_state.water_total_m3 + settings.water_offset_m3;
 }
 
 float energy_water_today_m3(void) {
+    double a;
+    if (!hw_state.connected_water && adapter_water(&a)) return water_since_midnight(a);
     if (!hw_state.connected_water) return -1.0f;
     return water_since_midnight((double)hw_state.water_total_m3);
 }

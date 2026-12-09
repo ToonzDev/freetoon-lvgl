@@ -92,9 +92,10 @@ void ma_handle_action(const char * xml);   /* every <action> message */
 /* status */
 void ma_get_info(ma_info_t * out);
 /* FreeToon's own Z-Wave driver (no hdrv_p1): meteradapter_own.c fills the
- * status from the driver's node list and readings. A usage's measure is -1
- * there (the driver does not know how the adapter reads the meter). The seq
- * only moves when something changed. */
+ * status from the driver's node list, readings and /ma_config (the sensors
+ * set in the adapter). A usage's measure is -1 only while the adapter's
+ * model is not known. The seq only moves when something changed. With
+ * that driver the meter selection calls below go to its /ma_config. */
 void ma_own_set_info(const ma_info_t * in);
 /* 1 when any adapter in usageDevicesInfo measures `type` ("solar", ...). */
 int  ma_has_usage(const char * type);
