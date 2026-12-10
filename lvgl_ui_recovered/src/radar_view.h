@@ -4,8 +4,12 @@
 #include "lvgl/lvgl.h"
 
 /* The Buienradar radar map as a picture in a home tile (LT_RADAR) or a dim
- * block (DB_RADAR). weather.c fetches the GIF every 5 minutes; Buienradar's
- * map has 6 frames 10 minutes apart: 30 minutes back to 20 minutes ahead.
+ * block (DB_RADAR). weather.c fetches the GIF (RADAR_FRAMES, display.h) only
+ * while a view is on show: its screen shown, the tile on the page shown, the
+ * backlight on (weather_radar_want, weather.h) — at once when it is older
+ * than 5 minutes, then every 5 minutes. A still view only asks for a still
+ * GIF (the RADAR_HISTORY frames up to "now"). A GIF older than
+ * WEATHER_RADAR_SHOW_MAX_S is not shown: blank until the fresh one.
  *
  * The frames are converted to w x h screen images the way the forecast
  * screen does it (screen_forecast.c, #26): the GIF is decoded in a thread,
@@ -18,7 +22,7 @@
  * read every second. A still picture is converted from the "now" frame
  * alone (the frames after it are not even decoded); the full set is only
  * converted when the map should move.
- *   0  still: the "now" frame (the 4th of 6: two forecast frames follow)
+ *   0  still: the "now" frame (the last of the RADAR_HISTORY frames)
  *   1  animated
  *   2  animated only while rain is expected within 2 hours
  *      (Buienradar's rain forecast, buienradar_rain.c), else still

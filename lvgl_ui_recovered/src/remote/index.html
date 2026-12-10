@@ -766,6 +766,7 @@ function renderWeather() {
   var on = !!S.wx_connected;
   show("t-wx", on);
   show("t-radar", on);
+  radarWake();
   /* A 2-row forecast tile on the Toon is the hourly strip only. */
   var tl = inLayout && inLayout["t-wx"];
   $("wx-days").classList.toggle("hidden", !!(tl && tl.h < 3));
@@ -925,8 +926,25 @@ function render() {
   }
 }
 
-/* Radar: the Toon refreshes its copy every 5 minutes. */
-function loadRadar() { $("radar").src = "/api/radar.gif?t=" + Date.now(); }
+/* Radar: the Toon fetches it from Buienradar only while something shows it,
+   then every 5 minutes; a look here counts (for 6.5 minutes). So: look only
+   while the card is on screen, every 5 minutes. The first look after a while
+   may get an old copy (or none) while the Toon fetches a new one: look again
+   45 s later. */
+var radarAt = 0, radarAgain = null;
+function radarShown() { return !document.hidden && !$("t-radar").classList.contains("hidden"); }
+function loadRadar() {
+  if (!radarShown()) return;
+  radarAt = Date.now();
+  $("radar").src = "/api/radar.gif?t=" + radarAt;
+}
+function radarWake() {           /* page opened, tab back, card shown */
+  if (!radarShown() || Date.now() - (radarAt || 0) < 4.5 * 60 * 1000) return;
+  loadRadar();
+  clearTimeout(radarAgain);
+  radarAgain = setTimeout(loadRadar, 45 * 1000);
+}
+document.addEventListener("visibilitychange", radarWake);
 $("radar").onerror = function () {
   this.classList.add("hidden");
   $("radar-none").textContent = t("nodata");
@@ -936,7 +954,7 @@ $("radar").onload = function () {
   this.classList.remove("hidden");
   $("radar-none").classList.add("hidden");
 };
-loadRadar();
+radarWake();
 setInterval(loadRadar, 5 * 60 * 1000);
 
 /* ---------- live data: SSE, with a session check when it drops ---------- */

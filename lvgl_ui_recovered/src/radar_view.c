@@ -7,6 +7,9 @@
  * lives in one struct per view, so a tile and a dim block can each have one. */
 #include "radar_view.h"
 #include "buienradar_rain.h"
+#include "weather.h"   /* WEATHER_RADAR_FILE, weather_radar_want */
+#include "settings.h"
+#include "screens.h"   /* ui_is_dimmed */
 #include "display.h"   /* RADAR_HISTORY */
 #include "lvgl/src/extra/libs/gif/gifdec.h"
 #include "lvgl/src/extra/others/snapshot/lv_snapshot.h"
@@ -18,7 +21,7 @@
 #include <sys/stat.h>
 #include <pthread.h>
 
-#define RV_FILE        "/tmp/toonui_radar.gif"   /* weather.c */
+#define RV_FILE        WEATHER_RADAR_FILE   /* weather.c fetches it while a view is on show */
 #define RV_MAX_FRAMES  16
 /* The GIF has RADAR_FRAMES (20: 20 min back, 2 h 50 ahead, display.h). A tile
  * only plays a window of it, round "now": up to RV_BACK frames before, RV_FWD
@@ -51,36 +54,6 @@ typedef struct {
                                  * the canvas of a later frame is drawn on them) */
     int       inline_decode;    /* no thread (the web build): the UI steps decode */
 } rv_job_t;
-
-/* Number of frames in a GIF, from its block structure (nothing decoded):
- * the still picture needs to know which frame is "now". 0: not readable. */
-static int rv_gif_frames(const char * path) {
-    FILE * f = fopen(path, "rb");
-    if (!f) return 0;
-    unsigned char h[13];
-    int n = 0;
-    if (fread(h, 1, 13, f) != 13 || memcmp(h, "GIF", 3)) { fclose(f); return 0; }
-    if (h[10] & 0x80) fseek(f, 3L * (1 << ((h[10] & 7) + 1)), SEEK_CUR);   /* global colour table */
-    for (;;) {
-        int c = fgetc(f);
-        if (c == 0x2C) {                                  /* image */
-            unsigned char d[9];
-            if (fread(d, 1, 9, f) != 9) break;
-            if (d[8] & 0x80) fseek(f, 3L * (1 << ((d[8] & 7) + 1)), SEEK_CUR);
-            if (fgetc(f) == EOF) break;                   /* LZW minimum code size */
-            n++;
-        } else if (c == 0x21) {                           /* extension */
-            if (fgetc(f) == EOF) break;
-        } else {
-            break;                                        /* 0x3B trailer, or junk */
-        }
-        int len;                                          /* the data sub-blocks */
-        while ((len = fgetc(f)) > 0) fseek(f, len, SEEK_CUR);
-        if (len == EOF) break;
-    }
-    fclose(f);
-    return n;
-}
 
 static void rv_job_free(rv_job_t * j) {
     if (j->g) gd_close_gif(j->g);
@@ -164,6 +137,7 @@ typedef struct {
     int          now_i, build_now_i;    /* f[] / the build: where "now" is in the set */
     ino_t        ino;                   /* the GIF the frames came from */
     time_t       mtime;
+    int          file_frames;           /* its frames: RADAR_HISTORY = a still-only GIF */
 
     lv_timer_t * tick, * step, * anim;
 
@@ -243,7 +217,24 @@ static int rv_rain_expected(void) {
     return 0;
 }
 
-static int rv_on_show(rv_t * v) { return lv_obj_get_screen(v->img) == lv_scr_act(); }
+/* Really on show: its screen is the one shown, nothing it sits in is hidden
+ * (the home tile while another swipe page is up, a tile the layout hides),
+ * and the backlight is on (dimmed at brightness 0 = dark; the black screen is
+ * a screen of its own). Only then is it converted and animated, and does it
+ * ask weather.c for the GIF. The picture itself is hidden until its first
+ * frame: the test starts at its parent. */
+static int rv_on_show(rv_t * v) {
+    if (lv_obj_get_screen(v->img) != lv_scr_act()) return 0;
+    for (lv_obj_t * o = lv_obj_get_parent(v->img); o; o = lv_obj_get_parent(o))
+        if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    if (ui_is_dimmed() && settings.dim_brightness <= 0) return 0;
+    return 1;
+}
+
+/* A GIF too old to pass for "now" (weather.h): not shown at all. */
+static int rv_too_old(time_t mtime) {
+    return weather_radar_age((long)mtime) > WEATHER_RADAR_SHOW_MAX_S;
+}
 
 static int rv_touch_down(void) {
     for (lv_indev_t * i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i))
@@ -452,8 +443,9 @@ static void rv_build_start(rv_t * v, const struct stat * st, int full) {
     snprintf(j->path, sizeof j->path, "S:%s", RV_FILE);
     j->px = (LV_COLOR_DEPTH == 32) ? 4 : (LV_COLOR_DEPTH == 16) ? 3 : 2;
     j->alive = 1;
-    int nf = rv_gif_frames(RV_FILE);
+    int nf = weather_gif_frames(RV_FILE);
     if (nf <= 0) nf = RADAR_FRAMES;               /* not countable: assume the usual */
+    if (nf <= RADAR_HISTORY) full = 0;            /* a still-only GIF (weather.c): no forecast to play */
     rv_window(nf, full, &j->first, &j->last, &v->build_now_i);
     v->build_full = full;                         /* (set before the thread starts) */
     int threaded = 0;
@@ -473,6 +465,7 @@ static void rv_build_start(rv_t * v, const struct stat * st, int full) {
     v->building = 1;
     v->ino = st->st_ino;                          /* this GIF is handled, also if it fails */
     v->mtime = st->st_mtime;
+    v->file_frames = nf;
     v->step = lv_timer_create(rv_step_cb, RV_STEP_MIN_MS, v);
 }
 
@@ -482,13 +475,26 @@ static void rv_tick_cb(lv_timer_t * t) {
         if (v->anim) lv_timer_pause(v->anim);
         return;
     }
+    int want = rv_want_anim(v);
+    /* on show: weather.c fetches the GIF now if it is old, and every 5
+     * minutes while this lasts (only a still one when no view wants it moving) */
+    weather_radar_want(want, WEATHER_RADAR_WANT_UI_S);
+    /* frames from a GIF that is too old by now (back on show after a night):
+     * not as "now" — blank until the fresh GIF, as on a first start */
+    if (v->n > 0 && !v->building && rv_too_old(v->mtime)) {
+        if (v->anim) lv_timer_pause(v->anim);
+        lv_obj_add_flag(v->img, LV_OBJ_FLAG_HIDDEN);
+        lv_img_set_src(v->img, NULL);             /* the picture leaves the frames before they go */
+        rv_frames_free(v->f, v->n);
+        v->n = 0; v->idx = 0; v->full = 0;
+    }
     struct stat st;
-    if (!v->building && stat(RV_FILE, &st) == 0) {
-        int want = rv_want_anim(v);
+    if (!v->building && stat(RV_FILE, &st) == 0 && !rv_too_old(st.st_mtime)) {
         if (v->n == 0 || st.st_ino != v->ino || st.st_mtime != v->mtime)
             rv_build_start(v, &st, want);         /* a new GIF: what the mode needs */
-        else if (want && !v->full)
-            rv_build_start(v, &st, 1);            /* still -> moving: now every frame */
+        else if (want && !v->full && v->file_frames > RADAR_HISTORY)
+            rv_build_start(v, &st, 1);            /* still -> moving: now every frame (a
+                                                   * still-only GIF: wait for the full one) */
     }
     rv_apply_mode(v);
 }

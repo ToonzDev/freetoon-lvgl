@@ -125,8 +125,10 @@
             // Periodic radar refresh — overwrite the MEMFS file every 10 min so
             // the next forecast-screen open shows a fresh radar loop. (LVGL
             // caches the gif on set_src so the open screen keeps the old one
-            // until the user navigates back in.)
+            // until the user navigates back in.) Not while the tab is hidden:
+            // each request makes the master fetch from Buienradar for a while.
             setInterval(function () {
+                if (document.hidden) return;
                 fetch(MASTER + '/api/radar.gif')
                     .then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
                     .then(buf => FS.writeFile('/tmp/toonui_radar.gif', new Uint8Array(buf)));

@@ -40,7 +40,7 @@ static int radar_loaded = 0;
  * this check the radar stayed at whatever it was on first view. */
 static ino_t  radar_ino = 0;
 static time_t radar_mtime = 0;
-#define RADAR_FILE "/tmp/toonui_radar.gif"
+#define RADAR_FILE WEATHER_RADAR_FILE   /* weather.c fetches it while the radar is on show */
 
 static void radar_note_loaded(void) {
     struct stat st;
@@ -48,10 +48,13 @@ static void radar_note_loaded(void) {
     else { radar_ino = 0; radar_mtime = 0; }
 }
 
-/* 1 if there is a radar file and it is not the one currently loaded. */
+/* 1 if there is a radar file and it is not the one currently loaded. A GIF
+ * too old to pass for now (weather.h: back after hours) does not count: the
+ * radar waits for the fresh one, which showing the radar view asks for. */
 static int radar_file_new(void) {
     struct stat st;
     if (stat(RADAR_FILE, &st) != 0) return 0;
+    if (weather_radar_age((long)st.st_mtime) > WEATHER_RADAR_SHOW_MAX_S) return 0;
     if (!radar_loaded) return 1;
     return st.st_ino != radar_ino || st.st_mtime != radar_mtime;
 }
@@ -690,8 +693,12 @@ static void radar_load_start(void) {
 static void radar_ensure_for(int loading_screen) {
     if (!scr_root || fc_view_mode != 0) return;
     if (!loading_screen && lv_scr_act() != scr_root) return;
+    weather_radar_want(1, WEATHER_RADAR_WANT_UI_S);       /* on show: fetch it now if it is old */
     if (radar_load_timer) return;                         /* already converting */
-    if (access(RADAR_FILE, R_OK) != 0) return;
+    struct stat st;
+    if (stat(RADAR_FILE, &st) != 0 || access(RADAR_FILE, R_OK) != 0) return;
+    /* too old to pass for now: the empty radar until the fresh one comes */
+    if (weather_radar_age((long)st.st_mtime) > WEATHER_RADAR_SHOW_MAX_S) return;
     if (!radar_cur || radar_file_new()) radar_load_start();
 }
 static void radar_ensure(void) { radar_ensure_for(0); }
@@ -881,7 +888,11 @@ static void refresh_cb(lv_timer_t * t) {
             radar_free_all();
         return;
     }
-    if (fc_view_mode == 0) radar_anim_run(1);
+    if (fc_view_mode == 0) {
+        radar_anim_run(1);
+        /* the radar is on show: weather.c keeps it fresh (every 5 minutes) */
+        weather_radar_want(1, WEATHER_RADAR_WANT_UI_S);
+    }
     if (fc_view_mode != 0) {
         update_forecast_view_mode();
     }

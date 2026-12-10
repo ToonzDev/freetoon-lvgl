@@ -47,6 +47,8 @@
 #include <unistd.h>
 #include <time.h>
 #include <signal.h>
+#include <utime.h>
+#include <sys/stat.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -1805,6 +1807,193 @@ int main(int argc, char ** argv) {
         RT_CHECK(p == 0, "a second tap paused");
         RT_CHECK(peak >= 100, "the flash showed again (peak opacity %d)", peak);
         fprintf(stderr, fails ? "[radar-test] %d FAILED\n" : "[radar-test] all passed\n", fails);
+        return fails ? 1 : 0;
+    }
+
+    /* radar-demand-test <radar.gif>: the radar GIF is only fetched while a
+     * view shows it (weather.h). Checked by numbers (scripts/radar_demand_test.sh):
+     *  A  which screens ask for it: the home tile only on page 1 with the home
+     *     screen shown, the dim block only with the backlight on, the rain
+     *     screen (moving), nothing on other screens / the black screen
+     *  B  the fetch itself, on real file ages: nothing without a wish, at once
+     *     when wanted and old or missing, a still GIF unless a moving one is
+     *     wanted, upgrade still -> full, 5-minute back-off after a failure
+     *  C  the cadence over simulated hours: every 5 minutes while on show,
+     *     none while not, at once when it comes back on show
+     * Uses /tmp/toonui_radar.gif and /tmp/toonui_radar_src*.gif. */
+    if (!strcmp(mode, "radar-demand-test")) {
+        int fails = 0;
+#define RD_CHECK(cond, ...) do { if (cond) fprintf(stderr, "  ok   " __VA_ARGS__); \
+        else { fails++; fprintf(stderr, "  FAIL " __VA_ARGS__); } fputc('\n', stderr); } while (0)
+        const char * gif = (argc > 2) ? argv[2] : "tests/fixtures/radar_test.gif";
+        const char * src_full = "/tmp/toonui_radar_src.gif", * src_still = "/tmp/toonui_radar_src_still.gif";
+        char cmd[512];
+        snprintf(cmd, sizeof cmd, "cp '%s' %s", gif, src_full);
+        if (system(cmd) != 0) { fprintf(stderr, "[radar-demand] cannot copy %s\n", gif); return 2; }
+        /* the still GIF: the fixture cut after its RADAR_HISTORY frames, as
+         * Buienradar sends it for forecast=0 */
+        {
+            FILE * in = fopen(src_full, "rb"), * out = fopen(src_still, "wb");
+            if (!in || !out) { fprintf(stderr, "[radar-demand] cannot write %s\n", src_still); return 2; }
+            static unsigned char b[4 << 20];
+            size_t n = fread(b, 1, sizeof b, in), i = 13, end = 0;
+            int frames = 0;
+            if (b[10] & 0x80) i += 3u * (1u << ((b[10] & 7) + 1));
+            while (i < n && frames < RADAR_HISTORY) {
+                unsigned char c = b[i++];
+                if (c == 0x2C) { unsigned char fl = b[i + 8]; i += 9; if (fl & 0x80) i += 3u * (1u << ((fl & 7) + 1)); i++; }
+                else if (c == 0x21) i++;
+                else break;
+                while (i < n && b[i]) i += b[i] + 1u;
+                i++;
+                if (c == 0x2C) { frames++; end = i; }
+            }
+            fwrite(b, 1, end, out); fputc(0x3B, out);
+            fclose(in); fclose(out);
+        }
+        RD_CHECK(weather_gif_frames(src_full) > RADAR_HISTORY && weather_gif_frames(src_still) == RADAR_HISTORY,
+                 "fixtures: full GIF %d frames, still GIF %d frames", weather_gif_frames(src_full), weather_gif_frames(src_still));
+        setenv("TOONUI_RADAR_SRC", src_full, 1);
+        setenv("TOONUI_RADAR_SRC_STILL", src_still, 1);
+        unlink(WEATHER_RADAR_FILE);
+
+        /* ---- A: who asks ---- */
+        settings.auto_dim_enabled = 0;
+        settings.auto_home_enabled = 0;
+        settings.dim_home_black = 0;
+        settings.dim_sleep_away_black = 0;
+        if (settings.dim_brightness <= 0) settings.dim_brightness = 80;
+        settings.radar_tile_mode = 0;               /* still */
+        settings.radar_dim_mode = 0;
+        settings.custom_layout_enabled = 1;
+        layout_reset_default();
+        if (g_layout.count < LAYOUT_MAX_TILES)
+            g_layout.tiles[g_layout.count++] = (layout_tile_t){ .type = LT_RADAR, .page = 0, .col = 0, .row = 0,
+                                                                .w = 2, .h = 2, .visible = 1, .slot = -1 };
+        dim_layout_load();
+        g_dim_blocks[DB_RADAR].visible = 1;         /* (each dim screen is built once, then kept) */
+#define RD_WANT(frames) (weather_radar_test_reset(), pump(frames), weather_radar_wanted())
+        ui_init();
+        int w = RD_WANT(100);
+        fprintf(stderr, "[radar-demand] A: who asks for the radar (0 none, 1 still, 2 moving)\n");
+        RD_CHECK(w == 1, "home screen with a still radar tile: %d", w);
+        settings.radar_tile_mode = 1;
+        w = RD_WANT(100);
+        RD_CHECK(w == 2, "home screen with a moving radar tile: %d", w);
+        settings.radar_tile_mode = 0;
+        screen_home_force_page(1);
+        w = RD_WANT(100);
+        RD_CHECK(w == 0, "home on swipe page 2 (tile hidden): %d", w);
+        screen_home_force_page(0);
+        w = RD_WANT(100);
+        RD_CHECK(w == 1, "back on page 1: %d", w);
+        ui_push(screen_thermostat_create());
+        w = RD_WANT(100);
+        RD_CHECK(w == 0, "another screen over home: %d", w);
+        ui_pop();
+        w = RD_WANT(100);
+        RD_CHECK(w == 1, "home again: %d", w);
+        settings.dim_custom_enabled = 0;            /* the classic dim screen: no radar */
+        ui_dim_now();
+        w = RD_WANT(100);
+        RD_CHECK(w == 0, "dim screen without a radar block: %d", w);
+        ui_wake_now(); ui_idle_tick();
+        settings.dim_custom_enabled = 1;            /* the custom one, with the radar block */
+        ui_dim_now();
+        w = RD_WANT(100);
+        RD_CHECK(w == 1, "dim screen with a (still) radar block: %d", w);
+        int keep = settings.dim_brightness;
+        settings.dim_brightness = 0;
+        w = RD_WANT(100);
+        RD_CHECK(w == 0, "the same at dim brightness 0 (dark): %d", w);
+        settings.dim_brightness = keep;
+        ui_wake_now(); ui_idle_tick();
+        settings.dim_home_black = 1;
+        ui_dim_now();
+        w = RD_WANT(100);
+        RD_CHECK(w == 0, "black screen: %d", w);
+        ui_wake_now(); ui_idle_tick();
+        settings.dim_home_black = 0;
+        ui_push(screen_forecast_create());
+        w = RD_WANT(400);                           /* its refresh runs every 5 s */
+        RD_CHECK(w == 2, "rain screen (radar view): %d", w);
+        ui_pop();
+
+        /* ---- B: the fetch, on real file ages ---- */
+        fprintf(stderr, "[radar-demand] B: the fetch\n");
+        int att0, got0, att, got, r;
+        struct stat st;
+        lv_obj_t * blank = lv_obj_create(NULL);     /* a screen with no radar: no wishes from the UI */
+        lv_scr_load(blank);
+        pump(5);
+        weather_radar_test_reset();
+        unlink(WEATHER_RADAR_FILE);
+        weather_radar_test_counts(&att0, &got0);
+        r = weather_radar_test_poll();
+        weather_radar_test_counts(&att, &got);
+        RD_CHECK(r == 0 && att == att0 && stat(WEATHER_RADAR_FILE, &st) != 0, "no wish, no GIF: no fetch (%d)", r);
+        weather_radar_want(0, WEATHER_RADAR_WANT_UI_S);
+        r = weather_radar_test_poll();
+        RD_CHECK(r == 1 && weather_gif_frames(WEATHER_RADAR_FILE) == RADAR_HISTORY, "still view, no GIF: the still GIF at once (%d, %d frames)",
+                 r, weather_gif_frames(WEATHER_RADAR_FILE));
+        r = weather_radar_test_poll();
+        RD_CHECK(r == 0, "fresh: no second fetch (%d)", r);
+        weather_radar_want(1, WEATHER_RADAR_WANT_UI_S);
+        r = weather_radar_test_poll();
+        RD_CHECK(r == 2 && weather_gif_frames(WEATHER_RADAR_FILE) > RADAR_HISTORY, "a moving view, still GIF on disk: the full GIF at once (%d)", r);
+        r = weather_radar_test_poll();
+        RD_CHECK(r == 0, "fresh full GIF: no fetch (%d)", r);
+        struct utimbuf ub;
+        ub.actime = ub.modtime = time(NULL) - WEATHER_RADAR_REFRESH_S - 1;
+        utime(WEATHER_RADAR_FILE, &ub);
+        r = weather_radar_test_poll();
+        RD_CHECK(r == 2, "5 minutes old, still wanted: fetched again (%d)", r);
+        utime(WEATHER_RADAR_FILE, &ub);
+        weather_radar_test_reset();
+        weather_radar_test_counts(&att0, &got0);
+        r = weather_radar_test_poll();
+        weather_radar_test_counts(&att, &got);
+        RD_CHECK(r == 0 && att == att0, "old GIF but nothing shows it: no fetch (%d)", r);
+        setenv("TOONUI_RADAR_SRC", "/nonexistent/radar.gif", 1);
+        weather_radar_want(1, WEATHER_RADAR_WANT_UI_S);
+        r = weather_radar_test_poll();
+        RD_CHECK(r == -1, "a failing fetch reports -1 (%d)", r);
+        weather_radar_test_counts(&att0, &got0);
+        r = weather_radar_test_poll();
+        weather_radar_test_counts(&att, &got);
+        RD_CHECK(r == 0 && att == att0, "right after a failure: no new try (back-off) (%d)", r);
+        setenv("TOONUI_RADAR_SRC", src_full, 1);
+        RD_CHECK(weather_gif_frames(WEATHER_RADAR_FILE) > RADAR_HISTORY, "the failure left the old GIF in place");
+
+        /* ---- C: the cadence over simulated hours (weather_radar_due) ---- */
+        fprintf(stderr, "[radar-demand] C: cadence, simulated\n");
+        {
+            /* on show 08:00-08:20 (still), off until 10:00, on 10:00-10:01
+             * (moving: the rain screen), off; a failure at 12:00 while on show
+             * until 12:20 */
+            long last = -100000, retry = 0, wu = 0, fu = 0;
+            int full_on_disk = 0, n_a = 0, n_off = 0, n_b = 0, n_c = 0, first_b = -1;
+            for (long t = 7 * 3600; t < 13 * 3600; t++) {
+                int on = (t >= 8 * 3600 && t < 8 * 3600 + 20 * 60) || (t >= 10 * 3600 && t < 10 * 3600 + 60) ||
+                         (t >= 12 * 3600 && t < 12 * 3600 + 20 * 60);
+                int mv = t >= 10 * 3600 && t < 10 * 3600 + 60;
+                if (on) { wu = t + WEATHER_RADAR_WANT_UI_S; if (mv) fu = t + WEATHER_RADAR_WANT_UI_S; }
+                long age = last < -50000 ? -1 : t - last;
+                int what = weather_radar_due(t, wu, fu, retry, age, full_on_disk);
+                if (!what) continue;
+                if (t == 12 * 3600) { retry = t + WEATHER_RADAR_REFRESH_S; n_c++; continue; }   /* fails */
+                retry = 0; last = t; full_on_disk = what == 2;
+                if (t < 8 * 3600 + 20 * 60 + 60) n_a++;
+                else if (t < 10 * 3600) n_off++;
+                else if (t < 12 * 3600) { n_b++; if (first_b < 0) first_b = (int)(t - 10 * 3600); }
+                else n_c++;
+            }
+            RD_CHECK(n_a == 4 || n_a == 5, "20 minutes on show: %d fetches (every 5 min, the first at once)", n_a);
+            RD_CHECK(n_off == 0, "off show for 1.5 h: %d fetches", n_off);
+            RD_CHECK(n_b == 1 && first_b == 0, "back on show (moving): fetched at once (+%d s), %d fetch", first_b, n_b);
+            RD_CHECK(n_c >= 4 && n_c <= 5, "20 minutes on show with a failure at the start: %d tries (retry after 5 min)", n_c);
+        }
+        fprintf(stderr, fails ? "[radar-demand] %d FAILED\n" : "[radar-demand] all passed\n", fails);
         return fails ? 1 : 0;
     }
 

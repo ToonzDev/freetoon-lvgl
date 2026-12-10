@@ -113,9 +113,49 @@ int weather_geocode_coords(double lat, double lon, char * name, size_t namesz);
 /* "51.83" or "51,83" -> 51.83 */
 double weather_coord_atof(const char * s);
 
+/* ---- Radar GIF on demand ---------------------------------------------------
+ * The radar GIF (WEATHER_RADAR_FILE, ~0.5-0.75 MB with every frame) is only
+ * fetched while something shows it: the rain screen, the home radar tile, the
+ * dim radar block, or a web client asking for /api/radar.gif. Each of them
+ * calls weather_radar_want() while it is on show (the screen on display, the
+ * tile on the page shown, the backlight on); the weather thread then fetches
+ * at once if the GIF is missing or WEATHER_RADAR_REFRESH_S old, and again
+ * every WEATHER_RADAR_REFRESH_S while the wish lasts. Nobody asking for
+ * `ttl_s` seconds: no fetches.
+ * `full`: the moving map is wanted (every frame); 0: only a still picture,
+ * for which a GIF of RADAR_HISTORY frames is fetched (~80 KB instead of
+ * ~0.7 MB; its last frame is "now"). A full GIF serves a still view too. */
+#define WEATHER_RADAR_FILE      "/tmp/toonui_radar.gif"
+#define WEATHER_RADAR_REFRESH_S (5 * 60)
+#define WEATHER_RADAR_WANT_UI_S 12          /* screens re-ask every 1 s (tile/dim) or 5 s (rain screen) */
+#define WEATHER_RADAR_WANT_WEB_S (6 * 60 + 30)   /* a web page re-asks every 5 minutes */
+/* A GIF older than this is not shown at all (a picture from hours ago would
+ * pass for now): the view waits for the fresh one, as on a first start. */
+#define WEATHER_RADAR_SHOW_MAX_S (30 * 60)
+void weather_radar_want(int full, int ttl_s);
+/* 0: nobody shows the radar now, 1: a still picture is shown, 2: a moving map. */
+int  weather_radar_wanted(void);
+/* Age in seconds of a GIF with this mtime (a time ahead of the clock counts as
+ * just written); for the "too old to show" test. */
+long weather_radar_age(long mtime);
+/* Frames in a GIF from its block structure (nothing decoded). 0: unreadable. */
+int  weather_gif_frames(const char * path);
+/* Decision (pure, for the tests): what to fetch at monotonic second `now`.
+ * age: of the GIF on disk in s, -1 if there is none; file_full: it has more
+ * than RADAR_HISTORY frames. 0: nothing, 1: the still GIF, 2: the full one. */
+int  weather_radar_due(long now, long want_until, long full_until, long retry_at,
+                       long age, int file_full);
+
 #ifdef SIM
 /* Synchronous lookup + forecast fetch that prints the result (sim `wxfetch`). */
 int weather_fetch_now(void);
+/* radar-demand-test: forget every wish; one pass of the fetch loop (returns
+ * what it fetched: 0 nothing, 1 still, 2 full, -1 failed); counters. The
+ * fetch copies $TOONUI_RADAR_SRC (full) / $TOONUI_RADAR_SRC_STILL instead of
+ * asking Buienradar. */
+void weather_radar_test_reset(void);
+int  weather_radar_test_poll(void);
+void weather_radar_test_counts(int * attempts, int * fetches);
 #endif
 
 #endif

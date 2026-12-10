@@ -729,9 +729,15 @@ static int handle_rrd_proxy(int fd, const char * query) {
 /* Serve the cached Buienradar radar GIF the weather thread writes to
  * /tmp/toonui_radar.gif. The WASM client's JS shim fetches this on boot
  * and on a refresh interval, dropping the bytes into Emscripten's MEMFS so
- * the forecast screen's lv_gif_set_src("S:/tmp/toonui_radar.gif") binds. */
+ * the forecast screen's lv_gif_set_src("S:/tmp/toonui_radar.gif") binds;
+ * the PWA's radar card every 5 minutes while it is on show.
+ * The weather thread only fetches the GIF while something shows it: a
+ * request here counts (the moving map, for WEATHER_RADAR_WANT_WEB_S: until
+ * the page's next look). What is on disk goes out at once — an old GIF too
+ * (the page looks again soon); weather.c fetches a fresh one meanwhile. */
 static int handle_radar_gif(int fd) {
-    const char * path = "/tmp/toonui_radar.gif";
+    const char * path = WEATHER_RADAR_FILE;
+    weather_radar_want(1, WEATHER_RADAR_WANT_WEB_S);
     struct stat st;
     if (stat(path, &st) != 0) return send_status(fd, 404, "Not Found", "no");
     FILE * f = fopen(path, "rb");
