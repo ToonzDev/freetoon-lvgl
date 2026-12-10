@@ -38,6 +38,26 @@ Key consequences of this design:
   with `respawn`, so it restarts if it crashes. Your program should loop
   forever and reconnect on failure (don't exit after one reading).
 
+### The HTTP route (what the published apps use; the only one on ReToon)
+
+On ReToon there is no BoxTalk bus at all. Every app in `freetoon-integrations`
+therefore posts its tile to toonui's own web server instead, which works on
+stock and ReToon alike (no login needed from the Toon itself):
+
+```
+POST http://127.0.0.1:10081/api/v1/marketplace/apps/<id>/state
+{"value":"12,3","subtitle":"bijgewerkt 10:15","title":"optional","alert":""}
+```
+
+- `<id>` is the manifest `id`; the values land on that app's tile only.
+- Post again every 30-60 s even when nothing changed: toonui keeps the values
+  in memory, so after a toonui restart the tile shows its `<title>...`
+  placeholder until your next post.
+- Your `state.json` (in your app dir) is read once at start as the first
+  value, but only its TOP-LEVEL `"value"` / `"subtitle"` / `"alert"` strings.
+  A `state.json` without them (a list for your detail screen, like PostNL's)
+  gives the placeholder until your first post.
+
 ---
 
 ## 2. Anatomy of an integration

@@ -11,6 +11,7 @@
 #include "i18n.h"
 #include "homey_parse.h"   /* hy_fold_text */
 #include <dirent.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,8 +20,19 @@
 
 #define INTEG_ROOT "/mnt/data/integrations"
 
+/* $TOONUI_INTEG_ROOT: a directory of fake apps for the sim and tests
+ * (app_updates.c reads the same variable). */
+static const char * integ_root(void) {
+    const char * d = getenv("TOONUI_INTEG_ROOT");
+    return (d && *d) ? d : INTEG_ROOT;
+}
+
 static integration_meta_t g_integ[MAX_INSTALLED_INTEGRATIONS];
 static int                g_integ_count = 0;
+/* Serialises the WRITERS of g_integ: a rescan (UI or Marketplace thread), app
+ * posts (web-server threads), BoxTalk notifies and the client mirror. The UI
+ * thread reads without it, as before. */
+static pthread_mutex_t    g_integ_mu = PTHREAD_MUTEX_INITIALIZER;
 
 const char * tile_slot_label(int slot) {
     static char buf[48];
@@ -95,10 +107,47 @@ static int extract_tile_str(const char * src, const char * key,
     return extract_str(sub, key, out, outsz);
 }
 
-/* Read one integration's manifest into g_integ[]. */
-static int load_manifest(const char * dir_path) {
-    if (g_integ_count >= MAX_INSTALLED_INTEGRATIONS) return -1;
+/* A string value of a TOP-LEVEL key of a JSON object ("" and 0 when the key
+ * is missing, nested or not a string). An app's state.json is the app's own
+ * file for its detail screen: PostNL's has a parcel list and no "value" at
+ * all, and a nested "value" is never the tile's. */
+static int json_top_str(const char * js, const char * key, char * out, size_t outsz) {
+    out[0] = 0;
+    size_t klen = strlen(key);
+    int depth = 0;
+    const char * p = js;
+    while (*p) {
+        if (*p == '{' || *p == '[') { depth++; p++; continue; }
+        if (*p == '}' || *p == ']') { depth--; p++; continue; }
+        if (*p != '"') { p++; continue; }
+        const char * s = ++p;                       /* a string: key or value */
+        while (*p && *p != '"') { if (*p == '\\' && p[1]) p++; p++; }
+        if (!*p) return 0;
+        size_t len = (size_t)(p - s);
+        p++;
+        if (depth != 1) continue;
+        const char * q = p;
+        while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+        if (*q != ':') continue;                    /* a value, not a key */
+        if (len != klen || strncmp(s, key, klen) != 0) continue;
+        q++;
+        while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+        if (*q != '"') return 0;
+        q++;
+        size_t o = 0;
+        while (*q && *q != '"') {
+            if (*q == '\\' && q[1]) q++;
+            if (o + 1 < outsz) out[o++] = *q;
+            q++;
+        }
+        out[o] = 0;
+        return 1;
+    }
+    return 0;
+}
 
+/* Read one integration's manifest into *m (0 = ok). */
+static int load_manifest(const char * dir_path, integration_meta_t * m) {
     char path[256];
     snprintf(path, sizeof path, "%s/manifest.json", dir_path);
     FILE * f = fopen(path, "r");
@@ -110,7 +159,6 @@ static int load_manifest(const char * dir_path) {
     fclose(f);
     if (n == 0) return -1;
 
-    integration_meta_t * m = &g_integ[g_integ_count];
     memset(m, 0, sizeof *m);
 
     if (!extract_str(json, "id", m->id, sizeof m->id)) return -1;
@@ -168,24 +216,29 @@ static int load_manifest(const char * dir_path) {
         }
     }
 
-    /* Check for cached state.json if daemon has written one */
+    /* First tile value until the app posts one: its state.json, when that has
+     * a top-level "value" (stocks, teletekst, sonos, ...). Not there (PostNL,
+     * P2000: their state.json is a list for the detail screen) -> nothing,
+     * the tile shows its "<title>..." placeholder. This used to leave `raw`
+     * uninitialised on a miss, so the tile showed whatever the PREVIOUS app's
+     * state.json had left on the stack (PostNL showing the AEX change). */
     char state_path[256];
     snprintf(state_path, sizeof state_path, "%s/state.json", dir_path);
     FILE * sf = fopen(state_path, "r");
     if (sf) {
-        char sbuf[512];
+        static char sbuf[4096];
         size_t sn = fread(sbuf, 1, sizeof sbuf - 1, sf);
         sbuf[sn] = 0;
         fclose(sf);
         char raw[INTEG_VALUE_MAX];
-        extract_str(sbuf, "value", raw, sizeof raw);
-        fold_ui(raw, (char *)m->latest_value, sizeof m->latest_value);
-        extract_str(sbuf, "subtitle", raw, sizeof raw);
-        fold_ui(raw, (char *)m->latest_subtitle, sizeof m->latest_subtitle);
-        extract_str(sbuf, "alert", (char *)m->latest_alert, sizeof m->latest_alert);
+        if (json_top_str(sbuf, "value", raw, sizeof raw) && raw[0]) {
+            fold_ui(raw, (char *)m->latest_value, sizeof m->latest_value);
+            json_top_str(sbuf, "subtitle", raw, sizeof raw);
+            fold_ui(raw, (char *)m->latest_subtitle, sizeof m->latest_subtitle);
+            json_top_str(sbuf, "alert", (char *)m->latest_alert, sizeof m->latest_alert);
+        }
     }
 
-    g_integ_count++;
     fprintf(stderr,
         "[tiles] loaded integration: id=%s service=%s title='%s' "
         "value=%s%s subtitle=%s%s detail=%s (series=%d)\n",
@@ -344,8 +397,11 @@ static void extract_field_value(const char * xml, const char * field,
 void tile_slots_set_from_remote(int n, const integration_meta_t * src) {
     if (n < 0) n = 0;
     if (n > MAX_INSTALLED_INTEGRATIONS) n = MAX_INSTALLED_INTEGRATIONS;
+    pthread_mutex_lock(&g_integ_mu);
+    if (n < g_integ_count) g_integ_count = n;
     for (int i = 0; i < n; i++) g_integ[i] = src[i];
     g_integ_count = n;
+    pthread_mutex_unlock(&g_integ_mu);
 }
 
 /* An app's text -> what every UI font can draw: ASCII and the degree sign
@@ -373,6 +429,7 @@ static void fold_ui(const char * in, char * out, size_t n) {
 void tile_slots_set_value(const char * integration_id, const char * val, const char * sub, const char * alert) {
     if (!integration_id || !integration_id[0]) return;
     const char * bare_id = (strncmp(integration_id, "local:", 6) == 0) ? integration_id + 6 : integration_id;
+    pthread_mutex_lock(&g_integ_mu);
     for (int i = 0; i < g_integ_count; i++) {
         if (strcmp(g_integ[i].id, integration_id) == 0 || strcmp(g_integ[i].id, bare_id) == 0) {
             if (val) fold_ui(val, (char *)g_integ[i].latest_value, sizeof(g_integ[i].latest_value));
@@ -385,25 +442,29 @@ void tile_slots_set_value(const char * integration_id, const char * val, const c
                 }
             }
             g_integ[i].latest_epoch = (long)time(NULL);
-            return;
+            break;
         }
     }
+    pthread_mutex_unlock(&g_integ_mu);
 }
 
 void tile_slots_set_title(const char * integration_id, const char * title) {
     if (!integration_id || !integration_id[0] || !title || !title[0]) return;
     const char * bare_id = (strncmp(integration_id, "local:", 6) == 0) ? integration_id + 6 : integration_id;
+    pthread_mutex_lock(&g_integ_mu);
     for (int i = 0; i < g_integ_count; i++) {
         if (strcmp(g_integ[i].id, integration_id) == 0 || strcmp(g_integ[i].id, bare_id) == 0) {
             snprintf(g_integ[i].tile_title, sizeof(g_integ[i].tile_title), "%s", title);
-            return;
+            break;
         }
     }
+    pthread_mutex_unlock(&g_integ_mu);
 }
 
 void tile_slots_on_notify(const char * service_id, const char * xml) {
+    pthread_mutex_lock(&g_integ_mu);
     integration_meta_t * m = tile_slots_integration_by_service(service_id);
-    if (!m) return;
+    if (!m) { pthread_mutex_unlock(&g_integ_mu); return; }
 
     char buf[INTEG_VALUE_MAX];
     if (m->value_field[0]) {
@@ -428,6 +489,7 @@ void tile_slots_on_notify(const char * service_id, const char * xml) {
         }
     }
     m->latest_epoch = (long)time(NULL);
+    pthread_mutex_unlock(&g_integ_mu);
 }
 
 /* ===================================================================== */
@@ -438,27 +500,53 @@ void tile_slots_on_notify(const char * service_id, const char * xml) {
 static int g_local_integ = 0;
 int tile_slots_own_app_count(void) { return g_local_integ; }
 
+/* (Re)scan. Runs at start-up and again from the Marketplace (also from its
+ * background threads). The new list is built aside and then copied in, and
+ * an app that is still installed KEEPS the value it last posted: entries are
+ * matched by id, never by position (the scan order is the directory's, which
+ * changes when an app is installed or removed). Before, every rescan wiped
+ * all tile values until each app posted again. */
 int tile_slots_init(void) {
-    g_integ_count = 0;
-    DIR * d = opendir(INTEG_ROOT);
+    static integration_meta_t scan[MAX_INSTALLED_INTEGRATIONS];
+    pthread_mutex_lock(&g_integ_mu);
+    int n = 0;
+    DIR * d = opendir(integ_root());
     if (!d) {
         fprintf(stderr, "[tiles] no %s dir — no marketplace integrations\n",
-                INTEG_ROOT);
-        return 0;
+                integ_root());
+    } else {
+        struct dirent * e;
+        while (n < MAX_INSTALLED_INTEGRATIONS && (e = readdir(d))) {
+            if (e->d_name[0] == '.') continue;
+            char sub[256];
+            snprintf(sub, sizeof sub, "%s/%s", integ_root(), e->d_name);
+            struct stat st;
+            if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+            if (load_manifest(sub, &scan[n]) == 0) n++;
+        }
+        closedir(d);
     }
-    struct dirent * e;
-    while ((e = readdir(d))) {
-        if (e->d_name[0] == '.') continue;
-        char sub[256];
-        snprintf(sub, sizeof sub, "%s/%s", INTEG_ROOT, e->d_name);
-        struct stat st;
-        if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
-        load_manifest(sub);
-    }
-    closedir(d);
 
-    g_local_integ = g_integ_count;
-    fprintf(stderr, "[tiles] %d integrations registered\n", g_integ_count);
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < g_integ_count; k++) {
+            const integration_meta_t * o = &g_integ[k];
+            if (strcmp(o->id, scan[i].id) != 0 || !o->latest_epoch) continue;
+            memcpy((char *)scan[i].latest_value,    (const char *)o->latest_value,    sizeof o->latest_value);
+            memcpy((char *)scan[i].latest_subtitle, (const char *)o->latest_subtitle, sizeof o->latest_subtitle);
+            memcpy((char *)scan[i].latest_alert,    (const char *)o->latest_alert,    sizeof o->latest_alert);
+            scan[i].latest_epoch = o->latest_epoch;
+            break;
+        }
+    }
+
+    /* The UI thread reads g_integ without the lock: never let it see a count
+     * covering entries that are not filled in yet. */
+    if (n < g_integ_count) g_integ_count = n;
+    memcpy(g_integ, scan, (size_t)n * sizeof scan[0]);
+    g_integ_count = n;
+    g_local_integ = n;
+    pthread_mutex_unlock(&g_integ_mu);
+    fprintf(stderr, "[tiles] %d integrations registered\n", n);
     return 0;
 }
 

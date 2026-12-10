@@ -384,6 +384,15 @@ test-hist:
 	    -o ../build-test/hist_own_test ../tests/hist_own_test.c hist.c hist_eneco.c hist_store.c hist_shadow.c -lm -lpthread
 	../build-test/hist_own_test
 
+# Host-side unit test for the marketplace tile registry: each app's tile shows
+# only its own value (state.json seed, posts, rescans). Fake apps in a temp dir.
+.PHONY: test-tiles
+test-tiles:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/tile_slots_test ../tests/tile_slots_test.c homey_parse.c -lm -lpthread
+	../build-test/tile_slots_test
+
 # Host-side unit test for the local message store (#121, ReToon) with inbox.c.
 .PHONY: test-msgs
 test-msgs:
