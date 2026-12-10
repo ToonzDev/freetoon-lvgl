@@ -44,7 +44,105 @@ typedef struct {
     int group;
     uint32_t color;
     int active;
+    int flake;          /* a snowflake: drawn from the pre-rotated frames below */
+    int sf_zi, sf_ai;   /* its size and angle step; sf_ai -1 = no frame set yet */
 } particle_t;
+
+/* Pre-rotated snowflakes. Rotating and zooming the snowflake while drawing
+ * costs the CPU dearly (no GPU): 24 flakes at 28 frames/s took most of a
+ * Toon 2's processor. Each size and angle step is rendered once, white, and a
+ * flake then only gets its colour at draw time. The flake is 6-fold
+ * symmetric, so 0..60 degrees covers every angle. Filled lazily, freed when
+ * the effect stops. */
+#define SF_SIZES   4
+#define SF_ANGLES  20                      /* 3 degree steps */
+#define SF_STEP    (600 / SF_ANGLES)       /* in 0.1 degree */
+static const uint16_t SF_ZOOM[SF_SIZES] = { 150, 180, 210, 240 };
+static lv_img_dsc_t * s_sf[SF_SIZES][SF_ANGLES];
+
+static lv_img_dsc_t * snowflake_frame(int zi, int ai) {
+    if (s_sf[zi][ai]) return s_sf[zi][ai];
+    lv_obj_t * scr = lv_obj_create(NULL);           /* never shown */
+    lv_obj_t * im = lv_img_create(scr);
+    lv_img_set_src(im, &icon_anim_snowflake);
+    lv_obj_set_style_img_recolor(im, lv_color_white(), 0);
+    lv_obj_set_style_img_recolor_opa(im, LV_OPA_COVER, 0);
+    lv_img_set_pivot(im, 32, 32);
+    lv_img_set_zoom(im, SF_ZOOM[zi]);
+    lv_img_set_angle(im, (int16_t)(ai * SF_STEP));
+    lv_obj_update_layout(scr);
+    s_sf[zi][ai] = lv_snapshot_take(im, LV_IMG_CF_TRUE_COLOR_ALPHA);
+    lv_obj_del(scr);
+    return s_sf[zi][ai];
+}
+
+/* Balloons the same way: three sizes, each scaled once (no rotation). */
+static const uint16_t BAL_ZOOM[3] = { 236, 256, 276 };
+static lv_img_dsc_t * s_bal[3];
+
+static lv_img_dsc_t * balloon_frame(int bi) {
+    if (s_bal[bi]) return s_bal[bi];
+    lv_obj_t * scr = lv_obj_create(NULL);           /* never shown */
+    lv_obj_t * im = lv_img_create(scr);
+    lv_img_set_src(im, &icon_anim_balloon);
+    lv_obj_set_style_img_recolor(im, lv_color_white(), 0);
+    lv_obj_set_style_img_recolor_opa(im, LV_OPA_COVER, 0);
+    lv_img_set_pivot(im, 27, 42);
+    lv_img_set_zoom(im, BAL_ZOOM[bi]);
+    lv_obj_update_layout(scr);
+    s_bal[bi] = lv_snapshot_take(im, LV_IMG_CF_TRUE_COLOR_ALPHA);
+    lv_obj_del(scr);
+    return s_bal[bi];
+}
+
+static void frame_free(lv_img_dsc_t ** f) {
+    if (!*f) return;
+    lv_img_cache_invalidate_src(*f);    /* the image cache keys on the pointer */
+    lv_snapshot_free(*f);
+    *f = NULL;
+}
+
+static void snowflake_frames_free(void) {
+    for (int z = 0; z < SF_SIZES; z++)
+        for (int a = 0; a < SF_ANGLES; a++) frame_free(&s_sf[z][a]);
+    for (int b = 0; b < 3; b++) frame_free(&s_bal[b]);
+}
+
+/* Show the flake at angle (0.1 degree). Falls back to rotating while drawing
+ * if a frame could not be made (out of memory). */
+static void snowflake_set_angle(particle_t * p, int angle_tenth_deg) {
+    int a = angle_tenth_deg % 600;
+    if (a < 0) a += 600;
+    int ai = ((a + SF_STEP / 2) / SF_STEP) % SF_ANGLES;
+    if (ai == p->sf_ai) return;
+    lv_img_dsc_t * f = snowflake_frame(p->sf_zi, ai);
+    if (!f) {
+        if (lv_img_get_src(p->img) != &icon_anim_snowflake) {
+            lv_img_set_src(p->img, &icon_anim_snowflake);
+            lv_img_set_pivot(p->img, 32, 32);
+            lv_img_set_zoom(p->img, SF_ZOOM[p->sf_zi]);
+            lv_obj_set_pos(p->img, 0, 0);
+        }
+        lv_img_set_angle(p->img, (int16_t)angle_tenth_deg);
+        p->sf_ai = -1;
+        return;
+    }
+    if (lv_img_get_src(p->img) == &icon_anim_snowflake) {   /* was the fallback */
+        lv_img_set_zoom(p->img, 256);
+        lv_img_set_angle(p->img, 0);
+    }
+    lv_img_set_src(p->img, f);
+    /* centred where the rotated original's centre (32,32) was */
+    lv_obj_set_pos(p->img, 32 - (lv_coord_t)f->header.w / 2, 32 - (lv_coord_t)f->header.h / 2);
+    p->sf_ai = ai;
+}
+
+/* Every non-snowflake spawn: the image is the plain asset again. */
+static void img_plain(particle_t * p) {
+    p->flake = 0;
+    p->sf_ai = -1;
+    lv_obj_set_pos(p->img, 0, 0);
+}
 
 static lv_obj_t * s_overlay = NULL;
 static lv_timer_t * s_timer = NULL;
@@ -129,8 +227,10 @@ static float frand(float min, float max) {
 
 static void spawn_balloon(particle_t * p, int stagger) {
     p->active = 1;
-    /* Full restored size: 54x84 native asset with gentle organic variation (+-8%) */
-    int zoom = 256 + (rand() % 41) - 20;
+    /* Full restored size: 54x84 native asset in three sizes (-8%, 100%, +8%),
+     * each scaled once (balloon_frame), not while drawing */
+    int bi = rand() % 3;
+    int zoom = BAL_ZOOM[bi];
 
     p->base_w = (54 * zoom) / 256;
     p->base_h = (84 * zoom) / 256;
@@ -157,13 +257,22 @@ static void spawn_balloon(particle_t * p, int stagger) {
     lv_obj_add_flag(p->lbl, LV_OBJ_FLAG_HIDDEN);
 
     /* Balloon image (teardrop dome, tapered neck, flared knot, wavy ribbon) */
-    lv_img_set_src(p->img, &icon_anim_balloon);
+    img_plain(p);
     lv_img_set_angle(p->img, 0);
-    lv_img_set_pivot(p->img, 27, 42);
-    lv_img_set_zoom(p->img, zoom);
     lv_obj_set_style_img_recolor(p->img, lv_color_hex(p->color), 0);
     lv_obj_set_style_img_recolor_opa(p->img, 255, 0);
-    lv_obj_set_pos(p->img, 0, 0);
+    lv_img_dsc_t * bf = balloon_frame(bi);
+    if (bf) {
+        lv_img_set_src(p->img, bf);
+        lv_img_set_zoom(p->img, 256);
+        /* the scaled picture's centre where the zoomed original's pivot was */
+        lv_obj_set_pos(p->img, 27 - (lv_coord_t)bf->header.w / 2, 42 - (lv_coord_t)bf->header.h / 2);
+    } else {
+        lv_img_set_src(p->img, &icon_anim_balloon);
+        lv_img_set_pivot(p->img, 27, 42);
+        lv_img_set_zoom(p->img, zoom);
+        lv_obj_set_pos(p->img, 0, 0);
+    }
 
     /* Specular gloss highlight (curved white reflection oval near top-left of dome) */
     int gw = (12 * zoom) / 256; if (gw < 4) gw = 4;
@@ -219,8 +328,11 @@ static void spawn_confetti(particle_t * p, int stagger) {
 
 static void spawn_snow(particle_t * p, int stagger) {
     p->active = 1;
-    /* Crystalline 6-fold snowflake asset: 64x64 native with organic size variation */
-    int zoom = 140 + (rand() % 100); /* 140 to 240 (roughly 35px to 60px) */
+    /* Crystalline 6-fold snowflake asset: 64x64 native, in four sizes (35px to 60px) */
+    p->flake = 1;
+    p->sf_zi = rand() % SF_SIZES;
+    p->sf_ai = -1;
+    int zoom = SF_ZOOM[p->sf_zi];
     p->base_w = (64 * zoom) / 256;
     p->base_h = (64 * zoom) / 256;
     p->color = PALETTE_SNOW[rand() % NUM_SNOW];
@@ -245,12 +357,11 @@ static void spawn_snow(particle_t * p, int stagger) {
     lv_obj_add_flag(p->body, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(p->gloss, LV_OBJ_FLAG_HIDDEN);
 
-    lv_img_set_src(p->img, &icon_anim_snowflake);
     lv_obj_set_style_img_recolor(p->img, lv_color_hex(p->color), 0);
     lv_obj_set_style_img_recolor_opa(p->img, LV_OPA_COVER, 0);
-    lv_img_set_zoom(p->img, zoom);
-    lv_img_set_pivot(p->img, 32, 32);
+    lv_img_set_zoom(p->img, 256);
     lv_img_set_angle(p->img, 0);
+    snowflake_set_angle(p, (int)(p->tumble_angle * (1800.0f / (float)M_PI)));
 
     lv_obj_set_size(p->cont, p->base_w + 10, p->base_h + 10);
     lv_obj_clear_flag(p->cont, LV_OBJ_FLAG_HIDDEN);
@@ -284,6 +395,7 @@ static void spawn_present(particle_t * p, int stagger) {
     lv_obj_add_flag(p->body, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(p->gloss, LV_OBJ_FLAG_HIDDEN);
 
+    img_plain(p);
     lv_img_set_src(p->img, &icon_anim_present);
     lv_obj_set_style_img_recolor(p->img, lv_color_hex(p->color), 0);
     lv_obj_set_style_img_recolor_opa(p->img, LV_OPA_COVER, 0);
@@ -333,6 +445,7 @@ static void spawn_leaf(particle_t * p, int stagger) {
     lv_obj_add_flag(p->lbl, LV_OBJ_FLAG_HIDDEN);
 
     /* Leaf image descriptor (broad full-face oak/maple leaf, 64x64 native) */
+    img_plain(p);
     lv_img_set_src(p->img, &icon_anim_leaf);
     lv_img_set_pivot(p->img, 32, 32);
     lv_img_set_angle(p->img, 0);
@@ -374,6 +487,7 @@ static void spawn_heart(particle_t * p, int stagger) {
     lv_obj_add_flag(p->lbl, LV_OBJ_FLAG_HIDDEN);
 
     /* Heart anti-aliased image descriptor (64x64 native) */
+    img_plain(p);
     lv_img_set_src(p->img, &icon_anim_heart);
     lv_img_set_pivot(p->img, 32, 32);
     lv_img_set_angle(p->img, 0);
@@ -527,7 +641,7 @@ static void anim_step(void) {
             int angle_tenth_deg = (int)(p->tumble_angle * (1800.0f / (float)M_PI));
             while (angle_tenth_deg >= 3600) angle_tenth_deg -= 3600;
             while (angle_tenth_deg < 0) angle_tenth_deg += 3600;
-            lv_img_set_angle(p->img, angle_tenth_deg);
+            snowflake_set_angle(p, angle_tenth_deg);
 
             if (p->y > DISP_VER + SUNI(10)) {
                 spawn_snow(p, 0);
@@ -563,12 +677,12 @@ static void anim_step(void) {
             float sway = sinf(p->phase + (float)s_tick_counter * p->freq);
             p->x = p->base_x + p->amp * sway;
 
-            if (lv_img_get_src(p->img) == &icon_anim_snowflake) {
+            if (p->flake) {
                 p->tumble_angle += p->tumble_speed;
                 int angle_tenth_deg = (int)(p->tumble_angle * (1800.0f / (float)M_PI));
                 while (angle_tenth_deg >= 3600) angle_tenth_deg -= 3600;
                 while (angle_tenth_deg < 0) angle_tenth_deg += 3600;
-                lv_img_set_angle(p->img, angle_tenth_deg);
+                snowflake_set_angle(p, angle_tenth_deg);
             } else {
                 int angle_tenth_deg = (int)(sway * 160.0f);
                 lv_img_set_angle(p->img, angle_tenth_deg);
@@ -727,6 +841,13 @@ static void anim_overlay_apply_stop(void) {
     if (s_overlay) {
         lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
     }
+    /* No image may point at a frame (snowflake, balloon) that is freed next. */
+    for (int i = 0; i < MAX_PARTICLES; i++)
+        if (s_particles[i].img) {
+            lv_img_set_src(s_particles[i].img, &icon_anim_snowflake);
+            img_plain(&s_particles[i]);
+        }
+    snowflake_frames_free();
     ui_dim_timers_update();   /* dimmed: back to the slow timer rates */
 }
 
