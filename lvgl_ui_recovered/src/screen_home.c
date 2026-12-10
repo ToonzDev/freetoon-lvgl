@@ -5021,7 +5021,7 @@ lv_obj_t * screen_home_create(void) {
 
     /* ReToon's thermostat off: over the pressure banner (created after it) */
     if (rt_hvac_ui_active()) {
-        rt_hvac_banner = rt_hvac_banner_create(th, th_w - 2 * (th_is_compact ? 6 : 10), th_is_compact ? 14 : 16);
+        rt_hvac_banner = rt_hvac_banner_create_ex(th, 0, th_is_compact ? 14 : 16, 1);   /* the whole tile */
         ui_obj_align(rt_hvac_banner, LV_ALIGN_TOP_MID, 0, 0);
     }
 

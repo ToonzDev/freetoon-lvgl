@@ -302,7 +302,7 @@ void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open) {
     /* ReToon's thermostat off: at the bottom, its lower edge on that of the
      * programme buttons (it is taller, so it covers them) */
     if (rt_hvac_ui_active()) {
-        g_hvac = rt_hvac_banner_create(tile, cw, 14);
+        g_hvac = rt_hvac_banner_create_ex(tile, cw, 14, 1);   /* the whole tile */
         int dy = with_pre ? pre_y + row_h - lv_obj_get_content_height(tile) : 0;
         lv_obj_align(g_hvac, LV_ALIGN_BOTTOM_MID, 0, dy > 0 ? 0 : dy);
     }

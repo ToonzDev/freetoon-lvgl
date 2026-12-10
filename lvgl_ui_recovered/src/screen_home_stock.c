@@ -1034,7 +1034,7 @@ lv_obj_t * screen_home_stock_create(void) {
     lv_obj_set_style_img_recolor_opa(rad, LV_OPA_COVER, 0);
     lv_obj_center(rad);
     if (rt_hvac_ui_active()) {     /* ReToon's thermostat off: over the header */
-        rt_hvac = rt_hvac_banner_create(panel, SX(SP_W) - SX(8), 15);
+        rt_hvac = rt_hvac_banner_create_ex(panel, 0, 16, 1);   /* the whole panel */
         lv_obj_align(rt_hvac, LV_ALIGN_TOP_MID, 0, SY(4));
     }
 

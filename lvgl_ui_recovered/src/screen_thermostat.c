@@ -28,7 +28,7 @@ static lv_obj_t * lbl_water;
 static lv_obj_t * lbl_setpoint;
 static lv_obj_t * lbl_conn;
 static lv_obj_t * rt_hvac;      /* "Verwarming staat uit in ReToon" (retoon_hvac_ui.h) */
-#define RT_HVAC_W  SX(340)
+#define RT_HVAC_W  SX(600)
 #define RT_HVAC_Y  SY(92)
 static lv_obj_t * lbl_burner;
 static lv_obj_t * lbl_ch_hdr;
@@ -737,7 +737,7 @@ lv_obj_t * screen_thermostat_create(void) {
     /* ReToon's thermostat off: above the room temperature, under the clock */
     rt_hvac = NULL;
     if (rt_hvac_ui_active()) {
-        rt_hvac = rt_hvac_banner_create(scr_root, RT_HVAC_W, 18);
+        rt_hvac = rt_hvac_banner_create(scr_root, RT_HVAC_W, 20);
         lv_obj_align(rt_hvac, LV_ALIGN_TOP_MID, 0, RT_HVAC_Y);
     }
 

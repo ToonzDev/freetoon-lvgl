@@ -118,29 +118,49 @@ void rt_hvac_confirm_open(int on, void (*done)(void)) {
 /* --------------------------------------------------------------- banner */
 static void on_banner(lv_event_t * e) { (void)e; rt_hvac_confirm_open(1, NULL); }
 
-lv_obj_t * rt_hvac_banner_create(lv_obj_t * parent, lv_coord_t w, int font_px) {
+/* A warning that must not be missed (user, 2026-12-10: "make the red box
+ * much bigger"): a red block with a large title, one line of explanation and
+ * a big button. font_px is the explanation's size; the title is larger. With
+ * fill = 1 it covers its whole parent (a tile), else it is w wide. */
+lv_obj_t * rt_hvac_banner_create_ex(lv_obj_t * parent, lv_coord_t w, int font_px, int fill) {
     lv_obj_t * b = lv_obj_create(parent);
     lv_obj_remove_style_all(b);
-    lv_obj_set_width(b, w);
-    lv_obj_set_height(b, LV_SIZE_CONTENT);
+    if (fill) {
+        lv_obj_set_size(b, lv_pct(100), lv_pct(100));
+    } else {
+        lv_obj_set_width(b, w);
+        lv_obj_set_height(b, LV_SIZE_CONTENT);
+    }
     lv_obj_set_style_bg_color(b, lv_color_hex(C_WARN_BG), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(b, 10, 0);
-    lv_obj_set_style_pad_hor(b, SUNI(10), 0);
-    lv_obj_set_style_pad_ver(b, SUNI(6), 0);
-    lv_obj_set_style_pad_row(b, SUNI(4), 0);
-    lv_obj_set_style_pad_column(b, SUNI(12), 0);
-    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_border_width(b, 2, 0);
+    lv_obj_set_style_pad_hor(b, SUNI(12), 0);
+    lv_obj_set_style_pad_ver(b, SUNI(10), 0);
+    lv_obj_set_style_pad_row(b, SUNI(8), 0);
+    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);               /* the tap stays here (not the tile) */
     lv_obj_set_ext_click_area(b, SUNI(6));
     lv_obj_add_event_cb(b, on_banner, LV_EVENT_CLICKED, NULL);
 
+    lv_obj_t * t = lv_label_create(b);
+    lv_obj_set_style_text_font(t, SF(font_px + 10), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(C_WARN_TXT), 0);
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(t, lv_pct(100));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(t, tr("Verwarming staat UIT", "Heating is OFF"));
+
     lv_obj_t * l = lv_label_create(b);
     lv_obj_set_style_text_font(l, SF(font_px), 0);
     lv_obj_set_style_text_color(l, lv_color_hex(C_WARN_TXT), 0);
-    lv_label_set_text(l, tr("Verwarming staat uit in ReToon", "Heating is off in ReToon"));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(l, tr("ReToon vraagt de ketel geen warmte", "ReToon asks the boiler for no heat"));
 
     lv_obj_t * pill = lv_obj_create(b);
     lv_obj_remove_style_all(pill);
@@ -148,11 +168,11 @@ lv_obj_t * rt_hvac_banner_create(lv_obj_t * parent, lv_coord_t w, int font_px) {
     lv_obj_set_style_bg_color(pill, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_hor(pill, SUNI(14), 0);
-    lv_obj_set_style_pad_ver(pill, SUNI(4), 0);
+    lv_obj_set_style_pad_hor(pill, SUNI(22), 0);
+    lv_obj_set_style_pad_ver(pill, SUNI(10), 0);
     lv_obj_clear_flag(pill, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t * pl = lv_label_create(pill);
-    lv_obj_set_style_text_font(pl, SF(font_px), 0);
+    lv_obj_set_style_text_font(pl, SF(font_px + 4), 0);
     lv_obj_set_style_text_color(pl, lv_color_hex(C_WARN_BG), 0);
     lv_label_set_text(pl, tr("Verwarming aanzetten", "Switch heating on"));
 
@@ -160,6 +180,10 @@ lv_obj_t * rt_hvac_banner_create(lv_obj_t * parent, lv_coord_t w, int font_px) {
      * of what the caller builds after it */
     lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
     return b;
+}
+
+lv_obj_t * rt_hvac_banner_create(lv_obj_t * parent, lv_coord_t w, int font_px) {
+    return rt_hvac_banner_create_ex(parent, w, font_px, 0);
 }
 
 void rt_hvac_banner_sync(lv_obj_t * b) {

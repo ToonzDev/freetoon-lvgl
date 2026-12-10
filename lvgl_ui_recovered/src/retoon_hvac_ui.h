@@ -21,6 +21,9 @@ int  rt_hvac_ui_warn(void);
  * first sync that shows it also brings it to the front). A tap opens the
  * confirm dialog. */
 lv_obj_t * rt_hvac_banner_create(lv_obj_t * parent, lv_coord_t w, int font_px);
+/* The same, but with fill = 1 it covers its whole parent (a tile); w is then
+ * ignored. The title is font_px + 10, the button font_px + 4. */
+lv_obj_t * rt_hvac_banner_create_ex(lv_obj_t * parent, lv_coord_t w, int font_px, int fill);
 void       rt_hvac_banner_sync(lv_obj_t * banner);   /* show / hide (NULL ok) */
 
 /* The confirm dialog (on the top layer) for on = 1 "aanzetten" / 0
