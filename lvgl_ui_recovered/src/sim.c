@@ -1072,11 +1072,39 @@ static void * soak_cal_thread(void * arg) {
     return NULL;
 }
 
+/* Usage-weighted day prices (the worker's run_weight job). Needs
+ * TOONUI_SIM_PRICES=1 for the prices; without it nothing is requested, so a
+ * plain soak makes no network calls. The UI thread polls ep_day_market() and
+ * calls ep_tick() while the worker merges, the same sharing as screen_stats.
+ * ep_day_market() answers 1 only for a weighted day, so it proves the path
+ * ran. Returns 1 when the weighted prices did not show up. */
+static int soak_weighted_prices(void) {
+    if (!getenv("TOONUI_SIM_PRICES")) return 0;
+    long today = (long)time(NULL) / 86400;
+    ep_request_days(EP_K_ELEC, "elec_quantity_nt", "elec_quantity_lt", today - 3, today);
+    ep_request_days(EP_K_GAS, "gas_quantity", NULL, today - 3, today);
+    double mk;
+    int elec = 0, gas = 0;
+    for (int i = 0; i < 3000 && !(elec == 1 && gas == 1); i++) {    /* about 4 s at most */
+        pump(1);
+        ep_tick();
+        elec = ep_day_market(EP_K_ELEC, today - 1, &mk);
+        gas  = ep_day_market(EP_K_GAS,  today - 1, &mk);
+    }
+    printf("[soak] weighted day prices: elec=%d gas=%d (1 = weighted)\n", elec, gas);
+    if (elec != 1 || gas != 1) {
+        printf("[soak] FAIL: the weighted day prices never arrived\n");
+        return 1;
+    }
+    return 0;
+}
+
 static int sim_soak(int rounds) {
     settings.auto_dim_enabled  = 0;
     settings.auto_home_enabled = 0;
     ui_init();
     pump(5);
+    int wfail = soak_weighted_prices();
     lv_disp_t * d = lv_disp_get_default();
     int base_scr = -1, base_tmr = -1, grew = 0;
 
@@ -1132,7 +1160,7 @@ static int sim_soak(int rounds) {
         ui_idle_tick();
         printf("[soak] calendar handover: %d events applied on the UI thread\n", calendar_state.count);
     }
-    return grew ? 1 : 0;
+    return (grew || wfail) ? 1 : 0;
 }
 
 int ui_check_run(lv_obj_t * root, const char * name);

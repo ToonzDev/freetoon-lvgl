@@ -37,7 +37,13 @@ static ep_hr_t *  H = NULL;  static int Hn = 0, Hcap = 0;
 static ep_day_t * D = NULL;  static int Dn = 0, Dcap = 0;
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  g_cv  = PTHREAD_COND_INITIALIZER;
-static volatile int g_dirty = 0;
+/* Set by the worker when new prices arrive, cleared by ep_tick on the UI
+ * thread. Lock-free on purpose: ep_tick runs every UI tick and must not wait
+ * for g_mtx, which save_all() holds while it writes the files. */
+static int g_dirty = 0;
+static inline void dirty_set(void)   { __atomic_store_n(&g_dirty, 1, __ATOMIC_RELAXED); }
+static inline void dirty_clear(void) { __atomic_store_n(&g_dirty, 0, __ATOMIC_RELAXED); }
+static inline int  dirty_get(void)   { return __atomic_load_n(&g_dirty, __ATOMIC_RELAXED); }
 static int g_unsaved = 0;          /* worker: something worth writing to flash */
 static int g_started = 0;
 
@@ -55,6 +61,23 @@ static void (*g_listener[4])(void);
 
 static long now_s(void) { return (long)time(NULL); }
 static long today_utc(void) { return now_s() / 86400; }
+
+/* The worker thread writes g_fail_ts and the UI thread reads it. Both go
+ * under g_mtx, like the other shared state in this file. Call these only
+ * when g_mtx is not held: they take it themselves. */
+static void fail_mark(void) {
+    long t = now_s();
+    pthread_mutex_lock(&g_mtx);
+    g_fail_ts = t;
+    pthread_mutex_unlock(&g_mtx);
+}
+
+static long fail_last(void) {
+    pthread_mutex_lock(&g_mtx);
+    long t = g_fail_ts;
+    pthread_mutex_unlock(&g_mtx);
+    return t;
+}
 
 static const char * data_dir(void) {
     const char * d = getenv("TOONUI_DATA_DIR");
@@ -140,7 +163,7 @@ static void h_merge(int com, const int32_t * hr, const float * p, int n) {
         memmove(H, H + (Hn - H_MAX), sizeof *H * H_MAX);
         Hn = H_MAX;
     }
-    if (changed) { g_dirty = 1; g_unsaved = 1; }
+    if (changed) { dirty_set(); g_unsaved = 1; }
     pthread_mutex_unlock(&g_mtx);
 }
 
@@ -167,7 +190,7 @@ static void d_merge(const ep_day_t * in, int n) {
         else D[w++] = D[i];
     }
     Dn = w;
-    g_dirty = 1;
+    dirty_set();
     for (int i = 0; i < n; i++) if (!in[i].vol) { g_unsaved = 1; break; }
     pthread_mutex_unlock(&g_mtx);
 }
@@ -272,8 +295,35 @@ static void load_all(void) {
 /* ------------------------------------------------------------------------ */
 /* EnergyZero prices for UTC days [d0, d1] (excl. VAT). Arrays get the hour
  * numbers and prices; returns the count, -1 on failure. */
+#ifdef SIM
+/* Synthetic prices for the simulator, no network. Opt in with
+ * TOONUI_SIM_PRICES=1. The TSan soak needs the success path: h_merge and
+ * day_averages run on the worker thread and race with the UI thread there.
+ * With the real API the soak only reaches that path when the network works. */
+static int sim_prices(int com, long d0, long d1, int32_t ** ohr, float ** op) {
+    int n = (int)(d1 - d0 + 1) * 24;
+    int32_t * hr = malloc(sizeof *hr * (size_t)n);
+    float * p = malloc(sizeof *p * (size_t)n);
+    if (!hr || !p) { free(hr); free(p); return -1; }
+    for (int i = 0; i < n; i++) {
+        int h = i % 24;
+        hr[i] = (int32_t)(d0 * 24 + i);
+        /* EUR per kWh (m3 for gas), before VAT: cheap at night, dear in the evening */
+        p[i] = com == EP_GAS ? 0.35f + 0.01f * (float)(h % 6)
+             : (h >= 17 && h <= 20) ? 0.22f : (h < 6) ? 0.06f : 0.11f;
+    }
+    fprintf(stderr, "[prices] sim: synthetic %s prices for days %ld..%ld\n",
+            com == EP_GAS ? "gas" : "elec", d0, d1);
+    *ohr = hr; *op = p;
+    return n;
+}
+#endif
+
 static int fetch_prices(int com, long d0, long d1, int32_t ** ohr, float ** op) {
     *ohr = NULL; *op = NULL;
+#ifdef SIM
+    if (getenv("TOONUI_SIM_PRICES")) return sim_prices(com, d0, d1, ohr, op);
+#endif
     int y0, m0, dd0, y1, m1, dd1;
     civil_from_days(d0, &y0, &m0, &dd0);
     civil_from_days(d1, &y1, &m1, &dd1);
@@ -454,7 +504,7 @@ static void run_prices(const ep_job_t * j) {
         long c1 = c0 + CHUNK_DAYS - 1;
         if (c1 > j->d1) c1 = j->d1;
         for (int com = 0; com < 2; com++)
-            if (prices_for(com, c0, c1, px, j->kind == 1) < 0) g_fail_ts = now_s();
+            if (prices_for(com, c0, c1, px, j->kind == 1) < 0) fail_mark();
     }
     free(px);
 }
@@ -477,9 +527,9 @@ static void run_weight(const ep_job_t * j) {
         pthread_mutex_unlock(&g_mtx);
         if (!todo) continue;
 
-        if (prices_for(com, c0, c1, px, 0) < 0) { g_fail_ts = now_s(); break; }
+        if (prices_for(com, c0, c1, px, 0) < 0) { fail_mark(); break; }
         int got = usage_for(j->l1, j->l2, c0, c1, u);
-        if (got < 0) { g_fail_ts = now_s(); break; }
+        if (got < 0) { fail_mark(); break; }
 
         ep_day_t out[CHUNK_DAYS + 1];
         int k = 0;
@@ -575,7 +625,7 @@ void ep_start(void) {
     g_started = 1;
     load_all();
     g_unsaved = 0;
-    g_dirty = 0;
+    dirty_clear();
     pthread_t th;
     pthread_attr_t at;
     pthread_attr_init(&at);
@@ -603,7 +653,7 @@ int ep_market_at(int com, long t, double * market) {
     /* past and today: fetch on demand (once per 15 min per day); tomorrow
      * comes with the periodic refresh once it is published */
     long d = t / 86400;
-    if (!ok && now_s() - g_fail_ts > 300 && d <= today_utc()) {
+    if (!ok && now_s() - fail_last() > 300 && d <= today_utc()) {
         static long tried_day[16], tried_ts[16];
         static int tried_i = 0;
         int recent = 0;
@@ -638,7 +688,7 @@ void ep_request_days(int kind, const char * l1, const char * l2, long day0, long
     if (day1 > today) day1 = today;
     if (day0 < today - MAX_DAYS) day0 = today - MAX_DAYS;
     if (day0 > day1) return;
-    if (now_s() - g_fail_ts < 300) return;          /* back off after a failure */
+    if (now_s() - fail_last() < 300) return;          /* back off after a failure */
     int weighted = (kind == EP_K_ELEC || kind == EP_K_GAS || kind == EP_K_SOLAR) && l1 && l1[0];
     int avgk = (kind == EP_K_GAS || kind == EP_K_AVG_G) ? EP_K_AVG_G : EP_K_AVG_E;
     /* the first and last day that still need work */
@@ -728,7 +778,9 @@ void ep_remove_listener(void (*cb)(void)) {
 }
 
 void ep_tick(void) {
-    if (!g_dirty) return;
-    g_dirty = 0;
+    if (!dirty_get()) return;
+    /* Clear first, then notify: the listeners read the data after this, so a
+     * merge that sets the flag again meanwhile is still seen by them. */
+    dirty_clear();
     for (int i = 0; i < 4; i++) if (g_listener[i]) g_listener[i]();
 }

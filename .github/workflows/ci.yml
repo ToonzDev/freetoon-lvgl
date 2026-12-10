@@ -6,6 +6,9 @@
 #   - ASan soak: open/close every owned screen, no leaks / use-after-free.
 #   - idle redraw budget: home/dim must not redraw the whole screen per tick
 #     (Toon 1 CPU).
+#   - unit tests: make test runs every host-side test under ASan and UBSan.
+#   - TSan soak: the simulator under ThreadSanitizer, so a data race between
+#     the app's threads fails the pipeline.
 #   - layout check: text must not overlap, be cut off or fill its button on Toon 1
 #     and Toon 2 geometry, Dutch and English, dark and light. Known findings are
 #     in scripts/ui_check_allow.txt (the list may only shrink).
@@ -64,10 +67,13 @@ jobs:
           make TARGET=sim -j"$(nproc)"
           SAN="-fsanitize=address -fno-omit-frame-pointer -g"
           BUILDDIR=../build-sim-asan OUT=toonui-sim-asan
-      - name: Soak test (30 rounds, ASan)
+      - name: Soak test (30 rounds, ASan, synthetic prices)
+        # TOONUI_SIM_PRICES: the price worker gets generated prices instead of
+        # the real API, so its merge code runs under ASan on every job, with or
+        # without network. The soak fails when the weighted day prices never arrive.
         run: |
           cd "$(mktemp -d)"
-          "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" soak 30
+          TOONUI_SIM_PRICES=1 "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" soak 30
       - name: Build sim (Toon 2 and Toon 1 geometry)
         working-directory: lvgl_ui_recovered/src
         run: |
@@ -174,3 +180,70 @@ jobs:
           name: freetoon-${{ matrix.target }}-${{ github.sha }}
           path: ${{ matrix.files }}
           retention-days: 14
+
+  unit:
+    name: Unit tests (ASan, UBSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15           # a hung test must not hold the runner for 6 hours
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Install host packages
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update -qq -o Acquire::Retries=3 &&
+            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 libasan8 libubsan1 && exit 0
+            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
+          done
+          exit 1
+      - name: make test
+        working-directory: lvgl_ui_recovered/src
+        run: make test
+
+  tsan:
+    # ThreadSanitizer reports data races between the app's threads (HTTP,
+    # MQTT, radar, calendar, energy prices). Same soak as the ASan job, but
+    # 10 rounds instead of 30 because TSan is several times slower.
+    name: Simulator (TSan soak)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20           # a deadlock must not hold the runner for 6 hours
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Install host packages
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update -qq -o Acquire::Retries=3 &&
+            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 libtsan2 libx11-dev && exit 0
+            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
+          done
+          exit 1
+      # On Linux kernels 6.x the default address randomisation is too wide for
+      # TSan: it stops with "FATAL: ThreadSanitizer: unexpected memory mapping".
+      # Lowering it is the known workaround.
+      - name: Lower address randomisation for TSan
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Build sim (TSan)
+        working-directory: lvgl_ui_recovered/src
+        run: >
+          make TARGET=sim -j"$(nproc)"
+          SAN="-fsanitize=thread -fno-omit-frame-pointer -g"
+          BUILDDIR=../build-sim-tsan OUT=toonui-sim-tsan
+      - name: Soak test (10 rounds, TSan, synthetic prices)
+        # TOONUI_SIM_PRICES: the price worker gets generated prices instead of
+        # calling the real API, so the thread-sharing code in h_merge/d_merge
+        # runs on every job, with or without network. The job fails when the
+        # mock was never used, so a silent skip cannot pass as a clean run.
+        run: |
+          cd "$(mktemp -d)"
+          rc=0
+          TOONUI_SIM_PRICES=1 TSAN_OPTIONS="halt_on_error=1" \
+            "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-tsan/toonui-sim-tsan" soak 10 > soak.log 2>&1 || rc=$?
+          cat soak.log
+          if ! grep -q '^\[prices\] sim: synthetic' soak.log; then
+            echo "::error title=TSan soak::the synthetic prices were never used"
+            exit 1
+          fi
+          exit $rc

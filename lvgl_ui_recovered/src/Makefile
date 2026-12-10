@@ -410,3 +410,24 @@ test-sound:
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
 	    -o ../build-test/sound_test ../tests/sound_test.c -lpthread
 	../build-test/sound_test
+
+# Host-side unit test for minijson.c, the JSON reader behind every device and web reply.
+.PHONY: test-minijson
+test-minijson:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/minijson_test ../tests/minijson_test.c minijson.c -lm
+	../build-test/minijson_test
+
+# Host-side unit test for the update checker's version, tag and release-JSON helpers.
+# It includes update_check.c and stubs the network, settings and UI calls.
+.PHONY: test-update
+test-update:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/update_check_test ../tests/update_check_test.c -lm -pthread
+	../build-test/update_check_test
+
+# Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
+.PHONY: test
+test: test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-msgs test-sound test-minijson test-update
