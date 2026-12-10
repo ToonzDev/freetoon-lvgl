@@ -73,6 +73,8 @@ const char * ble_kind_name(int kind);   /* "BTHome", "ATC", ... ; "" for NONE */
 #define BV_OCCUPANCY (1u << 13)
 #define BV_COUNTER  (1u << 14)   /* ATC/PVVX frame counter (in pid) */
 
+#define BLE_MAX_BUTTONS 4   /* buttons per device we act on (Shelly BLU RC Button 4) */
+
 /* BTHome button events (object 0x3A) */
 enum { BLE_BTN_NONE = 0, BLE_BTN_PRESS = 1, BLE_BTN_DOUBLE = 2, BLE_BTN_TRIPLE = 3,
        BLE_BTN_LONG = 4, BLE_BTN_LONG_DOUBLE = 5, BLE_BTN_LONG_TRIPLE = 6,
@@ -91,6 +93,8 @@ typedef struct {
     int      motion, window, door, opening, occupancy;   /* 0/1 */
     int      button;        /* BLE_BTN_*, the first button with an event */
     int      button_idx;    /* 0-based index of that button */
+    int      nbtn;          /* button objects in the packet (one per button, also "none") */
+    uint8_t  btn[BLE_MAX_BUTTONS];   /* the event of each of the first BLE_MAX_BUTTONS buttons */
     int      pid;           /* BTHome packet id / ATC counter, 0..255 */
     int      trigger;       /* BTHome "trigger based" flag (buttons, sensors on change) */
     char     name[24];      /* local name in the advertisement, "" = none */

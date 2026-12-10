@@ -353,6 +353,11 @@ int main(int argc, char** argv) {
     extern void sched_init(void);
     sched_init();
 
+    /* Bluetooth sensors (ReToon, Toon 2; off unless switched on): listen-only
+     * passive scan on hci0 (blesens.h). Needs the LVGL timer, so after ui_init. */
+    extern void blesens_start(void);
+    blesens_start();
+
     /* ReToon: its start-up picture has been up while the screens were built;
      * end it now and draw the whole screen over it (platform.h). */
     platform_end_retoon_splash();

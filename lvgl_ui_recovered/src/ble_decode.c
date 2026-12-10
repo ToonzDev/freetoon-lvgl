@@ -214,7 +214,9 @@ static int decode_bthome(const uint8_t * d, size_t n, ble_reading_t * r) {
             if (!(r->have & BV_BUTTON) && v[0] != BLE_BTN_NONE) {
                 r->button = v[0]; r->button_idx = btn_idx; r->have |= BV_BUTTON;
             }
+            if (btn_idx < BLE_MAX_BUTTONS) r->btn[btn_idx] = v[0];
             btn_idx++;
+            r->nbtn = btn_idx;
             break;
         default: break;
         }

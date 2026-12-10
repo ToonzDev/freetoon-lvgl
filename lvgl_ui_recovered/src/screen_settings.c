@@ -60,6 +60,7 @@
 #include "retoon_bridge.h"   /* retoon_hvac */
 #include "retoon_hvac_ui.h"
 #include "sound.h"           /* Geluid (ReToon) */
+#include "blesens.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -4054,6 +4055,12 @@ static void open_rotate_modal(lv_event_t * e) {
     marketplace_button(p);   /* bottom-right → opens the Marketplace screen */
 }
 
+/* Bluetooth-sensoren (ReToon, Toon 2): built per open. */
+static void open_ble(lv_event_t * e) {
+    (void)e;
+    ui_push_owned(screen_ble_create());
+}
+
 /* WiFi tile-tap: push the WiFi scan/connect/status screen. */
 static void open_wifi(lv_event_t * e) {
     (void)e;
@@ -6045,6 +6052,17 @@ static void build_slot_options(int slot, char * out, size_t cap) {
         const integration_meta_t * m = tile_slots_integration_at(i);
         n += snprintf(out + n, cap - n, "\n%s", tile_slots_integration_title(m));
     }
+    /* picked Bluetooth sensors, after the integrations (slot_dropdown_*) */
+    if (slot >= 4 && slot != TILE_SLOT_DIM)
+        for (int k = 0; k < BLESENS_PICK_MAX && n + BLESENS_NAME_MAX + 8 < cap; k++)
+            if (blesens_tile_enabled(k)) n += snprintf(out + n, cap - n, "\nBLE: %s", blesens_tile_label(k));
+}
+
+/* the k-th listed Bluetooth sensor of the dropdown -> its pick index (-1 = none) */
+static int slot_ble_nth(int nth) {
+    for (int k = 0; k < BLESENS_PICK_MAX; k++)
+        if (blesens_tile_enabled(k) && nth-- == 0) return k;
+    return -1;
 }
 
 /* Resolve dropdown index → binding id for the given slot. */
@@ -6069,6 +6087,10 @@ static const char * slot_dropdown_to_id(int slot, int idx) {
         if (idx == 6) return "local:waste";
         if (idx == 7) return "local:wifiqr";
         const integration_meta_t * m = tile_slots_integration_at(idx - 8);
+        if (!m) {                                    /* past the integrations: a BLE sensor */
+            int k = slot_ble_nth(idx - 8 - tile_slots_integration_count());
+            return k >= 0 ? blesens_tile_id(k) : "";
+        }
         return m ? m->id : "";
     }
 }
@@ -6103,6 +6125,11 @@ static int slot_dropdown_from_id(int slot, const char * id) {
             const integration_meta_t * m = tile_slots_integration_at(i);
             if (strcmp(m->id, id) == 0 || (strcmp(id, "local:sonos") == 0 && strcmp(m->id, "sonos") == 0)) return i + 8;
         }
+        for (int k = 0, nth = 0; k < BLESENS_PICK_MAX; k++)
+            if (blesens_tile_enabled(k)) {
+                if (!strcmp(id, blesens_tile_id(k))) return 8 + total + nth;
+                nth++;
+            }
     }
     return 0;
 }
@@ -8071,6 +8098,10 @@ lv_obj_t * screen_settings_create(void) {
               tr("effecten & feest", "effects & party"), open_anim_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LOOP, tr("Auto-wisselen", "Auto-rotate"),
               tr("tegel wisselen", "cycle tile"), open_rotate_modal); n++;
+    if (blesens_available()) {   /* ReToon on a Toon 2: the combo chip's Bluetooth */
+        make_tile(GX(n), GY(n), NULL, LV_SYMBOL_BLUETOOTH, tr("Bluetooth-sensoren", "Bluetooth sensors"),
+                  tr("temperatuur & knoppen", "temperature & buttons"), open_ble); n++;
+    }
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_COPY, tr("Clientmodus", "Client mode"),
               tr("een master-Toon spiegelen", "mirror a master Toon"), open_client_modal); n++;
     if (tile_slots_integration_by_id("crypto") != NULL) {

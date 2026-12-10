@@ -538,6 +538,11 @@ typedef struct {
     int   sound_quiet_from;
     int   sound_quiet_to;
     int   sound_quiet_urgent;
+    /* Bluetooth LE sensors (blesens.h; ReToon on a Toon 2): listen on/off
+     * (off by default), and the picked sensors:
+     * "<AABBCCDDEEFF>,<name>,<press>,<double>,<long>;..." */
+    int   ble_enabled;
+    char  ble_sensors[512];
 } settings_t;
 
 #define FORECAST_AUTO   0

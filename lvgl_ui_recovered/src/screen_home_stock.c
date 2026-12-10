@@ -34,6 +34,7 @@
 #include "hue.h"
 #include "tile_slots.h"
 #include "templogger.h"
+#include "blesens.h"
 #include "wastecollection.h"
 #include "retoon_hvac_ui.h"
 #include <stdio.h>
@@ -300,6 +301,8 @@ static void render_slot(slot_t * s) {
             title_txt = tr("Afval", "Waste");
         } else if (!strcmp(k, "local:water")) {
             title_txt = tr("Water (P1)", "Water (P1)");
+        } else if (!strncmp(k, "local:ble", 9)) {
+            title_txt = blesens_tile_label(atoi(k + 9) - 1);
         } else if (meta && (meta->tile_title[0] || meta->name[0] || meta->id[0])) {
             title_txt = tile_slots_integration_title(meta);
         } else {
@@ -587,6 +590,16 @@ static void refresh_slot(slot_t * s) {
                 lv_label_set_text(s->sub, "");
             }
             break;
+        }
+        {   /* a picked Bluetooth sensor */
+            char bm[48], bs[64];
+            if (blesens_tile_text(k, NULL, 0, bm, sizeof bm, bs, sizeof bs)) {
+                comma(bm);
+                lv_label_set_text(s->val, bm);
+                lv_obj_set_style_text_font(s->val, OSR(28), 0);
+                lv_label_set_text(s->sub, bs);
+                break;
+            }
         }
         if (!strcmp(k, "local:waste")) {
             waste_pickup_t p1 = {0}, p2 = {0};

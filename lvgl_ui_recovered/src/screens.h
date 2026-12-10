@@ -122,6 +122,7 @@ int        devices_hub_available(void);   /* any device backend configured (home
 lv_obj_t * screen_marketplace_create(void);
 lv_obj_t * screen_zwave_create(void);
 lv_obj_t * screen_wifi_create(void);
+lv_obj_t * screen_ble_create(void);    /* Bluetooth-sensoren (blesens.h); ui_push_owned */
 lv_obj_t * screen_adapters_create(void);
 lv_obj_t * screen_meteradapters_create(void);   /* add / configure / remove meter adapters */
 lv_obj_t * screen_domoticz_create(void);

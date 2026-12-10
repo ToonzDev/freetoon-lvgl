@@ -52,6 +52,7 @@
 #include "tile_lights.h"
 #include "hue.h"
 #include "templogger.h"
+#include "blesens.h"
 #include "screen_chart_24h.h"
 #include "plugin_loader.h"
 #include "theme.h"
@@ -689,6 +690,10 @@ int open_integration_by_id(const char * b) {
     }
     if (!strcmp(b, "local:family")) {
         life360_map_open();
+        return 1;
+    }
+    if (!strncmp(b, "local:ble", 9)) {               /* a Bluetooth sensor: the sensor list */
+        ui_push_owned(screen_ble_create());
         return 1;
     }
     if (!strcmp(b, "local:waste")) {
@@ -2052,6 +2057,22 @@ static void render_meta_into(const integration_meta_t * m,
 static void render_local_into(const char * id, lv_obj_t * title,
                               lv_obj_t * main, lv_obj_t * sub) {
     if (sub) ui_label_set_text(sub, "");
+    {   /* a picked Bluetooth sensor (blesens.h) */
+        char bt[48], bm[48], bs[64];
+        if (blesens_tile_text(id, bt, sizeof bt, bm, sizeof bm, bs, sizeof bs)) {
+            if (main) {
+                lv_obj_t * pt = lv_obj_get_parent(main);
+                lv_coord_t th = pt ? lv_obj_get_height(pt) : 0;
+                ui_obj_set_style_text_font(main, (th >= 230) ? SF(48) : (th >= 130 ? SF(28) : SF(22)), 0);
+                ui_obj_set_style_text_color(main, lv_color_hex(COL_TEXT_HI), 0);
+                ui_obj_align(main, LV_ALIGN_CENTER, 0, th >= 130 ? -8 : 0);
+                ui_label_set_text(main, bm);
+            }
+            if (title) ui_label_set_text(title, bt);
+            if (sub)   ui_label_set_text(sub, bs);
+            return;
+        }
+    }
     if (main) {
         lv_obj_t * pt = lv_obj_get_parent(main);
         lv_coord_t th = pt ? lv_obj_get_height(pt) : 0;

@@ -356,6 +356,11 @@ void settings_load(void) {
         else if (strcmp(k, "sound_quiet_from")   == 0) settings.sound_quiet_from   = (iv >= 0 && iv <= 23) ? iv : 23;
         else if (strcmp(k, "sound_quiet_to")     == 0) settings.sound_quiet_to     = (iv >= 0 && iv <= 23) ? iv : 7;
         else if (strcmp(k, "sound_quiet_urgent") == 0) settings.sound_quiet_urgent = iv ? 1 : 0;
+        else if (strcmp(k, "ble_enabled")        == 0) settings.ble_enabled        = iv ? 1 : 0;
+        else if (strcmp(k, "ble_sensors")        == 0) {
+            snprintf(settings.ble_sensors, sizeof settings.ble_sensors, "%s", v);
+            settings_sanitize_str(settings.ble_sensors);
+        }
         else if (strcmp(k, "weather_location")  == 0)
             snprintf(settings.weather_location,
                      sizeof settings.weather_location, "%s", v);
@@ -1216,6 +1221,8 @@ static void settings_write_file(void) {
     fprintf(f, "sound_quiet_from=%d\n",    settings.sound_quiet_from);
     fprintf(f, "sound_quiet_to=%d\n",      settings.sound_quiet_to);
     fprintf(f, "sound_quiet_urgent=%d\n",  settings.sound_quiet_urgent);
+    fprintf(f, "ble_enabled=%d\n",         settings.ble_enabled);
+    fprintf(f, "ble_sensors=%s\n",         settings.ble_sensors);
     fprintf(f, "ot_bridge_mode=%s\n",      settings.ot_bridge_mode);
     fprintf(f, "otgw_host=%s\n",           settings.otgw_host);
     fprintf(f, "otgw_user=%s\n",           settings.otgw_user);

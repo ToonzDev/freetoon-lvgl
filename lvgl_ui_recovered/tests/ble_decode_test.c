@@ -18,6 +18,7 @@
  *    not in the repository: it holds the neighbours' device addresses).
  */
 #include "../src/ble_decode.h"
+#include "../src/ble_events.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -110,7 +111,7 @@ static void test_bthome(void) {
     CHECK(NEAR(r.temp_c, -12.3));
 
     /* Shelly BLU Door/Window: illuminance 800.00 lx, window open, rotation */
-    CHECK(dec("38:39:8F:00:00:05", "1016D2FC4400220164058038012D013F0000", &r, NULL) == BLE_K_BTHOME);
+    CHECK(dec("38:39:8F:00:00:05", "1116D2FC4400220164058038012D013F0000", &r, NULL) == BLE_K_BTHOME);
     CHECK((r.have & BV_WINDOW) && r.window == 1);
     CHECK((r.have & BV_ILLUM) && NEAR(r.illum_lux, 800.00));
 
@@ -247,6 +248,97 @@ static void test_hci_parser(void) {
     CHECK(ble_decode(&o.a, &r) == BLE_K_BTHOME && NEAR(r.temp_c, 25.00));
 }
 
+/* ---- events: decoding of the button objects, dedupe, window/motion edges */
+static int evs(ble_evstate_t * s, const char * hex, time_t now, ble_event_t * e) {
+    ble_reading_t r;
+    dec("38:39:8F:00:01:00", hex, &r, NULL);
+    return ble_events(s, &r, now, e, 8);
+}
+
+static void test_events(void) {
+    ble_evstate_t s;
+    ble_event_t e[8];
+    ble_reading_t r;
+    /* Shelly BLU RC Button 4 style: four button objects, button 3 double */
+    CHECK(dec("38:39:8F:00:01:01", "1016D2FC4400 0A 0164 3A00 3A00 3A02 3A00", &r, NULL) == BLE_K_BTHOME);
+    CHECK(r.nbtn == 4 && r.btn[0] == 0 && r.btn[2] == BLE_BTN_DOUBLE && r.button_idx == 2);
+
+    /* packet id dedupe: the same press repeated in 5 advertisements = 1 event */
+    memset(&s, 0, sizeof s);
+    int total = 0;
+    for (int i = 0; i < 5; i++) total += evs(&s, "0A16D2FC44003001643A01", 1000 + i, e);
+    CHECK(total == 1);
+    /* the next press (new packet id) counts, even with the same event */
+    CHECK(evs(&s, "0A16D2FC44003101643A01", 1003, e) == 1 && e[0].type == BLE_EV_BUTTON &&
+          e[0].button == 0 && e[0].event == BLE_BTN_PRESS);
+    /* a long press, repeated */
+    CHECK(evs(&s, "0A16D2FC44003201643A04", 1010, e) == 1 && e[0].event == BLE_BTN_LONG);
+    CHECK(evs(&s, "0A16D2FC44003201643A04", 1010, e) == 0);
+    /* pid wraps 255 -> 0: still new */
+    CHECK(evs(&s, "0A16D2FC4400FF01643A01", 1020, e) == 1);
+    CHECK(evs(&s, "0A16D2FC4400 0001643A01", 1021, e) == 1);
+    /* two buttons in one packet: two events */
+    CHECK(evs(&s, "0C16D2FC44000101643A013A02", 1030, e) == 2 &&
+          e[0].button == 0 && e[0].event == 1 && e[1].button == 1 && e[1].event == 2);
+
+    /* without a packet id: repeats within 2 s are one event, later ones count */
+    memset(&s, 0, sizeof s);
+    CHECK(evs(&s, "0816D2FC4401643A01", 2000, e) == 1);
+    CHECK(evs(&s, "0816D2FC4401643A01", 2001, e) == 0);
+    CHECK(evs(&s, "0816D2FC4401643A01", 2002, e) == 0);
+    CHECK(evs(&s, "0816D2FC4401643A02", 2002, e) == 1 && e[0].event == BLE_BTN_DOUBLE);   /* another event */
+    CHECK(evs(&s, "0816D2FC4401643A02", 2006, e) == 1);                                  /* after 2 s */
+    /* a "none" in between resets the button: the same press again counts */
+    CHECK(evs(&s, "0816D2FC4401643A00", 2007, e) == 0);
+    CHECK(evs(&s, "0816D2FC4401643A02", 2007, e) == 1);
+
+    /* window: open first seen -> OPEN; repeats nothing; closed -> CLOSE */
+    memset(&s, 0, sizeof s);
+    CHECK(evs(&s, "0A16D2FC4400400164 2D01", 3000, e) == 1 && e[0].type == BLE_EV_OPEN);
+    CHECK(evs(&s, "0A16D2FC4400400164 2D01", 3001, e) == 0);   /* repeat (same pid) */
+    CHECK(evs(&s, "0A16D2FC4400410164 2D01", 3060, e) == 0);   /* still open, new pid */
+    CHECK(evs(&s, "0A16D2FC4400420164 2D00", 3120, e) == 1 && e[0].type == BLE_EV_CLOSE);
+    /* closed first seen: no event */
+    memset(&s, 0, sizeof s);
+    CHECK(evs(&s, "0A16D2FC4400400164 2D00", 3000, e) == 0);
+    CHECK(evs(&s, "0A16D2FC4400410164 2D01", 3005, e) == 1 && e[0].type == BLE_EV_OPEN);
+    /* a door sensor (0x1A) the same way */
+    memset(&s, 0, sizeof s);
+    CHECK(evs(&s, "0816D2FC400164 1A01", 3000, e) == 1 && e[0].type == BLE_EV_OPEN);
+
+    /* motion with packet ids: each new "motion" packet is an event */
+    memset(&s, 0, sizeof s);
+    CHECK(evs(&s, "0A16D2FC4400500164 2101", 4000, e) == 1 && e[0].type == BLE_EV_MOTION);
+    CHECK(evs(&s, "0A16D2FC4400500164 2101", 4000, e) == 0);
+    CHECK(evs(&s, "0A16D2FC4400510164 2100", 4030, e) == 0);   /* clear */
+    CHECK(evs(&s, "0A16D2FC4400520164 2101", 4040, e) == 1);
+    /* motion without packet id: on the change, then every 30 s while on */
+    memset(&s, 0, sizeof s);
+    CHECK(evs(&s, "0816D2FC400164 2101", 5000, e) == 1);
+    CHECK(evs(&s, "0816D2FC400164 2101", 5010, e) == 0);
+    CHECK(evs(&s, "0816D2FC400164 2101", 5030, e) == 1);
+
+    /* window pause timing: 5 minutes */
+    ble_winstate_t w;
+    memset(&w, 0, sizeof w);
+    CHECK(ble_window_step(&w, BLE_EV_OPEN, 6000, 5) == BLE_WIN_NOTHING);
+    CHECK(ble_window_step(&w, 0, 6000 + 299, 5) == BLE_WIN_NOTHING);
+    CHECK(ble_window_step(&w, 0, 6000 + 300, 5) == BLE_WIN_PAUSE);
+    CHECK(ble_window_step(&w, 0, 6000 + 400, 5) == BLE_WIN_NOTHING);    /* once */
+    CHECK(ble_window_step(&w, BLE_EV_OPEN, 6000 + 500, 5) == BLE_WIN_NOTHING);
+    CHECK(ble_window_step(&w, BLE_EV_CLOSE, 6000 + 900, 5) == BLE_WIN_RESUME);
+    CHECK(ble_window_step(&w, 0, 6000 + 1000, 5) == BLE_WIN_NOTHING);
+    /* closed again before the time: nothing at all */
+    CHECK(ble_window_step(&w, BLE_EV_OPEN, 7000, 5) == BLE_WIN_NOTHING);
+    CHECK(ble_window_step(&w, BLE_EV_CLOSE, 7200, 5) == BLE_WIN_NOTHING);
+    CHECK(ble_window_step(&w, 0, 7400, 5) == BLE_WIN_NOTHING);
+    /* the option off (0 minutes): never pauses; switched off while paused: resume */
+    CHECK(ble_window_step(&w, BLE_EV_OPEN, 8000, 0) == BLE_WIN_NOTHING);
+    CHECK(ble_window_step(&w, 0, 9000, 0) == BLE_WIN_NOTHING);
+    CHECK(ble_window_step(&w, 0, 9000, 5) == BLE_WIN_PAUSE);
+    CHECK(ble_window_step(&w, 0, 9001, 0) == BLE_WIN_RESUME);
+}
+
 /* random bytes and random mutations of valid frames: the decoders must stay
  * inside their buffers (ASan) and not hang */
 static void test_fuzz(void) {
@@ -276,7 +368,12 @@ static void test_fuzz(void) {
             n = mk_event(pkt, "A4:C1:38:12:34:56", 0, 0, d, dl, -50);
         }
         memset(&o, 0, sizeof o);
-        if (ble_hci_parse(pkt, n, keep_one, &o) > 0) ble_decode(&o.a, &r);
+        if (ble_hci_parse(pkt, n, keep_one, &o) > 0) {
+            ble_decode(&o.a, &r);
+            static ble_evstate_t es;
+            ble_event_t ev[8];
+            ble_events(&es, &r, it, ev, 8);
+        }
         /* the decoder straight on random advertisement data too */
         ble_adv_t a; memset(&a, 0, sizeof a);
         a.len = (uint8_t)(rand() % 32); a.data = pkt;
@@ -342,6 +439,7 @@ int main(int argc, char ** argv) {
     test_govee_switchbot();
     test_real_unknown();
     test_hci_parser();
+    test_events();
     test_fuzz();
     if (argc > 1) run_capture(argv[1]);
     printf("ble_decode_test: %s (%d failures)\n", fails ? "FAILED" : "ALL OK", fails);

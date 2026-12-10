@@ -1009,6 +1009,7 @@ static const sim_screen_t SCREENS[] = {
     { "schedule_sw",   screen_switch_schedule_create,     SCR_OWNED, NULL },
     { "marketplace",   screen_marketplace_create,         0,         NULL },
     { "zwave",         screen_zwave_create,               0,         NULL },
+    { "ble",           screen_ble_create,                 SCR_OWNED, NULL },
     { "wifi",          screen_wifi_create,                0,         NULL },
     { "adapters",      screen_adapters_create,            0,         NULL },
     { "meteradapters", screen_meteradapters_create,       0,         NULL },
@@ -1499,6 +1500,9 @@ int main(int argc, char ** argv) {
         if (getenv("RETOON_MQTT")) retoon_bridge_start();
     }
     msgstore_start();   /* SIM_RETOON=1: the Inbox from $TOONUI_DATA_DIR/freetoon_msgs.json */
+    /* Bluetooth sensors (SIM_RETOON=1, sim only, not sim1): SIM_BLE=<hcidump
+     * --raw capture> and/or SIM_BLE_SYNTH=1 feed advertisements (blesens.c) */
+    { extern void blesens_start(void); blesens_start(); }
     { extern void sched_init(void); sched_init(); }
     if (getenv("SIM_BOILER_REMOTE") && strcmp(argc > 1 ? argv[1] : "", "webserve")) {
         extern int boiler_remote_start(void); boiler_remote_start();
@@ -2410,6 +2414,12 @@ int main(int argc, char ** argv) {
             continue;
         }
         if (!strncmp(argv[a], "shot:", 5)) { pump(30); dump_ppm(argv[a] + 5); continue; }
+        if (!strncmp(argv[a], "ble:", 4)) {      /* "ble:rename" / "ble:buttons" on the ble screen */
+            extern void screen_ble_sim(const char * what);
+            screen_ble_sim(argv[a] + 4);
+            pump(20);
+            continue;
+        }
         /* "smodal:<name>": open a settings modal (venthomey, integrations) */
         if (!strncmp(argv[a], "smodal:", 7)) {
             extern void screen_settings_sim_modal(const char * which);
