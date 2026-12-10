@@ -1,0 +1,153 @@
+/* ui_page.c: the page frame. See ui_page.h. */
+#include "ui_page.h"
+#include "screens.h"
+#include "display.h"
+#include "settings.h"
+#include "theme.h"
+#include <string.h>
+
+/* Design pixels (1024x600), scaled by SX/SY; the values of STYLEGUIDE section 2. */
+#define PAGE_HEADER_DESIGN_H  70
+#define PAGE_EDGE_GAP         12   /* close button to the screen edge and to the top */
+#define PAGE_BTN_GAP          8    /* between header buttons */
+#define PAGE_TITLE_X          24
+#define PAGE_MAX_BUTTONS      3
+
+/* Per page, kept on the root so a page needs no static state (several can exist). */
+typedef struct {
+    int       n_buttons;
+    lv_coord_t left_x;        /* left edge of the leftmost header button: the title must stop before it */
+} page_state_t;
+
+static void close_async(void * u) {
+    (void)u;
+    ui_pop();
+}
+
+static void on_close(lv_event_t * e) {
+    (void)e;
+    lv_async_call(close_async, NULL);
+}
+
+static void free_state(lv_event_t * e) {
+    lv_mem_free(lv_event_get_user_data(e));
+}
+
+static lv_coord_t btn_h(void) { return (DISP_VER < 600) ? 46 : 50; }
+
+/* The title may use the room between its x and the leftmost header button. */
+static void fit_title(ui_page_t * p, const page_state_t * st) {
+    lv_coord_t w = st->left_x - PAGE_TITLE_X - SX(PAGE_BTN_GAP);
+    if (w < SX(80)) w = SX(80);
+    lv_obj_set_width(p->title, w);
+    if (p->subtitle) lv_obj_set_width(p->subtitle, w);
+}
+
+ui_page_t ui_page_create(const char * title, unsigned flags)
+{
+    (void)flags;
+    ui_page_t p;
+    memset(&p, 0, sizeof p);
+    const lv_coord_t hdr_h = SY(PAGE_HEADER_DESIGN_H);
+
+    p.root = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(p.root, lv_color_hex(THEME_BG), 0);
+    lv_obj_clear_flag(p.root, LV_OBJ_FLAG_SCROLLABLE);
+
+    page_state_t * st = lv_mem_alloc(sizeof *st);
+    st->n_buttons = 0;
+
+    p.header = lv_obj_create(p.root);
+    lv_obj_remove_style_all(p.header);
+    lv_obj_set_size(p.header, DISP_HOR, hdr_h);
+    lv_obj_align(p.header, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_clear_flag(p.header, LV_OBJ_FLAG_SCROLLABLE);
+
+    /* Close button: always top right. 70x50 (Toon 2) or 60x46 (Toon 1); the touch area is
+     * widened so a thumb hits it. */
+    const lv_coord_t x_w = (DISP_VER < 600) ? 60 : 70;
+    p.close = lv_btn_create(p.header);
+    lv_obj_set_size(p.close, x_w, btn_h());
+    lv_obj_align(p.close, LV_ALIGN_TOP_RIGHT, -SX(PAGE_EDGE_GAP), SY(PAGE_EDGE_GAP));
+    lv_obj_set_style_bg_color(p.close, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_style_radius(p.close, 12, 0);
+    lv_obj_set_ext_click_area(p.close, 25);
+    lv_obj_add_event_cb(p.close, on_close, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * xl = lv_label_create(p.close);
+    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
+    lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(xl, SF(22), 0);
+    lv_obj_center(xl);
+
+    st->left_x = DISP_HOR - SX(PAGE_EDGE_GAP) - x_w;
+
+    p.title = lv_label_create(p.header);
+    lv_obj_set_style_text_color(p.title, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(p.title, SF(28), 0);
+    lv_label_set_long_mode(p.title, LV_LABEL_LONG_DOT);
+    lv_label_set_text(p.title, title ? title : "");
+    lv_obj_align(p.title, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, SY(14));
+    fit_title(&p, st);
+
+    p.content = lv_obj_create(p.root);
+    lv_obj_remove_style_all(p.content);
+    lv_obj_set_size(p.content, DISP_HOR, DISP_VER - hdr_h);
+    lv_obj_align(p.content, LV_ALIGN_TOP_LEFT, 0, hdr_h);
+    lv_obj_clear_flag(p.content, LV_OBJ_FLAG_SCROLLABLE);
+
+    /* The state lives and dies with the screen. */
+    lv_obj_add_event_cb(p.root, free_state, LV_EVENT_DELETE, st);
+    lv_obj_set_user_data(p.root, st);
+    return p;
+}
+
+static page_state_t * state_of(ui_page_t * p) {
+    return (page_state_t *)lv_obj_get_user_data(p->root);
+}
+
+void ui_page_set_subtitle(ui_page_t * p, const char * text)
+{
+    if (!text || !text[0]) {
+        if (p->subtitle) { lv_obj_del(p->subtitle); p->subtitle = NULL; }
+        lv_obj_align(p->title, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, SY(14));
+        return;
+    }
+    if (!p->subtitle) {
+        p->subtitle = lv_label_create(p->header);
+        lv_obj_set_style_text_color(p->subtitle, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(p->subtitle, SF(12), 0);
+        lv_label_set_long_mode(p->subtitle, LV_LABEL_LONG_DOT);
+    }
+    lv_label_set_text(p->subtitle, text);
+    /* Title a little higher to make room for the line under it. */
+    lv_obj_align(p->title, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, SY(6));
+    lv_obj_align(p->subtitle, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, SY(6) + lv_font_get_line_height(SF(28)) + SY(2));
+    fit_title(p, state_of(p));
+}
+
+lv_obj_t * ui_page_add_button(ui_page_t * p, const char * text, lv_event_cb_t cb, void * user_data)
+{
+    page_state_t * st = state_of(p);
+    if (st->n_buttons >= PAGE_MAX_BUTTONS) return NULL;
+
+    lv_obj_t * b = lv_btn_create(p->header);
+    lv_obj_set_height(b, btn_h());
+    lv_obj_set_width(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(b, SX(16), 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_style_radius(b, 12, 0);
+    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user_data);
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_text(l, text ? text : "");
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_obj_center(l);
+
+    /* Place it right to left, left of what is already there. The width is known after layout. */
+    lv_obj_update_layout(b);
+    st->left_x -= SX(PAGE_BTN_GAP) + lv_obj_get_width(b);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, st->left_x, SY(PAGE_EDGE_GAP));
+    st->n_buttons++;
+    fit_title(p, st);
+    return b;
+}
