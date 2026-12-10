@@ -410,3 +410,13 @@ test-sound:
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
 	    -o ../build-test/sound_test ../tests/sound_test.c -lpthread
 	../build-test/sound_test
+
+# Host-side unit test for the BLE sensor decoders (ble_decode.c): spec and
+# synthetic frames, real non-sensor frames from a capture, a fuzz loop.
+# BLE_DUMP=<hcidump --raw capture> also classifies every report in it.
+.PHONY: test-ble
+test-ble:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/ble_decode_test ../tests/ble_decode_test.c ble_decode.c -lm
+	../build-test/ble_decode_test $(BLE_DUMP)
