@@ -155,10 +155,6 @@ static void on_dim_thin_font_change(lv_event_t * e) {
     settings.dim_thin_font = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
-static void on_dim_center_change(lv_event_t * e) {
-    settings.dim_center_width = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
-    settings_save();
-}
 static void on_dim_fc_min_change(lv_event_t * e) {
     settings.dim_fc_min = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
@@ -1305,13 +1301,6 @@ static void open_display_modal(lv_event_t * e) {
     r = panel_row(p, y, tr("Dunne letters op dimscherm (klok en temperatuur)",
                            "Thin font on dim screen (clock and temperature)"), NULL);
     row_switch(r, settings.dim_thin_font, on_dim_thin_font_change);
-    y += 82;
-
-    /* Off: the colon and the decimal point stay in the middle (nothing
-     * shifts when a digit changes); on: the whole text is centred. */
-    r = panel_row(p, y, tr("Klok en temperatuur op dimscherm in het midden",
-                           "Dim screen clock and temperature centred"), NULL);
-    row_switch(r, settings.dim_center_width, on_dim_center_change);
     y += 82;
 
     /* Forecast on the dim screen: also the night (minimum) temperature. */

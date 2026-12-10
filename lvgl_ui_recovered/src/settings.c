@@ -342,7 +342,6 @@ void settings_load(void) {
         else if (strcmp(k, "holiday_until")      == 0) settings.holiday_until      = iv > 0 ? iv : 0;
         else if (strcmp(k, "holiday_prev_mode")  == 0) settings.holiday_prev_mode  = iv;
         else if (strcmp(k, "holiday_prev_centi") == 0) settings.holiday_prev_centi = iv;
-        else if (strcmp(k, "dim_center_width")   == 0) settings.dim_center_width   = iv ? 1 : 0;
         else if (strcmp(k, "calendar_colors")    == 0) settings.calendar_colors    = iv ? 1 : 0;
         else if (strcmp(k, "calendar_feed_style") == 0) {
             snprintf(settings.calendar_feed_style, sizeof settings.calendar_feed_style, "%s", v);
@@ -1209,7 +1208,6 @@ static void settings_write_file(void) {
     fprintf(f, "holiday_until=%d\n",       settings.holiday_until);
     fprintf(f, "holiday_prev_mode=%d\n",   settings.holiday_prev_mode);
     fprintf(f, "holiday_prev_centi=%d\n",  settings.holiday_prev_centi);
-    fprintf(f, "dim_center_width=%d\n",    settings.dim_center_width);
     fprintf(f, "calendar_colors=%d\n",     settings.calendar_colors);
     fprintf(f, "calendar_feed_style=%s\n", settings.calendar_feed_style);
     fprintf(f, "sound_enabled=%d\n",       settings.sound_enabled);

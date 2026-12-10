@@ -44,21 +44,19 @@ void dim_flame_apply(lv_obj_t * img);
 /* Dim screens: font for the big clock + indoor/outdoor temperature — Bold, or
  * thin Regular (same size) when settings.dim_thin_font is set. */
 const lv_font_t * dim_big_font(void);
-/* The small "°C" hanging at the top right of the big room temperature, and the
- * y offset that puts its top level with the top of the big digits. */
-const lv_font_t * dim_unit_font(void);
+/* y offset that puts the top of a small unit font level with the top of the
+ * big digits (home thermostat tile). */
 lv_coord_t dim_unit_dy(const lv_font_t * big, const lv_font_t * unit);
-/* Put the unit label at the top right of the number, level with the digits. */
-void dim_unit_place(lv_obj_t * unit, lv_obj_t * num);
-/* "Centre on the width" (settings.dim_center_width) centres what is drawn,
- * not the glyph cells: a digit's cell has empty space beside the ink, more
- * on one side than the other. dim_txt_ink gives the text's width and the
- * left and right edges of its ink; dim_ink_center_dx the x shift that puts
- * the ink of a centre-aligned label on the centre line; dim_clock_colon_dx
- * the shift of the clock's colon that centres the ink of "HH:MM" (0 when
- * the setting is off: the colon stays on the centre line). */
+/* The dim screens centre what is drawn, not the glyph cells: a digit's cell
+ * has empty space beside the ink, more on one side than the other.
+ * dim_txt_ink gives the text's width and the left and right edges of its ink;
+ * dim_ink_center_dx the x shift that puts the ink of a centre-aligned label on
+ * the centre line; dim_temp_center_dx the same for a room temperature label
+ * ("21.4°": the "°" hangs outside the centring); dim_clock_colon_dx the shift
+ * of the clock's colon that centres the ink of "HH:MM". */
 lv_coord_t dim_txt_ink(const char * t, const lv_font_t * f, lv_coord_t * l, lv_coord_t * r);
 lv_coord_t dim_ink_center_dx(const char * t, const lv_font_t * f);
+lv_coord_t dim_temp_center_dx(lv_obj_t * lbl);
 lv_coord_t dim_clock_colon_dx(lv_obj_t * h, lv_obj_t * m);
 /* Dim screens: outside temperature in the big room-temp font. Picks the
  * longest of "8.4°C" / "8.4°" / "8°" that fits max_w with the label's font. */
