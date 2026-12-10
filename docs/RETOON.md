@@ -4,7 +4,7 @@
 
 [ReToon](https://github.com/ToonSoftwareCollective/ReToon) is a replacement operating system for the Toon 1 and Toon 2 by Igor (ToonSoftwareCollective). It is a smart display and thermostat for Home Assistant.
 
-**Update 2026-12-09:** picked up again as backlog #121 (FreeToon on ReToon without Eneco software, docs/ENECO-INVENTORY.md). The section below describes how it is installed; the rest of this document is the history of the first attempt.
+**Update 2026-12-09:** picked up again as backlog #121 (FreeToon on ReToon without Eneco software, docs/ENECO-INVENTORY.md). It works on both Toons; release 1.0.33 has it, dormant. The first sections describe how it is installed and what must be done before it is released for everyone; user documentation (Dutch) is in [HANDLEIDING-RETOON.md](HANDLEIDING-RETOON.md). From section 1 on, this document is the history of the first attempt.
 
 ---
 
@@ -41,6 +41,119 @@ The route: install FreeToon on the original software, then switch to ReToon from
 **Uninstall** (original software) removes the boot script from `toon-os/bootscripts/`, `freetoon-retoon/` and `freetoon_zwave`; ReToon then starts its own UI. The driver's store (`freetoon_zwave.cfg`) and the history stay, like other data. For plain ReToon without uninstalling: `chmod -x /mnt/data/toon-os/bootscripts/99-freetoon.sh`.
 
 **Release recipe:** besides the usual assets, `freetoon_zwave` and `freetoon_zwave-toon1` (`make -C freetoon_zwave TARGET=toon2` / `TARGET=toon1`, from the release commit; both do the ABI check), in `SHA256SUMS`. The two scripts come from `scripts/retoon/` at the release tag, like the other helpers. A release without the driver assets still updates `toonui`; the driver then keeps its old version.
+
+---
+
+## Checklist: releasing FreeToon on ReToon for everyone
+
+Prepared 2026-12-10, after 1.0.33 (the first release with the driver assets; "Naar ReToon" dormant). Everything below must be ticked, or consciously decided, before the dormant switch goes. Test Toons: .16 (Toon 2), .24 (Toon 1).
+
+### A. Answers from Igor (ReToon)
+
+- [ ] **`/mnt/data` writable while FreeToon runs.** Today the boot script remounts it read-write at start, and (boot script v2) a watcher makes it writable again every 20 s, skipping while `/run/toon/update.lock` exists. On .24 (Toon 1) `toon-boilerd` made it read-only once, after saving at start; in 10 h overnight the watcher never had to act. Needed: his OK for this, or the mechanism he prefers (the hold file `/run/toon/data-rw.hold` of section 7.2, or a save helper). Any change means boot script version 3.
+- [ ] **The boot script hook.** That `toon-os/bootscripts/` with `S90toon-bootscripts` is a supported way to start FreeToon; that ReToon's own updates leave the folder alone; that S90 skips a non-executable file (our "off" switch is `chmod -x`). If he splits ReToon OS and ReToon UI: how an add-on takes the screen (today the boot script calls `S50toon-ui stop` / `start`).
+- [ ] **Heating off after the install.** ReToon's README: "the heating itself stays off until you switch it on". Does that hold in 1.103, also when the ReToon app runs again on a Toon that ran ReToon before? See C.
+- [ ] **Leaving ReToon for good.** Is there a supported way to remove ReToon (Toon 1: the kernel partition, about 15 MB in `toon-os/`)? The user documentation now only says "restart, and switch off Always start ReToon".
+
+### B. Tests on both Toons, with the release candidate
+
+| Test | Toon 2 (.16) | Toon 1 (.24) |
+|---|---|---|
+| "Naar ReToon" from the button, end to end (history check, boot script, app download, restart, FreeToon up) | [ ] (switched by hand so far) | [x] 2026-12-09 |
+| The same with a large history (a copy of .18's, about 690,000 values): import time, space used, the "probeer het opnieuw" messages | [ ] | [ ] |
+| Too little space on a Toon 1: what the ReToon app reports, and that FreeToon's dialog shows it | n/a | [ ] |
+| Thermostat with a **real boiler**: setpoint, presets, program, pre-heat, the boiler really heats (ReToon's README: its thermostat was never connected to a real boiler) | [ ] | [ ] |
+| Meter adapter: live readings into the Stats screen on ReToon (.16 has no meter source; .24's v2 sends no readings) | [ ] | [ ] |
+| Meter adapter settings on the own driver (device test: the driver's steps and rollback; .24's adapter still has P0 = 1 / gas 108 from the 12-09 capture) | [ ] | [ ] |
+| Plugs on/off, include and exclude on the own driver | [x] on/off 2026-12-09 | [ ] |
+| "Terug naar ReToon", then restart: original software with FreeToon, hdrv_zwave, statistics | [ ] | [ ] |
+| Back to ReToon a second time (does the app overwrite ReToon's program and presets with the original software's?) | [ ] | [ ] |
+| "Always start ReToon" on: a restart comes back in FreeToon on ReToon | [ ] | [ ] |
+| Self-update on ReToon (install.sh's ReToon branch) | [ ] | [x] 2026-12-10 |
+| A release that raises the boot script version: placed by the update, active after the next start | [ ] | [ ] |
+| 24 h soak: CPU, memory, number of re-remounts, history writes | [ ] | [ ] |
+| Sim renders of the new dialog texts (F), Toon 1 and Toon 2 sizes | [ ] | [ ] |
+
+### C. Decisions
+
+- [ ] **Client mode on ReToon.** Today opt-in with `/mnt/data/freetoon_retoon_client`; without it a client Toon becomes its own thermostat on ReToon (`hist_ready_for_retoon()` lets a client through). Options: (1) refuse "Naar ReToon" while `settings.client_mode` is on, with a message; (2) create the flag file during "Naar ReToon" when `client_mode` is on, so a client stays a client; (3) keep it as it is (the user documentation says "not yet" for a second Toon). Option 2 needs a device test with a client on ReToon, and a ReToon master with a stock client is not device-tested either.
+- [ ] **`boiler_remote` ("Ketel via Toon") on ReToon.** Hidden today (needs happ_thermstat on :80). Release without it (documented) or port it.
+- [ ] **Heating off after the install** (A). If it holds: FreeToon reads `hvac` from `retoon/boiler` and shows a warning with a button that sends `hvac heat` on `retoon/boiler/set`; else the documentation's check step stays the only guard.
+- [ ] **Statistics after going back to the original software.** The period on ReToon is only in FreeToon's own store; FreeToon on the original software reads hcb_rrd unless `freetoon_hist/read_own` exists, so that period shows empty there. Proposal: write `read_own` when "Naar ReToon" passes `hist_ready_for_retoon()` (every series is imported by then, and the store keeps being fed on the original software). Then update section 5 of the user documentation.
+- [ ] **Marketplace apps that publish over BoxTalk** (`tile_slots.c`) show nothing on ReToon. Fix, or name them in the documentation.
+- [ ] **ToonStore app FreeToon:** its uninstall (`freetoon.sh`, step 7) should also remove the ReToon pieces, as `install.sh --uninstall` does.
+- [ ] **Burner minutes** have no series on ReToon. Accept (documented) or add one later.
+
+### D. Update path
+
+- [x] Self-update on ReToon, .24, 2026-12-10.
+- [ ] The same on .16 (Toon 2), and the nightly auto-update on one of them.
+
+### E. Rollback
+
+- **A user:** restart the Toon; it comes back on the original software with FreeToon (unless "Always start ReToon" is on: switch it off in ReToon's web interface first). For ReToon without FreeToon: `chmod -x /mnt/data/toon-os/bootscripts/99-freetoon.sh`. Both are in section 5 of the user documentation.
+- **The release:** if something serious shows up, the next release puts the check back (the lines in F). Toons already on ReToon keep running FreeToon there until the user restarts; a restart takes them to the original software, so no Toon is stuck on ReToon.
+- **In the release notes:** the exact versions tested (FreeToon tag, ReToon version, boot script version).
+
+### F. The code change
+
+Remove the dormant check (`platform_retoon_app_available()` is the only reader of the switch file):
+
+```diff
+--- a/lvgl_ui_recovered/src/platform.c
++++ b/lvgl_ui_recovered/src/platform.c
+ int platform_retoon_app_available(void) {
+     if (getenv("SIM_RETOON_APP")) return !platform_is_retoon();     /* sim: pretend the app is there */
+-    /* Dormant until FreeToon on ReToon is released for everyone: "Naar
+-     * ReToon" only shows with the switch file (testers). */
+-    if (access(PLATFORM_RETOON_ENABLE, F_OK) != 0) return 0;
+     return !platform_is_retoon() && access(PLATFORM_RETOON_APP, R_OK) == 0 &&
+            access("/usr/bin/tsc", X_OK) == 0;
+ }
+--- a/lvgl_ui_recovered/src/platform.h
++++ b/lvgl_ui_recovered/src/platform.h
+ #define PLATFORM_RETOON_APP "/qmf/qml/apps/retoon/retoon.sh"
+-/* While FreeToon on ReToon is not released for everyone, "Naar ReToon" is
+- * offered only when this file exists (testers: touch it, restart the UI). */
+-#define PLATFORM_RETOON_ENABLE "/mnt/data/freetoon_retoon_enable"
+ #define PLATFORM_RETOON_HELPER "/mnt/data/freetoon-retoon/freetoon-retoon.sh"
+```
+
+Testers' leftover `/mnt/data/freetoon_retoon_enable` files do no harm. Also rewrite the "Dormant for now" paragraph at the top of "Installing FreeToon for ReToon".
+
+**The dialog texts** (`screen_settings.c`: `uimode_dialog_open()` and `uimode_yes_to_retoon()`). The flow stays: confirm, history check, `platform_start_retoon()`, the app's progress. Only the texts change; `<N>` is the measured time of a first switch (B). Check that the body still fits the 760 x 380 dialog on a Toon 1; else make it taller.
+
+- Body of "Overschakelen naar ReToon?" (`UIM_TO_RETOON`), three paragraphs:
+
+  > FreeToon gaat verder op ReToon, het open systeem van Igor (ToonSoftwareCollective), zonder Eneco-software: ReToon regelt de ketel, FreeToon de statistieken en Z-Wave. Je geschiedenis gaat mee.
+  >
+  > De ReToon-app installeert ReToon naast de originele software en herstart de Toon. De eerste keer duurt dat ongeveer `<N>` minuten. Haal in die tijd de stroom er niet af.
+  >
+  > Terug naar de originele software: herstart de Toon (tenzij 'Always start ReToon' aan staat in ReToon). Meer in de handleiding: FreeToon op ReToon.
+
+  English: "FreeToon carries on on ReToon, the open system by Igor (ToonSoftwareCollective), without Eneco software: ReToon drives the boiler, FreeToon keeps the statistics and Z-Wave. Your history comes along. / The ReToon app installs ReToon next to the original software and restarts the Toon. The first time this takes about `<N>` minutes. Do not unplug the Toon meanwhile. / Back to the original software: restart the Toon (unless 'Always start ReToon' is on in ReToon). More in the manual: FreeToon on ReToon."
+
+- The progress line after "Naar ReToon" (now "ReToon wordt gestart... De Toon herstart vanzelf."):
+
+  > ReToon wordt gestart... De Toon herstart vanzelf. Haal de stroom er niet af.
+
+  English: "Starting ReToon... The Toon restarts by itself. Do not unplug it."
+
+- Body of "Terug naar ReToon?" (`UIM_BACK_TO_RETOON`):
+
+  > FreeToon sluit af en het eigen scherm van ReToon neemt het over. Onder de (i) staan daar het adres en het wachtwoord van de webinterface van ReToon. ReToon blijft de ketel regelen. Terug naar FreeToon: herstart de Toon.
+
+  English: "FreeToon exits and ReToon's own screen takes over. Its (i) shows the address and password of ReToon's web interface. ReToon keeps driving the boiler. Back to FreeToon: restart the Toon."
+
+- ReToon's start-up setting: the code says 'Altijd ReToon starten', ReToon's README 'Always start ReToon' (Settings, System, Starting up). Use the label that ReToon 1.103's web interface really shows, in the code and in HANDLEIDING-RETOON.md.
+
+### G. Documentation at release
+
+- [ ] Link [HANDLEIDING-RETOON.md](HANDLEIDING-RETOON.md) from HANDLEIDING.md: the table of contents, section 1 (after "Terug naar de originele Eneco-interface"), the UI-modus row in section 14 ("FreeToon, de Eneco-interface of ReToon"), and a row in section 15.
+- [ ] In HANDLEIDING-RETOON.md: remove the "Nog niet voor iedereen" note and the "nog niet vrijgegeven" answer in the FAQ; fill in the decisions from C.
+- [ ] Screenshots for HANDLEIDING-RETOON.md from the sim (`SIM_RETOON=1`, `SIM_RETOON_APP=1`): the UI-modus screen on both systems, and the dialog.
+- [ ] Release notes: what it is, credit to Igor and ReToon, the prerequisites, the link to the user documentation.
+- [ ] `scripts/retoon/99-freetoon.sh`'s header still says deleting the boot script "is not enough: FreeToon on the original software puts it back"; `freetoon-retoon.sh` (`--if-toon-os` never creates one) and this document say deleting does switch it off. Fix the header comment with the next boot script change.
 
 ---
 
