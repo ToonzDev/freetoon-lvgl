@@ -25,7 +25,8 @@
  * counters from the own driver. A HomeWizard P1 / water meter / sockets and
  * solar write through hist_write, as on stock. No comparison, no import.
  * hist_ready_for_retoon() (stock) checks that the import is complete before
- * the switch.
+ * the switch, and then switches "read_own" on, so that after a return to the
+ * original software the statistics of the ReToon period are read from here.
  */
 #include "hist_shadow.h"
 #include "hist_store.h"
@@ -1162,6 +1163,24 @@ const char * hist_ready_for_retoon(void) {
     snprintf(p, sizeof p, "%s/" PLUG_MAP, hdir());
     int have_map = access(p, F_OK) == 0;
     if (done == total && have_map) {
+        /* After a later return to the original software, read the statistics
+         * from the own store (B5 "read_own", read at start), or the ReToon
+         * period would show empty: hcb_rrd did not run then. There the store
+         * keeps being fed (enabled: hist_shadow_start runs the feed thread at
+         * every start) and so does hcb_rrd, so nothing is lost either way.
+         * Takes effect at the next start; deleting the file reads hcb_rrd
+         * again. */
+        snprintf(p, sizeof p, "%s/read_own", hdir());
+        if (access(p, F_OK) != 0) {
+            FILE * f = fopen(p, "w");
+            if (!f) {
+                snprintf(msg, sizeof msg, "De statistieken kunnen niet worden overgezet: %s is niet te "
+                         "maken (%s).", p, strerror(errno));
+                return msg;
+            }
+            fclose(f);
+            fprintf(stderr, "[hist-shadow] read_own switched on for after a return from ReToon\n");
+        }
         start_threads(0);                          /* keep feeding until the switch */
         checkpoint_all();                          /* everything on flash, open periods too */
         fprintf(stderr, "[hist-shadow] ready for ReToon: %d series in the own store\n", total);

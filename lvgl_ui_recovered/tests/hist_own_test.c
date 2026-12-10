@@ -259,9 +259,13 @@ int main(void) {
     why = hist_ready_for_retoon();
     CHECK(why != NULL);                                              /* the HomeWizard socket is missing */
     if (why) printf("  not ready: %s\n", why);
+    char ro[400];
+    snprintf(ro, sizeof ro, "%s/read_own", dir);
+    CHECK(access(ro, F_OK) != 0);                                    /* not before the import is complete */
     snprintf(p, sizeof p, "%s/hw_socket_qtty_abc.imported", dir);
     f = fopen(p, "w"); fclose(f);
     CHECK(hist_ready_for_retoon() == NULL);
+    CHECK(access(ro, F_OK) == 0);                                    /* after a return: read from the own store */
     settings.client_mode = 1;
     g_stock_plugs = 0;
     CHECK(hist_ready_for_retoon() == NULL);                           /* a client has nothing to move */
