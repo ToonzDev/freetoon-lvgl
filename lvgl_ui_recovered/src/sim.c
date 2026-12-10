@@ -492,7 +492,7 @@ static void mock_state(void) {
     toon_state.humidity      = 53.0f;
     toon_state.eco2          = 650;   /* ppm — Binnenklimaat tile */
     toon_state.tvoc          = 120;   /* ppb */
-    if (getenv("SIM_CAL")) {          /* agenda mock: Klok Studio calendar face */
+    if (getenv("SIM_CAL") || getenv("SIM_DEMO")) {          /* agenda mock: Klok Studio calendar face */
         time_t now = time(NULL);
         static const char * what[] = { "Tandarts", "Voetbaltraining Daan", "Verjaardag oma",
                                        "Afval: GFT aan de straat", "Etentje bij Sanne" };
@@ -824,6 +824,24 @@ static void mock_state(void) {
         snprintf(settings.ha_solar_entity, sizeof settings.ha_solar_entity, "sensor.solar_power");
         ha_state.solar_w = 1240.0f;
         ha_state.have_solar = 1;
+    }
+    /* SIM_DEMO=1: a lived-in home screen for README screenshots. Fills the tiles that are
+     * empty by default (calendar, vent, family, water) with example data. */
+    if (getenv("SIM_DEMO")) {
+        settings.calendar_enabled = 1;                       /* the agenda tile only shows events when an agenda is set up */
+        snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "calendar.family");
+        settings.calendar_colors = 1;
+        settings.enable_vent = 1;                            /* vent tile instead of "No settings" */
+        vent_state.exh_fan_pct = 31;
+        snprintf(settings.life360_a_name, sizeof settings.life360_a_name, "Anna");
+        snprintf(settings.life360_b_name, sizeof settings.life360_b_name, "Tom");
+        snprintf(ha_state.loc_a, sizeof ha_state.loc_a, "Home");
+        snprintf(ha_state.loc_b, sizeof ha_state.loc_b, "Work");
+        hw_state.connected_water = 1;                        /* water tile: flow now, usage today */
+        hw_state.water_lpm = 0.0f;
+        hw_state.water_total_m3 = 312.4f;
+        settings.enable_p1_water = 1;
+        snprintf(vent_state.last_source, sizeof vent_state.last_source, "vremote");   /* "via API" under the vent speed */
     }
     /* Sim-only: SIM_TRACKERS=1 seeds the stock-home Trackers tile (one tile,
      * 3 rows) so the new tile can be rendered/verified headless. */

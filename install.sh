@@ -943,8 +943,24 @@ do_uninstall() {
     remote "rm -rf /mnt/data/pwa"
     # FreeToon on ReToon (#121): the boot script in ReToon's folder (ReToon
     # then starts its own UI again), the parked copy and the Z-Wave driver.
-    # Its store (/mnt/data/freetoon_zwave.cfg) stays, like the history.
     remote "H=/mnt/data/freetoon-retoon/freetoon-retoon.sh; if [ -f \$H ]; then sh \$H remove; else rm -f /mnt/data/toon-os/bootscripts/99-freetoon.sh; fi; killall freetoon_zwave 2>/dev/null; rm -rf /mnt/data/freetoon-retoon; rm -f /mnt/data/freetoon_zwave; true"
+    # Everything else FreeToon put or wrote on /mnt/data: helper binaries, the
+    # bridge configs, its own settings stores (Z-Wave pairing, history, layouts,
+    # tokens) and the downloads. Only FreeToon's own names are listed: files of
+    # the stock software and of the Toon Software Collective (/mnt/data/tsc) stay.
+    # /mnt/data/freetoon_rrd_backup stays on purpose: it holds copies of the
+    # Toon's own statistics files from before FreeToon repaired them.
+    remote "killall p1bridge quby_bridge x11vnc 2>/dev/null; cd /mnt/data 2>/dev/null || exit 0; \
+        rm -f p1bridge quby_bridge wastefetch x11vnc integrations-install.sh \
+              p1bridge.conf vent.conf ha.cfg mqtt.cfg ha_lights.conf ha_devices.conf ha_trackers.dat \
+              toonui.cfg.new toonui_layout.cfg toonui_inbox.txt freetoon_msgs.json doorbell.token packages.json \
+              freetoon_zwave.cfg freetoon_zwave_use freetoon_zwave_off freetoon_boxtalk \
+              freetoon_retoon_enable freetoon_retoon_client freetoon_solar_acc.dat \
+              freetoon_rrd_solardev.cfg freetoon_rrd_meterdev.cfg freetoon_daybase.txt \
+              freetoon_preshist.bin freetoon_preshist.bin.tmp freetoon_airhist.bin freetoon_airhist.bin.tmp \
+              wastedates.ics touch_linear qtlog .freetoon_dl.* 2>/dev/null; \
+        rm -rf x11vnc-bundle waste_plugins freetoon_hist .freetoon_dl.* 2>/dev/null; \
+        rm -f /var/volatile/tmp/toonui.log /var/volatile/tmp/x11vnc.log 2>/dev/null; true"
     remote "kill -HUP 1 2>/dev/null || telinit q 2>/dev/null || true"
     echo "Uninstalled. Stock qt-gui takes over on next launcher cycle."
 }
