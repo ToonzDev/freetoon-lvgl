@@ -86,7 +86,8 @@ static void rebuild_chart(void) {
             char * tab = strchr(line, '\t'); if (!tab) continue;
             double p = strtod(tab + 1, NULL);
             price[n++] = p; last = p;
-            if (p < mn) mn = p; if (p > mx) mx = p;
+            if (p < mn) mn = p;
+            if (p > mx) mx = p;
         }
         fclose(f);
     }

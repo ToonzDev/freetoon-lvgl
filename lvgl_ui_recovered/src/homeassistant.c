@@ -1287,7 +1287,8 @@ static int ws_write_n(int fd, const void * b, size_t n) {
 static int ws_read_n(int fd, void * b, size_t n) {
     char * p = b; size_t left = n;
     while (left) { ssize_t r = recv(fd, p, left, 0);
-        if (r == 0) return -1; if (r < 0) { if (errno == EINTR) continue; return -1; }
+        if (r == 0) return -1;
+        if (r < 0) { if (errno == EINTR) continue; return -1; }
         p += r; left -= (size_t)r; }
     return 0;
 }
@@ -1326,7 +1327,8 @@ static int ws_recv_msg(int fd, char * buf, size_t bufsz) {
         if (take && ws_read_n(fd, buf + total, take) < 0) return -1;
         size_t drop = (size_t)len - take;
         while (drop) { char j[512]; size_t d = drop > sizeof j ? sizeof j : drop;
-            if (ws_read_n(fd, j, d) < 0) return -1; drop -= d; }
+            if (ws_read_n(fd, j, d) < 0) return -1;
+            drop -= d; }
         if (opcode == 0x8) return -1;                         /* close */
         if (opcode == 0x9) { ws_send(fd, 0xA, NULL, 0); continue; }  /* ping→pong */
         if (opcode == 0xA) continue;                          /* pong */

@@ -129,7 +129,7 @@ static void refresh_cb(lv_timer_t * t) {
     if (domoticz_state.count != g_built_count) {
         build_rows();
     } else {
-        for (int i = 0; i < domoticz_state.count && i < lv_obj_get_child_cnt(list_box); i++) {
+        for (int i = 0; i < domoticz_state.count && (uint32_t)i < lv_obj_get_child_cnt(list_box); i++) {
             domoticz_dev_t * d = &domoticz_state.dev[i];
             if (d->kind == DZ_BLIND) continue;
             lv_obj_t * row = lv_obj_get_child(list_box, i);

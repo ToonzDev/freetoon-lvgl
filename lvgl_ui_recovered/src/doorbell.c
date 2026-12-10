@@ -55,7 +55,7 @@ static int jd_out(JDEC * jd, void * bitmap, JRECT * r) {
 }
 
 /* Decode the saved JPEG into a freshly-allocated RGB buffer. Returns the
- * buffer (caller frees with lv_mem_free) and fills *ow/*oh, or NULL on error. */
+ * buffer (caller frees with lv_mem_free) and fills ow and oh, or NULL on error. */
 static lv_color_t * decode_snapshot(int * ow, int * oh) {
     static uint8_t work[4096];
     JDEC jd;

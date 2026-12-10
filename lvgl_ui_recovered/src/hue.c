@@ -541,7 +541,8 @@ static void * hue_action_worker(void * arg) {
                 snprintf(body, sizeof(body), "{\"on\":false}");
             } else {
                 int bri = (a->val * 254 + 50) / 100;
-                if (bri < 1) bri = 1; if (bri > 254) bri = 254;
+                if (bri < 1) bri = 1;
+                if (bri > 254) bri = 254;
                 snprintf(body, sizeof(body), "{\"on\":true,\"bri\":%d}", bri);
             }
             hue_http_req("PUT", settings.hue_host, path, body, resp, sizeof(resp), 3);
@@ -615,7 +616,8 @@ void hue_light_set_on_async(const char * id, int on) {
 
 void hue_light_set_bri_async(const char * id, int pct) {
     if (!id) return;
-    if (pct < 0) pct = 0; if (pct > 100) pct = 100;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
     pthread_mutex_lock(&g_hue_lock);
     for (int i = 0; i < hue_state.count; i++) {
         if (strcmp(hue_state.lights[i].id, id) == 0) {

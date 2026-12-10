@@ -111,7 +111,8 @@ Not tested yet:
 - [ ] C on a real Toon 1 and Toon 2: € and ³ in 16 px text (Toon 1: prices "gemiddeld €", stats
       "Gas: € …/m³"), m³ on dim, grid dim, thermostat, stats and prices, one-line device names,
       the setpoint line under the big temperature on both dim screens, the wider rate buttons.
-- [ ] C: a Telegram message with m³ (the daily gas line) was not sent.
+- [ ] C: a Telegram message with m³ (the daily gas line) was not sent. Checked in the source only: `telegram.c`
+      has the UTF-8 bytes `C2 B3` in the NL and EN gas line. Sending needs the bot token and a chat: do it from the Toon.
 - [ ] A: CI does not install `faketime`, so the CI matrix runs on the real clock. Fine since the
       clock boxes fit every digit pair (`disp_width_2digits`), but not frozen. Add
       `apt-get install faketime` to the `sim` job.
@@ -120,15 +121,28 @@ Still to do:
 - [x] Allow-lists after C: B was rebased on main after C (5251d66) was merged, so the per-mode
       allow-lists never had the lines for what C fixed; `ui_check_allow_long.txt` has the "..."
       lines for cut device names (`devices TRUNC "Woonkamer plafondlamp boven de..."` and shorter).
-- [ ] Data matrix: no data yet for the heater (needs a mock OTGW host), the forecast radar and the
-      calendar; `empty` does not cover the new wifi, Itho settings and price lists.
-- [ ] Checker gap: with `SIM_DATA=long` on Toon 1 most device rows wrapped onto their state line,
-      but the checker reported only the cover row. Find out why (wrapped label with content height?).
-- [ ] The custom fonts (`lv_font_montserrat_56..116_*`, `lv_font_os_*`) have no € or ³. The matrix
-      (all data modes) found no text that uses them with those characters; NOGLYPH (B)
-      reports it if one does.
-- [ ] Pre-existing compiler warnings (not from these PRs): `screen_home_stock.c` format
-      truncation, `screen_settings.c` 2x, `screen_stats.c` 2x.
+- [ ] Data matrix, still open: heater (needs a mock OTGW host) and forecast radar have no data; `empty` shows
+      the loading states of wifi ("Tik op Scan"), Itho settings ("(laden)") and prices ("Prijzen laden..."),
+      not a "loaded, nothing found" state, because the app has no such state to set from the sim.
+- [x] Data matrix (11 Dec): `full`/`long`/`extreme` now fill six Domoticz devices (switch, dimmer, blind; `long`
+      fills the 39-character name field). `empty` clears Domoticz as well. Calendar is covered by `long` and
+      `empty`. Matrix over all five data modes, NL/EN x dark/light, Toon 1 and Toon 2: 0 findings outside the
+      allow-lists. `lights` and `domoticz` with long names: cut or fitting, nothing overlaps (by eye, Toon 1).
+- [x] Checker gap (11 Dec): does not reproduce on `main`. With `SIM_DATA=long` on Toon 1 every device name is one
+      line cut with "..." (since `5251d66`) and the checker reports a TRUNC for each row, the cover row included
+      (the lines in `ui_check_allow_long.txt`). No wrapped rows are left in `devices`, `hue` or `ha_devices`
+      (checked by eye and with a debug print of box and text size: the box fits the text, no WRAPCUT expected).
+      The old report was from before the DOT change. Simulator only; `lights`, `domoticz` and `homey` were not
+      looked at with long names (`homey` has no devices in the mock).
+- [x] The custom fonts (`lv_font_montserrat_56..116_*`, `lv_font_os_*`) have no € or ³. The matrix
+      (all five data modes, both devices, NL/EN, dark/light) reports no NOGLYPH, so no text uses them
+      with those characters. Watch item: NOGLYPH reports it if one ever does.
+- [x] Compiler warnings, 106 to 91 (11 Dec): fixed misleading indentation (10: `screen_crypto`, `hue`, `layout`,
+      `homeassistant`, `domoticz`), a signed/unsigned compare (`screen_domoticz`), a `/*` in a comment
+      (`doorbell`) and 3 `-Wrestrict` guesses (`screen_chart_24h`, `tile_ext`: `copy_str()`). No behaviour change.
+- [ ] Warnings left: 89 `-Wformat-truncation` (a name or path is cut by design when it does not fit: whether
+      each one may be cut needs a look per call site) and 1 `-Wtype-limits` in `meteradapter.c` (the built-in
+      NILM table is empty on purpose).
 
 ### Phase 1: tokens (`ui_style.h`)
 Spacing, radius, type roles, status colours. See STYLEGUIDE.md. No pixel change.

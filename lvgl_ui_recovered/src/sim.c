@@ -39,6 +39,7 @@
 #include "efanlamp.h"
 #include "anim_overlay.h"
 #include "hue.h"
+#include "domoticz.h"
 #include "calendar.h"
 #include "energy_prices.h"
 #include "homey.h"
@@ -437,7 +438,7 @@ static void sim_ma_mock(void) {
  * the normal mock, so each other SIM_* switch still works.
  *   normal   (default) the usual mock
  *   full     lists filled where the default mock leaves them empty or "(laden)": wifi networks,
- *            Itho settings, hourly energy prices (also on in long and extreme)
+ *            Itho settings, hourly energy prices, Domoticz devices (also on in long and extreme)
  *   empty    no lists: no lights, devices, events, waste dates
  *   long     very long names in every list (tests wrapping, clipping, truncation)
  *   extreme  largest and smallest numbers (tests number width)
@@ -484,6 +485,22 @@ static void apply_data_mode(void) {
         extern void ep_sim_seed(int extreme);
         settings.dyn_elec = 1; settings.dyn_gas = 1;
         ep_sim_seed(!strcmp(m0, "extreme"));
+
+        /* Domoticz device list: two switches, two dimmers, two blinds, so the Domoticz screen shows
+         * every row type. name[] is 40 bytes, so a long name fills it. Only the state is set,
+         * settings.enable_domoticz stays as it is (it decides the lights backend elsewhere). */
+        static const struct { const char * name; int kind, on, level; } DZ[] = {
+            { "Tuinverlichting", DZ_SWITCH, 1, -1 }, { "Koffiezetapparaat", DZ_SWITCH, 0, -1 },
+            { "Woonkamer plafondlamp", DZ_DIMMER, 1, 70 }, { "Slaapkamer nachtlamp", DZ_DIMMER, 0, 0 },
+            { "Rolluik woonkamer", DZ_BLIND, 1, 100 }, { "Zonwering achterkant", DZ_BLIND, 0, 0 } };
+        domoticz_state.count = (int)(sizeof DZ / sizeof DZ[0]);
+        for (int i = 0; i < domoticz_state.count; i++) {
+            domoticz_dev_t * d = &domoticz_state.dev[i];
+            d->idx = 100 + i; d->kind = DZ[i].kind; d->on = DZ[i].on; d->level = DZ[i].level; d->hidden = 0;
+            if (!strcmp(m0, "long")) fill_long(d->name, sizeof d->name, "Woonkamer plafondlamp boven de eettafel links", i + 1);
+            else snprintf(d->name, sizeof d->name, "%s", DZ[i].name);
+        }
+        domoticz_state.connected = 1;
     }
     const char * m = getenv("SIM_DATA");
     if (!m || !strcmp(m, "normal") || !strcmp(m, "full")) return;
@@ -491,6 +508,7 @@ static void apply_data_mode(void) {
     if (!strcmp(m, "empty")) {
         hue_state.count = 0; hue_state.group_count = 0;
         ha_device_count = 0;
+        domoticz_state.count = 0;
         calendar_state.count = 0;
         waste_state.connected = 0; waste_state.event_count = 0;
         for (int i = 0; i < WASTE_TYPES; i++) waste_state.items[i].date[0] = 0;
