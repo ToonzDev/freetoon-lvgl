@@ -29,6 +29,7 @@
 #include "wastecollection.h"
 #include "schedule.h"
 #include "inbox.h"
+#include "sound.h"
 #include "calendar.h"
 #include "domoticz.h"
 #include "news.h"
@@ -467,6 +468,7 @@ void client_link_apply_state(const char * j) {
             idx++;
         }
         if (p) inbox_count = idx;
+        if (p) sound_inbox_list(1, inbox_msgs, idx);   /* a new message of the master: a sound (ReToon) */
         if (jint(j, "inbox_unread", &v)) inbox_unread = v;
     }
 

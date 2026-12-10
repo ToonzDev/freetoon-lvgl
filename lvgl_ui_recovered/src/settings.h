@@ -523,6 +523,21 @@ typedef struct {
      * "<feed>=<RRGGBB>|<name>;..." (feed 0 = HA, 1..8 = the iCal links). */
     int   calendar_colors;
     char  calendar_feed_style[256];
+
+    /* Notification sounds (sound.h), ReToon only: Instellingen > Geluid is
+     * shown only when sound_available(). Master switch default off. Per kind
+     * on/off (inbox messages, notification cards, doorbell), volume 0..100
+     * (toon-sound -v), quiet hours from..to in whole hours (from == to: none)
+     * and whether urgent cards and the doorbell sound in the quiet hours. */
+    int   sound_enabled;
+    int   sound_messages;
+    int   sound_notify;
+    int   sound_doorbell;
+    int   sound_volume;
+    int   sound_quiet;
+    int   sound_quiet_from;
+    int   sound_quiet_to;
+    int   sound_quiet_urgent;
 } settings_t;
 
 #define FORECAST_AUTO   0

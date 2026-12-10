@@ -11,6 +11,7 @@
 #include "healthcheck.h"
 #include "settings.h"
 #include "client_link.h"      /* a client deletes on its master */
+#include "sound.h"            /* a new message: a sound (ReToon) */
 #include <ctype.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -132,6 +133,8 @@ static void apply_locked(void) {
     }
     inbox_count = n;
     inbox_unread = unread;
+    /* a client's list is its master's (client_link.c feeds that one) */
+    if (!settings.client_mode) sound_inbox_list(0, inbox_msgs, n);
     if (held != g_held_logged) {
         if (held || g_held_logged > 0)
             fprintf(stderr, "[inbox] %d network message(s) of the stock software held back "

@@ -7,6 +7,7 @@
 #include "i18n.h"
 #include "icons.h"
 #include "homey_parse.h"     /* hy_fold_text */
+#include "sound.h"
 #include "lvgl.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -363,6 +364,13 @@ static void card_build(const nx_t * n, int waiting) {
     int light = settings.home_light_mode;
     uint32_t bg = light ? 0xf4f7fb : 0x0f1a2b, hi = light ? 0x14202e : 0xffffff, dim = light ? 0x5a6b80 : 0x9fb3c8;
     uint32_t col = prio_col(n->prio);
+
+    {   /* a sound by priority (ReToon, sound.h); a redraw of the same post stays silent */
+        char key[64];
+        snprintf(key, sizeof key, "%s@%ld", n->id, n->t);
+        sound_play(n->prio == PR_URGENT ? SOUND_NOTIFY_URGENT :
+                   n->prio == PR_NORMAL ? SOUND_NOTIFY_NORMAL : SOUND_NOTIFY_INFO, key);
+    }
 
     g_card = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(g_card);

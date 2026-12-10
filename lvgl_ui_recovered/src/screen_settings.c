@@ -59,6 +59,7 @@
 #include "pwa_server.h"
 #include "retoon_bridge.h"   /* retoon_hvac */
 #include "retoon_hvac_ui.h"
+#include "sound.h"           /* Geluid (ReToon) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7767,6 +7768,118 @@ static void open_notify_modal(lv_event_t * e) {
     nx_help_text();
 }
 
+/* ============== Geluid: notification sounds, ReToon only (sound.h) ==============
+ * The tile shows only when sound_available(): on the stock software there is
+ * no sound at all. */
+static lv_obj_t * snd_lbl_vol = NULL;
+
+static void on_snd_switch(lv_event_t * e) {
+    int * field = (int *)lv_event_get_user_data(e);
+    *field = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+}
+static void on_snd_vol(lv_event_t * e) {
+    lv_obj_t * s = lv_event_get_target(e);
+    settings.sound_volume = (int)lv_slider_get_value(s);
+    if (snd_lbl_vol) lv_label_set_text_fmt(snd_lbl_vol, "%d%%", settings.sound_volume);
+    if (lv_event_get_code(e) == LV_EVENT_RELEASED) settings_save();   /* once, not per step */
+}
+static void on_snd_quiet(lv_event_t * e) {
+    lv_obj_t * dd = lv_event_get_target(e);
+    int which = (int)(intptr_t)lv_event_get_user_data(e);
+    int v = (int)lv_dropdown_get_selected(dd);
+    if (which == 0) settings.sound_quiet_from = v; else settings.sound_quiet_to = v;
+    settings_save();
+}
+static void on_snd_test(lv_event_t * e) { (void)e; sound_test(); }
+static void on_snd_modal_delete(lv_event_t * e) { (void)e; snd_lbl_vol = NULL; }
+
+/* A switch row bound to an int field of settings. */
+static void snd_switch_row(lv_obj_t * p, int y, const char * title, int * field) {
+    lv_obj_t * r = panel_row(p, y, title, NULL);
+    lv_obj_t * sw = lv_switch_create(r);
+    lv_obj_set_size(sw, SX(64), SY(30));
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, SX(-4), 0);
+    if (*field) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, on_snd_switch, LV_EVENT_VALUE_CHANGED, field);
+}
+
+static void open_sound_modal(lv_event_t * e) {
+    (void)e;
+    lv_obj_t * p = modal_open(tr("Geluid", "Sound"), 900);
+    lv_obj_add_event_cb(p, on_snd_modal_delete, LV_EVENT_DELETE, NULL);
+    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(p, LV_DIR_VER);
+    int y = 70;
+
+    snd_switch_row(p, y, tr("Geluid", "Sound"), &settings.sound_enabled);
+    y += 86;
+    snd_switch_row(p, y, tr("Nieuwe berichten", "New messages"), &settings.sound_messages);
+    y += 86;
+    snd_switch_row(p, y, tr("Meldingen van buiten", "Notifications from outside"), &settings.sound_notify);
+    y += 86;
+    snd_switch_row(p, y, tr("Deurbel", "Doorbell"), &settings.sound_doorbell);
+    y += 86;
+
+    lv_obj_t * r = panel_row(p, y, tr("Volume", "Volume"), &snd_lbl_vol);
+    lv_label_set_text_fmt(snd_lbl_vol, "%d%%", settings.sound_volume);
+    lv_obj_t * s = row_slider(r, 0, 100, settings.sound_volume, on_snd_vol);
+    lv_obj_add_event_cb(s, on_snd_vol, LV_EVENT_RELEASED, NULL);
+    y += 86;
+
+    snd_switch_row(p, y, tr("Stille uren", "Quiet hours"), &settings.sound_quiet);
+    y += 86;
+    r = panel_row(p, y, tr("Stil van", "Quiet from"), NULL);
+    {
+        static char hours[24 * 6 + 1];
+        if (!hours[0]) {
+            size_t o = 0;
+            for (int h = 0; h < 24; h++) o += (size_t)snprintf(hours + o, sizeof hours - o, h ? "\n%02d:00" : "%02d:00", h);
+        }
+        for (int k = 0; k < 2; k++) {
+            lv_obj_t * dd = lv_dropdown_create(r);
+            lv_dropdown_set_options(dd, hours);
+            lv_dropdown_set_selected(dd, (uint16_t)(k == 0 ? settings.sound_quiet_from : settings.sound_quiet_to));
+            lv_obj_set_width(dd, SX(120));
+            lv_obj_align(dd, LV_ALIGN_RIGHT_MID, k == 0 ? SX(-176) : SX(-12), 0);
+            lv_obj_add_event_cb(dd, on_snd_quiet, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)k);
+        }
+        lv_obj_t * tl = lv_label_create(r);
+        lv_label_set_text(tl, tr("tot", "to"));
+        lv_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_align(tl, LV_ALIGN_RIGHT_MID, SX(-142), 0);
+    }
+    y += 86;
+    snd_switch_row(p, y, tr("Urgent en deurbel ook in stille uren", "Urgent and doorbell in quiet hours too"),
+                   &settings.sound_quiet_urgent);
+    y += 86;
+
+    lv_obj_t * b = modal_small_btn(p, SX(200), tr("Test", "Test"), 0x2e6e3a, on_snd_test, 0);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+    lv_obj_t * bl = lv_label_create(p);
+    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(bl, SF(14), 0);
+    lv_obj_set_width(bl, SX(540));
+    lv_label_set_long_mode(bl, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(bl, tr("Speelt alle geluiden na elkaar: bericht, melding, urgente melding, deurbel.",
+                             "Plays every sound in a row: message, notification, urgent notification, doorbell."));
+    lv_obj_align(bl, LV_ALIGN_TOP_LEFT, SX(220), SY(y + 6));
+    y += 66;
+
+    lv_obj_t * q = lv_label_create(p);
+    lv_obj_set_style_text_color(q, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(q, SF(14), 0);
+    lv_obj_set_width(q, SX(740));
+    lv_label_set_long_mode(q, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(q, tr("Alleen op ReToon (toon-sound). Toon 2 heeft een zachte zoemer, Toon 1 alleen geluid als er een "
+                            "luidspreker in zit. Een bericht of melding klinkt een keer; hetzelfde soort geluid hooguit "
+                            "eens per 10 seconden. Zelfde tijd bij van en tot = geen stille uren.",
+                            "ReToon only (toon-sound). The Toon 2 has a faint buzzer, a Toon 1 only sounds with a speaker "
+                            "fitted. A message or notification sounds once; the same kind at most once per 10 seconds. "
+                            "The same from and to time = no quiet hours."));
+    lv_obj_align(q, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+}
+
 static void open_mqtt_modal(lv_event_t * e) {
     (void)e;
     lv_obj_t * p = modal_open("MQTT", 760);
@@ -7971,6 +8084,10 @@ lv_obj_t * screen_settings_create(void) {
               tr("licht & zonwering", "lights & blinds"), open_domoticz); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_CHARGE, tr("Energie", "Energy"),
               tr("grafieken & verbruik", "charts & usage"), open_energy_stats); n++;
+    if (sound_available()) {           /* ReToon only: stock has no sound */
+        make_tile(GX(n), GY(n), NULL, LV_SYMBOL_VOLUME_MAX, tr("Geluid", "Sound"),
+                  tr("berichten, deurbel", "messages, doorbell"), open_sound_modal); n++;
+    }
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_HOME, "Home Assistant",
               tr("host, token, entiteiten", "host, token, entities"), open_ha_entities_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_HOME, "Homey",
@@ -8053,6 +8170,8 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);
     else if (!strcmp(which, "integrations")) open_integrations_modal(NULL);
     else if (!strcmp(which, "notify"))  open_notify_modal(NULL);
+    else if (!strcmp(which, "sound"))   open_sound_modal(NULL);
+    else if (!strcmp(which, "soundtest")) { open_sound_modal(NULL); on_snd_test(NULL); }
     else if (!strcmp(which, "heating")) open_heating_modal(NULL);
     else if (!strcmp(which, "chinst"))  { open_heating_modal(NULL); open_chinst_dialog(NULL); }
     else if (!strcmp(which, "chinstman")) {

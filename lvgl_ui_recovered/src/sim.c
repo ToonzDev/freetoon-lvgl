@@ -34,6 +34,7 @@
 #include "energy.h"
 #include "meteradapter.h"
 #include "inbox.h"
+#include "sound.h"
 #include "ventilation.h"
 #include "efanlamp.h"
 #include "anim_overlay.h"
@@ -2008,6 +2009,11 @@ int main(int argc, char ** argv) {
                 extern void doorbell_ui_init(void);
                 if (!db_init && !(settings.enable_ha && settings.ha_host[0])) { doorbell_ui_init(); db_init = 1; }
                 ha_state.doorbell_seq++;
+                {   /* as homeassistant.c's ring (SIM_SOUND=1: logged) */
+                    char key[16];
+                    snprintf(key, sizeof key, "%d", ha_state.doorbell_seq);
+                    sound_play(SOUND_DOORBELL, key);
+                }
                 pump(20);
             }
             else if (!strncmp(argv[a], "wait:", 5))   /* let background fetches land */

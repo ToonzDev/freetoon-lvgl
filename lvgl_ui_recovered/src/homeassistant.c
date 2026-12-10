@@ -14,6 +14,7 @@
 #include "notify.h"
 #include "settings.h"
 #include "shell_util.h"
+#include "sound.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1198,6 +1199,11 @@ static void apply_doorbell(const char * body) {
     armed = 0;                    /* re-arm only after it returns to off */
     /* Signal the UI immediately so the doorbell overlay appears right away */
     ha_state.doorbell_seq++;
+    {   /* the ring itself (not the Camera tile): ding-dong on ReToon (sound.h) */
+        char key[16];
+        snprintf(key, sizeof key, "%d", ha_state.doorbell_seq);
+        sound_play(SOUND_DOORBELL, key);
+    }
     /* Also attempt to fetch initial snapshot if camera is already awake */
     if (fetch_doorbell_snapshot() == 0)
         ha_state.doorbell_frame++;

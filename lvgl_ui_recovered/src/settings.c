@@ -48,6 +48,15 @@ settings_t settings = {
     .domoticz_show_hidden = 0,      /* Domoticz '$' devices: not listed */
     .doorbell_start = "",           /* Camera tile: no HA start entity */
     .calendar_colors = 0,           /* a bar per calendar (with 2+ calendars): off by default */
+    .sound_enabled = 0,             /* ReToon sounds: off until switched on */
+    .sound_messages = 1,
+    .sound_notify = 1,
+    .sound_doorbell = 1,
+    .sound_volume = 80,
+    .sound_quiet = 1,
+    .sound_quiet_from = 23,
+    .sound_quiet_to = 7,
+    .sound_quiet_urgent = 1,
     .language          = 0,   /* LANG_NL */
     .dim_bars_swap     = 0,
     .dim_bars_vertical = 0,
@@ -338,6 +347,15 @@ void settings_load(void) {
             snprintf(settings.calendar_feed_style, sizeof settings.calendar_feed_style, "%s", v);
             settings_sanitize_str(settings.calendar_feed_style);
         }
+        else if (strcmp(k, "sound_enabled")      == 0) settings.sound_enabled      = iv ? 1 : 0;
+        else if (strcmp(k, "sound_messages")     == 0) settings.sound_messages     = iv ? 1 : 0;
+        else if (strcmp(k, "sound_notify")       == 0) settings.sound_notify       = iv ? 1 : 0;
+        else if (strcmp(k, "sound_doorbell")     == 0) settings.sound_doorbell     = iv ? 1 : 0;
+        else if (strcmp(k, "sound_volume")       == 0) settings.sound_volume       = iv < 0 ? 0 : iv > 100 ? 100 : iv;
+        else if (strcmp(k, "sound_quiet")        == 0) settings.sound_quiet        = iv ? 1 : 0;
+        else if (strcmp(k, "sound_quiet_from")   == 0) settings.sound_quiet_from   = (iv >= 0 && iv <= 23) ? iv : 23;
+        else if (strcmp(k, "sound_quiet_to")     == 0) settings.sound_quiet_to     = (iv >= 0 && iv <= 23) ? iv : 7;
+        else if (strcmp(k, "sound_quiet_urgent") == 0) settings.sound_quiet_urgent = iv ? 1 : 0;
         else if (strcmp(k, "weather_location")  == 0)
             snprintf(settings.weather_location,
                      sizeof settings.weather_location, "%s", v);
@@ -1189,6 +1207,15 @@ static void settings_write_file(void) {
     fprintf(f, "dim_center_width=%d\n",    settings.dim_center_width);
     fprintf(f, "calendar_colors=%d\n",     settings.calendar_colors);
     fprintf(f, "calendar_feed_style=%s\n", settings.calendar_feed_style);
+    fprintf(f, "sound_enabled=%d\n",       settings.sound_enabled);
+    fprintf(f, "sound_messages=%d\n",      settings.sound_messages);
+    fprintf(f, "sound_notify=%d\n",        settings.sound_notify);
+    fprintf(f, "sound_doorbell=%d\n",      settings.sound_doorbell);
+    fprintf(f, "sound_volume=%d\n",        settings.sound_volume);
+    fprintf(f, "sound_quiet=%d\n",         settings.sound_quiet);
+    fprintf(f, "sound_quiet_from=%d\n",    settings.sound_quiet_from);
+    fprintf(f, "sound_quiet_to=%d\n",      settings.sound_quiet_to);
+    fprintf(f, "sound_quiet_urgent=%d\n",  settings.sound_quiet_urgent);
     fprintf(f, "ot_bridge_mode=%s\n",      settings.ot_bridge_mode);
     fprintf(f, "otgw_host=%s\n",           settings.otgw_host);
     fprintf(f, "otgw_user=%s\n",           settings.otgw_user);
