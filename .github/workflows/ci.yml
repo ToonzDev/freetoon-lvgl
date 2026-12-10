@@ -99,6 +99,18 @@ jobs:
         run: sh scripts/radar_golden.sh lvgl_ui_recovered/build-sim/toonui-sim
       - name: Radar frames as stored (Toon 1 geometry)
         run: sh scripts/radar_golden.sh lvgl_ui_recovered/build-sim1/toonui-sim1
+      # ui_check_matrix.sh freezes the clock with faketime so the clock tiles show the same
+      # digits on every run. Without it the check still works, on the real clock (it prints a
+      # note), so a failed install must not fail the job.
+      - name: Install faketime (frozen clock for the layout check)
+        run: |
+          command -v faketime >/dev/null && { echo "faketime already present"; exit 0; }
+          for i in 1 2 3; do
+            sudo apt-get update -qq -o Acquire::Retries=3 &&
+            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 faketime && exit 0
+            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
+          done
+          echo "::warning::faketime not installed; the layout check runs on the real clock"
       # Last in the job, so a layout finding does not hide the redraw results above.
       # Soft fail for now: new findings show as warnings, in the job summary and as an
       # artifact, but they do not make the pipeline red (continue-on-error).
