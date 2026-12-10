@@ -32,7 +32,6 @@
 #define CATALOG_URL "https://raw.githubusercontent.com/ToonzDev/freetoon-integrations/main/catalog/index.json"
 #define INSTALL_HELPER "/mnt/data/integrations-install.sh"
 
-#define COL_BUSY     (settings.home_light_mode ? 0xd97706 : 0x6a5424)
 
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * list_box = NULL;
@@ -388,7 +387,7 @@ static void on_action_clicked(lv_event_t * e) {
         ent->action_status = 2;
         if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Verwijderen...", "Removing..."));
         if (ent->btn_action)
-            lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(COL_BUSY), 0);
+            lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
         pthread_t t;
         if (pthread_create(&t, NULL, uninstall_thread, ent) == 0)
             pthread_detach(t);
@@ -412,7 +411,7 @@ static void on_action_clicked(lv_event_t * e) {
         ent->action_status = 1;
         if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Installeren...", "Installing..."));
         if (ent->btn_action)
-            lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(COL_BUSY), 0);
+            lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
         pthread_t t;
         if (pthread_create(&t, NULL, install_thread, ent) == 0)
             pthread_detach(t);
@@ -453,7 +452,7 @@ static void on_update_clicked(lv_event_t * e) {
     ent->is_updating = 1;
     ent->action_status = 1;
     if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Updaten...", "Updating..."));
-    if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(COL_BUSY), 0);
+    if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
     if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
 #ifdef WASM_BUILD
     char payload[96];
@@ -476,7 +475,7 @@ static void update_row_state(integration_t * ent) {
         if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
         if (ent->badge_lbl) lv_label_set_text(ent->badge_lbl, "");
         if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Herstarten...", "Restarting..."));
-        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(COL_BUSY), 0);
+        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
         return;
     }
     if (ent->action_status == 1) {
@@ -485,14 +484,14 @@ static void update_row_state(integration_t * ent) {
         if (ent->btn_action_lbl)
             lv_label_set_text(ent->btn_action_lbl, ent->is_updating ? tr("Updaten...", "Updating...")
                                                                     : tr("Installeren...", "Installing..."));
-        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(COL_BUSY), 0);
+        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
         return;
     }
     if (ent->action_status == 2) {
         if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
         if (ent->badge_lbl) lv_label_set_text(ent->badge_lbl, "");
         if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Verwijderen...", "Removing..."));
-        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(COL_BUSY), 0);
+        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
         return;
     }
     if (ent->action_status == 3 || ent->action_status == 4) {

@@ -28,7 +28,6 @@
 #include <string.h>
 #include <stdint.h>
 
-#define COL_PICK      0xddaa44      /* Verlichting tile accent */
 
 #define TLS_MAX (DOMOTICZ_MAX_DEV + HA_DEVICE_MAX + HY_MAX_DEV + HUE_MAX_LIGHTS + HUE_MAX_GROUPS + 40)
 
@@ -91,7 +90,7 @@ static void refresh_marks(void) {
         snprintf(txt, sizeof txt, "%d  %s", k + 1, name);
         ui_label_set_text_cached(chip_lbl[k], txt, chip_txt[k], sizeof chip_txt[k]);
         int fits = k < cap;
-        ui_obj_set_style_border_color(chip[k], lv_color_hex(k == sel ? COL_PICK : THEME_BORDER), 0);
+        ui_obj_set_style_border_color(chip[k], lv_color_hex(k == sel ? UI_TILE_LIGHTS : THEME_BORDER), 0);
         ui_obj_set_style_border_width(chip[k], k == sel ? 3 : 1, 0);
         ui_obj_set_style_text_color(chip_lbl[k], lv_color_hex(fits ? THEME_TEXT_HI : THEME_TEXT_DIM), 0);
         ui_obj_set_style_bg_opa(chip[k], fits ? LV_OPA_COVER : LV_OPA_50, 0);
@@ -112,7 +111,7 @@ static void refresh_marks(void) {
         int at = -1;
         for (int k = 0; k < TL_SLOTS && at < 0; k++)
             if (!strcmp(rows[i].ref, cur[k])) at = k;
-        ui_obj_set_style_border_color(rows[i].card, lv_color_hex(at >= 0 ? COL_PICK : THEME_BORDER), 0);
+        ui_obj_set_style_border_color(rows[i].card, lv_color_hex(at >= 0 ? UI_TILE_LIGHTS : THEME_BORDER), 0);
         ui_obj_set_style_border_width(rows[i].card, at >= 0 ? 2 : (settings.home_light_mode ? 1 : 0), 0);
         if (at >= 0) {
             ui_label_set_text_fmt(rows[i].badge, "%d", at + 1);
@@ -194,7 +193,7 @@ static void add_row(const char * ref, const char * name, int available, int dimm
 
     r->badge = lv_label_create(c);
     lv_obj_set_size(r->badge, bw, is_t1 ? 34 : SY(38));
-    lv_obj_set_style_bg_color(r->badge, lv_color_hex(COL_PICK), 0);
+    lv_obj_set_style_bg_color(r->badge, lv_color_hex(UI_TILE_LIGHTS), 0);
     lv_obj_set_style_bg_opa(r->badge, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(r->badge, 8, 0);
     lv_obj_set_style_text_font(r->badge, SF(22), 0);

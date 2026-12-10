@@ -67,7 +67,6 @@
 #include <math.h>
 #include <unistd.h>
 
-#define COL_BURNER_RED  0xff5544      /* the radiator: same red as the hot-water tap */
 
 static lv_obj_t * scr_root = NULL;
 
@@ -582,7 +581,7 @@ static void th_status_update(void) {
         if (tile_lbl_water) ui_obj_add_flag(tile_lbl_water, LV_OBJ_FLAG_HIDDEN);
         return;
     }
-    uint32_t col = toon_state.dhw_on ? 0xff5544 : (settings.home_light_mode ? 0x0284c7 : 0x66bbff);
+    uint32_t col = toon_state.dhw_on ? UI_FLAME : (settings.home_light_mode ? 0x0284c7 : 0x66bbff);
     ui_obj_set_style_img_recolor(tile_img_faucet, lv_color_hex(col), 0);
     th_place_abs(tile_img_faucet, p0.x1, top);
     ui_obj_clear_flag(tile_img_faucet, LV_OBJ_FLAG_HIDDEN);
@@ -2277,7 +2276,7 @@ static void tl_pop_open(int slot) {
     lv_obj_set_size(card, cw, ch);
     lv_obj_center(card);
     lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_border_color(card, lv_color_hex(0xddaa44), 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(UI_TILE_LIGHTS), 0);
     lv_obj_set_style_border_width(card, 2, 0);
     lv_obj_set_style_radius(card, 16, 0);
     lv_obj_set_style_pad_all(card, t1 ? 14 : SX(18), 0);
@@ -2293,7 +2292,7 @@ static void tl_pop_open(int slot) {
 
     tl_pop_val = lv_label_create(card);
     lv_obj_set_style_text_font(tl_pop_val, SF(24), 0);
-    lv_obj_set_style_text_color(tl_pop_val, lv_color_hex(0xddaa44), 0);
+    lv_obj_set_style_text_color(tl_pop_val, lv_color_hex(UI_TILE_LIGHTS), 0);
     lv_label_set_text(tl_pop_val, "");
     lv_obj_align(tl_pop_val, LV_ALIGN_TOP_RIGHT, 0, 4);
 
@@ -2302,7 +2301,7 @@ static void tl_pop_open(int slot) {
     lv_obj_align(tl_pop_slider, LV_ALIGN_CENTER, 0, t1 ? -6 : SY(-6));
     lv_slider_set_range(tl_pop_slider, 1, 100);
     lv_obj_set_style_bg_color(tl_pop_slider, lv_color_hex(0x283848), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(tl_pop_slider, lv_color_hex(0xddaa44), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(tl_pop_slider, lv_color_hex(UI_TILE_LIGHTS), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(tl_pop_slider, lv_color_hex(0xffffff), LV_PART_KNOB);
     lv_obj_set_style_pad_all(tl_pop_slider, t1 ? 8 : SY(9), LV_PART_KNOB);
     lv_obj_set_ext_click_area(tl_pop_slider, t1 ? 18 : SY(20));
@@ -2576,7 +2575,7 @@ static void update_tile_lights(void) {
         ui_obj_set_style_bg_color(r->sw, lv_color_hex((known && on) ? 0x2e6e3a : (settings.home_light_mode ? 0xd0d8e2 : 0x283848)), 0);
         ui_obj_set_style_text_color(r->st, lv_color_hex((known && on) ? 0xffffff : (settings.home_light_mode ? 0x485868 : 0x88aabb)), 0);
         if (has_slider) {
-            ui_obj_set_style_bg_color(r->slider, lv_color_hex((known && on) ? 0xddaa44 : 0x667080), LV_PART_INDICATOR);
+            ui_obj_set_style_bg_color(r->slider, lv_color_hex((known && on) ? UI_TILE_LIGHTS : 0x667080), LV_PART_INDICATOR);
             /* the user's drag wins until the source has had time to report it */
             if (!lv_obj_has_state(r->slider, LV_STATE_PRESSED) && (!r->hold_ms || lv_tick_elaps(r->hold_ms) > 4000)) {
                 int v = lvl[i] < 1 ? 1 : lvl[i];
@@ -4929,7 +4928,7 @@ lv_obj_t * screen_home_create(void) {
     ui_img_set_src(tile_img_flame, &icon_radiator);
     lv_img_set_zoom(tile_img_flame, th_icon_zoom(th_w));
     lv_img_set_pivot(tile_img_flame, 0, 0);      /* zoomed from the top-left (th_status_update) */
-    ui_obj_set_style_img_recolor(tile_img_flame, lv_color_hex(COL_BURNER_RED), 0);
+    ui_obj_set_style_img_recolor(tile_img_flame, lv_color_hex(UI_FLAME), 0);
     ui_obj_set_style_img_recolor_opa(tile_img_flame, 255, 0);
     lv_obj_align_to(tile_img_flame, lbl_t_temp, LV_ALIGN_OUT_BOTTOM_MID, 0, th_is_compact ? 2 : 4);
     ui_obj_add_flag(tile_img_flame, LV_OBJ_FLAG_HIDDEN);
@@ -4939,7 +4938,7 @@ lv_obj_t * screen_home_create(void) {
     ui_img_set_src(tile_img_faucet, &icon_faucet);
     lv_img_set_zoom(tile_img_faucet, th_icon_zoom(th_w));
     lv_img_set_pivot(tile_img_faucet, 0, 0);
-    ui_obj_set_style_img_recolor(tile_img_faucet, lv_color_hex(0xff5544), 0);
+    ui_obj_set_style_img_recolor(tile_img_faucet, lv_color_hex(UI_FLAME), 0);
     ui_obj_set_style_img_recolor_opa(tile_img_faucet, 255, 0);
     lv_obj_align_to(tile_img_faucet, lbl_t_temp, LV_ALIGN_OUT_BOTTOM_MID, 0, th_is_compact ? 2 : 4);
     ui_obj_add_flag(tile_img_faucet, LV_OBJ_FLAG_HIDDEN);
@@ -4947,7 +4946,7 @@ lv_obj_t * screen_home_create(void) {
     tile_img_drop = lv_img_create(th);
     ui_img_set_src(tile_img_drop, &icon_drop);
     lv_img_set_zoom(tile_img_drop, (th_is_compact ? 180 : (DISP_VER < 600 ? 200 : 256)));
-    ui_obj_set_style_img_recolor(tile_img_drop, lv_color_hex(0xff5544), 0);
+    ui_obj_set_style_img_recolor(tile_img_drop, lv_color_hex(UI_FLAME), 0);
     ui_obj_set_style_img_recolor_opa(tile_img_drop, 255, 0);
     lv_obj_align_to(tile_img_drop, tile_img_faucet, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
     ui_obj_add_flag(tile_img_drop, LV_OBJ_FLAG_HIDDEN);
@@ -5543,7 +5542,7 @@ lv_obj_t * screen_home_create(void) {
         /* Lights: a placeable button tile that opens the lights screen (the same
          * backend as the retractable side handle). Hidden until added in the editor. */
         tile_t lt;
-        make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Verlichting", "Lighting"), 0xddaa44, on_lights_tile, &lt);
+        make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Verlichting", "Lighting"), UI_TILE_LIGHTS, on_lights_tile, &lt);
         lv_obj_add_event_cb(lt.tile, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
         tile_lights_lbl_default = lv_label_create(lt.tile);
         ui_obj_set_style_text_color(tile_lights_lbl_default, lv_color_hex(THEME_TEXT_HI), 0);
@@ -5599,7 +5598,7 @@ lv_obj_t * screen_home_create(void) {
             lv_slider_set_range(r->slider, 1, 100);
             lv_obj_set_size(r->slider, SX(80), SY(10));
             lv_obj_set_style_bg_color(r->slider, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x283848), LV_PART_MAIN);
-            lv_obj_set_style_bg_color(r->slider, lv_color_hex(0xddaa44), LV_PART_INDICATOR);
+            lv_obj_set_style_bg_color(r->slider, lv_color_hex(UI_TILE_LIGHTS), LV_PART_INDICATOR);
             lv_obj_set_style_bg_color(r->slider, lv_color_hex(0xffffff), LV_PART_KNOB);
             lv_obj_set_style_pad_all(r->slider, SY(5), LV_PART_KNOB);
             lv_obj_set_ext_click_area(r->slider, SY(12));
@@ -5832,7 +5831,7 @@ lv_obj_t * screen_home_create(void) {
         /* Homey flows tile: a button per chosen flow; long press = chooser */
         if (layout_find(LT_HOMEY_FLOWS)) {
             tile_t hf_t;
-            make_tile(scr_root, 0, 0, 200, 150, LT_HOMEY_FLOWS, tr("Homey flows", "Homey flows"), 0xc062d8, NULL, &hf_t);
+            make_tile(scr_root, 0, 0, 200, 150, LT_HOMEY_FLOWS, tr("Homey flows", "Homey flows"), UI_TILE_FLOWS, NULL, &hf_t);
             tile_hflows = hf_t.tile;
             tf_tile_build(tile_hflows, hf_t.title);
         }

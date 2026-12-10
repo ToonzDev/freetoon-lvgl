@@ -4,6 +4,7 @@
  * No colour, no icons; this is the screen we want visible while idle.
  */
 #include "screens.h"
+#include "ui_style.h"
 #include "wxblock.h"
 #include "flame_anim.h"
 #include "radar_view.h"
@@ -861,7 +862,7 @@ static void refresh_cb(lv_timer_t * t) {
     if (dim_img_water) ui_obj_add_flag(dim_img_water, LV_OBJ_FLAG_HIDDEN);   /* the tap is the water icon */
     if (dim_img_drop)  ui_obj_add_flag(dim_img_drop,  LV_OBJ_FLAG_HIDDEN);   /* the tap has its own drop */
     if (dim_img_faucet && dim_lbl_water) {
-        uint32_t col = toon_state.dhw_on ? 0xff5544 : 0x66bbff;
+        uint32_t col = toon_state.dhw_on ? UI_FLAME : 0x66bbff;
         if (toon_state.dhw_on || water_txt) {
             ui_obj_set_style_img_recolor(dim_img_faucet, lv_color_hex(col), 0);
             ui_obj_clear_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
@@ -1528,7 +1529,7 @@ lv_obj_t * screen_dim_grid_create(void) {
     dim_img_flame = lv_img_create(wrow);
     ui_img_set_src(dim_img_flame, &icon_radiator);
     lv_img_set_zoom(dim_img_flame, 256);
-    ui_obj_set_style_img_recolor(dim_img_flame, lv_color_hex(0xff5544), 0);
+    ui_obj_set_style_img_recolor(dim_img_flame, lv_color_hex(UI_FLAME), 0);
     ui_obj_set_style_img_recolor_opa(dim_img_flame, 255, 0);
     ui_obj_add_flag(dim_img_flame, LV_OBJ_FLAG_HIDDEN);
     flame_anim_attach(dim_img_flame);
@@ -1536,14 +1537,14 @@ lv_obj_t * screen_dim_grid_create(void) {
     dim_img_faucet = lv_img_create(wrow);
     ui_img_set_src(dim_img_faucet, &icon_faucet);
     lv_img_set_zoom(dim_img_faucet, 256);
-    ui_obj_set_style_img_recolor(dim_img_faucet, lv_color_hex(0xff5544), 0);
+    ui_obj_set_style_img_recolor(dim_img_faucet, lv_color_hex(UI_FLAME), 0);
     ui_obj_set_style_img_recolor_opa(dim_img_faucet, 255, 0);
     ui_obj_add_flag(dim_img_faucet, LV_OBJ_FLAG_HIDDEN);
 
     dim_img_drop = lv_img_create(wrow);
     ui_img_set_src(dim_img_drop, &icon_drop);
     lv_img_set_zoom(dim_img_drop, 256);
-    ui_obj_set_style_img_recolor(dim_img_drop, lv_color_hex(0xff5544), 0);
+    ui_obj_set_style_img_recolor(dim_img_drop, lv_color_hex(UI_FLAME), 0);
     ui_obj_set_style_img_recolor_opa(dim_img_drop, 255, 0);
     ui_obj_add_flag(dim_img_drop, LV_OBJ_FLAG_HIDDEN);
 
