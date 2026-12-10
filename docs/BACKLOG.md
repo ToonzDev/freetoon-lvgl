@@ -1095,3 +1095,13 @@
 - FreeToon on the original software reads its own store after a return from ReToon (read_own, switched on by "Naar ReToon"; series that are new on ReToon are marked too since 2026-12-10), so FreeToon shows no gap. Eneco's own UI (qt-gui) and ToonStore apps that read hcb_rrd do: hcb_rrd has nothing for the time on ReToon.
 - Idea: at the first start on the original software after a return, per series, write the bins that are empty in hcb_rrd but filled in the own store back with setRrdData (as rrd_repair.c does for a meter swap): the hour (5yrhours) and day (10yrdays) archives, plugs through the same uuid mapping as the import, the .rra files backed up first. Only fill gaps, never overwrite what hcb_rrd wrote since the boot. Watch a meter swap during the ReToon period (counter jumps).
 - About a day of work including tests. Worth it once FreeToon on ReToon is released for everyone; not needed for FreeToon users themselves.
+
+### 127. Sonos: "Audiobericht", have a speaker read out a text
+- **Request** (2026-12-10): send a typed text to a Sonos speaker (or all speakers) that reads it out loud, as "Audiobericht" did in the Sonos QML app.
+- **How the QML app did it**: it did no speech itself. It called the node-sonos-http-api server: `GET /<zone>/say/<text>/nl-nl/<volume>` for one speaker and `/sayall/...` for all of them, with Dutch (nl-nl), a message volume of 20-100, and a time limit of 60 s; that server made the speech and played it. The app kept a list of saved texts, a speaker for messages and the message volume (MessageScreen.qml).
+- **What FreeToon has**: the Sonos plugin (freetoon-integrations sonos, `sonos_daemon.c` / `screen_sonos.c`) talks UPnP/SOAP to the speakers directly, without node-sonos-http-api. So FreeToon needs its own path:
+  1. Speech: an MP3 of the text from a TTS service (e.g. the Google Translate TTS URL, VoiceRSS with a key) or from a TTS engine on the network; the speaker must be able to fetch it, so either a public URL or a file FreeToon serves on :10081.
+  2. Playing: remember the speaker's state (what was playing, position, volume), `SetAVTransportURI` + `Play` with the clip at the message volume, wait for the end, put the old state back (as node-sonos-http-api's say does). Grouped speakers: play on the group coordinator; "all speakers" = each group.
+  3. Optional: when the user runs node-sonos-http-api anyway, just call its `say` (setting "TTS via node-sonos-http-api").
+- **Where**: a "Bericht" button on the Sonos screen (text via the keyboard, a list of saved texts, speaker and volume), plus `POST /api/sonos/say` so Home Assistant / Telegram / rules can use it too.
+- **Open**: which TTS source (free, no key, Dutch); how long a text may be; what happens while a message plays.
