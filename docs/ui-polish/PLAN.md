@@ -46,7 +46,7 @@ there is no 16 px step.
   per open, so they follow. Cached screens (home, dim) need `ui_refresh_theme()`.
 - Navigation is `ui_push` / `ui_pop` / `ui_push_owned`. A frame can sit on top of it.
 - Soak covered 8 screens and `sim.c` had two screen lists (`SCREENS[]`, `OWNED[]`): fixed by the registry (phase 0).
-- `sim_sheets.py` lives outside the repo (`/Users/heinjan/.kiro/crew/workspace/toon1/`).
+- `scripts/sim_sheets.py` makes the OLD/NEW sheets (phase 0, done).
 - Marketplace `.so` plugins use the host (`plugin_abi.h`). Keep new helpers internal;
   bump `FT_PLUGIN_ABI_VERSION` if an exported function changes.
 - `layout` and `dim_layout` render blank in the sim (check why before using them in tests).
@@ -66,10 +66,13 @@ there is no 16 px step.
       optional `prep` data hook) used by `all` (and so the checker), `redrawstat`, `scrollbench`, the single-screen
       mode and the soak. `OWNED[]` is gone. `all` also renders `efanlamp` and `chart_24h` now (40 files, was 38);
       `ha_picker` pushes itself and is soak only. Branch `sim-screen-registry`. A screen opened with
-      `ui_push_owned` in the app must carry `SCR_OWNED`. Still open: `sheets` use the outside script (below).
+      `ui_push_owned` in the app must carry `SCR_OWNED`.
 - [x] Soak over all owned screens, not 8: 13 now (added `tilelights`, `tileflows`, `schedule_sw`, `prices`, `homey`).
       ASan, 30 rounds: stable (screens=5, timers=12, same as before), no ASan or leak report.
-- [ ] Move `sim_sheets.py` into `scripts/`, make it deterministic (`faketime`, `SIM_ANIM=0`).
+- [x] `scripts/sim_sheets.py`: builds OLD (git ref) and NEW (worktree) in Docker, renders the registry (`toonui-sim all`)
+      on Toon 1 and Toon 2 with frozen clock (`faketime`, TZ=UTC), `SIM_ANIM=0`, fixed mock data; OLD left, NEW right;
+      byte-identical screens are skipped and listed in `summary.txt`. Two runs give byte-identical files (checked with `diff -r`).
+      It has no screen list of its own. Tile mode (`--tile`) is kept.
 - [x] Allow-list: `scripts/ui_check_allow.txt` (7 Dec). Findings are matched on screen + kind + text,
       not on x,y (`ui_check_matrix.sh` normalizes both sides). The file may only shrink: fix the
       finding, delete the line; adding a line needs a reason in the PR text. Seeded from `main`:
@@ -95,6 +98,34 @@ there is no 16 px step.
 - [ ] TODO later: the data matrix (long names, extreme numbers) in the CI run.
 - [ ] Data matrix per screen: empty, normal, long names, extreme numbers, NL/EN, dark/light, Toon 1/2.
       Today the default mock hides many cases (lists show "(laden)", wifi has no networks).
+
+### Phase 0: open after the 10 Dec PRs (sheets A, data matrix B, UI fixes C)
+A = `sim-sheets-script`, B = `sim-data-matrix` (on A), C = `ui-fix-glyphs-m3`. All three were
+checked in the simulator only.
+
+Not tested yet:
+- [ ] C on a real Toon 1 and Toon 2: € and ³ in 16 px text (Toon 1: prices "gemiddeld €", stats
+      "Gas: € …/m³"), m³ on dim, grid dim, thermostat, stats and prices, one-line device names,
+      the setpoint line under the big temperature on both dim screens, the wider rate buttons.
+- [ ] C: a Telegram message with m³ (the daily gas line) was not sent.
+- [ ] A: CI does not install `faketime`, so the CI matrix runs on the real clock. Fine since the
+      clock boxes fit every digit pair (`disp_width_2digits`), but not frozen. Add
+      `apt-get install faketime` to the `sim` job.
+
+Still to do:
+- [ ] When B and C are both merged: delete the lines marked "fixed in branch ui-fix-glyphs-m3" in
+      `scripts/ui_check_allow_{full,long,extreme}.txt`, and add the "..." lines for cut device names
+      to `ui_check_allow_long.txt` (`devices TRUNC "Woonkamer plafondlamp boven de..."` and the shorter
+      forms; run `DATA_MODES=long` to get them).
+- [ ] Data matrix: no data yet for the heater (needs a mock OTGW host), the forecast radar and the
+      calendar; `empty` does not cover the new wifi, Itho settings and price lists.
+- [ ] Checker gap: with `SIM_DATA=long` on Toon 1 most device rows wrapped onto their state line,
+      but the checker reported only the cover row. Find out why (wrapped label with content height?).
+- [ ] The custom fonts (`lv_font_montserrat_56..116_*`, `lv_font_os_*`) have no € or ³. The matrix
+      (all data modes) found no text that uses them with those characters; NOGLYPH (B)
+      reports it if one does.
+- [ ] Pre-existing compiler warnings (not from these PRs): `screen_home_stock.c` format
+      truncation, `screen_settings.c` 2x, `screen_stats.c` 2x.
 
 ### Phase 1: tokens (`ui_style.h`)
 Spacing, radius, type roles, status colours. See STYLEGUIDE.md. No pixel change.
