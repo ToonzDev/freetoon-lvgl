@@ -74,6 +74,10 @@ int energy_readings(energy_readings_t * r) {
 }
 int energy_connected(void) { return g_readings; }
 float energy_power_w(void) { return 512.4f; }
+static int g_water_src;        /* energy.h's water source (WATER_SRC_*) */
+int water_source(void) { return g_water_src; }
+double water_raw_m3(void) { return g_water_src ? 512.25 : -1.0; }
+float water_now_lpm(void) { return g_water_src ? 7.5f : 0.0f; }
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
@@ -200,6 +204,17 @@ int main(void) {
     hist_shadow_feed_now(tf + 120);
     CHECK(hist_last("elec_quantity_nt", "5yrhours", &v, NULL, 0) == 0 && v == 7587046);
     hw_state.connected_p1 = 0;
+    /* water: a HomeWizard / Eneco source is not sampled here, the meter
+     * adapter's is (energy.h water_source) */
+    g_water_src = WATER_SRC_HOMEWIZARD;
+    hist_shadow_feed_now(tf + 180);
+    CHECK(hist_read("water_quantity", "10yrhours", 0, 0, 4, out, 0) == HIST_ENOSERIES);
+    CHECK(hist_read("water_flow", "5min", 0, 0, 4, out, 0) == HIST_ENOSERIES);
+    g_water_src = WATER_SRC_ADAPTER;
+    hist_shadow_feed_now(tf + 240);
+    CHECK(hist_last("water_quantity", "10yrhours", &v, NULL, 0) == 0 && v == 512250);         /* litres */
+    CHECK(hist_last("water_flow", "5min", &v, NULL, 0) == 0 && fabs(v - 7.5) < 0.006);        /* L/min */
+    g_water_src = WATER_SRC_NONE;
     g_readings = 0;
     np = hist_own_plugs(names, devs, 8);
     CHECK(np == 3 && !strcmp(names[0], "elec_plug_tuin") && !strcmp(devs[0], "dev_10"));

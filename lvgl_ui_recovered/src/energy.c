@@ -382,27 +382,150 @@ static float water_since_midnight(double cum_m3) {
     return out < 0 ? 0.0f : out;
 }
 
+/* --- water: the one source (energy.h) ------------------------------------ */
+#define WATER_ADAPTER_STALE_S 600     /* the own driver reports every ~10 s */
+#define WATER_ENECO_STALE_S   3600    /* the dataset may only come on a change */
+#define WATER_ENECO_FLOW_S    600     /* its flow counts this long */
+
+/* A client Toon: the master's water (state frame, client_link.c). */
+static struct {
+    volatile int    connected;
+    volatile double total_m3;         /* raw, <=0 = not known */
+    volatile float  lpm, session_l;
+    volatile int    session_active, session_age_s;
+    volatile double today_m3;         /* <0 = not sent */
+    volatile long   at;               /* time() of the last frame, 0 = never */
+} g_mw = { 0, 0, 0, 0, 0, 0, -1, 0 };
+
+void energy_master_water(int connected, double total_m3, float lpm, float session_l,
+                         int session_active, int session_age_s, double today_m3) {
+    g_mw.connected = connected;
+    g_mw.total_m3 = total_m3;
+    g_mw.lpm = lpm;
+    g_mw.session_l = session_l;
+    g_mw.session_active = session_active;
+    g_mw.session_age_s = session_age_s;
+    g_mw.today_m3 = today_m3;
+    g_mw.at = (long)time(NULL);
+}
+
+static int hw_water(void) {
+    return water_enabled() && hw_state.connected_water;
+}
+
 /* A water meter on the meter adapter (own Z-Wave driver, a v4 adapter's
- * input 2; meteradapter_own.c): used when no HomeWizard water meter is. */
+ * input 2; meteradapter_own.c). */
 static int adapter_water(double * m3) {
-    if (!meter_state.water_at || (long)time(NULL) - meter_state.water_at > 600 || meter_state.water_m3 <= 0) return 0;
-    *m3 = meter_state.water_m3;
+    if (!meter_state.water_at || (long)time(NULL) - meter_state.water_at > WATER_ADAPTER_STALE_S ||
+        meter_state.water_m3 <= 0) return 0;
+    if (m3) *m3 = meter_state.water_m3;
     return 1;
 }
 
-double water_meter_m3(void) {
+/* Eneco's water reader (happ_pwrusage waterUsage dataset, stock only). */
+static int eneco_water(void) {
+    return meter_state.ds_water_installed && meter_state.ds_water_at &&
+           (long)time(NULL) - meter_state.ds_water_at < WATER_ENECO_STALE_S;
+}
+
+int water_source(void) {
+    if (settings.client_mode)
+        return g_mw.connected && g_mw.at && (long)time(NULL) - g_mw.at < MASTER_STALE_S
+               ? WATER_SRC_MASTER : WATER_SRC_NONE;
+    if (hw_water())          return WATER_SRC_HOMEWIZARD;
+    if (adapter_water(NULL)) return WATER_SRC_ADAPTER;
+    if (eneco_water())       return WATER_SRC_ENECO;
+    return WATER_SRC_NONE;
+}
+
+const char * water_source_name(void) {
+    switch (water_source()) {
+        case WATER_SRC_HOMEWIZARD: return settings.toonwater_host[0] && !settings.enable_p1_water
+                                          ? "ToonWater" : "HomeWizard";
+        case WATER_SRC_ADAPTER:    return "meter adapter";
+        case WATER_SRC_ENECO:      return "Eneco";
+        case WATER_SRC_MASTER:     return "master";
+        default:                   return "";
+    }
+}
+
+int water_available(void) { return water_source() != WATER_SRC_NONE; }
+
+int water_configured(void) { return water_enabled() || water_available(); }
+
+float water_now_lpm(void) {
+    float v = 0;
+    switch (water_source()) {
+        case WATER_SRC_HOMEWIZARD: v = hw_state.water_lpm; break;
+        case WATER_SRC_ADAPTER:    v = meter_state.water_lpm; break;
+        case WATER_SRC_ENECO:
+            if ((long)time(NULL) - meter_state.ds_water_at < WATER_ENECO_FLOW_S)
+                v = meter_state.ds_water_lph / 60.0f;
+            break;
+        case WATER_SRC_MASTER:     v = g_mw.lpm; break;
+        default: break;
+    }
+    return isfinite(v) && v > 0 ? v : 0.0f;
+}
+
+float water_session_l(void) {
+    switch (water_source()) {
+        case WATER_SRC_HOMEWIZARD: return hw_state.water_session_l;
+        case WATER_SRC_MASTER:     return g_mw.session_l;
+        default:                   return 0.0f;
+    }
+}
+
+int water_session_active(void) {
+    switch (water_source()) {
+        case WATER_SRC_HOMEWIZARD: return hw_state.water_session_active;
+        case WATER_SRC_MASTER:     return g_mw.session_active;
+        default:                   return 0;
+    }
+}
+
+int water_session_age_s(void) {
+    switch (water_source()) {
+        case WATER_SRC_HOMEWIZARD: return hw_state.water_session_age_s;
+        case WATER_SRC_MASTER:     return g_mw.session_age_s;
+        default:                   return 0;
+    }
+}
+
+double water_raw_m3(void) {
     double a;
-    if ((!hw_state.connected_water || hw_state.water_total_m3 <= 0) && adapter_water(&a))
-        return a + settings.water_offset_m3;
-    if (!hw_state.connected_water || hw_state.water_total_m3 <= 0) return -1.0;
-    return (double)hw_state.water_total_m3 + settings.water_offset_m3;
+    switch (water_source()) {
+        case WATER_SRC_HOMEWIZARD:
+            if (hw_state.water_total_m3 > 0) return (double)hw_state.water_total_m3;
+            /* a HomeWizard without its starting reading set: the adapter's, as before */
+            return adapter_water(&a) ? a : -1.0;
+        case WATER_SRC_ADAPTER:
+            return adapter_water(&a) ? a : -1.0;
+        case WATER_SRC_ENECO:
+            return meter_state.ds_water_reading_l > 0 ? meter_state.ds_water_reading_l / 1000.0 : -1.0;
+        case WATER_SRC_MASTER:
+            return g_mw.total_m3 > 0 ? g_mw.total_m3 : -1.0;
+        default:
+            return -1.0;
+    }
+}
+
+double water_meter_m3(void) {
+    double m = water_raw_m3();
+    return m > 0 ? m + settings.water_offset_m3 : -1.0;
 }
 
 float energy_water_today_m3(void) {
-    double a;
-    if (!hw_state.connected_water && adapter_water(&a)) return water_since_midnight(a);
-    if (!hw_state.connected_water) return -1.0f;
-    return water_since_midnight((double)hw_state.water_total_m3);
+    int src = water_source();
+    if (src == WATER_SRC_NONE) return -1.0f;
+    if (src == WATER_SRC_MASTER && g_mw.today_m3 >= 0) return (float)g_mw.today_m3;
+    /* Eneco's own count of today (the stock "Water vandaag" tile) */
+    if (src == WATER_SRC_ENECO && meter_state.ds_water_day_l >= 0)
+        return (float)(meter_state.ds_water_day_l / 1000.0);
+    if (src == WATER_SRC_HOMEWIZARD) /* the counter as is, also while it reads 0 (as before) */
+        return water_since_midnight((double)hw_state.water_total_m3);
+    double m = water_raw_m3();
+    return m > 0 ? water_since_midnight(m) : -1.0f;
 }
 
 /* Today's total gas in m³ (<0 when unavailable). Was the trailing hour for a

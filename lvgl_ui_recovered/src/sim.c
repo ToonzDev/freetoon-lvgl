@@ -597,9 +597,27 @@ static void mock_state(void) {
     strcpy(weather_state.current_desc, "Zonnig");
     strcpy(weather_state.current_icon, "a");
     if (getenv("SIM_WX_ICON")) snprintf(weather_state.current_icon, sizeof weather_state.current_icon, "%s", getenv("SIM_WX_ICON"));   /* e.g. "aa" = clear night (moon) */
-    /* SIM_WATER_LPM=<l/min>: a HomeWizard watermeter that is pouring (dim water indicator). */
+    /* SIM_WATER_LPM=<l/min>: a HomeWizard watermeter that is pouring (dim water indicator).
+     * It counts as switched on (energy.h water_source asks water_enabled()). */
     if (getenv("SIM_WATER_LPM")) { hw_state.connected_water = 1; hw_state.water_lpm = (float)atof(getenv("SIM_WATER_LPM")); }
     if (getenv("SIM_WATER_M3"))  { hw_state.connected_water = 1; hw_state.water_total_m3 = (float)atof(getenv("SIM_WATER_M3")); }
+    if (getenv("SIM_WATER_LPM") || getenv("SIM_WATER_M3")) settings.enable_p1_water = 1;
+    /* SIM_WATER_ENECO="<L/h>,<litres today>[,<meter litres>]": Eneco's own
+     * water reader, as happ_pwrusage's waterUsage dataset, through the real
+     * BoxTalk dispatcher (boxtalk.c) */
+    if (getenv("SIM_WATER_ENECO")) {
+        double lph = 0, day = 0, rd = -1;
+        sscanf(getenv("SIM_WATER_ENECO"), "%lf,%lf,%lf", &lph, &day, &rd);
+        char xml[512], rds[64] = "";
+        if (rd > 0) snprintf(rds, sizeof rds, "<meterReading>%.0f</meterReading>", rd);
+        snprintf(xml, sizeof xml,
+            "<action class=\"invoke\" uuid=\"sim:happ_pwrusage\"><u:UpdateDataSet><waterUsage>"
+            "<installed>1</installed><value>%.0f</value><avgValue>NaN</avgValue>"
+            "<dayUsage>%.0f</dayUsage><avgDayValue>120</avgDayValue>%s</waterUsage></u:UpdateDataSet></action>",
+            lph, day, rds);
+        extern void boxtalk_sim_feed(const char * xml);
+        boxtalk_sim_feed(xml);
+    }
     /* the report on the forecast screen (a typical Buienradar length: about 5 lines on a Toon 1) */
     snprintf(weather_state.weatherreport_title, sizeof weather_state.weatherreport_title, "%s",
              getenv("SIM_WX_TITLE") ? getenv("SIM_WX_TITLE") : "Zonnig en warm, later wat wolken");
@@ -1652,6 +1670,9 @@ int main(int argc, char ** argv) {
             if (s % 5 == 0)
                 printf("t=%2ds connected=%d setpoint=%.2f indoor=%.2f\n", s,
                        toon_state.connected, toon_state.setpoint, toon_state.indoor_temp);
+            if (s % 5 == 0 && water_available())          /* the master's water (energy.h) */
+                printf("  water %s: %.1f L/min, meter %.3f m3, today %.0f L\n", water_source_name(),
+                       (double)water_now_lpm(), water_meter_m3(), (double)energy_water_today_m3() * 1000.0);
             if (s == 15) printf("setpoint 22.5 -> %s\n", client_link_setpoint(22.5f) == 0 ? "ok" : "FAILED");
             if (s % 5 == 0)
                 for (int i = 0; i < HW_SOCKET_MAX; i++)

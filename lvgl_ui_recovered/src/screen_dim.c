@@ -517,15 +517,17 @@ static void refresh_cb(lv_timer_t * t) {
      * so it can co-exist with the CH flame. Same visibility rules as the
      * home-tile version: drop+L/m while pouring, "+X.X L" briefly after. */
     /* Water: ONE tap, red while the boiler makes hot water, blue for cold
-     * water only, with the HomeWizard flow ("8.5 L/m", or "+12.0 L" just
-     * after) next to it in the same colour. */
+     * water only, with the water flow ("8.5 L/m", or "+12.0 L" just after;
+     * energy.h: HomeWizard, meter adapter, Eneco) next to it in the same
+     * colour. */
     int water_txt = 0;
-    if (dim_lbl_water) {
-        if (hw_state.connected_water && hw_state.water_lpm > 0.05f) {
-            ui_label_set_text_fmt(dim_lbl_water, "%.1f L/m", hw_state.water_lpm);
+    if (dim_lbl_water && water_available()) {
+        float lpm = water_now_lpm(), sl = water_session_l();
+        if (lpm > 0.05f) {
+            ui_label_set_text_fmt(dim_lbl_water, "%.1f L/m", lpm);
             water_txt = 1;
-        } else if (hw_state.connected_water && hw_state.water_session_l > 0) {
-            ui_label_set_text_fmt(dim_lbl_water, "+%.1f L", hw_state.water_session_l);
+        } else if (sl > 0) {
+            ui_label_set_text_fmt(dim_lbl_water, "+%.1f L", sl);
             water_txt = 1;
         }
     }

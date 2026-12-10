@@ -384,6 +384,18 @@ void hist_shadow_on_notify(const char * src_uuid, const char * xml) {
 
 static void feed_own(long now);
 
+/* Water from the meter adapter (own Z-Wave driver), through energy.h's one
+ * water source: water_quantity in litres, water_flow in L/min, as hcb_rrd's
+ * loggers and homewizard.c. A HomeWizard / ToonWater meter writes those
+ * series itself (homewizard.c), and on stock hcb_rrd samples Eneco's own
+ * water reader: only the adapter is fed here. */
+static void feed_water(long now) {
+    if (water_source() != WATER_SRC_ADAPTER) return;
+    double m3 = water_raw_m3();
+    if (m3 > 0) add("water_quantity", now, m3 * 1000.0);
+    add("water_flow", now, water_now_lpm());
+}
+
 static void feed(long now) {
     if (hist_own_only()) {
         feed_own(now);                     /* ReToon: no BoxTalk */
@@ -401,6 +413,7 @@ static void feed(long now) {
             add("elec_quantity_lt_produ", now, meter_state.reading_prod_low_wh);
         if (meter_state.reading_gas_l > 0) add("gas_quantity", now, meter_state.reading_gas_l);
         if (meter_state.connected) add("elec_flow", now, meter_state.power_w);
+        feed_water(now);
     } else {
     refresh_sources(now);
     for (int i = 0; i < N_DEVICE_FED; i++) {
@@ -1054,6 +1067,7 @@ static void feed_own(long now) {
         float w = energy_power_w();                  /* net: negative while exporting */
         if (isfinite(w)) add("elec_flow", now, w);
     }
+    feed_water(now);                                 /* the adapter's water meter */
     feed_plugs(now);
     /* the boiler (CH pressure, flow / return temperature) comes from the
      * ReToon bridge into toon_state: fed by feed() for every platform */

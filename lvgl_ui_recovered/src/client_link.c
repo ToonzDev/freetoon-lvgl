@@ -313,6 +313,24 @@ void client_link_apply_state(const char * j) {
         energy_master_today(dk, dg);
     }
 
+    /* ---- the master's water (pwa_server.c: energy.h's one source there;
+     * a master from before that sends its HomeWizard values under the same
+     * names, without day_water). Into energy.c, not hw_state: this Toon's
+     * own water poller does not run in client mode. */
+    {
+        int c, sa = 0, sg = 0;
+        double d, tot = 0, lpm = 0, sl = 0, day = -1;
+        if (jint(j, "water_connected", &c)) {
+            if (jnum(j, "water_total_m3", &d))       tot = d;
+            if (jnum(j, "water_lpm", &d))            lpm = d;
+            if (jnum(j, "water_session_l", &d))      sl = d;
+            if (jnum(j, "day_water", &d) && d >= 0)  day = d;
+            jint(j, "water_session_active", &sa);
+            jint(j, "water_session_age_s", &sg);
+            energy_master_water(c, tot, (float)lpm, (float)sl, sa, sg, day);
+        }
+    }
+
     /* ---- weather hourly forecast array ---- */
     {
         const char * p = find_array(j, "wx_hours");

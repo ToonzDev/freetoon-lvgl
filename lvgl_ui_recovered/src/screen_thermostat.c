@@ -342,14 +342,17 @@ static void refresh_cb(lv_timer_t * t) {
     if (toon_state.eco2 || toon_state.tvoc)
         ui_label_set_text_fmt(lbl_voc, tr("eCO2 %d ppm", "eCO2 %d ppm"), toon_state.eco2);
 
-    if (hw_state.connected_water) {
+    if (water_available() && water_meter_m3() >= 0) {   /* energy.h: every water source */
         /* 3 decimals — every litre poured ticks the displayed total. */
-        if (hw_state.water_lpm > 0.05f)
+        float lpm = water_now_lpm();
+        if (lpm > 0.05f)
             ui_label_set_text_fmt(lbl_water, "%.3f m3  /  %.1f L/min",
-                                  water_meter_m3(), hw_state.water_lpm);
+                                  water_meter_m3(), lpm);
         else
             ui_label_set_text_fmt(lbl_water, "%.3f m3",
                                   water_meter_m3());
+    } else if (water_available()) {                     /* a flow without a meter reading */
+        ui_label_set_text_fmt(lbl_water, "Water %.1f L/min", water_now_lpm());
     } else {
         ui_label_set_text(lbl_water, tr("Water -- m3", "Water -- m3"));
     }

@@ -95,13 +95,11 @@ STATE_NUM(hw_state, gas_hour_m3,       gas_hour_m3,       "%.3f")
 STATE_NUM(hw_state, voltage_l1_v,      p1_voltage_v,      "%.1f")
 STATE_NUM(hw_state, current_l1_a,      p1_current_a,      "%.2f")
 
-/* ---- water: HomeWizard (hw_state water fields) -------------------------- */
-STATE_INT(hw_state, connected_water,        water_connected)
-STATE_NUM(hw_state, water_total_m3,         water_total_m3,    "%.3f")
-STATE_NUM(hw_state, water_lpm,              water_lpm,         "%.2f")
-STATE_NUM(hw_state, water_session_l,        water_session_l,   "%.2f")
-STATE_INT(hw_state, water_session_active,   water_session_active)
-STATE_INT(hw_state, water_session_age_s,    water_session_age_s)
+/* ---- water: NOT here. water_connected, water_total_m3, water_lpm,
+ * water_session_l / _active / _age_s and day_water come from energy.h's one
+ * water source (HomeWizard, the meter adapter, Eneco's water reader), so
+ * pwa_server.c writes them and client_link.c hands them to
+ * energy_master_water() by hand (same names as before). */
 
 /* ---- ventilation: Itho (vent_state) ------------------------------------- */
 STATE_INT(vent_state, connected,        vent_connected)

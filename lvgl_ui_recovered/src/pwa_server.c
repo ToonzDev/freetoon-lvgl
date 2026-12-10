@@ -221,6 +221,22 @@ static int render_state_json(char * body, size_t sz) {
     if (p < end) p += snprintf(p, end-p, "\"day_kwh\":%.3f,\"day_gas\":%.3f,",
         (double)energy_elec_today_kwh(), (double)energy_gas_today_m3());
 
+    /* ---- water from energy.h's one source (HomeWizard, the meter adapter,
+     * Eneco's water reader): the names the HomeWizard fields had in
+     * state_fields.def, so the remote page and older clients read them as
+     * before. water_total_m3 is the raw meter (0 = unknown; a client adds
+     * its own correction), day_water today's use in m3 (<0 = unknown). */
+    {
+        double wm = water_raw_m3();
+        if (p < end) p += snprintf(p, end-p,
+            "\"water_connected\":%d,\"water_total_m3\":%.3f,\"water_lpm\":%.2f,"
+            "\"water_session_l\":%.2f,\"water_session_active\":%d,\"water_session_age_s\":%d,"
+            "\"day_water\":%.3f,",
+            water_available(), wm > 0 ? wm : 0.0, (double)water_now_lpm(),
+            (double)water_session_l(), water_session_active(), water_session_age_s(),
+            (double)energy_water_today_m3());
+    }
+
     /* ---- home-screen layout, so the remote page mirrors it live: the visible
      * tiles of the custom layout (type, page, grid cell, span; a slot tile also
      * carries its bound integration id). Without a custom layout the home

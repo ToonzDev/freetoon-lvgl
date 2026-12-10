@@ -50,6 +50,16 @@ typedef struct {
     volatile double heat_kwh;
     volatile float  heat_w;
     volatile long   heat_at;
+    /* Stock only: happ_pwrusage's waterUsage dataset (boxtalk.c), Eneco's
+     * own water reader (the stock "Water nu" / "Water vandaag" tiles):
+     * installed, value = L/h now, dayUsage = litres today, meterReading =
+     * the meter in litres (if the dataset has it). ds_water_at = time() of
+     * the last dataset, 0 = none; day / reading < 0 = not known. */
+    volatile int    ds_water_installed;
+    volatile float  ds_water_lph;
+    volatile double ds_water_day_l;
+    volatile double ds_water_reading_l;
+    volatile long   ds_water_at;
     /* NILM — step-change device detection */
     char   nilm_device[40];      /* matched device name + direction, e.g. "Fridge ON" */
     int    nilm_direction;       /* +1 = on, -1 = off */

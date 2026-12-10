@@ -109,6 +109,17 @@ void canonical_state_get_energy(canonical_energy_t * out) {
         out->current_l1 = hw_state.current_l1_a;
         out->tariff     = hw_state.tariff;
     }
+    /* water: energy.h's one source */
+    out->water_connected = water_available();
+    if (out->water_connected) {
+        double wm = water_meter_m3();
+        float  wt = energy_water_today_m3();
+        out->water_lpm     = water_now_lpm();
+        out->water_m3      = wm > 0 ? wm : 0;
+        out->water_today_l = wt >= 0 ? wt * 1000.0f : -1.0f;
+    } else {
+        out->water_today_l = -1.0f;
+    }
 }
 
 /* --- Actions & Setters --- */
@@ -182,15 +193,17 @@ int canonical_state_render_energy_json(char * buf, size_t maxlen) {
         "{\"power_w\":%.1f,\"kwh_import_t1\":%.3f,\"kwh_import_t2\":%.3f,"
         "\"kwh_import_total\":%.3f,\"kwh_export_total\":%.3f,"
         "\"gas_m3\":%.3f,\"gas_hour_m3\":%.3f,\"voltage_l1\":%.1f,"
-        "\"current_l1\":%.2f,\"tariff\":%d,\"connected\":%d}",
+        "\"current_l1\":%.2f,\"tariff\":%d,\"connected\":%d,"
+        "\"water_connected\":%d,\"water_lpm\":%.2f,\"water_m3\":%.3f,\"water_today_l\":%.0f}",
         e.power_w, e.kwh_import_t1, e.kwh_import_t2,
         e.kwh_import_total, e.kwh_export_total,
         e.gas_m3, e.gas_hour_m3, e.voltage_l1,
-        e.current_l1, e.tariff, e.connected);
+        e.current_l1, e.tariff, e.connected,
+        e.water_connected, e.water_lpm, e.water_m3, e.water_today_l);
 }
 
 int canonical_state_render_full_json(char * buf, size_t maxlen) {
-    char therm[256], boiler[256], sensors[160], energy[320];
+    char therm[256], boiler[256], sensors[160], energy[512];
     canonical_state_render_thermostat_json(therm, sizeof(therm));
     canonical_state_render_boiler_json(boiler, sizeof(boiler));
     canonical_state_render_sensors_json(sensors, sizeof(sensors));

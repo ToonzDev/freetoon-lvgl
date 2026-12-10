@@ -160,6 +160,12 @@ not from the endpoint number (as ReToon does).
   divider is kept, ready for when analog gas is chosen.
 - Without a known model (no Manufacturer Specific Report) nothing is written
   and FreeToon's screen stays read-only.
+- In FreeToon a `water` reading (m3, and m3/h for the flow) is the second
+  water source of `energy.h` (`water_source()`: after a HomeWizard / ToonWater
+  meter, before Eneco's own water reader): the home and dim water tiles, the
+  thermostat screen, Stats, the state frame for the web page and client Toons
+  and `/api/v1/energy` show it, and the own history store keeps it as
+  `water_quantity` / `water_flow`.
 
 **Device test on a v2 (.24, Toon 1 on ReToon 1.103, FreeToon 1.0.33, 2026-12-10):**
 the model was found by its id (manufacturer 0x0128 / 0 / 0). Every set below was

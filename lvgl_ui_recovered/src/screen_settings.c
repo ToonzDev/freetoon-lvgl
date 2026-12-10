@@ -5290,9 +5290,9 @@ static void on_water_reading(lv_event_t * e) {
     if (last) { char u[32]; size_t k = 0; for (char * p = t; *p; p++) if (*p != '.' || p == last) u[k++] = *p; u[k] = 0; snprintf(t, sizeof t, "%s", u); }
     if (!t[0]) {
         settings.water_offset_m3 = 0;
-    } else if (hw_state.connected_water && hw_state.water_total_m3 > 0) {
+    } else if (water_raw_m3() > 0) {                       /* energy.h: whichever water source */
         double want = strtod(t, NULL);
-        settings.water_offset_m3 = want - (double)hw_state.water_total_m3;
+        settings.water_offset_m3 = want - water_raw_m3();
     } else {
         return;                                            /* no meter reading to compare with */
     }

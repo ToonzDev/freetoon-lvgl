@@ -72,6 +72,11 @@ typedef struct {
     float current_l1;        /* Line current (A) */
     int   tariff;            /* Current active tariff (1 or 2) */
     int   connected;         /* 1 if P1 / meter data is streaming */
+    /* Water, from energy.h's one source (HomeWizard, meter adapter, Eneco) */
+    int   water_connected;   /* 1 while a water source reads */
+    float water_lpm;         /* flow now (L/min) */
+    double water_m3;         /* meter reading with the user's correction (m³), 0 = unknown */
+    float water_today_l;     /* today's use (litres), -1 = unknown */
 } canonical_energy_t;
 
 /* Observer Callback Signature */

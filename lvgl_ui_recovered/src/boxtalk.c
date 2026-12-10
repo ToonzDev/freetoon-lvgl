@@ -346,6 +346,40 @@ static void pwrusage_parse_dataset(const char * xml) {
         logged_gu = 1;
         fprintf(stderr, "[bxt-meter] gasUsage: meterReading=%.0f L\n", meter_state.reading_gas_l);
     }
+    /* <waterUsage>: Eneco's own water reader (stock GraphApp waterUsageData:
+     * "installed", value = L/h now (the "Water nu" tile shows value / 60
+     * L/min), dayUsage = litres today; meterReading if the set has one).
+     * Only the elements inside <waterUsage>...</waterUsage> count. The layout
+     * is taken from the stock QML, not yet from a capture: the first set is
+     * logged whole so a device test can check it. */
+    const char * wu = strstr(xml, "<waterUsage>");
+    if (wu) {
+        char w[1024];
+        const char * we = strstr(wu, "</waterUsage>");
+        size_t n = we ? (size_t)(we - wu) : strlen(wu);
+        if (n >= sizeof w) n = sizeof w - 1;
+        memcpy(w, wu, n);
+        w[n] = 0;
+        int have_val = elem_text_double(w, "value", &v) && v >= 0;
+        float lph = have_val ? (float)v : 0.0f;
+        double rd = -1, day = -1;
+        if (elem_text_double(w, "meterReading", &v) && v > 0) rd = v;
+        if (elem_text_double(w, "dayUsage", &v) && v >= 0)    day = v;
+        int inst;
+        if (elem_text_double(w, "installed", &v)) inst = v != 0;
+        else                                       inst = have_val || rd > 0;   /* no flag: any reading */
+        meter_state.ds_water_installed = inst;
+        meter_state.ds_water_lph = lph;
+        meter_state.ds_water_day_l = day;
+        if (rd > 0) meter_state.ds_water_reading_l = rd;
+        meter_state.ds_water_at = (long)time(NULL);
+        static int logged_wu = 0;
+        if (!logged_wu || (inst && logged_wu == 1)) {
+            logged_wu = inst ? 2 : 1;
+            fprintf(stderr, "[bxt-meter] waterUsage: installed=%d %.1f L/min today=%.0f L meter=%.0f L: %.600s\n",
+                    inst, (double)lph / 60.0, day, rd, w);
+        }
+    }
 }
 
 static time_t s_burner_last_active_ts = 0;
@@ -734,9 +768,11 @@ static void handle_query_response(const char* xml) {
  * Verified on a Toon with a meter adapter: the datasets arrive at
  * "<hostname>:happ_pwrusage" and carry exactly the stock pop-up's values. */
 static void bt_subscribe_pwrusage(void) {
-    static const char * const pwr_ds[] = { "powerUsage", "gasUsage" };
+    /* waterUsage: Eneco's water reader, subscribed as the stock GraphApp
+     * does (BxtDatasetHandler "waterUsage"); without one it says installed 0 */
+    static const char * const pwr_ds[] = { "powerUsage", "gasUsage", "waterUsage" };
     char buf[1024];
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         snprintf(buf, sizeof(buf),
             "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
             "serviceid=\"urn:hcb-hae-com:serviceId:specific1\">"
@@ -747,7 +783,7 @@ static void bt_subscribe_pwrusage(void) {
             OUR_UUID, PWRUSAGE_UUID, pwr_ds[i]);
         send_msg(buf);
     }
-    fprintf(stderr, "[bxt-meter] happ_pwrusage alive -> subscribed powerUsage/gasUsage\n");
+    fprintf(stderr, "[bxt-meter] happ_pwrusage alive -> subscribed powerUsage/gasUsage/waterUsage\n");
 }
 
 static volatile time_t g_probe_until;   /* diagnostic probe, see bxt_probe_tick */

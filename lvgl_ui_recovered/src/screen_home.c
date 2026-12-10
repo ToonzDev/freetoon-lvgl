@@ -540,12 +540,13 @@ static void th_place_abs(lv_obj_t * obj, lv_coord_t ax, lv_coord_t ay) {
 static void th_status_update(void) {
     if (!lbl_t_temp || !tile_btn_preset[0] || !tile_btn_preset[3]) return;
     int flow = 0;
-    if (tile_lbl_water) {
-        if (hw_state.connected_water && hw_state.water_lpm > 0.05f) {
-            ui_label_set_text_fmt(tile_lbl_water, "%.1f L/m", hw_state.water_lpm);
+    if (tile_lbl_water && water_available()) {      /* energy.h: HomeWizard, adapter, Eneco */
+        float lpm = water_now_lpm(), sl = water_session_l();
+        if (lpm > 0.05f) {
+            ui_label_set_text_fmt(tile_lbl_water, "%.1f L/m", lpm);
             flow = 1;
-        } else if (hw_state.connected_water && hw_state.water_session_l > 0) {
-            ui_label_set_text_fmt(tile_lbl_water, "+%.1f L", hw_state.water_session_l);
+        } else if (sl > 0) {
+            ui_label_set_text_fmt(tile_lbl_water, "+%.1f L", sl);
             flow = 1;
         }
     }
@@ -1201,7 +1202,7 @@ static void on_rain_toggle_24h(lv_event_t * e) {
 static void apply_offline_tile_visibility(void) {
     int hide = settings.hide_offline_tiles;
     int energy_live = energy_connected();
-    int water_live  = (water_enabled() || settings.client_mode) && hw_state.connected_water;
+    int water_live  = water_available();            /* energy.h: every water source */
     int vent_live   = (settings.enable_vent     || settings.client_mode || vent_homey_active()) && vent_state.connected && (vent_state.itho_online != 0);
     int family_live = settings.enable_ha || (settings.client_mode && (ha_state.connected || ha_state.loc_a[0]));
     struct { lv_obj_t * tile; int live; int ltype; } v[] = {
@@ -2060,13 +2061,15 @@ static void render_local_into(const char * id, lv_obj_t * title,
         if (main)  ui_label_set_text_fmt(main, "%.0f W", energy_power_w());
     } else if (!strcmp(id, "local:water")) {
         if (title) ui_label_set_text(title, tr("Water", "Water"));
-        if ((water_enabled() || settings.client_mode) && hw_state.connected_water) {
-            if (main) ui_label_set_text_fmt(main, "%.1f L/min", hw_state.water_lpm);
+        if (water_available()) {
+            if (main) ui_label_set_text_fmt(main, "%.1f L/min", water_now_lpm());
             if (sub) {
-                if (settings.water_tile_mode == 1 && energy_water_today_m3() >= 0)
-                    ui_label_set_text_fmt(sub, tr("vandaag %.0f L", "today %.0f L"), (double)energy_water_today_m3() * 1000.0);
-                else if (water_meter_m3() >= 0)
-                    ui_label_set_text_fmt(sub, "%.2f m3", water_meter_m3());
+                float today = energy_water_today_m3();
+                double m = water_meter_m3();
+                if ((settings.water_tile_mode == 1 || m < 0) && today >= 0)   /* no meter reading: today */
+                    ui_label_set_text_fmt(sub, tr("vandaag %.0f L", "today %.0f L"), (double)today * 1000.0);
+                else if (m >= 0)
+                    ui_label_set_text_fmt(sub, "%.2f m3", m);
                 else
                     ui_label_set_text(sub, "");
             }
@@ -2429,9 +2432,11 @@ static void update_tile_wxnow(void) {
 }
 
 /* The Water tile's big number: the meter reading (with the user's
- * correction), or today's usage in litres (Instellingen > Integraties). */
+ * correction), or today's usage in litres (Instellingen > Integraties).
+ * A source without a meter reading (Eneco's water reader may give only the
+ * flow and today's use) shows today. */
 static void water_main_text(char * b, size_t n) {
-    if (settings.water_tile_mode == 1) {
+    if (settings.water_tile_mode == 1 || (water_meter_m3() < 0 && energy_water_today_m3() >= 0)) {
         float t = energy_water_today_m3();
         if (t < 0) snprintf(b, n, "--");
         else       snprintf(b, n, tr("%.0f L vandaag", "%.0f L today"), (double)t * 1000.0);
@@ -3568,27 +3573,25 @@ static void refresh_cb(lv_timer_t * t) {
 
     /* Water tile: only show values when water meter is connected (CR10) */
     if (!slot_active[TILE_SLOT_WATER]) {
-        if ((!water_enabled() && !settings.client_mode) || !hw_state.connected_water) {
+        if (!water_available()) {                       /* energy.h: every water source */
             if (lbl_inbox_main) ui_label_set_text(lbl_inbox_main, "--");
             if (lbl_inbox_sub)  ui_label_set_text(lbl_inbox_sub, "");
         } else {
             if (lbl_inbox_main)
                 { char wb[32]; water_main_text(wb, sizeof wb); ui_label_set_text(lbl_inbox_main, wb); }
             if (lbl_inbox_sub) {
-                if (hw_state.water_lpm > 0.05f)
-                    ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min  +%.1f L",
-                                          hw_state.water_lpm,
-                                          hw_state.water_session_l);
-                else if (hw_state.water_session_l > 0)
-                    ui_label_set_text_fmt(lbl_inbox_sub, tr("+%.1f L zojuist getapt", "+%.1f L just poured"),
-                                          hw_state.water_session_l);
+                float lpm = water_now_lpm(), sl = water_session_l();
+                if (lpm > 0.05f)
+                    ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min  +%.1f L", lpm, sl);
+                else if (sl > 0)
+                    ui_label_set_text_fmt(lbl_inbox_sub, tr("+%.1f L zojuist getapt", "+%.1f L just poured"), sl);
                 else
                     ui_label_set_text(lbl_inbox_sub, "0.0 L/min");
             }
         }
     }
     /* (water_spinner visibility decided ONCE at the bottom of refresh_cb
-     * with the proper connected_water + >0.05 LPM gate. This earlier copy
+     * with the proper water_available() + >0.05 LPM gate. This earlier copy
      * was a splat-recovery duplicate with a too-loose 0.01 threshold and
      * no connected check, so meter wobble or stale data could leave the
      * spinner running indefinitely. Dropped.) */
@@ -3607,7 +3610,7 @@ static void refresh_cb(lv_timer_t * t) {
     home_band_fill();
     /* Show the spinner only while water is actually flowing. */
     if (water_spinner) {
-        if (hw_state.connected_water && hw_state.water_lpm > 0.05f)
+        if (water_now_lpm() > 0.05f)                    /* 0 without a source */
             ui_obj_clear_flag(water_spinner, LV_OBJ_FLAG_HIDDEN);
         else
             ui_obj_add_flag(water_spinner, LV_OBJ_FLAG_HIDDEN);
@@ -3693,27 +3696,25 @@ static void refresh_cb(lv_timer_t * t) {
 
     /* Water tile: only show values when water meter is connected (CR10) */
     if (!slot_active[TILE_SLOT_WATER]) {
-        if ((!water_enabled() && !settings.client_mode) || !hw_state.connected_water) {
+        if (!water_available()) {                       /* energy.h: every water source */
             if (lbl_inbox_main) ui_label_set_text(lbl_inbox_main, "--");
             if (lbl_inbox_sub)  ui_label_set_text(lbl_inbox_sub, "");
         } else {
             if (lbl_inbox_main)
                 { char wb[32]; water_main_text(wb, sizeof wb); ui_label_set_text(lbl_inbox_main, wb); }
             if (lbl_inbox_sub) {
-                if (hw_state.water_lpm > 0.05f)
-                    ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min  +%.1f L",
-                                          hw_state.water_lpm,
-                                          hw_state.water_session_l);
-                else if (hw_state.water_session_l > 0)
-                    ui_label_set_text_fmt(lbl_inbox_sub, tr("+%.1f L zojuist getapt", "+%.1f L just poured"),
-                                          hw_state.water_session_l);
+                float lpm = water_now_lpm(), sl = water_session_l();
+                if (lpm > 0.05f)
+                    ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min  +%.1f L", lpm, sl);
+                else if (sl > 0)
+                    ui_label_set_text_fmt(lbl_inbox_sub, tr("+%.1f L zojuist getapt", "+%.1f L just poured"), sl);
                 else
                     ui_label_set_text(lbl_inbox_sub, "0.0 L/min");
             }
         }
     }
     /* (water_spinner visibility decided ONCE at the bottom of refresh_cb
-     * with the proper connected_water + >0.05 LPM gate. This earlier copy
+     * with the proper water_available() + >0.05 LPM gate. This earlier copy
      * was a splat-recovery duplicate with a too-loose 0.01 threshold and
      * no connected check, so meter wobble or stale data could leave the
      * spinner running indefinitely. Dropped.) */
@@ -3740,14 +3741,14 @@ static void refresh_cb(lv_timer_t * t) {
 
     /* Water tile: only show values when water meter is connected (CR10) */
     if (!slot_active[TILE_SLOT_WATER]) {
-        if ((!water_enabled() && !settings.client_mode) || !hw_state.connected_water) {
+        if (!water_available()) {
             if (lbl_inbox_main) ui_label_set_text(lbl_inbox_main, "--");
             if (lbl_inbox_sub)  ui_label_set_text(lbl_inbox_sub, "");
         } else {
             if (lbl_inbox_main)
                 { char wb[32]; water_main_text(wb, sizeof wb); ui_label_set_text(lbl_inbox_main, wb); }
             if (lbl_inbox_sub)
-                ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min", hw_state.water_lpm);
+                ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min", water_now_lpm());
         }
     }
 

@@ -568,14 +568,16 @@ static void refresh_slot(slot_t * s) {
             break;
         }
         if (!strcmp(k, "local:water")) {
-            if ((water_enabled() || settings.client_mode) && hw_state.connected_water) {
-                snprintf(b, sizeof b, "%.1f L/min", hw_state.water_lpm);
+            if (water_available()) {                    /* energy.h: every water source */
+                snprintf(b, sizeof b, "%.1f L/min", water_now_lpm());
                 comma(b);
                 lv_label_set_text(s->val, b);
-                if (settings.water_tile_mode == 1 && energy_water_today_m3() >= 0)
-                    snprintf(b, sizeof b, tr("vandaag %.0f L", "today %.0f L"), (double)energy_water_today_m3() * 1000.0);
+                float today = energy_water_today_m3();
+                double m = water_meter_m3();
+                if ((settings.water_tile_mode == 1 || m < 0) && today >= 0)   /* no meter reading: today */
+                    snprintf(b, sizeof b, tr("vandaag %.0f L", "today %.0f L"), (double)today * 1000.0);
                 else
-                    snprintf(b, sizeof b, "%.2f m3", water_meter_m3() >= 0 ? water_meter_m3() : 0.0);
+                    snprintf(b, sizeof b, "%.2f m3", m >= 0 ? m : 0.0);
                 comma(b);
                 lv_label_set_text(s->sub, b);
             } else {

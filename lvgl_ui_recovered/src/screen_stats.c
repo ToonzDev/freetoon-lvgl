@@ -1707,7 +1707,7 @@ static void render_chart(void) {
                 if (energy_gas_hour_m3() >= 0) cur = energy_gas_hour_m3();
                 else if (hw_state.gas_hour_m3 >= 0) cur = hw_state.gas_hour_m3;
             }
-            else if (selected_metric == 3)                                       cur = hw_state.water_lpm;
+            else if (selected_metric == 3 && water_available())                  cur = water_now_lpm();
             else if (strcmp(m->label, "CV bar") == 0 && toon_state.water_pressure > 0.05f) cur = toon_state.water_pressure;
         }
         if (isnan(cur) || cur == 0) {

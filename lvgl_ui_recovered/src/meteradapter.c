@@ -34,7 +34,8 @@ meter_state_t    meter_state   = { .reading_elec_normal_wh = -1, .reading_elec_l
                                    .reading_prod_normal_wh = -1, .reading_prod_low_wh = -1,
                                    .reading_gas_l = -1,
                                    .gas_today_m3 = -1.0f,
-                                   .elec_today_kwh = -1.0f };
+                                   .elec_today_kwh = -1.0f,
+                                   .ds_water_day_l = -1, .ds_water_reading_l = -1 };
 
 void meteradapter_on_flow(float watts) {
     static float  prev_w       = -1.0f;
