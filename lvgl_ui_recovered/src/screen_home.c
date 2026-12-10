@@ -265,6 +265,7 @@ static lv_obj_t * tile_news_sum_lbl = NULL;
 static lv_obj_t * tile_cal_dates    = NULL;
 static lv_obj_t * tile_cal_times    = NULL;
 static lv_obj_t * tile_cal_titles   = NULL;
+static lv_obj_t * tile_cal_title    = NULL;   /* the "Agenda" title of the tile */
 /* Buienradar rain forecast tile (LT_RAINFALL) */
 static lv_obj_t * tile_rain         = NULL;
 static lv_obj_t * rain_lbl_title    = NULL;
@@ -1331,51 +1332,14 @@ static slot_agenda_view_t * make_slot_agenda(lv_obj_t * tile, uint32_t bg) {
     return a;
 }
 
-/* Format calendar date: 2-letter weekday for first 7 days, dd-mm thereafter. */
-static void format_agenda_date(const char * ymd, time_t now, char * out, size_t outsz) {
-    if (!ymd || strlen(ymd) < 10) {
-        snprintf(out, outsz, "     ");
-        return;
-    }
-    int y = 0, m = 0, d = 0;
-    if (sscanf(ymd, "%4d-%2d-%2d", &y, &m, &d) == 3) {
-        struct tm ev_tm = {0};
-        ev_tm.tm_year = y - 1900;
-        ev_tm.tm_mon  = m - 1;
-        ev_tm.tm_mday = d;
-        ev_tm.tm_hour = 12;
-        time_t ev_time = mktime(&ev_tm);
-
-        struct tm now_tm = *localtime(&now);
-        now_tm.tm_hour = 12;
-        now_tm.tm_min = 0;
-        now_tm.tm_sec = 0;
-        time_t today_noon = mktime(&now_tm);
-
-        double diff_days = (double)(ev_time - today_noon) / 86400.0;
-        if (diff_days >= -0.5 && diff_days < 6.5) {
-            /* Within the first week (next 7 days): 2-letter weekday */
-            static const char * const d_nl[] = {"zo", "ma", "di", "wo", "do", "vr", "za"};
-            static const char * const d_en[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
-            int wday = ev_tm.tm_wday;
-            if (wday < 0 || wday > 6) wday = 0;
-            const char * dw = (settings.language == LANG_EN) ? d_en[wday] : d_nl[wday];
-            snprintf(out, outsz, "%s", dw);
-            return;
-        } else {
-            /* Later appointments: dd-mm */
-            snprintf(out, outsz, "%02d-%02d", d, m);
-            return;
-        }
-    }
-    snprintf(out, outsz, "%.5s", ymd + 5);
-}
-
 /* Which calendar (user request): a small bar in the calendar's colour left of
  * each agenda line. The bars are children of the labels' parent, marked with
  * LV_OBJ_FLAG_USER_1 and found again on every fill (no pointers to go stale
  * when the home screen is rebuilt); only changed values are written. */
 #define AG_BAR_MAX 20
+static const int * s_bar_map = NULL;   /* line -> event index (-1: a day header, no bar); NULL: line i = event i */
+static const lv_coord_t * s_bar_y = NULL;   /* top of each bar's line; NULL: lines of lbl_dates */
+static lv_coord_t s_bar_h = 0;              /* line pitch with s_bar_y */
 static void agenda_bars(lv_obj_t * lbl_dates, int n, int on) {
     lv_obj_t * par = lbl_dates ? lv_obj_get_parent(lbl_dates) : NULL;
     if (!par) return;
@@ -1401,14 +1365,202 @@ static void agenda_bars(lv_obj_t * lbl_dates, int n, int on) {
             bars[nb++] = b;
         }
         lv_obj_t * b = bars[i];
+        int evi = s_bar_map ? s_bar_map[i] : i;
+        if (evi < 0) { ui_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN); continue; }
         lv_coord_t x = 0, y = y0 + i * lh + 3, w = SX(4), h = lh - 6;
+        if (s_bar_y) { y = s_bar_y[i] + 3; h = s_bar_h - 6; }
         if (h < 4) h = 4;
         if (lv_obj_get_x(b) != x || lv_obj_get_y(b) != y) lv_obj_set_pos(b, x, y);
         if (lv_obj_get_width(b) != w || lv_obj_get_height(b) != h) lv_obj_set_size(b, w, h);
-        ui_obj_set_style_bg_color(b, lv_color_hex(calendar_feed_color(calendar_state.ev[i].feed)), 0);
+        ui_obj_set_style_bg_color(b, lv_color_hex(calendar_feed_color(calendar_state.ev[evi].feed)), 0);
         ui_obj_clear_flag(b, LV_OBJ_FLAG_HIDDEN);
     }
     for (int i = want; i < nb; i++) ui_obj_add_flag(bars[i], LV_OBJ_FLAG_HIDDEN);
+}
+
+/* "wo 2 dec": the header above the events of one day. */
+static void agenda_day_title(const char * ymd, char * out, size_t osz) {
+    static const char * const wd_nl[] = {"zo","ma","di","wo","do","vr","za"};
+    static const char * const wd_en[] = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
+    static const char * const mo_nl[] = {"jan","feb","mrt","apr","mei","jun","jul","aug","sep","okt","nov","dec"};
+    static const char * const mo_en[] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+    int y, m, d;
+    if (sscanf(ymd, "%d-%d-%d", &y, &m, &d) != 3 || m < 1 || m > 12) { snprintf(out, osz, "%s", ymd); return; }
+    struct tm tm = {0};
+    tm.tm_year = y - 1900; tm.tm_mon = m - 1; tm.tm_mday = d; tm.tm_hour = 12;
+    mktime(&tm);
+    int en = settings.language == LANG_EN;
+    snprintf(out, osz, "%s %d %s", (en ? wd_en : wd_nl)[tm.tm_wday % 7], d, (en ? mo_en : mo_nl)[m - 1]);
+}
+
+/* Cut `s` with "..." so it is at most `w` px wide in font `f` (whole UTF-8 characters). */
+static void agenda_fit(char * s, size_t sz, const lv_font_t * f, lv_coord_t w) {
+    if (lv_txt_get_width(s, (uint32_t)strlen(s), f, 0, LV_TEXT_FLAG_NONE) <= w) return;
+    size_t L = strlen(s);
+    while (L > 0) {
+        L--;
+        while (L > 0 && ((unsigned char)s[L] & 0xC0) == 0x80) L--;
+        char t[96];
+        snprintf(t, sizeof t, "%.*s...", (int)L, s);
+        if (lv_txt_get_width(t, (uint32_t)strlen(t), f, 0, LV_TEXT_FLAG_NONE) <= w) {
+            snprintf(s, sz, "%s", t);
+            return;
+        }
+    }
+}
+
+/* Agenda grouped by day: per day a header ("wo 2 dec", the day once, not on every
+ * row) and under it one line per event: start time and title. Each day is its own
+ * group of three labels (header, times, titles), so a small gap can sit between
+ * the days. Inside a group the times and titles labels share one line pitch, so a
+ * row's time, title and calendar bar stay level. Events use the small font (12 px),
+ * headers the normal one; line_space makes the event pitch equal to the header's.
+ * The groups are children of the view marked LV_OBJ_FLAG_USER_2 and found again on
+ * every fill (as the bars), so nothing is created or deleted while data is steady.
+ * The view's own three labels are left empty here (they carry the "no events" and
+ * "calendar off" texts). Real data comes sorted from calendar.c: all-day events
+ * (empty time) first in their day. */
+#define AG_GROUP_MAX 10
+static lv_obj_t * agenda_group_labels(lv_obj_t * par, lv_obj_t * out[], int want) {
+    int n = 0;
+    uint32_t cnt = lv_obj_get_child_cnt(par);
+    for (uint32_t k = 0; k < cnt && n < 3 * AG_GROUP_MAX; k++) {
+        lv_obj_t * c = lv_obj_get_child(par, k);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_USER_2)) out[n++] = c;
+    }
+    while (n < 3 * want) {
+        lv_obj_t * l = lv_label_create(par);
+        lv_obj_add_flag(l, LV_OBJ_FLAG_USER_2);
+        lv_obj_clear_flag(l, LV_OBJ_FLAG_CLICKABLE);         /* taps go to the tile */
+        lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+        out[n++] = l;
+    }
+    return n ? out[0] : NULL;
+}
+
+static void agenda_groups_hide(lv_obj_t * par) {
+    if (!par) return;
+    uint32_t cnt = lv_obj_get_child_cnt(par);
+    for (uint32_t k = 0; k < cnt; k++) {
+        lv_obj_t * c = lv_obj_get_child(par, k);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_USER_2)) ui_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void ag_place(lv_obj_t * o, lv_coord_t x, lv_coord_t y, lv_coord_t w) {
+    if (lv_obj_get_x(o) != x || lv_obj_get_y(o) != y) lv_obj_set_pos(o, x, y);
+    if (lv_obj_get_width(o) != w) lv_obj_set_width(o, w);
+}
+
+static void agenda_fill_days(lv_obj_t * parent, lv_obj_t * lbl_dates, lv_obj_t * lbl_times, lv_obj_t * lbl_titles,
+                             lv_coord_t avail_h, lv_coord_t cw, int bars_on) {
+    lv_obj_t * par = lv_obj_get_parent(lbl_dates);
+    if (!par) return;
+    (void)parent;
+    const lv_font_t * fh = SF(14);                            /* day header */
+    const lv_font_t * fe = SF(12);                            /* title */
+    /* Times use Montserrat with tabular digits (all digits equally wide), so
+     * "08:30", "12:00" and "17:15" are the same width and line up on the colon. */
+    const lv_font_t * ft = &lv_font_montserrat_12_tnum;      /* fe is 12 px on both Toons */
+    lv_coord_t pitch = lv_font_get_line_height(fh);
+    lv_coord_t pad_e = pitch - lv_font_get_line_height(fe);   /* extra line space for the small font */
+    if (pad_e < 0) pad_e = 0;
+    lv_coord_t gap = SY(5);                                   /* between two days (4 px on Toon 1) */
+    lv_coord_t hdr_after = 0;                                 /* between a day header and its first event */
+    /* A tile of 3 grid rows or more gets more air: a bigger gap between days and a
+     * little space under each header. It costs no events there; in a 2-row tile
+     * it would push the second day out, so those keep the tight spacing. */
+    if (avail_h > DISP_VER * 5 / 16) { gap = SY(10); hdr_after = SY(3); }
+    lv_coord_t rowx = 0;                                      /* extra space between event rows (none) */
+    lv_coord_t pe = pitch + rowx;                             /* event line pitch */
+
+    lv_coord_t bar = bars_on ? SX(9) : 0;
+    lv_coord_t tw = lv_txt_get_width("00:00", 5, ft, 0, LV_TEXT_FLAG_NONE) + 1;
+    lv_coord_t tx = bar + tw + SX(6);
+    lv_coord_t title_w = cw - tx - 2;
+
+    /* lay the days out first: which events, which group, where */
+    static int ev_line[AG_BAR_MAX];                           /* event index per bar */
+    static lv_coord_t bar_y[AG_BAR_MAX];
+    int g_first[AG_GROUP_MAX], g_n[AG_GROUP_MAX];
+    lv_coord_t g_y[AG_GROUP_MAX];
+    int ng = 0, nb = 0;
+    lv_coord_t y0 = SY(2), y = y0, bottom = y0 + avail_h;
+    for (int i = 0; i < calendar_state.count && nb < AG_BAR_MAX; i++) {
+        const calendar_event_t * ev = &calendar_state.ev[i];
+        int new_day = ng == 0 || strcmp(ev->date, calendar_state.ev[g_first[ng - 1]].date) != 0;
+        if (new_day) {
+            if (ng == AG_GROUP_MAX) break;
+            lv_coord_t gy = ng ? y + gap : y;
+            if (gy + pitch + hdr_after + pe > bottom) break;  /* a header with no event under it is useless */
+            g_first[ng] = i; g_n[ng] = 0; g_y[ng] = gy;
+            y = gy + pitch + hdr_after;
+            ng++;
+        }
+        if (y + pe > bottom) break;
+        ev_line[nb] = i;
+        bar_y[nb] = y;
+        nb++;
+        g_n[ng - 1]++;
+        y += pe;
+    }
+
+    lv_obj_t * L[3 * AG_GROUP_MAX];
+    agenda_group_labels(par, L, ng);
+    lv_color_t c_time = lv_obj_get_style_text_color(lbl_times, LV_PART_MAIN);
+    lv_color_t c_title = lv_obj_get_style_text_color(lbl_titles, LV_PART_MAIN);
+    lv_color_t c_head = lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0x6cb4f0);
+    for (int g = 0; g < ng; g++) {
+        lv_obj_t * lh = L[3 * g], * lt = L[3 * g + 1], * ll = L[3 * g + 2];
+        char head[32], bt[256] = "", bl[1536] = "";
+        agenda_day_title(calendar_state.ev[g_first[g]].date, head, sizeof head);
+        for (int k = 0; k < g_n[g]; k++) {
+            const calendar_event_t * ev = &calendar_state.ev[g_first[g] + k];
+            const char * nl = k ? "\n" : "";
+            strncat(bt, nl, sizeof bt - strlen(bt) - 1);
+            strncat(bt, ev->time, sizeof bt - strlen(bt) - 1);    /* all-day: empty */
+            char title[96]; size_t c = 0;
+            for (const char * p = ev->summary; *p && c < sizeof title - 8; p++) title[c++] = (*p == '\r' || *p == '\n') ? ' ' : *p;
+            title[c] = 0;
+            agenda_fit(title, sizeof title, fe, title_w);
+            strncat(bl, nl, sizeof bl - strlen(bl) - 1);
+            strncat(bl, title, sizeof bl - strlen(bl) - 1);
+        }
+        ui_obj_set_style_text_font(lh, fh, 0);
+        ui_obj_set_style_text_color(lh, c_head, 0);
+        ag_place(lh, 0, g_y[g], cw);
+        ui_label_set_text(lh, head);
+
+        lv_coord_t ey = g_y[g] + pitch + hdr_after + (pad_e + rowx) / 2;   /* the small font sits centred on its line */
+        ui_obj_set_style_text_font(lt, ft, 0);
+        ui_obj_set_style_text_color(lt, c_time, 0);
+        lv_obj_set_style_text_line_space(lt, pad_e + rowx, 0);
+        ag_place(lt, bar, ey, tw);
+        ui_label_set_text(lt, bt);
+
+        ui_obj_set_style_text_font(ll, fe, 0);
+        ui_obj_set_style_text_color(ll, c_title, 0);
+        lv_obj_set_style_text_line_space(ll, pad_e + rowx, 0);
+        ag_place(ll, tx, ey, title_w);
+        ui_label_set_text(ll, bl);
+        for (int k = 0; k < 3; k++) ui_obj_clear_flag(L[3 * g + k], LV_OBJ_FLAG_HIDDEN);
+    }
+    /* groups left over from a fuller agenda */
+    uint32_t cnt = lv_obj_get_child_cnt(par);
+    for (uint32_t k = 0, seen = 0; k < cnt; k++) {
+        lv_obj_t * c = lv_obj_get_child(par, k);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_USER_2) && seen++ >= (uint32_t)(3 * ng)) ui_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    ui_label_set_text(lbl_dates, "");
+    ui_label_set_text(lbl_times, "");
+    ui_label_set_text(lbl_titles, "");
+    s_bar_map = ev_line;
+    s_bar_y = bar_y;
+    s_bar_h = pe;
+    agenda_bars(lbl_dates, nb, bars_on);
+    s_bar_map = NULL;
+    s_bar_y = NULL;
 }
 
 /* Fill an agenda view (dates column + times column + titles column) row for row. */
@@ -1422,21 +1574,10 @@ static void fill_agenda_view(lv_obj_t * parent, lv_obj_t * lbl_dates, lv_obj_t *
     }
     if (cw <= 0) cw = SX(198);
 
-    lv_coord_t col1_x = 0;
-    lv_coord_t col1_w = SX(38);
-    lv_coord_t col2_x = SX(42);
-    lv_coord_t col2_w = SX(38);
-    lv_coord_t col3_x = SX(86);
-    lv_coord_t col3_w = cw - col3_x - SX(2);
     int bars_on = calendar_colors_on() && calendar_configured() && calendar_state.count > 0;
-    if (bars_on) {                            /* room for the calendar bars */
-        lv_coord_t off = SX(9);
-        col1_x += off; col2_x += off; col3_x += off; col3_w -= off;
-    }
-    if (col3_w < SX(60)) col3_w = SX(60);
-
     if (!calendar_configured()) {
         agenda_bars(lbl_dates, 0, 0);
+        agenda_groups_hide(lv_obj_get_parent(lbl_dates));
         ui_label_set_text(lbl_dates, "");
         ui_label_set_text(lbl_times, "");
         lv_obj_set_pos(lbl_titles, 0, lv_obj_get_y(lbl_dates));
@@ -1447,6 +1588,7 @@ static void fill_agenda_view(lv_obj_t * parent, lv_obj_t * lbl_dates, lv_obj_t *
 
     if (calendar_state.count <= 0) {
         agenda_bars(lbl_dates, 0, 0);
+        agenda_groups_hide(lv_obj_get_parent(lbl_dates));
         ui_label_set_text(lbl_dates, "");
         ui_label_set_text(lbl_times, "");
         lv_obj_set_pos(lbl_titles, 0, lv_obj_get_y(lbl_dates));
@@ -1455,68 +1597,8 @@ static void fill_agenda_view(lv_obj_t * parent, lv_obj_t * lbl_dates, lv_obj_t *
         return;
     }
 
-    int line_h = SY(20);
-    if (line_h < 14) line_h = 14;
-    int max_lines = avail_h / line_h;
-    if (max_lines < 2) max_lines = 2;
-    if (max_lines > 20) max_lines = 20;
-
-    int n = calendar_state.count;
-    if (n > max_lines) n = max_lines;
-
-    char buf_dates[512] = "";
-    char buf_times[512] = "";
-    char buf_titles[2048] = "";
-    time_t now = time(NULL);
-
-    for (int i = 0; i < n; i++) {
-        calendar_event_t * ev = &calendar_state.ev[i];
-
-        /* Column 1: Date */
-        char dt[16];
-        format_agenda_date(ev->date, now, dt, sizeof dt);
-        char row_date[32];
-        snprintf(row_date, sizeof row_date, "%s\n", dt);
-        strncat(buf_dates, row_date, sizeof buf_dates - strlen(buf_dates) - 1);
-
-        /* Column 2: Start time (spaces if all-day event) */
-        char row_time[32];
-        if (ev->time[0]) {
-            snprintf(row_time, sizeof row_time, "%s\n", ev->time);
-        } else {
-            snprintf(row_time, sizeof row_time, "     \n");
-        }
-        strncat(buf_times, row_time, sizeof buf_times - strlen(buf_times) - 1);
-
-        /* Column 3: Title (sanitized single line) */
-        char clean_title[64];
-        size_t c = 0;
-        for (const char * p = ev->summary; *p && c < sizeof(clean_title) - 1; p++) {
-            if (*p == '\r' || *p == '\n') {
-                clean_title[c++] = ' ';
-            } else {
-                clean_title[c++] = *p;
-            }
-        }
-        clean_title[c] = '\0';
-        char row_title[80];
-        snprintf(row_title, sizeof row_title, "%s\n", clean_title);
-        strncat(buf_titles, row_title, sizeof buf_titles - strlen(buf_titles) - 1);
-    }
-
-    lv_obj_set_pos(lbl_dates, col1_x, lv_obj_get_y(lbl_dates));
-    lv_obj_set_width(lbl_dates, col1_w);
-
-    lv_obj_set_pos(lbl_times, col2_x, lv_obj_get_y(lbl_dates));
-    lv_obj_set_width(lbl_times, col2_w);
-
-    lv_obj_set_pos(lbl_titles, col3_x, lv_obj_get_y(lbl_dates));
-    lv_obj_set_width(lbl_titles, col3_w);
-
-    ui_label_set_text(lbl_dates, buf_dates);
-    ui_label_set_text(lbl_times, buf_times);
-    ui_label_set_text(lbl_titles, buf_titles);
-    agenda_bars(lbl_dates, n, bars_on);
+    agenda_fill_days(parent, lbl_dates, lbl_times, lbl_titles, avail_h, cw, bars_on);
+    return;
 }
 
 /* Fill an agenda slot overlay with upcoming events. */
@@ -1526,6 +1608,14 @@ static void fill_agenda_overlay(slot_agenda_view_t * a) {
     if (th <= 0) th = lv_obj_get_height(a->root);
     if (th <= 0) th = SY(130);
     lv_coord_t avail_h = th - SY(34);
+    /* With events the day headers head the list, so no "Agenda" title; without
+     * them ("Geen afspraken", "Agenda uit") the title says what the tile is. */
+    int listing = calendar_configured() && calendar_state.count > 0;
+    if (a->lbl_hdr) {
+        if (listing) ui_obj_add_flag(a->lbl_hdr, LV_OBJ_FLAG_HIDDEN);
+        else         ui_obj_clear_flag(a->lbl_hdr, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (listing) avail_h = th - SY(14);
     fill_agenda_view(a->root, a->lbl_dates, a->lbl_times, a->lbl_titles, avail_h);
 }
 
@@ -2763,6 +2853,13 @@ static void refresh_cb(lv_timer_t * t) {
         lv_coord_t th = lv_obj_get_height(p);
         if (th <= 0) th = SY(150);
         lv_coord_t avail_h = th - SY(46);
+        /* with events the day headers head the list; without, the title says what the tile is */
+        int listing = calendar_configured() && calendar_state.count > 0;
+        if (tile_cal_title) {
+            if (listing) ui_obj_add_flag(tile_cal_title, LV_OBJ_FLAG_HIDDEN);
+            else         ui_obj_clear_flag(tile_cal_title, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (listing) avail_h = th - SY(16);
         fill_agenda_view(p, tile_cal_dates, tile_cal_times, tile_cal_titles, avail_h);
     }
 
@@ -5517,6 +5614,7 @@ lv_obj_t * screen_home_create(void) {
         ui_label_set_text(tile_news_sum_lbl, "...");
 
         make_tile(scr_root, 0, 0, 200, 150, LT_CALENDAR, tr("Agenda", "Calendar"), 0x4477cc, on_slot_agenda_tap, &ct);
+        tile_cal_title = ct.title;
         tile_cal_dates = lv_label_create(ct.tile);
         ui_obj_set_style_text_color(tile_cal_dates, lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0xaad4f5), 0);
         ui_obj_set_style_text_font(tile_cal_dates, SF(14), 0);

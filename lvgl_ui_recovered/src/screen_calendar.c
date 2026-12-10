@@ -11,15 +11,24 @@
 #include "settings.h"
 #include "theme.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 /* Pages hold as many events as fit: the left column is filled, then the
  * right one, then a new page (no scrolling; user request). The layout is
  * worked out in advance from the font heights (cal_paginate). */
-#define CAL_COL_H   SY(490)
-#define CAL_ROW_GAP 8           /* flex row gap in a column */
-#define CAL_HDR_PAD 10          /* extra space above a date header that is not first */
+static lv_coord_t s_col_h = 0, s_row_gap = 8, s_hdr_pad = 10;
+#define CAL_COL_H   s_col_h     /* height of a column */
+#define CAL_ROW_GAP s_row_gap   /* flex row gap in a column */
+#define CAL_HDR_PAD s_hdr_pad   /* extra space above a date header that is not first */
+static void cal_spacing(void) {
+    /* the columns reach down to the screen edge (was SY(490): on Toon 1 a day
+     * that would have fitted went to the next page) */
+    s_col_h = LV_VER_RES - SY(84) - SY(8);
+    s_row_gap = 8;
+    s_hdr_pad = 10;
+}
 static int s_page_start[CAL_MAX + 2];
 static int s_npages = 1;
 static unsigned char s_ev_col[CAL_MAX];   /* 0 = left, 1 = right */
@@ -79,12 +88,7 @@ static lv_coord_t cal_probe_h(int header, int cal_colors) {
     } else {
         lv_obj_set_width(l, SX(470));
         lv_obj_set_style_text_font(l, SF(18), 0);
-        if (cal_colors) {
-            lv_obj_set_style_border_side(l, LV_BORDER_SIDE_LEFT, 0);
-            lv_obj_set_style_border_width(l, SX(5), 0);
-            lv_obj_set_style_pad_left(l, SX(10), 0);
-            lv_obj_set_style_pad_ver(l, 1, 0);
-        }
+        (void)cal_colors;       /* the calendar bar is a child in the padding: same height */
     }
     lv_obj_update_layout(l);
     lv_coord_t h = lv_obj_get_height(l);
@@ -183,7 +187,7 @@ static void render_calendar_page(void) {
             lv_label_set_text(h, pd);
             lv_obj_set_style_text_color(h, lv_color_hex(THEME_ACCENT_BLUE), 0);
             lv_obj_set_style_text_font(h, SF(22), 0);
-            lv_obj_set_style_pad_top(h, is_col_first ? 0 : 10, 0);
+            lv_obj_set_style_pad_top(h, is_col_first ? 0 : CAL_HDR_PAD, 0);
         }
 
         /* Format time string: start time - end time (CR8) */
@@ -197,26 +201,31 @@ static void render_calendar_page(void) {
             snprintf(time_str, sizeof time_str, "%s", tr("hele dag", "all day"));
         }
 
+        /* The row label carries the title; the time sits in its own label in front
+         * of it (a child, in the row's left padding), so the times can be blue and
+         * use tabular digits: every "08:30 - 09:30" is equally wide and the titles
+         * start at one edge. */
+        const lv_font_t * f = SF(18);
+        const lv_font_t * ft = disp_font_tnum(f);
+        lv_coord_t base = cal_colors ? SX(10) : SX(8);       /* bar padding, or the old two spaces */
+        lv_coord_t gap = SX(12);
+        lv_coord_t tw = lv_txt_get_width("00:00 - 00:00", 13, ft, 0, LV_TEXT_FLAG_NONE);
+        {
+            const char * ad = tr("hele dag", "all day");
+            lv_coord_t aw = lv_txt_get_width(ad, (uint32_t)strlen(ad), ft, 0, LV_TEXT_FLAG_NONE);
+            if (aw > tw) tw = aw;
+        }
+        tw += 1;
+
         lv_obj_t * row = lv_label_create(target_col);
         lv_obj_set_width(row, SX(470));
-        lv_label_set_long_mode(row, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_pad_left(row, base + tw + gap, 0);
         char line[200];
-        if (cal_colors) {
-            /* which calendar: a bar in its colour */
-            snprintf(line, sizeof line, "%s  %s", time_str, ev->summary);
-            lv_obj_set_style_border_side(row, LV_BORDER_SIDE_LEFT, 0);
-            lv_obj_set_style_border_width(row, SX(5), 0);
-            lv_obj_set_style_border_color(row, lv_color_hex(calendar_feed_color(ev->feed)), 0);
-            lv_obj_set_style_pad_left(row, SX(10), 0);
-            lv_obj_set_style_pad_ver(row, 1, 0);
-        } else {
-            snprintf(line, sizeof line, "  %s  %s", time_str, ev->summary);
-        }
+        snprintf(line, sizeof line, "%s", ev->summary);
         /* exactly one line, as cal_paginate counts: a long title is cut with
          * "..." here (LONG_DOT with a fixed height cut some rows off half-way) */
         {
-            const lv_font_t * f = SF(18);
-            lv_coord_t avail = SX(470) - (cal_colors ? SX(10) : 0) - 4;
+            lv_coord_t avail = SX(470) - (base + tw + gap) - 4;
             size_t L = strlen(line);
             if (lv_txt_get_width(line, (uint32_t)L, f, 0, LV_TEXT_FLAG_NONE) > avail) {
                 while (L > 0) {
@@ -234,7 +243,29 @@ static void render_calendar_page(void) {
         lv_label_set_long_mode(row, LV_LABEL_LONG_CLIP);
         lv_label_set_text(row, line);
         lv_obj_set_style_text_color(row, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_obj_set_style_text_font(row, SF(18), 0);
+        lv_obj_set_style_text_font(row, f, 0);
+
+        lv_obj_t * tl = lv_label_create(row);
+        lv_label_set_long_mode(tl, LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(tl, tw);
+        lv_obj_set_pos(tl, -(tw + gap), 0);                  /* x is from the row's padded edge */
+        lv_label_set_text(tl, time_str);
+        lv_obj_set_style_text_font(tl, ft, 0);
+        lv_obj_set_style_text_color(tl, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x88ccff), 0);
+        if (cal_colors) {
+            /* which calendar: a bar in its colour, in the row's left padding. Not a
+             * border: LVGL adds a border's width to the row height on every side,
+             * so rows with bars were 7 px further apart than rows without. */
+            lv_obj_t * b = lv_obj_create(row);
+            lv_obj_remove_style_all(b);
+            lv_obj_clear_flag(b, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(b, lv_color_hex(calendar_feed_color(ev->feed)), 0);
+            lv_obj_set_style_radius(b, 2, 0);
+            lv_coord_t lh = lv_font_get_line_height(f);
+            lv_obj_set_size(b, SX(5), lh - 2);
+            lv_obj_set_pos(b, -(base + tw + gap), 1);
+        }
     }
 }
 
@@ -257,6 +288,7 @@ static void on_cal_next(lv_event_t * e) {
 void screen_calendar_show(void) {
     if (modal) lv_obj_del(modal);
     s_cal_page = 0;
+    cal_spacing();
 
     modal = lv_obj_create(lv_layer_top());
     lv_obj_set_size(modal, LV_HOR_RES, LV_VER_RES);
@@ -293,10 +325,11 @@ void screen_calendar_show(void) {
     lv_label_set_text(title, tr("Agenda", "Calendar"));
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
 
-    /* Pagination header controls */
+    /* Pagination header controls. 146 wide: on Toon 1 "Volgende >" needs 92 of
+     * them (130 left the text touching the edges; layout check TIGHT). */
     s_btn_prev = lv_btn_create(modal);
-    lv_obj_set_size(s_btn_prev, SX(130), SY(46));
-    lv_obj_align(s_btn_prev, LV_ALIGN_TOP_LEFT, SX(320), SY(17));
+    lv_obj_set_size(s_btn_prev, SX(146), SY(46));
+    lv_obj_align(s_btn_prev, LV_ALIGN_TOP_LEFT, SX(270), SY(17));
     lv_obj_set_style_bg_color(s_btn_prev, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_border_color(s_btn_prev, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(s_btn_prev, settings.home_light_mode ? 1 : 0, 0);
@@ -308,14 +341,18 @@ void screen_calendar_show(void) {
     lv_obj_set_style_text_font(pl, SF(18), 0);
     lv_obj_center(pl);
 
+    /* "Pagina 1 / 3" centred in the 240 between the two buttons, so it never
+     * runs into "Volgende" (was left-aligned with a few px to spare on Toon 1) */
     s_lbl_page = lv_label_create(modal);
     lv_obj_set_style_text_color(s_lbl_page, lv_color_hex(THEME_TEXT_MUTED), 0);
     lv_obj_set_style_text_font(s_lbl_page, SF(18), 0);
-    lv_obj_align(s_lbl_page, LV_ALIGN_TOP_LEFT, SX(465), SY(30));
+    lv_obj_set_width(s_lbl_page, SX(240));
+    lv_obj_set_style_text_align(s_lbl_page, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(s_lbl_page, LV_ALIGN_TOP_LEFT, SX(416), SY(30));
 
     s_btn_next = lv_btn_create(modal);
-    lv_obj_set_size(s_btn_next, SX(130), SY(46));
-    lv_obj_align(s_btn_next, LV_ALIGN_TOP_LEFT, SX(600), SY(17));
+    lv_obj_set_size(s_btn_next, SX(146), SY(46));
+    lv_obj_align(s_btn_next, LV_ALIGN_TOP_LEFT, SX(656), SY(17));
     lv_obj_set_style_bg_color(s_btn_next, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_border_color(s_btn_next, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(s_btn_next, settings.home_light_mode ? 1 : 0, 0);
@@ -329,7 +366,7 @@ void screen_calendar_show(void) {
 
     /* Content container - non-scrolling single page */
     lv_obj_t * cont = lv_obj_create(modal);
-    lv_obj_set_size(cont, SX(976), SY(500));
+    lv_obj_set_size(cont, SX(976), CAL_COL_H + 2);
     lv_obj_set_pos(cont, SX(24), SY(84));
     lv_obj_set_style_bg_opa(cont, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(cont, 0, 0);
@@ -363,11 +400,11 @@ void screen_calendar_show(void) {
     /* 2 columns (left and right) */
     s_col_left = lv_obj_create(cont);
     lv_obj_set_pos(s_col_left, 0, 0);
-    lv_obj_set_size(s_col_left, SX(476), SY(490));
+    lv_obj_set_size(s_col_left, SX(476), CAL_COL_H);
     lv_obj_set_style_bg_opa(s_col_left, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(s_col_left, 0, 0);
     lv_obj_set_style_pad_all(s_col_left, 0, 0);
-    lv_obj_set_style_pad_row(s_col_left, 8, 0);
+    lv_obj_set_style_pad_row(s_col_left, CAL_ROW_GAP, 0);
     lv_obj_clear_flag(s_col_left, LV_OBJ_FLAG_SCROLLABLE);   /* pages, no scrolling */
     lv_obj_set_scroll_dir(s_col_left, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_col_left, LV_SCROLLBAR_MODE_OFF);
@@ -375,11 +412,11 @@ void screen_calendar_show(void) {
 
     s_col_right = lv_obj_create(cont);
     lv_obj_set_pos(s_col_right, SX(496), 0);
-    lv_obj_set_size(s_col_right, SX(476), SY(490));
+    lv_obj_set_size(s_col_right, SX(476), CAL_COL_H);
     lv_obj_set_style_bg_opa(s_col_right, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(s_col_right, 0, 0);
     lv_obj_set_style_pad_all(s_col_right, 0, 0);
-    lv_obj_set_style_pad_row(s_col_right, 8, 0);
+    lv_obj_set_style_pad_row(s_col_right, CAL_ROW_GAP, 0);
     lv_obj_clear_flag(s_col_right, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(s_col_right, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_col_right, LV_SCROLLBAR_MODE_OFF);

@@ -55,4 +55,41 @@ for lang in nl en; do
   done
 done
 done
+# Agenda scenario: the agenda tile alone in a custom layout, filled with many events
+# (SIM_CAL_MANY: three a day, all-day ones too, long titles), at the sizes users pick,
+# plus the full-screen agenda. The default mock has no events, so the normal run only
+# sees "Agenda uit"; a time that did not fit its column ("08:3" cut off on Toon 1 after
+# the font step) was missed. Findings are named agenda_<W>x<H> / calendar, and compared
+# with the same allow-list.
+AGENDA_SIZES=${AGENDA_SIZES:-2x2 3x2 3x4 4x3 6x4}
+ALLOW_AG=/dev/null
+[ -f "$HERE/ui_check_allow.txt" ] && ALLOW_AG="$HERE/ui_check_allow.txt"
+grep -v -e '^#' -e '^$' "$ALLOW_AG" | sed -E 's/  +/ /g' > "$OUT/allow_agenda.norm"
+for lang in nl en; do
+  for light in 0 1; do
+    tag="agenda-$lang-light$light"
+    # English runs with three calendars (SIM_CAL_FEEDS: colour bars on), Dutch with one
+    FEEDS=; [ $lang = en ] && FEEDS=SIM_CAL_FEEDS=1
+    mkdir -p "$OUT/$tag"
+    : > "$OUT/$tag.txt"
+    for S in $AGENDA_SIZES; do
+      W=${S%x*}; H=${S#*x}
+      LD="$OUT/$tag/layout_$S"; mkdir -p "$LD"
+      # LT_CALENDAR is tile number 5 in layout.h (tile=<LT>,page,col,row,w,h,visible,slot);
+      # column 6, row 2: right of the home thermostat block and below the top-right buttons
+      echo "tile=5,0,6,2,$W,$H,1,-1" > "$LD/toonui_layout.cfg"
+      frozen env $FEEDS SIM_DEMO=1 SIM_CAL=1 SIM_CAL_MANY=1 SIM_ANIM=0 SIM_CHECK=1 SIM_CHECK_NAME=agenda_$S \
+        SIM_LANG=$lang SIM_LIGHT=$light TOONUI_SIM_CUSTOM_LAYOUT=1 TOONUI_DATA_DIR="$LD" \
+        "$BIN" home "$OUT/$tag/agenda_$S.ppm" 2>/dev/null | grep '^\[check\]' >> "$OUT/$tag.txt"
+    done
+    frozen env $FEEDS SIM_DEMO=1 SIM_CAL=1 SIM_CAL_MANY=1 SIM_ANIM=0 SIM_CHECK=1 SIM_LANG=$lang SIM_LIGHT=$light \
+      "$BIN" calendar "$OUT/$tag/calendar.ppm" 2>/dev/null | grep '^\[check\]' >> "$OUT/$tag.txt"
+    n=$(wc -l < "$OUT/$tag.txt" | tr -d ' ')
+    norm < "$OUT/$tag.txt" | grep -v -x -F -f "$OUT/allow_agenda.norm" > "$OUT/$tag.new" || true
+    new=$(wc -l < "$OUT/$tag.new" | tr -d ' ')
+    [ "$new" -gt 0 ] && { echo "[matrix] NEW findings ($tag):"; sed 's/^/    /' "$OUT/$tag.new"; }
+    echo "[matrix] $tag: $n findings, $new not in allow-list"
+    [ "$new" -gt 0 ] && fail=1
+  done
+done
 exit $fail

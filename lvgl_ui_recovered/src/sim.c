@@ -604,10 +604,20 @@ static void mock_state(void) {
                 struct tm tm; localtime_r(&tt, &tm);
                 strftime(e->date, sizeof e->date, "%Y-%m-%d", &tm);
                 snprintf(e->time, sizeof e->time, "%s", t[i % 5]);
+                if (t[i % 5][0])                       /* start + 1 h: the "start - end" form */
+                    snprintf(e->end_time, sizeof e->end_time, "%02u:%.2s", (unsigned)(atoi(t[i % 5]) + 1) % 24u, t[i % 5] + 3);
                 snprintf(e->summary, sizeof e->summary, "Afspraak %d met een wat langere omschrijving", i + 1);
                 e->feed = (unsigned char)(1 + i % 3);
             }
             calendar_state.count = 40;
+            /* sorted as calendar.c does it (date, then time; all-day first in its day) */
+            for (int i = 1; i < 40; i++)
+                for (int j = i; j > 0; j--) {
+                    calendar_event_t * a = &calendar_state.ev[j - 1], * b = &calendar_state.ev[j];
+                    int d = strcmp(a->date, b->date);
+                    if (d < 0 || (d == 0 && strcmp(a->time[0] ? a->time : "00:00", b->time[0] ? b->time : "00:00") <= 0)) break;
+                    calendar_event_t tmp = *a; *a = *b; *b = tmp;
+                }
         }
     }
     toon_state.boiler_in_temp  = 35.0f;
@@ -930,6 +940,16 @@ static void mock_state(void) {
         settings.enable_p1_water = 1;
         snprintf(vent_state.last_source, sizeof vent_state.last_source, "vremote");   /* "via API" under the vent speed */
     }
+    /* SIM_CAL_FEEDS=1: three calendars (the HA one of SIM_DEMO plus two iCal
+     * URLs, never fetched in the sim), so the agenda shows its colour bars;
+     * the mock events use feeds 1..3. */
+    if (getenv("SIM_CAL_FEEDS")) {
+        settings.calendar_enabled = 1;
+        settings.calendar_colors = 1;
+        snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "calendar.family");
+        snprintf(settings.calendar_ics_url, sizeof settings.calendar_ics_url,
+                 "https://example.invalid/work.ics\nhttps://example.invalid/sport.ics");
+    }
     /* Sim-only: SIM_TRACKERS=1 seeds the stock-home Trackers tile (one tile,
      * 3 rows) so the new tile can be rendered/verified headless. */
     if (getenv("SIM_TRACKERS")) {
@@ -1098,6 +1118,12 @@ enum { SCR_OWNED = 1, SCR_SELF_PUSH = 2 };
 typedef struct { const char * name; create_fn fn; unsigned flags; void (*prep)(void); } sim_screen_t;
 
 static lv_obj_t * soak_chart(void) { return screen_chart_24h_create(NULL); }
+/* Full-screen agenda (a modal on the top layer): a bare screen to render it on. */
+static lv_obj_t * sim_calendar_create(void) {
+    lv_obj_t * scr = lv_obj_create(NULL);
+    screen_calendar_show();
+    return scr;
+}
 static lv_obj_t * soak_ha_picker(void) { screen_ha_picker_open("light", NULL); return NULL; }
 
 static const sim_screen_t SCREENS[] = {
@@ -1142,6 +1168,7 @@ static const sim_screen_t SCREENS[] = {
     { "hue",           screen_hue_create,                 SCR_OWNED, NULL },
     { "efanlamp",      screen_efanlamp_create,            SCR_OWNED, NULL },
     { "chart_24h",     soak_chart,                        SCR_OWNED, NULL },
+    { "calendar",      sim_calendar_create,               0,         NULL },
     { "ha_picker",     soak_ha_picker,                    SCR_OWNED | SCR_SELF_PUSH, NULL },
 };
 #define N_SCREENS ((int)(sizeof SCREENS / sizeof SCREENS[0]))
@@ -1283,12 +1310,20 @@ static int sim_soak(int rounds) {
 
 int ui_check_run(lv_obj_t * root, const char * name);
 static const char * g_check_name = NULL;
+/* Layout check of a screen and, when a modal is open on it, of the top layer
+ * (the full-screen agenda is a modal on lv_layer_top()). */
+static void sim_check(lv_obj_t * scr, const char * name) {
+    ui_check_run(scr, name);
+    if (lv_obj_get_child_cnt(lv_layer_top()) > 0) ui_check_run(lv_layer_top(), name);
+}
+
 static void render_one(create_fn fn, const char * out) {
     lv_obj_t * scr = fn();
     lv_scr_load(scr);
     pump(150);
-    if (getenv("SIM_CHECK")) ui_check_run(scr, g_check_name ? g_check_name : out);
+    if (getenv("SIM_CHECK")) sim_check(scr, g_check_name ? g_check_name : out);
     dump_ppm(out);
+    screen_calendar_close();                   /* a modal must not cover the next screen of `all` */
 }
 
 /* `clientlink` with SIM_CLIENT_API=1: one call per second against the
@@ -2756,6 +2791,10 @@ int main(int argc, char ** argv) {
         for (int ms = 1500; ms > 0; ms -= 20) { lv_timer_handler(); lv_tick_inc(20); }
     }
     dump_ppm(out);
+    if (getenv("SIM_CHECK")) {                 /* layout check of what is on screen now */
+        const char * nm = getenv("SIM_CHECK_NAME") ? getenv("SIM_CHECK_NAME") : mode;
+        sim_check(lv_scr_act(), nm);
+    }
     fprintf(stderr, "[sim] %s (%d taps) -> %s  (%dx%d)\n", mode, taps, out, DISP_HOR, DISP_VER);
     return 0;
 }
