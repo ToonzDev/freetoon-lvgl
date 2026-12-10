@@ -138,10 +138,12 @@ Spacing, radius, type roles, status colours. See STYLEGUIDE.md. No pixel change.
 - [x] Mechanical commit: 17 files lose their `COL_*` aliases (`COL_BG` to `THEME_BG`, `COL_OK` to
       `UI_OK_BG`, ...). Only definitions equal to a theme or status token were removed. OLD/NEW sheets of all
       41 screens on Toon 1 and Toon 2 (NL dark, EN light) are byte-identical (`scripts/sim_sheets.py`).
-- [ ] Left on purpose (screen accents with no shared meaning): `COL_BURNER_RED` (home), `COL_ALARM` (homey),
-      `COL_BUSY` (marketplace), `COL_ACCENT`/`COL_DANGER` (switch_schedule), `COL_PICK` (tile_lights),
-      `COL_MAX/MIN/RAIN/GRID` (weather14), `COL_HEAT/IDLE/TRACK/PROG` (tile_dial), `COL_FLOW` (tile_flows).
-      Decide per colour: new token or keep local.
+- [x] Shared colours got tokens, no pixel change (sheets byte-identical): `UI_TILE_LIGHTS` (`0xddaa44`),
+      `UI_TILE_FLOWS` (`0xc062d8`), `UI_FLAME` (`0xff5544`, also the raw copies in home, dim, dim_grid, layout editor),
+      `UI_AMBER_BG` (marketplace busy button). The `CYC` palettes in `screen_home.c` keep their raw values.
+- [ ] Left on purpose (one screen, one meaning): `COL_MAX/MIN/RAIN/GRID` (weather14), `COL_HEAT/IDLE/TRACK/PROG`
+      (tile_dial). Maybe rename `WX_*` later.
+- [ ] Own PR with a before/after sheet (look changes slightly): `COL_DANGER` (switch_schedule) and `COL_ALARM` (homey) to `UI_BAD`.
 - [ ] Raw `lv_color_hex(0x...)` and raw pixel gaps: phase 5. SP/RAD tokens are defined but not used yet.
 - [x] `scripts/sim_compare.py` (weather contact sheets over `SIM_WX_CASE` 0..9) moved from the outside folder into
       `scripts/`. Two runs give byte-identical files.

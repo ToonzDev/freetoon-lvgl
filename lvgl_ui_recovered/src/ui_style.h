@@ -6,6 +6,7 @@
  * evaluated, like theme.h (so include "settings.h" first; theme.h does).
  * Header-only: no pixel and no behaviour change by itself. */
 
+#include "settings.h"
 #include "display.h"
 
 /* Spacing scale in design pixels (1024x600): scaled to the device. Use only these. */
@@ -36,5 +37,12 @@
 #define UI_OK_BG    (settings.home_light_mode ? 0x16a34a : 0x2e6e3a)
 #define UI_BAD_BG   (settings.home_light_mode ? 0xdc2626 : 0x6e3a3a)
 #define UI_OFFLINE  (settings.home_light_mode ? 0x94a3b8 : 0x6e6e6e)
+#define UI_AMBER_BG (settings.home_light_mode ? 0xd97706 : 0x6a5424)   /* busy button */
+
+/* Tile accents: the same colour on the home tile, in the layout editor and on the tile's page. */
+#define UI_TILE_LIGHTS  0xddaa44   /* Verlichting */
+#define UI_TILE_FLOWS   0xc062d8   /* Homey flows */
+/* The hot-water tap and the radiator flame/burner red (not mode dependent). */
+#define UI_FLAME        0xff5544
 
 #endif /* UI_STYLE_H */

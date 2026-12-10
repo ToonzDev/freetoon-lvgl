@@ -17,7 +17,6 @@
 #include <string.h>
 #include <stdint.h>
 
-#define COL_ACCENT 0xddaa44
 #define COL_DANGER 0xb94a48
 
 static lv_obj_t   * scr_root, * list, * next_lbl, * empty_lbl;
@@ -64,7 +63,7 @@ static lv_obj_t * mk_label(lv_obj_t * parent, const char * txt, int font_px, uin
     return l;
 }
 static void select_btn(lv_obj_t * b, int on) {
-    ui_obj_set_style_bg_color(b, lv_color_hex(on ? COL_ACCENT : THEME_BTN_BG), 0);
+    ui_obj_set_style_bg_color(b, lv_color_hex(on ? UI_TILE_LIGHTS : THEME_BTN_BG), 0);
     lv_obj_t * l = lv_obj_get_child(b, 0);
     if (l) ui_obj_set_style_text_color(l, lv_color_hex(on ? 0x202020 : THEME_TEXT_HI), 0);
 }
@@ -106,7 +105,7 @@ static void pick_row(void * ctx, const char * group, const char * ref,
     lv_obj_t * c = lv_obj_create(picker_list);
     lv_obj_set_size(c, lv_pct(100), t1() ? 46 : SY(52));
     lv_obj_set_style_bg_color(c, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_border_color(c, lv_color_hex(COL_ACCENT), 0);
+    lv_obj_set_style_border_color(c, lv_color_hex(UI_TILE_LIGHTS), 0);
     lv_obj_set_style_border_width(c, !strcmp(ref, g_ed.ref) ? 2 : 0, 0);
     lv_obj_set_style_radius(c, 10, 0);
     lv_obj_set_style_pad_all(c, 4, 0);
@@ -381,7 +380,7 @@ static void rebuild_list(void) {
         lv_obj_t * sw = lv_switch_create(c);
         lv_obj_set_size(sw, T1 ? 60 : SX(70), T1 ? 32 : SY(36));
         lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -6, 0);
-        lv_obj_set_style_bg_color(sw, lv_color_hex(COL_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
+        lv_obj_set_style_bg_color(sw, lv_color_hex(UI_TILE_LIGHTS), LV_PART_INDICATOR | LV_STATE_CHECKED);
         if (r.active) lv_obj_add_state(sw, LV_STATE_CHECKED);
         lv_obj_add_event_cb(sw, on_active, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
     }

@@ -11,7 +11,6 @@
 #include <string.h>
 #include <stdint.h>
 
-#define COL_FLOW 0xc062d8      /* tile accent (layout editor uses the same) */
 
 /* ---- storage: settings.tile_flows ---------------------------------------- */
 
@@ -280,7 +279,7 @@ static void c_marks(void) {
         snprintf(txt, sizeof txt, "%d  %s", k + 1, name);
         ui_label_set_text_cached(c_chip_lbl[k], txt, c_chip_txt[k], sizeof c_chip_txt[k]);
         int fits = k < cap;
-        ui_obj_set_style_border_color(c_chip[k], lv_color_hex(k == c_sel ? COL_FLOW : THEME_BORDER), 0);
+        ui_obj_set_style_border_color(c_chip[k], lv_color_hex(k == c_sel ? UI_TILE_FLOWS : THEME_BORDER), 0);
         ui_obj_set_style_border_width(c_chip[k], k == c_sel ? 3 : 1, 0);
         ui_obj_set_style_text_color(c_chip_lbl[k], lv_color_hex(fits ? THEME_TEXT_HI : THEME_TEXT_DIM), 0);
         ui_obj_set_style_bg_opa(c_chip[k], fits ? LV_OPA_COVER : LV_OPA_50, 0);
@@ -299,7 +298,7 @@ static void c_marks(void) {
         int at = -1;
         for (int k = 0; k < TF_SLOTS && at < 0; k++)
             if (!strcmp(c_rows[i].id, cur[k])) at = k;
-        ui_obj_set_style_border_color(c_rows[i].card, lv_color_hex(at >= 0 ? COL_FLOW : THEME_BORDER), 0);
+        ui_obj_set_style_border_color(c_rows[i].card, lv_color_hex(at >= 0 ? UI_TILE_FLOWS : THEME_BORDER), 0);
         ui_obj_set_style_border_width(c_rows[i].card, at >= 0 ? 2 : (settings.home_light_mode ? 1 : 0), 0);
         if (at >= 0) {
             ui_label_set_text_fmt(c_rows[i].badge, "%d", at + 1);
@@ -347,7 +346,7 @@ static void add_row(const char * id, const char * name) {
     lv_obj_align(nm, LV_ALIGN_LEFT_MID, 8, 0);
     r->badge = lv_label_create(c);
     lv_obj_set_size(r->badge, bw, is_t1 ? 34 : SY(38));
-    lv_obj_set_style_bg_color(r->badge, lv_color_hex(COL_FLOW), 0);
+    lv_obj_set_style_bg_color(r->badge, lv_color_hex(UI_TILE_FLOWS), 0);
     lv_obj_set_style_bg_opa(r->badge, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(r->badge, 8, 0);
     lv_obj_set_style_text_font(r->badge, SF(22), 0);
