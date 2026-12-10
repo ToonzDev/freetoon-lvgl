@@ -24,6 +24,24 @@ int schedule_load(void);
 /* Write current schedule_entries back. Returns 0 on success. */
 int schedule_save(void);
 
+/* #125: the whole program at once (n > 0 entries), for writers outside the
+ * schedule screen (POST /api/schedule, a client's state frames). Only
+ * copies, and so only changes schedule_signature(), when it differs. */
+void schedule_set_all(const schedule_entry_t * e, int n);
+
+/* #125: a fingerprint of schedule_count + schedule_entries. The open
+ * schedule screen compares it once a second with what it drew and redraws
+ * on a difference, whoever changed the program in memory. */
+unsigned schedule_signature(void);
+
+/* #125: a program that changed outside FreeToon's memory. On a ReToon
+ * master: thermostat.json's mtime / size / inode differ from the last load
+ * or save (one stat(); toon-boilerd checks the same way) -> reload it.
+ * 1 = reloaded. Elsewhere nothing to do (0). UI thread, while the
+ * schedule screen is open. */
+int schedule_poll_external(void);
+int schedule_retoon_file_changed(void);
+
 /* Append a new entry — used by the day-edit UI. Returns 0 if accepted. */
 int schedule_add(const schedule_entry_t * e);
 

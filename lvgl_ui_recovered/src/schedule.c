@@ -118,6 +118,35 @@ static int compare_entries(const void * a, const void * b) {
     return x->start_min - y->start_min;
 }
 
+void schedule_set_all(const schedule_entry_t * e, int n) {
+    if (!e || n <= 0) return;
+    if (n > SCHEDULE_MAX) n = SCHEDULE_MAX;
+    if (n == schedule_count && !memcmp(schedule_entries, e, (size_t)n * sizeof *e)) return;
+    memcpy(schedule_entries, e, (size_t)n * sizeof *e);
+    schedule_count = n;
+}
+
+/* FNV-1a over the count and the entries: ~1.8 KB at most, once a second
+ * while the schedule screen is open. */
+unsigned schedule_signature(void) {
+    int n = schedule_count;
+    if (n < 0) n = 0;
+    if (n > SCHEDULE_MAX) n = SCHEDULE_MAX;
+    unsigned h = 2166136261u;
+    h = (h ^ (unsigned)n) * 16777619u;
+    const unsigned char * p = (const unsigned char *)schedule_entries;
+    for (size_t i = 0; i < (size_t)n * sizeof schedule_entries[0]; i++)
+        h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+
+int schedule_poll_external(void) {
+    if (!platform_is_retoon() || settings.client_mode) return 0;
+    if (!schedule_retoon_file_changed()) return 0;
+    fprintf(stderr, "[sched] ReToon: thermostat.json changed, reloading the program\n");
+    return schedule_retoon_load() == 0;
+}
+
 int schedule_add(const schedule_entry_t * e) {
     if (schedule_count >= SCHEDULE_MAX) return -1;
     /* If an entry already exists at the exact same day, hour, min, overwrite it */

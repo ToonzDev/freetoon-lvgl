@@ -23,6 +23,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <time.h>
+#include <sys/types.h>
+#include <sys/stat.h>
 
 #define RT_JSON "/mnt/data/toon-os/config/thermostat.json"
 
@@ -42,11 +45,14 @@ static int preset_of(const char * s) {
     return -1;
 }
 
-/* the program array of a thermostat.json text into schedule_entries */
+/* the program array of a thermostat.json text into schedule_entries; a
+ * text that does not parse (e.g. read while another tool was writing it)
+ * leaves schedule_entries as they were */
 int schedule_retoon_parse(const char * json) {
     const char * p = strstr(json, "\"program\"");
     if (!p || !(p = strchr(p, '['))) return -1;
     p++;                                   /* inside the week */
+    schedule_entry_t tmp[SCHEDULE_MAX];
     int n = 0;
     for (int day = 0; day < 7; day++) {
         p = strchr(p, '[');                /* the day's list */
@@ -63,7 +69,7 @@ int schedule_retoon_parse(const char * json) {
                 sscanf(p, "[\"%d:%d\",\"%15[a-z]\"]", &h, &m, name) != 3) return -1;
             int st = preset_of(name);
             if (st >= 0 && n < SCHEDULE_MAX && h >= 0 && h < 24 && m >= 0 && m < 60) {
-                schedule_entry_t * e = &schedule_entries[n++];
+                schedule_entry_t * e = &tmp[n++];
                 memset(e, 0, sizeof *e);
                 e->target_state = st;
                 e->start_day = day;
@@ -75,13 +81,18 @@ int schedule_retoon_parse(const char * json) {
             p++;
         }
     }
-    schedule_count = n;
     /* end = the next switch point (wrapping the week) */
     for (int i = 0; i < n; i++) {
         int nx = (i + 1) % n;
-        schedule_entries[i].end_day  = schedule_entries[nx].start_day;
-        schedule_entries[i].end_hour = schedule_entries[nx].start_hour;
-        schedule_entries[i].end_min  = schedule_entries[nx].start_min;
+        tmp[i].end_day  = tmp[nx].start_day;
+        tmp[i].end_hour = tmp[nx].start_hour;
+        tmp[i].end_min  = tmp[nx].start_min;
+    }
+    /* written only when it differs: the open schedule screen redraws when
+     * a fingerprint of schedule_entries changes (#125) */
+    if (n != schedule_count || memcmp(schedule_entries, tmp, (size_t)n * sizeof tmp[0])) {
+        memcpy(schedule_entries, tmp, (size_t)n * sizeof tmp[0]);
+        schedule_count = n;
     }
     return n;
 }
@@ -123,6 +134,36 @@ static char * read_all(const char * path) {
     return buf;
 }
 
+/* The file as last read or written by us (#125): mtime, size and inode, as
+ * toon-boilerd notices a change (mtime + size); the nanoseconds and the
+ * inode catch a rewrite or a rename-over within the same second at the same
+ * size. Under g_rt_mu. */
+typedef struct { int known; time_t mt; long mt_ns; off_t size; ino_t ino; } rt_seen_t;
+static rt_seen_t g_seen;
+
+static rt_seen_t seen_get(const char * path) {
+    rt_seen_t s = { 0, 0, 0, 0, 0 };
+    struct stat st;
+    if (stat(path, &st) == 0) {
+        s.known = 1;
+        s.mt = st.st_mtime;
+        s.mt_ns = (long)st.st_mtim.tv_nsec;
+        s.size = st.st_size;
+        s.ino = st.st_ino;
+    }
+    return s;
+}
+static void seen_record(const char * path) { g_seen = seen_get(path); }
+
+int schedule_retoon_file_changed(void) {
+    rt_seen_t now = seen_get(rt_path());
+    pthread_mutex_lock(&g_rt_mu);
+    int changed = now.known && (!g_seen.known || now.mt != g_seen.mt || now.mt_ns != g_seen.mt_ns ||
+                                now.size != g_seen.size || now.ino != g_seen.ino);
+    pthread_mutex_unlock(&g_rt_mu);
+    return changed;
+}
+
 /* text over the file: next to it, fsync, rename over it */
 static int write_atomic(const char * path, const char * text) {
     char tmp[256];
@@ -140,6 +181,9 @@ static int write_atomic(const char * path, const char * text) {
 
 int schedule_retoon_load(void) {
     pthread_mutex_lock(&g_rt_mu);
+    /* stat before the read: a write that lands after it shows as a change
+     * next time (also when this read caught it half-way and did not parse) */
+    seen_record(rt_path());
     char * js = read_all(rt_path());
     int n = js ? schedule_retoon_parse(js) : -1;
     pthread_mutex_unlock(&g_rt_mu);
@@ -170,6 +214,10 @@ int schedule_retoon_save(void) {
     pthread_mutex_lock(&g_rt_mu);
     char * js = read_all(rt_path());
     int rc = (js && schedule_retoon_splice(js, prog, out, sizeof out) == 0) ? write_atomic(rt_path(), out) : -1;
+    /* our own program write is not a change from elsewhere (a preset write,
+     * schedule_retoon_set_preset, does not record: it keeps whatever program
+     * the file had, which the next check then reads) */
+    if (rc == 0) seen_record(rt_path());
     pthread_mutex_unlock(&g_rt_mu);
     if (rc == 0)
         fprintf(stderr, "[sched] ReToon: program written to thermostat.json (%d switch points)\n", schedule_count);

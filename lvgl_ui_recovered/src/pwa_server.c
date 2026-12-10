@@ -984,14 +984,21 @@ static int handle_schedule_post(int fd, const char * body) {
     const char * p = strchr(arr, '[');
     if (!p) return send_status(fd, 400, "Bad Request", "no [");
     p++;
-    schedule_count = 0;
-    while (schedule_count < SCHEDULE_MAX) {
+    /* Parsed aside first, then taken over in one go (schedule_set_all): the
+     * LVGL schedule screen may be open and redraws from schedule_entries
+     * when they change (#125); a request without entries leaves the
+     * program as it was. */
+    schedule_entry_t tmp[SCHEDULE_MAX];
+    int n = 0;
+    while (n < SCHEDULE_MAX) {
         const char * cb = strchr(p, '{');
         const char * eb = strchr(p, ']');
         if (!cb || (eb && cb > eb)) break;
-        if (!sched_parse_entry(&p, &schedule_entries[schedule_count])) break;
-        schedule_count++;
+        if (!sched_parse_entry(&p, &tmp[n])) break;
+        n++;
     }
+    if (n == 0) return send_status(fd, 400, "Bad Request", "{\"err\":\"no entries\"}");
+    schedule_set_all(tmp, n);
     if (schedule_save() != 0)
         return send_status(fd, 502, "Bad Gateway", "{\"err\":\"save\"}");
     char ok[64];

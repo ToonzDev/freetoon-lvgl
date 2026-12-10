@@ -395,12 +395,19 @@ void client_link_apply_state(const char * j) {
     }
 
     /* ---- schedule entries ---- */
+    /* Parsed aside and taken over in one go, only when it differs: an open
+     * schedule screen redraws when schedule_entries change (#125). An empty
+     * list is not taken (a master always has a program; one that has not
+     * loaded it yet sends none), as client_link_schedule_load. */
     {
         const char * p = find_array(j, "schedule");
         int idx = 0;
         char obj[160];
+        static schedule_entry_t tmp[SCHEDULE_MAX];   /* reader thread only */
         while (p && idx < SCHEDULE_MAX && walk_object(&p, obj, sizeof obj)) {
-            schedule_entry_t * e = &schedule_entries[idx];
+            schedule_entry_t * e = &tmp[idx];
+            if (idx < schedule_count) *e = schedule_entries[idx];   /* a field left out keeps its value */
+            else memset(e, 0, sizeof *e);
             int v;
             if (jint(obj, "s",  &v)) e->target_state = v;
             if (jint(obj, "sd", &v)) e->start_day    = v;
@@ -411,7 +418,7 @@ void client_link_apply_state(const char * j) {
             if (jint(obj, "em", &v)) e->end_min      = v;
             idx++;
         }
-        if (p) schedule_count = idx;
+        if (p) schedule_set_all(tmp, idx);
     }
 
     /* ---- inbox messages ---- */
@@ -1298,8 +1305,7 @@ int client_link_schedule_load(void) {
         n++;
     }
     if (n == 0) return -1;           /* the master always has a program */
-    memcpy(schedule_entries, tmp, (size_t)n * sizeof tmp[0]);
-    schedule_count = n;
+    schedule_set_all(tmp, n);        /* only a real change moves the open screen (#125) */
     return n;
 }
 

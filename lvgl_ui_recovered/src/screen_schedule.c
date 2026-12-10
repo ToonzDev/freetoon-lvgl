@@ -56,6 +56,18 @@ static void rebuild_timeline(void);
 static void show_edit_modal(int idx);   /* idx<0 = add new */
 static void on_copy_day(lv_event_t * e);
 
+/* #125: the program as last drawn (schedule_signature()). The 1 s refresh
+ * redraws when the program in memory no longer matches it, whoever changed
+ * it: POST /api/schedule from a client or the web page (pwa_server.c), a
+ * client's state frames from its master (client_link.c), schedule_load(),
+ * or on ReToon thermostat.json changed by another tool. */
+static unsigned drawn_sig;
+static void redraw_program(void) {
+    drawn_sig = schedule_signature();      /* before drawing: a change during it shows next tick */
+    rebuild_timeline();
+    rebuild_day_list();
+}
+
 static void on_back(lv_event_t * e) { (void)e; ui_pop(); }
 
 /* ---------- day chips ---------- */
@@ -320,6 +332,7 @@ static void on_copy_quick(lv_event_t * e) {
 }
 static void copy_apply(void * ctx) {
     (void)ctx;
+    schedule_poll_external();              /* on top of the newest program (#125) */
     int rc = schedule_copy_day(selected_day, copy_mask);
     if (rc == SCHEDULE_COPY_FULL) {
         if (copy_msg) lv_label_set_text_fmt(copy_msg, tr("Te veel schakelpunten (max. %d): kies minder dagen.",
@@ -331,10 +344,7 @@ static void copy_apply(void * ctx) {
         return;
     }
     fprintf(stderr, "[sched] copied %s to day mask 0x%02x\n", schedule_day_short(selected_day), copy_mask);
-    if (schedule_save() == 0) {
-        rebuild_timeline();
-        rebuild_day_list();
-    }
+    if (schedule_save() == 0) redraw_program();
     copy_close();
 }
 static void on_copy_go(lv_event_t * e) {
@@ -446,6 +456,10 @@ typedef struct {
     int hour;
     int minute;
     int target_state;
+    /* the switch point being edited, by its time: the program can change
+     * under the open dialog (#125), so the index is looked up again when
+     * the edit is applied */
+    int orig_day, orig_hour, orig_min;
 } edit_state_t;
 static edit_state_t  edit_state;
 static lv_obj_t *    edit_modal;
@@ -492,6 +506,19 @@ static void fill_end_for_new(schedule_entry_t * e) {
     e->end_day  = (e->start_hour + 1 >= 24) ? (e->start_day + 1) % 7 : e->start_day;
 }
 
+/* The edited switch point in the program as it is now: the program may have
+ * been replaced while the dialog was open (#125). -1 = no longer there. */
+static int edit_current_idx(void) {
+    if (edit_state.idx < 0) return -1;
+    for (int i = 0; i < schedule_count; i++) {
+        const schedule_entry_t * e = &schedule_entries[i];
+        if (e->start_day == edit_state.orig_day && e->start_hour == edit_state.orig_hour &&
+            e->start_min == edit_state.orig_min)
+            return i;
+    }
+    return -1;
+}
+
 /* Save + Delete are the only mutation points in this screen — every other
  * handler (chip taps, hour/minute spinners, state buttons) only mutates
  * the scratch `edit_state` struct. PIN-gate just the commits so the user
@@ -501,25 +528,29 @@ static void fill_end_for_new(schedule_entry_t * e) {
  * gated action eventually fires (pin_modal defers asynchronously). */
 static void save_apply(void * ctx) {
     (void)ctx;
+    /* ReToon: a thermostat.json changed by another tool while the dialog was
+     * open is read first, so this edit goes on top of it instead of writing
+     * the older program back over it (#125) */
+    schedule_poll_external();
     schedule_entry_t ent = {0};
     ent.target_state = edit_state.target_state;
     ent.start_min    = edit_state.minute;
     ent.start_hour   = edit_state.hour;
     ent.start_day    = selected_day;
-    if (edit_state.idx >= 0) {
+    int idx = edit_current_idx();
+    if (idx >= 0) {
         /* keep existing end-time */
-        ent.end_min  = schedule_entries[edit_state.idx].end_min;
-        ent.end_hour = schedule_entries[edit_state.idx].end_hour;
-        ent.end_day  = schedule_entries[edit_state.idx].end_day;
-        schedule_replace(edit_state.idx, &ent);
+        ent.end_min  = schedule_entries[idx].end_min;
+        ent.end_hour = schedule_entries[idx].end_hour;
+        ent.end_day  = schedule_entries[idx].end_day;
+        schedule_replace(idx, &ent);
     } else {
+        /* a new point, or the edited one was removed elsewhere meanwhile:
+         * what the user saved goes in as a point of its own */
         fill_end_for_new(&ent);
         schedule_add(&ent);
     }
-    if (schedule_save() == 0) {
-        rebuild_timeline();
-        rebuild_day_list();
-    }
+    if (schedule_save() == 0) redraw_program();
     close_modal();
 }
 static void on_save(lv_event_t * e) {
@@ -528,12 +559,11 @@ static void on_save(lv_event_t * e) {
 }
 static void delete_apply(void * ctx) {
     (void)ctx;
-    if (edit_state.idx >= 0) {
-        schedule_remove(edit_state.idx);
-        if (schedule_save() == 0) {
-            rebuild_timeline();
-            rebuild_day_list();
-        }
+    schedule_poll_external();              /* on top of the newest program (#125) */
+    int idx = edit_current_idx();          /* gone elsewhere meanwhile: nothing to delete */
+    if (idx >= 0) {
+        schedule_remove(idx);
+        if (schedule_save() == 0) redraw_program();
     }
     close_modal();
 }
@@ -551,6 +581,9 @@ static void show_edit_modal(int idx) {
         edit_state.hour         = schedule_entries[idx].start_hour;
         edit_state.minute       = schedule_entries[idx].start_min;
         edit_state.target_state = schedule_entries[idx].target_state;
+        edit_state.orig_day     = schedule_entries[idx].start_day;
+        edit_state.orig_hour    = schedule_entries[idx].start_hour;
+        edit_state.orig_min     = schedule_entries[idx].start_min;
     } else {
         edit_state.idx = -1;
         edit_state.hour = 12; edit_state.minute = 0; edit_state.target_state = 0;
@@ -749,11 +782,39 @@ static void on_preheat_label_tap(lv_event_t * e) {
     on_preheat_toggle(NULL);
 }
 
-/* 1 s timer: pre-heating status + the "now" indicator. */
+/* A finger on the screen (a tap or a scroll of the day list in progress):
+ * the rows under it are not rebuilt then. */
+static int pointer_down(void) {
+    for (lv_indev_t * i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i))
+        if (i->driver && i->driver->type == LV_INDEV_TYPE_POINTER &&
+            i->proc.state == LV_INDEV_STATE_PRESSED)
+            return 1;
+    return 0;
+}
+
+/* #125: the program changed elsewhere -> redraw, keeping the selected day
+ * and the day list's scroll position. Never while the user is busy here:
+ * an open edit or copy dialog (its choices are applied to the program as it
+ * is when they are saved, see edit_current_idx) or a finger down; the
+ * redraw follows on the first tick after. */
+static void follow_program(void) {
+    if (edit_modal || copy_modal || pointer_down()) return;
+    schedule_poll_external();              /* ReToon: thermostat.json changed by another tool */
+    if (schedule_signature() == drawn_sig) return;
+    fprintf(stderr, "[sched] program changed elsewhere: redrawing the open schedule screen\n");
+    lv_coord_t sy = lv_obj_get_scroll_y(day_list);
+    redraw_program();
+    lv_obj_update_layout(day_list);
+    lv_obj_scroll_to_y(day_list, sy, LV_ANIM_OFF);
+}
+
+/* 1 s timer: pre-heating status, a program changed elsewhere and the "now"
+ * indicator. */
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (!scr_root || lv_scr_act() != scr_root || !timeline_box) return;
     update_preheat_ui();
+    follow_program();
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
@@ -778,8 +839,7 @@ lv_obj_t * screen_schedule_create(void) {
         /* Refresh data each time we enter (in case schedule changed elsewhere) */
         copy_close();                      /* no copy dialog left open from last time */
         schedule_load();
-        rebuild_timeline();
-        rebuild_day_list();
+        redraw_program();
         return scr_root;
     }
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
@@ -921,8 +981,7 @@ lv_obj_t * screen_schedule_create(void) {
     lv_obj_set_style_radius(day_list, 3, LV_PART_SCROLLBAR);
     lv_obj_set_style_radius(day_list, 3, LV_PART_SCROLLBAR);
 
-    rebuild_timeline();
-    rebuild_day_list();
+    redraw_program();
 
     if (!refresh_timer) refresh_timer = lv_timer_create(refresh_cb, 1000, NULL);
     return scr_root;

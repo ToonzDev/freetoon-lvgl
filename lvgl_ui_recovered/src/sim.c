@@ -1192,6 +1192,254 @@ static void sim_client_api_step(int s) {
     if (line[0]) printf("api t=%2ds %s\n", s, line);
 }
 
+/* ---- #125: the open schedule screen follows a program changed elsewhere ----
+ * `toonui-sim schedrefresh <master|retoon|client> [outdir]`, off-screen.
+ *   master: the program changes through a real POST /api/schedule on this
+ *           process's :10081 (as from a client Toon or the web page);
+ *   retoon: (SIM_RETOON=1, RETOON_THERMOSTAT_JSON=<file>) another tool
+ *           renames a new thermostat.json over the file;
+ *   client: the master's state frame (client_link_apply_state) from another
+ *           thread, as the reader thread.
+ * Each: the rows follow within ~1 s; with the edit dialog open they do not
+ * change under it (and the dialog stays), after Annuleren they do; a Save
+ * in a dialog opened before a change edits the same switch point (by its
+ * time) in the new program. Exit code 0 = all passed. */
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+
+static int sr_fail = 0;
+static void sr_check(int ok, const char * what, const char * got) {
+    printf("%s  %s%s%s\n", ok ? "PASS" : "FAIL", what, got ? "  got: " : "", got ? got : "");
+    if (!ok) sr_fail = 1;
+}
+/* the switch-point rows of the open screen ("HH:MM   Name"), joined by | */
+static void sr_rows_walk(lv_obj_t * o, char * out, size_t n) {
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char * t = lv_label_get_text(o);
+        int h, m; char rest[4];
+        if (t && sscanf(t, "%2d:%2d%3c", &h, &m, rest) == 3 && !memcmp(rest, "   ", 3)) {
+            size_t L = strlen(out);
+            snprintf(out + L, n - L, "%s%02d:%02d %s", L ? "|" : "", h, m, t + 8);
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) sr_rows_walk(lv_obj_get_child(o, i), out, n);
+}
+static const char * sr_rows(void) {
+    static char buf[1024];
+    buf[0] = 0;
+    sr_rows_walk(lv_scr_act(), buf, sizeof buf);
+    return buf;
+}
+/* the button (or clickable parent) of the first label with this text / prefix */
+static lv_obj_t * sr_find_label(lv_obj_t * o, const char * txt, int prefix) {
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char * t = lv_label_get_text(o);
+        if (t && (prefix ? !strncmp(t, txt, strlen(txt)) : !strcmp(t, txt))) return o;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t * f = sr_find_label(lv_obj_get_child(o, i), txt, prefix);
+        if (f) return f;
+    }
+    return NULL;
+}
+static int sr_click(const char * label) {
+    lv_obj_t * l = sr_find_label(lv_scr_act(), label, 0);
+    if (!l) { printf("      (no button '%s')\n", label); return 0; }
+    lv_event_send(lv_obj_get_parent(l), LV_EVENT_CLICKED, NULL);
+    pump(3);
+    return 1;
+}
+/* the Wijzig button of the row that starts with "HH:MM" */
+static int sr_edit_row(const char * hhmm) {
+    lv_obj_t * l = sr_find_label(lv_scr_act(), hhmm, 1);
+    if (!l) { printf("      (no row %s)\n", hhmm); return 0; }
+    lv_obj_t * row = lv_obj_get_parent(l);
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(row); i++) {
+        lv_obj_t * c = lv_obj_get_child(row, i);
+        if (lv_obj_check_type(c, &lv_btn_class)) { lv_event_send(c, LV_EVENT_CLICKED, NULL); pump(3); return 1; }
+    }
+    return 0;
+}
+static void sr_wait(void) { pump(75); }      /* ~1.2 s of LVGL time: one refresh tick */
+
+/* one program for every day: "HH:MM=s,HH:MM=s,..." (s 0..3) */
+static int sr_program(const char * spec, schedule_entry_t * e) {
+    int n = 0;
+    for (int d = 0; d < 7; d++) {
+        const char * p = spec;
+        int h, m, s, k;
+        while (sscanf(p, "%d:%d=%d%n", &h, &m, &s, &k) == 3 && n < SCHEDULE_MAX) {
+            memset(&e[n], 0, sizeof e[n]);
+            e[n].start_day = d; e[n].start_hour = h; e[n].start_min = m; e[n].target_state = s;
+            n++;
+            p += k;
+            if (*p == ',') p++;
+        }
+    }
+    for (int i = 0; i < n; i++) {          /* ends = next start (as schedule_save) */
+        int nx = (i + 1) % n;
+        e[i].end_day = e[nx].start_day; e[i].end_hour = e[nx].start_hour; e[i].end_min = e[nx].start_min;
+    }
+    return n;
+}
+
+static const char * sr_mode;
+static const char * sr_json_path;
+
+/* master: POST /api/schedule to our own :10081 */
+static int sr_post(const schedule_entry_t * e, int n) {
+    static char body[SCHEDULE_MAX * 120 + 32], req[sizeof body + 256], resp[512];
+    size_t o = (size_t)snprintf(body, sizeof body, "{\"entries\":[");
+    for (int i = 0; i < n; i++)
+        o += (size_t)snprintf(body + o, sizeof body - o,
+            "%s{\"state\":%d,\"start_day\":%d,\"start_hour\":%d,\"start_min\":%d,\"end_day\":%d,\"end_hour\":%d,\"end_min\":%d}",
+            i ? "," : "", e[i].target_state, e[i].start_day, e[i].start_hour, e[i].start_min,
+            e[i].end_day, e[i].end_hour, e[i].end_min);
+    snprintf(body + o, sizeof body - o, "]}");
+    int rl = snprintf(req, sizeof req, "POST /api/schedule HTTP/1.0\r\nHost: 127.0.0.1:10081\r\n"
+                      "Content-Type: application/json\r\nContent-Length: %zu\r\n\r\n%s", strlen(body), body);
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(10081) };
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof a) != 0) { if (s >= 0) close(s); return -1; }
+    send(s, req, (size_t)rl, 0);
+    ssize_t k = recv(s, resp, sizeof resp - 1, MSG_WAITALL);
+    close(s);
+    resp[k > 0 ? k : 0] = 0;
+    return strstr(resp, " 200 ") ? 0 : -1;
+}
+
+/* retoon: another tool writes thermostat.json (new file renamed over it) */
+static int sr_write_json(const schedule_entry_t * e, int n) {
+    static const char * P[4] = { "comfort", "home", "sleep", "away" };
+    char tmp[300], txt[8192];
+    size_t o = (size_t)snprintf(txt, sizeof txt,
+        "{\n  \"presets\": {\"comfort\": 20.5, \"home\": 19.5, \"sleep\": 16.0, \"away\": 15.0},\n"
+        "  \"program_enabled\": true,\n  \"program\": [");
+    for (int d = 0; d < 7; d++) {
+        o += (size_t)snprintf(txt + o, sizeof txt - o, "%s[", d ? ", " : "");
+        int first = 1;
+        for (int i = 0; i < n; i++) if (e[i].start_day == d) {
+            o += (size_t)snprintf(txt + o, sizeof txt - o, "%s[\"%02d:%02d\", \"%s\"]", first ? "" : ", ",
+                                  e[i].start_hour, e[i].start_min, P[e[i].target_state]);
+            first = 0;
+        }
+        o += (size_t)snprintf(txt + o, sizeof txt - o, "]");
+    }
+    snprintf(txt + o, sizeof txt - o, "]\n}\n");
+    snprintf(tmp, sizeof tmp, "%s.othertool", sr_json_path);
+    FILE * f = fopen(tmp, "w");
+    if (!f) return -1;
+    fputs(txt, f);
+    fclose(f);
+    return rename(tmp, sr_json_path);
+}
+
+/* client: the master's state frame, from a thread of its own */
+static char sr_frame[SCHEDULE_MAX * 80 + 64];
+static void * sr_frame_thread(void * arg) { (void)arg; client_link_apply_state(sr_frame); return NULL; }
+static int sr_frame_send(const schedule_entry_t * e, int n) {
+    size_t o = (size_t)snprintf(sr_frame, sizeof sr_frame, "{\"schedule\":[");
+    for (int i = 0; i < n; i++)
+        o += (size_t)snprintf(sr_frame + o, sizeof sr_frame - o, "%s{\"s\":%d,\"sd\":%d,\"sh\":%d,\"sm\":%d,\"ed\":%d,\"eh\":%d,\"em\":%d}",
+            i ? "," : "", e[i].target_state, e[i].start_day, e[i].start_hour, e[i].start_min,
+            e[i].end_day, e[i].end_hour, e[i].end_min);
+    snprintf(sr_frame + o, sizeof sr_frame - o, "]}");
+    pthread_t t;
+    if (pthread_create(&t, NULL, sr_frame_thread, NULL) != 0) return -1;
+    pthread_join(t, NULL);
+    return 0;
+}
+
+/* the program changes elsewhere, by the mode's route */
+static int sr_change(const char * spec) {
+    static schedule_entry_t e[SCHEDULE_MAX];
+    int n = sr_program(spec, e);
+    if (!strcmp(sr_mode, "master")) return sr_post(e, n);
+    if (!strcmp(sr_mode, "retoon")) return sr_write_json(e, n);
+    return sr_frame_send(e, n);
+}
+
+static int sim_schedrefresh(const char * mode, const char * outdir) {
+    char path[512];
+    sr_mode = mode;
+    settings.language = 0;                    /* NL: "Wijzig", "Annuleren", ... */
+    settings.auto_home_enabled = settings.auto_dim_enabled = 0;
+    if (!strcmp(mode, "master")) {
+        settings.client_mode = 0;
+        settings.pwa_login_enabled = 0;
+        signal(SIGPIPE, SIG_IGN);
+        extern int pwa_start(void);
+        if (pwa_start() != 0) { printf("FAIL  :10081 not available\n"); return 1; }
+        usleep(300 * 1000);
+        static schedule_entry_t e[SCHEDULE_MAX];
+        schedule_set_all(e, sr_program("07:00=1,23:00=2", e));   /* what schedule_load would have found */
+    } else if (!strcmp(mode, "retoon")) {
+        sr_json_path = getenv("RETOON_THERMOSTAT_JSON");
+        if (!platform_is_retoon() || !sr_json_path) { printf("FAIL  needs SIM_RETOON=1 and RETOON_THERMOSTAT_JSON\n"); return 1; }
+        settings.client_mode = 0;
+        if (sr_change("07:00=1,23:00=2") != 0) { printf("FAIL  cannot write %s\n", sr_json_path); return 1; }
+    } else if (!strcmp(mode, "client")) {
+        settings.client_mode = 1;
+        snprintf(settings.master_host, sizeof settings.master_host, "127.0.0.1:9");   /* nothing there */
+        sr_change("07:00=1,23:00=2");          /* the first frame */
+    } else { printf("modes: master | retoon | client\n"); return 2; }
+
+    lv_obj_t * scr = screen_schedule_create();
+    lv_scr_load(scr);
+    pump(20);
+    const char * r = sr_rows();
+    sr_check(!strcmp(r, "07:00 Thuis|23:00 Slapen"), "screen opens with the program", r);
+    snprintf(path, sizeof path, "%s/schedrefresh-%s-1-open.ppm", outdir, mode); dump_ppm(path);
+
+    /* 1. changed elsewhere -> the open screen follows */
+    sr_check(sr_change("06:30=0,08:15=3,17:00=1,22:30=2") == 0, "program changed elsewhere", NULL);
+    sr_wait();
+    r = sr_rows();
+    sr_check(!strcmp(r, "06:30 Comfort|08:15 Weg|17:00 Thuis|22:30 Slapen"), "rows follow within a refresh tick", r);
+    snprintf(path, sizeof path, "%s/schedrefresh-%s-2-followed.ppm", outdir, mode); dump_ppm(path);
+
+    /* 2. edit dialog open: nothing changes under it; after Annuleren it does */
+    sr_check(sr_edit_row("08:15"), "edit dialog for 08:15 opened", NULL);
+    sr_check(sr_change("06:30=0,08:15=3,12:00=0,17:00=1,22:30=2") == 0, "program changed elsewhere (dialog open)", NULL);
+    sr_wait();
+    r = sr_rows();
+    sr_check(!strcmp(r, "06:30 Comfort|08:15 Weg|17:00 Thuis|22:30 Slapen"), "rows unchanged while the dialog is open", r);
+    sr_check(sr_find_label(lv_scr_act(), "Opslaan", 0) != NULL, "the dialog is still open", NULL);
+    snprintf(path, sizeof path, "%s/schedrefresh-%s-3-dialog.ppm", outdir, mode); dump_ppm(path);
+    sr_click("Annuleren");
+    sr_wait();
+    r = sr_rows();
+    sr_check(!strcmp(r, "06:30 Comfort|08:15 Weg|12:00 Comfort|17:00 Thuis|22:30 Slapen"), "rows follow after Annuleren", r);
+
+    /* 3. Save in a dialog opened before a change: the same switch point
+     *    (17:00) is edited, now at another index, the rest of the new
+     *    program stays (master + retoon: the save goes to this Toon's own
+     *    program; a client with no master cannot save, skipped) */
+    if (strcmp(mode, "client")) {
+        sr_check(sr_edit_row("17:00"), "edit dialog for 17:00 opened", NULL);
+        sr_click("Weg");                        /* 17:00 Thuis -> Weg, not saved yet */
+        sr_check(sr_change("05:45=1,06:30=0,08:15=3,12:00=0,17:00=1,22:30=2") == 0, "program changed elsewhere (dialog open)", NULL);
+        if (!strcmp(mode, "master")) usleep(300 * 1000);
+        sr_wait();
+        sr_click("Opslaan");
+        sr_wait();
+        r = sr_rows();
+        sr_check(!strcmp(r, "05:45 Thuis|06:30 Comfort|08:15 Weg|12:00 Comfort|17:00 Weg|22:30 Slapen"),
+                 "Save edits 17:00 in the new program", r);
+        snprintf(path, sizeof path, "%s/schedrefresh-%s-4-saved.ppm", outdir, mode); dump_ppm(path);
+    }
+
+    /* 4. nothing changed: no redraw (the rows' objects stay the same) */
+    lv_obj_t * before = sr_find_label(lv_scr_act(), "06:30", 1);
+    sr_wait(); sr_wait();
+    sr_check(before && sr_find_label(lv_scr_act(), "06:30", 1) == before, "no redraw without a change", NULL);
+
+    printf("%s: %s\n", mode, sr_fail ? "FAILED" : "all passed");
+    return sr_fail;
+}
+
 int main(int argc, char ** argv) {
     signal(SIGINT, sim_signal_handler);
     signal(SIGTERM, sim_signal_handler);
@@ -1423,6 +1671,8 @@ int main(int argc, char ** argv) {
      * happ_usermsg notifications set (#40). */
     /* HA entity picker lookup: `toonui-sim hadiscover <host:port> <domains>`
      * (HA_SIM_TOKEN=<token>); domains comma-separated, as the picker passes. */
+    if (!strcmp(mode, "schedrefresh"))         /* #125, see sim_schedrefresh */
+        return sim_schedrefresh(argc > 2 ? argv[2] : "master", argc > 3 ? argv[3] : ".");
     if (!strcmp(mode, "rrddaily") && argc > 3) {
         extern int stats_sim_daily_check(const char * logger, const char * hourly_rra);
         return stats_sim_daily_check(argv[2], argv[3]);
