@@ -19,6 +19,9 @@ int boxtalk_subscribe_service(const char * s) { (void)s; return 0; }
 static int n_shown = 0;
 int notify_show(const char * src, const char * key, const char * text) { (void)src; (void)key; (void)text; n_shown++; return 0; }
 int notify_clear(const char * src, const char * key) { (void)src; (void)key; return 0; }
+/* the BLE tiles (blesens.c) are not part of this test */
+const char * blesens_tile_label(int k) { (void)k; return ""; }
+int blesens_tile_enabled(int k) { (void)k; return 0; }
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
