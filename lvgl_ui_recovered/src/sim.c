@@ -43,6 +43,8 @@
 #include "energy_prices.h"
 #include "homey.h"
 #include "radar_view.h"
+#include "loopstat.h"
+#include "doorbell.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1570,6 +1572,16 @@ int main(int argc, char ** argv) {
         news_set_item_data(0, "Testkop een - de ticker staat hier", "https://example.org/1", "", 0);
         news_set_item_data(1, "Testkop twee", "https://example.org/2", "", 0);
         news_set_count(2);
+        /* TOONUI_SIM_NEWS=full: 12 headlines of a real feed's length, so the
+         * ticker label is as long as on a Toon (~1000 characters) */
+        if (!strcmp(getenv("TOONUI_SIM_NEWS"), "full")) {
+            for (int i = 0; i < 12; i++) {
+                char t[120];
+                snprintf(t, sizeof t, "Kop %d: kabinet wil meer woningen bouwen, maar gemeenten zien weinig ruimte in de regio", i + 1);
+                news_set_item_data(i, t, "https://example.org/n", "", 0);
+            }
+            news_set_count(12);
+        }
     }
     /* Sim-only: $TOONUI_SIM_STOCK_TILES sets the stock-theme tile layout so the
      * stock home and its dim screen can be rendered for an arbitrary layout
@@ -1900,6 +1912,46 @@ int main(int argc, char ** argv) {
         fprintf(stderr, "[scrollbench] %s step %d px%s: %.3f ms/frame avg, %.3f worst, %.0f px/frame, scroll range %d px\n",
                 which, step, getenv("SB_NOSHADOW") ? " (no shadows)" : "",
                 total / frames, worst, refr_n ? (double)px_sum / refr_n : 0.0, (int)range);
+        return 0;
+    }
+
+    /* Main-loop cost as on a Toon: `toonui-sim loopstat [seconds] [home|dim]`.
+     * Runs main.c's loop in real time (the same sleep rule, ui_idle_tick
+     * 5x/s) with the overlays main.c adds, and prints loopstat.c's report
+     * (as `kill -USR2` does on a Toon). "dim" dims through ui_dim_now(), so
+     * the dim timer slow-down applies as on the device. */
+    if (!strcmp(mode, "loopstat")) {
+        int secs = (argc > 2) ? atoi(argv[2]) : 10;
+        const char * which = (argc > 3) ? argv[3] : "home";
+        ui_init();
+        anim_overlay_init();
+        doorbell_ui_init();
+        pump(200);
+        if (!strcmp(which, "dim")) { ui_dim_now(); pump(40); }
+        /* SIM_ANIM=snow[:seconds]: an overlay animation starts with the measurement */
+        if (getenv("SIM_ANIM")) {
+            const char * a = getenv("SIM_ANIM"), * c = strchr(a, ':');
+            char nm[32];
+            snprintf(nm, sizeof nm, "%.*s", c ? (int)(c - a) : 31, a);
+            anim_overlay_trigger_by_name(nm, c ? atoi(c + 1) : 5);
+        }
+        loopstat_request(secs);
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        uint32_t last = (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u), last_idle = 0;
+        for (;;) {
+            if (loopstat_pass_start(&dd)) break;
+            uint32_t delay = lv_timer_handler();
+            loopstat_after_handler();
+            if (delay < 1) delay = 1;
+            if (delay > MAIN_LOOP_MAX_SLEEP_MS) delay = MAIN_LOOP_MAX_SLEEP_MS;
+            usleep(delay * 1000u);
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            uint32_t now = (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u);
+            lv_tick_inc(now - last);
+            last = now;
+            if (lv_tick_get() - last_idle > 200) { ui_idle_tick(); last_idle = lv_tick_get(); }
+        }
         return 0;
     }
 

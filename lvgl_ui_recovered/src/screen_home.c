@@ -2690,8 +2690,31 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
     }
 }
 
+/* The news ticker scrolls only while it can be seen. A covered (dim screen,
+ * sub-screen) or hidden (page 2) ticker kept LVGL's animation timer at its
+ * 20 ms rate for nothing; under a dim screen with "animations also when
+ * dimmed" on, that was 50 of the ~115 wake-ups a second (2026-12-10).
+ * When the ticker shows again its text starts from the beginning. */
+static int news_ticker_stopped;
+static void news_ticker_anim_sync(void) {
+    if (!news_ticker) return;
+    int seen = scr_root && lv_scr_act() == scr_root
+               && !lv_obj_has_flag(news_ticker, LV_OBJ_FLAG_HIDDEN)
+               && !(news_box && lv_obj_has_flag(news_box, LV_OBJ_FLAG_HIDDEN));
+    if (!seen) {
+        /* also after a new text, which restarts the scroll by itself */
+        if (lv_anim_get(news_ticker, NULL)) lv_anim_del(news_ticker, NULL);
+        news_ticker_stopped = 1;
+    } else if (news_ticker_stopped) {
+        news_ticker_stopped = 0;
+        lv_label_set_long_mode(news_ticker, LV_LABEL_LONG_SCROLL_CIRCULAR);   /* restarts the scroll */
+    }
+}
+static void on_home_screen_change(lv_event_t * e) { (void)e; news_ticker_anim_sync(); }
+
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
+    news_ticker_anim_sync();
     if (!scr_root || lv_scr_act() != scr_root) return;
 
     static int zw_poll_ticks = 0;
@@ -4764,6 +4787,8 @@ lv_obj_t * screen_home_create(void) {
     ui_obj_set_style_bg_color(scr_root, lv_color_hex(COL_BG), 0);
     ui_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr_root, on_home_gesture, LV_EVENT_GESTURE, NULL);
+    lv_obj_add_event_cb(scr_root, on_home_screen_change, LV_EVENT_SCREEN_LOADED, NULL);
+    lv_obj_add_event_cb(scr_root, on_home_screen_change, LV_EVENT_SCREEN_UNLOADED, NULL);
 
     /* Top-of-screen package banner (hidden when queue is empty). Tap
      * dismisses the top entry. Receives from MQTT via packages.c. */

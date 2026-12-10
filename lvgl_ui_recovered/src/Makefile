@@ -155,7 +155,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  schedule.c icons.c backlight.c settings.c bootpick.c update_check.c app_updates.c telegram.c \
                  tile_slots.c tile_ext.c client_link.c news.c doorbell.c calendar.c layout.c \
                  toon1_touch.c pin_modal.c update_modal.c video.c ui_cmd.c anim_overlay.c clock_studio.c energy_prices.c screen_prices.c \
-                 ble_decode.c ble_events.c blesens.c screen_ble.c \
+                 ble_decode.c ble_events.c blesens.c screen_ble.c loopstat.c \
                  lv_font_montserrat_96_custom.c lv_font_montserrat_64_custom.c lv_font_montserrat_76_bold.c \
                  lv_font_montserrat_96_thin.c lv_font_montserrat_76_thin.c \
                  lv_font_montserrat_116_bold.c lv_font_montserrat_116_thin.c \

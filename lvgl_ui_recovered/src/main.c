@@ -31,6 +31,7 @@
 #include "healthcheck.h"
 #include "pwa_server.h"
 #include "packages.h"
+#include "loopstat.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -198,6 +199,7 @@ int main(int argc, char** argv) {
         sigaction(SIGTERM, &sa, NULL);
         sigaction(SIGINT, &sa, NULL);
     }
+    loopstat_install_signal();   /* SIGUSR2: measure the UI loop (loopstat.h) */
 
     fprintf(stderr, "[main] starting toonui%s\n",
             headless ? " (headless WASM-host)" : "");
@@ -369,16 +371,22 @@ int main(int argc, char** argv) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     uint32_t last_tick_ms = (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u);
+    lv_disp_t * main_disp = lv_disp_get_default();
     while (1) {
+        /* kill -USR2: 40 s of where this loop's CPU goes, to the log (loopstat.h) */
+        loopstat_pass_start(main_disp ? main_disp->driver : NULL);
         uint32_t delay_ms = lv_timer_handler();
-        /* Sleep until the next timer is due (1..10 ms) so animation frames
-         * keep a regular cadence instead of a fixed 5 ms after a slow frame.
-         * While dimmed, trust LVGL's own "next timer due" up to 1 s: the
-         * 10 ms cap alone woke the CPU ~100x/s on an unchanging screen,
-         * which on a Toon 1 warms the room-temperature sensor. */
-        uint32_t max_sleep_ms = ui_is_dimmed() ? 1000 : 10;
+        loopstat_after_handler();
+        /* Sleep until the next timer is due, so animation frames keep a
+         * regular cadence instead of a fixed 5 ms after a slow frame. Trust
+         * LVGL's own "next timer due" (up to 1 s): every input reaches the
+         * UI through an LVGL timer (the touch read runs every 30 ms awake),
+         * so waking sooner only costs CPU. A 10 ms cap while awake added
+         * ~35 wake-ups a second for nothing (Toon 2 home with the news
+         * ticker: 149 -> 114 passes/s in the sim); while dimmed it woke the
+         * CPU ~100x/s, which on a Toon 1 warms the room-temperature sensor. */
         if (delay_ms < 1)  delay_ms = 1;
-        if (delay_ms > max_sleep_ms) delay_ms = max_sleep_ms;
+        if (delay_ms > MAIN_LOOP_MAX_SLEEP_MS) delay_ms = MAIN_LOOP_MAX_SLEEP_MS;
         /* A touch seen in the previous wait has just been read by
          * lv_timer_handler(): run the idle tick now so a wake is not
          * held back until the next 200 ms check. */

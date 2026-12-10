@@ -690,7 +690,10 @@ void anim_overlay_init(void) {
     s_timer = lv_timer_create(anim_timer_tick, TICK_MS, NULL);
     lv_timer_pause(s_timer);
 
-    s_pending_timer = lv_timer_create(anim_pending_cb, 50, NULL);
+    /* Picks up a trigger from another thread (HA, Telegram, ui_cmd). 200 ms
+     * is soon enough to start an animation; at 50 ms it was a fifth of the
+     * UI loop's wake-ups on an idle screen. */
+    s_pending_timer = lv_timer_create(anim_pending_cb, 200, NULL);
 
     /* Check seasonal auto-triggers on boot and hourly */
     anim_overlay_check_seasonal();
@@ -711,6 +714,7 @@ static void anim_overlay_apply_stop(void) {
     if (s_overlay) {
         lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
     }
+    ui_dim_timers_update();   /* dimmed: back to the slow timer rates */
 }
 
 static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
@@ -786,6 +790,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
 
     lv_obj_clear_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
     lv_timer_resume(s_timer);
+    ui_dim_timers_update();   /* dimmed: the normal frame rate while it plays */
 }
 
 static void anim_pending_cb(lv_timer_t * t) {

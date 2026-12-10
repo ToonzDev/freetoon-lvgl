@@ -86,6 +86,7 @@ list(REMOVE_ITEM FT_SOURCES
     ${FREETOON}/fbdev.c         # /dev/fb0 + linux/fb.h (Toon framebuffer driver)
     ${FREETOON}/video.c         # Toon-1 i.MX27 VPU pipeline (depends on fbdev cutout)
     ${FREETOON}/doorbell_daemon.c  # standalone daemon, own main()
+    ${FREETOON}/loopstat.c      # UI-loop profiler of main.c/sim.c (/proc, SIGUSR2)
     ${FREETOON}/glibc_compat_wrap.c # Toon-1 glibc-2.21 --wrap shim (linker-wrap only)
     ${FREETOON}/glibc_compat_toon2.c # Toon-2 fcntl .symver — LLVM asm rejects .symver
 )

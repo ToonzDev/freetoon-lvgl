@@ -21,9 +21,8 @@
 #include "clock_studio.h"     /* cs_close_settings: every build, not only SIM */
 #include "energy_prices.h"    /* ep_tick */
 #include "thermo_quick.h"     /* thermo_quick_tick */
-#ifdef SIM
-#include "layout.h"
-#endif
+#include "layout.h"            /* g_dim_blocks: the radar block */
+#include "anim_overlay.h"      /* anim_overlay_is_active */
 
 #define STACK_MAX 8
 static lv_obj_t * stack[STACK_MAX];
@@ -235,8 +234,13 @@ int ui_is_dimmed(void) {
    Slow both timers to 1 s while dimmed (the dim screen changes at most once
    a second) and restore the defaults on wake. A touch is not delayed: the
    main loop waits on the touchscreen itself while dimmed and runs the read
-   timer as soon as it fires (see main.c). Dim-screen
-   animations need the normal frame rate, so leave the timers alone then. */
+   timer as soon as it fires (see main.c). An animation that plays on the
+   dim screen (anim_overlay with "also when dimmed", an animated radar block)
+   needs the normal frame rate: only then are the timers left alone. That
+   follows the animation itself, not its setting: with "animations also when
+   dimmed" on, the dim screen used to keep every timer at full rate all the
+   time (~115 wake-ups/s; a Toon 2 on ReToon, 2026-12-10) for an animation
+   that plays a few times a year. */
 #define DIM_REFR_PERIOD_MS  1000
 #define DIM_INDEV_PERIOD_MS 1000
 /* FreeToon's own timers (home-screen refresh, animation queue 50 ms, HA
@@ -277,9 +281,16 @@ static void restore_app_timers(void) {
     n_stretched = 0;
 }
 
+/* 1 while something on the dim screen animates (see above). */
+static int dim_animating(void) {
+    if (is_black_screen) return 0;             /* backlight off: nothing to see */
+    if (settings.anim_dim_enabled && anim_overlay_is_active()) return 1;
+    if (settings.radar_dim_mode && settings.dim_custom_enabled && g_dim_blocks[DB_RADAR].visible) return 1;
+    return 0;
+}
+
 static void set_dim_timers(int dimmed) {
-    /* Radar or animations on the dim screen need their own frame rate. */
-    int slow = dimmed && !settings.anim_dim_enabled && !settings.radar_dim_mode;
+    int slow = dimmed && !dim_animating();
     if (slow && n_stretched == 0) {
         lv_disp_t * dd = lv_disp_get_default();
         lv_indev_t * id0 = lv_indev_get_next(NULL);
@@ -295,6 +306,12 @@ static void set_dim_timers(int dimmed) {
         if (id->driver && id->driver->read_timer)
             lv_timer_set_period(id->driver->read_timer, slow ? DIM_INDEV_PERIOD_MS : LV_INDEV_DEF_READ_PERIOD);
     }
+}
+
+/* An animation started or ended (anim_overlay): while dimmed, switch between
+   the slow and the normal timer rates (see dim_animating). */
+void ui_dim_timers_update(void) {
+    if (is_dimmed) set_dim_timers(1);
 }
 
 /* Set the active backlight — either the fixed value, or following the ambient
