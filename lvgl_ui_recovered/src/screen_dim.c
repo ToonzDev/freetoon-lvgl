@@ -32,7 +32,6 @@ static lv_obj_t * lbl_clock_m = NULL;
 static lv_obj_t * lbl_clock_colon = NULL;   /* pulsing ":" overlay */
 static lv_obj_t * lbl_date;
 static lv_obj_t * lbl_temp;
-static lv_obj_t * lbl_temp_unit;   /* small "°C" next to lbl_temp */
 static lv_obj_t * lbl_setpoint;
 static lv_obj_t * lbl_program;
 static lv_obj_t * lbl_metrics;     /* TVOC / eCO2 / CH-water-pressure row */
@@ -394,23 +393,6 @@ void dim_flame_apply(lv_obj_t * img) {
     ui_obj_clear_flag(img, LV_OBJ_FLAG_HIDDEN);
 }
 
-/* x shift that puts the '.' of a label's text on the label's own centre */
-static lv_coord_t dim_dot_center_dx(lv_obj_t * lbl) {
-    const char * t = lv_label_get_text(lbl);
-    const char * dot = t ? strchr(t, '.') : NULL;
-    if (!dot) return 0;
-    const lv_font_t * f = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
-    char pre[16];
-    size_t k = (size_t)(dot - t);
-    if (k >= sizeof pre) return 0;
-    memcpy(pre, t, k); pre[k] = 0;
-    lv_point_t s_all, s_pre, s_dot;
-    lv_txt_get_size(&s_all, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_txt_get_size(&s_pre, pre, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_txt_get_size(&s_dot, ".", f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    return s_all.x / 2 - (s_pre.x + s_dot.x / 2);
-}
-
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (lv_scr_act() != scr_root) return;
@@ -425,7 +407,7 @@ static void refresh_cb(lv_timer_t * t) {
     ui_label_set_text(lbl_clock_m, clk_m);
     lv_obj_update_layout(lbl_clock_h);
     lv_obj_update_layout(lbl_clock_m);
-    /* centred on its width (setting): see screen_dim_grid.c */
+    /* the ink of "HH:MM" on the centre line */
     ui_obj_align(lbl_clock_colon, LV_ALIGN_CENTER, dim_clock_colon_dx(lbl_clock_h, lbl_clock_m), SY(-130));
     lv_obj_update_layout(lbl_clock_colon);
     lv_obj_align_to(lbl_clock_h, lbl_clock_colon, LV_ALIGN_OUT_LEFT_MID, -SX(8), 0);
@@ -443,24 +425,12 @@ static void refresh_cb(lv_timer_t * t) {
        "wait..." marker instead of leaving the stale "-- C" default. */
     const int have_temp = toon_state.indoor_temp > 0;
     if (have_temp)
-        ui_label_set_text_fmt(lbl_temp, "%.1f", toon_state.indoor_temp);
+        ui_label_set_text_fmt(lbl_temp, "%.1f°", toon_state.indoor_temp);
     else
         ui_label_set_text(lbl_temp, "...");
     lv_obj_update_layout(lbl_temp);
-    /* the decimal point on the screen's centre line, so the number does not
-     * shift sideways when a digit changes */
-    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, settings.dim_center_width
-                 ? dim_ink_center_dx(lv_label_get_text(lbl_temp), lv_obj_get_style_text_font(lbl_temp, LV_PART_MAIN))
-                 : dim_dot_center_dx(lbl_temp), SY(40));
-    /* the unit hangs small at the top right of the number; it is not part of
-     * the centring, so the dot stays on the clock's colon */
-    if (have_temp) {
-        ui_obj_clear_flag(lbl_temp_unit, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_update_layout(lbl_temp_unit);
-        dim_unit_place(lbl_temp_unit, lbl_temp);
-    } else {
-        ui_obj_add_flag(lbl_temp_unit, LV_OBJ_FLAG_HIDDEN);
-    }
+    /* the ink of the digits on the centre line, the "°" hangs outside it */
+    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, dim_temp_center_dx(lbl_temp), SY(40));
 
     /* Setpoint / program state displayed in small font (CR2) */
     if (lbl_setpoint) {
@@ -830,12 +800,6 @@ const lv_font_t * dim_big_font(void) {
     return f;
 }
 
-const lv_font_t * dim_unit_font(void) {
-    /* Toon 1 (96 px digits) 56 px, Toon 2 (116 px digits) 72 px: the same
-     * share of the digit height on both. */
-    return DISP_VER < 600 ? &lv_font_montserrat_56_unit : &lv_font_montserrat_72_unit;
-}
-
 lv_coord_t dim_unit_dy(const lv_font_t * big, const lv_font_t * unit) {
     lv_font_glyph_dsc_t gb, gu;
     if (!lv_font_get_glyph_dsc(big, &gb, '0', 0) || !lv_font_get_glyph_dsc(unit, &gu, 'C', 0)) return 0;
@@ -873,7 +837,6 @@ lv_coord_t dim_ink_center_dx(const char * t, const lv_font_t * f) {
 }
 
 lv_coord_t dim_clock_colon_dx(lv_obj_t * h, lv_obj_t * m) {
-    if (!settings.dim_center_width) return 0;
     lv_coord_t hl, mr, dummy;
     lv_coord_t wh = dim_txt_ink(lv_label_get_text(h), lv_obj_get_style_text_font(h, LV_PART_MAIN), &hl, &dummy);
     dim_txt_ink(lv_label_get_text(m), lv_obj_get_style_text_font(m, LV_PART_MAIN), &dummy, &mr);
@@ -883,10 +846,21 @@ lv_coord_t dim_clock_colon_dx(lv_obj_t * h, lv_obj_t * m) {
     return (wh - hl - mr) / 2;
 }
 
-void dim_unit_place(lv_obj_t * unit, lv_obj_t * num) {
-    const lv_font_t * f = lv_obj_get_style_text_font(num, LV_PART_MAIN);
-    lv_obj_align_to(unit, num, LV_ALIGN_OUT_RIGHT_TOP, SX(4),
-                    dim_unit_dy(f, lv_obj_get_style_text_font(unit, LV_PART_MAIN)));
+/* x shift that puts the ink of the digits of a centre-aligned label on the
+ * centre line. A trailing "°" is left out of the ink: it hangs outside, as
+ * the eye centres the number, not the degree sign. */
+lv_coord_t dim_temp_center_dx(lv_obj_t * lbl) {
+    const char * t = lv_label_get_text(lbl);
+    const lv_font_t * f = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
+    char num[16];
+    snprintf(num, sizeof num, "%s", t ? t : "");
+    char * deg = strstr(num, "°");
+    if (deg) *deg = 0;
+    lv_coord_t l, r;
+    dim_txt_ink(num, f, &l, &r);
+    lv_point_t all;
+    lv_txt_get_size(&all, t ? t : "", f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return all.x / 2 - (l + r) / 2;
 }
 
 /* The dim screen is built once and kept, so a changed font setting is applied
@@ -982,13 +956,8 @@ lv_obj_t * screen_dim_create(void) {
     lbl_temp = lv_label_create(scr_root);
     ui_obj_set_style_text_color(lbl_temp, lv_color_hex(0xffffff), 0);
     ui_obj_set_style_text_font(lbl_temp, dim_big_font(), 0);
-    ui_label_set_text(lbl_temp, "--.-");
+    ui_label_set_text(lbl_temp, "--.-°");
     ui_obj_align(lbl_temp, LV_ALIGN_CENTER, 0, SY(40));
-
-    lbl_temp_unit = lv_label_create(scr_root);
-    ui_obj_set_style_text_color(lbl_temp_unit, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_text_font(lbl_temp_unit, dim_unit_font(), 0);
-    ui_label_set_text(lbl_temp_unit, "°C");
 
     lbl_setpoint = lv_label_create(scr_root);
     ui_obj_set_style_text_color(lbl_setpoint, lv_color_hex(0xffffff), 0);
