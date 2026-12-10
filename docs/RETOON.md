@@ -50,9 +50,9 @@ Prepared 2026-12-10, after 1.0.33 (the first release with the driver assets; "Na
 
 ### A. Answers from Igor (ReToon)
 
-- [ ] **`/mnt/data` writable while FreeToon runs.** Today the boot script remounts it read-write at start, and (boot script v2) a watcher makes it writable again every 20 s, skipping while `/run/toon/update.lock` exists. On .24 (Toon 1) `toon-boilerd` made it read-only once, after saving at start; in 10 h overnight the watcher never had to act. Needed: his OK for this, or the mechanism he prefers (the hold file `/run/toon/data-rw.hold` of section 7.2, or a save helper). Any change means boot script version 3.
+- [ ] **`/mnt/data` writable while FreeToon runs.** Today the boot script remounts it read-write at start, and (boot script v2) a watcher makes it writable again every 20 s, skipping while `/run/toon/update.lock` exists. On .24 (Toon 1) `toon-boilerd` made it read-only once, after saving at start; in 10 h overnight the watcher never had to act. Needed: his OK for this, or the mechanism he prefers (the hold file `/run/toon/data-rw.hold` of section 7.2, or a save helper). Any change means a new boot script version (4 or later; 3 is the header comment fix).
 - [ ] **The boot script hook.** That `toon-os/bootscripts/` with `S90toon-bootscripts` is a supported way to start FreeToon; that ReToon's own updates leave the folder alone; that S90 skips a non-executable file (our "off" switch is `chmod -x`). If he splits ReToon OS and ReToon UI: how an add-on takes the screen (today the boot script calls `S50toon-ui stop` / `start`).
-- [ ] **Heating off after the install.** ReToon's README: "the heating itself stays off until you switch it on". Does that hold in 1.103, also when the ReToon app runs again on a Toon that ran ReToon before? See C.
+- [ ] **Heating off after the install.** ReToon's README: "the heating itself stays off until you switch it on". Does that hold in 1.103, also when the ReToon app runs again on a Toon that ran ReToon before? See C. (ReToon's source, toon-boilerd.c: "A new unit starts with the thermostat off; after that it comes back the way it was left", kept in `config/thermostat.state`.) Less urgent now: FreeToon warns either way (C).
 - [ ] **Leaving ReToon for good.** Is there a supported way to remove ReToon (Toon 1: the kernel partition, about 15 MB in `toon-os/`)? The user documentation now only says "restart, and switch off Always start ReToon".
 
 ### B. Tests on both Toons, with the release candidate
@@ -78,8 +78,8 @@ Prepared 2026-12-10, after 1.0.33 (the first release with the driver assets; "Na
 
 - [ ] **Client mode on ReToon.** Today opt-in with `/mnt/data/freetoon_retoon_client`; without it a client Toon becomes its own thermostat on ReToon (`hist_ready_for_retoon()` lets a client through). Options: (1) refuse "Naar ReToon" while `settings.client_mode` is on, with a message; (2) create the flag file during "Naar ReToon" when `client_mode` is on, so a client stays a client; (3) keep it as it is (the user documentation says "not yet" for a second Toon). Option 2 needs a device test with a client on ReToon, and a ReToon master with a stock client is not device-tested either.
 - [ ] **`boiler_remote` ("Ketel via Toon") on ReToon.** Hidden today (needs happ_thermstat on :80). Release without it (documented) or port it.
-- [ ] **Heating off after the install** (A). If it holds: FreeToon reads `hvac` from `retoon/boiler` and shows a warning with a button that sends `hvac heat` on `retoon/boiler/set`; else the documentation's check step stays the only guard.
-- [ ] **Statistics after going back to the original software.** The period on ReToon is only in FreeToon's own store; FreeToon on the original software reads hcb_rrd unless `freetoon_hist/read_own` exists, so that period shows empty there. Proposal: write `read_own` when "Naar ReToon" passes `hist_ready_for_retoon()` (every series is imported by then, and the store keeps being fed on the original software). Then update section 5 of the user documentation.
+- [x] **Heating off after the install** (A). Done (branch wt-retoon-hvac, 2026-12-10): `retoon_bridge.c` reads `hvac` (and `season`) from `retoon/boiler`. While it is `off`, the classic heater tile, the round thermostat tile, the classic Toon home and the thermostat screen show a red "Verwarming staat uit in ReToon" with "Verwarming aanzetten" (confirm dialog, PIN gate, then `@freetoon hvac heat` on `retoon/boiler/set`); Instellingen > Verwarming has a "Verwarming (ReToon)" switch (also with a confirm dialog). Not in client mode (the master decides). `/api/state` carries `rt_hvac`, `rt_season`, `rt_heating_off`; the remote page shows the warning with a button (`POST /api/hvac {"on":1}`). Device test on .16 / .24 still open (B).
+- [x] **Statistics after going back to the original software.** The period on ReToon is only in FreeToon's own store; FreeToon on the original software reads hcb_rrd unless `freetoon_hist/read_own` exists, so that period shows empty there. Proposal: write `read_own` when "Naar ReToon" passes `hist_ready_for_retoon()` (every series is imported by then, and the store keeps being fed on the original software). Then update section 5 of the user documentation. Done (branch wt-retoon-hvac): `hist_ready_for_retoon()` writes `read_own` when it passes; section 5 updated. Device test (B: "Terug naar ReToon, then restart") still open.
 - [ ] **Marketplace apps that publish over BoxTalk** (`tile_slots.c`) show nothing on ReToon. Fix, or name them in the documentation.
 - [ ] **ToonStore app FreeToon:** its uninstall (`freetoon.sh`, step 7) should also remove the ReToon pieces, as `install.sh --uninstall` does.
 - [ ] **Burner minutes** have no series on ReToon. Accept (documented) or add one later.
@@ -154,7 +154,7 @@ Testers' leftover `/mnt/data/freetoon_retoon_enable` files do no harm. Also rewr
 - [ ] In HANDLEIDING-RETOON.md: remove the "Nog niet voor iedereen" note and the "nog niet vrijgegeven" answer in the FAQ; fill in the decisions from C.
 - [ ] Screenshots for HANDLEIDING-RETOON.md from the sim (`SIM_RETOON=1`, `SIM_RETOON_APP=1`): the UI-modus screen on both systems, and the dialog.
 - [ ] Release notes: what it is, credit to Igor and ReToon, the prerequisites, the link to the user documentation.
-- [ ] `scripts/retoon/99-freetoon.sh`'s header still says deleting the boot script "is not enough: FreeToon on the original software puts it back"; `freetoon-retoon.sh` (`--if-toon-os` never creates one) and this document say deleting does switch it off. Fix the header comment with the next boot script change.
+- [x] `scripts/retoon/99-freetoon.sh`'s header still says deleting the boot script "is not enough: FreeToon on the original software puts it back"; `freetoon-retoon.sh` (`--if-toon-os` never creates one) and this document say deleting does switch it off. Fix the header comment with the next boot script change. Done in boot script version 3 (comment only).
 
 ---
 
@@ -243,7 +243,7 @@ Tested on a Toon 2 (ReToon 1.85 to 1.89) and a Toon 1 (ReToon 1.87):
   - `preset comfort|home|sleep|away [lock]`;
   - `program on|off|resume`;
   - `hold lock`;
-  - `hvac heat|off`;
+  - `hvac heat|off` (the thermostat on / off; `retoon/boiler` then has `"hvac":"heat"` or `"off"`, the only two values toon-boilerd writes; `season` is `heat` or `cool`. Off = no heat request, only frost protection; hot water keeps working. A fresh ReToon starts off. Source: ReToon-images `docs/mqtt.md` and `source/retoon/toon-boiler/src/thermostat.c`);
   - `mode ot|onoff`;
   - `max_flow`, `hot_water`, `hot_water_keep_warm`.
   - A temporary setpoint while locked: `program resume`, then `target X`, then `hold lock`.

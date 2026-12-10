@@ -59,6 +59,7 @@ ReToon staat **naast** de originele software. Er wordt niets van de originele so
   - de **verwarmingsinstallatie** (OpenTherm of Aan/Uit).
 
   Die stel je in via de webinterface van ReToon (zie [hoofdstuk 5](#retoon-zelf-bekijken)).
+- **De verwarming aan of uit** is ook van ReToon, maar die zet je wel in FreeToon: **Instellingen → Verwarming → Verwarming (ReToon)**. Staat de verwarming uit, dan krijgt de ketel geen warmtevraag (alleen de vorstbeveiliging werkt). FreeToon laat dat dan duidelijk zien, zie [hoofdstuk 4](#4-overstappen-naar-retoon).
 - **De kamertemperatuur** kan een paar tienden afwijken van wat je gewend was. ReToon corrigeert de temperatuur voor de warmte van de Toon zelf en het scherm.
 - **Niet beschikbaar op ReToon:**
   - de **Ketel-log** op de pagina `/logs`;
@@ -103,7 +104,7 @@ ReToon staat **naast** de originele software. Er wordt niets van de originele so
 6. **Controleer na de overstap:**
    - **Instellingen → UI-modus** toont *Huidige UI: FreeToon op ReToon*.
    - De **kamertemperatuur** en de **gewenste temperatuur** kloppen.
-   - **Staat de verwarming aan?** Volgens de documentatie van ReToon laat ReToon de verwarming na de installatie **uit** tot je die zelf aanzet. Kijk in de webinterface van ReToon (zie [hoofdstuk 5](#retoon-zelf-bekijken)) of de thermostaat op verwarmen staat.
+   - **Staat de verwarming aan?** ReToon laat de verwarming na de installatie **uit** tot je die zelf aanzet. Dan krijgt de ketel geen warmtevraag, ook al zie je een gewone gewenste temperatuur. FreeToon toont dan een rode melding **Verwarming staat uit in ReToon** op de thermostaat (beginscherm en thermostaatscherm). Tik op **Verwarming aanzetten** en bevestig. Je kunt de verwarming ook aan- en uitzetten via **Instellingen → Verwarming → Verwarming (ReToon)**. Warm water werkt ook als de verwarming uit staat.
    - Je **statistieken** tonen je oude geschiedenis.
    - Je **stekkers** schakelen en de **meteradapter** geeft standen (Instellingen → Adapters).
 
@@ -144,7 +145,7 @@ Het eigen scherm van ReToon is handig om de **webinterface van ReToon** te opene
 
 **Let op als je heen en weer gaat:**
 - Wat je op ReToon verandert aan het **weekprogramma** en de **voorkeurstemperaturen**, gaat niet mee terug naar de originele software. Bij een nieuwe overstap neemt de ReToon-app die van de originele software weer over.
-- De **statistieken** over de tijd op ReToon staan in FreeToon's eigen opslag. Op de originele software toont FreeToon de statistieken van Eneco; daar ontbreekt de periode op ReToon. Ga je weer naar ReToon, dan is alles er weer.
+- De **statistieken** over de tijd op ReToon staan in FreeToon's eigen opslag. Bij de overstap heeft FreeToon ingesteld dat het op de originele software ook uit die opslag leest, dus je ziet daar ook de periode op ReToon. FreeToon houdt die opslag op de originele software gewoon bij (en de statistieken van Eneco ook), dus er gaat in geen van beide richtingen iets verloren.
 
 ### Terug naar de Eneco-interface
 
