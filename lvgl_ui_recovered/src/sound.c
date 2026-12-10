@@ -22,15 +22,16 @@
 
 /* ---- the sounds ----------------------------------------------------------
  * Tone sequences: {Hz, ms}, Hz 0 = a pause. A buzzer (Toon 2) is loudest
- * around 2-4 kHz, so the notes are C7 (2093), E7 (2637) and G7 (3136). */
+ * around 2-4 kHz; on .16 (ReToon 1.103, 2026-12-10) 2093 and 2637 Hz were the
+ * loudest of 2093 / 2637 / 3136 / 4000, so only C7 (2093) and E7 (2637) are used. */
 typedef struct { int hz; int ms; } step_t;
 typedef struct { const step_t * s; int n; int repeat; int gap_ms; } seq_t;
 
 static const step_t S_MESSAGE[] = { {2093, 110}, {0, 40}, {2637, 170} };          /* rising two-note "pling" */
 static const step_t S_INFO[]    = { {2637, 100} };                                 /* one short beep */
 static const step_t S_NORMAL[]  = { {2637, 140}, {0, 90}, {2637, 140} };           /* double beep */
-static const step_t S_URGENT[]  = { {3136, 180}, {0, 80}, {2637, 180}, {0, 80},
-                                    {3136, 180}, {0, 80}, {2637, 180} };           /* alarm, three times */
+static const step_t S_URGENT[]  = { {2637, 180}, {0, 80}, {2093, 180}, {0, 80},
+                                    {2637, 180}, {0, 80}, {2093, 180} };           /* alarm, three times */
 static const step_t S_DOOR[]    = { {2637, 350}, {0, 100}, {2093, 650} };          /* ding-dong (E7 C7) */
 
 #define SEQ(a, rep, gap) { a, (int)(sizeof a / sizeof a[0]), rep, gap }

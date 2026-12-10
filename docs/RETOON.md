@@ -337,14 +337,14 @@ Short tone sequences, opt-in, for the things a faint buzzer is still good for.
 - **Only on ReToon.** `sound_available()` = `platform_is_retoon()` and `/usr/bin/toon-sound` is executable. On stock every call returns at once: no thread, no fork. The tile **Instellingen → Geluid** only shows when sound is available.
 - **How it plays.** One worker thread, started at the first sound. One `toon-sound -v VOL tone HZ MS` process per tone, no shell, stdin/stdout/stderr on `/dev/null`, other descriptors closed. Each run has a hard limit of the tone length + 2.5 s; then SIGTERM, then SIGKILL. After 3 hung sounds in a row sound is off until FreeToon restarts (the Test button tries again). The worker also waits out the tone itself, should `toon-sound` return early.
 - **One sound at a time.** While one plays, at most one waits; a more important one replaces the waiting one (doorbell > urgent > test > normal > message > info).
-- **The sounds** (C7 2093 Hz, E7 2637 Hz, G7 3136 Hz: a buzzer is loudest at 2-4 kHz):
+- **The sounds** (C7 2093 Hz and E7 2637 Hz: of 2093 / 2637 / 3136 / 4000 Hz these two were the loudest on .16, 2026-12-10; default volume 35, as 100 is loud):
 
   | Kind | Sequence (Hz/ms) |
   |---|---|
   | new message | 2093/110, pause 40, 2637/170 |
   | notification info | 2637/100 |
   | notification normal | 2637/140, pause 90, 2637/140 |
-  | notification urgent | 3136/180, 2637/180, 3136/180, 2637/180 (pauses 80), three times, 600 ms apart |
+  | notification urgent | 2637/180, 2093/180, 2637/180, 2093/180 (pauses 80), three times, 600 ms apart |
   | doorbell | 2637/350, pause 100, 2093/650 (ding-dong) |
   | test | message, normal, urgent once, doorbell, 800 ms apart |
 
