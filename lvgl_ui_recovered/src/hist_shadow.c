@@ -209,6 +209,23 @@ static int room_for(const hs_arch_def_t * a, int n, const char * name) {
     return 0;
 }
 
+/* On ReToon every series the store keeps is complete in the own store: what
+ * existed before was imported (hist_ready_for_retoon), anything else is new
+ * there. Mark it as such (the same "<series>.imported" marker), so after a
+ * return to the original software read_own serves it from the own store too
+ * and its ReToon period does not show as a gap (user question 2026-12-10). */
+static void mark_own_on_retoon(const char * name) {
+    if (!hist_own_only()) return;
+    char mark[320];
+    snprintf(mark, sizeof mark, "%s/%s.imported", hdir(), name);
+    if (access(mark, F_OK) == 0) return;
+    FILE * f = fopen(mark, "w");
+    if (!f) return;
+    fprintf(f, "retoon %ld\n", (long)time(NULL));        /* not imported: kept since this time */
+    fclose(f);
+    fprintf(stderr, "[hist-shadow] %s: new on ReToon, marked as the own store's series\n", name);
+}
+
 /* The store of a named series, opened on first use (g_mtx held). */
 static hs_t * store_for(const char * name, int plug_ok) {
     char path[300];
@@ -219,6 +236,7 @@ static hs_t * store_for(const char * name, int plug_ok) {
             if (access(path, F_OK) != 0 && !room_for(SERIES[i].a, SERIES[i].na, name)) return NULL;
             g_store[i] = hs_open(path, SERIES[i].scale, SERIES[i].a, SERIES[i].na);
             if (!g_store[i]) fprintf(stderr, "[hist-shadow] cannot open %s\n", path);
+            else mark_own_on_retoon(name);
         }
         return g_store[i];
     }
@@ -229,6 +247,7 @@ static hs_t * store_for(const char * name, int plug_ok) {
     if (access(path, F_OK) != 0 && !room_for(A_PLUG, N_OF(A_PLUG), name)) return NULL;
     hs_t * s = hs_open(path, 0, A_PLUG, N_OF(A_PLUG));
     if (!s) return NULL;
+    mark_own_on_retoon(name);
     snprintf(g_plug[g_nplug].name, sizeof g_plug[0].name, "%s", name);
     g_plug[g_nplug++].s = s;
     return s;
@@ -524,10 +543,39 @@ static void compare_all(long now) {
 static volatile int g_import_running;   /* the import thread is busy */
 static volatile int g_import_unreach;   /* hcb_rrd did not answer during the last run */
 
+/* A series' marker: 0 = none, 1 = imported from hcb_rrd, 2 = kept on ReToon
+ * since *since ("retoon <time>", mark_own_on_retoon): complete in the own
+ * store from that time on, but anything hcb_rrd has from before was never
+ * imported. read_own serves both; on the original software a 2 is imported
+ * once more, for the time before *since only. */
+static int marker_state(const char * name, long * since) {
+    char mark[300], word[16] = "";
+    long t = 0;
+    snprintf(mark, sizeof mark, "%s/%s.imported", hdir(), name);
+    FILE * f = fopen(mark, "r");
+    if (!f) return 0;
+    int got = fscanf(f, "%15s %ld", word, &t);
+    fclose(f);
+    if (got >= 1 && !strcmp(word, "retoon")) {
+        if (since) *since = got == 2 ? t : 0;
+        return 2;
+    }
+    return 1;
+}
+
 static int import_one(const char * name, int scale, const hs_arch_def_t * defs, int na, int plug) {
     char mark[300];
     snprintf(mark, sizeof mark, "%s/%s.imported", hdir(), name);
-    if (access(mark, F_OK) == 0) return 0;
+    long cutoff = 0;                                     /* 0 = all of hcb_rrd */
+    int ms = marker_state(name, &cutoff);
+    if (ms == 1) return 0;
+    if (ms == 2) {
+        if (hist_own_only() || cutoff <= 0) return 0;    /* on ReToon there is no hcb_rrd */
+        fprintf(stderr, "[hist-import] %s: kept on ReToon since %ld; importing what hcb_rrd has from before\n",
+                name, cutoff);
+    } else {
+        cutoff = 0;
+    }
     long now = (long)time(NULL);
     hist_pt_t * pts[HS_MAX_ARCH] = { 0 };
     int npt[HS_MAX_ARCH] = { 0 }, total = 0, missing = 0;
@@ -545,6 +593,13 @@ static int import_one(const char * name, int scale, const hs_arch_def_t * defs, 
             g_import_unreach = 1;
             for (int k = 0; k <= a; k++) free(pts[k]);
             return -1;
+        }
+        /* after ReToon: only the time before the series was kept there (a
+         * value hcb_rrd may have put in that period is not ours to import) */
+        if (cutoff > 0) {
+            int m = 0;
+            for (int k = 0; k < n; k++) if (pts[a][k].ts < cutoff) pts[a][m++] = pts[a][k];
+            n = m;
         }
         npt[a] = n;
         for (int k = 0; k < n; k++) if (!isnan(pts[a][k].v)) total++;
@@ -1148,17 +1203,15 @@ const char * hist_ready_for_retoon(void) {
      * counters; a series hcb_rrd lacks is marked too (nothing to import) */
     int total = 0, done = 0;
     for (int i = 0; i < N_SERIES; i++) {
-        snprintf(p, sizeof p, "%s/%s.imported", hdir(), SERIES[i].name);
         total++;
-        done += access(p, F_OK) == 0;
+        done += marker_state(SERIES[i].name, NULL) == 1;     /* a ReToon marker is imported again first */
     }
     static char plugs[MAX_PLUGS][64];                /* the UI thread only */
     int np = rrd_loggers_with_rra("1monthhour", plugs, MAX_PLUGS);
     for (int k = 0; k < np; k++) {
         if (!safe_name(plugs[k])) continue;
-        snprintf(p, sizeof p, "%s/%.63s.imported", hdir(), plugs[k]);
         total++;
-        done += access(p, F_OK) == 0;
+        done += marker_state(plugs[k], NULL) == 1;
     }
     snprintf(p, sizeof p, "%s/" PLUG_MAP, hdir());
     int have_map = access(p, F_OK) == 0;
