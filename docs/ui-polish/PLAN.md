@@ -46,7 +46,7 @@ there is no 16 px step.
   per open, so they follow. Cached screens (home, dim) need `ui_refresh_theme()`.
 - Navigation is `ui_push` / `ui_pop` / `ui_push_owned`. A frame can sit on top of it.
 - Soak covered 8 screens and `sim.c` had two screen lists (`SCREENS[]`, `OWNED[]`): fixed by the registry (phase 0).
-- `scripts/sim_sheets.py` makes the OLD/NEW sheets (phase 0, done).
+- `scripts/sim_sheets.py` makes the OLD/NEW sheets, `scripts/sim_compare.py` the weather contact sheets (phase 0, done).
 - Marketplace `.so` plugins use the host (`plugin_abi.h`). Keep new helpers internal;
   bump `FT_PLUGIN_ABI_VERSION` if an exported function changes.
 - `layout` and `dim_layout` render blank in the sim (check why before using them in tests).
@@ -132,7 +132,19 @@ Still to do:
 
 ### Phase 1: tokens (`ui_style.h`)
 Spacing, radius, type roles, status colours. See STYLEGUIDE.md. No pixel change.
-Delete the 18 local `COL_*` blocks (mechanical commit).
+- [x] `ui_style.h` (included by `theme.h`): `SP_XS..SP_XL`, `RAD_CARD/RAD_CHIP`, `UI_FONT_*` roles,
+      status colours `UI_OK`, `UI_BAD`, `UI_AMBER`, `UI_OK_BG`, `UI_BAD_BG`, `UI_OFFLINE` (values copied
+      from the screens that had them, so nothing moves).
+- [x] Mechanical commit: 17 files lose their `COL_*` aliases (`COL_BG` to `THEME_BG`, `COL_OK` to
+      `UI_OK_BG`, ...). Only definitions equal to a theme or status token were removed. OLD/NEW sheets of all
+      41 screens on Toon 1 and Toon 2 (NL dark, EN light) are byte-identical (`scripts/sim_sheets.py`).
+- [ ] Left on purpose (screen accents with no shared meaning): `COL_BURNER_RED` (home), `COL_ALARM` (homey),
+      `COL_BUSY` (marketplace), `COL_ACCENT`/`COL_DANGER` (switch_schedule), `COL_PICK` (tile_lights),
+      `COL_MAX/MIN/RAIN/GRID` (weather14), `COL_HEAT/IDLE/TRACK/PROG` (tile_dial), `COL_FLOW` (tile_flows).
+      Decide per colour: new token or keep local.
+- [ ] Raw `lv_color_hex(0x...)` and raw pixel gaps: phase 5. SP/RAD tokens are defined but not used yet.
+- [x] `scripts/sim_compare.py` (weather contact sheets over `SIM_WX_CASE` 0..9) moved from the outside folder into
+      `scripts/`. Two runs give byte-identical files.
 
 ### Phase 2: page frame (`ui_page.c`)
 `ui_page_create(title, flags)` returns root, header, content area. Slots for extra header

@@ -24,8 +24,6 @@
 #define COL_HEAT   (settings.home_light_mode ? 0xe8590c : 0xff7a33)
 #define COL_IDLE   (settings.home_light_mode ? 0x2563eb : 0x3b9bff)
 #define COL_TRACK  (settings.home_light_mode ? 0xdde5ee : 0x24344c)
-#define COL_HI     (settings.home_light_mode ? 0x1e2838 : 0xffffff)
-#define COL_DIM    (settings.home_light_mode ? 0x687c94 : 0x88aabb)
 #define COL_PROG   (settings.home_light_mode ? 0x188a38 : 0x5fd38a)
 
 static lv_obj_t * g_tile, * g_arc, * g_sp, * g_room, * g_state, * g_flame, * g_prog;
@@ -127,7 +125,7 @@ static lv_obj_t * round_btn(lv_obj_t * parent, int sz, const char * sym, int up)
     lv_obj_add_event_cb(b, on_step, LV_EVENT_CLICKED, (void *)(intptr_t)up);
     lv_obj_t * l = lv_label_create(b);
     lv_label_set_text(l, sym);
-    lv_obj_set_style_text_color(l, lv_color_hex(COL_HI), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(l, sz >= 50 ? SF(24) : SF(18), 0);
     lv_obj_center(l);
     return b;
@@ -227,14 +225,14 @@ void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open) {
     flame_anim_attach(g_flame);              /* flickers while shown (flame_anim.c) */
     g_state = lv_label_create(row);
     lv_obj_set_style_text_font(g_state, small, 0);
-    lv_obj_set_style_text_color(g_state, lv_color_hex(COL_DIM), 0);
+    lv_obj_set_style_text_color(g_state, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_label_set_text(g_state, "");
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, cy - lh / 2 - lv_font_get_line_height(small) - d / 30);
     if (cls == 0) ui_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);   /* too small: setpoint + -/+ only */
 
     g_sp = lv_label_create(tile);
     lv_obj_set_style_text_font(g_sp, big, 0);
-    lv_obj_set_style_text_color(g_sp, lv_color_hex(COL_HI), 0);
+    lv_obj_set_style_text_color(g_sp, lv_color_hex(THEME_TEXT_HI), 0);
     lv_label_set_text(g_sp, "--");
     lv_obj_align(g_sp, LV_ALIGN_TOP_MID, 0, cy - lh / 2);
 
@@ -243,14 +241,14 @@ void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open) {
      * temperature under it where there is room (M / L) */
     g_prog = lv_label_create(tile);
     lv_obj_set_style_text_font(g_prog, small, 0);
-    lv_obj_set_style_text_color(g_prog, lv_color_hex(COL_DIM), 0);
+    lv_obj_set_style_text_color(g_prog, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_label_set_text(g_prog, "");
     lv_obj_align(g_prog, LV_ALIGN_TOP_MID, 0, cy + lh / 2 + d / 40);
     if (cls == 0) ui_obj_add_flag(g_prog, LV_OBJ_FLAG_HIDDEN);
 
     g_room = lv_label_create(tile);
     lv_obj_set_style_text_font(g_room, small, 0);
-    lv_obj_set_style_text_color(g_room, lv_color_hex(COL_DIM), 0);
+    lv_obj_set_style_text_color(g_room, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_label_set_text(g_room, "");
     lv_obj_align(g_room, LV_ALIGN_TOP_MID, 0, cy + lh / 2 + d / 40 + lv_font_get_line_height(small) + 2);
     if (cls < 3) ui_obj_add_flag(g_room, LV_OBJ_FLAG_HIDDEN);   /* only clear of -/+ on L */
@@ -349,7 +347,7 @@ void td_tile_update(void) {
         for (int i = 0; i < 4; i++) {
             int act = i == hi;
             ui_obj_set_style_border_width(g_pre[i], act ? 2 : 0, 0);
-            ui_obj_set_style_border_color(g_pre[i], lv_color_hex(COL_HI), 0);
+            ui_obj_set_style_border_color(g_pre[i], lv_color_hex(THEME_TEXT_HI), 0);
             ui_obj_set_style_bg_color(g_pre[i], lv_color_hex(act && on ? pcols[i] : base), 0);
             lv_obj_t * l = lv_obj_get_child(g_pre[i], 0);
             uint32_t tc = settings.home_light_mode ? 0x223344 : (act ? 0xffffff : 0x88aabb);
@@ -365,7 +363,7 @@ void td_tile_update(void) {
         else if (manual_preset) snprintf(b, sizeof b, tr("%s - handmatig", "%s - manual"), program_label());
         else                    snprintf(b, sizeof b, "%s", tr("Handmatig", "Manual"));
         ui_label_set_text(g_prog, b);
-        uint32_t pc = on ? COL_PROG : COL_DIM;
+        uint32_t pc = on ? COL_PROG : THEME_TEXT_DIM;
         if (pc != g_pcol) { g_pcol = pc; lv_obj_set_style_text_color(g_prog, lv_color_hex(pc), 0); }
     }
 

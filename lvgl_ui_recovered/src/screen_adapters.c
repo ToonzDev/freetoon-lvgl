@@ -32,16 +32,6 @@
 #include <string.h>
 #include <time.h>
 
-#define COL_BG       THEME_BG
-#define COL_CARD     THEME_CARD_BG
-#define COL_TEXT_HI  THEME_TEXT_HI
-#define COL_TEXT_DIM THEME_TEXT_DIM
-#define COL_OK       (settings.home_light_mode ? 0x16a34a : 0x2e6e3a)
-#define COL_WARN     (settings.home_light_mode ? 0xdc2626 : 0x6e3a3a)
-#define COL_OFF      THEME_OFF
-#define COL_GREEN    (settings.home_light_mode ? 0x16a34a : 0x36c46b)
-#define COL_RED      (settings.home_light_mode ? 0xdc2626 : 0xd4574f)
-#define COL_AMBER    (settings.home_light_mode ? 0xd97706 : 0xd9a23a)
 
 static lv_obj_t * scr_root      = NULL;
 static lv_obj_t * lbl_met_state = NULL;
@@ -91,7 +81,7 @@ static void update_meter_labels(void) {
      * publishing (0 W) after the adapter is removed. Once the Z-Wave list
      * is in, "Online" needs the HAE_METER node in it as well. */
     int online = meter_state.connected && (g_met_found || !g_met_scanned);
-    uint32_t col = online ? COL_GREEN : (g_met_found ? COL_AMBER : COL_RED);
+    uint32_t col = online ? UI_OK : (g_met_found ? UI_AMBER : UI_BAD);
     lv_obj_set_style_text_color(lbl_met_state, lv_color_hex(col), 0);
 
     if (online)
@@ -111,7 +101,7 @@ static void update_meter_labels(void) {
 
 static void update_ket_labels(void) {
     int online = (toon_state.ot_comm_error == 0);
-    lv_obj_set_style_text_color(lbl_ket_state, lv_color_hex(online ? COL_GREEN : COL_RED), 0);
+    lv_obj_set_style_text_color(lbl_ket_state, lv_color_hex(online ? UI_OK : UI_BAD), 0);
     if (online)
         lv_label_set_text_fmt(lbl_ket_state, tr("Online  -  ketel %.0f C, mod %.0f%%", "Online  -  boiler %.0f C, mod %.0f%%"),
             (double)toon_state.boiler_out_temp, (double)toon_state.modulation_level);
@@ -258,7 +248,7 @@ static lv_obj_t * mk_card(int y, const char * title, const char * kind,
     lv_obj_t * card = lv_obj_create(scr_root);
     lv_obj_set_size(card, DISP_HOR - 44, SY(210));
     lv_obj_align(card, LV_ALIGN_TOP_LEFT, 22, y);
-    lv_obj_set_style_bg_color(card, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_color(card, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(card, settings.home_light_mode ? 1 : 0, 0);
     lv_obj_set_style_radius(card, 14, 0);
@@ -266,27 +256,27 @@ static lv_obj_t * mk_card(int y, const char * title, const char * kind,
     lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t * tt = lv_label_create(card);
-    lv_obj_set_style_text_color(tt, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(tt, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(tt, SF(22), 0);
     lv_label_set_text(tt, title);
     lv_obj_align(tt, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t * kd = lv_label_create(card);
-    lv_obj_set_style_text_color(kd, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(kd, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(kd, SF(14), 0);
     lv_label_set_text(kd, kind);
     lv_obj_align(kd, LV_ALIGN_TOP_LEFT, 2, SY(34));
 
     lv_obj_t * st = lv_label_create(card);
     lv_obj_set_style_text_font(st, SF(22), 0);
-    lv_obj_set_style_text_color(st, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(st, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_label_set_text(st, "...");
     lv_obj_align(st, LV_ALIGN_TOP_LEFT, 0, SY(64));
     *out_state = st;
 
     lv_obj_t * sub = lv_label_create(card);
     lv_obj_set_style_text_font(sub, SF(14), 0);
-    lv_obj_set_style_text_color(sub, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(sub, lv_color_hex(THEME_TEXT_DIM), 0);
     /* Stay left of the button column (buttons SX(220) wide, right-aligned at
      * y 0 and SY(64)): card width - 2x16 padding - button - gap. */
     lv_obj_set_width(sub, (DISP_HOR - 44) - 32 - SX(220) - SX(16));
@@ -309,7 +299,7 @@ lv_obj_t * screen_adapters_create(void) {
     scr_light_mode = settings.home_light_mode;
 
     scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
@@ -330,7 +320,7 @@ lv_obj_t * screen_adapters_create(void) {
     lv_obj_center(xl);
 
     lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(title, SF(28), 0);
     lv_label_set_text(title, tr("Adapters", "Adapters"));
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
@@ -341,7 +331,7 @@ lv_obj_t * screen_adapters_create(void) {
     mk_btn(mcard, tr("Test", "Test"), 0x2a4060, on_met_test, NULL);
     lv_obj_t * met_test = lv_obj_get_child(mcard, lv_obj_get_child_cnt(mcard) - 1);
     lv_obj_align(met_test, LV_ALIGN_TOP_RIGHT, 0, 0);
-    mk_btn(mcard, tr("Beheren", "Manage"), COL_OK, on_manage_clicked, NULL);
+    mk_btn(mcard, tr("Beheren", "Manage"), UI_OK_BG, on_manage_clicked, NULL);
     lv_obj_t * met_pair = lv_obj_get_child(mcard, lv_obj_get_child_cnt(mcard) - 1);
     lv_obj_align(met_pair, LV_ALIGN_TOP_RIGHT, 0, SY(64));
 

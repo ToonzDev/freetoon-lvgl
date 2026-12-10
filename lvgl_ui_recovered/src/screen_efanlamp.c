@@ -17,12 +17,6 @@
 #include <string.h>
 
 /* ── colours ──────────────────────────────────────────────────── */
-#define COL_BG       THEME_BG
-#define COL_CARD     THEME_CARD_BG
-#define COL_TEXT_HI  THEME_TEXT_HI
-#define COL_TEXT_DIM THEME_TEXT_DIM
-#define COL_ACCENT   THEME_ACCENT_BLUE
-#define COL_BTN      THEME_BTN_BG
 
 /* ── state ─────────────────────────────────────────────────────── */
 static lv_obj_t   * scr_root      = NULL;
@@ -46,7 +40,7 @@ static lv_obj_t * make_btn(lv_obj_t * parent, const char * label,
     lv_obj_set_style_border_width(b, settings.home_light_mode ? 1 : 0, 0);
     lv_obj_t * l = lv_label_create(b);
     lv_label_set_text(l, label);
-    lv_obj_set_style_text_color(l, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(l, SF(20), 0);
     lv_obj_center(l);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)ud);
@@ -55,7 +49,7 @@ static lv_obj_t * make_btn(lv_obj_t * parent, const char * label,
 
 static void highlight_btn(lv_obj_t * btn, int active) {
     lv_obj_set_style_border_width(btn, active ? SX(3) : (settings.home_light_mode ? 1 : 0), 0);
-    lv_obj_set_style_border_color(btn, lv_color_hex(active ? (settings.home_light_mode ? 0x1d4ed8 : COL_TEXT_HI) : THEME_BORDER), 0);
+    lv_obj_set_style_border_color(btn, lv_color_hex(active ? (settings.home_light_mode ? 0x1d4ed8 : THEME_TEXT_HI) : THEME_BORDER), 0);
 }
 
 /* ── fan button handler ───────────────────────────────────────── */
@@ -118,7 +112,7 @@ lv_obj_t * screen_efanlamp_create(void) {
     scr_root = lv_obj_create(NULL);
     lv_obj_add_event_cb(scr_root, on_scr_delete, LV_EVENT_DELETE, NULL);
     lv_obj_set_size(scr_root, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_set_style_bg_opa(scr_root, LV_OPA_COVER, 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -128,27 +122,27 @@ lv_obj_t * screen_efanlamp_create(void) {
     lv_obj_t * btn_back = lv_btn_create(scr_root);
     lv_obj_set_size(btn_back, x_w, x_h);
     lv_obj_align(btn_back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(10));
-    lv_obj_set_style_bg_color(btn_back, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(btn_back, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_radius(btn_back, 12, 0);
     lv_obj_set_ext_click_area(btn_back, 25);
     lv_obj_set_style_border_width(btn_back, 0, 0);
     lv_obj_t * lbl_back = lv_label_create(btn_back);
     lv_label_set_text(lbl_back, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(lbl_back, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(lbl_back, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(lbl_back, SF(22), 0);
     lv_obj_center(lbl_back);
     lv_obj_add_event_cb(btn_back, on_back, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t * lbl_title = lv_label_create(scr_root);
     lv_label_set_text(lbl_title, tr("Ventilator", "Fan"));
-    lv_obj_set_style_text_color(lbl_title, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(lbl_title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(lbl_title, SF(26), 0);
     lv_obj_align(lbl_title, LV_ALIGN_TOP_MID, 0, SY(18));
 
     /* ── status line ────────────────────────────────────────── */
     lbl_status = lv_label_create(scr_root);
     lv_label_set_text(lbl_status, "...");
-    lv_obj_set_style_text_color(lbl_status, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_status, SF(18), 0);
     lv_obj_align(lbl_status, LV_ALIGN_TOP_MID, 0, SY(56));
 
@@ -167,12 +161,12 @@ lv_obj_t * screen_efanlamp_create(void) {
     int btn_w = SX(96), btn_h = SY(90), btn_gap = SX(10);
     int row_y = SY(110);
     for (int i = 0; i < 7; i++) {
-        fan_btns[i] = make_btn(scr_root, fan_labels[i], COL_BTN, on_fan_btn, fan_uds[i]);
+        fan_btns[i] = make_btn(scr_root, fan_labels[i], THEME_BTN_BG, on_fan_btn, fan_uds[i]);
         lv_obj_set_size(fan_btns[i], btn_w, btn_h);
         lv_obj_set_pos(fan_btns[i], SX(10) + i * (btn_w + btn_gap), row_y);
     }
     /* Reverse button — right side */
-    fan_btns[7] = make_btn(scr_root, tr("Achteruit", "Reverse"), COL_BTN, on_fan_btn, 7);
+    fan_btns[7] = make_btn(scr_root, tr("Achteruit", "Reverse"), THEME_BTN_BG, on_fan_btn, 7);
     lv_obj_set_size(fan_btns[7], SX(130), btn_h);
     lv_obj_set_pos(fan_btns[7], LV_HOR_RES - SX(140), row_y);
 

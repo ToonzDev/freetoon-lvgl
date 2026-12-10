@@ -41,12 +41,6 @@ static inline float chart_roundf(float x) {
 #include "settings.h"
 #include "theme.h"
 
-#define COL_BG         THEME_BG
-#define COL_CARD       THEME_CARD_BG
-#define COL_GRID       THEME_BORDER
-#define COL_BORDER     THEME_BORDER
-#define COL_TEXT_HI    THEME_TEXT_HI
-#define COL_TEXT_DIM   THEME_TEXT_DIM
 
 typedef struct {
     char name[INTEG_NAME_MAX];
@@ -354,7 +348,7 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     /* ---- Screen Root ---- */
     lv_obj_t * scr = lv_obj_create(NULL);
     g_ctx->scr = scr;
-    lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr, on_scr_delete, LV_EVENT_DELETE, g_ctx);
 
@@ -364,7 +358,7 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     lv_obj_t * btn_close = lv_btn_create(scr);
     lv_obj_set_size(btn_close, x_w, x_h);
     lv_obj_align(btn_close, LV_ALIGN_TOP_RIGHT, SX(-12), SY(10));
-    lv_obj_set_style_bg_color(btn_close, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(btn_close, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_radius(btn_close, 10, 0);
     lv_obj_set_ext_click_area(btn_close, 25);
     lv_obj_add_event_cb(btn_close, on_back, LV_EVENT_CLICKED, NULL);
@@ -372,7 +366,7 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     lv_obj_t * lbl_close = lv_label_create(btn_close);
     lv_label_set_text(lbl_close, LV_SYMBOL_CLOSE);
     lv_obj_set_style_text_font(lbl_close, SF(22), 0);
-    lv_obj_set_style_text_color(lbl_close, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(lbl_close, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_center(lbl_close);
 
     /* ---- Top Bar: Controls (Auto, ▲, ▼) (Top Left) ---- */
@@ -387,40 +381,40 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     lv_obj_t * btn_auto = lv_btn_create(ctl_box);
     lv_obj_set_size(btn_auto, SX(64), SY(44));
     lv_obj_align(btn_auto, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_bg_color(btn_auto, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(btn_auto, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_radius(btn_auto, 8, 0);
     lv_obj_set_ext_click_area(btn_auto, 15);
     lv_obj_add_event_cb(btn_auto, on_scale_auto, LV_EVENT_CLICKED, NULL);
     lv_obj_t * la = lv_label_create(btn_auto);
     lv_label_set_text(la, "Auto");
     lv_obj_set_style_text_font(la, SF(14), 0);
-    lv_obj_set_style_text_color(la, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(la, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_center(la);
 
     lv_obj_t * btn_up = lv_btn_create(ctl_box);
     lv_obj_set_size(btn_up, SX(44), SY(44));
     lv_obj_align(btn_up, LV_ALIGN_LEFT_MID, SX(70), 0);
-    lv_obj_set_style_bg_color(btn_up, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(btn_up, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_radius(btn_up, 8, 0);
     lv_obj_set_ext_click_area(btn_up, 15);
     lv_obj_add_event_cb(btn_up, on_scale_up, LV_EVENT_CLICKED, NULL);
     lv_obj_t * lu = lv_label_create(btn_up);
     lv_label_set_text(lu, LV_SYMBOL_UP);
     lv_obj_set_style_text_font(lu, SF(18), 0);
-    lv_obj_set_style_text_color(lu, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(lu, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_center(lu);
 
     lv_obj_t * btn_down = lv_btn_create(ctl_box);
     lv_obj_set_size(btn_down, SX(44), SY(44));
     lv_obj_align(btn_down, LV_ALIGN_LEFT_MID, SX(120), 0);
-    lv_obj_set_style_bg_color(btn_down, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(btn_down, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_radius(btn_down, 8, 0);
     lv_obj_set_ext_click_area(btn_down, 15);
     lv_obj_add_event_cb(btn_down, on_scale_down, LV_EVENT_CLICKED, NULL);
     lv_obj_t * ld = lv_label_create(btn_down);
     lv_label_set_text(ld, LV_SYMBOL_DOWN);
     lv_obj_set_style_text_font(ld, SF(18), 0);
-    lv_obj_set_style_text_color(ld, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(ld, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_center(ld);
 
     /* ---- Top Bar: Title ---- */
@@ -428,7 +422,7 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     lv_obj_t * title = lv_label_create(scr);
     g_ctx->lbl_title = title;
     lv_obj_set_style_text_font(title, SF(22), 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_label_set_text(title, title_text);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, SY(14));
 
@@ -451,7 +445,7 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
         lv_obj_set_height(chip, SY(38));
         lv_obj_set_style_pad_hor(chip, SX(14), 0);
         lv_obj_set_style_pad_ver(chip, SY(6), 0);
-        lv_obj_set_style_bg_color(chip, lv_color_hex(COL_CARD), 0);
+        lv_obj_set_style_bg_color(chip, lv_color_hex(THEME_CARD_BG), 0);
         lv_obj_set_style_radius(chip, 19, 0);
         lv_obj_set_style_border_width(chip, 2, 0);
         lv_obj_set_style_border_color(chip, lv_color_hex(s->color_hex), 0);
@@ -476,7 +470,7 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
         lv_obj_t * lbl = lv_label_create(row);
         s->chip_lbl = lbl;
         lv_obj_set_style_text_font(lbl, SF(16), 0);
-        lv_obj_set_style_text_color(lbl, lv_color_hex(COL_TEXT_HI), 0);
+        lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);
         lv_obj_set_style_pad_left(lbl, SX(8), 0);
         lv_label_set_text(lbl, s->name);
     }
@@ -491,8 +485,8 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     g_ctx->chart = chart;
     lv_obj_set_size(chart, chart_w, chart_h);
     lv_obj_set_pos(chart, chart_x, chart_y);
-    lv_obj_set_style_bg_color(chart, lv_color_hex(COL_CARD), 0);
-    lv_obj_set_style_border_color(chart, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_bg_color(chart, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_color(chart, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(chart, 1, 0);
     lv_obj_set_style_radius(chart, 8, 0);
     lv_obj_clear_flag(chart, LV_OBJ_FLAG_SCROLLABLE);
@@ -528,7 +522,7 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
         lv_obj_t * yl = lv_label_create(scr);
         g_ctx->y_lbls[i] = yl;
         lv_obj_set_style_text_font(yl, SF(12), 0);
-        lv_obj_set_style_text_color(yl, lv_color_hex(COL_TEXT_DIM), 0);
+        lv_obj_set_style_text_color(yl, lv_color_hex(THEME_TEXT_DIM), 0);
         /* Align Y-labels evenly along the chart's vertical height */
         int y_pos = chart_y + chart_h - (i * chart_h / 4) - SY(8);
         lv_obj_set_pos(yl, SX(4), y_pos);
@@ -538,7 +532,7 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     for (int h = 0; h <= 24; h += 2) {
         lv_obj_t * xl = lv_label_create(scr);
         lv_obj_set_style_text_font(xl, SF(12), 0);
-        lv_obj_set_style_text_color(xl, lv_color_hex(COL_TEXT_DIM), 0);
+        lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_DIM), 0);
         char hbuf[16];
         snprintf(hbuf, sizeof(hbuf), "%02d:00", h % 24);
         lv_label_set_text(xl, hbuf);
@@ -581,7 +575,7 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     lv_obj_t * dr = lv_label_create(scr);
     g_ctx->cursor_lbl_right = dr;
     lv_obj_set_style_text_font(dr, SF(12), 0);
-    lv_obj_set_style_text_color(dr, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(dr, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_label_set_text_fmt(dr, LV_SYMBOL_RIGHT " %02d-%02d",
                           tm_yesterday.tm_mday, tm_yesterday.tm_mon + 1);
     lv_obj_align_to(dr, cur_line, LV_ALIGN_OUT_RIGHT_TOP, SX(6), SY(30));

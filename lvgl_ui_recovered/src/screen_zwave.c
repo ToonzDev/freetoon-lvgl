@@ -27,13 +27,6 @@
 #include <string.h>
 #include <unistd.h>
 
-#define COL_BG       THEME_BG
-#define COL_CARD     THEME_CARD_BG
-#define COL_TEXT_HI  THEME_TEXT_HI
-#define COL_TEXT_DIM THEME_TEXT_DIM
-#define COL_OK       (settings.home_light_mode ? 0x16a34a : 0x2e6e3a)
-#define COL_WARN     (settings.home_light_mode ? 0xdc2626 : 0x6e3a3a)
-#define COL_OFF      THEME_OFF
 
 #include "screen_zwave.h"
 
@@ -559,7 +552,7 @@ static void on_row_rename(lv_event_t * e) {
     lv_obj_t * card = lv_obj_create(g_rename_modal);
     lv_obj_set_size(card, SX(640), SY(200));
     lv_obj_align(card, LV_ALIGN_TOP_MID, 0, SY(24));
-    lv_obj_set_style_bg_color(card, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_width(card, 0, 0);
     lv_obj_set_style_radius(card, 14, 0);
     lv_obj_set_style_pad_all(card, SX(16), 0);
@@ -567,7 +560,7 @@ static void on_row_rename(lv_event_t * e) {
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t * t = lv_label_create(card);
-    lv_obj_set_style_text_color(t, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(t, SF(22), 0);
     lv_label_set_text(t, tr("Apparaat hernoemen", "Rename device"));
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -583,7 +576,7 @@ static void on_row_rename(lv_event_t * e) {
     lv_obj_t * cancel = lv_btn_create(card);
     lv_obj_set_size(cancel, SX(130), SY(42));
     lv_obj_align(cancel, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    lv_obj_set_style_bg_color(cancel, lv_color_hex(COL_OFF), 0);
+    lv_obj_set_style_bg_color(cancel, lv_color_hex(THEME_OFF), 0);
     lv_obj_add_event_cb(cancel, on_rename_cancel, LV_EVENT_CLICKED, NULL);
     lv_obj_t * cl = lv_label_create(cancel); lv_label_set_text(cl, tr("Annuleer", "Cancel"));
     lv_obj_center(cl);
@@ -591,7 +584,7 @@ static void on_row_rename(lv_event_t * e) {
     lv_obj_t * save = lv_btn_create(card);
     lv_obj_set_size(save, SX(130), SY(42));
     lv_obj_align(save, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-    lv_obj_set_style_bg_color(save, lv_color_hex(COL_OK), 0);
+    lv_obj_set_style_bg_color(save, lv_color_hex(UI_OK_BG), 0);
     lv_obj_add_event_cb(save, on_rename_save, LV_EVENT_CLICKED, NULL);
     lv_obj_t * sl = lv_label_create(save); lv_label_set_text(sl, tr("Opslaan", "Save"));
     lv_obj_center(sl);
@@ -639,7 +632,7 @@ static void on_row_delete(lv_event_t * e) {
     lv_obj_t * card = lv_obj_create(g_delete_modal);
     lv_obj_set_size(card, SX(560), SY(230));
     lv_obj_align(card, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_set_style_bg_color(card, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_width(card, 0, 0);
     lv_obj_set_style_radius(card, 14, 0);
     lv_obj_set_style_pad_all(card, SX(16), 0);
@@ -647,13 +640,13 @@ static void on_row_delete(lv_event_t * e) {
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t * t = lv_label_create(card);
-    lv_obj_set_style_text_color(t, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(t, SF(20), 0);
     lv_label_set_text_fmt(t, tr("Geforceerd \"%s\" verwijderen?", "Force remove \"%s\"?"), d->name[0] ? d->name : d->type);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t * warn = lv_label_create(card);
-    lv_obj_set_style_text_color(warn, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(warn, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(warn, SF(15), 0);
     lv_label_set_long_mode(warn, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(warn, SX(528));
@@ -669,7 +662,7 @@ static void on_row_delete(lv_event_t * e) {
     lv_obj_t * cancel = lv_btn_create(card);
     lv_obj_set_size(cancel, SX(130), SY(42));
     lv_obj_align(cancel, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    lv_obj_set_style_bg_color(cancel, lv_color_hex(COL_OFF), 0);
+    lv_obj_set_style_bg_color(cancel, lv_color_hex(THEME_OFF), 0);
     lv_obj_add_event_cb(cancel, on_delete_cancel, LV_EVENT_CLICKED, NULL);
     lv_obj_t * cl = lv_label_create(cancel); lv_label_set_text(cl, tr("Annuleer", "Cancel"));
     lv_obj_center(cl);
@@ -677,7 +670,7 @@ static void on_row_delete(lv_event_t * e) {
     lv_obj_t * del = lv_btn_create(card);
     lv_obj_set_size(del, SX(170), SY(42));
     lv_obj_align(del, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-    lv_obj_set_style_bg_color(del, lv_color_hex(COL_WARN), 0);
+    lv_obj_set_style_bg_color(del, lv_color_hex(UI_BAD_BG), 0);
     lv_obj_add_event_cb(del, on_delete_confirm, LV_EVENT_CLICKED, NULL);
     lv_obj_t * dl = lv_label_create(del); lv_label_set_text(dl, tr("Forceer verwijder", "Force remove"));
     lv_obj_center(dl);
@@ -742,7 +735,7 @@ static void build_rows(void) {
 
     if (g_dev_count == 0) {
         lv_obj_t * empty = lv_label_create(list_box);
-        lv_obj_set_style_text_color(empty, lv_color_hex(COL_TEXT_DIM), 0);
+        lv_obj_set_style_text_color(empty, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_obj_set_style_text_font(empty, SF(18), 0);
         lv_label_set_text(empty,
             tr("Geen Z-Wave apparaten gekoppeld.\n"
@@ -756,7 +749,7 @@ static void build_rows(void) {
         zw_dev_t * d = &g_dev[i];
         lv_obj_t * row = lv_obj_create(list_box);
         lv_obj_set_size(row, SX(940), SY(84));
-        lv_obj_set_style_bg_color(row, lv_color_hex(COL_CARD), 0);
+        lv_obj_set_style_bg_color(row, lv_color_hex(THEME_CARD_BG), 0);
         lv_obj_set_style_border_color(row, lv_color_hex(THEME_BORDER), 0);
         lv_obj_set_style_border_width(row, settings.home_light_mode ? 1 : 0, 0);
         lv_obj_set_style_radius(row, 12, 0);
@@ -765,14 +758,14 @@ static void build_rows(void) {
 
         lv_obj_t * nm = lv_label_create(row);
         lv_obj_set_style_text_font(nm, SF(22), 0);
-        lv_obj_set_style_text_color(nm, lv_color_hex(COL_TEXT_HI), 0);
+        lv_obj_set_style_text_color(nm, lv_color_hex(THEME_TEXT_HI), 0);
         char lb[64];
         lv_label_set_text(nm, zwave_label(d, lb, sizeof lb));
         lv_obj_align(nm, LV_ALIGN_TOP_LEFT, SX(4), 0);
 
         lv_obj_t * sub = lv_label_create(row);
         lv_obj_set_style_text_font(sub, SF(14), 0);
-        lv_obj_set_style_text_color(sub, lv_color_hex(COL_TEXT_DIM), 0);
+        lv_obj_set_style_text_color(sub, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_label_set_text_fmt(sub, tr("%s   node %d", "%s   node %d"), d->type, d->node_id);
         lv_obj_align(sub, LV_ALIGN_TOP_LEFT, SX(4), SY(34));
 
@@ -782,7 +775,7 @@ static void build_rows(void) {
                 lv_obj_t * del = lv_btn_create(row);
                 lv_obj_set_size(del, SX(110), SY(48));
                 lv_obj_align(del, LV_ALIGN_RIGHT_MID, SX(x), 0);
-                lv_obj_set_style_bg_color(del, lv_color_hex(COL_WARN), 0);
+                lv_obj_set_style_bg_color(del, lv_color_hex(UI_BAD_BG), 0);
                 lv_obj_add_event_cb(del, on_row_delete, LV_EVENT_CLICKED, d);
                 lv_obj_t * dl = lv_label_create(del); lv_label_set_text(dl, tr("Verwijder", "Delete"));
                 lv_obj_center(dl);
@@ -953,7 +946,7 @@ lv_obj_t * screen_zwave_create(void) {
     g_rows_built = 0;
 
     scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
@@ -975,13 +968,13 @@ lv_obj_t * screen_zwave_create(void) {
     lv_obj_center(xl);
 
     lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(title, SF(28), 0);
     lv_label_set_text(title, "Z-Wave");
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
 
     lbl_ctrl = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(lbl_ctrl, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(lbl_ctrl, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_ctrl, SF(14), 0);
     lv_label_set_text(lbl_ctrl, tr("opvragen...", "querying..."));
     lv_obj_align(lbl_ctrl, LV_ALIGN_TOP_LEFT, SX(150), SY(30));
@@ -993,7 +986,7 @@ lv_obj_t * screen_zwave_create(void) {
     lv_obj_add_event_cb(sw_enable, on_enable_toggled, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t * en_lbl = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(en_lbl, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(en_lbl, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(en_lbl, SF(18), 0);
     lv_label_set_text(en_lbl, tr("Bediening aan", "Enable control"));
     lv_obj_align_to(en_lbl, sw_enable, LV_ALIGN_OUT_LEFT_MID, SX(-14), 0);
@@ -1011,13 +1004,13 @@ lv_obj_t * screen_zwave_create(void) {
     lv_obj_set_style_border_width(bar_actions, 0, 0);
     lv_obj_set_style_pad_all(bar_actions, 0, 0);
     lv_obj_clear_flag(bar_actions, LV_OBJ_FLAG_SCROLLABLE);
-    mk_action_btn(bar_actions, tr("+ Apparaat toevoegen", "+ Add device"), COL_OK,   on_include, 0,   &btn_inc_lbl);
-    mk_action_btn(bar_actions, tr("- Verwijderen", "- Remove"),     COL_WARN, on_exclude, 320, &btn_exc_lbl);
+    mk_action_btn(bar_actions, tr("+ Apparaat toevoegen", "+ Add device"), UI_OK_BG,   on_include, 0,   &btn_inc_lbl);
+    mk_action_btn(bar_actions, tr("- Verwijderen", "- Remove"),     UI_BAD_BG, on_exclude, 320, &btn_exc_lbl);
     mk_action_btn(bar_actions, tr("Netwerk herstellen", "Heal network"), 0x2a4060, on_heal,    640, NULL);
     if (!settings.enable_zwave) lv_obj_add_flag(bar_actions, LV_OBJ_FLAG_HIDDEN);
 
     lbl_status = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(lbl_status, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_status, SF(18), 0);
     lv_obj_set_width(lbl_status, SX(980));
     lv_label_set_long_mode(lbl_status, LV_LABEL_LONG_WRAP);

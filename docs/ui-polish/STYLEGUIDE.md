@@ -75,7 +75,8 @@ Only `THEME_*` from `theme.h` plus named status colours. Both dark and light mod
 | `THEME_TEXT_HI`, `THEME_TEXT_DIM`, `THEME_TEXT_MUTED` | main, secondary, disabled text |
 | `THEME_BORDER`, `THEME_OFF` | borders, off state |
 | `THEME_ACCENT_BLUE`, `THEME_WARN_ORANGE` | accent, warning |
-| `UI_OK`, `UI_BAD` (new) | green and red state, with a light-mode twin |
+| `UI_OK`, `UI_BAD`, `UI_AMBER` | green, red, amber for text and icons (`ui_style.h`) |
+| `UI_OK_BG`, `UI_BAD_BG`, `UI_OFFLINE` | filled green/red buttons, grey for unreachable |
 No local `COL_*` aliases and no `lv_color_hex(0x...)` in `screen_*.c`.
 
 ## 6. Shape

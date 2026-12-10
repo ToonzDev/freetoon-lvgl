@@ -32,13 +32,7 @@
 #define CATALOG_URL "https://raw.githubusercontent.com/ToonzDev/freetoon-integrations/main/catalog/index.json"
 #define INSTALL_HELPER "/mnt/data/integrations-install.sh"
 
-#define COL_BG       THEME_BG
-#define COL_CARD     THEME_CARD_BG
-#define COL_TEXT_HI  THEME_TEXT_HI
-#define COL_TEXT_DIM THEME_TEXT_DIM
-#define COL_OK       (settings.home_light_mode ? 0x16a34a : 0x2e6e3a)
 #define COL_BUSY     (settings.home_light_mode ? 0xd97706 : 0x6a5424)
-#define COL_WARN     (settings.home_light_mode ? 0xdc2626 : 0x6e3a3a)
 
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * list_box = NULL;
@@ -505,7 +499,7 @@ static void update_row_state(integration_t * ent) {
         if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
         if (ent->badge_lbl) lv_label_set_text(ent->badge_lbl, "");
         if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Mislukt", "Failed"));
-        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(COL_WARN), 0);
+        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_BAD_BG), 0);
         return;
     }
 
@@ -545,7 +539,7 @@ static void update_row_state(integration_t * ent) {
                 lv_obj_clear_flag(ent->badge_lbl, LV_OBJ_FLAG_HIDDEN);
                 lv_label_set_text_fmt(ent->badge_lbl, tr("Update vereist\nFreeToon %s", "Update needs\nFreeToon %s"),
                                       ent->min_toonui);
-                lv_obj_set_style_text_color(ent->badge_lbl, lv_color_hex(COL_TEXT_DIM), 0);
+                lv_obj_set_style_text_color(ent->badge_lbl, lv_color_hex(THEME_TEXT_DIM), 0);
             }
         } else if (update_available) {
             if (ent->badge_lbl) lv_obj_add_flag(ent->badge_lbl, LV_OBJ_FLAG_HIDDEN);
@@ -566,7 +560,7 @@ static void update_row_state(integration_t * ent) {
             lv_label_set_text(ent->btn_action_lbl, tr("Verwijderen", "Uninstall"));
         }
         if (ent->btn_action) {
-            lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(COL_WARN), 0);
+            lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_BAD_BG), 0);
         }
     } else {
         if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
@@ -641,7 +635,7 @@ static void build_rows(void) {
         integration_t * ent = &entries[i];
         ent->row = lv_obj_create(list_box);
         lv_obj_set_size(ent->row, SX(940), SY(90));
-        lv_obj_set_style_bg_color(ent->row, lv_color_hex(COL_CARD), 0);
+        lv_obj_set_style_bg_color(ent->row, lv_color_hex(THEME_CARD_BG), 0);
         lv_obj_set_style_border_color(ent->row, lv_color_hex(THEME_BORDER), 0);
         lv_obj_set_style_border_width(ent->row, settings.home_light_mode ? 1 : 0, 0);
         lv_obj_set_style_radius(ent->row, 12, 0);
@@ -651,7 +645,7 @@ static void build_rows(void) {
         /* Name + version on top row */
         lv_obj_t * lbl = lv_label_create(ent->row);
         lv_obj_set_style_text_font(lbl, SF(22), 0);
-        lv_obj_set_style_text_color(lbl, lv_color_hex(COL_TEXT_HI), 0);
+        lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);
         if (ent->version[0])
             lv_label_set_text_fmt(lbl, "%s  v%s", ent->name, ent->version);
         else
@@ -662,7 +656,7 @@ static void build_rows(void) {
         /* Description, scrolling if long */
         lv_obj_t * desc = lv_label_create(ent->row);
         lv_obj_set_style_text_font(desc, SF(18), 0);
-        lv_obj_set_style_text_color(desc, lv_color_hex(COL_TEXT_DIM), 0);
+        lv_obj_set_style_text_color(desc, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_obj_set_width(desc, SX(560));
         lv_label_set_long_mode(desc, LV_LABEL_LONG_WRAP);
         lv_label_set_text(desc, ent->description);
@@ -824,7 +818,7 @@ lv_obj_t * screen_marketplace_create(void) {
     }
 
     scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr_root, on_scr_deleted, LV_EVENT_DELETE, NULL);
 
@@ -874,14 +868,14 @@ lv_obj_t * screen_marketplace_create(void) {
     lv_obj_add_flag(s_btn_upd_all, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(title, SF(28), 0);
     lv_label_set_text(title, tr("Marktplaats", "Marketplace"));
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
 
     /* Status line shown above the list while we fetch + report errors. */
     status_lbl = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(status_lbl, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(status_lbl, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(status_lbl, SF(18), 0);
     lv_label_set_text(status_lbl, tr("Catalogus ophalen...", "Fetching catalog..."));
     lv_obj_align(status_lbl, LV_ALIGN_TOP_LEFT, SX(22), SY(80));
