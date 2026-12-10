@@ -22,6 +22,7 @@ int notify_clear(const char * src, const char * key) { (void)src; (void)key; ret
 /* the BLE tiles (blesens.c) are not part of this test */
 const char * blesens_tile_label(int k) { (void)k; return ""; }
 int blesens_tile_enabled(int k) { (void)k; return 0; }
+const char * blesens_tile_id(int k) { (void)k; return ""; }
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
