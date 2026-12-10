@@ -8,7 +8,19 @@
 # moves a pixel does not break the check. Allow-list lines are written in the same form:
 #   [check] <screen> <KIND> "<text>"
 # Lines starting with # and empty lines are ignored.
+#
+# The clock tiles show the wall-clock minutes, and some digit pairs ("00", "08") do not fit
+# their box, so the result used to depend on the time of day. The sim runs under libfaketime
+# with a frozen clock (CHECK_TIME, default 2026-12-01 12:34:56) when `faketime` is installed
+# (apt install faketime). Without it a note is printed and the result varies with the time.
 BIN=$1; OUT=${2:-/tmp/ui_check}; mkdir -p "$OUT"
+CHECK_TIME=${CHECK_TIME:-2026-12-01 12:34:56}
+if command -v faketime >/dev/null 2>&1; then
+  frozen() { faketime -f "@$CHECK_TIME" "$@"; }
+else
+  frozen() { "$@"; }
+  echo "[matrix] note: faketime not installed, clock tiles use the real time (result may vary)"
+fi
 HERE=$(cd "$(dirname "$0")" && pwd)
 ALLOW="$HERE/ui_check_allow.txt"
 # [check] <screen> <KIND> "<text>" x,y WxH  detail   ->   [check] <screen> <KIND> "<text>"
@@ -18,7 +30,7 @@ for lang in nl en; do
   for light in 0 1; do
     tag="$lang-light$light"
     mkdir -p "$OUT/$tag"
-    SIM_ANIM=0 SIM_CHECK=1 SIM_LANG=$lang SIM_LIGHT=$light "$BIN" all "$OUT/$tag" 2>/dev/null \
+    frozen env SIM_ANIM=0 SIM_CHECK=1 SIM_LANG=$lang SIM_LIGHT=$light "$BIN" all "$OUT/$tag" 2>/dev/null \
       | grep '^\[check\]' > "$OUT/$tag.txt"
     n=$(wc -l < "$OUT/$tag.txt" | tr -d ' ')
     new=$n
