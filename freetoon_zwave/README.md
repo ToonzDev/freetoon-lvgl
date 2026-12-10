@@ -116,8 +116,8 @@ decision: FreeToon now sets the adapter on the own driver.
 | digital port | - | 5 | 1 P1 (smart meter), 2 laser |
 | laser divider | - | 6 | newer firmware only |
 
-Mode 0 switches an input off (verified by the ReToon developer on v3 / v4, not
-on v2). Dividers are 2 bytes on a v2 (as hdrv_p1 sends them) and 4 bytes on
+Mode 0 switches an input off (verified by the ReToon developer on v3 / v4, and
+on a v2 on 2026-12-10: see "Device test on a v2" below). Dividers are 2 bytes on a v2 (as hdrv_p1 sends them) and 4 bytes on
 newer adapters: the driver writes a v3 / v4 divider with the size the adapter
 reports in its Configuration Report, and refuses when that size is not known.
 
@@ -161,10 +161,29 @@ not from the endpoint number (as ReToon does).
 - Without a known model (no Manufacturer Specific Report) nothing is written
   and FreeToon's screen stays read-only.
 
+**Device test on a v2 (.24, Toon 1 on ReToon 1.103, FreeToon 1.0.33, 2026-12-10):**
+the model was found by its id (manufacturer 0x0128 / 0 / 0). Every set below was
+written and read back from the adapter (Configuration Report), a few seconds each:
+
+| sensors | P0 | P1 | P2 | P3 | gas factor |
+|---|---|---|---|---|---|
+| analogElec | 0 (off) | 400 | 1 | 5999 | 1 |
+| p1Elec, p1Gas | 0 | 400 | 0 (off) | 5999 | 1 |
+| p1Elec, analogGas | 1 | 400 | 0 | 5999 | 0.926 (100 / 108) |
+| analogSolar, p1Gas | 0 | 400 | 2 (export, solar) | 5999 | 1 |
+| p1Elec, analogHeat | 2 (heat) | 400 | 0 | 5999 | 1 |
+
+Refused before anything was written: analogWater on a v2, analogElec together with
+analogSolar (one input). FreeToon's Meetadapters > Meters screen offered exactly the
+v2's choices (no laser, no water), refused analog gas together with analog heat
+(shared input), saved p1Elec + analogGas, and "Meters instellen" set the Toon-side
+gas divider (10 L/puls: divider 100, factor 1; the adapter's P1 stays 400, as with
+hdrv_p1). Afterwards the adapter was set back to P0 1, P1 400, P2 1, P3 5999.
+
 **Still unverified on a device:** analog readings with a real meter or pulse
 source (the scale of endpoint 2 / 1 vs. the dividers, and so the gas factor
-above), mode 0 on a v2, the heat meter's units and dataset, and where a laser's
-readings arrive. The raw `GET /ma_config?param=P&size=S&value=V` (now with read
+above), the heat meter's units and dataset, and where a laser's readings arrive
+(needs a v3 / v4). The raw `GET /ma_config?param=P&size=S&value=V` (with read
 back) stays for device tests.
 
 ## Safety
