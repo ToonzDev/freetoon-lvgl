@@ -1,5 +1,5 @@
 #!/bin/sh
-# freetoon-bootscript-version: 2
+# freetoon-bootscript-version: 3
 # FreeToon on ReToon OS - boot script (docs/RETOON.md, "Installing FreeToon
 # for ReToon").
 #
@@ -7,10 +7,11 @@
 # /mnt/data/toon-os/bootscripts/99-freetoon.sh (through freetoon-retoon.sh
 # place; a parked copy stays in /mnt/data/freetoon-retoon/). ReToon's
 # S90toon-bootscripts runs it in the background at every start, after the
-# network. chmod -x it for plain ReToon at the next start (deleting it is not
-# enough: FreeToon on the original software puts it back). Raise the version
-# line above with every change: an installed boot script is only replaced by
-# a newer one.
+# network. chmod -x it, or delete it, for plain ReToon at the next start: a
+# FreeToon update on the original software only updates an existing boot
+# script and never creates one; only "Naar ReToon" does (and switches one
+# that was chmod -x on again). Raise the version line above with every
+# change: an installed boot script is only replaced by a newer one.
 #
 # What it does:
 # - /mnt/data read-write while FreeToon runs. FreeToon, its marketplace apps
