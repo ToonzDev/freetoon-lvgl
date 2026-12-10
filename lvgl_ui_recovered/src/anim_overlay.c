@@ -16,6 +16,8 @@
 
 #define MAX_PARTICLES 24
 #define TICK_MS 35
+#define DIM_STEPS 3      /* while dimmed: one frame per 3 steps (~10 frames/s) */
+static void anim_step(void);
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -467,6 +469,17 @@ static void anim_timer_tick(lv_timer_t * timer) {
         }
     }
 
+    /* Dimmed ("Animaties ook gedimd"): draw a third as often and take three
+     * steps per tick, so the particles keep their speed. Every frame redraws
+     * the moving (often rotated) pictures in software: on a Toon 2 under
+     * ReToon that was ~38% CPU at the full rate, all night long. */
+    int steps = ui_is_dimmed() ? DIM_STEPS : 1;
+    uint32_t period = (uint32_t)(TICK_MS * steps);
+    if (s_timer && s_timer->period != period) lv_timer_set_period(s_timer, period);
+    for (int k = 0; k < steps && s_current_effect != ANIM_EFFECT_NONE; k++) anim_step();
+}
+
+static void anim_step(void) {
     s_tick_counter++;
 
     if (s_current_effect == ANIM_EFFECT_BALLOONS) {

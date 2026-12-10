@@ -5,6 +5,7 @@
 #endif
 #include "loopstat.h"
 #include "screens.h"   /* ui_is_dimmed */
+#include "lvgl/src/misc/lv_gc.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,15 @@ static void (*g_orig_monitor)(lv_disp_drv_t *, uint32_t, uint32_t);
 static uint32_t g_refr_n, g_refr_ms, g_flush_n;
 static uint64_t g_refr_px, g_flush_px;
 static double   g_flush_cpu_ms;
+
+/* what gets redrawn: the flushed areas, and the animations that run */
+#define LS_AREAS 128
+static struct { lv_area_t a; uint32_t n; } g_areas[LS_AREAS];
+static int g_nareas;
+#define LS_ANIMS 24
+static struct { lv_anim_exec_xcb_t cb; void * var; uint32_t n; } g_anims[LS_ANIMS];
+static int g_nanims;
+static void note_inv_areas(lv_disp_t * d);
 
 static struct { lv_timer_t * t; lv_timer_cb_t cb; } g_wrap[LS_MAX];
 static int g_nwrap;
@@ -75,8 +85,10 @@ static void tramp(lv_timer_t * t) {
     while (k < g_nst && g_st[k].cb != cb) k++;
     if (k == g_nst && g_nst < LS_MAX) { memset(&g_st[k], 0, sizeof g_st[k]); g_st[k].cb = cb; g_nst++; }
     if (k < LS_MAX) g_st[k].period = t->period;
+    lv_disp_t * dp = lv_disp_get_default();
+    if (dp && t == dp->refr_timer) note_inv_areas(dp);
     double a = cpu_ms();
-    cb(t);                                   /* may delete t: not touched after this */
+    cb(t);                                  /* may delete t: not touched after this */
     double d = cpu_ms() - a;
     if (k < LS_MAX) {
         g_st[k].runs++;
@@ -114,6 +126,56 @@ static void flush_wrap(lv_disp_drv_t * drv, const lv_area_t * a, lv_color_t * px
     g_flush_px += (uint64_t)lv_area_get_size(a);
 }
 
+/* the areas LVGL is about to redraw (read just before its refresh timer runs) */
+static void note_inv_areas(lv_disp_t * d) {
+    for (uint16_t k = 0; k < d->inv_p; k++) {
+        const lv_area_t * a = &d->inv_areas[k];
+        int i = 0;
+        while (i < g_nareas && memcmp(&g_areas[i].a, a, sizeof *a)) i++;
+        if (i == g_nareas && g_nareas < LS_AREAS) { g_areas[i].a = *a; g_areas[i].n = 0; g_nareas++; }
+        if (i < LS_AREAS) g_areas[i].n++;
+    }
+}
+
+static void sample_anims(void) {
+    lv_anim_t * an;
+    _LV_LL_READ(&LV_GC_ROOT(_lv_anim_ll), an) {
+        int i = 0;
+        while (i < g_nanims && !(g_anims[i].cb == an->exec_cb && g_anims[i].var == an->var)) i++;
+        if (i == g_nanims && g_nanims < LS_ANIMS) {
+            g_anims[i].cb = an->exec_cb; g_anims[i].var = an->var; g_anims[i].n = 0; g_nanims++;
+        }
+        if (i < LS_ANIMS) g_anims[i].n++;
+    }
+}
+
+/* the deepest visible object that holds area a */
+static lv_obj_t * obj_at(lv_obj_t * o, const lv_area_t * a) {
+    if (!o || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || !_lv_area_is_in(a, &o->coords, 0)) return NULL;
+    for (int i = (int)lv_obj_get_child_cnt(o) - 1; i >= 0; i--) {
+        lv_obj_t * r = obj_at(lv_obj_get_child(o, i), a);
+        if (r) return r;
+    }
+    return o;
+}
+
+static void print_obj(const char * tag, lv_obj_t * o) {
+    if (!o) { fprintf(stderr, "[loopstat]       %s: none\n", tag); return; }
+    lv_obj_t * p = lv_obj_get_parent(o);
+    fprintf(stderr, "[loopstat]       %s: obj %p class %p at %d,%d %dx%d, parent %p class %p, %u children\n",
+            tag, (void *)o, (void *)o->class_p, o->coords.x1, o->coords.y1,
+            lv_area_get_width(&o->coords), lv_area_get_height(&o->coords),
+            (void *)p, p ? (void *)p->class_p : NULL, (unsigned)lv_obj_get_child_cnt(o));
+}
+
+static int obj_in_tree(void * v, lv_obj_t * o) {   /* is v an object in this tree? */
+    if (!o) return 0;
+    if ((void *)o == v) return 1;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++)
+        if (obj_in_tree(v, lv_obj_get_child(o, i))) return 1;
+    return 0;
+}
+
 static void monitor_wrap(lv_disp_drv_t * drv, uint32_t time, uint32_t px) {
     g_refr_n++;
     g_refr_ms += time;
@@ -146,6 +208,7 @@ static void start(lv_disp_drv_t * drv) {
     g_flush_cpu_ms = 0;
     g_nst = 0;
     g_nwrap = 0;
+    g_nareas = g_nanims = 0;
     g_drv = drv;
     if (drv) {
         g_orig_flush = drv->flush_cb;
@@ -211,6 +274,28 @@ static void finish(void) {
                 cb_name(g_st[i].cb, nb, sizeof nb), g_st[i].period, g_st[i].runs / s,
                 g_st[i].ms / s, g_st[i].max_ms);
     }
+    for (int i = 0; i < g_nanims; i++)
+        for (int j = i + 1; j < g_nanims; j++)
+            if (g_anims[j].n > g_anims[i].n) { __typeof__(g_anims[0]) x = g_anims[i]; g_anims[i] = g_anims[j]; g_anims[j] = x; }
+    for (int i = 0; i < g_nanims && i < 10; i++) {
+        fprintf(stderr, "[loopstat]   anim exec %p var %p: in %.0f%% of passes\n", (void *)g_anims[i].cb,
+                g_anims[i].var, g_passes ? g_anims[i].n * 100.0 / g_passes : 0.0);
+        void * v = g_anims[i].var;
+        if (obj_in_tree(v, lv_scr_act()) || obj_in_tree(v, lv_layer_top()) || obj_in_tree(v, lv_layer_sys()))
+            print_obj("var", (lv_obj_t *)v);
+    }
+    for (int i = 0; i < g_nareas; i++)
+        for (int j = i + 1; j < g_nareas; j++)
+            if (g_areas[j].n > g_areas[i].n) { __typeof__(g_areas[0]) x = g_areas[i]; g_areas[i] = g_areas[j]; g_areas[j] = x; }
+    for (int i = 0; i < g_nareas && i < 8; i++) {
+        const lv_area_t * a = &g_areas[i].a;
+        fprintf(stderr, "[loopstat]   flush area %d,%d-%d,%d (%dx%d): %.1f/s\n", a->x1, a->y1, a->x2, a->y2,
+                lv_area_get_width(a), lv_area_get_height(a), g_areas[i].n / s);
+        lv_obj_t * o = obj_at(lv_layer_sys(), a);
+        if (!o || o == lv_layer_sys()) o = obj_at(lv_layer_top(), a);
+        if (!o || o == lv_layer_top()) o = obj_at(lv_scr_act(), a);
+        print_obj("under", o);
+    }
 }
 
 int loopstat_pass_start(lv_disp_drv_t * drv) {
@@ -225,6 +310,7 @@ int loopstat_pass_start(lv_disp_drv_t * drv) {
     }
     g_passes++;
     wrap_timers();
+    sample_anims();
     return 0;
 }
 
