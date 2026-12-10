@@ -41,7 +41,7 @@ Tiles for clock, thermostat, waste pickup, energy, family, vent and water, with 
 next hours of weather underneath. You can choose, resize and reorder tiles, and add
 tiles from the Marketplace.
 
-![Home](docs/screenshots/home.png)
+<img src="docs/screenshots/home.png" alt="Home" width="640">
 
 ### Dim screen
 
@@ -50,10 +50,13 @@ temperature, flame when the boiler heats, vent speed, outdoor temperature, energ
 and the next days of weather. This is the screen you see most of the time.
 It can also be built from blocks you place yourself.
 
-<table><tr>
-<td><img src="docs/screenshots/dim.png" alt="Default dim screen"><br>Default dim screen</td>
-<td><img src="docs/screenshots/dim-custom.png" alt="Custom dim screen"><br>Dim screen built from your own blocks</td>
-</tr></table>
+<img src="docs/screenshots/dim.png" alt="Default dim screen" width="640">
+
+*Default dim screen*
+
+<img src="docs/screenshots/dim-custom.png" alt="Custom dim screen" width="640">
+
+*Dim screen built from your own blocks*
 
 ### Rain radar and weather
 
@@ -61,20 +64,26 @@ Live Buienradar rain radar with play/pause and a time slider, the weather report
 and the next hours. The **14 days** button opens the 14-day forecast:
 temperature lines, rain in mm and chance of rain per day.
 
-<table><tr>
-<td><img src="docs/screenshots/rain-radar.png" alt="Rain radar"><br>Rain radar</td>
-<td><img src="docs/screenshots/forecast-14-days.png" alt="14-day forecast"><br>14-day forecast</td>
-</tr></table>
+<img src="docs/screenshots/rain-radar.png" alt="Rain radar" width="640">
+
+*Rain radar*
+
+<img src="docs/screenshots/forecast-14-days.png" alt="14-day forecast" width="640">
+
+*14-day forecast*
 
 ### Thermostat and schedule
 
 Set the temperature, pick Comfort / Home / Sleep / Away, see flow and return water
 and boiler modulation. The weekly schedule is edited on the Toon (or in a browser).
 
-<table><tr>
-<td><img src="docs/screenshots/thermostat.png" alt="Thermostat"><br>Thermostat</td>
-<td><img src="docs/screenshots/schedule.png" alt="Schedule"><br>Weekly schedule</td>
-</tr></table>
+<img src="docs/screenshots/thermostat.png" alt="Thermostat" width="640">
+
+*Thermostat*
+
+<img src="docs/screenshots/schedule.png" alt="Schedule" width="640">
+
+*Weekly schedule*
 
 ### Devices, settings and boot picker
 
@@ -82,11 +91,17 @@ Lights, covers, switches and scripts (Home Assistant, Homey, Domoticz, Hue,
 Z-Wave). Settings has 40+ pages. At every boot a 10-second picker lets you choose
 FreeToon, FreeToon with the stock look, or the original Eneco UI.
 
-<table><tr>
-<td><img src="docs/screenshots/devices.png" alt="Devices"><br>Devices</td>
-<td><img src="docs/screenshots/settings.png" alt="Settings"><br>Settings</td>
-<td><img src="docs/screenshots/boot-picker.png" alt="Boot picker"><br>Boot picker</td>
-</tr></table>
+<img src="docs/screenshots/devices.png" alt="Devices" width="640">
+
+*Devices*
+
+<img src="docs/screenshots/settings.png" alt="Settings" width="640">
+
+*Settings*
+
+<img src="docs/screenshots/boot-picker.png" alt="Boot picker" width="640">
+
+*Boot picker*
 
 ### Marketplace
 
@@ -98,7 +113,7 @@ Examples: Sonos, Home Assistant, Domoticz, Itho ventilation, solar inverters
 (Enphase, Solis and more), NOS Teletekst, NL-Alert, traffic, parcels (PostNL, DHL),
 Daikin, crypto and shares.
 
-![Marketplace](docs/screenshots/marketplace.png)
+<img src="docs/screenshots/marketplace.png" alt="Marketplace" width="640">
 
 Want to build one? See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**: manifest
 format, the BoxTalk publish protocol, a minimal C daemon, cross-compiling and how to
@@ -106,10 +121,13 @@ publish to the catalog.
 
 ### Toon 1
 
-<table><tr>
-<td><img src="docs/screenshots/toon1-home.png" alt="Toon 1 home"><br>Home</td>
-<td><img src="docs/screenshots/toon1-rain-radar.png" alt="Toon 1 rain radar"><br>Rain radar</td>
-</tr></table>
+<img src="docs/screenshots/toon1-home.png" alt="Toon 1 home" width="500">
+
+*Home*
+
+<img src="docs/screenshots/toon1-rain-radar.png" alt="Toon 1 rain radar" width="500">
+
+*Rain radar*
 
 More screens: statistics (hour to year, gas, water, solar), energy prices, vent
 control, calendar, news, crypto, Telegram and push notifications, Z-Wave, BLE
