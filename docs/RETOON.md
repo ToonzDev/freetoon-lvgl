@@ -83,6 +83,7 @@ Prepared 2026-12-10, after 1.0.33 (the first release with the driver assets; "Na
 - [ ] **Marketplace apps that publish over BoxTalk** (`tile_slots.c`) show nothing on ReToon. Fix, or name them in the documentation.
 - [ ] **ToonStore app FreeToon:** its uninstall (`freetoon.sh`, step 7) should also remove the ReToon pieces, as `install.sh --uninstall` does.
 - [ ] **Burner minutes** have no series on ReToon. Accept (documented) or add one later.
+- [ ] **ReToon's own automatic update** (`toon-autoupdate`, `config/update.conf` "auto=": hourly / nightly ~3:00 / weekly; off by default, no file on .16 2026-12-10). Its 30-second countdown before the restart (with "restart now" / "cancel") and the banner afterwards are shown by ReToon's own screen (toon-ui), which is stopped while FreeToon runs: with auto-update on, a FreeToon user gets a restart without warning (FreeToon comes back by itself if the update leaves `toon-os/bootscripts/` alone: question A2). Options: FreeToon shows those messages itself (they come over MQTT, `retoon/notify/set`; check with the ReToon developer which topic and format the countdown uses, and how to cancel), or the user documentation says to leave ReToon's auto-update off. Note: "Naar ReToon" always installs the newest ReToon (the ReToon app fetches `releases/latest` of ReToon-images and compares checksums: a first install, only the changed files, or nothing when it is already the newest; .24 went 1.87 -> 1.103 that way on 2026-12-09).
 
 ### D. Update path
 

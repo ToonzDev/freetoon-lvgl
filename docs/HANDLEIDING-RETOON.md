@@ -171,6 +171,8 @@ Dat gaat zoals je gewend bent:
 
 FreeToon werkt dan alleen zijn eigen bestanden bij en herstart. ReToon zelf en de originele software blijven ongemoeid.
 
+**ReToon zelf bijwerken.** "Naar ReToon" installeert altijd de nieuwste ReToon (de ReToon-app haalt de laatste versie op). Daarna werkt ReToon zich alleen vanzelf bij als je dat in ReToon aanzet (automatisch bijwerken staat standaard uit). Laat dat voorlopig uit: ReToon laat vóór zo'n update 30 seconden een aftelling zien op zijn eigen scherm, en dat scherm is uit zolang FreeToon draait. De Toon zou dan zonder waarschuwing herstarten (FreeToon komt daarna vanzelf terug). Een nieuwe ReToon-versie installeer je door in de originele software nog eens **Naar ReToon** te kiezen, of via de webpagina van ReToon.
+
 ---
 
 ## 7. Bekende beperkingen
