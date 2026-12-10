@@ -326,7 +326,7 @@ The speaker only works with ReToon's kernel; the original kernel has no sound dr
   - Uses a lock file, `/run/toon/sound.lock`.
   - Reads its volume from `/mnt/data/toon-os/config/sound.conf`.
   - Hangs when run over ssh without arguments, so always wrap it in `timeout`.
-- **Toon 1:** an ALSA card (TLV320AIC3111 class-D output, set up by `S03toon-audio`; `aplay -D hw:0,0`). The test Toon 1 has no speaker fitted.
+- **Toon 1:** an ALSA card (TLV320AIC3111 class-D output, set up by `S03toon-audio`; `aplay -D hw:0,0`), but no speaker on the board (user, 2026-12-10): FreeToon offers no sound on a Toon 1.
 - **Toon 2:** no ALSA card. A small buzzer on the board is driven by the Cortex-M4 co-processor (`toon-m4d`, firmware 2.4 or later).
 - **Result on a Toon 2, at volume 100:** beeps and a chime sounded clear but faint. Speech was not understandable. With any noise in the room you cannot hear it. Not useful in practice.
 

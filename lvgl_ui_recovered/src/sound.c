@@ -81,6 +81,8 @@ int sound_available(void) {
 #ifdef SIM
         const char * s = getenv("SIM_SOUND");
         cached = s && atoi(s) != 0;
+#elif defined(TOON1)
+        cached = 0;     /* a Toon 1 has no speaker on its board (ReToon's toon-sound is there anyway) */
 #else
         cached = platform_is_retoon() && access(sound_cmd(), X_OK) == 0;
 #endif

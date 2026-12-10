@@ -74,7 +74,7 @@ ReToon staat **naast** de originele software. Er wordt niets van de originele so
 
 ### Geluid
 
-Alleen op ReToon heeft de Toon geluid; de originele software heeft dat niet. Op de Toon 2 is het een kleine zoemer: duidelijk, maar zacht. Een Toon 1 geeft alleen geluid als er een luidspreker in zit.
+Alleen een Toon 2 op ReToon heeft geluid: een kleine zoemer, die op ReToon 1.103 goed te horen is. De originele software heeft geen geluid, en een Toon 1 heeft geen luidspreker op zijn print.
 
 Je stelt het in bij **Instellingen → Geluid** (die tegel zie je alleen op ReToon):
 - **Geluid**: de hoofdschakelaar. Staat standaard **uit**.

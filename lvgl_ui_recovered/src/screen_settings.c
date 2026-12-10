@@ -7806,6 +7806,7 @@ static void snd_switch_row(lv_obj_t * p, int y, const char * title, int * field)
 
 static void open_sound_modal(lv_event_t * e) {
     (void)e;
+    g_modal_wide = 1;            /* an empty strip on the right to swipe the list (user, 2026-12-10) */
     lv_obj_t * p = modal_open(tr("Geluid", "Sound"), 900);
     lv_obj_add_event_cb(p, on_snd_modal_delete, LV_EVENT_DELETE, NULL);
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
@@ -7871,11 +7872,9 @@ static void open_sound_modal(lv_event_t * e) {
     lv_obj_set_style_text_font(q, SF(14), 0);
     lv_obj_set_width(q, SX(740));
     lv_label_set_long_mode(q, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(q, tr("Alleen op ReToon (toon-sound). Toon 2 heeft een zachte zoemer, Toon 1 alleen geluid als er een "
-                            "luidspreker in zit. Een bericht of melding klinkt een keer; hetzelfde soort geluid hooguit "
+    lv_label_set_text(q, tr("Een bericht of melding klinkt een keer; hetzelfde soort geluid hooguit "
                             "eens per 10 seconden. Zelfde tijd bij van en tot = geen stille uren.",
-                            "ReToon only (toon-sound). The Toon 2 has a faint buzzer, a Toon 1 only sounds with a speaker "
-                            "fitted. A message or notification sounds once; the same kind at most once per 10 seconds. "
+                            "A message or notification sounds once; the same kind at most once per 10 seconds. "
                             "The same from and to time = no quiet hours."));
     lv_obj_align(q, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
 }
