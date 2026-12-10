@@ -3567,7 +3567,10 @@ static int handle_agenda_post(int fd, const char * req, const char * body) {
 
 /* ---------------------------------------------------------------- /postnl
  * PostNL & DHL settings page — lets the user paste credentials from a
- * browser/password manager into /mnt/data/integrations/postnl/postnl.conf. */
+ * browser/password manager into /mnt/data/integrations/postnl/postnl.conf.
+ * Up to two PostNL and two DHL accounts (app 1.2.0): account 2 is stored as
+ * username2= / password2= / dhl_username2= / dhl_password2=. Saving keeps
+ * every line the page does not know, so a newer app's keys survive. */
 #define POSTNL_CONF_DIR  "/mnt/data/integrations/postnl"
 #define POSTNL_CONF_FILE POSTNL_CONF_DIR "/postnl.conf"
 #define POSTNL_TRIG_FILE POSTNL_CONF_DIR "/reload.trig"
@@ -3578,6 +3581,11 @@ typedef struct {
     char pass[128];
     char dhl_user[128];
     char dhl_pass[128];
+    char user2[128];
+    char pass2[128];
+    char dhl_user2[128];
+    char dhl_pass2[128];
+    char other[1024];            /* lines of the file this page does not edit */
     int  interval;
     int  months;
     int  custom_name;
@@ -3599,6 +3607,10 @@ static void postnl_web_load(postnl_web_cfg_t * c) {
         else if (!strncmp(line, "password=", 9)) snprintf(c->pass, sizeof c->pass, "%s", line + 9);
         else if (!strncmp(line, "dhl_username=", 13)) snprintf(c->dhl_user, sizeof c->dhl_user, "%s", line + 13);
         else if (!strncmp(line, "dhl_password=", 13)) snprintf(c->dhl_pass, sizeof c->dhl_pass, "%s", line + 13);
+        else if (!strncmp(line, "username2=", 10)) snprintf(c->user2, sizeof c->user2, "%s", line + 10);
+        else if (!strncmp(line, "password2=", 10)) snprintf(c->pass2, sizeof c->pass2, "%s", line + 10);
+        else if (!strncmp(line, "dhl_username2=", 14)) snprintf(c->dhl_user2, sizeof c->dhl_user2, "%s", line + 14);
+        else if (!strncmp(line, "dhl_password2=", 14)) snprintf(c->dhl_pass2, sizeof c->dhl_pass2, "%s", line + 14);
         else if (!strncmp(line, "interval=", 9)) {
             int v = atoi(line + 9);
             c->interval = (v < 20) ? 20 : (v > 1440 ? 1440 : v);
@@ -3609,6 +3621,9 @@ static void postnl_web_load(postnl_web_cfg_t * c) {
             c->custom_name = atoi(line + 12) ? 1 : 0;
         } else if (!strncmp(line, "notify=", 7)) {
             c->notify = atoi(line + 7) ? 1 : 0;
+        } else if (line[0]) {
+            size_t ol = strlen(c->other);
+            if (ol + len + 2 < sizeof c->other) snprintf(c->other + ol, sizeof c->other - ol, "%s\n", line);
         }
     }
     fclose(f);
@@ -3622,9 +3637,11 @@ static int handle_postnl_get(int fd, const char * msg) {
     postnl_web_cfg_t c;
     postnl_web_load(&c);
 
-    char eu[256], edu[256], status[160] = "Nog geen gegevens opgehaald.";
+    char eu[256], edu[256], eu2[256], edu2[256], status[256] = "Nog geen gegevens opgehaald.";
     html_attr_esc(eu, sizeof eu, c.user);
     html_attr_esc(edu, sizeof edu, c.dhl_user);
+    html_attr_esc(eu2, sizeof eu2, c.user2);
+    html_attr_esc(edu2, sizeof edu2, c.dhl_user2);
 
     FILE * sf = fopen(POSTNL_STAT_FILE, "r");
     if (sf) {
@@ -3632,16 +3649,19 @@ static int handle_postnl_get(int fd, const char * msg) {
         size_t n = fread(sbuf, 1, sizeof sbuf - 1, sf);
         sbuf[n] = 0;
         fclose(sf);
-        char lu[64] = "";
+        char lu[64] = "", failed[100] = "", efailed[200];
         int err = 0;
         extract_str(sbuf, "lastupdate", lu, sizeof lu);
+        extract_str(sbuf, "failed", failed, sizeof failed);   /* app 1.2.0: accounts that failed */
+        html_attr_esc(efailed, sizeof efailed, failed);
         const char * ep = strstr(sbuf, "\"error\":");
         if (ep) err = atoi(ep + 8);
         if (err) snprintf(status, sizeof status, "Fout bij ophalen (controleer inloggegevens).");
+        else if (lu[0] && failed[0]) snprintf(status, sizeof status, "Laatste update: %s. Inloggen mislukt bij: %s.", lu, efailed);
         else if (lu[0]) snprintf(status, sizeof status, "Laatste update: %s", lu);
     }
 
-    char body[8192];
+    char body[12288];
     int pos = snprintf(body, sizeof body,
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
@@ -3657,8 +3677,10 @@ static int handle_postnl_get(int fd, const char * msg) {
         ".btn-sec{background:#334155;color:#e2e8f0}.st{background:#0f172a;border-radius:8px;padding:10px 14px;margin-top:18px}"
         ".msg{color:#4ade80;font-weight:500}</style></head><body><div class=\"card\">"
         "<h1>PostNL &amp; DHL Pakketten</h1>"
-        "<p>Vul hieronder uw Mijn PostNL en/of Mijn DHL accountgegevens in. "
-        "Laat een wachtwoord op <code>********</code> staan om het huidige wachtwoord te behouden.</p>"
+        "<p>Vul hieronder uw Mijn PostNL en/of Mijn DHL accountgegevens in, van elk maximaal twee accounts; "
+        "de pakketten van alle accounts staan samen in de lijst. "
+        "Laat een wachtwoord op <code>********</code> staan om het huidige wachtwoord te behouden. "
+        "Maak het e-mailadres leeg om een account weg te halen.</p>"
         "%s%s%s"
         "<form method=\"post\" action=\"/postnl\">"
         "<h2>PostNL</h2>"
@@ -3666,11 +3688,21 @@ static int handle_postnl_get(int fd, const char * msg) {
         "<input type=\"text\" name=\"username\" value=\"%s\" autocomplete=\"email\">"
         "<label>PostNL Wachtwoord</label>"
         "<input type=\"password\" name=\"password\" value=\"%s\" autocomplete=\"current-password\">"
+        "<h2>PostNL, tweede account (optioneel)</h2>"
+        "<label>PostNL E-mailadres</label>"
+        "<input type=\"text\" name=\"username2\" value=\"%s\" autocomplete=\"off\">"
+        "<label>PostNL Wachtwoord</label>"
+        "<input type=\"password\" name=\"password2\" value=\"%s\" autocomplete=\"new-password\">"
         "<h2>DHL (optioneel)</h2>"
         "<label>DHL E-mailadres</label>"
         "<input type=\"text\" name=\"dhl_username\" value=\"%s\" autocomplete=\"email\">"
         "<label>DHL Wachtwoord</label>"
         "<input type=\"password\" name=\"dhl_password\" value=\"%s\" autocomplete=\"current-password\">"
+        "<h2>DHL, tweede account (optioneel)</h2>"
+        "<label>DHL E-mailadres</label>"
+        "<input type=\"text\" name=\"dhl_username2\" value=\"%s\" autocomplete=\"off\">"
+        "<label>DHL Wachtwoord</label>"
+        "<input type=\"password\" name=\"dhl_password2\" value=\"%s\" autocomplete=\"new-password\">"
         "<h2>Opties</h2>"
         "<div class=\"grid\">"
         "<div><label>Interval (min, 20-1440)</label>"
@@ -3688,7 +3720,9 @@ static int handle_postnl_get(int fd, const char * msg) {
         "</div></body></html>",
         msg ? "<p class=\"msg\">" : "", msg ? msg : "", msg ? "</p>" : "",
         eu, c.pass[0] ? "********" : "",
+        eu2, c.pass2[0] ? "********" : "",
         edu, c.dhl_pass[0] ? "********" : "",
+        edu2, c.dhl_pass2[0] ? "********" : "",
         c.interval, c.months,
         c.custom_name ? " checked" : "",
         c.notify ? " checked" : "",
@@ -3725,6 +3759,27 @@ static int handle_postnl_post(int fd, const char * req, const char * body) {
         postnl_strip_nl(tmp);
         if (strcmp(tmp, "********") != 0) snprintf(c.dhl_pass, sizeof c.dhl_pass, "%s", tmp);
     }
+    if (form_get(body, "username2", tmp, sizeof tmp)) {
+        postnl_strip_nl(tmp);
+        snprintf(c.user2, sizeof c.user2, "%s", tmp);
+    }
+    if (form_get(body, "password2", tmp, sizeof tmp)) {
+        postnl_strip_nl(tmp);
+        if (strcmp(tmp, "********") != 0) snprintf(c.pass2, sizeof c.pass2, "%s", tmp);
+    }
+    if (form_get(body, "dhl_username2", tmp, sizeof tmp)) {
+        postnl_strip_nl(tmp);
+        snprintf(c.dhl_user2, sizeof c.dhl_user2, "%s", tmp);
+    }
+    if (form_get(body, "dhl_password2", tmp, sizeof tmp)) {
+        postnl_strip_nl(tmp);
+        if (strcmp(tmp, "********") != 0) snprintf(c.dhl_pass2, sizeof c.dhl_pass2, "%s", tmp);
+    }
+    /* an account whose e-mail address was cleared is gone, password too */
+    if (!c.user[0]) c.pass[0] = 0;
+    if (!c.user2[0]) c.pass2[0] = 0;
+    if (!c.dhl_user[0]) c.dhl_pass[0] = 0;
+    if (!c.dhl_user2[0]) c.dhl_pass2[0] = 0;
     if (form_get(body, "interval", iv, sizeof iv) && iv[0]) {
         int n = atoi(iv);
         c.interval = (n < 20) ? 20 : (n > 1440 ? 1440 : n);
@@ -3742,9 +3797,11 @@ static int handle_postnl_post(int fd, const char * req, const char * body) {
     }
     if (!f) return handle_postnl_get(fd, "Kon instellingen niet opslaan (schrijffout).");
     fprintf(f, "username=%s\npassword=%s\ndhl_username=%s\ndhl_password=%s\n"
-               "interval=%d\nhistory_months=%d\ncustom_name=%d\nnotify=%d\n",
+               "username2=%s\npassword2=%s\ndhl_username2=%s\ndhl_password2=%s\n"
+               "interval=%d\nhistory_months=%d\ncustom_name=%d\nnotify=%d\n%s",
             c.user, c.pass, c.dhl_user, c.dhl_pass,
-            c.interval, c.months, c.custom_name, c.notify);
+            c.user2, c.pass2, c.dhl_user2, c.dhl_pass2,
+            c.interval, c.months, c.custom_name, c.notify, c.other);
     fclose(f);
 
     FILE * t = fopen(POSTNL_TRIG_FILE, "w");
