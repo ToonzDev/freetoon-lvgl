@@ -90,6 +90,19 @@ LV_FONT_DECLARE(lv_font_montserrat_116_bold)
 LV_FONT_DECLARE(lv_font_montserrat_116_thin)
 /* only the degree sign and the C: the small unit next to the dim temperature */
 LV_FONT_DECLARE(lv_font_montserrat_56_unit)
+/* 12/16/18 px Montserrat with equally wide digits (tabular figures): times in a
+ * column line up. Only space, '-', 0-9 and ':'; other characters fall back to
+ * the normal font of that size. Made with scripts/font_tabular_digits.py. */
+LV_FONT_DECLARE(lv_font_montserrat_12_tnum)
+LV_FONT_DECLARE(lv_font_montserrat_16_tnum)
+LV_FONT_DECLARE(lv_font_montserrat_18_tnum)
+/* The tabular twin of a Montserrat font (12, 16, 18 px), else the font itself. */
+static inline const lv_font_t * disp_font_tnum(const lv_font_t * f) {
+    if (f == &lv_font_montserrat_12) return &lv_font_montserrat_12_tnum;
+    if (f == &lv_font_montserrat_16) return &lv_font_montserrat_16_tnum;
+    if (f == &lv_font_montserrat_18) return &lv_font_montserrat_18_tnum;
+    return f;
+}
 LV_FONT_DECLARE(lv_font_montserrat_72_unit)
 static inline const lv_font_t * disp_font(int design_px) {
     int px = (design_px * DISP_HOR) / DESIGN_HOR;
