@@ -351,15 +351,15 @@ static void refresh_cb(lv_timer_t * t) {
         /* 3 decimals — every litre poured ticks the displayed total. */
         float lpm = water_now_lpm();
         if (lpm > 0.05f)
-            ui_label_set_text_fmt(lbl_water, "%.3f m3  /  %.1f L/min",
+            ui_label_set_text_fmt(lbl_water, "%.3f m³  /  %.1f L/min",
                                   water_meter_m3(), lpm);
         else
-            ui_label_set_text_fmt(lbl_water, "%.3f m3",
+            ui_label_set_text_fmt(lbl_water, "%.3f m³",
                                   water_meter_m3());
     } else if (water_available()) {                     /* a flow without a meter reading */
         ui_label_set_text_fmt(lbl_water, "Water %.1f L/min", water_now_lpm());
     } else {
-        ui_label_set_text(lbl_water, tr("Water -- m3", "Water -- m3"));
+        ui_label_set_text(lbl_water, tr("Water -- m³", "Water -- m³"));
     }
     if (toon_state.setpoint > 0)
         ui_label_set_text_fmt(lbl_setpoint, tr("Streefwaarde: %.1f°C", "Setpoint: %.1f°C"), toon_state.setpoint);
@@ -605,7 +605,7 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_set_style_text_font(lbl_water, SF(22), 0);
     lv_obj_align(lbl_water, LV_ALIGN_BOTTOM_LEFT, 30,
                  SY(-190) - (DISP_VER < 600 ? 8 : 0));
-    lv_label_set_text(lbl_water, tr("Water -- m3", "Water -- m3"));
+    lv_label_set_text(lbl_water, tr("Water -- m³", "Water -- m³"));
 
     /* Setpoint row with +/- buttons: the Toon 2 proportions, scaled. Toon 1
        used a fixed 560x130 here (70% of its 800 px width), whose frame ran

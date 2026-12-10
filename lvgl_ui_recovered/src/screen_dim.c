@@ -727,9 +727,9 @@ static void refresh_cb(lv_timer_t * t) {
         float gr = (g_today >= 0) ? (g / 5.0f) : (g / DIM_G_FULL_M3H);
         if (gr > 1.0f) gr = 1.0f;
         char gtxt[24];
-        if (g_today >= 0) snprintf(gtxt, sizeof gtxt, "%.2f\nm3", g);
-        else              snprintf(gtxt, sizeof gtxt, "%.2f\nm3/h", g);
-        if (!g_conn) { gr = 0; snprintf(gtxt, sizeof gtxt, "--\nm3"); }
+        if (g_today >= 0) snprintf(gtxt, sizeof gtxt, "%.2f\nm³", g);
+        else              snprintf(gtxt, sizeof gtxt, "%.2f\nm³/h", g);
+        if (!g_conn) { gr = 0; snprintf(gtxt, sizeof gtxt, "--\nm³"); }
 
         /* 3. Stroom dagtotaal (kWh) */
         float ed = energy_elec_today_kwh();
@@ -995,7 +995,12 @@ lv_obj_t * screen_dim_create(void) {
     ui_obj_set_style_text_font(lbl_setpoint, SF(22), 0);
     lv_obj_set_style_text_align(lbl_setpoint, LV_TEXT_ALIGN_CENTER, 0);
     ui_label_set_text(lbl_setpoint, "");
-    ui_obj_align(lbl_setpoint, LV_ALIGN_CENTER, 0, SY(90));
+    /* Under the temperature, never into its box: at SY(90) the two boxes overlapped
+     * 4-5 px (the big font's line is taller than SY(50)); with wide digits ("30.5")
+     * the setpoint then read as touching the number. */
+    int sp_y = LV_MAX(SY(90), SY(40) + lv_font_get_line_height(dim_big_font()) / 2
+                                     + lv_font_get_line_height(SF(22)) / 2);
+    ui_obj_align(lbl_setpoint, LV_ALIGN_CENTER, 0, sp_y);
 
     lbl_program  = NULL;
     lbl_metrics  = NULL;
@@ -1012,7 +1017,7 @@ lv_obj_t * screen_dim_create(void) {
     lv_obj_set_flex_align(wrow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(wrow, 8, 0);
     ui_obj_clear_flag(wrow, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    ui_obj_align(wrow, LV_ALIGN_CENTER, 0, SY(90) + SY(34));
+    ui_obj_align(wrow, LV_ALIGN_CENTER, 0, sp_y + SY(34));
 
     dim_img_flame = lv_img_create(wrow);
     ui_img_set_src(dim_img_flame, &icon_radiator);

@@ -217,7 +217,7 @@ static const char * editor_apply(void) {
 typedef struct { int id, meter_type; const char * name; double divisor, multi, def; int max; } punit_t;
 static const punit_t U_ELEC[]  = { { 0, 0, "imp/kWh", 0, 0, 1000, 10000 }, { 4, 0, "Wh/imp", 1000, 0, 1000, 10000 },
                                    { 5, 1, "omw/kWh", 0, 0, 300, 1000 } };
-static const punit_t U_GAS[]   = { { 10, 0, "omw/m3", 0, 0, 100, 10000 }, { 11, 0, "L/puls", 0, 10, 100, 10000 } };
+static const punit_t U_GAS[]   = { { 10, 0, "omw/m³", 0, 0, 100, 10000 }, { 11, 0, "L/puls", 0, 10, 100, 10000 } };
 static const punit_t U_SOLAR[] = { { 0, -1, "imp/kWh", 0, 0, 10000, 10000 }, { 4, -1, "Wh/imp", 1000, 0, 10000, 10000 } };
 typedef struct { const char * res, * sensor, * nl, * en; const punit_t * u; int nu; } pres_t;
 static const pres_t PRES[] = {

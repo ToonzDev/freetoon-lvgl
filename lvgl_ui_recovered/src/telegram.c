@@ -781,7 +781,7 @@ static void build_energy(char * out, size_t n) {
         o += (size_t)snprintf(out + o, n - o, "%s", tr("  Stroom verbruik vandaag: <b>n.v.t.</b>\n", "  Power used today: <b>n/a</b>\n"));
     float g = energy_gas_today_m3();
     if (g >= 0)
-        o += (size_t)snprintf(out + o, n - o, tr("  Gas verbruik vandaag: <b>%.2f</b> m3\n", "  Gas used today: <b>%.2f</b> m3\n"), g);
+        o += (size_t)snprintf(out + o, n - o, tr("  Gas verbruik vandaag: <b>%.2f</b> m³\n", "  Gas used today: <b>%.2f</b> m³\n"), g);
     else
         o += (size_t)snprintf(out + o, n - o, "%s", tr("  Gas verbruik vandaag: <b>n.v.t.</b>\n", "  Gas used today: <b>n/a</b>\n"));
     (void)o;

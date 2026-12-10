@@ -387,10 +387,15 @@ static void build_row(int i) {
     lv_obj_set_style_pad_all(c, 8, 0);
     lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
 
-    int ctl_w = it->ctl == CTL_COVER ? 3 * 52 + 8 : (it->ctl == CTL_RUN ? 84 : 64);
+    /* room for the controls on the right: cover = 3 buttons of 58 with 4 px between
+     * (see below; it said 3 * 52 after the buttons grew, so long names ran under "Open") */
+    int ctl_w = it->ctl == CTL_COVER ? 3 * 58 + 2 * 4 : (it->ctl == CTL_RUN ? 84 : 64);
 
     lv_obj_t * nm = lv_label_create(c);
     lv_obj_set_width(nm, lv_pct(100));
+    /* One line, cut with "...": DOT only cuts when the height is fixed. With the default
+     * content height a long name wrapped to a second line, over the state line under it. */
+    lv_obj_set_height(nm, lv_font_get_line_height(SF(18)));
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_style_pad_right(nm, ctl_w + 4, 0);
     lv_obj_set_style_text_color(nm, lv_color_hex(COL_TEXT_HI), 0);
