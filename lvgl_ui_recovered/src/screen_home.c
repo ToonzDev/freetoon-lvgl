@@ -2073,7 +2073,7 @@ static void render_local_into(const char * id, lv_obj_t * title,
                 if ((settings.water_tile_mode == 1 || m < 0) && today >= 0)   /* no meter reading: today */
                     ui_label_set_text_fmt(sub, tr("vandaag %.0f L", "today %.0f L"), (double)today * 1000.0);
                 else if (m >= 0)
-                    ui_label_set_text_fmt(sub, "%.2f m3", m);
+                    ui_label_set_text_fmt(sub, "%.2f m³", m);
                 else
                     ui_label_set_text(sub, "");
             }
@@ -2446,8 +2446,8 @@ static void water_main_text(char * b, size_t n) {
         else       snprintf(b, n, tr("%.0f L vandaag", "%.0f L today"), (double)t * 1000.0);
     } else {
         double m = water_meter_m3();
-        if (m < 0) snprintf(b, n, "-- m3");
-        else       snprintf(b, n, "%.3f m3", m);
+        if (m < 0) snprintf(b, n, "-- m³");
+        else       snprintf(b, n, "%.3f m³", m);
     }
 }
 
@@ -3323,7 +3323,7 @@ static void refresh_cb(lv_timer_t * t) {
             float g = energy_gas_today_m3();
             if (g >= 0) {
                 char gb[40];
-                snprintf(gb, sizeof gb, tr("Gas vandaag %.2f m3", "Gas today %.2f m3"), g);
+                snprintf(gb, sizeof gb, tr("Gas vandaag %.2f m³", "Gas today %.2f m³"), g);
                 if (settings.language != LANG_EN) { char * d = strchr(gb, '.'); if (d) *d = ','; }
                 ui_label_set_text(lbl_energy_gas, gb);
                 ui_obj_clear_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN);
@@ -5827,7 +5827,7 @@ lv_obj_t * screen_home_create(void) {
     lbl_inbox_main = lv_label_create(water_t.tile);
     ui_obj_set_style_text_color(lbl_inbox_main, lv_color_hex(COL_TEXT_HI), 0);
     ui_obj_set_style_text_font(lbl_inbox_main, SF(28), 0);
-    ui_label_set_text(lbl_inbox_main, "-- m3");
+    ui_label_set_text(lbl_inbox_main, "-- m³");
     /* +6 matches the Energy tile so the two big numbers line up vertically. */
     ui_obj_align(lbl_inbox_main, LV_ALIGN_CENTER, 0, 6);
     lbl_inbox_sub = lv_label_create(water_t.tile);

@@ -115,8 +115,8 @@ static const metric_t metrics[6] = {
     /* Solar: the stock solar-meter loggers (analog S0 sensor on the meter
      * adapter); fallback = P1 return delivery (*_produ), see solar_produ(). */
     {"Solar",       "W",     "kWh",  "elec_solar_flow",            "elec_solar_quantity",   NULL,                    0xeeaa22, 0},
-    {"Gas",         "m3/h",  "m3",   "gas_flow",                   "gas_quantity",          NULL,                    0xffaa44, 0},
-    {"Water",       "l/min", "m3",   "water_flow",                 "water_quantity",        NULL,                    0x44aaff, 0},
+    {"Gas",         "m³/h",  "m³",   "gas_flow",                   "gas_quantity",          NULL,                    0xffaa44, 0},
+    {"Water",       "l/min", "m³",   "water_flow",                 "water_quantity",        NULL,                    0x44aaff, 0},
     {"CV bar",      "bar",   "bar",  "thermstat_boilerChPressure", "thermstat_boilerChPressure", NULL,          0x5fb3ff, 0},
     /* Z-Wave smart plugs: logger chosen at run time (plugs.c) */
     {"Plugs",       "W",     "kWh",  NULL,                         NULL,                    NULL,                    0x3fbf7f, 0},
@@ -349,7 +349,7 @@ static void on_meter_open(lv_event_t * e) {
     int row = 0;
     meter_row(card, row++, tr("Stroom normaal", "Electricity normal"), e_nt, 1000.0, "kWh");
     meter_row(card, row++, tr("Stroom laag", "Electricity low"),       e_lt, 1000.0, "kWh");
-    meter_row(card, row++, tr("Gas", "Gas"),                           gas,  1000.0, "m3");
+    meter_row(card, row++, tr("Gas", "Gas"),                           gas,  1000.0, "m³");
     if (has_prod) {
         meter_row(card, row++, tr("Teruglevering normaal", "Export normal"), p_nt, 1000.0, "kWh");
         meter_row(card, row++, tr("Teruglevering laag", "Export low"),       p_lt, 1000.0, "kWh");
@@ -477,7 +477,7 @@ static void show_tooltip(int b, int bar_screen_x, int bar_screen_y) {
     } else if (selected_period == PERIOD_NOW && !is_plug()) {   /* plugs: hourly kWh */
         if (strcmp(m->unit_flow, "W") == 0) {
             snprintf(buf, sizeof buf, "%s • %.0f W", g_bar_label[b], val);
-        } else if (strcmp(m->unit_flow, "m3/h") == 0) {
+        } else if (strcmp(m->unit_flow, "m³/h") == 0) {
             snprintf(buf, sizeof buf, "%s • %.2f m³/h", g_bar_label[b], val);
         } else if (strcmp(m->unit_flow, "l/min") == 0 || strcmp(m->unit_flow, "l/h") == 0) {
             snprintf(buf, sizeof buf, "%s • %.0f l/min", g_bar_label[b], val);
@@ -1738,7 +1738,7 @@ static void render_chart(void) {
             lv_label_set_text_fmt(lbl_value, "€ %.2f/u", eur_h);
         } else if (strcmp(m->unit_flow, "W") == 0) {
             lv_label_set_text_fmt(lbl_value, "%.0f %s", cur, m->unit_flow);
-        } else if (strcmp(m->unit_flow, "m3/h") == 0) {
+        } else if (strcmp(m->unit_flow, "m³/h") == 0) {
             lv_label_set_text_fmt(lbl_value, "%.2f %s", cur, m->unit_flow);
         } else {
             lv_label_set_text_fmt(lbl_value, "%.1f %s", cur, m->unit_flow);
@@ -1781,9 +1781,9 @@ static void update_rate_labels(void) {
     }
     if (lbl_rate_gas) {
         if (!dg)
-            snprintf(b, sizeof b, "Gas: € %.2f/m3", (double)settings.rate_gas_m3);
+            snprintf(b, sizeof b, "Gas: € %.2f/m³", (double)settings.rate_gas_m3);
         else if (ep_market_at(EP_GAS, (long)time(NULL), &mk))
-            snprintf(b, sizeof b, tr("Gas nu: € %.2f/m3", "Gas now: € %.2f/m3"), ep_allin(EP_GAS, mk));
+            snprintf(b, sizeof b, tr("Gas nu: € %.2f/m³", "Gas now: € %.2f/m³"), ep_allin(EP_GAS, mk));
         else
             snprintf(b, sizeof b, "%s", tr("Gas: dynamisch", "Gas: dynamic"));
         lv_label_set_text(lbl_rate_gas, b);
@@ -2179,11 +2179,11 @@ static void rate_modal_texts(void) {
         lv_label_set_text(g_rate_title, gas ? tr("Gas: opslag + belasting", "Gas: surcharge + tax")
                                             : tr("Stroom: opslag + belasting", "Power: surcharge + tax"));
         lv_label_set_text(g_rate_hint, gas
-            ? tr("€ per m3 incl. btw, bovenop de marktprijs x 1,21", "€ per m3 incl. VAT, on top of market price x 1.21")
+            ? tr("€ per m³ incl. btw, bovenop de marktprijs x 1,21", "€ per m³ incl. VAT, on top of market price x 1.21")
             : tr("€ per kWh incl. btw, bovenop de marktprijs x 1,21", "€ per kWh incl. VAT, on top of market price x 1.21"));
         snprintf(cur, sizeof cur, "%.4f", (double)(gas ? settings.dyn_gas_surcharge : settings.dyn_elec_surcharge));
     } else {
-        lv_label_set_text(g_rate_title, gas ? tr("Gastarief (€ / m3)", "Gas rate (€ / m3)")
+        lv_label_set_text(g_rate_title, gas ? tr("Gastarief (€ / m³)", "Gas rate (€ / m³)")
                                             : tr("Stroomtarief (€ / kWh)", "Electricity rate (€ / kWh)"));
         lv_label_set_text(g_rate_hint, tr("Vast tarief, incl. btw", "Fixed rate, incl. VAT"));
         snprintf(cur, sizeof cur, "%.2f", (double)(gas ? settings.rate_gas_m3 : settings.rate_elec_kwh));
@@ -2590,7 +2590,9 @@ lv_obj_t * screen_stats_create(void) {
     lv_obj_set_pos(lbl_rates_title, SX(30), SY(410));
 
     btn_rate_elec = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_rate_elec, SX(215), SY(34));
+    /* 250 wide (was 215): "Stroom nu: € 0,25/kWh" (dynamic contract) left less than
+     * 12 px padding on Toon 1. The chart's axis starts at x 334, so there is room. */
+    lv_obj_set_size(btn_rate_elec, SX(250), SY(34));
     lv_obj_set_pos(btn_rate_elec, SX(30), SY(434));
     lv_obj_set_style_bg_color(btn_rate_elec, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_border_color(btn_rate_elec, lv_color_hex(THEME_BORDER), 0);
@@ -2604,7 +2606,7 @@ lv_obj_t * screen_stats_create(void) {
     lv_obj_center(lbl_rate_elec);
 
     btn_rate_gas = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_rate_gas, SX(215), SY(34));
+    lv_obj_set_size(btn_rate_gas, SX(250), SY(34));
     lv_obj_set_pos(btn_rate_gas, SX(30), SY(474));
     lv_obj_set_style_bg_color(btn_rate_gas, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_border_color(btn_rate_gas, lv_color_hex(THEME_BORDER), 0);

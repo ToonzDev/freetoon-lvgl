@@ -453,12 +453,12 @@ static void refresh_slot(slot_t * s) {
     case TT_GAS: {
         float g = energy_gas_today_m3();
         if (g >= 0) {
-            snprintf(b, sizeof b, "%.2f m3", g);
+            snprintf(b, sizeof b, "%.2f m³", g);
             comma(b);
         } else {
             float gh = energy_gas_hour_m3();
             if (gh >= 0) {
-                snprintf(b, sizeof b, "%.2f m3/h", gh);
+                snprintf(b, sizeof b, "%.2f m³/h", gh);
                 comma(b);
             } else {
                 strcpy(b, "--");
@@ -579,7 +579,7 @@ static void refresh_slot(slot_t * s) {
                 if ((settings.water_tile_mode == 1 || m < 0) && today >= 0)   /* no meter reading: today */
                     snprintf(b, sizeof b, tr("vandaag %.0f L", "today %.0f L"), (double)today * 1000.0);
                 else
-                    snprintf(b, sizeof b, "%.2f m3", m >= 0 ? m : 0.0);
+                    snprintf(b, sizeof b, "%.2f m³", m >= 0 ? m : 0.0);
                 comma(b);
                 lv_label_set_text(s->sub, b);
             } else {

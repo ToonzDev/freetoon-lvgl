@@ -5577,7 +5577,7 @@ static void open_integrations_modal(lv_event_t * e) {
     y += 84;
 
     /* the physical meter's reading: sets the correction */
-    r = panel_row(p, y, tr("Meterstand water (m3)", "Water meter reading (m3)"), NULL);
+    r = panel_row(p, y, tr("Meterstand water (m³)", "Water meter reading (m³)"), NULL);
     {
         lv_obj_t * ta = lv_textarea_create(r);
         lv_obj_set_size(ta, SX(300), SY(44));
@@ -5934,7 +5934,7 @@ static void open_ha_entities_modal(lv_event_t * e) {
     y = ha_field_row(p, y, tr("Stroom nu (W):", "Power now (W):"),
                      settings.ha_power_entity, "sensor.power_consumption", tw,
                      &ta_ha_power_entity, "sensor");
-    y = ha_field_row(p, y, tr("Gasmeter (m3):", "Gas meter (m3):"),
+    y = ha_field_row(p, y, tr("Gasmeter (m³):", "Gas meter (m³):"),
                      settings.ha_gas_entity, "sensor.gas_consumption", tw,
                      &ta_ha_gas_entity, "sensor");
     y = ha_field_row(p, y, tr("Zonnepanelen (W):", "Solar production (W):"),

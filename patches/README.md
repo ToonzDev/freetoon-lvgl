@@ -42,6 +42,22 @@ To apply them by hand:
   from 0.33-0.37 to 0.22-0.24 screens/s, the home screen to 0.00 (2026-12-05);
   renders are pixel-identical.
 
+- **`lvgl-0005-font-euro-and-superscript3-in-montserrat-16.patch`**
+  The same € and ³ glyphs as 0002, for `lv_font_montserrat_16`. That font was
+  turned on later (Toon 1 font step, 4bd30fa) and missed 0002, so on Toon 1 a
+  € in a 16 px label (for example "gemiddeld € 0,19/kWh" on the prices
+  screen) showed as an empty box. Only the two glyphs are added: every other
+  glyph (bitmap, metrics, kerning class) is the stock one, byte for byte, so
+  nothing else on screen moves. Made in two steps:
+  1. `lv_font_conv` 1.5.3 with the exact options of 0002 (only `--size 16` and
+     the font name differ), run from `lvgl/scripts/built_in_font`. That converts
+     the whole font again, and its rasteriser draws many glyphs a pixel
+     differently from the stock file (1 to 31 pixels changed on 21 Toon 1 screens).
+  2. `scripts/font_add_glyphs.py <stock.c> <converted.c> <out.c>` takes the stock
+     file and copies in only the glyphs that are new in the converted one; it
+     checks that all stock glyphs are unchanged before it writes.
+  Turning on another built-in Montserrat size needs the same treatment.
+
 0002 and 0003 were first committed inside the submodule itself (2026-11),
 which made the superproject point at a commit that exists only on one PC: a
 fresh clone could not build. Never commit inside the submodule; add a patch

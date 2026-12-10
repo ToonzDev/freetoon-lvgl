@@ -154,7 +154,7 @@ typedef struct {
 } repair_logger_t;
 
 static const repair_logger_t g_loggers[] = {
-    { "gas_quantity",     "Gas",                "Gas",                 1000.0, "m3",  { 30000.0, 500.0 } },
+    { "gas_quantity",     "Gas",                "Gas",                 1000.0, "m³",  { 30000.0, 500.0 } },
     { "elec_quantity_nt", "Stroom normaal",     "Electricity normal",  1000.0, "kWh", { 50000.0, 1000.0 } },
     { "elec_quantity_lt", "Stroom dal",         "Electricity low",     1000.0, "kWh", { 50000.0, 1000.0 } },
 };

@@ -1071,10 +1071,10 @@ static void refresh_cb(lv_timer_t * t) {
         if (g_conn) {
             /* fewer decimals as the number grows, so it fits the block */
             snprintf(gas_val, sizeof gas_val, g < 10.0f ? "%.2f" : (g < 100.0f ? "%.1f" : "%.0f"), g);
-            snprintf(gas_unit, sizeof gas_unit, (g_today >= 0) ? "m3" : "m3/h");
+            snprintf(gas_unit, sizeof gas_unit, (g_today >= 0) ? "m³" : "m³/h");
         } else {
             snprintf(gas_val, sizeof gas_val, "--");
-            snprintf(gas_unit, sizeof gas_unit, "m3");
+            snprintf(gas_unit, sizeof gas_unit, "m³");
         }
 
         if (s_conn) {
@@ -1490,6 +1490,16 @@ lv_obj_t * screen_dim_grid_create(void) {
     }
     ui_obj_set_style_text_font(lbl_setpoint,
                                low ? SF(18) : (g_dim_blocks[DB_THERMO].w >= 6 ? SF(24) : SF(20)), 0);
+    /* Never into the temperature's box: with these offsets the boxes overlapped
+     * 4-5 px, and wide digits ("30.5") then read as touching the setpoint. Move
+     * the setpoint (and the icons under it) down by exactly the overlap. */
+    {
+        lv_obj_update_layout(bx_t);
+        lv_coord_t t_bottom = lv_obj_get_y(lbl_temp) + lv_obj_get_height(lbl_temp);
+        lv_coord_t sp_top = lv_obj_get_content_height(bx_t) / 2 + sp_y
+                          - lv_font_get_line_height(lv_obj_get_style_text_font(lbl_setpoint, LV_PART_MAIN)) / 2;
+        if (sp_top < t_bottom) { st_y += t_bottom - sp_top; sp_y += t_bottom - sp_top; }
+    }
     lv_obj_set_width(lbl_setpoint, (tbw > 0) ? tbw : LV_PCT(100));
     lv_obj_set_style_text_align(lbl_setpoint, LV_TEXT_ALIGN_CENTER, 0);
     ui_label_set_text(lbl_setpoint, "");
