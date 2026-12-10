@@ -379,7 +379,8 @@ static int ws_recv_msg(int fd, char * buf, size_t bufsz) {
         if (take && read_n(fd, buf + total, take) < 0) return -1;
         size_t drop = (size_t)len - take;
         while (drop) { char junk[512]; size_t d = drop > sizeof junk ? sizeof junk : drop;
-                       if (read_n(fd, junk, d) < 0) return -1; drop -= d; }
+                       if (read_n(fd, junk, d) < 0) return -1;
+                       drop -= d; }
         if (opcode == 0x8) return -1;              /* close */
         if (opcode == 0x9) { ws_send(fd, 0xA, (unsigned char *)buf + total, take); continue; }
         if (opcode == 0xA) continue;               /* pong */

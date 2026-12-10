@@ -14,6 +14,13 @@
 
 _Static_assert(TILE_EXT_SLOTS == TILE_SLOT_COUNT, "settings.tile_slot_ext must cover every slot");
 
+/* Copy a string into a fixed buffer. A function of its own so GCC does not guess that two
+ * arrays of one struct (indexed by a variable) might overlap (-Wrestrict). */
+static void __attribute__((noinline)) copy_str(char * dst, size_t n, const char * src)
+{
+    snprintf(dst, n, "%s", src);
+}
+
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
 static tile_ext_t g_cache[TILE_EXT_SLOTS];
 static int        g_fetched[TILE_EXT_SLOTS];   /* fetched since bound (else "dirty") */
@@ -368,7 +375,7 @@ void tile_ext_set_level(int slot, int level) {
         g->level = level;
         g->on = level > 0;
         int i = level / 10;
-        if (i >= 0 && i < g->nlevels) snprintf(g->value, sizeof g->value, "%s", g->levels[i]);
+        if (i >= 0 && i < g->nlevels) copy_str(g->value, sizeof g->value, g->levels[i]);
         g->changed = time(NULL);
     }
     pthread_mutex_unlock(&g_mtx);

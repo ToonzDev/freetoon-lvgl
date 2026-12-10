@@ -24,6 +24,13 @@
 #include <time.h>
 #include <unistd.h>
 
+/* Copy a string into a fixed buffer. A function of its own so GCC does not guess that two
+ * arrays of one struct (indexed by a variable) might overlap (-Wrestrict). */
+static void __attribute__((noinline)) copy_str(char * dst, size_t n, const char * src)
+{
+    snprintf(dst, n, "%s", src);
+}
+
 static inline float chart_floorf(float x) {
     int i = (int)x;
     return (x < (float)i) ? (float)(i - 1) : (float)i;
@@ -335,9 +342,9 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
     } else {
         g_ctx->series_count = g_ctx->meta.series_count;
         for (int i = 0; i < g_ctx->series_count; i++) {
-            snprintf(g_ctx->series[i].name, sizeof(g_ctx->series[i].name), "%s", g_ctx->meta.series[i].name);
+            copy_str(g_ctx->series[i].name, sizeof(g_ctx->series[i].name), g_ctx->meta.series[i].name);
             g_ctx->series[i].color_hex = parse_hex_color(g_ctx->meta.series[i].color, 0x3388ff);
-            snprintf(g_ctx->series[i].data_file, sizeof(g_ctx->series[i].data_file), "%s", g_ctx->meta.series[i].data_file);
+            copy_str(g_ctx->series[i].data_file, sizeof(g_ctx->series[i].data_file), g_ctx->meta.series[i].data_file);
         }
     }
 

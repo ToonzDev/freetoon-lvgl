@@ -533,10 +533,14 @@ void dim_layout_load(void) {
                 && id >= 0 && id < DB_COUNT) {
             /* Clamp to the grid so a hand-edited/garbled file can't place a block
              * off-screen. */
-            if (w < 1) w = 1; if (w > LAYOUT_COLS) w = LAYOUT_COLS;
-            if (h < 1) h = 1; if (h > LAYOUT_ROWS) h = LAYOUT_ROWS;
-            if (c < 0) c = 0; if (c + w > LAYOUT_COLS) c = LAYOUT_COLS - w;
-            if (r < 0) r = 0; if (r + h > LAYOUT_ROWS) r = LAYOUT_ROWS - h;
+            if (w < 1) w = 1;
+            if (w > LAYOUT_COLS) w = LAYOUT_COLS;
+            if (h < 1) h = 1;
+            if (h > LAYOUT_ROWS) h = LAYOUT_ROWS;
+            if (c < 0) c = 0;
+            if (c + w > LAYOUT_COLS) c = LAYOUT_COLS - w;
+            if (r < 0) r = 0;
+            if (r + h > LAYOUT_ROWS) r = LAYOUT_ROWS - h;
             g_dim_blocks[id] = (dim_block_t){ c, r, w, h, v ? 1 : 0 };
         }
     }
