@@ -110,6 +110,8 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .thermo{text-align:center}
 .thermo .room{font-size:56px;font-weight:300;color:var(--warm);line-height:1.05;margin:4px 0 2px}
 .thermo .meta{font-size:13px;color:var(--dim);display:flex;justify-content:center;gap:12px;flex-wrap:wrap;min-height:18px}
+.hvacwarn{margin:8px 0 4px;padding:8px 10px;border-radius:10px;background:#c62828;color:#fff;font-size:14px;display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap}
+.hvacwarn button{background:#fff;color:#c62828;border:0;border-radius:999px;padding:5px 14px;font:inherit;font-weight:600;cursor:pointer}
 .thermo .meta svg{width:15px;height:15px;vertical-align:-3px}
 .presets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:14px 0 12px}
 .presets button{background:var(--btn);border-radius:8px;padding:9px 2px;font-size:14px;color:var(--dim);border:2px solid transparent}
@@ -191,6 +193,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     <div class="sub" data-t="room">Binnen</div>
     <div class="room" id="room">--</div>
     <div class="meta" id="tmeta"></div>
+    <div class="hvacwarn hidden" id="hvacwarn"><span data-t="hvacoff">Verwarming staat uit in ReToon</span><button id="hvac-on" data-t="hvacon">Verwarming aanzetten</button></div>
     <div class="presets" id="presets">
       <button data-p="0" data-t="p0">Comfort</button>
       <button data-p="1" data-t="p1">Thuis</button>
@@ -306,6 +309,9 @@ var T = {
   noToon:["De Toon meldt geen verbinding met de thermostaat.","The Toon reports no connection to the thermostat."],
   lost:["Verbinding met de Toon verbroken — opnieuw verbinden…","Lost the connection to the Toon — reconnecting…"],
   fail:["Opdracht niet gelukt","Command failed"],
+  hvacoff:["Verwarming staat uit in ReToon","Heating is off in ReToon"],
+  hvacon:["Verwarming aanzetten","Switch heating on"],
+  hvacask:["Verwarming aanzetten? ReToon regelt de verwarming, en die staat nu uit: de ketel krijgt geen warmtevraag, alleen de vorstbeveiliging werkt.","Switch the heating on? ReToon controls the heating, and it is off now: the boiler gets no heat request, only the frost protection works."],
   burner:["brander aan","burner on"], dhw:["warm water","hot water"], hum:["vocht","humidity"],
   prog1:["volgt programma","following schedule"], prog0:["handmatig","manual"],
   prog2:["tijdelijk","temporary"], prog8:["vast","held"],
@@ -651,6 +657,8 @@ Array.prototype.forEach.call(document.querySelectorAll("#presets button"), funct
 });
 $("m-prog").onclick = function () { post("/api/program", {resume: 1}); };
 $("m-man").onclick = function () { post("/api/program", {state: -1}); };
+/* ReToon's thermostat switch (only shown when the Toon reports it off) */
+$("hvac-on").onclick = function () { if (confirm(t("hvacask"))) post("/api/hvac", {on: 1}); };
 Array.prototype.forEach.call(document.querySelectorAll("[data-v]"), function (b) {
   b.onclick = function () { post("/api/vent", {cmd: b.getAttribute("data-v")}); };
 });
@@ -686,6 +694,7 @@ function renderThermo() {
   if (S.dhw_on) m.push('<span style="color:var(--accent)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><use href="#i-tap"/></svg> ' + esc(t("dhw")) + "</span>");
   if (S.humidity > 0) m.push(esc(t("hum")) + " " + num(S.humidity, 0) + "%");
   $("tmeta").innerHTML = m.join(" · ");
+  $("hvacwarn").classList.toggle("hidden", !S.rt_heating_off);
 }
 
 function kv(rows) {

@@ -27,10 +27,17 @@
 #define RT_KEEPALIVE     60
 #define RT_TMIN          6.0f      /* ReToon's TH_MIN / TH_MAX (docs/thermostat.md) */
 #define RT_TMAX          30.0f
+/* The thermostat on / off (ReToon-images docs/mqtt.md, retoon/boiler/set;
+ * toon-boilerd thermostat.c command() accepts exactly these two lines) */
+#define RT_CMD_HVAC_ON   "hvac heat"
+#define RT_CMD_HVAC_OFF  "hvac off"
 
 static const char * const PRESETS[4] = { "comfort", "home", "sleep", "away" };
 
 static volatile int g_conn;       /* broker connected and a boiler state seen */
+static volatile int g_hvac = -1;  /* retoon_hvac(): 1 heat, 0 off, -1 not known */
+static char g_hvac_raw[16];       /* as received; under boxtalk_lock */
+static char g_season_raw[16];
 
 /* ---------------------------------------------------------- MQTT 3.1.1 */
 static int send_all(int fd, const unsigned char * b, size_t n) {
@@ -220,6 +227,18 @@ static void on_boiler(const char * js) {
         toon_state.boiler_type = !strcmp(s, "opentherm") ? 0 : !strcmp(s, "onoff") ? 1 : -1;
     if (mj_str(js, "link", s, sizeof s)) toon_state.ot_comm_error = strcmp(s, "ok") != 0;
 
+    /* the thermostat switch: off after a fresh ReToon install (ReToon
+     * README), and then the boiler never gets a heat request. toon-boilerd
+     * writes only "heat" or "off"; anything else is kept as text and not
+     * warned about. */
+    if (!mj_str(js, "hvac", g_hvac_raw, sizeof g_hvac_raw)) g_hvac_raw[0] = 0;
+    if (!mj_str(js, "season", g_season_raw, sizeof g_season_raw)) g_season_raw[0] = 0;
+    int hv = !strcmp(g_hvac_raw, "heat") ? 1 : !strcmp(g_hvac_raw, "off") ? 0 : -1;
+    if (hv != g_hvac)
+        fprintf(stderr, "[retoon] thermostat switch: hvac \"%s\"%s\n", g_hvac_raw,
+                hv == 0 ? " - the heating is OFF in ReToon" : "");
+    g_hvac = hv;
+
     /* preset and program: FreeToon's happ_thermstat model */
     if (mj_str(js, "preset", s, sizeof s)) toon_state.active_state = preset_index(s);
     double hold = 0, prog = 0, en = 0;
@@ -273,6 +292,12 @@ static void on_climate(const char * js) {
     canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_SENSORS);
 }
 
+void retoon_bridge_feed(const char * topic, const char * payload) {
+    if (!topic || !payload) return;
+    if (!strcmp(topic, RT_TOPIC_BOILER))       on_boiler(payload);
+    else if (!strcmp(topic, RT_TOPIC_CLIMATE)) on_climate(payload);
+}
+
 /* Read one packet; 0 = ok, -1 = connection lost. */
 static int read_packet(int fd) {
     unsigned char h;
@@ -296,9 +321,7 @@ static int read_packet(int fd) {
         if (off <= len) {
             char topic[64];
             snprintf(topic, sizeof topic, "%.*s", (int)(tl < 63 ? tl : 63), (const char *)b + 2);
-            const char * payload = (const char *)b + off;
-            if (!strcmp(topic, RT_TOPIC_BOILER) && len > off)  on_boiler(payload);
-            else if (!strcmp(topic, RT_TOPIC_CLIMATE) && len > off) on_climate(payload);
+            if (len > off) retoon_bridge_feed(topic, (const char *)b + off);
         }
     }
     free(b);
@@ -375,6 +398,29 @@ int retoon_bridge_start(void) {
 }
 
 int retoon_bridge_connected(void) { return g_conn; }
+
+int retoon_hvac(void) { return g_hvac; }
+int retoon_heating_off(void) { return g_conn && g_hvac == 0; }
+
+static void copy_locked(char * buf, int n, const char * src) {
+    if (!buf || n <= 0) return;
+    boxtalk_lock();
+    snprintf(buf, (size_t)n, "%s", src);
+    boxtalk_unlock();
+}
+void retoon_hvac_raw(char * buf, int n)   { copy_locked(buf, n, g_hvac_raw); }
+void retoon_season_raw(char * buf, int n) { copy_locked(buf, n, g_season_raw); }
+
+int retoon_set_hvac(int on) {
+    if (rt_cmd(on ? RT_CMD_HVAC_ON : RT_CMD_HVAC_OFF)) return -1;
+    /* shown at once; toon-boilerd's next retoon/boiler confirms it */
+    boxtalk_lock();
+    g_hvac = on ? 1 : 0;
+    snprintf(g_hvac_raw, sizeof g_hvac_raw, "%s", on ? "heat" : "off");
+    boxtalk_unlock();
+    canonical_state_notify(CSTATE_EVT_THERMOSTAT);
+    return 0;
+}
 
 /* ------------------------------------------------------------- actions */
 static void optimistic(int program_state, int preset, float setpoint) {

@@ -57,6 +57,7 @@
 #include "theme.h"
 #include "buienradar_rain.h"
 #include "screen_zwave.h"
+#include "retoon_hvac_ui.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
@@ -114,6 +115,9 @@ static lv_obj_t * waste_icon_3 = NULL;
  * Hidden when pressure is OK or unknown. */
 static lv_obj_t * pressure_banner = NULL;
 static lv_obj_t * pressure_banner_lbl = NULL;
+/* "Verwarming staat uit in ReToon" (retoon_hvac_ui.h), over the top of the
+ * Heater tile like the pressure banner; ReToon only. */
+static lv_obj_t * rt_hvac_banner = NULL;
 static lv_obj_t * lbl_t_program;     /* small "Home (temp)" hint under buttons */
 /* Mode toggle on the heater tile — two side-by-side buttons. Manual taps
  * to permanent hold; Program taps to resume schedule. Active mode gets a
@@ -3103,6 +3107,7 @@ static void refresh_cb(lv_timer_t * t) {
             ui_obj_add_flag(pressure_banner, LV_OBJ_FLAG_HIDDEN);
         }
     }
+    rt_hvac_banner_sync(rt_hvac_banner);
     if (lbl_t_humidity && toon_state.humidity > 0)
         ui_label_set_text_fmt(lbl_t_humidity, tr("RV %.0f%%", "RH %.0f%%"),
                               toon_state.humidity);
@@ -5014,6 +5019,12 @@ lv_obj_t * screen_home_create(void) {
     lv_obj_center(pressure_banner_lbl);
     ui_obj_add_flag(pressure_banner_lbl, LV_OBJ_FLAG_EVENT_BUBBLE);
 
+    /* ReToon's thermostat off: over the pressure banner (created after it) */
+    if (rt_hvac_ui_active()) {
+        rt_hvac_banner = rt_hvac_banner_create(th, th_w - 2 * (th_is_compact ? 6 : 10), th_is_compact ? 14 : 16);
+        ui_obj_align(rt_hvac_banner, LV_ALIGN_TOP_MID, 0, 0);
+    }
+
     /* 4 preset buttons (Comfort, Thuis, Slapen, Weg / C, T, S, W per CR3) */
     int p_btn_h = th_is_compact ? 26 : 30;
     int p_row_h = p_btn_h + 2;
@@ -6423,6 +6434,7 @@ void screen_home_destroy(void) {
         waste_icon_3 = NULL;
         pressure_banner = NULL;
         pressure_banner_lbl = NULL;
+        rt_hvac_banner = NULL;
         lbl_t_program = NULL;
         tile_btn_mode_manual  = NULL;
         tile_btn_mode_program = NULL;

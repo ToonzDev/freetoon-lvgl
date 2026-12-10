@@ -11,6 +11,7 @@
 #include "boxtalk.h"
 #include "thermostat.h"
 #include "pin_modal.h"
+#include "retoon_hvac_ui.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -30,6 +31,7 @@
 static lv_obj_t * g_tile, * g_arc, * g_sp, * g_room, * g_state, * g_flame, * g_prog;
 static lv_obj_t * g_minus, * g_plus;
 static lv_obj_t * g_pre[4];    /* Comfort / Thuis / Slapen / Weg under the dial (tall tiles) */
+static lv_obj_t * g_hvac;      /* "Verwarming staat uit in ReToon" (retoon_hvac_ui.h) */
 static int    g_drag;          /* the knob is being dragged: show its value */
 static int    g_cls;           /* size class of the built tile (0 XS .. 3 L) */
 static time_t g_hold_until;    /* after a change: keep our value until the happ follows */
@@ -109,6 +111,7 @@ static void on_preset(lv_event_t * e) {
 static void on_tile_delete(lv_event_t * e) {
     if (lv_event_get_target(e) != g_tile) return;
     g_tile = g_arc = g_sp = g_room = g_state = g_flame = g_prog = g_minus = g_plus = NULL;
+    g_hvac = NULL;
     for (int i = 0; i < 4; i++) g_pre[i] = NULL;
     g_drag = 0;
     g_col = g_pcol = 0xffffffff;
@@ -296,11 +299,20 @@ void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open) {
         }
     }
 
+    /* ReToon's thermostat off: at the bottom, its lower edge on that of the
+     * programme buttons (it is taller, so it covers them) */
+    if (rt_hvac_ui_active()) {
+        g_hvac = rt_hvac_banner_create(tile, cw, 14);
+        int dy = with_pre ? pre_y + row_h - lv_obj_get_content_height(tile) : 0;
+        lv_obj_align(g_hvac, LV_ALIGN_BOTTOM_MID, 0, dy > 0 ? 0 : dy);
+    }
+
     td_tile_update();
 }
 
 void td_tile_update(void) {
     if (!g_tile || !g_arc) return;
+    rt_hvac_banner_sync(g_hvac);
     time_t now = time(NULL);
     int sp = (int)(toon_state.setpoint * 10.0f + 0.5f);
     int held = g_hold_until > now;

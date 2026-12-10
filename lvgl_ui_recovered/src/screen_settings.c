@@ -57,6 +57,8 @@
 #include "clock_studio.h"
 #include "telegram.h"
 #include "pwa_server.h"
+#include "retoon_bridge.h"   /* retoon_hvac */
+#include "retoon_hvac_ui.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -103,6 +105,9 @@ static lv_obj_t * lbl_preheat_val = NULL;
 static lv_obj_t * sw_boiler;
 static lv_obj_t * lbl_boiler_mode;
 static lv_obj_t * lbl_boiler_ot;
+/* ReToon: its thermostat switch (hvac heat / off), first row of Verwarming */
+static lv_obj_t * sw_hvac = NULL;
+static lv_obj_t * lbl_hvac_val = NULL;
 static int        pending_boiler_type = -1;
 static int        s_ot_check_countdown = -1;
 static int        s_ot_err_display_countdown = 0;
@@ -1010,7 +1015,38 @@ static void open_chinst_dialog(lv_event_t * e) {
 
 /* ============================ live ticks ============================ */
 
+/* The switch shows what ReToon reports; a tap only asks (confirm dialog). */
+static void hvac_row_sync(void) {
+    if (!sw_hvac || !lv_obj_is_valid(sw_hvac)) return;
+    int hv = retoon_hvac();
+    int known = retoon_bridge_connected() && hv >= 0;
+    char raw[16];
+    retoon_hvac_raw(raw, sizeof raw);
+    const char * txt = !retoon_bridge_connected() ? tr("Onbekend", "Unknown")
+                     : hv == 1 ? tr("Aan", "On") : hv == 0 ? tr("Uit", "Off")
+                     : raw[0] ? raw : tr("Onbekend", "Unknown");
+    if (lbl_hvac_val) {
+        ui_label_set_text(lbl_hvac_val, txt);
+        ui_obj_set_style_text_color(lbl_hvac_val, lv_color_hex(hv == 0 && known ? 0xff6655 : THEME_TEXT_DIM), 0);
+    }
+    if ((hv != 0) != lv_obj_has_state(sw_hvac, LV_STATE_CHECKED)) {
+        if (hv != 0) lv_obj_add_state(sw_hvac, LV_STATE_CHECKED);
+        else         lv_obj_clear_state(sw_hvac, LV_STATE_CHECKED);
+    }
+    if (retoon_bridge_connected() != !lv_obj_has_state(sw_hvac, LV_STATE_DISABLED)) {
+        if (retoon_bridge_connected()) lv_obj_clear_state(sw_hvac, LV_STATE_DISABLED);
+        else                           lv_obj_add_state(sw_hvac, LV_STATE_DISABLED);
+    }
+}
+
+static void on_hvac_switch(lv_event_t * e) {
+    int want = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    hvac_row_sync();                          /* back to the real state until confirmed */
+    rt_hvac_confirm_open(want, hvac_row_sync);
+}
+
 static void heating_tick(void) {
+    hvac_row_sync();
     chinst_row_sync();
     offset_sync();
     preheat_row_sync();
@@ -1892,8 +1928,16 @@ static void open_waste_modal(lv_event_t * e) {
 
 static void open_heating_modal(lv_event_t * e) {
     (void)e;
-    lv_obj_t * p = modal_open(tr("Verwarming", "Heating"), 600);
+    int rt_hvac_row = rt_hvac_ui_active();     /* ReToon: its thermostat switch first */
+    lv_obj_t * p = modal_open(tr("Verwarming", "Heating"), rt_hvac_row ? 675 : 600);
     int y = 70;
+    sw_hvac = lbl_hvac_val = NULL;
+    if (rt_hvac_row) {
+        lv_obj_t * rh = panel_row(p, y, tr("Verwarming (ReToon)", "Heating (ReToon)"), &lbl_hvac_val);
+        sw_hvac = row_switch(rh, retoon_hvac() != 0, on_hvac_switch);
+        hvac_row_sync();
+        y += 75;
+    }
 
     /* indoor temp calibration */
     lv_obj_t * r = panel_row(p, y, tr("Correctie binnentemperatuur", "Indoor temp offset"), &lbl_offset_val);

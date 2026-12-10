@@ -35,6 +35,7 @@
 #include "tile_slots.h"
 #include "templogger.h"
 #include "wastecollection.h"
+#include "retoon_hvac_ui.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -110,6 +111,7 @@ static lv_obj_t * pages[N_PAGES];
 static lv_obj_t * dots[N_PAGES];
 static slot_t     slots[N_SLOTS];
 static lv_obj_t * lbl_setpoint, * lbl_setpoint_lo, * lbl_prog, * sw_prog;
+static lv_obj_t * rt_hvac;   /* "Verwarming staat uit in ReToon" over the panel header */
 /* Thin button outline: SX(1) rounds to 0 on the 800 px Toon 1, which left the
  * scene and +/- buttons without any outline there. */
 #define BORDER_THIN (SX(1) > 0 ? SX(1) : 1)
@@ -946,6 +948,7 @@ static void refresh_cb(lv_timer_t * t) {
         ui_obj_set_style_border_color(scene_btn[i], lv_color_hex(active ? C_ACCENT : 0xE0E0E0), 0);
         ui_obj_set_style_border_width(scene_btn[i], active ? SX(3) : BORDER_THIN, 0);
     }
+    rt_hvac_banner_sync(rt_hvac);
 }
 
 /* ---- build --------------------------------------------------------------- */
@@ -1030,6 +1033,10 @@ lv_obj_t * screen_home_stock_create(void) {
     lv_obj_set_style_img_recolor(rad, lv_color_hex(C_SECOND), 0);
     lv_obj_set_style_img_recolor_opa(rad, LV_OPA_COVER, 0);
     lv_obj_center(rad);
+    if (rt_hvac_ui_active()) {     /* ReToon's thermostat off: over the header */
+        rt_hvac = rt_hvac_banner_create(panel, SX(SP_W) - SX(8), 15);
+        lv_obj_align(rt_hvac, LV_ALIGN_TOP_MID, 0, SY(4));
+    }
 
     lbl_setpoint = mklabel(panel, "--,-°", OSL(50), C_TITLE);
     lv_obj_set_pos(lbl_setpoint, SX(20), SY(78));

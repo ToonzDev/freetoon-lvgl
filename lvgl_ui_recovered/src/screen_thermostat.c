@@ -16,6 +16,7 @@
 #include "pin_modal.h"
 #include "ui_lazy.h"
 #include "thermo_quick.h"
+#include "retoon_hvac_ui.h"
 #include <stdio.h>
 #include <time.h>
 
@@ -26,6 +27,9 @@ static lv_obj_t * lbl_voc;
 static lv_obj_t * lbl_water;
 static lv_obj_t * lbl_setpoint;
 static lv_obj_t * lbl_conn;
+static lv_obj_t * rt_hvac;      /* "Verwarming staat uit in ReToon" (retoon_hvac_ui.h) */
+#define RT_HVAC_W  SX(340)
+#define RT_HVAC_Y  SY(92)
 static lv_obj_t * lbl_burner;
 static lv_obj_t * lbl_ch_hdr;
 static lv_obj_t * lbl_flow;
@@ -291,6 +295,7 @@ static void refresh_cb(lv_timer_t * t) {
 
     if (toon_state.indoor_temp > 0)
         ui_label_set_text_fmt(lbl_temp, "%.1f°C", toon_state.indoor_temp);
+    rt_hvac_banner_sync(rt_hvac);
 
     /* Highlight logic: the mode button (Scheduled[0] or Off[1]) gets a white
      * border based on whether we're on the schedule (program_state 1, 2, 3, 8);
@@ -728,6 +733,13 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_set_style_text_font(advl, SF(18), 0);
     lv_label_set_text(advl, tr("Geavanceerd", "Advanced"));
     lv_obj_center(advl);
+
+    /* ReToon's thermostat off: above the room temperature, under the clock */
+    rt_hvac = NULL;
+    if (rt_hvac_ui_active()) {
+        rt_hvac = rt_hvac_banner_create(scr_root, RT_HVAC_W, 18);
+        lv_obj_align(rt_hvac, LV_ALIGN_TOP_MID, 0, RT_HVAC_Y);
+    }
 
     if (!refresh_timer) refresh_timer = lv_timer_create(refresh_cb, 500, NULL);
     return scr_root;

@@ -75,6 +75,8 @@
 #include "boiler_remote.h"
 #include "msgstore.h"       /* /api/inbox/delete (client mode, #121 step 9) */
 #include "plugs.h"          /* /api/plugs (client mode, #121 step 9) */
+#include "retoon_bridge.h"  /* rt_hvac in /api/state, /api/hvac */
+#include "retoon_hvac_ui.h"
 
 #define PWA_PORT  10081
 #define PWA_ROOT  "/mnt/data/pwa"
@@ -212,6 +214,22 @@ static int render_state_json(char * body, size_t sz) {
      * client Toon, which must keep its own language and theme. */
     if (p < end) p += snprintf(p, end-p, "\"ui_language\":%d,\"ui_light\":%d,",
         settings.language, settings.home_light_mode);
+
+    /* ---- ReToon's thermostat switch (retoon_bridge.h): "hvac" as ReToon
+     * sends it ("heat" / "off", "" = not on ReToon or not known yet), its
+     * "season", and 1 when the heating is off there (the warning on the
+     * Toon's screens; the remote page shows it too). A client Toon (and the
+     * original software) sends "" and 0: its master decides. Not in
+     * state_fields.def, so client_link does not copy it onto a client. */
+    {
+        char hv[16] = "", ss[16] = "";
+        if (rt_hvac_ui_active()) { retoon_hvac_raw(hv, sizeof hv); retoon_season_raw(ss, sizeof ss); }
+        char e1[40], e2[40];
+        json_strcpy(e1, hv, sizeof e1);
+        json_strcpy(e2, ss, sizeof e2);
+        if (p < end) p += snprintf(p, end-p, "\"rt_hvac\":\"%s\",\"rt_season\":\"%s\",\"rt_heating_off\":%d,",
+            e1, e2, rt_hvac_ui_warn());
+    }
 
     /* ---- today's electricity and gas as this Toon shows them, whatever the
      * source (meter adapter, P1, HA): a client shows them on its bars. The
@@ -1053,6 +1071,20 @@ static int handle_heating(int fd, const char * body) {
         return send_status(fd, 400, "Bad Request", "{\"err\":\"need offset, preheat or ch_type\"}");
     if (rc)
         return send_status(fd, 502, "Bad Gateway", "{\"err\":\"the thermostat did not take it\"}");
+    return send_status(fd, 200, "OK", "{\"ok\":1}");
+}
+
+/* ReToon's thermostat switch: {"on":1} = "hvac heat", {"on":0} = "hvac off"
+ * (retoon_bridge.h). Only on ReToon and not in client mode (the master
+ * decides; its own page switches it). */
+static int handle_hvac(int fd, const char * body) {
+    if (!rt_hvac_ui_active())
+        return send_status(fd, 409, "Conflict", "{\"err\":\"not the thermostat of a Toon on ReToon\"}");
+    float v;
+    if (!extract_float(body, "on", &v))
+        return send_status(fd, 400, "Bad Request", "{\"err\":\"need {\\\"on\\\":0|1}\"}");
+    if (retoon_set_hvac(v != 0.0f) != 0)
+        return send_status(fd, 503, "Service Unavailable", "{\"err\":\"command queue full\"}");
     return send_status(fd, 200, "OK", "{\"ok\":1}");
 }
 
@@ -4325,6 +4357,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/api/animation")) return handle_animation_post(fd, body);
         if (!strcmp(path, "/api/program"))  return handle_program(fd, body);
         if (!strcmp(path, "/api/heating"))  return handle_heating(fd, body);
+        if (!strcmp(path, "/api/hvac"))     return handle_hvac(fd, body);        /* ReToon */
         if (!strcmp(path, "/api/schedule")) return handle_schedule_post(fd, body);
         if (!strcmp(path, "/api/presets"))  return handle_presets_post(fd, body);      /* client mode */
         if (!strcmp(path, "/api/inbox/delete")) return handle_inbox_delete(fd, body); /* client mode */

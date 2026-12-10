@@ -38,6 +38,29 @@ void retoon_presets_reload(void);   /* after FreeToon wrote thermostat.json */
 /* 1 while the bridge is connected to ReToon's broker and has a boiler state. */
 int  retoon_bridge_connected(void);
 
+/* ReToon's thermostat switch: "hvac" in retoon/boiler. toon-boilerd knows
+ * only "heat" (the thermostat is on) and "off" (no heat asked for, only its
+ * frost protection), and starts "off" on a fresh install (ReToon README).
+ * Source: ReToon-images docs/mqtt.md and source/retoon/toon-boiler
+ * (thermostat.c command(): "hvac heat" / "hvac off"; write_state()).
+ *   retoon_hvac()          1 = heat, 0 = off, -1 = not known (no state yet,
+ *                          no "hvac" key, or a value ReToon may add later)
+ *   retoon_hvac_raw()      the value as received ("" = none), into buf
+ *   retoon_season_raw()    "season" as received ("heat" / "cool", "" = none)
+ *   retoon_heating_off()   1 = warn: the bridge has a state and hvac is "off"
+ *   retoon_set_hvac(on)    send "hvac heat" / "hvac off" (0 = queued).
+ * Only for the thermostat on this Toon (not in client mode: the master
+ * decides); the callers check that. */
+int  retoon_hvac(void);
+void retoon_hvac_raw(char * buf, int n);
+void retoon_season_raw(char * buf, int n);
+int  retoon_heating_off(void);
+int  retoon_set_hvac(int on);
+
+/* Feed one retained message as if it came from the broker (sim and tests:
+ * SIM_RT_BOILER / SIM_RT_CLIMATE in sim.c). */
+void retoon_bridge_feed(const char * topic, const char * payload);
+
 
 /* WiFi on ReToon (retoon_wifi.c): ReToon's toon-wifi, answers in
  * netcon_response_buf as hcb_netcon's XML. 0 = started (one at a time). */

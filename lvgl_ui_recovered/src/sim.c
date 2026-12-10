@@ -20,6 +20,7 @@
 #include "tile_flows.h"
 #include "buienradar_rain.h"
 #include "platform.h"
+#include "retoon_bridge.h"
 #include "msgstore.h"
 #include "settings.h"
 #include "update_check.h"
@@ -1487,6 +1488,15 @@ int main(int argc, char ** argv) {
     if (getenv("SIM_LANG"))  settings.language = !strcmp(getenv("SIM_LANG"), "en") ? 1 : 0;
     if (getenv("SIM_LIGHT")) settings.home_light_mode = atoi(getenv("SIM_LIGHT")) ? 1 : 0;
     mock_state();
+    /* ReToon's thermostat (SIM_RETOON=1): SIM_RT_BOILER / SIM_RT_CLIMATE = a
+     * retained retoon/boiler / retoon/climate JSON, fed through the bridge's
+     * own parser, e.g. SIM_RT_BOILER='{"hvac":"off","season":"heat",...}';
+     * or RETOON_MQTT=host:port: the real bridge against that broker. */
+    if (platform_is_retoon() && !settings.client_mode) {
+        if (getenv("SIM_RT_BOILER"))  retoon_bridge_feed("retoon/boiler",  getenv("SIM_RT_BOILER"));
+        if (getenv("SIM_RT_CLIMATE")) retoon_bridge_feed("retoon/climate", getenv("SIM_RT_CLIMATE"));
+        if (getenv("RETOON_MQTT")) retoon_bridge_start();
+    }
     msgstore_start();   /* SIM_RETOON=1: the Inbox from $TOONUI_DATA_DIR/freetoon_msgs.json */
     { extern void sched_init(void); sched_init(); }
     if (getenv("SIM_BOILER_REMOTE") && strcmp(argc > 1 ? argv[1] : "", "webserve")) {
