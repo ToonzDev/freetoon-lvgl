@@ -1100,6 +1100,39 @@ typedef struct { const char * name; create_fn fn; unsigned flags; void (*prep)(v
 static lv_obj_t * soak_chart(void) { return screen_chart_24h_create(NULL); }
 static lv_obj_t * soak_ha_picker(void) { screen_ha_picker_open("light", NULL); return NULL; }
 
+/* Page frame demos (ui_page.h): title only, and title + subtitle + three header buttons.
+ * They are in the registry so the checker, the sheets and the soak cover the frame. */
+#include "ui_page.h"
+#include "theme.h"
+#include "i18n.h"
+static lv_obj_t * sim_page_body(ui_page_t * p, const char * text) {
+    lv_obj_t * l = lv_label_create(p->content);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, DISP_HOR - 48);
+    lv_label_set_text(l, text);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, 24, 12);
+    return l;
+}
+static lv_obj_t * sim_page_create(void) {
+    ui_page_t p = ui_page_create(tr("Voorbeeldpagina", "Example page"), 0);
+    sim_page_body(&p, tr("De inhoud staat onder de kop. Het kruisje rechtsboven sluit de pagina.",
+                         "The content sits below the header. The cross at the top right closes the page."));
+    return p.root;
+}
+static lv_obj_t * sim_page_btns_create(void) {
+    ui_page_t p = ui_page_create(tr("Philips Hue", "Philips Hue"), 0);
+    ui_page_set_subtitle(&p, tr("Verbonden met Hue Bridge (3 lampen)", "Connected to Hue Bridge (3 lamps)"));
+    /* The first button added sits next to the X: this reads "All on | All off | Scan | X". */
+    ui_page_add_button(&p, tr("Scan", "Scan"), NULL, NULL);
+    ui_page_add_button(&p, tr("Alles uit", "All off"), NULL, NULL);
+    ui_page_add_button(&p, tr("Alles aan", "All on"), NULL, NULL);
+    sim_page_body(&p, tr("Drie knoppen links van het kruisje; de titel stopt voor de eerste.",
+                         "Three buttons left of the cross; the title stops before the first one."));
+    return p.root;
+}
+
 static const sim_screen_t SCREENS[] = {
     { "wxicons",       sim_wxicons_create,                0,         NULL },
     { "wxblocks",      sim_wxblocks_create,               0,         NULL },
@@ -1143,6 +1176,8 @@ static const sim_screen_t SCREENS[] = {
     { "efanlamp",      screen_efanlamp_create,            SCR_OWNED, NULL },
     { "chart_24h",     soak_chart,                        SCR_OWNED, NULL },
     { "ha_picker",     soak_ha_picker,                    SCR_OWNED | SCR_SELF_PUSH, NULL },
+    { "page",          sim_page_create,                   SCR_OWNED, NULL },
+    { "page_btns",     sim_page_btns_create,              SCR_OWNED, NULL },
 };
 #define N_SCREENS ((int)(sizeof SCREENS / sizeof SCREENS[0]))
 

@@ -140,6 +140,12 @@ buttons left of X. Popup variant. Migrate: simple owned screens, then forecast, 
 schedule, thermostat, adapters, wifi, zwave, then stats, settings, home popups.
 Codemod for identical close blocks, in its own commit.
 Exit: no `LV_SYMBOL_CLOSE` button outside `ui_page.c`; checker shows 0 header findings.
+- [x] Groundwork (11 Dec): `ui_page.h/.c` with `ui_page_create(title, flags)` (root, header, title, close X, content),
+      `ui_page_set_subtitle()` and `ui_page_add_button()` (up to 3, left of the X, the title stops before them).
+      Sim only for now (in `Makefile` next to `ui_check.c`), so the Toon binaries do not change (3,185,848 bytes).
+      Registry screens `page` and `page_btns` show it for the checker, sheets and soak. No existing screen uses it.
+- [ ] Popup variant, then migrate screens one by one (simple owned screens first), each with an OLD/NEW sheet.
+      Move `ui_page.c` into `APP_SRC` with the first migrated screen.
 
 ### Phase 2b: font step D (16 px) - DONE, merged (`4bd30fa`)
 D = B plus `LV_FONT_MONTSERRAT_16 1` and, on Toon 1 only (`DISP_HOR < DESIGN_HOR`), `px >= 12` maps to 16 px and `px >= 10` to 14 px. Toon 2 is unchanged.
