@@ -70,7 +70,22 @@ ReToon staat **naast** de originele software. Er wordt niets van de originele so
 - **De meteradapter** stel je in via **Instellingen → Adapters → Beheren**, zoals je gewend bent. FreeToon herkent welk model meteradapter je hebt en biedt alleen aan wat dat model kan. Een **watermeter** op de meteradapter kan alleen met het nieuwste model. Zolang FreeToon het model nog niet kent, kun je de instellingen alleen bekijken.
 - **De statistieken** komen uit FreeToon's eigen opslag. Bij de overstap zet FreeToon je hele geschiedenis daarin over. Daarna houdt FreeToon alles zelf bij: stroom, gas, teruglevering, zon, water, de CV-druk en je stekkers. De **branduren van de ketel** worden op ReToon niet bijgehouden.
 - **Z-Wave** doet FreeToon zelf, met een eigen programma. Gebruik je in ReToon de Z-Wave-koppeling met Home Assistant (Z-Wave JS)? Dan neemt FreeToon de Z-Wave-chip over zolang FreeToon draait. Z-Wave JS werkt dan niet. Zie [Vragen](#vragen).
-- **Geluid:** FreeToon gebruikt de luidspreker van ReToon niet. Op de Toon 2 is die te zacht om bruikbaar te zijn.
+- **Geluid:** op ReToon kan FreeToon een geluid laten horen bij een nieuw bericht, een melding of de deurbel. Dat staat standaard uit. Zie [Geluid](#geluid).
+
+### Geluid
+
+Alleen op ReToon heeft de Toon geluid; de originele software heeft dat niet. Op de Toon 2 is het een kleine zoemer: duidelijk, maar zacht. Een Toon 1 geeft alleen geluid als er een luidspreker in zit.
+
+Je stelt het in bij **Instellingen → Geluid** (die tegel zie je alleen op ReToon):
+- **Geluid**: de hoofdschakelaar. Staat standaard **uit**.
+- **Nieuwe berichten**: een kort "pling" als er een nieuw bericht in je inbox komt. Berichten die er al stonden toen FreeToon startte, klinken niet.
+- **Meldingen van buiten**: een piep bij een melding op het scherm (zie **Instellingen → Meldingen**). Een *info*-melding geeft één piep, *normal* twee, *urgent* een alarmtoon die drie keer klinkt.
+- **Deurbel**: een "ding-dong" als de deurbel gaat (de deurbel via Home Assistant). De **Camera**-tegel zelf geeft geen geluid.
+- **Volume**: 0 tot 100%.
+- **Stille uren**: standaard van 23:00 tot 07:00 geen geluid. Met **Urgent en deurbel ook in stille uren** (standaard aan) klinken een urgente melding en de deurbel toch.
+- **Test**: speelt alle geluiden na elkaar, ook als Geluid uit staat.
+
+Hetzelfde bericht of dezelfde melding klinkt maar één keer, en hetzelfde soort geluid hooguit eens per 10 seconden.
 
 ---
 

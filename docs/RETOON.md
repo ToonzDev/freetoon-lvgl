@@ -330,6 +330,34 @@ The speaker only works with ReToon's kernel; the original kernel has no sound dr
 - **Toon 2:** no ALSA card. A small buzzer on the board is driven by the Cortex-M4 co-processor (`toon-m4d`, firmware 2.4 or later).
 - **Result on a Toon 2, at volume 100:** beeps and a chime sounded clear but faint. Speech was not understandable. With any noise in the room you cannot hear it. Not useful in practice.
 
+### 6.1 Notification sounds in FreeToon (sound.c)
+
+Short tone sequences, opt-in, for the things a faint buzzer is still good for.
+
+- **Only on ReToon.** `sound_available()` = `platform_is_retoon()` and `/usr/bin/toon-sound` is executable. On stock every call returns at once: no thread, no fork. The tile **Instellingen → Geluid** only shows when sound is available.
+- **How it plays.** One worker thread, started at the first sound. One `toon-sound -v VOL tone HZ MS` process per tone, no shell, stdin/stdout/stderr on `/dev/null`, other descriptors closed. Each run has a hard limit of the tone length + 2.5 s; then SIGTERM, then SIGKILL. After 3 hung sounds in a row sound is off until FreeToon restarts (the Test button tries again). The worker also waits out the tone itself, should `toon-sound` return early.
+- **One sound at a time.** While one plays, at most one waits; a more important one replaces the waiting one (doorbell > urgent > test > normal > message > info).
+- **The sounds** (C7 2093 Hz, E7 2637 Hz, G7 3136 Hz: a buzzer is loudest at 2-4 kHz):
+
+  | Kind | Sequence (Hz/ms) |
+  |---|---|
+  | new message | 2093/110, pause 40, 2637/170 |
+  | notification info | 2637/100 |
+  | notification normal | 2637/140, pause 90, 2637/140 |
+  | notification urgent | 3136/180, 2637/180, 3136/180, 2637/180 (pauses 80), three times, 600 ms apart |
+  | doorbell | 2637/350, pause 100, 2093/650 (ding-dong) |
+  | test | message, normal, urgent once, doorbell, 800 ms apart |
+
+- **Hooks.**
+  - Inbox (`inbox.c`, own store: `msg_local.c` on ReToon): every list goes to `sound_inbox_list(0, ...)`. The first list is the starting point (no sound). After that a uuid not seen before, unread, at most 10 minutes old (by its creation time) and not of type `extern` sounds once.
+  - Client (`client_link.c`): the master's list goes to `sound_inbox_list(1, ...)`, with its own starting point; the client's own store is not followed then. The sync every few seconds sends the same uuids, so it stays quiet.
+  - Notification cards (`notify_ext.c`): when a card is built, by priority, key `id@received`. A card that is not shown (info on a dark screen) makes no sound. The card's inbox copy (`extern`) does not sound a second time.
+  - Doorbell (`homeassistant.c`, `apply_doorbell`): the off-to-on edge of the ring entity. The Camera tile opens the same overlay but makes no sound.
+- **Rules** (`settings.sound_*` in toonui.cfg): master switch (default off), per kind (messages, notifications, doorbell; default on), volume 0..100 (default 80, passed as `-v`), the same key never twice (last 32 keys), the same kind not within 10 s, quiet hours (default on, 23-07, whole hours, from == to: none) with urgent and doorbell allowed through by `sound_quiet_urgent` (default on).
+- **Sim:** `SIM_SOUND=1` makes sound available and logs `[sound] would play ...` instead of playing; `smodal:sound` opens the settings, `smodal:soundtest` presses Test.
+- **Test:** `make test-sound` (in src/): the rules, the queue, new-message detection and the runner against a fake `toon-sound`, including one that hangs. `SOUND_CMD` points FreeToon at another program with the same interface.
+- No WAV files and nothing in install.sh: tone sequences are enough on a buzzer. Not in `/api/settings` or the PWA (yet).
+
 ---
 
 ## 7. If we ever pick this up again
