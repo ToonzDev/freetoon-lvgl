@@ -2,6 +2,7 @@
 #define TOON_THEME_H
 
 #include "settings.h"
+#include "ui_style.h"
 
 /* Standard UI theme colors adapting dynamically to settings.home_light_mode */
 #define THEME_BG          (settings.home_light_mode ? 0xe4eaf2 : 0x0f1a2a)

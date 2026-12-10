@@ -28,11 +28,6 @@
 #include <string.h>
 #include <stdint.h>
 
-#define COL_BG        THEME_BG
-#define COL_CARD      THEME_CARD_BG
-#define COL_TEXT_HI   THEME_TEXT_HI
-#define COL_TEXT_DIM  THEME_TEXT_DIM
-#define COL_OFF       THEME_OFF
 #define COL_PICK      0xddaa44      /* Verlichting tile accent */
 
 #define TLS_MAX (DOMOTICZ_MAX_DEV + HA_DEVICE_MAX + HY_MAX_DEV + HUE_MAX_LIGHTS + HUE_MAX_GROUPS + 40)
@@ -98,7 +93,7 @@ static void refresh_marks(void) {
         int fits = k < cap;
         ui_obj_set_style_border_color(chip[k], lv_color_hex(k == sel ? COL_PICK : THEME_BORDER), 0);
         ui_obj_set_style_border_width(chip[k], k == sel ? 3 : 1, 0);
-        ui_obj_set_style_text_color(chip_lbl[k], lv_color_hex(fits ? COL_TEXT_HI : COL_TEXT_DIM), 0);
+        ui_obj_set_style_text_color(chip_lbl[k], lv_color_hex(fits ? THEME_TEXT_HI : THEME_TEXT_DIM), 0);
         ui_obj_set_style_bg_opa(chip[k], fits ? LV_OPA_COVER : LV_OPA_50, 0);
     }
     if (cap_hint) {
@@ -156,7 +151,7 @@ static void add_header(const char * txt) {
     lv_obj_t * h = lv_label_create(list);
     lv_obj_set_width(h, lv_pct(100));
     lv_obj_set_style_text_font(h, SF(18), 0);
-    lv_obj_set_style_text_color(h, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_pad_top(h, 6, 0);
     lv_label_set_text(h, txt);
 }
@@ -170,7 +165,7 @@ static void add_row(const char * ref, const char * name, int available, int dimm
     lv_obj_t * c = lv_obj_create(list);
     r->card = c;
     lv_obj_set_size(c, lv_pct(100), is_t1 ? 46 : SY(52));
-    lv_obj_set_style_bg_color(c, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(c, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_color(c, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(c, settings.home_light_mode ? 1 : 0, 0);
     lv_obj_set_style_radius(c, 10, 0);
@@ -182,7 +177,7 @@ static void add_row(const char * ref, const char * name, int available, int dimm
     int bw = is_t1 ? 40 : SX(46);
     lv_obj_t * nm = lv_label_create(c);
     lv_obj_set_style_text_font(nm, SF(20), 0);
-    lv_obj_set_style_text_color(nm, lv_color_hex(available ? COL_TEXT_HI : COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(nm, lv_color_hex(available ? THEME_TEXT_HI : THEME_TEXT_DIM), 0);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_width(nm, DISP_HOR - 24 - bw - (is_t1 ? 150 : SX(170)));
     if (available) lv_label_set_text(nm, name);
@@ -192,7 +187,7 @@ static void add_row(const char * ref, const char * name, int available, int dimm
     if (dimmable) {
         lv_obj_t * d = lv_label_create(c);
         lv_obj_set_style_text_font(d, SF(16), 0);
-        lv_obj_set_style_text_color(d, lv_color_hex(COL_TEXT_DIM), 0);
+        lv_obj_set_style_text_color(d, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_label_set_text(d, tr("dimbaar", "dimmable"));
         lv_obj_align(d, LV_ALIGN_RIGHT_MID, -(bw + 16), 0);
     }
@@ -263,7 +258,7 @@ static void on_scr_event(lv_event_t * e) {
 lv_obj_t * screen_tile_lights_create(void) {
     int is_t1 = DISP_VER < 600;
     scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
@@ -276,7 +271,7 @@ lv_obj_t * screen_tile_lights_create(void) {
     }
 
     lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(title, SF(28), 0);
     lv_label_set_text(title, tr("Verlichting-tegel", "Lighting tile"));
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, is_t1 ? 12 : 16);
@@ -318,7 +313,7 @@ lv_obj_t * screen_tile_lights_create(void) {
         chip[k] = c;
         lv_obj_set_size(c, cw, chh);
         lv_obj_set_pos(c, 12 + (k % 4) * (cw + gap), top + (k / 4) * (chh + gap));
-        lv_obj_set_style_bg_color(c, lv_color_hex(COL_CARD), 0);
+        lv_obj_set_style_bg_color(c, lv_color_hex(THEME_CARD_BG), 0);
         lv_obj_set_style_border_color(c, lv_color_hex(THEME_BORDER), 0);
         lv_obj_set_style_border_width(c, 1, 0);
         lv_obj_set_style_radius(c, 10, 0);
@@ -330,7 +325,7 @@ lv_obj_t * screen_tile_lights_create(void) {
         chip_lbl[k] = lv_label_create(c);
         chip_txt[k][0] = 0;
         lv_obj_set_style_text_font(chip_lbl[k], SF(16), 0);
-        lv_obj_set_style_text_color(chip_lbl[k], lv_color_hex(COL_TEXT_HI), 0);
+        lv_obj_set_style_text_color(chip_lbl[k], lv_color_hex(THEME_TEXT_HI), 0);
         lv_label_set_long_mode(chip_lbl[k], LV_LABEL_LONG_DOT);
         lv_obj_set_width(chip_lbl[k], cw - 14);
         lv_label_set_text(chip_lbl[k], "");
@@ -339,7 +334,7 @@ lv_obj_t * screen_tile_lights_create(void) {
 
     int hy = top + 2 * (chh + gap);
     cap_hint = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(cap_hint, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(cap_hint, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(cap_hint, SF(16), 0);
     lv_label_set_long_mode(cap_hint, LV_LABEL_LONG_DOT);
     lv_obj_set_width(cap_hint, DISP_HOR - 24);
@@ -357,7 +352,7 @@ lv_obj_t * screen_tile_lights_create(void) {
     lv_obj_set_style_pad_row(list, 6, 0);
 
     empty_hint = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(empty_hint, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(empty_hint, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(empty_hint, SF(22), 0);
     lv_obj_set_width(empty_hint, DISP_HOR - 120);
     lv_label_set_long_mode(empty_hint, LV_LABEL_LONG_WRAP);

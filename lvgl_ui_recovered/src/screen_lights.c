@@ -21,14 +21,6 @@
 #include <string.h>
 #include <stdint.h>
 
-#define COL_BG        THEME_BG
-#define COL_CARD      THEME_CARD_BG
-#define COL_TEXT_HI   THEME_TEXT_HI
-#define COL_TEXT_DIM  THEME_TEXT_DIM
-#define COL_ON        THEME_ACCENT_BLUE   /* "on" = the app's accent blue, same on every device screen */
-#define COL_OFF       THEME_OFF
-#define COL_OFFLINE   (settings.home_light_mode ? 0x94a3b8 : 0x6e6e6e)
-#define COL_ACCENT    THEME_ACCENT_BLUE
 
 /* Per-row widgets, kept so refresh_cb can repaint state without rebuilding.
  * dev_idx maps the row back to ha_devices[]. */
@@ -84,7 +76,7 @@ static void on_cover_close(lv_event_t * e) { int i = ev_idx(e); if (i>=0 && i<ha
 static lv_obj_t * make_card(int h) {
     lv_obj_t * c = lv_obj_create(list);
     lv_obj_set_size(c, lv_pct(100), h);
-    lv_obj_set_style_bg_color(c, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(c, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_color(c, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(c, 1, 0);
     lv_obj_set_style_radius(c, 12, 0);
@@ -94,7 +86,7 @@ static lv_obj_t * make_card(int h) {
 }
 static lv_obj_t * card_name(lv_obj_t * c, const char * txt, lv_align_t a, int x, int y) {
     lv_obj_t * l = lv_label_create(c);
-    lv_obj_set_style_text_color(l, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(l, SF(18), 0);
     lv_label_set_text(l, txt);
     lv_obj_align(l, a, x, y);
@@ -129,7 +121,7 @@ static lv_obj_t * mk_slider(lv_obj_t * c, uint32_t ind_col, lv_event_cb_t cb, in
 }
 static lv_obj_t * mk_state(lv_obj_t * c, lv_align_t a, int x, int y) {
     lv_obj_t * l = lv_label_create(c);
-    lv_obj_set_style_text_color(l, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(l, SF(14), 0);
     lv_label_set_text(l, "--");
     lv_obj_align(l, a, x, y);
@@ -152,23 +144,23 @@ static void build_dev_row(int i) {
         mk_btn(c, tr("Open", "Open"),  0x2e6e3a, 58, 30, LV_ALIGN_TOP_RIGHT, -126, 2, on_cover_open,  i);
         mk_btn(c, tr("Stop", "Stop"),  0x6a5424, 58, 30, LV_ALIGN_TOP_RIGHT,  -64, 2, on_cover_stop,  i);
         mk_btn(c, tr("Dicht", "Close"), 0x6e3a3a, 58, 30, LV_ALIGN_TOP_RIGHT,   -2, 2, on_cover_close, i);
-        R->slider = mk_slider(c, COL_ACCENT, on_cover_pos, i);
+        R->slider = mk_slider(c, THEME_ACCENT_BLUE, on_cover_pos, i);
         break;
     }
     case HADEV_LIGHT: {
         lv_obj_t * c = make_card(84);
         card_name(c, D->name, LV_ALIGN_TOP_LEFT, 4, 2);
         R->lbl_state = mk_state(c, LV_ALIGN_TOP_LEFT, 4, 26);
-        R->btn = mk_btn(c, tr("Uit", "Off"), COL_OFF, 64, 32, LV_ALIGN_TOP_RIGHT, -2, 2, on_toggle, i);
+        R->btn = mk_btn(c, tr("Uit", "Off"), THEME_OFF, 64, 32, LV_ALIGN_TOP_RIGHT, -2, 2, on_toggle, i);
         R->btn_lbl = lv_obj_get_child(R->btn, 0);
-        R->slider = mk_slider(c, COL_ON, on_bright, i);
+        R->slider = mk_slider(c, THEME_ACCENT_BLUE, on_bright, i);
         break;
     }
     case HADEV_SWITCH: {
         lv_obj_t * c = make_card(56);
         card_name(c, D->name, LV_ALIGN_LEFT_MID, 4, -8);
         R->lbl_state = mk_state(c, LV_ALIGN_LEFT_MID, 4, 12);
-        R->btn = mk_btn(c, tr("Uit", "Off"), COL_OFF, 64, 36, LV_ALIGN_RIGHT_MID, -2, 0, on_toggle, i);
+        R->btn = mk_btn(c, tr("Uit", "Off"), THEME_OFF, 64, 36, LV_ALIGN_RIGHT_MID, -2, 0, on_toggle, i);
         R->btn_lbl = lv_obj_get_child(R->btn, 0);
         break;
     }
@@ -185,7 +177,7 @@ static void build_dev_row(int i) {
 
 static void add_header(const char * txt) {
     lv_obj_t * h = lv_label_create(list);
-    lv_obj_set_style_text_color(h, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(h, SF(16), 0);
     lv_label_set_text(h, txt);
 }
@@ -212,7 +204,7 @@ static void build_socket_rows(void) {
         lv_obj_t * c = make_card(56);
         card_name(c, homewizard_socket_name(i), LV_ALIGN_LEFT_MID, 4, -8);
         R->lbl_state = mk_state(c, LV_ALIGN_LEFT_MID, 4, 12);
-        R->btn = mk_btn(c, tr("Uit", "Off"), COL_OFF, 64, 36, LV_ALIGN_RIGHT_MID, -2, 0, on_sock_toggle, i);
+        R->btn = mk_btn(c, tr("Uit", "Off"), THEME_OFF, 64, 36, LV_ALIGN_RIGHT_MID, -2, 0, on_sock_toggle, i);
         R->btn_lbl = lv_obj_get_child(R->btn, 0);
     }
 }
@@ -224,13 +216,13 @@ static void refresh_socket_rows(void) {
         char txt[48]; uint32_t bcol, tcol; const char * blbl;
         if (!S->connected) {
             snprintf(txt, sizeof txt, "%s", S->polled ? tr("offline", "offline") : "--");
-            bcol = COL_OFFLINE; tcol = COL_OFFLINE; blbl = S->polled ? tr("Offline", "Offline") : "--";
+            bcol = UI_OFFLINE; tcol = UI_OFFLINE; blbl = S->polled ? tr("Offline", "Offline") : "--";
         } else if (S->on) {
             snprintf(txt, sizeof txt, tr("aan  %.0f W", "on  %.0f W"), S->power_w);
-            bcol = COL_ON; tcol = COL_ON; blbl = tr("Aan", "On");
+            bcol = THEME_ACCENT_BLUE; tcol = THEME_ACCENT_BLUE; blbl = tr("Aan", "On");
         } else {
             snprintf(txt, sizeof txt, "%s", tr("uit", "off"));
-            bcol = COL_OFF; tcol = COL_TEXT_DIM; blbl = tr("Uit", "Off");
+            bcol = THEME_OFF; tcol = THEME_TEXT_DIM; blbl = tr("Uit", "Off");
         }
         /* only on change: refresh_cb runs every tick and a re-set label redraws */
         if (strcmp(lv_label_get_text(R->lbl_state), txt) != 0) lv_label_set_text(R->lbl_state, txt);
@@ -312,19 +304,19 @@ static void refresh_cb(lv_timer_t * t) {
                 lv_slider_set_value(R->slider, D->position, LV_ANIM_OFF);
         } else if (D->type == HADEV_LIGHT || D->type == HADEV_SWITCH) {
             const char * txt; uint32_t bcol; const char * blbl;
-            if (!D->available)   { txt = tr("offline", "offline"); bcol = COL_OFFLINE; blbl = tr("Offline", "Offline"); }
-            else if (D->on)      { bcol = COL_ON;  blbl = tr("Aan", "On");  txt = NULL; }
-            else                 { txt = tr("uit", "off"); bcol = COL_OFF; blbl = tr("Uit", "Off"); }
+            if (!D->available)   { txt = tr("offline", "offline"); bcol = UI_OFFLINE; blbl = tr("Offline", "Offline"); }
+            else if (D->on)      { bcol = THEME_ACCENT_BLUE;  blbl = tr("Aan", "On");  txt = NULL; }
+            else                 { txt = tr("uit", "off"); bcol = THEME_OFF; blbl = tr("Uit", "Off"); }
             if (R->lbl_state) {
                 if (D->available && D->on) {
                     if (D->type == HADEV_LIGHT && D->brightness > 0)
                         lv_label_set_text_fmt(R->lbl_state, tr("aan  %d%%", "on  %d%%"), D->brightness * 100 / 255);
                     else lv_label_set_text(R->lbl_state, tr("aan", "on"));
-                    lv_obj_set_style_text_color(R->lbl_state, lv_color_hex(COL_ON), 0);
+                    lv_obj_set_style_text_color(R->lbl_state, lv_color_hex(THEME_ACCENT_BLUE), 0);
                 } else if (txt) {
                     lv_label_set_text(R->lbl_state, txt);
                     lv_obj_set_style_text_color(R->lbl_state,
-                        lv_color_hex(D->available ? COL_TEXT_DIM : COL_OFFLINE), 0);
+                        lv_color_hex(D->available ? THEME_TEXT_DIM : UI_OFFLINE), 0);
                 }
             }
             if (R->btn)     lv_obj_set_style_bg_color(R->btn, lv_color_hex(bcol), 0);
@@ -355,14 +347,14 @@ lv_obj_t * screen_lights_create(void) {
     scr_light_mode = settings.home_light_mode;
 
     scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
     memset(rows, 0, sizeof(rows));
 
     lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(title, SF(28), 0);
     lv_label_set_text(title, tr("Apparaten", "Devices"));
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 16);
@@ -394,7 +386,7 @@ lv_obj_t * screen_lights_create(void) {
 
     /* Centered hint for the empty / HA-off state (sibling of the list). */
     empty_hint = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(empty_hint, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(empty_hint, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(empty_hint, SF(22), 0);
     lv_obj_set_width(empty_hint, DISP_HOR - 120);
     lv_label_set_long_mode(empty_hint, LV_LABEL_LONG_WRAP);

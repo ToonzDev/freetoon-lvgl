@@ -16,13 +16,6 @@
 #include <string.h>
 #include <stdint.h>
 
-#define COL_BG       THEME_BG
-#define COL_CARD     THEME_CARD_BG
-#define COL_TEXT_HI  THEME_TEXT_HI
-#define COL_TEXT_DIM THEME_TEXT_DIM
-#define COL_ON       THEME_ACCENT_BLUE   /* "on", same as Lights/Hue */
-#define COL_OPEN     (settings.home_light_mode ? 0x16a34a : 0x2e6e3a)   /* blind Open stays green */
-#define COL_OFF      THEME_OFF
 
 static lv_obj_t * scr_root   = NULL;
 static lv_obj_t * list_box   = NULL;
@@ -62,7 +55,7 @@ static void build_rows(void) {
     int n = domoticz_state.count;
     if (n == 0) {
         lv_obj_t * empty = lv_label_create(list_box);
-        lv_obj_set_style_text_color(empty, lv_color_hex(COL_TEXT_DIM), 0);
+        lv_obj_set_style_text_color(empty, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_obj_set_style_text_font(empty, SF(18), 0);
         lv_label_set_text(empty, settings.domoticz_host[0]
             ? tr("Geen lampen/schermen ontvangen. Controleer host / inloggegevens / 'used' apparaten.",
@@ -76,7 +69,7 @@ static void build_rows(void) {
         domoticz_dev_t * d = &domoticz_state.dev[i];
         lv_obj_t * row = lv_obj_create(list_box);
         lv_obj_set_size(row, SX(940), SY(76));
-        lv_obj_set_style_bg_color(row, lv_color_hex(COL_CARD), 0);
+        lv_obj_set_style_bg_color(row, lv_color_hex(THEME_CARD_BG), 0);
         lv_obj_set_style_border_color(row, lv_color_hex(THEME_BORDER), 0);
         lv_obj_set_style_border_width(row, settings.home_light_mode ? 1 : 0, 0);
         lv_obj_set_style_radius(row, 12, 0);
@@ -85,7 +78,7 @@ static void build_rows(void) {
 
         lv_obj_t * nm = lv_label_create(row);
         lv_obj_set_style_text_font(nm, SF(22), 0);
-        lv_obj_set_style_text_color(nm, lv_color_hex(COL_TEXT_HI), 0);
+        lv_obj_set_style_text_color(nm, lv_color_hex(THEME_TEXT_HI), 0);
         lv_label_set_text(nm, d->name);
         lv_obj_align(nm, LV_ALIGN_LEFT_MID, SX(4), 0);
 
@@ -94,7 +87,7 @@ static void build_rows(void) {
             lv_obj_align(lv_obj_get_child(row, lv_obj_get_child_cnt(row)-1), LV_ALIGN_RIGHT_MID, SX(-4), 0);
             mk_btn(row, tr("Stop", "Stop"), 0x2a4060, on_blind_stop, d->idx, SX(110));
             lv_obj_align(lv_obj_get_child(row, lv_obj_get_child_cnt(row)-1), LV_ALIGN_RIGHT_MID, SX(-132), 0);
-            mk_btn(row, tr("Open", "Open"), COL_OPEN, on_blind_open, d->idx, SX(120));
+            mk_btn(row, tr("Open", "Open"), UI_OK_BG, on_blind_open, d->idx, SX(120));
             lv_obj_align(lv_obj_get_child(row, lv_obj_get_child_cnt(row)-1), LV_ALIGN_RIGHT_MID, SX(-250), 0);
         } else {
             /* No T1/T2 pin buttons any more: the Verlichting tile's lamps are
@@ -104,7 +97,7 @@ static void build_rows(void) {
                 snprintf(st, sizeof st, "%d%%", d->level);
             else
                 snprintf(st, sizeof st, "%s", d->on ? tr("AAN", "ON") : tr("UIT", "OFF"));
-            lv_obj_t * b = mk_btn(row, st, d->on ? COL_ON : COL_OFF, on_toggle, d->idx, SX(150));
+            lv_obj_t * b = mk_btn(row, st, d->on ? THEME_ACCENT_BLUE : THEME_OFF, on_toggle, d->idx, SX(150));
             lv_obj_align(b, LV_ALIGN_RIGHT_MID, SX(-4), 0);
         }
     }
@@ -134,7 +127,7 @@ static void refresh_cb(lv_timer_t * t) {
             if (d->kind == DZ_BLIND) continue;
             lv_obj_t * row = lv_obj_get_child(list_box, i);
             lv_obj_t * b = lv_obj_get_child(row, lv_obj_get_child_cnt(row) - 1);
-            lv_obj_set_style_bg_color(b, lv_color_hex(d->on ? COL_ON : COL_OFF), 0);
+            lv_obj_set_style_bg_color(b, lv_color_hex(d->on ? THEME_ACCENT_BLUE : THEME_OFF), 0);
             lv_obj_t * bl = lv_obj_get_child(b, 0);
             char st[24];
             if (d->kind == DZ_DIMMER && d->on && d->level >= 0) snprintf(st, sizeof st, "%d%%", d->level);
@@ -177,7 +170,7 @@ lv_obj_t * screen_domoticz_create(void) {
     scr_light_mode = settings.home_light_mode;
 
     scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
@@ -212,13 +205,13 @@ lv_obj_t * screen_domoticz_create(void) {
     if (homewizard_socket_count() == 0) lv_obj_add_flag(btn_sockets, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(title, SF(28), 0);
     lv_label_set_text(title, "Domoticz");
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
 
     lbl_status = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(lbl_status, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_status, SF(18), 0);
     lv_label_set_text(lbl_status, "...");
     lv_obj_align(lbl_status, LV_ALIGN_TOP_LEFT, SX(22), SY(74));

@@ -22,7 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define COL_OK   (settings.home_light_mode ? 0x16a34a : 0x2e6e3a)
 #define MAX_ROWS 40
 
 typedef struct {
@@ -146,7 +145,7 @@ static void open_rename(int pick) {
     lv_obj_set_style_bg_color(cancel, lv_color_hex(THEME_OFF), 0);
     lv_obj_align(cancel, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     lv_obj_t * save = small_btn(card, tr("Opslaan", "Save"), on_rename_save, NULL);
-    lv_obj_set_style_bg_color(save, lv_color_hex(COL_OK), 0);
+    lv_obj_set_style_bg_color(save, lv_color_hex(UI_OK_BG), 0);
     lv_obj_align(save, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
     lv_obj_t * kb = lv_keyboard_create(g_modal);
     lv_obj_set_size(kb, LV_HOR_RES, (DISP_VER < 600) ? 220 : 260);
@@ -318,7 +317,7 @@ static void open_actions(int pick) {
                                        "do not give it an action that can do harm."), 14, THEME_TEXT_DIM, 700);
     lv_obj_set_pos(w, 0, SY(y + 6));
     lv_obj_t * ok = small_btn(card, tr("Klaar", "Done"), on_rename_cancel, NULL);
-    lv_obj_set_style_bg_color(ok, lv_color_hex(COL_OK), 0);
+    lv_obj_set_style_bg_color(ok, lv_color_hex(UI_OK_BG), 0);
     lv_obj_set_pos(ok, SX(740), SY(y));
     int h = y + 84;                                  /* as high as its content (scrolls beyond) */
     lv_obj_set_height(card, SY(h < 560 ? h : 560));
@@ -412,7 +411,7 @@ static void build_row(int i) {
     lv_obj_set_size(c, lv_pct(100), sensor ? SY(78) : SY(40));
     lv_obj_set_style_bg_color(c, lv_color_hex(d->pick >= 0 ? THEME_ROW_BG : THEME_CARD_BG), 0);
     lv_obj_set_style_border_width(c, d->pick >= 0 ? 2 : 0, 0);
-    lv_obj_set_style_border_color(c, lv_color_hex(COL_OK), 0);
+    lv_obj_set_style_border_color(c, lv_color_hex(UI_OK_BG), 0);
     lv_obj_set_style_radius(c, 10, 0);
     lv_obj_set_style_pad_all(c, 0, 0);
     lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);

@@ -27,13 +27,6 @@
 #include <stdlib.h>
 #include <stdint.h>
 
-#define COL_BG        THEME_BG
-#define COL_CARD      THEME_CARD_BG
-#define COL_TEXT_HI   THEME_TEXT_HI
-#define COL_TEXT_DIM  THEME_TEXT_DIM
-#define COL_ON        THEME_ACCENT_BLUE
-#define COL_OFF       THEME_OFF
-#define COL_OFFLINE   (settings.home_light_mode ? 0x94a3b8 : 0x6e6e6e)
 #define COL_ALARM     0xe05050
 
 enum { SL_NONE = 0, SL_DIM, SL_POS };
@@ -147,7 +140,7 @@ static lv_obj_t * mk_btn(lv_obj_t * parent, const char * txt, int w, int h, uint
     lv_obj_set_ext_click_area(b, 6);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)(intptr_t)row);
     lv_obj_t * l = lv_label_create(b);
-    lv_obj_set_style_text_color(l, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(l, SF(14), 0);
     lv_label_set_text(l, txt);
     lv_obj_center(l);
@@ -157,7 +150,7 @@ static lv_obj_t * mk_btn(lv_obj_t * parent, const char * txt, int w, int h, uint
 static void add_header(const char * txt) {
     lv_obj_t * h = lv_label_create(list);
     lv_obj_set_width(h, lv_pct(100));
-    lv_obj_set_style_text_color(h, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(h, SF(16), 0);
     lv_obj_set_style_pad_top(h, 6, 0);
     lv_label_set_text(h, txt);
@@ -183,7 +176,7 @@ static void build_card(int i) {
     lv_obj_t * c = lv_obj_create(list);
     int h_tall = SY(92) < 86 ? 86 : SY(92);   /* Toon 1: room for the slider knob under the text */
     lv_obj_set_size(c, lv_pct(49), tall ? h_tall : SY(64));
-    lv_obj_set_style_bg_color(c, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_color(c, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_color(c, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(c, 1, 0);
     lv_obj_set_style_radius(c, 12, 0);
@@ -195,7 +188,7 @@ static void build_card(int i) {
     lv_obj_set_width(nm, lv_pct(100));
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_style_pad_right(nm, ctl_w + 4, 0);
-    lv_obj_set_style_text_color(nm, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(nm, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(nm, SF(18), 0);
     lv_label_set_text(nm, d->name);
     lv_obj_align(nm, LV_ALIGN_TOP_LEFT, 0, -2);
@@ -204,17 +197,17 @@ static void build_card(int i) {
     lv_obj_set_width(r->lbl_state, lv_pct(100));
     lv_label_set_long_mode(r->lbl_state, LV_LABEL_LONG_DOT);
     lv_obj_set_style_pad_right(r->lbl_state, (tall && r->temp) ? 2 * 44 + 8 : ctl_w + 4, 0);
-    lv_obj_set_style_text_color(r->lbl_state, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(r->lbl_state, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(r->lbl_state, SF(14), 0);
     lv_label_set_text(r->lbl_state, "--");
     lv_obj_align(r->lbl_state, LV_ALIGN_TOP_LEFT, 0, SY(24));
 
     if (r->cover) {
-        lv_obj_align(mk_btn(c, tr("Dicht", "Close"), 52, 32, COL_OFF, on_close, ri), LV_ALIGN_TOP_RIGHT, 0, 0);
-        lv_obj_align(mk_btn(c, "Stop", 52, 32, COL_OFF, on_stop, ri), LV_ALIGN_TOP_RIGHT, -56, 0);
-        lv_obj_align(mk_btn(c, "Open", 52, 32, COL_OFF, on_open, ri), LV_ALIGN_TOP_RIGHT, -112, 0);
+        lv_obj_align(mk_btn(c, tr("Dicht", "Close"), 52, 32, THEME_OFF, on_close, ri), LV_ALIGN_TOP_RIGHT, 0, 0);
+        lv_obj_align(mk_btn(c, "Stop", 52, 32, THEME_OFF, on_stop, ri), LV_ALIGN_TOP_RIGHT, -56, 0);
+        lv_obj_align(mk_btn(c, "Open", 52, 32, THEME_OFF, on_open, ri), LV_ALIGN_TOP_RIGHT, -112, 0);
     } else if (r->toggle) {
-        r->btn = mk_btn(c, "--", 64, 34, COL_OFF, on_toggle, ri);
+        r->btn = mk_btn(c, "--", 64, 34, THEME_OFF, on_toggle, ri);
         r->btn_lbl = lv_obj_get_child(r->btn, 0);
         lv_obj_align(r->btn, LV_ALIGN_TOP_RIGHT, 0, 0);
     } else if (r->run) {
@@ -223,17 +216,17 @@ static void build_card(int i) {
         lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 0, 0);
     }
     if (r->temp) {
-        lv_obj_align(mk_btn(c, "+", 40, 32, COL_OFF, on_temp_up, ri), LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-        lv_obj_align(mk_btn(c, "-", 40, 32, COL_OFF, on_temp_down, ri), LV_ALIGN_BOTTOM_RIGHT, -46, 0);
+        lv_obj_align(mk_btn(c, "+", 40, 32, THEME_OFF, on_temp_up, ri), LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+        lv_obj_align(mk_btn(c, "-", 40, 32, THEME_OFF, on_temp_down, ri), LV_ALIGN_BOTTOM_RIGHT, -46, 0);
     }
     if (r->slider) {
         r->sl = lv_slider_create(c);
         lv_obj_set_size(r->sl, r->temp ? lv_pct(60) : lv_pct(92), 14);
         lv_obj_align(r->sl, LV_ALIGN_BOTTOM_LEFT, 8, -6);
         lv_slider_set_range(r->sl, 0, 100);
-        lv_obj_set_style_bg_color(r->sl, lv_color_hex(COL_OFF), LV_PART_MAIN);   /* visible track on the card */
+        lv_obj_set_style_bg_color(r->sl, lv_color_hex(THEME_OFF), LV_PART_MAIN);   /* visible track on the card */
         lv_obj_set_style_bg_opa(r->sl, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(r->sl, lv_color_hex(COL_ON), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(r->sl, lv_color_hex(THEME_ACCENT_BLUE), LV_PART_INDICATOR);
         lv_obj_set_ext_click_area(r->sl, 12);
         lv_obj_add_event_cb(r->sl, on_slider, LV_EVENT_RELEASED, (void *)(intptr_t)ri);
     }
@@ -294,11 +287,11 @@ static void refresh_rows(void) {
         if (!d) snprintf(txt, sizeof txt, "--");
         ui_label_set_text(r->lbl_state, txt);
         ui_obj_set_style_text_color(r->lbl_state, lv_color_hex(
-            st == 2 ? COL_ALARM : st == 1 ? COL_ON : st == 0 ? COL_TEXT_DIM : COL_OFFLINE), 0);
+            st == 2 ? COL_ALARM : st == 1 ? THEME_ACCENT_BLUE : st == 0 ? THEME_TEXT_DIM : UI_OFFLINE), 0);
         int on = d && d->available ? capbool(d, "onoff") : -1;
         if (r->btn) {
             ui_label_set_text(r->btn_lbl, on == 1 ? tr("Aan", "On") : on == 0 ? tr("Uit", "Off") : "--");
-            ui_obj_set_style_bg_color(r->btn, lv_color_hex(on == 1 ? COL_ON : COL_OFF), 0);
+            ui_obj_set_style_bg_color(r->btn, lv_color_hex(on == 1 ? THEME_ACCENT_BLUE : THEME_OFF), 0);
         }
         if (r->sl && d && !lv_obj_has_state(r->sl, LV_STATE_PRESSED)) {
             if (!d->available) lv_obj_add_state(r->sl, LV_STATE_DISABLED);
@@ -386,7 +379,7 @@ static void on_scr_event(lv_event_t * e) {
 
 lv_obj_t * screen_homey_create(void) {
     scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
@@ -394,13 +387,13 @@ lv_obj_t * screen_homey_create(void) {
     nrows = 0;
 
     lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(title, SF(28), 0);
     lv_label_set_text(title, "Homey");
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 16);
 
     lbl_status = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(lbl_status, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_status, SF(16), 0);
     lv_label_set_text(lbl_status, "");
     lv_obj_align_to(lbl_status, title, LV_ALIGN_OUT_RIGHT_BOTTOM, 16, -4);
@@ -432,7 +425,7 @@ lv_obj_t * screen_homey_create(void) {
     lv_obj_set_style_pad_column(list, 8, 0);
 
     empty_hint = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(empty_hint, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(empty_hint, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(empty_hint, SF(22), 0);
     lv_obj_set_width(empty_hint, DISP_HOR - 120);
     lv_label_set_long_mode(empty_hint, LV_LABEL_LONG_WRAP);

@@ -20,13 +20,6 @@
 #include <string.h>
 #include <stdint.h>
 
-#define COL_BG       THEME_BG
-#define COL_CARD     THEME_CARD_BG
-#define COL_TEXT_HI  THEME_TEXT_HI
-#define COL_TEXT_DIM THEME_TEXT_DIM
-#define COL_PIN_ON   (settings.home_light_mode ? 0x16a34a : 0x2e6e3a)
-#define COL_PIN_OFF  THEME_OFF
-#define COL_REMOVE   (settings.home_light_mode ? 0xdc2626 : 0x6e3a3a)
 
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * list     = NULL;
@@ -98,7 +91,7 @@ static void rebuild(void) {
         ha_device_t * D = &ha_devices[i];
         lv_obj_t * c = lv_obj_create(list);
         lv_obj_set_size(c, lv_pct(100), 56);
-        lv_obj_set_style_bg_color(c, lv_color_hex(COL_CARD), 0);
+        lv_obj_set_style_bg_color(c, lv_color_hex(THEME_CARD_BG), 0);
         lv_obj_set_style_border_color(c, lv_color_hex(THEME_BORDER), 0);
         lv_obj_set_style_border_width(c, settings.home_light_mode ? 1 : 0, 0);
         lv_obj_set_style_radius(c, 12, 0);
@@ -106,13 +99,13 @@ static void rebuild(void) {
         lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
 
         lv_obj_t * nm = lv_label_create(c);
-        lv_obj_set_style_text_color(nm, lv_color_hex(COL_TEXT_HI), 0);
+        lv_obj_set_style_text_color(nm, lv_color_hex(THEME_TEXT_HI), 0);
         lv_obj_set_style_text_font(nm, SF(18), 0);
         lv_label_set_text(nm, D->name);
         lv_obj_align(nm, LV_ALIGN_LEFT_MID, 4, -8);
 
         lv_obj_t * tp = lv_label_create(c);
-        lv_obj_set_style_text_color(tp, lv_color_hex(COL_TEXT_DIM), 0);
+        lv_obj_set_style_text_color(tp, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_obj_set_style_text_font(tp, SF(14), 0);
         lv_label_set_text_fmt(tp, "%s  -  %s", hadev_type_str(D->type), D->entity_id);
         lv_obj_align(tp, LV_ALIGN_LEFT_MID, 4, 12);
@@ -132,11 +125,11 @@ static void rebuild(void) {
             }
         }
         lv_obj_t * pinb = small_btn(c, pin_txt,
-                                    D->pin_home ? COL_PIN_ON : COL_PIN_OFF,
+                                    D->pin_home ? UI_OK_BG : THEME_OFF,
                                     86, 36, on_pin, i);
         lv_obj_align(pinb, LV_ALIGN_RIGHT_MID, -76, 0);
 
-        lv_obj_t * rmb = small_btn(c, LV_SYMBOL_TRASH, COL_REMOVE, 64, 36, on_remove, i);
+        lv_obj_t * rmb = small_btn(c, LV_SYMBOL_TRASH, UI_BAD_BG, 64, 36, on_remove, i);
         lv_obj_align(rmb, LV_ALIGN_RIGHT_MID, -2, 0);
     }
 }
@@ -170,12 +163,12 @@ lv_obj_t * screen_ha_devices_create(void) {
     scr_light_mode = settings.home_light_mode;
 
     scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED, NULL);
 
     lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(COL_TEXT_HI), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(title, SF(28), 0);
     lv_label_set_text(title, tr("Apparaten", "Devices"));
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 14);
@@ -224,7 +217,7 @@ lv_obj_t * screen_ha_devices_create(void) {
     lv_obj_set_style_pad_row(list, 8, 0);
 
     empty_hint = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(empty_hint, lv_color_hex(COL_TEXT_DIM), 0);
+    lv_obj_set_style_text_color(empty_hint, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(empty_hint, SF(20), 0);
     lv_obj_set_width(empty_hint, DISP_HOR - 120);
     lv_label_set_long_mode(empty_hint, LV_LABEL_LONG_WRAP);
