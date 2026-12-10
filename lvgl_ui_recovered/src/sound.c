@@ -103,12 +103,16 @@ static long mono_ms(void) {
     return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
-static int local_hour(void) {
+static int local_hour_real(void) {
     time_t now = time(NULL);
     struct tm lt;
     localtime_r(&now, &lt);
     return lt.tm_hour;
 }
+/* The hour the rules use. A pointer so tests/sound_test.c (which includes this
+ * file) can set the hour of day for the whole path through the worker, quiet
+ * hours included, without a fake system clock. The app never changes it. */
+static int (*local_hour)(void) = local_hour_real;
 
 /* 1 when `hour` lies in the quiet hours from..to (from == to: none). */
 static int quiet_at(int hour) {
