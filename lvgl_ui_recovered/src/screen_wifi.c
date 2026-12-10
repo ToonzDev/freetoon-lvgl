@@ -189,6 +189,25 @@ void screen_wifi_sim_connect(const char * ssid) {
     open_connect_modal(&a);
 }
 
+/* Headless sim: a list of scan results (SIM_DATA=full|long|extreme), so the list rows can be
+ * checked. long_names: SSIDs at the 32 character limit. Call before screen_wifi_create(). */
+void screen_wifi_sim_aps(int long_names) {
+    static const struct { const char * ssid; int q, dbm, sec; } A[] = {
+        { "Thuisnetwerk", 92, -48, 1 }, { "Buren-5G", 71, -62, 1 }, { "FRITZ!Box 7590 KL", 55, -70, 1 },
+        { "Ziggo-Gast", 38, -78, 0 }, { "KPN-2G-Kamer", 22, -88, 1 },
+    };
+    g_ap_count = (int)(sizeof A / sizeof A[0]);
+    for (int i = 0; i < g_ap_count; i++) {
+        ap_t * a = &g_ap[i];
+        memset(a, 0, sizeof *a);
+        if (long_names) snprintf(a->ssid, sizeof a->ssid, "Familie van der Heijden-Smits 5GHz %d", i);   /* 31 chars shown */
+        else            snprintf(a->ssid, sizeof a->ssid, "%s", A[i].ssid);
+        a->quality = A[i].q; a->signal_dbm = A[i].dbm; a->secured = A[i].sec;
+        snprintf(a->auth, sizeof a->auth, "%s", A[i].sec ? "WPA2-PSK" : "OPEN");
+        snprintf(a->bssid, sizeof a->bssid, "aa:bb:cc:dd:ee:%02x", i);
+    }
+}
+
 static void on_ap_clicked(lv_event_t * e) {
     open_connect_modal((ap_t *)lv_event_get_user_data(e));
 }

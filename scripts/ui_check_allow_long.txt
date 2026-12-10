@@ -1,0 +1,16 @@
+# Known findings with SIM_DATA=long (on top of ui_check_allow.txt). Same rules: the file
+# may only shrink; a new line needs a reason in the PR text.
+#
+# Toon 1 "384 W" under the floating devices button: see ui_check_allow_full.txt (long fills
+# the same data as full).
+[check] home ONBTN "384 W"
+
+
+# Devices: a device name longer than its row is cut to one line with "..." (by design since
+# 5251d66: the full name is in Home Assistant / Hue). TRUNC reports every cut; the text
+# differs per device and per row, because each row has its own room for the controls.
+[check] devices TRUNC "Woonkamer plafondlamp boven de..."
+[check] devices TRUNC "Woonkamer plafondlamp boven..."
+[check] devices TRUNC "Woonkamer plafondlamp bove..."
+[check] devices TRUNC "Woonkamer plafondlamp..."
+[check] devices TRUNC "Woonkamer..."

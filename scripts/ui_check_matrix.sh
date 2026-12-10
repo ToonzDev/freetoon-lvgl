@@ -22,26 +22,37 @@ else
   echo "[matrix] note: faketime not installed, clock tiles use the real time (result may vary)"
 fi
 HERE=$(cd "$(dirname "$0")" && pwd)
-ALLOW="$HERE/ui_check_allow.txt"
+# Data modes (SIM_DATA in sim.c): normal full empty long extreme. Default is normal only, as in CI.
+#   DATA_MODES="normal full empty long extreme" sh scripts/ui_check_matrix.sh <bin>
+# normal uses scripts/ui_check_allow.txt; another mode uses that file plus
+# scripts/ui_check_allow_<mode>.txt when it exists (known findings of that mode, same
+# format, may only shrink).
+DATA_MODES=${DATA_MODES:-normal}
 # [check] <screen> <KIND> "<text>" x,y WxH  detail   ->   [check] <screen> <KIND> "<text>"
 norm() { sed -E 's/^(.*") -?[0-9]+,-?[0-9]+ [0-9]+x[0-9]+ .*$/\1/' | sed -E 's/  +/ /g'; }
 fail=0
+for data in $DATA_MODES; do
+ALLOW="$HERE/ui_check_allow.txt"
+ALLOW_MODE=/dev/null
+[ "$data" != normal ] && [ -f "$HERE/ui_check_allow_$data.txt" ] && ALLOW_MODE="$HERE/ui_check_allow_$data.txt"
 for lang in nl en; do
   for light in 0 1; do
     tag="$lang-light$light"
+    [ "$data" != normal ] && tag="$data-$tag"
     mkdir -p "$OUT/$tag"
-    frozen env SIM_ANIM=0 SIM_CHECK=1 SIM_LANG=$lang SIM_LIGHT=$light "$BIN" all "$OUT/$tag" 2>/dev/null \
+    frozen env SIM_DATA=$data SIM_ANIM=0 SIM_CHECK=1 SIM_LANG=$lang SIM_LIGHT=$light "$BIN" all "$OUT/$tag" 2>/dev/null \
       | grep '^\[check\]' > "$OUT/$tag.txt"
     n=$(wc -l < "$OUT/$tag.txt" | tr -d ' ')
     new=$n
     if [ -f "$ALLOW" ]; then
-      grep -v -e '^#' -e '^$' "$ALLOW" | sed -E 's/  +/ /g' > "$OUT/allow.norm"
+      cat "$ALLOW" "$ALLOW_MODE" | grep -v -e '^#' -e '^$' | sed -E 's/  +/ /g' > "$OUT/allow.norm"
       norm < "$OUT/$tag.txt" | grep -v -x -F -f "$OUT/allow.norm" > "$OUT/$tag.new" || true
       new=$(wc -l < "$OUT/$tag.new" | tr -d ' ')
-      [ "$new" -gt 0 ] && { echo "[matrix] NEW findings ($tag):"; sed 's/^/    /' "$OUT/$tag.new"; }
+      [ "$new" -gt 0 ] && { echo "[matrix] NEW findings (data=$data $tag):"; sed 's/^/    /' "$OUT/$tag.new"; }
     fi
-    echo "[matrix] $tag: $n findings, $new not in allow-list"
+    echo "[matrix] data=$data $tag: $n findings, $new not in allow-list"
     [ "$new" -gt 0 ] && fail=1
   done
+done
 done
 exit $fail
