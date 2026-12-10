@@ -20,6 +20,11 @@ static int fails = 0;
 
 static char dir[256], logf[300], hangf[300];
 
+/* The hour of day the sound rules see (sound.c's local_hour hook): fixed, so
+ * the result does not depend on when the test runs. Noon unless a check sets it. */
+static int g_hour = 12;
+static int test_hour(void) { return g_hour; }
+
 static void defaults(void) {
     memset(&settings, 0, sizeof settings);
     settings.sound_enabled = 1;
@@ -86,6 +91,7 @@ int main(void) {
     fclose(f);
     chmod(fake, 0755);
     setenv("SOUND_CMD", fake, 1);
+    local_hour = test_hour;
 
     defaults();
     CHECK(sound_available() == 1);
@@ -245,6 +251,36 @@ int main(void) {
     sound_inbox_list(1, c3, 1);
     settle();
     CHECK(log_lines() == 0);
+
+    /* ---- quiet hours through the worker (23:00 - 07:00), at a set hour ---- */
+    for (int hi = 0; hi < 6; hi++) {
+        static const int hours[] = { 0, 6, 7, 12, 22, 23 };           /* both edges of 23..7 */
+        int h = hours[hi];
+        g_hour = h;
+        int quiet = h >= 23 || h < 7;
+        defaults();
+        unlink(logf);
+        char key[16];
+        snprintf(key, sizeof key, "q%d", h);
+        inbox_msg_t q[1] = { msg(key, "x", now, 0) };
+        sound_inbox_list(0, l1, 3);                                  /* the start-up list */
+        inbox_msg_t ql[4] = { q[0], l1[0], l1[1], l1[2] };
+        sound_inbox_list(0, ql, 4);                                  /* one new message */
+        settle();
+        if (log_lines() != (quiet ? 0 : 2)) { printf("FAIL hour %d: message %d lines\n", h, log_lines()); fails++; }
+        unlink(logf);
+        CHECK(sound_play(SOUND_DOORBELL, key) == 1);                 /* the doorbell may break quiet hours */
+        settle();
+        if (log_lines() != 2) { printf("FAIL hour %d: doorbell %d lines\n", h, log_lines()); fails++; }
+    }
+    g_hour = 23;                                                     /* exception off: the doorbell waits too */
+    defaults();
+    settings.sound_quiet_urgent = 0;
+    unlink(logf);
+    sound_play(SOUND_DOORBELL, "night");
+    settle();
+    CHECK(log_lines() == 0);
+    g_hour = 12;
 
     { char c[300]; snprintf(c, sizeof c, "rm -rf %s", dir); if (system(c)) {} }
     if (fails) { printf("%d check(s) failed\n", fails); return 1; }
