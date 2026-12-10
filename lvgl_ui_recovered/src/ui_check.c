@@ -13,6 +13,7 @@
  *   OUTSIDE   the text sticks out of its parent (button, card)
  *   OFFSCR    the text lies partly outside the screen
  *   TIGHT     the text leaves less than 12 px (both sides together) inside its button
+ *   NOGLYPH   the font has no glyph for a character of the text (drawn as an empty box)
  *
  * Text is measured with the real font, so it is only as good as the sim.
  * Objects inside a scrolled list are skipped for OUTSIDE/OFFSCR: a row that
@@ -70,10 +71,31 @@ static void report(const char * kind, lv_obj_t * o, const lv_area_t * a, const c
     const char * t = lv_obj_check_type(o, &lv_label_class) ? lv_label_get_text(o) : "";
     char buf[48]; size_t k = 0;
     for (; t[k] && k < sizeof buf - 1; k++) buf[k] = (t[k] == '\n') ? ' ' : t[k];
+    /* never end inside a UTF-8 character ("€" is 3 bytes): back up to its first byte, so the
+     * printed text, and an allow-list line copied from it, stays valid UTF-8 */
+    if (t[k]) while (k > 0 && ((unsigned char)t[k] & 0xC0) == 0x80) k--;
     buf[k] = 0;
     printf("[check] %-12s %-8s \"%s\" %d,%d %dx%d  %s\n", g_name ? g_name : "?", kind, buf,
            (int)a->x1, (int)a->y1, (int)lv_area_get_width(a), (int)lv_area_get_height(a), detail);
     n_found++;
+}
+
+/* First character of the label's text that its font (or the font's fallback) has no glyph
+ * for, 0 when all are there. LVGL draws such a character as an empty box, which none of
+ * the size checks see: the € in a 16 px label on Toon 1 showed as one for weeks.
+ * Recolor markers and line breaks are plain ASCII, which every font has. */
+static uint32_t missing_glyph(lv_obj_t * o)
+{
+    const lv_font_t * f = lv_obj_get_style_text_font(o, LV_PART_MAIN);
+    const char * txt = lv_label_get_text(o);
+    uint32_t i = 0;
+    while (txt[i]) {
+        uint32_t cp = _lv_txt_encoded_next(txt, &i);
+        if (cp < 0x20 || cp == 0x200B) continue;   /* \n, \t; zero-width space */
+        lv_font_glyph_dsc_t g;
+        if (!lv_font_get_glyph_dsc(f, &g, cp, 0)) return cp;
+    }
+    return 0;
 }
 
 /* The area the text of a label takes: its size with the font, placed by text-align. */
@@ -149,6 +171,12 @@ static void collect(lv_obj_t * o)
             lab_t * L = &labs[n_labs++];
             L->o = o; L->t = a; L->scrolled = in_scroll(o);
             if (tr) report("TRUNC", o, &a, "text does not fit its box");
+            uint32_t mg = missing_glyph(o);
+            if (mg) {
+                char d[48];
+                snprintf(d, sizeof d, "font has no glyph U+%04X", (unsigned)mg);
+                report("NOGLYPH", o, &a, d);
+            }
             if (wc) report("WRAPCUT", o, &a, "wrapped text is taller than the box");
         }
     } else if (lv_obj_check_type(o, &lv_btn_class) && n_btns < MAXL) {

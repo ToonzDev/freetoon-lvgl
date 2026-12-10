@@ -639,6 +639,29 @@ void ep_start(void) {
 int ep_dynamic(int com) { return com == EP_GAS ? settings.dyn_gas : settings.dyn_elec; }
 int ep_dynamic_any(void) { return settings.dyn_elec || settings.dyn_gas; }
 
+#ifdef SIM
+/* Simulator only (SIM_DATA=full|long|extreme): fixed hourly market prices for
+ * yesterday, today and tomorrow instead of an EnergyZero fetch, so the prices
+ * screen shows its chart and not "Prijzen laden...". No worker thread is
+ * started, so nothing is fetched and the render is the same on every run.
+ * extreme: very high and negative prices (number width, axis range). */
+void ep_sim_seed(int extreme) {
+    g_started = 1;                       /* ep_start() is now a no-op: no network */
+    int32_t now_hr = (int32_t)(time(NULL) / 3600);
+    int32_t from = now_hr - now_hr % 24 - 24, n = 72;
+    int32_t hr[72]; float pe[72], pg[72];
+    for (int i = 0; i < n; i++) {
+        int h = (int)((from + i) % 24);
+        /* a day shape: cheap at night and at midday (solar), dear at 8 and 18 h */
+        float e = 0.08f + 0.06f * (h == 7 || h == 8 || h == 17 || h == 18 || h == 19) - 0.05f * (h >= 11 && h <= 14);
+        if (extreme) e = (h >= 12 && h <= 14) ? -0.45f : (h == 18 ? 1.85f : e);
+        hr[i] = from + i; pe[i] = e; pg[i] = extreme ? 2.95f : 0.52f;
+    }
+    h_merge(EP_ELEC, hr, pe, n);
+    h_merge(EP_GAS, hr, pg, n);
+}
+#endif
+
 double ep_allin(int com, double market) {
     return market * VAT + (com == EP_GAS ? settings.dyn_gas_surcharge : settings.dyn_elec_surcharge);
 }

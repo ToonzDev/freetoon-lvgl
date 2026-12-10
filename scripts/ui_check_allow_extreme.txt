@@ -1,0 +1,11 @@
+# Known findings with SIM_DATA=extreme (on top of ui_check_allow.txt). Same rules: the file
+# may only shrink; a new line needs a reason in the PR text.
+#
+# Water pressure 0.3 bar raises an alarm banner that is drawn over the tile on purpose: an
+# alarm must cover what is under it (decided 10 Dec 2026).
+[check] home OVERLAP "30.5"
+[check] home OVERLAP "°C"
+[check] home_stock OVERLAP "0,3 bar"
+# Toon 1 "384 W" under the floating devices button: see ui_check_allow_full.txt.
+[check] home ONBTN "384 W"
+

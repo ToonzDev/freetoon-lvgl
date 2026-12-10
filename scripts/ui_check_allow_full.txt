@@ -1,0 +1,8 @@
+# Known findings with SIM_DATA=full (on top of ui_check_allow.txt). Same rules: the file
+# may only shrink; a new line needs a reason in the PR text.
+#
+# Toon 1: the floating devices button (top right of the screen) covers the top of the
+# "384 W" label box in the Energie tile when the dynamic price line pushes the watts up.
+# The digits do not touch the button; floating buttons are meant to sit over the tile.
+[check] home ONBTN "384 W"
+

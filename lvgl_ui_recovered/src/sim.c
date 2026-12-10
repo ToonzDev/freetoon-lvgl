@@ -432,6 +432,91 @@ static void sim_ma_mock(void) {
     lv_timer_create(sim_ma_replies, 1000, NULL);
 }
 
+/* SIM_DATA=<mode> reshapes the mock data of mock_state() so one screen can be rendered with
+ * data that hides or shows layout problems (phase 0 data matrix). Applied last, on top of
+ * the normal mock, so each other SIM_* switch still works.
+ *   normal   (default) the usual mock
+ *   full     lists filled where the default mock leaves them empty or "(laden)": wifi networks,
+ *            Itho settings, hourly energy prices (also on in long and extreme)
+ *   empty    no lists: no lights, devices, events, waste dates
+ *   long     very long names in every list (tests wrapping, clipping, truncation)
+ *   extreme  largest and smallest numbers (tests number width)
+ * Only the sim reads this; nothing in the app changes. */
+/* SIM_DATA=long: fill a name field up to its size limit, as a user with a very long name
+ * would. The number keeps rows apart; it is cut off first when the field is short, which
+ * is fine (the point is a full-width name). Copied by hand, so the cut is on purpose and
+ * not a -Wformat-truncation warning. */
+static void fill_long(char * dst, size_t n, const char * base, int i) {
+    char tmp[160];
+    snprintf(tmp, sizeof tmp, "%s %d", base, i);
+    size_t len = strlen(tmp);
+    if (len > n - 1) len = n - 1;
+    memcpy(dst, tmp, len);
+    dst[len] = 0;
+}
+
+/* Modes that show filled lists (not the empty default of a headless sim). */
+static int data_loaded(void) {
+    const char * m = getenv("SIM_DATA");
+    return m && (!strcmp(m, "full") || !strcmp(m, "long") || !strcmp(m, "extreme"));
+}
+extern void screen_wifi_sim_aps(int long_names);
+static void prep_wifi(void) {
+    if (data_loaded()) screen_wifi_sim_aps(!strcmp(getenv("SIM_DATA"), "long"));
+}
+
+static void apply_data_mode(void) {
+    const char * m0 = getenv("SIM_DATA");
+    if (data_loaded()) {
+        /* Itho settings table (Ventilatie - Instellingen): normally fetched over HTTP. */
+        static const char * VL[] = { "Ventilation level low (%)", "Ventilation level medium (%)",
+            "Ventilation level high (%)", "Timer duration 1 (min)", "Timer duration 2 (min)",
+            "Timer duration 3 (min)", "CO2 setpoint (ppm)", "Filter interval (days)" };
+        for (int i = 0; i < VENT_SETTING_COUNT; i++) {
+            vent_setting_t * s = &vent_settings[i];
+            s->idx = i; s->loaded = 1; s->minimum = 0; s->maximum = 255;
+            s->current = !strcmp(m0, "extreme") ? 65535 : 20 + (i * 7) % 80;
+            if (!strcmp(m0, "long"))
+                snprintf(s->label, sizeof s->label, "Ventilation level when the CO2 sensor reports a high value in the night (%%) %d", i);
+            else
+                snprintf(s->label, sizeof s->label, "%s", VL[i % 8]);
+        }
+        extern void ep_sim_seed(int extreme);
+        settings.dyn_elec = 1; settings.dyn_gas = 1;
+        ep_sim_seed(!strcmp(m0, "extreme"));
+    }
+    const char * m = getenv("SIM_DATA");
+    if (!m || !strcmp(m, "normal") || !strcmp(m, "full")) return;
+    static const char LONG[] = "Woonkamer plafondlamp boven de eettafel links";
+    if (!strcmp(m, "empty")) {
+        hue_state.count = 0; hue_state.group_count = 0;
+        ha_device_count = 0;
+        calendar_state.count = 0;
+        waste_state.connected = 0; waste_state.event_count = 0;
+        for (int i = 0; i < WASTE_TYPES; i++) waste_state.items[i].date[0] = 0;
+    } else if (!strcmp(m, "long")) {
+        for (int i = 0; i < hue_state.count; i++)
+            fill_long(hue_state.lights[i].name, sizeof hue_state.lights[i].name, LONG, i + 1);
+        for (int i = 0; i < hue_state.group_count; i++)
+            fill_long(hue_state.groups[i].name, sizeof hue_state.groups[i].name, LONG, i + 1);
+        for (int i = 0; i < ha_device_count; i++) {
+            fill_long(ha_devices[i].name, sizeof ha_devices[i].name, LONG, i + 1);
+            snprintf(ha_devices[i].area, sizeof ha_devices[i].area, "Begane grond, achterkamer");
+        }
+        for (int i = 0; i < calendar_state.count && i < CAL_MAX; i++)
+            snprintf(calendar_state.ev[i].summary, sizeof calendar_state.ev[i].summary,
+                     "%s, vergadering met het hele team", LONG);
+    } else if (!strcmp(m, "extreme")) {
+        toon_state.indoor_temp = 30.5f;
+        toon_state.setpoint = 30.0f;
+        toon_state.water_pressure = 0.3f;
+        hw_state.power_w = 99999.0f;
+        ha_state.solar_w = 12345.0f;
+    } else {
+        fprintf(stderr, "[sim] SIM_DATA=%s unknown (normal, empty, long, extreme)\n", m);
+    }
+}
+
 static void mock_state(void) {
     /* SIM_MA=own (with SIM_RETOON=1 or TOONUI_ZWAVE_OWN=1): the meter
      * adapter from FreeToon's own Z-Wave driver, i.e. its API on
@@ -865,6 +950,7 @@ static void mock_state(void) {
         snprintf(D->area, sizeof D->area, "%s", d[i].area);
         if (d[i].type == HADEV_COVER) snprintf(D->state, sizeof D->state, "%s", d[i].pos > 0 ? "open" : "closed");
     }
+    apply_data_mode();
 }
 
 typedef lv_obj_t * (*create_fn)(void);
@@ -1023,7 +1109,7 @@ static const sim_screen_t SCREENS[] = {
     { "marketplace",   screen_marketplace_create,         0,         NULL },
     { "zwave",         screen_zwave_create,               0,         NULL },
     { "ble",           screen_ble_create,                 SCR_OWNED, NULL },
-    { "wifi",          screen_wifi_create,                0,         NULL },
+    { "wifi",          screen_wifi_create,                0,         prep_wifi },
     { "adapters",      screen_adapters_create,            0,         NULL },
     { "meteradapters", screen_meteradapters_create,       0,         NULL },
     { "domoticz",      screen_domoticz_create,            0,         NULL },
@@ -2450,7 +2536,7 @@ int main(int argc, char ** argv) {
     const char * out = (argc > 2) ? argv[2] : "/tmp/sim.ppm";
     create_fn fn = screen_home_create;
     for (int i = 0; i < N_SCREENS; i++)
-        if (!strcmp(mode, SCREENS[i].name)) { fn = SCREENS[i].fn; break; }
+        if (!strcmp(mode, SCREENS[i].name)) { fn = SCREENS[i].fn; if (SCREENS[i].prep) SCREENS[i].prep(); break; }
     if (!strcmp(mode, "dimgrid")) { settings.dim_custom_enabled = 1; fn = screen_dim_create; }   /* custom dim */
     if (!strcmp(mode, "dim"))     { settings.dim_custom_enabled = 0; fn = screen_dim_create; }   /* classic dim */
     /* Homey as on the Toon (main.c): with enable_homey + homey_host in the

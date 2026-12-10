@@ -98,6 +98,10 @@ there is no 16 px step.
 - [ ] TODO later: the data matrix (long names, extreme numbers) in the CI run.
 - [ ] Data matrix per screen: empty, normal, long names, extreme numbers, NL/EN, dark/light, Toon 1/2.
       Today the default mock hides many cases (lists show "(laden)", wifi has no networks).
+      Started (branch `sim-data-matrix`): `SIM_DATA=normal|full|empty|long|extreme` in `sim.c`;
+      `DATA_MODES="normal full empty long extreme" scripts/ui_check_matrix.sh <bin>` (default: normal only).
+      `full` fills wifi networks, the Itho settings table and hourly energy prices (`ep_sim_seed`, sim only,
+      no network). Still open: heater (no OTGW host), forecast radar, calendar, `empty` for those lists.
 
 ### Phase 0: open after the 10 Dec PRs (sheets A, data matrix B, UI fixes C)
 A = `sim-sheets-script`, B = `sim-data-matrix` (on A), C = `ui-fix-glyphs-m3`. All three were
@@ -113,10 +117,9 @@ Not tested yet:
       `apt-get install faketime` to the `sim` job.
 
 Still to do:
-- [ ] When B and C are both merged: delete the lines marked "fixed in branch ui-fix-glyphs-m3" in
-      `scripts/ui_check_allow_{full,long,extreme}.txt`, and add the "..." lines for cut device names
-      to `ui_check_allow_long.txt` (`devices TRUNC "Woonkamer plafondlamp boven de..."` and the shorter
-      forms; run `DATA_MODES=long` to get them).
+- [x] Allow-lists after C: B was rebased on main after C (5251d66) was merged, so the per-mode
+      allow-lists never had the lines for what C fixed; `ui_check_allow_long.txt` has the "..."
+      lines for cut device names (`devices TRUNC "Woonkamer plafondlamp boven de..."` and shorter).
 - [ ] Data matrix: no data yet for the heater (needs a mock OTGW host), the forecast radar and the
       calendar; `empty` does not cover the new wifi, Itho settings and price lists.
 - [ ] Checker gap: with `SIM_DATA=long` on Toon 1 most device rows wrapped onto their state line,
