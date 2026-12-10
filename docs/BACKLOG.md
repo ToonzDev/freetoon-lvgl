@@ -1105,5 +1105,6 @@
   - Speech: Sonos makes none; `audioClip` plays a URL. FreeToon fetches an MP3 of the text from a TTS service (free, no key, Dutch: to be chosen) and serves it on :10081 so the speaker can fetch it.
   - S1 speakers (no port 1443): fall back to UPnP (`SetAVTransportURI` + `Play`, then put the old state back) or say "needs an S2 speaker".
 - **Where**: a "Bericht" button on the Sonos screen (text via the keyboard, a list of saved texts, speaker and volume), plus `POST /api/sonos/say` so Home Assistant / Telegram / rules can use it too.
-- **Open**: which TTS source (free, no key, Dutch); the exact audioClip message (from sonos-websocket); S1 fallback or not; how long a text may be.
+- **Test setup** (looked up 2026-12-10 from .16): six Sonos One speakers, all S2 (swGen 2), port 1443 answers on each (403 without the API key, as expected): Keuken and Zolder are stereo pairs (two speakers each), plus Martin and Johan. FreeToon's Sonos app uses Keuken (192.168.2.25). In a stereo pair the clip goes to the pair's coordinator.
+- **Open**: which TTS source (free, no key, Dutch); the exact audioClip message (from sonos-websocket); for other users' S1 speakers: UPnP fallback or "needs an S2 speaker"; how long a text may be.
 - Sources: Sonos audioClip reference (docs.sonos.com/reference/audioclip); sonos-websocket (websocket.py); Home Assistant forum threads on Sonos announce and port 1443.
