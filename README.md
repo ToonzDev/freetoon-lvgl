@@ -124,14 +124,21 @@ FreeToon never locks you in. The stock Eneco software stays on the Toon, untouch
   without SSH. Your choice is stored in `/mnt/data/ui_choice`.
 * **Safety net:** after three failed starts the Toon falls back to the stock UI by itself.
 * **Uninstall:** `./install.sh --uninstall` (on the Toon or from a PC) stops FreeToon,
-  puts the stock `qt-gui` rows back in `/etc/inittab` and removes FreeToon and all its
+  puts the stock `qt-gui` rows back in `/etc/inittab` and removes FreeToon and its
   files. The original software keeps running as before.
 
-Uninstall also deletes everything FreeToon wrote to `/mnt/data`: the helper
-binaries, the bridge and integration configs, the Z-Wave pairing, history, layouts and
-tokens. Files of the stock software and of the Toon Software Collective (`/mnt/data/tsc`)
-are not touched. One folder stays on purpose, `/mnt/data/freetoon_rrd_backup`: it holds
-copies of the Toon's own statistics files from before FreeToon repaired them.
+Uninstall also deletes what FreeToon wrote to `/mnt/data`: the helper binaries, the
+bridge and integration configs, layouts and tokens. Files of the stock software and of
+the Toon Software Collective (`/mnt/data/tsc`) are not touched. Three things stay on
+purpose, so a reinstall picks them up again:
+
+* `/mnt/data/freetoon_hist`: FreeToon's own statistics history;
+* `/mnt/data/freetoon_zwave.cfg`: the devices paired with FreeToon's own Z-Wave driver;
+* `/mnt/data/freetoon_rrd_backup`: copies of the Toon's own statistics files from
+  before FreeToon repaired them.
+
+To remove those as well: `rm -rf /mnt/data/freetoon_hist /mnt/data/freetoon_zwave.cfg
+/mnt/data/freetoon_rrd_backup`.
 
 ## Install
 
