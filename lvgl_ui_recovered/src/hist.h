@@ -114,6 +114,7 @@ char * hist_format_rrd(const hist_pt_t * pts, int n, int readable, int null_nan)
  * yet. When the import has not run it is started (the store switched on if
  * needed); calling again later shows the progress. On ReToon: NULL. */
 const char * hist_ready_for_retoon(void);
+int hist_ready_transient(void);       /* after a "not yet": 1 = waiting helps */
 
 /* ReToon: the plug counters in our own store (Z-Wave plugs and HomeWizard
  * sockets; hcb_rrd's plug loggers after the import, "smartplug_<node>" for

@@ -2114,8 +2114,12 @@ static void on_uimode_picker(lv_event_t * e) {
         lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
 }
 
+static lv_timer_t * g_retoon_ready_timer;   /* "Naar ReToon" waiting for the statistics */
+static int g_retoon_ready_tries;
 static void uimode_confirm_dismiss(void) {
     if (g_retoon_timer) { lv_timer_del(g_retoon_timer); g_retoon_timer = NULL; }
+    if (g_retoon_ready_timer) { lv_timer_del(g_retoon_ready_timer); g_retoon_ready_timer = NULL; }
+    g_retoon_ready_tries = 0;
     if (confirm_uimode) { lv_obj_del_async(confirm_uimode); confirm_uimode = NULL; }
     b_uimode_no = NULL;
     b_uimode_yes = NULL;
@@ -2194,18 +2198,52 @@ static void retoon_status_cb(lv_timer_t * t) {
     }
 }
 
+/* "Naar ReToon" while the statistics are still being prepared: the dialog
+ * shows the progress and tries again by itself (user report 2026-12-10: a
+ * "probeer het opnieuw" meant closing the dialog and tapping again). */
+#define RETOON_READY_RETRY_MS 5000
+#define RETOON_READY_MAX      180            /* retries: 15 minutes */
+static lv_timer_t * g_retoon_ready_timer = NULL;
+static int g_retoon_ready_tries = 0;
+static void uimode_yes_to_retoon(void);
+static void retoon_ready_retry_cb(lv_timer_t * t) {
+    (void)t;
+    if (!lbl_uimode_body || !lv_obj_is_valid(lbl_uimode_body)) {   /* the dialog went away */
+        if (g_retoon_ready_timer) { lv_timer_del(g_retoon_ready_timer); g_retoon_ready_timer = NULL; }
+        return;
+    }
+    uimode_yes_to_retoon();
+}
+
 static void uimode_yes_to_retoon(void) {
     /* The history has to be in FreeToon's own store before the Eneco
      * programs (hcb_rrd) are left behind; the history stream says why not. */
     const char * why = hist_ready_for_retoon();
     if (why) {
-        char msg[400];
-        snprintf(msg, sizeof msg, "%s\n%s", tr("ReToon kan nog niet gestart worden:", "ReToon cannot be started yet:"), why);
+        char msg[480];
         if (b_uimode_yes) lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
+        if (hist_ready_transient() && g_retoon_ready_tries < RETOON_READY_MAX) {
+            /* waiting helps: show it, keep "Annuleren", try again by itself */
+            snprintf(msg, sizeof msg, "%s\n%s", why,
+                     tr("FreeToon gaat vanzelf verder zodra dat klaar is.",
+                        "FreeToon carries on by itself as soon as that is done."));
+            uimode_body(msg, 0xffcc66, 0);
+            if (g_retoon_ready_tries++ == 0)
+                fprintf(stderr, "[uimode] ReToon waits for the statistics: %s\n", why);
+            if (!g_retoon_ready_timer)
+                g_retoon_ready_timer = lv_timer_create(retoon_ready_retry_cb, RETOON_READY_RETRY_MS, NULL);
+            return;
+        }
+        if (g_retoon_ready_timer) { lv_timer_del(g_retoon_ready_timer); g_retoon_ready_timer = NULL; }
+        g_retoon_ready_tries = 0;
+        snprintf(msg, sizeof msg, "%s\n%s", tr("ReToon kan nog niet gestart worden:", "ReToon cannot be started yet:"), why);
         uimode_body(msg, 0xff8866, 1);
         fprintf(stderr, "[uimode] ReToon not started: %s\n", why);
         return;
     }
+    if (g_retoon_ready_timer) { lv_timer_del(g_retoon_ready_timer); g_retoon_ready_timer = NULL; }
+    if (g_retoon_ready_tries) fprintf(stderr, "[uimode] statistics ready after %d check(s): ReToon starts\n", g_retoon_ready_tries);
+    g_retoon_ready_tries = 0;
     if (b_uimode_yes) lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
     if (b_uimode_no)  lv_obj_add_flag(b_uimode_no, LV_OBJ_FLAG_HIDDEN);
     settings_save();

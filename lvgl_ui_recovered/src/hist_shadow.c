@@ -1103,9 +1103,17 @@ static void checkpoint_all(void) {
     pthread_mutex_unlock(&g_mtx);
 }
 
+/* After hist_ready_for_retoon() said "not yet": 1 when waiting helps (the
+ * import is running, the plug map is being written, hcb_rrd may come back),
+ * so the "Naar ReToon" dialog retries by itself; 0 when the user has to act
+ * (too little room, the store cannot be made). */
+static int g_ready_transient = 0;
+int hist_ready_transient(void) { return g_ready_transient; }
+
 const char * hist_ready_for_retoon(void) {
     static char msg[400];
     char p[300];
+    g_ready_transient = 0;
     if (hist_own_only()) return NULL;
     if (settings.client_mode) return NULL;         /* a client keeps no history: its master's stays */
     if (!enabled()) {                              /* the store is off: switch it on now */
@@ -1147,6 +1155,8 @@ const char * hist_ready_for_retoon(void) {
     }
     int running = g_import_running;
     if (!running) start_threads(1);                /* import now (also writes the plug map) */
+    /* waiting helps (the screen retries by itself) unless there is no room */
+    g_ready_transient = !g_no_room;
     if (g_no_room)
         snprintf(msg, sizeof msg, "Er is te weinig vrije ruimte om de statistieken over te zetten naar "
                  "FreeToon's eigen opslag (%d van %d klaar). Maak ruimte vrij en probeer het opnieuw.", done, total);

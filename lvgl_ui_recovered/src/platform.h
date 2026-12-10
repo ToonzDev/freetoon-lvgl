@@ -79,5 +79,8 @@ int platform_retoon_status(char * state, size_t sn, int * step, int * steps, cha
  * text saying why not, shown to the user. Implemented in hist_shadow.c
  * (declared in hist.h as well). */
 const char * hist_ready_for_retoon(void);
+/* After a "not yet": 1 when waiting helps (the dialog retries by itself),
+ * 0 when the user has to act (too little room). In hist_shadow.c. */
+int hist_ready_transient(void);
 
 #endif
