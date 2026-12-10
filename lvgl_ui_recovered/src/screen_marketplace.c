@@ -43,7 +43,7 @@
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * list_box = NULL;
 static lv_obj_t * status_lbl = NULL;
-static char       catalog_buf[16384];
+static char       catalog_buf[65536];   /* the catalog is ~6 KB with 17 apps */
 static int        catalog_len = 0;
 
 /* One row of the rendered list. */
@@ -65,7 +65,9 @@ typedef struct {
     int is_updating;
 } integration_t;
 
-#define MAX_INTEGRATIONS 16
+/* Apps kept from the catalog. It was 16, and the 17th app in the catalog
+ * (Bordspellen, 2026-12-10) silently never showed. */
+#define MAX_INTEGRATIONS 48
 static integration_t entries[MAX_INTEGRATIONS];
 static int           entry_count = 0;
 static char          g_fetch_msg[128] = "";

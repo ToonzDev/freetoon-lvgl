@@ -539,7 +539,7 @@ void client_link_apply_state(const char * j) {
     if (!own_source(tile_slots_own_app_count() > 0))
     {
         const char * p = find_array(j, "integrations");
-        integration_meta_t tmp[MAX_INSTALLED_INTEGRATIONS];
+        static integration_meta_t tmp[MAX_INSTALLED_INTEGRATIONS];   /* ~50 KB: not on the stack */
         memset(tmp, 0, sizeof tmp);
         int idx = 0;
         char obj[800];

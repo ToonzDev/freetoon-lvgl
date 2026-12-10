@@ -103,7 +103,7 @@ typedef struct integration_meta_s {
     volatile long  latest_epoch;
 } integration_meta_t;
 
-#define MAX_INSTALLED_INTEGRATIONS 16
+#define MAX_INSTALLED_INTEGRATIONS 32
 
 /* Scan /mnt/data/integrations/<id>/manifest.json at boot; subscribe to each
  * service via BoxTalk. Idempotent — safe to call again to pick up new

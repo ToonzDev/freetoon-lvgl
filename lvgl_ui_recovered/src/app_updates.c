@@ -23,7 +23,7 @@
 #define INSTALL_HELPER "/mnt/data/integrations-install.sh"
 #define INTEG_ROOT     "/mnt/data/integrations"
 
-#define CAT_MAX 32
+#define CAT_MAX 64
 
 typedef struct {
     char id[33];
@@ -205,7 +205,7 @@ static void recompute_locked(void) {
 
 void app_updates_check_now(void) {
     if (settings.client_mode) return;   /* apps are managed on the master */
-    static char buf[16384];
+    static char buf[65536];
     char url[256];
     snprintf(url, sizeof url, "%s?t=%ld", CATALOG_URL, (long)time(NULL));
     buf[0] = 0;
