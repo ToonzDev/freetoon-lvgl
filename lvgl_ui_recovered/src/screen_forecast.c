@@ -348,6 +348,29 @@ static void radar_load_start(void) {
     radar_build_hint();
 }
 
+/* Waiting for a fresh GIF (none on disk, or too old to show): look every
+ * half second instead of at the next 5 s refresh. weather.c fetches it within
+ * about a second, so the empty radar lasted up to 5 s for nothing. */
+#define RADAR_WAIT_MS   500
+#define RADAR_WAIT_MAX  120                 /* 60 s, then the 5 s refresh carries on */
+static lv_timer_t * radar_wait_timer = NULL;
+static int radar_wait_n = 0;
+static void radar_ensure(void);
+static void radar_wait_cb(lv_timer_t * t) {
+    (void)t;
+    if (!scr_root || fc_view_mode != 0 || lv_scr_act() != scr_root || radar_build
+        || ++radar_wait_n > RADAR_WAIT_MAX) {
+        lv_timer_del(radar_wait_timer);
+        radar_wait_timer = NULL;
+        return;
+    }
+    radar_ensure();
+}
+static void radar_wait_start(void) {
+    radar_wait_n = 0;
+    if (!radar_wait_timer) radar_wait_timer = lv_timer_create(radar_wait_cb, RADAR_WAIT_MS, NULL);
+}
+
 /* The radar is wanted (radar view): load it when there is no frame set yet, or the GIF on
  * disk is a newer one than the frames on show. `loading_screen`: called while this screen
  * is being loaded, when lv_scr_act() is still the previous one. */
@@ -357,9 +380,15 @@ static void radar_ensure_for(int loading_screen) {
     weather_radar_want(1, WEATHER_RADAR_WANT_UI_S);       /* on show: fetch it now if it is old */
     if (radar_build) return;                              /* already converting */
     rp_file_id_t file;
-    if (!rp_file_id_get(RADAR_FILE, &file) || access(RADAR_FILE, R_OK) != 0) return;
+    if (!rp_file_id_get(RADAR_FILE, &file) || access(RADAR_FILE, R_OK) != 0) {
+        radar_wait_start();
+        return;
+    }
     /* too old to pass for now: the empty radar until the fresh one comes */
-    if (weather_radar_age((long)file.mtime) > WEATHER_RADAR_SHOW_MAX_S) return;
+    if (weather_radar_age((long)file.mtime) > WEATHER_RADAR_SHOW_MAX_S) {
+        radar_wait_start();
+        return;
+    }
     if (!radar_cur || radar_file_new()) radar_load_start();
 }
 static void radar_ensure(void) { radar_ensure_for(0); }
