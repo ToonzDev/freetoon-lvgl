@@ -116,6 +116,41 @@ X-FreeToon-Token: <sleutel>
 - De popup ververst het beeld ongeveer elke seconde en sluit na het aantal seconden uit dezelfde instellingen.
 - Met Home Assistant werkt het ook nog zoals voorheen: de popup opent zodra de trigger-entiteit "aan" gaat.
 
+## Sonos laten spreken (Audiobericht)
+
+Met dezelfde sleutel kun je een Sonos-speaker een tekst laten voorlezen, bijvoorbeeld "De was is klaar" vanuit Home Assistant. Het bericht klinkt over de muziek heen; daarna gaat de muziek gewoon verder.
+
+```
+POST http://<ip-van-de-toon>:10081/api/sonos/say
+X-FreeToon-Token: <sleutel>
+Content-Type: application/json
+
+{"text": "De was is klaar", "room": "Keuken", "volume": 40}
+```
+
+- **text** (verplicht): wat de speaker zegt, hoogstens 200 tekens. In het Nederlands, of in het Engels als FreeToon op Engels staat.
+- **room**: de ruimte zoals in de Sonos-app (`"Keuken"`), of `"all"` voor alle ruimtes. Zonder `room` is het de ruimte die in de Sonos-app van FreeToon gekozen is.
+- **volume**: 1 tot 100, alleen voor dit bericht. Zonder `volume` gebruikt de speaker zijn eigen volume.
+- **Antwoord:** `{"ok":true,"rooms":"Keuken"}`. Bestaat de ruimte niet, dan staan in de foutmelding de ruimtes die er wel zijn.
+- **Nodig:** de Sonos-app uit de Marketplace (FreeToon vindt de speakers via de speaker die daar gekozen is) en S2-speakers. De spraak komt van Google Translate; de speaker haalt die zelf op, dus hij moet internet hebben.
+- Hoogstens 10 berichten per minuut.
+- Op de Toon zelf: de knop **Bericht** op het Sonos-scherm.
+
+**Home Assistant:**
+
+```yaml
+rest_command:
+  toon_zeg:
+    url: http://<ip-van-de-toon>:10081/api/sonos/say
+    method: POST
+    headers:
+      X-FreeToon-Token: <sleutel>
+    content_type: application/json
+    payload: '{"text": "{{ tekst }}", "room": "{{ ruimte | default(\'Keuken\') }}"}'
+```
+
+Daarna in een automatisering: actie `rest_command.toon_zeg` met `tekst: De was is klaar`.
+
 ## Via Telegram
 
 Heb je de FreeToon Telegram-bot ingesteld (Instellingen → Telegram)? Dan kan elke goedgekeurde chat een melding sturen:

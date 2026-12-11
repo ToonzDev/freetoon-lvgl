@@ -23,6 +23,8 @@
 #define _GNU_SOURCE      /* strcasestr */
 #include "notify_ext.h"
 #include "strutil.h"
+#include "sonos_say.h"
+#include "minijson.h"
 #include "pwa_server.h"
 #include "boxtalk.h"
 #include "thermostat.h"
@@ -2304,6 +2306,7 @@ static int path_is_public(const char * path) {
      * private address, not a login */
     if (!strcmp(path, "/api/notify")) return 1;
     if (!strcmp(path, "/api/doorbell")) return 1;     /* the same checks as /api/notify */
+    if (!strcmp(path, "/api/sonos/say")) return 1;    /* the same checks as /api/notify (#127) */
     return 0;
 }
 
@@ -3898,6 +3901,47 @@ static int handle_doorbell_post(int fd, const char * req, const char * body) {
     return send_json_response(fd, 200, "{\"ok\":true}");
 }
 
+/* POST /api/sonos/say (#127): a Sonos speaker reads a text out loud, over
+ * what is playing. Same checks as /api/notify (notifications on, LAN, the
+ * token). Body: {"text": "...", "room": "Keuken" | "all" (default: the Sonos
+ * app's room), "volume": 1..100 (default: the speaker's own)}. At most 10 a
+ * minute. Answers {"ok":true,"rooms":"Keuken"} or {"error": ...}. */
+static int handle_sonos_say_post(int fd, const char * req, const char * body) {
+    int sent;
+    if (ext_push_auth(fd, req, body, &sent) != 0) return sent;
+    static time_t win_start;
+    static int win_n;
+    time_t now = time(NULL);
+    if (now - win_start >= 60) { win_start = now; win_n = 0; }
+    if (++win_n > 10) return send_json_response(fd, 429, "{\"error\":\"too many (10 per minute)\"}");
+
+    char text[4 * SONOS_SAY_MAX_TEXT + 8] = "", room[64] = "";
+    int volume = 0;
+    if (!body || !mj_str(body, "text", text, sizeof text) || !text[0])
+        return send_json_response(fd, 400, "{\"error\":\"need text\"}");
+    mj_str(body, "room", room, sizeof room);
+    extract_int(body, "volume", &volume);
+    if (volume < 0) volume = 0;
+    if (volume > 100) volume = 100;
+
+    char msg[256], done[256], em[256], ed[256], out[700];
+    int rc = sonos_say(text, volume, room, msg, sizeof msg, done, sizeof done);
+    json_strcpy(em, msg, sizeof em);
+    json_strcpy(ed, done, sizeof ed);
+    fprintf(stderr, "[sonos_say] via /api/sonos/say: %s (%s)\n", msg, done[0] ? done : "-");
+    if (rc < 0) {
+        snprintf(out, sizeof out, "{\"error\":\"%s\"}", em);
+        return send_json_response(fd, 409, out);
+    }
+    if (rc == 0) {
+        snprintf(out, sizeof out, "{\"error\":\"%s\"}", em);
+        return send_json_response(fd, 502, out);
+    }
+    if (strcmp(msg, "ok")) snprintf(out, sizeof out, "{\"ok\":true,\"rooms\":\"%s\",\"error\":\"%s\"}", ed, em);
+    else snprintf(out, sizeof out, "{\"ok\":true,\"rooms\":\"%s\"}", ed);
+    return send_json_response(fd, 200, out);
+}
+
 static int handle_notify_post(int fd, const char * req, const char * body) {
     int sent;
     if (ext_push_auth(fd, req, body, &sent) != 0) return sent;
@@ -4447,6 +4491,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/api/v1/solar/source")) return handle_solar_source_post(fd, body);
         if (!strcmp(path, "/api/notify")) return handle_notify_post(fd, req, body);
         if (!strcmp(path, "/api/doorbell")) return handle_doorbell_post(fd, req, body);
+        if (!strcmp(path, "/api/sonos/say")) return handle_sonos_say_post(fd, req, body);
         /* POST /api/v1/marketplace/apps/<id>/state */
         if (!strncmp(path, "/api/v1/marketplace/apps/", 25)) {
             const char * tail = path + 25;
