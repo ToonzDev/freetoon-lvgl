@@ -159,7 +159,7 @@ static void rg_stats(const rg_content_t * c, rg_stats_t * s) {
     memset(s, 0, sizeof *s);
     s->first_off = -1;
     if (c->gn < 2) return;
-    s->span = (c->gn - (c->gstep >= 30 ? 0 : 1)) * c->gstep;       /* hourly data is drawn as bars: gn bars side by side */
+    s->span = (c->gn - 1) * c->gstep;                              /* point 0 at the left edge, the last at the right */
     s->now_off = ((c->now - c->gstart) % 1440 + 1440) % 1440;
     if (s->now_off > s->span) s->now_off = 0;
     int i0 = s->now_off / c->gstep;
@@ -358,7 +358,7 @@ static void draw_graph(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
         if (lv3[i].show) draw_hline(dc, gx0, gx1, YPX(lv3[i].mm), col_grid, 1);
     draw_hline(dc, gx0, gx1, base, col_grid, 1);
 
-    /* 24 h view: a faint vertical line every 3 hours (clock time), behind the bars */
+    /* 24 h view: a faint vertical line every 3 hours (clock time), behind the curve */
     if (c->gstep >= 30) {
         lv_color_t faint = lv_color_mix(col_grid, col_bg, LV_OPA_50);
         for (int m = ((c->gstart + 179) / 180) * 180; m - c->gstart <= st.span; m += 180) {
@@ -377,22 +377,8 @@ static void draw_graph(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
         }
         memcpy(sm, tmp, sizeof(float) * c->gn);
     }
-    /* Hourly data (the 24 h view) is drawn as one bar per hour: that is what the data is. 5 minute data
-     * is drawn as a smooth curve. */
-    int bars = c->gstep >= 30;
+    /* 5 minute data (3 h) and hourly data (24 h) are both drawn as the same smooth curve. */
     int ncol = gx1 - gx0 + 1;
-    if (bars) {
-        for (int b = 0; b < c->gn; b++) {
-            int xa = gx0 + (int)((long)(gx1 - gx0 + 1) * b / c->gn);
-            int xb = gx0 + (int)((long)(gx1 - gx0 + 1) * (b + 1) / c->gn) - 1;
-            if (xb - xa >= 4) xb--;                      /* a 1 px gap between bars when they are wide enough */
-            if (c->g[b] <= EPS) continue;
-            float ytop = (float)base - (float)gh * YF(c->g[b]);
-            if (ytop < (float)top) ytop = (float)top;
-            for (int x = xa; x <= xb; x++)
-                draw_vspan(dc, x, ytop, (float)base, col_fill, LV_OPA_70);     /* one blue, the same as the 3 h graph */
-        }
-    } else {
     /* The outline is drawn column by column with fractional edges (anti-aliased), the stroke thick
      * enough along steep flanks to look 2 px wide whatever the slope. */
     float yfv[1400];
@@ -420,7 +406,6 @@ static void draw_graph(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
         if (b0 < (float)top) b0 = (float)top;
         if (b1 > (float)base) b1 = (float)base;
         if (yf < (float)base - 0.3f) draw_vspan(dc, x, b0, b1, col_line, LV_OPA_COVER);
-    }
     }
 
     /* now (grey) and the first rain (white) */
@@ -453,7 +438,7 @@ static void draw_graph(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
         else draw_text(dc, fL, col_dim, gx1 - w - 1, ly, lv3[i].name);
     }
 
-    /* 24 h view: the highest hour gets its value, just above its bar (inside the bar when there is no room above) */
+    /* 24 h view: the highest hour gets its value, just above the curve's top (under it when there is no room above) */
     if (c->gstep >= 30 && st.peak > EPS) {
         int bi = -1;
         float bv = 0;
@@ -464,7 +449,7 @@ static void draw_graph(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
             fmt_mm(pn, sizeof pn, bv);
             snprintf(plab, sizeof plab, "%s %s", pn, tr("mm/u", "mm/h"));
             int pw = text_w(fL, plab);
-            int xc = gx0 + (int)((long)(gx1 - gx0 + 1) * (2 * bi + 1) / (2 * c->gn));
+            int xc = XOF(bi * c->gstep);
             int px0 = xc - pw / 2;
             if (px0 + pw > gx1) px0 = gx1 - pw;
             if (px0 < gx0) px0 = gx0;
