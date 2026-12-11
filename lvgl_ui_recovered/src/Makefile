@@ -147,7 +147,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  screen_lights.c screen_devices.c screen_marketplace.c screen_zwave.c screen_wifi.c wifi_eneco.c msgstore.c msg_eneco.c msg_local.c sensors.c zwave.c zwave_eneco.c zwave_own.c meteradapter_own.c thermostat.c retoon_bridge.c retoon_hvac_ui.c retoon_wifi.c schedule_retoon.c \
                  screen_adapters.c ketellog.c homey.c homey_parse.c screen_homey.c tile_lights.c screen_tile_lights.c tile_flows.c tile_dial.c tile_wifiqr.c radar_view.c radar_player.c radar_math.c notify_ext.c sound.c vent_homey.c logstamp.c switch_sched_core.c switch_schedule.c screen_switch_schedule.c boiler_remote.c minijson.c platform.c solar_app.c solar_acc.c solar_rrd.c app_settings.c screen_meteradapters.c ma_admin.c plugs.c screen_domoticz.c screen_hue.c screen_calendar.c screen_layout_editor.c screen_efanlamp.c \
                  screen_dim_layout_editor.c screen_dim_grid.c flame_anim.c thermo_quick.c \
-                 screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c \
+                 screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c ui_page.c \
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
                  stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c homewizard.c p1esphome.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c inbox.c rrd_push.c rrd_repair.c templogger.c \
                  wastecollection.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
@@ -168,9 +168,8 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  lv_font_os_reg_16.c lv_font_os_reg_18.c lv_font_os_reg_20.c \
                  lv_font_os_reg_24.c lv_font_os_reg_30.c lv_font_os_semi_28.c
 # Layout checker: simulator only (SIM_CHECK=1 toonui-sim all <dir>)
-# ui_page.c (page frame): simulator only until the first screen uses it, so the Toon binaries do not grow.
 ifneq (,$(filter sim sim1,$(TARGET)))
-APP_SRC += ui_check.c ui_page.c
+APP_SRC += ui_check.c
 endif
 ALL_SRC       := $(APP_SRC) $(LVGL_SRC) $(LVDRV_SRC)
 OBJ           := $(patsubst %.c,$(BUILDDIR)/%.o,$(ALL_SRC))

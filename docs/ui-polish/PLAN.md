@@ -140,9 +140,9 @@ Still to do:
 - [x] Compiler warnings, 106 to 91 (11 Dec): fixed misleading indentation (10: `screen_crypto`, `hue`, `layout`,
       `homeassistant`, `domoticz`), a signed/unsigned compare (`screen_domoticz`), a `/*` in a comment
       (`doorbell`) and 3 `-Wrestrict` guesses (`screen_chart_24h`, `tile_ext`: `copy_str()`). No behaviour change.
-- [ ] Warnings left: 89 `-Wformat-truncation` (a name or path is cut by design when it does not fit: whether
-      each one may be cut needs a look per call site) and 1 `-Wtype-limits` in `meteradapter.c` (the built-in
-      NILM table is empty on purpose).
+- [x] The other 89 `-Wformat-truncation` and the `-Wtype-limits` in `meteradapter.c` (11 Dec): `strutil.h`
+      (`str_copy()`, `str_printf()`) where a cut is meant, bigger buffers where a cut would be a bug.
+      Both builds now show 0 warnings.
 
 ### Phase 1: tokens (`ui_style.h`)
 Spacing, radius, type roles, status colours. See STYLEGUIDE.md. No pixel change.
@@ -172,8 +172,13 @@ Exit: no `LV_SYMBOL_CLOSE` button outside `ui_page.c`; checker shows 0 header fi
       `ui_page_set_subtitle()` and `ui_page_add_button()` (up to 3, left of the X, the title stops before them).
       Sim only for now (in `Makefile` next to `ui_check.c`), so the Toon binaries do not change (3,185,848 bytes).
       Registry screens `page` and `page_btns` show it for the checker, sheets and soak. No existing screen uses it.
-- [ ] Popup variant, then migrate screens one by one (simple owned screens first), each with an OLD/NEW sheet.
-      Move `ui_page.c` into `APP_SRC` with the first migrated screen.
+- [x] First screen on the frame (11 Dec): `screen_domoticz.c` (title, X, "Stekkers" button). `ui_page.c` is in
+      `APP_SRC` now; Toon 1 binary 3,235,000 to 3,239,096 bytes (+4,096, +0.13%). Look change: the title sits
+      about 4 px lower (centred on the X row), the "Stekkers" button is 120 design px wide (was 140) with an
+      8 px gap to the X (was 12). Own close button, title and back handler are gone from the screen.
+      Sim switch `SIM_HW_SOCKET=1` configures one HomeWizard socket so the button shows.
+- [ ] Popup variant, then migrate the other screens one by one (simple owned screens first), each with an
+      OLD/NEW sheet.
 
 ### Phase 2b: font step D (16 px) - DONE, merged (`4bd30fa`)
 D = B plus `LV_FONT_MONTSERRAT_16 1` and, on Toon 1 only (`DISP_HOR < DESIGN_HOR`), `px >= 12` maps to 16 px and `px >= 10` to 14 px. Toon 2 is unchanged.

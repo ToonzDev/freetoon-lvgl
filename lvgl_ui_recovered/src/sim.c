@@ -919,6 +919,12 @@ static void mock_state(void) {
         settings.enable_ha = 0;
     }
     ha_state.connected = 1;
+    /* SIM_HW_SOCKET=1: one HomeWizard Energy Socket is configured, so screens that show a
+     * "Stekkers" button (Domoticz, Hue) have it. Off by default: the other screens stay as they are. */
+    if (getenv("SIM_HW_SOCKET")) {
+        snprintf(settings.hw_socket_host[0], sizeof settings.hw_socket_host[0], "192.168.1.50");
+        snprintf(settings.hw_socket_name[0], sizeof settings.hw_socket_name[0], "Wasmachine");
+    }
     /* Solar production, so the Zonnepanelen tile has something to draw.
      * SIM_NO_SOLAR=1 renders the unconfigured state instead. */
     /* SIM_GAS_M3=<m3>: a HomeWizard P1 as energy source with this gas
