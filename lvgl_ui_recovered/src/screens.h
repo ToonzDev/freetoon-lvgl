@@ -44,8 +44,10 @@ void dim_flame_apply(lv_obj_t * img);
 /* Dim screens: font for the big clock + indoor/outdoor temperature — Bold, or
  * thin Regular (same size) when settings.dim_thin_font is set. */
 const lv_font_t * dim_big_font(void);
-/* y offset that puts the top of a small unit font level with the top of the
- * big digits (home thermostat tile). */
+/* The small unit font that goes with dim_big_font (thermostat screen "°C"),
+ * and the y offset that puts the top of a small unit font level with the top
+ * of the big digits (home thermostat tile). */
+const lv_font_t * dim_unit_font(void);
 lv_coord_t dim_unit_dy(const lv_font_t * big, const lv_font_t * unit);
 /* The dim screens centre what is drawn, not the glyph cells: a digit's cell
  * has empty space beside the ink, more on one side than the other.

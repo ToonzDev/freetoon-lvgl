@@ -804,6 +804,12 @@ const lv_font_t * dim_big_font(void) {
     return f;
 }
 
+const lv_font_t * dim_unit_font(void) {
+    /* Toon 1 (96 px digits) 56 px, Toon 2 (116 px digits) 72 px: the same
+     * share of the digit height on both (the thermostat screen's "°C"). */
+    return DISP_VER < 600 ? &lv_font_montserrat_56_unit : &lv_font_montserrat_72_unit;
+}
+
 lv_coord_t dim_unit_dy(const lv_font_t * big, const lv_font_t * unit) {
     lv_font_glyph_dsc_t gb, gu;
     if (!lv_font_get_glyph_dsc(big, &gb, '0', 0) || !lv_font_get_glyph_dsc(unit, &gu, 'C', 0)) return 0;
