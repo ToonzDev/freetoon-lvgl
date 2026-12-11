@@ -88,6 +88,15 @@ LV_FONT_DECLARE(lv_font_montserrat_76_thin)
  * 6x4 thermostat block on the Toon 2 dim screen. */
 LV_FONT_DECLARE(lv_font_montserrat_116_bold)
 LV_FONT_DECLARE(lv_font_montserrat_116_thin)
+/* Bold digits at smaller sizes, same glyph range as the 76/96/116 px readout fonts:
+ * the room temperature of the thermostat tiles, so it matches the dim screen. */
+LV_FONT_DECLARE(lv_font_montserrat_24_bold)
+LV_FONT_DECLARE(lv_font_montserrat_28_bold)
+LV_FONT_DECLARE(lv_font_montserrat_32_bold)
+LV_FONT_DECLARE(lv_font_montserrat_40_bold)
+LV_FONT_DECLARE(lv_font_montserrat_48_bold)
+LV_FONT_DECLARE(lv_font_montserrat_56_bold)
+LV_FONT_DECLARE(lv_font_montserrat_64_bold)
 /* only the degree sign and the C: the small unit next to the dim temperature */
 LV_FONT_DECLARE(lv_font_montserrat_56_unit)
 LV_FONT_DECLARE(lv_font_montserrat_72_unit)
