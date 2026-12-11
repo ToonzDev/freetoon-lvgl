@@ -152,9 +152,11 @@ static const lv_font_t * dim_thermo_font(void) {
         return settings.dim_thin_font ? &lv_font_montserrat_96_thin : &lv_font_montserrat_96_custom;
     return settings.dim_thin_font ? &lv_font_montserrat_116_thin : &lv_font_montserrat_116_bold;
 }
-/* The ink of the digits sits on the block's centre line and the "°" hangs
- * outside it (dim_temp_center_dx). */
-/* Place lbl_temp: 14 px above the block centre for the normal font. */
+/* Place lbl_temp: 14 px above the block centre for the normal font. With
+ * "Klok en temperatuur in het midden" on, the ink of the digits sits on the
+ * block's centre line and the "°" hangs outside it (dim_temp_center_dx); off,
+ * from 6 columns wide the decimal point is in the middle, so "19.5" and "20.0"
+ * do not shift sideways (a narrower block has no room for that). */
 static void thermo_place_temp(void) {
     if (!lbl_temp) return;
     const lv_font_t * f = lv_obj_get_style_text_font(lbl_temp, LV_PART_MAIN);
@@ -167,7 +169,9 @@ static void thermo_place_temp(void) {
     int rows = g_dim_blocks[DB_THERMO].h;
     if (rows <= 2) dy -= SY(4);
     else if (rows == 3) dy -= SY(8);
-    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, dim_temp_center_dx(lbl_temp), dy);
+    lv_coord_t dx = settings.dim_center_width ? dim_temp_center_dx(lbl_temp)
+                  : g_dim_blocks[DB_THERMO].w >= 6 ? dim_dot_center_dx(lbl_temp) : 0;
+    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, dx, dy);
 }
 
 /* ---- gridded ENERGY block: power (W) + gas (m³/h) as value + thin bar ----

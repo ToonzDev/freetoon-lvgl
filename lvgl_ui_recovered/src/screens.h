@@ -53,10 +53,15 @@ lv_coord_t dim_unit_dy(const lv_font_t * big, const lv_font_t * unit);
  * dim_ink_center_dx the x shift that puts the ink of a centre-aligned label on
  * the centre line; dim_temp_center_dx the same for a room temperature label
  * ("21.4°": the "°" hangs outside the centring); dim_clock_colon_dx the shift
- * of the clock's colon that centres the ink of "HH:MM". */
+ * of the clock's colon that centres the ink of "HH:MM" (0 with the setting
+ * settings.dim_center_width off: the colon stays on the centre line). */
 lv_coord_t dim_txt_ink(const char * t, const lv_font_t * f, lv_coord_t * l, lv_coord_t * r);
 lv_coord_t dim_ink_center_dx(const char * t, const lv_font_t * f);
 lv_coord_t dim_temp_center_dx(lv_obj_t * lbl);
+/* x shift that puts the '.' of a centre-aligned label on the centre line
+ * ("Klok en temperatuur in het midden" off: no sideways shift when a digit
+ * changes); 0 when there is no '.'. */
+lv_coord_t dim_dot_center_dx(lv_obj_t * lbl);
 lv_coord_t dim_clock_colon_dx(lv_obj_t * h, lv_obj_t * m);
 /* Dim screens: outside temperature in the big room-temp font. Picks the
  * longest of "8.4°C" / "8.4°" / "8°" that fits max_w with the label's font. */

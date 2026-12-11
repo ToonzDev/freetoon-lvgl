@@ -513,10 +513,10 @@ typedef struct {
                                      * then back to holiday_prev_centi */
     int   holiday_prev_centi;
 
-    /* Unused since the dim screens always centre the ink of the clock and
-     * the room temperature. The slot stays so the plugin ABI (offsets of the
-     * fields after it) does not change. */
-    int   reserved_dim_center_width;
+    /* Dim screen clock and room temperature: 0 = the colon / decimal point
+     * stays in the middle (no sideways shift when digits change), 1 = the
+     * ink of the digits is centred, the "°" hangs outside it (user request). */
+    int   dim_center_width;
 
     /* Agenda: a coloured bar per calendar (only shown with 2+ calendars),
      * and per calendar a colour / name from the /agenda page:

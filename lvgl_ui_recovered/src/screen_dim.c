@@ -408,7 +408,7 @@ static void refresh_cb(lv_timer_t * t) {
     ui_label_set_text(lbl_clock_m, clk_m);
     lv_obj_update_layout(lbl_clock_h);
     lv_obj_update_layout(lbl_clock_m);
-    /* the ink of "HH:MM" on the centre line */
+    /* the colon (setting off) or the ink of "HH:MM" (on) on the centre line */
     ui_obj_align(lbl_clock_colon, LV_ALIGN_CENTER, dim_clock_colon_dx(lbl_clock_h, lbl_clock_m), SY(-130));
     lv_obj_update_layout(lbl_clock_colon);
     lv_obj_align_to(lbl_clock_h, lbl_clock_colon, LV_ALIGN_OUT_LEFT_MID, -SX(8), 0);
@@ -430,8 +430,11 @@ static void refresh_cb(lv_timer_t * t) {
     else
         ui_label_set_text(lbl_temp, "...");
     lv_obj_update_layout(lbl_temp);
-    /* the ink of the digits on the centre line, the "°" hangs outside it */
-    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, dim_temp_center_dx(lbl_temp), SY(40));
+    /* setting off: the decimal point on the centre line, so the number does
+     * not shift when a digit changes; on: the ink of the digits, the "°"
+     * hangs outside it */
+    ui_obj_align(lbl_temp, LV_ALIGN_CENTER, settings.dim_center_width
+                 ? dim_temp_center_dx(lbl_temp) : dim_dot_center_dx(lbl_temp), SY(40));
 
     /* Setpoint / program state displayed in small font (CR2) */
     if (lbl_setpoint) {
@@ -838,6 +841,7 @@ lv_coord_t dim_ink_center_dx(const char * t, const lv_font_t * f) {
 }
 
 lv_coord_t dim_clock_colon_dx(lv_obj_t * h, lv_obj_t * m) {
+    if (!settings.dim_center_width) return 0;      /* the colon stays on the centre line */
     lv_coord_t hl, mr, dummy;
     lv_coord_t wh = dim_txt_ink(lv_label_get_text(h), lv_obj_get_style_text_font(h, LV_PART_MAIN), &hl, &dummy);
     dim_txt_ink(lv_label_get_text(m), lv_obj_get_style_text_font(m, LV_PART_MAIN), &dummy, &mr);
@@ -850,6 +854,22 @@ lv_coord_t dim_clock_colon_dx(lv_obj_t * h, lv_obj_t * m) {
 /* x shift that puts the ink of the digits of a centre-aligned label on the
  * centre line. A trailing "°" is left out of the ink: it hangs outside, as
  * the eye centres the number, not the degree sign. */
+lv_coord_t dim_dot_center_dx(lv_obj_t * lbl) {
+    const char * t = lv_label_get_text(lbl);
+    const char * dot = t ? strchr(t, '.') : NULL;
+    if (!dot) return 0;
+    const lv_font_t * f = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
+    char pre[16];
+    size_t k = (size_t)(dot - t);
+    if (k >= sizeof pre) return 0;
+    memcpy(pre, t, k); pre[k] = 0;
+    lv_point_t s_all, s_pre, s_dot;
+    lv_txt_get_size(&s_all, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_pre, pre, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_dot, ".", f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return s_all.x / 2 - (s_pre.x + s_dot.x / 2);
+}
+
 lv_coord_t dim_temp_center_dx(lv_obj_t * lbl) {
     const char * t = lv_label_get_text(lbl);
     const lv_font_t * f = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
