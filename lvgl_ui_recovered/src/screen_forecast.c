@@ -18,6 +18,7 @@
 #include "radar_player.h"
 #include "radar_math.h"
 #include "buienradar_rain.h"
+#include "rain_graph.h"
 #include "wxblock.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,12 +61,7 @@ static lv_obj_t * btn_view_radar = NULL;
 static lv_obj_t * btn_view_3h = NULL;
 static lv_obj_t * btn_view_24h = NULL;
 static lv_obj_t * fc_rain_cont = NULL;
-static lv_obj_t * fc_rain_chart = NULL;
-static lv_chart_series_t * fc_rain_ser = NULL;
-static lv_obj_t * fc_rain_lbl_status = NULL;
-static lv_obj_t * fc_rain_lbl_empty = NULL;
-static lv_obj_t * fc_thresh_lbl[3] = {0};
-static lv_obj_t * fc_rain_lbl_times[5] = {0};
+static rg_t * fc_rain_rg = NULL;     /* the 3 h / 24 h rain graph (rain_graph.c) */
 
 /* ---- radar player: play/pause + time slider (code below radar_anim_cb).
  * Plays by itself; the slider shows and picks the frame. Runs on the frames
@@ -425,124 +421,7 @@ static void update_forecast_view_mode(void) {
         if (!snap.is_valid) {
             buienradar_rain_refresh_async();
         }
-
-        int has_rain = (fc_view_mode == 1) ? snap.has_rain_3h : snap.has_rain_24h;
-
-        if (fc_rain_lbl_empty) {
-            if (snap.is_valid && !has_rain) {
-                lv_label_set_text(fc_rain_lbl_empty, (fc_view_mode == 2) ?
-                                  tr("Geen neerslag verwacht (24u)", "No rain expected (24h)") :
-                                  tr("Geen neerslag verwacht", "No rain expected"));
-                lv_obj_clear_flag(fc_rain_lbl_empty, LV_OBJ_FLAG_HIDDEN);
-                if (fc_rain_lbl_status) lv_obj_add_flag(fc_rain_lbl_status, LV_OBJ_FLAG_HIDDEN);
-                if (fc_rain_chart) lv_obj_add_flag(fc_rain_chart, LV_OBJ_FLAG_HIDDEN);
-                for (int i = 0; i < 3; i++) {
-                    if (fc_thresh_lbl[i]) lv_obj_add_flag(fc_thresh_lbl[i], LV_OBJ_FLAG_HIDDEN);
-                }
-                for (int i = 0; i < 5; i++) {
-                    if (fc_rain_lbl_times[i]) lv_obj_add_flag(fc_rain_lbl_times[i], LV_OBJ_FLAG_HIDDEN);
-                }
-            } else {
-                lv_obj_add_flag(fc_rain_lbl_empty, LV_OBJ_FLAG_HIDDEN);
-                if (fc_rain_lbl_status) lv_obj_clear_flag(fc_rain_lbl_status, LV_OBJ_FLAG_HIDDEN);
-                if (fc_rain_chart) lv_obj_clear_flag(fc_rain_chart, LV_OBJ_FLAG_HIDDEN);
-                for (int i = 0; i < 3; i++) {
-                    if (fc_thresh_lbl[i]) lv_obj_clear_flag(fc_thresh_lbl[i], LV_OBJ_FLAG_HIDDEN);
-                }
-                for (int i = 0; i < 5; i++) {
-                    if (fc_rain_lbl_times[i]) lv_obj_clear_flag(fc_rain_lbl_times[i], LV_OBJ_FLAG_HIDDEN);
-                }
-            }
-        }
-
-        if (fc_view_mode == 1) {
-            /* 3h view */
-            if (fc_rain_lbl_status) {
-                lv_label_set_text(fc_rain_lbl_status, snap.summary_3h[0] ? snap.summary_3h : tr("Laden...", "Loading..."));
-            }
-            if (fc_rain_chart && fc_rain_ser) {
-                int n = snap.count_3h;
-                if (n <= 0) n = 38;
-                lv_chart_set_point_count(fc_rain_chart, n);
-                for (int i = 0; i < n; i++) {
-                    fc_rain_ser->y_points[i] = (i < snap.count_3h) ? snap.points_3h[i].value : 0;
-                }
-                lv_chart_refresh(fc_rain_chart);
-            }
-            if (snap.count_3h > 0) {
-                int n = snap.count_3h;
-                int chart_w = fc_rain_chart ? lv_obj_get_width(fc_rain_chart) : 0;
-                if (fc_rain_lbl_times[0]) lv_label_set_text(fc_rain_lbl_times[0], tr("Nu", "Now"));
-                if (fc_rain_lbl_times[1]) lv_label_set_text(fc_rain_lbl_times[1], snap.points_3h[n / 4].time_str);
-                if (fc_rain_lbl_times[2]) lv_label_set_text(fc_rain_lbl_times[2], snap.points_3h[n / 2].time_str);
-                if (fc_rain_lbl_times[3]) lv_label_set_text(fc_rain_lbl_times[3], snap.points_3h[3 * n / 4].time_str);
-                if (fc_rain_lbl_times[4]) lv_label_set_text(fc_rain_lbl_times[4], snap.points_3h[n - 1].time_str);
-
-                if (fc_rain_chart) {
-                    for (int i = 0; i < 5; i++) {
-                        if (!fc_rain_lbl_times[i]) continue;
-                        lv_obj_update_layout(fc_rain_lbl_times[i]);
-                        if (i == 0) {
-                            lv_obj_align_to(fc_rain_lbl_times[i], fc_rain_chart, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 4);
-                        } else if (i == 4) {
-                            lv_obj_align_to(fc_rain_lbl_times[i], fc_rain_chart, LV_ALIGN_OUT_BOTTOM_RIGHT, 0, 4);
-                        } else {
-                            lv_coord_t w = lv_obj_get_width(fc_rain_lbl_times[i]);
-                            lv_obj_align_to(fc_rain_lbl_times[i], fc_rain_chart, LV_ALIGN_OUT_BOTTOM_LEFT, (chart_w * i) / 4 - w / 2, 4);
-                        }
-                    }
-                }
-            }
-        } else {
-            /* 24h view */
-            if (fc_rain_lbl_status) {
-                lv_label_set_text(fc_rain_lbl_status, snap.summary_24h[0] ? snap.summary_24h : tr("Laden...", "Loading..."));
-            }
-            if (fc_rain_chart && fc_rain_ser) {
-                int n = snap.count_24h;
-                if (n <= 0) n = 24;
-                lv_chart_set_point_count(fc_rain_chart, n);
-                for (int i = 0; i < n; i++) {
-                    fc_rain_ser->y_points[i] = (i < snap.count_24h) ? snap.points_24h[i].value : 0;
-                }
-                lv_chart_refresh(fc_rain_chart);
-            }
-            if (snap.count_24h > 0) {
-                int n = snap.count_24h;
-                int idxs[5] = { 0, 6, 12, 18, 24 };
-                int chart_w = fc_rain_chart ? lv_obj_get_width(fc_rain_chart) : 0;
-                for (int i = 0; i < 5; i++) {
-                    if (!fc_rain_lbl_times[i]) continue;
-                    int idx = idxs[i];
-                    char hbuf[8] = "";
-                    const char * ts = "";
-                    if (idx < n) {
-                        ts = snap.points_24h[idx].time_str;
-                    } else if (idx == 24 && snap.points_24h[24].time_str[0]) {
-                        ts = snap.points_24h[24].time_str;
-                    } else if (snap.points_24h[0].time_str[0]) {
-                        ts = snap.points_24h[0].time_str;
-                    }
-                    if (ts[0]) {
-                        snprintf(hbuf, sizeof(hbuf), "%.2s", ts);
-                    } else {
-                        snprintf(hbuf, sizeof(hbuf), "%02d", (i * 6) % 24);
-                    }
-                    lv_label_set_text(fc_rain_lbl_times[i], hbuf);
-                    lv_obj_update_layout(fc_rain_lbl_times[i]);
-                    if (fc_rain_chart) {
-                        if (i == 0) {
-                            lv_obj_align_to(fc_rain_lbl_times[i], fc_rain_chart, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 4);
-                        } else if (i == 4) {
-                            lv_obj_align_to(fc_rain_lbl_times[i], fc_rain_chart, LV_ALIGN_OUT_BOTTOM_RIGHT, 0, 4);
-                        } else {
-                            lv_coord_t w = lv_obj_get_width(fc_rain_lbl_times[i]);
-                            lv_obj_align_to(fc_rain_lbl_times[i], fc_rain_chart, LV_ALIGN_OUT_BOTTOM_LEFT, (chart_w * i) / 4 - w / 2, 4);
-                        }
-                    }
-                }
-            }
-        }
+        if (fc_rain_rg) rg_set_snapshot(fc_rain_rg, &snap, fc_view_mode == 2 ? RG_SPAN_24H : RG_SPAN_3H);
     }
 }
 
@@ -669,6 +548,9 @@ static void on_screen_event(lv_event_t * e) {
 static int scr_light_mode = -1;
 
 lv_obj_t * screen_forecast_create(void) {
+#ifdef SIM
+    if (getenv("SIM_FC_VIEW")) fc_view_mode = atoi(getenv("SIM_FC_VIEW"));   /* 0 radar, 1 = 3 h, 2 = 24 h */
+#endif
     if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
     if (scr_root) {
         radar_free_all();
@@ -681,12 +563,7 @@ lv_obj_t * screen_forecast_create(void) {
         btn_view_3h = NULL;
         btn_view_24h = NULL;
         fc_rain_cont = NULL;
-        fc_rain_chart = NULL;
-        fc_rain_ser = NULL;
-        fc_rain_lbl_status = NULL;
-        fc_rain_lbl_empty = NULL;
-        for (int i = 0; i < 3; i++) fc_thresh_lbl[i] = NULL;
-        for (int i = 0; i < 5; i++) fc_rain_lbl_times[i] = NULL;
+        fc_rain_rg = NULL;
         radar_bar = radar_btn = radar_btn_lbl = radar_slider = NULL;
         radar_flash_obj = radar_flash_lbl = NULL;
         radar_frame_obj = NULL;
@@ -852,70 +729,12 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_clear_flag(fc_rain_cont, LV_OBJ_FLAG_SCROLLABLE);
     if (fc_view_mode == 0) lv_obj_add_flag(fc_rain_cont, LV_OBJ_FLAG_HIDDEN);
 
-    fc_rain_lbl_status = lv_label_create(fc_rain_cont);
-    lv_obj_set_style_text_color(fc_rain_lbl_status, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(fc_rain_lbl_status, SF(15), 0);
-    lv_label_set_text(fc_rain_lbl_status, tr("Laden...", "Loading..."));
-    lv_obj_align(fc_rain_lbl_status, LV_ALIGN_TOP_LEFT, 6, 4);
-    /* Up to the view-button stack (top-right); long summaries wrap to a
-       second line, which still clears the chart. */
-    lv_obj_set_width(fc_rain_lbl_status, rf_w - 16 - 6 - ((DISP_VER < 600) ? 70 : 80) - 6 - 18);
-    lv_label_set_long_mode(fc_rain_lbl_status, LV_LABEL_LONG_WRAP);
-
-    fc_rain_chart = lv_chart_create(fc_rain_cont);
-    int label_w = 42;
-    int chart_w = rf_w - 16 - label_w;
-    int chart_h = rf_h - 132;          /* top edge just below the view-button stack */
-    lv_obj_set_size(fc_rain_chart, chart_w, chart_h);
-    lv_obj_align(fc_rain_chart, LV_ALIGN_BOTTOM_RIGHT, -4, -26);
-    lv_obj_set_style_bg_color(fc_rain_chart, lv_color_hex(settings.home_light_mode ? 0xeef4fa : 0x141e2a), 0);
-    lv_obj_set_style_border_color(fc_rain_chart, lv_color_hex(settings.home_light_mode ? 0xccdae8 : 0x1e2c3e), 0);
-    lv_obj_set_style_border_width(fc_rain_chart, 1, 0);
-    lv_obj_set_style_radius(fc_rain_chart, 8, 0);
-    lv_obj_set_style_pad_ver(fc_rain_chart, 2, 0);
-    lv_obj_set_style_pad_hor(fc_rain_chart, 0, 0);
-    lv_obj_clear_flag(fc_rain_chart, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-    lv_chart_set_type(fc_rain_chart, LV_CHART_TYPE_BAR);
-    lv_chart_set_range(fc_rain_chart, LV_CHART_AXIS_PRIMARY_Y, 0, 100);
-    lv_chart_set_div_line_count(fc_rain_chart, 4, 5);
-    lv_obj_set_style_line_color(fc_rain_chart, lv_color_hex(settings.home_light_mode ? 0xccddee : 0x223344), LV_PART_MAIN);
-    lv_obj_set_style_line_opa(fc_rain_chart, LV_OPA_50, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(fc_rain_chart, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(fc_rain_chart, 2, LV_PART_ITEMS);
-
-    fc_rain_ser = lv_chart_add_series(fc_rain_chart, lv_color_hex(0x5a9bd3), LV_CHART_AXIS_PRIMARY_Y);
-
-    static const char * thresh_names[] = {"Zwaar", "Matig", "Licht"};
-    for (int i = 0; i < 3; i++) {
-        fc_thresh_lbl[i] = lv_label_create(fc_rain_cont);
-        lv_obj_set_style_text_color(fc_thresh_lbl[i], lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_set_style_text_font(fc_thresh_lbl[i], SF(11), 0);
-        lv_label_set_text(fc_thresh_lbl[i], thresh_names[i]);
-        int y_off = (chart_h * i) / 3 - 6;
-        lv_obj_align_to(fc_thresh_lbl[i], fc_rain_chart, LV_ALIGN_OUT_LEFT_TOP, -4, y_off);
-    }
-
-    for (int i = 0; i < 5; i++) {
-        fc_rain_lbl_times[i] = lv_label_create(fc_rain_cont);
-        lv_obj_set_style_text_color(fc_rain_lbl_times[i], lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_set_style_text_font(fc_rain_lbl_times[i], SF(12), 0);
-        lv_label_set_text(fc_rain_lbl_times[i], (i == 4) ? "24" : (i == 0) ? "00" : "");
-        if (i == 0) {
-            lv_obj_align_to(fc_rain_lbl_times[i], fc_rain_chart, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 4);
-        } else if (i == 4) {
-            lv_obj_align_to(fc_rain_lbl_times[i], fc_rain_chart, LV_ALIGN_OUT_BOTTOM_RIGHT, 0, 4);
-        } else {
-            lv_obj_align_to(fc_rain_lbl_times[i], fc_rain_chart, LV_ALIGN_OUT_BOTTOM_LEFT, (chart_w * i) / 4 - 8, 4);
-        }
-    }
-
-    fc_rain_lbl_empty = lv_label_create(fc_rain_cont);
-    lv_obj_set_style_text_color(fc_rain_lbl_empty, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(fc_rain_lbl_empty, SF(18), 0);
-    lv_label_set_text(fc_rain_lbl_empty, tr("Geen neerslag verwacht", "No rain expected"));
-    lv_obj_align(fc_rain_lbl_empty, LV_ALIGN_CENTER, 0, 15);
-    lv_obj_add_flag(fc_rain_lbl_empty, LV_OBJ_FLAG_HIDDEN);
+    /* The graph fills the container; the view buttons float over its top right corner. */
+    int btn_w0 = (DISP_VER < 600) ? 70 : 80;
+    fc_rain_rg = rg_create(fc_rain_cont, rf_w - 2 - 16, rf_h - 2 - 16, RG_HEADER | RG_SPAN_ONLY);
+    lv_obj_set_pos(rg_obj(fc_rain_rg), 0, 0);
+    rg_set_bg(fc_rain_rg, THEME_CARD_BG);
+    rg_reserve_corner(fc_rain_rg, btn_w0 + 6 + 6, 3 * 26 + 2 * 4 + 6 + 6);
 
     /* Floating view selector: the three buttons stacked in the top-right
        corner, clear of the radar image's timestamp (top-left). */
