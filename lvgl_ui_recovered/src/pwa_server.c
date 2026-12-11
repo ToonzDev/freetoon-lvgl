@@ -42,6 +42,7 @@
 #include "domoticz.h"
 #include "news.h"
 #include "tile_slots.h"
+#include "app_updates.h"
 #include "layout.h"
 #include "packages.h"
 #include "screen_zwave.h"
@@ -935,6 +936,35 @@ static int handle_vent_post(int fd, const char * body) {
  * Both forks are detached so the request returns immediately — the next
  * SSE frame after install carries the new entry in `"integrations":[…]`
  * and the WASM client shows the new tile. */
+/* Install / remove a marketplace app for the web Marketplace, then do what the Toon's own
+ * Marketplace screen does afterwards (screen_marketplace.c install_thread / uninstall_thread):
+ * rescan the installed apps, so a new app's tile posts are taken in at once (before, they were
+ * dropped until the next FreeToon start), unbind a removed app's tiles, and update the app-update
+ * banner. The helper runs in this worker thread, not in the request. */
+typedef struct { char id[64]; int uninstall; } install_job_t;
+
+static void * install_job_thread(void * arg) {
+    install_job_t * job = arg;
+    char cmd[256];
+    snprintf(cmd, sizeof cmd,
+        "/mnt/data/integrations-install.sh %s %s >> /var/volatile/tmp/integ-install.log 2>&1",
+        job->uninstall ? "remove" : "install", job->id);
+    int rc = system(cmd);
+    if (job->uninstall && rc == 0) {
+        for (int s = 0; s < TILE_SLOT_COUNT; s++) {
+            const char * b = tile_slots_binding(s);
+            if (b && (strcmp(b, job->id) == 0 || (strncmp(b, "local:", 6) == 0 && strcmp(b + 6, job->id) == 0)))
+                tile_slots_bind(s, "");
+        }
+    }
+    tile_slots_init();
+    app_updates_recompute();
+    fprintf(stderr, "[pwa] %s '%s' done (rc=%d), apps rescanned\n",
+            job->uninstall ? "remove" : "install", job->id, rc);
+    free(job);
+    return NULL;
+}
+
 static int handle_install_post(int fd, const char * body, int uninstall) {
     char id[64] = {0};
     extract_str(body, "id", id, sizeof id);
@@ -949,12 +979,17 @@ static int handle_install_post(int fd, const char * body, int uninstall) {
                 "{\"err\":\"id has illegal char\"}");
         }
     }
-    char cmd[256];
-    snprintf(cmd, sizeof cmd,
-        "(/mnt/data/integrations-install.sh %s %s >> /var/volatile/tmp/integ-install.log 2>&1) &",
-        uninstall ? "remove" : "install", id);
-    int rc = system(cmd);
-    (void)rc;        /* fire-and-forget; status flows back via SSE registry diff */
+    install_job_t * job = malloc(sizeof *job);
+    if (!job) return send_status(fd, 500, "Internal Server Error", "{\"err\":\"oom\"}");
+    snprintf(job->id, sizeof job->id, "%s", id);
+    job->uninstall = uninstall;
+    pthread_t th;
+    if (pthread_create(&th, NULL, install_job_thread, job) != 0) {
+        free(job);
+        return send_status(fd, 500, "Internal Server Error", "{\"err\":\"thread\"}");
+    }
+    pthread_detach(th);
+    /* async: the registry (and so the SSE frames) changes when the helper is done */
     return send_status(fd, 202, "Accepted", "{\"ok\":1,\"async\":1}");
 }
 
