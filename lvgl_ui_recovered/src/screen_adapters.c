@@ -22,6 +22,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "boxtalk.h"
 #include "zwave.h"
 #include "meteradapter.h"
@@ -208,11 +209,6 @@ static void refresh_cb(lv_timer_t * t) {
 /* ===================================================================== */
 /* Screen build                                                          */
 /* ===================================================================== */
-static void back_async(void * u) { (void)u; ui_pop(); }
-static void on_back(lv_event_t * e) {
-    (void)e;
-    lv_async_call(back_async, NULL);
-}
 
 static void on_scr_event(lv_event_t * e) {
     lv_event_code_t c = lv_event_get_code(e);
@@ -298,32 +294,10 @@ lv_obj_t * screen_adapters_create(void) {
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
     scr_light_mode = settings.home_light_mode;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create(tr("Adapters", "Adapters"), 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
-
-    lv_obj_t * x = lv_btn_create(scr_root);
-    int x_w = (DISP_HOR < 1000) ? 68 : 74;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_set_size(x, x_w, x_h);
-    lv_obj_align(x, LV_ALIGN_TOP_RIGHT, SX(-16), SY(12));
-    lv_obj_set_style_bg_color(x, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(x, 12, 0);
-    lv_obj_set_ext_click_area(x, 25);
-    lv_obj_add_event_cb(x, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(x);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_font(xl, SF(22), 0);
-    lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(xl);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Adapters", "Adapters"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
 
     /* Meteradapter card + buttons. */
     lv_obj_t * mcard = mk_card(SY(86), tr("Meteradapter", "Meteradapter"), tr("Slimme meter - Z-Wave", "Smart meter - Z-Wave"),

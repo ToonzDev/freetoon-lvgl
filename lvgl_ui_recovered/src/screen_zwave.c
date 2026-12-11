@@ -17,6 +17,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "boxtalk.h"
 #include "ma_admin.h"
 #include "stats.h"
@@ -894,15 +895,15 @@ static void refresh_cb(lv_timer_t * t) {
 /* ===================================================================== */
 /* Screen build                                                          */
 /* ===================================================================== */
-static void back_async(void * u) { (void)u; ui_pop(); }
-static void on_back(lv_event_t * e) {
-    (void)e;
+/* The X: close the dialogs and leave no inclusion/exclusion window open behind us; then the
+ * page closes as usual. */
+static int close_hook(void * u) {
+    (void)u;
     rename_close();
     delete_close();
-    /* Leave no inclusion/exclusion window open behind us. */
     if (g_inc_active) { zw_inc(0); g_inc_active = 0; }
     if (g_exc_active) { zw_exc(0); g_exc_active = 0; }
-    lv_async_call(back_async, NULL);
+    return 0;
 }
 
 static void on_scr_event(lv_event_t * e) {
@@ -946,33 +947,11 @@ lv_obj_t * screen_zwave_create(void) {
     scr_light_mode = settings.home_light_mode;
     g_rows_built = 0;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create("Z-Wave", 0);
+    scr_root = pg.root;
+    ui_page_set_on_close(&pg, close_hook, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
-
-    int x_w = (DISP_HOR < 1000) ? 68 : 74;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-
-    lv_obj_t * x = lv_btn_create(scr_root);
-    lv_obj_set_size(x, x_w, x_h);
-    lv_obj_align(x, LV_ALIGN_TOP_RIGHT, SX(-16), SY(12));
-    lv_obj_set_style_bg_color(x, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(x, 12, 0);
-    lv_obj_set_ext_click_area(x, 25);
-    lv_obj_add_event_cb(x, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(x);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_font(xl, SF(22), 0);
-    lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(xl);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, "Z-Wave");
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
 
     lbl_ctrl = lv_label_create(scr_root);
     lv_obj_set_style_text_color(lbl_ctrl, lv_color_hex(THEME_TEXT_DIM), 0);
@@ -982,7 +961,7 @@ lv_obj_t * screen_zwave_create(void) {
 
     sw_enable = lv_switch_create(scr_root);
     lv_obj_set_size(sw_enable, SX(64), SY(32));
-    lv_obj_align(sw_enable, LV_ALIGN_TOP_RIGHT, SX(-16) - x_w - SX(16), SY(18));
+    lv_obj_align_to(sw_enable, pg.close, LV_ALIGN_OUT_LEFT_MID, -SX(16), 0);
     if (settings.enable_zwave) lv_obj_add_state(sw_enable, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw_enable, on_enable_toggled, LV_EVENT_VALUE_CHANGED, NULL);
 

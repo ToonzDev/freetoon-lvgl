@@ -4,6 +4,7 @@
 #include "display.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_style.h"
 #include <string.h>
 
 /* Design pixels (1024x600), scaled by SX/SY; the values of STYLEGUIDE section 2. */
@@ -18,6 +19,10 @@
 typedef struct {
     int       n_buttons;
     lv_coord_t left_x;        /* left edge of the leftmost header button: the title must stop before it */
+    int     (*on_close)(void *);
+    void     * on_close_ud;
+    int        overlay;
+    lv_obj_t * root;
 } page_state_t;
 
 static void close_async(void * u) {
@@ -26,7 +31,9 @@ static void close_async(void * u) {
 }
 
 static void on_close(lv_event_t * e) {
-    (void)e;
+    page_state_t * st = lv_event_get_user_data(e);
+    if (st && st->on_close && st->on_close(st->on_close_ud)) return;   /* the hook closes it */
+    if (st && st->overlay) { lv_obj_del_async(st->root); return; }
     lv_async_call(close_async, NULL);
 }
 
@@ -50,27 +57,41 @@ static void place_title(ui_page_t * p)
     if (p->subtitle) lv_obj_align(p->subtitle, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, y + th + SY(2));
 }
 
-/* The title may use the room between its x and the leftmost header button. */
+/* The title may use the room between its x and the leftmost header button, and is not wider
+ * than its text (so a note placed right of it, or a tip, can sit against it). */
 static void fit_title(ui_page_t * p, const page_state_t * st) {
-    lv_coord_t w = st->left_x - PAGE_TITLE_X - SX(PAGE_BTN_GAP);
-    if (w < SX(80)) w = SX(80);
-    lv_obj_set_width(p->title, w);
-    if (p->subtitle) lv_obj_set_width(p->subtitle, w);
+    lv_coord_t room = st->left_x - PAGE_TITLE_X - SX(PAGE_BTN_GAP);
+    if (room < SX(80)) room = SX(80);
+    lv_point_t sz;
+    lv_txt_get_size(&sz, lv_label_get_text(p->title), SF(28), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_obj_set_width(p->title, sz.x + 2 < room ? sz.x + 2 : room);
+    if (p->subtitle) lv_obj_set_width(p->subtitle, room);
 }
 
 ui_page_t ui_page_create(const char * title, unsigned flags)
 {
-    (void)flags;
     ui_page_t p;
     memset(&p, 0, sizeof p);
     const lv_coord_t hdr_h = SY(PAGE_HEADER_DESIGN_H);
 
-    p.root = lv_obj_create(NULL);
+    if (flags & UI_PAGE_OVERLAY) {
+        p.root = lv_obj_create(lv_layer_top());
+        lv_obj_set_size(p.root, LV_HOR_RES, LV_VER_RES);
+        lv_obj_set_pos(p.root, 0, 0);
+        lv_obj_set_style_bg_opa(p.root, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(p.root, 0, 0);
+        lv_obj_set_style_radius(p.root, 0, 0);
+        lv_obj_set_style_pad_all(p.root, 0, 0);
+    } else {
+        p.root = lv_obj_create(NULL);
+    }
     lv_obj_set_style_bg_color(p.root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(p.root, LV_OBJ_FLAG_SCROLLABLE);
 
     page_state_t * st = lv_mem_alloc(sizeof *st);
-    st->n_buttons = 0;
+    memset(st, 0, sizeof *st);
+    st->root = p.root;
+    st->overlay = (flags & UI_PAGE_OVERLAY) != 0;
 
     p.header = lv_obj_create(p.root);
     lv_obj_remove_style_all(p.header);
@@ -87,7 +108,7 @@ ui_page_t ui_page_create(const char * title, unsigned flags)
     lv_obj_set_style_bg_color(p.close, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_radius(p.close, 12, 0);
     lv_obj_set_ext_click_area(p.close, 25);
-    lv_obj_add_event_cb(p.close, on_close, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(p.close, on_close, LV_EVENT_CLICKED, st);
     lv_obj_t * xl = lv_label_create(p.close);
     lv_label_set_text(xl, LV_SYMBOL_CLOSE);
     lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
@@ -138,17 +159,23 @@ void ui_page_set_subtitle(ui_page_t * p, const char * text)
     fit_title(p, state_of(p));
 }
 
-lv_obj_t * ui_page_add_button(ui_page_t * p, const char * text, lv_event_cb_t cb, void * user_data)
+lv_obj_t * ui_page_add_button_ex(ui_page_t * p, const char * text, lv_event_cb_t cb, void * user_data,
+                                 ui_page_btn_style_t style, int min_w)
 {
     page_state_t * st = state_of(p);
     if (st->n_buttons >= PAGE_MAX_BUTTONS) return NULL;
 
+    uint32_t bg = THEME_BTN_BG;
+    if (style == UI_PAGE_BTN_ACCENT) bg = THEME_BTN_ACCENT;
+    else if (style == UI_PAGE_BTN_OK) bg = UI_OK_BG;
+    else if (style == UI_PAGE_BTN_BAD) bg = UI_BAD_BG;
+
     lv_obj_t * b = lv_btn_create(p->header);
     lv_obj_set_height(b, btn_h());
     lv_obj_set_width(b, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_width(b, SX(PAGE_BTN_MIN_W), 0);
+    lv_obj_set_style_min_width(b, SX(min_w > 0 ? min_w : PAGE_BTN_MIN_W), 0);
     lv_obj_set_style_pad_hor(b, SX(16), 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
     lv_obj_set_style_radius(b, 12, 0);
     if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user_data);
     lv_obj_t * l = lv_label_create(b);
@@ -164,4 +191,16 @@ lv_obj_t * ui_page_add_button(ui_page_t * p, const char * text, lv_event_cb_t cb
     st->n_buttons++;
     fit_title(p, st);
     return b;
+}
+
+lv_obj_t * ui_page_add_button(ui_page_t * p, const char * text, lv_event_cb_t cb, void * user_data)
+{
+    return ui_page_add_button_ex(p, text, cb, user_data, UI_PAGE_BTN_NEUTRAL, 0);
+}
+
+void ui_page_set_on_close(ui_page_t * p, int (*cb)(void *), void * user_data)
+{
+    page_state_t * st = state_of(p);
+    st->on_close = cb;
+    st->on_close_ud = user_data;
 }

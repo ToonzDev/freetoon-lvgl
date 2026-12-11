@@ -20,6 +20,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "ui_lazy.h"
 #include "hue.h"
 #include "homeassistant.h"
@@ -258,8 +259,6 @@ static void on_cover_stop (lv_event_t * e) { cover_cmd(e, "stop",  "Stop",  "idl
 static void on_cover_close(lv_event_t * e) { cover_cmd(e, "close", "Close", "down"); }
 
 /* ---- navigation ---- */
-static void back_async(void * unused) { (void)unused; ui_pop(); }
-static void on_back(lv_event_t * e) { (void)e; lv_async_call(back_async, NULL); }
 
 #define CHIP_SCHEDULE 1000   /* not a source: the Schakelschema screen */
 static void on_chip(lv_event_t * e) {
@@ -700,19 +699,12 @@ static void on_scr_event(lv_event_t * e) {
 }
 
 lv_obj_t * screen_devices_create(void) {
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create(tr("Apparaten", "Devices"), 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_DELETE,          NULL);
     item_count = 0;
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Apparaten", "Devices"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 16);
 
     /* With a Verlichting tile on the home screen: how to choose its two
      * lights (long press, screen_tile_lights.c). */
@@ -722,29 +714,14 @@ lv_obj_t * screen_devices_create(void) {
         lv_obj_set_style_text_color(tip, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_obj_set_style_text_font(tip, SF(16), 0);
         lv_label_set_long_mode(tip, LV_LABEL_LONG_DOT);
-        lv_obj_update_layout(title);
+        lv_obj_update_layout(pg.title);
         /* one line between the title and the close button (~100 px + margin) */
-        lv_obj_set_width(tip, DISP_HOR - 24 - lv_obj_get_width(title) - 16 - SX(110));
+        lv_obj_set_width(tip, DISP_HOR - 24 - lv_obj_get_width(pg.title) - 16 - SX(110));
         lv_obj_set_height(tip, lv_font_get_line_height(SF(16)));
         lv_label_set_text(tip, tr("Tip: houd de Verlichting-tegel ingedrukt om je favoriete lampen te kiezen.",
                                   "Tip: press and hold the Lighting tile to choose your favourite lights."));
-        lv_obj_align_to(tip, title, LV_ALIGN_OUT_RIGHT_BOTTOM, 16, -4);
+        lv_obj_align_to(tip, pg.title, LV_ALIGN_OUT_RIGHT_BOTTOM, 16, -4);
     }
-
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_align(back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
 
     list = lv_obj_create(scr_root);
     lv_obj_set_size(list, DISP_HOR - 24, DISP_VER - SY(78));

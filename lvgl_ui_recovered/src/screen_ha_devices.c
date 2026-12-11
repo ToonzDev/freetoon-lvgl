@@ -13,6 +13,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "homeassistant.h"
 #include "layout.h"
 #include "tile_lights.h"
@@ -25,12 +26,12 @@ static lv_obj_t * scr_root = NULL;
 static lv_obj_t * list     = NULL;
 static lv_obj_t * empty_hint = NULL;
 
-static void back_async(void * u) {
+/* The X: show the settings modal underneath again, then the page closes as usual. */
+static int close_hook(void * u) {
     (void)u;
-    lv_obj_clear_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);   /* the settings modal underneath */
-    ui_pop();
+    lv_obj_clear_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
+    return 0;
 }
-static void on_back(lv_event_t * e) { (void)e; lv_async_call(back_async, NULL); }
 
 static void rebuild(void);
 
@@ -138,7 +139,7 @@ static void rebuild(void) {
  * on lv_layer_top() and is therefore drawn ABOVE every screen: without hiding
  * that layer the modal stayed in front and this screen was invisible behind
  * it. Hide it while we are the active screen (as the entity picker does) and
- * show it again when leaving (back_async).
+ * show it again when leaving (close_hook).
  * Async: when waking from dim, ui_stack pops back to us and only then
  * un-hides the top layer — hiding it one tick later wins that order too. */
 static void hide_top_async(void * u) {
@@ -162,31 +163,10 @@ lv_obj_t * screen_ha_devices_create(void) {
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
     scr_light_mode = settings.home_light_mode;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create(tr("Apparaten", "Devices"), 0);
+    scr_root = pg.root;
+    ui_page_set_on_close(&pg, close_hook, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED, NULL);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Apparaten", "Devices"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 14);
-
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_align(back, LV_ALIGN_TOP_RIGHT, SX(-12), 10);
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
 
     /* Add-buttons row: one per device type. */
     lv_obj_t * addrow = lv_obj_create(scr_root);

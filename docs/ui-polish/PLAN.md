@@ -140,9 +140,9 @@ Still to do:
 - [x] Compiler warnings, 106 to 91 (11 Dec): fixed misleading indentation (10: `screen_crypto`, `hue`, `layout`,
       `homeassistant`, `domoticz`), a signed/unsigned compare (`screen_domoticz`), a `/*` in a comment
       (`doorbell`) and 3 `-Wrestrict` guesses (`screen_chart_24h`, `tile_ext`: `copy_str()`). No behaviour change.
-- [ ] Warnings left: 89 `-Wformat-truncation` (a name or path is cut by design when it does not fit: whether
-      each one may be cut needs a look per call site) and 1 `-Wtype-limits` in `meteradapter.c` (the built-in
-      NILM table is empty on purpose).
+- [x] The other 89 `-Wformat-truncation` and the `-Wtype-limits` in `meteradapter.c` (11 Dec): `strutil.h`
+      (`str_copy()`, `str_printf()`) where a cut is meant, bigger buffers where a cut would be a bug.
+      Both builds now show 0 warnings.
 
 ### Phase 1: tokens (`ui_style.h`)
 Spacing, radius, type roles, status colours. See STYLEGUIDE.md. No pixel change.
@@ -173,8 +173,22 @@ Exit: no `LV_SYMBOL_CLOSE` button outside `ui_page.c`; checker shows 0 header fi
       `ui_page_set_subtitle()` and `ui_page_add_button()` (up to 3, left of the X, the title stops before them).
       Sim only for now (in `Makefile` next to `ui_check.c`), so the Toon binaries do not change (3,185,848 bytes).
       Registry screens `page` and `page_btns` show it for the checker, sheets and soak. No existing screen uses it.
-- [ ] Popup variant, then migrate screens one by one (simple owned screens first), each with an OLD/NEW sheet.
-      Move `ui_page.c` into `APP_SRC` with the first migrated screen.
+- [x] Close hook, button looks, overlay (11 Dec): `ui_page_set_on_close()` (cleanup first; return 1 to close it yourself),
+      `ui_page_add_button_ex()` (neutral / accent / green / red, own minimum width), `UI_PAGE_OVERLAY` (a full-screen
+      page on `lv_layer_top()`, the X deletes it: the waste and calendar pages). The title is as wide as its text, so a
+      status or tip can sit against it (homey, devices). Titles stay left (decided 11 Dec).
+- [x] Moved onto `ui_page` (11 Dec, simulator sheets on both devices): `tile_lights` ("Plek leeg" button), `lights`,
+      `devices`, `homey`, `ha_devices`, `vent_advanced`, `waste`, `calendar` (both overlays), `meteradapters`, `stats`
+      (two header buttons), `zwave` (the enable switch is placed relative to the X), `adapters`, and `domoticz` (with its "Stekkers" header button; sim switch `SIM_HW_SOCKET=1` configures one
+      HomeWizard socket so the button shows). `ui_page.c` is in
+      `APP_SRC`. Toon 1 binary 3,243,200 bytes before and after (the file grows in 4 KB steps; the 12 screens lost
+      about as much code as `ui_page.c` added). Look changes: the title sits about 4 px lower (centred on the X row);
+      the X is the standard 70x50 / 60x46 at 12 px from the edge (adapters, meteradapters, zwave, stats were 68-74 wide,
+      16 px in; the waste and calendar overlays were 76x56); no border on the X in light mode (vent_advanced, waste,
+      calendar had one); `vent_advanced` status line 4 px lower and in line with the title.
+- [ ] Popup variant (settings sub-pages, home selector, dim layout chooser), then the rest: hue, wifi, marketplace,
+      forecast, weather14, schedule, the centred-title screens (left now), thermostat, settings.
+      Each with an OLD/NEW sheet.
 
 ### Phase 2b: font step D (16 px) - DONE, merged (`4bd30fa`)
 D = B plus `LV_FONT_MONTSERRAT_16 1` and, on Toon 1 only (`DISP_HOR < DESIGN_HOR`), `px >= 12` maps to 16 px and `px >= 10` to 14 px. Toon 2 is unchanged.
