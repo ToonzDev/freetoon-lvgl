@@ -99,6 +99,10 @@ jobs:
         run: sh scripts/radar_golden.sh lvgl_ui_recovered/build-sim/toonui-sim
       - name: Radar frames as stored (Toon 1 geometry)
         run: sh scripts/radar_golden.sh lvgl_ui_recovered/build-sim1/toonui-sim1
+      - name: Rain block test (Toon 2 and Toon 1 geometry)
+        run: |
+          sh scripts/rain_graph_test.sh lvgl_ui_recovered/build-sim/toonui-sim "$RUNNER_TEMP/rain_sim"
+          sh scripts/rain_graph_test.sh lvgl_ui_recovered/build-sim1/toonui-sim1 "$RUNNER_TEMP/rain_sim1"
       # ui_check_matrix.sh freezes the clock with faketime so the clock tiles show the same
       # digits on every run. Without it the check still works, on the real clock (it prints a
       # note), so a failed install must not fail the job.

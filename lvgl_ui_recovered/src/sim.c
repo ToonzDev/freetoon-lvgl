@@ -19,6 +19,8 @@
 #include "flame_anim.h"
 #include "tile_flows.h"
 #include "buienradar_rain.h"
+#include "rain_graph.h"
+#include "theme.h"
 #include "platform.h"
 #include "retoon_bridge.h"
 #include "msgstore.h"
@@ -535,6 +537,72 @@ static void apply_data_mode(void) {
     }
 }
 
+    /* SIM_RAIN=<scenario>: Buienradar rain for the Neerslag block and the rain views (3 h at 5 min,
+     * 24 h per hour). Scenarios: later (light, from +65 min), soon (from +15 min, middel),
+     * heavy3h (all 3 h, zwaar), extreme (26 mm/u), dry (nothing for 24 h), dry_tonight (shower in
+     * 3.5 h), dry_tomorrow (shower in 18.5 h), blobs (three showers after the first 3 h);
+     * "1" = later. */
+static void sim_rain_set(const char * sc) {
+    extern void buienradar_rain_sim_set(const buienradar_rain_snapshot_t * in);
+    static buienradar_rain_snapshot_t r;
+    if (!strcmp(sc, "1")) sc = "later";
+    float day[288];
+    for (int i = 0; i < 288; i++) {
+        float m = i * 5.0f, v = 0;
+#define BLOB(c, w, a) v += (a) * expf(-((m - (c)) / (w)) * ((m - (c)) / (w)))
+        if (!strcmp(sc, "later"))        { BLOB(65, 13, 0.9f); BLOB(115, 15, 0.3f); }
+        else if (!strcmp(sc, "soon"))    { BLOB(15, 15, 6.5f); BLOB(110, 20, 2.0f); }
+        else if (!strcmp(sc, "heavy3h")) { BLOB(40, 25, 5.0f); BLOB(130, 30, 12.0f); if (m < 180 && v < 0.5f) v = 0.5f; }
+        else if (!strcmp(sc, "extreme")) { BLOB(50, 17, 26.0f); BLOB(120, 25, 6.0f); }
+        else if (!strcmp(sc, "dry_tonight"))  { BLOB(225, 25, 1.4f); }
+        else if (!strcmp(sc, "dry_tomorrow")) { BLOB(1125, 30, 0.8f); }
+        else if (!strcmp(sc, "blobs"))   { BLOB(260, 20, 0.6f); BLOB(520, 40, 2.0f); BLOB(1140, 30, 5.0f); }
+        /* more cases for the rain-test mode (overlap checks) */
+        else if (!strcmp(sc, "allday"))    { if (m < 180) v = 0.6f + 0.4f * sinf(m / 20.0f); }
+        else if (!strcmp(sc, "nowstop"))   { BLOB(0, 8, 3.0f); }
+        else if (!strcmp(sc, "drizzle"))   { BLOB(60, 20, 0.2f); }
+        else if (!strcmp(sc, "edge"))      { BLOB(172, 6, 1.5f); }
+        else if (!strcmp(sc, "two_close")) { BLOB(190, 8, 1.0f); BLOB(235, 8, 2.0f); BLOB(280, 8, 4.0f); }
+        else if (!strcmp(sc, "midnight"))  { BLOB(240, 10, 1.5f); }
+        else if (!strcmp(sc, "showers"))   { for (int k = 2; k < 12; k++) BLOB(k * 120 + 30, 15, 1.0f + (k % 3)); }
+        else if (!strcmp(sc, "huge"))      { BLOB(60, 20, 40.0f); BLOB(130, 20, 9.0f); }
+#undef BLOB
+        day[i] = v < 0.06f ? 0 : v;
+    }
+    memset(&r, 0, sizeof r);
+    time_t nt = time(NULL);
+    struct tm tmn; localtime_r(&nt, &tmn);
+    int now_min = tmn.tm_hour * 60 + tmn.tm_min;
+    int t3 = (now_min / 5) * 5, t24 = (now_min / 60) * 60;
+    r.count_3h = 36;
+    for (int i = 0; i < r.count_3h; i++) {
+        r.points_3h[i].mm = day[i];
+        r.points_3h[i].value = (int)(day[i] * 10 > 100 ? 100 : day[i] * 10);
+        int tm = (t3 + i * 5) % 1440;
+        snprintf(r.points_3h[i].time_str, sizeof r.points_3h[i].time_str, "%02d:%02d", tm / 60, tm % 60);
+        if (day[i] > r.max_mm_3h) r.max_mm_3h = day[i];
+    }
+    r.count_24h = 24;
+    for (int i = 0; i < r.count_24h; i++) {
+        float sum = 0;
+        for (int k = 0; k < 12; k++) {
+            int slot = (i * 60 + k * 5 - (now_min - t24)) / 5;      /* the first hour started before now */
+            if (slot >= 0 && slot < 288) sum += day[slot];
+        }
+        r.points_24h[i].mm = sum / 12;
+        r.points_24h[i].value = (int)(r.points_24h[i].mm * 10 > 100 ? 100 : r.points_24h[i].mm * 10);
+        int tm = (t24 + i * 60) % 1440;
+        snprintf(r.points_24h[i].time_str, sizeof r.points_24h[i].time_str, "%02d:%02d", tm / 60, tm % 60);
+        if (r.points_24h[i].mm > r.max_mm_24h) r.max_mm_24h = r.points_24h[i].mm;
+    }
+    r.has_rain_3h = r.max_mm_3h > 0.05f;
+    r.has_rain_24h = r.max_mm_24h > 0.05f;
+    snprintf(r.summary_3h, sizeof r.summary_3h, "%s", getenv("SIM_RAIN_TEXT") ? getenv("SIM_RAIN_TEXT") : "");
+    r.is_valid = 1;
+    r.last_updated = time(NULL);
+    buienradar_rain_sim_set(&r);
+}
+
 static void mock_state(void) {
     /* SIM_MA=own (with SIM_RETOON=1 or TOONUI_ZWAVE_OWN=1): the meter
      * adapter from FreeToon's own Z-Wave driver, i.e. its API on
@@ -702,26 +770,7 @@ static void mock_state(void) {
     weather_state.feel_temp    = 22.0f;
     if (getenv("SIM_OUT_TEMP")) weather_state.current_temp = weather_state.feel_temp = (float)atof(getenv("SIM_OUT_TEMP"));
     if (getenv("SIM_FEEL_TEMP")) weather_state.feel_temp = (float)atof(getenv("SIM_FEEL_TEMP"));
-    /* SIM_RAIN=1: a 3-hour Buienradar curve (a shower around +1 h) for the
-     * Neerslag tile / dim block. */
-    if (getenv("SIM_RAIN")) {
-        extern void buienradar_rain_sim_set(const buienradar_rain_snapshot_t * in);
-        static buienradar_rain_snapshot_t r;
-        memset(&r, 0, sizeof r);
-        r.count_3h = 36;
-        for (int i = 0; i < r.count_3h; i++) {
-            int d = i - 12;
-            int v = 70 - d * d * 3;
-            r.points_3h[i].value = v > 0 ? v : 0;
-            r.points_3h[i].mm = r.points_3h[i].value / 20.0f;
-            snprintf(r.points_3h[i].time_str, sizeof r.points_3h[i].time_str, "%02d:%02d", 16 + (i * 5) / 60, (i * 5) % 60);
-        }
-        snprintf(r.summary_3h, sizeof r.summary_3h, "%s", getenv("SIM_RAIN_TEXT") ? getenv("SIM_RAIN_TEXT") : "Bui rond 17:00");   /* SIM_RAIN_TEXT: own sentence */
-        r.has_rain_3h = 1;
-        r.is_valid = 1;
-        r.last_updated = time(NULL);
-        buienradar_rain_sim_set(&r);
-    }
+    if (getenv("SIM_RAIN")) sim_rain_set(getenv("SIM_RAIN"));
     strcpy(weather_state.current_desc, "Zonnig");
     strcpy(weather_state.current_icon, "a");
     if (getenv("SIM_WX_ICON")) snprintf(weather_state.current_icon, sizeof weather_state.current_icon, "%s", getenv("SIM_WX_ICON"));   /* e.g. "aa" = clear night (moon) */
@@ -2368,6 +2417,62 @@ int main(int argc, char ** argv) {
                                                (unsigned)dl[f], rt_crc32(im[f]->data, im[f]->data_size));
         }
         return 0;
+    }
+
+    /* rain-test <outdir>: the rain block (rain_graph.c) for many rain expectations, tile sizes and both
+     * languages. Every redraw is checked for touching texts, texts outside the block and texts in the
+     * button corner (rg_check), and a screenshot is written for each. Exit 0: no findings.
+     * Run it with scripts/rain_graph_test.sh. */
+    if (!strcmp(mode, "rain-test")) {
+        const char * outdir = (argc > 2) ? argv[2] : "/tmp/rain_test";
+        char cmd[400];
+        snprintf(cmd, sizeof cmd, "mkdir -p '%s'", outdir);
+        if (system(cmd) != 0) return 2;
+        static const char * scs[] = { "later", "soon", "heavy3h", "extreme", "huge", "allday", "nowstop", "drizzle",
+                                      "edge", "dry", "dry_tonight", "dry_tomorrow", "blobs", "two_close", "midnight", "showers" };
+        struct { const char * name; int w, h; int full; } sz[] = {
+            { "2x2", 2, 2, 0 }, { "3x2", 3, 2, 0 }, { "4x2", 4, 2, 0 }, { "4x3", 4, 3, 0 },
+            { "6x2", 6, 2, 0 }, { "6x3", 6, 3, 0 }, { "12x2", 12, 2, 0 },
+            { "full3", 0, 0, 1 }, { "full24", 0, 0, 2 } };
+        int fails = 0, total = 0, texts = 0;
+        ui_init();
+        for (int lang = 0; lang < 2; lang++) {
+            settings.language = lang ? LANG_EN : LANG_NL;
+            for (unsigned si = 0; si < sizeof scs / sizeof scs[0]; si++) {
+                sim_rain_set(scs[si]);
+                buienradar_rain_snapshot_t snap;
+                buienradar_rain_get_snapshot(&snap);
+                for (unsigned k = 0; k < sizeof sz / sizeof sz[0]; k++) {
+                    int full = sz[k].full;
+                    int w = full ? DISP_HOR * 2 / 5 : DISP_HOR * sz[k].w / 12;
+                    int h = full ? DISP_VER / 2 : DISP_VER * sz[k].h / 8;
+                    lv_obj_t * scr = lv_obj_create(NULL);
+                    lv_obj_set_style_bg_color(scr, lv_color_hex(full ? THEME_CARD_BG : 0x000000), 0);
+                    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+                    lv_obj_t * old = lv_scr_act();
+                    lv_scr_load(scr);
+                    if (old && old != scr) lv_obj_del(old);
+                    rg_t * g = rg_create(scr, w, h, full ? (RG_HEADER | RG_SPAN_ONLY) : RG_HEADER);
+                    lv_obj_set_pos(rg_obj(g), 0, 0);
+                    rg_set_bg(g, full ? THEME_CARD_BG : 0x000000);
+                    if (full) rg_reserve_corner(g, (DISP_VER < 600 ? 70 : 80) + 12, 3 * 26 + 2 * 4 + 12);
+                    rg_set_snapshot(g, &snap, full == 2 ? RG_SPAN_24H : RG_SPAN_3H);
+                    pump(4);
+                    char rep[300];
+                    int bad = rg_check(g, rep, sizeof rep);
+                    char path[400];
+                    snprintf(path, sizeof path, "%s/rain_%s_%s_%s.ppm", outdir, lang ? "en" : "nl", scs[si], sz[k].name);
+                    dump_ppm(path);
+                    total++;
+                    texts += rg_last_text_count();
+                    if (rg_last_text_count() == 0) { fails++; fprintf(stderr, "[rain-test] FAIL %s %s %s: nothing was drawn\n", lang ? "en" : "nl", scs[si], sz[k].name); }
+                    if (bad) { fails++; fprintf(stderr, "[rain-test] FAIL %s %s %s (%dx%d): %s\n", lang ? "en" : "nl", scs[si], sz[k].name, w, h, rep); }
+                }
+            }
+        }
+        fprintf(stderr, fails ? "[rain-test] %d of %d FAILED\n" : "[rain-test] all %d passed\n", fails ? fails : total, total);
+        fprintf(stderr, "[rain-test] %d texts checked in %d renders\n", texts, total);
+        return fails ? 1 : 0;
     }
 
     /* radar-test <radar.gif>: the rain screen's radar player, driven by taps,
