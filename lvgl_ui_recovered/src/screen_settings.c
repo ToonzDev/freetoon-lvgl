@@ -8104,10 +8104,8 @@ lv_obj_t * screen_settings_create(void) {
               tr("tegelindeling bewerken", "tile layout editor"), open_layout_editor); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_PLUS, tr("Integraties", "Integrations"),
               tr("P1 / water / vent / HA", "P1 / water / vent / HA"), open_integrations_modal); n++;
-    if (!platform_is_retoon()) {       /* stock only for now (boiler_remote.h) */
-        make_tile(GX(n), GY(n), &icon_flame, NULL, tr("Ketel via Toon", "Boiler via Toon"),
-                  tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal); n++;
-    }
+    make_tile(GX(n), GY(n), &icon_flame, NULL, tr("Ketel via Toon", "Boiler via Toon"),
+              tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal); n++;
     {
         static char mp_sub[48];
         int mp_upd = app_updates_get(NULL, 0);

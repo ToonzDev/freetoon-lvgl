@@ -4,6 +4,8 @@
 #include "http.h"
 #include "minijson.h"
 #include "platform.h"
+#include "boxtalk.h"        /* toon_state (ReToon: toon-boilerd's heat request) */
+#include "retoon_bridge.h"
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -44,8 +46,13 @@ static const char * local_base(void) {
     return e && e[0] ? e : "http://127.0.0.1";
 }
 
-/* Own heat demand from happ_thermstat: 1 heat, 0 none, -1 unknown. */
+/* Own heat demand: 1 heat, 0 none, -1 unknown. Stock: happ_thermstat's burnerInfo. ReToon:
+ * toon-boilerd's "heat" (retoon/boiler, in toon_state.burner_on through retoon_bridge.c). That is
+ * its heat request, also without a boiler on this Toon (checked on .16 2026-12-11: no OpenTherm
+ * device, on/off mode, "heat":1 while the room was below the effective target). */
 static int own_demand(void) {
+    if (platform_is_retoon())
+        return retoon_bridge_connected() ? (toon_state.burner_on ? 1 : 0) : -1;
     char url[128], body[1024] = "";
     snprintf(url, sizeof url, "%s/happ_thermstat?action=getThermostatInfo", local_base());
     if (http_fetch_to(url, body, sizeof body, 5) != 0) return -1;
@@ -155,6 +162,10 @@ static void watchdog(time_t now) {
 }
 
 int boiler_remote_heartbeat(const char * peer_ip, const char * body) {
+    /* The boiler side is stock only: a ReToon boiler Toon has no happ_thermstat for the room
+     * Toon's commands, and the safety net would have to set toon-boilerd. Refused, so the
+     * room Toon does not report a safety net that is not there. */
+    if (platform_is_retoon()) return -1;
     double on = -1, safe = 600;
     if (!mj_num(body, "on", &on)) return -1;
     mj_num(body, "safe", &safe);
@@ -202,7 +213,8 @@ static void * thread_fn(void * arg) {
                     fprintf(stderr, "[boiler-remote] own thermostat silent for %d min: boiler off\n", UNKNOWN_OFF_S / 60);
                     demand = 0;
                 }
-                if (demand < 0) set_error("eigen thermostaat (happ) geeft geen antwoord");
+                if (demand < 0) set_error(platform_is_retoon() ? "eigen thermostaat (ReToon) geeft geen antwoord"
+                                                                 : "eigen thermostaat (happ) geeft geen antwoord");
             }
             pthread_mutex_lock(&g_mtx);
             g_st.demand = demand;
@@ -229,10 +241,6 @@ static void * thread_fn(void * arg) {
 int boiler_remote_start(void) {
     static int started;
     if (started) return 0;
-    if (platform_is_retoon()) {        /* stock only for now: see boiler_remote.h */
-        fprintf(stderr, "[boiler-remote] not on ReToon (stock software only for now)\n");
-        return -1;
-    }
     started = 1;
     pthread_t t;
     if (pthread_create(&t, NULL, thread_fn, NULL) != 0) { started = 0; return -1; }

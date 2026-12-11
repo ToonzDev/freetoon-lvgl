@@ -17,11 +17,11 @@
  * safe (off) setpoint, so a sender that dies while "on" does not leave the
  * boiler heating the cold room towards 30 degrees.
  *
- * Stock software only (#121): on ReToon there is no happ_thermstat on either
- * side, and the safety net must not set toon-boilerd's setpoint for a
- * sender that may never have driven it. boiler_remote_start() does nothing
- * there and the settings tile is hidden, until the user decides how the
- * feature should work on ReToon.
+ * ReToon (#121, decided 2026-12-11): the sender (room Toon) may run ReToon:
+ * its heat demand is then toon-boilerd's "heat" instead of happ's burnerInfo.
+ * The boiler Toon must run the stock software (its happ_thermstat takes the
+ * commands): a ReToon Toon refuses the heartbeat, so it never trips the
+ * safety net, and the room Toon shows "no safety net" / "not reachable".
  */
 #include <time.h>
 
