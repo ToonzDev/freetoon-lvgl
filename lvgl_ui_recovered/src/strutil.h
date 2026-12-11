@@ -7,10 +7,11 @@
 
 /* Copy a string into a fixed buffer: cut at n-1 bytes, always NUL-terminated, like
  * snprintf(dst, n, "%s", src) but without the -Wformat-truncation warning for a cut
- * that is meant (a name, host or URL longer than its field). n must be at least 1.
+ * that is meant (a name, host or URL longer than its field). n == 0 writes nothing.
  * Use it where the cut is by design; where a cut would be a bug, size the buffer instead. */
 static inline void str_copy(char * dst, size_t n, const char * src)
 {
+    if (n == 0) return;   /* like snprintf: nothing fits, nothing is written (n - 1 would wrap) */
     size_t len = strlen(src);
     if (len > n - 1) len = n - 1;
     memcpy(dst, src, len);
