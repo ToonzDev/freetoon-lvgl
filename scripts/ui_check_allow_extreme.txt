@@ -4,8 +4,11 @@
 # Water pressure 0.3 bar raises an alarm banner that is drawn over the tile on purpose: an
 # alarm must cover what is under it (decided 10 Dec 2026).
 [check] home OVERLAP "30.5"
-[check] home OVERLAP "°C"
+[check] home OVERLAP "°"
 [check] home_stock OVERLAP "0,3 bar"
+# Thermostat full screen, temperature 30.5: same 3 px box overlap with "Ketel rust" as "20.0"
+# in ui_check_allow.txt (digits do not touch the label).
+[check] thermostat OVERLAP "30.5"
 # Toon 1 "384 W" under the floating devices button: see ui_check_allow_full.txt.
 [check] home ONBTN "384 W"
 
