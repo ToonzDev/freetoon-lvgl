@@ -845,7 +845,9 @@ lv_obj_t * screen_forecast_create(void) {
     /* "14 dagen": the 14-day chart (screen_weather14.c), left of the close button */
     {
         lv_obj_t * b14 = lv_btn_create(scr_root);
-        lv_obj_set_size(b14, (DISP_HOR < 1000) ? 120 : 150, lv_obj_get_height(close_btn));
+        /* cb_h, not lv_obj_get_height(close_btn): the close button has no size yet until a
+         * layout pass, and the old rain chart code that used to force one is gone (#67) */
+        lv_obj_set_size(b14, (DISP_HOR < 1000) ? 120 : 150, cb_h);
         lv_obj_align_to(b14, close_btn, LV_ALIGN_OUT_LEFT_MID, -10, 0);
         lv_obj_set_style_bg_color(b14, lv_color_hex(THEME_BTN_BG), 0);
         lv_obj_set_style_radius(b14, 10, 0);
