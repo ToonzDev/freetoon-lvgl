@@ -12,6 +12,7 @@
 #define PAGE_BTN_GAP          8    /* between header buttons */
 #define PAGE_TITLE_X          24
 #define PAGE_MAX_BUTTONS      3
+#define PAGE_BTN_MIN_W        120  /* header buttons are at least this wide (Hue uses 140 today) */
 
 /* Per page, kept on the root so a page needs no static state (several can exist). */
 typedef struct {
@@ -34,6 +35,20 @@ static void free_state(lv_event_t * e) {
 }
 
 static lv_coord_t btn_h(void) { return (DISP_VER < 600) ? 46 : 50; }
+
+/* Title (and subtitle) as one block, centred on the row of the header buttons, so the text
+ * and the buttons share a middle line. Existing screens put the title at a fixed y that sits
+ * a few pixels above the buttons' middle. */
+static void place_title(ui_page_t * p)
+{
+    const lv_coord_t row_top = SY(PAGE_EDGE_GAP), row_h = btn_h();
+    const lv_coord_t th = lv_font_get_line_height(SF(28));
+    const lv_coord_t sh = p->subtitle ? lv_font_get_line_height(SF(12)) + SY(2) : 0;
+    lv_coord_t y = row_top + (row_h - (th + sh)) / 2;
+    if (y < 0) y = 0;
+    lv_obj_align(p->title, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, y);
+    if (p->subtitle) lv_obj_align(p->subtitle, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, y + th + SY(2));
+}
 
 /* The title may use the room between its x and the leftmost header button. */
 static void fit_title(ui_page_t * p, const page_state_t * st) {
@@ -86,7 +101,7 @@ ui_page_t ui_page_create(const char * title, unsigned flags)
     lv_obj_set_style_text_font(p.title, SF(28), 0);
     lv_label_set_long_mode(p.title, LV_LABEL_LONG_DOT);
     lv_label_set_text(p.title, title ? title : "");
-    lv_obj_align(p.title, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, SY(14));
+    place_title(&p);
     fit_title(&p, st);
 
     p.content = lv_obj_create(p.root);
@@ -109,7 +124,7 @@ void ui_page_set_subtitle(ui_page_t * p, const char * text)
 {
     if (!text || !text[0]) {
         if (p->subtitle) { lv_obj_del(p->subtitle); p->subtitle = NULL; }
-        lv_obj_align(p->title, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, SY(14));
+        place_title(p);
         return;
     }
     if (!p->subtitle) {
@@ -119,9 +134,7 @@ void ui_page_set_subtitle(ui_page_t * p, const char * text)
         lv_label_set_long_mode(p->subtitle, LV_LABEL_LONG_DOT);
     }
     lv_label_set_text(p->subtitle, text);
-    /* Title a little higher to make room for the line under it. */
-    lv_obj_align(p->title, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, SY(6));
-    lv_obj_align(p->subtitle, LV_ALIGN_TOP_LEFT, PAGE_TITLE_X, SY(6) + lv_font_get_line_height(SF(28)) + SY(2));
+    place_title(p);
     fit_title(p, state_of(p));
 }
 
@@ -133,6 +146,7 @@ lv_obj_t * ui_page_add_button(ui_page_t * p, const char * text, lv_event_cb_t cb
     lv_obj_t * b = lv_btn_create(p->header);
     lv_obj_set_height(b, btn_h());
     lv_obj_set_width(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_width(b, SX(PAGE_BTN_MIN_W), 0);
     lv_obj_set_style_pad_hor(b, SX(16), 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_radius(b, 12, 0);
