@@ -10,6 +10,7 @@
  * Falls back to compiled-in defaults if missing.
  */
 #include "ventilation.h"
+#include "strutil.h"
 #include "vent_homey.h"
 #include "i18n.h"
 #include "http.h"
@@ -55,7 +56,7 @@ static void load_conf(void) {
         char * c  = strchr(line, ':');
         if (c) {
             *c = 0;
-            snprintf(g_user, sizeof(g_user), "%s", line);
+            str_copy(g_user, sizeof g_user, line);
             snprintf(g_pass, sizeof(g_pass), "%s", c + 1);
         }
     }
@@ -200,7 +201,7 @@ const char * vent_mode_label(void) {
     if (!strcasecmp(src, "medium")) return tr("Midden", "Medium");
     if (!strcasecmp(src, "auto"))   return "Auto";
     if (!strcasecmp(src, "off"))    return tr("Uit", "Off");
-    snprintf(out, sizeof out, "%c%s",
+    str_printf(out, sizeof out, "%c%s",
              (src[0] >= 'a' && src[0] <= 'z') ? src[0] - 'a' + 'A' : src[0],
              src + 1);
     return out;
@@ -441,7 +442,7 @@ static void load_mqtt_conf(void) {
             char * c2 = strchr(c1 + 1, ':');
             if (c2) {
                 *c2 = 0;
-                snprintf(g_mqtt_host, sizeof(g_mqtt_host), "%s", line);
+                str_copy(g_mqtt_host, sizeof g_mqtt_host, line);
                 snprintf(g_mqtt_user, sizeof(g_mqtt_user), "%s", c1 + 1);
                 snprintf(g_mqtt_pass, sizeof(g_mqtt_pass), "%s", c2 + 1);
             }

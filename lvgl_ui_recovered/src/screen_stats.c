@@ -759,8 +759,8 @@ static int fetch_daily_from_hourly(const char * logger, const char * rra,
         struct tm lt;
         localtime_r(&tm1, &lt);
         char lab[sizeof out->labels[0]], yy[sizeof out->year2[0]];
-        snprintf(lab, sizeof lab, "%02d-%02d %02d:00", lt.tm_mday, lt.tm_mon + 1, lt.tm_hour);
-        snprintf(yy, sizeof yy, "%02d", lt.tm_year % 100);
+        snprintf(lab, sizeof lab, "%02u-%02u %02u:00", (unsigned)lt.tm_mday % 100u, (unsigned)(lt.tm_mon + 1) % 100u, (unsigned)lt.tm_hour % 100u);
+        snprintf(yy, sizeof yy, "%02u", (unsigned)lt.tm_year % 100u);
         if (out->n == 0 || strcmp(out->labels[out->n - 1], lab) != 0) {
             out->samples[out->n] = last_val;
             memcpy(out->labels[out->n], lab, sizeof lab);

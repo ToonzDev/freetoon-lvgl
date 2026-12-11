@@ -2,6 +2,7 @@
  * Z-Wave smart plugs for Statistics — see plugs.h.
  */
 #include "plugs.h"
+#include "strutil.h"
 #include "stats.h"
 #include "settings.h"
 #include "homewizard.h"
@@ -71,7 +72,7 @@ static const zwave_node_t * find_node(const zwave_node_t * st, int n, const char
 static void zwave_info(const zwave_node_t * st, int n, plug_t * p) {
     const zwave_node_t * s = find_node(st, n, p->dev_uuid);
     if (!s) return;
-    if (s->name[0]) snprintf(p->name, sizeof p->name, "%s", s->name);
+    if (s->name[0]) str_copy(p->name, sizeof p->name, s->name);
     if (!isnan(s->power_w)) {
         p->power_w = s->power_w;
         p->have_power = 1;
@@ -161,8 +162,8 @@ static int scan_own(plug_t * out, int max) {
     for (int i = 0; i < k && n < max; i++) {
         plug_t * pl = &out[n];
         memset(pl, 0, sizeof *pl);
-        snprintf(pl->logger, sizeof pl->logger, "%s", nm[i]);
-        snprintf(pl->dev_uuid, sizeof pl->dev_uuid, "%s", dv[i]);
+        str_copy(pl->logger, sizeof pl->logger, nm[i]);
+        str_copy(pl->dev_uuid, sizeof pl->dev_uuid, dv[i]);
         if (finish_plug(pl, !strncmp(nm[i], "hw_socket_qtty_", 15), n)) n++;
     }
     return n;
@@ -270,7 +271,7 @@ int plugs_scan(plug_t * out, int max) {
             plug_t * pl = &out[n];
             memset(pl, 0, sizeof *pl);
             pl->hw_slot = -1;
-            snprintf(pl->dev_uuid, sizeof pl->dev_uuid, "%s", s->uuid);
+            str_copy(pl->dev_uuid, sizeof pl->dev_uuid, s->uuid);
             if (s->node_id > 0) {
                 snprintf(pl->logger, sizeof pl->logger, "smartplug_%d", s->node_id);
                 snprintf(pl->logger_q, sizeof pl->logger_q, "smartplug_%d", s->node_id);

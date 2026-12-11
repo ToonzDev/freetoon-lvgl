@@ -12,6 +12,7 @@
  * are Open Sans (fonts_opensans.h).
  */
 #include "screens.h"
+#include "strutil.h"
 #include "wxblock.h"
 #include "wxicon.h"
 #include "ui_lazy.h"
@@ -477,7 +478,7 @@ static void refresh_slot(slot_t * s) {
     case TT_AGENDA:
         if (calendar_state.count > 0) {
             const calendar_event_t * e = &calendar_state.ev[0];
-            snprintf(b, sizeof b, "%s%s%s\n%s", e->date + 5,
+            str_printf(b, sizeof b, "%s%s%s\n%s", e->date + 5,
                      e->time[0] ? "  " : "", e->time[0] ? e->time : "", e->summary);
             lv_label_set_text(s->val, b);
         } else lv_label_set_text(s->val, tr("Geen afspraken", "No events"));

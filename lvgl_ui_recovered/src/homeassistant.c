@@ -9,6 +9,7 @@
  */
 
 #include "homeassistant.h"
+#include "strutil.h"
 #include "tile_ext.h"
 #include "http.h"
 #include "notify.h"
@@ -360,7 +361,7 @@ static void ha_lights_load(void) {
         const char * area = "";
         if (bar2) { *bar2 = 0; area = bar2 + 1; }
         ha_light_t * L = &ha_lights[ha_light_count];
-        snprintf(L->entity_id, sizeof(L->entity_id), "%s", line);
+        str_copy(L->entity_id, sizeof L->entity_id, line);
         snprintf(L->name,      sizeof(L->name),      "%s", name);
         snprintf(L->area,      sizeof(L->area),      "%s", area);
         L->on = 0; L->available = 0; L->brightness = -1;
@@ -903,7 +904,7 @@ static void apply_life360(const char * body, char * out, size_t outsz,
                                  "%s%s", (n ? " > " : ""), street);
     if (num[0])    n += snprintf(tmp + n, sizeof(tmp) - n,
                                  "%s%s", (n ? " > " : ""), num);
-    snprintf(out, outsz, "%s", n ? tmp : addr);
+    str_copy(out, outsz, n ? tmp : addr);
 }
 
 static void poll_life360_one(const char * entity_id, char * out, size_t outsz,

@@ -148,8 +148,8 @@ static int json_top_str(const char * js, const char * key, char * out, size_t ou
 
 /* Read one integration's manifest into *m (0 = ok). */
 static int load_manifest(const char * dir_path, integration_meta_t * m) {
-    char path[256];
-    snprintf(path, sizeof path, "%s/manifest.json", dir_path);
+    char path[512];   /* dir_path (up to 256) + "/manifest.json" */
+    snprintf(path, sizeof path, "%.400s/manifest.json", dir_path);
     FILE * f = fopen(path, "r");
     if (!f) return -1;
 
@@ -222,8 +222,8 @@ static int load_manifest(const char * dir_path, integration_meta_t * m) {
      * the tile shows its "<title>..." placeholder. This used to leave `raw`
      * uninitialised on a miss, so the tile showed whatever the PREVIOUS app's
      * state.json had left on the stack (PostNL showing the AEX change). */
-    char state_path[256];
-    snprintf(state_path, sizeof state_path, "%s/state.json", dir_path);
+    char state_path[512];   /* dir_path (up to 256) + "/state.json" */
+    snprintf(state_path, sizeof state_path, "%.400s/state.json", dir_path);
     FILE * sf = fopen(state_path, "r");
     if (sf) {
         static char sbuf[4096];
@@ -524,7 +524,7 @@ int tile_slots_init(void) {
         struct dirent * e;
         while (n < MAX_INSTALLED_INTEGRATIONS && (e = readdir(d))) {
             if (e->d_name[0] == '.') continue;
-            char sub[256];
+            char sub[512];   /* root + "/" + a directory name (up to 255) */
             snprintf(sub, sizeof sub, "%s/%s", integ_root(), e->d_name);
             struct stat st;
             if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;

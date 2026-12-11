@@ -1,5 +1,6 @@
 /* The thermostat on ReToon OS over MQTT - see retoon_bridge.h. */
 #include "retoon_bridge.h"
+#include "strutil.h"
 #include "sensors.h"
 #include "boxtalk.h"
 #include "canonical_state.h"
@@ -359,7 +360,7 @@ static void * bridge_thread(void * arg) {
             char out[RT_QLEN][200];
             int n = 0;
             pthread_mutex_lock(&g_qmu);
-            for (int i = 0; i < g_qn; i++) snprintf(out[n++], sizeof out[0], "%s", g_q[i]);
+            for (int i = 0; i < g_qn; i++) str_copy(out[n++], sizeof out[0], g_q[i]);
             g_qn = 0;
             pthread_mutex_unlock(&g_qmu);
             int bad = 0;

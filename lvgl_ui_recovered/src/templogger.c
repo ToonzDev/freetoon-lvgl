@@ -174,7 +174,7 @@ static void save_history(void) {
 
     /* We write clean true Celsius degrees, so offset is 0 */
     snprintf(path, sizeof(path), "%s/actualTempOffset.txt", dir);
-    char tmp[256];
+    char tmp[sizeof path + 8];   /* path + ".tmp": a cut name would write the wrong file */
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
     FILE * fo = fopen(tmp, "w");
     if (fo) {
