@@ -1,23 +1,17 @@
 # FreeToon
 
-A new, open screen for the **Eneco Toon 1 and Toon 2** thermostats. It replaces the
-stock Qt interface with a fast LVGL app that runs on the Toon itself: no cloud, no
-Quby login, no subscription. The thermostat control, the boiler link and the meter
-adapter stay the original Toon software, so you can always switch back to Eneco's UI.
+A new, open screen for the **Eneco Toon 1 and Toon 2** thermostats.
+It replaces the stock Qt interface with a fast LVGL app that runs on the Toon itself: no cloud, no Quby login and no subscription needed.
+The thermostat control, the boiler link and the meter adapter stay the original Toon software, so you can always switch back to Eneco's UI.
 
 Dutch user manual with every screen and setting: **[docs/HANDLEIDING.md](docs/HANDLEIDING.md)**.
 
 ## Why
 
-Eneco discontinued cloud support for the original Toon: no more app, no more
-weather, no more package tracking, no more software updates. The device itself
-is a perfectly capable iMX28 box with a 1024x600 touchscreen, an OpenTherm
-adapter, a P1-meter UART and a humidity/temperature sensor, too good to land on
-a shelf.
+Eneco discontinued cloud support for the original Toon: no more app, no more weather, no more package tracking and no more software updates.
+The device itself is a perfectly capable iMX28 box with a 1024x600 touchscreen, an OpenTherm adapter, a P1-meter UART and a humidity/temperature sensor, so it would be a shame to let it end up on a shelf.
 
-FreeToon keeps the thermostat doing what it is good at (running OpenTherm,
-modulating the boiler, reading the room) and replaces the parts that needed a
-server somewhere:
+FreeToon keeps the thermostat doing what it is good at (running OpenTherm, modulating the boiler, reading the room) and replaces the parts that needed a server somewhere:
 
 | Lost piece          | Replacement                                              |
 |---------------------|----------------------------------------------------------|
@@ -31,23 +25,20 @@ server somewhere:
 
 ## What it looks like
 
-Screenshots below come from the simulator, which runs the real UI code on a
-Toon 2 (1024x600) with example data. A Toon 1 (800x480) looks the same, only
-smaller (see [Toon 1](#toon-1)).
+Screenshots below come from the simulator, which runs the real UI code on a Toon 2 (1024x600) with example data.
+A Toon 1 (800x480) looks the same, only smaller (see [Toon 1](#toon-1)).
 
 ### Home
 
-Tiles for clock, thermostat, waste pickup, energy, family, vent and water, with the
-next hours of weather underneath. You can choose, resize and reorder tiles, and add
-tiles from the Marketplace.
+Tiles for clock, thermostat, waste pickup, energy, family, vent and water, with the next hours of weather underneath.
+You can choose, resize and reorder tiles, and add tiles from the Marketplace.
 
 <img src="docs/screenshots/home.png" alt="Home" width="640">
 
 ### Dim screen
 
-After the idle timeout the screen dims to a black clock screen: time, room
-temperature, flame when the boiler heats, vent speed, outdoor temperature, energy
-and the next days of weather. This is the screen you see most of the time.
+After the idle timeout the screen dims to a black clock screen: time, room temperature, flame when the boiler heats, vent speed, outdoor temperature, energy and the next days of weather.
+This is the screen you see most of the time.
 It can also be built from blocks you place yourself.
 
 <img src="docs/screenshots/dim.png" alt="Default dim screen" width="640">
@@ -60,9 +51,8 @@ It can also be built from blocks you place yourself.
 
 ### Rain radar and weather
 
-Live Buienradar rain radar with play/pause and a time slider, the weather report
-and the next hours. The **14 days** button opens the 14-day forecast:
-temperature lines, rain in mm and chance of rain per day.
+Live Buienradar rain radar with play/pause and a time slider, the weather report and the next hours.
+The **14 days** button opens the 14-day forecast: temperature lines, rain in mm and chance of rain per day.
 
 <img src="docs/screenshots/rain-radar.png" alt="Rain radar" width="640">
 
@@ -74,8 +64,8 @@ temperature lines, rain in mm and chance of rain per day.
 
 ### Thermostat and schedule
 
-Set the temperature, pick Comfort / Home / Sleep / Away, see flow and return water
-and boiler modulation. The weekly schedule is edited on the Toon (or in a browser).
+Set the temperature, pick Comfort / Home / Sleep / Away, see flow and return water and boiler modulation.
+The weekly schedule is edited on the Toon (or in a browser).
 
 <img src="docs/screenshots/thermostat.png" alt="Thermostat" width="640">
 
@@ -87,9 +77,9 @@ and boiler modulation. The weekly schedule is edited on the Toon (or in a browse
 
 ### Devices, settings and boot picker
 
-Lights, covers, switches and scripts (Home Assistant, Homey, Domoticz, Hue,
-Z-Wave). Settings has 40+ pages. At every boot a 10-second picker lets you choose
-FreeToon, FreeToon with the stock look, or the original Eneco UI.
+Lights, covers, switches and scripts (Home Assistant, Homey, Domoticz, Hue, Z-Wave).
+Settings has 40+ pages.
+At every boot a 10-second picker lets you choose FreeToon, FreeToon with the stock look, or the original Eneco UI.
 
 <img src="docs/screenshots/devices.png" alt="Devices" width="640">
 
@@ -105,19 +95,15 @@ FreeToon, FreeToon with the stock look, or the original Eneco UI.
 
 ### Marketplace
 
-**Settings -> Marketplace** lists the integrations from
-[freetoon-integrations](https://github.com/ToonzDev/freetoon-integrations), with a
-one-tap **Install**. Each integration is a small daemon that publishes its data
-over BoxTalk; FreeToon picks it up and **Settings -> Tiles** binds it to any home tile.
-Examples: Sonos, Home Assistant, Domoticz, Itho ventilation, solar inverters
-(Enphase, Solis and more), NOS Teletekst, NL-Alert, traffic, parcels (PostNL, DHL),
-Daikin, crypto and shares.
+**Settings -> Marketplace** lists the integrations from [freetoon-integrations](https://github.com/ToonzDev/freetoon-integrations), with a one-tap **Install**.
+Each integration is a small daemon that publishes its data over BoxTalk.
+FreeToon picks it up and **Settings -> Tiles** binds it to any home tile.
+Examples: Sonos, Home Assistant, Domoticz, Itho ventilation, solar inverters (Enphase, Solis and more), NOS Teletekst, NL-Alert, traffic, parcels (PostNL, DHL), Daikin, crypto and shares.
 
 <img src="docs/screenshots/marketplace.png" alt="Marketplace" width="640">
 
-Want to build one? See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**: manifest
-format, the BoxTalk publish protocol, a minimal C daemon, cross-compiling and how to
-publish to the catalog.
+Want to build one?
+See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**: manifest format, the BoxTalk publish protocol, a minimal C daemon, cross-compiling and how to publish to the catalog.
 
 ### Toon 1
 
@@ -129,71 +115,62 @@ publish to the catalog.
 
 *Rain radar*
 
-More screens: statistics (hour to year, gas, water, solar), energy prices, vent
-control, calendar, news, crypto, Telegram and push notifications, Z-Wave, BLE
-sensors. See the [manual](docs/HANDLEIDING.md).
+More screens: statistics (hour to year, gas, water, solar), energy prices, vent control, calendar, news, crypto, Telegram and push notifications, Z-Wave, BLE sensors.
+See the [manual](docs/HANDLEIDING.md).
 
 ## Switching back and uninstalling
 
-FreeToon never locks you in. The stock Eneco software stays on the Toon, untouched.
+FreeToon never locks you in.
+The stock Eneco software stays untouched on the Toon.
 
-* **Switch back and forth:** at every boot a 10-second picker offers *freetoon-lvgl*,
-  *Stock theme* and *Stock qt-gui*. Inside FreeToon, **Settings -> UI mode** switches
-  without SSH. Your choice is stored in `/mnt/data/ui_choice`.
+* **Switch back and forth:** at every boot a 10-second picker offers *freetoon-lvgl*, *Stock theme* and *Stock qt-gui*.
+  Inside FreeToon, **Settings -> UI mode** switches without SSH.
+  Your choice is stored in `/mnt/data/ui_choice`.
 * **Safety net:** after three failed starts the Toon falls back to the stock UI by itself.
-* **Uninstall:** `./install.sh --uninstall` (on the Toon or from a PC) stops FreeToon,
-  puts the stock `qt-gui` rows back in `/etc/inittab` and removes FreeToon and its
-  files. The original software keeps running as before.
+* **Uninstall:** `./install.sh --uninstall` (on the Toon or from a PC) stops FreeToon, puts the stock `qt-gui` rows back in `/etc/inittab` and removes FreeToon and its files.
+  The original software keeps running as before.
 
-Uninstall also deletes what FreeToon wrote to `/mnt/data`: the helper binaries, the
-bridge and integration configs, layouts and tokens. Files of the stock software and of
-the Toon Software Collective (`/mnt/data/tsc`) are not touched. Three things stay on
-purpose, so a reinstall picks them up again:
+Uninstall deletes what FreeToon wrote to `/mnt/data`: the helper binaries, the bridge and integration configs, layouts and tokens.
+Files of the stock software and of the Toon Software Collective (`/mnt/data/tsc`) are not touched.
+Three things stay on purpose, so a reinstall picks them up again:
 
 * `/mnt/data/freetoon_hist`: FreeToon's own statistics history;
 * `/mnt/data/freetoon_zwave.cfg`: the devices paired with FreeToon's own Z-Wave driver;
-* `/mnt/data/freetoon_rrd_backup`: copies of the Toon's own statistics files from
-  before FreeToon repaired them.
+* `/mnt/data/freetoon_rrd_backup`: copies of the Toon's own statistics files from before FreeToon repaired them.
 
-To remove those as well: `rm -rf /mnt/data/freetoon_hist /mnt/data/freetoon_zwave.cfg
-/mnt/data/freetoon_rrd_backup`.
+You can remove these manually: `rm -rf /mnt/data/freetoon_hist /mnt/data/freetoon_zwave.cfg /mnt/data/freetoon_rrd_backup`.
 
 ## Install
 
 Needs a rooted Toon 1 or Toon 2 with SSH.
 
 * **ToonStore:** install the app **FreeToon** and start the install from the app.
-* **SSH:** log in as `root` on the Toon and run:
+* **SSH:** log in to the Toon as `root` and run this on the Toon:
 
-  ```
+  ```bash
   curl -fsSL https://raw.githubusercontent.com/ToonzDev/freetoon-lvgl/main/scripts/toon-selfinstall.sh | sh
   ```
+
 * **From a PC:** `TOON_HOST=<ip> ./install.sh` (re-run to update).
   `./install.sh --uninstall` brings back the stock UI.
 
-`install.sh` detects Toon 1 or Toon 2, edits `/etc/inittab` with a backup
-(`/etc/inittab.bak`) and sets up the boot picker. All integrations (HomeWizard,
-Itho, Home Assistant, MQTT) are off until you enable them in Settings.
+`install.sh` detects Toon 1 or Toon 2, edits `/etc/inittab` with a backup (`/etc/inittab.bak`) and sets up the boot picker.
+All integrations (HomeWizard, Itho, Home Assistant, MQTT) are disabled until you enable them in Settings.
 
 ### More install detail
 
 #### Prerequisites (both paths)
 
-* A Linux host with `bash`, `ssh`, `scp`, and `sshpass` on `PATH`
-  (`apt-get install sshpass`).
-* SSH enabled on the Toon — toggle from the stock `hcb_config` menu
-  (Internals → SSH server). Default credentials are `root` / `toon`.
+* A Linux host with `bash`, `ssh`, `scp`, and `sshpass` on `PATH` (`apt-get install sshpass`).
+* SSH enabled on the Toon — toggle from the stock `hcb_config` menu (Internals → SSH server).
+* Default credentials: `root` / `toon`.
 * `/mnt/data/` is writable on stock firmware; nothing to do there.
-* A reachable MQTT broker is recommended (powers the packages banner
-  and the energy/water logging path).
-* Home Assistant is optional (drives curtains, Life360 location, push
-  notifications) — set the LLAT in `/mnt/data/ha.cfg` after install.
+* A reachable MQTT broker is recommended (powers the packages banner and the energy/water logging path).
+* Home Assistant is optional (drives curtains, Life360 location, push notifications) — set the LLAT in `/mnt/data/ha.cfg` after install.
 
 #### Path A: use a release (recommended)
 
-1. Grab the latest tarball from
-   [Releases](https://github.com/ToonzDev/freetoon-lvgl/releases) — pick
-   `freetoon-lvgl-vX.Y.Z.tar.gz`.
+1. Grab the latest tarball from [Releases](https://github.com/ToonzDev/freetoon-lvgl/releases) — pick `freetoon-lvgl-vX.Y.Z.tar.gz`.
 
 2. Extract somewhere on your Linux host:
 
@@ -222,23 +199,18 @@ Itho, Home Assistant, MQTT) are off until you enable them in Settings.
    ./install.sh
    ```
 
-   The script scps every binary to `/mnt/data/`, writes
-   `/mnt/data/p1bridge.conf` + `/mnt/data/vent.conf`, upserts the
-   `toon` / `p1br` / `qbri` rows in `/etc/inittab`, then `kill -HUP 1`s
-   init. After ~4 seconds it pgreps the new processes so you can see them
-   running. Idempotent — re-run to upgrade.
+   The script scps every binary to `/mnt/data/`, writes `/mnt/data/p1bridge.conf` + `/mnt/data/vent.conf`, upserts the `toon` / `p1br` / `qbri` rows in `/etc/inittab`, then sends init a `kill -HUP 1`.
+   After ~4 seconds it pgreps the new processes so you can see them running.
+   Idempotent — re-run to upgrade.
 
-4. (Optional) edit `/mnt/data/toonui.cfg` on-device — or open the
-   Settings tile on the LVGL UI — to point at your MQTT broker, set the
-   weather location, dial brightness/idle timeout, etc.
+4. (Optional) edit `/mnt/data/toonui.cfg` on-device — or open the Settings tile on the LVGL UI — to point at your MQTT broker, set the weather location, dial brightness/idle timeout, etc.
 
-To uninstall: `./install.sh --uninstall` (drops inittab rows, kills
-processes, removes binaries + PWA + configs + marketplace integrations).
+To uninstall: `./install.sh --uninstall` (drops inittab rows, kills processes, removes binaries + PWA + configs + marketplace integrations).
 
 ### Build from source
 
 Use this if you want to modify the UI or the bridges.
-   (Toon 1: use `TARGET=toon1`; both targets are built and ABI-checked in CI.)
+(Toon 1: use `TARGET=toon1`; both targets are built and ABI-checked in CI.)
 
 1. Clone the repo and grab the LVGL submodule:
 
@@ -248,16 +220,15 @@ Use this if you want to modify the UI or the bridges.
    git submodule update --init --recursive
    ```
 
-2. Fetch the cross toolchains — once. They land in `~/toolchains`
-   (override with `TC_ROOT`), which is where every Makefile looks by default.
+2. Fetch the cross toolchains — once.
+   They land in `~/toolchains` (override with `TC_ROOT`), which is where every Makefile looks by default.
 
    ```bash
    ./scripts/setup-toolchains.sh
    ```
 
-   That pulls the Linaro armhf compiler (Toon 2), the Bootlin armv5
-   soft-float one (Toon 1), and — only if you want the browser/PWA
-   bundle — emsdk. It's idempotent, so re-running is harmless.
+   That pulls the Linaro armhf compiler (Toon 2), the Bootlin armv5 soft-float one (Toon 1), and — only if you want the browser/PWA bundle — emsdk.
+   It's idempotent, so re-running is harmless.
 
 3. Cross-compile for ARMv7 hardfloat.
 
@@ -268,12 +239,9 @@ Use this if you want to modify the UI or the bridges.
    make -C quby_bridge                        # produces quby_bridge/quby_bridge (optional)
    ```
 
-   **Run `abi-check`.** The Toon's glibc is 2.21 and the toolchains are
-   much newer, so it is easy to link something the device cannot load —
-   the binary builds cleanly and then dies at startup. `abi-check` fails
-   the build if any glibc symbol newer than 2.21, or any symbol missing
-   from the Toon 1's firmware, is imported. It is the thing that makes a
-   different-but-equivalent toolchain safe to use.
+   **Run `abi-check`.** The Toon's glibc is 2.21 and the toolchains are much newer, so it is easy to link something the device cannot load — the binary builds cleanly and then dies at startup.
+   `abi-check` fails the build if any glibc symbol newer than 2.21, or any symbol missing from the Toon 1's firmware, is imported.
+   It is the thing that makes a different-but-equivalent toolchain safe to use.
 
    For the browser/PWA (WASM) bundle:
 
@@ -281,19 +249,16 @@ Use this if you want to modify the UI or the bridges.
    web/build.sh     # sources scripts/build-env.sh itself if emcc isn't on PATH
    ```
 
-   Native desktop build with the SDL2 driver is also wired up — useful
-   for previewing UI changes without a Toon on the desk. See
-   `lvgl_ui_recovered/src/Makefile` for the `sdl` target.
+   Native desktop build with the SDL2 driver is also wired up — useful for previewing UI changes without a Toon on the desk.
+   See `lvgl_ui_recovered/src/Makefile` for the `sdl` target.
 
-3. Deploy with the same script — it picks the in-tree build paths
-   automatically:
+4. Deploy with the same script — it picks the in-tree build paths automatically:
 
    ```bash
    TOON_HOST=192.168.3.212 P1_TOKEN=… ./install.sh
    ```
 
-Edit `lvgl_ui_recovered/src/settings.c` defaults or `/mnt/data/toonui.cfg`
-on-device to point at your own IPs.
+   Edit `lvgl_ui_recovered/src/settings.c` defaults or `/mnt/data/toonui.cfg` on-device to point at your own IPs.
 
 ## Technical overview
 
@@ -319,21 +284,19 @@ on-device to point at your own IPs.
                            +---------------------------------------------------+
 ```
 
-`toonui` is the only new long-running process. `qt-gui` is replaced in `inittab`
-by a launcher (`ui_launcher.sh`) that starts `toonui` or the stock UI, depending on
-the boot-picker choice (`/mnt/data/ui_choice`). Config is `/mnt/data/toonui.cfg`,
-the log is `/var/volatile/tmp/toonui.log`.
+`toonui` is the only new long-running process.
+`qt-gui` is replaced in `inittab` by a launcher (`ui_launcher.sh`) that starts `toonui` or the stock UI, depending on the boot-picker choice (`/mnt/data/ui_choice`).
+Config is `/mnt/data/toonui.cfg`, the log is `/var/volatile/tmp/toonui.log`.
 
-| Target | Device               | CPU / ABI                  | Screen   |
-|--------|----------------------|----------------------------|----------|
-| toon2  | Toon 2               | ARMv7 hard-float           | 1024x600 |
-| toon1  | Toon 1               | ARMv5TE soft-float (i.MX27)| 800x480  |
-| sim    | host (Linux/Docker)  | simulator on the host      | 1024x600 |
-| sim1   | host (Linux/Docker)  | simulator on the host      | 800x480  |
+| Target | Device               | CPU / ABI                   | Screen   |
+|--------|----------------------|-----------------------------|----------|
+| toon2  | Toon 2               | ARMv7 hard-float            | 1024x600 |
+| toon1  | Toon 1               | ARMv5TE soft-float (i.MX27) | 800x480  |
+| sim    | host (Linux/Docker)  | simulator on the host       | 1024x600 |
+| sim1   | host (Linux/Docker)  | simulator on the host       | 800x480  |
 
-The device runs glibc 2.21, much older than the cross compilers. `make abi-check`
-fails the build when the binary imports a newer symbol, so run it for every device
-build.
+The device runs glibc 2.21, much older than the cross compilers.
+`make abi-check` fails the build when the binary imports a newer symbol, so run it for every device build.
 
 ```
 lvgl_ui_recovered/src/   the app (C, LVGL 8): screen_*.c, tiles, weather, radar,
@@ -350,12 +313,8 @@ docs/                    manual (Dutch), integration guide, notes
 
 ### CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request: settings key
-check, ARM builds for Toon 1 and Toon 2 with the ABI check, unit tests (ASan and
-UBSan), a simulator soak under ASan and under ThreadSanitizer, a redraw budget for
-the idle screens, the radar tests and a layout check (text must not overlap or be
-cut off, on both screen sizes, in Dutch and English, dark and light). Nothing in CI
-runs on a real Toon.
+GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request: settings key check, ARM builds for Toon 1 and Toon 2 with the ABI check, unit tests (ASan and UBSan), a simulator soak under ASan and under ThreadSanitizer, a redraw budget for the idle screens, the radar tests and a layout check (text must not overlap or be cut off, on both screen sizes, in Dutch and English, dark and light).
+Nothing in CI runs on a real Toon.
 
 ### Extending
 
@@ -364,33 +323,25 @@ See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 ## Status
 
-The thermostat path is **the** path on this install — `happ_thermstat` →
-`keteladapter` over the Quby protocol, with `quby_bridge` patched to mimic
-the discontinued BoilerAdapter bit-for-bit. OTGW runs in GW=1 (relay) mode
-and forwards the same OpenTherm frames the original BA produced, so the
-boiler's CH/DHW state machines see no change from when Eneco's hardware was
-in the loop. Verified by warming a 17.9 °C room to 20.0 °C unattended.
+The thermostat path is **the** path on this install — `happ_thermstat` → `keteladapter` over the Quby protocol, with `quby_bridge` patched to mimic the discontinued BoilerAdapter bit-for-bit.
+OTGW runs in GW=1 (relay) mode and forwards the same OpenTherm frames the original BA produced, so the boiler's CH/DHW state machines see no change from when Eneco's hardware was in the loop.
+Verified by warming a 17.9 °C room to 20.0 °C unattended.
 
-The repo is opinionated to one physical install (the author's), and parts
-of the integration glue (HA entities, MQTT topic names, Itho user/password
-location) are tuned to that environment. The LVGL UI and the core BoxTalk /
-Quby / OTGW plumbing are portable; the per-integration screens are easy to
-disable.
+The repo is opinionated to one physical install (the author's), and parts of the integration glue (HA entities, MQTT topic names, Itho user/password location) are tuned to that environment.
+The LVGL UI and the core BoxTalk / Quby / OTGW plumbing are portable; the per-integration screens are easy to disable.
 
 ## Acknowledgements
 
-FreeToon is an independent alternative UI by **Ierlandfan**, built on the Toon
-platform by **Quby / Eneco** and the BoxTalk / Quby protocol work of the Toon
-community (Tweakers threads, hacktoon, Toon Software Collective).
+FreeToon is an independent alternative UI by **Ierlandfan**, built on the Toon platform by **Quby / Eneco** and the BoxTalk / Quby protocol work of the Toon community (Tweakers threads, hacktoon, Toon Software Collective).
 
 * **OTGW**: Robert van den Breemen's OpenTherm Gateway firmware
 * **Itho Wifi**: Arjen Hiemstra's add-on and REST API
 * **HomeWizard**: open local API on the P1 and water meters
 * **Buienradar**: weather and rain radar
-* **LVGL** (MIT, Copyright LVGL Kft), **QR-Code-generator** (Project Nayuki, MIT),
-  **LodePNG** (Lode Vandevenne, zlib)
+* **LVGL** (MIT, Copyright LVGL Kft), **QR-Code-generator** (Project Nayuki, MIT), **LodePNG** (Lode Vandevenne, zlib)
 
 ## License
 
-MIT, see [LICENSE](LICENSE). No Eneco / Quby code is included or modified; the stock
-Toon software stays their property. Bundled third-party code keeps its own license.
+MIT, see [LICENSE](LICENSE).
+No Eneco / Quby code is included or modified; the stock Toon software stays their property.
+Bundled third-party code keeps its own license.
