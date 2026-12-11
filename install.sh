@@ -490,6 +490,21 @@ install_file() {
     exit 4
 }
 
+# install_web_file <src> <dest>: the web app (index.html / .js / .wasm under /mnt/data/pwa/ui).
+# The Toon itself does not need it, so a full disk must not stop the update: when the .new copy
+# does not fit next to the old file (index.wasm is 4 MB; a Toon 1 test Toon with ReToon leftovers
+# ran out on 1.0.35), the old file is removed first and the copy tried again. If even that fails,
+# only the web page (:10081) is missing until the next update.
+install_web_file() {
+    [ -n "$1" ] && [ -e "$1" ] || return 0
+    push "$1" "$2" && return 0
+    say "Not enough room for $2 next to the old one - replacing it in place"
+    remote "rm -f $2 && sync" || true
+    push "$1" "$2" && return 0
+    say "WARNING: could not install $2 (disk full?) - the web page on port 10081 will not work until the next update"
+    return 0
+}
+
 TOON_ROW="toon:2345:respawn:/mnt/data/ui_launcher.sh >> /var/volatile/tmp/toonui.log 2>&1"
 VNCS_ROW="vncs:2345:respawn:/mnt/data/toonvnc.sh respawn >> /var/volatile/tmp/x11vnc.log 2>&1"
 
@@ -709,7 +724,7 @@ do_install() {
         remote "mkdir -p /mnt/data/pwa/ui"
         for f in index.html index.js index.wasm; do
             [ -f "$PWA_DIR/$f" ] || continue
-            install_file "$PWA_DIR/$f" "/mnt/data/pwa/ui/$f"
+            install_web_file "$PWA_DIR/$f" "/mnt/data/pwa/ui/$f"
         done
         remote '[ -s /mnt/data/pwa/ui/index.wasm ] && cd /mnt/data/pwa && rm -f \
             app.js sw.js manifest.json icon-192.png index.html index.js index.wasm \
