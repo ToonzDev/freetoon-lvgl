@@ -19,6 +19,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "ui_lazy.h"
 #include "homey.h"
 #include <stdio.h>
@@ -126,8 +127,6 @@ static void on_close(lv_event_t * e) { cover(e, "down"); }
 /* No "on the Verlichting tile" button here any more: that tile's lamps are
  * chosen with a long press on the tile (screen_tile_lights.c). */
 
-static void back_async(void * unused) { (void)unused; ui_pop(); }
-static void on_back(lv_event_t * e) { (void)e; lv_async_call(back_async, NULL); }
 
 /* ---- widgets ---- */
 static lv_obj_t * mk_btn(lv_obj_t * parent, const char * txt, int w, int h, uint32_t col,
@@ -378,40 +377,18 @@ static void on_scr_event(lv_event_t * e) {
 }
 
 lv_obj_t * screen_homey_create(void) {
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create("Homey", 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_DELETE,          NULL);
     nrows = 0;
 
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, "Homey");
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 16);
-
     lbl_status = lv_label_create(scr_root);
     lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_status, SF(16), 0);
     lv_label_set_text(lbl_status, "");
-    lv_obj_align_to(lbl_status, title, LV_ALIGN_OUT_RIGHT_BOTTOM, 16, -4);
-
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_align(back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
+    lv_obj_align_to(lbl_status, pg.title, LV_ALIGN_OUT_RIGHT_BOTTOM, 16, -4);
 
     list = lv_obj_create(scr_root);
     lv_obj_set_size(list, DISP_HOR - 24, DISP_VER - SY(78));

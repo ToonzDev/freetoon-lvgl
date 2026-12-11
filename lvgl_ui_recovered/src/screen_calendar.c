@@ -10,6 +10,7 @@
 #include "calendar.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,8 +42,7 @@ static lv_obj_t * s_btn_next = NULL;
 static lv_obj_t * s_lbl_page = NULL;
 static int        s_cal_page = 0;
 
-static void on_close(lv_event_t * e) {
-    (void)e;
+static void cal_close(void) {
     if (modal) { lv_obj_del(modal); modal = NULL; }
     s_col_left = NULL;
     s_col_right = NULL;
@@ -52,7 +52,14 @@ static void on_close(lv_event_t * e) {
 }
 
 void screen_calendar_close(void) {
-    on_close(NULL);
+    cal_close();
+}
+
+/* The X: close the overlay ourselves (the statics above are reset with it). */
+static int close_hook(void * u) {
+    (void)u;
+    cal_close();
+    return 1;
 }
 
 /* "YYYY-MM-DD" → "wo 27 mei" (Dutch). Falls back to the raw date on error. */
@@ -290,40 +297,10 @@ void screen_calendar_show(void) {
     s_cal_page = 0;
     cal_spacing();
 
-    modal = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(modal, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_pos(modal, 0, 0);
-    lv_obj_set_style_bg_color(modal, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_bg_opa(modal, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(modal, 0, 0);
-    lv_obj_set_style_radius(modal, 0, 0);
-    lv_obj_set_style_pad_all(modal, 0, 0);
-    lv_obj_clear_flag(modal, LV_OBJ_FLAG_SCROLLABLE);
-
-    /* Close button */
-    lv_obj_t * close = lv_btn_create(modal);
-    int cb_w = (DISP_HOR < 1000) ? 68 : 76;
-    int cb_h = (DISP_VER < 600) ? 46 : 56;
-    lv_obj_set_size(close, cb_w, cb_h);
-    lv_obj_align(close, LV_ALIGN_TOP_RIGHT, SX(-12), SY(8));
-    lv_obj_set_style_bg_color(close, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_border_color(close, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(close, settings.home_light_mode ? 1 : 0, 0);
-    lv_obj_set_style_radius(close, 12, 0);
-    lv_obj_set_ext_click_area(close, 30);
-    lv_obj_add_event_cb(close, on_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cl = lv_label_create(close);
-    lv_label_set_text(cl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_font(cl, SF(22), 0);
-    lv_obj_set_style_text_color(cl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(cl);
-
-    /* Title */
-    lv_obj_t * title = lv_label_create(modal);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Agenda", "Calendar"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
+    /* Overlay page: title top left, close button (X) top right, over the whole screen. */
+    ui_page_t pg = ui_page_create(tr("Agenda", "Calendar"), UI_PAGE_OVERLAY);
+    modal = pg.root;
+    ui_page_set_on_close(&pg, close_hook, NULL);
 
     /* Pagination header controls. 146 wide: on Toon 1 "Volgende >" needs 92 of
      * them (130 left the text touching the edges; layout check TIGHT). */

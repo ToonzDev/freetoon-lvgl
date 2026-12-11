@@ -20,6 +20,7 @@
 #include "energy.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "boxtalk.h"
 #include "plugs.h"
 #include "energy_prices.h"
@@ -370,12 +371,13 @@ static void on_meter_open(lv_event_t * e) {
 
 static void on_prices_open(lv_event_t * e) { (void)e; ui_push_owned(screen_prices_create()); }
 
-static void on_back(lv_event_t * e) {
-    (void)e;
+/* The X: close the open dialogs first, then the page closes as usual. */
+static int close_hook(void * u) {
+    (void)u;
     close_rate_modal();
     meter_modal_close();
     hide_tooltip();
-    ui_pop();
+    return 0;
 }
 
 static void reload_and_render(void);
@@ -2360,64 +2362,20 @@ lv_obj_t * screen_stats_create(void) {
     scr_light_mode = settings.home_light_mode;
     btn_prices = NULL;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create(tr("Statistieken", "Statistics"), 0);
+    scr_root = pg.root;
+    ui_page_set_on_close(&pg, close_hook, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_delete, LV_EVENT_DELETE, NULL);
 
-    /* Header */
-    int x_w = (DISP_HOR < 1000) ? 68 : 74;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-
-    lv_obj_t * x = lv_btn_create(scr_root);
-    lv_obj_set_size(x, x_w, x_h);
-    lv_obj_align(x, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(x, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(x, 12, 0);
-    lv_obj_set_ext_click_area(x, 25);
-    lv_obj_add_event_cb(x, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(x);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(xl, SF(22), 0);
-    lv_obj_center(xl);
-
-    /* "Meterstanden" — left of the close button, as in the stock UI. */
-    lv_obj_t * mb = lv_btn_create(scr_root);
-    lv_obj_set_size(mb, SX(210), x_h);
-    lv_obj_align(mb, LV_ALIGN_TOP_RIGHT, SX(-12) - x_w - SX(14), SY(12));
-    lv_obj_set_style_bg_color(mb, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(mb, 12, 0);
-    lv_obj_set_ext_click_area(mb, 10);
-    lv_obj_add_event_cb(mb, on_meter_open, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * mbl = lv_label_create(mb);
-    lv_label_set_text(mbl, tr("Meterstanden", "Meter readings"));
-    lv_obj_set_style_text_color(mbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(mbl, SF(18), 0);
-    lv_obj_center(mbl);
+    /* Header: "Meterstanden" next to the X, "Energieprijzen" (dynamic contract only) left of it */
+    ui_page_add_button_ex(&pg, tr("Meterstanden", "Meter readings"), on_meter_open, NULL, UI_PAGE_BTN_NEUTRAL, 210);
 
     /* "Energieprijzen" (dynamic contract only): hourly price chart */
-    btn_prices = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_prices, SX(210), x_h);
-    lv_obj_align(btn_prices, LV_ALIGN_TOP_RIGHT, SX(-12) - x_w - SX(14) - SX(210) - SX(14), SY(12));
-    lv_obj_set_style_bg_color(btn_prices, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(btn_prices, 12, 0);
-    lv_obj_set_ext_click_area(btn_prices, 10);
-    lv_obj_add_event_cb(btn_prices, on_prices_open, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * pbl = lv_label_create(btn_prices);
-    lv_label_set_text(pbl, tr("Energieprijzen", "Energy prices"));
-    lv_obj_set_style_text_color(pbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(pbl, SF(18), 0);
-    lv_obj_center(pbl);
+    btn_prices = ui_page_add_button_ex(&pg, tr("Energieprijzen", "Energy prices"), on_prices_open, NULL,
+                                       UI_PAGE_BTN_NEUTRAL, 210);
     if (!ep_dynamic_any()) lv_obj_add_flag(btn_prices, LV_OBJ_FLAG_HIDDEN);
     ep_add_listener(on_price_news);
     if (!g_price_timer) g_price_timer = lv_timer_create(price_timer_cb, 1000, NULL);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Statistieken", "Statistics"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(18));
 
     /* Metric tabs row: Electricity, Solar, Gas, Water, CV bar, and "Stekkers"
      * when hcb_rrd logs Z-Wave smart plugs (narrower tabs then). */

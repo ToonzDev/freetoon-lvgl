@@ -17,6 +17,7 @@
 #include "icons.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -40,8 +41,6 @@ static lv_obj_t   * empty_hint = NULL;  /* shown when no devices / HA off */
 static lv_timer_t * refresh_timer = NULL;
 
 /* ui_pop deferred via lv_async_call — see the original lights screen. */
-static void back_async(void * unused) { (void)unused; ui_pop(); }
-static void on_back(lv_event_t * e) { (void)e; lv_async_call(back_async, NULL); }
 
 /* ---- action handlers (user_data = device index) ---- */
 static int ev_idx(lv_event_t * e) { return (int)(intptr_t)lv_event_get_user_data(e); }
@@ -346,33 +345,11 @@ lv_obj_t * screen_lights_create(void) {
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
     scr_light_mode = settings.home_light_mode;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create(tr("Apparaten", "Devices"), 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
     memset(rows, 0, sizeof(rows));
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Apparaten", "Devices"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 16);
-
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_align(back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
 
     /* Scrollable card column. */
     list = lv_obj_create(scr_root);

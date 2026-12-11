@@ -8,6 +8,7 @@
 #include "display.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "i18n.h"
 #include "icons.h"
 #include "wastecollection.h"
@@ -26,9 +27,11 @@ static lv_obj_t * s_btn_next = NULL;
 static lv_obj_t * s_lbl_page = NULL;
 static int s_waste_page = 0;
 
-static void on_close(lv_event_t * e) {
-    (void)e;
+/* The X: close the overlay ourselves (screen_waste_close also resets the statics). */
+static int close_hook(void * u) {
+    (void)u;
     screen_waste_close();
+    return 1;
 }
 
 void screen_waste_close(void) {
@@ -182,40 +185,10 @@ void screen_waste_show(void) {
     if (modal) lv_obj_del(modal);
     s_waste_page = 0;
 
-    modal = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(modal, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_pos(modal, 0, 0);
-    lv_obj_set_style_bg_color(modal, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_bg_opa(modal, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(modal, 0, 0);
-    lv_obj_set_style_radius(modal, 0, 0);
-    lv_obj_set_style_pad_all(modal, 0, 0);
-    lv_obj_clear_flag(modal, LV_OBJ_FLAG_SCROLLABLE);
-
-    /* Close button */
-    lv_obj_t * close = lv_btn_create(modal);
-    int cb_w = (DISP_HOR < 1000) ? 68 : 76;
-    int cb_h = (DISP_VER < 600) ? 46 : 56;
-    lv_obj_set_size(close, cb_w, cb_h);
-    lv_obj_align(close, LV_ALIGN_TOP_RIGHT, SX(-12), SY(8));
-    lv_obj_set_style_bg_color(close, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_border_color(close, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(close, settings.home_light_mode ? 1 : 0, 0);
-    lv_obj_set_style_radius(close, 12, 0);
-    lv_obj_set_ext_click_area(close, 30);
-    lv_obj_add_event_cb(close, on_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cl = lv_label_create(close);
-    lv_label_set_text(cl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_font(cl, SF(22), 0);
-    lv_obj_set_style_text_color(cl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(cl);
-
-    /* Title */
-    lv_obj_t * title = lv_label_create(modal);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Afvalkalender", "Waste Calendar"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
+    /* Overlay page: title top left, close button (X) top right, over the whole screen. */
+    ui_page_t pg = ui_page_create(tr("Afvalkalender", "Waste Calendar"), UI_PAGE_OVERLAY);
+    modal = pg.root;
+    ui_page_set_on_close(&pg, close_hook, NULL);
 
     /* Pagination controls */
     s_btn_prev = lv_btn_create(modal);
@@ -295,5 +268,5 @@ void screen_waste_show(void) {
     lv_obj_set_flex_flow(s_col_right, LV_FLEX_FLOW_COLUMN);
 
     render_waste_page();
-    lv_obj_move_foreground(close);
+    lv_obj_move_foreground(pg.header);
 }

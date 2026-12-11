@@ -30,6 +30,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "ma_admin.h"
 #include "zwave.h"
 #include <stdio.h>
@@ -871,13 +872,13 @@ void screen_meteradapters_sim_pulse(const char * uuid) {
 #endif
 
 /* ------------------------------------------------------------- screen */
-static void back_async(void * u) { (void)u; ui_pop(); }
-static void on_back(lv_event_t * e) {
-    (void)e;
+/* The X: stop a running include/exclude window first, then the page closes as usual. */
+static int close_hook(void * u) {
+    (void)u;
     if (g_flow == F_ADD_BUSY) ma_include_stop();
     if (g_flow == F_REM_BUSY) ma_exclude_stop();
     flow_set(F_NONE);
-    lv_async_call(back_async, NULL);
+    return 0;
 }
 static void on_add(lv_event_t * e) { (void)e; flow_set(F_ADD_INTRO); }
 static void on_reset(lv_event_t * e) { (void)e; g_uuid[0] = 0; g_name[0] = 0; flow_set(F_REM_INTRO); }
@@ -896,30 +897,11 @@ lv_obj_t * screen_meteradapters_create(void) {
     scr_light_mode = settings.home_light_mode;
     g_flow = F_NONE;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create(tr("Meetadapters", "Meter adapters"), 0);
+    scr_root = pg.root;
+    ui_page_set_on_close(&pg, close_hook, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
-
-    lv_obj_t * x = lv_btn_create(scr_root);
-    lv_obj_set_size(x, (DISP_HOR < 1000) ? 68 : 74, (DISP_VER < 600) ? 46 : 50);
-    lv_obj_align(x, LV_ALIGN_TOP_RIGHT, SX(-16), SY(12));
-    lv_obj_set_style_bg_color(x, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(x, 12, 0);
-    lv_obj_set_ext_click_area(x, 25);
-    lv_obj_add_event_cb(x, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(x);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_font(xl, SF(22), 0);
-    lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(xl);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Meetadapters", "Meter adapters"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
 
     lst = lv_obj_create(scr_root);
     lv_obj_remove_style_all(lst);

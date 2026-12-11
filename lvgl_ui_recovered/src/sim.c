@@ -919,6 +919,12 @@ static void mock_state(void) {
         settings.enable_ha = 0;
     }
     ha_state.connected = 1;
+    /* SIM_HW_SOCKET=1: one HomeWizard Energy Socket is configured, so screens that show a
+     * "Stekkers" button (Domoticz, Hue) have it. Off by default: the other screens stay as they are. */
+    if (getenv("SIM_HW_SOCKET")) {
+        snprintf(settings.hw_socket_host[0], sizeof settings.hw_socket_host[0], "192.168.1.50");
+        snprintf(settings.hw_socket_name[0], sizeof settings.hw_socket_name[0], "Wasmachine");
+    }
     /* Solar production, so the Zonnepanelen tile has something to draw.
      * SIM_NO_SOLAR=1 renders the unconfigured state instead. */
     /* SIM_GAS_M3=<m3>: a HomeWizard P1 as energy source with this gas
@@ -1177,6 +1183,12 @@ static lv_obj_t * sim_page_btns_create(void) {
     return p.root;
 }
 
+/* Overlay pages (screen_waste_show / screen_calendar_show) sit on lv_layer_top(): show one over a blank screen. */
+extern void screen_waste_show(void);
+extern void screen_calendar_show(void);
+static lv_obj_t * sim_waste_overlay(void) { lv_obj_t * s = lv_obj_create(NULL); screen_waste_show(); return s; }
+static lv_obj_t * sim_calendar_overlay(void) { lv_obj_t * s = lv_obj_create(NULL); screen_calendar_show(); return s; }
+
 static const sim_screen_t SCREENS[] = {
     { "wxicons",       sim_wxicons_create,                0,         NULL },
     { "wxblocks",      sim_wxblocks_create,               0,         NULL },
@@ -1223,6 +1235,8 @@ static const sim_screen_t SCREENS[] = {
     { "ha_picker",     soak_ha_picker,                    SCR_OWNED | SCR_SELF_PUSH, NULL },
     { "page",          sim_page_create,                   SCR_OWNED, NULL },
     { "page_btns",     sim_page_btns_create,              SCR_OWNED, NULL },
+    { "waste",         sim_waste_overlay,                 0,         NULL },
+    { "calendar",      sim_calendar_overlay,              0,         NULL },
 };
 #define N_SCREENS ((int)(sizeof SCREENS / sizeof SCREENS[0]))
 

@@ -10,6 +10,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "domoticz.h"
 #include "homewizard.h"
 #include <stdio.h>
@@ -141,8 +142,6 @@ static void refresh_cb(lv_timer_t * t) {
  * (PWA /settings, Domoticz section), not from a gear here. */
 
 /* ---- screen ---- */
-static void back_async(void * u) { (void)u; ui_pop(); }
-static void on_back(lv_event_t * e) { (void)e; lv_async_call(back_async, NULL); }
 /* HomeWizard Energy Sockets live on the Devices screen; with Domoticz as the
  * lights screen, this button is the way there (#37). The screen is cached,
  * so its visibility is decided on every load. */
@@ -169,46 +168,15 @@ lv_obj_t * screen_domoticz_create(void) {
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
     scr_light_mode = settings.home_light_mode;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    /* Page frame: title top left, close button (X) top right, "Stekkers" left of it. The rest
+     * stays on the screen itself, at the same places as before. */
+    ui_page_t pg = ui_page_create("Domoticz", 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
 
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_align(back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
-
-    btn_sockets = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_sockets, SX(140), x_h);
-    lv_obj_align(btn_sockets, LV_ALIGN_TOP_RIGHT, SX(-12) - x_w - SX(12), SY(12));
-    lv_obj_set_style_bg_color(btn_sockets, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(btn_sockets, 12, 0);
-    lv_obj_set_ext_click_area(btn_sockets, 8);
-    lv_obj_add_event_cb(btn_sockets, on_sockets_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * sl = lv_label_create(btn_sockets);
-    lv_label_set_text(sl, tr("Stekkers", "Sockets"));
-    lv_obj_set_style_text_color(sl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(sl, SF(18), 0);
-    lv_obj_center(sl);
+    btn_sockets = ui_page_add_button(&pg, tr("Stekkers", "Sockets"), on_sockets_click, NULL);
     if (homewizard_socket_count() == 0) lv_obj_add_flag(btn_sockets, LV_OBJ_FLAG_HIDDEN);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, "Domoticz");
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
 
     lbl_status = lv_label_create(scr_root);
     lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
