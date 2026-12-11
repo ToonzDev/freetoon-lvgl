@@ -4014,18 +4014,24 @@ static void open_rotate_modal(lv_event_t * e) {
     lv_obj_set_scrollbar_mode(sc, LV_SCROLLBAR_MODE_AUTO);
     int cy = 0;
 
-    /* Built-in local integrations that are switched on. */
+    /* Built-in local integrations that are switched on and the installed marketplace apps (by
+     * their own name), in one alphabetical list. */
+    struct { const char * id, * label; } rl[32 + MAX_INSTALLED_INTEGRATIONS];
+    int nr = 0;
     int nl = tile_slots_local_count();
-    for (int i = 0; i < nl; i++)
-        if (tile_slots_local_enabled(i))
-            rotate_add_cb(sc, tile_slots_local_id(i), tile_slots_local_label(i), &cy);
-
-    /* Plus any installed marketplace integrations. */
+    for (int i = 0; i < nl && nr < 32; i++)
+        if (tile_slots_local_enabled(i)) { rl[nr].id = tile_slots_local_id(i); rl[nr].label = tile_slots_local_label(i); nr++; }
     int ni = tile_slots_integration_count();
     for (int i = 0; i < ni; i++) {
         const integration_meta_t * im = tile_slots_integration_at(i);
-        if (im) rotate_add_cb(sc, im->id, tile_slots_integration_title(im), &cy);
+        if (im) { rl[nr].id = im->id; rl[nr].label = tile_slots_integration_name(im); nr++; }
     }
+    for (int i = 1; i < nr; i++)
+        for (int k = i; k > 0 && strcasecmp(rl[k - 1].label, rl[k].label) > 0; k--) {
+            const char * t = rl[k].id; rl[k].id = rl[k - 1].id; rl[k - 1].id = t;
+            t = rl[k].label; rl[k].label = rl[k - 1].label; rl[k - 1].label = t;
+        }
+    for (int i = 0; i < nr; i++) rotate_add_cb(sc, rl[i].id, rl[i].label, &cy);
 
     if (rotate_cb_count == 0) {
         lv_obj_t * m = lv_label_create(sc);
@@ -6020,118 +6026,89 @@ static void open_ha_entities_modal(lv_event_t * e) {
  */
 static lv_obj_t * dd_tile_slot[TILE_SLOT_COUNT];
 
-/* Build the option string for the rollers: "Built-in\n<name>\n<name>...".
- * Output buffer is owned by caller and must be large enough — 64 chars per
- * integration + 1 for separator. */
-static void build_slot_options(int slot, char * out, size_t cap) {
-    size_t n = 0;
-    if (slot == TILE_SLOT_DIM) {
-        n = snprintf(out, cap, "%s", tr("Geen", "None"));
-    } else if (slot < 4) {
-        const char * def_label;
-        if (slot == 0) def_label = tr("Ingebouwd (Energie)", "Built-in (Energy)");
-        else if (slot == 1) def_label = tr("Ingebouwd (Familie)", "Built-in (Family)");
-        else if (slot == 2) def_label = tr("Ingebouwd (Ventilatie)", "Built-in (Ventilation)");
-        else def_label = tr("Ingebouwd (Water)", "Built-in (Water)");
+/* One tile dropdown's choices: index 0 is "Geen" / "Ingebouwd (...)" (id ""), the rest -
+ * built-in tile types, marketplace apps by their own name and picked Bluetooth sensors - in one
+ * alphabetical list (case-insensitive). The option text, a picked index and the current binding
+ * all go through slot_entries(), so they always agree. UI thread only (static buffer). */
+typedef struct { char id[INTEG_ID_MAX + 8]; char label[INTEG_NAME_MAX + 8]; } slot_entry_t;
+#define SLOT_ENTRIES_MAX (12 + MAX_INSTALLED_INTEGRATIONS + BLESENS_PICK_MAX)
+static slot_entry_t g_slot_entries[SLOT_ENTRIES_MAX];
 
-        n = snprintf(out, cap, "%s\n%s\n%s\n%s", def_label,
-                     tr("Agenda", "Calendar"), tr("Afval", "Waste"), "Philips Hue");
-    } else {
-        n = snprintf(out, cap, "%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s",
-                     tr("Geen", "None"),
-                     tr("Energie", "Energy"),
-                     tr("Familie", "Family"),
-                     tr("Ventilatie", "Ventilation"),
-                     tr("Water", "Water"),
-                     tr("Agenda", "Calendar"),
-                     tr("Afval", "Waste"),
-                     tr("WiFi QR-code", "WiFi QR code"));
-    }
-
-    int total = tile_slots_integration_count();
-    for (int i = 0; i < total && n + INTEG_NAME_MAX + 2 < cap; i++) {
-        const integration_meta_t * m = tile_slots_integration_at(i);
-        n += snprintf(out + n, cap - n, "\n%s", tile_slots_integration_title(m));
-    }
-    /* picked Bluetooth sensors, after the integrations (slot_dropdown_*) */
-    if (slot >= 4 && slot != TILE_SLOT_DIM)
-        for (int k = 0; k < BLESENS_PICK_MAX && n + BLESENS_NAME_MAX + 8 < cap; k++)
-            if (blesens_tile_enabled(k)) n += snprintf(out + n, cap - n, "\nBLE: %s", blesens_tile_label(k));
+static void slot_entry_add(int * n, const char * id, const char * label) {
+    if (*n >= SLOT_ENTRIES_MAX) return;
+    snprintf(g_slot_entries[*n].id, sizeof g_slot_entries[*n].id, "%s", id);
+    snprintf(g_slot_entries[*n].label, sizeof g_slot_entries[*n].label, "%s", label);
+    (*n)++;
 }
 
-/* the k-th listed Bluetooth sensor of the dropdown -> its pick index (-1 = none) */
-static int slot_ble_nth(int nth) {
-    for (int k = 0; k < BLESENS_PICK_MAX; k++)
-        if (blesens_tile_enabled(k) && nth-- == 0) return k;
-    return -1;
+static int slot_entries(int slot) {
+    int n = 0;
+    if (slot == TILE_SLOT_DIM) {
+        slot_entry_add(&n, "", tr("Geen", "None"));
+    } else if (slot < 4) {
+        slot_entry_add(&n, "", slot == 0 ? tr("Ingebouwd (Energie)", "Built-in (Energy)")
+                             : slot == 1 ? tr("Ingebouwd (Familie)", "Built-in (Family)")
+                             : slot == 2 ? tr("Ingebouwd (Ventilatie)", "Built-in (Ventilation)")
+                             :             tr("Ingebouwd (Water)", "Built-in (Water)"));
+        slot_entry_add(&n, "local:agenda", tr("Agenda", "Calendar"));
+        slot_entry_add(&n, "local:waste",  tr("Afval", "Waste"));
+        slot_entry_add(&n, "local:hue",    "Philips Hue");
+    } else {
+        slot_entry_add(&n, "", tr("Geen", "None"));
+        slot_entry_add(&n, "local:energy", tr("Energie", "Energy"));
+        slot_entry_add(&n, "local:family", tr("Familie", "Family"));
+        slot_entry_add(&n, "local:vent",   tr("Ventilatie", "Ventilation"));
+        slot_entry_add(&n, "local:water",  tr("Water", "Water"));
+        slot_entry_add(&n, "local:agenda", tr("Agenda", "Calendar"));
+        slot_entry_add(&n, "local:waste",  tr("Afval", "Waste"));
+        slot_entry_add(&n, "local:wifiqr", tr("WiFi QR-code", "WiFi QR code"));
+    }
+    int total = tile_slots_integration_count();
+    for (int i = 0; i < total; i++) {
+        const integration_meta_t * m = tile_slots_integration_at(i);
+        if (m) slot_entry_add(&n, m->id, tile_slots_integration_name(m));
+    }
+    if (slot >= 4 && slot != TILE_SLOT_DIM)
+        for (int k = 0; k < BLESENS_PICK_MAX; k++)
+            if (blesens_tile_enabled(k)) {
+                char l[BLESENS_NAME_MAX + 8];
+                snprintf(l, sizeof l, "BLE: %s", blesens_tile_label(k));
+                slot_entry_add(&n, blesens_tile_id(k), l);
+            }
+    /* entry 0 stays first; the rest alphabetically (insertion sort, a few dozen entries) */
+    for (int i = 2; i < n; i++) {
+        slot_entry_t e = g_slot_entries[i];
+        int k = i;
+        while (k > 1 && strcasecmp(g_slot_entries[k - 1].label, e.label) > 0) {
+            g_slot_entries[k] = g_slot_entries[k - 1];
+            k--;
+        }
+        g_slot_entries[k] = e;
+    }
+    return n;
+}
+
+/* The option string for the dropdown: one label per line, in slot_entries() order. */
+static void build_slot_options(int slot, char * out, size_t cap) {
+    int n = slot_entries(slot);
+    size_t o = 0;
+    out[0] = 0;
+    for (int i = 0; i < n && o + sizeof g_slot_entries[0].label + 2 < cap; i++)
+        o += snprintf(out + o, cap - o, "%s%s", i ? "\n" : "", g_slot_entries[i].label);
 }
 
 /* Resolve dropdown index → binding id for the given slot. */
 static const char * slot_dropdown_to_id(int slot, int idx) {
-    if (idx <= 0) return "";
-    if (slot == TILE_SLOT_DIM) {
-        const integration_meta_t * m = tile_slots_integration_at(idx - 1);
-        return m ? m->id : "";
-    }
-    if (slot < 4) {
-        if (idx == 1) return "local:agenda";
-        if (idx == 2) return "local:waste";
-        if (idx == 3) return "local:hue";
-        const integration_meta_t * m = tile_slots_integration_at(idx - 4);
-        return m ? m->id : "";
-    } else {
-        if (idx == 1) return "local:energy";
-        if (idx == 2) return "local:family";
-        if (idx == 3) return "local:vent";
-        if (idx == 4) return "local:water";
-        if (idx == 5) return "local:agenda";
-        if (idx == 6) return "local:waste";
-        if (idx == 7) return "local:wifiqr";
-        const integration_meta_t * m = tile_slots_integration_at(idx - 8);
-        if (!m) {                                    /* past the integrations: a BLE sensor */
-            int k = slot_ble_nth(idx - 8 - tile_slots_integration_count());
-            return k >= 0 ? blesens_tile_id(k) : "";
-        }
-        return m ? m->id : "";
-    }
+    int n = slot_entries(slot);
+    return (idx > 0 && idx < n) ? g_slot_entries[idx].id : "";
 }
 
 static int slot_dropdown_from_id(int slot, const char * id) {
     if (!id || !id[0]) return 0;
-    if (slot == TILE_SLOT_DIM) {
-        int total = tile_slots_integration_count();
-        for (int i = 0; i < total; i++)
-            if (!strcmp(tile_slots_integration_at(i)->id, id)) return i + 1;
-        return 0;
-    }
-    if (slot < 4) {
-        if (strcmp(id, "local:agenda") == 0) return 1;
-        if (strcmp(id, "local:waste") == 0) return 2;
-        if (strcmp(id, "local:hue") == 0) return 3;
-        int total = tile_slots_integration_count();
-        for (int i = 0; i < total; i++) {
-            const integration_meta_t * m = tile_slots_integration_at(i);
-            if (strcmp(m->id, id) == 0 || (strcmp(id, "local:sonos") == 0 && strcmp(m->id, "sonos") == 0)) return i + 4;
-        }
-    } else {
-        if (strcmp(id, "local:energy") == 0) return 1;
-        if (strcmp(id, "local:family") == 0) return 2;
-        if (strcmp(id, "local:vent") == 0) return 3;
-        if (strcmp(id, "local:water") == 0) return 4;
-        if (strcmp(id, "local:agenda") == 0) return 5;
-        if (strcmp(id, "local:waste") == 0) return 6;
-        if (strcmp(id, "local:wifiqr") == 0) return 7;
-        int total = tile_slots_integration_count();
-        for (int i = 0; i < total; i++) {
-            const integration_meta_t * m = tile_slots_integration_at(i);
-            if (strcmp(m->id, id) == 0 || (strcmp(id, "local:sonos") == 0 && strcmp(m->id, "sonos") == 0)) return i + 8;
-        }
-        for (int k = 0, nth = 0; k < BLESENS_PICK_MAX; k++)
-            if (blesens_tile_enabled(k)) {
-                if (!strcmp(id, blesens_tile_id(k))) return 8 + total + nth;
-                nth++;
-            }
-    }
+    int n = slot_entries(slot);
+    for (int i = 1; i < n; i++)
+        if (!strcmp(g_slot_entries[i].id, id)
+            || (!strcmp(id, "local:sonos") && !strcmp(g_slot_entries[i].id, "sonos"))) return i;
     return 0;
 }
 

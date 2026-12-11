@@ -846,10 +846,11 @@ static void open_picker(int slot) {
     }
 
     /* 2. Marketplace integrations */
-    int n_integ = tile_slots_integration_count();
+    int integ_order[MAX_INSTALLED_INTEGRATIONS];      /* by the app's own name, alphabetically */
+    int n_integ = tile_slots_integration_sorted(integ_order, MAX_INSTALLED_INTEGRATIONS);
     int have_integ_header = 0;
     for (int i = 0; i < n_integ; i++) {
-        const integration_meta_t * meta = tile_slots_integration_at(i);
+        const integration_meta_t * meta = tile_slots_integration_at(integ_order[i]);
         if (!meta || !meta->id[0]) continue;
         if (!strcmp(meta->id, "agenda") || !strcmp(meta->id, "ventilation")) continue;
 
@@ -868,7 +869,7 @@ static void open_picker(int slot) {
         lv_obj_set_style_shadow_width(b, 0, 0);
         lv_obj_set_style_radius(b, SX(4), 0);
         lv_obj_add_event_cb(b, on_picker_pick_integ, LV_EVENT_CLICKED, (void *)meta->id);
-        const char * lbl_txt = tile_slots_integration_title(meta);
+        const char * lbl_txt = tile_slots_integration_name(meta);
         lv_obj_t * l = mklabel(b, lbl_txt, OSR(16), C_TITLE);
         lv_obj_center(l);
     }

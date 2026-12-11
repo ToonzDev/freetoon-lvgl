@@ -276,6 +276,31 @@ const char * tile_slots_integration_title(const integration_meta_t * m) {
     return t;
 }
 
+/* The app's own name (its manifest "name", as in the Marketplace), for lists where the user
+ * picks an app: the tile title can be replaced by what the app posts ("BTC", "Adyen", a place). */
+const char * tile_slots_integration_name(const integration_meta_t * m) {
+    if (!m) return "";
+    if (!strcasecmp(m->id, "weather")) return tr("Weer", "Weather");
+    return m->name[0] ? m->name : (m->tile_title[0] ? m->tile_title : m->id);
+}
+
+/* Registry indices ordered by tile_slots_integration_name(), case-insensitive (insertion sort:
+ * at most MAX_INSTALLED_INTEGRATIONS entries). Returns how many were written. */
+int tile_slots_integration_sorted(int * order, int max) {
+    int n = tile_slots_integration_count();
+    if (n > max) n = max;
+    for (int i = 0; i < n; i++) {
+        int k = i;
+        const char * ni = tile_slots_integration_name(tile_slots_integration_at(i));
+        while (k > 0 && strcasecmp(tile_slots_integration_name(tile_slots_integration_at(order[k - 1])), ni) > 0) {
+            order[k] = order[k - 1];
+            k--;
+        }
+        order[k] = i;
+    }
+    return n;
+}
+
 #include "blesens.h"
 /* Built-in local integrations selectable for the auto-rotate tile. */
 static const struct { const char * id; const char * label; } g_locals[] = {

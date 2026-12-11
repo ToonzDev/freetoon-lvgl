@@ -121,6 +121,10 @@ const integration_meta_t * tile_slots_integration_by_id(const char * id);
 
 /* Localized display title for an integration (e.g. "Weer" for "Weather" in Dutch). */
 const char * tile_slots_integration_title(const integration_meta_t * m);
+/* The app's own name (manifest "name"), for pickers: the tile title may be what the app posted. */
+const char * tile_slots_integration_name(const integration_meta_t * m);
+/* Registry indices sorted by tile_slots_integration_name() (case-insensitive); returns the count. */
+int tile_slots_integration_sorted(int * order, int max);
 
 /* Built-in ("local") integrations the auto-rotate tile can also cycle. These
  * aren't marketplace daemons — toonui renders them from its own live state
