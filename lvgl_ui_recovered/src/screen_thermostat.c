@@ -22,6 +22,7 @@
 
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * lbl_temp;
+static char last_temp_txt[16];     /* text the temperature was last placed for */
 static lv_obj_t * lbl_temp_unit;   /* small "°C" at the top right of the digits, as on the dim screen */
 static lv_obj_t * lbl_humidity;
 static lv_obj_t * lbl_voc;
@@ -330,16 +331,21 @@ static void refresh_cb(lv_timer_t * t) {
 
     if (toon_state.indoor_temp > 0)
         ui_label_set_text_fmt(lbl_temp, "%.1f", toon_state.indoor_temp);
-    /* the unit hangs small at the top right of the digits (as on the dim screen);
-     * the radiator sits right of it */
-    /* the decimal point on the screen's centre line (the unit hangs outside it) */
-    lv_obj_align(lbl_temp, LV_ALIGN_TOP_MID,
-                 dot_center_dx(lv_label_get_text(lbl_temp), lv_obj_get_style_text_font(lbl_temp, LV_PART_MAIN)),
-                 SY(135));
-    lv_obj_update_layout(lbl_temp);
-    lv_obj_align_to(lbl_temp_unit, lbl_temp, LV_ALIGN_OUT_RIGHT_TOP, 4, SY(14));
-    lv_obj_update_layout(lbl_temp_unit);
-    lv_obj_align_to(img_temp_flame, lbl_temp_unit, LV_ALIGN_OUT_RIGHT_MID, SX(14), 0);
+    /* Place the digits, the unit and the radiator only when the text changed: moving
+     * objects on every tick would redraw the screen while idle (ci_redraw_check). */
+    if (strcmp(lv_label_get_text(lbl_temp), last_temp_txt) != 0) {
+        snprintf(last_temp_txt, sizeof last_temp_txt, "%s", lv_label_get_text(lbl_temp));
+        /* the decimal point on the screen's centre line (the unit hangs outside it) */
+        lv_obj_align(lbl_temp, LV_ALIGN_TOP_MID,
+                     dot_center_dx(last_temp_txt, lv_obj_get_style_text_font(lbl_temp, LV_PART_MAIN)),
+                     SY(135));
+        lv_obj_update_layout(lbl_temp);
+        /* the unit hangs small at the top right of the digits (as on the dim screen);
+         * the radiator sits right of it */
+        lv_obj_align_to(lbl_temp_unit, lbl_temp, LV_ALIGN_OUT_RIGHT_TOP, 4, SY(14));
+        lv_obj_update_layout(lbl_temp_unit);
+        lv_obj_align_to(img_temp_flame, lbl_temp_unit, LV_ALIGN_OUT_RIGHT_MID, SX(14), 0);
+    }
     rt_hvac_banner_sync(rt_hvac);
 
     /* Highlight logic: the mode button (Scheduled[0] or Off[1]) gets a white
@@ -552,6 +558,7 @@ lv_obj_t * screen_thermostat_create(void) {
 #endif
 
     /* Big indoor temp */
+    last_temp_txt[0] = 0;   /* new screen: place the temperature on the first tick */
     lbl_temp = lv_label_create(scr_root);
     /* same colour as the temperature on the dim screen (white; dark in light mode) */
     lv_obj_set_style_text_color(lbl_temp, lv_color_hex(THEME_TEXT_HI), 0);
