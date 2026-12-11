@@ -160,6 +160,9 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  lv_font_montserrat_96_thin.c lv_font_montserrat_76_thin.c \
                  lv_font_montserrat_116_bold.c lv_font_montserrat_116_thin.c \
                  lv_font_montserrat_56_unit.c lv_font_montserrat_72_unit.c lv_font_montserrat_12_tnum.c lv_font_montserrat_16_tnum.c lv_font_montserrat_18_tnum.c \
+                 lv_font_montserrat_24_bold.c lv_font_montserrat_28_bold.c lv_font_montserrat_32_bold.c \
+                 lv_font_montserrat_40_bold.c lv_font_montserrat_48_bold.c lv_font_montserrat_56_bold.c \
+                 lv_font_montserrat_64_bold.c \
                  lv_font_os_light_30.c lv_font_os_light_40.c lv_font_os_light_50.c lv_font_os_light_90.c \
                  lv_font_os_reg_13.c lv_font_os_reg_14.c lv_font_os_reg_15.c \
                  lv_font_os_reg_16.c lv_font_os_reg_18.c lv_font_os_reg_20.c \

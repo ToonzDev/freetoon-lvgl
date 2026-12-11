@@ -22,6 +22,7 @@
 
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * lbl_temp;
+static lv_obj_t * lbl_temp_unit;   /* small "°C" at the top right of the digits, as on the dim screen */
 static lv_obj_t * lbl_humidity;
 static lv_obj_t * lbl_voc;
 static lv_obj_t * lbl_water;
@@ -271,6 +272,38 @@ static lv_obj_t * quick_pill(lv_coord_t y, lv_event_cb_t cb, lv_obj_t ** out_lbl
 }
 #endif
 
+/* x shift that puts the '.' of "20.5" on the label's own centre line */
+static lv_coord_t dot_center_dx(const char * t, const lv_font_t * f) {
+    const char * dot = t ? strchr(t, '.') : NULL;
+    if (!dot || !f) return 0;
+    char pre[24];
+    size_t k = (size_t)(dot - t);
+    if (k >= sizeof pre) return 0;
+    memcpy(pre, t, k); pre[k] = 0;
+    lv_point_t s_all, s_pre, s_dot;
+    lv_txt_get_size(&s_all, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_pre, pre, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&s_dot, ".", f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return s_all.x / 2 - (s_pre.x + s_dot.x / 2);
+}
+
+/* A "+" or "-" drawn as bars, exactly centred in its button (a font's hyphen
+ * sits a little off the middle). */
+static void sign_make(lv_obj_t * btn, int plus, int len, uint32_t col) {
+    int th = len / 5 < 2 ? 2 : len / 5;
+    for (int i = 0; i < (plus ? 2 : 1); i++) {
+        lv_obj_t * bar = lv_obj_create(btn);
+        lv_obj_set_size(bar, i ? th : len, i ? len : th);
+        lv_obj_set_style_bg_color(bar, lv_color_hex(col), 0);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(bar, 0, 0);
+        lv_obj_set_style_radius(bar, 1, 0);
+        lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(bar, LV_OBJ_FLAG_EVENT_BUBBLE);
+        lv_obj_center(bar);
+    }
+}
+
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (!scr_root || lv_scr_act() != scr_root) return;
@@ -282,7 +315,9 @@ static void refresh_cb(lv_timer_t * t) {
     strftime(clk, sizeof(clk), "%H:%M", &tm);
     ui_label_set_text(lbl_clock, clk);
     char dt[48];
-    strftime(dt, sizeof(dt), "%A %d %B %Y", &tm);
+    /* strftime is C-locale (always English): use the localised names, like the home clock */
+    snprintf(dt, sizeof(dt), "%s %d %s %d", i18n_day_long(tm.tm_wday), tm.tm_mday,
+             i18n_month_long(tm.tm_mon), tm.tm_year + 1900);
     ui_label_set_text(lbl_date, dt);
 
     if (toon_state.connected) {
@@ -294,7 +329,17 @@ static void refresh_cb(lv_timer_t * t) {
     }
 
     if (toon_state.indoor_temp > 0)
-        ui_label_set_text_fmt(lbl_temp, "%.1f°C", toon_state.indoor_temp);
+        ui_label_set_text_fmt(lbl_temp, "%.1f", toon_state.indoor_temp);
+    /* the unit hangs small at the top right of the digits (as on the dim screen);
+     * the radiator sits right of it */
+    /* the decimal point on the screen's centre line (the unit hangs outside it) */
+    lv_obj_align(lbl_temp, LV_ALIGN_TOP_MID,
+                 dot_center_dx(lv_label_get_text(lbl_temp), lv_obj_get_style_text_font(lbl_temp, LV_PART_MAIN)),
+                 SY(135));
+    lv_obj_update_layout(lbl_temp);
+    lv_obj_align_to(lbl_temp_unit, lbl_temp, LV_ALIGN_OUT_RIGHT_TOP, 4, SY(14));
+    lv_obj_update_layout(lbl_temp_unit);
+    lv_obj_align_to(img_temp_flame, lbl_temp_unit, LV_ALIGN_OUT_RIGHT_MID, SX(14), 0);
     rt_hvac_banner_sync(rt_hvac);
 
     /* Highlight logic: the mode button (Scheduled[0] or Off[1]) gets a white
@@ -315,8 +360,7 @@ static void refresh_cb(lv_timer_t * t) {
     }
     int preset_idx = (preset >= 0 && preset <= 3) ? (2 + preset) : -1;
     static const uint32_t prog_cols[6] = {
-        0x2f6b6b, 0x6a5424,
-        0xcc7733, 0x3377cc, 0x553388, 0x557788
+        0x3377cc, 0x3377cc, 0x3377cc, 0x3377cc, 0x3377cc, 0x3377cc   /* grey; the selected one blue */
     };
     for (int i = 0; i < 6; i++) {
         if (!btn_prog[i]) continue;
@@ -453,7 +497,7 @@ lv_obj_t * screen_thermostat_create(void) {
     int x_h = (DISP_VER < 600) ? 46 : 50;
     lv_obj_t * btn_back = lv_btn_create(scr_root);
     lv_obj_set_size(btn_back, x_w, x_h);
-    lv_obj_align(btn_back, LV_ALIGN_TOP_LEFT, SX(12), SY(12));
+    lv_obj_align(btn_back, LV_ALIGN_TOP_RIGHT, -SX(12), SY(12));   /* close: top right, Programma sits left of it */
     lv_obj_set_style_bg_color(btn_back, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_radius(btn_back, 12, 0);
     lv_obj_set_ext_click_area(btn_back, 25);
@@ -468,7 +512,7 @@ lv_obj_t * screen_thermostat_create(void) {
     lbl_clock = lv_label_create(scr_root);
     lv_obj_set_style_text_color(lbl_clock, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(lbl_clock, SF(28), 0);
-    lv_obj_align(lbl_clock, LV_ALIGN_TOP_LEFT, SX(100), SY(20));
+    lv_obj_align(lbl_clock, LV_ALIGN_TOP_LEFT, SX(12), SY(20));
     lv_label_set_text(lbl_clock, "--:--");
 
     lbl_date = lv_label_create(scr_root);
@@ -478,14 +522,14 @@ lv_obj_t * screen_thermostat_create(void) {
 
     /* Schedule button (top-right) */
     lv_obj_t * btn_sched = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_sched, 180, 70);
-    lv_obj_align(btn_sched, LV_ALIGN_TOP_RIGHT, -12, 12);
+    lv_obj_set_size(btn_sched, 180, x_h);   /* as high as the close button */
+    lv_obj_align(btn_sched, LV_ALIGN_TOP_RIGHT, -(SX(12) + x_w + SX(10)), SY(12));   /* same top as the close button */
     lv_obj_set_style_bg_color(btn_sched, lv_color_hex(THEME_BTN_ACCENT), 0);
     lv_obj_set_style_radius(btn_sched, 12, 0);
     lv_obj_set_ext_click_area(btn_sched, 16);
     lv_obj_add_event_cb(btn_sched, on_open_schedule, LV_EVENT_CLICKED, NULL);
     lv_obj_t * sched_lbl = lv_label_create(btn_sched);
-    lv_label_set_text(sched_lbl, tr("Programma", "Schedule"));
+    lv_label_set_text(sched_lbl, tr("Weekschema", "Schedule"));
     lv_obj_set_style_text_color(sched_lbl, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(sched_lbl, SF(22), 0);
     lv_obj_center(sched_lbl);
@@ -509,10 +553,19 @@ lv_obj_t * screen_thermostat_create(void) {
 
     /* Big indoor temp */
     lbl_temp = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(lbl_temp, lv_color_hex(THEME_WARN_ORANGE), 0);
-    lv_obj_set_style_text_font(lbl_temp, SF(48), 0);
-    lv_obj_align(lbl_temp, LV_ALIGN_CENTER, 0, SY(-80));
-    lv_label_set_text(lbl_temp, "-- C");
+    /* same colour as the temperature on the dim screen (white; dark in light mode) */
+    lv_obj_set_style_text_color(lbl_temp, lv_color_hex(THEME_TEXT_HI), 0);
+    /* bigger than the dim screen's temperature, same family (Bold; Regular when the
+     * dim screen is set to thin letters), so it pops out */
+    lv_obj_set_style_text_font(lbl_temp, settings.dim_thin_font
+        ? (DISP_VER < 600 ? &lv_font_montserrat_96_thin : &lv_font_montserrat_116_thin)
+        : (DISP_VER < 600 ? &lv_font_montserrat_96_custom : &lv_font_montserrat_116_bold), 0);
+    lv_obj_align(lbl_temp, LV_ALIGN_TOP_MID, 0, SY(135));
+    lv_label_set_text(lbl_temp, "--.-");
+    lbl_temp_unit = lv_label_create(scr_root);
+    lv_obj_set_style_text_color(lbl_temp_unit, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lbl_temp_unit, dim_unit_font(), 0);
+    lv_label_set_text(lbl_temp_unit, "°C");
 
     /* Flame icon at left of the big temp — visible only when the burner
      * is firing CH. Same source/colour as the home-tile flame for
@@ -522,7 +575,7 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_img_set_zoom(img_temp_flame, 256);
     lv_obj_set_style_img_recolor(img_temp_flame, lv_color_hex(0xff6644), 0);
     lv_obj_set_style_img_recolor_opa(img_temp_flame, 255, 0);
-    lv_obj_align(img_temp_flame, LV_ALIGN_CENTER, SX(145), SY(-75));
+    lv_obj_align(img_temp_flame, LV_ALIGN_CENTER, SX(145), SY(-75));   /* moved next to the unit in refresh_cb */
     lv_obj_add_flag(img_temp_flame, LV_OBJ_FLAG_HIDDEN);
     flame_anim_attach(img_temp_flame);
 
@@ -534,8 +587,7 @@ lv_obj_t * screen_thermostat_create(void) {
         const char * names[6] = {tr("Programma", "Scheduled"), tr("Handmatig", "Manual"),
                                  tr("Comfort", "Comfort"), tr("Thuis", "Home"),
                                  tr("Slapen", "Sleep"), tr("Weg", "Away")};
-        uint32_t     cols[6]  = {0x2f6b6b, 0x6a5424,
-                                 0xcc7733, 0x3377cc, 0x553388, 0x557788};
+        uint32_t     cols[6]  = {0x243242, 0x243242, 0x243242, 0x243242, 0x243242, 0x243242};   /* grey; refresh_cb paints the selected one blue */
 
         /* Row 1: Mode buttons (0..1) */
         const int bw_mode = SX(170), bh_mode = SY(44), gap_mode = SX(14);
@@ -544,7 +596,7 @@ lv_obj_t * screen_thermostat_create(void) {
             lv_obj_t * b = lv_btn_create(scr_root);
             lv_obj_set_size(b, bw_mode, bh_mode);
             lv_obj_align(b, LV_ALIGN_CENTER,
-                         -total_mode / 2 + i * (bw_mode + gap_mode) + bw_mode / 2, SY(-20));
+                         -total_mode / 2 + i * (bw_mode + gap_mode) + bw_mode / 2, SY(55));
             lv_obj_set_style_bg_color(b, lv_color_hex(cols[i]), 0);
             lv_obj_set_style_radius(b, 10, 0);
             lv_obj_set_style_border_color(b, lv_color_hex(0xffffff), 0);
@@ -566,7 +618,7 @@ lv_obj_t * screen_thermostat_create(void) {
             lv_obj_t * b = lv_btn_create(scr_root);
             lv_obj_set_size(b, bw_pre, bh_pre);
             lv_obj_align(b, LV_ALIGN_CENTER,
-                         -total_pre / 2 + (i - 2) * (bw_pre + gap_pre) + bw_pre / 2, SY(36));
+                         -total_pre / 2 + (i - 2) * (bw_pre + gap_pre) + bw_pre / 2, SY(111));
             lv_obj_set_style_bg_color(b, lv_color_hex(cols[i]), 0);
             lv_obj_set_style_radius(b, 10, 0);
             lv_obj_set_style_border_color(b, lv_color_hex(0xffffff), 0);
@@ -615,14 +667,13 @@ lv_obj_t * screen_thermostat_create(void) {
     int sp_h  = SY(92);
     int btn_w = SX(84);
     int btn_h = SY(70);
-    const lv_font_t * btn_f = SF(30);
     const lv_font_t * sp_f  = SF(24);
 
     lv_obj_t * sp_row = lv_obj_create(scr_root);
     lv_obj_set_size(sp_row, sp_w, sp_h);
-    /* Lift a little extra on Toon 1 so its bottom clears the Advanced btn. */
+    /* Low on the screen, to win room above; its right end stays clear of the Advanced btn. */
     lv_obj_align(sp_row, LV_ALIGN_BOTTOM_MID, 0,
-                 is_t1 ? (SY(-40) - 8) : SY(-40));
+                 SY(-16));
     lv_obj_set_style_bg_color(sp_row, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_width(sp_row, 0, 0);
     lv_obj_set_style_radius(sp_row, 14, 0);
@@ -633,11 +684,7 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_align(btn_dn, LV_ALIGN_LEFT_MID, is_t1 ? 5 : 10, 0);
     lv_obj_set_style_bg_color(btn_dn, lv_color_hex(THEME_BTN_ACCENT), 0);
     lv_obj_add_event_cb(btn_dn, on_setpoint_down, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * btn_dn_lbl = lv_label_create(btn_dn);
-    lv_label_set_text(btn_dn_lbl, "-");
-    lv_obj_set_style_text_color(btn_dn_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(btn_dn_lbl, btn_f, 0);
-    lv_obj_center(btn_dn_lbl);
+    sign_make(btn_dn, 0, btn_h * 3 / 10, THEME_TEXT_HI);
 
     lbl_setpoint = lv_label_create(sp_row);
     lv_obj_set_style_text_color(lbl_setpoint, lv_color_hex(THEME_TEXT_HI), 0);
@@ -651,11 +698,7 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_align(btn_up, LV_ALIGN_RIGHT_MID, is_t1 ? -5 : -10, 0);
     lv_obj_set_style_bg_color(btn_up, lv_color_hex(THEME_BTN_ACCENT), 0);
     lv_obj_add_event_cb(btn_up, on_setpoint_up, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * btn_up_lbl = lv_label_create(btn_up);
-    lv_label_set_text(btn_up_lbl, "+");
-    lv_obj_set_style_text_color(btn_up_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(btn_up_lbl, btn_f, 0);
-    lv_obj_center(btn_up_lbl);
+    sign_make(btn_up, 1, btn_h * 3 / 10, THEME_TEXT_HI);
 
     /* Boiler state — icons + text. Icons live at left; text label sits
        to their right and is the only thing that ever fills its area. */
@@ -685,7 +728,10 @@ lv_obj_t * screen_thermostat_create(void) {
     lbl_burner = lv_label_create(scr_root);
     lv_obj_set_style_text_color(lbl_burner, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_burner, SF(22), 0);
-    lv_obj_align(lbl_burner, LV_ALIGN_TOP_LEFT, 180, SY(130));
+    /* under the temperature, centred */
+    lv_obj_set_width(lbl_burner, SX(420));
+    lv_obj_set_style_text_align(lbl_burner, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(lbl_burner, LV_ALIGN_TOP_MID, 0, SY(135) + lv_font_get_line_height(lv_obj_get_style_text_font(lbl_temp, LV_PART_MAIN)) * 4 / 5 + SY(18));
     lv_label_set_text(lbl_burner, tr("Ketel rust", "Boiler idle"));
 
     /* CH water inlet/outlet block */
@@ -718,6 +764,41 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_align(lbl_req, LV_ALIGN_BOTTOM_RIGHT, -40,
                  SY(-164) - (DISP_VER < 600 ? 8 : 0));
     lv_label_set_text(lbl_req, tr("Gevraagd  -- C", "Requested  -- C"));
+
+    /* Two cards, left and right of the preset buttons and of equal height:
+     * the room readings (RV, eCO2, water) and the CH water. */
+    {
+        int cw_card = DISP_HOR * 21 / 100;
+        int sp_off  = SY(-16);
+        lv_obj_t * cards[2];
+        for (int i = 0; i < 2; i++) {
+            lv_obj_t * c = lv_obj_create(scr_root);
+            lv_obj_set_size(c, cw_card, LV_SIZE_CONTENT);
+            lv_obj_align(c, i ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT,
+                         i ? -SX(12) : SX(12), sp_off - sp_h - 8);
+            lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, 0);   /* no box: it looked like a button */
+            lv_obj_set_style_border_width(c, 0, 0);
+            lv_obj_set_style_radius(c, 14, 0);
+            lv_obj_set_style_pad_all(c, 10, 0);
+            lv_obj_set_style_pad_row(c, 2, 0);
+            lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            cards[i] = c;
+        }
+        lv_obj_set_parent(lbl_humidity, cards[0]);
+        lv_obj_set_parent(lbl_voc,      cards[0]);
+        lv_obj_set_parent(lbl_water,    cards[0]);
+        lv_obj_set_parent(lbl_ch_hdr,   cards[1]);
+        lv_obj_set_parent(lbl_flow,     cards[1]);
+        lv_obj_set_parent(lbl_return,   cards[1]);
+        lv_obj_set_parent(lbl_req,      cards[1]);
+        /* equal height: the CH card (4 lines) sets it, bottoms stay on one line */
+        lv_obj_update_layout(cards[1]);
+        lv_coord_t hh = lv_obj_get_height(cards[1]);
+        lv_obj_set_height(cards[0], hh);
+        lv_obj_update_layout(cards[0]);
+    }
 
     /* "Advanced" button */
     lv_obj_t * adv = lv_btn_create(scr_root);
