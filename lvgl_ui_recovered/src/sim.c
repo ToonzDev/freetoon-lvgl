@@ -48,6 +48,7 @@
 #include "radar_view.h"
 #include "loopstat.h"
 #include "doorbell.h"
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -292,7 +292,7 @@ static void draw_graph(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
     const rg_content_t * c = &g->c;
     rg_stats_t st;
     rg_stats(c, &st);
-    int W = a->x2 - a->x1 + 1, H = a->y2 - a->y1 + 1;
+    int W = a->x2 - a->x1 + 1;
     int small = W < SX(200);
     int pad = SX(8);
     const lv_font_t * fT = small ? SF(14) : SF(16);
@@ -411,8 +411,10 @@ static void draw_graph(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
         /* the stroke spans from half way to the left neighbour to half way to the right one, so a steep
          * flank stays connected and a sharp peak does not grow a spike */
         float lo = yf, hi = yf, ma = (yf + ya) * 0.5f, mb = (yf + yb) * 0.5f;
-        if (ma < lo) lo = ma; if (mb < lo) lo = mb;
-        if (ma > hi) hi = ma; if (mb > hi) hi = mb;
+        if (ma < lo) lo = ma;
+        if (mb < lo) lo = mb;
+        if (ma > hi) hi = ma;
+        if (mb > hi) hi = mb;
         if (yf < (float)base) draw_vspan(dc, x, yf, (float)base, col_fill, LV_OPA_70);
         float b0 = lo - stroke * 0.5f, b1 = hi + stroke * 0.5f;
         if (b0 < (float)top) b0 = (float)top;
