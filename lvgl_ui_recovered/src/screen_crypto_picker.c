@@ -10,6 +10,7 @@
  * news feeds.
  */
 #include "screens.h"
+#include "strutil.h"
 #include "display.h"   /* SX()/SY() scaling for Toon 1 (800x480) vs Toon 2 (1024x600) */
 #include "i18n.h"
 #include "settings.h"
@@ -106,7 +107,7 @@ static void refilter(void) {
          * freed with the button (the list is rebuilt on every keystroke). */
         char * ud = malloc(96);
         if (!ud) continue;
-        snprintf(ud, 96, "%s\t%s", id, sym);
+        str_printf(ud, 96, "%s\t%s", id, sym);
         lv_obj_set_user_data(btn, ud);
         lv_obj_add_event_cb(btn, on_pick, LV_EVENT_CLICKED, NULL);
         lv_obj_add_event_cb(btn, on_btn_delete, LV_EVENT_DELETE, NULL);
@@ -138,7 +139,7 @@ static void on_pick(lv_event_t * e) {
         sel_n--;
     } else if (sel_n < MAX_PICK) {          /* add */
         snprintf(sel_id[sel_n], sizeof sel_id[0], "%s", id);
-        snprintf(sel_sym[sel_n], sizeof sel_sym[0], "%s", sym[0] ? sym : id);
+        str_copy(sel_sym[sel_n], sizeof sel_sym[0], sym[0] ? sym : id);
         sel_n++;
     }
     update_picked_label();
@@ -163,13 +164,13 @@ static void load_current(void) {
         if (strncmp(line, "COIN=", 5) != 0) continue;
         char * v = line + 5;
         char * c1 = strchr(v, ','); if (c1) *c1 = 0;
-        char id[64]; snprintf(id, sizeof id, "%s", v);
+        char id[64]; str_copy(id, sizeof id, v);
         char * nl = strchr(id, '\n'); if (nl) *nl = 0;
         char sym[24] = "";
         if (c1) { char * c2 = strchr(c1 + 1, ','); if (c2) *c2 = 0; snprintf(sym, sizeof sym, "%s", c1 + 1); }
         if (id[0]) {
             snprintf(sel_id[sel_n], sizeof sel_id[0], "%s", id);
-            snprintf(sel_sym[sel_n], sizeof sel_sym[0], "%s", sym[0] ? sym : id);
+            str_copy(sel_sym[sel_n], sizeof sel_sym[0], sym[0] ? sym : id);
             sel_n++;
         }
     }

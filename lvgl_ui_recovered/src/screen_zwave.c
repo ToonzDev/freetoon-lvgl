@@ -12,6 +12,7 @@
  * restart the driver; reads work regardless and the API responds either way.
  */
 #include "screens.h"
+#include "strutil.h"
 #include "display.h"
 #include "i18n.h"
 #include "settings.h"
@@ -390,7 +391,7 @@ static void list_from_status(const zwave_node_t * st, int n) {
     for (int k = 0; k < n && g_dev_count < MAX_ZW_DEV; k++) {
         zw_dev_t * d = &g_dev[g_dev_count];
         memset(d, 0, sizeof *d);
-        snprintf(d->uuid, sizeof d->uuid, "%s", st[k].uuid);
+        str_copy(d->uuid, sizeof d->uuid, st[k].uuid);
         snprintf(d->name, sizeof d->name, "%s", st[k].name);
         snprintf(d->type, sizeof d->type, "%s", st[k].type);
         d->node_id = st[k].node_id;
@@ -430,7 +431,7 @@ static int parse_devices(const zwave_node_t * nodes, int n) {
         const zwave_node_t * s = &nodes[k];
         zw_dev_t * d = &g_dev[g_dev_count];
         memset(d, 0, sizeof *d);
-        snprintf(d->uuid, sizeof d->uuid, "%s", s->uuid);
+        str_copy(d->uuid, sizeof d->uuid, s->uuid);
         snprintf(d->name, sizeof d->name, "%s", s->name);
         snprintf(d->type, sizeof d->type, "%s", s->type);
         d->node_id = s->node_id;

@@ -15,6 +15,7 @@
  * live boiler (see boxtalk.c).
  */
 #include "screens.h"
+#include "strutil.h"
 #include "shell_util.h"
 #include "boiler_remote.h"
 #include "platform.h"
@@ -4503,12 +4504,12 @@ static void on_cal_add_click(lv_event_t * e) {
     if (strncmp(u, "webcal://", 9) == 0) {
         char conv[320];
         snprintf(conv, sizeof(conv), "https://%s", u + 9);
-        snprintf(u, sizeof(u), "%s", conv);
+        str_copy(u, sizeof u, conv);
     } else if (strncmp(u, "http://", 7) != 0 && strncmp(u, "https://", 8) != 0) {
         if (strchr(u, '.') && !strchr(u, ' ')) {
             char conv[320];
             snprintf(conv, sizeof(conv), "https://%s", u);
-            snprintf(u, sizeof(u), "%s", conv);
+            str_copy(u, sizeof u, conv);
         } else {
             if (lbl_cal_status)
                 lv_label_set_text(lbl_cal_status, tr("Ongeldige URL (moet http://, https:// of webcal:// zijn)", "Invalid URL (must start with http://, https:// or webcal://)"));

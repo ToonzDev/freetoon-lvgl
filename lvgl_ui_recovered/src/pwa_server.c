@@ -22,6 +22,7 @@
  * All static files live under PWA_ROOT (/mnt/data/pwa/). */
 #define _GNU_SOURCE      /* strcasestr */
 #include "notify_ext.h"
+#include "strutil.h"
 #include "pwa_server.h"
 #include "boxtalk.h"
 #include "thermostat.h"
@@ -1806,20 +1807,20 @@ static int handle_settings_post(int fd, const char * body) {
     if (extract_int(body, "dim_waste_lead_days", &iv))settings.dim_waste_lead_days = iv < 0 ? 0 : (iv > 7 ? 7 : iv);
     if (extract_int(body, "dim_waste_hour", &iv))     settings.dim_waste_hour = iv < 0 ? 0 : (iv > 23 ? 23 : iv);
     if (extract_str(body, "waste_postcode", sv, sizeof sv))
-        snprintf(settings.waste_postcode, sizeof settings.waste_postcode, "%s", sv);
+        str_copy(settings.waste_postcode, sizeof settings.waste_postcode, sv);
     if (extract_str(body, "waste_housenr", sv, sizeof sv))
-        snprintf(settings.waste_housenr, sizeof settings.waste_housenr, "%s", sv);
+        str_copy(settings.waste_housenr, sizeof settings.waste_housenr, sv);
     if (extract_int(body, "waste_provider", &iv)) settings.waste_provider = !!iv;
     if (extract_str(body, "waste_ics_url", sv, sizeof sv))
-        snprintf(settings.waste_ics_url, sizeof settings.waste_ics_url, "%s", sv);
+        str_copy(settings.waste_ics_url, sizeof settings.waste_ics_url, sv);
     if (extract_str(body, "waste_plugin", sv, sizeof sv))
-        snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "%s", sv);
+        str_copy(settings.waste_plugin, sizeof settings.waste_plugin, sv);
     if (extract_str(body, "waste_icsid", sv, sizeof sv))
-        snprintf(settings.waste_icsid, sizeof settings.waste_icsid, "%s", sv);
+        str_copy(settings.waste_icsid, sizeof settings.waste_icsid, sv);
     if (extract_str(body, "waste_street", sv, sizeof sv))
-        snprintf(settings.waste_street, sizeof settings.waste_street, "%s", sv);
+        str_copy(settings.waste_street, sizeof settings.waste_street, sv);
     if (extract_str(body, "waste_city", sv, sizeof sv))
-        snprintf(settings.waste_city, sizeof settings.waste_city, "%s", sv);
+        str_copy(settings.waste_city, sizeof settings.waste_city, sv);
     if (extract_int(body, "forecast_mode", &iv))      settings.forecast_mode = iv;
     if (extract_int(body, "weather_use_feel", &iv))   settings.weather_use_feel = !!iv;
     if (extract_int(body, "mqtt_port", &iv))          settings.mqtt_port = iv;
@@ -1831,11 +1832,11 @@ static int handle_settings_post(int fd, const char * body) {
     {
         int dz_changed = 0;
         if (extract_str(body, "domoticz_host", sv, sizeof sv) && strcmp(sv, settings.domoticz_host)) {
-            snprintf(settings.domoticz_host, sizeof settings.domoticz_host, "%s", sv); dz_changed = 1; }
+            str_copy(settings.domoticz_host, sizeof settings.domoticz_host, sv); dz_changed = 1; }
         if (extract_str(body, "domoticz_user", sv, sizeof sv) && strcmp(sv, settings.domoticz_user)) {
-            snprintf(settings.domoticz_user, sizeof settings.domoticz_user, "%s", sv); dz_changed = 1; }
+            str_copy(settings.domoticz_user, sizeof settings.domoticz_user, sv); dz_changed = 1; }
         if (extract_str(body, "domoticz_pass", sv, sizeof sv) && strcmp(sv, settings.domoticz_pass)) {
-            snprintf(settings.domoticz_pass, sizeof settings.domoticz_pass, "%s", sv); dz_changed = 1; }
+            str_copy(settings.domoticz_pass, sizeof settings.domoticz_pass, sv); dz_changed = 1; }
         if (dz_changed) domoticz_reset_session();   /* next request logs in with the new values */
     }
     if (extract_int(body, "enable_zwave", &iv))       settings.enable_zwave = !!iv;
@@ -1855,17 +1856,17 @@ static int handle_settings_post(int fd, const char * body) {
      * accepting them here keeps the slave UI in sync with the master cfg. */
     if (extract_int(body, "pwa_login_enabled", &iv))  settings.pwa_login_enabled = !!iv;
     if (extract_str(body, "pwa_login_user", sv, sizeof sv) && sv[0])
-        snprintf(settings.pwa_login_user, sizeof settings.pwa_login_user, "%s", sv);
+        str_copy(settings.pwa_login_user, sizeof settings.pwa_login_user, sv);
     /* Only accept a NON-EMPTY password here. The WASM slave always includes
      * pwa_login_pass in its settings_save() blob (empty when it has none), so
      * accepting "" would wipe a password just set via /set-password — which is
      * exactly what made the login never stick. The password is set/cleared only
      * through the dedicated /set-password flow, never a routine slave sync. */
     if (extract_str(body, "pwa_login_pass", sv, sizeof sv) && sv[0])
-        snprintf(settings.pwa_login_pass, sizeof settings.pwa_login_pass, "%s", sv);
+        str_copy(settings.pwa_login_pass, sizeof settings.pwa_login_pass, sv);
     if (extract_int(body, "pin_enabled", &iv))        settings.pin_enabled = !!iv;
     if (extract_str(body, "pin_code", sv, sizeof sv))
-        snprintf(settings.pin_code, sizeof settings.pin_code, "%s", sv);
+        str_copy(settings.pin_code, sizeof settings.pin_code, sv);
     /* City name is authoritative: when it changes, auto-resolve the Buienradar
      * location id (Open-Meteo geocoding). Only fall back to a manually-entered
      * id when the city is unchanged, so the id field still allows an override. */
@@ -1873,7 +1874,7 @@ static int handle_settings_post(int fd, const char * body) {
         int city_changed = 0;
         if (extract_str(body, "weather_location", sv, sizeof sv)) {
             city_changed = strcmp(sv, settings.weather_location) != 0;
-            snprintf(settings.weather_location, sizeof settings.weather_location, "%s", sv);
+            str_copy(settings.weather_location, sizeof settings.weather_location, sv);
         }
         if (city_changed && settings.weather_location[0]) {
             int gid = weather_geocode(settings.weather_location);
@@ -1890,62 +1891,62 @@ static int handle_settings_post(int fd, const char * body) {
         }
     }
     if (extract_str(body, "otgw_host", sv, sizeof sv))
-        snprintf(settings.otgw_host, sizeof settings.otgw_host, "%s", sv);
+        str_copy(settings.otgw_host, sizeof settings.otgw_host, sv);
     /* proxy mode removed; wireless (Via OTGW) only with an OTGW host, else
      * the bridge answers for the keteladapter and the boiler never fires. */
     if (extract_str(body, "ot_bridge_mode", sv, sizeof sv) &&
         (!strcmp(sv, "off") || (!strcmp(sv, "wireless") && settings.otgw_host[0])))
-        snprintf(settings.ot_bridge_mode, sizeof settings.ot_bridge_mode, "%s", sv);
+        str_copy(settings.ot_bridge_mode, sizeof settings.ot_bridge_mode, sv);
     if (extract_str(body, "mqtt_host", sv, sizeof sv))
-        snprintf(settings.mqtt_host, sizeof settings.mqtt_host, "%s", sv);
+        str_copy(settings.mqtt_host, sizeof settings.mqtt_host, sv);
     if (extract_str(body, "mqtt_user", sv, sizeof sv))
-        snprintf(settings.mqtt_user, sizeof settings.mqtt_user, "%s", sv);
+        str_copy(settings.mqtt_user, sizeof settings.mqtt_user, sv);
     if (extract_str(body, "mqtt_pass", sv, sizeof sv))     /* was sent but never read */
-        snprintf(settings.mqtt_pass, sizeof settings.mqtt_pass, "%s", sv);
+        str_copy(settings.mqtt_pass, sizeof settings.mqtt_pass, sv);
     if (extract_int(body, "auto_home_enabled", &iv))  settings.auto_home_enabled = !!iv;
     if (extract_int(body, "auto_home_seconds", &iv))  settings.auto_home_seconds = iv < 5 ? 5 : (iv > 600 ? 600 : iv);
     if (extract_int(body, "client_mode", &iv))        settings.client_mode = !!iv;
     if (extract_str(body, "master_host", sv, sizeof sv))
-        snprintf(settings.master_host, sizeof settings.master_host, "%s", sv);
+        str_copy(settings.master_host, sizeof settings.master_host, sv);
     if (extract_int(body, "home_theme", &iv))         settings.home_theme = !!iv;
     /* Home Assistant host + Life360 + curtain entities */
     if (extract_str(body, "ha_host", sv, sizeof sv))
-        snprintf(settings.ha_host, sizeof settings.ha_host, "%s", sv);
+        str_copy(settings.ha_host, sizeof settings.ha_host, sv);
     if (extract_str(body, "life360_a_entity", sv, sizeof sv))
-        snprintf(settings.life360_a_entity, sizeof settings.life360_a_entity, "%s", sv);
+        str_copy(settings.life360_a_entity, sizeof settings.life360_a_entity, sv);
     if (extract_str(body, "life360_a_name", sv, sizeof sv))
-        snprintf(settings.life360_a_name, sizeof settings.life360_a_name, "%s", sv);
+        str_copy(settings.life360_a_name, sizeof settings.life360_a_name, sv);
     if (extract_str(body, "life360_b_entity", sv, sizeof sv))
-        snprintf(settings.life360_b_entity, sizeof settings.life360_b_entity, "%s", sv);
+        str_copy(settings.life360_b_entity, sizeof settings.life360_b_entity, sv);
     if (extract_str(body, "life360_b_name", sv, sizeof sv))
-        snprintf(settings.life360_b_name, sizeof settings.life360_b_name, "%s", sv);
+        str_copy(settings.life360_b_name, sizeof settings.life360_b_name, sv);
     if (extract_str(body, "life360_c_entity", sv, sizeof sv))
-        snprintf(settings.life360_c_entity, sizeof settings.life360_c_entity, "%s", sv);
+        str_copy(settings.life360_c_entity, sizeof settings.life360_c_entity, sv);
     if (extract_str(body, "life360_c_name", sv, sizeof sv))
-        snprintf(settings.life360_c_name, sizeof settings.life360_c_name, "%s", sv);
+        str_copy(settings.life360_c_name, sizeof settings.life360_c_name, sv);
     if (extract_str(body, "curtain_entity", sv, sizeof sv))
-        snprintf(settings.curtain_entity, sizeof settings.curtain_entity, "%s", sv);
+        str_copy(settings.curtain_entity, sizeof settings.curtain_entity, sv);
     if (extract_str(body, "curtain_bat_a", sv, sizeof sv))
-        snprintf(settings.curtain_bat_a, sizeof settings.curtain_bat_a, "%s", sv);
+        str_copy(settings.curtain_bat_a, sizeof settings.curtain_bat_a, sv);
     if (extract_str(body, "curtain_bat_b", sv, sizeof sv))
-        snprintf(settings.curtain_bat_b, sizeof settings.curtain_bat_b, "%s", sv);
+        str_copy(settings.curtain_bat_b, sizeof settings.curtain_bat_b, sv);
     if (extract_str(body, "doorbell_entity", sv, sizeof sv))
-        snprintf(settings.doorbell_entity, sizeof settings.doorbell_entity, "%s", sv);
+        str_copy(settings.doorbell_entity, sizeof settings.doorbell_entity, sv);
     if (extract_str(body, "doorbell_camera", sv, sizeof sv))
-        snprintf(settings.doorbell_camera, sizeof settings.doorbell_camera, "%s", sv);
+        str_copy(settings.doorbell_camera, sizeof settings.doorbell_camera, sv);
     if (extract_int(body, "doorbell_seconds", &iv))
         settings.doorbell_seconds = (iv < 3 || iv > 300) ? 30 : iv;
     if (extract_str(body, "doorbell_stream_url", sv, sizeof sv))
-        snprintf(settings.doorbell_stream_url, sizeof settings.doorbell_stream_url, "%s", sv);
+        str_copy(settings.doorbell_stream_url, sizeof settings.doorbell_stream_url, sv);
     /* Integration LAN hosts */
     if (extract_str(body, "p1_elec_host", sv, sizeof sv))
-        snprintf(settings.p1_elec_host, sizeof settings.p1_elec_host, "%s", sv);
+        str_copy(settings.p1_elec_host, sizeof settings.p1_elec_host, sv);
     if (extract_str(body, "p1_water_host", sv, sizeof sv))
-        snprintf(settings.p1_water_host, sizeof settings.p1_water_host, "%s", sv);
+        str_copy(settings.p1_water_host, sizeof settings.p1_water_host, sv);
     if (extract_str(body, "vent_host", sv, sizeof sv))
-        snprintf(settings.vent_host, sizeof settings.vent_host, "%s", sv);
+        str_copy(settings.vent_host, sizeof settings.vent_host, sv);
     if (extract_str(body, "opnsense_host", sv, sizeof sv))
-        snprintf(settings.opnsense_host, sizeof settings.opnsense_host, "%s", sv);
+        str_copy(settings.opnsense_host, sizeof settings.opnsense_host, sv);
     /* 0=meteradapter 1=HomeWizard 2=ESPHome/Zuidwijk 3=HA — not a boolean */
     if (extract_int(body, "energy_source", &iv) && iv >= 0 && iv <= 3)
         settings.energy_source = iv;
@@ -1955,11 +1956,11 @@ static int handle_settings_post(int fd, const char * body) {
     /* Newsreader */
     if (extract_int(body, "news_enabled", &iv))       settings.news_enabled = !!iv;
     if (extract_str(body, "news_rss_url", sv, sizeof sv))
-        snprintf(settings.news_rss_url, sizeof settings.news_rss_url, "%s", sv);
+        str_copy(settings.news_rss_url, sizeof settings.news_rss_url, sv);
     int cal_touched = 0;
     if (extract_int(body, "calendar_enabled", &iv)) { settings.calendar_enabled = !!iv; cal_touched = 1; }
     if (extract_str(body, "calendar_ha_entity", sv, sizeof sv)) {
-        snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "%s", sv); cal_touched = 1; }
+        str_copy(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, sv); cal_touched = 1; }
     if (extract_str(body, "calendar_ics_url", sv, sizeof sv)) {
         snprintf(settings.calendar_ics_url, sizeof settings.calendar_ics_url, "%s", sv); cal_touched = 1; }
     if (cal_touched) { extern void calendar_refresh_async(void); calendar_refresh_async(); }
@@ -1968,7 +1969,7 @@ static int handle_settings_post(int fd, const char * body) {
     if (extract_int(body, "tile_rotate_enabled", &iv))settings.tile_rotate_enabled = !!iv;
     if (extract_int(body, "tile_rotate_seconds", &iv))settings.tile_rotate_seconds = iv < 3 ? 3 : (iv > 120 ? 120 : iv);
     if (extract_str(body, "tile_rotate_members", sv, sizeof sv))
-        snprintf(settings.tile_rotate_members, sizeof settings.tile_rotate_members, "%s", sv);
+        str_copy(settings.tile_rotate_members, sizeof settings.tile_rotate_members, sv);
     /* HomeWizard kWh meter + Energy Sockets (#37). IPs: digits and dots only,
      * like the device field (homewizard.c connects by IPv4 address). */
     #define HW_IP_COPY(dst) do { size_t o_ = 0; \
@@ -1982,7 +1983,7 @@ static int handle_settings_post(int fd, const char * body) {
         char key[24];
         snprintf(key, sizeof key, "hw_socket_name_%d", i);
         if (extract_str(body, key, sv, sizeof sv)) {
-            snprintf(settings.hw_socket_name[i], sizeof settings.hw_socket_name[i], "%s", sv);
+            str_copy(settings.hw_socket_name[i], sizeof settings.hw_socket_name[i], sv);
             hw_touched = 1;
         }
         snprintf(key, sizeof key, "hw_socket_host_%d", i);
@@ -2878,7 +2879,7 @@ static int handle_logs_index_get(int fd) {
         DIR * d = opendir("/var/volatile/tmp");
         struct dirent * de;
         while (d && (de = readdir(d)) && nn < 16)
-            if (integ_log_name_ok(de->d_name)) snprintf(names[nn++], sizeof names[0], "%s", de->d_name);
+            if (integ_log_name_ok(de->d_name)) str_copy(names[nn++], sizeof names[0], de->d_name);
         if (d) closedir(d);
         for (int a = 1; a < nn; a++)                   /* sorted, few entries */
             for (int b = a; b > 0 && strcmp(names[b - 1], names[b]) > 0; b--) {
@@ -2891,7 +2892,7 @@ static int handle_logs_index_get(int fd) {
         for (int i = 0; i < nn && pos < (int)sizeof(body) - 600; i++) {
             char fp[128];
             struct stat st;
-            snprintf(fp, sizeof fp, "/var/volatile/tmp/%s", names[i]);
+            str_printf(fp, sizeof fp, "/var/volatile/tmp/%s", names[i]);
             if (stat(fp, &st) != 0) continue;
             char sz_str[32];
             if (st.st_size < 1024) snprintf(sz_str, sizeof(sz_str), "%ld B", (long)st.st_size);
@@ -3603,14 +3604,14 @@ static void postnl_web_load(postnl_web_cfg_t * c) {
     while (fgets(line, sizeof line, f)) {
         size_t len = strlen(line);
         while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = 0;
-        if (!strncmp(line, "username=", 9)) snprintf(c->user, sizeof c->user, "%s", line + 9);
-        else if (!strncmp(line, "password=", 9)) snprintf(c->pass, sizeof c->pass, "%s", line + 9);
-        else if (!strncmp(line, "dhl_username=", 13)) snprintf(c->dhl_user, sizeof c->dhl_user, "%s", line + 13);
-        else if (!strncmp(line, "dhl_password=", 13)) snprintf(c->dhl_pass, sizeof c->dhl_pass, "%s", line + 13);
-        else if (!strncmp(line, "username2=", 10)) snprintf(c->user2, sizeof c->user2, "%s", line + 10);
-        else if (!strncmp(line, "password2=", 10)) snprintf(c->pass2, sizeof c->pass2, "%s", line + 10);
-        else if (!strncmp(line, "dhl_username2=", 14)) snprintf(c->dhl_user2, sizeof c->dhl_user2, "%s", line + 14);
-        else if (!strncmp(line, "dhl_password2=", 14)) snprintf(c->dhl_pass2, sizeof c->dhl_pass2, "%s", line + 14);
+        if (!strncmp(line, "username=", 9)) str_copy(c->user, sizeof c->user, line + 9);
+        else if (!strncmp(line, "password=", 9)) str_copy(c->pass, sizeof c->pass, line + 9);
+        else if (!strncmp(line, "dhl_username=", 13)) str_copy(c->dhl_user, sizeof c->dhl_user, line + 13);
+        else if (!strncmp(line, "dhl_password=", 13)) str_copy(c->dhl_pass, sizeof c->dhl_pass, line + 13);
+        else if (!strncmp(line, "username2=", 10)) str_copy(c->user2, sizeof c->user2, line + 10);
+        else if (!strncmp(line, "password2=", 10)) str_copy(c->pass2, sizeof c->pass2, line + 10);
+        else if (!strncmp(line, "dhl_username2=", 14)) str_copy(c->dhl_user2, sizeof c->dhl_user2, line + 14);
+        else if (!strncmp(line, "dhl_password2=", 14)) str_copy(c->dhl_pass2, sizeof c->dhl_pass2, line + 14);
         else if (!strncmp(line, "interval=", 9)) {
             int v = atoi(line + 9);
             c->interval = (v < 20) ? 20 : (v > 1440 ? 1440 : v);

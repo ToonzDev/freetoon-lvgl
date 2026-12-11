@@ -15,6 +15,7 @@
  */
 #define _GNU_SOURCE
 #include "calendar.h"
+#include "strutil.h"
 #include "settings.h"
 #include "anim_overlay.h"
 #include "http.h"
@@ -763,7 +764,7 @@ static void occ_local(long dn, const ics_dt_t * ds, char * date, size_t dz, char
         t0.tm_year = y - 1900; t0.tm_mon = mo - 1; t0.tm_mday = d;
         t0.tm_hour = ds->h; t0.tm_min = ds->mi;
         time_t tt = timegm(&t0); struct tm lo; localtime_r(&tt, &lo);
-        snprintf(date, dz, "%04d-%02d-%02d", lo.tm_year + 1900, lo.tm_mon + 1, lo.tm_mday);
+        str_printf(date, dz, "%04d-%02d-%02d", lo.tm_year + 1900, lo.tm_mon + 1, lo.tm_mday);
         snprintf(tm, tz, "%02d:%02d", lo.tm_hour, lo.tm_min);
     } else {
         snprintf(date, dz, "%04d-%02d-%02d", y, mo, d);

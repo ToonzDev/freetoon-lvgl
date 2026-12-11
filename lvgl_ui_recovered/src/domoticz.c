@@ -15,6 +15,7 @@
  */
 #define _GNU_SOURCE
 #include "domoticz.h"
+#include "strutil.h"
 #include "tile_ext.h"
 #include "http.h"
 #include "settings.h"
@@ -137,9 +138,9 @@ static void build_url(char * out, size_t osz, const char * path) {
         char u[100], pw[200];
         url_userinfo(settings.domoticz_user, u, sizeof u);
         url_userinfo(settings.domoticz_pass, pw, sizeof pw);
-        snprintf(out, osz, "http://%s:%s@%s/%s", u, pw, host, path);
+        str_printf(out, osz, "http://%s:%s@%s/%s", u, pw, host, path);
     } else
-        snprintf(out, osz, "http://%s/%s", host, path);
+        str_printf(out, osz, "http://%s/%s", host, path);
 }
 
 /* With a user set, ask with HTTP Basic first. Domoticz applies Basic as that
@@ -305,7 +306,7 @@ static void parse_host(char * host, size_t hsz, char * port, size_t psz) {
     const char * h = settings.domoticz_host;
     if (strncmp(h, "http://", 7) == 0) h += 7;
     else if (strncmp(h, "https://", 8) == 0) h += 8;
-    snprintf(host, hsz, "%s", h);
+    str_copy(host, hsz, h);
     char * slash = strchr(host, '/'); if (slash) *slash = 0;
     char * colon = strrchr(host, ':');
     if (colon) { *colon = 0; snprintf(port, psz, "%s", colon + 1); }
@@ -416,7 +417,7 @@ static int ws_connect(void) {
      * (for "Basic Authentication" mode) and the DMZSID session cookie (for the
      * default "Login Page" / 2026.x mode, which ignores Basic). g_dmzsid is
      * seeded by the http_getdevices()→dz_login() that runs before we connect. */
-    char auth[160] = "";
+    char auth[192] = "";   /* "Authorization: Basic " + base64 of up to 99 bytes + CRLF */
     /* Basic only without a session: Domoticz logs every Basic request as a
      * login, so with a cookie it would log one more per (re)connect. */
     if (settings.domoticz_user[0] && !g_dmzsid[0]) {

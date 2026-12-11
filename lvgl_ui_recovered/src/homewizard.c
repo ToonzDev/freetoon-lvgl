@@ -8,6 +8,7 @@
  * library dependency.
  */
 #include "homewizard.h"
+#include "strutil.h"
 #include "meteradapter.h"
 #include "rrd_push.h"
 #include "hist.h"
@@ -280,7 +281,7 @@ static void poll_water(void) {
         if (wlog != 2) {
             wlog = 2;
             char head[100];
-            snprintf(head, sizeof head, "%s", j);
+            str_copy(head, sizeof head, j);
             for (char * c = head; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
             fprintf(stderr, "[hw] water meter %s: reply without total_liter_m3 (not a water meter?): %s\n",
                     settings.p1_water_host, head);
@@ -495,7 +496,7 @@ static void poll_toonwater(void) {
     }
     if (!strstr(body, "\"waterquantity\"")) {
         char head[60];
-        snprintf(head, sizeof head, "%s", body);
+        str_copy(head, sizeof head, body);
         for (char * c = head; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
         char why[120];
         snprintf(why, sizeof why, "answer without \"waterquantity\": %s", head);

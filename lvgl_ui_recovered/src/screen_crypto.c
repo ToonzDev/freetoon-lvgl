@@ -9,6 +9,7 @@
  * overflow int16), and the real min/max/last are shown as text.
  */
 #include "screens.h"
+#include "strutil.h"
 #include "display.h"   /* SX()/SY() scaling for Toon 1 (800x480) vs Toon 2 (1024x600) */
 #include "i18n.h"
 #include "settings.h"
@@ -64,7 +65,7 @@ static void load_coins(void) {
         if (strncmp(line, "COIN=", 5) != 0) continue;
         char * v = line + 5; char * nl = strchr(v, '\n'); if (nl) *nl = 0;
         char * c1 = strchr(v, ','); if (c1) *c1 = 0;
-        snprintf(coin_id[coin_n], sizeof coin_id[0], "%s", v);
+        str_copy(coin_id[coin_n], sizeof coin_id[0], v);
         char sym[24] = "";
         if (c1) { char * c2 = strchr(c1 + 1, ','); if (c2) *c2 = 0; snprintf(sym, sizeof sym, "%s", c1 + 1); }
         snprintf(coin_sym[coin_n], sizeof coin_sym[0], "%s", sym[0] ? sym : coin_id[coin_n]);

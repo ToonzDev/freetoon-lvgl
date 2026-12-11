@@ -138,7 +138,7 @@ static void load_locked(void) {
     buf[len] = 0;
     int skipped = 0;
     for (int i = 0; g_n < INBOX_MAX; i++) {
-        char key[16];
+        char key[24];   /* "msgs[" + an int + "]" */
         snprintf(key, sizeof key, "msgs[%d]", i);
         const char * e = mj_find(buf, key, NULL);
         if (!e) break;

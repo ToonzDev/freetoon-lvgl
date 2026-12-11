@@ -134,7 +134,7 @@ int airhist_series_range(int which, long from_ts, long to_ts, int max_samples, s
         out->samples[out->n] = v;
         struct tm tm; time_t tt = (time_t)ring[idx].ts; localtime_r(&tt, &tm);
         strftime(out->labels[out->n], sizeof out->labels[0], "%d-%m %H:%M", &tm);
-        snprintf(out->year2[out->n], 3, "%02d", (tm.tm_year + 1900) % 100);
+        snprintf(out->year2[out->n], 3, "%02u", (unsigned)(tm.tm_year + 1900) % 100u);
         if (v < out->min) out->min = v;
         if (v > out->max) out->max = v;
         out->n++;
@@ -166,7 +166,7 @@ int airhist_pres_series_range(long from_ts, long to_ts, int max_samples, stats_s
         out->samples[out->n] = v;
         struct tm tm; time_t tt = (time_t)pring[idx].ts; localtime_r(&tt, &tm);
         strftime(out->labels[out->n], sizeof out->labels[0], "%d-%m %H:%M", &tm);
-        snprintf(out->year2[out->n], 3, "%02d", (tm.tm_year + 1900) % 100);
+        snprintf(out->year2[out->n], 3, "%02u", (unsigned)(tm.tm_year + 1900) % 100u);
         if (v < out->min) out->min = v;
         if (v > out->max) out->max = v;
         out->n++;

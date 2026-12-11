@@ -48,13 +48,17 @@ void meteradapter_on_flow(float watts) {
         if (adelta >= NILM_THRESHOLD_W && (now - last_nilm_ts) > NILM_DEBOUNCE_S) {
             const char *dev = NULL;
 
-            /* 1. Check built-in signatures */
+            /* 1. Check built-in signatures. The table is empty on purpose (see nilm_sigs), so
+             * the loop never runs and GCC warns that "i < 0" is always false: not a bug. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wtype-limits"
             for (size_t i = 0; i < sizeof nilm_sigs / sizeof nilm_sigs[0]; i++) {
                 if (adelta >= nilm_sigs[i].lo && adelta <= nilm_sigs[i].hi) {
                     dev = nilm_sigs[i].name;
                     break;
                 }
             }
+#pragma GCC diagnostic pop
 
             /* 2. Check custom signatures from settings */
             if (!dev) {

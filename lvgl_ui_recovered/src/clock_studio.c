@@ -3,6 +3,7 @@
  * See clock_studio.h for the overview.
  */
 #include "clock_studio.h"
+#include "strutil.h"
 #include "screens.h"
 #include "display.h"
 #include "i18n.h"
@@ -274,7 +275,7 @@ static void date_text(const cs_face_t * f, const struct tm * tm, char * out, int
     fmt_date(d, sizeof d, tm, longform);
     if (g_cs_cfg[f->which].h12 && f->face != CS_FACE_ANALOG &&
         f->face != CS_FACE_MINIMAL && f->face != CS_FACE_SQUARE)
-        snprintf(out, n, "%s  %s", d, tm->tm_hour < 12 ? "AM" : "PM");
+        str_printf(out, n, "%s  %s", d, tm->tm_hour < 12 ? "AM" : "PM");
     else
         snprintf(out, n, "%s", d);
 }

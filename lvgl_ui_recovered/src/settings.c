@@ -3,6 +3,7 @@
  * No JSON parser dependency. Loads defaults if file missing.
  */
 #include "settings.h"
+#include "strutil.h"
 #include "platform.h"
 #include <stdio.h>
 #include <string.h>
@@ -688,8 +689,7 @@ autodetect:
                 if (p1 && p2) {
                     *p1 = 0; *p2 = 0;
                     if (!settings.mqtt_host[0])
-                        snprintf(settings.mqtt_host, sizeof(settings.mqtt_host),
-                                 "%s", line);
+                        str_copy(settings.mqtt_host, sizeof(settings.mqtt_host), line);
                     if (!settings.mqtt_user[0])
                         snprintf(settings.mqtt_user, sizeof(settings.mqtt_user),
                                  "%s", p1 + 1);
