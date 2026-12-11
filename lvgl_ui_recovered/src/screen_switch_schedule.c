@@ -17,7 +17,6 @@
 #include <string.h>
 #include <stdint.h>
 
-#define COL_DANGER 0xb94a48
 
 static lv_obj_t   * scr_root, * list, * next_lbl, * empty_lbl;
 static lv_timer_t * refresh_timer;
@@ -321,7 +320,7 @@ static void ed_open(int idx) {
     b = mk_btn(ed, tr("Annuleren", "Cancel"), fw, bh, THEME_BTN_BG, on_ed_cancel, 0);
     lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -24 - fw - gap, -(DISP_VER - fy - bh));
     if (g_ed_idx >= 0) {
-        b = mk_btn(ed, tr("Verwijderen", "Delete"), fw, bh, COL_DANGER, on_ed_delete, 0);
+        b = mk_btn(ed, tr("Verwijderen", "Delete"), fw, bh, UI_BAD_BG, on_ed_delete, 0);
         lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, lx, -(DISP_VER - fy - bh));
     }
     ed_refresh();
