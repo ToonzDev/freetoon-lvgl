@@ -27,7 +27,6 @@
 #include <stdlib.h>
 #include <stdint.h>
 
-#define COL_ALARM     0xe05050
 
 enum { SL_NONE = 0, SL_DIM, SL_POS };
 
@@ -287,7 +286,7 @@ static void refresh_rows(void) {
         if (!d) snprintf(txt, sizeof txt, "--");
         ui_label_set_text(r->lbl_state, txt);
         ui_obj_set_style_text_color(r->lbl_state, lv_color_hex(
-            st == 2 ? COL_ALARM : st == 1 ? THEME_ACCENT_BLUE : st == 0 ? THEME_TEXT_DIM : UI_OFFLINE), 0);
+            st == 2 ? UI_BAD : st == 1 ? THEME_ACCENT_BLUE : st == 0 ? THEME_TEXT_DIM : UI_OFFLINE), 0);
         int on = d && d->available ? capbool(d, "onoff") : -1;
         if (r->btn) {
             ui_label_set_text(r->btn_lbl, on == 1 ? tr("Aan", "On") : on == 0 ? tr("Uit", "Off") : "--");

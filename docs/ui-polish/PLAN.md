@@ -157,7 +157,8 @@ Spacing, radius, type roles, status colours. See STYLEGUIDE.md. No pixel change.
       `UI_AMBER_BG` (marketplace busy button). The `CYC` palettes in `screen_home.c` keep their raw values.
 - [ ] Left on purpose (one screen, one meaning): `COL_MAX/MIN/RAIN/GRID` (weather14), `COL_HEAT/IDLE/TRACK/PROG`
       (tile_dial). Maybe rename `WX_*` later.
-- [ ] Own PR with a before/after sheet (look changes slightly): `COL_DANGER` (switch_schedule) and `COL_ALARM` (homey) to `UI_BAD`.
+- [x] `COL_DANGER` (switch_schedule Delete button) to `UI_BAD_BG`, `COL_ALARM` (homey alarm text) to `UI_BAD`. Look changes slightly
+      (Delete: `0xb94a48` to the dark red of the other filled red buttons). Simulator only.
 - [ ] Raw `lv_color_hex(0x...)` and raw pixel gaps: phase 5. SP/RAD tokens are defined but not used yet.
 - [x] `scripts/sim_compare.py` (weather contact sheets over `SIM_WX_CASE` 0..9) moved from the outside folder into
       `scripts/`. Two runs give byte-identical files.
