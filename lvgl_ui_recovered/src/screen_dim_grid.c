@@ -497,19 +497,110 @@ static const lv_font_t * pick_date_font(const char * txt, lv_coord_t max_w, lv_c
     return &lv_font_montserrat_14;
 }
 
-static void format_agenda_date_time(const calendar_event_t * ev, char * out, size_t outsz) {
-    if (!ev || !ev->date[0]) {
-        if (outsz) out[0] = 0;
-        return;
-    }
-    int yr = 0, mo = 0, da = 0;
-    if (sscanf(ev->date, "%4d-%2d-%2d", &yr, &mo, &da) == 3) {
-        if (ev->time[0])
-            snprintf(out, outsz, "%02d/%02d %s", da, mo, ev->time);
-        else
-            snprintf(out, outsz, "%02d/%02d", da, mo);
+/* ---- Agenda block: grouped by day, as the agenda tile on home (#58) ---- */
+static int dim_agenda_w = 0, dim_agenda_h = 0, dim_agenda_row_h = 20;
+
+/* "vr 11 dec": the header above the events of one day */
+static void dim_agenda_day_title(const char * ymd, char * out, size_t osz) {
+    static const char * const wd_nl[] = {"zo","ma","di","wo","do","vr","za"};
+    static const char * const wd_en[] = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
+    static const char * const mo_nl[] = {"jan","feb","mrt","apr","mei","jun","jul","aug","sep","okt","nov","dec"};
+    static const char * const mo_en[] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+    int y, m, d;
+    if (sscanf(ymd, "%d-%d-%d", &y, &m, &d) != 3 || m < 1 || m > 12) { snprintf(out, osz, "%s", ymd); return; }
+    struct tm tm = {0};
+    tm.tm_year = y - 1900; tm.tm_mon = m - 1; tm.tm_mday = d; tm.tm_hour = 12;
+    mktime(&tm);
+    int en = settings.language == LANG_EN;
+    snprintf(out, osz, "%s %d %s", (en ? wd_en : wd_nl)[tm.tm_wday % 7], d, (en ? mo_en : mo_nl)[m - 1]);
+}
+
+/* move / size a label only when it changes (LVGL redraws on every set) */
+static void dim_ag_place(lv_obj_t * o, lv_coord_t x, lv_coord_t y, lv_coord_t w) {
+    if (lv_obj_get_x(o) != x || lv_obj_get_y(o) != y) lv_obj_set_pos(o, x, y);
+    if (lv_obj_get_width(o) != w) lv_obj_set_width(o, w);
+}
+
+/* Per day a header ("vr 11 dec", the day once instead of on every row), under
+ * it one row per event: start time (equally wide digits, so the times line up
+ * on the colon; empty for an all-day event, which calendar.c sorts first) and
+ * the title, cut with "...". A small gap between days. A day header only
+ * shows with at least one of its events under it. The calendar bar (2+
+ * calendars) sits left of the time, as before. */
+static void dim_agenda_fill(void) {
+    if (dim_agenda_row_count <= 0) return;
+    const lv_font_t * ft = lv_obj_get_style_text_font(dim_lbl_agenda_time[0], LV_PART_MAIN);
+    int bars = calendar_colors_on();
+    lv_coord_t bar_pad = bars ? SX(8) : 0, bar_w = bars ? SX(4) : 0;
+    lv_coord_t tw = lv_txt_get_width("00:00", 5, ft, 0, LV_TEXT_FLAG_NONE) + 1 + bar_pad + bar_w;
+    lv_coord_t title_x = 4 + tw + SX(8);
+    lv_coord_t title_w = dim_agenda_w - title_x - 4;
+    if (title_w < 50) title_w = 50;
+    lv_coord_t full_w = dim_agenda_w - 8;
+    lv_coord_t row_h = dim_agenda_row_h, gap = SY(6), bottom = dim_agenda_h - 3;
+    /* the time font (equally wide digits) has other line metrics than the
+     * title font: shift the time so both sit on the same baseline */
+    const lv_font_t * fl = lv_obj_get_style_text_font(dim_lbl_agenda_title[0], LV_PART_MAIN);
+    lv_coord_t t_dy = (lv_font_get_line_height(fl) - fl->base_line) - (lv_font_get_line_height(ft) - ft->base_line);
+    lv_color_t c_head = lv_color_hex(0x6cb4f0), c_text = lv_color_hex(0xffffff);
+
+    int r = 0;
+    lv_coord_t y = 3;
+    if (calendar_state.count == 0) {
+        lv_obj_t * tl = dim_lbl_agenda_time[0], * ls = dim_lbl_agenda_title[0];
+        ui_obj_set_style_border_width(tl, 0, 0);
+        ui_label_set_text(tl, "");
+        ui_obj_set_style_text_color(ls, c_text, 0);
+        dim_ag_place(ls, 4, y, full_w);
+        ui_label_set_text(ls, tr("Geen afspraken", "No appointments"));
+        r = 1;
     } else {
-        snprintf(out, outsz, "%s", ev->date);
+        const char * day = NULL;
+        for (int i = 0; i < calendar_state.count && r < dim_agenda_row_count; i++) {
+            const calendar_event_t * ev = &calendar_state.ev[i];
+            if (!day || strcmp(ev->date, day) != 0) {
+                lv_coord_t hy = day ? y + gap : y;
+                /* a header needs room for itself and one event under it */
+                if (r + 2 > dim_agenda_row_count || hy + 2 * row_h > bottom) break;
+                lv_obj_t * tl = dim_lbl_agenda_time[r], * ls = dim_lbl_agenda_title[r];
+                ui_obj_set_style_border_width(tl, 0, 0);
+                ui_label_set_text(tl, "");
+                char head[32];
+                dim_agenda_day_title(ev->date, head, sizeof head);
+                ui_obj_set_style_text_color(ls, c_head, 0);
+                dim_ag_place(ls, 4, hy, full_w);
+                ui_label_set_text(ls, head);
+                day = ev->date;
+                y = hy + row_h;
+                r++;
+            }
+            if (y + row_h > bottom) break;
+            lv_obj_t * tl = dim_lbl_agenda_time[r], * ls = dim_lbl_agenda_title[r];
+            if (lv_obj_get_style_pad_left(tl, LV_PART_MAIN) != bar_pad) lv_obj_set_style_pad_left(tl, bar_pad, 0);
+            ui_obj_set_style_border_width(tl, bar_w, 0);
+            if (bars) ui_obj_set_style_border_color(tl, lv_color_hex(calendar_feed_color(ev->feed)), 0);
+            /* LVGL 8 takes the border width off the content on every side, also
+             * where no border is drawn: the bar (a left border) pushes the text
+             * down by its width. Move the label up and make it taller by that. */
+            lv_coord_t lh = lv_font_get_line_height(ft) + 2 * bar_w;
+            if (lv_obj_get_height(tl) != lh) lv_obj_set_height(tl, lh);
+            dim_ag_place(tl, 4, y + t_dy - bar_w, tw);
+            ui_label_set_text(tl, ev->time);                 /* all-day: empty */
+            char title[160];
+            size_t c = 0;
+            for (const char * p = ev->summary; *p && c < sizeof title - 1; p++) title[c++] = (*p == '\r' || *p == '\n') ? ' ' : *p;
+            title[c] = 0;
+            ui_obj_set_style_text_color(ls, c_text, 0);
+            dim_ag_place(ls, title_x, y, title_w);
+            ui_label_set_text(ls, title);
+            y += row_h;
+            r++;
+        }
+    }
+    for (; r < dim_agenda_row_count; r++) {                  /* rows left over from a fuller agenda */
+        ui_obj_set_style_border_width(dim_lbl_agenda_time[r], 0, 0);
+        ui_label_set_text(dim_lbl_agenda_time[r], "");
+        ui_label_set_text(dim_lbl_agenda_title[r], "");
     }
 }
 
@@ -1144,41 +1235,8 @@ static void refresh_cb(lv_timer_t * t) {
         }
     }
 
-    /* Agenda / Calendar block — 2-column (dd/mm hh:mm + title), height-adaptive, white text */
-    if (dim_agenda_row_count > 0) {
-        if (calendar_state.count > 0) {
-            int cal_on = calendar_colors_on();
-            for (int r = 0; r < dim_agenda_row_count; r++) {
-                if (!dim_lbl_agenda_time[r] || !dim_lbl_agenda_title[r]) continue;
-                /* which calendar: a bar in its colour left of the time */
-                lv_obj_t * tl = dim_lbl_agenda_time[r];
-                int bar = cal_on && r < calendar_state.count;
-                lv_coord_t pad = bar ? SX(8) : 0;
-                if (lv_obj_get_style_pad_left(tl, LV_PART_MAIN) != pad) {
-                    lv_obj_set_style_border_side(tl, LV_BORDER_SIDE_LEFT, 0);
-                    lv_obj_set_style_pad_left(tl, pad, 0);
-                }
-                ui_obj_set_style_border_width(tl, bar ? SX(4) : 0, 0);
-                if (bar) ui_obj_set_style_border_color(tl, lv_color_hex(calendar_feed_color(calendar_state.ev[r].feed)), 0);
-                if (r < calendar_state.count) {
-                    char dt[32];
-                    format_agenda_date_time(&calendar_state.ev[r], dt, sizeof(dt));
-                    ui_label_set_text(dim_lbl_agenda_time[r], dt);
-                    ui_label_set_text(dim_lbl_agenda_title[r], calendar_state.ev[r].summary);
-                } else {
-                    ui_label_set_text(dim_lbl_agenda_time[r], "");
-                    ui_label_set_text(dim_lbl_agenda_title[r], "");
-                }
-            }
-        } else {
-            if (dim_lbl_agenda_time[0]) ui_label_set_text(dim_lbl_agenda_time[0], "");
-            if (dim_lbl_agenda_title[0]) ui_label_set_text(dim_lbl_agenda_title[0], tr("Geen afspraken", "No appointments"));
-            for (int r = 1; r < dim_agenda_row_count; r++) {
-                if (dim_lbl_agenda_time[r]) ui_label_set_text(dim_lbl_agenda_time[r], "");
-                if (dim_lbl_agenda_title[r]) ui_label_set_text(dim_lbl_agenda_title[r], "");
-            }
-        }
-    }
+    /* Agenda / Calendar block: grouped by day, as the agenda tile on home */
+    dim_agenda_fill();
 
     if (dim_rain_chart && dim_rain_ser) {
         buienradar_rain_snapshot_t rsnap;
@@ -1752,7 +1810,10 @@ lv_obj_t * screen_dim_grid_create(void) {
         dim_integ_update();
     }
 
-    /* ---- AGENDA: next calendar event(s) — 2-column, height-adaptive, all white text ---- */
+    /* ---- AGENDA: grouped by day (the home tile's layout, #58), white text ----
+     * A fixed set of rows, each a time label and a title label; a row is a day
+     * header ("vr 11 dec": the title label, full width, in the header colour) or
+     * an event (start time + title). dim_agenda_fill() lays them out. */
     int abw = 0, abh = 0; lv_obj_t * bx_a = dim_box(DB_AGENDA, &abw, &abh);
     for (int r = 0; r < MAX_DIM_AGENDA_ROWS; r++) {
         dim_lbl_agenda_time[r] = NULL;
@@ -1766,31 +1827,28 @@ lv_obj_t * screen_dim_grid_create(void) {
         if (max_fit < 1) max_fit = 1;
         if (max_fit > MAX_DIM_AGENDA_ROWS) max_fit = MAX_DIM_AGENDA_ROWS;
         dim_agenda_row_count = max_fit;
-
-        int time_col_w = (DISP_HOR < 1000) ? 92 : 102;
-        if (calendar_colors_on()) time_col_w += 10;   /* room for the calendar bar */
-        int title_x = time_col_w + 6;
-        int title_w = abw - title_x - 4;
-        if (title_w < 50) title_w = 50;
+        dim_agenda_w = abw;
+        dim_agenda_h = abh;
+        dim_agenda_row_h = row_h;
 
         for (int r = 0; r < dim_agenda_row_count; r++) {
-            /* Col 1: Date & Time (dd/mm hh:mm) */
             lv_obj_t * lt = lv_label_create(bx_a);
             ui_obj_set_style_text_color(lt, lv_color_hex(0xffffff), 0);
-            ui_obj_set_style_text_font(lt, SF(15), 0);
-            lv_obj_set_width(lt, time_col_w);
+            ui_obj_set_style_text_font(lt, disp_font_tnum(SF(15)), 0);   /* "08:30" lines up on the colon */
+            lv_obj_set_style_border_side(lt, LV_BORDER_SIDE_LEFT, 0);
+            lv_label_set_long_mode(lt, LV_LABEL_LONG_CLIP);
+            lv_obj_set_height(lt, lv_font_get_line_height(SF(15)));
             ui_label_set_text(lt, "");
-            ui_obj_align(lt, LV_ALIGN_TOP_LEFT, 4, 3 + r * row_h);
+            lv_obj_set_pos(lt, 4, 3 + r * row_h);
             dim_lbl_agenda_time[r] = lt;
 
-            /* Col 2: Event title / summary */
             lv_obj_t * ls = lv_label_create(bx_a);
             ui_obj_set_style_text_color(ls, lv_color_hex(0xffffff), 0);
             ui_obj_set_style_text_font(ls, SF(15), 0);
-            lv_obj_set_width(ls, title_w);
             lv_label_set_long_mode(ls, LV_LABEL_LONG_DOT);
+            lv_obj_set_height(ls, lv_font_get_line_height(SF(15)));   /* one line: a long title ends in "..." */
             ui_label_set_text(ls, "");
-            ui_obj_align(ls, LV_ALIGN_TOP_LEFT, title_x, 3 + r * row_h);
+            lv_obj_set_pos(ls, 4, 3 + r * row_h);
             dim_lbl_agenda_title[r] = ls;
         }
     }
