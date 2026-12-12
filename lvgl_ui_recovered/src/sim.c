@@ -2971,5 +2971,6 @@ int main(int argc, char ** argv) {
         sim_check(lv_scr_act(), nm);
     }
     fprintf(stderr, "[sim] %s (%d taps) -> %s  (%dx%d)\n", mode, taps, out, DISP_HOR, DISP_VER);
+    { unsigned st, tk; wxicon_stats(&st, &tk); fprintf(stderr, "[wxicon] %u animations started in %u s\n", st, tk); }
     return 0;
 }

@@ -547,6 +547,8 @@ typedef struct {
      * heartbeats may drive this Toon's boiler. Required on ReToon; on stock only checked when
      * set. Empty = none. */
     char  boiler_remote_sender[64];
+    /* Weather icons move a little (wxicon.c): rain falls, the sun turns (default 1). */
+    int   weather_anim_enabled;
 } settings_t;
 
 #define FORECAST_AUTO   0

@@ -37,11 +37,12 @@ def draw_cloud(d, k, cx, cy, size, fill=255):
     circ(26, 40, 13); circ(42, 32, 17); circ(58, 41, 12)
 
 
-def draw_sun(d, cx, cy, r, ray0, ray1, rw, size, rays=8, fill=255):
+def draw_sun(d, cx, cy, r, ray0, ray1, rw, size, rays=8, fill=255, rot=0.0):
+    """rot: the rays turned by this many degrees (the sun turns in wxicon.c)"""
     s = u(size)
     d.ellipse([(cx - r) * s, (cy - r) * s, (cx + r) * s, (cy + r) * s], fill=fill)
     for i in range(rays):
-        a = i * 2 * math.pi / rays
+        a = i * 2 * math.pi / rays + math.radians(rot)
         x0, y0 = cx + math.cos(a) * ray0, cy + math.sin(a) * ray0
         x1, y1 = cx + math.cos(a) * ray1, cy + math.sin(a) * ray1
         d.line([x0 * s, y0 * s, x1 * s, y1 * s], fill=fill, width=int(rw * s))
@@ -87,7 +88,8 @@ def done(img, size):
 
 # ---------------------------------------------------------------- the layers
 BOLT = [(47, 44), (31, 65), (40, 65), (34, 78), (56, 55), (46, 55), (53, 44)]
-PC_CLOUD = (0.80, 47, 51)           # k, cx, cy of the cloud in the partly cloudy icons
+PC_CLOUD = (0.80, 47, 45.5)         # k, cx, cy of the cloud in the partly cloudy icons: its bottom (y 63.5) is the bottom of the plain cloud too
+SUN_TURN = 11.25                    # degrees the sun turns per animation frame (8 rays: 4 frames make 45 degrees = a full loop)
 
 
 def cloud_pc(size):
@@ -98,8 +100,10 @@ def l_sun(size):
     im = new(size); draw_sun(ImageDraw.Draw(im), 40, 40, 14, 21, 29, 4.2, size); return im
 
 
-def l_sun_pc(size):
-    im = new(size); draw_sun(ImageDraw.Draw(im), 27, 27, 10.5, 15.5, 22, 3.6, size)
+def l_sun_pc(size, k=0):
+    """the sun behind the cloud, its rays turned k animation steps; it turns on the same spot, so each
+    step is its own picture (the cut-away around the cloud must not turn with it)"""
+    im = new(size); draw_sun(ImageDraw.Draw(im), 27, 27, 10.5, 15.5, 22, 3.6, size, rot=k * SUN_TURN)
     return subtract(im, dilate(cloud_pc(size), 2.6, size))
 
 
@@ -140,8 +144,17 @@ def l_moon_pc(size):
     return subtract(im, dilate(cloud_pc(size), 2.6, size))
 
 
-def l_cloud(size):
+def l_cloud_single(size):
     im = new(size); draw_cloud(ImageDraw.Draw(im), 1.0, 40, 41, size); return im
+
+
+def l_cloud(size):
+    """two clouds stacked: a smaller one behind, up and to the right, cut away round the front one.
+    The front cloud's bottom (y 63.5) is the bottom of the partly cloudy cloud too."""
+    front = new(size); draw_cloud(ImageDraw.Draw(front), 0.9, 34, 43.25, size)
+    back = new(size); draw_cloud(ImageDraw.Draw(back), 0.8, 53, 33, size)
+    back = subtract(back, dilate(front, 2.4, size))
+    return Image.fromarray(np.maximum(np.asarray(front), np.asarray(back)))
 
 
 def l_cloud_pc(size):
@@ -152,17 +165,33 @@ def l_cloud_r(size):
     im = new(size); draw_cloud(ImageDraw.Draw(im), 1.0, 40, 31, size); return im
 
 
+# Falling rain and snow: rows of drops RAIN_P / SNOW_P units apart. The layer is drawn UNDER the cloud, so
+# the first row (y 32) is hidden behind it; the second row (y 58 / 63) hangs under the cloud at rest.
+# wxicon.c slides the layer down by a fifth of a row per frame inside a box that is cut off at the bottom of
+# the icon: the lowest drops fall out of sight, the next row comes out of the cloud, and after five steps
+# the picture is the same as at rest again.
+RAIN_P = 26
+SNOW_P = 32
+
+
+def rows(y_first, period, y_end=90):
+    y = y_first
+    while y < y_end:
+        yield y
+        y += period
+
+
 def l_drops_l(size):
     im = new(size); d = ImageDraw.Draw(im)
-    for x, y in ((27, 56), (40, 61), (53, 56)):
-        draw_drop(d, x, y, 3.3, size)
+    for x, y0 in ((27, 32), (40, 37), (53, 32)):
+        for y in rows(y0, RAIN_P): draw_drop(d, x, y, 3.3, size)
     return im
 
 
 def l_drops_h(size):
     im = new(size); d = ImageDraw.Draw(im)
-    for x, y in ((21, 56), (31, 62), (41, 56), (51, 62), (61, 56)):
-        draw_drop(d, x, y, 3.3, size)
+    for x, y0 in ((21, 32), (31, 37), (41, 32), (51, 37), (61, 32)):
+        for y in rows(y0, RAIN_P): draw_drop(d, x, y, 3.3, size)
     return im
 
 
@@ -181,14 +210,27 @@ def l_cloud_t(size):
 
 def l_flakes(size):
     im = new(size); d = ImageDraw.Draw(im)
-    draw_flake(d, 25, 63.5, 6.2, 2.5, size); draw_flake(d, 40, 69, 6.2, 2.5, size); draw_flake(d, 55, 63.5, 6.2, 2.5, size)
+    for x, y0 in ((25, 31.5), (40, 37), (55, 31.5)):
+        for y in rows(y0, SNOW_P): draw_flake(d, x, y, 6.2, 2.5, size)
     return im
+
+
+FOG_LINES = ((20, 14, 62), (32, 20, 68), (44, 12, 58), (56, 18, 66))      # y, x0, x1 in design units
 
 
 def l_fog(size):
     im = new(size); d = ImageDraw.Draw(im); s = u(size)
-    for y, x0, x1 in ((20, 14, 62), (32, 20, 68), (44, 12, 58), (56, 18, 66)):
+    for y, x0, x1 in FOG_LINES:
         d.rounded_rectangle([x0 * s, (y - 2.6) * s, x1 * s, (y + 2.6) * s], radius=2.6 * s, fill=255)
+    return im
+
+
+def fog_line(size, i):
+    """one mist line as its own picture, size wide and size / 6 high (even), so the lines can move one by one"""
+    h = size // 12 * 2
+    y, x0, x1 = FOG_LINES[i]; s = u(size)
+    im = Image.new('L', (size * SS, h * SS), 0)
+    ImageDraw.Draw(im).rounded_rectangle([x0 * s, h * SS / 2 - 2.6 * s, x1 * s, h * SS / 2 + 2.6 * s], radius=2.6 * s, fill=255)
     return im
 
 
@@ -197,7 +239,9 @@ MOON_F = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
 LAYERS = [(n, (lambda size, f=f: l_moon(size, f))) for n, f in zip(MOON_NAMES, MOON_F)] + [
     ('sun', l_sun), ('cloud', l_cloud), ('cloud_pc', l_cloud_pc), ('sun_pc', l_sun_pc), ('moon_pc', l_moon_pc),
     ('cloud_r', l_cloud_r), ('drops_l', l_drops_l), ('drops_h', l_drops_h), ('cloud_t', l_cloud_t),
-    ('bolt', l_bolt), ('flakes', l_flakes), ('fog', l_fog)]
+    ('bolt', l_bolt), ('flakes', l_flakes)] + [
+    (f'sun_pc{k}', (lambda size, k=k: l_sun_pc(size, k))) for k in (1, 2, 3)]     # the sun turned 1..3 steps
+FLAT = {'sun': l_sun, 'cloud': l_cloud_single}
 
 # (name, [(layer, dark rgb, light rgb) back/main/front])  - mirrored in wxicon.c, used for the preview only
 KINDS = [
@@ -217,22 +261,32 @@ KINDS = [
 def write_header(path):
     out = ['/* generated by gen_wx_layers.py - do not edit */', '#include "lvgl/lvgl.h"', '']
     names = [n for n, _ in LAYERS]
+    def emit(nm, im, w, h):
+        px = list(np.asarray(im.resize((w, h), Image.LANCZOS), dtype=np.uint8).flatten())
+        out.append(f'static const uint8_t {nm}_data[] = {{')
+        for y in range(h):
+            out.append('    ' + ','.join(f'0x{p:02x}' for p in px[y * w:(y + 1) * w]) + ',')
+        out.append('};')
+        out.append(f'static const lv_img_dsc_t {nm} = {{ .header.cf = LV_IMG_CF_ALPHA_8BIT, .header.always_zero = 0, .header.reserved = 0, '
+                   f'.header.w = {w}, .header.h = {h}, .data_size = sizeof({nm}_data), .data = {nm}_data }};')
     for size, suf in ((46, ''), (92, '_lg')):      # canvas 15 % bigger than the 40 / 80 px the icon is shown at: the shapes then fill it better
         for n, fn in LAYERS:
-            px = done(fn(size), size)
-            nm = f'wxl_{n}{suf}'
-            out.append(f'static const uint8_t {nm}_data[] = {{')
-            for y in range(size):
-                out.append('    ' + ','.join(f'0x{p:02x}' for p in px[y * size:(y + 1) * size]) + ',')
-            out.append('};')
-            out.append(f'static const lv_img_dsc_t {nm} = {{ .header.cf = LV_IMG_CF_ALPHA_8BIT, .header.always_zero = 0, .header.reserved = 0, '
-                       f'.header.w = {size}, .header.h = {size}, .data_size = sizeof({nm}_data), .data = {nm}_data }};')
+            emit(f'wxl_{n}{suf}', fn(size), size, size)
+        for i in range(len(FOG_LINES)):
+            emit(f'wxl_fog{i}{suf}', fog_line(size, i), size, size // 12 * 2)
     out.append('enum { ' + ', '.join('WL_' + n.upper() for n in names) + ', WL_COUNT };')
     out.append('static const lv_img_dsc_t * const WXL_S[WL_COUNT] = { ' + ', '.join('&wxl_' + n for n in names) + ' };')
     out.append('static const lv_img_dsc_t * const WXL_L[WL_COUNT] = { ' + ', '.join('&wxl_' + n + '_lg' for n in names) + ' };')
+    # the four mist lines, each its own picture (size x size / 6): WXL_FOG_S[i], WXL_FOG_L[i]
+    n_fog = len(FOG_LINES)
+    out.append(f'#define WXL_FOG_N {n_fog}')
+    out.append(f'static const lv_img_dsc_t * const WXL_FOG_S[WXL_FOG_N] = {{ ' + ', '.join(f'&wxl_fog{i}' for i in range(n_fog)) + ' };')
+    out.append(f'static const lv_img_dsc_t * const WXL_FOG_L[WXL_FOG_N] = {{ ' + ', '.join(f'&wxl_fog{i}_lg' for i in range(n_fog)) + ' };')
+    out.append('/* y of each mist line, in 1/80 of the 80 design units (the icon centre is 40) */')
+    out.append('static const int WXL_FOG_Y[WXL_FOG_N] = { ' + ', '.join(str(y) for y, _, _ in FOG_LINES) + ' };')
     # flat single-colour icons for the settings tiles: the shape cropped to its box, 24 px
     for n in ('sun', 'cloud'):
-        big = dict(LAYERS)[n](92)
+        big = FLAT[n](92)
         l, t, r, b = big.getbbox()
         side = max(r - l, b - t) + 2 * SS
         cx, cy = (l + r) // 2, (t + b) // 2
@@ -250,6 +304,7 @@ def write_header(path):
 
 def preview(path):
     lay = {n: fn for n, fn in LAYERS}
+    lay['fog'] = l_fog              # drawn as one picture here; wxicon.c moves the four lines one by one
     cols = len(KINDS)
     cell = 100
     W, H = cols * cell + 10, 4 * cell + 20
