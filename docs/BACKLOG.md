@@ -739,7 +739,7 @@
 - **Related**: diagnose report already lists every ttymxc holder (6c39643); #61.
 
 ### 63. CH pressure warning still shown for the "CV druk te laag 0,6" reporter
-- **Status**: Open (2026-11-21), pick up next session.
+- **Status**: Done: fixed in 49bc2f4 (2026-11-26, released in 1.0.23). The reporter's diagnose report showed happ_thermstat answering BoilerChPressure = 6.00, which FreeToon read as decibar (0.60 bar); a unit is now only guessed for a real CH pressure (0.2-4 bar / 10-40 decibar / 100-400 centibar), anything else counts as no value. Confirmed solved by the user (2026-12-12).
 - **History**: user report (2026-11-17) "CV druk te laag 0,6" with a boiler that reports no pressure. 86228f4 / 65386fc: hcb_rrd seed ages out after 6 h, but only once a live reading was seen. 3f472c4: the seed also ages out when happ_thermstat answers the BoilerChPressure query WITHOUT a value (>= 3 times; first one logged in full, format still unknown). The reporter still sees the warning (2026-11-20).
 - **Unknown**: his FreeToon version (3f472c4 is in 1.0.12+); whether his happ answers the query at all, with a value, or valueless in a format the parser misses; where the 0.6 comes from (rrd seed, a live value, OTGW, the master via client_link).
 - **Next steps**: ask his version and a 1.0.16 diagnose report (`http://<ip>/freetoon-diag.txt`; its toonui.log section includes the `[bxt]` pressure lines and the first valueless answer). Depending on the answer: fix the valueless-answer detection, or add a setting to hide the pressure / the low-pressure banner for boilers without a sensor (the "suppress switch" idea from 2026-11-17).

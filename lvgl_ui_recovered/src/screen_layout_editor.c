@@ -46,6 +46,71 @@ static lv_obj_t * chooser;      /* the "+ Tegel" size/type palette, when open */
 static lv_obj_t * rects[LAYOUT_MAX_TILES];
 static layout_t   edit;
 static int        sel = -1;
+
+/* #57: the app bound to each Integratie tile while editing, by tile index (parallel to
+ * edit.tiles[], kept in step on delete / insert / copy). The home screen does not store a
+ * binding on the tile: it binds by position (see ed_slot_of), so a deleted tile used to
+ * shift every later binding by one. Loaded when the editor opens, written back on save. */
+static char g_bind[LAYOUT_MAX_TILES][INTEG_ID_MAX + 8];
+
+/* The tile_slots slot that tile i shows on the home screen, or -1. MUST match screen_home.c:
+ * page 1: the k-th visible LT_SLOT -> TILE_SLOT_HOME_0 + k; page 2: the k-th visible tile of
+ * any type -> TILE_SLOT_P1_0 + k; page 3: the k-th visible LT_SLOT -> TILE_SLOT_P3_0 + k. */
+static int ed_slot_of(const layout_t * L, int i) {
+    const layout_tile_t * t = &L->tiles[i];
+    if (!t->visible) return -1;
+    int k = 0;
+    for (int j = 0; j < i; j++) {
+        const layout_tile_t * u = &L->tiles[j];
+        if (!u->visible || u->page != t->page) continue;
+        if (t->page == 1 || u->type == LT_SLOT) k++;
+    }
+    if (t->page == 0) return t->type == LT_SLOT && k < TILE_SLOT_HOME_N ? TILE_SLOT_HOME_0 + k : -1;
+    if (t->page == 1) return k < TILE_SLOT_P1_N ? TILE_SLOT_P1_0 + k : -1;
+    if (t->page == 2) return t->type == LT_SLOT && k < TILE_SLOT_P3_N ? TILE_SLOT_P3_0 + k : -1;
+    return -1;
+}
+
+static void bind_load(void) {
+    for (int i = 0; i < LAYOUT_MAX_TILES; i++) g_bind[i][0] = 0;
+    for (int i = 0; i < edit.count; i++) {
+        int sl = edit.tiles[i].type == LT_SLOT ? ed_slot_of(&edit, i) : -1;
+        const char * b = sl >= 0 ? tile_slots_binding(sl) : NULL;
+        snprintf(g_bind[i], sizeof g_bind[i], "%s", b ? b : "");
+    }
+}
+
+/* Write the editor's bindings to the slots the saved layout will show, and clear the slots of
+ * a page that no longer have a tile. Only changed slots are written (binding page 2's first
+ * slot switches auto-rotate off). */
+static void bind_one(int slot, const char * want) {
+    const char * cur = tile_slots_binding(slot);
+    if (strcmp(cur ? cur : "", want)) tile_slots_bind(slot, want);
+}
+static void bind_apply(const layout_t * L) {
+    char used[TILE_SLOT_COUNT] = {0};
+    for (int i = 0; i < L->count; i++) {
+        int sl = ed_slot_of(L, i);
+        if (sl < 0 || sl >= TILE_SLOT_COUNT) continue;
+        used[sl] = 1;
+        bind_one(sl, L->tiles[i].type == LT_SLOT ? g_bind[i] : "");
+    }
+    for (int k = 0; k < TILE_SLOT_HOME_N; k++) if (!used[TILE_SLOT_HOME_0 + k]) bind_one(TILE_SLOT_HOME_0 + k, "");
+    for (int k = 0; k < TILE_SLOT_P1_N; k++)   if (!used[TILE_SLOT_P1_0 + k])   bind_one(TILE_SLOT_P1_0 + k, "");
+    for (int k = 0; k < TILE_SLOT_P3_N; k++)   if (!used[TILE_SLOT_P3_0 + k])   bind_one(TILE_SLOT_P3_0 + k, "");
+}
+
+/* What the editor shows on tile i: the bound app's own name on an Integratie tile. */
+static const char * tile_label(int i) {
+    const layout_tile_t * t = &edit.tiles[i];
+    if (t->type == LT_SLOT && g_bind[i][0]) {
+        const integration_meta_t * m = tile_slots_integration_by_id(g_bind[i]);
+        if (m) return tile_slots_integration_name(m);
+        for (int k = 0; k < tile_slots_local_count(); k++)
+            if (!strcmp(tile_slots_local_id(k), g_bind[i])) return tile_slots_local_label(k);
+    }
+    return layout_type_name(t->type);
+}
 static int        replace_idx = -1;
 static int        edit_page = 0;   /* which page the editor is currently editing */
 static lv_obj_t * sel_lbl;
@@ -306,7 +371,7 @@ static void create_rect(int i) {
     lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(r, rect_event, LV_EVENT_ALL, NULL);
     lv_obj_t * l = lv_label_create(r);
-    lv_label_set_text(l, layout_type_name(t->type));
+    lv_label_set_text(l, tile_label(i));
     lv_obj_set_style_text_color(l, lv_color_hex(0x0a121e), 0);
     lv_obj_set_style_text_font(l, SF(14), 0);
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 2, 2);
@@ -321,7 +386,7 @@ static void update_sel_label(void) {
     }
     if (sel < 0) { lv_label_set_text(sel_lbl, tr("Tik een tegel om te selecteren", "Tap a tile to select")); return; }
     layout_tile_t * t = &edit.tiles[sel];
-    lv_label_set_text_fmt(sel_lbl, "%s  %dx%d", layout_type_name(t->type), t->w, t->h);
+    lv_label_set_text_fmt(sel_lbl, "%s  %dx%d", tile_label(sel), t->w, t->h);
 }
 
 /* ---- insert palette ("+ Tegel") --------------------------------------- */
@@ -361,6 +426,7 @@ static void do_insert(int type, int w, int h) {
     if (edit.count >= LAYOUT_MAX_TILES) { lv_label_set_text(sel_lbl, tr("Maximum bereikt", "Maximum reached")); return; }
     int i = edit.count;
     int c, r;
+    g_bind[i][0] = 0;                          /* a new tile: no app (on_app_pick sets one) */
     if (find_free_cell(-1, w, h, &c, &r)) {
         edit.tiles[i] = (layout_tile_t){ .type = type, .page = edit_page, .col = c, .row = r,
                                          .w = w, .h = h, .visible = 1, .slot = -1 };
@@ -386,6 +452,9 @@ static void close_chooser(void) {
 }
 
 static void on_type_pick(lv_event_t * e);   /* fwd */
+static void on_app_pick(lv_event_t * e);    /* fwd */
+static char g_pick_ids[MAX_INSTALLED_INTEGRATIONS][INTEG_ID_MAX + 8];   /* the app buttons' ids */
+static int  g_pick_n;
 
 /* (Re)fill the palette's type list with the types that aren't already placed
  * AND whose content fits the currently-picked size (pick_w x pick_h). */
@@ -431,6 +500,34 @@ static void populate_types(void) {
         lv_obj_center(l);
         added++;
     }
+    /* #57: the installed Marketplace apps, by name, as a ready-bound Integratie tile, wherever
+     * an Integratie tile may be added (room for another slot on this page, size fits). */
+    g_pick_n = 0;
+    int slot_ok = slots_here < slots_max;
+    for (int p = 0; p < npal && slot_ok; p++) if (pal[p] == LT_SLOT) slot_ok = 2;
+    int smw, smh; layout_type_min(LT_SLOT, &smw, &smh);
+    if (slot_ok == 2 && cur_w >= smw && cur_h >= smh) {
+        int order[MAX_INSTALLED_INTEGRATIONS];
+        int ni = tile_slots_integration_sorted(order, MAX_INSTALLED_INTEGRATIONS);
+        for (int k = 0; k < ni && g_pick_n < MAX_INSTALLED_INTEGRATIONS; k++) {
+            const integration_meta_t * m = tile_slots_integration_at(order[k]);
+            if (!m || !m->id[0]) continue;
+            snprintf(g_pick_ids[g_pick_n], sizeof g_pick_ids[0], "%s", m->id);
+            lv_obj_t * b = lv_btn_create(type_grid);
+            lv_obj_set_size(b, SCR_W * 72 / 100 / 3 - 18, 52);
+            lv_obj_set_style_bg_color(b, lv_color_hex(TYPE_COL[LT_SLOT]), 0);
+            lv_obj_add_event_cb(b, on_app_pick, LV_EVENT_CLICKED, (void *)(intptr_t)g_pick_n);
+            lv_obj_t * l = lv_label_create(b);
+            lv_label_set_text(l, tile_slots_integration_name(m));
+            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+            lv_obj_set_width(l, SCR_W * 72 / 100 / 3 - 30);
+            lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_style_text_color(l, lv_color_hex(0x0a121e), 0);
+            lv_obj_center(l);
+            g_pick_n++;
+            added++;
+        }
+    }
     if (!added) {
         lv_obj_t * l = lv_label_create(type_grid);
         lv_label_set_text(l, tr("Geen types passen in deze grootte", "No types fit this size"));
@@ -451,12 +548,39 @@ static void on_type_pick(lv_event_t * e) {
         int i = replace_idx;
         close_chooser();
         edit.tiles[i].type = type;
+        g_bind[i][0] = 0;                      /* an empty Integratie tile, or no slot at all */
         build_canvas_rects();
         select_tile(i);
         return;
     }
     close_chooser();
     do_insert(type, pick_w, pick_h);
+}
+/* #57: an app from "+ Tegel": an Integratie tile already bound to it (or, when changing the
+ * type of the selected tile, that tile becomes one). */
+static void on_app_pick(lv_event_t * e) {
+    int k = (int)(intptr_t)lv_event_get_user_data(e);
+    if (k < 0 || k >= g_pick_n) return;
+    char id[INTEG_ID_MAX + 8];
+    snprintf(id, sizeof id, "%s", g_pick_ids[k]);
+    if (replace_idx >= 0 && replace_idx < edit.count) {
+        int i = replace_idx;
+        close_chooser();
+        edit.tiles[i].type = LT_SLOT;
+        snprintf(g_bind[i], sizeof g_bind[i], "%s", id);
+        build_canvas_rects();
+        select_tile(i);
+        return;
+    }
+    close_chooser();
+    select_tile(-1);                           /* after the insert, the selection is the new tile */
+    do_insert(LT_SLOT, pick_w, pick_h);
+    if (sel >= 0 && sel < edit.count && edit.tiles[sel].type == LT_SLOT) {
+        int i = sel;
+        snprintf(g_bind[i], sizeof g_bind[i], "%s", id);
+        build_canvas_rects();                  /* the label shows the app now */
+        select_tile(i);
+    }
 }
 static void on_chooser_close(lv_event_t * e) { (void)e; close_chooser(); }
 
@@ -605,6 +729,7 @@ static void delete_tile(int i) {
     if (rects[i]) { lv_obj_del(rects[i]); rects[i] = NULL; }
     for (int k = i; k < edit.count - 1; k++) {
         edit.tiles[k] = edit.tiles[k + 1];
+        memcpy(g_bind[k], g_bind[k + 1], sizeof g_bind[k]);    /* the app moves with its tile */
         rects[k] = rects[k + 1];
         if (rects[k]) lv_obj_set_user_data(rects[k], (void *)(intptr_t)k);  /* fix stored index */
     }
@@ -645,7 +770,7 @@ static void show_delete_confirm(int i) {
     lv_obj_t * t = lv_label_create(card);
     lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(t, SF(18), 0);
-    lv_label_set_text_fmt(t, tr("%s aanpassen of verwijderen?", "Change or delete %s?"), layout_type_name(edit.tiles[i].type));
+    lv_label_set_text_fmt(t, tr("%s aanpassen of verwijderen?", "Change or delete %s?"), tile_label(i));
     lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 16);
 
     lv_obj_t * ca = lv_btn_create(card);
@@ -718,6 +843,7 @@ static void on_name_ok(lv_event_t * e) {
     if (name_ta) name_sanitize(lv_textarea_get_text(name_ta), nm, sizeof nm);
     if (!nm[0]) return;                 /* need a usable name */
     g_layout = edit;
+    bind_apply(&edit);                  /* becomes the active layout: its tiles' apps too */
     layout_save_named(nm);
     snprintf(settings.active_layout, sizeof settings.active_layout, "%s", nm);
     settings.custom_layout_enabled = 1;
@@ -961,6 +1087,7 @@ static void on_cancel(lv_event_t * e) {
 static void on_save(lv_event_t * e) {
     (void)e;
     g_layout = edit;
+    bind_apply(&edit);                           /* the tiles' apps onto the slots they will show */
     layout_save_named(settings.active_layout);   /* save to the ACTIVE preset */
     settings.custom_layout_enabled = 1;
     settings_save();
@@ -1033,8 +1160,9 @@ static void on_page_toggle(lv_event_t * e) {
 static void copy_page0_to_page1(void) {
     int w = 0;                                   /* drop existing page-1 tiles */
     for (int i = 0; i < edit.count; i++)
-        if (edit.tiles[i].page != 1) edit.tiles[w++] = edit.tiles[i];
+        if (edit.tiles[i].page != 1) { memcpy(g_bind[w], g_bind[i], sizeof g_bind[w]); edit.tiles[w++] = edit.tiles[i]; }
     edit.count = w;
+    for (int i = w; i < LAYOUT_MAX_TILES; i++) g_bind[i][0] = 0;   /* the copies start empty */
     int base = edit.count;
     for (int i = 0; i < base && edit.count < LAYOUT_MAX_TILES; i++) {
         layout_tile_t * s = &edit.tiles[i];
@@ -1077,6 +1205,7 @@ void screen_layout_editor_show(void) {
     /* Working copy; ensure we have something to edit. */
     if (g_layout.count == 0) layout_reset_default();
     edit = g_layout;
+    bind_load();
 
     /* Build on the display's top layer, NOT lv_scr_act(): the editor is opened
      * from the Settings page, which is scrollable — adding the modal to a
