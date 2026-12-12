@@ -68,9 +68,16 @@ data_rw() {
 }
 data_rw || true
 
+# Room in RAM (kB) for the downloads: the update is ~12 MB, the margin keeps the Toon healthy.
+ram_free_kb() { df -k /var/volatile 2>/dev/null | awk 'NR > 1 && NF >= 4 { v = $(NF-2) } END { print v + 0 }'; }
 if [ "$IS_RETOON" = 1 ] && mkdir -p /var/volatile/tmp 2>/dev/null; then
     # downloads in RAM: a Toon 1 has ~12 MB free on flash next to ReToon,
     # and every byte would be written twice (download, then the copy)
+    DL_DIR="/var/volatile/tmp/freetoon.$$"
+elif [ "$IS_LOCAL" = 1 ] && [ "$(ram_free_kb)" -ge 40000 ] && mkdir -p /var/volatile/tmp 2>/dev/null; then
+    # the same on the original software (1.0.36): on a Toon 1 the downloads on /mnt/data plus
+    # the .new copies needed twice the update's size on the small flash, and "Binary
+    # downloaden" failed on a nearly full Toon 1 (user report on 1.0.35)
     DL_DIR="/var/volatile/tmp/freetoon.$$"
 elif [ -d /mnt/data ] && [ -w /mnt/data ]; then
     DL_DIR="/mnt/data/.freetoon_dl.$$"
@@ -138,6 +145,22 @@ find_cand() {
     done
     echo ""
 }
+
+# Files that did not change since the installed copy are not downloaded or rewritten (1.0.36):
+# the release's SHA256SUMS against the installed file. Only on the Toon itself (IS_LOCAL), not with
+# NO_KEEP=1 (always download everything), and never for toonui (always fetched). FORCE_DOWNLOAD=1, which the
+# on-device update always sets, does not switch it off: it is about local copies of the helper scripts,
+# while this compares checksums. is_kept <name> skips its copy.
+SUMS=""
+KEPT=" "
+same_installed() {   # <release asset> <installed file>
+    [ "$IS_LOCAL" = 1 ] && [ "${NO_KEEP:-0}" != 1 ] && [ -n "$SUMS" ] && [ -f "$2" ] || return 1
+    _sw=$(grep -E "^[0-9a-f]{64} [ *]$1\$" "$SUMS" 2>/dev/null | head -n 1 | cut -d' ' -f1)
+    [ -n "$_sw" ] || return 1
+    [ "$(sha256sum "$2" 2>/dev/null | cut -d' ' -f1)" = "$_sw" ]
+}
+keep() { KEPT="$KEPT$1 "; say "$1: unchanged since the installed copy - not downloaded"; }
+is_kept() { case "$KEPT" in *" $1 "*) return 0 ;; esac; return 1; }
 
 resolve_artefacts() {
     if [ "$IS_TOON1" = 1 ]; then
@@ -218,6 +241,9 @@ download_artefacts() {
     has_asset() {
         grep -q "\"name\":[[:space:]]*\"$1\"" "$DL_DIR/release.json" 2>/dev/null
     }
+    if has_asset "SHA256SUMS" && fetch "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS" "$DL_DIR/SHA256SUMS" 64 "" 30; then
+        SUMS="$DL_DIR/SHA256SUMS"
+    fi
 
     echo "@@STEP 2/6: Binary downloaden"
     BASE="https://github.com/$REPO/releases/download/$TAG"
@@ -322,8 +348,9 @@ download_artefacts() {
     WF_ASSET="wastefetch"
     if [ "$IS_TOON1" = 1 ]; then WF_ASSET="wastefetch-toon1"; fi
     if has_asset "$WF_ASSET"; then
-        sub "$WF_ASSET"; say "Fetching $WF_ASSET..."
-        if fetch "$BASE/$WF_ASSET" "$DL_DIR/wastefetch" 10000 elf 60; then
+        sub "$WF_ASSET"
+        if same_installed "$WF_ASSET" /mnt/data/wastefetch; then keep wastefetch
+        elif say "Fetching $WF_ASSET..." && fetch "$BASE/$WF_ASSET" "$DL_DIR/wastefetch" 10000 elf 60; then
             chmod +x "$DL_DIR/wastefetch" && WASTEFETCH_BIN="$DL_DIR/wastefetch"
         fi
     fi
@@ -331,8 +358,9 @@ download_artefacts() {
     QB_ASSET="quby_bridge"
     if [ "$IS_TOON1" = 1 ]; then QB_ASSET="quby_bridge-toon1"; fi
     if has_asset "$QB_ASSET"; then
-        sub "$QB_ASSET"; say "Fetching $QB_ASSET..."
-        if fetch "$BASE/$QB_ASSET" "$DL_DIR/quby_bridge" 10000 elf 60; then
+        sub "$QB_ASSET"
+        if same_installed "$QB_ASSET" /mnt/data/quby_bridge; then keep quby_bridge
+        elif say "Fetching $QB_ASSET..." && fetch "$BASE/$QB_ASSET" "$DL_DIR/quby_bridge" 10000 elf 60; then
             chmod +x "$DL_DIR/quby_bridge" && QUBY_BRIDGE_BIN="$DL_DIR/quby_bridge"
         fi
     fi
@@ -340,8 +368,9 @@ download_artefacts() {
     P1_ASSET="p1bridge"
     if [ "$IS_TOON1" = 1 ]; then P1_ASSET="p1bridge-toon1"; fi
     if has_asset "$P1_ASSET"; then
-        sub "$P1_ASSET"; say "Fetching $P1_ASSET..."
-        if fetch "$BASE/$P1_ASSET" "$DL_DIR/p1bridge" 10000 elf 60; then
+        sub "$P1_ASSET"
+        if same_installed "$P1_ASSET" /mnt/data/p1bridge; then keep p1bridge
+        elif say "Fetching $P1_ASSET..." && fetch "$BASE/$P1_ASSET" "$DL_DIR/p1bridge" 10000 elf 60; then
             chmod +x "$DL_DIR/p1bridge" && P1_BRIDGE_BIN="$DL_DIR/p1bridge"
         fi
     fi
@@ -350,23 +379,26 @@ download_artefacts() {
     # boot script); on the original software only with an opt-in switch file.
     ZW_ASSET="freetoon_zwave$_sfx"
     if has_asset "$ZW_ASSET"; then
-        sub "$ZW_ASSET"; say "Fetching $ZW_ASSET..."
-        if fetch "$BASE/$ZW_ASSET" "$DL_DIR/freetoon_zwave" 10000 elf 60; then
+        sub "$ZW_ASSET"
+        if same_installed "$ZW_ASSET" /mnt/data/freetoon_zwave; then keep freetoon_zwave
+        elif say "Fetching $ZW_ASSET..." && fetch "$BASE/$ZW_ASSET" "$DL_DIR/freetoon_zwave" 10000 elf 60; then
             chmod +x "$DL_DIR/freetoon_zwave" && ZWAVE_BIN="$DL_DIR/freetoon_zwave"
         fi
     fi
 
     # Boiler serial tap for support (#64), Toon 2 only.
     if [ "$IS_TOON1" != 1 ] && has_asset "libttysniff.so"; then
-        sub libttysniff.so; say "Fetching libttysniff.so..."
-        if fetch "$BASE/libttysniff.so" "$DL_DIR/libttysniff.so" 1000 elf 60; then
+        sub libttysniff.so
+        if same_installed "libttysniff.so" /mnt/data/libttysniff.so; then keep libttysniff.so
+        elif say "Fetching libttysniff.so..." && fetch "$BASE/libttysniff.so" "$DL_DIR/libttysniff.so" 1000 elf 60; then
             TTYSNIFF_LIB="$DL_DIR/libttysniff.so"
         fi
     fi
 
     if has_asset "fbvnc_input"; then
-        sub fbvnc_input; say "Fetching fbvnc_input..."
-        if fetch "$BASE/fbvnc_input" "$DL_DIR/fbvnc_input" 1000 elf 60; then
+        sub fbvnc_input
+        if same_installed "fbvnc_input" /mnt/data/fbvnc_input; then keep fbvnc_input
+        elif say "Fetching fbvnc_input..." && fetch "$BASE/fbvnc_input" "$DL_DIR/fbvnc_input" 1000 elf 60; then
             chmod +x "$DL_DIR/fbvnc_input" && FBVNC_INPUT="$DL_DIR/fbvnc_input"
         fi
     fi
@@ -375,15 +407,21 @@ download_artefacts() {
     # (statically linked: no libraries needed). toonvnc.sh prefers
     # /mnt/data/x11vnc over the stock /usr/bin/x11vnc.
     if has_asset "x11vnc$_sfx"; then
-        sub x11vnc; say "Fetching x11vnc$_sfx..."
-        if fetch "$BASE/x11vnc$_sfx" "$DL_DIR/x11vnc" 100000 elf 120; then
+        sub x11vnc
+        if same_installed "x11vnc$_sfx" /mnt/data/x11vnc; then keep x11vnc
+        elif say "Fetching x11vnc$_sfx..." && fetch "$BASE/x11vnc$_sfx" "$DL_DIR/x11vnc" 100000 elf 120; then
             chmod +x "$DL_DIR/x11vnc" && X11VNC_BIN="$DL_DIR/x11vnc"
         fi
     fi
 
     # WASM bundle for phone/browser UI
     if has_asset "index.wasm"; then
-        sub "web UI"; say "Fetching WASM bundle..."
+        sub "web UI"
+        if same_installed index.html /mnt/data/pwa/ui/index.html && same_installed index.js /mnt/data/pwa/ui/index.js \
+                && same_installed index.wasm /mnt/data/pwa/ui/index.wasm; then
+            keep web-ui
+        else
+        say "Fetching WASM bundle..."
         mkdir -p "$DL_DIR/pwa/ui"
         # All three or none: a new index.js with an old/partial index.wasm
         # breaks the phone UI.
@@ -396,6 +434,7 @@ download_artefacts() {
         else
             say "Warning: WASM bundle incomplete - keeping the installed phone UI"
             rm -rf "$DL_DIR/pwa"
+        fi
         fi
     fi
 
@@ -686,31 +725,33 @@ do_install() {
     install_file "$OT_MODE_SH"      /mnt/data/ot_mode_switch.sh
     install_file "$DIAG_SH"         /mnt/data/freetoon_diag.sh   # optional: absent in tags before it
     install_file "$KETELLOG_SH"     /mnt/data/ketellog.sh        # optional (#64)
-    install_file "$TTYSNIFF_LIB"    /mnt/data/libttysniff.so     # optional, Toon 2 (#64)
-    install_file "$FBVNC_INPUT"     /mnt/data/fbvnc_input
+    is_kept libttysniff.so || install_file "$TTYSNIFF_LIB" /mnt/data/libttysniff.so     # optional, Toon 2 (#64)
+    is_kept fbvnc_input || install_file "$FBVNC_INPUT" /mnt/data/fbvnc_input
     # x11vnc is optional: a failed copy (e.g. a full /mnt/data) keeps the old
     # one and does not stop the update. When VNC is on (its inittab row),
     # stop the running one so init restarts it with the new binary.
-    if [ -n "${X11VNC_BIN:-}" ] && [ -e "$X11VNC_BIN" ]; then
+    if ! is_kept x11vnc && [ -n "${X11VNC_BIN:-}" ] && [ -e "$X11VNC_BIN" ]; then
         if push "$X11VNC_BIN" /mnt/data/x11vnc; then
             [ "$IS_RETOON" = 1 ] || remote 'grep -q "^vncs:" /etc/inittab 2>/dev/null && { killall x11vnc 2>/dev/null || true; }; true'
         else
             say "Note: x11vnc not updated - the old one is kept"
         fi
     fi
-    if [ -n "$WASTEFETCH_BIN" ] && [ -e "$WASTEFETCH_BIN" ]; then
+    if is_kept wastefetch; then
+        :
+    elif [ -n "$WASTEFETCH_BIN" ] && [ -e "$WASTEFETCH_BIN" ]; then
         install_file "$WASTEFETCH_BIN" /mnt/data/wastefetch
     else
         say "Note: wastefetch absent — waste calendar provider plugin execution will be unavailable"
     fi
-    install_file "$P1_BRIDGE_BIN"   /mnt/data/p1bridge
+    is_kept p1bridge || install_file "$P1_BRIDGE_BIN" /mnt/data/p1bridge
     # FreeToon on ReToon (#121), on both systems: /mnt/data is the same
     # partition under ReToon. The Z-Wave driver (the build for this Toon)
     # goes to its place; on the original software nothing starts it (only
     # the opt-in /mnt/data/freetoon_zwave_use). The boot script and its
     # helper are parked in /mnt/data/freetoon-retoon/; freetoon-retoon.sh
     # place (below) copies the boot script into toon-os/bootscripts/.
-    install_file "$ZWAVE_BIN"       /mnt/data/freetoon_zwave
+    is_kept freetoon_zwave || install_file "$ZWAVE_BIN" /mnt/data/freetoon_zwave
     if [ -n "$RETOON_BOOT" ] && [ -e "$RETOON_BOOT" ] && [ -n "$RETOON_HELPER" ] && [ -e "$RETOON_HELPER" ]; then
         remote "mkdir -p /mnt/data/freetoon-retoon"
         install_file "$RETOON_HELPER" /mnt/data/freetoon-retoon/freetoon-retoon.sh
@@ -720,7 +761,9 @@ do_install() {
     fi
 
     echo "[3/5] Setting up WASM slave UI bundle..."
-    if [ -n "$PWA_DIR" ] && [ -d "$PWA_DIR" ] && [ -f "$PWA_DIR/index.wasm" ]; then
+    if is_kept web-ui; then
+        echo "  (web UI unchanged)"
+    elif [ -n "$PWA_DIR" ] && [ -d "$PWA_DIR" ] && [ -f "$PWA_DIR/index.wasm" ]; then
         remote "mkdir -p /mnt/data/pwa/ui"
         for f in index.html index.js index.wasm; do
             [ -f "$PWA_DIR/$f" ] || continue
@@ -812,8 +855,8 @@ CFG
             remote "killall -9 x11vnc 2>/dev/null || pkill -9 -x x11vnc 2>/dev/null || true"
         fi
     fi
-    if [ -n "$QUBY_BRIDGE_BIN" ] && [ -e "$QUBY_BRIDGE_BIN" ]; then
-        install_file "$QUBY_BRIDGE_BIN" /mnt/data/quby_bridge
+    if { is_kept quby_bridge && [ -x /mnt/data/quby_bridge ]; } || { [ -n "$QUBY_BRIDGE_BIN" ] && [ -e "$QUBY_BRIDGE_BIN" ]; }; then
+        is_kept quby_bridge || install_file "$QUBY_BRIDGE_BIN" /mnt/data/quby_bridge
         # The OT bridge runs only when the user chose Via OTGW (Instellingen
         # -> OT Bridge: ot_bridge_mode=wireless in toonui.cfg). Default is
         # Direct (off): happ_thermstat keeps the boiler UART to itself, like
