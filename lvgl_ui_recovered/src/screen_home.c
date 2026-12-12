@@ -38,6 +38,7 @@
 #include "tile_energy.h"
 #include "tile_family.h"
 #include "tile_vent.h"
+#include "tile_waste.h"
 #include "home_internal.h"
 #include "radar_view.h"
 #include "homey_parse.h"   /* hy_fold_text */
@@ -121,15 +122,6 @@ static lv_obj_t * lbl_t_ppm;
 static lv_obj_t * lbl_t_tvoc;
 static lv_obj_t * lbl_t_date;
 static lv_obj_t * lbl_t_aq;
-static lv_obj_t * lbl_waste_date;
-static lv_obj_t * lbl_waste_type;
-static lv_obj_t * lbl_waste_date_2;
-static lv_obj_t * lbl_waste_type_2;
-static lv_obj_t * lbl_waste_date_3 = NULL;
-static lv_obj_t * lbl_waste_type_3 = NULL;
-static lv_obj_t * waste_icon_1;
-static lv_obj_t * waste_icon_2;
-static lv_obj_t * waste_icon_3 = NULL;
 /* Pressure-warning banner — covers the top of the Heater tile when the
  * boiler's CH water pressure falls into the "low" / "very low" zones.
  * Hidden when pressure is OK or unknown. */
@@ -3059,142 +3051,8 @@ static void refresh_cb(lv_timer_t * t) {
     /* (Air quality tile removed — those readings now live on the
        Heater bottom strip.) */
 
-    /* Waste tile (top + next-up rows). Each row gets the icon and accent
-       colour for its type label. */
-    if (lbl_waste_date && lbl_waste_type) {
-        /* Windowed + per-type cutoff, same source as the dim screen: only show
-           pickups within the lead window (default 3 days, up to 7), so when
-           only Plastic falls inside the window only Plastic shows. */
-        /* Home tile shows the actual NEXT pickup(s), not limited to a window —
-           the lead-day window is a dim-screen-only concept (show_dim_waste). */
-        waste_pickup_t pickups[3] = {0};
-        int n = waste_state.connected ? waste_next_n_windowed(365, pickups, 3) : 0;
-        if (n == 0 && waste_state.connected) {
-            waste_pickup_t p1 = {0}, p2 = {0};
-            int n2 = waste_next_2_pickups(&p1, &p2);
-            if (n2 >= 1) { pickups[0] = p1; n = 1; }
-            if (n2 >= 2) { pickups[1] = p2; n = 2; }
-        }
-        waste_pickup_t p1 = pickups[0];
-        waste_pickup_t p2 = pickups[1];
-
-        lv_coord_t th = tile_waste ? lv_obj_get_height(tile_waste) : 0;
-        /* Stacked rows — icon + date + type per row, evenly spaced, small
-         * print: three rows on a tall tile, and two rows on a short one (e.g.
-         * 3x2 in the custom layout), where the roomy two-row layout below
-         * (row 1 from the top, row 2 from the bottom) ran into itself. */
-        int show_3 = (n >= 3 && lbl_waste_date_3 && th >= 180);
-        int stacked = show_3 ? 3
-                    : (n >= 2 && th > 0 && th < 170 && lbl_waste_date_2 && lbl_waste_type_2) ? 2 : 0;
-
-        if (stacked) {
-            lv_obj_t * icons[3] = { waste_icon_1, waste_icon_2, waste_icon_3 };
-            lv_obj_t * dates[3] = { lbl_waste_date, lbl_waste_date_2, lbl_waste_date_3 };
-            lv_obj_t * types[3] = { lbl_waste_type, lbl_waste_type_2, lbl_waste_type_3 };
-            int usable = th - 36 - 8;                 /* below the title, above the padding */
-            int rh = usable / stacked;
-            int tight = rh < 44;                      /* very low tile (Toon 1): tighter rows */
-            for (int r = 0; r < stacked; r++) {
-                const waste_pickup_t * pk = &pickups[r];
-                int ry = 36 + (r * usable) / stacked;
-                int tx = icons[r] ? 54 : 4;           /* Toon 1 has no waste icons */
-                if (icons[r]) {
-                    lv_img_set_zoom(icons[r], tight ? 176 : 256);
-                    ui_obj_align(icons[r], LV_ALIGN_TOP_LEFT, 6, ry + (tight ? -4 : 2));
-                    ui_img_set_src(icons[r], waste_icon_for_label(pk->labels));
-                    ui_obj_set_style_img_recolor(icons[r], lv_color_hex(waste_accent_for_label(pk->labels)), 0);
-                    ui_obj_clear_flag(icons[r], LV_OBJ_FLAG_HIDDEN);
-                }
-                if (dates[r]) {
-                    int mo = atoi(pk->date + 5), d = atoi(pk->date + 8);
-                    ui_label_set_text_fmt(dates[r], "%d-%d", d, mo);
-                    ui_obj_set_style_text_color(dates[r], lv_color_hex(THEME_TEXT_HI), 0);
-                    ui_obj_set_style_text_font(dates[r], SF(tight ? 16 : 18), 0);
-                    ui_obj_align(dates[r], LV_ALIGN_TOP_LEFT, tx, ry);
-                    ui_obj_clear_flag(dates[r], LV_OBJ_FLAG_HIDDEN);
-                }
-                if (types[r]) {
-                    ui_label_set_text(types[r], pk->labels);
-                    ui_obj_set_style_text_color(types[r], lv_color_hex(waste_accent_for_label(pk->labels)), 0);
-                    fit_font(types[r], pk->labels, lv_obj_get_content_width(tile_waste) - tx - 4, 13);
-                    ui_obj_align(types[r], LV_ALIGN_TOP_LEFT, tx, ry + (tight ? 17 : 22));
-                    ui_obj_clear_flag(types[r], LV_OBJ_FLAG_HIDDEN);
-                }
-            }
-            if (stacked < 3) {
-                if (waste_icon_3) ui_obj_add_flag(waste_icon_3, LV_OBJ_FLAG_HIDDEN);
-                if (lbl_waste_date_3) ui_obj_add_flag(lbl_waste_date_3, LV_OBJ_FLAG_HIDDEN);
-                if (lbl_waste_type_3) ui_obj_add_flag(lbl_waste_type_3, LV_OBJ_FLAG_HIDDEN);
-            }
-        } else {
-            /* 1 or 2 rows */
-            if (n >= 1) {
-                int mo = atoi(p1.date + 5), d = atoi(p1.date + 8);
-                ui_label_set_text_fmt(lbl_waste_date, "%d-%d", d, mo);
-                ui_label_set_text(lbl_waste_type, p1.labels);
-                ui_obj_set_style_text_color(lbl_waste_date, lv_color_hex(THEME_TEXT_HI), 0);
-                ui_obj_set_style_text_font(lbl_waste_date, (n >= 2) ? SF(24) : SF(28), 0);
-#ifdef TOON1
-                ui_obj_align(lbl_waste_date, LV_ALIGN_TOP_LEFT, 4, 38);
-                ui_obj_align(lbl_waste_type, LV_ALIGN_TOP_LEFT, 4, (n >= 2) ? 68 : 74);
-#else
-                ui_obj_align(lbl_waste_date, LV_ALIGN_TOP_LEFT, 56, 42);
-                ui_obj_align(lbl_waste_type, LV_ALIGN_TOP_LEFT, 56, (n >= 2) ? 70 : 78);
-#endif
-                fit_font(lbl_waste_type, p1.labels, lv_obj_get_content_width(tile_waste) - 60, (n >= 2) ? 15 : 18);
-                if (waste_icon_1) {
-                    ui_obj_align(waste_icon_1, LV_ALIGN_TOP_LEFT, 6, 42);
-                    ui_img_set_src(waste_icon_1, waste_icon_for_label(p1.labels));
-                    ui_obj_set_style_img_recolor(waste_icon_1, lv_color_hex(waste_accent_for_label(p1.labels)), 0);
-                    ui_obj_clear_flag(waste_icon_1, LV_OBJ_FLAG_HIDDEN);
-                }
-#ifdef TOON1
-                if (lbl_waste_type)
-                    ui_obj_set_style_text_color(lbl_waste_type, lv_color_hex(waste_accent_for_label(p1.labels)), 0);
-#endif
-            } else {
-                ui_label_set_text(lbl_waste_date, waste_state.connected ? "--" : "...");
-                ui_label_set_text(lbl_waste_type, waste_state.connected ? tr("geen", "none") : "");
-            }
-
-            if (n >= 2 && lbl_waste_date_2 && lbl_waste_type_2) {
-                int mo = atoi(p2.date + 5), d = atoi(p2.date + 8);
-                ui_label_set_text_fmt(lbl_waste_date_2, "%d-%d", d, mo);
-                ui_label_set_text(lbl_waste_type_2, p2.labels);
-                ui_obj_set_style_text_color(lbl_waste_date_2, lv_color_hex(THEME_TEXT_DIM), 0);
-                ui_obj_set_style_text_font(lbl_waste_date_2, SF(20), 0);
-#ifdef TOON1
-                ui_obj_align(lbl_waste_date_2, LV_ALIGN_BOTTOM_LEFT, 4, -28);
-                ui_obj_align(lbl_waste_type_2, LV_ALIGN_BOTTOM_LEFT, 4, -8);
-#else
-                ui_obj_align(lbl_waste_date_2, LV_ALIGN_BOTTOM_LEFT, 56, -30);
-                ui_obj_align(lbl_waste_type_2, LV_ALIGN_BOTTOM_LEFT, 56, -8);
-#endif
-                fit_font(lbl_waste_type_2, p2.labels, lv_obj_get_content_width(tile_waste) - 60, 14);
-                if (waste_icon_2) {
-                    ui_obj_align(waste_icon_2, LV_ALIGN_BOTTOM_LEFT, 6, -36);
-                    ui_img_set_src(waste_icon_2, waste_icon_for_label(p2.labels));
-                    ui_obj_set_style_img_recolor(waste_icon_2, lv_color_hex(waste_accent_for_label(p2.labels)), 0);
-                    ui_obj_clear_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
-                }
-#ifdef TOON1
-                if (lbl_waste_type_2)
-                    ui_obj_set_style_text_color(lbl_waste_type_2, lv_color_hex(waste_accent_for_label(p2.labels)), 0);
-#endif
-                ui_obj_clear_flag(lbl_waste_date_2, LV_OBJ_FLAG_HIDDEN);
-                ui_obj_clear_flag(lbl_waste_type_2, LV_OBJ_FLAG_HIDDEN);
-            } else {
-                if (waste_icon_2) ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
-                if (lbl_waste_date_2) ui_label_set_text(lbl_waste_date_2, "");
-                if (lbl_waste_type_2) ui_label_set_text(lbl_waste_type_2, "");
-            }
-
-            /* Row 3 hidden */
-            if (waste_icon_3) ui_obj_add_flag(waste_icon_3, LV_OBJ_FLAG_HIDDEN);
-            if (lbl_waste_date_3) ui_obj_add_flag(lbl_waste_date_3, LV_OBJ_FLAG_HIDDEN);
-            if (lbl_waste_type_3) ui_obj_add_flag(lbl_waste_type_3, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
+    /* Waste tile (tile_waste.c): the next pickups with their icons. */
+    wst_tile_update();
 
     /* Humidity tile is gone — humidity now lives on the Heater bottom strip.
        Keep the guarded write for any legacy reference. */
@@ -4361,91 +4219,8 @@ lv_obj_t * screen_home_create(void) {
               open_waste_screen, &waste_big);
     tile_waste = waste_big.tile;
 
-#ifdef TOON1
-    waste_icon_1 = NULL;
-    lbl_waste_date = lv_label_create(waste_big.tile);
-    ui_obj_set_style_text_color(lbl_waste_date, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(lbl_waste_date, SF(24), 0);
-    ui_label_set_text(lbl_waste_date, "--");
-    ui_obj_align(lbl_waste_date, LV_ALIGN_TOP_LEFT, 4, 38);
-
-    lbl_waste_type = lv_label_create(waste_big.tile);
-    ui_obj_set_style_text_color(lbl_waste_type, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_type, SF(16), 0);
-    ui_label_set_text(lbl_waste_type, "");
-    ui_obj_align(lbl_waste_type, LV_ALIGN_TOP_LEFT, 4, 68);
-
-    waste_icon_2 = NULL;
-    lbl_waste_date_2 = lv_label_create(waste_big.tile);
-    ui_obj_set_style_text_color(lbl_waste_date_2, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_date_2, SF(20), 0);
-    ui_label_set_text(lbl_waste_date_2, "");
-    ui_obj_align(lbl_waste_date_2, LV_ALIGN_BOTTOM_LEFT, 4, -28);
-
-    lbl_waste_type_2 = lv_label_create(waste_big.tile);
-    ui_obj_set_style_text_color(lbl_waste_type_2, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_type_2, SF(14), 0);
-    ui_label_set_text(lbl_waste_type_2, "");
-    ui_obj_align(lbl_waste_type_2, LV_ALIGN_BOTTOM_LEFT, 4, -8);
-#else
-    waste_icon_1 = lv_img_create(waste_big.tile);
-    ui_img_set_src(waste_icon_1, &icon_trash);
-    ui_obj_set_style_img_recolor_opa(waste_icon_1, 255, 0);
-    ui_obj_align(waste_icon_1, LV_ALIGN_TOP_LEFT, 6, 42);
-    ui_obj_add_flag(waste_icon_1, LV_OBJ_FLAG_EVENT_BUBBLE);
-
-    lbl_waste_date = lv_label_create(waste_big.tile);
-    ui_obj_set_style_text_color(lbl_waste_date, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(lbl_waste_date, SF(28), 0);
-    ui_label_set_text(lbl_waste_date, "--");
-    ui_obj_align(lbl_waste_date, LV_ALIGN_TOP_LEFT, 56, 44);
-
-    lbl_waste_type = lv_label_create(waste_big.tile);
-    ui_obj_set_style_text_color(lbl_waste_type, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_type, SF(18), 0);
-    ui_label_set_text(lbl_waste_type, "");
-    ui_obj_align(lbl_waste_type, LV_ALIGN_TOP_LEFT, 56, 78);
-
-    waste_icon_2 = lv_img_create(waste_big.tile);
-    ui_img_set_src(waste_icon_2, &icon_trash);
-    ui_obj_set_style_img_recolor_opa(waste_icon_2, 255, 0);
-    ui_obj_align(waste_icon_2, LV_ALIGN_BOTTOM_LEFT, 6, -36);
-    ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_EVENT_BUBBLE);
-    ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
-
-    lbl_waste_date_2 = lv_label_create(waste_big.tile);
-    ui_obj_set_style_text_color(lbl_waste_date_2, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_date_2, SF(22), 0);
-    ui_label_set_text(lbl_waste_date_2, "");
-    ui_obj_align(lbl_waste_date_2, LV_ALIGN_BOTTOM_LEFT, 56, -30);
-
-    lbl_waste_type_2 = lv_label_create(waste_big.tile);
-    ui_obj_set_style_text_color(lbl_waste_type_2, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_type_2, SF(14), 0);
-    ui_label_set_text(lbl_waste_type_2, "");
-    ui_obj_align(lbl_waste_type_2, LV_ALIGN_BOTTOM_LEFT, 56, -8);
-
-    waste_icon_3 = lv_img_create(waste_big.tile);
-    ui_img_set_src(waste_icon_3, &icon_trash);
-    ui_obj_set_style_img_recolor_opa(waste_icon_3, 255, 0);
-    ui_obj_align(waste_icon_3, LV_ALIGN_BOTTOM_LEFT, 6, -36);
-    ui_obj_add_flag(waste_icon_3, LV_OBJ_FLAG_EVENT_BUBBLE);
-    ui_obj_add_flag(waste_icon_3, LV_OBJ_FLAG_HIDDEN);
-
-    lbl_waste_date_3 = lv_label_create(waste_big.tile);
-    ui_obj_set_style_text_color(lbl_waste_date_3, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_date_3, SF(22), 0);
-    ui_label_set_text(lbl_waste_date_3, "");
-    ui_obj_align(lbl_waste_date_3, LV_ALIGN_BOTTOM_LEFT, 56, -30);
-    ui_obj_add_flag(lbl_waste_date_3, LV_OBJ_FLAG_HIDDEN);
-
-    lbl_waste_type_3 = lv_label_create(waste_big.tile);
-    ui_obj_set_style_text_color(lbl_waste_type_3, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_type_3, SF(14), 0);
-    ui_label_set_text(lbl_waste_type_3, "");
-    ui_obj_align(lbl_waste_type_3, LV_ALIGN_BOTTOM_LEFT, 56, -8);
-    ui_obj_add_flag(lbl_waste_type_3, LV_OBJ_FLAG_HIDDEN);
-#endif
+    /* the pickup rows (tile_waste.c) */
+    wst_tile_build(waste_big.tile);
 
     /* Live Energy tile (replaces the old Humidity tile — humidity is now
        on the Heater bottom strip). Big live power on top, gas total below,
@@ -5356,15 +5131,7 @@ void screen_home_destroy(void) {
         lbl_t_tvoc = NULL;
         lbl_t_date = NULL;
         lbl_t_aq = NULL;
-        lbl_waste_date = NULL;
-        lbl_waste_type = NULL;
-        lbl_waste_date_2 = NULL;
-        lbl_waste_type_2 = NULL;
-        lbl_waste_date_3 = NULL;
-        lbl_waste_type_3 = NULL;
-        waste_icon_1 = NULL;
-        waste_icon_2 = NULL;
-        waste_icon_3 = NULL;
+        wst_tile_forget();
         pressure_banner = NULL;
         pressure_banner_lbl = NULL;
         rt_hvac_banner = NULL;
