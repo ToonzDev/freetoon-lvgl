@@ -29,7 +29,11 @@ void kb_hide(void);                     /* close the on-screen keyboard */
  * (lv_timer_create(modal_timer_cb, ms, NULL)) for a window that updates itself; modal_close()
  * stops both. */
 extern lv_obj_t * scr_root;                 /* the Settings screen (grid) itself */
+extern lv_obj_t * scr_tiles_cont;           /* the grid's tile container */
+extern int scr_light_mode;                  /* light mode the grid was built for (-1 = not built) */
+void on_clockstudio_open(lv_event_t * e);   /* the Klok Studio settings */
 extern lv_obj_t * cur_modal;                /* backdrop of the topmost open window */
+extern lv_obj_t * confirm_box;              /* the boiler-type confirm (settings_heating.c); modal_close() removes it */
 extern lv_timer_t * modal_timer;
 extern void (*modal_tick_fn)(void);
 void modal_timer_cb(lv_timer_t * t);
@@ -99,5 +103,19 @@ void open_mqtt_modal(lv_event_t * e);
 /* ---- settings_access.c: Webtoegang and Pincode ---- */
 void open_web_modal(lv_event_t * e);
 void open_pin_settings_modal(lv_event_t * e);
+
+/* ---- settings_display.c: Scherm, Weer, WiFi QR tile (public in screens.h), Afval ---- */
+void open_display_modal(lv_event_t * e);
+void open_weather_modal(lv_event_t * e);
+void open_waste_modal(lv_event_t * e);
+
+/* ---- settings_heating.c: Verwarming, Verwarmingsinstallatie, preset temperatures ---- */
+void open_heating_modal(lv_event_t * e);
+void open_presets_modal(lv_event_t * e);
+void open_chinst_dialog(lv_event_t * e);
+void chinst_paint(void);                 /* also a sim hook */
+#ifdef SIM
+void chinst_sim_manual(void);            /* sim hook "chinstman" */
+#endif
 
 #endif
