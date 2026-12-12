@@ -200,9 +200,18 @@ if [ -n "$URL" ]; then
     # 1 MB margin, checked BEFORE anything is written, so a full disk never
     # leaves a half-unpacked (new) or half-overwritten (update) app.
     NEED_KB=$(tar -tzvf "$TGZ" 2>/dev/null | awk '{ s += $3 } END { printf "%d", s / 1024 + 1024 }')
-    FREE_KB=$(df -k "$INTEGRATIONS_DIR" 2>/dev/null | tail -n 1 | awk '{ print $4 }')
-    case "$FREE_KB" in ''|*[!0-9]*) FREE_KB=0 ;; esac
-    if [ "$FREE_KB" -lt "${NEED_KB:-1024}" ]; then
+    # df on the folder itself: create it first. On a Toon that never had an app it did not
+    # exist yet, df failed, the free space read as 0 and EVERY install was refused with "not
+    # enough room" (1.0.33-1.0.35, user report on a Toon 2 with 1.3 GB free). "Available" is
+    # the third field from the end, also when busybox wraps a long device name onto a line of
+    # its own. When the free space cannot be read, the install goes on (logged).
+    mkdir -p "$INTEGRATIONS_DIR" 2>/dev/null
+    FREE_KB=$(df -k "$INTEGRATIONS_DIR" 2>/dev/null | awk 'NR > 1 && NF >= 4 { v = $(NF-2) } END { print v }')
+    case "$FREE_KB" in ''|*[!0-9]*)
+        FREE_KB=$(df -k /mnt/data 2>/dev/null | awk 'NR > 1 && NF >= 4 { v = $(NF-2) } END { print v }') ;;
+    esac
+    case "$FREE_KB" in ''|*[!0-9]*) log "free space on /mnt/data unknown - not checked"; FREE_KB=-1 ;; esac
+    if [ "$FREE_KB" -ge 0 ] && [ "$FREE_KB" -lt "${NEED_KB:-1024}" ]; then
         rm -f "$TGZ"
         die "not enough room on /mnt/data for '$ID': needs ${NEED_KB} kB, ${FREE_KB} kB free - nothing changed"
     fi
