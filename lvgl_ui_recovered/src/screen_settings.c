@@ -636,65 +636,71 @@ static lv_obj_t * modal_open(const char * title, int panel_h) {
     lv_obj_add_flag(cur_modal, LV_OBJ_FLAG_CLICKABLE);          /* tap-outside target */
     lv_obj_add_event_cb(cur_modal, modal_close, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t * panel = lv_obj_create(cur_modal);
-    /* Width: 860, or near screen width when g_modal_wide is set: the rows stay
-     * 800 wide, so the extra room is an empty strip on the right, next to
-     * the scrollbar, to swipe the list without catching a slider. */
+    /* Full screen (2026-12-11, user's choice; was a 860-wide window over a dimmed backdrop):
+     * the page covers the screen, the X closes it (no tap-outside any more). The content
+     * column keeps its old width (860 design px, or near the screen width with
+     * g_modal_wide), centred, so every caller's x / y offsets still fit; only the height
+     * grows to the whole screen, so lists get more room to scroll. panel_h is ignored. */
+    (void)panel_h;
     int mw = g_modal_wide ? DISP_HOR - SX(24) : SX(860);
     g_modal_wide = 0;
-    int h = SY(panel_h);
-    if (h > DISP_VER - SUNI(20))
-        h = DISP_VER - SUNI(20);
+    if (mw > DISP_HOR) mw = DISP_HOR;
+    int side = (DISP_HOR - mw) / 2;                             /* empty strip left and right */
+    lv_obj_t * panel = lv_obj_create(cur_modal);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(panel, mw, h);
-    lv_obj_center(panel);
+    lv_obj_set_size(panel, DISP_HOR, DISP_VER);
+    lv_obj_set_pos(panel, 0, 0);
     lv_obj_set_style_bg_color(panel, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
+    lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(panel, 0, 0);
-    lv_obj_set_style_radius(panel, 18, 0);
-    lv_obj_set_style_clip_corner(panel, true, 0);
+    lv_obj_set_style_radius(panel, 0, 0);
     lv_obj_set_style_pad_all(panel, 0, 0);
     lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);              /* stop taps reaching backdrop */
 
-    /* Scrollable body hosting caller controls.
-     * Starts at (0,0) so existing callers' y-offsets (e.g. y=70) place content
-     * cleanly below the fixed 64px header. */
+    /* Scrollable body hosting caller controls: the whole screen, so a swipe anywhere
+     * scrolls (also in the side strips, without catching a slider). Content starts at
+     * (0,0) inside the column so existing callers' y-offsets (e.g. y=70) place it below
+     * the fixed 64px header. */
     lv_obj_t * body = lv_obj_create(panel);
-    lv_obj_set_size(body, mw, h);
+    lv_obj_set_size(body, DISP_HOR, DISP_VER);
     lv_obj_set_pos(body, 0, 0);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(body, 0, 0);
     lv_obj_set_style_radius(body, 0, 0);
-    lv_obj_set_style_pad_hor(body, 20, 0);
+    lv_obj_set_style_pad_hor(body, side + 20, 0);
     lv_obj_set_style_pad_top(body, 0, 0);
     lv_obj_set_style_pad_bottom(body, SUNI(40), 0);
     lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(body, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
 
-    /* Fixed top header bar on top of the scrolling body so title & "X" never scroll off. */
+    /* Fixed top header bar on top of the scrolling body so title & "X" never scroll off:
+     * the title at the left like the other screens (ui_page), the X 12 px from the edge. */
     lv_obj_t * hdr = lv_obj_create(panel);
-    lv_obj_set_size(hdr, mw, SY(64));
+    lv_obj_set_size(hdr, DISP_HOR, SY(64));
     lv_obj_set_pos(hdr, 0, 0);
     lv_obj_set_style_bg_color(hdr, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
     lv_obj_set_style_bg_opa(hdr, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(hdr, 0, 0);
-    lv_obj_set_style_radius(hdr, 18, 0);
-    lv_obj_set_style_pad_hor(hdr, 20, 0);
+    lv_obj_set_style_radius(hdr, 0, 0);
+    lv_obj_set_style_pad_hor(hdr, 0, 0);
     lv_obj_set_style_pad_ver(hdr, 0, 0);
     lv_obj_clear_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(hdr, LV_OBJ_FLAG_CLICKABLE);
-
-    lv_obj_t * t = lv_label_create(hdr);
-    lv_obj_set_style_text_font(t, SF(28), 0);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(t, title);
-    lv_obj_align(t, LV_ALIGN_LEFT_MID, SX(4), 0);
 
     lv_obj_t * x = lv_btn_create(hdr);
     int x_w = (DISP_HOR < 1000) ? 68 : 74;
     int x_h = (DISP_VER < 600) ? 46 : 50;
     lv_obj_set_size(x, x_w, x_h);
-    lv_obj_align(x, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_align(x, LV_ALIGN_RIGHT_MID, -SX(12), 0);
+
+    lv_obj_t * t = lv_label_create(hdr);
+    lv_obj_set_style_text_font(t, SF(28), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(t, DISP_HOR - SX(24) - x_w - SX(12) - SX(16));   /* stops before the X */
+    lv_label_set_text(t, title);
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, SX(24), 0);
     lv_obj_set_style_bg_color(x, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_radius(x, 12, 0);
     lv_obj_set_ext_click_area(x, (DISP_VER < 600) ? 6 : 10);
