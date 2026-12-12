@@ -1,0 +1,139 @@
+/* tile_climate.c - see tile_climate.h. Moved unchanged out of screen_home.c (#104, step 2). */
+#include "tile_climate.h"
+#include "screens.h"
+#include "wxblock.h"
+#include "flame_anim.h"
+#include "ui_lazy.h"
+#include "i18n.h"
+#include "display.h"   /* SX()/SY() scaling for Toon 1 (800x480) vs Toon 2 (1024x600) */
+#include "video.h"
+#include "inbox.h"
+#include "boxtalk.h"
+#include "thermostat.h"
+#include "icons.h"
+#include "homewizard.h"
+#include "energy.h"
+#include "meteradapter.h"
+#include "settings.h"
+#include "weather.h"
+#include "wastecollection.h"
+#include "ventilation.h"
+#include "homeassistant.h"
+#include "client_link.h"
+#include "news.h"
+#include "calendar.h"
+#include "packages.h"
+#include "tile_slots.h"
+#include "tile_ext.h"
+#include "tile_wifiqr.h"
+#include "tile_water.h"
+#include "tile_energy.h"
+#include "tile_family.h"
+#include "tile_vent.h"
+#include "tile_waste.h"
+#include "home_internal.h"
+#include "radar_view.h"
+#include "homey_parse.h"   /* hy_fold_text */
+#include "layout.h"
+#include "clock_studio.h"
+#include "tile_flows.h"
+#include "tile_dial.h"
+#include "vent_homey.h"
+#include "energy_prices.h"
+#include "update_check.h"
+#include "pin_modal.h"
+#include "update_modal.h"
+#include "app_updates.h"
+#include "efanlamp.h"
+#include "domoticz.h"
+#include "homey.h"
+#include "tile_lights.h"
+#include "hue.h"
+#include "templogger.h"
+#include "blesens.h"
+#include "screen_chart_24h.h"
+#include "plugin_loader.h"
+#include "theme.h"
+#include "buienradar_rain.h"
+#include "rain_graph.h"
+#include "screen_zwave.h"
+#include "retoon_hvac_ui.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <pthread.h>
+#include <string.h>
+#include <time.h>
+#include <math.h>
+#include <unistd.h>
+
+static lv_obj_t * tile;
+static lv_obj_t * lbl_cl_hum = NULL;       /* big "45%" */
+static lv_obj_t * lbl_cl_quality = NULL;   /* air-quality word, coloured */
+static lv_obj_t * lbl_cl_air = NULL;       /* "CO2 650  TVOC 120" */
+static int        cl_wide = 0;             /* tile wide enough for "Lucht: Goed" */
+
+void cl_tile_build(lv_obj_t * t) {
+    tile = t;
+    lbl_cl_hum = lv_label_create(tile);
+    ui_obj_set_style_text_color(lbl_cl_hum, lv_color_hex(THEME_TEXT_HI), 0);
+    ui_obj_set_style_text_font(lbl_cl_hum, SF(28), 0);
+    ui_obj_align(lbl_cl_hum, LV_ALIGN_TOP_LEFT, 0, SY(40));
+    ui_label_set_text(lbl_cl_hum, "--%");
+
+    lv_obj_t * cap = lv_label_create(tile);
+    ui_obj_set_style_text_color(cap, lv_color_hex(THEME_TEXT_DIM), 0);
+    ui_obj_set_style_text_font(cap, SF(14), 0);
+    ui_label_set_text(cap, tr("luchtvochtigheid", "humidity"));
+    ui_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, SY(72));
+
+    /* Quality word right-aligned on the humidity row: the 2x2 minimum is
+     * too low for a separate line. "Lucht:" prefix only on wider tiles. */
+    lv_obj_update_layout(tile);
+    cl_wide = lv_obj_get_content_width(tile) >= SX(200);
+    lbl_cl_quality = lv_label_create(tile);
+    ui_obj_set_style_text_font(lbl_cl_quality, SF(16), 0);
+    ui_obj_align(lbl_cl_quality, LV_ALIGN_TOP_RIGHT, 0, SY(48));
+    ui_label_set_text(lbl_cl_quality, "");
+
+    lbl_cl_air = lv_label_create(tile);
+    ui_obj_set_style_text_color(lbl_cl_air, lv_color_hex(THEME_TEXT_DIM), 0);
+    ui_obj_set_style_text_font(lbl_cl_air, SF(14), 0);
+    lv_obj_set_width(lbl_cl_air, LV_PCT(100));
+    lv_label_set_long_mode(lbl_cl_air, LV_LABEL_LONG_DOT);
+    ui_obj_align(lbl_cl_air, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    ui_label_set_text(lbl_cl_air, "CO2 --  TVOC --");
+    cl_tile_update();
+}
+
+void cl_tile_update(void) {
+    if (!tile) return;
+    float hum = toon_state.humidity;
+    int eco2 = toon_state.eco2, tvoc = toon_state.tvoc;
+    if (lbl_cl_hum) {
+        if (hum > 0.5f) ui_label_set_text_fmt(lbl_cl_hum, "%d%%", (int)(hum + 0.5f));
+        else            ui_label_set_text(lbl_cl_hum, "--%");
+    }
+    if (lbl_cl_air) {
+        /* One line, no units, so it fits the 2x2 minimum (ppm / ppb). */
+        char co2[16] = "--", voc[16] = "--";
+        if (eco2 > 0) snprintf(co2, sizeof co2, "%d", eco2);
+        if (tvoc > 0) snprintf(voc, sizeof voc, "%d", tvoc);
+        ui_label_set_text_fmt(lbl_cl_air, "CO2 %s  TVOC %s", co2, voc);
+    }
+    if (lbl_cl_quality) {
+        const char * q = air_quality_label(eco2, tvoc);   /* English word or "" */
+        const char * t = "";
+        switch (q[0]) {
+            case 'E': t = tr("Uitstekend", "Excellent"); break;
+            case 'G': t = tr("Goed", "Good");            break;
+            case 'F': t = tr("Matig", "Fair");           break;
+            case 'P': t = tr("Slecht", "Poor");          break;
+            case 'B': t = tr("Zeer slecht", "Bad");      break;
+        }
+        if (*t && cl_wide) ui_label_set_text_fmt(lbl_cl_quality, "%s %s", tr("Lucht:", "Air:"), t);
+        else               ui_label_set_text(lbl_cl_quality, t);
+        ui_obj_set_style_text_color(lbl_cl_quality, lv_color_hex(air_quality_color(eco2, tvoc)), 0);
+    }
+}
+
+void cl_tile_forget(void) { tile = lbl_cl_hum = lbl_cl_quality = lbl_cl_air = NULL; }

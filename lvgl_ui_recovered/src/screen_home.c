@@ -39,6 +39,8 @@
 #include "tile_family.h"
 #include "tile_vent.h"
 #include "tile_waste.h"
+#include "tile_climate.h"
+#include "tile_wxnow.h"
 #include "home_internal.h"
 #include "radar_view.h"
 #include "homey_parse.h"   /* hy_fold_text */
@@ -174,6 +176,7 @@ static lv_obj_t * lbl_lt_sp_power = NULL;
 /* Binnenklimaat tile (LT_CLIMATE, #56): the Toon 2's own humidity + CO2/TVOC
  * sensor (toon_state.humidity / eco2 / tvoc). */
 static lv_obj_t * tile_climate = NULL;
+static lv_obj_t * tile_wxnow = NULL;          /* "Weer nu" (LT_WEATHER_NOW, tile_wxnow.c) */
 static lv_obj_t * tile_clockstudio = NULL;
 static lv_obj_t * tile_hflows = NULL;
 static lv_obj_t * tile_wifiqr = NULL;        /* WiFi QR (LT_WIFIQR, tile_wifiqr.c) */
@@ -181,57 +184,6 @@ static lv_obj_t * tile_radar = NULL;         /* Radar (LT_RADAR, radar_view.c) *
 static lv_obj_t * tile_camera = NULL;        /* Camera (LT_CAMERA): ha_doorbell_open() */
 static lv_obj_t * tile_tdial = NULL;         /* round thermostat (LT_THERMO_DIAL, tile_dial.c) */        /* Homey flows (LT_HOMEY_FLOWS, tile_flows.c) */   /* Klok Studio (LT_CLOCKSTUDIO, #55) */
 static void on_clockstudio_click(lv_event_t * e) { (void)e; cs_open_fullscreen(); }
-static lv_obj_t * lbl_cl_hum = NULL;       /* big "45%" */
-/* "Weer nu" tile (LT_WEATHER_NOW): the dim screen's outside-temperature
- * block on the home screen. Big temperature with the weather icon next to
- * it, the Buienradar description under it; tap = weather screen. */
-static lv_obj_t * tile_wxnow = NULL;
-static wxn_t * wxn_blk = NULL;               /* the "Weer nu" block (wxblock.c) */
-static lv_obj_t * wxn_title = NULL;         /* the place from the weather settings */
-static char wxn_title_txt[48];             /* what it was set to (a "..." changes the label text) */
-static const char * wxnow_title(void) {
-    return settings.weather_location[0] ? settings.weather_location : tr("Buiten", "Outside");
-}
-/* The place as the tile title: the normal title font, smaller (16, 14) for
- * a long name, and only then cut off with "..." on one line. */
-static void wxnow_title_set(void) {
-    if (!wxn_title || !tile_wxnow) return;
-    const char * t = wxnow_title();
-    lv_coord_t w = lv_obj_get_content_width(tile_wxnow);
-    static const int sizes[] = { 18, 16, 14 };
-    const lv_font_t * f = SF(14);
-    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
-        lv_point_t sz;
-        lv_txt_get_size(&sz, t, SF(sizes[i]), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        f = SF(sizes[i]);
-        if (sz.x <= w) break;
-    }
-    ui_obj_set_style_text_font(wxn_title, f, 0);
-    lv_obj_set_width(wxn_title, w);
-    lv_label_set_long_mode(wxn_title, LV_LABEL_LONG_CLIP);
-    /* Still too wide: cut it ourselves, "..." on one line (LVGL's own dots
-     * break the line first, at a "-": "'s-Hertogenbosch" became "'s..."). */
-    char buf[64];
-    snprintf(buf, sizeof buf, "%s", t);
-    lv_point_t sz;
-    lv_txt_get_size(&sz, buf, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    if (sz.x > w) {
-        size_t len = strlen(buf);
-        while (len > 1) {
-            do len--; while (len > 0 && ((unsigned char)buf[len] & 0xC0) == 0x80);   /* whole UTF-8 chars */
-            char tryb[sizeof buf];
-            if (len > sizeof buf - 4) len = sizeof buf - 4;
-            snprintf(tryb, sizeof tryb, "%.*s...", (int)len, buf);
-            lv_txt_get_size(&sz, tryb, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            if (sz.x <= w) { memcpy(buf, tryb, sizeof buf); break; }
-        }
-    }
-    ui_label_set_text(wxn_title, buf);
-    snprintf(wxn_title_txt, sizeof wxn_title_txt, "%s", t);
-}
-static lv_obj_t * lbl_cl_quality = NULL;   /* air-quality word, coloured */
-static lv_obj_t * lbl_cl_air = NULL;       /* "CO2 650  TVOC 120" */
-static int        cl_wide = 0;             /* tile wide enough for "Lucht: Goed" */
 
 /* Bottom-row labels (Energy/Weather/Waste) — updated by refresh_cb */
 static lv_obj_t * lbl_inbox_main;
@@ -2307,53 +2259,7 @@ static void home_band_fill(void) {
 }
 
 /* Binnenklimaat tile: "--" for any value the sensor hasn't reported (0). */
-static void update_tile_wxnow(void) {
-    if (!tile_wxnow || !wxn_blk) return;
-    if (wxn_title && strcmp(wxn_title_txt, wxnow_title())) wxnow_title_set();   /* place changed in the settings */
-    wxn_data_t d;
-    memset(&d, 0, sizeof d);
-    if (weather_state.connected) {
-        d.valid = 1;
-        d.temp = weather_display_temp();
-        snprintf(d.icon, sizeof d.icon, "%s", weather_state.current_icon);
-        if (!d.icon[0] && weather_state.day_count > 0) snprintf(d.icon, sizeof d.icon, "%s", weather_state.days[0].icon);
-        weather_other_temp_text(d.other, sizeof d.other);
-        snprintf(d.desc, sizeof d.desc, "%s", weather_state.current_desc);
-        hy_fold_text(d.desc);              /* the UI fonts have no Latin-1 */
-    }
-    wxn_set(wxn_blk, &d);
-}
 
-static void update_tile_climate(void) {
-    if (!tile_climate) return;
-    float hum = toon_state.humidity;
-    int eco2 = toon_state.eco2, tvoc = toon_state.tvoc;
-    if (lbl_cl_hum) {
-        if (hum > 0.5f) ui_label_set_text_fmt(lbl_cl_hum, "%d%%", (int)(hum + 0.5f));
-        else            ui_label_set_text(lbl_cl_hum, "--%");
-    }
-    if (lbl_cl_air) {
-        /* One line, no units, so it fits the 2x2 minimum (ppm / ppb). */
-        char co2[16] = "--", voc[16] = "--";
-        if (eco2 > 0) snprintf(co2, sizeof co2, "%d", eco2);
-        if (tvoc > 0) snprintf(voc, sizeof voc, "%d", tvoc);
-        ui_label_set_text_fmt(lbl_cl_air, "CO2 %s  TVOC %s", co2, voc);
-    }
-    if (lbl_cl_quality) {
-        const char * q = air_quality_label(eco2, tvoc);   /* English word or "" */
-        const char * t = "";
-        switch (q[0]) {
-            case 'E': t = tr("Uitstekend", "Excellent"); break;
-            case 'G': t = tr("Goed", "Good");            break;
-            case 'F': t = tr("Matig", "Fair");           break;
-            case 'P': t = tr("Slecht", "Poor");          break;
-            case 'B': t = tr("Zeer slecht", "Bad");      break;
-        }
-        if (*t && cl_wide) ui_label_set_text_fmt(lbl_cl_quality, "%s %s", tr("Lucht:", "Air:"), t);
-        else               ui_label_set_text(lbl_cl_quality, t);
-        ui_obj_set_style_text_color(lbl_cl_quality, lv_color_hex(air_quality_color(eco2, tvoc)), 0);
-    }
-}
 
 static void update_tile_lights(void) {
     if (!tile_lights_lbl_default || !tl_rows[0].btn) return;
@@ -2577,8 +2483,8 @@ static void refresh_cb(lv_timer_t * t) {
 
     update_tile_lights();
     update_tile_smartplug();
-    update_tile_climate();
-    update_tile_wxnow();
+    cl_tile_update();
+    wxn_tile_update();
     tf_tile_update();
     td_tile_update();
     update_rain_tile_ui();
@@ -4476,35 +4382,7 @@ lv_obj_t * screen_home_create(void) {
         make_tile(scr_root, 0, 0, 200, 150, LT_CLIMATE, tr("Binnenklimaat", "Indoor climate"), 0x4fb3a9, NULL, &cl_t);
         tile_climate = cl_t.tile;
 
-        lbl_cl_hum = lv_label_create(tile_climate);
-        ui_obj_set_style_text_color(lbl_cl_hum, lv_color_hex(THEME_TEXT_HI), 0);
-        ui_obj_set_style_text_font(lbl_cl_hum, SF(28), 0);
-        ui_obj_align(lbl_cl_hum, LV_ALIGN_TOP_LEFT, 0, SY(40));
-        ui_label_set_text(lbl_cl_hum, "--%");
-
-        lv_obj_t * cap = lv_label_create(tile_climate);
-        ui_obj_set_style_text_color(cap, lv_color_hex(THEME_TEXT_DIM), 0);
-        ui_obj_set_style_text_font(cap, SF(14), 0);
-        ui_label_set_text(cap, tr("luchtvochtigheid", "humidity"));
-        ui_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, SY(72));
-
-        /* Quality word right-aligned on the humidity row: the 2x2 minimum is
-         * too low for a separate line. "Lucht:" prefix only on wider tiles. */
-        lv_obj_update_layout(tile_climate);
-        cl_wide = lv_obj_get_content_width(tile_climate) >= SX(200);
-        lbl_cl_quality = lv_label_create(tile_climate);
-        ui_obj_set_style_text_font(lbl_cl_quality, SF(16), 0);
-        ui_obj_align(lbl_cl_quality, LV_ALIGN_TOP_RIGHT, 0, SY(48));
-        ui_label_set_text(lbl_cl_quality, "");
-
-        lbl_cl_air = lv_label_create(tile_climate);
-        ui_obj_set_style_text_color(lbl_cl_air, lv_color_hex(THEME_TEXT_DIM), 0);
-        ui_obj_set_style_text_font(lbl_cl_air, SF(14), 0);
-        lv_obj_set_width(lbl_cl_air, LV_PCT(100));
-        lv_label_set_long_mode(lbl_cl_air, LV_LABEL_LONG_DOT);
-        ui_obj_align(lbl_cl_air, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-        ui_label_set_text(lbl_cl_air, "CO2 --  TVOC --");
-        update_tile_climate();
+        cl_tile_build(tile_climate);   /* humidity, air quality, CO2 / TVOC (tile_climate.c) */
 
         /* Integratie tiles on the home page, built like the page-2 slots. */
         g_hs_count = 0;
@@ -4602,17 +4480,9 @@ lv_obj_t * screen_home_create(void) {
         /* "Weer nu" tile: outside temperature + icon, like the dim screen */
         if (layout_find(LT_WEATHER_NOW)) {
             tile_t wx_t;
-            make_tile(scr_root, 0, 0, 200, 200, LT_WEATHER_NOW, wxnow_title(), 0x4488aa, open_forecast, &wx_t);
+            make_tile(scr_root, 0, 0, 200, 200, LT_WEATHER_NOW, wxn_tile_title(), 0x4488aa, open_forecast, &wx_t);
             tile_wxnow = wx_t.tile;
-            lv_obj_update_layout(tile_wxnow);
-            int cw = lv_obj_get_content_width(tile_wxnow);
-            wxn_title = wx_t.title;
-            wxnow_title_set();                         /* fits a long place name */
-            int ch = lv_obj_get_content_height(tile_wxnow);
-            int top = SY(40);                          /* under the title */
-            /* the generic "weather now" block fills the rest of the tile */
-            wxn_blk = wxn_create(tile_wxnow, 0, top, cw, ch - top, WXN_DESC | WXN_LIGHT | WXN_BUBBLE);
-            update_tile_wxnow();
+            wxn_tile_build(tile_wxnow, wx_t.title);   /* place + the weather block (tile_wxnow.c) */
         }
 
         /* Homey flows tile: a button per chosen flow; long press = chooser */
@@ -5162,13 +5032,11 @@ void screen_home_destroy(void) {
         tile_wifiqr = NULL;
         tile_radar = NULL;
         tile_camera = NULL;
-        tile_wxnow = NULL; wxn_blk = NULL; wxn_title = NULL;
+        tile_wxnow = NULL; wxn_tile_forget();
         wq_tile_forget();
         for (int k = 0; k < TILE_SLOT_HOME_N; k++) hs_tile[k] = hs_title[k] = hs_main[k] = hs_sub[k] = NULL;
         g_hs_count = 0;
-        lbl_cl_hum = NULL;
-        lbl_cl_quality = NULL;
-        lbl_cl_air = NULL;
+        cl_tile_forget();
         tile_news_sum_lbl = NULL;
         tile_cal_dates = NULL;
         tile_cal_times = NULL;
