@@ -275,23 +275,22 @@ static int render_state_json(char * body, size_t sz) {
         if (p < end) p += snprintf(p, end-p, "\"tile_bind\":[\"%s\",\"%s\",\"%s\",\"%s\"],",
             b[0], b[1], b[2], b[3]);
     }
-    if (p < end) p += snprintf(p, end-p, "\"layout_custom\":%d,\"layout\":[",
-        settings.custom_layout_enabled ? 1 : 0);
-    if (settings.custom_layout_enabled) {
-        int first = 1;
-        for (int i = 0; i < g_layout.count && i < LAYOUT_MAX_TILES; i++) {
-            const layout_tile_t * L = &g_layout.tiles[i];
-            if (!L->visible) continue;
-            char id[INTEG_ID_MAX] = "";
-            if (L->type == LT_SLOT) {
-                const char * b = tile_slots_binding(L->slot);
-                if (b) json_strcpy(id, b, sizeof id);
-            }
-            if (p < end) p += snprintf(p, end-p,
-                "%s{\"t\":%d,\"p\":%d,\"c\":%d,\"r\":%d,\"w\":%d,\"h\":%d,\"id\":\"%s\"}",
-                first ? "" : ",", L->type, L->page, L->col, L->row, L->w, L->h, id);
-            first = 0;
+    /* "layout_custom" is always 1 now (the home is always tiles); the web remote still
+     * reads it, and older cached copies of the page need it to use "layout". */
+    if (p < end) p += snprintf(p, end-p, "\"layout_custom\":1,\"layout\":[");
+    int first = 1;
+    for (int i = 0; i < g_layout.count && i < LAYOUT_MAX_TILES; i++) {
+        const layout_tile_t * L = &g_layout.tiles[i];
+        if (!L->visible) continue;
+        char id[INTEG_ID_MAX] = "";
+        if (L->type == LT_SLOT) {
+            const char * b = tile_slots_binding(L->slot);
+            if (b) json_strcpy(id, b, sizeof id);
         }
+        if (p < end) p += snprintf(p, end-p,
+            "%s{\"t\":%d,\"p\":%d,\"c\":%d,\"r\":%d,\"w\":%d,\"h\":%d,\"id\":\"%s\"}",
+            first ? "" : ",", L->type, L->page, L->col, L->row, L->w, L->h, id);
+        first = 0;
     }
     if (p < end) p += snprintf(p, end-p, "],");
 

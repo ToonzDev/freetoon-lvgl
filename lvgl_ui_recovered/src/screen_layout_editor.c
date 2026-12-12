@@ -8,7 +8,7 @@
  * is previewed live while you drag (green = fits, red = no room). The +/- buttons
  * resize the selected tile (also reflowing), the eye button hides/shows it, and
  * "+ Tegel" opens a palette to insert a tile at a chosen size (Klein/Half/Groot/
- * Breed). Save writes the layout, enables custom_layout_enabled, and restarts the
+ * Breed). Save writes the layout and restarts the
  * UI to apply; Cancel discards. 1:1 on the real screen — WYSIWYG.
  */
 #include "lvgl/lvgl.h"
@@ -811,7 +811,6 @@ static void on_reset(lv_event_t * e) {
      * so home boots clean — the same apply path on_save uses. */
     layout_reset_default();                       /* g_layout = built-in default */
     layout_save_named(settings.active_layout);    /* persist defaults to active preset */
-    settings.custom_layout_enabled = 1;           /* keep grid layout active with default preset */
     settings_save();
     fprintf(stderr, "[layout] reset to default — restarting UI\n");
     ui_request_restart();                          /* ui_launcher.sh respawns; home is clean */
@@ -846,7 +845,6 @@ static void on_name_ok(lv_event_t * e) {
     bind_apply(&edit);                  /* becomes the active layout: its tiles' apps too */
     layout_save_named(nm);
     snprintf(settings.active_layout, sizeof settings.active_layout, "%s", nm);
-    settings.custom_layout_enabled = 1;
     settings_save();
     name_close();
     preset_mgr_refresh();
@@ -926,7 +924,6 @@ static void on_preset_apply(lv_event_t * e) {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);     /* -1 = Standaard */
     const char * name = (idx < 0) ? "" : g_preset_names[idx];
     snprintf(settings.active_layout, sizeof settings.active_layout, "%s", name);
-    settings.custom_layout_enabled = 1;
     settings_save();
     fprintf(stderr, "[layout] preset '%s' set as home — restarting UI\n",
             name[0] ? name : "(standaard)");
@@ -1089,7 +1086,6 @@ static void on_save(lv_event_t * e) {
     g_layout = edit;
     bind_apply(&edit);                           /* the tiles' apps onto the slots they will show */
     layout_save_named(settings.active_layout);   /* save to the ACTIVE preset */
-    settings.custom_layout_enabled = 1;
     settings_save();
     /* Apply by restarting the UI (ui_launcher.sh respawns us) — same clean path
      * the "Restart UI" tile uses; the new layout is read on boot. */

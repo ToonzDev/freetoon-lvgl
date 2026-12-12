@@ -317,15 +317,14 @@ static void tile_click_wrapper(lv_event_t * e) {
 }
 
 /* Generic tile: w x h pixels, given title, optional click handler.
- * `ltype` is the layout_tile_type_t for this tile; when custom_layout_enabled
- * is set, the position/size/visibility come from the grid layout instead of
- * the passed x/y/w/h (a tile absent from the layout is created hidden). When
- * the flag is off, x/y/w/h are used verbatim — original behaviour unchanged. */
+ * `ltype` is the layout_tile_type_t for this tile: the position/size/visibility
+ * come from the grid layout instead of the passed x/y/w/h (a tile absent from
+ * the layout is created hidden). LT_NONE tiles use x/y/w/h verbatim. */
 static void make_tile(lv_obj_t * parent, int x, int y, int w, int h, int ltype,
                       const char * title, uint32_t accent_color,
                       lv_event_cb_t click_cb, tile_t * out) {
     int start_hidden = 0;
-    if (settings.custom_layout_enabled && ltype != LT_NONE) {
+    if (ltype != LT_NONE) {
         const layout_tile_t * L = layout_find(ltype);
         if (L) {
             layout_cell_px(L->col, L->row, L->w, L->h, &x, &y, &w, &h);
@@ -740,129 +739,6 @@ static void open_vent(lv_event_t * e) {
     ui_push(screen_vent_remote_create());
 }
 
-/* --- Pinned device quick-tiles (home bottom-left) ---------------------------
- * Any device flagged pin_home in the device manager appears as a compact
- * strip here: covers get Open/Stop/Close + a position slider, lights an
- * On/Off toggle + brightness slider, switches an On/Off toggle, scripts/
- * scenes a Run button. State is refreshed from ha_devices[] in refresh_cb.
- * Replaces the old fixed curtain + blinds tiles (covers are now just pinned
- * cover devices, configurable in Settings -> Devices). */
-#define HOME_PIN_MAX 3
-/* A pinned tile is bound to its device by entity_id, not by position in
- * ha_devices[]: ha_device_remove() shifts that array and the home screen is
- * not rebuilt, so an index made the tile show (and toggle!) a different
- * entity after a device above it was removed. Event user data is the tile's
- * own slot in home_pins[]; the device is looked up on every use. */
-typedef struct {
-    char       entity[64];  /* ha_devices[].entity_id this tile controls */
-    char       name[48];    /* shown if the device has been removed */
-    lv_obj_t * tile;
-    lv_obj_t * lbl;         /* "<name>  <state>" */
-    lv_obj_t * slider;      /* cover position / light brightness, or NULL */
-    lv_obj_t * btn;         /* light/switch toggle or script Run, or NULL */
-    lv_obj_t * btn_lbl;
-} home_pin_t;
-static home_pin_t home_pins[HOME_PIN_MAX];
-static int        home_pin_count = 0;
-
-/* Current ha_devices[] index of pinned tile `slot`, or -1 if gone. */
-static int pin_dev(int slot) {
-    if (slot < 0 || slot >= home_pin_count || !home_pins[slot].entity[0]) return -1;
-    for (int i = 0; i < ha_device_count; i++)
-        if (strcmp(ha_devices[i].entity_id, home_pins[slot].entity) == 0) return i;
-    return -1;
-}
-static int pin_ev_idx(lv_event_t * e) { return pin_dev((int)(intptr_t)lv_event_get_user_data(e)); }
-static void on_pin_open (lv_event_t * e) { int i = pin_ev_idx(e); if (i>=0 && i<ha_device_count) ha_device_cover_async(ha_devices[i].entity_id, "open");  }
-static void on_pin_stop (lv_event_t * e) { int i = pin_ev_idx(e); if (i>=0 && i<ha_device_count) ha_device_cover_async(ha_devices[i].entity_id, "stop");  }
-static void on_pin_close(lv_event_t * e) { int i = pin_ev_idx(e); if (i>=0 && i<ha_device_count) ha_device_cover_async(ha_devices[i].entity_id, "close"); }
-static void on_pin_toggle(lv_event_t * e) { int i = pin_ev_idx(e); if (i>=0 && i<ha_device_count) ha_device_toggle_async(ha_devices[i].type, ha_devices[i].entity_id); }
-static void on_pin_run(lv_event_t * e) { int i = pin_ev_idx(e); if (i>=0 && i<ha_device_count) ha_device_run_async(ha_devices[i].type, ha_devices[i].entity_id); }
-static void on_pin_pos(lv_event_t * e) {
-    int i = pin_ev_idx(e);
-    if (i < 0 || i >= ha_device_count) return;
-    int v = lv_slider_get_value(lv_event_get_target(e));
-    if (ha_devices[i].type == HADEV_LIGHT) ha_light_set_brightness_async(ha_devices[i].entity_id, v);
-    else                                   ha_cover_set_position_async(ha_devices[i].entity_id, v);
-}
-
-/* Build one pinned tile at row `slot` (0-based) for ha_devices[dev_idx]. */
-static void build_pin_tile(lv_obj_t * parent, int dev_idx, int slot) {
-    if (home_pin_count >= HOME_PIN_MAX) return;
-    ha_device_t * D = &ha_devices[dev_idx];
-    home_pin_t * P = &home_pins[home_pin_count];
-    memset(P, 0, sizeof *P);
-    snprintf(P->entity, sizeof P->entity, "%s", D->entity_id);
-    snprintf(P->name, sizeof P->name, "%s", D->name);
-    /* Event user data: this tile's slot, resolved to a device via pin_dev(). */
-    void * ud = (void *)(intptr_t)home_pin_count;
-
-    lv_obj_t * t = lv_obj_create(parent);
-    P->tile = t;
-    lv_obj_set_size(t, 520, 44);
-    lv_obj_set_pos(t, 20, 386 + slot * 48);
-    ui_obj_set_style_bg_color(t, lv_color_hex(THEME_CARD_BG), 0);
-    ui_obj_set_style_border_width(t, 0, 0);
-    lv_obj_set_style_radius(t, 12, 0);
-    lv_obj_set_style_pad_all(t, 6, 0);
-    ui_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
-
-    P->lbl = lv_label_create(t);
-    ui_obj_set_style_text_color(P->lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(P->lbl, SF(14), 0);
-    ui_label_set_text(P->lbl, D->name);
-    ui_obj_align(P->lbl, LV_ALIGN_TOP_LEFT, 8, 2);
-
-    if (D->type == HADEV_COVER || D->type == HADEV_LIGHT) {
-        P->slider = lv_slider_create(t);
-        lv_obj_set_size(P->slider, 240, 6);
-        ui_obj_align(P->slider, LV_ALIGN_BOTTOM_LEFT, 8, -4);
-        lv_slider_set_range(P->slider, 0, 100);
-        lv_slider_set_value(P->slider, 0, LV_ANIM_OFF);
-        ui_obj_set_style_bg_color(P->slider, lv_color_hex(0x223344), LV_PART_MAIN);
-        ui_obj_set_style_bg_color(P->slider,
-            lv_color_hex(THEME_ACCENT_BLUE), LV_PART_INDICATOR);   /* lights + covers, as on the Lights screen */
-        lv_obj_remove_style(P->slider, NULL, LV_PART_KNOB);
-        lv_obj_add_event_cb(P->slider, on_pin_pos, LV_EVENT_RELEASED, ud);
-    }
-
-    if (D->type == HADEV_COVER) {
-        struct { const char * txt; uint32_t col; lv_event_cb_t cb; int x; } cb[] = {
-            { tr("Open", "Open"),    0x2e6e3a, on_pin_open, -156 },
-            { tr("Stop", "Stop"),    0x6a5424, on_pin_stop,  -82 },
-            { tr("Dicht", "Close"),  0x6e3a3a, on_pin_close,  -8 },
-        };
-        for (size_t i = 0; i < 3; i++) {
-            lv_obj_t * b = lv_btn_create(t);
-            lv_obj_set_size(b, 70, 32);
-            ui_obj_align(b, LV_ALIGN_RIGHT_MID, cb[i].x, 0);
-            ui_obj_set_style_bg_color(b, lv_color_hex(cb[i].col), 0);
-            lv_obj_set_style_radius(b, 8, 0);
-            lv_obj_add_event_cb(b, cb[i].cb, LV_EVENT_CLICKED, ud);
-            lv_obj_t * l = lv_label_create(b);
-            ui_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-            ui_obj_set_style_text_font(l, SF(14), 0);
-            ui_label_set_text(l, cb[i].txt);
-            lv_obj_center(l);
-        }
-    } else {
-        int run = (D->type == HADEV_SCRIPT || D->type == HADEV_SCENE);
-        P->btn = lv_btn_create(t);
-        lv_obj_set_size(P->btn, run ? 90 : 70, 32);
-        ui_obj_align(P->btn, LV_ALIGN_RIGHT_MID, -8, 0);
-        ui_obj_set_style_bg_color(P->btn, lv_color_hex(run ? 0x2e5e8a : 0x3a4658), 0);
-        lv_obj_set_style_radius(P->btn, 8, 0);
-        lv_obj_add_event_cb(P->btn, run ? on_pin_run : on_pin_toggle, LV_EVENT_CLICKED,
-                            ud);
-        P->btn_lbl = lv_label_create(P->btn);
-        ui_obj_set_style_text_color(P->btn_lbl, lv_color_hex(0xffffff), 0);
-        ui_obj_set_style_text_font(P->btn_lbl, SF(14), 0);
-        ui_label_set_text(P->btn_lbl, run ? (D->type == HADEV_SCENE ? tr("Activeer", "Activate") : tr("Start", "Run")) : tr("Uit", "Off"));
-        lv_obj_center(P->btn_lbl);
-    }
-    home_pin_count++;
-}
-
 /* Shrink a label's font (never grow) so `txt` fits within max_w px WITHOUT
  * truncation — proper scaling for narrow custom tiles. Tries the enabled
  * Montserrat ladder downward starting at the label's design size `base_px`;
@@ -947,40 +823,23 @@ static void on_rain_toggle_24h(lv_event_t * e) {
 }
 
 /* ---------- refresh timer ---------- */
-/* Per-tile offline rendering. Computes whether the tile's integration is
- * "live" right now (toggle on + remote reachable), and then either:
- *   - hides the entire tile (settings.hide_offline_tiles=1), or
- *   - lets the per-tile refresh below paint an "offline" placeholder
- *     (default — keeps the layout stable, matches Energy's existing
- *     "P1 offline" treatment).
- * Called once per refresh tick from refresh_cb. */
+/* Per-tile visibility. The layout decides: a tile the user removed/hid (or that
+ * isn't in the layout) stays hidden. An offline integration keeps its tile and
+ * paints an "offline" placeholder in the per-tile refresh (keeps the layout
+ * stable, matches Energy's existing "P1 offline" treatment). Called once per
+ * refresh tick from refresh_cb. */
 static void apply_offline_tile_visibility(void) {
-    int hide = settings.hide_offline_tiles;
-    int energy_live = energy_connected();
-    int water_live  = water_available();            /* energy.h: every water source */
-    int vent_live   = (settings.enable_vent     || settings.client_mode || vent_homey_active()) && vent_state.connected && (vent_state.itho_online != 0);
-    int family_live = settings.enable_ha || (settings.client_mode && (ha_state.connected || ha_state.loc_a[0]));
-    struct { lv_obj_t * tile; int live; int ltype; } v[] = {
-        { tile_energy,   energy_live, LT_ENERGY },
-        { tile_water,    water_live,  LT_WATER  },
-        { tile_vent,     vent_live,   LT_VENT   },
-        { tile_family,   family_live, LT_FAMILY },
-        /* Pinned device tiles show their own "(HA offline)" text in refresh_cb. */
+    struct { lv_obj_t * tile; int ltype; } v[] = {
+        { tile_energy, LT_ENERGY },
+        { tile_water,  LT_WATER  },
+        { tile_vent,   LT_VENT   },
+        { tile_family, LT_FAMILY },
     };
     for (size_t i = 0; i < sizeof(v)/sizeof(v[0]); i++) {
         if (!v[i].tile) continue;
-        /* With a custom layout, the layout decides visibility: a tile the user
-         * removed/hid (or that isn't in the layout, e.g. curtains) stays hidden
-         * — don't let the offline-gate re-show it every tick. */
-        if (settings.custom_layout_enabled) {
-            const layout_tile_t * L =
-                (v[i].ltype != LT_NONE) ? layout_find(v[i].ltype) : NULL;
-            if (!L || !L->visible) { ui_obj_add_flag(v[i].tile, LV_OBJ_FLAG_HIDDEN); continue; }
-            ui_obj_clear_flag(v[i].tile, LV_OBJ_FLAG_HIDDEN);
-            continue;
-        }
-        if (hide && !v[i].live) ui_obj_add_flag(v[i].tile, LV_OBJ_FLAG_HIDDEN);
-        else                    ui_obj_clear_flag(v[i].tile, LV_OBJ_FLAG_HIDDEN);
+        const layout_tile_t * L = layout_find(v[i].ltype);
+        if (!L || !L->visible) ui_obj_add_flag(v[i].tile, LV_OBJ_FLAG_HIDDEN);
+        else                   ui_obj_clear_flag(v[i].tile, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -2533,13 +2392,10 @@ static void refresh_cb(lv_timer_t * t) {
     /* News ticker text — rebuild only when the lead headline changes (every
      * ~15 min) so the scroll animation isn't reset each second. */
     if (news_ticker) {
-        /* In custom layout the ticker can be hidden via the layout — don't let
-         * the text refresh re-show it. */
-        int layout_hides_ticker = 0;
-        if (settings.custom_layout_enabled) {
-            const layout_tile_t * L = layout_find(LT_NEWS_TICKER);
-            layout_hides_ticker = (!L || !L->visible);
-        }
+        /* The ticker can be hidden via the layout — don't let the text refresh
+         * re-show it. */
+        const layout_tile_t * Lnt = layout_find(LT_NEWS_TICKER);
+        int layout_hides_ticker = (!Lnt || !Lnt->visible);
         if (settings.news_enabled && news_count() > 0 && home_tile_page == 0 && !layout_hides_ticker) {
             if (news_box) ui_obj_clear_flag(news_box, LV_OBJ_FLAG_HIDDEN);
             ui_obj_clear_flag(news_ticker, LV_OBJ_FLAG_HIDDEN);
@@ -2905,59 +2761,6 @@ static void refresh_cb(lv_timer_t * t) {
     /* Vent tile (tile_vent.c): mode, buttons, % / rpm, fan; or left to an app bound to the slot. */
     vt_tile_update(slot_active[TILE_SLOT_VENT]);
 
-    /* Pinned device quick-tiles — live state from ha_devices[]. */
-    for (int p = 0; p < home_pin_count; p++) {
-        home_pin_t * P = &home_pins[p];
-        if (!P->lbl) continue;
-        int di = pin_dev(p);
-        if (di < 0) {                               /* device removed meanwhile */
-            ui_label_set_text_fmt(P->lbl, tr("%s  (verwijderd)", "%s  (removed)"), P->name);
-            continue;
-        }
-        ha_device_t * D = &ha_devices[di];
-        if (!ha_state.connected) {
-            ui_label_set_text_fmt(P->lbl, tr("%s  (HA offline)", "%s  (HA offline)"), D->name);
-            continue;
-        }
-        if (D->type == HADEV_COVER) {
-            char st[sizeof D->state];
-            ha_device_get_state(di, st, sizeof st);   /* written by the HA thread */
-            const char * s = st[0] ? st : "?";
-            char pretty[24];
-            snprintf(pretty, sizeof pretty, "%c%s",
-                     (s[0] >= 'a' && s[0] <= 'z') ? s[0] - 'a' + 'A' : s[0], s + 1);
-            ui_label_set_text_fmt(P->lbl, "%s  %s %d%%", D->name, pretty,
-                                  D->position >= 0 ? D->position : 0);
-            if (P->slider && D->position >= 0)
-                lv_slider_set_value(P->slider, D->position, LV_ANIM_ON);
-        } else if (D->type == HADEV_LIGHT || D->type == HADEV_SWITCH) {
-            const char * st = !D->available ? tr("offline", "offline")
-                                            : (D->on ? tr("aan", "on") : tr("uit", "off"));
-            if (D->type == HADEV_LIGHT && D->available && D->on && D->brightness > 0)
-                ui_label_set_text_fmt(P->lbl, tr("%s  aan %d%%", "%s  on %d%%"), D->name, D->brightness * 100 / 255);
-            else
-                ui_label_set_text_fmt(P->lbl, "%s  %s", D->name, st);
-            if (P->btn_lbl) {
-                ui_label_set_text(P->btn_lbl, D->on ? tr("Aan", "On") : tr("Uit", "Off"));
-                ui_obj_set_style_text_color(P->btn_lbl, lv_color_hex(settings.home_light_mode && !D->on ? 0x1e2838 : 0xffffff), 0);
-            }
-            if (P->btn) ui_obj_set_style_bg_color(P->btn,
-                            lv_color_hex(D->on ? THEME_ACCENT_BLUE   /* "on", same as Lights/Hue */
-                                               : (settings.home_light_mode ? 0xd0d8e2 : 0x3a4658)), 0);
-            if (P->slider && D->type == HADEV_LIGHT) {
-                if (D->on && D->brightness > 0)
-                    lv_slider_set_value(P->slider, D->brightness * 100 / 255, LV_ANIM_OFF);
-                else if (!D->on)
-                    lv_slider_set_value(P->slider, 0, LV_ANIM_OFF);
-            }
-        }
-        /* script/scene: static label + Run button, nothing to refresh */
-    }
-
-
-
-
-
     /* Forecast band: honour settings.forecast_mode (auto / forced hourly /
        forced daily). Forced-hourly still falls back to daily if the hourly
        fetch has nothing yet. */
@@ -3031,12 +2834,10 @@ static void home_show_page(int n) {
     if (n == 0) {
         for (int i = 0; i < 5; i++) {
             if (!p0[i]) continue;
-            /* In custom layout, the layout decides visibility — don't un-hide a
-             * tile the user removed/hid (the offline pass only covers 4 of 5). */
-            if (settings.custom_layout_enabled) {
-                const layout_tile_t * L = layout_find(p0_type[i]);
-                if (!L || !L->visible) { ui_obj_add_flag(p0[i], LV_OBJ_FLAG_HIDDEN); continue; }
-            }
+            /* The layout decides visibility — don't un-hide a tile the user
+             * removed/hid. */
+            const layout_tile_t * L = layout_find(p0_type[i]);
+            if (!L || !L->visible) { ui_obj_add_flag(p0[i], LV_OBJ_FLAG_HIDDEN); continue; }
             ui_obj_clear_flag(p0[i], LV_OBJ_FLAG_HIDDEN);
         }
         if (home_page1) ui_obj_add_flag(home_page1, LV_OBJ_FLAG_HIDDEN);
@@ -3044,8 +2845,8 @@ static void home_show_page(int n) {
         /* ticker belongs to page 0 — show it again (if news is on, and the
          * custom layout hasn't hidden it). */
         if (news_ticker && settings.news_enabled) {
-            const layout_tile_t * L = settings.custom_layout_enabled ? layout_find(LT_NEWS_TICKER) : NULL;
-            if (!settings.custom_layout_enabled || (L && L->visible)) {
+            const layout_tile_t * L = layout_find(LT_NEWS_TICKER);
+            if (L && L->visible) {
                 if (news_box) ui_obj_clear_flag(news_box, LV_OBJ_FLAG_HIDDEN);
                 ui_obj_clear_flag(news_ticker, LV_OBJ_FLAG_HIDDEN);
             } else {
@@ -3072,28 +2873,28 @@ static void home_show_page(int n) {
         if (news_ticker) ui_obj_add_flag(news_ticker, LV_OBJ_FLAG_HIDDEN);
     }
     if (tile_rain) {
-        const layout_tile_t * Lr = settings.custom_layout_enabled ? layout_find(LT_RAINFALL) : NULL;
+        const layout_tile_t * Lr = layout_find(LT_RAINFALL);
         if (Lr && Lr->page == 0) {
             if (n == 0 && Lr->visible) ui_obj_clear_flag(tile_rain, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_rain, LV_OBJ_FLAG_HIDDEN);
         }
     }
     if (tile_smartplug) {
-        const layout_tile_t * Lsp = settings.custom_layout_enabled ? layout_find(LT_SMARTPLUG) : NULL;
+        const layout_tile_t * Lsp = layout_find(LT_SMARTPLUG);
         if (Lsp && Lsp->page == 0) {
             if (n == 0 && Lsp->visible) ui_obj_clear_flag(tile_smartplug, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_smartplug, LV_OBJ_FLAG_HIDDEN);
         }
     }
     if (tile_climate) {
-        const layout_tile_t * Lc = settings.custom_layout_enabled ? layout_find(LT_CLIMATE) : NULL;
+        const layout_tile_t * Lc = layout_find(LT_CLIMATE);
         if (Lc && Lc->page == 0) {
             if (n == 0 && Lc->visible) ui_obj_clear_flag(tile_climate, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_climate, LV_OBJ_FLAG_HIDDEN);
         }
     }
     if (tile_clockstudio) {
-        const layout_tile_t * Lk = settings.custom_layout_enabled ? layout_find(LT_CLOCKSTUDIO) : NULL;
+        const layout_tile_t * Lk = layout_find(LT_CLOCKSTUDIO);
         if (Lk && Lk->page == 0) {
             if (n == 0 && Lk->visible) ui_obj_clear_flag(tile_clockstudio, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_clockstudio, LV_OBJ_FLAG_HIDDEN);
@@ -3105,42 +2906,42 @@ static void home_show_page(int n) {
             else ui_obj_add_flag(hs_tile[k], LV_OBJ_FLAG_HIDDEN);
         }
     if (tile_tdial) {
-        const layout_tile_t * Ld = settings.custom_layout_enabled ? layout_find(LT_THERMO_DIAL) : NULL;
+        const layout_tile_t * Ld = layout_find(LT_THERMO_DIAL);
         if (Ld && Ld->page == 0) {
             if (n == 0 && Ld->visible) ui_obj_clear_flag(tile_tdial, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_tdial, LV_OBJ_FLAG_HIDDEN);
         }
     }
     if (tile_wxnow) {
-        const layout_tile_t * Lx = settings.custom_layout_enabled ? layout_find(LT_WEATHER_NOW) : NULL;
+        const layout_tile_t * Lx = layout_find(LT_WEATHER_NOW);
         if (Lx && Lx->page == 0) {
             if (n == 0 && Lx->visible) ui_obj_clear_flag(tile_wxnow, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_wxnow, LV_OBJ_FLAG_HIDDEN);
         }
     }
     if (tile_wifiqr) {
-        const layout_tile_t * Lw = settings.custom_layout_enabled ? layout_find(LT_WIFIQR) : NULL;
+        const layout_tile_t * Lw = layout_find(LT_WIFIQR);
         if (Lw && Lw->page == 0) {
             if (n == 0 && Lw->visible) ui_obj_clear_flag(tile_wifiqr, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_wifiqr, LV_OBJ_FLAG_HIDDEN);
         }
     }
     if (tile_radar) {
-        const layout_tile_t * Lr = settings.custom_layout_enabled ? layout_find(LT_RADAR) : NULL;
+        const layout_tile_t * Lr = layout_find(LT_RADAR);
         if (Lr && Lr->page == 0) {
             if (n == 0 && Lr->visible) ui_obj_clear_flag(tile_radar, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_radar, LV_OBJ_FLAG_HIDDEN);
         }
     }
     if (tile_camera) {
-        const layout_tile_t * Lc = settings.custom_layout_enabled ? layout_find(LT_CAMERA) : NULL;
+        const layout_tile_t * Lc = layout_find(LT_CAMERA);
         if (Lc && Lc->page == 0) {
             if (n == 0 && Lc->visible) ui_obj_clear_flag(tile_camera, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_camera, LV_OBJ_FLAG_HIDDEN);
         }
     }
     if (tile_hflows) {
-        const layout_tile_t * Lf = settings.custom_layout_enabled ? layout_find(LT_HOMEY_FLOWS) : NULL;
+        const layout_tile_t * Lf = layout_find(LT_HOMEY_FLOWS);
         if (Lf && Lf->page == 0) {
             if (n == 0 && Lf->visible) ui_obj_clear_flag(tile_hflows, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_hflows, LV_OBJ_FLAG_HIDDEN);
@@ -3642,19 +3443,17 @@ lv_obj_t * screen_home_create(void) {
     lv_obj_t * tile_clock = lv_obj_create(scr_root);
     lv_obj_set_size(tile_clock, 330, 140);
     lv_obj_set_pos(tile_clock, 20, 20);
-    if (settings.custom_layout_enabled) {
-        const layout_tile_t * Lc = layout_find(LT_CLOCK);
-        if (Lc && Lc->visible) {
-            int x, y, w, h;
-            layout_cell_px(Lc->col, Lc->row, Lc->w, Lc->h, &x, &y, &w, &h);
-            x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
-            lv_obj_set_pos(tile_clock, x, y);
-            lv_obj_set_size(tile_clock, w, h);
-        } else {
-            /* hidden, or not in the layout at all (e.g. replaced by a Klok
-             * Studio tile): don't leave it at its fixed default spot */
-            ui_obj_add_flag(tile_clock, LV_OBJ_FLAG_HIDDEN);
-        }
+    const layout_tile_t * Lc = layout_find(LT_CLOCK);
+    if (Lc && Lc->visible) {
+        int x, y, w, h;
+        layout_cell_px(Lc->col, Lc->row, Lc->w, Lc->h, &x, &y, &w, &h);
+        x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
+        lv_obj_set_pos(tile_clock, x, y);
+        lv_obj_set_size(tile_clock, w, h);
+    } else {
+        /* hidden, or not in the layout at all (e.g. replaced by a Klok
+         * Studio tile): don't leave it at its fixed default spot */
+        ui_obj_add_flag(tile_clock, LV_OBJ_FLAG_HIDDEN);
     }
     ui_obj_set_style_bg_color(tile_clock, lv_color_hex(THEME_CARD_BG), 0);
     ui_obj_set_style_border_width(tile_clock, 0, 0);
@@ -3721,20 +3520,18 @@ lv_obj_t * screen_home_create(void) {
     lv_obj_set_size(th, 330, 210);
     lv_obj_set_pos(th, 20, 175);
     int th_w = 330, th_h = 210;
-    if (settings.custom_layout_enabled) {
-        const layout_tile_t * L = layout_find(LT_THERMOSTAT);
-        if (L && L->visible) {
-            int x, y, w, h;
-            layout_cell_px(L->col, L->row, L->w, L->h, &x, &y, &w, &h);
-            x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
-            th_w = w; th_h = h;
-            lv_obj_set_pos(th, x, y);
-            lv_obj_set_size(th, w, h);
-        } else if (L || layout_find(LT_THERMO_DIAL)) {
-            /* hidden in the layout, or replaced by the round thermostat
-             * (without either, the classic tile stays: never no thermostat) */
-            ui_obj_add_flag(th, LV_OBJ_FLAG_HIDDEN);
-        }
+    const layout_tile_t * L = layout_find(LT_THERMOSTAT);
+    if (L && L->visible) {
+        int x, y, w, h;
+        layout_cell_px(L->col, L->row, L->w, L->h, &x, &y, &w, &h);
+        x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
+        th_w = w; th_h = h;
+        lv_obj_set_pos(th, x, y);
+        lv_obj_set_size(th, w, h);
+    } else if (L || layout_find(LT_THERMO_DIAL)) {
+        /* hidden in the layout, or replaced by the round thermostat
+         * (without either, the classic tile stays: never no thermostat) */
+        ui_obj_add_flag(th, LV_OBJ_FLAG_HIDDEN);
     }
     th_is_compact = (th_h <= 210 || th_w <= 270);
     /* 4x3: a narrow tile 3 rows high gets a smaller bottom part (setpoint row, 2x2 presets), so the temperature can be larger */
@@ -4075,13 +3872,11 @@ lv_obj_t * screen_home_create(void) {
     slot_hue[0]    = make_slot_hue(tile_energy, energy_t.title);
     slot_templogger[0] = make_slot_templogger(tile_energy);
     int ew = 214, eh = 130;
-    if (settings.custom_layout_enabled) {
-        const layout_tile_t * L = layout_find(LT_ENERGY);
-        if (L && L->visible) {
-            int x, y;
-            layout_cell_px(L->col, L->row, L->w, L->h, &x, &y, &ew, &eh);
-            ew -= 8; eh -= 8;
-        }
+    const layout_tile_t * Len = layout_find(LT_ENERGY);
+    if (Len && Len->visible) {
+        int x, y;
+        layout_cell_px(Len->col, Len->row, Len->w, Len->h, &x, &y, &ew, &eh);
+        ew -= 8; eh -= 8;
     }
     /* the watts, gas, price and NILM labels (tile_energy.c); watts and gas also show an
      * app bound to this slot */
@@ -4124,275 +3919,273 @@ lv_obj_t * screen_home_create(void) {
     /* Custom-layout-only tiles: a news-summary panel and a calendar/agenda tile.
      * Created only in custom layout mode (make_tile positions/hides them from
      * the grid); content is filled in refresh_cb. */
-    if (settings.custom_layout_enabled) {
-        tile_t nt, ct;
-        make_tile(scr_root, 0, 0, 200, 150, LT_NEWS_SUMMARY, tr("Nieuws", "News"), 0x6666aa, on_news_tap, &nt);
-        tile_news_sum_lbl = lv_label_create(nt.tile);
-        ui_obj_set_style_text_color(tile_news_sum_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-        ui_obj_set_style_text_font(tile_news_sum_lbl, SF(14), 0);
-        lv_label_set_long_mode(tile_news_sum_lbl, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(tile_news_sum_lbl, LV_PCT(94));
-        ui_obj_align(tile_news_sum_lbl, LV_ALIGN_TOP_LEFT, 0, 38);
-        ui_label_set_text(tile_news_sum_lbl, "...");
+    tile_t nt, ct;
+    make_tile(scr_root, 0, 0, 200, 150, LT_NEWS_SUMMARY, tr("Nieuws", "News"), 0x6666aa, on_news_tap, &nt);
+    tile_news_sum_lbl = lv_label_create(nt.tile);
+    ui_obj_set_style_text_color(tile_news_sum_lbl, lv_color_hex(THEME_TEXT_HI), 0);
+    ui_obj_set_style_text_font(tile_news_sum_lbl, SF(14), 0);
+    lv_label_set_long_mode(tile_news_sum_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(tile_news_sum_lbl, LV_PCT(94));
+    ui_obj_align(tile_news_sum_lbl, LV_ALIGN_TOP_LEFT, 0, 38);
+    ui_label_set_text(tile_news_sum_lbl, "...");
 
-        make_tile(scr_root, 0, 0, 200, 150, LT_CALENDAR, tr("Agenda", "Calendar"), 0x4477cc, on_slot_agenda_tap, &ct);
-        tile_cal_title = ct.title;
-        tile_cal_dates = lv_label_create(ct.tile);
-        ui_obj_set_style_text_color(tile_cal_dates, lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0xaad4f5), 0);
-        ui_obj_set_style_text_font(tile_cal_dates, SF(14), 0);
-        lv_label_set_long_mode(tile_cal_dates, LV_LABEL_LONG_CLIP);
-        lv_obj_set_width(tile_cal_dates, SX(38));
-        ui_obj_align(tile_cal_dates, LV_ALIGN_TOP_LEFT, 0, SY(38));
-        ui_obj_add_flag(tile_cal_dates, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(tile_cal_dates, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
-        ui_label_set_text(tile_cal_dates, "");
+    make_tile(scr_root, 0, 0, 200, 150, LT_CALENDAR, tr("Agenda", "Calendar"), 0x4477cc, on_slot_agenda_tap, &ct);
+    tile_cal_title = ct.title;
+    tile_cal_dates = lv_label_create(ct.tile);
+    ui_obj_set_style_text_color(tile_cal_dates, lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0xaad4f5), 0);
+    ui_obj_set_style_text_font(tile_cal_dates, SF(14), 0);
+    lv_label_set_long_mode(tile_cal_dates, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(tile_cal_dates, SX(38));
+    ui_obj_align(tile_cal_dates, LV_ALIGN_TOP_LEFT, 0, SY(38));
+    ui_obj_add_flag(tile_cal_dates, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(tile_cal_dates, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
+    ui_label_set_text(tile_cal_dates, "");
 
-        tile_cal_times = lv_label_create(ct.tile);
-        ui_obj_set_style_text_color(tile_cal_times, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x88ccff), 0);
-        ui_obj_set_style_text_font(tile_cal_times, SF(14), 0);
-        lv_label_set_long_mode(tile_cal_times, LV_LABEL_LONG_CLIP);
-        lv_obj_set_width(tile_cal_times, SX(38));
-        ui_obj_align(tile_cal_times, LV_ALIGN_TOP_LEFT, SX(42), SY(38));
-        ui_obj_add_flag(tile_cal_times, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(tile_cal_times, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
-        ui_label_set_text(tile_cal_times, "");
+    tile_cal_times = lv_label_create(ct.tile);
+    ui_obj_set_style_text_color(tile_cal_times, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x88ccff), 0);
+    ui_obj_set_style_text_font(tile_cal_times, SF(14), 0);
+    lv_label_set_long_mode(tile_cal_times, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(tile_cal_times, SX(38));
+    ui_obj_align(tile_cal_times, LV_ALIGN_TOP_LEFT, SX(42), SY(38));
+    ui_obj_add_flag(tile_cal_times, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(tile_cal_times, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
+    ui_label_set_text(tile_cal_times, "");
 
-        tile_cal_titles = lv_label_create(ct.tile);
-        ui_obj_set_style_text_color(tile_cal_titles, lv_color_hex(THEME_TEXT_HI), 0);
-        ui_obj_set_style_text_font(tile_cal_titles, SF(14), 0);
-        lv_label_set_long_mode(tile_cal_titles, LV_LABEL_LONG_CLIP);
-        ui_obj_align(tile_cal_titles, LV_ALIGN_TOP_LEFT, SX(86), SY(38));
-        ui_obj_add_flag(tile_cal_titles, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(tile_cal_titles, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
-        ui_label_set_text(tile_cal_titles, "...");
+    tile_cal_titles = lv_label_create(ct.tile);
+    ui_obj_set_style_text_color(tile_cal_titles, lv_color_hex(THEME_TEXT_HI), 0);
+    ui_obj_set_style_text_font(tile_cal_titles, SF(14), 0);
+    lv_label_set_long_mode(tile_cal_titles, LV_LABEL_LONG_CLIP);
+    ui_obj_align(tile_cal_titles, LV_ALIGN_TOP_LEFT, SX(86), SY(38));
+    ui_obj_add_flag(tile_cal_titles, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(tile_cal_titles, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
+    ui_label_set_text(tile_cal_titles, "...");
 
-        /* Lights: a placeable button tile that opens the lights screen (the same
-         * backend as the retractable side handle). Hidden until added in the editor. */
-        tile_t lt;
-        make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Verlichting", "Lighting"), UI_TILE_LIGHTS, on_lights_tile, &lt);
-        lv_obj_add_event_cb(lt.tile, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
-        tile_lights_lbl_default = lv_label_create(lt.tile);
-        ui_obj_set_style_text_color(tile_lights_lbl_default, lv_color_hex(THEME_TEXT_HI), 0);
-        ui_obj_set_style_text_font(tile_lights_lbl_default, SF(28), 0);
-        ui_label_set_text(tile_lights_lbl_default, tr("Lampen", "Lights"));
-        ui_obj_align(tile_lights_lbl_default, LV_ALIGN_CENTER, 0, 6);
+    /* Lights: a placeable button tile that opens the lights screen (the same
+     * backend as the retractable side handle). Hidden until added in the editor. */
+    tile_t lt;
+    make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Verlichting", "Lighting"), UI_TILE_LIGHTS, on_lights_tile, &lt);
+    lv_obj_add_event_cb(lt.tile, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
+    tile_lights_lbl_default = lv_label_create(lt.tile);
+    ui_obj_set_style_text_color(tile_lights_lbl_default, lv_color_hex(THEME_TEXT_HI), 0);
+    ui_obj_set_style_text_font(tile_lights_lbl_default, SF(28), 0);
+    ui_label_set_text(tile_lights_lbl_default, tr("Lampen", "Lights"));
+    ui_obj_align(tile_lights_lbl_default, LV_ALIGN_CENTER, 0, 6);
 
-        /* How many rows / columns fit (the same geometry make_tile used). */
-        {
-            int t1 = DISP_VER < 600;
-            int tw = 200, th = 150, visible = 0;
-            const layout_tile_t * Ll = layout_find(LT_LIGHTS);
-            if (Ll) {
-                int tx, ty;
-                layout_cell_px(Ll->col, Ll->row, Ll->w, Ll->h, &tx, &ty, &tw, &th);
-                tw -= 8; th -= 8;
-                visible = Ll->visible;
-            }
-            tl_cw = tw - 20; tl_ch = th - 20;              /* pad_all 10 */
-            int rh = t1 ? 32 : SY(38), pitch = t1 ? 36 : SY(44), y0 = t1 ? 40 : SY(40);
-            tl_rows_fit = (tl_ch - y0 - rh) / pitch + 1;
-            if (tl_rows_fit < 1) tl_rows_fit = 1;
-            tl_max_cols = tl_cw >= 2 * (t1 ? 130 : SX(140)) + (t1 ? 6 : SX(8)) ? 2 : 1;
-            int cap = tl_rows_fit * tl_max_cols;
-            tl_set_capacity(visible ? (cap > TL_SLOTS ? TL_SLOTS : cap) : 2);
-            tl_geo_sig = 0;
+    /* How many rows / columns fit (the same geometry make_tile used). */
+    {
+        int t1 = DISP_VER < 600;
+        int tw = 200, th = 150, visible = 0;
+        const layout_tile_t * Ll = layout_find(LT_LIGHTS);
+        if (Ll) {
+            int tx, ty;
+            layout_cell_px(Ll->col, Ll->row, Ll->w, Ll->h, &tx, &ty, &tw, &th);
+            tw -= 8; th -= 8;
+            visible = Ll->visible;
         }
-        for (int i = 0; i < TL_SLOTS; i++) {
-            tl_row_t * r = &tl_rows[i];
-            memset(r, 0, sizeof *r);
-            r->slot = -1;
-            r->btn = lv_btn_create(lt.tile);
-            lv_obj_set_size(r->btn, LV_PCT(92), (DISP_VER < 600) ? 32 : SY(38));
-            lv_obj_set_style_radius(r->btn, 8, 0);
-            ui_obj_set_style_bg_color(r->btn, lv_color_hex(settings.home_light_mode ? 0xedf2f7 : 0x1e2838), 0);
-            ui_obj_set_style_border_width(r->btn, 0, 0);
-            lv_obj_set_style_shadow_width(r->btn, 0, 0);
-            lv_obj_set_style_pad_hor(r->btn, 6, 0);
-            lv_obj_set_style_pad_ver(r->btn, 0, 0);
-            ui_obj_clear_flag(r->btn, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_add_event_cb(r->btn, on_tl_row_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-            lv_obj_add_event_cb(r->btn, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)(i + 1));
+        tl_cw = tw - 20; tl_ch = th - 20;              /* pad_all 10 */
+        int rh = t1 ? 32 : SY(38), pitch = t1 ? 36 : SY(44), y0 = t1 ? 40 : SY(40);
+        tl_rows_fit = (tl_ch - y0 - rh) / pitch + 1;
+        if (tl_rows_fit < 1) tl_rows_fit = 1;
+        tl_max_cols = tl_cw >= 2 * (t1 ? 130 : SX(140)) + (t1 ? 6 : SX(8)) ? 2 : 1;
+        int cap = tl_rows_fit * tl_max_cols;
+        tl_set_capacity(visible ? (cap > TL_SLOTS ? TL_SLOTS : cap) : 2);
+        tl_geo_sig = 0;
+    }
+    for (int i = 0; i < TL_SLOTS; i++) {
+        tl_row_t * r = &tl_rows[i];
+        memset(r, 0, sizeof *r);
+        r->slot = -1;
+        r->btn = lv_btn_create(lt.tile);
+        lv_obj_set_size(r->btn, LV_PCT(92), (DISP_VER < 600) ? 32 : SY(38));
+        lv_obj_set_style_radius(r->btn, 8, 0);
+        ui_obj_set_style_bg_color(r->btn, lv_color_hex(settings.home_light_mode ? 0xedf2f7 : 0x1e2838), 0);
+        ui_obj_set_style_border_width(r->btn, 0, 0);
+        lv_obj_set_style_shadow_width(r->btn, 0, 0);
+        lv_obj_set_style_pad_hor(r->btn, 6, 0);
+        lv_obj_set_style_pad_ver(r->btn, 0, 0);
+        ui_obj_clear_flag(r->btn, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_event_cb(r->btn, on_tl_row_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(r->btn, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)(i + 1));
 
-            r->name = lv_label_create(r->btn);
-            ui_obj_set_style_text_font(r->name, SF(16), 0);
-            ui_obj_set_style_text_color(r->name, lv_color_hex(THEME_TEXT_HI), 0);
-            lv_label_set_long_mode(r->name, LV_LABEL_LONG_DOT);
-            lv_obj_set_width(r->name, LV_PCT(60));
-            ui_obj_align(r->name, LV_ALIGN_LEFT_MID, SX(2), 0);
-            ui_label_set_text(r->name, "");
+        r->name = lv_label_create(r->btn);
+        ui_obj_set_style_text_font(r->name, SF(16), 0);
+        ui_obj_set_style_text_color(r->name, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_label_set_long_mode(r->name, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(r->name, LV_PCT(60));
+        ui_obj_align(r->name, LV_ALIGN_LEFT_MID, SX(2), 0);
+        ui_label_set_text(r->name, "");
 
-            r->slider = lv_slider_create(r->btn);
-            lv_slider_set_range(r->slider, 1, 100);
-            lv_obj_set_size(r->slider, SX(80), SY(10));
-            lv_obj_set_style_bg_color(r->slider, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x283848), LV_PART_MAIN);
-            lv_obj_set_style_bg_color(r->slider, lv_color_hex(UI_TILE_LIGHTS), LV_PART_INDICATOR);
-            lv_obj_set_style_bg_color(r->slider, lv_color_hex(0xffffff), LV_PART_KNOB);
-            lv_obj_set_style_pad_all(r->slider, SY(5), LV_PART_KNOB);
-            lv_obj_set_ext_click_area(r->slider, SY(12));
-            lv_obj_add_event_cb(r->slider, on_tl_slider, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
-            lv_obj_add_event_cb(r->slider, on_tl_slider, LV_EVENT_RELEASED, (void *)(intptr_t)i);
-            ui_obj_add_flag(r->slider, LV_OBJ_FLAG_HIDDEN);
+        r->slider = lv_slider_create(r->btn);
+        lv_slider_set_range(r->slider, 1, 100);
+        lv_obj_set_size(r->slider, SX(80), SY(10));
+        lv_obj_set_style_bg_color(r->slider, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x283848), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(r->slider, lv_color_hex(UI_TILE_LIGHTS), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(r->slider, lv_color_hex(0xffffff), LV_PART_KNOB);
+        lv_obj_set_style_pad_all(r->slider, SY(5), LV_PART_KNOB);
+        lv_obj_set_ext_click_area(r->slider, SY(12));
+        lv_obj_add_event_cb(r->slider, on_tl_slider, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(r->slider, on_tl_slider, LV_EVENT_RELEASED, (void *)(intptr_t)i);
+        ui_obj_add_flag(r->slider, LV_OBJ_FLAG_HIDDEN);
 
-            r->sw = lv_obj_create(r->btn);
-            lv_obj_set_size(r->sw, SX(56), SY(28));
-            ui_obj_align(r->sw, LV_ALIGN_RIGHT_MID, SX(-2), 0);
-            lv_obj_set_style_radius(r->sw, 6, 0);
-            ui_obj_set_style_border_width(r->sw, 0, 0);
-            ui_obj_set_style_bg_color(r->sw, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x283848), 0);
-            lv_obj_set_style_pad_all(r->sw, 0, 0);
-            ui_obj_clear_flag(r->sw, LV_OBJ_FLAG_SCROLLABLE);
-            ui_obj_clear_flag(r->sw, LV_OBJ_FLAG_CLICKABLE);
-            ui_obj_add_flag(r->sw, LV_OBJ_FLAG_EVENT_BUBBLE);
+        r->sw = lv_obj_create(r->btn);
+        lv_obj_set_size(r->sw, SX(56), SY(28));
+        ui_obj_align(r->sw, LV_ALIGN_RIGHT_MID, SX(-2), 0);
+        lv_obj_set_style_radius(r->sw, 6, 0);
+        ui_obj_set_style_border_width(r->sw, 0, 0);
+        ui_obj_set_style_bg_color(r->sw, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x283848), 0);
+        lv_obj_set_style_pad_all(r->sw, 0, 0);
+        ui_obj_clear_flag(r->sw, LV_OBJ_FLAG_SCROLLABLE);
+        ui_obj_clear_flag(r->sw, LV_OBJ_FLAG_CLICKABLE);
+        ui_obj_add_flag(r->sw, LV_OBJ_FLAG_EVENT_BUBBLE);
 
-            r->st = lv_label_create(r->sw);
-            ui_obj_set_style_text_font(r->st, SF(15), 0);
-            ui_obj_set_style_text_color(r->st, lv_color_hex(settings.home_light_mode ? 0x485868 : 0x88aabb), 0);
-            lv_obj_center(r->st);
-            ui_label_set_text(r->st, "");
-            ui_obj_add_flag(r->btn, LV_OBJ_FLAG_HIDDEN);
+        r->st = lv_label_create(r->sw);
+        ui_obj_set_style_text_font(r->st, SF(15), 0);
+        ui_obj_set_style_text_color(r->st, lv_color_hex(settings.home_light_mode ? 0x485868 : 0x88aabb), 0);
+        lv_obj_center(r->st);
+        ui_label_set_text(r->st, "");
+        ui_obj_add_flag(r->btn, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    /* Sonos tile in custom layout */
+    tile_t sonos_t;
+    make_tile(scr_root, 0, 0, 200, 150, LT_SONOS, "Sonos", 0x2077a0, so_tile_tap, &sonos_t);
+    so_tile_build(sonos_t.tile);   /* app value + subtitle (tile_sonos.c) */
+
+    /* Smart plug tile in custom layout */
+    tile_t sp_t;
+    make_tile(scr_root, 0, 0, 200, 150, LT_SMARTPLUG, tr("Slimme stekker", "Smart plug"), 0x3fbf7f, sp_tile_tap, &sp_t);
+    tile_smartplug = sp_t.tile;
+
+    sp_tile_build(tile_smartplug, sp_t.title);   /* name, on/off button, watts (tile_smartplug.c) */
+
+    /* Binnenklimaat tile (#56), stacked so it fits the 2x2 minimum:
+     * humidity big + caption, then the air-quality word (coloured) and
+     * CO2 / TVOC on one line. Not tappable (no detail screen). */
+    tile_t cl_t;
+    make_tile(scr_root, 0, 0, 200, 150, LT_CLIMATE, tr("Binnenklimaat", "Indoor climate"), 0x4fb3a9, NULL, &cl_t);
+    tile_climate = cl_t.tile;
+
+    cl_tile_build(tile_climate);   /* humidity, air quality, CO2 / TVOC (tile_climate.c) */
+
+    /* Integratie tiles on the home page, built like the page-2 slots. */
+    g_hs_count = 0;
+    for (int li = 0; li < g_layout.count && g_hs_count < TILE_SLOT_HOME_N; li++) {
+        const layout_tile_t * L = &g_layout.tiles[li];
+        if (L->type != LT_SLOT || L->page != 0 || !L->visible) continue;
+        int hx, hy, hw, hh;
+        layout_cell_px(L->col, L->row, L->w, L->h, &hx, &hy, &hw, &hh);
+        int k = g_hs_count++;
+        tile_t s;
+        make_tile(scr_root, hx + 4, hy + 4, hw - 8, hh - 8, LT_NONE, "", 0x778899, on_home_slot, &s);
+        hs_tile[k] = s.tile;
+        hs_title[k] = s.title;
+        int horiz = hh - 8 < 110;
+        hs_main[k] = lv_label_create(s.tile);
+        ui_obj_set_style_text_color(hs_main[k], lv_color_hex(THEME_TEXT_DIM), 0);
+        ui_obj_set_style_text_font(hs_main[k], SF(14), 0);
+        ui_label_set_text(hs_main[k], tr(LV_SYMBOL_PLUS "  Tik om te koppelen", LV_SYMBOL_PLUS "  Tap to assign"));
+        if (horiz) {
+            ui_obj_align(hs_title[k], LV_ALIGN_LEFT_MID, 0, 0);
+            ui_obj_align(hs_main[k],  LV_ALIGN_RIGHT_MID, -4, 0);
+        } else {
+            ui_obj_align(hs_main[k], LV_ALIGN_CENTER, 0, 0);
         }
+        hs_sub[k] = lv_label_create(s.tile);
+        ui_obj_set_style_text_color(hs_sub[k], lv_color_hex(THEME_TEXT_DIM), 0);
+        ui_obj_set_style_text_font(hs_sub[k], SF(18), 0);
+        ui_label_set_text(hs_sub[k], "");
+        if (horiz) ui_obj_add_flag(hs_sub[k], LV_OBJ_FLAG_HIDDEN);
+        else ui_obj_align(hs_sub[k], LV_ALIGN_BOTTOM_MID, 0, -4);
+        lv_obj_add_event_cb(s.tile, on_page1_slot_longpress, LV_EVENT_LONG_PRESSED,
+                            (void *)(intptr_t)(TILE_SLOT_HOME_0 + k));
+    }
 
-        /* Sonos tile in custom layout */
-        tile_t sonos_t;
-        make_tile(scr_root, 0, 0, 200, 150, LT_SONOS, "Sonos", 0x2077a0, so_tile_tap, &sonos_t);
-        so_tile_build(sonos_t.tile);   /* app value + subtitle (tile_sonos.c) */
+    /* Round thermostat tile: dial + knob, -/+; tap in the middle = thermostat screen */
+    if (layout_find(LT_THERMO_DIAL)) {
+        tile_t td_t;
+        make_tile(scr_root, 0, 0, 300, 300, LT_THERMO_DIAL, tr("Thermostaat", "Thermostat"), 0x3b6fb0, NULL, &td_t);
+        tile_tdial = td_t.tile;
+        td_tile_build(tile_tdial, td_t.title, open_thermostat);
+    }
 
-        /* Smart plug tile in custom layout */
-        tile_t sp_t;
-        make_tile(scr_root, 0, 0, 200, 150, LT_SMARTPLUG, tr("Slimme stekker", "Smart plug"), 0x3fbf7f, sp_tile_tap, &sp_t);
-        tile_smartplug = sp_t.tile;
+    /* WiFi QR tile: tap = big QR, long press = settings */
+    if (layout_find(LT_WIFIQR)) {
+        tile_t wq_t;
+        make_tile(scr_root, 0, 0, 200, 200, LT_WIFIQR, "WiFi", 0x2f8f6f, NULL, &wq_t);
+        tile_wifiqr = wq_t.tile;
+        wq_tile_build(tile_wifiqr, wq_t.title);
+    }
 
-        sp_tile_build(tile_smartplug, sp_t.title);   /* name, on/off button, watts (tile_smartplug.c) */
+    /* Radar tile: the Buienradar map, still or animated (Instellingen > Weer);
+     * tap = the forecast screen with the full radar */
+    if (layout_find(LT_RADAR)) {
+        tile_t rd_t;
+        make_tile(scr_root, 0, 0, 200, 200, LT_RADAR, "Radar", 0x3a77aa, open_forecast, &rd_t);
+        tile_radar = rd_t.tile;
+        /* no title: the map says what it is, and gets the whole tile
+         * (as the dim block) */
+        if (rd_t.title) ui_obj_add_flag(rd_t.title, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_update_layout(tile_radar);
+        int cw = lv_obj_get_content_width(tile_radar);
+        int ch = lv_obj_get_content_height(tile_radar);
+        lv_obj_t * rv = radar_view_create(tile_radar, cw, ch, 8, THEME_CARD_BG,
+                                          &settings.radar_tile_mode, 0);
+        if (rv) lv_obj_align(rv, LV_ALIGN_TOP_LEFT, 0, 0);
+    }
 
-        /* Binnenklimaat tile (#56), stacked so it fits the 2x2 minimum:
-         * humidity big + caption, then the air-quality word (coloured) and
-         * CO2 / TVOC on one line. Not tappable (no detail screen). */
-        tile_t cl_t;
-        make_tile(scr_root, 0, 0, 200, 150, LT_CLIMATE, tr("Binnenklimaat", "Indoor climate"), 0x4fb3a9, NULL, &cl_t);
-        tile_climate = cl_t.tile;
+    /* Camera tile: tap = start the doorbell camera's stream in HA and open the
+     * doorbell overlay (Instellingen > Home Assistant > Deurbel) */
+    if (layout_find(LT_CAMERA)) {
+        tile_t cm_t;
+        make_tile(scr_root, 0, 0, 200, 100, LT_CAMERA, "Camera", 0x7a5c9e, open_camera, &cm_t);
+        tile_camera = cm_t.tile;
+        if (cm_t.title) ui_obj_add_flag(cm_t.title, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_update_layout(tile_camera);
+        int ch = lv_obj_get_content_height(tile_camera);
+        lv_obj_t * col = lv_obj_create(tile_camera);
+        lv_obj_remove_style_all(col);
+        lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(col, ch >= SY(150) ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_gap(col, SX(10), 0);
+        lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_center(col);
+        lv_obj_t * ic = lv_label_create(col);
+        ui_obj_set_style_text_font(ic, ch >= SY(150) ? &lv_font_montserrat_48 : &lv_font_montserrat_28, 0);
+        ui_obj_set_style_text_color(ic, lv_color_hex(0xb39ddb), 0);
+        ui_label_set_text(ic, LV_SYMBOL_VIDEO);
+        lv_obj_t * tl = lv_label_create(col);
+        ui_obj_set_style_text_font(tl, SF(20), 0);
+        ui_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_HI), 0);
+        ui_label_set_text(tl, tr("Camera", "Camera"));
+    }
 
-        cl_tile_build(tile_climate);   /* humidity, air quality, CO2 / TVOC (tile_climate.c) */
+    /* "Weer nu" tile: outside temperature + icon, like the dim screen */
+    if (layout_find(LT_WEATHER_NOW)) {
+        tile_t wx_t;
+        make_tile(scr_root, 0, 0, 200, 200, LT_WEATHER_NOW, wxn_tile_title(), 0x4488aa, open_forecast, &wx_t);
+        tile_wxnow = wx_t.tile;
+        wxn_tile_build(tile_wxnow, wx_t.title);   /* place + the weather block (tile_wxnow.c) */
+    }
 
-        /* Integratie tiles on the home page, built like the page-2 slots. */
-        g_hs_count = 0;
-        for (int li = 0; li < g_layout.count && g_hs_count < TILE_SLOT_HOME_N; li++) {
-            const layout_tile_t * L = &g_layout.tiles[li];
-            if (L->type != LT_SLOT || L->page != 0 || !L->visible) continue;
-            int hx, hy, hw, hh;
-            layout_cell_px(L->col, L->row, L->w, L->h, &hx, &hy, &hw, &hh);
-            int k = g_hs_count++;
-            tile_t s;
-            make_tile(scr_root, hx + 4, hy + 4, hw - 8, hh - 8, LT_NONE, "", 0x778899, on_home_slot, &s);
-            hs_tile[k] = s.tile;
-            hs_title[k] = s.title;
-            int horiz = hh - 8 < 110;
-            hs_main[k] = lv_label_create(s.tile);
-            ui_obj_set_style_text_color(hs_main[k], lv_color_hex(THEME_TEXT_DIM), 0);
-            ui_obj_set_style_text_font(hs_main[k], SF(14), 0);
-            ui_label_set_text(hs_main[k], tr(LV_SYMBOL_PLUS "  Tik om te koppelen", LV_SYMBOL_PLUS "  Tap to assign"));
-            if (horiz) {
-                ui_obj_align(hs_title[k], LV_ALIGN_LEFT_MID, 0, 0);
-                ui_obj_align(hs_main[k],  LV_ALIGN_RIGHT_MID, -4, 0);
-            } else {
-                ui_obj_align(hs_main[k], LV_ALIGN_CENTER, 0, 0);
-            }
-            hs_sub[k] = lv_label_create(s.tile);
-            ui_obj_set_style_text_color(hs_sub[k], lv_color_hex(THEME_TEXT_DIM), 0);
-            ui_obj_set_style_text_font(hs_sub[k], SF(18), 0);
-            ui_label_set_text(hs_sub[k], "");
-            if (horiz) ui_obj_add_flag(hs_sub[k], LV_OBJ_FLAG_HIDDEN);
-            else ui_obj_align(hs_sub[k], LV_ALIGN_BOTTOM_MID, 0, -4);
-            lv_obj_add_event_cb(s.tile, on_page1_slot_longpress, LV_EVENT_LONG_PRESSED,
-                                (void *)(intptr_t)(TILE_SLOT_HOME_0 + k));
-        }
+    /* Homey flows tile: a button per chosen flow; long press = chooser */
+    if (layout_find(LT_HOMEY_FLOWS)) {
+        tile_t hf_t;
+        make_tile(scr_root, 0, 0, 200, 150, LT_HOMEY_FLOWS, tr("Homey flows", "Homey flows"), UI_TILE_FLOWS, NULL, &hf_t);
+        tile_hflows = hf_t.tile;
+        tf_tile_build(tile_hflows, hf_t.title);
+    }
 
-        /* Round thermostat tile: dial + knob, -/+; tap in the middle = thermostat screen */
-        if (layout_find(LT_THERMO_DIAL)) {
-            tile_t td_t;
-            make_tile(scr_root, 0, 0, 300, 300, LT_THERMO_DIAL, tr("Thermostaat", "Thermostat"), 0x3b6fb0, NULL, &td_t);
-            tile_tdial = td_t.tile;
-            td_tile_build(tile_tdial, td_t.title, open_thermostat);
-        }
-
-        /* WiFi QR tile: tap = big QR, long press = settings */
-        if (layout_find(LT_WIFIQR)) {
-            tile_t wq_t;
-            make_tile(scr_root, 0, 0, 200, 200, LT_WIFIQR, "WiFi", 0x2f8f6f, NULL, &wq_t);
-            tile_wifiqr = wq_t.tile;
-            wq_tile_build(tile_wifiqr, wq_t.title);
-        }
-
-        /* Radar tile: the Buienradar map, still or animated (Instellingen > Weer);
-         * tap = the forecast screen with the full radar */
-        if (layout_find(LT_RADAR)) {
-            tile_t rd_t;
-            make_tile(scr_root, 0, 0, 200, 200, LT_RADAR, "Radar", 0x3a77aa, open_forecast, &rd_t);
-            tile_radar = rd_t.tile;
-            /* no title: the map says what it is, and gets the whole tile
-             * (as the dim block) */
-            if (rd_t.title) ui_obj_add_flag(rd_t.title, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_update_layout(tile_radar);
-            int cw = lv_obj_get_content_width(tile_radar);
-            int ch = lv_obj_get_content_height(tile_radar);
-            lv_obj_t * rv = radar_view_create(tile_radar, cw, ch, 8, THEME_CARD_BG,
-                                              &settings.radar_tile_mode, 0);
-            if (rv) lv_obj_align(rv, LV_ALIGN_TOP_LEFT, 0, 0);
-        }
-
-        /* Camera tile: tap = start the doorbell camera's stream in HA and open the
-         * doorbell overlay (Instellingen > Home Assistant > Deurbel) */
-        if (layout_find(LT_CAMERA)) {
-            tile_t cm_t;
-            make_tile(scr_root, 0, 0, 200, 100, LT_CAMERA, "Camera", 0x7a5c9e, open_camera, &cm_t);
-            tile_camera = cm_t.tile;
-            if (cm_t.title) ui_obj_add_flag(cm_t.title, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_update_layout(tile_camera);
-            int ch = lv_obj_get_content_height(tile_camera);
-            lv_obj_t * col = lv_obj_create(tile_camera);
-            lv_obj_remove_style_all(col);
-            lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-            lv_obj_set_flex_flow(col, ch >= SY(150) ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
-            lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            lv_obj_set_style_pad_gap(col, SX(10), 0);
-            lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_center(col);
-            lv_obj_t * ic = lv_label_create(col);
-            ui_obj_set_style_text_font(ic, ch >= SY(150) ? &lv_font_montserrat_48 : &lv_font_montserrat_28, 0);
-            ui_obj_set_style_text_color(ic, lv_color_hex(0xb39ddb), 0);
-            ui_label_set_text(ic, LV_SYMBOL_VIDEO);
-            lv_obj_t * tl = lv_label_create(col);
-            ui_obj_set_style_text_font(tl, SF(20), 0);
-            ui_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_HI), 0);
-            ui_label_set_text(tl, tr("Camera", "Camera"));
-        }
-
-        /* "Weer nu" tile: outside temperature + icon, like the dim screen */
-        if (layout_find(LT_WEATHER_NOW)) {
-            tile_t wx_t;
-            make_tile(scr_root, 0, 0, 200, 200, LT_WEATHER_NOW, wxn_tile_title(), 0x4488aa, open_forecast, &wx_t);
-            tile_wxnow = wx_t.tile;
-            wxn_tile_build(tile_wxnow, wx_t.title);   /* place + the weather block (tile_wxnow.c) */
-        }
-
-        /* Homey flows tile: a button per chosen flow; long press = chooser */
-        if (layout_find(LT_HOMEY_FLOWS)) {
-            tile_t hf_t;
-            make_tile(scr_root, 0, 0, 200, 150, LT_HOMEY_FLOWS, tr("Homey flows", "Homey flows"), UI_TILE_FLOWS, NULL, &hf_t);
-            tile_hflows = hf_t.tile;
-            tf_tile_build(tile_hflows, hf_t.title);
-        }
-
-        /* Klok Studio tile (#55): the face object is the tile; tap = full screen */
-        const layout_tile_t * Lks = layout_find(LT_CLOCKSTUDIO);
-        if (Lks) {
-            int kx, ky, kw, kh;
-            layout_cell_px(Lks->col, Lks->row, Lks->w, Lks->h, &kx, &ky, &kw, &kh);
-            kx += 4; ky += 4; kw -= 8; kh -= 8;     /* inter-tile margin */
-            tile_clockstudio = cs_create(scr_root, CS_HOME, CS_CTX_TILE, kx, ky, kw, kh);
-            if (!Lks->visible || Lks->page != 0) ui_obj_add_flag(tile_clockstudio, LV_OBJ_FLAG_HIDDEN);
-            ui_obj_add_flag(tile_clockstudio, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_add_event_cb(tile_clockstudio, tile_click_wrapper, LV_EVENT_CLICKED, (void *)on_clockstudio_click);
-        }
+    /* Klok Studio tile (#55): the face object is the tile; tap = full screen */
+    const layout_tile_t * Lks = layout_find(LT_CLOCKSTUDIO);
+    if (Lks) {
+        int kx, ky, kw, kh;
+        layout_cell_px(Lks->col, Lks->row, Lks->w, Lks->h, &kx, &ky, &kw, &kh);
+        kx += 4; ky += 4; kw -= 8; kh -= 8;     /* inter-tile margin */
+        tile_clockstudio = cs_create(scr_root, CS_HOME, CS_CTX_TILE, kx, ky, kw, kh);
+        if (!Lks->visible || Lks->page != 0) ui_obj_add_flag(tile_clockstudio, LV_OBJ_FLAG_HIDDEN);
+        ui_obj_add_flag(tile_clockstudio, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(tile_clockstudio, tile_click_wrapper, LV_EVENT_CLICKED, (void *)on_clockstudio_click);
     }
     tile_water = water_t.tile;
     lbl_title_slot[TILE_SLOT_WATER] = water_t.title;
@@ -4432,8 +4225,7 @@ lv_obj_t * screen_home_create(void) {
          * paged in. Otherwise: the original right-zone 2x2 of fixed slots. */
         const layout_tile_t * p1t[TILE_SLOT_P1_N];
         int np1 = 0;
-        if (settings.custom_layout_enabled)
-            for (int i = 0; i < g_layout.count && np1 < TILE_SLOT_P1_N; i++)
+        for (int i = 0; i < g_layout.count && np1 < TILE_SLOT_P1_N; i++)
                 if (g_layout.tiles[i].page == 1 && g_layout.tiles[i].visible)
                     p1t[np1++] = &g_layout.tiles[i];
 
@@ -4472,34 +4264,32 @@ lv_obj_t * screen_home_create(void) {
     home_page2 = NULL;
     g_p3_count = 0;
     home_npages = 2;
-    if (settings.custom_layout_enabled) {
-        const layout_tile_t * p3t[TILE_SLOT_P3_N];
-        for (int i = 0; i < g_layout.count && g_p3_count < TILE_SLOT_P3_N; i++)
-            if (g_layout.tiles[i].page == 2 && g_layout.tiles[i].visible && g_layout.tiles[i].type == LT_SLOT)
-                p3t[g_p3_count++] = &g_layout.tiles[i];
-        int rain3 = 0;
-        const layout_tile_t * Lr3 = layout_find(LT_RAINFALL);
-        if (Lr3 && Lr3->page == 2 && Lr3->visible) rain3 = 1;
-        if (g_p3_count > 0 || rain3) {
-            home_page2 = lv_obj_create(scr_root);
-            ui_obj_set_style_border_width(home_page2, 0, 0);
-            lv_obj_set_style_pad_all(home_page2, 0, 0);
-            ui_obj_clear_flag(home_page2, LV_OBJ_FLAG_SCROLLABLE);
-            ui_obj_add_flag(home_page2, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_pos(home_page2, 0, 0);
-            lv_obj_set_size(home_page2, LV_HOR_RES, LV_VER_RES);
-            ui_obj_set_style_bg_color(home_page2, lv_color_hex(THEME_BG), 0);
-            ui_obj_set_style_bg_opa(home_page2, LV_OPA_COVER, 0);
-            static const uint32_t CYC3[6] = { 0x44aaff, 0xddaa44, 0x88dd66, 0xaa77ff, 0x66bbdd, 0xff8866 };
-            for (int i = 0; i < g_p3_count; i++) {
-                int x, y, w, h;
-                layout_cell_px(p3t[i]->col, p3t[i]->row, p3t[i]->w, p3t[i]->h, &x, &y, &w, &h);
-                make_slot_tile(home_page2, x + 4, y + 4, w - 8, h - 8, CYC3[i % 6], on_page3_slot,
-                               TILE_SLOT_P3_0 + i, &p3_title[i], &p3_main[i], &p3_sub[i]);
-            }
-            add_page_edit_btn(home_page2, 2);
-            home_npages = 3;
+    const layout_tile_t * p3t[TILE_SLOT_P3_N];
+    for (int i = 0; i < g_layout.count && g_p3_count < TILE_SLOT_P3_N; i++)
+        if (g_layout.tiles[i].page == 2 && g_layout.tiles[i].visible && g_layout.tiles[i].type == LT_SLOT)
+            p3t[g_p3_count++] = &g_layout.tiles[i];
+    int rain3 = 0;
+    const layout_tile_t * Lr3 = layout_find(LT_RAINFALL);
+    if (Lr3 && Lr3->page == 2 && Lr3->visible) rain3 = 1;
+    if (g_p3_count > 0 || rain3) {
+        home_page2 = lv_obj_create(scr_root);
+        ui_obj_set_style_border_width(home_page2, 0, 0);
+        lv_obj_set_style_pad_all(home_page2, 0, 0);
+        ui_obj_clear_flag(home_page2, LV_OBJ_FLAG_SCROLLABLE);
+        ui_obj_add_flag(home_page2, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_pos(home_page2, 0, 0);
+        lv_obj_set_size(home_page2, LV_HOR_RES, LV_VER_RES);
+        ui_obj_set_style_bg_color(home_page2, lv_color_hex(THEME_BG), 0);
+        ui_obj_set_style_bg_opa(home_page2, LV_OPA_COVER, 0);
+        static const uint32_t CYC3[6] = { 0x44aaff, 0xddaa44, 0x88dd66, 0xaa77ff, 0x66bbdd, 0xff8866 };
+        for (int i = 0; i < g_p3_count; i++) {
+            int x, y, w, h;
+            layout_cell_px(p3t[i]->col, p3t[i]->row, p3t[i]->w, p3t[i]->h, &x, &y, &w, &h);
+            make_slot_tile(home_page2, x + 4, y + 4, w - 8, h - 8, CYC3[i % 6], on_page3_slot,
+                           TILE_SLOT_P3_0 + i, &p3_title[i], &p3_main[i], &p3_sub[i]);
         }
+        add_page_edit_btn(home_page2, 2);
+        home_npages = 3;
     }
 
     /* Pagination dots, centred in the gap under the tile zone. */
@@ -4517,21 +4307,6 @@ lv_obj_t * screen_home_create(void) {
         ui_obj_clear_flag(home_dot[i], LV_OBJ_FLAG_SCROLLABLE);
     }
     home_show_page(0);
-
-    /* --- Pinned device quick-tiles — replaces the old fixed curtain/blinds
-           strips. Renders the devices flagged pin_home in the device manager
-           (Settings -> Devices), stacked below the thermostat tile. Only in
-           the default layout; the custom-layout grid uses its own tiles + the
-           LT_LIGHTS tile, so hardcoded strips would collide with the grid.
-           Moved to the foreground at the end of create() so they sit above
-           the later-built forecast strip. --- */
-    home_pin_count = 0;
-    if (!settings.custom_layout_enabled) {
-        int maxn = (DISP_VER >= 560) ? HOME_PIN_MAX : 2;
-        for (int i = 0; i < ha_device_count && home_pin_count < maxn; i++)
-            if (ha_devices[i].pin_home)
-                build_pin_tile(scr_root, i, home_pin_count);
-    }
 
     /* City header above the forecast — labels the strip and shows the
      * current outside temperature so the user immediately sees where the
@@ -4551,15 +4326,13 @@ lv_obj_t * screen_home_create(void) {
     int ntx = SX(12), nty = SY(432), ntw = SX(1000), nth = SY(36);
     int custom_nt = 0;
     int nt_show = settings.news_enabled;
-    if (settings.custom_layout_enabled) {
-        const layout_tile_t * Lt = layout_find(LT_NEWS_TICKER);
-        if (!Lt || !Lt->visible) {
-            nt_show = 0;
-        } else {
-            layout_cell_px(Lt->col, Lt->row, Lt->w, Lt->h, &ntx, &nty, &ntw, &nth);
-            ntx += 4; nty += 4; ntw -= 8; nth -= 8;     /* inter-tile margin */
-            custom_nt = 1;
-        }
+    const layout_tile_t * Lt = layout_find(LT_NEWS_TICKER);
+    if (!Lt || !Lt->visible) {
+        nt_show = 0;
+    } else {
+        layout_cell_px(Lt->col, Lt->row, Lt->w, Lt->h, &ntx, &nty, &ntw, &nth);
+        ntx += 4; nty += 4; ntw -= 8; nth -= 8;     /* inter-tile margin */
+        custom_nt = 1;
     }
 
     if (custom_nt) {
@@ -4649,14 +4422,12 @@ lv_obj_t * screen_home_create(void) {
      * so it's hidden whenever the forecast is grid-placed. */
     int fbx = SX(10), fby = SY(480), fbw = SX(1004), fbh = SY(116);
     int fc_show = 1;
-    if (settings.custom_layout_enabled) {
-        const layout_tile_t * Lf = layout_find(LT_FORECAST);
-        if (!Lf || !Lf->visible) fc_show = 0;
-        else {
-            layout_cell_px(Lf->col, Lf->row, Lf->w, Lf->h, &fbx, &fby, &fbw, &fbh);
-            fbx += 4; fby += 4; fbw -= 8; fbh -= 8;     /* small inter-tile gap */
-            if (lbl_forecast_city) ui_obj_add_flag(lbl_forecast_city, LV_OBJ_FLAG_HIDDEN);
-        }
+    const layout_tile_t * Lf = layout_find(LT_FORECAST);
+    if (!Lf || !Lf->visible) fc_show = 0;
+    else {
+        layout_cell_px(Lf->col, Lf->row, Lf->w, Lf->h, &fbx, &fby, &fbw, &fbh);
+        fbx += 4; fby += 4; fbw -= 8; fbh -= 8;     /* small inter-tile gap */
+        if (lbl_forecast_city) ui_obj_add_flag(lbl_forecast_city, LV_OBJ_FLAG_HIDDEN);
     }
     lv_obj_set_size(forecast_box, fbw, fbh);
     lv_obj_set_pos(forecast_box, fbx, fby);
@@ -4766,8 +4537,8 @@ lv_obj_t * screen_home_create(void) {
      * (see the refresh tick). Opens the Devices hub, like swipe-right. Not
      * created when a visible Verlichting (LT_LIGHTS) or Slimme stekker
      * (LT_SMARTPLUG) tile already leads to the hub. */
-    const layout_tile_t * Llt = settings.custom_layout_enabled ? layout_find(LT_LIGHTS) : NULL;
-    const layout_tile_t * Lsp = settings.custom_layout_enabled ? layout_find(LT_SMARTPLUG) : NULL;
+    const layout_tile_t * Llt = layout_find(LT_LIGHTS);
+    const layout_tile_t * Lsp = layout_find(LT_SMARTPLUG);
     int have_lights_tile = (Llt && Llt->visible) || (Lsp && Lsp->visible);
     devices_btn = NULL;
     if (!have_lights_tile) {
@@ -4789,7 +4560,7 @@ lv_obj_t * screen_home_create(void) {
     /* --- Buienradar rain forecast tile (LT_RAINFALL) --- */
     int rtx = SX(20), rty = SY(20), rtw = SX(330), rth = SY(180);
     int rt_show = 0;
-    const layout_tile_t * Lr = settings.custom_layout_enabled ? layout_find(LT_RAINFALL) : NULL;
+    const layout_tile_t * Lr = layout_find(LT_RAINFALL);
     lv_obj_t * rain_parent = (Lr && Lr->page == 1) ? home_page1
                            : (Lr && Lr->page == 2 && home_page2) ? home_page2 : scr_root;
     if (Lr && Lr->visible) {
@@ -4857,11 +4628,6 @@ lv_obj_t * screen_home_create(void) {
     ui_obj_set_style_text_color(gear_lbl, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
     ui_obj_set_style_text_font(gear_lbl, &lv_font_montserrat_24, 0);
     lv_obj_center(gear_lbl);
-
-    /* Pinned device tiles were built before the forecast strip, so raise them
-     * above it now that every tile exists. */
-    for (int p = 0; p < home_pin_count; p++)
-        if (home_pins[p].tile) lv_obj_move_foreground(home_pins[p].tile);
 
     /* Ensure gear is always in the foreground so nothing intercepts touches */
     lv_obj_move_foreground(gear);

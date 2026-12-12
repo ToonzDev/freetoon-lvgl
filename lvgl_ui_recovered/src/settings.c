@@ -144,7 +144,6 @@ settings_t settings = {
     .stock_big_indoor         = 1,
     .calendar_ha_entity  = "",
     .calendar_ics_url    = "",
-    .custom_layout_enabled = 1,
     .auto_update_enabled = 0,
     .auto_update_hour    = 2,
     .auto_update_apps    = 0,
@@ -527,13 +526,6 @@ void settings_load(void) {
                     }
                 }
             }
-        }
-        else if (strcmp(k, "custom_layout_enabled") == 0) {
-#ifdef TOON1
-            settings.custom_layout_enabled = 1;
-#else
-            settings.custom_layout_enabled = iv;
-#endif
         }
         else if (strcmp(k, "active_layout")       == 0) snprintf(settings.active_layout, sizeof settings.active_layout, "%s", v);
         else if (strcmp(k, "auto_update_enabled") == 0) settings.auto_update_enabled = iv;
@@ -1326,7 +1318,6 @@ static void settings_write_file(void) {
         for (char * p = cal_enc; *p; p++) if (*p == '\n') *p = '\t';
         fprintf(f, "calendar_ics_url=%s\n", cal_enc);
     }
-    fprintf(f, "custom_layout_enabled=%d\n", settings.custom_layout_enabled);
     fprintf(f, "active_layout=%s\n", settings.active_layout);
     fprintf(f, "news_scroll_speed=%d\n", settings.news_scroll_speed);
     fprintf(f, "auto_update_enabled=%d\n", settings.auto_update_enabled);

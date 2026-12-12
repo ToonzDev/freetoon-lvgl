@@ -1817,7 +1817,6 @@ int main(int argc, char ** argv) {
     /* Sim-only: exercise a custom layout. $TOONUI_SIM_CUSTOM_LAYOUT turns it on
      * and loads $TOONUI_DATA_DIR/toonui_layout.cfg so screens render from it. */
     if (getenv("TOONUI_SIM_CUSTOM_LAYOUT")) {
-        settings.custom_layout_enabled = 1;
         layout_load_named("");
     }
     /* Sim-only: $TOONUI_SIM_NEWS seeds two mock headlines (and switches news
@@ -2616,7 +2615,6 @@ int main(int argc, char ** argv) {
         if (settings.dim_brightness <= 0) settings.dim_brightness = 80;
         settings.radar_tile_mode = 0;               /* still */
         settings.radar_dim_mode = 0;
-        settings.custom_layout_enabled = 1;
         layout_reset_default();
         if (g_layout.count < LAYOUT_MAX_TILES)
             g_layout.tiles[g_layout.count++] = (layout_tile_t){ .type = LT_RADAR, .page = 0, .col = 0, .row = 0,

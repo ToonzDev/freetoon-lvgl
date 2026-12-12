@@ -86,7 +86,7 @@ static void rebuild(void) {
         else       lv_obj_add_flag(empty_hint, LV_OBJ_FLAG_HIDDEN);
     }
 
-    const layout_tile_t * lt_tile = settings.custom_layout_enabled ? layout_find(LT_LIGHTS) : NULL;
+    const layout_tile_t * lt_tile = layout_find(LT_LIGHTS);
     int lights_tile = (lt_tile && lt_tile->visible);
     for (int i = 0; i < ha_device_count; i++) {
         ha_device_t * D = &ha_devices[i];
