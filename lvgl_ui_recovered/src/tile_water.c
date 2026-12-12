@@ -56,10 +56,11 @@ void wt_tile_build(lv_obj_t * tile, lv_obj_t ** main_out, lv_obj_t ** sub_out) {
     if (sub_out)  *sub_out  = lbl_sub;
 }
 
-/* Only show values when a water source is connected (CR10). This used to be three nearly
- * identical blocks in screen_home.c's refresh; the last one always won, so this is that one:
- * the flow line shows only the flow (the other two set "+x L zojuist getapt" / the session
- * litres first, which was never visible and cost a redraw every second). */
+/* Only show values when a water source is connected (CR10). The flow line: the flow and
+ * the litres of this tap session while water runs, then "+x L zojuist getapt" for a while,
+ * else 0.0 L/min. (This text existed since June but was never visible: a third copy of the
+ * block in screen_home.c's refresh overwrote it with the bare flow; user's choice
+ * 2026-12-12 to show it.) */
 void wt_tile_update(int slot_active) {
     if (!slot_active) {
         if (!water_available()) {
@@ -67,7 +68,15 @@ void wt_tile_update(int slot_active) {
             if (lbl_sub)  ui_label_set_text(lbl_sub, "");
         } else {
             if (lbl_main) { char wb[32]; water_main_text(wb, sizeof wb); ui_label_set_text(lbl_main, wb); }
-            if (lbl_sub)  ui_label_set_text_fmt(lbl_sub, "%.1f L/min", water_now_lpm());
+            if (lbl_sub) {
+                float lpm = water_now_lpm(), sl = water_session_l();
+                if (lpm > 0.05f)
+                    ui_label_set_text_fmt(lbl_sub, "%.1f L/min  +%.1f L", lpm, sl);
+                else if (sl > 0)
+                    ui_label_set_text_fmt(lbl_sub, tr("+%.1f L zojuist getapt", "+%.1f L just poured"), sl);
+                else
+                    ui_label_set_text(lbl_sub, "0.0 L/min");
+            }
         }
     }
     /* Show the spinner only while water is actually flowing. */

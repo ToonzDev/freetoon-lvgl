@@ -780,6 +780,8 @@ static void mock_state(void) {
     if (getenv("SIM_WATER_LPM")) { hw_state.connected_water = 1; hw_state.water_lpm = (float)atof(getenv("SIM_WATER_LPM")); }
     if (getenv("SIM_WATER_M3"))  { hw_state.connected_water = 1; hw_state.water_total_m3 = (float)atof(getenv("SIM_WATER_M3")); }
     if (getenv("SIM_WATER_LPM") || getenv("SIM_WATER_M3")) settings.enable_p1_water = 1;
+    /* SIM_WATER_SESSION_L=<litres>: litres of the current / last tap session (Water tile subtitle) */
+    if (getenv("SIM_WATER_SESSION_L")) hw_state.water_session_l = (float)atof(getenv("SIM_WATER_SESSION_L"));
     /* SIM_WATER_ENECO="<L/h>,<litres today>[,<meter litres>]": Eneco's own
      * water reader, as happ_pwrusage's waterUsage dataset, through the real
      * BoxTalk dispatcher (boxtalk.c) */
