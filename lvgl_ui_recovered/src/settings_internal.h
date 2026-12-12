@@ -54,4 +54,8 @@ void open_ha_entities_modal(lv_event_t * e);
 void open_vent_homey_modal(lv_event_t * e);
 void open_energy_stats(lv_event_t * e);
 
+/* ---- settings_tiles.c: Tegels (and the single-slot picker, public in screens.h) ---- */
+void open_tile_slots_modal(lv_event_t * e);
+lv_obj_t * marketplace_button(lv_obj_t * parent);   /* "Marketplace openen" at the bottom right */
+
 #endif
