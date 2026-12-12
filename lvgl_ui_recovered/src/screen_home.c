@@ -238,14 +238,9 @@ static lv_obj_t * lbl_cl_air = NULL;       /* "CO2 650  TVOC 120" */
 static int        cl_wide = 0;             /* tile wide enough for "Lucht: Goed" */
 
 /* Bottom-row labels (Energy/Weather/Waste) — updated by refresh_cb */
-static lv_obj_t * lbl_bot_energy;
-static lv_obj_t * lbl_bot_weather;
-static lv_obj_t * lbl_bot_waste;
 static lv_obj_t * lbl_inbox_main;
 static lv_obj_t * lbl_inbox_sub;
 static lv_obj_t * forecast_box;
-static lv_obj_t * lbl_outside_main;
-static lv_obj_t * lbl_outside_sub;
 static wxb_t * hb_blk[WEATHER_FORECAST_DAYS];   /* the forecast band: one weather block per column */
 static lv_obj_t * envelope_btn;
 static lv_obj_t * envelope_badge;
@@ -3602,53 +3597,14 @@ static void refresh_cb(lv_timer_t * t) {
     }
 
 
-    /* Energy bottom tile: live power only (gas removed per CR10) */
-    if (lbl_bot_energy) {
-        if (energy_connected()) {
-            ui_label_set_text_fmt(lbl_bot_energy, "%.0f W", energy_power_w());
-        } else {
-            ui_label_set_text(lbl_bot_energy, energy_offline_label());
-        }
-    }
-    if (lbl_bot_weather && lv_label_get_text(lbl_bot_weather)
-        && strcmp(lv_label_get_text(lbl_bot_weather), "...") == 0)
-        ui_label_set_text(lbl_bot_weather, tr("(binnenkort)", "(soon)"));
-    if (lbl_bot_waste) {
-        if (waste_state.connected) {
-            char date[16], labels[40];
-            waste_next_pickup(date, sizeof(date), labels, sizeof(labels));
-            if (date[0]) {
-                /* "YYYY-MM-DD" → "DD-M" short. Keep label tight. */
-                int y = atoi(date), mo = atoi(date+5), d = atoi(date+8);
-                (void)y;
-                ui_label_set_text_fmt(lbl_bot_waste, "%d-%d  %s", d, mo, labels);
-            } else {
-                ui_label_set_text(lbl_bot_waste, tr("geen", "none"));
-            }
-        } else {
-            ui_label_set_text(lbl_bot_waste, "...");
-        }
-    }
 
 
-    /* Outside tile — current temp + short description. */
-    if (lbl_outside_main) {
-        if (weather_state.connected)
-            ui_label_set_text_fmt(lbl_outside_main, "%.1f°C", weather_display_temp());
-        else
-            ui_label_set_text(lbl_outside_main, "-- C");
-    }
 
     /* Forecast band: honour settings.forecast_mode (auto / forced hourly /
        forced daily). Forced-hourly still falls back to daily if the hourly
        fetch has nothing yet. */
     home_band_fill();
 
-    /* Outside tile — current temp + short description on second line. */
-    if (lbl_outside_main && weather_state.connected) {
-        ui_label_set_text_fmt(lbl_outside_main, "%.1f°C",
-                              weather_display_temp());
-    }
     /* "Medemblik - 14.7 C now" header above the forecast strip. Life360
      * moved to its own tile so this stays purely weather. */
     if (lbl_forecast_city) {
@@ -3693,52 +3649,9 @@ static void refresh_cb(lv_timer_t * t) {
         }
     }
 
-    /* Energy bottom tile: live power + cumulative gas. */
-    /* Energy bottom tile: live power only (gas removed per CR10) */
-    if (lbl_bot_energy) {
-        if (energy_connected()) {
-            ui_label_set_text_fmt(lbl_bot_energy, "%.0f W", energy_power_w());
-        } else {
-            ui_label_set_text(lbl_bot_energy, energy_offline_label());
-        }
-    }
-    if (lbl_bot_weather && lv_label_get_text(lbl_bot_weather)
-        && strcmp(lv_label_get_text(lbl_bot_weather), "...") == 0)
-        ui_label_set_text(lbl_bot_weather, tr("(binnenkort)", "(soon)"));
-    if (lbl_bot_waste) {
-        if (waste_state.connected) {
-            char date[16], labels[40];
-            waste_next_pickup(date, sizeof(date), labels, sizeof(labels));
-            if (date[0]) {
-                /* "YYYY-MM-DD" → "DD-M" short. Keep label tight. */
-                int y = atoi(date), mo = atoi(date+5), d = atoi(date+8);
-                (void)y;
-                ui_label_set_text_fmt(lbl_bot_waste, "%d-%d  %s", d, mo, labels);
-            } else {
-                ui_label_set_text(lbl_bot_waste, tr("geen", "none"));
-            }
-        } else {
-            ui_label_set_text(lbl_bot_waste, "...");
-        }
-    }
 
 
-    /* Outside tile — current temp + short description. */
-    if (lbl_outside_main) {
-        if (weather_state.connected)
-            ui_label_set_text_fmt(lbl_outside_main, "%.1f°C", weather_display_temp());
-        else
-            ui_label_set_text(lbl_outside_main, "-- C");
-    }
 
-    /* Energy bottom tile: live power only (gas removed per CR10) */
-    if (lbl_bot_energy) {
-        if (energy_connected()) {
-            ui_label_set_text_fmt(lbl_bot_energy, "%.0f W", energy_power_w());
-        } else {
-            ui_label_set_text(lbl_bot_energy, energy_offline_label());
-        }
-    }
     /* (Old splat-recovered "(soon)" override block removed — it was
        clobbering the real waste-pickup text written earlier in this
        refresh callback.) */
@@ -6132,11 +6045,6 @@ lv_obj_t * screen_home_create(void) {
     /* Bottom row removed entirely — the live W + cumulative gas now live
        on the top-right Energy tile. Null the refs so legacy refresh
        writers no-op cleanly. */
-    lbl_bot_energy   = NULL;
-    lbl_outside_main = NULL;
-    lbl_outside_sub  = NULL;
-    lbl_bot_waste    = NULL;
-    lbl_bot_weather  = NULL;
 
     /* (Old narrow bottom-row Waste tile + its trash icon removed — the
        full-size Waste tile now lives in the right column.) */
@@ -6391,15 +6299,10 @@ void screen_home_destroy(void) {
         tile_cal_dates = NULL;
         tile_cal_times = NULL;
         tile_cal_titles = NULL;
-        lbl_bot_energy = NULL;
-        lbl_bot_weather = NULL;
-        lbl_bot_waste = NULL;
         lbl_inbox_main = NULL;
         lbl_inbox_sub = NULL;
         wt_tile_forget();
         forecast_box = NULL;
-        lbl_outside_main = NULL;
-        lbl_outside_sub = NULL;
         for (int i = 0; i < WEATHER_FORECAST_DAYS; i++) {
             hb_blk[i] = NULL;
         }
