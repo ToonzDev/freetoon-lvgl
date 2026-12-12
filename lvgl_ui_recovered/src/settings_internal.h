@@ -22,6 +22,7 @@ lv_obj_t * modal_small_btn(lv_obj_t * parent, int w, const char * txt, uint32_t 
                            lv_event_cb_t cb, int ud);
 void ft_lan_ip(char * out, size_t n);   /* this Toon's LAN address, for "open in a browser" hints */
 void ta_make_numeric(lv_obj_t * ta);    /* this text field gets the numeric on-screen keyboard */
+void kb_hide(void);                     /* close the on-screen keyboard */
 
 /* The open window and its live refresh: set modal_tick_fn and create modal_timer
  * (lv_timer_create(modal_timer_cb, ms, NULL)) for a window that updates itself; modal_close()
@@ -41,5 +42,9 @@ void open_telegram_modal(lv_event_t * e);
 
 /* ---- settings_otbridge.c: OT Bridge ---- */
 void open_otbridge_modal(lv_event_t * e);
+
+/* ---- settings_calendar.c: Agenda ---- */
+void open_calendar_modal(lv_event_t * e);
+void calcol_open(int feed);             /* the colour picker of one calendar (also a sim hook) */
 
 #endif
