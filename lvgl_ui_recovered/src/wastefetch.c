@@ -33,20 +33,29 @@ static char g_dates[64 * 1024];   /* captured wasteDates.txt (date,code lines) *
 static char g_ics[128 * 1024];    /* captured wasteDates.ics (if the script makes one) */
 
 /* --- shell out to curl for HTTP(S) GET; returns malloc'd body or NULL --- */
-static char * http_get_ex(const char * url, int verify_tls) {
+static char * http_get_ex(const char * url, int verify_tls, const char * post_body) {
     /* Only allow http/https; the script also does file:// PUTs (handled separately).
      * The URL is built by the provider JS from API data, so it is quoted as a
      * single shell word — never pasted between '...' by hand. */
     if (!sh_is_http_url(url)) return NULL;
     char qurl[2400];
     if (!sh_quote(qurl, sizeof qurl, url)) return NULL;
-    char cmd[2600];
+    /* POST (Ximmio/2go-mobile providers: twentemilieu, almere, meppel, acv,
+     * hellendoorn, waardlanden) sends its form body with --data-raw, which
+     * also sets Content-Type: application/x-www-form-urlencoded. Without it
+     * the request went out as a bare GET and the API answered 405. */
+    char qbody[2400] = "";
+    if (post_body && !sh_quote(qbody, sizeof qbody, post_body)) return NULL;
+    char cmd[5200];
     /* Provider API calls: -k, provider/CDN certs vary and the data is only
      * parsed. The provider *script* itself is code, so it is fetched with
      * verification (verify_tls=1). -L: follow redirects; bounded time. */
     snprintf(cmd, sizeof cmd,
              "curl -s %s-L --max-time 25 --connect-timeout 8 "
-             "-A 'Mozilla/5.0' %s", verify_tls ? "" : "-k ", qurl);
+             "-A 'Mozilla/5.0' %s%s%s", verify_tls ? "" : "-k ",
+             post_body ? "--data-raw " : "", post_body ? qbody : "",
+             post_body ? " " : "");
+    snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), "%s", qurl);
     FILE * fp = popen(cmd, "r");
     if (!fp) return NULL;
     size_t cap = 65536, len = 0;
@@ -62,7 +71,7 @@ static char * http_get_ex(const char * url, int verify_tls) {
     return buf;
 }
 
-static char * http_get(const char * url) { return http_get_ex(url, 0); }
+static char * http_get(const char * url) { return http_get_ex(url, 0, NULL); }
 
 /* Write `s` as the body of a JS double-quoted string literal. */
 static size_t js_escape(char * dst, size_t dstsz, const char * s) {
@@ -78,13 +87,16 @@ static size_t js_escape(char * dst, size_t dstsz, const char * s) {
     return o;
 }
 
-/* JS global: __http_get(url) -> string|null */
+/* JS global: __http_get(url[, postBody]) -> string|null
+ * A string postBody turns the request into a POST with that body. */
 static JSValue js_http_get(JSContext * ctx, JSValueConst this_val, int argc, JSValueConst * argv) {
     (void)this_val;
     if (argc < 1) return JS_NULL;
     const char * url = JS_ToCString(ctx, argv[0]);
     if (!url) return JS_NULL;
-    char * body = http_get(url);
+    const char * post = (argc >= 2 && JS_IsString(argv[1])) ? JS_ToCString(ctx, argv[1]) : NULL;
+    char * body = post ? http_get_ex(url, 0, post) : http_get(url);
+    if (post) JS_FreeCString(ctx, post);
     JS_FreeCString(ctx, url);
     if (!body) return JS_NULL;
     JSValue r = JS_NewString(ctx, body);
@@ -120,7 +132,7 @@ static const char * XHR_PRELUDE =
     "XMLHttpRequest.prototype.send=function(body){"
     "  if(this._m==='PUT'||this._m==='POST'&&this._u.indexOf('file:')===0){__file_put(this._u,body||'');this.status=0;}"
     "  else if(this._u.indexOf('file:')===0){__file_put(this._u,body||'');this.status=0;}"
-    "  else{var r=__http_get(this._u);this.responseText=(r===null?'':r);this.status=(r===null?0:200);}"
+    "  else{var r=(this._m==='POST')?__http_get(this._u,String(body||'')):__http_get(this._u);this.responseText=(r===null?'':r);this.status=(r===null?0:200);}"
     "  this.readyState=4;"
     "  if(typeof this.onreadystatechange==='function')this.onreadystatechange();"
     "  if(typeof this.onload==='function')this.onload();"
@@ -130,6 +142,10 @@ static const char * XHR_PRELUDE =
     "function updateWasteIcon2(){};"
     "var registry={registerWidget:function(){},unregisterWidget:function(){}};"
     "var iconLabelsJson={};"
+    /* In the stock app these are properties of the QML app object, and some
+     * providers (the Ximmio/2go-mobile ones) read them from a second function
+     * outside readCalendar's parameters — so they must exist as globals. */
+    "var extraDates=[];var enableCreateICS=true;"
     /* code -> friendly name, copied verbatim from the stock WastecollectionApp.qml */
     "function wasteTypeFriendlyName(c){switch(String(c)){"
     "case '0':return 'Restafval';case '1':return 'Plastic/Metaal/Drankpakken';"
@@ -181,7 +197,7 @@ int main(int argc, char ** argv) {
     if (!cache_fresh) {
         char url[512];
         snprintf(url, sizeof url, "%swastecollectionProvider_%s.js", PLUGIN_BASE, pid);
-        script = http_get_ex(url, 1);
+        script = http_get_ex(url, 1, NULL);
         if (script && strlen(script) >= 50) {
             mkdir("/mnt/data/waste_plugins", 0755);
             char tmp_path[280];
