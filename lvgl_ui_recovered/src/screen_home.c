@@ -34,6 +34,7 @@
 #include "tile_slots.h"
 #include "tile_ext.h"
 #include "tile_wifiqr.h"
+#include "tile_water.h"
 #include "radar_view.h"
 #include "homey_parse.h"   /* hy_fold_text */
 #include "layout.h"
@@ -242,7 +243,6 @@ static lv_obj_t * lbl_bot_weather;
 static lv_obj_t * lbl_bot_waste;
 static lv_obj_t * lbl_inbox_main;
 static lv_obj_t * lbl_inbox_sub;
-static lv_obj_t * water_spinner;
 static lv_obj_t * forecast_box;
 static lv_obj_t * lbl_outside_main;
 static lv_obj_t * lbl_outside_sub;
@@ -2457,22 +2457,6 @@ static void update_tile_wxnow(void) {
     wxn_set(wxn_blk, &d);
 }
 
-/* The Water tile's big number: the meter reading (with the user's
- * correction), or today's usage in litres (Instellingen > Integraties).
- * A source without a meter reading (Eneco's water reader may give only the
- * flow and today's use) shows today. */
-static void water_main_text(char * b, size_t n) {
-    if (settings.water_tile_mode == 1 || (water_meter_m3() < 0 && energy_water_today_m3() >= 0)) {
-        float t = energy_water_today_m3();
-        if (t < 0) snprintf(b, n, "--");
-        else       snprintf(b, n, tr("%.0f L vandaag", "%.0f L today"), (double)t * 1000.0);
-    } else {
-        double m = water_meter_m3();
-        if (m < 0) snprintf(b, n, "-- m³");
-        else       snprintf(b, n, "%.3f m³", m);
-    }
-}
-
 static void update_tile_climate(void) {
     if (!tile_climate) return;
     float hum = toon_state.humidity;
@@ -3646,30 +3630,6 @@ static void refresh_cb(lv_timer_t * t) {
         }
     }
 
-    /* Water tile: only show values when water meter is connected (CR10) */
-    if (!slot_active[TILE_SLOT_WATER]) {
-        if (!water_available()) {                       /* energy.h: every water source */
-            if (lbl_inbox_main) ui_label_set_text(lbl_inbox_main, "--");
-            if (lbl_inbox_sub)  ui_label_set_text(lbl_inbox_sub, "");
-        } else {
-            if (lbl_inbox_main)
-                { char wb[32]; water_main_text(wb, sizeof wb); ui_label_set_text(lbl_inbox_main, wb); }
-            if (lbl_inbox_sub) {
-                float lpm = water_now_lpm(), sl = water_session_l();
-                if (lpm > 0.05f)
-                    ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min  +%.1f L", lpm, sl);
-                else if (sl > 0)
-                    ui_label_set_text_fmt(lbl_inbox_sub, tr("+%.1f L zojuist getapt", "+%.1f L just poured"), sl);
-                else
-                    ui_label_set_text(lbl_inbox_sub, "0.0 L/min");
-            }
-        }
-    }
-    /* (water_spinner visibility decided ONCE at the bottom of refresh_cb
-     * with the proper water_available() + >0.05 LPM gate. This earlier copy
-     * was a splat-recovery duplicate with a too-loose 0.01 threshold and
-     * no connected check, so meter wobble or stale data could leave the
-     * spinner running indefinitely. Dropped.) */
 
     /* Outside tile — current temp + short description. */
     if (lbl_outside_main) {
@@ -3683,13 +3643,6 @@ static void refresh_cb(lv_timer_t * t) {
        forced daily). Forced-hourly still falls back to daily if the hourly
        fetch has nothing yet. */
     home_band_fill();
-    /* Show the spinner only while water is actually flowing. */
-    if (water_spinner) {
-        if (water_now_lpm() > 0.05f)                    /* 0 without a source */
-            ui_obj_clear_flag(water_spinner, LV_OBJ_FLAG_HIDDEN);
-        else
-            ui_obj_add_flag(water_spinner, LV_OBJ_FLAG_HIDDEN);
-    }
 
     /* Outside tile — current temp + short description on second line. */
     if (lbl_outside_main && weather_state.connected) {
@@ -3769,30 +3722,6 @@ static void refresh_cb(lv_timer_t * t) {
         }
     }
 
-    /* Water tile: only show values when water meter is connected (CR10) */
-    if (!slot_active[TILE_SLOT_WATER]) {
-        if (!water_available()) {                       /* energy.h: every water source */
-            if (lbl_inbox_main) ui_label_set_text(lbl_inbox_main, "--");
-            if (lbl_inbox_sub)  ui_label_set_text(lbl_inbox_sub, "");
-        } else {
-            if (lbl_inbox_main)
-                { char wb[32]; water_main_text(wb, sizeof wb); ui_label_set_text(lbl_inbox_main, wb); }
-            if (lbl_inbox_sub) {
-                float lpm = water_now_lpm(), sl = water_session_l();
-                if (lpm > 0.05f)
-                    ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min  +%.1f L", lpm, sl);
-                else if (sl > 0)
-                    ui_label_set_text_fmt(lbl_inbox_sub, tr("+%.1f L zojuist getapt", "+%.1f L just poured"), sl);
-                else
-                    ui_label_set_text(lbl_inbox_sub, "0.0 L/min");
-            }
-        }
-    }
-    /* (water_spinner visibility decided ONCE at the bottom of refresh_cb
-     * with the proper water_available() + >0.05 LPM gate. This earlier copy
-     * was a splat-recovery duplicate with a too-loose 0.01 threshold and
-     * no connected check, so meter wobble or stale data could leave the
-     * spinner running indefinitely. Dropped.) */
 
     /* Outside tile — current temp + short description. */
     if (lbl_outside_main) {
@@ -3814,18 +3743,8 @@ static void refresh_cb(lv_timer_t * t) {
        clobbering the real waste-pickup text written earlier in this
        refresh callback.) */
 
-    /* Water tile: only show values when water meter is connected (CR10) */
-    if (!slot_active[TILE_SLOT_WATER]) {
-        if (!water_available()) {
-            if (lbl_inbox_main) ui_label_set_text(lbl_inbox_main, "--");
-            if (lbl_inbox_sub)  ui_label_set_text(lbl_inbox_sub, "");
-        } else {
-            if (lbl_inbox_main)
-                { char wb[32]; water_main_text(wb, sizeof wb); ui_label_set_text(lbl_inbox_main, wb); }
-            if (lbl_inbox_sub)
-                ui_label_set_text_fmt(lbl_inbox_sub, "%.1f L/min", water_now_lpm());
-        }
-    }
+    /* Water tile (tile_water.c): its value, or left to an app bound to the slot; spinner. */
+    wt_tile_update(slot_active[TILE_SLOT_WATER]);
 
     /* Devices button: only once some device backend is configured (Hue and
      * Z-Wave lists arrive asynchronously, so this is decided per tick). */
@@ -5936,28 +5855,9 @@ lv_obj_t * screen_home_create(void) {
     lv_obj_add_event_cb(tile_family, on_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
     lv_obj_add_event_cb(tile_vent,   on_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
     lv_obj_add_event_cb(tile_water,  on_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
-    lbl_inbox_main = lv_label_create(water_t.tile);
-    ui_obj_set_style_text_color(lbl_inbox_main, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(lbl_inbox_main, SF(28), 0);
-    ui_label_set_text(lbl_inbox_main, "-- m³");
-    /* +6 matches the Energy tile so the two big numbers line up vertically. */
-    ui_obj_align(lbl_inbox_main, LV_ALIGN_CENTER, 0, 6);
-    lbl_inbox_sub = lv_label_create(water_t.tile);
-    ui_obj_set_style_text_color(lbl_inbox_sub, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_inbox_sub, SF(18), 0);
-    ui_label_set_text(lbl_inbox_sub, "-- L/min");
-    ui_obj_align(lbl_inbox_sub, LV_ALIGN_BOTTOM_MID, 0, -4);
-
-    /* Spinner overlay: visible only while water is flowing. lv_spinner draws
-       a continuously-rotating arc that reads as "something is moving". */
-    water_spinner = lv_spinner_create(water_t.tile, 1200, 80);
-    lv_obj_set_size(water_spinner, 48, 48);
-    ui_obj_align(water_spinner, LV_ALIGN_TOP_RIGHT, -4, 4);
-    ui_obj_set_style_arc_color(water_spinner, lv_color_hex(0x223344), LV_PART_MAIN);
-    ui_obj_set_style_arc_color(water_spinner, lv_color_hex(0x44aaff), LV_PART_INDICATOR);
-    lv_obj_set_style_arc_width(water_spinner, 6, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(water_spinner, 6, LV_PART_INDICATOR);
-    ui_obj_add_flag(water_spinner, LV_OBJ_FLAG_HIDDEN);
+    /* the big number, the flow line and the spinner (tile_water.c); the two labels also
+     * show an app bound to this slot */
+    wt_tile_build(water_t.tile, &lbl_inbox_main, &lbl_inbox_sub);
 
     /* ---- Page-1 tile overlay (revealed by swiping the tile zone left) ----
      * Four configurable slots; tapping one opens the tile-slots picker so the
@@ -6496,7 +6396,7 @@ void screen_home_destroy(void) {
         lbl_bot_waste = NULL;
         lbl_inbox_main = NULL;
         lbl_inbox_sub = NULL;
-        water_spinner = NULL;
+        wt_tile_forget();
         forecast_box = NULL;
         lbl_outside_main = NULL;
         lbl_outside_sub = NULL;
