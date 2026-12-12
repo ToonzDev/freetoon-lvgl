@@ -11,6 +11,9 @@
 #include "inbox.h"
 #include "boxtalk.h"
 #include "thermostat.h"
+#ifdef WASM_BUILD
+#  include <emscripten.h>   /* EM_JS (Life360 map JS-fetch path) */
+#endif
 #include "icons.h"
 #include "homewizard.h"
 #include "energy.h"
