@@ -58,4 +58,10 @@ void open_energy_stats(lv_event_t * e);
 void open_tile_slots_modal(lv_event_t * e);
 lv_obj_t * marketplace_button(lv_obj_t * parent);   /* "Marketplace openen" at the bottom right */
 
+/* ---- settings_uimode.c: UI-modus ---- */
+enum { UIM_QTGUI, UIM_TO_RETOON, UIM_BACK_TO_RETOON };   /* the confirm dialog's kind */
+void open_uimode_modal(lv_event_t * e);
+void uimode_dialog_open(int kind);        /* also sim hooks */
+void on_uimode_confirm_yes(lv_event_t * e);
+
 #endif
