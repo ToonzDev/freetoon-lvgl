@@ -22,9 +22,20 @@ lv_obj_t * modal_small_btn(lv_obj_t * parent, int w, const char * txt, uint32_t 
                            lv_event_cb_t cb, int ud);
 void ft_lan_ip(char * out, size_t n);   /* this Toon's LAN address, for "open in a browser" hints */
 
+/* The open window and its live refresh: set modal_tick_fn and create modal_timer
+ * (lv_timer_create(modal_timer_cb, ms, NULL)) for a window that updates itself; modal_close()
+ * stops both. */
+extern lv_obj_t * cur_modal;                /* backdrop of the topmost open window */
+extern lv_timer_t * modal_timer;
+extern void (*modal_tick_fn)(void);
+void modal_timer_cb(lv_timer_t * t);
+
 /* ---- settings_notify.c: Meldingen (#102) and Geluid (ReToon) ---- */
 void open_notify_modal(lv_event_t * e);
 void open_sound_modal(lv_event_t * e);
 void on_snd_test(lv_event_t * e);
+
+/* ---- settings_telegram.c: Telegram bot ---- */
+void open_telegram_modal(lv_event_t * e);
 
 #endif
