@@ -98,6 +98,12 @@ static void on_anim_dim_change(lv_event_t * e) {
     settings_save();
 }
 
+static void on_weather_anim_change(lv_event_t * e) {
+    lv_obj_t * sw = lv_event_get_target(e);
+    settings.weather_anim_enabled = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    settings_save();
+}
+
 static void on_anim_test_click(lv_event_t * e) {
     anim_effect_t eff = (anim_effect_t)(intptr_t)lv_event_get_user_data(e);
     if (eff == ANIM_EFFECT_NONE) {
@@ -135,6 +141,10 @@ void open_anim_modal(lv_event_t * e) {
 
     r = panel_row(p, y, tr("Zichtbaar in dimstand", "Visible on dim screen"), NULL);
     sw_anim_dim = row_switch(r, settings.anim_dim_enabled, on_anim_dim_change);
+    y += 86;
+
+    r = panel_row(p, y, tr("Weeranimaties (regen, zon, bliksem)", "Weather animations (rain, sun, lightning)"), NULL);
+    row_switch(r, settings.weather_anim_enabled, on_weather_anim_change);
     y += 86;
 
     /* Effect test row */
