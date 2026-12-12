@@ -543,6 +543,10 @@ typedef struct {
      * "<AABBCCDDEEFF>,<name>,<press>,<double>,<long>;..." */
     int   ble_enabled;
     char  ble_sensors[512];
+    /* Ketel via Toon, boiler side (boiler_remote.c): the IPv4 address of the room Toon whose
+     * heartbeats may drive this Toon's boiler. Required on ReToon; on stock only checked when
+     * set. Empty = none. */
+    char  boiler_remote_sender[64];
 } settings_t;
 
 #define FORECAST_AUTO   0

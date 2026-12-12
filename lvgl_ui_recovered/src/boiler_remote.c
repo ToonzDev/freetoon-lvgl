@@ -6,6 +6,7 @@
 #include "platform.h"
 #include "boxtalk.h"        /* toon_state (ReToon: toon-boilerd's heat request) */
 #include "retoon_bridge.h"
+#include "thermostat.h"
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -26,6 +27,7 @@
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
 static boiler_remote_status_t g_st = { .demand = -1, .remote_temp = -99, .remote_burner = -1 };
 static int g_hb_safe = 600;
+static int g_hb_sp = -1;               /* boiler side: wanted setpoint from the heartbeat (centi) */
 
 int boiler_remote_host_ok(const char * h) {
     if (!h || !h[0] || strlen(h) > 63) return 0;
@@ -69,7 +71,7 @@ static int happ_get(const char * host, const char * query, char * out, size_t n)
 }
 
 /* POST the heartbeat to FreeToon on the boiler Toon (IPv4 only). 1 = answered 200. */
-static int post_heartbeat(const char * host, int on, int safe) {
+static int post_heartbeat(const char * host, int on, int safe, int sp) {
     char ip[64];
     snprintf(ip, sizeof ip, "%s", host);
     char * c = strchr(ip, ':');
@@ -90,7 +92,7 @@ static int post_heartbeat(const char * host, int on, int safe) {
     int ok = 0;
     if (connect(s, (struct sockaddr *)&a, sizeof a) == 0) {
         char body[64], req[320];
-        int bl = snprintf(body, sizeof body, "{\"on\":%d,\"safe\":%d}", on ? 1 : 0, safe);
+        int bl = snprintf(body, sizeof body, "{\"on\":%d,\"safe\":%d,\"sp\":%d}", on ? 1 : 0, safe, sp);
         int n = snprintf(req, sizeof req,
             "POST /api/v1/boiler/remote HTTP/1.0\r\nHost: %s:%d\r\nContent-Type: application/json\r\n"
             "Content-Length: %d\r\nConnection: close\r\n\r\n%s", ip, port, bl, body);
@@ -125,7 +127,11 @@ static void send_remote(const char * host, int on) {
         mj_num(body, "currentSetpoint", &cs);
         if (ps > 0) happ_get(host, "changeSchemeState&state=0", body, sizeof body);
     }
-    int hb = post_heartbeat(host, on, settings.boiler_remote_off);
+    int hb = post_heartbeat(host, on, settings.boiler_remote_off, sp);
+    /* a boiler Toon on ReToon has no happ: then FreeToon there taking the heartbeat (which
+     * carries the setpoint) is the answer */
+    int via_ft = !ok && hb;
+    if (via_ft) ok = 1;
     pthread_mutex_lock(&g_mtx);
     int was = g_st.reachable, prev_sp = g_st.sent_setpoint;
     g_st.reachable = ok;
@@ -139,7 +145,8 @@ static void send_remote(const char * host, int on) {
     pthread_mutex_unlock(&g_mtx);
     if (ok != was || sp != prev_sp)
         fprintf(stderr, "[boiler-remote] %s -> %s: setpoint %.1f%s%s\n", ok ? "sent" : "FAILED", host,
-                sp / 100.0, ps > 0 ? ", programme switched off" : "", hb ? ", safety net on" : "");
+                sp / 100.0, ps > 0 ? ", programme switched off" : "",
+                via_ft ? " (FreeToon on the boiler Toon, no happ: ReToon), safety net on" : hb ? ", safety net on" : "");
 }
 
 /* Boiler side: heartbeats stopped -> own happ on the safe setpoint, once. */
@@ -154,6 +161,12 @@ static void watchdog(time_t now) {
     if (trip) g_st.hb_tripped = 1;
     pthread_mutex_unlock(&g_mtx);
     if (!trip) return;
+    if (platform_is_retoon()) {                /* no happ: toon-boilerd, programme off */
+        int rc = thermostat_set_manual() | thermostat_set_setpoint(safe / 100.0f);
+        fprintf(stderr, "[boiler-remote] no word from %s for %lds: safe setpoint %.1f via ReToon (%s)\n",
+                from, silence, safe / 100.0, rc == 0 ? "queued" : "FAILED");
+        return;
+    }
     char url[128], body[256] = "";
     snprintf(url, sizeof url, "%s/happ_thermstat?action=setSetpoint&Setpoint=%d", local_base(), safe);
     int rc = http_fetch_to(url, body, sizeof body, 5);
@@ -162,14 +175,25 @@ static void watchdog(time_t now) {
 }
 
 int boiler_remote_heartbeat(const char * peer_ip, const char * body) {
-    /* The boiler side is stock only: a ReToon boiler Toon has no happ_thermstat for the room
-     * Toon's commands, and the safety net would have to set toon-boilerd. Refused, so the
-     * room Toon does not report a safety net that is not there. */
-    if (platform_is_retoon()) return -1;
-    double on = -1, safe = 600;
+    /* Only from the room Toon set here: required on ReToon, where the heartbeat drives
+     * toon-boilerd; on stock checked when set. */
+    const char * allowed = settings.boiler_remote_sender;
+    if (allowed[0] ? strcmp(allowed, peer_ip) != 0 : platform_is_retoon()) {
+        static char refused[48];
+        if (strcmp(refused, peer_ip)) {        /* log each new peer once */
+            snprintf(refused, sizeof refused, "%s", peer_ip);
+            fprintf(stderr, "[boiler-remote] heartbeat from %s refused: %s\n", peer_ip,
+                    allowed[0] ? "not the room Toon set here" : "no room Toon set here (needed on ReToon)");
+        }
+        return -2;
+    }
+    double on = -1, safe = 600, sp = -1;
     if (!mj_num(body, "on", &on)) return -1;
     mj_num(body, "safe", &safe);
     if (safe < 600 || safe > 3000) safe = 600;
+    mj_num(body, "sp", &sp);
+    if (sp < 600 || sp > 3000) sp = -1;
+    if (platform_is_retoon() && sp < 0) return -1;     /* an older room Toon: no setpoint to set */
     pthread_mutex_lock(&g_mtx);
     if (g_st.hb_tripped || !g_st.hb_last)
         fprintf(stderr, "[boiler-remote] heartbeat from %s: this Toon's boiler is driven remotely "
@@ -177,9 +201,31 @@ int boiler_remote_heartbeat(const char * peer_ip, const char * body) {
     g_st.hb_last = time(NULL);
     g_st.hb_tripped = 0;
     g_hb_safe = (int)safe;
+    g_hb_sp = (int)sp;
     snprintf(g_st.hb_from, sizeof g_st.hb_from, "%s", peer_ip);
     pthread_mutex_unlock(&g_mtx);
     return 0;
+}
+
+/* Boiler side on ReToon: the heartbeat's setpoint onto toon-boilerd, programme off. Applied
+ * from this thread (not the web request), and again when something else changed it (the
+ * programme, a user), at most every 30 s while toon-boilerd's state catches up. */
+static void apply_remote(time_t now) {
+    static time_t last_apply;
+    if (!platform_is_retoon()) return;
+    pthread_mutex_lock(&g_mtx);
+    int sp = g_hb_sp, live = g_st.hb_last && !g_st.hb_tripped;
+    char from[48];
+    snprintf(from, sizeof from, "%s", g_st.hb_from);
+    pthread_mutex_unlock(&g_mtx);
+    if (!live || sp < 0 || now - last_apply < 30) return;
+    float want = sp / 100.0f, cur = toon_state.setpoint;
+    int manual = toon_state.program_state == 0;            /* PROG_MANUAL */
+    if (manual && cur > want - 0.05f && cur < want + 0.05f) return;
+    last_apply = now;
+    int rc = (manual ? 0 : thermostat_set_manual()) | thermostat_set_setpoint(want);
+    fprintf(stderr, "[boiler-remote] setpoint %.1f%s via ReToon (driven by %s)%s\n", want,
+            manual ? "" : ", programme off", from, rc == 0 ? "" : " - FAILED");
 }
 
 static void * thread_fn(void * arg) {
@@ -192,6 +238,7 @@ static void * thread_fn(void * arg) {
     for (;;) {
         time_t now = time(NULL);
         watchdog(now);
+        apply_remote(now);
         const char * host = settings.boiler_remote_host;
         int configured = host[0] && boiler_remote_host_ok(host);
         pthread_mutex_lock(&g_mtx);

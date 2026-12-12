@@ -17,11 +17,16 @@
  * safe (off) setpoint, so a sender that dies while "on" does not leave the
  * boiler heating the cold room towards 30 degrees.
  *
- * ReToon (#121, decided 2026-12-11): the sender (room Toon) may run ReToon:
- * its heat demand is then toon-boilerd's "heat" instead of happ's burnerInfo.
- * The boiler Toon must run the stock software (its happ_thermstat takes the
- * commands): a ReToon Toon refuses the heartbeat, so it never trips the
- * safety net, and the room Toon shows "no safety net" / "not reachable".
+ * ReToon (#121, decided 2026-12-11/12): either Toon may run ReToon.
+ *   - room Toon on ReToon: its heat demand is toon-boilerd's "heat" instead
+ *     of happ's burnerInfo;
+ *   - boiler Toon on ReToon: it has no happ_thermstat, so the heartbeat
+ *     carries the wanted setpoint ("sp"); FreeToon there sets toon-boilerd's
+ *     setpoint with its programme off, and its safety net sets toon-boilerd.
+ * The heartbeat has no password (LAN only), so a boiler Toon only takes it
+ * from the room Toon in settings.boiler_remote_sender: required on ReToon
+ * (it would be a new opening there), on stock only checked when set (stock
+ * happ_thermstat is as open on :80 anyway).
  */
 #include <time.h>
 
@@ -44,8 +49,9 @@ typedef struct {
 
 int  boiler_remote_start(void);
 void boiler_remote_status(boiler_remote_status_t * out);
-/* Heartbeat from a sender (pwa_server, already checked for the peer):
- * body {"on":0|1,"safe":600}. 0 = accepted. */
+/* Heartbeat from a sender (pwa_server, already checked for a LAN peer):
+ * body {"on":0|1,"safe":600[,"sp":3000]}. 0 = accepted, -1 = bad body,
+ * -2 = not from the room Toon this Toon takes orders from. */
 int  boiler_remote_heartbeat(const char * peer_ip, const char * body);
 /* 1 when host is a plain IPv4 address or host name (it goes into a URL). */
 int  boiler_remote_host_ok(const char * host);

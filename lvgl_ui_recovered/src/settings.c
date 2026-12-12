@@ -302,6 +302,8 @@ void settings_load(void) {
             snprintf(settings.boiler_remote_host, sizeof settings.boiler_remote_host, "%s", v);
         else if (strcmp(k, "boiler_remote_on")  == 0) { if (iv >= 600 && iv <= 3000) settings.boiler_remote_on = iv; }
         else if (strcmp(k, "boiler_remote_off") == 0) { if (iv >= 600 && iv <= 3000) settings.boiler_remote_off = iv; }
+        else if (strcmp(k, "boiler_remote_sender") == 0)
+            snprintf(settings.boiler_remote_sender, sizeof settings.boiler_remote_sender, "%s", v);
         else if (strcmp(k, "dyn_tariff")        == 0) settings.dyn_elec = settings.dyn_gas = iv ? 1 : 0; /* legacy: both */
         else if (strcmp(k, "dyn_elec")          == 0) settings.dyn_elec          = iv ? 1 : 0;
         else if (strcmp(k, "dyn_gas")           == 0) settings.dyn_gas           = iv ? 1 : 0;
@@ -991,7 +993,7 @@ static void sanitize_all_strings(void) {
         settings.mqtt_pass, settings.domoticz_host, settings.homey_host,
         settings.tile_light1, settings.tile_light2, settings.tile_light3,
         settings.tile_light4, settings.tile_light5, settings.tile_light6,
-        settings.tile_light7, settings.tile_light8, settings.master_host, settings.boiler_remote_host,
+        settings.tile_light7, settings.tile_light8, settings.master_host, settings.boiler_remote_host, settings.boiler_remote_sender,
         settings.tile_flows,
         settings.tile_slot_home[0], settings.tile_slot_home[1], settings.tile_slot_home[2],
         settings.tile_slot_home[3], settings.tile_slot_dim,
@@ -1177,6 +1179,7 @@ static void settings_write_file(void) {
     fprintf(f, "boiler_remote_host=%s\n", settings.boiler_remote_host);
     fprintf(f, "boiler_remote_on=%d\n",  settings.boiler_remote_on);
     fprintf(f, "boiler_remote_off=%d\n", settings.boiler_remote_off);
+    fprintf(f, "boiler_remote_sender=%s\n", settings.boiler_remote_sender);
     fprintf(f, "dim_elec_max_kwh=%d\n",  settings.dim_elec_max_kwh);
     fprintf(f, "dim_waste_lead_days=%d\n", settings.dim_waste_lead_days);
     fprintf(f, "dim_waste_hour=%d\n",      settings.dim_waste_hour);

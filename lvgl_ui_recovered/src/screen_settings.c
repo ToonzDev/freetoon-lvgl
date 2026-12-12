@@ -3609,7 +3609,7 @@ lv_obj_t * screen_settings_open_telegram(void) {
 
 /* Boiler on another Toon (boiler_remote.h): this Toon decides when to heat,
  * the Toon wired to the boiler is set to the "on" / "off" setpoint. */
-static lv_obj_t * ta_br_host, * ta_br_on, * ta_br_off, * lbl_br_status, * lbl_br_msg;
+static lv_obj_t * ta_br_host, * ta_br_on, * ta_br_off, * ta_br_sender, * lbl_br_status, * lbl_br_msg;
 static void br_tick(void) {
     if (!lbl_br_status) return;
     boiler_remote_status_t st;
@@ -3660,6 +3660,15 @@ static void on_br_save(lv_event_t * e) {
         lv_label_set_text(lbl_br_msg, tr("Ongeldig adres.", "Invalid address."));
         return;
     }
+    const char * sd = lv_textarea_get_text(ta_br_sender);
+    char sender[64];
+    snprintf(sender, sizeof sender, "%s", sd ? sd : "");
+    struct in_addr sa;
+    if (sender[0] && inet_pton(AF_INET, sender, &sa) != 1) {
+        lv_label_set_text(lbl_br_msg, tr("Kamer-Toon: vul een IP-adres in (bijv. 192.168.1.20).",
+                                         "Room Toon: enter an IP address (e.g. 192.168.1.20)."));
+        return;
+    }
     int on = br_parse_c(ta_br_on, 3000), off = br_parse_c(ta_br_off, 600);
     if (on < 0 || off < 0 || off >= on) {
         lv_label_set_text(lbl_br_msg, tr("Setpoints tussen 6 en 30°C, aan hoger dan uit.",
@@ -3669,6 +3678,7 @@ static void on_br_save(lv_event_t * e) {
     snprintf(settings.boiler_remote_host, sizeof settings.boiler_remote_host, "%s", host);
     settings.boiler_remote_on = on;
     settings.boiler_remote_off = off;
+    snprintf(settings.boiler_remote_sender, sizeof settings.boiler_remote_sender, "%s", sender);
     settings_save();
     lv_label_set_text(lbl_br_msg, host[0] ? tr("Opgeslagen. De ketel-Toon wordt binnen enkele seconden aangestuurd.",
                                                "Saved. The boiler Toon is driven within seconds.")
@@ -3699,14 +3709,16 @@ static void open_boiler_remote_modal(lv_event_t * e) {
     lv_obj_set_style_text_font(hint, SF(16), 0);
     lv_obj_set_width(hint, SX(790));
     lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(hint, tr("Hangt de ketel aan een andere Toon (bijvoorbeeld in een koude ruimte)? Deze Toon bepaalt dan "
-                               "wanneer er gestookt wordt; de ketel-Toon wordt op het aan- of uit-setpoint gezet, met zijn "
-                               "programma uit (zoals Thermostat+ in 'Local'). Draait er FreeToon op de ketel-Toon, dan valt "
-                               "die na 15 minuten zonder bericht van deze Toon terug op het uit-setpoint. Leeg = uit.",
-                               "Is the boiler wired to another Toon (e.g. in a cold room)? This Toon decides when to heat; "
-                               "the boiler Toon is set to the on or off setpoint, its programme off (like Thermostat+ "
-                               "'Local'). With FreeToon on the boiler Toon, it falls back to the off setpoint after 15 "
-                               "minutes without word from this Toon. Empty = off."));
+    lv_label_set_text(hint, tr("Hangt de ketel aan een andere Toon (bijvoorbeeld in een koude ruimte)? Vul op de kamer-Toon het "
+                               "IP van de ketel-Toon in: de kamer-Toon bepaalt dan wanneer er gestookt wordt en zet de ketel-Toon "
+                               "op het aan- of uit-setpoint, met zijn programma uit. Draait er FreeToon op de ketel-Toon, dan valt "
+                               "die na 15 minuten zonder bericht terug op het uit-setpoint. Op de ketel-Toon het IP van de "
+                               "kamer-Toon invullen: nodig als de ketel-Toon ReToon draait. Leeg = uit.",
+                               "Is the boiler wired to another Toon (e.g. in a cold room)? On the room Toon, enter the boiler "
+                               "Toon's IP: the room Toon then decides when to heat and sets the boiler Toon to the on or off "
+                               "setpoint, its programme off. With FreeToon on the boiler Toon, it falls back to the off setpoint "
+                               "after 15 minutes without word. On the boiler Toon, enter the room Toon's IP: needed when the "
+                               "boiler Toon runs ReToon. Empty = off."));
     lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), y);
     lv_obj_update_layout(hint);
     y += lv_obj_get_height(hint) + 24;
@@ -3715,7 +3727,8 @@ static void open_boiler_remote_modal(lv_event_t * e) {
     snprintf(off, sizeof off, "%.1f", settings.boiler_remote_off / 100.0);
     ta_br_host = br_ta(p, tr("IP van de ketel-Toon:", "Boiler Toon IP:"), settings.boiler_remote_host, y, SX(300)); y += 62;
     ta_br_on   = br_ta(p, tr("Aan-setpoint (°C):", "On setpoint (°C):"), on, y, SX(140)); y += 62;
-    ta_br_off  = br_ta(p, tr("Uit-setpoint (°C):", "Off setpoint (°C):"), off, y, SX(140)); y += 66;
+    ta_br_off  = br_ta(p, tr("Uit-setpoint (°C):", "Off setpoint (°C):"), off, y, SX(140)); y += 62;
+    ta_br_sender = br_ta(p, tr("IP van de kamer-Toon:", "Room Toon IP:"), settings.boiler_remote_sender, y, SX(300)); y += 66;
 
     lv_obj_t * btn = lv_btn_create(p);
     lv_obj_set_size(btn, (DISP_VER < 600 ? 160 : SX(180)), SY(50));

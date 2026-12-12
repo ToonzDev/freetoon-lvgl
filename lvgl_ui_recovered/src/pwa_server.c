@@ -3873,7 +3873,9 @@ static int handle_boiler_remote_post(int fd, const char * body) {
     if (!priv || (settings.client_mode && settings.master_host[0] && inet_pton(AF_INET, settings.master_host, &m) == 1 &&
                   m.s_addr != peer.sin_addr.s_addr && (a >> 24) != 127))
         return send_status(fd, 403, "Forbidden", "{\"err\":\"not from this LAN / master\"}");
-    if (boiler_remote_heartbeat(ip, body) != 0)
+    int hb = boiler_remote_heartbeat(ip, body);
+    if (hb == -2) return send_status(fd, 403, "Forbidden", "{\"err\":\"not the room Toon set on this Toon\"}");
+    if (hb != 0)
         return send_status(fd, 400, "Bad Request", "{\"err\":\"need {\\\"on\\\":0|1}\"}");
     return send_json_response(fd, 200, "{\"ok\":true}");
 }
