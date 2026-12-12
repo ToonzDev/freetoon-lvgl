@@ -1,0 +1,808 @@
+/*
+ * settings_devices.c - Settings windows for devices and their sources: Adapters, Domoticz,
+ * Homey, Philips Hue, and the tiles that open other screens (Marketplace, Crypto,
+ * Temperatuurlog, Programma, Z-Wave), plus the "restart the UI" confirm. Moved out of
+ * screen_settings.c (#104); the shared window helpers are in settings_internal.h.
+ */
+#include "screens.h"
+#include "strutil.h"
+#include "shell_util.h"
+#include "boiler_remote.h"
+#include "platform.h"
+#include "ui_lazy.h"
+#include "display.h"
+#include "settings.h"
+#include "energy.h"   /* water_meter_m3 */
+#include "notify_ext.h"
+#include "theme.h"
+#include "i18n.h"
+#include "domoticz.h"
+#include "homey.h"
+#include "otgw.h"
+#include "ventilation.h"
+#include "ha_mqtt.h"
+#include "video.h"
+#include "hue.h"
+#include "homeassistant.h"
+#include "calendar.h"
+#include "weather.h"
+#include "backlight.h"
+#include "boxtalk.h"
+#include "thermostat.h"
+#include "wifi.h"
+#include "icons.h"
+#include "wxicon.h"
+#include "tile_slots.h"
+#include "tile_ext.h"
+#include "tile_wifiqr.h"
+#include "pin_modal.h"      /* pin_gate */
+#include "homey_parse.h"   /* hy_fold_text */
+#include "news.h"
+#include "wastecollection.h"
+#include "update_check.h"
+#include "update_modal.h"
+#include "app_updates.h"
+#include "homewizard.h"
+#include "rrd_repair.h"
+#include "anim_overlay.h"
+#include "clock_studio.h"
+#include "telegram.h"
+#include "pwa_server.h"
+#include "retoon_bridge.h"   /* retoon_hvac */
+#include "retoon_hvac_ui.h"
+#include "sound.h"           /* Geluid (ReToon) */
+#include "blesens.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <ctype.h>
+#include <unistd.h>
+#include <pthread.h>
+#include "client_link.h"   /* client_link_check_master */
+#include <sys/stat.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <net/if.h>
+#include <stdlib.h>
+#include "settings_internal.h"
+/* Marketplace tile-tap: push the marketplace browser screen onto the
+ * navigation stack. The browser does its own HTTP fetch in a background
+ * thread, so this returns immediately. */
+void open_marketplace(lv_event_t * e) {
+    (void)e;
+    ui_push(screen_marketplace_create());
+}
+
+/* Crypto tile-tap: live-search picker for the crypto integration's coins. */
+void open_crypto_picker(lv_event_t * e) {
+    (void)e;
+    ui_push_owned(screen_crypto_picker_create());
+}
+
+void open_templogger(lv_event_t * e) {
+    (void)e;
+    ui_push_owned(screen_chart_24h_create(tile_slots_integration_by_id("temperaturelogger")));
+}
+
+/* Programma tile-tap: push the weekly thermostat schedule screen directly. */
+void open_program_screen(lv_event_t * e) {
+    (void)e;
+    ui_push(screen_schedule_create());
+}
+
+/* Z-Wave tile-tap: push the built-in Z-Wave controller management screen. */
+void open_zwave(lv_event_t * e) {
+    (void)e;
+    ui_push(screen_zwave_create());
+}
+
+/* Adapters tile-tap: push the meter/boiler adapter status + diagnostics screen. */
+/* Restart the freetoon UI from within the UI, or fully reboot the Toon device.
+ * UI restart: _exit(0) → ui_launcher.sh respawns toonui (re-reading toonui.cfg).
+ * Toon reboot: sync + /sbin/reboot. Confirm-gated to avoid an accidental tap. */
+static lv_obj_t * g_restart_modal = NULL;
+static lv_obj_t * g_restart_lbl = NULL;
+static lv_obj_t * g_restart_btn_cancel = NULL;
+static lv_obj_t * g_restart_btn_ui = NULL;
+static lv_obj_t * g_restart_btn_reboot = NULL;
+
+static void restart_dismiss(void) {
+    if (g_restart_modal) {
+        lv_obj_del(g_restart_modal);
+        g_restart_modal = NULL;
+        g_restart_lbl = NULL;
+        g_restart_btn_cancel = NULL;
+        g_restart_btn_ui = NULL;
+        g_restart_btn_reboot = NULL;
+    }
+}
+static void on_restart_no(lv_event_t * e)  { (void)e; restart_dismiss(); }
+
+static void on_restart_ui(lv_event_t * e) {
+    (void)e;
+    if (g_restart_btn_cancel) lv_obj_add_flag(g_restart_btn_cancel, LV_OBJ_FLAG_HIDDEN);
+    if (g_restart_btn_ui)     lv_obj_add_flag(g_restart_btn_ui, LV_OBJ_FLAG_HIDDEN);
+    if (g_restart_btn_reboot) lv_obj_add_flag(g_restart_btn_reboot, LV_OBJ_FLAG_HIDDEN);
+    if (g_restart_lbl) {
+        lv_label_set_text(g_restart_lbl, tr("freetoon-UI wordt herstart...\n\nEven geduld.",
+                                            "Restarting freetoon UI...\nPlease wait."));
+        lv_obj_set_style_text_color(g_restart_lbl, lv_color_hex(0xffcc66), 0);
+    }
+    lv_refr_now(NULL);
+    settings_save();
+    fprintf(stderr, "[settings] user requested UI restart — exiting\n");
+    ui_request_restart();
+}
+
+static void on_restart_reboot(lv_event_t * e) {
+    (void)e;
+    if (g_restart_btn_cancel) lv_obj_add_flag(g_restart_btn_cancel, LV_OBJ_FLAG_HIDDEN);
+    if (g_restart_btn_ui)     lv_obj_add_flag(g_restart_btn_ui, LV_OBJ_FLAG_HIDDEN);
+    if (g_restart_btn_reboot) lv_obj_add_flag(g_restart_btn_reboot, LV_OBJ_FLAG_HIDDEN);
+    if (g_restart_lbl) {
+        lv_label_set_text(g_restart_lbl, tr("Toon wordt herstart...\n\nHet apparaat start opnieuw op.",
+                                            "Rebooting Toon...\nThe device is restarting."));
+        lv_obj_set_style_text_color(g_restart_lbl, lv_color_hex(0xffcc66), 0);
+    }
+    lv_refr_now(NULL);
+    settings_save();
+    fprintf(stderr, "[settings] user requested device reboot — rebooting\n");
+    ui_request_reboot();
+}
+
+void open_restart_confirm(lv_event_t * e) {
+    (void)e;
+    /* Parent to the TOP LAYER, not scr_root: scr_root is vertically
+     * scrollable, so a modal placed there at (0,0) renders at the top of the
+     * scrolled content — off-screen when the user has scrolled down to (e.g.)
+     * the news section, which looked like "Apply did nothing". The top layer
+     * is viewport-fixed and always covers the screen. */
+    g_restart_modal = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(g_restart_modal, LV_HOR_RES, LV_VER_RES);
+    lv_obj_set_pos(g_restart_modal, 0, 0);
+    lv_obj_set_style_bg_color(g_restart_modal, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(g_restart_modal, LV_OPA_70, 0);
+    lv_obj_set_style_border_width(g_restart_modal, 0, 0);
+    lv_obj_clear_flag(g_restart_modal, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t * card = lv_obj_create(g_restart_modal);
+    lv_obj_set_size(card, SX(640), SY(320));
+    lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x16243a), 0);
+    lv_obj_set_style_border_width(card, 0, 0);
+    lv_obj_set_style_radius(card, 14, 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+    g_restart_lbl = lv_label_create(card);
+    lv_obj_set_style_text_color(g_restart_lbl, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(g_restart_lbl, SF(20), 0);
+    lv_obj_set_width(g_restart_lbl, SX(600));
+    lv_label_set_long_mode(g_restart_lbl, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(g_restart_lbl, tr(
+        "Herstarten\n\n"
+        "• freetoon-UI herstarten: herlaadt instellingen uit toonui.cfg en start de interface opnieuw.\n"
+        "• Toon herstarten: herstart het Toon-apparaat volledig (reboot).",
+        "Restart\n\n"
+        "• Restart freetoon UI: reloads settings from toonui.cfg and restarts the interface.\n"
+        "• Reboot Toon: fully reboots the Toon device."
+    ));
+    lv_obj_align(g_restart_lbl, LV_ALIGN_TOP_LEFT, SX(16), SY(16));
+
+    /* Button 1: Cancel (left) */
+    g_restart_btn_cancel = lv_btn_create(card);
+    lv_obj_set_size(g_restart_btn_cancel, SX(180), SY(52));
+    lv_obj_align(g_restart_btn_cancel, LV_ALIGN_BOTTOM_LEFT, SX(16), SY(-16));
+    lv_obj_set_style_bg_color(g_restart_btn_cancel, lv_color_hex(0x3a4658), 0);
+    lv_obj_add_event_cb(g_restart_btn_cancel, on_restart_no, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * nl = lv_label_create(g_restart_btn_cancel);
+    lv_label_set_text(nl, tr("Annuleren", "Cancel"));
+    lv_obj_set_style_text_font(nl, SF(18), 0);
+    lv_obj_center(nl);
+
+    /* Button 2: Restart UI (middle) */
+    g_restart_btn_ui = lv_btn_create(card);
+    lv_obj_set_size(g_restart_btn_ui, SX(185), SY(52));
+    lv_obj_align(g_restart_btn_ui, LV_ALIGN_BOTTOM_MID, 0, SY(-16));
+    lv_obj_set_style_bg_color(g_restart_btn_ui, lv_color_hex(0x2e6e3a), 0);
+    lv_obj_add_event_cb(g_restart_btn_ui, on_restart_ui, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * yl = lv_label_create(g_restart_btn_ui);
+    lv_label_set_text(yl, tr("UI herstarten", "Restart UI"));
+    lv_obj_set_style_text_font(yl, SF(18), 0);
+    lv_obj_center(yl);
+
+    /* Button 3: Reboot Toon device (right) */
+    g_restart_btn_reboot = lv_btn_create(card);
+    lv_obj_set_size(g_restart_btn_reboot, SX(185), SY(52));
+    lv_obj_align(g_restart_btn_reboot, LV_ALIGN_BOTTOM_RIGHT, SX(-16), SY(-16));
+    lv_obj_set_style_bg_color(g_restart_btn_reboot, lv_color_hex(0x9e382b), 0);
+    lv_obj_add_event_cb(g_restart_btn_reboot, on_restart_reboot, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * rl = lv_label_create(g_restart_btn_reboot);
+    lv_label_set_text(rl, tr("Toon herstarten", "Reboot Toon"));
+    lv_obj_set_style_text_font(rl, SF(18), 0);
+    lv_obj_center(rl);
+
+    lv_obj_set_ext_click_area(g_restart_btn_cancel, (DISP_VER < 600) ? 8 : 4);
+    lv_obj_set_ext_click_area(g_restart_btn_ui, (DISP_VER < 600) ? 8 : 4);
+    lv_obj_set_ext_click_area(g_restart_btn_reboot, (DISP_VER < 600) ? 8 : 4);
+}
+
+void open_adapters(lv_event_t * e) {
+    (void)e;
+    ui_push(screen_adapters_create());
+}
+
+/* On-device Domoticz config — host/user/enable can now be set on the Toon
+ * itself (previously PWA-only). "View lights/blinds" opens the device list. */
+static lv_obj_t * ta_domoticz_host = NULL;
+static lv_obj_t * ta_domoticz_user = NULL;
+static lv_obj_t * ta_domoticz_pass = NULL;
+static lv_obj_t * lbl_domoticz_result = NULL;
+
+static void on_domoticz_enabled_change(lv_event_t * e) {
+    settings.enable_domoticz =
+        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+    if (settings.enable_domoticz) domoticz_start();   /* once; it reads flag + host live */
+}
+/* Hidden devices off: they also leave the Verlichting tile ("not shown" means
+ * not pinned either; a pinned one would else stay as "Dev #<idx>"). Their
+ * places become empty; the older T1/T2 picks go back to none. */
+static int dz_idx_hidden(int idx) {
+    for (int i = 0; i < domoticz_state.count && i < DOMOTICZ_MAX_DEV; i++)
+        if (domoticz_state.dev[i].idx == idx) return domoticz_state.dev[i].hidden;
+    return 0;
+}
+static void dz_unpin_hidden(void) {
+    char * refs[8] = { settings.tile_light1, settings.tile_light2, settings.tile_light3,
+                       settings.tile_light4, settings.tile_light5, settings.tile_light6,
+                       settings.tile_light7, settings.tile_light8 };
+    for (int i = 0; i < 8; i++)
+        if (!strncmp(refs[i], "dz:", 3) && dz_idx_hidden(atoi(refs[i] + 3))) {
+            fprintf(stderr, "[domoticz] hidden device %s unpinned from the Verlichting tile\n", refs[i]);
+            refs[i][0] = 0;
+        }
+    if (settings.domoticz_tile_idx1 > 0 && dz_idx_hidden(settings.domoticz_tile_idx1)) settings.domoticz_tile_idx1 = -1;
+    if (settings.domoticz_tile_idx2 > 0 && dz_idx_hidden(settings.domoticz_tile_idx2)) settings.domoticz_tile_idx2 = -1;
+}
+
+static void on_domoticz_hidden_change(lv_event_t * e) {
+    settings.domoticz_show_hidden =
+        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    if (!settings.domoticz_show_hidden) dz_unpin_hidden();   /* while the list still has them */
+    settings_save();
+    domoticz_refresh_soon();                          /* the list follows within ~5 s */
+}
+static void on_domoticz_view_click(lv_event_t * e) {
+    (void)e;
+    ui_push(screen_domoticz_create());
+}
+static void on_domoticz_apply_click(lv_event_t * e) {
+    (void)e;
+    const char * h = lv_textarea_get_text(ta_domoticz_host);
+    const char * u = lv_textarea_get_text(ta_domoticz_user);
+    snprintf(settings.domoticz_host, sizeof(settings.domoticz_host), "%s", h ? h : "");
+    snprintf(settings.domoticz_user, sizeof(settings.domoticz_user), "%s", u ? u : "");
+    /* password: empty field = keep the stored one; no user = no password */
+    const char * pw = ta_domoticz_pass ? lv_textarea_get_text(ta_domoticz_pass) : NULL;
+    if (!settings.domoticz_user[0]) settings.domoticz_pass[0] = 0;
+    else if (pw && pw[0]) snprintf(settings.domoticz_pass, sizeof(settings.domoticz_pass), "%s", pw);
+    if (ta_domoticz_pass) {
+        lv_textarea_set_text(ta_domoticz_pass, "");
+        lv_textarea_set_placeholder_text(ta_domoticz_pass, settings.domoticz_pass[0]
+            ? tr("ingesteld - leeg laten om te houden", "set - leave empty to keep") : "");
+    }
+    if (settings.domoticz_host[0]) settings.enable_domoticz = 1;
+    settings_save();
+    extern void domoticz_reset_session(void);
+    domoticz_reset_session();      /* log in again, as this user */
+    extern int domoticz_start(void);
+    domoticz_start();    /* (re)connect with the new host */
+    if (!lbl_domoticz_result) return;
+    if (!settings.domoticz_host[0]) { lv_label_set_text(lbl_domoticz_result, tr("Vul eerst de host in (ip:poort).", "Enter the host first (ip:port).")); return; }
+
+    /* Real connection test via domoticz_probe(): it runs the exact auth ladder
+     * the live client uses — DMZSID session login (modern / "Login Page" mode)
+     * with an HTTP Basic fallback ("Basic Authentication" mode) — so the result
+     * reflects what the tile will actually do, instead of a Basic-only GET that
+     * falsely fails against a session-mode Domoticz. */
+    lv_label_set_text(lbl_domoticz_result, tr("Bezig met testen...", "Testing..."));
+    lv_refr_now(NULL);
+    extern int domoticz_probe(void);
+    int rc = domoticz_probe();
+    if (rc >= 1) {
+        lv_label_set_text_fmt(lbl_domoticz_result, tr("Verbonden - %d apparaten", "Connected - %d devices"), rc);
+    } else if (rc == 0) {
+        lv_label_set_text(lbl_domoticz_result, tr("Verbonden - geen licht/blind-apparaten gevonden.", "Connected - no light/blind devices found."));
+    } else if (rc == DZ_PROBE_AUTH) {
+        lv_label_set_text(lbl_domoticz_result, tr("Fout: inloggen vereist (gebruiker/wachtwoord).", "Error: login required (user/password)."));
+    } else {
+        lv_label_set_text(lbl_domoticz_result, tr("Fout: geen verbinding - controleer host/poort.", "Error: no connection - check host/port."));
+    }
+    lv_obj_scroll_to_view(lbl_domoticz_result, LV_ANIM_ON);
+}
+
+void open_domoticz(lv_event_t * e) {
+    (void)e;
+    lv_obj_t * p = modal_open("Domoticz", 540);
+    int is_t1 = (DISP_VER < 600);
+    int y = is_t1 ? 60 : 70;
+
+    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);          /* one row more than fits on a Toon 1 */
+    lv_obj_set_scroll_dir(p, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
+
+    lv_obj_t * r_en = panel_row(p, y, tr("Domoticz inschakelen", "Domoticz enabled"), NULL);
+    row_switch(r_en, settings.enable_domoticz, on_domoticz_enabled_change);
+    y += is_t1 ? 72 : 88;
+
+    /* Hidden devices ('$' name, used on a room plan only) */
+    lv_obj_t * r_hid = panel_row(p, y, tr("Verborgen apparaten tonen ($)", "Show hidden devices ($)"), NULL);
+    row_switch(r_hid, settings.domoticz_show_hidden, on_domoticz_hidden_change);
+    y += is_t1 ? 72 : 88;
+
+    lv_obj_t * lh = lv_label_create(p);
+    lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lh, SF(22), 0);
+    lv_label_set_text(lh, tr("Host (ip:poort):", "Host (ip:port):"));
+    lv_obj_align(lh, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
+    ta_domoticz_host = lv_textarea_create(p); ta_make_numeric(ta_domoticz_host);
+    lv_obj_set_size(ta_domoticz_host, SX(420), SY(44));
+    lv_obj_align(ta_domoticz_host, LV_ALIGN_TOP_LEFT, SX(260), y);
+    lv_textarea_set_one_line(ta_domoticz_host, true);
+    lv_textarea_set_text(ta_domoticz_host, settings.domoticz_host);
+    y += is_t1 ? 48 : 58;
+
+    lv_obj_t * lu = lv_label_create(p);
+    lv_obj_set_style_text_color(lu, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lu, SF(22), 0);
+    lv_label_set_text(lu, tr("Gebruiker (opt):", "User (opt):"));
+    lv_obj_align(lu, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
+    ta_domoticz_user = lv_textarea_create(p);
+    lv_obj_set_size(ta_domoticz_user, SX(420), SY(44));
+    lv_obj_align(ta_domoticz_user, LV_ALIGN_TOP_LEFT, SX(260), y);
+    lv_textarea_set_one_line(ta_domoticz_user, true);
+    lv_textarea_set_text(ta_domoticz_user, settings.domoticz_user);
+    y += is_t1 ? 48 : 58;
+
+    lv_obj_t * lpw = lv_label_create(p);
+    lv_obj_set_style_text_color(lpw, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lpw, SF(22), 0);
+    lv_label_set_text(lpw, tr("Wachtwoord (opt):", "Password (opt):"));
+    lv_obj_align(lpw, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
+    ta_domoticz_pass = lv_textarea_create(p);
+    lv_obj_set_size(ta_domoticz_pass, SX(420), SY(44));
+    lv_obj_align(ta_domoticz_pass, LV_ALIGN_TOP_LEFT, SX(260), y);
+    lv_textarea_set_one_line(ta_domoticz_pass, true);
+    lv_textarea_set_password_mode(ta_domoticz_pass, true);
+    lv_textarea_set_text(ta_domoticz_pass, "");
+    lv_textarea_set_placeholder_text(ta_domoticz_pass, settings.domoticz_pass[0]
+        ? tr("ingesteld - leeg laten om te houden", "set - leave empty to keep") : "");
+    y += is_t1 ? 52 : 62;
+
+    lv_obj_t * b_apply = lv_btn_create(p);
+    lv_obj_set_size(b_apply, SX(220), SY(48));
+    lv_obj_align(b_apply, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_set_style_bg_color(b_apply, lv_color_hex(0xc06030), 0);
+    lv_obj_add_event_cb(b_apply, on_domoticz_apply_click, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * la = lv_label_create(b_apply); lv_label_set_text(la, tr("Opslaan + verbinden", "Save + connect")); lv_obj_center(la);
+
+    lv_obj_t * b_view = lv_btn_create(p);
+    lv_obj_set_size(b_view, SX(240), SY(48));
+    lv_obj_align(b_view, LV_ALIGN_TOP_LEFT, SX(244), y);
+    lv_obj_set_style_bg_color(b_view, lv_color_hex(0x2a4060), 0);
+    lv_obj_add_event_cb(b_view, on_domoticz_view_click, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * lv = lv_label_create(b_view); lv_label_set_text(lv, tr("Licht/zonwering", "View lights/blinds")); lv_obj_center(lv);
+    y += is_t1 ? 52 : 60;
+
+    lbl_domoticz_result = lv_label_create(p);
+    lv_obj_set_style_text_color(lbl_domoticz_result, lv_color_hex(0xa8c4dc), 0);
+    lv_obj_set_style_text_font(lbl_domoticz_result, SF(18), 0);
+    lv_obj_set_width(lbl_domoticz_result, SX(770));
+    lv_label_set_long_mode(lbl_domoticz_result, LV_LABEL_LONG_WRAP);
+    lv_obj_align(lbl_domoticz_result, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_label_set_text(lbl_domoticz_result, tr(
+        "Stel de Domoticz-host in en kies Opslaan + verbinden.\n"
+        "Tip: maak in Domoticz een gebruiker die alleen de apparaten deelt die je op de Toon wilt "
+        "(Setup > Users > Set Devices) en vul die hier in. Ziet de Toon toch alle apparaten? "
+        "Haal dan zijn adres weg bij Setup > Settings > Local Networks.",
+        "Set the Domoticz host, then Save + connect.\n"
+        "Tip: create a Domoticz user that only shares the devices you want on the Toon "
+        "(Setup > Users > Set Devices) and enter it here. Does the Toon still see every device? "
+        "Then remove its address under Setup > Settings > Local Networks."));
+}
+
+/* Athom Homey Pro config (BACKLOG #28): host + API key + connection test.
+ * The test (a full device fetch, up to ~20 s) runs on a worker thread; the
+ * modal timer picks up the result and otherwise shows the live poller
+ * status. */
+void ft_lan_ip(char * out, size_t n);
+static lv_obj_t * ta_homey_host = NULL;
+static lv_obj_t * ta_homey_key  = NULL;
+static lv_obj_t * lbl_homey_result = NULL;
+static lv_obj_t * lbl_homey_status = NULL;
+static lv_obj_t * sw_homey = NULL;
+/* What the fields showed when the modal opened. Save writes only fields
+ * edited here, so a change made meanwhile via http://<toon>:10081/homey is
+ * not overwritten by the values this modal still shows. */
+static char homey_shown_host[sizeof settings.homey_host];
+static char homey_shown_key[160];
+static volatile int g_homey_test_busy = 0;
+static volatile int g_homey_test_done = 0;
+static volatile int g_homey_test_rc   = 0;
+/* An error from the last test stays only while it is still true: it is
+ * replaced once the poller connects, or when the address or key is changed
+ * via the web page. */
+static int g_homey_result_err = 0;
+static const char * homey_hint(void) {
+    return tr("Vul adres en API-sleutel in en kies Opslaan + testen.",
+              "Enter the address and API key, then Save + test.");
+}
+
+static void * homey_test_thread(void * arg) {
+    (void)arg;
+    g_homey_test_rc = homey_probe();
+    g_homey_test_done = 1;
+    g_homey_test_busy = 0;
+    return NULL;
+}
+
+static void homey_show_result(int rc) {
+    if (!lbl_homey_result) return;
+    g_homey_result_err = rc < 0;
+    if (rc >= 0)
+        lv_label_set_text_fmt(lbl_homey_result, tr("Verbonden - %d apparaten.", "Connected - %d devices."), rc);
+    else if (rc == -HOMEY_ST_AUTH)
+        lv_label_set_text(lbl_homey_result, tr("Fout: API-sleutel geweigerd (verkeerde sleutel of te weinig rechten).",
+                                               "Error: API key rejected (wrong key or missing permissions)."));
+    else if (rc == -HOMEY_ST_BADDATA)
+        lv_label_set_text(lbl_homey_result, tr("Fout: onverwacht antwoord - is dit het adres van een Homey Pro?",
+                                               "Error: unexpected answer - is this the address of a Homey Pro?"));
+    else
+        lv_label_set_text(lbl_homey_result, tr("Fout: geen verbinding - controleer het adres.",
+                                               "Error: no connection - check the address."));
+}
+
+static void homey_tick(void) {
+    /* Follow a change made via the web page, unless that field was edited here. */
+    if (ta_homey_host && strcmp(settings.homey_host, homey_shown_host) != 0 &&
+        !strcmp(lv_textarea_get_text(ta_homey_host), homey_shown_host)) {
+        snprintf(homey_shown_host, sizeof homey_shown_host, "%s", settings.homey_host);
+        lv_textarea_set_text(ta_homey_host, homey_shown_host);
+        if (lbl_homey_result && !g_homey_test_busy) { lv_label_set_text(lbl_homey_result, homey_hint()); g_homey_result_err = 0; }
+    }
+    if (ta_homey_key) {
+        char cur[160];
+        homey_get_key(cur, sizeof cur);
+        if (strcmp(cur, homey_shown_key) != 0 &&
+            !strcmp(lv_textarea_get_text(ta_homey_key), homey_shown_key)) {
+            snprintf(homey_shown_key, sizeof homey_shown_key, "%s", cur);
+            lv_textarea_set_text(ta_homey_key, cur);
+            if (lbl_homey_result && !g_homey_test_busy) { lv_label_set_text(lbl_homey_result, homey_hint()); g_homey_result_err = 0; }
+        }
+    }
+    if (g_homey_test_done) {
+        g_homey_test_done = 0;
+        homey_show_result(g_homey_test_rc);
+    }
+    if (!lbl_homey_status) return;
+    if (!settings.enable_homey || !settings.homey_host[0]) {
+        lv_label_set_text(lbl_homey_status, tr("Status: uit", "Status: off"));
+        return;
+    }
+    int st = homey_state.status;
+    long ago = homey_state.last_ok ? (long)time(NULL) - homey_state.last_ok : -1;
+    if (st == HOMEY_ST_OK && g_homey_result_err && !g_homey_test_busy && lbl_homey_result) {
+        lv_label_set_text(lbl_homey_result, tr("Verbonden.", "Connected."));
+        g_homey_result_err = 0;
+    }
+    homey_lock();
+    int nd = homey_state.ndev, nf = homey_state.nflow;
+    homey_unlock();
+    if (st == HOMEY_ST_OK)
+        lv_label_set_text_fmt(lbl_homey_status, tr("Status: verbonden - %d apparaten, %d flows (%lds geleden bijgewerkt)",
+                                                  "Status: connected - %d devices, %d flows (updated %lds ago)"),
+                              nd, nf, ago < 0 ? 0 : ago);
+    else if (st == HOMEY_ST_AUTH)
+        lv_label_set_text(lbl_homey_status, tr("Status: API-sleutel geweigerd", "Status: API key rejected"));
+    else if (st == HOMEY_ST_NOCONN)
+        lv_label_set_text(lbl_homey_status, tr("Status: geen verbinding", "Status: no connection"));
+    else if (st == HOMEY_ST_BADDATA)
+        lv_label_set_text(lbl_homey_status, tr("Status: onverwacht antwoord", "Status: unexpected answer"));
+    else
+        lv_label_set_text(lbl_homey_status, tr("Status: verbinden...", "Status: connecting..."));
+}
+
+static void on_homey_enabled_change(lv_event_t * e) {
+    settings.enable_homey = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+    if (settings.enable_homey && settings.homey_host[0]) homey_start();   /* once; reads the flag live */
+    homey_tick();
+}
+
+static void on_homey_apply_click(lv_event_t * e) {
+    (void)e;
+    if (!lbl_homey_result) return;
+    const char * h = lv_textarea_get_text(ta_homey_host);
+    if (h && strcmp(h, homey_shown_host) != 0) {
+        snprintf(settings.homey_host, sizeof settings.homey_host, "%s", h);
+        snprintf(homey_shown_host, sizeof homey_shown_host, "%s", h);
+    }
+    const char * k = lv_textarea_get_text(ta_homey_key);
+    if (k && k[0] && strcmp(k, homey_shown_key) != 0) {
+        snprintf(homey_shown_key, sizeof homey_shown_key, "%s", k);
+        if (homey_set_key(k) != 0) {
+            lv_label_set_text(lbl_homey_result, tr("Fout: dit is geen geldige API-sleutel (alleen letters, cijfers en : . _ -).",
+                                                   "Error: not a valid API key (letters, digits and : . _ - only)."));
+            return;
+        }
+    }
+    if (settings.homey_host[0]) {
+        settings.enable_homey = 1;
+        if (sw_homey) lv_obj_add_state(sw_homey, LV_STATE_CHECKED);
+    }
+    settings_save();
+    if (!settings.homey_host[0]) {
+        lv_label_set_text(lbl_homey_result, tr("Vul eerst het adres van de Homey in (ip of ip:poort).",
+                                               "Enter the Homey address first (ip or ip:port)."));
+        return;
+    }
+    { char cur[160]; homey_get_key(cur, sizeof cur);
+      if (!cur[0]) {
+          lv_label_set_text(lbl_homey_result, tr("Vul eerst de API-sleutel in.", "Enter the API key first."));
+          return;
+      } }
+    homey_start();   /* starts the poller, or wakes it to use the new host/key */
+    lv_label_set_text(lbl_homey_result, tr("Bezig met testen...", "Testing..."));
+    g_homey_result_err = 0;
+    if (g_homey_test_busy) return;   /* the running test re-tests if host/key changed */
+    g_homey_test_busy = 1;
+    pthread_t t;
+    if (pthread_create(&t, NULL, homey_test_thread, NULL) == 0) pthread_detach(t);
+    else { g_homey_test_busy = 0; lv_label_set_text(lbl_homey_result, tr("Test kon niet starten.", "Could not start the test.")); }
+}
+
+static lv_obj_t * homey_label(lv_obj_t * p, int y, const char * txt, int font, uint32_t color) {
+    lv_obj_t * l = lv_label_create(p);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_obj_set_style_text_font(l, SF(font), 0);
+    lv_obj_set_width(l, SX(770));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_label_set_text(l, txt);
+    return l;
+}
+
+void open_homey(lv_event_t * e) {
+    (void)e;
+    g_homey_test_done = 0;   /* a test still running from a closed modal: drop its result */
+    lv_obj_t * p = modal_open("Homey", 600);
+    int is_t1 = (DISP_VER < 600);
+    int y = is_t1 ? 60 : 70;
+
+    lv_obj_t * r_en = panel_row(p, y, tr("Homey inschakelen", "Homey enabled"), NULL);
+    sw_homey = row_switch(r_en, settings.enable_homey, on_homey_enabled_change);
+    y += is_t1 ? 72 : 88;
+
+    lv_obj_t * lh = lv_label_create(p);
+    lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lh, SF(22), 0);
+    lv_label_set_text(lh, tr("Adres (ip):", "Address (ip):"));
+    lv_obj_align(lh, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
+    ta_homey_host = lv_textarea_create(p); ta_make_numeric(ta_homey_host);
+    lv_obj_set_size(ta_homey_host, SX(420), SY(44));
+    lv_obj_align(ta_homey_host, LV_ALIGN_TOP_LEFT, SX(260), y);
+    lv_textarea_set_one_line(ta_homey_host, true);
+    lv_textarea_set_placeholder_text(ta_homey_host, "192.168.1.50");
+    lv_textarea_set_text(ta_homey_host, settings.homey_host);
+    snprintf(homey_shown_host, sizeof homey_shown_host, "%s", settings.homey_host);
+    y += is_t1 ? 48 : 58;
+
+    lv_obj_t * lk = lv_label_create(p);
+    lv_obj_set_style_text_color(lk, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lk, SF(22), 0);
+    lv_label_set_text(lk, tr("API-sleutel:", "API key:"));
+    lv_obj_align(lk, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
+    ta_homey_key = lv_textarea_create(p);
+    lv_obj_set_size(ta_homey_key, SX(420), SY(44));
+    lv_obj_align(ta_homey_key, LV_ALIGN_TOP_LEFT, SX(260), y);
+    lv_textarea_set_one_line(ta_homey_key, true);
+    lv_textarea_set_password_mode(ta_homey_key, true);
+    lv_textarea_set_max_length(ta_homey_key, 159);
+    lv_obj_set_scrollbar_mode(ta_homey_key, LV_SCROLLBAR_MODE_OFF);   /* ~110 masked chars overflow */
+    lv_textarea_set_placeholder_text(ta_homey_key, "API key");
+    homey_get_key(homey_shown_key, sizeof homey_shown_key);
+    if (homey_shown_key[0]) lv_textarea_set_text(ta_homey_key, homey_shown_key);
+    y += is_t1 ? 52 : 62;
+
+    lv_obj_t * b_apply = lv_btn_create(p);
+    lv_obj_set_size(b_apply, SX(220), SY(48));
+    lv_obj_align(b_apply, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_set_style_bg_color(b_apply, lv_color_hex(0xc06030), 0);
+    lv_obj_add_event_cb(b_apply, on_homey_apply_click, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * la = lv_label_create(b_apply); lv_label_set_text(la, tr("Opslaan + testen", "Save + test")); lv_obj_center(la);
+    y += is_t1 ? 56 : 64;
+
+    g_homey_result_err = 0;
+    lbl_homey_result = homey_label(p, y, homey_hint(), 18, 0xa8c4dc);
+    y += is_t1 ? 44 : 50;
+    lbl_homey_status = homey_label(p, y, "", 18, 0xa8c4dc);
+    y += is_t1 ? 44 : 50;
+    {
+        char ip[40], help[480];
+        ft_lan_ip(ip, sizeof ip);
+        snprintf(help, sizeof help,
+                 tr("API-sleutel maken: Homey web-app (my.homey.app) > Instellingen > API-sleutels. "
+                    "Rechten: apparaten bekijken + bedienen, zones bekijken, flows bekijken + starten. "
+                    "Plakken gaat makkelijker in een browser: http://%s:10081/homey",
+                    "Create an API key in the Homey web app (my.homey.app) > Settings > API keys. "
+                    "Permissions: view + control devices, view zones, view + start flows. "
+                    "Easier to paste in a browser: http://%s:10081/homey"),
+                 ip[0] ? ip : "<toon-ip>");
+        homey_label(p, y, help, 16, 0x8090a0);
+    }
+
+    homey_tick();
+    modal_tick_fn = homey_tick;
+    modal_timer = lv_timer_create(modal_timer_cb, 1000, NULL);
+}
+
+/* Philips Hue config & pairing modal */
+static lv_obj_t * ta_hue_host = NULL;
+static lv_obj_t * lbl_hue_token = NULL;
+static lv_obj_t * lbl_hue_result = NULL;
+
+static void on_hue_enabled_change(lv_event_t * e) {
+    settings.hue_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+    if (settings.hue_enabled) {
+        extern int hue_start(void);
+        hue_start();
+    } else {
+        extern void hue_stop(void);
+        hue_stop();
+    }
+}
+
+static void on_hue_view_click(lv_event_t * e) {
+    (void)e;
+    ui_push_owned(screen_hue_create());
+}
+
+static void on_hue_test_click(lv_event_t * e) {
+    (void)e;
+    const char * h = ta_hue_host ? lv_textarea_get_text(ta_hue_host) : settings.hue_host;
+    snprintf(settings.hue_host, sizeof(settings.hue_host), "%s", h ? h : "");
+    settings_save();
+
+    if (!lbl_hue_result) return;
+    if (!settings.hue_host[0]) {
+        lv_label_set_text(lbl_hue_result, tr("Vul eerst het IP-adres in.", "Enter IP address first."));
+        return;
+    }
+    if (!settings.hue_user[0]) {
+        lv_label_set_text(lbl_hue_result, tr("Nog niet gekoppeld. Druk op Koppelen.", "Not paired yet. Press Pair."));
+        return;
+    }
+
+    lv_label_set_text(lbl_hue_result, tr("Bezig met testen...", "Testing..."));
+    lv_refr_now(NULL);
+    extern int hue_probe(const char * host, const char * user);
+    int rc = hue_probe(settings.hue_host, settings.hue_user);
+    if (rc >= 0) {
+        lv_label_set_text_fmt(lbl_hue_result, tr("Verbonden - %d lampen gevonden", "Connected - %d lights found"), rc);
+        extern int hue_start(void);
+        hue_start();
+    } else if (rc == -1) {
+        lv_label_set_text(lbl_hue_result, tr("Fout: ongeldige token. Koppel opnieuw.", "Error: invalid token. Pair again."));
+    } else {
+        lv_label_set_text(lbl_hue_result, tr("Fout: bridge niet bereikbaar op dit IP.", "Error: bridge unreachable at this IP."));
+    }
+    lv_obj_scroll_to_view(lbl_hue_result, LV_ANIM_ON);
+}
+
+static void on_hue_pair_click(lv_event_t * e) {
+    (void)e;
+    const char * h = ta_hue_host ? lv_textarea_get_text(ta_hue_host) : settings.hue_host;
+    snprintf(settings.hue_host, sizeof(settings.hue_host), "%s", h ? h : "");
+
+    if (!settings.hue_host[0]) {
+        if (lbl_hue_result) lv_label_set_text(lbl_hue_result, tr("Vul eerst het IP-adres in.", "Enter IP address first."));
+        return;
+    }
+
+    if (lbl_hue_result) {
+        lv_label_set_text(lbl_hue_result, tr("Bezig met koppelen...", "Pairing..."));
+        lv_refr_now(NULL);
+    }
+
+    char token[64] = "";
+    char err[128] = "";
+    extern int hue_pair(const char * host, char * out_user, size_t out_sz, char * err_msg, size_t err_sz);
+    int rc = hue_pair(settings.hue_host, token, sizeof(token), err, sizeof(err));
+    if (rc == 0 && token[0]) {
+        snprintf(settings.hue_user, sizeof(settings.hue_user), "%s", token);
+        settings.hue_enabled = 1;
+        settings_save();
+        if (lbl_hue_token) {
+            char trunc_u[20];
+            snprintf(trunc_u, sizeof(trunc_u), "%.12s...", token);
+            lv_label_set_text_fmt(lbl_hue_token, tr("Gekoppelde token: %s", "Paired token: %s"), trunc_u);
+        }
+        if (lbl_hue_result) lv_label_set_text(lbl_hue_result, tr("Succesvol gekoppeld met Hue Bridge!", "Successfully paired with Hue Bridge!"));
+        extern int hue_start(void);
+        hue_start();
+    } else if (rc == 1) {
+        if (lbl_hue_result) lv_label_set_text(lbl_hue_result, tr("Druk binnen 30 sec op de Hue bridge-knop en klik nogmaals!", "Press Hue bridge button within 30s and click again!"));
+    } else {
+        if (lbl_hue_result) lv_label_set_text_fmt(lbl_hue_result, tr("Koppelen mislukt: %s", "Pairing failed: %s"), err[0] ? err : "geen verbinding");
+    }
+    if (lbl_hue_result) lv_obj_scroll_to_view(lbl_hue_result, LV_ANIM_ON);
+}
+
+void open_hue(lv_event_t * e) {
+    (void)e;
+    lv_obj_t * p = modal_open("Philips Hue", 560);
+    int is_t1 = (DISP_VER < 600);
+    int y = is_t1 ? 60 : 70;
+
+    lv_obj_t * r_en = panel_row(p, y, tr("Philips Hue inschakelen", "Philips Hue enabled"), NULL);
+    row_switch(r_en, settings.hue_enabled, on_hue_enabled_change);
+    y += is_t1 ? 72 : 88;
+
+    lv_obj_t * lh = lv_label_create(p);
+    lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lh, SF(22), 0);
+    lv_label_set_text(lh, tr("Bridge IP-adres:", "Bridge IP address:"));
+    lv_obj_align(lh, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
+    ta_hue_host = lv_textarea_create(p); ta_make_numeric(ta_hue_host);
+    lv_obj_set_size(ta_hue_host, SX(420), SY(44));
+    lv_obj_align(ta_hue_host, LV_ALIGN_TOP_LEFT, SX(260), y);
+    lv_textarea_set_one_line(ta_hue_host, true);
+    lv_textarea_set_placeholder_text(ta_hue_host, "192.168.1.50");
+    lv_textarea_set_text(ta_hue_host, settings.hue_host);
+    y += is_t1 ? 50 : 60;
+
+    lbl_hue_token = lv_label_create(p);
+    lv_obj_set_style_text_color(lbl_hue_token, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(lbl_hue_token, SF(16), 0);
+    if (settings.hue_user[0]) {
+        char trunc_u[20];
+        snprintf(trunc_u, sizeof(trunc_u), "%.12s...", settings.hue_user);
+        lv_label_set_text_fmt(lbl_hue_token, tr("Gekoppelde token: %s", "Paired token: %s"), trunc_u);
+    } else {
+        lv_label_set_text(lbl_hue_token, tr("Nog niet gekoppeld (geen API-token).", "Not paired yet (no API token)."));
+    }
+    lv_obj_align(lbl_hue_token, LV_ALIGN_TOP_LEFT, SX(4), y);
+    y += is_t1 ? 40 : 50;
+
+    /* Buttons: Koppelen, Testen, Bekijk lampen */
+    lv_obj_t * b_pair = lv_btn_create(p);
+    lv_obj_set_size(b_pair, SX(210), SY(48));
+    lv_obj_align(b_pair, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_set_style_bg_color(b_pair, lv_color_hex(0xc06030), 0);
+    lv_obj_add_event_cb(b_pair, on_hue_pair_click, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * lp = lv_label_create(b_pair); lv_label_set_text(lp, tr("Koppelen met Bridge", "Pair with Bridge")); lv_obj_center(lp);
+
+    lv_obj_t * b_test = lv_btn_create(p);
+    lv_obj_set_size(b_test, SX(180), SY(48));
+    lv_obj_align(b_test, LV_ALIGN_TOP_LEFT, SX(222), y);
+    lv_obj_set_style_bg_color(b_test, lv_color_hex(0x2e6e3a), 0);
+    lv_obj_add_event_cb(b_test, on_hue_test_click, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * lt = lv_label_create(b_test); lv_label_set_text(lt, tr("Test verbinding", "Test connection")); lv_obj_center(lt);
+
+    lv_obj_t * b_view = lv_btn_create(p);
+    lv_obj_set_size(b_view, SX(180), SY(48));
+    lv_obj_align(b_view, LV_ALIGN_TOP_LEFT, SX(410), y);
+    lv_obj_set_style_bg_color(b_view, lv_color_hex(0x2a4060), 0);
+    lv_obj_add_event_cb(b_view, on_hue_view_click, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * lv = lv_label_create(b_view); lv_label_set_text(lv, tr("Bekijk lampen", "View lights")); lv_obj_center(lv);
+    y += is_t1 ? 58 : 68;
+
+    lbl_hue_result = lv_label_create(p);
+    lv_obj_set_style_text_color(lbl_hue_result, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lbl_hue_result, SF(16), 0);
+    lv_label_set_text(lbl_hue_result, "");
+    lv_obj_align(lbl_hue_result, LV_ALIGN_TOP_LEFT, SX(4), y);
+}

@@ -28,6 +28,7 @@ void kb_hide(void);                     /* close the on-screen keyboard */
 /* The open window and its live refresh: set modal_tick_fn and create modal_timer
  * (lv_timer_create(modal_timer_cb, ms, NULL)) for a window that updates itself; modal_close()
  * stops both. */
+extern lv_obj_t * scr_root;                 /* the Settings screen (grid) itself */
 extern lv_obj_t * cur_modal;                /* backdrop of the topmost open window */
 extern lv_timer_t * modal_timer;
 extern void (*modal_tick_fn)(void);
@@ -63,5 +64,17 @@ enum { UIM_QTGUI, UIM_TO_RETOON, UIM_BACK_TO_RETOON };   /* the confirm dialog's
 void open_uimode_modal(lv_event_t * e);
 void uimode_dialog_open(int kind);        /* also sim hooks */
 void on_uimode_confirm_yes(lv_event_t * e);
+
+/* ---- settings_devices.c: device sources and tiles that open other screens ---- */
+void open_marketplace(lv_event_t * e);
+void open_crypto_picker(lv_event_t * e);
+void open_templogger(lv_event_t * e);
+void open_program_screen(lv_event_t * e);
+void open_zwave(lv_event_t * e);
+void open_restart_confirm(lv_event_t * e);
+void open_adapters(lv_event_t * e);
+void open_domoticz(lv_event_t * e);
+void open_homey(lv_event_t * e);
+void open_hue(lv_event_t * e);
 
 #endif
