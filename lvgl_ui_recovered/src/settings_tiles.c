@@ -392,3 +392,158 @@ void screen_settings_open_tile_slot_single_modal(int slot) {
 
     marketplace_button(p);
 }
+
+/* Auto-rotate modal widgets */
+static lv_obj_t * sw_rotate       = NULL;
+static lv_obj_t * ta_rotate_secs  = NULL;
+static lv_obj_t * rotate_cb[16]   = {0};
+static char       rotate_cb_id[16][48];
+static int        rotate_cb_count = 0;
+
+static int rotate_member_is_checked(const char * id) {
+    char wrap[300];
+    snprintf(wrap, sizeof wrap, ",%s,", settings.tile_rotate_members);
+    char needle[52];
+    snprintf(needle, sizeof needle, ",%s,", id);
+    return strstr(wrap, needle) != NULL;
+}
+static void on_rotate_apply(lv_event_t * e) {
+    (void)e;
+    if (sw_rotate) settings.tile_rotate_enabled = lv_obj_has_state(sw_rotate, LV_STATE_CHECKED) ? 1 : 0;
+    if (ta_rotate_secs) {
+        int v = atoi(lv_textarea_get_text(ta_rotate_secs));
+        settings.tile_rotate_seconds = v < 3 ? 3 : (v > 120 ? 120 : v);
+    }
+    char buf[256] = ""; int first = 1;
+    for (int i = 0; i < rotate_cb_count; i++) {
+        if (rotate_cb[i] && lv_obj_has_state(rotate_cb[i], LV_STATE_CHECKED)) {
+            if (!first) strncat(buf, ",", sizeof buf - strlen(buf) - 1);
+            strncat(buf, rotate_cb_id[i], sizeof buf - strlen(buf) - 1);
+            first = 0;
+        }
+    }
+    snprintf(settings.tile_rotate_members, sizeof settings.tile_rotate_members, "%s", buf);
+    settings_save();
+}
+lv_obj_t * marketplace_button(lv_obj_t * parent);   /* defined below */
+
+/* Add one rotate-member checkbox (id + label) to the scroll container. */
+static void rotate_add_cb(lv_obj_t * sc, const char * id, const char * label, int * cy) {
+    if (rotate_cb_count >= 16) return;
+    lv_obj_t * cb = lv_checkbox_create(sc);
+    lv_checkbox_set_text(cb, label);
+    lv_obj_set_style_text_font(cb, SF(22), 0);
+    lv_obj_set_style_text_color(cb, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(cb, LV_ALIGN_TOP_LEFT, SX(6), *cy);
+    if (rotate_member_is_checked(id)) lv_obj_add_state(cb, LV_STATE_CHECKED);
+    rotate_cb[rotate_cb_count] = cb;
+    snprintf(rotate_cb_id[rotate_cb_count], 48, "%s", id);
+    rotate_cb_count++;
+    *cy += (DISP_VER < 600) ? 44 : 50;
+}
+
+void open_rotate_modal(lv_event_t * e) {
+    (void)e;
+    lv_obj_t * p = modal_open(tr("Tegel automatisch wisselen", "Auto-rotate tile"), 540);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_pad_bottom(p, 0, 0);
+
+    int is_t1 = (DISP_VER < 600);
+    int y = is_t1 ? 60 : 70;
+
+    lv_obj_t * r = panel_row(p, y, tr("Inhoud pagina-2 slot 1 wisselen", "Rotate page-2 slot 1 content"), NULL);
+    sw_rotate = row_switch(r, settings.tile_rotate_enabled, NULL);
+    y += is_t1 ? 70 : 86;
+
+    lv_obj_t * lbl = lv_label_create(p);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lbl, SF(22), 0);
+    lv_label_set_text(lbl, tr("Interval (s):", "Interval (s):"));
+    lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, SX(4), y);
+    ta_rotate_secs = lv_textarea_create(p);
+    ta_make_numeric(ta_rotate_secs);
+    lv_obj_set_size(ta_rotate_secs, SX(160), SY(44));
+    lv_obj_align(ta_rotate_secs, LV_ALIGN_TOP_LEFT, SX(200), y - 4);
+    lv_textarea_set_one_line(ta_rotate_secs, true);
+    lv_textarea_set_accepted_chars(ta_rotate_secs, "0123456789");
+    char sbuf[8]; snprintf(sbuf, sizeof sbuf, "%d", settings.tile_rotate_seconds);
+    lv_textarea_set_text(ta_rotate_secs, sbuf);
+    y += is_t1 ? 48 : 58;
+
+    rotate_cb_count = 0;
+
+    lv_obj_t * pick = lv_label_create(p);
+    lv_obj_set_style_text_color(pick, lv_color_hex(0x88aabb), 0);
+    lv_obj_set_style_text_font(pick, SF(18), 0);
+    lv_label_set_text(pick, tr("Wissel tussen:", "Cycle through:"));
+    lv_obj_align(pick, LV_ALIGN_TOP_LEFT, SX(4), y);
+    y += is_t1 ? 28 : 34;
+
+    int h = SY(540);
+    int sc_bottom = h - (is_t1 ? 78 : 98);
+    int sc_h = sc_bottom - y;
+    if (sc_h < 60) sc_h = 60;
+
+    lv_obj_t * sc = lv_obj_create(p);
+    lv_obj_set_size(sc, SX(820), sc_h);
+    lv_obj_align(sc, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_set_style_bg_opa(sc, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(sc, 0, 0);
+    lv_obj_set_style_clip_corner(sc, true, 0);
+    lv_obj_set_style_pad_all(sc, 0, 0);
+    lv_obj_set_style_pad_left(sc, SX(4), 0);
+    lv_obj_set_style_pad_top(sc, 4, 0);
+    lv_obj_set_style_pad_bottom(sc, 4, 0);
+    lv_obj_set_scroll_dir(sc, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(sc, LV_SCROLLBAR_MODE_AUTO);
+    int cy = 0;
+
+    /* Built-in local integrations that are switched on and the installed marketplace apps (by
+     * their own name), in one alphabetical list. */
+    struct { const char * id, * label; } rl[32 + MAX_INSTALLED_INTEGRATIONS];
+    int nr = 0;
+    int nl = tile_slots_local_count();
+    for (int i = 0; i < nl && nr < 32; i++)
+        if (tile_slots_local_enabled(i)) { rl[nr].id = tile_slots_local_id(i); rl[nr].label = tile_slots_local_label(i); nr++; }
+    int ni = tile_slots_integration_count();
+    for (int i = 0; i < ni; i++) {
+        const integration_meta_t * im = tile_slots_integration_at(i);
+        if (im) { rl[nr].id = im->id; rl[nr].label = tile_slots_integration_name(im); nr++; }
+    }
+    for (int i = 1; i < nr; i++)
+        for (int k = i; k > 0 && strcasecmp(rl[k - 1].label, rl[k].label) > 0; k--) {
+            const char * t = rl[k].id; rl[k].id = rl[k - 1].id; rl[k - 1].id = t;
+            t = rl[k].label; rl[k].label = rl[k - 1].label; rl[k - 1].label = t;
+        }
+    for (int i = 0; i < nr; i++) rotate_add_cb(sc, rl[i].id, rl[i].label, &cy);
+
+    if (rotate_cb_count == 0) {
+        lv_obj_t * m = lv_label_create(sc);
+        lv_obj_set_style_text_color(m, lv_color_hex(0x88aabb), 0);
+        lv_obj_set_style_text_font(m, SF(18), 0);
+        lv_obj_set_width(m, SX(780));
+        lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(m, tr("Geen integraties aan. Zet ze aan bij Integraties, of installeer er een uit de Marketplace.", "No integrations on. Enable them under Integrations, or install one from the Marketplace."));
+    }
+
+    /* Remark pointing at the marketplace for more, placed above bottom buttons */
+    lv_obj_t * note = lv_label_create(p);
+    lv_obj_set_style_text_color(note, lv_color_hex(0x88aabb), 0);
+    lv_obj_set_style_text_font(note, SF(18), 0);
+    lv_obj_set_width(note, SX(800));
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(note, tr("Meer integraties vind je in de Marketplace.", "Find more integrations in the Marketplace."));
+    lv_obj_align(note, LV_ALIGN_BOTTOM_LEFT, SX(16), SY(-66));
+
+    lv_obj_t * btn = lv_btn_create(p);
+    lv_obj_set_size(btn, SX(160), SY(50));
+    lv_obj_align(btn, LV_ALIGN_BOTTOM_LEFT, SX(16), SY(-8));
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0x3a6090), 0);
+    lv_obj_add_event_cb(btn, on_rotate_apply, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * bl = lv_label_create(btn); lv_label_set_text(bl, tr("Toepassen", "Apply"));
+    lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0); lv_obj_center(bl);
+
+    marketplace_button(p);   /* bottom-right → opens the Marketplace screen */
+}
+
+/* Bluetooth-sensoren (ReToon, Toon 2): built per open. */

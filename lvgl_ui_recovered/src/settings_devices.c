@@ -806,3 +806,16 @@ void open_hue(lv_event_t * e) {
     lv_label_set_text(lbl_hue_result, "");
     lv_obj_align(lbl_hue_result, LV_ALIGN_TOP_LEFT, SX(4), y);
 }
+
+void open_ble(lv_event_t * e) {
+    (void)e;
+    ui_push_owned(screen_ble_create());
+}
+
+/* WiFi tile-tap: push the WiFi scan/connect/status screen. */
+void open_wifi(lv_event_t * e) {
+    (void)e;
+    ui_push(screen_wifi_create());
+}
+
+/* Newsreader: enable + RSS feed URL. */

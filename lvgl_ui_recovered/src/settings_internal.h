@@ -76,5 +76,21 @@ void open_adapters(lv_event_t * e);
 void open_domoticz(lv_event_t * e);
 void open_homey(lv_event_t * e);
 void open_hue(lv_event_t * e);
+void open_ble(lv_event_t * e);
+void open_wifi(lv_event_t * e);
+
+/* ---- settings_tiles.c (continued): Auto-wisselen ---- */
+void open_rotate_modal(lv_event_t * e);
+
+/* ---- settings_clients.c: Ketel via Toon and Clientmodus ---- */
+void open_boiler_remote_modal(lv_event_t * e);
+void open_client_modal(lv_event_t * e);
+void on_client_apply(lv_event_t * e);
+
+/* ---- settings_news.c: Nieuwslezer ---- */
+void open_news_modal(lv_event_t * e);
+
+/* ---- settings_anim.c: Animaties ---- */
+void open_anim_modal(lv_event_t * e);
 
 #endif
