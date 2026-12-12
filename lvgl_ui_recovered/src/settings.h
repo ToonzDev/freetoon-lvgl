@@ -292,11 +292,6 @@ typedef struct {
     char stock_tiles[200];           /* stock-theme carousel layout: comma-sep tile keys per slot */
     int  stock_big_indoor;           /* stock theme: 1 = big readout is indoor temp, 0 = setpoint */
 
-    /* Custom home-tile layout — when 1, the home screen places/sizes/hides the
-     * built-in tiles from the grid layout (layout.c / toonui_layout.cfg) edited
-     * in the "Indeling" editor. When 0 (default) the original hardcoded layout
-     * is used unchanged. */
-    int  custom_layout_enabled;
 
     /* Active layout preset name (empty = the default toonui_layout.cfg). Named
      * presets live at <data>/toonui_layout_<name>.cfg; switching writes the name

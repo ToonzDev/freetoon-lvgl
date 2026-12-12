@@ -708,7 +708,7 @@ lv_obj_t * screen_devices_create(void) {
 
     /* With a Verlichting tile on the home screen: how to choose its two
      * lights (long press, screen_tile_lights.c). */
-    const layout_tile_t * lt = settings.custom_layout_enabled ? layout_find(LT_LIGHTS) : NULL;
+    const layout_tile_t * lt = layout_find(LT_LIGHTS);
     if (lt && lt->visible) {
         lv_obj_t * tip = lv_label_create(scr_root);
         lv_obj_set_style_text_color(tip, lv_color_hex(THEME_TEXT_DIM), 0);
