@@ -41,6 +41,7 @@
 #include "tile_waste.h"
 #include "tile_climate.h"
 #include "tile_wxnow.h"
+#include "tile_smartplug.h"
 #include "home_internal.h"
 #include "radar_view.h"
 #include "homey_parse.h"   /* hy_fold_text */
@@ -168,10 +169,6 @@ static char       g_current_rot_id[48] = "";
 
 /* Smart plug tile (LT_SMARTPLUG) */
 static lv_obj_t * tile_smartplug = NULL;
-static lv_obj_t * lbl_lt_sp_name = NULL;
-static lv_obj_t * btn_lt_sp_toggle = NULL;
-static lv_obj_t * lbl_lt_sp_toggle = NULL;
-static lv_obj_t * lbl_lt_sp_power = NULL;
 
 /* Binnenklimaat tile (LT_CLIMATE, #56): the Toon 2's own humidity + CO2/TVOC
  * sensor (toon_state.humidity / eco2 / tvoc). */
@@ -2176,49 +2173,6 @@ static void on_tl_slider(lv_event_t * e) {
     }
 }
 
-static void update_tile_smartplug(void);
-
-static void on_lt_smartplug_tap(lv_event_t * e) {
-    (void)e;
-    ui_push_owned(screen_devices_create());   /* hub (#53); Z-Wave management via its chip */
-}
-
-static void on_lt_sp_toggle(lv_event_t * e) {
-    if (e) lv_event_stop_bubbling(e);
-    zwave_toggle_switch(0);
-    update_tile_smartplug();
-}
-
-static void update_tile_smartplug(void) {
-    if (!tile_smartplug) return;
-    zwave_dev_t d;
-    if (zwave_get_switch(0, &d)) {
-        char lb[64];
-        if (lbl_lt_sp_name) ui_label_set_text(lbl_lt_sp_name, zwave_label(&d, lb, sizeof lb));
-        int on = (d.state == 1);
-        if (lbl_lt_sp_toggle) ui_label_set_text(lbl_lt_sp_toggle, on ? tr("AAN", "ON") : tr("UIT", "OFF"));
-        if (btn_lt_sp_toggle) {
-            ui_obj_set_style_bg_color(btn_lt_sp_toggle, lv_color_hex(on ? 0x2e6e3a : (settings.home_light_mode ? 0xd0d8e2 : 0x283848)), 0);
-        }
-        if (lbl_lt_sp_power) {
-            if (d.power_w >= 0.05f) {
-                if (d.power_w < 100.0f)
-                    ui_label_set_text_fmt(lbl_lt_sp_power, "%.1f W", d.power_w);
-                else
-                    ui_label_set_text_fmt(lbl_lt_sp_power, "%.0f W", d.power_w);
-            } else if (on) {
-                ui_label_set_text(lbl_lt_sp_power, "0.0 W");
-            } else {
-                ui_label_set_text(lbl_lt_sp_power, "--- W");
-            }
-        }
-    } else {
-        if (lbl_lt_sp_name) ui_label_set_text(lbl_lt_sp_name, tr("Geen stekker", "No plug"));
-        if (lbl_lt_sp_toggle) ui_label_set_text(lbl_lt_sp_toggle, "--");
-        if (lbl_lt_sp_power) ui_label_set_text(lbl_lt_sp_power, "");
-    }
-}
-
 /* The forecast band: hourly (starting at the next slot, "now" is in the header),
  * continued with the daily forecast past the hourly horizon, or daily only. */
 static void home_band_fill(void) {
@@ -2482,7 +2436,7 @@ static void refresh_cb(lv_timer_t * t) {
     }
 
     update_tile_lights();
-    update_tile_smartplug();
+    sp_tile_update();
     cl_tile_update();
     wxn_tile_update();
     tf_tile_update();
@@ -4339,41 +4293,10 @@ lv_obj_t * screen_home_create(void) {
 
         /* Smart plug tile in custom layout */
         tile_t sp_t;
-        make_tile(scr_root, 0, 0, 200, 150, LT_SMARTPLUG, tr("Slimme stekker", "Smart plug"), 0x3fbf7f, on_lt_smartplug_tap, &sp_t);
+        make_tile(scr_root, 0, 0, 200, 150, LT_SMARTPLUG, tr("Slimme stekker", "Smart plug"), 0x3fbf7f, sp_tile_tap, &sp_t);
         tile_smartplug = sp_t.tile;
 
-        /* Move tile title up and shrink font slightly to give room to the plug name */
-        if (sp_t.title) {
-            ui_obj_set_style_text_font(sp_t.title, SF(14), 0);
-            ui_obj_align(sp_t.title, LV_ALIGN_TOP_LEFT, 0, SY(4));
-        }
-
-        lbl_lt_sp_name = lv_label_create(tile_smartplug);
-        ui_obj_set_style_text_color(lbl_lt_sp_name, lv_color_hex(THEME_TEXT_HI), 0);
-        ui_obj_set_style_text_font(lbl_lt_sp_name, SF(18), 0);
-        lv_label_set_long_mode(lbl_lt_sp_name, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(lbl_lt_sp_name, LV_PCT(90));
-        ui_obj_align(lbl_lt_sp_name, LV_ALIGN_TOP_LEFT, 0, SY(26));
-        ui_label_set_text(lbl_lt_sp_name, "Stekker");
-
-        btn_lt_sp_toggle = lv_btn_create(tile_smartplug);
-        lv_obj_set_size(btn_lt_sp_toggle, LV_PCT(90), (DISP_VER < 600) ? 36 : SY(42));
-        ui_obj_align(btn_lt_sp_toggle, LV_ALIGN_CENTER, 0, SY(12));
-        ui_obj_set_style_bg_color(btn_lt_sp_toggle, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x283848), 0);
-        lv_obj_set_style_radius(btn_lt_sp_toggle, 8, 0);
-        lv_obj_add_event_cb(btn_lt_sp_toggle, on_lt_sp_toggle, LV_EVENT_CLICKED, NULL);
-
-        lbl_lt_sp_toggle = lv_label_create(btn_lt_sp_toggle);
-        ui_obj_set_style_text_font(lbl_lt_sp_toggle, SF(18), 0);
-        ui_obj_set_style_text_color(lbl_lt_sp_toggle, lv_color_hex(0xffffff), 0);
-        lv_obj_center(lbl_lt_sp_toggle);
-        ui_label_set_text(lbl_lt_sp_toggle, "UIT");
-
-        lbl_lt_sp_power = lv_label_create(tile_smartplug);
-        ui_obj_set_style_text_color(lbl_lt_sp_power, lv_color_hex(0x3fbf7f), 0);
-        ui_obj_set_style_text_font(lbl_lt_sp_power, SF(19), 0);
-        ui_obj_align(lbl_lt_sp_power, LV_ALIGN_BOTTOM_MID, 0, -SY(4));
-        ui_label_set_text(lbl_lt_sp_power, "--- W");
+        sp_tile_build(tile_smartplug, sp_t.title);   /* name, on/off button, watts (tile_smartplug.c) */
 
         /* Binnenklimaat tile (#56), stacked so it fits the 2x2 minimum:
          * humidity big + caption, then the air-quality word (coloured) and
@@ -5021,10 +4944,7 @@ void screen_home_destroy(void) {
         tl_pop = tl_pop_slider = tl_pop_val = tl_pop_sw = NULL;
         tl_pop_slot = -1;
         tile_smartplug = NULL;
-        lbl_lt_sp_name = NULL;
-        btn_lt_sp_toggle = NULL;
-        lbl_lt_sp_toggle = NULL;
-        lbl_lt_sp_power = NULL;
+        sp_tile_forget();
         tile_climate = NULL;
         tile_clockstudio = NULL;
         tile_hflows = NULL;
