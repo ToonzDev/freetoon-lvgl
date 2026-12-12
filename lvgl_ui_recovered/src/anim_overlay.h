@@ -5,6 +5,14 @@
 extern "C" {
 #endif
 
+/* Time between two animation steps. A Toon 1 (slow ARM926) draws 20 frames
+ * per second; the speeds in anim_overlay.c are scaled so things move as fast as before. */
+#ifdef TOON1
+#define ANIM_TICK_MS 50
+#else
+#define ANIM_TICK_MS 35
+#endif
+
 typedef enum {
     ANIM_EFFECT_NONE = 0,
     ANIM_EFFECT_BALLOONS,

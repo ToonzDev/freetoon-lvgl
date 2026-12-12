@@ -2748,6 +2748,42 @@ int main(int argc, char ** argv) {
         return fails ? 1 : 0;
     }
 
+    /* Cost of each overlay effect: `toonui-sim animbench [frames]`.
+     * Per effect: one tick (ANIM_TICK_MS of LVGL time, like the real timer) is
+     * run through lv_timer_handler(), which steps the particles AND redraws.
+     * Prints host ms per tick and the pixels redrawn per tick. Host ms are far
+     * below a Toon 1's (~65x for full-screen work): compare effects, not
+     * absolutes. The pixel count is device-independent. */
+    if (!strcmp(mode, "animbench")) {
+        int frames = (argc > 2) ? atoi(argv[2]) : 200;
+        ui_init();
+        anim_overlay_init();
+        pump(100);
+        static uint64_t px_sum; static uint32_t refr_n, refr_ms;
+        dd.monitor_cb = redrawstat_monitor;
+        redrawstat_ptr(&px_sum, &refr_n, &refr_ms);
+        const char * names[] = { "none", "balloons", "confetti", "snow", "fireworks", "leaves", "hearts", "sint", "christmas" };
+        for (unsigned n = 0; n < sizeof names / sizeof names[0]; n++) {
+            if (n) anim_overlay_trigger_by_name(names[n], 3600);
+            for (int i = 0; i < 40; i++) { lv_tick_inc(ANIM_TICK_MS); lv_timer_handler(); }   /* warm up (frame caches) */
+            px_sum = 0; refr_n = 0; refr_ms = 0;
+            double total = 0, worst = 0;
+            for (int i = 0; i < frames; i++) {
+                lv_tick_inc(ANIM_TICK_MS);
+                struct timespec a, b;
+                clock_gettime(CLOCK_MONOTONIC, &a);
+                lv_timer_handler();
+                clock_gettime(CLOCK_MONOTONIC, &b);
+                double ms = (b.tv_sec - a.tv_sec) * 1000.0 + (b.tv_nsec - a.tv_nsec) / 1e6;
+                total += ms; if (ms > worst) worst = ms;
+            }
+            fprintf(stderr, "[animbench] %-10s %.3f ms/tick avg, %.3f worst, %.0f px/tick\n",
+                    names[n], total / frames, worst, (double)px_sum / frames);
+            if (n) { anim_overlay_stop(); for (int i = 0; i < 30; i++) { lv_tick_inc(ANIM_TICK_MS); lv_timer_handler(); } }
+        }
+        return 0;
+    }
+
     if (!strcmp(mode, "anim")) {
         const char * effect_name = (argc > 2) ? argv[2] : "leaves";
         const char * out = (argc > 3) ? argv[3] : "/tmp/sim_anim.ppm";
