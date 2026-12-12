@@ -21,7 +21,7 @@ lv_obj_t * row_slider(lv_obj_t * row, int lo, int hi, int val, lv_event_cb_t cb)
 lv_obj_t * row_switch(lv_obj_t * row, int checked, lv_event_cb_t cb);
 lv_obj_t * modal_small_btn(lv_obj_t * parent, int w, const char * txt, uint32_t col,
                            lv_event_cb_t cb, int ud);
-void ft_lan_ip(char * out, size_t n);   /* this Toon's LAN address, for "open in a browser" hints */
+void ft_lan_ip(char * out, size_t n);   /* the LAN address, for "open in a browser" hints (settings_access.c) */
 void ta_make_numeric(lv_obj_t * ta);    /* this text field gets the numeric on-screen keyboard */
 void kb_hide(void);                     /* close the on-screen keyboard */
 
@@ -92,5 +92,12 @@ void open_news_modal(lv_event_t * e);
 
 /* ---- settings_anim.c: Animaties ---- */
 void open_anim_modal(lv_event_t * e);
+
+/* ---- settings_mqtt.c: MQTT ---- */
+void open_mqtt_modal(lv_event_t * e);
+
+/* ---- settings_access.c: Webtoegang and Pincode ---- */
+void open_web_modal(lv_event_t * e);
+void open_pin_settings_modal(lv_event_t * e);
 
 #endif
