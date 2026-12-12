@@ -1,0 +1,1075 @@
+/*
+ * settings_integrations.c - Settings window "Integraties" (P1 / water / ventilation / HA
+ * sources) with its sub-windows: Home Assistant entities, ventilation via Homey, energy
+ * statistics and "Energiegeschiedenis herstellen". Moved out of screen_settings.c (#104); the
+ * shared window helpers are in settings_internal.h.
+ */
+#include "screens.h"
+#include "strutil.h"
+#include "shell_util.h"
+#include "boiler_remote.h"
+#include "platform.h"
+#include "ui_lazy.h"
+#include "display.h"
+#include "settings.h"
+#include "energy.h"   /* water_meter_m3 */
+#include "notify_ext.h"
+#include "theme.h"
+#include "i18n.h"
+#include "domoticz.h"
+#include "homey.h"
+#include "otgw.h"
+#include "ventilation.h"
+#include "ha_mqtt.h"
+#include "video.h"
+#include "hue.h"
+#include "homeassistant.h"
+#include "calendar.h"
+#include "weather.h"
+#include "backlight.h"
+#include "boxtalk.h"
+#include "thermostat.h"
+#include "wifi.h"
+#include "icons.h"
+#include "wxicon.h"
+#include "tile_slots.h"
+#include "tile_ext.h"
+#include "tile_wifiqr.h"
+#include "pin_modal.h"      /* pin_gate */
+#include "homey_parse.h"   /* hy_fold_text */
+#include "news.h"
+#include "wastecollection.h"
+#include "update_check.h"
+#include "update_modal.h"
+#include "app_updates.h"
+#include "homewizard.h"
+#include "rrd_repair.h"
+#include "anim_overlay.h"
+#include "clock_studio.h"
+#include "telegram.h"
+#include "pwa_server.h"
+#include "retoon_bridge.h"   /* retoon_hvac */
+#include "retoon_hvac_ui.h"
+#include "sound.h"           /* Geluid (ReToon) */
+#include "blesens.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <ctype.h>
+#include <unistd.h>
+#include <pthread.h>
+#include "client_link.h"   /* client_link_check_master */
+#include <sys/stat.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <net/if.h>
+#include <stdlib.h>
+#include "settings_internal.h"
+/* ==================== Integrations modal ====================
+ * Runtime on/off switches for the optional integrations. Toggles persist
+ * to /mnt/data/toonui.cfg via modal_close → settings_save, but the
+ * pollers only re-check the flags on (re)start, so the modal warns the
+ * user that flipping a switch needs a toonui restart to fully take
+ * effect (killing the proc → inittab respawns it cleanly). */
+static lv_obj_t * lbl_integ_hint;
+static lv_obj_t * sw_int_p1_elec;
+static lv_obj_t * sw_int_p1_water;
+static lv_obj_t * sw_int_vent;
+static lv_obj_t * sw_int_ha;
+static lv_obj_t * sw_int_hide_offline;
+
+static void integ_dirty_hint(void) {
+    if (!lbl_integ_hint) return;
+    lv_label_set_text(lbl_integ_hint,
+        tr("Opgeslagen. Herstart toonui om toe te passen (Instellingen -> UI herstarten, "
+           "of trek de stekker er even uit).",
+           "Saved. Restart toonui to apply (Settings -> Restart UI, "
+           "or just unplug+plug the screen)."));
+    lv_obj_set_style_text_color(lbl_integ_hint, lv_color_hex(0xffcc66), 0);
+}
+
+/* HomeWizard switches apply live: the poller re-reads the flags and hosts
+ * every round and is started on demand. */
+static void on_int_p1_elec(lv_event_t * e) {
+    settings.enable_p1_elec  = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+    homewizard_ensure_started();
+}
+static void on_int_p1_water(lv_event_t * e) {
+    settings.enable_p1_water = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+    homewizard_ensure_started();
+}
+
+/* HomeWizard IP / name fields — the commit-on-defocus/delete pattern of
+ * on_int_p1esp_host. user_data = the hw_field_t below. IP fields keep only
+ * digits and dots: the local API is reached by IPv4 address (homewizard.c). */
+typedef struct { char * dst; size_t sz; int ip; int * enable; } hw_field_t;
+static hw_field_t s_hw_fields[4 + 2 * HW_SOCKET_MAX];   /* last one: 2nd kWh meter */
+static lv_obj_t * s_hw_enable_sw[2];   /* P1 / water switch, flipped on by an IP */
+
+/* A HomeWizard P1 is a full replacement for the Toon's meter adapter: when
+ * a P1 IP is entered while the energy source is something else, offer to
+ * switch Energiebron to "HomeWizard P1". Live — the HomeWizard poller and
+ * energy.c follow the setting without a restart. */
+static lv_obj_t * s_p1src_dlg = NULL;
+static lv_obj_t * dd_energy_src;   /* defined with the energy-source row below */
+
+static void p1src_close(void) {
+    if (s_p1src_dlg) { lv_obj_del_async(s_p1src_dlg); s_p1src_dlg = NULL; }
+}
+static void on_p1src_yes(lv_event_t * e) {
+    (void)e;
+    settings.energy_source = 1;
+    settings_save();
+    homewizard_ensure_started();
+    /* the Integraties modal may have been closed meanwhile */
+    if (dd_energy_src && lv_obj_is_valid(dd_energy_src)) lv_dropdown_set_selected(dd_energy_src, 1);
+    p1src_close();
+}
+static void on_p1src_no(lv_event_t * e) { (void)e; p1src_close(); }
+
+static lv_obj_t * p1src_btn(lv_obj_t * card, const char * txt, uint32_t col, lv_align_t a,
+                            lv_event_cb_t cb) {
+    lv_obj_t * b = lv_btn_create(card);
+    lv_obj_set_size(b, SX(200), SY(54));
+    lv_obj_align(b, a, 0, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(l, SF(20), 0);
+    lv_obj_center(l);
+    return b;
+}
+
+static void offer_p1_energy_source(void) {
+    if (s_p1src_dlg || settings.energy_source == 1) return;
+    s_p1src_dlg = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_p1src_dlg, LV_HOR_RES, LV_VER_RES);
+    lv_obj_set_pos(s_p1src_dlg, 0, 0);
+    lv_obj_set_style_bg_color(s_p1src_dlg, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_p1src_dlg, LV_OPA_60, 0);
+    lv_obj_set_style_border_width(s_p1src_dlg, 0, 0);
+    lv_obj_clear_flag(s_p1src_dlg, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t * card = lv_obj_create(s_p1src_dlg);
+    lv_obj_set_size(card, SX(620), SY(290));
+    lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_radius(card, 16, 0);
+    lv_obj_set_style_pad_all(card, SX(20), 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t * t = lv_label_create(card);
+    lv_obj_set_width(t, SX(570));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(20), 0);
+    lv_label_set_text(t, tr("HomeWizard P1 als energiebron gebruiken?\n\n"
+                            "Dan komen stroom, gas, de grafieken en de meterstanden van de "
+                            "P1-meter in plaats van de Toon-meteradapter.",
+                            "Use the HomeWizard P1 as energy source?\n\n"
+                            "Electricity, gas, the charts and the meter readings then come from "
+                            "the P1 meter instead of the Toon's meter adapter."));
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    p1src_btn(card, tr("Nee", "No"), 0x4a5a6a, LV_ALIGN_BOTTOM_LEFT, on_p1src_no);
+    p1src_btn(card, tr("Ja, gebruiken", "Yes, use it"), 0x2e6e3a, LV_ALIGN_BOTTOM_RIGHT, on_p1src_yes);
+}
+
+/* ---- "Energiegeschiedenis herstellen" (rrd_repair.c) ----
+ * Check first (dry run), show what was found, repair only on confirmation.
+ * The work runs on a thread; a timer copies its status into the dialog. */
+static lv_obj_t * s_fix_dlg = NULL, * s_fix_lbl = NULL, * s_fix_go = NULL, * s_fix_close = NULL;
+static lv_timer_t * s_fix_tmr = NULL;
+
+static void fix_close(void) {
+    if (s_fix_tmr) { lv_timer_del(s_fix_tmr); s_fix_tmr = NULL; }
+    if (s_fix_dlg) { lv_obj_del_async(s_fix_dlg); s_fix_dlg = NULL; }
+    s_fix_lbl = s_fix_go = s_fix_close = NULL;
+}
+static void on_fix_close(lv_event_t * e) {
+    (void)e;
+    int st = rrd_repair_status(NULL, 0, NULL);
+    if (st == RRD_REPAIR_APPLYING) return;    /* let it finish */
+    fix_close();
+}
+static void on_fix_go(lv_event_t * e) {
+    (void)e;
+    rrd_repair_apply_start();
+}
+static void fix_tick(lv_timer_t * t) {
+    (void)t;
+    if (!s_fix_lbl) return;
+    static char txt[1024];
+    int have = 0;
+    int st = rrd_repair_status(txt, sizeof txt, &have);
+    lv_label_set_text(s_fix_lbl, txt);
+    int busy = st == RRD_REPAIR_SCANNING || st == RRD_REPAIR_APPLYING;
+    if (st == RRD_REPAIR_SCANNED && have) lv_obj_clear_flag(s_fix_go, LV_OBJ_FLAG_HIDDEN);
+    else                                  lv_obj_add_flag(s_fix_go, LV_OBJ_FLAG_HIDDEN);
+    if (busy) lv_obj_add_flag(s_fix_close, LV_OBJ_FLAG_HIDDEN);
+    else      lv_obj_clear_flag(s_fix_close, LV_OBJ_FLAG_HIDDEN);
+}
+static void open_history_fix(lv_event_t * e) {
+    (void)e;
+    if (s_fix_dlg) return;
+    s_fix_dlg = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_fix_dlg, LV_HOR_RES, LV_VER_RES);
+    lv_obj_set_pos(s_fix_dlg, 0, 0);
+    lv_obj_set_style_bg_color(s_fix_dlg, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_fix_dlg, LV_OPA_60, 0);
+    lv_obj_set_style_border_width(s_fix_dlg, 0, 0);
+    lv_obj_clear_flag(s_fix_dlg, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t * card = lv_obj_create(s_fix_dlg);
+    lv_obj_set_size(card, SX(680), SY(400));
+    lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_radius(card, 16, 0);
+    lv_obj_set_style_pad_all(card, SX(20), 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t * h = lv_label_create(card);
+    lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(h, SF(22), 0);
+    lv_label_set_text(h, tr("Energiegeschiedenis herstellen", "Repair energy history"));
+    lv_obj_align(h, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    s_fix_lbl = lv_label_create(card);
+    lv_obj_set_width(s_fix_lbl, SX(630));
+    lv_label_set_long_mode(s_fix_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(s_fix_lbl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(s_fix_lbl, SF(18), 0);
+    lv_label_set_text(s_fix_lbl, "");
+    lv_obj_align(s_fix_lbl, LV_ALIGN_TOP_LEFT, 0, SY(40));
+
+    s_fix_close = p1src_btn(card, tr("Sluiten", "Close"), 0x4a5a6a, LV_ALIGN_BOTTOM_LEFT, on_fix_close);
+    s_fix_go    = p1src_btn(card, tr("Herstellen", "Repair"), 0x2e6e3a, LV_ALIGN_BOTTOM_RIGHT, on_fix_go);
+    lv_obj_add_flag(s_fix_go, LV_OBJ_FLAG_HIDDEN);
+
+    rrd_repair_scan_start();              /* no-op while a run is busy: shows its status */
+    s_fix_tmr = lv_timer_create(fix_tick, 400, NULL);
+    fix_tick(NULL);
+}
+
+static void on_int_hw_field(lv_event_t * e) {
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c != LV_EVENT_DEFOCUSED && c != LV_EVENT_DELETE) return;
+    hw_field_t * F = (hw_field_t *)lv_event_get_user_data(e);
+    const char * v = lv_textarea_get_text(lv_event_get_target(e));
+    if (!F || !v) return;
+    char h[64]; size_t o = 0;
+    for (; *v && o + 1 < sizeof h && o + 1 < F->sz; v++) {
+        if (F->ip ? (isdigit((unsigned char)*v) || *v == '.') : ((unsigned char)*v >= 0x20))
+            h[o++] = *v;
+    }
+    h[o] = 0;
+    if (strcmp(h, F->dst) == 0) return;
+    snprintf(F->dst, F->sz, "%s", h);
+    if (h[0] && F->enable) *F->enable = 1;   /* an IP for P1/water switches it on */
+    settings_save();
+    homewizard_ensure_started();
+    if (c == LV_EVENT_DEFOCUSED && h[0] && F->enable) {
+        lv_obj_t * sw = (F->enable == &settings.enable_p1_elec) ? s_hw_enable_sw[0] : s_hw_enable_sw[1];
+        if (sw) lv_obj_add_state(sw, LV_STATE_CHECKED);
+        /* not on DELETE: the modal is being torn down then */
+        if (F->enable == &settings.enable_p1_elec) offer_p1_energy_source();
+    }
+}
+
+static lv_obj_t * hw_textarea(lv_obj_t * row, int w, int x, hw_field_t * F,
+                              const char * placeholder) {
+    lv_obj_t * ta = lv_textarea_create(row);
+    lv_obj_set_size(ta, SX(w), SY(44));
+    lv_obj_align(ta, LV_ALIGN_RIGHT_MID, SX(x), 0);
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_max_length(ta, (uint32_t)(F->sz - 1));
+    if (F->ip) lv_textarea_set_accepted_chars(ta, "0123456789.");
+    lv_textarea_set_placeholder_text(ta, placeholder);
+    lv_textarea_set_text(ta, F->dst);
+    lv_obj_add_event_cb(ta, on_int_hw_field, LV_EVENT_ALL, F);
+    return ta;
+}
+static void on_int_vent(lv_event_t * e) {
+    settings.enable_vent     = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    integ_dirty_hint();
+}
+static void on_int_ha(lv_event_t * e) {
+    settings.enable_ha       = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    integ_dirty_hint();
+    settings_save();
+}
+/* Hide-offline-tiles toggle. Takes effect on the next refresh tick — no
+ * restart needed because apply_offline_tile_visibility() reads the flag
+ * fresh every time. Doesn't dirty the integ_hint (no restart required). */
+static void on_int_hide_offline(lv_event_t * e) {
+    settings.hide_offline_tiles =
+        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+}
+/* Energy source. Every poller runs regardless; the tiles just read the chosen
+ * one through energy.c, so switching is live — but persist it. Changing to/from
+ * the ESPHome reader needs a restart to start its poller (it only spawns when a
+ * host is configured), hence the dirty hint. */
+static lv_obj_t * dd_energy_src = NULL;
+static void on_int_energy_src(lv_event_t * e) {
+    settings.energy_source = (int)lv_dropdown_get_selected(lv_event_get_target(e));
+    settings_save();
+    if (settings.energy_source == 1) homewizard_ensure_started();   /* live */
+    if (settings.energy_source == 2) integ_dirty_hint();             /* ESPHome poller: restart */
+}
+/* Unlike the HA modal, Integrations has no Save button to collect textareas on
+ * the way out — it's otherwise all switches, which persist as they're flipped.
+ * So commit on DEFOCUSED *and* on DELETE: closing the modal with the keyboard
+ * still up tears the textarea down without ever defocusing it, and the value
+ * would be lost. DELETE fires before the object's text is freed, and
+ * modal_close()'s own settings_save() has already run by then (the delete is
+ * async), so save again here. */
+static void on_int_p1esp_host(lv_event_t * e) {
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c != LV_EVENT_DEFOCUSED && c != LV_EVENT_DELETE) return;
+    const char * v = lv_textarea_get_text(lv_event_get_target(e));
+    if (!v) return;
+    if (strcmp(v, settings.p1esp_host) == 0) return;   /* unchanged — don't churn the flash */
+    snprintf(settings.p1esp_host, sizeof settings.p1esp_host, "%s", v);
+    settings_save();
+    /* NOT on DELETE: the hint label is a sibling in the modal being torn down and
+     * may already be freed. Only touch UI while the modal is still alive. */
+    if (c == LV_EVENT_DEFOCUSED) integ_dirty_hint();
+}
+
+/* ToonWater sensor host — same commit-on-defocus/delete pattern. Only host
+ * characters are kept (it ends up in a URL). Filling it in also switches the
+ * water meter on. */
+static void on_int_toonwater_host(lv_event_t * e) {
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c != LV_EVENT_DEFOCUSED && c != LV_EVENT_DELETE) return;
+    const char * v = lv_textarea_get_text(lv_event_get_target(e));
+    if (!v) return;
+    char h[sizeof settings.toonwater_host]; size_t o = 0;
+    while (*v == ' ') v++;
+    if (!strncasecmp(v, "http://", 7)) v += 7;          /* "http://192.168.1.50/water.html" */
+    else if (!strncasecmp(v, "https://", 8)) v += 8;
+    for (; *v && *v != '/' && o + 1 < sizeof h; v++)
+        if (isalnum((unsigned char)*v) || *v == '.' || *v == '-' || *v == ':') h[o++] = *v;
+    h[o] = 0;
+    if (c == LV_EVENT_DEFOCUSED && strcmp(h, lv_textarea_get_text(lv_event_get_target(e))) != 0)
+        lv_textarea_set_text(lv_event_get_target(e), h);  /* show what is kept */
+    if (strcmp(h, settings.toonwater_host) == 0) return;
+    snprintf(settings.toonwater_host, sizeof settings.toonwater_host, "%s", h);
+    if (h[0]) settings.enable_p1_water = 1;
+    settings_save();
+    homewizard_ensure_started();   /* the poller reads the host live */
+    if (c == LV_EVENT_DEFOCUSED && h[0] && sw_int_p1_water)
+        lv_obj_add_state(sw_int_p1_water, LV_STATE_CHECKED);
+}
+
+/* Water tile: meter reading or today's usage. */
+static void on_water_tile_mode(lv_event_t * e) {
+    settings.water_tile_mode = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+}
+/* "Meterstand water": the user types what the physical meter shows; the
+ * difference with the meter's own total becomes the correction. Empty =
+ * no correction. Commit on defocus / delete, like the host fields. */
+static void water_reading_text(char * b, size_t n) {
+    double m = water_meter_m3();
+    if (m < 0) b[0] = 0;
+    else       snprintf(b, n, "%.3f", m);
+}
+static void on_water_reading(lv_event_t * e) {
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c != LV_EVENT_DEFOCUSED && c != LV_EVENT_DELETE && c != LV_EVENT_READY) return;
+    lv_obj_t * ta = lv_event_get_target(e);
+    const char * v = lv_textarea_get_text(ta);
+    if (!v) return;
+    char cur[32];
+    water_reading_text(cur, sizeof cur);
+    if (strcmp(v, cur) == 0) return;                      /* unchanged */
+    char t[32]; size_t o = 0;
+    for (; *v && o + 1 < sizeof t; v++) {                  /* "1.234,567" or "1234,567" -> 1234.567 */
+        if (isdigit((unsigned char)*v)) t[o++] = *v;
+        else if (*v == ',' || *v == '.') t[o++] = '.';
+    }
+    t[o] = 0;
+    /* thousands dots: keep only the last separator */
+    char * last = strrchr(t, '.');
+    if (last) { char u[32]; size_t k = 0; for (char * p = t; *p; p++) if (*p != '.' || p == last) u[k++] = *p; u[k] = 0; snprintf(t, sizeof t, "%s", u); }
+    if (!t[0]) {
+        settings.water_offset_m3 = 0;
+    } else if (water_raw_m3() > 0) {                       /* energy.h: whichever water source */
+        double want = strtod(t, NULL);
+        settings.water_offset_m3 = want - water_raw_m3();
+    } else {
+        return;                                            /* no meter reading to compare with */
+    }
+    settings_save();
+    fprintf(stderr, "[settings] water meter correction %.4f m3\n", settings.water_offset_m3);
+    if (c != LV_EVENT_DELETE) {
+        water_reading_text(cur, sizeof cur);
+        lv_textarea_set_text(ta, cur);
+    }
+}
+
+/* ============== Ventilation via Homey (vent_homey.c) ============== */
+/* A plain fan (off / low / high) on two relays Homey knows, e.g. a Shelly
+ * Plus 2PM in switch mode. Pick the two relay devices and which relays make
+ * "Laag" and "Hoog"; the ventilation tile then drives them. */
+#define VH_MAX 256
+typedef struct { char id[HY_ID_LEN]; char cap[24]; char label[HY_NAME_LEN + 24]; } vh_opt_t;
+static vh_opt_t vh_opt[VH_MAX];
+static int  vh_n;
+static int vh_cmp(const void * a, const void * b) {
+    return strncasecmp(((const vh_opt_t *)a)->label, ((const vh_opt_t *)b)->label, sizeof ((const vh_opt_t *)a)->label);
+}
+static void vh_save(void) { settings_save(); }
+static void on_vh_enable(lv_event_t * e) {
+    settings.vent_homey = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    vh_save();
+}
+static void on_vh_relay(lv_event_t * e) {
+    int which = (int)(intptr_t)lv_event_get_user_data(e);
+    int sel = (int)lv_dropdown_get_selected(lv_event_get_target(e));
+    char * dst = which ? settings.vent_hy_r2 : settings.vent_hy_r1;
+    size_t n = which ? sizeof settings.vent_hy_r2 : sizeof settings.vent_hy_r1;
+    char * cdst = which ? settings.vent_hy_c2 : settings.vent_hy_c1;
+    size_t cn = which ? sizeof settings.vent_hy_c2 : sizeof settings.vent_hy_c1;
+    int ok = sel > 0 && sel <= vh_n;
+    snprintf(dst, n, "%s", ok ? vh_opt[sel - 1].id : "");
+    snprintf(cdst, cn, "%s", ok && strcmp(vh_opt[sel - 1].cap, "onoff") ? vh_opt[sel - 1].cap : "");
+    vh_save();
+}
+static void on_vh_map(lv_event_t * e) {
+    int which = (int)(intptr_t)lv_event_get_user_data(e);
+    int mask = (int)lv_dropdown_get_selected(lv_event_get_target(e)) + 1;   /* 1, 2, 3 */
+    if (which) settings.vent_hy_high = mask; else settings.vent_hy_low = mask;
+    vh_save();
+}
+static lv_obj_t * vh_dropdown(lv_obj_t * row, const char * opts, int sel, lv_event_cb_t cb, int which) {
+    lv_obj_t * dd = lv_dropdown_create(row);
+    lv_dropdown_set_options(dd, opts);
+    lv_dropdown_set_selected(dd, (uint16_t)sel);
+    lv_obj_set_width(dd, SX(380));
+    lv_obj_align(dd, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+    lv_obj_add_event_cb(dd, cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)which);
+    return dd;
+}
+void open_vent_homey_modal(lv_event_t * e) {
+    (void)e;
+    lv_obj_t * p = modal_open(tr("Ventilatie via Homey", "Ventilation via Homey"), 620);
+    int y = 70;
+    lv_obj_t * r = panel_row(p, y, tr("Ventilatie-tegel via Homey", "Ventilation tile via Homey"), NULL);
+    row_switch(r, settings.vent_homey, on_vh_enable);
+    y += 82;
+
+    /* Every switchable on/off capability of every Homey device, sorted by
+     * name, "(geen)" first. A multi-channel device (a Shelly 2PM in some
+     * Homey apps: onoff.1 / onoff.2 instead of onoff) gives one entry per
+     * channel. Was the first 40 devices with a plain "onoff" only, so a
+     * relay could be missing from the list. */
+    static char opts[VH_MAX * (HY_NAME_LEN + 28) + 16];
+    int sel1 = 0, sel2 = 0;
+    size_t o = (size_t)snprintf(opts, sizeof opts, "%s", tr("(geen)", "(none)"));
+    vh_n = 0;
+    homey_lock();
+    for (int i = 0; i < homey_state.ndev && vh_n < VH_MAX; i++) {
+        const hy_dev_t * d = &homey_state.dev[i];
+        if (homey_read_only(d) || d->kind == HY_K_COVER) continue;
+        int chans = 0;
+        for (int c = 0; c < d->ncap; c++)
+            if (!strncmp(d->cap[c].id, "onoff", 5) && (!d->cap[c].id[5] || d->cap[c].id[5] == '.') && d->cap[c].setable) chans++;
+        for (int c = 0; c < d->ncap && vh_n < VH_MAX; c++) {
+            const hy_cap_t * k = &d->cap[c];
+            if (strncmp(k->id, "onoff", 5) || (k->id[5] && k->id[5] != '.') || !k->setable) continue;
+            vh_opt_t * v = &vh_opt[vh_n++];
+            char nm[HY_NAME_LEN];
+            snprintf(nm, sizeof nm, "%s", d->name);
+            hy_fold_text(nm);
+            for (char * ch = nm; *ch; ch++) if (*ch == '\n') *ch = ' ';
+            snprintf(v->id, sizeof v->id, "%s", d->id);
+            snprintf(v->cap, sizeof v->cap, "%s", k->id);
+            if (chans > 1) snprintf(v->label, sizeof v->label, "%s (%s)", nm, k->id);
+            else snprintf(v->label, sizeof v->label, "%s", nm);
+        }
+    }
+    homey_unlock();
+    if (vh_n > 1) qsort(vh_opt, (size_t)vh_n, sizeof vh_opt[0], vh_cmp);
+    const char * c1 = settings.vent_hy_c1[0] ? settings.vent_hy_c1 : "onoff";
+    const char * c2 = settings.vent_hy_c2[0] ? settings.vent_hy_c2 : "onoff";
+    for (int i = 0; i < vh_n; i++) {
+        if (!strcmp(vh_opt[i].id, settings.vent_hy_r1) && !strcmp(vh_opt[i].cap, c1)) sel1 = i + 1;
+        if (!strcmp(vh_opt[i].id, settings.vent_hy_r2) && !strcmp(vh_opt[i].cap, c2)) sel2 = i + 1;
+        if (o < sizeof opts) o += (size_t)snprintf(opts + o, sizeof opts - o, "\n%s", vh_opt[i].label);
+    }
+
+    r = panel_row(p, y, tr("Relais 1", "Relay 1"), NULL);
+    vh_dropdown(r, opts, sel1, on_vh_relay, 0);
+    y += 82;
+    r = panel_row(p, y, tr("Relais 2", "Relay 2"), NULL);
+    vh_dropdown(r, opts, sel2, on_vh_relay, 1);
+    y += 82;
+    const char * mopts = tr("Relais 1 aan\nRelais 2 aan\nBeide aan", "Relay 1 on\nRelay 2 on\nBoth on");
+    r = panel_row(p, y, tr("Stand Laag", "Position Low"), NULL);
+    vh_dropdown(r, mopts, ((settings.vent_hy_low & 3) ? (settings.vent_hy_low & 3) : 1) - 1, on_vh_map, 0);
+    y += 82;
+    r = panel_row(p, y, tr("Stand Hoog", "Position High"), NULL);
+    vh_dropdown(r, mopts, ((settings.vent_hy_high & 3) ? (settings.vent_hy_high & 3) : 2) - 1, on_vh_map, 1);
+    y += 82;
+
+    lv_obj_t * hint = lv_label_create(p);
+    lv_obj_set_style_text_font(hint, SF(16), 0);
+    lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
+    lv_obj_set_width(hint, SX(800));
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+    if (!settings.enable_homey || vh_n == 0)
+        lv_label_set_text(hint, tr("Zet eerst Homey aan (Instellingen > Homey): hier verschijnen de schakelaars die Homey kent.",
+                                   "Switch Homey on first (Settings > Homey): its switches appear here."));
+    else
+        lv_label_set_text(hint, tr("Uit = beide relais uit. De tegel toont Laag / Hoog / Uit / Timer (10-30 min hoog, daarna "
+                                   "terug). FreeToon zet altijd eerst het ene relais uit en dan het andere aan.",
+                                   "Off = both relays off. The tile shows Low / High / Off / Timer (10-30 min high, then back). "
+                                   "FreeToon always switches one relay off before the other on."));
+    lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+}
+
+static void on_int_video(lv_event_t * e) {
+    settings.video_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+    video_set_enabled(settings.video_enabled);   /* Toon 1: warm pipeline on/off now */
+}
+
+void open_ha_entities_modal(lv_event_t * e);
+
+void open_energy_stats(lv_event_t * e) {
+    (void)e;
+    modal_close(NULL);
+    ui_push(screen_stats_create());
+}
+
+void open_integrations_modal(lv_event_t * e) {
+    (void)e;
+    /* wide, with a free strip right of the rows to scroll (as Scherm): a
+     * long list of switches */
+    g_modal_wide = 1;
+    lv_obj_t * p = modal_open(tr("Integraties", "Integrations"), 710);
+    /* more rows than a 600 px screen holds (Ventilatie via Homey): scroll */
+    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(p, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
+    int y = 70;
+
+    lv_obj_t * r;
+    r = panel_row(p, y, tr("Energiebron", "Energy source"), NULL);
+    dd_energy_src = lv_dropdown_create(r);
+    lv_dropdown_set_options(dd_energy_src,
+        tr("Toon meteradapter\nHomeWizard P1\nZuidwijk / ESPHome P1\nHome Assistant",
+           "Toon meteradapter\nHomeWizard P1\nZuidwijk / ESPHome P1\nHome Assistant"));
+    lv_dropdown_set_selected(dd_energy_src, settings.energy_source);
+    lv_obj_set_width(dd_energy_src, SX(300));
+    lv_obj_align(dd_energy_src, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+    lv_obj_add_event_cb(dd_energy_src, on_int_energy_src, LV_EVENT_VALUE_CHANGED, NULL);
+    y += 84;
+
+    /* After a switch from the meter adapter to a P1: repair the jump in the
+     * gas/electricity history (rrd_repair.c). Master only — hcb_rrd is local. */
+    if (!settings.client_mode) {
+        r = panel_row(p, y, tr("Energiegeschiedenis", "Energy history"), NULL);
+        lv_obj_t * b = lv_btn_create(r);
+        lv_obj_set_size(b, SX(300), SY(44));
+        lv_obj_align(b, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x2a4a6a), 0);
+        lv_obj_set_style_radius(b, 10, 0);
+        lv_obj_add_event_cb(b, open_history_fix, LV_EVENT_CLICKED, NULL);
+        lv_obj_t * bl = lv_label_create(b);
+        lv_label_set_text(bl, tr("Controleren / herstellen", "Check / repair"));
+        lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_text_font(bl, SF(18), 0);
+        lv_obj_center(bl);
+        y += 84;
+    }
+
+    /* Zuidwijk SlimmeLezer (or any ESPHome `dsmr` reader) — needs ESPHome's
+     * web_server enabled on port 80, which Zuidwijk's stock config ships with. */
+    r = panel_row(p, y, tr("Zuidwijk/ESPHome P1 host", "Zuidwijk/ESPHome P1 host"), NULL);
+    {
+        lv_obj_t * ta = lv_textarea_create(r);
+        lv_obj_set_size(ta, SX(300), SY(44));
+        lv_obj_align(ta, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+        lv_textarea_set_one_line(ta, true);
+        lv_textarea_set_placeholder_text(ta, "192.168.1.20 / slimmelezer.local");
+        lv_textarea_set_text(ta, settings.p1esp_host);
+        lv_obj_add_event_cb(ta, on_int_p1esp_host, LV_EVENT_ALL, NULL);
+    }
+    y += 84;
+
+    /* HomeWizard devices: local API v1 must be switched on per device in the
+     * HomeWizard Energy app (Settings > Meters > <meter> > Local API). */
+    s_hw_fields[0] = (hw_field_t){ settings.p1_elec_host,  sizeof settings.p1_elec_host,  1, &settings.enable_p1_elec };
+    s_hw_fields[1] = (hw_field_t){ settings.p1_water_host, sizeof settings.p1_water_host, 1, &settings.enable_p1_water };
+    s_hw_fields[2] = (hw_field_t){ settings.hw_kwh_host,   sizeof settings.hw_kwh_host,   1, NULL };
+
+    r = panel_row(p, y, tr("HomeWizard P1 (elektriciteit + gas)", "HomeWizard P1 (electricity + gas)"), NULL);
+    sw_int_p1_elec = row_switch(r, settings.enable_p1_elec, on_int_p1_elec);
+    s_hw_enable_sw[0] = sw_int_p1_elec;
+    hw_textarea(r, 220, -84, &s_hw_fields[0], tr("IP P1-meter", "P1 meter IP"));
+    y += 84;
+
+    r = panel_row(p, y, tr("Watermeter (HomeWizard)", "Water meter (HomeWizard)"), NULL);
+    sw_int_p1_water = row_switch(r, settings.enable_p1_water, on_int_p1_water);
+    s_hw_enable_sw[1] = sw_int_p1_water;
+    hw_textarea(r, 220, -84, &s_hw_fields[1], tr("IP HomeWizard", "HomeWizard IP"));
+    y += 84;
+
+    /* oepi-loepi's ToonWater ESP sensor: filled in = the water meter reads it
+     * instead of the HomeWizard HWE-WTR. */
+    r = panel_row(p, y, tr("ToonWater-sensor (oepi-loepi)", "ToonWater sensor (oepi-loepi)"), NULL);
+    {
+        lv_obj_t * ta = lv_textarea_create(r);
+        lv_obj_set_size(ta, SX(300), SY(44));
+        lv_obj_align(ta, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+        lv_textarea_set_one_line(ta, true);
+        lv_textarea_set_placeholder_text(ta, tr("IP, leeg = HomeWizard", "IP, empty = HomeWizard"));
+        lv_textarea_set_text(ta, settings.toonwater_host);
+        lv_obj_add_event_cb(ta, on_int_toonwater_host, LV_EVENT_ALL, NULL);
+    }
+    y += 84;
+
+    r = panel_row(p, y, tr("Watertegel: verbruik vandaag", "Water tile: usage today"), NULL);
+    row_switch(r, settings.water_tile_mode, on_water_tile_mode);
+    y += 84;
+
+    /* the physical meter's reading: sets the correction */
+    r = panel_row(p, y, tr("Meterstand water (m³)", "Water meter reading (m³)"), NULL);
+    {
+        lv_obj_t * ta = lv_textarea_create(r);
+        lv_obj_set_size(ta, SX(300), SY(44));
+        lv_obj_align(ta, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+        lv_textarea_set_one_line(ta, true);
+        lv_textarea_set_accepted_chars(ta, "0123456789.,");
+        lv_textarea_set_placeholder_text(ta, tr("zoals op de meter", "as on the meter"));
+        char cur[32];
+        water_reading_text(cur, sizeof cur);
+        lv_textarea_set_text(ta, cur);
+        lv_obj_add_event_cb(ta, on_water_reading, LV_EVENT_ALL, NULL);
+    }
+    y += 84;
+
+    r = panel_row(p, y, tr("HomeWizard kWh-meter (zon)", "HomeWizard kWh meter (solar)"), NULL);
+    hw_textarea(r, 300, -12, &s_hw_fields[2], tr("IP, leeg = HA-sensor", "IP, empty = HA sensor"));
+    y += 84;
+
+    /* Second PV system (e.g. east + west on two inverters): added to the first. */
+    s_hw_fields[3 + 2 * HW_SOCKET_MAX] =
+        (hw_field_t){ settings.hw_kwh2_host, sizeof settings.hw_kwh2_host, 1, NULL };
+    r = panel_row(p, y, tr("HomeWizard kWh-meter 2 (zon)", "HomeWizard kWh meter 2 (solar)"), NULL);
+    hw_textarea(r, 300, -12, &s_hw_fields[3 + 2 * HW_SOCKET_MAX],
+                tr("IP, leeg = niet in gebruik", "IP, empty = not used"));
+    y += 84;
+
+    for (int i = 0; i < HW_SOCKET_MAX; i++) {
+        s_hw_fields[3 + 2 * i]     = (hw_field_t){ settings.hw_socket_name[i], sizeof settings.hw_socket_name[i], 0, NULL };
+        s_hw_fields[3 + 2 * i + 1] = (hw_field_t){ settings.hw_socket_host[i], sizeof settings.hw_socket_host[i], 1, NULL };
+        char t[48];
+        snprintf(t, sizeof t, tr("HomeWizard stekker %d", "HomeWizard socket %d"), i + 1);
+        r = panel_row(p, y, t, NULL);
+        hw_textarea(r, 190, -12,  &s_hw_fields[3 + 2 * i + 1], "IP");
+        hw_textarea(r, 190, -212, &s_hw_fields[3 + 2 * i],     tr("Naam", "Name"));
+        y += 84;
+    }
+
+    {
+        lv_obj_t * hint = lv_label_create(p);
+        lv_obj_set_style_text_font(hint, SF(16), 0);
+        lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
+        lv_obj_set_width(hint, SX(800));
+        lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(hint,
+            tr("HomeWizard: zet per meter/stekker 'Lokale API' aan in de HomeWizard Energy-app "
+               "en geef het apparaat een vast IP-adres in je router. Stekkers staan op het "
+               "Apparaten-scherm. Werkt direct, zonder herstart.",
+               "HomeWizard: switch on 'Local API' per meter/socket in the HomeWizard Energy app "
+               "and give the device a fixed IP address in your router. Sockets appear on the "
+               "Devices screen. Applies at once, no restart."));
+        lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+        y += 64;
+    }
+
+    r = panel_row(p, y, tr("Itho-ventilatie", "Itho ventilation"), NULL);
+    sw_int_vent = row_switch(r, settings.enable_vent, on_int_vent);
+    y += 84;
+
+    /* a plain fan on two relays via Homey (e.g. a Shelly Plus 2PM) */
+    r = panel_row(p, y, tr("Ventilatie via Homey (Shelly)", "Ventilation via Homey (Shelly)"), NULL);
+    {
+        lv_obj_t * b = lv_btn_create(r);
+        lv_obj_set_size(b, SX(150), SY(44));
+        lv_obj_align(b, LV_ALIGN_RIGHT_MID, SX(-4), 0);
+        lv_obj_add_event_cb(b, open_vent_homey_modal, LV_EVENT_CLICKED, NULL);
+        lv_obj_t * bl = lv_label_create(b);
+        lv_label_set_text(bl, tr("Instellen", "Configure"));
+        lv_obj_center(bl);
+    }
+    y += 84;
+
+    r = panel_row(p, y, tr("Home Assistant (gordijnen, Life360)", "Home Assistant (curtains, Life360)"), NULL);
+    sw_int_ha = row_switch(r, settings.enable_ha, on_int_ha);
+    y += 84;
+
+    r = panel_row(p, y, tr("Videostream / Camera knop", "Video stream / Camera button"), NULL);
+    row_switch(r, settings.video_enabled, on_int_video);
+    y += 84;
+
+    r = panel_row(p, y, tr("Offline tegels volledig verbergen", "Hide offline tiles entirely"), NULL);
+    sw_int_hide_offline = row_switch(r, settings.hide_offline_tiles, on_int_hide_offline);
+    y += 92;
+
+    lbl_integ_hint = lv_label_create(p);
+    lv_obj_set_style_text_font(lbl_integ_hint, SF(18), 0);
+    lv_obj_set_style_text_color(lbl_integ_hint, lv_color_hex(0x88aabb), 0);
+    lv_obj_set_width(lbl_integ_hint, SX(800));
+    lv_label_set_long_mode(lbl_integ_hint, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(lbl_integ_hint,
+        tr("Itho-ventilatie, Home Assistant aan/uit en de ESPHome-P1 "
+           "werken pas na een herstart van toonui.",
+           "Itho ventilation, Home Assistant on/off and the ESPHome P1 "
+           "take effect after a toonui restart."));
+    lv_obj_align(lbl_integ_hint, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+
+    /* Button to open the HA entity configuration modal. */
+    lv_obj_t * b_ha = lv_btn_create(p);
+    lv_obj_set_size(b_ha, SX(420), SY(50));
+    lv_obj_align(b_ha, LV_ALIGN_TOP_LEFT, SX(4), SY(y) + 60);
+    lv_obj_set_style_bg_color(b_ha, lv_color_hex(0x335577), 0);
+    lv_obj_add_event_cb(b_ha, open_ha_entities_modal, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * bhl = lv_label_create(b_ha);
+    lv_obj_set_style_text_color(bhl, lv_color_hex(0xffffff), 0);
+    lv_label_set_text(bhl, tr("HA-entiteiten instellen...", "Configure HA entities..."));
+    lv_obj_center(bhl);
+}
+
+/* ============== HA entity configuration modal ============== */
+static lv_obj_t * ta_ha_host            = NULL;
+static lv_obj_t * ta_ha_token           = NULL;
+static lv_obj_t * ta_curtain_entity     = NULL;
+static lv_obj_t * ta_curtain_bat_a      = NULL;
+static lv_obj_t * ta_curtain_bat_b      = NULL;
+static lv_obj_t * ta_blinds_entity      = NULL;
+static lv_obj_t * ta_blinds_bat_a       = NULL;
+static lv_obj_t * ta_blinds_bat_b       = NULL;
+static lv_obj_t * ta_doorbell_entity    = NULL;
+static lv_obj_t * ta_doorbell_camera    = NULL;
+static lv_obj_t * ta_doorbell_seconds   = NULL;
+static lv_obj_t * ta_doorbell_stream    = NULL;
+static lv_obj_t * ta_doorbell_start     = NULL;   /* Camera tile: HA entity to start the stream */
+static lv_obj_t * ta_life360_a_entity   = NULL;
+static lv_obj_t * ta_life360_a_name     = NULL;
+static lv_obj_t * ta_life360_b_entity   = NULL;
+static lv_obj_t * ta_life360_b_name     = NULL;
+static lv_obj_t * ta_life360_c_entity   = NULL;
+static lv_obj_t * ta_life360_c_name     = NULL;
+static lv_obj_t * ta_calendar_ha_entity = NULL;
+static lv_obj_t * ta_ha_power_entity    = NULL;
+static lv_obj_t * ta_ha_gas_entity      = NULL;
+static lv_obj_t * ta_ha_solar_entity    = NULL;
+static lv_obj_t * ta_ha_solar_total     = NULL;
+
+/* Browse-button context — heap-allocated, freed when the button is deleted. */
+struct ha_browse_ctx {
+    lv_obj_t * ta;
+    char       domain[32];
+};
+
+static void on_browse_delete(lv_event_t * e) {
+    void * ctx = lv_event_get_user_data(e);
+    if (ctx) free(ctx);
+}
+
+static void on_ha_browse(lv_event_t * e) {
+    struct ha_browse_ctx * ctx = lv_event_get_user_data(e);
+    if (!ctx) return;
+    kb_hide();
+    screen_ha_picker_open(ctx->domain, ctx->ta);
+    /* Note: do NOT free(ctx) here — the browse button can be clicked
+     * multiple times while the modal is open. ctx is freed when the button
+     * is deleted via on_browse_delete. */
+}
+
+/* Helper: add a labelled textarea row to the modal panel. Returns the
+ * y position for the next row. If `domain` is non-NULL a small browse
+ * button is placed next to the textarea — tapping it opens the
+ * HA entity picker filtered to that domain. */
+static int ha_field_row(lv_obj_t * p, int y, const char * label,
+                        const char * value, const char * placeholder,
+                        int width, lv_obj_t ** ta_out,
+                        const char * domain) {
+    lv_obj_t * lb = lv_label_create(p);
+    lv_obj_set_style_text_color(lb, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lb, SF(18), 0);
+    lv_label_set_text(lb, label);
+    lv_obj_align(lb, LV_ALIGN_TOP_LEFT, SX(4), y + 4);
+
+    lv_obj_t * ta = lv_textarea_create(p);
+    lv_obj_set_size(ta, width, SY(36));
+    lv_obj_align(ta, LV_ALIGN_TOP_LEFT, SX(260), y);
+    lv_textarea_set_one_line(ta, true);
+    if (placeholder) lv_textarea_set_placeholder_text(ta, placeholder);
+    if (value && value[0]) lv_textarea_set_text(ta, value);
+    *ta_out = ta;
+
+    /* Browse button for entity fields */
+    if (domain) {
+        struct ha_browse_ctx * ctx = malloc(sizeof(*ctx));
+        if (ctx) {
+            ctx->ta = ta;
+            snprintf(ctx->domain, sizeof(ctx->domain), "%s", domain);
+            lv_obj_t * b = lv_btn_create(p);
+            lv_obj_set_size(b, SX(46), SY(36));
+            lv_obj_align(b, LV_ALIGN_TOP_LEFT,
+                         SX(260) + width + SX(6), y);
+            lv_obj_set_style_radius(b, 6, 0);
+            lv_obj_t * bl = lv_label_create(b);
+            lv_label_set_text(bl, LV_SYMBOL_LIST);
+            lv_obj_set_style_text_font(bl, SF(18), 0);
+            lv_obj_center(bl);
+            lv_obj_add_event_cb(b, on_ha_browse, LV_EVENT_CLICKED, ctx);
+            lv_obj_add_event_cb(b, on_browse_delete, LV_EVENT_DELETE, ctx);
+        }
+    }
+    return y + 44;
+}
+
+static void on_ha_entities_save(lv_event_t * e) {
+    (void)e;
+    if (ta_ha_host) {
+        const char * v = lv_textarea_get_text(ta_ha_host);
+        snprintf(settings.ha_host, sizeof settings.ha_host, "%s", v ? v : "");
+    }
+    if (ta_ha_token) {
+        const char * tk = lv_textarea_get_text(ta_ha_token);
+        if (tk && tk[0]) ha_set_token(tk);   /* write /mnt/data/ha.cfg */
+    }
+    #define SAVE_TA(ta, field) do { \
+        if (ta) { const char * v = lv_textarea_get_text(ta); \
+                  snprintf(field, sizeof field, "%s", v ? v : ""); } \
+    } while(0)
+    SAVE_TA(ta_curtain_entity,     settings.curtain_entity);
+    SAVE_TA(ta_curtain_bat_a,      settings.curtain_bat_a);
+    SAVE_TA(ta_curtain_bat_b,      settings.curtain_bat_b);
+    SAVE_TA(ta_blinds_entity,      settings.blinds_entity);
+    SAVE_TA(ta_blinds_bat_a,       settings.blinds_bat_a);
+    SAVE_TA(ta_blinds_bat_b,       settings.blinds_bat_b);
+    SAVE_TA(ta_doorbell_entity,    settings.doorbell_entity);
+    SAVE_TA(ta_doorbell_camera,    settings.doorbell_camera);
+    SAVE_TA(ta_doorbell_stream,    settings.doorbell_stream_url);
+    SAVE_TA(ta_doorbell_start,     settings.doorbell_start);
+    SAVE_TA(ta_life360_a_entity,   settings.life360_a_entity);
+    SAVE_TA(ta_life360_a_name,     settings.life360_a_name);
+    SAVE_TA(ta_life360_b_entity,   settings.life360_b_entity);
+    SAVE_TA(ta_life360_b_name,     settings.life360_b_name);
+    SAVE_TA(ta_life360_c_entity,   settings.life360_c_entity);
+    SAVE_TA(ta_life360_c_name,     settings.life360_c_name);
+    SAVE_TA(ta_calendar_ha_entity, settings.calendar_ha_entity);
+    SAVE_TA(ta_ha_power_entity,    settings.ha_power_entity);
+    SAVE_TA(ta_ha_gas_entity,      settings.ha_gas_entity);
+    SAVE_TA(ta_ha_solar_entity,    settings.ha_solar_entity);
+    SAVE_TA(ta_ha_solar_total,     settings.ha_solar_total_entity);
+    if (ta_doorbell_seconds) {
+        const char * v = lv_textarea_get_text(ta_doorbell_seconds);
+        int iv = v ? atoi(v) : 30;
+        if (iv < 3) iv = 3;
+        if (iv > 300) iv = 300;
+        settings.doorbell_seconds = iv;
+    }
+    #undef SAVE_TA
+    /* After the fields above: ha_start() decides on the doorbell worker from
+     * the entity/camera just saved. It reconnects a running client instead
+     * of starting a second one. */
+    ha_start();
+    if (settings.enable_ha && settings.ha_host[0] && !settings.client_mode)
+        ha_mqtt_start();                  /* once; as main.c does at boot */
+    modal_close(e);                       /* persists settings, closes sub-modal, restores parent */
+}
+
+/* Push the dynamic device manager (add/remove/pin lights, covers, switches,
+ * scripts, scenes). The HA-entities modal stays open underneath, so the user
+ * returns to it when they pop back. */
+static void on_manage_devices(lv_event_t * e) {
+    (void)e;
+    ui_push(screen_ha_devices_create());
+}
+
+void open_ha_entities_modal(lv_event_t * e) {
+    (void)e;
+    lv_obj_t * p = modal_open("Home Assistant", 980);
+    int y = (DISP_VER < 600) ? 86 : 70;
+    const int tw = SX(480);
+
+    /* Enable toggle — makes this a self-contained HA config (like the
+       Domoticz tile), so the dedicated Settings tile is all you need. */
+    lv_obj_t * r_en = panel_row(p, y, tr("Home Assistant inschakelen", "Home Assistant enabled"), NULL);
+    row_switch(r_en, settings.enable_ha, on_int_ha);
+    y += 82;
+
+    /* HA host */
+    lv_obj_t * lh = lv_label_create(p);
+    lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lh, SF(22), 0);
+    lv_label_set_text(lh, tr("HA-host:", "HA host:"));
+    lv_obj_align(lh, LV_ALIGN_TOP_LEFT, SX(4), y);
+    ta_ha_host = lv_textarea_create(p);
+    lv_obj_set_size(ta_ha_host, tw, SY(44));
+    lv_obj_align(ta_ha_host, LV_ALIGN_TOP_LEFT, SX(260), y - 4);
+    lv_textarea_set_one_line(ta_ha_host, true);
+    /* ip:port, or a full URL — https:// is accepted (see homeassistant.c). */
+    lv_textarea_set_placeholder_text(ta_ha_host, "192.168.1.10:8123 of https://ha.thuis.nl");
+    lv_textarea_set_text(ta_ha_host, settings.ha_host);
+    y += 56;
+
+    /* HA Long-Lived Access Token -> /mnt/data/ha.cfg. HA auth is a token (no
+     * user/pass); create one in HA at Profile -> Long-Lived Access Tokens.
+     * Long to type on the panel — easier to paste via the web UI on :10081 —
+     * but settable here so the on-device config is complete. */
+    lv_obj_t * ltk = lv_label_create(p);
+    lv_obj_set_style_text_color(ltk, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(ltk, SF(22), 0);
+    lv_label_set_text(ltk, tr("HA-token:", "HA token:"));
+    lv_obj_align(ltk, LV_ALIGN_TOP_LEFT, SX(4), y);
+    ta_ha_token = lv_textarea_create(p);
+    lv_obj_set_size(ta_ha_token, tw, SY(44));
+    lv_obj_align(ta_ha_token, LV_ALIGN_TOP_LEFT, SX(260), y - 4);
+    lv_textarea_set_one_line(ta_ha_token, true);
+    lv_textarea_set_password_mode(ta_ha_token, true);
+    lv_textarea_set_placeholder_text(ta_ha_token, "Long-Lived Access Token");
+    { char tok[256]; ha_get_token(tok, sizeof tok); if (tok[0]) lv_textarea_set_text(ta_ha_token, tok); }
+    y += 56;
+
+    /* ── Devices ── (dynamic list: lights, covers, switches, scripts, scenes) */
+    lv_obj_t * lsec = lv_label_create(p);
+    lv_obj_set_style_text_color(lsec, lv_color_hex(0x44aaff), 0);
+    lv_obj_set_style_text_font(lsec, SF(22), 0);
+    lv_label_set_text(lsec, tr("Apparaten", "Devices"));
+    lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
+    y += 36;
+    {
+        lv_obj_t * hint = lv_label_create(p);
+        lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
+        lv_obj_set_style_text_font(hint, SF(18), 0);
+        lv_label_set_text(hint, tr("Lampen, zonwering, schakelaars, scripts en scenes -\n"
+                                    "te zien achter de Apparaten-knop op start.",
+                                    "Lights, covers, switches, scripts and scenes -\n"
+                                    "shown behind the home Devices button."));
+        lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), y);
+        y += 52;
+        lv_obj_t * bm = lv_btn_create(p);
+        lv_obj_set_size(bm, SX(300), SY(48));
+        lv_obj_align(bm, LV_ALIGN_TOP_LEFT, SX(4), y);
+        lv_obj_set_style_bg_color(bm, lv_color_hex(0x2e5e8a), 0);
+        lv_obj_set_style_radius(bm, 8, 0);
+        lv_obj_add_event_cb(bm, on_manage_devices, LV_EVENT_CLICKED, NULL);
+        lv_obj_t * bml = lv_label_create(bm);
+        lv_obj_set_style_text_color(bml, lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_text_font(bml, SF(20), 0);
+        lv_label_set_text(bml, tr("Apparaten beheren...", "Manage devices..."));
+        lv_obj_center(bml);
+        y += 60;
+    }
+
+    /* ── Energy ── */
+    lsec = lv_label_create(p);
+    lv_obj_set_style_text_color(lsec, lv_color_hex(0x44aaff), 0);
+    lv_obj_set_style_text_font(lsec, SF(22), 0);
+    lv_label_set_text(lsec, tr("Energie", "Energy"));
+    lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
+    y += 36;
+    {
+        lv_obj_t * hint = lv_label_create(p);
+        lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
+        lv_obj_set_style_text_font(hint, SF(18), 0);
+        lv_label_set_text(hint, tr(
+            "Stroom/gas worden alleen gebruikt als de energiebron op\n"
+            "'Home Assistant' staat (Integraties). Zon werkt altijd.",
+            "Power/gas are only used when the energy source is set to\n"
+            "'Home Assistant' (Integrations). Solar always applies."));
+        lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), y);
+        y += 52;
+    }
+    y = ha_field_row(p, y, tr("Stroom nu (W):", "Power now (W):"),
+                     settings.ha_power_entity, "sensor.power_consumption", tw,
+                     &ta_ha_power_entity, "sensor");
+    y = ha_field_row(p, y, tr("Gasmeter (m³):", "Gas meter (m³):"),
+                     settings.ha_gas_entity, "sensor.gas_consumption", tw,
+                     &ta_ha_gas_entity, "sensor");
+    y = ha_field_row(p, y, tr("Zonnepanelen (W):", "Solar production (W):"),
+                     settings.ha_solar_entity, "sensor.solar_power", tw,
+                     &ta_ha_solar_entity, "sensor");
+    y = ha_field_row(p, y, tr("Zon totaal (kWh):", "Solar total (kWh):"),
+                     settings.ha_solar_total_entity, "sensor.solar_energy_total", tw,
+                     &ta_ha_solar_total, "sensor");
+
+    /* ── Doorbell ── */
+    lsec = lv_label_create(p);
+    lv_obj_set_style_text_color(lsec, lv_color_hex(0x44aaff), 0);
+    lv_obj_set_style_text_font(lsec, SF(22), 0);
+    lv_label_set_text(lsec, tr("Deurbel", "Doorbell"));
+    lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
+    y += 36;
+    y = ha_field_row(p, y, tr("Trigger-entiteit:", "Trigger entity:"), settings.doorbell_entity, "binary_sensor.deurbel", tw, &ta_doorbell_entity, "binary_sensor");
+    y = ha_field_row(p, y, tr("Camera-entiteit:", "Camera entity:"), settings.doorbell_camera, "camera.voordeur", tw, &ta_doorbell_camera, "camera");
+    y = ha_field_row(p, y, tr("Seconden tonen (3-300):", "Show seconds (3-300):"), NULL, "30", SX(120), &ta_doorbell_seconds, NULL);
+    if (ta_doorbell_seconds) {
+        char sec_str[8];
+        snprintf(sec_str, sizeof(sec_str), "%d", settings.doorbell_seconds);
+        lv_textarea_set_text(ta_doorbell_seconds, sec_str);
+    }
+    y = ha_field_row(p, y, tr("Camera-URL (MJPEG of JPEG):", "Camera URL (MJPEG or JPEG):"), settings.doorbell_stream_url, "http://.../stream.mjpeg of .../current.cgi", tw, &ta_doorbell_stream, NULL);
+    /* Camera tile: the HA automation / script / button that starts the
+     * stream before the overlay opens (a Eufy camera streams on request) */
+    y = ha_field_row(p, y, tr("Start bij openen:", "Start on open:"), settings.doorbell_start, "automation.doorbell_start_p2p_stream", tw, &ta_doorbell_start, "automation");
+    y += 8;
+
+    /* ── Family / Trackers ── */
+    lsec = lv_label_create(p);
+    lv_obj_set_style_text_color(lsec, lv_color_hex(0x44aaff), 0);
+    lv_obj_set_style_text_font(lsec, SF(22), 0);
+    lv_label_set_text(lsec, tr("Trackers", "Trackers"));
+    lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
+    y += 36;
+    y = ha_field_row(p, y, tr("Tracker A entiteit:", "Tracker A entity:"), settings.life360_a_entity, "device_tracker.auto", tw, &ta_life360_a_entity, "device_tracker,person");
+    y = ha_field_row(p, y, tr("Tracker A naam:", "Tracker A name:"), settings.life360_a_name, "Auto", tw, &ta_life360_a_name, NULL);
+    y = ha_field_row(p, y, tr("Tracker B entiteit:", "Tracker B entity:"), settings.life360_b_entity, "device_tracker.google_pixel_6a", tw, &ta_life360_b_entity, "device_tracker,person");
+    y = ha_field_row(p, y, tr("Tracker B naam:", "Tracker B name:"), settings.life360_b_name, "Telefoon", tw, &ta_life360_b_name, NULL);
+    y = ha_field_row(p, y, tr("Tracker C entiteit:", "Tracker C entity:"), settings.life360_c_entity, "device_tracker.life360_member", tw, &ta_life360_c_entity, "device_tracker,person");
+    y = ha_field_row(p, y, tr("Tracker C naam:", "Tracker C name:"), settings.life360_c_name, "Persoon", tw, &ta_life360_c_name, NULL);
+    y += 8;
+
+    /* ── Calendar ── */
+    lsec = lv_label_create(p);
+    lv_obj_set_style_text_color(lsec, lv_color_hex(0x44aaff), 0);
+    lv_obj_set_style_text_font(lsec, SF(22), 0);
+    lv_label_set_text(lsec, tr("Agenda", "Calendar"));
+    lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
+    y += 36;
+    y = ha_field_row(p, y, tr("HA-agenda-entiteit:", "HA calendar entity:"), settings.calendar_ha_entity, "calendar.gezin", tw, &ta_calendar_ha_entity, "calendar");
+    y += 16;
+
+    /* Save button */
+    lv_obj_t * b_save = lv_btn_create(p);
+    lv_obj_set_size(b_save, SX(240), SY(50));
+    lv_obj_align(b_save, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_set_style_bg_color(b_save, lv_color_hex(0x2e6e3a), 0);
+    lv_obj_set_style_radius(b_save, 8, 0);
+    lv_obj_add_event_cb(b_save, on_ha_entities_save, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * bsl = lv_label_create(b_save);
+    lv_obj_set_style_text_color(bsl, lv_color_hex(0xffffff), 0);
+    lv_label_set_text(bsl, tr("Opslaan & sluiten", "Save & close"));
+    lv_obj_center(bsl);
+}

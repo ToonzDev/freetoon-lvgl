@@ -13,6 +13,7 @@
 /* A full-screen Settings window with a title and an X; returns the body to fill (content
  * starts below y ~64). panel_h is no longer used. */
 lv_obj_t * modal_open(const char * title, int panel_h);
+void modal_close(lv_event_t * e);      /* close the topmost window (e may be NULL) and save */
 extern int g_modal_wide;     /* set just before modal_open(): a near screen-wide content column */
 /* A card row at y with a title (and a value label on the right when out_val_lbl is set). */
 lv_obj_t * panel_row(lv_obj_t * parent, int y, const char * title, lv_obj_t ** out_val_lbl);
@@ -46,5 +47,11 @@ void open_otbridge_modal(lv_event_t * e);
 /* ---- settings_calendar.c: Agenda ---- */
 void open_calendar_modal(lv_event_t * e);
 void calcol_open(int feed);             /* the colour picker of one calendar (also a sim hook) */
+
+/* ---- settings_integrations.c: Integraties and its sub-windows ---- */
+void open_integrations_modal(lv_event_t * e);
+void open_ha_entities_modal(lv_event_t * e);
+void open_vent_homey_modal(lv_event_t * e);
+void open_energy_stats(lv_event_t * e);
 
 #endif
