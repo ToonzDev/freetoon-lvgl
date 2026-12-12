@@ -15,8 +15,19 @@
 #include <time.h>
 
 #define MAX_PARTICLES 24
-#define TICK_MS 35
+#define TICK_MS ANIM_TICK_MS
+/* Speeds and angles are per step. TSCALE makes a step as long as the 35 ms
+ * the numbers were tuned for, so a slower tick (Toon 1) moves the same way. */
+#define TSCALE ((float)TICK_MS / 35.0f)
+#ifdef TOON1
+#define DIM_STEPS 2      /* while dimmed: one frame per 2 steps (10 frames/s) */
+#define FW_DRAG 0.9153f  /* sparks keep 0.94 of their speed per 35 ms: 0.94^(50/35) */
+#else
 #define DIM_STEPS 3      /* while dimmed: one frame per 3 steps (~10 frames/s) */
+#define FW_DRAG 0.94f
+#endif
+#define FW_LIFE (32 * 35 / TICK_MS)      /* a spark lives about 1.1 s */
+#define FW_RELAUNCH (25 * 35 / TICK_MS)  /* a new burst after about 0.9 s */
 static void anim_step(void);
 
 #ifndef M_PI
@@ -46,6 +57,7 @@ typedef struct {
     int active;
     int flake;          /* a snowflake: drawn from the pre-rotated frames below */
     int sf_zi, sf_ai;   /* its size and angle step; sf_ai -1 = no frame set yet */
+    int rot_kind;       /* ROT_LEAF / ROT_HEART / ROT_PRESENT: pre-rotated frames, 0 = no */
 } particle_t;
 
 /* Pre-rotated snowflakes. Rotating and zooming the snowflake while drawing
@@ -95,6 +107,86 @@ static lv_img_dsc_t * balloon_frame(int bi) {
     return s_bal[bi];
 }
 
+/* Leaves, hearts and presents the same way. They rock back and forth by a
+ * few degrees; drawing them rotated and zoomed cost 2-3 times more than the
+ * other effects (toonui-sim animbench). Each size/angle step is rendered once,
+ * white, and the colour is applied at draw time. Angles are in 0.1 degree.
+ * Filled lazily, freed when the effect stops. */
+enum { ROT_NONE = 0, ROT_LEAF, ROT_HEART, ROT_PRESENT };
+#define ROT_ZOOMS 2                         /* leaves and hearts: two sizes */
+static const uint16_t ROT_ZOOM[ROT_ZOOMS] = { 240, 272 };
+#define LEAF_ANGLES  15                     /* -35..+35 degrees in 5 degree steps */
+#define LEAF_MIN     (-350)
+#define LEAF_STEP    50
+#define HEART_ANGLES 12                     /* -22..+22 degrees in 4 degree steps */
+#define HEART_MIN    (-220)
+#define HEART_STEP   40
+#define PRES_ZOOMS 3                        /* presents: three sizes */
+static const uint16_t PRES_ZOOM[PRES_ZOOMS] = { 190, 222, 254 };
+#define PRES_ANGLES 10                      /* -18..+18 degrees in 4 degree steps */
+#define PRES_MIN    (-180)
+#define PRES_STEP   40
+static lv_img_dsc_t * s_leaf[ROT_ZOOMS][LEAF_ANGLES];
+static lv_img_dsc_t * s_heart[ROT_ZOOMS][HEART_ANGLES];
+static lv_img_dsc_t * s_pres[PRES_ZOOMS][PRES_ANGLES];
+
+static lv_img_dsc_t * rot_frame(lv_img_dsc_t ** slot, const lv_img_dsc_t * src, int zoom, int angle) {
+    if (*slot) return *slot;
+    lv_obj_t * scr = lv_obj_create(NULL);           /* never shown */
+    lv_obj_t * im = lv_img_create(scr);
+    lv_img_set_src(im, src);
+    lv_obj_set_style_img_recolor(im, lv_color_white(), 0);
+    lv_obj_set_style_img_recolor_opa(im, LV_OPA_COVER, 0);
+    lv_img_set_pivot(im, 32, 32);
+    lv_img_set_zoom(im, zoom);
+    lv_img_set_angle(im, (int16_t)angle);
+    lv_obj_update_layout(scr);
+    *slot = lv_snapshot_take(im, LV_IMG_CF_TRUE_COLOR_ALPHA);
+    lv_obj_del(scr);
+    return *slot;
+}
+
+/* Show the leaf/heart/present at angle (0.1 degree), size index p->sf_zi.
+ * Falls back to rotating while drawing if a frame could not be made (out of memory). */
+static void rot_set_angle(particle_t * p, int angle) {
+    int amin, step, n, zoom;
+    const lv_img_dsc_t * src;
+    lv_img_dsc_t ** row;
+    if (p->rot_kind == ROT_LEAF) {
+        amin = LEAF_MIN; step = LEAF_STEP; n = LEAF_ANGLES; src = &icon_anim_leaf;
+        zoom = ROT_ZOOM[p->sf_zi]; row = s_leaf[p->sf_zi];
+    } else if (p->rot_kind == ROT_HEART) {
+        amin = HEART_MIN; step = HEART_STEP; n = HEART_ANGLES; src = &icon_anim_heart;
+        zoom = ROT_ZOOM[p->sf_zi]; row = s_heart[p->sf_zi];
+    } else {
+        amin = PRES_MIN; step = PRES_STEP; n = PRES_ANGLES; src = &icon_anim_present;
+        zoom = PRES_ZOOM[p->sf_zi]; row = s_pres[p->sf_zi];
+    }
+    int ai = (angle < amin) ? 0 : (angle - amin + step / 2) / step;
+    if (ai >= n) ai = n - 1;
+    if (ai == p->sf_ai) return;
+    lv_img_dsc_t * f = rot_frame(&row[ai], src, zoom, amin + ai * step);
+    if (!f) {
+        if (lv_img_get_src(p->img) != src) {
+            lv_img_set_src(p->img, src);
+            lv_img_set_pivot(p->img, 32, 32);
+            lv_img_set_zoom(p->img, zoom);
+            lv_obj_set_pos(p->img, 0, 0);
+        }
+        lv_img_set_angle(p->img, (int16_t)angle);
+        p->sf_ai = -1;
+        return;
+    }
+    if (lv_img_get_src(p->img) == src) {                    /* was the fallback */
+        lv_img_set_zoom(p->img, 256);
+        lv_img_set_angle(p->img, 0);
+    }
+    lv_img_set_src(p->img, f);
+    /* centred where the rotated original's centre (32,32) was */
+    lv_obj_set_pos(p->img, 32 - (lv_coord_t)f->header.w / 2, 32 - (lv_coord_t)f->header.h / 2);
+    p->sf_ai = ai;
+}
+
 static void frame_free(lv_img_dsc_t ** f) {
     if (!*f) return;
     lv_img_cache_invalidate_src(*f);    /* the image cache keys on the pointer */
@@ -106,6 +198,12 @@ static void snowflake_frames_free(void) {
     for (int z = 0; z < SF_SIZES; z++)
         for (int a = 0; a < SF_ANGLES; a++) frame_free(&s_sf[z][a]);
     for (int b = 0; b < 3; b++) frame_free(&s_bal[b]);
+    for (int z = 0; z < ROT_ZOOMS; z++) {
+        for (int a = 0; a < LEAF_ANGLES; a++) frame_free(&s_leaf[z][a]);
+        for (int a = 0; a < HEART_ANGLES; a++) frame_free(&s_heart[z][a]);
+    }
+    for (int z = 0; z < PRES_ZOOMS; z++)
+        for (int a = 0; a < PRES_ANGLES; a++) frame_free(&s_pres[z][a]);
 }
 
 /* Show the flake at angle (0.1 degree). Falls back to rotating while drawing
@@ -140,6 +238,7 @@ static void snowflake_set_angle(particle_t * p, int angle_tenth_deg) {
 /* Every non-snowflake spawn: the image is the plain asset again. */
 static void img_plain(particle_t * p) {
     p->flake = 0;
+    p->rot_kind = ROT_NONE;
     p->sf_ai = -1;
     lv_obj_set_pos(p->img, 0, 0);
 }
@@ -370,7 +469,8 @@ static void spawn_snow(particle_t * p, int stagger) {
 static void spawn_present(particle_t * p, int stagger) {
     p->active = 1;
     /* Festive wrapped gift box asset: 64x64 native with organic size variation */
-    int zoom = 180 + (rand() % 80); /* 180 to 260 (~45px to 65px) */
+    int zi = rand() % PRES_ZOOMS;
+    int zoom = PRES_ZOOM[zi];                    /* ~48 to 63 px */
     p->base_w = (64 * zoom) / 256;
     p->base_h = (64 * zoom) / 256;
     p->color = PALETTE_PRESENTS[rand() % NUM_PRESENTS];
@@ -396,12 +496,11 @@ static void spawn_present(particle_t * p, int stagger) {
     lv_obj_add_flag(p->gloss, LV_OBJ_FLAG_HIDDEN);
 
     img_plain(p);
-    lv_img_set_src(p->img, &icon_anim_present);
+    p->rot_kind = ROT_PRESENT;
+    p->sf_zi = zi;
+    rot_set_angle(p, 0);
     lv_obj_set_style_img_recolor(p->img, lv_color_hex(p->color), 0);
     lv_obj_set_style_img_recolor_opa(p->img, LV_OPA_COVER, 0);
-    lv_img_set_zoom(p->img, zoom);
-    lv_img_set_pivot(p->img, 32, 32);
-    lv_img_set_angle(p->img, 0);
 
     lv_obj_set_size(p->cont, p->base_w + 12, p->base_h + 12);
     lv_obj_clear_flag(p->cont, LV_OBJ_FLAG_HIDDEN);
@@ -418,7 +517,8 @@ static void spawn_christmas(particle_t * p, int stagger) {
 static void spawn_leaf(particle_t * p, int stagger) {
     p->active = 1;
     /* Full bold 64x64 autumn oak/maple leaf asset with gentle size variation */
-    int zoom = 256 + (rand() % 41) - 20;
+    int zi = rand() % ROT_ZOOMS;
+    int zoom = ROT_ZOOM[zi];
 
     p->base_w = (64 * zoom) / 256;
     p->base_h = (64 * zoom) / 256;
@@ -446,13 +546,11 @@ static void spawn_leaf(particle_t * p, int stagger) {
 
     /* Leaf image descriptor (broad full-face oak/maple leaf, 64x64 native) */
     img_plain(p);
-    lv_img_set_src(p->img, &icon_anim_leaf);
-    lv_img_set_pivot(p->img, 32, 32);
-    lv_img_set_angle(p->img, 0);
-    lv_img_set_zoom(p->img, zoom);
+    p->rot_kind = ROT_LEAF;
+    p->sf_zi = zi;
+    rot_set_angle(p, 0);
     lv_obj_set_style_img_recolor(p->img, lv_color_hex(p->color), 0);
     lv_obj_set_style_img_recolor_opa(p->img, 255, 0);
-    lv_obj_set_pos(p->img, 0, 0);
 
     lv_obj_set_size(p->cont, p->base_w + 12, p->base_h + 12);
     lv_obj_clear_flag(p->cont, LV_OBJ_FLAG_HIDDEN);
@@ -461,7 +559,8 @@ static void spawn_leaf(particle_t * p, int stagger) {
 static void spawn_heart(particle_t * p, int stagger) {
     p->active = 1;
     /* Bold 64x64 Valentine heart asset with gentle organic size variation */
-    int zoom = 256 + (rand() % 41) - 20;
+    int zi = rand() % ROT_ZOOMS;
+    int zoom = ROT_ZOOM[zi];
 
     p->base_w = (64 * zoom) / 256;
     p->base_h = (64 * zoom) / 256;
@@ -488,13 +587,11 @@ static void spawn_heart(particle_t * p, int stagger) {
 
     /* Heart anti-aliased image descriptor (64x64 native) */
     img_plain(p);
-    lv_img_set_src(p->img, &icon_anim_heart);
-    lv_img_set_pivot(p->img, 32, 32);
-    lv_img_set_angle(p->img, 0);
-    lv_img_set_zoom(p->img, zoom);
+    p->rot_kind = ROT_HEART;
+    p->sf_zi = zi;
+    rot_set_angle(p, 0);
     lv_obj_set_style_img_recolor(p->img, lv_color_hex(p->color), 0);
     lv_obj_set_style_img_recolor_opa(p->img, 255, 0);
-    lv_obj_set_pos(p->img, 0, 0);
 
     lv_obj_set_size(p->cont, p->base_w + 10, p->base_h + 10);
     lv_obj_clear_flag(p->cont, LV_OBJ_FLAG_HIDDEN);
@@ -519,8 +616,8 @@ static void spawn_firework_burst(int group) {
         p->x = cx;
         p->y = cy;
         p->color = color;
-        p->life = 32;
-        p->max_life = 32;
+        p->life = FW_LIFE;
+        p->max_life = FW_LIFE;
 
         float angle = (float)((i * 2 * M_PI) / count) + frand(-0.25f, 0.25f);
         float spd = frand(4.0f, 7.5f);
@@ -600,8 +697,8 @@ static void anim_step(void) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
-            p->y += p->vy;
-            p->x = p->base_x + p->amp * sinf(p->phase + (float)s_tick_counter * p->freq);
+            p->y += p->vy * TSCALE;
+            p->x = p->base_x + p->amp * sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
 
             if (p->y < -SUNI(80)) {
                 spawn_balloon(p, 0);
@@ -613,11 +710,11 @@ static void anim_step(void) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
-            p->y += p->vy;
-            p->x = p->base_x + p->amp * sinf(p->phase + (float)s_tick_counter * p->freq);
+            p->y += p->vy * TSCALE;
+            p->x = p->base_x + p->amp * sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
 
             /* 3D tumble flutter */
-            p->tumble_angle += p->tumble_speed;
+            p->tumble_angle += p->tumble_speed * TSCALE;
             int cur_w = (int)(fabsf(cosf(p->tumble_angle)) * (float)p->base_w);
             if (cur_w < 2) cur_w = 2;
             lv_obj_set_width(p->body, cur_w);
@@ -632,12 +729,12 @@ static void anim_step(void) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
-            p->y += p->vy;
-            float sway = sinf(p->phase + (float)s_tick_counter * p->freq);
+            p->y += p->vy * TSCALE;
+            float sway = sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
             p->x = p->base_x + p->amp * sway;
 
             /* Slow drifting spin for realistic hexagonal snowflake tumbling */
-            p->tumble_angle += p->tumble_speed;
+            p->tumble_angle += p->tumble_speed * TSCALE;
             int angle_tenth_deg = (int)(p->tumble_angle * (1800.0f / (float)M_PI));
             while (angle_tenth_deg >= 3600) angle_tenth_deg -= 3600;
             while (angle_tenth_deg < 0) angle_tenth_deg += 3600;
@@ -653,15 +750,15 @@ static void anim_step(void) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
-            p->y += p->vy;
-            float sway = sinf(p->phase + (float)s_tick_counter * p->freq);
+            p->y += p->vy * TSCALE;
+            float sway = sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
             p->x = p->base_x + p->amp * sway;
 
             /* Gentle pendulum tilt for falling Sinterklaas packages */
             int angle_tenth_deg = (int)(sway * 180.0f);
             if (angle_tenth_deg > 300) angle_tenth_deg = 300;
             if (angle_tenth_deg < -300) angle_tenth_deg = -300;
-            lv_img_set_angle(p->img, angle_tenth_deg);
+            rot_set_angle(p, angle_tenth_deg);
 
             if (p->y > DISP_VER + SUNI(20)) {
                 spawn_present(p, 0);
@@ -673,19 +770,19 @@ static void anim_step(void) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
-            p->y += p->vy;
-            float sway = sinf(p->phase + (float)s_tick_counter * p->freq);
+            p->y += p->vy * TSCALE;
+            float sway = sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
             p->x = p->base_x + p->amp * sway;
 
             if (p->flake) {
-                p->tumble_angle += p->tumble_speed;
+                p->tumble_angle += p->tumble_speed * TSCALE;
                 int angle_tenth_deg = (int)(p->tumble_angle * (1800.0f / (float)M_PI));
                 while (angle_tenth_deg >= 3600) angle_tenth_deg -= 3600;
                 while (angle_tenth_deg < 0) angle_tenth_deg += 3600;
                 snowflake_set_angle(p, angle_tenth_deg);
             } else {
                 int angle_tenth_deg = (int)(sway * 160.0f);
-                lv_img_set_angle(p->img, angle_tenth_deg);
+                rot_set_angle(p, angle_tenth_deg);
             }
 
             if (p->y > DISP_VER + SUNI(20)) {
@@ -698,15 +795,15 @@ static void anim_step(void) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
-            p->y += p->vy;
-            float sway = sinf(p->phase + (float)s_tick_counter * p->freq);
+            p->y += p->vy * TSCALE;
+            float sway = sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
             p->x = p->base_x + p->amp * sway;
 
             /* Gentle aerodynamic rocking angle strictly max +-45 degrees from front view */
             int angle_tenth_deg = (int)(sway * 350.0f); /* -35.0 to +35.0 deg, strictly max 45 deg */
             if (angle_tenth_deg > 450) angle_tenth_deg = 450;
             if (angle_tenth_deg < -450) angle_tenth_deg = -450;
-            lv_img_set_angle(p->img, angle_tenth_deg);
+            rot_set_angle(p, angle_tenth_deg);
 
             if (p->y > DISP_VER + SUNI(20)) {
                 spawn_leaf(p, 0);
@@ -718,15 +815,15 @@ static void anim_step(void) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
-            p->y += p->vy;
-            float sway = sinf(p->phase + (float)s_tick_counter * p->freq);
+            p->y += p->vy * TSCALE;
+            float sway = sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
             p->x = p->base_x + p->amp * sway;
 
             /* Gentle floating tilt strictly max +-25 degrees from front view */
             int angle_tenth_deg = (int)(sway * 220.0f); /* -22.0 to +22.0 deg, strictly max 45 deg */
             if (angle_tenth_deg > 450) angle_tenth_deg = 450;
             if (angle_tenth_deg < -450) angle_tenth_deg = -450;
-            lv_img_set_angle(p->img, angle_tenth_deg);
+            rot_set_angle(p, angle_tenth_deg);
 
             if (p->y < -SUNI(50)) {
                 spawn_heart(p, 0);
@@ -743,10 +840,10 @@ static void anim_step(void) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
 
-            p->x += p->vx;
-            p->y += p->vy;
-            p->vx *= 0.94f;
-            p->vy = p->vy * 0.94f + 0.22f; /* gravity */
+            p->x += p->vx * TSCALE;
+            p->y += p->vy * TSCALE;
+            p->vx *= FW_DRAG;
+            p->vy = p->vy * FW_DRAG + 0.22f * TSCALE; /* gravity */
 
             p->life--;
             if (p->life <= 0) {
@@ -762,10 +859,10 @@ static void anim_step(void) {
         }
 
         /* If a firework burst has burnt out, launch another */
-        if (group0_done && (s_tick_counter % 25 == 0)) {
+        if (group0_done && (s_tick_counter % FW_RELAUNCH == 0)) {
             spawn_firework_burst(0);
         }
-        if (group1_done && ((s_tick_counter + 12) % 25 == 0)) {
+        if (group1_done && ((s_tick_counter + FW_RELAUNCH / 2) % FW_RELAUNCH == 0)) {
             spawn_firework_burst(1);
         }
     }
