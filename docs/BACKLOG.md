@@ -1111,3 +1111,23 @@
 - **Test setup** (looked up 2026-12-10 from .16): six Sonos One speakers, all S2 (swGen 2), port 1443 answers on each (403 without the API key, as expected): Keuken and Zolder are stereo pairs (two speakers each), plus Martin and Johan. FreeToon's Sonos app uses Keuken (192.168.2.25). In a stereo pair the clip goes to the pair's coordinator.
 - **Open**: which TTS source (free, no key, Dutch); the exact audioClip message (from sonos-websocket); for other users' S1 speakers: UPnP fallback or "needs an S2 speaker"; how long a text may be.
 - Sources: Sonos audioClip reference (docs.sonos.com/reference/audioclip); sonos-websocket (websocket.py); Home Assistant forum threads on Sonos announce and port 1443.
+
+### 128. CI: build the WASM/web UI on every push
+- **Request** (2026-12-12, from an outside strategy review): ci.yml installs the toolchains with `SKIP_WASM=1` and never runs `web/build.sh`, so a C change that breaks only the web build (b8afbf9: `tile_family.c` missed `emscripten.h`) goes unnoticed until a release is built.
+- Fix: a CI job that installs a pinned emsdk (cached) and runs `web/build.sh`; red on failure. Cheapest item of this review set and catches real bugs: do first.
+
+### 129. Split pwa_server.c (after #104)
+- pwa_server.c is ~240 KB (HTTP core, auth, /api/v1, SSE, the web config pages, logs/diagnostics, package installs), the largest file left once #104 finishes screen_home.c.
+- Proposed modules: HTTP core + auth; /api/v1 + SSE; web config pages (/agenda, /solar, /postnl, /schema ...); diagnostics + logs. Same method as #104: one module per commit, behaviour unchanged, make targets AND web/build.sh after each step.
+
+### 130. Crash-loop guard: fall back to the previous toonui, not only to qt-gui
+- Today ui_launcher.sh's guard (3 exits within 120 s) forces qt-gui, so a bad update never leaves a dead screen, but the user loses FreeToon until the next update. STRATEGY.md "safe update" (2027).
+- Idea: the updater keeps ONE last-known-good toonui (written by the updater only, after the new binary has run past the 120 s window); the guard first tries that, and only then qt-gui. This is an explicit exception to the "no toonui.bak-* on Toons" rule, which is about hand-made test copies. Think about: flash space on Toon 1, plugin ABI of the old binary vs installed plugins, telling the user (notification / web log) that it rolled back.
+
+### 131. CI layout check from soft to blocking
+- The layout check step in ci.yml has `continue-on-error: true`; scripts/ui_check_allow.txt has 12 entries. Make it blocking once a few releases in a row pass without new findings.
+
+### 132. Docs: STRATEGY.md / README to 1.0.36, written release checklist
+- STRATEGY.md and README.md still describe an older state; bring them to 1.0.36.
+- Write the release recipe down as one checklist (now spread over the release items' status lines here: build from the chore(release) commit, helpers, index.* from web/build.sh, SHA256SUMS, abi-check, ld.so --verify on .24 and .16, tag, publish, freetoon-integrations min_toonui). Also a beta -> stable rule. Lowers the bus factor (STRATEGY "one maintainer").
+- Not taken over from the review: "release_v* binaries committed to main" is wrong (release_*/ is in .gitignore, nothing in history; packed repo 14 MiB). Signing (review step 4) and plugin API v2 were already on the STRATEGY 2027 row.
