@@ -35,6 +35,7 @@
 #include "tile_ext.h"
 #include "tile_wifiqr.h"
 #include "tile_water.h"
+#include "tile_energy.h"
 #include "radar_view.h"
 #include "homey_parse.h"   /* hy_fold_text */
 #include "layout.h"
@@ -340,10 +341,6 @@ static lv_obj_t * update_env_btn   = NULL; /* minimized-update envelope (top-rig
 static lv_obj_t * lbl_humid_val;       /* removed widget — kept as NULL for old refs */
 static lv_obj_t * lbl_energy_w;
 static lv_obj_t * lbl_energy_gas;
-static lv_obj_t * lbl_energy_today;
-static int        g_energy_w_y;      /* the watts' y offset from the tile centre */
-static int        g_energy_w_h;      /* line height of the watts' font, px */
-static lv_obj_t * lbl_nilm_event = NULL;
 static lv_obj_t * lbl_boiler_state;
 static lv_obj_t * lbl_boiler_pressure;
 static lv_obj_t * vent_fan_img = NULL;
@@ -1929,10 +1926,7 @@ static int render_tile_slot(int slot, lv_obj_t * lbl_main, lv_obj_t * lbl_sub) {
                 else             ui_obj_align(lbl_boiler_pressure, LV_ALIGN_BOTTOM_MID, 0, -38);
             }
         } else if (slot == TILE_SLOT_ENERGY) {
-            if (lbl_energy_today) ui_obj_clear_flag(lbl_energy_today, LV_OBJ_FLAG_HIDDEN);
-            if (lbl_energy_gas) ui_obj_clear_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN);
-            if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, g_energy_w_y);
-            if (lbl_energy_gas) ui_obj_align(lbl_energy_gas, LV_ALIGN_BOTTOM_LEFT, 0, -4);
+            et_slot_own();
         }
         return 0;
     }
@@ -1948,10 +1942,7 @@ static int render_tile_slot(int slot, lv_obj_t * lbl_main, lv_obj_t * lbl_sub) {
         if (lbl_boiler_state) ui_obj_align(lbl_boiler_state, LV_ALIGN_CENTER, 0, -10);
         if (lbl_boiler_pressure) ui_obj_align(lbl_boiler_pressure, LV_ALIGN_BOTTOM_MID, 0, -10);
     } else if (slot == TILE_SLOT_ENERGY) {
-        if (lbl_energy_today) ui_obj_add_flag(lbl_energy_today, LV_OBJ_FLAG_HIDDEN);
-        if (lbl_nilm_event) ui_obj_add_flag(lbl_nilm_event, LV_OBJ_FLAG_HIDDEN);
-        if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, -10);
-        if (lbl_energy_gas) ui_obj_align(lbl_energy_gas, LV_ALIGN_BOTTOM_MID, 0, -10);
+        et_slot_app();
     }
 
     if (lbl_main) {
@@ -3321,76 +3312,8 @@ static void refresh_cb(lv_timer_t * t) {
     if (toon_state.humidity > 0 && lbl_humid_val)
         ui_label_set_text_fmt(lbl_humid_val, "%.0f %%", toon_state.humidity);
 
-    /* Energy tile — live power + cumulative gas. "Today" stays blank until
-       we track a midnight-baseline; intent is to show kWh-since-midnight
-       once that book-keeping lands. Skip when a marketplace integration
-       has taken over this slot. */
-    if (!slot_active[TILE_SLOT_ENERGY]) {
-        if (lbl_energy_w) {
-            if (energy_connected())
-                ui_label_set_text_fmt(lbl_energy_w, "%.0f W", energy_power_w());
-            else
-                ui_label_set_text(lbl_energy_w, energy_offline_label());
-        }
-        /* Dynamic contract (#44): the current all-in price, top right,
-         * coloured cheap / normal / expensive against today's quartiles,
-         * plus the start of the cheapest 2-hour block. */
-        if (lbl_energy_today) {
-            double mk, q1, q3;
-            if (ep_dynamic(EP_ELEC) && ep_market_at(EP_ELEC, (long)time(NULL), &mk)) {
-                double p = ep_allin(EP_ELEC, mk);
-                char pb[64];
-                long cs; double ca;
-                if (tile_energy && lv_obj_get_width(tile_energy) >= SX(300) &&
-                    ep_cheapest(2, &cs, &ca) && cs / 3600 != (long)time(NULL) / 3600) {
-                    time_t ct = (time_t)cs; struct tm ctm; localtime_r(&ct, &ctm);
-                    snprintf(pb, sizeof pb, tr("€ %.2f per kWh | laagst %02du", "€ %.2f per kWh | lowest %02dh"), p, ctm.tm_hour);
-                } else {
-                    snprintf(pb, sizeof pb, tr("€ %.2f per kWh", "€ %.2f per kWh"), p);
-                }
-                /* the watts up by half the price line, the price under them */
-                int ph = lv_font_get_line_height(SF(14));
-                int wy = g_energy_w_y - ph / 2 - 2;
-                if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, wy);
-                ui_obj_align(lbl_energy_today, LV_ALIGN_CENTER, 0, wy + g_energy_w_h / 2 + ph / 2 + 2);
-                if (settings.language != LANG_EN) { char * d = strchr(pb, '.'); if (d) *d = ','; }
-                uint32_t c = THEME_TEXT_DIM;
-                if (ep_today_quartiles(&q1, &q3)) {
-                    if (p <= q1) c = 0x3ccf7a;
-                    else if (p >= q3) c = 0xff9a3c;
-                }
-                ui_obj_set_style_text_color(lbl_energy_today, lv_color_hex(c), 0);
-                ui_label_set_text(lbl_energy_today, pb);
-            } else {
-                ui_label_set_text(lbl_energy_today, "");
-                if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, g_energy_w_y);
-            }
-        }
-        /* Gas used today, under the watts. Was removed (CR10) when it showed
-         * the meter total; users missed seeing their gas use here. */
-        if (lbl_energy_gas) {
-            float g = energy_gas_today_m3();
-            if (g >= 0) {
-                char gb[40];
-                snprintf(gb, sizeof gb, tr("Gas vandaag %.2f m³", "Gas today %.2f m³"), g);
-                if (settings.language != LANG_EN) { char * d = strchr(gb, '.'); if (d) *d = ','; }
-                ui_label_set_text(lbl_energy_gas, gb);
-                ui_obj_clear_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN);
-            } else {
-                ui_obj_add_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN);
-            }
-        }
-    }
-    /* NILM transient device label — visible for 10 s after a step-change event */
-    if (lbl_nilm_event) {
-        if (settings.energy_nilm_label && meter_state.nilm_event_ts &&
-            time(NULL) - (time_t)meter_state.nilm_event_ts < 10) {
-            ui_label_set_text(lbl_nilm_event, meter_state.nilm_device);
-            ui_obj_clear_flag(lbl_nilm_event, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            ui_obj_add_flag(lbl_nilm_event, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
+    /* Energy tile (tile_energy.c): its values, or left to an app bound to the slot; NILM. */
+    et_tile_update(slot_active[TILE_SLOT_ENERGY]);
 
     /* Vent tile. Top-right line combines preset + remaining ("Auto", "High",
        "Timer 25m"); bottom line combines % + rpm + source ("100 % · 695 rpm
@@ -5190,50 +5113,9 @@ lv_obj_t * screen_home_create(void) {
             ew -= 8; eh -= 8;
         }
     }
-    const lv_font_t * font_ew;
-    if (ew >= 360 || eh >= 220) {
-        font_ew = SF(64);
-    } else if (ew >= 260 || eh >= 170) {
-        font_ew = SF(48);
-    } else {
-        font_ew = SF(28);
-    }
-
-    lbl_energy_w = lv_label_create(energy_t.tile);
-    ui_obj_set_style_text_color(lbl_energy_w, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(lbl_energy_w, font_ew, 0);
-    ui_label_set_text(lbl_energy_w, "-- W");
-    g_energy_w_y = (eh >= 170 ? 0 : 6);
-    g_energy_w_h = lv_font_get_line_height(font_ew);
-    ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, g_energy_w_y);
-
-    lbl_energy_gas = lv_label_create(energy_t.tile);
-    ui_obj_set_style_text_color(lbl_energy_gas, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_energy_gas, SF(18), 0);
-    ui_label_set_text(lbl_energy_gas, "");
-    ui_obj_add_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN);
-    ui_obj_align(lbl_energy_gas, LV_ALIGN_BOTTOM_LEFT, 0, -4);
-
-    lbl_energy_today = lv_label_create(energy_t.tile);
-    ui_obj_set_style_text_color(lbl_energy_today, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_energy_today, SF(14), 0);
-    ui_label_set_text(lbl_energy_today, "");
-    /* the dynamic price (#44), "€ 0,23 per kWh", right under the watts
-     * (placed at refresh: the watts move up a little to make room). It used
-     * to sit bottom right as a bare "€ 0,23", next to "Gas 1,23 m3", and read
-     * like money spent today. Top right sits under the floating status
-     * buttons when the tile is in the top-right corner. */
-    ui_obj_align(lbl_energy_today, LV_ALIGN_CENTER, 0, g_energy_w_y + g_energy_w_h / 2 + 4);
-
-    /* NILM transient event — device name shown briefly above the watt number. */
-    lbl_nilm_event = lv_label_create(energy_t.tile);
-    ui_obj_set_style_text_color(lbl_nilm_event, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_text_font(lbl_nilm_event, SF(11), 0);
-    ui_label_set_text(lbl_nilm_event, "");
-    /* next to the title, clear of the watts + price (top right can sit under
-     * the floating status buttons) */
-    ui_obj_align(lbl_nilm_event, LV_ALIGN_TOP_MID, 24, 2);
-    ui_obj_add_flag(lbl_nilm_event, LV_OBJ_FLAG_HIDDEN);
+    /* the watts, gas, price and NILM labels (tile_energy.c); watts and gas also show an
+     * app bound to this slot */
+    et_tile_build(energy_t.tile, ew, eh, &lbl_energy_w, &lbl_energy_gas);
 
     /* Vent tile — spinning fan in centre, manual +/- on the sides, live
        % above and rpm below the fan. Tap on the fan itself opens the remote
@@ -6302,6 +6184,7 @@ void screen_home_destroy(void) {
         lbl_inbox_main = NULL;
         lbl_inbox_sub = NULL;
         wt_tile_forget();
+        et_tile_forget();
         forecast_box = NULL;
         for (int i = 0; i < WEATHER_FORECAST_DAYS; i++) {
             hb_blk[i] = NULL;
