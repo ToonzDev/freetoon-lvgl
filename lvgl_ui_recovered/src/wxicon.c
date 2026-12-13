@@ -245,6 +245,7 @@ void wxicon_hide(wxicon_t * w) {
     if (!w) return;
     for (int i = 0; i < 3; i++) { lv_obj_add_flag(w->l[i], LV_OBJ_FLAG_HIDDEN); w->kind[i] = WA_NONE; }
     w->steps = 0; w->act = 0; w->has_bolt = 0;
+    w->c_letter[0] = 0;
     hide_extras(w);
 }
 
@@ -340,7 +341,17 @@ static void place_fog(wxicon_t * w, int use_lg, uint32_t c, int sz, int cx, int 
 void wxicon_set(wxicon_t * w, const char * letter, int sz, int cx, int cy, int pw, int ph, unsigned flags) {
     if (!w) return;
     if (!letter || !letter[0]) { wxicon_hide(w); return; }
-    kind_t k = pick(letter, moon_phase_slot());        /* the moon phases are the first 8 layers, new .. waning crescent */
+    int moon = moon_phase_slot();
+    if (w->c_letter[0] && !strcmp(w->c_letter, letter) && w->c_sz == sz && w->c_cx == cx && w->c_cy == cy
+        && w->c_pw == pw && w->c_ph == ph && w->c_flags == flags && w->c_moon == moon)
+        return;                                        /* unchanged: keep it as it is (and animating) */
+    if (strlen(letter) < sizeof w->c_letter) {
+        strcpy(w->c_letter, letter);
+        w->c_sz = sz; w->c_cx = cx; w->c_cy = cy; w->c_pw = pw; w->c_ph = ph; w->c_flags = flags; w->c_moon = moon;
+    } else {
+        w->c_letter[0] = 0;
+    }
+    kind_t k = pick(letter, moon);        /* the moon phases are the first 8 layers, new .. waning crescent */
     int use_lg = sz > 44;
     const lv_img_dsc_t * const * set = use_lg ? WXL_L : WXL_S;
     int nat = use_lg ? 92 : 46;        /* the layers are drawn 15 % larger than the size they are shown at */

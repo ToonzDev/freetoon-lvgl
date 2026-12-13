@@ -30,6 +30,11 @@ typedef struct wxicon_s {
     unsigned char cool;              /* seconds it still rests before it may start again */
     unsigned char has_bolt;          /* 1 = lightning (no flash on the dim screen) */
     struct wxicon_s * prev, * next;  /* all icons that exist, for the timer */
+    /* what the last wxicon_set showed: the same call again (a refresh every second) changes nothing,
+     * so it does not reset a running animation */
+    char c_letter[8];                /* "" = nothing cached */
+    int c_sz, c_cx, c_cy, c_pw, c_ph, c_moon;
+    unsigned c_flags;
 } wxicon_t;
 
 wxicon_t * wxicon_create(lv_obj_t * parent);
