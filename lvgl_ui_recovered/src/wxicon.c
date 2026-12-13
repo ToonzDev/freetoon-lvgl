@@ -56,20 +56,20 @@ static lv_obj_t * layer_obj(wxicon_t * w, int i) {
     return (w->kind[i] == WA_RAIN || w->kind[i] == WA_SNOW) ? w->drops : w->l[i];
 }
 
-/* every moving part back where it rests */
+/* every moving part back where it rests (the bolt rests a little dim, always: not only after its first flash) */
 static void rest(wxicon_t * w) {
     for (int i = 0; i < 3; i++) {
         lv_obj_t * o = layer_obj(w, i);
         if (!o) continue;
         lv_obj_set_style_translate_x(o, 0, 0);
         lv_obj_set_style_translate_y(o, 0, 0);
-        lv_obj_set_style_img_opa(o, LV_OPA_COVER, 0);
+        lv_obj_set_style_img_opa(o, w->kind[i] == WA_BOLT ? BOLT_REST_OPA : LV_OPA_COVER, 0);
         lv_img_set_angle(o, 0);
         lv_img_set_zoom(o, (uint16_t)w->zoom);
     }
     for (int j = 0; j < WXL_FOG_N; j++) if (w->fog[j]) lv_obj_set_style_translate_x(w->fog[j], 0, 0);
     w->flash = 0;
-    for (int i = 0; i < 3; i++) w->last[i] = w->kind[i] == WA_BOLT ? -1 : 0;     /* all resting (the bolt: its dim rest is set on the next tick) */
+    for (int i = 0; i < 3; i++) w->last[i] = 0;     /* all resting */
 }
 
 /* the sun behind a cloud turns in place: each step is its own picture (the cut-away round the cloud stays put) */
@@ -103,8 +103,7 @@ static int units_px(const wxicon_t * w, int units_x_steps, int steps) { return u
 static void frame(wxicon_t * w, int i, int s) {
     lv_obj_t * o = layer_obj(w, i);
     int amp = w->sz / 40 > 0 ? w->sz / 40 : 1;       /* 1 px on a 40 px icon, 2 px on 80 */
-    if (w->kind[i] == WA_BOLT) {                     /* rests a little dim; the flash is on the flash timer */
-        if (w->last[i] != 1) { lv_obj_set_style_img_opa(o, BOLT_REST_OPA, 0); w->last[i] = 1; }
+    if (w->kind[i] == WA_BOLT) {                     /* the flash is on the flash timer, which ends on the rest opacity */
         if (s == 1 && !w->flash && !ui_is_dimmed()) w->flash = 1;
         return;
     }
