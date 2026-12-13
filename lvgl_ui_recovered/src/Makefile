@@ -468,4 +468,4 @@ test-update:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-msgs test-sound test-minijson test-update test-ble test-radar test-sonos-say
+test: test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-msgs test-sound test-minijson test-update test-ble test-radar test-sonos-say

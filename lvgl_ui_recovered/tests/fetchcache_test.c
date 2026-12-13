@@ -29,6 +29,13 @@ int main(void) {
     if (f) { fseek(f, -3, SEEK_END); fputc('X', f); fclose(f); }
     CHECK(fc_load("fctest", "Utrecht||", out, sizeof out, 60, NULL) == -1);
 
+    /* a key that starts with a space, and an empty key, load as saved */
+    CHECK(fc_save("fctest", " Utrecht|52.0|5.1", body, strlen(body)) == 0);
+    CHECK(fc_load("fctest", " Utrecht|52.0|5.1", out, sizeof out, 60, NULL) == (long)strlen(body));
+    CHECK(fc_load("fctest", "Utrecht|52.0|5.1", out, sizeof out, 60, NULL) == -1);
+    CHECK(fc_save("fctest", "", body, strlen(body)) == 0);
+    CHECK(fc_load("fctest", "", out, sizeof out, 60, NULL) == (long)strlen(body));
+
     /* a cut-off answer */
     CHECK(fc_save("fctest", "k", body, strlen(body)) == 0);
     CHECK(truncate(PATH, 40) == 0);

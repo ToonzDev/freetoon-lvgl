@@ -217,6 +217,13 @@ static void rain_publish(const buienradar_rain_snapshot_t * temp_snap, time_t wh
 #define RAIN_CACHE_3H_S   (20 * 60)
 #define RAIN_CACHE_24H_S  (3 * 3600)
 
+/* The place is still the one the key was made for (not changed while a fetch ran). */
+static int same_place(const char * key) {
+    char now[96];
+    weather_cache_key(now, sizeof now);
+    return strcmp(now, key) == 0;
+}
+
 static void * rain_thread(void * arg) {
     (void)arg;
     bg_thread_begin(BG_PRIO_RAIN);                   /* fetches one at a time, niced (bgjob.h) */
@@ -225,7 +232,7 @@ static void * rain_thread(void * arg) {
     static char body_24h[32 * 1024];
     int tick_24h = 0;
     char ckey[96];
-    weather_cache_key(ckey, sizeof ckey);   /* saved answers belong to this place */
+    weather_cache_key(ckey, sizeof ckey);   /* saved answers belong to this place (recomputed per pass) */
 
     /* A start of toonui (update, crash): show the last answer at once. */
     {
@@ -248,11 +255,18 @@ static void * rain_thread(void * arg) {
     while (1) {
         /* Manual Lat/Lon (decimal comma accepted), else the configured place's
            coordinates, else De Bilt — the same fallback as the weather. */
+        /* The place this pass is for: the key now (the user may have changed the place since
+         * the start), and no saving for the De Bilt fallback while the place is still being
+         * looked up, so another place's rain is never kept under this place's key. */
+        weather_cache_key(ckey, sizeof ckey);
         double lat = 0.0, lon = 0.0;
         weather_get_lat_lon(&lat, &lon);
+        int save_ok = 1;
         if (lat == 0.0 && lon == 0.0) {
             lat = 52.1009;
             lon = 5.1783;
+            /* a place is set but not found yet: this is not its rain. No place set: De Bilt is it. */
+            if (settings.weather_location[0] || settings.weather_lat[0]) save_ok = 0;
         }
 
         char url_3h[256];
@@ -267,7 +281,7 @@ static void * rain_thread(void * arg) {
         if (http_fetch_to(url_3h, body_3h, sizeof(body_3h), 15) == 0) {
             if (parse_3h(body_3h, &temp_snap) == 0) {
                 ever_fresh = 1;
-                fc_save("rain3h", ckey, body_3h, strlen(body_3h));
+                if (save_ok && same_place(ckey)) fc_save("rain3h", ckey, body_3h, strlen(body_3h));
                 fprintf(stderr, "[rain] 3h forecast OK (%d points, '%s')\n",
                         temp_snap.count_3h, temp_snap.summary_3h);
             } else {
@@ -286,7 +300,7 @@ static void * rain_thread(void * arg) {
             fprintf(stderr, "[rain] fetching 24h forecast (%.4f, %.4f)\n", lat, lon);
             if (http_fetch_to(url_24h, body_24h, sizeof(body_24h), 15) == 0) {
                 if (parse_24h(body_24h, &temp_snap) == 0) {
-                    fc_save("rain24h", ckey, body_24h, strlen(body_24h));
+                    if (save_ok && same_place(ckey)) fc_save("rain24h", ckey, body_24h, strlen(body_24h));
                     fprintf(stderr, "[rain] 24h forecast OK (%d points, '%s')\n",
                             temp_snap.count_24h, temp_snap.summary_24h);
                 } else {

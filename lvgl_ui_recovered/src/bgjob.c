@@ -9,6 +9,7 @@
 
 #define BG_NICE        5
 #define BG_LOCK_WAIT_S 120
+#define BG_USER_MAX_S  20    /* how long a job stays at BG_PRIO_USER */
 #define BG_TURN_MAX_S  150   /* a turn held longer than this (a hung job) is taken over */
 
 static pthread_mutex_t g_cnt = PTHREAD_MUTEX_INITIALIZER;     /* guards everything below */
@@ -23,6 +24,8 @@ static long g_last_end;               /* mono s when the last job ended (0: none
 static int  g_nice = -1;              /* -1 unknown, 2 being probed, 0 no `nice` command, 1 yes */
 
 static __thread int t_prio;           /* BG_PRIO_* of this thread */
+static __thread int t_back;           /* its priority before bg_set_prio(BG_PRIO_USER) */
+static __thread long t_user_until;    /* mono s until which BG_PRIO_USER holds */
 static __thread int t_bg;             /* this thread is a background fetch thread */
 static __thread int t_depth;          /* nested bg_popen/bg_system calls */
 static __thread unsigned t_owns;      /* the turn number this thread holds (0: none) */
@@ -54,11 +57,19 @@ void bg_thread_begin(int prio) {
 }
 
 void bg_set_prio(int prio) {
-    t_prio = (prio >= 0 && prio < BG_PRIOS) ? prio : BG_PRIOS - 1;
+    int p = (prio >= 0 && prio < BG_PRIOS) ? prio : BG_PRIOS - 1;
+    if (p == BG_PRIO_USER && t_prio != BG_PRIO_USER) {
+        t_back = t_prio;                              /* where it drops back to */
+        t_user_until = mono_s() + BG_USER_MAX_S;
+    }
+    t_prio = p;
 }
 
 static void bg_enter(void) {
     if (t_depth++ > 0) return;                      /* nested: this thread already has its turn */
+    /* A long user job (a price chart backfilling years in chunks) goes first only for its
+     * first BG_USER_MAX_S; after that it takes turns like the background fetches. */
+    if (t_prio == BG_PRIO_USER && mono_s() > t_user_until) t_prio = t_back;
     pthread_mutex_lock(&g_cnt);
     g_active++;
     g_wait[t_prio]++;

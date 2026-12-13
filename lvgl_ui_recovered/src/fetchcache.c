@@ -49,10 +49,11 @@ long fc_load(const char * name, const char * key, void * out, size_t max, long m
     unsigned long len = 0;
     unsigned sum = 0;
     int used = 0, ok = 0;
-    if (fgets(line, sizeof line, f) && sscanf(line, "FTC2 %lu %x %n", &len, &sum, &used) == 2 && used > 0) {
+    if (fgets(line, sizeof line, f) && sscanf(line, "FTC2 %lu %x%n", &len, &sum, &used) == 2 && used > 0) {
         size_t kl = strlen(line);
         if (kl > 0 && line[kl - 1] == '\n') line[--kl] = 0;
-        ok = (size_t)used <= kl && strcmp(line + used, key) == 0 && len > 0 && len < max;
+        /* exactly one space, then the key as saved (a key may start with a space, or be empty) */
+        ok = (size_t)used < kl && line[used] == ' ' && strcmp(line + used + 1, key) == 0 && len > 0 && len < max;
     }
     long r = -1;
     if (ok && fread(out, 1, len, f) == len && fgetc(f) == EOF && fc_sum(out, len) == sum) {
