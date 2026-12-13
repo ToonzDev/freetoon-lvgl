@@ -13,6 +13,7 @@
 #include "inbox.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -20,9 +21,12 @@
 static lv_obj_t * modal = NULL;
 static lv_obj_t * list_panel;
 
-static void on_close(lv_event_t * e) {
-    (void)e;
-    if (modal) { lv_obj_del(modal); modal = NULL; }
+/* The page's X: close it our way and tell ui_page we did (1). Deleted async: we are
+ * inside the X's own click event. */
+static int inbox_close_hook(void * ud) {
+    (void)ud;
+    if (modal) { lv_obj_del_async(modal); modal = NULL; }
+    return 1;
 }
 
 typedef struct { int idx; lv_obj_t * row; } row_ud_t;
@@ -108,7 +112,7 @@ static void rebuild_list(void) {
 
         /* delete button */
         lv_obj_t * btn = lv_btn_create(row);
-        lv_obj_set_size(btn, SX(110), SY(50));
+        lv_obj_set_size(btn, SX(130), SY(50));   /* 110 was tight for "Verwijder" on Toon 1 */
         lv_obj_align(btn, LV_ALIGN_RIGHT_MID, 0, 0);
         lv_obj_set_style_bg_color(btn, lv_color_hex(0xaa3344), 0);
         lv_obj_set_style_radius(btn, 10, 0);
@@ -124,42 +128,18 @@ static void rebuild_list(void) {
 void screen_inbox_show(void) {
     if (modal) lv_obj_del(modal);
 
-    modal = lv_obj_create(lv_scr_act());
-    lv_obj_set_size(modal, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_pos(modal, 0, 0);
-    lv_obj_set_style_bg_color(modal, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_bg_opa(modal, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(modal, 0, 0);
-    lv_obj_set_style_radius(modal, 0, 0);
-    lv_obj_set_style_pad_all(modal, 0, 0);
-    lv_obj_clear_flag(modal, LV_OBJ_FLAG_SCROLLABLE);
+    /* The frame (title, X top right) is a ui_page overlay. ui_page builds overlays on
+     * lv_layer_top(); move it onto the current screen, as before, so it goes when the
+     * screen goes. The X runs inbox_close_hook() so `modal` is cleared too. */
+    ui_page_t pg = ui_page_create(tr("Berichten", "Messages"), UI_PAGE_OVERLAY);
+    lv_obj_set_parent(pg.root, lv_scr_act());
+    ui_page_set_on_close(&pg, inbox_close_hook, NULL);
+    modal = pg.root;
 
-    /* Header */
-    lv_obj_t * close = lv_btn_create(modal);
-    lv_obj_set_size(close, SX(140), SY(70));
-    lv_obj_align(close, LV_ALIGN_TOP_LEFT, SX(12), SY(12));
-    lv_obj_set_style_bg_color(close, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_border_color(close, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(close, settings.home_light_mode ? 1 : 0, 0);
-    lv_obj_set_style_radius(close, 12, 0);
-    lv_obj_set_ext_click_area(close, 20);
-    lv_obj_add_event_cb(close, on_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cl = lv_label_create(close);
-    lv_label_set_text(cl, tr("Sluit", "Close"));
-    lv_obj_set_style_text_color(cl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(cl, SF(22), 0);
-    lv_obj_center(cl);
-
-    lv_obj_t * title = lv_label_create(modal);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Inbox", "Inbox"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(180), SY(26));
-
-    /* Scrollable list area */
+    /* Scrollable list area, under the 70 px header */
     list_panel = lv_obj_create(modal);
-    lv_obj_set_size(list_panel, SX(960), SY(480));
-    lv_obj_set_pos(list_panel, SX(30), SY(100));
+    lv_obj_set_size(list_panel, SX(960), DISP_VER - SY(82));
+    lv_obj_set_pos(list_panel, SX(30), SY(76));
     lv_obj_set_style_bg_opa(list_panel, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(list_panel, 0, 0);
     lv_obj_set_style_pad_all(list_panel, 0, 0);

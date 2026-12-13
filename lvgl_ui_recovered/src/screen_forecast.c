@@ -20,6 +20,7 @@
 #include "buienradar_rain.h"
 #include "rain_graph.h"
 #include "wxblock.h"
+#include "ui_page.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -438,10 +439,11 @@ static void on_day_card_clicked(lv_event_t * e) {
     screen_weather_hourly_show(day_idx);
 }
 
-static void on_back(lv_event_t * e) {
-    (void)e;
+/* The X: stop the radar timer first; 0 = ui_page then pops as usual. */
+static int on_close_hook(void * u) {
+    (void)u;
     radar_anim_run(0);
-    ui_pop();
+    return 0;
 }
 
 static void fc_fill(void);
@@ -571,27 +573,19 @@ lv_obj_t * screen_forecast_create(void) {
     }
     scr_light_mode = settings.home_light_mode;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    /* The page has no title text of its own: the left column is the radar (a fixed-size picture, it
+     * cannot move under a 70 px header) and the report title sits in the right column (lbl_title).
+     * So ui_page gives the root, the X and the "14 dagen" button; its header strip overlaps the radar
+     * and must not catch taps meant for the map. */
+    ui_page_t pg = ui_page_create("", 0);
+    scr_root = pg.root;
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);   /* this screen follows home_light_mode */
+    lv_obj_clear_flag(pg.header, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr_root, on_screen_event, LV_EVENT_ALL, NULL);
-
-    /* Close button top-right */
-    lv_obj_t * close_btn = lv_btn_create(scr_root);
-    int cb_w = (DISP_HOR < 1000) ? 68 : 74;
-    int cb_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_set_size(close_btn, cb_w, cb_h);
-    lv_obj_align(close_btn, LV_ALIGN_TOP_RIGHT, SX(-12), SY(8));
-    lv_obj_set_style_bg_color(close_btn, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(close_btn, 10, 0);
-    lv_obj_set_style_border_width(close_btn, 0, 0);
-    lv_obj_set_ext_click_area(close_btn, 30);
-    lv_obj_add_event_cb(close_btn, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * close_lbl = lv_label_create(close_btn);
-    lv_obj_set_style_text_color(close_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(close_lbl, SF(22), 0);
-    lv_label_set_text(close_lbl, LV_SYMBOL_CLOSE);
-    lv_obj_center(close_lbl);
+    ui_page_set_on_close(&pg, on_close_hook, NULL);
+    /* "14 dagen": the 14-day chart (screen_weather14.c), left of the X */
+    ui_page_add_button_ex(&pg, tr("14 dagen", "14 days"), on_14days, NULL, UI_PAGE_BTN_NEUTRAL,
+                          (DISP_HOR < 1000) ? 120 : 150);
 
     /* Radar image — buienradar serves a 500x512 PNG of the Netherlands
        precipitation map. Our weather thread saves it to disk every 5 min;
@@ -842,25 +836,7 @@ lv_obj_t * screen_forecast_create(void) {
         lv_obj_add_event_cb(col, on_day_card_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
 
-    /* "14 dagen": the 14-day chart (screen_weather14.c), left of the close button */
-    {
-        lv_obj_t * b14 = lv_btn_create(scr_root);
-        /* cb_h, not lv_obj_get_height(close_btn): the close button has no size yet until a
-         * layout pass, and the old rain chart code that used to force one is gone (#67) */
-        lv_obj_set_size(b14, (DISP_HOR < 1000) ? 120 : 150, cb_h);
-        lv_obj_align_to(b14, close_btn, LV_ALIGN_OUT_LEFT_MID, -10, 0);
-        lv_obj_set_style_bg_color(b14, lv_color_hex(THEME_BTN_BG), 0);
-        lv_obj_set_style_radius(b14, 10, 0);
-        lv_obj_set_ext_click_area(b14, 10);
-        lv_obj_add_event_cb(b14, on_14days, LV_EVENT_CLICKED, NULL);
-        lv_obj_t * l = lv_label_create(b14);
-        lv_label_set_text(l, tr("14 dagen", "14 days"));
-        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_obj_set_style_text_font(l, (DISP_VER < 600) ? SF(16) : SF(18), 0);
-        lv_obj_center(l);
-    }
-
-    lv_obj_move_foreground(close_btn);
+    lv_obj_move_foreground(pg.header);    /* the X and "14 dagen" above the radar frame */
     fc_fill();                  /* at once, with the data the home screen has */
     if (!refresh_timer) refresh_timer = lv_timer_create(refresh_cb, 5000, NULL);
     return scr_root;

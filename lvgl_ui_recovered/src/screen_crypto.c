@@ -14,6 +14,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +27,7 @@
 static lv_obj_t * scr_root;
 static lv_obj_t * chart;
 static lv_chart_series_t * cs;
-static lv_obj_t * lbl_title;
+static ui_page_t cr_pg;   /* the page frame; its title is dynamic (coin, price, timeframe) */
 static lv_obj_t * lbl_hi, * lbl_lo;
 static lv_obj_t * coin_btns[MAX_COINS];
 static lv_obj_t * tf_btns[5];
@@ -95,8 +96,9 @@ static void rebuild_chart(void) {
 
     char ttl[96], hi[32], lo[32], lc[32];
     if (n == 0) {
-        lv_label_set_text_fmt(lbl_title, tr("%s - geen data (nog aan het ophalen...)",
-                                            "%s - no data (still fetching...)"), coin_sym[cur_coin]);
+        snprintf(ttl, sizeof ttl, tr("%s - geen data (nog aan het ophalen...)",
+                                     "%s - no data (still fetching...)"), coin_sym[cur_coin]);
+        ui_page_set_title(&cr_pg, ttl);
         lv_label_set_text(lbl_hi, ""); lv_label_set_text(lbl_lo, "");
         lv_chart_set_point_count(chart, 1);
         cs->y_points[0] = 0; lv_chart_refresh(chart);
@@ -104,7 +106,7 @@ static void rebuild_chart(void) {
     }
     fmt_price(last, lc, sizeof lc);
     snprintf(ttl, sizeof ttl, "%s   EUR %s   (%s)", coin_sym[cur_coin], lc, TF_LABEL[cur_tf]);
-    lv_label_set_text(lbl_title, ttl);
+    ui_page_set_title(&cr_pg, ttl);
     fmt_price(mx, hi, sizeof hi); fmt_price(mn, lo, sizeof lo);
     lv_label_set_text_fmt(lbl_hi, tr("hoog %s", "high %s"), hi);
     lv_label_set_text_fmt(lbl_lo, tr("laag %s", "low %s"), lo);
@@ -135,7 +137,6 @@ static void on_tf(lv_event_t * e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     cur_tf = i; style_selected(tf_btns, 5, cur_tf); rebuild_chart();
 }
-static void on_back(lv_event_t * e) { (void)e; ui_pop(); }
 
 static lv_obj_t * chip(lv_obj_t * parent, const char * txt, lv_event_cb_t cb, int idx, int x, int y) {
     lv_obj_t * b = lv_btn_create(parent);
@@ -157,45 +158,24 @@ lv_obj_t * screen_crypto_create(void) {
     scr_light_mode = settings.home_light_mode;
 
     init_tf_labels();
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
-
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_align(back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(8));
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-
-    lbl_title = lv_label_create(scr_root);
-    lv_obj_set_style_text_font(lbl_title, SF(22), 0);
-    lv_obj_set_style_text_color(lbl_title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_align(lbl_title, LV_ALIGN_TOP_MID, 0, SY(16));
+    cr_pg = ui_page_create("", 0);   /* title is set by rebuild_chart() */
+    scr_root = cr_pg.root;
 
     load_coins();
 
     /* coin selector row */
     for (int i = 0; i < coin_n; i++)
-        coin_btns[i] = chip(scr_root, coin_sym[i], on_coin, i, 8 + i * 102, 58);
+        coin_btns[i] = chip(scr_root, coin_sym[i], on_coin, i, 8 + i * 102, 76);
     style_selected(coin_btns, coin_n, cur_coin);
 
     /* timeframe row */
     for (int i = 0; i < 5; i++)
-        tf_btns[i] = chip(scr_root, TF_LABEL[i], on_tf, i, 8 + i * 102, 104);
+        tf_btns[i] = chip(scr_root, TF_LABEL[i], on_tf, i, 8 + i * 102, 122);
     style_selected(tf_btns, 5, cur_tf);
 
     chart = lv_chart_create(scr_root);
-    lv_obj_set_size(chart, LV_PCT(92), SY(300));
-    lv_obj_align(chart, LV_ALIGN_TOP_MID, 0, SY(154));
+    lv_obj_set_size(chart, LV_PCT(92), SY(268));
+    lv_obj_align(chart, LV_ALIGN_TOP_MID, 0, SY(172));
     lv_chart_set_type(chart, LV_CHART_TYPE_LINE);
     lv_chart_set_div_line_count(chart, 5, 0);
     lv_obj_set_style_bg_color(chart, lv_color_hex(THEME_CARD_BG), 0);
@@ -214,8 +194,8 @@ lv_obj_t * screen_crypto_create(void) {
     lv_label_set_text(lbl_lo, "");
     lv_obj_align_to(lbl_lo, chart, LV_ALIGN_OUT_BOTTOM_RIGHT, 0, 2);
 
-    if (coin_n == 0) lv_label_set_text(lbl_title, tr("Geen munten gekozen - Instellingen -> Crypto",
-                                                     "No coins selected - Settings -> Crypto"));
+    if (coin_n == 0) ui_page_set_title(&cr_pg, tr("Geen munten gekozen - Instellingen -> Crypto",
+                                                  "No coins selected - Settings -> Crypto"));
     else rebuild_chart();
     return scr_root;
 }

@@ -19,6 +19,7 @@
 #include "http.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "icons.h"
 #include "tile_slots.h"
 #include "app_updates.h"
@@ -588,8 +589,6 @@ static void update_row_state(integration_t * ent) {
 /* ===================================================================== */
 /* Screen build                                                          */
 /* ===================================================================== */
-static void on_back(lv_event_t * e) { (void)e; ui_pop(); }
-
 static int entry_has_update(const integration_t * ent) {
     if (!ent) return 0;
     const integration_meta_t * meta = tile_slots_integration_by_id(ent->id);
@@ -816,61 +815,19 @@ lv_obj_t * screen_marketplace_create(void) {
         scr_root = NULL;
     }
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    /* ui_page: title left, X right (ui_pop). Refresh and "Alles updaten" are header buttons
+     * left of the X; the first call is the rightmost. */
+    ui_page_t pg = ui_page_create(tr("Marktplaats", "Marketplace"), 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_deleted, LV_EVENT_DELETE, NULL);
 
-    /* Header: Close ('X') button (large, easy touch target matching other screens) */
-    int x_w = (DISP_VER < 600) ? 68 : 80;
-    int x_h = (DISP_VER < 600) ? 48 : 54;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_align(back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 30);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(24), 0);
-    lv_obj_center(bl);
+    ui_page_add_button_ex(&pg, LV_SYMBOL_REFRESH, on_marketplace_refresh, NULL,
+                          UI_PAGE_BTN_NEUTRAL, 70);
 
-    /* Header: Refresh button next to 'X' */
-    lv_obj_t * b_ref = lv_btn_create(scr_root);
-    lv_obj_set_size(b_ref, x_w - SX(6), x_h);
-    lv_obj_align(b_ref, LV_ALIGN_TOP_RIGHT, SX(-12) - x_w - SX(10), SY(12));
-    lv_obj_set_style_bg_color(b_ref, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(b_ref, 12, 0);
-    lv_obj_set_ext_click_area(b_ref, 25);
-    lv_obj_add_event_cb(b_ref, on_marketplace_refresh, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * rl = lv_label_create(b_ref);
-    lv_label_set_text(rl, LV_SYMBOL_REFRESH);
-    lv_obj_set_style_text_color(rl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(rl, SF(22), 0);
-    lv_obj_center(rl);
-
-    /* Header: "Alles updaten (N)" left of refresh — shown by refresh_cb */
-    s_btn_upd_all = lv_btn_create(scr_root);
-    lv_obj_set_size(s_btn_upd_all, SX(230), x_h);
-    lv_obj_align(s_btn_upd_all, LV_ALIGN_TOP_RIGHT, SX(-12) - x_w - SX(10) - (x_w - SX(6)) - SX(10), SY(12));
-    lv_obj_set_style_bg_color(s_btn_upd_all, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x2a5d96), 0);
-    lv_obj_set_style_radius(s_btn_upd_all, 12, 0);
-    lv_obj_set_ext_click_area(s_btn_upd_all, 10);
-    lv_obj_add_event_cb(s_btn_upd_all, on_update_all, LV_EVENT_CLICKED, NULL);
-    s_btn_upd_all_lbl = lv_label_create(s_btn_upd_all);
-    lv_label_set_text(s_btn_upd_all_lbl, "");
-    lv_obj_set_style_text_color(s_btn_upd_all_lbl, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_text_font(s_btn_upd_all_lbl, SF(18), 0);
-    lv_obj_center(s_btn_upd_all_lbl);
+    /* "Alles updaten (N)" left of refresh: text and visibility are set by refresh_cb */
+    s_btn_upd_all = ui_page_add_button_ex(&pg, "", on_update_all, NULL, UI_PAGE_BTN_ACCENT, 230);
+    s_btn_upd_all_lbl = lv_obj_get_child(s_btn_upd_all, 0);
     lv_obj_add_flag(s_btn_upd_all, LV_OBJ_FLAG_HIDDEN);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Marktplaats", "Marketplace"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
 
     /* Status line shown above the list while we fetch + report errors. */
     status_lbl = lv_label_create(scr_root);

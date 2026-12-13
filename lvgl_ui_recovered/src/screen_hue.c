@@ -9,6 +9,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "hue.h"
 #include "homewizard.h"
 #include <stdio.h>
@@ -52,12 +53,6 @@ static int          g_built_count = -1;
 static hue_grow_t   grows[HUE_MAX_GROUPS];
 static int          grow_count    = 0;
 static int          g_built_groups = -1;
-
-static void back_async(void * unused) { (void)unused; ui_pop(); }
-static void on_back_click(lv_event_t * e) {
-    (void)e;
-    lv_async_call(back_async, NULL);
-}
 
 static void on_toggle_click(lv_event_t * e) {
     const char * id = (const char *)lv_event_get_user_data(e);
@@ -447,64 +442,26 @@ static void on_scr_event(lv_event_t * e) {
 }
 
 lv_obj_t * screen_hue_create(void) {
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    /* ui_page: title left, X right (ui_pop). "Alles uit/aan" and "Stekkers" are header
+     * buttons left of the X; the first call is the rightmost. The connection status is
+     * the page subtitle and keeps being updated through lbl_status. */
+    ui_page_t pg = ui_page_create("Philips Hue", 0);
+    scr_root = pg.root;
 
-    /* Header as on the Lights ("Apparaten") screen: title left, close (X)
-     * right; "Alles aan/uit" as neutral buttons next to the X. */
-    lv_obj_t * lbl_title = lv_label_create(scr_root);
-    lv_obj_set_style_text_font(lbl_title, SF(28), 0);
-    lv_obj_set_style_text_color(lbl_title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(lbl_title, "Philips Hue");
-    lv_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 24, 10);
-
-    /* Status subtitle */
-    lbl_status = lv_label_create(scr_root);
-    lv_obj_set_style_text_font(lbl_status, SF(14), 0);
-    lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_label_set_text(lbl_status, tr("Verbinden met Hue Bridge...", "Connecting to Hue Bridge..."));
-    lv_obj_align(lbl_status, LV_ALIGN_TOP_LEFT, 26, SY(46));
-
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * btn_back = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_back, x_w, x_h);
-    lv_obj_align(btn_back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(btn_back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(btn_back, 12, 0);
-    lv_obj_set_ext_click_area(btn_back, 25);
-    lv_obj_add_event_cb(btn_back, on_back_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * b_lbl = lv_label_create(btn_back);
-    lv_label_set_text(b_lbl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_font(b_lbl, SF(22), 0);
-    lv_obj_set_style_text_color(b_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(b_lbl);
+    ui_page_set_subtitle(&pg, tr("Verbinden met Hue Bridge...", "Connecting to Hue Bridge..."));
+    lbl_status = pg.subtitle;
 
     /* HomeWizard Energy Sockets live on the Devices screen; with Hue as the
      * lights screen, this is the way there (#37). Built per open, so a
      * plain "only when configured" is enough. */
-    const struct { const char * txt; lv_event_cb_t cb; int slot; } qa[] = {
-        { tr("Alles uit", "All off"), on_all_off_click, 0 },
-        { tr("Alles aan", "All on"),  on_all_on_click,  1 },
-        { tr("Stekkers", "Sockets"),  on_sockets_click, 2 },
+    const struct { const char * txt; lv_event_cb_t cb; } qa[] = {
+        { tr("Alles uit", "All off"), on_all_off_click },
+        { tr("Alles aan", "All on"),  on_all_on_click  },
+        { tr("Stekkers", "Sockets"),  on_sockets_click },
     };
     int n_qa = homewizard_socket_count() > 0 ? 3 : 2;
-    for (int i = 0; i < n_qa; i++) {
-        lv_obj_t * b = lv_btn_create(scr_root);
-        lv_obj_set_size(b, SX(140), x_h);
-        lv_obj_align(b, LV_ALIGN_TOP_RIGHT,
-                     SX(-12) - x_w - SX(12) - qa[i].slot * (SX(140) + SX(10)), SY(12));
-        lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_BG), 0);
-        lv_obj_set_style_radius(b, 12, 0);
-        lv_obj_set_ext_click_area(b, 8);
-        lv_obj_add_event_cb(b, qa[i].cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t * l = lv_label_create(b);
-        lv_label_set_text(l, qa[i].txt);
-        lv_obj_set_style_text_font(l, SF(18), 0);
-        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_obj_center(l);
-    }
+    for (int i = 0; i < n_qa; i++)
+        ui_page_add_button_ex(&pg, qa[i].txt, qa[i].cb, NULL, UI_PAGE_BTN_NEUTRAL, 140);
 
     /* Scrollable device list (same geometry as the Lights screen) */
     list_box = lv_obj_create(scr_root);

@@ -40,6 +40,9 @@ typedef struct {
 /* Create a page with a title and the close button. */
 ui_page_t ui_page_create(const char * title, unsigned flags);
 
+/* Change the title later (a dynamic title): sets the text and refits the label to it and the buttons. */
+void ui_page_set_title(ui_page_t * p, const char * text);
+
 /* One line of small dim text under the title. Pass NULL or "" to remove it. */
 void ui_page_set_subtitle(ui_page_t * p, const char * text);
 

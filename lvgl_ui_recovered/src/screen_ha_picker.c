@@ -11,6 +11,7 @@
 #include "homeassistant.h"  /* ha_discover_entities, ha_discovered_t */
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "tile_ext.h"       /* Integratie-tile mode */
 #include "domoticz.h"       /* ... with a Domoticz device */
 #include "homey_parse.h"    /* hy_fold_text */
@@ -40,13 +41,15 @@ static int           g_tile_dz;
 /* Heap-stashed on each result button so on_pick can read back both fields. */
 struct pick_item { char entity[64]; char fname[64]; };
 
-static void on_back(lv_event_t * e) {
-    (void)e;
+/* The X (ui_page on-close hook): forget the pick target, restore the top layer.
+ * Returns 0 so the page then pops itself. */
+static int on_close_hook(void * u) {
+    (void)u;
     g_target_ta = NULL;
     g_add_type  = -1;
     g_tile_slot = -1;
     lv_obj_clear_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
-    ui_pop();
+    return 0;
 }
 
 static void on_pick(lv_event_t * e) {
@@ -216,7 +219,7 @@ static void on_refresh(lv_event_t * e) {
 }
 
 /* The stack deletes this screen when it leaves (ui_push_owned), including
- * via auto-home, which never runs on_back: restore the top layer this
+ * via auto-home, which never runs on_close_hook: restore the top layer this
  * screen hid, unless the dim screen is up (it keeps the top layer hidden
  * on purpose; waking restores it). */
 static void on_scr_delete(lv_event_t * e) {
@@ -226,53 +229,20 @@ static void on_scr_delete(lv_event_t * e) {
 }
 
 lv_obj_t * screen_ha_picker_create(void) {
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(scr_root, on_scr_delete, LV_EVENT_DELETE, NULL);
-
-    /* Close "X" button */
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_align(back, LV_ALIGN_TOP_LEFT, SX(8), SY(8));
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-
-    /* Refresh button */
-    lv_obj_t * refresh = lv_btn_create(scr_root);
-    lv_obj_set_size(refresh, x_w, x_h);
-    lv_obj_set_style_bg_color(refresh, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(refresh, 12, 0);
-    lv_obj_set_ext_click_area(refresh, 25);
-    lv_obj_align(refresh, LV_ALIGN_TOP_RIGHT, SX(-8), SY(8));
-    lv_obj_t * rl = lv_label_create(refresh);
-    lv_obj_set_style_text_color(rl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(rl, SF(22), 0);
-    lv_label_set_text(rl, LV_SYMBOL_REFRESH);
-    lv_obj_center(rl);
-    lv_obj_add_event_cb(refresh, on_refresh, LV_EVENT_CLICKED, NULL);
-
-    /* Title */
-    lbl_title = lv_label_create(scr_root);
-    lv_obj_set_style_text_font(lbl_title, SF(22), 0);
-    lv_obj_set_style_text_color(lbl_title, lv_color_hex(THEME_TEXT_HI), 0);
     char title[64];
     if (g_tile_slot >= 0)
         snprintf(title, sizeof(title), "%s", g_tile_dz ? tr("Kies een Domoticz-apparaat", "Pick a Domoticz device")
                                                        : tr("Kies een Home Assistant-entiteit", "Pick a Home Assistant entity"));
     else
         snprintf(title, sizeof(title), tr("Kies %s-entiteit", "Pick %s entity"), g_domain);
-    lv_label_set_text(lbl_title, title);
-    lv_obj_align(lbl_title, LV_ALIGN_TOP_MID, 0, SY(14));
+
+    ui_page_t pg = ui_page_create(title, 0);
+    scr_root = pg.root;
+    lbl_title = pg.title;
+    lv_obj_add_event_cb(scr_root, on_scr_delete, LV_EVENT_DELETE, NULL);
+    /* The X must reset the picker mode first; the page then pops as usual. */
+    ui_page_set_on_close(&pg, on_close_hook, NULL);
+    ui_page_add_button_ex(&pg, LV_SYMBOL_REFRESH, on_refresh, NULL, UI_PAGE_BTN_NEUTRAL, 70);
 
     /* Results list */
     int list_y = (DISP_VER < 600) ? 60 : 70;

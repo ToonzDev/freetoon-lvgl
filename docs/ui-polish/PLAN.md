@@ -186,8 +186,20 @@ Exit: no `LV_SYMBOL_CLOSE` button outside `ui_page.c`; checker shows 0 header fi
       the X is the standard 70x50 / 60x46 at 12 px from the edge (adapters, meteradapters, zwave, stats were 68-74 wide,
       16 px in; the waste and calendar overlays were 76x56); no border on the X in light mode (vent_advanced, waste,
       calendar had one); `vent_advanced` status line 4 px lower and in line with the title.
-- [ ] Popup variant (settings sub-pages, home selector, dim layout chooser), then the rest: hue, wifi, marketplace,
-      forecast, weather14, schedule, the centred-title screens (left now), thermostat, settings.
+- [x] Wave 2 onto `ui_page` (13 Dec, simulator sheets on both devices, dark and light): the centred-title screens
+      (`chart_24h` and the templogger, `crypto`, `crypto_picker`, `ha_picker`, `efanlamp`) now title left; `hue`, `wifi`,
+      `marketplace`, `forecast` (no title: the radar fills the top left), `weather14`, `schedule` (title now
+      "Weekschema", like the thermostat button and the settings tile), `prices`, `ble`, `vent_remote`,
+      `heater_advanced`, `switch_schedule` (its editor and device picker are `UI_PAGE_OVERLAY` pages, Opslaan in the
+      editor header), and `thermostat` (the clock is the title, the date the subtitle, Weekschema a header button).
+      The news reader and the messages page ("Inbox", now "Berichten", with an X instead of "Sluit") are
+      `UI_PAGE_OVERLAY` pages; the sim renders them as `news` and `inbox`.
+      Status lines became the page subtitle (hue, heater, efanlamp, vent_remote). The X is top right everywhere
+      (wifi, crypto_picker, ha_picker, vent_remote had it top left). `ui_page`: keeps a copy of the full title (a
+      LONG_DOT label holds the cut text, so a later refit measured "..." and shrank the title), and
+      `ui_page_set_title()` for titles that change. Toon 1 binary 3,304,756 -> 3,296,564 bytes.
+- [ ] Popup variant (settings sub-pages, home selector, dim layout chooser), then the rest: settings,
+      clock_studio, dim_layout_editor, tile_flows.
       Each with an OLD/NEW sheet.
 
 ### Phase 2b: font step D (16 px) - DONE, merged (`4bd30fa`)

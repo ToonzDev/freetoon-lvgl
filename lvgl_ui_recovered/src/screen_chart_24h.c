@@ -47,6 +47,7 @@ static inline float chart_roundf(float x) {
 
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 
 
 typedef struct {
@@ -91,11 +92,6 @@ static uint32_t parse_hex_color(const char * s, uint32_t def_val) {
     unsigned int v = 0;
     if (sscanf(s, "%x", &v) == 1) return v;
     return def_val;
-}
-
-static void on_back(lv_event_t * e) {
-    (void)e;
-    ui_pop();
 }
 
 static void update_y_axis_labels(void) {
@@ -352,91 +348,24 @@ lv_obj_t * screen_chart_24h_create(const integration_meta_t * meta) {
              g_ctx->meta.detail_y_unit[0] ? g_ctx->meta.detail_y_unit : "°C");
     g_ctx->auto_scale = 1;
 
-    /* ---- Screen Root ---- */
-    lv_obj_t * scr = lv_obj_create(NULL);
+    /* ---- Screen Root + header (title left, X right) ---- */
+    const char * title_text = g_ctx->meta.detail_title[0] ? g_ctx->meta.detail_title : g_ctx->meta.name;
+    ui_page_t pg = ui_page_create(title_text, 0);
+    lv_obj_t * scr = pg.root;
     g_ctx->scr = scr;
-    lv_obj_set_style_bg_color(scr, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    g_ctx->lbl_title = pg.title;
     lv_obj_add_event_cb(scr, on_scr_delete, LV_EVENT_DELETE, g_ctx);
 
-    /* ---- Top Bar: Close ("X") Button (Top Right) ---- */
-    int x_w = (DISP_HOR < 1000) ? 68 : 74;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * btn_close = lv_btn_create(scr);
-    lv_obj_set_size(btn_close, x_w, x_h);
-    lv_obj_align(btn_close, LV_ALIGN_TOP_RIGHT, SX(-12), SY(10));
-    lv_obj_set_style_bg_color(btn_close, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_radius(btn_close, 10, 0);
-    lv_obj_set_ext_click_area(btn_close, 25);
-    lv_obj_add_event_cb(btn_close, on_back, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t * lbl_close = lv_label_create(btn_close);
-    lv_label_set_text(lbl_close, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_font(lbl_close, SF(22), 0);
-    lv_obj_set_style_text_color(lbl_close, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(lbl_close);
-
-    /* ---- Top Bar: Controls (Auto, ▲, ▼) (Top Left) ---- */
-    lv_obj_t * ctl_box = lv_obj_create(scr);
-    lv_obj_set_size(ctl_box, SX(200), SY(48));
-    lv_obj_align(ctl_box, LV_ALIGN_TOP_LEFT, SX(12), SY(10));
-    lv_obj_set_style_bg_opa(ctl_box, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(ctl_box, 0, 0);
-    lv_obj_set_style_pad_all(ctl_box, 0, 0);
-    lv_obj_clear_flag(ctl_box, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t * btn_auto = lv_btn_create(ctl_box);
-    lv_obj_set_size(btn_auto, SX(64), SY(44));
-    lv_obj_align(btn_auto, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_bg_color(btn_auto, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_radius(btn_auto, 8, 0);
-    lv_obj_set_ext_click_area(btn_auto, 15);
-    lv_obj_add_event_cb(btn_auto, on_scale_auto, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * la = lv_label_create(btn_auto);
-    lv_label_set_text(la, "Auto");
-    lv_obj_set_style_text_font(la, SF(14), 0);
-    lv_obj_set_style_text_color(la, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(la);
-
-    lv_obj_t * btn_up = lv_btn_create(ctl_box);
-    lv_obj_set_size(btn_up, SX(44), SY(44));
-    lv_obj_align(btn_up, LV_ALIGN_LEFT_MID, SX(70), 0);
-    lv_obj_set_style_bg_color(btn_up, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_radius(btn_up, 8, 0);
-    lv_obj_set_ext_click_area(btn_up, 15);
-    lv_obj_add_event_cb(btn_up, on_scale_up, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * lu = lv_label_create(btn_up);
-    lv_label_set_text(lu, LV_SYMBOL_UP);
-    lv_obj_set_style_text_font(lu, SF(18), 0);
-    lv_obj_set_style_text_color(lu, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(lu);
-
-    lv_obj_t * btn_down = lv_btn_create(ctl_box);
-    lv_obj_set_size(btn_down, SX(44), SY(44));
-    lv_obj_align(btn_down, LV_ALIGN_LEFT_MID, SX(120), 0);
-    lv_obj_set_style_bg_color(btn_down, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_radius(btn_down, 8, 0);
-    lv_obj_set_ext_click_area(btn_down, 15);
-    lv_obj_add_event_cb(btn_down, on_scale_down, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * ld = lv_label_create(btn_down);
-    lv_label_set_text(ld, LV_SYMBOL_DOWN);
-    lv_obj_set_style_text_font(ld, SF(18), 0);
-    lv_obj_set_style_text_color(ld, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(ld);
-
-    /* ---- Top Bar: Title ---- */
-    const char * title_text = g_ctx->meta.detail_title[0] ? g_ctx->meta.detail_title : g_ctx->meta.name;
-    lv_obj_t * title = lv_label_create(scr);
-    g_ctx->lbl_title = title;
-    lv_obj_set_style_text_font(title, SF(22), 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(title, title_text);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, SY(14));
+    /* Scale controls (Auto, up, down) as header buttons left of the X. The first call is the
+     * rightmost, so add them in reverse reading order. */
+    ui_page_add_button_ex(&pg, LV_SYMBOL_DOWN, on_scale_down, NULL, UI_PAGE_BTN_NEUTRAL, 64);
+    ui_page_add_button_ex(&pg, LV_SYMBOL_UP, on_scale_up, NULL, UI_PAGE_BTN_NEUTRAL, 64);
+    ui_page_add_button_ex(&pg, "Auto", on_scale_auto, NULL, UI_PAGE_BTN_NEUTRAL, 80);
 
     /* ---- Interactive Legend Bar ---- */
     lv_obj_t * leg_bar = lv_obj_create(scr);
     lv_obj_set_size(leg_bar, SX(800), SY(48));
-    lv_obj_align(leg_bar, LV_ALIGN_TOP_MID, 0, SY(64));
+    lv_obj_align(leg_bar, LV_ALIGN_TOP_MID, 0, SY(72));
     lv_obj_set_style_bg_opa(leg_bar, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(leg_bar, 0, 0);
     lv_obj_set_style_pad_all(leg_bar, 0, 0);

@@ -2,7 +2,7 @@
  * screen_vent_remote.c — Ventilation detail screen
  *
  * Layout:
- *   ← Back                  Ventilatie           Geavanceerd →
+ *   Ventilatie                       [Geavanceerd] [X]   (ui_page header)
  *   status line (speed / rpm / mode)
  *   ─────────────────────────────────────────────────────────
  *   [ Weg ]  [ Laag ]  [ Middel ]  [ Hoog ]
@@ -19,6 +19,8 @@
 #include "ventilation.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
+#include "ui_lazy.h"   /* status: set only when the text changes (idle redraw) */
 #include <stdio.h>
 #include <string.h>
 
@@ -39,7 +41,6 @@ static const char* mode_cmds[MODE_BTN_COUNT] = {
 };
 
 /* ── helpers ────────────────────────────────────────────────── */
-static void on_back(lv_event_t * e)         { (void)e; ui_pop(); }
 static void on_open_advanced(lv_event_t * e){ (void)e; ui_push_owned(screen_vent_advanced_create()); }
 
 static void on_mode_btn(lv_event_t * e) {
@@ -107,13 +108,13 @@ static void refresh_cb(lv_timer_t * t) {
 
     /* Status line */
     if (!vent_state.connected) {
-        lv_label_set_text(lbl_status,
+        ui_label_set_text(lbl_status,
             tr("Ventilatie: niet verbonden", "Ventilation: disconnected"));
     } else if (vent_state.itho_online == 0) {
-        lv_label_set_text(lbl_status,
+        ui_label_set_text(lbl_status,
             tr("Itho offline (MQTT LWT)", "Itho offline (MQTT LWT)"));
     } else {
-        lv_label_set_text_fmt(lbl_status,
+        ui_label_set_text_fmt(lbl_status,
             tr("Uitblaas %d%%  |  Doel %d%%  |  %d rpm  |  %s",
                "Exh %d%%  |  Set %d%%  |  %d rpm  |  %s"),
             vent_state.speed_pct, vent_state.exh_fan_pct,
@@ -155,58 +156,19 @@ lv_obj_t * screen_vent_remote_create(void) {
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
     scr_light_mode = settings.home_light_mode;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create(tr("Ventilatie", "Ventilation"), 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_ALL, NULL);
 
-    /* ── header ── */
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_align(back, LV_ALIGN_TOP_LEFT, SX(8), SY(8));
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_border_color(back, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(back, settings.home_light_mode ? 1 : 0, 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
-
-    lv_obj_t * hdr = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(hdr, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(hdr, SF(26), 0);
-    lv_obj_align(hdr, LV_ALIGN_TOP_MID, 0, SY(16));
-    lv_label_set_text(hdr, tr("Ventilatie", "Ventilation"));
-
-    lv_obj_t * adv = lv_btn_create(scr_root);
-    /* width follows the label (16 px font on Toon 1), never less than the old 150 */
-    lv_obj_set_size(adv, LV_SIZE_CONTENT, SY(48));
-    lv_obj_set_style_min_width(adv, SX(150), 0);
-    lv_obj_set_style_pad_hor(adv, SX(14), 0);
-    lv_obj_align(adv, LV_ALIGN_TOP_RIGHT, -SX(8), SY(8));
-    lv_obj_set_style_bg_color(adv, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_border_color(adv, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(adv, settings.home_light_mode ? 1 : 0, 0);
-    lv_obj_set_style_radius(adv, 10, 0);
-    lv_obj_add_event_cb(adv, on_open_advanced, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * advl = lv_label_create(adv);
-    lv_obj_set_style_text_color(advl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(advl, SF(18), 0);
-    lv_label_set_text(advl, tr("Geavanceerd", "Advanced"));
-    lv_obj_center(advl);
+    /* "Advanced" sits left of the X in the page header */
+    ui_page_add_button_ex(&pg, tr("Geavanceerd", "Advanced"), on_open_advanced, NULL,
+                          UI_PAGE_BTN_NEUTRAL, 150);
 
     /* ── status line ── */
-    lbl_status = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_MUTED), 0);
-    lv_obj_set_style_text_font(lbl_status, SF(16), 0);
-    lv_obj_align(lbl_status, LV_ALIGN_TOP_MID, 0, SY(66));
-    lv_label_set_text(lbl_status, tr("(laden...)", "(loading...)"));
+    /* Status (speed, target, rpm, mode): the page subtitle under the title, like the other
+     * pages; refresh_cb() updates its text. */
+    ui_page_set_subtitle(&pg, tr("(laden...)", "(loading...)"));
+    lbl_status = pg.subtitle;
 
     /* ── mode buttons ── ─────────────────────────────────────
      *  Row 1:  Weg  |  Laag  |  Middel  |  Hoog
@@ -228,7 +190,7 @@ lv_obj_t * screen_vent_remote_create(void) {
         { "Timer",  "Timer",  0x6a5424, on_timer_btn, NULL,    1, 1 },
     };
 
-    int btn_y0   = SY(100);
+    int btn_y0   = SY(82);   /* right under the header: the status line moved into it */
     int btn_h    = SY(72);
     int btn_gap  = SY(10);
     int row0_w   = (DISP_HOR - SX(32) - SX(12)*3) / 4;   /* 4 cols */

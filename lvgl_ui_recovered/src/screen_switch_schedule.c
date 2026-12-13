@@ -10,6 +10,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "ui_lazy.h"
 #include "tile_lights.h"
 #include "switch_schedule.h"
@@ -66,23 +67,11 @@ static void select_btn(lv_obj_t * b, int on) {
     lv_obj_t * l = lv_obj_get_child(b, 0);
     if (l) ui_obj_set_style_text_color(l, lv_color_hex(on ? 0x202020 : THEME_TEXT_HI), 0);
 }
-static lv_obj_t * full_layer(void) {
-    lv_obj_t * o = lv_obj_create(scr_root);
-    lv_obj_set_size(o, DISP_HOR, DISP_VER);
-    lv_obj_set_pos(o, 0, 0);
-    lv_obj_set_style_bg_color(o, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(o, 0, 0);
-    lv_obj_set_style_radius(o, 0, 0);
-    lv_obj_set_style_pad_all(o, 0, 0);
-    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-    return o;
-}
-
 /* ---- device picker ---- */
 static void picker_close(void) { if (picker) { lv_obj_del(picker); picker = picker_list = NULL; } }
 static void picker_close_async(void * u) { (void)u; picker_close(); }
-static void on_picker_close(lv_event_t * e) { (void)e; lv_async_call(picker_close_async, NULL); }
+/* The X of the picker page: deleted async, as it is the page of the button being tapped. */
+static int on_picker_close(void * u) { (void)u; lv_async_call(picker_close_async, NULL); return 1; }
 static void on_pick(lv_event_t * e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     if (i < 0 || i >= g_pick_n) return;
@@ -121,11 +110,11 @@ static void pick_row(void * ctx, const char * group, const char * ref,
 }
 static void picker_open(void) {
     picker_close();
-    picker = full_layer();
-    lv_obj_t * t = mk_label(picker, tr("Kies een apparaat", "Choose a device"), 28, THEME_TEXT_HI);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 24, 16);
-    lv_obj_t * x = mk_btn(picker, LV_SYMBOL_CLOSE, t1() ? 60 : 70, t1() ? 46 : 50, THEME_BTN_BG, on_picker_close, 0);
-    lv_obj_align(x, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
+    /* An overlay page (lv_layer_top) like the old full-screen layer, but with the standard header;
+     * on_scr_event deletes it if the screen goes away first. */
+    ui_page_t pg = ui_page_create(tr("Kies een apparaat", "Choose a device"), UI_PAGE_OVERLAY);
+    ui_page_set_on_close(&pg, on_picker_close, NULL);
+    picker = pg.root;
     picker_list = lv_obj_create(picker);
     int y = t1() ? 66 : SY(76);
     lv_obj_set_size(picker_list, DISP_HOR - 24, DISP_VER - y - 6);
@@ -207,6 +196,8 @@ static void on_ed_delete(lv_event_t * e) {
     lv_async_call(ed_close_async, NULL);
 }
 static void on_ed_cancel(lv_event_t * e) { (void)e; lv_async_call(ed_close_async, NULL); }
+/* The X of the editor page = Cancel. */
+static int on_ed_x(void * u) { (void)u; lv_async_call(ed_close_async, NULL); return 1; }
 static void on_ed_step_repeat(lv_event_t * e) { on_ed_step(e); }
 
 static lv_obj_t * step_btn(lv_obj_t * parent, const char * txt, int k, int w, int h) {
@@ -226,9 +217,11 @@ static void ed_open(int idx) {
     int T1 = t1();
     int bh = T1 ? 44 : SY(50), gap = T1 ? 8 : SX(10), lx = 24, cx = T1 ? 190 : SX(240);
     int row = T1 ? 56 : SY(64);
-    ed = full_layer();
-    lv_obj_t * t = mk_label(ed, g_ed_idx < 0 ? tr("Nieuwe regel", "New rule") : tr("Regel", "Rule"), 28, THEME_TEXT_HI);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, lx, 16);
+    ui_page_t pg = ui_page_create(g_ed_idx < 0 ? tr("Nieuwe regel", "New rule") : tr("Regel", "Rule"),
+                                  UI_PAGE_OVERLAY);
+    ui_page_set_on_close(&pg, on_ed_x, NULL);
+    ed = pg.root;
+    ui_page_add_button_ex(&pg, tr("Opslaan", "Save"), on_ed_save, NULL, UI_PAGE_BTN_ACCENT, 0);
     int y = T1 ? 64 : SY(78);
 
     lv_obj_t * l = mk_label(ed, tr("Apparaat", "Device"), 20, THEME_TEXT_DIM);
@@ -311,14 +304,13 @@ static void ed_open(int idx) {
                     THEME_BTN_BG, on_ed_rnd, 0);
     lv_obj_set_pos(ed_rnd, cx, y);
 
-    /* bottom: message, Verwijderen | Annuleren, Opslaan */
+    /* bottom: message, Verwijderen | Annuleren (Opslaan is in the header) */
     int fw = T1 ? 160 : SX(190), fy = DISP_VER - bh - (T1 ? 12 : SY(16));
     ed_msg = mk_label(ed, "", 18, 0xfbbf24);
     lv_obj_set_pos(ed_msg, lx, fy - (T1 ? 26 : SY(30)));
-    b = mk_btn(ed, tr("Opslaan", "Save"), fw, bh, THEME_BTN_ACCENT, on_ed_save, 0);
-    lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -24, -(DISP_VER - fy - bh));
+    /* Save moved to the page header; Cancel stays at the bottom right */
     b = mk_btn(ed, tr("Annuleren", "Cancel"), fw, bh, THEME_BTN_BG, on_ed_cancel, 0);
-    lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -24 - fw - gap, -(DISP_VER - fy - bh));
+    lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -24, -(DISP_VER - fy - bh));
     if (g_ed_idx >= 0) {
         b = mk_btn(ed, tr("Verwijderen", "Delete"), fw, bh, UI_BAD_BG, on_ed_delete, 0);
         lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, lx, -(DISP_VER - fy - bh));
@@ -391,31 +383,22 @@ static void rebuild_list(void) {
 }
 
 static void refresh_cb(lv_timer_t * t) { (void)t; if (scr_root && lv_scr_act() == scr_root) refresh_next(); }
-static void back_async(void * u) { (void)u; ui_pop(); }
-static void on_back(lv_event_t * e) { (void)e; lv_async_call(back_async, NULL); }
 static void on_scr_event(lv_event_t * e) {
     if (lv_event_get_code(e) == LV_EVENT_DELETE) {
         if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
+        ed_close();   /* the editor and picker are overlay pages on lv_layer_top: they must not outlive the screen */
         scr_root = list = next_lbl = empty_lbl = ed = picker = picker_list = NULL;
     }
 }
 
 lv_obj_t * screen_switch_schedule_create(void) {
     int T1 = t1();
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create(tr("Schakelschema", "Switch schedule"), 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_DELETE, NULL);
     ed = picker = picker_list = NULL;
 
-    lv_obj_t * title = mk_label(scr_root, tr("Schakelschema", "Switch schedule"), 28, THEME_TEXT_HI);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 16);
-    int x_w = T1 ? 60 : 70, x_h = T1 ? 46 : 50;
-    lv_obj_t * back = mk_btn(scr_root, LV_SYMBOL_CLOSE, x_w, x_h, THEME_BTN_BG, on_back, 0);
-    lv_obj_align(back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_t * add = mk_btn(scr_root, tr("+ Regel", "+ Rule"), T1 ? 120 : SX(140), x_h, THEME_BTN_ACCENT, on_new, 0);
-    lv_obj_align_to(add, back, LV_ALIGN_OUT_LEFT_MID, -12, 0);
+    ui_page_add_button_ex(&pg, tr("+ Regel", "+ Rule"), on_new, NULL, UI_PAGE_BTN_ACCENT, 140);
 
     next_lbl = mk_label(scr_root, "", 18, THEME_TEXT_DIM);
     lv_label_set_long_mode(next_lbl, LV_LABEL_LONG_DOT);

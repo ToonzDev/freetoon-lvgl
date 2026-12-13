@@ -18,6 +18,7 @@
 #include "schedule.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "boxtalk.h"
 #include "thermostat.h"
 #include "pin_modal.h"
@@ -67,8 +68,6 @@ static void redraw_program(void) {
     rebuild_timeline();
     rebuild_day_list();
 }
-
-static void on_back(lv_event_t * e) { (void)e; ui_pop(); }
 
 /* ---------- day chips ---------- */
 static int chip_day_of(lv_obj_t * c) {
@@ -859,35 +858,15 @@ lv_obj_t * screen_schedule_create(void) {
     struct tm tm; localtime_r(&now, &tm);
     selected_day = (tm.tm_wday + 6) % 7;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create((settings.client_mode && settings.master_host[0])
+                                      ? tr("Weekschema (Master)", "Schedule (Master)")
+                                      : tr("Weekschema", "Schedule"), 0);   /* same name as the thermostat's button */
+    scr_root = pg.root;
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);   /* this screen follows home_light_mode */
 
-    /* Close "X" button + title */
+    /* Same size as ui_page's X: the pre-heating toggle below is placed relative to it */
     int x_w = (DISP_VER < 600) ? 60 : 70;
     int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * btn_close = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_close, x_w, x_h);
-    lv_obj_align(btn_close, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(btn_close, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(btn_close, 12, 0);
-    lv_obj_set_ext_click_area(btn_close, 25);
-    lv_obj_add_event_cb(btn_close, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(btn_close);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(xl, SF(22), 0);
-    lv_obj_center(xl);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, (DISP_VER < 550) ? SF(24) : SF(28), 0);
-    if (settings.client_mode && settings.master_host[0]) {
-        lv_label_set_text(title, tr("Programma (Master)", "Schedule (Master)"));
-    } else {
-        lv_label_set_text(title, tr("Programma", "Schedule"));
-    }
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(30), (DISP_VER < 550) ? 14 : SY(18));
 
     /* Pre-heating toggle, left of the close button. Switch and label are both
      * children of the screen aligned TOP_RIGHT, so their RIGHT edges are

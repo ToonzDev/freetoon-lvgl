@@ -23,6 +23,7 @@ typedef struct {
     void     * on_close_ud;
     int        overlay;
     lv_obj_t * root;
+    char     * title_txt;     /* the full title: a LONG_DOT label holds the cut text, so measure this */
 } page_state_t;
 
 static void close_async(void * u) {
@@ -38,7 +39,20 @@ static void on_close(lv_event_t * e) {
 }
 
 static void free_state(lv_event_t * e) {
-    lv_mem_free(lv_event_get_user_data(e));
+    page_state_t * st = lv_event_get_user_data(e);
+    if (st->title_txt) lv_mem_free(st->title_txt);
+    lv_mem_free(st);
+}
+
+/* Keep our own copy of the title text (see title_txt). */
+static void keep_title(page_state_t * st, const char * text) {
+    if (!text) text = "";
+    size_t n = strlen(text) + 1;
+    char * c = lv_mem_alloc(n);
+    if (!c) return;
+    memcpy(c, text, n);
+    if (st->title_txt) lv_mem_free(st->title_txt);
+    st->title_txt = c;
 }
 
 static lv_coord_t btn_h(void) { return (DISP_VER < 600) ? 46 : 50; }
@@ -63,7 +77,7 @@ static void fit_title(ui_page_t * p, const page_state_t * st) {
     lv_coord_t room = st->left_x - PAGE_TITLE_X - SX(PAGE_BTN_GAP);
     if (room < SX(80)) room = SX(80);
     lv_point_t sz;
-    lv_txt_get_size(&sz, lv_label_get_text(p->title), SF(28), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&sz, st->title_txt ? st->title_txt : "", SF(28), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     lv_obj_set_width(p->title, sz.x + 2 < room ? sz.x + 2 : room);
     if (p->subtitle) lv_obj_set_width(p->subtitle, room);
 }
@@ -121,7 +135,9 @@ ui_page_t ui_page_create(const char * title, unsigned flags)
     lv_obj_set_style_text_color(p.title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(p.title, SF(28), 0);
     lv_label_set_long_mode(p.title, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(p.title, lv_font_get_line_height(SF(28)));   /* one line: LONG_DOT cuts with "..." instead of wrapping */
     lv_label_set_text(p.title, title ? title : "");
+    keep_title(st, title);
     place_title(&p);
     fit_title(&p, st);
 
@@ -141,6 +157,14 @@ static page_state_t * state_of(ui_page_t * p) {
     return (page_state_t *)lv_obj_get_user_data(p->root);
 }
 
+void ui_page_set_title(ui_page_t * p, const char * text)
+{
+    page_state_t * st = state_of(p);
+    lv_label_set_text(p->title, text ? text : "");
+    keep_title(st, text);
+    fit_title(p, st);
+}
+
 void ui_page_set_subtitle(ui_page_t * p, const char * text)
 {
     if (!text || !text[0]) {
@@ -153,6 +177,7 @@ void ui_page_set_subtitle(ui_page_t * p, const char * text)
         lv_obj_set_style_text_color(p->subtitle, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_obj_set_style_text_font(p->subtitle, SF(12), 0);
         lv_label_set_long_mode(p->subtitle, LV_LABEL_LONG_DOT);
+        lv_obj_set_height(p->subtitle, lv_font_get_line_height(SF(12)));
     }
     lv_label_set_text(p->subtitle, text);
     place_title(p);

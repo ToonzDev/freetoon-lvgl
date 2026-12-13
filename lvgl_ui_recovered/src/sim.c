@@ -36,6 +36,7 @@
 #include "energy.h"
 #include "meteradapter.h"
 #include "inbox.h"
+#include "tile_news.h"
 #include "sound.h"
 #include "ventilation.h"
 #include "efanlamp.h"
@@ -1240,6 +1241,29 @@ extern void screen_waste_show(void);
 extern void screen_calendar_show(void);
 static lv_obj_t * sim_waste_overlay(void) { lv_obj_t * s = lv_obj_create(NULL); screen_waste_show(); return s; }
 static lv_obj_t * sim_calendar_overlay(void) { lv_obj_t * s = lv_obj_create(NULL); screen_calendar_show(); return s; }
+/* The news reader (an overlay on lv_layer_top) over a blank screen; no feeds in the sim, so
+ * it shows its "nothing loaded" text. */
+static lv_obj_t * sim_news_overlay(void) { lv_obj_t * s = lv_obj_create(NULL); nw_tap(NULL); return s; }
+/* The messages page sits on the current screen: load a blank one first, with two fake
+ * messages (one unread). */
+extern void screen_inbox_show(void);
+static lv_obj_t * sim_inbox_overlay(void) {
+    lv_obj_t * s = lv_obj_create(NULL);
+    lv_scr_load(s);
+    memset(inbox_msgs, 0, 2 * sizeof inbox_msgs[0]);
+    snprintf(inbox_msgs[0].uuid, sizeof inbox_msgs[0].uuid, "sim-1");
+    snprintf(inbox_msgs[0].type, sizeof inbox_msgs[0].type, "energy");
+    snprintf(inbox_msgs[0].sub_type, sizeof inbox_msgs[0].sub_type, "usage");
+    snprintf(inbox_msgs[0].text, sizeof inbox_msgs[0].text, "Je stroomverbruik was gisteren hoger dan normaal.");
+    snprintf(inbox_msgs[1].uuid, sizeof inbox_msgs[1].uuid, "sim-2");
+    snprintf(inbox_msgs[1].type, sizeof inbox_msgs[1].type, "system");
+    snprintf(inbox_msgs[1].sub_type, sizeof inbox_msgs[1].sub_type, "update");
+    snprintf(inbox_msgs[1].text, sizeof inbox_msgs[1].text, "Er is een nieuwe versie beschikbaar.");
+    inbox_msgs[1].read = 1;
+    inbox_count = 2;
+    screen_inbox_show();
+    return s;
+}
 
 static const sim_screen_t SCREENS[] = {
     { "wxicons",       sim_wxicons_create,                0,         NULL },
@@ -1269,6 +1293,10 @@ static const sim_screen_t SCREENS[] = {
     { "zwave",         screen_zwave_create,               0,         NULL },
     { "ble",           screen_ble_create,                 SCR_OWNED, NULL },
     { "wifi",          screen_wifi_create,                0,         prep_wifi },
+    /* Before ha_devices: that screen hides lv_layer_top() and nothing in `all` shows it
+     * again, so a top-layer overlay after it renders blank (waste and calendar do today). */
+    { "news",          sim_news_overlay,                  0,         NULL },
+    { "inbox",         sim_inbox_overlay,                 0,         NULL },
     { "adapters",      screen_adapters_create,            0,         NULL },
     { "meteradapters", screen_meteradapters_create,       0,         NULL },
     { "domoticz",      screen_domoticz_create,            0,         NULL },
@@ -1443,6 +1471,7 @@ static void render_one(create_fn fn, const char * out) {
     if (getenv("SIM_CHECK")) sim_check(scr, g_check_name ? g_check_name : out);
     dump_ppm(out);
     screen_calendar_close();                   /* a modal must not cover the next screen of `all` */
+    nw_modal_dismiss();                        /* nor the news reader (on lv_layer_top too) */
 }
 
 /* `clientlink` with SIM_CLIENT_API=1: one call per second against the

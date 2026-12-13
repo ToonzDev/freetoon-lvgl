@@ -11,6 +11,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "energy_prices.h"
 #include <stdio.h>
 #include <string.h>
@@ -205,7 +206,6 @@ static void build_chart(void) {
 static void on_news(void) {
     if (scr && lv_scr_act() == scr) build_chart();
 }
-static void on_close(lv_event_t * e) { (void)e; ui_pop(); }
 static void on_delete(lv_event_t * e) {
     (void)e;
     ep_remove_listener(on_news);
@@ -214,30 +214,9 @@ static void on_delete(lv_event_t * e) {
 
 lv_obj_t * screen_prices_create(void) {
     ep_start();
-    scr = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create(tr("Energieprijzen", "Energy prices"), 0);
+    scr = pg.root;
     lv_obj_add_event_cb(scr, on_delete, LV_EVENT_DELETE, NULL);
-
-    int x_w = (DISP_HOR < 1000) ? 68 : 74, x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * x = lv_btn_create(scr);
-    lv_obj_set_size(x, x_w, x_h);
-    lv_obj_align(x, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(x, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(x, 12, 0);
-    lv_obj_set_ext_click_area(x, 25);
-    lv_obj_add_event_cb(x, on_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(x);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(xl, SF(22), 0);
-    lv_obj_center(xl);
-
-    lv_obj_t * t = lv_label_create(scr);
-    lv_label_set_text(t, tr("Energieprijzen", "Energy prices"));
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(t, SF(28), 0);
-    lv_obj_set_pos(t, SX(24), SY(18));
 
     lbl_now = lv_label_create(scr);
     lv_obj_set_style_text_color(lbl_now, lv_color_hex(THEME_TEXT_HI), 0);
