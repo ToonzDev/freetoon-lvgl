@@ -1760,6 +1760,8 @@ static int sim_schedrefresh(const char * mode, const char * outdir) {
     return sr_fail;
 }
 
+#include "sim_seasonal_test.inc"
+
 int main(int argc, char ** argv) {
     signal(SIGINT, sim_signal_handler);
     signal(SIGTERM, sim_signal_handler);
@@ -2760,7 +2762,7 @@ int main(int argc, char ** argv) {
         static uint64_t px_sum; static uint32_t refr_n, refr_ms;
         dd.monitor_cb = redrawstat_monitor;
         redrawstat_ptr(&px_sum, &refr_n, &refr_ms);
-        const char * names[] = { "none", "balloons", "confetti", "snow", "fireworks", "leaves", "hearts", "sint", "christmas" };
+        const char * names[] = { "none", "balloons", "confetti", "snow", "fireworks", "leaves", "hearts", "sint", "christmas", "easter", "kingsday", "balls", "blocks" };
         for (unsigned n = 0; n < sizeof names / sizeof names[0]; n++) {
             if (n) anim_overlay_trigger_by_name(names[n], 3600);
             for (int i = 0; i < 40; i++) { lv_tick_inc(ANIM_TICK_MS); lv_timer_handler(); }   /* warm up (frame caches) */
@@ -2782,13 +2784,17 @@ int main(int argc, char ** argv) {
         return 0;
     }
 
+
+    /* `toonui-sim seasonal-test [out_dir]`: the seasonal effects with a fake calendar. */
+    if (!strcmp(mode, "seasonal-test")) return seasonal_test((argc > 2) ? argv[2] : "/tmp/seasonal_test");
+
     if (!strcmp(mode, "anim")) {
         const char * effect_name = (argc > 2) ? argv[2] : "leaves";
         const char * out = (argc > 3) ? argv[3] : "/tmp/sim_anim.ppm";
         ui_init();
         anim_overlay_init();
         anim_overlay_trigger_by_name(effect_name, 25);
-        pump(40);
+        pump(getenv("SIM_ANIM_FRAMES") ? atoi(getenv("SIM_ANIM_FRAMES")) : 40);   /* SIM_ANIM_FRAMES=n: let it run longer */
         dump_ppm(out);
         fprintf(stderr, "[sim] anim %s -> %s\n", effect_name, out);
         return 0;
