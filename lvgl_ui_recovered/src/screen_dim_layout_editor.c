@@ -647,9 +647,7 @@ static void on_reset(lv_event_t * e) {
     (void)e;
     dim_layout_reset_default();
     dim_layout_save();
-    settings.dim_custom_enabled = 0;
-    settings_save();
-    fprintf(stderr, "[dim-layout] reset to standard dim — restarting UI\n");
+    fprintf(stderr, "[dim-layout] reset to the default layout — restarting UI\n");
     ui_request_restart();
 }
 
@@ -665,9 +663,7 @@ static void on_save(lv_event_t * e) {
     (void)e;
     for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i] = edit_dim[i];
     dim_layout_save();
-    settings.dim_custom_enabled = 1;
-    settings_save();
-    fprintf(stderr, "[dim-layout] saved + enabled — restarting UI to apply\n");
+    fprintf(stderr, "[dim-layout] saved — restarting UI to apply\n");
     ui_request_restart();
 }
 

@@ -1262,8 +1262,8 @@ static void on_screen_loaded(lv_event_t * e) {
     refresh_cb(NULL);
 }
 
-/* Grid (customizable) dim — invoked by screen_dim_create() only when
- * settings.dim_custom_enabled is set. The default dim lives in screen_dim.c. */
+/* The dim screen: blocks placed on a grid by the dim layout (layout.c, edited in
+ * "Dim indeling"). screen_dim_create() in screen_dim.c opens this. */
 lv_obj_t * screen_dim_grid_create(void) {
     if (scr_root) return scr_root;
 
@@ -1342,15 +1342,16 @@ lv_obj_t * screen_dim_grid_create(void) {
      * block has room. It picks the biggest dim font that fits the block. */
     int wy = SY(26);
     /* Line the outside temp up with the clock: both use the same big font, so
-     * equal label tops give equal digit tops. Only when the clock's top falls
-     * inside the weather block's height (same row band in the dim editor). */
+     * equal label tops give equal digit tops. Only when the two tops are within
+     * a few pixels (same row band in the dim editor): a clock further down, as
+     * in the default layout, must not eat the weather block's height. */
     if (g_dim_blocks[DB_CLOCK].visible && lbl_clock_colon) {
         lv_obj_update_layout(scr_root);
         lv_area_t ca, wa;
         lv_obj_get_coords(lbl_clock_colon, &ca);
         lv_obj_get_coords(bx_w, &wa);
         lv_coord_t dy = ca.y1 - wa.y1;
-        if (dy >= 0 && dy < lv_area_get_height(&wa) / 2) wy = dy;
+        if (dy >= 0 && dy < SY(30)) wy = dy;
     }
     int wh = wbh > 0 ? wbh - wy : SY(260);
     if (wh < 24) wh = 24;

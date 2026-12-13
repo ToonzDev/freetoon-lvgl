@@ -37,7 +37,7 @@ void screen_home_set_ticker_speed(int spd);
 void screen_home_open_news(void);
 lv_obj_t * screen_thermostat_create(void);
 lv_obj_t * screen_dim_create(void);
-lv_obj_t * screen_dim_grid_create(void);   /* custom grid dim (opt-in); used by screen_dim_create */
+lv_obj_t * screen_dim_grid_create(void);   /* the dim screen proper; screen_dim_create() opens it */
 /* Radiator+flame glyph on the dim screens: hidden when the burner is off, else
  * red in 8 steps with the OpenTherm modulation (on/off boilers: full red). */
 void dim_flame_apply(lv_obj_t * img);

@@ -285,7 +285,7 @@ static void restore_app_timers(void) {
 static int dim_animating(void) {
     if (is_black_screen) return 0;             /* backlight off: nothing to see */
     if (settings.anim_dim_enabled && anim_overlay_is_active()) return 1;
-    if (settings.radar_dim_mode && settings.dim_custom_enabled && g_dim_blocks[DB_RADAR].visible) return 1;
+    if (settings.radar_dim_mode && g_dim_blocks[DB_RADAR].visible) return 1;
     return 0;
 }
 

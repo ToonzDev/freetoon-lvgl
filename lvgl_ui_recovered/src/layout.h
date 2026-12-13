@@ -101,6 +101,10 @@ typedef enum {
 typedef struct { int col, row, w, h, visible; } dim_block_t;
 extern dim_block_t g_dim_blocks[DB_COUNT];
 
+/* Set by settings_load() when an old toonui.cfg says dim_custom_enabled=0, i.e. the user
+ * ran the former fixed dim screen. Any saved dim layout file is then a leftover (from a
+ * "reset") and is dropped, so that user gets the default layout, which looks like it. */
+extern int g_dim_layout_was_fixed;
 void dim_layout_load(void);          /* load toonui_dim_layout.cfg or seed defaults */
 void dim_layout_save(void);
 void dim_layout_reset_default(void);
