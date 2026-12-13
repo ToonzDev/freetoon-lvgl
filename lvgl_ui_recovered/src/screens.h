@@ -29,6 +29,7 @@ void ui_request_reboot(void);    /* full device reboot (sync + /sbin/reboot) */
 lv_obj_t * screen_home_create(void);
 void screen_home_destroy(void);
 lv_obj_t * screen_home_stock_create(void);   /* light tile-carousel "stock theme" home */
+void       screen_home_stock_destroy(void);  /* free it again (ui_apply_home_theme) */
 /* Auto-home: drop the home screen's swipe page back to page 1 (the main page)
  * when idle. No-op if already there. */
 void screen_home_reset_to_main(void);

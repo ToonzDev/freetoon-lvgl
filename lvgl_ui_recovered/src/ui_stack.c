@@ -79,22 +79,42 @@ void ui_request_reboot(void) {
 }
 #endif
 
-/* Switch the home screen between the freetoon dark dashboard and the stock
- * light theme live, no restart. Both screens cache themselves (singleton
- * create), so this just builds/fetches the wanted one, swaps it in as the
- * stack base, and — if home is the visible screen — loads it immediately.
- * The inactive home keeps its (cheap, in-memory) refresh timer; harmless. */
+/* The homes the user can pick (settings.home_theme is the index). Each is a
+ * singleton screen with its own create and destroy; ui_stack.c needs nothing
+ * else about them, so another home is one more line here. Only the chosen home
+ * is kept in memory (see ui_apply_home_theme). */
+typedef struct {
+    lv_obj_t * (*create)(void);
+    void       (*destroy)(void);
+} home_ops_t;
+static const home_ops_t HOMES[] = {
+    { screen_home_create,       screen_home_destroy       },   /* 0: freetoon dark tile dashboard */
+    { screen_home_stock_create, screen_home_stock_destroy },   /* 1: stock light tile carousel */
+};
+#define N_HOMES ((int)(sizeof HOMES / sizeof HOMES[0]))
+
+static int home_index(void) {
+    return (settings.home_theme >= 0 && settings.home_theme < N_HOMES) ? settings.home_theme : 0;
+}
+
+/* Switch the home screen between the homes live, no restart: build the wanted
+ * one, swap it in as the stack base and, if home is the visible screen, load it.
+ * The other homes are then freed (screen, widgets and refresh timer); the next
+ * switch builds them again, which takes a moment. */
 void ui_apply_home_theme(void) {
-    lv_obj_t * target = settings.home_theme == 1 ? screen_home_stock_create()
-                                                 : screen_home_create();
-    if (sp == 0 || stack[0] == target) return;
-    stack[0] = target;
-    if (sp == 1) lv_scr_load(target);   /* only swap on-screen if home is showing */
+    int want = home_index();
+    lv_obj_t * target = HOMES[want].create();
+    if (sp > 0 && stack[0] != target) {
+        stack[0] = target;
+        if (sp == 1) lv_scr_load(target);   /* only swap on-screen if home is showing */
+    }
+    for (int i = 0; i < N_HOMES; i++)
+        if (i != want) HOMES[i].destroy();
 }
 
 /* Rebuild the freetoon home screen live when tile light-mode is toggled */
 void ui_refresh_home(void) {
-    if (settings.home_theme == 0) {
+    if (home_index() == 0) {
         screen_home_destroy();
         lv_obj_t * target = screen_home_create();
         if (sp > 0) {
@@ -529,8 +549,7 @@ void ui_theme_install(void) {
 void ui_init(void) {
     ui_theme_install();
     lv_obj_clear_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
-    lv_obj_t * home = settings.home_theme == 1 ? screen_home_stock_create()
-                                               : screen_home_create();
+    lv_obj_t * home = HOMES[home_index()].create();
     ui_push(home);
     ui_mark_activity();
     apply_active_brightness();

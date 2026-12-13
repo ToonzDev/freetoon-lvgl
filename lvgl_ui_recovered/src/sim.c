@@ -2573,6 +2573,36 @@ int main(int argc, char ** argv) {
      *  C  the cadence over simulated hours: every 5 minutes while on show,
      *     none while not, at once when it comes back on show
      * Uses /tmp/toonui_radar.gif and /tmp/toonui_radar_src*.gif. */
+    /* home-switch-test: switch between the two homes back and forth (ui_apply_home_theme
+     * frees the other one each time): the right home is on screen, nothing crashes (run it
+     * under ASan: SIM_ASAN builds), also when a screen is pushed over home. */
+    if (!strcmp(mode, "home-switch-test")) {
+        int fails = 0;
+#define HS_CHECK(cond, ...) do { if (cond) fprintf(stderr, "  ok   " __VA_ARGS__); \
+        else { fails++; fprintf(stderr, "  FAIL " __VA_ARGS__); } fputc('\n', stderr); } while (0)
+        ui_init();
+        pump(10);
+        for (int round = 0; round < 6; round++) {
+            settings.home_theme = round % 2 ? 0 : 1;
+            ui_apply_home_theme();
+            pump(10);
+            lv_obj_t * want = settings.home_theme == 1 ? screen_home_stock_create() : screen_home_create();
+            HS_CHECK(lv_scr_act() == want, "round %d: home %d is on screen", round, settings.home_theme);
+        }
+        /* a screen over home: the swap must not load the home over it */
+        ui_push(screen_thermostat_create());
+        pump(10);
+        settings.home_theme = 0;
+        ui_apply_home_theme();
+        pump(10);
+        HS_CHECK(lv_scr_act() != screen_home_create() && lv_scr_act() != screen_home_stock_create(),
+                 "a pushed screen stays on top of the swapped home");
+        ui_pop();
+        pump(10);
+        HS_CHECK(lv_scr_act() == screen_home_create(), "back on the dark home after the pop");
+        fprintf(stderr, "[home-switch] %s\n", fails ? "FAILED" : "all passed");
+        return fails ? 1 : 0;
+    }
     if (!strcmp(mode, "radar-demand-test")) {
         int fails = 0;
 #define RD_CHECK(cond, ...) do { if (cond) fprintf(stderr, "  ok   " __VA_ARGS__); \

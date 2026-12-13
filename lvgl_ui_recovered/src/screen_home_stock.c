@@ -1168,3 +1168,31 @@ lv_obj_t * screen_home_stock_create(void) {
     refresh_timer = lv_timer_create(refresh_cb, 1000, NULL);
     return scr_root;
 }
+
+/* Free the stock home when the other home is in use (ui_apply_home_theme()): the
+ * screen and everything on it, the refresh timer and the tile picker. The next
+ * screen_home_stock_create() builds it again from scratch. The weather icons
+ * (wxicon) free themselves when their objects are deleted. */
+void screen_home_stock_destroy(void) {
+    if (!scr_root) return;
+    picker_close();                              /* the picker lives on the top layer, not on scr_root */
+    if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
+    lv_obj_t * s = scr_root;
+    scr_root = NULL;
+    tv = NULL;
+    memset(pages, 0, sizeof pages);
+    memset(dots, 0, sizeof dots);
+    memset(slots, 0, sizeof slots);              /* the widgets die with the screen below */
+    lbl_setpoint = lbl_setpoint_lo = lbl_prog = sw_prog = NULL;
+    rt_hvac = NULL;
+    memset(scene_btn, 0, sizeof scene_btn);
+    memset(scene_lbl, 0, sizeof scene_lbl);
+    s_lights_handle = s_lights_handle_lbl = NULL;
+    if (s == lv_scr_act()) {
+        /* Park on one reusable blank screen first: the active screen cannot be deleted. */
+        static lv_obj_t * s_blank = NULL;
+        if (!s_blank) s_blank = lv_obj_create(NULL);
+        lv_scr_load(s_blank);
+    }
+    lv_obj_del(s);
+}
