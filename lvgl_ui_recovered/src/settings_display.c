@@ -90,10 +90,6 @@ static void on_dim_bars_change(lv_event_t * e) {
     settings.show_dim_bars = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
-static void on_dim_bars_swap_change(lv_event_t * e) {
-    settings.dim_bars_swap = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
-    settings_save();
-}
 static void on_dim_elec_scale_change(lv_event_t * e) {
     int v = lv_slider_get_value(lv_event_get_target(e));
     settings.dim_elec_max_kwh = v;
@@ -536,10 +532,6 @@ void open_display_modal(lv_event_t * e) {
     /* Usage bars flanking the dim clock: energy now (W) + gas day (m³) + energy day (kWh) */
     r = panel_row(p, y, tr("Verbruiksbalken op dimscherm (3 balken)", "Usage bars on dim screen (3 bars)"), NULL);
     sw_dim_bars = row_switch(r, settings.show_dim_bars, on_dim_bars_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("Balken omwisselen (stroom links / gas rechts)", "Bars: swap (power left / gas right)"), NULL);
-    row_switch(r, settings.dim_bars_swap, on_dim_bars_swap_change);
     y += 82;
 
     /* Electricity day total full-scale slider (default 15 kWh) */

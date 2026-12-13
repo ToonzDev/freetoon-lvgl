@@ -1275,7 +1275,7 @@ static const sim_screen_t SCREENS[] = {
     { "ha_devices",    screen_ha_devices_create,          0,         NULL },
     { "layout",        screen_layout_editor_create,       0,         NULL },
     { "dim_layout",    screen_dim_layout_editor_create,   0,         NULL },
-    { "dim_grid",      screen_dim_grid_create,            0,         NULL },
+    { "dim_grid",      screen_dim_create,                 0,         NULL },   /* old name of "dim", kept for scripts */
     { "bootpick",      screen_bootpick_create,            0,         NULL },
     { "crypto_pick",   screen_crypto_picker_create,       SCR_OWNED, NULL },
     { "crypto",        screen_crypto_create,              0,         NULL },
@@ -1931,7 +1931,7 @@ int main(int argc, char ** argv) {
     }
 
     /* Redraw cost of an idle screen: `toonui-sim redrawstat [seconds] [screen]`
-     * (screen: home (default), any SCREENS name; "dim" = classic dim, "dimgrid" = custom dim).
+     * (screen: home (default), any SCREENS name; "dim" or its old name "dimgrid" = the dim screen).
      * Nothing changes in the mock state, so ideally almost nothing is redrawn.
      * Runs twice: with the refresh timers and with every timer of >= 500 ms
      * paused, to separate refresh callbacks from animations. */
@@ -2220,8 +2220,7 @@ int main(int argc, char ** argv) {
         ui_init();
         if (strcmp(which, "home")) {
             create_fn sfn = NULL;
-            if (!strcmp(which, "dimgrid")) { settings.dim_custom_enabled = 1; sfn = screen_dim_create; }
-            if (!strcmp(which, "dim"))     { settings.dim_custom_enabled = 0; sfn = screen_dim_create; }
+            if (!strcmp(which, "dimgrid") || !strcmp(which, "dim")) sfn = screen_dim_create;
             for (int i = 0; !sfn && i < N_SCREENS; i++)
                 if (!strcmp(which, SCREENS[i].name)) sfn = SCREENS[i].fn;
             if (!sfn) { fprintf(stderr, "[redrawstat] unknown screen '%s'\n", which); return 1; }
@@ -2644,13 +2643,7 @@ int main(int argc, char ** argv) {
         ui_pop();
         w = RD_WANT(100);
         RD_CHECK(w == 1, "home again: %d", w);
-        settings.dim_custom_enabled = 0;            /* the classic dim screen: no radar */
-        ui_dim_now();
-        w = RD_WANT(100);
-        RD_CHECK(w == 0, "dim screen without a radar block: %d", w);
-        ui_wake_now(); ui_idle_tick();
-        settings.dim_custom_enabled = 1;            /* the custom one, with the radar block */
-        ui_dim_now();
+        ui_dim_now();                               /* the dim screen with the radar block */
         w = RD_WANT(100);
         RD_CHECK(w == 1, "dim screen with a (still) radar block: %d", w);
         int keep = settings.dim_brightness;
@@ -2805,8 +2798,7 @@ int main(int argc, char ** argv) {
     create_fn fn = screen_home_create;
     for (int i = 0; i < N_SCREENS; i++)
         if (!strcmp(mode, SCREENS[i].name)) { fn = SCREENS[i].fn; if (SCREENS[i].prep) SCREENS[i].prep(); break; }
-    if (!strcmp(mode, "dimgrid")) { settings.dim_custom_enabled = 1; fn = screen_dim_create; }   /* custom dim */
-    if (!strcmp(mode, "dim"))     { settings.dim_custom_enabled = 0; fn = screen_dim_create; }   /* classic dim */
+    if (!strcmp(mode, "dimgrid") || !strcmp(mode, "dim")) fn = screen_dim_create;   /* "dimgrid" = old name of "dim" */
     /* Homey as on the Toon (main.c): with enable_homey + homey_host in the
      * cfg (TOONUI_DATA_DIR) and HOMEY_SIM_KEY, e.g. against a local mock. */
     if (settings.enable_homey && settings.homey_host[0]) {

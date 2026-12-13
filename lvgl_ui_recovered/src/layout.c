@@ -506,25 +506,26 @@ dim_block_t g_dim_blocks[DB_COUNT];
  * WASTE (top-left), FAMILY (right, under weather), VENT (left of centre),
  * CLOCK (centre-top), DATE (under clock). */
 static const dim_block_t DIM_DEFAULTS[DB_COUNT] = {
-    /* col,row,w,h,vis. Top zone (rows 0-2): waste left, weather right, clock
-     * & date centered. Middle band (rows 4-5): vent | thermo | family.
-     * Bottom (rows 6-7): forecast strip. Non-overlapping so the editor + render
-     * agree. THERMO is wide (w6) so its metrics row fits. */
+    /* col,row,w,h,vis. Same arrangement as the former fixed dim screen: weather
+     * top-right, clock and date centred in the middle, the indoor temperature
+     * under them with the vent block to its left, the five-day forecast across
+     * the bottom and the usage bars (gas left, power right) just above it.
+     * Non-overlapping so the editor + render agree. */
     [DB_WASTE]    = { 0, 0, 3, 3, 1 },
-    [DB_WEATHER]  = { 9, 0, 3, 3, 1 },
-    [DB_VENT]     = { 0, 4, 2, 2, 1 },
-    [DB_THERMO]   = { 3, 4, 6, 2, 1 },   /* w6 centred on col6 = screen centre, so
-                                            the indoor temp lines up under the clock */
-    [DB_FAMILY]   = { 9, 4, 3, 2, 1 },
-    [DB_FORECAST] = { 0, 6, 9, 2, 1 },   /* narrowed to make room for energy/gas */
-    [DB_ENERGY]   = { 9, 6, 3, 1, 1 },   /* bottom-right, stacked over gas */
-    [DB_GAS]      = { 9, 7, 3, 1, 1 },
-    [DB_CLOCK]    = { 3, 0, 6, 2, 1 },   /* large time clock */
-    [DB_DATE]     = { 3, 2, 6, 1, 1 },   /* date line below clock */
+    [DB_WEATHER]  = { 8, 0, 4, 3, 1 },
+    [DB_VENT]     = { 2, 3, 2, 2, 1 },
+    [DB_THERMO]   = { 4, 4, 4, 2, 1 },   /* w4 centred on col6 = screen centre, so the
+                                            indoor temp lines up under the clock */
+    [DB_FAMILY]   = { 8, 3, 4, 1, 1 },
+    [DB_FORECAST] = { 0, 6, 12, 2, 1 },
+    [DB_ENERGY]   = { 9, 5, 3, 1, 1 },
+    [DB_GAS]      = { 0, 5, 3, 1, 1 },
+    [DB_CLOCK]    = { 4, 1, 4, 2, 1 },   /* large time clock */
+    [DB_DATE]     = { 4, 3, 4, 1, 1 },   /* date line below clock */
     [DB_AGENDA]   = { 0, 4, 3, 2, 0 },   /* agenda upcoming events (default hidden) */
     [DB_RAINFALL] = { 0, 6, 4, 2, 0 },   /* buienradar 3h rain graph (default hidden) */
     [DB_SOLAR]    = { 9, 5, 3, 1, 0 },   /* solar production (default hidden) */
-    [DB_EDAY]     = { 9, 5, 3, 1, 0 },   /* electricity day total (default hidden) */
+    [DB_EDAY]     = { 9, 4, 3, 1, 1 },   /* electricity day total */
     [DB_CLOCKSTUDIO] = { 0, 0, 3, 3, 0 },  /* Klok Studio (default hidden) */
     [DB_CLIMATE]  = { 0, 4, 3, 2, 0 },   /* Binnenklimaat (default hidden) */
     [DB_BOILER]   = { 0, 4, 3, 2, 0 },   /* Ketel: flow/return/pressure (default hidden) */
@@ -542,9 +543,15 @@ static const char * dim_layout_file(char * buf, int bufsz) {
     return buf;
 }
 
+int g_dim_layout_was_fixed = 0;
+
 void dim_layout_load(void) {
     dim_layout_reset_default();                 /* seed; lines below override by id */
     char path[256];
+    if (g_dim_layout_was_fixed) {               /* a leftover from the former fixed dim: drop it */
+        remove(dim_layout_file(path, sizeof path));
+        return;
+    }
     FILE * f = fopen(dim_layout_file(path, sizeof path), "r");
     if (!f) return;
     char line[128];

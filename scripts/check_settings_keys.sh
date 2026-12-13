@@ -17,6 +17,7 @@ SRC="${1:-$(dirname "$0")/../lvgl_ui_recovered/src/settings.c}"
 # with one of those reasons.
 LEGACY="
 custom_layout_enabled
+dim_custom_enabled
 camera_enabled
 camera_overlay
 camera_rtp

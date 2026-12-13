@@ -3,6 +3,7 @@
  * No JSON parser dependency. Loads defaults if file missing.
  */
 #include "settings.h"
+#include "layout.h"   /* g_dim_layout_was_fixed */
 #include "strutil.h"
 #include "platform.h"
 #include <stdio.h>
@@ -45,7 +46,6 @@ settings_t settings = {
     .show_dim_waste    = 1,
     .show_dim_bars     = 1,
     .show_dim_metrics  = 1,
-    .dim_custom_enabled = 0,
     .radar_tile_mode = 2,           /* radar tile: animated when rain is expected */
     .radar_dim_mode = 0,            /* radar dim block: still */
     .domoticz_show_hidden = 0,      /* Domoticz '$' devices: not listed */
@@ -61,7 +61,6 @@ settings_t settings = {
     .sound_quiet_to = 7,
     .sound_quiet_urgent = 1,
     .language          = 0,   /* LANG_NL */
-    .dim_bars_swap     = 0,
     .dim_bars_vertical = 0,
     .dim_elec_max_kwh  = 15,
     .dim_waste_lead_days = 3,
@@ -279,10 +278,9 @@ void settings_load(void) {
         else if (strcmp(k, "show_dim_weather")  == 0) settings.show_dim_weather  = iv;
         else if (strcmp(k, "show_dim_waste")    == 0) settings.show_dim_waste    = iv;
         else if (strcmp(k, "show_dim_bars")     == 0) settings.show_dim_bars     = iv;
-        else if (strcmp(k, "dim_custom_enabled") == 0) settings.dim_custom_enabled = iv;
         else if (strcmp(k, "show_dim_metrics")  == 0) settings.show_dim_metrics  = iv;
         else if (strcmp(k, "language")          == 0) settings.language          = iv;
-        else if (strcmp(k, "dim_bars_swap")     == 0) settings.dim_bars_swap     = iv;
+        else if (strcmp(k, "dim_custom_enabled") == 0) { if (!iv) g_dim_layout_was_fixed = 1; }   /* old key, see layout.h */
         else if (strcmp(k, "dim_bars_vertical") == 0) settings.dim_bars_vertical = iv;
         else if (strcmp(k, "dim_elec_max_kwh")  == 0) settings.dim_elec_max_kwh  = (iv < 5 ? 5 : (iv > 100 ? 100 : iv));
         else if (strcmp(k, "dim_thin_font")     == 0) settings.dim_thin_font     = iv ? 1 : 0;
@@ -1156,10 +1154,8 @@ static void settings_write_file(void) {
     fprintf(f, "show_dim_weather=%d\n",  settings.show_dim_weather);
     fprintf(f, "show_dim_waste=%d\n",    settings.show_dim_waste);
     fprintf(f, "show_dim_bars=%d\n",     settings.show_dim_bars);
-    fprintf(f, "dim_custom_enabled=%d\n", settings.dim_custom_enabled);
     fprintf(f, "show_dim_metrics=%d\n",  settings.show_dim_metrics);
     fprintf(f, "language=%d\n",           settings.language);
-    fprintf(f, "dim_bars_swap=%d\n",     settings.dim_bars_swap);
     fprintf(f, "dim_bars_vertical=%d\n", settings.dim_bars_vertical);
     fprintf(f, "dim_thin_font=%d\n",     settings.dim_thin_font);
     fprintf(f, "dim_fc_min=%d\n",        settings.dim_fc_min);
