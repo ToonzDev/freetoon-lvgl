@@ -1113,7 +1113,7 @@
 - Sources: Sonos audioClip reference (docs.sonos.com/reference/audioclip); sonos-websocket (websocket.py); Home Assistant forum threads on Sonos announce and port 1443.
 
 ### 128. CI: build the WASM/web UI on every push
-- **Status (2026-12-13)**: DONE pending the first green run on GitHub. New `web` job in ci.yml: setup-emsdk pinned to 6.0.12 (the release machine's version; bump both together), then `sh web/build.sh` (Toon 2 + Toon 1 bundles). web/build.sh now applies patches/lvgl-*.patch itself (`make lvgl-patches`): before, a fresh clone built the web UI from UNPATCHED LVGL (no €/³ glyphs, no-GCT radar) unless a make had run first. Tested on a fresh clone in WSL: patches applied, both bundles built in ~30 s.
+- **Status (2026-12-13)**: DONE, first run on GitHub green. New `web` job in ci.yml: setup-emsdk pinned to 6.0.12 (the release machine's version; bump both together), then `sh web/build.sh` (Toon 2 + Toon 1 bundles). web/build.sh now applies patches/lvgl-*.patch itself (`make lvgl-patches`): before, a fresh clone built the web UI from UNPATCHED LVGL (no €/³ glyphs, no-GCT radar) unless a make had run first. Tested on a fresh clone in WSL: patches applied, both bundles built in ~30 s.
 - **Request** (2026-12-12, from an outside strategy review): ci.yml installs the toolchains with `SKIP_WASM=1` and never runs `web/build.sh`, so a C change that breaks only the web build (b8afbf9: `tile_family.c` missed `emscripten.h`) goes unnoticed until a release is built.
 - Fix: a CI job that installs a pinned emsdk (cached) and runs `web/build.sh`; red on failure. Cheapest item of this review set and catches real bugs: do first.
 

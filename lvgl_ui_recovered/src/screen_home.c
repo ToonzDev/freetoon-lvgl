@@ -42,6 +42,7 @@
 #include "tile_climate.h"
 #include "tile_wxnow.h"
 #include "tile_smartplug.h"
+#include "tile_sonos.h"
 #include "home_internal.h"
 #include "radar_view.h"
 #include "homey_parse.h"   /* hy_fold_text */
@@ -1011,18 +1012,10 @@ typedef struct {
 
 static slot_templogger_view_t * slot_templogger[4] = {0};
 static lv_obj_t * lbl_title_slot[TILE_SLOT_COUNT] = {0};
-static lv_obj_t * lbl_lt_sonos_main = NULL;
-static lv_obj_t * lbl_lt_sonos_sub = NULL;
 
 static void on_slot_agenda_tap(lv_event_t * e) {
     (void)e;
     screen_calendar_show();
-}
-
-static void on_lt_sonos_tap(lv_event_t * e) {
-    (void)e;
-    const integration_meta_t * m = tile_slots_integration_by_id("sonos");
-    if (m) plugin_screen_open(m);
 }
 
 static slot_agenda_view_t * make_slot_agenda(lv_obj_t * tile, uint32_t bg) {
@@ -2485,20 +2478,7 @@ static void refresh_cb(lv_timer_t * t) {
         fill_agenda_view(p, tile_cal_dates, tile_cal_times, tile_cal_titles, avail_h);
     }
 
-    if (lbl_lt_sonos_main) {
-        const integration_meta_t * m = tile_slots_integration_by_id("sonos");
-        if (m) {
-            const char * v = (const char *)m->latest_value;
-            const char * s = (const char *)m->latest_subtitle;
-            if (v && v[0]) ui_label_set_text(lbl_lt_sonos_main, v);
-            else           ui_label_set_text(lbl_lt_sonos_main, "Sonos...");
-            if (s && s[0]) ui_label_set_text(lbl_lt_sonos_sub, s);
-            else           ui_label_set_text(lbl_lt_sonos_sub, "");
-        } else {
-            ui_label_set_text(lbl_lt_sonos_main, "Geen Sonos");
-            ui_label_set_text(lbl_lt_sonos_sub, "");
-        }
-    }
+    so_tile_update();
 
     /* Marketplace tile overrides — if a slot is bound, render the
      * integration's data into the matching tile's labels and remember
@@ -4274,22 +4254,8 @@ lv_obj_t * screen_home_create(void) {
 
         /* Sonos tile in custom layout */
         tile_t sonos_t;
-        make_tile(scr_root, 0, 0, 200, 150, LT_SONOS, "Sonos", 0x2077a0, on_lt_sonos_tap, &sonos_t);
-        lbl_lt_sonos_main = lv_label_create(sonos_t.tile);
-        ui_obj_set_style_text_color(lbl_lt_sonos_main, lv_color_hex(THEME_TEXT_HI), 0);
-        ui_obj_set_style_text_font(lbl_lt_sonos_main, SF(22), 0);
-        lv_label_set_long_mode(lbl_lt_sonos_main, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(lbl_lt_sonos_main, LV_PCT(90));
-        ui_obj_align(lbl_lt_sonos_main, LV_ALIGN_CENTER, 0, -8);
-        ui_label_set_text(lbl_lt_sonos_main, "Sonos...");
-
-        lbl_lt_sonos_sub = lv_label_create(sonos_t.tile);
-        ui_obj_set_style_text_color(lbl_lt_sonos_sub, lv_color_hex(THEME_TEXT_DIM), 0);
-        ui_obj_set_style_text_font(lbl_lt_sonos_sub, SF(16), 0);
-        lv_label_set_long_mode(lbl_lt_sonos_sub, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(lbl_lt_sonos_sub, LV_PCT(90));
-        ui_obj_align(lbl_lt_sonos_sub, LV_ALIGN_BOTTOM_MID, 0, -8);
-        ui_label_set_text(lbl_lt_sonos_sub, "");
+        make_tile(scr_root, 0, 0, 200, 150, LT_SONOS, "Sonos", 0x2077a0, so_tile_tap, &sonos_t);
+        so_tile_build(sonos_t.tile);   /* app value + subtitle (tile_sonos.c) */
 
         /* Smart plug tile in custom layout */
         tile_t sp_t;
@@ -4999,8 +4965,7 @@ void screen_home_destroy(void) {
             slot_templogger[i] = NULL;
             lbl_title_slot[i] = NULL;
         }
-        lbl_lt_sonos_main = NULL;
-        lbl_lt_sonos_sub = NULL;
+        so_tile_forget();
         home_page1 = NULL;
         home_page2 = NULL;
         for (int k = 0; k < LAYOUT_PAGES; k++) home_dot[k] = page_edit_btn[k] = NULL;
