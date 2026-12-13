@@ -9,19 +9,23 @@
 
 #define BG_NICE        5
 #define BG_LOCK_WAIT_S 120
+#define BG_TURN_MAX_S  150   /* a turn held longer than this (a hung job) is taken over */
 
 static pthread_mutex_t g_cnt = PTHREAD_MUTEX_INITIALIZER;     /* guards everything below */
 static int  g_wait[BG_PRIOS];       /* threads waiting for the turn, per priority */
 static int  g_busy;                   /* a job holds the turn (a flag, not a second mutex:
                                        * pthread_mutex_trylock is not in the Toon 1 ABI baseline) */
+static long g_busy_since;             /* mono s when the current turn was taken */
+static unsigned g_turn;               /* numbers the turns, so a job whose turn was taken over
+                                       * does not free the next holder's turn when it ends */
 static int  g_active;                 /* jobs waiting for the turn or running */
 static long g_last_end;               /* mono s when the last job ended (0: none yet) */
-static int  g_nice = -1;              /* -1 unknown, 0 no `nice` command, 1 yes */
+static int  g_nice = -1;              /* -1 unknown, 2 being probed, 0 no `nice` command, 1 yes */
 
 static __thread int t_prio;           /* BG_PRIO_* of this thread */
 static __thread int t_bg;             /* this thread is a background fetch thread */
 static __thread int t_depth;          /* nested bg_popen/bg_system calls */
-static __thread int t_owns;           /* this thread holds the turn */
+static __thread unsigned t_owns;      /* the turn number this thread holds (0: none) */
 
 static long mono_s(void) {
     struct timespec ts;
@@ -35,7 +39,8 @@ void bg_thread_begin(int prio) {
     t_prio = (prio >= 0 && prio < BG_PRIOS) ? prio : BG_PRIOS - 1;
     pthread_mutex_lock(&g_cnt);
     if (!g_t0) g_t0 = mono_s();
-    int need = (g_nice < 0);
+    int need = (g_nice == -1);
+    if (need) g_nice = 2;                 /* only this thread probes; the others run un-niced meanwhile */
     pthread_mutex_unlock(&g_cnt);
     if (need) {
         /* once: does this Toon have a `nice` command? (busybox usually does) */
@@ -58,12 +63,19 @@ static void bg_enter(void) {
     t_owns = 0;
     for (;;) {
         pthread_mutex_lock(&g_cnt);
-        int got = !g_busy;
+        long now = mono_s();
+        int got = !g_busy || now - g_busy_since > BG_TURN_MAX_S;   /* free, or its holder hangs */
         for (int p = 0; got && p < t_prio; p++)
             if (g_wait[p] > 0) got = 0;              /* a more important job is waiting */
-        if (got) g_busy = 1;
+        if (got) {
+            if (g_busy) fprintf(stderr, "[bg] a job held the turn for %ld s: taken over\n", now - g_busy_since);
+            g_busy = 1;
+            g_busy_since = now;
+            if (++g_turn == 0) g_turn = 1;
+            t_owns = g_turn;
+        }
         pthread_mutex_unlock(&g_cnt);
-        if (got) { t_owns = 1; break; }
+        if (got) break;
         if (mono_s() >= give_up) break;             /* run anyway: never block for long */
         usleep(100000);
     }
@@ -75,7 +87,8 @@ static void bg_enter(void) {
 static void bg_leave(void) {
     if (--t_depth > 0) return;
     pthread_mutex_lock(&g_cnt);
-    if (t_owns) { g_busy = 0; t_owns = 0; }
+    if (t_owns && t_owns == g_turn) g_busy = 0;   /* not if the turn was taken over meanwhile */
+    t_owns = 0;
     g_active--;
     g_last_end = mono_s();
     pthread_mutex_unlock(&g_cnt);
@@ -88,7 +101,10 @@ static char * wrap(const char * cmd) {
     size_t n = strlen(cmd) * 4 + 48;
     char * w = malloc(n);
     if (!w) return NULL;
-    if (g_nice != 1) { snprintf(w, n, "%s", cmd); return w; }
+    pthread_mutex_lock(&g_cnt);
+    int nice_ok = (g_nice == 1);
+    pthread_mutex_unlock(&g_cnt);
+    if (!nice_ok) { snprintf(w, n, "%s", cmd); return w; }
     if (!strpbrk(cmd, "&|;{}()")) {
         snprintf(w, n, "nice -n %d %s", BG_NICE, cmd);
         return w;

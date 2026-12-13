@@ -1216,6 +1216,7 @@ int weather_start(void) {
 void weather_radar_test_reset(void) {
     g_radar_want_until = g_radar_full_until = 0;
     g_radar_retry_at = 0;
+    g_radar_t0 = mono_s() - RADAR_BOOT_GRACE_S - 1;   /* past the first-minute still-only rule */
 }
 int weather_radar_test_poll(void) { return radar_poll(); }
 void weather_radar_test_counts(int * attempts, int * fetches) {
