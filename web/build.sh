@@ -30,6 +30,11 @@ fi
 
 JOBS="$(nproc 2>/dev/null || echo 4)"
 
+# The lvgl submodule needs patches/lvgl-*.patch (euro/³ glyphs, no-GCT GIF, ...).
+# The Makefile applies them idempotently at parse time and fails loudly if one no
+# longer applies; on a fresh clone (CI) nothing else would have run it yet.
+make -s -C ../lvgl_ui_recovered/src TARGET=sim lvgl-patches
+
 # Toon 2 layout (1024x600) — the default bundle, served at /ui/.
 rm -rf build
 emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release ${BUILD_VERSION:+-DFT_BUILD_VERSION=$BUILD_VERSION} .

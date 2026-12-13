@@ -6,6 +6,8 @@
 #   - ASan soak: open/close every owned screen, no leaks / use-after-free.
 #   - idle redraw budget: home/dim must not redraw the whole screen per tick
 #     (Toon 1 CPU).
+#   - web build: web/build.sh (WASM, both geometries); C changes that break only
+#     the browser UI (#ifdef __EMSCRIPTEN__ code, b8afbf9) fail here, not at release.
 #   - unit tests: make test runs every host-side test under ASan and UBSan.
 #   - TSan soak: the simulator under ThreadSanitizer, so a data race between
 #     the app's threads fails the pipeline.
@@ -204,6 +206,22 @@ jobs:
           name: freetoon-${{ matrix.target }}-${{ github.sha }}
           path: ${{ matrix.files }}
           retention-days: 14
+
+  web:
+    name: Web UI build (WASM, Toon 2 and Toon 1)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0          # git describe --tags -> FT_BUILD_VERSION
+      # Pinned to the version the releases are built with; bump both together.
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.12
+          actions-cache-folder: emsdk-cache
+      - name: Build (web/build.sh)
+        run: sh web/build.sh
 
   unit:
     name: Unit tests (ASan, UBSan)
