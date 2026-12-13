@@ -1039,12 +1039,9 @@ int calendar_refresh_now(void) {
 
 /* ---- Saved events (fetchcache.h) ----
  * The list that was last published, kept in RAM: a start of toonui shows the
- * agenda at once and fetches again a few seconds later. The file holds a
- * header (magic, event size, count, a hash of the sources) and the events;
- * anything that does not match (new build, other calendar sources) is ignored. */
-#define CAL_CACHE_MAGIC  0x43414C31u
+ * agenda at once and fetches again a few seconds later. One event per line as
+ * text; the key is a hash of the sources, so other sources are ignored. */
 #define CAL_CACHE_AGE_S  (6 * 3600)
-typedef struct { unsigned magic, evsize, n, sig; } cal_cache_hdr_t;
 
 static unsigned cal_sig_hash(const char * s) {
     unsigned h = 5381;
@@ -1052,16 +1049,63 @@ static unsigned cal_sig_hash(const char * s) {
     return h;
 }
 
+/* The key of the saved answer: a hash of the sources (not the URLs
+ * themselves, which can hold a secret and must not land in a file). */
+static void cal_cache_key(char * out, size_t n, const char * sig) {
+    snprintf(out, n, "sources:%08x", cal_sig_hash(sig));
+}
+
+/* One event per line, fields split by a tab: date, time, end, feed, summary.
+ * Written field by field (not a dump of the struct), so a later release that
+ * changes calendar_event_t can still read, or cleanly reject, the file. */
 static void cal_cache_save(const calendar_event_t * ev, int n, const char * sig) {
     if (n < 0 || n > CAL_MAX) return;
-    size_t len = sizeof(cal_cache_hdr_t) + (size_t)n * sizeof ev[0];
-    char * buf = malloc(len);
+    size_t cap = (size_t)(n ? n : 1) * (sizeof ev[0] + 16);
+    char * buf = malloc(cap);
     if (!buf) return;
-    cal_cache_hdr_t h = { CAL_CACHE_MAGIC, (unsigned)sizeof ev[0], (unsigned)n, cal_sig_hash(sig) };
-    memcpy(buf, &h, sizeof h);
-    if (n) memcpy(buf + sizeof h, ev, (size_t)n * sizeof ev[0]);
-    fc_save("calendar", buf, len);
+    size_t len = 0;
+    if (n == 0) len = (size_t)snprintf(buf, cap, "#\n");   /* no events: say so, so old ones are not shown */
+    for (int i = 0; i < n; i++) {
+        char sum[sizeof ev[0].summary];
+        snprintf(sum, sizeof sum, "%s", ev[i].summary);
+        for (char * c = sum; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
+        len += (size_t)snprintf(buf + len, cap - len, "%s\t%s\t%s\t%u\t%s\n",
+                                ev[i].date, ev[i].time, ev[i].end_time, (unsigned)ev[i].feed, sum);
+    }
+    char key[32];
+    cal_cache_key(key, sizeof key, sig);
+    fc_save("calendar", key, buf, len);
     free(buf);
+}
+
+/* Parse the saved events (the text of cal_cache_save) into ev; returns the
+ * number of events. A line that does not have all five fields is skipped. */
+static int cal_cache_parse(char * text, calendar_event_t * ev, int max, const char * today) {
+    int m = 0;
+    char * save = NULL;
+    for (char * line = strtok_r(text, "\n", &save); line && m < max; line = strtok_r(NULL, "\n", &save)) {
+        char * f[5];
+        char * p = line;
+        int k = 0;
+        for (; k < 5; k++) {
+            f[k] = p;
+            char * t = (k < 4) ? strchr(p, '\t') : NULL;
+            if (k < 4) { if (!t) break; *t = 0; p = t + 1; }
+        }
+        if (k < 4 || strlen(f[0]) != 10) continue;
+        int feed = atoi(f[3]);
+        if (feed < 0 || feed >= CAL_FEEDS) continue;
+        if (strcmp(f[0], today) < 0) continue;            /* days that are over are dropped */
+        calendar_event_t e;
+        memset(&e, 0, sizeof e);
+        snprintf(e.date, sizeof e.date, "%s", f[0]);
+        snprintf(e.time, sizeof e.time, "%s", f[1]);
+        snprintf(e.end_time, sizeof e.end_time, "%s", f[2]);
+        snprintf(e.summary, sizeof e.summary, "%s", f[4]);
+        e.feed = (unsigned char)feed;
+        ev[m++] = e;
+    }
+    return m;
 }
 
 static void cal_cache_show(void) {
@@ -1069,25 +1113,17 @@ static void cal_cache_show(void) {
         !(settings.calendar_ha_entity[0] || settings.calendar_ics_url[0])) return;
     char sig[sizeof settings.calendar_ics_url + sizeof settings.calendar_ha_entity + 2];
     snprintf(sig, sizeof sig, "%s|%s", settings.calendar_ha_entity, settings.calendar_ics_url);
-    size_t max = sizeof(cal_cache_hdr_t) + (size_t)CAL_MAX * sizeof(calendar_event_t) + 2;
+    size_t max = (size_t)CAL_MAX * (sizeof(calendar_event_t) + 16) + 2;
     char * buf = malloc(max);
     if (!buf) return;
-    long len = fc_load("calendar", buf, max, CAL_CACHE_AGE_S, NULL);
-    cal_cache_hdr_t h;
-    if (len < (long)sizeof h) { free(buf); return; }
-    memcpy(&h, buf, sizeof h);
-    if (h.magic != CAL_CACHE_MAGIC || h.evsize != sizeof(calendar_event_t) || h.n > CAL_MAX ||
-        h.sig != cal_sig_hash(sig) ||
-        (size_t)len != sizeof h + (size_t)h.n * sizeof(calendar_event_t)) { free(buf); return; }
+    char key[32];
+    cal_cache_key(key, sizeof key, sig);
+    long len = fc_load("calendar", key, buf, max, CAL_CACHE_AGE_S, NULL);
+    if (len <= 0) { free(buf); return; }
     static calendar_event_t ev[CAL_MAX];
     char today[12];
     today_str(today, sizeof today);
-    int m = 0;
-    for (unsigned i = 0; i < h.n; i++) {
-        calendar_event_t e;
-        memcpy(&e, buf + sizeof h + i * sizeof e, sizeof e);
-        if (strcmp(e.date, today) >= 0) ev[m++] = e;      /* days that are over are dropped */
-    }
+    int m = cal_cache_parse(buf, ev, CAL_MAX, today);
     free(buf);
     if (m > 0) {
         calendar_publish(ev, m, 1);
@@ -1217,7 +1253,7 @@ static volatile int g_cal_wake = 0;
  * (the fetch does blocking curl I/O and must never run on the UI thread). */
 static void * kick_thread(void * arg) {
     (void)arg;
-    bg_thread_begin(BG_PRIO_CALENDAR);
+    bg_thread_begin(BG_PRIO_USER);       /* the user asked for this: not behind the background fetches */
     calendar_refresh_now();
     return NULL;
 }
@@ -1315,9 +1351,12 @@ static void * cal_thread(void * arg) {
         /* g_cal_last_ok, not calendar_state.connected: the latter is only
          * updated once the UI thread applies the published result. */
         if (since_refresh >= 1800 || (has_source && !g_cal_last_ok) || g_cal_wake) {
-            if (g_cal_wake) fail_streak = 0;   /* settings changed: fast retries again */
+            int asked = g_cal_wake;            /* the user (settings, refresh) woke us */
+            if (asked) fail_streak = 0;        /* settings changed: fast retries again */
             g_cal_wake = 0;
+            bg_set_prio(asked ? BG_PRIO_USER : BG_PRIO_CALENDAR);
             calendar_refresh_now();
+            bg_set_prio(BG_PRIO_CALENDAR);
             since_refresh = 0;
             /* Retry a missing feed in a minute — but only 3 times in a row: a
              * feed that keeps failing (dead link) otherwise re-downloaded every

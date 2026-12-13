@@ -482,11 +482,20 @@ static char g_fc_body[160 * 1024];
 #define WX_CACHE_FC_S    (60 * 60)       /* saved forecast: good for 1 hour */
 #define WX_CACHE_FEED_S  (3 * 3600)      /* saved buienradar feed: 3 hours */
 
+void weather_cache_key(char * out, size_t n) {
+    char loc[sizeof settings.weather_location];
+    snprintf(loc, sizeof loc, "%s", settings.weather_location);
+    for (char * c = loc; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
+    snprintf(out, n, "%s|%s|%s", loc, settings.weather_lat, settings.weather_lon);
+}
+
 static int fetch_br_forecast(int id) {
     if (id <= 0) return -1;
     char url[96];
     snprintf(url, sizeof url, "https://forecast.buienradar.nl/2.0/forecast/%d", id);
     char * body = g_fc_body;            /* ~80 KB today; room for growth */
+    char key[96];
+    weather_cache_key(key, sizeof key); /* the place this fetch is for, not one set meanwhile */
     for (int attempt = 0; attempt < 2; attempt++) {
         if (attempt > 0) sleep(2);
         if (http_fetch_to(url, body, sizeof g_fc_body, 20) != 0) continue;   /* ~80 KB https; slow TLS on a Toon 1 */
@@ -495,7 +504,7 @@ static int fetch_br_forecast(int id) {
         int rc = parse_br_forecast(body, &lat, &lon);
         weather_unlock();
         if (rc == 0) {
-            fc_save("wxfc", body, strlen(body));
+            fc_save("wxfc", key, body, strlen(body));
             /* No coordinates yet (name lookup failed, no manual Lat/Lon): use
                the forecast's own location for the rain tile. */
             if (g_cfg_lat == 0.0 && g_cfg_lon == 0.0 && (lat != 0.0 || lon != 0.0)) {
@@ -1117,8 +1126,10 @@ static void * wx_thread(void * arg) {
     (void)arg;
     bg_thread_begin(BG_PRIO_WEATHER);                   /* fetches one at a time, niced (bgjob.h) */
     static char body[64 * 1024];
+    char ckey[96];
+    weather_cache_key(ckey, sizeof ckey);
     /* A start of toonui (update, crash): show the saved answers at once. */
-    if (fc_load("wxfc", g_fc_body, sizeof g_fc_body, WX_CACHE_FC_S, NULL) > 0) {
+    if (fc_load("wxfc", ckey, g_fc_body, sizeof g_fc_body, WX_CACHE_FC_S, NULL) > 0) {
         double la = 0, lo = 0;
         weather_lock();
         int rc = parse_br_forecast(g_fc_body, &la, &lo);
@@ -1130,7 +1141,7 @@ static void * wx_thread(void * arg) {
                     weather_state.day_count, weather_state.hour_count);
         }
     }
-    if (fc_load("wxfeed", body, sizeof body, WX_CACHE_FEED_S, NULL) > 0) {
+    if (fc_load("wxfeed", ckey, body, sizeof body, WX_CACHE_FEED_S, NULL) > 0) {
         weather_lock();
         parse_buienradar_extras(body);
         weather_unlock();
@@ -1166,7 +1177,7 @@ static void * wx_thread(void * arg) {
             weather_lock();
             parse_buienradar_extras(body);
             weather_unlock();
-            fc_save("wxfeed", body, strlen(body));
+            fc_save("wxfeed", ckey, body, strlen(body));
         } else {
             fprintf(stderr, "[wx] buienradar feed fetch failed (no weather report / radar URL this round)\n");
         }

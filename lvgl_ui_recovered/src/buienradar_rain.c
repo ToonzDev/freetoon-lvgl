@@ -224,17 +224,19 @@ static void * rain_thread(void * arg) {
     static char body_3h[32 * 1024];
     static char body_24h[32 * 1024];
     int tick_24h = 0;
+    char ckey[96];
+    weather_cache_key(ckey, sizeof ckey);   /* saved answers belong to this place */
 
     /* A start of toonui (update, crash): show the last answer at once. */
     {
         static buienradar_rain_snapshot_t cached;
         memset(&cached, 0, sizeof cached);
         time_t t3 = 0, t24 = 0;
-        if (fc_load("rain3h", body_3h, sizeof body_3h, RAIN_CACHE_3H_S, &t3) > 0 &&
+        if (fc_load("rain3h", ckey, body_3h, sizeof body_3h, RAIN_CACHE_3H_S, &t3) > 0 &&
             parse_3h(body_3h, &cached) == 0)
             fprintf(stderr, "[rain] 3h forecast from the saved answer (%d points)\n", cached.count_3h);
         else cached.count_3h = 0;
-        if (fc_load("rain24h", body_24h, sizeof body_24h, RAIN_CACHE_24H_S, &t24) > 0 &&
+        if (fc_load("rain24h", ckey, body_24h, sizeof body_24h, RAIN_CACHE_24H_S, &t24) > 0 &&
             parse_24h(body_24h, &cached) == 0)
             fprintf(stderr, "[rain] 24h forecast from the saved answer (%d points)\n", cached.count_24h);
         else cached.count_24h = 0;
@@ -265,7 +267,7 @@ static void * rain_thread(void * arg) {
         if (http_fetch_to(url_3h, body_3h, sizeof(body_3h), 15) == 0) {
             if (parse_3h(body_3h, &temp_snap) == 0) {
                 ever_fresh = 1;
-                fc_save("rain3h", body_3h, strlen(body_3h));
+                fc_save("rain3h", ckey, body_3h, strlen(body_3h));
                 fprintf(stderr, "[rain] 3h forecast OK (%d points, '%s')\n",
                         temp_snap.count_3h, temp_snap.summary_3h);
             } else {
@@ -284,7 +286,7 @@ static void * rain_thread(void * arg) {
             fprintf(stderr, "[rain] fetching 24h forecast (%.4f, %.4f)\n", lat, lon);
             if (http_fetch_to(url_24h, body_24h, sizeof(body_24h), 15) == 0) {
                 if (parse_24h(body_24h, &temp_snap) == 0) {
-                    fc_save("rain24h", body_24h, strlen(body_24h));
+                    fc_save("rain24h", ckey, body_24h, strlen(body_24h));
                     fprintf(stderr, "[rain] 24h forecast OK (%d points, '%s')\n",
                             temp_snap.count_24h, temp_snap.summary_24h);
                 } else {

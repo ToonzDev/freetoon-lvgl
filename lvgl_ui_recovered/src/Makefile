@@ -443,6 +443,14 @@ test-sonos-say:
 	    -o ../build-test/sonos_say_test ../tests/sonos_say_test.c sonos_say.c
 	../build-test/sonos_say_test
 
+.PHONY: test-fetchcache
+# fetchcache.c: a saved answer comes back only for its own key; damaged files are ignored
+test-fetchcache:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -DSIM \
+	    -o ../build-test/fetchcache_test ../tests/fetchcache_test.c fetchcache.c
+	../build-test/fetchcache_test
+
 test-minijson:
 	@mkdir -p ../build-test
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
