@@ -26,7 +26,7 @@ Plan: [PLAN.md](PLAN.md).
 | Extra header buttons | Left of X, gap 8, same height as X, role `label`. No more than 3. |
 | Header height | 70 (content starts at y = 70). |
 | Side margin | 12 for lists and cards, 24 for the title. |
-| Popup (settings sub-page) | Rounded card over the page, header inside the card with its own X top right. Same X rule. |
+| Settings window (`modal_open`) | A full page over the screen (`ui_page` overlay): the same header, title left, X top right. |
 
 Not pages (no frame, no X): home, stock home, dim, dim grid, clock faces, black screen.
 They still follow sections 3 to 6.

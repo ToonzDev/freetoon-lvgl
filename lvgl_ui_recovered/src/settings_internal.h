@@ -10,8 +10,8 @@
 #include <stdint.h>
 
 /* ---- window helpers (screen_settings.c) ---- */
-/* A full-screen Settings window with a title and an X; returns the body to fill (content
- * starts below y ~64). panel_h is no longer used. */
+/* A full-screen Settings window (a ui_page overlay: title left, X top right); returns the
+ * scrolling body to fill (content starts at y = 70, below the header). panel_h is no longer used. */
 lv_obj_t * modal_open(const char * title, int panel_h);
 void modal_close(lv_event_t * e);      /* close the topmost window (e may be NULL) and save */
 extern int g_modal_wide;     /* set just before modal_open(): a near screen-wide content column */
