@@ -1531,14 +1531,22 @@ static void sim_check(lv_obj_t * scr, const char * name) {
 }
 
 static void render_one(create_fn fn, const char * out) {
+    /* Some screens hide the top layer while they show (ha_devices, the HA picker); in the app
+     * ui_stack shows it again on the way back, in `all` nothing did, so every overlay after
+     * them (layout editors, waste, calendar) came out as a blank screen. */
+    lv_obj_clear_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
     lv_obj_t * scr = fn();
     lv_scr_load(scr);
     pump(150);
     if (getenv("SIM_CHECK")) sim_check(scr, g_check_name ? g_check_name : out);
     dump_ppm(out);
-    screen_calendar_close();                   /* a modal must not cover the next screen of `all` */
-    nw_modal_dismiss();                        /* nor the news reader (on lv_layer_top too) */
-    screen_settings_close_modals();            /* nor a Settings window (win_*) */
+    /* A top-layer overlay must not cover the next screen of `all`. */
+    screen_calendar_close();
+    screen_waste_close();
+    screen_layout_editor_close();
+    screen_dim_layout_editor_close();
+    nw_modal_dismiss();                        /* the news reader (on lv_layer_top too) */
+    screen_settings_close_modals();            /* a Settings window (win_*) */
 }
 
 /* `wintest [dir]`: self-test of the Settings windows (modal_open, ui_page overlays).

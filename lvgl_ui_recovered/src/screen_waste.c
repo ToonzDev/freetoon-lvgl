@@ -164,10 +164,10 @@ void screen_waste_show(void) {
     modal = pg.root;
     ui_page_set_on_close(&pg, close_hook, NULL);
 
-    /* Pagination controls */
+    /* Pagination controls: 150 wide, so "Volgende" plus its arrow fits on Toon 1 */
     s_btn_prev = lv_btn_create(modal);
-    lv_obj_set_size(s_btn_prev, SX(130), SY(46));
-    lv_obj_align(s_btn_prev, LV_ALIGN_TOP_LEFT, SX(340), SY(17));
+    lv_obj_set_size(s_btn_prev, SX(150), SY(46));
+    lv_obj_align(s_btn_prev, LV_ALIGN_TOP_LEFT, SX(320), SY(17));
     lv_obj_set_style_bg_color(s_btn_prev, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_border_color(s_btn_prev, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(s_btn_prev, settings.home_light_mode ? 1 : 0, 0);
@@ -185,7 +185,7 @@ void screen_waste_show(void) {
     lv_obj_align(s_lbl_page, LV_ALIGN_TOP_LEFT, SX(485), SY(30));
 
     s_btn_next = lv_btn_create(modal);
-    lv_obj_set_size(s_btn_next, SX(130), SY(46));
+    lv_obj_set_size(s_btn_next, SX(150), SY(46));
     lv_obj_align(s_btn_next, LV_ALIGN_TOP_LEFT, SX(630), SY(17));
     lv_obj_set_style_bg_color(s_btn_next, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_border_color(s_btn_next, lv_color_hex(THEME_BORDER), 0);

@@ -32,12 +32,16 @@
 #  define SCR_H 600
 #endif
 #define BAR_H  64
+/* A thin strip on top of the toolbar holds the selection text ("Tik een tegel ...", or the
+ * tile and its size), so the buttons get the whole row: on Toon 1 the text used to run
+ * into Opslaan and the buttons were cut to fixed widths. */
+#define HINT_H 24
 /* The editor canvas is the area ABOVE the toolbar, so a cell's height is based
- * on (SCR_H - BAR_H): all LAYOUT_ROWS rows fit above the bar and nothing is
+ * on (SCR_H - BAR_H - HINT_H): all LAYOUT_ROWS rows fit above the bar and nothing is
  * hidden behind it. Width is unaffected (the bar is full-width at the bottom).
  * Only the editor's preview scaling changes — the saved layout (grid units) and
  * the real home rendering (layout_cell_px, full-screen) are untouched. */
-#define CANVAS_H (SCR_H - BAR_H)
+#define CANVAS_H (SCR_H - BAR_H - HINT_H)
 #define CELL_W (SCR_W / LAYOUT_COLS)
 #define CELL_H (CANVAS_H / LAYOUT_ROWS)
 
@@ -1079,6 +1083,7 @@ static void on_cancel(lv_event_t * e) {
     page_btn = NULL;
     vis_btn = NULL;
 }
+void screen_layout_editor_close(void) { on_cancel(NULL); }
 static void on_save(lv_event_t * e) {
     (void)e;
     g_layout = edit;
@@ -1092,18 +1097,19 @@ static void on_save(lv_event_t * e) {
     ui_request_restart();
 }
 
-static lv_obj_t * tb_btn(lv_obj_t * bar, int x, int w, const char * txt,
+/* A toolbar button: as wide as its text (at least min_w), in the bar's flex row. */
+static lv_obj_t * tb_btn(lv_obj_t * bar, int min_w, const char * txt,
                          lv_event_cb_t cb, void * ud, uint32_t col) {
     lv_obj_t * b = lv_btn_create(bar);
-    lv_obj_set_size(b, w, SY(BAR_H - 14));
-    lv_obj_set_pos(b, x, SY(7));
+    lv_obj_set_size(b, LV_SIZE_CONTENT, SY(BAR_H - 14));
+    lv_obj_set_style_min_width(b, min_w, 0);
+    lv_obj_set_style_pad_hor(b, SX(10), 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     lv_obj_t * l = lv_label_create(b);
     lv_label_set_text(l, txt);
 #ifdef TOON1
-    /* Toolbar buttons are width-tightened for 800px; use a smaller label so
-     * long words ("Indelingen", "Verwijder") fit without clipping. */
+    /* Ten buttons and Opslaan on 800 px: a smaller label keeps them on one row. */
     lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
 #endif
     lv_obj_center(l);
@@ -1204,7 +1210,7 @@ void screen_layout_editor_show(void) {
     for (int c = 1; c < LAYOUT_COLS; c++) {
         lv_obj_t * ln = lv_obj_create(modal);
         lv_obj_remove_style_all(ln);
-        lv_obj_set_size(ln, 1, SCR_H - BAR_H);
+        lv_obj_set_size(ln, 1, CANVAS_H);
         lv_obj_set_pos(ln, c * CELL_W, 0);
         lv_obj_set_style_bg_color(ln, lv_color_hex(THEME_BORDER), 0);
         lv_obj_set_style_bg_opa(ln, LV_OPA_50, 0);
@@ -1223,10 +1229,11 @@ void screen_layout_editor_show(void) {
     /* One draggable rect per tile on the current edit page. */
     build_canvas_rects();
 
-    /* Bottom toolbar. */
+    /* Bottom toolbar: the selection text on a strip at the top, the buttons in one row below
+     * it (as wide as their text, left to right), Opslaan at the right end. */
     lv_obj_t * bar = lv_obj_create(modal);
-    lv_obj_set_size(bar, SCR_W, BAR_H);
-    lv_obj_set_pos(bar, 0, SCR_H - BAR_H);
+    lv_obj_set_size(bar, SCR_W, BAR_H + HINT_H);
+    lv_obj_set_pos(bar, 0, SCR_H - BAR_H - HINT_H);
     lv_obj_set_style_bg_color(bar, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_color(bar, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(bar, settings.home_light_mode ? 1 : 0, 0);
@@ -1234,26 +1241,39 @@ void screen_layout_editor_show(void) {
     lv_obj_set_style_pad_all(bar, 0, 0);
     lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Widths tightened so the new "Verwijder" button fits on both 1024 and 800. */
-    int x = SX(8);
-    tb_btn(bar, x, SX(62), tr("Sluit", "Close"),      on_cancel,       NULL, 0x444444); x += SX(68);
-    page_btn = tb_btn(bar, x, SX(78), tr("Pagina 1", "Page 1"), on_page_toggle, NULL, 0x4a3a6a); x += SX(84);
-    tb_btn(bar, x, SX(40), "W-", on_resize, (void *)(intptr_t)0, 0x2a4060); x += SX(44);
-    tb_btn(bar, x, SX(40), "W+", on_resize, (void *)(intptr_t)1, 0x2a4060); x += SX(44);
-    tb_btn(bar, x, SX(40), "H-", on_resize, (void *)(intptr_t)2, 0x2a4060); x += SX(44);
-    tb_btn(bar, x, SX(40), "H+", on_resize, (void *)(intptr_t)3, 0x2a4060); x += SX(46);
-    tb_btn(bar, x, SX(82), tr("Verberg", "Hide"),    on_toggle_vis,   NULL, 0x553355); x += SX(88);
-    tb_btn(bar, x, SX(84), tr("Verwijder", "Delete"),  on_delete_tile,  NULL, 0x6e2e2e); x += SX(90);
-    tb_btn(bar, x, SX(70), tr("+ Tegel", "+ Tile"),    on_add,          NULL, 0x2e5e6e); x += SX(76);
-    tb_btn(bar, x, SX(92), tr("Indelingen", "Layouts"), open_preset_mgr, NULL, 0x2e4e6e); x += SX(98);
-
     sel_lbl = lv_label_create(bar);
-    lv_obj_set_style_text_color(sel_lbl, lv_color_hex(0xccddee), 0);
+    lv_obj_set_style_text_color(sel_lbl, lv_color_hex(THEME_TEXT_HI), 0);   /* was a fixed light blue, unreadable in light mode */
     lv_obj_set_style_text_font(sel_lbl, SF(14), 0);
-    lv_obj_align(sel_lbl, LV_ALIGN_LEFT_MID, x + SX(6), 0);
+    lv_label_set_long_mode(sel_lbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(sel_lbl, SCR_W - SX(24));
+    lv_obj_set_pos(sel_lbl, SX(12), (HINT_H - lv_font_get_line_height(SF(14))) / 2 + 2);
 
-    lv_obj_t * save = tb_btn(bar, SCR_W - SX(96), SX(88), tr("Opslaan", "Save"), on_save, NULL, 0x2e6e3a);
-    (void)save;
+    lv_obj_t * row = lv_obj_create(bar);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, SCR_W, BAR_H);
+    lv_obj_set_pos(row, 0, HINT_H);
+    lv_obj_set_style_pad_hor(row, SX(8), 0);
+    lv_obj_set_style_pad_column(row, SX(6), 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+    tb_btn(row, SX(56), tr("Sluit", "Close"),      on_cancel,       NULL, 0x444444);
+    page_btn = tb_btn(row, SX(70), tr("Pagina 1", "Page 1"), on_page_toggle, NULL, 0x4a3a6a);
+    tb_btn(row, SX(40), "W-", on_resize, (void *)(intptr_t)0, 0x2a4060);
+    tb_btn(row, SX(40), "W+", on_resize, (void *)(intptr_t)1, 0x2a4060);
+    tb_btn(row, SX(40), "H-", on_resize, (void *)(intptr_t)2, 0x2a4060);
+    tb_btn(row, SX(40), "H+", on_resize, (void *)(intptr_t)3, 0x2a4060);
+    tb_btn(row, SX(70), tr("Verberg", "Hide"),    on_toggle_vis,   NULL, 0x553355);
+    tb_btn(row, SX(70), tr("Verwijder", "Delete"),  on_delete_tile,  NULL, 0x6e2e2e);
+    tb_btn(row, SX(64), tr("+ Tegel", "+ Tile"),    on_add,          NULL, 0x2e5e6e);
+    tb_btn(row, SX(80), tr("Indelingen", "Layouts"), open_preset_mgr, NULL, 0x2e4e6e);
+
+    lv_obj_t * gap = lv_obj_create(row);   /* pushes Opslaan to the right end */
+    lv_obj_remove_style_all(gap);
+    lv_obj_set_height(gap, 1);
+    lv_obj_set_flex_grow(gap, 1);
+    tb_btn(row, SX(80), tr("Opslaan", "Save"), on_save, NULL, 0x2e6e3a);
     update_sel_label();
 }
 
