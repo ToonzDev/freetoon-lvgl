@@ -43,6 +43,7 @@
 #include "tile_wxnow.h"
 #include "tile_smartplug.h"
 #include "tile_sonos.h"
+#include "tile_clock.h"
 #include "tile_pinned.h"
 #include "home_internal.h"
 #include "radar_view.h"
@@ -82,10 +83,7 @@
 
 static lv_obj_t * scr_root = NULL;
 
-/* Clock / thermostat tile widgets — updated by refresh timer */
-static lv_obj_t * lbl_t_clock_h = NULL;
-static lv_obj_t * lbl_t_clock_colon = NULL;   /* pulsing ":" overlay */
-static lv_obj_t * lbl_t_clock_m = NULL;
+/* Thermostat tile widgets — updated by refresh timer */
 static lv_obj_t * lbl_t_temp;
 static lv_obj_t * lbl_t_temp_unit;   /* small "°C" at the top right of lbl_t_temp */
 static int th_is_compact = 0;
@@ -125,7 +123,6 @@ static lv_obj_t * lbl_t_pressure;
 static lv_obj_t * lbl_t_humidity;
 static lv_obj_t * lbl_t_ppm;
 static lv_obj_t * lbl_t_tvoc;
-static lv_obj_t * lbl_t_date;
 static lv_obj_t * lbl_t_aq;
 /* Pressure-warning banner — covers the top of the Heater tile when the
  * boiler's CH water pressure falls into the "low" / "very low" zones.
@@ -2534,22 +2531,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* Expire any pending +/- temporary override once the schedule advances. */
     boxtalk_tick();
 
-    /* Clock on clock tile */
-    time_t now = time(NULL);
-    struct tm tm;
-    localtime_r(&now, &tm);
-    if (lbl_t_clock_h && lbl_t_clock_m) {
-        char ch[8], cm[8];
-        strftime(ch, sizeof(ch), "%H", &tm);
-        strftime(cm, sizeof(cm), "%M", &tm);
-        ui_label_set_text(lbl_t_clock_h, ch);
-        ui_label_set_text(lbl_t_clock_m, cm);
-    }
-    if (lbl_t_date) {
-        char dt[48];
-        i18n_date_short(dt, sizeof(dt), &tm);   /* localised — strftime is C-locale (always English) */
-        ui_label_set_text(lbl_t_date, dt);
-    }
+    ck_tile_update();   /* clock tile time + date (tile_clock.c) */
 
     /* also the "--.-°C" placeholder: th_temp_dy (font grown or digits moved
      * up in a low tile) applies to it too, else it sits on the preset row */
@@ -3461,79 +3443,8 @@ lv_obj_t * screen_home_create(void) {
            Energy (P1), Buienradar, Waste, Settings
     */
 
-    /* --- Clock / Date tile (LT_CLOCK) --- */
-    lv_obj_t * tile_clock = lv_obj_create(scr_root);
-    lv_obj_set_size(tile_clock, 330, 140);
-    lv_obj_set_pos(tile_clock, 20, 20);
-    const layout_tile_t * Lc = layout_find(LT_CLOCK);
-    if (Lc && Lc->visible) {
-        int x, y, w, h;
-        layout_cell_px(Lc->col, Lc->row, Lc->w, Lc->h, &x, &y, &w, &h);
-        x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
-        lv_obj_set_pos(tile_clock, x, y);
-        lv_obj_set_size(tile_clock, w, h);
-    } else {
-        /* hidden, or not in the layout at all (e.g. replaced by a Klok
-         * Studio tile): don't leave it at its fixed default spot */
-        ui_obj_add_flag(tile_clock, LV_OBJ_FLAG_HIDDEN);
-    }
-    ui_obj_set_style_bg_color(tile_clock, lv_color_hex(THEME_CARD_BG), 0);
-    ui_obj_set_style_border_width(tile_clock, 0, 0);
-    lv_obj_set_style_radius(tile_clock, 18, 0);
-    lv_obj_set_style_pad_all(tile_clock, 8, 0);
-    ui_obj_clear_flag(tile_clock, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_flex_flow(tile_clock, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(tile_clock, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(tile_clock, (DISP_VER < 600 ? 2 : 4), 0);
-
-    /* Clock row: Hours : Minutes centered horizontally */
-    lv_obj_t * clk_row = lv_obj_create(tile_clock);
-    lv_obj_set_size(clk_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    ui_obj_set_style_bg_opa(clk_row, LV_OPA_TRANSP, 0);
-    ui_obj_set_style_border_width(clk_row, 0, 0);
-    lv_obj_set_style_pad_all(clk_row, 0, 0);
-    lv_obj_set_style_pad_column(clk_row, (DISP_VER < 600 ? 1 : 2), 0);
-    ui_obj_clear_flag(clk_row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_flex_flow(clk_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(clk_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    const lv_font_t * font_clock = SF(64);
-
-    lbl_t_clock_h = lv_label_create(clk_row);
-    ui_obj_set_style_text_color(lbl_t_clock_h, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(lbl_t_clock_h, font_clock, 0);
-    ui_label_set_text(lbl_t_clock_h, "--");
-
-    lbl_t_clock_colon = lv_label_create(clk_row);
-    ui_obj_set_style_text_color(lbl_t_clock_colon, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(lbl_t_clock_colon, font_clock, 0);
-    ui_label_set_text(lbl_t_clock_colon, ":");
-
-    lbl_t_clock_m = lv_label_create(clk_row);
-    ui_obj_set_style_text_color(lbl_t_clock_m, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(lbl_t_clock_m, font_clock, 0);
-    ui_label_set_text(lbl_t_clock_m, "--");
-
-    /* The colon is the centre of the clock: hours and minutes get the same
-     * fixed width (the widest two digits), the hours right-aligned and the minutes left-aligned
-     * against it. Before, the row was centred as a whole, so 11:11 and 20:00
-     * put the colon in different places. */
-    {
-        int wd = disp_width_2digits(font_clock);   /* widest "00".."99", not "88" */
-        lv_label_set_long_mode(lbl_t_clock_h, LV_LABEL_LONG_CLIP);
-        lv_label_set_long_mode(lbl_t_clock_m, LV_LABEL_LONG_CLIP);
-        lv_obj_set_width(lbl_t_clock_h, wd);
-        lv_obj_set_width(lbl_t_clock_m, wd);
-        lv_obj_set_style_text_align(lbl_t_clock_h, LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_set_style_text_align(lbl_t_clock_m, LV_TEXT_ALIGN_LEFT, 0);
-    }
-
-    /* Date label centered horizontally */
-    lbl_t_date = lv_label_create(tile_clock);
-    ui_obj_set_style_text_color(lbl_t_date, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_t_date, SF(22), 0);
-    lv_obj_set_style_text_align(lbl_t_date, LV_TEXT_ALIGN_CENTER, 0);
-    ui_label_set_text(lbl_t_date, "");
+    /* --- Clock / Date tile (LT_CLOCK, tile_clock.c) --- */
+    ck_tile_build(scr_root);
 
     /* --- Compact Thermostat Tile (LT_THERMOSTAT) ---
      * Shows indoor temperature + flame icon next to it, setpoint, and +/- buttons.
@@ -4673,9 +4584,7 @@ void screen_home_destroy(void) {
         fam_map_stop_timer();
         lv_obj_t * s = scr_root;
         scr_root = NULL;
-        lbl_t_clock_h = NULL;
-        lbl_t_clock_colon = NULL;
-        lbl_t_clock_m = NULL;
+        ck_tile_forget();
         lbl_t_temp = NULL;
         lbl_t_temp_unit = NULL;
         lbl_t_setpoint = NULL;
@@ -4684,7 +4593,6 @@ void screen_home_destroy(void) {
         lbl_t_humidity = NULL;
         lbl_t_ppm = NULL;
         lbl_t_tvoc = NULL;
-        lbl_t_date = NULL;
         lbl_t_aq = NULL;
         wst_tile_forget();
         pressure_banner = NULL;
