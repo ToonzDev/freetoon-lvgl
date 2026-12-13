@@ -39,7 +39,7 @@ You can choose, resize and reorder tiles, and add tiles from the Marketplace.
 
 After the idle timeout the screen dims to a black clock screen: time, room temperature, flame when the boiler heats, vent speed, outdoor temperature, energy and the next days of weather.
 This is the screen you see most of the time.
-It can also be built from blocks you place yourself.
+It is built from blocks: in **Settings -> Dim layout** you move, resize, add and hide them, for example the agenda or the rain graph.
 
 <img src="docs/screenshots/dim.png" alt="Default dim screen" width="640">
 
@@ -47,7 +47,7 @@ It can also be built from blocks you place yourself.
 
 <img src="docs/screenshots/dim-custom.png" alt="Custom dim screen" width="640">
 
-*Dim screen built from your own blocks*
+*Dim screen with your own blocks: agenda and rain graph*
 
 ### Rain radar and weather
 
@@ -79,7 +79,7 @@ The weekly schedule is edited on the Toon (or in a browser).
 
 Lights, covers, switches and scripts (Home Assistant, Homey, Domoticz, Hue, Z-Wave).
 Settings has 40+ pages.
-At every boot a 10-second picker lets you choose FreeToon, FreeToon with the stock look, or the original Eneco UI.
+At every boot a 10-second picker lets you choose FreeToon, FreeToon with the [classic Toon look](#classic-toon-look-a-separate-home-screen), or the original Eneco UI.
 
 <img src="docs/screenshots/devices.png" alt="Devices" width="640">
 
@@ -117,6 +117,22 @@ See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**: manifest format, the BoxTa
 
 More screens: statistics (hour to year, gas, water, solar), energy prices, vent control, calendar, news, crypto, Telegram and push notifications, Z-Wave, BLE sensors.
 See the [manual](docs/HANDLEIDING.md).
+
+## Classic Toon look: a separate home screen
+
+Besides the tile home above, FreeToon has a second home screen that looks like the original Toon: light cards in four pages, with the thermostat panel on the right.
+It is a separate screen with its own tiles and its own layout.
+The tile layout editor and the light/dark tile mode do not apply to it: you change a card with a long press on it.
+The dim screen and every other screen (thermostat, weather, devices, settings) are the same for both homes.
+
+Switch with **Settings -> Display -> Home screen theme (classic Toon look)**, or pick *Stock theme* in the boot picker.
+
+<img src="docs/screenshots/stock-home.png" alt="Classic Toon look home screen" width="640">
+
+*Classic Toon look*
+
+This is still FreeToon.
+The original Eneco software is a third, separate choice: *Stock qt-gui* in the boot picker (see below).
 
 ## Switching back and uninstalling
 
