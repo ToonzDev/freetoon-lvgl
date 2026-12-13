@@ -35,7 +35,10 @@
 #  define SCR_H 600
 #endif
 #define BAR_H    64
-#define CANVAS_H (SCR_H - BAR_H)
+/* The selection text sits on a thin strip on top of the toolbar, so the buttons get the
+ * whole row (on Toon 1 they were cut to fixed widths; see screen_layout_editor.c). */
+#define HINT_H   24
+#define CANVAS_H (SCR_H - BAR_H - HINT_H)
 #define CELL_W   (SCR_W / LAYOUT_COLS)
 #define CELL_H   (CANVAS_H / LAYOUT_ROWS)
 #define DIM_MIN_W 2
@@ -658,6 +661,7 @@ static void on_cancel(lv_event_t * e) {
     for (int i = 0; i < DB_COUNT; i++) rects[i] = NULL;
     sel = -1;
 }
+void screen_dim_layout_editor_close(void) { on_cancel(NULL); }
 
 static void on_save(lv_event_t * e) {
     (void)e;
@@ -667,11 +671,13 @@ static void on_save(lv_event_t * e) {
     ui_request_restart();
 }
 
-static lv_obj_t * tb_btn(lv_obj_t * bar, int x, int w, const char * txt,
+/* A toolbar button: as wide as its text (at least min_w), in the bar's flex row. */
+static lv_obj_t * tb_btn(lv_obj_t * bar, int min_w, const char * txt,
                          lv_event_cb_t cb, void * ud, uint32_t col) {
     lv_obj_t * b = lv_btn_create(bar);
-    lv_obj_set_size(b, w, SY(BAR_H - 14));
-    lv_obj_set_pos(b, x, SY(7));
+    lv_obj_set_size(b, LV_SIZE_CONTENT, SY(BAR_H - 14));
+    lv_obj_set_style_min_width(b, min_w, 0);
+    lv_obj_set_style_pad_hor(b, SX(10), 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     lv_obj_t * l = lv_label_create(b);
@@ -732,10 +738,11 @@ void screen_dim_layout_editor_show(void) {
 
     build_canvas_rects();
 
-    /* bottom toolbar */
+    /* bottom toolbar: the selection text on a strip at the top, the buttons in one row below
+     * it (as wide as their text, left to right), Opslaan at the right end */
     lv_obj_t * bar = lv_obj_create(modal);
-    lv_obj_set_size(bar, SCR_W, BAR_H);
-    lv_obj_set_pos(bar, 0, SCR_H - BAR_H);
+    lv_obj_set_size(bar, SCR_W, BAR_H + HINT_H);
+    lv_obj_set_pos(bar, 0, SCR_H - BAR_H - HINT_H);
     lv_obj_set_style_bg_color(bar, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_color(bar, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(bar, settings.home_light_mode ? 1 : 0, 0);
@@ -743,22 +750,37 @@ void screen_dim_layout_editor_show(void) {
     lv_obj_set_style_pad_all(bar, 0, 0);
     lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
-    int x = SX(8);
-    tb_btn(bar, x, SX(62), tr("Sluit", "Close"), on_cancel, NULL, 0x444444); x += SX(68);
-    tb_btn(bar, x, SX(38), "W-", on_resize, (void *)(intptr_t)0, 0x2a4060); x += SX(42);
-    tb_btn(bar, x, SX(38), "W+", on_resize, (void *)(intptr_t)1, 0x2a4060); x += SX(42);
-    tb_btn(bar, x, SX(38), "H-", on_resize, (void *)(intptr_t)2, 0x2a4060); x += SX(42);
-    tb_btn(bar, x, SX(38), "H+", on_resize, (void *)(intptr_t)3, 0x2a4060); x += SX(44);
-    tb_btn(bar, x, SX(78), tr("Vervang", "Replace"), on_replace_click, NULL, 0x2a5070); x += SX(84);
-    tb_btn(bar, x, SX(78), tr("Verberg", "Hide"), on_toggle_vis, NULL, 0x553355); x += SX(84);
-    tb_btn(bar, x, SX(70), tr("+ Blok", "+ Block"), open_add_modal, NULL, 0x2e5e6e); x += SX(76);
-    tb_btn(bar, x, SX(86), tr("Standaard", "Default"), on_reset, NULL, 0x665522); x += SX(92);
-
     sel_lbl = lv_label_create(bar);
     lv_obj_set_style_text_color(sel_lbl, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(sel_lbl, SF(14), 0);
-    lv_obj_align(sel_lbl, LV_ALIGN_LEFT_MID, x + SX(6), 0);
+    lv_label_set_long_mode(sel_lbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(sel_lbl, SCR_W - SX(24));
+    lv_obj_set_pos(sel_lbl, SX(12), (HINT_H - lv_font_get_line_height(SF(14))) / 2 + 2);
 
-    tb_btn(bar, SCR_W - SX(96), SX(88), tr("Opslaan", "Save"), on_save, NULL, 0x2e6e3a);
+    lv_obj_t * row = lv_obj_create(bar);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, SCR_W, BAR_H);
+    lv_obj_set_pos(row, 0, HINT_H);
+    lv_obj_set_style_pad_hor(row, SX(8), 0);
+    lv_obj_set_style_pad_column(row, SX(6), 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+    tb_btn(row, SX(56), tr("Sluit", "Close"), on_cancel, NULL, 0x444444);
+    tb_btn(row, SX(40), "W-", on_resize, (void *)(intptr_t)0, 0x2a4060);
+    tb_btn(row, SX(40), "W+", on_resize, (void *)(intptr_t)1, 0x2a4060);
+    tb_btn(row, SX(40), "H-", on_resize, (void *)(intptr_t)2, 0x2a4060);
+    tb_btn(row, SX(40), "H+", on_resize, (void *)(intptr_t)3, 0x2a4060);
+    tb_btn(row, SX(70), tr("Vervang", "Replace"), on_replace_click, NULL, 0x2a5070);
+    tb_btn(row, SX(70), tr("Verberg", "Hide"), on_toggle_vis, NULL, 0x553355);
+    tb_btn(row, SX(64), tr("+ Blok", "+ Block"), open_add_modal, NULL, 0x2e5e6e);
+    tb_btn(row, SX(76), tr("Standaard", "Default"), on_reset, NULL, 0x665522);
+
+    lv_obj_t * gap = lv_obj_create(row);   /* pushes Opslaan to the right end */
+    lv_obj_remove_style_all(gap);
+    lv_obj_set_height(gap, 1);
+    lv_obj_set_flex_grow(gap, 1);
+    tb_btn(row, SX(80), tr("Opslaan", "Save"), on_save, NULL, 0x2e6e3a);
     update_sel_label();
 }
