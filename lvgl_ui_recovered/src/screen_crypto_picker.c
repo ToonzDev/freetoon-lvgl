@@ -15,6 +15,7 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include "shell_util.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,7 +209,6 @@ static void save_and_reload(void) {
 }
 
 static void on_save(lv_event_t * e) { (void)e; save_and_reload(); ui_pop(); }
-static void on_back(lv_event_t * e) { (void)e; ui_pop(); }
 
 /* Built per open and deleted by the stack (ui_push_owned) when it leaves;
  * forget this instance's widgets so nothing touches them afterwards. */
@@ -218,46 +218,18 @@ static void on_scr_delete(lv_event_t * e) {
 }
 
 lv_obj_t * screen_crypto_picker_create(void) {
-    scr_root = lv_obj_create(NULL);
+    ui_page_t pg = ui_page_create(tr("Crypto munten", "Crypto coins"), 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_delete, LV_EVENT_DELETE, NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
-
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_align(back, LV_ALIGN_TOP_LEFT, SX(8), SY(8));
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t * save = lv_btn_create(scr_root);
-    lv_obj_set_style_bg_color(save, lv_color_hex(THEME_BTN_ACCENT), 0);
-    lv_obj_align(save, LV_ALIGN_TOP_RIGHT, SX(-8), SY(8));
-    lv_obj_t * sl = lv_label_create(save);
-    lv_obj_set_style_text_color(sl, lv_color_hex(0xffffff), 0);
-    lv_label_set_text(sl, tr(LV_SYMBOL_SAVE " Opslaan", LV_SYMBOL_SAVE " Save"));
-    lv_obj_add_event_cb(save, on_save, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_font(title, SF(22), 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(title, tr("Crypto munten", "Crypto coins"));
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, SY(14));
+    ui_page_add_button_ex(&pg, tr(LV_SYMBOL_SAVE " Opslaan", LV_SYMBOL_SAVE " Save"),
+                          on_save, NULL, UI_PAGE_BTN_ACCENT, 0);
 
     ta_search = lv_textarea_create(scr_root);
     lv_textarea_set_one_line(ta_search, true);
     lv_textarea_set_placeholder_text(ta_search, tr("Zoek munt (bv. bitcoin, eth, solana)...",
                                                    "Search coin (e.g. bitcoin, eth, solana)..."));
     lv_obj_set_width(ta_search, LV_PCT(70));
-    lv_obj_align(ta_search, LV_ALIGN_TOP_MID, 0, SY(64));
+    lv_obj_align(ta_search, LV_ALIGN_TOP_MID, 0, SY(76));
     lv_obj_set_style_bg_color(ta_search, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_text_color(ta_search, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_border_color(ta_search, lv_color_hex(THEME_BORDER), 0);
@@ -267,11 +239,11 @@ lv_obj_t * screen_crypto_picker_create(void) {
 
     lbl_picked = lv_label_create(scr_root);
     lv_obj_set_style_text_color(lbl_picked, lv_color_hex(settings.home_light_mode ? 0x15803d : 0x88dd66), 0);
-    lv_obj_align(lbl_picked, LV_ALIGN_TOP_MID, 0, SY(112));
+    lv_obj_align(lbl_picked, LV_ALIGN_TOP_MID, 0, SY(124));
 
     lst_results = lv_list_create(scr_root);
-    lv_obj_set_size(lst_results, LV_PCT(94), SY(330));
-    lv_obj_align(lst_results, LV_ALIGN_TOP_MID, 0, SY(140));
+    lv_obj_set_size(lst_results, LV_PCT(94), SY(318));
+    lv_obj_align(lst_results, LV_ALIGN_TOP_MID, 0, SY(152));
     lv_obj_set_style_bg_color(lst_results, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_color(lst_results, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(lst_results, settings.home_light_mode ? 1 : 0, 0);

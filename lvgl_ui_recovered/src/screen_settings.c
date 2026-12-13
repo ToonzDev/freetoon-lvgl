@@ -740,8 +740,8 @@ lv_obj_t * screen_settings_create(void) {
               tr("bridge koppelen & lampen", "bridge pairing & lights"), open_hue); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_OK, tr("Pincode", "PIN code"),
               tr("wijzigingen vergrendelen", "lock changes"), open_pin_settings_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LIST, tr("Programma", "Schedule"),
-              tr("weekschema thermostaat", "weekly thermostat schedule"), open_program_screen); n++;
+    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LIST, tr("Weekschema", "Schedule"),
+              tr("programma thermostaat", "thermostat program"), open_program_screen); n++;
     make_tile(GX(n), GY(n), wxicon_flat_sun(), NULL, tr("Scherm", "Display"),
               tr("scherminstellingen", "display settings"), open_display_modal); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_EYE_CLOSE, tr("Schoonmaken", "Clean"),

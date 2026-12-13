@@ -18,6 +18,7 @@
 #include "settings.h"
 #include "theme.h"
 #include "blesens.h"
+#include "ui_page.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -531,8 +532,8 @@ static void on_switch(lv_event_t * e) {
     rebuild();
 }
 
-static void back_async(void * u) { (void)u; ui_pop(); }
-static void on_back(lv_event_t * e) { (void)e; modal_close(); lv_async_call(back_async, NULL); }
+/* The X: a rename / Acties window sits on lv_layer_top, so it must go first; the page then closes as usual. */
+static int on_close_hook(void * u) { (void)u; modal_close(); return 0; }
 
 static void on_delete(lv_event_t * e) {
     (void)e;
@@ -546,28 +547,18 @@ static void on_delete(lv_event_t * e) {
 lv_obj_t * screen_ble_create(void) {
     g_sig[0] = 0;
     g_nrows = 0;
-    g_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(g_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(g_root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_page_t pg = ui_page_create(tr("Bluetooth-sensoren", "Bluetooth sensors"), 0);
+    g_root = pg.root;
+    ui_page_set_on_close(&pg, on_close_hook, NULL);
     lv_obj_add_event_cb(g_root, on_delete, LV_EVENT_DELETE, NULL);
 
-    int x_w = (DISP_HOR < 1000) ? 68 : 74, x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * x = lv_btn_create(g_root);
-    lv_obj_set_size(x, x_w, x_h);
-    lv_obj_align(x, LV_ALIGN_TOP_RIGHT, SX(-16), SY(12));
-    lv_obj_set_style_bg_color(x, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(x, 12, 0);
-    lv_obj_set_ext_click_area(x, 25);
-    lv_obj_add_event_cb(x, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = label(x, LV_SYMBOL_CLOSE, 22, THEME_TEXT_HI);
-    lv_obj_center(xl);
-
-    lv_obj_t * title = label(g_root, tr("Bluetooth-sensoren", "Bluetooth sensors"), 28, THEME_TEXT_HI);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
+    /* The Listen switch is a toggle with state, so it stays an own widget on the header row, left
+     * of the X (x_w = the X button's width in ui_page.c). */
+    int x_w = (DISP_VER < 600) ? 60 : 70;
 
     g_sw_on = lv_switch_create(g_root);
     lv_obj_set_size(g_sw_on, SX(64), SY(32));
-    lv_obj_align(g_sw_on, LV_ALIGN_TOP_RIGHT, SX(-16) - x_w - SX(16), SY(20));
+    lv_obj_align(g_sw_on, LV_ALIGN_TOP_RIGHT, SX(-12) - x_w - SX(16), SY(20));
     lv_obj_set_ext_click_area(g_sw_on, SX(20));
     if (settings.ble_enabled) lv_obj_add_state(g_sw_on, LV_STATE_CHECKED);
     lv_obj_add_event_cb(g_sw_on, on_switch, LV_EVENT_VALUE_CHANGED, NULL);

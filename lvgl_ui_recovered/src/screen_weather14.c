@@ -17,6 +17,7 @@
 #include "wxicon.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -43,8 +44,6 @@ static lv_obj_t * s_modal = NULL;
 static weather_ext_day_t s_days[WEATHER_EXT_DAYS];
 static int s_n = 0;
 static lv_point_t s_pts_max[WEATHER_EXT_DAYS], s_pts_min[WEATHER_EXT_DAYS];
-
-static void on_close(lv_event_t * e) { (void)e; ui_pop(); }
 
 /* floor / ceil without libm (no new imports on the Toons) */
 static int ifloor(float v) { int i = (int)v; return (v < (float)i) ? i - 1 : i; }
@@ -198,31 +197,11 @@ lv_obj_t * screen_weather14_create(void) {
     memcpy(s_days, weather_ext, sizeof s_days);
     weather_unlock();
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    /* ui_page gives the root, title and X; the day columns start at SY(70), just under its header */
+    ui_page_t pg = ui_page_create(tr("14-daagse verwachting", "14-day forecast"), 0);
+    scr_root = pg.root;
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);   /* this screen has its own light/dark palette */
     lv_obj_add_event_cb(scr_root, on_scr_delete, LV_EVENT_DELETE, NULL);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("14-daagse verwachting", "14-day forecast"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(16));
-
-    lv_obj_t * close_btn = lv_btn_create(scr_root);
-    int cb_w = (DISP_HOR < 1000) ? 68 : 74;
-    int cb_h = (DISP_VER < 600) ? 42 : 46;
-    lv_obj_set_size(close_btn, cb_w, cb_h);
-    lv_obj_align(close_btn, LV_ALIGN_TOP_RIGHT, SX(-12), SY(8));
-    lv_obj_set_style_bg_color(close_btn, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(close_btn, 10, 0);
-    lv_obj_set_ext_click_area(close_btn, 20);
-    lv_obj_add_event_cb(close_btn, on_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(close_btn);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(xl, SF(22), 0);
-    lv_obj_center(xl);
 
     if (s_n == 0) {
         lv_obj_t * l = lv_label_create(scr_root);
@@ -406,7 +385,7 @@ lv_obj_t * screen_weather14_create(void) {
     lv_label_set_text(src, tr("bron: www.buienradar.nl", "source: www.buienradar.nl"));
     lv_obj_align(src, LV_ALIGN_BOTTOM_RIGHT, SX(-12), SY(-6));
 
-    lv_obj_move_foreground(close_btn);
+    lv_obj_move_foreground(pg.header);      /* the day columns reach up into the header: keep the X on top */
     return scr_root;
 }
 

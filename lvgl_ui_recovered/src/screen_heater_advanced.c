@@ -19,6 +19,8 @@
 #include "http.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
+#include "ui_lazy.h"   /* status: set only when the text changes (idle redraw) */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -133,7 +135,7 @@ static void rebuild_list(void) {
         rows++;
     }
     if (lbl_status)
-        lv_label_set_text_fmt(lbl_status, tr("%d velden", "%d fields"), rows);
+        ui_label_set_text_fmt(lbl_status, tr("%d velden", "%d fields"), rows);
 }
 
 static void on_refresh(lv_timer_t * t) {
@@ -142,7 +144,7 @@ static void on_refresh(lv_timer_t * t) {
      * background (dimmed, or a sub-screen on top). */
     if (!scr_root || lv_scr_act() != scr_root) return;
     if (!settings.otgw_host[0]) {
-        if (lbl_status) lv_label_set_text(lbl_status, tr("geen OTGW-host ingesteld", "no OTGW host configured"));
+        if (lbl_status) ui_label_set_text(lbl_status, tr("geen OTGW-host ingesteld", "no OTGW host configured"));
         return;
     }
 #ifndef WASM_BUILD
@@ -156,7 +158,7 @@ static void on_refresh(lv_timer_t * t) {
     }
     pthread_mutex_unlock(&fetch_mtx);
     if (res > 0) rebuild_list();
-    else if (res < 0 && lbl_status) lv_label_set_text(lbl_status, tr("ophalen mislukt", "fetch failed"));
+    else if (res < 0 && lbl_status) ui_label_set_text(lbl_status, tr("ophalen mislukt", "fetch failed"));
 
     /* Kick the next one. */
     uint32_t now = lv_tick_get();
@@ -178,13 +180,8 @@ static void on_refresh(lv_timer_t * t) {
     char url[160];
     snprintf(url, sizeof(url), "http://%s/api/v1/otgw/otmonitor", settings.otgw_host);
     if (http_fetch(url, last_json, sizeof(last_json)) == 0) rebuild_list();
-    else if (lbl_status) lv_label_set_text(lbl_status, tr("ophalen mislukt", "fetch failed"));
+    else if (lbl_status) ui_label_set_text(lbl_status, tr("ophalen mislukt", "fetch failed"));
 #endif
-}
-
-static void on_back(lv_event_t * e) {
-    (void)e;
-    ui_pop();
 }
 
 /* Built per open; the stack deletes it when it leaves (ui_push_owned).
@@ -199,42 +196,14 @@ static void on_scr_delete(lv_event_t * e) {
 lv_obj_t * screen_heater_advanced_create(void) {
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
     last_kick_ms = 0;
-    scr_root = lv_obj_create(NULL);
+    ui_page_t pg = ui_page_create(tr("Ketel - Geavanceerd (OTGW)", "Boiler - Advanced (OTGW)"), 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_delete, LV_EVENT_DELETE, NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_pad_all(scr_root, 0, 0);
 
-    /* header */
-    lv_obj_t * hdr = lv_label_create(scr_root);
-    lv_obj_set_style_text_font(hdr, SF(28), 0);
-    lv_obj_set_style_text_color(hdr, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(hdr, tr("Ketel - Geavanceerd (OTGW)", "Boiler - Advanced (OTGW)"));
-    lv_obj_align(hdr, LV_ALIGN_TOP_LEFT, SX(20), SY(16));
-
-    /* close "X" button */
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_align(back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_border_color(back, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(back, settings.home_light_mode ? 1 : 0, 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
-
-    /* status (field count or error) */
-    lbl_status = lv_label_create(scr_root);
-    lv_obj_set_style_text_font(lbl_status, SF(14), 0);
-    lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_MUTED), 0);
-    lv_label_set_text(lbl_status, tr("laden...", "loading..."));
-    lv_obj_align(lbl_status, LV_ALIGN_TOP_LEFT, SX(20), SY(56));
+    /* status (field count or error): the page subtitle is the label the refresh code updates;
+     * it lives under the title and dies with the page. */
+    ui_page_set_subtitle(&pg, tr("laden...", "loading..."));
+    lbl_status = pg.subtitle;
 
     /* scrollable column for the field list */
     list_col = lv_obj_create(scr_root);

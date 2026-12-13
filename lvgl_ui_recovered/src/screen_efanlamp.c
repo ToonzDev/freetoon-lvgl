@@ -2,7 +2,7 @@
  * screen_efanlamp.c — BLE ceiling fan control screen
  *
  * Layout:
- *   ← Ventilator
+ *   Ventilator                                   [X]
  *   status line (connected / disconnected / last source)
  *   ──────────────────────────────────────────────────
  *   [ Uit ][ 1 ][ 2 ][ 3 ][ 4 ][ 5 ][ 6 ]   [ Achteruit ]
@@ -12,6 +12,8 @@
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
+#include "ui_lazy.h"   /* status: set only when the text changes (idle redraw) */
 #include "efanlamp.h"
 #include <stdio.h>
 #include <string.h>
@@ -27,8 +29,6 @@ static lv_timer_t * refresh_timer = NULL;
 static lv_obj_t   * fan_btns[FAN_BTN_COUNT] = {0};
 
 /* ── helpers ─────────────────────────────────────────────────── */
-static void on_back(lv_event_t * e) { (void)e; ui_pop(); }
-
 static lv_obj_t * make_btn(lv_obj_t * parent, const char * label,
                             uint32_t col, lv_event_cb_t cb, intptr_t ud)
 {
@@ -70,17 +70,17 @@ static void refresh_cb(lv_timer_t * t) {
     if (!scr_root || lv_scr_act() != scr_root) return;
 
     if (!efanlamp.connected) {
-        lv_label_set_text(lbl_status, tr("Niet verbonden", "Disconnected"));
+        ui_label_set_text(lbl_status, tr("Niet verbonden", "Disconnected"));
     } else {
         char src[32] = "";
         if (efanlamp.last_source[0])
             snprintf(src, sizeof src, "  |  %s", (const char *)efanlamp.last_source);
         if (efanlamp.fan_on)
-            lv_label_set_text_fmt(lbl_status,
+            ui_label_set_text_fmt(lbl_status,
                 tr("Verbonden  |  L%d%s", "Connected  |  L%d%s"),
                 efanlamp.fan_speed, src);
         else
-            lv_label_set_text_fmt(lbl_status,
+            ui_label_set_text_fmt(lbl_status,
                 tr("Verbonden  |  uit%s", "Connected  |  off%s"), src);
     }
 
@@ -109,49 +109,15 @@ static void on_scr_delete(lv_event_t * e) {
 /* ── screen builder ───────────────────────────────────────────── */
 lv_obj_t * screen_efanlamp_create(void) {
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
-    scr_root = lv_obj_create(NULL);
+    /* ui_page gives root, header, left title and the X (ui_pop). */
+    ui_page_t pg = ui_page_create(tr("Ventilator", "Fan"), 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_delete, LV_EVENT_DELETE, NULL);
-    lv_obj_set_size(scr_root, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_bg_opa(scr_root, LV_OPA_COVER, 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* ── header ─────────────────────────────────────────────── */
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * btn_back = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_back, x_w, x_h);
-    lv_obj_align(btn_back, LV_ALIGN_TOP_RIGHT, SX(-12), SY(10));
-    lv_obj_set_style_bg_color(btn_back, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_radius(btn_back, 12, 0);
-    lv_obj_set_ext_click_area(btn_back, 25);
-    lv_obj_set_style_border_width(btn_back, 0, 0);
-    lv_obj_t * lbl_back = lv_label_create(btn_back);
-    lv_label_set_text(lbl_back, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(lbl_back, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_back, SF(22), 0);
-    lv_obj_center(lbl_back);
-    lv_obj_add_event_cb(btn_back, on_back, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t * lbl_title = lv_label_create(scr_root);
-    lv_label_set_text(lbl_title, tr("Ventilator", "Fan"));
-    lv_obj_set_style_text_color(lbl_title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_title, SF(26), 0);
-    lv_obj_align(lbl_title, LV_ALIGN_TOP_MID, 0, SY(18));
-
-    /* ── status line ────────────────────────────────────────── */
-    lbl_status = lv_label_create(scr_root);
-    lv_label_set_text(lbl_status, "...");
-    lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(lbl_status, SF(18), 0);
-    lv_obj_align(lbl_status, LV_ALIGN_TOP_MID, 0, SY(56));
-
-    /* ── divider ─────────────────────────────────────────────── */
-    lv_obj_t * div1 = lv_obj_create(scr_root);
-    lv_obj_set_size(div1, LV_HOR_RES - SX(20), 1);
-    lv_obj_set_pos(div1, SX(10), SY(90));
-    lv_obj_set_style_bg_color(div1, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(div1, 0, 0);
+    /* ── status (connected, speed, source): the page subtitle under the title, like the
+     * other pages; refresh_cb() updates its text ─────────────── */
+    ui_page_set_subtitle(&pg, "...");
+    lbl_status = pg.subtitle;
 
     /* ── fan speed row: [Uit][1][2][3][4][5][6]  [Achteruit] ── */
     const char * fan_labels[] = {
@@ -159,7 +125,7 @@ lv_obj_t * screen_efanlamp_create(void) {
     };
     const intptr_t fan_uds[] = { -1, 1, 2, 3, 4, 5, 6 };
     int btn_w = SX(96), btn_h = SY(90), btn_gap = SX(10);
-    int row_y = SY(110);
+    int row_y = SY(86);   /* right under the header: the status line moved into it */
     for (int i = 0; i < 7; i++) {
         fan_btns[i] = make_btn(scr_root, fan_labels[i], THEME_BTN_BG, on_fan_btn, fan_uds[i]);
         lv_obj_set_size(fan_btns[i], btn_w, btn_h);

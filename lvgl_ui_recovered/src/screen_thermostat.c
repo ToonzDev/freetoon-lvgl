@@ -17,6 +17,7 @@
 #include "ui_lazy.h"
 #include "thermo_quick.h"
 #include "retoon_hvac_ui.h"
+#include "ui_page.h"
 #include <stdio.h>
 #include <time.h>
 
@@ -42,8 +43,6 @@ static lv_obj_t * img_faucet;
 static lv_obj_t * img_drop;
 /* Radiator+flame glyph next to the big indoor-temp, shown while CH is firing. */
 static lv_obj_t * img_temp_flame;
-static lv_obj_t * lbl_clock;
-static lv_obj_t * lbl_date;
 static lv_timer_t * refresh_timer = NULL;
 /* Program preset buttons just below the indoor temp.
  *   [0] Scheduled  → resume_schedule (whatever the schedule says now)
@@ -66,7 +65,6 @@ static void sp_up_apply(void * c)   { (void)c; thermostat_setpoint_increase(); }
 static void sp_down_apply(void * c) { (void)c; thermostat_setpoint_decrease(); }
 static void on_setpoint_up(lv_event_t * e)   { (void)e; pin_gate(sp_up_apply,   NULL); }
 static void on_setpoint_down(lv_event_t * e) { (void)e; pin_gate(sp_down_apply, NULL); }
-static void on_back(lv_event_t * e) { ui_pop(); }
 static void on_open_schedule(lv_event_t * e) { (void)e; ui_push(screen_schedule_create()); }
 static void program_tap_apply(void * ctx) {
     int s = (int)(intptr_t)ctx;
@@ -305,21 +303,33 @@ static void sign_make(lv_obj_t * btn, int plus, int len, uint32_t col) {
     }
 }
 
+static ui_page_t th_pg;       /* the page frame: title, Weekschema, X */
+static long th_hdr_min = -1;  /* minute (time / 60) of the header text; -1 = not set yet */
+
+/* The clock is the title; the date sits under it on one small line. */
+static void th_header_time(void) {
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    /* Whole minutes since 1970, not tm_min: the screen is cached, so an open at 15:05 after a
+     * visit at 14:05 (or a day later) must still count as a new minute. */
+    long now_min = (long)(now / 60);
+    if (now_min == th_hdr_min) return;
+    th_hdr_min = now_min;
+    char clk[16], line[80];
+    strftime(clk, sizeof(clk), "%H:%M", &tm);
+    /* strftime is C-locale (always English): use the localised names, like the home clock */
+    snprintf(line, sizeof(line), "%s %d %s %d", i18n_day_long(tm.tm_wday), tm.tm_mday,
+             i18n_month_long(tm.tm_mon), tm.tm_year + 1900);
+    ui_page_set_title(&th_pg, clk);   /* refits the label: digits differ in width */
+    ui_page_set_subtitle(&th_pg, line);
+}
+
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (!scr_root || lv_scr_act() != scr_root) return;
     boxtalk_tick();
-    time_t now = time(NULL);
-    struct tm tm;
-    localtime_r(&now, &tm);
-    char clk[16];
-    strftime(clk, sizeof(clk), "%H:%M", &tm);
-    ui_label_set_text(lbl_clock, clk);
-    char dt[48];
-    /* strftime is C-locale (always English): use the localised names, like the home clock */
-    snprintf(dt, sizeof(dt), "%s %d %s %d", i18n_day_long(tm.tm_wday), tm.tm_mday,
-             i18n_month_long(tm.tm_mon), tm.tm_year + 1900);
-    ui_label_set_text(lbl_date, dt);
+    th_header_time();
 
     if (toon_state.connected) {
         ui_obj_add_flag(lbl_conn, LV_OBJ_FLAG_HIDDEN);
@@ -494,51 +504,13 @@ lv_obj_t * screen_thermostat_create(void) {
 #endif
     scr_light_mode = settings.home_light_mode;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
-
-    /* Close "X" button */
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * btn_back = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_back, x_w, x_h);
-    lv_obj_align(btn_back, LV_ALIGN_TOP_RIGHT, -SX(12), SY(12));   /* close: top right, Programma sits left of it */
-    lv_obj_set_style_bg_color(btn_back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(btn_back, 12, 0);
-    lv_obj_set_ext_click_area(btn_back, 25);
-    lv_obj_add_event_cb(btn_back, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * btn_back_lbl = lv_label_create(btn_back);
-    lv_label_set_text(btn_back_lbl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(btn_back_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(btn_back_lbl, SF(22), 0);
-    lv_obj_center(btn_back_lbl);
-
-    /* Clock + date */
-    lbl_clock = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(lbl_clock, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_clock, SF(28), 0);
-    lv_obj_align(lbl_clock, LV_ALIGN_TOP_LEFT, SX(12), SY(20));
-    lv_label_set_text(lbl_clock, "--:--");
-
-    lbl_date = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(lbl_date, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(lbl_date, SF(18), 0);
-    lv_obj_align_to(lbl_date, lbl_clock, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 0);
-
-    /* Schedule button (top-right) */
-    lv_obj_t * btn_sched = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_sched, 180, x_h);   /* as high as the close button */
-    lv_obj_align(btn_sched, LV_ALIGN_TOP_RIGHT, -(SX(12) + x_w + SX(10)), SY(12));   /* same top as the close button */
-    lv_obj_set_style_bg_color(btn_sched, lv_color_hex(THEME_BTN_ACCENT), 0);
-    lv_obj_set_style_radius(btn_sched, 12, 0);
-    lv_obj_set_ext_click_area(btn_sched, 16);
-    lv_obj_add_event_cb(btn_sched, on_open_schedule, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * sched_lbl = lv_label_create(btn_sched);
-    lv_label_set_text(sched_lbl, tr("Weekschema", "Schedule"));
-    lv_obj_set_style_text_color(sched_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(sched_lbl, SF(22), 0);
-    lv_obj_center(sched_lbl);
+    /* The frame (clock as title, X top right, Weekschema left of it) is ui_page; the rest is ours. */
+    th_pg = ui_page_create("--:--", 0);   /* the title is the clock, set by th_header_time() */
+    scr_root = th_pg.root;
+    ui_page_add_button_ex(&th_pg, tr("Weekschema", "Schedule"), on_open_schedule, NULL,
+                          UI_PAGE_BTN_ACCENT, 180);
+    th_hdr_min = -1;
+    th_header_time();
 
     /* Connection indicator just under the Schedule button (hidden during normal operation) */
     lbl_conn = lv_label_create(scr_root);

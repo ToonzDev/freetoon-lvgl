@@ -19,6 +19,7 @@
 #include "http.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_page.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -411,9 +412,6 @@ static void refresh_cb(lv_timer_t * t) {
 /* the network the WiFi QR code holds (Instellingen is behind the PIN already) */
 static void on_qr(lv_event_t * e) { (void)e; screen_settings_open_wifiqr_modal(); }
 
-static void back_async(void * u) { (void)u; ui_pop(); }
-static void on_back(lv_event_t * e) { (void)e; lv_async_call(back_async, NULL); }
-
 static void on_scr_event(lv_event_t * e) {
     lv_event_code_t c = lv_event_get_code(e);
     if (c == LV_EVENT_SCREEN_LOADED) {
@@ -435,85 +433,35 @@ lv_obj_t * screen_wifi_create(void) {
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
     scr_light_mode = settings.home_light_mode;
 
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    /* ui_page: title left, X right (ui_pop). Scan / Disconnect / Guest QR are header
+     * buttons left of the X; the first call is the rightmost. */
+    ui_page_t pg = ui_page_create("WiFi", 0);
+    scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
-
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * back = lv_btn_create(scr_root);
-    lv_obj_set_size(back, x_w, x_h);
-    lv_obj_align(back, LV_ALIGN_TOP_LEFT, SX(12), SY(12));
-    lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(back, 12, 0);
-    lv_obj_set_ext_click_area(back, 25);
-    lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(bl, SF(22), 0);
-    lv_obj_center(bl);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, "WiFi");
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(96), SY(20));
 
     lbl_status = lv_label_create(scr_root);
     lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_status, SF(18), 0);
     lv_label_set_text(lbl_status, tr("opvragen...", "querying..."));
-    /* own line under the buttons: next to the title a long "SSID  82%  IP
-     * internet OK" ran under the Gast-QR / Verbreek buttons */
+    /* own line under the header: next to the title a long "SSID  82%  IP
+     * internet OK" ran under the header buttons */
     lv_obj_set_width(lbl_status, SX(980));
     lv_label_set_long_mode(lbl_status, LV_LABEL_LONG_DOT);
     lv_obj_align(lbl_status, LV_ALIGN_TOP_LEFT, SX(22), SY(76));
 
-    /* Scan button (top-right) */
-    lv_obj_t * scan = lv_btn_create(scr_root);
-    lv_obj_set_size(scan, SX(150), SY(52));
-    lv_obj_align(scan, LV_ALIGN_TOP_RIGHT, SX(-16), SY(14));
-    lv_obj_set_style_bg_color(scan, lv_color_hex(THEME_BTN_ACCENT), 0);
-    lv_obj_set_style_radius(scan, 10, 0);
-    lv_obj_set_ext_click_area(scan, 12);
-    lv_obj_add_event_cb(scan, on_scan, LV_EVENT_CLICKED, NULL);
-    btn_scan_lbl = lv_label_create(scan);
-    lv_obj_set_style_text_color(btn_scan_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(btn_scan_lbl, SF(22), 0);
-    lv_label_set_text(btn_scan_lbl, tr("Scan", "Scan"));
-    lv_obj_center(btn_scan_lbl);
+    /* Scan button (rightmost; its label changes while scanning) */
+    lv_obj_t * scan = ui_page_add_button_ex(&pg, tr("Scan", "Scan"), on_scan, NULL,
+                                            UI_PAGE_BTN_ACCENT, 150);
+    btn_scan_lbl = lv_obj_get_child(scan, 0);
 
-    /* Disconnect button (left of Scan) */
-    lv_obj_t * disc = lv_btn_create(scr_root);
-    lv_obj_set_size(disc, SX(170), SY(52));
-    lv_obj_align(disc, LV_ALIGN_TOP_RIGHT, SX(-176), SY(14));
-    lv_obj_set_style_bg_color(disc, lv_color_hex(UI_BAD_BG), 0);
-    lv_obj_set_style_radius(disc, 10, 0);
-    lv_obj_set_ext_click_area(disc, 8);
-    lv_obj_add_event_cb(disc, on_disconnect, LV_EVENT_CLICKED, NULL);
-    if (platform_is_retoon()) lv_obj_add_flag(disc, LV_OBJ_FLAG_HIDDEN);   /* toon-wifi has no disconnect */
-    lv_obj_t * dl = lv_label_create(disc);
-    lv_obj_set_style_text_color(dl, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_text_font(dl, SF(22), 0);
-    lv_label_set_text(dl, tr("Verbreek", "Disconnect"));
-    lv_obj_center(dl);
+    /* Disconnect button (left of Scan); toon-wifi has no disconnect, so not built there */
+    if (!platform_is_retoon())
+        ui_page_add_button_ex(&pg, tr("Verbreek", "Disconnect"), on_disconnect, NULL,
+                              UI_PAGE_BTN_BAD, 170);
 
     /* QR code of the (guest) network for visitors (tile_wifiqr.c) */
-    lv_obj_t * qrb = lv_btn_create(scr_root);
-    lv_obj_set_size(qrb, SX(130), SY(52));
-    lv_obj_align(qrb, LV_ALIGN_TOP_RIGHT, platform_is_retoon() ? SX(-176) : SX(-356), SY(14));
-    lv_obj_set_style_bg_color(qrb, lv_color_hex(0x2f8f6f), 0);
-    lv_obj_set_style_radius(qrb, 10, 0);
-    lv_obj_set_ext_click_area(qrb, 8);
-    lv_obj_add_event_cb(qrb, on_qr, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * ql = lv_label_create(qrb);
-    lv_obj_set_style_text_color(ql, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_text_font(ql, SF(22), 0);
-    lv_label_set_text(ql, tr("Gast-QR", "Guest QR"));
-    lv_obj_center(ql);
+    ui_page_add_button_ex(&pg, tr("Gast-QR", "Guest QR"), on_qr, NULL, UI_PAGE_BTN_OK, 130);
 
     lbl_hint = lv_label_create(scr_root);
     lv_obj_set_style_text_color(lbl_hint, lv_color_hex(THEME_TEXT_DIM), 0);

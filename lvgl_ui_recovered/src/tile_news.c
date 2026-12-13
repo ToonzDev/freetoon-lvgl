@@ -7,6 +7,7 @@
 #include "display.h"
 #include "theme.h"
 #include "ui_lazy.h"
+#include "ui_page.h"
 #include "i18n.h"
 #include <stdio.h>
 #include <string.h>
@@ -167,6 +168,12 @@ static void news_modal_close(lv_event_t * e) {
         news_list = NULL;
     }
 }
+/* The page's X: close it our way (clears the statics) and tell ui_page we did (1). */
+static int news_close_hook(void * ud) {
+    (void)ud;
+    news_modal_close(NULL);
+    return 1;
+}
 /* Show the i-th article's title + summary in the reading pane. */
 static void news_show_body(int i) {
     if (news_pane) lv_obj_scroll_to_y(news_pane, 0, LV_ANIM_OFF);
@@ -265,39 +272,20 @@ void nw_tap(lv_event_t * e) {
     if (news_count() == 0) news_wake_fetch();
     news_modal_seq = news_seq();
     news_had_items = (news_count() > 0);
-    news_modal = lv_obj_create(lv_layer_top());
-    lv_obj_remove_style_all(news_modal);
-    lv_obj_set_size(news_modal, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_pos(news_modal, 0, 0);
-    ui_obj_set_style_bg_color(news_modal, lv_color_hex(0x000000), 0);
-    ui_obj_set_style_bg_opa(news_modal, LV_OPA_70, 0);
-    ui_obj_clear_flag(news_modal, LV_OBJ_FLAG_SCROLLABLE);
-    ui_obj_add_flag(news_modal, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(news_modal, news_modal_close, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t * card = lv_obj_create(news_modal);
-    lv_obj_set_size(card, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_pos(card, 0, 0);
-    ui_obj_set_style_bg_color(card, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
-    lv_obj_set_style_radius(card, 0, 0);
-    ui_obj_set_style_border_width(card, 0, 0);
-    lv_obj_set_style_pad_all(card, 0, 0);
-    ui_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    ui_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);   /* swallow taps */
+    /* The frame (title, X top right) is a ui_page overlay on lv_layer_top(), like the other
+     * full pages; the X runs news_close_hook() so our statics are cleared too. */
+    ui_page_t pg = ui_page_create(tr("Nieuws", "News"), UI_PAGE_OVERLAY);
+    ui_page_set_on_close(&pg, news_close_hook, NULL);
+    news_modal = pg.root;
+    lv_obj_t * card = pg.root;
 
     int margin_x = SX(12);
-    int top_y    = (DISP_VER < 600) ? 50 : 56;
+    int top_y    = SY(70);   /* under the page header */
     int bot_pad  = SY(12);
     int avail_w  = LV_HOR_RES - (margin_x * 3);
     int list_w   = (avail_w * 44) / 100;
     int pane_w   = avail_w - list_w;
     int content_h = LV_VER_RES - top_y - bot_pad;
-
-    lv_obj_t * t = lv_label_create(card);
-    ui_obj_set_style_text_font(t, SF(24), 0);
-    ui_obj_set_style_text_color(t, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
-    ui_label_set_text(t, tr("Nieuws", "News"));
-    ui_obj_align(t, LV_ALIGN_TOP_LEFT, SX(16), (top_y - 24) / 2);
 
     news_list = lv_list_create(card);
     lv_obj_set_size(news_list, list_w, content_h);
@@ -334,23 +322,6 @@ void nw_tap(lv_event_t * e) {
     lv_obj_set_style_text_line_space(news_body_lbl, SY(4), 0);
     lv_label_set_long_mode(news_body_lbl, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(news_body_lbl, lv_pct(100));
-
-    /* Top-right "X" close button — created last and moved to foreground so it is
-       unconditionally on top of the reading pane and everything else */
-    lv_obj_t * x = lv_btn_create(card);
-    int x_w = (DISP_HOR < 1000) ? 80 : 88;
-    lv_obj_set_size(x, x_w, top_y);
-    ui_obj_align(x, LV_ALIGN_TOP_RIGHT, 0, 0);
-    ui_obj_set_style_bg_color(x, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x33445a), 0);
-    lv_obj_set_style_radius(x, 0, 0);
-    lv_obj_set_ext_click_area(x, 25);
-    lv_obj_add_event_cb(x, news_modal_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(x);
-    ui_label_set_text(xl, LV_SYMBOL_CLOSE);
-    ui_obj_set_style_text_font(xl, SF(22), 0);
-    ui_obj_set_style_text_color(xl, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
-    lv_obj_center(xl);
-    lv_obj_move_foreground(x);
 
     news_show_body(0);
     lv_obj_move_foreground(news_modal);
