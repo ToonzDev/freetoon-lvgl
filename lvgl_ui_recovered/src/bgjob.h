@@ -22,11 +22,17 @@
 /* Who goes first when several threads wait for their turn (lower number first).
  * A thread waiting with a lower number always goes before one with a higher
  * number; the job that is running is never interrupted. */
-enum { BG_PRIO_RAIN = 0, BG_PRIO_WEATHER, BG_PRIO_CALENDAR, BG_PRIO_WASTE,
+enum { BG_PRIO_USER = 0,            /* something the user just asked for (a refresh, a chart) */
+       BG_PRIO_RAIN, BG_PRIO_WEATHER, BG_PRIO_CALENDAR, BG_PRIO_WASTE,
        BG_PRIO_NEWS, BG_PRIO_PRICES, BG_PRIO_UPDATE, BG_PRIOS };
 
 /* Mark the calling thread; call it at the top of the thread function. */
 void bg_thread_begin(int prio);
+
+/* Change the priority of the calling (marked) thread for its next jobs, e.g.
+ * BG_PRIO_USER while it works for something the user just opened, and back
+ * to its own priority after. Call it between jobs, not in the middle of one. */
+void bg_set_prio(int prio);
 
 /* popen()/system()/pclose() for a marked thread (plain calls for any other
  * thread). Close a bg_popen() stream with bg_pclose(), not pclose(). */

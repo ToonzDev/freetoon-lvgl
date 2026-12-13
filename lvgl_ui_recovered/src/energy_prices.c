@@ -50,7 +50,7 @@ static int g_started = 0;
 
 /* jobs */
 enum { J_PRICES = 0, J_WEIGHT };
-typedef struct { int type, kind; char l1[48], l2[48]; int32_t d0, d1; } ep_job_t;
+typedef struct { int type, kind; char l1[48], l2[48]; int32_t d0, d1; int user; } ep_job_t;   /* user: asked for by an open chart */
 #define QMAX 12
 static ep_job_t Q[QMAX];
 static int Qn = 0;
@@ -567,8 +567,10 @@ static void * worker(void * arg) {
         pthread_mutex_lock(&g_mtx);
         for (;;) {
             if (Qn > 0) {
-                j = Q[0];
-                memmove(Q, Q + 1, sizeof Q[0] * (size_t)(Qn - 1));
+                int pick = 0;                       /* a job for an open chart goes first */
+                for (int i = 0; i < Qn; i++) if (Q[i].user) { pick = i; break; }
+                j = Q[pick];
+                memmove(Q + pick, Q + pick + 1, sizeof Q[0] * (size_t)(Qn - pick - 1));
                 Qn--;
                 g_running = j; g_running_valid = 1;
                 have = 1;
@@ -586,7 +588,7 @@ static void * worker(void * arg) {
             g_last_periodic = now_s();
             /* local today and tomorrow span UTC days today-1 .. today+1;
              * tomorrow's prices appear around 13:00 */
-            ep_job_t pj = { J_PRICES, 1, "", "", (int32_t)(today_utc() - 1), (int32_t)(today_utc() + 1) };
+            ep_job_t pj = { J_PRICES, 1, "", "", (int32_t)(today_utc() - 1), (int32_t)(today_utc() + 1), 0 };
             /* force a refetch of the future part: drop "fresh enough" checks
              * by asking prices_for directly through run_prices */
             run_prices(&pj);
@@ -594,9 +596,11 @@ static void * worker(void * arg) {
             continue;
         }
         if (have) {
+            bg_set_prio(j.user ? BG_PRIO_USER : BG_PRIO_PRICES);   /* an open chart goes first */
             if (j.type == J_PRICES) run_prices(&j);
             else run_weight(&j);
             save_all();
+            bg_set_prio(BG_PRIO_PRICES);
             pthread_mutex_lock(&g_mtx);
             g_running_valid = 0;
             pthread_mutex_unlock(&g_mtx);
@@ -609,7 +613,10 @@ static void enqueue(const ep_job_t * j) {
     pthread_mutex_lock(&g_mtx);
     int dup = 0;
     for (int i = 0; i < Qn && !dup; i++)
-        if (Q[i].type == j->type && Q[i].kind == j->kind && Q[i].d0 <= j->d0 && Q[i].d1 >= j->d1) dup = 1;
+        if (Q[i].type == j->type && Q[i].kind == j->kind && Q[i].d0 <= j->d0 && Q[i].d1 >= j->d1) {
+            dup = 1;
+            if (j->user) Q[i].user = 1;          /* a background job a chart now waits for */
+        }
     if (g_running_valid && g_running.type == j->type && g_running.kind == j->kind &&
         g_running.d0 <= j->d0 && g_running.d1 >= j->d1) dup = 1;
     if (!dup && Qn < QMAX) {
@@ -685,7 +692,7 @@ int ep_market_at(int com, long t, double * market) {
         for (int i = 0; i < 16; i++) if (tried_day[i] == d && now_s() - tried_ts[i] < 900) recent = 1;
         if (!recent) {
             tried_day[tried_i] = d; tried_ts[tried_i] = now_s(); tried_i = (tried_i + 1) % 16;
-            ep_job_t j = { J_PRICES, 0, "", "", (int32_t)d, (int32_t)d };
+            ep_job_t j = { J_PRICES, 0, "", "", (int32_t)d, (int32_t)d, 0 };
             enqueue(&j);
         }
     }
@@ -732,6 +739,7 @@ void ep_request_days(int kind, const char * l1, const char * l2, long day0, long
     if (l1) snprintf(j.l1, sizeof j.l1, "%s", l1);
     if (l2) snprintf(j.l2, sizeof j.l2, "%s", l2);
     j.d0 = (int32_t)a; j.d1 = (int32_t)b;
+    j.user = 1;
     enqueue(&j);
 }
 

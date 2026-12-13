@@ -16,31 +16,50 @@ static int fc_path(char * out, size_t sz, const char * name, const char * suffix
     return (n > 0 && (size_t)n < sz) ? 0 : -1;
 }
 
-int fc_save(const char * name, const void * data, size_t len) {
+static unsigned fc_sum(const unsigned char * d, size_t n) {   /* FNV-1a */
+    unsigned h = 2166136261u;
+    for (size_t i = 0; i < n; i++) h = (h ^ d[i]) * 16777619u;
+    return h;
+}
+
+int fc_save(const char * name, const char * key, const void * data, size_t len) {
     char p[96], t[104];
-    if (!name || !data || !len || fc_path(p, sizeof p, name, "") || fc_path(t, sizeof t, name, ".tmp"))
+    if (!name || !key || !data || !len || strchr(key, '\n') ||
+        fc_path(p, sizeof p, name, "") || fc_path(t, sizeof t, name, ".tmp"))
         return -1;
     FILE * f = fopen(t, "wb");
     if (!f) return -1;
-    size_t w = fwrite(data, 1, len, f);
-    int bad = (w != len) || fclose(f) != 0;
+    int bad = fprintf(f, "FTC2 %lu %08x %s\n", (unsigned long)len, fc_sum(data, len), key) < 0;
+    bad = bad || fwrite(data, 1, len, f) != len;
+    bad = (fclose(f) != 0) || bad;
     if (bad || rename(t, p) != 0) { unlink(t); return -1; }
     return 0;
 }
 
-long fc_load(const char * name, void * out, size_t max, long max_age_s, time_t * mtime) {
+long fc_load(const char * name, const char * key, void * out, size_t max, long max_age_s, time_t * mtime) {
     char p[96];
     struct stat st;
-    if (!name || !out || max < 2 || fc_path(p, sizeof p, name, "")) return -1;
-    if (stat(p, &st) != 0 || st.st_size <= 0 || (size_t)st.st_size >= max) return -1;
+    if (!name || !key || !out || max < 2 || fc_path(p, sizeof p, name, "")) return -1;
+    if (stat(p, &st) != 0 || st.st_size <= 0) return -1;
     long age = (long)time(NULL) - (long)st.st_mtime;
     if (age < 0 || age > max_age_s) return -1;        /* the clock went back, or too old */
     FILE * f = fopen(p, "rb");
     if (!f) return -1;
-    size_t n = fread(out, 1, (size_t)st.st_size, f);
+    char line[512];
+    unsigned long len = 0;
+    unsigned sum = 0;
+    int used = 0, ok = 0;
+    if (fgets(line, sizeof line, f) && sscanf(line, "FTC2 %lu %x %n", &len, &sum, &used) == 2 && used > 0) {
+        size_t kl = strlen(line);
+        if (kl > 0 && line[kl - 1] == '\n') line[--kl] = 0;
+        ok = (size_t)used <= kl && strcmp(line + used, key) == 0 && len > 0 && len < max;
+    }
+    long r = -1;
+    if (ok && fread(out, 1, len, f) == len && fgetc(f) == EOF && fc_sum(out, len) == sum) {
+        ((char *)out)[len] = 0;
+        if (mtime) *mtime = st.st_mtime;
+        r = (long)len;
+    }
     fclose(f);
-    if (n != (size_t)st.st_size) return -1;
-    ((char *)out)[n] = 0;
-    if (mtime) *mtime = st.st_mtime;
-    return (long)n;
+    return r;
 }

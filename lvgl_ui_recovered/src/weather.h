@@ -92,6 +92,11 @@ void weather_other_temp_text(char * out, size_t n);
 float weather_hour_display_temp(const weather_hour_t * h);
 void weather_get_lat_lon(double * lat, double * lon);
 
+/* Names the place the user has set (name + Lat/Lon). The saved answers of
+ * the weather and the rain (fetchcache.h) are kept under it, so after a
+ * change of place the answer of the old place is not shown. */
+void weather_cache_key(char * out, size_t n);
+
 /* Thread safety primitives */
 void weather_lock(void);
 void weather_unlock(void);

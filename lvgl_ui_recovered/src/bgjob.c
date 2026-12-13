@@ -53,6 +53,10 @@ void bg_thread_begin(int prio) {
     t_bg = 1;
 }
 
+void bg_set_prio(int prio) {
+    t_prio = (prio >= 0 && prio < BG_PRIOS) ? prio : BG_PRIOS - 1;
+}
+
 static void bg_enter(void) {
     if (t_depth++ > 0) return;                      /* nested: this thread already has its turn */
     pthread_mutex_lock(&g_cnt);
