@@ -11,6 +11,8 @@
  * (obj_get) for the forecast's nested day objects.
  */
 #include "weather.h"
+#include "bgjob.h"
+#include "fetchcache.h"
 #include "shell_util.h"
 #include "http.h"
 #include "settings.h"
@@ -475,19 +477,25 @@ static int parse_br_forecast(const char * body, double * lat, double * lon) {
     return 0;
 }
 
+/* The forecast answer (~80 KB; shared with the saved-answer load at start). */
+static char g_fc_body[160 * 1024];
+#define WX_CACHE_FC_S    (60 * 60)       /* saved forecast: good for 1 hour */
+#define WX_CACHE_FEED_S  (3 * 3600)      /* saved buienradar feed: 3 hours */
+
 static int fetch_br_forecast(int id) {
     if (id <= 0) return -1;
     char url[96];
     snprintf(url, sizeof url, "https://forecast.buienradar.nl/2.0/forecast/%d", id);
-    static char body[160 * 1024];       /* ~80 KB today; room for growth */
+    char * body = g_fc_body;            /* ~80 KB today; room for growth */
     for (int attempt = 0; attempt < 2; attempt++) {
         if (attempt > 0) sleep(2);
-        if (http_fetch_to(url, body, sizeof body, 20) != 0) continue;   /* ~80 KB https; slow TLS on a Toon 1 */
+        if (http_fetch_to(url, body, sizeof g_fc_body, 20) != 0) continue;   /* ~80 KB https; slow TLS on a Toon 1 */
         double lat = 0, lon = 0;
         weather_lock();
         int rc = parse_br_forecast(body, &lat, &lon);
         weather_unlock();
         if (rc == 0) {
+            fc_save("wxfc", body, strlen(body));
             /* No coordinates yet (name lookup failed, no manual Lat/Lon): use
                the forecast's own location for the rain tile. */
             if (g_cfg_lat == 0.0 && g_cfg_lon == 0.0 && (lat != 0.0 || lon != 0.0)) {
@@ -747,7 +755,7 @@ static int fetch_radar_image(int full) {
         "/usr/bin/curl -s -f -k -L --max-time 90 -A 'toonui/1.0' "   /* ~0.4 MB: allow a busy Toon 1 time */
         "-o " WEATHER_RADAR_FILE ".tmp '%s' && mv " WEATHER_RADAR_FILE ".tmp " WEATHER_RADAR_FILE,
         url);
-    int rc = system(cmd);
+    int rc = bg_system(cmd);
     return (rc == 0) ? 0 : -1;
 }
 
@@ -804,6 +812,8 @@ static int  g_radar_attempts = 0, g_radar_fetches = 0;
 static int  g_radar_day = -1, g_radar_day_n = 0;
 static long g_radar_day_bytes = 0;
 static int  g_radar_logged_want = 0;
+static long g_radar_t0;                 /* mono s of the first radar poll: this start */
+#define RADAR_BOOT_GRACE_S 60
 
 /* The GIF on disk: its age (-1: none) and whether it has every frame. The
  * frame count is read once per file. */
@@ -827,6 +837,7 @@ static long radar_file_state(int * full) {
  * the views on show need. Returns 0 nothing, 1 still, 2 full, -1 failed. */
 static int radar_poll(void) {
     long now = mono_s();
+    if (!g_radar_t0) g_radar_t0 = now;
     long wu = g_radar_want_until, fu = g_radar_full_until;
     int wanted = now < wu ? (now < fu ? 2 : 1) : 0;
     if (wanted != g_radar_logged_want) {
@@ -839,6 +850,12 @@ static int radar_poll(void) {
     long age = radar_file_state(&file_full);
     int what = weather_radar_due(now, wu, fu, g_radar_retry_at, age, file_full);
     if (!what) return 0;
+    /* First minute of a start: at most the still picture. The moving map is
+     * 700 KB and would fetch on top of weather, rain, calendar and waste. */
+    if (what == 2 && now - g_radar_t0 < RADAR_BOOT_GRACE_S) {
+        if (age < 0 || age >= WEATHER_RADAR_REFRESH_S) what = 1;
+        else return 0;
+    }
 
     g_radar_attempts++;
     int ok = fetch_radar_image(what == 2) == 0;
@@ -1098,8 +1115,27 @@ static int weather_check_name(void) {
 
 static void * wx_thread(void * arg) {
     (void)arg;
-    sleep(5);                            /* initial settling delay for WiFi at boot */
+    bg_thread_begin(BG_PRIO_WEATHER);                   /* fetches one at a time, niced (bgjob.h) */
     static char body[64 * 1024];
+    /* A start of toonui (update, crash): show the saved answers at once. */
+    if (fc_load("wxfc", g_fc_body, sizeof g_fc_body, WX_CACHE_FC_S, NULL) > 0) {
+        double la = 0, lo = 0;
+        weather_lock();
+        int rc = parse_br_forecast(g_fc_body, &la, &lo);
+        weather_unlock();
+        if (rc == 0) {
+            weather_state.connected = 1;
+            fprintf(stderr, "[wx] forecast from the saved answer: %s %.1fC, %d-day %d-hour\n",
+                    weather_state.current_desc, weather_state.current_temp,
+                    weather_state.day_count, weather_state.hour_count);
+        }
+    }
+    if (fc_load("wxfeed", body, sizeof body, WX_CACHE_FEED_S, NULL) > 0) {
+        weather_lock();
+        parse_buienradar_extras(body);
+        weather_unlock();
+    }
+    sleep(5);                            /* initial settling delay for WiFi at boot */
     while (1) {
         /* Weather settings saved: start over on the new location now. Without
            this, a changed city or Lat/Lon only took effect after a UI restart. */
@@ -1130,6 +1166,7 @@ static void * wx_thread(void * arg) {
             weather_lock();
             parse_buienradar_extras(body);
             weather_unlock();
+            fc_save("wxfeed", body, strlen(body));
         } else {
             fprintf(stderr, "[wx] buienradar feed fetch failed (no weather report / radar URL this round)\n");
         }

@@ -8,6 +8,7 @@
  */
 #include "update_check.h"
 #include "http.h"
+#include "bgjob.h"
 #include "settings.h"
 #include "notify.h"
 #include "app_updates.h"
@@ -348,9 +349,11 @@ void update_install_now(void) {
 
 static void * update_thread(void * arg) {
     (void)arg;
-    /* Stagger the first probe by 30 s so we don't fight with boot-time
-     * network setup on the Toon (wifi association can take a moment). */
-    sleep(30);
+    /* The update check is the last job of a start: wait until the process is
+     * 90 s old and no other background fetch has run for 15 s (weather, rain,
+     * calendar, waste, radar, news). At most 10 minutes. */
+    bg_thread_begin(BG_PRIO_UPDATE);
+    bg_wait_idle(90, 15, 600);
     update_check_now();
     app_updates_check_now();      /* marketplace apps, same daily cadence */
     long last_check = (long)time(NULL);

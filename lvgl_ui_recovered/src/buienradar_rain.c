@@ -1,4 +1,6 @@
 #include "buienradar_rain.h"
+#include "bgjob.h"
+#include "fetchcache.h"
 #include "settings.h"
 #include "weather.h"
 #include "http.h"
@@ -188,13 +190,58 @@ static int parse_24h(const char * body, buienradar_rain_snapshot_t * snap) {
     return (count > 0) ? 0 : -1;
 }
 
+/* Hand a parsed forecast to the UI side (s_rain_data). `when`: when it was fetched. */
+static void rain_publish(const buienradar_rain_snapshot_t * temp_snap, time_t when) {
+    pthread_mutex_lock(&s_rain_mtx);
+    if (temp_snap->count_3h > 0) {
+        s_rain_data.count_3h = temp_snap->count_3h;
+        memcpy(s_rain_data.points_3h, temp_snap->points_3h, sizeof(temp_snap->points_3h));
+        snprintf(s_rain_data.summary_3h, sizeof(s_rain_data.summary_3h), "%s", temp_snap->summary_3h);
+        s_rain_data.has_rain_3h = temp_snap->has_rain_3h;
+        s_rain_data.max_mm_3h = temp_snap->max_mm_3h;
+        s_rain_data.last_updated = when;
+        s_rain_data.is_valid = 1;
+    }
+    if (temp_snap->count_24h > 0) {
+        s_rain_data.count_24h = temp_snap->count_24h;
+        memcpy(s_rain_data.points_24h, temp_snap->points_24h, sizeof(temp_snap->points_24h));
+        snprintf(s_rain_data.summary_24h, sizeof(s_rain_data.summary_24h), "%s", temp_snap->summary_24h);
+        s_rain_data.has_rain_24h = temp_snap->has_rain_24h;
+        s_rain_data.max_mm_24h = temp_snap->max_mm_24h;
+    }
+    pthread_mutex_unlock(&s_rain_mtx);
+}
+
+/* Saved answers (fetchcache.h): the 3 h forecast is only good for 20 minutes,
+ * the 24 h one for 3 hours. */
+#define RAIN_CACHE_3H_S   (20 * 60)
+#define RAIN_CACHE_24H_S  (3 * 3600)
+
 static void * rain_thread(void * arg) {
     (void)arg;
-    sleep(6); /* settle WiFi on boot */
+    bg_thread_begin(BG_PRIO_RAIN);                   /* fetches one at a time, niced (bgjob.h) */
 
     static char body_3h[32 * 1024];
     static char body_24h[32 * 1024];
     int tick_24h = 0;
+
+    /* A start of toonui (update, crash): show the last answer at once. */
+    {
+        static buienradar_rain_snapshot_t cached;
+        memset(&cached, 0, sizeof cached);
+        time_t t3 = 0, t24 = 0;
+        if (fc_load("rain3h", body_3h, sizeof body_3h, RAIN_CACHE_3H_S, &t3) > 0 &&
+            parse_3h(body_3h, &cached) == 0)
+            fprintf(stderr, "[rain] 3h forecast from the saved answer (%d points)\n", cached.count_3h);
+        else cached.count_3h = 0;
+        if (fc_load("rain24h", body_24h, sizeof body_24h, RAIN_CACHE_24H_S, &t24) > 0 &&
+            parse_24h(body_24h, &cached) == 0)
+            fprintf(stderr, "[rain] 24h forecast from the saved answer (%d points)\n", cached.count_24h);
+        else cached.count_24h = 0;
+        if (cached.count_3h > 0 || cached.count_24h > 0) rain_publish(&cached, t3 ? t3 : t24);
+    }
+    sleep(6); /* settle WiFi on boot */
+    int ever_fresh = 0;                  /* a 3 h forecast was fetched since this start (not only the saved one) */
 
     while (1) {
         /* Manual Lat/Lon (decimal comma accepted), else the configured place's
@@ -217,6 +264,8 @@ static void * rain_thread(void * arg) {
         fprintf(stderr, "[rain] fetching 3h forecast (%.4f, %.4f)\n", lat, lon);
         if (http_fetch_to(url_3h, body_3h, sizeof(body_3h), 15) == 0) {
             if (parse_3h(body_3h, &temp_snap) == 0) {
+                ever_fresh = 1;
+                fc_save("rain3h", body_3h, strlen(body_3h));
                 fprintf(stderr, "[rain] 3h forecast OK (%d points, '%s')\n",
                         temp_snap.count_3h, temp_snap.summary_3h);
             } else {
@@ -235,6 +284,7 @@ static void * rain_thread(void * arg) {
             fprintf(stderr, "[rain] fetching 24h forecast (%.4f, %.4f)\n", lat, lon);
             if (http_fetch_to(url_24h, body_24h, sizeof(body_24h), 15) == 0) {
                 if (parse_24h(body_24h, &temp_snap) == 0) {
+                    fc_save("rain24h", body_24h, strlen(body_24h));
                     fprintf(stderr, "[rain] 24h forecast OK (%d points, '%s')\n",
                             temp_snap.count_24h, temp_snap.summary_24h);
                 } else {
@@ -245,29 +295,12 @@ static void * rain_thread(void * arg) {
             }
         }
 
-        pthread_mutex_lock(&s_rain_mtx);
-        if (temp_snap.count_3h > 0) {
-            s_rain_data.count_3h = temp_snap.count_3h;
-            memcpy(s_rain_data.points_3h, temp_snap.points_3h, sizeof(temp_snap.points_3h));
-            snprintf(s_rain_data.summary_3h, sizeof(s_rain_data.summary_3h), "%s", temp_snap.summary_3h);
-            s_rain_data.has_rain_3h = temp_snap.has_rain_3h;
-            s_rain_data.max_mm_3h = temp_snap.max_mm_3h;
-            s_rain_data.last_updated = time(NULL);
-            s_rain_data.is_valid = 1;
-        }
-        if (temp_snap.count_24h > 0) {
-            s_rain_data.count_24h = temp_snap.count_24h;
-            memcpy(s_rain_data.points_24h, temp_snap.points_24h, sizeof(temp_snap.points_24h));
-            snprintf(s_rain_data.summary_24h, sizeof(s_rain_data.summary_24h), "%s", temp_snap.summary_24h);
-            s_rain_data.has_rain_24h = temp_snap.has_rain_24h;
-            s_rain_data.max_mm_24h = temp_snap.max_mm_24h;
-        }
-        pthread_mutex_unlock(&s_rain_mtx);
+        rain_publish(&temp_snap, time(NULL));
 
         /* If initial fetch failed, retry quickly (every 10s) until we have data,
          * rather than making the user stare at 'Laden...' for 5 minutes! */
-        if (!s_rain_data.is_valid) {
-            fprintf(stderr, "[rain] no rain forecast data yet — retrying in 10s\n");
+        if (!ever_fresh) {
+            fprintf(stderr, "[rain] no new rain forecast yet — retrying in 10s\n");
             for (int i = 0; i < 10 && !s_rain_wake; i++) {
                 sleep(1);
             }

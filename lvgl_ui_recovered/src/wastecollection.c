@@ -4,6 +4,7 @@
  * existing TSC plugin config is reused without duplication.
  */
 #include "wastecollection.h"
+#include "bgjob.h"
 #include "shell_util.h"
 #include "http.h"
 #include "settings.h"
@@ -602,6 +603,13 @@ static int fetch_ics(void) {
     return parse_ics(body);
 }
 
+/* The plugin's answer. It is written next to the final file and only renamed
+ * over it after it parsed, so a failed fetch no longer destroys the last good
+ * dates (they are shown again at the next start: waste_show_saved). */
+#define WASTE_ICS      "/mnt/data/wastedates.ics"
+#define WASTE_ICS_NEW  "/mnt/data/wastedates.ics.new"
+static char g_ics_body[300 * 1024];
+
 /* Provider-plugin path: run the wastefetch helper (embedded QuickJS runs the
  * real ToonSoftwareCollective provider script) → normalized ICS → parse_ics.
  * This is the full stock-app mimic; covers all ~42 providers. */
@@ -611,7 +619,7 @@ static int fetch_plugin(void) {
         fprintf(stderr, "[waste] error: /mnt/data/wastefetch is missing or not executable\n");
         return -1;
     }
-    unlink("/mnt/data/wastedates.ics");
+    unlink(WASTE_ICS_NEW);
     /* Every argument is shell-quoted: street/city legitimately contain a '
      * ('s-Hertogenbosch, 's-Gravenhage) and all of them come from settings. */
     const char * argv_src[7] = {
@@ -624,9 +632,9 @@ static int fetch_plugin(void) {
     char cmd[2400];
     snprintf(cmd, sizeof cmd,
         "/mnt/data/wastefetch %s %s %s %s %s %s %s "
-        "/mnt/data/wastedates.ics >/tmp/wastefetch.log 2>&1",
+        WASTE_ICS_NEW " >/tmp/wastefetch.log 2>&1",
         q[0], q[1], q[2], q[3], q[4], q[5], q[6]);
-    int rc = system(cmd);
+    int rc = bg_system(cmd);
     /* Log the output so the one-shot fetch can be debugged on-device without recompiling */
     FILE * f = fopen("/tmp/wastefetch.log", "r");
     if (f) {
@@ -636,13 +644,32 @@ static int fetch_plugin(void) {
         fclose(f);
     }
     if (rc != 0) return -1;
-    f = fopen("/mnt/data/wastedates.ics", "r");
+    f = fopen(WASTE_ICS_NEW, "r");
     if (!f) return -1;
-    static char body[300 * 1024];
-    size_t n = fread(body, 1, sizeof body - 1, f);
+    char * body = g_ics_body;
+    size_t n = fread(body, 1, sizeof g_ics_body - 1, f);
     body[n] = 0; fclose(f);
-    if (!strstr(body, "VEVENT")) return -1;
-    return parse_ics(body);
+    if (!strstr(body, "VEVENT")) { unlink(WASTE_ICS_NEW); return -1; }
+    int pr = parse_ics(body);
+    if (pr == 0) rename(WASTE_ICS_NEW, WASTE_ICS);       /* now it is the saved answer */
+    else unlink(WASTE_ICS_NEW);
+    return pr;
+}
+
+/* A start of toonui: show the dates of the last good fetch at once. Only the
+ * provider-plugin path writes that file. Past dates are skipped by parse_ics. */
+static int waste_has_address(void);
+static void waste_show_saved(void) {
+    if (!settings.waste_plugin[0] || strcmp(settings.waste_plugin, "0") == 0) return;
+    if (!waste_has_address()) return;
+    FILE * f = fopen(WASTE_ICS, "r");
+    if (!f) return;
+    size_t n = fread(g_ics_body, 1, sizeof g_ics_body - 1, f);
+    g_ics_body[n] = 0; fclose(f);
+    if (strstr(g_ics_body, "VEVENT") && parse_ics(g_ics_body) == 0) {
+        waste_state.connected = 1;
+        fprintf(stderr, "[waste] dates from the saved answer\n");
+    }
 }
 
 /* An address (or calendar) to fetch for. The provider plugin has a default
@@ -664,7 +691,9 @@ static int is_waste_configured(void) {
 
 static void * waste_thread(void * arg) {
     (void)arg;
-    sleep(5);                            /* initial settling delay for WiFi at boot */
+    bg_thread_begin(BG_PRIO_WASTE);                   /* fetches one at a time, niced (bgjob.h) */
+    waste_show_saved();                  /* the dates from the last fetch, at once */
+    sleep(20);                           /* WiFi settles; rain, weather and calendar go first */
     int idle_logged = 0;
     while (1) {
         int ok = 0;

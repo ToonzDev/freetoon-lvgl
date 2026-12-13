@@ -8,6 +8,7 @@
  */
 #define _GNU_SOURCE
 #include "news.h"
+#include "bgjob.h"
 #include "settings.h"
 
 #include <stdio.h>
@@ -288,6 +289,8 @@ static pthread_t    g_fetch_thread = 0;
 
 static void * fetch_thread(void * arg) {
     (void)arg;
+    bg_thread_begin(BG_PRIO_NEWS);           /* fetches one at a time, niced (bgjob.h) */
+    sleep(10);                   /* not in the first seconds of a start: the UI draws then */
     static char buf[131072];     /* RSS feeds fit comfortably in 128 KB */
     for (;;) {
         if (settings.news_enabled && settings.news_rss_url[0]) {
@@ -315,10 +318,10 @@ static void * fetch_thread(void * arg) {
                 char cmd[600];
                 snprintf(cmd, sizeof cmd,
                     "curl -k -s -L -m 20 -A 'Mozilla/5.0 (freetoon-news)' '%s' 2>/dev/null", u);
-                FILE * f = popen(cmd, "r");
+                FILE * f = bg_popen(cmd, "r");
                 if (!f) continue;
                 size_t got = fread(buf, 1, sizeof buf - 1, f);
-                pclose(f);
+                bg_pclose(f);
                 buf[got] = 0;
                 if (got > 64) {
                     char fname[64];
@@ -373,11 +376,11 @@ int news_test_feed(const char * raw_url, char * msg, size_t msgsz) {
     char cmd[600];
     snprintf(cmd, sizeof cmd,
         "curl -k -s -L -m 15 -A 'Mozilla/5.0 (freetoon-news)' '%s' 2>/dev/null", url);
-    FILE * f = popen(cmd, "r");
+    FILE * f = bg_popen(cmd, "r");
     if (!f) { snprintf(msg, msgsz, "Kon curl niet starten"); return -1; }
     static char buf[131072];
     size_t got = fread(buf, 1, sizeof buf - 1, f);
-    pclose(f);
+    bg_pclose(f);
     buf[got] = 0;
     if (got < 32) { snprintf(msg, msgsz, "Geen data ontvangen (controleer verbinding)"); return -1; }
 

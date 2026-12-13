@@ -15,6 +15,8 @@
  */
 #define _GNU_SOURCE
 #include "calendar.h"
+#include "bgjob.h"
+#include "fetchcache.h"
 #include "strutil.h"
 #include "settings.h"
 #include "anim_overlay.h"
@@ -1035,6 +1037,64 @@ int calendar_refresh_now(void) {
     return ok;
 }
 
+/* ---- Saved events (fetchcache.h) ----
+ * The list that was last published, kept in RAM: a start of toonui shows the
+ * agenda at once and fetches again a few seconds later. The file holds a
+ * header (magic, event size, count, a hash of the sources) and the events;
+ * anything that does not match (new build, other calendar sources) is ignored. */
+#define CAL_CACHE_MAGIC  0x43414C31u
+#define CAL_CACHE_AGE_S  (6 * 3600)
+typedef struct { unsigned magic, evsize, n, sig; } cal_cache_hdr_t;
+
+static unsigned cal_sig_hash(const char * s) {
+    unsigned h = 5381;
+    while (*s) h = h * 33u + (unsigned char)*s++;
+    return h;
+}
+
+static void cal_cache_save(const calendar_event_t * ev, int n, const char * sig) {
+    if (n < 0 || n > CAL_MAX) return;
+    size_t len = sizeof(cal_cache_hdr_t) + (size_t)n * sizeof ev[0];
+    char * buf = malloc(len);
+    if (!buf) return;
+    cal_cache_hdr_t h = { CAL_CACHE_MAGIC, (unsigned)sizeof ev[0], (unsigned)n, cal_sig_hash(sig) };
+    memcpy(buf, &h, sizeof h);
+    if (n) memcpy(buf + sizeof h, ev, (size_t)n * sizeof ev[0]);
+    fc_save("calendar", buf, len);
+    free(buf);
+}
+
+static void cal_cache_show(void) {
+    if (!settings.calendar_enabled ||
+        !(settings.calendar_ha_entity[0] || settings.calendar_ics_url[0])) return;
+    char sig[sizeof settings.calendar_ics_url + sizeof settings.calendar_ha_entity + 2];
+    snprintf(sig, sizeof sig, "%s|%s", settings.calendar_ha_entity, settings.calendar_ics_url);
+    size_t max = sizeof(cal_cache_hdr_t) + (size_t)CAL_MAX * sizeof(calendar_event_t) + 2;
+    char * buf = malloc(max);
+    if (!buf) return;
+    long len = fc_load("calendar", buf, max, CAL_CACHE_AGE_S, NULL);
+    cal_cache_hdr_t h;
+    if (len < (long)sizeof h) { free(buf); return; }
+    memcpy(&h, buf, sizeof h);
+    if (h.magic != CAL_CACHE_MAGIC || h.evsize != sizeof(calendar_event_t) || h.n > CAL_MAX ||
+        h.sig != cal_sig_hash(sig) ||
+        (size_t)len != sizeof h + (size_t)h.n * sizeof(calendar_event_t)) { free(buf); return; }
+    static calendar_event_t ev[CAL_MAX];
+    char today[12];
+    today_str(today, sizeof today);
+    int m = 0;
+    for (unsigned i = 0; i < h.n; i++) {
+        calendar_event_t e;
+        memcpy(&e, buf + sizeof h + i * sizeof e, sizeof e);
+        if (strcmp(e.date, today) >= 0) ev[m++] = e;      /* days that are over are dropped */
+    }
+    free(buf);
+    if (m > 0) {
+        calendar_publish(ev, m, 1);
+        fprintf(stderr, "[calendar] %d events from the saved answer\n", m);
+    }
+}
+
 static int calendar_refresh_locked(void) {
     if (!settings.calendar_enabled) { calendar_publish(NULL, 0, 0); return 0; }
     /* Heap, not BSS — the iCal scratch is multi-MB now (full feeds). Allocated
@@ -1138,6 +1198,7 @@ static int calendar_refresh_locked(void) {
         qsort(tmp, n, sizeof tmp[0], ev_cmp);
         if (n > CAL_MAX) n = CAL_MAX;
         calendar_publish(tmp, n, 1);            /* applied on the UI thread */
+        if (!g_cal_partial) cal_cache_save(tmp, n, sig);
         g_cal_last_n = n;
         if (!g_cal_partial) g_cal_have_complete = 1;
         calendar_check_birthday(tmp, n, today);
@@ -1156,6 +1217,7 @@ static volatile int g_cal_wake = 0;
  * (the fetch does blocking curl I/O and must never run on the UI thread). */
 static void * kick_thread(void * arg) {
     (void)arg;
+    bg_thread_begin(BG_PRIO_CALENDAR);
     calendar_refresh_now();
     return NULL;
 }
@@ -1241,7 +1303,9 @@ static void calendar_check_notifications(void) {
 
 static void * cal_thread(void * arg) {
     (void)arg;
-    sleep(5);                            /* initial settling delay for WiFi at boot */
+    bg_thread_begin(BG_PRIO_CALENDAR);   /* fetches one at a time, niced (bgjob.h) */
+    cal_cache_show();                    /* the saved events first (fetchcache.h) */
+    sleep(15);                           /* WiFi settles; rain and weather go first */
     int since_refresh = 100000;          /* force a full fetch on the first tick */
     int partial_streak = 0;              /* quick retries for a missing feed */
     int fail_streak = 0;                 /* refreshes in a row with nothing fetched */
