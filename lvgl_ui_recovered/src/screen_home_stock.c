@@ -357,9 +357,12 @@ static void render_slot(slot_t * s) {
         break;
     case TT_WATERP: {
         s->val = mklabel(s->card, "-- bar", OSL(40), C_TITLE); lv_obj_align(s->val, LV_ALIGN_CENTER, 0, SY(-2));
+        /* The low-pressure banner sits at the bottom of the card, and the number moves
+         * up while it shows (refresh_slot), so the red value stays readable. It used to
+         * sit 18 px under the centre and covered most of the number. */
         s->banner = lv_obj_create(s->card);
-        lv_obj_set_size(s->banner, SX(G_COLW - 24), SY(46));
-        lv_obj_align(s->banner, LV_ALIGN_CENTER, 0, SY(18));
+        lv_obj_set_size(s->banner, SX(G_COLW - 24), SY(36));
+        lv_obj_align(s->banner, LV_ALIGN_BOTTOM_MID, 0, SY(-8));
         lv_obj_set_style_bg_color(s->banner, lv_color_hex(C_ALERT), 0);
         lv_obj_set_style_radius(s->banner, SX(4), 0);
         lv_obj_set_style_border_width(s->banner, 0, 0);
@@ -445,6 +448,8 @@ static void refresh_slot(slot_t * s) {
         lv_label_set_text(s->val, b);
         int low = (have && wp < 1.0f);
         lv_obj_set_style_text_color(s->val, lv_color_hex(low ? C_ALERT : C_TITLE), 0);
+        /* room for the banner under the number (no redraw when the place is unchanged) */
+        lv_obj_align(s->val, LV_ALIGN_CENTER, 0, SY(low ? -14 : -2));
         if (s->banner) (low ? lv_obj_clear_flag : lv_obj_add_flag)(s->banner, LV_OBJ_FLAG_HIDDEN);
         break; }
     case TT_INDOOR:  snprintf(b, sizeof b, "%.1f°", toon_state.indoor_temp); comma(b); lv_label_set_text(s->val, b); break;
