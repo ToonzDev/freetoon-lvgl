@@ -134,11 +134,7 @@ settings_t settings = {
     .anim_birthday_enabled    = 1,
     .anim_seasonal_enabled    = 1,
     .anim_dim_enabled         = 0,
-#ifdef TOON1
-    .weather_anim_enabled     = 0,   /* off by default on Toon 1 until measured on a device */
-#else
-    .weather_anim_enabled     = 1,
-#endif
+    .weather_anim_enabled     = 1,   /* also on Toon 1: no measurable CPU cost on .24 (2026-12-13) */
     .anim_duration_sec        = 25,
     .home_theme               = 0,
     .home_light_mode          = 0,
