@@ -47,6 +47,7 @@ typedef enum {
     LT_WEATHER_NOW,     /* "Weer nu": outside temperature + weather icon (as DB_WEATHER on the dim screen) */
     LT_RADAR,           /* Buienradar radar map, still or animated (radar_view.c) */
     LT_CAMERA,          /* doorbell camera: tap = start the stream + the doorbell overlay */
+    LT_PINNED,          /* "Vastgepind": HA devices flagged Home, as the old layout's strips (tile_pinned.c) */
     LT_COUNT
 } layout_tile_type_t;
 
@@ -106,6 +107,11 @@ void dim_layout_reset_default(void);
 const char * dim_block_name(int id); /* human label for the dim editor */
 
 void layout_reset_default(void);   /* overwrite g_layout with the built-in default */
+/* Once, for a Toon 2 that still showed the old fixed home layout (custom_layout_enabled=0,
+ * removed in 1.0.37): the default layout made to look like it. The Agenda tile only stays
+ * when the calendar is on; with pinned devices a Vastgepind tile takes the middle column
+ * (or its lower part, under the Agenda). Does not save. */
+void layout_migrate_legacy(int calendar_on, int have_pins);
 
 /* Named presets — files at <data>/toonui_layout_<name>.cfg. An empty name maps
  * to the default toonui_layout.cfg. */

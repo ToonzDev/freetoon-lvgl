@@ -181,7 +181,8 @@ typedef struct {
      * offline"). 1 → those tiles get LV_OBJ_FLAG_HIDDEN so the home
      * screen drops the corresponding rectangles entirely. The user
      * picks one or the other in Settings → Integrations. */
-    int hide_offline_tiles;
+    int hide_offline_tiles;          /* unused since 1.0.37 (only worked on the old fixed layout);
+                                      * kept so the fields after it keep their offsets (plugin ABI) */
 
     /* Tile-reassignment slots (Phase 2 of marketplace). Each holds the id
      * of an installed integration whose tile should replace the matching
@@ -555,6 +556,10 @@ extern settings_t settings;
 
 void settings_load(void);
 void settings_save(void);
+/* 1 when toonui.cfg still had custom_layout_enabled=0 (Toon 2 on the old fixed home layout,
+ * removed in 1.0.37): the home screen migrates the layout once (layout_migrate_legacy) and
+ * saves, which drops the old key. */
+extern int settings_legacy_layout;
 void vnc_apply_state(int enabled);
 
 /* Strip control chars (<0x20) from a string in place — keeps user-entered

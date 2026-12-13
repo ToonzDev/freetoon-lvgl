@@ -78,7 +78,6 @@ static lv_obj_t * sw_int_p1_elec;
 static lv_obj_t * sw_int_p1_water;
 static lv_obj_t * sw_int_vent;
 static lv_obj_t * sw_int_ha;
-static lv_obj_t * sw_int_hide_offline;
 
 static void integ_dirty_hint(void) {
     if (!lbl_integ_hint) return;
@@ -308,13 +307,6 @@ static void on_int_ha(lv_event_t * e) {
     settings.enable_ha       = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     integ_dirty_hint();
     settings_save();
-}
-/* Hide-offline-tiles toggle. Takes effect on the next refresh tick — no
- * restart needed because apply_offline_tile_visibility() reads the flag
- * fresh every time. Doesn't dirty the integ_hint (no restart required). */
-static void on_int_hide_offline(lv_event_t * e) {
-    settings.hide_offline_tiles =
-        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
 }
 /* Energy source. Every poller runs regardless; the tiles just read the chosen
  * one through energy.c, so switching is live — but persist it. Changing to/from
@@ -728,9 +720,7 @@ void open_integrations_modal(lv_event_t * e) {
     row_switch(r, settings.video_enabled, on_int_video);
     y += 84;
 
-    r = panel_row(p, y, tr("Offline tegels volledig verbergen", "Hide offline tiles entirely"), NULL);
-    sw_int_hide_offline = row_switch(r, settings.hide_offline_tiles, on_int_hide_offline);
-    y += 92;
+    y += 8;
 
     lbl_integ_hint = lv_label_create(p);
     lv_obj_set_style_text_font(lbl_integ_hint, SF(18), 0);

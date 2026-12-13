@@ -29,6 +29,8 @@ static const char * cfg_path(void) {
     return "toonui.cfg";
 }
 
+int settings_legacy_layout = 0;
+
 settings_t settings = {
     .auto_dim_enabled  = 1,
     .auto_dim_seconds  = 10,
@@ -527,6 +529,11 @@ void settings_load(void) {
                 }
             }
         }
+        else if (strcmp(k, "custom_layout_enabled") == 0) {   /* read once: old fixed layout -> migrate */
+#ifndef TOON1
+            if (iv == 0) settings_legacy_layout = 1;
+#endif
+        }
         else if (strcmp(k, "active_layout")       == 0) snprintf(settings.active_layout, sizeof settings.active_layout, "%s", v);
         else if (strcmp(k, "auto_update_enabled") == 0) settings.auto_update_enabled = iv;
         else if (strcmp(k, "auto_update_hour")    == 0) settings.auto_update_hour = (iv < 0 || iv > 23) ? 2 : iv;
@@ -593,7 +600,6 @@ void settings_load(void) {
         else if (strcmp(k, "ha_solar_total_entity") == 0)
             snprintf(settings.ha_solar_total_entity, sizeof settings.ha_solar_total_entity, "%s", v);
         else if (strcmp(k, "boot_picker_enabled") == 0) settings.boot_picker_enabled = iv;
-        else if (strcmp(k, "hide_offline_tiles")  == 0) settings.hide_offline_tiles = iv;
         else if (strcmp(k, "update_check_enabled") == 0) settings.update_check_enabled = iv;
         else if (strcmp(k, "update_channel")       == 0) settings.update_channel = !!iv;
         else if (strcmp(k, "vnc_enabled")     == 0) settings.vnc_enabled = iv;
@@ -1372,7 +1378,6 @@ static void settings_write_file(void) {
     if (settings.ha_solar_total_entity[0]) fprintf(f, "ha_solar_total_entity=%s\n", settings.ha_solar_total_entity);
     fprintf(f, "tile_flows=%s\n", settings.tile_flows);
     fprintf(f, "boot_picker_enabled=%d\n", settings.boot_picker_enabled);
-    fprintf(f, "hide_offline_tiles=%d\n",  settings.hide_offline_tiles);
     fprintf(f, "update_check_enabled=%d\n", settings.update_check_enabled);
     fprintf(f, "update_channel=%d\n", settings.update_channel);
     if (settings.tile_slot_energy[0]) fprintf(f, "tile_slot_energy=%s\n", settings.tile_slot_energy);

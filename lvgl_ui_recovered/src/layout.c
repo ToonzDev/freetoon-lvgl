@@ -82,6 +82,26 @@ static const layout_tile_t DEFAULTS[] = {
     { LT_SLOT,          1,   6,  4,  6, 4, 1,  7 },
 };
 
+void layout_migrate_legacy(int calendar_on, int have_pins) {
+    layout_reset_default();
+    int ci = -1;
+    for (int i = 0; i < g_layout.count; i++)
+        if (g_layout.tiles[i].type == LT_CALENDAR && g_layout.tiles[i].page == 0) ci = i;
+    if (ci < 0) return;
+    layout_tile_t * cal = &g_layout.tiles[ci];
+    if (!calendar_on && have_pins) {
+        cal->type = LT_PINNED;                          /* the whole middle column */
+    } else if (!calendar_on) {
+        for (int i = ci; i + 1 < g_layout.count; i++) g_layout.tiles[i] = g_layout.tiles[i + 1];
+        g_layout.count--;                               /* empty, as the old layout was there */
+    } else if (have_pins && g_layout.count < LAYOUT_MAX_TILES) {
+        layout_tile_t p = *cal;
+        cal->h = 3;
+        p.type = LT_PINNED; p.row = cal->row + 3; p.h = 2;
+        g_layout.tiles[g_layout.count++] = p;
+    }
+}
+
 void layout_reset_default(void) {
     g_layout.count = (int)(sizeof DEFAULTS / sizeof DEFAULTS[0]);
     if (g_layout.count > LAYOUT_MAX_TILES) g_layout.count = LAYOUT_MAX_TILES;
@@ -436,6 +456,7 @@ void layout_type_min(int type, int * min_w, int * min_h) {
         case LT_WEATHER_NOW:  w = 2; h = 2; break;
         case LT_RADAR:        w = 2; h = 2; break;
         case LT_CAMERA:       w = 2; h = 1; break;
+        case LT_PINNED:       w = 3; h = 2; break;
         default:              w = 0; h = 0; break;
     }
     if (min_w) *min_w = w;
@@ -468,6 +489,7 @@ const char * layout_type_name(int type) {
         case LT_WEATHER_NOW: return "Weer nu";
         case LT_RADAR:       return "Radar";
         case LT_CAMERA:      return "Camera";
+        case LT_PINNED:      return "Vastgepind";
         default:             return "?";
     }
 }

@@ -1746,7 +1746,7 @@ static int handle_settings_get(int fd) {
         "\"enable_p1_elec\":%d,\"enable_p1_water\":%d,\"enable_vent\":%d,"
         "\"enable_ha\":%d,\"enable_zwave\":%d,\"vnc_enabled\":%d,"
         "\"enable_domoticz\":%d,\"domoticz_host\":\"%s\",\"domoticz_user\":\"%s\","
-        "\"hide_offline_tiles\":%d,\"boot_picker_enabled\":%d,"
+        "\"boot_picker_enabled\":%d,"
         "\"update_check_enabled\":%d,\"update_channel\":%d,"
         "\"ha_host\":\"%s\",\"life360_a_entity\":\"%s\",\"life360_a_name\":\"%s\","
         "\"life360_b_entity\":\"%s\",\"life360_b_name\":\"%s\","
@@ -1775,7 +1775,7 @@ static int handle_settings_get(int fd) {
         settings.enable_p1_elec, settings.enable_p1_water, settings.enable_vent,
         settings.enable_ha, settings.enable_zwave, settings.vnc_enabled,
         settings.enable_domoticz, settings.domoticz_host, settings.domoticz_user,
-        settings.hide_offline_tiles, settings.boot_picker_enabled,
+        settings.boot_picker_enabled,
         settings.update_check_enabled, settings.update_channel,
         settings.ha_host, settings.life360_a_entity, settings.life360_a_name,
         settings.life360_b_entity, settings.life360_b_name,
@@ -1883,7 +1883,6 @@ static int handle_settings_post(int fd, const char * body) {
             vnc_apply_state(settings.vnc_enabled);
         }
     }
-    if (extract_int(body, "hide_offline_tiles", &iv)) settings.hide_offline_tiles = !!iv;
     if (extract_int(body, "boot_picker_enabled", &iv))settings.boot_picker_enabled = !!iv;
     if (extract_int(body, "update_check_enabled", &iv))settings.update_check_enabled = !!iv;
     if (extract_int(body, "update_channel", &iv))      settings.update_channel = !!iv;

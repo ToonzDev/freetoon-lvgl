@@ -43,6 +43,7 @@
 #include "tile_wxnow.h"
 #include "tile_smartplug.h"
 #include "tile_sonos.h"
+#include "tile_pinned.h"
 #include "home_internal.h"
 #include "radar_view.h"
 #include "homey_parse.h"   /* hy_fold_text */
@@ -170,6 +171,7 @@ static char       g_current_rot_id[48] = "";
 
 /* Smart plug tile (LT_SMARTPLUG) */
 static lv_obj_t * tile_smartplug = NULL;
+static lv_obj_t * tile_pinned = NULL;      /* Vastgepind (LT_PINNED, tile_pinned.c) */
 
 /* Binnenklimaat tile (LT_CLIMATE, #56): the Toon 2's own humidity + CO2/TVOC
  * sensor (toon_state.humidity / eco2 / tvoc). */
@@ -206,9 +208,8 @@ static const lv_font_t * font_for(int px) {
     return &lv_font_montserrat_12;
 }
 
-/* Whole-tile pointers so refresh_cb can flip their offline labels or
- * hide them entirely based on the matching enable_* flag +
- * settings.hide_offline_tiles. NULL until the screen is built. */
+/* Whole-tile pointers so refresh_cb can flip their offline labels and
+ * apply the layout's visibility. NULL until the screen is built. */
 static lv_obj_t * tile_water    = NULL;
 static lv_obj_t * tile_family   = NULL;
 static lv_obj_t * tile_vent     = NULL;
@@ -2289,6 +2290,7 @@ static void refresh_cb(lv_timer_t * t) {
 
     update_tile_lights();
     sp_tile_update();
+    pn_tile_update();
     cl_tile_update();
     wxn_tile_update();
     tf_tile_update();
@@ -2879,6 +2881,13 @@ static void home_show_page(int n) {
             else ui_obj_add_flag(tile_rain, LV_OBJ_FLAG_HIDDEN);
         }
     }
+    if (tile_pinned) {
+        const layout_tile_t * Lpn = layout_find(LT_PINNED);
+        if (Lpn && Lpn->page == 0) {
+            if (n == 0 && Lpn->visible) ui_obj_clear_flag(tile_pinned, LV_OBJ_FLAG_HIDDEN);
+            else ui_obj_add_flag(tile_pinned, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
     if (tile_smartplug) {
         const layout_tile_t * Lsp = layout_find(LT_SMARTPLUG);
         if (Lsp && Lsp->page == 0) {
@@ -3417,6 +3426,19 @@ static void open_family_map(lv_event_t * e) {
 lv_obj_t * screen_home_create(void) {
     vent_homey_start();
     if (scr_root) return scr_root;
+
+    /* Once, after the update that removed the old fixed home layout: a Toon 2 that still
+     * showed it gets a tile layout that looks like it, its pinned devices in a Vastgepind
+     * tile. Saving the settings drops the old key, so this runs only once. */
+    if (settings_legacy_layout) {
+        settings_legacy_layout = 0;
+        int pins = pn_pinned_count();
+        layout_migrate_legacy(settings.calendar_enabled, pins > 0);
+        layout_save_named(settings.active_layout);
+        settings_save();
+        fprintf(stderr, "[home] old fixed layout -> tile layout (calendar %d, %d pinned)\n",
+                settings.calendar_enabled, pins);
+    }
 
     scr_root = lv_obj_create(NULL);
     ui_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
@@ -4058,6 +4080,14 @@ lv_obj_t * screen_home_create(void) {
 
     sp_tile_build(tile_smartplug, sp_t.title);   /* name, on/off button, watts (tile_smartplug.c) */
 
+    /* Vastgepind tile: the HA devices flagged Home (tile_pinned.c) */
+    if (layout_find(LT_PINNED)) {
+        tile_t pn_t;
+        make_tile(scr_root, 0, 0, 300, 200, LT_PINNED, tr("Vastgepind", "Pinned"), 0x4a6fa5, pn_tile_tap, &pn_t);
+        tile_pinned = pn_t.tile;
+        pn_tile_build(tile_pinned, pn_t.title);
+    }
+
     /* Binnenklimaat tile (#56), stacked so it fits the 2x2 minimum:
      * humidity big + caption, then the air-quality word (coloured) and
      * CO2 / TVOC on one line. Not tappable (no detail screen). */
@@ -4677,6 +4707,8 @@ void screen_home_destroy(void) {
         tl_pop_slot = -1;
         tile_smartplug = NULL;
         sp_tile_forget();
+        tile_pinned = NULL;
+        pn_tile_forget();
         tile_climate = NULL;
         tile_clockstudio = NULL;
         tile_hflows = NULL;

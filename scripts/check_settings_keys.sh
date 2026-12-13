@@ -13,8 +13,10 @@ set -eu
 SRC="${1:-$(dirname "$0")/../lvgl_ui_recovered/src/settings.c}"
 
 # Read-only on purpose: old names that settings_load still accepts and maps
-# onto a key that IS saved. Add a key here only with that reason.
+# onto a key that IS saved, or reads once for a migration. Add a key here only
+# with one of those reasons.
 LEGACY="
+custom_layout_enabled
 camera_enabled
 camera_overlay
 camera_rtp
