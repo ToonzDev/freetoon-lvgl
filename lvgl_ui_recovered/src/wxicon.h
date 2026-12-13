@@ -14,8 +14,8 @@
 /* Subtle animation (see wxicon.c): one shared 1 s timer moves the layers a few pixels (1 frame a
  * second, home and dim screen alike). Rain and snow fall through a box cut off at the bottom of the icon,
  * the sun turns on the spot, the mist lines drift in turns, and the lightning flashes quickly now and
- * then. Off with settings.weather_anim_enabled, with the master settings.anim_enabled, and on the
- * dim screen unless settings.anim_dim_enabled ("Visible on dim screen") is on. */
+ * then. Off with settings.weather_anim_enabled or the master settings.anim_enabled; on the dim screen
+ * too (settings.anim_dim_enabled is for the overlay effects only), only the lightning does not flash. */
 typedef struct wxicon_s {
     lv_obj_t * l[3];                 /* back, main, front */
     lv_obj_t * clip, * drops;        /* falling rain / snow: a box and its picture, made when needed */

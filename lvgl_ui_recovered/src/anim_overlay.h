@@ -25,8 +25,8 @@ typedef enum {
     ANIM_EFFECT_HEARTS,
     ANIM_EFFECT_SINT,
     ANIM_EFFECT_CHRISTMAS,
-    ANIM_EFFECT_EASTER,      /* eggs pop up from the bottom, a rabbit hops */
-    ANIM_EFFECT_KINGSDAY,    /* orange confetti */
+    ANIM_EFFECT_EASTER,      /* Easter bunnies hopping over the tiles */
+    ANIM_EFFECT_KINGSDAY,    /* orange crowns and Dutch flags falling */
     ANIM_EFFECT_BALLS,       /* balls that bounce on the tiles and the floor */
     ANIM_EFFECT_BLOCKS,      /* blocky pixel figures walking around */
     ANIM_EFFECT_COUNT

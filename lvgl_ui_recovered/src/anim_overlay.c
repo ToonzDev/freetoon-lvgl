@@ -143,7 +143,7 @@ static lv_img_dsc_t * s_heart[ROT_ZOOMS][HEART_ANGLES];
 static lv_img_dsc_t * s_pres[PRES_ZOOMS][PRES_ANGLES];
 #define CROWN_ZOOMS 2                       /* King's Day crowns: two sizes, rocked like leaves */
 static const uint16_t CROWN_ZOOM[CROWN_ZOOMS] = { 190, 250 };
-static lv_img_dsc_t * s_crown[CROWN_ZOOMS][15];
+static lv_img_dsc_t * s_crown[CROWN_ZOOMS][LEAF_ANGLES];
 
 static lv_img_dsc_t * rot_frame(lv_img_dsc_t ** slot, const lv_img_dsc_t * src, int zoom, int angle) {
     if (*slot) return *slot;
@@ -693,8 +693,15 @@ static void anim_timer_tick(lv_timer_t * timer) {
             time_t now_sec = anim_now();
             struct tm tm_now;
             if (localtime_r(&now_sec, &tm_now) && tm_now.tm_yday != s_active_day) {
-                anim_overlay_stop();
-                return;
+                /* A seasonal window that runs on past midnight (fireworks into 1 Jan,
+                 * Christmas, Easter Monday): carry on into the new day instead of a gap
+                 * until the next seasonal check. */
+                if (settings.anim_seasonal_enabled && anim_seasonal_effect(&tm_now) == s_current_effect) {
+                    s_active_day = tm_now.tm_yday;
+                } else {
+                    anim_overlay_stop();
+                    return;
+                }
             }
         }
     }
@@ -1054,7 +1061,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
     } else if (effect == ANIM_EFFECT_BALLS) {
         active_limit = 8;                 /* 4 on a Toon 1 */
     } else if (effect == ANIM_EFFECT_EASTER) {
-        active_limit = 6;                 /* six bunnies (3 on a Toon 1) */
+        active_limit = 6;                 /* six bunnies (4 on a Toon 1: halved, at least 4) */
     } else if (effect == ANIM_EFFECT_CHRISTMAS) {
         active_limit = (s_stop_tick == 0) ? 14 : 20;
     } else if (s_stop_tick == 0) {
@@ -1227,6 +1234,13 @@ void anim_overlay_check_seasonal(void) {
     /* Once per effect and day: if the user stops it, it stays stopped. */
     static int s_done_year = -1, s_done_yday = -1, s_done_effect = -1;
     if (tm.tm_year == s_done_year && tm.tm_yday == s_done_yday && (int)eff == s_done_effect) return;
+
+    /* Already playing (carried on past midnight): today's turn is this one. */
+    if (s_current_effect == eff) {
+        s_done_year = tm.tm_year; s_done_yday = tm.tm_yday; s_done_effect = (int)eff;
+        s_seasonal_running = eff;
+        return;
+    }
 
     /* A manual or birthday effect is playing: leave it alone and look again later. */
     if (s_current_effect != ANIM_EFFECT_NONE || s_pending_effect > 0) return;

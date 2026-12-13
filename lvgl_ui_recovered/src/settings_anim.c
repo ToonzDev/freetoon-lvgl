@@ -190,7 +190,7 @@ void open_anim_modal(lv_event_t * e) {
     /* Four switches, two by two. */
     sw_anim_en   = anim_switch_cell(p,   4, y,      tr("Animaties aan", "Animations on"),                settings.anim_enabled,          on_anim_enabled_change);
     sw_anim_bday = anim_switch_cell(p, 404, y,      tr("Verjaardagen", "Birthdays"),                      settings.anim_birthday_enabled, on_anim_bday_change);
-    sw_anim_seas = anim_switch_cell(p,   4, y + 62, tr("Seizoenen (Sint, Kerst)", "Seasons (Sint, Xmas)"), settings.anim_seasonal_enabled, on_anim_seas_change);
+    sw_anim_seas = anim_switch_cell(p,   4, y + 62, tr("Seizoenen en feestdagen", "Seasons and holidays"), settings.anim_seasonal_enabled, on_anim_seas_change);
     sw_anim_dim  = anim_switch_cell(p, 404, y + 62, tr("In dimstand", "On dim screen"),                   settings.anim_dim_enabled,      on_anim_dim_change);
     sw_anim_wx   = anim_switch_cell(p,   4, y + 124, tr("Weeranimaties", "Weather animations"),           settings.weather_anim_enabled,  on_weather_anim_change);
     y += 200;

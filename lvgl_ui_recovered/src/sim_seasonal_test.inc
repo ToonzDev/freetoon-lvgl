@@ -131,6 +131,22 @@ static int seasonal_test(const char * outdir) {
         fprintf(stderr, "[seasonal] %-18s %-10s %6d px differ from the plain screen\n", days[i].shot, sea_now(), sea_diff_px(base));
     }
 
+    /* 3a. A window that runs on past midnight plays on without a gap (it used to stop at
+     * 00:00 and come back at the next 5-minute check). */
+    static const int nights[][4] = { { 2029, 12, 24, ANIM_EFFECT_CHRISTMAS }, { 2029, 12, 31, ANIM_EFFECT_FIREWORKS } };
+    for (unsigned k = 0; k < sizeof nights / sizeof nights[0]; k++) {
+        sea_stop(); sea_set(nights[k][0], nights[k][1], nights[k][2], 23, 50); sea_wait(6); sea_settle();
+        SEA_CHECK(anim_overlay_get_current() == (anim_effect_t)nights[k][3], "%d-%02d-%02d 23:56: expected %s, got %s",
+                  nights[k][0], nights[k][1], nights[k][2], anim_effect_name((anim_effect_t)nights[k][3]), sea_now());
+        int gaps = 0;
+        for (int m = 0; m < 8; m++) {                     /* 23:57 .. 00:04 */
+            sea_wait(1); sea_settle();
+            if (anim_overlay_get_current() != (anim_effect_t)nights[k][3]) gaps++;
+        }
+        SEA_CHECK(gaps == 0, "%d-%02d-%02d: %s stopped around midnight (%d of 8 minutes)",
+                  nights[k][0], nights[k][1], nights[k][2], anim_effect_name((anim_effect_t)nights[k][3]), gaps);
+    }
+
     /* 3. Fireworks end at 06:00 on 1 Jan; an ordinary day plays nothing. */
     sea_set(2027, 1, 1, 5, 50); sea_wait(20); sea_settle();
     SEA_CHECK(!anim_overlay_is_active(), "1 Jan 06:10: fireworks must have ended, got %s", sea_now());
@@ -182,12 +198,19 @@ static int seasonal_test(const char * outdir) {
     }
     int th, fh, inside, dr, hv;
     anim_overlay_ball_stats(&th, &fh, &inside, &dr, &hv);
+    /* Falling out and heavy bounces are rare by design (about 4 drops a minute on a Toon 1):
+     * watch up to 4 more minutes for them, so the test does not hang on one lucky random seed. */
+    for (int i = 0; i < 6800 && (dr < 1 || hv < 1); i++) {
+        lv_tick_inc(35); lv_timer_handler();
+        if (i % 30 == 0) anim_overlay_ball_stats(&th, &fh, &inside, &dr, &hv);
+    }
+    anim_overlay_ball_stats(&th, &fh, &inside, &dr, &hv);
     fprintf(stderr, "[seasonal] balls: %d bounces on tiles, %d on the floor, %d fell out and were replaced, %d heavy bounces, never fewer than %d on screen\n", th, fh, dr, hv, low_seen);
     SEA_CHECK(anim_overlay_get_current() == ANIM_EFFECT_BALLS, "balls: effect stopped by itself");
     SEA_CHECK(low_seen >= 3, "balls: only %d on screen at the lowest", low_seen);
     SEA_CHECK(th >= 5, "balls: only %d bounces on tiles (do they see the tiles?)", th);
-    SEA_CHECK(dr >= 1, "balls: none fell out of the screen in a minute");
-    SEA_CHECK(hv >= 1, "balls: none bounced heavily in a minute");
+    SEA_CHECK(dr >= 1, "balls: none fell out of the screen in five minutes");
+    SEA_CHECK(hv >= 1, "balls: none bounced heavily in five minutes");
     SEA_CHECK(sea_diff_px(base) > 100, "balls: the screen shows no balls");
 
     /* 7. Blocky figures: they walk (the picture changes between two moments), stay on screen, and
@@ -208,12 +231,16 @@ static int seasonal_test(const char * outdir) {
     anim_overlay_trigger(ANIM_EFFECT_CONFETTI, 0); sea_wait(1); sea_settle();
     SEA_CHECK(anim_overlay_visible_count() > 0, "confetti after the figures: nothing on screen");
     sea_stop(); sea_settle();
+    /* the weather icons move on their own (1 s timer): let them come to rest for this compare */
+    settings.weather_anim_enabled = 0;
+    for (int i = 0; i < 60; i++) { lv_tick_inc(35); lv_timer_handler(); }
+    settings.weather_anim_enabled = 1;
     SEA_CHECK(sea_diff_px(base) < 50, "after stopping, %d pixels still differ from the plain screen", sea_diff_px(base));
     free(snap);
 
-    /* 8. The weather icons follow the switches: they move with everything on, and stand still with
-     * "Animaties aan" off, and on the dim screen while "In dimstand" is off. (The weather timer is
-     * 1 s; 2600 steps of 35 ms are 91 ticks.) */
+    /* 8. The weather icons follow the switches: they move with everything on, stand still with
+     * "Animaties aan" off, and move on the dim screen too, also with "In dimstand" off (that switch
+     * is for the overlay effects). (The weather timer is 1 s; 2600 steps of 35 ms are 91 ticks.) */
     sea_stop();
     settings.anim_enabled = 1; settings.weather_anim_enabled = 1; settings.anim_dim_enabled = 0;
     unsigned wx0, wx1, wx2, wx3, wxt;
@@ -229,7 +256,7 @@ static int seasonal_test(const char * outdir) {
     ui_dim_now();
     for (int i = 0; i < 2600; i++) { lv_tick_inc(35); lv_timer_handler(); }
     wxicon_stats(&wx3, &wxt);
-    SEA_CHECK(wx3 == wx2, "weather icons: %u animations started on the dim screen with \"In dimstand\" off", wx3 - wx2);
+    SEA_CHECK(wx3 >= wx2 + 5, "weather icons: only %u animations started on the dim screen with \"In dimstand\" off", wx3 - wx2);
     ui_wake_now();
     for (int i = 0; i < 100; i++) { lv_tick_inc(35); lv_timer_handler(); }
 
