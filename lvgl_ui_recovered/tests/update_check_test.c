@@ -29,6 +29,9 @@ int app_updates_get(char * summary, size_t n) {
 }
 int app_updates_install_all(void) { return 0; }
 void ui_request_restart(void) {}
+/* The background-fetch queue (bgjob.c) is not part of this test: the update thread is never started. */
+void bg_thread_begin(int prio) { (void)prio; }
+void bg_wait_idle(int min_age_s, int quiet_s, int max_s) { (void)min_age_s; (void)quiet_s; (void)max_s; }
 /* ReToon detection: the tests act as a stock FreeToon, so the answer is no. */
 int platform_is_retoon(void) { return 0; }
 

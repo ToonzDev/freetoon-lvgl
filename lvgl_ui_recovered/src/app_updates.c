@@ -6,6 +6,7 @@
  * it must not be called from this background check.
  */
 #include "app_updates.h"
+#include "bgjob.h"
 #include "update_check.h"   /* BUILD_VERSION */
 #include "shell_util.h"
 #include "settings.h"
@@ -270,7 +271,7 @@ int app_updates_install_all(void) {
         char cmd[256];
         snprintf(cmd, sizeof cmd, "%s %s", INSTALL_HELPER, list[i].id);
         fprintf(stderr, "[apps] updating %s to %s\n", list[i].id, list[i].version);
-        if (system(cmd) == 0) ok++;
+        if (bg_system(cmd) == 0) ok++;
         else fprintf(stderr, "[apps] update of %s failed\n", list[i].id);
     }
     app_updates_recompute();

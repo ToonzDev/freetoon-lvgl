@@ -5,6 +5,7 @@
    fork/popen overhead on Toon 1's 400MHz CPU. */
 #define _GNU_SOURCE
 #include "http.h"
+#include "bgjob.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -200,7 +201,7 @@ static int curl_fetch(const char * url, char * out, size_t out_max, int timeout_
     snprintf(cmd, sizeof(cmd),
         "/usr/bin/curl -s -4 %s-L --compressed --max-time %d --connect-timeout %d "
         "-A 'toonui/1.0' '%s'", verify_tls ? "" : "-k ", timeout_s, conn_to, url);
-    FILE * fp = popen(cmd, "r");
+    FILE * fp = bg_popen(cmd, "r");
     if (!fp) return -1;
     size_t got = 0;
     while (got < out_max - 1) {
@@ -209,7 +210,7 @@ static int curl_fetch(const char * url, char * out, size_t out_max, int timeout_
         got += k;
     }
     out[got] = 0;
-    int rc = pclose(fp);
+    int rc = bg_pclose(fp);
     /* A response larger than the buffer fills it and we stop reading; curl then
      * hits SIGPIPE on the now-closed pipe and exits non-zero. The prefix we DID
      * read is still usable (e.g. the newest release's tag_name sits near the top
@@ -262,7 +263,7 @@ int http_fetch_cookies(const char * url, const char * jar, char * out, size_t ou
     snprintf(cmd, sizeof(cmd),
         "/usr/bin/curl -s -4 -k -L --compressed --max-time 8 --connect-timeout 4 "
         "-A 'toonui/1.0' -c '%s' -b '%s' '%s'", jar, jar, url);
-    FILE * fp = popen(cmd, "r");
+    FILE * fp = bg_popen(cmd, "r");
     if (!fp) return -1;
     size_t got = 0;
     while (got < out_max - 1) {
@@ -271,7 +272,7 @@ int http_fetch_cookies(const char * url, const char * jar, char * out, size_t ou
         got += k;
     }
     out[got] = 0;
-    int rc = pclose(fp);
+    int rc = bg_pclose(fp);
     /* A response larger than the buffer fills it and we stop reading; curl then
      * hits SIGPIPE on the now-closed pipe and exits non-zero. The prefix we DID
      * read is still usable (e.g. the newest release's tag_name sits near the top

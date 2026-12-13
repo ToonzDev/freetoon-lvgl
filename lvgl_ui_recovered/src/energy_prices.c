@@ -9,6 +9,7 @@
 #include "energy_prices.h"
 #include "settings.h"
 #include "http.h"
+#include "bgjob.h"
 #include "hist.h"
 #include "stats.h"
 #include <pthread.h>
@@ -559,6 +560,7 @@ static long g_last_periodic = 0;
 
 static void * worker(void * arg) {
     (void)arg;
+    bg_thread_begin(BG_PRIO_PRICES);           /* fetches one at a time, niced (bgjob.h) */
     for (;;) {
         ep_job_t j;
         int have = 0, periodic = 0;

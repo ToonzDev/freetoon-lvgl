@@ -1022,7 +1022,7 @@ do_uninstall() {
               freetoon_retoon_enable freetoon_retoon_client freetoon_solar_acc.dat \
               freetoon_rrd_solardev.cfg freetoon_rrd_meterdev.cfg freetoon_daybase.txt \
               freetoon_preshist.bin freetoon_preshist.bin.tmp freetoon_airhist.bin freetoon_airhist.bin.tmp \
-              wastedates.ics touch_linear qtlog .freetoon_dl.* 2>/dev/null; \
+              wastedates.ics wastedates.ics.new touch_linear qtlog .freetoon_dl.* 2>/dev/null; \
         rm -rf x11vnc-bundle waste_plugins .freetoon_dl.* 2>/dev/null; \
         rm -f /var/volatile/tmp/toonui.log /var/volatile/tmp/x11vnc.log 2>/dev/null; true"
     remote "kill -HUP 1 2>/dev/null || telinit q 2>/dev/null || true"
