@@ -80,6 +80,9 @@ jobs:
           TOONUI_SIM_PRICES=1 "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" soak 30
       - name: Radar player test (ASan)
         run: sh scripts/radar_test.sh lvgl_ui_recovered/build-sim-asan/toonui-sim-asan
+      - name: Home switch test (ASan)
+        # dark home <-> stock home, each switch frees the other home
+        run: SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan home-switch-test
       - name: Build sim (Toon 2 and Toon 1 geometry)
         working-directory: lvgl_ui_recovered/src
         run: |
