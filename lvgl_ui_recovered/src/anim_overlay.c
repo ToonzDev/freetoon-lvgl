@@ -177,10 +177,10 @@ static void rot_set_angle(particle_t * p, int angle) {
         p->sf_ai = -1;
         return;
     }
-    if (lv_img_get_src(p->img) == src) {                    /* was the fallback */
-        lv_img_set_zoom(p->img, 256);
-        lv_img_set_angle(p->img, 0);
-    }
+    /* A frame is drawn as it is: no zoom or angle left over from a fallback,
+     * of this or an earlier effect (LVGL ignores an unchanged value). */
+    lv_img_set_zoom(p->img, 256);
+    lv_img_set_angle(p->img, 0);
     lv_img_set_src(p->img, f);
     /* centred where the rotated original's centre (32,32) was */
     lv_obj_set_pos(p->img, 32 - (lv_coord_t)f->header.w / 2, 32 - (lv_coord_t)f->header.h / 2);
@@ -225,10 +225,8 @@ static void snowflake_set_angle(particle_t * p, int angle_tenth_deg) {
         p->sf_ai = -1;
         return;
     }
-    if (lv_img_get_src(p->img) == &icon_anim_snowflake) {   /* was the fallback */
-        lv_img_set_zoom(p->img, 256);
-        lv_img_set_angle(p->img, 0);
-    }
+    lv_img_set_zoom(p->img, 256);                           /* see rot_set_angle */
+    lv_img_set_angle(p->img, 0);
     lv_img_set_src(p->img, f);
     /* centred where the rotated original's centre (32,32) was */
     lv_obj_set_pos(p->img, 32 - (lv_coord_t)f->header.w / 2, 32 - (lv_coord_t)f->header.h / 2);
@@ -924,6 +922,17 @@ void anim_overlay_init(void) {
     s_seasonal_timer = lv_timer_create((lv_timer_cb_t)anim_overlay_check_seasonal, 3600000, NULL);
 }
 
+/* Free all pre-made frames. No image may point at one (snowflake, balloon,
+ * leaf, heart, present) when they are freed, hidden particles included. */
+static void release_frames(void) {
+    for (int i = 0; i < MAX_PARTICLES; i++)
+        if (s_particles[i].img) {
+            lv_img_set_src(s_particles[i].img, &icon_anim_snowflake);
+            img_plain(&s_particles[i]);
+        }
+    snowflake_frames_free();
+}
+
 static void anim_overlay_apply_stop(void) {
     s_current_effect = ANIM_EFFECT_NONE;
     s_stop_tick = 0;
@@ -938,13 +947,7 @@ static void anim_overlay_apply_stop(void) {
     if (s_overlay) {
         lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
     }
-    /* No image may point at a frame (snowflake, balloon) that is freed next. */
-    for (int i = 0; i < MAX_PARTICLES; i++)
-        if (s_particles[i].img) {
-            lv_img_set_src(s_particles[i].img, &icon_anim_snowflake);
-            img_plain(&s_particles[i]);
-        }
-    snowflake_frames_free();
+    release_frames();
     ui_dim_timers_update();   /* dimmed: back to the slow timer rates */
 }
 
@@ -955,6 +958,9 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
     }
     if (!s_overlay) anim_overlay_init();
 
+    /* Another effect: drop the previous one's frames, or switching effects
+     * without a stop (HA / Telegram triggers) keeps them all (~2.9 MB on Toon 1). */
+    if (s_current_effect != ANIM_EFFECT_NONE && s_current_effect != effect) release_frames();
     s_current_effect = effect;
     if (duration_sec < 0) duration_sec = settings.anim_duration_sec > 0 ? settings.anim_duration_sec : 25;
     if (duration_sec == 0) {
