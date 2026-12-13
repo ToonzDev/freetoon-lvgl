@@ -1188,10 +1188,11 @@ static lv_obj_t * sim_wxicons_create(void) {
  *   flags  SCR_OWNED     built per open and handed to ui_push_owned (the stack
  *                        deletes it on back): the soak opens and closes these
  *          SCR_SELF_PUSH fn pushes itself and returns NULL: not rendered by `all`
+ *          SCR_WINDOW    a Settings window (modal_open): `all` renders it only with SIM_WINDOWS=1
  *   prep   optional: sets up mock data right before fn runs (NULL = none)
  * Add a new screen here, nowhere else. A screen opened with ui_push_owned in
  * the app must carry SCR_OWNED so the soak covers it. */
-enum { SCR_OWNED = 1, SCR_SELF_PUSH = 2 };
+enum { SCR_OWNED = 1, SCR_SELF_PUSH = 2, SCR_WINDOW = 4 };
 typedef struct { const char * name; create_fn fn; unsigned flags; void (*prep)(void); } sim_screen_t;
 
 static lv_obj_t * soak_chart(void) { return screen_chart_24h_create(NULL); }
@@ -1241,6 +1242,25 @@ extern void screen_waste_show(void);
 extern void screen_calendar_show(void);
 static lv_obj_t * sim_waste_overlay(void) { lv_obj_t * s = lv_obj_create(NULL); screen_waste_show(); return s; }
 static lv_obj_t * sim_calendar_overlay(void) { lv_obj_t * s = lv_obj_create(NULL); screen_calendar_show(); return s; }
+
+/* Settings windows (modal_open): the Settings screen with one window open on the top layer.
+ * Flag SCR_WINDOW: `all` renders them only with SIM_WINDOWS=1 (so the CI layout matrix keeps
+ * its scope); `toonui-sim win_<name> out.ppm` always works. render_one() closes them again. */
+#define SIM_WIN(fn) extern void fn(lv_event_t * e); \
+    static lv_obj_t * sim_win_##fn(void) { lv_obj_t * s = screen_settings_create(); fn(NULL); return s; }
+SIM_WIN(open_web_modal)          SIM_WIN(open_pin_settings_modal)  SIM_WIN(open_anim_modal)
+SIM_WIN(open_calendar_modal)     SIM_WIN(open_boiler_remote_modal) SIM_WIN(open_client_modal)
+SIM_WIN(open_domoticz)           SIM_WIN(open_homey)               SIM_WIN(open_hue)
+SIM_WIN(open_display_modal)      SIM_WIN(open_weather_modal)       SIM_WIN(open_waste_modal)
+SIM_WIN(open_heating_modal)      SIM_WIN(open_presets_modal)       SIM_WIN(open_vent_homey_modal)
+SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
+SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
+SIM_WIN(open_otbridge_modal)     SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
+SIM_WIN(open_rotate_modal)       SIM_WIN(open_uimode_modal)
+extern void screen_settings_open_tile_slot_single_modal(int slot);
+static lv_obj_t * sim_win_slot(void) {
+    lv_obj_t * s = screen_settings_create(); screen_settings_open_tile_slot_single_modal(0); return s;
+}
 /* The news reader (an overlay on lv_layer_top) over a blank screen; no feeds in the sim, so
  * it shows its "nothing loaded" text. */
 static lv_obj_t * sim_news_overlay(void) { lv_obj_t * s = lv_obj_create(NULL); nw_tap(NULL); return s; }
@@ -1297,6 +1317,33 @@ static const sim_screen_t SCREENS[] = {
      * again, so a top-layer overlay after it renders blank (waste and calendar do today). */
     { "news",          sim_news_overlay,                  0,         NULL },
     { "inbox",         sim_inbox_overlay,                 0,         NULL },
+    { "win_web",          sim_win_open_web_modal,          SCR_WINDOW, NULL },
+    { "win_pin",          sim_win_open_pin_settings_modal, SCR_WINDOW, NULL },
+    { "win_anim",         sim_win_open_anim_modal,         SCR_WINDOW, NULL },
+    { "win_calendar",     sim_win_open_calendar_modal,     SCR_WINDOW, NULL },
+    { "win_boiler",       sim_win_open_boiler_remote_modal, SCR_WINDOW, NULL },
+    { "win_client",       sim_win_open_client_modal,       SCR_WINDOW, NULL },
+    { "win_domoticz",     sim_win_open_domoticz,           SCR_WINDOW, NULL },
+    { "win_homey",        sim_win_open_homey,              SCR_WINDOW, NULL },
+    { "win_hue",          sim_win_open_hue,                SCR_WINDOW, NULL },
+    { "win_display",      sim_win_open_display_modal,      SCR_WINDOW, NULL },
+    { "win_weather",      sim_win_open_weather_modal,      SCR_WINDOW, NULL },
+    { "win_waste",        sim_win_open_waste_modal,        SCR_WINDOW, NULL },
+    { "win_heating",      sim_win_open_heating_modal,      SCR_WINDOW, NULL },
+    { "win_presets",      sim_win_open_presets_modal,      SCR_WINDOW, NULL },
+    { "win_vent_homey",   sim_win_open_vent_homey_modal,   SCR_WINDOW, NULL },
+    { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
+    { "win_ha",           sim_win_open_ha_entities_modal,  SCR_WINDOW, NULL },
+    { "win_mqtt",         sim_win_open_mqtt_modal,         SCR_WINDOW, NULL },
+    { "win_news",         sim_win_open_news_modal,         SCR_WINDOW, NULL },
+    { "win_notify",       sim_win_open_notify_modal,       SCR_WINDOW, NULL },
+    { "win_sound",        sim_win_open_sound_modal,        SCR_WINDOW, NULL },
+    { "win_otbridge",     sim_win_open_otbridge_modal,     SCR_WINDOW, NULL },
+    { "win_telegram",     sim_win_open_telegram_modal,     SCR_WINDOW, NULL },
+    { "win_tile_slots",   sim_win_open_tile_slots_modal,   SCR_WINDOW, NULL },
+    { "win_slot",         sim_win_slot,                    SCR_WINDOW, NULL },
+    { "win_rotate",       sim_win_open_rotate_modal,       SCR_WINDOW, NULL },
+    { "win_uimode",       sim_win_open_uimode_modal,       SCR_WINDOW, NULL },
     { "adapters",      screen_adapters_create,            0,         NULL },
     { "meteradapters", screen_meteradapters_create,       0,         NULL },
     { "domoticz",      screen_domoticz_create,            0,         NULL },
@@ -1472,6 +1519,112 @@ static void render_one(create_fn fn, const char * out) {
     dump_ppm(out);
     screen_calendar_close();                   /* a modal must not cover the next screen of `all` */
     nw_modal_dismiss();                        /* nor the news reader (on lv_layer_top too) */
+    screen_settings_close_modals();            /* nor a Settings window (win_*) */
+}
+
+/* `wintest [dir]`: self-test of the Settings windows (modal_open, ui_page overlays).
+ *   1. Nested: Integraties, then Home Assistant from it. The second window lies above the
+ *      first; its X closes only itself and Integraties is the current window again; the
+ *      X of Integraties then leaves the top layer as it was.
+ *   2. Light mode switched inside the open Scherm window: the window, its header, the X
+ *      and the title take the light colours at once (settings_apply_theme()).
+ * With a dir, it writes the shots wintest_*.ppm there. Exit 1 when a check fails. */
+extern lv_obj_t * cur_modal;
+static int wt_n, wt_fail;
+static void wt_check(int ok, const char * what) {
+    wt_n++;
+    if (!ok) wt_fail++;
+    fprintf(stderr, "[wintest] %s %s\n", ok ? "ok  " : "FAIL", what);
+}
+static void wt_shot(const char * dir, const char * name) {
+    if (!dir) return;
+    char p[300];
+    snprintf(p, sizeof p, "%s/wintest_%s.ppm", dir, name);
+    dump_ppm(p);
+}
+/* The X of a window: the ui_page header is child 1 of the window, the X its first child. */
+static lv_obj_t * wt_x(lv_obj_t * win) {
+    lv_obj_t * hdr = win ? lv_obj_get_child(win, 1) : NULL;
+    return hdr ? lv_obj_get_child(hdr, 0) : NULL;
+}
+static lv_obj_t * wt_find_label(lv_obj_t * o, const char * text) {
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), text)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t * f = wt_find_label(lv_obj_get_child(o, i), text);
+        if (f) return f;
+    }
+    return NULL;
+}
+static int wt_same(lv_color_t a, uint32_t hex) { return lv_color_to32(a) == lv_color_to32(lv_color_hex(hex)); }
+extern void open_ha_entities_modal(lv_event_t * e);
+
+static int sim_wintest(const char * dir) {
+    settings.home_light_mode = 0;
+    lv_obj_t * s = screen_settings_create();
+    lv_scr_load(s);
+    pump(20);
+    uint32_t top0 = lv_obj_get_child_cnt(lv_layer_top());
+
+    /* 1. nested windows */
+    open_integrations_modal(NULL);
+    pump(20);
+    lv_obj_t * a = cur_modal;
+    wt_check(a && lv_obj_get_parent(a) == lv_layer_top(), "Integraties opens as a window on the top layer");
+    open_ha_entities_modal(NULL);
+    pump(20);
+    lv_obj_t * b = cur_modal;
+    wt_check(b && b != a, "Home Assistant opens as a second window");
+    wt_check(b && a && lv_obj_get_index(b) > lv_obj_get_index(a), "the second window lies above the first");
+    wt_shot(dir, "nested");
+    lv_obj_t * xb = wt_x(b);
+    wt_check(xb && lv_obj_check_type(xb, &lv_btn_class), "the second window has its X");
+    if (xb) lv_event_send(xb, LV_EVENT_CLICKED, NULL);
+    pump(20);
+    wt_check(cur_modal == a, "its X closes it; Integraties is the current window again");
+    wt_check(!lv_obj_is_valid(b) && lv_obj_is_valid(a), "only the second window is gone");
+    wt_shot(dir, "nested_back");
+    lv_obj_t * xa = wt_x(a);
+    if (xa) lv_event_send(xa, LV_EVENT_CLICKED, NULL);
+    pump(20);
+    wt_check(cur_modal == NULL && !lv_obj_is_valid(a), "the X of Integraties closes it too");
+    wt_check(lv_obj_get_child_cnt(lv_layer_top()) == top0, "the top layer is as before");
+
+    /* 2. light mode switched while the Scherm window is open */
+    open_display_modal(NULL);
+    pump(20);
+    lv_obj_t * w = cur_modal;
+    wt_shot(dir, "display_dark");
+    lv_obj_t * lbl = w ? wt_find_label(w, tr("Licht thema (alle schermen)", "Light theme (all screens)")) : NULL;
+    lv_obj_t * sw = NULL;
+    if (lbl) {
+        lv_obj_t * row = lv_obj_get_parent(lbl);
+        for (uint32_t i = 0; i < lv_obj_get_child_cnt(row); i++)
+            if (lv_obj_check_type(lv_obj_get_child(row, i), &lv_switch_class)) sw = lv_obj_get_child(row, i);
+    }
+    wt_check(sw != NULL, "Scherm has the light theme switch");
+    if (sw) {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+        lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
+    }
+    pump(20);
+    wt_check(settings.home_light_mode == 1, "the switch turns light mode on");
+    wt_check(w && lv_obj_is_valid(w) && cur_modal == w, "the window stays open");
+    if (w && lv_obj_is_valid(w)) {
+        lv_obj_t * hdr = lv_obj_get_child(w, 1);
+        lv_obj_t * x = wt_x(w);
+        lv_obj_t * title = hdr ? lv_obj_get_child(hdr, 1) : NULL;
+        wt_check(wt_same(lv_obj_get_style_bg_color(w, LV_PART_MAIN), THEME_BG), "window background is the light page colour");
+        wt_check(hdr && wt_same(lv_obj_get_style_bg_color(hdr, LV_PART_MAIN), THEME_BG), "header background is the light page colour");
+        wt_check(x && wt_same(lv_obj_get_style_bg_color(x, LV_PART_MAIN), THEME_BTN_BG), "the X is a light button");
+        wt_check(title && wt_same(lv_obj_get_style_text_color(title, LV_PART_MAIN), THEME_TEXT_HI), "the title is dark text");
+    }
+    wt_shot(dir, "display_light");
+    screen_settings_close_modals();
+    pump(20);
+    settings.home_light_mode = 0;
+
+    fprintf(stderr, "[wintest] %d checks, %d failed\n", wt_n, wt_fail);
+    return wt_fail ? 1 : 0;
 }
 
 /* `clientlink` with SIM_CLIENT_API=1: one call per second against the
@@ -2312,11 +2465,17 @@ int main(int argc, char ** argv) {
         return sim_soak(rounds);
     }
 
+    if (!strcmp(mode, "wintest")) {
+        const char * dir = (argc > 2) ? argv[2] : NULL;
+        return sim_wintest(dir);
+    }
+
     if (!strcmp(mode, "all")) {
         const char * dir = (argc > 2) ? argv[2] : "/tmp";
         char path[256];
         for (int i = 0; i < N_SCREENS; i++) {
             if (SCREENS[i].flags & SCR_SELF_PUSH) continue;
+            if ((SCREENS[i].flags & SCR_WINDOW) && !getenv("SIM_WINDOWS")) continue;
             if (SCREENS[i].prep) SCREENS[i].prep();
             snprintf(path, sizeof path, "%s/sim_%s.ppm", dir, SCREENS[i].name);
             g_check_name = SCREENS[i].name;

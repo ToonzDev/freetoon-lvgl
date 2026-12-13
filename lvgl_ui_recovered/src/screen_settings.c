@@ -4,8 +4,8 @@
  * that category's controls.
  *
  * Modal infrastructure:
- *   modal_open(title, h)  builds a dimmed backdrop + centred panel and
- *                         returns the panel for the caller to fill.
+ *   modal_open(title, h)  builds a full-screen ui_page overlay (title, X) and
+ *                         returns its scrolling body for the caller to fill.
  *   modal_close()         tears it down (async-deleted) and persists.
  * Only one category modal is open at a time, so the per-control widget
  * pointers below are simply reassigned each time a modal is built.
@@ -25,6 +25,7 @@
 #include "energy.h"   /* water_meter_m3 */
 #include "notify_ext.h"
 #include "theme.h"
+#include "ui_page.h"   /* the Settings windows are ui_page overlays (modal_open) */
 #include "i18n.h"
 #include "domoticz.h"
 #include "homey.h"
@@ -290,54 +291,44 @@ void screen_settings_close_modals(void) {
     }
 }
 
-/* Build a dimmed full-screen backdrop + centred panel. Returns the panel;
-   caller positions its content below y≈64 (title + close button live there). */
+/* Build a Settings window: a full-screen ui_page overlay (title left, X top right, the same
+   frame as every other page) with a scrolling body. Returns the body; callers place their
+   content from y = 70 down (the page header is 70 high). */
 int g_modal_wide = 0;   /* next modal_open: near screen width (set just before the call) */
-lv_obj_t * modal_open(const char * title, int panel_h) {
-    /* Parent on the TOP LAYER, not lv_scr_act(): the Settings grid scrolls, and
-     * a backdrop parented to the scrolled screen sits at content-(0,0) — i.e.
-     * above the viewport once you've scrolled down to a low tile (e.g. Agenda),
-     * so the centered panel's top runs off-screen ("scroll the whole screen up
-     * to see it"). The top layer is a fixed full-screen overlay that's never
-     * scrolled, so the panel always centers on the real screen — and it still
-     * works when a modal is opened from the home screen too. */
-    if (cur_modal) parent_modal = cur_modal;  /* nesting: save the modal underneath */
-    cur_modal = lv_obj_create(lv_layer_top());
-    lv_obj_remove_style_all(cur_modal);
-    lv_obj_set_size(cur_modal, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_pos(cur_modal, 0, 0);
-    lv_obj_set_style_bg_color(cur_modal, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(cur_modal, LV_OPA_70, 0);
-    lv_obj_clear_flag(cur_modal, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(cur_modal, LV_OBJ_FLAG_CLICKABLE);          /* tap-outside target */
-    lv_obj_add_event_cb(cur_modal, modal_close, LV_EVENT_CLICKED, NULL);
 
-    /* Full screen (2026-12-11, user's choice; was a 860-wide window over a dimmed backdrop):
-     * the page covers the screen, the X closes it (no tap-outside any more). The content
-     * column keeps its old width (860 design px, or near the screen width with
-     * g_modal_wide), centred, so every caller's x / y offsets still fit; only the height
-     * grows to the whole screen, so lists get more room to scroll. panel_h is ignored. */
+/* The page's X: close the topmost window our way (timers, keyboard, save) and tell ui_page
+ * we did it (return 1), so it does not delete the page a second time. */
+static int modal_x_hook(void * ud) {
+    (void)ud;
+    modal_close(NULL);
+    return 1;
+}
+
+lv_obj_t * modal_open(const char * title, int panel_h) {
+    /* On the TOP LAYER (UI_PAGE_OVERLAY), not lv_scr_act(): the Settings grid scrolls, and a
+     * window parented to the scrolled screen would sit at content-(0,0), above the viewport.
+     * The top layer is never scrolled, and it also works when a window is opened from the
+     * home screen. */
+    if (cur_modal) parent_modal = cur_modal;  /* nesting: save the window underneath */
+    ui_page_t pg = ui_page_create(title, UI_PAGE_OVERLAY);
+    ui_page_set_on_close(&pg, modal_x_hook, NULL);
+    cur_modal = pg.root;
+    lv_obj_add_flag(cur_modal, LV_OBJ_FLAG_CLICKABLE);         /* taps must not reach the screen below */
+    lv_obj_del(pg.content);                                    /* our own scrolling body instead */
+
+    /* The content column keeps its old width (860 design px, or near the screen width with
+     * g_modal_wide), centred, so every caller's x / y offsets still fit. panel_h is ignored:
+     * the window is the whole screen. */
     (void)panel_h;
     int mw = g_modal_wide ? DISP_HOR - SX(24) : SX(860);
     g_modal_wide = 0;
     if (mw > DISP_HOR) mw = DISP_HOR;
     int side = (DISP_HOR - mw) / 2;                             /* empty strip left and right */
-    lv_obj_t * panel = lv_obj_create(cur_modal);
-    lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(panel, DISP_HOR, DISP_VER);
-    lv_obj_set_pos(panel, 0, 0);
-    lv_obj_set_style_bg_color(panel, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
-    lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(panel, 0, 0);
-    lv_obj_set_style_radius(panel, 0, 0);
-    lv_obj_set_style_pad_all(panel, 0, 0);
-    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);              /* stop taps reaching backdrop */
 
     /* Scrollable body hosting caller controls: the whole screen, so a swipe anywhere
      * scrolls (also in the side strips, without catching a slider). Content starts at
-     * (0,0) inside the column so existing callers' y-offsets (e.g. y=70) place it below
-     * the fixed 64px header. */
-    lv_obj_t * body = lv_obj_create(panel);
+     * (0,0) inside the column, so callers' y = 70 lands just below the header. */
+    lv_obj_t * body = lv_obj_create(cur_modal);
     lv_obj_set_size(body, DISP_HOR, DISP_VER);
     lv_obj_set_pos(body, 0, 0);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
@@ -350,46 +341,17 @@ lv_obj_t * modal_open(const char * title, int panel_h) {
     lv_obj_set_scroll_dir(body, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
 
-    /* Fixed top header bar on top of the scrolling body so title & "X" never scroll off:
-     * the title at the left like the other screens (ui_page), the X 12 px from the edge. */
-    lv_obj_t * hdr = lv_obj_create(panel);
-    lv_obj_set_size(hdr, DISP_HOR, SY(64));
-    lv_obj_set_pos(hdr, 0, 0);
-    lv_obj_set_style_bg_color(hdr, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
-    lv_obj_set_style_bg_opa(hdr, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(hdr, 0, 0);
-    lv_obj_set_style_radius(hdr, 0, 0);
-    lv_obj_set_style_pad_hor(hdr, 0, 0);
-    lv_obj_set_style_pad_ver(hdr, 0, 0);
-    lv_obj_clear_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(hdr, LV_OBJ_FLAG_CLICKABLE);
+    /* The page header stays on top of the scrolling body and gets the page background, so
+     * rows scroll under it instead of through the title. Children of the window are then
+     * body (0) and header (1); settings_apply_theme() relies on that order. */
+    lv_obj_set_style_bg_color(pg.header, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(pg.header, LV_OPA_COVER, 0);
+    lv_obj_add_flag(pg.header, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_move_foreground(pg.header);
 
-    lv_obj_t * x = lv_btn_create(hdr);
-    int x_w = (DISP_HOR < 1000) ? 68 : 74;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_set_size(x, x_w, x_h);
-    lv_obj_align(x, LV_ALIGN_RIGHT_MID, -SX(12), 0);
-
-    lv_obj_t * t = lv_label_create(hdr);
-    lv_obj_set_style_text_font(t, SF(28), 0);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(t, DISP_HOR - SX(24) - x_w - SX(12) - SX(16));   /* stops before the X */
-    lv_label_set_text(t, title);
-    lv_obj_align(t, LV_ALIGN_LEFT_MID, SX(24), 0);
-    lv_obj_set_style_bg_color(x, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(x, 12, 0);
-    lv_obj_set_ext_click_area(x, (DISP_VER < 600) ? 6 : 10);
-    lv_obj_add_event_cb(x, modal_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(x);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_font(xl, SF(22), 0);
-    lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(xl);
-
-    /* After the caller fills this panel, wire a pop-up keyboard to every
+    /* After the caller fills this window, wire a pop-up keyboard to every
      * textarea it created (runs on the next LVGL tick). */
-    lv_async_call(settings_attach_kb_async, panel);
+    lv_async_call(settings_attach_kb_async, cur_modal);
     return body;
 }
 

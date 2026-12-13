@@ -376,9 +376,10 @@ static void settings_apply_theme(void) {
         }
     }
     if (cur_modal) {
-        lv_obj_t * panel = lv_obj_get_child(cur_modal, 0);
-        if (panel) {
-            lv_obj_set_style_bg_color(panel, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
+        /* The window is a ui_page overlay (modal_open): body (child 0), header (child 1). */
+        lv_obj_t * panel = cur_modal;
+        {
+            lv_obj_set_style_bg_color(panel, lv_color_hex(THEME_BG), 0);
             uint32_t pc = lv_obj_get_child_cnt(panel);
             for (uint32_t pci = 0; pci < pc; pci++) {
                 lv_obj_t * ch = lv_obj_get_child(panel, pci);
@@ -399,15 +400,18 @@ static void settings_apply_theme(void) {
                         }
                     }
                 } else if (pci == 1) {
-                    /* Header bar */
-                    lv_obj_set_style_bg_color(ch, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
+                    /* Header: the X (a button with its label) and the title */
+                    lv_obj_set_style_bg_color(ch, lv_color_hex(THEME_BG), 0);
                     uint32_t hc = lv_obj_get_child_cnt(ch);
-                    if (hc > 0) lv_obj_set_style_text_color(lv_obj_get_child(ch, 0), lv_color_hex(THEME_TEXT_HI), 0);
-                    if (hc > 1) {
-                        lv_obj_t * xbtn = lv_obj_get_child(ch, 1);
-                        lv_obj_set_style_bg_color(xbtn, lv_color_hex(THEME_BTN_BG), 0);
-                        if (lv_obj_get_child_cnt(xbtn) > 0)
-                            lv_obj_set_style_text_color(lv_obj_get_child(xbtn, 0), lv_color_hex(THEME_TEXT_HI), 0);
+                    for (uint32_t hi = 0; hi < hc; hi++) {
+                        lv_obj_t * h = lv_obj_get_child(ch, hi);
+                        if (lv_obj_check_type(h, &lv_btn_class)) {
+                            lv_obj_set_style_bg_color(h, lv_color_hex(THEME_BTN_BG), 0);
+                            if (lv_obj_get_child_cnt(h) > 0)
+                                lv_obj_set_style_text_color(lv_obj_get_child(h, 0), lv_color_hex(THEME_TEXT_HI), 0);
+                        } else if (lv_obj_check_type(h, &lv_label_class)) {
+                            lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_HI), 0);
+                        }
                     }
                 }
             }

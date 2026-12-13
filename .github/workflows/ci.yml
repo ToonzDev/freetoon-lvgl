@@ -83,6 +83,12 @@ jobs:
       - name: Home switch test (ASan)
         # dark home <-> stock home, each switch frees the other home
         run: SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan home-switch-test
+      - name: Settings windows self-test (ASan)
+        # Nested windows (the second X closes only itself) and light mode switched while
+        # the Scherm window is open (the window recolours at once).
+        run: |
+          cd "$(mktemp -d)"
+          "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" wintest
       - name: Build sim (Toon 2 and Toon 1 geometry)
         working-directory: lvgl_ui_recovered/src
         run: |

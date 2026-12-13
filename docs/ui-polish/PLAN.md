@@ -198,7 +198,12 @@ Exit: no `LV_SYMBOL_CLOSE` button outside `ui_page.c`; checker shows 0 header fi
       (wifi, crypto_picker, ha_picker, vent_remote had it top left). `ui_page`: keeps a copy of the full title (a
       LONG_DOT label holds the cut text, so a later refit measured "..." and shrank the title), and
       `ui_page_set_title()` for titles that change. Toon 1 binary 3,304,756 -> 3,296,564 bytes.
-- [ ] Popup variant (settings sub-pages, home selector, dim layout chooser), then the rest: settings,
+- [x] Settings windows (`modal_open`, 27 of them) are `ui_page` overlays (13 Dec): the same header as every
+      page (70 high, title left, the standard X); the page background (`THEME_BG`) instead of the old
+      0x16243a / white panel. Callers are unchanged (content from y = 70, same column). The sim renders each
+      as `win_<name>` (`SIM_WINDOWS=1` adds them to `all`); layout checker findings the same as before
+      (4 on Toon 1, 0 on Toon 2). Toon 1 binary unchanged.
+- [ ] Popup variant (home selector, dim layout chooser), then the rest: settings,
       clock_studio, dim_layout_editor, tile_flows.
       Each with an OLD/NEW sheet.
 
