@@ -105,6 +105,10 @@ jobs:
         run: |
           sh scripts/rain_graph_test.sh lvgl_ui_recovered/build-sim/toonui-sim "$RUNNER_TEMP/rain_sim"
           sh scripts/rain_graph_test.sh lvgl_ui_recovered/build-sim1/toonui-sim1 "$RUNNER_TEMP/rain_sim1"
+      - name: Seasonal effects test (Sint, Christmas, fireworks, hearts, snow)
+        run: |
+          sh scripts/anim_seasonal_test.sh lvgl_ui_recovered/build-sim/toonui-sim "$RUNNER_TEMP/seasonal_sim"
+          sh scripts/anim_seasonal_test.sh lvgl_ui_recovered/build-sim1/toonui-sim1 "$RUNNER_TEMP/seasonal_sim1"
       # ui_check_matrix.sh freezes the clock with faketime so the clock tiles show the same
       # digits on every run. Without it the check still works, on the real clock (it prints a
       # note), so a failed install must not fail the job.

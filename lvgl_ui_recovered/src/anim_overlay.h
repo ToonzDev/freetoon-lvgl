@@ -1,6 +1,8 @@
 #ifndef ANIM_OVERLAY_H
 #define ANIM_OVERLAY_H
 
+#include <time.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -23,6 +25,10 @@ typedef enum {
     ANIM_EFFECT_HEARTS,
     ANIM_EFFECT_SINT,
     ANIM_EFFECT_CHRISTMAS,
+    ANIM_EFFECT_EASTER,      /* eggs pop up from the bottom, a rabbit hops */
+    ANIM_EFFECT_KINGSDAY,    /* orange confetti */
+    ANIM_EFFECT_BALLS,       /* balls that bounce on the tiles and the floor */
+    ANIM_EFFECT_BLOCKS,      /* blocky pixel figures walking around */
     ANIM_EFFECT_COUNT
 } anim_effect_t;
 
@@ -46,6 +52,19 @@ anim_effect_t anim_overlay_get_current(void);
 const char * anim_effect_name(anim_effect_t effect);
 const char * anim_effect_title(anim_effect_t effect);
 anim_effect_t anim_effect_from_name(const char * name);
+
+/* For tests: replace the clock the overlay reads (NULL = the real one), and
+ * count the pieces that are actually on screen (0 when nothing plays). */
+void anim_overlay_set_clock(time_t (*clock_fn)(void));
+int anim_overlay_visible_count(void);
+
+/* For tests: bounces on tiles and on the floor so far, balls whose centre is inside a tile,
+ * balls that fell out of the screen (and were replaced) and heavy bounces. */
+void anim_overlay_ball_stats(int * tile_hits, int * floor_hits, int * stuck_inside, int * dropped, int * heavy);
+
+/* For tests: the highest tile (smallest top, in pixels) a bunny or block figure has stood on,
+ * how often one jumped up to a higher tile, and how many are outside the screen now. */
+void anim_overlay_walk_stats(int * best_top, int * jumps_up, int * outside);
 
 /* Periodic check for seasonal dates (Sinterklaas, New Year, winter snow, etc.) */
 void anim_overlay_check_seasonal(void);

@@ -1,4 +1,5 @@
 #include "anim_overlay.h"
+#include "anim_seasonal.h"
 #include "settings.h"
 #include "display.h"
 #include "screens.h"
@@ -8,6 +9,9 @@
 #include "icon_anim_leaf.h"
 #include "icon_anim_snowflake.h"
 #include "icon_anim_present.h"
+#include "icon_anim_crown.h"
+#include "icon_anim_rabbit_r.h"
+#include "icon_anim_rabbit_l.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +19,7 @@
 #include <time.h>
 
 #define MAX_PARTICLES 24
+#define SEASONAL_CHECK_MS (5 * 60 * 1000)   /* see anim_overlay_check_seasonal() */
 #define TICK_MS ANIM_TICK_MS
 /* Speeds and angles are per step. TSCALE makes a step as long as the 35 ms
  * the numbers were tuned for, so a slower tick (Toon 1) moves the same way. */
@@ -58,6 +63,13 @@ typedef struct {
     int flake;          /* a snowflake: drawn from the pre-rotated frames below */
     int sf_zi, sf_ai;   /* its size and angle step; sf_ai -1 = no frame set yet */
     int rot_kind;       /* ROT_LEAF / ROT_HEART / ROT_PRESENT: pre-rotated frames, 0 = no */
+    lv_obj_t * extra[3]; /* more parts of a block figure; made when first needed, hidden by every other effect */
+    int state;           /* walkers (bunnies, block figures): 0 standing on a tile, 1 in the air */
+    float walk_v;        /* walkers: signed walking speed; its sign is the way they face */
+    float px1, px2, ptop;/* walkers: the left and right end and the top of the tile they stand on */
+    int leave;           /* balls: 1 while falling out of the bottom of the screen */
+    float ax, ay;        /* balls: where the ball was 40 steps ago ... */
+    int an;              /* ... and how many steps ago, to see that it is stuck */
 } particle_t;
 
 /* Pre-rotated snowflakes. Rotating and zooming the snowflake while drawing
@@ -112,7 +124,7 @@ static lv_img_dsc_t * balloon_frame(int bi) {
  * other effects (toonui-sim animbench). Each size/angle step is rendered once,
  * white, and the colour is applied at draw time. Angles are in 0.1 degree.
  * Filled lazily, freed when the effect stops. */
-enum { ROT_NONE = 0, ROT_LEAF, ROT_HEART, ROT_PRESENT };
+enum { ROT_NONE = 0, ROT_LEAF, ROT_HEART, ROT_PRESENT, ROT_CROWN };
 #define ROT_ZOOMS 2                         /* leaves and hearts: two sizes */
 static const uint16_t ROT_ZOOM[ROT_ZOOMS] = { 240, 272 };
 #define LEAF_ANGLES  15                     /* -35..+35 degrees in 5 degree steps */
@@ -129,6 +141,9 @@ static const uint16_t PRES_ZOOM[PRES_ZOOMS] = { 190, 222, 254 };
 static lv_img_dsc_t * s_leaf[ROT_ZOOMS][LEAF_ANGLES];
 static lv_img_dsc_t * s_heart[ROT_ZOOMS][HEART_ANGLES];
 static lv_img_dsc_t * s_pres[PRES_ZOOMS][PRES_ANGLES];
+#define CROWN_ZOOMS 2                       /* King's Day crowns: two sizes, rocked like leaves */
+static const uint16_t CROWN_ZOOM[CROWN_ZOOMS] = { 190, 250 };
+static lv_img_dsc_t * s_crown[CROWN_ZOOMS][15];
 
 static lv_img_dsc_t * rot_frame(lv_img_dsc_t ** slot, const lv_img_dsc_t * src, int zoom, int angle) {
     if (*slot) return *slot;
@@ -155,6 +170,9 @@ static void rot_set_angle(particle_t * p, int angle) {
     if (p->rot_kind == ROT_LEAF) {
         amin = LEAF_MIN; step = LEAF_STEP; n = LEAF_ANGLES; src = &icon_anim_leaf;
         zoom = ROT_ZOOM[p->sf_zi]; row = s_leaf[p->sf_zi];
+    } else if (p->rot_kind == ROT_CROWN) {
+        amin = LEAF_MIN; step = LEAF_STEP; n = LEAF_ANGLES; src = &icon_anim_crown;
+        zoom = CROWN_ZOOM[p->sf_zi]; row = s_crown[p->sf_zi];
     } else if (p->rot_kind == ROT_HEART) {
         amin = HEART_MIN; step = HEART_STEP; n = HEART_ANGLES; src = &icon_anim_heart;
         zoom = ROT_ZOOM[p->sf_zi]; row = s_heart[p->sf_zi];
@@ -204,6 +222,8 @@ static void snowflake_frames_free(void) {
     }
     for (int z = 0; z < PRES_ZOOMS; z++)
         for (int a = 0; a < PRES_ANGLES; a++) frame_free(&s_pres[z][a]);
+    for (int z = 0; z < CROWN_ZOOMS; z++)
+        for (int a = 0; a < LEAF_ANGLES; a++) frame_free(&s_crown[z][a]);
 }
 
 /* Show the flake at angle (0.1 degree). Falls back to rotating while drawing
@@ -248,6 +268,12 @@ static lv_timer_t * s_seasonal_timer = NULL;
 static anim_effect_t s_current_effect = ANIM_EFFECT_NONE;
 static uint32_t s_stop_tick = 0;
 static int s_active_day = -1;
+
+/* The clock the overlay reads. Tests swap it to walk through dates and hours. */
+static time_t (*s_clock)(void) = NULL;
+static time_t anim_now(void) { return s_clock ? s_clock() : time(NULL); }
+void anim_overlay_set_clock(time_t (*clock_fn)(void)) { s_clock = clock_fn; }
+
 static uint32_t s_tick_counter = 0;
 static particle_t s_particles[MAX_PARTICLES];
 static volatile int s_pending_effect = -1;
@@ -315,6 +341,11 @@ static const uint32_t PALETTE_PRESENTS[] = {
     0xfbc02d  /* Festive Gold */
 };
 #define NUM_PRESENTS (sizeof(PALETTE_PRESENTS)/sizeof(PALETTE_PRESENTS[0]))
+
+
+/* Square root through pow(): sqrtf would be a new import on the Toon 1 (its ABI baseline
+ * has pow but not sqrtf). Used a few times per frame at most. */
+static float anim_sqrt(float x) { return x > 0 ? (float)pow((double)x, 0.5) : 0.0f; }
 
 /* Helper random float in range [min, max] */
 static float frand(float min, float max) {
@@ -554,6 +585,8 @@ static void spawn_leaf(particle_t * p, int stagger) {
     lv_obj_clear_flag(p->cont, LV_OBJ_FLAG_HIDDEN);
 }
 
+#include "anim_fun.inc"
+
 static void spawn_heart(particle_t * p, int stagger) {
     p->active = 1;
     /* Bold 64x64 Valentine heart asset with gentle organic size variation */
@@ -657,7 +690,7 @@ static void anim_timer_tick(lv_timer_t * timer) {
     } else {
         /* Continuous mode: check every ~3.5s (100 ticks) if day rolled over past midnight */
         if (s_tick_counter % 100 == 0 && s_active_day >= 0) {
-            time_t now_sec = time(NULL);
+            time_t now_sec = anim_now();
             struct tm tm_now;
             if (localtime_r(&now_sec, &tm_now) && tm_now.tm_yday != s_active_day) {
                 anim_overlay_stop();
@@ -809,6 +842,28 @@ static void anim_step(void) {
             lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
         }
     }
+    else if (s_current_effect == ANIM_EFFECT_KINGSDAY) {
+        for (int i = 0; i < MAX_PARTICLES; i++)
+            if (s_particles[i].active) kings_step(&s_particles[i]);
+    }
+    else if (s_current_effect == ANIM_EFFECT_EASTER) {
+        plats_update();
+        for (int i = 0; i < MAX_PARTICLES; i++)
+            if (s_particles[i].active) bunny_step(&s_particles[i]);
+    }
+    else if (s_current_effect == ANIM_EFFECT_BLOCKS) {
+        plats_update();
+        for (int i = 0; i < MAX_PARTICLES; i++)
+            if (s_particles[i].active) figure_step(&s_particles[i]);
+    }
+    else if (s_current_effect == ANIM_EFFECT_BALLS) {
+        /* the tiles move when the screen changes: read them again then, and once a second */
+        if (lv_scr_act() != s_rect_scr || s_tick_counter % (1000 / TICK_MS) == 1) balls_refresh_rects();
+        for (int i = 0; i < MAX_PARTICLES; i++) {
+            particle_t * p = &s_particles[i];
+            if (p->active) ball_step(p);
+        }
+    }
     else if (s_current_effect == ANIM_EFFECT_HEARTS) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
@@ -917,9 +972,9 @@ void anim_overlay_init(void) {
      * UI loop's wake-ups on an idle screen. */
     s_pending_timer = lv_timer_create(anim_pending_cb, 200, NULL);
 
-    /* Check seasonal auto-triggers on boot and hourly */
+    /* Check seasonal auto-triggers on boot and every 5 minutes */
     anim_overlay_check_seasonal();
-    s_seasonal_timer = lv_timer_create((lv_timer_cb_t)anim_overlay_check_seasonal, 3600000, NULL);
+    s_seasonal_timer = lv_timer_create((lv_timer_cb_t)anim_overlay_check_seasonal, SEASONAL_CHECK_MS, NULL);
 }
 
 /* Free all pre-made frames. No image may point at one (snowflake, balloon,
@@ -961,7 +1016,12 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
     /* Another effect: drop the previous one's frames, or switching effects
      * without a stop (HA / Telegram triggers) keeps them all (~2.9 MB on Toon 1). */
     if (s_current_effect != ANIM_EFFECT_NONE && s_current_effect != effect) release_frames();
+    for (int i = 0; i < MAX_PARTICLES; i++)
+        for (int e = 0; e < 3; e++)
+            if (s_particles[i].extra[e]) lv_obj_add_flag(s_particles[i].extra[e], LV_OBJ_FLAG_HIDDEN);
     s_current_effect = effect;
+    if (effect == ANIM_EFFECT_BALLS) { balls_refresh_rects(); s_hits_tile = s_hits_floor = s_balls_dropped = s_balls_heavy = 0; }
+    if (effect == ANIM_EFFECT_EASTER || effect == ANIM_EFFECT_BLOCKS) { plats_refresh(); s_walk_best_top = 100000; s_walk_jumps_up = 0; }
     if (duration_sec < 0) duration_sec = settings.anim_duration_sec > 0 ? settings.anim_duration_sec : 25;
     if (duration_sec == 0) {
         s_stop_tick = 0; /* Continuous mode: runs all day (24h) until stopped or date changes */
@@ -970,7 +1030,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
     }
     s_tick_counter = 0;
 
-    time_t now_sec = time(NULL);
+    time_t now_sec = anim_now();
     struct tm tm_now;
     if (localtime_r(&now_sec, &tm_now)) {
         s_active_day = tm_now.tm_yday;
@@ -987,6 +1047,14 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
         active_limit = (s_stop_tick == 0) ? 8 : 16;
     } else if (effect == ANIM_EFFECT_SINT) {
         active_limit = (s_stop_tick == 0) ? 10 : 16;
+    } else if (effect == ANIM_EFFECT_BLOCKS) {
+        active_limit = 8;                 /* 4 on a Toon 1 */
+    } else if (effect == ANIM_EFFECT_KINGSDAY) {
+        active_limit = (s_stop_tick == 0) ? 10 : 14;
+    } else if (effect == ANIM_EFFECT_BALLS) {
+        active_limit = 8;                 /* 4 on a Toon 1 */
+    } else if (effect == ANIM_EFFECT_EASTER) {
+        active_limit = 6;                 /* six bunnies (3 on a Toon 1) */
     } else if (effect == ANIM_EFFECT_CHRISTMAS) {
         active_limit = (s_stop_tick == 0) ? 14 : 20;
     } else if (s_stop_tick == 0) {
@@ -1005,6 +1073,10 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
     for (int i = 0; i < active_limit; i++) {
         if (effect == ANIM_EFFECT_BALLOONS)        spawn_balloon(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_CONFETTI)    spawn_confetti(&s_particles[i], 1);
+        else if (effect == ANIM_EFFECT_KINGSDAY)    spawn_kings(&s_particles[i], 1);
+        else if (effect == ANIM_EFFECT_EASTER)      spawn_bunny(&s_particles[i], i);
+        else if (effect == ANIM_EFFECT_BALLS)       spawn_ball(&s_particles[i], 1);
+        else if (effect == ANIM_EFFECT_BLOCKS)      spawn_blocks(&s_particles[i], i);
         else if (effect == ANIM_EFFECT_SNOW)        spawn_snow(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_LEAVES)      spawn_leaf(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_HEARTS)      spawn_heart(&s_particles[i], 1);
@@ -1073,6 +1145,10 @@ const char * anim_effect_name(anim_effect_t effect) {
         case ANIM_EFFECT_HEARTS:    return "hearts";
         case ANIM_EFFECT_SINT:      return "sint";
         case ANIM_EFFECT_CHRISTMAS: return "christmas";
+        case ANIM_EFFECT_EASTER:    return "easter";
+        case ANIM_EFFECT_KINGSDAY:  return "kingsday";
+        case ANIM_EFFECT_BALLS:     return "balls";
+        case ANIM_EFFECT_BLOCKS:    return "blocks";
         default:                    return "none";
     }
 }
@@ -1087,6 +1163,10 @@ const char * anim_effect_title(anim_effect_t effect) {
         case ANIM_EFFECT_HEARTS:    return tr("Hartjes", "Hearts");
         case ANIM_EFFECT_SINT:      return tr("Sinterklaas", "St. Nicholas");
         case ANIM_EFFECT_CHRISTMAS: return tr("Kerst", "Christmas");
+        case ANIM_EFFECT_EASTER:    return tr("Pasen", "Easter");
+        case ANIM_EFFECT_KINGSDAY:  return tr("Koningsdag", "King's Day");
+        case ANIM_EFFECT_BALLS:     return tr("Stuiterballen", "Bouncing balls");
+        case ANIM_EFFECT_BLOCKS:    return tr("Pixelcraft", "Pixelcraft");
         default:                    return tr("Geen", "None");
     }
 }
@@ -1109,45 +1189,57 @@ anim_effect_t anim_effect_from_name(const char * name) {
         return ANIM_EFFECT_SINT;
     if (strcasecmp(name, "christmas") == 0 || strcasecmp(name, "kerst") == 0 || strcasecmp(name, "santa") == 0 || strcasecmp(name, "xmas") == 0)
         return ANIM_EFFECT_CHRISTMAS;
+    if (strcasecmp(name, "easter") == 0 || strcasecmp(name, "pasen") == 0)
+        return ANIM_EFFECT_EASTER;
+    if (strcasecmp(name, "kingsday") == 0 || strcasecmp(name, "koningsdag") == 0 || strcasecmp(name, "king") == 0)
+        return ANIM_EFFECT_KINGSDAY;
+    if (strcasecmp(name, "balls") == 0 || strcasecmp(name, "ball") == 0 || strcasecmp(name, "bounce") == 0 ||
+        strcasecmp(name, "ballen") == 0 || strcasecmp(name, "stuiter") == 0)
+        return ANIM_EFFECT_BALLS;
+    if (strcasecmp(name, "blocks") == 0 || strcasecmp(name, "pixelcraft") == 0 || strcasecmp(name, "blokjes") == 0)
+        return ANIM_EFFECT_BLOCKS;
     return ANIM_EFFECT_NONE;
 }
 
+/* How often the date is looked at. It used to be hourly from boot, which on a
+ * Toon that runs for days meant one look per day at a fixed odd hour, e.g.
+ * 00:30. The 35 s effect played then, nobody saw it, and the day was marked
+ * done: Sint on 5 Dec only showed after a restart. Now it is looked at every
+ * 5 minutes and the effect runs all day (until midnight). */
 void anim_overlay_check_seasonal(void) {
     if (!settings.anim_enabled || !settings.anim_seasonal_enabled) return;
 
-    time_t now = time(NULL);
+    time_t now = anim_now();
     struct tm tm;
     localtime_r(&now, &tm);
 
-    static int s_last_seasonal_day = -1;
-    if (tm.tm_yday == s_last_seasonal_day) return;
+    anim_effect_t eff = anim_seasonal_effect(&tm);
 
-    int mon  = tm.tm_mon + 1; /* 1-12 */
-    int mday = tm.tm_mday;
-    int hour = tm.tm_hour;
+    /* The window of a seasonal effect that began inside a day has closed (fireworks
+     * stop at 06:00 on 1 Jan): end it, unless the user has started something else. */
+    static anim_effect_t s_seasonal_running = ANIM_EFFECT_NONE;
+    if (s_seasonal_running != ANIM_EFFECT_NONE) {
+        if (s_current_effect == s_seasonal_running && eff != s_seasonal_running) anim_overlay_stop();
+        if (s_current_effect != s_seasonal_running || eff != s_seasonal_running) s_seasonal_running = ANIM_EFFECT_NONE;
+    }
+    if (eff == ANIM_EFFECT_NONE) return;
 
-    /* Oud & Nieuw vuurwerk: Dec 31 vanaf 18:00 uur of Jan 1 voor 06:00 uur */
-    if ((mon == 12 && mday == 31 && hour >= 18) || (mon == 1 && mday == 1 && hour < 6)) {
-        s_last_seasonal_day = tm.tm_yday;
-        anim_overlay_trigger(ANIM_EFFECT_FIREWORKS, 35);
-    }
-    /* Sinterklaas: 5 december (pakjesanimatie) */
-    else if (mon == 12 && mday == 5) {
-        s_last_seasonal_day = tm.tm_yday;
-        anim_overlay_trigger(ANIM_EFFECT_SINT, 35);
-    }
-    /* Valentijnsdag: 14 februari (hartjes) */
-    else if (mon == 2 && mday == 14) {
-        s_last_seasonal_day = tm.tm_yday;
-        anim_overlay_trigger(ANIM_EFFECT_HEARTS, 30);
-    }
-    /* Kerst / Winterdagen: 24-26 december (sneeuw & kerstpakjes) of 1-5 januari (sneeuw) */
-    else if (mon == 12 && mday >= 24 && mday <= 26) {
-        s_last_seasonal_day = tm.tm_yday;
-        anim_overlay_trigger(ANIM_EFFECT_CHRISTMAS, 35);
-    }
-    else if (mon == 1 && mday >= 2 && mday <= 5) {
-        s_last_seasonal_day = tm.tm_yday;
-        anim_overlay_trigger(ANIM_EFFECT_SNOW, 35);
-    }
+    /* Once per effect and day: if the user stops it, it stays stopped. */
+    static int s_done_year = -1, s_done_yday = -1, s_done_effect = -1;
+    if (tm.tm_year == s_done_year && tm.tm_yday == s_done_yday && (int)eff == s_done_effect) return;
+
+    /* A manual or birthday effect is playing: leave it alone and look again later. */
+    if (s_current_effect != ANIM_EFFECT_NONE || s_pending_effect > 0) return;
+
+    s_done_year = tm.tm_year; s_done_yday = tm.tm_yday; s_done_effect = (int)eff;
+    anim_overlay_trigger(eff, 0);   /* 0 = all day, ends at midnight */
+    s_seasonal_running = eff;
+}
+
+int anim_overlay_visible_count(void) {
+    int n = 0;
+    if (!s_overlay || lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN)) return 0;
+    for (int i = 0; i < MAX_PARTICLES; i++)
+        if (s_particles[i].active && s_particles[i].cont && !lv_obj_has_flag(s_particles[i].cont, LV_OBJ_FLAG_HIDDEN)) n++;
+    return n;
 }

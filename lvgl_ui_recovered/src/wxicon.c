@@ -178,8 +178,10 @@ static void start_flash(void) {
 static void tick(lv_timer_t * t) {
     (void)t;
     g_ticks++;
-    int on = settings.weather_anim_enabled;
     int dimmed = ui_is_dimmed();
+    /* Off with the weather switch, with the master "Animaties aan" switch, and on the dim
+     * screen unless "In dimstand" is on: then everything is put back to rest once. */
+    int on = settings.weather_anim_enabled && settings.anim_enabled && (!dimmed || settings.anim_dim_enabled);
     wxicon_t * cand[64]; int n_cand = 0;
     for (wxicon_t * w = g_icons; w; w = w->next) {
         if (!on) {                                   /* switched off: put everything back once */
