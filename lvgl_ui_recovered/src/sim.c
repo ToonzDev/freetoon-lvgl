@@ -2581,21 +2581,29 @@ int main(int argc, char ** argv) {
         else { fails++; fprintf(stderr, "  FAIL " __VA_ARGS__); } fputc('\n', stderr); } while (0)
         ui_init();
         pump(10);
-        for (int round = 0; round < 6; round++) {
+        /* 2.4 s per round, so the refresh timers (1 s) and the tile updates run on the new
+         * home after the other one was freed; every third round switches on the dim screen. */
+        for (int round = 0; round < 20; round++) {
+            int dim = (round % 3 == 2);
+            if (dim) { ui_dim_now(); pump(60); ui_idle_tick(); }
             settings.home_theme = round % 2 ? 0 : 1;
             ui_apply_home_theme();
-            pump(10);
+            pump(150);
+            if (dim) { ui_wake_now(); ui_idle_tick(); pump(60); }   /* the main loop applies a wake in ui_idle_tick */
             lv_obj_t * want = settings.home_theme == 1 ? screen_home_stock_create() : screen_home_create();
-            HS_CHECK(lv_scr_act() == want, "round %d: home %d is on screen", round, settings.home_theme);
+            HS_CHECK(lv_scr_act() == want, "round %d: home %d is on screen%s", round, settings.home_theme,
+                     dim ? " (switched while dimmed)" : "");
         }
-        /* a screen over home: the swap must not load the home over it */
-        ui_push(screen_thermostat_create());
+        /* a screen over home: the swap must not load the home over it (compared with the
+         * pushed screen itself: asking for a home here would build the freed one again) */
+        settings.home_theme = 1; ui_apply_home_theme(); pump(150);
+        lv_obj_t * over = screen_thermostat_create();
+        ui_push(over);
         pump(10);
         settings.home_theme = 0;
         ui_apply_home_theme();
-        pump(10);
-        HS_CHECK(lv_scr_act() != screen_home_create() && lv_scr_act() != screen_home_stock_create(),
-                 "a pushed screen stays on top of the swapped home");
+        pump(150);
+        HS_CHECK(lv_scr_act() == over, "a pushed screen stays on top of the swapped home");
         ui_pop();
         pump(10);
         HS_CHECK(lv_scr_act() == screen_home_create(), "back on the dark home after the pop");
