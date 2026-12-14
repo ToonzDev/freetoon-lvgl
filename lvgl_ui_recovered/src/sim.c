@@ -963,8 +963,8 @@ static void mock_state(void) {
         time_t t = time(NULL) + w[i].in_days * 86400L;
         struct tm tm; localtime_r(&t, &tm);
         snprintf(waste_state.items[i].label, sizeof waste_state.items[i].label, "%s", w[i].lbl);
-        snprintf(waste_state.items[i].date,  sizeof waste_state.items[i].date,  "%04d-%02d-%02d",
-                 tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+        /* strftime: the compiler cannot prove int fields fit "%04d-%02d-%02d" in 16 bytes */
+        strftime(waste_state.items[i].date, sizeof waste_state.items[i].date, "%Y-%m-%d", &tm);
     }
     /* SIM_WASTE_TWO=1: two types on the same day (the next pickup is "GFT+Plastic"), for the dim screens' second icon. */
     if (getenv("SIM_WASTE_TWO"))
@@ -977,7 +977,7 @@ static void mock_state(void) {
             time_t t = time(NULL) + (i * 2L) * 86400L;
             struct tm tm; localtime_r(&t, &tm);
             waste_event_t * ev = &waste_state.events[waste_state.event_count++];
-            snprintf(ev->date, sizeof ev->date, "%04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+            strftime(ev->date, sizeof ev->date, "%Y-%m-%d", &tm);
             snprintf(ev->label, sizeof ev->label, "%s", kinds[i % 9]);
         }
     }

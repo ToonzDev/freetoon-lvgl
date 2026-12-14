@@ -148,6 +148,7 @@ UI_LAZY_STYLE_NUM(border_width,   LV_STYLE_BORDER_WIDTH,   lv_coord_t)
 UI_LAZY_STYLE_NUM(bg_opa,         LV_STYLE_BG_OPA,         lv_opa_t)
 UI_LAZY_STYLE_NUM(opa,            LV_STYLE_OPA,            lv_opa_t)
 UI_LAZY_STYLE_NUM(img_recolor_opa, LV_STYLE_IMG_RECOLOR_OPA, lv_opa_t)
+UI_LAZY_STYLE_NUM(img_opa,        LV_STYLE_IMG_OPA,        lv_opa_t)
 UI_LAZY_STYLE_NUM(text_opa,       LV_STYLE_TEXT_OPA,       lv_opa_t)
 UI_LAZY_STYLE_PTR(text_font,      LV_STYLE_TEXT_FONT,      const lv_font_t *)
 
