@@ -994,12 +994,13 @@ static void refresh_cb(lv_timer_t * t) {
                     snprintf(t2, sizeof t2, "%s", p2);
                     size_t n = strlen(t1); while (n && t1[n-1] == ' ') t1[--n] = 0;
                 }
-                wasteicon_set(waste_icon, t1, 80, 255);
+                /* the dim screen is always black: dark-background colours, also in light mode */
+                wasteicon_set_on(waste_icon, t1, 80, 255, 0);
                 /* the icons are 80 px wide: one sits in the middle, two sit side by side without overlapping */
                 ui_obj_align(waste_icon, LV_ALIGN_TOP_MID, t2[0] ? -42 : 0, 8);
                 if (waste_icon_2) {
                     if (t2[0]) {
-                        wasteicon_set(waste_icon_2, t2, 80, 255);
+                        wasteicon_set_on(waste_icon_2, t2, 80, 255, 0);
                         ui_obj_align(waste_icon_2, LV_ALIGN_TOP_MID, 42, 8);
                         ui_obj_clear_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
                     } else ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
@@ -1012,7 +1013,7 @@ static void refresh_cb(lv_timer_t * t) {
                 ui_obj_clear_flag(lbl_waste,  LV_OBJ_FLAG_HIDDEN);
             } else if (settings.dim_waste_lead_days <= 0) {
                 /* Filter off and genuinely no upcoming pickup → dimmed placeholder. */
-                wasteicon_set(waste_icon, "", 80, 100);   /* dimmed */
+                wasteicon_set_on(waste_icon, "", 80, 100, 0);   /* dimmed */
                 ui_label_set_text(lbl_waste, tr("Geen", "None"));
                 if (waste_icon_2) ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
                 ui_obj_clear_flag(waste_icon, LV_OBJ_FLAG_HIDDEN);
@@ -1758,7 +1759,7 @@ lv_obj_t * screen_dim_grid_create(void) {
     lv_obj_t * bx_r = dim_box(DB_RAINFALL, &rbw, &rbh);
     dim_rain_rg = NULL;
     if (bx_r && rbh > 30) {
-        dim_rain_rg = rg_create(bx_r, rbw, rbh, RG_HEADER);
+        dim_rain_rg = rg_create(bx_r, rbw, rbh, RG_HEADER | RG_DARK);   /* the dim screen is always black */
         lv_obj_set_pos(rg_obj(dim_rain_rg), 0, 0);
         rg_set_bg(dim_rain_rg, 0x000000);
     }

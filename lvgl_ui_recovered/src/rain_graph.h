@@ -25,6 +25,8 @@
 
 #define RG_HEADER    0x01   /* title and subtitle (top left), or "Droog" and its text when dry */
 #define RG_SPAN_ONLY 0x02   /* when dry: "voor 3 uur" / "voor 24 uur", no 24 h strip (full screen) */
+#define RG_DARK      0x04   /* always the colours for a dark background (the dim screen is black,
+                               also when the tiles are in light mode) */
 
 typedef enum { RG_SPAN_3H = 0, RG_SPAN_24H = 1 } rg_span_t;
 

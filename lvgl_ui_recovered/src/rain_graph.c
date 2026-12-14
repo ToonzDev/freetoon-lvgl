@@ -34,6 +34,26 @@ struct rg {
 
 /* ---- small helpers ------------------------------------------------------ */
 
+/* Light-mode colours or not. The THEME_* macros always follow the tile light mode; a graph
+ * with RG_DARK sits on the black dim screen and keeps the dark-background colours. */
+static int rg_light(const rg_t * g) {
+    return (g->flags & RG_DARK) ? 0 : settings.home_light_mode;
+}
+
+typedef struct { lv_color_t hi, dim, grid, now, line; } rg_cols_t;
+
+/* The theme.h colours (THEME_TEXT_HI, _DIM, THEME_OFF, THEME_TEXT_MUTED) for this graph. */
+static rg_cols_t rg_colours(const rg_t * g) {
+    int l = rg_light(g);
+    rg_cols_t k;
+    k.hi   = lv_color_hex(l ? 0x1e2838 : 0xffffff);
+    k.dim  = lv_color_hex(l ? 0x687c94 : 0x88aabb);
+    k.grid = lv_color_hex(l ? 0xd0d8e2 : 0x3a4658);
+    k.now  = lv_color_hex(l ? 0x8898aa : 0x556677);
+    k.line = lv_color_hex(l ? 0x1d4ed8 : 0x78b9ff);
+    return k;
+}
+
 static int hm_min(const char * s) {
     int h, m;
     if (!s || sscanf(s, "%d:%d", &h, &m) != 2) return -1;
@@ -298,11 +318,12 @@ static void draw_graph(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
     const lv_font_t * fT = small ? SF(14) : SF(16);
     const lv_font_t * fS = SF(9);
     const lv_font_t * fL = SF(9);
-    lv_color_t col_hi = lv_color_hex(THEME_TEXT_HI), col_dim = lv_color_hex(THEME_TEXT_DIM);
-    lv_color_t col_grid = lv_color_hex(THEME_OFF), col_now = lv_color_hex(THEME_TEXT_MUTED);
+    rg_cols_t k = rg_colours(g);
+    lv_color_t col_hi = k.hi, col_dim = k.dim;
+    lv_color_t col_grid = k.grid, col_now = k.now;
     lv_color_t col_bg = lv_color_hex(g->bg);
     lv_color_t col_fill = lv_color_hex(0x468ce6);
-    lv_color_t col_line = lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0x78b9ff);
+    lv_color_t col_line = k.line;
 
     /* header */
     int hdr_h = 0;
@@ -492,9 +513,10 @@ static void draw_dry(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
     int pad = SX(8);
     const lv_font_t * fBig = (H >= SY(120)) ? SF(26) : SF(21);
     const lv_font_t * fS = SF(9);
-    lv_color_t col_hi = lv_color_hex(THEME_TEXT_HI), col_dim = lv_color_hex(THEME_TEXT_DIM);
-    lv_color_t col_grid = lv_color_hex(THEME_OFF), col_now = lv_color_hex(THEME_TEXT_MUTED);
-    lv_color_t col_line = lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0x78b9ff);
+    rg_cols_t k = rg_colours(g);
+    lv_color_t col_hi = k.hi, col_dim = k.dim;
+    lv_color_t col_grid = k.grid, col_now = k.now;
+    lv_color_t col_line = k.line;
     (void)small;
 
     blob_t b[8];
@@ -546,9 +568,8 @@ static void draw_dry(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
 }
 
 static void draw_loading(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
-    (void)g;
     const lv_font_t * f = SF(14);
-    draw_text(dc, f, lv_color_hex(THEME_TEXT_DIM), a->x1 + SX(8), a->y1 + SY(6), tr("Laden...", "Loading..."));
+    draw_text(dc, f, rg_colours(g).dim, a->x1 + SX(8), a->y1 + SY(6), tr("Laden...", "Loading..."));
 }
 
 static void rg_draw_cb(lv_event_t * e) {
@@ -628,7 +649,7 @@ void rg_set_series(rg_t * g, const float * mm, int n, int step_min, int start_mi
     if (!g) return;
     rg_content_t nc;
     memset(&nc, 0, sizeof nc);
-    nc.now = now_min; nc.lang = settings.language; nc.light = settings.home_light_mode;
+    nc.now = now_min; nc.lang = settings.language; nc.light = rg_light(g);
     if (!mm || n < 2 || step_min <= 0 || start_min < 0) {
         nc.state = 0;
     } else {
