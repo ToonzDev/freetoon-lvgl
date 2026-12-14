@@ -124,6 +124,36 @@ fetch() {
     mv -f "$_f_out.part" "$_f_out"
 }
 
+# fetch, tried up to 3 times (a slow or flaky link on a Toon 1: one try failing is common).
+fetch_retry() {
+    _fr_n=1
+    while :; do
+        fetch "$@" && return 0
+        [ "$_fr_n" -ge 3 ] && return 1
+        say "Download of $(basename "$2") failed (try $_fr_n of 3), retrying..."
+        _fr_n=$((_fr_n + 1)); sleep 3
+    done
+}
+
+# The release's JSON from the GitHub API into $2, up to 3 tries. Only a COMPLETE answer counts:
+# curl must succeed (a timeout used to leave half an answer that still had the tag name at the top
+# but not the asset list further down, so a slow Toon 1 reported "release has no toonui-toon1").
+get_release_json() {
+    _gr_n=1
+    while :; do
+        rm -f "$2"
+        if curl -fsSL -4 --connect-timeout 8 --max-time 30 -o "$2" "$1" 2>/dev/null; then
+            _gr_end=$(tr -d ' \t\r\n' < "$2" 2>/dev/null | tail -c 1)
+            if grep -q '"assets"' "$2" 2>/dev/null && { [ "$_gr_end" = "]" ] || [ "$_gr_end" = "}" ]; }; then
+                return 0
+            fi
+        fi
+        [ "$_gr_n" -ge 3 ] && { rm -f "$2"; return 1; }
+        say "No complete answer from GitHub (try $_gr_n of 3), retrying..."
+        _gr_n=$((_gr_n + 1)); sleep 3
+    done
+}
+
 # Resolve each artefact — checks override var, then candidate paths
 pick() {
     _val="$1"; shift
@@ -219,12 +249,10 @@ download_artefacts() {
     esac
     if [ -n "$FREETOON_TAG" ]; then
         say "Resolving release $FREETOON_TAG from GitHub ($REPO)..."
-        curl -fsSL -4 --connect-timeout 8 --max-time 15 \
-                "https://api.github.com/repos/$REPO/releases/tags/$FREETOON_TAG" > "$DL_DIR/release.json" 2>/dev/null || true
+        get_release_json "https://api.github.com/repos/$REPO/releases/tags/$FREETOON_TAG" "$DL_DIR/release.json" || true
     else
         say "Resolving latest release from GitHub ($REPO)..."
-        curl -fsSL -4 --connect-timeout 8 --max-time 15 \
-                "https://api.github.com/repos/$REPO/releases?per_page=1" > "$DL_DIR/release.json" 2>/dev/null || true
+        get_release_json "https://api.github.com/repos/$REPO/releases?per_page=1" "$DL_DIR/release.json" || true
     fi
     TAG=$(grep -m1 '"tag_name"' "$DL_DIR/release.json" 2>/dev/null | sed 's/.*"tag_name"[^"]*"\([^"]*\)".*/\1/')
     case "$TAG" in
@@ -232,7 +260,7 @@ download_artefacts() {
     esac
 
     if [ -z "$TAG" ]; then
-        echo "@@FAIL Kon nieuwste versie niet opvragen van GitHub"
+        echo "@@FAIL Kon nieuwste versie niet opvragen van GitHub (geen of te trage verbinding?)"
         say "Notice: no release tag found on https://github.com/$REPO/releases (using local/existing binaries)."
         return 1
     fi
@@ -241,7 +269,7 @@ download_artefacts() {
     has_asset() {
         grep -q "\"name\":[[:space:]]*\"$1\"" "$DL_DIR/release.json" 2>/dev/null
     }
-    if has_asset "SHA256SUMS" && fetch "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS" "$DL_DIR/SHA256SUMS" 64 "" 30; then
+    if has_asset "SHA256SUMS" && fetch_retry "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS" "$DL_DIR/SHA256SUMS" 64 "" 30; then
         SUMS="$DL_DIR/SHA256SUMS"
     fi
 
@@ -265,7 +293,7 @@ download_artefacts() {
 
     # fetch() verifies size + ELF header before the file appears at
     # $DL_DIR/toonui; on failure nothing is there for resolve_artefacts.
-    if ! fetch "$BASE/$BIN_ASSET" "$DL_DIR/toonui" 500000 elf 120; then
+    if ! fetch_retry "$BASE/$BIN_ASSET" "$DL_DIR/toonui" 500000 elf 120; then
         echo "@@FAIL Downloaden van $BIN_ASSET mislukt of beschadigd"
         say "FATAL: could not download a valid $BIN_ASSET from release $TAG on $REPO"
         return 1
