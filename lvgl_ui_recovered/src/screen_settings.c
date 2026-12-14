@@ -698,7 +698,7 @@ lv_obj_t * screen_settings_create(void) {
                   tr("kies munten", "pick coins"), open_crypto_picker); n++;
     }
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_EDIT, tr("Dim indeling", "Dim layout"),
-              tr("dim-blokken (opt-in)", "dim blocks (opt-in)"), open_dim_layout_editor); n++;
+              tr("blokken dimscherm", "dim screen blocks"), open_dim_layout_editor); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_HOME, "Domoticz",
               tr("licht & zonwering", "lights & blinds"), open_domoticz); n++;
     make_tile(GX(n), GY(n), NULL, LV_SYMBOL_CHARGE, tr("Energie", "Energy"),
