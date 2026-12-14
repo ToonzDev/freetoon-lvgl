@@ -361,8 +361,6 @@ def news_alpha_lg(x, y):
         return 180
     return 0
 
-print("Wrote icon_leaf_lg.h, icon_milk_lg.h, icon_news_lg.h")
-
 # Wind arrow — short broad triangle (tip up) with a short shaft below it.
 # Emitted as BGRA so lv_img_set_angle can rotate it cleanly per direction.
 W_ARR, H_ARR = 32, 32

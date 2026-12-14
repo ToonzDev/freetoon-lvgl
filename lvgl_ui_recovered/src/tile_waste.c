@@ -158,14 +158,14 @@ void wst_tile_update(void) {
         fit_font(row_when[r], when, tw - tx - 2, big ? 20 : 18);       /* a narrow tile: a smaller font, never cut */
         /* the line height of the font the label really got (fit_font may have made it smaller), so the
          * type under it never touches it */
-        int hw = lv_font_get_line_height(lv_obj_get_style_text_font(row_when[r], LV_PART_MAIN));
-        int top = ry + (rh - (hw + ht)) / 2;
-        ui_obj_align(row_when[r], LV_ALIGN_TOP_LEFT, tx, top);
-        ui_obj_clear_flag(row_when[r], LV_OBJ_FLAG_HIDDEN);
-
         ui_label_set_text(row_type[r], pk->labels);
         ui_obj_set_style_text_color(row_type[r], lv_color_hex(THEME_TEXT_HI), 0);
         fit_font(row_type[r], pk->labels, tw - tx - 2, ht - 1);
+        int hw = lv_font_get_line_height(lv_obj_get_style_text_font(row_when[r], LV_PART_MAIN));
+        int htype = lv_font_get_line_height(lv_obj_get_style_text_font(row_type[r], LV_PART_MAIN));
+        int top = ry + (rh - (hw + htype)) / 2;
+        ui_obj_align(row_when[r], LV_ALIGN_TOP_LEFT, tx, top);
+        ui_obj_clear_flag(row_when[r], LV_OBJ_FLAG_HIDDEN);
         ui_obj_align(row_type[r], LV_ALIGN_TOP_LEFT, tx, top + hw);
         ui_obj_clear_flag(row_type[r], LV_OBJ_FLAG_HIDDEN);
     }

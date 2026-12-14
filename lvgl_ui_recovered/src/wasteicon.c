@@ -17,7 +17,7 @@ lv_obj_t * wasteicon_create(lv_obj_t * parent, int sz) {
 }
 
 void wasteicon_set(lv_obj_t * icon, const char * label, int sz, unsigned dim) {
-    if (!icon || lv_obj_get_child_cnt(icon) < 2) return;
+    if (!icon || lv_obj_get_child_cnt(icon) < 2 || sz <= 0) return;
     int light = settings.home_light_mode;
     waste_kind_t k = waste_kind_for_label(label);
     int big = sz > 56;                                  /* the 80 px artwork above 56 px */

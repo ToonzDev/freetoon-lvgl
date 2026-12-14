@@ -253,16 +253,22 @@ long waste_days_until(const char * date) {
 /* "Vandaag" / "Morgen" for today and tomorrow, else the day the way the agenda tiles
  * show it ("wo 16 dec"). Today and tomorrow carry the meaning, so no date next to them. */
 int waste_when_text(const char * date, char * out, size_t outsz) {
+    if (!out || outsz == 0) return 2;
     long days = waste_days_until(date);
     if (days == 0)      snprintf(out, outsz, "%s", tr("Vandaag", "Today"));
     else if (days == 1) snprintf(out, outsz, "%s", tr("Morgen", "Tomorrow"));
-    else if (days > 1 || days < 0) {
+    else {
+        int y = 0, m = 0, d = 0;
+        if (!date || sscanf(date, "%4d-%2d-%2d", &y, &m, &d) != 3) {
+            snprintf(out, outsz, "--");
+            return 2;
+        }
         struct tm t = {0};
-        t.tm_year = atoi(date) - 1900; t.tm_mon = atoi(date + 5) - 1; t.tm_mday = atoi(date + 8);
+        t.tm_year = y - 1900; t.tm_mon = m - 1; t.tm_mday = d;
         t.tm_hour = 12; t.tm_isdst = -1;
         mktime(&t);                                  /* fills in the day of the week */
         i18n_date_short(out, (int)outsz, &t);
-    } else out[0] = 0;
+    }
     return days == 0 ? 0 : days == 1 ? 1 : 2;
 }
 
