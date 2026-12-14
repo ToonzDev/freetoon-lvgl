@@ -150,11 +150,11 @@ void wst_tile_update(void) {
         /* Like the agenda tile: the day in the header blue, the type in normal text. */
         char when[32];
         waste_when_text(pk->date, when, sizeof when);
-        const lv_font_t * fw = SF(big ? 20 : 18);
         int ht = big ? 16 : 14;
         ui_label_set_text(row_when[r], when);
         ui_obj_set_style_text_color(row_when[r], lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0x6cb4f0), 0);
-        ui_obj_set_style_text_font(row_when[r], fw, 0);
+        /* fit_font() alone sets the font. Setting SF() first and then fit_font()'s pick
+         * swapped the font twice on every refresh, so the idle home redrew this tile. */
         fit_font(row_when[r], when, tw - tx - 2, big ? 20 : 18);       /* a narrow tile: a smaller font, never cut */
         /* the line height of the font the label really got (fit_font may have made it smaller), so the
          * type under it never touches it */
