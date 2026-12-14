@@ -129,6 +129,11 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* tiles */
 .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:14px}
 .kv dt{color:var(--dim)}.kv dd{margin:0;text-align:right}
+.ebars{display:grid;gap:8px;margin:8px 0 10px}
+.ebar-top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:3px}
+.ebar-top span{color:var(--dim)}.ebar-top b{font-weight:500}
+.ebar-track{height:8px;border-radius:4px;background:var(--row);overflow:hidden}
+.ebar-fill{height:100%;border-radius:4px;min-width:0;transition:width .25s ease}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .btns button{background:var(--btn);border-radius:8px;padding:8px 12px;font-size:14px;flex:1}
 .btns button:hover{background:var(--btn-hi)}
@@ -214,6 +219,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   <section class="card bar hidden" id="t-energy" data-lt="6" style="--bc:#aa77ff">
     <h2 data-t="energy">Energie</h2>
     <div class="big" id="e-w">--</div>
+    <div class="ebars" id="e-bars"></div>
     <dl class="kv" id="e-kv"></dl>
   </section>
 
@@ -316,7 +322,9 @@ var T = {
   prog1:["volgt programma","following schedule"], prog0:["handmatig","manual"],
   prog2:["tijdelijk","temporary"], prog8:["vast","held"],
   today:["vandaag","today"], tomorrow:["morgen","tomorrow"], inDays:["over %d dagen","in %d days"],
-  power:["Nu","Now"], tariff:["Tarief","Tariff"], imp:["Afname","Import"], exp:["Teruglevering","Export"],
+  power:["Nu","Now"], pwrNow:["Stroom nu","Power now"], pwrDay:["Stroom vandaag","Power today"],
+  solNow:["Zon nu","Solar now"], gasDay:["Gas vandaag","Gas today"], gasHr:["Gas per uur","Gas per hour"],
+  tariff:["Tarief","Tariff"], imp:["Afname","Import"], exp:["Teruglevering","Export"],
   gas:["Gas (dit uur)","Gas (this hour)"], flow:["Stroomt","Flowing"], session:["Deze tapbeurt","This draw"],
   total:["Meterstand","Meter"], notap:["Geen water","No flow"],
   nocal:["Geen afspraken","No events"], nowaste:["Niets gepland","Nothing planned"],
@@ -703,18 +711,52 @@ function kv(rows) {
   }).join("");
 }
 
+function ebar(label, disp, ratio, color) {
+  var r = Math.max(0, Math.min(1, ratio || 0));
+  var pct = r > 0 ? Math.max(2, Math.round(r * 1000) / 10) : 0;
+  return "<div class='ebar'><div class='ebar-top'><span>" + esc(label) + "</span><b>" + esc(disp) +
+    "</b></div><div class='ebar-track'><div class='ebar-fill' style='width:" + pct + "%;background:" + color +
+    "'></div></div></div>";
+}
+
+function fmtW(w) {
+  if (typeof w !== "number" || w < 0) return "-- W";
+  if (w >= 1000) {
+    var kw = w / 1000;
+    return dec(kw, kw < 10 ? 2 : (kw < 100 ? 1 : 0)) + " kW";
+  }
+  return Math.round(w) + " W";
+}
+
+function fmtDecUnit(v, unit) {
+  if (typeof v !== "number" || v < 0) return "-- " + unit;
+  return dec(v, v < 10 ? 2 : (v < 100 ? 1 : 0)) + " " + unit;
+}
+
 function renderTiles() {
   /* Energy */
   var p1 = !!S.p1_connected, meter = !!S.meter_connected;
-  show("t-energy", p1 || meter);
-  if (p1 || meter) {
-    var w = p1 ? S.p1_power_w : S.meter_power_w;
+  var hasSol = !!S.solar_connected, hasDayKwh = typeof S.day_kwh === "number" && S.day_kwh >= 0;
+  var hasDayGas = typeof S.day_gas === "number" && S.day_gas >= 0;
+  var hasHrGas = typeof S.gas_hour_m3 === "number" && S.gas_hour_m3 >= 0;
+  show("t-energy", p1 || meter || hasSol || hasDayKwh || hasDayGas);
+  if (p1 || meter || hasSol || hasDayKwh || hasDayGas) {
+    var w = p1 ? S.p1_power_w : (meter ? S.meter_power_w : null);
     $("e-w").textContent = (typeof w === "number" ? Math.round(w) : "--") + " W";
+    var bars = [];
+    if (p1 || meter) bars.push(ebar(t("pwrNow"), fmtW(w), (w || 0) / 5000, "#689F38"));
+    if (hasSol) bars.push(ebar(t("solNow"), fmtW(S.solar_w), (S.solar_w || 0) / 5000, "#e5a93b"));
+    if (hasDayKwh) {
+      var maxKwh = (typeof S.dim_elec_max_kwh === "number" && S.dim_elec_max_kwh > 0) ? S.dim_elec_max_kwh : 15;
+      bars.push(ebar(t("pwrDay"), fmtDecUnit(S.day_kwh, "kWh"), S.day_kwh / maxKwh, "#44aaff"));
+    }
+    if (hasDayGas) bars.push(ebar(t("gasDay"), fmtDecUnit(S.day_gas, "m³"), S.day_gas / 5, "#aa77ff"));
+    else if (hasHrGas) bars.push(ebar(t("gasHr"), fmtDecUnit(S.gas_hour_m3, "m³/h"), S.gas_hour_m3 / 2, "#aa77ff"));
+    $("e-bars").innerHTML = bars.join("");
     $("e-kv").innerHTML = kv([
       p1 && S.p1_tariff ? [t("tariff"), S.p1_tariff === 1 ? (lang ? "low" : "laag") : (lang ? "normal" : "normaal")] : null,
       p1 && S.p1_kwh_import > 0 ? [t("imp"), dec(S.p1_kwh_import, 1) + " kWh"] : null,
-      p1 && S.p1_kwh_export > 0 ? [t("exp"), dec(S.p1_kwh_export, 1) + " kWh"] : null,
-      S.gas_hour_m3 > 0 ? [t("gas"), dec(S.gas_hour_m3, 3) + " m³"] : null
+      p1 && S.p1_kwh_export > 0 ? [t("exp"), dec(S.p1_kwh_export, 1) + " kWh"] : null
     ]);
   }
 
