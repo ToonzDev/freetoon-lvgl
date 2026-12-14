@@ -3,7 +3,6 @@
  * No JSON parser dependency. Loads defaults if file missing.
  */
 #include "settings.h"
-#include "layout.h"   /* g_dim_layout_was_fixed */
 #include "strutil.h"
 #include "platform.h"
 #include <stdio.h>
@@ -280,7 +279,7 @@ void settings_load(void) {
         else if (strcmp(k, "show_dim_bars")     == 0) settings.show_dim_bars     = iv;
         else if (strcmp(k, "show_dim_metrics")  == 0) settings.show_dim_metrics  = iv;
         else if (strcmp(k, "language")          == 0) settings.language          = iv;
-        else if (strcmp(k, "dim_custom_enabled") == 0) { if (!iv) g_dim_layout_was_fixed = 1; }   /* old key, see layout.h */
+        else if (strcmp(k, "dim_custom_enabled") == 0) { }   /* old key (fixed dim screen, removed in 1.0.37): ignored, no longer saved */
         else if (strcmp(k, "dim_bars_vertical") == 0) settings.dim_bars_vertical = iv;
         else if (strcmp(k, "dim_elec_max_kwh")  == 0) settings.dim_elec_max_kwh  = (iv < 5 ? 5 : (iv > 100 ? 100 : iv));
         else if (strcmp(k, "dim_thin_font")     == 0) settings.dim_thin_font     = iv ? 1 : 0;

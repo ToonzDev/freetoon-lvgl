@@ -543,17 +543,13 @@ static const char * dim_layout_file(char * buf, int bufsz) {
     return buf;
 }
 
-int g_dim_layout_was_fixed = 0;
 
 void dim_layout_load(void) {
     dim_layout_reset_default();                 /* seed; lines below override by id */
     char path[256];
-    if (g_dim_layout_was_fixed) {               /* a leftover from the former fixed dim: drop it */
-        remove(dim_layout_file(path, sizeof path));
-        return;
-    }
     FILE * f = fopen(dim_layout_file(path, sizeof path), "r");
-    if (!f) return;
+    if (!f) return;                             /* no file: the default layout, every block as it has it */
+    int seen[DB_COUNT] = {0};
     char line[128];
     while (fgets(line, sizeof line, f)) {
         if (strncmp(line, "dim=", 4) != 0) continue;
@@ -571,9 +567,14 @@ void dim_layout_load(void) {
             if (r < 0) r = 0;
             if (r + h > LAYOUT_ROWS) r = LAYOUT_ROWS - h;
             g_dim_blocks[id] = (dim_block_t){ c, r, w, h, v ? 1 : 0 };
+            seen[id] = 1;
         }
     }
     fclose(f);
+    /* A block without a line was added after this file was saved (e.g. "Stroom dag" for a
+     * layout from before 2026-11-16): the user never placed it, so it stays hidden instead
+     * of appearing on top of their own blocks. */
+    for (int id = 0; id < DB_COUNT; id++) if (!seen[id]) g_dim_blocks[id].visible = 0;
 }
 
 void dim_layout_save(void) {
