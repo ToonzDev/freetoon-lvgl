@@ -332,10 +332,6 @@ W_LEAF, H_LEAF = 40, 40
 def leaf_alpha(x, y):
     return _leaf_alpha(x, y, 1)
 
-gen("icon_news",  W_NEWS, H_NEWS, news_alpha,  "icon_news.h")
-gen("icon_milk",  W_MILK, H_MILK, milk_alpha,  "icon_milk.h")
-gen("icon_leaf",  W_LEAF, H_LEAF, leaf_alpha,  "icon_leaf.h")
-print("Wrote icon_news.h, icon_milk.h, icon_leaf.h")
 
 # 80x80 versions for dim screen
 def leaf_alpha_lg(x, y):
@@ -365,9 +361,6 @@ def news_alpha_lg(x, y):
         return 180
     return 0
 
-gen("icon_leaf_lg", 80, 80, leaf_alpha_lg, "icon_leaf_lg.h")
-gen("icon_milk_lg", 80, 80, milk_alpha_lg, "icon_milk_lg.h")
-gen("icon_news_lg", 80, 80, news_alpha_lg, "icon_news_lg.h")
 print("Wrote icon_leaf_lg.h, icon_milk_lg.h, icon_news_lg.h")
 
 # Wind arrow — short broad triangle (tip up) with a short shaft below it.

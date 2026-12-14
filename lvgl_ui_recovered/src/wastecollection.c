@@ -8,6 +8,7 @@
 #include "shell_util.h"
 #include "http.h"
 #include "settings.h"
+#include "i18n.h"
 #include <time.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -247,6 +248,22 @@ long waste_days_until(const char * date) {
     struct tm nt; localtime_r(&now, &nt);
     nt.tm_hour = nt.tm_min = nt.tm_sec = 0; nt.tm_isdst = -1;
     return (long)((pickup - mktime(&nt)) / 86400);
+}
+
+/* "Vandaag" / "Morgen" for today and tomorrow, else the day the way the agenda tiles
+ * show it ("wo 16 dec"). Today and tomorrow carry the meaning, so no date next to them. */
+int waste_when_text(const char * date, char * out, size_t outsz) {
+    long days = waste_days_until(date);
+    if (days == 0)      snprintf(out, outsz, "%s", tr("Vandaag", "Today"));
+    else if (days == 1) snprintf(out, outsz, "%s", tr("Morgen", "Tomorrow"));
+    else if (days > 1 || days < 0) {
+        struct tm t = {0};
+        t.tm_year = atoi(date) - 1900; t.tm_mon = atoi(date + 5) - 1; t.tm_mday = atoi(date + 8);
+        t.tm_hour = 12; t.tm_isdst = -1;
+        mktime(&t);                                  /* fills in the day of the week */
+        i18n_date_short(out, (int)outsz, &t);
+    } else out[0] = 0;
+    return days == 0 ? 0 : days == 1 ? 1 : 2;
 }
 
 static void shorten_single_stream(const char * in, char * out, size_t outsz) {

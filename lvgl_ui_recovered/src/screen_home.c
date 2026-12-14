@@ -1363,10 +1363,9 @@ static void fill_waste_overlay(lv_obj_t * l) {
         snprintf(out, sizeof out, "%s", tr("Afval", "Waste"));
         int lines = (n < max_lines) ? n : max_lines;
         for (int i = 0; i < lines; i++) {
-            int mo = atoi(pickups[i].date + 5);
-            int d  = atoi(pickups[i].date + 8);
-            char line[96];
-            snprintf(line, sizeof line, "\n%d-%d  %s", d, mo, pickups[i].labels);
+            char when[32], line[96];
+            waste_when_text(pickups[i].date, when, sizeof when);
+            snprintf(line, sizeof line, "\n%s  %s", when, pickups[i].labels);
             strncat(out, line, sizeof out - strlen(out) - 1);
         }
     } else {
@@ -1772,12 +1771,13 @@ static void render_local_into(const char * id, lv_obj_t * title,
         waste_pickup_t p1 = {0}, p2 = {0};
         int n = waste_state.connected ? waste_next_2_pickups(&p1, &p2) : 0;
         if (n >= 1) {
-            int mo = atoi(p1.date + 5), d = atoi(p1.date + 8);
-            if (main) ui_label_set_text_fmt(main, "%d-%d %s", d, mo, p1.labels);
+            char w1[32], w2[32];
+            waste_when_text(p1.date, w1, sizeof w1);
+            if (main) ui_label_set_text_fmt(main, "%s %s", w1, p1.labels);
             if (sub) {
                 if (n >= 2) {
-                    int mo2 = atoi(p2.date + 5), d2 = atoi(p2.date + 8);
-                    ui_label_set_text_fmt(sub, "%d-%d %s", d2, mo2, p2.labels);
+                    waste_when_text(p2.date, w2, sizeof w2);
+                    ui_label_set_text_fmt(sub, "%s %s", w2, p2.labels);
                 } else {
                     ui_label_set_text(sub, "");
                 }
@@ -2182,12 +2182,13 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
         waste_pickup_t p1 = {0}, p2 = {0};
         int n = waste_state.connected ? waste_next_2_pickups(&p1, &p2) : 0;
         if (n >= 1) {
-            int mo = atoi(p1.date + 5), d = atoi(p1.date + 8);
-            if (mn) ui_label_set_text_fmt(mn, "%d-%d %s", d, mo, p1.labels);
+            char w1[32], w2[32];
+            waste_when_text(p1.date, w1, sizeof w1);
+            if (mn) ui_label_set_text_fmt(mn, "%s %s", w1, p1.labels);
             if (sb) {
                 if (n >= 2) {
-                    int mo2 = atoi(p2.date + 5), d2 = atoi(p2.date + 8);
-                    ui_label_set_text_fmt(sb, "%d-%d %s", d2, mo2, p2.labels);
+                    waste_when_text(p2.date, w2, sizeof w2);
+                    ui_label_set_text_fmt(sb, "%s %s", w2, p2.labels);
                 } else {
                     ui_label_set_text(sb, "");
                 }
@@ -3469,7 +3470,7 @@ lv_obj_t * screen_home_create(void) {
     tile_waste = waste_big.tile;
 
     /* the pickup rows (tile_waste.c) */
-    wst_tile_build(waste_big.tile);
+    wst_tile_build(waste_big.tile, waste_big.title);
 
     /* Live Energy tile (replaces the old Humidity tile — humidity is now
        on the Heater bottom strip). Big live power on top, gas total below,

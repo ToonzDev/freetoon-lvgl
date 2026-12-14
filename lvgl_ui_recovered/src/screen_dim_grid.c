@@ -25,6 +25,7 @@
 #include "layout.h"         /* customizable dim block layout (g_dim_blocks) */
 #include "clock_studio.h"    /* Klok Studio dim block (#55) */
 #include "icons.h"
+#include "wasteicon.h"
 #include "buienradar_rain.h"
 #include "rain_graph.h"
 #include "tile_slots.h"      /* Integratie block: an app's tile value */
@@ -993,32 +994,25 @@ static void refresh_cb(lv_timer_t * t) {
                     snprintf(t2, sizeof t2, "%s", p2);
                     size_t n = strlen(t1); while (n && t1[n-1] == ' ') t1[--n] = 0;
                 }
-                ui_img_set_src(waste_icon, waste_icon_for_label_lg(t1));
-                ui_obj_set_style_img_recolor(waste_icon, lv_color_hex(0xffffff), 0);
-                ui_obj_set_style_img_recolor_opa(waste_icon, 255, 0);
+                wasteicon_set(waste_icon, t1, 80, 255);
+                /* the icons are 80 px wide: one sits in the middle, two sit side by side without overlapping */
+                ui_obj_align(waste_icon, LV_ALIGN_TOP_MID, t2[0] ? -42 : 0, 8);
                 if (waste_icon_2) {
                     if (t2[0]) {
-                        ui_img_set_src(waste_icon_2, waste_icon_for_label_lg(t2));
-                        ui_obj_set_style_img_recolor(waste_icon_2, lv_color_hex(0xffffff), 0);
-                        ui_obj_set_style_img_recolor_opa(waste_icon_2, 255, 0);
+                        wasteicon_set(waste_icon_2, t2, 80, 255);
+                        ui_obj_align(waste_icon_2, LV_ALIGN_TOP_MID, 42, 8);
                         ui_obj_clear_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
                     } else ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
                 }
 
-                long days_until = waste_days_until(wp.date);
-                const char * when = (days_until == 0) ? tr("Vandaag", "Today") : (days_until == 1) ? tr("Morgen", "Tomorrow") : NULL;
-                if (when) ui_label_set_text_fmt(lbl_waste, "%s: %s", when, l_clean);
-                else {
-                    int mo = atoi(wp.date + 5), dy = atoi(wp.date + 8);
-                    ui_label_set_text_fmt(lbl_waste, "%d-%d: %s", dy, mo, l_clean);
-                }
+                char when[32];
+                waste_when_text(wp.date, when, sizeof when);          /* "Morgen" or "wo 16 dec" */
+                ui_label_set_text_fmt(lbl_waste, "%s: %s", when, l_clean);
                 ui_obj_clear_flag(waste_icon, LV_OBJ_FLAG_HIDDEN);
                 ui_obj_clear_flag(lbl_waste,  LV_OBJ_FLAG_HIDDEN);
             } else if (settings.dim_waste_lead_days <= 0) {
                 /* Filter off and genuinely no upcoming pickup → dimmed placeholder. */
-                ui_img_set_src(waste_icon, &icon_trash_lg);
-                ui_obj_set_style_img_recolor(waste_icon, lv_color_hex(0xffffff), 0);
-                ui_obj_set_style_img_recolor_opa(waste_icon, 100, 0); /* dimmed */
+                wasteicon_set(waste_icon, "", 80, 100);   /* dimmed */
                 ui_label_set_text(lbl_waste, tr("Geen", "None"));
                 if (waste_icon_2) ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
                 ui_obj_clear_flag(waste_icon, LV_OBJ_FLAG_HIDDEN);
@@ -1364,16 +1358,11 @@ lv_obj_t * screen_dim_grid_create(void) {
 
     /* ---- WASTE: bin icon(s) centred top, label centred below ---- */
     int sbw = 0, sbh = 0; lv_obj_t * bx_s = dim_box(DB_WASTE, &sbw, &sbh); (void)sbh;
-    waste_icon = lv_img_create(bx_s);
-    ui_img_set_src(waste_icon, &icon_trash_lg);
-    ui_obj_set_style_img_recolor(waste_icon, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_img_recolor_opa(waste_icon, 255, 0);
+    waste_icon = wasteicon_create(bx_s, 80);
     ui_obj_align(waste_icon, LV_ALIGN_TOP_MID, -6, 8);
     ui_obj_add_flag(waste_icon, LV_OBJ_FLAG_HIDDEN);
 
-    waste_icon_2 = lv_img_create(bx_s);
-    ui_img_set_src(waste_icon_2, &icon_trash_lg);
-    ui_obj_set_style_img_recolor_opa(waste_icon_2, 255, 0);
+    waste_icon_2 = wasteicon_create(bx_s, 80);
     ui_obj_align(waste_icon_2, LV_ALIGN_TOP_MID, 46, 8);
     ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
 

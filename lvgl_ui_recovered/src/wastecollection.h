@@ -56,6 +56,10 @@ int waste_next_n_windowed(int lead_days, waste_pickup_t * out, int max_n);
 /* Whole days from today to an ISO "YYYY-MM-DD" date (negative if past). */
 long waste_days_until(const char * date);
 
+/* The words for a pickup day: "Vandaag" / "Morgen" (today / tomorrow), else "wo 16 dec", the style of the
+ * agenda tiles. Returns 0 for today, 1 for tomorrow, 2 for any other day (so a caller can colour it). */
+int waste_when_text(const char * date, char * out, size_t outsz);
+
 /* Checks if a waste pickup on `date` is currently within the active dim-screen display window:
  * from (lead_days) days before pickup at `alert_hour`:00, until pickup day at `alert_hour`:00.
  * If lead_days <= 0, filter is off (always active until pickup day at `alert_hour`:00).

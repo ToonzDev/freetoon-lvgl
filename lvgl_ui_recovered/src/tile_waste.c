@@ -1,5 +1,4 @@
-/* tile_waste.c - see tile_waste.h. The build and refresh moved unchanged out of
- * screen_home.c (#104, step 2). */
+/* tile_waste.c - see tile_waste.h. */
 #include "tile_waste.h"
 #include "home_internal.h"
 #include "screens.h"
@@ -13,6 +12,7 @@
 #include "boxtalk.h"
 #include "thermostat.h"
 #include "icons.h"
+#include "wasteicon.h"
 #include "homewizard.h"
 #include "energy.h"
 #include "meteradapter.h"
@@ -67,248 +67,112 @@
 #include <math.h>
 #include <unistd.h>
 
+#define WST_ROWS 4
+
 static lv_obj_t * tile;
-static lv_obj_t * lbl_waste_date;
-static lv_obj_t * lbl_waste_type;
-static lv_obj_t * lbl_waste_date_2;
-static lv_obj_t * lbl_waste_type_2;
-static lv_obj_t * lbl_waste_date_3 = NULL;
-static lv_obj_t * lbl_waste_type_3 = NULL;
-static lv_obj_t * waste_icon_1;
-static lv_obj_t * waste_icon_2;
-static lv_obj_t * waste_icon_3 = NULL;
+/* One row per coming pickup: the icon (kliko + type), the day, and the type under it. */
+static lv_obj_t * row_icon[WST_ROWS];
+static lv_obj_t * row_when[WST_ROWS];
+static lv_obj_t * row_type[WST_ROWS];
+static lv_obj_t * lbl_none;                  /* "geen" / "..." when there is nothing to show */
 
-void wst_tile_build(lv_obj_t * t) {
+void wst_tile_build(lv_obj_t * t, lv_obj_t * title) {
     tile = t;
-#ifdef TOON1
-    waste_icon_1 = NULL;
-    lbl_waste_date = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_waste_date, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(lbl_waste_date, SF(24), 0);
-    ui_label_set_text(lbl_waste_date, "--");
-    ui_obj_align(lbl_waste_date, LV_ALIGN_TOP_LEFT, 4, 38);
-
-    lbl_waste_type = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_waste_type, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_type, SF(16), 0);
-    ui_label_set_text(lbl_waste_type, "");
-    ui_obj_align(lbl_waste_type, LV_ALIGN_TOP_LEFT, 4, 68);
-
-    waste_icon_2 = NULL;
-    lbl_waste_date_2 = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_waste_date_2, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_date_2, SF(20), 0);
-    ui_label_set_text(lbl_waste_date_2, "");
-    ui_obj_align(lbl_waste_date_2, LV_ALIGN_BOTTOM_LEFT, 4, -28);
-
-    lbl_waste_type_2 = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_waste_type_2, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_type_2, SF(14), 0);
-    ui_label_set_text(lbl_waste_type_2, "");
-    ui_obj_align(lbl_waste_type_2, LV_ALIGN_BOTTOM_LEFT, 4, -8);
-#else
-    waste_icon_1 = lv_img_create(t);
-    ui_img_set_src(waste_icon_1, &icon_trash);
-    ui_obj_set_style_img_recolor_opa(waste_icon_1, 255, 0);
-    ui_obj_align(waste_icon_1, LV_ALIGN_TOP_LEFT, 6, 42);
-    ui_obj_add_flag(waste_icon_1, LV_OBJ_FLAG_EVENT_BUBBLE);
-
-    lbl_waste_date = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_waste_date, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(lbl_waste_date, SF(28), 0);
-    ui_label_set_text(lbl_waste_date, "--");
-    ui_obj_align(lbl_waste_date, LV_ALIGN_TOP_LEFT, 56, 44);
-
-    lbl_waste_type = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_waste_type, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_type, SF(18), 0);
-    ui_label_set_text(lbl_waste_type, "");
-    ui_obj_align(lbl_waste_type, LV_ALIGN_TOP_LEFT, 56, 78);
-
-    waste_icon_2 = lv_img_create(t);
-    ui_img_set_src(waste_icon_2, &icon_trash);
-    ui_obj_set_style_img_recolor_opa(waste_icon_2, 255, 0);
-    ui_obj_align(waste_icon_2, LV_ALIGN_BOTTOM_LEFT, 6, -36);
-    ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_EVENT_BUBBLE);
-    ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
-
-    lbl_waste_date_2 = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_waste_date_2, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_date_2, SF(22), 0);
-    ui_label_set_text(lbl_waste_date_2, "");
-    ui_obj_align(lbl_waste_date_2, LV_ALIGN_BOTTOM_LEFT, 56, -30);
-
-    lbl_waste_type_2 = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_waste_type_2, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_type_2, SF(14), 0);
-    ui_label_set_text(lbl_waste_type_2, "");
-    ui_obj_align(lbl_waste_type_2, LV_ALIGN_BOTTOM_LEFT, 56, -8);
-
-    waste_icon_3 = lv_img_create(t);
-    ui_img_set_src(waste_icon_3, &icon_trash);
-    ui_obj_set_style_img_recolor_opa(waste_icon_3, 255, 0);
-    ui_obj_align(waste_icon_3, LV_ALIGN_BOTTOM_LEFT, 6, -36);
-    ui_obj_add_flag(waste_icon_3, LV_OBJ_FLAG_EVENT_BUBBLE);
-    ui_obj_add_flag(waste_icon_3, LV_OBJ_FLAG_HIDDEN);
-
-    lbl_waste_date_3 = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_waste_date_3, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_date_3, SF(22), 0);
-    ui_label_set_text(lbl_waste_date_3, "");
-    ui_obj_align(lbl_waste_date_3, LV_ALIGN_BOTTOM_LEFT, 56, -30);
-    ui_obj_add_flag(lbl_waste_date_3, LV_OBJ_FLAG_HIDDEN);
-
-    lbl_waste_type_3 = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_waste_type_3, lv_color_hex(THEME_TEXT_DIM), 0);
-    ui_obj_set_style_text_font(lbl_waste_type_3, SF(14), 0);
-    ui_label_set_text(lbl_waste_type_3, "");
-    ui_obj_align(lbl_waste_type_3, LV_ALIGN_BOTTOM_LEFT, 56, -8);
-    ui_obj_add_flag(lbl_waste_type_3, LV_OBJ_FLAG_HIDDEN);
-#endif
+    /* The bins say what the tile is; the title would only take the space of a row. */
+    if (title) ui_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
+    for (int r = 0; r < WST_ROWS; r++) {
+        row_icon[r] = wasteicon_create(t, 40);
+        ui_obj_add_flag(row_icon[r], LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_HIDDEN);
+        row_when[r] = lv_label_create(t);
+        ui_obj_add_flag(row_when[r], LV_OBJ_FLAG_HIDDEN);
+        row_type[r] = lv_label_create(t);
+        ui_obj_add_flag(row_type[r], LV_OBJ_FLAG_HIDDEN);
+    }
+    lbl_none = lv_label_create(t);
+    ui_obj_set_style_text_color(lbl_none, lv_color_hex(THEME_TEXT_DIM), 0);
+    ui_obj_set_style_text_font(lbl_none, SF(22), 0);
+    ui_obj_align(lbl_none, LV_ALIGN_TOP_LEFT, 6, 14);
+    ui_label_set_text(lbl_none, "");
 }
 
+/* Pickup rows, as many as fit: [icon] day on the first line, the waste type under it. The day reads
+ * "Vandaag" / "Morgen" for today and tomorrow, else "wo 16 dec" like the agenda tiles. */
 void wst_tile_update(void) {
-    /* Waste tile (top + next-up rows). Each row gets the icon and accent
-       colour for its type label. */
-    if (lbl_waste_date && lbl_waste_type) {
-        /* Windowed + per-type cutoff, same source as the dim screen: only show
-           pickups within the lead window (default 3 days, up to 7), so when
-           only Plastic falls inside the window only Plastic shows. */
-        /* Home tile shows the actual NEXT pickup(s), not limited to a window —
-           the lead-day window is a dim-screen-only concept (show_dim_waste). */
-        waste_pickup_t pickups[3] = {0};
-        int n = waste_state.connected ? waste_next_n_windowed(365, pickups, 3) : 0;
-        if (n == 0 && waste_state.connected) {
-            waste_pickup_t p1 = {0}, p2 = {0};
-            int n2 = waste_next_2_pickups(&p1, &p2);
-            if (n2 >= 1) { pickups[0] = p1; n = 1; }
-            if (n2 >= 2) { pickups[1] = p2; n = 2; }
+    if (!tile || !lbl_none) return;
+    waste_pickup_t pickups[WST_ROWS] = {0};
+    int n = waste_state.connected ? waste_next_n_windowed(365, pickups, WST_ROWS) : 0;
+    if (n == 0 && waste_state.connected) {
+        waste_pickup_t p1 = {0}, p2 = {0};
+        int n2 = waste_next_2_pickups(&p1, &p2);
+        if (n2 >= 1) { pickups[0] = p1; n = 1; }
+        if (n2 >= 2) { pickups[1] = p2; n = 2; }
+    }
+
+    lv_coord_t th = lv_obj_get_content_height(tile), tw = lv_obj_get_content_width(tile);
+    /* Tight like the agenda tile: rows start at the top and sit close together. A row is the icon with
+     * two lines of text next to it (the day, the type), about 38 px; a roomy tile spreads them a bit, up to 56. */
+    int rows = n < th / 38 ? n : th / 38;
+    if (rows < 1 && n > 0) rows = 1;
+    if (rows > WST_ROWS) rows = WST_ROWS;
+
+    if (rows == 0) {
+        ui_label_set_text(lbl_none, waste_state.connected ? tr("geen afval gepland", "no pickups") : "...");
+        ui_obj_clear_flag(lbl_none, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        ui_obj_add_flag(lbl_none, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    int rh = rows ? th / rows : 0;
+    if (rh > 56) rh = 56;
+    int icon = rh - 2; if (icon > 52) icon = 52;
+    if (icon < 30) icon = 0;                          /* too low for an icon: text only */
+    const int pad = 0;
+    for (int r = 0; r < WST_ROWS; r++) {
+        if (r >= rows) {
+            ui_obj_add_flag(row_icon[r], LV_OBJ_FLAG_HIDDEN);
+            ui_obj_add_flag(row_when[r], LV_OBJ_FLAG_HIDDEN);
+            ui_obj_add_flag(row_type[r], LV_OBJ_FLAG_HIDDEN);
+            continue;
         }
-        waste_pickup_t p1 = pickups[0];
-        waste_pickup_t p2 = pickups[1];
+        const waste_pickup_t * pk = &pickups[r];
+        int ry = pad + r * rh;
+        int tx = icon ? pad + icon + 6 : pad;
+        int big = rh >= 50;
 
-        lv_coord_t th = tile ? lv_obj_get_height(tile) : 0;
-        /* Stacked rows — icon + date + type per row, evenly spaced, small
-         * print: three rows on a tall tile, and two rows on a short one (e.g.
-         * 3x2 in the custom layout), where the roomy two-row layout below
-         * (row 1 from the top, row 2 from the bottom) ran into itself. */
-        int show_3 = (n >= 3 && lbl_waste_date_3 && th >= 180);
-        int stacked = show_3 ? 3
-                    : (n >= 2 && th > 0 && th < 170 && lbl_waste_date_2 && lbl_waste_type_2) ? 2 : 0;
-
-        if (stacked) {
-            lv_obj_t * icons[3] = { waste_icon_1, waste_icon_2, waste_icon_3 };
-            lv_obj_t * dates[3] = { lbl_waste_date, lbl_waste_date_2, lbl_waste_date_3 };
-            lv_obj_t * types[3] = { lbl_waste_type, lbl_waste_type_2, lbl_waste_type_3 };
-            int usable = th - 36 - 8;                 /* below the title, above the padding */
-            int rh = usable / stacked;
-            int tight = rh < 44;                      /* very low tile (Toon 1): tighter rows */
-            for (int r = 0; r < stacked; r++) {
-                const waste_pickup_t * pk = &pickups[r];
-                int ry = 36 + (r * usable) / stacked;
-                int tx = icons[r] ? 54 : 4;           /* Toon 1 has no waste icons */
-                if (icons[r]) {
-                    lv_img_set_zoom(icons[r], tight ? 176 : 256);
-                    ui_obj_align(icons[r], LV_ALIGN_TOP_LEFT, 6, ry + (tight ? -4 : 2));
-                    ui_img_set_src(icons[r], waste_icon_for_label(pk->labels));
-                    ui_obj_set_style_img_recolor(icons[r], lv_color_hex(waste_accent_for_label(pk->labels)), 0);
-                    ui_obj_clear_flag(icons[r], LV_OBJ_FLAG_HIDDEN);
-                }
-                if (dates[r]) {
-                    int mo = atoi(pk->date + 5), d = atoi(pk->date + 8);
-                    ui_label_set_text_fmt(dates[r], "%d-%d", d, mo);
-                    ui_obj_set_style_text_color(dates[r], lv_color_hex(THEME_TEXT_HI), 0);
-                    ui_obj_set_style_text_font(dates[r], SF(tight ? 16 : 18), 0);
-                    ui_obj_align(dates[r], LV_ALIGN_TOP_LEFT, tx, ry);
-                    ui_obj_clear_flag(dates[r], LV_OBJ_FLAG_HIDDEN);
-                }
-                if (types[r]) {
-                    ui_label_set_text(types[r], pk->labels);
-                    ui_obj_set_style_text_color(types[r], lv_color_hex(waste_accent_for_label(pk->labels)), 0);
-                    fit_font(types[r], pk->labels, lv_obj_get_content_width(tile) - tx - 4, 13);
-                    ui_obj_align(types[r], LV_ALIGN_TOP_LEFT, tx, ry + (tight ? 17 : 22));
-                    ui_obj_clear_flag(types[r], LV_OBJ_FLAG_HIDDEN);
-                }
-            }
-            if (stacked < 3) {
-                if (waste_icon_3) ui_obj_add_flag(waste_icon_3, LV_OBJ_FLAG_HIDDEN);
-                if (lbl_waste_date_3) ui_obj_add_flag(lbl_waste_date_3, LV_OBJ_FLAG_HIDDEN);
-                if (lbl_waste_type_3) ui_obj_add_flag(lbl_waste_type_3, LV_OBJ_FLAG_HIDDEN);
-            }
+        if (icon) {
+            wasteicon_set(row_icon[r], pk->labels, icon, 255);
+            ui_obj_align(row_icon[r], LV_ALIGN_TOP_LEFT, pad, ry + (rh - icon) / 2);
+            ui_obj_clear_flag(row_icon[r], LV_OBJ_FLAG_HIDDEN);
         } else {
-            /* 1 or 2 rows */
-            if (n >= 1) {
-                int mo = atoi(p1.date + 5), d = atoi(p1.date + 8);
-                ui_label_set_text_fmt(lbl_waste_date, "%d-%d", d, mo);
-                ui_label_set_text(lbl_waste_type, p1.labels);
-                ui_obj_set_style_text_color(lbl_waste_date, lv_color_hex(THEME_TEXT_HI), 0);
-                ui_obj_set_style_text_font(lbl_waste_date, (n >= 2) ? SF(24) : SF(28), 0);
-#ifdef TOON1
-                ui_obj_align(lbl_waste_date, LV_ALIGN_TOP_LEFT, 4, 38);
-                ui_obj_align(lbl_waste_type, LV_ALIGN_TOP_LEFT, 4, (n >= 2) ? 68 : 74);
-#else
-                ui_obj_align(lbl_waste_date, LV_ALIGN_TOP_LEFT, 56, 42);
-                ui_obj_align(lbl_waste_type, LV_ALIGN_TOP_LEFT, 56, (n >= 2) ? 70 : 78);
-#endif
-                fit_font(lbl_waste_type, p1.labels, lv_obj_get_content_width(tile) - 60, (n >= 2) ? 15 : 18);
-                if (waste_icon_1) {
-                    ui_obj_align(waste_icon_1, LV_ALIGN_TOP_LEFT, 6, 42);
-                    ui_img_set_src(waste_icon_1, waste_icon_for_label(p1.labels));
-                    ui_obj_set_style_img_recolor(waste_icon_1, lv_color_hex(waste_accent_for_label(p1.labels)), 0);
-                    ui_obj_clear_flag(waste_icon_1, LV_OBJ_FLAG_HIDDEN);
-                }
-#ifdef TOON1
-                if (lbl_waste_type)
-                    ui_obj_set_style_text_color(lbl_waste_type, lv_color_hex(waste_accent_for_label(p1.labels)), 0);
-#endif
-            } else {
-                ui_label_set_text(lbl_waste_date, waste_state.connected ? "--" : "...");
-                ui_label_set_text(lbl_waste_type, waste_state.connected ? tr("geen", "none") : "");
-            }
-
-            if (n >= 2 && lbl_waste_date_2 && lbl_waste_type_2) {
-                int mo = atoi(p2.date + 5), d = atoi(p2.date + 8);
-                ui_label_set_text_fmt(lbl_waste_date_2, "%d-%d", d, mo);
-                ui_label_set_text(lbl_waste_type_2, p2.labels);
-                ui_obj_set_style_text_color(lbl_waste_date_2, lv_color_hex(THEME_TEXT_DIM), 0);
-                ui_obj_set_style_text_font(lbl_waste_date_2, SF(20), 0);
-#ifdef TOON1
-                ui_obj_align(lbl_waste_date_2, LV_ALIGN_BOTTOM_LEFT, 4, -28);
-                ui_obj_align(lbl_waste_type_2, LV_ALIGN_BOTTOM_LEFT, 4, -8);
-#else
-                ui_obj_align(lbl_waste_date_2, LV_ALIGN_BOTTOM_LEFT, 56, -30);
-                ui_obj_align(lbl_waste_type_2, LV_ALIGN_BOTTOM_LEFT, 56, -8);
-#endif
-                fit_font(lbl_waste_type_2, p2.labels, lv_obj_get_content_width(tile) - 60, 14);
-                if (waste_icon_2) {
-                    ui_obj_align(waste_icon_2, LV_ALIGN_BOTTOM_LEFT, 6, -36);
-                    ui_img_set_src(waste_icon_2, waste_icon_for_label(p2.labels));
-                    ui_obj_set_style_img_recolor(waste_icon_2, lv_color_hex(waste_accent_for_label(p2.labels)), 0);
-                    ui_obj_clear_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
-                }
-#ifdef TOON1
-                if (lbl_waste_type_2)
-                    ui_obj_set_style_text_color(lbl_waste_type_2, lv_color_hex(waste_accent_for_label(p2.labels)), 0);
-#endif
-                ui_obj_clear_flag(lbl_waste_date_2, LV_OBJ_FLAG_HIDDEN);
-                ui_obj_clear_flag(lbl_waste_type_2, LV_OBJ_FLAG_HIDDEN);
-            } else {
-                if (waste_icon_2) ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
-                if (lbl_waste_date_2) ui_label_set_text(lbl_waste_date_2, "");
-                if (lbl_waste_type_2) ui_label_set_text(lbl_waste_type_2, "");
-            }
-
-            /* Row 3 hidden */
-            if (waste_icon_3) ui_obj_add_flag(waste_icon_3, LV_OBJ_FLAG_HIDDEN);
-            if (lbl_waste_date_3) ui_obj_add_flag(lbl_waste_date_3, LV_OBJ_FLAG_HIDDEN);
-            if (lbl_waste_type_3) ui_obj_add_flag(lbl_waste_type_3, LV_OBJ_FLAG_HIDDEN);
+            ui_obj_add_flag(row_icon[r], LV_OBJ_FLAG_HIDDEN);
         }
+
+        /* Like the agenda tile: the day in the header blue, the type in normal text. */
+        char when[32];
+        waste_when_text(pk->date, when, sizeof when);
+        const lv_font_t * fw = SF(big ? 20 : 18);
+        int ht = big ? 16 : 14;
+        ui_label_set_text(row_when[r], when);
+        ui_obj_set_style_text_color(row_when[r], lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0x6cb4f0), 0);
+        ui_obj_set_style_text_font(row_when[r], fw, 0);
+        fit_font(row_when[r], when, tw - tx - 2, big ? 20 : 18);       /* a narrow tile: a smaller font, never cut */
+        /* the line height of the font the label really got (fit_font may have made it smaller), so the
+         * type under it never touches it */
+        int hw = lv_font_get_line_height(lv_obj_get_style_text_font(row_when[r], LV_PART_MAIN));
+        int top = ry + (rh - (hw + ht)) / 2;
+        ui_obj_align(row_when[r], LV_ALIGN_TOP_LEFT, tx, top);
+        ui_obj_clear_flag(row_when[r], LV_OBJ_FLAG_HIDDEN);
+
+        ui_label_set_text(row_type[r], pk->labels);
+        ui_obj_set_style_text_color(row_type[r], lv_color_hex(THEME_TEXT_HI), 0);
+        fit_font(row_type[r], pk->labels, tw - tx - 2, ht - 1);
+        ui_obj_align(row_type[r], LV_ALIGN_TOP_LEFT, tx, top + hw);
+        ui_obj_clear_flag(row_type[r], LV_OBJ_FLAG_HIDDEN);
     }
 }
 
 void wst_tile_forget(void) {
     tile = NULL;
-    lbl_waste_date = lbl_waste_type = lbl_waste_date_2 = lbl_waste_type_2 = NULL;
-    lbl_waste_date_3 = lbl_waste_type_3 = NULL;
-    waste_icon_1 = waste_icon_2 = waste_icon_3 = NULL;
+    lbl_none = NULL;
+    for (int r = 0; r < WST_ROWS; r++) row_icon[r] = row_when[r] = row_type[r] = NULL;
 }
