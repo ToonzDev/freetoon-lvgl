@@ -950,17 +950,36 @@ static void mock_state(void) {
     efanlamp.light_on  = 1;
     efanlamp.light_brightness = 80;
 
-    /* Waste: plastic today, paper + rest later (windowed logic picks). */
+    /* Waste: dates relative to today (so "Vandaag" / "Morgen" show whatever day the sim runs), and a
+     * long list of events with every kind of waste for the full-screen calendar. */
     waste_state.connected = 1;
-    struct { const char * lbl; const char * date; } w[] = {
-        { "GFT",       "2026-05-27" },
-        { "Plastic",   "2026-05-22" },
-        { "Papier",    "2026-05-28" },
-        { "Restafval", "2026-05-30" },
+    struct { const char * lbl; int in_days; } w[] = {
+        { "GFT",       1 },
+        { "Plastic",   0 },
+        { "Papier",    4 },
+        { "Restafval", 7 },
     };
     for (int i = 0; i < WASTE_TYPES; i++) {
+        time_t t = time(NULL) + w[i].in_days * 86400L;
+        struct tm tm; localtime_r(&t, &tm);
         snprintf(waste_state.items[i].label, sizeof waste_state.items[i].label, "%s", w[i].lbl);
-        snprintf(waste_state.items[i].date,  sizeof waste_state.items[i].date,  "%s", w[i].date);
+        snprintf(waste_state.items[i].date,  sizeof waste_state.items[i].date,  "%04d-%02d-%02d",
+                 tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    }
+    /* SIM_WASTE_TWO=1: two types on the same day (the next pickup is "GFT+Plastic"), for the dim screens' second icon. */
+    if (getenv("SIM_WASTE_TWO"))
+        snprintf(waste_state.items[1].date, sizeof waste_state.items[1].date, "%s", waste_state.items[0].date);
+    {
+        static const char * const kinds[] = { "Plastic", "GFT", "Papier", "Restafval", "Glas", "Textiel",
+                                              "Kerstbomen", "Grof vuil", "Klein chemisch afval" };
+        waste_state.event_count = 0;
+        for (int i = 0; i < 18; i++) {
+            time_t t = time(NULL) + (i * 2L) * 86400L;
+            struct tm tm; localtime_r(&t, &tm);
+            waste_event_t * ev = &waste_state.events[waste_state.event_count++];
+            snprintf(ev->date, sizeof ev->date, "%04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+            snprintf(ev->label, sizeof ev->label, "%s", kinds[i % 9]);
+        }
     }
 
     /* HA devices so the Devices screen renders populated (one of each type). */

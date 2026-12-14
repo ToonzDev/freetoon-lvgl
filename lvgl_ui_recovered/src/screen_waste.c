@@ -12,6 +12,7 @@
 #include "i18n.h"
 #include "icons.h"
 #include "wastecollection.h"
+#include "wasteicon.h"
 #include "lvgl.h"
 #include <stdio.h>
 #include <string.h>
@@ -44,25 +45,6 @@ void screen_waste_close(void) {
         s_btn_next = NULL;
         s_lbl_page = NULL;
     }
-}
-
-static void format_waste_date(const char * ymd, char * out, size_t outsz) {
-    if (!ymd || strlen(ymd) < 10) {
-        snprintf(out, outsz, "--");
-        return;
-    }
-    int yr = 0, mo = 0, da = 0;
-    if (sscanf(ymd, "%4d-%2d-%2d", &yr, &mo, &da) != 3) {
-        snprintf(out, outsz, "%s", ymd);
-        return;
-    }
-    struct tm t = {0};
-    t.tm_year = yr - 1900;
-    t.tm_mon  = mo - 1;
-    t.tm_mday = da;
-    mktime(&t);
-    snprintf(out, outsz, "%s %d %s",
-             i18n_day_short(t.tm_wday), da, i18n_month_short(t.tm_mon));
 }
 
 static void render_waste_page(void) {
@@ -118,49 +100,41 @@ static void render_waste_page(void) {
         lv_obj_set_style_pad_all(card, SX(10), 0);
         lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
 
-        /* Icon */
-        lv_obj_t * ico = lv_img_create(card);
-        lv_img_set_src(ico, waste_icon_for_label(ev->label));
-        lv_obj_set_style_img_recolor(ico, lv_color_hex(waste_accent_for_label(ev->label)), 0);
-        lv_obj_set_style_img_recolor_opa(ico, 255, 0);
-        lv_obj_align(ico, LV_ALIGN_LEFT_MID, SX(4), 0);
+        /* Icon: the kliko with the waste type in front */
+        int isz = SY(60);
+        lv_obj_t * ico = wasteicon_create(card, isz);
+        wasteicon_set(ico, ev->label, isz, 255);
+        lv_obj_align(ico, LV_ALIGN_LEFT_MID, SX(2), 0);
+        int tx = SX(2) + isz + SX(10);
 
         /* Stream label - full row width */
         lv_obj_t * lbl = lv_label_create(card);
         lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);
         lv_obj_set_style_text_font(lbl, SF(19), 0);
-        lv_obj_set_width(lbl, SX(408));
+        lv_obj_set_width(lbl, SX(470) - tx - SX(24));
         lv_obj_set_height(lbl, SY(26));
         lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
         lv_label_set_text(lbl, ev->label);
-        lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, SX(48), SY(6));
+        lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, tx, SY(6));
 
-        /* Formatted date (bottom left) */
+        /* The day: "Vandaag" / "Morgen", else "wo 16 dec" like the agenda tiles */
         char dt_str[48];
-        format_waste_date(ev->date, dt_str, sizeof dt_str);
+        waste_when_text(ev->date, dt_str, sizeof dt_str);
         lv_obj_t * dlbl = lv_label_create(card);
-        lv_obj_set_style_text_color(dlbl, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_set_style_text_font(dlbl, SF(16), 0);
+        lv_obj_set_style_text_color(dlbl, lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0x6cb4f0), 0);   /* the agenda's day blue */
+        lv_obj_set_style_text_font(dlbl, SF(18), 0);
         lv_label_set_text(dlbl, dt_str);
-        lv_obj_align(dlbl, LV_ALIGN_BOTTOM_LEFT, SX(48), -SY(6));
+        lv_obj_align(dlbl, LV_ALIGN_BOTTOM_LEFT, tx, -SY(6));
 
-        /* Days until badge (bottom right, same height as date) */
+        /* How far away, bottom right: only for the days that are not today or tomorrow */
         long days = waste_days_until(ev->date);
-        lv_obj_t * b_lbl = lv_label_create(card);
-        lv_obj_set_style_text_font(b_lbl, SF(15), 0);
-        if (days == 0) {
-            lv_label_set_text(b_lbl, tr("Vandaag", "Today"));
-            lv_obj_set_style_text_color(b_lbl, lv_color_hex(0x22cc66), 0);
-        } else if (days == 1) {
-            lv_label_set_text(b_lbl, tr("Morgen", "Tomorrow"));
-            lv_obj_set_style_text_color(b_lbl, lv_color_hex(THEME_WARN_ORANGE), 0);
-        } else if (days > 1) {
-            lv_label_set_text_fmt(b_lbl, tr("over %ld dgn", "in %ld d"), days);
+        if (days > 1) {
+            lv_obj_t * b_lbl = lv_label_create(card);
+            lv_obj_set_style_text_font(b_lbl, SF(15), 0);
             lv_obj_set_style_text_color(b_lbl, lv_color_hex(THEME_TEXT_MUTED), 0);
-        } else {
-            lv_label_set_text(b_lbl, "");
+            lv_label_set_text_fmt(b_lbl, tr("over %ld dgn", "in %ld d"), days);
+            lv_obj_align(b_lbl, LV_ALIGN_BOTTOM_RIGHT, -SX(10), -SY(6));
         }
-        lv_obj_align(b_lbl, LV_ALIGN_BOTTOM_RIGHT, -SX(10), -SY(6));
     }
 }
 

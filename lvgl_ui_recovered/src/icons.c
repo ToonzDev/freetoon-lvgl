@@ -1,5 +1,7 @@
 /* Single-TU wrapper that pulls in the generated bitmap headers. */
 #include "icons.h"
+#include "wastekind.h"
+#include "settings.h"
 #include "icon_flame.h"
 #include "icon_flame_1.h"
 #include "icon_flame_2.h"
@@ -18,12 +20,6 @@
 #include "icon_domoticz.h"
 #include "icon_trash_lg.h"
 #include "icon_trash.h"
-#include "icon_news.h"
-#include "icon_milk.h"
-#include "icon_leaf.h"
-#include "icon_news_lg.h"
-#include "icon_milk_lg.h"
-#include "icon_leaf_lg.h"
 #include "icon_wind_arrow.h"
 #include <string.h>
 #include <time.h>
@@ -49,36 +45,9 @@ int wind_dir_angle(const char * dir) {
     return -1;
 }
 
-/* Map a waste-type label to the icon and accent colour used on the home
- * tile. Match by prefix so localisation quirks ("Plastic" vs "PMD") still
- * route to the same artwork. Unknown labels fall back to a grey trashcan. */
-const lv_img_dsc_t * waste_icon_for_label(const char * label) {
-    if (!label) return &icon_trash;
-    if (!strncasecmp(label, "Pap",  3)) return &icon_news;   /* Papier */
-    if (!strncasecmp(label, "PMD",  3)) return &icon_milk;
-    if (!strncasecmp(label, "Plas", 4)) return &icon_milk;
-    if (!strncasecmp(label, "GFT",  3) || !strncasecmp(label, "Groen", 5)) return &icon_leaf;
-    return &icon_trash;
-}
-
-const lv_img_dsc_t * waste_icon_for_label_lg(const char * label) {
-    if (!label) return &icon_trash_lg;
-    if (!strncasecmp(label, "Pap",  3)) return &icon_news_lg;   /* Papier */
-    if (!strncasecmp(label, "PMD",  3)) return &icon_milk_lg;   /* PMD */
-    if (!strncasecmp(label, "Plas", 4)) return &icon_milk_lg;
-    if (!strncasecmp(label, "GFT",  3) || !strncasecmp(label, "Groen", 5)) return &icon_leaf_lg;
-    return &icon_trash_lg;
-}
-
-#include "settings.h"
-
+/* The text accent of a waste type: the colour of its icon (see wastekind.c). */
 unsigned int waste_accent_for_label(const char * label) {
-    if (!label) return settings.home_light_mode ? 0x4b5563 : 0x888888;
-    if (!strncasecmp(label, "Pap",  3)) return settings.home_light_mode ? 0x1d4ed8 : 0x44aaff;     /* blue */
-    if (!strncasecmp(label, "PMD",  3)) return settings.home_light_mode ? 0xc25e00 : 0xffaa44;     /* orange */
-    if (!strncasecmp(label, "Plas", 4)) return settings.home_light_mode ? 0xc25e00 : 0xffaa44;
-    if (!strncasecmp(label, "GFT",  3) || !strncasecmp(label, "Groen", 5)) return settings.home_light_mode ? 0x15803d : 0x88dd66;     /* green */
-    return settings.home_light_mode ? 0x4b5563 : 0x888888;                                          /* Restafval */
+    return waste_kind_colour(waste_kind_for_label(label), settings.home_light_mode);
 }
 
 /* Moon phase 0..1 (0 = new, 0.5 = full) now: time since a known new moon

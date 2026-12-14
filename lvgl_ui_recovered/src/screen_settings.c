@@ -784,6 +784,7 @@ lv_obj_t * screen_settings_create(void) {
 void screen_settings_sim_modal(const char * which) {
     if (!strcmp(which, "venthomey"))    open_vent_homey_modal(NULL);
     else if (!strcmp(which, "anim"))    open_anim_modal(NULL);
+    else if (!strcmp(which, "waste"))   open_waste_modal(NULL);
     else if (!strcmp(which, "wifiqr"))  screen_settings_open_wifiqr_modal();
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);
     else if (!strcmp(which, "integrations")) open_integrations_modal(NULL);

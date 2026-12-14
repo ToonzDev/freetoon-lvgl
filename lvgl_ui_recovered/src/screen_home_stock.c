@@ -611,12 +611,13 @@ static void refresh_slot(slot_t * s) {
             waste_pickup_t p1 = {0}, p2 = {0};
             int n = waste_state.connected ? waste_next_2_pickups(&p1, &p2) : 0;
             if (n >= 1) {
-                int mo = atoi(p1.date + 5), d = atoi(p1.date + 8);
-                snprintf(b, sizeof b, "%d-%d %s", d, mo, p1.labels);
+                char w1[32], w2[32];
+                waste_when_text(p1.date, w1, sizeof w1);
+                snprintf(b, sizeof b, "%s %s", w1, p1.labels);
                 lv_label_set_text(s->val, b);
                 if (n >= 2) {
-                    int mo2 = atoi(p2.date + 5), d2 = atoi(p2.date + 8);
-                    snprintf(b, sizeof b, "%d-%d %s", d2, mo2, p2.labels);
+                    waste_when_text(p2.date, w2, sizeof w2);
+                    snprintf(b, sizeof b, "%s %s", w2, p2.labels);
                     lv_label_set_text(s->sub, b);
                 } else {
                     lv_label_set_text(s->sub, "");
