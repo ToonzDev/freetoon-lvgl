@@ -47,6 +47,10 @@ static int         s_upd_n = 0;
 static char        s_sig[512];              /* "id=ver;id=ver;" of s_upd */
 static char        s_dismissed[512];        /* s_sig the user dismissed */
 static int         s_dismissed_loaded = 0;
+static pthread_mutex_t s_check_lock = PTHREAD_MUTEX_INITIALIZER;   /* one catalog fetch at a time (static buffer) */
+static char        s_installed[CAT_MAX][24];   /* installed version of s_upd[i] when it was computed */
+static int         s_prog_active = 0, s_prog_done = 0, s_prog_total = 0;
+static char        s_prog_name[48];
 
 /* ------------------------------------------------------------- helpers */
 
@@ -197,6 +201,7 @@ static void recompute_locked(void) {
         snprintf(u->id, sizeof u->id, "%s", c->id);
         snprintf(u->name, sizeof u->name, "%s", c->name[0] ? c->name : c->id);
         snprintf(u->version, sizeof u->version, "%s", c->version);
+        snprintf(s_installed[s_upd_n - 1], sizeof s_installed[0], "%s", inst);
         int w = snprintf(s_sig + sl, sizeof s_sig - sl, "%s=%s;", c->id, c->version);
         if (w > 0 && (size_t)w < sizeof s_sig - sl) sl += (size_t)w;
     }
@@ -206,6 +211,9 @@ static void recompute_locked(void) {
 
 void app_updates_check_now(void) {
     if (settings.client_mode) return;   /* apps are managed on the master */
+    /* The Update screen asks when it opens, the daily thread asks too: not at the same time
+     * (they share one buffer). */
+    pthread_mutex_lock(&s_check_lock);
     static char buf[65536];
     char url[256];
     snprintf(url, sizeof url, "%s?t=%ld", CATALOG_URL, (long)time(NULL));
@@ -213,12 +221,14 @@ void app_updates_check_now(void) {
     int rc = http_fetch_secure(url, buf, sizeof buf, 10);
     if (rc != 0 || !buf[0]) {
         fprintf(stderr, "[apps] catalog fetch failed (rc=%d)\n", rc);
+        pthread_mutex_unlock(&s_check_lock);
         return;   /* keep the previous result */
     }
     cat_entry_t tmp[CAT_MAX];
     int n = parse_catalog(buf, tmp, CAT_MAX);
     if (n == 0) {
         fprintf(stderr, "[apps] catalog has no entries — ignored\n");
+        pthread_mutex_unlock(&s_check_lock);
         return;
     }
     pthread_mutex_lock(&s_lock);
@@ -227,6 +237,7 @@ void app_updates_check_now(void) {
     recompute_locked();
     int cnt = s_upd_n;
     pthread_mutex_unlock(&s_lock);
+    pthread_mutex_unlock(&s_check_lock);
     fprintf(stderr, "[apps] catalog: %d apps, %d update(s) available\n", n, cnt);
 }
 
@@ -253,6 +264,45 @@ int app_updates_get(char * summary, size_t n) {
     return cnt;
 }
 
+int app_updates_list(app_upd_info_t * out, int max) {
+    pthread_mutex_lock(&s_lock);
+    int n = s_upd_n;
+    for (int i = 0; out && i < n && i < max; i++) {
+        snprintf(out[i].name, sizeof out[i].name, "%s", s_upd[i].name);
+        snprintf(out[i].installed, sizeof out[i].installed, "%s", s_installed[i]);
+        snprintf(out[i].version, sizeof out[i].version, "%s", s_upd[i].version);
+    }
+    pthread_mutex_unlock(&s_lock);
+    return n;
+}
+
+int app_updates_progress(char * name, size_t name_n, int * done, int * total) {
+    pthread_mutex_lock(&s_lock);
+    int act = s_prog_active;
+    if (act) {
+        if (name && name_n) snprintf(name, name_n, "%s", s_prog_name);
+        if (done) *done = s_prog_done;
+        if (total) *total = s_prog_total;
+    }
+    pthread_mutex_unlock(&s_lock);
+    return act;
+}
+
+void app_updates_set_mock(const app_upd_info_t * list, int n) {
+    pthread_mutex_lock(&s_lock);
+    if (n > CAT_MAX) n = CAT_MAX;
+    s_upd_n = 0;
+    s_sig[0] = 0;
+    for (int i = 0; i < n; i++) {
+        snprintf(s_upd[i].id, sizeof s_upd[i].id, "mock%d", i);
+        snprintf(s_upd[i].name, sizeof s_upd[i].name, "%s", list[i].name);
+        snprintf(s_upd[i].version, sizeof s_upd[i].version, "%s", list[i].version);
+        snprintf(s_installed[i], sizeof s_installed[0], "%s", list[i].installed);
+        s_upd_n++;
+    }
+    pthread_mutex_unlock(&s_lock);
+}
+
 int app_updates_install_all(void) {
     struct stat st;
     if (stat(INSTALL_HELPER, &st) != 0 || !(st.st_mode & S_IXUSR)) {
@@ -265,8 +315,15 @@ int app_updates_install_all(void) {
     memcpy(list, s_upd, sizeof(upd_entry_t) * (size_t)n);
     pthread_mutex_unlock(&s_lock);
 
+    pthread_mutex_lock(&s_lock);
+    s_prog_active = 1; s_prog_done = 0; s_prog_total = n; s_prog_name[0] = 0;
+    pthread_mutex_unlock(&s_lock);
     int ok = 0;
     for (int i = 0; i < n; i++) {
+        pthread_mutex_lock(&s_lock);
+        s_prog_done = i;
+        snprintf(s_prog_name, sizeof s_prog_name, "%s", list[i].name);
+        pthread_mutex_unlock(&s_lock);
         if (!sh_is_ident(list[i].id, 32)) continue;
         char cmd[256];
         snprintf(cmd, sizeof cmd, "%s %s", INSTALL_HELPER, list[i].id);
@@ -274,6 +331,9 @@ int app_updates_install_all(void) {
         if (bg_system(cmd) == 0) ok++;
         else fprintf(stderr, "[apps] update of %s failed\n", list[i].id);
     }
+    pthread_mutex_lock(&s_lock);
+    s_prog_active = 0;
+    pthread_mutex_unlock(&s_lock);
     app_updates_recompute();
     return ok;
 }

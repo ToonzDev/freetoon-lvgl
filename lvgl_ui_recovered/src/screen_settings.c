@@ -715,6 +715,16 @@ static void on_group(lv_event_t * e) {
     select_group((int)(intptr_t)lv_event_get_user_data(e));
 }
 
+static void on_settings_delete(lv_event_t * e) {
+    if (lv_event_get_target(e) != scr_root) return;
+    scr_root = NULL;
+    scr_tiles_cont = NULL;
+    s_divider = NULL;
+    s_title_lbl = NULL;
+    s_close_btn = NULL;
+    for (int g = 0; g < SG_N; g++) s_side_btn[g] = NULL;
+}
+
 lv_obj_t * screen_settings_create(void) {
     if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
     if (scr_root) {
@@ -727,6 +737,7 @@ lv_obj_t * screen_settings_create(void) {
     /* The page frame (title left, X top right) is ui_page, like the other full screens. */
     ui_page_t pg = ui_page_create(tr("Instellingen", "Settings"), 0);
     scr_root     = pg.root;
+    lv_obj_add_event_cb(scr_root, on_settings_delete, LV_EVENT_DELETE, NULL);
     s_title_lbl  = pg.title;
     s_close_btn  = pg.close;
 
@@ -812,8 +823,9 @@ void screen_settings_sim_modal(const char * which) {
 }
 /* Sim: click the settings tile with this title ("stile:<title>"). Opens the group that has it. */
 int screen_settings_sim_tile(const char * title) {
+    int orig = s_group;
     for (int k = 0; k < SG_N; k++) {
-        int g = (s_group + k) % SG_N;            /* the open group first */
+        int g = (orig + k) % SG_N;               /* the open group first */
         if (k > 0) select_group(g);
         for (int i = g_sim_ntiles - 1; i >= 0; i--)
             if (!strcasecmp(g_sim_tiles[i].title, title) && g_sim_tiles[i].obj && lv_obj_is_valid(g_sim_tiles[i].obj)) {
@@ -821,6 +833,7 @@ int screen_settings_sim_tile(const char * title) {
                 return 0;
             }
     }
+    if (s_group != orig) select_group(orig);
     return -1;
 }
 /* Sim hooks for `settingstest`: the pane, the sidebar buttons and the open group. */

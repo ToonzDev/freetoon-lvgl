@@ -1,20 +1,36 @@
 /*
- * update_modal.c — Modular About / Update modal and live install-progress dialog.
- * Extracted from screen_home.c to allow unified use across screens (Home, Settings, etc.).
+ * update_modal.c - the Update screen.
+ *
+ * A full-screen page (ui_page overlay). Left: the running and the latest version, the skipped
+ * release (only when there is one) and the channel toggle. Right: a few lines of the release
+ * notes and a "More" button for all of them. Below: the two auto-update switches and the
+ * buttons (skip, update apps, install). Top right, next to the X: a small status text.
+ *
+ * What the screen shows and allows is decided in update_view.c (host-tested); this file builds
+ * the widgets and keeps them in step with it.
+ *
+ * It checks for updates when it opens (no Check button): to check again, open it again.
+ * An install or an app update goes on when the screen is closed; opening it again shows
+ * the same busy buttons (the installer's log tells; the app update is a flag in memory).
  */
 
 #include "update_modal.h"
 #include "update_check.h"
+#include "update_view.h"
+#include "app_updates.h"
 #include "display.h"
 #include "i18n.h"
 #include "settings.h"
 #include "theme.h"
 #include "screens.h"
-#include "app_updates.h"
+#include "ui_page.h"
+#include "ui_style.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef BUILD_VERSION
@@ -22,27 +38,44 @@
 #endif
 
 #define UPD_LOG_PATH "/var/volatile/tmp/selfinstall.log"
-#define UPD_STEP_COUNT 6
+#define UPD_STEP_COUNT UPD_STEPS_TOTAL
+#define UPD_START_GRACE_S 30      /* after "Update freetoon": wait this long for the installer's first line */
+#define UPD_PINNED_MAX_S 600      /* an install started here that is still not done after this long is let go */
+#define UPD_ALIVE_GRACE_S 15      /* a "running" log this quiet, without the installer's script file, is a dead installer */
+#define UPD_RESTART_GUARD_S 120   /* this screen asks for a UI restart at most once in this time (see request_restart) */
+#define UPD_APPS_LIST_MAX 24
 
 static const char * const UPD_STEPS[UPD_STEP_COUNT] = {
-    "Nieuwste versie opzoeken",
-    "Binary downloaden",
-    "Download controleren",
-    "Helpers + assets",
-    "Binary plaatsen",
-    "UI herstarten",
+    "Nieuwste versie opzoeken", "Binary downloaden", "Download controleren",
+    "Helpers + assets", "Binary plaatsen", "UI herstarten",
 };
-
 static const char * const UPD_STEPS_EN[UPD_STEP_COUNT] = {
-    "Find latest version",
-    "Download binary",
-    "Verify download",
-    "Helpers + assets",
-    "Place binary",
-    "Restart UI",
+    "Find latest version", "Download binary", "Verify download",
+    "Helpers + assets", "Place binary", "Restart UI",
 };
 
-/* Modal state */
+/* The installer's log. TOONUI_UPDATE_LOG moves it (the simulator and the tests write their own). */
+static const char * log_path(void) {
+    const char * e = getenv("TOONUI_UPDATE_LOG");
+    return (e && *e) ? e : UPD_LOG_PATH;
+}
+
+/* The about text: shown as the notes when no release notes are known. */
+static const char ABOUT_TEXT[] =
+    "freetoon - an independent LVGL UI for the Eneco Toon, by Ierlandfan/Toonz.\n"
+    "Released under the MIT License.\n\n"
+    "Thanks to Quby / Eneco for the underlying Toon platform and the\n"
+    "BoxTalk / Quby protocol structure this UI builds on. The stock Toon\n"
+    "binaries and keteladapter firmware remain (c) Eneco / Quby and are\n"
+    "not redistributed or modified by this project.\n\n"
+    "Built with open-source components:\n"
+    "  - LVGL - embedded UI library (MIT) (c) LVGL Kft\n"
+    "  - QR-Code-generator (MIT) (c) Project Nayuki\n"
+    "  - LodePNG (zlib) (c) Lode Vandevenne\n"
+    "  - OTGW HTTP firmware (c) Robert van den Breemen\n"
+    "  - Itho-WiFi REST add-on (c) Arjen Hiemstra\n"
+    "  - HomeWizard P1, Buienradar, NOS feeds - public APIs";
+
 /* LVGL's coordinates end at LV_COORD_MAX (8191 px): a label taller than that
  * logs "integer overflow while calculating text height" and its lower part
  * is laid out wrong. A beta-channel Toon gets the notes of many releases
@@ -76,227 +109,315 @@ static const char * notes_fit(const char * src, const lv_font_t * f, lv_coord_t 
     return buf;
 }
 
-static lv_obj_t *  s_update_modal            = NULL;
-static lv_obj_t *  s_about_status_lbl        = NULL;
-static lv_obj_t *  s_apps_status_lbl         = NULL;   /* marketplace app updates */
-static lv_timer_t *s_modal_timer             = NULL;
-static int         s_update_modal_has_install = 0;
-static int         s_install_pinned          = 0;
+/* ------------------------------------------------------------------------- state */
 
-/* Banner tracking state */
-static char        s_skipped_version[UPDATE_VERSION_MAX] = "";
-static bool        s_update_minimized        = false;
+static bool s_update_minimized = false;       /* the home banner is folded into the envelope */
 
-/* Install progress modal state */
-static lv_obj_t *  s_upd_prog_modal          = NULL;
-static lv_obj_t *  s_upd_prog_row[UPD_STEP_COUNT] = {0};
-static lv_obj_t *  s_upd_prog_msg            = NULL;
-static lv_timer_t *s_upd_prog_timer          = NULL;
+static ui_page_t   s_pg;                      /* s_pg.root == NULL: the screen is not open */
+static lv_timer_t *s_timer = NULL;
+static long        s_opened_epoch = 0;
 
-/* -------------------------------------------------------------------------
- * Version comparisons and state queries
- * ------------------------------------------------------------------------- */
+static struct {
+    lv_obj_t * status, * hdr_spin;
+    lv_obj_t * cur_val, * latest_val, * cur_lbl, * latest_lbl;
+    lv_obj_t * seg, * seg_stable, * seg_beta;
+    lv_obj_t * notes_title, * notes_body, * more_btn;
+    lv_obj_t * card_ft, * sw_ft, * card_apps, * sw_apps, * apps_line, * apps_chev;
+    lv_obj_t * b_skip, * b_skip_lbl, * b_apps, * b_apps_lbl, * b_install, * b_install_lbl;
+    lv_obj_t * b_apps_spin, * b_install_spin;
+} W;
 
-bool update_modal_already_installed(void) {
-    const char * t = g_update_state.latest_version;
+/* Install state */
+static int  s_install_pinned = 0;             /* the user pressed Update freetoon in this run of the UI */
+static long s_install_t0 = 0;                 /* when (monotonic seconds: the wall clock may jump with NTP) */
+static int  s_install_not_started = 0;        /* the installer never wrote a line: say so, once */
+
+/* Seconds on a clock that does not jump (the Toon's wall clock does, when NTP sets it). */
+static long mono_s(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long)ts.tv_sec;
+}
+static lv_coord_t s_w_status, s_w_notes, s_w_apps;   /* label widths: texts are cut to them by fit_text() */
+static int  s_busy = 0;                       /* an install or an app update is going on (set by refresh) */
+static int  s_restart_ticks = 0;
+static int  s_restart_asked = 0;
+
+/* "Update all apps" state (the work runs in its own thread) */
+static int s_apps_updating = 0;
+static int s_apps_failed = 0;
+
+/* Test hooks */
+static int s_test_no_check = 0;
+static int s_test_no_spawn = 0;
+static int s_test_checks = 0;       /* how often a check was asked for (counted even when no_check is set) */
+static int s_test_restarts = 0;     /* how often the screen asked for a UI restart */
+
+/* The one place the screen asks for a UI restart (so a test can count them).
+ *
+ * A restart that does not cure what asked for it would repeat for ever: the launcher counts a
+ * restart with a marker as deliberate, so its crash-loop guard never stops it. So: at most one
+ * restart from this screen in UPD_RESTART_GUARD_S, remembered in a file (a process that was just
+ * restarted knows). */
+static const char * restart_guard_path(void) {
+    const char * e = getenv("TOONUI_UPDATE_RESTART_GUARD");
+    return (e && *e) ? e : "/var/volatile/tmp/toonui_update_restart";
+}
+
+static void request_restart(void) {
+    struct stat st;
+    if (stat(restart_guard_path(), &st) == 0) {
+        long age = (long)(time(NULL) - st.st_mtime);
+        if (age >= 0 && age < UPD_RESTART_GUARD_S) {      /* (a wall clock that stepped back, age < 0, does not block) */
+            fprintf(stderr, "[update] restart asked again after %ld s: not restarting\n", age);
+            return;
+        }
+    }
+    FILE * f = fopen(restart_guard_path(), "w");
+    if (f) fclose(f);
+    __atomic_add_fetch(&s_test_restarts, 1, __ATOMIC_RELAXED);
+    if (!s_test_no_spawn) ui_request_restart();
+}     /* do not start the installer or the apps thread */
+
+/* ------------------------------------------------------------------------- version / skipped */
+
+/* Is this release the one that is running? Compared up to a "-suffix" (a git-describe build). */
+static bool tag_is_running_build(const char * t) {
     if (!t[0]) return false;
     size_t tn = strcspn(t, "-");
     size_t bn = strcspn(BUILD_VERSION, "-");
     return (tn == bn && strncmp(t, BUILD_VERSION, tn) == 0);
 }
 
-bool update_modal_is_minimized(void) {
-    return s_update_minimized;
+bool update_modal_already_installed(void) {
+    char t[UPDATE_VERSION_MAX];
+    update_state_lock();                       /* the checker may be writing the version */
+    snprintf(t, sizeof t, "%s", g_update_state.latest_version);
+    update_state_unlock();
+    return tag_is_running_build(t);
 }
 
-void update_modal_set_minimized(bool min) {
-    s_update_minimized = min;
-}
+bool update_modal_is_minimized(void) { return s_update_minimized; }
+void update_modal_set_minimized(bool min) { s_update_minimized = min; }
 
-const char * update_modal_get_skipped_version(void) {
-    return s_skipped_version;
-}
+const char * update_modal_get_skipped_version(void) { return settings.update_skipped_version; }
 
 void update_modal_set_skipped_version(const char * ver) {
-    if (ver) {
-        snprintf(s_skipped_version, sizeof(s_skipped_version), "%s", ver);
+    snprintf(settings.update_skipped_version, sizeof settings.update_skipped_version, "%s", ver ? ver : "");
+    settings_save();
+}
+
+/* ------------------------------------------------------------------------- widget helpers */
+
+static uint32_t c_blue(void)  { return settings.home_light_mode ? 0x1d4ed8 : 0x2e6e9e; }
+static uint32_t c_card(void)  { return THEME_CARD_BG; }
+
+static void set_text(lv_obj_t * l, const char * t) {
+    if (l && strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);   /* only on change: a re-set label redraws */
+}
+static void set_hidden(lv_obj_t * o, int hide) {
+    if (!o) return;
+    if (hide != lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) {
+        if (hide) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+static void set_color(lv_obj_t * l, uint32_t c) {
+    if (l && lv_obj_get_style_text_color(l, 0).full != lv_color_hex(c).full) lv_obj_set_style_text_color(l, lv_color_hex(c), 0);
+}
+/* Usable or greyed out and locked (40 % opacity carries over to the children). */
+static void set_usable(lv_obj_t * o, int usable) {
+    if (!o) return;
+    if (usable == !lv_obj_has_state(o, LV_STATE_DISABLED)) return;
+    if (usable) { lv_obj_clear_state(o, LV_STATE_DISABLED); lv_obj_set_style_opa(o, LV_OPA_COVER, 0); }
+    else        { lv_obj_add_state(o, LV_STATE_DISABLED);   lv_obj_set_style_opa(o, settings.home_light_mode ? LV_OPA_60 : LV_OPA_40, 0); }
+}
+
+static lv_obj_t * mk_card(lv_obj_t * parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h, uint32_t bg) {
+    lv_obj_t * c = lv_obj_create(parent);
+    lv_obj_remove_style_all(c);
+    lv_obj_set_pos(c, x, y);
+    lv_obj_set_size(c, w, h);
+    lv_obj_set_style_bg_color(c, lv_color_hex(bg), 0);
+    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(c, RAD_CARD, 0);
+    if (settings.home_light_mode) {
+        lv_obj_set_style_border_width(c, 1, 0);
+        lv_obj_set_style_border_color(c, lv_color_hex(THEME_BORDER), 0);
+    }
+    lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    return c;
+}
+
+static lv_obj_t * mk_label(lv_obj_t * parent, const lv_font_t * f, uint32_t col, const char * txt) {
+    lv_obj_t * l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
+    lv_label_set_text(l, txt);
+    return l;
+}
+
+static lv_obj_t * mk_btn(lv_obj_t * parent, uint32_t bg, lv_event_cb_t cb, lv_obj_t ** lbl_out) {
+    lv_obj_t * b = lv_btn_create(parent);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+    lv_obj_set_style_radius(b, RAD_CARD, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * l = lv_label_create(b);
+    lv_obj_set_style_text_font(l, SF(20), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_center(l);
+    if (lbl_out) *lbl_out = l;
+    return b;
+}
+
+static void place(lv_obj_t * o, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h) {
+    if (lv_obj_get_x(o) != x || lv_obj_get_y(o) != y) lv_obj_set_pos(o, x, y);
+    if (lv_obj_get_width(o) != w || lv_obj_get_height(o) != h) lv_obj_set_size(o, w, h);
+}
+
+/* A small spinner that exists only while it is shown (a hidden one would keep animating). */
+static void spinner_want(lv_obj_t ** slot, lv_obj_t * parent, int want, lv_coord_t size, uint32_t col) {
+    if (want && !*slot) {
+        *slot = lv_spinner_create(parent, 1000, 60);
+        lv_obj_set_size(*slot, size, size);
+        lv_obj_set_style_arc_width(*slot, 3, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(*slot, 3, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(*slot, lv_color_hex(0x000000), LV_PART_MAIN);
+        lv_obj_set_style_arc_opa(*slot, LV_OPA_20, LV_PART_MAIN);
+        lv_obj_set_style_arc_color(*slot, lv_color_hex(col), LV_PART_INDICATOR);
+        lv_obj_clear_flag(*slot, LV_OBJ_FLAG_CLICKABLE);
+    } else if (!want && *slot) {
+        lv_obj_del(*slot);
+        *slot = NULL;
+    }
+}
+
+/* A button's text, with a spinner left of it while it is busy. */
+static void btn_text(lv_obj_t * btn, lv_obj_t * lbl, lv_obj_t ** spin, const char * txt, int busy) {
+    set_text(lbl, txt);
+    spinner_want(spin, btn, busy, SX(26), 0xffffff);
+    if (busy) {
+        lv_point_t sz;
+        lv_txt_get_size(&sz, txt, SF(20), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_obj_align(lbl, LV_ALIGN_CENTER, SX(18), 0);
+        lv_obj_align(*spin, LV_ALIGN_CENTER, SX(18) - sz.x / 2 - SX(26), 0);
     } else {
-        s_skipped_version[0] = '\0';
+        lv_obj_align(lbl, LV_ALIGN_CENTER, 0, 0);
     }
 }
 
-/* -------------------------------------------------------------------------
- * Install progress dialog
- * ------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------------- the installer's log */
 
-static void upd_prog_close(lv_event_t * e) {
-    (void)e;
-    if (s_upd_prog_timer) {
-        lv_timer_del(s_upd_prog_timer);
-        s_upd_prog_timer = NULL;
-    }
-    if (s_upd_prog_modal) {
-        lv_obj_del_async(s_upd_prog_modal);
-        s_upd_prog_modal = NULL;
-    }
-    for (int i = 0; i < UPD_STEP_COUNT; i++) s_upd_prog_row[i] = NULL;
-    s_upd_prog_msg = NULL;
+/* The installer's own script while it runs (update_spawn_installer downloads it here and removes it when done). */
+static const char * script_path(void) {
+    const char * e = getenv("TOONUI_UPDATE_SCRIPT");
+    return (e && *e) ? e : "/var/volatile/tmp/ft_install.sh";
 }
 
-static void upd_row_set(int i, const char * mark, lv_color_t col, const char * extra) {
-    if (!s_upd_prog_row[i]) return;
-    lv_label_set_text_fmt(s_upd_prog_row[i], "%s  %s%s", mark, tr(UPD_STEPS[i], UPD_STEPS_EN[i]), extra ? extra : "");
-    lv_obj_set_style_text_color(s_upd_prog_row[i], col, 0);
-}
-
-static void upd_prog_tick(lv_timer_t * t) {
-    (void)t;
-    FILE * f = fopen(UPD_LOG_PATH, "r");
-    if (!f) return;
-    char line[256];
-    int cur = 0, failed = -1;
-    int sub_n = 0, sub_t = 0, sub_step = 0;   /* "@@SUB 3/12 name": progress inside a step */
-    char failmsg[160] = "";
-    while (fgets(line, sizeof line, f)) {
-        int n, a, b;
-        if (sscanf(line, "@@STEP %d/", &n) == 1) {
-            if (n > cur) cur = n;
-        } else if (sscanf(line, "@@SUB %d/%d", &a, &b) == 2) {
-            sub_n = a; sub_t = b; sub_step = cur;
-        } else if (strncmp(line, "@@FAIL ", 7) == 0) {
-            failed = cur > 0 ? cur : 1;
-            snprintf(failmsg, sizeof failmsg, "%.*s", (int)sizeof(failmsg) - 1, line + 7);
-            size_t L = strlen(failmsg);
-            while (L && (failmsg[L - 1] == '\n' || failmsg[L - 1] == '\r')) failmsg[--L] = 0;
+/* Only the "@@" lines of the log (the rest is the installer's chatter, possibly long). The log is
+ * read again only when it changed (size or time), and not at all when it is old and nothing was
+ * started here: the screen asks every 500 ms. */
+static upd_inst_t read_install(upd_log_t * lg) {
+    static struct { time_t mtime; off_t size; upd_log_t parsed; int valid; } cache;
+    memset(lg, 0, sizeof *lg);
+    struct stat st;
+    if (stat(log_path(), &st) != 0) { cache.valid = 0; return UPD_INST_IDLE; }
+    long age = (long)(time(NULL) - st.st_mtime);
+    if (age < 0) age = 0;
+    if (age > UPD_LOG_FAILED_MAX_AGE_S && !s_install_pinned) return UPD_INST_IDLE;   /* too old to count */
+    if (!(cache.valid && cache.mtime == st.st_mtime && cache.size == st.st_size)) {
+        static char buf[8192];
+        size_t used = 0;
+        buf[0] = 0;
+        FILE * f = fopen(log_path(), "r");
+        if (!f) return UPD_INST_IDLE;
+        char line[512];
+        while (fgets(line, sizeof line, f)) {
+            if (line[0] != '@' || line[1] != '@') continue;
+            size_t n = strlen(line);
+            if (used + n + 1 >= sizeof buf) break;
+            memcpy(buf + used, line, n + 1);
+            used += n;
         }
+        fclose(f);
+        upd_log_parse(buf, &cache.parsed);
+        cache.mtime = st.st_mtime;
+        cache.size = st.st_size;
+        cache.valid = 1;
     }
-    fclose(f);
-
-    char extra[24] = "";
-    if (sub_step == cur && cur > 0 && sub_t > 0 && sub_n <= sub_t)
-        snprintf(extra, sizeof extra, "  %d/%d", sub_n, sub_t);
-    for (int i = 0; i < UPD_STEP_COUNT; i++) {
-        if (failed > 0 && i == failed - 1)      upd_row_set(i, LV_SYMBOL_CLOSE, lv_color_hex(settings.home_light_mode ? 0xcc2222 : 0xff5555), NULL);
-        else if (i < cur - 1)                   upd_row_set(i, LV_SYMBOL_OK,    lv_color_hex(settings.home_light_mode ? 0x188a38 : 0x66dd88), NULL);
-        else if (i == cur - 1 && cur > 0)       upd_row_set(i, LV_SYMBOL_RIGHT, lv_color_hex(settings.home_light_mode ? 0xd07800 : 0xffd24a), extra);
-        else                                    upd_row_set(i, "-",             lv_color_hex(settings.home_light_mode ? 0x8898a8 : 0x6b7c93), NULL);
-    }
-
-    if (s_upd_prog_msg) {
-        if (failed > 0) {
-            lv_label_set_text_fmt(s_upd_prog_msg,
-                                  tr("#ff7777 Mislukt bij stap %d:# %s",
-                                     "#ff7777 Failed at step %d:# %s"),
-                                  failed, failmsg[0] ? failmsg : tr("(zie log)", "(see log)"));
-        } else if (cur >= UPD_STEP_COUNT) {
-            lv_label_set_text(s_upd_prog_msg,
-                              tr("Herstarten... het scherm komt zo terug.",
-                                 "Restarting... the screen will return shortly."));
-            static int s_restart_ticks = 0;
-            if (++s_restart_ticks >= 4) {
-                s_restart_ticks = 0;
-                ui_request_restart();
-            }
-        } else {
-            lv_label_set_text(s_upd_prog_msg,
-                              tr("Bezig met installeren...", "Installing..."));
-        }
-    }
+    *lg = cache.parsed;
+    upd_inst_t ph = upd_inst_phase(lg, age);
+    /* An installer that died (killed, out of memory) leaves a log that looks "running" for five
+     * minutes. While it runs, its script file exists; without the file, and quiet for a few
+     * seconds (it writes the log just before it removes the file), it is gone. */
+    if (ph == UPD_INST_RUNNING && age > UPD_ALIVE_GRACE_S && access(script_path(), F_OK) != 0) return UPD_INST_IDLE;
+    return ph;
 }
 
-static void do_install_now(lv_event_t * e) {
-    (void)e;
-    s_install_pinned = 1;
-    if (update_modal_already_installed()) {
-        if (s_about_status_lbl) {
-            lv_label_set_text_fmt(s_about_status_lbl,
-                tr("Al op %s - niets te installeren.",
-                   "Already on %s - nothing to install."), BUILD_VERSION);
-        }
-        return;
-    }
-    if (s_about_status_lbl) {
-        lv_label_set_text(s_about_status_lbl,
-                          tr("Installeren... het scherm herstart zo.",
-                             "Installing... the screen will restart shortly."));
-    }
+/* ------------------------------------------------------------------------- actions */
 
-    if (!s_upd_prog_modal) {
-        s_upd_prog_modal = lv_obj_create(lv_scr_act());
-        lv_obj_remove_style_all(s_upd_prog_modal);
-        lv_obj_set_size(s_upd_prog_modal, LV_HOR_RES, LV_VER_RES);
-        lv_obj_set_style_bg_color(s_upd_prog_modal, lv_color_hex(0x000000), 0);
-        lv_obj_set_style_bg_opa(s_upd_prog_modal, LV_OPA_70, 0);
-        lv_obj_add_flag(s_upd_prog_modal, LV_OBJ_FLAG_CLICKABLE);
-
-        lv_obj_t * card = lv_obj_create(s_upd_prog_modal);
-        lv_obj_set_size(card, SX(620), SY(460));
-        lv_obj_center(card);
-        lv_obj_set_style_bg_color(card, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
-        lv_obj_set_style_radius(card, 16, 0);
-        lv_obj_set_style_border_width(card, settings.home_light_mode ? 1 : 0, 0);
-        lv_obj_set_style_border_color(card, lv_color_hex(0xc8d4e2), 0);
-        lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-
-        lv_obj_t * h = lv_label_create(card);
-        lv_obj_set_style_text_font(h, SF(28), 0);
-        lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_text(h, tr("Update installeren", "Installing update"));
-        lv_obj_align(h, LV_ALIGN_TOP_LEFT, SX(24), SY(18));
-
-        for (int i = 0; i < UPD_STEP_COUNT; i++) {
-            s_upd_prog_row[i] = lv_label_create(card);
-            lv_obj_set_style_text_font(s_upd_prog_row[i], SF(20), 0);
-            lv_obj_align(s_upd_prog_row[i], LV_ALIGN_TOP_LEFT, SX(28), SY(70 + i * 38));
-            upd_row_set(i, "-", lv_color_hex(settings.home_light_mode ? 0x8898a8 : 0x6b7c93), NULL);
-        }
-
-        s_upd_prog_msg = lv_label_create(card);
-        lv_obj_set_style_text_font(s_upd_prog_msg, SF(18), 0);
-        lv_obj_set_style_text_color(s_upd_prog_msg, lv_color_hex(settings.home_light_mode ? 0x3a4c5e : 0xcdd9e6), 0);
-        lv_label_set_recolor(s_upd_prog_msg, true);
-        lv_label_set_long_mode(s_upd_prog_msg, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(s_upd_prog_msg, SX(560));
-        lv_obj_align(s_upd_prog_msg, LV_ALIGN_TOP_LEFT, SX(28), SY(70 + UPD_STEP_COUNT * 38 + 6));
-        lv_label_set_text(s_upd_prog_msg, tr("Bezig met installeren...", "Installing..."));
-
-        lv_obj_t * x = lv_btn_create(card);
-        lv_obj_set_size(x, SX(130), SY(46));
-        lv_obj_align(x, LV_ALIGN_BOTTOM_RIGHT, SX(-16), SY(-12));
-        lv_obj_set_style_bg_color(x, lv_color_hex(settings.home_light_mode ? 0x4a5a6a : 0x33445a), 0);
-        lv_obj_add_event_cb(x, upd_prog_close, LV_EVENT_CLICKED, NULL);
-        lv_obj_t * xl = lv_label_create(x);
-        lv_label_set_text(xl, tr("Sluiten", "Close"));
-        lv_obj_center(xl);
-    }
-
-    update_spawn_installer(UPD_LOG_PATH, 1);
-
-    if (!s_upd_prog_timer) {
-        s_upd_prog_timer = lv_timer_create(upd_prog_tick, 400, NULL);
-    }
+static void start_check(void) {
+    if (!settings.update_check_enabled) return;
+    s_test_checks++;
+    if (s_test_no_check) return;
+    update_check_async();       /* a check already running does one more round */
 }
 
-/* -------------------------------------------------------------------------
- * Event handlers for Update / About modal
- * ------------------------------------------------------------------------- */
-
-static void on_modal_close_event(lv_event_t * e) {
-    (void)e;
-    update_modal_close();
+static void * apps_thread(void * arg) {
+    (void)arg;
+    int n = app_updates_install_all();
+    __atomic_store_n(&s_apps_failed, n == 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_apps_updating, 0, __ATOMIC_RELEASE);
+    if (n > 0) {
+        /* a new plugin .so is only loaded at start-up */
+        fprintf(stderr, "[apps] %d app(s) updated - restarting UI\n", n);
+        sleep(3);
+        request_restart();
+    }
+    return NULL;
 }
 
-static void do_skip_version(lv_event_t * e) {
+static void on_close_event(lv_event_t * e) { (void)e; update_modal_close(); }
+
+static void on_skip(lv_event_t * e) {
     (void)e;
-    update_modal_set_skipped_version(g_update_state.latest_version);
+    if (s_busy) return;
+    char latest[UPDATE_VERSION_MAX];
+    update_state_lock();
+    snprintf(latest, sizeof latest, "%s", g_update_state.latest_version);
+    update_state_unlock();
+    update_modal_set_skipped_version(latest);
     s_update_minimized = false;
-    update_modal_close();
+    update_modal_tick();        /* the screen stays open and now shows the release as skipped */
 }
 
-static void do_dismiss_to_envelope(lv_event_t * e) {
+static void on_install(lv_event_t * e) {
     (void)e;
-    s_update_minimized = true;
-    update_modal_close();
+    if (s_busy) return;
+    if (update_modal_already_installed()) return;
+    /* Start from an empty log, so a failed run from before is not shown for this one. */
+    FILE * f = fopen(log_path(), "w");
+    if (f) fclose(f);
+    s_install_pinned = 1;
+    s_install_t0 = mono_s();
+    s_install_not_started = 0;
+    s_restart_ticks = 0;
+    s_restart_asked = 0;
+    if (!s_test_no_spawn) update_spawn_installer(log_path(), 1);
+    update_modal_tick();
+}
+
+static void on_apps(lv_event_t * e) {
+    (void)e;
+    if (s_busy) return;
+    if (app_updates_get(NULL, 0) <= 0) return;
+    __atomic_store_n(&s_apps_failed, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_apps_updating, 1, __ATOMIC_RELEASE);
+    pthread_t t;
+    if (s_test_no_spawn) { /* the test ends it itself */ }
+    else if (pthread_create(&t, NULL, apps_thread, NULL) == 0) pthread_detach(t);
+    else __atomic_store_n(&s_apps_updating, 0, __ATOMIC_RELEASE);
+    update_modal_tick();
 }
 
 /* Auto-update needs the background checker. When update checks were off
@@ -322,321 +443,651 @@ static void on_auto_update_apps_toggle(lv_event_t * e) {
     settings_save();
 }
 
-static void apps_status_refresh(void) {
-    if (!s_apps_status_lbl) return;
-    char names[160], txt[200];
-    int n = app_updates_get(names, sizeof names);
-    if (n > 0)
-        snprintf(txt, sizeof txt, tr("%d app-update(s): %s", "%d app update(s): %s"), n, names);
-    else
-        snprintf(txt, sizeof txt, "%s", tr("Apps zijn up-to-date", "Apps are up to date"));
-    /* only on change: this runs every tick, a re-set label redraws */
-    if (strcmp(lv_label_get_text(s_apps_status_lbl), txt) != 0)
-        lv_label_set_text(s_apps_status_lbl, txt);
-}
-
-static void * check_thread(void * arg) {
-    (void)arg;
-    update_check_now();
-    app_updates_check_now();
-    return NULL;
-}
-
-static void do_check_updates(lv_event_t * e) {
-    (void)e;
-    if (s_about_status_lbl) {
-        lv_label_set_text(s_about_status_lbl,
-            tr("Updates zoeken...", "Checking for updates..."));
-    }
-    pthread_t t;
-    if (pthread_create(&t, NULL, check_thread, NULL) == 0) {
-        pthread_detach(t);
-    }
-}
-
-static void on_channel_toggle(lv_event_t * e) {
-    lv_obj_t * sw = lv_event_get_target(e);
-    settings.update_channel = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+static void on_channel(lv_event_t * e) {
+    if (s_busy) return;
+    int beta = (int)(intptr_t)lv_event_get_user_data(e);
+    if (settings.update_channel == beta) return;
+    settings.update_channel = beta;
     settings_save();
-    if (s_about_status_lbl) {
-        lv_label_set_text(s_about_status_lbl,
-            settings.update_channel ? tr("Kanaal: beta/dev - zoeken...",
-                                         "Channel: beta/dev - checking...")
-                                    : tr("Kanaal: stabiel - zoeken...",
-                                         "Channel: stable - checking..."));
-    }
-    pthread_t t;
-    if (pthread_create(&t, NULL, check_thread, NULL) == 0) {
-        pthread_detach(t);
-    }
-}
-
-/* -------------------------------------------------------------------------
- * Periodic tick handler
- * ------------------------------------------------------------------------- */
-
-void update_modal_tick(void) {
-    apps_status_refresh();
-    if (s_about_status_lbl && !s_install_pinned) {
-        if (g_update_state.available) {
-            lv_obj_set_style_text_color(s_about_status_lbl, lv_color_hex(settings.home_light_mode ? 0x188a38 : 0x66dd88), 0);
-            lv_label_set_text_fmt(s_about_status_lbl,
-                                  tr("Update %s beschikbaar", "Update %s available"),
-                                  g_update_state.latest_version);
-        } else if (g_update_state.last_check_epoch) {
-            lv_obj_set_style_text_color(s_about_status_lbl, lv_color_hex(g_update_state.last_check_ok
-                ? (settings.home_light_mode ? 0x1e2838 : 0xffffff)
-                : (settings.home_light_mode ? 0xcc2222 : 0xff7777)), 0);
-            lv_label_set_text(s_about_status_lbl, g_update_state.last_check_ok
-                              ? tr("Je hebt de nieuwste versie.", "You're on the latest release.")
-                              : tr("Updatecontrole mislukt - check internet.", "Update check failed - check internet."));
-        } else {
-            lv_obj_set_style_text_color(s_about_status_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-            lv_label_set_text(s_about_status_lbl, tr("Tik \"Controleer updates\".", "Tap \"Check for updates\"."));
-        }
-    }
-
-    if (s_update_modal && g_update_state.available && !s_update_modal_has_install && !s_install_pinned) {
-        lv_obj_t * parent = lv_obj_get_parent(s_update_modal);
-        update_modal_open(parent);
-    }
-}
-
-static void modal_timer_cb(lv_timer_t * t) {
-    (void)t;
+    /* What was found belongs to the other channel: hide it until the new check has answered,
+     * so nobody installs a release of the channel they just left. */
+    update_state_lock();
+    g_update_state.available = 0;
+    g_update_state.dev_release = 0;
+    update_state_unlock();
+    start_check();      /* the other channel may have another newest release */
     update_modal_tick();
 }
 
-/* -------------------------------------------------------------------------
- * Open / Close modal
- * ------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------------- second pages */
+
+/* All release notes, full screen and scrollable. */
+static void on_more(lv_event_t * e) {
+    (void)e;
+    ui_page_t pg = ui_page_create(tr("Release-notes", "Release notes"), UI_PAGE_OVERLAY);
+    char sub[64];
+    snprintf(sub, sizeof sub, tr("Je draait %s", "You run %s"), BUILD_VERSION);
+    ui_page_set_subtitle(&pg, sub);
+    lv_obj_t * box = mk_card(pg.root, SX(24), SY(86), DISP_HOR - 2 * SX(24), DISP_VER - SY(86) - SY(24), THEME_ROW_BG_ALT);
+    lv_obj_set_style_pad_all(box, SX(16), 0);
+    lv_obj_add_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(box, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(box, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_t * t = lv_label_create(box);
+    lv_obj_set_style_text_font(t, SF(18), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_coord_t w = DISP_HOR - 2 * SX(24) - 2 * SX(16) - SX(10);
+    lv_obj_set_width(t, w);
+    /* the width before the text: otherwise the label measures the (long) notes at its old,
+     * tiny width, one word per line, and LVGL logs "integer overflow while calculating text height" */
+    lv_obj_update_layout(t);
+    update_state_lock();        /* notes_fit reads the changelog, which the checker may be rewriting */
+    lv_label_set_text(t, g_update_state.changelog[0] ? notes_fit(g_update_state.changelog, SF(18), w)
+                          : g_update_state.release_notes[0] ? g_update_state.release_notes
+                          : ABOUT_TEXT);   /* (the label copies the text) */
+    update_state_unlock();
+}
+
+/* The apps with an update, with their versions, and the button to update them all. */
+static void on_apps_list_update(lv_event_t * e) {
+    lv_obj_t * root = lv_event_get_user_data(e);
+    lv_obj_del_async(root);
+    on_apps(NULL);
+}
+
+static void on_apps_list(lv_event_t * e) {
+    (void)e;
+    app_upd_info_t list[UPD_APPS_LIST_MAX];
+    int n = app_updates_list(list, UPD_APPS_LIST_MAX);
+    if (n <= 0 || s_busy) return;
+    ui_page_t pg = ui_page_create(tr("App-updates", "App updates"), UI_PAGE_OVERLAY);
+    char sub[64];
+    snprintf(sub, sizeof sub, n == 1 ? tr("1 app kan worden bijgewerkt", "1 app can be updated")
+                                     : tr("%d apps kunnen worden bijgewerkt", "%d apps can be updated"), n);
+    ui_page_set_subtitle(&pg, sub);
+    lv_coord_t y = SY(86), rh = SY(52), gap = SY(8);
+    int shown = n < 7 ? n : 7;       /* what fits above the button; the button updates all of them */
+    for (int i = 0; i < shown; i++) {
+        lv_obj_t * row = mk_card(pg.root, SX(24), y, DISP_HOR - 2 * SX(24), rh, c_card());
+        lv_obj_t * nm = mk_label(row, SF(20), THEME_TEXT_HI, list[i].name);
+        lv_obj_set_width(nm, DISP_HOR / 2);
+        lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+        lv_obj_align(nm, LV_ALIGN_LEFT_MID, SX(16), 0);
+        char v[64];
+        if (list[i].installed[0]) snprintf(v, sizeof v, "%s  >  %s", list[i].installed, list[i].version);
+        else                      snprintf(v, sizeof v, "%s", list[i].version);
+        lv_obj_t * vl = mk_label(row, SF(18), UI_OK, v);
+        lv_obj_align(vl, LV_ALIGN_RIGHT_MID, -SX(16), 0);
+        y += rh + gap;
+    }
+    if (n > shown) {
+        char more[48];
+        snprintf(more, sizeof more, tr("... en %d meer", "... and %d more"), n - shown);
+        lv_obj_t * ml = mk_label(pg.root, SF(16), THEME_TEXT_DIM, more);
+        lv_obj_align(ml, LV_ALIGN_TOP_LEFT, SX(28), y);
+    }
+    lv_obj_t * lbl;
+    lv_obj_t * b = mk_btn(pg.root, c_blue(), on_apps_list_update, &lbl);
+    lv_obj_remove_event_cb(b, on_apps_list_update);   /* mk_btn registered it without user data */
+    lv_obj_add_event_cb(b, on_apps_list_update, LV_EVENT_CLICKED, pg.root);
+    char bt[64];
+    snprintf(bt, sizeof bt, tr("Alle apps bijwerken (%d)", "Update all apps (%d)"), n);
+    lv_label_set_text(lbl, bt);
+    lv_obj_set_size(b, SX(330), SY(60));
+    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, SX(24), -SY(16));
+}
+
+/* ------------------------------------------------------------------------- refresh */
+
+/* The text cut to at most `lines` lines of width `w` in font `f`, with "..." where it was cut. The
+ * label then needs no DOT mode: it always shows the whole of what is in it (and the layout
+ * checker sees text that fits). Binary search on the length: about 11 measurements. */
+static void fit_text(const char * src, const lv_font_t * f, lv_coord_t w, int lines, char * out, size_t n) {
+    static char tmp[UPDATE_NOTES_MAX + 8];
+    const lv_coord_t max_h = lv_font_get_line_height(f) * lines;
+    lv_point_t sz;
+    lv_txt_get_size(&sz, src, f, 0, 0, w, LV_TEXT_FLAG_NONE);
+    if (sz.y <= max_h) { snprintf(out, n, "%s", src); return; }
+    size_t lo = 0, hi = strlen(src);
+    while (lo < hi) {
+        size_t mid = (lo + hi + 1) / 2;
+        while (mid > lo && (src[mid] & 0xC0) == 0x80) mid--;      /* not inside a UTF-8 character */
+        if (mid == lo) break;
+        snprintf(tmp, sizeof tmp, "%.*s...", (int)mid, src);
+        lv_txt_get_size(&sz, tmp, f, 0, 0, w, LV_TEXT_FLAG_NONE);
+        if (sz.y <= max_h) lo = mid; else hi = mid - 1;
+    }
+    while (lo && (src[lo - 1] == ' ' || src[lo - 1] == '\n')) lo--;    /* no blank before the dots */
+    snprintf(out, n, "%.*s...", (int)lo, src);
+}
+
+/* What the check thread may rewrite, copied in one go under the lock; the rest of refresh() works
+ * on this copy, so it never reads a string the checker is halfway through. */
+typedef struct {
+    int  update_available;                 /* a release newer than the running build */
+    int  dev_release;                      /* a dev build and a release to put on it by hand */
+    int  checking, last_ok;
+    long last_epoch;
+    char latest[UPDATE_VERSION_MAX];
+    char notes_tag[UPDATE_VERSION_MAX];    /* the release the notes shown are of */
+    char notes[UPDATE_NOTES_MAX];
+} snap_t;
+
+static void snapshot(snap_t * s) {
+    /* static: 2 KB each, and only the UI thread comes here */
+    static char first_body[UPDATE_NOTES_MAX], release_notes[UPDATE_NOTES_MAX];
+    char first_tag[UPDATE_VERSION_MAX];
+    int available, dev_release;
+
+    update_state_lock();
+    available = g_update_state.available;
+    dev_release = g_update_state.dev_release;
+    s->checking = update_is_checking();
+    s->last_ok = g_update_state.last_check_ok;
+    s->last_epoch = g_update_state.last_check_epoch;
+    snprintf(s->latest, sizeof s->latest, "%s", g_update_state.latest_version);
+    snprintf(release_notes, sizeof release_notes, "%s", g_update_state.release_notes);
+    int have_first = upd_first_release(g_update_state.changelog, first_tag, sizeof first_tag,
+                                       first_body, sizeof first_body);
+    update_state_unlock();
+
+    s->update_available = available && !tag_is_running_build(s->latest);
+    s->dev_release = dev_release && !s->update_available && s->latest[0];
+    if (s->update_available || s->dev_release) {   /* the notes of the release that is offered */
+        snprintf(s->notes_tag, sizeof s->notes_tag, "%s", s->latest);
+        snprintf(s->notes, sizeof s->notes, "%s", release_notes[0] ? release_notes
+                 : (have_first && first_body[0]) ? first_body : tr("(geen notities)", "(no notes)"));
+    } else if (have_first) {                    /* the newest release in the changelog = the running one */
+        snprintf(s->notes_tag, sizeof s->notes_tag, "%s", first_tag);
+        snprintf(s->notes, sizeof s->notes, "%s", first_body[0] ? first_body : tr("(geen notities)", "(no notes)"));
+    } else {                                    /* nothing known (checks off, never fetched): the about text */
+        snprintf(s->notes_tag, sizeof s->notes_tag, "%s", BUILD_VERSION);
+        snprintf(s->notes, sizeof s->notes, "%s", ABOUT_TEXT);
+    }
+}
+
+/* The names of the apps with an update, "A, B, C" (the label cuts it with "..."). */
+static void apps_names(char * out, size_t n) {
+    app_upd_info_t list[UPD_APPS_LIST_MAX];
+    int cnt = app_updates_list(list, UPD_APPS_LIST_MAX);
+    size_t l = 0;
+    out[0] = 0;
+    for (int i = 0; i < cnt && i < UPD_APPS_LIST_MAX && l + 1 < n; i++) {
+        int w = snprintf(out + l, n - l, "%s%s", i ? ", " : "", list[i].name);
+        if (w < 0 || (size_t)w >= n - l) break;
+        l += (size_t)w;
+    }
+}
+
+/* The status text (top right) and its colour; also whether the spinner shows. */
+static void status_text(const upd_view_t * v, const snap_t * s, upd_inst_t ph, const upd_log_t * lg,
+                        char * out, size_t n, uint32_t * col, int * spin) {
+    *col = THEME_TEXT_DIM;
+    *spin = 0;
+    out[0] = 0;
+    if (ph == UPD_INST_FAILED) {
+        snprintf(out, n, tr("Mislukt bij stap %d: %s", "Failed at step %d: %s"), lg->failed_step,
+                 lg->fail_msg[0] ? lg->fail_msg : tr("(zie log)", "(see log)"));
+        *col = UI_BAD;
+        return;
+    }
+    if (s_install_not_started && !v->install_busy) {
+        snprintf(out, n, "%s", tr("Installeren is niet gestart - controleer internet", "The install did not start - check the internet"));
+        *col = UI_BAD;
+        return;
+    }
+    if (v->install_busy) {
+        int cur = lg->step;
+        if (ph == UPD_INST_DONE || cur >= UPD_STEP_COUNT) {
+            snprintf(out, n, "%s", tr("Herstarten... het scherm komt zo terug.", "Restarting... the screen will return shortly."));
+        } else if (cur <= 0) {
+            snprintf(out, n, "%s", tr("Installeren starten...", "Starting the install..."));
+        } else {
+            char sub[24] = "";
+            if (lg->sub_t > 0 && lg->sub_n <= lg->sub_t) snprintf(sub, sizeof sub, "  %d/%d", lg->sub_n, lg->sub_t);
+            snprintf(out, n, tr("Stap %d/%d: %s%s", "Step %d/%d: %s%s"), cur, UPD_STEP_COUNT,
+                     tr(UPD_STEPS[cur - 1], UPD_STEPS_EN[cur - 1]), sub);
+        }
+        return;
+    }
+    if (v->apps_busy) {
+        char name[48];
+        int done = 0, total = 0;
+        if (app_updates_progress(name, sizeof name, &done, &total) && name[0] && total > 0)
+            snprintf(out, n, "%s (%d/%d)", name, done + 1 > total ? total : done + 1, total);
+        else
+            snprintf(out, n, "%s", tr("Apps bijwerken...", "Updating apps..."));
+        return;
+    }
+    if (__atomic_load_n(&s_apps_failed, __ATOMIC_ACQUIRE)) {
+        snprintf(out, n, "%s", tr("App-update mislukt", "App update failed"));
+        *col = UI_BAD;
+        return;
+    }
+    switch (v->check) {
+    case UPD_CHK_BUSY:
+        snprintf(out, n, "%s", tr("Controleren...", "Checking..."));
+        *spin = 1;
+        break;
+    case UPD_CHK_OK: {
+        char when[48];
+        upd_fmt_when(s->last_epoch, (long)time(NULL), settings.language == LANG_NL, when, sizeof when);
+        snprintf(out, n, tr("Gecontroleerd %s", "Checked %s"), when);
+        break;
+    }
+    case UPD_CHK_FAIL:
+        snprintf(out, n, "%s", tr("Controle mislukt - geen internet", "Check failed - no internet"));
+        *col = UI_BAD;
+        break;
+    case UPD_CHK_OFF:
+        snprintf(out, n, "%s", tr("Updatecontrole staat uit", "Update checks are off"));
+        break;
+    default:
+        break;
+    }
+}
+
+static void apply_header(const upd_view_t * v, const snap_t * s, upd_inst_t ph, const upd_log_t * lg) {
+    char st[160];
+    uint32_t col;
+    int spin;
+    status_text(v, s, ph, lg, st, sizeof st, &col, &spin);
+    char cut[160];
+    fit_text(st, SF(14), s_w_status, 1, cut, sizeof cut);
+    set_text(W.status, cut);
+    set_color(W.status, col);
+    spinner_want(&W.hdr_spin, s_pg.header, spin, SX(18), UI_OK);
+    if (W.hdr_spin) {                           /* left of the text, which is right-aligned in its box */
+        lv_point_t sz;
+        lv_txt_get_size(&sz, cut, SF(14), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_obj_set_pos(W.hdr_spin, lv_obj_get_x2(W.status) + 1 - sz.x - SX(18) - SX(8),
+                       lv_obj_get_y(W.status) + (lv_obj_get_height(W.status) - SX(18)) / 2);
+    }
+}
+
+static void apply_facts(const upd_view_t * v, const snap_t * s) {
+    set_text(W.cur_val, BUILD_VERSION);
+    set_text(W.latest_val, (s->update_available || s->dev_release) ? s->latest : BUILD_VERSION);
+    /* A skipped release: the row says so (in amber) instead of getting a line of its own. */
+    set_text(W.latest_lbl, v->show_skipped_row ? tr("Overgeslagen versie", "Skipped version")
+                                               : tr("Nieuwste freetoon versie", "Latest freetoon version"));
+    set_color(W.latest_lbl, v->show_skipped_row ? UI_AMBER : THEME_TEXT_DIM);
+    set_color(W.latest_val, v->show_skipped_row ? UI_AMBER : s->update_available ? UI_OK : THEME_TEXT_HI);
+
+    int beta = settings.update_channel ? 1 : 0;
+    lv_obj_set_style_bg_color(W.seg_stable, lv_color_hex(beta ? THEME_BTN_BG : c_blue()), 0);
+    lv_obj_set_style_bg_color(W.seg_beta, lv_color_hex(beta ? c_blue() : THEME_BTN_BG), 0);
+    /* white text on the blue half, the normal text colour on the grey half (white on light grey is unreadable) */
+    set_color(lv_obj_get_child(W.seg_stable, 0), beta ? THEME_TEXT_HI : 0xffffff);
+    set_color(lv_obj_get_child(W.seg_beta, 0), beta ? 0xffffff : THEME_TEXT_HI);
+    set_usable(W.seg, v->controls_enabled);
+    set_usable(W.seg_stable, v->controls_enabled);   /* a disabled parent does not block its children */
+    set_usable(W.seg_beta, v->controls_enabled);
+}
+
+static void apply_notes(const snap_t * s) {
+    char title[64];
+    snprintf(title, sizeof title, tr("Release-notes %s", "Release notes %s"), s->notes_tag);
+    set_text(W.notes_title, title);
+    static char cut[UPDATE_NOTES_MAX + 8];
+    fit_text(s->notes, SF(18), s_w_notes, 5, cut, sizeof cut);   /* a few lines; "More" has the rest */
+    set_text(W.notes_body, cut);
+}
+
+static void apply_switches(const upd_view_t * v, const upd_in_t * in) {
+    set_usable(W.card_ft, v->controls_enabled);
+    set_usable(W.sw_ft, v->controls_enabled);
+    set_usable(W.card_apps, v->controls_enabled);
+    set_usable(W.sw_apps, v->controls_enabled);
+
+    char line[200], names[160];
+    if (in->apps_updating) {
+        snprintf(line, sizeof line, "%s", tr("Apps worden bijgewerkt...", "Updating apps..."));
+    } else if (in->apps_n > 0) {
+        apps_names(names, sizeof names);
+        if (in->apps_n == 1) snprintf(line, sizeof line, tr("1 app-update: %s", "1 app update: %s"), names);
+        else snprintf(line, sizeof line, tr("%d app-updates: %s", "%d app updates: %s"), in->apps_n, names);
+    } else {
+        snprintf(line, sizeof line, "%s", tr("Alle apps zijn up-to-date", "All apps are up to date"));
+    }
+    char cut[200];
+    fit_text(line, SF(14), s_w_apps, 1, cut, sizeof cut);
+    set_text(W.apps_line, cut);
+    set_color(W.apps_line, in->apps_n > 0 ? UI_AMBER : THEME_TEXT_DIM);
+    set_hidden(W.apps_chev, in->apps_n <= 0 || in->apps_updating);
+}
+
+/* The buttons: Skip at the left; "Update all apps" right next to the Update button, or at the
+ * right edge when there is none; the Update button always at the right edge. */
+static void apply_buttons(const upd_view_t * v, const upd_in_t * in) {
+    char t[96];
+    const lv_coord_t bx = SX(24), by = SY(504), bh = SY(64), gap = SX(12);
+
+    set_hidden(W.b_skip, !v->show_skip_btn);
+    if (v->show_skip_btn) {
+        snprintf(t, sizeof t, tr("Sla %s over", "Skip %s"), in->latest);
+        set_text(W.b_skip_lbl, t);
+        place(W.b_skip, bx, by, SX(300), bh);
+        set_usable(W.b_skip, v->buttons_enabled);
+    }
+
+    set_hidden(W.b_install, !v->show_install_btn);
+    lv_coord_t right_edge = DISP_HOR - bx;                  /* where the next button on the right ends */
+    if (v->show_install_btn) {
+        lv_coord_t iw = v->install_anyway ? SX(424) : SX(300);
+        if (v->install_busy) snprintf(t, sizeof t, "%s", tr("freetoon bijwerken", "Updating freetoon"));
+        else if (v->install_anyway) snprintf(t, sizeof t, tr("Update freetoon %s toch", "Update freetoon %s anyway"), in->latest);
+        else if (v->install_release) snprintf(t, sizeof t, tr("Installeer release %s", "Install release %s"), in->latest);
+        else snprintf(t, sizeof t, "%s", tr("Update freetoon", "Update freetoon"));
+        btn_text(W.b_install, W.b_install_lbl, &W.b_install_spin, t, v->install_busy);
+        place(W.b_install, right_edge - iw, by, iw, bh);
+        set_usable(W.b_install, v->install_busy ? 1 : v->buttons_enabled);
+        right_edge -= iw + gap;
+    }
+
+    set_hidden(W.b_apps, !v->show_apps_btn);
+    if (v->show_apps_btn) {
+        const lv_coord_t aw = SX(320);
+        if (v->apps_busy) snprintf(t, sizeof t, "%s", tr("Apps bijwerken", "Updating apps"));
+        else snprintf(t, sizeof t, tr("Alle apps bijwerken (%d)", "Update all apps (%d)"), in->apps_n);
+        btn_text(W.b_apps, W.b_apps_lbl, &W.b_apps_spin, t, v->apps_busy);
+        place(W.b_apps, right_edge - aw, by, aw, bh);
+        set_usable(W.b_apps, v->apps_busy ? 1 : v->buttons_enabled);   /* the busy one stays bright */
+    }
+}
+
+/* Bring every widget in step with the state. Runs every 500 ms and after each press, so it only
+ * touches a widget when its value changed (set_text, set_hidden, set_usable, place compare first). */
+static void refresh(void) {
+    if (!s_pg.root) return;
+
+    /* the installer: from its log, or the grace period after the user pressed Install.
+     * A log that reached step 6 only means "restarting" in the process that started the
+     * install: after the restart the new process sees the same log (written seconds ago) and
+     * must not restart again, nor lock the screen for 5 minutes. */
+    upd_log_t lg;
+    upd_inst_t ph = read_install(&lg);
+    long now = mono_s();
+    if (s_install_pinned && now - s_install_t0 >= UPD_PINNED_MAX_S) s_install_pinned = 0;   /* it never finished: let go */
+    int installing = ph == UPD_INST_RUNNING || (ph == UPD_INST_DONE && s_install_pinned) ||
+                     (s_install_pinned && ph == UPD_INST_IDLE && now - s_install_t0 < UPD_START_GRACE_S);
+    /* Pressed, but the installer never wrote a line (no network, no space, curl missing): say so. */
+    if (s_install_pinned && ph == UPD_INST_IDLE && now - s_install_t0 >= UPD_START_GRACE_S) s_install_not_started = 1;
+    if (ph != UPD_INST_IDLE) s_install_not_started = 0;
+    if (!installing) s_install_pinned = 0;
+    if (installing && s_install_pinned && lg.step >= UPD_STEP_COUNT && !s_restart_asked && ++s_restart_ticks >= 8) {
+        s_restart_asked = 1;            /* step 6 restarts the UI by itself; this helps it along */
+        request_restart();
+    }
+
+    static snap_t snap;                 /* ~2 KB: static, like the other buffers of the UI thread */
+    snapshot(&snap);
+
+    upd_in_t in;
+    memset(&in, 0, sizeof in);
+    in.checks_enabled = settings.update_check_enabled;
+    in.checking = snap.checking;
+    in.last_epoch = snap.last_epoch;
+    in.last_ok = snap.last_ok;
+    in.opened_epoch = s_opened_epoch;
+    in.update_available = snap.update_available;
+    in.dev_release = snap.dev_release;
+    snprintf(in.latest, sizeof in.latest, "%s", snap.latest);
+    snprintf(in.skipped, sizeof in.skipped, "%s", settings.update_skipped_version);
+    in.installing = installing;
+    int apps_up = __atomic_load_n(&s_apps_updating, __ATOMIC_ACQUIRE);
+    in.apps_updating = apps_up;
+    in.apps_n = app_updates_get(NULL, 0);
+    upd_view_t v;
+    upd_view_compute(&in, &v);
+    s_busy = installing || apps_up;
+
+    apply_header(&v, &snap, ph, &lg);
+    apply_facts(&v, &snap);
+    apply_notes(&snap);
+    apply_switches(&v, &in);
+    apply_buttons(&v, &in);
+}
+
+void update_modal_tick(void) { refresh(); }
+
+static void on_timer(lv_timer_t * t) { (void)t; refresh(); }
+
+/* ------------------------------------------------------------------------- open / close */
+
+static void cleanup(void) {
+    if (s_timer) { lv_timer_del(s_timer); s_timer = NULL; }
+    memset(&W, 0, sizeof W);
+    memset(&s_pg, 0, sizeof s_pg);
+}
+
+/* Only the open screen's own deletion cleans up: a screen that update_modal_close() let go of
+ * is deleted a moment later, and by then a new one may be open. */
+static void on_root_delete(lv_event_t * e) {
+    if (lv_event_get_target(e) == s_pg.root) cleanup();
+}
 
 void update_modal_close(void) {
-    s_about_status_lbl = NULL;
-    s_apps_status_lbl = NULL;
-    s_install_pinned = 0;
-    if (s_modal_timer) {
-        lv_timer_del(s_modal_timer);
-        s_modal_timer = NULL;
-    }
-    if (s_update_modal) {
-        lv_obj_del_async(s_update_modal);
-        s_update_modal = NULL;
-    }
+    if (!s_pg.root) return;
+    lv_obj_t * root = s_pg.root;
+    cleanup();                        /* now: nothing may touch the widgets while the delete waits */
+    lv_obj_del_async(root);
 }
 
 void update_modal_open(lv_obj_t * parent) {
-    if (s_update_modal) {
-        lv_obj_del_async(s_update_modal);
-        s_update_modal = NULL;
-    }
-    if (s_modal_timer) {
-        lv_timer_del(s_modal_timer);
-        s_modal_timer = NULL;
-    }
+    (void)parent;
+    if (s_pg.root) return;            /* already open */
+    memset(&W, 0, sizeof W);
+    s_opened_epoch = (long)time(NULL);
+    __atomic_store_n(&s_apps_failed, 0, __ATOMIC_RELEASE);
+    s_install_not_started = 0;
+    /* A release that was skipped and is now the running one (the user installed it, or put it on
+     * by hand) is no longer "skipped": forget it, so a later build is not compared with it. */
+    if (settings.update_skipped_version[0] && tag_is_running_build(settings.update_skipped_version))
+        update_modal_set_skipped_version("");
+    s_restart_ticks = 0;
+    s_restart_asked = 0;
 
-    lv_obj_t * root = parent ? parent : lv_scr_act();
-    s_update_modal = lv_obj_create(root);
-    lv_obj_remove_style_all(s_update_modal);
-    lv_obj_set_size(s_update_modal, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_pos(s_update_modal, 0, 0);
-    lv_obj_set_style_bg_color(s_update_modal, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(s_update_modal, LV_OPA_70, 0);
-    lv_obj_clear_flag(s_update_modal, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_update_modal, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(s_update_modal, on_modal_close_event, LV_EVENT_CLICKED, NULL);
+    s_pg = ui_page_create(tr("Update", "Update"), UI_PAGE_OVERLAY);
+    lv_obj_add_event_cb(s_pg.root, on_root_delete, LV_EVENT_DELETE, NULL);
+    ui_page_set_subtitle(&s_pg, tr("Versie en updates", "Version and updates"));
+    lv_obj_t * root = s_pg.root;
+    const lv_coord_t M = SX(24);
 
-    lv_obj_t * panel = lv_obj_create(s_update_modal);
-    lv_obj_set_size(panel, SX(760), SY(520));
-    lv_obj_center(panel);
-    lv_obj_set_style_bg_color(panel, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
-    lv_obj_set_style_border_width(panel, settings.home_light_mode ? 1 : 0, 0);
-    lv_obj_set_style_border_color(panel, lv_color_hex(0xc8d4e2), 0);
-    lv_obj_set_style_radius(panel, 18, 0);
-    lv_obj_set_style_pad_hor(panel, SX(20), 0);
-    lv_obj_set_style_pad_ver(panel, SY(16), 0);
-    lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
-
-    /* Logo mark + title */
-    lv_obj_t * mark = lv_obj_create(panel);
-    lv_obj_set_size(mark, 46, 46);
-    lv_obj_align(mark, LV_ALIGN_TOP_LEFT, 0, 0);
-    lv_obj_set_style_bg_color(mark, lv_color_hex(0x2e6e9e), 0);
-    lv_obj_set_style_radius(mark, 12, 0);
-    lv_obj_set_style_border_width(mark, 0, 0);
-    lv_obj_clear_flag(mark, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t * mk = lv_label_create(mark);
-    lv_obj_set_style_text_color(mk, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_text_font(mk, SF(28), 0);
-    lv_label_set_text(mk, "ft");
-    lv_obj_center(mk);
-
-    lv_obj_t * t = lv_label_create(panel);
-    lv_obj_set_style_text_font(t, SF(28), 0);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(t, "freetoon");
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 60, 2);
-
-    lv_obj_t * ver = lv_label_create(panel);
-    lv_obj_set_style_text_font(ver, SF(18), 0);
-    lv_obj_set_style_text_color(ver, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_label_set_text(ver, BUILD_VERSION);
-    lv_obj_align(ver, LV_ALIGN_TOP_LEFT, 60, 34);
-
-    /* Credit + license line */
-    lv_obj_t * cred = lv_label_create(panel);
-    lv_obj_set_style_text_font(cred, SF(14), 0);
-    lv_obj_set_style_text_color(cred, lv_color_hex(settings.home_light_mode ? 0x7a8a9a : 0x6f8aa0), 0);
-    lv_label_set_text(cred, tr("Alternatieve UI door Ierlandfan en Toonz  -  MIT-licentie",
-                               "Alternative UI by Ierlandfan and Toonz  -  MIT License"));
-    lv_obj_align(cred, LV_ALIGN_TOP_RIGHT, 0, 6);
-
-    /* Live status line */
-    s_about_status_lbl = lv_label_create(panel);
-    lv_obj_set_style_text_font(s_about_status_lbl, SF(20), 0);
-    lv_obj_set_style_text_color(s_about_status_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_width(s_about_status_lbl, SX(716));
-    lv_label_set_long_mode(s_about_status_lbl, LV_LABEL_LONG_WRAP);
-    lv_obj_align(s_about_status_lbl, LV_ALIGN_TOP_LEFT, 0, SY(62));
-
-    /* Release notes box */
-    lv_obj_t * notesbox = lv_obj_create(panel);
-    lv_obj_set_size(notesbox, SX(716), SY(185));
-    lv_obj_align(notesbox, LV_ALIGN_TOP_LEFT, 0, SY(96));
-    lv_obj_set_style_bg_color(notesbox, lv_color_hex(settings.home_light_mode ? 0xf0f4f8 : 0x0e1a2a), 0);
-    lv_obj_set_style_border_width(notesbox, settings.home_light_mode ? 1 : 0, 0);
-    lv_obj_set_style_border_color(notesbox, lv_color_hex(0xd0d8e2), 0);
-    lv_obj_set_style_radius(notesbox, 10, 0);
-    lv_obj_set_style_pad_all(notesbox, 12, 0);
-    lv_obj_set_scroll_dir(notesbox, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(notesbox, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_t * notes = lv_label_create(notesbox);
-    lv_obj_set_style_text_font(notes, SF(18), 0);
-    lv_obj_set_style_text_color(notes, lv_color_hex(settings.home_light_mode ? 0x223042 : 0xc8d4e0), 0);
-    lv_label_set_long_mode(notes, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(notes, SX(690));
-    /* apply the width before the text: otherwise the label measures the
-     * (long) notes at its old, tiny width, one word per line, and LVGL
-     * logs "integer overflow while calculating text height" */
-    lv_obj_update_layout(notes);
-    lv_label_set_text(notes, g_update_state.changelog[0]
-        ? notes_fit(g_update_state.changelog, SF(18), SX(690))
-        : g_update_state.release_notes[0]
-        ? g_update_state.release_notes
-        : "freetoon - an independent LVGL UI for the Eneco Toon, by Ierlandfan/Toonz.\n"
-          "Released under the MIT License.\n\n"
-          "Thanks to Quby / Eneco for the underlying Toon platform and the\n"
-          "BoxTalk / Quby protocol structure this UI builds on. The stock Toon\n"
-          "binaries and keteladapter firmware remain (c) Eneco / Quby and are\n"
-          "not redistributed or modified by this project.\n\n"
-          "Built with open-source components:\n"
-          "  - LVGL - embedded UI library (MIT) (c) LVGL Kft\n"
-          "  - QR-Code-generator (MIT) (c) Project Nayuki\n"
-          "  - LodePNG (zlib) (c) Lode Vandevenne\n"
-          "  - OTGW HTTP firmware (c) Robert van den Breemen\n"
-          "  - Itho-WiFi REST add-on (c) Arjen Hiemstra\n"
-          "  - HomeWizard P1, Buienradar, NOS feeds - public APIs\n\n"
-          "An update's release notes replace this text when a newer version\n"
-          "is found.");
-
-    /* Auto-update toggle */
-    lv_obj_t * au_lbl = lv_label_create(panel);
-    lv_obj_set_style_text_font(au_lbl, SF(18), 0);
-    lv_obj_set_style_text_color(au_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text_fmt(au_lbl, tr("Auto-update 's nachts (~%02d:00)",
-                                     "Auto-update nightly (~%02d:00)"), settings.auto_update_hour);
-    lv_obj_align(au_lbl, LV_ALIGN_TOP_LEFT, 0, SY(296));
-    lv_obj_t * au_sw = lv_switch_create(panel);
-    lv_obj_align(au_sw, LV_ALIGN_TOP_LEFT, SX(320), SY(290));
-    if (settings.auto_update_enabled) lv_obj_add_state(au_sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(au_sw, on_auto_update_toggle, LV_EVENT_VALUE_CHANGED, NULL);
-
-    /* Release channel toggle */
-    lv_obj_t * ch_lbl = lv_label_create(panel);
-    lv_obj_set_style_text_font(ch_lbl, SF(18), 0);
-    lv_obj_set_style_text_color(ch_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(ch_lbl, tr("Beta / dev", "Beta / dev"));
-    lv_obj_align(ch_lbl, LV_ALIGN_TOP_LEFT, SX(430), SY(296));
-    lv_obj_t * ch_sw = lv_switch_create(panel);
-    lv_obj_align(ch_sw, LV_ALIGN_TOP_LEFT, SX(600), SY(290));
-    if (settings.update_channel) lv_obj_add_state(ch_sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(ch_sw, on_channel_toggle, LV_EVENT_VALUE_CHANGED, NULL);
-
-    /* Marketplace apps: nightly auto-update toggle + what's pending */
-    lv_obj_t * aa_lbl = lv_label_create(panel);
-    lv_obj_set_style_text_font(aa_lbl, SF(18), 0);
-    lv_obj_set_style_text_color(aa_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(aa_lbl, tr("Apps ook automatisch", "Apps automatically too"));
-    lv_obj_align(aa_lbl, LV_ALIGN_TOP_LEFT, 0, SY(350));
-    lv_obj_t * aa_sw = lv_switch_create(panel);
-    lv_obj_align(aa_sw, LV_ALIGN_TOP_LEFT, SX(320), SY(344));
-    if (settings.auto_update_apps) lv_obj_add_state(aa_sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(aa_sw, on_auto_update_apps_toggle, LV_EVENT_VALUE_CHANGED, NULL);
-
-    s_apps_status_lbl = lv_label_create(panel);
-    lv_obj_set_style_text_font(s_apps_status_lbl, SF(16), 0);
-    lv_obj_set_style_text_color(s_apps_status_lbl, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_width(s_apps_status_lbl, SX(286));
-    lv_label_set_long_mode(s_apps_status_lbl, LV_LABEL_LONG_DOT);
-    lv_obj_align(s_apps_status_lbl, LV_ALIGN_TOP_LEFT, SX(430), SY(352));
-    apps_status_refresh();
-
-    /* Button row */
-    lv_obj_t * b_check = lv_btn_create(panel);
-    lv_obj_set_size(b_check, SX(180), SY(50));
-    lv_obj_align(b_check, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    lv_obj_set_style_bg_color(b_check, lv_color_hex(settings.home_light_mode ? 0x2e5c8a : 0x2a4060), 0);
-    lv_obj_add_event_cb(b_check, do_check_updates, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cl = lv_label_create(b_check);
-    lv_obj_set_style_text_font(cl, SF(18), 0);
-    lv_label_set_text(cl, tr("Controleer", "Check"));
-    lv_obj_center(cl);
-
-    s_update_modal_has_install = g_update_state.available ? 1 : 0;
-    if (g_update_state.available) {
-        lv_obj_t * b_inst = lv_btn_create(panel);
-        lv_obj_set_size(b_inst, SX(150), SY(50));
-        lv_obj_align(b_inst, LV_ALIGN_BOTTOM_LEFT, SX(188), 0);
-        lv_obj_set_style_bg_color(b_inst, lv_color_hex(0x2e6e3a), 0);
-        lv_obj_add_event_cb(b_inst, do_install_now, LV_EVENT_CLICKED, NULL);
-        lv_obj_t * il = lv_label_create(b_inst);
-        lv_obj_set_style_text_font(il, SF(18), 0);
-        lv_label_set_text(il, tr("Nu installeren", "Install now"));
-        lv_obj_center(il);
-
-        lv_obj_t * b_skip = lv_btn_create(panel);
-        lv_obj_set_size(b_skip, SX(96), SY(50));
-        lv_obj_align(b_skip, LV_ALIGN_BOTTOM_LEFT, SX(346), 0);
-        lv_obj_set_style_bg_color(b_skip, lv_color_hex(0x6a5424), 0);
-        lv_obj_add_event_cb(b_skip, do_skip_version, LV_EVENT_CLICKED, NULL);
-        lv_obj_t * sl = lv_label_create(b_skip);
-        lv_obj_set_style_text_font(sl, SF(18), 0);
-        lv_label_set_text(sl, tr("Overslaan", "Skip"));
-        lv_obj_center(sl);
-
-        lv_obj_t * b_dis = lv_btn_create(panel);
-        lv_obj_set_size(b_dis, SX(130), SY(50));
-        lv_obj_align(b_dis, LV_ALIGN_BOTTOM_LEFT, SX(450), 0);
-        lv_obj_set_style_bg_color(b_dis, lv_color_hex(settings.home_light_mode ? 0x4a5a6a : 0x33445a), 0);
-        lv_obj_add_event_cb(b_dis, do_dismiss_to_envelope, LV_EVENT_CLICKED, NULL);
-        lv_obj_t * dl = lv_label_create(b_dis);
-        lv_obj_set_style_text_font(dl, SF(18), 0);
-        lv_label_set_text(dl, tr(LV_SYMBOL_ENVELOPE " Verbergen", LV_SYMBOL_ENVELOPE " Dismiss"));
-        lv_obj_center(dl);
+    /* status top right, left of the X */
+    {
+        const lv_coord_t x_w = (DISP_VER < 600) ? 60 : 70;
+        const lv_coord_t bh = (DISP_VER < 600) ? 46 : 50;
+        W.status = lv_label_create(s_pg.header);
+        lv_obj_set_style_text_font(W.status, SF(14), 0);
+        lv_obj_set_style_text_color(W.status, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_align(W.status, LV_TEXT_ALIGN_RIGHT, 0);
+        s_w_status = SX(440);
+        lv_label_set_long_mode(W.status, LV_LABEL_LONG_CLIP);
+        lv_obj_set_size(W.status, s_w_status, lv_font_get_line_height(SF(14)));
+        lv_label_set_text(W.status, "");
+        lv_obj_align(W.status, LV_ALIGN_TOP_RIGHT, -(SX(12) + x_w + SX(18)), SY(12) + (bh - lv_font_get_line_height(SF(14))) / 2);
     }
 
-    lv_obj_t * x = lv_btn_create(panel);
-    lv_obj_set_size(x, SX(120), SY(50));
-    lv_obj_align(x, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-    lv_obj_set_style_bg_color(x, lv_color_hex(settings.home_light_mode ? 0x4a5a6a : 0x33445a), 0);
-    lv_obj_add_event_cb(x, on_modal_close_event, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(x);
-    lv_obj_set_style_text_font(xl, SF(22), 0);
-    lv_label_set_text(xl, tr("Sluiten", "Close"));
-    lv_obj_center(xl);
+    /* facts card (left) */
+    const lv_coord_t cy = SY(86), ch = SY(316), fw = SX(440);
+    lv_obj_t * facts = mk_card(root, M, cy, fw, ch, c_card());
+    const lv_coord_t pad = SX(20), row = SY(58);
+    struct { const char * nl; const char * en; lv_obj_t ** val; lv_obj_t ** lbl; } R[2] = {
+        {"Huidige freetoon versie", "Current freetoon version", &W.cur_val, &W.cur_lbl},
+        {"Nieuwste freetoon versie", "Latest freetoon version", &W.latest_val, &W.latest_lbl},
+    };
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t * l = mk_label(facts, SF(16), THEME_TEXT_DIM, tr(R[i].nl, R[i].en));
+        *R[i].lbl = l;
+        lv_obj_align(l, LV_ALIGN_TOP_LEFT, pad, SY(16) + i * row + SY(6));
+        *R[i].val = mk_label(facts, SF(22), THEME_TEXT_HI, "");
+        lv_label_set_long_mode(*R[i].val, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(*R[i].val, fw - 2 * pad - SX(180));
+        lv_obj_set_style_text_align(*R[i].val, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(*R[i].val, LV_ALIGN_TOP_RIGHT, -pad, SY(16) + i * row);
+        lv_obj_t * ln = mk_card(facts, pad, SY(16) + i * row + SY(42), fw - 2 * pad, 1, THEME_BORDER);
+        lv_obj_set_style_radius(ln, 0, 0);
+    }
+    /* channel toggle: Stable | Beta */
+    lv_obj_t * chl = mk_label(facts, SF(16), THEME_TEXT_DIM, tr("Kanaal", "Channel"));
+    lv_obj_align(chl, LV_ALIGN_BOTTOM_LEFT, pad, -SY(26));
+    W.seg = lv_obj_create(facts);
+    lv_obj_remove_style_all(W.seg);
+    lv_obj_set_size(W.seg, SX(240), SY(52));
+    lv_obj_align(W.seg, LV_ALIGN_BOTTOM_RIGHT, -pad, -SY(16));
+    lv_obj_clear_flag(W.seg, LV_OBJ_FLAG_SCROLLABLE);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t * lbl;
+        lv_obj_t * b = mk_btn(W.seg, THEME_BTN_BG, on_channel, &lbl);
+        lv_obj_remove_event_cb(b, on_channel);
+        lv_obj_add_event_cb(b, on_channel, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_set_size(b, SX(120), SY(52));
+        lv_obj_set_pos(b, i * SX(120), 0);
+        lv_obj_set_style_radius(b, RAD_CHIP, 0);
+        lv_label_set_text(lbl, i == 0 ? tr("Stabiel", "Stable") : "Beta");
+        lv_obj_center(lbl);
+        if (i == 0) W.seg_stable = b; else W.seg_beta = b;
+    }
 
-    /* Initial status update and schedule timer */
-    update_modal_tick();
-    s_modal_timer = lv_timer_create(modal_timer_cb, 500, NULL);
+    /* release notes (right) */
+    const lv_coord_t nx = M + fw + SX(16), nw = DISP_HOR - nx - M;
+    lv_obj_t * notes = mk_card(root, nx, cy, nw, ch, THEME_ROW_BG_ALT);
+    W.notes_title = mk_label(notes, SF(20), THEME_TEXT_HI, "");
+    lv_obj_align(W.notes_title, LV_ALIGN_TOP_LEFT, SX(18), SY(14));
+    W.notes_body = mk_label(notes, SF(18), settings.home_light_mode ? 0x223042 : 0xc8d4e0, "");
+    s_w_notes = nw - SX(36);
+    lv_label_set_long_mode(W.notes_body, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(W.notes_body, s_w_notes);
+    lv_obj_align(W.notes_body, LV_ALIGN_TOP_LEFT, SX(18), SY(54));
+    W.more_btn = mk_btn(notes, THEME_BTN_BG, on_more, NULL);
+    lv_obj_t * ml = lv_obj_get_child(W.more_btn, 0);
+    lv_label_set_text(ml, tr("Meer", "More"));
+    lv_obj_set_style_text_color(ml, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_size(W.more_btn, SX(130), SY(52));
+    lv_obj_align(W.more_btn, LV_ALIGN_BOTTOM_RIGHT, -SX(16), -SY(16));
+
+    /* the two switches */
+    const lv_coord_t sy = cy + ch + SY(14), sh = SY(76);
+    const lv_coord_t sw1 = (DISP_HOR - 2 * M - SX(16)) / 2;
+    W.card_ft = mk_card(root, M, sy, sw1, sh, c_card());
+    lv_obj_t * l1 = mk_label(W.card_ft, SF(20), THEME_TEXT_HI, tr("freetoon automatisch bijwerken", "Auto-update freetoon"));
+    lv_obj_align(l1, LV_ALIGN_LEFT_MID, SX(18), 0);
+    W.sw_ft = lv_switch_create(W.card_ft);
+    lv_obj_align(W.sw_ft, LV_ALIGN_RIGHT_MID, -SX(16), 0);
+    if (settings.auto_update_enabled) lv_obj_add_state(W.sw_ft, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(W.sw_ft, on_auto_update_toggle, LV_EVENT_VALUE_CHANGED, NULL);
+
+    W.card_apps = mk_card(root, M + sw1 + SX(16), sy, sw1, sh, c_card());
+    lv_obj_add_flag(W.card_apps, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(W.card_apps, on_apps_list, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * l2 = mk_label(W.card_apps, SF(20), THEME_TEXT_HI, tr("Apps automatisch bijwerken", "Auto-update apps"));
+    lv_obj_align(l2, LV_ALIGN_TOP_LEFT, SX(18), SY(9));
+    W.apps_line = mk_label(W.card_apps, SF(14), THEME_TEXT_DIM, "");
+    s_w_apps = sw1 - SX(18) - SX(130);
+    lv_label_set_long_mode(W.apps_line, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(W.apps_line, s_w_apps);
+    lv_obj_align(W.apps_line, LV_ALIGN_BOTTOM_LEFT, SX(18), -SY(8));
+    W.sw_apps = lv_switch_create(W.card_apps);
+    lv_obj_align(W.sw_apps, LV_ALIGN_RIGHT_MID, -SX(16), 0);
+    if (settings.auto_update_apps) lv_obj_add_state(W.sw_apps, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(W.sw_apps, on_auto_update_apps_toggle, LV_EVENT_VALUE_CHANGED, NULL);
+    W.apps_chev = mk_label(W.card_apps, SF(18), THEME_TEXT_DIM, LV_SYMBOL_RIGHT);   /* tap the card: the list of apps */
+    lv_obj_align(W.apps_chev, LV_ALIGN_RIGHT_MID, -SX(84), 0);
+
+    /* the buttons */
+    W.b_skip    = mk_btn(root, 0x6a5424, on_skip, &W.b_skip_lbl);
+    W.b_apps    = mk_btn(root, c_blue(), on_apps, &W.b_apps_lbl);
+    W.b_install = mk_btn(root, UI_OK_BG, on_install, &W.b_install_lbl);
+    lv_obj_set_style_bg_color(W.b_skip, lv_color_hex(settings.home_light_mode ? 0xd97706 : 0x6a5424), 0);
+
+    refresh();
+    s_timer = lv_timer_create(on_timer, 500, NULL);
+    /* The check when the screen opens. Not while something updates: the answer would not change
+     * what that does, and the network is busy. */
+    if (!s_install_pinned && !__atomic_load_n(&s_apps_updating, __ATOMIC_ACQUIRE)) start_check();
+    refresh();
+}
+
+/* ------------------------------------------------------------------------- tests */
+
+void update_modal_test_hooks(int no_check, int apps_updating, int no_spawn) {
+    s_test_no_check = no_check;
+    s_test_no_spawn = no_spawn;
+    s_install_pinned = 0;        /* a test starts from an idle screen */
+    s_install_not_started = 0;
+    s_busy = 0;
+    if (apps_updating >= 0) __atomic_store_n(&s_apps_updating, apps_updating, __ATOMIC_RELEASE);
+}
+
+/* Press a button of the screen as a finger would (the click handler runs; a greyed-out button
+ * is not pressed, as the touch driver does not send a click to a disabled object). */
+int update_modal_test_click(const char * what) {
+    lv_obj_t * o = NULL;
+    if (!s_pg.root) return 0;
+    if (!strcmp(what, "skip")) o = W.b_skip;
+    else if (!strcmp(what, "install")) o = W.b_install;
+    else if (!strcmp(what, "apps")) o = W.b_apps;
+    else if (!strcmp(what, "stable")) o = W.seg_stable;
+    else if (!strcmp(what, "beta")) o = W.seg_beta;
+    else if (!strcmp(what, "more")) o = W.more_btn;
+    else if (!strcmp(what, "appscard")) o = W.card_apps;
+    else if (!strcmp(what, "close")) o = s_pg.close;
+    else if (!strcmp(what, "sw_ft")) o = W.sw_ft;
+    else if (!strcmp(what, "sw_apps")) o = W.sw_apps;
+    if (!o || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    if (lv_obj_has_state(o, LV_STATE_DISABLED)) return 0;
+    if (!strcmp(what, "sw_ft") || !strcmp(what, "sw_apps")) {      /* a switch: flip it, then send what it sends */
+        if (lv_obj_has_state(o, LV_STATE_CHECKED)) lv_obj_clear_state(o, LV_STATE_CHECKED);
+        else lv_obj_add_state(o, LV_STATE_CHECKED);
+        lv_event_send(o, LV_EVENT_VALUE_CHANGED, NULL);
+    } else {
+        lv_event_send(o, LV_EVENT_CLICKED, NULL);
+    }
+    return 1;
+}
+
+int update_modal_test_checks(void) { return s_test_checks; }
+int update_modal_test_restarts(void) { return __atomic_load_n(&s_test_restarts, __ATOMIC_RELAXED); }
+
+/* Pretend the install was started this many seconds ago (the grace and give-up times are minutes). */
+void update_modal_test_age_install(int seconds) { s_install_t0 -= seconds; }
+
+int update_modal_probe(update_modal_probe_t * o) {
+    memset(o, 0, sizeof *o);
+    if (!s_pg.root) return 0;
+    o->open = 1;
+    o->skip_vis = !lv_obj_has_flag(W.b_skip, LV_OBJ_FLAG_HIDDEN);
+    o->install_vis = !lv_obj_has_flag(W.b_install, LV_OBJ_FLAG_HIDDEN);
+    o->apps_vis = !lv_obj_has_flag(W.b_apps, LV_OBJ_FLAG_HIDDEN);
+    o->latest_is_skipped = strcmp(lv_label_get_text(W.latest_lbl), tr("Overgeslagen versie", "Skipped version")) == 0;
+    o->more_vis = !lv_obj_has_flag(W.more_btn, LV_OBJ_FLAG_HIDDEN);
+    o->skip_dis = lv_obj_has_state(W.b_skip, LV_STATE_DISABLED);
+    o->install_dis = lv_obj_has_state(W.b_install, LV_STATE_DISABLED);
+    o->apps_dis = lv_obj_has_state(W.b_apps, LV_STATE_DISABLED);
+    o->seg_dis = lv_obj_has_state(W.seg, LV_STATE_DISABLED);
+    o->sw_freetoon_dis = lv_obj_has_state(W.sw_ft, LV_STATE_DISABLED);
+    o->sw_apps_dis = lv_obj_has_state(W.sw_apps, LV_STATE_DISABLED);
+    o->ch_beta = lv_obj_get_style_bg_color(W.seg_beta, 0).full == lv_color_hex(c_blue()).full;
+    o->hdr_spinner = W.hdr_spin != NULL;
+    o->install_spinner = W.b_install_spin != NULL;
+    o->apps_spinner = W.b_apps_spin != NULL;
+    o->close_enabled = !lv_obj_has_state(s_pg.close, LV_STATE_DISABLED);
+    o->skip_x1 = lv_obj_get_x(W.b_skip);       o->skip_x2 = lv_obj_get_x2(W.b_skip);
+    o->apps_x1 = lv_obj_get_x(W.b_apps);       o->apps_x2 = lv_obj_get_x2(W.b_apps);
+    o->install_x1 = lv_obj_get_x(W.b_install); o->install_x2 = lv_obj_get_x2(W.b_install);
+    o->btn_y1 = lv_obj_get_y(W.b_install);     o->btn_y2 = lv_obj_get_y2(W.b_install);
+    snprintf(o->status, sizeof o->status, "%s", lv_label_get_text(W.status));
+    snprintf(o->current, sizeof o->current, "%s", lv_label_get_text(W.cur_val));
+    snprintf(o->latest, sizeof o->latest, "%s", lv_label_get_text(W.latest_val));
+    snprintf(o->latest_lbl, sizeof o->latest_lbl, "%s", lv_label_get_text(W.latest_lbl));
+    snprintf(o->current_lbl, sizeof o->current_lbl, "%s", lv_label_get_text(W.cur_lbl));
+    snprintf(o->skip_txt, sizeof o->skip_txt, "%s", lv_label_get_text(W.b_skip_lbl));
+    snprintf(o->install_txt, sizeof o->install_txt, "%s", lv_label_get_text(W.b_install_lbl));
+    snprintf(o->apps_txt, sizeof o->apps_txt, "%s", lv_label_get_text(W.b_apps_lbl));
+    snprintf(o->notes_title, sizeof o->notes_title, "%s", lv_label_get_text(W.notes_title));
+    snprintf(o->notes_body, sizeof o->notes_body, "%s", lv_label_get_text(W.notes_body));
+    snprintf(o->apps_line, sizeof o->apps_line, "%s", lv_label_get_text(W.apps_line));
+    return 1;
 }
