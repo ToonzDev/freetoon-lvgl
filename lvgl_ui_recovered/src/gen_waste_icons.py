@@ -118,15 +118,15 @@ class Grid:
 
 # ---------------------------------------------------------------- the kliko, shared
 def bin_masks(g):
-    """(bin, bin without the part a big symbol stands in front of is made by wasteicon front())"""
-    sw = g.sw_bin
+    """The bin, filled (chosen 15 Dec 2026, option C): 85% of the grid, standing on GROUND and moved
+    right, so the picture has room on the left. A thin line keeps the lid apart from the body."""
+    sc = BIN_SCALE
+    g.sc, g.ox, g.oy = sc, 40 * (1 - sc) + BIN_DX + 4 * (1 - sc), GROUND * (1 - sc)
     lid = g.rrect(10, 10, 70, 18, 2)
-    handle = g.rrect(30, 3, 50, 11, 3)
-    body = g.poly(body_poly())
-    o = g.outline(body, sw) & ~lid
-    o |= g.outline(handle, sw) & ~lid
-    o |= g.outline(lid, sw)
-    return o
+    m = g.poly(body_poly()) | lid | g.rrect(30, 3, 50, 11, 3)
+    m = g.cut_line(m, [(12, 18.5), (68, 18.5)], 1)
+    g.sc, g.ox, g.oy = 1.0, 0.0, 0.0
+    return m
 
 
 # ---------------------------------------------------------------- the waste types
@@ -220,6 +220,7 @@ TYPES = [
 
 
 GROUND = 72         # the bottom of the bin: the pictures stand on the same ground
+BIN_SCALE = 0.85    # the filled bin is a bit smaller than the grid
 BIN_DX = 6          # the bin moves this far right when a picture stands in front of it on the left
 PIC_W, PIC_H = 32, 40   # the largest box a picture in front of the bin may fill (design units)
 PIC_CX = 22         # its centre, on the left
@@ -251,17 +252,15 @@ FRONT_DX = {sym_kerst: -7.0}    # the tree a bit to the left, so more of the bin
 def render(n):
     """-> (bin alpha per type, symbol alpha per type) at n px, as PIL images"""
     g = Grid(n)
-    centred = bin_masks(g)                          # behind kerstboom and grofvuil
-    g.ox = BIN_DX
-    moved = bin_masks(g)                            # moved right, a picture in front on the left
+    base = bin_masks(g)
     bins, syms = [], []
     for key, _, fn in TYPES:
         if fn not in PLACE:
             PLACE[fn] = place(fn)
         g.sc, g.ox, g.oy = PLACE[fn]
         sym, in_front = fn(g)
-        b = g.front(centred if in_front else moved, sym)    # a gap in the bin around the picture
-        bins.append(g.to_alpha(b)); syms.append(g.to_alpha(sym))
+        bins.append(g.to_alpha(g.front(base, sym)))    # a gap in the bin around the picture
+        syms.append(g.to_alpha(sym))
     return bins, syms
 
 
@@ -326,7 +325,7 @@ def preview(path):
             bins, syms = render(n)
             for i, (key, col, fn) in enumerate(TYPES):
                 im = Image.new('RGB', (n, n), (0, 0, 0))
-                im.paste(Image.new('RGB', (n, n), rgb(col) if opt == 'A' else (0x80, 0x88, 0x92)), (0, 0), bins[i])
+                im.paste(Image.new('RGB', (n, n), rgb(col) if opt == 'A' else (0x5b, 0x63, 0x6d)), (0, 0), bins[i])
                 im.paste(Image.new('RGB', (n, n), rgb(col)), (0, 0), syms[i])
                 if z > 1:
                     im = im.resize((n * z, n * z), Image.NEAREST)

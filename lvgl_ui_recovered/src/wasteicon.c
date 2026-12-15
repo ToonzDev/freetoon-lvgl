@@ -36,8 +36,9 @@ void wasteicon_set_on(lv_obj_t * icon, const char * label, int sz, unsigned dim,
     const lv_img_dsc_t * src[2] = { WI_BIN[s][k], WI_SYM[s][k] };
     /* the pictures are cut to their shapes: where each one sits in the native square */
     const signed char * xy[2] = { WI_BIN_XY[s][k], WI_SYM_XY[s][k] };
-    /* the bin is the same light grey for every type; the waste type has its own colour */
-    unsigned col[2] = { light ? 0x6b727c : 0x8a929c, waste_kind_colour(k, light) };
+    /* the filled bin is the same quiet grey for every type (dark grey on black, chosen 15 Dec 2026;
+     * a light grey on a white screen, so it stays behind the picture); the type has its own colour */
+    unsigned col[2] = { light ? 0xc4c9d0 : 0x5b636d, waste_kind_colour(k, light) };
     /* Called on every tile refresh: set only what changed (ui_lazy.h), or the idle home
      * redraws the icons each tick. lv_img_set_zoom and lv_obj_set_pos skip equal values. */
     if (lv_obj_get_width(icon) != sz) lv_obj_set_size(icon, sz, sz);
