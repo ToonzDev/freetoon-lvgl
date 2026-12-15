@@ -29,7 +29,8 @@ void kb_hide(void);                     /* close the on-screen keyboard */
  * (lv_timer_create(modal_timer_cb, ms, NULL)) for a window that updates itself; modal_close()
  * stops both. */
 extern lv_obj_t * scr_root;                 /* the Settings screen (grid) itself */
-extern lv_obj_t * scr_tiles_cont;           /* the grid's tile container */
+extern lv_obj_t * scr_tiles_cont;           /* the pane with the open group's tiles */
+void settings_grid_retheme(void);           /* recolour the Settings screen (sidebar, headings, tiles) */
 extern int scr_light_mode;                  /* light mode the grid was built for (-1 = not built) */
 void on_clockstudio_open(lv_event_t * e);   /* the Klok Studio settings */
 extern lv_obj_t * cur_modal;                /* backdrop of the topmost open window */

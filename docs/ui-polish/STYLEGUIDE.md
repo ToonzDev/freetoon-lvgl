@@ -108,6 +108,38 @@ Rules:
 Existing block: `wxblock` (weather). Candidates: card, section header, list row, toggle row,
 slider row, value tile, button/chip, tile header.
 
+### Sidebar page (pattern, not yet a block)
+The Settings screen is a sidebar with groups on the left and a scrolling pane of tiles on the
+right, each group with small headings.
+```
++--------------------------------------------------------+
+| Settings                                          [ X ] |
+| [Heating]       | THERMOSTAT                            |
+| [Display]       |  [tile] [tile] [tile]                 |
+| [Apps]          | BOILER CONNECTION                     |
+| [Smart home]    |  [tile] [tile]                        |
+|                 |                                       |
+| [System]        |                                       |  <- pinned to the bottom
++--------------------------------------------------------+
+```
+Rules for this pattern:
+1. Sidebar: at most 5 groups, the last one may be pinned to the bottom with a gap. The open
+   group is highlighted and remembered while the screen lives.
+2. Pane: as many columns as fit a minimum tile width (3 on Toon 1 and Toon 2; a fixed 4 on
+   Toon 2 made its tiles narrower than Toon 1's); a heading starts a new row.
+   Work sizes out from your own numbers, not from `lv_obj_get_width()` of an object just
+   created: LVGL lays it out later and says 0 until then.
+   Every group fits without scrolling on Toon 1; the pane scrolls only when it must (for
+   example a group that grows with installed apps).
+3. A heading with no visible tile is not drawn; a group with no visible tile is not listed.
+4. Tiles that depend on hardware or an installed app are added by their own condition.
+5. Heading text and group names exist in NL and EN (`tr()`).
+
+Status: lives inside `screen_settings.c`. **Make it a block (`ui_navpage.c/.h`, built on
+`ui_page`) when a second screen uses the same pattern** (candidates: Marketplace, the update
+screen, the layout editor). Until then do not generalise: keep the code in one place, and
+keep the group/heading/tile description as data so the move is mechanical.
+
 ## 8. Checklist for a new or changed screen
 - [ ] Frame: title left, X top right (`ui_page_create`), no own close button.
 - [ ] Spacing from the scale; gaps by flex.
