@@ -20,18 +20,34 @@
 
 typedef struct {
     volatile int  available;        /* 1 when a newer release was found */
+    volatile int  dev_release;      /* 1 when this build has no release number and a release exists
+                                     * (latest_version): not "available", but the Update screen offers
+                                     * "Install release x" as a button the user presses on purpose */
     char latest_version[UPDATE_VERSION_MAX];
     char release_url[UPDATE_URL_MAX];
     char release_notes[UPDATE_NOTES_MAX];
     char changelog[UPDATE_CHANGELOG_MAX];   /* recent releases, newest first */
     volatile long last_check_epoch;
     volatile int  last_check_ok;    /* 1 if the most-recent fetch succeeded */
+    volatile int  checking;         /* 1 while update_check_async() works (the Update screen shows a spinner) */
 } update_state_t;
 
 extern update_state_t g_update_state;
 
+/* checking is written by the checker thread and read by the UI thread: always through this. */
+static inline int update_is_checking(void) { return __atomic_load_n(&g_update_state.checking, __ATOMIC_ACQUIRE); }
+
 int  update_check_start(void);
 void update_check_now(void);         /* on-demand probe, runs in caller thread */
+/* What the Update screen does when it opens: the release check and the app check, one after
+ * the other, in a worker thread (returns at once). g_update_state.checking is 1 meanwhile. A request
+ * while the worker runs makes it check once more; it never starts a second worker. */
+void update_check_async(void);
+
+/* Readers on another thread take this around reading versions, notes or the changelog; the
+ * checker holds it while it rewrites them. Keep it short, and never fetch while holding it. */
+void update_state_lock(void);
+void update_state_unlock(void);
 void update_install_now(void);       /* download + run the self-installer now */
 /* Detached self-installer for g_update_state.latest_version (install.sh and
  * helper scripts from that tag), output to log_path, after delay_s. */

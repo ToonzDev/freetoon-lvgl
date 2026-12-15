@@ -40,6 +40,24 @@ void app_updates_recompute(void);
  * Teletekst 1.0.7" (truncated to `n`). */
 int  app_updates_get(char * summary, size_t n);
 
+/* One app with an update waiting, for the list on the Update screen. */
+typedef struct {
+    char name[48];
+    char installed[24];   /* version on this Toon ("" when unknown) */
+    char version[24];     /* version in the catalog */
+} app_upd_info_t;
+
+/* The apps with an update waiting, up to `max`. Returns how many there are in total. */
+int  app_updates_list(app_upd_info_t * out, int max);
+
+/* While app_updates_install_all() runs: 1, with the app being updated (name), its place
+ * (done = apps finished so far, total). 0 when nothing runs. Safe from any thread. */
+int  app_updates_progress(char * name, size_t name_n, int * done, int * total);
+
+/* Simulator and tests only: pretend these apps have an update (replaces the real list until
+ * the next real check). n = 0 clears it. */
+void app_updates_set_mock(const app_upd_info_t * list, int n);
+
 /* Run the install helper for every app with an update. Blocking. Returns the
  * number of apps updated successfully. The caller restarts the UI when > 0
  * (the new plugin .so is only loaded at start-up). */

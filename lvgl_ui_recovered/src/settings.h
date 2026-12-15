@@ -366,6 +366,9 @@ typedef struct {
     /* Opt-in: install marketplace app updates at auto_update_hour (needs
      * update_check_enabled; app_updates.c). */
     int   auto_update_apps;
+    /* The release the user skipped on the Update screen ("6.3.0"); empty = none. It only
+     * hides that exact release: a newer one is offered again (update_modal.c). */
+    char  update_skipped_version[32];
 
     /* HomeWizard kWh meter (HWE-KWH1/3, SDM230/630-wifi), IPv4 address. Meant
      * for the PV inverter: when set it feeds the Solar tile (energy.c). */

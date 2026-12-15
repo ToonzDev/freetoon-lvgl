@@ -89,6 +89,11 @@ jobs:
         run: |
           cd "$(mktemp -d)"
           "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" wintest
+      - name: Update screen test (ASan)
+        # every state of the Update screen, read back from the widgets; buttons, install log, skip, channel
+        run: |
+          d="$(mktemp -d)"
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan updtest
       - name: Build sim (Toon 2 and Toon 1 geometry)
         working-directory: lvgl_ui_recovered/src
         run: |

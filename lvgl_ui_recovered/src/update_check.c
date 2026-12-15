@@ -155,18 +155,41 @@ static void parse_ver(const char * s, int * a, int * b, int * c) {
     sscanf(s, "%d.%d.%d", a, b, c);
 }
 
-/* Return 1 ONLY when `tag` is a strictly NEWER release than the running build
- * (numeric major.minor.patch). Equal or older → 0, so we never offer a
- * downgrade — a dev build (e.g. v0.9.5) won't flag the latest release v0.9.4
- * as "available". */
-static int is_newer_than_build(const char * tag) {
-    if (!nonempty(tag)) return 0;
+/* Is this a release-like version: digits.digits.digits (optional leading v), then nothing or a
+ * "-suffix" (git describe: "1.0.36-3-gabc1234-dirty")? Anything else ("dev", "0615ae3", "") is
+ * an unversioned build of the tester's own. sscanf alone is not enough: it reads the "0615" of a
+ * commit hash as a version. */
+static int version_is_numeric(const char * s) {
+    if (!s) return 0;
+    if (*s == 'v' || *s == 'V') s++;
+    for (int part = 0; part < 3; part++) {
+        if (*s < '0' || *s > '9') return 0;
+        while (*s >= '0' && *s <= '9') s++;
+        if (part < 2) {
+            if (*s != '.') return 0;
+            s++;
+        }
+    }
+    return *s == 0 || *s == '-' || *s == '+';
+}
+
+/* Return 1 ONLY when `tag` is a strictly NEWER release than `build` (numeric major.minor.patch).
+ * Equal or older → 0, so we never offer a downgrade: a build of v0.9.5 won't flag the latest
+ * release v0.9.4 as "available". A build without a release number (a development build, or one
+ * the user put on the Toon by hand) is taken as newer than every release: nothing is offered,
+ * and the nightly auto-update does not overwrite it. */
+static int is_newer_than(const char * tag, const char * build) {
+    if (!nonempty(tag) || !version_is_numeric(tag) || !version_is_numeric(build)) return 0;
     int ta, tb, tc, ba, bb, bc;
     parse_ver(tag, &ta, &tb, &tc);
-    parse_ver(BUILD_VERSION, &ba, &bb, &bc);
+    parse_ver(build, &ba, &bb, &bc);
     if (ta != ba) return ta > ba;
     if (tb != bb) return tb > bb;
     return tc > bc;
+}
+
+static int is_newer_than_build(const char * tag) {
+    return is_newer_than(tag, BUILD_VERSION);
 }
 
 /* Numeric major.minor.patch compare: >0 if a newer than b, <0 older, 0 equal. */
@@ -179,7 +202,86 @@ static int ver_cmp(const char * a, const char * b) {
     return ac - bc;
 }
 
+/* The daily thread and the Update screen both check; they share one 512 KB buffer, so they
+ * take turns. */
+static pthread_mutex_t s_check_mutex = PTHREAD_MUTEX_INITIALIZER;
+static void update_check_locked(void);
+
+/* Put the newest release found into the shared state (the caller holds the state lock).
+ *   - newer than the build: `available` (the banner, the Update screen, the nightly auto-update);
+ *   - the build has no release number (a dev build, or one put on by hand): it is never offered
+ *     as an update, but the release is remembered (`dev_release`) so the Update screen can show an
+ *     "Install release x" button that the user presses on purpose;
+ *   - otherwise: nothing to offer. */
+static void release_publish(const char * tag, const char * url, const char * notes, const char * build) {
+    int newer = is_newer_than(tag, build);
+    int dev = !newer && version_is_numeric(tag) && !version_is_numeric(build);
+    if (newer || dev) {
+        snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "%s", tag);
+        snprintf(g_update_state.release_url, sizeof g_update_state.release_url, "%s", url);
+        snprintf(g_update_state.release_notes, sizeof g_update_state.release_notes, "%s", notes);
+    }
+    if (newer && !g_update_state.available)
+        fprintf(stderr, "[update] new version available: %s (running %s)\n", tag, build);
+    if (!newer && g_update_state.available)
+        fprintf(stderr, "[update] caught up to %s\n", build);
+    g_update_state.available = newer;
+    g_update_state.dev_release = dev;
+}
+
 void update_check_now(void) {
+    pthread_mutex_lock(&s_check_mutex);
+    update_check_locked();
+    pthread_mutex_unlock(&s_check_mutex);
+}
+
+/* ---- the shared state ---- */
+static pthread_mutex_t s_state_mutex = PTHREAD_MUTEX_INITIALIZER;
+void update_state_lock(void)   { pthread_mutex_lock(&s_state_mutex); }
+void update_state_unlock(void) { pthread_mutex_unlock(&s_state_mutex); }
+
+/* ---- the check the Update screen asks for ----
+ * One worker at a time. A second request while it runs is not lost and does not start a second
+ * worker: the worker goes round once more when it is done (the channel can change mid-check).
+ * `checking` stays 1 for the whole time, so the screen shows no gap between the two rounds. */
+static pthread_mutex_t s_run_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int s_running = 0, s_again = 0;
+
+static void * check_worker(void * arg) {
+    (void)arg;
+    for (;;) {
+        update_check_now();
+        app_updates_check_now();
+        pthread_mutex_lock(&s_run_mutex);
+        if (s_again) { s_again = 0; pthread_mutex_unlock(&s_run_mutex); continue; }
+        s_running = 0;
+        __atomic_store_n(&g_update_state.checking, 0, __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&s_run_mutex);
+        return NULL;
+    }
+}
+
+void update_check_async(void) {
+    pthread_mutex_lock(&s_run_mutex);
+    if (s_running) {
+        s_again = 1;
+        pthread_mutex_unlock(&s_run_mutex);
+        return;
+    }
+    s_running = 1;
+    s_again = 0;
+    __atomic_store_n(&g_update_state.checking, 1, __ATOMIC_RELEASE);     /* shown at once, before the worker has started */
+    pthread_t t;
+    if (pthread_create(&t, NULL, check_worker, NULL) == 0) {
+        pthread_detach(t);
+    } else {
+        s_running = 0;
+        __atomic_store_n(&g_update_state.checking, 0, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&s_run_mutex);
+}
+
+static void update_check_locked(void) {
     if (!settings.update_check_enabled) return;
     /* GitHub's /releases/latest payload runs ~8-12 KB once asset metadata
      * is in there; bump the buffer to 32 KB so curl doesn't EPIPE when we
@@ -195,7 +297,6 @@ void update_check_now(void) {
                        ? RELEASES_API_STABLE : RELEASES_API_BETA;
     /* TLS-verified: this decides which release auto-update installs. */
     int rc = http_fetch_secure(api, body, sizeof body, 20);
-    g_update_state.last_check_epoch = (long)time(NULL);
     /* http_fetch returns 0 on success (not byte count). Treat anything
      * non-zero as failure. body[] is also empty after a failure since
      * we cleared it pre-call. */
@@ -208,12 +309,19 @@ void update_check_now(void) {
          * domoticz all fetch fine. So only report "check internet" when a real
          * connectivity probe ALSO fails; otherwise treat it as "couldn't reach
          * the update server right now" without the false offline banner. */
-        g_update_state.last_check_ok = internet_reachable();
-        fprintf(stderr, "[update] github fetch failed (rc=%d), internet=%d\n",
-                rc, g_update_state.last_check_ok);
+        int online = internet_reachable();   /* the network probe runs before the lock is taken */
+        update_state_lock();
+        g_update_state.last_check_ok = online;
+        g_update_state.last_check_epoch = (long)time(NULL);   /* after the result: a reader never pairs a new time with an old result */
+        update_state_unlock();
+        fprintf(stderr, "[update] github fetch failed (rc=%d), internet=%d\n", rc, online);
         return;
     }
+    /* From here to the end the shared state is rewritten (versions, notes, the changelog): readers
+     * on the UI thread take the same lock, so they never see half a string. No network in here. */
+    update_state_lock();
     g_update_state.last_check_ok = 1;
+    g_update_state.last_check_epoch = (long)time(NULL);
 
     char tag[UPDATE_VERSION_MAX] = {0};
     char url[UPDATE_URL_MAX]     = {0};
@@ -270,23 +378,8 @@ void update_check_now(void) {
         }
     }
 
-    if (is_newer_than_build(tag)) {
-        snprintf(g_update_state.latest_version,
-                 sizeof g_update_state.latest_version, "%s", tag);
-        snprintf(g_update_state.release_url,
-                 sizeof g_update_state.release_url, "%s", url);
-        snprintf(g_update_state.release_notes,
-                 sizeof g_update_state.release_notes, "%s", notes);
-        if (!g_update_state.available) {
-            fprintf(stderr, "[update] new version available: %s (running %s)\n",
-                    tag, BUILD_VERSION);
-        }
-        g_update_state.available = 1;
-    } else {
-        if (g_update_state.available)
-            fprintf(stderr, "[update] caught up to %s\n", BUILD_VERSION);
-        g_update_state.available = 0;
-    }
+    release_publish(tag, url, notes, BUILD_VERSION);
+    update_state_unlock();
 }
 
 /* A release tag goes into a shell command: only [A-Za-z0-9._-]. */

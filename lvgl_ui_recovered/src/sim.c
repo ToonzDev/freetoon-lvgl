@@ -1221,6 +1221,551 @@ static lv_obj_t * sim_calendar_create(void) {
     screen_calendar_show();
     return scr;
 }
+/* ---- Update screen scenarios (SIM_UPD=<name> for `toonui-sim update`, and the `updtest` run) ----
+ *   ok       up to date                    new      6.3.0 is out
+ *   skip     6.3.0 is out and skipped      newer    6.3.0 skipped, 6.4.0 is out
+ *   busy     the check is running          fail     the check failed
+ *   off      checks are off                apps     up to date, 2 apps have an update
+ *   appsmany up to date, 5 apps            apps_new 6.3.0 and 2 apps
+ *   inst     installing, step 3/6          instfail the install failed at step 3
+ *   appsbusy updating the apps */
+#include "update_modal.h"
+#include "app_updates.h"
+static const char * UPD_LOG_FILE = "/tmp/sim_update_log.txt";
+static const char * UPD_SCRIPT_FILE = "/tmp/sim_update_script.sh";
+static const char * UPD_GUARD_FILE = "/tmp/sim_update_restart";
+static void upd_write_log(const char * txt) {
+    FILE * f = fopen(UPD_LOG_FILE, "w");
+    if (f) { if (txt) fputs(txt, f); fclose(f); }
+}
+static void upd_scn_pre(const char * sc) {
+    update_modal_close();
+    memset(&g_update_state, 0, sizeof g_update_state);
+    setenv("TOONUI_UPDATE_LOG", UPD_LOG_FILE, 1);
+    setenv("TOONUI_UPDATE_SCRIPT", UPD_SCRIPT_FILE, 1);
+    setenv("TOONUI_UPDATE_RESTART_GUARD", UPD_GUARD_FILE, 1);
+    unlink(UPD_SCRIPT_FILE);
+    upd_write_log("");
+    settings.update_check_enabled = 1;
+    settings.update_channel = 0;
+    settings.update_skipped_version[0] = 0;
+    app_updates_set_mock(NULL, 0);
+    update_modal_test_hooks(1, 0, 1);
+    int have_new = !strcmp(sc, "new") || !strcmp(sc, "skip") || !strcmp(sc, "newer") || !strcmp(sc, "apps_new") ||
+                   !strcmp(sc, "inst") || !strcmp(sc, "instfail") || !strcmp(sc, "appsbusy_new") || !strcmp(sc, "dev");
+    const char * latest = !strcmp(sc, "newer") ? "6.4.0" : "6.3.0";
+    if (have_new) {
+        g_update_state.available = strcmp(sc, "dev") != 0;     /* a dev build is offered the release as a button */
+        g_update_state.dev_release = !g_update_state.available;
+        snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "%s", latest);
+        snprintf(g_update_state.release_notes, sizeof g_update_state.release_notes,
+                 "- Update screen is full screen\n- Shows current version and last check\n- Waste tile: new icons\n"
+                 "- Fix: radar frame cache\n- Fix: thermostat buttons\n- Faster boot");
+        snprintf(g_update_state.changelog, sizeof g_update_state.changelog, "%s\n%s\n\n6.2.1\n- Dim screen: grid only\n- Fix: thermostat buttons\n",
+                 latest, g_update_state.release_notes);
+    } else {
+        snprintf(g_update_state.changelog, sizeof g_update_state.changelog,
+                 "%s\n- Dim screen: grid only\n- Fix: thermostat buttons\n- Weather icons: new animations\n\n6.2.0\n- Older\n", BUILD_VERSION);
+    }
+    if (!strcmp(sc, "skip") || !strcmp(sc, "newer"))
+        snprintf(settings.update_skipped_version, sizeof settings.update_skipped_version, "6.3.0");
+    if (!strcmp(sc, "off")) settings.update_check_enabled = 0;
+    if (!strcmp(sc, "apps") || !strcmp(sc, "apps_new") || !strcmp(sc, "appsbusy") || !strcmp(sc, "appsbusy_new")) {
+        static const app_upd_info_t a[2] = { {"Sonos Player", "1.0.8", "1.0.9"}, {"NOS Teletekst", "1.0.6", "1.0.7"} };
+        app_updates_set_mock(a, 2);
+    }
+    if (!strcmp(sc, "appsmany")) {
+        static const app_upd_info_t a[5] = { {"Sonos Player", "1.0.8", "1.0.9"}, {"NOS Teletekst", "1.0.6", "1.0.7"},
+            {"Weather+", "2.1.0", "2.2.0"}, {"Garbage calendar", "1.3.2", "1.4.0"}, {"Clock studio", "0.9.1", "1.0.0"} };
+        app_updates_set_mock(a, 5);
+    }
+    if (!strcmp(sc, "inst"))
+        upd_write_log("@@STEP 1/6: Nieuwste versie opzoeken\n@@STEP 2/6: Binary downloaden\n@@STEP 3/6: Download controleren\n");
+    if (!strcmp(sc, "instfail"))
+        upd_write_log("@@STEP 1/6: a\n@@STEP 2/6: b\n@@STEP 3/6: c\n@@FAIL Downloaden van toonui mislukt of beschadigd\n");
+    if (!strcmp(sc, "appsbusy") || !strcmp(sc, "appsbusy_new")) update_modal_test_hooks(1, 1, 1);
+}
+/* After the screen is open: the state of the check (its result comes in "now"). */
+static void upd_scn_post(const char * sc) {
+    time_t now = time(NULL);
+    if (!strcmp(sc, "busy")) { g_update_state.checking = 1; }
+    else if (!strcmp(sc, "off")) { }
+    else { g_update_state.last_check_epoch = (long)now; g_update_state.last_check_ok = strcmp(sc, "fail") != 0; }
+    update_modal_tick();
+}
+static lv_obj_t * sim_update_create(void) {
+    const char * sc = getenv("SIM_UPD") ? getenv("SIM_UPD") : "new";
+    upd_scn_pre(sc);
+    lv_obj_t * scr = lv_obj_create(NULL);
+    update_modal_open(scr);
+    upd_scn_post(sc);
+    return scr;
+}
+
+/* ---- `toonui-sim updtest`: the Update screen, scenario by scenario, read back from the widgets ---- */
+#define UPD_AGE_OLD 1200      /* seconds: older than any log may count */
+#include <sys/time.h>
+static update_modal_probe_t UP;
+static int ut_fails = 0, ut_checks = 0;
+#define UT_CHECK(cond, ...) do { ut_checks++; if (cond) fprintf(stderr, "  ok   " __VA_ARGS__); \
+    else { ut_fails++; fprintf(stderr, "  FAIL " __VA_ARGS__); } fputc('\n', stderr); } while (0)
+static void ut_probe(void) { pump(40); update_modal_probe(&UP); }
+static void ut_open(const char * sc) {
+    upd_scn_pre(sc);
+    lv_obj_t * scr = lv_obj_create(NULL);
+    lv_scr_load(scr);
+    update_modal_open(scr);
+    upd_scn_post(sc);
+    ut_probe();
+}
+/* Open the screen again with the state as it is (what a user does after closing it). */
+static void ut_reopen(const char * sc) {
+    lv_obj_t * scr = lv_obj_create(NULL);
+    lv_scr_load(scr);
+    update_modal_open(scr);
+    upd_scn_post(sc);
+    ut_probe();
+}
+static void ut_close(void) { update_modal_test_click("close"); pump(10); update_modal_probe(&UP); }
+static int ut_has(const char * s, const char * sub) { return strstr(s, sub) != NULL; }
+static lv_obj_t * ut_find_label(lv_obj_t * o, const char * sub) {
+    if (lv_obj_check_type(o, &lv_label_class) && ut_has(lv_label_get_text(o), sub)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t * r = ut_find_label(lv_obj_get_child(o, i), sub);
+        if (r) return r;
+    }
+    return NULL;
+}
+static int ut_scrolls(lv_obj_t * o) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_bottom(o) > 0) return 1;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++)
+        if (ut_scrolls(lv_obj_get_child(o, i))) return 1;
+    return 0;
+}
+static void ut_age_file(const char * path, int seconds) {   /* set a file's time to `seconds` ago */
+    struct timeval tv[2];
+    gettimeofday(&tv[0], NULL);
+    tv[0].tv_sec -= seconds;
+    tv[1] = tv[0];
+    utimes(path, tv);
+}
+static void ut_age_log(int seconds) {      /* make the installer's log look old */
+    ut_age_file(UPD_LOG_FILE, seconds);
+}
+/* The visible buttons lie inside the screen and do not overlap. */
+static void ut_layout(const char * what) {
+    int x[3][2], n = 0;
+    if (UP.skip_vis)    { x[n][0] = UP.skip_x1;    x[n][1] = UP.skip_x2;    n++; }
+    if (UP.apps_vis)    { x[n][0] = UP.apps_x1;    x[n][1] = UP.apps_x2;    n++; }
+    if (UP.install_vis) { x[n][0] = UP.install_x1; x[n][1] = UP.install_x2; n++; }
+    int ok = 1;
+    for (int i = 0; i < n; i++) {
+        if (x[i][0] < 0 || x[i][1] >= DISP_HOR) ok = 0;
+        if (i + 1 < n && x[i][1] >= x[i + 1][0]) ok = 0;
+    }
+    if (n && UP.btn_y2 >= DISP_VER) ok = 0;
+    UT_CHECK(ok, "%s: the buttons fit and do not touch (%d buttons)", what, n);
+}
+static int ut_run(void) {
+    const char * rec = getenv("TOONUI_UPDATE_TEST_DIR");   /* where settings_save() writes (set by the caller) */
+    (void)rec;
+    settings.language = 1;
+    settings.home_light_mode = 0;
+    int base_children = (int)lv_obj_get_child_cnt(lv_layer_top());
+    int base_timers = 0;
+    for (lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) base_timers++;
+
+    fprintf(stderr, "[updtest] up to date\n");
+    ut_open("ok");
+    UT_CHECK(UP.open, "the screen is open");
+    UT_CHECK(!UP.skip_vis && !UP.install_vis && !UP.apps_vis, "no Skip, no Install, no apps button");
+    UT_CHECK(!UP.latest_is_skipped, "the row says Latest when nothing is skipped");
+    UT_CHECK(strcmp(UP.current_lbl, "Current freetoon version") == 0 && strcmp(UP.latest_lbl, "Latest freetoon version") == 0,
+             "labels '%s' / '%s'", UP.current_lbl, UP.latest_lbl);
+    UT_CHECK(strncmp(UP.status, "Checked today ", 14) == 0, "status '%s'", UP.status);
+    UT_CHECK(!UP.hdr_spinner, "no spinner when the check is done");
+    UT_CHECK(strcmp(UP.current, BUILD_VERSION) == 0 && strcmp(UP.latest, BUILD_VERSION) == 0, "current and latest are the running version (%s / %s)", UP.current, UP.latest);
+    UT_CHECK(!UP.seg_dis && !UP.sw_freetoon_dis && !UP.sw_apps_dis, "channel toggle and switches usable");
+    UT_CHECK(UP.more_vis && ut_has(UP.notes_title, BUILD_VERSION), "notes of the running version '%s'", UP.notes_title);
+    UT_CHECK(ut_has(UP.apps_line, "All apps are up to date"), "apps line '%s'", UP.apps_line);
+    UT_CHECK(UP.close_enabled, "the X works");
+
+    fprintf(stderr, "[updtest] update available\n");
+    ut_open("new");
+    UT_CHECK(UP.skip_vis && UP.install_vis && !UP.apps_vis, "Skip and Install, no apps button");
+    UT_CHECK(strcmp(UP.skip_txt, "Skip 6.3.0") == 0, "skip text '%s'", UP.skip_txt);
+    UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0, "install text '%s'", UP.install_txt);
+    UT_CHECK(strcmp(UP.latest, "6.3.0") == 0, "latest 6.3.0");
+    UT_CHECK(!UP.latest_is_skipped, "the row says Latest");
+    UT_CHECK(ut_has(UP.notes_title, "6.3.0") && ut_has(UP.notes_body, "Update screen is full screen"), "notes of 6.3.0 '%s'", UP.notes_title);
+    UT_CHECK(!UP.skip_dis && !UP.install_dis, "buttons usable");
+    ut_layout("update");
+
+    fprintf(stderr, "[updtest] skipped, screen reopened\n");
+    ut_open("skip");
+    UT_CHECK(!UP.skip_vis, "no Skip button for a skipped release");
+    UT_CHECK(UP.install_vis && strcmp(UP.install_txt, "Update freetoon 6.3.0 anyway") == 0, "'%s'", UP.install_txt);
+    UT_CHECK(UP.latest_is_skipped && strcmp(UP.latest, "6.3.0") == 0 && strcmp(UP.latest_lbl, "Skipped version") == 0, "the Latest row reads '%s' 6.3.0", UP.latest_lbl);
+    ut_layout("skipped");
+
+    fprintf(stderr, "[updtest] skipped 6.3.0, now 6.4.0 is out\n");
+    ut_open("newer");
+    UT_CHECK(UP.skip_vis && strcmp(UP.skip_txt, "Skip 6.4.0") == 0, "Skip 6.4.0 offered ('%s')", UP.skip_txt);
+    UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0 && !UP.latest_is_skipped, "plain Update freetoon, the row says Latest");
+    UT_CHECK(strcmp(UP.latest, "6.4.0") == 0 && ut_has(UP.notes_title, "6.4.0"), "latest and notes are 6.4.0");
+
+    fprintf(stderr, "[updtest] the check\n");
+    ut_open("busy");
+    UT_CHECK(strcmp(UP.status, "Checking...") == 0 && UP.hdr_spinner, "Checking... with a spinner ('%s')", UP.status);
+    ut_open("fail");
+    UT_CHECK(strcmp(UP.status, "Check failed - no internet") == 0 && !UP.hdr_spinner, "failed: '%s'", UP.status);
+    ut_open("off");
+    UT_CHECK(strcmp(UP.status, "Update checks are off") == 0, "checks off: '%s'", UP.status);
+    {
+        int before = update_modal_test_checks();
+        ut_open("ok");
+        UT_CHECK(update_modal_test_checks() == before + 1, "opening the screen starts a check");
+        ut_close();
+        ut_reopen("ok");
+        UT_CHECK(update_modal_test_checks() == before + 2, "opening it again checks again");
+        ut_close();
+        before = update_modal_test_checks();
+        ut_open("off");
+        UT_CHECK(update_modal_test_checks() == before, "no check when update checks are off");
+        ut_close();
+    }
+
+    fprintf(stderr, "[updtest] apps\n");
+    ut_open("apps");
+    UT_CHECK(UP.apps_vis && strcmp(UP.apps_txt, "Update all apps (2)") == 0, "'%s'", UP.apps_txt);
+    UT_CHECK(!UP.install_vis && !UP.skip_vis, "no freetoon buttons");
+    UT_CHECK(strncmp(UP.apps_line, "2 app updates: Sonos Player, ", 29) == 0, "apps line '%s'", UP.apps_line);   /* Toon 1 cuts the end with dots */
+    ut_open("appsmany");
+    UT_CHECK(strcmp(UP.apps_txt, "Update all apps (5)") == 0, "button never holds names: '%s'", UP.apps_txt);
+    UT_CHECK(ut_has(UP.apps_line, "5 app updates: Sonos Player"), "line has the names (cut with dots when long): '%s'", UP.apps_line);
+    ut_open("apps_new");
+    UT_CHECK(UP.skip_vis && UP.apps_vis && UP.install_vis, "all three buttons");
+    ut_layout("update and apps");
+    UT_CHECK(UP.skip_x2 < UP.apps_x1 && UP.apps_x2 < UP.install_x1, "order: Skip, then the apps button, then the update button");
+    UT_CHECK(UP.install_x1 - UP.apps_x2 <= SX(16) && UP.install_x2 >= DISP_HOR - SX(30), "the apps button sits right next to the update button, which is at the right edge");
+    ut_open("apps");
+    UT_CHECK(UP.apps_vis && !UP.install_vis && UP.apps_x2 >= DISP_HOR - SX(30), "no update button: the apps button is at the right edge");
+    ut_open("new");
+    UT_CHECK(UP.skip_x1 <= SX(30) && UP.install_x2 >= DISP_HOR - SX(30), "Skip at the left, update at the right");
+    ut_open("skip");
+    UT_CHECK(UP.install_vis && !UP.skip_vis && UP.install_x2 >= DISP_HOR - SX(30), "skipped: only the update button, at the right");
+    ut_open("apps_new");
+
+    fprintf(stderr, "[updtest] freetoon installing\n");
+    ut_open("inst");
+    UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0 && UP.install_spinner, "'%s' with a spinner", UP.install_txt);
+    UT_CHECK(strcmp(UP.status, "Step 3/6: Verify download") == 0, "status '%s'", UP.status);
+    UT_CHECK(UP.skip_dis && UP.seg_dis && UP.sw_freetoon_dis && UP.sw_apps_dis, "Skip, channel and both switches greyed out");
+    UT_CHECK(!UP.install_dis && UP.close_enabled, "the busy button stays bright; the X works");
+    UT_CHECK(!update_modal_test_click("skip") && !update_modal_test_click("beta") && !update_modal_test_click("sw_ft"), "a greyed-out control does not react");
+    settings.language = 0;
+    ut_open("inst");
+    UT_CHECK(strcmp(UP.install_txt, "freetoon bijwerken") == 0 && strcmp(UP.status, "Stap 3/6: Download controleren") == 0, "Dutch: '%s' / '%s'", UP.install_txt, UP.status);
+    settings.language = 1;
+    ut_open("instfail");
+    UT_CHECK(ut_has(UP.status, "Failed at step 3: Downloaden van"), "failure shown: '%s'", UP.status);
+    UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis, "buttons are back and usable");
+    ut_age_log(UPD_AGE_OLD);
+    ut_close();
+    ut_reopen("new");
+    UT_CHECK(!ut_has(UP.status, "Failed"), "an old failure is not shown any more ('%s')", UP.status);
+    upd_write_log("@@STEP 2/6: Binary downloaden\n");
+    ut_age_log(UPD_AGE_OLD);
+    ut_close();
+    ut_reopen("new");
+    UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0, "a log nobody wrote to for minutes is not an install running");
+
+    fprintf(stderr, "[updtest] a finished install log (the UI restarted after the install)\n");
+    {
+        static const char * FULL_LOG = "@@STEP 1/6: a\n@@STEP 2/6: b\n@@STEP 3/6: c\n@@STEP 4/6: d\n@@STEP 5/6: e\n@@STEP 6/6: UI herstarten\n";
+        /* The new UI process sees the log of the install that restarted it, written seconds ago:
+         * not an install of its own, so no restart and no locked screen. */
+        ut_open("new");
+        ut_close();
+        upd_write_log(FULL_LOG);
+        int r0 = update_modal_test_restarts();
+        unlink(UPD_GUARD_FILE);
+        ut_reopen("new");
+        pump(300);                       /* ~5 s: longer than the restart nudge waits */
+        update_modal_probe(&UP);
+        UT_CHECK(update_modal_test_restarts() == r0, "an old finished log does not restart the UI again");
+        UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis,
+                 "and does not lock the screen ('%s')", UP.install_txt);
+        UT_CHECK(!ut_has(UP.status, "Restarting"), "no 'Restarting...' ('%s')", UP.status);
+        ut_close();
+
+        /* An install started here: when it reaches step 6, the screen helps the restart along, once. */
+        ut_open("new");
+        upd_write_log("");
+        UT_CHECK(update_modal_test_click("install"), "Install pressed");
+        upd_write_log(FULL_LOG);
+        r0 = update_modal_test_restarts();
+        pump(300);
+        update_modal_probe(&UP);
+        UT_CHECK(ut_has(UP.status, "Restarting"), "started here, at step 6: '%s'", UP.status);
+        UT_CHECK(update_modal_test_restarts() == r0 + 1, "one restart request (%d)", update_modal_test_restarts() - r0);
+        pump(300);
+        UT_CHECK(update_modal_test_restarts() == r0 + 1, "and not another one");
+        ut_close();
+
+        /* A restart that does not cure its cause must not repeat: a second install finishing within
+         * two minutes (a new process, a fresh log) does not restart again... */
+        ut_open("new");
+        upd_write_log("");
+        update_modal_test_click("install");
+        upd_write_log(FULL_LOG);
+        pump(300);
+        UT_CHECK(update_modal_test_restarts() == r0 + 1, "no second restart within the guard time (%d)", update_modal_test_restarts() - r0);
+        ut_close();
+        /* ...but after it, it does. */
+        ut_age_file(UPD_GUARD_FILE, 200);
+        ut_open("new");
+        upd_write_log("");
+        update_modal_test_click("install");
+        upd_write_log(FULL_LOG);
+        pump(300);
+        UT_CHECK(update_modal_test_restarts() == r0 + 2, "restarts again once the guard time has passed (%d)", update_modal_test_restarts() - r0);
+        ut_close();
+    }
+
+    fprintf(stderr, "[updtest] an installer that died, or never started\n");
+    {
+        ut_open("inst");                            /* a log at step 3, written just now */
+        UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0, "a fresh running log: busy");
+        ut_age_log(60);                             /* quiet for a minute, and the installer's script is gone */
+        ut_close();
+        ut_reopen("new");
+        UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0 && !UP.install_spinner && !UP.skip_dis,
+                 "a dead installer does not lock the screen ('%s')", UP.install_txt);
+        ut_close();
+        FILE * sf = fopen(UPD_SCRIPT_FILE, "w");    /* the installer's script is there: it is only quiet (a long download) */
+        if (sf) fclose(sf);
+        ut_reopen("new");
+        UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0 && UP.install_spinner, "a quiet installer that is still there: busy");
+        unlink(UPD_SCRIPT_FILE);
+        ut_close();
+
+        ut_open("new");                             /* pressed, and nothing ever shows up in the log */
+        upd_write_log("");
+        UT_CHECK(update_modal_test_click("install"), "Update pressed");
+        ut_probe();
+        UT_CHECK(strcmp(UP.status, "Starting the install...") == 0, "waiting for the installer: '%s'", UP.status);
+        update_modal_test_age_install(40);
+        ut_probe();
+        UT_CHECK(ut_has(UP.status, "did not start"), "after the grace time: '%s'", UP.status);
+        UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis,
+                 "and the buttons are back");
+        UT_CHECK(update_modal_test_click("install"), "pressed again");
+        ut_probe();
+        UT_CHECK(strcmp(UP.status, "Starting the install...") == 0 && UP.install_spinner, "the message is gone while it tries again ('%s')", UP.status);
+        ut_close();
+    }
+
+    fprintf(stderr, "[updtest] a skipped release that is now the running one\n");
+    {
+        ut_open("new");
+        ut_close();
+        snprintf(settings.update_skipped_version, sizeof settings.update_skipped_version, "%s", BUILD_VERSION);
+        ut_reopen("new");
+        UT_CHECK(strcmp(update_modal_get_skipped_version(), "") == 0, "the skip of the running version is forgotten ('%s')", update_modal_get_skipped_version());
+        UT_CHECK(!UP.latest_is_skipped && UP.skip_vis, "and the next release can be skipped");
+        ut_close();
+        snprintf(settings.update_skipped_version, sizeof settings.update_skipped_version, "9.9.9");
+        ut_reopen("new");
+        UT_CHECK(strcmp(update_modal_get_skipped_version(), "9.9.9") == 0, "another release stays skipped");
+        ut_close();
+    }
+
+    fprintf(stderr, "[updtest] a dev build\n");
+    {
+        ut_open("dev");
+        UT_CHECK(UP.install_vis && !UP.skip_vis, "Install release, no Skip");
+        UT_CHECK(strcmp(UP.install_txt, "Install release 6.3.0") == 0, "'%s'", UP.install_txt);
+        UT_CHECK(strcmp(UP.latest, "6.3.0") == 0 && !UP.latest_is_skipped && strcmp(UP.latest_lbl, "Latest freetoon version") == 0,
+                 "the Latest row shows the release ('%s' '%s')", UP.latest_lbl, UP.latest);
+        UT_CHECK(ut_has(UP.notes_title, "6.3.0") && ut_has(UP.notes_body, "Update screen is full screen"), "and its notes");
+        ut_layout("dev build");
+        UT_CHECK(update_modal_test_click("install"), "Install release pressed");
+        ut_probe();
+        UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0 && UP.install_spinner && UP.seg_dis, "then it is a busy button like any update");
+        ut_close();
+        settings.language = 0;
+        ut_open("dev");
+        UT_CHECK(strcmp(UP.install_txt, "Installeer release 6.3.0") == 0, "Dutch: '%s'", UP.install_txt);
+        settings.language = 1;
+        ut_close();
+        /* a skip left over from earlier does not touch a dev build's button */
+        ut_open("dev");
+        ut_close();
+        snprintf(settings.update_skipped_version, sizeof settings.update_skipped_version, "6.3.0");
+        ut_reopen("dev");
+        UT_CHECK(!UP.latest_is_skipped && strcmp(UP.install_txt, "Install release 6.3.0") == 0, "an old skip changes nothing ('%s')", UP.install_txt);
+        ut_close();
+    }
+
+    fprintf(stderr, "[updtest] apps updating\n");
+    ut_open("appsbusy");
+    UT_CHECK(strcmp(UP.apps_txt, "Updating apps") == 0 && UP.apps_spinner, "'%s' with a spinner", UP.apps_txt);
+    UT_CHECK(UP.seg_dis && UP.sw_freetoon_dis && UP.sw_apps_dis && !UP.apps_dis, "channel and switches greyed out, apps button bright");
+    UT_CHECK(ut_has(UP.status, "Updating apps"), "status '%s'", UP.status);
+    ut_open("appsbusy_new");
+    UT_CHECK(UP.skip_dis && UP.install_dis && !UP.apps_dis, "Skip and Install greyed out while apps update");
+    UT_CHECK(!update_modal_test_click("install") && !update_modal_test_click("skip"), "they do not react");
+    update_modal_test_hooks(1, 0, 1);
+    ut_probe();
+    UT_CHECK(strcmp(UP.apps_txt, "Update all apps (2)") == 0 && !UP.apps_spinner && !UP.seg_dis, "done: back to normal");
+    ut_close();
+
+    fprintf(stderr, "[updtest] pressing the buttons\n");
+    ut_open("new");
+    UT_CHECK(update_modal_test_click("skip"), "Skip pressed");
+    ut_probe();
+    UT_CHECK(UP.open, "the screen stays open after Skip");
+    UT_CHECK(UP.latest_is_skipped && !UP.skip_vis && strcmp(UP.install_txt, "Update freetoon 6.3.0 anyway") == 0,
+             "and at once shows 6.3.0 as skipped ('%s' / '%s')", UP.latest_lbl, UP.install_txt);
+    UT_CHECK(!update_modal_test_click("skip"), "Skip is gone: it cannot be pressed twice");
+    UT_CHECK(strcmp(update_modal_get_skipped_version(), "6.3.0") == 0, "6.3.0 is remembered");
+    settings.update_skipped_version[0] = 0;
+    settings_load();
+    UT_CHECK(strcmp(settings.update_skipped_version, "6.3.0") == 0, "and it is in the settings file ('%s')", settings.update_skipped_version);
+    ut_close();
+    ut_reopen("new");
+    UT_CHECK(UP.latest_is_skipped && !UP.skip_vis && strcmp(UP.install_txt, "Update freetoon 6.3.0 anyway") == 0, "reopened: says 6.3.0 is skipped");
+    ut_close();
+    snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "6.4.0");
+    ut_reopen("new");
+    UT_CHECK(UP.skip_vis && !UP.latest_is_skipped, "a newer release is offered again");
+    ut_close();
+
+    ut_open("new");
+    UT_CHECK(update_modal_test_click("install"), "Install pressed");
+    ut_probe();
+    UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0 && UP.install_spinner, "at once: Updating freetoon ('%s')", UP.install_txt);
+    UT_CHECK(strcmp(UP.status, "Starting the install...") == 0, "status '%s'", UP.status);
+    UT_CHECK(UP.skip_dis && UP.seg_dis, "the rest is locked");
+    upd_write_log("@@STEP 1/6: a\n@@STEP 2/6: b\n");
+    ut_probe();
+    UT_CHECK(strcmp(UP.status, "Step 2/6: Download binary") == 0, "log read: '%s'", UP.status);
+    ut_close();
+    UT_CHECK(!UP.open, "the screen can be closed during the install");
+    upd_write_log("@@STEP 1/6: a\n@@STEP 2/6: b\n@@STEP 3/6: c\n@@SUB 4/12 x\n");
+    ut_reopen("new");
+    UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0 && UP.install_spinner, "reopened: still Updating freetoon");
+    UT_CHECK(strcmp(UP.status, "Step 3/6: Verify download  4/12") == 0, "reopened: right step ('%s')", UP.status);
+    upd_write_log("@@STEP 1/6: a\n@@STEP 2/6: b\n@@FAIL Kon nieuwste versie niet opvragen\n");
+    ut_probe();
+    UT_CHECK(ut_has(UP.status, "Failed at step 2") && strcmp(UP.install_txt, "Update freetoon") == 0, "failure while open: '%s'", UP.status);
+    UT_CHECK(update_modal_test_click("install"), "Install again");
+    ut_probe();
+    UT_CHECK(!ut_has(UP.status, "Failed") && strcmp(UP.install_txt, "Updating freetoon") == 0, "the old failure is gone: '%s'", UP.status);
+    ut_close();
+
+    ut_open("apps");
+    UT_CHECK(update_modal_test_click("apps"), "Update all apps pressed");
+    ut_probe();
+    UT_CHECK(strcmp(UP.apps_txt, "Updating apps") == 0 && UP.apps_spinner && UP.seg_dis, "Updating apps with a spinner, rest locked");
+    ut_close();
+    update_modal_test_hooks(1, 0, 1);
+
+    fprintf(stderr, "[updtest] channel and switches\n");
+    ut_open("ok");
+    settings.update_channel = 0;
+    ut_probe();
+    UT_CHECK(!UP.ch_beta, "Stable is selected");
+    {
+        int before = update_modal_test_checks();
+        g_update_state.available = 1;
+        snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "6.3.0");
+        UT_CHECK(update_modal_test_click("beta"), "Beta pressed");
+        ut_probe();
+        UT_CHECK(settings.update_channel == 1 && UP.ch_beta, "channel is Beta, shown selected");
+        UT_CHECK(update_modal_test_checks() == before + 1, "switching channel starts a new check");
+        UT_CHECK(!UP.install_vis && !UP.skip_vis, "what the other channel found is hidden until the new check answers");
+        UT_CHECK(update_modal_test_click("stable") && settings.update_channel == 0, "Stable pressed again");
+        UT_CHECK(update_modal_test_checks() == before + 2, "and checks again");
+        UT_CHECK(!update_modal_test_click("stable") || settings.update_channel == 0, "pressing the selected one changes nothing");
+        UT_CHECK(update_modal_test_checks() == before + 2, "...and does not check");
+    }
+    {
+        int ft = settings.auto_update_enabled, ap = settings.auto_update_apps;
+        UT_CHECK(update_modal_test_click("sw_ft") && settings.auto_update_enabled == !ft, "freetoon switch changes the setting");
+        UT_CHECK(update_modal_test_click("sw_apps") && settings.auto_update_apps == !ap, "apps switch changes the setting");
+        settings_load();
+        UT_CHECK(settings.auto_update_enabled == !ft && settings.auto_update_apps == !ap, "both are saved");
+    }
+    ut_close();
+
+    fprintf(stderr, "[updtest] second pages\n");
+    ut_open("new");
+    snprintf(g_update_state.changelog + strlen(g_update_state.changelog), sizeof g_update_state.changelog - strlen(g_update_state.changelog), "\n");
+    for (int i = 0; i < 40; i++) {
+        size_t l = strlen(g_update_state.changelog);
+        snprintf(g_update_state.changelog + l, sizeof g_update_state.changelog - l, "\n5.%d.0\n- an older fix with a line of text that is long enough to be cut or wrapped somewhere\n- another one\n", 40 - i);
+    }
+    int kids = (int)lv_obj_get_child_cnt(lv_layer_top());
+    UT_CHECK(update_modal_test_click("more"), "More pressed");
+    pump(10);
+    UT_CHECK((int)lv_obj_get_child_cnt(lv_layer_top()) == kids + 1, "a full-screen notes page opens");
+    lv_obj_t * notes_page = lv_obj_get_child(lv_layer_top(), lv_obj_get_child_cnt(lv_layer_top()) - 1);
+    UT_CHECK(ut_find_label(notes_page, "Update screen is full screen") != NULL, "it holds the notes");
+    UT_CHECK(ut_scrolls(notes_page), "and it scrolls (more text than fits)");
+    lv_obj_del(notes_page);
+    pump(5);
+    ut_close();
+
+    ut_open("apps");
+    kids = (int)lv_obj_get_child_cnt(lv_layer_top());
+    UT_CHECK(update_modal_test_click("appscard"), "the apps card pressed");
+    pump(10);
+    UT_CHECK((int)lv_obj_get_child_cnt(lv_layer_top()) == kids + 1, "the list of apps opens");
+    lv_obj_t * list_page = lv_obj_get_child(lv_layer_top(), lv_obj_get_child_cnt(lv_layer_top()) - 1);
+    UT_CHECK(ut_find_label(list_page, "Sonos Player") && ut_find_label(list_page, "1.0.8  >  1.0.9"), "with names and old > new version");
+    UT_CHECK(ut_find_label(list_page, "NOS Teletekst") && ut_find_label(list_page, "1.0.6  >  1.0.7"), "for every app");
+    lv_obj_t * bl = ut_find_label(list_page, "Update all apps (2)");
+    UT_CHECK(bl != NULL, "with the button");
+    if (bl) lv_event_send(lv_obj_get_parent(bl), LV_EVENT_CLICKED, NULL);
+    pump(20);
+    update_modal_probe(&UP);
+    UT_CHECK((int)lv_obj_get_child_cnt(lv_layer_top()) == kids, "the list closes");
+    UT_CHECK(strcmp(UP.apps_txt, "Updating apps") == 0 && UP.apps_spinner, "and the screen shows Updating apps");
+    update_modal_test_hooks(1, 0, 1);
+    ut_close();
+    ut_open("ok");
+    kids = (int)lv_obj_get_child_cnt(lv_layer_top());
+    update_modal_test_click("appscard");
+    pump(10);
+    UT_CHECK((int)lv_obj_get_child_cnt(lv_layer_top()) == kids, "no apps to update: the card opens nothing");
+    ut_close();
+
+    fprintf(stderr, "[updtest] Dutch\n");
+    settings.language = 0;
+    ut_open("new");
+    UT_CHECK(strcmp(UP.skip_txt, "Sla 6.3.0 over") == 0 && strcmp(UP.install_txt, "Update freetoon") == 0, "'%s' / '%s'", UP.skip_txt, UP.install_txt);
+    UT_CHECK(strncmp(UP.status, "Gecontroleerd vandaag ", 22) == 0, "'%s'", UP.status);
+    UT_CHECK(strcmp(UP.current_lbl, "Huidige freetoon versie") == 0 && strcmp(UP.latest_lbl, "Nieuwste freetoon versie") == 0, "'%s' / '%s'", UP.current_lbl, UP.latest_lbl);
+    ut_open("skip");
+    UT_CHECK(strcmp(UP.install_txt, "Update freetoon 6.3.0 toch") == 0 && strcmp(UP.latest_lbl, "Overgeslagen versie") == 0, "'%s' / '%s'", UP.install_txt, UP.latest_lbl);
+    ut_open("apps");
+    UT_CHECK(strcmp(UP.apps_txt, "Alle apps bijwerken (2)") == 0, "'%s'", UP.apps_txt);
+    settings.language = 1;
+
+    fprintf(stderr, "[updtest] opening and closing leaks nothing\n");
+    ut_close();
+    pump(10);
+    for (int i = 0; i < 6; i++) { ut_open("apps_new"); ut_close(); pump(5); }
+    int timers = 0;
+    for (lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) timers++;
+    UT_CHECK(timers == base_timers, "timers: %d before, %d after", base_timers, timers);
+    UT_CHECK((int)lv_obj_get_child_cnt(lv_layer_top()) == base_children, "top layer: %d objects before, %d after", base_children, (int)lv_obj_get_child_cnt(lv_layer_top()));
+    UT_CHECK(!update_modal_probe(&UP), "closed means closed");
+    fprintf(stderr, "[updtest] %d checks, %s\n", ut_checks, ut_fails ? "FAILED" : "all passed");
+    return ut_fails ? 1 : 0;
+}
 static lv_obj_t * soak_ha_picker(void) { screen_ha_picker_open("light", NULL); return NULL; }
 
 /* Page frame demos (ui_page.h): title only, and title + subtitle + three header buttons.
@@ -1378,6 +1923,7 @@ static const sim_screen_t SCREENS[] = {
     { "efanlamp",      screen_efanlamp_create,            SCR_OWNED, NULL },
     { "chart_24h",     soak_chart,                        SCR_OWNED, NULL },
     { "calendar",      sim_calendar_create,               0,         NULL },
+    { "update",        sim_update_create,                 0,         NULL },
     { "ha_picker",     soak_ha_picker,                    SCR_OWNED | SCR_SELF_PUSH, NULL },
     { "page",          sim_page_create,                   SCR_OWNED, NULL },
     { "page_btns",     sim_page_btns_create,              SCR_OWNED, NULL },
@@ -1537,6 +2083,7 @@ static void render_one(create_fn fn, const char * out) {
     if (getenv("SIM_CHECK")) sim_check(scr, g_check_name ? g_check_name : out);
     dump_ppm(out);
     screen_calendar_close();                   /* a modal must not cover the next screen of `all` */
+    update_modal_close();
     nw_modal_dismiss();                        /* nor the news reader (on lv_layer_top too) */
     screen_settings_close_modals();            /* nor a Settings window (win_*) */
 }
@@ -2817,6 +3364,11 @@ int main(int argc, char ** argv) {
         fprintf(stderr, "[home-switch] %s\n", fails ? "FAILED" : "all passed");
         return fails ? 1 : 0;
     }
+    if (!strcmp(mode, "updtest")) {      /* the Update screen: see ut_run() */
+        ui_init();
+        pump(10);
+        return ut_run();
+    }
     if (!strcmp(mode, "radar-demand-test")) {
         int fails = 0;
 #define RD_CHECK(cond, ...) do { if (cond) fprintf(stderr, "  ok   " __VA_ARGS__); \
@@ -3098,6 +3650,7 @@ int main(int argc, char ** argv) {
         }
         snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "9.9.9");
         g_update_state.available = 1;
+        update_modal_test_hooks(1, -1, 1);       /* no network check from the simulator */
         update_modal_open(scr);
         pump(150);
     }

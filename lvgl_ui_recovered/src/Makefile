@@ -154,7 +154,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  notify.c healthcheck.c pwa_server.c canonical_state.c packages.c mqtt_client.c \
                  schedule.c icons.c backlight.c settings.c bootpick.c update_check.c app_updates.c telegram.c \
                  tile_slots.c tile_ext.c client_link.c news.c doorbell.c calendar.c layout.c \
-                 toon1_touch.c pin_modal.c update_modal.c video.c ui_cmd.c anim_overlay.c anim_seasonal.c clock_studio.c energy_prices.c screen_prices.c \
+                 toon1_touch.c pin_modal.c update_modal.c update_view.c video.c ui_cmd.c anim_overlay.c anim_seasonal.c clock_studio.c energy_prices.c screen_prices.c \
                  ble_decode.c ble_events.c blesens.c screen_ble.c loopstat.c \
                  lv_font_montserrat_96_custom.c lv_font_montserrat_64_custom.c lv_font_montserrat_76_bold.c \
                  lv_font_montserrat_96_thin.c lv_font_montserrat_76_thin.c \
@@ -473,6 +473,21 @@ test-update:
 	    -o ../build-test/update_check_test ../tests/update_check_test.c -lm -pthread
 	../build-test/update_check_test
 
+# The same under ThreadSanitizer: update_check_async() and the shared update state are used by two threads.
+.PHONY: test-update-tsan
+test-update-tsan:
+	@mkdir -p ../build-test
+	gcc -O1 -g -fsanitize=thread -o ../build-test/update_check_tsan ../tests/update_check_test.c -lm -pthread
+	../build-test/update_check_tsan
+
+# Host-side unit test for the Update screen's decisions (buttons, status text, install log, notes).
+.PHONY: test-update-view
+test-update-view:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/update_view_test ../tests/update_view_test.c update_view.c
+	../build-test/update_view_test
+
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-msgs test-sound test-minijson test-update test-ble test-radar test-sonos-say
+test: test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say

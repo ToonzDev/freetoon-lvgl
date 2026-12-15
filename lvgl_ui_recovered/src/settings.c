@@ -531,6 +531,7 @@ void settings_load(void) {
         else if (strcmp(k, "auto_update_enabled") == 0) settings.auto_update_enabled = iv;
         else if (strcmp(k, "auto_update_hour")    == 0) settings.auto_update_hour = (iv < 0 || iv > 23) ? 2 : iv;
         else if (strcmp(k, "auto_update_apps")    == 0) settings.auto_update_apps = !!iv;
+        else if (strcmp(k, "update_skipped_version") == 0) snprintf(settings.update_skipped_version, sizeof settings.update_skipped_version, "%s", v);
         else if (strcmp(k, "hw_kwh_host")         == 0) snprintf(settings.hw_kwh_host, sizeof settings.hw_kwh_host, "%s", v);
         else if (strcmp(k, "hw_kwh2_host")        == 0) snprintf(settings.hw_kwh2_host, sizeof settings.hw_kwh2_host, "%s", v);
         else if (strncmp(k, "hw_socket_name_", 15) == 0 || strncmp(k, "hw_socket_host_", 15) == 0) {
@@ -1320,6 +1321,7 @@ static void settings_write_file(void) {
     fprintf(f, "auto_update_enabled=%d\n", settings.auto_update_enabled);
     fprintf(f, "auto_update_hour=%d\n", settings.auto_update_hour);
     fprintf(f, "auto_update_apps=%d\n", settings.auto_update_apps);
+    fprintf(f, "update_skipped_version=%s\n", settings.update_skipped_version);
     fprintf(f, "hw_kwh_host=%s\n", settings.hw_kwh_host);
     fprintf(f, "hw_kwh2_host=%s\n", settings.hw_kwh2_host);
     for (int i = 0; i < HW_SOCKET_MAX; i++) {
