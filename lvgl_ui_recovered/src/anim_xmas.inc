@@ -235,7 +235,7 @@ static lv_img_dsc_t * xm_topper(int r, int h, uint32_t col) {
 }
 
 /* ---- state ---- */
-typedef struct { lv_obj_t * img; lv_obj_t * str; int used; } xorn_t;
+typedef struct { lv_obj_t * img; lv_obj_t * str; int used; int sx, sy, L, fall, vy; } xorn_t;
 typedef struct { lv_obj_t * img; lv_img_dsc_t * dsc; int cx, cy; int used; } xtop_t;
 
 static xorn_t s_xorns[XM_ORN_MAX];
@@ -249,7 +249,7 @@ static int16_t s_xdot_x[XM_DOTS_MAX], s_xdot_y[XM_DOTS_MAX];
 static uint8_t s_xdot_sp[XM_DOTS_MAX], s_xdot_ph[XM_DOTS_MAX], s_xdot_sz[XM_DOTS_MAX];
 static int8_t s_xsin[GL_TAB];
 static int s_xm_on = 0;
-static int s_xm_ntops = 0, s_xm_norns = 0;
+static int s_xm_ntops = 0, s_xm_norns = 0, s_xm_orn_seq = 0;
 static int s_xm_pat = 0;                   /* light pattern step */
 static uint32_t s_xm_next_light = 0, s_xm_next_twinkle = 0, s_xm_twinkle_end = 0;
 static uint32_t s_xm_hash = 0;
@@ -332,11 +332,8 @@ static void xm_labels_collect(lv_obj_t * parent, int depth) {
 }
 
 static uint32_t xm_screen_hash(void) {
+    /* Only the tiles: text that changes (clock, values) must not move the decorations. */
     uint32_t h = 2166136261u;
-    for (int i = 0; i < s_nrects; i++) {
-        h = (h ^ (uint32_t)s_rects[i].x1) * 16777619u; h = (h ^ (uint32_t)s_rects[i].y1) * 16777619u;
-        h = (h ^ (uint32_t)s_rects[i].x2) * 16777619u; h = (h ^ (uint32_t)s_rects[i].y2) * 16777619u;
-    }
     for (int i = 0; i < s_xntile; i++) {
         h = (h ^ (uint32_t)s_xtile[i].x1) * 16777619u; h = (h ^ (uint32_t)s_xtile[i].y1) * 16777619u;
         h = (h ^ (uint32_t)s_xtile[i].y2) * 16777619u;
@@ -439,72 +436,120 @@ static void xm_dots_step(void) {
     }
 }
 
-/* ---- the ornaments: placed from the screen as it is now ---- */
-static int xm_orn_ok(int x, int y, int L, int * px, int * py, int n) {
+/* ---- the ornaments: they hang from the underside of what is really visible ----
+ * A text, a button or a picture (s_rects). Tiles are not used: on the dim screen they cannot
+ * be seen, and a ball hanging on nothing looks wrong. An ornament is checked once a second:
+ * when the thing it hangs on has moved or gone, or something now sits under it, it lets go and
+ * falls out of the bottom of the screen, and another one is hung somewhere else, if there is a
+ * place. With no place left, nothing is hung. */
+
+/* Does an ornament at x, hanging from y, length L, fit? (self = its own slot, or -1) */
+static int xm_orn_fits(int self, int x, int y, int L) {
     int ow = (XO_W * XH + 15) / 16, oh = (XO_H * XH + 15) / 16;
-    int x1 = x - ow / 2 - GLU(2), x2 = x + ow / 2 + GLU(2), y1 = y, y2 = y + L + oh;
-    if (x1 < 0 || x2 >= DISP_HOR || y2 >= DISP_VER) return 0;
-    if (y1 < XM_BAND) return 0;                                         /* never on the lights */
-    int inside = 0;                                                     /* must stay inside its tile */
-    for (int t = 0; t < s_xntile; t++)
-        if (s_xtile[t].y1 == y && x1 >= s_xtile[t].x1 && x2 <= s_xtile[t].x2 && y2 <= s_xtile[t].y2) inside = 1;
-    if (!inside) return 0;
-    for (int i = 0; i < s_nrects; i++)                                  /* never on a text, button or picture */
-        if (xm_hit(x1, y1, x2, y2, s_rects[i].x1 - GLU(3), s_rects[i].y1 - GLU(3),
-                   s_rects[i].x2 + GLU(3), s_rects[i].y2 + GLU(3))) return 0;
-    for (int i = 0; i < n; i++)                                         /* never on each other */
-        if (xm_hit(x1 - GLU(14), y1, x2 + GLU(14), y2, px[i] - ow / 2, py[i], px[i] + ow / 2, py[i] + oh + GLU(20)))
+    int x1 = x - ow / 2 - GLU(2), x2 = x + ow / 2 + GLU(2), y2 = y + L + oh;
+    if (x1 < 0 || x2 >= DISP_HOR || y2 >= DISP_VER - GLU(4)) return 0;
+    if (y < XM_BAND) return 0;                                         /* never on the lights */
+    int support = 0;
+    for (int i = 0; i < s_nrects; i++) {
+        const lv_area_t * r = &s_rects[i];
+        if (x >= r->x1 + GLU(2) && x <= r->x2 - GLU(2) && abs((r->y2 - GLU(3)) - y) <= GLU(5)) { support = 1; continue; }
+        if (xm_hit(x1, y, x2, y2, r->x1 - GLU(3), r->y1 - GLU(3), r->x2 + GLU(3), r->y2 + GLU(3))) {
+            if (x >= r->x1 && x <= r->x2 && y >= r->y1 && y <= r->y2) continue;      /* the thing it hangs on */
             return 0;
+        }
+    }
+    if (!support) return 0;
+    for (int i = 0; i < s_xm_ntops; i++) {                             /* never on a star topper */
+        if (!s_xtops[i].used || !s_xtops[i].img) continue;
+        lv_area_t t;
+        lv_obj_get_coords(s_xtops[i].img, &t);
+        if (xm_hit(x1, y, x2, y2, t.x1 - GLU(4), t.y1 - GLU(4), t.x2 + GLU(4), t.y2 + GLU(4))) return 0;
+    }
+    for (int i = 0; i < XM_ORN_MAX; i++) {                              /* never on each other */
+        const xorn_t * o = &s_xorns[i];
+        if (i == self || !o->used || o->fall) continue;
+        if (xm_hit(x1 - GLU(14), y, x2 + GLU(14), y2, o->sx - ow / 2, o->sy, o->sx + ow / 2, o->sy + o->L + oh)) return 0;
+    }
     return 1;
 }
 
-static void xm_orns_place(void) {
-    int px[XM_ORN_MAX], py[XM_ORN_MAX];
-    int n = 0;
-    s_xm_seed = s_xm_hash | 1u;                                         /* same screen, same places */
+static void xm_orn_show(int n, int x, int y, int L, int slot) {
+    xorn_t * o = &s_xorns[n];
+    if (!o->str) {
+        o->str = lv_obj_create(s_overlay);
+        lv_obj_remove_style_all(o->str);
+        lv_obj_clear_flag(o->str, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_bg_opa(o->str, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(o->str, lv_color_hex(0xaaaab4), 0);
+    }
+    if (!o->img) {
+        o->img = lv_img_create(s_overlay);
+        lv_obj_clear_flag(o->img, LV_OBJ_FLAG_CLICKABLE);
+    }
+    lv_img_dsc_t * d = xm_orn(slot);
+    if (!d) { o->used = 0; return; }
+    lv_img_set_src(o->img, d);
+    int ow = (int)d->header.w;
+    lv_obj_set_pos(o->str, x, y);
+    lv_obj_set_size(o->str, 1, L + 1);
+    lv_obj_set_pos(o->img, x - ow / 2, y + L);
+    lv_obj_clear_flag(o->str, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(o->img, LV_OBJ_FLAG_HIDDEN);
+    o->sx = x; o->sy = y; o->L = L; o->fall = 0; o->vy = 0; o->used = 1;
+}
+
+/* Hang one more, somewhere there is something to hang it on. 1 when it worked. */
+static int xm_orn_add(void) {
     static const int LEN[3] = { 8, 14, 20 };
-    int want = XM_ORN_MAX;
-    for (int tries = 0; tries < 400 && n < want; tries++) {
-        if (s_xntile == 0) break;
-        lv_area_t * t = &s_xtile[xm_rand() % (uint32_t)s_xntile];
-        int span = lv_area_get_width(t) - GLU(40);
+    int n = -1;
+    for (int i = 0; i < XM_ORN_MAX; i++) if (!s_xorns[i].used) { n = i; break; }
+    if (n < 0 || s_nrects == 0) return 0;
+    for (int tries = 0; tries < 60; tries++) {
+        const lv_area_t * r = &s_rects[xm_rand() % (uint32_t)s_nrects];
+        int span = lv_area_get_width(r) - GLU(12);
         if (span <= 0) continue;
-        int x = t->x1 + GLU(20) + (int)(xm_rand() % (uint32_t)span);
+        int x = r->x1 + GLU(6) + (int)(xm_rand() % (uint32_t)span);
+        int y = r->y2 - GLU(3);
         int L = GLU(LEN[xm_rand() % 3u]);
-        if (!xm_orn_ok(x, t->y1, L, px, py, n)) continue;
-        px[n] = x; py[n] = t->y1;
-        xorn_t * o = &s_xorns[n];
-        if (!o->str) {
-            o->str = lv_obj_create(s_overlay);
-            lv_obj_remove_style_all(o->str);
-            lv_obj_clear_flag(o->str, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_set_style_bg_opa(o->str, LV_OPA_COVER, 0);
-            lv_obj_set_style_bg_color(o->str, lv_color_hex(0xaaaab4), 0);
-        }
-        if (!o->img) {
-            o->img = lv_img_create(s_overlay);
-            lv_obj_clear_flag(o->img, LV_OBJ_FLAG_CLICKABLE);
-        }
-        /* Half are balls, the rest one of each figure, in turn */
-        int slot = (n & 1) ? 10 + (n / 2) % 5 : (int)((s_xm_hash >> 3) + (uint32_t)n * 3u) % 10;
-        lv_img_dsc_t * d = xm_orn(slot);
-        if (!d) continue;
-        lv_img_set_src(o->img, d);
-        int ow = (int)d->header.w;
-        lv_obj_set_pos(o->str, x, t->y1);
-        lv_obj_set_size(o->str, 1, L + 1);
-        lv_obj_set_pos(o->img, x - ow / 2, t->y1 + L);
-        lv_obj_clear_flag(o->str, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(o->img, LV_OBJ_FLAG_HIDDEN);
-        o->used = 1;
-        n++;
+        if (!xm_orn_fits(-1, x, y, L)) continue;
+        int seq = s_xm_orn_seq++;
+        int slot = (seq & 1) ? 10 + (seq / 2) % 5 : (seq * 3) % 10;
+        xm_orn_show(n, x, y, L, slot);
+        return s_xorns[n].used;
     }
-    for (int i = n; i < XM_ORN_MAX; i++) {
-        s_xorns[i].used = 0;
-        if (s_xorns[i].img) lv_obj_add_flag(s_xorns[i].img, LV_OBJ_FLAG_HIDDEN);
-        if (s_xorns[i].str) lv_obj_add_flag(s_xorns[i].str, LV_OBJ_FLAG_HIDDEN);
+    return 0;
+}
+
+/* Once a second, and when the screen changes: let go of what has lost its place, hang new ones. */
+static void xm_orns_sync(void) {
+    for (int i = 0; i < XM_ORN_MAX; i++) {
+        xorn_t * o = &s_xorns[i];
+        if (!o->used || o->fall) continue;
+        if (!xm_orn_fits(i, o->sx, o->sy, o->L)) {
+            o->fall = 1; o->vy = GLU(2);
+            lv_obj_add_flag(o->str, LV_OBJ_FLAG_HIDDEN);              /* the string lets go */
+        }
     }
-    s_xm_norns = n;
+    int free_slots = 0;
+    for (int i = 0; i < XM_ORN_MAX; i++) if (!s_xorns[i].used) free_slots++;
+    for (int k = 0; k < free_slots; k++) if (!xm_orn_add()) break;
+    s_xm_norns = XM_ORN_MAX;
+}
+
+/* A falling ornament: gravity in whole numbers, gone at the bottom of the screen. */
+static void xm_orns_fall(void) {
+    for (int i = 0; i < XM_ORN_MAX; i++) {
+        xorn_t * o = &s_xorns[i];
+        if (!o->used || !o->fall) continue;
+        o->sy += o->vy;
+        if ((s_tick_counter & 1u) == 0u) o->vy += 1;
+        lv_obj_t * img = o->img;
+        lv_obj_set_y(img, o->sy + o->L);
+        if (o->sy + o->L > DISP_VER) {
+            lv_obj_add_flag(img, LV_OBJ_FLAG_HIDDEN);
+            o->used = 0; o->fall = 0;
+        }
+    }
 }
 
 /* ---- the star toppers: on the first letter of the biggest texts ---- */
@@ -553,6 +598,7 @@ static void xm_tops_place(void) {
         {   /* not on an ornament, and not on another text, button or picture */
             int tx1 = l->cx - r - 2, tx2 = l->cx + r + 2, ty1 = l->top - h - 2 * r - 2, ty2 = l->top - 2;
             for (int k = 0; k < s_xm_norns && !clash; k++) {
+                if (!s_xorns[k].used || s_xorns[k].fall) continue;
                 lv_area_t a, b;
                 lv_obj_get_coords(s_xorns[k].str, &a);
                 lv_obj_get_coords(s_xorns[k].img, &b);
@@ -591,8 +637,8 @@ static void xm_layout(void) {
     s_xntile = 0;
     xm_tiles_collect(s_xm_scr, 0);
     s_xm_hash = xm_screen_hash();
-    xm_orns_place();
-    xm_tops_place();
+    xm_tops_place();                                        /* toppers first: the ornaments keep clear of them */
+    xm_orns_sync();
     if (s_xspark_img) lv_obj_add_flag(s_xspark_img, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -618,7 +664,7 @@ static void xmas_stop(void) {
     for (int i = 0; i < XM_ORN_MAX; i++) {
         if (s_xorns[i].img) { lv_img_set_src(s_xorns[i].img, &icon_anim_snowflake); lv_obj_add_flag(s_xorns[i].img, LV_OBJ_FLAG_HIDDEN); }
         if (s_xorns[i].str) lv_obj_add_flag(s_xorns[i].str, LV_OBJ_FLAG_HIDDEN);
-        s_xorns[i].used = 0;
+        s_xorns[i].used = 0; s_xorns[i].fall = 0;
     }
     if (s_xspark_img) { lv_img_set_src(s_xspark_img, &icon_anim_snowflake); lv_obj_add_flag(s_xspark_img, LV_OBJ_FLAG_HIDDEN); }
     xm_tops_free();
@@ -630,7 +676,8 @@ static void xmas_stop(void) {
 static void xmas_step(void) {
     if (!s_xm_on) return;
     uint32_t ms = xm_ms();
-    /* Another screen, or the screen changed (once a second): place them again */
+    /* Another screen: toppers and ornaments are redone. Once a second: toppers when the tiles
+     * changed, ornaments always (one that lost its place falls, a new one is hung). */
     if (lv_scr_act() != s_xm_scr) xm_layout();
     else if (s_tick_counter % (1000 / TICK_MS) == 3) {
         uint32_t old = s_xm_hash;
@@ -638,7 +685,9 @@ static void xmas_step(void) {
         s_xntile = 0;
         xm_tiles_collect(s_xm_scr, 0);
         if (xm_screen_hash() != old) xm_layout();
+        else xm_orns_sync();
     }
+    xm_orns_fall();
     xm_dots_step();
     if (ms >= s_xm_next_light) {                             /* lights: one step every 6 to 10 s */
         s_xm_pat++;
@@ -672,7 +721,7 @@ static void xmas_step(void) {
 /* For tests: what the Christmas set shows now. */
 void anim_overlay_xmas_stats(int * ornaments, int * toppers, int * bulbs, int * light_steps) {
     int on = s_xm_on && s_overlay && !lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
-    if (ornaments) *ornaments = on ? s_xm_norns : 0;
+    if (ornaments) { int c = 0; for (int i = 0; on && i < XM_ORN_MAX; i++) c += s_xorns[i].used && !s_xorns[i].fall; *ornaments = c; }
     if (toppers) *toppers = on ? s_xm_ntops : 0;
     if (bulbs) *bulbs = on ? XM_BULBS : 0;
     if (light_steps) *light_steps = s_xm_stat_lights;
@@ -680,7 +729,7 @@ void anim_overlay_xmas_stats(int * ornaments, int * toppers, int * bulbs, int * 
 
 /* For tests: ornament i's box (string and picture); 0 when there is none. */
 int anim_overlay_xmas_orn_box(int i, int box[4]) {
-    if (i < 0 || i >= s_xm_norns || !s_xorns[i].used) return 0;
+    if (i < 0 || i >= XM_ORN_MAX || !s_xorns[i].used || s_xorns[i].fall) return 0;
     lv_area_t s, b;
     lv_obj_get_coords(s_xorns[i].str, &s);
     lv_obj_get_coords(s_xorns[i].img, &b);

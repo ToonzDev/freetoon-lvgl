@@ -200,28 +200,22 @@ void open_anim_modal(lv_event_t * e) {
     anim_off_add(lv_obj_get_parent(sw_anim_dim), sw_anim_dim);
     anim_off_add(lv_obj_get_parent(sw_anim_wx), sw_anim_wx);
 
-    lv_obj_t * l_test = lv_label_create(p);
-    lv_obj_set_style_text_color(l_test, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(l_test, SF(16), 0);
-    lv_label_set_text(l_test, tr("Nu starten (loopt tot einde van de dag)", "Start now (runs until end of day)"));
-    lv_obj_align(l_test, LV_ALIGN_TOP_LEFT, SX(8), SY(y));
-    anim_off_add(l_test, NULL);
-    y += 28;
+    y += 4;
 
-    /* Effects: 4 x 2, all grey; the playing one is blue. */
+    /* Effects: 4 x 3, all grey; the playing one is blue. Party first, then play, then the year. */
     struct { anim_effect_t eff; const char * label; } btns[] = {
-        { ANIM_EFFECT_BALLOONS,  tr("Ballonnen", "Balloons") },
+        { ANIM_EFFECT_BALLOONS,  tr("Feest", "Party") },
         { ANIM_EFFECT_CONFETTI,  tr("Confetti", "Confetti") },
-        { ANIM_EFFECT_SNOW,      tr("Sneeuw", "Snow") },
         { ANIM_EFFECT_FIREWORKS, tr("Vuurwerk", "Fireworks") },
-        { ANIM_EFFECT_LEAVES,    tr("Herfst", "Autumn") },
-        { ANIM_EFFECT_HEARTS,    tr("Hartjes", "Hearts") },
-        { ANIM_EFFECT_SINT,      tr("Sint", "Sint") },
-        { ANIM_EFFECT_CHRISTMAS, tr("Kerst", "Christmas") },
-        { ANIM_EFFECT_EASTER,    tr("Pasen", "Easter") },
-        { ANIM_EFFECT_KINGSDAY,  tr("Koningsdag", "King's Day") },
         { ANIM_EFFECT_BALLS,     tr("Stuiterballen", "Bouncing balls") },
         { ANIM_EFFECT_BLOCKS,    tr("Pixelcraft", "Pixelcraft") },
+        { ANIM_EFFECT_HEARTS,    tr("Hartjes", "Hearts") },
+        { ANIM_EFFECT_EASTER,    tr("Pasen", "Easter") },
+        { ANIM_EFFECT_KINGSDAY,  tr("Koningsdag", "King's Day") },
+        { ANIM_EFFECT_LEAVES,    tr("Herfst", "Autumn") },
+        { ANIM_EFFECT_SINT,      tr("Sint", "Sint") },
+        { ANIM_EFFECT_CHRISTMAS, tr("Kerst", "Christmas") },
+        { ANIM_EFFECT_SNOW,      tr("Sneeuw", "Snow") },
     };
     anim_btn_n = (int)(sizeof btns / sizeof btns[0]);
     const int bw = 190, bh = 56, gap = 10;
