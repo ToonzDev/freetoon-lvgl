@@ -26,13 +26,9 @@
 #define TSCALE ((float)TICK_MS / 35.0f)
 #ifdef TOON1
 #define DIM_STEPS 2      /* while dimmed: one frame per 2 steps (10 frames/s) */
-#define FW_DRAG 0.9153f  /* sparks keep 0.94 of their speed per 35 ms: 0.94^(50/35) */
 #else
 #define DIM_STEPS 3      /* while dimmed: one frame per 3 steps (~10 frames/s) */
-#define FW_DRAG 0.94f
 #endif
-#define FW_LIFE (32 * 35 / TICK_MS)      /* a spark lives about 1.1 s */
-#define FW_RELAUNCH (25 * 35 / TICK_MS)  /* a new burst after about 0.9 s */
 static void anim_step(void);
 
 #ifndef M_PI
@@ -321,16 +317,6 @@ static const uint32_t PALETTE_LEAVES[] = {
 };
 #define NUM_LEAVES (sizeof(PALETTE_LEAVES)/sizeof(PALETTE_LEAVES[0]))
 
-static const uint32_t PALETTE_FIREWORKS[] = {
-    0xffeb3b, /* Gold */
-    0xff1744, /* Ruby */
-    0x00e676, /* Spring Green */
-    0x00e5ff, /* Cyan */
-    0xe040fb, /* Violet */
-    0xff9100  /* Amber Orange */
-};
-#define NUM_FIREWORKS (sizeof(PALETTE_FIREWORKS)/sizeof(PALETTE_FIREWORKS[0]))
-
 static const uint32_t PALETTE_PRESENTS[] = {
     0xd32f2f, /* Festive Sinterklaas Red */
     0x1976d2, /* Royal Blue */
@@ -458,7 +444,7 @@ static void spawn_snow(particle_t * p, int stagger) {
     p->active = 1;
     /* Crystalline 6-fold snowflake asset: 64x64 native, in four sizes (35px to 60px) */
     p->flake = 1;
-    p->sf_zi = rand() % SF_SIZES;
+    p->sf_zi = (s_current_effect == ANIM_EFFECT_SNOW) ? rand() % 2 : rand() % SF_SIZES;   /* snow: the two smaller sizes */
     p->sf_ai = -1;
     int zoom = SF_ZOOM[p->sf_zi];
     p->base_w = (64 * zoom) / 256;
@@ -585,6 +571,8 @@ static void spawn_leaf(particle_t * p, int stagger) {
 #include "anim_fun.inc"
 #include "anim_garland.inc"
 #include "anim_xmas.inc"
+#include "anim_fw.inc"
+#include "anim_snow.inc"
 
 static void spawn_heart(particle_t * p, int stagger) {
     p->active = 1;
@@ -625,55 +613,6 @@ static void spawn_heart(particle_t * p, int stagger) {
 
     lv_obj_set_size(p->cont, p->base_w + 10, p->base_h + 10);
     lv_obj_clear_flag(p->cont, LV_OBJ_FLAG_HIDDEN);
-}
-
-/* Firework burst group: 12 sparks radiating from (cx, cy) */
-static void spawn_firework_burst(int group) {
-    int start_idx = group * (MAX_PARTICLES / 2);
-    int count = MAX_PARTICLES / 2;
-#ifdef TOON1
-    count /= 2;   /* Toon 1: 6 sparks per burst (see the active_limit note) */
-#endif
-
-    float cx = frand(DISP_HOR * 0.18f, DISP_HOR * 0.82f);
-    float cy = frand(DISP_VER * 0.18f, DISP_VER * 0.52f);
-    uint32_t color = PALETTE_FIREWORKS[rand() % NUM_FIREWORKS];
-
-    for (int i = 0; i < count; i++) {
-        particle_t * p = &s_particles[start_idx + i];
-        p->active = 1;
-        p->group = group;
-        p->x = cx;
-        p->y = cy;
-        p->color = color;
-        p->life = FW_LIFE;
-        p->max_life = FW_LIFE;
-
-        float angle = (float)((i * 2 * M_PI) / count) + frand(-0.25f, 0.25f);
-        float spd = frand(4.0f, 7.5f);
-        p->vx = cosf(angle) * spd;
-        p->vy = sinf(angle) * spd;
-
-        int sz = SUNI(5) + (rand() % SUNI(4));
-        p->base_w = sz;
-        p->base_h = sz;
-
-        lv_obj_clear_flag(p->body, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(p->tail, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(p->lbl, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(p->img, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(p->gloss, LV_OBJ_FLAG_HIDDEN);
-
-        lv_obj_set_size(p->body, sz, sz);
-        lv_obj_set_pos(p->body, 0, 0);
-        lv_obj_set_style_radius(p->body, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(p->body, lv_color_hex(p->color), 0);
-        lv_obj_set_style_bg_opa(p->body, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(p->body, 0, 0);
-
-        lv_obj_set_size(p->cont, sz + 2, sz + 2);
-        lv_obj_clear_flag(p->cont, LV_OBJ_FLAG_HIDDEN);
-    }
 }
 
 static void anim_timer_tick(lv_timer_t * timer) {
@@ -724,6 +663,7 @@ static void anim_timer_tick(lv_timer_t * timer) {
     int steps = ui_is_dimmed() ? DIM_STEPS : 1;
     uint32_t period = (uint32_t)(TICK_MS * steps);
     if (s_timer && s_timer->period != period) lv_timer_set_period(s_timer, period);
+    s_frame_areas = 0;           /* fireworks and snow: dirty areas of this one frame */
     for (int k = 0; k < steps && s_current_effect != ANIM_EFFECT_NONE; k++) anim_step();
 }
 
@@ -783,6 +723,7 @@ static void anim_step(void) {
             }
             lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
         }
+        sn_step();
     }
     else if (s_current_effect == ANIM_EFFECT_SINT) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
@@ -893,39 +834,7 @@ static void anim_step(void) {
         }
     }
     else if (s_current_effect == ANIM_EFFECT_FIREWORKS) {
-        int group0_done = 1;
-        int group1_done = 1;
-        int half = MAX_PARTICLES / 2;
-
-        for (int i = 0; i < MAX_PARTICLES; i++) {
-            particle_t * p = &s_particles[i];
-            if (!p->active) continue;
-
-            p->x += p->vx * TSCALE;
-            p->y += p->vy * TSCALE;
-            p->vx *= FW_DRAG;
-            p->vy = p->vy * FW_DRAG + 0.22f * TSCALE; /* gravity */
-
-            p->life--;
-            if (p->life <= 0) {
-                p->active = 0;
-                lv_obj_add_flag(p->cont, LV_OBJ_FLAG_HIDDEN);
-            } else {
-                lv_opa_t opa = (lv_opa_t)((p->life * 255) / p->max_life);
-                lv_obj_set_style_bg_opa(p->body, opa, 0);
-                lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
-                if (i < half) group0_done = 0;
-                else group1_done = 0;
-            }
-        }
-
-        /* If a firework burst has burnt out, launch another */
-        if (group0_done && (s_tick_counter % FW_RELAUNCH == 0)) {
-            spawn_firework_burst(0);
-        }
-        if (group1_done && ((s_tick_counter + FW_RELAUNCH / 2) % FW_RELAUNCH == 0)) {
-            spawn_firework_burst(1);
-        }
+        fw_step();
     }
 }
 
@@ -996,6 +905,8 @@ static void release_frames(void) {
     snowflake_frames_free();
     garland_stop();
     xmas_stop();
+    fw_stop();
+    sn_stop();
 }
 
 static void anim_overlay_apply_stop(void) {
@@ -1032,6 +943,8 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
     s_current_effect = effect;
     if (effect == ANIM_EFFECT_BALLOONS) garland_start(); else if (s_gl_on) garland_stop();
     if (effect == ANIM_EFFECT_CHRISTMAS) xmas_start(); else if (s_xm_on) xmas_stop();
+    if (effect != ANIM_EFFECT_FIREWORKS && s_fw_on) fw_stop();
+    if (effect == ANIM_EFFECT_SNOW) sn_start(); else if (s_sn_on) sn_stop();
     if (effect == ANIM_EFFECT_BALLS) { balls_refresh_rects(); s_hits_tile = s_hits_floor = s_balls_dropped = s_balls_heavy = 0; }
     if (effect == ANIM_EFFECT_EASTER || effect == ANIM_EFFECT_BLOCKS) { plats_refresh(); s_walk_best_top = 100000; s_walk_jumps_up = 0; }
     if (duration_sec < 0) duration_sec = settings.anim_duration_sec > 0 ? settings.anim_duration_sec : 25;
@@ -1067,12 +980,14 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
         active_limit = 8;                 /* 4 on a Toon 1 */
     } else if (effect == ANIM_EFFECT_EASTER) {
         active_limit = 6;                 /* six bunnies (4 on a Toon 1: halved, at least 4) */
+    } else if (effect == ANIM_EFFECT_SNOW) {
+        active_limit = 6;                 /* a few big flakes (4 on a Toon 1), all day and started by hand; the dots do the rest */
     } else if (effect == ANIM_EFFECT_CHRISTMAS) {
         active_limit = (s_stop_tick == 0) ? 8 : 20;     /* all day: 8 flakes (4 on a Toon 1); the decorations cost about one more */
     } else if (s_stop_tick == 0) {
         if (effect == ANIM_EFFECT_HEARTS) active_limit = 12;
         else if (effect == ANIM_EFFECT_LEAVES) active_limit = 12;
-        else if (effect == ANIM_EFFECT_SNOW || effect == ANIM_EFFECT_CONFETTI) active_limit = 14;
+        else if (effect == ANIM_EFFECT_CONFETTI) active_limit = 14;
     }
 #ifdef TOON1
     /* Toon 1: half the sprites (user request) — smaller 800x480 panel and a
@@ -1105,8 +1020,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
             s_particles[i].active = 0;
             lv_obj_add_flag(s_particles[i].cont, LV_OBJ_FLAG_HIDDEN);
         }
-        spawn_firework_burst(0);
-        spawn_firework_burst(1);
+        fw_start();
     }
 
     lv_obj_clear_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -1167,7 +1081,7 @@ const char * anim_effect_name(anim_effect_t effect) {
 
 const char * anim_effect_title(anim_effect_t effect) {
     switch (effect) {
-        case ANIM_EFFECT_BALLOONS:  return tr("Ballonnen", "Balloons");
+        case ANIM_EFFECT_BALLOONS:  return tr("Feest", "Party");
         case ANIM_EFFECT_CONFETTI:  return tr("Confetti", "Confetti");
         case ANIM_EFFECT_SNOW:      return tr("Sneeuw", "Snow");
         case ANIM_EFFECT_FIREWORKS: return tr("Vuurwerk", "Fireworks");

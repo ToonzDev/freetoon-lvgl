@@ -3749,6 +3749,40 @@ int main(int argc, char ** argv) {
         return fails ? 1 : 0;
     }
 
+    /* `toonui-sim fwbench [frames]`: fireworks with 1..4 bursts in the air at once. */
+    if (!strcmp(mode, "fwbench")) {
+        int frames = (argc > 2) ? atoi(argv[2]) : 400;
+        ui_init();
+        anim_overlay_init();
+        pump(100);
+        static uint64_t px_sum; static uint32_t refr_n, refr_ms;
+        dd.monitor_cb = redrawstat_monitor;
+        redrawstat_ptr(&px_sum, &refr_n, &refr_ms);
+        for (int n = 1; n <= 4; n++) {
+            anim_overlay_trigger_by_name("fireworks", 3600);
+            for (int i = 0; i < 12; i++) { lv_tick_inc(ANIM_TICK_MS); lv_timer_handler(); }   /* let the trigger land */
+            anim_overlay_fw_load(n);
+            for (int i = 0; i < 80; i++) { lv_tick_inc(ANIM_TICK_MS); lv_timer_handler(); }
+            px_sum = 0; refr_n = 0; refr_ms = 0;
+            double total = 0, worst = 0; long act = 0;
+            for (int i = 0; i < frames; i++) {
+                lv_tick_inc(ANIM_TICK_MS);
+                struct timespec a, b;
+                clock_gettime(CLOCK_MONOTONIC, &a);
+                lv_timer_handler();
+                clock_gettime(CLOCK_MONOTONIC, &b);
+                double ms = (b.tv_sec - a.tv_sec) * 1000.0 + (b.tv_nsec - a.tv_nsec) / 1e6;
+                total += ms; if (ms > worst) worst = ms;
+                act += anim_overlay_fw_active();
+            }
+            fprintf(stderr, "[fwbench] %d at once (avg in air %.2f): %.3f ms/tick avg, %.3f worst, %.0f px/tick\n",
+                    n, (double)act / frames, total / frames, worst, (double)px_sum / frames);
+            anim_overlay_stop();
+            for (int i = 0; i < 30; i++) { lv_tick_inc(ANIM_TICK_MS); lv_timer_handler(); }
+        }
+        return 0;
+    }
+
     /* Cost of each overlay effect: `toonui-sim animbench [frames]`.
      * Per effect: one tick (ANIM_TICK_MS of LVGL time, like the real timer) is
      * run through lv_timer_handler(), which steps the particles AND redraws.
@@ -3794,7 +3828,29 @@ int main(int argc, char ** argv) {
         const char * out = (argc > 3) ? argv[3] : "/tmp/sim_anim.ppm";
         ui_init();
         anim_overlay_init();
+        if (getenv("SIM_ANIM_SCREEN")) {                 /* SIM_ANIM_SCREEN=dim: play it over another screen */
+            const char * sn = getenv("SIM_ANIM_SCREEN");
+            for (int i = 0; i < N_SCREENS; i++)
+                if (!strcmp(sn, SCREENS[i].name)) { if (SCREENS[i].prep) SCREENS[i].prep(); lv_obj_t * sc = SCREENS[i].fn(); if (sc) lv_scr_load(sc); pump(30); break; }
+        }
         anim_overlay_trigger_by_name(effect_name, getenv("SIM_ANIM_SECS") ? atoi(getenv("SIM_ANIM_SECS")) : 25);   /* SIM_ANIM_SECS=0: all day, as the birthday plays it */
+        /* SIM_ANIM_EVERY=k: a PPM every k frames (<out>-NNNN.ppm), for a GIF; SIM_ANIM_DIM_AT=n: dim at frame n */
+        if (getenv("SIM_ANIM_EVERY")) {
+            int every = atoi(getenv("SIM_ANIM_EVERY")), total = getenv("SIM_ANIM_FRAMES") ? atoi(getenv("SIM_ANIM_FRAMES")) : 40;
+            int dim_at = getenv("SIM_ANIM_DIM_AT") ? atoi(getenv("SIM_ANIM_DIM_AT")) : -1;
+            char fn[600];
+            if (every < 1) every = 1;
+            if (dim_at >= 0) settings.anim_dim_enabled = 1;     /* else nothing plays on the dim screen */
+            if (getenv("SIM_SNOW_STICK")) anim_overlay_snow_stick(atoi(getenv("SIM_SNOW_STICK")));   /* 1: every landing dot stays (to see piles slide off) */
+            for (int f = 0; f < total; f++) {
+                if (f == dim_at) ui_dim_now();
+                lv_tick_inc(ANIM_TICK_MS);
+                lv_timer_handler();
+                if (f % every == 0) { snprintf(fn, sizeof fn, "%s-%04d.ppm", out, f / every); dump_ppm(fn); }
+            }
+            fprintf(stderr, "[sim] anim %s -> %s-NNNN.ppm (%d)\n", effect_name, out, total / every);
+            return 0;
+        }
         pump(getenv("SIM_ANIM_FRAMES") ? atoi(getenv("SIM_ANIM_FRAMES")) : 40);   /* SIM_ANIM_FRAMES=n: let it run longer */
         dump_ppm(out);
         fprintf(stderr, "[sim] anim %s -> %s\n", effect_name, out);

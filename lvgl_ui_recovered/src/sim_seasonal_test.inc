@@ -293,10 +293,15 @@ static int seasonal_test(const char * outdir) {
             int b[4], r[4];
             if (!anim_overlay_xmas_orn_box(i, b)) continue;
             SEA_CHECK(b[1] >= 30 * DISP_HOR / 800, "christmas: ornament %d hangs in the lights (top %d)", i, b[1]);
-            for (int k = 0; anim_overlay_xmas_obstacle(k, r); k++)
+            int hung = 0;                         /* it hangs from the underside of something visible */
+            for (int k = 0; anim_overlay_xmas_obstacle(k, r); k++) {
+                int sx = (b[0] + b[2]) / 2;
+                if (sx >= r[0] && sx <= r[2] && b[1] >= r[1] && b[1] <= r[3]) { hung = 1; continue; }   /* what it hangs on */
                 SEA_CHECK(b[2] < r[0] || b[0] > r[2] || b[3] < r[1] || b[1] > r[3],
                           "christmas: ornament %d (%d,%d-%d,%d) covers obstacle %d (%d,%d-%d,%d)",
                           i, b[0], b[1], b[2], b[3], k, r[0], r[1], r[2], r[3]);
+            }
+            SEA_CHECK(hung, "christmas: ornament %d (%d,%d) hangs on nothing visible", i, (b[0] + b[2]) / 2, b[1]);
         }
         /* 30 s: the lights change 3 to 5 times, not more */
         for (int i = 0; i < 30000 / 35; i++) { lv_tick_inc(35); lv_timer_handler(); }
@@ -310,6 +315,57 @@ static int seasonal_test(const char * outdir) {
         SEA_CHECK(no + nt + nbulb == 0, "christmas: %d decorations left after stopping", no + nt + nbulb);
     }
     sea_stop(); sea_settle();
+
+    /* 7d. Snow: dots stay lying on what is visible, never too high, slide off, and fall when what
+     * they lie on goes away (here: the dim screen comes, where the tiles cannot be seen). */
+    sea_stop();
+    settings.anim_dim_enabled = 1;
+    anim_overlay_trigger(ANIM_EFFECT_SNOW, 0);
+    for (int i = 0; i < 60000 / 35; i++) { lv_tick_inc(35); lv_timer_handler(); }   /* a minute */
+    {
+        int cells, maxh, slides, drops, pieces, b[4];
+        anim_overlay_snow_stats(&cells, &maxh, &slides, &drops, &pieces);
+        SEA_CHECK(cells >= 5, "snow: after a minute only %d cells of snow lie", cells);
+        SEA_CHECK(maxh <= anim_overlay_snow_hmax(), "snow: a pile of %d px (at most %d)", maxh, anim_overlay_snow_hmax());
+        snprintf(path, sizeof path, "%s/snow-home.ppm", outdir);
+        dump_ppm(path);
+        anim_overlay_snow_stick(1);                         /* every dot sticks: the piles must slide off */
+        for (int i = 0; i < 60000 / 35; i++) {
+            lv_tick_inc(35); lv_timer_handler();
+            anim_overlay_snow_stats(NULL, &maxh, NULL, NULL, NULL);
+            if (maxh > anim_overlay_snow_hmax()) break;
+        }
+        int slides1;
+        anim_overlay_snow_stats(&cells, &maxh, &slides1, &drops, &pieces);
+        SEA_CHECK(maxh <= anim_overlay_snow_hmax(), "snow: with every dot sticking a pile got %d px", maxh);
+        SEA_CHECK(slides1 > slides, "snow: with every dot sticking no pile slid off");
+        snprintf(path, sizeof path, "%s/snow-home-full.ppm", outdir);
+        dump_ppm(path);
+        anim_overlay_snow_stick(5);
+        ui_dim_now();
+        for (int i = 0; i < 3000 / 35; i++) { lv_tick_inc(35); lv_timer_handler(); }
+        int drops1;
+        anim_overlay_snow_stats(NULL, NULL, NULL, &drops1, NULL);
+        SEA_CHECK(drops1 > drops, "snow: the home screen went away, but none of its snow fell");
+        for (int i = 0; i < 60000 / 35; i++) { lv_tick_inc(35); lv_timer_handler(); }
+        int ntile = 0, nsurf = 0;
+        for (int i = 0; anim_overlay_snow_surface(i, b); i++) { nsurf++; ntile += b[3]; }
+        SEA_CHECK(nsurf >= 1, "snow: no snow lies on the dim screen after a minute");
+        SEA_CHECK(ntile == 0, "snow: %d piles on tiles of the dim screen (they cannot be seen)", ntile);
+        snprintf(path, sizeof path, "%s/snow-dim.ppm", outdir);
+        dump_ppm(path);
+        ui_wake_now();
+        for (int i = 0; i < 5000 / 35; i++) { lv_tick_inc(35); lv_timer_handler(); }
+        anim_overlay_snow_stats(NULL, NULL, NULL, NULL, &pieces);
+        SEA_CHECK(pieces <= 4, "snow: %d falling pieces still on screen 5 s after waking", pieces);
+    }
+    sea_stop();
+    {
+        int cells;
+        anim_overlay_snow_stats(&cells, NULL, NULL, NULL, NULL);
+        SEA_CHECK(cells == 0, "snow: %d cells left after stopping", cells);
+    }
+    settings.anim_dim_enabled = 1;
 
     /* 8. The weather icons follow the switches: they move with everything on, stand still with
      * "Animaties aan" off, and move on the dim screen too, also with "In dimstand" off (that switch
