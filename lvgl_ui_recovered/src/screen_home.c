@@ -2716,10 +2716,19 @@ static void refresh_cb(lv_timer_t * t) {
             if (dv) ui_obj_clear_flag(devices_btn, LV_OBJ_FLAG_HIDDEN);
             else    ui_obj_add_flag(devices_btn, LV_OBJ_FLAG_HIDDEN);
         }
-        int off = dv ? 52 : 0;                    /* envelopes one slot left of it */
-        if (envelope_btn)   ui_obj_align(envelope_btn,   LV_ALIGN_TOP_RIGHT,  -66 - off, 4);
-        if (envelope_badge) ui_obj_align(envelope_badge, LV_ALIGN_TOP_RIGHT,  -60 - off, 2);
-        if (update_env_btn) ui_obj_align(update_env_btn, LV_ALIGN_TOP_RIGHT, -118 - off, 4);
+        /* Top-right row: gear, then devices, envelope, update, each as big as the gear (54) with a
+         * 6 px gap and the same top. Hidden buttons leave no hole: the rest slide to the right. */
+        int x = 66;                                /* right offset of the first slot left of the gear */
+        if (dv) x += 60;
+        if (envelope_btn && !lv_obj_has_flag(envelope_btn, LV_OBJ_FLAG_HIDDEN)) {
+            ui_obj_align(envelope_btn,   LV_ALIGN_TOP_RIGHT, -x, 4);
+            if (envelope_badge) ui_obj_align(envelope_badge, LV_ALIGN_TOP_RIGHT, -(x - 6), 2);
+            x += 60;
+        } else if (envelope_btn) {
+            ui_obj_align(envelope_btn,   LV_ALIGN_TOP_RIGHT, -x, 4);
+            if (envelope_badge) ui_obj_align(envelope_badge, LV_ALIGN_TOP_RIGHT, -(x - 6), 2);
+        }
+        if (update_env_btn) ui_obj_align(update_env_btn, LV_ALIGN_TOP_RIGHT, -x, 4);
     }
     /* No lv_obj_invalidate(scr_root) here: with the ui_lazy.h setters an
      * idle tick changes nothing, and LVGL already invalidates what does. */
@@ -4064,30 +4073,30 @@ lv_obj_t * screen_home_create(void) {
      * update banner; tap re-opens the update modal. Sits left of the inbox
      * envelope. Hidden until dismissed. */
     update_env_btn = lv_btn_create(scr_root);
-    lv_obj_set_size(update_env_btn, 44, 44);
+    lv_obj_set_size(update_env_btn, 54, 54);   /* same size as the gear */
     ui_obj_align(update_env_btn, LV_ALIGN_TOP_RIGHT, -118, 4);
     ui_obj_set_style_bg_color(update_env_btn, lv_color_hex(0x2e6e3a), 0);
-    lv_obj_set_style_radius(update_env_btn, 22, 0);
+    lv_obj_set_style_radius(update_env_btn, 27, 0);
     lv_obj_set_ext_click_area(update_env_btn, 14);
     lv_obj_add_event_cb(update_env_btn, on_update_modal_open_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t * uenv = lv_label_create(update_env_btn);
     ui_label_set_text(uenv, LV_SYMBOL_ENVELOPE);
     ui_obj_set_style_text_color(uenv, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_text_font(uenv, SF(18), 0);
+    ui_obj_set_style_text_font(uenv, &lv_font_montserrat_24, 0);
     lv_obj_center(uenv);
     ui_obj_add_flag(update_env_btn, LV_OBJ_FLAG_HIDDEN);
 
     envelope_btn = lv_btn_create(scr_root);
-    lv_obj_set_size(envelope_btn, 44, 44);
+    lv_obj_set_size(envelope_btn, 54, 54);   /* same size as the gear */
     ui_obj_align(envelope_btn, LV_ALIGN_TOP_RIGHT, -66, 4);
     ui_obj_set_style_bg_color(envelope_btn, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : THEME_BTN_ACCENT), 0);
-    lv_obj_set_style_radius(envelope_btn, 22, 0);
+    lv_obj_set_style_radius(envelope_btn, 27, 0);
     lv_obj_set_ext_click_area(envelope_btn, 14);
     lv_obj_add_event_cb(envelope_btn, open_inbox, LV_EVENT_CLICKED, NULL);
     lv_obj_t * env_lbl = lv_label_create(envelope_btn);
     ui_label_set_text(env_lbl, LV_SYMBOL_ENVELOPE);
     ui_obj_set_style_text_color(env_lbl, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
-    ui_obj_set_style_text_font(env_lbl, SF(18), 0);
+    ui_obj_set_style_text_font(env_lbl, &lv_font_montserrat_24, 0);
     lv_obj_center(env_lbl);
 
     envelope_badge = lv_obj_create(scr_root);
@@ -4119,16 +4128,16 @@ lv_obj_t * screen_home_create(void) {
     devices_btn = NULL;
     if (!have_lights_tile) {
         devices_btn = lv_btn_create(scr_root);
-        lv_obj_set_size(devices_btn, 44, 44);
+        lv_obj_set_size(devices_btn, 54, 54);   /* same size and top as the gear */
         ui_obj_align(devices_btn, LV_ALIGN_TOP_RIGHT, -66, 4);
         ui_obj_set_style_bg_color(devices_btn, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : THEME_BTN_ACCENT), 0);
-        lv_obj_set_style_radius(devices_btn, 22, 0);
+        lv_obj_set_style_radius(devices_btn, 27, 0);
         lv_obj_set_ext_click_area(devices_btn, 14);
         lv_obj_add_event_cb(devices_btn, on_devices_btn, LV_EVENT_CLICKED, NULL);
         lv_obj_t * dl = lv_label_create(devices_btn);
         ui_label_set_text(dl, LV_SYMBOL_CHARGE);
         ui_obj_set_style_text_color(dl, lv_color_hex(settings.home_light_mode ? 0xd97706 : 0xffe08a), 0);
-        ui_obj_set_style_text_font(dl, SF(20), 0);
+        ui_obj_set_style_text_font(dl, &lv_font_montserrat_24, 0);
         lv_obj_center(dl);
         ui_obj_add_flag(devices_btn, LV_OBJ_FLAG_HIDDEN);   /* refresh shows it once a backend is up */
     }
