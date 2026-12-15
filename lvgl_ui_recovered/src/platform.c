@@ -141,6 +141,27 @@ int platform_client_mode_kept = 0;
 
 void platform_retoon_startup(void) {
     if (!platform_is_retoon()) return;
+    if (!getenv("SIM_RETOON")) {
+        /* Disable ReToon's own auto-updater (toon-autoupdate) when FreeToon runs:
+         * toon-autoupdate expects ReToon's toon-ui on toon-bus, and ReToon OS
+         * updates are handled manually from FreeToon's Updates screen. */
+        const char * uconf = "/mnt/data/toon-os/config/update.conf";
+        FILE * uf = fopen(uconf, "r");
+        if (uf) {
+            char buf[256];
+            size_t n = fread(buf, 1, sizeof buf - 1, uf);
+            fclose(uf);
+            buf[n] = '\0';
+            if (!strstr(buf, "auto=off")) {
+                FILE * wf = fopen(uconf, "w");
+                if (wf) {
+                    fputs("auto=off\n", wf);
+                    fclose(wf);
+                    fprintf(stderr, "[platform] ReToon: set auto=off in %s\n", uconf);
+                }
+            }
+        }
+    }
     if (settings.client_mode && access(PLATFORM_RETOON_CLIENT_FLAG, F_OK) == 0) {
         fprintf(stderr, "[platform] ReToon: client mode of %s kept (%s): the thermostat is the "
                         "master's, this Toon's toon-boilerd is left alone\n",
