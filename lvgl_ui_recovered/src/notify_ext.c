@@ -321,7 +321,11 @@ static void card_close(void) {
     pthread_mutex_unlock(&g_mtx);
 }
 
-static void on_ok(lv_event_t * e) { (void)e; card_close(); }
+static void on_ok(lv_event_t * e) {
+    (void)e;
+    if (strncmp(g_sid, "tc-", 3) == 0) notify_clear("extern", g_sid);
+    card_close();
+}
 
 static void icon_make(lv_obj_t * parent, const nx_t * n, uint32_t col, int x, int y) {
     const lv_img_dsc_t * img = NULL;
