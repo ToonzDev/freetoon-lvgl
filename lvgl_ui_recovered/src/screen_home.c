@@ -1659,6 +1659,28 @@ static int render_tile_slot(int slot, lv_obj_t * lbl_main, lv_obj_t * lbl_sub) {
 /* Render a specific integration's latest value/subtitle/title into a page-1
  * tile's labels (used by the auto-rotate slot, which shows arbitrary
  * integrations rather than a fixed binding). */
+static void fit_slot_ends(lv_obj_t * title, lv_obj_t * sub) {
+    lv_obj_t * pt = title ? lv_obj_get_parent(title) : (sub ? lv_obj_get_parent(sub) : NULL);
+    if (!pt) return;
+    lv_coord_t tw = lv_obj_get_content_width(pt);
+    lv_coord_t th = lv_obj_get_height(pt);
+    if (tw <= 0 || th < 110) return;  /* horizontal 1-row tiles keep their compact layout */
+    int base = (th >= 260) ? 28 : (th >= 180 ? 22 : 18);
+#ifdef TOON1
+    if (base > 22) base = 22;
+    else if (base == 22) base = 20;
+    else if (base == 18) base = 14;
+#endif
+    if (title) {
+        const char * txt = lv_label_get_text(title);
+        if (txt && txt[0]) fit_font(title, txt, tw - 4, base);
+    }
+    if (sub && !lv_obj_has_flag(sub, LV_OBJ_FLAG_HIDDEN)) {
+        const char * txt = lv_label_get_text(sub);
+        if (txt && txt[0]) fit_font(sub, txt, tw - 4, base);
+    }
+}
+
 static void render_meta_into(const integration_meta_t * m,
                              lv_obj_t * title, lv_obj_t * main, lv_obj_t * sub) {
     if (!m) return;
@@ -1699,6 +1721,7 @@ static void render_meta_into(const integration_meta_t * m,
                               m->subtitle_unit[0] ? " " : "", m->subtitle_unit);
         else           ui_label_set_text(sub, "");
     }
+    fit_slot_ends(title, sub);
 }
 
 /* Render a built-in ("local:") integration's live value into the rotate slot's
@@ -2163,6 +2186,7 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
             tile_ext_age(x.have ? x.changed : 0, age, sizeof age);
             ui_label_set_text(sb, age);
         }
+        fit_slot_ends(t, sb);
         return;
     }
     if (b && !strcmp(b, "local:agenda")) {
@@ -2175,6 +2199,7 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
             if (mn) ui_label_set_text(mn, tr("Geen afspraken", "No events"));
             if (sb)  ui_label_set_text(sb, "");
         }
+        fit_slot_ends(t, sb);
         return;
     }
     if (b && !strcmp(b, "local:waste")) {
@@ -2197,6 +2222,7 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
             if (mn) ui_label_set_text(mn, waste_state.connected ? tr("geen", "none") : "...");
             if (sb)  ui_label_set_text(sb, "");
         }
+        fit_slot_ends(t, sb);
         return;
     }
     if (b && (!strcmp(b, "local:templogger") || !strcmp(b, "temperaturelogger"))) {
@@ -2215,10 +2241,12 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
             else
                 ui_label_set_text(sb, "");
         }
+        fit_slot_ends(t, sb);
         return;
     }
     if (b && strncmp(b, "local:", 6) == 0) {
         render_local_into(b, t, mn, sb);
+        fit_slot_ends(t, sb);
         return;
     }
     const integration_meta_t * m = tile_slots_meta_for(slot);
