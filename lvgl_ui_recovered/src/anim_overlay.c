@@ -586,6 +586,7 @@ static void spawn_leaf(particle_t * p, int stagger) {
 }
 
 #include "anim_fun.inc"
+#include "anim_garland.inc"
 
 static void spawn_heart(particle_t * p, int stagger) {
     p->active = 1;
@@ -743,6 +744,7 @@ static void anim_step(void) {
             }
             lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
         }
+        garland_step();
     }
     else if (s_current_effect == ANIM_EFFECT_CONFETTI) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
@@ -993,6 +995,7 @@ static void release_frames(void) {
             img_plain(&s_particles[i]);
         }
     snowflake_frames_free();
+    garland_stop();
 }
 
 static void anim_overlay_apply_stop(void) {
@@ -1027,6 +1030,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
         for (int e = 0; e < 3; e++)
             if (s_particles[i].extra[e]) lv_obj_add_flag(s_particles[i].extra[e], LV_OBJ_FLAG_HIDDEN);
     s_current_effect = effect;
+    if (effect == ANIM_EFFECT_BALLOONS) garland_start(); else if (s_gl_on) garland_stop();
     if (effect == ANIM_EFFECT_BALLS) { balls_refresh_rects(); s_hits_tile = s_hits_floor = s_balls_dropped = s_balls_heavy = 0; }
     if (effect == ANIM_EFFECT_EASTER || effect == ANIM_EFFECT_BLOCKS) { plats_refresh(); s_walk_best_top = 100000; s_walk_jumps_up = 0; }
     if (duration_sec < 0) duration_sec = settings.anim_duration_sec > 0 ? settings.anim_duration_sec : 25;
@@ -1046,12 +1050,12 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
     }
 
     /* Particle count limits:
-     * - Balloons: reduced by a third (16 for test burst, 8 for continuous 24h mode)
+     * - Balloons: reduced by a third (14 for test burst, 7 for continuous 24h mode; half of it on a Toon 1)
      * - Continuous mode for other effects: moderate counts so screen stays clear
      * - Short burst mode: MAX_PARTICLES (24) */
     int active_limit = MAX_PARTICLES;
     if (effect == ANIM_EFFECT_BALLOONS) {
-        active_limit = (s_stop_tick == 0) ? 8 : 16;
+        active_limit = (s_stop_tick == 0) ? 7 : 14;   /* 7 (3 on a Toon 1) with the garland: it costs about one balloon */
     } else if (effect == ANIM_EFFECT_SINT) {
         active_limit = (s_stop_tick == 0) ? 10 : 16;
     } else if (effect == ANIM_EFFECT_BLOCKS) {
@@ -1073,7 +1077,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
     /* Toon 1: half the sprites (user request) — smaller 800x480 panel and a
      * much slower CPU (ARM926) than the Toon 2. */
     active_limit /= 2;
-    if (active_limit < 4) active_limit = 4;
+    if (active_limit < 4 && effect != ANIM_EFFECT_BALLOONS) active_limit = 4;   /* balloons: 3 on a Toon 1, the garland pays for the 4th */
 #endif
 
     /* Initialize particles for chosen effect */

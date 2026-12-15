@@ -238,6 +238,39 @@ static int seasonal_test(const char * outdir) {
     SEA_CHECK(sea_diff_px(base) < 50, "after stopping, %d pixels still differ from the plain screen", sea_diff_px(base));
     free(snap);
 
+    /* 7b. Birthday: balloons with paper garlands. The flags hang (many of them), swing (the top
+     * strip changes between two moments), are not there for another effect, and the balloons
+     * are fewer than before to pay for them (7, or 3 on a Toon 1). */
+    sea_stop(); sea_set(2028, 6, 2, 12, 0);
+    anim_overlay_trigger(ANIM_EFFECT_BALLOONS, 0); sea_wait(1);
+    sea_settle();
+    SEA_CHECK(anim_overlay_garland_count() >= 15, "garland: only %d flags hang on screen", anim_overlay_garland_count());
+    int nb = anim_overlay_visible_count();      /* the balloons; the flags are counted apart */
+#ifdef TOON1
+    SEA_CHECK(nb >= 1 && nb <= 3, "birthday: %d balloons on a Toon 1 (3 wanted)", nb);
+#else
+    SEA_CHECK(nb >= 1 && nb <= 7, "birthday: %d balloons (7 wanted)", nb);
+#endif
+    {
+        /* swing: compare the top strip (flags only, balloons are mostly lower) over 2 s, several times */
+        int moved = 0;
+        for (int k = 0; k < 6; k++) {
+            lv_color_t * s0 = malloc(sizeof(lv_color_t) * DISP_HOR * 30);
+            memcpy(s0, fb, sizeof(lv_color_t) * DISP_HOR * 30);
+            for (int i = 0; i < 40; i++) { lv_tick_inc(35); lv_timer_handler(); }
+            for (int y = 0; y < 30; y++)
+                for (int x = 0; x < DISP_HOR; x++)
+                    if (fb[y * DISP_HOR + x].full != s0[y * DISP_HOR + x].full) moved++;
+            free(s0);
+        }
+        SEA_CHECK(moved > 300, "garland: the flags do not swing (%d pixels changed in the top strip)", moved);
+    }
+    sea_stop();
+    SEA_CHECK(anim_overlay_garland_count() == 0, "garland: %d flags left after stopping", anim_overlay_garland_count());
+    anim_overlay_trigger(ANIM_EFFECT_CONFETTI, 0); sea_wait(1); sea_settle();
+    SEA_CHECK(anim_overlay_garland_count() == 0, "garland: %d flags shown with confetti", anim_overlay_garland_count());
+    sea_stop(); sea_settle();
+
     /* 8. The weather icons follow the switches: they move with everything on, stand still with
      * "Animaties aan" off, and move on the dim screen too, also with "In dimstand" off (that switch
      * is for the overlay effects). (The weather timer is 1 s; 2600 steps of 35 ms are 91 ticks.) */

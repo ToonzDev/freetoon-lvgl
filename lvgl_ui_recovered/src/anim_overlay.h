@@ -66,6 +66,9 @@ void anim_overlay_ball_stats(int * tile_hits, int * floor_hits, int * stuck_insi
  * how often one jumped up to a higher tile, and how many are outside the screen now. */
 void anim_overlay_walk_stats(int * best_top, int * jumps_up, int * outside);
 
+/* For tests: paper garland flags on screen now (birthday effect only, 0 otherwise). */
+int anim_overlay_garland_count(void);
+
 /* Periodic check for seasonal dates (Sinterklaas, New Year, winter snow, etc.) */
 void anim_overlay_check_seasonal(void);
 

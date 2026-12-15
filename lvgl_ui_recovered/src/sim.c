@@ -3739,7 +3739,7 @@ int main(int argc, char ** argv) {
         redrawstat_ptr(&px_sum, &refr_n, &refr_ms);
         const char * names[] = { "none", "balloons", "confetti", "snow", "fireworks", "leaves", "hearts", "sint", "christmas", "easter", "kingsday", "balls", "blocks" };
         for (unsigned n = 0; n < sizeof names / sizeof names[0]; n++) {
-            if (n) anim_overlay_trigger_by_name(names[n], 3600);
+            if (n) anim_overlay_trigger_by_name(names[n], n == 1 ? 0 : 3600);   /* balloons as the birthday plays them: all day */
             for (int i = 0; i < 40; i++) { lv_tick_inc(ANIM_TICK_MS); lv_timer_handler(); }   /* warm up (frame caches) */
             px_sum = 0; refr_n = 0; refr_ms = 0;
             double total = 0, worst = 0;
@@ -3768,7 +3768,7 @@ int main(int argc, char ** argv) {
         const char * out = (argc > 3) ? argv[3] : "/tmp/sim_anim.ppm";
         ui_init();
         anim_overlay_init();
-        anim_overlay_trigger_by_name(effect_name, 25);
+        anim_overlay_trigger_by_name(effect_name, getenv("SIM_ANIM_SECS") ? atoi(getenv("SIM_ANIM_SECS")) : 25);   /* SIM_ANIM_SECS=0: all day, as the birthday plays it */
         pump(getenv("SIM_ANIM_FRAMES") ? atoi(getenv("SIM_ANIM_FRAMES")) : 40);   /* SIM_ANIM_FRAMES=n: let it run longer */
         dump_ppm(out);
         fprintf(stderr, "[sim] anim %s -> %s\n", effect_name, out);
