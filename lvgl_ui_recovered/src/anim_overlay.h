@@ -66,6 +66,17 @@ void anim_overlay_ball_stats(int * tile_hits, int * floor_hits, int * stuck_insi
  * how often one jumped up to a higher tile, and how many are outside the screen now. */
 void anim_overlay_walk_stats(int * best_top, int * jumps_up, int * outside);
 
+/* For tests: paper garland flags on screen now (birthday effect only, 0 otherwise). */
+int anim_overlay_garland_count(void);
+
+/* For tests: the Christmas decorations shown now (0 when another effect plays), and
+ * how often the lights changed so far. */
+void anim_overlay_xmas_stats(int * ornaments, int * toppers, int * bulbs, int * light_steps);
+/* For tests: ornament i's box, and obstacle i (a text, button or picture) of the screen,
+ * as x1, y1, x2, y2. 0 = none. */
+int anim_overlay_xmas_orn_box(int i, int box[4]);
+int anim_overlay_xmas_obstacle(int i, int box[4]);
+
 /* Periodic check for seasonal dates (Sinterklaas, New Year, winter snow, etc.) */
 void anim_overlay_check_seasonal(void);
 
