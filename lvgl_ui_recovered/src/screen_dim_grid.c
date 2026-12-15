@@ -56,6 +56,7 @@ static wxn_t * dim_wxn = NULL;           /* the weather block (wxblock.c) */
 static lv_obj_t * waste_icon = NULL;
 static lv_obj_t * waste_icon_2 = NULL;   /* 2nd bin shown when same day has 2 types */
 static lv_obj_t * lbl_waste = NULL;
+static int waste_box_w = 0;                 /* width of the waste block, so two icons can shrink to fit */
 static lv_obj_t * waste_box_ptr = NULL;
 static wxb_t * dim_fc_blk[WEATHER_FORECAST_DAYS];
 /* City header above the forecast strip — mirrors the home tile. */
@@ -994,14 +995,18 @@ static void refresh_cb(lv_timer_t * t) {
                     snprintf(t2, sizeof t2, "%s", p2);
                     size_t n = strlen(t1); while (n && t1[n-1] == ' ') t1[--n] = 0;
                 }
-                /* the dim screen is always black: dark-background colours, also in light mode */
-                wasteicon_set_on(waste_icon, t1, 80, 255, 0);
-                /* the icons are 80 px wide: one sits in the middle, two sit side by side without overlapping */
-                ui_obj_align(waste_icon, LV_ALIGN_TOP_MID, t2[0] ? -42 : 0, 8);
+                /* the dim screen is always black: dark-background colours, also in light mode.
+                 * The icons are 80 px; two side by side shrink so they fit a narrow (2 wide) block. */
+                int isz = 80;
+                if (t2[0] && waste_box_w > 0 && waste_box_w - 6 < 2 * 80 + 4) isz = (waste_box_w - 6 - 4) / 2;
+                if (isz < 32) isz = 32;
+                int sh = isz / 2 + 2;
+                wasteicon_set_on(waste_icon, t1, isz, 255, 0);
+                ui_obj_align(waste_icon, LV_ALIGN_TOP_MID, t2[0] ? -sh : 0, 8);
                 if (waste_icon_2) {
                     if (t2[0]) {
-                        wasteicon_set_on(waste_icon_2, t2, 80, 255, 0);
-                        ui_obj_align(waste_icon_2, LV_ALIGN_TOP_MID, 42, 8);
+                        wasteicon_set_on(waste_icon_2, t2, isz, 255, 0);
+                        ui_obj_align(waste_icon_2, LV_ALIGN_TOP_MID, sh, 8);
                         ui_obj_clear_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
                     } else ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
                 }
@@ -1009,12 +1014,15 @@ static void refresh_cb(lv_timer_t * t) {
                 char when[32];
                 waste_when_text(wp.date, when, sizeof when);          /* "Morgen" or "wo 16 dec" */
                 ui_label_set_text_fmt(lbl_waste, "%s: %s", when, l_clean);
+                /* the text right under the icons: smaller icons leave room for a second line */
+                ui_obj_align(lbl_waste, LV_ALIGN_TOP_MID, 0, 8 + isz + ((DISP_VER < 600) ? 2 : 4));
                 ui_obj_clear_flag(waste_icon, LV_OBJ_FLAG_HIDDEN);
                 ui_obj_clear_flag(lbl_waste,  LV_OBJ_FLAG_HIDDEN);
             } else if (settings.dim_waste_lead_days <= 0) {
                 /* Filter off and genuinely no upcoming pickup → dimmed placeholder. */
                 wasteicon_set_on(waste_icon, "", 80, 100, 0);   /* dimmed */
                 ui_label_set_text(lbl_waste, tr("Geen", "None"));
+                ui_obj_align(lbl_waste, LV_ALIGN_TOP_MID, 0, (DISP_VER < 600) ? 90 : 92);
                 if (waste_icon_2) ui_obj_add_flag(waste_icon_2, LV_OBJ_FLAG_HIDDEN);
                 ui_obj_clear_flag(waste_icon, LV_OBJ_FLAG_HIDDEN);
                 ui_obj_clear_flag(lbl_waste,  LV_OBJ_FLAG_HIDDEN);
@@ -1359,6 +1367,7 @@ lv_obj_t * screen_dim_grid_create(void) {
 
     /* ---- WASTE: bin icon(s) centred top, label centred below ---- */
     int sbw = 0, sbh = 0; lv_obj_t * bx_s = dim_box(DB_WASTE, &sbw, &sbh); (void)sbh;
+    waste_box_w = sbw;
     waste_icon = wasteicon_create(bx_s, 80);
     ui_obj_align(waste_icon, LV_ALIGN_TOP_MID, -6, 8);
     ui_obj_add_flag(waste_icon, LV_OBJ_FLAG_HIDDEN);

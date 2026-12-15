@@ -31,18 +31,19 @@ waste_kind_t waste_kind_for_label(const char * label) {
 }
 
 unsigned waste_kind_colour(waste_kind_t k, int light) {
-    /* Muted tones (chosen 2026-12-13, "option B"): the icons should sit quietly between the other
-     * tiles. Dark background first, then light background (darker, so it stays readable). */
+    /* The colours of the reference icons (15 Dec 2026): the bin is light grey (wasteicon.c), only the
+     * picture inside has the type's colour. Dark background first, then light background (darker,
+     * so it stays readable on white). */
     static const unsigned C[WK_COUNT][2] = {
-        [WK_REST]    = { 0x9aa3ad, 0x4b5563 },   /* grey */
-        [WK_GFT]     = { 0x86b27f, 0x5a8a54 },   /* soft green */
-        [WK_PAPIER]  = { 0xf2f2f2, 0x4b5563 },   /* white, grey on a light screen */
-        [WK_PMD]     = { 0xd4a56a, 0xb07a3a },   /* sand */
-        [WK_GLAS]    = { 0x7fa8d6, 0x4f79a8 },   /* soft blue */
-        [WK_TEXTIEL] = { 0xa99bc9, 0x7a6b9e },   /* dusty purple */
-        [WK_KERST]   = { 0x6f9c7e, 0x4a7a5a },   /* grey green */
-        [WK_GROF]    = { 0xb89c80, 0x8a6f52 },   /* clay */
-        [WK_CHEM]    = { 0xcf8f96, 0xa8636b },   /* dusty rose */
+        [WK_REST]    = { 0xaab4c4, 0x283040 },   /* slate */
+        [WK_GFT]     = { 0x5fa86c, 0x2f6e3c },   /* green */
+        [WK_PAPIER]  = { 0x6f8de0, 0x1d4ed8 },   /* blue */
+        [WK_PMD]     = { 0xe88a48, 0xc05a18 },   /* orange */
+        [WK_GLAS]    = { 0xe8c850, 0x9a7a08 },   /* yellow */
+        [WK_TEXTIEL] = { 0xa070d0, 0x60308a },   /* purple */
+        [WK_KERST]   = { 0x4ca860, 0x2f7838 },   /* pine green */
+        [WK_GROF]    = { 0xb87848, 0x804020 },   /* brown */
+        [WK_CHEM]    = { 0xc0c0b8, 0x6a6a62 },   /* light grey */
     };
     if ((unsigned)k >= WK_COUNT) k = WK_REST;
     return C[k][light ? 1 : 0];
