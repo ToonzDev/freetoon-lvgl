@@ -2343,7 +2343,7 @@ static void on_rate_gas_click(lv_event_t * e) {
 static int scr_light_mode = -1;
 
 lv_obj_t * screen_stats_create(void) {
-    if (scr_root && scr_light_mode == settings.home_light_mode) {
+    if (scr_root && scr_light_mode == THEME_KEY) {
         reload_and_render();
         return scr_root;
     }
@@ -2359,7 +2359,7 @@ lv_obj_t * screen_stats_create(void) {
     lbl_rate_elec = NULL;
     btn_rate_gas = NULL;
     lbl_rate_gas = NULL;
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
     btn_prices = NULL;
 
     ui_page_t pg = ui_page_create(tr("Statistieken", "Statistics"), 0);

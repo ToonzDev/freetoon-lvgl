@@ -891,10 +891,10 @@ static void on_scr_event(lv_event_t * e) {
 static int scr_light_mode = -1;
 
 lv_obj_t * screen_meteradapters_create(void) {
-    if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
+    if (scr_root && scr_light_mode == THEME_KEY) return scr_root;
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
     if (tmr) { lv_timer_del(tmr); tmr = NULL; }
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
     g_flow = F_NONE;
 
     ui_page_t pg = ui_page_create(tr("Meetadapters", "Meter adapters"), 0);

@@ -30,7 +30,11 @@ void ck_tile_build(lv_obj_t * parent) {
          * Studio tile): don't leave it at its fixed default spot */
         ui_obj_add_flag(tile_clock, LV_OBJ_FLAG_HIDDEN);
     }
-    ui_obj_set_style_bg_color(tile_clock, lv_color_hex(THEME_CARD_BG), 0);
+    ui_obj_set_style_bg_color(tile_clock, lv_color_hex(theme_tile_bg(0x5b6cff)), 0);
+    if (theme_is_colorful()) {   /* clock: indigo in Kleurrijk */
+        lv_obj_set_style_bg_grad_color(tile_clock, lv_color_hex(theme_tile_bg_bottom(0x5b6cff)), 0);
+        lv_obj_set_style_bg_grad_dir(tile_clock, LV_GRAD_DIR_VER, 0);
+    }
     ui_obj_set_style_border_width(tile_clock, 0, 0);
     lv_obj_set_style_radius(tile_clock, 18, 0);
     lv_obj_set_style_pad_all(tile_clock, 8, 0);

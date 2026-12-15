@@ -426,12 +426,12 @@ static void on_scr_event(lv_event_t * e) {
 static int scr_light_mode = -1;
 
 lv_obj_t * screen_wifi_create(void) {
-    if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
+    if (scr_root && scr_light_mode == THEME_KEY) return scr_root;
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
     /* Rebuild (light-mode/theme toggle): the old timer must go too, or one
      * more paused timer leaks per toggle. */
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
 
     /* ui_page: title left, X right (ui_pop). Scan / Disconnect / Guest QR are header
      * buttons left of the X; the first call is the rightmost. */

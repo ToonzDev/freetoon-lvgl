@@ -97,13 +97,17 @@ static time_t     hol_until = 0;
 
 #define QUICK_ON_BOOST   0xcc7733   /* as Comfort */
 #define QUICK_ON_HOLIDAY 0x557788   /* as Weg (Away) */
+/* Dark-theme button colours: the old blue-grey in Blauw, the theme's own in Donker
+ * and Kleurrijk (theme.h). Selected: blue, purple in Kleurrijk. */
+#define TH_IDLE_DARK  (theme_index() == UI_THEME_BLUE ? 0x243242u : THEME_BTN_BG)
+#define TH_SELECTED   (theme_is_colorful() ? THEME_BTN_ACCENT : 0x3377ccu)
 
 static void quick_style(lv_obj_t * b, lv_obj_t * l, int on, int usable, uint32_t on_col) {
     int light = settings.home_light_mode;
-    ui_obj_set_style_bg_color(b, lv_color_hex(on ? on_col : (light ? 0xd0d8e2 : 0x243242)), 0);
+    ui_obj_set_style_bg_color(b, lv_color_hex(on ? on_col : (light ? 0xd0d8e2 : TH_IDLE_DARK)), 0);
     ui_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff
                                    : !usable ? (light ? 0x8a96a6 : 0x4e6070)
-                                   : (light ? 0x1e2838 : 0x88aabb)), 0);
+                                   : (light ? 0x1e2838 : THEME_TEXT_DIM)), 0);
 }
 
 static void quick_paint(void) {
@@ -375,9 +379,6 @@ static void refresh_cb(lv_timer_t * t) {
         preset = temp_origin;
     }
     int preset_idx = (preset >= 0 && preset <= 3) ? (2 + preset) : -1;
-    static const uint32_t prog_cols[6] = {
-        0x3377cc, 0x3377cc, 0x3377cc, 0x3377cc, 0x3377cc, 0x3377cc   /* grey; the selected one blue */
-    };
     for (int i = 0; i < 6; i++) {
         if (!btn_prog[i]) continue;
         if (i >= 2) {
@@ -393,10 +394,10 @@ static void refresh_cb(lv_timer_t * t) {
         ui_obj_set_style_border_color(btn_prog[i],
                                       lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
         ui_obj_set_style_bg_color(btn_prog[i],
-                                  lv_color_hex(active ? prog_cols[i] : (settings.home_light_mode ? 0xd0d8e2 : 0x243242)), 0);
+                                  lv_color_hex(active ? TH_SELECTED : (settings.home_light_mode ? 0xd0d8e2 : TH_IDLE_DARK)), 0);
         lv_obj_t * bl = lv_obj_get_child(btn_prog[i], 0);
         if (bl) {
-            ui_obj_set_style_text_color(bl, lv_color_hex(active ? 0xffffff : (settings.home_light_mode ? 0x1e2838 : 0x88aabb)), 0);
+            ui_obj_set_style_text_color(bl, lv_color_hex(active ? 0xffffff : (settings.home_light_mode ? 0x1e2838 : THEME_TEXT_DIM)), 0);
         }
     }
 #ifndef WASM_BUILD
@@ -447,7 +448,7 @@ static void refresh_cb(lv_timer_t * t) {
         ui_obj_set_style_text_color(lbl_burner, lv_color_hex(toon_state.burner_on ? 0xff6644 : 0x44aaff), 0);
     } else {
         ui_label_set_text(lbl_burner, tr("Ketel rust", "Boiler idle"));
-        ui_obj_set_style_text_color(lbl_burner, lv_color_hex(0x88aabb), 0);
+        ui_obj_set_style_text_color(lbl_burner, lv_color_hex(THEME_TEXT_DIM), 0);
     }
     ui_obj_add_flag(img_flame,  LV_OBJ_FLAG_HIDDEN);
     ui_obj_add_flag(img_faucet, LV_OBJ_FLAG_HIDDEN);
@@ -488,7 +489,7 @@ static void refresh_cb(lv_timer_t * t) {
 static int scr_light_mode = -1;
 
 lv_obj_t * screen_thermostat_create(void) {
-    if (scr_root && scr_light_mode == settings.home_light_mode) {   /* cached */
+    if (scr_root && scr_light_mode == THEME_KEY) {   /* cached */
 #ifndef WASM_BUILD
         hol_close();                       /* reopened: no holiday dialog left open */
 #endif
@@ -502,7 +503,7 @@ lv_obj_t * screen_thermostat_create(void) {
     btn_boost = lbl_boost = btn_holiday = lbl_holiday = NULL;   /* went with the old screen */
     hol_modal = hol_lbl_date = NULL;
 #endif
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
 
     /* The frame (clock as title, X top right, Weekschema left of it) is ui_page; the rest is ours. */
     th_pg = ui_page_create("--:--", 0);   /* the title is the clock, set by th_header_time() */
@@ -566,7 +567,7 @@ lv_obj_t * screen_thermostat_create(void) {
         const char * names[6] = {tr("Programma", "Scheduled"), tr("Handmatig", "Manual"),
                                  tr("Comfort", "Comfort"), tr("Thuis", "Home"),
                                  tr("Slapen", "Sleep"), tr("Weg", "Away")};
-        uint32_t     cols[6]  = {0x243242, 0x243242, 0x243242, 0x243242, 0x243242, 0x243242};   /* grey; refresh_cb paints the selected one blue */
+        uint32_t     cols[6]  = {TH_IDLE_DARK, TH_IDLE_DARK, TH_IDLE_DARK, TH_IDLE_DARK, TH_IDLE_DARK, TH_IDLE_DARK};   /* grey; refresh_cb paints the selected one blue */
 
         /* Row 1: Mode buttons (0..1) */
         const int bw_mode = SX(170), bh_mode = SY(44), gap_mode = SX(14);

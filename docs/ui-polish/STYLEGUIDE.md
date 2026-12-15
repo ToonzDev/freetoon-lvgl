@@ -79,6 +79,19 @@ Only `THEME_*` from `theme.h` plus named status colours. Both dark and light mod
 | `UI_OK_BG`, `UI_BAD_BG`, `UI_OFFLINE` | filled green/red buttons, grey for unreachable |
 No local `COL_*` aliases and no `lv_color_hex(0x...)` in `screen_*.c`.
 
+### Themes
+`settings.ui_theme` picks one of four palettes in `theme.h` (Settings → Weergave → Scherm → Kleurthema):
+Blauw (default, the classic look), Licht, Donker (graphite) and Kleurrijk (deep purple, every
+home tile in its own accent colour). `settings.home_light_mode` stays 1 only for Licht, so code
+and plugins that only know light/dark keep working; the three dark themes differ only in the
+`THEME_*` tokens. Rules:
+- A screen that caches itself keys on `THEME_KEY`, not on `home_light_mode`.
+- Home tiles get their fill from `make_tile`'s accent colour via `theme_tile_bg()`; an inner panel
+  that covers a whole tile calls `tile_inner_clear()` so the colour shows in Kleurrijk.
+- A raw dark colour in a `home_light_mode ? light : dark` pair shows in all three dark themes:
+  prefer a `THEME_*` token for the dark side.
+- Sim: `SIM_THEME=0..3` renders a theme; `SIM_WIN_SCROLL=<px>` scrolls an open Settings window.
+
 ## 6. Shape
 | Token | px | Use |
 |---|---|---|

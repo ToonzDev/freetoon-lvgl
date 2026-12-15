@@ -544,6 +544,11 @@ typedef struct {
     char  boiler_remote_sender[64];
     /* Weather icons move a little (wxicon.c): rain falls, the sun turns (default 1). */
     int   weather_anim_enabled;
+    /* Colour theme for all screens (theme.h): 0 = Blauw (the classic dark blue),
+     * 1 = Licht, 2 = Donker (graphite), 3 = Kleurrijk (deep purple, coloured tiles).
+     * home_light_mode stays 1 for Licht and 0 for the other three, so plugins and
+     * code that only know light/dark keep working. */
+    int   ui_theme;
 } settings_t;
 
 #define FORECAST_AUTO   0

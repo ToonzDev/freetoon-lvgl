@@ -3,6 +3,7 @@
  * No JSON parser dependency. Loads defaults if file missing.
  */
 #include "settings.h"
+#include "theme.h"
 #include "strutil.h"
 #include "platform.h"
 #include <stdio.h>
@@ -132,6 +133,7 @@ settings_t settings = {
     .anim_birthday_enabled    = 1,
     .anim_seasonal_enabled    = 1,
     .anim_dim_enabled         = 0,
+    .ui_theme                 = -1,  /* -1 = not in toonui.cfg yet: follows home_light_mode */
     .weather_anim_enabled     = 1,   /* also on Toon 1: no measurable CPU cost on .24 (2026-12-13) */
     .anim_duration_sec        = 25,
     .home_theme               = 0,
@@ -499,6 +501,7 @@ void settings_load(void) {
         else if (strcmp(k, "anim_seasonal_enabled") == 0) settings.anim_seasonal_enabled = iv;
         else if (strcmp(k, "anim_dim_enabled")      == 0) settings.anim_dim_enabled = iv;
         else if (strcmp(k, "weather_anim_enabled")  == 0) settings.weather_anim_enabled = iv;
+        else if (strcmp(k, "ui_theme")              == 0) settings.ui_theme = iv;
         else if (strcmp(k, "anim_duration_sec")     == 0) settings.anim_duration_sec = iv;
         else if (strcmp(k, "home_theme")         == 0) settings.home_theme = iv;
         else if (strcmp(k, "home_light_mode")    == 0) settings.home_light_mode = iv;
@@ -672,6 +675,12 @@ autodetect:
     if (!seen_sonos)
         settings.sonos_enabled   = (settings.sonos_host[0] != 0);
     }
+
+    /* Colour theme (theme.h): an older toonui.cfg only has home_light_mode. Keep the
+     * two in step either way: home_light_mode is 1 exactly for Licht. */
+    if (settings.ui_theme < 0 || settings.ui_theme >= UI_THEME_COUNT)
+        settings.ui_theme = settings.home_light_mode ? UI_THEME_LIGHT : UI_THEME_BLUE;
+    settings.home_light_mode = (settings.ui_theme == UI_THEME_LIGHT);
 
     /* Migration: if mqtt_pass is still empty, try to read /mnt/data/mqtt.cfg
      * (host:user:pass format from the legacy single-line tooling). Lets the
@@ -1303,6 +1312,7 @@ static void settings_write_file(void) {
     fprintf(f, "anim_seasonal_enabled=%d\n", settings.anim_seasonal_enabled);
     fprintf(f, "anim_dim_enabled=%d\n", settings.anim_dim_enabled);
     fprintf(f, "weather_anim_enabled=%d\n", settings.weather_anim_enabled);
+    fprintf(f, "ui_theme=%d\n", settings.ui_theme);
     fprintf(f, "anim_duration_sec=%d\n", settings.anim_duration_sec);
     fprintf(f, "home_theme=%d\n", settings.home_theme);
     fprintf(f, "home_light_mode=%d\n", settings.home_light_mode);

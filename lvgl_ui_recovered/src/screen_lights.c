@@ -338,12 +338,12 @@ static int scr_light_mode = -1;
 
 lv_obj_t * screen_lights_create(void) {
     /* Singleton scaffold; rows are (re)built on SCREEN_LOADED. */
-    if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
+    if (scr_root && scr_light_mode == THEME_KEY) return scr_root;
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
     /* Rebuild (light-mode/theme toggle): the old timer must go too, or one
      * more paused timer leaks per toggle. */
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
 
     ui_page_t pg = ui_page_create(tr("Apparaten", "Devices"), 0);
     scr_root = pg.root;

@@ -553,7 +553,7 @@ lv_obj_t * screen_forecast_create(void) {
 #ifdef SIM
     if (getenv("SIM_FC_VIEW")) fc_view_mode = atoi(getenv("SIM_FC_VIEW"));   /* 0 radar, 1 = 3 h, 2 = 24 h */
 #endif
-    if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
+    if (scr_root && scr_light_mode == THEME_KEY) return scr_root;
     if (scr_root) {
         radar_free_all();
         lv_obj_del(scr_root);
@@ -571,7 +571,7 @@ lv_obj_t * screen_forecast_create(void) {
         radar_frame_obj = NULL;
         radar_track = radar_buffer = NULL;
     }
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
 
     /* The page has no title text of its own: the left column is the radar (a fixed-size picture, it
      * cannot move under a 70 px header) and the report title sits in the right column (lbl_title).
