@@ -14,6 +14,8 @@
  * the same busy buttons (the installer's log tells; the app update is a flag in memory).
  */
 
+#include "platform.h"
+#include "minijson.h"
 #include "update_modal.h"
 #include "update_check.h"
 #include "update_view.h"
@@ -25,6 +27,8 @@
 #include "screens.h"
 #include "ui_page.h"
 #include "ui_style.h"
+#include <fcntl.h>
+#include <sys/wait.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,11 +124,13 @@ static long        s_opened_epoch = 0;
 static struct {
     lv_obj_t * status, * hdr_spin;
     lv_obj_t * cur_val, * latest_val, * cur_lbl, * latest_lbl;
+    lv_obj_t * retoon_lbl, * retoon_val;
     lv_obj_t * seg, * seg_stable, * seg_beta;
     lv_obj_t * notes_title, * notes_body, * more_btn;
     lv_obj_t * card_ft, * sw_ft, * card_apps, * sw_apps, * apps_line, * apps_chev;
     lv_obj_t * b_skip, * b_skip_lbl, * b_apps, * b_apps_lbl, * b_install, * b_install_lbl;
-    lv_obj_t * b_apps_spin, * b_install_spin;
+    lv_obj_t * b_retoon, * b_retoon_lbl;
+    lv_obj_t * b_apps_spin, * b_install_spin, * b_retoon_spin;
 } W;
 
 /* Install state */
@@ -147,11 +153,90 @@ static int  s_restart_asked = 0;
 static int s_apps_updating = 0;
 static int s_apps_failed = 0;
 
+/* ReToon OS updater state (toon-update check / install -> /run/toon/update) */
+static int s_rt_running = 0;
+static int s_rt_installing = 0;
+
+typedef struct {
+    char state[24];
+    char app[32];
+    char text[128];
+} rt_status_t;
+
+static void read_retoon_version(char * out, size_t n) {
+    out[0] = '\0';
+    FILE * f = fopen("/etc/retoon-version", "r");
+    if (!f) return;
+    if (fgets(out, (int)n, f)) {
+        size_t len = strlen(out);
+        while (len > 0 && (out[len - 1] == '\n' || out[len - 1] == '\r' || out[len - 1] == ' '))
+            out[--len] = '\0';
+    }
+    fclose(f);
+}
+
+static int read_retoon_status(rt_status_t * st) {
+    memset(st, 0, sizeof *st);
+    FILE * f = fopen("/run/toon/update", "r");
+    if (!f) return 0;
+    char buf[1024];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    mj_str(buf, "state", st->state, sizeof st->state);
+    mj_str(buf, "app", st->app, sizeof st->app);
+    mj_str(buf, "text", st->text, sizeof st->text);
+    return st->state[0] != '\0';
+}
+
+static void start_retoon_cmd(int install);
+
+static void * retoon_thread(void * arg) {
+    int install = (int)(intptr_t)arg;
+    pid_t pid = fork();
+    if (pid == 0) {
+        int fd = open("/dev/null", O_RDWR);
+        if (fd >= 0) {
+            dup2(fd, STDIN_FILENO);
+            dup2(fd, STDOUT_FILENO);
+            dup2(fd, STDERR_FILENO);
+            if (fd > 2) close(fd);
+        }
+        char * const argv[] = {
+            "sh", "-c",
+            install ? "toon-update install" : "toon-update check",
+            NULL
+        };
+        execv("/bin/sh", argv);
+        _exit(127);
+    }
+    if (pid > 0) {
+        int status = 0;
+        waitpid(pid, &status, 0);
+    }
+    if (install) __atomic_store_n(&s_rt_installing, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_rt_running, 0, __ATOMIC_RELEASE);
+    return NULL;
+}
+
 /* Test hooks */
 static int s_test_no_check = 0;
 static int s_test_no_spawn = 0;
 static int s_test_checks = 0;       /* how often a check was asked for (counted even when no_check is set) */
 static int s_test_restarts = 0;     /* how often the screen asked for a UI restart */
+
+static void start_retoon_cmd(int install) {
+    if (s_test_no_spawn) return;
+    if (__atomic_exchange_n(&s_rt_running, 1, __ATOMIC_ACQ_REL) != 0) return;
+    if (install) __atomic_store_n(&s_rt_installing, 1, __ATOMIC_RELEASE);
+    pthread_t t;
+    if (pthread_create(&t, NULL, retoon_thread, (void *)(intptr_t)install) == 0) {
+        pthread_detach(t);
+    } else {
+        if (install) __atomic_store_n(&s_rt_installing, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_rt_running, 0, __ATOMIC_RELEASE);
+    }
+}
 
 /* The one place the screen asks for a UI restart (so a test can count them).
  *
@@ -417,6 +502,18 @@ static void on_apps(lv_event_t * e) {
     if (s_test_no_spawn) { /* the test ends it itself */ }
     else if (pthread_create(&t, NULL, apps_thread, NULL) == 0) pthread_detach(t);
     else __atomic_store_n(&s_apps_updating, 0, __ATOMIC_RELEASE);
+    update_modal_tick();
+}
+
+static void on_retoon(lv_event_t * e) {
+    (void)e;
+    if (s_busy) return;
+    rt_status_t st;
+    if (read_retoon_status(&st) && !strcmp(st.state, "done")) {
+        ui_request_reboot();
+        return;
+    }
+    start_retoon_cmd(1);
     update_modal_tick();
 }
 
@@ -794,6 +891,29 @@ static void apply_buttons(const upd_view_t * v, const upd_in_t * in) {
         btn_text(W.b_apps, W.b_apps_lbl, &W.b_apps_spin, t, v->apps_busy);
         place(W.b_apps, right_edge - aw, by, aw, bh);
         set_usable(W.b_apps, v->apps_busy ? 1 : v->buttons_enabled);   /* the busy one stays bright */
+        right_edge -= aw + gap;
+    }
+
+    if (W.b_retoon) {
+        rt_status_t rt;
+        int rt_has = read_retoon_status(&rt);
+        int rt_busy = (__atomic_load_n(&s_rt_installing, __ATOMIC_ACQUIRE) &&
+                       __atomic_load_n(&s_rt_running, __ATOMIC_ACQUIRE)) ||
+                      (rt_has && !strcmp(rt.state, "working"));
+        int rt_done = rt_has && !strcmp(rt.state, "done");
+        int rt_avail = rt_has && (!strcmp(rt.state, "available") || !strcmp(rt.state, "error"));
+        int show_rt = rt_busy || rt_done || rt_avail;
+        set_hidden(W.b_retoon, !show_rt);
+        if (show_rt) {
+            const lv_coord_t rw = SX(240);
+            if (rt_busy) snprintf(t, sizeof t, "%s", tr("ReToon bijwerken", "Updating ReToon"));
+            else if (rt_done) snprintf(t, sizeof t, "%s", tr("Herstarten", "Restart"));
+            else if (rt.app[0]) snprintf(t, sizeof t, "Update ReToon %s", rt.app);
+            else snprintf(t, sizeof t, "%s", tr("Update ReToon", "Update ReToon"));
+            btn_text(W.b_retoon, W.b_retoon_lbl, &W.b_retoon_spin, t, rt_busy);
+            place(W.b_retoon, right_edge - rw, by, rw, bh);
+            set_usable(W.b_retoon, rt_busy ? 1 : v->buttons_enabled);
+        }
     }
 }
 
@@ -839,12 +959,46 @@ static void refresh(void) {
     int apps_up = __atomic_load_n(&s_apps_updating, __ATOMIC_ACQUIRE);
     in.apps_updating = apps_up;
     in.apps_n = app_updates_get(NULL, 0);
+    int rt_on = platform_is_retoon();
+    rt_status_t rt;
+    int rt_has = rt_on ? read_retoon_status(&rt) : 0;
+    int rt_running = rt_on ? __atomic_load_n(&s_rt_running, __ATOMIC_ACQUIRE) : 0;
+    int rt_working = rt_on && ((rt_running && __atomic_load_n(&s_rt_installing, __ATOMIC_ACQUIRE)) ||
+                               (rt_has && !strcmp(rt.state, "working")));
     upd_view_t v;
     upd_view_compute(&in, &v);
-    s_busy = installing || apps_up;
+    if (rt_working) {
+        v.buttons_enabled = 0;
+        v.controls_enabled = 0;
+    }
+    s_busy = installing || apps_up || rt_working;
 
     apply_header(&v, &snap, ph, &lg);
     apply_facts(&v, &snap);
+    if (W.retoon_val) {
+        const char * rtxt = "-";
+        uint32_t rcol = THEME_TEXT_DIM;
+        if (rt_working) {
+            rtxt = tr("Installeren...", "Installing...");
+            rcol = UI_AMBER;
+        } else if (rt_has && !strcmp(rt.state, "done")) {
+            rtxt = tr("Herstart nodig", "Restart needed");
+            rcol = THEME_TEXT_HI;
+        } else if (rt_has && !strcmp(rt.state, "available")) {
+            rtxt = rt.app[0] ? rt.app : tr("Beschikbaar", "Available");
+            rcol = UI_AMBER;
+        } else if (rt_has && !strcmp(rt.state, "current")) {
+            rtxt = tr("Actueel", "Up to date");
+            rcol = THEME_TEXT_HI;
+        } else if (rt_has && !strcmp(rt.state, "error")) {
+            rtxt = rt.text[0] ? rt.text : tr("Fout", "Error");
+            rcol = UI_AMBER;
+        } else if (rt_running || (rt_has && !strcmp(rt.state, "checking"))) {
+            rtxt = tr("Controleren...", "Checking...");
+        }
+        set_text(W.retoon_val, rtxt);
+        set_color(W.retoon_val, rcol);
+    }
     apply_notes(&snap);
     apply_switches(&v, &in);
     apply_buttons(&v, &in);
@@ -930,6 +1084,21 @@ void update_modal_open(lv_obj_t * parent) {
         lv_obj_t * ln = mk_card(facts, pad, SY(16) + i * row + SY(42), fw - 2 * pad, 1, THEME_BORDER);
         lv_obj_set_style_radius(ln, 0, 0);
     }
+    if (platform_is_retoon()) {
+        char rt_ver[32], rt_lbl[64];
+        read_retoon_version(rt_ver, sizeof rt_ver);
+        if (rt_ver[0]) snprintf(rt_lbl, sizeof rt_lbl, "ReToon OS (%s)", rt_ver);
+        else snprintf(rt_lbl, sizeof rt_lbl, "ReToon OS");
+        W.retoon_lbl = mk_label(facts, SF(16), THEME_TEXT_DIM, rt_lbl);
+        lv_obj_align(W.retoon_lbl, LV_ALIGN_TOP_LEFT, pad, SY(16) + 2 * row + SY(6));
+        W.retoon_val = mk_label(facts, SF(16), THEME_TEXT_DIM, "-");
+        lv_label_set_long_mode(W.retoon_val, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(W.retoon_val, fw - 2 * pad - SX(180));
+        lv_obj_set_style_text_align(W.retoon_val, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(W.retoon_val, LV_ALIGN_TOP_RIGHT, -pad, SY(16) + 2 * row + SY(6));
+        lv_obj_t * ln = mk_card(facts, pad, SY(16) + 2 * row + SY(42), fw - 2 * pad, 1, THEME_BORDER);
+        lv_obj_set_style_radius(ln, 0, 0);
+    }
     /* channel toggle: Stable | Beta */
     lv_obj_t * chl = mk_label(facts, SF(16), THEME_TEXT_DIM, tr("Kanaal", "Channel"));
     lv_obj_align(chl, LV_ALIGN_BOTTOM_LEFT, pad, -SY(26));
@@ -1000,13 +1169,20 @@ void update_modal_open(lv_obj_t * parent) {
     W.b_skip    = mk_btn(root, 0x6a5424, on_skip, &W.b_skip_lbl);
     W.b_apps    = mk_btn(root, c_blue(), on_apps, &W.b_apps_lbl);
     W.b_install = mk_btn(root, UI_OK_BG, on_install, &W.b_install_lbl);
+    if (platform_is_retoon()) {
+        W.b_retoon = mk_btn(root, UI_OK_BG, on_retoon, &W.b_retoon_lbl);
+        lv_obj_add_flag(W.b_retoon, LV_OBJ_FLAG_HIDDEN);
+    }
     lv_obj_set_style_bg_color(W.b_skip, lv_color_hex(settings.home_light_mode ? 0xd97706 : 0x6a5424), 0);
 
     refresh();
     s_timer = lv_timer_create(on_timer, 500, NULL);
     /* The check when the screen opens. Not while something updates: the answer would not change
      * what that does, and the network is busy. */
-    if (!s_install_pinned && !__atomic_load_n(&s_apps_updating, __ATOMIC_ACQUIRE)) start_check();
+    if (!s_install_pinned && !__atomic_load_n(&s_apps_updating, __ATOMIC_ACQUIRE)) {
+        start_check();
+        if (platform_is_retoon() && !s_test_no_check) start_retoon_cmd(0);
+    }
     refresh();
 }
 
