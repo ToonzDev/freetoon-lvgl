@@ -1665,7 +1665,7 @@ static void fit_slot_ends(lv_obj_t * title, lv_obj_t * sub) {
     lv_coord_t tw = lv_obj_get_content_width(pt);
     lv_coord_t th = lv_obj_get_height(pt);
     if (tw <= 0 || th < 110) return;  /* horizontal 1-row tiles keep their compact layout */
-    int base = (th >= 180) ? 28 : (th >= 130 ? 22 : 18);
+    int base = (th >= 150) ? 28 : (th >= 110 ? 22 : 18);
 #ifdef TOON1
     if (base > 22) base = 22;
     else if (base == 22) base = 20;
@@ -1709,7 +1709,7 @@ static void render_meta_into(const integration_meta_t * m,
             lv_obj_set_width(main, LV_SIZE_CONTENT);
             lv_label_set_long_mode(main, LV_LABEL_LONG_CLIP);
             lv_coord_t th = pt ? lv_obj_get_height(pt) : 0;
-            int start_px = (th >= 190) ? 48 : (th >= 150 ? 36 : (th >= 120 ? 28 : 22));
+            int start_px = (th >= 150) ? 48 : (th >= 125 ? 36 : (th >= 110 ? 28 : 22));
             static const int VSTEPS[] = { 48, 36, 28, 22, 18, 14 };
             const lv_font_t * vf = SF(14);
             for (unsigned i = 0; i < sizeof VSTEPS / sizeof VSTEPS[0]; i++) {
