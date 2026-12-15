@@ -1,228 +1,293 @@
 #!/usr/bin/env python3
 """
-Waste icons, drawn like the weather icons (gen_wx_layers.py): flat shapes at 8x size, scaled down.
+Waste icons: one kliko (rubbish bin) that all types share, with the waste type drawn inside it.
+Kerstboom and grofvuil are too big for the bin, so they stand in front of it.
 
-An icon is two alpha layers that wasteicon.c stacks and tints: the kliko behind (grey) and the
-waste type in front (its own colour). The symbol cuts a small gap out of the bin layer, so the two
-never melt into one blob. Layers are 8-bit alpha at 40 and 80 px, like the weather layers, each cut to
-the box that holds its shapes (the offsets are in the tables). (4-bit alpha, half the size again, drew
-nothing in the simulator.)
+An icon is two 8-bit alpha layers that wasteicon.c stacks: the bin (light grey, the same for every
+type) and the picture in the type's own colour (wastekind.c).
+Every size is drawn on its own pixel grid (not scaled from one master), because scaled
+thin lines are what made the first icons fuzzy:
+  - every corner is snapped to a whole pixel, so horizontal and vertical edges are crisp;
+  - strokes are a whole number of pixels wide (bin 2-4 px, symbol 1-3 px);
+  - the 8x supersampling only smooths the diagonals and curves.
+The design is on an 80 x 80 grid; it is scaled to each size in SIZES with those snaps.
+wasteicon.c picks the largest size that fits, so nothing is ever zoomed at run time.
 
   gen_waste_icons.py                 -> writes wasteicon_data.h (next to this script)
-  gen_waste_icons.py --preview X.png -> also writes a PNG sheet (dark, 80 and 40 px)
+  gen_waste_icons.py --preview X.png -> also writes a PNG sheet (dark, every size, 1x and 4x)
 
 The order of TYPES must match waste_kind_t in wastekind.h.
 """
-import math, os, sys
+import os, sys
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageChops
+from PIL import Image, ImageDraw
 
-SS = 8          # supersampling
-BPP_UNUSED = 0
-G = 80          # design grid: every coordinate below is on an 80 x 80 grid
-
-
-def canvas():
-    return Image.new('L', (G * SS, G * SS), 0)
+SS = 8                                   # supersampling
+SIZES = (32, 40, 48, 56, 64, 80)         # native sizes in px; wasteicon.c picks the largest <= wanted
 
 
-def poly(d, pts, fill=255):
-    d.polygon([(x * SS, y * SS) for x, y in pts], fill=fill)
+class Grid:
+    """Drawing on a size x size px icon, in coordinates of the 80 x 80 design grid."""
+
+    def __init__(self, n):
+        self.n = n
+        self.sw_bin = max(2, round(n / 24))        # stroke of the bin, whole px
+        self.sw_sym = max(1, round(n / 36))        # stroke of the symbol, whole px
+        self.sc, self.ox, self.oy = 1.0, 0.0, 0.0  # symbol transform: design (x, y) -> sc * (x, y) + (ox, oy)
+
+    def S(self, v):
+        return int(round(v * self.n / 80))
+
+    def X(self, v):
+        return self.S(v * self.sc + self.ox)
+
+    def Y(self, v):
+        return self.S(v * self.sc + self.oy)
+
+    def _new(self):
+        im = Image.new('L', (self.n * SS, self.n * SS), 0)
+        return im, ImageDraw.Draw(im)
+
+    def _arr(self, im):
+        return np.asarray(im) > 127
+
+    def poly(self, pts):
+        im, d = self._new()
+        d.polygon([(self.X(x) * SS, self.Y(y) * SS) for x, y in pts], fill=255)
+        return self._arr(im)
+
+    def box(self, x0, y0, x1, y1):
+        a, b, c, d = self.X(x0), self.Y(y0), self.X(x1), self.Y(y1)
+        return [a * SS, b * SS, max(c, a + 1) * SS - 1, max(d, b + 1) * SS - 1]      # at least 1 px
+
+    def rrect(self, x0, y0, x1, y1, r=0):
+        im, d = self._new()
+        d.rounded_rectangle(self.box(x0, y0, x1, y1), radius=r * self.sc * self.n / 80 * SS, fill=255)
+        return self._arr(im)
+
+    def ell(self, x0, y0, x1, y1):
+        im, d = self._new()
+        d.ellipse(self.box(x0, y0, x1, y1), fill=255)
+        return self._arr(im)
+
+    def cut_line(self, mask, pts, px):
+        """take a line of `px` whole pixels out of the mask"""
+        im, d = self._new()
+        d.line([(self.X(x) * SS, self.Y(y) * SS) for x, y in pts], fill=255, width=int(px * SS), joint='curve')
+        return mask & ~self._arr(im)
+
+    def erode(self, a, k):
+        """a disc of radius k (in supersampled px) taken off the shape's edge"""
+        k = int(k)
+        if k <= 0:
+            return a
+        def sh(x, dx, ax):
+            out = np.zeros_like(x)
+            n = x.shape[ax]
+            src = [slice(None)] * 2; dst = [slice(None)] * 2
+            if dx >= 0:
+                src[ax] = slice(dx, n); dst[ax] = slice(0, n - dx)
+            else:
+                src[ax] = slice(0, n + dx); dst[ax] = slice(-dx, n)
+            out[tuple(dst)] = x[tuple(src)]
+            return out
+        H = [a]
+        for h in range(1, k + 1):
+            H.append(H[-1] & sh(a, h, 1) & sh(a, -h, 1))
+        out = np.ones_like(a)
+        for dy in range(-k, k + 1):
+            out &= sh(H[int((k * k - dy * dy) ** 0.5)], dy, 0)
+        return out
+
+    def outline(self, a, sw):
+        return a & ~self.erode(a, sw * SS)
+
+    def grow(self, a, px):
+        return ~self.erode(~a, px * SS)
+
+    def front(self, back, fr, gap=None):
+        """`fr` in front of `back`: a gap is cut out of the back around it"""
+        gap = self.sw_sym + 1 if gap is None else gap
+        return (back & ~self.grow(fr, gap)) | fr
+
+    def to_alpha(self, a):
+        im = Image.fromarray((a * 255).astype(np.uint8), 'L')
+        return im.resize((self.n, self.n), Image.BOX)
 
 
-def rrect(d, x0, y0, x1, y1, r, fill=255):
-    d.rounded_rectangle([x0 * SS, y0 * SS, x1 * SS, y1 * SS], radius=r * SS, fill=fill)
+# ---------------------------------------------------------------- the kliko, shared
+def bin_masks(g):
+    """(bin, bin without the part a big symbol stands in front of is made by wasteicon front())"""
+    sw = g.sw_bin
+    lid = g.rrect(10, 10, 70, 18, 2)
+    handle = g.rrect(30, 3, 50, 11, 3)
+    body = g.poly(body_poly())
+    o = g.outline(body, sw) & ~lid
+    o |= g.outline(handle, sw) & ~lid
+    o |= g.outline(lid, sw)
+    return o
 
 
-def circ(d, x, y, r, fill=255):
-    d.ellipse([(x - r) * SS, (y - r) * SS, (x + r) * SS, (y + r) * SS], fill=fill)
+# ---------------------------------------------------------------- the waste types
+# Each returns (symbol mask, True when it stands in front of the bin instead of inside it)
+def sym_rest(g):          # solid bin bag: pointed knot on top, tie line and two folds cut out
+    u = g.ell(26, 38, 54, 67) | g.poly([(35, 33), (45, 33), (49, 44), (31, 44)]) \
+        | g.poly([(35, 34), (31, 27), (40, 32)]) | g.poly([(45, 34), (49, 27), (40, 32)])
+    u = g.cut_line(u, [(33, 38), (47, 38)], 1)                              # the tie
+    u = g.cut_line(u, [(33, 52), (36, 60)], 1)                              # folds
+    return g.cut_line(u, [(47, 50), (44, 58)], 1), False
 
 
-def line(d, x0, y0, x1, y1, w, fill=255):
-    d.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=fill, width=int(w * SS))
-    circ(d, x0, y0, w / 2, fill)
-    circ(d, x1, y1, w / 2, fill)
+def sym_gft(g):           # solid eaten apple core with a leaf, the seeds cut out
+    core = g.poly([(30, 38), (35, 36), (40, 38), (45, 36), (50, 38), (47, 44), (44, 49), (47, 55), (50, 60),
+                   (45, 63), (40, 61), (35, 63), (30, 60), (33, 55), (36, 49), (33, 44)])
+    m = core & ~(g.ell(36, 49, 38.5, 54) | g.ell(41.5, 49, 44, 54))          # seeds
+    m |= g.rrect(39, 30, 41, 38)                                           # stalk
+    m |= g.poly([(41, 31), (46, 27), (51, 29), (50, 33), (45, 34)])        # leaf
+    return m, False
 
 
-def interp(prof, y):
-    """smooth (cosine) interpolation between (y, value) pairs"""
-    if y <= prof[0][0]:
-        return prof[0][1]
-    for (y0, v0), (y1, v1) in zip(prof, prof[1:]):
-        if y <= y1:
-            t = (1 - math.cos((y - y0) / (y1 - y0) * math.pi)) / 2
-            return v0 + (v1 - v0) * t
-    return prof[-1][1]
+def sym_papier(g):        # a solid sheet: folded corner and three lines of text cut out
+    page = g.poly([(27, 22), (43, 22), (53, 32), (53, 62), (27, 62)])
+    page = g.cut_line(page, [(43, 22), (43, 32), (53, 32)], 1)              # the fold
+    for y in (42, 48, 54):                                                  # text, at every size
+        page = g.cut_line(page, [(32, y), (48, y)], 1)
+    return page, False
 
 
-def slices(d, cx, yb, yt, left, right):
-    """fill a shape from a half-width profile per side, in thin horizontal slices"""
-    y = yt
-    while y <= yb:
-        l, r = interp(left, y), interp(right, y)
-        if l > 0 or r > 0:
-            d.rectangle([(cx - l) * SS, y * SS, (cx + r) * SS, (y + 0.3) * SS], fill=255)
-        y += 0.25
+def sym_pmd(g):           # solid plastic bottle with a drink carton in front, overlapping a little
+    bottle = g.rrect(27, 24, 33, 29) | g.poly([(27, 29), (33, 29), (33, 34), (38, 40), (38, 64), (22, 64), (22, 40),
+                                               (27, 34)])
+    if g.n >= 48:
+        bottle = g.cut_line(bottle, [(22, 50), (38, 50)], 1)
+        bottle = g.cut_line(bottle, [(22, 56), (38, 56)], 1)
+    carton = g.poly([(34, 48), (39, 41), (54, 41), (54, 64), (34, 64)])     # lower than the bottle
+    carton = g.cut_line(carton, [(34, 48), (54, 48)], 1)                    # the roof
+    return g.front(bottle, carton), False
 
 
-def halo_cut(base, other, gap):
-    """take a margin of `gap` grid units around `other` out of `base`"""
-    return ImageChops.subtract(base, other.filter(ImageFilter.MaxFilter(2 * int(gap * SS) + 1)))
+def sym_glas(g):          # big bottle, wine glass in front, overlapping a little
+    bottle = g.rrect(29, 24, 35, 42) | g.rrect(24, 40, 40, 66, 3)
+    glass = g.poly([(36, 42), (56, 42), (55, 53), (46, 60), (37, 53)]) | g.rrect(45, 59, 47, 65) \
+        | g.rrect(39, 64, 53, 66)
+    return g.front(bottle, glass), False
 
 
-# ---------------------------------------------------------------- the kliko, behind
-def bin_layer():
-    im = canvas(); d = ImageDraw.Draw(im)
-    circ(d, 63, 66, 6.5)                                                 # wheel
-    poly(d, [(33, 24), (67, 24), (63, 69), (37, 69)])                    # tapered body
-    rrect(d, 30, 15, 70, 24, 3)                                          # lid
-    rrect(d, 40, 10, 60, 15.5, 2.2)                                      # handle
-    for x in (45, 55):                                                   # ribs
-        line(d, x, 31, x - 0.8, 62, 1.6, fill=0)
-    return im
+def sym_textiel(g):       # t-shirt
+    shirt = g.poly([(32, 28), (36, 26), (44, 26), (48, 28), (55, 35), (51, 41), (48, 38), (48, 60), (32, 60),
+                    (32, 38), (29, 41), (25, 35)])
+    return shirt & ~g.ell(35, 22, 45, 31), False
 
 
-# ---------------------------------------------------------------- the waste types, in front
-def sym_rest():          # tied bin bag
-    im = canvas(); d = ImageDraw.Draw(im)
-    prof = [(40, 3.5), (45, 5), (50, 10), (56, 15), (62, 18.5), (68, 18), (72, 13), (73.5, 6), (74, 0)]
-    slices(d, 29, 74, 40, prof, prof)
-    poly(d, [(26, 42), (32, 42), (33, 36), (25, 36)])
-    poly(d, [(25, 37), (18, 31), (21, 28), (29, 34), (37, 28), (40, 31), (33, 37)])    # the knot's ears
-    line(d, 25.5, 46, 32.5, 43.5, 1.3, fill=0)                                          # the tie
-    line(d, 19, 58, 22, 68, 1.5, fill=0); line(d, 38, 58, 36, 67, 1.5, fill=0)           # folds
-    return im
+def sym_chem(g):          # one big battery with a bolt (a bulb next to it was too small to read)
+    x0, y0, x1, y1 = 30, 34, 50, 66
+    bat = g.rrect(x0, y0, x1, y1, 3) | g.rrect(37, y0 - 4, 43, y0)          # body and terminal
+    w, h = x1 - x0, y1 - y0
+    bolt = [(40 + w * .15, y0 + h * .14), (40 - w * .3, y0 + h * .56), (40 - w * .02, y0 + h * .56),
+            (40 - w * .15, y0 + h * .88), (40 + w * .3, y0 + h * .42), (40 + w * .02, y0 + h * .42)]
+    return bat & ~g.poly(bolt), False
 
 
-def sym_gft():           # eaten apple core and a fish bone
-    im = canvas(); d = ImageDraw.Draw(im)
-    # ragged bites: small irregular steps on top of the big waves
-    L = [(41, 6), (43, 9.5), (46, 9.9), (48, 8.2), (50, 6.4), (52, 5.2), (54, 6.4), (56, 4.6), (58.5, 5.6), (61, 4.4),
-         (63, 7.4), (65, 8.6), (67, 9.8), (69, 8.2), (71, 9.6), (72.5, 7.6), (73.5, 5.5), (74, 0)]
-    R = [(41, 6), (43, 9), (45, 10), (47.5, 8.6), (49.5, 7.2), (51, 5.6), (53, 6.8), (55, 4.8), (57.5, 6.2), (59.5, 4.6),
-         (62, 6.6), (64, 5.4), (66, 8.8), (68, 9.8), (70, 8.4), (71.5, 9.8), (73, 6.2), (74, 0)]
-    slices(d, 20, 74, 41, L, R)
-    circ(d, 20, 43.5, 2.2, fill=0)
-    line(d, 20, 44, 23.5, 34, 2.1)                                       # stalk
-    d.ellipse([34.5 * SS, 34 * SS, 46.5 * SS, 47 * SS], fill=255)        # fish: head with an eye
-    circ(d, 40.5, 39.5, 1.6, fill=0)
-    d.rectangle([39.5 * SS, 46 * SS, 41.5 * SS, 66 * SS], fill=255)      # spine
-    for y, w in ((49, 6.2), (53.5, 7), (58, 6.4), (62.2, 5.2)):          # ribs
-        rrect(d, 40.5 - w, y, 40.5 - 1.8, y + 2.4, 1.2); rrect(d, 40.5 + 1.8, y, 40.5 + w, y + 2.4, 1.2)
-    poly(d, [(40.5, 64), (44.5, 72.5), (36.5, 72.5)])                    # tail
-    return im
+def sym_kerst(g):         # christmas tree, in front
+    tree = g.poly([(38, 8), (48, 24), (44, 24), (54, 40), (49, 40), (60, 58), (43, 58), (43, 72), (33, 72), (33, 58),
+                   (16, 58), (27, 40), (22, 40), (32, 24), (28, 24)])
+    return tree, True
 
 
-def sym_papier():        # two sheets, text cut out of the front one
-    im = canvas(); d = ImageDraw.Draw(im)
-    rrect(d, 13, 37, 36, 65, 2.2)
-    rrect(d, 22, 44, 46, 72, 2.2, fill=0)
-    rrect(d, 25, 47, 47, 72, 2.2)
-    for y in (54, 59, 64):
-        line(d, 29, y, 43, y, 1.7, fill=0)
-    return im
+def sym_grof(g):          # armchair, in front
+    chair = g.rrect(22, 32, 54, 56, 6) | g.rrect(14, 44, 26, 66, 5) | g.rrect(50, 44, 62, 66, 5) \
+        | g.rrect(24, 52, 52, 66, 3) | g.rrect(18, 64, 23, 72) | g.rrect(53, 64, 58, 72)
+    chair = g.cut_line(chair, [(26, 50), (26, 65)], 1)
+    chair = g.cut_line(chair, [(50, 50), (50, 65)], 1)
+    if g.n >= 64:
+        chair = g.cut_line(chair, [(34, 37), (42, 39), (34, 41), (42, 43), (34, 45)], 1)
+    return chair, True
 
 
-def sym_pmd():           # ribbed plastic bottle in front of a drink carton
-    im = canvas(); d = ImageDraw.Draw(im)
-    poly(d, [(27, 45), (34, 37), (47, 37), (47, 72), (27, 72)])
-    line(d, 40, 45, 40, 72, 1.4, fill=0); line(d, 27, 45, 40, 45, 1.2, fill=0); line(d, 34, 37, 40, 45, 1.2, fill=0)
-    b = canvas(); bd = ImageDraw.Draw(b)
-    rrect(bd, 14.5, 33, 22.5, 37, 1.2)
-    poly(bd, [(15.5, 37), (21.5, 37), (21.5, 41), (26, 46), (26, 72), (10, 72), (10, 46), (15.5, 41)])
-    for y in (58, 62.5, 67):
-        bd.rectangle([10 * SS, y * SS, 26 * SS, (y + 1.3) * SS], fill=0)
-    return ImageChops.add(halo_cut(im, b, 1.6), b)
-
-
-def sym_glas():          # big bottle, small wine glass
-    im = canvas(); d = ImageDraw.Draw(im)
-    rrect(d, 20, 31, 28, 35.5, 1.2)
-    poly(d, [(21, 35), (27, 35), (27, 46), (33, 53), (33, 72), (15, 72), (15, 53), (21, 46)])
-    d.rectangle([15 * SS, 58 * SS, 33 * SS, 60 * SS], fill=0)            # label edge
-    g = canvas(); gd = ImageDraw.Draw(g)
-    poly(gd, [(37, 55), (50, 55), (49, 63), (46, 67), (41, 67), (38, 63)])
-    rrect(gd, 42.3, 66, 44.7, 72, 0); rrect(gd, 38, 71, 49, 73.5, 1.2)
-    return ImageChops.add(halo_cut(im, g, 1.8), g)
-
-
-def sym_textiel():       # t-shirt
-    im = canvas(); d = ImageDraw.Draw(im)
-    poly(d, [(21, 37), (27, 35), (30, 40), (33, 35), (39, 37), (47, 45), (42, 51), (38, 48),
-             (38, 70), (22, 70), (22, 48), (18, 51), (13, 45)])
-    return im
-
-
-def sym_kerst():         # christmas tree
-    im = canvas(); d = ImageDraw.Draw(im)
-    poly(d, [(30, 33), (38, 47), (34, 47), (41, 58), (36, 58), (45, 69), (15, 69), (24, 58), (19, 58), (26, 47), (22, 47)])
-    rrect(d, 27, 68, 33, 73, 1)
-    circ(d, 30, 32, 1.5)
-    return im
-
-
-def sym_grof():          # wardrobe = bulky waste
-    im = canvas(); d = ImageDraw.Draw(im)
-    rrect(d, 15, 34, 45, 68, 2)
-    line(d, 30, 36, 30, 66, 1.5, fill=0)
-    circ(d, 27, 52, 1.4, fill=0); circ(d, 33, 52, 1.4, fill=0)
-    line(d, 19, 68, 19, 72, 2.6); line(d, 41, 68, 41, 72, 2.6)
-    return im
-
-
-def sym_chem():          # light bulb and a battery
-    im = canvas(); d = ImageDraw.Draw(im)
-    circ(d, 24, 47, 11.5)
-    poly(d, [(16.5, 53), (31.5, 53), (28.5, 62), (19.5, 62)])
-    rrect(d, 18, 62, 30, 64.5, 1.2)
-    for y in (66, 69.5):
-        rrect(d, 18.5, y, 29.5, y + 2, 1)
-    rrect(d, 22, 71, 26, 73.5, 1)
-    b = canvas(); bd = ImageDraw.Draw(b)
-    rrect(bd, 42, 50, 46, 53, 1); rrect(bd, 37, 52, 51, 73, 3)
-    poly(bd, [(45, 55), (40.5, 63), (43.5, 63), (42.5, 70), (47.5, 60.5), (44.5, 60.5)], fill=0)
-    return ImageChops.add(halo_cut(im, b, 1.5), b)
-
-
-# key, colour for the preview only (the real tints live in wastekind.c), symbol
+# key, preview colour (dark screen; the real tints live in wastekind.c), symbol
 TYPES = [
-    ('rest',    0x9aa3ad, sym_rest),
-    ('gft',     0x5fc45a, sym_gft),
-    ('papier',  0xf2f2f2, sym_papier),
-    ('pmd',     0xff9a2e, sym_pmd),
-    ('glas',    0x4a9bff, sym_glas),
-    ('textiel', 0xb58cff, sym_textiel),
-    ('kerst',   0x3fae6a, sym_kerst),
-    ('grof',    0xd49a62, sym_grof),
-    ('chem',    0xff5a6a, sym_chem),
+    ('rest',    0xaab4c4, sym_rest),
+    ('gft',     0x5fa86c, sym_gft),
+    ('papier',  0x6f8de0, sym_papier),
+    ('pmd',     0xe88a48, sym_pmd),
+    ('glas',    0xe8c850, sym_glas),
+    ('textiel', 0xa070d0, sym_textiel),
+    ('kerst',   0x4ca860, sym_kerst),
+    ('grof',    0xb87848, sym_grof),
+    ('chem',    0xc0c0b8, sym_chem),
 ]
 
 
-def layers(fn):
-    """(bin with the gap cut out, symbol)"""
-    sym = fn()
-    return halo_cut(bin_layer(), sym, 2.6), sym
+FLOOR = 66          # the bottom of every picture inside the bin (the battery's bottom)
+MARGIN = 2          # design units of air between a picture and the bin's inner edge
 
 
-def crop_alpha8(im, size):
-    """The layer at size x size px, cut to the box that holds its shapes: (pixels, w, h, x, y).
-    The flat shapes fill only a part of the square, so the rest is not stored (about 2.5x smaller)."""
-    img = im.resize((size, size), Image.LANCZOS)
-    x0, y0, x1, y1 = img.getbbox()
-    a = np.asarray(img.crop((x0, y0, x1, y1)), dtype=np.uint8)
+def body_poly():
+    return [(16, 14), (64, 14), (58, 68), (55, 72), (25, 72), (22, 68)]
+
+
+def fit(fn):
+    """(scale, ox, oy): the picture as big as fits inside the bin, centred, its bottom on FLOOR.
+    A picture that stands in front of the bin keeps its size and place (on the ground)."""
+    g = Grid(80)
+    sym, in_front = fn(g)
+    if in_front:
+        return 1.0, 0.0, 0.0
+    inner = g.erode(g.poly(body_poly()), (g.sw_bin + MARGIN) * SS)
+    ys, xs = np.nonzero(sym)
+    cx, yb = (xs.min() + xs.max() + 1) / 2 / SS, (ys.max() + 1) / SS
+    for k in range(MAXSCALE.get(fn, 240), 59, -1):
+        sc = k / 100
+        ox, oy = 40 - sc * cx, FLOOR - sc * yb
+        xi = ((xs / SS * sc + ox) * SS).astype(int)
+        yi = ((ys / SS * sc + oy) * SS).astype(int)
+        if xi.min() >= 0 and yi.min() >= 0 and xi.max() < 640 and yi.max() < 640 and inner[yi, xi].all():
+            return sc, ox, oy
+    return 1.0, 0.0, 0.0
+
+
+FIT = {}
+MAXSCALE = {}       # fn -> largest scale in %, for a picture that should keep some air
+MAXSCALE[sym_papier] = 100          # a bigger sheet touches the bin
+
+
+def render(n):
+    """-> (bin alpha per type, symbol alpha per type) at n px, as PIL images"""
+    g = Grid(n)
+    base = bin_masks(g)
+    bins, syms = [], []
+    for key, _, fn in TYPES:
+        if fn not in FIT:
+            FIT[fn] = fit(fn)
+        g.sc, g.ox, g.oy = FIT[fn]
+        sym, in_front = fn(g)
+        b = g.front(base, sym) if in_front else base
+        bins.append(g.to_alpha(b)); syms.append(g.to_alpha(sym))
+    return bins, syms
+
+
+def crop_alpha8(im):
+    """cut to the box that holds the shape: (pixels, w, h, x, y)"""
+    x0, y0, x1, y1 = im.getbbox()
+    a = np.asarray(im.crop((x0, y0, x1, y1)), dtype=np.uint8)
     return [int(v) for v in a.flatten()], x1 - x0, y1 - y0, x0, y0
 
 
 def write_header(path):
     out = ['/* generated by gen_waste_icons.py - do not edit */', '#include "lvgl/lvgl.h"', '']
-    offs = {}                                    # (part, suffix) -> the top-left corners, for the offset tables
-    for key, _, fn in TYPES:
-        b, s = layers(fn)
-        for part, im in (('bin', b), ('sym', s)):
-            for size, suf in ((40, 's'), (80, 'l')):
-                nm = f'wi_{key}_{part}_{suf}'
-                px, w, h, x, y = crop_alpha8(im, size)
-                offs.setdefault((part, suf), []).append((x, y))
+    table = {'bin': [], 'sym': []}
+    xy = {'bin': [], 'sym': []}
+    seen = {}                                            # identical bin layers are stored once
+    for n in SIZES:
+        bins, syms = render(n)
+        for part, ims in (('bin', bins), ('sym', syms)):
+            row, orow = [], []
+            for (key, _, _), im in zip(TYPES, ims):
+                px, w, h, x, y = crop_alpha8(im)
+                sig = (part, n, bytes(px), w, h)
+                if sig in seen:
+                    row.append(seen[sig]); orow.append((x, y)); continue
+                nm = f'wi_{key}_{part}_{n}'
                 out.append(f'static const uint8_t {nm}_data[] = {{')
                 for r in range(h):
                     out.append('    ' + ','.join(f'0x{p:02x}' for p in px[r * w:(r + 1) * w]) + ',')
@@ -230,29 +295,45 @@ def write_header(path):
                 out.append(f'static const lv_img_dsc_t {nm} = {{ .header.cf = LV_IMG_CF_ALPHA_8BIT, .header.always_zero = 0, '
                            f'.header.reserved = 0, .header.w = {w}, .header.h = {h}, '
                            f'.data_size = sizeof({nm}_data), .data = {nm}_data }};')
-    out.append('/* The pictures are cut to their shapes: where each one sits in the 40 / 80 px square (x, y). */')
+                seen[sig] = '&' + nm
+                row.append('&' + nm); orow.append((x, y))
+            table[part].append(row); xy[part].append(orow)
+    out.append(f'#define WI_NSIZES {len(SIZES)}')
+    out.append('/* native sizes in px; wasteicon.c picks the largest one that fits */')
+    out.append('static const unsigned char WI_SIZES[WI_NSIZES] = { ' + ', '.join(str(n) for n in SIZES) + ' };')
+    out.append('/* [size][type]: the picture, and where it sits in the square (the pictures are cut to their shapes) */')
     for part in ('bin', 'sym'):
-        for suf in ('s', 'l'):
-            P = part.upper(); S = suf.upper()
-            out.append(f'static const lv_img_dsc_t * const WI_{P}_{S}[] = {{ '
-                       + ', '.join(f'&wi_{k}_{part}_{suf}' for k, _, _ in TYPES) + ' };')
-            out.append(f'static const signed char WI_{P}_{S}_XY[][2] = {{ '
-                       + ', '.join('{%d,%d}' % xy for xy in offs[(part, suf)]) + ' };')
+        P = part.upper()
+        out.append(f'static const lv_img_dsc_t * const WI_{P}[WI_NSIZES][{len(TYPES)}] = {{')
+        out.extend('    { ' + ', '.join(r) + ' },' for r in table[part])
+        out.append('};')
+        out.append(f'static const signed char WI_{P}_XY[WI_NSIZES][{len(TYPES)}][2] = {{')
+        out.extend('    { ' + ', '.join('{%d,%d}' % p for p in r) + ' },' for r in xy[part])
+        out.append('};')
     open(path, 'w').write('\n'.join(out) + '\n')
 
 
 def preview(path):
-    from PIL import ImageFont
-    cw = 96
-    sh = Image.new('RGB', (len(TYPES) * cw + 10, 190), (0, 0, 0))
-    for i, (key, col, fn) in enumerate(TYPES):
-        b, s = layers(fn)
-        for size, y in ((80, 8), (40, 108)):
-            im = Image.new('RGB', (size, size), (0, 0, 0))
-            for m, c in ((b, (0x8a, 0x92, 0x9c)), (s, ((col >> 16) & 255, (col >> 8) & 255, col & 255))):
-                im.paste(Image.new('RGB', (size, size), c), (0, 0), m.resize((size, size), Image.LANCZOS))
-            sh.paste(im, (10 + i * cw + (0 if size == 80 else 20), y))
-    sh.save(path)
+    """a sheet on a dark screen: the light grey bin with the picture in its colour (B; A = all one colour).
+    Per option: 80 px at 2x, 40 px at 4x (nearest, so the pixel edges show), and 48 / 40 at 1x."""
+    pad = 10
+    cw = 170
+    W = len(TYPES) * (cw + pad) + pad
+    sh = Image.new('RGB', (W, 2 * (160 + 160 + 48 + 4 * pad) + pad), (0, 0, 0))
+    y = pad
+    rgb = lambda c: ((c >> 16) & 255, (c >> 8) & 255, c & 255)
+    for opt in 'B':                                  # chosen: a light grey bin, the picture in colour
+        for n, z in ((80, 2), (40, 4), (48, 1)):
+            bins, syms = render(n)
+            for i, (key, col, fn) in enumerate(TYPES):
+                im = Image.new('RGB', (n, n), (0, 0, 0))
+                im.paste(Image.new('RGB', (n, n), rgb(col) if opt == 'A' else (0x80, 0x88, 0x92)), (0, 0), bins[i])
+                im.paste(Image.new('RGB', (n, n), rgb(col)), (0, 0), syms[i])
+                if z > 1:
+                    im = im.resize((n * z, n * z), Image.NEAREST)
+                sh.paste(im, (pad + i * (cw + pad), y))
+            y += n * z + pad
+    sh.crop((0, 0, W, y)).save(path)
 
 
 if __name__ == '__main__':

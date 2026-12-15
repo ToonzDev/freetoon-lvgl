@@ -297,7 +297,7 @@ static void shorten_single_stream(const char * in, char * out, size_t outsz) {
                strstr(lower, "drank") || strstr(lower, "blik") ||
                strstr(lower, "metaal") || strstr(lower, "verpakk") ||
                !strcmp(lower, "plastic/metaal/drankpakken") ||
-               !strcmp(lower, "plastic")) {
+               strstr(lower, "plastic")) {         /* also "Plastic," when a long "A+B" label was cut */
         snprintf(out, outsz, "PMD");
     } else if (strstr(lower, "papier") || strstr(lower, "karton")) {
         snprintf(out, outsz, "Papier");
@@ -307,6 +307,12 @@ static void shorten_single_stream(const char * in, char * out, size_t outsz) {
         snprintf(out, outsz, "Textiel");
     } else if (strstr(lower, "kerst")) {
         snprintf(out, outsz, "Kerstbomen");
+    } else if (strstr(lower, "glas")) {
+        snprintf(out, outsz, "Glas");
+    } else if (strstr(lower, "grof") || strstr(lower, "grote")) {
+        snprintf(out, outsz, "Grof vuil");
+    } else if (strstr(lower, "chemi") || strstr(lower, "kca")) {
+        snprintf(out, outsz, "Chemisch");
     } else {
         snprintf(out, outsz, "%s", in);
         size_t n = strlen(out);

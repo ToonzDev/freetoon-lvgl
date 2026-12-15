@@ -83,12 +83,12 @@ static void render_waste_page(void) {
     int end_idx = start_idx + WASTE_PER_PAGE;
     if (end_idx > total_events) end_idx = total_events;
     int page_count = end_idx - start_idx;
-    int half = (page_count + 1) / 2;
+    int per_col = WASTE_PER_PAGE / 2;                   /* fill the left column first, then the right */
 
     for (int j = 0; j < page_count; j++) {
         int i = start_idx + j;
         waste_event_t * ev = &waste_state.events[i];
-        lv_obj_t * target_col = (j < half) ? s_col_left : s_col_right;
+        lv_obj_t * target_col = (j < per_col) ? s_col_left : s_col_right;
 
         /* Row card */
         lv_obj_t * card = lv_obj_create(target_col);
@@ -107,14 +107,17 @@ static void render_waste_page(void) {
         lv_obj_align(ico, LV_ALIGN_LEFT_MID, SX(2), 0);
         int tx = SX(2) + isz + SX(10);
 
-        /* Stream label - full row width */
+        /* Stream label - full row width. The short name ("PMD", "GFT"): a provider's own words
+         * ("Plastic, metalen verpakkingen en drankkartons") were cut off with "..." */
+        char name[48];
+        waste_shorten_label(ev->label, name, sizeof name);
         lv_obj_t * lbl = lv_label_create(card);
         lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);
         lv_obj_set_style_text_font(lbl, SF(19), 0);
         lv_obj_set_width(lbl, SX(470) - tx - SX(24));
         lv_obj_set_height(lbl, SY(26));
         lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
-        lv_label_set_text(lbl, ev->label);
+        lv_label_set_text(lbl, name);
         lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, tx, SY(6));
 
         /* The day: "Vandaag" / "Morgen", else "wo 16 dec" like the agenda tiles */

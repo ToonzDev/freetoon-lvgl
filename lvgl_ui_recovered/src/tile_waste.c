@@ -158,9 +158,13 @@ void wst_tile_update(void) {
         fit_font(row_when[r], when, tw - tx - 2, big ? 20 : 18);       /* a narrow tile: a smaller font, never cut */
         /* the line height of the font the label really got (fit_font may have made it smaller), so the
          * type under it never touches it */
-        ui_label_set_text(row_type[r], pk->labels);
+        /* the short name ("GFT", "PMD", "Papier + PMD"): a provider's own words ("Groente, fruit en
+         * tuinafval") do not fit a tile row */
+        char type[48];
+        waste_shorten_label(pk->labels, type, sizeof type);
+        ui_label_set_text(row_type[r], type);
         ui_obj_set_style_text_color(row_type[r], lv_color_hex(THEME_TEXT_HI), 0);
-        fit_font(row_type[r], pk->labels, tw - tx - 2, ht - 1);
+        fit_font(row_type[r], type, tw - tx - 2, ht - 1);
         int hw = lv_font_get_line_height(lv_obj_get_style_text_font(row_when[r], LV_PART_MAIN));
         int htype = lv_font_get_line_height(lv_obj_get_style_text_font(row_type[r], LV_PART_MAIN));
         int top = ry + (rh - (hw + htype)) / 2;

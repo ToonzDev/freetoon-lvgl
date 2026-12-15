@@ -970,15 +970,31 @@ static void mock_state(void) {
     if (getenv("SIM_WASTE_TWO"))
         snprintf(waste_state.items[1].date, sizeof waste_state.items[1].date, "%s", waste_state.items[0].date);
     {
+        /* SIM_WASTE_LONG=1: the providers' own long words, to check the text fits the tiles */
+        int lng = getenv("SIM_WASTE_LONG") != NULL;
         static const char * const kinds[] = { "Plastic", "GFT", "Papier", "Restafval", "Glas", "Textiel",
                                               "Kerstbomen", "Grof vuil", "Klein chemisch afval" };
+        static const char * const kinds_long[] = { "Plastic, metalen verpakkingen en drankkartons",
+                                                   "Groente-, fruit- en tuinafval", "Oud papier en karton",
+                                                   "Restafval", "Glas", "Textiel", "Kerstbomen", "Grof huisvuil",
+                                                   "Klein chemisch afval" };
+        if (lng) {
+            static const char * const top[] = { "Groente-, fruit- en tuinafval",
+                                                "Plastic, metalen verpakkingen en drankkartons",
+                                                "Oud papier en karton", "Restafval" };
+            for (int i = 0; i < WASTE_TYPES && i < 4; i++)
+                snprintf(waste_state.items[i].label, sizeof waste_state.items[i].label, "%s", top[i]);
+        }
+        /* SIM_WASTE_N=7: fewer events, to see the full-screen list fill the left column first */
+        int nev = getenv("SIM_WASTE_N") ? atoi(getenv("SIM_WASTE_N")) : 18;
+        if (nev < 0 || nev > 18) nev = 18;
         waste_state.event_count = 0;
-        for (int i = 0; i < 18; i++) {
+        for (int i = 0; i < nev; i++) {
             time_t t = time(NULL) + (i * 2L) * 86400L;
             struct tm tm; localtime_r(&t, &tm);
             waste_event_t * ev = &waste_state.events[waste_state.event_count++];
             strftime(ev->date, sizeof ev->date, "%Y-%m-%d", &tm);
-            snprintf(ev->label, sizeof ev->label, "%s", kinds[i % 9]);
+            snprintf(ev->label, sizeof ev->label, "%s", (lng ? kinds_long : kinds)[i % 9]);
         }
     }
 

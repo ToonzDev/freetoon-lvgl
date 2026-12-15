@@ -34,10 +34,10 @@ int main(void) {
     expect("", WK_REST);
     expect(NULL, WK_REST);
     expect("Something else", WK_REST);
-    /* colours: papier is white on a dark screen and grey on a light one; glas is blue */
-    if (waste_kind_colour(WK_PAPIER, 0) != 0xf2f2f2) { printf("FAIL: papier dark colour\n"); fails++; }
-    if (waste_kind_colour(WK_PAPIER, 1) != 0x4b5563) { printf("FAIL: papier light colour\n"); fails++; }
-    if ((waste_kind_colour(WK_GLAS, 0) & 0xff) < 0xc0) { printf("FAIL: glas must be blue\n"); fails++; }
+    /* colours: papier is blue and glas is yellow, like the reference icons */
+    if ((waste_kind_colour(WK_PAPIER, 0) & 0xff) < 0xc0) { printf("FAIL: papier must be blue\n"); fails++; }
+    if ((waste_kind_colour(WK_PAPIER, 1) & 0xff) < 0xc0) { printf("FAIL: papier light must be blue\n"); fails++; }
+    if ((waste_kind_colour(WK_GLAS, 0) >> 16) < 0xc0 || (waste_kind_colour(WK_GLAS, 0) & 0xff) > 0x80) { printf("FAIL: glas must be yellow\n"); fails++; }
     /* every kind has a colour on both backgrounds */
     for (int k = 0; k < WK_COUNT; k++)
         if (!waste_kind_colour((waste_kind_t)k, 0) || !waste_kind_colour((waste_kind_t)k, 1)) { printf("FAIL: kind %d has no colour\n", k); fails++; }

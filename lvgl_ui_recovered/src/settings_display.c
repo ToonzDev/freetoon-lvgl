@@ -821,7 +821,8 @@ static void on_waste_apply(lv_event_t * e) {
                "Saved - the calendar refreshes within a few seconds."));
 }
 
-/* small labelled one-line text field; returns the textarea */
+/* small labelled one-line text field; returns the textarea. The label sits 30 px above the field,
+ * so it has some air and does not touch the field under it. */
 static lv_obj_t * waste_field(lv_obj_t * p, int x, int y, int w, const char * lbl, const char * val) {
     lv_obj_t * l = lv_label_create(p);
     lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
@@ -830,7 +831,7 @@ static lv_obj_t * waste_field(lv_obj_t * p, int x, int y, int w, const char * lb
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
     lv_obj_t * ta = lv_textarea_create(p);
     lv_obj_set_size(ta, SX(w), SY(44));
-    lv_obj_align(ta, LV_ALIGN_TOP_LEFT, SX(x), SY(y + 26));
+    lv_obj_align(ta, LV_ALIGN_TOP_LEFT, SX(x), SY(y + 30));
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_text(ta, val ? val : "");
     return ta;
@@ -1056,34 +1057,37 @@ static void waste_col_row(lv_obj_t * row, lv_obj_t * slider, int w, int h) {
 }
 
 /* The Waste page on one screen, no scrolling: the dim-screen options and the provider on the left,
- * what the provider needs (postcode, ICS ...) and Save on the right. */
+ * what the provider needs (postcode, ICS ...) and Save on the right. Spacing: 14 px between the
+ * rows on the left, 22 px between the fields on the right and 16 px between fields side by side,
+ * so nothing sits tight against its neighbour. */
 void open_waste_modal(lv_event_t * e) {
     (void)e;
     g_modal_wide = 1;
     lv_obj_t * p = modal_open(tr("Afval", "Waste"), 720);
-    const int LW = 480, RX = 500;                     /* left column width, right column x (design px) */
-    int y = 70;
+    const int LW = 470, RX = 506, RW = 470;           /* left column width, right column x and width (design px) */
+    const int GAP = 14;                               /* between the rows on the left */
+    int y = 76;
     lv_obj_t * r;
 
     /* ---- left: when the dim screen shows waste, and who collects it ---- */
     r = panel_row(p, y, tr("Afval tonen op dimscherm", "Show waste on dim screen"), NULL);
     sw_dim_waste = row_switch(r, settings.show_dim_waste, on_dim_waste_change);
-    waste_col_row(r, NULL, LW, 60);
-    y += 70;
+    waste_col_row(r, NULL, LW, 62);
+    y += 62 + GAP;
 
     r = panel_row(p, y, tr("Tonen vooraf", "Show ahead"), &lbl_waste_lead);
     if      (settings.dim_waste_lead_days == 0) lv_label_set_text(lbl_waste_lead, tr("uit", "off"));
     else if (settings.dim_waste_lead_days == 1) lv_label_set_text(lbl_waste_lead, tr("vanaf 1 dag vooraf", "from 1 day ahead"));
     else lv_label_set_text_fmt(lbl_waste_lead, tr("vanaf %d dagen vooraf", "from %d days ahead"), settings.dim_waste_lead_days);
     sl_waste_lead = row_slider(r, 0, 7, settings.dim_waste_lead_days, on_waste_lead_change);
-    waste_col_row(r, sl_waste_lead, LW, 74);
-    y += 80;
+    waste_col_row(r, sl_waste_lead, LW, 84);
+    y += 84 + GAP;
 
     r = panel_row(p, y, tr("Waarschuwingstijd", "Alert time"), &lbl_waste_hour);
     lv_label_set_text_fmt(lbl_waste_hour, "%02d:00", settings.dim_waste_hour);
     sl_waste_hour = row_slider(r, 0, 23, settings.dim_waste_hour, on_waste_hour_change);
-    waste_col_row(r, sl_waste_hour, LW, 74);
-    y += 84;
+    waste_col_row(r, sl_waste_hour, LW, 84);
+    y += 84 + GAP + 8;
 
     /* Provider dropdown — the ToonSoftwareCollective plugin list (same as the
        stock Afvalkalender app). Fetched live; the wastefetch helper then runs
@@ -1096,7 +1100,7 @@ void open_waste_modal(lv_event_t * e) {
     waste_load_providers();
     dd_waste_prov = lv_dropdown_create(p);
     lv_obj_set_width(dd_waste_prov, SX(LW));
-    lv_obj_align(dd_waste_prov, LV_ALIGN_TOP_LEFT, SX(4), SY(y + 30));
+    lv_obj_align(dd_waste_prov, LV_ALIGN_TOP_LEFT, SX(4), SY(y + 36));
     if (g_prov_count) {
         lv_dropdown_set_options(dd_waste_prov, g_prov_opts);
         if (!settings.waste_plugin[0] || strcmp(settings.waste_plugin, "0") == 0) {
@@ -1126,17 +1130,18 @@ void open_waste_modal(lv_event_t * e) {
 
     /* ---- right: what the provider needs. Fill the fields it asks for (postcode + number, or a
        calendar number / ICS id, or street + city), or give your own iCal / ICS URL. ---- */
-    y = 70;
-    ta_waste_pc    = waste_field(p, RX,       y, 196, tr("Postcode", "Postcode"),        settings.waste_postcode);
-    ta_waste_nr    = waste_field(p, RX + 208, y, 100, tr("Huisnr", "House no."),         settings.waste_housenr);
-    ta_waste_icsid = waste_field(p, RX + 320, y, 148, tr("ICS-id", "ICS id"), settings.waste_icsid);
+    y = 76;
+    const int FG = 16, FY = 74 + 22;                  /* gap between fields side by side, row step */
+    ta_waste_pc    = waste_field(p, RX,                 y, 190, tr("Postcode", "Postcode"),        settings.waste_postcode);
+    ta_waste_nr    = waste_field(p, RX + 190 + FG,      y, 100, tr("Huisnr", "House no."),         settings.waste_housenr);
+    ta_waste_icsid = waste_field(p, RX + 290 + 2 * FG,  y, RW - 290 - 2 * FG, tr("ICS-id", "ICS id"), settings.waste_icsid);
     ta_make_numeric(ta_waste_nr); ta_make_numeric(ta_waste_icsid);
-    y += 82;
-    ta_waste_street = waste_field(p, RX,       y, 236, tr("Straat (opt)", "Street (opt)"), settings.waste_street);
-    ta_waste_city   = waste_field(p, RX + 248, y, 220, tr("Plaats (opt)", "City (opt)"),   settings.waste_city);
-    y += 82;
-    ta_waste_ics = waste_field(p, RX, y, 468, tr("of: eigen iCal / ICS URL", "or: own iCal / ICS URL"), settings.waste_ics_url);
-    y += 84;
+    y += FY;
+    ta_waste_street = waste_field(p, RX,                     y, (RW - FG) / 2, tr("Straat (opt)", "Street (opt)"), settings.waste_street);
+    ta_waste_city   = waste_field(p, RX + (RW - FG) / 2 + FG, y, (RW - FG) / 2, tr("Plaats (opt)", "City (opt)"),   settings.waste_city);
+    y += FY;
+    ta_waste_ics = waste_field(p, RX, y, RW, tr("of: eigen iCal / ICS URL", "or: own iCal / ICS URL"), settings.waste_ics_url);
+    y += FY + 6;
 
     lv_obj_t * apply = lv_btn_create(p);
     lv_obj_set_size(apply, SX(160), SY(48));
@@ -1148,8 +1153,8 @@ void open_waste_modal(lv_event_t * e) {
     lbl_waste_status = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_waste_status, lv_color_hex(0x88aabb), 0);
     lv_obj_set_style_text_font(lbl_waste_status, SF(14), 0);
-    lv_obj_set_width(lbl_waste_status, SX(290));
+    lv_obj_set_width(lbl_waste_status, SX(RW - 160 - 18));
     lv_label_set_long_mode(lbl_waste_status, LV_LABEL_LONG_WRAP);
     lv_label_set_text(lbl_waste_status, tr("Kies een provider en vul de velden die deze nodig heeft.", "Pick a provider and fill in the fields it needs."));
-    lv_obj_align(lbl_waste_status, LV_ALIGN_TOP_LEFT, SX(RX + 174), SY(y + 4));
+    lv_obj_align(lbl_waste_status, LV_ALIGN_TOP_LEFT, SX(RX + 160 + 18), SY(y + 4));
 }
