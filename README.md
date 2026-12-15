@@ -35,19 +35,45 @@ You can choose, resize and reorder tiles, and add tiles from the Marketplace.
 
 <img src="docs/screenshots/home.png" alt="Home" width="640">
 
+### Waste pickup
+
+Each waste type has its own picture, standing in front of a grey bin: PMD, GFT, paper, rest, glass, textile, Christmas tree and more.
+The tile shows the next pickups; the dim screen shows the first one.
+
+<img src="docs/screenshots/waste-icons.png" alt="Waste icons on the home tile and the dim screen" width="640">
+
+*Waste tile and dim screen*
+
+### Themes
+
+**Settings -> Appearance -> Screen -> Colour theme** has four themes: Blue, Light, Dark and Colourful.
+In Colourful every tile gets its own colour.
+
+<img src="docs/screenshots/theme-blue.png" alt="Blue theme" width="640">
+
+*Blue*
+
+<img src="docs/screenshots/theme-light.png" alt="Light theme" width="640">
+
+*Light*
+
+<img src="docs/screenshots/theme-dark.png" alt="Dark theme" width="640">
+
+*Dark*
+
+<img src="docs/screenshots/theme-colourful.png" alt="Colourful theme" width="640">
+
+*Colourful*
+
 ### Dim screen
 
 After the idle timeout the screen dims to a black clock screen: time, room temperature, flame when the boiler heats, vent speed, outdoor temperature, energy and the next days of weather.
 This is the screen you see most of the time.
-It is built from blocks: in **Settings -> Dim layout** you move, resize, add and hide them, for example the agenda or the rain graph.
+It is built from blocks: in **Settings -> Dim layout** you move, resize, add and hide them.
 
 <img src="docs/screenshots/dim.png" alt="Default dim screen" width="640">
 
 *Default dim screen*
-
-<img src="docs/screenshots/dim-custom.png" alt="Custom dim screen" width="640">
-
-*Dim screen with your own blocks: agenda and rain graph*
 
 ### Rain radar and weather
 
@@ -78,7 +104,8 @@ The weekly schedule is edited on the Toon (or in a browser).
 ### Devices, settings and boot picker
 
 Lights, covers, switches and scripts (Home Assistant, Homey, Domoticz, Hue, Z-Wave).
-Settings has 40+ pages.
+Settings has 40+ pages, grouped in a sidebar (Heating, Appearance, Apps, Smart home, System).
+The update screen checks for a new FreeToon version and for app updates.
 At every boot a 10-second picker lets you choose FreeToon, FreeToon with the [classic Toon look](#classic-toon-look-a-separate-home-screen), or the original Eneco UI.
 
 <img src="docs/screenshots/devices.png" alt="Devices" width="640">
@@ -87,7 +114,11 @@ At every boot a 10-second picker lets you choose FreeToon, FreeToon with the [cl
 
 <img src="docs/screenshots/settings.png" alt="Settings" width="640">
 
-*Settings*
+*Settings, grouped in a sidebar*
+
+<img src="docs/screenshots/update.png" alt="Update screen" width="640">
+
+*Update screen: current and latest version, release notes, channel, auto-update and Skip*
 
 <img src="docs/screenshots/boot-picker.png" alt="Boot picker" width="640">
 
