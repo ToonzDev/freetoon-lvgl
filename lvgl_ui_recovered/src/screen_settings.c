@@ -598,7 +598,7 @@ static void fill_group(int g) {
 #endif
         if (sound_available())       /* ReToon only: stock has no sound */
             tile(tr("Geluid", "Sound"),      tr("berichten, deurbel", "messages, doorbell"),            open_sound_modal);
-        sec("Geïnstalleerd via Marketplace", "Installed from Marketplace");
+        sec("Geinstalleerd via Marketplace", "Installed from Marketplace");
         if (tile_slots_integration_by_id("crypto") != NULL)
             tile("Crypto",                   tr("kies munten", "pick coins"),                           open_crypto_picker);
         break;
@@ -669,6 +669,8 @@ void settings_grid_retheme(void) {
         lv_obj_t * b = s_side_btn[g];
         if (!b) continue;
         lv_obj_set_style_bg_color(b, lv_color_hex(g == s_group ? THEME_BTN_ACCENT : THEME_CARD_BG), 0);
+        lv_obj_set_style_border_width(b, g == s_group ? 2 : 0, 0);
+        lv_obj_set_style_border_color(b, lv_color_hex(THEME_ACCENT_BLUE), 0);
         if (lv_obj_get_child_cnt(b) > 0)
             lv_obj_set_style_text_color(lv_obj_get_child(b, 0), lv_color_hex(THEME_TEXT_HI), 0);
     }
