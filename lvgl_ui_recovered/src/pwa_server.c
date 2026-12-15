@@ -2753,6 +2753,7 @@ static int handle_log_get(int fd, const char * path) {
     else if (strstr(path, "ui_launcher.log")) filename = "ui_launcher.log";
     else if (strstr(path, "x11vnc.log")) filename = "x11vnc.log";
     else if (strstr(path, "selfinstall.log")) filename = "selfinstall.log";   /* the last update (install.sh) */
+    else if (strstr(path, "retoon-update.log")) filename = "retoon-update.log"; /* toon-update check / install */
 
     char filepath[128];
     snprintf(filepath, sizeof(filepath), "/var/volatile/tmp/%s", filename);
@@ -2864,7 +2865,8 @@ static int handle_logs_index_get(int fd) {
         "toonui.log.1",
         "ui_launcher.log",
         "x11vnc.log",
-        "selfinstall.log"      /* the last update; in RAM, gone after a restart of the Toon */
+        "selfinstall.log",     /* the last update; in RAM, gone after a restart of the Toon */
+        "retoon-update.log"    /* ReToon OS updater (toon-update) output */
     };
     int nfiles = sizeof(files) / sizeof(files[0]);
 

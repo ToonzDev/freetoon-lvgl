@@ -193,14 +193,27 @@ static void start_retoon_cmd(int install);
 
 static void * retoon_thread(void * arg) {
     int install = (int)(intptr_t)arg;
+    struct stat st;
+    int trunc = (stat("/tmp/retoon-update.log", &st) == 0 && st.st_size > 65536);
+    int logfd = open("/tmp/retoon-update.log",
+                     O_WRONLY | O_CREAT | (trunc ? O_TRUNC : O_APPEND), 0644);
+    if (logfd >= 0) {
+        const char * hdr = install ? "\n=== toon-update install ===\n"
+                                   : "\n=== toon-update check ===\n";
+        ssize_t wr = write(logfd, hdr, strlen(hdr));
+        (void)wr;
+    }
     pid_t pid = fork();
     if (pid == 0) {
-        int fd = open("/dev/null", O_RDWR);
-        if (fd >= 0) {
-            dup2(fd, STDIN_FILENO);
-            dup2(fd, STDOUT_FILENO);
-            dup2(fd, STDERR_FILENO);
-            if (fd > 2) close(fd);
+        int devnull = open("/dev/null", O_RDONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDIN_FILENO);
+            if (devnull > 2) close(devnull);
+        }
+        if (logfd >= 0) {
+            dup2(logfd, STDOUT_FILENO);
+            dup2(logfd, STDERR_FILENO);
+            if (logfd > 2) close(logfd);
         }
         char * const argv[] = {
             "sh", "-c",
@@ -210,6 +223,7 @@ static void * retoon_thread(void * arg) {
         execv("/bin/sh", argv);
         _exit(127);
     }
+    if (logfd >= 0) close(logfd);
     if (pid > 0) {
         int status = 0;
         waitpid(pid, &status, 0);
