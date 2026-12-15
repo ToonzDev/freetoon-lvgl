@@ -1590,6 +1590,55 @@ static int slot_render_or_agenda(int slot, int ai, lv_obj_t * lbl_main, lv_obj_t
 /* Render an integration's latest_value/subtitle into the given pair of
  * labels. Returns 1 if a binding existed (caller should skip the built-in
  * refresh path), 0 otherwise. Generic for any marketplace app. */
+static void render_meta_labels(const integration_meta_t * m, int scale_val,
+                               lv_obj_t * lbl_main, lv_obj_t * lbl_sub) {
+    if (lbl_main) {
+        const char * v = (const char *)m->latest_value;
+        char val_txt[96];
+        if (v && v[0]) snprintf(val_txt, sizeof val_txt, "%s%s%s", v,
+                                m->value_unit[0] ? " " : "", m->value_unit);
+        else           snprintf(val_txt, sizeof val_txt, "%s...", m->tile_title);
+        size_t vlen = strlen(val_txt);
+        lv_obj_t * pt = lv_obj_get_parent(lbl_main);
+        lv_coord_t avail_w = pt ? (lv_obj_get_content_width(pt) - 8) : 0;
+        if (avail_w <= 0) avail_w = SX(200);
+
+        if (vlen > 15) {
+            lv_obj_set_width(lbl_main, avail_w);
+            lv_label_set_long_mode(lbl_main, LV_LABEL_LONG_WRAP);
+            lv_obj_set_style_text_align(lbl_main, LV_TEXT_ALIGN_CENTER, 0);
+            ui_obj_set_style_text_font(lbl_main, SF(vlen > 35 ? 15 : 18), 0);
+        } else {
+            lv_obj_set_width(lbl_main, LV_SIZE_CONTENT);
+            lv_label_set_long_mode(lbl_main, LV_LABEL_LONG_CLIP);
+            if (scale_val && pt) {
+                lv_coord_t th = lv_obj_get_height(pt);
+                int start_px = (th >= 150) ? 48 : (th >= 125 ? 36 : (th >= 110 ? 28 : 22));
+                static const int VSTEPS[] = { 48, 36, 28, 22, 18, 14 };
+                const lv_font_t * vf = SF(14);
+                for (unsigned i = 0; i < sizeof VSTEPS / sizeof VSTEPS[0]; i++) {
+                    if (VSTEPS[i] > start_px) continue;
+                    const lv_font_t * cand = SF(VSTEPS[i]);
+                    lv_point_t sz;
+                    lv_txt_get_size(&sz, val_txt, cand, 0, 0, LV_COORD_MAX, 0);
+                    if (sz.x <= avail_w) { vf = cand; break; }
+                }
+                ui_obj_set_style_text_font(lbl_main, vf, 0);
+            }
+        }
+        ui_label_set_text(lbl_main, val_txt);
+    }
+    if (lbl_sub) {
+        const char * s = (const char *)m->latest_subtitle;
+        if (s && s[0])
+            ui_label_set_text_fmt(lbl_sub, "%s%s%s", s,
+                                  m->subtitle_unit[0] ? " " : "",
+                                  m->subtitle_unit);
+        else
+            ui_label_set_text(lbl_sub, "");
+    }
+}
+
 static int render_tile_slot(int slot, lv_obj_t * lbl_main, lv_obj_t * lbl_sub) {
     const integration_meta_t * m = tile_slots_meta_for(slot);
     if (!m) {
@@ -1611,48 +1660,9 @@ static int render_tile_slot(int slot, lv_obj_t * lbl_main, lv_obj_t * lbl_sub) {
     if (lbl_main) {
         ui_obj_clear_flag(lbl_main, LV_OBJ_FLAG_HIDDEN);
         ui_obj_set_style_text_color(lbl_main, lv_color_hex(THEME_TEXT_HI), 0);
-        const char * v = (const char *)m->latest_value;
-        size_t vlen = v ? strlen(v) : 0;
-        lv_obj_t * pt = lv_obj_get_parent(lbl_main);
-        lv_coord_t avail_w = pt ? (lv_obj_get_width(pt) - 16) : 0;
-        if (avail_w <= 0) avail_w = SX(200);
-
-        if (vlen > 15) {
-            lv_obj_set_width(lbl_main, avail_w);
-            lv_label_set_long_mode(lbl_main, LV_LABEL_LONG_WRAP);
-            lv_obj_set_style_text_align(lbl_main, LV_TEXT_ALIGN_CENTER, 0);
-            if (vlen > 35) {
-                ui_obj_set_style_text_font(lbl_main, SF(15), 0);
-            } else {
-                ui_obj_set_style_text_font(lbl_main, SF(18), 0);
-            }
-        } else {
-            lv_obj_set_width(lbl_main, LV_SIZE_CONTENT);
-            lv_label_set_long_mode(lbl_main, LV_LABEL_LONG_CLIP);
-            if (slot >= TILE_SLOT_P1_0 && pt) {
-                lv_coord_t th = lv_obj_get_height(pt);
-                const lv_font_t * vf = (th >= 230) ? SF(48) : (th >= 130 ? SF(28) : SF(22));
-                ui_obj_set_style_text_font(lbl_main, vf, 0);
-            }
-        }
-
-        if (v && v[0])
-            ui_label_set_text_fmt(lbl_main, "%s%s%s", v,
-                                  m->value_unit[0] ? " " : "",
-                                  m->value_unit);
-        else
-            ui_label_set_text_fmt(lbl_main, "%s...", m->tile_title);
     }
-    if (lbl_sub) {
-        ui_obj_clear_flag(lbl_sub, LV_OBJ_FLAG_HIDDEN);
-        const char * s = (const char *)m->latest_subtitle;
-        if (s && s[0])
-            ui_label_set_text_fmt(lbl_sub, "%s%s%s", s,
-                                  m->subtitle_unit[0] ? " " : "",
-                                  m->subtitle_unit);
-        else
-            ui_label_set_text(lbl_sub, "");
-    }
+    if (lbl_sub) ui_obj_clear_flag(lbl_sub, LV_OBJ_FLAG_HIDDEN);
+    render_meta_labels(m, slot >= TILE_SLOT_P1_0, lbl_main, lbl_sub);
     return 1;
 }
 
@@ -1685,51 +1695,7 @@ static void render_meta_into(const integration_meta_t * m,
                              lv_obj_t * title, lv_obj_t * main, lv_obj_t * sub) {
     if (!m) return;
     if (title) ui_label_set_text(title, tile_slots_integration_title(m));
-    if (main) {
-        const char * v = (const char *)m->latest_value;
-        char val_txt[96];
-        if (v && v[0]) snprintf(val_txt, sizeof val_txt, "%s%s%s", v,
-                                m->value_unit[0] ? " " : "", m->value_unit);
-        else           snprintf(val_txt, sizeof val_txt, "%s...", m->tile_title);
-        size_t vlen = strlen(val_txt);
-        lv_obj_t * pt = lv_obj_get_parent(main);
-        lv_coord_t avail_w = pt ? (lv_obj_get_content_width(pt) - 8) : 0;
-        if (avail_w <= 0) avail_w = SX(200);
-
-        if (vlen > 15) {
-            lv_obj_set_width(main, avail_w);
-            lv_label_set_long_mode(main, LV_LABEL_LONG_WRAP);
-            lv_obj_set_style_text_align(main, LV_TEXT_ALIGN_CENTER, 0);
-            if (vlen > 35) {
-                ui_obj_set_style_text_font(main, SF(15), 0);
-            } else {
-                ui_obj_set_style_text_font(main, SF(18), 0);
-            }
-        } else {
-            lv_obj_set_width(main, LV_SIZE_CONTENT);
-            lv_label_set_long_mode(main, LV_LABEL_LONG_CLIP);
-            lv_coord_t th = pt ? lv_obj_get_height(pt) : 0;
-            int start_px = (th >= 150) ? 48 : (th >= 125 ? 36 : (th >= 110 ? 28 : 22));
-            static const int VSTEPS[] = { 48, 36, 28, 22, 18, 14 };
-            const lv_font_t * vf = SF(14);
-            for (unsigned i = 0; i < sizeof VSTEPS / sizeof VSTEPS[0]; i++) {
-                if (VSTEPS[i] > start_px) continue;
-                const lv_font_t * cand = SF(VSTEPS[i]);
-                lv_point_t sz;
-                lv_txt_get_size(&sz, val_txt, cand, 0, 0, LV_COORD_MAX, 0);
-                if (sz.x <= avail_w) { vf = cand; break; }
-            }
-            ui_obj_set_style_text_font(main, vf, 0);
-        }
-
-        ui_label_set_text(main, val_txt);
-    }
-    if (sub) {
-        const char * s = (const char *)m->latest_subtitle;
-        if (s && s[0]) ui_label_set_text_fmt(sub, "%s%s%s", s,
-                              m->subtitle_unit[0] ? " " : "", m->subtitle_unit);
-        else           ui_label_set_text(sub, "");
-    }
+    render_meta_labels(m, 1, main, sub);
     fit_slot_ends(title, sub);
 }
 
@@ -2262,6 +2228,7 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
     if (m) {
         if (t) ui_label_set_text(t, tile_slots_integration_title(m));
         render_tile_slot(slot, mn, sb);
+        fit_slot_ends(t, sb);
     } else {
         if (t) ui_label_set_text(t, "");
         if (mn) {
