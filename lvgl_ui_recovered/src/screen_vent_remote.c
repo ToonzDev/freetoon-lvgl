@@ -149,12 +149,12 @@ static void on_scr_event(lv_event_t * e) {
 /* ── screen builder ─────────────────────────────────────────── */
 lv_obj_t * screen_vent_remote_create(void) {
     static int scr_light_mode = -1;
-    if (scr_root && scr_light_mode == settings.home_light_mode) {
+    if (scr_root && scr_light_mode == THEME_KEY) {
         last_user_ms = lv_tick_get();
         return scr_root;
     }
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
 
     ui_page_t pg = ui_page_create(tr("Ventilatie", "Ventilation"), 0);
     scr_root = pg.root;

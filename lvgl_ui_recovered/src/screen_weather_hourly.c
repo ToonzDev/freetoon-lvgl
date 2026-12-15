@@ -249,7 +249,7 @@ static void render_active_day(void) {
 void screen_weather_hourly_show(int day_idx) {
     s_active_day = day_idx;
 
-    if (scr_root && scr_light_mode == settings.home_light_mode) {
+    if (scr_root && scr_light_mode == THEME_KEY) {
         render_active_day();
         ui_push(scr_root);
         return;
@@ -260,7 +260,7 @@ void screen_weather_hourly_show(int day_idx) {
         scr_root = NULL;
     }
 
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
     scr_root = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);

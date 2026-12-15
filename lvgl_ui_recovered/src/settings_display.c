@@ -314,6 +314,7 @@ static lv_obj_t * lbl_theme_val = NULL;
 static lv_obj_t * lbl_light_mode_val = NULL;
 static lv_obj_t * sw_light_mode = NULL;
 static void settings_apply_theme(void);
+static void theme_picker_sync(void);
 static void on_home_theme_change(lv_event_t * e) {
     int on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     settings.home_theme = on ? 1 : 0;
@@ -321,11 +322,9 @@ static void on_home_theme_change(lv_event_t * e) {
         lv_label_set_text(lbl_theme_val, on ? tr("Stock", "Stock")
                                             : tr("freetoon", "freetoon"));
     if (on) {
+        settings.ui_theme = UI_THEME_LIGHT;
         settings.home_light_mode = 1;
-        if (lbl_light_mode_val)
-            lv_label_set_text(lbl_light_mode_val, tr("Aan", "On"));
-        if (sw_light_mode)
-            lv_obj_add_state(sw_light_mode, LV_STATE_CHECKED);
+        theme_picker_sync();
         settings_apply_theme();
         ui_refresh_theme();
         scr_light_mode = -1;
@@ -378,16 +377,87 @@ static void settings_apply_theme(void) {
         }
     }
 }
-static void on_home_light_mode_change(lv_event_t * e) {
-    int on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
-    settings.home_light_mode = on ? 1 : 0;
-    if (lbl_light_mode_val)
-        lv_label_set_text(lbl_light_mode_val, on ? tr("Aan", "On")
-                                                 : tr("Uit", "Off"));
+/* Colour theme picker (Weergave): four swatch buttons, one per theme in theme.h.
+ * Each button shows the theme's own background and card colour, so the choice can
+ * be seen before it is made. */
+static const char * theme_name(int t) {
+    switch (t) {
+    case UI_THEME_LIGHT:    return tr("Licht", "Light");
+    case UI_THEME_DARK:     return tr("Donker", "Dark");
+    case UI_THEME_COLORFUL: return tr("Kleurrijk", "Colourful");
+    default:                return tr("Blauw", "Blue");
+    }
+}
+/* Display order: light → blue → dark → colourful */
+static const int THEME_ORDER[UI_THEME_COUNT] = { UI_THEME_LIGHT, UI_THEME_BLUE, UI_THEME_DARK, UI_THEME_COLORFUL };
+static void theme_picker_sync(void) {
+    if (lbl_light_mode_val) lv_label_set_text(lbl_light_mode_val, theme_name(theme_index()));
+    if (!sw_light_mode) return;
+    for (int i = 0; i < UI_THEME_COUNT; i++) {
+        lv_obj_t * b = lv_obj_get_child(sw_light_mode, i);
+        if (!b) continue;
+        int t = THEME_ORDER[i];
+        int sel = (t == theme_index());
+        lv_obj_set_style_border_width(b, sel ? 3 : 1, 0);
+        lv_obj_set_style_border_color(b, lv_color_hex(sel ? THEME_ACCENT_BLUE : THEME_BORDER), 0);
+    }
+}
+static void on_theme_pick(lv_event_t * e) {
+    int t = (int)(intptr_t)lv_event_get_user_data(e);
+    if (t == theme_index()) return;
+    settings.ui_theme = t;
+    settings.home_light_mode = (t == UI_THEME_LIGHT);
     settings_save();
+    theme_picker_sync();
     settings_apply_theme();
     ui_refresh_theme();
     scr_light_mode = -1;
+}
+static void on_theme_picker_deleted(lv_event_t * e) {
+    if (lv_event_get_target(e) == sw_light_mode) sw_light_mode = NULL;
+}
+static lv_obj_t * theme_picker(lv_obj_t * row) {
+    lv_obj_t * box = lv_obj_create(row);
+    lv_obj_add_event_cb(box, on_theme_picker_deleted, LV_EVENT_DELETE, NULL);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, LV_SIZE_CONTENT, SY(56));
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(box, SP_S, 0);
+    lv_obj_align(box, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    for (int i = 0; i < UI_THEME_COUNT; i++) {
+        int t = THEME_ORDER[i];
+        const theme_palette_t * P = &THEME_PALETTES[t];
+        lv_obj_t * b = lv_obj_create(box);
+        lv_obj_set_size(b, SX(104), SY(56));
+        lv_obj_set_style_radius(b, RAD_CHIP, 0);
+        lv_obj_set_style_pad_all(b, 0, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(P->bg), 0);
+        if (t == UI_THEME_COLORFUL) {   /* show the colours it brings */
+            lv_obj_set_style_bg_color(b, lv_color_hex(0x7a45e0), 0);
+            lv_obj_set_style_bg_grad_color(b, lv_color_hex(0xff5fb0), 0);
+            lv_obj_set_style_bg_grad_dir(b, LV_GRAD_DIR_HOR, 0);
+        }
+        lv_obj_set_style_shadow_width(b, 0, 0);
+        lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(b, on_theme_pick, LV_EVENT_CLICKED, (void *)(intptr_t)t);
+        /* a card-coloured pill with the name, like a tile on that theme */
+        lv_obj_t * chip = lv_obj_create(b);
+        lv_obj_remove_style_all(chip);
+        lv_obj_set_size(chip, SX(88), SY(30));
+        lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(chip, lv_color_hex(t == UI_THEME_COLORFUL ? 0x2a1f5c : P->card_bg), 0);
+        lv_obj_set_style_radius(chip, RAD_CHIP, 0);
+        lv_obj_center(chip);
+        lv_obj_clear_flag(chip, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t * l = lv_label_create(chip);
+        lv_label_set_text(l, theme_name(t));
+        lv_obj_set_style_text_font(l, SF(14), 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(P->text_hi), 0);
+        lv_obj_center(l);
+    }
+    return box;
 }
 static lv_obj_t * lbl_vnc_val = NULL;
 static void on_vnc_change(lv_event_t * e) {
@@ -408,6 +478,13 @@ void open_display_modal(lv_event_t * e) {
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
     int y = 70;
     lv_obj_t * r;
+
+    /* Colour theme first: it is the one most people come here for. Applies to all screens. */
+    r = panel_row(p, y, tr("Kleurthema", "Colour theme"), NULL);
+    lbl_light_mode_val = NULL;
+    sw_light_mode = theme_picker(r);
+    theme_picker_sync();
+    y += 82;
 
     r = panel_row(p, y, tr("Automatisch dimmen bij inactiviteit", "Auto-dim when idle"), NULL);
     sw_enable = row_switch(r, settings.auto_dim_enabled, on_enable_change);
@@ -519,13 +596,6 @@ void open_display_modal(lv_event_t * e) {
     row_switch(r, settings.home_theme == 1, on_home_theme_change);
     y += 82;
 
-    /* Light theme — applies to all screens */
-    r = panel_row(p, y, tr("Licht thema (alle schermen)",
-                           "Light theme (all screens)"), &lbl_light_mode_val);
-    lv_label_set_text(lbl_light_mode_val, settings.home_light_mode == 1
-                      ? tr("Aan", "On") : tr("Uit", "Off"));
-    sw_light_mode = row_switch(r, settings.home_light_mode == 1, on_home_light_mode_change);
-    y += 82;
 
     /* VNC remote control (x11vnc server on port 5900) */
     r = panel_row(p, y, tr("VNC schermovername (poort 5900)",

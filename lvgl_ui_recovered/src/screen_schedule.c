@@ -834,7 +834,7 @@ static void refresh_cb(lv_timer_t * t) {
 static int scr_light_mode = -1;
 
 lv_obj_t * screen_schedule_create(void) {
-    if (scr_root && scr_light_mode == settings.home_light_mode) {
+    if (scr_root && scr_light_mode == THEME_KEY) {
         /* Refresh data each time we enter (in case schedule changed elsewhere) */
         copy_close();                      /* no copy dialog left open from last time */
         schedule_load();
@@ -844,7 +844,7 @@ lv_obj_t * screen_schedule_create(void) {
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
     copy_modal = copy_msg = NULL;          /* went with the old screen */
     for (int d = 0; d < 7; d++) copy_day_btn[d] = NULL;
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
     memset(hour_labels, 0, sizeof(hour_labels));
     timeline_now_line = NULL;
     sw_preheat = NULL;

@@ -728,13 +728,13 @@ static void on_settings_delete(lv_event_t * e) {
 }
 
 lv_obj_t * screen_settings_create(void) {
-    if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
+    if (scr_root && scr_light_mode == THEME_KEY) return scr_root;
     if (scr_root) {
         lv_obj_del(scr_root);
         scr_root = NULL;
         scr_tiles_cont = NULL;
     }
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
 
     /* The page frame (title left, X top right) is ui_page, like the other full screens. */
     ui_page_t pg = ui_page_create(tr("Instellingen", "Settings"), 0);

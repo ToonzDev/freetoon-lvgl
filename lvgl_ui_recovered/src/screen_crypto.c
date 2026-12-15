@@ -153,9 +153,9 @@ static lv_obj_t * chip(lv_obj_t * parent, const char * txt, lv_event_cb_t cb, in
 
 lv_obj_t * screen_crypto_create(void) {
     static int scr_light_mode = -1;
-    if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
+    if (scr_root && scr_light_mode == THEME_KEY) return scr_root;
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
-    scr_light_mode = settings.home_light_mode;
+    scr_light_mode = THEME_KEY;
 
     init_tf_labels();
     cr_pg = ui_page_create("", 0);   /* title is set by rebuild_chart() */

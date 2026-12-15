@@ -1810,8 +1810,16 @@ static lv_obj_t * sim_calendar_overlay(void) { lv_obj_t * s = lv_obj_create(NULL
 /* Settings windows (modal_open): the Settings screen with one window open on the top layer.
  * Flag SCR_WINDOW: `all` renders them only with SIM_WINDOWS=1 (so the CI layout matrix keeps
  * its scope); `toonui-sim win_<name> out.ppm` always works. render_one() closes them again. */
+/* SIM_WIN_SCROLL=<px>: scroll the open window's body down, to see rows below the fold. */
+extern lv_obj_t * cur_modal;
+static void sim_win_scroll(void) {
+    const char * v = getenv("SIM_WIN_SCROLL");
+    if (!v || !cur_modal) return;
+    lv_obj_t * body = lv_obj_get_child(cur_modal, 0);
+    if (body) { lv_obj_update_layout(body); lv_obj_scroll_to_y(body, atoi(v), LV_ANIM_OFF); }
+}
 #define SIM_WIN(fn) extern void fn(lv_event_t * e); \
-    static lv_obj_t * sim_win_##fn(void) { lv_obj_t * s = screen_settings_create(); fn(NULL); return s; }
+    static lv_obj_t * sim_win_##fn(void) { lv_obj_t * s = screen_settings_create(); fn(NULL); sim_win_scroll(); return s; }
 SIM_WIN(open_web_modal)          SIM_WIN(open_pin_settings_modal)  SIM_WIN(open_anim_modal)
 SIM_WIN(open_calendar_modal)     SIM_WIN(open_boiler_remote_modal) SIM_WIN(open_client_modal)
 SIM_WIN(open_domoticz)           SIM_WIN(open_homey)               SIM_WIN(open_hue)
@@ -2718,6 +2726,11 @@ int main(int argc, char ** argv) {
     /* checker matrix: SIM_LANG=en|nl, SIM_LIGHT=0|1 */
     if (getenv("SIM_LANG"))  settings.language = !strcmp(getenv("SIM_LANG"), "en") ? 1 : 0;
     if (getenv("SIM_LIGHT")) settings.home_light_mode = atoi(getenv("SIM_LIGHT")) ? 1 : 0;
+    /* SIM_THEME=0..3: the colour theme (theme.h: blauw, licht, donker, kleurrijk) */
+    if (getenv("SIM_THEME")) {
+        settings.ui_theme = atoi(getenv("SIM_THEME"));
+        settings.home_light_mode = (settings.ui_theme == 1);
+    }
     mock_state();
     /* ReToon's thermostat (SIM_RETOON=1): SIM_RT_BOILER / SIM_RT_CLIMATE = a
      * retained retoon/boiler / retoon/climate JSON, fed through the bridge's
