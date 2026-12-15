@@ -1646,6 +1646,178 @@ static int sim_wintest(const char * dir) {
     return wt_fail ? 1 : 0;
 }
 
+/* `settingstest [dir]`: self-test of the Settings sidebar page (screen_settings.c).
+ * The tiles of the open group are measured after LVGL laid them out, and the pixels in the frame
+ * buffer are read, so a tile of width 0 (the first open showed headings only) fails here.
+ *   1. Open it the way the gear does (home, then ui_push), the first group as it first appears.
+ *   2. Every group through its sidebar button; the open one is highlighted.
+ *   3. Back to the first group; close Settings and open it again (the group is remembered).
+ *   4. Light mode on: the screen is built again and its first view is right, in light colours.
+ * Per view: at least one tile; each tile at least a fifth of the pane wide and 60 px high,
+ * inside the pane, not overlapping another tile, with a title that has text; a heading is
+ * followed by a tile below it; the top of a tile that is on screen shows the card colour;
+ * title and caption are centred as one block in each tile; the first sidebar button starts level
+ * with the first row of tiles.
+ * With a dir, it writes the shots settingstest_*.ppm there. Exit 1 when a check fails. */
+extern lv_obj_t * screen_settings_sim_pane(void);
+extern lv_obj_t * screen_settings_sim_side_btn(int g);
+extern int        screen_settings_sim_group(void);
+extern int        screen_settings_sim_ngroups(void);
+static int st_n, st_fail;
+static void st_check(int ok, const char * what, const char * view) {
+    st_n++;
+    if (!ok) st_fail++;
+    if (!ok || getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[settingstest] %s %s: %s\n", ok ? "ok  " : "FAIL", view, what);
+}
+static void st_shot(const char * dir, const char * name) {
+    if (!dir) return;
+    char p[300];
+    snprintf(p, sizeof p, "%s/settingstest_%s.ppm", dir, name);
+    dump_ppm(p);
+}
+static void st_check_view(const char * view) {
+    lv_obj_t * pane = screen_settings_sim_pane();
+    st_check(pane && lv_obj_is_valid(pane), "the pane exists", view);
+    if (!pane || !lv_obj_is_valid(pane)) return;
+    lv_obj_update_layout(lv_scr_act());
+    lv_area_t pa;
+    lv_obj_get_coords(pane, &pa);
+    lv_coord_t pw = lv_area_get_width(&pa);
+    uint32_t n = lv_obj_get_child_cnt(pane);
+    int tiles = 0, bad_size = 0, outside = 0, overlap = 0, no_title = 0, lone_head = 0, unpainted = 0;
+    int off_centre = 0;
+    lv_coord_t first_tile_y = -1;
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t * o = lv_obj_get_child(pane, i);
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        if (lv_obj_check_type(o, &lv_label_class)) {                 /* a heading */
+            lv_obj_t * next = (i + 1 < n) ? lv_obj_get_child(pane, i + 1) : NULL;
+            lv_area_t b;
+            if (!next || !lv_obj_check_type(next, &lv_btn_class)) { lone_head++; continue; }
+            lv_obj_get_coords(next, &b);
+            if (b.y1 < a.y2) lone_head++;
+            continue;
+        }
+        if (!lv_obj_check_type(o, &lv_btn_class)) continue;
+        tiles++;
+        lv_coord_t w = lv_area_get_width(&a), h = lv_area_get_height(&a);
+        if (w < pw / 5 || h < SY(60)) bad_size++;
+        if (a.x1 < pa.x1 || a.x2 > pa.x2) outside++;
+        for (uint32_t j = i + 1; j < n; j++) {
+            lv_obj_t * p = lv_obj_get_child(pane, j);
+            if (!lv_obj_check_type(p, &lv_btn_class)) continue;
+            lv_area_t b, c;
+            lv_obj_get_coords(p, &b);
+            if (_lv_area_intersect(&c, &a, &b)) overlap++;
+        }
+        lv_obj_t * t = lv_obj_get_child_cnt(o) > 0 ? lv_obj_get_child(o, 0) : NULL;
+        if (!t || !lv_obj_check_type(t, &lv_label_class) || !lv_label_get_text(t)[0] || lv_obj_get_width(t) <= 0) no_title++;
+        if (first_tile_y < 0) first_tile_y = a.y1;
+        /* title and caption sit as one block in the middle: as much space above as below */
+        lv_obj_t * cap = lv_obj_get_child_cnt(o) > 1 ? lv_obj_get_child(o, 1) : NULL;
+        if (t && cap) {
+            lv_area_t ta, ca;
+            lv_obj_get_coords(t, &ta);
+            lv_obj_get_coords(cap, &ca);
+            lv_coord_t above = ta.y1 - a.y1, below = a.y2 - ca.y2;
+            if (above - below > 2 || below - above > 2 || ca.y1 < ta.y2) off_centre++;
+        }
+        /* drawn: the strip just under the tile's top edge, in the middle, is the card colour */
+        lv_coord_t px = (a.x1 + a.x2) / 2, py = a.y1 + 3;
+        if (a.y1 >= pa.y1 && a.y2 <= pa.y2 && px >= 0 && px < DISP_HOR && py >= 0 && py < DISP_VER &&
+            !wt_same(fb[py * DISP_HOR + px], THEME_CARD_BG)) unpainted++;
+    }
+    char m[96];
+    st_check(tiles > 0, "the open group has tiles", view);
+    snprintf(m, sizeof m, "every tile has a usable size (%d too small)", bad_size);
+    st_check(bad_size == 0, m, view);
+    snprintf(m, sizeof m, "every tile lies inside the pane (%d outside)", outside);
+    st_check(outside == 0, m, view);
+    snprintf(m, sizeof m, "no two tiles overlap (%d overlaps)", overlap);
+    st_check(overlap == 0, m, view);
+    snprintf(m, sizeof m, "every tile has a title (%d without)", no_title);
+    st_check(no_title == 0, m, view);
+    snprintf(m, sizeof m, "every heading has a tile below it (%d alone)", lone_head);
+    st_check(lone_head == 0, m, view);
+    snprintf(m, sizeof m, "every tile on screen is drawn (%d not)", unpainted);
+    st_check(unpainted == 0, m, view);
+    snprintf(m, sizeof m, "title and caption are centred in every tile (%d not)", off_centre);
+    st_check(off_centre == 0, m, view);
+    {   /* the first sidebar button starts level with the first row of tiles */
+        lv_obj_t * b0 = screen_settings_sim_side_btn(0);
+        lv_area_t ba;
+        if (b0) lv_obj_get_coords(b0, &ba);
+        lv_coord_t d = (b0 && first_tile_y >= 0) ? ba.y1 - first_tile_y : 999;
+        snprintf(m, sizeof m, "the first sidebar button lines up with the first tile row (off by %d px)", (int)d);
+        st_check(d >= -1 && d <= 1, m, view);
+    }
+    int g = screen_settings_sim_group();
+    for (int k = 0; k < screen_settings_sim_ngroups(); k++) {
+        lv_obj_t * b = screen_settings_sim_side_btn(k);
+        uint32_t want = (k == g) ? THEME_BTN_ACCENT : THEME_CARD_BG;
+        snprintf(m, sizeof m, "sidebar button %d is %s", k, k == g ? "highlighted" : "not highlighted");
+        st_check(b && wt_same(lv_obj_get_style_bg_color(b, LV_PART_MAIN), want), m, view);
+    }
+}
+
+static int sim_settingstest(const char * dir) {
+    settings.home_light_mode = 0;
+    char view[48];
+
+    /* 1. the way the gear opens it */
+    ui_init();
+    pump(60);
+    ui_push(screen_settings_create());
+    pump(60);
+    st_check(lv_scr_act() == screen_settings_create(), "Settings is the screen on show", "first open");
+    st_check_view("first open");
+    st_shot(dir, "first_open");
+
+    /* 2. every group through its sidebar button */
+    for (int g = 0; g < screen_settings_sim_ngroups(); g++) {
+        lv_obj_t * b = screen_settings_sim_side_btn(g);
+        if (b) lv_event_send(b, LV_EVENT_CLICKED, NULL);
+        pump(40);
+        snprintf(view, sizeof view, "group %d", g);
+        st_check(screen_settings_sim_group() == g, "its button opens the group", view);
+        st_check_view(view);
+        snprintf(view, sizeof view, "group_%d", g);
+        st_shot(dir, view);
+    }
+
+    /* 3. back to the first group; close and open again: the group is remembered */
+    lv_obj_t * b0 = screen_settings_sim_side_btn(0);
+    if (b0) lv_event_send(b0, LV_EVENT_CLICKED, NULL);
+    pump(40);
+    st_check_view("back to group 0");
+    lv_obj_t * b2 = screen_settings_sim_side_btn(2);
+    if (b2) lv_event_send(b2, LV_EVENT_CLICKED, NULL);
+    pump(40);
+    ui_pop();
+    pump(40);
+    ui_push(screen_settings_create());
+    pump(60);
+    st_check(screen_settings_sim_group() == 2, "the group is remembered", "open again");
+    st_check_view("open again");
+    st_shot(dir, "open_again");
+    ui_pop();
+    pump(40);
+
+    /* 4. light mode: the screen is built again; its first view is right */
+    settings.home_light_mode = 1;
+    ui_push(screen_settings_create());
+    pump(60);
+    st_check_view("light, rebuilt");
+    st_shot(dir, "light");
+    ui_pop();
+    pump(40);
+    settings.home_light_mode = 0;
+
+    fprintf(stderr, "[settingstest] %d checks, %d failed\n", st_n, st_fail);
+    return st_fail ? 1 : 0;
+}
+
 /* `clientlink` with SIM_CLIENT_API=1: one call per second against the
  * master, each printed with its outcome (#121 step 9). */
 #include "thermostat.h"
@@ -2487,6 +2659,11 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "wintest")) {
         const char * dir = (argc > 2) ? argv[2] : NULL;
         return sim_wintest(dir);
+    }
+
+    if (!strcmp(mode, "settingstest")) {
+        const char * dir = (argc > 2) ? argv[2] : NULL;
+        return sim_settingstest(dir);
     }
 
     if (!strcmp(mode, "all")) {

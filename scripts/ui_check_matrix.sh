@@ -92,4 +92,26 @@ for lang in nl en; do
     [ "$new" -gt 0 ] && fail=1
   done
 done
+# Settings: each group of the sidebar page on its own (the normal run only sees the first one),
+# including the pane of every group at both languages and themes. Same allow-list.
+ALLOW_ST=/dev/null
+[ -f "$HERE/ui_check_allow.txt" ] && ALLOW_ST="$HERE/ui_check_allow.txt"
+grep -v -e '^#' -e '^$' "$ALLOW_ST" | sed -E 's/  +/ /g' > "$OUT/allow_settings.norm"
+for lang in nl en; do
+  for light in 0 1; do
+    tag="settings-$lang-light$light"
+    mkdir -p "$OUT/$tag"
+    : > "$OUT/$tag.txt"
+    for G in 0 1 2 3 4; do
+      frozen env SIM_ANIM=0 SIM_CHECK=1 SIM_CHECK_NAME=settings_g$G SIM_SETTINGS_GROUP=$G \
+        SIM_LANG=$lang SIM_LIGHT=$light "$BIN" settings "$OUT/$tag/g$G.ppm" 2>/dev/null | grep '^\[check\]' >> "$OUT/$tag.txt"
+    done
+    n=$(wc -l < "$OUT/$tag.txt" | tr -d ' ')
+    norm < "$OUT/$tag.txt" | grep -v -x -F -f "$OUT/allow_settings.norm" > "$OUT/$tag.new" || true
+    new=$(wc -l < "$OUT/$tag.new" | tr -d ' ')
+    [ "$new" -gt 0 ] && { echo "[matrix] NEW findings ($tag):"; sed 's/^/    /' "$OUT/$tag.new"; }
+    echo "[matrix] $tag: $n findings, $new not in allow-list"
+    [ "$new" -gt 0 ] && fail=1
+  done
+done
 exit $fail

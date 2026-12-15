@@ -334,47 +334,7 @@ static void on_home_theme_change(lv_event_t * e) {
     ui_apply_home_theme();   /* live swap — visible next time home is shown */
 }
 static void settings_apply_theme(void) {
-    if (scr_root) {
-        lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-        uint32_t cnt = lv_obj_get_child_cnt(scr_root);
-        for (uint32_t i = 0; i < cnt; i++) {
-            lv_obj_t * ch = lv_obj_get_child(scr_root, i);
-            if (lv_obj_check_type(ch, &lv_btn_class)) {
-                lv_obj_set_style_bg_color(ch, lv_color_hex(THEME_BTN_BG), 0);
-                if (lv_obj_get_child_cnt(ch) > 0)
-                    lv_obj_set_style_text_color(lv_obj_get_child(ch, 0), lv_color_hex(THEME_TEXT_HI), 0);
-            } else if (lv_obj_check_type(ch, &lv_label_class)) {
-                lv_obj_set_style_text_color(ch, lv_color_hex(THEME_TEXT_HI), 0);
-            }
-        }
-    }
-    if (scr_tiles_cont) {
-        uint32_t n = lv_obj_get_child_cnt(scr_tiles_cont);
-        for (uint32_t i = 0; i < n; i++) {
-            lv_obj_t * t = lv_obj_get_child(scr_tiles_cont, i);
-            if (!t) continue;
-            lv_obj_set_style_bg_color(t, lv_color_hex(THEME_CARD_BG), 0);
-            lv_obj_set_style_bg_color(t, lv_color_hex(THEME_BTN_BG), LV_STATE_PRESSED);
-            uint32_t tc = lv_obj_get_child_cnt(t);
-            for (uint32_t j = 0; j < tc; j++) {
-                lv_obj_t * c = lv_obj_get_child(t, j);
-                if (lv_obj_check_type(c, &lv_img_class)) {
-                    lv_obj_set_style_img_recolor(c, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x9fc4e6), 0);
-                } else if (lv_obj_check_type(c, &lv_label_class)) {
-                    const lv_font_t * f = lv_obj_get_style_text_font(c, 0);
-                    if (f == SF(14)) {
-                        lv_obj_set_style_text_color(c, lv_color_hex(THEME_TEXT_DIM), 0);
-                    } else if (f == SF(28) || f == SF(22)) {
-                        if (lv_obj_get_y(c) < 20 && lv_obj_get_child_cnt(t) == 3 && j == 0) {
-                            lv_obj_set_style_text_color(c, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x9fc4e6), 0);
-                        } else {
-                            lv_obj_set_style_text_color(c, lv_color_hex(THEME_TEXT_HI), 0);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    settings_grid_retheme();   /* sidebar, headings and tiles of the Settings screen */
     if (cur_modal) {
         /* The window is a ui_page overlay (modal_open): body (child 0), header (child 1). */
         lv_obj_t * panel = cur_modal;

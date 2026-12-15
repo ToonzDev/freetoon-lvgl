@@ -379,7 +379,6 @@ static void open_about_modal(lv_event_t * e) {
 
 /* ============================ landing page ============================ */
 
-static void on_back(lv_event_t * e) { (void)e; ui_pop(); }
 
 /* --------- Clean-screen overlay: 30 s timer that ignores all touch -------
  * Places an opaque full-black overlay on lv_layer_sys() with a centered countdown
@@ -451,293 +450,336 @@ static void open_clean_modal(lv_event_t * e) {
     g_clean_tmr = lv_timer_create(clean_tick, 1000, NULL);
 }
 
-/* One category tile: icon (optional), big title, caption. */
-/* Compact category tile — 4 fit per row. Was 308x188 with 28pt fonts
- * (only 3-wide and overflowed the screen badly); now 232x104 with 20pt
- * title so the whole grid fits in ~4 rows with minimal scrolling. */
-static const lv_img_dsc_t * get_scaled_icon(const lv_img_dsc_t * src) {
-    if (!src || src->header.cf != LV_IMG_CF_ALPHA_8BIT) return src;
-    int target_h = (DISP_VER < 600) ? 18 : 22;
-    if (src->header.h <= target_h + 2) return src;
+/* ============================ sidebar page ============================
+ *
+ * A sidebar with five groups on the left and, on the right, the tiles of the open group under
+ * small headings (pattern: docs/ui-polish/STYLEGUIDE.md, "Sidebar page"). The tiles are
+ * described as data in fill_group(); the sidebar and the pane are built here. When a second
+ * screen needs the same pattern, move this into a block (ui_navpage.c/.h). */
 
-    static struct {
-        const lv_img_dsc_t * orig;
-        lv_img_dsc_t dsc;
-        uint8_t buf[32 * 32];
-    } cache[8];
-    static int cache_cnt = 0;
+enum { SG_HEATING, SG_DISPLAY, SG_APPS, SG_SMART, SG_SYSTEM, SG_N };
+static int         s_group = SG_HEATING;      /* the open group; kept while the screen lives */
+static lv_obj_t *  s_side_btn[SG_N];
+static lv_obj_t *  s_divider;
+static lv_obj_t *  s_title_lbl;
+static lv_obj_t *  s_close_btn;
+/* Width of the pane, set where the pane is made. The tile width is worked out from this and not
+ * from lv_obj_get_width(): right after the pane is created LVGL has not laid it out yet and says
+ * 0, so the first group on screen got tiles of width 0 (headings only, until another group was
+ * opened). */
+static lv_coord_t  s_pane_w;
+#define SETT_TILE_MIN_W 232   /* narrowest tile (design px) that fits the longest title and caption */
+#define SETT_TILE_PAD     4   /* padding inside a tile (px) */
+#define SETT_TILE_TEXT_GAP 4  /* design px between a tile's title and its caption */
+#define SETT_HEAD_H      28   /* design px of a heading row above a group's tiles */
 
-    for (int i = 0; i < cache_cnt; i++) {
-        if (cache[i].orig == src && cache[i].dsc.header.h == target_h) return &cache[i].dsc;
-    }
-    if (cache_cnt >= 8) return src;
+/* Flow state while a group is filled: tiles wrap into columns, a heading starts a new row.
+ * A heading is only drawn when a tile follows it, so a heading without tiles is not shown. */
+static struct { int cols, tw, th, gap, headh, col, y; const char * head; } L;
 
-    int idx = cache_cnt++;
-    cache[idx].orig = src;
-    int dst_h = target_h;
-    int dst_w = (src->header.w * dst_h) / src->header.h;
-    if (dst_w > 32) dst_w = 32;
-    cache[idx].dsc.header.cf = LV_IMG_CF_ALPHA_8BIT;
-    cache[idx].dsc.header.w = dst_w;
-    cache[idx].dsc.header.h = dst_h;
-    cache[idx].dsc.header.always_zero = 0;
-    cache[idx].dsc.header.reserved = 0;
-    cache[idx].dsc.data_size = dst_w * dst_h;
-    cache[idx].dsc.data = cache[idx].buf;
-
-    uint8_t * dst = cache[idx].buf;
-    int sw = src->header.w;
-    int sh = src->header.h;
-    for (int dy = 0; dy < dst_h; dy++) {
-        int sy16 = (dy * sh * 256) / dst_h;
-        int y0 = sy16 >> 8;
-        int y1 = (y0 + 1 < sh) ? y0 + 1 : y0;
-        int fy = sy16 & 0xff;
-        for (int dx = 0; dx < dst_w; dx++) {
-            int sx16 = (dx * sw * 256) / dst_w;
-            int x0 = sx16 >> 8;
-            int x1 = (x0 + 1 < sw) ? x0 + 1 : x0;
-            int fx = sx16 & 0xff;
-
-            int p00 = src->data[y0 * sw + x0];
-            int p10 = src->data[y0 * sw + x1];
-            int p01 = src->data[y1 * sw + x0];
-            int p11 = src->data[y1 * sw + x1];
-
-            int top = p00 + (((p10 - p00) * fx) >> 8);
-            int bot = p01 + (((p11 - p01) * fx) >> 8);
-            int val = top + (((bot - top) * fy) >> 8);
-            dst[dy * dst_w + dx] = (uint8_t)(val < 0 ? 0 : (val > 255 ? 255 : val));
-        }
-    }
-    return &cache[idx].dsc;
-}
-
-#define SETT_TILE_W 232
-#define SETT_TILE_H 104
 #ifdef SIM
-/* Sim: the settings tiles by title, so "stile:<title>" can click one
- * (manual screenshots). Reset when the settings screen is built again. */
+/* Sim: the tiles of the open group by title, so "stile:<title>" can click one
+ * (manual screenshots). Reset when a group is built again. */
 static struct { char title[40]; lv_obj_t * obj; } g_sim_tiles[64];
 static int g_sim_ntiles = 0;
 #endif
 
-static void make_tile(int x, int y, const lv_img_dsc_t * icon, const char * sym,
-                      const char * title, const char * caption, lv_event_cb_t cb) {
-    lv_obj_t * parent = scr_tiles_cont ? scr_tiles_cont : scr_root;
-    lv_obj_t * tile = lv_btn_create(parent);
+static void sec(const char * nl, const char * en) { L.head = tr(nl, en); }
+
+static void tile(const char * title, const char * caption, lv_event_cb_t cb) {
+    lv_obj_t * pane = scr_tiles_cont;
+    if (L.head) {                                   /* first tile under a new heading */
+        if (L.col > 0) { L.col = 0; L.y += L.th + L.gap; }
+        char buf[48];
+        size_t i = 0;
+        for (; L.head[i] && i < sizeof buf - 1; i++)   /* ASCII upper case; UTF-8 bytes untouched */
+            buf[i] = (L.head[i] >= 'a' && L.head[i] <= 'z') ? (char)(L.head[i] - 32) : L.head[i];
+        buf[i] = 0;
+        lv_obj_t * h = lv_label_create(pane);
+        lv_obj_set_style_text_font(h, SF(12), 0);
+        lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_text(h, buf);
+        lv_obj_set_pos(h, 0, L.y + SY(4));
+        L.y += L.headh;
+        L.head = NULL;
+    }
+    lv_obj_t * t = lv_btn_create(pane);
 #ifdef SIM
     if (g_sim_ntiles < 64) {
         snprintf(g_sim_tiles[g_sim_ntiles].title, sizeof g_sim_tiles[0].title, "%s", title);
-        g_sim_tiles[g_sim_ntiles++].obj = tile;
+        g_sim_tiles[g_sim_ntiles++].obj = t;
     }
 #endif
-    lv_obj_set_size(tile, SX(SETT_TILE_W), SY(SETT_TILE_H));
-    lv_obj_set_pos(tile, x, y);
-    lv_obj_set_style_bg_color(tile, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_bg_color(tile, lv_color_hex(THEME_BTN_BG), LV_STATE_PRESSED);
-    lv_obj_set_style_radius(tile, 12, 0);
-    lv_obj_set_style_pad_all(tile, 6, 0);
-    lv_obj_add_event_cb(tile, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_set_size(t, L.tw, L.th);
+    lv_obj_set_pos(t, L.col * (L.tw + L.gap), L.y);
+    lv_obj_set_style_bg_color(t, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_bg_color(t, lv_color_hex(THEME_BTN_BG), LV_STATE_PRESSED);
+    lv_obj_set_style_radius(t, 12, 0);
+    lv_obj_set_style_pad_all(t, SETT_TILE_PAD, 0);
+    lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, NULL);
 
-    if (icon) {
-        icon = get_scaled_icon(icon);
-        lv_obj_t * im = lv_img_create(tile);
-        lv_img_set_src(im, icon);
-        lv_obj_set_style_img_recolor(im, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x9fc4e6), 0);
-        lv_obj_set_style_img_recolor_opa(im, 255, 0);
-#ifdef TOON1
-        /* Scaled 24px icon pinned near top with clear gap above title */
-        lv_obj_align(im, LV_ALIGN_TOP_MID, 0, 4);
-#else
-        lv_obj_align(im, LV_ALIGN_TOP_MID, 0, SY(6));
-#endif
-    } else if (sym) {
-        lv_obj_t * s = lv_label_create(tile);
-        lv_obj_set_style_text_font(s, SF(22), 0);
-        lv_obj_set_style_text_color(s, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x9fc4e6), 0);
-        lv_label_set_text(s, sym);
-        lv_obj_align(s, LV_ALIGN_TOP_MID, 0, SY(8));
-    }
+    /* Title and caption are one block, centred as a whole in the tile: the same space above
+     * the title as below the caption. (Before, the title was pinned to the centre and the
+     * caption to the bottom edge, so the pair sat low in the tile.) */
+    const lv_font_t * ft = SF(22);
+    const lv_font_t * fc = SF(12);
+    lv_coord_t th = lv_font_get_line_height(ft), ch = lv_font_get_line_height(fc);
+    lv_coord_t gap = SY(SETT_TILE_TEXT_GAP);
+    lv_coord_t inner = L.th - 2 * SETT_TILE_PAD;            /* the tile's content area */
+    lv_coord_t y0 = (inner - (th + gap + ch)) / 2;
 
-    lv_obj_t * t = lv_label_create(tile);
-    lv_obj_set_style_text_font(t, SF(22), 0);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(t, title);
-#ifdef TOON1
-    lv_obj_align(t, LV_ALIGN_CENTER, 0, 3);   /* proper gap to caption on 480px panel */
-#else
-    lv_obj_align(t, LV_ALIGN_CENTER, 0, SY(8));
-#endif
+    lv_obj_t * l = lv_label_create(t);                /* child 0: title */
+    lv_obj_set_style_text_font(l, ft, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_size(l, L.tw - 2 * SETT_TILE_PAD, th);        /* one line, cut with "..." */
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(l, title);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, y0);
 
-    lv_obj_t * c = lv_label_create(tile);
-#ifdef TOON1
-    lv_obj_set_style_text_font(c, SF(12), 0);   /* caption size: a 14 px caption is cut off in a 169 px tile */
-#else
-    lv_obj_set_style_text_font(c, SF(14), 0);
-#endif
+    lv_obj_t * c = lv_label_create(t);                /* child 1: caption */
+    lv_obj_set_style_text_font(c, fc, 0);
     lv_obj_set_style_text_color(c, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_width(c, SX(SETT_TILE_W - 16));
-    lv_obj_set_height(c, SY(18));
+    lv_obj_set_size(c, L.tw - 2 * SETT_TILE_PAD, ch);
     lv_label_set_long_mode(c, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(c, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(c, caption);
-    lv_obj_align(c, LV_ALIGN_BOTTOM_MID, 0, SY(-6));
+    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y0 + th + gap);
+
+    if (++L.col >= L.cols) { L.col = 0; L.y += L.th + L.gap; }
 }
 
-lv_obj_t * screen_settings_create(void) {
-    if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
-#ifdef SIM
-    g_sim_ntiles = 0;               /* tiles of the screen built below */
-#endif
-    if (scr_root) {
-        lv_obj_del(scr_root);
-        scr_root = NULL;
-    }
-    scr_light_mode = settings.home_light_mode;
-
-    scr_root = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    lv_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
-
-    /* Header — permanently fixed at top so close button never scrolls away */
-    int x_w = (DISP_VER < 600) ? 60 : 70;
-    int x_h = (DISP_VER < 600) ? 46 : 50;
-    lv_obj_t * btn_close = lv_btn_create(scr_root);
-    lv_obj_set_size(btn_close, x_w, x_h);
-    lv_obj_align(btn_close, LV_ALIGN_TOP_RIGHT, SX(-12), SY(12));
-    lv_obj_set_style_bg_color(btn_close, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_radius(btn_close, 12, 0);
-    lv_obj_set_ext_click_area(btn_close, 25);
-    lv_obj_add_event_cb(btn_close, on_back, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * xl = lv_label_create(btn_close);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(xl, SF(22), 0);
-    lv_obj_center(xl);
-
-    lv_obj_t * title = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(title, SF(28), 0);
-    lv_label_set_text(title, tr("Instellingen", "Settings"));
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, SX(24), SY(24));
-
-    /* Scrollable container for category tiles below the header */
-    scr_tiles_cont = lv_obj_create(scr_root);
-    lv_obj_set_pos(scr_tiles_cont, 0, SY(104));
-    lv_obj_set_size(scr_tiles_cont, LV_HOR_RES, LV_VER_RES - SY(104));
-    lv_obj_set_style_bg_opa(scr_tiles_cont, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(scr_tiles_cont, 0, 0);
-    lv_obj_set_style_pad_all(scr_tiles_cont, 0, 0);
-    lv_obj_set_style_pad_bottom(scr_tiles_cont, SY(24), 0);
-    lv_obj_add_flag(scr_tiles_cont, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(scr_tiles_cont, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(scr_tiles_cont, LV_SCROLLBAR_MODE_AUTO);
-
-    /* Category tiles in a compact 4-column grid, sorted alphabetically (CR9) */
-    const int COLS = 4, MX = 20, TOP = 8, GAPX = 14, GAPY = 12;
-    #define GX(i) (SX(MX + ((i) % COLS) * (SETT_TILE_W + GAPX)))
-    #define GY(i) (SY(TOP + ((i) / COLS) * (SETT_TILE_H + GAPY)))
-    int n = 0;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_CHARGE, tr("Adapters", "Adapters"),
-              tr("meter & ketel", "meter & boiler"), open_adapters); n++;
-    make_tile(GX(n), GY(n), &icon_trash, NULL, tr("Afval", "Waste"),
-              tr("ophaalmeldingen", "pickup alerts"), open_waste_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LIST, tr("Agenda", "Calendar"),
-              tr("HA + iCal-afspraken", "HA + iCal events"), open_calendar_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_IMAGE, tr("Animaties", "Animations"),
-              tr("effecten & feest", "effects & party"), open_anim_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LOOP, tr("Auto-wisselen", "Auto-rotate"),
-              tr("tegel wisselen", "cycle tile"), open_rotate_modal); n++;
-    if (blesens_available()) {   /* ReToon on a Toon 2: the combo chip's Bluetooth */
-        make_tile(GX(n), GY(n), NULL, LV_SYMBOL_BLUETOOTH, tr("Bluetooth-sensoren", "Bluetooth sensors"),
-                  tr("temperatuur & knoppen", "temperature & buttons"), open_ble); n++;
-    }
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_COPY, tr("Clientmodus", "Client mode"),
-              tr("een master-Toon spiegelen", "mirror a master Toon"), open_client_modal); n++;
-    if (tile_slots_integration_by_id("crypto") != NULL) {
-        make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LIST, "Crypto",
-                  tr("kies munten", "pick coins"), open_crypto_picker); n++;
-    }
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_EDIT, tr("Dim indeling", "Dim layout"),
-              tr("blokken dimscherm", "dim screen blocks"), open_dim_layout_editor); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_HOME, "Domoticz",
-              tr("licht & zonwering", "lights & blinds"), open_domoticz); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_CHARGE, tr("Energie", "Energy"),
-              tr("grafieken & verbruik", "charts & usage"), open_energy_stats); n++;
-    if (sound_available()) {           /* ReToon only: stock has no sound */
-        make_tile(GX(n), GY(n), NULL, LV_SYMBOL_VOLUME_MAX, tr("Geluid", "Sound"),
-                  tr("berichten, deurbel", "messages, doorbell"), open_sound_modal); n++;
-    }
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_HOME, "Home Assistant",
-              tr("host, token, entiteiten", "host, token, entities"), open_ha_entities_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_HOME, "Homey",
-              tr("adres & API-sleutel", "address & API key"), open_homey); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_EDIT, tr("Indeling", "Layout"),
-              tr("tegelindeling bewerken", "tile layout editor"), open_layout_editor); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_PLUS, tr("Integraties", "Integrations"),
-              tr("P1 / water / vent / HA", "P1 / water / vent / HA"), open_integrations_modal); n++;
-    make_tile(GX(n), GY(n), &icon_flame, NULL, tr("Ketel via Toon", "Boiler via Toon"),
-              tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal); n++;
-    {
+/* The tiles of each group. Same Dutch/English text and the same show-conditions as before. */
+static void fill_group(int g) {
+    switch (g) {
+    case SG_HEATING:
+        sec("Thermostaat", "Thermostat");
+        tile(tr("Verwarming", "Heating"),    tr("voorverwarmen, keteltype", "pre-heating, boiler type"), open_heating_modal);
+        tile(tr("Voorkeuren", "Presets"),    tr("schema-streefwaarden", "scheme setpoints"),            open_presets_modal);
+        tile(tr("Weekschema", "Schedule"),   tr("programma thermostaat", "thermostat program"),         open_program_screen);
+        sec("Ketelverbinding", "Boiler connection");
+        tile(tr("Adapters", "Adapters"),     tr("meter & ketel", "meter & boiler"),                     open_adapters);
+        if (!platform_is_retoon())   /* ReToon: toon-boilerd owns the boiler port */
+            tile("OT Bridge",                tr("direct / via OTGW", "direct / via OTGW"),              open_otbridge_modal);
+        sec("Historie", "History");
+        tile(tr("Energie", "Energy"),        tr("grafieken & verbruik", "charts & usage"),              open_energy_stats);
+        tile(tr("Temperatuurlog", "Temperature log"), tr("24-uurs grafiek", "24-hour chart"),           open_templogger);
+        break;
+    case SG_DISPLAY:
+        sec("Scherm", "Screen");
+        tile(tr("Scherm", "Display"),        tr("scherminstellingen", "display settings"),              open_display_modal);
+        tile(tr("Schoonmaken", "Clean"),     tr("30 s schermvergrendeling", "30 s screen lock"),        open_clean_modal);
+        sec("Startscherm", "Home screen");
+        tile(tr("Tegelindeling", "Tile layout"),   tr("tegelindeling bewerken", "tile layout editor"),  open_layout_editor);
+        tile(tr("Tegelinhoud", "Tile content"),    tr("starttegels toewijzen", "assign home tiles"),    open_tile_slots_modal);
+        tile(tr("Auto-wisselen", "Auto-rotate"),   tr("tegel wisselen", "cycle tile"),                  open_rotate_modal);
+        tile(tr("Animaties", "Animations"),        tr("effecten & feest", "effects & party"),           open_anim_modal);
+        sec("Dimscherm", "Dim screen");
+        tile(tr("Dim indeling", "Dim layout"),     tr("blokken dimscherm", "dim screen blocks"),        open_dim_layout_editor);
+        break;
+    case SG_APPS: {
+        sec("Winkel", "Store");
         static char mp_sub[48];
         int mp_upd = app_updates_get(NULL, 0);
         if (mp_upd > 0)
             snprintf(mp_sub, sizeof mp_sub, tr("%d app-update(s) beschikbaar", "%d app update(s) available"), mp_upd);
         else
             snprintf(mp_sub, sizeof mp_sub, "%s", tr("integraties installeren", "install integrations"));
-        make_tile(GX(n), GY(n), NULL, LV_SYMBOL_DOWNLOAD, "Marketplace", mp_sub, open_marketplace); n++;
-    }
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_BELL, tr("Meldingen", "Notifications"),
-              tr("grote meldingen van buiten", "notifications from outside"), open_notify_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_WIFI, "MQTT",
-              tr("broker + topics", "broker + topics"), open_mqtt_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LIST, tr("Nieuwslezer", "Newsreader"),
-              tr("RSS-koppenticker", "RSS headlines ticker"), open_news_modal); n++;
-    if (!platform_is_retoon()) {   /* ReToon: toon-boilerd owns the boiler port */
-        make_tile(GX(n), GY(n), NULL, LV_SYMBOL_GPS, "OT Bridge",
-                  tr("direct / via OTGW", "direct / via OTGW"), open_otbridge_modal); n++;
-    }
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_CHARGE, "Philips Hue",
-              tr("bridge koppelen & lampen", "bridge pairing & lights"), open_hue); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_OK, tr("Pincode", "PIN code"),
-              tr("wijzigingen vergrendelen", "lock changes"), open_pin_settings_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_LIST, tr("Weekschema", "Schedule"),
-              tr("programma thermostaat", "thermostat program"), open_program_screen); n++;
-    make_tile(GX(n), GY(n), wxicon_flat_sun(), NULL, tr("Scherm", "Display"),
-              tr("scherminstellingen", "display settings"), open_display_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_EYE_CLOSE, tr("Schoonmaken", "Clean"),
-              tr("30 s schermvergrendeling", "30 s screen lock"), open_clean_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_HOME, tr("Tegels", "Tiles"),
-              tr("starttegels toewijzen", "assign home tiles"), open_tile_slots_modal); n++;
+        tile("Marketplace", mp_sub, open_marketplace);
+        sec("Informatie", "Information");
+        tile(tr("Agenda", "Calendar"),       tr("HA + iCal-afspraken", "HA + iCal events"),             open_calendar_modal);
+        tile(tr("Nieuwslezer", "Newsreader"),tr("RSS-koppenticker", "RSS headlines ticker"),            open_news_modal);
+        tile(tr("Weer", "Weather"),          tr("weer op dimscherm", "weather on dim"),                 open_weather_modal);
+        tile(tr("Afval", "Waste"),           tr("ophaalmeldingen", "pickup alerts"),                    open_waste_modal);
+        sec("Berichten", "Messages");
+        tile(tr("Meldingen", "Notifications"), tr("grote meldingen van buiten", "notifications from outside"), open_notify_modal);
 #ifndef WASM_BUILD   /* the bot runs on the Toon; the browser view can't manage it */
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_ENVELOPE, "Telegram",
-              tr("bot & meldingen", "bot & alerts"), open_telegram_modal); n++;
+        tile("Telegram",                     tr("bot & meldingen", "bot & alerts"),                     open_telegram_modal);
 #endif
-    make_tile(GX(n), GY(n), &icon_chart, NULL, tr("Temperatuurlog", "Temperature log"),
-              tr("24-uurs grafiek", "24-hour chart"), open_templogger); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_REFRESH, tr("UI herstarten", "Restart UI"),
-              tr("UI of Toon herstarten", "restart UI or Toon"), open_restart_confirm); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_POWER, tr("UI-modus", "UI mode"),
-              platform_is_retoon() ? tr("freetoon vs ReToon", "freetoon vs ReToon")
-                                   : tr("freetoon vs qt-gui", "freetoon vs qt-gui"), open_uimode_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_DOWNLOAD, tr("Update", "Update"),
-              tr("versie & bijwerken", "version & update"), open_about_modal); n++;
-    make_tile(GX(n), GY(n), &icon_flame, NULL, tr("Verwarming", "Heating"),
-              tr("voorverwarmen, keteltype", "pre-heating, boiler type"), open_heating_modal); n++;
-    make_tile(GX(n), GY(n), &icon_radiator, NULL, tr("Voorkeuren", "Presets"),
-              tr("schema-streefwaarden", "scheme setpoints"), open_presets_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_WIFI, tr("Webtoegang", "Web Access"),
-              tr("bediening via browser", "remote via browser"), open_web_modal); n++;
-    make_tile(GX(n), GY(n), wxicon_flat_cloud(), NULL, tr("Weer", "Weather"),
-              tr("weer op dimscherm", "weather on dim"), open_weather_modal); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_WIFI, "WiFi",
-              tr("zoeken & verbinden", "scan & connect"), open_wifi); n++;
-    make_tile(GX(n), GY(n), NULL, LV_SYMBOL_SETTINGS, "Z-Wave",
-              tr("ingebouwde apparaten", "built-in devices"), open_zwave); n++;
-    #undef GX
-    #undef GY
+        if (sound_available())       /* ReToon only: stock has no sound */
+            tile(tr("Geluid", "Sound"),      tr("berichten, deurbel", "messages, doorbell"),            open_sound_modal);
+        sec("Geïnstalleerd via Marketplace", "Installed from Marketplace");
+        if (tile_slots_integration_by_id("crypto") != NULL)
+            tile("Crypto",                   tr("kies munten", "pick coins"),                           open_crypto_picker);
+        break;
+    }
+    case SG_SMART:
+        sec("Hubs & bridges", "Hubs & bridges");
+        tile("Home Assistant",               tr("host, token, entiteiten", "host, token, entities"),    open_ha_entities_modal);
+        tile("Domoticz",                     tr("licht & zonwering", "lights & blinds"),                open_domoticz);
+        tile("Homey",                        tr("adres & API-sleutel", "address & API key"),            open_homey);
+        tile("Philips Hue",                  tr("bridge koppelen & lampen", "bridge pairing & lights"), open_hue);
+        sec("Protocollen & sensoren", "Protocols & sensors");
+        tile("MQTT",                         tr("broker + topics", "broker + topics"),                  open_mqtt_modal);
+        tile("Z-Wave",                       tr("ingebouwde apparaten", "built-in devices"),            open_zwave);
+        if (blesens_available())     /* ReToon on a Toon 2: the combo chip's Bluetooth */
+            tile(tr("Bluetooth-sensoren", "Bluetooth sensors"), tr("temperatuur & knoppen", "temperature & buttons"), open_ble);
+        tile(tr("Integraties", "Integrations"), tr("P1 / water / vent / HA", "P1 / water / vent / HA"), open_integrations_modal);
+        break;
+    case SG_SYSTEM:
+        sec("Netwerk & toegang", "Network & access");
+        tile("WiFi",                         tr("zoeken & verbinden", "scan & connect"),                open_wifi);
+        tile(tr("Webtoegang", "Web Access"), tr("bediening via browser", "remote via browser"),         open_web_modal);
+        tile(tr("Pincode", "PIN code"),      tr("wijzigingen vergrendelen", "lock changes"),            open_pin_settings_modal);
+        sec("Andere Toons", "Other Toons");
+        tile(tr("Clientmodus", "Client mode"), tr("een master-Toon spiegelen", "mirror a master Toon"), open_client_modal);
+        tile(tr("Ketel via Toon", "Boiler via Toon"), tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal);
+        sec("Software", "Software");
+        tile(tr("UI-modus", "UI mode"),
+             platform_is_retoon() ? tr("freetoon vs ReToon", "freetoon vs ReToon")
+                                  : tr("freetoon vs qt-gui", "freetoon vs qt-gui"),                     open_uimode_modal);
+        tile("Update",                       tr("versie & bijwerken", "version & update"),              open_about_modal);
+        tile(tr("UI herstarten", "Restart UI"), tr("UI of Toon herstarten", "restart UI or Toon"),      open_restart_confirm);
+        break;
+    }
+}
 
+static const char * group_name(int g) {
+    switch (g) {
+    case SG_HEATING: return tr("Verwarming", "Heating");
+    case SG_DISPLAY: return tr("Weergave", "Appearance");
+    case SG_APPS:    return "Apps";
+    case SG_SMART:   return "Smart home";
+    default:         return tr("Systeem", "System");
+    }
+}
+static const char * group_symbol(int g) {
+    switch (g) {
+    case SG_HEATING: return LV_SYMBOL_CHARGE;
+    case SG_DISPLAY: return LV_SYMBOL_EYE_OPEN;
+    case SG_APPS:    return LV_SYMBOL_DOWNLOAD;
+    case SG_SMART:   return LV_SYMBOL_HOME;
+    default:         return LV_SYMBOL_SETTINGS;
+    }
+}
+
+/* Colours for the grid: the sidebar (open group highlighted), the headings and the tiles.
+ * Also called from settings_apply_theme() when light mode flips while the grid is shown. */
+void settings_grid_retheme(void) {
+    if (!scr_root) return;
+    lv_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
+    if (s_title_lbl) lv_obj_set_style_text_color(s_title_lbl, lv_color_hex(THEME_TEXT_HI), 0);
+    if (s_close_btn) {
+        lv_obj_set_style_bg_color(s_close_btn, lv_color_hex(THEME_BTN_BG), 0);
+        if (lv_obj_get_child_cnt(s_close_btn) > 0)
+            lv_obj_set_style_text_color(lv_obj_get_child(s_close_btn, 0), lv_color_hex(THEME_TEXT_HI), 0);
+    }
+    if (s_divider) lv_obj_set_style_bg_color(s_divider, lv_color_hex(THEME_BORDER), 0);
+    for (int g = 0; g < SG_N; g++) {
+        lv_obj_t * b = s_side_btn[g];
+        if (!b) continue;
+        lv_obj_set_style_bg_color(b, lv_color_hex(g == s_group ? THEME_BTN_ACCENT : THEME_CARD_BG), 0);
+        if (lv_obj_get_child_cnt(b) > 0)
+            lv_obj_set_style_text_color(lv_obj_get_child(b, 0), lv_color_hex(THEME_TEXT_HI), 0);
+    }
+    if (!scr_tiles_cont) return;
+    uint32_t n = lv_obj_get_child_cnt(scr_tiles_cont);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t * o = lv_obj_get_child(scr_tiles_cont, i);
+        if (lv_obj_check_type(o, &lv_label_class)) {            /* heading */
+            lv_obj_set_style_text_color(o, lv_color_hex(THEME_TEXT_DIM), 0);
+            continue;
+        }
+        lv_obj_set_style_bg_color(o, lv_color_hex(THEME_CARD_BG), 0);
+        lv_obj_set_style_bg_color(o, lv_color_hex(THEME_BTN_BG), LV_STATE_PRESSED);
+        if (lv_obj_get_child_cnt(o) > 1) {
+            lv_obj_set_style_text_color(lv_obj_get_child(o, 0), lv_color_hex(THEME_TEXT_HI), 0);
+            lv_obj_set_style_text_color(lv_obj_get_child(o, 1), lv_color_hex(THEME_TEXT_DIM), 0);
+        }
+    }
+}
+
+/* Open a group: refill the pane and highlight its sidebar button. */
+static void select_group(int g) {
+    s_group = g;
+    if (!scr_tiles_cont) return;
+    lv_obj_clean(scr_tiles_cont);
+#ifdef SIM
+    g_sim_ntiles = 0;
+#endif
+    /* As many columns as fit tiles of at least SETT_TILE_MIN_W design px (3 on both panels):
+     * a fixed 4 on the Toon 2 made its tiles narrower than the Toon 1's and cut titles off. */
+    L.gap  = SX(12);
+    L.cols = (s_pane_w + L.gap) / (SX(SETT_TILE_MIN_W) + L.gap);
+    if (L.cols < 1) L.cols = 1;
+    L.tw   = (s_pane_w - L.gap * (L.cols - 1)) / L.cols;
+    L.th   = SY(88);
+    L.headh = SY(SETT_HEAD_H);
+    L.col = 0; L.y = 0; L.head = NULL;
+    fill_group(g);
+    lv_obj_scroll_to_y(scr_tiles_cont, 0, LV_ANIM_OFF);
+    settings_grid_retheme();
+}
+
+static void on_group(lv_event_t * e) {
+    select_group((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+lv_obj_t * screen_settings_create(void) {
+    if (scr_root && scr_light_mode == settings.home_light_mode) return scr_root;
+    if (scr_root) {
+        lv_obj_del(scr_root);
+        scr_root = NULL;
+        scr_tiles_cont = NULL;
+    }
+    scr_light_mode = settings.home_light_mode;
+
+    /* The page frame (title left, X top right) is ui_page, like the other full screens. */
+    ui_page_t pg = ui_page_create(tr("Instellingen", "Settings"), 0);
+    scr_root     = pg.root;
+    s_title_lbl  = pg.title;
+    s_close_btn  = pg.close;
+
+    /* Sidebar: four groups from the top, System pinned to the bottom with a gap above it. */
+    const int side_x = SX(16), side_w = SX(220), btn_h = SY(72), step = SY(84), top = SY(92);
+    /* The first button lines up with the first tile row, which sits one heading row below the
+     * top of the pane (every group starts with a heading); the divider still starts at `top`. */
+    const int side_top = top + SY(SETT_HEAD_H);
+    for (int g = 0; g < SG_N; g++) {
+        int y = (g == SG_SYSTEM) ? DISP_VER - SY(16) - btn_h : side_top + g * step;
+        lv_obj_t * b = lv_btn_create(scr_root);
+        s_side_btn[g] = b;
+        lv_obj_set_size(b, side_w, btn_h);
+        lv_obj_set_pos(b, side_x, y);
+        lv_obj_set_style_radius(b, 12, 0);
+        lv_obj_add_event_cb(b, on_group, LV_EVENT_CLICKED, (void *)(intptr_t)g);
+        lv_obj_t * l = lv_label_create(b);
+        lv_obj_set_style_text_font(l, SF(22), 0);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(l, side_w - SX(24));
+        lv_label_set_text_fmt(l, "%s  %s", group_symbol(g), group_name(g));
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+    }
+
+    /* Thin divider between the sidebar and the pane */
+    s_divider = lv_obj_create(scr_root);
+    lv_obj_remove_style_all(s_divider);
+    lv_obj_set_pos(s_divider, SX(250), top);
+    lv_obj_set_size(s_divider, 2, DISP_VER - top - SY(12));
+    lv_obj_set_style_bg_opa(s_divider, LV_OPA_COVER, 0);
+
+    /* The pane: scrolls only when a group is taller than the screen (e.g. many installed apps) */
+    int pane_x = SX(266);
+    scr_tiles_cont = lv_obj_create(scr_root);
+    lv_obj_set_pos(scr_tiles_cont, pane_x, top);
+    s_pane_w = DISP_HOR - pane_x - SX(14);
+    lv_obj_set_size(scr_tiles_cont, s_pane_w, DISP_VER - top - SY(8));
+    lv_obj_set_style_bg_opa(scr_tiles_cont, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(scr_tiles_cont, 0, 0);
+    lv_obj_set_style_radius(scr_tiles_cont, 0, 0);
+    lv_obj_set_style_pad_all(scr_tiles_cont, 0, 0);
+    lv_obj_set_style_pad_bottom(scr_tiles_cont, SY(24), 0);
+    lv_obj_add_flag(scr_tiles_cont, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(scr_tiles_cont, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(scr_tiles_cont, LV_SCROLLBAR_MODE_AUTO);
+
+#ifdef SIM
+    if (getenv("SIM_SETTINGS_GROUP")) {          /* sim: open this group (0..4), for the layout check */
+        int g = atoi(getenv("SIM_SETTINGS_GROUP"));
+        if (g >= 0 && g < SG_N) s_group = g;
+    }
+#endif
+    select_group(s_group);
     return scr_root;
 }
 
@@ -768,14 +810,22 @@ void screen_settings_sim_modal(const char * which) {
     }
     else if (!strcmp(which, "uimodeback")) { open_uimode_modal(NULL); uimode_dialog_open(UIM_BACK_TO_RETOON); }
 }
-/* Sim: click the settings tile with this title ("stile:<title>"). The
- * latest tile with that title wins (the screen may have been rebuilt). */
+/* Sim: click the settings tile with this title ("stile:<title>"). Opens the group that has it. */
 int screen_settings_sim_tile(const char * title) {
-    for (int i = g_sim_ntiles - 1; i >= 0; i--)
-        if (!strcasecmp(g_sim_tiles[i].title, title) && g_sim_tiles[i].obj && lv_obj_is_valid(g_sim_tiles[i].obj)) {
-            lv_event_send(g_sim_tiles[i].obj, LV_EVENT_CLICKED, NULL);
-            return 0;
-        }
+    for (int k = 0; k < SG_N; k++) {
+        int g = (s_group + k) % SG_N;            /* the open group first */
+        if (k > 0) select_group(g);
+        for (int i = g_sim_ntiles - 1; i >= 0; i--)
+            if (!strcasecmp(g_sim_tiles[i].title, title) && g_sim_tiles[i].obj && lv_obj_is_valid(g_sim_tiles[i].obj)) {
+                lv_event_send(g_sim_tiles[i].obj, LV_EVENT_CLICKED, NULL);
+                return 0;
+            }
+    }
     return -1;
 }
+/* Sim hooks for `settingstest`: the pane, the sidebar buttons and the open group. */
+lv_obj_t * screen_settings_sim_pane(void) { return scr_tiles_cont; }
+lv_obj_t * screen_settings_sim_side_btn(int g) { return (g >= 0 && g < SG_N) ? s_side_btn[g] : NULL; }
+int        screen_settings_sim_group(void) { return s_group; }
+int        screen_settings_sim_ngroups(void) { return SG_N; }
 #endif

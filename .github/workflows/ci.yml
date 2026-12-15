@@ -89,11 +89,23 @@ jobs:
         run: |
           cd "$(mktemp -d)"
           "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" wintest
+      - name: Settings sidebar self-test (ASan)
+        # The open group's tiles are laid out and drawn on the first open (as from the gear),
+        # for every group, after reopening and after a light-mode rebuild.
+        run: |
+          cd "$(mktemp -d)"
+          SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" settingstest
+          SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" settingstest
       - name: Build sim (Toon 2 and Toon 1 geometry)
         working-directory: lvgl_ui_recovered/src
         run: |
           make TARGET=sim  -j"$(nproc)"
           make TARGET=sim1 -j"$(nproc)"
+      - name: Settings sidebar self-test (Toon 1 geometry)
+        run: |
+          cd "$(mktemp -d)"
+          SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" settingstest
+          SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" settingstest
       - name: Idle redraw budget (Toon 2 geometry)
         run: sh scripts/ci_redraw_check.sh lvgl_ui_recovered/build-sim/toonui-sim 5
       - name: Idle redraw budget (Toon 1 geometry)
