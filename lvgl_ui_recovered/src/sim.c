@@ -2187,25 +2187,21 @@ static int sim_wintest(const char * dir) {
     wt_check(cur_modal == NULL && !lv_obj_is_valid(a), "the X of Integraties closes it too");
     wt_check(lv_obj_get_child_cnt(lv_layer_top()) == top0, "the top layer is as before");
 
-    /* 2. light mode switched while the Scherm window is open */
+    /* 2. the Licht theme picked while the Scherm window is open */
+    int theme0 = settings.ui_theme;
+    settings.ui_theme = UI_THEME_BLUE;
     open_display_modal(NULL);
     pump(20);
     lv_obj_t * w = cur_modal;
     wt_shot(dir, "display_dark");
-    lv_obj_t * lbl = w ? wt_find_label(w, tr("Licht thema (alle schermen)", "Light theme (all screens)")) : NULL;
-    lv_obj_t * sw = NULL;
-    if (lbl) {
-        lv_obj_t * row = lv_obj_get_parent(lbl);
-        for (uint32_t i = 0; i < lv_obj_get_child_cnt(row); i++)
-            if (lv_obj_check_type(lv_obj_get_child(row, i), &lv_switch_class)) sw = lv_obj_get_child(row, i);
-    }
-    wt_check(sw != NULL, "Scherm has the light theme switch");
-    if (sw) {
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
-        lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
-    }
+    /* Kleurthema row: a box of swatch buttons, each holding a chip with the theme name */
+    lv_obj_t * name = w ? wt_find_label(w, tr("Licht", "Light")) : NULL;
+    lv_obj_t * chip = name ? lv_obj_get_parent(name) : NULL;
+    lv_obj_t * swatch = chip ? lv_obj_get_parent(chip) : NULL;
+    wt_check(swatch && lv_obj_has_flag(swatch, LV_OBJ_FLAG_CLICKABLE), "Scherm has the Licht theme button");
+    if (swatch) lv_event_send(swatch, LV_EVENT_CLICKED, NULL);
     pump(20);
-    wt_check(settings.home_light_mode == 1, "the switch turns light mode on");
+    wt_check(settings.ui_theme == UI_THEME_LIGHT && settings.home_light_mode == 1, "the button turns the light theme on");
     wt_check(w && lv_obj_is_valid(w) && cur_modal == w, "the window stays open");
     if (w && lv_obj_is_valid(w)) {
         lv_obj_t * hdr = lv_obj_get_child(w, 1);
@@ -2219,6 +2215,7 @@ static int sim_wintest(const char * dir) {
     wt_shot(dir, "display_light");
     screen_settings_close_modals();
     pump(20);
+    settings.ui_theme = theme0;
     settings.home_light_mode = 0;
 
     fprintf(stderr, "[wintest] %d checks, %d failed\n", wt_n, wt_fail);

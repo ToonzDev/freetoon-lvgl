@@ -84,7 +84,7 @@ jobs:
         # dark home <-> stock home, each switch frees the other home
         run: SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan home-switch-test
       - name: Settings windows self-test (ASan)
-        # Nested windows (the second X closes only itself) and light mode switched while
+        # Nested windows (the second X closes only itself) and the Licht theme picked while
         # the Scherm window is open (the window recolours at once).
         run: |
           cd "$(mktemp -d)"
