@@ -103,9 +103,25 @@ At every boot a 10-second picker lets you choose FreeToon, FreeToon with the [cl
 
 *Devices*
 
-<img src="docs/screenshots/settings.png" alt="Settings" width="640">
+<img src="docs/screenshots/settings-heating.png" alt="Settings: Heating" width="640">
 
-*Settings, grouped in a sidebar*
+*Settings: Heating*
+
+<img src="docs/screenshots/settings-appearance.png" alt="Settings: Appearance" width="640">
+
+*Settings: Appearance*
+
+<img src="docs/screenshots/settings-apps.png" alt="Settings: Apps" width="640">
+
+*Settings: Apps*
+
+<img src="docs/screenshots/settings-smarthome.png" alt="Settings: Smart home" width="640">
+
+*Settings: Smart home*
+
+<img src="docs/screenshots/settings-system.png" alt="Settings: System" width="640">
+
+*Settings: System*
 
 <img src="docs/screenshots/update.png" alt="Update screen" width="640">
 
