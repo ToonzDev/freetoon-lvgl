@@ -86,6 +86,12 @@ static void on_program_tap(lv_event_t * e) {
     pin_gate(program_tap_apply, (void *)(intptr_t)s);
 }
 
+/* Dark-theme button colours: the old blue-grey in Blauw, the theme's own in Donker
+ * and Kleurrijk (theme.h). Selected: blue, purple in Kleurrijk. Outside the
+ * WASM_BUILD block below: the program buttons use them in the web build too. */
+#define TH_IDLE_DARK  (theme_index() == UI_THEME_BLUE ? 0x243242u : THEME_BTN_BG)
+#define TH_SELECTED   (theme_is_colorful() ? THEME_BTN_ACCENT : 0x3377ccu)
+
 #ifndef WASM_BUILD
 /* ---- quick actions: Boost +1° and Holiday (thermo_quick.c) ------------------
  * Idea and first version: Lourens Meek (PR #16). Not in the web build: the
@@ -97,10 +103,6 @@ static time_t     hol_until = 0;
 
 #define QUICK_ON_BOOST   0xcc7733   /* as Comfort */
 #define QUICK_ON_HOLIDAY 0x557788   /* as Weg (Away) */
-/* Dark-theme button colours: the old blue-grey in Blauw, the theme's own in Donker
- * and Kleurrijk (theme.h). Selected: blue, purple in Kleurrijk. */
-#define TH_IDLE_DARK  (theme_index() == UI_THEME_BLUE ? 0x243242u : THEME_BTN_BG)
-#define TH_SELECTED   (theme_is_colorful() ? THEME_BTN_ACCENT : 0x3377ccu)
 
 static void quick_style(lv_obj_t * b, lv_obj_t * l, int on, int usable, uint32_t on_col) {
     int light = settings.home_light_mode;
