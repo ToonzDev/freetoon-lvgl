@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Waste icons: one kliko (rubbish bin) that all types share, with the waste type drawn inside it.
-Kerstboom and grofvuil are too big for the bin, so they stand in front of it.
+Waste icons: one kliko (rubbish bin) that all types share, with the waste type standing on the
+ground in front of it, on the left (like the old icons). Kerstboom and grofvuil are big and stand
+in front of the middle of the bin.
 
 An icon is two 8-bit alpha layers that wasteicon.c stacks: the bin (light grey, the same for every
 type) and the picture in the type's own colour (wastekind.c).
@@ -218,50 +219,48 @@ TYPES = [
 ]
 
 
-FLOOR = 66          # the bottom of every picture inside the bin (the battery's bottom)
-MARGIN = 2          # design units of air between a picture and the bin's inner edge
+GROUND = 72         # the bottom of the bin: the pictures stand on the same ground
+BIN_DX = 6          # the bin moves this far right when a picture stands in front of it on the left
+PIC_W, PIC_H = 32, 40   # the largest box a picture in front of the bin may fill (design units)
+PIC_CX = 22         # its centre, on the left
 
 
 def body_poly():
     return [(16, 14), (64, 14), (58, 68), (55, 72), (25, 72), (22, 68)]
 
 
-def fit(fn):
-    """(scale, ox, oy): the picture as big as fits inside the bin, centred, its bottom on FLOOR.
-    A picture that stands in front of the bin keeps its size and place (on the ground)."""
+def place(fn):
+    """(scale, ox, oy) for a picture: on the ground in front of the bin, on the left, as big as fits
+    PIC_W x PIC_H (chosen 15 Dec 2026, like the old icons). Kerstboom and grofvuil (in_front) are
+    drawn at full size over the middle of the bin and keep their own place."""
     g = Grid(80)
     sym, in_front = fn(g)
     if in_front:
-        return 1.0, 0.0, 0.0
-    inner = g.erode(g.poly(body_poly()), (g.sw_bin + MARGIN) * SS)
+        return 1.0, FRONT_DX.get(fn, 0.0), 0.0
     ys, xs = np.nonzero(sym)
-    cx, yb = (xs.min() + xs.max() + 1) / 2 / SS, (ys.max() + 1) / SS
-    for k in range(MAXSCALE.get(fn, 240), 59, -1):
-        sc = k / 100
-        ox, oy = 40 - sc * cx, FLOOR - sc * yb
-        xi = ((xs / SS * sc + ox) * SS).astype(int)
-        yi = ((ys / SS * sc + oy) * SS).astype(int)
-        if xi.min() >= 0 and yi.min() >= 0 and xi.max() < 640 and yi.max() < 640 and inner[yi, xi].all():
-            return sc, ox, oy
-    return 1.0, 0.0, 0.0
+    x0, x1, y1 = xs.min() / SS, (xs.max() + 1) / SS, (ys.max() + 1) / SS
+    y0 = ys.min() / SS
+    sc = min(PIC_W / (x1 - x0), PIC_H / (y1 - y0))
+    return sc, PIC_CX - sc * (x0 + x1) / 2, GROUND - sc * y1
 
 
-FIT = {}
-MAXSCALE = {}       # fn -> largest scale in %, for a picture that should keep some air
-MAXSCALE[sym_papier] = 100          # a bigger sheet touches the bin
+PLACE = {}
+FRONT_DX = {sym_kerst: -7.0}    # the tree a bit to the left, so more of the bin shows on the right
 
 
 def render(n):
     """-> (bin alpha per type, symbol alpha per type) at n px, as PIL images"""
     g = Grid(n)
-    base = bin_masks(g)
+    centred = bin_masks(g)                          # behind kerstboom and grofvuil
+    g.ox = BIN_DX
+    moved = bin_masks(g)                            # moved right, a picture in front on the left
     bins, syms = [], []
     for key, _, fn in TYPES:
-        if fn not in FIT:
-            FIT[fn] = fit(fn)
-        g.sc, g.ox, g.oy = FIT[fn]
+        if fn not in PLACE:
+            PLACE[fn] = place(fn)
+        g.sc, g.ox, g.oy = PLACE[fn]
         sym, in_front = fn(g)
-        b = g.front(base, sym) if in_front else base
+        b = g.front(centred if in_front else moved, sym)    # a gap in the bin around the picture
         bins.append(g.to_alpha(b)); syms.append(g.to_alpha(sym))
     return bins, syms
 
