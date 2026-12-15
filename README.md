@@ -35,15 +35,6 @@ You can choose, resize and reorder tiles, and add tiles from the Marketplace.
 
 <img src="docs/screenshots/home.png" alt="Home" width="640">
 
-### Waste pickup
-
-Each waste type has its own picture, standing in front of a grey bin: PMD, GFT, paper, rest, glass, textile, Christmas tree and more.
-The tile shows the next pickups; the dim screen shows the first one.
-
-<img src="docs/screenshots/waste-icons.png" alt="Waste icons on the home tile and the dim screen" width="640">
-
-*Waste tile and dim screen*
-
 ### Themes
 
 **Settings -> Appearance -> Screen -> Colour theme** has four themes: Blue, Light, Dark and Colourful.
