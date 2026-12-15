@@ -67,6 +67,12 @@ const char * homey_zone_name(const char * zone_id);
 void homey_get_key(char * out, size_t n);
 int  homey_set_key(const char * key);
 
+/* Older Homey (Early 2016/2018, no API keys): Athom OAuth refresh token +
+ * Homey ID in /mnt/data/homey_cloud.conf (0600). Poller renews the 24h
+ * local session token automatically every 20h (or on 401/403). */
+void homey_get_cloud(char * id_out, size_t id_n, int * has_refresh, long * token_at_out);
+int  homey_set_cloud(const char * homey_id, const char * refresh_token);
+
 /* Settings "test": one synchronous device fetch. Returns the device count
  * (>= 0), or -HOMEY_ST_AUTH / -HOMEY_ST_NOCONN / -HOMEY_ST_BADDATA. */
 int  homey_probe(void);

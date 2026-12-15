@@ -3060,9 +3060,12 @@ static int homey_host_ok(const char * h) {
 }
 
 static int handle_homey_get(int fd, const char * msg) {
-    char host_esc[200], key[160], status[200];
+    char host_esc[200], key[1200], cid[64], cid_esc[128], status[200];
+    int has_refresh = 0;
     html_attr_esc(host_esc, sizeof host_esc, settings.homey_host);
     homey_get_key(key, sizeof key);
+    homey_get_cloud(cid, sizeof cid, &has_refresh, NULL);
+    html_attr_esc(cid_esc, sizeof cid_esc, cid);
     int st = homey_state.status;
     homey_lock();
     int nd = homey_state.ndev, nf = homey_state.nflow;
@@ -3079,20 +3082,20 @@ static int handle_homey_get(int fd, const char * msg) {
      * trying the new address/key), reload every 2 s until it is. */
     int refresh = settings.enable_homey && settings.homey_host[0] && st == HOMEY_ST_OFF;
 
-    char body[6144];
+    char body[8192];
     int pos = snprintf(body, sizeof body,
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">%s"
         "<title>FreeToon - Homey</title><style>"
         "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1a2a;color:#e2e8f0;margin:0;padding:24px;line-height:1.5}"
         ".card{max-width:600px;margin:0 auto;background:#1e293b;border-radius:12px;padding:24px}"
-        "h1{margin-top:0;font-size:22px;color:#38bdf8}p{color:#94a3b8;font-size:14px}"
+        "h1{margin-top:0;font-size:22px;color:#38bdf8}h2{margin:20px 0 6px;font-size:16px;color:#94a3b8}p{color:#94a3b8;font-size:14px}"
         "label{display:block;margin:14px 0 4px;font-size:14px}"
         "input[type=text],input[type=password]{width:100%%;box-sizing:border-box;padding:9px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:15px}"
         ".btn{background:#2563eb;color:#fff;border:0;padding:9px 18px;border-radius:6px;font-size:14px;cursor:pointer;margin-top:18px;text-decoration:none;display:inline-block}"
         ".btn-sec{background:#334155;color:#e2e8f0}.st{background:#0f172a;border-radius:8px;padding:10px 14px;margin-top:18px}"
         ".msg{color:#fbbf24}</style></head><body><div class=\"card\"><h1>Homey</h1>"
-        "<p>Adres en API-sleutel van een Homey Pro (2023). Een API-sleutel maak je in de Homey web-app "
+        "<p>Adres en API-sleutel van een Homey Pro (2019+/2023). Een API-sleutel maak je in de Homey web-app "
         "(my.homey.app) &gt; Instellingen &gt; API-sleutels, met de rechten: apparaten bekijken en bedienen, "
         "zones bekijken, flows bekijken en starten.</p>"
         "%s%s%s"
@@ -3101,6 +3104,12 @@ static int handle_homey_get(int fd, const char * msg) {
         "<input type=\"text\" name=\"host\" value=\"%s\" placeholder=\"192.168.1.50\" autocomplete=\"off\">"
         "<label>API-sleutel%s</label>"
         "<input type=\"password\" name=\"key\" placeholder=\"%s\" autocomplete=\"off\">"
+        "<h2>Oudere Homey (Early 2016/2018, zonder API-sleutel)</h2>"
+        "<p>Gebruik <code>tools/homey-login.sh</code> op een pc met Homey CLI om onderstaande twee waarden eenmalig op te halen; FreeToon vernieuwt de 24-uurs sessie daarna automatisch.</p>"
+        "<label>Homey-id</label>"
+        "<input type=\"text\" name=\"homey_id\" value=\"%s\" placeholder=\"24 hex tekens\" autocomplete=\"off\">"
+        "<label>Vernieuwsleutel (refresh token)%s</label>"
+        "<input type=\"password\" name=\"cloud_refresh\" placeholder=\"%s\" autocomplete=\"off\">"
         "<button class=\"btn\">Opslaan + verbinden</button></form>"
         "<div class=\"st\"><b>Status:</b> %s</div>"
         "<p style=\"margin-top:20px;text-align:center\"><a href=\"/\" class=\"btn btn-sec\">&larr; Terug naar Toon</a></p>"
@@ -3110,6 +3119,9 @@ static int handle_homey_get(int fd, const char * msg) {
         host_esc,
         key[0] ? " (ingesteld - leeg laten om te houden)" : "",
         key[0] ? "********" : "API key",
+        cid_esc,
+        has_refresh ? " (ingesteld - leeg laten om te houden)" : "",
+        has_refresh ? "********" : "refresh token",
         status);
     if (pos < 0 || pos >= (int)sizeof body) return send_status(fd, 500, "Internal Server Error", "page too large");
     char hdr[200];
@@ -3334,9 +3346,11 @@ static int handle_client_post(int fd, const char * req, const char * body) {
 static int handle_homey_post(int fd, const char * req, const char * body) {
     if (!homey_same_origin(req))
         return send_status(fd, 403, "Forbidden", "cross-site request refused");
-    char host[sizeof settings.homey_host], key[160] = "";
+    char host[sizeof settings.homey_host], key[1200] = "", homey_id[64] = "", cloud_refresh[1100] = "";
     if (!form_get(body, "host", host, sizeof host)) host[0] = 0;
     form_get(body, "key", key, sizeof key);
+    form_get(body, "homey_id", homey_id, sizeof homey_id);
+    form_get(body, "cloud_refresh", cloud_refresh, sizeof cloud_refresh);
     /* trim */
     char * h = host; while (*h == ' ') h++;
     memmove(host, h, strlen(h) + 1);
@@ -3344,13 +3358,16 @@ static int handle_homey_post(int fd, const char * req, const char * body) {
 
     if (!homey_host_ok(host))
         return handle_homey_get(fd, "Ongeldig adres: alleen letters, cijfers en . : - _ / [ ].");
-    if (strcmp(host, settings.homey_host) != 0 && !key[0]) {
-        char cur[160]; homey_get_key(cur, sizeof cur);
-        if (cur[0])
-            return handle_homey_get(fd, "Vul bij een nieuw adres ook de API-sleutel opnieuw in.");
+    if (strcmp(host, settings.homey_host) != 0 && !key[0] && !cloud_refresh[0]) {
+        char cur[1200]; homey_get_key(cur, sizeof cur);
+        int has_ref = 0; homey_get_cloud(NULL, 0, &has_ref, NULL);
+        if (cur[0] || has_ref)
+            return handle_homey_get(fd, "Vul bij een nieuw adres ook de API-sleutel of vernieuwsleutel opnieuw in.");
     }
     if (key[0] && homey_set_key(key) != 0)
         return handle_homey_get(fd, "Dit is geen geldige API-sleutel (alleen letters, cijfers en : . _ -).");
+    if ((homey_id[0] || cloud_refresh[0]) && homey_set_cloud(homey_id, cloud_refresh) != 0)
+        return handle_homey_get(fd, "Ongeldige Homey-id (hex) of vernieuwsleutel.");
     snprintf(settings.homey_host, sizeof settings.homey_host, "%s", host);
     settings.enable_homey = host[0] ? 1 : 0;
     settings_save();

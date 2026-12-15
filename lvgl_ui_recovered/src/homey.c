@@ -12,6 +12,9 @@
 #include "homey.h"
 #include "settings.h"
 #include "shell_util.h"
+#include "minijson.h"
+#include <ctype.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,8 +23,15 @@
 #include <time.h>
 #include <sys/stat.h>
 
-#define HOMEY_KEY_PATH  "/mnt/data/homey.key"
-#define HOMEY_MAX_BODY  (4 * 1024 * 1024)
+#define HOMEY_KEY_PATH   "/mnt/data/homey.key"
+#define HOMEY_CLOUD_PATH "/mnt/data/homey_cloud.conf"
+#define HOMEY_MAX_BODY   (4 * 1024 * 1024)
+
+/* Official Homey CLI public OAuth client (for Early 2016/2018 renewal). */
+#define ATHOM_API        "https://api.athom.com"
+#define ATHOM_CLIENT_ID  "64691b4358336640a5ecee5c"
+#define ATHOM_CLIENT_SEC "ed09f559ae12b1522d00431f0bf7c5755603c41e"
+#define HOMEY_RENEW_S    (20 * 3600)
 
 homey_state_t homey_state;
 
@@ -50,7 +60,12 @@ static volatile unsigned g_act_gen = 0;
 
 /* ------------------------------------------------------------- API key */
 
-static char g_key[160];
+static char g_key[1200];
+static char g_cloud_id[64];
+static char g_cloud_refresh[1100];
+static long g_token_at;
+static int  g_cloud_loaded;
+static time_t g_renew_try;
 
 /* Homey API keys look like "<uuid>:<uuid>:<hex>". Anything outside this set
  * cannot be a key and is refused (it also keeps the curl header simple). */
@@ -87,6 +102,21 @@ void homey_get_key(char * out, size_t n) {
     snprintf(out, n, "%s", g_key);
 }
 
+static int write_key_file(const char * clean) {
+    mode_t old = umask(077);
+    FILE * f = fopen(HOMEY_KEY_PATH, "w");
+    umask(old);
+#ifdef SIM
+    if (!f) { snprintf(g_key, sizeof g_key, "%s", clean); return 0; }
+#endif
+    if (!f) return -1;
+    fprintf(f, "%s\n", clean);
+    fclose(f);
+    chmod(HOMEY_KEY_PATH, 0600);
+    snprintf(g_key, sizeof g_key, "%s", clean);
+    return 0;
+}
+
 int homey_set_key(const char * key) {
     if (!key) return -1;
     while (*key == ' ' || *key == '\t') key++;
@@ -94,17 +124,83 @@ int homey_set_key(const char * key) {
     snprintf(clean, sizeof clean, "%s", key);
     clean[strcspn(clean, " \r\n\t")] = 0;
     if (clean[0] && !key_safe(clean)) return -1;
+    if (write_key_file(clean) != 0) return -1;
+    homey_kick();
+    return 0;
+}
+
+static int id_ok(const char * s) {
+    if (!s || !*s) return 0;
+    size_t n = 0;
+    for (; *s; s++, n++) {
+        if (n >= 60 || !isxdigit((unsigned char)*s)) return 0;
+    }
+    return 1;
+}
+
+static void load_cloud(void) {
+    g_cloud_loaded = 1;
+    g_cloud_id[0] = 0;
+    g_cloud_refresh[0] = 0;
+    g_token_at = 0;
+    FILE * f = fopen(HOMEY_CLOUD_PATH, "r");
+    if (!f) return;
+    char line[1200];
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strncmp(line, "homey_id=", 9) && id_ok(line + 9))
+            snprintf(g_cloud_id, sizeof g_cloud_id, "%s", line + 9);
+        else if (!strncmp(line, "refresh=", 8) && key_safe(line + 8))
+            snprintf(g_cloud_refresh, sizeof g_cloud_refresh, "%s", line + 8);
+        else if (!strncmp(line, "token_at=", 9))
+            g_token_at = atol(line + 9);
+    }
+    fclose(f);
+}
+
+static int save_cloud(void) {
     mode_t old = umask(077);
-    FILE * f = fopen(HOMEY_KEY_PATH, "w");
+    FILE * f = fopen(HOMEY_CLOUD_PATH, "w");
     umask(old);
 #ifdef SIM
-    if (!f) { snprintf(g_key, sizeof g_key, "%s", clean); homey_kick(); return 0; }  /* no /mnt/data on a PC */
+    if (!f) return 0;
 #endif
     if (!f) return -1;
-    fprintf(f, "%s\n", clean);
+    fprintf(f, "homey_id=%s\nrefresh=%s\ntoken_at=%ld\n", g_cloud_id, g_cloud_refresh, g_token_at);
     fclose(f);
-    chmod(HOMEY_KEY_PATH, 0600);
-    snprintf(g_key, sizeof g_key, "%s", clean);
+    chmod(HOMEY_CLOUD_PATH, 0600);
+    return 0;
+}
+
+void homey_get_cloud(char * id_out, size_t id_n, int * has_refresh, long * token_at_out) {
+    if (!g_cloud_loaded) load_cloud();
+    if (id_out && id_n) snprintf(id_out, id_n, "%s", g_cloud_id);
+    if (has_refresh) *has_refresh = g_cloud_refresh[0] != 0;
+    if (token_at_out) *token_at_out = g_token_at;
+}
+
+int homey_set_cloud(const char * homey_id, const char * refresh_token) {
+    if (!g_cloud_loaded) load_cloud();
+    char clean_id[sizeof g_cloud_id] = "";
+    char clean_ref[sizeof g_cloud_refresh] = "";
+    if (homey_id) {
+        while (*homey_id == ' ' || *homey_id == '\t') homey_id++;
+        snprintf(clean_id, sizeof clean_id, "%s", homey_id);
+        clean_id[strcspn(clean_id, " \r\n\t")] = 0;
+        if (clean_id[0] && !id_ok(clean_id)) return -1;
+    }
+    if (refresh_token) {
+        while (*refresh_token == ' ' || *refresh_token == '\t') refresh_token++;
+        snprintf(clean_ref, sizeof clean_ref, "%s", refresh_token);
+        clean_ref[strcspn(clean_ref, " \r\n\t")] = 0;
+        if (clean_ref[0] && !key_safe(clean_ref)) return -1;
+    }
+    snprintf(g_cloud_id, sizeof g_cloud_id, "%s", clean_id);
+    if (clean_ref[0]) snprintf(g_cloud_refresh, sizeof g_cloud_refresh, "%s", clean_ref);
+    else if (!clean_id[0]) g_cloud_refresh[0] = 0;
+    g_token_at = 0;
+    g_renew_try = 0;
+    if (save_cloud() != 0) return -1;
     homey_kick();
     return 0;
 }
@@ -140,7 +236,7 @@ static int homey_req(const char * method, const char * path, const char * json,
     int tls;
     if (!g_key[0] || base_url(base, sizeof base, &tls) != 0) return 0;
 
-    char url[256], qurl[300], hdr[200], qhdr[240], qjson[200], cmd[1024];
+    char url[256], qurl[300], hdr[1280], qhdr[1360], qjson[200], cmd[2400];
     snprintf(url, sizeof url, "%s/api/%s", base, path);
     snprintf(hdr, sizeof hdr, "Authorization: Bearer %s", g_key);
     if (!sh_quote(qurl, sizeof qurl, url) || !sh_quote(qhdr, sizeof qhdr, hdr)) return 0;
@@ -285,7 +381,156 @@ const char * homey_zone_name(const char * zone_id) {
 static int configured(void) {
     if (!settings.enable_homey || !settings.homey_host[0]) return 0;
     if (!g_key[0]) load_key();
-    return g_key[0] != 0;
+    if (!g_cloud_loaded) load_cloud();
+    return g_key[0] != 0 || (g_cloud_id[0] && g_cloud_refresh[0]);
+}
+
+static void b64_enc(const char * in, char * out, size_t n) {
+    static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t il = strlen(in), o = 0;
+    for (size_t i = 0; i < il && o + 5 < n; i += 3) {
+        unsigned v = ((unsigned char)in[i] << 16) |
+                     (i + 1 < il ? (unsigned char)in[i + 1] << 8 : 0) |
+                     (i + 2 < il ? (unsigned char)in[i + 2] : 0);
+        out[o++] = T[(v >> 18) & 63];
+        out[o++] = T[(v >> 12) & 63];
+        out[o++] = i + 1 < il ? T[(v >> 6) & 63] : '=';
+        out[o++] = i + 2 < il ? T[v & 63] : '=';
+    }
+    out[o] = 0;
+}
+
+static void form_enc(const char * in, char * out, size_t n) {
+    static const char hx[] = "0123456789ABCDEF";
+    size_t o = 0;
+    for (const unsigned char * p = (const unsigned char *)in; *p && o + 4 < n; p++) {
+        if (isalnum(*p) || *p == '-' || *p == '.' || *p == '_' || *p == '~') out[o++] = (char)*p;
+        else { out[o++] = '%'; out[o++] = hx[*p >> 4]; out[o++] = hx[*p & 15]; }
+    }
+    out[o] = 0;
+}
+
+static int json_root_str(const char * s, char * out, size_t n) {
+    if (!s || !out || !n) return -1;
+    while (*s && isspace((unsigned char)*s)) s++;
+    if (*s != '"') return -1;
+    s++;
+    size_t o = 0;
+    while (*s && *s != '"' && o + 1 < n) {
+        if (*s == '\\' && s[1]) s++;
+        out[o++] = *s++;
+    }
+    out[o] = 0;
+    return (*s == '"') ? 0 : -1;
+}
+
+static int cloud_post(const char * url, const char * hdr_line, const char * ctype,
+                      const char * body_str, int tls_insecure, char * resp, size_t rcap) {
+    static unsigned seq;
+    char hpath[64] = "", dpath[64] = "", qurl[300], qh[96], qd[96], cmd[640];
+    unsigned id = ++seq;
+    if (hdr_line && hdr_line[0]) {
+        snprintf(hpath, sizeof hpath, "/tmp/.hyh-%d-%u", (int)getpid(), id);
+        unlink(hpath);
+        int fd = open(hpath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+        if (fd < 0) return 0;
+        ssize_t w = write(fd, hdr_line, strlen(hdr_line));
+        (void)w;
+        close(fd);
+    }
+    if (body_str) {
+        snprintf(dpath, sizeof dpath, "/tmp/.hyd-%d-%u", (int)getpid(), id);
+        unlink(dpath);
+        int fd = open(dpath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+        if (fd < 0) { if (hpath[0]) unlink(hpath); return 0; }
+        ssize_t w = write(fd, body_str, strlen(body_str));
+        (void)w;
+        close(fd);
+    }
+    if (!sh_quote(qurl, sizeof qurl, url)) { if (hpath[0]) unlink(hpath); if (dpath[0]) unlink(dpath); return 0; }
+    char harg[128] = "", darg[128] = "";
+    if (hpath[0] && sh_quote(qh, sizeof qh, hpath)) snprintf(harg, sizeof harg, "-H @%s ", qh);
+    if (dpath[0] && sh_quote(qd, sizeof qd, dpath)) snprintf(darg, sizeof darg, "--data-binary @%s ", qd);
+    int cl = snprintf(cmd, sizeof cmd,
+        "/usr/bin/curl -s -4 %s--max-time 20 -X POST -H 'Content-Type: %s' -H 'Accept: application/json' "
+        "%s%s-w '\\n%%{http_code}' %s 2>/dev/null",
+        tls_insecure ? "-k " : "", ctype, harg, darg, qurl);
+    int code = 0;
+    if (cl > 0 && (size_t)cl < sizeof cmd) {
+        FILE * p = popen(cmd, "r");
+        if (p) {
+            size_t n = 0;
+            while (n + 1 < rcap) {
+                size_t k = fread(resp + n, 1, rcap - 1 - n, p);
+                if (k == 0) break;
+                n += k;
+            }
+            resp[n] = 0;
+            pclose(p);
+            char * nl = n ? strrchr(resp, '\n') : NULL;
+            if (nl) { code = atoi(nl + 1); *nl = 0; }
+        }
+    }
+    if (hpath[0]) unlink(hpath);
+    if (dpath[0]) unlink(dpath);
+    return code;
+}
+
+/* Renew 24h local session token for older Homeys (Early 2016/2018). Returns 1 on success. */
+static int renew_session(void) {
+    if (!g_cloud_loaded) load_cloud();
+    if (!g_cloud_id[0] || !g_cloud_refresh[0] || !settings.homey_host[0]) return 0;
+    time_t now = time(NULL);
+    if (g_renew_try && now >= g_renew_try && now - g_renew_try < 600) return 0;
+    g_renew_try = now;
+
+    char base[128];
+    int tls = 0;
+    if (base_url(base, sizeof base, &tls) != 0) return 0;
+
+    char basic[160], auth[220], enc[1200], form[1300], resp[4096];
+    b64_enc(ATHOM_CLIENT_ID ":" ATHOM_CLIENT_SEC, basic, sizeof basic);
+    snprintf(auth, sizeof auth, "Authorization: Basic %s", basic);
+    form_enc(g_cloud_refresh, enc, sizeof enc);
+    snprintf(form, sizeof form, "grant_type=refresh_token&refresh_token=%s", enc);
+
+    int code = cloud_post(ATHOM_API "/oauth2/token", auth, "application/x-www-form-urlencoded",
+                          form, 0, resp, sizeof resp);
+    char access[1200] = "", refresh[1100] = "";
+    if (code != 200 || !mj_str(resp, "access_token", access, sizeof access) || !access[0]) {
+        fprintf(stderr, "[homey] cloud token renewal failed at /oauth2/token (HTTP %d)\n", code);
+        return 0;
+    }
+    if (mj_str(resp, "refresh_token", refresh, sizeof refresh) && refresh[0] && key_safe(refresh) &&
+        strcmp(refresh, g_cloud_refresh) != 0) {
+        snprintf(g_cloud_refresh, sizeof g_cloud_refresh, "%s", refresh);
+        save_cloud();
+    }
+
+    char bearer[1260], url[256];
+    snprintf(bearer, sizeof bearer, "Authorization: Bearer %s", access);
+    snprintf(url, sizeof url, ATHOM_API "/delegation/token?audience=homey&homeyId=%s", g_cloud_id);
+    code = cloud_post(url, bearer, "application/json", "{}", 0, resp, sizeof resp);
+    char jwt[1200] = "";
+    if (code < 200 || code >= 300 || json_root_str(resp, jwt, sizeof jwt) != 0 || !key_safe(jwt)) {
+        fprintf(stderr, "[homey] cloud token renewal failed at /delegation/token (HTTP %d)\n", code);
+        return 0;
+    }
+
+    char login[1260], tok[1200] = "";
+    snprintf(login, sizeof login, "{\"token\":\"%s\"}", jwt);
+    snprintf(url, sizeof url, "%s/api/manager/users/login", base);
+    code = cloud_post(url, NULL, "application/json", login, tls, resp, sizeof resp);
+    if (code != 200 || json_root_str(resp, tok, sizeof tok) != 0 || strlen(tok) >= sizeof g_key || !key_safe(tok)) {
+        fprintf(stderr, "[homey] local Homey login failed (HTTP %d)\n", code);
+        return 0;
+    }
+
+    write_key_file(tok);
+    g_token_at = (long)now;
+    save_cloud();
+    fprintf(stderr, "[homey] renewed 24h session token for older Homey\n");
+    return 1;
 }
 
 static void * homey_thread(void * arg) {
@@ -300,9 +545,18 @@ static void * homey_thread(void * arg) {
             g_kick = 0;
             continue;
         }
+        time_t now = time(NULL);
+        if (g_cloud_id[0] && g_cloud_refresh[0] &&
+            (!g_key[0] || g_token_at == 0 || now < g_token_at || now - g_token_at >= HOMEY_RENEW_S ||
+             last_status == HOMEY_ST_AUTH)) {
+            renew_session();
+        }
         int n = 0;
         unsigned cfg = g_cfg_gen;
-        int st = poll_devices(&n);
+        int st = g_key[0] ? poll_devices(&n) : HOMEY_ST_AUTH;
+        if (st == HOMEY_ST_AUTH && g_cloud_id[0] && g_cloud_refresh[0] && renew_session()) {
+            st = poll_devices(&n);
+        }
         if (cfg != g_cfg_gen) { g_kick = 0; last_meta = 0; continue; }   /* settings changed meanwhile: poll again with the new ones */
         homey_state.status = st;
         if (st != last_status) {
@@ -337,11 +591,20 @@ int homey_start(void) {
 int homey_probe(void) {
     if (!settings.homey_host[0]) return -HOMEY_ST_NOCONN;
     if (!g_key[0]) load_key();
+    if (!g_cloud_loaded) load_cloud();
+    if (!g_key[0] && g_cloud_id[0] && g_cloud_refresh[0]) {
+        g_renew_try = 0;
+        renew_session();
+    }
     if (!g_key[0]) return -HOMEY_ST_AUTH;
     int n = 0, st = HOMEY_ST_NOCONN;
     for (int tries = 0; tries < 2; tries++) {
         unsigned cfg = g_cfg_gen;
         st = poll_devices(&n);
+        if (st == HOMEY_ST_AUTH && g_cloud_id[0] && g_cloud_refresh[0]) {
+            g_renew_try = 0;
+            if (renew_session()) st = poll_devices(&n);
+        }
         if (cfg != g_cfg_gen) continue;          /* host/key changed during the test: test again */
         homey_state.status = st;                 /* the status line agrees with the test result */
         break;
