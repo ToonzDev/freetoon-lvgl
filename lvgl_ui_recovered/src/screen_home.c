@@ -1253,15 +1253,20 @@ static void on_slot_hue_open(lv_event_t * e) {
     ui_push_owned(screen_hue_create());
 }
 
+/* Locked copy of hue_state (hue_snapshot): the Hue poll thread rewrites the
+ * shared lists while these UI-thread readers run. Static: ~10 KB. */
+static hue_state_t s_hue_snap;
+
 static void on_slot_hue_toggle(lv_event_t * e) {
     (void)e;
-    int gi = hue_tile_group_index();
-    if (gi >= 0) {
-        hue_group_t * G = &hue_state.groups[gi];
-        hue_group_set_on_async(G->id, !G->any_on);
+    hue_group_t G;
+    if (hue_tile_group_get(&G)) {
+        hue_group_set_on_async(G.id, !G.any_on);
     } else {
         int any = 0;
-        for (int i = 0; i < hue_state.count; i++) if (hue_state.lights[i].on) { any = 1; break; }
+        hue_snapshot(&s_hue_snap);
+        for (int i = 0; i < s_hue_snap.count && i < HUE_MAX_LIGHTS; i++)
+            if (s_hue_snap.lights[i].on) { any = 1; break; }
         if (any) hue_all_off_async(); else hue_all_on_async();
     }
 }
@@ -1329,19 +1334,19 @@ static void fill_hue_overlay(slot_hue_view_t * v) {
         return;
     }
     ui_obj_clear_flag(v->btn, LV_OBJ_FLAG_HIDDEN);
-    int gi = hue_tile_group_index();
+    hue_group_t G;
     int on = 0, n_on = 0, n = 0;
-    if (gi >= 0) {
-        const hue_group_t * G = &hue_state.groups[gi];
-        ui_label_set_text(v->lbl_name, G->name);
-        on = G->any_on;
-        n = G->n_lights;
-        if (on) ui_label_set_text_fmt(v->lbl_state, "%s  %d%%", G->all_on ? tr("aan", "on") : tr("deels aan", "partly on"), G->bri_pct);
+    if (hue_tile_group_get(&G)) {
+        ui_label_set_text(v->lbl_name, G.name);
+        on = G.any_on;
+        n = G.n_lights;
+        if (on) ui_label_set_text_fmt(v->lbl_state, "%s  %d%%", G.all_on ? tr("aan", "on") : tr("deels aan", "partly on"), G.bri_pct);
         else    ui_label_set_text(v->lbl_state, tr("uit", "off"));
     } else {
         ui_label_set_text(v->lbl_name, tr("Alle lampen", "All lights"));
-        for (int i = 0; i < hue_state.count; i++) if (hue_state.lights[i].on) n_on++;
-        n = hue_state.count;
+        hue_snapshot(&s_hue_snap);
+        for (int i = 0; i < s_hue_snap.count && i < HUE_MAX_LIGHTS; i++) if (s_hue_snap.lights[i].on) n_on++;
+        n = s_hue_snap.count;
         on = n_on > 0;
         if (on) ui_label_set_text_fmt(v->lbl_state, tr("%d van %d aan", "%d of %d on"), n_on, n);
         else    ui_label_set_text(v->lbl_state, tr("uit", "off"));
@@ -4192,7 +4197,7 @@ lv_obj_t * screen_home_create(void) {
             lv_obj_set_ext_click_area(b, 6);
             lv_obj_add_event_cb(b, k == 0 ? on_rain_toggle_24h : on_rain_toggle_3h, LV_EVENT_CLICKED, NULL);
             lv_obj_t * bl = lv_label_create(b);
-            ui_label_set_text(bl, k == 0 ? "24u" : "3u");
+            ui_label_set_text(bl, k == 0 ? tr("24u", "24h") : tr("3u", "3h"));
             ui_obj_set_style_text_font(bl, SF(13), 0);
             lv_obj_center(bl);
             if (k == 0) rain_btn_24h = b; else rain_btn_3h = b;

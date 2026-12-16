@@ -301,18 +301,48 @@ static void cal_now_hhmm(char * out, size_t n) {
 /* The calendar being parsed (refresh thread only): stamped on each event. */
 static int g_cur_feed = 0;
 
-/* Append one event to tmp[] if it's today-or-future and not a duplicate. */
+/* Append one event to tmp[] if it has not ended yet and is not a duplicate.
+ * end_date ("YYYY-MM-DD", local; NULL or "" when unknown) is only used for an
+ * event that ends on a later date than it starts: all-day events (DTEND is
+ * exclusive, so a one-day event on the 5th ends on the 6th) and timed events
+ * running past midnight or over several days. */
 static void add_event(calendar_event_t * tmp, int * n, const char * today,
-                      const char * date, const char * time, const char * end_time, const char * summary) {
+                      const char * date, const char * time, const char * end_date,
+                      const char * end_time, const char * summary) {
     if (!date[0] || !summary[0]) return;
-    if (strcmp(date, today) < 0) return;            /* past day */
-    if (time[0] && !strcmp(date, today)) {          /* timed event that already started earlier today */
-        char now[6]; cal_now_hhmm(now, sizeof now);
-        /* Keep it while it is still running: its end is later than now, or
-         * the end is "before" the start because it runs past midnight. */
-        int running = end_time && end_time[0] &&
-                      (strcmp(end_time, now) > 0 || strcmp(end_time, time) < 0);
-        if (strcmp(time, now) < 0 && !running) return;
+    if (end_date && end_date[0] && strcmp(end_date, date) > 0) {
+        /* Ends on a later date: keep it until it has ended, also on the days
+         * after its first day. */
+        int allday = !time[0];
+        int c = strcmp(end_date, today);
+        if (c < 0 || (allday && c == 0)) return;     /* ended on an earlier day / at midnight */
+        if (!allday && c == 0) {                     /* timed, ends today: ended yet? */
+            char now[6]; cal_now_hhmm(now, sizeof now);
+            if (!end_time || !end_time[0] || strcmp(end_time, now) <= 0) return;
+        }
+        if (strcmp(date, today) < 0) {
+            /* Started on an earlier day and still running: list it under
+             * today as an all-day item; keep the end time when it ends today
+             * (clock_studio hides it once that has passed). */
+            end_time = (!allday && c == 0) ? end_time : "";
+            date = today;
+            time = "";
+        } else if (end_time && end_time[0] && strcmp(end_time, time) >= 0) {
+            /* First day: an end time on a later date that is not "before"
+             * the start would read as today's end time; drop it. An end
+             * before the start already reads as "past midnight". */
+            end_time = "";
+        }
+    } else {
+        if (strcmp(date, today) < 0) return;            /* past day */
+        if (time[0] && !strcmp(date, today)) {          /* timed event that already started earlier today */
+            char now[6]; cal_now_hhmm(now, sizeof now);
+            /* Keep it while it is still running: its end is later than now, or
+             * the end is "before" the start because it runs past midnight. */
+            int running = end_time && end_time[0] &&
+                          (strcmp(end_time, now) > 0 || strcmp(end_time, time) < 0);
+            if (strcmp(time, now) < 0 && !running) return;
+        }
     }
     for (int i = 0; i < *n; i++)                     /* dedup (HA + iCal overlap) */
         if (!strcmp(tmp[i].date, date) && !strcmp(tmp[i].time, time) &&
@@ -623,7 +653,7 @@ static void parse_ha(const char * body, calendar_event_t * tmp, int * n, const c
         const char * next = strstr(s + 7, "\"start\"");
         const char * wend = next ? next : s + strlen(s);
 
-        char date[12] = "", tm[8] = "", end_tm[8] = "";
+        char date[12] = "", tm[8] = "", end_tm[8] = "", end_date[12] = "";
         const char * dt = strstr(s, "\"dateTime\"");
         if (dt && dt < wend) {
             const char * c = strchr(dt, ':');
@@ -685,7 +715,16 @@ static void parse_ha(const char * body, calendar_event_t * tmp, int * n, const c
                             de.h = lo.tm_hour; de.mi = lo.tm_min;
                         }
                         snprintf(end_tm, sizeof end_tm, "%02d:%02d", de.h, de.mi);
+                        str_printf(end_date, sizeof end_date, "%04d-%02d-%02d", de.y, de.mo, de.d);
                     } }
+            } else {
+                /* all-day: "end":{"date":"YYYY-MM-DD"} (exclusive) */
+                const char * d_e = strstr(ed, "\"date\"");
+                if (d_e && d_e < wend) {
+                    const char * c = strchr(d_e, ':');
+                    if (c) { c++; while (*c == ' ' || *c == '"') c++;
+                        if (strlen(c) >= 10 && c[4] == '-') snprintf(end_date, sizeof end_date, "%.10s", c); }
+                }
             }
         }
         char summary[80] = "";
@@ -694,7 +733,7 @@ static void parse_ha(const char * body, calendar_event_t * tmp, int * n, const c
             const char * c = strchr(sm, ':');
             if (c) { c++; while (*c == ' ') c++; if (*c == '"') c++; copy_text(c, summary, sizeof summary); }
         }
-        add_event(tmp, n, today, date, tm, end_tm, summary);
+        add_event(tmp, n, today, date, tm, end_date, end_tm, summary);
         p = wend;
     }
 }
@@ -794,20 +833,31 @@ static void rec_occ(long dn, const vevent_t * ev, calendar_event_t * tmp, int * 
     char k2[160]; snprintf(k2, sizeof k2, "%s\t%s", ev->uid, k1);
     for (int i = 0; i < ovrn; i++) if (!strcmp(ovr[i], k2)) return;
 
-    char date[12], tm[8], end_tm[8] = "";
+    char date[12], tm[8], end_tm[8] = "", end_date[12] = "";
     occ_local(dn, &ev->ds, date, sizeof date, tm, sizeof tm);
     if (horizon[0] && strcmp(date, horizon) > 0) return;     /* fell past the window after tz shift */
+    long days_diff = ev->has_de ? days_from_civil(ev->de.y, ev->de.mo, ev->de.d) -
+                                  days_from_civil(ev->ds.y, ev->ds.mo, ev->ds.d) : 0;
     if (ev->has_de && ev->de.has_time && ev->ds.has_time) {
         int dur_m = (ev->de.h * 60 + ev->de.mi) - (ev->ds.h * 60 + ev->ds.mi);
-        long days_diff = days_from_civil(ev->de.y, ev->de.mo, ev->de.d) - days_from_civil(ev->ds.y, ev->ds.mo, ev->ds.d);
         if (days_diff > 0) dur_m += (int)(days_diff * 1440);
         if (dur_m > 0 && tm[0]) {
             int sh = atoin(tm, 2), sm = atoin(tm + 3, 2);
             int total_m = (sh * 60 + sm + dur_m) % 1440;
             snprintf(end_tm, sizeof end_tm, "%02d:%02d", total_m / 60, total_m % 60);
+            /* End date of this occurrence (local), so add_event keeps an
+             * occurrence that runs past midnight until it has ended. */
+            long edn = days_from_civil(atoin(date, 4), atoin(date + 5, 2), atoin(date + 8, 2)) +
+                       (sh * 60 + sm + dur_m) / 1440;
+            int ey, emo, ed; civil_from_days(edn, &ey, &emo, &ed);
+            str_printf(end_date, sizeof end_date, "%04d-%02d-%02d", ey, emo, ed);
         }
+    } else if (ev->has_de && !ev->de.has_time && !ev->ds.has_time && days_diff > 0) {
+        /* all-day: DTEND date is exclusive; all-day dates are not tz-shifted */
+        int ey, emo, ed; civil_from_days(dn + days_diff, &ey, &emo, &ed);
+        str_printf(end_date, sizeof end_date, "%04d-%02d-%02d", ey, emo, ed);
     }
-    add_event(tmp, n, today, date, tm, end_tm, ev->summary);
+    add_event(tmp, n, today, date, tm, end_date, end_tm, ev->summary);
 }
 
 /* Expand a recurring VEVENT over [today, today+CAL_HORIZON_DAYS]. */
@@ -936,13 +986,11 @@ static void parse_ics_cal(const char * body, calendar_event_t * tmp, int * n, co
                 expand_rrule(&ev, tmp, n, today, ovr, ovrn);
             } else {
                 /* point event or moved single occurrence — convert to local for display */
-                char date[12], tm[8], end_tm[8] = "";
+                char date[12], tm[8], end_tm[8] = "", edate[12] = "";
                 dt_local_str(&ev.ds, date, sizeof date, tm, sizeof tm);
-                if (ev.has_de && ev.de.has_time) {
-                    char edate[12];
+                if (ev.has_de)      /* all-day DTEND too: its date keeps a multi-day event */
                     dt_local_str(&ev.de, edate, sizeof edate, end_tm, sizeof end_tm);
-                }
-                add_event(tmp, n, today, date, tm, end_tm, ev.summary);
+                add_event(tmp, n, today, date, tm, edate, end_tm, ev.summary);
             }
         }
         p = evend;

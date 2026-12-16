@@ -55,6 +55,9 @@ static int          g_built_count = -1;
 static hue_grow_t   grows[HUE_MAX_GROUPS];
 static int          grow_count    = 0;
 static int          g_built_groups = -1;
+/* Locked copy of hue_state (hue_snapshot), taken at the start of build_rows()
+ * and refresh_cb(): the poll thread rewrites the shared lists meanwhile. */
+static hue_state_t  s_hue;
 
 static void on_toggle_click(lv_event_t * e) {
     const char * id = (const char *)lv_event_get_user_data(e);
@@ -89,11 +92,8 @@ static void on_sockets_click(lv_event_t * e) {
 static void on_group_toggle(lv_event_t * e) {
     const char * id = (const char *)lv_event_get_user_data(e);
     if (!id) return;
-    for (int i = 0; i < hue_state.group_count; i++)
-        if (strcmp(hue_state.groups[i].id, id) == 0) {
-            hue_group_set_on_async(id, !hue_state.groups[i].any_on);
-            return;
-        }
+    hue_group_t G;     /* fresh copy: the snapshot may be up to a second old */
+    if (hue_group_get(id, &G) >= 0) hue_group_set_on_async(id, !G.any_on);
 }
 static void on_group_slider(lv_event_t * e) {
     const char * id = (const char *)lv_event_get_user_data(e);
@@ -174,12 +174,12 @@ static lv_obj_t * small_btn(lv_obj_t * card, int w, int x, lv_event_cb_t cb, voi
 
 static void build_group_rows(void) {
     grow_count = 0;
-    int n = hue_state.group_count;
+    int n = s_hue.group_count;
     g_built_groups = n;
     if (n <= 0) return;
     section_header(tr("Ruimtes en zones", "Rooms and zones"));
     for (int i = 0; i < n && i < HUE_MAX_GROUPS; i++) {
-        const hue_group_t * G = &hue_state.groups[i];
+        const hue_group_t * G = &s_hue.groups[i];
         hue_grow_t * R = &grows[grow_count++];
         memset(R, 0, sizeof *R);
         snprintf(R->id, sizeof R->id, "%s", G->id);
@@ -277,7 +277,8 @@ static void build_rows(void) {
     lv_obj_clean(list_box);
     row_count = 0;
 
-    int n = hue_state.count;
+    hue_snapshot(&s_hue);     /* build_group_rows() below reads the same copy */
+    int n = s_hue.count;
     g_built_count = n;
 
     if (n == 0) {
@@ -289,7 +290,7 @@ static void build_rows(void) {
     build_group_rows();
 
     for (int i = 0; i < n && i < HUE_MAX_LIGHTS; i++) {
-        hue_light_t * L = &hue_state.lights[i];
+        hue_light_t * L = &s_hue.lights[i];
         hue_row_t * R = &rows[row_count++];
         memset(R, 0, sizeof(*R));
         snprintf(R->id, sizeof(R->id), "%s", L->id);
@@ -365,16 +366,17 @@ static void build_rows(void) {
 static void refresh_cb(lv_timer_t * tmr) {
     (void)tmr;
     if (!scr_root || !list_box) return;
+    hue_snapshot(&s_hue);
 
     /* Update header subtitle */
     if (lbl_status) {
         if (!settings.hue_enabled) {
             lv_label_set_text(lbl_status, tr("Philips Hue is uitgeschakeld in Instellingen.",
                                              "Philips Hue is disabled in Settings."));
-        } else if (hue_state.connected) {
+        } else if (s_hue.connected) {
             lv_label_set_text_fmt(lbl_status, tr("Verbonden met Hue Bridge (%d lampen)",
                                                  "Connected to Hue Bridge (%d lights)"),
-                                  hue_state.count);
+                                  s_hue.count);
         } else {
             lv_label_set_text(lbl_status, tr("Niet verbonden met Hue Bridge — controleer host/token",
                                              "Not connected to Hue Bridge — check host/token"));
@@ -382,15 +384,15 @@ static void refresh_cb(lv_timer_t * tmr) {
     }
 
     /* Rebuild rows if the number of lamps or rooms/zones changed */
-    if (hue_state.count != g_built_count || hue_state.group_count != g_built_groups) {
+    if (s_hue.count != g_built_count || s_hue.group_count != g_built_groups) {
         build_rows();
         return;
     }
 
     for (int i = 0; i < grow_count; i++) {
         hue_grow_t * R = &grows[i];
-        for (int j = 0; j < hue_state.group_count; j++) {
-            const hue_group_t * G = &hue_state.groups[j];
+        for (int j = 0; j < s_hue.group_count; j++) {
+            const hue_group_t * G = &s_hue.groups[j];
             if (strcmp(G->id, R->id) != 0) continue;
             int on_tile = strcmp(settings.hue_tile_group, G->id) == 0;
             if (G->any_on != R->last_any || G->all_on != R->last_all ||
@@ -403,9 +405,9 @@ static void refresh_cb(lv_timer_t * tmr) {
     /* Update existing rows */
     for (int i = 0; i < row_count; i++) {
         hue_row_t * R = &rows[i];
-        for (int j = 0; j < hue_state.count; j++) {
-            if (strcmp(hue_state.lights[j].id, R->id) == 0) {
-                const hue_light_t * L = &hue_state.lights[j];
+        for (int j = 0; j < s_hue.count; j++) {
+            if (strcmp(s_hue.lights[j].id, R->id) == 0) {
+                const hue_light_t * L = &s_hue.lights[j];
                 if (L->on != R->last_on || L->bri_pct != R->last_bri ||
                     L->reachable != R->last_reachable) {
                     update_row_display(R, L);

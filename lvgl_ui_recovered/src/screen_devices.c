@@ -120,11 +120,8 @@ static unsigned long hub_sig(void) {
 }
 
 /* ---- resolving an item back to its backend entry ---- */
-static hue_light_t * find_hue(const hub_item_t * it) {
-    for (int i = 0; i < hue_state.count; i++)
-        if (strcmp(hue_state.lights[i].id, it->key) == 0) return &hue_state.lights[i];
-    return NULL;
-}
+/* Hue: a locked copy (hue_light_get), not a pointer into hue_state, which
+ * the Hue poll thread rewrites while the UI reads it. */
 static ha_device_t * find_ha(const hub_item_t * it) {
     if (it->idx >= 0 && it->idx < ha_device_count &&
         strcmp(ha_devices[it->idx].entity_id, it->key) == 0) return &ha_devices[it->idx];
@@ -294,11 +291,14 @@ static hub_item_t * add_item(int src, int ctl, int idx, const char * key,
 static void collect_items(void) {
     item_count = 0;
     char buf[64];
-    if (hue_on())
-        for (int i = 0; i < hue_state.count; i++) {
-            const hue_light_t * L = &hue_state.lights[i];
+    if (hue_on()) {
+        static hue_state_t hs;           /* locked copy, ~10 KB: not on the stack */
+        hue_snapshot(&hs);
+        for (int i = 0; i < hs.count && i < HUE_MAX_LIGHTS; i++) {
+            const hue_light_t * L = &hs.lights[i];
             add_item(SRC_HUE, CTL_TOGGLE, i, L->id, L->name, hue_light_room(L->id));
         }
+    }
     if (ha_on())
         for (int i = 0; i < ha_device_count; i++) {
             const ha_device_t * D = &ha_devices[i];
@@ -530,18 +530,28 @@ static void rebuild(void) {
 /* ---- live state ---- */
 typedef struct { char txt[48]; int state; } row_state_t;   /* state: 1 on, 0 off, -1 offline/unknown */
 
+/* HA cover state (HA's English key) in the UI language, as the Domoticz and
+ * Homey covers below; an unknown state is shown as HA sends it. */
+static const char * ha_cover_state_text(const char * st) {
+    if (!strcmp(st, "closed"))  return tr("dicht", "closed");
+    if (!strcmp(st, "opening")) return tr("gaat open", "opening");
+    if (!strcmp(st, "closing")) return tr("gaat dicht", "closing");
+    if (!strcmp(st, "stopped")) return tr("gestopt", "stopped");
+    return st;     /* "open" is the same in both */
+}
+
 static void item_state(const hub_item_t * it, row_state_t * o) {
     const char * badge = src_badge(it->src);
     o->state = -1;
     snprintf(o->txt, sizeof o->txt, "%s - --", badge);
     switch (it->src) {
     case SRC_HUE: {
-        const hue_light_t * L = find_hue(it);
-        if (!L) break;
-        if (!L->reachable) { snprintf(o->txt, sizeof o->txt, "%s - %s", badge, tr("onbereikbaar", "unreachable")); break; }
-        o->state = L->on ? 1 : 0;
-        if (L->on && L->is_dimmable) snprintf(o->txt, sizeof o->txt, "%s - %s %d%%", badge, tr("aan", "on"), L->bri_pct);
-        else snprintf(o->txt, sizeof o->txt, "%s - %s", badge, L->on ? tr("aan", "on") : tr("uit", "off"));
+        hue_light_t L;
+        if (hue_light_get(it->key, &L) < 0) break;
+        if (!L.reachable) { snprintf(o->txt, sizeof o->txt, "%s - %s", badge, tr("onbereikbaar", "unreachable")); break; }
+        o->state = L.on ? 1 : 0;
+        if (L.on && L.is_dimmable) snprintf(o->txt, sizeof o->txt, "%s - %s %d%%", badge, tr("aan", "on"), L.bri_pct);
+        else snprintf(o->txt, sizeof o->txt, "%s - %s", badge, L.on ? tr("aan", "on") : tr("uit", "off"));
         break;
     }
     case SRC_HA: {
@@ -557,8 +567,9 @@ static void item_state(const hub_item_t * it, row_state_t * o) {
         if (it->ctl == CTL_COVER) {
             char st[16];
             ha_device_get_state(it->idx, st, sizeof st);
-            if (D->position >= 0) snprintf(o->txt, sizeof o->txt, "%s - %s %d%%", badge, st[0] ? st : "", D->position);
-            else snprintf(o->txt, sizeof o->txt, "%s - %s", badge, st[0] ? st : "--");
+            const char * stt = ha_cover_state_text(st);
+            if (D->position >= 0) snprintf(o->txt, sizeof o->txt, "%s - %s %d%%", badge, stt, D->position);
+            else snprintf(o->txt, sizeof o->txt, "%s - %s", badge, stt[0] ? stt : "--");
             o->state = 0;
             break;
         }

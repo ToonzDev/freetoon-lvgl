@@ -51,10 +51,14 @@ static int zw_index(const char * uuid) {
     return -1;
 }
 
+/* Hue: the poll thread rewrites hue_state while the UI (and the web server's
+ * threads: tl_resolve, tl_enumerate) read it, so read locked copies
+ * (hue_light_get / hue_group_get / hue_snapshot) and look the lamp / group up
+ * again by its id (s->id) instead of trusting hue_i, which may point at
+ * another entry after the next poll. No static copies: not UI-thread only. */
 static int hue_light_index(const char * id) {
-    for (int i = 0; i < hue_state.count && i < HUE_MAX_LIGHTS; i++)
-        if (!strcmp(hue_state.lights[i].id, id)) return i;
-    return -1;
+    hue_light_t L;
+    return hue_light_get(id, &L);
 }
 
 /* HomeWizard Energy Socket slot with this host, -1 if none. */
@@ -65,9 +69,8 @@ static int hws_index(const char * host) {
 }
 
 static int hue_group_index(const char * id) {
-    for (int i = 0; i < hue_state.group_count && i < HUE_MAX_GROUPS; i++)
-        if (!strcmp(hue_state.groups[i].id, id)) return i;
-    return -1;
+    hue_group_t g;
+    return hue_group_get(id, &g);
 }
 
 /* The rule from before the chooser: Domoticz T1/T2, then HA lights/switches
@@ -234,16 +237,16 @@ int tl_status(const tl_src_t * s, char * name, size_t n, int * on) {
         }
         homey_unlock();
     } else if (s->kind == TL_HUE) {
-        if (s->hue_i >= 0 && s->hue_i < hue_state.count) {
-            const hue_light_t * L = &hue_state.lights[s->hue_i];
-            known = hue_state.connected && L->reachable; o = L->on;
-            snprintf(name, n, "%s", L->name);
+        hue_light_t L;
+        if (s->hue_i >= 0 && hue_light_get(s->id, &L) >= 0) {
+            known = hue_state.connected && L.reachable; o = L.on;
+            snprintf(name, n, "%s", L.name);
         } else snprintf(name, n, "Hue");
     } else if (s->kind == TL_HUEG) {
-        if (s->hue_i >= 0 && s->hue_i < hue_state.group_count) {
-            const hue_group_t * g = &hue_state.groups[s->hue_i];
-            known = hue_state.connected; o = g->any_on;
-            snprintf(name, n, "%s", g->name);
+        hue_group_t g;
+        if (s->hue_i >= 0 && hue_group_get(s->id, &g) >= 0) {
+            known = hue_state.connected; o = g.any_on;
+            snprintf(name, n, "%s", g.name);
         } else snprintf(name, n, "Hue");
     } else if (s->kind == TL_HWS) {
         if (s->hue_i >= 0 && homewizard_socket_present(s->hue_i)) {
@@ -277,11 +280,13 @@ int tl_level(const tl_src_t * s) {
         }
         homey_unlock();
     } else if (s->kind == TL_HUE) {
-        if (s->hue_i >= 0 && s->hue_i < hue_state.count && hue_state.lights[s->hue_i].is_dimmable)
-            lv = hue_state.lights[s->hue_i].bri_pct;
+        hue_light_t L;
+        if (s->hue_i >= 0 && hue_light_get(s->id, &L) >= 0 && L.is_dimmable)
+            lv = L.bri_pct;
     } else if (s->kind == TL_HUEG) {
-        if (s->hue_i >= 0 && s->hue_i < hue_state.group_count)
-            lv = hue_state.groups[s->hue_i].bri_pct;
+        hue_group_t g;
+        if (s->hue_i >= 0 && hue_group_get(s->id, &g) >= 0)
+            lv = g.bri_pct;
     }
     if (lv > 100) lv = 100;
     return lv;
@@ -297,7 +302,10 @@ void tl_toggle(int slot) {
         int on = 0;
         if (tl_status(&s, nm, sizeof nm, &on)) homey_onoff(s.id, !on);
     } else if (s.kind == TL_HUE && s.hue_i >= 0) hue_light_toggle_async(s.id);
-    else if (s.kind == TL_HUEG && s.hue_i >= 0) hue_group_set_on_async(s.id, !hue_state.groups[s.hue_i].any_on);
+    else if (s.kind == TL_HUEG && s.hue_i >= 0) {
+        hue_group_t g;
+        if (hue_group_get(s.id, &g) >= 0) hue_group_set_on_async(s.id, !g.any_on);
+    }
     else if (s.kind == TL_HWS && s.hue_i >= 0) homewizard_socket_set_async(s.hue_i, !hw_sockets[s.hue_i].on);
 }
 
@@ -370,17 +378,20 @@ void tl_enumerate(tl_enum_cb cb, void * ctx) {
         }
         homey_unlock();
     }
-    if (settings.hue_enabled && hue_state.connected) {
-        for (int i = 0; i < hue_state.group_count && i < HUE_MAX_GROUPS; i++) {
-            const hue_group_t * g = &hue_state.groups[i];
+    hue_state_t * hs;      /* locked copy, ~10 KB on the heap (also called from web threads) */
+    if (settings.hue_enabled && hue_state.connected && (hs = malloc(sizeof *hs)) != NULL) {
+        hue_snapshot(hs);
+        for (int i = 0; i < hs->group_count && i < HUE_MAX_GROUPS; i++) {
+            const hue_group_t * g = &hs->groups[i];
             snprintf(ref, sizeof ref, "hg:%s", g->id);
             cb(ctx, tr("Hue - kamers en zones", "Hue - rooms and zones"), ref, g->name, 1, 1);
         }
-        for (int i = 0; i < hue_state.count && i < HUE_MAX_LIGHTS; i++) {
-            const hue_light_t * L = &hue_state.lights[i];
+        for (int i = 0; i < hs->count && i < HUE_MAX_LIGHTS; i++) {
+            const hue_light_t * L = &hs->lights[i];
             snprintf(ref, sizeof ref, "hu:%s", L->id);
             cb(ctx, tr("Hue - lampen", "Hue - lamps"), ref, L->name, L->reachable, L->is_dimmable);
         }
+        free(hs);
     }
     for (int i = 0; i < HW_SOCKET_MAX; i++) {
         if (!settings.hw_socket_host[i][0]) continue;

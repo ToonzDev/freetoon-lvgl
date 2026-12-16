@@ -17,6 +17,7 @@
 #define _GNU_SOURCE
 #include "mqtt_client.h"
 #include "settings.h"
+#include "i18n.h"          /* the test result is shown in Settings > MQTT */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -147,19 +148,19 @@ static int mqtt_send_connect(int fd, const char * user, const char * pass,
     if (pass && pass[0]) o += pack_str(var_pl + o, pass);
     uint8_t hdr[6]; hdr[0] = 0x10;
     int rl = mqtt_enc_remlen((uint32_t)o, hdr + 1);
-    if (sock_send_all(fd, hdr, 1 + rl) < 0) { if (err) snprintf(err, errsz, "send CONNECT failed"); return -1; }
-    if (sock_send_all(fd, var_pl, o)    < 0) { if (err) snprintf(err, errsz, "send CONNECT body failed"); return -1; }
+    if (sock_send_all(fd, hdr, 1 + rl) < 0) { if (err) snprintf(err, errsz, "%s", tr("CONNECT versturen mislukt", "send CONNECT failed")); return -1; }
+    if (sock_send_all(fd, var_pl, o)    < 0) { if (err) snprintf(err, errsz, "%s", tr("CONNECT versturen mislukt", "send CONNECT body failed")); return -1; }
     uint8_t ack[4];
-    if (sock_recv_all(fd, ack, 4) < 0) { if (err) snprintf(err, errsz, "no CONNACK"); return -1; }
+    if (sock_recv_all(fd, ack, 4) < 0) { if (err) snprintf(err, errsz, "%s", tr("geen antwoord (CONNACK)", "no CONNACK")); return -1; }
     if (ack[0] != 0x20) { if (err) snprintf(err, errsz, "bad packet type 0x%02x", ack[0]); return -1; }
     if (ack[3] != 0x00) {
         const char * msg = "?";
         switch (ack[3]) {
-        case 1: msg = "unacceptable protocol"; break;
-        case 2: msg = "client id rejected";    break;
-        case 3: msg = "broker unavailable";    break;
-        case 4: msg = "bad user/pass";         break;
-        case 5: msg = "not authorized";        break;
+        case 1: msg = tr("protocol niet geaccepteerd", "unacceptable protocol"); break;
+        case 2: msg = tr("client-id geweigerd", "client id rejected"); break;
+        case 3: msg = tr("broker niet beschikbaar", "broker unavailable"); break;
+        case 4: msg = tr("verkeerde gebruiker/wachtwoord", "bad user/pass"); break;
+        case 5: msg = tr("geen toegang", "not authorized"); break;
         }
         if (err) snprintf(err, errsz, "CONNACK rc=%u (%s)", ack[3], msg);
         return -1;
@@ -257,7 +258,7 @@ int mqtt_test_connection(const char * host, int port,
                          const char * user, const char * pass,
                          char * err, size_t errsz) {
     if (err && errsz) err[0] = 0;
-    if (!host || !host[0]) { if (err) snprintf(err, errsz, "empty host"); return -1; }
+    if (!host || !host[0]) { if (err) snprintf(err, errsz, "%s", tr("geen host ingevuld", "empty host")); return -1; }
     if (!port) port = 1883;
     int s = mqtt_open_sock(host, port, 5, err, errsz);
     if (s < 0) return -1;
@@ -363,7 +364,8 @@ static int subscriber_session(void) {
         fprintf(stderr, "[mqtt] %s\n", err); close(s); return -1;
     }
     fprintf(stderr, "[mqtt] connected to %s:%d as %s, %d topic(s)\n",
-            settings.mqtt_host, port, settings.mqtt_user,
+            settings.mqtt_host, port,
+            settings.mqtt_user[0] ? settings.mqtt_user : "(no login)",
             settings.mqtt_topic_count);
     uint16_t pid = 1;
     for (int i = 0; i < settings.mqtt_topic_count && i < 8; i++) {   /* 8 = size of settings.mqtt_topics */

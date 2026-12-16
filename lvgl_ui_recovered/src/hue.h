@@ -69,11 +69,23 @@ void hue_all_on_async(void);
 /* Rooms / zones */
 void hue_group_set_on_async(const char * id, int on);
 void hue_group_set_bri_async(const char * id, int pct);   /* 1..100, switches the group on */
+/* Reading hue_state: the poll thread rewrites it every ~6 s, so UI code reads
+ * a copy made under the lock instead of the shared arrays (a count and the
+ * entries can otherwise belong to different polls). Never hold a pointer
+ * into hue_state across LVGL calls.
+ *   hue_snapshot:   the whole state (~10 KB: a static on the UI thread, or
+ *                   heap / a big enough stack elsewhere)
+ *   hue_light_get / hue_group_get: one lamp / group by Hue id; returns its
+ *                   index in hue_state at the time of the copy, -1 = not found */
+void hue_snapshot(hue_state_t * out);
+int  hue_light_get(const char * id, hue_light_t * out);
+int  hue_group_get(const char * id, hue_group_t * out);
 /* Group shown on the home "Hue" tile (settings.hue_tile_group, "" = all
- * lamps). Returns its index in hue_state.groups or -1 (= all lamps). */
-int  hue_tile_group_index(void);
+ * lamps): 1 and a copy in *out, or 0 = all lamps (or the group is gone). */
+int  hue_tile_group_get(hue_group_t * out);
 /* Name of the Hue *room* (not zone) that lamp `light_id` belongs to, or NULL.
- * UI thread only (reads hue_state the way the Hue screen does). */
+ * Copied under the lock into a static buffer: UI thread only, valid until
+ * the next call. */
 const char * hue_light_room(const char * light_id);
 
 #endif

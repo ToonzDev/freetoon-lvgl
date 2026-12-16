@@ -7,6 +7,7 @@
 #define _GNU_SOURCE
 #include "hue.h"
 #include "settings.h"
+#include "i18n.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -391,16 +392,38 @@ static int parse_hue_groups(const char * body) {
     return count;
 }
 
-/* Both under g_hue_lock: the poll thread rewrites hue_state.groups (count
- * first, then the entries) while the UI calls these. */
-int hue_tile_group_index(void) {
-    if (!settings.hue_tile_group[0]) return -1;
-    int r = -1;
+/* Locked copies for the UI: the poll thread rewrites hue_state (count first,
+ * then the entries) while the UI reads it, so readers take a copy made under
+ * g_hue_lock instead of reading the shared arrays directly. */
+void hue_snapshot(hue_state_t * out) {
+    if (!out) return;
     pthread_mutex_lock(&g_hue_lock);
-    for (int i = 0; i < hue_state.group_count; i++)
-        if (strcmp(hue_state.groups[i].id, settings.hue_tile_group) == 0) { r = i; break; }
+    *out = hue_state;
     pthread_mutex_unlock(&g_hue_lock);
-    return r;
+}
+
+int hue_light_get(const char * id, hue_light_t * out) {
+    if (!id || !id[0] || !out) return -1;
+    int found = -1;
+    pthread_mutex_lock(&g_hue_lock);
+    for (int i = 0; i < hue_state.count && i < HUE_MAX_LIGHTS; i++)
+        if (strcmp(hue_state.lights[i].id, id) == 0) { *out = hue_state.lights[i]; found = i; break; }
+    pthread_mutex_unlock(&g_hue_lock);
+    return found;
+}
+
+int hue_group_get(const char * id, hue_group_t * out) {
+    if (!id || !id[0] || !out) return -1;
+    int found = -1;
+    pthread_mutex_lock(&g_hue_lock);
+    for (int i = 0; i < hue_state.group_count && i < HUE_MAX_GROUPS; i++)
+        if (strcmp(hue_state.groups[i].id, id) == 0) { *out = hue_state.groups[i]; found = i; break; }
+    pthread_mutex_unlock(&g_hue_lock);
+    return found;
+}
+
+int hue_tile_group_get(hue_group_t * out) {
+    return hue_group_get(settings.hue_tile_group, out) >= 0;
 }
 
 /* The room's name is copied out under the lock: a pointer into
@@ -446,13 +469,13 @@ int hue_probe(const char * host, const char * user) {
 /* Pair with Hue Bridge (press link button within 30s) */
 int hue_pair(const char * host, char * out_user, size_t out_sz, char * err_msg, size_t err_sz) {
     if (!host || !host[0]) {
-        if (err_msg && err_sz) snprintf(err_msg, err_sz, "Geen host ingevuld");
+        if (err_msg && err_sz) snprintf(err_msg, err_sz, "%s", tr("Geen host ingevuld", "No host entered"));
         return -1;
     }
     char resp[4096];
     int rc = hue_http_req("POST", host, "/api", "{\"devicetype\":\"FreeToon#Toon\"}", resp, sizeof(resp), 5);
     if (rc != 0) {
-        if (err_msg && err_sz) snprintf(err_msg, err_sz, "Geen verbinding met bridge");
+        if (err_msg && err_sz) snprintf(err_msg, err_sz, "%s", tr("Geen verbinding met bridge", "No connection to the bridge"));
         return -1;
     }
 
@@ -460,18 +483,18 @@ int hue_pair(const char * host, char * out_user, size_t out_sz, char * err_msg, 
     const char * u = strstr(resp, "\"username\"");
     if (u) {
         if (json_extract_str(resp, NULL, "username", out_user, out_sz)) {
-            if (err_msg && err_sz) snprintf(err_msg, err_sz, "Gekoppeld!");
+            if (err_msg && err_sz) snprintf(err_msg, err_sz, "%s", tr("Gekoppeld!", "Paired!"));
             return 0;
         }
     }
 
     /* Check for button not pressed error: error type 101 */
     if (strstr(resp, "\"type\":101") || strstr(resp, "link button not pressed")) {
-        if (err_msg && err_sz) snprintf(err_msg, err_sz, "Druk eerst op de bridge-knop!");
+        if (err_msg && err_sz) snprintf(err_msg, err_sz, "%s", tr("Druk eerst op de bridge-knop!", "Press the bridge button first!"));
         return 1;
     }
 
-    if (err_msg && err_sz) snprintf(err_msg, err_sz, "Fout bij koppelen: %s", resp);
+    if (err_msg && err_sz) snprintf(err_msg, err_sz, tr("Fout bij koppelen: %s", "Pairing error: %s"), resp);
     return -1;
 }
 

@@ -430,7 +430,8 @@ static void run_once(void) {
     snprintf(cid, sizeof(cid), "freetoon-ha-%d", (int)getpid());
     if (mq_connect(fd, cid) != 0) { close(fd); return; }
 
-    fprintf(stderr, "[ha_mqtt] connected %s as %s -> publishing discovery\n", g_host, g_user);
+    fprintf(stderr, "[ha_mqtt] connected %s as %s -> publishing discovery\n", g_host,
+            g_user[0] ? g_user : "(no login)");
     mq_pub(fd, T_AVAIL, "online", 1);
     publish_discovery(fd);
     mq_sub(fd, 1, T_CMD_SETP);

@@ -439,7 +439,10 @@ static void load_mqtt_conf(void) {
     if (!f) return;
     char line[256];
     if (fgets(line, sizeof(line), f)) {
-        char * nl = strchr(line, '\n'); if (nl) *nl = 0;
+        /* Strip CR too (as ha_mqtt.c does): a CRLF file would otherwise put
+         * a '\r' at the end of the password and the broker rejects it. */
+        size_t L = strlen(line);
+        while (L && (line[L - 1] == '\n' || line[L - 1] == '\r')) line[--L] = 0;
         char * c1 = strchr(line, ':');
         if (c1) {
             *c1 = 0;
@@ -671,7 +674,7 @@ static void mqtt_run_once(void) {
     }
     mqtt_fd_set(fd);
     fprintf(stderr, "[mqtt] connected to %s as %s, subscribing\n",
-            g_mqtt_host, g_mqtt_user);
+            g_mqtt_host, g_mqtt_user[0] ? g_mqtt_user : "(no login)");
     /* Replace the retained "offline" from the will with a "online" marker
      * so anyone subscribed to toonui/lwt sees we came back. */
     mqtt_publish_retained(fd, MQTT_LWT_TOPIC, MQTT_LWT_ONLINE);

@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #include "packages.h"
 #include "display.h"
+#include "i18n.h"
 #include "mqtt_client.h"
 #include "lvgl/lvgl.h"
 #include <stdio.h>
@@ -50,6 +51,17 @@ static int status_rank(const char * s) {
     if (!strcmp(s, "received"))  return 5;
     if (!strcmp(s, "pending"))   return 1;
     return 0;
+}
+
+/* The status word for the banner title, in the UI language (HA sends the
+ * English key); an unknown status is shown as sent. */
+static const char * status_text(const char * s) {
+    if (!strcmp(s, "delivered")) return tr("bezorgd", "delivered");
+    if (!strcmp(s, "shipped"))   return tr("verzonden", "shipped");
+    if (!strcmp(s, "ordered"))   return tr("besteld", "ordered");
+    if (!strcmp(s, "received"))  return tr("ontvangen", "received");
+    if (!strcmp(s, "pending"))   return tr("in behandeling", "pending");
+    return s;
 }
 
 static int cache_get_rank(const char * key) {
@@ -290,7 +302,8 @@ static void on_state_map(const unsigned char * payload, size_t len) {
         int old_rank = cache_get_rank(key);
         if (new_rank <= old_rank) continue;
         cache_put(key, status);
-        char merchant[40] = "package";
+        char merchant[40];
+        snprintf(merchant, sizeof merchant, "%s", tr("pakket", "package"));
         const char * bar = strchr(key, '|');
         if (bar) {
             size_t L = (size_t)(bar - key);
@@ -298,8 +311,8 @@ static void on_state_map(const unsigned char * payload, size_t len) {
             memcpy(merchant, key, L); merchant[L] = 0;
         }
         char title[64], msg[160];
-        snprintf(title, sizeof(title), "%s: %s", merchant, status);
-        snprintf(msg,   sizeof(msg),   "%s%s%s", label, eta[0] ? " - eta " : "", eta);
+        snprintf(title, sizeof(title), "%s: %s", merchant, status_text(status));
+        snprintf(msg,   sizeof(msg),   "%s%s%s", label, eta[0] ? tr(" - verwacht ", " - eta ") : "", eta);
         banner_push(key, title, msg, url);
         fprintf(stderr, "[pkg] state-diff banner: %s — %s\n", title, msg);
     }
@@ -339,7 +352,12 @@ static void bw_tick(lv_timer_t * t) {
     if (!bw || !bw->box) return;
     banner_t b;
     if (banner_peek(&b)) {
-        if (strcmp(bw->shown_key, b.key) != 0) {
+        /* Also compare the label texts: banner_push() replaces title/message
+         * of a queued banner with the same key, and that update must show
+         * while the banner is already on screen. */
+        if (strcmp(bw->shown_key, b.key) != 0 ||
+            strcmp(lv_label_get_text(bw->lbl_title), b.title) != 0 ||
+            strcmp(lv_label_get_text(bw->lbl_msg), b.msg) != 0) {
             lv_label_set_text(bw->lbl_title, b.title);
             lv_label_set_text(bw->lbl_msg,   b.msg);
             snprintf(bw->shown_key, sizeof(bw->shown_key), "%s", b.key);
@@ -411,7 +429,7 @@ void packages_banner_attach(lv_obj_t * parent) {
     lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
     lv_obj_set_style_text_font(hint, SF(14), 0);
     lv_obj_align(hint, LV_ALIGN_RIGHT_MID, SX(-12), 0);
-    lv_label_set_text(hint, "tap to dismiss  x");
+    lv_label_set_text(hint, tr("tik om te sluiten  x", "tap to dismiss  x"));
 
     /* Force the banner to the top of the z-order so it's not hidden by
      * tiles that get added later. */
