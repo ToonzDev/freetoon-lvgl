@@ -6,6 +6,7 @@
  * Not for use outside the Settings screen.
  */
 #include "lvgl/lvgl.h"
+#include "ui_page.h"     /* modal_add_enable() users call ui_page_switch_set() */
 #include <stddef.h>
 #include <stdint.h>
 
