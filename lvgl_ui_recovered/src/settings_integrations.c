@@ -460,9 +460,7 @@ void open_vent_homey_modal(lv_event_t * e) {
     (void)e;
     lv_obj_t * p = modal_open(tr("Ventilatie via Homey", "Ventilation via Homey"), 620);
     int y = 70;
-    lv_obj_t * r = panel_row(p, y, tr("Ventilatie-tegel via Homey", "Ventilation tile via Homey"), NULL);
-    row_switch(r, settings.vent_homey, on_vh_enable);
-    y += 82;
+    modal_add_enable(tr("Inschakelen", "Enable"), settings.vent_homey, on_vh_enable, NULL);
 
     /* Every switchable on/off capability of every Homey device, sorted by
      * name, "(geen)" first. A multi-channel device (a Shelly 2PM in some
@@ -504,7 +502,7 @@ void open_vent_homey_modal(lv_event_t * e) {
         if (o < sizeof opts) o += (size_t)snprintf(opts + o, sizeof opts - o, "\n%s", vh_opt[i].label);
     }
 
-    r = panel_row(p, y, tr("Relais 1", "Relay 1"), NULL);
+    lv_obj_t * r = panel_row(p, y, tr("Relais 1", "Relay 1"), NULL);
     vh_dropdown(r, opts, sel1, on_vh_relay, 0);
     y += 82;
     r = panel_row(p, y, tr("Relais 2", "Relay 2"), NULL);
@@ -904,11 +902,9 @@ void open_ha_entities_modal(lv_event_t * e) {
     int y = (DISP_VER < 600) ? 86 : 70;
     const int tw = SX(480);
 
-    /* Enable toggle — makes this a self-contained HA config (like the
-       Domoticz tile), so the dedicated Settings tile is all you need. */
-    lv_obj_t * r_en = panel_row(p, y, tr("Home Assistant inschakelen", "Home Assistant enabled"), NULL);
-    row_switch(r_en, settings.enable_ha, on_int_ha);
-    y += 82;
+    /* Enable switch in the header: makes this a self-contained HA config (like the Domoticz
+       tile), so the dedicated Settings tile is all you need. */
+    modal_add_enable(tr("Inschakelen", "Enable"), settings.enable_ha, on_int_ha, NULL);
 
     /* HA host */
     lv_obj_t * lh = lv_label_create(p);

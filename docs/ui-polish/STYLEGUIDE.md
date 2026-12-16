@@ -158,6 +158,77 @@ keep the group/heading/tile description as data so the move is mechanical.
 - [ ] Spacing from the scale; gaps by flex.
 - [ ] Fonts from roles; colours from `THEME_*`; light mode checked.
 - [ ] Blocks reused where one exists; new repeated parts become a block.
+- [ ] Patterns of section 9 used, not re-invented: header enable switch, grouped form (cards with a
+      heading), tabs for many options, buttons bottom-aligned with the field, the "do it" button at the right.
 - [ ] `SIM_CHECK=1` shows no new finding on Toon 1 and Toon 2, NL and EN.
 - [ ] Idle redraw budget and soak still pass.
 - [ ] Sheet with OLD and NEW in the PR text; "only checked in the sim" stated.
+
+## 9. Settings form patterns
+
+### Grouped form (pattern, from the MQTT mockup)
+Fields that belong together sit in one card with a small heading, side by side. The user sees
+at once which settings form a unit. Chosen by the user (16 Dec 2026): MQTT with a **Broker**
+card (host, port) next to a **Login (optional)** card (user, password).
+```
++--------------------------------------------------------+
+| MQTT                          Enable [switch]    [ X ] |
+| +-- BROKER ----------+  +-- LOGIN (OPTIONAL) --------+ |
+| | Host               |  | User                       | |
+| | [______________]   |  | [______________]           | |
+| | Port               |  | Password                   | |
+| | [____]             |  | [______________]           | |
+| +--------------------+  +----------------------------+ |
+| [Test connection] [Discover topics] [Apply + restart]  |
+| Ready. Test the broker or hit Discover.                |
++--------------------------------------------------------+
+```
+Rules:
+1. A group card has a heading (`THEME_TEXT_DIM`, small, upper case) and 1 to 4 fields. Fields
+   have the label above the field, never far to the left of it.
+2. Two cards per row when each fits 300 px or more on Toon 1; otherwise stack them.
+3. Short values (port, interval, IP octets) get a short field, not the full width.
+4. Actions of the screen sit in one row under the cards; the result text under that.
+5. Candidates: Domoticz, Home Assistant, Homey, Hue, Telegram, OT Bridge, Web access, Waste
+   address, Client mode, Boiler via another Toon.
+
+### Enable switch in the page header
+A screen that switches a whole function on or off puts the switch in the header, left of the X,
+with the word "Enable" (NL "Inschakelen") or a short own word ("Geluid aan"). When off, all
+content below is dimmed and cannot be touched, like the Animations screen. A notification card
+is drawn on the top layer over the whole screen, so it never clashes with the switch.
+
+### Buttons in a form (rules, 16 Dec 2026)
+1. **Bottom alignment.** A button in the same row as an input field has the height of the input
+   (34 px on Toon 1) and its bottom edge on the bottom edge of the input, not on the label
+   above it. Do not centre it on the whole row (label plus input).
+2. **The "do it" action sits at the right.** The button that applies the screen (Save,
+   Save + connect, Apply, Apply + restart, Pair, Add) is always the right-most button of its
+   row, in the accent colour. Secondary buttons (Test, Discover, Open, Manage) stand to its left.
+   A lone "do it" button is right-aligned to the content edge, not left.
+3. Several buttons in a row: secondary first, "do it" last. Never put the "do it" button first.
+
+### Tabs and the enable switch
+When a screen with tabs is switched off, the first tab stays selected but the tab bar is dimmed
+and disabled together with the body, so the user cannot open another tab. Switching on makes
+everything usable again; the selected tab is the one that was selected before.
+
+### Components to use (do not write your own)
+| Need | Use | Where |
+|---|---|---|
+| Enable switch of a whole function, dims the page when off | `ui_page_add_switch(page, label, on, cb, ud, body)`; in Settings windows `modal_add_enable(label, on, cb, ud)` right after `modal_open()` | `ui_page.c`, `screen_settings.c` |
+| One line under the title ("From outside") | `ui_page_set_subtitle()`; in Settings windows `modal_set_subtitle()` | `ui_page.c` |
+| A control that must stay usable while the page is off | `ui_page_gate_exempt(sw, obj)` | `ui_page.c` |
+| Set the switch from code (not by a tap) | `ui_page_switch_set(sw, on)`; never `lv_obj_add_state(sw, CHECKED)` on a header switch, the page would not dim | `ui_page.c` |
+| Extra header button (Test, Open) | `ui_page_add_button*()`, called after the switch | `ui_page.c` |
+
+Rules for new screens:
+1. If the function has an on/off, it is the header switch with the word "Enable" ("Inschakelen"), never a
+   row in the body. The word is the same on every screen; a short subtitle says what it is for.
+2. A switch that is only one option of the screen (show on dim screen, login required) stays a row in
+   the body; it does not dim the rest.
+3. Settings that belong together go in one card with a heading (grouped form); do not scatter them.
+4. Many options: tabs, so every tab fits without scrolling on Toon 1; the first tab stays selected and
+   the tab bar is dimmed with the page when it is off.
+5. Before building a new layout, mock it (Python, as in `docs/ui-polish/PLAN.md` Phase 0) and get a choice.
+6. A new pattern that two screens need becomes a component in `ui_page.c` / a block (section 7) and a row in the table above.

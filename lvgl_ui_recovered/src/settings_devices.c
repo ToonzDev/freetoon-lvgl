@@ -371,9 +371,7 @@ void open_domoticz(lv_event_t * e) {
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
 
-    lv_obj_t * r_en = panel_row(p, y, tr("Domoticz inschakelen", "Domoticz enabled"), NULL);
-    row_switch(r_en, settings.enable_domoticz, on_domoticz_enabled_change);
-    y += is_t1 ? 72 : 88;
+    modal_add_enable(tr("Inschakelen", "Enable"), settings.enable_domoticz, on_domoticz_enabled_change, NULL);
 
     /* Hidden devices ('$' name, used on a room plan only) */
     lv_obj_t * r_hid = panel_row(p, y, tr("Verborgen apparaten tonen ($)", "Show hidden devices ($)"), NULL);
@@ -580,7 +578,7 @@ static void on_homey_apply_click(lv_event_t * e) {
     }
     if (settings.homey_host[0]) {
         settings.enable_homey = 1;
-        if (sw_homey) lv_obj_add_state(sw_homey, LV_STATE_CHECKED);
+        if (sw_homey) ui_page_switch_set(sw_homey, 1);
     }
     settings_save();
     if (!settings.homey_host[0]) {
@@ -621,9 +619,7 @@ void open_homey(lv_event_t * e) {
     int is_t1 = (DISP_VER < 600);
     int y = is_t1 ? 60 : 70;
 
-    lv_obj_t * r_en = panel_row(p, y, tr("Homey inschakelen", "Homey enabled"), NULL);
-    sw_homey = row_switch(r_en, settings.enable_homey, on_homey_enabled_change);
-    y += is_t1 ? 72 : 88;
+    sw_homey = modal_add_enable(tr("Inschakelen", "Enable"), settings.enable_homey, on_homey_enabled_change, NULL);
 
     lv_obj_t * lh = lv_label_create(p);
     lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);
@@ -833,9 +829,7 @@ void open_hue(lv_event_t * e) {
     int is_t1 = (DISP_VER < 600);
     int y = is_t1 ? 60 : 70;
 
-    lv_obj_t * r_en = panel_row(p, y, tr("Philips Hue inschakelen", "Philips Hue enabled"), NULL);
-    row_switch(r_en, settings.hue_enabled, on_hue_enabled_change);
-    y += is_t1 ? 72 : 88;
+    modal_add_enable(tr("Inschakelen", "Enable"), settings.hue_enabled, on_hue_enabled_change, NULL);
 
     lv_obj_t * lh = lv_label_create(p);
     lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);

@@ -231,3 +231,97 @@ void ui_page_set_on_close(ui_page_t * p, int (*cb)(void *), void * user_data)
     st->on_close = cb;
     st->on_close_ud = user_data;
 }
+
+/* ---- enable switch + body gate ------------------------------------------------------------ */
+typedef struct {
+    lv_obj_t * body;      /* dimmed and gated while the switch is off */
+    lv_obj_t * blocker;   /* invisible, floating, swallows taps; exists only while off */
+    lv_obj_t * exempt[4]; /* stay bright and tappable while off (ui_page_gate_exempt) */
+} gate_t;
+
+static void gate_apply(lv_obj_t * sw)
+{
+    gate_t * g = lv_obj_get_user_data(sw);
+    if (!g || !g->body) return;
+    const int on = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    const uint32_t n = lv_obj_get_child_cnt(g->body);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t * ch = lv_obj_get_child(g->body, i);
+        if (ch == g->blocker) continue;
+        int ex = 0;
+        for (int k = 0; k < 4; k++) if (g->exempt[k] == ch) ex = 1;
+        if (ex) continue;
+        lv_obj_set_style_opa(ch, on ? LV_OPA_COVER : LV_OPA_40, 0);
+    }
+    if (on) {
+        if (g->blocker) { lv_obj_del(g->blocker); g->blocker = NULL; }
+        return;
+    }
+    if (!g->blocker) {
+        g->blocker = lv_obj_create(g->body);
+        lv_obj_remove_style_all(g->blocker);
+        lv_obj_add_flag(g->blocker, LV_OBJ_FLAG_FLOATING | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(g->blocker, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_pos(g->blocker, 0, 0);
+        lv_obj_set_size(g->blocker, DISP_HOR, DISP_VER);
+    }
+    lv_obj_move_foreground(g->blocker);
+    for (int k = 0; k < 4; k++) if (g->exempt[k]) lv_obj_move_foreground(g->exempt[k]);   /* above the blocker */
+}
+
+static void gate_changed(lv_event_t * e) { gate_apply(lv_event_get_target(e)); }
+
+static void gate_free(lv_event_t * e)
+{
+    gate_t * g = lv_event_get_user_data(e);
+    if (g) lv_mem_free(g);
+}
+
+static void gate_first(void * sw) { if (lv_obj_is_valid((lv_obj_t *)sw)) gate_apply((lv_obj_t *)sw); }
+
+lv_obj_t * ui_page_add_switch(ui_page_t * p, const char * label, int on, lv_event_cb_t cb, void * user_data,
+                              lv_obj_t * body)
+{
+    page_state_t * st = state_of(p);
+    const lv_coord_t sw_w = SX(64), sw_h = SY(30), row_top = SY(PAGE_EDGE_GAP);
+
+    lv_obj_t * sw = lv_switch_create(p->header);
+    lv_obj_set_size(sw, sw_w, sw_h);
+    if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    st->left_x -= SX(PAGE_BTN_GAP) + sw_w;
+    lv_obj_align(sw, LV_ALIGN_TOP_LEFT, st->left_x, row_top + (btn_h() - sw_h) / 2);
+
+    lv_obj_t * l = lv_label_create(p->header);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_label_set_text(l, label ? label : "");
+    lv_obj_update_layout(l);
+    st->left_x -= SX(12) + lv_obj_get_width(l);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, st->left_x,
+                 row_top + (btn_h() - lv_font_get_line_height(SF(18))) / 2);
+
+    gate_t * g = lv_mem_alloc(sizeof *g);
+    memset(g, 0, sizeof *g);
+    g->body = body;
+    lv_obj_set_user_data(sw, g);
+    lv_obj_add_event_cb(sw, gate_free, LV_EVENT_DELETE, g);
+    lv_obj_add_event_cb(sw, gate_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    if (cb) lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, user_data);
+    if (body && !on) lv_async_call(gate_first, sw);      /* after the caller has filled the body */
+    fit_title(p, st);
+    return sw;
+}
+
+void ui_page_switch_set(lv_obj_t * sw, int on)
+{
+    if (!sw) return;
+    if (on) lv_obj_add_state(sw, LV_STATE_CHECKED); else lv_obj_clear_state(sw, LV_STATE_CHECKED);
+    gate_apply(sw);
+}
+
+void ui_page_gate_exempt(lv_obj_t * sw, lv_obj_t * obj)
+{
+    gate_t * g = sw ? lv_obj_get_user_data(sw) : NULL;
+    if (!g || !obj) return;
+    for (int k = 0; k < 4; k++) if (!g->exempt[k]) { g->exempt[k] = obj; break; }
+}

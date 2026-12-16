@@ -337,7 +337,7 @@ static void on_cal_add_click(lv_event_t * e) {
     strncat(settings.calendar_ics_url, u, sizeof settings.calendar_ics_url - strlen(settings.calendar_ics_url) - 1);
     settings.calendar_enabled = 1;
     if (sw_cal && !lv_obj_has_state(sw_cal, LV_STATE_CHECKED))
-        lv_obj_add_state(sw_cal, LV_STATE_CHECKED);
+        ui_page_switch_set(sw_cal, 1);
     settings_save();
     calendar_refresh_async();
     if (ta_cal_ics) lv_textarea_set_text(ta_cal_ics, "");
@@ -421,13 +421,11 @@ void open_calendar_modal(lv_event_t * e) {
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
     int y = 70;
 
-    lv_obj_t * r = panel_row(p, y, tr("Agenda inschakelen", "Enable calendar"), NULL);
-    sw_cal = row_switch(r, settings.calendar_enabled, on_cal_enabled_change);
-    y += 86;
+    sw_cal = modal_add_enable(tr("Inschakelen", "Enable"), settings.calendar_enabled, on_cal_enabled_change, NULL);
 
     /* a coloured bar per calendar (with two or more calendars); the names
      * and colours are set on the web page :10081/agenda */
-    r = panel_row(p, y, tr("Gekleurd balkje per agenda", "Coloured bar per calendar"), NULL);
+    lv_obj_t * r = panel_row(p, y, tr("Gekleurd balkje per agenda", "Coloured bar per calendar"), NULL);
     row_switch(r, settings.calendar_colors, on_cal_colors_change);
     y += 86;
 

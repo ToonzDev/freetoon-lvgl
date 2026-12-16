@@ -315,9 +315,8 @@ void open_client_modal(lv_event_t * e) {
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
     int y = 70;
 
-    lv_obj_t * r = panel_row(p, y, tr("Clientmodus (een master-Toon spiegelen)", "Client mode (mirror a master Toon)"), NULL);
-    sw_client = row_switch(r, settings.client_mode, NULL);
-    y += 90;
+    sw_client = modal_add_enable(tr("Inschakelen", "Enable"), settings.client_mode, NULL, NULL);
+    modal_set_subtitle(tr("Spiegel een master-Toon", "Mirror a master Toon"));
 
     lv_obj_t * lbl = lv_label_create(p);
     lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);

@@ -454,9 +454,7 @@ void open_rotate_modal(lv_event_t * e) {
     int is_t1 = (DISP_VER < 600);
     int y = is_t1 ? 60 : 70;
 
-    lv_obj_t * r = panel_row(p, y, tr("Inhoud pagina-2 slot 1 wisselen", "Rotate page-2 slot 1 content"), NULL);
-    sw_rotate = row_switch(r, settings.tile_rotate_enabled, NULL);
-    y += is_t1 ? 70 : 86;
+    sw_rotate = modal_add_enable(tr("Inschakelen", "Enable"), settings.tile_rotate_enabled, NULL, NULL);
 
     lv_obj_t * lbl = lv_label_create(p);
     lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);

@@ -282,9 +282,7 @@ void open_pin_settings_modal(lv_event_t * e) {
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
     int y = 70;
 
-    lv_obj_t * r_en = panel_row(p, y, tr("Pincode vereist voor wijzigingen", "PIN required for changes"), NULL);
-    row_switch(r_en, settings.pin_enabled, on_pin_enabled_change);
-    y += 82;
+    modal_add_enable(tr("Pincode vereist voor wijzigingen", "PIN required for changes"), settings.pin_enabled, on_pin_enabled_change, NULL);
 
     lv_obj_t * lp = lv_label_create(p);
     lv_obj_set_style_text_color(lp, lv_color_hex(THEME_TEXT_HI), 0);

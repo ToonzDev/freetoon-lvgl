@@ -62,6 +62,23 @@ lv_obj_t * ui_page_add_button_ex(ui_page_t * p, const char * text, lv_event_cb_t
 /* The same, neutral, at least 120 wide. */
 lv_obj_t * ui_page_add_button(ui_page_t * p, const char * text, lv_event_cb_t cb, void * user_data);
 
+/* The enable switch of a page (STYLEGUIDE section 9): a label and a switch in the header, nearest
+ * the X, vertically centred on it. Call it BEFORE ui_page_add_button*, so the buttons sit left of it.
+ *   label  the word beside the switch ("Inschakelen" / "Enable")
+ *   on     the starting state
+ *   cb     gets LV_EVENT_VALUE_CHANGED, the target is the switch (lv_obj_has_state(.., CHECKED)); may be NULL
+ *   body   the object that holds the page's controls (the scrolling body of a modal, or `content`).
+ *          While the switch is off the body is dimmed (40 %) and taps on it are swallowed; the body can
+ *          still be scrolled. NULL = no gating.
+ * The gate is applied once the page is built (next tick), so add the switch at any point of the build. */
+lv_obj_t * ui_page_add_switch(ui_page_t * p, const char * label, int on, lv_event_cb_t cb, void * user_data,
+                              lv_obj_t * body);
+/* A control of the body that stays bright and tappable while the switch is off (e.g. "Open news" on a
+ * page whose switch only turns the ticker off). At most 4; must be a direct child of `body`. */
+void ui_page_gate_exempt(lv_obj_t * sw, lv_obj_t * obj);
+/* Set the switch and the gate from code (does not call the callback). */
+void ui_page_switch_set(lv_obj_t * sw, int on);
+
 /* What the X does first. `cb` runs when the X is tapped (clean up: timers, modals, a running
  * pairing). Return 0 and the page closes as usual; return 1 and the page leaves the closing to
  * `cb` (it may close the page itself). */
