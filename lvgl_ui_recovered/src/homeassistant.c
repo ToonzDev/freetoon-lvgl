@@ -297,8 +297,9 @@ int ha_fetch_calendar(const char * entity, const char * start_iso,
 }
 
 /* POST /api/services/<domain>/<service> with entity_id and optional extra JSON.
- * Returns 0 when curl got an answer: without -f the HTTP status is not
- * checked, so a 401 or 400 also counts as sent. extra_json is appended
+ * Returns 0 when HA accepted the call. curl runs with -f: without it a 401
+ * (bad token) or 400 (bad data) counted as sent and even cleared the
+ * "ha_offline" notice, while nothing happened. extra_json is appended
  * INSIDE the body after the entity_id, e.g. extra_json =
  * ",\"brightness_pct\":50". Pass NULL for
  * plain entity-id-only calls. */
@@ -311,7 +312,7 @@ static int ha_call_service(const char * domain, const char * service,
     if (extra_json && strchr(extra_json, '\'')) return -1;
     char cmd[1024], out[256], hp[192];
     snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s %s--max-time 6 --connect-timeout 3 "
+        "/usr/bin/curl -sf %s--max-time 6 --connect-timeout 3 "
         "-X POST -H 'Authorization: Bearer %s' "
         "-H 'Content-Type: application/json' "
         "--data '{\"entity_id\":\"%s\"%s}' "
@@ -327,7 +328,10 @@ static int ha_call_service(const char * domain, const char * service,
     size_t n = fread(out, 1, sizeof(out) - 1, p);
     out[n] = 0;
     int rc = pclose(p);
-    if (rc != 0 || n == 0)
+    int cc = (rc != -1 && WIFEXITED(rc)) ? WEXITSTATUS(rc) : -1;
+    if (cc == 22)          /* -f: HA answered with an HTTP error (401 token, 400 data, 404 service) */
+        notify_show("system", "ha_offline", "HA weigerde de actie - controleer token en entiteit");
+    else if (rc != 0 || n == 0)
         notify_show("system", "ha_offline", "HA niet bereikbaar - actie niet uitgevoerd");
     else
         notify_clear("system", "ha_offline");
@@ -1192,7 +1196,11 @@ static int stream_doorbell_mjpeg(void) {   /* frames written */
 
 /* Edge-detect the doorbell trigger entity from a state object (REST body or
  * WS new_state). On off->on, bump ha_state.doorbell_seq so the UI shows the
- * overlay fullscreen, ring, and fetch a first camera snapshot. */
+ * overlay fullscreen, ring, and ask doorbell_thread for a first camera
+ * snapshot. That fetch (a curl of up to 8 s) used to run right here, on the
+ * WebSocket thread, and held up every other HA event meanwhile. */
+static int g_bell_started;             /* doorbell_thread runs (doorbell_worker_start) */
+static volatile int g_bell_snap_req;   /* a ring: doorbell_thread fetches a first frame */
 static void apply_doorbell(const char * body) {
     static int armed = 0;     /* 1 once we've seen the entity "off" — avoids
                                  firing if it's already on at startup */
@@ -1211,7 +1219,9 @@ static void apply_doorbell(const char * body) {
         sound_play(SOUND_DOORBELL, key);
     }
     /* Also attempt to fetch initial snapshot if camera is already awake */
-    if (fetch_doorbell_snapshot() == 0)
+    if (g_bell_started)
+        g_bell_snap_req = 1;
+    else if (fetch_doorbell_snapshot() == 0)   /* no worker thread: as before */
         ha_state.doorbell_frame++;
 }
 
@@ -1555,6 +1565,7 @@ static void * doorbell_thread(void * arg) {
     int was_live = 0, mjpeg_dead = 0;
     while (1) {
         if (ha_state.doorbell_live) {
+            g_bell_snap_req = 0;                                /* the loop below fetches frames */
             if (!was_live) { was_live = 1; mjpeg_dead = 0; }   /* the overlay just opened */
             int streamed = 0;
             if (!mjpeg_dead && settings.doorbell_stream_url[0] &&
@@ -1579,6 +1590,10 @@ static void * doorbell_thread(void * arg) {
                     usleep(800 * 1000);
                 }
             }
+        } else if (g_bell_snap_req) {
+            g_bell_snap_req = 0;               /* a ring (apply_doorbell): the first frame */
+            was_live = 0;
+            if (fetch_doorbell_snapshot() == 0) ha_state.doorbell_frame++;
         } else {
             was_live = 0;
             usleep(100 * 1000);
@@ -1592,7 +1607,13 @@ static void * doorbell_thread(void * arg) {
  * (area_name() falls back to the device's area). Runs whenever the device
  * list changes, else every 30 min; a failed fetch is retried after 2 min. */
 volatile int ha_device_area_gen = 0;
-#define HA_AREA_REQ "/tmp/toonui_ha_area.json"
+/* The request body file. The /tmp symlink is broken on some Toons (fopen
+ * failed there, so areas never loaded); /var/volatile/tmp is RAM. The
+ * simulator may not have it: fall back to /tmp there. */
+static const char * ha_area_req_path(void) {
+    return access("/var/volatile/tmp", W_OK) == 0 ? "/var/volatile/tmp/toonui_ha_area.json"
+                                                  : "/tmp/toonui_ha_area.json";
+}
 
 static unsigned long devices_sig_unlocked(void) {
     unsigned long h = 5381u + (unsigned long)ha_device_count;
@@ -1619,7 +1640,8 @@ static void maybe_fetch_device_areas(void) {
     next_at  = now + 120;                         /* until proven otherwise */
     if (!g_token[0] || n == 0) return;
 
-    FILE * f = fopen(HA_AREA_REQ, "w");
+    const char * req = ha_area_req_path();
+    FILE * f = fopen(req, "w");
     if (!f) return;
     fprintf(f, "{\"template\":\"{%% for e in [");
     int k = 0;
@@ -1633,15 +1655,15 @@ static void maybe_fetch_device_areas(void) {
         "/usr/bin/curl -s %s--max-time 8 --connect-timeout 3 "
         "-X POST -H 'Authorization: Bearer %s' "
         "-H 'Content-Type: application/json' "
-        "--data-binary @" HA_AREA_REQ " "
+        "--data-binary @%s "
         "'%s://%s/api/template' 2>/dev/null",
-        ha_tls_opt(), g_token, ha_scheme(), ha_hostport(hp, sizeof hp));
+        ha_tls_opt(), g_token, req, ha_scheme(), ha_hostport(hp, sizeof hp));
     FILE * p = popen(cmd, "r");
-    if (!p) { unlink(HA_AREA_REQ); return; }
+    if (!p) { unlink(req); return; }
     size_t len = fread(body, 1, sizeof body - 1, p);
     body[len] = 0;
     pclose(p);
-    unlink(HA_AREA_REQ);
+    unlink(req);
 
     int matched = 0;
     pthread_mutex_lock(&g_dev_mtx);
@@ -1960,7 +1982,6 @@ int ha_discover_entities(const char * domain_prefix,
 /* The doorbell frame worker (doorbell_thread): with Home Assistant, or with
  * only a camera URL (no HA: the overlay is opened through /api/doorbell).
  * Started once. */
-static int g_bell_started;
 void doorbell_worker_start(void) {
     if (g_bell_started) return;
     if (!settings.doorbell_entity[0] && !settings.doorbell_camera[0] && !settings.doorbell_stream_url[0]) return;

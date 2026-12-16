@@ -145,15 +145,118 @@ static void on_dim_place_change(lv_event_t * e) {
 }
 /* Weather modal: city name, Buienradar GeoNames id and Lat/Lon, saved by
  * "Toepassen" (on_weather_apply). The id is what the forecast API uses; a
- * changed city name or changed coordinates look the id up (geocoding, on this
- * thread); the id field counts when no lookup was done or it found nothing. */
+ * changed city name or changed coordinates look the id up (geocoding); the id
+ * field counts when no lookup was done or it found nothing.
+ * The lookups (HTTP, up to 15 s each) run on a worker thread: on the LVGL
+ * thread they froze the screen. wx_apply_finish then applies the result on the
+ * UI thread, also when the window was closed meanwhile (its own lv_timer, not
+ * the modal timer); the widgets are only touched while they still exist. */
 static lv_obj_t * ta_wx_city = NULL;
 static lv_obj_t * ta_wx_id   = NULL;
 static lv_obj_t * ta_wx_lat  = NULL;
 static lv_obj_t * ta_wx_lon  = NULL;
 static lv_obj_t * lbl_wx_status = NULL;
+static void on_wx_status_delete(lv_event_t * e) {
+    /* the window is going (async): its fields go with it, unless a newer window owns them */
+    if (lv_event_get_target(e) != lbl_wx_status) return;
+    ta_wx_city = ta_wx_id = ta_wx_lat = ta_wx_lon = lbl_wx_status = NULL;
+}
+/* One Apply at a time. busy belongs to the UI thread; the worker fills the
+ * results and then sets done. */
+static struct {
+    int    do_coords, do_city;            /* lookups to do */
+    double la, lo;
+    char   city[sizeof settings.weather_location];
+    int    gid_c, gid_n;                  /* results: by coordinates, by name */
+    char   nm[sizeof settings.weather_location];
+    int    swapped, coords_bad, coords_far, field_id;   /* for the status line */
+} g_wx;
+static int g_wx_busy = 0;
+static volatile int g_wx_done = 0;
+static void * wx_lookup_thread(void * arg) {
+    (void)arg;
+    g_wx.gid_c = g_wx.gid_n = 0;
+    g_wx.nm[0] = 0;
+    if (g_wx.do_coords) g_wx.gid_c = weather_geocode_coords(g_wx.la, g_wx.lo, g_wx.nm, sizeof g_wx.nm);
+    if (g_wx.gid_c <= 0 && g_wx.do_city) g_wx.gid_n = weather_geocode(g_wx.city);
+    __atomic_store_n(&g_wx_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+static void wx_apply_finish(void) {
+    int geo_by_coords = g_wx.gid_c > 0;
+    if (geo_by_coords) {
+        settings.weather_location_id = g_wx.gid_c;
+        if (g_wx.nm[0]) snprintf(settings.weather_location, sizeof settings.weather_location, "%s", g_wx.nm);
+        if (ta_wx_city) lv_textarea_set_text(ta_wx_city, settings.weather_location);
+        if (ta_wx_id) {
+            char idbuf[12]; snprintf(idbuf, sizeof idbuf, "%d", g_wx.gid_c);
+            lv_textarea_set_text(ta_wx_id, idbuf);
+        }
+    }
+
+    int geo_failed = 0;
+    if (geo_by_coords) {
+        /* place + id come from the coordinates */
+    } else if (g_wx.do_city) {
+        if (g_wx.gid_n > 0) settings.weather_location_id = g_wx.gid_n;
+        else {
+            geo_failed = 1;
+            if (g_wx.field_id > 0) settings.weather_location_id = g_wx.field_id;
+        }
+        if (ta_wx_id) {
+            char idbuf[12]; snprintf(idbuf, sizeof idbuf, "%d", settings.weather_location_id);
+            lv_textarea_set_text(ta_wx_id, idbuf);
+        }
+    } else if (g_wx.field_id > 0) {
+        settings.weather_location_id = g_wx.field_id;
+    }
+    settings_save();
+    weather_relocate_async();
+    extern void buienradar_rain_refresh_async(void);
+    buienradar_rain_refresh_async();
+    if (lbl_wx_status) {
+        char st[320]; int o = 0;
+        if (g_wx.swapped)
+            o += snprintf(st + o, sizeof st - (size_t)o, "%s",
+                          tr("Lat en Lon waren omgewisseld - gecorrigeerd. ",
+                             "Lat and Lon were swapped - corrected. "));
+        if (g_wx.coords_bad)
+            o += snprintf(st + o, sizeof st - (size_t)o, "%s",
+                          tr("Lat/Lon ongeldig, niet opgeslagen (NL: Lat ~51-53, Lon ~3-7). ",
+                             "Lat/Lon invalid, not saved (NL: Lat ~51-53, Lon ~3-7). "));
+        if (geo_by_coords)
+            o += snprintf(st + o, sizeof st - (size_t)o, tr("Opgeslagen. Lat/Lon: %s = %d", "Saved. Lat/Lon: %s = %d"),
+                          settings.weather_location, settings.weather_location_id);
+        else if (geo_failed)
+            o += snprintf(st + o, sizeof st - (size_t)o,
+                          tr("Opgeslagen, maar plaats '%s' niet gevonden: controleer de spelling%s.",
+                             "Saved, but '%s' was not found: check the spelling%s."),
+                          settings.weather_location,
+                          (settings.weather_lat[0] && settings.weather_lon[0])
+                              ? tr(" (Lat/Lon worden gebruikt)", " (using Lat/Lon)") : "");
+        else
+            o += snprintf(st + o, sizeof st - (size_t)o, tr("Opgeslagen. %s = %d", "Saved. %s = %d"),
+                          settings.weather_location, settings.weather_location_id);
+        if (g_wx.coords_far)
+            snprintf(st + o, sizeof st - (size_t)o, "%s",
+                     tr(" Let op: Lat/Lon liggen buiten Nederland/Belgie.",
+                        " Note: Lat/Lon are outside the Netherlands/Belgium."));
+        lv_label_set_text(lbl_wx_status, st);
+    }
+    g_wx_busy = 0;
+}
+static void wx_poll_cb(lv_timer_t * t) {
+    if (!__atomic_load_n(&g_wx_done, __ATOMIC_ACQUIRE)) return;
+    lv_timer_del(t);
+    g_wx_done = 0;
+    wx_apply_finish();
+}
 static void on_weather_apply(lv_event_t * e) {
     (void)e;
+    if (g_wx_busy) {   /* the previous Apply is still looking up its place */
+        if (lbl_wx_status) lv_label_set_text(lbl_wx_status, tr("Bezig met opzoeken...", "Looking up..."));
+        return;
+    }
     int city_changed = 0;
     fprintf(stderr, "[settings] weather apply: city='%s' id='%s' lat='%s' lon='%s' (saved: '%s' %d '%s' '%s')\n",
             ta_wx_city ? lv_textarea_get_text(ta_wx_city) : "-",
@@ -196,73 +299,26 @@ static void on_weather_apply(lv_event_t * e) {
         snprintf(settings.weather_lat, sizeof settings.weather_lat, "%s", nlat);
         snprintf(settings.weather_lon, sizeof settings.weather_lon, "%s", nlon);
     }
-    int geo_by_coords = 0;
-    if (have_coords && !coords_bad && coords_changed) {
-        char nm[sizeof settings.weather_location];
-        int gid = weather_geocode_coords(la, lo, nm, sizeof nm);
-        if (gid > 0) {
-            geo_by_coords = 1;
-            settings.weather_location_id = gid;
-            if (nm[0]) snprintf(settings.weather_location, sizeof settings.weather_location, "%s", nm);
-            if (ta_wx_city) lv_textarea_set_text(ta_wx_city, settings.weather_location);
-            if (ta_wx_id) {
-                char idbuf[12]; snprintf(idbuf, sizeof idbuf, "%d", gid);
-                lv_textarea_set_text(ta_wx_id, idbuf);
-            }
-        }
-    }
-
-    int geo_failed = 0;
-    if (geo_by_coords) {
-        /* place + id come from the coordinates */
-    } else if (city_changed && settings.weather_location[0]) {
-        int gid = weather_geocode(settings.weather_location);
-        if (gid > 0) settings.weather_location_id = gid;
-        else {
-            geo_failed = 1;
-            int id = ta_wx_id ? atoi(lv_textarea_get_text(ta_wx_id)) : 0;
-            if (id > 0) settings.weather_location_id = id;
-        }
-        if (ta_wx_id) {
-            char idbuf[12]; snprintf(idbuf, sizeof idbuf, "%d", settings.weather_location_id);
-            lv_textarea_set_text(ta_wx_id, idbuf);
-        }
-    } else if (ta_wx_id) {
-        int id = atoi(lv_textarea_get_text(ta_wx_id));
-        if (id > 0) settings.weather_location_id = id;
-    }
-    settings_save();
-    weather_relocate_async();
-    extern void buienradar_rain_refresh_async(void);
-    buienradar_rain_refresh_async();
-    if (lbl_wx_status) {
-        char st[320]; int o = 0;
-        if (swapped)
-            o += snprintf(st + o, sizeof st - (size_t)o, "%s",
-                          tr("Lat en Lon waren omgewisseld - gecorrigeerd. ",
-                             "Lat and Lon were swapped - corrected. "));
-        if (coords_bad)
-            o += snprintf(st + o, sizeof st - (size_t)o, "%s",
-                          tr("Lat/Lon ongeldig, niet opgeslagen (NL: Lat ~51-53, Lon ~3-7). ",
-                             "Lat/Lon invalid, not saved (NL: Lat ~51-53, Lon ~3-7). "));
-        if (geo_by_coords)
-            o += snprintf(st + o, sizeof st - (size_t)o, tr("Opgeslagen. Lat/Lon: %s = %d", "Saved. Lat/Lon: %s = %d"),
-                          settings.weather_location, settings.weather_location_id);
-        else if (geo_failed)
-            o += snprintf(st + o, sizeof st - (size_t)o,
-                          tr("Opgeslagen, maar plaats '%s' niet gevonden: controleer de spelling%s.",
-                             "Saved, but '%s' was not found: check the spelling%s."),
-                          settings.weather_location,
-                          (settings.weather_lat[0] && settings.weather_lon[0])
-                              ? tr(" (Lat/Lon worden gebruikt)", " (using Lat/Lon)") : "");
-        else
-            o += snprintf(st + o, sizeof st - (size_t)o, tr("Opgeslagen. %s = %d", "Saved. %s = %d"),
-                          settings.weather_location, settings.weather_location_id);
-        if (coords_far)
-            snprintf(st + o, sizeof st - (size_t)o, "%s",
-                     tr(" Let op: Lat/Lon liggen buiten Nederland/Belgie.",
-                        " Note: Lat/Lon are outside the Netherlands/Belgium."));
-        lv_label_set_text(lbl_wx_status, st);
+    g_wx.swapped    = swapped;
+    g_wx.coords_bad = coords_bad;
+    g_wx.coords_far = coords_far;
+    g_wx.field_id   = ta_wx_id ? atoi(lv_textarea_get_text(ta_wx_id)) : 0;
+    g_wx.do_coords  = have_coords && !coords_bad && coords_changed;
+    g_wx.la = la; g_wx.lo = lo;
+    g_wx.do_city    = city_changed && settings.weather_location[0];
+    snprintf(g_wx.city, sizeof g_wx.city, "%s", settings.weather_location);
+    g_wx.gid_c = g_wx.gid_n = 0;
+    g_wx_busy = 1;
+    if (!g_wx.do_coords && !g_wx.do_city) { wx_apply_finish(); return; }   /* nothing to look up */
+    if (lbl_wx_status) lv_label_set_text(lbl_wx_status, tr("Bezig met opzoeken...", "Looking up..."));
+    pthread_t t;
+    if (pthread_create(&t, NULL, wx_lookup_thread, NULL) == 0) {
+        pthread_detach(t);
+        lv_timer_create(wx_poll_cb, 200, NULL);
+    } else {
+        wx_lookup_thread(NULL);   /* no thread (e.g. the web build): look up inline, as before */
+        g_wx_done = 0;
+        wx_apply_finish();
     }
 }
 static void on_dim_waste_change(lv_event_t * e) {
@@ -754,6 +810,8 @@ void open_weather_modal(lv_event_t * e) {
     lv_obj_set_width(lbl_wx_status, SX(580));
     lv_label_set_long_mode(lbl_wx_status, LV_LABEL_LONG_WRAP);
     lv_obj_align(lbl_wx_status, LV_ALIGN_TOP_LEFT, SX(220), SY(y + 12));
+    lv_obj_add_event_cb(lbl_wx_status, on_wx_status_delete, LV_EVENT_DELETE, NULL);
+    if (g_wx_busy) lv_label_set_text(lbl_wx_status, tr("Bezig met opzoeken...", "Looking up..."));
 }
 
 static lv_obj_t * lbl_waste_status = NULL;

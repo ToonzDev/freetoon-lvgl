@@ -37,6 +37,7 @@
 #include <signal.h>
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -246,6 +247,11 @@ int main(int argc, char ** argv)
             if (errno == EINTR) continue;
             perror("accept"); break;
         }
+        /* One request at a time: without a timeout, a client that connects
+         * and sends nothing (or stops reading) blocked every later request. */
+        struct timeval tv = { .tv_sec = 5, .tv_usec = 0 };
+        setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
         handle(sock, &peer);
     }
     close(lsock);

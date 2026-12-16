@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 
 static lv_obj_t * scr_root;
 static lv_obj_t * lbl_title;
@@ -118,53 +119,78 @@ static int cmp_ent(const void * a, const void * b) {
     return strncasecmp(x->friendly_name[0] ? x->friendly_name : x->entity_id,
                        y->friendly_name[0] ? y->friendly_name : y->entity_id, 64);
 }
+/* The fetch (curl to HA, up to 25 s; or several calls to Domoticz) runs on a
+ * worker thread: on the LVGL thread it froze the screen, and the spinner was
+ * never drawn. A job carries its own inputs and results; a 200 ms lv_timer on
+ * the UI thread picks it up. g_load_gen drops the result of a fetch that was
+ * overtaken by a refresh, or whose screen has closed meanwhile. */
+struct load_job {
+    unsigned          gen;
+    int               tile, dz;          /* Integratie-tile mode; Domoticz devices */
+    char              domain[32];
+    int               rc;                /* HA: 0 = ok; Domoticz: count or -1 */
+    int               count, complete;
+    ha_discovered_t * ents;
+    dz_item_t       * dzl;
+    volatile int      done;
+};
+static unsigned g_load_gen;
+
+static void * load_worker(void * arg) {
+    struct load_job * j = arg;
+    if (j->tile && j->dz) {
+        j->dzl = malloc(sizeof *j->dzl * TILE_LIST_MAX);
+        j->rc = j->dzl ? domoticz_list_all(j->dzl, TILE_LIST_MAX) : -1;
+        j->complete = domoticz_list_complete();
+    } else {
+        int max = j->tile ? TILE_LIST_MAX : HA_DISCOVERED_MAX;
+        j->ents = malloc(sizeof *j->ents * (size_t)max);
+        j->rc = j->ents ? ha_discover_entities(j->tile ? TILE_HA_DOMAINS : j->domain,
+                                               j->ents, &j->count, max) : -1;
+    }
+    __atomic_store_n(&j->done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
 /* Integratie-tile mode: HA entities of the tile domains, or Domoticz devices. */
-static void load_tile_list(void) {
-    if (g_tile_dz) {
-        dz_item_t * d = malloc(sizeof *d * TILE_LIST_MAX);
-        int n = d ? domoticz_list_all(d, TILE_LIST_MAX) : -1;
-        lv_obj_add_flag(spinner, LV_OBJ_FLAG_HIDDEN);
+static void show_tile_list(struct load_job * j) {
+    if (j->dz) {
+        dz_item_t * d = j->dzl;
+        int n = j->rc;
         if (n < 0) list_message(tr("Geen antwoord van Domoticz - controleer adres en login",
                                    "No answer from Domoticz - check address and login"));
         else if (n == 0) list_message(tr("Domoticz heeft geen apparaten in gebruik", "Domoticz has no used devices"));
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; d && i < n; i++) {
             char detail[120], idx[16];
             snprintf(detail, sizeof detail, "%s - %s (idx %d)", d[i].type, d[i].data, d[i].idx);
             hy_fold_text(detail);
             snprintf(idx, sizeof idx, "%d", d[i].idx);
             add_row(d[i].name, detail, idx);
         }
-        if (n > 0 && !domoticz_list_complete())
+        if (n > 0 && !j->complete)
             list_message(tr("Lijst onvolledig: Domoticz antwoordde niet op tijd. Probeer het opnieuw.",
                             "List incomplete: Domoticz did not answer in time. Try again."));
-        free(d);
         return;
     }
-    ha_discovered_t * ents = malloc(sizeof *ents * TILE_LIST_MAX);
-    int count = 0;
-    int ok = ents ? ha_discover_entities(TILE_HA_DOMAINS, ents, &count, TILE_LIST_MAX) : -1;
-    lv_obj_add_flag(spinner, LV_OBJ_FLAG_HIDDEN);
-    if (ok != 0) list_message(tr("Geen antwoord van Home Assistant - controleer host en token",
-                                 "No answer from Home Assistant - check host and token"));
+    ha_discovered_t * ents = j->ents;
+    int count = j->count;
+    if (j->rc != 0) list_message(tr("Geen antwoord van Home Assistant - controleer host en token",
+                                    "No answer from Home Assistant - check host and token"));
     else if (count == 0) list_message(tr("Home Assistant heeft geen sensoren of schakelaars",
                                          "Home Assistant has no sensors or switches"));
     if (ents && count > 1) qsort(ents, (size_t)count, sizeof *ents, cmp_ent);
     for (int i = 0; ents && i < count; i++)
         add_row(ents[i].friendly_name, ents[i].entity_id, ents[i].entity_id);
-    free(ents);
 }
 
-/* Fetch entities from HA and populate the list. */
-static void load_entities(void) {
-    lv_obj_clean(lst_results);
-    if (g_tile_slot >= 0) { load_tile_list(); return; }
-
-    ha_discovered_t ents[HA_DISCOVERED_MAX];
-    int count = 0;
-
-    int ok = ha_discover_entities(g_domain, ents, &count, HA_DISCOVERED_MAX);
-
+/* Fill the list with a finished fetch (UI thread). */
+static void show_entities(struct load_job * j) {
     lv_obj_add_flag(spinner, LV_OBJ_FLAG_HIDDEN);
+    if (j->tile) { show_tile_list(j); return; }
+
+    ha_discovered_t * ents = j->ents;
+    int count = j->count;
+    int ok = j->rc;
 
     if (ok != 0 || count == 0) {
         /* Two different problems: HA didn't answer (host / token), or it
@@ -178,7 +204,7 @@ static void load_entities(void) {
             snprintf(msg, sizeof(msg),
                      tr("Home Assistant heeft geen entiteiten van het type %s",
                         "Home Assistant has no entities of type %s"),
-                     g_domain);
+                     j->domain);
         lv_obj_t * t = lv_list_add_text(lst_results, msg);
         if (t) lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_MUTED), 0);
         return;
@@ -215,6 +241,39 @@ static void load_entities(void) {
     }
 }
 
+/* Show the job if it is still the current one and its screen is open; then free it. */
+static void job_finish(struct load_job * j) {
+    if (j->gen == g_load_gen && lst_results) show_entities(j);
+    free(j->ents);
+    free(j->dzl);
+    free(j);
+}
+static void load_poll_cb(lv_timer_t * t) {
+    struct load_job * j = t->user_data;
+    if (!__atomic_load_n(&j->done, __ATOMIC_ACQUIRE)) return;
+    lv_timer_del(t);
+    job_finish(j);
+}
+
+/* Fetch entities (HA, or Domoticz devices) on a worker; the list follows. */
+static void load_entities(void) {
+    lv_obj_clean(lst_results);
+    struct load_job * j = calloc(1, sizeof *j);
+    if (!j) { lv_obj_add_flag(spinner, LV_OBJ_FLAG_HIDDEN); return; }
+    j->gen  = ++g_load_gen;
+    j->tile = g_tile_slot >= 0;
+    j->dz   = g_tile_dz;
+    snprintf(j->domain, sizeof j->domain, "%s", g_domain);
+    pthread_t th;
+    if (pthread_create(&th, NULL, load_worker, j) == 0) {
+        pthread_detach(th);
+        lv_timer_create(load_poll_cb, 200, j);
+    } else {
+        load_worker(j);          /* no thread (e.g. the web build): fetch inline, as before */
+        job_finish(j);
+    }
+}
+
 static void on_refresh(lv_event_t * e) {
     (void)e;
     lv_obj_clean(lst_results);
@@ -230,6 +289,7 @@ static void on_scr_delete(lv_event_t * e) {
     if (!ui_is_dimmed()) lv_obj_clear_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
     if (lv_event_get_target(e) != scr_root) return;
     scr_root = lbl_title = lst_results = spinner = NULL;
+    g_load_gen++;                 /* a fetch still running: drop its result */
 }
 
 lv_obj_t * screen_ha_picker_create(void) {
@@ -258,8 +318,7 @@ lv_obj_t * screen_ha_picker_create(void) {
     lv_obj_set_style_border_color(lst_results, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(lst_results, settings.home_light_mode ? 1 : 0, 0);
 
-    /* Spinner for the fetch. load_entities() runs synchronously on the LVGL
-     * thread and hides it again, so in practice it is rarely seen. */
+    /* Spinner for the fetch; hidden again when the worker's list arrives. */
     spinner = lv_spinner_create(scr_root, 1000, 60);
     lv_obj_set_size(spinner, SY(40), SY(40));
     lv_obj_align(spinner, LV_ALIGN_CENTER, 0, 0);

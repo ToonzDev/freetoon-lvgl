@@ -280,6 +280,35 @@ static void on_domoticz_view_click(lv_event_t * e) {
     (void)e;
     ui_push(screen_domoticz_create());
 }
+/* The connection test (domoticz_probe: up to five HTTP calls of 8 s each when
+ * the host does not answer) runs on a worker thread; on the LVGL thread it froze
+ * the screen meanwhile. The modal timer (dz_tick) shows the result. busy and
+ * again belong to the UI thread; the worker only sets rc and then done. One
+ * test at a time: domoticz_probe uses a static buffer. */
+static int g_dz_test_busy  = 0;
+static int g_dz_test_again = 0;   /* Save pressed again during a test: re-test when it ends */
+static volatile int g_dz_test_done = 0;
+static int g_dz_test_rc = 0;
+static void dz_show_result(int rc);
+static void * dz_test_thread(void * arg) {
+    (void)arg;
+    g_dz_test_rc = domoticz_probe();
+    __atomic_store_n(&g_dz_test_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+static void dz_test_start(void) {
+    g_dz_test_busy = 1;
+    pthread_t t;
+    if (pthread_create(&t, NULL, dz_test_thread, NULL) == 0) pthread_detach(t);
+    else dz_test_thread(NULL);   /* no thread (e.g. the web build): test inline, as before */
+}
+static void dz_tick(void) {
+    if (!__atomic_load_n(&g_dz_test_done, __ATOMIC_ACQUIRE)) return;
+    g_dz_test_done = 0;
+    g_dz_test_busy = 0;
+    if (g_dz_test_again) { g_dz_test_again = 0; dz_test_start(); return; }
+    dz_show_result(g_dz_test_rc);
+}
 static void on_domoticz_apply_click(lv_event_t * e) {
     (void)e;
     const char * h = lv_textarea_get_text(ta_domoticz_host);
@@ -310,9 +339,12 @@ static void on_domoticz_apply_click(lv_event_t * e) {
      * reflects what the tile will actually do, instead of a Basic-only GET that
      * falsely fails against a session-mode Domoticz. */
     lv_label_set_text(lbl_domoticz_result, tr("Bezig met testen...", "Testing..."));
-    lv_refr_now(NULL);
-    extern int domoticz_probe(void);
-    int rc = domoticz_probe();
+    if (g_dz_test_busy) { g_dz_test_again = 1; return; }   /* re-test with these settings when it ends */
+    dz_test_start();
+}
+
+static void dz_show_result(int rc) {
+    if (!lbl_domoticz_result) return;
     if (rc >= 1) {
         lv_label_set_text_fmt(lbl_domoticz_result, tr("Verbonden - %d apparaten", "Connected - %d devices"), rc);
     } else if (rc == 0) {
@@ -327,6 +359,10 @@ static void on_domoticz_apply_click(lv_event_t * e) {
 
 void open_domoticz(lv_event_t * e) {
     (void)e;
+    /* A test that ended after its window closed: drop its result. One still
+     * running shows its result here when it ends. */
+    if (g_dz_test_done) { g_dz_test_done = 0; g_dz_test_busy = 0; }
+    g_dz_test_again = 0;
     lv_obj_t * p = modal_open("Domoticz", 540);
     int is_t1 = (DISP_VER < 600);
     int y = is_t1 ? 60 : 70;
@@ -413,6 +449,8 @@ void open_domoticz(lv_event_t * e) {
         "Tip: create a Domoticz user that only shares the devices you want on the Toon "
         "(Setup > Users > Set Devices) and enter it here. Does the Toon still see every device? "
         "Then remove its address under Setup > Settings > Local Networks."));
+    modal_tick_fn = dz_tick;
+    modal_timer = lv_timer_create(modal_timer_cb, 300, NULL);
 }
 
 /* Athom Homey Pro config (BACKLOG #28): host + API key + connection test.
@@ -672,26 +710,44 @@ static void on_hue_view_click(lv_event_t * e) {
     ui_push_owned(screen_hue_create());
 }
 
-static void on_hue_test_click(lv_event_t * e) {
-    (void)e;
-    const char * h = ta_hue_host ? lv_textarea_get_text(ta_hue_host) : settings.hue_host;
-    snprintf(settings.hue_host, sizeof(settings.hue_host), "%s", h ? h : "");
-    settings_save();
+/* Test and Pair talk to the bridge (4-5 s socket timeouts, longer when the
+ * name does not resolve) on a worker thread; on the LVGL thread they froze the
+ * screen meanwhile. One job at a time; the modal timer (hue_tick) shows the
+ * result. busy belongs to the UI thread; the worker fills the result fields and
+ * then sets done. */
+enum { HUE_JOB_TEST, HUE_JOB_PAIR };
+static int g_hue_job_busy = 0;
+static volatile int g_hue_job_done = 0;
+static int  g_hue_job_kind, g_hue_job_rc;
+static char g_hue_job_host[sizeof settings.hue_host];
+static char g_hue_job_user[sizeof settings.hue_user];
+static char g_hue_job_token[64], g_hue_job_err[128];
 
+static void * hue_job_thread(void * arg) {
+    (void)arg;
+    if (g_hue_job_kind == HUE_JOB_TEST) {
+        g_hue_job_rc = hue_probe(g_hue_job_host, g_hue_job_user);
+    } else {
+        g_hue_job_token[0] = 0;
+        g_hue_job_err[0] = 0;
+        g_hue_job_rc = hue_pair(g_hue_job_host, g_hue_job_token, sizeof g_hue_job_token,
+                                g_hue_job_err, sizeof g_hue_job_err);
+    }
+    __atomic_store_n(&g_hue_job_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+static void hue_job_start(int kind) {
+    g_hue_job_kind = kind;
+    snprintf(g_hue_job_host, sizeof g_hue_job_host, "%s", settings.hue_host);
+    snprintf(g_hue_job_user, sizeof g_hue_job_user, "%s", settings.hue_user);
+    g_hue_job_busy = 1;
+    pthread_t t;
+    if (pthread_create(&t, NULL, hue_job_thread, NULL) == 0) pthread_detach(t);
+    else hue_job_thread(NULL);   /* no thread (e.g. the web build): run inline, as before */
+}
+
+static void hue_show_test(int rc) {
     if (!lbl_hue_result) return;
-    if (!settings.hue_host[0]) {
-        lv_label_set_text(lbl_hue_result, tr("Vul eerst het IP-adres in.", "Enter IP address first."));
-        return;
-    }
-    if (!settings.hue_user[0]) {
-        lv_label_set_text(lbl_hue_result, tr("Nog niet gekoppeld. Druk op Koppelen.", "Not paired yet. Press Pair."));
-        return;
-    }
-
-    lv_label_set_text(lbl_hue_result, tr("Bezig met testen...", "Testing..."));
-    lv_refr_now(NULL);
-    extern int hue_probe(const char * host, const char * user);
-    int rc = hue_probe(settings.hue_host, settings.hue_user);
     if (rc >= 0) {
         lv_label_set_text_fmt(lbl_hue_result, tr("Verbonden - %d lampen gevonden", "Connected - %d lights found"), rc);
         extern int hue_start(void);
@@ -704,26 +760,10 @@ static void on_hue_test_click(lv_event_t * e) {
     lv_obj_scroll_to_view(lbl_hue_result, LV_ANIM_ON);
 }
 
-static void on_hue_pair_click(lv_event_t * e) {
-    (void)e;
-    const char * h = ta_hue_host ? lv_textarea_get_text(ta_hue_host) : settings.hue_host;
-    snprintf(settings.hue_host, sizeof(settings.hue_host), "%s", h ? h : "");
-
-    if (!settings.hue_host[0]) {
-        if (lbl_hue_result) lv_label_set_text(lbl_hue_result, tr("Vul eerst het IP-adres in.", "Enter IP address first."));
-        return;
-    }
-
-    if (lbl_hue_result) {
-        lv_label_set_text(lbl_hue_result, tr("Bezig met koppelen...", "Pairing..."));
-        lv_refr_now(NULL);
-    }
-
-    char token[64] = "";
-    char err[128] = "";
-    extern int hue_pair(const char * host, char * out_user, size_t out_sz, char * err_msg, size_t err_sz);
-    int rc = hue_pair(settings.hue_host, token, sizeof(token), err, sizeof(err));
+static void hue_show_pair(int rc, const char * token, const char * err) {
     if (rc == 0 && token[0]) {
+        /* the bridge whose token this is (the field may have been edited meanwhile) */
+        snprintf(settings.hue_host, sizeof(settings.hue_host), "%s", g_hue_job_host);
         snprintf(settings.hue_user, sizeof(settings.hue_user), "%s", token);
         settings.hue_enabled = 1;
         settings_save();
@@ -741,6 +781,50 @@ static void on_hue_pair_click(lv_event_t * e) {
         if (lbl_hue_result) lv_label_set_text_fmt(lbl_hue_result, tr("Koppelen mislukt: %s", "Pairing failed: %s"), err[0] ? err : "geen verbinding");
     }
     if (lbl_hue_result) lv_obj_scroll_to_view(lbl_hue_result, LV_ANIM_ON);
+}
+
+static void hue_tick(void) {
+    if (!__atomic_load_n(&g_hue_job_done, __ATOMIC_ACQUIRE)) return;
+    g_hue_job_done = 0;
+    g_hue_job_busy = 0;
+    if (g_hue_job_kind == HUE_JOB_TEST) hue_show_test(g_hue_job_rc);
+    else hue_show_pair(g_hue_job_rc, g_hue_job_token, g_hue_job_err);
+}
+
+static void on_hue_test_click(lv_event_t * e) {
+    (void)e;
+    if (g_hue_job_busy) return;   /* the label already says what is running */
+    const char * h = ta_hue_host ? lv_textarea_get_text(ta_hue_host) : settings.hue_host;
+    snprintf(settings.hue_host, sizeof(settings.hue_host), "%s", h ? h : "");
+    settings_save();
+
+    if (!lbl_hue_result) return;
+    if (!settings.hue_host[0]) {
+        lv_label_set_text(lbl_hue_result, tr("Vul eerst het IP-adres in.", "Enter IP address first."));
+        return;
+    }
+    if (!settings.hue_user[0]) {
+        lv_label_set_text(lbl_hue_result, tr("Nog niet gekoppeld. Druk op Koppelen.", "Not paired yet. Press Pair."));
+        return;
+    }
+
+    lv_label_set_text(lbl_hue_result, tr("Bezig met testen...", "Testing..."));
+    hue_job_start(HUE_JOB_TEST);
+}
+
+static void on_hue_pair_click(lv_event_t * e) {
+    (void)e;
+    if (g_hue_job_busy) return;   /* the label already says what is running */
+    const char * h = ta_hue_host ? lv_textarea_get_text(ta_hue_host) : settings.hue_host;
+    snprintf(settings.hue_host, sizeof(settings.hue_host), "%s", h ? h : "");
+
+    if (!settings.hue_host[0]) {
+        if (lbl_hue_result) lv_label_set_text(lbl_hue_result, tr("Vul eerst het IP-adres in.", "Enter IP address first."));
+        return;
+    }
+
+    if (lbl_hue_result) lv_label_set_text(lbl_hue_result, tr("Bezig met koppelen...", "Pairing..."));
+    hue_job_start(HUE_JOB_PAIR);
 }
 
 void open_hue(lv_event_t * e) {
@@ -805,8 +889,11 @@ void open_hue(lv_event_t * e) {
     lbl_hue_result = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_hue_result, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(lbl_hue_result, SF(16), 0);
-    lv_label_set_text(lbl_hue_result, "");
+    lv_label_set_text(lbl_hue_result, g_hue_job_busy ? tr("Bezig...", "Busy...") : "");
     lv_obj_align(lbl_hue_result, LV_ALIGN_TOP_LEFT, SX(4), y);
+    modal_tick_fn = hue_tick;
+    modal_timer = lv_timer_create(modal_timer_cb, 300, NULL);
+    hue_tick();   /* a job that ended while the window was closed: show it (and keep a pairing token) */
 }
 
 void open_ble(lv_event_t * e) {

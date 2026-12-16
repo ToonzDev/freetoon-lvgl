@@ -404,7 +404,12 @@ static int ws_connect(void) {
     if (getaddrinfo(host, port, &hints, &res) != 0 || !res) return -1;
     int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (fd < 0) { freeaddrinfo(res); return -1; }
-    /* plain blocking connect: no timeout of our own, the kernel's applies */
+    /* 5 s for the connect and the upgrade handshake. Without it an unreachable
+     * host held this thread for the kernel's TCP timeout (~2 min) before the
+     * 15 s backoff. Linux applies SO_SNDTIMEO to connect() too. */
+    struct timeval tmo = { .tv_sec = 5, .tv_usec = 0 };
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tmo, sizeof tmo);
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tmo, sizeof tmo);
     int rc = connect(fd, res->ai_addr, res->ai_addrlen);
     freeaddrinfo(res);
     if (rc < 0) { close(fd); return -1; }
@@ -456,6 +461,9 @@ static int ws_connect(void) {
         if (got >= 4 && strcmp(resp + got - 4, "\r\n\r\n") == 0) break;
     }
     if (!strstr(resp, " 101")) { close(fd); return -1; }
+    /* The push loop waits with select(); its reads block as before. */
+    struct timeval none = { 0, 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &none, sizeof none);
     return fd;
 }
 
