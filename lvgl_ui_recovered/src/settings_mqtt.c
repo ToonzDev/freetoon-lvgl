@@ -403,14 +403,14 @@ void open_mqtt_modal(lv_event_t * e) {
     lv_obj_set_style_text_font(lbl_mqtt_result, SF(18), 0);
     lv_obj_set_width(lbl_mqtt_result, SX(770));
     lv_label_set_long_mode(lbl_mqtt_result, LV_LABEL_LONG_WRAP);
-    lv_obj_align(lbl_mqtt_result, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_align(lbl_mqtt_result, LV_ALIGN_TOP_LEFT, SX(4), SY(y));   /* design y, as the blocks above */
     lv_label_set_text(lbl_mqtt_result, tr("Klaar. Test de broker of kies Ontdekken.", "Ready. Test the broker or hit Discover."));
     y += 40;
 
     /* Discovered-topic checklist container — scrollable column */
     topics_container = lv_obj_create(p);
     lv_obj_set_size(topics_container, SX(770), SY(280));
-    lv_obj_align(topics_container, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_align(topics_container, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
     lv_obj_set_style_bg_opa(topics_container, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(topics_container, 0, 0);
     lv_obj_set_style_pad_all(topics_container, 0, 0);

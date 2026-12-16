@@ -384,6 +384,9 @@ void open_client_modal(lv_event_t * e) {
     lv_obj_align(btn, LV_ALIGN_TOP_LEFT, SX(4), y);
     lv_obj_set_style_bg_color(btn, lv_color_hex(0x3a6090), 0);
     lv_obj_add_event_cb(btn, on_client_apply, LV_EVENT_CLICKED, NULL);
+    /* The switch is only stored by this button: it must stay usable while the switch is off,
+     * or client mode could never be switched off. */
+    ui_page_gate_exempt(sw_client, btn);
     lv_obj_t * bl = lv_label_create(btn);
     lv_label_set_text(bl, tr("Toepassen & herstarten", "Apply & restart"));
     lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);

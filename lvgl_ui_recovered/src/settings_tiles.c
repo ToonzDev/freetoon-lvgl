@@ -541,6 +541,9 @@ void open_rotate_modal(lv_event_t * e) {
     lv_obj_align(btn, LV_ALIGN_BOTTOM_LEFT, SX(16), SY(-8));
     lv_obj_set_style_bg_color(btn, lv_color_hex(0x3a6090), 0);
     lv_obj_add_event_cb(btn, on_rotate_apply, LV_EVENT_CLICKED, NULL);
+    /* The switch is only stored by this button: keep it usable while the switch is off,
+     * or rotating could never be switched off. */
+    ui_page_gate_exempt(sw_rotate, btn);
     lv_obj_t * bl = lv_label_create(btn); lv_label_set_text(bl, tr("Toepassen", "Apply"));
     lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0); lv_obj_center(bl);
 
