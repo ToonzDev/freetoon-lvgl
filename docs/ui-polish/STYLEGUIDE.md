@@ -160,7 +160,7 @@ A function that can be switched on and off shows its state in two places, with t
    (see "Enable switch in the page header" in the settings patterns).
 2. **In the list it is opened from** (the Settings tiles, later also Marketplace cards and the like): a
    marker in the top right corner of the tile, `ui_state_marker()` in `ui_state.c`:
-   - on = a small green dot (`UI_OK`);
+   - on = the small word "aan" ("on") in `UI_OK` (green);
    - off = the small word "uit" ("off") in `THEME_TEXT_DIM`;
    - a thing without an on / off gets no marker.
 
@@ -171,8 +171,8 @@ Rules:
    so the list can recolour it with `ui_state_marker_retheme()` when light / dark mode flips.
 3. The list reads the state when it is built and builds again when the window of a function closes, so it
    is never out of date.
-4. A third state ("on, but not connected", amber dot) is not built; add it to `ui_state_marker()`, not per screen.
-5. A new list that needs this calls `ui_state_marker()`; never draw your own dot or "uit".
+4. A third state ("on, but not connected", e.g. an amber word) is not built; add it to `ui_state_marker()`, not per screen.
+5. A new list that needs this calls `ui_state_marker()`; never draw your own "aan" / "uit".
 
 ## 8. Checklist for a new or changed screen
 - [ ] Frame: title left, X top right (`ui_page_create`), no own close button.

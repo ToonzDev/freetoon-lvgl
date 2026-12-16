@@ -3,7 +3,7 @@
 
 /* ui_state: the on / off marker of a function (docs/ui-polish/STYLEGUIDE.md, "On / off").
  *
- *   on  = a small green dot (UI_OK)
+ *   on  = the word "aan" / "on", small, in UI_OK (green)
  *   off = the word "uit" / "off", small, in THEME_TEXT_DIM (off is a normal state, not a fault: no
  *         warning colour)
  *

@@ -575,7 +575,8 @@ static void tile_st(const char * title, const char * caption, lv_event_cb_t cb, 
     lv_label_set_text(c, caption);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y0 + th + gap);
 
-    if (on >= 0) ui_state_marker(t, on, LV_ALIGN_TOP_RIGHT, SX(2), SY(2));     /* child 2 */
+    /* child 2; up into the tile's padding, clear of a long title ("Home Assistant" on a Toon 1) */
+    if (on >= 0) ui_state_marker(t, on, LV_ALIGN_TOP_RIGHT, SX(2), -SY(2));
 
     if (++L.col >= L.cols) { L.col = 0; L.y += L.th + L.gap; }
 }
