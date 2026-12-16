@@ -1,5 +1,5 @@
 /*
- * Settings screen — a sidebar page: five groups (Verwarming, Weergave, Apps,
+ * Settings screen — a sidebar page: five groups (Weergave, Verwarming, Apps,
  * Smart home, Systeem) on the left, the open group's tiles on the right
  * (fill_group). Tapping a tile opens a settings window with just that
  * subject's controls; most of those windows live in settings_*.c (#104).
@@ -460,8 +460,10 @@ static void open_clean_modal(lv_event_t * e) {
  * described as data in fill_group(); the sidebar and the pane are built here. When a second
  * screen needs the same pattern, move this into a block (ui_navpage.c/.h). */
 
-enum { SG_HEATING, SG_DISPLAY, SG_APPS, SG_SMART, SG_SYSTEM, SG_N };
-static int         s_group = SG_HEATING;      /* the open group; kept while the screen lives */
+/* Sidebar order. Weergave first: it is the group most people come for, so it
+ * is what Instellingen opens with. */
+enum { SG_DISPLAY, SG_HEATING, SG_APPS, SG_SMART, SG_SYSTEM, SG_N };
+static int         s_group = SG_DISPLAY;      /* the open group; kept while the screen lives */
 static lv_obj_t *  s_side_btn[SG_N];
 static lv_obj_t *  s_divider;
 static lv_obj_t *  s_title_lbl;
