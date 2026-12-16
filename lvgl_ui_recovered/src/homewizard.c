@@ -24,6 +24,7 @@
 #include <ctype.h>
 #include <unistd.h>
 #include <time.h>
+#include <math.h>
 #include <sys/time.h>   /* struct timeval — not transitively pulled in by sys/socket.h under musl/emscripten */
 #include <pthread.h>
 #include <sys/socket.h>
@@ -586,6 +587,100 @@ static long bin_5min(long ts) { return ts - (ts % 300); }
 static long bin_hour(long ts) { return ts - (ts % 3600); }
 static long bin_day(long ts)  { return ts - (ts % 86400); }
 
+/* ---- the tariff swap of 1.0.37 and older: repair the history once ----
+ * Up to 1.0.37 push_to_rrd wrote tariff 1 (low, 1.8.1) to elec_quantity_nt (normal) and
+ * tariff 2 to _lt; energy.c, the meter adapter and hcb_rrd itself use nt = normal. Totals
+ * were right, the normal/low split was swapped. Before the first write with the right
+ * mapping, the history is swapped back: in each archive the newest stretch FreeToon wrote,
+ * walking back from the newest point until the two counters cross (where an earlier
+ * source, e.g. a meter adapter, wrote them the right way round). Only when the newest
+ * point really is swapped (nt is nearer tariff 1 now than tariff 2). Done once per
+ * archive: the marker file lists the archives that are done. */
+#define HW_TARIFF_MARK "/mnt/data/toonui_hw_tariff_fixed"
+static int tariff_mark_has(const char * arch) {
+    FILE * f = fopen(HW_TARIFF_MARK, "r");
+    if (!f) return 0;
+    char line[32];
+    int has = 0;
+    while (!has && fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; has = !strcmp(line, arch); }
+    fclose(f);
+    return has;
+}
+static void tariff_mark_add(const char * arch) {
+    FILE * f = fopen(HW_TARIFF_MARK, "a");
+    if (f) { fprintf(f, "%s\n", arch); fclose(f); }
+}
+/* 0 = done (or nothing to do), -1 = history not reachable now (try again later) */
+static int tariff_fix_archive(const char * arch, long span_s, long step_s) {
+    if (tariff_mark_has(arch)) return 0;
+    long now = (long)time(NULL);
+    int max = (int)(span_s / step_s) + 16;
+    hist_pt_t * nt = malloc(sizeof *nt * (size_t)max);
+    hist_pt_t * lt = malloc(sizeof *lt * (size_t)max);
+    hist_pt_t * a = malloc(sizeof *a * (size_t)max);     /* pairs: nt in a[], lt in b[] */
+    hist_pt_t * b = malloc(sizeof *b * (size_t)max);
+    int rc = -1;
+    if (!nt || !lt || !a || !b) goto out;
+    int n1 = hist_read("elec_quantity_nt", arch, now - span_s, now + 2 * step_s, max, nt, HIST_LOCAL | HIST_SLOW);
+    int n2 = hist_read("elec_quantity_lt", arch, now - span_s, now + 2 * step_s, max, lt, HIST_LOCAL | HIST_SLOW);
+    if (n1 == HIST_EUNREACH || n2 == HIST_EUNREACH) goto out;
+    rc = 0;
+    int m = 0;
+    for (int i = 0, j = 0; i < n1 && j < n2; ) {        /* both archives, same time grid */
+        if (nt[i].ts < lt[j].ts) { i++; continue; }
+        if (lt[j].ts < nt[i].ts) { j++; continue; }
+        if (!isnan(nt[i].v) && !isnan(lt[j].v)) { a[m] = nt[i]; b[m] = lt[j]; m++; }
+        i++; j++;
+    }
+    double t1 = hw_state.kwh_import_t1 * 1000.0, t2 = hw_state.kwh_import_t2 * 1000.0;
+    if (m == 0 || !(fabs(a[m - 1].v - t1) < fabs(a[m - 1].v - t2))) {
+        fprintf(stderr, "[hw] tariff fix %s: history not swapped (%d points), nothing to do\n", arch, m);
+        tariff_mark_add(arch);
+        goto out;
+    }
+    int s0 = 0;
+    for (int i = m - 1; i > 0; i--) {
+        double straight = fabs(a[i].v - a[i - 1].v) + fabs(b[i].v - b[i - 1].v);
+        double cross    = fabs(a[i].v - b[i - 1].v) + fabs(b[i].v - a[i - 1].v);
+        if (cross < straight) { s0 = i; break; }          /* before this: written the right way */
+    }
+    int cnt = m - s0;
+    for (int i = 0; i < cnt; i++) {                       /* swapped copies, in nt[] / lt[] */
+        nt[i].ts = a[s0 + i].ts; nt[i].v = b[s0 + i].v;
+        lt[i].ts = a[s0 + i].ts; lt[i].v = a[s0 + i].v;
+    }
+    if (hist_write("elec_quantity_nt", arch, nt, cnt) != cnt ||
+        hist_write("elec_quantity_lt", arch, lt, cnt) != cnt) {
+        fprintf(stderr, "[hw] tariff fix %s: write failed, trying again later\n", arch);
+        rc = -1;
+        goto out;
+    }
+    fprintf(stderr, "[hw] tariff fix %s: swapped normal/low back for %d of %d points (from %ld)\n",
+            arch, cnt, m, a[s0].ts);
+    tariff_mark_add(arch);
+out:
+    free(nt); free(lt); free(a); free(b);
+    return rc;
+}
+/* 1 when elec_quantity_nt/_lt may be written: repaired, or given up after ~10 tries a
+ * minute apart. Until then push_to_rrd leaves those two alone (one write with the right
+ * mapping would make the newest point look unswapped, and the repair would skip). */
+static int s_tariff_ok = 0;
+static int tariff_fix_history(void) {
+    static int tries = 0;
+    static time_t last_try = 0;
+    if (s_tariff_ok) return 1;
+    if (settings.client_mode || !hw_state.connected_p1) return 0;
+    if (hw_state.kwh_import_t1 <= 0 || hw_state.kwh_import_t2 <= 0) return 0;   /* no reading yet */
+    time_t now = time(NULL);
+    if (last_try && now - last_try < 60) return 0;
+    last_try = now;
+    int r = tariff_fix_archive("10yrdays", 3653L * 86400, 86400);
+    if (r == 0) r = tariff_fix_archive("5yrhours", 43830L * 3600, 3600);
+    if (r == 0 || ++tries >= 10) s_tariff_ok = 1;
+    return s_tariff_ok;
+}
+
 static void push_to_rrd(void) {
     long now = (long)time(NULL);
     static long last_5min = 0, last_hour = 0, last_day = 0;
@@ -608,10 +703,12 @@ static void push_to_rrd(void) {
            cumulative reading as integer in milli-units (litres for water,
            Wh for electricity, m³x1000 for gas). */
         if (hw_state.connected_p1) {
-            hist_put("elec_quantity_nt", "5yrhours", bh,
-                     hw_state.kwh_import_t1 * 1000.0);
-            hist_put("elec_quantity_lt", "5yrhours", bh,
-                     hw_state.kwh_import_t2 * 1000.0);
+            if (s_tariff_ok) {                   /* after the one-time repair above */
+                hist_put("elec_quantity_nt", "5yrhours", bh,
+                         hw_state.kwh_import_t2 * 1000.0);   /* tariff 2 = normal */
+                hist_put("elec_quantity_lt", "5yrhours", bh,
+                         hw_state.kwh_import_t1 * 1000.0);   /* tariff 1 = low (dal) */
+            }
             hist_put("gas_quantity",     "5yrhours", bh,
                      hw_state.gas_m3 * 1000.0);
         }
@@ -624,10 +721,12 @@ static void push_to_rrd(void) {
         /* Daily cumulative — same value rolled into the daily archive
            for the long-term graphs. */
         if (hw_state.connected_p1) {
-            hist_put("elec_quantity_nt", "10yrdays", bd,
-                     hw_state.kwh_import_t1 * 1000.0);
-            hist_put("elec_quantity_lt", "10yrdays", bd,
-                     hw_state.kwh_import_t2 * 1000.0);
+            if (s_tariff_ok) {                   /* after the one-time repair above */
+                hist_put("elec_quantity_nt", "10yrdays", bd,
+                         hw_state.kwh_import_t2 * 1000.0);   /* tariff 2 = normal */
+                hist_put("elec_quantity_lt", "10yrdays", bd,
+                         hw_state.kwh_import_t1 * 1000.0);   /* tariff 1 = low (dal) */
+            }
             hist_put("gas_quantity",     "10yrdays", bd,
                      hw_state.gas_m3 * 1000.0);
         }
@@ -721,6 +820,7 @@ static void * hw_thread(void * arg) {
         } else {
             poll_water();
         }
+        tariff_fix_history();                      /* first the old, swapped history (once) */
         push_to_rrd();
         socket_rrd_tick();
         tick++;
