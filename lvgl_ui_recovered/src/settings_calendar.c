@@ -79,7 +79,8 @@ static void cal_feeds_rebuild(void);
 
 static void on_cal_enabled_change(lv_event_t * e) {
     settings.calendar_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
-    /* starts the calendar thread when switched on after boot, or re-fetches */
+    /* starts the calendar thread when switched on after boot, or re-fetches;
+     * saved when the window closes (modal_close) */
     if (settings.calendar_enabled) calendar_refresh_async();
 }
 static void on_cal_colors_change(lv_event_t * e) {
@@ -351,6 +352,9 @@ static void on_cal_ta_ready(lv_event_t * e) {
     on_cal_add_click(NULL);
 }
 
+/* Import the links of the ToonStore calendar app: its settings file holds a
+ * "Calendar_URL": [ "...", ... ] array. webcal:// becomes https://; links
+ * already in the list are skipped. */
 static void on_cal_import_click(lv_event_t * e) {
     (void)e;
     FILE * cf = fopen("/mnt/data/tsc/calendar.userSettings.json", "r");

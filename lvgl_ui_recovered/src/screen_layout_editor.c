@@ -1,12 +1,13 @@
 /*
  * screen_layout_editor.c — "Indeling" (home-tile layout) editor. Phase 2.
  *
- * Full-screen modal that edits a working copy of the page-0 grid tiles
- * (layout.c). Drag a tile to move it: instead of blocking an overlapping drop,
- * the other tiles are pushed out of the way and the grid re-packs upward
- * (layout_reflow_push) — the moved tile stays where you drop it, and the reflow
- * is previewed live while you drag (green = fits, red = no room). The +/- buttons
- * resize the selected tile (also reflowing), the eye button hides/shows it, and
+ * Full-screen modal that edits a working copy of the grid tiles of the three
+ * home pages (layout.c; "Pagina" switches page). Drag a tile to move it: instead
+ * of blocking an overlapping drop, the other tiles are pushed out of the way and
+ * the grid re-packs upward (layout_reflow_push; a swap with the one tile dropped
+ * on as fallback) — the moved tile stays where you drop it, and the reflow is
+ * previewed live while you drag (green = fits, red = no room). W-/W+/H-/H+
+ * resize the selected tile (also reflowing), "Verberg" hides/shows it, and
  * "+ Tegel" opens a palette to insert a tile at a chosen size (Klein/Half/Groot/
  * Breed). Save writes the layout and restarts the
  * UI to apply; Cancel discards. 1:1 on the real screen — WYSIWYG.
@@ -168,7 +169,7 @@ static void place_rect(int i);
 static void create_rect(int i);
 static void update_sel_label(void);
 
-/* True if grid rect (c,r,w,h) overlaps any OTHER visible page-0 tile.
+/* True if grid rect (c,r,w,h) overlaps any OTHER visible tile on edit_page.
  * Still used by the "find a free hole" / un-hide paths. */
 static int would_overlap(int idx, int c, int r, int w, int h) {
     for (int j = 0; j < edit.count; j++) {
@@ -357,7 +358,7 @@ static void place_rect(int i) {
     lv_obj_set_style_bg_opa(r, t->visible ? LV_OPA_COVER : 60, 0);
 }
 
-/* Build the draggable rect for tile i (page-0 only). */
+/* Build the draggable rect for tile i (visible tiles on edit_page only). */
 static void create_rect(int i) {
     layout_tile_t * t = &edit.tiles[i];
     if (t->page != edit_page || !t->visible) { rects[i] = NULL; return; }

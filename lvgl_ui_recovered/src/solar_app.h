@@ -1,5 +1,6 @@
 #ifndef TOON_SOLAR_APP_H
 #define TOON_SOLAR_APP_H
+/* Solar production posted by a marketplace app (solar_app.c). */
 #include <stddef.h>
 #include <time.h>
 

@@ -67,10 +67,10 @@ static lv_indev_t * g_touch_indev = NULL;
 static void init_display_and_input(void) {
     lv_init();
 
-    /* Load config up front: the display-buffer choice (page-flip vs partial),
-     * the Toon 1 touch calibration below, and everything after all read the
-     * saved settings — not the compiled-in defaults. (Was loaded further down,
-     * which made the page-flip guard see video_overlay=0 regardless of cfg.) */
+    /* Load config up front: the VNC state, the Toon 1 touch calibration below
+     * and everything after read the saved settings, not the compiled-in
+     * defaults. (It was once loaded further down, where code here still saw
+     * the defaults.) */
     settings_load();
     vnc_apply_state(settings.vnc_enabled);
 
@@ -104,7 +104,7 @@ static void init_display_and_input(void) {
     toon1_touch_init();
     indev_drv.read_cb = toon1_touch_read;
 #else
-    {   /* the touchscreen by name: event1 on the Toon 2 (platform.h) */
+    {   /* the touchscreen by name: event1 on a stock Toon 2, event0 under ReToon (platform.h) */
         char tdev[32];
         platform_touch_device(tdev, sizeof tdev, EVDEV_NAME);
         fprintf(stderr, "[touch] %s\n", tdev);

@@ -187,7 +187,7 @@ void open_anim_modal(lv_event_t * e) {
     lv_obj_t * p = modal_open(tr("Animaties & Effecten", "Animations & Effects"), 560);
     int y = 72;
 
-    /* Four switches, two by two. */
+    /* Five switches in two columns: the master switch first, then its four. */
     sw_anim_en   = anim_switch_cell(p,   4, y,      tr("Animaties aan", "Animations on"),                settings.anim_enabled,          on_anim_enabled_change);
     sw_anim_bday = anim_switch_cell(p, 404, y,      tr("Verjaardagen", "Birthdays"),                      settings.anim_birthday_enabled, on_anim_bday_change);
     sw_anim_seas = anim_switch_cell(p,   4, y + 62, tr("Seizoenen en feestdagen", "Seasons and holidays"), settings.anim_seasonal_enabled, on_anim_seas_change);
@@ -195,7 +195,7 @@ void open_anim_modal(lv_event_t * e) {
     sw_anim_wx   = anim_switch_cell(p,   4, y + 124, tr("Weeranimaties", "Weather animations"),           settings.weather_anim_enabled,  on_weather_anim_change);
     y += 200;
     anim_off_ndim = anim_off_ndis = 0;
-    anim_off_add(lv_obj_get_parent(sw_anim_bday), sw_anim_bday);     /* the three switches below the master one */
+    anim_off_add(lv_obj_get_parent(sw_anim_bday), sw_anim_bday);     /* the four switches below the master one */
     anim_off_add(lv_obj_get_parent(sw_anim_seas), sw_anim_seas);
     anim_off_add(lv_obj_get_parent(sw_anim_dim), sw_anim_dim);
     anim_off_add(lv_obj_get_parent(sw_anim_wx), sw_anim_wx);

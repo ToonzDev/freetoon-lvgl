@@ -1,7 +1,9 @@
 /*
  * Boot picker — 10-second countdown screen the user sees right after
- * power-on. Lets them choose between freetoon-lvgl (default) and the
- * stock Eneco qt-gui without needing to drop to a shell.
+ * power-on. Lets them choose between freetoon-lvgl (default; its dark
+ * dashboard or its stock-theme home) and the stock Eneco qt-gui without
+ * needing to drop to a shell. After a warm restart it only shows a short
+ * "UI herstart" splash.
  *
  * Drawn in LVGL so we can reuse the existing fbdev + evdev setup; the
  * picker process exits as soon as a button is tapped or the timer fires,
@@ -177,7 +179,7 @@ static void tick_countdown(lv_timer_t * t) {
     }
 }
 
-/* Build the picker UI (title + countdown + two big buttons) onto `scr`. Shared
+/* Build the picker UI (title + countdown + three big buttons) onto `scr`. Shared
  * by bootpick_run() and the headless-sim wrapper so the exact layout can be
  * verified at 800x480 without the device. Coords are SX/SY-scaled so the picker
  * fits the Toon 1 panel, not just the 1024x600 design size. */

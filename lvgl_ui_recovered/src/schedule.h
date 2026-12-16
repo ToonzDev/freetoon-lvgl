@@ -17,8 +17,9 @@ typedef struct {
 extern schedule_entry_t schedule_entries[SCHEDULE_MAX];
 extern int schedule_count;
 
-/* Fetch current schedule from hcb_config via HTTP, parse into the
-   schedule_entries array. Returns 0 on success. */
+/* Fetch current schedule into the schedule_entries array: from hcb_config
+   via HTTP, on ReToon from thermostat.json (schedule_retoon_load()), on a
+   client Toon from its master. Returns 0 on success. */
 int schedule_load(void);
 
 /* Write current schedule_entries back. Returns 0 on success. */
@@ -75,7 +76,7 @@ int schedule_retoon_preset_splice(const char * js, int preset, int centi, char *
 /* Returns hex color for a given target_state for consistent UI coloring. */
 unsigned schedule_state_color(int state);
 const char * schedule_state_name(int state);
-const char * schedule_day_short(int day);   /* "Mon", "Tue", ... */
+const char * schedule_day_short(int day);   /* "Ma", "Di", ... ("Mon", "Tue", ... in English) */
 
 /* Returns index (0..schedule_count-1) of the entry active right now. -1 if no entries. */
 int schedule_current_entry_index(void);

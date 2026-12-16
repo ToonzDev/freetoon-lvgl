@@ -96,6 +96,8 @@ void nw_ticker_update(int home_page) {
             snprintf(news_last_first, sizeof news_last_first, "%s", t0);
             news_last_nn = nn;
             char buf[1400]; buf[0] = 0;
+            /* At most 12 headlines, shared fairly over the feeds so one busy
+             * feed does not fill the whole ticker. */
             int nf = news_feed_count();
             int per_feed = nf > 0 ? (12 + nf - 1) / nf : 12;
             int feed_cnt[NEWS_MAX_FEEDS] = {0};
@@ -344,7 +346,8 @@ void nw_sum_build(lv_obj_t * tile) {
 void nw_ticker_build(lv_obj_t * root) {
     /* News ticker — in custom layout, rendered inside its own tile box adhering
      * to the grid cell bounds (width & height); in default layout, full-width strip
-     * at the top of the bottom band. Tap opens the headline list + QR. */
+     * at the top of the bottom band. Tap opens the news reader (headline list +
+     * article pane, nw_tap). */
     int ntx = SX(12), nty = SY(432), ntw = SX(1000), nth = SY(36);
     int custom_nt = 0;
     int nt_show = settings.news_enabled;

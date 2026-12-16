@@ -21,7 +21,8 @@ void upd_fmt_when(long epoch, long now, int dutch, char * out, size_t n) {
     struct tm e, c;
     localtime_r(&te, &e);
     localtime_r(&tn, &c);
-    /* Day difference by calendar day (not by 24 h): 23:50 yesterday is "yesterday" at 00:10 too. */
+    /* Day difference by calendar day (not by 24 h): 23:50 yesterday is "yesterday" at 00:10 too.
+     * The +12 h rounds the midnight-to-midnight difference, so a 23 h or 25 h DST day still counts as one. */
     time_t de = te - (time_t)(e.tm_hour * 3600 + e.tm_min * 60 + e.tm_sec);
     time_t dc = tn - (time_t)(c.tm_hour * 3600 + c.tm_min * 60 + c.tm_sec);
     long days = (long)((dc - de + 43200) / 86400);

@@ -8,9 +8,9 @@
 static solar_app_state_t g_st[SOLAR_APP_SLOTS];
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 
-#define SOLAR_APP_POST_STALE_S  600
-#define SOLAR_APP_OK_KEEP_S     (24 * 3600)
-#define SOLAR_APP_POWER_FRESH_S 300
+#define SOLAR_APP_POST_STALE_S  600          /* no post for 10 min: the app is gone */
+#define SOLAR_APP_OK_KEEP_S     (24 * 3600)  /* inverters sleep at night: keep the source a day */
+#define SOLAR_APP_POWER_FRESH_S 300          /* older reading: power counts as 0 */
 
 static int slot_ok(int slot) { return slot >= 1 && slot <= SOLAR_APP_SLOTS; }
 
@@ -39,6 +39,7 @@ int solar_app_post(const char * json) {
     int changed = strcmp(s->app, n.app) || strcmp(s->brand, n.brand) ||
                   s->ok != n.ok || (!n.ok && strcmp(s->msg, n.msg));
     n.last_post = now;
+    /* another inverter type (brand) starts without the old one's last reading */
     n.last_ok = n.ok ? now : (strcmp(s->brand, n.brand) ? 0 : s->last_ok);
     if (!n.ok) {          /* keep the last reading's totals (same inverter) for the page */
         n.today_wh = n.last_ok ? s->today_wh : -1;

@@ -1,3 +1,9 @@
+/*
+ * energy.c: the one place that turns settings.energy_source (and, on a
+ * client Toon, the master's state frame) into live power, gas, electricity,
+ * water and solar figures, plus the "today" counters for sources that only
+ * give a meter reading. See energy.h for the source numbers.
+ */
 #include "energy.h"
 #include "hist.h"
 #include "settings.h"
@@ -20,7 +26,7 @@ extern meter_state_t meter_state;
 extern hw_state_t    hw_state;
 
 /* ---- a client Toon's source: its master (client_link.c) ---------------- */
-#define MASTER_STALE_S 300
+#define MASTER_STALE_S 300   /* master power older than this: fall back to own sources */
 static struct {
     volatile float power_w;
     volatile long  power_at;          /* time() of the last power, 0 = never */
@@ -87,7 +93,8 @@ float energy_gas_m3(void) {
     }
 }
 
-/* Trailing-hour gas. */
+/* Gas of the last hour, m3: the meter adapter's current rate (m3/h) or, with
+ * no rate, today's gas so far; a client shows the master's day total. */
 float energy_gas_hour_m3(void) {
     if (settings.client_mode) {
         /* the master sends no hourly rate: the day so far, as before */
@@ -138,14 +145,6 @@ int energy_readings(energy_readings_t * r) {
            !isnan(r->prod_normal_wh) || !isnan(r->prod_low_wh);
 }
 
-/* --- gas used since local midnight, for sources that only give a meter
- * reading (HomeWizard / ESPHome P1, a Home Assistant gas meter sensor) ---
- * today = reading now - reading at 00:00. The 00:00 reading comes from
- * hcb_rrd's hourly gas_quantity sample (litres; FreeToon pushes it for a
- * HomeWizard/ESPHome P1, happ_pwrusage for the Toon's own meter), looked up
- * on a background thread. Until that is known (or when it isn't there, e.g.
- * the first day after installing) the first reading seen today is the
- * baseline, i.e. "since start-up". */
 /* --- today's baselines kept over a UI restart --------------------------------
  * "Today" = reading now - reading at 00:00. The 00:00 reading comes from
  * hcb_rrd when that holds this meter (the Toon's own meter adapter); with a
@@ -216,6 +215,15 @@ static void daybase_begin(const char * name, int first_call, int day, double cur
     daybase_save(name, day, cur, rolled);
 }
 
+/* --- gas used since local midnight, for sources that only give a meter
+ * reading (HomeWizard / ESPHome P1, a Home Assistant gas meter sensor) ---
+ * today = reading now - reading at 00:00. The 00:00 reading comes from the
+ * hourly gas_quantity sample in the history (hist.h; litres; FreeToon pushes
+ * it for a HomeWizard/ESPHome P1, happ_pwrusage for the Toon's own meter),
+ * looked up on a background thread so the UI never waits for the store.
+ * Until that is known (or when it isn't there, e.g. the first day after
+ * installing) the first reading seen today is the baseline, kept in the
+ * daybase file over a UI restart. */
 static pthread_mutex_t g_gb_mtx = PTHREAD_MUTEX_INITIALIZER;
 static int    g_gb_day = -1;           /* year*1000 + yday of the baseline */
 static double g_gb_m3 = -1;            /* cumulative m3 at 00:00 */
@@ -272,8 +280,9 @@ static float gas_since_midnight(float cum_m3) {
     float out;
     pthread_mutex_lock(&g_gb_mtx);
     if (day != g_gb_day) {                     /* new day (or first call) */
-        /* Running across midnight with a fresh reading: our own first value
-         * of the day IS the 00:00 reading — no need for hcb_rrd. */
+        /* Running across midnight with a fresh reading (the previous one
+         * < 15 min ago): our own first value of the day IS the 00:00
+         * reading — no need for hcb_rrd. */
         int rolled = g_gb_day >= 0 && g_gb_last_seen > 0 && (long)now - g_gb_last_seen < 900;
         int first = g_gb_day < 0;
         g_gb_day = day;
@@ -317,7 +326,7 @@ static pthread_mutex_t g_wb_mtx = PTHREAD_MUTEX_INITIALIZER;
 static int    g_wb_day = -1, g_wb_exact = 0, g_wb_busy = 0;
 static double g_wb_m3 = -1, g_wb_cur = -1;
 static long   g_wb_last_try = 0, g_wb_last_seen = 0;
-#define WATER_MAX_DAY_M3 30.0
+#define WATER_MAX_DAY_M3 30.0   /* most water in a day: a 00:00 value further below is not ours */
 
 static void * water_baseline_thread(void * arg) {
     int day = (int)(intptr_t)arg;
@@ -554,7 +563,7 @@ static int    g_eb_busy = 0;
 static long   g_eb_last_try = 0;
 static double g_eb_cur = -1;
 static long   g_eb_last_seen = 0;
-#define ELEC_MAX_DAY_KWH 300.0
+#define ELEC_MAX_DAY_KWH 300.0  /* most electricity in a day, as GAS_MAX_DAY_M3 */
 
 static void * elec_baseline_thread(void * arg) {
     int day = (int)(intptr_t)arg;

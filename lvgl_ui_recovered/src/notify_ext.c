@@ -170,6 +170,8 @@ static int post_core(nx_t n, const char * via) {
     if (n.prio == PR_URGENT) n.timeout = 0;
     n.t = (long)time(NULL);
 
+    /* rate limit: an 11th post within 60 s is dropped (g_rate is a ring of
+     * the last 10 post times; g_rate_i points at the oldest) */
     pthread_mutex_lock(&g_mtx);
     long oldest = g_rate[g_rate_i];
     if (oldest && n.t - oldest < 60) {
@@ -323,6 +325,8 @@ static void card_close(void) {
 
 static void on_ok(lv_event_t * e) {
     (void)e;
+    /* ToonChat posts ids starting "tc-": OK also clears its inbox entry (the
+     * inbox key is the id); other senders' messages stay in the inbox */
     if (strncmp(g_sid, "tc-", 3) == 0) notify_clear("extern", g_sid);
     card_close();
 }

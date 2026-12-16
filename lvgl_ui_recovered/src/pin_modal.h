@@ -2,8 +2,9 @@
  * pin_modal.h — modal that asks for the user's PIN before letting a
  * caller-supplied action run.
  *
- * Used to gate: opening Settings, tapping a thermostat preset, nudging
- * the setpoint with +/-, and toggling schedule mode. Each callsite hands
+ * Used to gate, among others: opening Settings, tapping a thermostat
+ * preset, nudging the setpoint with +/- (also on the dial tile), toggling
+ * schedule mode and opening the WiFi QR settings. Each callsite hands
  * the inner "do the thing" function to pin_gate(); the modal pops up
  * only if settings.pin_enabled is on AND a PIN has been set.
  *

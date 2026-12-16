@@ -64,7 +64,8 @@
 /*
  * Text scaling. Montserrat is a compiled bitmap font (no runtime scaling), so
  * we map a DESIGN-space font height onto the nearest ENABLED Montserrat after
- * scaling by the panel ratio. Enabled sizes: 12,14,18,20,22,28,48,64,96.
+ * scaling by the panel ratio. Enabled sizes (lv_conf.h): 12,14,16,18,20,22,24,
+ * 28,36,48, plus the custom 64/76/96 px readout fonts below.
  *
  * On Toon 2 the ratio is 1:1, so a design size lands back on the identical
  * font (every design size used in the UI is itself an enabled size) — Toon 2

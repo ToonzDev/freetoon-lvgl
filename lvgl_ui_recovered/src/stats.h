@@ -3,9 +3,10 @@
 
 #include <stddef.h>
 
-/* hcb_rrd HTTP fetch + JSON parse for the stats screen.
-   The endpoint returns: {"DD-MM-YYYY HH:MM:SS": value, ...}
-   We parse into parallel arrays of timestamps + floats (NaN = null/missing). */
+/* History series for the stats screen. stats_fetch*() read through the
+   history interface (hist.h: hcb_rrd, or FreeToon's own store on ReToon) and
+   fill parallel arrays of short labels + values (NaN = null/missing).
+   The stats_http_get*() helpers are plain GETs of the Toon's local web paths. */
 
 #define STATS_MAX_SAMPLES 512
 
@@ -17,11 +18,13 @@ typedef struct {
     double min, max;
 } stats_series_t;
 
-/* Fetch raw history JSON for a given loggerName + rra. Returns 0 on success.
- * Parsed values land in `out` (max STATS_MAX_SAMPLES samples).
+/* Fetch the history of a given loggerName + rra. Returns 0 on success,
+ * -1 when the history source is unreachable, -2 when the logger/archive is
+ * missing or the answer is an error. Values land in `out` (max
+ * STATS_MAX_SAMPLES samples).
  *
- * `window_seconds` requests only the last N seconds of data via
- * hcb_rrd's `from=<unix>&to=<unix>` params. Pass 0 to omit the
+ * `window_seconds` requests only the last N seconds of data (a
+ * from/to range, as hcb_rrd's `from=<unix>&to=<unix>`). Pass 0 to omit the
  * time-range filter (full archive). Crucial for the period tabs —
  * without it `samples=N` downsamples across the entire 5-year (or
  * 10-year) RRA span, so Week appeared to show ~21 days.
@@ -41,7 +44,7 @@ int stats_http_get_local(const char * path_qs, char * out, size_t outsz);   /* t
 /* Either of the above with its socket timeout in seconds (default 4). */
 int stats_http_get_timeout(const char * path_qs, char * out, size_t outsz, int local, int timeout_s);
 
-/* Fetch raw history JSON for an explicit [from_ts, to_ts] time range. */
+/* As stats_fetch, for an explicit [from_ts, to_ts] time range (0/0 = all). */
 int stats_fetch_range(const char * logger_name, const char * rra,
                       long from_ts, long to_ts, int max_samples,
                       stats_series_t * out);

@@ -1,5 +1,5 @@
 /*
- * camera.h — Toon 1 live video tile glue.
+ * video.h — Toon 1 live video tile glue.
  *
  * Always-warm pipeline: vpu_stream is forked once at toonui startup with
  * --warm and keeps the TCP socket + VPU decoder hot, decoding silently

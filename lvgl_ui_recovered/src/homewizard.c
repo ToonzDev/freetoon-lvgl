@@ -1,9 +1,12 @@
 /*
- * Background poller for two HomeWizard P1 devices. Their LAN addresses come
- * from settings (settings.p1_elec_host / p1_water_host) so no personal IP is
- * baked into the binary; a poller is skipped when its host is empty.
+ * Background poller for the HomeWizard devices on the LAN: the P1 meter, the
+ * water meter (or instead oepi-loepi's ToonWater sensor), up to two kWh meters
+ * on PV inverters and up to HW_SOCKET_MAX Energy Sockets. Their addresses come
+ * from settings (p1_elec_host, p1_water_host, toonwater_host, hw_kwh_host,
+ * hw_kwh2_host, hw_socket_host[]) so no personal IP is baked into the binary;
+ * a device is skipped when its host is empty. One thread (hw_thread), 2 s tick.
  *
- * Both expose GET /api/v1/data returning a flat JSON object.
+ * The HomeWizard devices expose GET /api/v1/data returning a flat JSON object.
  * We parse the handful of fields we need with strstr/strtod; no JSON
  * library dependency.
  */
@@ -526,7 +529,8 @@ static void water_update(float new_total_m3, float device_lpm, int interval_s) {
     float shown_lpm = (device_lpm > derived_lpm) ? device_lpm : derived_lpm;
 
     /* Demo override: if /tmp/demo_water exists with a number, treat it as the
-     * live L/min. Used only to record marketing GIFs without needing a tap
+     * live L/min (on a Toon without /tmp the file is simply never there).
+     * Used only to record marketing GIFs without needing a tap
      * physically open. Delete the file to return to real readings. */
     {
         FILE * df = fopen("/tmp/demo_water", "r");
@@ -707,7 +711,8 @@ static void * hw_thread(void * arg) {
     time_t last_nilm_s = 0;
     while (1) {
         if (tick % 5 == 0) poll_p1();
-        /* kWh meter and sockets are ESPs too: ~10 s each, on different ticks. */
+        /* kWh meter and sockets are ESPs too: ~10 s each, spread over the
+         * ticks (socket 1 shares tick 2 with the kWh meters). */
         if (tick % 5 == 2) poll_kwh();
         for (int i = 0; i < HW_SOCKET_MAX; i++)
             if (tick % 5 == (unsigned)(i + 1) % 5) poll_socket(i);
@@ -719,8 +724,9 @@ static void * hw_thread(void * arg) {
         push_to_rrd();
         socket_rrd_tick();
         tick++;
-        /* Feed NILM every 5 s from the cached P1 reading (P1 HTTP poll stays at
-         * 10 s to avoid exhausting its lwIP TIME_WAIT PCBs). */
+        /* Feed NILM at most every 5 s (so every 6 s with the 2 s tick) from the
+         * cached P1 reading (P1 HTTP poll stays at 10 s to avoid exhausting its
+         * lwIP TIME_WAIT PCBs). */
         if (settings.energy_source == 1 && hw_state.connected_p1) {
             time_t now = time(NULL);
             if (now - last_nilm_s >= 5) {

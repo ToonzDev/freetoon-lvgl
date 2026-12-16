@@ -26,7 +26,7 @@ static int parse_legacy(const uint8_t * p, size_t n, ble_adv_cb cb, void * ctx) 
         ble_adv_t a;
         a.evt_type  = p[o];
         a.addr_type = p[o + 1];
-        for (int k = 0; k < 6; k++) a.addr[k] = p[o + 2 + 5 - k];
+        for (int k = 0; k < 6; k++) a.addr[k] = p[o + 2 + 5 - k];   /* stored as printed: MSB first */
         a.len  = p[o + 8];
         a.data = p + o + 9;
         a.rssi = (int8_t)p[o + 9 + a.len];
@@ -54,6 +54,8 @@ static int parse_extended(const uint8_t * p, size_t n, ble_adv_cb cb, void * ctx
     for (int i = 0; i < num; i++) {
         unsigned et = (unsigned)p[o] | ((unsigned)p[o + 1] << 8);
         ble_adv_t a;
+        /* event-type bits (3 scan response, 0 connectable, 1 scannable) to the
+         * legacy codes: 4 SCAN_RSP, 0 ADV_IND, 2 ADV_SCAN_IND, 3 ADV_NONCONN_IND */
         a.evt_type  = (et & 0x08) ? 4 : (et & 0x01) ? 0 : (et & 0x02) ? 2 : 3;
         a.addr_type = p[o + 2] & 1;
         for (int k = 0; k < 6; k++) a.addr[k] = p[o + 3 + 5 - k];

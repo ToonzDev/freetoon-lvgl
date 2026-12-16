@@ -216,6 +216,8 @@ void app_updates_check_now(void) {
     pthread_mutex_lock(&s_check_lock);
     static char buf[65536];
     char url[256];
+    /* ?t= makes every URL new, so the CDN in front of raw.githubusercontent.com
+     * does not hand out a cached (older) catalog. */
     snprintf(url, sizeof url, "%s?t=%ld", CATALOG_URL, (long)time(NULL));
     buf[0] = 0;
     int rc = http_fetch_secure(url, buf, sizeof buf, 10);
@@ -338,6 +340,8 @@ int app_updates_install_all(void) {
     return ok;
 }
 
+/* The dismissal is stored as the "id=ver;..." list it hid, so the banner comes
+ * back as soon as another app or a newer version gets an update. */
 int app_updates_banner_wanted(void) {
     pthread_mutex_lock(&s_lock);
     load_dismissed();

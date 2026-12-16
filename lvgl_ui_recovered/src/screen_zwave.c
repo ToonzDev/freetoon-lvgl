@@ -1,8 +1,9 @@
 /*
  * Z-Wave management screen — Settings -> Z-Wave.
  *
- * Talks to the Toon's Z-Wave network through zwave.h (backlog #121 step A;
- * today zwave_eneco.c on hdrv_zwave): the device list (zwave_request_list,
+ * Talks to the Toon's Z-Wave network through zwave.h (backlog #121 step A:
+ * zwave_eneco.c on hdrv_zwave, or zwave_own.c on FreeToon's own driver,
+ * always on ReToon): the device list (zwave_request_list,
  * polled with zwave_poll_list in the refresh timer), switch states and watts
  * (zwave_read_status), switch / rename / heal. Add and remove go through
  * ma_admin.c. Actions are fire-and-forget on the UI thread (lock-guarded).
@@ -110,7 +111,7 @@ static int xml_elem(const char * src, const char * end, const char * key,
 /* Device classification & custom names                                  */
 /* ===================================================================== */
 int zwave_is_switch_device(const char * type, const char * name, const char * cc, int node_id) {
-    if (node_id == 7) return 0;   /* Node 7 is the Toon Z-Wave meter adapter */
+    if (node_id == 7) return 0;   /* Node 7: the meter adapter as the stock Toon includes it (a fixed id, not looked up) */
     if (type) {
         if (ci_strstr(type, "METER") ||
             ci_strstr(type, "HAE_") ||
@@ -808,7 +809,7 @@ static void build_rows(void) {
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (!scr_root || lv_scr_act() != scr_root) return;
-    /* Poll for a pending GetDevices response. */
+    /* Poll for a pending answer to zwave_request_list (the device list). */
     static zwave_node_t s_nodes[ZWAVE_NODE_MAX];
     int s_n = 0;
     if (zwave_poll_list(s_nodes, ZWAVE_NODE_MAX, &s_n)) {
@@ -864,8 +865,8 @@ static void refresh_cb(lv_timer_t * t) {
         }
     }
 
-    /* Periodically ask for the device list (every ~3 s, faster right after an
-     * action sets g_poll_ticks = 0). */
+    /* Periodically ask for the device list (every 4 ticks of 1 s; at once
+     * after an action that sets g_poll_ticks = 0). */
     if (g_poll_ticks <= 0) {
         zwave_request_list();
         g_poll_ticks = 3;

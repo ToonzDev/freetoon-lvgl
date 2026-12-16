@@ -5,6 +5,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/* RAM only: /var/volatile is tmpfs on the Toon, so the cache never wears the
+ * flash and is gone after a reboot. The Toons have no usable /tmp. */
 #ifdef SIM
 #define FC_DIR "/tmp"
 #else
@@ -27,6 +29,8 @@ int fc_save(const char * name, const char * key, const void * data, size_t len) 
     if (!name || !key || !data || !len || strchr(key, '\n') ||
         fc_path(p, sizeof p, name, "") || fc_path(t, sizeof t, name, ".tmp"))
         return -1;
+    /* Write to .tmp and rename, so a reader never sees half a file. The first
+     * line is "FTC2 <len> <fnv1a> <key>", then the raw data. */
     FILE * f = fopen(t, "wb");
     if (!f) return -1;
     int bad = fprintf(f, "FTC2 %lu %08x %s\n", (unsigned long)len, fc_sum(data, len), key) < 0;
@@ -53,6 +57,7 @@ long fc_load(const char * name, const char * key, void * out, size_t max, long m
         size_t kl = strlen(line);
         if (kl > 0 && line[kl - 1] == '\n') line[--kl] = 0;
         /* exactly one space, then the key as saved (a key may start with a space, or be empty) */
+        /* len < max: one byte is left for the NUL added below */
         ok = (size_t)used < kl && line[used] == ' ' && strcmp(line + used + 1, key) == 0 && len > 0 && len < max;
     }
     long r = -1;

@@ -60,6 +60,7 @@ int hist_parse(const char * body, hist_pt_t * out, int max) {
             p = end;
         }
         long ts = 0;
+        /* a short all-digit key is unix time, else try the readableTime form */
         if (klen > 0 && klen <= 12 && isdigit((unsigned char)ks[1])) ts = strtol(ks + 1, NULL, 10);
         else ts = readable_to_ts(ks + 1, klen);
         if (ts <= 0) continue;            /* some other key */
@@ -138,13 +139,14 @@ int hist_write(const char * series, const char * res, const hist_pt_t * pts, int
         int len = snprintf(qs, cap, "hcb_rrd?action=setRrdData&%s=%s&rra=%s&samples=%%7B", key, series, res);
         int in_batch = 0;
         for (; i < n && in_batch < WRITE_BATCH; i++) {
-            if (isnan(pts[i].v)) continue;
+            if (isnan(pts[i].v)) continue;   /* hcb_rrd would store a NaN as 0 */
             len += snprintf(qs + len, cap - (size_t)len, "%s%%22%ld%%22%%3A%.3f",
                             in_batch ? "%2C" : "", pts[i].ts, pts[i].v);
             in_batch++;
         }
         if (!in_batch) break;
         snprintf(qs + len, cap - (size_t)len, "%%7D");
+        /* always this Toon's own hcb_rrd (local = 1), also in client mode */
         if (stats_http_get_timeout(qs, resp, sizeof resp, 1, 3) != 0 || !resp[0]) { free(qs); return HIST_EUNREACH; }
         if (!strstr(resp, "\"ok\"")) {
             int rc = strstr(resp, "unknown logger") ? HIST_ENOSERIES : HIST_EERROR;

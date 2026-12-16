@@ -1,14 +1,15 @@
 #ifndef TOON_UPDATE_CHECK_H
 #define TOON_UPDATE_CHECK_H
 
-/* Periodic GitHub Releases poll. Every UPDATE_CHECK_INTERVAL_S the
- * background thread hits the API for the latest release tag; if it's
- * different from BUILD_VERSION (set at compile time from `git describe`),
- * sets g_update_state.available = 1 and fills in latest_version /
- * release_url / release_notes for the home-tile banner + modal to read.
+/* Periodic GitHub Releases poll. Every UPDATE_CHECK_INTERVAL_S (update_check.c)
+ * the background thread hits the API for the latest release tag; if it is a
+ * newer major.minor.patch than BUILD_VERSION (set at compile time from
+ * `git describe`), it sets g_update_state.available = 1 and fills in
+ * latest_version / release_url / release_notes for the home-tile banner +
+ * modal to read. Never a downgrade.
  *
- * Cheap — one HTTP request every 6 hours, no auth needed for public
- * repos. Skipped entirely when settings.update_check_enabled is 0. */
+ * Cheap — one HTTP request a day, no auth needed for public repos.
+ * Skipped entirely when settings.update_check_enabled is 0. */
 
 #define UPDATE_VERSION_MAX 32
 #define UPDATE_URL_MAX     200

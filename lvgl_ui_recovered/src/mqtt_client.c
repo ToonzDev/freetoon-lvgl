@@ -11,7 +11,8 @@
  *
  * Also exposes two synchronous helpers used by the Settings UI:
  *   mqtt_test_connection() — connect + authenticate, no subscribe
- *   mqtt_discover_topics() — connect, SUBSCRIBE "#", collect for Nms
+ *   mqtt_discover_topics() — connect, SUBSCRIBE a wildcard (default "#"),
+ *                            collect the topics seen for duration_ms
  */
 #define _GNU_SOURCE
 #include "mqtt_client.h"
@@ -111,7 +112,7 @@ static int mqtt_send_connect(int fd, const char * user, const char * pass,
     uint8_t var_pl[512]; size_t o = 0;
     o += pack_str(var_pl + o, "MQTT");
     var_pl[o++] = 4;
-    uint8_t flags = 0x02;
+    uint8_t flags = 0x02;                     /* clean session */
     if (user && user[0]) flags |= 0x80;
     if (pass && pass[0]) flags |= 0x40;
     var_pl[o++] = flags;
@@ -147,11 +148,13 @@ static int mqtt_send_subscribe(int fd, uint16_t pid, const char * topic) {
     var_pl[o++] = (pid >> 8) & 0xff;
     var_pl[o++] =  pid       & 0xff;
     o += pack_str(var_pl + o, topic);
-    var_pl[o++] = 0;
-    uint8_t hdr[6]; hdr[0] = 0x82;
+    var_pl[o++] = 0;                          /* requested QoS 0 */
+    uint8_t hdr[6]; hdr[0] = 0x82;            /* SUBSCRIBE: fixed flags 0010 */
     int rl = mqtt_enc_remlen((uint32_t)o, hdr + 1);
     if (sock_send_all(fd, hdr, 1 + rl) < 0) return -1;
     if (sock_send_all(fd, var_pl, o)    < 0) return -1;
+    /* SUBACK for one topic: 0x90, len 3, packet id, return code (0x80 = refused).
+     * Assumes it is the next packet on the wire. */
     uint8_t ack[5];
     if (sock_recv_all(fd, ack, 5) < 0) return -1;
     if (ack[0] != 0x90 || ack[4] >= 0x80) return -1;
@@ -317,7 +320,7 @@ static int subscriber_session(void) {
             settings.mqtt_host, port, settings.mqtt_user,
             settings.mqtt_topic_count);
     uint16_t pid = 1;
-    for (int i = 0; i < settings.mqtt_topic_count && i < 8; i++) {
+    for (int i = 0; i < settings.mqtt_topic_count && i < 8; i++) {   /* 8 = size of settings.mqtt_topics */
         if (!settings.mqtt_topics[i][0]) continue;
         if (mqtt_send_subscribe(s, pid++, settings.mqtt_topics[i]) != 0) {
             fprintf(stderr, "[mqtt] subscribe %s FAIL\n", settings.mqtt_topics[i]);

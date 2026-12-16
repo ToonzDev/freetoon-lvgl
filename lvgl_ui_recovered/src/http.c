@@ -1,8 +1,10 @@
 /* Shells out to /usr/bin/curl for HTTPS fetches. Keeps Toonui free of
    libcurl/libssl link dependencies and avoids cross-toolchain header
-   hassle — Toon already has a recent curl with system CA trust.
+   hassle — the Toon already has curl with TLS (whether its CA store can
+   verify a given feed is another matter, see http_fetch_to).
    For plain http://, uses lightweight direct sockets to avoid expensive
-   fork/popen overhead on Toon 1's 400MHz CPU. */
+   fork/popen overhead on Toon 1's 400MHz CPU. All curl runs go through
+   bg_popen(), so marked background threads take turns (bgjob.h). */
 #define _GNU_SOURCE
 #include "http.h"
 #include "bgjob.h"
@@ -44,6 +46,9 @@ static void basic_auth_b64(const char * ui, char * out, size_t osz) {
     out[o] = 0;
 }
 
+/* Plain http:// GET over a socket. 0 = body in out; -1 = let curl try
+ * (bad URL shape or a 3xx redirect, which curl -L follows); -2 = give up
+ * (lookup, connect or send failed, no header end seen, or another non-200 status). */
 static int socket_http_fetch(const char * url, char * out, size_t out_max, int timeout_s) {
     const char * p = url + 7;
     const char * slash = strchr(p, '/');
@@ -104,6 +109,8 @@ static int socket_http_fetch(const char * url, char * out, size_t out_max, int t
     freeaddrinfo(res);
     if (s < 0) return -2;
 
+    /* HTTP/1.0 on purpose: the server then can't answer with chunked
+     * encoding, so the body is plain bytes up to the close. */
     char req[1024];
     int req_len = snprintf(req, sizeof(req),
         "GET %s HTTP/1.0\r\n"
@@ -175,8 +182,9 @@ static int curl_fetch(const char * url, char * out, size_t out_max, int timeout_
 
     /* Fast-path: try direct socket fetch for plain http:// endpoints to avoid
      * expensive fork/popen(/usr/bin/curl) on Toon 1's 400MHz CPU.
-     * Falls back to curl ONLY for redirects (3xx). If host lookup or connection
-     * failed (-2), curl will also fail — return -1 immediately without forking. */
+     * Falls back to curl ONLY for redirects (3xx) and URLs it can't parse. If
+     * host lookup or connection failed, or the server answered with an error
+     * status (-2), curl would fail too — return -1 immediately without forking. */
     if (!verify_tls && strncasecmp(url, "http://", 7) == 0) {
         int s_rc = socket_http_fetch(url, out, out_max, timeout_s);
         if (s_rc == 0) return 0;

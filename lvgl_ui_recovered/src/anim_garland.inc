@@ -193,7 +193,8 @@ static void gl_swag(int rope, int x0, int x1, int y, int sag, int gap, int sz) {
         f->ax = (int)((float)x0 + (float)(x1 - x0) * u);
         f->ay = (int)((float)y + (float)sag * 4.0f * u * (1.0f - u));
         float slope = (float)sag * 4.0f * (1.0f - 2.0f * u) / (float)(x1 - x0);
-        /* atan(x) = x for a gentle slope (the rope stays under 0.25): 1 rad = 57.3 degrees */
+        /* atan(x) = x for a gentle slope (under 0.25 along the top, at most ~0.4 over a
+         * narrow tile, and clamped to +-15 degrees below anyway): 1 rad = 57.3 degrees */
         int ti = GL_RND(slope * (180.0f / (float)M_PI) / GL_TH_STEP) + GL_TH_N / 2;
         if (ti < 0) ti = 0;
         if (ti > GL_TH_N - 1) ti = GL_TH_N - 1;
@@ -267,7 +268,7 @@ static void garland_stop(void) {
     s_gl_on = 0;
     for (int i = 0; i < GL_MAX_FLAGS; i++) {
         if (!s_gflags[i].img) continue;
-        lv_img_set_src(s_gflags[i].img, &icon_anim_snowflake);
+        lv_img_set_src(s_gflags[i].img, &icon_anim_snowflake);   /* any static picture: never freed */
         lv_obj_add_flag(s_gflags[i].img, LV_OBJ_FLAG_HIDDEN);
         s_gflags[i].si = -1;
         s_gflags[i].used = 0;
@@ -289,6 +290,8 @@ static void garland_step(void) {
     for (int i = 0; i < s_gn; i++) {
         gflag_t * f = &s_gflags[i];
         int v = (int)s_gl_sin[(t - f->phase + GL_TAB) % GL_TAB] * str;      /* -127*255 .. 127*255 */
+        /* v / 32385 (= 127*255) is -1 .. 1; scale to the swing steps, rounded
+         * (16192 is half of 32385) */
         int si = GL_SW_N / 2 + (v * (GL_SW_N / 2) + (v < 0 ? -16192 : 16192)) / 32385;
         if (si < 0) si = 0;
         if (si > GL_SW_N - 1) si = GL_SW_N - 1;

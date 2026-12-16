@@ -3,7 +3,7 @@
  *
  * Layout:
  *   Ventilator                                   [X]
- *   status line (connected / disconnected / last source)
+ *   subtitle: status (connected + speed / disconnected, last source)
  *   ──────────────────────────────────────────────────
  *   [ Uit ][ 1 ][ 2 ][ 3 ][ 4 ][ 5 ][ 6 ]   [ Achteruit ]
  */
@@ -60,6 +60,8 @@ static void on_fan_btn(lv_event_t * e) {
     } else if (ud >= 1 && ud <= 6) {
         efanlamp_fan_set(1, (int)ud);
     } else if (ud == 7) {
+        /* "Achteruit": efanlamp.h has no direction command, so this only
+         * turns the fan on at its last speed (3 when unknown) */
         efanlamp_fan_set(1, efanlamp.fan_speed > 0 ? efanlamp.fan_speed : 3);
     }
 }
@@ -84,7 +86,7 @@ static void refresh_cb(lv_timer_t * t) {
                 tr("Verbonden  |  uit%s", "Connected  |  off%s"), src);
     }
 
-    /* highlight active fan speed button */
+    /* highlight active fan speed button ("Achteruit", the last one, has no state to show) */
     for (int i = 0; i < FAN_BTN_COUNT - 1; i++) {
         if (!fan_btns[i]) continue;
         intptr_t ud = (intptr_t)lv_obj_get_event_user_data(fan_btns[i], 0);

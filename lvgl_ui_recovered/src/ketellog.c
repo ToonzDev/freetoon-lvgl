@@ -11,6 +11,8 @@
 
 #define KL_SCRIPT  "/mnt/data/ketellog.sh"
 #define KL_LIB     "/mnt/data/libttysniff.so"
+/* /tmp, not /var/volatile/tmp: this is the file the stock /etc/init.d/HCBv2
+ * sources before it starts an HCB app, so the path is fixed by Eneco. */
 #define KL_HOOK    "/tmp/etc-default-HCBv2"
 #define KL_STOP    "/var/volatile/tmp/ketellog.stop"
 #define KL_RESULT  "/var/volatile/tmp/ketellog.result"

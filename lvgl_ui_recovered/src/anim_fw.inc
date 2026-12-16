@@ -110,8 +110,10 @@ static void fw_hide(fwb_t * b) {
         if (b->ccol[i] != 3) fw_dirty_add(b, b->cx[i], b->cy[i], b->csz[i]), b->ccol[i] = 3;
 }
 
-/* Mark what changed in this burst: the pieces one by one when they are few, else a box per
- * quarter around the burst, else (the tick is full) one box. */
+/* Mark what changed in this burst: the pieces one by one when they are few (at most 6, and the
+ * frame stays at 20 areas or less), else a box per quarter around the burst (while the frame
+ * stays at 24 or less), else (the tick is full) one box. The margin to LVGL's 32
+ * (LV_INV_BUF_SIZE) leaves room for the other bursts and the rest of the screen. */
 static void fw_flush(fwb_t * b) {
     int n = b->ndirty;
     if (n == 0) return;

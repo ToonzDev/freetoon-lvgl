@@ -239,12 +239,12 @@ static void * solar_rrd_thread(void * arg) {
         }
 
         long b5 = bin(now, 300), bh = bin(now, 3600), bd = bin(now, 86400);
-        if (b5 != last_5) {                    /* the 5 minutes that just closed */
+        if (b5 != last_5) {                    /* the 5 minutes that just closed (b5 = its end) */
             if (flow_n > 0) hist_put(LOGGERS[1], "5min", b5, flow_sum / flow_n);
             flow_sum = 0; flow_n = 0; last_5 = b5;
         }
         if (bh != last_h) {                    /* the hour (and day) that just closed */
-            double v = (double)(long long)(g_acc.total_wh + 0.5);
+            double v = (double)(long long)(g_acc.total_wh + 0.5);   /* whole Wh: the logger's sampleType is integer */
             hist_put(LOGGERS[0], "5yrhours", bh, v);
             fix_h = bh; fix_d = 0; fix_v = v; fix_t = now + 600;
             if (bd != last_d) { hist_put(LOGGERS[0], "10yrdays", bd, v); fix_d = bd; last_d = bd; }

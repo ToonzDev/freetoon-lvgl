@@ -40,7 +40,8 @@ static int          row_count = 0;
 static lv_obj_t   * empty_hint = NULL;  /* shown when no devices / HA off */
 static lv_timer_t * refresh_timer = NULL;
 
-/* ui_pop deferred via lv_async_call — see the original lights screen. */
+/* Back: ui_page's header button pops this screen (ui_pop deferred via
+ * lv_async_call, in ui_page.c). */
 
 /* ---- action handlers (user_data = device index) ---- */
 static int ev_idx(lv_event_t * e) { return (int)(intptr_t)lv_event_get_user_data(e); }
@@ -223,7 +224,7 @@ static void refresh_socket_rows(void) {
             snprintf(txt, sizeof txt, "%s", tr("uit", "off"));
             bcol = THEME_OFF; tcol = THEME_TEXT_DIM; blbl = tr("Uit", "Off");
         }
-        /* only on change: refresh_cb runs every tick and a re-set label redraws */
+        /* only on change: refresh_cb runs every second and a re-set label redraws */
         if (strcmp(lv_label_get_text(R->lbl_state), txt) != 0) lv_label_set_text(R->lbl_state, txt);
         if (strcmp(lv_label_get_text(R->btn_lbl), blbl) != 0)  lv_label_set_text(R->btn_lbl, blbl);
         lv_obj_set_style_text_color(R->lbl_state, lv_color_hex(tcol), 0);
@@ -303,6 +304,7 @@ static void refresh_cb(lv_timer_t * t) {
                 lv_slider_set_value(R->slider, D->position, LV_ANIM_OFF);
         } else if (D->type == HADEV_LIGHT || D->type == HADEV_SWITCH) {
             const char * txt; uint32_t bcol; const char * blbl;
+            /* HA brightness is 0..255; the label and slider show percent */
             if (!D->available)   { txt = tr("offline", "offline"); bcol = UI_OFFLINE; blbl = tr("Offline", "Offline"); }
             else if (D->on)      { bcol = THEME_ACCENT_BLUE;  blbl = tr("Aan", "On");  txt = NULL; }
             else                 { txt = tr("uit", "off"); bcol = THEME_OFF; blbl = tr("Uit", "Off"); }

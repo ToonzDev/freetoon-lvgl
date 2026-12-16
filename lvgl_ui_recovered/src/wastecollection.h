@@ -3,13 +3,18 @@
 
 #include <stddef.h>
 
-/* HVC Groep inzamelkalender REST API.
- * Two-step: 1) postcode+huisnummer → BAG ID; 2) BAG → afvalstromen.
- * IDs we care about (see cyberjunky/home-assistant-hvcgroep):
- *   2 = Restafval  3 = Papier  5 = GFT  6 = Plastic */
+/* Waste-collection dates ("Afvalkalender"). A background thread fills waste_state from
+ * one of three sources, in this order of preference:
+ *   1. a provider plugin: /mnt/data/wastefetch runs the ToonSoftwareCollective provider
+ *      script and writes an ICS file;
+ *   2. a direct iCal URL (or file://) in the settings;
+ *   3. the legacy HVC Groep inzamelkalender REST API. Two-step:
+ *      1) postcode+huisnummer → BAG ID; 2) BAG → afvalstromen.
+ *      IDs we care about (see cyberjunky/home-assistant-hvcgroep):
+ *        2 = Restafval  3 = Papier  5 = GFT  6 = Plastic */
 
-#define WASTE_TYPES 4
-#define WASTE_MAX_EVENTS 128
+#define WASTE_TYPES 4           /* fixed slots in items[]: one per waste type, soonest date */
+#define WASTE_MAX_EVENTS 128    /* the full upcoming list for the big waste screen */
 
 typedef struct {
     char    label[40];      /* HVC: "Restafval"/"GFT"/... ; ICS: the raw calendar
@@ -36,8 +41,8 @@ extern waste_state_t waste_state;
 int waste_start(void);           /* once; later calls are no-ops */
 void waste_ensure_started(void); /* start when configured, else wake a re-fetch */
 
-/* Returns the soonest upcoming pickup date and a comma-joined types list.
-   `out_date` is empty if none scheduled. */
+/* Returns the soonest pickup date and a "+"-joined types list (no cutoff hour:
+   today's pickup still counts). `out_date` is empty if none scheduled. */
 void waste_next_pickup(char * out_date, int dsz, char * out_labels, int lsz);
 
 /* Soonest two distinct pickup dates plus their "+"-joined type lists.
@@ -49,8 +54,9 @@ typedef struct {
 int waste_next_2_pickups(waste_pickup_t * out1, waste_pickup_t * out2);
 
 /* Up to max_n soonest upcoming pickups within `lead_days`, with a per-type
-   pickup-day cutoff (Plastic until 21:00, others until 16:00). Single source
-   of truth for the home tile and dim screen. Returns count filled. */
+   pickup-day cutoff (Plastic/PMD until 21:00, others until 16:00). Used by the
+   home and waste tiles and the web app; the dim screen uses
+   waste_get_dim_pickup() instead. Returns count filled. */
 int waste_next_n_windowed(int lead_days, waste_pickup_t * out, int max_n);
 
 /* Whole days from today to an ISO "YYYY-MM-DD" date (negative if past). */

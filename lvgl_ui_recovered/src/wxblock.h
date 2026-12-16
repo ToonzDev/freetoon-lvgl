@@ -29,10 +29,10 @@ typedef enum { WXB_AUTO = 0, WXB_STACK, WXB_SIDE, WXB_ROW } wxb_layout_t;
 #define WXB_ICON_DIM   0x08   /* lighter icon tint (dim screen look) */
 #define WXB_BIG_TEMP   0x10   /* SIDE/STACK: give the temperature the biggest font */
 #define WXB_LIGHT      0x20   /* follow the home screen light mode for the icon colours */
-#define WXB_BUBBLE     0x40
+#define WXB_BUBBLE     0x40   /* pass taps on to the parent (a block inside a tappable tile) */
 #define WXB_SMALL_ICON 0x100  /* never draw the icon bigger than ~44 px (dim strip) */
 #define WXB_DIM        0x200  /* dim screen colours: grey label, white temperature */
-#define WXB_TWOTONE    0x80   /* partly cloudy / thunder / night: white cloud + small sun, moon or bolt on top */   /* pass taps on to the parent (a block inside a tappable tile) */
+#define WXB_TWOTONE    0x80   /* partly cloudy / thunder / night: white cloud + small sun, moon or bolt on top */
 
 #define WXB_NO_TEMP (-1000.0f)
 
@@ -77,7 +77,7 @@ wxb_layout_t wxb_auto_layout(int w, int h);
 #define WXN_DESC       0x04   /* description line at the bottom, if there is room */
 #define WXN_PLACE      0x08   /* place line under the icon, if there is room */
 #define WXN_LIGHT      0x10   /* follow the home screen light mode */
-#define WXN_BUBBLE     0x20
+#define WXN_BUBBLE     0x20   /* pass taps on to the parent (as WXB_BUBBLE) */
 #define WXN_RIGHT      0x40   /* temperature right aligned in the block, icon centred under it */
 
 typedef struct {

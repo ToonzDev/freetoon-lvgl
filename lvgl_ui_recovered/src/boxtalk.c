@@ -149,7 +149,7 @@ static pthread_mutex_t send_lock = PTHREAD_MUTEX_INITIALIZER;
  * targeted BoxTalk actions (Z-Wave, netcon, usermsg, rrd) must address the
  * *local* device or hcb_bxtproxy won't route them. Hardcoding one serial broke
  * every other Toon. The literals below are just the fallback if gethostname
- * fails or returns a non-"qb-" name. */
+ * fails or returns a name without the "qb-" / "eneco-" prefix. */
 static char dev_base[64]      = "qb-000000000000-0000000000";
 static char OUR_UUID[96]      = "qb-000000000000-0000000000:toonui";
 static char ZWAVE_UUID[96]    = "qb-000000000000-0000000000:hdrv_zwave";
@@ -206,8 +206,8 @@ static void bt_init_dev_uuids(void) {
 }
 
 /* Runtime device UUIDs for other modules (inbox/notify) — avoids hardcoding
- * the device serial anywhere. Valid after bt_init_dev_uuids() (called at
- * connect); before that they hold the generic placeholder. */
+ * the device serial anywhere. Valid after bt_init_dev_uuids() (called by
+ * boxtalk_start); before that they hold the generic placeholder. */
 const char * boxtalk_our_uuid(void)     { return OUR_UUID; }
 const char * boxtalk_usermsg_uuid(void) { return USERMSG_UUID; }
 const char * boxtalk_zwave_uuid(void)   { return ZWAVE_UUID; }
@@ -690,8 +690,8 @@ static void handle_query_response(const char* xml) {
             return;
         }
         /* happ_thermstat publishes the calibrated room temperature here.
-         * Seeds indoor_temp until the first TemperatureSensor notify
-         * arrives (and acts as a fallback for hardware-sensor outages). */
+         * Seeds indoor_temp until the ThermostatInfo notifies, the
+         * thermostatInfo dataset and the HTTP poll take over. */
         if (elem_text_float(xml, "CurrentTemperature", &v) ||
             elem_text_float(xml, "currentTemp", &v) ||
             elem_text_float(xml, "currentDisplayTemp", &v)) {
@@ -823,13 +823,13 @@ static void handle_msg(const char* xml) {
             handle_query_response(xml);
         }
     } else if (strncmp(p, "action", 6) == 0) {
-        /* happ_usermsg notifications dataset — log the payload so we can
-           reverse-engineer the entry shape for the Inbox UI. */
+        /* happ_usermsg notifications dataset: the Inbox list (msg_eneco.c
+           parses it and hands it to the inbox). */
         if (strstr(xml, "happ_usermsg") && strstr(xml, "UpdateDataSet")
             && strstr(xml, "notifications")) {
             msg_eneco_dataset(xml);   /* msgstore.h */
         }
-        /* happ_pwrusage powerUsage / gasUsage datasets — meter readings */
+        /* happ_pwrusage powerUsage / gasUsage / waterUsage datasets — meter readings */
         if (!settings.client_mode && strstr(xml, "happ_pwrusage") && strstr(xml, "UpdateDataSet"))
             pwrusage_parse_dataset(xml);
         /* Meter-adapter management: hdrv_p1 usageDevicesInfo + config
@@ -1208,7 +1208,8 @@ int boxtalk_set_boiler_type(int type) {
 /* Pre-heating: qt-gui's ThermostatApp.togglePreheating() sends SetPreheating
  * (service "Thermostat") to the discovered happ_thermstat device — the same
  * destination as Get/AdjustTempOffset, i.e. THERMD_UUID. happ_thermstat
- * persists it as maxPreheatTime; the getThermostatInfo poll reads it back, so
+ * persists it as maxPreheatTime, which comes back in the thermostatInfo
+ * dataset (handle_msg; the getThermostatInfo poll does not carry it), so
  * the switch always shows happ's value and a change made elsewhere (qt-gui,
  * app, web) is never overridden from here. */
 /* A client changes the heating settings through a FreeToon master that
@@ -1246,7 +1247,7 @@ int boxtalk_set_preheating(int enable) {
         OUR_UUID, THERMD_UUID, getpid(), enable);
     int rc = send_msg(buf);
     fprintf(stderr, "[bxt] SetPreheating enable=%d rc=%d\n", enable, rc);
-    /* Optimistic until the next poll confirms (or corrects) maxPreheatTime. */
+    /* Optimistic until the thermostatInfo dataset confirms (or corrects) maxPreheatTime. */
     if (rc == 0) toon_state.preheating_enabled = enable;
     return rc;
 }
@@ -1580,10 +1581,9 @@ static void send_initial_handshake(void) {
     send_query(THERMD_UUID, "ThermostatInfo", "CurrentTemperature");
     send_query("b822de89-ecbd-4f6f-9fd2-5cac18fc06c4", "ThermostatInfo", "CurrentTemperature");
     /* Query boiler CH water pressure (notifies are rare; this seeds the value
-       and the http poll keeps it fresh). */
+       and the poll thread re-asks every PRESS_QUERY_S). */
     send_query("b822de89-ecbd-4f6f-9fd2-5cac18fc06c4", "ThermostatInfo", "BoilerChPressure");
-    /* Query boiler CH water pressure (notifies are rare; this seeds the value
-       and the http poll keeps it fresh). */
+    /* (asked a second time) */
     send_query("b822de89-ecbd-4f6f-9fd2-5cac18fc06c4", "ThermostatInfo", "BoilerChPressure");
 
     /* hdrv_p1 meter-adapter status (also re-done on its ssdp:alive). */
@@ -1594,7 +1594,8 @@ static void send_initial_handshake(void) {
     boxtalk_get_temp_offset();
     /* ... and the Verwarmingsinstallatie (also mirrored to client Toons). */
     boxtalk_get_ch_settings();
-    /* Boiler flow/return temps — BoilerInfo is query-only (no notifies). */
+    /* Boiler flow/return temps: asked once now; the poll thread falls back to
+     * the hcb_rrd loggers when these queries go unanswered. */
     boxtalk_request_boiler_refresh();
 
     /* Marketplace integrations — broker drops subscribes across reconnect,
@@ -1614,7 +1615,7 @@ void boxtalk_request_setpoint_refresh(void) {
 }
 
 /* Pull a fresh indoor temperature read directly from happ_thermstat.
-   The TemperatureSensor notify subscription only fires on a state CHANGE
+   The ThermostatInfo notifies only fire on a state CHANGE
    (and happ_thermstat throttles internally), so the dim screen could
    show a value many minutes old when room temp drifts slowly. The
    periodic poll loop + wake-screen handler call this to force a fresh
@@ -1796,12 +1797,12 @@ static void* http_poll_thread(void* arg) {
             toon_state.modulation_level = parse_json_int(body, "currentModulationLevel", toon_state.modulation_level);
             toon_state.ot_comm_error    = parse_json_int(body, "otCommError", toon_state.ot_comm_error);
             /* Burner state: needed for home/dim flame + faucet icons. The
-             * BoxTalk path doesn't deliver this reliably — quby_bridge
+             * BoxTalk notifies don't deliver this reliably — quby_bridge
              * publishes burnerInfo on ThermostatInfo from a HappBoiler-
              * registered UUID and HCB silently drops cross-service
              * notifies; happ_thermstat doesn't publish it as a notify
-             * either (only on QueryStateVariable response). HTTP poll is
-             * the canonical reliable path on this Toon. */
+             * either. This HTTP poll and the thermostatInfo dataset
+             * (handle_msg) are its sources. */
             int bi = parse_json_int(body, "burnerInfo", -2);
             if (bi >= 0) {
                 update_burner_state(bi);
@@ -1823,12 +1824,6 @@ static void* http_poll_thread(void* arg) {
             int chsp = parse_json_int(body, "currentInternalBoilerSetpoint", -1);
             if (chsp >= 0) toon_state.ch_setpoint = (float)chsp;
         }
-        /* Same story for indoor temperature: happ_thermstat doesn't publish
-         * a TemperatureSensor or ThermostatInfo notify on CurrentTemperature
-         * change (verified by tailing /tmp/quby_bridge-shaped notifies — only
-         * BoilerInfo arrives). Use the BoxTalk query mechanism, which is the
-         * protocol's intended path for query-only state-vars. A query is one
-         * small XML round-trip; not the same as HTTP polling. */
         /* CH water pressure: re-query happ_thermstat (the live source), and
          * age the value out when nothing live has confirmed it for
          * PRESS_MAX_AGE (see set_water_pressure). */

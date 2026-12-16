@@ -183,6 +183,9 @@ int plugin_screen_open(const integration_meta_t * meta) {
         return 0;
     }
 
+    /* Keep the library loaded for good: its screen (and any LVGL callbacks in
+     * it) may still be alive. With the cache full the handle is simply left
+     * open, and the next open of this app dlopen()s it again (same handle). */
     if (s_plugin_count < MAX_CACHED_PLUGINS) {
         snprintf(s_plugins[s_plugin_count].id, sizeof(s_plugins[s_plugin_count].id), "%s", meta->id);
         s_plugins[s_plugin_count].handle = h;

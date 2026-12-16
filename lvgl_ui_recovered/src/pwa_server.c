@@ -1,25 +1,27 @@
 /* See pwa_server.h.
  *
- * One detached thread per accepted connection so a long-lived SSE stream
- * doesn't block the accept loop or other clients. Handlers are stateless
- * apart from reads of toon_state / ha_state.
+ * FreeToon's own HTTP server on :10081 (PWA_PORT). One detached thread per
+ * accepted connection (at most PWA_MAX_CLIENTS at a time) so a long-lived SSE
+ * stream doesn't block the accept loop or other clients. A request (headers +
+ * body) is read into one 4 KB buffer before dispatch().
  *
- * The only frontend served here is the WASM slave UI (the full LVGL UI
- * compiled to WebAssembly) under /ui/. Bare "/" 302-redirects to /ui/. There
- * is deliberately no separate HTML settings/about page or simple JS app — the
- * WASM UI is the single interface, plus the /api/ endpoints it drives.
- *
- * Routes:
- *   GET  /                  →  302 /ui/   (WASM slave UI)
- *   GET  /ui/…              →  static WASM bundle (index.html/js/wasm)
- *   GET  /api/state         →  one-shot toon_state JSON (legacy / curl)
- *   GET  /api/state/stream  →  SSE: emits on state change + 10s heartbeat
- *   POST /api/setpoint      →  body {"value": "18.50"} → roomSetpoint write
- *   POST /api/program       →  body {"state": -1 (Manual) | 0..3
+ * What it serves:
+ *   - "/" : the remote-control page (remote/index.html, compiled in as
+ *     remote_page.h);
+ *   - the /api/ endpoints the remote page, client-mode Toons (client_link.c)
+ *     and other tools use, e.g.
+ *       GET  /api/state         one-shot toon_state JSON
+ *       GET  /api/state/stream  SSE: emits on state change + heartbeat
+ *       GET  /api/rrd?...       history: FreeToon's own store (#121) or hcb_rrd
+ *       POST /api/setpoint      body {"value": "18.50"} → roomSetpoint write
+ *       POST /api/program       body {"state": -1 (Manual) | 0..3
  *                                     (Comfort/Home/Sleep/Away)}
- *   POST /api/curtain       →  body {"action": "open|close|stop"} via HA
- *
- * All static files live under PWA_ROOT (/mnt/data/pwa/). */
+ *       plus /api/v1/... (REST + SSE), /api/settings, /api/schedule, ...;
+ *   - small HTML settings pages (/homey, /ha, /client, /agenda, /postnl,
+ *     /solar, /schema, /logs, /diag, ...);
+ *   - the web login (/login, /set-password), enforced by auth_gate().
+ * The full list is dispatch(). Other paths answer 404: the old static web UI
+ * under PWA_ROOT (/mnt/data/pwa/) is gone. */
 #define _GNU_SOURCE      /* strcasestr */
 #include "notify_ext.h"
 #include "strutil.h"
@@ -144,9 +146,6 @@ static int on_tile(char refs[TL_SLOTS][TL_REF_LEN + 4], const char * prefix, con
     return 0;
 }
 
-/* Pure-function snapshot of the live state into JSON. Reads volatile shared
- * structs once; safe to call from any thread (the writers update atomically
- * field-by-field — readers tolerate a briefly inconsistent frame). */
 /* Append-helper for the JSON builders below: copies `src` into `dst` (cap
  * `dsz`) replacing JSON-troublesome chars (`"`, `\`, control bytes) with a
  * space. Cheap; good enough for free-text fields like family locations and
@@ -640,9 +639,6 @@ static int handle_state(int fd) {
     return rc;
 }
 
-/* SSE stream — emits a `data: {…}` event whenever the JSON snapshot changes,
- * plus a `: keepalive\n\n` comment every ~10s so proxies don't drop the conn.
- * Loops until the client disconnects (sock_send_all returns -1). */
 /* Proxy /api/tile?z=Z&x=X&y=Y to OpenStreetMap. The WASM client's Life360
  * map needs PNG tiles, but a browser fetch direct to tile.openstreetmap.org
  * gets blocked by cross-origin / referrer-policy / OSM tile-usage rules. The
@@ -795,6 +791,9 @@ static int handle_radar_gif(int fd) {
     fclose(f); return 0;
 }
 
+/* SSE stream — emits a `data: {…}` event whenever the JSON snapshot changes,
+ * plus a `: keepalive\n\n` comment every ~10s so proxies don't drop the conn.
+ * Loops until the client disconnects (sock_send_all returns -1). */
 static int handle_state_stream(int fd) {
     const char * hdr =
         "HTTP/1.1 200 OK\r\n"
@@ -999,7 +998,8 @@ static int handle_install_post(int fd, const char * body, int uninstall) {
 /* GET → array of {state, start_day, start_hour, start_min, end_day, end_hour,
  *                 end_min}; POST replaces the whole list atomically. The LVGL
  * schedule screen and this endpoint share schedule_entries[] — both keep the
- * canonical hcb_config copy in sync via schedule_load/schedule_save. */
+ * thermostat's copy (hcb_config, or thermostat.json on ReToon) in sync via
+ * schedule_load/schedule_save. */
 static int handle_schedule_get(int fd) {
     if (schedule_load() != 0)
         return send_status(fd, 502, "Bad Gateway", "{\"err\":\"load\"}");
@@ -1260,7 +1260,8 @@ static int handle_plugs_get(int fd) {
 /* -------------------------------------------------------------------- */
 /* Carrier-agnostic delivery tracker. State lives in /mnt/data/packages.json
  * (JSON array of {id,label,eta,url,place,status,actual_place,added_at,
- * received_at}). pwa_server is the sole writer; no length cap. PWA + HA
+ * received_at}). pwa_server is the sole writer; the whole file must fit the
+ * ~16 KB buffers below (an add that would not fit is refused). PWA + HA
  * webhook both POST here. Concurrency: a single coarse mutex around the
  * file, fine for handful-per-day write rate. */
 #define PACKAGES_PATH "/mnt/data/packages.json"
@@ -1302,10 +1303,8 @@ static int handle_packages_get(int fd) {
     return sock_send_all(fd, body, strlen(body));
 }
 
-/* Append the POSTed JSON object to the list. Generates id + added_at +
- * defaults status="pending". Caller's body is a single JSON object. */
-/* Notify on package state change — native Toon banner (happ_usermsg), no HA.
- * subType is keyed per package so a later DeleteNotification could clear it. */
+/* Notify on package state change — a Toon notification (notify_show), no HA.
+ * subType is keyed per package (the merchant) so a later delete could clear it. */
 static void notify_pkg_state_change(const char * merchant, const char * label,
                                     const char * old_status, const char * new_status,
                                     const char * eta) {
@@ -1317,6 +1316,9 @@ static void notify_pkg_state_change(const char * merchant, const char * label,
             merchant, label, old_status, new_status);
 }
 
+/* Add the POSTed JSON object (a single object) to the list: generates id +
+ * added_at, defaults status="pending". With merchant + order_id it first looks
+ * for that order and updates it instead (status only moves forward). */
 static int handle_packages_post(int fd, const char * body) {
     char label[128] = "", eta[16] = "", url[256] = "", place[64] = "",
          source[16] = "manual",
@@ -1724,7 +1726,8 @@ static int handle_dz_toggle(int fd, const char * body) {
     return send_status(fd, 404, "Not Found", "{\"err\":\"unknown Domoticz device\"}");
 }
 
-/* -------- full settings page (web mirror of Settings screen) ---------- */
+/* -------- /api/settings: the Settings screen's values as JSON (GET), and
+ * changes to them (POST, only the keys that are present) ---------- */
 static int extract_int(const char * body, const char * key, int * out) {
     float v;
     if (!extract_float(body, key, &v)) return 0;
@@ -2315,9 +2318,11 @@ void pwa_sessions_clear(void) {
     pthread_mutex_unlock(&g_sess_mu);
 }
 
-/* Per-path allowlist — these routes never require auth (the login form
- * itself, the set-password form, and the PWA shell bits that browsers
- * fetch alongside a login page). */
+/* Per-path allowlist — these routes never require auth: the login and
+ * set-password forms, the support pages without secrets (logs, diag,
+ * ketellog), and the endpoints that programs post to without a session
+ * (marketplace app daemons, the boiler-remote heartbeat, notifications);
+ * those handlers do their own checks where noted. */
 static int path_is_public(const char * path) {
     if (!strcmp(path, "/login"))         return 1;
     /* Only public while no password exists (first-run setup). Once one is
@@ -2331,7 +2336,7 @@ static int path_is_public(const char * path) {
      * serves the same file without login anyway. */
     if (!strcmp(path, "/ketellog") || !strcmp(path, "/ketellog?view")) return 1;
     if (!strcmp(path, "/log") || !strcmp(path, "/api/log") || !strncmp(path, "/log?", 5) || !strncmp(path, "/api/log?", 9) || !strncmp(path, "/log/", 5) || !strncmp(path, "/api/log/", 9)) return 1;
-    if (!strncmp(path, "/api/v1/marketplace/", 20)) return 1;
+    if (!strncmp(path, "/api/v1/marketplace/", 20)) return 1;   /* app daemons post their tile state */
     /* inverter app daemon on the Toon itself; the handler refuses other peers */
     if (!strcmp(path, "/api/v1/solar/source")) return 1;
     if (!strncmp(path, "/api/v1/domoticz/device?", 24)) return 1;   /* the same: loopback only */

@@ -270,8 +270,9 @@ static void on_mqtt_apply_click(lv_event_t * e) {
     snprintf(settings.mqtt_pass, sizeof(settings.mqtt_pass),
              "%s", lv_textarea_get_text(ta_mqtt_pass));
     /* Topic list = the currently-checked checkboxes from the discovered
-     * list. If discovery wasn't run, preserve the existing topics so the
-     * user doesn't accidentally wipe their config by clicking Apply. */
+     * list (at most 8: settings.mqtt_topics). If discovery wasn't run,
+     * preserve the existing topics so the user doesn't accidentally wipe
+     * their config by clicking Apply. */
     if (cb_count > 0) {
         settings.mqtt_topic_count = 0;
         for (int i = 0; i < cb_count && settings.mqtt_topic_count < 8; i++) {
@@ -285,7 +286,9 @@ static void on_mqtt_apply_click(lv_event_t * e) {
     }
     settings_save();
     /* Also mirror to /mnt/data/mqtt.cfg: the Itho status subscriber
-     * (ventilation.c) and the HA discovery push (ha_mqtt.c) read that file. */
+     * (ventilation.c) and the HA discovery push (ha_mqtt.c) read that file.
+     * Its format is "host:user:pass": no port (both use 1883), and a ':'
+     * in the user name would split the line wrongly. */
     FILE * f = fopen("/mnt/data/mqtt.cfg", "w");
     if (f) {
         fprintf(f, "%s:%s:%s\n", settings.mqtt_host, settings.mqtt_user,

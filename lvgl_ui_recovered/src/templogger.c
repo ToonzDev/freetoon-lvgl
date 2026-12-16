@@ -3,11 +3,16 @@
  * Records 3 temperatures every 10 minutes (144 points across a 24-hour day):
  *   1. Room temperature (toon_state.indoor_temp)
  *   2. Room setpoint / program temperature (toon_state.setpoint)
- *   3. Outside temperature (weather_display_temp() / buienradar fallback)
+ *   3. Outside temperature (weather_display_temp(): real or feel temperature
+ *      as settings.weather_use_feel says; buienradar file fallback)
  *
  * Persists data to /HCBv2/var/ (symlink to /mnt/data/qmf/var/) in the exact
  * format used by the legacy QML temperaturelogger app, ensuring 100% data
  * compatibility across restarts and firmware switches.
+ *
+ * Slot i is the time of day i x 10 min (local time), not "i samples ago": a
+ * slot keeps the previous day's value until it is sampled again (also when
+ * the reading is invalid then, or FreeToon was not running).
  */
 
 #include "templogger.h"
@@ -67,7 +72,7 @@ static int read_csv_floats(const char * path, float * arr, int max_count, int of
         float v = strtof(ptr, &endp);
         if (endp == ptr) break;
 
-        if (v <= -25.0f) {
+        if (v <= -25.0f) {                 /* the QML app writes -30 for "no reading" */
             arr[count] = TEMPLOGGER_INVALID_VAL;
         } else {
             /* If legacy file had a non-zero offset: real_temp = stored - offset */

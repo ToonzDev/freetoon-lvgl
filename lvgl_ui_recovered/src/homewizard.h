@@ -2,8 +2,10 @@
 #define TOON_HOMEWIZARD_H
 #include <stddef.h>
 
-/* Live state from the two HomeWizard devices on VLAN99.
-   Updated by homewizard_thread (poll every 5s). */
+/* Live state from the HomeWizard devices (P1 meter, water meter or ToonWater,
+   kWh meters, Energy Sockets). Updated by homewizard.c's poller thread: a 2 s
+   loop that polls water every tick and each ESP device (P1, kWh, sockets)
+   only every 5th tick (~10 s), so their small TCP stacks are not exhausted. */
 typedef struct {
     volatile int    connected_p1;
     /* 1 once a poll has been attempted (success or fail) — lets the UI show

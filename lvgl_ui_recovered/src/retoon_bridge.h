@@ -17,8 +17,11 @@
  * temperatures are not on MQTT: they are read from ReToon's
  * /mnt/data/toon-os/config/thermostat.json, and changed only in ReToon.
  *
- * Only on ReToon (platform_is_retoon()); there the thermostat always comes
- * from ReToon, also when FreeToon's client mode is set. */
+ * Only on ReToon (platform_is_retoon()), and not on a ReToon Toon that stays
+ * a client of its master (PLATFORM_RETOON_CLIENT_FLAG, platform.h): main.c
+ * starts the bridge only when client mode is off. Without that flag,
+ * platform_retoon_startup() switches client mode off for the run, so the
+ * thermostat comes from ReToon. */
 
 int  retoon_bridge_start(void);
 

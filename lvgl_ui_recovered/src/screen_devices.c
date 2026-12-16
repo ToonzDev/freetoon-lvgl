@@ -44,8 +44,10 @@ enum { CTL_TOGGLE, CTL_COVER, CTL_RUN };
 
 typedef struct {
     uint8_t    src, ctl;
-    int        idx;          /* HA: device idx, DZ: device idx, HWS: socket slot, EFAN: 0 light / 1 fan */
-    char       key[64];      /* stable id: Hue light id / HA entity / Z-Wave uuid */
+    int        idx;          /* index in the backend's table when built (HA, Homey: a hint, checked
+                              * against key); HWS: socket slot, EFAN: 0 light / 1 fan */
+    char       key[64];      /* stable id: Hue light id / HA entity / Domoticz idx / Homey id /
+                              * Z-Wave uuid */
     char       name[48];
     char       room[48];     /* "" = no room (grouped under its source) */
     lv_obj_t * lbl_state;
@@ -678,7 +680,7 @@ static void refresh_rows(void) {
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (!scr_root || lv_scr_act() != scr_root) return;
-    if (++zw_ticks >= 4) { zw_ticks = 0; zwave_poll(); }   /* Z-Wave state is pulled, not pushed */
+    if (++zw_ticks >= 4) { zw_ticks = 0; zwave_poll(); }   /* Z-Wave state is pulled, not pushed: every 4 s */
     if (hub_sig() != built_sig) rebuild();
     else refresh_rows();
 }

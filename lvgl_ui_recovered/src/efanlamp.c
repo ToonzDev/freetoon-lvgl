@@ -1,4 +1,6 @@
-/* ESPHome native API client — Noise_NNpsk0_25519_ChaChaPoly_SHA256
+/* ESPHome native API client — Noise_NNpsk0_25519_ChaChaPoly_SHA256 — for
+ * the ld2411-ble-fanlamp ESP32 bridge of a ceiling fan with a light (see
+ * efanlamp.h): fan speed and light brightness, read and set.
  *
  * Protocol references:
  *   aioesphomeapi/_frame_helper/noise.py — frame format + handshake
@@ -31,7 +33,8 @@
 /* ── public state ───────────────────────────────────────────────────────── */
 efanlamp_state_t efanlamp = {0};
 
-/* Debug: set EFANLAMP_DEBUG env (or g_ef_verbose) to dump handshake bytes. */
+/* Debug: g_ef_verbose = 1 dumps handshake bytes (the stand-alone test main()
+ * at the end of this file, built with -DEFANLAMP_TEST_MAIN, sets it). */
 static int g_ef_verbose = 0;
 #define DBG(...) do { if (g_ef_verbose) fprintf(stderr, __VA_ARGS__); } while (0)
 static void ef_hex(const char *tag, const uint8_t *d, size_t n) {
@@ -201,7 +204,7 @@ static void noise_mix_key_and_hash(noise_sym_t *s, const uint8_t *ikm, size_t le
     s->has_key = 1;
 }
 
-/* EncryptAndHash(plaintext) → appends ciphertext+tag to buf, advances ptr.
+/* EncryptAndHash(plaintext) → writes ciphertext+tag (pt_len + 16 bytes) to out.
  * plaintext may be NULL/0 (produces 16-byte tag only). */
 static void noise_encrypt_and_hash(noise_sym_t *s,
                                    const uint8_t *pt, size_t pt_len,
@@ -276,7 +279,7 @@ static int sock_recv_all(int fd, uint8_t *buf, size_t len) {
 }
 
 /* Read one Noise frame: [0x01][uint16be: len][data]. Returns data length
- * or -1 on error. buf must be at least 65535 bytes. */
+ * or -1 on error; a frame longer than max (the size of buf) is an error. */
 static int read_noise_frame(int fd, uint8_t *buf, int max) {
     uint8_t hdr[3];
     int rr = sock_recv_all(fd, hdr, 3);
@@ -669,7 +672,6 @@ static void handle_list_services(const uint8_t *pb, size_t pb_len) {
         g_service_key = key;
 }
 
-/* Receive one Noise data frame, decrypt, dispatch. Returns 0 on success. */
 /* shared session state (declared here so recv_and_dispatch can send ping replies) */
 static int g_sock = -1;  /* shared fd, set after connect */
 static noise_ctx_t g_ctx;
@@ -685,6 +687,7 @@ static void send_mark_source_toon_locked(void) {
     send_message(g_sock, &g_ctx, ESPHOME_MSG_EXECUTE_SERVICE, pb, (size_t)(p - pb));
 }
 
+/* Receive one Noise data frame, decrypt, dispatch. Returns 0 on success. */
 static int recv_and_dispatch(int fd, noise_ctx_t *ctx) {
     static uint8_t frame_buf[4096];
     int len = read_noise_frame(fd, frame_buf, (int)sizeof frame_buf);

@@ -1,6 +1,8 @@
 /*
  * Detailed 24-hour weather forecast per day screen.
- * Opened by tapping any of the 5 day cards in screen_forecast.c.
+ * Opened by tapping a day card in screen_forecast.c or a day in
+ * screen_weather14.c; < and > page through the forecast days.
+ * The screen is kept between opens and rebuilt only when the theme changed.
  */
 #include "screen_weather_hourly.h"
 #include "screens.h"
@@ -15,6 +17,8 @@
 #include <string.h>
 #include <time.h>
 
+/* This screen keeps its own light/dark palette instead of theme.h's colours
+ * (with the extra alternating-row, orange and blue shades it needs). */
 #undef THEME_BG
 #undef THEME_CARD_BG
 #undef THEME_TEXT_HI
@@ -126,7 +130,8 @@ static void render_active_day(void) {
     localtime_r(&now, &lt);
     int cur_hour = lt.tm_hour;
 
-    /* Column coordinate offsets */
+    /* Column coordinate offsets (the same numbers as the column titles in
+     * screen_weather_hourly_show(): keep them in step) */
     int col_time_x = SX(16);
     int col_icon_x = SX(120);
     int col_temp_x = SX(230);
@@ -239,6 +244,8 @@ static void render_active_day(void) {
         lv_obj_align(lbl_wind, LV_ALIGN_LEFT_MID, col_wind_x + (int)icon_wind_arrow.header.w + SX(12), 0);
     }
 
+    /* Today: scroll so the row before the current hour is at the top
+     * (row height + the list's 2 px row gap). */
     if (s_active_day == 0 && cur_hour > 1) {
         lv_obj_scroll_to_y(hourly_list, (cur_hour - 1) * (row_h + 2), LV_ANIM_OFF);
     } else {

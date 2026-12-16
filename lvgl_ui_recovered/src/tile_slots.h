@@ -18,7 +18,8 @@
  *   tile_slot_vent=<integration-id>
  *   tile_slot_water=<integration-id>
  * Empty value → built-in behaviour for that slot (HomeWizard P1, Life360,
- * Itho, HWE-WTR respectively).
+ * Itho, HWE-WTR respectively). The later slots (below) are stored as
+ * tile_slot_p1_<n>, tile_slot_home_<n>, tile_slot_dim and tile_slot_p3_<n>.
  *
  * BoxTalk dispatch — when toonui starts, tile_slots_init() scans
  * /mnt/data/integrations/<id>/manifest.json, registers each integration,

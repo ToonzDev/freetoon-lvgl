@@ -145,9 +145,9 @@ static void gas_hour_update(float gas_now) {
     p1esp_state.gas_hour_m3 = delta;
 }
 
-/* Live power. DSMR reports consumption and production as two separate positive
- * sensors; the rest of the UI wants one signed watt figure (negative = export),
- * matching what the HomeWizard's active_power_w gives us. */
+/* Live power (poll_power below). DSMR reports consumption and production as two
+ * separate positive sensors; the rest of the UI wants one signed watt figure
+ * (negative = export), matching what the HomeWizard's active_power_w gives us. */
 /* Set by poll_power so the thread can log *why* it failed. */
 static int last_fail = RS_NO_CONN;
 

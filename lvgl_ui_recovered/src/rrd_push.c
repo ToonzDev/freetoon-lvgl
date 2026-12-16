@@ -211,7 +211,7 @@ static int dev_ok(const char * d) {
     return 1;
 }
 
-/* ---- generic logger helpers (solar_rrd.c) ---- */
+/* ---- generic logger helpers (solar_rrd.c, hist_shadow.c) ---- */
 static pthread_mutex_t g_blk_mtx = PTHREAD_MUTEX_INITIALIZER;
 
 int rrd_logger_device(const char * name, char * dev, size_t devsz) {
@@ -261,7 +261,7 @@ void rrd_meter_loggers_sync(void) {
 
 static void meter_loggers_sync_locked(void) {
     if (settings.client_mode) return;
-    int p1 = settings.energy_source == 1 || settings.energy_source == 2;
+    int p1 = settings.energy_source == 1 || settings.energy_source == 2;   /* HomeWizard or ESPHome P1 */
     char * cfg = NULL;
     for (size_t i = 0; !cfg && i < sizeof rrd_cfg_paths / sizeof rrd_cfg_paths[0]; i++)
         cfg = read_file(rrd_cfg_paths[i]);
@@ -323,10 +323,8 @@ int rrd_meter_loggers_start(void) {
     return 0;
 }
 
-/* What hcb_rrd samples for logger `name`: the device (deviceUuid), its
- * service (deviceSvc) and the state variable (deviceVar), as in its config.
- * 0 = logger found (fields may be empty), -1 = no such logger, -2 = config
- * not readable. The history store's shadow mode samples the same. */
+/* The text of the first <tag> in a logger block into out ("" when missing or
+ * too long). 0 = found. */
 static int block_elem(const char * blk, const char * tag, char * out, size_t outsz) {
     char open[48];
     snprintf(open, sizeof open, "<%s>", tag);
@@ -340,6 +338,10 @@ static int block_elem(const char * blk, const char * tag, char * out, size_t out
     return 0;
 }
 
+/* What hcb_rrd samples for logger `name`: the device (deviceUuid), its
+ * service (deviceSvc) and the state variable (deviceVar), as in its config.
+ * 0 = logger found (fields may be empty), -1 = no such logger, -2 = config
+ * not readable. The history store's shadow mode samples the same. */
 int rrd_logger_source(const char * name, char * dev, size_t devsz, char * svc, size_t svcsz,
                       char * var, size_t varsz) {
     if (hist_own_only()) return -2;

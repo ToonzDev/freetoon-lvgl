@@ -66,7 +66,7 @@ static int jstring(jp_t * j, char * out, size_t osz) {
         case 'n': put(out, osz, &o, '\n'); break;
         case 't': put(out, osz, &o, '\t'); break;
         case 'r': put(out, osz, &o, '\r'); break;
-        case 'b': case 'f': break;
+        case 'b': case 'f': break;               /* backspace / form feed: dropped */
         case 'u': {
             if (j->end - j->p < 4) return 0;
             int v = 0;
@@ -125,7 +125,7 @@ static int skip_scalar(jp_t * j) {
 }
 
 static int skip_value(jp_t * j, int depth) {
-    if (depth > 64) return 0;
+    if (depth > 64) return 0;                    /* bounds the recursion on a hostile body */
     int c = peek(j);
     if (c == '"') return jstring(j, NULL, 0);
     if (c == '{' || c == '[') {

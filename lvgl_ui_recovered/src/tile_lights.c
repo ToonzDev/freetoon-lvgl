@@ -21,7 +21,7 @@ static char * slot_str(int slot) {
 }
 #define SLOT_SZ (sizeof settings.tile_light1)
 
-static int g_capacity = 2;
+static int g_capacity = 2;       /* places the tile shows now (set by the home screen) */
 void tl_set_capacity(int n) { g_capacity = n < 1 ? 1 : n > TL_SLOTS ? TL_SLOTS : n; }
 int  tl_capacity(void)      { return g_capacity; }
 
@@ -32,6 +32,8 @@ static int zw_get(int i, zwave_dev_t * d) {
     return zwave_switch_count_cached() > 0 && zwave_get_switch(i, d);
 }
 
+/* Domoticz counts when it is on here, or on a client Toon that got the
+ * master's Domoticz devices through client_link.c. */
 static int dz_active(void) {
     return settings.enable_domoticz || (settings.client_mode && domoticz_state.count > 0);
 }

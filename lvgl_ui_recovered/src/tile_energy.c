@@ -72,8 +72,8 @@ void et_tile_build(lv_obj_t * t, int ew, int eh, lv_obj_t ** main_out, lv_obj_t 
 }
 
 void et_tile_update(int slot_active) {
-    /* Energy tile — live power + cumulative gas. Skip when a marketplace integration
-       has taken over this slot. */
+    /* Energy tile — live power, the dynamic price and today's gas. Skip when a
+       marketplace integration has taken over this slot. */
     if (!slot_active) {
         if (lbl_energy_w) {
             if (energy_connected())
@@ -81,9 +81,10 @@ void et_tile_update(int slot_active) {
             else
                 ui_label_set_text(lbl_energy_w, energy_offline_label());
         }
-        /* Dynamic contract (#44): the current all-in price, top right,
+        /* Dynamic contract (#44): the current all-in price, under the watts,
          * coloured cheap / normal / expensive against today's quartiles,
-         * plus the start of the cheapest 2-hour block. */
+         * plus the start of the cheapest 2-hour block (wide tiles only, and
+         * not when that block is the current hour). */
         if (lbl_energy_today) {
             double mk, q1, q3;
             if (ep_dynamic(EP_ELEC) && ep_market_at(EP_ELEC, (long)time(NULL), &mk)) {

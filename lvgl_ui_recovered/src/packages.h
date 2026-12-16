@@ -3,10 +3,12 @@
 
 #include "lvgl/lvgl.h"
 
-/* Poller thread + banner queue for the HA-side delivery tracker.
+/* MQTT subscriber + banner queue for the HA-side delivery tracker.
  *
- * - Background thread polls HA's sensor.pkg_state_map every 15s,
- *   diffs against the cached map, queues a banner per state advancement.
+ * - packages_start() hands mqtt_client our callback: home/packages/banner
+ *   events are queued as they come; the retained home/packages/state map is
+ *   diffed against the cached status ranks and queues a banner per state
+ *   advancement (a safety net for a missed banner event).
  * - packages_banner_attach(parent) creates a banner widget pinned to the
  *   top of `parent` (home screen + dim screen each get one). Widget is
  *   invisible when the queue is empty; tap dismisses the top entry. */

@@ -90,6 +90,7 @@ static void on_lt_sp_toggle(lv_event_t * e) {
 void sp_tile_update(void) {
     if (!tile) return;
     zwave_dev_t d;
+    /* the tile shows one plug: the first Z-Wave switch in the list */
     if (zwave_get_switch(0, &d)) {
         char lb[64];
         if (lbl_lt_sp_name) ui_label_set_text(lbl_lt_sp_name, zwave_label(&d, lb, sizeof lb));

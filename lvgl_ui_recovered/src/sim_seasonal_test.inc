@@ -303,7 +303,8 @@ static int seasonal_test(const char * outdir) {
             }
             SEA_CHECK(hung, "christmas: ornament %d (%d,%d) hangs on nothing visible", i, (b[0] + b[2]) / 2, b[1]);
         }
-        /* 30 s: the lights change 3 to 5 times, not more */
+        /* 30 s at one change per 6 to 10 s: 2 to 5 changes (with 10 s
+         * gaps a 30 s window can hold only 2), never more */
         for (int i = 0; i < 30000 / 35; i++) { lv_tick_inc(35); lv_timer_handler(); }
         anim_overlay_xmas_stats(NULL, NULL, NULL, &ls1);
         SEA_CHECK(ls1 - ls0 >= 2 && ls1 - ls0 <= 5, "christmas: the lights changed %d times in 30 s", ls1 - ls0);

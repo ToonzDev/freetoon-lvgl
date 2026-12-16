@@ -62,7 +62,7 @@ static void flow_set(int f);
 
 /* ------------------------------------------------- meter (sensor) model */
 /* Resources we let the user choose; anything else already configured
- * (e.g. water) is preserved untouched on save. */
+ * (e.g. water on hdrv_p1, see res_managed) is preserved untouched on save. */
 typedef struct { const char * nl, * en; const char * sensor[4]; const char * opt_nl[4], * opt_en[4]; int n; } res_t;
 static const res_t RES[] = {
     { "Elektriciteit", "Electricity", { NULL, "p1Elec", "analogElec", "laserElec" },
@@ -174,7 +174,7 @@ static void build_editor(void) {
 static const char * editor_apply(void) {
     const char * s[NRES];
     for (int r = 0; r < NRES; r++) s[r] = RES[r].sensor[g_sel[r]];
-    /* analog input 1 = elec or solar, analog input 2 = gas or heat */
+    /* analog input 1 = elec or solar, analog input 2 = gas, heat or (v4) water */
     if (s[0] && s[3] && !strcmp(s[0], "analogElec"))
         return tr("Analoog elektriciteit en zon gebruiken dezelfde ingang - kies er een.",
                   "Analog electricity and solar share one input - pick one.");

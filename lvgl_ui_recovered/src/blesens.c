@@ -42,6 +42,8 @@ static int   g_evq_n;
 
 /* ------------------------------------------------------------ the picks */
 
+/* settings.ble_sensors -> g_pick (the format is in blesens.h); then the seen
+ * devices are matched to their pick again */
 static void picks_parse_locked(void) {
     g_npick = 0;
     const char * s = settings.ble_sensors;
@@ -514,6 +516,8 @@ int blesens_tile_text(const char * id, char * title, size_t tn, char * main, siz
 
 /* ------------------------------------------------------------ actions (UI thread) */
 
+/* The weekly program is on: program_state PROG_BASE (1), PROG_TEMPOVERRIDE (2),
+ * 3 or PROG_LOCKEDBASE (8) (boxtalk.h), or a temporary setpoint over the program. */
 static int program_on(void) {
     int ps = toon_state.program_state;
     return (ps == 1 || ps == 2 || ps == 3 || ps == 8) || boxtalk_temp_override_origin() >= 0;

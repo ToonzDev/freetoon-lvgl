@@ -2,7 +2,7 @@
  * Chooser for the Verlichting home tile: which light each of its places
  * shows (up to TL_SLOTS). The places are chips at the top: pick one, then
  * tap a light in the list (Domoticz, Home Assistant, Homey, Hue lamps and
- * rooms, Z-Wave) to put it there; tapping the light that is already there
+ * rooms, Z-Wave, HomeWizard sockets) to put it there; tapping the light that is already there
  * clears the place. A light moves when it was on another place. Places the
  * tile is too small for are greyed: make the tile bigger in the layout
  * editor to show them.
@@ -30,6 +30,8 @@
 #include <stdint.h>
 
 
+/* Room for every source's full list; the 40 spare covers the Z-Wave switches and
+ * HomeWizard sockets. */
 #define TLS_MAX (DOMOTICZ_MAX_DEV + HA_DEVICE_MAX + HY_MAX_DEV + HUE_MAX_LIGHTS + HUE_MAX_GROUPS + 40)
 
 typedef struct {
@@ -54,6 +56,9 @@ static unsigned long built_sig = 0;
 static int dz_on(void) { return settings.enable_domoticz || (settings.client_mode && domoticz_state.count > 0); }
 static int hue_on(void) { return settings.hue_enabled && hue_state.connected; }
 
+/* A cheap fingerprint of what the list would hold (device counts per source):
+ * the 1 s timer rebuilds the list only when it changes, else it just updates
+ * the marks. */
 static unsigned long sig(void) {
     unsigned long h = 5381u;
     h = h * 33u + (unsigned long)(dz_on() ? domoticz_state.count : -1);

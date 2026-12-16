@@ -2,15 +2,16 @@
  * Weekly schedule screen.
  *
  * Layout:
- *   Header:        back btn, "Schedule" title.
+ *   Header:        ui_page title "Weekschema" + X, the pre-heating toggle left of the X.
  *   Day chips:     [Mon][Tue][Wed][Thu][Fri][Sat][Sun] — selected highlighted.
- *   Timeline grid: 7 rows × 24h, colored blocks per entry, "now" marker.
+ *   Timeline grid: 7 day columns × 24h top to bottom, colored blocks per entry, "now" marker.
  *   Day detail:    list of switch points for the selected day, each row has
- *                  time + state + [Edit] + [Delete]. Bottom: [+ Add point].
+ *                  time + state + [Edit]. Bottom: [+ Schakelpunt] and [Kopieer dag].
  *
- * Edit modal: time + state buttons, [Save] / [Cancel] / [Delete].
+ * Edit modal: time + state buttons, [Save] / [Cancel] / [Delete]. Changes are PIN-gated.
  *
- * On any change we call schedule_save() which writes back via hcb_config.
+ * On any change we call schedule_save() (schedule.c), which writes the program to
+ * hcb_config, to the master in client mode, or to toon-boilerd's thermostat.json on ReToon.
  */
 #include "screens.h"
 #include "i18n.h"
@@ -91,7 +92,7 @@ static void on_chip_tap(lv_event_t * e) {
 
 /* ---------- timeline (vertical layout) ---------- */
 static void rebuild_timeline(void) {
-    /* Clear all children of timeline_box except the now-line. */
+    /* Clear all children of timeline_box, the now-line too (it is drawn again at the end). */
     lv_obj_clean(timeline_box);
     timeline_now_line = NULL;
 
@@ -497,8 +498,9 @@ static void close_modal(void) {
     if (edit_modal) { lv_obj_del(edit_modal); edit_modal = NULL; }
 }
 
-/* Compute the end-time of an entry as "next switch point on the same day,
-   or 23:59 if last." For simplicity new entries default to a 1-hour window. */
+/* A placeholder end for a new entry: one hour after its start. schedule_save()
+   sets every entry's end to the next switch point anyway (on ReToon the
+   ends are worked out that way when thermostat.json is read back). */
 static void fill_end_for_new(schedule_entry_t * e) {
     e->end_min  = e->start_min;
     e->end_hour = (e->start_hour + 1) % 24;

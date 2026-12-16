@@ -1,6 +1,7 @@
 /* Flame flicker of the heating glyphs: the radiator glyph (icon_radiator,
  * _1 .. _4) on the dim screens, the home thermostat tile and the thermostat
- * screen, and the plain flame (icon_flame, _1 .. _4) of the round thermostat. */
+ * screen, and the plain flame (icon_flame, _1 .. _4) of the round thermostat
+ * tile and of the dim screen's state line. */
 #include "lvgl/lvgl.h"
 #include "icons.h"
 #include "ui_lazy.h"

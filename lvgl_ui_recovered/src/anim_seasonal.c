@@ -1,3 +1,5 @@
+/* anim_seasonal.c: the calendar of the seasonal overlay effects (see
+ * anim_seasonal.h for the table). Pure date arithmetic, host-testable. */
 #include "anim_seasonal.h"
 
 /* Day of the year (0-based, like tm_yday) of a month and day in a year. */

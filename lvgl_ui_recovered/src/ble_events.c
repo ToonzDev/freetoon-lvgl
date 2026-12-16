@@ -22,7 +22,7 @@ int ble_events(ble_evstate_t * s, const ble_reading_t * r, time_t now, ble_event
     int nb = r->nbtn < BLE_MAX_BUTTONS ? r->nbtn : BLE_MAX_BUTTONS;
     for (int b = 0; b < nb; b++) {
         int e = r->btn[b];
-        if (e == BLE_BTN_NONE) { s->btn_last[b] = 0; continue; }
+        if (e == BLE_BTN_NONE) { s->btn_last[b] = 0; continue; }   /* released: the next press counts as new */
         int fresh = with_pid || s->btn_last[b] != e || now - s->btn_at[b] > BLE_EV_REPEAT_S;
         s->btn_last[b] = (uint8_t)e;
         s->btn_at[b] = now;

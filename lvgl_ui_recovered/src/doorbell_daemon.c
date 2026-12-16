@@ -2,14 +2,15 @@
  * doorbell_daemon — tiny HTTP shim that lets Home Assistant (or any
  * webhook source) flip the Toon's live-video tile on and off.
  *
- *   POST /show     -> toonui camera_open()   (video appears)
- *   POST /hide     -> toonui camera_close()  (video disappears)
+ *   POST /show     -> toonui video_open()    (video appears; /doorbell = same)
+ *   POST /hide     -> toonui video_close()   (video disappears)
  *   GET  /status   -> 200 OK, "{\"ok\":true}\n"
  *
- * GET is accepted too for /show and /hide (curl test convenience). The
- * daemon never touches LVGL or the VPU directly -- it forwards the
- * command to toonui over a UNIX socket (/tmp/toonui.cmd), and toonui's
- * camera_open/close does the SIGUSR1/SIGUSR2 to vpu_stream and the
+ * The method is not checked, so GET works too for /show and /hide (curl
+ * test convenience). The daemon never touches LVGL or the VPU directly --
+ * it forwards the command to toonui over a UNIX socket (/tmp/toonui.cmd,
+ * ui_cmd.c), and toonui's video_open/close does the SIGUSR1/SIGUSR2 to
+ * vpu_stream and the
  * cutout/overlay setup. Keeps all UI state inside toonui where it
  * belongs and means the daemon is stateless / safe to restart.
  *
@@ -83,7 +84,8 @@ static int notify_toonui(const char * cmd)
 }
 
 /* Very small HTTP/1.x parser. We only need the request line + headers,
- * body is ignored. Buffer is whatever read() gave us. */
+ * body is ignored. Buffer is whatever one read() gave us: headers split
+ * over several TCP segments are not reassembled. */
 static int parse_request(const char * buf, int len,
                          char * method, int method_sz,
                          char * path,   int path_sz,

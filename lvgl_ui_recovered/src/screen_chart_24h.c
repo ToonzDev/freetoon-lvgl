@@ -6,6 +6,8 @@
  *   - Up to 4 series with custom colors, names, and live fields
  *   - Interactive legend chips: tap to toggle series visibility on/off
  *   - 144 data points across the 24 hours (1 sample every 10 minutes)
+ *     indexed by the 10-minute slot of the day, so left of the "Now" cursor
+ *     is today and right of it is still yesterday
  *   - X-axis from 00:00 to 24:00 with 2-hour intervals
  *   - Vertical "Now" cursor line showing current time of day with date badges
  *   - Auto-scaling + manual ▲ / ▼ / Auto adjustment buttons
@@ -239,7 +241,10 @@ static void load_series_data(void) {
             g_ctx->series[2].live_val = snap.latest_outside;
         }
     } else {
-        /* Generic file loader for third-party integrations */
+        /* Generic file loader for third-party integrations: up to 144 numbers
+         * (space, comma or newline separated), value i = 10-minute slot i of
+         * the day, laid out like templogger's ring. Values outside
+         * -25..150 stay "no data". */
         time_t now = time(NULL);
         struct tm tm;
         localtime_r(&now, &tm);

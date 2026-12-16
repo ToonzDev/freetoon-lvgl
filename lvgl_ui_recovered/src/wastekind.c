@@ -1,9 +1,14 @@
+/* wastekind.c: map a waste-collection label (any provider, Dutch or English) to a
+ * waste_kind_t, and give each kind its icon colour. See wastekind.h. */
 #define _GNU_SOURCE
 #include "wastekind.h"
 #include <string.h>
 #include <strings.h>
 
-/* Key words per kind (matched anywhere in the label, ignoring case). */
+/* Key words per kind (matched anywhere in the label, ignoring case). When several
+ * words match, the one that starts earliest in the label wins (so "Plastic, metaal en
+ * drankkartons" is PMD, not paper via "karton"). Short stems like "pap",
+ * "plast" and "organi" catch the plural and compound spellings. */
 static const struct { const char * word; waste_kind_t kind; } KEYS[] = {
     { "rest", WK_REST },   { "grijs", WK_REST },  { "huisvuil", WK_REST }, { "residual", WK_REST }, { "general", WK_REST },
     { "gft", WK_GFT },     { "groen", WK_GFT },   { "tuin", WK_GFT },      { "organi", WK_GFT },    { "keuken", WK_GFT },

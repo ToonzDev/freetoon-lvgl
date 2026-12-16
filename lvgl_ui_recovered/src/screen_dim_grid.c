@@ -1,7 +1,10 @@
 /*
- * Dim/ambient screen — pure black background, large white clock plus
- * indoor temp and setpoint. Tap anywhere to wake.
- * No colour, no icons; this is the screen we want visible while idle.
+ * Dim/ambient screen — the screen shown while idle: a black background with
+ * a large clock, the indoor temperature and setpoint, and the blocks of the
+ * "Dim indeling" (weather, forecast, waste, family, vent, energy, agenda,
+ * rain, ...) each at its own grid cell (g_dim_blocks, layout.c). Muted
+ * colours and small icons; with "Thema ook op dimscherm" each block also gets
+ * a tile in the theme's colours. Tap anywhere to wake.
  */
 #include "screens.h"
 #include "ui_style.h"
@@ -60,8 +63,7 @@ static lv_obj_t * lbl_waste = NULL;
 static int waste_box_w = 0;                 /* width of the waste block, so two icons can shrink to fit */
 static lv_obj_t * waste_box_ptr = NULL;
 static wxb_t * dim_fc_blk[WEATHER_FORECAST_DAYS];
-/* City header above the forecast strip — mirrors the home tile. */
-/* Life360 — stacked TOP_RIGHT under lbl_outside, opposite the waste block. */
+/* Life360 — two lines stacked top-right in the FAMILY block. */
 static lv_obj_t * dim_lbl_life360_a = NULL;
 static lv_obj_t * dim_lbl_life360_b   = NULL;
 #define MAX_DIM_AGENDA_ROWS 12
@@ -79,11 +81,11 @@ static int        dim_vent_period_ms = 0; /* current spin animation period */
 static lv_timer_t * refresh_timer = NULL;
 
 /* ---- customizable dim layout ------------------------------------------------
- * Each peripheral block (weather/waste/family/vent/thermo/forecast) renders its
- * widgets INSIDE a transparent container placed at its grid cell, and its content
- * is laid out relative to that container. So what the "Dim indeling" editor shows
- * (a labelled rectangle per cell) is exactly where the block's content lands —
- * true WYSIWYG. The clock + date stay centered and are NOT part of this. */
+ * Each block (clock, date, weather, waste, family, vent, thermo, forecast, ...)
+ * renders its widgets INSIDE a transparent container placed at its grid cell
+ * (dim_box()), and its content is laid out relative to that container. So what
+ * the "Dim indeling" editor shows (a labelled rectangle per cell) is exactly
+ * where the block's content lands — true WYSIWYG. */
 /* "Thema ook op dimscherm" (settings.dim_theme): a tile behind each block, in the
  * colour its home tile has (Kleurrijk: each its own; the other dark themes: the
  * card colour), on the theme's background. A separate object behind the block,
@@ -308,9 +310,9 @@ static void en_set_bar(lv_obj_t * fill, lv_obj_t * lbl,
     ui_label_set_text(lbl, b);
 }
 
-/* One vertical segmented bar (classic Toon style) inside the energy/gas block:
- * 12 stacked segment rectangles lighting up bottom->top (green -> yellow),
- * with a value label positioned underneath it. */
+/* Vertical segmented bars (classic Toon style, en_make_vbar() below): 12 stacked
+ * segment rectangles lighting up bottom->top (the lower 7 in the bar's low
+ * colour, the rest in its high colour), with a value label underneath. */
 /* Largest font from `fonts` (big → small) whose rendering of `sample` fits
  * max_w wide and max_h tall; the last entry when none fits. */
 static const lv_font_t * en_pick_font(const lv_font_t * const * fonts, int n,
@@ -910,13 +912,6 @@ static void refresh_cb(lv_timer_t * t) {
         }
     }
 
-    /* Burner state — symbol-first now. CH-heating shows just the target
-       degrees ("-> 90 C", red); DHW shows a faucet + water-drop icon pair
-       (no text — the icons say it). Idle hides everything so the dim
-       screen stays clean. */
-    /* Live water-flow indicator on dim, right side below the radiator slot
-     * so it can co-exist with the CH flame. Same visibility rules as the
-     * home-tile version: drop+L/m while pouring, "+X.X L" briefly after. */
     /* Water: ONE tap, red while the boiler makes hot water, blue for cold
      * water only, with the water flow ("8.5 L/m", or "+12.0 L" just after;
      * energy.h: HomeWizard, meter adapter, Eneco) next to it in the same
@@ -990,10 +985,8 @@ static void refresh_cb(lv_timer_t * t) {
         }
     }
 
-    /* Forecast strip — 3-hourly to match home screen. Falls back to daily
-     * if the hourly feed hasn't populated yet (first 30 s after boot). */
-    /* Life360 — top-right stack under the outside temp. Name prefix +
-     * address; colour still identifies who's who. Hidden until data lands. */
+    /* Life360 — two lines in the FAMILY block. Name prefix + address;
+     * colour still identifies who's who. Hidden until data lands. */
     if (dim_lbl_life360_a) {
         if (ha_state.loc_a[0]) {
             ui_label_set_text_fmt(dim_lbl_life360_a, "%s: %s",
@@ -1058,7 +1051,8 @@ static void refresh_cb(lv_timer_t * t) {
                     snprintf(t2, sizeof t2, "%s", p2);
                     size_t n = strlen(t1); while (n && t1[n-1] == ' ') t1[--n] = 0;
                 }
-                /* the dim screen is always black: dark-background colours, also in light mode.
+                /* the dim screen is always dark (black, or a dark theme's background with
+                 * "Thema ook op dimscherm", which is off in Licht): dark-background colours.
                  * The icons are 80 px; two side by side shrink so they fit a narrow (2 wide) block. */
                 int isz = 80;
                 if (t2[0] && waste_box_w > 0 && waste_box_w - 6 < 2 * 80 + 4) isz = (waste_box_w - 6 - 4) / 2;
@@ -1102,9 +1096,10 @@ static void refresh_cb(lv_timer_t * t) {
         }
     }
 
-    /* Energy block: power now (W, white) + gas trailing-hour (m³/h, amber) + solar (W, gold) + electricity day (kWh),
-     * each a value + fixed-full-scale mini-bar. Gas needs the P1; energy follows
-     * settings.energy_source (Toon vs HWE); solar follows energy_solar_w().
+    /* Energy block: power now (W) + gas today (m³; the trailing hour in m³/h when
+     * there is no day total) + solar (W) + electricity day (kWh), each a value +
+     * fixed-full-scale mini-bar. Energy follows settings.energy_source (Toon vs
+     * HWE); solar follows energy_solar_w().
      * The whole block can be toggled off via the existing show_dim_bars setting. */
     if (en_pwr_lbl || en_gas_lbl || en_sol_lbl || en_eday_lbl) {
         int   e_conn = energy_connected();
@@ -1178,7 +1173,7 @@ static void refresh_cb(lv_timer_t * t) {
         }
 
         float er = e / DIM_E_FULL_W;
-        float gr = (g_today >= 0) ? (g / 5.0f) : (g / DIM_G_FULL_M3H);
+        float gr = (g_today >= 0) ? (g / 5.0f) : (g / DIM_G_FULL_M3H);   /* full bar: 5 m³ a day */
         float sr = s / DIM_E_FULL_W;
         float max_kwh = (settings.dim_elec_max_kwh > 0) ? (float)settings.dim_elec_max_kwh : 15.0f;
         float edr = (ed > 0) ? (ed / max_kwh) : 0.0f;
@@ -1268,8 +1263,9 @@ static void refresh_cb(lv_timer_t * t) {
     }
 }
 
-/* Built once and kept: re-apply the big font (thin/bold setting) on every
- * load; refresh_cb() then re-aligns the clock and the icons. */
+/* Built once and kept: apply_big_font() below re-applies the big font
+ * (thin/bold setting) on every load; refresh_cb() then re-aligns the clock
+ * and the icons. */
 /* Widest rendering of two digits whose first one is first_lo..first_hi. */
 static int clock_pair_w(const lv_font_t * f, char first_lo, char first_hi) {
     int best = 0;
@@ -1350,7 +1346,8 @@ lv_obj_t * screen_dim_grid_create(void) {
     lv_obj_add_event_cb(scr_root, on_wake_tap, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(scr_root, on_screen_loaded, LV_EVENT_SCREEN_LOADED, NULL);
 
-    /* Clock — custom 96pt Montserrat inside its customizable dim box (DB_CLOCK) */
+    /* Clock — the big dim font, or a step smaller when it does not fit
+     * (clock_font()), inside its customizable dim box (DB_CLOCK) */
     lv_obj_t * bx_clock = dim_box(DB_CLOCK, NULL, NULL);
     bx_clock_box = bx_clock;
     const lv_font_t * clk_f = clock_font();   /* fits the block (sets clock_gap) */
@@ -1393,17 +1390,10 @@ lv_obj_t * screen_dim_grid_create(void) {
      * Within a box, offsets are raw px (the box is already cell-sized). ===== */
     const int t1 = (DISP_VER < 600); (void)t1;
 
-    /* ---- WEATHER: [icon + temp] as ONE centred row, "Buiten" under it,
-     * moon bottom-left. Keeping icon+temp in a flex row means the sun always
-     * sits right next to the temperature and the pair stays centred in the
-     * block — no matter how wide the block is — instead of the icon flying to
-     * the left edge and the temp to the right edge. ---- */
+    /* ---- WEATHER ---- */
     int wbw = 0, wbh = 0;
     lv_obj_t * bx_w = dim_box(DB_WEATHER, &wbw, &wbh);
 
-    /* Outside temp in the same big font as the room temp (readable from
-     * across the room), weather icon centred underneath, no caption. The
-     * text falls back to "8.4°" / "8°" when the block is too narrow. */
     /* The generic "weather now" block (wxblock.c): temperature, icon under it
      * with the other temperature beside the icon, the place under that when the
      * block has room. It picks the biggest dim font that fits the block. */
@@ -1424,8 +1414,6 @@ lv_obj_t * screen_dim_grid_create(void) {
     if (wh < 24) wh = 24;
     dim_wxn = wxn_create(bx_w, 0, wy, wbw > 0 ? wbw : SX(300), wh,
                          WXN_DIM | WXN_ICON_BELOW | WXN_PLACE);
-
-    /* Moon phase icon removed per CR11 */
 
     /* Moon phase icon removed per CR11 */
 
@@ -1499,8 +1487,8 @@ lv_obj_t * screen_dim_grid_create(void) {
     lbl_burner   = NULL;
 
     /* Status row under the setpoint line: radiator (CH firing), then one tap
-     * (red: hot water, blue: cold water only) with the HomeWizard flow
-     * ("12.4 L/m") next to it.
+     * (red: hot water, blue: cold water only) with the water flow
+     * ("12.4 L/m", energy.h) next to it.
      * A flex row, centred, so whatever is visible sits side by side and the
      * row re-centres when an icon appears or the text changes. (The water
      * flow used to be a separate row in the radiator's spot: user photo of
@@ -1567,8 +1555,9 @@ lv_obj_t * screen_dim_grid_create(void) {
     lv_obj_set_style_text_align(dim_vent_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(dim_vent_lbl, vbw - 4);
     /* The fan IMG object is 80px tall (zoom only shrinks the drawn pixels, not
-     * the layout box), so the label must clear y=88, not y=52, or it lands on
-     * the fan — same offset the waste block uses for its 80px bin glyph. */
+     * the layout box, which starts at y=8), so the label goes at y=84, not
+     * y=52, or it lands on the fan — about the offset the waste block uses
+     * for its 80px bin glyph. */
     ui_obj_align(dim_vent_lbl, LV_ALIGN_TOP_MID, 0, 84);
     ui_obj_add_flag(dim_vent_lbl, LV_OBJ_FLAG_HIDDEN);
 
@@ -1603,7 +1592,7 @@ lv_obj_t * screen_dim_grid_create(void) {
     for (int i = 0; i < WEATHER_FORECAST_DAYS; i++)
         dim_fc_blk[i] = dim_fc_build(bx_c, i * col_w, 0, col_w, fch);
 
-    /* ---- STROOM (power) + GAS + ZON: separate single-metric blocks, each a value +
+    /* ---- STROOM (power) + GAS + ZON + STROOM DAG: separate single-metric blocks, each a value +
      * mini-bar. Independent so they can be placed/sized on their own. ---- */
     int ebw = 0, ebh = 0; lv_obj_t * bx_e = dim_box(DB_ENERGY, &ebw, &ebh);
     en_pwr_w = ebw - 8;
@@ -1668,8 +1657,8 @@ lv_obj_t * screen_dim_grid_create(void) {
         dim_climate_update();
     }
 
-    /* ---- Ketel (DB_BOILER): flow, return, CH pressure as three
-     * "caption  value" rows. Both Toons. ---- */
+    /* ---- Ketel (DB_BOILER): flow, return, CH pressure and modulation as
+     * "caption  value" rows (modulation only for OpenTherm). Both Toons. ---- */
     dim_bo_flow = dim_bo_ret = dim_bo_pres = dim_bo_mod = NULL;
     if (g_dim_blocks[DB_BOILER].visible) {
         int bbw = 0, bbh = 0;

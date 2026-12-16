@@ -1,3 +1,4 @@
+/* wxicon.c: the layered, tinted weather icon and its animation scheduler (see wxicon.h). */
 #include "wxicon.h"
 #include "icons.h"
 #include "settings.h"
@@ -257,6 +258,8 @@ static uint32_t mix(uint32_t c, int pct) {           /* c moved pct % towards wh
     return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
 }
 
+/* The layers for a Buienradar icon letter ("a" clear, "b" partly cloudy, ...);
+ * the letter doubled ("aa", "bb") is the night version: moon instead of sun. */
 static kind_t pick(const char * l, int moon_layer) {
     kind_t k;
     memset(&k, 0, sizeof k);

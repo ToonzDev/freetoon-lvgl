@@ -19,7 +19,8 @@
  *   - __libc_start_main got a new version at 2.34 (CRT change);
  *     @GLIBC_2.4 is still there.
  *   - C23-mode __isoc23_*: alias to __isoc99_*@GLIBC_2.7 (same ABI for
- *     the format-string features we use).
+ *     the format-string features we use); __isoc23_strtol has no __isoc99
+ *     twin and goes to plain strtol@GLIBC_2.4 (differs only in 0b prefixes).
  *   - stat at 2.33: 32-bit stat ABI hasn't changed; @GLIBC_2.4 works.
  *   - fcntl at 2.28: same -- old @GLIBC_2.4 is still callable.
  *   - fmod at 2.38: Debian/glibc's _Float128 update; plain @GLIBC_2.4

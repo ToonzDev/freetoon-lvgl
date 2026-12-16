@@ -7,8 +7,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#define BG_NICE        5
-#define BG_LOCK_WAIT_S 120
+#define BG_NICE        5     /* nice level of a background fetch, so touch and drawing win */
+#define BG_LOCK_WAIT_S 120   /* longest wait for the turn; then the job runs anyway */
 #define BG_USER_MAX_S  20    /* how long a job stays at BG_PRIO_USER */
 #define BG_TURN_MAX_S  150   /* a turn held longer than this (a hung job) is taken over */
 

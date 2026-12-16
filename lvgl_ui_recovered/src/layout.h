@@ -136,15 +136,16 @@ void layout_type_min(int type, int * min_w, int * min_h);
  * it), or NULL if none. */
 const layout_tile_t * layout_find(int type);
 
-/* 1 if home page `page` (0 = page 1, 1 = page 2) can show tile type `type`:
- * page 2 only renders integration slots and the rain tile. */
+/* 1 if home page `page` (0 = page 1, 1 = page 2, 2 = page 3) can show tile
+ * type `type`: pages 2 and 3 only render integration slots and the rain tile. */
 int layout_type_fits_page(int type, int page);
 
 /* "Push & re-pack" reflow. `moved` is already at its desired col/row/w/h; shove
- * the other visible page-0 tiles straight down to clear any collision with it,
- * then pull them back up to close the gaps (moved stays pinned where the user
- * dropped it). Mutates L in place. Returns 1 on success, 0 if a tile can no
- * longer fit on the grid — in which case the caller should discard L and revert. */
+ * the other visible tiles on its page straight down to clear any collision with
+ * it, then pull them back up to close the gaps (moved stays pinned where the user
+ * dropped it). When that can't fit, a fill-any-hole re-pack is tried instead.
+ * Mutates L only on success. Returns 1 on success, 0 if a tile can no longer fit
+ * on the grid — L is then unchanged and the caller should revert the move. */
 int layout_reflow_push(layout_t * L, int moved);
 
 #endif

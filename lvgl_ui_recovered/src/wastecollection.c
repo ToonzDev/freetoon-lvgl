@@ -1,7 +1,10 @@
 /*
- * HVC Groep waste-collection client. Polls 6× per day. Reads postcode +
- * huisnummer from /mnt/data/tsc/wastecollection.userSettings.json so the
- * existing TSC plugin config is reused without duplication.
+ * Waste-collection client. Fetches every 4 hours (6× per day) from, in order
+ * of preference: a provider plugin (the wastefetch helper), a direct iCal URL,
+ * or the legacy HVC Groep REST API. The HVC path takes postcode + huisnummer
+ * from FreeToon's own settings, else from
+ * /mnt/data/tsc/wastecollection.userSettings.json so the existing TSC plugin
+ * config is reused without duplication.
  */
 #include "wastecollection.h"
 #include "bgjob.h"
@@ -94,8 +97,8 @@ static int fetch_afvalstromen(void) {
     snprintf(url, sizeof(url),
         "https://inzamelkalender.hvcgroep.nl/rest/adressen/%s/afvalstromen",
         waste_state.bag_id);
-    /* The full response can be ~250 KB but each entry is small; we walk
-       record-by-record to keep the buffer manageable. */
+    /* The full response can be ~250 KB, so it gets a static 300 KB buffer
+       (static: too big for the thread's stack). */
     static char body[300 * 1024];
     if (http_fetch(url, body, sizeof(body)) != 0) return -1;
 
@@ -341,8 +344,9 @@ void waste_shorten_label(const char * in, char * out, size_t outsz) {
 
 /* Up to max_n soonest UPCOMING pickup dates within `lead_days`, grouping the
  * still-upcoming types collected on each date (a type drops off once its
- * per-type cutoff time passes on the pickup day). The single source of truth
- * for both the home tile and the dim screen. Returns count filled. */
+ * per-type cutoff time passes on the pickup day). Used by the home and waste
+ * tiles and the web app (the dim screen has its own window:
+ * waste_get_dim_pickup). Returns count filled. */
 int waste_next_n_windowed(int lead_days, waste_pickup_t * out, int max_n) {
     for (int i = 0; i < max_n; i++) { out[i].date[0] = 0; out[i].labels[0] = 0; }
     int filled = 0;

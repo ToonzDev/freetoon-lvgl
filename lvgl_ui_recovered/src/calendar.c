@@ -10,7 +10,7 @@
  * 'Z', or an explicit +HH:MM/-HH:MM offset on the HA side) is converted to
  * local time before display. iCal recurrence is expanded: RRULE
  * (FREQ/INTERVAL/COUNT/UNTIL/BYDAY/BYMONTHDAY/BYMONTH/BYSETPOS) occurrences in
- * the next ~month are generated, EXDATEs are removed, and a RECURRENCE-ID
+ * the next CAL_HORIZON_DAYS (~3 months) are generated, EXDATEs are removed, and a RECURRENCE-ID
  * override (a moved single occurrence) replaces its original slot.
  */
 #define _GNU_SOURCE
@@ -298,15 +298,15 @@ static void cal_now_hhmm(char * out, size_t n) {
     strftime(out, n, "%H:%M", &lt);
 }
 
-/* Append one event to tmp[] if it's today-or-future and not a duplicate. */
 /* The calendar being parsed (refresh thread only): stamped on each event. */
 static int g_cur_feed = 0;
 
+/* Append one event to tmp[] if it's today-or-future and not a duplicate. */
 static void add_event(calendar_event_t * tmp, int * n, const char * today,
                       const char * date, const char * time, const char * end_time, const char * summary) {
     if (!date[0] || !summary[0]) return;
     if (strcmp(date, today) < 0) return;            /* past day */
-    if (time[0] && !strcmp(date, today)) {          /* timed event already finished earlier today */
+    if (time[0] && !strcmp(date, today)) {          /* timed event that already started earlier today */
         char now[6]; cal_now_hhmm(now, sizeof now);
         if (strcmp(time, now) < 0) return;
     }
@@ -1155,7 +1155,7 @@ static int calendar_refresh_locked(void) {
     if (settings.calendar_ha_entity[0]) {
         char start[24], end[24];
         iso_at(start, sizeof start, 0);
-        iso_at(end, sizeof end, 92);
+        iso_at(end, sizeof end, 92);             /* = CAL_HORIZON_DAYS, as the iCal expansion */
         if (ha_fetch_calendar(settings.calendar_ha_entity, start, end, buf, CAL_SCRATCH) == 0) {
             g_cur_feed = 0;                      /* the HA calendar */
             parse_ha(buf, tmp, &n, today); ok = 1;

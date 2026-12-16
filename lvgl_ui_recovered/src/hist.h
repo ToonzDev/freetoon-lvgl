@@ -5,9 +5,11 @@
  *
  * Every read or write of measured history (gas, electricity, water, solar,
  * plugs, CH pressure, ...) goes through these functions, so the store behind
- * them can be replaced without touching the screens. Today there is one
- * implementation, hist_eneco.c, on Eneco's hcb_rrd. Later our own store
- * (docs/ENECO-INVENTORY.md, step B) comes in behind the same calls.
+ * them can be replaced without touching the screens. The entry points are in
+ * hist_eneco.c, on Eneco's hcb_rrd; our own store (hist_store.c through
+ * hist_shadow.c, docs/ENECO-INVENTORY.md step B) sits behind the same calls:
+ * it shadows hcb_rrd when switched on, answers reads for imported series
+ * with "read_own", and is the only store on ReToon.
  *
  * Names are still hcb_rrd's: a series is a logger name ("gas_quantity",
  * "elec_quantity_nt", ...) or "@<uuid>" for a logger addressed by uuid, and
@@ -26,7 +28,7 @@ typedef struct {
 } hist_pt_t;
 
 #define HIST_LOCAL 0x01   /* this Toon, also in client mode */
-#define HIST_QUICK 0x02   /* short timeouts (2 s instead of 4): for poll threads that
+#define HIST_QUICK 0x02   /* short timeouts (2 s instead of 4, hcb_rrd only): for poll threads that
                              must not stall long, e.g. the BoxTalk poll thread
                              that also drives the flame icon */
 #define HIST_ENECO 0x08   /* always hcb_rrd, never our own store (comparison, import) */

@@ -182,8 +182,8 @@ static int rp_snap_make(rp_builder_t * b, int sw, int sh) {
     int zoom = (c->h * 256 + sh - 1) / sh;             /* cover: the larger of the two */
     int zoom_w = (c->w * 256 + sw - 1) / sw;
     if (zoom_w > zoom) zoom = zoom_w;
-    /* Crop only on the right (the view buttons cover it): the left edge keeps
-     * the time stamp ("ma 01:20") away from the border. */
+    /* RP_ANCHOR_LEFT_VCENTER: crop only on the right (the view buttons cover
+     * it): the left edge keeps the time stamp ("ma 01:20") away from the border. */
     b->snap_shift = (sw * zoom / 256 - c->w) / 2;
     if (b->snap_shift < 0) b->snap_shift = 0;
 

@@ -1,6 +1,9 @@
 /*
- * Fetches a single RRA archive over HTTP from hcb_rrd and parses the JSON
- * `{"DD-MM-YYYY HH:MM:SS": value, ...}` into a stats_series_t.
+ * Statistics data: stats_fetch*() read one RRA archive through the history
+ * interface (hist.h: hcb_rrd, or FreeToon's own store) into a stats_series_t
+ * with display labels. Below that, the plain HTTP GET to this Toon's (or, in
+ * client mode, the master's) hcb_rrd / hdrv_* that hist_eneco.c and others use
+ * (stats_http_get*). The web build does the GET with a synchronous XHR.
  */
 #include "stats.h"
 #include "hist.h"
@@ -124,7 +127,7 @@ static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int 
     /* a FreeToon master: its history through :10081 first (#121) */
     if (!local && settings.client_mode && settings.master_host[0] &&
         !strncmp(path_qs, "hcb_rrd?action=getRrdData", 25) && client_link_master_is_freetoon() &&
-        master_api_rrd(path_qs + 8, out, outsz, timeout_s) == 0)
+        master_api_rrd(path_qs + 8, out, outsz, timeout_s) == 0)   /* + 8: skip "hcb_rrd?" */
         return 0;
     const char * host = "127.0.0.1";
     char host_buf[64];
@@ -143,6 +146,8 @@ static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int 
         host = host_buf;
     }
 
+    /* Which port first: this Toon answers on its internal HTTP port 10080; a
+     * master is asked on its public port 80 first. The other one is the fallback. */
     const char * ports[2];
     int nports = 1;
     if (custom_port) {
@@ -193,8 +198,8 @@ static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int 
         path_qs, host);
     if (n < 0 || (size_t)n >= rsz || send(s, req, (size_t)n, 0) != n) { free(req); close(s); return -1; }
     free(req);
-    /* Read everything we can; the hcb_rrd response is small JSON for 5min
-       archives (<10 KB). */
+    /* Read until the peer closes (HTTP/1.0, Connection: close) or out is full;
+       a longer answer is cut off silently. */
     size_t got = 0;
     while (got < outsz - 1) {
         ssize_t k = recv(s, out + got, outsz - 1 - got, 0);

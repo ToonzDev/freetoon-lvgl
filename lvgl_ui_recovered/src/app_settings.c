@@ -241,11 +241,7 @@ static int key_ok(const char * k) {
     return strlen(k) < AS_KEY_LEN - 6;   /* room for "clear_" */
 }
 
-/* Template expansion for manifest texts:
- *   {REDIRECT}  the OAuth callback on this Toon (redirect; given by the page)
- *   {KEY}       the stored value of field KEY, or its default
- * url = 1 percent-encodes the inserted values (for a link). Returns 0 when a
- * placeholder had no value (a link is then not usable yet). */
+/* s percent-encoded onto dst at *o (unreserved characters stay as they are). */
 static void pct(char * dst, size_t n, size_t * o, const char * s) {
     static const char hx[] = "0123456789ABCDEF";
     for (; *s && *o + 4 < n; s++) {
@@ -266,6 +262,12 @@ static int field_default(const char * man, const char * key, char * out, size_t 
     out[0] = 0;
     return 0;
 }
+/* Template expansion for manifest texts:
+ *   {REDIRECT}  the OAuth callback on this Toon (redirect; given by the page)
+ *   {KEY}       the stored value of field KEY, or its default
+ * url = 1 percent-encodes the inserted values (for a link). A default may hold
+ * placeholders itself: expanded one level deep (depth). Returns 0 when a
+ * placeholder had no value (a link is then not usable yet). */
 static int expand(char * dst, size_t n, const char * src, const char * man, const kv_t * kv,
                   const char * redirect, int url, int depth) {
     size_t o = 0;

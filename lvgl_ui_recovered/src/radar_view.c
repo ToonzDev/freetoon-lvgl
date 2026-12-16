@@ -17,7 +17,7 @@
 #include <string.h>
 #include <time.h>
 
-#define RV_MAX_FRAMES  16
+#define RV_MAX_FRAMES  16       /* cap on the frames a view converts and keeps (memory) */
 /* The GIF has RADAR_FRAMES (20: 20 min back, the current time, 2 h 50 ahead,
  * display.h). A tile only plays a window of it, round "now": up to RV_BACK
  * frames before, RV_FWD after (2 + 1 + 12 = 15 frames). */

@@ -7,6 +7,9 @@
  * UI thread) drains every 100 ms and turns into video_open/close calls.
  * That keeps all LVGL state under the UI thread without a mutex.
  *
+ * The "anim" commands only set anim_overlay's pending effect, which its
+ * own timer applies on the UI thread, so the listener handles them directly.
+ *
  * Built only on TOON1 -- the doorbell pipeline doesn't exist on Toon 2.
  */
 #include "ui_cmd.h"
@@ -45,10 +48,10 @@ static void drain_cb(lv_timer_t * t)
      * between read and clear. */
     int p = __sync_fetch_and_and(&s_pending, 0);
     if (p == 0) return;
-    /* If both show + hide arrived since the last tick (~100ms), the
-     * later wins -- that's intentional, otherwise a fast tap-tap from
-     * HA would settle in the wrong state. We treat the bits as a set
-     * and apply hide last so an unbalanced pair ends hidden. */
+    /* If both show + hide arrived since the last tick (~100ms), the bits
+     * can't tell which came last. We treat them as a set and apply hide
+     * last, so such a pair always ends hidden rather than leaving the
+     * video up after a fast show/hide from HA. */
     if (p & CMD_SHOW) video_open();
     if (p & CMD_HIDE) video_close();
 }

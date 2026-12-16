@@ -1,9 +1,10 @@
 /*
  * Domoticz screen - Settings -> Domoticz. Lists the lights + blinds from a
  * Domoticz server (via domoticz.c's JSON-API poller) and controls them:
- * switches/dimmers toggle On/Off, blinds get Open/Stop/Close. Configured on the settings page.
+ * switches/dimmers toggle On/Off, blinds get Open/Stop/Close. The settings page
  * configures host + (optional) basic-auth user/pass and the enable toggle.
- * For users who run Domoticz instead of Home Assistant.
+ * For users who run Domoticz instead of Home Assistant; the home Devices
+ * button opens this screen when Domoticz is the active backend.
  */
 #include "screens.h"
 #include "display.h"
@@ -22,7 +23,7 @@ static lv_obj_t * scr_root   = NULL;
 static lv_obj_t * list_box   = NULL;
 static lv_obj_t * lbl_status = NULL;
 static lv_timer_t * refresh_timer = NULL;
-static int g_built_count = -1;   /* rebuild rows only when the device set changes */
+static int g_built_count = -1;   /* rebuild rows only when the device count changes (-1: on the next refresh, set on every screen load) */
 
 /* Forward declaration */
 static void build_rows(void);
@@ -142,7 +143,7 @@ static void refresh_cb(lv_timer_t * t) {
  * (PWA /settings, Domoticz section), not from a gear here. */
 
 /* ---- screen ---- */
-/* HomeWizard Energy Sockets live on the Devices screen; with Domoticz as the
+/* HomeWizard Energy Sockets live on the Devices screen (screen_lights.c); with Domoticz as the
  * lights screen, this button is the way there (#37). The screen is cached,
  * so its visibility is decided on every load. */
 static lv_obj_t * btn_sockets = NULL;

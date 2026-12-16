@@ -145,7 +145,7 @@ static void * worker(void * arg) {
                 rc == 0 ? "connected" : rc == 2 ? "bad password length" : "failed, previous network kept");
         status_now();
     } else status_now();
-    memset(j->key, 0, sizeof j->key);
+    memset(j->key, 0, sizeof j->key);       /* don't leave the WiFi password in freed heap */
     free(j);
     g_busy = 0;
     return NULL;

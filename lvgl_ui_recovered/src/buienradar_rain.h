@@ -1,15 +1,19 @@
 #ifndef BUIENRADAR_RAIN_H
 #define BUIENRADAR_RAIN_H
+/* Buienradar rain forecast for the weather location: the short-term radar forecast
+ * (RainHistoryForecast, 5-minute bars) and the 24-hour forecast (Rain24Hour, hourly bars).
+ * A background thread fetches both; the UI only reads a copy via
+ * buienradar_rain_get_snapshot(), which takes the mutex. */
 
 #include <stdint.h>
 #include <time.h>
 
 #define RAIN_MAX_POINTS_3H  48
-#define RAIN_MAX_POINTS_24H 25
+#define RAIN_MAX_POINTS_24H 25      /* 24 hourly bars + one spare; statistics use the first 24 */
 
 typedef struct {
     char time_str[8];   /* "HH:MM" */
-    float mm;           /* mm/u precipitation */
+    float mm;           /* precipitation in mm/h */
     int value;          /* 0..100 intensity scale */
 } rain_point_t;
 

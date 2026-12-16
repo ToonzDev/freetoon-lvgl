@@ -1,6 +1,8 @@
 /*
- * Tiny key=value config file at /mnt/data/toonui.cfg.
+ * Tiny key=value config file at /mnt/data/toonui.cfg ($TOONUI_DATA_DIR/toonui.cfg
+ * when set, else ./toonui.cfg when /mnt/data is not there, as in the sim).
  * No JSON parser dependency. Loads defaults if file missing.
+ * New settings_t fields go at the end of the struct (plugin ABI, settings.h).
  */
 #include "settings.h"
 #include "theme.h"
@@ -1088,14 +1090,16 @@ void settings_save(void) {
  * flushed and fsync'ed before it is renamed over the real file. UBIFS does
  * not order data before a rename, so without the fsync a power cut right
  * after a save could leave an empty toonui.cfg (all settings lost). Any
- * write error leaves the previous file untouched. */
+ * write error leaves the previous file untouched.
+ * The WASM build has no separate writer and no lock: there the #else below
+ * is the rest of settings_save() itself, which posts the blob to the master. */
 static void settings_write_file(void) {
 #else
     sanitize_all_strings();
 #endif
 #ifdef WASM_BUILD
     /* Build a JSON blob covering the fields the WASM UI can actually edit
-     * (anything wired via a textarea/toggle in screen_settings.c). The
+     * (anything wired via a textarea/toggle in the Settings screens). The
      * server applies just the keys it recognises, so adding more here is
      * forward-compatible — unknown fields are ignored. */
     char eu[64], ep[64], ec[16], ewl[96], emh[96], emu[64], emp[96];

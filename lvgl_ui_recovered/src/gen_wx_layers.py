@@ -6,9 +6,12 @@ down, so the edges are smooth and the icons stay crisp at 40 and 80 px.
 An icon is up to three alpha-8 layers that wxicon.c stacks and tints (cloud white / grey /
 blue, sun yellow, ...). Where a sun, moon or bolt overlaps a cloud, the layer underneath is
 cut away with a small gap, so the two never blend into one blob and nothing needs z-order.
+wxl_data.h also gets flat 24 px single-colour icons for the settings tiles.
 
   gen_wx_layers.py                 -> writes wxl_data.h (next to this script)
   gen_wx_layers.py --preview X.png -> also writes a PNG sheet of all icons (dark and light)
+                                      (--zoom: the sheet at twice the size; --no-header:
+                                      only the sheet, wxl_data.h is left alone)
 """
 import math, os, sys
 import numpy as np

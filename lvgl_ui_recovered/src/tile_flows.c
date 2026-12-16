@@ -65,7 +65,7 @@ void tf_set(int slot, const char * id) {
     out[0] = 0;
     for (int k = 0; k < TF_SLOTS; k++)
         o += (size_t)snprintf(out + o, o < sizeof out ? sizeof out - o : 0, "%s%s", k ? "," : "", cur[k]);
-    if (o >= sizeof out) return;            /* can't happen: ids are <= 39 chars */
+    if (o >= sizeof out) return;            /* can't happen: 8 ids of <= 39 chars + 7 commas fit */
     snprintf(settings.tile_flows, sizeof settings.tile_flows, "%s", out);
     settings_save();
 }
@@ -364,7 +364,7 @@ static void c_rebuild(void) {
     lv_obj_clean(c_list);
     c_nrows = 0;
     c_sig = flows_sig();
-    static hy_flow_t fl[HY_MAX_FLOW];
+    static hy_flow_t fl[HY_MAX_FLOW];   /* copy, so the cards are built without holding homey_lock */
     int n;
     homey_lock();
     n = homey_state.nflow;
@@ -404,6 +404,8 @@ lv_obj_t * screen_tile_flows_create(void) {
     lv_obj_add_event_cb(c_root, c_event, LV_EVENT_SCREEN_UNLOADED, NULL);
     lv_obj_add_event_cb(c_root, c_event, LV_EVENT_DELETE, NULL);
     c_nrows = 0;
+    /* start on the first empty place (next_free from the last one wraps to
+     * place 1 first); with every place taken, on place 1 */
     c_sel = next_free(cap_now() - 1);
     {
         char id[HY_ID_LEN];

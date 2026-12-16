@@ -1,14 +1,17 @@
 /*
- * Settings screen — a category landing page. Five tiles (Display, Weather,
- * Waste, Heating, About); tapping a tile opens a distinct modal with just
- * that category's controls.
+ * Settings screen — a sidebar page: five groups (Verwarming, Weergave, Apps,
+ * Smart home, Systeem) on the left, the open group's tiles on the right
+ * (fill_group). Tapping a tile opens a settings window with just that
+ * subject's controls; most of those windows live in settings_*.c (#104).
  *
- * Modal infrastructure:
+ * Modal infrastructure (shared with settings_*.c via settings_internal.h):
  *   modal_open(title, h)  builds a full-screen ui_page overlay (title, X) and
- *                         returns its scrolling body for the caller to fill.
+ *                         returns its scrolling body for the caller to fill
+ *                         (h is ignored).
  *   modal_close()         tears it down (async-deleted) and persists.
- * Only one category modal is open at a time, so the per-control widget
- * pointers below are simply reassigned each time a modal is built.
+ * One window can be opened on top of another (parent_modal); the per-control
+ * widget pointers in settings_*.c are simply reassigned each time a window
+ * is built.
  *
  * The Heating modal's OpenTherm/On-Off switch does NOT write immediately —
  * it raises a confirm dialog first, because SetBoilerType reconfigures the
@@ -90,7 +93,7 @@ lv_obj_t *   confirm_box   = NULL;   /* boiler-type confirm dialog (child of cur
 lv_timer_t * modal_timer   = NULL;   /* live refresh for Heating/About modals */
 void       (*modal_tick_fn)(void) = NULL;
 
-/* ---- per-control widget pointers (valid only while a modal is open) ---- */
+/* ---- per-control widget pointers: now in the settings_*.c that build each window ---- */
 
 /* ============================ value callbacks ============================ */
 

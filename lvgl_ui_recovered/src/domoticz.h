@@ -5,7 +5,8 @@
 /* Domoticz JSON-API client — an alternative to Home Assistant for users who
  * run Domoticz for their lights + blinds. Talks to the device's HTTP JSON API
  * (/json.htm). Config (settings): domoticz_host ("ip:port" or full URL),
- * optional domoticz_user/domoticz_pass (HTTP basic auth, sent in the URL).
+ * optional domoticz_user/domoticz_pass (used for the DMZSID login session
+ * and for HTTP Basic, which "Basic Authentication" mode needs; domoticz.c).
  *
  *   list:   /json.htm?type=command&param=getdevices&filter=light&used=true
  *   switch: /json.htm?type=command&param=switchlight&idx=N&switchcmd=On|Off|Toggle

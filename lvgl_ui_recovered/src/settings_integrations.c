@@ -69,10 +69,11 @@
 #include "settings_internal.h"
 /* ==================== Integrations modal ====================
  * Runtime on/off switches for the optional integrations. Toggles persist
- * to /mnt/data/toonui.cfg via modal_close → settings_save, but the
- * pollers only re-check the flags on (re)start, so the modal warns the
- * user that flipping a switch needs a toonui restart to fully take
- * effect (killing the proc → inittab respawns it cleanly). */
+ * to /mnt/data/toonui.cfg (at once, or via modal_close → settings_save).
+ * The HomeWizard / ToonWater fields and the energy source apply live; the
+ * Itho, Home Assistant and ESPHome-P1 pollers only re-check their flags on
+ * (re)start, so for those the modal warns that a toonui restart is needed
+ * (Instellingen > UI herstarten). */
 static lv_obj_t * lbl_integ_hint;
 static lv_obj_t * sw_int_p1_elec;
 static lv_obj_t * sw_int_p1_water;

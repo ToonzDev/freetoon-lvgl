@@ -983,6 +983,8 @@ static void face_tick(cs_face_t * f, const struct tm * tm) {
     }
 }
 
+/* The shared 250 ms timer (clock_studio.h): only visible faces on the active
+ * screen or the top layer (preview) are ticked; the time is read once per round. */
 static void tick_cb(lv_timer_t * t) {
     (void)t;
     struct tm tm;
@@ -1013,7 +1015,7 @@ lv_obj_t * cs_create(lv_obj_t * parent, int which, int ctx, int x, int y, int w,
     f->box = box; f->which = which; f->ctx = ctx; f->w = w; f->h = h;
     int slot = -1;
     for (int i = 0; i < CS_MAX_LIVE; i++) if (!g_live[i]) { slot = i; break; }
-    if (slot >= 0) g_live[slot] = f;
+    if (slot >= 0) g_live[slot] = f;   /* all CS_MAX_LIVE taken: drawn once, but never ticked or re-applied */
     lv_obj_add_event_cb(box, on_box_delete, LV_EVENT_DELETE, f);
     face_build(f);
     if (!g_tick) g_tick = lv_timer_create(tick_cb, 250, NULL);

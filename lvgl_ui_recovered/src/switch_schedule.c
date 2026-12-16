@@ -9,9 +9,10 @@
 #include <string.h>
 #include <time.h>
 
-#define TICK_MS   15000
-#define CATCHUP_S (3 * 3600)
-#define QML_PATH  "/mnt/data/tsc/plugSchedule_userSettings.json"
+#define TICK_MS   15000             /* a switch moment is at most 15 s late */
+#define CATCHUP_S (3 * 3600)        /* a moment missed while the Toon was off or restarting
+                                       still switches up to 3 h later (switch_sched_core.h) */
+#define QML_PATH  "/mnt/data/tsc/plugSchedule_userSettings.json"   /* the "Slimme stekkers" QML app's rules */
 
 static ss_set_t        g_set;
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -30,6 +31,8 @@ static const char * path(void) {
 }
 
 void sched_location(double * lat, double * lon) {
+    /* The weather location; unset, or beyond 66 degrees (no sunrise / sunset every day):
+     * the middle of the Netherlands. */
     double a = atof(settings.weather_lat), o = atof(settings.weather_lon);
     if (a < -66 || a > 66 || o < -180 || o > 180 || (a == 0 && o == 0)) { a = 52.1; o = 5.1; }
     *lat = a; *lon = o;

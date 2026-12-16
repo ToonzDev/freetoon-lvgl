@@ -45,13 +45,13 @@ typedef struct {
     char vnc_pass[16];        /* VNC password (plaintext, max 8 effective chars;
                                  empty = no password). No spaces. */
     char weather_location[32];   /* Free-text location name shown in the UI
-                                    (default "Medemblik"). Cosmetic for now. */
+                                    (default "De Bilt"). Cosmetic for now. */
     char weather_lat[16];        /* Latitude (e.g. "52.01") */
     char weather_lon[16];        /* Longitude (e.g. "4.55") */
-    int  weather_location_id;    /* Buienradar wikiCode for hourly-forecast
-                                    fetch — default 6249 ≈ Berkhout (KNMI
-                                    station closest to Medemblik). 0 disables
-                                    the hourly fetch. */
+    int  weather_location_id;    /* Buienradar (GeoNames) location id for the
+                                    hourly-forecast fetch — default 2757783
+                                    = De Bilt (see settings.c for why not
+                                    6249). 0 disables the hourly fetch. */
     int  forecast_mode;          /* 0 = auto (hourly if available, else daily)
                                     1 = force hourly
                                     2 = force daily */
@@ -88,11 +88,13 @@ typedef struct {
      * Default is 0 ("basic" install). On first boot (no toonui.cfg key),
      * settings_load() auto-enables a flag if its config file is present:
      *   enable_p1_elec   ← /mnt/data/p1bridge.conf exists
-     *   enable_p1_water  ← /mnt/data/p1bridge.conf has a .115 line
+     *   enable_p1_water  ← p1_water_host is set
      *   enable_vent      ← /mnt/data/vent.conf exists (non-empty)
      *   enable_ha        ← /mnt/data/ha.cfg exists (non-empty)
-     * After first save the cfg keys are authoritative — user flips in
-     * Settings → Integrations and toonui restarts to apply. */
+     * A toonui.cfg from before these keys existed turns the first four on
+     * (they used to be always on); Domoticz, Hue and Sonos follow whether
+     * their host is set. After first save the cfg keys are authoritative —
+     * user flips in Settings → Integrations and toonui restarts to apply. */
     int enable_p1_elec;
     int enable_p1_water;
     int enable_vent;
@@ -121,11 +123,9 @@ typedef struct {
     char sonos_zone[48];
 
     /* Z-Wave control — gates the Settings → Z-Wave management screen's
-     * write actions (include/exclude/on-off/rename). Default 0. Flipping it
-     * on also writes <supportControl>1</supportControl> into the stock
-     * config_hdrv_zwave.xml and restarts hdrv_zwave so the built-in
-     * controller's advanced control is genuinely enabled. See
-     * reference_toon_zwave_api memory for the HTTP API. */
+     * write actions (include/exclude/on-off/rename). Default 0. A pure toonui
+     * setting: it does not touch the stock supportControl flag nor restart
+     * hdrv_zwave; reads work either way (screen_zwave.c, zwave.h). */
     int enable_zwave;
 
     /* Energy data source for the Energy tile.
@@ -162,7 +162,7 @@ typedef struct {
      * user can always escape to the stock UI by tapping a button. */
     int boot_picker_enabled;
 
-    /* Update check — poll GitHub Releases every 6 h, banner on the
+    /* Update check — poll GitHub Releases once a day, banner on the
      * home tile when a newer freetoon-lvgl release is available.
      * Default 1; flip to 0 in toonui.cfg to disable the background
      * fetch entirely (no network call, no banner). */
@@ -188,7 +188,7 @@ typedef struct {
     char tile_slot_family[48];
     char tile_slot_vent[48];
     char tile_slot_water[48];
-    /* Page-2 (swipe) tile slots — 4 independent assignable positions that
+    /* Page-2 (swipe) tile slots — 12 independent assignable positions that
      * render whatever marketplace integration you bind to them. Empty = the
      * "tap to assign" placeholder. */
     char tile_slot_page1[12][48];   /* page-2 slot bindings; must match TILE_SLOT_P1_N */
@@ -387,7 +387,7 @@ typedef struct {
      * it and the loader then refuses those plugins ("app is not compatible").
      * 1.0.12 did exactly that with dim_elec_max_kwh (Sonos, Stocks refused).
      * plugin_loader.c checks the exported offsets at compile time. */
-    int dim_elec_max_kwh;     /* 5..50 kWh — full scale for electricity day total bar (default 15) */
+    int dim_elec_max_kwh;     /* 5..100 kWh — full scale for electricity day total bar (default 15) */
     int dim_thin_font;        /* 1 = dim clock + indoor/outdoor temp in the original thin
                                  Montserrat Regular (same size); 0 = Bold (default) */
     int   dyn_elec;           /* 1 = dynamic electricity contract: hourly EnergyZero day-ahead prices (#44)

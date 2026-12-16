@@ -3,8 +3,11 @@
  * The meter is a Z-Wave HAE_METER node read by happ_pwrusage, which publishes
  * the live electricity flow over BoxTalk (ElectricityFlowMeter service). We
  * subscribe to that notify in boxtalk.c — meteradapter_on_flow() lands the
- * value here. No HTTP polling. A watchdog thread clears `connected` if the
- * notifies dry up (meter unplugged / not included in the Z-Wave network).
+ * value here. When the notifies stop (analog pulse meters between pulses),
+ * the watchdog thread asks happ_pwrusage's GetCurrentUsage over HTTP, and
+ * it clears `connected` if no value comes for MET_STALE_S (meter unplugged /
+ * not included in the Z-Wave network). With FreeToon's own Z-Wave driver
+ * (always on ReToon) meteradapter_own.c feeds meter_state instead.
  */
 #include "meteradapter.h"
 #include "hist.h"
@@ -267,22 +270,23 @@ static void *watchdog_thread(void *arg) {
         sleep(5);
         time_t now = time(NULL);
 
-        /* On standalone/master with native meteradapter:
-         * If BoxTalk flow notifies haven't arrived in the last 4 seconds,
-         * poll happ_pwrusage (enables analog pulse meters and acts as failsafe). */
         /* Solar meter on the adapter (any energy source: the S0 sensor can sit
          * next to a HomeWizard P1). Every 10 s. */
         static int solar_tick = 0;
         if (!settings.client_mode && (++solar_tick & 1) == 0 && ma_has_usage("solar"))
             poll_solar();
 
+        /* On standalone/master with native meteradapter:
+         * If BoxTalk flow notifies haven't arrived in the last 4 seconds,
+         * poll happ_pwrusage (enables analog pulse meters and acts as failsafe). */
         if (!settings.client_mode && settings.energy_source == 0) {
             if (meter_state.last_flow_s == 0 || (now - meter_state.last_flow_s) >= 4) {
                 probe_happ_pwrusage();
                 now = time(NULL);
             }
 
-            /* Query RRD gas_quantity hourly archive every ~60 seconds to compute today's gas */
+            /* Every ~60 s (12 rounds of 5 s): today's gas and electricity from the
+             * hourly counters in the history */
             if (++rrd_tick >= 12) {
                 rrd_tick = 0;
                 struct tm ltm;

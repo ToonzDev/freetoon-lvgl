@@ -2,10 +2,11 @@
 #define TOON_ZWAVE_H
 /*
  * zwave.h: the Toon's Z-Wave network, whatever drives it (backlog #121
- * step A). The first implementation is zwave_eneco.c on Eneco's hdrv_zwave
- * (BoxTalk for the device list and the actions, its getDevices.json for
- * switch states and watts). FreeToon's own driver (freetoon_zwave/) is
- * meant to be the second one.
+ * step A). Two implementations, picked in zwave.c: zwave_eneco.c on
+ * Eneco's hdrv_zwave (BoxTalk for the device list and the actions, its
+ * getDevices.json for switch states and watts), and zwave_own.c on
+ * FreeToon's own driver (freetoon_zwave/, its HTTP API) - always on ReToon,
+ * opt-in on the original software.
  *
  * The device list is asynchronous (zwave_request_list, then zwave_poll_list
  * from the UI timer); the status read is synchronous (an HTTP request, so

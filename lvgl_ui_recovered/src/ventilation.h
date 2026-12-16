@@ -27,7 +27,9 @@ typedef struct {
 
 extern vent_state_t vent_state;
 
-/* Start the poller. Returns 0 on success. */
+/* Start the MQTT status subscriber and a one-off thread that warm-loads the
+ * settings table (no status polling). Returns 0 on success, also when the
+ * integration is off or has no host. */
 int vent_start(void);
 /* mqtt.cfg changed: reconnect the Itho status subscriber with it. */
 void vent_mqtt_reload(void);
@@ -50,7 +52,7 @@ int vent_send_vremote(const char * cmd);
  * thread so the LVGL event loop stays responsive (button clicks return
  * instantly). The expected post-command speed is written into
  * vent_state.speed_pct + exh_fan_pct immediately as an optimistic
- * update; the next 8-second poll confirms or corrects it. */
+ * update; the Itho's next MQTT status push confirms or corrects it. */
 void vent_send_vremote_async(const char * cmd);
 
 /* Direct PWM speed set (0..255) via /api.html?speed=N&timer=0.
@@ -60,7 +62,7 @@ int vent_set_speed(int pwm);
 /* Same as vent_set_speed but the HTTP fetch runs on a detached thread so the
  * LVGL loop stays responsive (slider release returns instantly). The expected
  * % is written into vent_state.speed_pct/exh_fan_pct immediately; the next
- * MQTT poll confirms. On this CVE the speed= path is the reliable control. */
+ * MQTT status push confirms. On this CVE the speed= path is the reliable control. */
 void vent_set_speed_async(int pwm);
 
 

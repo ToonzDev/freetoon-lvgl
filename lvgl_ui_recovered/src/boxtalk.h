@@ -198,8 +198,7 @@ extern volatile int config_response_ready;
 extern char         config_response_buf[65536];
 int boxtalk_set_object_config(const char * config_xml);
 
-/* Program/scheme switching. state in 0..3 (Comfort/Home/Sleep/Away).
-   Pass -1 (or call boxtalk_set_manual) to force manual override. */
+/* Repeat of the program/scheme declarations above (harmless). */
 int boxtalk_set_program(int state);
 int boxtalk_set_manual(void);
 

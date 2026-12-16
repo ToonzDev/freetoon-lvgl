@@ -72,6 +72,9 @@ static int capbool(const hy_dev_t * d, const char * cap) {   /* -1 unknown, 0, 1
     return (c && (c->type == HY_V_BOOL || c->type == HY_V_NUM)) ? (c->num != 0) : -1;
 }
 
+/* What the card list was built from: the cards are rebuilt only when this
+ * changes (a device or zone added / removed, Homey switched on / off); a
+ * value change only updates the texts (refresh_rows). */
 static unsigned long sig(void) {
     unsigned long h = 5381u;
     h = h * 33u + (unsigned long)homey_state.ndev;
@@ -231,6 +234,8 @@ static void build_card(int i) {
 }
 
 /* ---- state text ---- */
+/* ADD appends to buf (n = length so far) and stops at a full buffer; SEP puts
+ * two spaces between values. */
 #define ADD(...) do { if (n < sizeof buf) n += (size_t)snprintf(buf + n, sizeof buf - n, __VA_ARGS__); } while (0)
 #define SEP() do { if (n) ADD("  "); } while (0)
 

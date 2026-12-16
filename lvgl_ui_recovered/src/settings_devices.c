@@ -1,7 +1,7 @@
 /*
  * settings_devices.c - Settings windows for devices and their sources: Adapters, Domoticz,
  * Homey, Philips Hue, and the tiles that open other screens (Marketplace, Crypto,
- * Temperatuurlog, Programma, Z-Wave), plus the "restart the UI" confirm. Moved out of
+ * Temperatuurlog, Programma, Z-Wave, Bluetooth, WiFi), plus the "restart the UI" confirm. Moved out of
  * screen_settings.c (#104); the shared window helpers are in settings_internal.h.
  */
 #include "screens.h"
@@ -98,10 +98,11 @@ void open_zwave(lv_event_t * e) {
     ui_push(screen_zwave_create());
 }
 
-/* Adapters tile-tap: push the meter/boiler adapter status + diagnostics screen. */
 /* Restart the freetoon UI from within the UI, or fully reboot the Toon device.
- * UI restart: _exit(0) → ui_launcher.sh respawns toonui (re-reading toonui.cfg).
- * Toon reboot: sync + /sbin/reboot. Confirm-gated to avoid an accidental tap. */
+ * UI restart: ui_request_restart() (restart marker + _exit(0)) → ui_launcher.sh
+ * respawns toonui (re-reading toonui.cfg).
+ * Toon reboot: ui_request_reboot(), sync + /sbin/reboot. Confirm-gated to avoid
+ * an accidental tap. */
 static lv_obj_t * g_restart_modal = NULL;
 static lv_obj_t * g_restart_lbl = NULL;
 static lv_obj_t * g_restart_btn_cancel = NULL;
@@ -228,6 +229,7 @@ void open_restart_confirm(lv_event_t * e) {
     lv_obj_set_ext_click_area(g_restart_btn_reboot, (DISP_VER < 600) ? 8 : 4);
 }
 
+/* Adapters tile-tap: push the meter/boiler adapter status + diagnostics screen. */
 void open_adapters(lv_event_t * e) {
     (void)e;
     ui_push(screen_adapters_create());
@@ -817,5 +819,3 @@ void open_wifi(lv_event_t * e) {
     (void)e;
     ui_push(screen_wifi_create());
 }
-
-/* Newsreader: enable + RSS feed URL. */

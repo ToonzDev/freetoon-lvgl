@@ -44,7 +44,8 @@ static const seq_t SEQS[SOUND_KINDS] = {
     [SOUND_TEST]          = { NULL, 0, 1, 0 },     /* message, normal, urgent once, doorbell */
 };
 
-/* Which one waits when two want the queue's one place. */
+/* Which one waits when two want the queue's one place: a new sound replaces
+ * the waiting one unless that one's PRIO is higher (enqueue_locked). */
 static const int PRIO[SOUND_KINDS] = {
     [SOUND_NOTIFY_INFO] = 0, [SOUND_MESSAGE] = 1, [SOUND_NOTIFY_NORMAL] = 2,
     [SOUND_TEST] = 3, [SOUND_NOTIFY_URGENT] = 4, [SOUND_DOORBELL] = 5,
@@ -339,7 +340,7 @@ int sound_test(void) {
 /* ---- new messages ---- */
 
 typedef struct {
-    int  started;                    /* first list taken as the starting point */
+    int  started;                    /* first list taken as the starting point (no sound for what was already there) */
     char seen[SOUND_SEEN][INBOX_UUID_LEN];
     int  i;
 } seen_t;

@@ -72,10 +72,11 @@
 /* Web access modal: PWA login toggle + username + password + Apply       */
 /* PIN modal: on-device PIN toggle + 4-6 digit code + Apply               */
 /*                                                                        */
-/* Both follow the MQTT/Domoticz pattern — toggle commits immediately on  */
-/* state change; textarea values commit only on the Apply button (modal-  */
-/* close-without-apply discards them). Apply also calls settings_save()   */
-/* explicitly so partial commits stick even if the modal is reopened.    */
+/* Both follow the MQTT/Domoticz pattern — toggle commits to settings     */
+/* immediately on state change (saved to disk when the modal closes,      */
+/* modal_close()); textarea values commit only on the Apply button        */
+/* (modal-close-without-apply discards them). Apply also calls            */
+/* settings_save() itself, so the change is on disk at once.             */
 /* ===================================================================== */
 static lv_obj_t * ta_pwa_user = NULL;
 static lv_obj_t * ta_pwa_pass = NULL;

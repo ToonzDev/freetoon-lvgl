@@ -5,7 +5,8 @@
 #include "settings.h"
 #include "ui_style.h"
 
-/* Colour themes for every screen (settings.ui_theme, chosen in Settings → Weergave).
+/* Colour themes for every screen (settings.ui_theme, chosen in Settings → Weergave → Scherm,
+ * settings_display.c).
  *
  *   UI_THEME_BLUE      the classic FreeToon dark blue (default)
  *   UI_THEME_LIGHT     light tiles (settings.home_light_mode == 1)
@@ -80,8 +81,9 @@ static inline uint32_t theme_mix(uint32_t a, uint32_t b, unsigned t) {
 }
 
 /* Kleurrijk: a home tile is filled with its own accent colour, darkened enough for
- * white text (top) and a little deeper at the bottom (vertical gradient).
- * The other themes return the plain card colour for both. */
+ * white text (top) and a little deeper at the bottom (vertical gradient); it is
+ * mixed towards 0x150f33, the Kleurrijk background. The other themes return
+ * the plain card colour for both. */
 static inline uint32_t theme_tile_bg(uint32_t accent) {
     return theme_is_colorful() ? theme_mix(accent, 0x150f33, 95) : THEME_CARD_BG;
 }

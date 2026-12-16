@@ -1,8 +1,10 @@
 /*
  * Philips Hue screen — opened via the home left button / swipe-right from home
  * when Philips Hue is the active backend, or from Settings -> Philips Hue.
- * Lists lights from the local Philips Hue Bridge, provides on/off toggles,
- * brightness sliders, and "All off" / "All on" quick controls.
+ * Lists the rooms / zones and the lights of the local Philips Hue Bridge,
+ * with on/off toggles and brightness sliders, a "Tegel" button per room
+ * (which group the home Hue tile shows), "Alles uit" / "Alles aan" and,
+ * with HomeWizard sockets set up, a way to them ("Stekkers").
  */
 #include "screens.h"
 #include "display.h"
@@ -343,8 +345,6 @@ static void build_rows(void) {
              * scroll the list. Now only the (bigger) knob is grabbable
              * (ADV_HITTEST: hit test = knob + ext click area), taps on the
              * track fall through to the list, and the range starts at 1 %. */
-            /* Lights-screen slider (theme's blue knob), plus: knob-only grab
-             * (ADV_HITTEST + ext click area) and range 1..100 %. */
             lv_obj_t * s = lv_slider_create(card);
             R->slider = s;
             lv_obj_set_size(s, lv_pct(94), 14);

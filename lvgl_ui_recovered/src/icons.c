@@ -1,4 +1,6 @@
-/* Single-TU wrapper that pulls in the generated bitmap headers. */
+/* Single-TU wrapper that pulls in the generated bitmap headers, plus the small
+ * helpers that pick an icon variant: wind arrow angle, waste accent colour,
+ * moon phase and day/night. */
 #include "icons.h"
 #include "wastekind.h"
 #include "settings.h"

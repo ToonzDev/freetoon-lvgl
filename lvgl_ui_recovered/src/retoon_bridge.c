@@ -299,7 +299,8 @@ void retoon_bridge_feed(const char * topic, const char * payload) {
     else if (!strcmp(topic, RT_TOPIC_CLIMATE)) on_climate(payload);
 }
 
-/* Read one packet; 0 = ok, -1 = connection lost. */
+/* Read one packet; 0 = ok, -1 = connection lost. Only PUBLISH is used:
+ * CONNACK was read in mq_open, SUBACK and PINGRESP are read and dropped. */
 static int read_packet(int fd) {
     unsigned char h;
     if (recv_all(fd, &h, 1)) return -1;
@@ -424,6 +425,9 @@ int retoon_set_hvac(int on) {
 }
 
 /* ------------------------------------------------------------- actions */
+/* Show a command's result at once, before toon-boilerd's next retoon/boiler
+ * confirms it. program_state < 0 and setpoint <= 0 keep the current value;
+ * preset -2 keeps it, -1 = no preset (manual). */
 static void optimistic(int program_state, int preset, float setpoint) {
     boxtalk_lock();
     if (program_state >= 0) toon_state.program_state = program_state;

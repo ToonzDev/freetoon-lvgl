@@ -1,9 +1,13 @@
 /*
- * screen_ha_picker.c — HA entity picker. Called from the Settings → HA entities
- * modal's [🔍] browse buttons. Fetches entities from HA via /api/states filtered
- * by domain (cover, sensor, binary_sensor, camera, device_tracker, calendar),
- * shows them in a scrollable list, and on tap writes the chosen entity_id into
- * the calling textarea.
+ * screen_ha_picker.c — HA entity picker. Fetches entities from HA via
+ * /api/states filtered by domain (cover, sensor, binary_sensor, camera,
+ * device_tracker, calendar, ...), shows them in a scrollable list, and on tap
+ * hands the choice back in one of three modes:
+ *   - screen_ha_picker_open(): the [🔍] browse buttons of Settings →
+ *     integrations; the entity_id goes into the calling textarea;
+ *   - screen_ha_picker_open_add(): "add device"; appended to ha_devices[];
+ *   - screen_ext_picker_open_tile(): Integratie tile; an HA entity or a
+ *     Domoticz device is bound to the tile (tile_ext_bind).
  */
 #include "screens.h"
 #include "display.h"        /* SX()/SY()/SF() */
@@ -200,9 +204,9 @@ static void load_entities(void) {
         lv_obj_add_event_cb(btn, on_pick, LV_EVENT_CLICKED, NULL);
         lv_obj_add_event_cb(btn, on_item_delete, LV_EVENT_DELETE, NULL);
 
-        /* Style the entity_id line smaller and dimmer — it's line 1 of the
-         * label. LV_LIST's default button label is a single lv_label, so the
-         * newline gives us a natural two-line look. */
+        /* The row is "<name>\n<entity_id>" in one lv_label (LV_LIST's
+         * default button label), so the newline gives the two-line look;
+         * the whole label gets the smaller, dimmer style. */
         lv_obj_t * lbl = lv_obj_get_child(btn, 0);
         if (lbl) {
             lv_obj_set_style_text_font(lbl, SF(18), 0);
@@ -254,7 +258,8 @@ lv_obj_t * screen_ha_picker_create(void) {
     lv_obj_set_style_border_color(lst_results, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(lst_results, settings.home_light_mode ? 1 : 0, 0);
 
-    /* Spinner — shown while the curl call is in flight */
+    /* Spinner for the fetch. load_entities() runs synchronously on the LVGL
+     * thread and hides it again, so in practice it is rarely seen. */
     spinner = lv_spinner_create(scr_root, 1000, 60);
     lv_obj_set_size(spinner, SY(40), SY(40));
     lv_obj_align(spinner, LV_ALIGN_CENTER, 0, 0);
@@ -265,7 +270,7 @@ lv_obj_t * screen_ha_picker_create(void) {
     return scr_root;
 }
 
-/* Called by the browse buttons in screen_settings.c. Stores the target
+/* Called by the browse buttons in settings_integrations.c. Stores the target
  * textarea + domain filter, then pushes the picker screen. */
 void screen_ha_picker_open(const char * domain, lv_obj_t * target_ta) {
     snprintf(g_domain, sizeof(g_domain), "%s", domain ? domain : "");

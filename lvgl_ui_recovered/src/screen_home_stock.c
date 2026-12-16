@@ -4,8 +4,10 @@
  *
  * Like the stock Toon, the carousel is a grid of customizable tile slots:
  * every slot is long-press-swappable from a tile picker (clock, humidity,
- * power, water, indoor temp, CO2, TVOC, weather, boiler temps, gas, vent,
- * agenda). Layout persists in settings.stock_tiles. The top bar (Freetoon
+ * power, water pressure, indoor temp, CO2, TVOC, weather, boiler temps, gas,
+ * vent, agenda, trackers, fan + lamp, solar, and marketplace / local
+ * integrations such as a Bluetooth sensor). 4 pages of 2x2 slots. Layout
+ * persists in settings.stock_tiles. The top bar (Freetoon
  * wordmark + apps-grid → Settings) and the thermostat side panel are fixed.
  *
  * Geometry + palette lifted from the extracted qt-gui resource bundle; fonts
@@ -76,7 +78,7 @@ typedef enum {
     TT_CO2, TT_TVOC, TT_WEATHER, TT_BOILIN, TT_BOILOUT, TT_GAS, TT_VENT,
     TT_AGENDA, TT_TRACKERS, TT_EFAN, TT_SOLAR, TT_INTEGRATION, TT_COUNT
 } ttype_t;
-#define TT_BUILTIN_COUNT 17
+#define TT_BUILTIN_COUNT 17    /* TT_EMPTY..TT_SOLAR; TT_INTEGRATION carries an integration id (slot_t.key) */
 static const struct { const char * key; const char * nl; const char * en; int link; } TM[TT_COUNT] = {
     { "empty",   "Verwijderen",   "Remove",       LINK_NONE     },
     { "clock",   "Klok",          "Clock",        LINK_NONE     },

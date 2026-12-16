@@ -3,7 +3,7 @@
  *
  * Layout:
  *   Ventilatie                       [Geavanceerd] [X]   (ui_page header)
- *   status line (speed / rpm / mode)
+ *   subtitle: status (speed / target / rpm / mode)
  *   ─────────────────────────────────────────────────────────
  *   [ Weg ]  [ Laag ]  [ Middel ]  [ Hoog ]
  *           [ Auto ]            [ Timer ]
@@ -51,7 +51,7 @@ static void on_mode_btn(lv_event_t * e) {
     }
 }
 
-/* Timer cycles: first tap → timer1, next → timer2, next → timer3, then auto */
+/* Timer cycles: first tap → timer1, next → timer2, next → timer3, then timer1 again */
 static int timer_step = 0;
 static void on_timer_btn(lv_event_t * e) {
     (void)e;
@@ -126,7 +126,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* Sync slider to live level when user isn't touching it */
     if (slider && lbl_pct) {
         int dragging = lv_obj_has_state(slider, LV_STATE_PRESSED);
-        int grace    = (lv_tick_get() - last_user_ms) < 4000;
+        int grace    = (lv_tick_get() - last_user_ms) < 4000;   /* let the Itho catch up with a command first */
         if (!dragging && !grace && vent_state.connected
                                 && vent_state.itho_online != 0) {
             int live = vent_state.exh_fan_pct;

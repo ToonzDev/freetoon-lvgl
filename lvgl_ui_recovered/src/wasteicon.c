@@ -1,3 +1,5 @@
+/* Waste collection icon: a filled bin with the waste type's symbol on it, two images from
+ * wasteicon_data.h (made by gen_waste_icons.py), recoloured per type and per light/dark mode. */
 #include "wasteicon.h"
 #include "wasteicon_data.h"
 #include "settings.h"

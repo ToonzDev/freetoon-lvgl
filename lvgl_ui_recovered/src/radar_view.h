@@ -1,5 +1,6 @@
 #ifndef TOON_RADAR_VIEW_H
 #define TOON_RADAR_VIEW_H
+/* Radar map picture for a home tile or a dim block (radar_view.c). */
 
 #include "lvgl/lvgl.h"
 

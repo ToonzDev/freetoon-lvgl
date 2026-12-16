@@ -325,7 +325,8 @@ static void bunny_step(particle_t * p) {
  * A Steve, a creeper, a pig, a zombie and a skeleton, each a handful of plain rectangles
  * (head, body, two legs, an arm or snout, an eye), in side view. They walk along their tile,
  * the legs and arm swinging in four steps, turn at the edge or step off it, and now and then
- * jump up to a higher tile. Sizes are in blocks `u` (3 px on a Toon): a human is 32 blocks high. */
+ * jump up to a higher tile. Sizes are in blocks `u` (3 px on a Toon 1, 4 px on a Toon 2):
+ * a human is 32 blocks high. */
 enum { MC_STEVE = 0, MC_CREEPER, MC_PIG, MC_ZOMBIE, MC_SKELETON, MC_KINDS };
 static const uint8_t MC_ORDER[8] = { MC_STEVE, MC_CREEPER, MC_PIG, MC_ZOMBIE, MC_SKELETON, MC_STEVE, MC_PIG, MC_CREEPER };
 static const float MC_SPEED[MC_KINDS] = { 2.0f, 1.4f, 1.2f, 1.1f, 1.7f };
@@ -442,7 +443,7 @@ static void figure_ground(particle_t * p) {
 static void figure_step(particle_t * p) {
     const int u = p->base_w;
     int frame = 2;
-    if (p->state) {
+    if (p->state) {                                             /* in the air: legs held still (frame 2) */
         walker_air_step(p, 7.0f * u);
         if (!p->state) p->vx = p->walk_v;
     } else {

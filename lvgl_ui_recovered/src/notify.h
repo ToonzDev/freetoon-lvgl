@@ -10,8 +10,9 @@
  *   notify_show("system","ha_offline","HA niet bereikbaar");
  *   notify_clear("system","ha_offline");   // when it recovers
  *
- * Safe to call at any time — internally just queues an XML write on the
- * BoxTalk client socket. */
+ * Safe to call at any time: on stock software it queues an XML write on the
+ * BoxTalk client socket (msg_eneco.c); on ReToon the local store
+ * (msg_local.c) keeps the message itself. */
 
 /* Create or refresh a notification. Returns 0 on success. */
 int notify_show(const char * type, const char * subType, const char * text);

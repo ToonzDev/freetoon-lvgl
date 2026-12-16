@@ -1,6 +1,10 @@
 #ifndef TOON_HUE_H
 #define TOON_HUE_H
 
+/* Philips Hue bridge client (hue.c): a background thread polls the bridge's
+ * lights and groups (rooms / zones) every ~6 s into hue_state, which the UI
+ * reads; switching and dimming run on short-lived worker threads (*_async). */
+
 #include <stddef.h>
 
 #define HUE_MAX_LIGHTS 32

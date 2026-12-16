@@ -1,5 +1,5 @@
-/* msgstore.h: the message store of this platform (stock: happ_usermsg,
- * ReToon: FreeToon's own file). */
+/* msgstore.c: picks the message store of this platform (see msgstore.h):
+ * stock firmware keeps the Inbox in happ_usermsg, ReToon in FreeToon's own file. */
 #include "msgstore.h"
 #include "platform.h"
 

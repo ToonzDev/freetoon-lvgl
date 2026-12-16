@@ -27,7 +27,7 @@ extern volatile int      inbox_unread;
 void inbox_set_all(const inbox_msg_t * msgs, int n);
 
 void inbox_mark_read(const char * uuid);
-void inbox_delete(const char * uuid);   /* removes locally + sends DeleteNotification */
+void inbox_delete(const char * uuid);   /* removes locally + deletes it in the store (msgstore_delete) */
 
 void inbox_persist(void);
 

@@ -1,12 +1,13 @@
 /*
- * Forecast detail screen.
+ * Forecast detail screen (opened from the home screen).
  *
- * Final layout (Phase 2 adds the radar image on the left):
- *   [ Radar image | weersverwachting title + body text ]
- *   [ 5-day forecast strip across the bottom ]
+ *   [ Radar (played from memory) / 3 uur / 24 uur rain graph | report title + text ]
+ *   [ 5-day (or hourly) forecast strip across the bottom ]
  *
- * This Phase-1 version uses a placeholder block where the radar image
- * goes, and shows the weatherreport text body on the right.
+ * The left box switches between the Buienradar radar with a play / pause
+ * bar and the 3 h / 24 h rain graphs (rain_graph.c); the right column is
+ * Buienradar's weather report. "14 dagen" opens screen_weather14.c, a card
+ * in the strip the hourly view of that day.
  */
 #include "screens.h"
 #include "display.h"
@@ -120,7 +121,7 @@ static void radar_set_free(rp_set_t * set) {
     free(set);
 }
 
-/* The frame the image shows is about to go away: hide the image, or point it at `to`. */
+/* Point the image at frame f, or hide it (f NULL: the frame it shows is about to go away). */
 static void radar_show(const rp_frame_t * f) {
     if (!radar_img) return;
     if (!f) {
@@ -587,9 +588,9 @@ lv_obj_t * screen_forecast_create(void) {
     ui_page_add_button_ex(&pg, tr("14 dagen", "14 days"), on_14days, NULL, UI_PAGE_BTN_NEUTRAL,
                           (DISP_HOR < 1000) ? 120 : 150);
 
-    /* Radar image — buienradar serves a 500x512 PNG of the Netherlands
-       precipitation map. Our weather thread saves it to disk every 5 min;
-       we render via LVGL's stdio FS driver + PNG decoder. */
+    /* Radar box — Buienradar's precipitation map as a GIF of RADAR_FRAMES
+       frames, fetched by weather.c (every 5 min while a radar is on show)
+       and converted to plain images by radar_player.c (see above). */
     int rf_w = RADAR_BOX_W, rf_h = RADAR_BOX_H;
     int rf_x = (DISP_VER < 600) ? 12 : 18;
     int rf_y = (DISP_VER < 600) ? 12 : 16;

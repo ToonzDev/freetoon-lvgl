@@ -5,8 +5,10 @@
  * last 10 minutes: picked sensors first, then sensors FreeToon can read,
  * then everything else (address, maker, signal, age). "Gebruiken" picks a
  * sensor and asks for its name (the room); a picked sensor can go on a tile
- * (Instellingen -> Tegels, or the tile picker). A BTHome button gets a
- * "Knoppen" window: an action per press / double / long.
+ * (Instellingen -> Tegels, or the tile picker). A picked BTHome sensor with
+ * buttons, motion or a window / door contact gets an "Acties" window: an
+ * action per press / double / long, motion wakes the screen, an open window
+ * pauses the heating.
  *
  * Built per open and deleted by the stack when it leaves (ui_push_owned).
  * Rows are updated in place every 2 s; rebuilt only when the list's order
@@ -156,6 +158,7 @@ static void open_rename(int pick) {
 }
 
 /* ---- the Acties window: buttons, motion, window */
+/* minutes a window must be open before the heating pauses; the order of the dropdown */
 static const int WINMINS[] = { 2, 5, 10, 15, 30 };
 #define N_WINMINS ((int)(sizeof WINMINS / sizeof WINMINS[0]))
 static lv_obj_t * g_win_sw, * g_win_dd;
@@ -469,6 +472,8 @@ static void build_row(int i) {
     fill_row(i);
 }
 
+/* A short text per list (pick, kind and the last 3 address bytes per row):
+ * the same text again means the rows can be refilled in place. */
 static void signature(const blesens_dev_t * d, int n, char * sig, size_t cap) {
     size_t o = 0;
     for (int i = 0; i < n && o + 10 < cap; i++) {

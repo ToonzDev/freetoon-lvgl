@@ -1,7 +1,10 @@
 /*
  * Air-quality history recorder — see airhist.h. Samples toon_state.eco2/tvoc
- * every 5 minutes into a persisted ring buffer so the Stats screen can graph
- * CO2/TVOC (which the Toon's RRD doesn't log).
+ * every 5 minutes into a persisted ring buffer, for CO2/TVOC graphs (the
+ * Toon's RRD doesn't log them; no screen reads this series yet). Also keeps
+ * an hourly CH water-pressure ring, which the Stats screen does graph.
+ * Both rings are rewritten whole to /mnt/data on every sample (temp file +
+ * rename, so a crash leaves the old file).
  */
 #include "airhist.h"
 #include "boxtalk.h"     /* toon_state */

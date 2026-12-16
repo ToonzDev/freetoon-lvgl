@@ -8,14 +8,18 @@
  *                   live power on the ElectricityFlowMeter BoxTalk service
  *                   (see meteradapter.c). "Found" = an HAE_METER node is in the
  *                   Z-Wave device list (zwave.h: zwave_request_list);
- *                   "Online" = flow notifies are fresh (meter_state.connected).
- *                   A "Pair via Z-Wave" button starts Z-Wave inclusion — gated
- *                   behind an explicit confirm so we never auto-fire a mutating
- *                   Z-Wave action (a probe once wiped the controller).
+ *                   "Online" = flow notifies are fresh (meter_state.connected)
+ *                   and, once the list is in, the node is found too.
+ *                   "Test" only reads (device list + happ_pwrusage probe);
+ *                   pairing, configuring and removing live behind "Beheren"
+ *                   (screen_meteradapters.c), so this screen never fires a
+ *                   mutating Z-Wave action (a probe once wiped the controller).
  *
  *   Keteladapter  — the boiler adapter. WIRED (OpenTherm over /dev/ttymxc0),
  *                   not Z-Wave, so there is nothing to pair. "Online" =
  *                   happ_thermstat reports otCommError==0 (toon_state).
+ *                   Also the start/stop of the boiler serial capture
+ *                   ("Ketel-log", ketellog.c, #64).
  */
 #include "screens.h"
 #include "display.h"
@@ -190,8 +194,9 @@ static void refresh_cb(lv_timer_t * t) {
     (void)t;
     scan_met_found();
 
-    /* Refresh the Z-Wave device list periodically (read-only) so "found"
-     * stays current without continuous polling of the value. */
+    /* Refresh the Z-Wave device list periodically (read-only; every ~6 s
+     * with this 1 s timer) so "found" stays current without continuous
+     * polling of the value. */
     if (g_query_ticks <= 0) {
         zwave_request_list();
         if (g_met_found && !meter_state.connected) {

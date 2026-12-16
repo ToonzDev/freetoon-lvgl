@@ -143,9 +143,10 @@ static void on_dim_place_change(lv_event_t * e) {
     settings.show_dim_place = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
-/* Weather modal: free-text city label + GeoNames id, both persisted via
- * the modal_close() save path. The id is what the API actually uses; the
- * label is purely cosmetic for the Weather screen header. */
+/* Weather modal: city name, Buienradar GeoNames id and Lat/Lon, saved by
+ * "Toepassen" (on_weather_apply). The id is what the forecast API uses; a
+ * changed city name or changed coordinates look the id up (geocoding, on this
+ * thread); the id field counts when no lookup was done or it found nothing. */
 static lv_obj_t * ta_wx_city = NULL;
 static lv_obj_t * ta_wx_id   = NULL;
 static lv_obj_t * ta_wx_lat  = NULL;
@@ -476,7 +477,7 @@ void open_display_modal(lv_event_t * e) {
     /* wide, with a free strip right of the rows: a long list of sliders */
     g_modal_wide = 1;
     lv_obj_t * p = modal_open(tr("Scherm", "Display"), 560);
-    /* Six rows don't fit a fixed panel on a 600px screen — let it scroll. */
+    /* Far more rows than fit on one screen — let it scroll. */
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
@@ -668,7 +669,7 @@ void open_weather_modal(lv_event_t * e) {
     radar_mode_dd(r, &settings.radar_dim_mode);
     y += 82;
 
-    /* City name (cosmetic) + Buienradar GeoNames id (used by the API). */
+    /* City name (looked up to an id on Apply) + Buienradar GeoNames id (used by the API). */
     lv_obj_t * lbl_city = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_city, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(lbl_city, SF(22), 0);

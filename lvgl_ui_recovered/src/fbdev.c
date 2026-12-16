@@ -1,6 +1,10 @@
 /**
  * @file fbdev.c
  *
+ * Linux framebuffer display driver, from lv_drivers, adapted for the Toons:
+ * Toon 1 is switched to 800x480 RGB565 (LVGL renders 16-bit there), Toon 2
+ * keeps its 32bpp mode (LVGL renders 32-bit), /tmp/fb0_blank is written for
+ * happ_thermstat, and a cutout keeps LVGL off the Toon 1 doorbell video.
  */
 
 /*********************
@@ -309,6 +313,10 @@ void fbdev_flush(lv_disp_drv_t * drv, const lv_area_t * area, lv_color_t * color
         for(y = act_y1; y <= act_y2; y++) {
             location = (act_x1 + vinfo.xoffset) + (y + vinfo.yoffset) * stride32;
 #if LV_COLOR_DEPTH == 16
+            /* 16-bit LVGL on a 32bpp framebuffer (not a Toon build): RGB565 ->
+             * XRGB8888; (v * 527 + 23) >> 6 maps 0..31 onto 0..255 and
+             * (v * 259 + 33) >> 6 maps 0..63 onto 0..255, both rounded. The cutout
+             * is not applied in this path. */
             for(int32_t x = 0; x < w; x++) {
                 uint16_t c = color_p[x].full;
                 uint32_t r = (c >> 11) & 0x1F;

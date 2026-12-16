@@ -3,9 +3,11 @@
  * serviceId NetworkInformation), over BoxTalk (boxtalk.c):
  *   GetWirelessNetworkInformation  -> the current link (SSID, quality, IP)
  *   GetWirelessNetworks            -> scan results
- *   SetWirelessNetworkInformation  -> connect (SSID + EncryptionKey)
+ *   SetWirelessNetworkInformation  -> connect (essid, enc, auth, bssid, key;
+ *                                     see wifi_connect)
  *   ResetWirelessNetwork           -> disconnect
- * boxtalk.c puts the answer in netcon_response_buf; wifi_poll() parses it.
+ * boxtalk.c puts a scan answer in netcon_scan_buf and the other answers in
+ * netcon_response_buf; wifi_poll() parses them.
  * hcb_netcon has no WPS. On ReToon (platform_is_retoon) the requests go
  * to its toon-wifi (retoon_wifi.c), which answers in the same XML.
  */

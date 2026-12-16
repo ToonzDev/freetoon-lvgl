@@ -120,6 +120,8 @@ static int json_raw(const char * js, const char * key, char * out, size_t sz) {
     return 1;
 }
 
+/* A specific1 call to hdrv_p1, which owns the meter adapter on the stock software. tag
+ * goes into the requestid ("<pid>-<tag>"); replies are matched by their response name. */
 static int send_p1(const char * verb, const char * inner, const char * tag) {
     /* with FreeToon's own Z-Wave driver hdrv_p1 has no adapter to talk to
      * (on ReToon it does not run at all) */
@@ -566,7 +568,8 @@ int ma_zwave_is_plug(const char * zw_uuid) {
     for (int i = 0; i < n && !d; i++) if (!strcmp(st[i].uuid, zw_uuid)) d = &st[i];
     if (!d) return 0;                                /* not listed (yet) */
     if (strstr(d->type, "HAE_METER")) return 0;      /* meter adapter */
-    /* a known plug / switch model, a switch or meter CC, or electricity values */
+    /* a known plug / switch model, a switch or meter CC (0x25 Switch Binary, 0x32 Meter;
+     * 37 is 0x25 written in decimal), or electricity values */
     if (strstr(d->cc, "25") || strstr(d->cc, "32") || strstr(d->cc, "37")) return 1;
     if (strstr(d->type, "NAS_") || strstr(d->type, "PLUG") || strstr(d->type, "SWITCH") || strstr(d->type, "FGWP"))
         return 1;

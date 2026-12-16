@@ -114,8 +114,8 @@ lv_obj_t * screen_crypto_picker_create(void);   /* Settings -> Crypto coin live-
 lv_obj_t * screen_ha_picker_create(void);       /* Settings -> HA entity picker (domain-filtered list) */
 void screen_ha_picker_open(const char * domain, lv_obj_t * target_ta);  /* sets domain+target, then ui_push */
 void screen_ha_picker_open_add(const char * domain, int dev_type);      /* add-mode: pick -> ha_device_add */
-void screen_ext_picker_open_tile(int slot, int dz);
-void screen_settings_open_wifiqr_modal(void);   /* WiFi QR tile settings (guest network) */  /* Integratie tile: pick an HA entity (0) / Domoticz device (1) */
+void screen_ext_picker_open_tile(int slot, int dz);  /* Integratie tile: pick an HA entity (0) / Domoticz device (1) */
+void screen_settings_open_wifiqr_modal(void);   /* WiFi QR tile settings (guest network) */
 lv_obj_t * screen_ha_devices_create(void);      /* Settings -> Devices manager (add/remove/pin) */
 lv_obj_t * screen_crypto_create(void);           /* crypto tile-tap -> price-history graphs */
 lv_obj_t * screen_forecast_create(void);
@@ -148,7 +148,8 @@ static inline lv_obj_t * screen_templogger_create(void) {
 /* Open the Tile-slots picker modal — used both by the Settings → Tiles
  * tile and the long-press handler on the four right-column home tiles. */
 void screen_settings_open_tile_slots_modal(void);
-/* Open single-slot assignment modal for a specific tile slot (0..7). */
+/* Open single-slot assignment modal for a specific tile slot
+ * (0..TILE_SLOT_COUNT-1, tile_slots.h). */
 void screen_settings_open_tile_slot_single_modal(int slot);
 
 /* Open detail screen or app for an integration ID (or local: ID). Returns 1 if handled. */

@@ -27,7 +27,7 @@ typedef enum {
     ANIM_EFFECT_CHRISTMAS,
     ANIM_EFFECT_EASTER,      /* Easter bunnies hopping over the tiles */
     ANIM_EFFECT_KINGSDAY,    /* orange crowns and Dutch flags falling */
-    ANIM_EFFECT_BALLS,       /* balls that bounce on the tiles and the floor */
+    ANIM_EFFECT_BALLS,       /* balls that bounce on texts, buttons, images and the floor */
     ANIM_EFFECT_BLOCKS,      /* blocky pixel figures walking around */
     ANIM_EFFECT_COUNT
 } anim_effect_t;
@@ -38,7 +38,7 @@ void anim_overlay_init(void);
 /* Trigger an animation effect for duration_sec seconds */
 void anim_overlay_trigger(anim_effect_t effect, int duration_sec);
 
-/* Trigger an animation effect by name ("balloons", "confetti", "snow", "fireworks", "leaves", "hearts") */
+/* Trigger an animation effect by name ("balloons", "confetti", "snow", ...: anim_effect_name()) */
 void anim_overlay_trigger_by_name(const char * name, int duration_sec);
 
 /* Stop any currently running animation immediately */
@@ -66,7 +66,7 @@ void anim_overlay_ball_stats(int * tile_hits, int * floor_hits, int * stuck_insi
  * how often one jumped up to a higher tile, and how many are outside the screen now. */
 void anim_overlay_walk_stats(int * best_top, int * jumps_up, int * outside);
 
-/* For tests: paper garland flags on screen now (birthday effect only, 0 otherwise). */
+/* For tests: paper garland flags on screen now (the balloons / birthday effect only, 0 otherwise). */
 int anim_overlay_garland_count(void);
 
 /* Tests: fireworks in the air now; keep n bursts going at once. */

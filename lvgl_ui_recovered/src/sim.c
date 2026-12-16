@@ -1,6 +1,7 @@
 /*
- * Headless Toon simulator — renders the LVGL UI to an offscreen framebuffer
- * and dumps it as a PPM, with no real hardware, X, or SDL. Lets us eyeball the
+ * Toon simulator — renders the LVGL UI to an offscreen framebuffer and dumps
+ * it as a PPM, with no real hardware or SDL (headless modes need no X either;
+ * only the interactive `gui` mode opens an X11 window). Lets us eyeball the
  * layout (especially the Toon-1 800x480 target) and iterate on screens without
  * a device. Build via `make TARGET=sim` (1024x600) or `make TARGET=sim1`
  * (800x480, -DTOON1). Hardware-bound bits (meteradapter / Z-Wave / WiFi / live
@@ -10,6 +11,10 @@
  *   ./toonui-sim <screen> [out.ppm]   render one screen directly
  *   ./toonui-sim all [outdir]         render every screen to <outdir>/sim_<name>.ppm
  *   ./toonui-sim nav <out.ppm> X,Y..  start at home, inject taps, dump active screen
+ *   ./toonui-sim gui                  interactive window (X11 / WSLg); also with no
+ *                                     arguments when $DISPLAY is set
+ * Many SIM_* / TOONUI_SIM_* environment variables pick the mock data and
+ * settings (language, theme, ReToon, client mode, ...); see main().
  */
 #include "lvgl/lvgl.h"
 #include "display.h"
@@ -304,6 +309,8 @@ static void sb_strip_shadow(lv_obj_t * o) {
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) sb_strip_shadow(lv_obj_get_child(o, i));
 }
 
+/* Run `frames` LVGL frames: 16 ms of LVGL time each (~60 fps), with 1 ms of
+ * real sleep so the background threads (fetchers, mocks) get a turn. */
 static void pump(int frames) {
     for (int i = 0; i < frames; i++) { lv_timer_handler(); lv_tick_inc(16); usleep(1000); }
 }

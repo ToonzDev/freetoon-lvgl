@@ -65,7 +65,7 @@ int meteradapter_own_parse(const char * json, own_reading_t * out, int max) {
 
 /* the old layout (no roles from the driver) */
 static int apply_legacy(const own_reading_t * r, int n) {
-    double kwh[8], w[8], gas_m3 = NAN, gas_m3h = NAN;
+    double kwh[8], w[8], gas_m3 = NAN, gas_m3h = NAN;   /* kwh / w indexed by endpoint 1..7; NAN = none */
     for (int i = 0; i < 8; i++) { kwh[i] = NAN; w[i] = NAN; }
     /* the meter adapter: the node with gas on endpoint 1 or a counter on
      * endpoint 2 / 4 / 6 (a plug with channels must not count) */
@@ -318,6 +318,7 @@ void meteradapter_own_info(const zwave_node_t * nodes, int nn, const own_reading
 
 static void * own_thread(void * arg) {
     (void)arg;
+    /* static: one poll thread, and these are too big for a thread stack */
     static char body[16384];
     static own_reading_t rd[64];
     static zwave_node_t nodes[ZWAVE_NODE_MAX];

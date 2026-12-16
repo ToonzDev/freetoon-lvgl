@@ -123,6 +123,8 @@ void cl_tile_update(void) {
     if (lbl_cl_quality) {
         const char * q = air_quality_label(eco2, tvoc);   /* English word or "" */
         const char * t = "";
+        /* the first letter is unique (Excellent / Good / Fair / Poor / Bad),
+         * as in air_quality_color() */
         switch (q[0]) {
             case 'E': t = tr("Uitstekend", "Excellent"); break;
             case 'G': t = tr("Goed", "Good");            break;

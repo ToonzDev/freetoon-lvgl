@@ -118,7 +118,8 @@ int schedule_retoon_format(char * out, size_t sz) {
 }
 
 /* The whole file, or NULL. A file that does not fit is refused: writing a
- * cut-off copy back would lose its end. */
+ * cut-off copy back would lose its end. Returns a static buffer: callers
+ * hold g_rt_mu while they use it. */
 static char * read_all(const char * path) {
     FILE * f = fopen(path, "r");
     if (!f) return NULL;

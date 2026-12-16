@@ -242,7 +242,8 @@ void tile_ext_apply_ha(const char * entity_id, const char * json, int ok) {
 }
 
 /* Domoticz LevelNames: "Off|Laag|Midden|Hoog" (older versions) or the same
- * base64-encoded (newer). Splits into names[]; returns the count. */
+ * base64-encoded (newer). dz_level_names() splits it into names[] and returns
+ * the count; b64val() is its base64 digit decoder. */
 static int b64val(char c) {
     if (c >= 'A' && c <= 'Z') return c - 'A';
     if (c >= 'a' && c <= 'z') return c - 'a' + 26;
@@ -307,7 +308,7 @@ void tile_ext_apply_dz(int idx, const char * obj, const char * end, int ok) {
     char val[64] = "";
     int on = 0;
     if (sel) {
-        int i = level / 10;
+        int i = level / 10;                          /* Domoticz selector levels are 0, 10, 20, ... */
         if (i >= 0 && i < nlev) snprintf(val, sizeof val, "%s", levels[i]);
         else snprintf(val, sizeof val, "%s", status);
         on = level > 0;

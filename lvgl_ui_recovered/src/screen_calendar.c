@@ -82,9 +82,6 @@ static void pretty_date(const char * iso, char * out, size_t osz) {
     snprintf(out, osz, "%s %d %s", wd[lt.tm_wday % 7], d, mo[m - 1]);
 }
 
-/* Decide per event its page and column: a date header (when the day changes
- * in that column, or a column starts) and the event row must fit the column
- * height, else the event goes to the next column / page. */
 /* Height of a header / an event row as the column really lays them out:
  * a probe label with the same styles, measured and removed. */
 static lv_coord_t cal_probe_h(int header, int cal_colors) {
@@ -103,6 +100,10 @@ static lv_coord_t cal_probe_h(int header, int cal_colors) {
     return h;
 }
 
+/* Decide per event its page and column: a date header (when the day changes
+ * in that column, or a column starts) and the event row must fit the column
+ * height, else the event goes to the next column / page. Must add up the
+ * heights exactly as render_calendar_page() builds the rows. */
 static void cal_paginate(int cal_colors) {
     lv_coord_t hdr_h = cal_probe_h(1, cal_colors);
     lv_coord_t row_h = cal_probe_h(0, cal_colors);
@@ -115,7 +116,7 @@ static void cal_paginate(int cal_colors) {
     const char * last = "";           /* date of the last header in this column */
     for (int i = 0; i < n; i++) {
         const calendar_event_t * ev = &calendar_state.ev[i];
-        for (int pass = 0; pass < 2; pass++) {
+        for (int pass = 0; pass < 2; pass++) {   /* the 2nd pass is in a fresh column, where it always fits */
             int new_day = strcmp(ev->date, last) != 0;
             lv_coord_t need = 0;
             if (new_day) need += (used ? CAL_ROW_GAP + CAL_HDR_PAD : 0) + hdr_h;

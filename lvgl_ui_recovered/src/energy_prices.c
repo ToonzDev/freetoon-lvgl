@@ -50,7 +50,9 @@ static int g_started = 0;
 
 /* jobs */
 enum { J_PRICES = 0, J_WEIGHT };
-typedef struct { int type, kind; char l1[48], l2[48]; int32_t d0, d1; int user; } ep_job_t;   /* user: asked for by an open chart */
+/* kind: J_WEIGHT the EP_K_* to compute; J_PRICES 1 = also the future hours (the
+ * periodic refresh for tomorrow), 0 = up to now. user: asked for by an open chart */
+typedef struct { int type, kind; char l1[48], l2[48]; int32_t d0, d1; int user; } ep_job_t;
 #define QMAX 12
 static ep_job_t Q[QMAX];
 static int Qn = 0;
@@ -461,8 +463,8 @@ static int fetch_usage(const char * logger, long from, long to, rpt_t ** out) {
     return -1;
 }
 
-/* Hourly usage deltas for the window into u[(hour - base_hr)], summed over
- * the loggers. Returns hours with a value. */
+/* Hourly usage deltas for the window into u[hour - d0 * 24], summed over
+ * the loggers (Wh, or litres of gas). Returns hours with a value. */
 static int usage_for(const char * l1, const char * l2, long d0, long d1, float * u) {
     int nh = (int)(d1 - d0 + 1) * 24, got = 0;
     for (int i = 0; i < nh; i++) u[i] = NAN;
@@ -589,8 +591,8 @@ static void * worker(void * arg) {
             /* local today and tomorrow span UTC days today-1 .. today+1;
              * tomorrow's prices appear around 13:00 */
             ep_job_t pj = { J_PRICES, 1, "", "", (int32_t)(today_utc() - 1), (int32_t)(today_utc() + 1), 0 };
-            /* force a refetch of the future part: drop "fresh enough" checks
-             * by asking prices_for directly through run_prices */
+            /* kind 1: prices_for() counts tomorrow's hours as needed, so it
+             * fetches again until they are in the cache */
             run_prices(&pj);
             save_all();
             continue;

@@ -1,7 +1,9 @@
 /*
- * Home screen — tile grid matching qt-gui's layout.
- * Big thermostat tile top-left (240*2+gap = 500 wide, 220*2+gap = 460 tall).
- * Smaller tiles laid out 4 per row to its right and below.
+ * Home screen — the tile grid (layout.h: the user's layout on a 12 x 8 grid,
+ * over up to three swipe pages), with the thermostat tile, the forecast band,
+ * the status buttons top right and the modals they open. Many tiles are built
+ * and refreshed by their own tile_*.c (home_internal.h); this file places
+ * them, builds the rest and runs the refresh timer.
  *
  * Tap a tile to navigate to its detail screen.
  */
@@ -133,16 +135,19 @@ static lv_obj_t * pressure_banner_lbl = NULL;
 /* "Verwarming staat uit in ReToon" (retoon_hvac_ui.h), over the top of the
  * Heater tile like the pressure banner; ReToon only. */
 static lv_obj_t * rt_hvac_banner = NULL;
-static lv_obj_t * lbl_t_program;     /* small "Home (temp)" hint under buttons */
+static lv_obj_t * lbl_t_program;     /* small "Home (temp)" hint under buttons (no longer built: NULL) */
 /* Mode toggle on the heater tile — two side-by-side buttons. Manual taps
  * to permanent hold; Program taps to resume schedule. Active mode gets a
- * white border so the user can read state at a glance. */
+ * white border so the user can read state at a glance. No longer built:
+ * both stay NULL, the refresh code only styles them when present. */
 static lv_obj_t * tile_btn_mode_manual  = NULL;
 static lv_obj_t * tile_btn_mode_program = NULL;
-/* Four small one-tap preset buttons sitting just below the mode toggle —
- * Comfort / Home / Sleep / Away. Each fires thermostat_set_program(N) so the
- * Toon jumps straight to that preset (and the schedule keeps progressing
- * from there). Active preset gets a white border. */
+/* Four small one-tap preset buttons along the bottom of the tile —
+ * Comfort / Home / Sleep / Away. In program mode each fires
+ * thermostat_set_program(N) so the Toon jumps straight to that preset (and
+ * the schedule keeps progressing from there); in manual mode it sets the
+ * preset's temperature and stays manual (preset_apply). Active preset gets
+ * a white border. */
 static lv_obj_t * tile_btn_preset[4] = {0};
 static lv_obj_t * tile_img_flame;
 static lv_obj_t * tile_img_faucet;
@@ -180,7 +185,7 @@ static lv_obj_t * tile_hflows = NULL;
 static lv_obj_t * tile_wifiqr = NULL;        /* WiFi QR (LT_WIFIQR, tile_wifiqr.c) */
 static lv_obj_t * tile_radar = NULL;         /* Radar (LT_RADAR, radar_view.c) */
 static lv_obj_t * tile_camera = NULL;        /* Camera (LT_CAMERA): ha_doorbell_open() */
-static lv_obj_t * tile_tdial = NULL;         /* round thermostat (LT_THERMO_DIAL, tile_dial.c) */        /* Homey flows (LT_HOMEY_FLOWS, tile_flows.c) */   /* Klok Studio (LT_CLOCKSTUDIO, #55) */
+static lv_obj_t * tile_tdial = NULL;         /* round thermostat (LT_THERMO_DIAL, tile_dial.c) */
 static void on_clockstudio_click(lv_event_t * e) { (void)e; cs_open_fullscreen(); }
 
 /* Bottom-row labels (Energy/Weather/Waste) — updated by refresh_cb */
@@ -612,7 +617,7 @@ static void sp_down_apply(void * ctx) { (void)ctx; thermostat_setpoint_decrease(
 static void on_tile_sp_up(lv_event_t * e)   { (void)e; pin_gate(sp_up_apply,   NULL); }
 static void on_tile_sp_down(lv_event_t * e) { (void)e; pin_gate(sp_down_apply, NULL); }
 
-/* Direct preset tap on one of the four pill-side buttons. */
+/* Direct preset tap on one of the four preset buttons. */
 static void preset_apply(void * ctx) {
     int s = (int)(intptr_t)ctx;
     int ps = toon_state.program_state;
@@ -855,8 +860,8 @@ static void apply_offline_tile_visibility(void) {
 static int render_tile_slot(int slot, lv_obj_t * lbl_main, lv_obj_t * lbl_sub);  /* fwd */
 
 /* Agenda overlay for the 4 swappable right-column tiles (ENERGY/FAMILY/VENT/
- * WATER). Shows a 2-column view (dates/times on the left, titles on the right)
- * when that slot is bound to "local:agenda" — shown/hidden in refresh_cb. */
+ * WATER). Shows a 3-column view (date, start time, title) when that slot is
+ * bound to "local:agenda" — shown/hidden in refresh_cb. */
 typedef struct {
     lv_obj_t * root;
     lv_obj_t * lbl_hdr;
@@ -1619,8 +1624,8 @@ static int slot_render_or_agenda(int slot, int ai, lv_obj_t * lbl_main, lv_obj_t
 }
 
 /* Render an integration's latest_value/subtitle into the given pair of
- * labels. Returns 1 if a binding existed (caller should skip the built-in
- * refresh path), 0 otherwise. Generic for any marketplace app. */
+ * labels (the value shrunk to fit the tile when scale_val). Generic for any
+ * marketplace app; render_tile_slot() decides whether a binding exists. */
 static void render_meta_labels(const integration_meta_t * m, int scale_val,
                                lv_obj_t * lbl_main, lv_obj_t * lbl_sub) {
     if (lbl_main) {
@@ -1697,9 +1702,8 @@ static int render_tile_slot(int slot, lv_obj_t * lbl_main, lv_obj_t * lbl_sub) {
     return 1;
 }
 
-/* Render a specific integration's latest value/subtitle/title into a page-1
- * tile's labels (used by the auto-rotate slot, which shows arbitrary
- * integrations rather than a fixed binding). */
+/* Shrink a slot tile's title and subtitle to fit its width (not in a tile
+ * lower than 110 px; the starting font size follows the tile height). */
 static void fit_slot_ends(lv_obj_t * title, lv_obj_t * sub) {
     lv_obj_t * pt = title ? lv_obj_get_parent(title) : (sub ? lv_obj_get_parent(sub) : NULL);
     if (!pt) return;
@@ -1722,6 +1726,9 @@ static void fit_slot_ends(lv_obj_t * title, lv_obj_t * sub) {
     }
 }
 
+/* Render a specific integration's latest value/subtitle/title into a page-1
+ * tile's labels (used by the auto-rotate slot, which shows arbitrary
+ * integrations rather than a fixed binding). */
 static void render_meta_into(const integration_meta_t * m,
                              lv_obj_t * title, lv_obj_t * main, lv_obj_t * sub) {
     if (!m) return;
@@ -2114,7 +2121,7 @@ static void update_tile_lights(void) {
     /* A slider takes 30% of the row; only when the name keeps ~120 px. */
     int slider_room = !t1 && colw - sw_w - colw * 30 / 100 - SX(30) >= SX(120);
 
-    /* Geometry only when it changes: set_size/set_pos every second would
+    /* Geometry only when it changes: set_size/set_pos on every refresh tick would
      * re-layout the tile for nothing. */
     unsigned sig = 2166136261u ^ (unsigned)(n * 16 + cols);
     for (int i = 0; i < n; i++) sig = (sig ^ (unsigned)(slot[i] * 2 + (slider_room && lvl[i] >= 0))) * 16777619u;
@@ -2373,7 +2380,8 @@ static void refresh_cb(lv_timer_t * t) {
     nw_modal_update();                  /* the open news reader (tile_news.c) */
 
     /* Auto-rotate: page-1 slot 0 cycles through the chosen integrations every
-     * tile_rotate_seconds. Driven off this 1 Hz refresh — no extra timer.
+     * tile_rotate_seconds ticks of this refresh — no extra timer. (The refresh
+     * runs every 500 ms, so that is half as many seconds.)
      * Only runs if slot 0 has not been explicitly assigned to another integration. */
     const char * slot0_bind = tile_slots_binding(TILE_SLOT_P1_0);
     if (settings.tile_rotate_enabled && settings.tile_rotate_members[0] &&
@@ -3087,10 +3095,10 @@ static void on_home_gesture(lv_event_t * e) {
     if (!indev) return;
     lv_dir_t dir = lv_indev_get_gesture_dir(indev);
     lv_point_t p; lv_indev_get_point(indev, &p);
-    /* When already on page 2, any right-swipe returns to page 0. A custom page 2
+    /* Off page 0, a right-swipe goes back wherever it lands. A custom page 2
      * is full-screen+opaque so the touch lands left of x≈556 (over the covered
      * thermostat zone) — gating the back-swipe on x there left the user stuck on
-     * page 2 (BUG 8). The lights shortcut only applies on page 0. */
+     * page 2 (BUG 8). The devices-hub shortcut only applies on page 0. */
     /* Pages 2 and 3: right = back one page, left = on to page 3 (if any). */
     if (home_tile_page != 0) {
         if (dir == LV_DIR_RIGHT) {
@@ -3105,7 +3113,8 @@ static void on_home_gesture(lv_event_t * e) {
         return;
     }
     /* Page 0: right of x≈556 is the tile zone: swipe pages between tile sets.
-     * Left of it (the thermostat) keeps the swipe-right-for-lights shortcut. */
+     * Left of it (the thermostat) a swipe right opens the Devices hub (it used
+     * to open the lights screen). */
     if (p.x >= 556) {
         if (dir == LV_DIR_LEFT) {
             lv_indev_wait_release(indev);
@@ -3161,15 +3170,10 @@ lv_obj_t * screen_home_create(void) {
      * dismisses the top entry. Receives from MQTT via packages.c. */
     packages_banner_attach(scr_root);
 
-    /* Layout (1024x600):
-         Big thermostat tile:  20,20  520x420   (col 0-1 spanned, row 0-1 spanned)
-         Tile col 2 row 0:    560,20  220x200   Air quality
-         Tile col 3 row 0:    790,20  220x200   Humidity
-         Tile col 2 row 1:    560,230 220x200   Boiler / heating
-         Tile col 3 row 1:    790,230 220x200   Inbox (placeholder)
-         Bottom row (4 small tiles): 20,450 -> 1004,580
-           Energy (P1), Buienradar, Waste, Settings
-    */
+    /* Layout: every tile's place and size comes from the layout (layout_find() +
+     * layout_cell_px(), 4 px inter-tile margin). A tile that is not in the layout
+     * is built at its old fixed default spot and hidden. (The fixed 1024x600
+     * layout that used to be sketched here is gone; see the migration above.) */
 
     /* --- Clock / Date tile (LT_CLOCK, tile_clock.c) --- */
     ck_tile_build(scr_root);
@@ -4039,17 +4043,17 @@ lv_obj_t * screen_home_create(void) {
         (void)hscale;
     }
 
-    /* Bottom row removed entirely — the live W + cumulative gas now live
-       on the top-right Energy tile. Null the refs so legacy refresh
-       writers no-op cleanly. */
+    /* Bottom row removed entirely — the live W + today's gas now live
+       on the Energy tile (tile_energy.c). Its old refs stay NULL, so
+       legacy refresh writers no-op cleanly. */
 
     /* (Old narrow bottom-row Waste tile + its trash icon removed — the
-       full-size Waste tile now lives in the right column.) */
+       full-size Waste tile is placed by the layout.) */
 
     /* Settings + Inbox icons are placed at the absolute screen top-right
-       (not inside the big tile) per the user's spec. They float in the
-       gap above the Humidity tile's accent bar — overlapping just the
-       accent line, never the humidity value. */
+       (not inside the big tile) per the user's spec: the envelope and
+       devices buttons below, the gear last of all; refresh_cb lines them
+       up left of the gear. */
     /* Update-available banner — sits along the top edge, between the
      * left-side schedule controls and the right-side buttons. Hidden
      * by default; refresh_cb shows it when g_update_state.available

@@ -1,9 +1,13 @@
 /*
- * Minimal Home Assistant REST client. Used by the home-screen Curtains
- * tile to read cover state and issue open/close/stop commands against the
- * cover entity configured in settings.curtain_entity, plus the room-lights
- * screen. Host = settings.ha_host; entities all come from settings/config
- * so nothing personal is baked into the binary.
+ * Home Assistant client. Started as a REST client for the Curtains tile
+ * (settings.curtain_entity) and the room-lights screen; it now also feeds the
+ * Devices hub list (with HA areas), the Integratie tiles (tile_ext.c), the
+ * energy / tracker / doorbell values in ha_state and calendar.c
+ * (ha_fetch_calendar). Live updates come over the WebSocket API
+ * (state_changed events, ha_thread); without it (https:// HA, HA restarting)
+ * everything is polled over REST every HA_POLL_S. REST calls shell out to
+ * curl. Host = settings.ha_host; entities all come from settings/config so
+ * nothing personal is baked into the binary.
  *
  * Auth: a single-line Long-Lived Access Token at /mnt/data/ha.cfg.
  */
@@ -293,8 +297,10 @@ int ha_fetch_calendar(const char * entity, const char * start_iso,
 }
 
 /* POST /api/services/<domain>/<service> with entity_id and optional extra JSON.
- * Returns 0 on HTTP 2xx. extra_json is appended INSIDE the body after the
- * entity_id, e.g. extra_json = ",\"brightness_pct\":50". Pass NULL for
+ * Returns 0 when curl got an answer: without -f the HTTP status is not
+ * checked, so a 401 or 400 also counts as sent. extra_json is appended
+ * INSIDE the body after the entity_id, e.g. extra_json =
+ * ",\"brightness_pct\":50". Pass NULL for
  * plain entity-id-only calls. */
 static int ha_call_service(const char * domain, const char * service,
                            const char * entity_id, const char * extra_json) {
@@ -1184,10 +1190,9 @@ static int stream_doorbell_mjpeg(void) {   /* frames written */
     return frames;
 }
 
-/* Watch the doorbell trigger entity. On an off->on transition, fetch a camera
- * snapshot and bump ha_state.doorbell_seq so the UI shows it fullscreen. */
-/* Edge-detect the doorbell trigger from a state object. On off->on, fetch a
- * snapshot and bump doorbell_seq so the UI shows it fullscreen. */
+/* Edge-detect the doorbell trigger entity from a state object (REST body or
+ * WS new_state). On off->on, bump ha_state.doorbell_seq so the UI shows the
+ * overlay fullscreen, ring, and fetch a first camera snapshot. */
 static void apply_doorbell(const char * body) {
     static int armed = 0;     /* 1 once we've seen the entity "off" — avoids
                                  firing if it's already on at startup */
@@ -1436,7 +1441,6 @@ static void poll_blinds(void) {
     ha_state.blinds_battery = bat_min;
 }
 
-/* Seed all watched state once over REST (events carry only future changes). */
 /* GET /api/ — HA answers {"message":"API running."}. Used by the REST-polling
  * fallback to own the connected flag, which otherwise is only ever set as a
  * side effect of the curtain/device pollers (and so stays 0 for a user who has
@@ -1481,6 +1485,8 @@ void ha_tiles_refresh_async(void) {
     if (pthread_create(&t, NULL, ha_tiles_thread, NULL) == 0) pthread_detach(t);
 }
 
+/* Seed all watched state once over REST (events carry only future changes);
+ * also the whole poll of the REST fallback in ha_thread. */
 static void seed_all(void) {
     poll_once();        /* curtain group + battery */
     poll_blinds();      /* blinds cover + battery */

@@ -3,11 +3,16 @@
  *
  * Reads: a background thread holds open `curl -N` against the master's
  * Server-Sent-Events endpoint (GET /api/state/stream, PWA port 10081) and
- * copies each pushed JSON frame into the shared toon_state / ha_state structs
- * that the LVGL screens already read. No local HCB / integration traffic.
+ * copies each pushed JSON frame into the shared toon_state / ha_state / ...
+ * structs that the LVGL screens already read (client_link_apply_state). A
+ * stock Toon master (no FreeToon) is polled over its port-80 HTTP instead
+ * (happ_thermstat, happ_pwrusage, hcb_rrd: poll_stock_master). The local
+ * meter / boiler integrations do not run on a client (main.c).
  *
- * Writes: the control helpers POST JSON to the master's /api/setpoint,
- * /api/program and /api/curtain endpoints — the same ones the PWA uses.
+ * Writes: the control helpers POST JSON to the master's /api/... endpoints
+ * (setpoint, program, heating, presets, schedule, hw/socket, zwave/switch,
+ * inbox/delete) — the same ones the PWA uses — or, with a stock master, call
+ * its happ_thermstat directly.
  *
  * The master host is taken from settings.master_host and validated to a safe
  * character set before being interpolated into the curl command line.
@@ -707,6 +712,9 @@ static void client_update_burner(int bi) {
     }
 }
 
+/* A stock master's fields and loggers may give the CH pressure scaled (x10
+ * or x100) rather than in bar: a value implausible for bar is scaled back
+ * into 0..5. */
 static inline void client_set_water_pressure(float v) {
     if (v <= 0.05f) return;
     if (v >= 50.0f) toon_state.water_pressure = v / 100.0f;

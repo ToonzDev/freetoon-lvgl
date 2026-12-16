@@ -12,6 +12,16 @@ Generates two C headers:
 Run:
     python3 gen_icons.py
 """
+# The docstring above is from the first version. What the script writes now
+# (to the current directory):
+#   icon_flame.h, icon_flame_1..4.h       — 32x40 alpha-8bit flame + flicker frames
+#   icon_faucet.h                         — 32x28 alpha-8bit tap with a falling drop
+#   icon_drop.h                           — 20x28 alpha-8bit water drop
+#   icon_radiator.h, icon_radiator_1..4.h — 32x28 alpha-8bit flame + radiator
+#   icon_fan.h                            — 80x80 BGRA (cyan baked in, rotates)
+#   icon_wind_arrow.h                     — 32x32 BGRA (white, rotates)
+# The alpha-8bit ones are recoloured at runtime. The waste icons are made by
+# gen_waste_icons.py; the news/milk/leaf shapes below are no longer emitted.
 
 import math
 
@@ -42,7 +52,7 @@ def write_alpha8(name, arr, w, h, fout):
 
 # --- FLAME shape ---
 # Teardrop pointing up. Half-width at row y (0=top, H_FLAME-1=bottom):
-#   widens from 1 to ~W_FLAME/2 across upper 75%, then rounds back in.
+#   widens from 0 to ~W_FLAME/2 across the upper 70%, then rounds back in.
 # Flicker frames for the round thermostat's flame (flame_anim.c), like the
 # radiator's below: (tip drop in px, width factor, tip lean in px). Frame 0 is
 # the still flame. The lean moves the tip most and leaves the base in place.
@@ -172,11 +182,11 @@ def _flame_poly_frame(k):
 
 # --- RADIATOR + FLAME (compact 32x28) — Toon-style CH-heating glyph.
 # Layout (column ranges in image-space):
-#   x  0..9    : small upright flame
-#   x 12..31   : 4 vertical radiator fins with top + bottom caps
+#   x  0..11   : small upright flame
+#   x 12..31   : 5 vertical radiator fins with top + bottom caps
 W_RAD, H_RAD = 32, 28
 def radiator_alpha(x, y, frame=0):
-    # Flame on the left (x 0..10, nearly the full height): a round base, a
+    # Flame on the left (x 0..11, nearly the full height): a round base, a
     # tip that leans to the right and a second, smaller tongue on the left,
     # so it reads as a flame and not as a drop. 4x4 supersampled.
     if 0 <= x <= 11:
@@ -189,7 +199,8 @@ def radiator_alpha(x, y, frame=0):
         # Top + bottom horizontal caps (2 px thick)
         if R_Y0 <= y <= R_Y0 + 1 or R_Y1 - 1 <= y <= R_Y1:
             return 255
-        # 4 fins: x positions 13,17,21,25 each 3 px wide → 3,7,11,15 mod 4
+        # 5 fins, each 3 px wide, starting at x 13, 17, 21, 25, 29 (col % 4 in 0..2;
+        # x 12 gives -1 % 4 = 3 in Python, a gap)
         col = x - 13
         if col % 4 == 0 or col % 4 == 1 or col % 4 == 2:
             return 255
@@ -280,6 +291,8 @@ gen_bgra("icon_fan", W_FAN, H_FAN, fan_alpha, (0x66, 0xdd, 0xff), "icon_fan.h")
 print("Wrote icon_flame.h, icon_faucet.h, icon_drop.h, icon_fan.h (BGRA)")
 
 # ----- per-waste-type icons (alpha-8, recolored at runtime) -----
+# Not emitted any more (nothing below calls gen() on them): the waste icons
+# now come from gen_waste_icons.py. Kept for reference.
 # All waste icons are normalized to 40x40 with visual bounds x in [8, 32]
 # so they line up pixel-perfect in the waste tile column.
 W_NEWS, H_NEWS = 40, 40

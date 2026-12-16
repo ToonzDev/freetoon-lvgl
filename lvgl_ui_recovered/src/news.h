@@ -3,9 +3,10 @@
 
 #include <stddef.h>
 
-/* Built-in RSS newsreader. A background thread fetches settings.news_rss_url
- * periodically and keeps a small list of headline + link pairs that the home
- * screen renders as a scrolling ticker. */
+/* Built-in RSS newsreader. A background thread fetches the feeds in
+ * settings.news_rss_url (one URL per line, every 15 min), merges them and keeps
+ * a small list of headline + link + body items that the home screen renders as
+ * a scrolling ticker. */
 
 #define NEWS_MAX_FEEDS    8
 #define NEWS_MAX_PER_FEED 12

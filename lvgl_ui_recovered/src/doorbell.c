@@ -1,5 +1,5 @@
 /* See doorbell.h. The snapshot JPEG is fetched by homeassistant.c into
- * DOORBELL_SNAP_PATH; here we render it on lv_layer_top() so it appears over
+ * DOORBELL_SNAP_PATH; here we render it on lv_layer_sys() so it appears over
  * any screen, and tear it down on tap or after a timeout.
  *
  * HA / Frigate camera snapshots are full-resolution JPEGs (e.g. 1920x1080).
@@ -29,8 +29,8 @@ static int          last_frame = 0;
 static lv_obj_t *   overlay = NULL;
 static lv_obj_t *   canvas = NULL;
 static lv_timer_t * dismiss_timer = NULL;
-static lv_color_t * cur_px = NULL;
-static lv_obj_t *   err_label = NULL;   /* buffer currently shown by the canvas */
+static lv_color_t * cur_px = NULL;    /* buffer currently shown by the canvas */
+static lv_obj_t *   err_label = NULL;   /* "connecting" text until the first frame decodes */
 
 /* ---- TJpgDec glue: decode DOORBELL_SNAP_PATH at a screen-fitting scale ---- */
 typedef struct { FILE * fp; lv_color_t * out; int ow; int oh; } jdev_t;
@@ -100,7 +100,7 @@ static void fit_canvas(int w, int h) {
     lv_coord_t sw = lv_disp_get_hor_res(NULL), sh = lv_disp_get_ver_res(NULL);
     if (w <= 0 || h <= 0) return;
     uint32_t zw = (uint32_t)sw * 256 / (uint32_t)w, zh = (uint32_t)sh * 256 / (uint32_t)h;
-    uint32_t z = zw < zh ? zw : zh;
+    uint32_t z = zw < zh ? zw : zh;               /* LVGL zoom: 256 = 1:1 */
     if (z < 1) z = 1;
     if (z > 2048) z = 2048;
     lv_img_set_zoom(canvas, (uint16_t)z);

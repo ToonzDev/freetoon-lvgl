@@ -3,6 +3,9 @@
  *
  * Single unified state representation and observer pub/sub engine for
  * FreeToon. Decouples UI screens, REST/SSE APIs, and hardware providers.
+ * The getters build a fresh snapshot on every call (BoxTalk snapshot, the
+ * energy source of energy.h). There is no public subscribe call yet, so
+ * canonical_state_notify() (called from boxtalk.c) currently reaches nobody.
  */
 
 #ifndef CANONICAL_STATE_H
@@ -62,15 +65,15 @@ typedef struct {
 /* Canonical Energy / Smart Meter Sub-State */
 typedef struct {
     float power_w;           /* Live net electricity power (W) */
-    float kwh_import_t1;     /* Total import tariff 1 (kWh) */
-    float kwh_import_t2;     /* Total import tariff 2 (kWh) */
+    float kwh_import_t1;     /* Total import tariff 1 = low (kWh) */
+    float kwh_import_t2;     /* Total import tariff 2 = normal (kWh) */
     float kwh_import_total;  /* Combined import (kWh) */
     float kwh_export_total;  /* Combined export (kWh) */
     float gas_m3;            /* Total gas meter reading (m³) */
     float gas_hour_m3;       /* Recent hourly gas usage (m³/h) */
-    float voltage_l1;        /* Line voltage (V) */
-    float current_l1;        /* Line current (A) */
-    int   tariff;            /* Current active tariff (1 or 2) */
+    float voltage_l1;        /* Line voltage (V); HomeWizard P1 only, else 0 */
+    float current_l1;        /* Line current (A); HomeWizard P1 only, else 0 */
+    int   tariff;            /* Current active tariff (1 = low, 2 = normal); HomeWizard P1 only, else 0 */
     int   connected;         /* 1 if P1 / meter data is streaming */
     /* Water, from energy.h's one source (HomeWizard, meter adapter, Eneco) */
     int   water_connected;   /* 1 while a water source reads */

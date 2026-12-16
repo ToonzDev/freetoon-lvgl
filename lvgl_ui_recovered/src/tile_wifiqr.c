@@ -47,7 +47,8 @@ static int xml_val(const char * from, const char * to, const char * tag, char * 
     return 1;
 }
 /* The interface block that holds a WiFi network name. Read at most every
- * 30 s (the refresh runs twice a second). */
+ * 30 s (the refresh runs twice a second). *sec as settings.wifiqr_sec:
+ * 0 = WPA, 1 = WEP, 2 = open (no password). */
 static int toon_network(char * ssid, size_t sn, char * key, size_t kn, int * sec) {
     static time_t last;
     static char c_ssid[64], c_key[96];

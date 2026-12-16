@@ -134,8 +134,10 @@ static void tg_on_test(lv_event_t * e) {
 
 static void tg_on_chat_btn(lv_event_t * e) {
     int v = (int)(intptr_t)lv_event_get_user_data(e);
-    int idx = v / 4, act = v % 4;
+    int idx = v / 4, act = v % 4;          /* packed as idx * 4 + act by tg_small_btn */
     if (idx < 0 || idx >= tg_ui_nchats) return;
+    /* idx indexes tg_ui_chats (sorted pending / allowed / denied), the copy the
+     * buttons were built from, not telegram.c's own list */
     const tg_chat_t * c = &tg_ui_chats[idx];
     switch (act) {
         case TG_ACT_ALLOW:  telegram_chat_set_state(c->id, TG_CHAT_ALLOWED); break;

@@ -52,6 +52,8 @@ int ss_sun(int y, int m, int d, double lat, double lon, long * rise, long * set)
         H /= 15.0;
         double T = H + RA - 0.06571 * t - 6.622;
         double UT = fmod(T - lng_hour + 48.0, 24.0);
+        /* UT is hours after UTC midnight of the date, so the result is plain unix time;
+         * the local time zone only matters when it is shown. */
         out[w] = base * 86400L + (long)(UT * 3600.0 + 0.5);
     }
     if (rise) *rise = out[0];
@@ -106,6 +108,8 @@ long ss_last_occurrence(const ss_rule_t * r, long now, double lat, double lon) {
 }
 
 long ss_next_occurrence(const ss_rule_t * r, long now, double lat, double lon) {
+    /* A rule on one weekday recurs after 7 days; today plus 8 more covers that even when
+     * today's occurrence has already passed. */
     for (int ahead = 0; ahead <= 8; ahead++) {
         int y, m, d;
         local_date(now, -ahead, &y, &m, &d, NULL);
@@ -143,6 +147,8 @@ int ss_due(ss_set_t * s, long now, double lat, double lon, long catchup,
             n++;
         }
     }
+    /* Also the rules that lost to a later one for the same device: otherwise the loser
+     * would still be due on the next tick and switch the device back. */
     for (int i = 0; i < s->n; i++)
         if (when[i] >= 0) { s->r[i].last = now; if (changed) *changed = 1; }
     return n;
@@ -198,7 +204,7 @@ int ss_load(ss_set_t * s, const char * path) {
         r.random = line[0] == 'R';
         if (sscanf(line + 1, " %d %d %d %d %d %d %ld %n", &r.active, &r.on, &r.mode, &r.hhmm,
                    &r.offset, &r.days, &r.last, &off) != 7 || off <= 0 || !line[1 + off]) continue;
-        off += 1;
+        off += 1;                             /* %n counted from line + 1 */
         if (r.mode < SS_CLOCK || r.mode > SS_SUNSET || r.hhmm < 0 || r.hhmm > 2359 ||
             r.hhmm % 100 > 59 || r.offset < -180 || r.offset > 180) continue;
         snprintf(r.ref, sizeof r.ref, "%s", line + off);
@@ -239,7 +245,7 @@ int ss_import_qml(ss_set_t * s, const char * json, long now) {
         r->hhmm = hhmm;
         for (int k = 0; k < 7; k++)
             if (mj_num(it, dk[k], &v) && v != 0) r->days |= 1 << k;
-        r->last = now;
+        r->last = now;                        /* like a saved rule: no switching for a time already passed */
         snprintf(r->ref, sizeof r->ref, "zw:%s", uuid);
         s->n++;
         added++;

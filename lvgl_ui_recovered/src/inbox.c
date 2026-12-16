@@ -26,8 +26,9 @@ volatile int    inbox_unread = 0;
 #define READ_FILE "/mnt/data/toonui_inbox.txt"
 
 /* Read-uuid persistence — small list of UUIDs marked as read.
-   Loaded from the file on first use; appended-to when the user marks one
-   read. When full, the oldest entry goes (its message is long gone). */
+   Loaded from the file on first use; when the user marks one read it is
+   added and the whole file is rewritten (inbox_persist). When full, the
+   oldest entry goes (its message is long gone). */
 #define READ_LIST_MAX 64
 static char read_list[READ_LIST_MAX][INBOX_UUID_LEN];
 static int  read_list_n = 0;
@@ -107,7 +108,7 @@ static int is_netcon_msg(const inbox_msg_t * m) {
         "niet verbonden met internet", "niet verbonden met de router",
         "not connected to the internet", "not connected to the router",
         "nicht mit dem internet verbunden", "nicht mit dem router verbunden",
-        "pas connect", "no est\xc3\xa1 conectado",
+        "pas connect", "no est\xc3\xa1 conectado",   /* fr "n'est pas connecté", es (UTF-8 á) */
     };
     if (has_ci(m->type, "netcon") || has_ci(m->sub_type, "netcon")) return 1;
     for (size_t i = 0; i < sizeof pat / sizeof pat[0]; i++)
@@ -156,7 +157,7 @@ void inbox_set_all(const inbox_msg_t * parsed, int count) {
     if (count > INBOX_MAX) count = INBOX_MAX;
     pthread_mutex_lock(&g_mtx);
     long now = (long)time(NULL);
-    static long seen[INBOX_MAX];
+    static long seen[INBOX_MAX];    /* static: only used under g_mtx */
     for (int i = 0; i < count; i++) {
         seen[i] = now;
         for (int j = 0; j < g_all_n; j++)

@@ -1,13 +1,15 @@
 /*
- * ventilation.c — background poller for the NRG-Itho-Wifi bridge.
- * Pulls /api.html?get=ithostatus every VENT_POLL_S seconds, parses the few
- * fields we care about, and exposes them via vent_state. Commands are POSTed
- * (well, sent via GET — the API is all GET) by vent_send_vremote.
+ * ventilation.c — client for the NRG-Itho-Wifi bridge.
+ * Status is MQTT-only: a small subscriber thread (below) takes the bridge's
+ * itho/ithostatus, itho/lastcmd and itho/lwt publishes, parses the few fields
+ * we care about and exposes them via vent_state. There is no HTTP status
+ * poll. Commands (vremotecmd, speed) and the settings table (getsetting /
+ * setsetting) go over the bridge's HTTP API (all GET) on worker threads.
  *
  * Auth is by query string: ?username=…&password=… on every URL.
  *
- * Configurable via /mnt/data/vent.conf (one line):  user:pass
- * Falls back to compiled-in defaults if missing.
+ * Credentials in /mnt/data/vent.conf (one line):  user:pass
+ * Without it the requests go out with empty credentials and fail auth.
  */
 #include "ventilation.h"
 #include "strutil.h"
@@ -31,8 +33,8 @@
 /* Itho host comes from settings (empty = vent disabled) so no personal IP
  * ships in the binary. All call sites use it as a "%s" snprintf arg. */
 #define VENT_HOST       (settings.vent_host)
-/* MQTT push gives near-instant updates; REST poll is now a safety
- * fallback. 60s is plenty to detect a dead Itho without hammering it. */
+/* Left from the former REST status poll (60 s); unused since status became
+ * MQTT-only. */
 #define VENT_POLL_S     60
 #define CONF_PATH       "/mnt/data/vent.conf"
 
@@ -92,8 +94,8 @@ static int extract_str(const char * json, const char * key, char * out, size_t o
     return 1;
 }
 
-/* Parse a full ithostatus JSON body and apply to vent_state. Used by both
- * the HTTP fallback path AND the MQTT push path. */
+/* Parse a full ithostatus JSON body (an itho/ithostatus MQTT publish) and
+ * apply it to vent_state. */
 static void parse_status_json(const char * body) {
     vent_state.connected = 1;
     int v;
@@ -209,7 +211,7 @@ const char * vent_mode_label(void) {
 
 /* Map a user-intent vremote command to the speed % we expect the fan to
  * settle at. Used for optimistic UI updates so the "57 %" pill reflects
- * the new state without waiting for the next 8-second poll. */
+ * the new state without waiting for the next itho/ithostatus MQTT push. */
 static int vent_expected_pct(const char * cmd) {
     if (!cmd) return -1;
     if (!strcmp(cmd, "away"))    return  0;
@@ -221,11 +223,10 @@ static int vent_expected_pct(const char * cmd) {
     return -1;
 }
 
-/* Fetch /api.html?get=lastcmd and populate vent_state.last_cmd /
- * last_source / last_cmd_ts. The lastcmd command is the only place the
- * bridge exposes WHO triggered the change — physical RF remote vs HTML
+/* Parse a lastcmd JSON body (an itho/lastcmd MQTT publish) into
+ * vent_state.last_cmd / last_source / last_cmd_ts. lastcmd is the only place
+ * the bridge exposes WHO triggered the change — physical RF remote vs HTML
  * API vremote vs the Itho's own front buttons. */
-/* Parse a lastcmd JSON body and apply to vent_state. */
 static void parse_lastcmd_json(const char * body) {
     char wire_cmd[16] = {0};
     if (extract_str(body, "command", wire_cmd, sizeof(wire_cmd))) {
@@ -416,7 +417,7 @@ int vent_save_setting(int idx, int value) {
  * MQTT-side; commands still go through the REST API).
  *
  * Config: /mnt/data/mqtt.cfg, single line: host:user:pass
- * (empty/missing = no MQTT push; the REST poll still works).
+ * (missing, or no user = no status at all: the thread waits for the file).
  *
  * Topics covered:
  *   itho/ithostatus  — full status JSON, every state change
@@ -563,8 +564,9 @@ static int mqtt_send_puback(int fd, unsigned short packet_id) {
     return (write(fd, pkt, 4) == 4) ? 0 : -1;
 }
 
-/* Subscribe to a single topic at QoS 1. Broker will retransmit any
- * messages we miss between connect cycles. */
+/* Subscribe to a single topic at QoS 1. The session is clean (CONNECT
+ * flag 0x02), so nothing is kept for us between connections; retained
+ * topics (itho/lwt) are sent again on every subscribe. */
 static int mqtt_subscribe(int fd, unsigned short packet_id, const char * topic) {
     unsigned char vh_pl[256];
     int n = 0;

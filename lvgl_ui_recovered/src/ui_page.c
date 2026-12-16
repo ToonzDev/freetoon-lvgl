@@ -26,6 +26,8 @@ typedef struct {
     char     * title_txt;     /* the full title: a LONG_DOT label holds the cut text, so measure this */
 } page_state_t;
 
+/* Popped after the click event: popping inside it would delete the screen,
+ * close button included, while LVGL is still delivering the event to it. */
 static void close_async(void * u) {
     (void)u;
     ui_pop();

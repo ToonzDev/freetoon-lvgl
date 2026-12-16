@@ -106,6 +106,8 @@ static void br_tick(void) {
     if (!o) snprintf(b, sizeof b, "%s", tr("Uit.", "Off."));
     ui_label_set_text(lbl_br_status, b);
 }
+/* A setpoint field in hundredths of a °C (settings.boiler_remote_on/off use that unit);
+ * a comma works as the decimal point. Empty = dflt, outside 6..30 °C = -1. */
 static int br_parse_c(lv_obj_t * ta, int dflt) {
     const char * t = lv_textarea_get_text(ta);
     if (!t || !t[0]) return dflt;
@@ -230,7 +232,9 @@ void open_boiler_remote_modal(lv_event_t * e) {
  * web login with the user / password typed here) in a thread; only when it
  * answers is the setting saved and the UI restarted, else the reason shows. */
 static lv_obj_t * lbl_client_status = NULL, * btn_client_apply = NULL;
-static volatile int client_check_state = 0;   /* 0 idle, 1 running, 2 done */
+/* 0 idle, 1 running, 2 done. The thread fills client_check_rc / _msg before it sets 2;
+ * the modal's timer (client_check_tick, LVGL thread) shows the result. */
+static volatile int client_check_state = 0;
 static int  client_check_rc = 0;
 static char client_check_msg[200];
 static char client_check_host[64], client_check_user[64], client_check_pass[64];
@@ -387,7 +391,7 @@ void open_client_modal(lv_event_t * e) {
     lv_obj_center(bl);
     btn_client_apply = btn;
 
-    /* the master check's result, next to the button */
+    /* the master check's result, under the button */
     lbl_client_status = lv_label_create(p);
     lv_obj_set_style_text_font(lbl_client_status, SF(18), 0);
     lv_obj_set_width(lbl_client_status, SX(780));
@@ -399,4 +403,3 @@ void open_client_modal(lv_event_t * e) {
     modal_timer = lv_timer_create(modal_timer_cb, 300, NULL);
 }
 
-/* Auto-rotate: page-2 slot 1 cycles through the checked integrations. */

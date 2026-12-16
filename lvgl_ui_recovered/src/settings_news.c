@@ -159,6 +159,8 @@ static void news_feeds_rebuild(void) {
     char tmp[sizeof settings.news_rss_url];
     snprintf(tmp, sizeof tmp, "%s", settings.news_rss_url);
     int i = 0; char * save = NULL;
+    /* i must count lines the same way as on_news_feed_toggle / _remove do,
+     * as it is their index */
     for (char * u = strtok_r(tmp, "\n", &save); u && i < 12; u = strtok_r(NULL, "\n", &save)) {
         while (*u == ' ' || *u == '\r') u++;
         if (!*u) continue;
@@ -281,7 +283,8 @@ void open_news_modal(lv_event_t * e) {
     lv_obj_t * onl = lv_label_create(onb); lv_label_set_text(onl, tr("Nieuws openen", "Open news")); lv_obj_center(onl);
     y += 64;
 
-    /* RSS feeds — a list (tap a row to remove) + an Add box below it. */
+    /* RSS feeds — a list (tap a row to show / hide the feed, its trash button
+     * removes it) + an Add box below it. */
     lv_obj_t * lbl = lv_label_create(p);
     lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(lbl, SF(22), 0);

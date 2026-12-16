@@ -1,12 +1,13 @@
 /*
- * screen_dim_layout_editor.c — "Dim-indeling" editor.
+ * screen_dim_layout_editor.c — "Dim indeling" editor.
  *
- * Full-screen modal that arranges the dim/ambient screen's peripheral blocks
- * (weather, waste, Life360, ventilation, thermostat readout, forecast strip,
- * clock, date, energy, gas) on the same LAYOUT_COLS×LAYOUT_ROWS grid the home
- * editor uses.
+ * Full-screen modal (on the top layer) that arranges the dim/ambient screen's
+ * blocks (DB_* in layout.h: thermostat readout, weather, forecast strip,
+ * waste, Life360, ventilation, clock, date, energy, gas, agenda, an app, ...)
+ * on the same LAYOUT_COLS×LAYOUT_ROWS grid the home editor uses. It edits a
+ * copy (edit_dim); Opslaan writes g_dim_blocks and restarts the UI to apply.
  *
- * Revamped:
+ * Behaviour:
  * - Full Light/Dark theme support (THEME_BG, THEME_CARD_BG, THEME_BORDER, etc.)
  * - Swap fallback & collision prevention when dragging (no overlap/stacking)
  * - Live drag feedback: green border when valid/swap, red border when no room
@@ -130,6 +131,8 @@ static void snap_cell(int i, int * oc, int * orow) {
     *oc = col; *orow = row;
 }
 
+/* Block i dropped at col,row: 1 when that works, with the resulting layout in
+ * out (free cells, or a swap with the one block it lands on); 0 = no room. */
 static int trial_move(int i, int col, int row, dim_block_t * out) {
     memcpy(out, edit_dim, sizeof(dim_block_t) * DB_COUNT);
     out[i].col = col;
@@ -195,6 +198,9 @@ static void rect_event(lv_event_t * e) {
         drag_last_col = drag_last_row = -1;
         press_x0 = lv_obj_get_x(r); press_y0 = lv_obj_get_y(r);
     } else if (code == LV_EVENT_LONG_PRESSED) {
+        /* a long press without dragging: the change / hide dialog. After
+         * lv_indev_wait_release the rest of this press (moves, release) is
+         * not sent to the block, so it cannot start a drag under the dialog. */
         if (!drag_moved) {
             lv_indev_t * in = lv_indev_get_act();
             if (in) lv_indev_wait_release(in);

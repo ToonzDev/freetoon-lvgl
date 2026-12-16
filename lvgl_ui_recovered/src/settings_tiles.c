@@ -67,11 +67,13 @@
 #include <stdlib.h>
 #include "settings_internal.h"
 /* ==================== Tile slots modal ====================
- * Phase 2 of marketplace work. Four dropdowns — one per right-column
- * home tile (Energy / Family / Vent / Water) — let the user replace the
- * built-in content with any installed marketplace integration. Empty
- * dropdown = "Built-in" (existing behaviour). The screen also doubles as
- * the picker triggered by long-press on a home tile (see tile_slot_open_picker).
+ * Phase 2 of marketplace work. Eight dropdowns — one per right-column
+ * home tile (Energy / Family / Vent / Water) and one per page-2 tile — let
+ * the user replace the built-in content with a built-in tile type or any
+ * installed marketplace integration. Entry 0 = "Ingebouwd" / "Geen"
+ * (existing behaviour). The modal also doubles as the picker opened by a
+ * long-press on a right-column home tile; other tiles open the single-slot
+ * picker (screen_settings_open_tile_slot_single_modal).
  */
 static lv_obj_t * dd_tile_slot[TILE_SLOT_COUNT];
 
@@ -329,7 +331,8 @@ lv_obj_t * modal_small_btn(lv_obj_t * parent, int w, const char * txt, uint32_t 
     return b;
 }
 
-/* Open single-slot assignment modal for a specific tile slot (0..7). */
+/* Open single-slot assignment modal for a specific tile slot
+ * (0..TILE_SLOT_COUNT-1: home, page 2, page 3 and the dim screen's slot). */
 void screen_settings_open_tile_slot_single_modal(int slot) {
     if (slot < 0 || slot >= TILE_SLOT_COUNT) return;
     char title[64];
@@ -425,7 +428,7 @@ static void on_rotate_apply(lv_event_t * e) {
     snprintf(settings.tile_rotate_members, sizeof settings.tile_rotate_members, "%s", buf);
     settings_save();
 }
-lv_obj_t * marketplace_button(lv_obj_t * parent);   /* defined below */
+lv_obj_t * marketplace_button(lv_obj_t * parent);   /* defined above (Tile slots modal) */
 
 /* Add one rotate-member checkbox (id + label) to the scroll container. */
 static void rotate_add_cb(lv_obj_t * sc, const char * id, const char * label, int * cy) {

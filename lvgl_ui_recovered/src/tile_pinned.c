@@ -99,7 +99,7 @@ static void build_row(lv_obj_t * tile, int dev, lv_coord_t y, lv_coord_t w, lv_c
     lv_obj_set_pos(t, 0, y);
     ui_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);   /* a tap beside the buttons = the tile */
 
-    lv_coord_t bh = (DISP_VER < 600) ? 30 : SY(32);
+    lv_coord_t bh = (DISP_VER < 600) ? 30 : SY(32);   /* Toon 1: SY(32) would be ~25 px, too small to tap */
     lv_coord_t bw = wide ? SX(70) : (w - 2 * SX(6)) / 3;
 
     P->lbl = lv_label_create(t);
@@ -212,6 +212,7 @@ void pn_tile_update(void) {
         } else if (D->type == HADEV_LIGHT || D->type == HADEV_SWITCH) {
             const char * st = !D->available ? tr("offline", "offline")
                                             : (D->on ? tr("aan", "on") : tr("uit", "off"));
+            /* HA brightness is 0..255; label and slider show % */
             if (D->type == HADEV_LIGHT && D->available && D->on && D->brightness > 0)
                 ui_label_set_text_fmt(P->lbl, tr("%s  aan %d%%", "%s  on %d%%"), D->name, D->brightness * 100 / 255);
             else

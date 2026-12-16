@@ -155,10 +155,6 @@ static void on_qtgui_debug_toggle(lv_event_t * e) {
     g_qtgui_debug = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
 }
 
-/* Yes-tap: flip /mnt/data/ui_choice to qt-gui, save settings, then kill
- * ourselves. ui_launcher.sh respawns toonui --bootpick, the picker shows
- * qt-gui as the new default, 10 s later (or immediately if picker is
- * off) the launcher exec's /qmf/sbin/qt-gui. */
 /* The dialog's body as a message in colour; with show_close the left
  * button comes back as "Sluiten" (after an error the dialog stays). */
 static void uimode_body(const char * text, uint32_t color, int show_close) {
@@ -226,7 +222,8 @@ static void retoon_ready_retry_cb(lv_timer_t * t) {
 
 static void uimode_yes_to_retoon(void) {
     /* The history has to be in FreeToon's own store before the Eneco
-     * programs (hcb_rrd) are left behind; the history stream says why not. */
+     * programs (hcb_rrd) are left behind; hist_ready_for_retoon() says why
+     * not yet. */
     const char * why = hist_ready_for_retoon();
     if (why) {
         char msg[480];
@@ -283,6 +280,11 @@ static void uimode_yes_to_retoon(void) {
     if (!g_retoon_timer) g_retoon_timer = lv_timer_create(retoon_status_cb, RETOON_POLL_MS, NULL);
 }
 
+/* Yes-tap. To ReToon / back to ReToon: see the branches. To qt-gui: flip
+ * /mnt/data/ui_choice to qt-gui, take quby_bridge out, save settings, then
+ * exit. ui_launcher.sh respawns toonui --bootpick, normally a warm restart
+ * (no picker, only the "UI herstart" splash) and returns the qt-gui choice;
+ * the launcher then exec's /qmf/sbin/qt-gui. */
 void on_uimode_confirm_yes(lv_event_t * e) {
     (void)e;
     if (g_uimode_kind == UIM_TO_RETOON) { uimode_yes_to_retoon(); return; }

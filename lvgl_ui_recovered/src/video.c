@@ -12,14 +12,17 @@
  *
  * Lifecycle:
  *   - video_init()  [once, at toonui startup]:
- *       fork+exec /root/vpu/vpu_stream --warm --rect X Y W H 5000
- *       or --rtp PORT when video_rtp is configured
- *       (X,Y,W,H from settings, computed once and remembered so we can
- *       detect settings edits later)
+ *       starts a 2 s lifecycle timer that, once /dev/mxc_vpu is there,
+ *       fork+execs /root/vpu/vpu_stream --warm [--overlay] --rect X Y W H 5000
+ *       (or --rtp PORT when video_rtp is configured), and respawns it
+ *       whenever it exits. X,Y,W,H come from settings and are remembered
+ *       so a later settings edit can be detected.
  *   - video_open()  [tile tap or HA trigger]:
  *       if rect changed since spawn -> kill + video_init() again
  *       SIGUSR1  -> vpu_stream starts blitting at next I-VOP
  *       fbdev_set_cutout()  -> LVGL stops drawing the video rect
+ *                              (not in --overlay mode: the hardware plane
+ *                              composites the video over the UI)
  *       create transparent click target -> tap closes
  *   - video_close()  [overlay tap or HA "hide" trigger]:
  *       SIGUSR2  -> vpu_stream stops blitting (decoder stays warm)
@@ -291,11 +294,9 @@ void video_close(void)
 
 static void on_tile_tap(lv_event_t * e) { (void)e; video_open(); }
 
-/* Camera home tile — installed only when settings.video_enabled is on.
- * Sized to roughly match the existing right-column tiles (Energy/Family/
- * Water style) and slotted in below them, but in the bottom-LEFT where
- * the v1 button used to sit (clear of the thermostat panel and the
- * weather row). Adjusts to the panel via SX/SY. */
+/* Camera button on the home screen — installed only when
+ * settings.video_enabled is on. A small icon-only button (fixed 84x56 px,
+ * Toon 1 only so not scaled) placed just above `anchor`, the setpoint "+". */
 void video_install_button(lv_obj_t * parent, lv_obj_t * anchor)
 {
     /* Only present when video is enabled. */

@@ -133,6 +133,7 @@ void sonos_say_tts_url(const char * text, const char * lang, char * out, size_t 
 
 /* ---- talking to the speakers -------------------------------------------- */
 
+/* Addresses and ids go into a shell command line: only plain dotted IPv4 passes. */
 static int ip_ok(const char * ip) {
     if (!ip[0] || strlen(ip) > 15) return 0;
     for (const char * c = ip; *c; c++) if (!isdigit((unsigned char)*c) && *c != '.') return 0;
@@ -191,6 +192,8 @@ static int clip_to(const sonos_say_room_t * r, const char * json, char * why, si
     if (!ip_ok(r->ip)) { snprintf(why, whyn, "bad address"); return 0; }
     for (const char * c = r->uuid; *c; c++)
         if (!isalnum((unsigned char)*c) && *c != '_') { snprintf(why, whyn, "bad player id"); return 0; }
+    /* The JSON goes through a temp file (curl --data-binary @file), so its quotes never meet
+     * the shell. -k: the speaker's local API has a self-signed certificate. */
     char tmp[96], cmd[512], resp[1024];
     snprintf(tmp, sizeof tmp, "%s/sonos_say.%ld.json", tmp_dir(), (long)getpid() ^ (long)(size_t)r);
     FILE * f = fopen(tmp, "w");

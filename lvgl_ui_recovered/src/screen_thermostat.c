@@ -364,7 +364,7 @@ static void refresh_cb(lv_timer_t * t) {
     }
     rt_hvac_banner_sync(rt_hvac);
 
-    /* Highlight logic: the mode button (Scheduled[0] or Off[1]) gets a white
+    /* Highlight logic: the mode button (Scheduled[0] or Manual[1]) gets a white
      * border based on whether we're on the schedule (program_state 1, 2, 3, 8);
      * the preset button (Comfort[2] / Home[3] / Sleep[4] / Away[5]) gets one
      * based on the LIVE comfort preset, which is active_state (happ's "activeState").
@@ -549,9 +549,8 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_set_style_text_font(lbl_temp_unit, dim_unit_font(), 0);
     lv_label_set_text(lbl_temp_unit, "°C");
 
-    /* Flame icon at left of the big temp — visible only when the burner
-     * is firing CH. Same source/colour as the home-tile flame for
-     * consistency. */
+    /* Radiator icon (with the flame animation) right of the unit — visible
+     * only while the burner fires CH. Same colour as the home-tile flame. */
     img_temp_flame = lv_img_create(scr_root);
     lv_img_set_src(img_temp_flame, &icon_radiator);
     lv_img_set_zoom(img_temp_flame, 256);
@@ -562,8 +561,8 @@ lv_obj_t * screen_thermostat_create(void) {
     flame_anim_attach(img_temp_flame);
 
     /* Program preset buttons — two rows centered horizontally below the indoor temp.
-     * Row 1 (SY(-20)): Scheduled / Manual mode toggle (2 wider buttons).
-     * Row 2 (SY(36)):  Comfort / Home / Sleep / Away presets (4 buttons),
+     * Row 1 (SY(55)):  Scheduled / Manual mode toggle (2 wider buttons).
+     * Row 2 (SY(111)): Comfort / Home / Sleep / Away presets (4 buttons),
      *                  shown only when the schedule is active. */
     {
         const char * names[6] = {tr("Programma", "Scheduled"), tr("Handmatig", "Manual"),
@@ -616,10 +615,8 @@ lv_obj_t * screen_thermostat_create(void) {
         }
     }
 
-    /* Environment readings live in the left column just above the
-       setpoint row, where "Boiler idle" used to sit. Boiler state has
-       moved further up. */
-    /* Environment readings */
+    /* Room readings (RV, eCO2, water). Placed here first; at the end they
+       move into the left card above the setpoint row (see "Two cards"). */
     lbl_humidity = lv_label_create(scr_root);
     lv_obj_set_style_text_color(lbl_humidity, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_humidity, SF(22), 0);
@@ -682,8 +679,8 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_add_event_cb(btn_up, on_setpoint_up, LV_EVENT_CLICKED, NULL);
     sign_make(btn_up, 1, btn_h * 3 / 10, THEME_TEXT_HI);
 
-    /* Boiler state — icons + text. Icons live at left; text label sits
-       to their right and is the only thing that ever fills its area. */
+    /* The old boiler-state icons: still created, but refresh_cb keeps them
+       hidden (the radiator next to the temperature took their place). */
     img_flame = lv_img_create(scr_root);
     lv_img_set_src(img_flame, &icon_flame);
     lv_obj_set_style_img_recolor(img_flame, lv_color_hex(0xff6644), 0);

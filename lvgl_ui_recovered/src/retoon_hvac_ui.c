@@ -20,6 +20,7 @@ static lv_obj_t * g_dlg;            /* the backdrop, NULL = closed */
 static int        g_dlg_on;
 static void     (*g_dlg_done)(void);
 
+/* Async delete: this runs from a click on one of the dialog's own buttons. */
 static void dlg_close(void) {
     if (g_dlg) { lv_obj_del_async(g_dlg); g_dlg = NULL; }
     void (*d)(void) = g_dlg_done;
@@ -35,7 +36,7 @@ static void apply_cb(void * ctx) {
 
 static void on_yes(lv_event_t * e) {
     (void)e;
-    int on = g_dlg_on;
+    int on = g_dlg_on;              /* read before dlg_close(): its done callback may open a new one */
     dlg_close();
     pin_gate(apply_cb, (void *)(intptr_t)on);
 }

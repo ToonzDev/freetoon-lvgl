@@ -1,3 +1,9 @@
+/*
+ * hue.c - Philips Hue bridge client over the bridge's local v1 REST API
+ * (/api/<user>/lights, /groups). See hue.h. Plain HTTP (port 80 unless the
+ * host gives one; an https:// prefix is dropped) through a
+ * small socket helper; the JSON is walked by hand (no parser library).
+ */
 #define _GNU_SOURCE
 #include "hue.h"
 #include "settings.h"
@@ -189,7 +195,8 @@ static int json_extract_int(const char * src, const char * end, const char * key
 /* Parse GET /api/<user>/lights response body */
 static int parse_hue_lights(const char * body) {
     if (!body || !body[0]) return -1;
-    /* Check for error array: [{"error":{"type":1,...}}] */
+    /* Error array [{"error":{"type":1,...}}]: type 1 = unauthorized user
+     * (the bridge forgot or never knew settings.hue_user) */
     if (strstr(body, "\"error\"") && strstr(body, "\"type\":1")) return -1;
 
     hue_light_t parsed[HUE_MAX_LIGHTS];
@@ -253,7 +260,7 @@ static int parse_hue_lights(const char * body) {
                 L->on = json_extract_int(state_brace, state_end, "on", 0);
                 L->reachable = json_extract_int(state_brace, state_end, "reachable", 1);
 
-                /* Check for bri */
+                /* No "bri" in the state: an on/off lamp or plug (not dimmable) */
                 char bri_needle[] = "\"bri\"";
                 const char * has_bri = strstr(state_brace, bri_needle);
                 if (has_bri && has_bri < state_end) {
@@ -518,7 +525,8 @@ void hue_stop(void) {
 /* Asynchronous action structure */
 typedef struct {
     char id[16];
-    int  action_type; /* 0 = toggle, 1 = set_bri, 2 = all_off, 3 = all_on */
+    int  action_type; /* 0 = light on/off (val), 1 = light brightness (val %, 0 = off),
+                         2 = all off, 3 = all on, 4 = group on/off, 5 = group brightness */
     int  val;
 } hue_act_t;
 

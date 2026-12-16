@@ -51,8 +51,9 @@ typedef struct {
 
 /* ---- low-level TCP open / HTTP-OK helpers ---- */
 
-/* Non-blocking connect with a 3s SO_RCVTIMEO ceiling. Used for the
- * MQTT broker (TCP/1883) and the DNS open-port check. */
+/* Plain blocking connect, bounded at 3 s: on Linux SO_SNDTIMEO also limits
+ * connect(). Used for the MQTT broker (TCP/1883), the OPNsense router and
+ * the DNS open-port check. Only the handshake is tested, nothing is sent. */
 static int tcp_open(const char * host, int port) {
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
@@ -156,7 +157,9 @@ static check_t g_checks[] = {
 };
 #define N_CHECKS (sizeof(g_checks) / sizeof(g_checks[0]))
 
-/* Ensure log files in tmpfs do not grow beyond 256 KB */
+/* Ensure log files in tmpfs do not grow beyond 256 KB: copy to <log>.1 and
+ * truncate in place. That is safe because ui_launcher.sh writes the log with
+ * >> (O_APPEND), so the writer continues at the new end. One file per round. */
 static void check_log_rotation(void) {
     const char * paths[] = {
         "/var/volatile/tmp/toonui.log",

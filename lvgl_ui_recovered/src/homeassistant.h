@@ -3,11 +3,14 @@
 
 #include <stddef.h>   /* size_t (ha_fetch_calendar) */
 
-/* Thin HTTP client for talking to Home Assistant via REST.
- * Auth is a Long-Lived Access Token read from /mnt/data/ha.cfg
+/* Thin client for talking to Home Assistant: live state over the WebSocket
+ * API (state_changed events), REST for actions, and REST polling every
+ * HA_POLL_S (10 s) when the WebSocket is not available (always for an
+ * https:// HA: the WebSocket client has no TLS). Host from settings.ha_host;
+ * auth is a Long-Lived Access Token read from /mnt/data/ha.cfg
  * (single line: just the token).
  *
- * Only the entities the LVGL UI actually shows are polled; everything
+ * Only the entities the LVGL UI actually shows are followed; everything
  * else is on-demand through the action helpers below. */
 
 typedef struct {
@@ -17,7 +20,7 @@ typedef struct {
     volatile int   curtain_is_closed;  /* 0/1 (is_closed attr)           */
     volatile int   curtain_battery;    /* % — min of the two child curtains */
     char           curtain_state[16];  /* "open" / "closed" / "opening" / "closing" / "unknown" */
-    /* Life360 location for the two tracked people. "home" when at home,
+    /* Life360 location for the tracked people A, B and C. "home" when at home,
      * else "<city/region> > <street> > <number>" formatted from the
      * device_tracker.life360_* address attribute. 128 chars to fit longer
      * Dutch city + street names without truncation. */
@@ -65,8 +68,9 @@ typedef struct {
 extern ha_state_t ha_state;
 
 
-/* Opens the Life360/tracker location-map modal (defined in screen_home.c).
- * Used by the native Family tile and the stock-theme Trackers tile. */
+/* Opens the Life360/tracker location-map modal (defined in screen_home.c,
+ * the map itself is in tile_family.c). Used by the native Family tile and
+ * the stock-theme Trackers tile. */
 void life360_map_open(void);
 
 /* Per-light state. The list is loaded at runtime from
@@ -153,7 +157,7 @@ int  ha_device_add(int type, const char * entity_id, const char * name, int pin)
 void ha_device_remove(int idx);
 void ha_device_set_pin(int idx, int pin);
 
-/* Start the poller (background thread, ~10s loop). Returns 0 on success. */
+/* Start the HA thread (WebSocket, or a 10 s REST poll without it). Returns 0 on success. */
 int ha_start(void);
 void ha_get_token(char * out, size_t n);
 int  ha_set_token(const char * tok);

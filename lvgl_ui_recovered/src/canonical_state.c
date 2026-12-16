@@ -1,5 +1,11 @@
 /*
  * canonical_state.c — FreeToon Canonical State Engine & Event Bus
+ *
+ * One stable, source-independent view of thermostat, boiler, air sensors and
+ * energy, read from the BoxTalk snapshot and energy.h. pwa_server.c serves it
+ * as JSON under /api/v1 (render_* below) and uses the setters for its writes.
+ * The subscriber list exists, but nothing registers yet (see the header), so
+ * canonical_state_notify() currently calls nobody.
  */
 
 #include "canonical_state.h"
@@ -27,6 +33,9 @@ static pthread_mutex_t    s_state_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* --- Observer Registry --- */
 
+/* Callbacks would run on the caller's thread (boxtalk.c or an HTTP worker),
+ * on a copy of the list taken under the lock, so a callback can never block
+ * other threads that want the lock. */
 void canonical_state_notify(uint32_t mask) {
     subscriber_entry_t copy[MAX_SUBSCRIBERS];
     pthread_mutex_lock(&s_state_lock);
@@ -63,7 +72,7 @@ void canonical_state_get_boiler(canonical_boiler_t * out) {
     toon_state_t snap;
     boxtalk_get_snapshot(&snap);
 
-    out->protocol       = (snap.boiler_type == 0) ? 0 : 1;
+    out->protocol       = (snap.boiler_type == 0) ? 0 : 1;   /* 0 OpenTherm, else on/off (unknown -1 too) */
     out->modulation_pct = snap.modulation_level;
     out->in_temp        = snap.boiler_in_temp;
     out->out_temp       = snap.boiler_out_temp;
@@ -134,6 +143,7 @@ int canonical_state_set_setpoint(float temp_c) {
     return rc;
 }
 
+/* preset: 0 comfort, 1 home, 2 sleep, 3 away, -1 manual (thermostat.h) */
 int canonical_state_set_preset(int preset) {
     if (preset < -1 || preset > 3) return -1;
     int rc = thermostat_set_program(preset);

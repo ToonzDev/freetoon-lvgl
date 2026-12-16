@@ -27,7 +27,7 @@ const char * platform_touch_device(char * buf, size_t n, const char * dflt) {
         if (!f) continue;
         int got = fgets(name, sizeof name, f) != NULL;
         fclose(f);
-        if (got && strstr(name, "ouchscreen")) {
+        if (got && strstr(name, "ouchscreen")) {   /* "Touchscreen" or "touchscreen" */
             snprintf(buf, n, "/dev/input/event%d", i);
             return buf;
         }
@@ -107,7 +107,8 @@ int platform_start_retoon(void) {
 #else
     const char * board = "toon2";
 #endif
-    /* same order as RetoonApp.qml: the command for tsc last */
+    /* same order as RetoonApp.qml: the command for tsc last. These stay in
+     * /tmp: tsc and the app's retoon.sh read exactly these paths */
     if (write_small("/tmp/retoon.board", board) ||
         write_small("/tmp/retoon.request", "install") ||
         write_small("/tmp/tsc.command", "external-retoon")) {

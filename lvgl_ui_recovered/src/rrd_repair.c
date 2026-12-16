@@ -153,6 +153,8 @@ typedef struct {
     rrd_lim_t lim;
 } repair_logger_t;
 
+/* lim: { min_step, tol } in raw units (dm3, Wh): 30 m3 / 50 kWh in one day
+ * can be a counter step, 0.5 m3 / 1 kWh of slack between the archives. */
 static const repair_logger_t g_loggers[] = {
     { "gas_quantity",     "Gas",                "Gas",                 1000.0, "m³",  { 30000.0, 500.0 } },
     { "elec_quantity_nt", "Stroom normaal",     "Electricity normal",  1000.0, "kWh", { 50000.0, 1000.0 } },
@@ -279,6 +281,7 @@ static void * scan_thread(void * arg) {
         }
         fixes = 1;
         if (F->step) {
+            /* a daily sample is stamped at the end of its day: show that day */
             time_t st = (time_t)(F->step_ts - 86400);
             struct tm tm; localtime_r(&st, &tm);
             o += snprintf(txt + o, sizeof txt - (size_t)o,

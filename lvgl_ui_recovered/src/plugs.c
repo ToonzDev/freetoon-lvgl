@@ -1,5 +1,6 @@
 /*
- * Z-Wave smart plugs for Statistics — see plugs.h.
+ * Smart plugs for Statistics (Z-Wave plugs and HomeWizard Energy Sockets):
+ * which plug loggers exist, their names and live watts — see plugs.h.
  */
 #include "plugs.h"
 #include "strutil.h"
@@ -216,6 +217,7 @@ static int scan_rrd_config(plug_t * out, int max) {
                     }
                 }
                 xml_elem(a, b, "deviceUuid", pl->dev_uuid, sizeof pl->dev_uuid);
+                /* the meter adapter's own kWh loggers look the same: not a plug */
                 if (!is_hw && (strstr(pl->dev_uuid, "dev_7") || strstr(pl->dev_uuid, "HAE_METER"))) {
                     p = b + 12;
                     continue;

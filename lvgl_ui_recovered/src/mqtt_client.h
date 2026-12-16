@@ -1,5 +1,8 @@
 #ifndef TOON_MQTT_CLIENT_H
 #define TOON_MQTT_CLIENT_H
+/* Minimal MQTT 3.1.1 subscriber (QoS 0, no TLS) for the MQTT integration: a background
+ * thread that follows the broker and topics in settings, plus two blocking helpers for the
+ * Settings UI (connection test and topic discovery). See mqtt_client.c. */
 
 #include <stddef.h>
 
@@ -20,8 +23,10 @@ int mqtt_client_start(mqtt_on_message_cb cb, void * arg);
 void mqtt_client_restart(void);
 
 /* Synchronous probe: connect + auth-check + clean disconnect. Returns 0
- * on success, fills err[] with a short reason on failure (sized 128).
- * Doesn't subscribe to anything. Safe to call from a UI worker thread. */
+ * on success (err[] then says "OK"), fills err[] with a short reason on
+ * failure; 128 bytes is plenty. Doesn't subscribe to anything. Blocks for
+ * up to the 5 s connect timeout, so call it from a worker thread, not the
+ * LVGL thread. */
 int mqtt_test_connection(const char * host, int port,
                          const char * user, const char * pass,
                          char * err, size_t errsz);
@@ -29,8 +34,9 @@ int mqtt_test_connection(const char * host, int port,
 /* Synchronous topic discovery: connect, subscribe to `wildcard` (e.g.
  * "#" or "home/#"), collect unique topics for `duration_ms`, return them
  * via `cb` (called once per unique topic). Disconnects. Returns count
- * on success, -1 on error. Cap on internal seen-list = 64; older topics
- * drop silently. Safe to call from a UI worker thread. */
+ * on success, -1 on error. The internal seen-list holds 64 topics; once
+ * it is full, new topics are dropped silently (the first 64 are kept).
+ * Blocks for duration_ms, so call it from a worker thread. */
 typedef void (*mqtt_topic_cb)(const char * topic, void * arg);
 int mqtt_discover_topics(const char * host, int port,
                          const char * user, const char * pass,

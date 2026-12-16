@@ -106,8 +106,9 @@ void pin_gate(pin_action_cb action, void * ctx) {
     lv_obj_clear_flag(g_backdrop, LV_OBJ_FLAG_SCROLLABLE);
 
     /* Centred panel sized to fit a kb + ta + small header on both
-     * 800x480 and 1024x600. Keyboard wants ≥220 px high to be tappable;
-     * leave 120 px for the title + textarea + status line. */
+     * 800x480 and 1024x600. The keyboard gets what is left after 130 px
+     * for the title + textarea + status line, but at least 180 px so its
+     * keys stay tappable. */
     int panel_w = (DISP_HOR < 800) ? DISP_HOR - 40 : 480;
     int panel_h = (DISP_VER < 600) ? DISP_VER - 40 : 380;
     lv_obj_t * panel = lv_obj_create(g_backdrop);

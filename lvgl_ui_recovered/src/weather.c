@@ -761,7 +761,7 @@ static int fetch_radar_image(int full) {
              full ? RADAR_FORECAST : RADAR_STILL_FRAMES - RADAR_HISTORY);
     /* -f: an HTTP error leaves the GIF on disk as it was (no error page in its place) */
     snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s -f -k -L --max-time 90 -A 'toonui/1.0' "   /* ~0.4 MB: allow a busy Toon 1 time */
+        "/usr/bin/curl -s -f -k -L --max-time 90 -A 'toonui/1.0' "   /* up to ~0.75 MB: allow a busy Toon 1 time */
         "-o " WEATHER_RADAR_FILE ".tmp '%s' && mv " WEATHER_RADAR_FILE ".tmp " WEATHER_RADAR_FILE,
         url);
     int rc = bg_system(cmd);
@@ -1014,7 +1014,7 @@ int weather_geocode_coords(double lat, double lon, char * name, size_t namesz) {
  * afterwards: on a Toon 1 the name lookup, run while the UI is still starting,
  * timed out (curl exit 28 — the TLS handshake doesn't finish on the busy
  * 400 MHz CPU) although the same request takes 1.5 s later on. The check is
- * retried at every radar refresh (5 min) until it gets an answer; a name that
+ * retried every minute (wx_thread) until it gets an answer; a name that
  * maps to a different id — e.g. one saved during the old geocoder's
  * "Ede = Nigeria" bug — switches the forecast to it. */
 static int g_loc_id = 0;

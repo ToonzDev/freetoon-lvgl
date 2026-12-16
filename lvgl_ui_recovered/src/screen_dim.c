@@ -122,6 +122,8 @@ void dim_flame_apply(lv_obj_t * img) {
     ui_obj_clear_flag(img, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* "8.4°" when it fits max_w in the label's font, else "8°" (also when that
+ * does not fit either). */
 void dim_set_outside_temp(lv_obj_t * lbl, float t, lv_coord_t max_w) {
     static const char * const fmts[] = { "%.1f°", "%.0f°" };
     const lv_font_t * f = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
@@ -251,9 +253,8 @@ lv_coord_t dim_clock_colon_dx(lv_obj_t * h, lv_obj_t * m) {
     return (wh - hl - mr) / 2;
 }
 
-/* x shift that puts the ink of the digits of a centre-aligned label on the
- * centre line. A trailing "°" is left out of the ink: it hangs outside, as
- * the eye centres the number, not the degree sign. */
+/* x shift that puts the '.' of a centre-aligned label on the centre line, so
+ * the label does not move sideways when a digit changes; 0 without a '.'. */
 lv_coord_t dim_dot_center_dx(lv_obj_t * lbl) {
     const char * t = lv_label_get_text(lbl);
     const char * dot = t ? strchr(t, '.') : NULL;
@@ -270,6 +271,9 @@ lv_coord_t dim_dot_center_dx(lv_obj_t * lbl) {
     return s_all.x / 2 - (s_pre.x + s_dot.x / 2);
 }
 
+/* x shift that puts the ink of the digits of a centre-aligned label on the
+ * centre line. A trailing "°" is left out of the ink: it hangs outside, as
+ * the eye centres the number, not the degree sign. */
 lv_coord_t dim_temp_center_dx(lv_obj_t * lbl) {
     const char * t = lv_label_get_text(lbl);
     const lv_font_t * f = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);

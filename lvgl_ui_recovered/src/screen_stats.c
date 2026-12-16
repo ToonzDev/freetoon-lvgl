@@ -1,13 +1,16 @@
 /*
  * Statistics screen V2.
- * - Three metric tabs: Electricity / Gas / Water
- * - Five period tabs:  Hour / Day / Week / Month / Year
+ * - Metric tabs: Elektriciteit / Zon / Gas / Water / CV bar / Stekkers
+ *   (Z-Wave plugs, only when there are any)
+ * - Period tabs: now (an hour of 5-minute flow) / hours / days / weeks /
+ *   months / years, and "Dit jaar" (Jan..Dec against the year before)
  * - lv_chart of values from the matching hcb_rrd archive
  *
- * Live (flow) metrics use the 5-min archive for short windows. Cumulative
- * meters use 5yrhours for week/month and 10yrdays for year — values are
- * diffed between adjacent samples to show usage-per-period rather than
- * the raw cumulative.
+ * Live (flow) metrics use the 5-min archive for the "now" window. Cumulative
+ * meters use 5yrhours for the hours, 10yrdays for days / weeks / months
+ * (water: 10yrhours, its only archive) and year bounds for the years —
+ * values are diffed between adjacent samples to show usage-per-period
+ * rather than the raw cumulative.
  */
 #include "screens.h"
 #include "display.h"
@@ -109,7 +112,8 @@ typedef struct {
     const char * cum_logger_extra;
     uint32_t color;
     /* local_hist: not in hcb_rrd — read from freetoon's airhist recorder
-       (instantaneous ppm/ppb, never diffed). which = metric index - 3. */
+       (instantaneous values, never diffed; it reads the pressure ring).
+       No metric sets it at present. */
     int local_hist;
 } metric_t;
 static const metric_t metrics[6] = {
@@ -402,7 +406,8 @@ static int    g_exp_have = 0;        /* some export in this view: chart goes bel
 static lv_coord_t g_y_min_s = 0, g_y_max_s = 1;   /* chart range, scaled units */
 /* lbl_legend: declared at the top */
 
-/* Manual X-axis labels under the chart. Up to 12 evenly-spaced bar labels. */
+/* Manual X-axis labels under the chart: one per bar up to 16 bars, else 7
+ * evenly spaced ones (place_x_labels). */
 #define XLBL_COUNT 24
 static lv_obj_t * g_xlbl[XLBL_COUNT] = {0};
 #define XLBL_Y SY(535)
@@ -693,11 +698,9 @@ static void on_nav_next(lv_event_t * e) {
 static int metric_is_water(void) { return selected_metric == 3; }
 static const char * cum_rra_hours(void) { return metric_is_water() ? "10yrhours" : "5yrhours"; }
 
-/* hcb_rrd stamps a daily sample at 00:00 UTC, shown in local time: "01:00"
- * in winter (CET), "02:00" in summer (CEST). Local hour of 00:00 UTC on the
- * given local date. */
 /* 00:00 UTC of a civil date as epoch seconds (Howard Hinnant's
- * days-from-civil; no timegm(): it is not in the Toon ABI baseline). */
+ * days-from-civil; no timegm(): it is not in the Toon ABI baseline).
+ * yy is the two-digit year of hcb_rrd's labels (20yy). */
 static long utc_midnight_epoch(int mday, int mon, int yy) {
     int y = 2000 + yy - (mon <= 2);
     int era = (y >= 0 ? y : y - 399) / 400;
@@ -706,6 +709,9 @@ static long utc_midnight_epoch(int mday, int mon, int yy) {
     int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     return ((long)era * 146097 + doe - 719468) * 86400L;
 }
+/* hcb_rrd stamps a daily sample at 00:00 UTC, shown in local time: "01:00"
+ * in winter (CET), "02:00" in summer (CEST). Local hour of 00:00 UTC on the
+ * given local date. */
 static int utc_midnight_local_hour(int mday, int mon, int yy) {
     time_t t = (time_t)utc_midnight_epoch(mday, mon, yy);
     struct tm lt;
@@ -822,7 +828,8 @@ static int fetch_year_bounds(const char * logger, const char * rra, stats_series
         /* Not the meter readings themselves but the sum of the daily usage
          * up to them: a new meter starts again near 0 (two meter swaps on a
          * real Toon), and a year with a swap would else be lost or wrong.
-         * The day of a drop counts as nothing, as in the Maanden view. */
+         * The day of a drop counts as nothing, as in the Maanden view, and so
+         * does a day above that view's cap (4e6 Wh / litres: a glitch). */
         double acc = 0, prev = NAN;
         for (int i = 0; i < n; i++) {
             double x = pts[i].v;
@@ -1151,7 +1158,7 @@ static void style_period_tab(int i, int sel) {
         lv_obj_set_style_opa(tab_period_btns[i], metric_has_year() ? LV_OPA_COVER : LV_OPA_40, 0);
 }
 
-/* Diff a cumulative series in place to per-sample usage deltas (Wh / mL).
+/* Diff a cumulative series in place to per-sample usage deltas (Wh / litres).
  * Diffs against the previous *real* (non-NaN) sample, skipping NaN gaps —
  * crucial when a wide window returns the real readings scattered among NaN
  * slots (otherwise every reading sits next to a NaN and all deltas vanish).
@@ -1448,7 +1455,8 @@ static void apply_dynamic_prices(int n) {
 static int bucket_series(const stats_series_t * sr, int n, int is_cum, double * val, char (*olab)[8], int maxb) {
     int cnt = 0;
     if (selected_period == PERIOD_YEARS) {
-        /* Group consecutive monthly samples by calendar year -> exactly 1 bar per year */
+        /* Group the samples by calendar year -> exactly 1 bar per year (the
+         * diffed year bounds of fetch_year_bounds: one sample per year) */
         char cur_yy[3] = "";
         int bar_cnt[64] = {0};
         for (int i = 0; i < n && cnt < maxb; i++) {
@@ -1654,7 +1662,8 @@ static void render_chart(void) {
         }
     }
 
-    /* If Euro mode is enabled, convert bar values for Electricity, Solar and Gas */
+    /* If Euro mode is enabled, convert bar values for Electricity, Solar, Gas
+     * and the plugs (electricity rate) */
     if (settings.stats_show_euro && metric_has_euro() && !g_dyn_applied) {
         double rate = rate_now();     /* fixed rate, or the current hour price (Nu view) */
         for (int i = 0; i < g_bar_count; i++) {

@@ -60,7 +60,7 @@ static int own_demand(void) {
     if (http_fetch_to(url, body, sizeof body, 5) != 0) return -1;
     double bi;
     if (!mj_num(body, "burnerInfo", &bi)) return -1;
-    return (bi == 1 || bi == 3) ? 1 : 0;
+    return (bi == 1 || bi == 3) ? 1 : 0;   /* 1 heating, 3 pre-heating; 2 (hot water) is no room demand */
 }
 
 static int happ_get(const char * host, const char * query, char * out, size_t n) {
@@ -125,6 +125,7 @@ static void send_remote(const char * host, int on) {
         mj_num(body, "currentTemp", &ct);
         mj_num(body, "burnerInfo", &bi);
         mj_num(body, "currentSetpoint", &cs);
+        /* its own programme would overwrite our setpoint at the next block */
         if (ps > 0) happ_get(host, "changeSchemeState&state=0", body, sizeof body);
     }
     int hb = post_heartbeat(host, on, settings.boiler_remote_off, sp);
@@ -190,7 +191,7 @@ int boiler_remote_heartbeat(const char * peer_ip, const char * body) {
     double on = -1, safe = 600, sp = -1;
     if (!mj_num(body, "on", &on)) return -1;
     mj_num(body, "safe", &safe);
-    if (safe < 600 || safe > 3000) safe = 600;
+    if (safe < 600 || safe > 3000) safe = 600;          /* centi-degrees: 6..30 °C */
     mj_num(body, "sp", &sp);
     if (sp < 600 || sp > 3000) sp = -1;
     if (platform_is_retoon() && sp < 0) return -1;     /* an older room Toon: no setpoint to set */

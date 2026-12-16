@@ -1,3 +1,11 @@
+/*
+ * buienradar_rain.c: Buienradar rain forecast for the weather place. A
+ * background thread fetches the 3 h forecast (5-minute bars) every 5 min and
+ * the 24 h forecast every 30 min, parses them into a snapshot with a short
+ * Dutch summary ("Regen om 14:25") and keeps the last answers in RAM
+ * (fetchcache.h), so a toonui restart shows rain at once. The UI copies the snapshot
+ * with buienradar_rain_get_snapshot().
+ */
 #include "buienradar_rain.h"
 #include "bgjob.h"
 #include "fetchcache.h"

@@ -145,7 +145,7 @@ static void open_edit_modal(int idx) {
     lv_label_set_text_fmt(modal_value_lbl, "%d", modal_val);
     lv_obj_align(modal_value_lbl, LV_ALIGN_CENTER, 0, SY(4));
 
-    /* Step buttons. -1 / +1 single-tap, -10 / +10 hold for repeat. */
+    /* Step buttons: - / + step 1, -- / ++ step 10; holding any of them repeats. */
     struct { lv_align_t a; int x, y; int d; const char * t; } step[] = {
         { LV_ALIGN_CENTER, -200,  4, -1,  "-"  },
         { LV_ALIGN_CENTER, +200,  4, +1,  "+"  },

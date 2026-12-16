@@ -1,10 +1,10 @@
 /*
- * Background update checker. Polls
- *   https://api.github.com/repos/ToonSoftwareCollective/freetoon-lvgl/releases/latest
- * every 6 hours, compares the returned tag_name against BUILD_VERSION,
- * sets g_update_state.* so the home tile can render a "v0.7.x available"
- * banner. Optional release notes (body field) are stored too for the
- * tap-to-show modal.
+ * Background update checker. Polls the GitHub releases of
+ * ToonzDev/freetoon-lvgl (RELEASES_API_* below, per update channel) once a
+ * day, compares the newest tag_name against BUILD_VERSION and sets
+ * g_update_state.* so the home tile can render a "vX.Y.Z available" banner.
+ * Release notes (body field) are stored too for the tap-to-show modal.
+ * Also runs the nightly auto-update (FreeToon and marketplace apps).
  */
 #include "update_check.h"
 #include "http.h"
@@ -35,7 +35,7 @@ void ui_request_restart(void);   /* ui_stack.c (screens.h pulls in LVGL) */
 /* per_page kept modest: the asset-metadata blob per release is large and the
  * shared http_fetch caps the transfer at a few seconds, so a 30-release page
  * could run past the timeout on the Toon's slow link and fail the whole check.
- * 10 newest is more than enough to find the highest semver even when GitHub's
+ * 5 newest is enough to find the highest semver even when GitHub's
  * created_at order is scrambled by a re-created older release. */
 #define RELEASES_API_BETA   "https://api.github.com/repos/ToonzDev/freetoon-lvgl/releases?per_page=5"
 #define RELEASES_API_STABLE "https://api.github.com/repos/ToonzDev/freetoon-lvgl/releases/latest"
@@ -130,7 +130,7 @@ static int json_extract_str(const char * src, const char * key,
     return 1;
 }
 
-/* Strip a trailing /Z-suffix etc. — empty/whitespace strings get treated
+/* 1 when s has anything but whitespace: empty/whitespace strings get treated
  * as "missing". Used so notes containing nothing don't get rendered as
  * "release notes:" with an empty body. */
 static int nonempty(const char * s) {
@@ -142,11 +142,9 @@ static int nonempty(const char * s) {
     return 0;
 }
 
-/* Return 1 if `tag` represents a newer release than the running build.
- * Both strings are expected to be of the form "v0.7.2" or similar — we
- * just check string-inequality after trimming the leading 'v', so the
- * comparison treats "v0.7.10" > "v0.7.2" the same way semver does
- * lexically (good enough — we don't expect to ship >9 minors). */
+/* "v0.7.2" -> 0, 7, 2 and "1.0.36-3-gabc" -> 1, 0, 36 (an optional leading
+ * 'v'; missing parts are 0). The numbers are compared as numbers, so
+ * 0.7.10 > 0.7.2. */
 static void parse_ver(const char * s, int * a, int * b, int * c) {
     if (*s == 'v' || *s == 'V') s++;
     *a = *b = *c = 0;
@@ -283,21 +281,20 @@ void update_check_async(void) {
 
 static void update_check_locked(void) {
     if (!settings.update_check_enabled) return;
-    /* GitHub's /releases/latest payload runs ~8-12 KB once asset metadata
-     * is in there; bump the buffer to 32 KB so curl doesn't EPIPE when we
-     * close the read pipe before it's finished writing. */
-    /* 512 KB: a 10-release listing with full asset metadata runs ~30 KB each,
-     * so ~300 KB — this keeps comfortable headroom so the changelog isn't
-     * truncated mid-release. http_fetch caps at the buffer and treats a full
-     * buffer as success, so even an over-long payload keeps the newest releases
-     * (they're first in the JSON). Longer timeout for the bigger transfer. */
+    /* 512 KB (static: too big for the thread stack): /releases/latest is
+     * ~8-12 KB once asset metadata is in there, a listing of RELEASES_API_BETA's
+     * releases with full asset metadata ~30 KB each — this keeps comfortable
+     * headroom so the changelog isn't truncated mid-release. http_fetch caps
+     * at the buffer and treats a full buffer as success, so even an over-long
+     * payload keeps the newest releases (they're first in the JSON). Longer
+     * timeout for the bigger transfer. */
     static char body[524288];
     body[0] = 0;
     const char * api = settings.update_channel == 0
                        ? RELEASES_API_STABLE : RELEASES_API_BETA;
     /* TLS-verified: this decides which release auto-update installs. */
     int rc = http_fetch_secure(api, body, sizeof body, 20);
-    /* http_fetch returns 0 on success (not byte count). Treat anything
+    /* http_fetch_secure returns 0 on success (not byte count). Treat anything
      * non-zero as failure. body[] is also empty after a failure since
      * we cleared it pre-call. */
     if (rc != 0 || body[0] == 0) {

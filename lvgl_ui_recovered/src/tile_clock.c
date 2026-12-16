@@ -9,7 +9,7 @@
 #include <time.h>
 
 static lv_obj_t * lbl_t_clock_h = NULL;
-static lv_obj_t * lbl_t_clock_colon = NULL;   /* pulsing ":" overlay */
+static lv_obj_t * lbl_t_clock_colon = NULL;   /* the ":" between hours and minutes (static) */
 static lv_obj_t * lbl_t_clock_m = NULL;
 static lv_obj_t * lbl_t_date;
 

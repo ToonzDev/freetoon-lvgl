@@ -12,6 +12,8 @@
  *     each event linearly to DISP_HOR × DISP_VER (the kernel reports raw
  *     12-bit ADC, not pixel coords — without scaling, taps register at
  *     thousand-px coords and miss every target).
+ *     When a factory calibration is found (/etc/pointercal, or ReToon's
+ *     touch.conf) that is used instead; see load_pointercal().
  *   - tracks press state from BTN_TOUCH and (as a fallback) ABS_PRESSURE.
  *   - non-blocking read so the LVGL timer thread doesn't stall on idle.
  */
@@ -206,9 +208,10 @@ void toon1_touch_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
         g_pending_release = 1;
         if (drv->read_timer) lv_timer_ready(drv->read_timer);   /* release on the next pass */
     }
-    /* Apply user-configured axis transforms. Resistive panels are mounted
-     * any-which-way; three booleans cover all 8 orientations. Tweak in
-     * /mnt/data/toonui.cfg without rebuilding. */
+    /* Apply user-configured axis transforms (linear fallback only: the
+     * calibration below already includes the orientation). Resistive panels
+     * are mounted any-which-way; three booleans cover all 8 orientations.
+     * Tweak in /mnt/data/toonui.cfg without rebuilding. */
     int out_x = g_x, out_y = g_y;
     if (g_cal_ok) {
         long long cx, cy;

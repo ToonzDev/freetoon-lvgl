@@ -1,10 +1,13 @@
 /*
  * news — built-in RSS newsreader.
  *
- * A background thread fetches settings.news_rss_url with curl every 15 min,
- * parses <item> blocks for <title> + <link>, and stores up to NEWS_MAX_ITEMS
- * headlines for the home-screen ticker. CDATA-aware, entity-light. The URL is
- * validated to a safe character set before it touches the curl command line.
+ * A background thread fetches every feed in settings.news_rss_url (one URL
+ * per line, '#' = hidden) with curl every 15 min (or when woken), parses the
+ * RSS <item> / Atom <entry> blocks for <title>, <link> and the article text
+ * (content:encoded or description, HTML stripped), and stores up to
+ * NEWS_MAX_ITEMS headlines for the home-screen ticker and the news reader.
+ * CDATA-aware, entity-light. The URL is validated to a safe character set
+ * before it touches the curl command line.
  */
 #define _GNU_SOURCE
 #include "news.h"
@@ -36,7 +39,7 @@ static void strip_html(char * s) {
     char * w = s;
     for (char * r = s; *r; ) {
         if (*r == '<') {
-            /* Detect <br>, </p>, </h2>, </h3>, </h4>, </li> for line/paragraph breaks */
+            /* Detect <br>, </p>, </h1>..</h6>, </li> for line/paragraph breaks */
             char t0 = (char)(r[1] | 0x20);
             char t1 = r[1] ? (char)(r[2] | 0x20) : 0;
             char t2 = (r[1] && r[2]) ? (char)(r[3] | 0x20) : 0;
@@ -422,8 +425,10 @@ int news_seq(void) {
     return s;
 }
 
-/* Slave bridge: replace the in-memory list with the master's. The local
- * fetch thread isn't running in client_mode/WASM, so there's no race. */
+/* Client bridge (client_link.c): replace the in-memory
+ * list with the master's. A client only does this while its own news is off
+ * (own_source), and then the local fetch thread fetches nothing, so there's
+ * no race with it. */
 void news_set_count(int n) {
     if (n < 0) n = 0;
     if (n > NEWS_MAX_ITEMS) n = NEWS_MAX_ITEMS;

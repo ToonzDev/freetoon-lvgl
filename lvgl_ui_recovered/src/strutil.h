@@ -1,5 +1,6 @@
 #ifndef STRUTIL_H
 #define STRUTIL_H
+/* Small string helpers for fixed-size buffers, header-only. */
 
 #include <stdarg.h>
 #include <stdio.h>

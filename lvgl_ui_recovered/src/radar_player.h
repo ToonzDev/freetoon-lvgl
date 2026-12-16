@@ -65,7 +65,9 @@ typedef struct {
     void * ctx;
 } rp_cfg_t;
 
-/* Start converting. NULL: could not start (out of memory, GIF not openable). */
+/* Start converting. NULL: could not start (out of memory; in the web build, without a
+ * decode thread, also a GIF that does not open). With the thread a GIF that does not
+ * open ends in on_done with no frames. */
 rp_builder_t * rp_build_start(const rp_cfg_t * cfg);
 
 /* The frames finished so far (valid until the builder is freed or the set taken). */

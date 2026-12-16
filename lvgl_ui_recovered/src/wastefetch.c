@@ -240,9 +240,9 @@ int main(int argc, char ** argv) {
     int rc = 1;
     if (eval_str(ctx, XHR_PRELUDE, "<xhr>") == 0 &&
         eval_str(ctx, script, "<provider>") == 0) {
-        /* 3) call readCalendar(zip, nr, [], true, ICSId, street, streetName, city, fullICSUrl) */
-        /* readCalendar(zip, housenr, extraDates, enableCreateICS, ICSId,
-           street, streetName, city, fullICSUrl) — args quoted as JS strings. */
+        /* 3) call readCalendar(zip, housenr, extraDates, enableCreateICS, ICSId,
+           street, streetName, city, fullICSUrl) — args quoted as JS strings;
+           our one street setting goes in as both street and streetName. */
         /* Settings values become JS string literals: escape them, or a " in a
          * street name breaks (or rewrites) the call. */
         char e_zip[128], e_nr[64], e_ics[256], e_street[384], e_city[256], e_full[1024];
@@ -257,8 +257,9 @@ int main(int argc, char ** argv) {
             "readCalendar(\"%s\",\"%s\",[],true,\"%s\",\"%s\",\"%s\",\"%s\",\"%s\");",
             e_zip, e_nr, e_ics, e_street, e_street, e_city, e_full);
         if (eval_str(ctx, call, "<call>") == 0) {
-            /* 4) prefer the captured ICS; else build one from date,code lines via
-                  the script's own wasteTypeFriendlyName(). */
+            /* 4) prefer the date,code lines, turned into events via the script's
+                  own wasteTypeFriendlyName(); only without them use the ICS the
+                  script wrote (copied as is, inside our own VCALENDAR lines). */
             FILE * f = fopen(out, "w");
             if (f) {
                 fputs("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n", f);
@@ -268,6 +269,7 @@ int main(int argc, char ** argv) {
                         if (strlen(line) < 11 || line[4] != '-') continue;
                         char date[11]; snprintf(date, sizeof date, "%.10s", line);
                         const char * code = line + 11;          /* after "YYYY-MM-DD," */
+                        /* waste codes are one character ('0'..'9', '!', '#', 'z', '?') */
                         char jc[64], name[96] = "";
                         snprintf(jc, sizeof jc, "wasteTypeFriendlyName(\"%.1s\")", code);
                         JSValue nv = JS_Eval(ctx, jc, strlen(jc), "<name>", JS_EVAL_TYPE_GLOBAL);

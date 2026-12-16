@@ -62,6 +62,7 @@ struct hs {
     pthread_mutex_t mtx;
 };
 
+/* compile-time check: the header struct must fit in HDR_SIZE */
 typedef char hdr_fits[(sizeof(disk_hdr_t) <= HDR_SIZE) ? 1 : -1];
 
 static int64_t bin_of(long ts, int bin_len) {          /* ceil(ts / bin_len) */
@@ -209,6 +210,8 @@ static int32_t open_value(const ram_arch_t * r, int cons) {
     return (int32_t)q;
 }
 
+/* A value as stored: an integer of value x 10^scale. The range check keeps
+ * INT32_MIN (HS_EMPTY) free for "no data". */
 static int to_raw(const hs_t * s, double v, int32_t * out) {
     if (isnan(v)) return -1;
     double x = v * s->mul;

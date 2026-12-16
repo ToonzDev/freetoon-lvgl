@@ -82,16 +82,16 @@ static void build_chart(void) {
     }
     if (n < 24) n = 24;                  /* always show today */
 
-    double lo = 0, hi = 0.05;
+    double lo = 0, hi = 0.05;            /* a scale floor, so a flat near-zero day still has height */
     for (int i = 0; i < n; i++) if (!isnan(v[i])) { if (v[i] > hi) hi = v[i]; if (v[i] < lo) lo = v[i]; }
-    hi *= 1.08;
+    hi *= 1.08;                          /* headroom above the top bar; the gridlines divide it out */
     /* cheap / expensive per day: against that day's own quartiles */
     double qd[2][2] = { { 0, 0 }, { 0, 0 } };
     int have_q[2] = { 0, 0 };
     for (int d = 0; d < 2; d++) {
         double s[24]; int k = 0;
         for (int i = d * 24; i < d * 24 + 24 && i < n; i++) if (!isnan(v[i])) s[k++] = v[i];
-        if (k < 20) continue;
+        if (k < 20) continue;            /* a day with many hours missing: no quartile colours */
         for (int a = 1; a < k; a++) for (int b = a; b > 0 && s[b - 1] > s[b]; b--) { double t = s[b]; s[b] = s[b - 1]; s[b - 1] = t; }
         qd[d][0] = s[k / 4]; qd[d][1] = s[(3 * k) / 4]; have_q[d] = 1;
     }
@@ -140,6 +140,7 @@ static void build_chart(void) {
             int dd = i >= 24;
             if (have_q[dd] && v[i] <= qd[dd][0]) c = 0x2fbf9f;           /* cheap */
             if (have_q[dd] && v[i] >= qd[dd][1]) c = 0xff9a3c;           /* expensive */
+            /* the cheapest CHEAP_HOURS block wins over the quartile colours */
             if (have_cheap && h >= cheap_start / 3600 && h < cheap_start / 3600 + CHEAP_HOURS) c = 0x3ccf7a;
             lv_obj_set_style_bg_color(b, lv_color_hex(c), 0);
             lv_obj_set_style_bg_opa(b, h < now_h ? LV_OPA_40 : LV_OPA_COVER, 0);

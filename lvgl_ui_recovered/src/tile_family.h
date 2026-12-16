@@ -15,6 +15,6 @@ void fam_tile_forget(void);             /* home screen torn down */
 
 void fam_map_open(void);                /* the Life360 map (no-op when it is already open) */
 void fam_map_close_all(void);
-void fam_map_stop_timer(void);          /* screen_home_destroy(): stop the map's download timer */           /* home screen torn down: stop the map's download timer and close it */
+void fam_map_stop_timer(void);          /* screen_home_destroy(): stop the map's download timer (the map itself is closed by fam_map_close_all()) */
 
 #endif

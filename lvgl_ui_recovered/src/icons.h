@@ -1,6 +1,10 @@
 #ifndef TOON_ICONS_H
 #define TOON_ICONS_H
 
+/* The built-in bitmap icons (generated icon_*.h, pulled in by icons.c) and a
+ * few small helpers that pick an icon or its colour: moon phase, day/night,
+ * waste type accent, wind direction. */
+
 #include "lvgl/lvgl.h"
 
 extern const lv_img_dsc_t icon_flame;
@@ -33,10 +37,13 @@ extern const lv_img_dsc_t icon_trash;
 
 extern const lv_img_dsc_t icon_wind_arrow;
 
+/* Text accent colour of a waste type's label: the colour of its icon
+ * (wastekind.c), for the current light/dark home. */
 unsigned int         waste_accent_for_label(const char * label);
 
-/* Compass-angle (0.1° units, 0..3599) for the buienradar wind-direction
- * code ("N", "NO", "NNW", …). Returns -1 for unknown / empty. */
+/* Arrow angle (0.1° units, 0..3599) for the buienradar wind-direction
+ * code ("N", "NO", "NNW", …): where the wind blows TO, i.e. the code's
+ * bearing + 180°. Returns -1 for unknown / empty. */
 int wind_dir_angle(const char * dir);
 
 extern const lv_img_dsc_t icon_trash_lg;

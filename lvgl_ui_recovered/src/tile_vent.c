@@ -78,7 +78,7 @@ static int        vent_anim_period_ms = -1;
 
 /* Forward-declared here because on_vent_mode (next) writes to it but the
  * full set of vent statics below also references it from the timer handler.
- * See the 90-s window logic in refresh_cb's src_tag branch. */
+ * See the 90-s window logic in vt_tile_update's src_tag branch. */
 static uint32_t   vent_local_press_ms = 0;
 
 /* The remaining corner buttons send virtual-remote commands directly.
@@ -154,7 +154,7 @@ static void vent_apply_fan_anim(int rpm) {
     int period = 2600 - (rpm - 1000) * 13 / 10;
     if (period < 280)  period = 280;
     if (period > 2600) period = 2600;
-    /* Hysteresis: rpm jitters ±1 every 8 s poll. Without this every poll
+    /* Hysteresis: rpm jitters a little from poll to poll. Without this every poll
        would lv_anim_del + restart the spin, snapping the icon back to 0°
        (visible glitch — that's what "spinner acting weird" actually was). */
     if (abs(period - vent_anim_period_ms) < 100) return;
@@ -246,8 +246,8 @@ void vt_tile_build(lv_obj_t * t, lv_obj_t * title_lbl, lv_obj_t ** state_out, lv
         ui_label_set_text(bl, disp);
         lv_obj_center(bl);
         if (btn[i].cb == on_vent_timer) vent_timer_lbl = bl;
-        /* Refs keyed by the visible label, not the cmd — the two are inverted
-         * for low/high on this Itho. */
+        /* Refs keyed by the stable English label, not the cmd (they were once
+         * inverted for low/high on this Itho; ventilation.c now does that swap). */
         if      (strcmp(btn[i].txt, "Low")   == 0) vent_btn_low   = b;
         else if (strcmp(btn[i].txt, "High")  == 0) vent_btn_high  = b;
         else if (strcmp(btn[i].txt, "Auto")  == 0) vent_btn_auto  = b;
@@ -280,8 +280,8 @@ void vt_tile_build(lv_obj_t * t, lv_obj_t * title_lbl, lv_obj_t ** state_out, lv
 
 void vt_tile_update(int slot_active) {
     /* Vent tile. Top-right line combines preset + remaining ("Auto", "High",
-       "Timer 25m"); bottom line combines % + rpm + source ("100 % · 695 rpm
-       · vremote"). All four physical signals (preset/pct/rpm/who) on two
+       "Timer 25m"); bottom line combines % + rpm + source ("100%  695rpm"
+       over "via API"). All four physical signals (preset/pct/rpm/who) on two
        label widgets so the tile stays uncluttered. Skip the whole block
        when a marketplace integration has taken over the slot — the labels
        were already rewritten by render_tile_slot. */

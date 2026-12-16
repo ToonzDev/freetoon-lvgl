@@ -1,3 +1,8 @@
+/* wxblock.c: the resizable weather blocks of wxblock.h. wxb_*: one forecast slot (label,
+ * icon, temperature, wind) laid out to fit any size. wxn_*: the "weather now" block of the
+ * dim screen and the "Weer nu" tile (big temperature, icon, a caption with the other
+ * temperature ("voelt" / actual), place,
+ * description). Both cache the last data and redraw only when it changed. */
 #include "wxblock.h"
 #include "display.h"
 #include "icons.h"
@@ -32,6 +37,8 @@ static int tw(const char * s, const lv_font_t * f) {
 static int imin(int a, int b) { return a < b ? a : b; }
 static int imax(int a, int b) { return a > b ? a : b; }
 
+/* A low, wide strip (at most 46 px high, 3x as wide): one row; wider than 1.3:1:
+ * icon beside the text; else everything stacked. */
 wxb_layout_t wxb_auto_layout(int w, int h) {
     if (h <= 46 && w >= 3 * h) return WXB_ROW;
     if (w * 10 >= h * 13)     return WXB_SIDE;

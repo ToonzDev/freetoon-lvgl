@@ -1,6 +1,6 @@
 /*
- * Inbox modal — fullscreen black overlay with a scrollable list of
- * notifications. Each row has subject (type+subType chip), text body,
+ * Inbox modal — a full-screen ui_page overlay ("Berichten") with a scrollable
+ * list of notifications. Each row has subject (type+subType chip), text body,
  * unread indicator, and Delete button. Tapping a row marks it read.
  *
  * The modal is created on demand via screen_inbox_show() so it's always

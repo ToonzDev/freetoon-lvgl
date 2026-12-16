@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MJ_MAX_DEPTH 32
+#define MJ_MAX_DEPTH 32   /* nesting limit: a hostile or broken answer cannot overflow the stack */
 
 static const char * ws(const char * p) {
     while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
@@ -129,6 +129,9 @@ int mj_str(const char * json, const char * path, char * out, size_t n) {
             case 'b': out[o++] = '\b'; break;
             case 'f': out[o++] = '\f'; break;
             case 'u': {
+                /* \uXXXX to UTF-8; a bad hex digit gives '?'. Surrogate pairs
+                 * are not joined (each half becomes its own 3-byte sequence),
+                 * and a character that does not fit the buffer is left out. */
                 unsigned v = 0;
                 for (int i = 1; i <= 4; i++) {
                     int h = hexv(p[i]);

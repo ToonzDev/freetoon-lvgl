@@ -79,7 +79,7 @@ static void on_arc(lv_event_t * e) {
 static void on_step(lv_event_t * e) {
     int up = (int)(intptr_t)lv_event_get_user_data(e);
     int cur = g_hold_until > time(NULL) ? g_hold_val : (int)(toon_state.setpoint * 10.0f + 0.5f);
-    if (cur < SP_MIN) cur = 170;
+    if (cur < SP_MIN) cur = 170;     /* no setpoint known yet: step from 17.0 °C */
     int v = snap(cur + (up ? 5 : -5));
     lv_arc_set_value(g_arc, v);
     show_sp(v);
@@ -257,7 +257,8 @@ void td_tile_build(lv_obj_t * tile, lv_obj_t * title, lv_event_cb_t on_open) {
     int bs = cls == 3 ? SX(56) : cls == 2 ? SX(46) : cls == 1 ? SX(38) : SX(32);
     g_minus = round_btn(tile, bs, LV_SYMBOL_MINUS, 0);
     g_plus  = round_btn(tile, bs, LV_SYMBOL_PLUS, 1);
-    /* in the gap between the dial's ends (at +-0.35 d, 0.35 d) */
+    /* in the gap between the dial's ends: with a 270° sweep they sit 45° off
+     * straight down, at about (+-0.18 d, +0.35 d) from the centre */
     int bx = d * 17 / 100, by = d / 2 - bs / 2 - (DISP_VER < 600 ? 2 : 4);
     lv_obj_set_pos(g_minus, cx - bx - bs / 2, cy + by - bs / 2);
     lv_obj_set_pos(g_plus,  cx + bx - bs / 2, cy + by - bs / 2);
@@ -332,8 +333,6 @@ void td_tile_update(void) {
         ui_label_set_text(g_room, b);
     }
 
-    /* program on: the weekly schedule runs (also during a temporary
-     * override, which ends at the next switch point) */
     /* programme buttons: as on the classic tile - the active preset with a
      * border, filled in its colour while the program runs, border only
      * when manual */

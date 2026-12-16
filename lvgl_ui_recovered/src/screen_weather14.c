@@ -5,7 +5,7 @@
  * hourly forecast (the first days, where Buienradar gives hours and
  * weather_state keeps them) or else a detail card with the day values.
  *
- * Rain band: per day a bar for the amount of rain, with "3,1" over "mm" and the
+ * Rain band: per day a bar for the amount of rain, with "3,1 mm" and the
  * chance "80%" under it. The bar scale is 4,0 mm; a wetter day raises it to that
  * amount rounded up to a whole mm, so a dry week still shows small amounts.
  */

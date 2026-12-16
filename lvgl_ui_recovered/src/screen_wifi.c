@@ -2,7 +2,8 @@
  * WiFi screen — Settings -> WiFi.
  *
  * Through wifi.h (backlog #121 step A): the current link, a scan, connect
- * and disconnect; today implemented on Eneco's hcb_netcon (wifi_eneco.c).
+ * and disconnect; implemented on Eneco's hcb_netcon (wifi_eneco.c), or on
+ * ReToon on its toon-wifi tool (retoon_wifi.c, which has no disconnect).
  * wifi_poll() in the refresh timer hands back what arrived. Internet
  * reachability is a genuinely external check (http_fetch) on a worker thread.
  *
@@ -183,7 +184,8 @@ void screen_wifi_sim_connect(const char * ssid) {
 }
 
 /* Headless sim: a list of scan results (SIM_DATA=full|long|extreme), so the list rows can be
- * checked. long_names: SSIDs at the 32 character limit. Call before screen_wifi_create(). */
+ * checked. long_names: 36-character names, longer than a real SSID can be (32), as the worst
+ * case for a row. Call before screen_wifi_create(). */
 void screen_wifi_sim_aps(int long_names) {
     static const struct { const char * ssid; int q, dbm, sec; } A[] = {
         { "Thuisnetwerk", 92, -48, 1 }, { "Buren-5G", 71, -62, 1 }, { "FRITZ!Box 7590 KL", 55, -70, 1 },
@@ -193,7 +195,7 @@ void screen_wifi_sim_aps(int long_names) {
     for (int i = 0; i < g_ap_count; i++) {
         ap_t * a = &g_ap[i];
         memset(a, 0, sizeof *a);
-        if (long_names) snprintf(a->ssid, sizeof a->ssid, "Familie van der Heijden-Smits 5GHz %d", i);   /* 31 chars shown */
+        if (long_names) snprintf(a->ssid, sizeof a->ssid, "Familie van der Heijden-Smits 5GHz %d", i);   /* 36 chars */
         else            snprintf(a->ssid, sizeof a->ssid, "%s", A[i].ssid);
         a->quality = A[i].q; a->signal_dbm = A[i].dbm; a->secured = A[i].sec;
         snprintf(a->auth, sizeof a->auth, "%s", A[i].sec ? "WPA2-PSK" : "OPEN");

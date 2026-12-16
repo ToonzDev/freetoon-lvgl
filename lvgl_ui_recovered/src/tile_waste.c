@@ -101,6 +101,8 @@ void wst_tile_update(void) {
     if (!tile || !lbl_none) return;
     waste_pickup_t pickups[WST_ROWS] = {0};
     int n = waste_state.connected ? waste_next_n_windowed(365, pickups, WST_ROWS) : 0;
+    /* Nothing left after the cutoff hours (e.g. only today's pickup, already collected, is
+     * known): show the plain soonest dates rather than an empty tile. */
     if (n == 0 && waste_state.connected) {
         waste_pickup_t p1 = {0}, p2 = {0};
         int n2 = waste_next_2_pickups(&p1, &p2);
@@ -156,8 +158,6 @@ void wst_tile_update(void) {
         /* fit_font() alone sets the font. Setting SF() first and then fit_font()'s pick
          * swapped the font twice on every refresh, so the idle home redrew this tile. */
         fit_font(row_when[r], when, tw - tx - 2, big ? 20 : 18);       /* a narrow tile: a smaller font, never cut */
-        /* the line height of the font the label really got (fit_font may have made it smaller), so the
-         * type under it never touches it */
         /* the short name ("GFT", "PMD", "Papier + PMD"): a provider's own words ("Groente, fruit en
          * tuinafval") do not fit a tile row */
         char type[48];
@@ -165,6 +165,8 @@ void wst_tile_update(void) {
         ui_label_set_text(row_type[r], type);
         ui_obj_set_style_text_color(row_type[r], lv_color_hex(THEME_TEXT_HI), 0);
         fit_font(row_type[r], type, tw - tx - 2, ht - 1);
+        /* the line heights of the fonts the labels really got (fit_font may have made them smaller), so
+         * the type under the day never touches it */
         int hw = lv_font_get_line_height(lv_obj_get_style_text_font(row_when[r], LV_PART_MAIN));
         int htype = lv_font_get_line_height(lv_obj_get_style_text_font(row_type[r], LV_PART_MAIN));
         int top = ry + (rh - (hw + htype)) / 2;

@@ -61,8 +61,9 @@ layout_t g_layout = {0};
 
 /* Built-in default — mirrors the current hardcoded home arrangement closely
  * enough to be a sane starting point; the editor lets the user refine it.
- * Page 0: thermostat (left), the four right-column tiles, news ticker +
- * forecast across the bottom. Page 1: assignable slots. */
+ * Page 0: clock over the thermostat (left), calendar, waste + vent, the
+ * energy / family / water column (right), news ticker + forecast across the
+ * bottom. Page 1 (the swipe page): four assignable slots. */
 static const layout_tile_t DEFAULTS[] = {
     /* type,           page, col, row, w, h, vis, slot */
     { LT_CLOCK,         0,   0,  0,  4, 2, 1, -1 },
@@ -259,7 +260,7 @@ void layout_cell_px(int col, int row, int w, int h,
     if (ph) *ph = y1 - y0;
 }
 
-/* Page 1 (0) shows every type except the page-2 integration slot; pages 2
+/* Page 1 (0) shows every type (an LT_SLOT there is a home Integratie tile); pages 2
  * and 3 (1, 2) show integration slots and the rain tile (built on the page's
  * overlay) only. Each other type is one object on page 1, placed from
  * layout_find(). */
@@ -294,7 +295,7 @@ static int rect_hits(int c, int r, int w, int h, const layout_tile_t * t) {
  * sideways, so it FAILS when the moved tile needs space that's only free in
  * another column (e.g. dragging a big block across a packed grid). */
 static int reflow_pushdown(layout_t * L, int moved) {
-    /* Order the OTHER visible page-0 tiles top-to-bottom (then left-to-right):
+    /* Order the OTHER visible tiles of its page top-to-bottom (then left-to-right):
      * we settle them in that order so higher tiles keep priority and lower ones
      * are the ones that get shoved down. */
     int pg = L->tiles[moved].page;     /* reflow only within the moved tile's page */
@@ -423,9 +424,8 @@ void layout_type_min(int type, int * min_w, int * min_h) {
     /* {min_w, min_h} in grid cells. Height is the meaningful constraint: data
      * tiles that stack several rows of info need >=3 rows, so they can't be
      * dropped into a 2-row "Half"/"Breed" tile; ticker is a single-line strip;
-     * the forecast renders fine as a single-row bar (the home-screen forecast
-     * scaler shrinks its text to fit), so min_h=1. Tweak freely — purely a UI
-     * guard, not persisted. */
+     * the forecast needs 2 rows (see its case). Tweak freely — purely a UI
+     * guard, not persisted (layout_load_named heals a saved 1-row forecast). */
     int w = 2, h = 2;
     switch (type) {
         case LT_CLOCK:        w = 3; h = 2; break;
@@ -501,7 +501,8 @@ const char * layout_type_name(int type) {
 
 dim_block_t g_dim_blocks[DB_COUNT];
 
-/* col,row,w,h,visible — indexed by dim_block_id_t (order must match the enum):
+/* col,row,w,h,visible — indexed by dim_block_id_t (designated initializers,
+ * so the order of the lines below is free):
  * THERMO (centre, under the clock), WEATHER (top-right), FORECAST (bottom strip),
  * WASTE (top-left), FAMILY (right, under weather), VENT (left of centre),
  * CLOCK (centre-top), DATE (under clock). */

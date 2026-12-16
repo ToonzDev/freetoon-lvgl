@@ -3,10 +3,12 @@
  * started with --api, and --driver for the actions), over its local HTTP
  * API on 127.0.0.1:10082 (freetoon_zwave/zwave_api.c):
  *   /nodes  -> the list and the status ({node, uuid, name, generic, ...})
- *   /switch?node=N&on=0|1, /rename?node=N&name=..., /heal
+ *   /switch?node=N&on=0|1, /rename?node=N&name=..., /heal, /remove_failed?node=N
+ *   /include|/exclude?start=0|1 and /mgmt (state of a running add / remove)
  * The driver knows device classes, not hdrv_zwave's type names and command
  * class lists, so a node's type is named after its class (SWITCH_BINARY,
- * METER, ...) and a switch gets command class "25": FreeToon's switch
+ * METER, ...) and a switch gets command class "25" (hex: SWITCH_BINARY, the
+ * way hdrv_zwave lists it): FreeToon's switch
  * recognition (zwave_is_switch_device) then works as with hdrv_zwave. The
  * node the driver marks as the Eneco meter adapter gets hdrv_zwave's type
  * name for it, HAE_METER_v2, so the adapter screens and the plug check
@@ -224,7 +226,9 @@ int zwave_own_mgmt_result(char * status, size_t sn, char * uuid, size_t un, char
             }
         }
         if (!uuid[0]) {
-            for (int i = 0; i < n && !uuid[0]; i++) {     /* a zw-<homeid>-NNN to copy the HomeID from */
+            /* a zw-<homeid>-NNN to copy the HomeID from; 11 = "zw-" + 8 hex digits, so an
+             * imported hdrv_zwave uuid (other dash positions) is skipped */
+            for (int i = 0; i < n && !uuid[0]; i++) {
                 const char * dash = strrchr(st[i].uuid, '-');
                 if (!strncmp(st[i].uuid, "zw-", 3) && dash && dash - st[i].uuid == 11)
                     snprintf(uuid, un, "%.*s-%03d", (int)(dash - st[i].uuid), st[i].uuid, node);

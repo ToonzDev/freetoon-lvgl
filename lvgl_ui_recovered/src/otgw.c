@@ -7,7 +7,9 @@
  * which is fragile and breaks happ's serial timing). The OTGW reads the same
  * boiler over OpenTherm and exposes everything reliably over HTTP, so we fill
  * the remaining boiler-card fields straight from it — read-only, robust, and
- * without the proxy. Water pressure is only a fallback (happ's value wins).
+ * without the proxy. Water pressure is written too, as a second live source
+ * next to happ's (same OT data). Callers don't start it in client mode, and
+ * main.c skips it at boot on ReToon (toon-boilerd owns the boiler there).
  */
 #define _GNU_SOURCE
 #include "boxtalk.h"          /* toon_state */
@@ -64,9 +66,10 @@ static void poll_otgw(void) {
     }
     if (otmon_val(body, "flamestatus", v, sizeof v))
         toon_state.burner_on = (strcmp(v, "On") == 0);
-    /* Pressure: fallback only — happ_thermstat's BoxTalk value wins when it has
-     * one, so we don't fight it. Fills the gap if happ ever reports 0. */
-    /* A live OTGW reading also keeps the value from aging out (boxtalk.c). */
+    /* Pressure: this is the same OpenTherm value happ_thermstat reports over
+     * BoxTalk, so both simply write it (last one wins; they agree). It fills
+     * the gap when happ reports nothing, and a live OTGW reading also keeps the
+     * value from aging out (boxtalk.c). Implausible values are dropped there. */
     if (otmon_val(body, "chwaterpressure", v, sizeof v)) {
         float f = (float)atof(v);
         if (f > 0.05f) boxtalk_set_water_pressure_live(f);   /* same OT data as happ's */
@@ -82,8 +85,9 @@ static void * otgw_thread(void * arg) {
     return NULL;
 }
 
-/* At boot and again from Settings > OT Bridge "Apply": starts the poller once
- * a host is set (poll_otgw() re-reads the host every round). */
+/* At boot, from Settings > OT Bridge "Apply" and from a web-app save of
+ * otgw_host: starts the poller once a host is set (poll_otgw() re-reads the
+ * host every round, so a changed host needs no restart). */
 int otgw_start(void) {
     static volatile int started = 0;
     if (!settings.otgw_host[0]) {

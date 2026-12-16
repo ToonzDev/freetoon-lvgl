@@ -371,8 +371,8 @@ static int tg_call(const char * method, const char * const * kv, int max_time,
         pthread_mutex_unlock(&g_mu);
     }
 
-    /* The config is a few hundred bytes — far below the pipe buffer, so this
-     * write can't block against curl's output. */
+    /* The config is at most a few KB (a sendMessage text up to ~4 KB) — below
+     * the pipe buffer, so this write can't block against curl's output. */
     size_t w = 0;
     while (w < o) {
         ssize_t k = write(in_p[1], cfg + w, o - w);
@@ -729,7 +729,8 @@ static void build_info(char * out, size_t n) {
     (void)o;
 }
 
-/* Today's use from an hcb_rrd cumulative counter logger, in kWh (<0 = n/a).
+/* Today's use from an hcb_rrd cumulative counter logger, in kWh (<0 = n/a),
+ * through hist.h (hcb_rrd, or FreeToon's own store where that serves it).
  * Same source ToonBot used; values are Wh. */
 static double rrd_today(const char * logger) {
     if (settings.client_mode) return -1;
@@ -1247,6 +1248,9 @@ static void * tg_alert_thread(void * arg) {
         int mask = settings.telegram_alerts;
         char msg[256];
 
+        /* Debounced: an OpenTherm error for 2 min, the CH pressure under 0.8 bar
+         * for 5 min (all clear only at 1.0 bar or more, so a value around 0.8
+         * does not flap), no thermostat data for 5 min. */
         int ot_err = ts.connected && ts.boiler_type == 0 && ts.ot_comm_error;
         int r = cond_step(&boiler, ot_err, !ot_err, 120, now);
         if (r && (mask & TG_ALERT_BOILER)) {

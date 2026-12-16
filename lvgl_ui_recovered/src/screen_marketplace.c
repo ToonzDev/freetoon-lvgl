@@ -1,11 +1,14 @@
 /*
- * Marketplace screen — browses the catalog at
- *   https://raw.githubusercontent.com/ToonSoftwareCollective/freetoon-integrations/main/catalog/index.json
- * and lets the user install or uninstall integrations on-device with one tap.
+ * Marketplace screen — browses the catalog at CATALOG_URL (the
+ * freetoon-integrations repo's catalog/index.json, fetched TLS-verified)
+ * and lets the user install, update or uninstall integrations on-device with
+ * one tap. Apps in the built-in fallback list and apps already installed are
+ * listed too when the catalog cannot be reached or lacks them.
  *
  * Install path: tap "Install" → runs `/mnt/data/integrations-install.sh <id>`
  * Uninstall path: tap "Verwijderen" → runs `/mnt/data/integrations-install.sh remove <id>`
- * via system() in a background thread.
+ * via system() in a background thread. An update restarts the UI so the new
+ * plugin is loaded. The WASM client has no shell and asks the master instead.
  *
  * The catalog parse is intentionally brittle (grep + sed-style on the JSON
  * text) because we run on a busybox userland with no jq and don't want to

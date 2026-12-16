@@ -1,3 +1,13 @@
+/*
+ * anim_overlay.c: the full-screen effects (balloons, confetti, snow,
+ * fireworks, leaves, hearts, Sint, Christmas, Easter, King's Day, balls,
+ * block figures) drawn on a transparent container over the UI. One LVGL
+ * timer steps every particle each ANIM_TICK_MS; on the dim screen only every
+ * DIM_STEPS-th step is drawn. Pictures that would be rotated or zoomed while
+ * drawing are pre-rendered once (no GPU on a Toon). Parts of some effects
+ * live in the .inc files included below (anim_fun, anim_garland, anim_xmas,
+ * anim_fw, anim_snow).
+ */
 #include "anim_overlay.h"
 #include "anim_seasonal.h"
 #include "settings.h"
@@ -115,7 +125,7 @@ static lv_img_dsc_t * balloon_frame(int bi) {
     return s_bal[bi];
 }
 
-/* Leaves, hearts and presents the same way. They rock back and forth by a
+/* Leaves, hearts, presents and crowns the same way. They rock back and forth by a
  * few degrees; drawing them rotated and zoomed cost 2-3 times more than the
  * other effects (toonui-sim animbench). Each size/angle step is rendered once,
  * white, and the colour is applied at draw time. Angles are in 0.1 degree.
@@ -626,7 +636,8 @@ static void anim_timer_tick(lv_timer_t * timer) {
             return;
         }
     } else {
-        /* Continuous mode: check every ~3.5s (100 ticks) if day rolled over past midnight */
+        /* Continuous mode: check every 100 steps (3.5 s on a Toon 2, 5 s on a Toon 1)
+         * if day rolled over past midnight */
         if (s_tick_counter % 100 == 0 && s_active_day >= 0) {
             time_t now_sec = anim_now();
             struct tm tm_now;
@@ -779,8 +790,9 @@ static void anim_step(void) {
             float sway = sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
             p->x = p->base_x + p->amp * sway;
 
-            /* Gentle aerodynamic rocking angle strictly max +-45 degrees from front view */
-            int angle_tenth_deg = (int)(sway * 350.0f); /* -35.0 to +35.0 deg, strictly max 45 deg */
+            /* Gentle aerodynamic rocking, -35..+35 degrees (the pre-rendered range);
+             * the 45 degree clamp below is only a guard */
+            int angle_tenth_deg = (int)(sway * 350.0f); /* -35.0 to +35.0 deg */
             if (angle_tenth_deg > 450) angle_tenth_deg = 450;
             if (angle_tenth_deg < -450) angle_tenth_deg = -450;
             rot_set_angle(p, angle_tenth_deg);
@@ -821,8 +833,9 @@ static void anim_step(void) {
             float sway = sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
             p->x = p->base_x + p->amp * sway;
 
-            /* Gentle floating tilt strictly max +-25 degrees from front view */
-            int angle_tenth_deg = (int)(sway * 220.0f); /* -22.0 to +22.0 deg, strictly max 45 deg */
+            /* Gentle floating tilt, -22..+22 degrees (the pre-rendered range);
+             * the 45 degree clamp below is only a guard */
+            int angle_tenth_deg = (int)(sway * 220.0f); /* -22.0 to +22.0 deg */
             if (angle_tenth_deg > 450) angle_tenth_deg = 450;
             if (angle_tenth_deg < -450) angle_tenth_deg = -450;
             rot_set_angle(p, angle_tenth_deg);
@@ -895,7 +908,7 @@ void anim_overlay_init(void) {
 }
 
 /* Free all pre-made frames. No image may point at one (snowflake, balloon,
- * leaf, heart, present) when they are freed, hidden particles included. */
+ * leaf, heart, present, crown) when they are freed, hidden particles included. */
 static void release_frames(void) {
     for (int i = 0; i < MAX_PARTICLES; i++)
         if (s_particles[i].img) {
@@ -1039,6 +1052,9 @@ static void anim_pending_cb(lv_timer_t * t) {
     }
 }
 
+/* Any thread: only notes the request; anim_pending_cb() applies it on the
+ * LVGL thread within 200 ms. Duration first, so the callback never pairs a
+ * new effect with an old duration. */
 void anim_overlay_trigger(anim_effect_t effect, int duration_sec) {
     s_pending_duration = duration_sec;
     s_pending_effect = (int)effect;

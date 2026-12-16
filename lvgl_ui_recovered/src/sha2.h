@@ -1,3 +1,7 @@
+/* SHA-256 and HMAC-SHA256 (sha2.c), no external dependencies.
+ * Streaming: init, update as often as needed, final. sha256_once hashes one
+ * buffer in a single call. Used by the ESPHome Noise handshake (HKDF) in
+ * efanlamp.c. */
 #ifndef SHA2_H
 #define SHA2_H
 #include <stddef.h>

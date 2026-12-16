@@ -5,6 +5,10 @@
 
 /*
  * COPY THIS FILE AS lv_drv_conf.h
+ *
+ * FreeToon: the stock lv_drivers template; only USE_FBDEV and USE_EVDEV are on
+ * (the Toon's /dev/fb0 and its touchscreen). The headless sims leave the
+ * drivers out (Makefile); the web build turns USE_SDL on (web/CMakeLists.txt).
  */
 
 /* clang-format off */
@@ -449,7 +453,8 @@
 #endif
 
 #if USE_EVDEV || USE_BSD_EVDEV
-#  define EVDEV_NAME   "/dev/input/event1"        /*You can use the "evtest" Linux tool to get the list of devices and test them*/
+#  define EVDEV_NAME   "/dev/input/event1"        /*FreeToon: only the fallback; main.c picks the touchscreen by name
+                                                    (platform_touch_device: event1 stock Toon 2, event0 on ReToon)*/
 #  define EVDEV_SWAP_AXES         0               /*Swap the x and y axes of the touchscreen*/
 
 #  define EVDEV_CALIBRATE         0               /*Scale and offset the touchscreen coordinates by using maximum and minimum values for each axis*/

@@ -10,7 +10,7 @@
  * Bins are aligned to the epoch and labelled with their end time, as hcb_rrd
  * does: a sample at time t lands in the bin ending at ceil(t / bin_len) *
  * bin_len. Reading returns hcb_rrd's shape (hist_pt_t, NaN = no data),
- * including the still open bin.
+ * including the still open bin (empty on a ranged read, see hs_read).
  *
  * Thread-safe per store (one mutex each).
  */

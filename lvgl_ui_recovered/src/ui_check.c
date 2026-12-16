@@ -218,6 +218,7 @@ int ui_check_run(lv_obj_t * root, const char * name)
                     lv_area_get_height(&r) < lv_area_get_height(&A->t) - 1)
                     report("OFFSCR", A->o, &A->t, "text is partly outside the screen");
             }
+            /* the screen itself is covered by OFFSCR */
             if (par && par != lv_scr_act() && lv_obj_get_parent(par)) {
                 lv_area_t pa; lv_obj_get_content_coords(par, &pa);
                 lv_area_t pb; lv_obj_get_coords(par, &pb);
@@ -243,7 +244,8 @@ int ui_check_run(lv_obj_t * root, const char * name)
             lv_area_t r;
             if (!inter(&A->t, &ba, &r)) continue;
             if (lv_area_get_width(&r) < 3 || lv_area_get_height(&r) < 3) continue;
-            /* a button that holds this label further up the tree is fine; a card holding both is fine */
+            /* a button that holds this label further up the tree was skipped above; cards are
+             * not lv_btn, so a card holding both never counts */
             report("ONBTN", A->o, &A->t, "text overlaps another button");
         }
     }

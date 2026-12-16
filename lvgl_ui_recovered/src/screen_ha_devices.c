@@ -119,7 +119,7 @@ static void rebuild(void) {
             char ref[TL_REF_LEN + 4];
             snprintf(ref, sizeof ref, "ha:%s", D->entity_id);
             int slot = tl_slot_of(ref);
-            static char tbuf[16];
+            static char tbuf[16];        /* fine to reuse: lv_label_set_text copies */
             if (slot >= 0) {
                 snprintf(tbuf, sizeof tbuf, "T%d " LV_SYMBOL_OK, slot + 1);
                 pin_txt = tbuf;
@@ -156,7 +156,7 @@ static void on_scr_event(lv_event_t * e) {
     }
 }
 
-static int scr_light_mode = -1;
+static int scr_light_mode = -1;   /* THEME_KEY the screen was built for (-1 none) */
 
 lv_obj_t * screen_ha_devices_create(void) {
     if (scr_root && scr_light_mode == THEME_KEY) return scr_root;

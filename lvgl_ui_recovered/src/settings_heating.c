@@ -80,13 +80,13 @@ static lv_obj_t * lbl_hvac_val = NULL;
 static int        pending_boiler_type = -1;
 static int        s_ot_check_countdown = -1;
 static int        s_ot_err_display_countdown = 0;
-/* Heating settings (correction, pre-heating, Verwarmingsinstallatie) can't be
- * changed here: a client whose master doesn't take them (a stock master, or
- * FreeToon before /api/heating). A client with a FreeToon master changes the
- * master's, through boxtalk.c. */
-/* The room-temperature offset, pre-heating and the heating installation
- * are not this Toon's to change: on a client the master's, on ReToon
- * ReToon's (not on its MQTT interface; it learns pre-heating itself). */
+/* Heating settings (correction, pre-heating, Verwarmingsinstallatie) that can't be
+ * changed here, so they show read-only:
+ *   - a client whose master doesn't take them (a stock master, or FreeToon before
+ *     /api/heating); a client with a FreeToon master changes the master's, through
+ *     boxtalk.c;
+ *   - ReToon: they are ReToon's (not on its MQTT interface; it learns pre-heating
+ *     itself). */
 static int heat_readonly(void) {
     return (settings.client_mode && !boxtalk_heating_remote()) || platform_is_retoon();
 }
@@ -505,7 +505,7 @@ static void heating_tick(void) {
             /* No OpenTherm comms found: move back to On/Off (CR6) */
             s_ot_err_display_countdown = 6;
             thermostat_set_boiler_type(1);
-            toon_state.boiler_type = 1;
+            toon_state.boiler_type = 1;           /* show it now, before happ_thermstat's read-back */
             if (sw_boiler) {
                 lv_obj_add_state(sw_boiler, LV_STATE_CHECKED);
             }

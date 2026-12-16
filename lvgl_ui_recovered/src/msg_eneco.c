@@ -17,7 +17,9 @@
 #define NOTIF_SVC "urn:hcb-hae-com:serviceId:Notification"
 #define NOTIF_NS  "urn:hcb-hae-com:service:Notification:1"
 
-/* & < > escaped; the text is short and single-line */
+/* & < > escaped; the text is short and single-line. Stops 6 bytes before the
+ * end so the longest entity ("&amp;", 5) plus the NUL always fit; longer text
+ * is cut. */
 static void xml_escape(const char * in, char * out, size_t outsz) {
     size_t o = 0;
     for (; in && *in && o < outsz - 6; in++) {

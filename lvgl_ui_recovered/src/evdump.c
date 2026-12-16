@@ -1,4 +1,6 @@
-/* Tiny evdev event dumper — prints every event from /dev/input/event1 */
+/* Tiny evdev event dumper: prints the device name, the touch axis ranges and
+ * then every event from /dev/input/event1 (or the device given as argv[1]).
+ * A stand-alone debug tool for checking a Toon's touchscreen; not part of toonui. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <fcntl.h>

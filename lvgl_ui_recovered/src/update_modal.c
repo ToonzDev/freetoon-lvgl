@@ -1,10 +1,11 @@
 /*
  * update_modal.c - the Update screen.
  *
- * A full-screen page (ui_page overlay). Left: the running and the latest version, the skipped
- * release (only when there is one) and the channel toggle. Right: a few lines of the release
- * notes and a "More" button for all of them. Below: the two auto-update switches and the
- * buttons (skip, update apps, install). Top right, next to the X: a small status text.
+ * A full-screen page (ui_page overlay). Left: the running and the latest version (a skipped
+ * release shows in that row as "Overgeslagen versie"), on ReToon the ReToon OS row, and the
+ * channel toggle. Right: a few lines of the release notes and a "More" button for all of them.
+ * Below: the two auto-update switches and the buttons (skip, update apps, install; on ReToon
+ * also the ReToon OS update). Top right, next to the X: a small status text.
  *
  * What the screen shows and allows is decided in update_view.c (host-tested); this file builds
  * the widgets and keeps them in step with it.
@@ -235,7 +236,7 @@ static void * retoon_thread(void * arg) {
 
 /* Test hooks */
 static int s_test_no_check = 0;
-static int s_test_no_spawn = 0;
+static int s_test_no_spawn = 0;    /* start no installer, apps thread, toon-update or UI restart */
 static int s_test_checks = 0;       /* how often a check was asked for (counted even when no_check is set) */
 static int s_test_restarts = 0;     /* how often the screen asked for a UI restart */
 
@@ -276,7 +277,7 @@ static void request_restart(void) {
     if (f) fclose(f);
     __atomic_add_fetch(&s_test_restarts, 1, __ATOMIC_RELAXED);
     if (!s_test_no_spawn) ui_request_restart();
-}     /* do not start the installer or the apps thread */
+}
 
 /* ------------------------------------------------------------------------- version / skipped */
 

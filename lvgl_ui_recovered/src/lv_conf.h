@@ -666,7 +666,8 @@
     #define LV_FS_LITTLEFS_CACHE_SIZE 0    /*>0 to cache this number of bytes in lv_fs_read()*/
 #endif
 
-/*PNG decoder library (lodepng) — used for the buienradar radar image. */
+/*PNG decoder library (lodepng) — used for the map tiles of the family tile
+ * (tile_family.c); the radar is a GIF (LV_USE_GIF below). */
 #define LV_USE_PNG 1
 
 /*BMP decoder library*/
@@ -674,14 +675,15 @@
 
 /* JPG + split JPG decoder library.
  * Split JPG is a custom format optimized for embedded systems.
- * Enabled for the doorbell-snapshot feature (HA camera_proxy returns JPEG). */
+ * Enabled for the doorbell-snapshot feature (HA camera_proxy returns JPEG):
+ * doorbell.c uses its bundled TJpgDec directly, to decode at a smaller scale. */
 #define LV_USE_SJPG 1
 
 /*GIF decoder library*/
 #define LV_USE_GIF 1   /* Buienradar radar map is a GIF89a animation, not PNG. */
 
 /*QR code library*/
-#define LV_USE_QRCODE 1
+#define LV_USE_QRCODE 1     /* WiFi QR tile (tile_wifiqr.c) */
 
 /*FreeType library*/
 #define LV_USE_FREETYPE 0
@@ -723,7 +725,7 @@
  *----------*/
 
 /*1: Enable API to take snapshot for object*/
-#define LV_USE_SNAPSHOT 1
+#define LV_USE_SNAPSHOT 1   /* anim_overlay.c renders its sprites to images once */
 
 /*1: Enable Monkey test*/
 #define LV_USE_MONKEY 0

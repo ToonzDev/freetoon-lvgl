@@ -4,15 +4,16 @@ Waste icons: one kliko (rubbish bin) that all types share, with the waste type s
 ground in front of it, on the left (like the old icons). Kerstboom and grofvuil are big and stand
 in front of the middle of the bin.
 
-An icon is two 8-bit alpha layers that wasteicon.c stacks: the bin (light grey, the same for every
-type) and the picture in the type's own colour (wastekind.c).
+An icon is two 8-bit alpha layers that wasteicon.c stacks: the bin (one quiet grey for every type,
+chosen in wasteicon.c per dark / light screen) and the picture in the type's own colour (wastekind.c).
 Every size is drawn on its own pixel grid (not scaled from one master), because scaled
 thin lines are what made the first icons fuzzy:
   - every corner is snapped to a whole pixel, so horizontal and vertical edges are crisp;
   - strokes are a whole number of pixels wide (bin 2-4 px, symbol 1-3 px);
   - the 8x supersampling only smooths the diagonals and curves.
 The design is on an 80 x 80 grid; it is scaled to each size in SIZES with those snaps.
-wasteicon.c picks the largest size that fits, so nothing is ever zoomed at run time.
+wasteicon.c picks the largest size that fits, so nothing is zoomed at run time (only an icon
+smaller than the smallest size is scaled down).
 
   gen_waste_icons.py                 -> writes wasteicon_data.h (next to this script)
   gen_waste_icons.py --preview X.png -> also writes a PNG sheet (dark, every size, 1x and 4x)

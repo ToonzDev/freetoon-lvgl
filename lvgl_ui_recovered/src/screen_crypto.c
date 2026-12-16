@@ -22,7 +22,7 @@
 #define CRYPTO_CONF "/mnt/data/integrations/crypto/crypto.conf"
 #define HIST_DIR    "/mnt/data/integrations/crypto/hist"
 #define MAX_COINS   5
-#define MAX_PTS     240
+#define MAX_PTS     240       /* only the first MAX_PTS rows of a series file are read */
 
 static lv_obj_t * scr_root;
 static lv_obj_t * chart;

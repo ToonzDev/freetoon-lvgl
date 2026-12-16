@@ -46,7 +46,8 @@ void tile_ext_describe(int slot, char * out, size_t n);
 int  tile_ext_tap(int slot);
 /* Set a selector switch to a level (0, 10, 20, ...). */
 void tile_ext_set_level(int slot, int level);
-/* Title / value / age line for a tile. */
+/* Age text of a value for a tile ("zojuist", "5 min geleden"); "" when
+ * changed is 0 (unknown). */
 void tile_ext_age(time_t changed, char * out, size_t n);
 
 /* Backends (their threads). Iterate the bound ids of `kind`: returns the

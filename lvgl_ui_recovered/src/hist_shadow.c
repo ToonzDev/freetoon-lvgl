@@ -101,6 +101,8 @@ static int mkdir_p(const char * dir) {
 #define COMPARE_S   (6 * 3600)
 
 /* ---- the series and their archives (design table) ------------------- */
+/* { archive name, bin length in s, bins, consolidation }: the bins cover the
+ * name's period (5yrhours = 5 x 8766 h = 43830); 4 bytes per bin on flash. */
 static const hs_arch_def_t A_COUNTER[] = { { "5yrhours", 3600, 43830, HS_LAST }, { "10yrdays", 86400, 3653, HS_LAST } };
 static const hs_arch_def_t A_WATER[]   = { { "10yrhours", 3600, 87660, HS_LAST } };
 static const hs_arch_def_t A_FLOW[]    = { { "5min", 300, 8928, HS_AVG } };

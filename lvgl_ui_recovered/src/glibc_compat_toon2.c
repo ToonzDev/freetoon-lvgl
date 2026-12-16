@@ -24,6 +24,10 @@ extern int __toon2_fcntl_old(int fd, int cmd, ...);
 
 int __wrap_fcntl(int fd, int cmd, ...)
 {
+    /* fcntl's optional third argument is an int or a pointer depending on cmd.
+     * On 32-bit ARM both are one 32-bit register/stack word, so reading it as
+     * void * and passing it on is exact for every cmd (and harmless when the
+     * cmd takes no argument). */
     va_list ap;
     va_start(ap, cmd);
     void *arg = va_arg(ap, void *);

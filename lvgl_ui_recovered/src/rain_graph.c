@@ -10,7 +10,7 @@
 #include <string.h>
 #include <time.h>
 
-#define EPS 0.05f            /* below this much rain (mm/u) it counts as dry */
+#define EPS 0.05f            /* below this much rain (mm/h) it counts as dry */
 #define MAX_LABELS 16
 
 /* Everything the picture depends on; compared as a whole to skip redraws. */
@@ -388,7 +388,8 @@ static void draw_graph(rg_t * g, lv_draw_ctx_t * dc, const lv_area_t * a) {
             draw_vline(dc, gx0 + (int)((long)(gx1 - gx0) * off / st.span), top, base, faint, 1);
         }
     }
-    /* the curve: [1 2 1] smoothing of 5 minute data, cosine interpolation between points */
+    /* the curve: two passes of [1 2 1] smoothing on 5 minute data (hourly data as it is),
+     * clamped Catmull-Rom between the points (smooth_at) */
     float sm[RG_MAX_POINTS], tmp[RG_MAX_POINTS];
     memcpy(sm, c->g, sizeof(float) * c->gn);
     for (int pass = 0; pass < (c->gstep < 30 ? 2 : 0); pass++) {

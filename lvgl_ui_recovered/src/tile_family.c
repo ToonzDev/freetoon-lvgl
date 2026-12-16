@@ -72,7 +72,7 @@ static lv_obj_t * lbl_life360_c = NULL;
 static lv_obj_t * map_modal      = NULL;
 
 void fam_tile_build(lv_obj_t * tile, lv_obj_t ** a_out, lv_obj_t ** b_out) {
-    /* Two scrolling labels — the formatted address ("City > Street > Num")
+    /* Scrolling labels (one per person) — the formatted address ("City > Street > Num")
      * almost always exceeds the 194-px tile width, so we use
      * SCROLL_CIRCULAR to slide the full string through the label area
      * with a short gap between repeats. Looks tidier than chopping with
@@ -153,7 +153,7 @@ void fam_tile_forget(void) { lbl_life360_a = lbl_life360_b = lbl_life360_c = NUL
  * Tapping the Family tile opens a map of the tracked person's current GPS.
  * We fetch a 2x2 block of OpenStreetMap raster tiles around their coordinate
  * (off the UI thread — downloads must never block LVGL) and overlay a marker.
- * A/B buttons switch between the two tracked people. */
+ * A/B/C buttons switch between the (up to three) tracked people. */
 #define MAP_TILE_DISP SX(200)      /* on-screen px per 256px OSM tile (downscaled to fit; SX-scaled for Toon 1) */
 typedef struct { float lat, lon; int zoom; int gen; } map_req_t;
 
@@ -429,7 +429,7 @@ void fam_map_open(void) {
     lv_obj_center(map_status);
     ui_label_set_text(map_status, tr("Kaart laden...", "Loading map..."));
 
-    /* Right column: address + zoom + A/B switch + close. */
+    /* Right column: address + zoom + A/B/C person buttons; the close X is top right. */
     int px = 16 + MAP_TILE_DISP * 2 + 16;     /* just right of the map */
     map_addr_lbl = lv_label_create(card);
     ui_obj_set_style_text_color(map_addr_lbl, lv_color_hex(0xffffff), 0);

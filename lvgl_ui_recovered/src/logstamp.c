@@ -75,7 +75,7 @@ static void * reader(void * arg) {
         ssize_t r = read(g_rd, buf, sizeof buf);
         if (r < 0) { if (errno == EINTR) continue; break; }
         if (r == 0) break;
-        g_busy = 1;                     /* at_exit_wait: lines in hand */
+        g_busy = 1;                     /* at_exit_drain: lines in hand */
         stamp_out(buf, (size_t)r, line, sizeof line, &ll, &at_start);
         g_busy = 0;
     }

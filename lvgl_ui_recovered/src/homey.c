@@ -8,7 +8,12 @@
  *
  * The device list of a real install is several hundred kB (app settings,
  * insights, UI hints), so the body goes into a growing heap buffer that is
- * freed after parsing; only the compact parsed table stays resident. */
+ * freed after parsing; only the compact parsed table stays resident.
+ *
+ * Writes (capabilities, starting flows) go through a queue and one worker
+ * thread, see "control" below. An older Homey (Early 2016/2018) has no
+ * lasting API key: renew_session() gets a 24 h local token through Athom's
+ * cloud with the stored refresh token (homey_cloud.conf). */
 #include "homey.h"
 #include "settings.h"
 #include "shell_util.h"
@@ -296,12 +301,12 @@ static hy_dev_t  g_dev[HY_MAX_DEV];     /* parse targets, then copied */
 static hy_zone_t g_zone[HY_MAX_ZONE];
 static hy_flow_t g_flow[HY_MAX_FLOW];
 
-/* One device poll. Returns HOMEY_ST_* and stores the table on success. */
 /* Serialises fetch+parse: the poller thread and homey_probe() (Settings)
  * share the static parse targets. */
 static pthread_mutex_t g_poll_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static int poll_devices_locked(int * count_out);
+/* One device poll. Returns HOMEY_ST_* and stores the table on success. */
 static int poll_devices(int * count_out) {
     pthread_mutex_lock(&g_poll_mu);
     int st = poll_devices_locked(count_out);
@@ -424,6 +429,9 @@ static int json_root_str(const char * s, char * out, size_t n) {
     return (*s == '"') ? 0 : -1;
 }
 
+/* POST for the token renewal. The auth header and the body (they hold tokens)
+ * go to curl through 0600 temp files (-H @file, --data-binary @file), so they
+ * never show up on a command line in ps. Returns the HTTP status, 0 on error. */
 static int cloud_post(const char * url, const char * hdr_line, const char * ctype,
                       const char * body_str, int tls_insecure, char * resp, size_t rcap) {
     static unsigned seq;

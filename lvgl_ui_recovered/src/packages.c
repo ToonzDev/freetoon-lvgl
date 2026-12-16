@@ -30,15 +30,17 @@ static banner_t        g_banners[BANNER_MAX];
 static int             g_banner_count = 0;
 static pthread_mutex_t g_banner_mtx = PTHREAD_MUTEX_INITIALIZER;
 
-/* Cache of (key → status) so we only banner on advancement. Capped — if
- * a user has 50 active orders we'll silently start re-bannering the
- * lowest-precedence ones, which is fine. */
+/* Cache of (key → status) so we only banner on advancement. Capped and
+ * never pruned: once CACHE_MAX keys are in it, a new key is not stored, so
+ * that order is bannered again on every state message. */
 #define CACHE_MAX 64
 typedef struct { char key[96]; char status[16]; } cache_e_t;
 static cache_e_t   g_cache[CACHE_MAX];
 static int         g_cache_count = 0;
 static pthread_mutex_t g_cache_mtx = PTHREAD_MUTEX_INITIALIZER;
 
+/* How far a delivery is: a banner only when an order moves to a higher rank.
+ * 0 = unknown status. */
 static int status_rank(const char * s) {
     if (!s) return 0;
     if (!strcmp(s, "delivered")) return 4;
@@ -148,9 +150,9 @@ static void banner_dismiss(void) {
 
 /* ---- master↔slave bridge: queue read + atomic replace --------------------
  * Read accessors used by pwa_server's render_state_json to walk the queue.
- * packages_set_banners_from_remote is the slave-side setter — it replaces
- * the WASM client's queue with what the master is currently showing, so
- * package banners appear on every browser within a frame. */
+ * packages_set_banners_from_remote is the slave-side setter (client_link.c) —
+ * it replaces the queue of a client Toon or the WASM browser screen with what
+ * the master is currently showing, so package banners appear there too. */
 int packages_banner_count(void) {
     pthread_mutex_lock(&g_banner_mtx);
     int n = g_banner_count;
@@ -221,7 +223,9 @@ static void on_banner_event(const unsigned char * payload, size_t len) {
 
 static void on_state_map(const unsigned char * payload, size_t len) {
     /* Iterate {"key":{...},"key":{...}} flat dict; only diff status to
-     * banner queue. (No nested objects deeper than depth 2.) */
+     * banner queue. (No nested objects deeper than depth 2.) The topic is
+     * retained and the cache starts empty, so after a restart every order
+     * in the map is bannered once. */
     const char * p = (const char *)payload;
     const char * end = p + len;
     while (p < end && *p != '{') p++;

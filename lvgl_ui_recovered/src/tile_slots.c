@@ -2,7 +2,10 @@
  * Tile-reassignment registry — scans /mnt/data/integrations on startup,
  * parses each manifest.json, exposes the result via tile_slots_xxx so the
  * Settings modal and home-tile renderer can iterate. BoxTalk subscribes
- * to each service so notify frames feed the latest-value cache.
+ * to each service so notify frames feed the latest-value cache; apps that
+ * POST their value to the web API (pwa_server.c) go through
+ * tile_slots_set_value(). Also keeps the slot -> integration bindings
+ * (settings.tile_slot_*).
  */
 #include "tile_slots.h"
 #include "settings.h"
@@ -389,6 +392,7 @@ const integration_meta_t * tile_slots_meta_for(int slot) {
 void tile_slots_bind(int slot, const char * integration_id) {
     char * f = slot_field(slot);
     if (!f) return;
+    /* every tile_slot_* field is char[48], as tile_slot_energy */
     snprintf(f, sizeof settings.tile_slot_energy, "%s",
              integration_id ? integration_id : "");
     if (slot == TILE_SLOT_P1_0 && integration_id && integration_id[0]) {

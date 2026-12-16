@@ -1,3 +1,6 @@
+/* backlight.c: the display backlight (sysfs /sys/class/backlight) on a 0..1000 scale,
+ * and the Toon 2's LTR-303 ambient light sensor for auto-brightness. A level of 0
+ * turns the backlight off (that is how the Toon 2 screen goes "off"). */
 #include "backlight.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +42,7 @@ static void bl_init_paths(void) {
         closedir(d);
     }
     if (!g_bl_path[0]) {
+        /* No backlight found in sysfs: fall back to the MP3309 driver's path. */
         snprintf(g_bl_path, sizeof(g_bl_path), "/sys/class/backlight/mp3309-bl/brightness");
     }
 }
@@ -101,6 +105,8 @@ void backlight_set(int level) {
     if (level < 0)    level = 0;
     if (level > 1000) level = 1000;
     int hw_val = (int)(((long long)level * g_bl_max) / 1000);
+    /* A small non-zero level must not round down to 0, which would switch the
+     * backlight off on a driver with a small max_brightness. */
     if (level > 0 && hw_val == 0) hw_val = 1;
 
     FILE * f = fopen(g_bl_path, "w");

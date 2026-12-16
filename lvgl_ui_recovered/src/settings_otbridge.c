@@ -107,8 +107,9 @@ static volatile int g_test_pending  = 0;
 static volatile int g_check_pending = 0;
 static volatile int g_ket_pending   = 0;
 
-/* Spawn an HTTP request via popen+curl. Returns 0 on HTTP 2xx with body in
- * `out`, -1 otherwise. Mirrors homeassistant.c's helper to avoid a libcurl
+/* Spawn an HTTP request via popen+curl. Returns 0 when curl ran and gave a
+ * body (any HTTP status: curl runs without -f) with the body in `out`, -1
+ * otherwise. Mirrors homeassistant.c's helper to avoid a libcurl
  * link dep. */
 static int otgw_http_call(const char * method, const char * path,
                           const char * body, char * out, size_t outsz) {
@@ -152,7 +153,7 @@ static void * test_thread(void * arg) {
     char buf[256];
     int rc = otgw_http_call("POST", "/api/v0/otgw/command",
                             "{\"command\":\"PR=A\"}", buf, sizeof(buf));
-    /* Trim to first 120 chars + strip newlines */
+    /* Newlines to spaces; the result line shows the first 140 chars */
     for (char * p = buf; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
     if (rc == 0)
         snprintf(g_test_result_buf, sizeof(g_test_result_buf),
@@ -564,7 +565,7 @@ void open_otbridge_modal(lv_event_t * e) {
         lv_obj_add_state(ta_otgw_pass, LV_STATE_DISABLED);
     }
 
-    /* Buttons row — three OTGW-side buttons */
+    /* Buttons row — two OTGW-side buttons and the keteladapter test */
     lv_obj_t * b_test = lv_btn_create(p);
     lv_obj_set_size(b_test, SX(200), SY(50));
     lv_obj_align(b_test, LV_ALIGN_TOP_LEFT, SX(4), y);

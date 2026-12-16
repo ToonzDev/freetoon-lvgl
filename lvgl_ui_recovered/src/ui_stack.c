@@ -397,9 +397,9 @@ void ui_idle_tick(void) {
 
         if (is_dimmed) {
             if (is_black_screen) {
-                /* Screen is black because state was Slapen (2) or Weg (3).
-                 * If state changed to something else (e.g. Thuis (1), Comfort (0), Manual (-1)),
-                 * wake up automatically. */
+                /* Screen is black (want_black: "Dim scherm altijd uit", or Slapen (2) /
+                 * Weg (3) with dim_sleep_away_black). If the new preset no longer
+                 * wants that (e.g. Thuis (1), Comfort (0), Manual (-1)), wake up. */
                 if (!want_black()) {   /* the new preset does not want it black */
                     fprintf(stderr, "[ui] active_state changed from %d to %d -> waking from black screen\n",
                             prev_as, toon_state.active_state);
@@ -407,8 +407,8 @@ void ui_idle_tick(void) {
                     return;
                 }
             } else {
-                /* Screen is dimmed on normal dim screen.
-                 * If state changed to Slapen (2) or Weg (3), switch to black screen. */
+                /* Normal dim screen up. If the new preset wants black (Slapen (2) or
+                 * Weg (3) with dim_sleep_away_black), switch to the black screen. */
                 if (want_black()) {
                     fprintf(stderr, "[ui] active_state changed from %d to %d while dimmed -> switching to black screen\n",
                             prev_as, toon_state.active_state);
@@ -425,7 +425,8 @@ void ui_idle_tick(void) {
         }
     }
 
-    /* Live settings change: if user disabled dim_sleep_away_black while dimmed black, switch back to normal dim */
+    /* Live settings change: dim_home_black / dim_sleep_away_black switched off while
+     * the black screen is up: back to the normal dim screen */
     if (is_dimmed && is_black_screen && !want_black()) {   /* option for this preset switched off */
         backlight_set(settings.dim_brightness);
         if (sp > 1) {

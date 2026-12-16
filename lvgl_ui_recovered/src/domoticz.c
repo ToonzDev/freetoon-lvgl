@@ -1,13 +1,16 @@
 /*
  * domoticz.c — Domoticz client (lights + blinds).
  *
- * Live state comes over Domoticz's WebSocket at ws://host/json (subprotocol
- * "domoticz") — NO HTTP polling. We open the socket, request the device list
- * once, then re-request it whenever the server pushes a change notification.
+ * Changes are signalled over Domoticz's WebSocket at ws://host/json
+ * (subprotocol "domoticz") — NO HTTP polling for the lights. We fetch the
+ * device list over HTTP once, open the socket, then re-fetch the list whenever
+ * the server pushes a change notification.
  * That keeps us event-driven (a push wakes us) without depending on the exact
  * shape of Domoticz's push payload: any inbound notification simply triggers a
- * fresh getdevices over the same socket. Connection retry + ping keepalive are
- * connection management, not polling.
+ * fresh getdevices over HTTP (see dz_thread). Connection retry + ping keepalive
+ * are connection management, not polling. The one exception: Integratie tiles
+ * bound to a Domoticz device are read every minute, for sensors Domoticz does
+ * not push.
  *
  * Control (switch/dim/blind) is a fire-and-forget HTTP GET on a detached
  * thread — simple, and the resulting state change comes straight back over the
@@ -95,7 +98,7 @@ static void md5_hex(const char * data, char out[33]) {
  * (the WS upgrade is a raw socket, not curl). HTTP Basic is still sent too, so
  * a Domoticz set to "Basic Authentication" mode keeps working unchanged. */
 static pthread_mutex_t g_sess_lock = PTHREAD_MUTEX_INITIALIZER;
-static char g_jar[96];      /* curl cookie-jar file path (per-process) */
+static char g_jar[96];      /* curl cookie-jar file path (one fixed file; old per-process jars are removed) */
 static char g_dmzsid[96];   /* current DMZSID value, "" if none */
 
 static void session_jar_path(void) {
@@ -118,8 +121,6 @@ static void url_pct(const char * in, char * out, size_t osz) {
     out[o] = 0;
 }
 
-/* Build "http://[user:pass@]host/<path>" for the control GETs. host may include
- * a scheme; we normalise to bare host:port. */
 /* Percent-encode everything but unreserved chars (user / password in a URL). */
 static void url_userinfo(const char * in, char * out, size_t osz) {
     size_t o = 0;
@@ -130,6 +131,8 @@ static void url_userinfo(const char * in, char * out, size_t osz) {
     out[o] = 0;
 }
 
+/* Build "http://[user:pass@]host/<path>" for the control GETs. host may include
+ * a scheme; we normalise to bare host:port. */
 static void build_url(char * out, size_t osz, const char * path) {
     const char * host = settings.domoticz_host;
     if (strncmp(host, "http://", 7) == 0)  host += 7;
@@ -401,7 +404,7 @@ static int ws_connect(void) {
     if (getaddrinfo(host, port, &hints, &res) != 0 || !res) return -1;
     int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (fd < 0) { freeaddrinfo(res); return -1; }
-    /* connect timeout via non-blocking + select */
+    /* plain blocking connect: no timeout of our own, the kernel's applies */
     int rc = connect(fd, res->ai_addr, res->ai_addrlen);
     freeaddrinfo(res);
     if (rc < 0) { close(fd); return -1; }
@@ -413,9 +416,9 @@ static int ws_connect(void) {
     for (int i = 0; i < 16; i++) rnd[i] ^= (unsigned char)(rand() & 0xff);
     char key[28]; b64enc(rnd, 16, key);
 
-    /* Send both auth schemes so either Domoticz mode is satisfied: HTTP Basic
-     * (for "Basic Authentication" mode) and the DMZSID session cookie (for the
-     * default "Login Page" / 2026.x mode, which ignores Basic). g_dmzsid is
+    /* Auth for either Domoticz mode: the DMZSID session cookie (for the
+     * default "Login Page" / 2026.x mode, which ignores Basic) when there is a
+     * session, else HTTP Basic (for "Basic Authentication" mode). g_dmzsid is
      * seeded by the http_getdevices()→dz_login() that runs before we connect. */
     char auth[192] = "";   /* "Authorization: Basic " + base64 of up to 99 bytes + CRLF */
     /* Basic only without a session: Domoticz logs every Basic request as a
@@ -523,10 +526,12 @@ void domoticz_reset_session(void) {
 /* Fetch the light/blind list and parse it into domoticz_state. Returns 0 on
  * success. This is the DATA path; the WebSocket below is only a change-trigger.
  *
- * Auth is tried in the order that covers every Domoticz config: (1) the session
- * cookie jar — also the right path for an open (no-auth) instance; (2) on
- * failure, (re)login and retry once; (3) finally HTTP Basic embedded in the URL
- * for a Domoticz explicitly set to "Basic Authentication" mode. */
+ * Auth is tried in the order that covers every Domoticz config: (0) with a
+ * user set and the Toon in Domoticz's trusted networks, HTTP Basic (dz_basic);
+ * (1) the session cookie jar, after a login when a user is set — also the
+ * right path for an open (no-auth) instance; (2) on failure, (re)login and
+ * retry once; (3) finally HTTP Basic embedded in the URL for a Domoticz
+ * explicitly set to "Basic Authentication" mode. */
 static int http_getdevices(void) {
     char QUERY[128];
     snprintf(QUERY, sizeof QUERY, "json.htm?type=command&param=getdevices&filter=light&used=true&order=Name%s",
@@ -821,8 +826,9 @@ static void * action_thread(void * arg) {
                  a->idx, a->level);
     char body[1024], url[400];
 
-    /* Same auth ladder as http_getdevices: session cookie first (re-login once
-     * on failure), HTTP Basic as the last resort. */
+    /* Same auth ladder as http_getdevices: HTTP Basic when the Toon is in
+     * Domoticz's trusted networks, else the session cookie (re-login once on
+     * failure), HTTP Basic in the URL as the last resort. */
     char host[80], port[8];
     parse_host(host, sizeof host, port, sizeof port);
     if (dz_basic(path, body, sizeof body)) { free(a); return NULL; }

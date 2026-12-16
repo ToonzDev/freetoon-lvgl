@@ -7,8 +7,10 @@
 #include "lvgl/lvgl.h"
 #include <stddef.h>
 
-/* "WIFI:S:<ssid>;T:WPA;P:<pass>;H:true;;" for the current settings, and
- * the network name / password shown next to it. 0 = no network known. */
+/* "WIFI:S:<ssid>;T:WPA;P:<pass>;;" for the current settings (T:WEP or
+ * T:nopass without P: as configured, "H:true;" added for a hidden network),
+ * and the network name / password shown next to it (password empty for an
+ * open network). 0 = no network known. */
 int  wifiqr_payload(char * qr, size_t qn, char * ssid, size_t sn, char * pass, size_t pn);
 
 void wq_tile_build(lv_obj_t * tile, lv_obj_t * title);   /* make_tile() result */

@@ -29,7 +29,8 @@ static uint32_t g_refr_n, g_refr_ms, g_flush_n;
 static uint64_t g_refr_px, g_flush_px;
 static double   g_flush_cpu_ms;
 
-/* what gets redrawn: the flushed areas, and the animations that run */
+/* what gets redrawn: the invalidated areas (as LVGL's refresh timer finds
+ * them), and the animations that run */
 #define LS_AREAS 128
 static struct { lv_area_t a; uint32_t n; } g_areas[LS_AREAS];
 static int g_nareas;
@@ -97,6 +98,8 @@ static void tramp(lv_timer_t * t) {
     }
 }
 
+/* Point every timer at tramp() so its CPU time is counted. Run on every pass:
+ * timers created while measuring get wrapped too. */
 static void wrap_timers(void) {
     for (lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) {
         if (t->timer_cb == tramp) continue;

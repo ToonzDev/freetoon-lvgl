@@ -2,10 +2,13 @@
  * Schedule parser + writer for happ_thermstat's thermostatProgram config.
  * Communicates via HTTP (port 10080) with hcb_config, with direct file fallback
  * to /qmf/config/config_happ_thermstat.xml (or /mnt/data/qmf/config/).
+ * On ReToon the program lives in toon-boilerd's thermostat.json instead
+ * (schedule_retoon.c); a client Toon reads and writes its master's.
  *
  * NOTE on Day of Week:
- *   Both hcb_config and this UI use the same convention:
- *   0 = Mon, 1 = Tue, 2 = Wed, 3 = Thu, 4 = Fri, 5 = Sat, 6 = Sun
+ *   schedule_entries (this UI) use 0 = Mon, 1 = Tue, ... 6 = Sun.
+ *   hcb_config's startDayOfWeek / endDayOfWeek use 0 = Sun ... 6 = Sat:
+ *   parse_schedule_buffer() and the payload builders convert.
  */
 #include "schedule.h"
 #include "boxtalk.h"
@@ -474,7 +477,9 @@ static void seed_default_schedule(void) {
     fprintf(stderr, "[sched] seeded default weekly schedule (%d entries)\n", schedule_count);
 }
 
-/* Fallback: read /qmf/config/config_happ_thermstat.xml (or /HCBv2/config/) directly */
+/* Fallback: read config_happ_thermstat.xml directly (/qmf/config, /mnt/data/qmf/config
+ * or /HCBv2/config; the sim's toonsim_hcb_config.xml last). The first file with a
+ * thermostatProgram block that parses wins. */
 static int read_file_config(void) {
     const char * paths[] = {
         "/qmf/config/config_happ_thermstat.xml",
@@ -682,7 +687,8 @@ static size_t build_schedule_xml(char * out, size_t outsz) {
     return off;
 }
 
-/* Directly update /qmf/config/config_happ_thermstat.xml on disk as backup */
+/* Directly update config_happ_thermstat.xml on disk as backup: the first of the
+ * paths read_file_config() knows that exists. */
 static void update_file_config(const char * new_dev_xml) {
     const char * paths[] = {
         "/qmf/config/config_happ_thermstat.xml",
