@@ -739,6 +739,9 @@ static void * fan_cmd_thread(void *arg) {
     if (!g_ctx.handshake_done || g_sock < 0) return NULL;
 
     pthread_mutex_lock(&g_send_mutex);
+    /* again under the lock: the link may have dropped since the check above,
+     * and while (re)connecting g_ctx belongs to the connection thread */
+    if (g_sock < 0) { pthread_mutex_unlock(&g_send_mutex); return NULL; }
     send_mark_source_toon_locked();   /* tag this change as "toon" before it lands */
     if (g_fan_speed_key) {
         /* Current fw: set the "Fan Speed" number (0 = off, 1..max = speed). */
@@ -771,6 +774,7 @@ static void * light_cmd_thread(void *arg) {
     if (!g_ctx.handshake_done || g_sock < 0) return NULL;
 
     pthread_mutex_lock(&g_send_mutex);
+    if (g_sock < 0) { pthread_mutex_unlock(&g_send_mutex); return NULL; }   /* (re)connecting: see fan_cmd_thread */
     send_mark_source_toon_locked();   /* tag this change as "toon" before it lands */
     if (g_light_bri_key) {
         /* Current fw: set the "Light Brightness" number (0 = off, scaled to max). */
@@ -875,9 +879,17 @@ static void * efanlamp_thread(void *arg) {
         p = pb_write_str(p, 1, "freetoon");
         p = pb_write_varint(pb_write_tag(p, 2, 0), 1);  /* api_version_major=1 */
         p = pb_write_varint(pb_write_tag(p, 3, 0), 14); /* api_version_minor=14 (clears 'outdated API' warning) */
-        pthread_mutex_lock(&g_send_mutex);
-        g_sock = fd;
-        pthread_mutex_unlock(&g_send_mutex);
+        /* g_sock is published only after Hello, ListEntities and Subscribe
+         * below: those are sent without g_send_mutex, and a fan/light command
+         * in between would share g_ctx.send_n (the nonce) with them. Until then
+         * the command threads see g_sock < 0 and drop the command. */
+
+        /* Forget the previous session's entity keys: a reflashed device may no
+         * longer have them (ESPHome keys are hashes of the object id). */
+        g_fan_key = g_light_key = g_src_sensor_key = g_service_key = 0;
+        g_fan_speed_key = g_light_bri_key = 0;
+        g_fan_speed_max = 6.0f;
+        g_light_bri_max = 255.0f;
 
         if (send_message(fd, &g_ctx, ESPHOME_MSG_HELLO_REQUEST,
                          hello_pb, (size_t)(p - hello_pb)) < 0) {
@@ -923,6 +935,9 @@ static void * efanlamp_thread(void *arg) {
             else if (mtype == ESPHOME_MSG_LIST_ENTITIES_LIGHT)  handle_list_light(pb2+4, mlen);
             else if (mtype == ESPHOME_MSG_LIST_ENTITIES_NUMBER) handle_list_number(pb2+4, mlen);
             else if (mtype == ESPHOME_MSG_LIST_ENTITIES_SERVICES) handle_list_services(pb2+4, mlen);
+            /* the device's last_source text sensor; the entity lists only come
+             * here, before ListEntitiesDone, never in recv_and_dispatch */
+            else if (mtype == ESPHOME_MSG_LIST_ENTITIES_TEXT_SENSOR) handle_list_text_sensor(pb2+4, mlen);
             else if (mtype == ESPHOME_MSG_LIST_ENTITIES_DONE)   break;
         }
 
@@ -930,6 +945,11 @@ static void * efanlamp_thread(void *arg) {
         if (send_message(fd, &g_ctx, ESPHOME_MSG_SUBSCRIBE_STATES, NULL, 0) < 0) {
             efanlamp.connected = 0; close(fd); g_sock = -1; sleep(5); continue;
         }
+
+        /* Setup done: from here every send (commands, pings) goes under the mutex. */
+        pthread_mutex_lock(&g_send_mutex);
+        g_sock = fd;
+        pthread_mutex_unlock(&g_send_mutex);
 
         efanlamp.connected = 1;
         fprintf(stderr, "[efanlamp] connected to %s:6053 (fan_speed_key=0x%08x[max%.0f] "

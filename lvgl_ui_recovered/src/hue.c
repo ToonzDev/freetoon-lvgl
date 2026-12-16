@@ -391,22 +391,38 @@ static int parse_hue_groups(const char * body) {
     return count;
 }
 
+/* Both under g_hue_lock: the poll thread rewrites hue_state.groups (count
+ * first, then the entries) while the UI calls these. */
 int hue_tile_group_index(void) {
     if (!settings.hue_tile_group[0]) return -1;
+    int r = -1;
+    pthread_mutex_lock(&g_hue_lock);
     for (int i = 0; i < hue_state.group_count; i++)
-        if (strcmp(hue_state.groups[i].id, settings.hue_tile_group) == 0) return i;
-    return -1;
+        if (strcmp(hue_state.groups[i].id, settings.hue_tile_group) == 0) { r = i; break; }
+    pthread_mutex_unlock(&g_hue_lock);
+    return r;
 }
 
+/* The room's name is copied out under the lock: a pointer into
+ * hue_state.groups could be rewritten while the caller reads it. Static
+ * buffer: UI thread only, valid until the next call. */
 const char * hue_light_room(const char * light_id) {
     if (!light_id || !light_id[0]) return NULL;
+    static char room[sizeof hue_state.groups[0].name];
     char needle[20];
     snprintf(needle, sizeof needle, ",%s,", light_id);
+    const char * r = NULL;
+    pthread_mutex_lock(&g_hue_lock);
     for (int i = 0; i < hue_state.group_count; i++) {
         const hue_group_t * G = &hue_state.groups[i];
-        if (!G->is_zone && strstr(G->light_ids, needle)) return G->name;
+        if (!G->is_zone && strstr(G->light_ids, needle)) {
+            snprintf(room, sizeof room, "%s", G->name);
+            r = room;
+            break;
+        }
     }
-    return NULL;
+    pthread_mutex_unlock(&g_hue_lock);
+    return r;
 }
 
 /* Probe connection to Hue Bridge */

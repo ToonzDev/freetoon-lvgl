@@ -142,7 +142,11 @@ static int rt_cmd(const char * fmt, ...) {
     vsnprintf(raw, sizeof raw, fmt, ap);
     va_end(ap);
     size_t o = 0;
-    for (char * line = strtok(raw, "\n"); line && o < sizeof out; line = strtok(NULL, "\n"))
+    out[0] = 0;
+    /* strtok_r: commands come from the UI, the web server and boiler_remote
+     * threads, and plain strtok's hidden state is shared by all threads. */
+    char * save = NULL;
+    for (char * line = strtok_r(raw, "\n", &save); line && o < sizeof out; line = strtok_r(NULL, "\n", &save))
         o += (size_t)snprintf(out + o, sizeof out - o, "%s@freetoon %s", o ? "\n" : "", line);
     pthread_mutex_lock(&g_qmu);
     int ok = g_qn < RT_QLEN;

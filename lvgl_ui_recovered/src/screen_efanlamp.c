@@ -5,7 +5,12 @@
  *   Ventilator                                   [X]
  *   subtitle: status (connected + speed / disconnected, last source)
  *   ──────────────────────────────────────────────────
- *   [ Uit ][ 1 ][ 2 ][ 3 ][ 4 ][ 5 ][ 6 ]   [ Achteruit ]
+ *   [ Uit ][ 1 ][ 2 ][ 3 ][ 4 ][ 5 ][ 6 ]
+ *
+ * No "Achteruit" (reverse) button: the current fanlamp firmware models the
+ * fan as a "Fan Speed" number, which has no direction. (An ESPHome fan
+ * entity can have one, FanCommandRequest direction, but only with a fan
+ * component; it used to be a button that only switched the fan on.)
  */
 #include "screens.h"
 #include "display.h"
@@ -25,7 +30,7 @@ static lv_obj_t   * scr_root      = NULL;
 static lv_obj_t   * lbl_status    = NULL;
 static lv_timer_t * refresh_timer = NULL;
 
-#define FAN_BTN_COUNT  8   /* Uit + 1..6 + Achteruit */
+#define FAN_BTN_COUNT  7   /* Uit + 1..6 */
 static lv_obj_t   * fan_btns[FAN_BTN_COUNT] = {0};
 
 /* ── helpers ─────────────────────────────────────────────────── */
@@ -59,10 +64,6 @@ static void on_fan_btn(lv_event_t * e) {
         efanlamp_fan_set(0, 0);
     } else if (ud >= 1 && ud <= 6) {
         efanlamp_fan_set(1, (int)ud);
-    } else if (ud == 7) {
-        /* "Achteruit": efanlamp.h has no direction command, so this only
-         * turns the fan on at its last speed (3 when unknown) */
-        efanlamp_fan_set(1, efanlamp.fan_speed > 0 ? efanlamp.fan_speed : 3);
     }
 }
 
@@ -86,8 +87,8 @@ static void refresh_cb(lv_timer_t * t) {
                 tr("Verbonden  |  uit%s", "Connected  |  off%s"), src);
     }
 
-    /* highlight active fan speed button ("Achteruit", the last one, has no state to show) */
-    for (int i = 0; i < FAN_BTN_COUNT - 1; i++) {
+    /* highlight the active fan speed button */
+    for (int i = 0; i < FAN_BTN_COUNT; i++) {
         if (!fan_btns[i]) continue;
         intptr_t ud = (intptr_t)lv_obj_get_event_user_data(fan_btns[i], 0);
         int active = (ud == -1 && !efanlamp.fan_on) ||
@@ -121,22 +122,18 @@ lv_obj_t * screen_efanlamp_create(void) {
     ui_page_set_subtitle(&pg, "...");
     lbl_status = pg.subtitle;
 
-    /* ── fan speed row: [Uit][1][2][3][4][5][6]  [Achteruit] ── */
+    /* ── fan speed row: [Uit][1][2][3][4][5][6] ── */
     const char * fan_labels[] = {
         tr("Uit","Off"), "1", "2", "3", "4", "5", "6"
     };
     const intptr_t fan_uds[] = { -1, 1, 2, 3, 4, 5, 6 };
     int btn_w = SX(96), btn_h = SY(90), btn_gap = SX(10);
     int row_y = SY(86);   /* right under the header: the status line moved into it */
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < FAN_BTN_COUNT; i++) {
         fan_btns[i] = make_btn(scr_root, fan_labels[i], THEME_BTN_BG, on_fan_btn, fan_uds[i]);
         lv_obj_set_size(fan_btns[i], btn_w, btn_h);
         lv_obj_set_pos(fan_btns[i], SX(10) + i * (btn_w + btn_gap), row_y);
     }
-    /* Reverse button — right side */
-    fan_btns[7] = make_btn(scr_root, tr("Achteruit", "Reverse"), THEME_BTN_BG, on_fan_btn, 7);
-    lv_obj_set_size(fan_btns[7], SX(130), btn_h);
-    lv_obj_set_pos(fan_btns[7], LV_HOR_RES - SX(140), row_y);
 
     refresh_cb(NULL);
     refresh_timer = lv_timer_create(refresh_cb, 1000, NULL);

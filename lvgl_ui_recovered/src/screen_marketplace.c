@@ -79,6 +79,14 @@ static int           s_prev_count = -1;
 static lv_obj_t *    s_btn_upd_all = NULL;       /* "Alles updaten (N)" */
 static lv_obj_t *    s_btn_upd_all_lbl = NULL;
 static volatile int  s_update_all_active = 0;
+static int           s_update_all_count = 0;     /* entries[] the update-all thread walks */
+
+/* fetch_thread fills this staging list, never entries[] itself: install and
+ * uninstall threads hold a pointer into entries[] and the UI thread reads it.
+ * refresh_cb copies it over once nothing points into entries[] any more. */
+static integration_t s_fetched[MAX_INTEGRATIONS];
+static int           s_fetched_count = 0;
+static int           s_fetched_ready = 0;        /* __atomic: set by fetch_thread, cleared on the UI thread */
 
 static void start_catalog_fetch(void);
 
@@ -157,16 +165,16 @@ static void sanitize_unicode_to_ascii(char * s) {
     *w = '\0';
 }
 
-/* Parse catalog_buf into entries[]. Tolerant of formatting and missing
+/* Parse catalog_buf into s_fetched[]. Tolerant of formatting and missing
  * fields — anything we couldn't find stays as empty string. */
 static void parse_catalog(void) {
-    entry_count = 0;
+    s_fetched_count = 0;
     const char * scan = strstr(catalog_buf, "\"integrations\"");
     if (!scan) return;
-    while (entry_count < MAX_INTEGRATIONS) {
+    while (s_fetched_count < MAX_INTEGRATIONS) {
         const char * next = strstr(scan, "\"id\"");
         if (!next) break;
-        integration_t * e = &entries[entry_count];
+        integration_t * e = &s_fetched[s_fetched_count];
         memset(e, 0, sizeof *e);
         const char * after_id = find_json_str(next, "id", e->id, sizeof e->id);
         if (!after_id) break;
@@ -195,7 +203,7 @@ static void parse_catalog(void) {
         find_json_str(obj, "min_toonui",  e->min_toonui,  sizeof e->min_toonui);
         sanitize_unicode_to_ascii(e->name);
         sanitize_unicode_to_ascii(e->description);
-        entry_count++;
+        s_fetched_count++;
         scan = after_id;   /* move past this id so the next pass picks the next */
     }
 }
@@ -224,34 +232,34 @@ static void * fetch_thread(void * arg) {
     }
 
     /* Merge standard built-in catalog fallbacks so uninstalled apps don't vanish */
-    for (size_t k = 0; k < sizeof(g_builtin_catalog)/sizeof(g_builtin_catalog[0]) && entry_count < MAX_INTEGRATIONS; k++) {
+    for (size_t k = 0; k < sizeof(g_builtin_catalog)/sizeof(g_builtin_catalog[0]) && s_fetched_count < MAX_INTEGRATIONS; k++) {
         int exists = 0;
-        for (int j = 0; j < entry_count; j++) {
-            if (strcmp(entries[j].id, g_builtin_catalog[k].id) == 0) { exists = 1; break; }
+        for (int j = 0; j < s_fetched_count; j++) {
+            if (strcmp(s_fetched[j].id, g_builtin_catalog[k].id) == 0) { exists = 1; break; }
         }
         if (!exists) {
-            integration_t * e = &entries[entry_count];
+            integration_t * e = &s_fetched[s_fetched_count];
             memset(e, 0, sizeof *e);
             snprintf(e->id, sizeof e->id, "%s", g_builtin_catalog[k].id);
             snprintf(e->name, sizeof e->name, "%s", g_builtin_catalog[k].name);
             snprintf(e->version, sizeof e->version, "%s", g_builtin_catalog[k].version);
             snprintf(e->description, sizeof e->description, "%s", g_builtin_catalog[k].description);
-            entry_count++;
+            s_fetched_count++;
         }
     }
 
     /* Merge any additional locally installed integrations from tile_slots */
     int n = tile_slots_integration_count();
-    for (int i = 0; i < n && entry_count < MAX_INTEGRATIONS; i++) {
+    for (int i = 0; i < n && s_fetched_count < MAX_INTEGRATIONS; i++) {
         const integration_meta_t * meta = tile_slots_integration_at(i);
         if (!meta) continue;
         int exists = 0;
-        for (int j = 0; j < entry_count; j++) {
-            if (strcmp(entries[j].id, meta->id) == 0) { exists = 1; break; }
+        for (int j = 0; j < s_fetched_count; j++) {
+            if (strcmp(s_fetched[j].id, meta->id) == 0) { exists = 1; break; }
         }
         if (exists) continue;
 
-        integration_t * e = &entries[entry_count];
+        integration_t * e = &s_fetched[s_fetched_count];
         memset(e, 0, sizeof *e);
         snprintf(e->id, sizeof e->id, "%s", meta->id);
         snprintf(e->name, sizeof e->name, "%s", meta->name[0] ? meta->name : meta->id);
@@ -265,13 +273,14 @@ static void * fetch_thread(void * arg) {
             snprintf(e->description, sizeof e->description, "%s", meta->tile_title);
         }
         snprintf(e->version, sizeof e->version, "1.0.0");
-        entry_count++;
+        s_fetched_count++;
     }
 
     snprintf(g_fetch_msg, sizeof(g_fetch_msg),
              tr("%d integraties beschikbaar", "%d integrations available"),
-             entry_count);
+             s_fetched_count);
     g_fetch_dirty = 1;
+    __atomic_store_n(&s_fetched_ready, 1, __ATOMIC_RELEASE);   /* list complete: refresh_cb takes it */
     s_fetch_active = 0;
     return NULL;
 }
@@ -279,6 +288,9 @@ static void * fetch_thread(void * arg) {
 static void start_catalog_fetch(void) {
     if (s_fetch_active) return;
     s_fetch_active = 1;
+    /* On the UI thread, like the copy in refresh_cb: a list not yet taken is
+     * dropped before the new fetch starts rewriting s_fetched[]. */
+    __atomic_store_n(&s_fetched_ready, 0, __ATOMIC_RELAXED);
     snprintf(g_fetch_msg, sizeof(g_fetch_msg), "%s", tr("Catalogus ophalen...", "Fetching catalog..."));
     g_fetch_dirty = 1;
     pthread_t t;
@@ -815,9 +827,33 @@ static void build_rows(void) {
     }
 }
 
+/* Something still points into entries[]: a single install/uninstall/update
+ * thread (status 1/2/5; checked over the whole array, since reopening the
+ * screen sets entry_count to 0 while such a thread may still run), the
+ * update-all thread, or the open uninstall dialog (s_rm_ent). */
+static int entries_busy(void) {
+    if (s_update_all_active) return 1;
+#ifndef WASM_BUILD
+    if (s_rm_dlg) return 1;
+#endif
+    for (int i = 0; i < MAX_INTEGRATIONS; i++) {
+        int st = entries[i].action_status;
+        if (st == 1 || st == 2 || st == 5) return 1;
+    }
+    return 0;
+}
+
 /* Called by the periodic refresh timer (every 500 ms). */
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
+    /* Take a finished catalog fetch, unless a thread or the dialog still holds
+     * an entry: then wait for a later tick. */
+    if (__atomic_load_n(&s_fetched_ready, __ATOMIC_ACQUIRE) && !entries_busy()) {
+        memcpy(entries, s_fetched, sizeof entries);
+        entry_count = s_fetched_count;
+        __atomic_store_n(&s_fetched_ready, 0, __ATOMIC_RELAXED);
+        s_prev_count = -1;   /* rebuild the rows, even when the count is the same */
+    }
     if (g_fetch_dirty) {
         if (status_lbl) lv_label_set_text(status_lbl, g_fetch_msg);
         g_fetch_dirty = 0;
@@ -853,7 +889,7 @@ static void * update_all_thread(void * arg) {
     (void)arg;
 #ifndef WASM_BUILD
     int ok = 0;
-    for (int i = 0; i < entry_count && i < MAX_INTEGRATIONS; i++) {
+    for (int i = 0; i < s_update_all_count && i < MAX_INTEGRATIONS; i++) {
         integration_t * e = &entries[i];
         if (!e->is_updating) continue;            /* marked on the UI thread */
         if (!sh_is_ident(e->id, 32)) { e->action_status = 3; continue; }
@@ -888,6 +924,7 @@ static void on_update_all(lv_event_t * e) {
         n++;
     }
     if (n == 0) return;
+    s_update_all_count = entry_count;   /* reopening the screen zeroes entry_count under the thread */
     s_update_all_active = 1;
     pthread_t t;
     if (pthread_create(&t, NULL, update_all_thread, NULL) == 0) pthread_detach(t);

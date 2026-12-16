@@ -211,8 +211,10 @@ int schedule_retoon_splice(const char * js, const char * prog, char * out, size_
 
 int schedule_retoon_save(void) {
     static char prog[8192], out[24576];
-    if (schedule_retoon_format(prog, sizeof prog) != 0) return -1;
+    /* prog is static too: fill it under the lock, or a second save (UI and web
+     * API) rewrites it while the first one splices it into the file */
     pthread_mutex_lock(&g_rt_mu);
+    if (schedule_retoon_format(prog, sizeof prog) != 0) { pthread_mutex_unlock(&g_rt_mu); return -1; }
     char * js = read_all(rt_path());
     int rc = (js && schedule_retoon_splice(js, prog, out, sizeof out) == 0) ? write_atomic(rt_path(), out) : -1;
     /* our own program write is not a change from elsewhere (a preset write,

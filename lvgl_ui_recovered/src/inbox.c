@@ -54,26 +54,35 @@ static void read_list_load(void) {
     fclose(f);
 }
 
-static int is_in_read_list(const char * uuid) {
-    if (!read_list_loaded) {        /* no pthread_once: not in the Toons' ABI baseline */
-        pthread_mutex_lock(&read_list_mtx);
-        if (!read_list_loaded) { read_list_load(); read_list_loaded = 1; }
-        pthread_mutex_unlock(&read_list_mtx);
-    }
+/* read_list_mtx guards the whole list, not only the first load: the UI thread
+ * adds to it (inbox_mark_read; a full list shifts every entry) while the store
+ * thread reads it (apply_locked). Lock order: g_mtx, then read_list_mtx. */
+static int in_read_list_locked(const char * uuid) {
+    if (!read_list_loaded) { read_list_load(); read_list_loaded = 1; }   /* no pthread_once: not in the Toons' ABI baseline */
     for (int i = 0; i < read_list_n; i++)
         if (strcmp(read_list[i], uuid) == 0) return 1;
     return 0;
 }
+static int is_in_read_list(const char * uuid) {
+    pthread_mutex_lock(&read_list_mtx);
+    int r = in_read_list_locked(uuid);
+    pthread_mutex_unlock(&read_list_mtx);
+    return r;
+}
 static void add_to_read_list(const char * uuid) {
-    if (is_in_read_list(uuid)) return;
-    read_list_append(uuid);
+    pthread_mutex_lock(&read_list_mtx);
+    if (!in_read_list_locked(uuid)) read_list_append(uuid);
+    pthread_mutex_unlock(&read_list_mtx);
 }
 
 void inbox_persist(void) {
+    pthread_mutex_lock(&read_list_mtx);
     FILE * f = fopen(READ_FILE, "w");
-    if (!f) return;
-    for (int i = 0; i < read_list_n; i++) fprintf(f, "%s\n", read_list[i]);
-    fclose(f);
+    if (f) {
+        for (int i = 0; i < read_list_n; i++) fprintf(f, "%s\n", read_list[i]);
+        fclose(f);
+    }
+    pthread_mutex_unlock(&read_list_mtx);
 }
 
 /* ---- held messages ---------------------------------------------------------

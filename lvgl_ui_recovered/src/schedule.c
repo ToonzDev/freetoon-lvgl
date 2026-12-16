@@ -151,8 +151,8 @@ int schedule_poll_external(void) {
 }
 
 int schedule_add(const schedule_entry_t * e) {
-    if (schedule_count >= SCHEDULE_MAX) return -1;
-    /* If an entry already exists at the exact same day, hour, min, overwrite it */
+    /* If an entry already exists at the exact same day, hour, min, overwrite it
+     * (also when the schedule is full: that adds nothing) */
     for (int i = 0; i < schedule_count; i++) {
         if (schedule_entries[i].start_day == e->start_day &&
             schedule_entries[i].start_hour == e->start_hour &&
@@ -162,6 +162,7 @@ int schedule_add(const schedule_entry_t * e) {
             return 0;
         }
     }
+    if (schedule_count >= SCHEDULE_MAX) return -1;
     schedule_entries[schedule_count++] = *e;
     qsort(schedule_entries, schedule_count, sizeof(schedule_entry_t), compare_entries);
     return 0;
