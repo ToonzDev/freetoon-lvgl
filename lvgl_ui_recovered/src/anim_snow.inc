@@ -420,7 +420,7 @@ static void sn_step(void) {
     if (s_sn_has_ovf) { lv_obj_invalidate_area(s_sn_cv, &s_sn_ovf); s_frame_areas++; s_sn_has_ovf = 0; }
 }
 
-/* Tests: what lies on the screen now; and every landing dot sticks (n = 1) or the normal 1 in 5. */
+/* Tests: what lies on the screen now; and every landing dot sticks (n = 1), or 1 in n (normal: SN_STICK). */
 void anim_overlay_snow_stats(int * cells, int * maxh, int * slides, int * drops, int * pieces) {
     int c = 0, m = 0, p = 0;
     for (int i = 0; s_sn_on && i < s_sn_ncells; i++) { if (s_sn_h[i]) c++; if (s_sn_h[i] > m) m = s_sn_h[i]; }

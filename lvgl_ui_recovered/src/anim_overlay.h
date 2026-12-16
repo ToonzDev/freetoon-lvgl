@@ -69,16 +69,16 @@ void anim_overlay_walk_stats(int * best_top, int * jumps_up, int * outside);
 /* For tests: paper garland flags on screen now (birthday effect only, 0 otherwise). */
 int anim_overlay_garland_count(void);
 
-/* For tests: the Christmas decorations shown now (0 when another effect plays), and
- * how often the lights changed so far. */
 /* Tests: fireworks in the air now; keep n bursts going at once. */
 int anim_overlay_fw_active(void);
+void anim_overlay_fw_load(int n);
 /* Tests: the snow that lies on the screen. */
 void anim_overlay_snow_stats(int * cells, int * maxh, int * slides, int * drops, int * pieces);
 void anim_overlay_snow_stick(int one_in);
 int anim_overlay_snow_hmax(void);
 int anim_overlay_snow_surface(int i, int box[4]);
-void anim_overlay_fw_load(int n);
+/* For tests: the Christmas decorations shown now (0 when another effect plays), and
+ * how often the lights changed so far. */
 void anim_overlay_xmas_stats(int * ornaments, int * toppers, int * bulbs, int * light_steps);
 /* For tests: ornament i's box, and obstacle i (a text, button or picture) of the screen,
  * as x1, y1, x2, y2. 0 = none. */

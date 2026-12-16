@@ -21,11 +21,7 @@
 #define FW_TAIL       4                 /* the rocket head and 3 tail dots */
 #define FW_OBJ        (FW_SP + FW_TAIL)
 #define FW_SLOTS      4                 /* bursts at the same time, at most */
-#ifdef TOON1
-#define FW_DEFAULT_MAX 4
-#else
-#define FW_DEFAULT_MAX 4
-#endif
+#define FW_DEFAULT_MAX 4                /* in the air at once, both Toons */
 #define FW_LIFE_N     17                /* frames a ring, heart or star burns */
 #define FW_LIFE_RAIN  24
 
