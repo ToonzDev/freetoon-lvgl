@@ -153,6 +153,27 @@ Status: lives inside `screen_settings.c`. **Make it a block (`ui_navpage.c/.h`, 
 screen, the layout editor). Until then do not generalise: keep the code in one place, and
 keep the group/heading/tile description as data so the move is mechanical.
 
+### On / off (pattern)
+A function that can be switched on and off shows its state in two places, with the same words:
+1. **In its window:** an enable switch in the page header, left of the X, with the word "Inschakelen"
+   ("Enable"); while it is off the rest of the window is dimmed and cannot be tapped
+   (see "Enable switch in the page header" in the settings patterns).
+2. **In the list it is opened from** (the Settings tiles, later also Marketplace cards and the like): a
+   marker in the top right corner of the tile, `ui_state_marker()` in `ui_state.c`:
+   - on = a small green dot (`UI_OK`);
+   - off = the small word "uit" ("off") in `THEME_TEXT_DIM`;
+   - a thing without an on / off gets no marker.
+
+Rules:
+1. Off is a normal state, not a fault: no orange or red, no dimmed tile, no replaced caption. The caption
+   keeps saying what the tile is for, and the tile stays fully tappable (the switch is inside).
+2. The marker is not clickable; the tap goes to the tile. It is child 2 of the tile (0 = title, 1 = caption)
+   so the list can recolour it with `ui_state_marker_retheme()` when light / dark mode flips.
+3. The list reads the state when it is built and builds again when the window of a function closes, so it
+   is never out of date.
+4. A third state ("on, but not connected", amber dot) is not built; add it to `ui_state_marker()`, not per screen.
+5. A new list that needs this calls `ui_state_marker()`; never draw your own dot or "uit".
+
 ## 8. Checklist for a new or changed screen
 - [ ] Frame: title left, X top right (`ui_page_create`), no own close button.
 - [ ] Spacing from the scale; gaps by flex.

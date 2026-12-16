@@ -25,7 +25,9 @@
 #include "energy.h"   /* water_meter_m3 */
 #include "notify_ext.h"
 #include "theme.h"
+#include "ui_style.h"
 #include "ui_page.h"   /* the Settings windows are ui_page overlays (modal_open) */
+#include "ui_state.h"  /* the on / off marker on a tile */
 #include "i18n.h"
 #include "domoticz.h"
 #include "homey.h"
@@ -265,6 +267,7 @@ static void settings_attach_kb_async(void * panel) { settings_attach_kb_tree((lv
 
 void modal_timer_cb(lv_timer_t * t) { (void)t; if (modal_tick_fn) modal_tick_fn(); }
 
+static void settings_grid_refresh_async(void * u);
 void modal_close(lv_event_t * e) {
     (void)e;
     kb_hide();
@@ -280,6 +283,7 @@ void modal_close(lv_event_t * e) {
     if (e) lv_event_stop_bubbling(e); /* prevent the click from bubbling to the
                                          backdrop and firing modal_close twice */
     settings_save();                  /* persist whatever the modal changed */
+    if (!cur_modal) lv_async_call(settings_grid_refresh_async, NULL);   /* the tiles show on / off */
 }
 
 static void clean_finish(void);
@@ -486,7 +490,11 @@ static int g_sim_ntiles = 0;
 
 static void sec(const char * nl, const char * en) { L.head = tr(nl, en); }
 
-static void tile(const char * title, const char * caption, lv_event_cb_t cb) {
+/* A tile. `on` shows the state of a function that can be switched on and off: 1 = a green dot in
+ * the corner, 0 = a small grey "uit" / "off", -1 (tile()) = nothing. The state is read when the group
+ * is built; settings_grid_refresh_async() rebuilds the pane when a window closes. The marker is child 2 of
+ * the tile (0 = title, 1 = caption), see settings_grid_retheme(). */
+static void tile_st(const char * title, const char * caption, lv_event_cb_t cb, int on) {
     lv_obj_t * pane = scr_tiles_cont;
     if (L.head) {                                   /* first tile under a new heading */
         if (L.col > 0) { L.col = 0; L.y += L.th + L.gap; }
@@ -546,7 +554,13 @@ static void tile(const char * title, const char * caption, lv_event_cb_t cb) {
     lv_label_set_text(c, caption);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y0 + th + gap);
 
+    if (on >= 0) ui_state_marker(t, on, LV_ALIGN_TOP_RIGHT, SX(2), SY(2));     /* child 2 */
+
     if (++L.col >= L.cols) { L.col = 0; L.y += L.th + L.gap; }
+}
+
+static void tile(const char * title, const char * caption, lv_event_cb_t cb) {
+    tile_st(title, caption, cb, -1);
 }
 
 /* The tiles of each group. Same Dutch/English text and the same show-conditions as before. */
@@ -572,8 +586,8 @@ static void fill_group(int g) {
         sec("Startscherm", "Home screen");
         tile(tr("Tegelindeling", "Tile layout"),   tr("tegelindeling bewerken", "tile layout editor"),  open_layout_editor);
         tile(tr("Tegelinhoud", "Tile content"),    tr("starttegels toewijzen", "assign home tiles"),    open_tile_slots_modal);
-        tile(tr("Auto-wisselen", "Auto-rotate"),   tr("tegel wisselen", "cycle tile"),                  open_rotate_modal);
-        tile(tr("Animaties", "Animations"),        tr("effecten & feest", "effects & party"),           open_anim_modal);
+        tile_st(tr("Auto-wisselen", "Auto-rotate"),   tr("tegel wisselen", "cycle tile"),                  open_rotate_modal, settings.tile_rotate_enabled ? 1 : 0);
+        tile_st(tr("Animaties", "Animations"),        tr("effecten & feest", "effects & party"),           open_anim_modal, settings.anim_enabled ? 1 : 0);
         sec("Dimscherm", "Dim screen");
         tile(tr("Dim indeling", "Dim layout"),     tr("blokken dimscherm", "dim screen blocks"),        open_dim_layout_editor);
         break;
@@ -587,17 +601,17 @@ static void fill_group(int g) {
             snprintf(mp_sub, sizeof mp_sub, "%s", tr("integraties installeren", "install integrations"));
         tile("Marketplace", mp_sub, open_marketplace);
         sec("Informatie", "Information");
-        tile(tr("Agenda", "Calendar"),       tr("HA + iCal-afspraken", "HA + iCal events"),             open_calendar_modal);
+        tile_st(tr("Agenda", "Calendar"),       tr("HA + iCal-afspraken", "HA + iCal events"),             open_calendar_modal, settings.calendar_enabled ? 1 : 0);
         tile(tr("Nieuwslezer", "Newsreader"),tr("RSS-koppenticker", "RSS headlines ticker"),            open_news_modal);
         tile(tr("Weer", "Weather"),          tr("weer op dimscherm", "weather on dim"),                 open_weather_modal);
         tile(tr("Afval", "Waste"),           tr("ophaalmeldingen", "pickup alerts"),                    open_waste_modal);
         sec("Berichten", "Messages");
-        tile(tr("Meldingen", "Notifications"), tr("grote meldingen van buiten", "notifications from outside"), open_notify_modal);
+        tile_st(tr("Meldingen", "Notifications"), tr("grote meldingen van buiten", "notifications from outside"), open_notify_modal, settings.notify_enabled ? 1 : 0);
 #ifndef WASM_BUILD   /* the bot runs on the Toon; the browser view can't manage it */
-        tile("Telegram",                     tr("bot & meldingen", "bot & alerts"),                     open_telegram_modal);
+        tile_st("Telegram",                     tr("bot & meldingen", "bot & alerts"),                     open_telegram_modal, settings.telegram_enabled ? 1 : 0);
 #endif
         if (sound_available())       /* ReToon only: stock has no sound */
-            tile(tr("Geluid", "Sound"),      tr("berichten, deurbel", "messages, doorbell"),            open_sound_modal);
+            tile_st(tr("Geluid", "Sound"),      tr("berichten, deurbel", "messages, doorbell"),            open_sound_modal, settings.sound_enabled ? 1 : 0);
         sec("Geinstalleerd via Marketplace", "Installed from Marketplace");
         if (tile_slots_integration_by_id("crypto") != NULL)
             tile("Crypto",                   tr("kies munten", "pick coins"),                           open_crypto_picker);
@@ -605,12 +619,12 @@ static void fill_group(int g) {
     }
     case SG_SMART:
         sec("Hubs & bridges", "Hubs & bridges");
-        tile("Home Assistant",               tr("host, token, entiteiten", "host, token, entities"),    open_ha_entities_modal);
-        tile("Domoticz",                     tr("licht & zonwering", "lights & blinds"),                open_domoticz);
-        tile("Homey",                        tr("adres & API-sleutel", "address & API key"),            open_homey);
-        tile("Philips Hue",                  tr("bridge koppelen & lampen", "bridge pairing & lights"), open_hue);
+        tile_st("Home Assistant",               tr("host, token, entiteiten", "host, token, entities"),    open_ha_entities_modal, settings.enable_ha ? 1 : 0);
+        tile_st("Domoticz",                     tr("licht & zonwering", "lights & blinds"),                open_domoticz, settings.enable_domoticz ? 1 : 0);
+        tile_st("Homey",                        tr("adres & API-sleutel", "address & API key"),            open_homey, settings.enable_homey ? 1 : 0);
+        tile_st("Philips Hue",                  tr("bridge koppelen & lampen", "bridge pairing & lights"), open_hue, settings.hue_enabled ? 1 : 0);
         sec("Protocollen & sensoren", "Protocols & sensors");
-        tile("MQTT",                         tr("broker + topics", "broker + topics"),                  open_mqtt_modal);
+        tile_st("MQTT",                         tr("broker + topics", "broker + topics"),                  open_mqtt_modal, settings.mqtt_enabled ? 1 : 0);
         tile("Z-Wave",                       tr("ingebouwde apparaten", "built-in devices"),            open_zwave);
         if (blesens_available())     /* ReToon on a Toon 2: the combo chip's Bluetooth */
             tile(tr("Bluetooth-sensoren", "Bluetooth sensors"), tr("temperatuur & knoppen", "temperature & buttons"), open_ble);
@@ -620,9 +634,9 @@ static void fill_group(int g) {
         sec("Netwerk & toegang", "Network & access");
         tile("WiFi",                         tr("zoeken & verbinden", "scan & connect"),                open_wifi);
         tile(tr("Webtoegang", "Web Access"), tr("bediening via browser", "remote via browser"),         open_web_modal);
-        tile(tr("Pincode", "PIN code"),      tr("wijzigingen vergrendelen", "lock changes"),            open_pin_settings_modal);
+        tile_st(tr("Pincode", "PIN code"),      tr("wijzigingen vergrendelen", "lock changes"),            open_pin_settings_modal, settings.pin_enabled ? 1 : 0);
         sec("Andere Toons", "Other Toons");
-        tile(tr("Clientmodus", "Client mode"), tr("een master-Toon spiegelen", "mirror a master Toon"), open_client_modal);
+        tile_st(tr("Clientmodus", "Client mode"), tr("een master-Toon spiegelen", "mirror a master Toon"), open_client_modal, settings.client_mode ? 1 : 0);
         tile(tr("Ketel via Toon", "Boiler via Toon"), tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal);
         sec("Software", "Software");
         tile(tr("UI-modus", "UI mode"),
@@ -688,7 +702,20 @@ void settings_grid_retheme(void) {
             lv_obj_set_style_text_color(lv_obj_get_child(o, 0), lv_color_hex(THEME_TEXT_HI), 0);
             lv_obj_set_style_text_color(lv_obj_get_child(o, 1), lv_color_hex(THEME_TEXT_DIM), 0);
         }
+        if (lv_obj_get_child_cnt(o) > 2) {                       /* state marker: dot or "uit" */
+            ui_state_marker_retheme(lv_obj_get_child(o, 2));
+        }
     }
+}
+
+/* Rebuild the pane of the open group (the on / off markers) after a window closed; keeps the scroll. */
+static void select_group(int g);
+static void settings_grid_refresh_async(void * u) {
+    (void)u;
+    if (!scr_tiles_cont || !lv_obj_is_valid(scr_tiles_cont)) return;
+    lv_coord_t sy = lv_obj_get_scroll_y(scr_tiles_cont);
+    select_group(s_group);
+    lv_obj_scroll_to_y(scr_tiles_cont, sy, LV_ANIM_OFF);
 }
 
 /* Open a group: refill the pane and highlight its sidebar button. */
