@@ -549,6 +549,10 @@ typedef struct {
      * home_light_mode stays 1 for Licht and 0 for the other three, so plugins and
      * code that only know light/dark keep working. */
     int   ui_theme;
+    /* 1 = the dim screen in the theme's colours too (background, and each block on a
+     * tile as on the home screen; Kleurrijk: each in its own colour). 0 = black (default).
+     * Not for Licht: the dim screen's text is light. */
+    int   dim_theme;
 } settings_t;
 
 #define FORECAST_AUTO   0

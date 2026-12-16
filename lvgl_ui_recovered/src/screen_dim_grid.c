@@ -5,6 +5,7 @@
  */
 #include "screens.h"
 #include "ui_style.h"
+#include "theme.h"          /* "Thema ook op dimscherm" */
 #include "wxblock.h"
 #include "flame_anim.h"
 #include "radar_view.h"
@@ -83,10 +84,72 @@ static lv_timer_t * refresh_timer = NULL;
  * is laid out relative to that container. So what the "Dim indeling" editor shows
  * (a labelled rectangle per cell) is exactly where the block's content lands —
  * true WYSIWYG. The clock + date stay centered and are NOT part of this. */
+/* "Thema ook op dimscherm" (settings.dim_theme): a tile behind each block, in the
+ * colour its home tile has (Kleurrijk: each its own; the other dark themes: the
+ * card colour), on the theme's background. A separate object behind the block,
+ * a few px in from the cell, so neighbouring blocks do not touch and the block's
+ * own content keeps its place. Hidden while the option is off (then the screen
+ * is black, as always). Applied on every load of the dim screen. */
+static lv_obj_t * s_dim_panel[DB_COUNT];
+static uint32_t dim_block_accent(int id) {
+    switch (id) {
+    case DB_THERMO: case DB_BOILER: return 0xff7a3d;   /* the home thermostat tile */
+    case DB_DIAL:                   return 0x3b6fb0;
+    case DB_WEATHER:                return 0x4488aa;
+    case DB_FORECAST:               return 0x2f8fff;
+    case DB_RAINFALL:               return 0x2fb5d8;
+    case DB_RADAR:                  return 0x3a77aa;
+    case DB_WASTE:                  return 0x88dd66;
+    case DB_FAMILY:                 return 0xff8866;
+    case DB_VENT:                   return 0x66bbdd;
+    case DB_ENERGY: case DB_EDAY:   return 0xaa77ff;
+    case DB_GAS:                    return 0xff9f43;
+    case DB_SOLAR:                  return 0xffc53d;
+    case DB_CLOCK: case DB_DATE: case DB_CLOCKSTUDIO: return 0x5b6cff;
+    case DB_AGENDA:                 return 0x4477cc;
+    case DB_CLIMATE:                return 0x4fb3a9;
+    default:                        return 0x778899;
+    }
+}
+static int dim_theme_on(void) {
+    return settings.dim_theme && theme_index() != UI_THEME_LIGHT;   /* Licht: the text is light */
+}
+static void dim_theme_apply(void) {
+    if (!scr_root) return;
+    int on = dim_theme_on();
+    ui_obj_set_style_bg_color(scr_root, lv_color_hex(on ? THEME_BG : 0x000000), 0);
+    for (int id = 0; id < DB_COUNT; id++) {
+        lv_obj_t * p = s_dim_panel[id];
+        if (!p) continue;
+        if (!on || !g_dim_blocks[id].visible) { ui_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN); continue; }
+        uint32_t a = dim_block_accent(id);
+        ui_obj_set_style_bg_color(p, lv_color_hex(theme_tile_bg(a)), 0);
+        if (theme_is_colorful()) {
+            lv_obj_set_style_bg_grad_color(p, lv_color_hex(theme_tile_bg_bottom(a)), 0);
+            lv_obj_set_style_bg_grad_dir(p, LV_GRAD_DIR_VER, 0);
+        } else {
+            lv_obj_set_style_bg_grad_dir(p, LV_GRAD_DIR_NONE, 0);
+        }
+        ui_obj_clear_flag(p, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (dim_rain_rg) rg_set_bg(dim_rain_rg, on ? theme_tile_bg(dim_block_accent(DB_RAINFALL)) : 0x000000);
+}
+
 static lv_obj_t * dim_box(int id, int * ow, int * oh) {
     int x, y, w, h;
     layout_cell_px(g_dim_blocks[id].col, g_dim_blocks[id].row,
                    g_dim_blocks[id].w, g_dim_blocks[id].h, &x, &y, &w, &h);
+    {   /* its tile for "Thema ook op dimscherm", behind it (created first) */
+        lv_obj_t * p = lv_obj_create(scr_root);
+        lv_obj_remove_style_all(p);
+        lv_obj_set_pos(p, x + 3, y + 3);
+        lv_obj_set_size(p, w - 6, h - 6);
+        ui_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(p, 14, 0);
+        ui_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        ui_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
+        s_dim_panel[id] = p;
+    }
     lv_obj_t * c = lv_obj_create(scr_root);
     lv_obj_remove_style_all(c);
     lv_obj_set_pos(c, x, y);
@@ -1262,6 +1325,7 @@ static void apply_big_font(void) {
 static void on_screen_loaded(lv_event_t * e) {
     (void)e;
     apply_big_font();
+    dim_theme_apply();          /* the option or the theme may have changed */
     refresh_cb(NULL);
 }
 
@@ -1768,11 +1832,12 @@ lv_obj_t * screen_dim_grid_create(void) {
     lv_obj_t * bx_r = dim_box(DB_RAINFALL, &rbw, &rbh);
     dim_rain_rg = NULL;
     if (bx_r && rbh > 30) {
-        dim_rain_rg = rg_create(bx_r, rbw, rbh, RG_HEADER | RG_DARK);   /* the dim screen is always black */
+        dim_rain_rg = rg_create(bx_r, rbw, rbh, RG_HEADER | RG_DARK);   /* dark: black, or a theme tile (dim_theme_apply) */
         lv_obj_set_pos(rg_obj(dim_rain_rg), 0, 0);
         rg_set_bg(dim_rain_rg, 0x000000);
     }
 
+    dim_theme_apply();
     if (!refresh_timer) refresh_timer = lv_timer_create(refresh_cb, 1000, NULL);
     return scr_root;
 }

@@ -2744,6 +2744,7 @@ int main(int argc, char ** argv) {
         settings.ui_theme = atoi(getenv("SIM_THEME"));
         settings.home_light_mode = (settings.ui_theme == 1);
     }
+    if (getenv("SIM_DIM_THEME")) settings.dim_theme = atoi(getenv("SIM_DIM_THEME")) ? 1 : 0;   /* "Thema ook op dimscherm" */
     mock_state();
     /* ReToon's thermostat (SIM_RETOON=1): SIM_RT_BOILER / SIM_RT_CLIMATE = a
      * retained retoon/boiler / retoon/climate JSON, fed through the bridge's

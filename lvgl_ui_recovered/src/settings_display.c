@@ -114,6 +114,10 @@ static void on_dim_thin_font_change(lv_event_t * e) {
     settings.dim_thin_font = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
+static void on_dim_theme_change(lv_event_t * e) {
+    settings.dim_theme = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+}
 static void on_dim_center_change(lv_event_t * e) {
     settings.dim_center_width = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
@@ -528,6 +532,13 @@ void open_display_modal(lv_event_t * e) {
     r = panel_row(p, y, tr("Dunne letters op dimscherm (klok en temperatuur)",
                            "Thin font on dim screen (clock and temperature)"), NULL);
     row_switch(r, settings.dim_thin_font, on_dim_thin_font_change);
+    y += 82;
+
+    /* The dim screen in the theme's colours: each block on a tile, as on the
+     * home screen (off: black). Not with Licht. Applied on the next dim. */
+    r = panel_row(p, y, tr("Thema ook op dimscherm (niet bij Licht)",
+                           "Theme on dim screen too (not with Light)"), NULL);
+    row_switch(r, settings.dim_theme, on_dim_theme_change);
     y += 82;
 
     /* Off: the colon and the decimal point stay in the middle (nothing
