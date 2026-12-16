@@ -24,6 +24,11 @@ sudo systemctl start freetoon-weather-en.service; journalctl -u freetoon-weather
 
 The key: Google Cloud project with the Cloud Translation API enabled; restrict the key to that API
 and to the VM's IP address. The report changes a few times a day and is translated only then
-(~1-2 KB per report), far inside the free tier.
+(~2,200 characters per report, about 4 a day: ~300,000 a month; Google's free tier is 500,000).
+
+Monthly limit: the characters sent are counted per calendar month (UTC) in
+`/var/lib/freetoon-weather-en/usage.json`. Past 450,000 (`MONTHLY_LIMIT` in the script) it stops
+translating until the next month and logs "monthly limit" once per report; the Toons show Dutch.
+This month so far: `sudo cat /var/lib/freetoon-weather-en/usage.json`.
 
 Without a key the script logs "no key" and leaves the output alone; the Toons keep showing Dutch.

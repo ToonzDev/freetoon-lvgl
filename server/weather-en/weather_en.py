@@ -20,6 +20,11 @@ Data: Buienradar (non-commercial use, source named: the Toon shows
 
 Key: one line in /etc/freetoon/google_translate.key (root only). Without it the
 script logs and leaves the output as it is.
+
+Monthly limit: about 4 reports a day of ~2,200 characters is ~300,000 a month,
+inside Google's free 500,000. The characters sent are counted per calendar month
+(UTC) in /var/lib/freetoon-weather-en/usage.json; past MONTHLY_LIMIT the script
+stops translating until the next month, and the Toons keep the Dutch text.
 Stdlib only (the VM's python3, no venv).
 """
 
@@ -37,6 +42,8 @@ KEY_FILE = "/etc/freetoon/google_translate.key"
 OUT_DIR = "/srv/website/freetoon"
 OUT_FILE = os.path.join(OUT_DIR, "weatherreport_en.json")
 UA = "FreeToon-weather-en/1.0"
+USAGE_FILE = "/var/lib/freetoon-weather-en/usage.json"
+MONTHLY_LIMIT = 450_000                           # characters; Google's free tier is 500,000
 
 
 def log(msg):
@@ -69,14 +76,28 @@ def translate(key, texts):
     return out
 
 
-def write_atomic(path, obj):
+def write_atomic(path, obj, mode=0o644):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".wr-")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         # compact, like the Buienradar feed: the Toon's small JSON reader wants "key":"value"
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
-    os.chmod(tmp, 0o644)
+    os.chmod(tmp, mode)
     os.replace(tmp, path)
+
+
+def load_usage():
+    """This month's count: {"month": "YYYY-MM", "chars": n, "limit_logged": "<published>"}.
+    A new month (or a missing/broken file) starts again at 0."""
+    month = time.strftime("%Y-%m", time.gmtime())
+    try:
+        with open(USAGE_FILE, encoding="utf-8") as f:
+            u = json.load(f)
+        if u.get("month") == month and isinstance(u.get("chars"), int):
+            return u
+    except (OSError, ValueError):
+        pass
+    return {"month": month, "chars": 0}
 
 
 def main():
@@ -96,7 +117,18 @@ def main():
     except OSError:
         log(f"no key in {KEY_FILE}: report of {published} not translated")
         return 0
+    n = len(title) + len(text)
+    usage = load_usage()
+    if usage["chars"] + n > MONTHLY_LIMIT:
+        if usage.get("limit_logged") != published:   # once per report, not every 15 minutes
+            log(f"monthly limit: {usage['chars']} + {n} > {MONTHLY_LIMIT} characters in "
+                f"{usage['month']}: report of {published} not translated")
+            usage["limit_logged"] = published
+            write_atomic(USAGE_FILE, usage, 0o600)
+        return 0
     title_en, text_en = translate(key, [title, text])
+    usage["chars"] += n                           # counted once Google has answered (and billed)
+    write_atomic(USAGE_FILE, usage, 0o600)
     write_atomic(OUT_FILE, {
         "published": published,
         "title": title_en,
@@ -105,7 +137,8 @@ def main():
         "source": "buienradar.nl",
         "translator": "Google",
     })
-    log(f"translated the report of {published} ({len(title) + len(text)} characters)")
+    log(f"translated the report of {published} ({n} characters, "
+        f"{usage['chars']}/{MONTHLY_LIMIT} in {usage['month']})")
     return 0
 
 
