@@ -64,6 +64,8 @@ typedef struct {
     int is_installed;
     int is_updating;
     int purge;                  /* uninstall: also delete its data folder (--purge) */
+    int gone;                   /* installed, but no longer in the (fetched) catalog: not started
+                                   any more (integrations-install.sh run), only Verwijderen */
 } integration_t;
 
 /* Apps kept from the catalog. It was 16, and the 17th app in the catalog
@@ -230,9 +232,19 @@ static void * fetch_thread(void * arg) {
     if (rc == 0 && catalog_len > 0) {
         parse_catalog();
     }
+    /* The online catalog is the truth when it came in whole: what is not in
+     * it was taken out. Then the built-in list below (an offline fallback)
+     * is not added, installed apps missing from it are marked gone, and the
+     * ids go to integrations-install.sh, which no longer starts those. */
+    int online = (rc == 0 && s_fetched_count >= 5);
+    if (online) {
+        const char * ids[MAX_INTEGRATIONS];
+        for (int i = 0; i < s_fetched_count; i++) ids[i] = s_fetched[i].id;
+        app_catalog_save_ids(ids, s_fetched_count);
+    }
 
     /* Merge standard built-in catalog fallbacks so uninstalled apps don't vanish */
-    for (size_t k = 0; k < sizeof(g_builtin_catalog)/sizeof(g_builtin_catalog[0]) && s_fetched_count < MAX_INTEGRATIONS; k++) {
+    for (size_t k = 0; !online && k < sizeof(g_builtin_catalog)/sizeof(g_builtin_catalog[0]) && s_fetched_count < MAX_INTEGRATIONS; k++) {
         int exists = 0;
         for (int j = 0; j < s_fetched_count; j++) {
             if (strcmp(s_fetched[j].id, g_builtin_catalog[k].id) == 0) { exists = 1; break; }
@@ -272,7 +284,8 @@ static void * fetch_thread(void * arg) {
         } else {
             snprintf(e->description, sizeof e->description, "%s", meta->tile_title);
         }
-        snprintf(e->version, sizeof e->version, "1.0.0");
+        snprintf(e->version, sizeof e->version, "%s", meta->version[0] ? meta->version : "1.0.0");
+        e->gone = online;
         s_fetched_count++;
     }
 
@@ -648,6 +661,18 @@ static void update_row_state(integration_t * ent) {
             lv_label_set_text(ent->name_lbl, ent->name);
     }
 
+    if (is_inst && ent->gone) {
+        /* Taken out of the catalog: not started any more; offer removal only. */
+        if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
+        if (ent->badge_lbl) {
+            lv_obj_clear_flag(ent->badge_lbl, LV_OBJ_FLAG_HIDDEN);
+            lv_label_set_text(ent->badge_lbl, tr("Niet meer in\nde catalogus", "No longer in\nthe catalog"));
+            lv_obj_set_style_text_color(ent->badge_lbl, lv_color_hex(THEME_WARN_ORANGE), 0);
+        }
+        if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Verwijderen", "Uninstall"));
+        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_BAD_BG), 0);
+        return;
+    }
     if (is_inst) {
         if (newer && !compatible) {
             /* An update exists but needs a newer FreeToon: say so instead of

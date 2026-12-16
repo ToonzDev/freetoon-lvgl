@@ -23,6 +23,11 @@
 /* 1 when an entry with this min_toonui value may be installed on the
  * running build ("" / missing = always). Shared with screen_marketplace.c. */
 int  app_catalog_compatible(const char * min_toonui);
+/* After a successful catalog fetch: the ids in it, for integrations-install.sh
+ * "run", which does not start an installed app that left the catalog. Kept
+ * in /mnt/data/integrations-catalog.ids. Refused (log only) when the list
+ * looks broken: fewer than 5 apps, or more than 3 fewer than last time. */
+void app_catalog_save_ids(const char * const * ids, int n);
 
 /* Matching '}' of the JSON object starting at `open` ('{'), skipping nested
  * objects and strings; NULL when unterminated. */

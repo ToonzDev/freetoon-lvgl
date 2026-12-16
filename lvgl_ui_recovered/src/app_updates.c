@@ -209,6 +209,30 @@ static void recompute_locked(void) {
 
 /* ---------------------------------------------------------------- API */
 
+void app_catalog_save_ids(const char * const * ids, int n) {
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;   /* Marketplace and the daily check */
+    char path[256], tmp[272], line[64];
+    snprintf(path, sizeof path, "%s/integrations-catalog.ids", data_dir());
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    pthread_mutex_lock(&mu);
+    int prev = 0;
+    FILE * f = fopen(path, "r");
+    if (f) { while (fgets(line, sizeof line, f)) prev++; fclose(f); }
+    if (n < 5 || n < prev - 3) {
+        fprintf(stderr, "[apps] catalog of %d apps (was %d) looks incomplete: ids not saved\n", n, prev);
+        pthread_mutex_unlock(&mu);
+        return;
+    }
+    f = fopen(tmp, "w");
+    if (f) {
+        for (int i = 0; i < n; i++)
+            if (ids[i] && sh_is_ident(ids[i], 32)) fprintf(f, "%s\n", ids[i]);
+        if (fclose(f) == 0) rename(tmp, path);
+        else unlink(tmp);
+    }
+    pthread_mutex_unlock(&mu);
+}
+
 void app_updates_check_now(void) {
     if (settings.client_mode) return;   /* apps are managed on the master */
     /* The Update screen asks when it opens, the daily thread asks too: not at the same time
@@ -232,6 +256,11 @@ void app_updates_check_now(void) {
         fprintf(stderr, "[apps] catalog has no entries — ignored\n");
         pthread_mutex_unlock(&s_check_lock);
         return;
+    }
+    {
+        const char * ids[CAT_MAX];
+        for (int i = 0; i < n; i++) ids[i] = tmp[i].id;
+        app_catalog_save_ids(ids, n);
     }
     pthread_mutex_lock(&s_lock);
     memcpy(s_cat, tmp, sizeof(cat_entry_t) * (size_t)n);

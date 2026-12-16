@@ -38,6 +38,19 @@ if [ "${1:-}" = "run" ]; then
     BINP="$INTEGRATIONS_DIR/$RID/$RBIN"
     LOGP="/var/volatile/tmp/integration-$RID.log"
     [ -n "$RBIN" ] && [ -x "$BINP" ] || { sleep 30; exit 1; }   # missing: don't let init respawn it in a tight loop
+    # An app taken out of the catalog is not started any more (it may be
+    # gone for a reason); the user removes it in the Marketplace, which shows
+    # it as "Niet meer in de catalogus". The list is written by toonui after
+    # each successful catalog fetch (app_updates.c); without it (never
+    # fetched, offline) every app starts as before. An app installed by hand
+    # (install-local.sh, a .local marker) is never in the catalog: it starts.
+    # Checked again every hour (init / the ReToon loop restart this).
+    CATIDS=/mnt/data/integrations-catalog.ids
+    if [ -s "$CATIDS" ] && [ ! -e "$INTEGRATIONS_DIR/$RID/.local" ] && ! grep -qx "$RID" "$CATIDS"; then
+        echo "$(date '+%Y-%m-%d %H:%M:%S') '$RID' is no longer in the catalog: not started (remove it in the Marketplace)" >> "$LOGP"
+        sleep 3600
+        exit 0
+    fi
     "$BINP" 2>&1 | while IFS= read -r l; do
         case "$l" in
             20[0-9][0-9]-*|\[20[0-9][0-9]-*) printf '%s\n' "$l" ;;
@@ -248,6 +261,7 @@ if [ -n "$URL" ]; then
         mv -f "$STAGE/$f" "$INTEGRATIONS_DIR/$ID/$f" || exit 1
     done || { rm -rf "$STAGE"; die "could not move the new files in place"; }
     rm -rf "$STAGE"
+    rm -f "$INTEGRATIONS_DIR/$ID/.local"      # from the catalog now, not a hand install
     sync
 elif [ "$ID" = "temperaturelogger" ]; then
     log "using bundled profile for temperaturelogger"
