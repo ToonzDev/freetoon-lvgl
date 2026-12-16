@@ -170,6 +170,17 @@ static int scan_own(plug_t * out, int max) {
     return n;
 }
 
+/* Does a device uuid name Z-Wave node `node` ("...dev_7", or an endpoint
+ * "...dev_7.1" / "...dev_7_1")? Not "dev_70".."dev_79": the digits must end. */
+static int uuid_is_node(const char * uuid, int node) {
+    char key[16];
+    snprintf(key, sizeof key, "dev_%d", node);
+    size_t kl = strlen(key);
+    for (const char * s = uuid; (s = strstr(s, key)) != NULL; s += kl)
+        if (s[kl] < '0' || s[kl] > '9') return 1;
+    return 0;
+}
+
 /* Stock: the plug loggers in hcb_rrd's config. -1 = a client / no config. */
 static int scan_rrd_config(plug_t * out, int max) {
     const char * env = getenv("TOONUI_RRD_XML");     /* sim / tests */
@@ -217,8 +228,9 @@ static int scan_rrd_config(plug_t * out, int max) {
                     }
                 }
                 xml_elem(a, b, "deviceUuid", pl->dev_uuid, sizeof pl->dev_uuid);
-                /* the meter adapter's own kWh loggers look the same: not a plug */
-                if (!is_hw && (strstr(pl->dev_uuid, "dev_7") || strstr(pl->dev_uuid, "HAE_METER"))) {
+                /* the meter adapter's own kWh loggers look the same: not a plug
+                 * (node 7 = where the stock Toon includes it) */
+                if (!is_hw && (uuid_is_node(pl->dev_uuid, 7) || strstr(pl->dev_uuid, "HAE_METER"))) {
                     p = b + 12;
                     continue;
                 }

@@ -214,6 +214,13 @@ static void on_save(lv_event_t * e) { (void)e; save_and_reload(); ui_pop(); }
  * forget this instance's widgets so nothing touches them afterwards. */
 static void on_scr_delete(lv_event_t * e) {
     if (lv_event_get_target(e) != scr_root) return;
+    /* The keyboard lives on lv_layer_top(), not in this screen: delete it
+     * too, or every open leaves one behind (still visible if it was up). */
+    if (kb) {
+        lv_keyboard_set_textarea(kb, NULL);
+        lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_del_async(kb);
+    }
     scr_root = ta_search = lst_results = lbl_picked = kb = NULL;
 }
 

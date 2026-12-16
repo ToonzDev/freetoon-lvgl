@@ -22,7 +22,7 @@
 #define CRYPTO_CONF "/mnt/data/integrations/crypto/crypto.conf"
 #define HIST_DIR    "/mnt/data/integrations/crypto/hist"
 #define MAX_COINS   5
-#define MAX_PTS     240       /* only the first MAX_PTS rows of a series file are read */
+#define MAX_PTS     240       /* only the last MAX_PTS rows of a series file are shown */
 
 static lv_obj_t * scr_root;
 static lv_obj_t * chart;
@@ -79,19 +79,26 @@ static void load_coins(void) {
 static void rebuild_chart(void) {
     char path[256];
     snprintf(path, sizeof path, "%s/%s_%s.tsv", HIST_DIR, coin_id[cur_coin], TF_DAYS[cur_tf]);
-    double price[MAX_PTS]; int n = 0;
+    /* Keep the LAST MAX_PTS rows (a ring): the file is oldest-first, and a
+     * longer file must not lose the newest points and the current price. */
+    double ring[MAX_PTS], price[MAX_PTS]; int total = 0, n = 0;
     double mn = 1e18, mx = -1e18, last = 0;
     FILE * f = fopen(path, "r");
     if (f) {
         char line[128];
-        while (fgets(line, sizeof line, f) && n < MAX_PTS) {
+        while (fgets(line, sizeof line, f)) {
             char * tab = strchr(line, '\t'); if (!tab) continue;
-            double p = strtod(tab + 1, NULL);
-            price[n++] = p; last = p;
-            if (p < mn) mn = p;
-            if (p > mx) mx = p;
+            ring[total % MAX_PTS] = strtod(tab + 1, NULL);
+            total++;
         }
         fclose(f);
+    }
+    n = total < MAX_PTS ? total : MAX_PTS;
+    for (int i = 0; i < n; i++) {
+        double p = ring[(total - n + i) % MAX_PTS];
+        price[i] = p; last = p;
+        if (p < mn) mn = p;
+        if (p > mx) mx = p;
     }
 
     char ttl[96], hi[32], lo[32], lc[32];
@@ -153,15 +160,29 @@ static lv_obj_t * chip(lv_obj_t * parent, const char * txt, lv_event_cb_t cb, in
 
 lv_obj_t * screen_crypto_create(void) {
     static int scr_light_mode = -1;
-    if (scr_root && scr_light_mode == THEME_KEY) return scr_root;
+    /* Re-read the coins on every open: the picker may have changed them
+     * since this (cached) screen was built. */
+    char old_id[MAX_COINS][64], old_sym[MAX_COINS][24];
+    int old_n = coin_n;
+    memcpy(old_id, coin_id, sizeof old_id);
+    memcpy(old_sym, coin_sym, sizeof old_sym);
+    load_coins();
+    int same = (old_n == coin_n);
+    for (int i = 0; same && i < coin_n; i++)
+        same = !strcmp(old_id[i], coin_id[i]) && !strcmp(old_sym[i], coin_sym[i]);
+    /* Coins may have been removed: don't keep pointing at a slot past the
+     * list (it still holds the removed coin's id). */
+    if (cur_coin >= coin_n) cur_coin = 0;
+    if (scr_root && scr_light_mode == THEME_KEY && same) {
+        if (coin_n > 0) rebuild_chart();         /* pick up newly fetched points */
+        return scr_root;
+    }
     if (scr_root) { lv_obj_del(scr_root); scr_root = NULL; }
     scr_light_mode = THEME_KEY;
 
     init_tf_labels();
     cr_pg = ui_page_create("", 0);   /* title is set by rebuild_chart() */
     scr_root = cr_pg.root;
-
-    load_coins();
 
     /* coin selector row */
     for (int i = 0; i < coin_n; i++)

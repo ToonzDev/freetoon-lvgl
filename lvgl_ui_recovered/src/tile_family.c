@@ -176,6 +176,20 @@ static volatile int g_map_mx = 256, g_map_my = 256;  /* marker px in the 512 box
  * not overwrite the tiles or flip g_map_ready for the newer request. */
 static volatile int g_map_gen = 0;
 
+/* Where the map tiles go. On a Toon /var/volatile/tmp (RAM; the /tmp
+ * symlink is broken on some Toons); the simulator may not have it, and the
+ * web build writes /tmp in its own in-memory file system. */
+#ifndef WASM_BUILD
+#include <unistd.h>
+#endif
+static const char * map_dir(void) {
+#ifdef WASM_BUILD
+    return "/tmp";
+#else
+    return access("/var/volatile/tmp", W_OK) == 0 ? "/var/volatile/tmp" : "/tmp";
+#endif
+}
+
 static void * map_fetch_thread(void * arg) {
     map_req_t r = *(map_req_t *)arg; free(arg);
     int z = r.zoom, n = 1 << z;
@@ -186,6 +200,7 @@ static void * map_fetch_thread(void * arg) {
     int mx = (int)((fx - left) * 256.0);
     int my = (int)((fy - top) * 256.0);
     int ok = 1;
+    const char * dir = map_dir();
     /* Download into per-generation files, then rename into place only if
      * this is still the current request. */
     for (int row = 0; row < 2 && r.gen == g_map_gen; row++)
@@ -196,15 +211,15 @@ static void * map_fetch_thread(void * arg) {
             if (ty >= n) ty = n - 1;
             char cmd[400];
             snprintf(cmd, sizeof cmd,
-                "curl -fsSL -m 12 -A 'freetoon-map/1.0' -o /tmp/map_g%d_%d.png "
+                "curl -fsSL -m 12 -A 'freetoon-map/1.0' -o %s/map_g%d_%d.png "
                 "'https://tile.openstreetmap.org/%d/%d/%d.png'",
-                r.gen, row * 2 + col, z, tx, ty);
+                dir, r.gen, row * 2 + col, z, tx, ty);
             if (system(cmd) != 0) ok = 0;
         }
     for (int i = 0; i < 4; i++) {
-        char tmp[48], dst[32];
-        snprintf(tmp, sizeof tmp, "/tmp/map_g%d_%d.png", r.gen, i);
-        snprintf(dst, sizeof dst, "/tmp/map_%d.png", i);
+        char tmp[64], dst[64];
+        snprintf(tmp, sizeof tmp, "%s/map_g%d_%d.png", dir, r.gen, i);
+        snprintf(dst, sizeof dst, "%s/map_%d.png", dir, i);
         if (r.gen == g_map_gen && ok) rename(tmp, dst);
         else unlink(tmp);
     }
@@ -223,8 +238,8 @@ static void map_tick(lv_timer_t * t) {
         if (map_status) ui_label_set_text(map_status, tr("Kaart laden mislukt (geen internet?)", "Map load failed (no internet?)"));
         return;
     }
-    static const char * paths[4] = {
-        "S:/tmp/map_0.png", "S:/tmp/map_1.png", "S:/tmp/map_2.png", "S:/tmp/map_3.png" };
+    static char paths[4][48];
+    for (int i = 0; i < 4; i++) snprintf(paths[i], sizeof paths[i], "S:%s/map_%d.png", map_dir(), i);
     lv_img_cache_invalidate_src(NULL);            /* paths are reused — force reload */
     for (int i = 0; i < 4; i++) {
         if (!map_imgs[i]) continue;
@@ -275,7 +290,7 @@ static void start_map_fetch(int person) {
     /* WASM: no pthread + no system("curl"). Compute the 4 tile coords here
      * and hand them to wasm_map_kick (defined via EM_JS below), which fetches
      * the four OSM tiles in parallel and writes them into MEMFS at the same
-     * /tmp/map_*.png paths the native thread uses. wasm_map_done() flips
+     * /tmp/map_*.png paths map_tick reads (map_dir() is /tmp here). wasm_map_done() flips
      * g_map_ready so map_tick paints them. */
     {
         int z = g_map_zoom, n = 1 << z;

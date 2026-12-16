@@ -437,8 +437,11 @@ static int cloud_post(const char * url, const char * hdr_line, const char * ctyp
     static unsigned seq;
     char hpath[64] = "", dpath[64] = "", qurl[300], qh[96], qd[96], cmd[640];
     unsigned id = ++seq;
+    /* The /tmp symlink is broken on some Toons; /var/volatile/tmp is RAM.
+     * The simulator may not have it: fall back to /tmp there. */
+    const char * tdir = access("/var/volatile/tmp", W_OK) == 0 ? "/var/volatile/tmp" : "/tmp";
     if (hdr_line && hdr_line[0]) {
-        snprintf(hpath, sizeof hpath, "/tmp/.hyh-%d-%u", (int)getpid(), id);
+        snprintf(hpath, sizeof hpath, "%s/.hyh-%d-%u", tdir, (int)getpid(), id);
         unlink(hpath);
         int fd = open(hpath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
         if (fd < 0) return 0;
@@ -447,7 +450,7 @@ static int cloud_post(const char * url, const char * hdr_line, const char * ctyp
         close(fd);
     }
     if (body_str) {
-        snprintf(dpath, sizeof dpath, "/tmp/.hyd-%d-%u", (int)getpid(), id);
+        snprintf(dpath, sizeof dpath, "%s/.hyd-%d-%u", tdir, (int)getpid(), id);
         unlink(dpath);
         int fd = open(dpath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
         if (fd < 0) { if (hpath[0]) unlink(hpath); return 0; }

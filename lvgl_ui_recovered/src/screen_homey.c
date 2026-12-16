@@ -319,8 +319,8 @@ static void refresh_rows(void) {
     }
 }
 
-static int cmp_str(const void * a, const void * b) {
-    return strcasecmp(*(const char * const *)a, *(const char * const *)b);
+static int cmp_zone(const void * a, const void * b) {
+    return strcasecmp((*(const hy_zone_t * const *)a)->name, (*(const hy_zone_t * const *)b)->name);
 }
 
 static void rebuild(void) {
@@ -330,20 +330,23 @@ static void rebuild(void) {
     built_sig = sig();
 
     homey_lock();
-    /* Zones in use, alphabetical; then devices without a (known) zone. */
-    const char * zn[HY_MAX_ZONE];
+    /* Zones in use, alphabetical; then devices without a (known) zone.
+     * Devices are matched to a zone by its id, not its name: two zones can
+     * share a name ("Badkamer" on two floors) and each lists only its own. */
+    const hy_zone_t * zn[HY_MAX_ZONE];
     int nz = 0;
     for (int z = 0; z < homey_state.nzone; z++) {
+        if (!homey_state.zone[z].name[0]) continue;     /* nameless: under "No zone" */
         int used = 0;
         for (int i = 0; i < homey_state.ndev && !used; i++)
             used = !strcmp(homey_state.dev[i].zone, homey_state.zone[z].id);
-        if (used) zn[nz++] = homey_state.zone[z].name;
+        if (used) zn[nz++] = &homey_state.zone[z];
     }
-    qsort(zn, (size_t)nz, sizeof zn[0], cmp_str);
+    qsort(zn, (size_t)nz, sizeof zn[0], cmp_zone);
     for (int z = 0; z < nz; z++) {
-        add_header(zn[z]);
+        add_header(zn[z]->name);
         for (int i = 0; i < homey_state.ndev; i++)
-            if (!strcasecmp(homey_zone_name(homey_state.dev[i].zone), zn[z])) build_card(i);
+            if (!strcmp(homey_state.dev[i].zone, zn[z]->id)) build_card(i);
     }
     int any = 0;
     for (int i = 0; i < homey_state.ndev; i++) {

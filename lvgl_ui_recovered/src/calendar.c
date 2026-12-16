@@ -308,7 +308,11 @@ static void add_event(calendar_event_t * tmp, int * n, const char * today,
     if (strcmp(date, today) < 0) return;            /* past day */
     if (time[0] && !strcmp(date, today)) {          /* timed event that already started earlier today */
         char now[6]; cal_now_hhmm(now, sizeof now);
-        if (strcmp(time, now) < 0) return;
+        /* Keep it while it is still running: its end is later than now, or
+         * the end is "before" the start because it runs past midnight. */
+        int running = end_time && end_time[0] &&
+                      (strcmp(end_time, now) > 0 || strcmp(end_time, time) < 0);
+        if (strcmp(time, now) < 0 && !running) return;
     }
     for (int i = 0; i < *n; i++)                     /* dedup (HA + iCal overlap) */
         if (!strcmp(tmp[i].date, date) && !strcmp(tmp[i].time, time) &&
@@ -947,10 +951,18 @@ static void parse_ics_cal(const char * body, calendar_event_t * tmp, int * n, co
 
 static void today_str(char * out, size_t n)   { time_t t=time(NULL); struct tm tm; localtime_r(&t,&tm);
     strftime(out, n, "%Y-%m-%d", &tm); }
+/* Local midnight `days_from_now` days ahead, as a UTC "Z" time for the HA
+ * calendar API. The local date with a bare "T00:00:00Z" would shift the
+ * window by the UTC offset (1-2 h). */
 static void iso_at(char * out, size_t n, int days_from_now) {
-    time_t t = time(NULL) + (time_t)days_from_now * 86400;
+    time_t t = time(NULL);
     struct tm tm; localtime_r(&t, &tm);
-    strftime(out, n, "%Y-%m-%dT00:00:00Z", &tm);
+    tm.tm_mday += days_from_now;
+    tm.tm_hour = 0; tm.tm_min = 0; tm.tm_sec = 0;
+    tm.tm_isdst = -1;                        /* mktime picks DST for that day */
+    t = mktime(&tm);
+    struct tm ut; gmtime_r(&t, &ut);
+    strftime(out, n, "%Y-%m-%dT%H:%M:%SZ", &ut);
 }
 
 /* Runs on the poller thread on the freshly fetched events (evs/n), not on

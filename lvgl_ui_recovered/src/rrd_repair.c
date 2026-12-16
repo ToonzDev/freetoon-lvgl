@@ -331,9 +331,10 @@ static void * apply_thread(void * arg) {
         if (!D->ok || (!D->fix.step && !D->fix.n_rebuild_h)) continue;
         int wd = write_changed(L->logger, "10yrdays", D->d, D->new_d, D->nd);
         int wh = wd < 0 ? -1 : write_changed(L->logger, "5yrhours", D->h, D->new_h, D->nh);
-        /* read back what was written */
+        /* read back what was written (no hourly points: a daily-only fix,
+         * nothing to read back, and D->h[0] does not exist) */
         int bad = 0;
-        if (wh >= 0) {
+        if (wh >= 0 && D->nh > 0) {
             rrd_pt_t * chk = NULL; int nc = 0;
             if (fetch(L->logger, "5yrhours", D->h[0].ts, D->h[D->nh - 1].ts, &chk, &nc) == 0) {
                 for (int i = 0, j = 0; i < D->nh; i++) {

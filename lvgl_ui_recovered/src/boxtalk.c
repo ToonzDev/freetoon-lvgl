@@ -488,7 +488,7 @@ void boxtalk_set_water_pressure_live(float bar) { set_water_pressure(bar, 3);   
 #define UUID_BOILER     "6ecc08b0-1e18-42d5-9725-46db009d1a00"
 
 /* The happ_thermstat ThermostatInfo *publisher* uuid is DYNAMIC (regenerated each
- * happ start, e.g. e7b8a710-… / 4eb79be8-…) — NOT the hardcoded THERMSTAT_UUID we
+ * happ start, e.g. 4eb79be8-…) — NOT the hardcoded THERMSTAT_UUID we
  * use as a query destination. BoilerChPressure only arrives via a rare change-notify,
  * and the startup query to the stale hardcoded uuid never answers, so the pressure
  * tile sits at "-- bar" until a notify happens to fire. Learn the live uuid here and
@@ -538,7 +538,9 @@ static void handle_notify(const char* xml) {
     } else if (strcmp(tail, "ThermostatInfo") == 0) {
         float v;
         /* Learn the live (dynamic) thermostat publisher uuid, but do not let
-         * a boiler device (e.g. otgw / HappBoiler) stomp on the thermostat. */
+         * a boiler device (e.g. otgw / HappBoiler) stomp on the thermostat.
+         * "e7b8a710-0042-…" are quby_bridge's own fixed virtual devices (its
+         * OTGW ThermostatInfo/BoilerInfo publishes), not happ_thermstat. */
         if (src_uuid[0] && !strstr(src_uuid, "otgw") && strcmp(src_uuid, UUID_BOILER) != 0 && strncmp(src_uuid, "e7b8a710", 8) != 0) {
             snprintf(g_therm_pub, sizeof g_therm_pub, "%s", src_uuid);
             static int seed_tries = 0;

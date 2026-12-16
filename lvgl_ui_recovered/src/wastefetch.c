@@ -259,10 +259,13 @@ int main(int argc, char ** argv) {
         if (eval_str(ctx, call, "<call>") == 0) {
             /* 4) prefer the date,code lines, turned into events via the script's
                   own wasteTypeFriendlyName(); only without them use the ICS the
-                  script wrote (copied as is, inside our own VCALENDAR lines). */
+                  script wrote (copied as is). That ICS normally is a whole
+                  calendar already; only wrap it in our own VCALENDAR lines
+                  when it is not, so calendars are never nested. */
+            int wrap = g_dates[0] || !strstr(g_ics, "BEGIN:VCALENDAR");
             FILE * f = fopen(out, "w");
             if (f) {
-                fputs("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n", f);
+                if (wrap) fputs("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n", f);
                 if (g_dates[0]) {
                     char * save = NULL;
                     for (char * line = strtok_r(g_dates, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
@@ -285,7 +288,7 @@ int main(int argc, char ** argv) {
                     fputs(g_ics, f);
                     rc = 0;
                 }
-                fputs("END:VCALENDAR\r\n", f);
+                if (wrap) fputs("END:VCALENDAR\r\n", f);
                 fclose(f);
             }
         }

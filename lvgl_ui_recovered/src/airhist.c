@@ -3,7 +3,7 @@
  * every 5 minutes into a persisted ring buffer, for CO2/TVOC graphs (the
  * Toon's RRD doesn't log them; no screen reads this series yet). Also keeps
  * an hourly CH water-pressure ring, which the Stats screen does graph.
- * Both rings are rewritten whole to /mnt/data on every sample (temp file +
+ * Both rings are rewritten whole to /mnt/data once an hour (temp file +
  * rename, so a crash leaves the old file).
  */
 #include "airhist.h"
@@ -106,11 +106,15 @@ static void * ah_thread(void * arg) {
     ah_load();
     ph_load();
     sleep(40);   /* let BoxTalk populate the values before the first sample */
-    int tick = 0;
+    int tick = 0, ah_dirty = 0;
     for (;;) {
         int e = toon_state.eco2, t = toon_state.tvoc;
-        if (e > 0 || t > 0) { ah_push(e, t); ah_save(); }
+        if (e > 0 || t > 0) { ah_push(e, t); ah_dirty = 1; }
         if (tick % 12 == 0) {                       /* pressure hourly (12 × 5 min) */
+            /* The air ring is saved hourly too, not every sample: a whole
+             * ring rewrite on flash every 5 min for data no screen reads
+             * yet. A restart loses at most the last hour of it. */
+            if (ah_dirty) { ah_save(); ah_dirty = 0; }
             float bar = toon_state.water_pressure;
             if (bar > 0.1f) { ph_push(bar); ph_save(); }
         }

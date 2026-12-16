@@ -149,6 +149,12 @@ static void on_news_enabled_change(lv_event_t * e) {
 }
 static void on_news_feed_remove(lv_event_t * e);   /* fwd */
 static void on_news_feed_toggle(lv_event_t * e);   /* fwd */
+/* A line with only spaces / CR (a blank line from a CRLF textarea in the
+ * web settings): it gets no row, so it must not count as a feed index. */
+static int feed_line_blank(const char * u) {
+    while (*u == ' ' || *u == '\r') u++;
+    return !*u;
+}
 /* Rebuild the feed list from settings.news_rss_url (one URL per line). Each row:
    an eye icon (open = shown, closed = hidden) — tapping the row toggles the feed
    on/off (a '#'-prefixed line is hidden by the fetcher); plus a trash button on
@@ -162,8 +168,8 @@ static void news_feeds_rebuild(void) {
     /* i must count lines the same way as on_news_feed_toggle / _remove do,
      * as it is their index */
     for (char * u = strtok_r(tmp, "\n", &save); u && i < 12; u = strtok_r(NULL, "\n", &save)) {
+        if (feed_line_blank(u)) continue;
         while (*u == ' ' || *u == '\r') u++;
-        if (!*u) continue;
         int disabled = (*u == '#');
         const char * shown = u + (disabled ? 1 : 0);
         while (*shown == ' ') shown++;
@@ -196,7 +202,7 @@ static void on_news_feed_toggle(lv_event_t * e) {
     int i = 0; char * save = NULL;
     for (char * u = strtok_r(tmp, "\n", &save); u; u = strtok_r(NULL, "\n", &save)) {
         char line[300];
-        if (i++ == idx) {
+        if (!feed_line_blank(u) && i++ == idx) {
             char * s = u; while (*s == ' ') s++;
             if (*s == '#') { s++; while (*s == ' ') s++;
                              snprintf(line, sizeof line, "%s", s); }   /* enable */
@@ -216,7 +222,7 @@ static void on_news_feed_remove(lv_event_t * e) {
     snprintf(tmp, sizeof tmp, "%s", settings.news_rss_url);
     int i = 0; char * save = NULL;
     for (char * u = strtok_r(tmp, "\n", &save); u; u = strtok_r(NULL, "\n", &save)) {
-        if (i++ == idx) continue;
+        if (!feed_line_blank(u) && i++ == idx) continue;
         if (out[0]) strncat(out, "\n", sizeof out - strlen(out) - 1);
         strncat(out, u, sizeof out - strlen(out) - 1);
     }
@@ -288,7 +294,7 @@ void open_news_modal(lv_event_t * e) {
     lv_obj_t * lbl = lv_label_create(p);
     lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(lbl, SF(22), 0);
-    lv_label_set_text(lbl, tr("RSS-feeds (tik om te verwijderen):", "RSS feeds (tap to remove):"));
+    lv_label_set_text(lbl, tr("RSS-feeds (tik om te tonen / verbergen):", "RSS feeds (tap to show / hide):"));
     lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
     y += 36;
     news_feeds_list = lv_list_create(p);

@@ -501,16 +501,16 @@ void tile_slots_on_notify(const char * service_id, const char * xml) {
     integration_meta_t * m = tile_slots_integration_by_service(service_id);
     if (!m) { pthread_mutex_unlock(&g_integ_mu); return; }
 
+    /* Folded like tile_slots_set_value: the tile fonts have no accented
+     * letters, which would show as boxes. */
     char buf[INTEG_VALUE_MAX];
     if (m->value_field[0]) {
         extract_field_value(xml, m->value_field, buf, sizeof buf);
-        if (buf[0]) snprintf((char *)m->latest_value,
-                             sizeof m->latest_value, "%s", buf);
+        if (buf[0]) fold_ui(buf, (char *)m->latest_value, sizeof m->latest_value);
     }
     if (m->subtitle_field[0]) {
         extract_field_value(xml, m->subtitle_field, buf, sizeof buf);
-        if (buf[0]) snprintf((char *)m->latest_subtitle,
-                             sizeof m->latest_subtitle, "%s", buf);
+        if (buf[0]) fold_ui(buf, (char *)m->latest_subtitle, sizeof m->latest_subtitle);
     }
     /* Generic alert channel: integration sets <alert_field> non-empty to raise
      * a notification, empty to clear it. Edge-triggered on a change of text so
