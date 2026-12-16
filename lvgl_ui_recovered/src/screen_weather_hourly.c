@@ -14,6 +14,7 @@
 #include "settings.h"
 #include "theme.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -130,6 +131,19 @@ static void render_active_day(void) {
     localtime_r(&now, &lt);
     int cur_hour = lt.tm_hour;
 
+    /* Today's list need not start at 00:00 (Buienradar usually starts it at
+     * the coming hour), so find the current hour by the slot's "HH:MM" label,
+     * not by its index. cur_row: the "(nu)" row, -1 if the hour is not listed;
+     * first_row: the first row at or after the current hour, for scrolling. */
+    int cur_row = -1, first_row = -1;
+    if (s_active_day == 0) {
+        for (int h = 0; h < d->hour_count; h++) {
+            int lh = atoi(d->hours[h].label);
+            if (cur_row < 0 && lh == cur_hour) cur_row = h;
+            if (first_row < 0 && lh >= cur_hour) first_row = h;
+        }
+    }
+
     /* Column coordinate offsets (the same numbers as the column titles in
      * screen_weather_hourly_show(): keep them in step) */
     int col_time_x = SX(16);
@@ -158,7 +172,7 @@ static void render_active_day(void) {
         lv_obj_set_style_pad_all(row, 0, 0);
         lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
-        int is_current = (s_active_day == 0 && h == cur_hour);
+        int is_current = (h == cur_row);
 
         if (is_current) {
             lv_obj_set_style_bg_color(row, lv_color_hex(settings.home_light_mode ? 0xd8eafc : 0x1c3046), 0);
@@ -174,7 +188,7 @@ static void render_active_day(void) {
         lv_obj_set_style_text_font(lbl_t, SF(15), 0);
         if (is_current) {
             lv_obj_set_style_text_color(lbl_t, lv_color_hex(THEME_BLUE), 0);
-            lv_label_set_text_fmt(lbl_t, "%s (nu)", slot->label);
+            lv_label_set_text_fmt(lbl_t, "%s (%s)", slot->label, tr("nu", "now"));
         } else {
             lv_obj_set_style_text_color(lbl_t, lv_color_hex(THEME_TEXT_HI), 0);
             lv_label_set_text(lbl_t, slot->label);
@@ -195,8 +209,8 @@ static void render_active_day(void) {
 
         float feel_diff = slot->feel_temp - slot->temperature;
         if (feel_diff < -1.0f || feel_diff > 1.0f) {
-            lv_label_set_text_fmt(lbl_temp, "%.1f\xc2\xb0\x43  (gevoel %.0f\xc2\xb0)",
-                                  slot->temperature, slot->feel_temp);
+            lv_label_set_text_fmt(lbl_temp, "%.1f\xc2\xb0\x43  (%s %.0f\xc2\xb0)",
+                                  slot->temperature, tr("gevoel", "feels"), slot->feel_temp);
         } else {
             lv_label_set_text_fmt(lbl_temp, "%.1f\xc2\xb0\x43", slot->temperature);
         }
@@ -214,7 +228,7 @@ static void render_active_day(void) {
             }
         } else {
             lv_obj_set_style_text_color(lbl_rain, lv_color_hex(THEME_TEXT_DIM), 0);
-            lv_label_set_text(lbl_rain, "0% (droog)");
+            lv_label_set_text_fmt(lbl_rain, "0%% (%s)", tr("droog", "dry"));
         }
         lv_obj_align(lbl_rain, LV_ALIGN_LEFT_MID, col_rain_x, 0);
 
@@ -246,8 +260,8 @@ static void render_active_day(void) {
 
     /* Today: scroll so the row before the current hour is at the top
      * (row height + the list's 2 px row gap). */
-    if (s_active_day == 0 && cur_hour > 1) {
-        lv_obj_scroll_to_y(hourly_list, (cur_hour - 1) * (row_h + 2), LV_ANIM_OFF);
+    if (first_row > 1) {
+        lv_obj_scroll_to_y(hourly_list, (first_row - 1) * (row_h + 2), LV_ANIM_OFF);
     } else {
         lv_obj_scroll_to_y(hourly_list, 0, LV_ANIM_OFF);
     }

@@ -2380,14 +2380,15 @@ static void refresh_cb(lv_timer_t * t) {
     nw_modal_update();                  /* the open news reader (tile_news.c) */
 
     /* Auto-rotate: page-1 slot 0 cycles through the chosen integrations every
-     * tile_rotate_seconds ticks of this refresh — no extra timer. (The refresh
-     * runs every 500 ms, so that is half as many seconds.)
+     * tile_rotate_seconds, counted in ticks of this refresh — no extra timer.
+     * The refresh runs every 500 ms, so a second is two ticks; the setting is
+     * shown to the user as seconds.
      * Only runs if slot 0 has not been explicitly assigned to another integration. */
     const char * slot0_bind = tile_slots_binding(TILE_SLOT_P1_0);
     if (settings.tile_rotate_enabled && settings.tile_rotate_members[0] &&
         (!slot0_bind || !slot0_bind[0])) {
         static int rot_ctr = 0, rot_idx = 0;
-        int period = settings.tile_rotate_seconds < 3 ? 3 : settings.tile_rotate_seconds;
+        int period = 2 * (settings.tile_rotate_seconds < 3 ? 3 : settings.tile_rotate_seconds);
         if (++rot_ctr >= period) { rot_ctr = 0; rot_idx++; }
         char id[48];
         if (rotate_member_at(rot_idx, id, sizeof id)) {
@@ -3114,8 +3115,9 @@ static void on_home_gesture(lv_event_t * e) {
     }
     /* Page 0: right of x≈556 is the tile zone: swipe pages between tile sets.
      * Left of it (the thermostat) a swipe right opens the Devices hub (it used
-     * to open the lights screen). */
-    if (p.x >= 556) {
+     * to open the lights screen). The split is in design pixels, so scale it
+     * like the tile column (SX(556)) or a Toon 1 would split at ~70%. */
+    if (p.x >= SX(556)) {
         if (dir == LV_DIR_LEFT) {
             lv_indev_wait_release(indev);
             home_show_page(1);

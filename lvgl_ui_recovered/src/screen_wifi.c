@@ -282,10 +282,11 @@ static void on_disconnect(lv_event_t * e) {
 /* ===================================================================== */
 /* List rendering                                                        */
 /* ===================================================================== */
+/* The font has a single WiFi symbol (no bar levels), so the strength is the
+ * percentage shown next to it. (This used to pad the symbol with 0-2 spaces
+ * per level, which only made the gap before the percentage jump.) */
 static const char * bars_for(int quality) {
-    if (quality >= 75) return LV_SYMBOL_WIFI "  ";
-    if (quality >= 50) return LV_SYMBOL_WIFI " ";
-    if (quality >= 25) return LV_SYMBOL_WIFI;
+    (void)quality;
     return LV_SYMBOL_WIFI;
 }
 

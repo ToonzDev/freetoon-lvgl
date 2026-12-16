@@ -39,8 +39,11 @@ int wind_dir_angle(const char * dir) {
         {"O",     90}, {"OZO", 112}, {"ZO",  135}, {"ZZO", 157},
         {"Z",    180}, {"ZZW", 202}, {"ZW",  225}, {"WZW", 247},
         {"W",    270}, {"WNW", 292}, {"NW",  315}, {"NNW", 337},
-        /* English fallbacks in case the buienradar locale changes. */
-        {"NE",    45}, {"SE",  135}, {"S",   180}, {"SW",  225},
+        /* English fallbacks in case the buienradar locale changes (N, W, NW,
+         * WNW and NNW are the same in both languages). */
+        {"NNE",   22}, {"NE",   45}, {"ENE",  67},
+        {"E",     90}, {"ESE", 112}, {"SE",  135}, {"SSE", 157},
+        {"S",    180}, {"SSW", 202}, {"SW",  225}, {"WSW", 247},
     };
     for (size_t i = 0; i < sizeof(map)/sizeof(map[0]); i++)
         if (strcmp(dir, map[i].c) == 0) return ((map[i].deg + 180) % 360) * 10;

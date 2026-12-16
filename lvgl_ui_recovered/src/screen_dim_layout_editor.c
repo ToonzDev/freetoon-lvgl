@@ -164,8 +164,11 @@ static int trial_move(int i, int col, int row, dim_block_t * out) {
         if (orig_col + cw <= LAYOUT_COLS && orig_row + ch <= LAYOUT_ROWS) {
             out[clash_idx].col = orig_col;
             out[clash_idx].row = orig_row;
-            /* Verify clash_idx does not clash with any other block */
-            int ok = 1;
+            /* Verify clash_idx does not clash with any other block, nor with
+             * the moved block at its new place: with blocks of different sizes
+             * a short move can make the two overlap after the swap. */
+            int ok = !(orig_col < col + w && col < orig_col + cw &&
+                       orig_row < row + h && row < orig_row + ch);
             for (int k = 0; k < DB_COUNT && ok; k++) {
                 if (k == i || k == clash_idx || !out[k].visible) continue;
                 const dim_block_t * a = &out[k];

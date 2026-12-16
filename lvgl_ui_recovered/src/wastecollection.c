@@ -250,7 +250,10 @@ long waste_days_until(const char * date) {
     time_t now = time(NULL);
     struct tm nt; localtime_r(&now, &nt);
     nt.tm_hour = nt.tm_min = nt.tm_sec = 0; nt.tm_isdst = -1;
-    return (long)((pickup - mktime(&nt)) / 86400);
+    /* Round, not truncate: across a DST change two midnights are 23 or 25 h
+     * apart, so "overmorgen" over the spring change (47 h) would come out as 1. */
+    long diff = (long)(pickup - mktime(&nt));
+    return diff >= 0 ? (diff + 43200) / 86400 : -((-diff + 43200) / 86400);
 }
 
 /* "Vandaag" / "Morgen" for today and tomorrow, else the day the way the agenda tiles

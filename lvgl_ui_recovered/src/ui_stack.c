@@ -420,6 +420,7 @@ void ui_idle_tick(void) {
                         ui_push(screen_black_create());
                     }
                     is_black_screen = 1;
+                    set_dim_timers(1);   /* black: nothing animates, back to the slow rates */
                 }
             }
         }
@@ -434,6 +435,7 @@ void ui_idle_tick(void) {
             lv_scr_load(stack[sp - 1]);
         }
         is_black_screen = 0;
+        set_dim_timers(1);   /* the dim screen may animate (radar): pick the rates again */
     }
 
     uint32_t now = lv_tick_get();
