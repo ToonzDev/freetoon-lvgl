@@ -490,6 +490,14 @@ void open_display_modal(lv_event_t * e) {
     theme_picker_sync();
     y += 82;
 
+    /* Right under the theme: the dim screen in the theme's colours too, each
+     * block on a tile as on the home screen (off: black). Not with Licht.
+     * Applied on the next dim. */
+    r = panel_row(p, y, tr("Thema ook op dimscherm (niet bij Licht)",
+                           "Theme on dim screen too (not with Light)"), NULL);
+    row_switch(r, settings.dim_theme, on_dim_theme_change);
+    y += 82;
+
     r = panel_row(p, y, tr("Automatisch dimmen bij inactiviteit", "Auto-dim when idle"), NULL);
     sw_enable = row_switch(r, settings.auto_dim_enabled, on_enable_change);
     y += 82;
@@ -532,13 +540,6 @@ void open_display_modal(lv_event_t * e) {
     r = panel_row(p, y, tr("Dunne letters op dimscherm (klok en temperatuur)",
                            "Thin font on dim screen (clock and temperature)"), NULL);
     row_switch(r, settings.dim_thin_font, on_dim_thin_font_change);
-    y += 82;
-
-    /* The dim screen in the theme's colours: each block on a tile, as on the
-     * home screen (off: black). Not with Licht. Applied on the next dim. */
-    r = panel_row(p, y, tr("Thema ook op dimscherm (niet bij Licht)",
-                           "Theme on dim screen too (not with Light)"), NULL);
-    row_switch(r, settings.dim_theme, on_dim_theme_change);
     y += 82;
 
     /* Off: the colon and the decimal point stay in the middle (nothing
