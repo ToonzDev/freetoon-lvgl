@@ -13,6 +13,7 @@
 #include "display.h"
 #include "i18n.h"
 #include "stats.h"
+#include "hist.h"
 #include "airhist.h"
 #include "homewizard.h"
 #include "meteradapter.h"
@@ -776,6 +777,102 @@ static int fetch_daily_from_hourly(const char * logger, const char * rra,
     return any_ok ? 0 : -1;
 }
 
+/* Jaren view: the meter reading at the start of each calendar year, and the
+ * newest one; diffed, every year gets exactly its own usage. (Daily archives:
+ * the summed daily usage in its place, see below; water: the readings.)
+ *
+ * It used to ask hcb_rrd for the whole archive as 120 samples. hcb_rrd makes
+ * those 30-day bins counted back from today, so a "year" was 12 or 13 bins
+ * from somewhere in January: 2024 ran to 26-01-2025 (390 days, +17% gas on a
+ * real Toon), most other years were 360 days short, and the bars shifted a
+ * little every day (user report).
+ *
+ * A year starts at 00:00 UTC of 1 January: the daily archive's own day
+ * boundary, the same one the Maanden view counts months by. Every slot is
+ * there (NaN when the meter has no reading for it), so two loggers that are
+ * summed (the two tariffs) line up index by index: YEAR_SLOTS boundaries plus
+ * the newest reading. */
+#define YEAR_SLOTS 11
+static int fetch_year_bounds(const char * logger, const char * rra, stats_series_t * out) {
+    const long DAY = 86400;
+    long now = (long)time(NULL);
+    struct tm lt;
+    time_t tn = (time_t)now;
+    localtime_r(&tn, &lt);
+    int ycur = lt.tm_year + 1900;
+    int y0 = ycur - (YEAR_SLOTS - 1);
+    long b[YEAR_SLOTS];
+    double v[YEAR_SLOTS + 1];
+    for (int k = 0; k < YEAR_SLOTS; k++) { b[k] = utc_midnight_epoch(1, 1, (y0 + k) - 2000); v[k] = NAN; }
+    v[YEAR_SLOTS] = NAN;
+    long newest_ts = 0;
+    int hourly = strstr(rra, "hours") != NULL;
+    int got_any = 0;
+
+    if (!hourly) {
+        /* The daily archive: one read of every day (no thinning: samples is
+         * more than the days asked), from the day that ends at b[0]. */
+        long from = b[0] - DAY, to = now + 2 * DAY;
+        int max = (int)((to - from) / DAY) + 4;
+        hist_pt_t * pts = malloc(sizeof(hist_pt_t) * (size_t)max);
+        if (!pts) return -1;
+        int n = hist_read(logger, rra, from, to, max, pts, 0);
+        if (n < 0) { free(pts); return n == HIST_EUNREACH ? -1 : -2; }
+        got_any = 1;
+        /* Not the meter readings themselves but the sum of the daily usage
+         * up to them: a new meter starts again near 0 (two meter swaps on a
+         * real Toon), and a year with a swap would else be lost or wrong.
+         * The day of a drop counts as nothing, as in the Maanden view. */
+        double acc = 0, prev = NAN;
+        for (int i = 0; i < n; i++) {
+            double x = pts[i].v;
+            if (isnan(x) || x < -1e10 || x > 1e10) continue;
+            if (!isnan(prev) && x >= prev && x - prev <= 4000000.0) acc += x - prev;
+            prev = x;
+            for (int k = 0; k < YEAR_SLOTS; k++) {
+                long end = k + 1 < YEAR_SLOTS ? b[k + 1] : now + 2 * DAY;
+                if (pts[i].ts >= b[k] && pts[i].ts < end && isnan(v[k])) v[k] = acc;   /* first reading of the year */
+            }
+            if (pts[i].ts > b[YEAR_SLOTS - 1] && pts[i].ts >= newest_ts) { newest_ts = pts[i].ts; v[YEAR_SLOTS] = acc; }
+        }
+        free(pts);
+    } else {
+        /* Water: only an hourly archive (ten years of hours is too much for one
+         * read). A week from each 1 January, newest year first; stop at the
+         * first year without any reading (the meter's history starts there). */
+        hist_pt_t pts[200];
+        int n = hist_read(logger, rra, now - 2 * DAY, now + 7200, 60, pts, 0);
+        if (n < 0) return n == HIST_EUNREACH ? -1 : -2;
+        got_any = 1;
+        for (int i = 0; i < n; i++)
+            if (!isnan(pts[i].v) && pts[i].ts > b[YEAR_SLOTS - 1]) { newest_ts = pts[i].ts; v[YEAR_SLOTS] = pts[i].v; }
+        for (int k = YEAR_SLOTS - 1; k >= 0; k--) {
+            n = hist_read(logger, rra, b[k] - 3600, b[k] + 7 * DAY, 200, pts, 0);
+            if (n < 0) break;
+            for (int i = 0; i < n && isnan(v[k]); i++)
+                if (!isnan(pts[i].v) && pts[i].ts >= b[k]) v[k] = pts[i].v;
+            if (isnan(v[k])) break;
+        }
+    }
+
+    out->n = 0;
+    out->min = +1e30; out->max = -1e30;
+    for (int k = 0; k <= YEAR_SLOTS; k++) {
+        int y = k < YEAR_SLOTS ? y0 + k : ycur;
+        out->samples[k] = v[k];
+        snprintf(out->labels[k], sizeof out->labels[0], "01-01 00:00");
+        snprintf(out->year2[k], sizeof out->year2[0], "%02u", (unsigned)y % 100u);
+        if (!isnan(v[k])) {
+            if (v[k] < out->min) out->min = v[k];
+            if (v[k] > out->max) out->max = v[k];
+        }
+        out->n++;
+    }
+    if (out->min > out->max) { out->min = 0; out->max = 0; }
+    fprintf(stderr, "[stats] %s/%s: year starts %d..%d, newest %ld\n", logger, rra, y0, ycur, newest_ts);
+    return got_any ? 0 : -1;
+}
+
 /* Per-period data fetching. Supports stepping backward/forward in time via g_time_offset. */
 static int load_for_period(void) {
     const metric_t * m = &metrics[selected_metric];
@@ -1011,17 +1108,18 @@ static int load_for_period(void) {
 
         case PERIOD_YEARS:
         case PERIOD_THISYEAR:   /* not used: render_year() loads its own data */
-            /* Full 10-year archive at downsampled monthly resolution (~120 samples) -> grouped by year */
+            /* The meter reading at each 1 January (fetch_year_bounds) -> one bar per year */
             if (m->cum_logger_extra) {
-                stats_fetch_range(m->cum_logger_extra, "10yrdays", 0, 0, 120, &series2);
+                if (fetch_year_bounds(m->cum_logger_extra, "10yrdays", &series2) != 0) series2.n = 0;
             } else {
                 series2.n = 0;
             }
             {
-                int rc = stats_fetch_range(m->cum_logger, metric_is_water() ? "10yrhours" : "10yrdays", 0, 0, 120, &series);
+                int rc = fetch_year_bounds(m->cum_logger, metric_is_water() ? "10yrhours" : "10yrdays", &series);
                 if ((rc != 0 || series.n == 0) && is_solar) {
-                    series2.n = 0;
-                    rc = solar_produ("10yrdays", 0, 0, 120);
+                    g_solar_produ = 1;     /* as solar_produ(): the P1 return counters, two tariffs */
+                    if (fetch_year_bounds("elec_quantity_lt_produ", "10yrdays", &series2) != 0) series2.n = 0;
+                    rc = fetch_year_bounds("elec_quantity_nt_produ", "10yrdays", &series);
                 }
                 return rc;
             }
@@ -1600,6 +1698,10 @@ static void render_chart(void) {
             }
         }
     }
+    /* SIM_STATS_BARS=1: print the bars (label, value) to check the sums */
+    if (getenv("SIM_STATS_BARS"))
+        for (int i = 0; i < g_bar_count; i++)
+            fprintf(stderr, "[stats-bar] %s %.3f\n", g_bar_label[i], g_bar_val[i]);
 #endif
 
     /* Y range from 0 baseline up to clean quantized nice-step top */
@@ -1848,8 +1950,8 @@ static void load_export(void) {
         }
         case PERIOD_YEARS:
         case PERIOD_THISYEAR:   /* not used: render_year() loads its own data */
-            rc = stats_fetch_range("elec_quantity_nt_produ", "10yrdays", 0, 0, 120, &series3);
-            if (stats_fetch_range("elec_quantity_lt_produ", "10yrdays", 0, 0, 120, &series4) != 0) series4.n = 0;
+            rc = fetch_year_bounds("elec_quantity_nt_produ", "10yrdays", &series3);
+            if (fetch_year_bounds("elec_quantity_lt_produ", "10yrdays", &series4) != 0) series4.n = 0;
             break;
     }
     g_exp_loaded = (rc == 0 && series3.n > 0);
