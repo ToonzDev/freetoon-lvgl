@@ -10,6 +10,7 @@
 #include "bgjob.h"
 #include "fetchcache.h"
 #include "settings.h"
+#include "i18n.h"
 #include "weather.h"
 #include "http.h"
 #include <stdio.h>
@@ -114,18 +115,18 @@ static int parse_3h(const char * body, buienradar_rain_snapshot_t * snap) {
 
     if (max_val == 0) {
         if (!snap->summary_3h[0]) {
-            snprintf(snap->summary_3h, sizeof(snap->summary_3h), "Geen neerslag verwacht");
+            snprintf(snap->summary_3h, sizeof(snap->summary_3h), "%s", tr("Geen neerslag verwacht", "No rain expected"));
         }
     } else {
         if (first_rain_idx == 0) {
             if (rain_stop_idx > 0 && rain_stop_idx < count) {
-                snprintf(snap->summary_3h, sizeof(snap->summary_3h), "Regen tot %s",
+                snprintf(snap->summary_3h, sizeof(snap->summary_3h), tr("Regen tot %s", "Rain until %s"),
                          snap->points_3h[rain_stop_idx].time_str);
             } else {
-                snprintf(snap->summary_3h, sizeof(snap->summary_3h), "Regen komende 3 uur");
+                snprintf(snap->summary_3h, sizeof(snap->summary_3h), "%s", tr("Regen komende 3 uur", "Rain for the next 3 hours"));
             }
         } else if (first_rain_idx > 0) {
-            snprintf(snap->summary_3h, sizeof(snap->summary_3h), "Regen om %s",
+            snprintf(snap->summary_3h, sizeof(snap->summary_3h), tr("Regen om %s", "Rain at %s"),
                      snap->points_3h[first_rain_idx].time_str);
         }
     }
@@ -190,9 +191,9 @@ static int parse_24h(const char * body, buienradar_rain_snapshot_t * snap) {
     snap->has_rain_24h = (max_val > 0);
 
     if (max_val == 0) {
-        snprintf(snap->summary_24h, sizeof(snap->summary_24h), "Geen neerslag (24u)");
+        snprintf(snap->summary_24h, sizeof(snap->summary_24h), "%s", tr("Geen neerslag (24u)", "No rain (24h)"));
     } else {
-        snprintf(snap->summary_24h, sizeof(snap->summary_24h), "Neerslag komende 24u (max %.1f mm/u)", max_mm);
+        snprintf(snap->summary_24h, sizeof(snap->summary_24h), tr("Neerslag komende 24u (max %.1f mm/u)", "Rain next 24h (max %.1f mm/h)"), max_mm);
     }
 
     return (count > 0) ? 0 : -1;

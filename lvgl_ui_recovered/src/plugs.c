@@ -6,6 +6,7 @@
 #include "strutil.h"
 #include "stats.h"
 #include "settings.h"
+#include "i18n.h"
 #include "homewizard.h"
 #include "screen_zwave.h"
 #include "zwave.h"
@@ -149,7 +150,7 @@ static int finish_plug(plug_t * pl, int is_hw, int idx) {
         }
     }
     if (!pl->logger[0]) return 0;
-    snprintf(pl->name, sizeof pl->name, is_hw ? "HomeWizard %d" : "Stekker %d", idx + 1);
+    snprintf(pl->name, sizeof pl->name, is_hw ? "HomeWizard %d" : tr("Stekker %d", "Plug %d"), idx + 1);
     custom_name(pl);
     return 1;
 }
@@ -260,7 +261,7 @@ int plugs_scan(plug_t * out, int max) {
             snprintf(pl->logger, sizeof pl->logger, "%s", tok);
             snprintf(pl->logger_q, sizeof pl->logger_q, "@%s", tok);
             pl->hw_slot = -1;
-            snprintf(pl->name, sizeof pl->name, "Stekker %d", n + 1);
+            snprintf(pl->name, sizeof pl->name, tr("Stekker %d", "Plug %d"), n + 1);
             n++;
         }
         plugs_refresh_power(out, n);
@@ -290,7 +291,7 @@ int plugs_scan(plug_t * out, int max) {
                 snprintf(pl->logger, sizeof pl->logger, "smartplug_%d", s->node_id);
                 snprintf(pl->logger_q, sizeof pl->logger_q, "smartplug_%d", s->node_id);
             }
-            snprintf(pl->name, sizeof pl->name, "Stekker %d", n + 1);
+            snprintf(pl->name, sizeof pl->name, tr("Stekker %d", "Plug %d"), n + 1);
             zwave_info(st, ns, pl);
             custom_name(pl);
             n++;

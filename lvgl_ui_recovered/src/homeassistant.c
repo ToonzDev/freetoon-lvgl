@@ -18,6 +18,7 @@
 #include "http.h"
 #include "notify.h"
 #include "settings.h"
+#include "i18n.h"
 #include "shell_util.h"
 #include "sound.h"
 #include <pthread.h>
@@ -158,18 +159,21 @@ int ha_set_token(const char * tok) {
 
 /* Test an address and token before they are saved (web page /ha): GET /api/
  * must answer "API running". token NULL / "" = the stored one. 0 = ok;
- * otherwise *msg says why (Dutch, for the page). */
+ * otherwise *msg says why (UI language, for the page). */
 int ha_check_login(const char * host, const char * token, char * msg, size_t n) {
     char tok[sizeof g_token], hp[192];
     if (token && token[0]) token_clean(token, tok, sizeof tok);
     else { if (!g_token[0]) load_token(); snprintf(tok, sizeof tok, "%s", g_token); }
     if (!host || !hostport_of(host, hp, sizeof hp)[0]) {
-        snprintf(msg, n, "Ongeldig adres: gebruik bijvoorbeeld 192.168.1.10:8123 of https://ha.thuis:8123.");
+        snprintf(msg, n, "%s", tr("Ongeldig adres: gebruik bijvoorbeeld 192.168.1.10:8123 of https://ha.thuis:8123.",
+                                   "Invalid address: use for example 192.168.1.10:8123 or https://ha.home:8123."));
         return -1;
     }
-    if (!tok[0]) { snprintf(msg, n, "Er is nog geen sleutel (token): plak die in het veld."); return -1; }
+    if (!tok[0]) { snprintf(msg, n, "%s", tr("Er is nog geen sleutel (token): plak die in het veld.",
+                                           "There is no key (token) yet: paste it in the field.")); return -1; }
     if (!ha_token_safe(tok)) {
-        snprintf(msg, n, "Dit is geen geldige sleutel: alleen letters, cijfers en . _ - (plak de hele sleutel).");
+        snprintf(msg, n, "%s", tr("Dit is geen geldige sleutel: alleen letters, cijfers en . _ - (plak de hele sleutel).",
+                                   "This is not a valid key: only letters, digits and . _ - (paste the whole key)."));
         return -1;
     }
     int https = strncasecmp(host, "https://", 8) == 0;
@@ -179,18 +183,21 @@ int ha_check_login(const char * host, const char * token, char * msg, size_t n) 
         "-H 'Authorization: Bearer %s' '%s://%s/api/' 2>/dev/null",
         https ? "-k " : "", tok, https ? "https" : "http", hp);
     FILE * p = popen(cmd, "r");
-    if (!p) { snprintf(msg, n, "Kon de test niet starten."); return -1; }
+    if (!p) { snprintf(msg, n, "%s", tr("Kon de test niet starten.", "Could not start the test.")); return -1; }
     char body[512] = "";
     size_t got = fread(body, 1, sizeof body - 1, p);
     body[got] = 0;
     pclose(p);
     const char * nl = strrchr(body, '\n');
     int code = nl ? atoi(nl + 1) : 0;
-    if (code == 200 && strstr(body, "API running")) { snprintf(msg, n, "Verbonden met Home Assistant."); return 0; }
-    if (code == 401) snprintf(msg, n, "Home Assistant weigert de sleutel (401): maak een nieuwe aan en plak die hier.");
-    else if (code == 0) snprintf(msg, n, "Home Assistant is niet bereikbaar op %s%s. Klopt het adres en de poort (meestal 8123)%s?",
-                                 https ? "https://" : "", hp, https ? "" : ", of gebruikt HA https://");
-    else snprintf(msg, n, "Home Assistant gaf een onverwacht antwoord (HTTP %d).", code);
+    if (code == 200 && strstr(body, "API running")) { snprintf(msg, n, "%s", tr("Verbonden met Home Assistant.", "Connected to Home Assistant.")); return 0; }
+    if (code == 401) snprintf(msg, n, "%s", tr("Home Assistant weigert de sleutel (401): maak een nieuwe aan en plak die hier.",
+                                                "Home Assistant refuses the key (401): create a new one and paste it here."));
+    else if (code == 0) snprintf(msg, n, tr("Home Assistant is niet bereikbaar op %s%s. Klopt het adres en de poort (meestal 8123)%s?",
+                                    "Home Assistant cannot be reached at %s%s. Are the address and port right (usually 8123)%s?"),
+                                 https ? "https://" : "", hp, https ? "" : tr(", of gebruikt HA https://", ", or does HA use https://"));
+    else snprintf(msg, n, tr("Home Assistant gaf een onverwacht antwoord (HTTP %d).",
+                            "Home Assistant gave an unexpected answer (HTTP %d)."), code);
     return -1;
 }
 
@@ -322,7 +329,8 @@ static int ha_call_service(const char * domain, const char * service,
         ha_scheme(), ha_hostport(hp, sizeof hp), domain, service);
     FILE * p = popen(cmd, "r");
     if (!p) {
-        notify_show("system", "ha_offline", "HA niet bereikbaar - actie niet uitgevoerd");
+        notify_show("system", "ha_offline", tr("HA niet bereikbaar - actie niet uitgevoerd",
+                                                "HA not reachable - action not carried out"));
         return -1;
     }
     size_t n = fread(out, 1, sizeof(out) - 1, p);
@@ -330,9 +338,11 @@ static int ha_call_service(const char * domain, const char * service,
     int rc = pclose(p);
     int cc = (rc != -1 && WIFEXITED(rc)) ? WEXITSTATUS(rc) : -1;
     if (cc == 22)          /* -f: HA answered with an HTTP error (401 token, 400 data, 404 service) */
-        notify_show("system", "ha_offline", "HA weigerde de actie - controleer token en entiteit");
+        notify_show("system", "ha_offline", tr("HA weigerde de actie - controleer token en entiteit",
+                                                "HA refused the action - check token and entity"));
     else if (rc != 0 || n == 0)
-        notify_show("system", "ha_offline", "HA niet bereikbaar - actie niet uitgevoerd");
+        notify_show("system", "ha_offline", tr("HA niet bereikbaar - actie niet uitgevoerd",
+                                                "HA not reachable - action not carried out"));
     else
         notify_clear("system", "ha_offline");
     return (rc == 0) ? 0 : -1;
@@ -528,9 +538,9 @@ static void devices_load_unlocked(void) {
      * device in Settings -> Devices). Keeps the default home uncluttered; the
      * full list is always one tap away on the Devices screen. */
     if (settings.curtain_entity[0])
-        devices_add(HADEV_COVER, settings.curtain_entity, "Gordijnen",  0);
+        devices_add(HADEV_COVER, settings.curtain_entity, tr("Gordijnen", "Curtains"), 0);
     if (settings.blinds_entity[0])
-        devices_add(HADEV_COVER, settings.blinds_entity,  "Jaloezieen", 0);
+        devices_add(HADEV_COVER, settings.blinds_entity,  tr("Jaloezieen", "Blinds"), 0);
     if (ha_device_count > 0) devices_save_unlocked();
     fprintf(stderr, "[ha] migrated %d devices to " HA_DEVICES_CONF "\n", ha_device_count);
 }

@@ -70,6 +70,21 @@ static lv_obj_t * small_btn(lv_obj_t * p, const char * txt, lv_event_cb_t cb, vo
     return b;
 }
 
+/* ble_decode.c names a few device kinds in Dutch (it is built without settings/i18n for its own
+ * test, so it cannot use tr()); the English names are chosen here, where they are shown. */
+static const char * ble_name_ui(const char * nl) {
+    static const struct { const char * nl, * en; } M[] = {
+        { "BTHome (versleuteld)", "BTHome (encrypted)" },
+        { "Xiaomi (versleuteld)", "Xiaomi (encrypted)" },
+        { "Corona-melder",        "Exposure notification" },
+        { "Omgevingssensor",      "Environmental sensor" },
+    };
+    if (!nl || settings.language != LANG_EN) return nl;
+    for (size_t i = 0; i < sizeof M / sizeof M[0]; i++)
+        if (!strcmp(nl, M[i].nl)) return M[i].en;
+    return nl;
+}
+
 static void dev_title(const blesens_dev_t * d, char * buf, size_t n) {
     blesens_pick_t p;
     char a[18];
@@ -380,7 +395,7 @@ static void fill_row(int i) {
     if (d->kind != BLE_K_NONE || d->pick >= 0) {
         dev_title(d, t, sizeof t);
         char tt[96];
-        snprintf(tt, sizeof tt, "%s   #%06X %s#", t, (unsigned)THEME_TEXT_DIM, ble_kind_name(d->kind));
+        snprintf(tt, sizeof tt, "%s   #%06X %s#", t, (unsigned)THEME_TEXT_DIM, ble_name_ui(ble_kind_name(d->kind)));
         lv_label_set_text(r->title, tt);
         blesens_values_text(d, v, sizeof v);
         if (d->kind == BLE_K_BTHOME_ENC) snprintf(v, sizeof v, "%s", tr("versleuteld: niet te lezen zonder sleutel",
@@ -394,7 +409,7 @@ static void fill_row(int i) {
         lv_label_set_text(r->values, v);
     } else {
         snprintf(t, sizeof t, "%s   %s%s%s", ble_addr_str(d->addr, a),
-                 d->vendor[0] ? d->vendor : tr("onbekend", "unknown"),
+                 d->vendor[0] ? ble_name_ui(d->vendor) : tr("onbekend", "unknown"),
                  d->adv_name[0] ? "  |  " : "", d->adv_name);
         lv_label_set_text(r->title, t);
     }

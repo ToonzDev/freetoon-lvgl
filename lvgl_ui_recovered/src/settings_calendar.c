@@ -438,7 +438,7 @@ void open_calendar_modal(lv_event_t * e) {
     lv_obj_set_size(ta_cal_ha, SX(470), SY(44));
     lv_obj_align(ta_cal_ha, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
     lv_textarea_set_one_line(ta_cal_ha, true);
-    lv_textarea_set_placeholder_text(ta_cal_ha, "calendar.gezin");
+    lv_textarea_set_placeholder_text(ta_cal_ha, tr("calendar.gezin", "calendar.family"));
     lv_textarea_set_text(ta_cal_ha, settings.calendar_ha_entity);
     calcol_ha_sw = NULL;
     calcol_dlg = NULL;

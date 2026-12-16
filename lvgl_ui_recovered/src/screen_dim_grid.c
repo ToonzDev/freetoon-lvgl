@@ -631,6 +631,20 @@ static void dim_agenda_fill(void) {
 /* Binnenklimaat block (DB_CLIMATE, #56) */
 static lv_obj_t * dim_cl_hum = NULL, * dim_cl_q = NULL, * dim_cl_air = NULL;
 static int dim_cl_wide = 0;
+
+/* air_quality_label() gives a fixed English key (its first letter picks the colour):
+ * the word shown for it, in the UI language. "" when there is no reading. */
+static const char * aq_word(const char * q) {
+    switch (q[0]) {
+        case 'E': return tr("Uitstekend", "Excellent");
+        case 'G': return tr("Goed", "Good");
+        case 'F': return tr("Matig", "Fair");
+        case 'P': return tr("Slecht", "Poor");
+        case 'B': return tr("Zeer slecht", "Bad");
+    }
+    return "";
+}
+
 static void dim_climate_update(void) {
     if (!dim_cl_hum) return;
     float hum = toon_state.humidity;
@@ -642,15 +656,7 @@ static void dim_climate_update(void) {
     if (tvoc > 0) snprintf(voc, sizeof voc, "%d", tvoc);
     if (dim_cl_wide) ui_label_set_text_fmt(dim_cl_air, "CO2 %s ppm   TVOC %s ppb", co2, voc);
     else             ui_label_set_text_fmt(dim_cl_air, "CO2 %s  TVOC %s", co2, voc);
-    const char * q = air_quality_label(eco2, tvoc);
-    const char * t = "";
-    switch (q[0]) {
-        case 'E': t = tr("Uitstekend", "Excellent"); break;
-        case 'G': t = tr("Goed", "Good");            break;
-        case 'F': t = tr("Matig", "Fair");           break;
-        case 'P': t = tr("Slecht", "Poor");          break;
-        case 'B': t = tr("Zeer slecht", "Bad");      break;
-    }
+    const char * t = aq_word(air_quality_label(eco2, tvoc));
     if (*t) ui_label_set_text_fmt(dim_cl_q, "%s %s", tr("Lucht:", "Air:"), t);
     else    ui_label_set_text(dim_cl_q, "");
     ui_obj_set_style_text_color(dim_cl_q, lv_color_hex(air_quality_color(eco2, tvoc)), 0);
@@ -864,7 +870,7 @@ static void refresh_cb(lv_timer_t * t) {
                 ui_label_set_text_fmt(lbl_setpoint, "%s: %s %.1f°%s", prog, tr("naar", "to"),
                                       boxtalk_preheat_target(), eta);
             } else if (toon_state.burner_on)
-                ui_label_set_text_fmt(lbl_setpoint, "%s: naar %.1f°", prog, toon_state.setpoint);
+                ui_label_set_text_fmt(lbl_setpoint, "%s: %s %.1f°", prog, tr("naar", "to"), toon_state.setpoint);
             else
                 ui_label_set_text_fmt(lbl_setpoint, "%s: %.1f°", prog, toon_state.setpoint);
         } else {
@@ -885,9 +891,10 @@ static void refresh_cb(lv_timer_t * t) {
                stays stable. AQ label is appended only when we actually have
                air-quality data to classify. */
             char buf[200];
-            char bar[24]  = "CV --";
+            char bar[24];
+            snprintf(bar, sizeof bar, "%s --", tr("CV", "CH"));
             if (toon_state.water_pressure > 0.1f)
-                snprintf(bar,  sizeof bar,  "CV %.1f bar", toon_state.water_pressure);
+                snprintf(bar,  sizeof bar,  "%s %.1f bar", tr("CV", "CH"), toon_state.water_pressure);
 #ifndef TOON1
             /* TVOC / eCO2 / air-quality come from the eCO2/TVOC air sensor
                that only Toon 2 has -- on Toon 1 the row is just CH pressure. */
@@ -901,7 +908,7 @@ static void refresh_cb(lv_timer_t * t) {
             if (*aql)
                 snprintf(buf, sizeof buf, tr("%s  %s  %s  Lucht: %s",
                                               "%s  %s  %s  Air: %s"),
-                         tvoc, co2, bar, aql);
+                         tvoc, co2, bar, aq_word(aql));
             else
                 snprintf(buf, sizeof buf, "%s  %s  %s", tvoc, co2, bar);
 #else

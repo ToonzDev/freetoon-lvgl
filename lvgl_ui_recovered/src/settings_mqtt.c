@@ -116,7 +116,7 @@ static void * mqtt_test_thread(void * arg) {
     free(p);
     pthread_mutex_lock(&g_disc_mtx);
     snprintf(g_test_result, sizeof(g_test_result), "%s: %s",
-             rc == 0 ? "OK" : "FAIL", err);
+             rc == 0 ? "OK" : tr("FOUT", "FAIL"), err);
     g_test_done = 1;
     pthread_mutex_unlock(&g_disc_mtx);
     return NULL;

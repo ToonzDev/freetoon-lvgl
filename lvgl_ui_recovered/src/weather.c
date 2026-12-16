@@ -162,8 +162,20 @@ static int js_str(const char * begin, const char * end, const char * key,
     return 1;
 }
 
-/* Compute Dutch short-day label "ma 13-5" from a "2026-05-14T00:00:00" string. */
-static const char * dutch_dow[] = {"zo","ma","di","wo","do","vr","za"};
+/* Buienradar wind codes are Dutch (N/O/Z/W: "ZW", "NNO", "OZO"). In English
+ * mode turn them into N/E/S/W in place ("SW", "NNE", "ESE"); in Dutch mode an
+ * English code (client of an English master) goes the other way. wind_dir_angle()
+ * (icons.c) knows both sets. The UI restarts on a language change, so doing
+ * this once at parse time is enough. */
+static void wind_dir_localise(char * dir) {
+    int en = settings.language == LANG_EN;
+    for (; dir && *dir; dir++) {
+        if (en)  { if (*dir == 'O') *dir = 'E'; else if (*dir == 'Z') *dir = 'S'; }
+        else     { if (*dir == 'E') *dir = 'O'; else if (*dir == 'S') *dir = 'Z'; }
+    }
+}
+
+/* Short-day label "ma 13-5" / "Mon 13-5" from a "2026-05-14T00:00:00" string. */
 static void format_day_label(const char * iso_date, char * out, size_t outsz) {
     if (strlen(iso_date) < 10) { snprintf(out, outsz, "?"); return; }
     int y = atoi(iso_date);
@@ -175,7 +187,7 @@ static void format_day_label(const char * iso_date, char * out, size_t outsz) {
     int K = yy % 100, J = yy / 100;
     int h = (d + (13*(mm+1))/5 + K + K/4 + J/4 + 5*J) % 7;  /* 0=Sat,1=Sun,2=Mon */
     int dow = (h + 6) % 7;  /* 0=Sun..6=Sat */
-    snprintf(out, outsz, "%s %d-%d", dutch_dow[dow], d, mo);
+    snprintf(out, outsz, "%s %d-%d", i18n_day_short(dow), d, mo);
 }
 
 /* ---- Buienradar forecast: current + 5-day + hourly by location id ----------
@@ -332,6 +344,7 @@ static void fill_hour(const char * ob, const char * oe, void * ctx) {
     H->wind_bft    = (int)obj_num(ob, oe, "beaufort", 0);
     H->wind_deg    = (int)obj_num(ob, oe, "winddirectiondegrees", 0);
     obj_str(ob, oe, "winddirection", H->wind_dir, sizeof H->wind_dir);
+    wind_dir_localise(H->wind_dir);
     obj_str(ob, oe, "iconcode", H->icon, sizeof H->icon);
     D->hour_count++;
 }
@@ -364,6 +377,7 @@ static void fill_ext_day(const char * ob, const char * oe) {
     E->wind_deg    = (int)obj_num(ob, oe, "winddirectiondegrees", 0);
     E->cloud       = (int)obj_num(ob, oe, "cloudcover", -1);
     obj_str(ob, oe, "winddirection", E->wind_dir, sizeof E->wind_dir);
+    wind_dir_localise(E->wind_dir);
     iso_hhmm(ob, oe, "sunrise", E->sunrise, sizeof E->sunrise);
     iso_hhmm(ob, oe, "sunset", E->sunset, sizeof E->sunset);
     obj_str(ob, oe, "iconcode", E->icon, sizeof E->icon);
@@ -390,6 +404,7 @@ static void fill_day(const char * ob, const char * oe, void * ctx) {
     D->wind_bft    = (int)obj_num(ob, oe, "beaufort", 0);
     D->wind_deg    = (int)obj_num(ob, oe, "winddirectiondegrees", 0);
     obj_str(ob, oe, "winddirection", D->wind_dir, sizeof D->wind_dir);
+    wind_dir_localise(D->wind_dir);
     obj_str(ob, oe, "iconcode", D->icon, sizeof D->icon);
     D->icon[1] = 0;                                     /* day overview: day variant */
     snprintf(D->desc, sizeof D->desc, "%s", br_desc(D->icon));

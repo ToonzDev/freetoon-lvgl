@@ -2,6 +2,7 @@
 #include "switch_schedule.h"
 #include "tile_lights.h"
 #include "settings.h"
+#include "i18n.h"
 #include "lvgl.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -145,11 +146,36 @@ void sched_device_name(const char * ref, char * out, size_t n) {
     if (!out[0]) snprintf(out, n, "%s", ref);
 }
 
+/* English versions of ss_time_text / ss_days_text (switch_sched_core.c stays
+ * Dutch-only: its host test links it without the settings / i18n). */
+static void rule_time_text(const ss_rule_t * r, char * out, size_t n) {
+    if (settings.language != LANG_EN) { ss_time_text(r, out, n); return; }
+    const char * rnd = r->random ? " (random +/-20 min)" : "";   /* UI fonts: ASCII only */
+    if (r->mode == SS_CLOCK) { snprintf(out, n, "%02d:%02d%s", r->hhmm / 100 % 24, r->hhmm % 100 % 60, rnd); return; }
+    const char * what = r->mode == SS_SUNRISE ? "sunrise" : "sunset";
+    if (r->offset) snprintf(out, n, "%s %+d min%s", what, r->offset, rnd);
+    else snprintf(out, n, "%s%s", what, rnd);
+}
+static void rule_days_text(int days, char * out, size_t n) {
+    if (settings.language != LANG_EN) { ss_days_text(days, out, n); return; }
+    static const char * const nm[7] = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+    days &= SS_ALL_DAYS;
+    if (days == SS_ALL_DAYS) { snprintf(out, n, "every day"); return; }
+    if (days == 0x1f)        { snprintf(out, n, "Mon-Fri"); return; }
+    if (days == 0x60)        { snprintf(out, n, "Sat, Sun"); return; }
+    if (!days)               { snprintf(out, n, "no day"); return; }
+    size_t o = 0;
+    out[0] = 0;
+    for (int i = 0; i < 7 && o < n; i++)
+        if ((days >> i) & 1) o += (size_t)snprintf(out + o, n - o, "%s%s", o ? ", " : "", nm[i]);
+}
+
 void sched_rule_text(const ss_rule_t * r, char * out, size_t n) {
     char t[48], d[48];
-    ss_time_text(r, t, sizeof t);
-    ss_days_text(r->days, d, sizeof d);
-    snprintf(out, n, "%s %s%s, %s", r->on ? "Aan" : "Uit", r->mode == SS_CLOCK ? "om " : "bij ", t, d);
+    rule_time_text(r, t, sizeof t);
+    rule_days_text(r->days, d, sizeof d);
+    snprintf(out, n, "%s %s%s, %s", r->on ? tr("Aan", "On") : tr("Uit", "Off"),
+             r->mode == SS_CLOCK ? tr("om ", "at ") : tr("bij ", "at "), t, d);
 }
 
 long sched_next_text(char * out, size_t n) {
@@ -172,17 +198,16 @@ long sched_next_text(char * out, size_t n) {
     localtime_r(&tt, &lt);
     localtime_r(&nn, &ln);
     const char * day = "";
-    static const char * const wd[7] = { "zo", "ma", "di", "wo", "do", "vr", "za" };
     char dbuf[8];
-    if (lt.tm_yday == ln.tm_yday && lt.tm_year == ln.tm_year) day = "vandaag";
+    if (lt.tm_yday == ln.tm_yday && lt.tm_year == ln.tm_year) day = tr("vandaag", "today");
     else {
         struct tm tm1 = ln;
         tm1.tm_mday += 1; tm1.tm_isdst = -1;
         mktime(&tm1);
-        if (lt.tm_yday == tm1.tm_yday && lt.tm_year == tm1.tm_year) day = "morgen";
-        else { snprintf(dbuf, sizeof dbuf, "%s", wd[lt.tm_wday]); day = dbuf; }
+        if (lt.tm_yday == tm1.tm_yday && lt.tm_year == tm1.tm_year) day = tr("morgen", "tomorrow");
+        else { snprintf(dbuf, sizeof dbuf, "%s", i18n_day_short(lt.tm_wday)); day = dbuf; }
     }
     strftime(when, sizeof when, "%H:%M", &lt);
-    snprintf(out, n, "%s %s, %s %s", name, br.on ? "aan" : "uit", day, when);
+    snprintf(out, n, "%s %s, %s %s", name, br.on ? tr("aan", "on") : tr("uit", "off"), day, when);
     return best;
 }

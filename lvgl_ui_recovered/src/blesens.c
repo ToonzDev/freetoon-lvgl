@@ -613,7 +613,8 @@ static void pause_start(const char * who) {
     pause_save();
     thermostat_hold_preset(3);                              /* Weg, held */
     char t[160];
-    snprintf(t, sizeof t, "Raam open (%s): de verwarming staat op Weg tot het raam weer dicht is.", who);
+    snprintf(t, sizeof t, tr("Raam open (%s): de verwarming staat op Weg tot het raam weer dicht is.",
+                             "Window open (%s): the heating is on Away until the window is closed again."), who);
     notify_show("system", "ble_window", t);
     fprintf(stderr, "[blesens] window open (%s): heating paused (Weg)\n", who);
 }
@@ -624,10 +625,12 @@ static void pause_end(const char * who) {
     if (!settings.client_mode) {
         if (g_pause.prev_prog) {
             thermostat_resume_schedule();
-            snprintf(t, sizeof t, "Raam weer dicht (%s): het programma loopt weer.", who);
+            snprintf(t, sizeof t, tr("Raam weer dicht (%s): het programma loopt weer.",
+                                     "Window closed again (%s): the program runs again."), who);
         } else {
             thermostat_setpoint_user(g_pause.prev_setpoint);
-            snprintf(t, sizeof t, "Raam weer dicht (%s): de temperatuur staat weer op %.1f graden.",
+            snprintf(t, sizeof t, tr("Raam weer dicht (%s): de temperatuur staat weer op %.1f graden.",
+                                     "Window closed again (%s): the temperature is back at %.1f degrees."),
                      who, (double)g_pause.prev_setpoint);
         }
         notify_show("system", "ble_window", t);
@@ -664,9 +667,9 @@ static void window_tick(const qev_t * evs, int nev) {
         int was = d->win.paused;
         int r = ble_window_step(&d->win, ev, now, minutes);
         if (r == BLE_WIN_PAUSE && !who[0] && d->pick >= 0)
-            snprintf(who, sizeof who, "%s", g_pick[d->pick].name[0] ? g_pick[d->pick].name : "raam");
+            snprintf(who, sizeof who, "%s", g_pick[d->pick].name[0] ? g_pick[d->pick].name : tr("raam", "window"));
         if (r == BLE_WIN_RESUME && was && !who[0] && d->pick >= 0)
-            snprintf(who, sizeof who, "%s", g_pick[d->pick].name[0] ? g_pick[d->pick].name : "raam");
+            snprintf(who, sizeof who, "%s", g_pick[d->pick].name[0] ? g_pick[d->pick].name : tr("raam", "window"));
         if (d->win.paused) paused_n++;
         if (minutes > 0) {
             if (!d->ev.open_known) open_unknown++;
@@ -681,7 +684,7 @@ static void window_tick(const qev_t * evs, int nev) {
         if (!found) open_unknown++;
     }
     pthread_mutex_unlock(&g_mx);
-    if (paused_n > 0 && !g_pause.active) pause_start(who[0] ? who : "raam");
+    if (paused_n > 0 && !g_pause.active) pause_start(who[0] ? who : tr("raam", "window"));
     else if (paused_n > 0 && g_pause.restored) g_pause.restored = 0;   /* known again */
     else if (paused_n == 0 && g_pause.active) {
         /* after a restart the pause came from the file: end it once every

@@ -17,6 +17,7 @@
 #include "notify.h"
 #include "http.h"
 #include "settings.h"
+#include "i18n.h"
 #include "inbox.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -41,6 +42,7 @@ typedef int (*probe_fn)(void);
 typedef struct {
     const char * subType;   /* notification dedup key (e.g. "ha_offline") */
     const char * down_text; /* Dutch label, kept short for the Inbox row  */
+    const char * down_text_en; /* the same in English                     */
     probe_fn     probe;
     /* Runtime state, mutated by the worker thread only. */
     int          seen_up;   /* don't notify until first healthy poll      */
@@ -145,15 +147,15 @@ static int probe_opnsense(void) {
 static int probe_internet(void)   { return tcp_open("1.1.1.1", 53); }
 
 static check_t g_checks[] = {
-    { "ha_offline",         "Home Assistant niet bereikbaar",         probe_ha, 0, 1, 0, 0 },
-    { "otgw_offline",       "OpenTherm Gateway niet bereikbaar",      probe_otgw, 0, 1, 0, 0 },
-    { "buienradar_offline", "Buienradar (weer) niet bereikbaar",      probe_buienradar, 0, 1, 0, 0 },
-    { "mqtt_offline",       "MQTT broker niet bereikbaar",            probe_mqtt, 0, 1, 0, 0 },
-    { "p1_elec_offline",    "P1 elektriciteitsmeter niet bereikbaar", probe_p1_elec, 0, 1, 0, 0 },
-    { "p1_water_offline",   "P1 watermeter niet bereikbaar",          probe_p1_water, 0, 1, 0, 0 },
-    { "itho_offline",       "Itho ventilatie niet bereikbaar",        probe_itho, 0, 1, 0, 0 },
-    { "opnsense_offline",   "Router (OPNsense) niet bereikbaar",      probe_opnsense, 0, 1, 0, 0 },
-    { "internet_offline",   "Geen internet (DNS niet bereikbaar)",    probe_internet, 0, 1, 0, 0 },
+    { "ha_offline",         "Home Assistant niet bereikbaar",         "Home Assistant not reachable",         probe_ha, 0, 1, 0, 0 },
+    { "otgw_offline",       "OpenTherm Gateway niet bereikbaar",      "OpenTherm Gateway not reachable",      probe_otgw, 0, 1, 0, 0 },
+    { "buienradar_offline", "Buienradar (weer) niet bereikbaar",      "Buienradar (weather) not reachable",   probe_buienradar, 0, 1, 0, 0 },
+    { "mqtt_offline",       "MQTT broker niet bereikbaar",            "MQTT broker not reachable",            probe_mqtt, 0, 1, 0, 0 },
+    { "p1_elec_offline",    "P1 elektriciteitsmeter niet bereikbaar", "P1 electricity meter not reachable",   probe_p1_elec, 0, 1, 0, 0 },
+    { "p1_water_offline",   "P1 watermeter niet bereikbaar",          "P1 water meter not reachable",         probe_p1_water, 0, 1, 0, 0 },
+    { "itho_offline",       "Itho ventilatie niet bereikbaar",        "Itho ventilation not reachable",       probe_itho, 0, 1, 0, 0 },
+    { "opnsense_offline",   "Router (OPNsense) niet bereikbaar",      "Router (OPNsense) not reachable",      probe_opnsense, 0, 1, 0, 0 },
+    { "internet_offline",   "Geen internet (DNS niet bereikbaar)",    "No internet (DNS not reachable)",      probe_internet, 0, 1, 0, 0 },
 };
 #define N_CHECKS (sizeof(g_checks) / sizeof(g_checks[0]))
 
@@ -183,8 +185,8 @@ static void check_log_rotation(void) {
                 }
                 fclose(src);
             }
-            FILE * tr = fopen(paths[i], "w");
-            if (tr) fclose(tr);
+            FILE * tf = fopen(paths[i], "w");
+            if (tf) fclose(tf);
             break;
         }
     }
@@ -212,7 +214,7 @@ static void * hc_thread(void * arg) {
                  * only after HC_FAILS_DOWN failures in a row. */
                 if (c->fails < 1000) c->fails++;
                 if (c->seen_up && !c->notified && c->fails >= HC_FAILS_DOWN) {
-                    notify_show("system", c->subType, c->down_text);
+                    notify_show("system", c->subType, tr(c->down_text, c->down_text_en));
                     c->notified = 1;
                 }
                 c->last_ok = 0;

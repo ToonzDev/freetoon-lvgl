@@ -7,6 +7,7 @@
 #include "boxtalk.h"        /* toon_state (ReToon: toon-boilerd's heat request) */
 #include "retoon_bridge.h"
 #include "thermostat.h"
+#include "i18n.h"
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -142,7 +143,7 @@ static void send_remote(const char * host, int on) {
     g_st.remote_burner = (int)bi;
     g_st.remote_freetoon = hb;
     if (ok) g_st.error[0] = 0;
-    else snprintf(g_st.error, sizeof g_st.error, "ketel-Toon %s niet bereikbaar", host);
+    else snprintf(g_st.error, sizeof g_st.error, tr("ketel-Toon %s niet bereikbaar", "boiler Toon %s unreachable"), host);
     pthread_mutex_unlock(&g_mtx);
     if (ok != was || sp != prev_sp)
         fprintf(stderr, "[boiler-remote] %s -> %s: setpoint %.1f%s%s\n", ok ? "sent" : "FAILED", host,
@@ -261,8 +262,10 @@ static void * thread_fn(void * arg) {
                     fprintf(stderr, "[boiler-remote] own thermostat silent for %d min: boiler off\n", UNKNOWN_OFF_S / 60);
                     demand = 0;
                 }
-                if (demand < 0) set_error(platform_is_retoon() ? "eigen thermostaat (ReToon) geeft geen antwoord"
-                                                                 : "eigen thermostaat (happ) geeft geen antwoord");
+                if (demand < 0) set_error(platform_is_retoon() ? tr("eigen thermostaat (ReToon) geeft geen antwoord",
+                                                                    "own thermostat (ReToon) does not answer")
+                                                                 : tr("eigen thermostaat (happ) geeft geen antwoord",
+                                                                    "own thermostat (happ) does not answer"));
             }
             pthread_mutex_lock(&g_mtx);
             g_st.demand = demand;

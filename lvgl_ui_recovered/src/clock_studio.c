@@ -1402,7 +1402,7 @@ void cs_open_settings(int which) {
     int cw = LV_HOR_RES - 16 - 20, ch = LV_VER_RES - 16 - 20;
     int head_h = SY(50);
 
-    lv_obj_t * t = mk_label(card, SF(22), lv_color_hex(0xffffff), "Klok Studio");
+    lv_obj_t * t = mk_label(card, SF(22), lv_color_hex(0xffffff), tr("Klok Studio", "Clock Studio"));
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, SY(8));
 
     for (int i = 0; i < CS_NCFG; i++) {

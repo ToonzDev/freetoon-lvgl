@@ -132,7 +132,7 @@ void sp_tile_build(lv_obj_t * t, lv_obj_t * title) {
     lv_label_set_long_mode(lbl_lt_sp_name, LV_LABEL_LONG_DOT);
     lv_obj_set_width(lbl_lt_sp_name, LV_PCT(90));
     ui_obj_align(lbl_lt_sp_name, LV_ALIGN_TOP_LEFT, 0, SY(26));
-    ui_label_set_text(lbl_lt_sp_name, "Stekker");
+    ui_label_set_text(lbl_lt_sp_name, tr("Stekker", "Plug"));
 
     btn_lt_sp_toggle = lv_btn_create(tile);
     lv_obj_set_size(btn_lt_sp_toggle, LV_PCT(90), (DISP_VER < 600) ? 36 : SY(42));
@@ -145,7 +145,7 @@ void sp_tile_build(lv_obj_t * t, lv_obj_t * title) {
     ui_obj_set_style_text_font(lbl_lt_sp_toggle, SF(18), 0);
     ui_obj_set_style_text_color(lbl_lt_sp_toggle, lv_color_hex(0xffffff), 0);
     lv_obj_center(lbl_lt_sp_toggle);
-    ui_label_set_text(lbl_lt_sp_toggle, "UIT");
+    ui_label_set_text(lbl_lt_sp_toggle, tr("UIT", "OFF"));
 
     lbl_lt_sp_power = lv_label_create(tile);
     ui_obj_set_style_text_color(lbl_lt_sp_power, lv_color_hex(0x3fbf7f), 0);

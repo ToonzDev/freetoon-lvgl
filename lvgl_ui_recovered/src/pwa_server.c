@@ -33,6 +33,7 @@
 #include "homeassistant.h"
 #include "schedule.h"
 #include "settings.h"
+#include "i18n.h"
 #include "weather.h"
 #include "wastecollection.h"
 #include "homewizard.h"
@@ -1308,9 +1309,16 @@ static int handle_packages_get(int fd) {
 static void notify_pkg_state_change(const char * merchant, const char * label,
                                     const char * old_status, const char * new_status,
                                     const char * eta) {
+    /* the status key ("shipped") in the UI language; an unknown one as sent */
+    const char * st = !strcmp(new_status, "pending")   ? tr("in afwachting", "pending")
+                    : !strcmp(new_status, "ordered")   ? tr("besteld", "ordered")
+                    : !strcmp(new_status, "shipped")   ? tr("verzonden", "shipped")
+                    : !strcmp(new_status, "delivered") ? tr("bezorgd", "delivered")
+                    : !strcmp(new_status, "received")  ? tr("ontvangen", "received")
+                    : new_status;
     char text[256];
-    snprintf(text, sizeof text, "%s: %s — %s (verwacht %s)",
-             merchant, new_status, label, eta);
+    snprintf(text, sizeof text, tr("%s: %s — %s (verwacht %s)", "%s: %s — %s (expected %s)"),
+             merchant, st, label, eta);
     notify_show("package", merchant, text);
     fprintf(stderr, "[pkg] notify (Toon): %s '%s' %s->%s\n",
             merchant, label, old_status, new_status);

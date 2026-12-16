@@ -38,6 +38,15 @@ int pn_pinned_count(void) {
     return n;
 }
 
+/* HA cover state ("open", "closed", "opening", "closing") in the UI language;
+ * anything else is shown as HA sent it. */
+static const char * cover_state_text(const char * s) {
+    if (!strcmp(s, "closed"))  return tr("dicht", "closed");
+    if (!strcmp(s, "opening")) return tr("gaat open", "opening");
+    if (!strcmp(s, "closing")) return tr("gaat dicht", "closing");
+    return s;
+}
+
 /* Current ha_devices[] index of row r, or -1 if gone. */
 static int row_dev(int r) {
     if (r < 0 || r >= row_count || !rows[r].entity[0]) return -1;
@@ -201,7 +210,7 @@ void pn_tile_update(void) {
         if (D->type == HADEV_COVER) {
             char st[sizeof D->state];
             ha_device_get_state(di, st, sizeof st);   /* written by the HA thread */
-            const char * s = st[0] ? st : "?";
+            const char * s = st[0] ? cover_state_text(st) : "?";
             char pretty[24];
             snprintf(pretty, sizeof pretty, "%c%s",
                      (s[0] >= 'a' && s[0] <= 'z') ? s[0] - 'a' + 'A' : s[0], s + 1);

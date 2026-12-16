@@ -46,6 +46,15 @@ static lv_timer_t * refresh_timer = NULL;
 /* ---- action handlers (user_data = device index) ---- */
 static int ev_idx(lv_event_t * e) { return (int)(intptr_t)lv_event_get_user_data(e); }
 
+/* HA cover state ("open", "closed", "opening", "closing") in the UI language;
+ * anything else is shown as HA sent it. */
+static const char * cover_state_text(const char * s) {
+    if (!strcmp(s, "closed"))  return tr("dicht", "closed");
+    if (!strcmp(s, "opening")) return tr("gaat open", "opening");
+    if (!strcmp(s, "closing")) return tr("gaat dicht", "closing");
+    return s;
+}
+
 static void on_toggle(lv_event_t * e) {
     int i = ev_idx(e);
     if (i >= 0 && i < ha_device_count)
@@ -296,9 +305,9 @@ static void refresh_cb(lv_timer_t * t) {
                 if (!D->available) lv_label_set_text(R->lbl_state, tr("offline", "offline"));
                 else if (D->position >= 0)
                     lv_label_set_text_fmt(R->lbl_state, "%s  %d%%",
-                                          st[0] ? st : tr("scherm", "cover"), D->position);
+                                          st[0] ? cover_state_text(st) : tr("scherm", "cover"), D->position);
                 else
-                    lv_label_set_text(R->lbl_state, st[0] ? st : "--");
+                    lv_label_set_text(R->lbl_state, st[0] ? cover_state_text(st) : "--");
             }
             if (R->slider && D->position >= 0)
                 lv_slider_set_value(R->slider, D->position, LV_ANIM_OFF);

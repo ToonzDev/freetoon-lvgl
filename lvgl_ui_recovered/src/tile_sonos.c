@@ -5,6 +5,7 @@
 #include "ui_lazy.h"
 #include "tile_slots.h"
 #include "plugin_loader.h"
+#include "i18n.h"
 #include <stddef.h>
 
 static lv_obj_t * lbl_lt_sonos_main = NULL;
@@ -45,7 +46,7 @@ void so_tile_update(void) {
         if (s && s[0]) ui_label_set_text(lbl_lt_sonos_sub, s);
         else           ui_label_set_text(lbl_lt_sonos_sub, "");
     } else {
-        ui_label_set_text(lbl_lt_sonos_main, "Geen Sonos");
+        ui_label_set_text(lbl_lt_sonos_main, tr("Geen Sonos", "No Sonos"));
         ui_label_set_text(lbl_lt_sonos_sub, "");
     }
 }

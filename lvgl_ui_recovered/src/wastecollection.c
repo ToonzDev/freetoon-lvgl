@@ -306,19 +306,19 @@ static void shorten_single_stream(const char * in, char * out, size_t outsz) {
                strstr(lower, "plastic")) {         /* also "Plastic," when a long "A+B" label was cut */
         snprintf(out, outsz, "PMD");
     } else if (strstr(lower, "papier") || strstr(lower, "karton")) {
-        snprintf(out, outsz, "Papier");
+        snprintf(out, outsz, "%s", tr("Papier", "Paper"));
     } else if (strstr(lower, "rest")) {
-        snprintf(out, outsz, "Restafval");
+        snprintf(out, outsz, "%s", tr("Restafval", "General waste"));
     } else if (strstr(lower, "textiel")) {
-        snprintf(out, outsz, "Textiel");
+        snprintf(out, outsz, "%s", tr("Textiel", "Textile"));
     } else if (strstr(lower, "kerst")) {
-        snprintf(out, outsz, "Kerstbomen");
+        snprintf(out, outsz, "%s", tr("Kerstbomen", "Christmas trees"));
     } else if (strstr(lower, "glas")) {
-        snprintf(out, outsz, "Glas");
+        snprintf(out, outsz, "%s", tr("Glas", "Glass"));
     } else if (strstr(lower, "grof") || strstr(lower, "grote")) {
-        snprintf(out, outsz, "Grof vuil");
+        snprintf(out, outsz, "%s", tr("Grof vuil", "Bulky waste"));
     } else if (strstr(lower, "chemi") || strstr(lower, "kca")) {
-        snprintf(out, outsz, "Chemisch");
+        snprintf(out, outsz, "%s", tr("Chemisch", "Chemical"));
     } else {
         snprintf(out, outsz, "%s", in);
         size_t n = strlen(out);

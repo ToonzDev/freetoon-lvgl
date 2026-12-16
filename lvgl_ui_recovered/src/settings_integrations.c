@@ -917,7 +917,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     lv_obj_align(ta_ha_host, LV_ALIGN_TOP_LEFT, SX(260), y - 4);
     lv_textarea_set_one_line(ta_ha_host, true);
     /* ip:port, or a full URL — https:// is accepted (see homeassistant.c). */
-    lv_textarea_set_placeholder_text(ta_ha_host, "192.168.1.10:8123 of https://ha.thuis.nl");
+    lv_textarea_set_placeholder_text(ta_ha_host, tr("192.168.1.10:8123 of https://ha.thuis.nl", "192.168.1.10:8123 or https://ha.home.nl"));
     lv_textarea_set_text(ta_ha_host, settings.ha_host);
     y += 56;
 
@@ -1017,7 +1017,7 @@ void open_ha_entities_modal(lv_event_t * e) {
         snprintf(sec_str, sizeof(sec_str), "%d", settings.doorbell_seconds);
         lv_textarea_set_text(ta_doorbell_seconds, sec_str);
     }
-    y = ha_field_row(p, y, tr("Camera-URL (MJPEG of JPEG):", "Camera URL (MJPEG or JPEG):"), settings.doorbell_stream_url, "http://.../stream.mjpeg of .../current.cgi", tw, &ta_doorbell_stream, NULL);
+    y = ha_field_row(p, y, tr("Camera-URL (MJPEG of JPEG):", "Camera URL (MJPEG or JPEG):"), settings.doorbell_stream_url, tr("http://.../stream.mjpeg of .../current.cgi", "http://.../stream.mjpeg or .../current.cgi"), tw, &ta_doorbell_stream, NULL);
     /* Camera tile: the HA automation / script / button that starts the
      * stream before the overlay opens (a Eufy camera streams on request) */
     y = ha_field_row(p, y, tr("Start bij openen:", "Start on open:"), settings.doorbell_start, "automation.doorbell_start_p2p_stream", tw, &ta_doorbell_start, "automation");
@@ -1031,11 +1031,11 @@ void open_ha_entities_modal(lv_event_t * e) {
     lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
     y += 36;
     y = ha_field_row(p, y, tr("Tracker A entiteit:", "Tracker A entity:"), settings.life360_a_entity, "device_tracker.auto", tw, &ta_life360_a_entity, "device_tracker,person");
-    y = ha_field_row(p, y, tr("Tracker A naam:", "Tracker A name:"), settings.life360_a_name, "Auto", tw, &ta_life360_a_name, NULL);
+    y = ha_field_row(p, y, tr("Tracker A naam:", "Tracker A name:"), settings.life360_a_name, tr("Auto", "Car"), tw, &ta_life360_a_name, NULL);
     y = ha_field_row(p, y, tr("Tracker B entiteit:", "Tracker B entity:"), settings.life360_b_entity, "device_tracker.google_pixel_6a", tw, &ta_life360_b_entity, "device_tracker,person");
-    y = ha_field_row(p, y, tr("Tracker B naam:", "Tracker B name:"), settings.life360_b_name, "Telefoon", tw, &ta_life360_b_name, NULL);
+    y = ha_field_row(p, y, tr("Tracker B naam:", "Tracker B name:"), settings.life360_b_name, tr("Telefoon", "Phone"), tw, &ta_life360_b_name, NULL);
     y = ha_field_row(p, y, tr("Tracker C entiteit:", "Tracker C entity:"), settings.life360_c_entity, "device_tracker.life360_member", tw, &ta_life360_c_entity, "device_tracker,person");
-    y = ha_field_row(p, y, tr("Tracker C naam:", "Tracker C name:"), settings.life360_c_name, "Persoon", tw, &ta_life360_c_name, NULL);
+    y = ha_field_row(p, y, tr("Tracker C naam:", "Tracker C name:"), settings.life360_c_name, tr("Persoon", "Person"), tw, &ta_life360_c_name, NULL);
     y += 8;
 
     /* ── Calendar ── */

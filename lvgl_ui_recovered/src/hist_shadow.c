@@ -32,6 +32,7 @@
 #include "hist_store.h"
 #include "hist.h"
 #include "settings.h"
+#include "i18n.h"
 #include "rrd_push.h"
 #include "boxtalk.h"
 #include "meteradapter.h"
@@ -1193,8 +1194,10 @@ const char * hist_ready_for_retoon(void) {
         snprintf(p, sizeof p, "%s/enabled", hdir());
         FILE * f = fopen(p, "w");
         if (!f) {
-            snprintf(msg, sizeof msg, "De statistieken kunnen niet worden overgezet: FreeToon's eigen "
-                     "opslag (%s) is niet te maken (%s).", hdir(), strerror(errno));
+            snprintf(msg, sizeof msg, tr("De statistieken kunnen niet worden overgezet: FreeToon's eigen "
+                     "opslag (%s) is niet te maken (%s).",
+                     "The statistics cannot be moved: FreeToon's own store (%s) "
+                     "cannot be created (%s)."), hdir(), strerror(errno));
             return msg;
         }
         fclose(f);
@@ -1229,8 +1232,10 @@ const char * hist_ready_for_retoon(void) {
         if (access(p, F_OK) != 0) {
             FILE * f = fopen(p, "w");
             if (!f) {
-                snprintf(msg, sizeof msg, "De statistieken kunnen niet worden overgezet: %s is niet te "
-                         "maken (%s).", p, strerror(errno));
+                snprintf(msg, sizeof msg, tr("De statistieken kunnen niet worden overgezet: %s is niet te "
+                         "maken (%s).",
+                         "The statistics cannot be moved: %s cannot be created (%s)."),
+                         p, strerror(errno));
                 return msg;
             }
             fclose(f);
@@ -1246,17 +1251,24 @@ const char * hist_ready_for_retoon(void) {
     /* waiting helps (the screen retries by itself) unless there is no room */
     g_ready_transient = !g_no_room;
     if (g_no_room)
-        snprintf(msg, sizeof msg, "Er is te weinig vrije ruimte om de statistieken over te zetten naar "
-                 "FreeToon's eigen opslag (%d van %d klaar). Maak ruimte vrij en probeer het opnieuw.", done, total);
+        snprintf(msg, sizeof msg, tr("Er is te weinig vrije ruimte om de statistieken over te zetten naar "
+                 "FreeToon's eigen opslag (%d van %d klaar). Maak ruimte vrij en probeer het opnieuw.",
+                 "There is too little free space to move the statistics to FreeToon's own store "
+                 "(%d of %d done). Free up some space and try again."), done, total);
     else if (g_import_unreach && !running)
-        snprintf(msg, sizeof msg, "De statistieken konden nog niet worden overgezet: de statistiekendienst "
-                 "van de Toon (hcb_rrd) antwoordt niet. Probeer het over een paar minuten opnieuw.");
+        snprintf(msg, sizeof msg, "%s", tr("De statistieken konden nog niet worden overgezet: de statistiekendienst "
+                 "van de Toon (hcb_rrd) antwoordt niet. Probeer het over een paar minuten opnieuw.",
+                 "The statistics could not be moved yet: the Toon's statistics service "
+                 "(hcb_rrd) does not answer. Try again in a few minutes."));
     else if (done == total)
-        snprintf(msg, sizeof msg, "De statistieken worden klaargezet voor ReToon. Probeer het over een "
-                 "minuut opnieuw.");
+        snprintf(msg, sizeof msg, "%s", tr("De statistieken worden klaargezet voor ReToon. Probeer het over een "
+                 "minuut opnieuw.",
+                 "The statistics are being prepared for ReToon. Try again in a minute."));
     else
-        snprintf(msg, sizeof msg, "De statistieken worden eerst overgezet naar FreeToon's eigen opslag "
-                 "(%d van %d klaar). Dat duurt een paar minuten; probeer het daarna opnieuw.", done, total);
+        snprintf(msg, sizeof msg, tr("De statistieken worden eerst overgezet naar FreeToon's eigen opslag "
+                 "(%d van %d klaar). Dat duurt een paar minuten; probeer het daarna opnieuw.",
+                 "The statistics are first moved to FreeToon's own store "
+                 "(%d of %d done). That takes a few minutes; try again afterwards."), done, total);
     fprintf(stderr, "[hist-shadow] not ready for ReToon: %d of %d series imported%s\n",
             done, total, have_map ? "" : ", no plug map yet");
     return msg;

@@ -306,15 +306,15 @@ int tile_slots_integration_sorted(int * order, int max) {
 
 #include "blesens.h"
 /* Built-in local integrations selectable for the auto-rotate tile. */
-static const struct { const char * id; const char * label; } g_locals[] = {
-    { "local:energy", "Energie" },
-    { "local:water",  "Water (P1)" },
-    { "local:vent",   "Ventilatie" },
-    { "local:family", "Familie" },
-    { "local:air",    "Luchtkwaliteit" },
-    { "local:waste",  "Afval" },
-    { "local:agenda", "Agenda" },
-    { "local:templogger", "Temperatuurlog" },
+static const struct { const char * id; const char * label; const char * label_en; } g_locals[] = {
+    { "local:energy", "Energie",        "Energy" },
+    { "local:water",  "Water (P1)",     "Water (P1)" },
+    { "local:vent",   "Ventilatie",     "Ventilation" },
+    { "local:family", "Familie",        "Family" },
+    { "local:air",    "Luchtkwaliteit", "Air quality" },
+    { "local:waste",  "Afval",          "Waste" },
+    { "local:agenda", "Agenda",         "Calendar" },
+    { "local:templogger", "Temperatuurlog", "Temperature log" },
 };
 /* after these: the picked Bluetooth sensors, "local:ble1".."local:ble8" (blesens.h) */
 #define N_FIXED_LOCALS ((int)(sizeof g_locals / sizeof g_locals[0]))
@@ -327,7 +327,7 @@ const char * tile_slots_local_id(int i) {
 }
 const char * tile_slots_local_label(int i) {
     if (i >= N_FIXED_LOCALS) return blesens_tile_label(i - N_FIXED_LOCALS);
-    return (i >= 0) ? g_locals[i].label : "";
+    return (i >= 0) ? tr(g_locals[i].label, g_locals[i].label_en) : "";
 }
 #include "homewizard.h"
 #include "ventilation.h"

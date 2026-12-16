@@ -125,11 +125,11 @@ static void build_canvas_rects(void);   /* fwd */
 static void on_copy_p2(lv_event_t * e);  /* fwd */
 
 /* insert-palette size presets (grid units) */
-static const struct { const char * name; int w, h; } SIZES[] = {
-    { "Klein\n3x2",  3, 2 },
-    { "Half\n6x2",   6, 2 },
-    { "Groot\n6x4",  6, 4 },
-    { "Breed\n12x2", 12, 2 },
+static const struct { const char * name; const char * name_en; int w, h; } SIZES[] = {
+    { "Klein\n3x2",  "Small\n3x2",  3, 2 },
+    { "Half\n6x2",   "Half\n6x2",   6, 2 },
+    { "Groot\n6x4",  "Large\n6x4",  6, 4 },
+    { "Breed\n12x2", "Wide\n12x2", 12, 2 },
 };
 #define N_SIZES ((int)(sizeof SIZES / sizeof SIZES[0]))
 static int        pick_w = 3, pick_h = 2;   /* currently-selected insert size */
@@ -632,7 +632,7 @@ static void on_add(lv_event_t * e) {
             lv_obj_set_style_border_width(b, (SIZES[s].w == pick_w && SIZES[s].h == pick_h) ? 3 : 0, 0);
             lv_obj_add_event_cb(b, on_size_pick, LV_EVENT_CLICKED, (void *)(intptr_t)s);
             lv_obj_t * l = lv_label_create(b);
-            lv_label_set_text(l, SIZES[s].name);
+            lv_label_set_text(l, tr(SIZES[s].name, SIZES[s].name_en));
             lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_center(l);
         }

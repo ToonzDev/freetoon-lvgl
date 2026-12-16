@@ -116,9 +116,11 @@ static void on_nx_quiet(lv_event_t * e) {
 }
 static void on_nx_test(lv_event_t * e) {
     (void)e;
-    static const char * js =
+    const char * js = tr(
         "{\"title\":\"Testmelding\",\"text\":\"Zo ziet een melding van buiten eruit.\\nTik op OK om te sluiten.\","
-        "\"priority\":\"normal\",\"icon\":\"bell\",\"timeout\":20,\"sender\":\"FreeToon\",\"id\":\"test\"}";
+        "\"priority\":\"normal\",\"icon\":\"bell\",\"timeout\":20,\"sender\":\"FreeToon\",\"id\":\"test\"}",
+        "{\"title\":\"Test notification\",\"text\":\"This is what a notification from outside looks like.\\nTap OK to close.\","
+        "\"priority\":\"normal\",\"icon\":\"bell\",\"timeout\":20,\"sender\":\"FreeToon\",\"id\":\"test\"}");
     int rc = notify_ext_post_json(js, strlen(js), "Test");
     if (nx_lbl_test)
         lv_label_set_text(nx_lbl_test, rc == NOTIFY_OK ? "" :

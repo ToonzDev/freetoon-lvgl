@@ -6,6 +6,7 @@
  */
 #define _GNU_SOURCE
 #include "layout.h"
+#include "i18n.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -465,31 +466,31 @@ void layout_type_min(int type, int * min_w, int * min_h) {
 
 const char * layout_type_name(int type) {
     switch (type) {
-        case LT_CLOCK:       return "Klok / Datum";
-        case LT_THERMOSTAT:  return "Thermostaat";
-        case LT_FORECAST:    return "Weer";
-        case LT_NEWS_TICKER: return "Nieuws (ticker)";
-        case LT_NEWS_SUMMARY:return "Nieuws (overzicht)";
-        case LT_CALENDAR:    return "Agenda";
-        case LT_ENERGY:      return "Energie";
+        case LT_CLOCK:       return tr("Klok / Datum", "Clock / Date");
+        case LT_THERMOSTAT:  return tr("Thermostaat", "Thermostat");
+        case LT_FORECAST:    return tr("Weer", "Weather");
+        case LT_NEWS_TICKER: return tr("Nieuws (ticker)", "News (ticker)");
+        case LT_NEWS_SUMMARY:return tr("Nieuws (overzicht)", "News (summary)");
+        case LT_CALENDAR:    return tr("Agenda", "Calendar");
+        case LT_ENERGY:      return tr("Energie", "Energy");
         case LT_WATER:       return "Water";
-        case LT_VENT:        return "Ventilatie";
-        case LT_FAMILY:      return "Familie";
-        case LT_WASTE:       return "Afval";
-        case LT_LIGHTS:      return "Verlichting";
-        case LT_SLOT:        return "Integratie";
+        case LT_VENT:        return tr("Ventilatie", "Ventilation");
+        case LT_FAMILY:      return tr("Familie", "Family");
+        case LT_WASTE:       return tr("Afval", "Waste");
+        case LT_LIGHTS:      return tr("Verlichting", "Lighting");
+        case LT_SLOT:        return tr("Integratie", "Integration");
         case LT_SONOS:       return "Sonos";
-        case LT_RAINFALL:    return "Neerslag";
-        case LT_SMARTPLUG:   return "Slimme stekker";
-        case LT_CLIMATE:     return "Binnenklimaat";
-        case LT_CLOCKSTUDIO: return "Klok Studio";
+        case LT_RAINFALL:    return tr("Neerslag", "Precipitation");
+        case LT_SMARTPLUG:   return tr("Slimme stekker", "Smart plug");
+        case LT_CLIMATE:     return tr("Binnenklimaat", "Indoor climate");
+        case LT_CLOCKSTUDIO: return tr("Klok Studio", "Clock Studio");
         case LT_HOMEY_FLOWS: return "Homey flows";
-        case LT_THERMO_DIAL: return "Thermostaat (rond)";
+        case LT_THERMO_DIAL: return tr("Thermostaat (rond)", "Thermostat (round)");
         case LT_WIFIQR:      return "WiFi QR";
-        case LT_WEATHER_NOW: return "Weer nu";
+        case LT_WEATHER_NOW: return tr("Weer nu", "Weather now");
         case LT_RADAR:       return "Radar";
         case LT_CAMERA:      return "Camera";
-        case LT_PINNED:      return "Vastgepind";
+        case LT_PINNED:      return tr("Vastgepind", "Pinned");
         default:             return "?";
     }
 }
@@ -591,25 +592,25 @@ void dim_layout_save(void) {
 
 const char * dim_block_name(int id) {
     switch (id) {
-        case DB_THERMO:   return "Thermostaat";
-        case DB_WEATHER:  return "Weer nu";
-        case DB_FORECAST: return "Weer strip";
-        case DB_WASTE:    return "Afval";
-        case DB_FAMILY:   return "Familie";
-        case DB_VENT:     return "Ventilatie";
-        case DB_ENERGY:   return "Stroom";
+        case DB_THERMO:   return tr("Thermostaat", "Thermostat");
+        case DB_WEATHER:  return tr("Weer nu", "Weather now");
+        case DB_FORECAST: return tr("Weer strip", "Weather strip");
+        case DB_WASTE:    return tr("Afval", "Waste");
+        case DB_FAMILY:   return tr("Familie", "Family");
+        case DB_VENT:     return tr("Ventilatie", "Ventilation");
+        case DB_ENERGY:   return tr("Stroom", "Power");
         case DB_GAS:      return "Gas";
-        case DB_CLOCK:    return "Klok";
-        case DB_DATE:     return "Datum";
-        case DB_AGENDA:   return "Agenda";
-        case DB_RAINFALL: return "Neerslag";
-        case DB_SOLAR:    return "Zon";
-        case DB_EDAY:     return "Stroom dag";
-        case DB_CLOCKSTUDIO: return "Klok Studio";
-        case DB_CLIMATE:  return "Binnenklimaat";
-        case DB_BOILER:   return "Ketel";
-        case DB_INTEG:    return "Integratie";
-        case DB_DIAL:     return "Thermostaat (rond)";
+        case DB_CLOCK:    return tr("Klok", "Clock");
+        case DB_DATE:     return tr("Datum", "Date");
+        case DB_AGENDA:   return tr("Agenda", "Calendar");
+        case DB_RAINFALL: return tr("Neerslag", "Precipitation");
+        case DB_SOLAR:    return tr("Zon", "Solar");
+        case DB_EDAY:     return tr("Stroom dag", "Power today");
+        case DB_CLOCKSTUDIO: return tr("Klok Studio", "Clock Studio");
+        case DB_CLIMATE:  return tr("Binnenklimaat", "Indoor climate");
+        case DB_BOILER:   return tr("Ketel", "Boiler");
+        case DB_INTEG:    return tr("Integratie", "Integration");
+        case DB_DIAL:     return tr("Thermostaat (rond)", "Thermostat (round)");
         case DB_RADAR:    return "Radar";
     }
     return "?";

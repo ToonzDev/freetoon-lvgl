@@ -97,28 +97,39 @@ static const struct {
     const char * id;
     const char * name;
     const char * version;
-    const char * description;
+    const char * description;      /* Dutch */
+    const char * description_en;
 } g_builtin_catalog[] = {
     { "temperaturelogger", "Temperature Logger", "1.0.0",
-      "24-uurs temperatuurlogger met grafiek (kamer, setpoint, buiten)." },
+      "24-uurs temperatuurlogger met grafiek (kamer, setpoint, buiten).",
+      "24-hour temperature logger with chart (room, setpoint, outdoor)." },
     { "crypto", "Crypto Tracker", "1.0.0",
-      "Live crypto koersen en 24h verandering via CoinGecko." },
+      "Live crypto koersen en 24h verandering via CoinGecko.",
+      "Live crypto prices and 24h change via CoinGecko." },
     { "stocks", "AEX & Aandelen", "1.0.0",
-      "Actuele koersen van AEX en aandelen met grafiek en aandeelselectie." },
+      "Actuele koersen van AEX en aandelen met grafiek en aandeelselectie.",
+      "Current AEX and stock prices with chart and stock selection." },
     { "teletekst", "NOS Teletekst", "1.0.5",
-      "Actueel nieuws, sport, weer en verkeer via NOS Teletekst." },
+      "Actueel nieuws, sport, weer en verkeer via NOS Teletekst.",
+      "Latest news, sport, weather and traffic via NOS Teletekst." },
     { "sonos", "Sonos Player", "1.0.0",
-      "Native Sonos UPnP / SOAP controller met favorieten, radio en volume." },
+      "Native Sonos UPnP / SOAP controller met favorieten, radio en volume.",
+      "Native Sonos UPnP / SOAP controller with favourites, radio and volume." },
     { "domoticz", "Domoticz Home Automation", "1.0.0",
-      "Schakelaars, dimmers en zonwering via Domoticz HTTP JSON API." },
+      "Schakelaars, dimmers en zonwering via Domoticz HTTP JSON API.",
+      "Switches, dimmers and sun shades via the Domoticz HTTP JSON API." },
     { "homeassistant", "Home Assistant", "1.0.0",
-      "Verbindt FreeToon met Home Assistant via REST & WebSocket." },
+      "Verbindt FreeToon met Home Assistant via REST & WebSocket.",
+      "Connects FreeToon to Home Assistant via REST & WebSocket." },
     { "agenda", "Agenda & Kalender", "1.0.0",
-      "Synchroniseert afspraken uit Home Assistant en iCal/Google Calendar." },
+      "Synchroniseert afspraken uit Home Assistant en iCal/Google Calendar.",
+      "Syncs appointments from Home Assistant and iCal/Google Calendar." },
     { "ventilation", "Itho Ventilatie", "1.0.0",
-      "Itho CVE-S ventilatieregeling via MQTT en virtuele afstandsbediening." },
+      "Itho CVE-S ventilatieregeling via MQTT en virtuele afstandsbediening.",
+      "Itho CVE-S ventilation control via MQTT and a virtual remote." },
     { "camera", "Deurbel & Camera", "1.0.0",
-      "Deurbel- en camerameldingen via webhook op poort 8765 en live video overlay." },
+      "Deurbel- en camerameldingen via webhook op poort 8765 en live video overlay.",
+      "Doorbell and camera alerts via a webhook on port 8765 and a live video overlay." },
 };
 
 /* ===================================================================== */
@@ -255,7 +266,8 @@ static void * fetch_thread(void * arg) {
             snprintf(e->id, sizeof e->id, "%s", g_builtin_catalog[k].id);
             snprintf(e->name, sizeof e->name, "%s", g_builtin_catalog[k].name);
             snprintf(e->version, sizeof e->version, "%s", g_builtin_catalog[k].version);
-            snprintf(e->description, sizeof e->description, "%s", g_builtin_catalog[k].description);
+            snprintf(e->description, sizeof e->description, "%s", tr(g_builtin_catalog[k].description,
+                                                        g_builtin_catalog[k].description_en));
             s_fetched_count++;
         }
     }
@@ -277,7 +289,8 @@ static void * fetch_thread(void * arg) {
         snprintf(e->name, sizeof e->name, "%s", meta->name[0] ? meta->name : meta->id);
         if (strcmp(meta->id, "temperaturelogger") == 0) {
             snprintf(e->description, sizeof e->description, "%s",
-                     "24-uurs temperatuurlogger met grafiek (kamer, setpoint, buiten).");
+                     tr("24-uurs temperatuurlogger met grafiek (kamer, setpoint, buiten).",
+                        "24-hour temperature logger with chart (room, setpoint, outdoor)."));
         } else if (strcmp(meta->id, "crypto") == 0) {
             snprintf(e->description, sizeof e->description, "%s",
                      "Crypto tracker via CoinGecko API.");

@@ -478,7 +478,7 @@ static void show_tooltip(int b, int bar_screen_x, int bar_screen_y) {
             snprintf(buf + l, sizeof buf - (size_t)l, "\n%d: %s", g_yr_year - 1, g_yr_have_prev[b] ? p : "--");
     } else if (show_euro) {
         if (selected_period == PERIOD_NOW) {
-            snprintf(buf, sizeof buf, "%s • € %.2f/u", g_bar_label[b], val);
+            snprintf(buf, sizeof buf, tr("%s • € %.2f/u", "%s • € %.2f/h"), g_bar_label[b], val);
         } else {
             snprintf(buf, sizeof buf, "%s • € %.2f", g_bar_label[b], val);
         }
@@ -1799,7 +1799,7 @@ static void render_chart(void) {
         double w = g_plugs[g_plug_sel].power_w;
         lv_label_set_text(lbl_unit, tr("Huidig", "Current"));
         if (show_euro)
-            lv_label_set_text_fmt(lbl_value, "€ %.2f/u", (w / 1000.0) * rate_now());
+            lv_label_set_text_fmt(lbl_value, tr("€ %.2f/u", "€ %.2f/h"), (w / 1000.0) * rate_now());
         else if (w < 100.0)
             lv_label_set_text_fmt(lbl_value, "%.1f W", w);
         else
@@ -1848,7 +1848,7 @@ static void render_chart(void) {
             } else {
                 eur_h = cur * rate;
             }
-            lv_label_set_text_fmt(lbl_value, "€ %.2f/u", eur_h);
+            lv_label_set_text_fmt(lbl_value, tr("€ %.2f/u", "€ %.2f/h"), eur_h);
         } else if (strcmp(m->unit_flow, "W") == 0) {
             lv_label_set_text_fmt(lbl_value, "%.0f %s", cur, m->unit_flow);
         } else if (strcmp(m->unit_flow, "m³/h") == 0) {
@@ -1885,7 +1885,7 @@ static void update_rate_labels(void) {
     int de = ep_dynamic(EP_ELEC), dg = ep_dynamic(EP_GAS);
     if (lbl_rate_elec) {
         if (!de)
-            snprintf(b, sizeof b, "Stroom: € %.2f/kWh", (double)settings.rate_elec_kwh);
+            snprintf(b, sizeof b, tr("Stroom: € %.2f/kWh", "Power: € %.2f/kWh"), (double)settings.rate_elec_kwh);
         else if (ep_market_at(EP_ELEC, (long)time(NULL), &mk))
             snprintf(b, sizeof b, tr("Stroom nu: € %.2f/kWh", "Power now: € %.2f/kWh"), ep_allin(EP_ELEC, mk));
         else

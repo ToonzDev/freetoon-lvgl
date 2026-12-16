@@ -13,6 +13,7 @@
 #include "news.h"
 #include "bgjob.h"
 #include "settings.h"
+#include "i18n.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -271,7 +272,7 @@ static int parse_feed_staged(const char * xml, size_t len, int start, const char
             if (feed_slot < 0) {        /* register this feed on its first item */
                 feed_slot = s_feed_n < NEWS_MAX_FEEDS ? s_feed_n : NEWS_MAX_FEEDS - 1;
                 snprintf(s_feeds[feed_slot], sizeof s_feeds[feed_slot], "%s",
-                         feed_name && feed_name[0] ? feed_name : "Nieuws");
+                         feed_name && feed_name[0] ? feed_name : tr("Nieuws", "News"));
                 if (s_feed_n < NEWS_MAX_FEEDS) s_feed_n++;
             }
             snprintf(s_items[n].title, sizeof s_items[n].title, "%s", title);
@@ -366,7 +367,7 @@ void news_wake_fetch(void) {
 }
 
 int news_test_feed(const char * raw_url, char * msg, size_t msgsz) {
-    if (!raw_url) { snprintf(msg, msgsz, "Geen URL opgegeven"); return -1; }
+    if (!raw_url) { snprintf(msg, msgsz, "%s", tr("Geen URL opgegeven", "No URL given")); return -1; }
     while (*raw_url == ' ' || *raw_url == '\t' || *raw_url == '\r' || *raw_url == '\n') raw_url++;
     char url[300];
     size_t len = strlen(raw_url);
@@ -375,17 +376,17 @@ int news_test_feed(const char * raw_url, char * msg, size_t msgsz) {
     if (len >= sizeof(url)) len = sizeof(url) - 1;
     memcpy(url, raw_url, len);
     url[len] = 0;
-    if (!url_ok(url)) { snprintf(msg, msgsz, "Ongeldige URL (http/https, geen spaties)"); return -1; }
+    if (!url_ok(url)) { snprintf(msg, msgsz, "%s", tr("Ongeldige URL (http/https, geen spaties)", "Invalid URL (http/https, no spaces)")); return -1; }
     char cmd[600];
     snprintf(cmd, sizeof cmd,
         "curl -k -s -L -m 15 -A 'Mozilla/5.0 (freetoon-news)' '%s' 2>/dev/null", url);
     FILE * f = bg_popen(cmd, "r");
-    if (!f) { snprintf(msg, msgsz, "Kon curl niet starten"); return -1; }
+    if (!f) { snprintf(msg, msgsz, "%s", tr("Kon curl niet starten", "Could not start curl")); return -1; }
     static char buf[131072];
     size_t got = fread(buf, 1, sizeof buf - 1, f);
     bg_pclose(f);
     buf[got] = 0;
-    if (got < 32) { snprintf(msg, msgsz, "Geen data ontvangen (controleer verbinding)"); return -1; }
+    if (got < 32) { snprintf(msg, msgsz, "%s", tr("Geen data ontvangen (controleer verbinding)", "No data received (check the connection)")); return -1; }
 
     /* Count items + grab the first title. */
     int n = 0;
@@ -406,8 +407,8 @@ int news_test_feed(const char * raw_url, char * msg, size_t msgsz) {
         p = it_end + 1;
         if (p >= end) break;
     }
-    if (n == 0) { snprintf(msg, msgsz, "Geen koppen gevonden (geen RSS/Atom?)"); return 0; }
-    snprintf(msg, msgsz, "OK: %d koppen. Eerste: %.80s", n, first);
+    if (n == 0) { snprintf(msg, msgsz, "%s", tr("Geen koppen gevonden (geen RSS/Atom?)", "No headlines found (not RSS/Atom?)")); return 0; }
+    snprintf(msg, msgsz, tr("OK: %d koppen. Eerste: %.80s", "OK: %d headlines. First: %.80s"), n, first);
     return n;
 }
 

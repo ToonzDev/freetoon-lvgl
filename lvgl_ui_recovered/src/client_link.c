@@ -291,6 +291,32 @@ static int own_source(int has) {
 #endif
 }
 
+/* The master sends its weather texts in ITS language: wind codes ("ZW" / "SW")
+ * and day labels ("ma 13-5" / "Mon 13-5"). Put them in this Toon's language
+ * (same mapping as weather.c; the UI restarts on a language change). */
+static void wx_wind_localise(char * dir) {
+    int en = settings.language == LANG_EN;
+    for (; dir && *dir; dir++) {
+        if (en)  { if (*dir == 'O') *dir = 'E'; else if (*dir == 'Z') *dir = 'S'; }
+        else     { if (*dir == 'E') *dir = 'O'; else if (*dir == 'S') *dir = 'Z'; }
+    }
+}
+static void wx_day_localise(char * day, size_t n) {
+    static const char * const nl[7] = { "zo","ma","di","wo","do","vr","za" };
+    static const char * const en[7] = { "Sun","Mon","Tue","Wed","Thu","Fri","Sat" };
+    size_t w = 0;
+    while (day[w] && day[w] != ' ') w++;
+    for (int i = 0; i < 7; i++) {
+        if ((strlen(nl[i]) == w && strncmp(day, nl[i], w) == 0) ||
+            (strlen(en[i]) == w && strncmp(day, en[i], w) == 0)) {
+            char rest[16];
+            snprintf(rest, sizeof rest, "%s", day + w);
+            snprintf(day, n, "%s%s", i18n_day_short(i), rest);
+            return;
+        }
+    }
+}
+
 void client_link_apply_state(const char * j) {
     if (!j || *j != '{') return;
 
@@ -359,6 +385,7 @@ void client_link_apply_state(const char * j) {
             if (jnum(obj, "temp", &d)) h->temperature = (float)d;
             if (jint(obj, "bft", &v))  h->wind_bft    = v;
             jstr(obj, "dir",  h->wind_dir, sizeof h->wind_dir);
+            wx_wind_localise(h->wind_dir);
             jstr(obj, "icon", h->icon,     sizeof h->icon);
             idx++;
         }
@@ -374,11 +401,13 @@ void client_link_apply_state(const char * j) {
             weather_day_t * dd = &weather_state.days[idx];
             double d; int v;
             jstr(obj, "day", dd->day, sizeof dd->day);
+            wx_day_localise(dd->day, sizeof dd->day);
             if (jnum(obj, "min", &d))  dd->min_temp    = (float)d;
             if (jnum(obj, "max", &d))  dd->max_temp    = (float)d;
             if (jint(obj, "bft", &v))  dd->wind_bft    = v;
             if (jint(obj, "rain", &v)) dd->rain_chance = v;
             jstr(obj, "dir",  dd->wind_dir, sizeof dd->wind_dir);
+            wx_wind_localise(dd->wind_dir);
             jstr(obj, "icon", dd->icon,     sizeof dd->icon);
             idx++;
         }

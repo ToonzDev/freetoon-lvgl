@@ -160,7 +160,7 @@ static void * test_thread(void * arg) {
                  "OK: %.140s", buf);
     else
         snprintf(g_test_result_buf, sizeof(g_test_result_buf),
-                 "FAIL: %.140s", buf);
+                 tr("FOUT: %.140s", "FAIL: %.140s"), buf);
     g_test_pending = 1;
     return NULL;
 }
@@ -171,7 +171,7 @@ static void * check_thread(void * arg) {
     int rc = otgw_http_call("GET", "/api/v0/settings", NULL, buf, sizeof(buf));
     if (rc != 0) {
         snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 "FAIL: settings endpoint unreachable");
+                 "%s", tr("FOUT: settings-endpoint onbereikbaar", "FAIL: settings endpoint unreachable"));
         g_check_pending = 1; return NULL;
     }
     /* Look for `"otgwcommands","value":"..."` substring */
@@ -188,16 +188,20 @@ static void * check_thread(void * arg) {
     }
     if (!gw_value[0]) {
         snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 "WARN: otgwcommands setting not found in response");
+                 "%s", tr("LET OP: instelling otgwcommands niet gevonden in antwoord",
+                            "WARN: otgwcommands setting not found in response"));
     } else if (strstr(gw_value, "GW=1")) {
         snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 "OK: %s (gateway/relay - correct for wired mode)", gw_value);
+                 tr("OK: %s (gateway/relay - juist voor bedrade modus)",
+                    "OK: %s (gateway/relay - correct for wired mode)"), gw_value);
     } else if (strstr(gw_value, "GW=2")) {
         snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 "INFO: %s (no-thermostat mode - needed for wireless mode)", gw_value);
+                 tr("INFO: %s (modus zonder thermostaat - nodig voor draadloze modus)",
+                    "INFO: %s (no-thermostat mode - needed for wireless mode)"), gw_value);
     } else if (strstr(gw_value, "GW=0")) {
         snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 "WARN: %s (monitor-only - won't drive boiler)", gw_value);
+                 tr("LET OP: %s (alleen meekijken - stuurt de ketel niet aan)",
+                    "WARN: %s (monitor-only - won't drive boiler)"), gw_value);
     } else {
         snprintf(g_check_result_buf, sizeof(g_check_result_buf),
                  "INFO: otgwcommands=\"%s\"", gw_value);
@@ -239,7 +243,7 @@ static void * ket_thread(void * arg) {
         "r");
     if (!f) {
         snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 "FAIL: cannot exec curl");
+                 "%s", tr("FOUT: kan curl niet starten", "FAIL: cannot exec curl"));
         g_ket_pending = 1; return NULL;
     }
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
@@ -247,7 +251,8 @@ static void * ket_thread(void * arg) {
     int rc = pclose(f);
     if (rc != 0 || n == 0) {
         snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 "FAIL: happ_thermstat HTTP unreachable (rc=%d)", rc);
+                 tr("FOUT: happ_thermstat HTTP onbereikbaar (rc=%d)",
+                    "FAIL: happ_thermstat HTTP unreachable (rc=%d)"), rc);
         g_ket_pending = 1; return NULL;
     }
     /* Pull the key fields out of the flat JSON. */
@@ -274,22 +279,26 @@ static void * ket_thread(void * arg) {
     if (room_c < 5.0 || room_c > 40.0) {
         ok = 0;
         snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 "FAIL: ambient sensor reads %.2fC (out of 5-40 range). %s",
+                 tr("FOUT: kamersensor meet %.2fC (buiten bereik 5-40). %s",
+                    "FAIL: ambient sensor reads %.2fC (out of 5-40 range). %s"),
                  room_c, detail);
     } else if (wired && burner_info == -1) {
         ok = 0;
         snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 "FAIL: burnerInfo=-1 (no OT slave-status received). "
-                 "Check OT wires keteladapter<->OTGW polarity. %s", detail);
+                 tr("FOUT: burnerInfo=-1 (geen OT slave-status ontvangen). "
+                    "Controleer de polariteit van de OT-draden keteladapter<->OTGW. %s",
+                    "FAIL: burnerInfo=-1 (no OT slave-status received). "
+                    "Check OT wires keteladapter<->OTGW polarity. %s"), detail);
     } else if (ot_err > 0) {
         ok = 0;
         snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 "FAIL: otCommError=%d (active OT fault). %s",
+                 tr("FOUT: otCommError=%d (actieve OT-storing). %s",
+                    "FAIL: otCommError=%d (active OT fault). %s"),
                  ot_err, detail);
     }
     if (ok) {
         snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 "OK: keteladapter responding. %s", detail);
+                 tr("OK: keteladapter reageert. %s", "OK: keteladapter responding. %s"), detail);
     }
     g_ket_pending = 1;
     return NULL;

@@ -10,6 +10,7 @@
 #include "http.h"
 #include "bgjob.h"
 #include "settings.h"
+#include "i18n.h"
 #include "notify.h"
 #include "app_updates.h"
 #include "platform.h"
@@ -330,7 +331,7 @@ static void update_check_locked(void) {
         json_extract_str(body, "html_url", url,   sizeof url);
         json_extract_str(body, "body",     notes, sizeof notes);
         snprintf(g_update_state.changelog, sizeof g_update_state.changelog,
-                 "%s\n%s\n", tag, nonempty(notes) ? notes : "(no notes)");
+                 "%s\n%s\n", tag, nonempty(notes) ? notes : tr("(geen notities)", "(no notes)"));
     } else {
         /* Beta channel: body is an array of releases. Walk every "tag_name",
          * keep the highest semver for the banner (don't trust GitHub's date
@@ -357,7 +358,7 @@ static void update_check_locked(void) {
                     int rem = (int)(cl_cap - cl_len);
                     int w = snprintf(cl + cl_len, (size_t)rem, "%s%s\n%s\n",
                                      cl_len ? "\n" : "", cur,
-                                     nonempty(rbody) ? rbody : "(no notes)");
+                                     nonempty(rbody) ? rbody : tr("(geen notities)", "(no notes)"));
                     if (w > 0 && w < rem) cl_len += (size_t)w;
                     else { cl[cl_len] = 0; cl_full = 1; }   /* stop at first that won't fit */
                 }
@@ -430,8 +431,8 @@ void update_spawn_installer(const char * log_path, int delay_s) {
  * the nightly auto-update and the "Update now" button. */
 void update_install_now(void) {
     char msg[96];
-    snprintf(msg, sizeof msg, "Updaten naar %s...",
-             g_update_state.latest_version[0] ? g_update_state.latest_version : "nieuwste versie");
+    snprintf(msg, sizeof msg, tr("Updaten naar %s...", "Updating to %s..."),
+             g_update_state.latest_version[0] ? g_update_state.latest_version : tr("nieuwste versie", "latest version"));
     notify_show("update", "freetoon", msg);
     fprintf(stderr, "[update] installing now: %s\n", g_update_state.latest_version);
     update_spawn_installer("/var/volatile/tmp/selfinstall.log", 2);
@@ -472,7 +473,7 @@ static void * update_thread(void * arg) {
                     update_install_now();
                 } else if (apps_done > 0) {
                     char msg[64];
-                    snprintf(msg, sizeof msg, "%d app-update(s) geinstalleerd", apps_done);
+                    snprintf(msg, sizeof msg, tr("%d app-update(s) geinstalleerd", "%d app update(s) installed"), apps_done);
                     notify_show("update", "freetoon", msg);
                     fprintf(stderr, "[apps] %d app(s) updated — restarting UI\n", apps_done);
                     sleep(3);
