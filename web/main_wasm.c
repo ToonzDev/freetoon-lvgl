@@ -1,14 +1,16 @@
 /*
  * freetoon-WASM entry point.
  *
- * SDL2's JNI/JS shim runs SDL_main once the canvas is available. We initialise
+ * Emscripten runs main() once the page has loaded the module. We initialise
  * LVGL, wire a small inline SDL display/input adapter (instead of pulling in
  * lv_drivers/sdl, which uses an SDL_Thread that doesn't survive a non-pthread
  * Emscripten build), and hand the main loop to the browser via
  * emscripten_set_main_loop.
  *
- * Phase 1 scope: smoke-test the toolchain. Skip integrations; draw with
- * mock data. Phase 2 wires client_link via the JS bridge for real state.
+ * The browser build is a remote screen of a Toon: no integrations of its own.
+ * shell.html feeds the master's state in through wasm_push_state() (the same
+ * client_link parser a client Toon uses) and actions go back to the master
+ * through wasm_push_event(). seed_mock() only fills the first frame.
  */
 
 #include <SDL2/SDL.h>
@@ -89,7 +91,7 @@ static int     g_kb_head = 0, g_kb_tail = 0;
 
 static void kb_push(uint32_t key, uint8_t state) {
     int next = (g_kb_head + 1) % (int)(sizeof g_kb_q / sizeof g_kb_q[0]);
-    if (next == g_kb_tail) return;          /* full — drop oldest */
+    if (next == g_kb_tail) return;          /* full: the new event is dropped */
     g_kb_q[g_kb_head].key   = key;
     g_kb_q[g_kb_head].state = state;
     g_kb_head = next;
@@ -224,7 +226,7 @@ void wasm_push_state(const char * json) {
 }
 
 /* Schedule a browser navigation after a short delay (ms) — used by the
- * on_pwa_reset_click handler in screen_settings.c so the user gets visible
+ * on_pwa_reset_click handler in settings_access.c so the user gets visible
  * confirmation that their Reset tap took effect (the cleared password
  * itself only matters at the next auth-gate check). Delaying lets the
  * pending /api/settings POST flush before the page reloads. */
@@ -233,9 +235,9 @@ EM_JS(void, wasm_redirect_after, (const char * url, int ms), {
     setTimeout(function(){ window.location = u; }, ms);
 });
 
-/* Optional reverse direction: LVGL on-tap → wasm_push_event → window.ftPost
- * (defined in shell.html) → fetch POST to the master. Not wired into any
- * LVGL callback yet (that's Phase 2b). */
+/* Reverse direction: an LVGL action → wasm_push_event → window.ftPost
+ * (defined in shell.html) → fetch POST to the master. Used for the setpoint
+ * and program changes in boxtalk.c, the ventilation and the marketplace. */
 EMSCRIPTEN_KEEPALIVE
 void wasm_push_event(const char * topic, const char * payload) {
     if (!topic || !payload) return;
@@ -339,8 +341,8 @@ int main(int argc, char * argv[]) {
     seed_mock();
 #if 0
     /* Minimal LVGL hello — isolates "SDL/LVGL plumbing works" from "any
-     * specific freetoon screen crashes". Flip the #if to 0 once verified to
-     * bring the real ui_init() back. */
+     * specific freetoon screen crashes". Flip the #if to 1 to get it back
+     * instead of the real ui_init(). */
     {
         lv_obj_t * scr = lv_scr_act();
         lv_obj_set_style_bg_color(scr, lv_color_hex(0x0a2540), 0);

@@ -8,8 +8,10 @@
 #   2. Inspect the picker's exit code:
 #        rc 0   → user picked / defaulted to freetoon → exec toonui normally
 #        rc 99  → user picked / defaulted to qt-gui    → exec /qmf/sbin/qt-gui
-#        rc *   → any other status (crash, missing binary, bootpick skipped
-#                 because picker_enabled=0) → fall through to ui_choice
+#        rc *   → any other status (crash, segfault) → fall through to
+#                 ui_choice
+#      With the picker switched off (boot_picker_enabled=0) bootpick skips
+#      its screen but still returns 0 / 99 for the current ui_choice.
 #
 # This indirection keeps /etc/inittab stable across UI switches — flipping
 # modes only writes /mnt/data/ui_choice, init never gets touched.
@@ -57,8 +59,8 @@ cfg_get() {
 }
 
 # Toon 1 (i.MX27) vs Toon 2 (i.MX6 "nxt"): arch.conf carries "nxt" only on
-# Toon 2 — same probe default_ui() uses. The hardware video pipeline (VPU +
-# fb1 overlay) is Toon-1-only, so its prep is gated on this.
+# Toon 2. The hardware video pipeline (VPU + fb1 overlay) is Toon-1-only, so
+# its prep is gated on this.
 is_toon1() { ! grep -q nxt /etc/opkg/arch.conf 2>/dev/null; }
 
 # True if the stock UI can be launched (via startqt or qt-gui directly).
@@ -181,6 +183,8 @@ exec_qtgui() {
 # (i.MX6 has no VPU/overlay path) and never touches qt-gui's own setup.
 #   - Force both framebuffers to 16bpp: the LVGL UI draws RGB565, and the
 #     hardware overlay plane (fb1) must match so the decoder's stride lines up.
+#     Only where fbset exists (some Toon 1 firmwares lack it, and `command`
+#     too); toonui sets fb0 to 16bpp itself (fbdev.c).
 #   - Create the i.MX27 VPU char node (no udev). Major comes from
 #     /proc/devices when the driver is loaded; 251 is the historical fallback.
 #   - Open the inbound video UDP port iff one is configured (video_rtp>0 in
@@ -335,7 +339,7 @@ default_ui() {
     echo freetoon
 }
 
-# Read the persisted preference; fall back to the arch default when
+# Read the persisted preference; fall back to default_ui when
 # missing/garbled so a fresh basic-install boots into a working UI.
 read_choice() {
     if [ -r "$CHOICE_FILE" ]; then

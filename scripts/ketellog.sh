@@ -149,6 +149,8 @@ start)
     echo "OK: capture running for $min min"
     ;;
 stop)
+    # No restart needed: the tap checks the stop file about once a second and
+    # stops logging; dropping the hook keeps it out of the next happ restart.
     touch "$STOPF"
     hook_drop
     slog "stop requested; $(thermostat_line)"

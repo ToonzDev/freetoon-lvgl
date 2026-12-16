@@ -195,6 +195,9 @@ case "$cmd" in
 
     comment_pattern)
         # Usage: inittab_edit.sh comment_pattern "startqt|qt-gui"
+        # The pattern is an awk (extended) regex. Matching rows get the
+        # "#FREETOON#" prefix, so uncomment_freetoon / restore_stock_qt can
+        # bring back exactly the rows we disabled and no stock comments.
         pattern="$2"
         [ -n "$pattern" ] || exit 1
 

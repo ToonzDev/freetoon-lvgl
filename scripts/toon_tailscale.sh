@@ -18,13 +18,15 @@
 #   sh /tmp/toon_tailscale.sh --uninstall
 #
 # Variables:
-#   AUTHKEY   (required for install) — tailnet auth-key. Generate at
+#   AUTHKEY   (optional) — tailnet auth-key for an unattended join. Generate at
 #             https://login.tailscale.com/admin/settings/keys. Prefer an
 #             "ephemeral + reusable" key with the toon tag so the device
 #             auto-removes itself from the admin console if it dies.
+#             Without it the join is interactive: tailscale prints a login
+#             URL to open in a browser (run under `ssh -t`).
 #   HOSTNAME  (optional) — name shown in the Tailscale admin console.
-#             Defaults to the device's /etc/hostname or "toon".
-#   TS_VERSION (optional) — pin a specific tailscale build. Default: stable.
+#             Defaults to the output of `hostname`, else "toon".
+#   TS_VERSION (optional) — tailscale release to download. Default: 1.78.1.
 
 set -eu
 
@@ -34,8 +36,9 @@ TSC=$INSTALL_DIR/tailscale
 STATE_DIR=/mnt/data/tailscale/state
 SOCKET=/var/run/tailscaled.sock
 INITTAB_ID=tsd
-# armv7 static build URL pattern. Tailscale publishes one for each release;
-# the "stable" alias is updated for every minor. arm = arm32 hardfloat.
+# Static ARM build from the stable track. Tailscale publishes one tarball per
+# release; the version is pinned so a re-run fetches the same build.
+# "_arm" = 32-bit ARM.
 TS_VERSION="${TS_VERSION:-1.78.1}"
 TARBALL_URL="https://pkgs.tailscale.com/stable/tailscale_${TS_VERSION}_arm.tgz"
 
@@ -113,6 +116,8 @@ else
     cp -p /etc/inittab /etc/inittab.bak 2>/dev/null || true
     grep -v "^${INITTAB_ID}:" /etc/inittab > /etc/inittab.new 2>/dev/null || true
     echo "$LINE" >> /etc/inittab.new
+    # Only replace inittab when the new one still looks complete (>= 15 rows):
+    # a truncated inittab would leave the Toon without its daemons at boot.
     if [ -s /etc/inittab.new ] && [ "$(wc -l < /etc/inittab.new 2>/dev/null || echo 0)" -ge 15 ]; then
         sync; mv -f /etc/inittab.new /etc/inittab; sync
     else

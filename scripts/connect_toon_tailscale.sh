@@ -25,7 +25,7 @@
 #     recommended, from https://login.tailscale.com/admin/settings/keys).
 #
 # Optional env:
-#   HOSTNAME    name in the Tailscale admin console (default: device name)
+#   HOSTNAME    name in the Tailscale admin console (default: the Toon's hostname)
 #   TS_VERSION  pin a tailscale build (default 1.78.1)
 #   SUBNET      override the /24 to scan (e.g. 192.168.1) — skips auto-detect
 #
@@ -36,7 +36,7 @@ set -eu
 
 TS_VERSION="${TS_VERSION:-1.78.1}"
 AUTHKEY="${AUTHKEY:-}"
-TS_HOSTNAME="${HOSTNAME:-}"
+TS_HOSTNAME="${HOSTNAME:-}"   # beware: bash (also /bin/sh on macOS) sets HOSTNAME to the laptop name
 
 log()  { echo "[oneclick] $*"; }
 err()  { echo "[oneclick] ERROR: $*" >&2; }
@@ -263,7 +263,9 @@ REMOTE
 fi
 
 # ---------------------------------------------------------------------------
-# Install + bring-up (all on-device logic in one here-doc).
+# Install + bring-up (all on-device logic in one here-doc). The values are
+# passed as env vars on the remote command line; the quoted 'REMOTE' keeps
+# the local shell from expanding anything inside the here-doc.
 # ---------------------------------------------------------------------------
 log "connecting to ${TOON_USER}@${TOON_IP} ..."
 run_ssh "AUTHKEY='${AUTHKEY}' TS_HOSTNAME='${TS_HOSTNAME}' TS_VERSION='${TS_VERSION}' sh -s" <<'REMOTE'

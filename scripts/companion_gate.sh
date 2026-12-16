@@ -11,10 +11,11 @@
 #
 # Behaviour:
 #   ui_choice = freetoon  → exec the binary normally
-#   ui_choice = qt-gui    → log + `exec sleep 86400` so init thinks we're
-#                           running but we do nothing. On the next mode
-#                           flip the user kills us and init respawns →
-#                           we re-evaluate ui_choice on entry.
+#   ui_choice = qt-gui    → log + idle_loop: stay alive doing nothing (so
+#   (or wasm/masterslave)   init sees the row as running), re-read
+#                           ui_choice every POLL_S seconds and exit when it
+#                           flips, so init respawns us and we exec the binary.
+#   binary not executable → idle_loop as well, until the next respawn.
 
 set -eu
 

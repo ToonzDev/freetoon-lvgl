@@ -53,7 +53,7 @@ set_otgw_setting() {
         "http://$OTGW_HOST/api/v0/settings" > /dev/null || true
 }
 
-# Correct ordering matters: kill -HUP 1 must come BEFORE pkill of qbri,
+# Correct ordering matters: kill -HUP 1 must come BEFORE killing quby_bridge (qbri),
 # otherwise init re-spawns the bridge using the OLD inittab line (we saw
 # this hit empirically — bridge starting in proxy mode despite a wireless
 # flip). Also need a real sleep after the inittab swap so init's SIGHUP

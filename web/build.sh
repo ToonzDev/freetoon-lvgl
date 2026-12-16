@@ -1,13 +1,15 @@
 #!/bin/sh
 # freetoon-WASM convenience build script.
 #
-# Requires the Emscripten SDK active in the current shell, i.e. you've sourced
-# `emsdk_env.sh` from your emsdk checkout (`emcc --version` should print).
+# Needs the Emscripten SDK. When emcc is not on PATH yet the script sources
+# scripts/build-env.sh itself (see below); an emsdk_env.sh you sourced
+# yourself works too (`emcc --version` should print).
 #
-# Outputs: build/index.html  +  build/index.js  +  build/index.wasm
+# Outputs: build/index.html  +  build/index.js  +  build/index.wasm  (Toon 2)
+#          and the same three in build-toon1/  (Toon 1 layout)
 # Serve that directory over HTTP (any static server) to load freetoon in a
 # browser. To wire it onto the master Toon's pwa_server, drop the three files
-# into /mnt/data/pwa/ui/ on the Toon.
+# into /mnt/data/pwa/ui/ on the Toon (the Toon 1 bundle into ui-toon1/).
 set -e
 cd "$(dirname "$0")"
 

@@ -161,6 +161,8 @@ zwave_start
 # frame (platform_end_retoon_splash): killed here, it ran its bar over
 # FreeToon's first frame and left the screen half logo, half FreeToon.
 /etc/init.d/S50toon-ui stop
+# unbind the framebuffer text console, so no kernel or console text is drawn
+# over FreeToon's screen
 echo 0 > /sys/class/vtconsole/vtcon1/bind 2>/dev/null
 
 while [ ! -e "$MARK" ]; do

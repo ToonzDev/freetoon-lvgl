@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """
-Generate icon_anim_balloon.h and icon_anim_heart.h as LVGL ALPHA_8BIT descriptors.
+Generate the overlay-animation icons as LVGL ALPHA_8BIT descriptors in
+lvgl_ui_recovered/src: icon_anim_balloon.h, icon_anim_heart.h, icon_anim_leaf.h,
+icon_anim_snowflake.h and icon_anim_present.h. The balloon and heart are
+supersampled from shape tests (4x4 per pixel); the leaf, snowflake and present
+are drawn larger with Pillow (needed for those) and scaled down.
 """
 import math
 import os

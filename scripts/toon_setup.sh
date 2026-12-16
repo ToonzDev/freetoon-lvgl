@@ -34,6 +34,8 @@ RUN=$DATA/boxtalk_mirror_run.sh
 MUTE=$DATA/boxtalk_mirror_mute.sh
 FWCONF=/etc/default/iptables.conf
 IPT=$(command -v iptables 2>/dev/null); [ -n "$IPT" ] || IPT=/usr/sbin/iptables
+# The stock firewall's catch-all "drop new TCP connections" row in iptables.conf;
+# the master's ACCEPT row is inserted right before it so it survives a reboot.
 DROP='-A HCB-INPUT -p tcp -m tcp --tcp-flags SYN,RST,ACK SYN -j DROP'
 NEED_REBOOT=0
 
@@ -118,6 +120,9 @@ disable_mirror(){
   m=$(mirror_role)
   case "$m" in
     MASTER) sed -i '/^bxpx:/d' "$IT"; reload_init
+            # No pkill on Toon 1: find the proxy by its /proc/<pid>/exe link.
+            # Then drop every live and saved ACCEPT row for a 13xx port (the
+            # proxy's port range; default 1338).
             for d in /proc/[0-9]*; do e=$(readlink "$d/exe" 2>/dev/null); [ "$e" = "$PROXY" ] && kill "${d#/proc/}" 2>/dev/null; done
             $IPT -S HCB-INPUT 2>/dev/null | grep 'dport 13' | sed 's/^-A/-D/' | while read r; do $IPT $r 2>/dev/null; done
             sed -i '/--dport 13[0-9][0-9] --tcp-flags/d' "$FWCONF" 2>/dev/null; say ">> MASTER removed.";;

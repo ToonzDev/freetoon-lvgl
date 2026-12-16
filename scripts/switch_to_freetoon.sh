@@ -136,6 +136,8 @@ else
         { print $0 }
     ' "$INITTAB" | grep -v '^toon:' > "$INITTAB.new" 2>/dev/null || true
     echo "$TOON_ROW" >> "$INITTAB.new"
+    # Sanity check before replacing: a Toon inittab has well over 15 rows, so a
+    # shorter result means awk/grep failed and would leave init without its rows.
     if [ -s "$INITTAB.new" ] && [ "$(wc -l < "$INITTAB.new" 2>/dev/null || echo 0)" -ge 15 ]; then
         sync
         mv -f "$INITTAB.new" "$INITTAB"

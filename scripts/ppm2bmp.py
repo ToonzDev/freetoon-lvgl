@@ -1,3 +1,6 @@
+# Convert one binary PPM (P6, 8-bit) screenshot to a 24-bit BMP.
+# Usage: ppm2bmp.py <in.ppm> <out.bmp>
+# Assumes maxval 255 and comments only before the size line.
 import struct, sys
 
 def convert(ppm_path, out_path):
@@ -11,6 +14,7 @@ def convert(ppm_path, out_path):
         maxval = f.readline().strip()
         data = f.read()
 
+    # BMP rows are padded to 4 bytes, stored bottom-up and in BGR order.
     row_padded = (w * 3 + 3) & ~3
     pad = b'\x00' * (row_padded - w * 3)
     bmp_data = bytearray()

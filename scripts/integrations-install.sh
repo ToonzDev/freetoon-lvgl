@@ -1,7 +1,8 @@
 #!/bin/sh
 # integrations-install.sh — pulls an integration from the freetoon-integrations
 # catalog, drops it in /mnt/data/integrations/<id>/, wires an inittab respawn
-# row, HUPs init. Also handles uninstallation (remove/uninstall).
+# row, HUPs init (on ReToon: a respawn loop instead, see RETOON below). Also
+# handles uninstallation (remove/uninstall).
 # Called by toonui's Marketplace screen via system().
 #
 # Usage:
