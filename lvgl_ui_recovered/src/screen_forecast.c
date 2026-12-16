@@ -31,6 +31,7 @@
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * lbl_title;
 static lv_obj_t * lbl_body;
+static lv_obj_t * lbl_attr;   /* source line: Buienradar, plus Google when the report is translated */
 static lv_obj_t * body_scroll_obj = NULL;   /* the scroll box round lbl_body: placed under the title */
 static int body_bottom = 0;                  /* its bottom edge (screen y) */
 /* The 5 cards under the radar: one reusable weather block each (wxblock.c). */
@@ -484,6 +485,12 @@ static void fc_fill(void) {
      * every refresh, which the Toon 1 notices */
     if (strcmp(lv_label_get_text(lbl_title), wx.weatherreport_title)) lv_label_set_text(lbl_title, wx.weatherreport_title);
     if (strcmp(lv_label_get_text(lbl_body),  wx.weatherreport_text))  lv_label_set_text(lbl_body,  wx.weatherreport_text);
+    if (lbl_attr) {                               /* the translation can come in after the screen was built */
+        const char * attr = weather_report_translated()
+            ? "Source: www.buienradar.nl \xc2\xb7 Translated by Google"
+            : tr("Bron: www.buienradar.nl", "Source: www.buienradar.nl");
+        if (strcmp(lv_label_get_text(lbl_attr), attr)) lv_label_set_text(lbl_attr, attr);
+    }
     if (body_scroll_obj) {                        /* the body starts under the title, 1 or 2 lines */
         lv_obj_update_layout(lbl_title);
         int y = lv_obj_get_y(lbl_title) + lv_obj_get_height(lbl_title) + 4;
@@ -545,6 +552,7 @@ static void on_screen_event(lv_event_t * e) {
         radar_flash_obj = radar_flash_lbl = NULL;   /* go with the screen */
         radar_frame_obj = NULL;
         radar_track = radar_buffer = NULL;
+        lbl_attr = NULL;
     }
 }
 
@@ -818,10 +826,10 @@ lv_obj_t * screen_forecast_create(void) {
     lv_label_set_long_mode(lbl_body, LV_LABEL_LONG_WRAP);
     lv_label_set_text(lbl_body, tr("(laden...)", "(loading...)"));
 
-    lv_obj_t * lbl_attr = lv_label_create(scr_root);
+    lbl_attr = lv_label_create(scr_root);
     lv_obj_set_style_text_color(lbl_attr, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_attr, SF(12), 0);
-    lv_label_set_text(lbl_attr, tr("Bron: www.buienradar.nl", "Source: www.buienradar.nl"));
+    lv_label_set_text(lbl_attr, tr("Bron: www.buienradar.nl", "Source: www.buienradar.nl"));   /* fc_fill: + Google */
     lv_obj_align(lbl_attr, LV_ALIGN_TOP_LEFT, right_x, rf_y + rf_h - attr_h);
 
     /* 5-day forecast strip — compact height to avoid whitespace, cleanly below radar & text */

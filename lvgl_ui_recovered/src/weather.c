@@ -120,6 +120,16 @@ static double js_num(const char * begin, const char * end, const char * key, dou
 }
 
 /* Scan a substring for "key":"VALUE" — copies into out (max outsz-1). */
+/* The Buienradar weather report is Dutch only. In English mode a Google
+ * translation made on the FreeToon VM (server/weather-en, once per report) is
+ * shown instead, but only when it is of the same report ("published"); else, or
+ * when the VM cannot be reached, the Dutch text stays. */
+#define WX_REPORT_EN_URL "http://158.178.156.110/freetoon/weatherreport_en.json"
+static char g_wr_published[40];        /* "published" of the report in weather_state */
+static volatile int g_wr_translated;   /* weather_state holds the English translation */
+
+int weather_report_translated(void) { return g_wr_translated; }
+
 static int js_str(const char * begin, const char * end, const char * key,
                   char * out, size_t outsz) {
     char n[64];
@@ -726,6 +736,9 @@ static int parse_buienradar_extras(const char * body) {
     if (wr) {
         const char * wr_end = ci_strstr(wr, "\"shortterm\"");
         if (!wr_end) wr_end = wr + 4096;
+        /* which report this is: the English translation must be of this one */
+        js_str(wr, wr_end, "published", g_wr_published, sizeof g_wr_published);
+        g_wr_translated = 0;
         js_str(wr, wr_end, "title", weather_state.weatherreport_title,
                sizeof(weather_state.weatherreport_title));
         js_str(wr, wr_end, "text", weather_state.weatherreport_text,
@@ -735,6 +748,32 @@ static int parse_buienradar_extras(const char * body) {
     }
 
     return 0;
+}
+
+/* In English mode: the translated report from the VM, when it is of the report
+ * just parsed (called on the weather thread, after parse_buienradar_extras). */
+static void report_english(void) {
+    if (settings.language != LANG_EN || !g_wr_published[0]) return;
+    static char buf[8192];                      /* weather thread only */
+    if (http_fetch_to(WX_REPORT_EN_URL, buf, sizeof buf, 10) != 0) return;
+    const char * end = buf + strlen(buf);
+    char pub[40] = "", title[sizeof weather_state.weatherreport_title] = "";
+    static char text[sizeof weather_state.weatherreport_text];
+    text[0] = 0;
+    js_str(buf, end, "published", pub, sizeof pub);
+    js_str(buf, end, "title", title, sizeof title);
+    js_str(buf, end, "text", text, sizeof text);
+    weather_lock();
+    if (pub[0] && !strcmp(pub, g_wr_published) && text[0]) {
+        snprintf(weather_state.weatherreport_title, sizeof weather_state.weatherreport_title, "%s", title);
+        snprintf(weather_state.weatherreport_text, sizeof weather_state.weatherreport_text, "%s", text);
+        sanitize_weather_text(weather_state.weatherreport_title, sizeof weather_state.weatherreport_title);
+        sanitize_weather_text(weather_state.weatherreport_text, sizeof weather_state.weatherreport_text);
+        g_wr_translated = 1;
+    }
+    weather_unlock();
+    fprintf(stderr, g_wr_translated ? "[wx] English report for %s (translated by Google on the VM)\n"
+                                    : "[wx] no English report for %s yet: Dutch text stays\n", g_wr_published);
 }
 
 /* ---- Radar GIF, fetched on demand (weather.h) ------------------------------
@@ -1193,6 +1232,7 @@ static void * wx_thread(void * arg) {
             parse_buienradar_extras(body);
             weather_unlock();
             fc_save("wxfeed", ckey, body, strlen(body));
+            report_english();
         } else {
             fprintf(stderr, "[wx] buienradar feed fetch failed (no weather report / radar URL this round)\n");
         }

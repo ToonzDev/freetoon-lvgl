@@ -55,7 +55,7 @@ typedef struct {
     char            current_icon[8];
     char            radar_url[128];   /* api.buienradar.nl/.../RadarMapNL?... */
     char            weatherreport_title[128];
-    char            weatherreport_text[2400];
+    char            weatherreport_text[2400];   /* English in English mode when translated (weather_report_translated) */
     weather_day_t   days[WEATHER_FORECAST_DAYS];
     int             day_count;
     weather_hour_t  hours[WEATHER_FORECAST_HOURS];
@@ -163,5 +163,9 @@ void weather_radar_test_reset(void);
 int  weather_radar_test_poll(void);
 void weather_radar_test_counts(int * attempts, int * fetches);
 #endif
+
+/* 1 when weatherreport_title/text hold the English translation (from the FreeToon VM,
+ * by Google): the forecast screen then names the translator next to Buienradar. */
+int weather_report_translated(void);
 
 #endif

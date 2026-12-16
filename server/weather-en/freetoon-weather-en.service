@@ -1,0 +1,9 @@
+[Unit]
+Description=FreeToon: translate the Buienradar weather report to English
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/freetoon-weather-en/weather_en.py
+# root: reads the key (root only) and writes /srv/website/freetoon
