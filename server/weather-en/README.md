@@ -31,4 +31,12 @@ Monthly limit: the characters sent are counted per calendar month (UTC) in
 translating until the next month and logs "monthly limit" once per report; the Toons show Dutch.
 This month so far: `sudo cat /var/lib/freetoon-weather-en/usage.json`.
 
+If the count gets close to the limit (fallback, not built): translate on the VM itself with
+Argos Translate (open source, offline, nl->en model; the Oracle ARM VM has enough memory).
+No key, no limit, no cost; slightly less polished than Google. Only `translate()` in
+`weather_en.py` would change (and "translator" in the output; the Toon's attribution line says
+"Translated by Google", see screen_forecast.c). Do not use a second Google account for another
+free tier: the free tier is per billing account, and extra accounts to stretch it break Google
+Cloud's terms.
+
 Without a key the script logs "no key" and leaves the output alone; the Toons keep showing Dutch.
