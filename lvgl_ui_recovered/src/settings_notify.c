@@ -134,12 +134,11 @@ void open_notify_modal(lv_event_t * e) {
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     int y = 70;
 
-    lv_obj_t * r = panel_row(p, y, tr("Meldingen van buiten toestaan", "Notifications from outside"), NULL);
-    row_switch(r, settings.notify_enabled, on_nx_enable);
-    y += 86;
+    modal_add_enable(tr("Inschakelen", "Enable"), settings.notify_enabled, on_nx_enable, NULL);
+    modal_set_subtitle(tr("Van buiten", "From outside"));
 
     /* quiet hours: only "urgent" wakes a dark screen */
-    r = panel_row(p, y, tr("Stille uren", "Quiet hours"), NULL);
+    lv_obj_t * r = panel_row(p, y, tr("Stille uren", "Quiet hours"), NULL);
     {
         static char hours[24 * 6 + 1];
         if (!hours[0]) {
@@ -238,8 +237,7 @@ void open_sound_modal(lv_event_t * e) {
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     int y = 70;
 
-    snd_switch_row(p, y, tr("Geluid", "Sound"), &settings.sound_enabled);
-    y += 86;
+    modal_add_enable(tr("Inschakelen", "Enable"), settings.sound_enabled, on_snd_switch, &settings.sound_enabled);
     snd_switch_row(p, y, tr("Nieuwe berichten", "New messages"), &settings.sound_messages);
     y += 86;
     snd_switch_row(p, y, tr("Meldingen van buiten", "Notifications from outside"), &settings.sound_notify);

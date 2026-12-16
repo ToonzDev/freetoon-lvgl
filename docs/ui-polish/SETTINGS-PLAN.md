@@ -1,0 +1,98 @@
+# Settings screens: plan (16 Dec 2026)
+
+Branch `settings-layout`. Mockups: 44 images of all 27 `win_*` screens (see the PR text).
+Model screens: Update and Animations (grid, 2 per row, little scrolling).
+
+## Problems today
+- One column, about 620 of 800 px wide; the right side is empty.
+- Label far left, field far right.
+- Long help text pushes buttons off screen; Display has 20+ rows.
+
+## Reusable parts (new, in `ui_form.c/.h`, built on `ui_page`)
+| Part | What it does | Used by |
+|---|---|---|
+| `ui_page_add_switch()` | Enable switch in the header, next to the X; when off, dims and disables the body (`LV_STATE_DISABLED`, as in Animations) | 14 screens |
+| `ui_form_grid()` | 2 columns, gap 12; a full-width item takes a whole row | all |
+| `ui_form_switch/slider/dropdown/field()` | Card rows with one look; label above field | all |
+| `ui_form_group()` | Card with heading and fields (MQTT Broker / Login) | forms |
+| `ui_form_tabs()` | Tab bar; each tab is one page without scrolling | Display, Calendar, HA, Integrations, Telegram, Waste, Tile slots |
+| `ui_form_note()` | Wrapped help text with a width limit | all |
+
+Each part follows the block rules in STYLEGUIDE section 7 (size from `(w, h)`, no overlap,
+compare before set).
+
+## Header switch: which screens
+Yes: Animations, Calendar, Client mode, Domoticz, Homey, Hue, Home Assistant, MQTT, Telegram,
+Ventilation via Homey, Tile auto-rotate, Sound, Newsreader (ticker), Notifications, PIN, Web access.
+No (no on/off of the whole function): Heating, Integrations, OT Bridge, Display, Waste,
+Weather, UI mode, Presets, Tile slots, Tile assign, Boiler via another Toon.
+
+Open for the user: see the doubt list in the chat (Waste, Weather, Web access, PIN,
+Notifications, Sound, Newsreader, Boiler via another Toon).
+
+## Phases (one PR each, small)
+1. **Header switch** (`ui_page_add_switch`, dimming) on the screens above. No layout change yet.
+   Test: settingstest + a new test "off = body disabled" per screen.
+2. **Form parts** (`ui_form.c`) + a gallery screen `formgrid` in the sim (all parts, NL/EN,
+   dark/light, Toon 1/2) and the layout checker at 0 findings.
+3. **Forms first** (A style): MQTT, Domoticz, Homey, Hue, Web access, PIN, Client, Boiler,
+   OT Bridge, HA Connection tab. Smallest risk, most gain.
+4. **Many-option screens** (B style, tabs): Display, Calendar, Home Assistant, Integrations,
+   Telegram, Waste, Tile slots.
+5. **Small screens**: Presets, Sound, Notifications, Weather, UI mode, Rotate, Slot, Vent Homey.
+6. **Full-screen apps** (WiFi, Z-Wave, BLE, Marketplace, layout editors): own mockups first.
+7. Update README screenshots and STYLEGUIDE section 9.
+
+## Rules for every PR
+- Mock first (done for 1 to 5), then build; Toon 1 binary size and idle redraw checked.
+- Integer maths only; no new fonts; every label in NL and EN.
+- Before/after sheet per screen, Toon 1 and Toon 2.
+- Settings keys and saved values stay the same: no migration.
+
+## Risks
+- Tabs hide settings: keep tab names short and remember the last tab per screen.
+- Dimmed body must also block the on-screen keyboard and open dropdowns.
+- Long Dutch labels in 2 columns: shorten, or give them a full row.
+
+## Status (16 Dec 2026, end of day)
+
+### Done (branch `settings-layout`)
+Phase 1, header enable switch (`ui_page_add_switch`, `modal_add_enable`; body dims 40 % and is gated when off):
+- Animations, Calendar, Client mode (subtitle "Spiegel een master-Toon"), Domoticz, Home Assistant, Homey,
+  Philips Hue, MQTT, Telegram, Ventilation via Homey, Tile auto-rotate, PIN ("Pincode vereist voor
+  wijzigingen"), Notifications (subtitle "Van buiten"), Sound.
+- MQTT also has the grouped form: Broker block (host, port) and Login block (user, password), label above
+  the field, "Apply + restart" at the right.
+- Animations: master switch moved from the body to the header; the old own dimming code is gone.
+- STYLEGUIDE section 9: grouped form, enable switch, button rules (bottom aligned, "do it" at the right),
+  tabs when off, table "Components to use", rules for new screens.
+- Tested in the simulator only: `settingstest` 142 checks, 0 failed (Toon 1 and Toon 2); before/after
+  screenshots of the 14 screens, switch on and off.
+
+### Decided: no header switch
+Waste, Weather (their switches only cover the dim screen, they stay in the screen), Web access (stays a
+switch in the screen), News reader (original row "Nieuwsticker op startscherm" kept), Heating, OT Bridge,
+UI mode, Presets, Tile slots, Tile assign.
+
+### Still to decide
+- Boiler via another Toon: add a header switch (new behaviour), or keep "empty IP = off".
+- Integrations: no master switch; per source a switch in its own block (option B of round 2) or as now.
+
+### To do
+2. **Form parts** `ui_form.c/.h` (grid, switch/slider/dropdown/field rows, group block, tabs, note) and the
+   gallery screen `formgrid`; the layout checker at 0 findings. Not started: the MQTT blocks are still
+   hand-written in `settings_mqtt.c` and must move to the group block.
+3. **Forms** (blocks, label above, buttons rules): Domoticz, Homey, Hue, Web access, PIN, Client mode,
+   Boiler via another Toon, OT Bridge, HA tab Connection.
+4. **Many options** (tabs / blocks):
+   - Display: tabs Start & klok, Dimmen (blocks "Dimmen" and "Helderheid"), Dimscherm.
+   - Calendar (tabs Calendars, View & alerts), Home Assistant (4 tabs), Integrations (4 tabs),
+     Telegram (3 tabs, first tab selected and tab bar dimmed when off), Waste (2 tabs), Tile slots (2 tabs).
+   - Heating: option A (blocks Boiler control and Heating, installation row below; no "current mode" text).
+5. **Small screens**: Presets, Sound, Notifications, Weather, UI mode, Rotate, Slot, Vent Homey (2 columns).
+6. **Full-screen apps** (WiFi, Z-Wave, BLE, Marketplace, layout editors): mockups first.
+7. README screenshots.
+
+### Not checked yet
+Toon 1 binary size and `abi-check`, the layout checker, idle redraw, a real Toon. A test that the body is
+really gated when the switch is off (taps swallowed) is not written; only checked by eye in the screenshots.

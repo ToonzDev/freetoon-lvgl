@@ -74,26 +74,7 @@ static lv_obj_t * sw_anim_dim = NULL;
 static lv_obj_t * sw_anim_wx = NULL;
 static lv_obj_t * lbl_anim_status = NULL;
 
-/* While "Animaties aan" is off, everything else on the page is dimmed and cannot be tapped
- * (LVGL's disabled state keeps taps from the objects; the opacity shows it). */
-#define ANIM_OFF_MAX 24
-static lv_obj_t * anim_off_dim[ANIM_OFF_MAX];   /* dimmed */
-static lv_obj_t * anim_off_dis[ANIM_OFF_MAX];   /* cannot be tapped */
-static int anim_off_ndim = 0, anim_off_ndis = 0;
 static void anim_buttons_colour(anim_effect_t playing);
-
-static void anim_off_add(lv_obj_t * dim, lv_obj_t * dis) {
-    if (dim && anim_off_ndim < ANIM_OFF_MAX) anim_off_dim[anim_off_ndim++] = dim;
-    if (dis && anim_off_ndis < ANIM_OFF_MAX) anim_off_dis[anim_off_ndis++] = dis;
-}
-
-static void anim_enabled_look(int on) {
-    for (int i = 0; i < anim_off_ndim; i++) lv_obj_set_style_opa(anim_off_dim[i], on ? LV_OPA_COVER : LV_OPA_40, 0);
-    for (int i = 0; i < anim_off_ndis; i++) {
-        if (on) lv_obj_clear_state(anim_off_dis[i], LV_STATE_DISABLED);
-        else    lv_obj_add_state(anim_off_dis[i], LV_STATE_DISABLED);
-    }
-}
 
 static void on_anim_enabled_change(lv_event_t * e) {
     lv_obj_t * sw = lv_event_get_target(e);
@@ -103,7 +84,6 @@ static void on_anim_enabled_change(lv_event_t * e) {
         if (lbl_anim_status) lv_label_set_text(lbl_anim_status, "");
         anim_buttons_colour(ANIM_EFFECT_NONE);
     }
-    anim_enabled_look(settings.anim_enabled);
     settings_save();
 }
 
@@ -188,17 +168,13 @@ void open_anim_modal(lv_event_t * e) {
     int y = 72;
 
     /* Four switches, two by two. */
-    sw_anim_en   = anim_switch_cell(p,   4, y,      tr("Animaties aan", "Animations on"),                settings.anim_enabled,          on_anim_enabled_change);
-    sw_anim_bday = anim_switch_cell(p, 404, y,      tr("Verjaardagen", "Birthdays"),                      settings.anim_birthday_enabled, on_anim_bday_change);
-    sw_anim_seas = anim_switch_cell(p,   4, y + 62, tr("Seizoenen en feestdagen", "Seasons and holidays"), settings.anim_seasonal_enabled, on_anim_seas_change);
-    sw_anim_dim  = anim_switch_cell(p, 404, y + 62, tr("In dimstand", "On dim screen"),                   settings.anim_dim_enabled,      on_anim_dim_change);
-    sw_anim_wx   = anim_switch_cell(p,   4, y + 124, tr("Weeranimaties", "Weather animations"),           settings.weather_anim_enabled,  on_weather_anim_change);
-    y += 200;
-    anim_off_ndim = anim_off_ndis = 0;
-    anim_off_add(lv_obj_get_parent(sw_anim_bday), sw_anim_bday);     /* the three switches below the master one */
-    anim_off_add(lv_obj_get_parent(sw_anim_seas), sw_anim_seas);
-    anim_off_add(lv_obj_get_parent(sw_anim_dim), sw_anim_dim);
-    anim_off_add(lv_obj_get_parent(sw_anim_wx), sw_anim_wx);
+    /* The master switch is in the header; while it is off the whole window is dimmed and gated. */
+    sw_anim_en   = modal_add_enable(tr("Inschakelen", "Enable"), settings.anim_enabled, on_anim_enabled_change, NULL);
+    sw_anim_bday = anim_switch_cell(p,   4, y,      tr("Verjaardagen", "Birthdays"),                      settings.anim_birthday_enabled, on_anim_bday_change);
+    sw_anim_seas = anim_switch_cell(p, 404, y,      tr("Seizoenen en feestdagen", "Seasons and holidays"), settings.anim_seasonal_enabled, on_anim_seas_change);
+    sw_anim_dim  = anim_switch_cell(p,   4, y + 62, tr("In dimstand", "On dim screen"),                   settings.anim_dim_enabled,      on_anim_dim_change);
+    sw_anim_wx   = anim_switch_cell(p, 404, y + 62, tr("Weeranimaties", "Weather animations"),           settings.weather_anim_enabled,  on_weather_anim_change);
+    y += 138;
 
     y += 4;
 
@@ -231,7 +207,6 @@ void open_anim_modal(lv_event_t * e) {
         lv_label_set_text(bl, btns[i].label);
         lv_obj_center(bl);
         anim_btn[i] = b;
-        anim_off_add(b, b);
         anim_btn_eff[i] = btns[i].eff;
     }
     /* Stop on a row of its own, at the right; what runs now is written beside it. */
@@ -258,7 +233,4 @@ void open_anim_modal(lv_event_t * e) {
     if (anim_overlay_is_active())
         lv_label_set_text_fmt(lbl_anim_status, "%s: %s", tr("Actief", "Active"), anim_effect_title(anim_overlay_get_current()));
     anim_buttons_colour(anim_overlay_get_current());
-    anim_off_add(stop, stop);
-    anim_off_add(lbl_anim_status, NULL);
-    anim_enabled_look(settings.anim_enabled);
 }

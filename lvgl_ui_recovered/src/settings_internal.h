@@ -13,6 +13,8 @@
 /* A full-screen Settings window (a ui_page overlay: title left, X top right); returns the
  * scrolling body to fill (content starts at y = 70, below the header). panel_h is no longer used. */
 lv_obj_t * modal_open(const char * title, int panel_h);
+lv_obj_t * modal_add_enable(const char * label, int on, lv_event_cb_t cb, void * user_data);   /* header enable switch of the window just opened */
+void modal_set_subtitle(const char * text);
 void modal_close(lv_event_t * e);      /* close the topmost window (e may be NULL) and save */
 extern int g_modal_wide;     /* set just before modal_open(): a near screen-wide content column */
 /* A card row at y with a title (and a value label on the right when out_val_lbl is set). */

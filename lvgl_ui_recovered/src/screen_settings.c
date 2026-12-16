@@ -304,6 +304,20 @@ static int modal_x_hook(void * ud) {
     return 1;
 }
 
+static ui_page_t  g_last_pg;      /* the page and body of the window modal_open() made last */
+static lv_obj_t * g_last_body;
+
+/* The enable switch of the window just opened (see ui_page_add_switch). Call right after modal_open().
+ * Returns the switch; the body is dimmed and gated while it is off. */
+lv_obj_t * modal_add_enable(const char * label, int on, lv_event_cb_t cb, void * user_data) {
+    /* The first row of these windows used to be the enable row, which has its own padding; the
+     * next control now sits right under the header, so give the body a little air at the top. */
+    lv_obj_set_style_pad_top(g_last_body, SY(10), 0);
+    return ui_page_add_switch(&g_last_pg, label, on, cb, user_data, g_last_body);
+}
+/* One line of small dim text under the title of the window just opened. */
+void modal_set_subtitle(const char * text) { ui_page_set_subtitle(&g_last_pg, text); }
+
 lv_obj_t * modal_open(const char * title, int panel_h) {
     /* On the TOP LAYER (UI_PAGE_OVERLAY), not lv_scr_act(): the Settings grid scrolls, and a
      * window parented to the scrolled screen would sit at content-(0,0), above the viewport.
@@ -352,6 +366,8 @@ lv_obj_t * modal_open(const char * title, int panel_h) {
     /* After the caller fills this window, wire a pop-up keyboard to every
      * textarea it created (runs on the next LVGL tick). */
     lv_async_call(settings_attach_kb_async, cur_modal);
+    g_last_pg = pg;
+    g_last_body = body;
     return body;
 }
 

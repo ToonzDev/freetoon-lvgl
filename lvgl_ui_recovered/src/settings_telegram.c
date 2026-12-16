@@ -301,9 +301,7 @@ void open_telegram_modal(lv_event_t * e) {
     int is_t1 = (DISP_VER < 600);
     int y = is_t1 ? 60 : 70;
 
-    lv_obj_t * r_en = panel_row(p, y, tr("Telegram-bot inschakelen", "Telegram bot enabled"), NULL);
-    row_switch(r_en, settings.telegram_enabled, tg_on_enabled);
-    y += is_t1 ? 72 : 88;
+    modal_add_enable(tr("Inschakelen", "Enable"), settings.telegram_enabled, tg_on_enabled, NULL);
 
     tg_lbl_status = lv_label_create(p);
     lv_obj_set_style_text_color(tg_lbl_status, lv_color_hex(THEME_ACCENT_BLUE), 0);

@@ -315,85 +315,77 @@ void open_mqtt_modal(lv_event_t * e) {
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
     int y = 70;
 
-    /* Enabled toggle — lets MQTT be turned off entirely (the broker subscriber
-     * otherwise always runs whenever a host is configured). */
-    lv_obj_t * r_en = panel_row(p, y, tr("MQTT inschakelen", "MQTT enabled"), NULL);
-    row_switch(r_en, settings.mqtt_enabled, on_mqtt_enabled_change);
-    y += 82;
+    /* Enable switch in the header: turns MQTT off entirely (the broker subscriber otherwise always
+     * runs whenever a host is configured) and dims the rest of the window. */
+    modal_add_enable(tr("Inschakelen", "Enable"), settings.mqtt_enabled, on_mqtt_enabled_change, NULL);
 
-    /* Host */
-    lv_obj_t * lbl_h = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_h, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_h, SF(22), 0);
-    lv_label_set_text(lbl_h, tr("Broker-host:", "Broker host:"));
-    lv_obj_align(lbl_h, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_mqtt_host = lv_textarea_create(p); ta_make_numeric(ta_mqtt_host);
-    lv_obj_set_size(ta_mqtt_host, SX(380), SY(44));
-    lv_obj_align(ta_mqtt_host, LV_ALIGN_TOP_LEFT, SX(240), y - 4);
-    lv_textarea_set_one_line(ta_mqtt_host, true);
+    /* Two blocks side by side (STYLEGUIDE section 9, grouped form): BROKER (host, port) and LOGIN
+     * (user, password). Label above each field; the "do it" button is the right-most of its row. */
+    const int cw = 382, cg = 12, card_h = 200;
+    lv_obj_t * card[2];
+    for (int k = 0; k < 2; k++) {
+        card[k] = lv_obj_create(p);
+        lv_obj_set_size(card[k], SX(cw), SY(card_h));
+        lv_obj_align(card[k], LV_ALIGN_TOP_LEFT, SX(4 + k * (cw + cg)), SY(y));
+        lv_obj_set_style_bg_color(card[k], lv_color_hex(THEME_ROW_BG), 0);
+        lv_obj_set_style_border_width(card[k], 0, 0);
+        lv_obj_set_style_radius(card[k], 12, 0);
+        lv_obj_set_style_pad_all(card[k], 0, 0);
+        lv_obj_clear_flag(card[k], LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t * hd = lv_label_create(card[k]);
+        lv_obj_set_style_text_color(hd, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(hd, SF(14), 0);
+        lv_label_set_text(hd, k == 0 ? tr("BROKER", "BROKER") : tr("INLOGGEN (OPTIONEEL)", "LOGIN (OPTIONAL)"));
+        lv_obj_align(hd, LV_ALIGN_TOP_LEFT, SX(14), SY(10));
+    }
+    /* label (small, dim) above a text area, both inside a card */
+    #define MQ_FIELD(card_, lbl_text, ta_var, ypos, wpx) do {                                         \
+        lv_obj_t * lb_ = lv_label_create(card_);                                                      \
+        lv_obj_set_style_text_color(lb_, lv_color_hex(THEME_TEXT_DIM), 0);                            \
+        lv_obj_set_style_text_font(lb_, SF(14), 0);                                                   \
+        lv_label_set_text(lb_, lbl_text);                                                             \
+        lv_obj_align(lb_, LV_ALIGN_TOP_LEFT, SX(14), SY(ypos));                                       \
+        ta_var = lv_textarea_create(card_);                                                           \
+        lv_obj_set_size(ta_var, SX(wpx), SY(44));                                                     \
+        lv_obj_align(ta_var, LV_ALIGN_TOP_LEFT, SX(14), SY((ypos) + 26));                             \
+        lv_textarea_set_one_line(ta_var, true);                                                       \
+    } while (0)
+    MQ_FIELD(card[0], tr("Host", "Host"), ta_mqtt_host, 36, cw - 28);
+    ta_make_numeric(ta_mqtt_host);
     lv_textarea_set_text(ta_mqtt_host, settings.mqtt_host);
-    /* Port — separate text area on the right */
-    lv_obj_t * lbl_p = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_p, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_p, SF(22), 0);
-    lv_label_set_text(lbl_p, tr("Poort:", "Port:"));
-    lv_obj_align(lbl_p, LV_ALIGN_TOP_LEFT, SX(640), y);
-    ta_mqtt_port = lv_textarea_create(p); ta_make_numeric(ta_mqtt_port);
-    lv_obj_set_size(ta_mqtt_port, SX(100), SY(44));
-    lv_obj_align(ta_mqtt_port, LV_ALIGN_TOP_LEFT, SX(720), y - 4);
-    lv_textarea_set_one_line(ta_mqtt_port, true);
+    MQ_FIELD(card[0], tr("Poort", "Port"), ta_mqtt_port, 114, 120);
+    ta_make_numeric(ta_mqtt_port);
     char portbuf[8]; snprintf(portbuf, sizeof(portbuf), "%d",
                               settings.mqtt_port ? settings.mqtt_port : 1883);
     lv_textarea_set_text(ta_mqtt_port, portbuf);
-    y += 60;
-
-    /* User */
-    lv_obj_t * lbl_u = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_u, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_u, SF(22), 0);
-    lv_label_set_text(lbl_u, tr("Gebruiker (opt):", "User (opt):"));
-    lv_obj_align(lbl_u, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_mqtt_user = lv_textarea_create(p);
-    lv_obj_set_size(ta_mqtt_user, SX(380), SY(44));
-    lv_obj_align(ta_mqtt_user, LV_ALIGN_TOP_LEFT, SX(240), y - 4);
-    lv_textarea_set_one_line(ta_mqtt_user, true);
+    MQ_FIELD(card[1], tr("Gebruiker", "User"), ta_mqtt_user, 36, cw - 28);
     lv_textarea_set_text(ta_mqtt_user, settings.mqtt_user);
-    y += 60;
-
-    /* Pass */
-    lv_obj_t * lbl_pw = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_pw, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_pw, SF(22), 0);
-    lv_label_set_text(lbl_pw, tr("Wachtwoord (opt):", "Pass (opt):"));
-    lv_obj_align(lbl_pw, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_mqtt_pass = lv_textarea_create(p);
-    lv_obj_set_size(ta_mqtt_pass, SX(380), SY(44));
-    lv_obj_align(ta_mqtt_pass, LV_ALIGN_TOP_LEFT, SX(240), y - 4);
-    lv_textarea_set_one_line(ta_mqtt_pass, true);
+    MQ_FIELD(card[1], tr("Wachtwoord", "Password"), ta_mqtt_pass, 114, cw - 28);
     lv_textarea_set_password_mode(ta_mqtt_pass, true);
     lv_textarea_set_text(ta_mqtt_pass, settings.mqtt_pass);
-    y += 60;
+    #undef MQ_FIELD
+    y += card_h + 14;
 
-    /* Test / Discover / Apply buttons */
+    /* Test / Discover on the left, Apply (the "do it" button) at the right edge */
     lv_obj_t * b_test = lv_btn_create(p);
-    lv_obj_set_size(b_test, SX(220), SY(50));
-    lv_obj_align(b_test, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_set_size(b_test, SX(200), SY(50));
+    lv_obj_align(b_test, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
     lv_obj_set_style_bg_color(b_test, lv_color_hex(0x2a4060), 0);
     lv_obj_add_event_cb(b_test, on_mqtt_test_click, LV_EVENT_CLICKED, NULL);
     lv_obj_t * bl1 = lv_label_create(b_test);
     lv_label_set_text(bl1, tr("Verbinding testen", "Test connection")); lv_obj_center(bl1);
 
     lv_obj_t * b_disc = lv_btn_create(p);
-    lv_obj_set_size(b_disc, SX(250), SY(50));
-    lv_obj_align(b_disc, LV_ALIGN_TOP_LEFT, SX(240), y);
+    lv_obj_set_size(b_disc, SX(240), SY(50));
+    lv_obj_align(b_disc, LV_ALIGN_TOP_LEFT, SX(216), SY(y));
     lv_obj_set_style_bg_color(b_disc, lv_color_hex(0x2a4060), 0);
     lv_obj_add_event_cb(b_disc, on_mqtt_discover_click, LV_EVENT_CLICKED, NULL);
     lv_obj_t * bl2 = lv_label_create(b_disc);
     lv_label_set_text(bl2, tr("Topics ontdekken (5s)", "Discover topics (5s)")); lv_obj_center(bl2);
 
     lv_obj_t * b_apply = lv_btn_create(p);
-    lv_obj_set_size(b_apply, SX(200), SY(50));
-    lv_obj_align(b_apply, LV_ALIGN_TOP_LEFT, SX(500), y);
+    lv_obj_set_size(b_apply, SX(230), SY(50));
+    lv_obj_align(b_apply, LV_ALIGN_TOP_LEFT, SX(4 + 2 * cw + cg - 230), SY(y));
     lv_obj_set_style_bg_color(b_apply, lv_color_hex(0xc06030), 0);
     lv_obj_add_event_cb(b_apply, on_mqtt_apply_click, LV_EVENT_CLICKED, NULL);
     lv_obj_t * bl3 = lv_label_create(b_apply);
