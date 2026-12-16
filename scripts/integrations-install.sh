@@ -8,8 +8,11 @@
 # Usage:
 #   integrations-install.sh <integration-id>
 #   integrations-install.sh install <integration-id>
-#   integrations-install.sh remove <integration-id>
-#   integrations-install.sh uninstall <integration-id>
+#   integrations-install.sh remove <integration-id> [--purge]
+#   integrations-install.sh uninstall <integration-id> [--purge]
+#     An app may keep data that must outlive a reinstall (ToonChat: its identity
+#     key, so its chat id stays the same) in /mnt/data/integrations-data/<id>/.
+#     A remove leaves that folder; --purge deletes it as well.
 #   integrations-install.sh rewire <integration-id>   (installed app: new-style inittab row)
 #   integrations-install.sh run <integration-id>      (what the inittab row runs)
 
@@ -17,6 +20,7 @@ set -eu
 
 CATALOG_URL=https://raw.githubusercontent.com/ToonzDev/freetoon-integrations/main/catalog/index.json
 INTEGRATIONS_DIR=/mnt/data/integrations
+DATA_DIR=/mnt/data/integrations-data     # app data kept on remove (see Usage)
 LOG=/var/volatile/tmp/integration_install.log
 
 log()  { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
@@ -47,6 +51,8 @@ ACTION="install"
 if [ "${1:-}" = "remove" ] || [ "${1:-}" = "uninstall" ]; then
     ACTION="remove"
     ID="${2:-}"
+    PURGE=0
+    [ "${3:-}" = "--purge" ] && PURGE=1
 elif [ "${1:-}" = "install" ]; then
     ACTION="install"
     ID="${2:-}"
@@ -57,7 +63,11 @@ else
     ID="${1:-}"
 fi
 
-[ -n "$ID" ] || die "usage: $0 [install|remove|uninstall|rewire] <integration-id>"
+[ -n "$ID" ] || die "usage: $0 [install|remove|uninstall|rewire] <integration-id> [--purge]"
+# The id names folders that get rm -rf'd: letters, digits, '-' and '_' only (no '/', no '..').
+case "$ID" in
+    *[!A-Za-z0-9_-]*|-*) die "invalid integration id '$ID'" ;;
+esac
 
 # Inittab row ids for this integration:
 #   ROW_ID    current: 'i' + 3 hex chars of md5(id) - never collides with stock daemons
@@ -145,6 +155,7 @@ if [ "$ACTION" = "remove" ] && [ "$RETOON" = 1 ]; then
     kill_cmdline "$OWN_DIR"
     rm -rf "$INTEGRATIONS_DIR/$ID"
     rm -f "/var/volatile/tmp/integration-$ID.log"
+    if [ "$PURGE" = 1 ]; then rm -rf "$DATA_DIR/$ID"; log "removed the data of '$ID' too"; fi
     log "uninstalled '$ID' successfully"
     exit 0
 fi
@@ -156,6 +167,7 @@ if [ "$ACTION" = "remove" ]; then
     kill -HUP 1 2>/dev/null || telinit q 2>/dev/null || true
     rm -rf "$INTEGRATIONS_DIR/$ID"
     rm -f "/var/volatile/tmp/integration-$ID.log"
+    if [ "$PURGE" = 1 ]; then rm -rf "$DATA_DIR/$ID"; log "removed the data of '$ID' too"; fi
     log "uninstalled '$ID' successfully"
     exit 0
 fi

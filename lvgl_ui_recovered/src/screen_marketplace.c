@@ -35,6 +35,9 @@
 
 #define CATALOG_URL "https://raw.githubusercontent.com/ToonzDev/freetoon-integrations/main/catalog/index.json"
 #define INSTALL_HELPER "/mnt/data/integrations-install.sh"
+/* Data an app keeps across a reinstall (ToonChat: its identity key, so the chat id stays);
+ * integrations-install.sh "remove <id>" leaves it, "--purge" deletes it. */
+#define INTEG_DATA_DIR "/mnt/data/integrations-data"
 
 
 static lv_obj_t * scr_root = NULL;
@@ -60,6 +63,7 @@ typedef struct {
     volatile int action_status; /* 0=idle, 1=installing, 2=uninstalling, 3=err_install, 4=err_uninstall, 5=restarting */
     int is_installed;
     int is_updating;
+    int purge;                  /* uninstall: also delete its data folder (--purge) */
 } integration_t;
 
 /* Apps kept from the catalog. It was 16, and the 17th app in the catalog
@@ -341,7 +345,7 @@ static void * uninstall_thread(void * arg) {
 #else
     if (!sh_is_ident(e->id, 32)) { e->action_status = 3; return NULL; }
     char cmd[256];
-    snprintf(cmd, sizeof cmd, "%s remove %s", INSTALL_HELPER, e->id);
+    snprintf(cmd, sizeof cmd, "%s remove %s%s", INSTALL_HELPER, e->id, e->purge ? " --purge" : "");
     int rc = system(cmd);
     /* No rm -rf fallback here: when the helper refuses, it is because the
      * integration's inittab rows could not be dropped, and deleting the files
@@ -369,6 +373,112 @@ static void * uninstall_thread(void * arg) {
 #endif
 }
 
+#ifndef WASM_BUILD
+static void start_uninstall(integration_t * ent, int purge) {
+    ent->purge = purge;
+    ent->action_status = 2;
+    if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Verwijderen...", "Removing..."));
+    if (ent->btn_action)
+        lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
+    pthread_t t;
+    if (pthread_create(&t, NULL, uninstall_thread, ent) == 0)
+        pthread_detach(t);
+    else
+        ent->action_status = 4;
+}
+
+/* ---- "Verwijderen" of an app with a data folder: keep the data, or delete it too ---- */
+static lv_obj_t *       s_rm_dlg = NULL;
+static lv_obj_t *       s_rm_sw = NULL;
+static integration_t *  s_rm_ent = NULL;
+
+static void rm_dlg_close(void) {
+    if (s_rm_dlg) lv_obj_del_async(s_rm_dlg);   /* from inside one of its buttons' handlers */
+    s_rm_dlg = NULL; s_rm_sw = NULL; s_rm_ent = NULL;
+}
+static void on_rm_cancel(lv_event_t * e) { (void)e; rm_dlg_close(); }
+static void on_rm_ok(lv_event_t * e) {
+    (void)e;
+    integration_t * ent = s_rm_ent;
+    int purge = s_rm_sw && lv_obj_has_state(s_rm_sw, LV_STATE_CHECKED);
+    rm_dlg_close();
+    if (ent && ent->action_status == 0) start_uninstall(ent, purge);
+}
+static lv_obj_t * rm_dlg_btn(lv_obj_t * parent, const char * text, uint32_t bg, lv_align_t al, lv_event_cb_t cb) {
+    lv_obj_t * b = lv_btn_create(parent);
+    lv_obj_set_size(b, SX(250), SY(60));
+    lv_obj_align(b, al, 0, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, SF(22), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_center(l);
+    return b;
+}
+static void rm_dlg_open(integration_t * ent) {
+    if (s_rm_dlg || !scr_root) return;
+    s_rm_ent = ent;
+    /* full-screen backdrop on the screen itself (goes with it), eats the taps behind it */
+    s_rm_dlg = lv_obj_create(scr_root);
+    lv_obj_remove_style_all(s_rm_dlg);
+    lv_obj_set_size(s_rm_dlg, DISP_HOR, DISP_VER);
+    lv_obj_set_pos(s_rm_dlg, 0, 0);
+    lv_obj_set_style_bg_color(s_rm_dlg, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_rm_dlg, LV_OPA_60, 0);
+    lv_obj_add_flag(s_rm_dlg, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(s_rm_dlg, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t * p = lv_obj_create(s_rm_dlg);
+    lv_obj_set_size(p, SX(640), SY(360));
+    lv_obj_center(p);
+    lv_obj_set_style_bg_color(p, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_color(p, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_radius(p, 16, 0);
+    lv_obj_set_style_pad_all(p, SX(20), 0);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t * t = lv_label_create(p);
+    lv_label_set_text_fmt(t, tr("%s verwijderen?", "Uninstall %s?"), ent->name);
+    lv_obj_set_style_text_font(t, SF(26), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    lv_obj_t * b = lv_label_create(p);
+    lv_obj_set_width(b, SX(600));
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(b, tr("Je gegevens van deze app blijven bewaard, zodat je ze terugkrijgt als je "
+                            "de app later opnieuw installeert (bij ToonChat: je chat-id, contacten en berichten).",
+                            "Your data of this app is kept, so you get it back when you install the app "
+                            "again later (for ToonChat: your chat id, contacts and messages)."));
+    lv_obj_set_style_text_font(b, SF(18), 0);
+    lv_obj_set_style_text_color(b, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, SY(46));
+
+    lv_obj_t * sl = lv_label_create(p);
+    lv_label_set_text(sl, tr("Ook mijn gegevens wissen", "Also delete my data"));
+    lv_obj_set_style_text_font(sl, SF(20), 0);
+    lv_obj_set_style_text_color(sl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(sl, LV_ALIGN_LEFT_MID, 0, SY(40));
+    s_rm_sw = lv_switch_create(p);
+    lv_obj_set_size(s_rm_sw, SX(84), SY(42));
+    lv_obj_align(s_rm_sw, LV_ALIGN_RIGHT_MID, 0, SY(40));
+
+    rm_dlg_btn(p, tr("Annuleren", "Cancel"), 0x44556a, LV_ALIGN_BOTTOM_LEFT, on_rm_cancel);
+    rm_dlg_btn(p, tr("Verwijderen", "Uninstall"), 0xcc5544, LV_ALIGN_BOTTOM_RIGHT, on_rm_ok);
+}
+
+static int has_data_dir(const char * id) {
+    char path[160];
+    struct stat st;
+    snprintf(path, sizeof path, "%s/%s", INTEG_DATA_DIR, id);
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+#endif
+
 static void on_action_clicked(lv_event_t * e) {
     integration_t * ent = (integration_t *)lv_event_get_user_data(e);
     if (!ent) return;
@@ -388,15 +498,8 @@ static void on_action_clicked(lv_event_t * e) {
                 lv_label_set_text(ent->btn_action_lbl, tr("Helper nodig", "Need helper"));
             return;
         }
-        ent->action_status = 2;
-        if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Verwijderen...", "Removing..."));
-        if (ent->btn_action)
-            lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
-        pthread_t t;
-        if (pthread_create(&t, NULL, uninstall_thread, ent) == 0)
-            pthread_detach(t);
-        else
-            ent->action_status = 4;
+        if (has_data_dir(ent->id)) rm_dlg_open(ent);   /* keep or delete its data? */
+        else start_uninstall(ent, 0);
 #endif
     } else {
         /* Plugin ABI gate: the loader would refuse this build's plugin. */
@@ -801,6 +904,9 @@ static void on_scr_deleted(lv_event_t * e) {
     list_box = NULL;
     status_lbl = NULL;
     s_btn_upd_all = NULL;
+#ifndef WASM_BUILD
+    s_rm_dlg = NULL; s_rm_sw = NULL; s_rm_ent = NULL;   /* deleted with the screen */
+#endif
     s_btn_upd_all_lbl = NULL;
 }
 
