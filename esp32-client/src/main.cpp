@@ -116,7 +116,9 @@ static void parse_state(const String &json) {
     g_setpoint = doc["setpoint"]      | NAN;
     g_pressure = doc["water_pressure"]| NAN;
     g_humid    = doc["humidity"]      | NAN;
-    g_program  = doc["program_state"] | -1;
+    /* active_state is the live preset (0..3, -1 none); program_state is the
+     * schedule mode (manual/base/override/locked) and no preset index. */
+    g_program  = doc["active_state"]  | -1;
     g_burner   = doc["burner_on"]     | 0;
     g_eco2     = doc["eco2"]          | 0;
     g_tvoc     = doc["tvoc"]          | 0;

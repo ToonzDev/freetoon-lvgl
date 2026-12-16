@@ -7,7 +7,7 @@
 #include "retoon_bridge.h"
 #include "msgstore.h"
 #include "lvgl/lvgl.h"
-#include "fbdev.h"   /* vendored copy: cutout + page-flip extras (not the submodule's) */
+#include "fbdev.h"   /* vendored copy: Toon 1 RGB565 mode, video cutout, pan reset (not the submodule's) */
 #include "lv_drivers/indev/evdev.h"
 #include "bootpick.h"
 #include "boxtalk.h"

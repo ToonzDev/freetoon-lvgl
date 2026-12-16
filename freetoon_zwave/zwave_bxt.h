@@ -34,7 +34,7 @@ int  zw_bxt_attach_fd(zw_bxt_t *bxt, int fd);
 
 void zw_bxt_close(zw_bxt_t *bxt);
 
-/* Re-send ssdp:alive discovery frame. */
+/* (Re-)send the discovery frames: ssdp:connect, then ssdp:alive. */
 int  zw_bxt_announce(zw_bxt_t *bxt);
 
 /* Non-blocking/select-backed read of incoming BoxTalk frames. */

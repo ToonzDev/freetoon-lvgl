@@ -120,8 +120,11 @@ static void handle(int c, const char *peer) {
         n += k; req[n] = 0;
         if (strstr(req, "\r\n\r\n")) break;   /* end of headers */
     }
-    /* Bytes after the blank line are not forwarded to the bus: a client must
-     * wait for the 200 before it sends its first BoxTalk frame. */
+    /* A client may send its first BoxTalk bytes without waiting for the 200;
+     * those can arrive in the same read as the headers. Keep them, so they
+     * go to the bus once the tunnel is open. */
+    const char *hend = strstr(req, "\r\n\r\n");
+    int body_off = hend ? (int)(hend - req) + 4 : n;
 
     int ok = (g_authb64_len == 0);            /* no auth file => open (logged) */
     if (g_authb64_len > 0) {
@@ -151,6 +154,9 @@ static void handle(int c, const char *peer) {
     }
     send_str(c, "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\n\r\n");
     fprintf(stderr, "[boxtalk_proxy] %s -> 200 (tunnel open)\n", peer);
+    if (n > body_off && write(bus, req + body_off, n - body_off) != n - body_off) {
+        close(bus); close(c); return;
+    }
     splice_loop(c, bus);
     close(bus); close(c);
 }

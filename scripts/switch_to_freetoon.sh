@@ -8,14 +8,17 @@ set -e
 # Prevent being killed if parent process (e.g. qt-gui / TSC child) exits
 trap '' HUP TERM INT
 
+# `which`, not `command -v`: Toon 1's busybox sh has no `command` builtin.
+have() { which "$1" >/dev/null 2>&1; }
+
 # Decouple from parent process group / session so init killing startqt does not kill this script
 if [ "${SWITCH_DETACHED:-0}" != "1" ]; then
     export SWITCH_DETACHED=1
-    if command -v setsid >/dev/null 2>&1; then
+    if have setsid; then
         exec setsid "$0" "$@"
-    elif command -v busybox >/dev/null 2>&1 && busybox --list 2>/dev/null | grep -q '^setsid$'; then
+    elif have busybox && busybox --list 2>/dev/null | grep -q '^setsid$'; then
         exec busybox setsid "$0" "$@"
-    elif command -v python >/dev/null 2>&1; then
+    elif have python; then
         exec python -c "import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])" "$0" "$@"
     fi
 fi
@@ -71,13 +74,14 @@ if ! is_installed; then
         fi
     done
 
-    TMP_INSTALLER="/tmp/freetoon_install_$$.sh"
+    # /var/volatile/tmp (made above): the /tmp symlink is broken on some Toons.
+    TMP_INSTALLER="/var/volatile/tmp/freetoon_install_$$.sh"
     if [ -z "$INSTALLER" ]; then
         log "Fetching latest install.sh from GitHub..."
-        if command -v curl >/dev/null 2>&1; then
+        if have curl; then
             curl -fsSL -4 --connect-timeout 10 --max-time 60 -o "$TMP_INSTALLER" "$REPO_INSTALL_URL" 2>/dev/null || \
             curl -k -fsSL --connect-timeout 10 --max-time 60 -o "$TMP_INSTALLER" "$REPO_INSTALL_URL" 2>/dev/null || true
-        elif command -v wget >/dev/null 2>&1; then
+        elif have wget; then
             wget --no-check-certificate -q -O "$TMP_INSTALLER" "$REPO_INSTALL_URL" 2>/dev/null || true
         fi
 

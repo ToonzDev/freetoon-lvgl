@@ -121,9 +121,10 @@ static void logmsg(const char *fmt, ...) {
     strftime(ts, sizeof(ts), "%H:%M:%S", &tm);
     fprintf(stderr, "[bridge %s] ", ts);
     if (g_log) fprintf(g_log, "[bridge %s] ", ts);
-    va_list a; va_start(a, fmt); vfprintf(stderr, fmt, a);
+    /* A va_list is used up by vfprintf: end it and start it again for the
+     * second write. */
+    va_list a; va_start(a, fmt); vfprintf(stderr, fmt, a); va_end(a);
     if (g_log) { va_start(a, fmt); vfprintf(g_log, fmt, a); va_end(a); }
-    va_end(a);
     fputc('\n', stderr); if (g_log) { fputc('\n', g_log); fflush(g_log); }
 }
 

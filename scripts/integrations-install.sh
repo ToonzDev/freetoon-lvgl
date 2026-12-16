@@ -200,7 +200,9 @@ fi
 
 if [ -n "$URL" ]; then
     log "installing '$ID' from $URL"
-    TGZ=/tmp/integration.$$.tgz                  # RAM on both systems
+    # RAM on stock and ReToon; not /tmp, whose symlink is broken on some Toons.
+    mkdir -p /var/volatile/tmp 2>/dev/null || true
+    TGZ=/var/volatile/tmp/integration.$$.tgz
     STAGE="$INTEGRATIONS_DIR/.$ID.new"
     rm -rf "$STAGE"
     curl -fsSL --max-time 60 "$URL" -o "$TGZ" || { rm -f "$TGZ"; die "tarball fetch failed"; }

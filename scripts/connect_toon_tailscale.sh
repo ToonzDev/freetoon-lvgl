@@ -1,11 +1,12 @@
-#!/bin/sh
+#!/usr/bin/env bash
 #
 # connect_toon_tailscale.sh — ONE-CLICK Tailscale bring-up for a Toon.
 #
 # Run this on a laptop that is on the SAME LAN as the Toon. It auto-discovers
 # the Toon on your network (or you pass/enter its IP), SSHes in, installs the
 # static arm Tailscale build into /mnt/data (survives firmware updates),
-# wires an inittab respawn row, and joins your tailnet.
+# wires an inittab respawn row, and joins your tailnet. Runs under bash (the
+# port scan falls back to /dev/tcp when nc is missing).
 #
 # Usage:
 #   ./connect_toon_tailscale.sh                      # auto-discover, prompt for user/pass
@@ -25,7 +26,9 @@
 #     recommended, from https://login.tailscale.com/admin/settings/keys).
 #
 # Optional env:
-#   HOSTNAME    name in the Tailscale admin console (default: the Toon's hostname)
+#   TS_HOSTNAME name in the Tailscale admin console (default: the Toon's hostname)
+#   TS_TAGS     tags to advertise, e.g. tag:toon (default none; the tailnet ACL
+#               must allow the tag, else `tailscale up` fails)
 #   TS_VERSION  pin a tailscale build (default 1.78.1)
 #   SUBNET      override the /24 to scan (e.g. 192.168.1) — skips auto-detect
 #
@@ -36,7 +39,9 @@ set -eu
 
 TS_VERSION="${TS_VERSION:-1.78.1}"
 AUTHKEY="${AUTHKEY:-}"
-TS_HOSTNAME="${HOSTNAME:-}"   # beware: bash (also /bin/sh on macOS) sets HOSTNAME to the laptop name
+# Not HOSTNAME: bash sets that to the laptop's name, which the Toon would get.
+TS_HOSTNAME="${TS_HOSTNAME:-}"
+TS_TAGS="${TS_TAGS:-}"
 
 log()  { echo "[oneclick] $*"; }
 err()  { echo "[oneclick] ERROR: $*" >&2; }
@@ -57,7 +62,7 @@ POS2=""
 POS_COUNT=0
 for a in "$@"; do
     case "$a" in
-        -h|--help)   sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)   sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         --uninstall) DO_UNINSTALL=1 ;;
         auto|AUTO)   FORCE_DISCOVER=1 ;;
         *)
@@ -252,7 +257,7 @@ ID=tsd
         fi
     fi
 }
-pkill -x tailscaled 2>/dev/null || true
+killall tailscaled 2>/dev/null || pkill -x tailscaled 2>/dev/null || true   # no pkill on Toon 1
 rm -rf /mnt/data/tailscale
 rm -f /var/run/tailscaled.sock
 kill -HUP 1
@@ -268,7 +273,7 @@ fi
 # the local shell from expanding anything inside the here-doc.
 # ---------------------------------------------------------------------------
 log "connecting to ${TOON_USER}@${TOON_IP} ..."
-run_ssh "AUTHKEY='${AUTHKEY}' TS_HOSTNAME='${TS_HOSTNAME}' TS_VERSION='${TS_VERSION}' sh -s" <<'REMOTE'
+run_ssh "AUTHKEY='${AUTHKEY}' TS_HOSTNAME='${TS_HOSTNAME}' TS_TAGS='${TS_TAGS}' TS_VERSION='${TS_VERSION}' sh -s" <<'REMOTE'
 set -eu
 
 INSTALL_DIR=/mnt/data/tailscale
@@ -289,19 +294,20 @@ mkdir -p "$INSTALL_DIR" "$STATE_DIR"
 
 if [ ! -x "$TSD" ] || [ ! -x "$TSC" ]; then
     log "downloading $TARBALL_URL"
-    cd /tmp
+    # /var/volatile/tmp: the /tmp symlink is broken on some Toons.
+    TMPD=/var/volatile/tmp
+    mkdir -p "$TMPD"
+    cd "$TMPD"
     rm -f tailscale.tgz
-    if command -v curl >/dev/null 2>&1; then
-        curl -fsSL -o tailscale.tgz "$TARBALL_URL" || die "download failed — Toon needs internet + DNS"
-    else
-        wget -q -O tailscale.tgz "$TARBALL_URL" || die "download failed — Toon needs internet + DNS"
-    fi
-    rm -rf /tmp/ts_unpack && mkdir -p /tmp/ts_unpack
-    tar -xzf tailscale.tgz -C /tmp/ts_unpack
-    cp -f /tmp/ts_unpack/tailscale_*_arm/tailscaled "$TSD"
-    cp -f /tmp/ts_unpack/tailscale_*_arm/tailscale  "$TSC"
+    # curl first, wget if curl is missing or fails (no `command -v` on Toon 1).
+    { curl -fsSL -o tailscale.tgz "$TARBALL_URL" 2>/dev/null ||
+      wget -q -O tailscale.tgz "$TARBALL_URL"; } || die "download failed — Toon needs internet + DNS"
+    rm -rf "$TMPD/ts_unpack" && mkdir -p "$TMPD/ts_unpack"
+    tar -xzf tailscale.tgz -C "$TMPD/ts_unpack"
+    cp -f "$TMPD"/ts_unpack/tailscale_*_arm/tailscaled "$TSD"
+    cp -f "$TMPD"/ts_unpack/tailscale_*_arm/tailscale  "$TSC"
     chmod +x "$TSD" "$TSC"
-    rm -rf /tmp/ts_unpack /tmp/tailscale.tgz
+    rm -rf "$TMPD/ts_unpack" "$TMPD/tailscale.tgz"
     log "installed tailscale ${TS_VERSION}"
 else
     log "tailscale already present, reusing"
@@ -323,26 +329,31 @@ else
     fi
 fi
 
-pkill -x tailscaled 2>/dev/null || true
+killall tailscaled 2>/dev/null || pkill -x tailscaled 2>/dev/null || true   # no pkill on Toon 1
 sleep 1
 kill -HUP 1
 log "tailscaled starting ..."
 
 i=0
-while [ ! -S "$SOCKET" ] && [ $i -lt 30 ]; do sleep 0.5; i=$((i+1)); done
+while [ ! -S "$SOCKET" ] && [ $i -lt 15 ]; do sleep 1; i=$((i+1)); done   # busybox sleep: whole seconds
 [ -S "$SOCKET" ] || die "tailscaled didn't open $SOCKET — see /var/volatile/tmp/tailscaled.log"
 
 HN="${TS_HOSTNAME:-$(hostname 2>/dev/null || echo toon)}"
+
+# Tags only when asked: `tailscale up` refuses a tag the tailnet ACL does not
+# allow for this user or key.
+TAGS=""
+[ -n "$TS_TAGS" ] && TAGS="--advertise-tags=$TS_TAGS"
 
 if [ -n "$AUTHKEY" ]; then
     log "joining tailnet as '$HN' with auth-key (unattended)"
     "$TSC" --socket="$SOCKET" up \
         --auth-key="$AUTHKEY" --hostname="$HN" \
-        --accept-routes=false --advertise-tags=tag:toon --ssh \
+        --accept-routes=false $TAGS --ssh \
         || die "tailscale up failed — see log"
 else
     log "joining tailnet as '$HN' — OPEN THE URL BELOW IN YOUR BROWSER:"
-    "$TSC" --socket="$SOCKET" up --hostname="$HN" --ssh \
+    "$TSC" --socket="$SOCKET" up --hostname="$HN" $TAGS --ssh \
         || die "tailscale up failed — see log"
 fi
 

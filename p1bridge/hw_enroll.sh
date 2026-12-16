@@ -21,10 +21,14 @@ case "$RAW" in
   *)       NAME="local/$RAW" ;;
 esac
 
+# Scratch files: /var/volatile/tmp on a Toon (its /tmp symlink can be
+# broken), the usual temp dir on any other host.
+if [ -d /var/volatile/tmp ]; then TMPD=/var/volatile/tmp; else TMPD="${TMPDIR:-/tmp}"; fi
+
 echo "Probing v2 readiness on $IP ..."
-PROBE=$(curl -k -s --max-time 3 -o /tmp/hw_probe.json -w '%{http_code}' \
+PROBE=$(curl -k -s --max-time 3 -o "$TMPD/hw_probe.json" -w '%{http_code}' \
              "https://$IP/api" 2>/dev/null)
-BODY=$(cat /tmp/hw_probe.json 2>/dev/null)
+BODY=$(cat "$TMPD/hw_probe.json" 2>/dev/null)
 echo "  http=$PROBE body=$BODY"
 # v2 ready signal:
 #   401 + "user:unauthorized"   = v2 on, no token (expected pre-enrolment)
@@ -37,30 +41,30 @@ case "$PROBE/$BODY" in
   *) echo "  device does not look v2-ready (https://$IP/api responded $PROBE)."
      exit 3 ;;
 esac
-rm -f /tmp/hw_probe.json
+rm -f "$TMPD/hw_probe.json"
 
 echo
 echo "Press and hold the WiFi/pair button on the device for 1-3 seconds NOW."
 echo "Polling POST /api/user every 1s (timeout 60s)..."
 
 for i in $(seq 1 60); do
-  RESP=$(curl -k -s -o /tmp/hw_resp.json -w '%{http_code}' \
+  RESP=$(curl -k -s -o "$TMPD/hw_resp.json" -w '%{http_code}' \
               -X POST "https://$IP/api/user" \
               -H 'Content-Type: application/json' \
               --data "{\"name\":\"$NAME\"}" 2>/dev/null)
   case "$RESP" in
     200)
       # response is either {"token":"..."} or {"user":"..."} depending on fw
-      TOKEN=$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' /tmp/hw_resp.json)
-      [ -z "$TOKEN" ] && TOKEN=$(sed -n 's/.*"user":"\([^"]*\)".*/\1/p' /tmp/hw_resp.json)
+      TOKEN=$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$TMPD/hw_resp.json")
+      [ -z "$TOKEN" ] && TOKEN=$(sed -n 's/.*"user":"\([^"]*\)".*/\1/p' "$TMPD/hw_resp.json")
       echo
       echo "OK — token for $IP ($NAME):"
       echo "  $TOKEN"
-      echo "  (raw response: $(cat /tmp/hw_resp.json))"
+      echo "  (raw response: $(cat "$TMPD/hw_resp.json"))"
       echo
       echo "Add to /mnt/data/p1bridge.conf  (one line per device):"
       echo "  $IP=$TOKEN"
-      rm -f /tmp/hw_resp.json
+      rm -f "$TMPD/hw_resp.json"
       exit 0
       ;;
     403) printf "." ;;     # waiting for button press

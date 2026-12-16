@@ -28,7 +28,7 @@ Options:
   --rows N         screens per sheet (default 3)
   --out DIR        output directory (default ./sim_sheets_out)
 
-Needs: Docker with the image freetoon-sim:1 (see .kiro/steering/freetoon.md), submodules
+Needs: Docker with the image freetoon-sim:1 (the one scripts/sim_docker.sh uses), submodules
 checked out in --new, Pillow on the host. The container installs faketime (needs network).
 Worktrees have a .git *file* pointing outside the container: the build copy drops it and
 git-inits lvgl/ (the Makefile applies patches/lvgl-*.patch with `git apply`).

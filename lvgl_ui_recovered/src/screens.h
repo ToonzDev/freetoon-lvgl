@@ -67,7 +67,8 @@ lv_coord_t dim_temp_center_dx(lv_obj_t * lbl);
 lv_coord_t dim_dot_center_dx(lv_obj_t * lbl);
 lv_coord_t dim_clock_colon_dx(lv_obj_t * h, lv_obj_t * m);
 /* Dim screens: outside temperature in the big room-temp font. Picks the
- * longest of "8.4°C" / "8.4°" / "8°" that fits max_w with the label's font. */
+ * longer of "8.4°" / "8°" that fits max_w with the label's font ("8°" when
+ * neither fits). */
 void dim_set_outside_temp(lv_obj_t * lbl, float t, lv_coord_t max_w);
 /* Dim screens, forecast strip (#49): one column per day = weather icon (in a
  * lighter tint) with the weekday and the day's maximum temperature next to
