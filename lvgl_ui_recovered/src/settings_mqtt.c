@@ -287,8 +287,10 @@ static void on_mqtt_apply_click(lv_event_t * e) {
     settings_save();
     /* Also mirror to /mnt/data/mqtt.cfg: the Itho status subscriber
      * (ventilation.c) and the HA discovery push (ha_mqtt.c) read that file.
-     * Its format is "host:user:pass": no port (both use 1883), and a ':'
-     * in the user name would split the line wrongly. */
+     * Its format stays "host:user:pass" (older readers take anything after
+     * the second ':' as the password, so no port field); both readers take
+     * the port from settings.mqtt_port when the host matches. A ':' in the
+     * user name would split the line wrongly. */
     FILE * f = fopen("/mnt/data/mqtt.cfg", "w");
     if (f) {
         fprintf(f, "%s:%s:%s\n", settings.mqtt_host, settings.mqtt_user,

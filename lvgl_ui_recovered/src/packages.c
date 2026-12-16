@@ -30,11 +30,12 @@ static banner_t        g_banners[BANNER_MAX];
 static int             g_banner_count = 0;
 static pthread_mutex_t g_banner_mtx = PTHREAD_MUTEX_INITIALIZER;
 
-/* Cache of (key → status) so we only banner on advancement. Capped and
- * never pruned: once CACHE_MAX keys are in it, a new key is not stored, so
- * that order is bannered again on every state message. */
+/* Cache of (key → status) so we only banner on advancement. Each complete
+ * state map prunes the keys that are no longer in it (orders HA dropped), and
+ * when the cache is still full the oldest key makes room: an order that
+ * cannot be stored would be bannered again on every retained state message. */
 #define CACHE_MAX 64
-typedef struct { char key[96]; char status[16]; } cache_e_t;
+typedef struct { char key[96]; char status[16]; int seen; } cache_e_t;
 static cache_e_t   g_cache[CACHE_MAX];
 static int         g_cache_count = 0;
 static pthread_mutex_t g_cache_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -73,11 +74,38 @@ static void cache_put(const char * key, const char * status) {
             return;
         }
     }
-    if (g_cache_count < CACHE_MAX) {
-        snprintf(g_cache[g_cache_count].key, sizeof(g_cache[0].key), "%s", key);
-        snprintf(g_cache[g_cache_count].status, sizeof(g_cache[0].status), "%s", status);
-        g_cache_count++;
+    if (g_cache_count >= CACHE_MAX) {       /* still full: drop the oldest */
+        memmove(&g_cache[0], &g_cache[1], sizeof(cache_e_t) * (CACHE_MAX - 1));
+        g_cache_count = CACHE_MAX - 1;
     }
+    snprintf(g_cache[g_cache_count].key, sizeof(g_cache[0].key), "%s", key);
+    snprintf(g_cache[g_cache_count].status, sizeof(g_cache[0].status), "%s", status);
+    g_cache[g_cache_count].seen = 1;
+    g_cache_count++;
+    pthread_mutex_unlock(&g_cache_mtx);
+}
+
+/* Pruning a state map: cache_begin_map() before it, cache_mark_seen() for
+ * each key in it, cache_prune_unseen() once the whole map has been read. */
+static void cache_begin_map(void) {
+    pthread_mutex_lock(&g_cache_mtx);
+    for (int i = 0; i < g_cache_count; i++) g_cache[i].seen = 0;
+    pthread_mutex_unlock(&g_cache_mtx);
+}
+
+static void cache_mark_seen(const char * key) {
+    pthread_mutex_lock(&g_cache_mtx);
+    for (int i = 0; i < g_cache_count; i++)
+        if (!strcmp(g_cache[i].key, key)) { g_cache[i].seen = 1; break; }
+    pthread_mutex_unlock(&g_cache_mtx);
+}
+
+static void cache_prune_unseen(void) {
+    pthread_mutex_lock(&g_cache_mtx);
+    int w = 0;
+    for (int r = 0; r < g_cache_count; r++)
+        if (g_cache[r].seen) { if (w != r) g_cache[w] = g_cache[r]; w++; }
+    g_cache_count = w;
     pthread_mutex_unlock(&g_cache_mtx);
 }
 
@@ -112,6 +140,8 @@ static void banner_push(const char * key, const char * title,
             snprintf(g_banners[i].title, sizeof(g_banners[0].title), "%s", title);
             snprintf(g_banners[i].msg,   sizeof(g_banners[0].msg),   "%s", msg);
             snprintf(g_banners[i].url,   sizeof(g_banners[0].url),   "%s", url ? url : "");
+            sanitize_ascii(g_banners[i].title);   /* as for a new banner below */
+            sanitize_ascii(g_banners[i].msg);
             pthread_mutex_unlock(&g_banner_mtx);
             return;
         }
@@ -225,14 +255,18 @@ static void on_state_map(const unsigned char * payload, size_t len) {
     /* Iterate {"key":{...},"key":{...}} flat dict; only diff status to
      * banner queue. (No nested objects deeper than depth 2.) The topic is
      * retained and the cache starts empty, so after a restart every order
-     * in the map is bannered once. */
+     * in the map is bannered once. Keys that are no longer in a complete
+     * map are dropped from the cache (cache_prune_unseen). */
     const char * p = (const char *)payload;
     const char * end = p + len;
+    int complete = 0;      /* reached the closing '}': safe to prune */
+    cache_begin_map();
     while (p < end && *p != '{') p++;
     if (p < end) p++;
     while (p < end) {
         while (p < end && (*p == ' ' || *p == ',' || *p == '\n' || *p == '\r')) p++;
-        if (p >= end || *p == '}') break;
+        if (p < end && *p == '}') { complete = 1; break; }
+        if (p >= end) break;
         if (*p != '"') break;
         p++;
         char key[96]; size_t kl = 0;
@@ -244,6 +278,7 @@ static void on_state_map(const unsigned char * payload, size_t len) {
         const char * vs = p; int d = 1; p++;
         while (p < end && d) { if (*p == '{') d++; else if (*p == '}') d--; p++; }
         size_t vlen = (size_t)(p - vs);
+        cache_mark_seen(key);
 
         char status[16] = "", label[160] = "", eta[16] = "", url[256] = "";
         extract_field(vs, vlen, "status", status, sizeof(status));
@@ -268,6 +303,7 @@ static void on_state_map(const unsigned char * payload, size_t len) {
         banner_push(key, title, msg, url);
         fprintf(stderr, "[pkg] state-diff banner: %s — %s\n", title, msg);
     }
+    if (complete) cache_prune_unseen();
 }
 
 static void on_mqtt_msg(const char * topic, const unsigned char * payload,
@@ -341,9 +377,11 @@ void packages_banner_attach(lv_obj_t * parent) {
     bw_t * bw = (bw_t *)lv_mem_alloc(sizeof(bw_t));
     if (!bw) return;
     memset(bw, 0, sizeof(*bw));
-    /* Full-width strip at top, ~58px tall. Sits above the screen tiles. */
+    /* Full-width strip at top, ~58px tall. Sits above the screen tiles.
+     * Width follows the display (800 px on a Toon 1): a fixed 1024 stuck
+     * out ~112 px on each side there and cut off the left-aligned text. */
     bw->box = lv_obj_create(parent);
-    lv_obj_set_size(bw->box, 1024, 58);
+    lv_obj_set_size(bw->box, DISP_HOR, SY(58));
     lv_obj_align(bw->box, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_set_style_bg_color(bw->box, lv_color_hex(0x2a4060), 0);
     lv_obj_set_style_bg_opa(bw->box, LV_OPA_COVER, 0);
@@ -359,20 +397,20 @@ void packages_banner_attach(lv_obj_t * parent) {
     bw->lbl_title = lv_label_create(bw->box);
     lv_obj_set_style_text_color(bw->lbl_title, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_text_font(bw->lbl_title, SF(22), 0);
-    lv_obj_align(bw->lbl_title, LV_ALIGN_LEFT_MID, 12, -10);
+    lv_obj_align(bw->lbl_title, LV_ALIGN_LEFT_MID, SX(12), SY(-10));
     lv_label_set_text(bw->lbl_title, "");
 
     bw->lbl_msg = lv_label_create(bw->box);
     lv_obj_set_style_text_color(bw->lbl_msg, lv_color_hex(0xa8c4dc), 0);
     lv_obj_set_style_text_font(bw->lbl_msg, SF(18), 0);
-    lv_obj_align(bw->lbl_msg, LV_ALIGN_LEFT_MID, 12, 14);
+    lv_obj_align(bw->lbl_msg, LV_ALIGN_LEFT_MID, SX(12), SY(14));
     lv_label_set_text(bw->lbl_msg, "");
 
     /* Small "tap to dismiss" hint on the right side */
     lv_obj_t * hint = lv_label_create(bw->box);
     lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
     lv_obj_set_style_text_font(hint, SF(14), 0);
-    lv_obj_align(hint, LV_ALIGN_RIGHT_MID, -12, 0);
+    lv_obj_align(hint, LV_ALIGN_RIGHT_MID, SX(-12), 0);
     lv_label_set_text(hint, "tap to dismiss  x");
 
     /* Force the banner to the top of the z-order so it's not hidden by

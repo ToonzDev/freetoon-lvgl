@@ -12,6 +12,7 @@
 #include "sensors.h"
 #include "boxtalk.h"
 #include "thermostat.h"
+#include "settings.h"       /* mqtt_port, see load_cfg() */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,11 +67,17 @@ static int load_cfg(void) {
             char * c2 = strchr(c1 + 1, ':');
             if (c2) {
                 *c2 = 0;
-                /* host may carry ":port" -- but the cfg uses host:user:pass,
-                 * so host is field 1 verbatim. */
+                /* host:user:pass, so host is field 1 verbatim. */
                 snprintf(g_host, sizeof(g_host), "%s", line);
                 snprintf(g_user, sizeof(g_user), "%s", c1 + 1);
                 snprintf(g_pass, sizeof(g_pass), "%s", c2 + 1);
+                /* The file has no port field (other readers would take an
+                 * extra field as part of the password). Settings > MQTT and
+                 * the web settings write it from settings.mqtt_*, so use
+                 * settings.mqtt_port when the host matches; a hand-written
+                 * file for another host keeps the standard 1883. */
+                g_port = (settings.mqtt_port > 0 && settings.mqtt_port < 65536 &&
+                          !strcmp(settings.mqtt_host, g_host)) ? settings.mqtt_port : 1883;
                 ok = 1;
             }
         }

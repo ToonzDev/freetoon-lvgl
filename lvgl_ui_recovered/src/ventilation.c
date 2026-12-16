@@ -416,8 +416,11 @@ int vent_save_setting(int idx, int value) {
  * the protocol inline. Subscribe-only client (we don't publish anything
  * MQTT-side; commands still go through the REST API).
  *
- * Config: /mnt/data/mqtt.cfg, single line: host:user:pass
- * (missing, or no user = no status at all: the thread waits for the file).
+ * Config: /mnt/data/mqtt.cfg, single line: host:user:pass (user and pass
+ * may be empty for a broker without login); the port is settings.mqtt_port
+ * when that host is the one in Settings > MQTT, else 1883 (see
+ * vent_mqtt_port). Missing file or no host = no status at all: the thread
+ * waits for the file.
  *
  * Topics covered:
  *   itho/ithostatus  — full status JSON, every state change
@@ -425,7 +428,7 @@ int vent_save_setting(int idx, int value) {
  * ============================================================ */
 
 #define MQTT_KEEPALIVE_S 60
-#define MQTT_PORT        1883
+#define MQTT_PORT        1883     /* default; see vent_mqtt_port() */
 
 static char g_mqtt_host[32] = "";   /* filled from config; empty = no MQTT push */
 static char g_mqtt_user[32] = "";
@@ -450,6 +453,18 @@ static void load_mqtt_conf(void) {
         }
     }
     fclose(f);
+}
+
+/* mqtt.cfg has no port field (other readers parse "host:user:pass" and
+ * would take an extra field as part of the password). Settings > MQTT and
+ * the web settings write the file from settings.mqtt_*, so use
+ * settings.mqtt_port when the host matches; a hand-written file for
+ * another host keeps the standard 1883. */
+static int vent_mqtt_port(void) {
+    if (settings.mqtt_port > 0 && settings.mqtt_port < 65536 &&
+        !strcmp(settings.mqtt_host, g_mqtt_host))
+        return settings.mqtt_port;
+    return MQTT_PORT;
 }
 
 /* MQTT var-int (remaining-length) encode. Returns # bytes written. */
@@ -626,7 +641,8 @@ static void mqtt_run_once(void) {
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_port   = htons(MQTT_PORT);
+    int port = vent_mqtt_port();
+    addr.sin_port   = htons(port);
     if (inet_pton(AF_INET, g_mqtt_host, &addr.sin_addr) != 1) {
         struct hostent * he = gethostbyname(g_mqtt_host);
         if (!he) { fprintf(stderr, "[mqtt] resolve %s failed\n", g_mqtt_host); return; }
@@ -643,7 +659,7 @@ static void mqtt_run_once(void) {
 
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         fprintf(stderr, "[mqtt] connect %s:%d failed: %s\n",
-                g_mqtt_host, MQTT_PORT, strerror(errno));
+                g_mqtt_host, port, strerror(errno));
         close(fd);
         return;
     }
@@ -690,7 +706,14 @@ static void mqtt_run_once(void) {
         unsigned char type = fhdr & 0xf0;
         if (type == 0x30) {                       /* PUBLISH */
             int qos = (fhdr & 0x06) >> 1;
-            int tlen = (pkt[0] << 8) | pkt[1];
+            /* Topic length and packet id must fit in the packet: a malformed
+             * PUBLISH would otherwise give a negative payload length and a
+             * write before the buffer. Skip it (the stream stays aligned). */
+            int tlen = rlen >= 2 ? (pkt[0] << 8) | pkt[1] : 0;
+            if (rlen < 2 || 2 + tlen + (qos > 0 ? 2 : 0) > rlen) {
+                free(pkt);
+                continue;
+            }
             char topic[64] = {0};
             int tn = tlen < (int)sizeof(topic) - 1 ? tlen : (int)sizeof(topic) - 1;
             memcpy(topic, pkt + 2, tn); topic[tn] = 0;
@@ -740,7 +763,7 @@ static void * mqtt_thread(void * arg) {
          * (or a new broker) since start-up. */
         g_mqtt_host[0] = g_mqtt_user[0] = g_mqtt_pass[0] = 0;
         load_mqtt_conf();
-        if (!g_mqtt_user[0]) {
+        if (!g_mqtt_host[0]) {     /* host only: a broker without login is fine */
             if (!warned) fprintf(stderr, "[mqtt] no /mnt/data/mqtt.cfg yet — waiting for it\n");
             warned = 1;
             sleep(30);

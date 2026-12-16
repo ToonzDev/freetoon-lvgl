@@ -75,7 +75,31 @@ static int sock_send_all(int fd, const uint8_t * b, size_t n) {
 static int sock_recv_all(int fd, uint8_t * b, size_t n) {
     while (n) {
         ssize_t k = recv(fd, b, n, 0);
-        if (k <= 0) return -1;
+        /* EOF: set errno so callers that treat EAGAIN as "timeout, carry
+         * on" don't spin on a closed socket with a stale EAGAIN. */
+        if (k == 0) { errno = ECONNRESET; return -1; }
+        if (k < 0) return -1;
+        b += k; n -= k;
+    }
+    return 0;
+}
+/* Rest of a packet whose first byte is already read: a receive timeout here
+ * must not be passed up as "no data yet", or the next read starts in the
+ * middle of this packet and the stream loses alignment. Keep waiting (up to
+ * 10 s, as the RX timeout can be as short as 200 ms); after that, report a
+ * hard error (errno EIO) so the caller drops the connection. */
+static int sock_recv_rest(int fd, uint8_t * b, size_t n) {
+    time_t deadline = time(NULL) + 10;
+    while (n) {
+        ssize_t k = recv(fd, b, n, 0);
+        if (k == 0) { errno = ECONNRESET; return -1; }
+        if (k < 0) {
+            if ((errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) &&
+                time(NULL) < deadline)
+                continue;
+            errno = EIO;
+            return -1;
+        }
         b += k; n -= k;
     }
     return 0;
@@ -143,55 +167,46 @@ static int mqtt_send_connect(int fd, const char * user, const char * pass,
     return 0;
 }
 
-static int mqtt_send_subscribe(int fd, uint16_t pid, const char * topic) {
-    uint8_t var_pl[256]; size_t o = 0;
-    var_pl[o++] = (pid >> 8) & 0xff;
-    var_pl[o++] =  pid       & 0xff;
-    o += pack_str(var_pl + o, topic);
-    var_pl[o++] = 0;                          /* requested QoS 0 */
-    uint8_t hdr[6]; hdr[0] = 0x82;            /* SUBSCRIBE: fixed flags 0010 */
-    int rl = mqtt_enc_remlen((uint32_t)o, hdr + 1);
-    if (sock_send_all(fd, hdr, 1 + rl) < 0) return -1;
-    if (sock_send_all(fd, var_pl, o)    < 0) return -1;
-    /* SUBACK for one topic: 0x90, len 3, packet id, return code (0x80 = refused).
-     * Assumes it is the next packet on the wire. */
-    uint8_t ack[5];
-    if (sock_recv_all(fd, ack, 5) < 0) return -1;
-    if (ack[0] != 0x90 || ack[4] >= 0x80) return -1;
-    return 0;
-}
-
 static int mqtt_send_ping(int fd) {
     uint8_t p[2] = { 0xC0, 0x00 };
     return sock_send_all(fd, p, 2);
 }
 
-/* Read one PUBLISH (or PINGRESP) packet. Returns -1 on socket error;
- * 0 if a non-PUBLISH packet was consumed (caller continues); >0 if a
- * PUBLISH was delivered to `cb`. */
-static int mqtt_read_one(int fd, mqtt_on_message_cb cb, void * arg) {
+/* Read one packet. Returns -1 on socket error (errno EAGAIN/EWOULDBLOCK
+ * only when nothing at all arrived before the RX timeout); 0 if a
+ * non-PUBLISH packet was consumed (caller continues); 1 if a PUBLISH was
+ * delivered to `cb`; 2 for a SUBACK, whose packet id and first return code
+ * go to *suback_pid / *suback_rc when those are given. */
+static int mqtt_read_pkt(int fd, mqtt_on_message_cb cb, void * arg,
+                         uint16_t * suback_pid, uint8_t * suback_rc) {
     uint8_t hdr;
     if (sock_recv_all(fd, &hdr, 1) < 0) return -1;
     uint8_t rlbuf[4]; uint32_t remlen = 0; int rlb = 0;
     do {
-        if (sock_recv_all(fd, &rlbuf[rlb], 1) < 0) return -1;
+        if (sock_recv_rest(fd, &rlbuf[rlb], 1) < 0) return -1;
         rlb++;
     } while ((rlbuf[rlb - 1] & 0x80) && rlb < 4);
-    if (mqtt_dec_remlen(rlbuf, rlb, &remlen) < 0) return -1;
+    if (mqtt_dec_remlen(rlbuf, rlb, &remlen) < 0) { errno = EIO; return -1; }
     if (remlen > 65536) {
         /* drain oversized packet so the stream stays aligned */
         uint8_t skip[2048];
         while (remlen) {
             size_t want = remlen > sizeof(skip) ? sizeof(skip) : remlen;
-            if (sock_recv_all(fd, skip, want) < 0) return -1;
+            if (sock_recv_rest(fd, skip, want) < 0) return -1;
             remlen -= want;
         }
         return 0;
     }
     static uint8_t buf[65536];
-    if (remlen && sock_recv_all(fd, buf, remlen) < 0) return -1;
+    if (remlen && sock_recv_rest(fd, buf, remlen) < 0) return -1;
     uint8_t type = (hdr >> 4) & 0x0f;
     uint8_t qos  = (hdr >> 1) & 0x03;
+    if (type == 0x09) {                    /* SUBACK: packet id + return code(s) */
+        if (remlen < 3) return 0;
+        if (suback_pid) *suback_pid = ((uint16_t)buf[0] << 8) | buf[1];
+        if (suback_rc)  *suback_rc  = buf[2];
+        return 2;
+    }
     if (type == 0x0D) return 0;            /* PINGRESP */
     if (type != 0x03) return 0;            /* other — ignore */
     if (remlen < 2) return 0;
@@ -203,6 +218,36 @@ static int mqtt_read_one(int fd, mqtt_on_message_cb cb, void * arg) {
     if (qos > 0) { if (off + 2 > remlen) return 0; off += 2; }
     if (cb) cb(topic, buf + off, remlen - off, arg);
     return 1;
+}
+
+static int mqtt_read_one(int fd, mqtt_on_message_cb cb, void * arg) {
+    return mqtt_read_pkt(fd, cb, arg, NULL, NULL);
+}
+
+/* SUBSCRIBE one topic at QoS 0 and wait for its SUBACK. The SUBACK need not
+ * be the next packet: retained messages of a topic subscribed just before
+ * (e.g. home/packages/state) can come first, so PUBLISHes read meanwhile go
+ * to `cb` like in the read loop. Returns -1 on error, refusal (return code
+ * 0x80) or when no SUBACK arrives within the RX timeout or 10 s. */
+static int mqtt_send_subscribe(int fd, uint16_t pid, const char * topic,
+                               mqtt_on_message_cb cb, void * arg) {
+    uint8_t var_pl[256]; size_t o = 0;
+    var_pl[o++] = (pid >> 8) & 0xff;
+    var_pl[o++] =  pid       & 0xff;
+    o += pack_str(var_pl + o, topic);
+    var_pl[o++] = 0;                          /* requested QoS 0 */
+    uint8_t hdr[6]; hdr[0] = 0x82;            /* SUBSCRIBE: fixed flags 0010 */
+    int rl = mqtt_enc_remlen((uint32_t)o, hdr + 1);
+    if (sock_send_all(fd, hdr, 1 + rl) < 0) return -1;
+    if (sock_send_all(fd, var_pl, o)    < 0) return -1;
+    time_t deadline = time(NULL) + 10;        /* a busy broker never times out the read */
+    while (time(NULL) < deadline) {
+        uint16_t ack_pid = 0; uint8_t ack_rc = 0x80;
+        int r = mqtt_read_pkt(fd, cb, arg, &ack_pid, &ack_rc);
+        if (r < 0) return -1;
+        if (r == 2 && ack_pid == pid) return ack_rc >= 0x80 ? -1 : 0;
+    }
+    return -1;
 }
 
 /* ===================================================================== */
@@ -262,16 +307,17 @@ int mqtt_discover_topics(const char * host, int port,
     if (mqtt_send_connect(s, user, pass, err, sizeof(err)) != 0) {
         fprintf(stderr, "[mqtt-disc] %s\n", err); close(s); return -1;
     }
-    if (mqtt_send_subscribe(s, 1, wildcard) != 0) {
+    discover_state_t st = {0};
+    st.cb = cb; st.arg = arg;
+
+    /* Retained topics that arrive before the SUBACK are collected too. */
+    if (mqtt_send_subscribe(s, 1, wildcard, discover_cb, &st) != 0) {
         fprintf(stderr, "[mqtt-disc] SUBSCRIBE failed\n"); close(s); return -1;
     }
     /* Set a short RX timeout so the read loop wakes regularly to check
      * the elapsed clock. */
     struct timeval tv = { .tv_sec = 0, .tv_usec = 200 * 1000 };
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-
-    discover_state_t st = {0};
-    st.cb = cb; st.arg = arg;
 
     struct timespec t0, now;
     clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -322,7 +368,7 @@ static int subscriber_session(void) {
     uint16_t pid = 1;
     for (int i = 0; i < settings.mqtt_topic_count && i < 8; i++) {   /* 8 = size of settings.mqtt_topics */
         if (!settings.mqtt_topics[i][0]) continue;
-        if (mqtt_send_subscribe(s, pid++, settings.mqtt_topics[i]) != 0) {
+        if (mqtt_send_subscribe(s, pid++, settings.mqtt_topics[i], g_cb, g_cb_arg) != 0) {
             fprintf(stderr, "[mqtt] subscribe %s FAIL\n", settings.mqtt_topics[i]);
             close(s); return -1;
         }
