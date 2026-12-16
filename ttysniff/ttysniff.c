@@ -96,6 +96,9 @@ static unsigned char pend[LINE_MAX_B];
 static int    pend_n;
 static struct timeval pend_t0, pend_last;
 
+/* A spin lock (the bursts are tiny) keeps the library free of pthread calls.
+ * in_hook stops recursion: writing the log goes through real_write, but a
+ * stray call into our own hooks from inside a hook must not log again. */
 static volatile int lock_word;
 static __thread int in_hook;
 
@@ -210,6 +213,8 @@ static void add_bytes(char dir, const unsigned char * p, ssize_t n) {
     if (active) {
         struct timeval now;
         gettimeofday(&now, NULL);
+        /* A burst is only flushed when the next byte (or a marker line)
+         * comes in, so the last burst before a quiet spell is written late. */
         for (ssize_t i = 0; i < n; i++) {
             long gap_ms = (now.tv_sec - pend_last.tv_sec) * 1000L
                         + (now.tv_usec - pend_last.tv_usec) / 1000L;

@@ -1,6 +1,9 @@
 #ifndef ZWAVE_BXT_H
 #define ZWAVE_BXT_H
 
+/* BoxTalk side of freetoon_zwave: it joins hcb_comm as hdrv_zwave, so the
+   stock apps and toonui see its Z-Wave nodes as they would the stock driver's. */
+
 #include "zwave_proto.h"
 #include "zwave_serial.h"
 
@@ -18,7 +21,8 @@ typedef struct {
     const char      *store_path;
 } zw_bxt_t;
 
-/* Initialize context and derive qb-<hostname>:hdrv_zwave UUID. */
+/* Initialize context and derive the "<hostname>:hdrv_zwave" UUID (a Toon's
+   hostname is already "qb-..."; a fixed qb-0... name if gethostname fails). */
 void zw_bxt_init(zw_bxt_t *bxt, zw_serial_t *ser, zw_controller_t *ctrl,
                  const char *store_path);
 

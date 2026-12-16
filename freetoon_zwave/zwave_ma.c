@@ -118,8 +118,10 @@ void zw_ma_sensors(const zw_controller_t *ctrl, const zw_node_t *nd, char *out, 
     if (dig == 2) add_name(out, n, "laserElec");
     else if (p1e) add_name(out, n, "p1Elec");
     if (in1 == 1) add_name(out, n, "analogElec");
-    /* never set here: P0 / 1 = 1 may be left over from hdrv_p1 (it never
-     * turns it off), so gas readings count as the smart meter's */
+    /* gas readings win over input 2 in mode 1: that mode (P0 on a v2, P1 on
+     * a v3/v4) may be left over from hdrv_p1 (it never turns it off), so
+     * when gas readings arrive they count as the smart meter's; analogGas
+     * only without them (or from ma_sensors, above) */
     if (gas) add_name(out, n, "p1Gas");
     else if (in2 == 1) add_name(out, n, "analogGas");
     if (in2 == 2) add_name(out, n, "analogHeat");

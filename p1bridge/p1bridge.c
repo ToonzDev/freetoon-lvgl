@@ -12,8 +12,12 @@
  *   Water:       HWE-WTR  192.168.99.115  API v1 polling on /api/v1/data
  *                (HWE-WTR v2 is "In development" upstream; not shipped).
  *
+ * The two addresses above are only the defaults: HWE_P1_HOST / HWE_WTR_HOST
+ * in the environment or --p1 <ip> / --water <ip> override them.
+ *
  * Config:  /mnt/data/p1bridge.conf  (one line per device)
  *   192.168.99.69=<v2 token from hw_enroll.sh>
+ * Only the line for the P1 host is used; without it only water is polled.
  *
  * Build (on the build host):
  *   /tmp/qt_rebuild/linaro/bin/arm-linux-gnueabihf-gcc -O2 -Wall \
@@ -21,6 +25,7 @@
  * Deploy: scp p1bridge root@192.168.3.212:/mnt/data/p1bridge
  * Persist (inittab):
  *   p1br:345:respawn:/mnt/data/p1bridge >> /var/volatile/tmp/p1bridge.log 2>&1
+ * (scripts/companion_gate.sh can wrap it; install.sh removes a p1br row.)
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -49,7 +54,7 @@ static char g_hwe_wtr_host[128] = "192.168.99.115";
 #define CONF_PATH       "/mnt/data/p1bridge.conf"
 #define OPENSSL_BIN     "/usr/bin/openssl"
 #define WATER_POLL_S    5
-#define WS_PING_S       30
+#define WS_PING_S       30      /* no pings are sent: a socket silent for this + 30 s is stale */
 
 /* UUIDs that hcb_rrd ACTUALLY records under (verified via bxtsniff capture
    2026-05-15). The original meter publisher on this Toon was hdrv_zwave's
@@ -88,8 +93,8 @@ static void logmsg(const char *fmt, ...) {
     fputc('\n', stderr);
 }
 
-/* base64 (no padding handling needed for output — RFC 6455 wants standard
-   base64 with padding). */
+/* Standard base64 with '=' padding, as RFC 6455 wants for the
+   Sec-WebSocket-Key and -Accept values. */
 static const char B64C[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 static void b64_encode(const unsigned char *in, size_t n, char *out) {
@@ -682,7 +687,7 @@ static int json_type_is(const char *json, const char *v) {
 /* elec WS state machine                                                 */
 /* ===================================================================== */
 
-/* gas rate state — same as polling version. */
+/* gas rate state: the previous gas reading and its time, for the flow in l/h. */
 static double  g_prev_gas_m3 = -1; static time_t g_prev_gas_t = 0;
 
 static void elec_publish(const char *json) {

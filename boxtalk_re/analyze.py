@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Analyze the ttymxc0 capture."""
+"""Analyze the ttymxc0 capture.
+
+Reads a log written by boxtalk_re/ttysniff.c (lines "W|R <sec>.<usec> n=<len> <hex bytes>",
+W = written by the process, R = read from the tty) and prints byte histograms per
+direction. One-off reverse-engineering helper: the input path is hard-coded.
+"""
 import re
 import sys
 from collections import Counter

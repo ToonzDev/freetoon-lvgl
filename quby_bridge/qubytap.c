@@ -7,13 +7,14 @@
  *
  *   Each <hex-bytes> arg is 14 hex chars (one 7-byte frame), no separators.
  *   Example:
- *     qubytap /tmp/quby_pty cd000019000000   (OT-Read DID 25 -- bridge fills CRC if 0)
+ *     qubytap /tmp/quby_pty cd000019000000   (OT-Read DID 25 -- qubytap fills the CRC, last byte 0)
  *
  *   If the last byte is 0x00, qubytap recomputes the Quby CRC8 (poly 0x21
  *   init 0xff) so you don't have to. If a real CRC is given, it's used as-is.
  *
- *   After each frame is sent, qubytap waits up to 500 ms for a reply and
- *   prints the bytes it receives (typically the bridge's 7-byte response).
+ *   After each frame is sent, qubytap waits up to 800 ms for a reply (then
+ *   200 ms per further chunk, until 7 bytes are in) and prints the bytes it
+ *   receives (typically the bridge's 7-byte response).
  */
 #define _GNU_SOURCE
 #include <stdio.h>

@@ -14,6 +14,10 @@ static const char SRC_HDRV[]  = "config_hdrv_zwave.xml";
 static const char SRC_PLUG[]  = "config_happ_smartplug.xml";
 static const char SRC_NAMES[] = "toonui_zwave_names.cfg";
 
+/* Which name wins when several sources name a node: the names the user gave in
+ * FreeToon, then the smart-plug app's, then hdrv_zwave's own. A source is known by
+ * the address of its SRC_* string (entry.source points at one), hence the pointer
+ * comparison. */
 static int prio(const char *src) {
     return src == SRC_NAMES ? 3 : src == SRC_PLUG ? 2 : 1;
 }
@@ -268,7 +272,7 @@ int zw_import_apply(const zw_import_t *imp, zw_controller_t *ctrl) {
                 }
             }
         }
-        if (!is_default_name(nd)) continue;
+        if (!is_default_name(nd)) continue;     /* a name set in the driver itself is kept */
         const zw_import_entry_t *best = NULL;
         for (int i = 0; i < imp->n; i++) {
             const zw_import_entry_t *e = &imp->e[i];

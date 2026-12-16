@@ -1,6 +1,9 @@
 /*
  * bench.c: self-test of freetoon_zwave against a mock Z-Wave chip on a PTY
- * (host build only: make TARGET=host test). No hardware involved.
+ * (host build only: make TARGET=host test, which runs freetoon_zwave-host
+ * --bench). No hardware involved. Prints "FAIL line N" per failed CHECK.
+ * The expected frames are byte copies of captures from hdrv_zwave / hdrv_p1
+ * on the test Toons; the comments name the capture.
  */
 #define _GNU_SOURCE
 #include "zwave_api.h"

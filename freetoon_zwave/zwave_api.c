@@ -3,7 +3,8 @@
  * 127.0.0.1 only. One request per connection, answered from the main loop
  * (no threads): the controller state is only touched there.
  *
- *   GET /nodes                      {"nodes":[{node, uuid, name, generic, state, power_w, has_meter,
+ *   GET /nodes                      {"nodes":[{node, uuid, name, generic, specific, listening,
+ *                                   state, power_w (null = no reading), has_meter,
  *                                   meter_adapter (1 = the Eneco meter adapter), mfr_id,
  *                                   prod_type, prod_id, model ("v2".."v4" or "")}]}
  *   GET /meters                     {"readings":[{node, ep, type, rate, unit, value, age_s
@@ -19,7 +20,7 @@
  *   GET /ma_config                  the meter adapter: model, configuration parameters
  *                                   read back, sensors, capabilities, dividers (zwave_ma.h)
  *   GET /ma_config?sensors=a,b      driver mode only: set the sensors (FreeToon names)
- *   GET /ma_config?res=R&divider=D&type=T
+ *   GET /ma_config?res=R&divider=D&type=T   (R: elec, solar or gas)
  *                                   driver mode only: an analog meter's pulses (elec,
  *                                   solar in the adapter; gas on the Toon)
  *   GET /ma_config?param=P&size=S&value=V
@@ -156,7 +157,9 @@ static void answer_nodes(zw_api_t *api, char *out, size_t n) {
 
 static void answer_meters(zw_api_t *api, char *out, size_t n) {
     static const char *const TYPE[] = { "?", "electric", "gas", "water", "heat" };
+    /* Z-Wave rate type: 0 (not given) counts as import */
     static const char *const RATE[] = { "import", "import", "export", "?" };
+    /* zw_reading_t.tariff: 1 = normal (OBIS x.8.2), 2 = low (x.8.1) */
     static const char *const TARIFF[] = { "", "normal", "low" };
     size_t o = (size_t)snprintf(out, n, "{\"readings\":[");
     int first = 1;

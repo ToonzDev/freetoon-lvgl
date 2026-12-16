@@ -9,7 +9,8 @@
  *   --driver   the real driver: writes allowed. At start the controller
  *              setup hdrv_zwave does (node information, SUC role); with
  *              --meter-adapter N also the Eneco meter adapter's setup
- *              (configuration parameter 5 = 1, a first data request).
+ *              (v3 / v4: configuration parameter 5 = 1, P1, unless a laser
+ *              is set there; then a first data request).
  *   --no-setup with --driver: skip the controller setup (a test that only
  *              switches, without writing the node information / SUC).
  *   --meter-adapter N|auto

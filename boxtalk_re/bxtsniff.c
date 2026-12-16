@@ -1,7 +1,9 @@
 /*
  * bxtsniff.c — LD_PRELOAD that captures BoxTalk traffic on TCP 127.0.0.1:1337
  * Hooks read/write/send/recv and logs to /tmp/bxt_capture.log.
- * Filter: only fd's connected to 127.0.0.1:1337 (BoxTalk port).
+ * Filter: only fds connected to 127.0.0.1:1337 (BoxTalk port), or bound to
+ * :1337 on the server side. Each record starts with "=<dir> fd=.. t=.. n=..",
+ * dir R = read, W = write, S = send, Q = recv; payloads over 16 KiB are cut.
  *
  * Build:
  *   arm-linux-gnueabihf-gcc -shared -fPIC -O2 -o libbxtsniff.so bxtsniff.c -ldl
@@ -31,7 +33,7 @@ static recv_fn  real_recv  = NULL;
 
 static int logfd = -1;
 static volatile int init_done = 0;
-static __thread int in_hook = 0;
+static __thread int in_hook = 0;   /* re-entrancy guard: a hooked call made from inside dump() is not logged */
 
 __attribute__((constructor))
 static void init(void) {

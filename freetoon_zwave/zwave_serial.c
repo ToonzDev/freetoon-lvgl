@@ -1,3 +1,9 @@
+/*
+ * Z-Wave Serial API framing (see zwave_serial.h): open the chip's UART, send
+ * a frame and wait for its ACK, read incoming frames (ACK/NAK them) and
+ * match a response (RES) to the request that is waiting for it. Requests
+ * (REQ) from the chip go to the callback. Single-threaded: the caller polls.
+ */
 #define _GNU_SOURCE
 #include "zwave_serial.h"
 
@@ -29,6 +35,8 @@ long zw_now_ms(void) {
     return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
+/* Serial API checksum: 0xFF XOR every byte from the length byte through the
+ * last payload byte. */
 uint8_t zw_serial_checksum(const uint8_t *buf, size_t len) {
     uint8_t c = 0xFF;
     for (size_t i = 0; i < len; i++) c ^= buf[i];
@@ -71,7 +79,8 @@ int zw_serial_open(zw_serial_t *ctx, const char *path, int baud) {
         return -1;
     }
     /* exclusive: a second open of the port (e.g. hdrv_zwave respawned by
-     * inittab) fails with EBUSY instead of sharing the byte stream */
+     * inittab) fails with EBUSY instead of sharing the byte stream. baud 0 is
+     * the bench test's PTY: no exclusive lock, no speed. */
     if (baud > 0 && ioctl(ctx->fd, TIOCEXCL) != 0)
         fprintf(stderr, "[zw] TIOCEXCL on %s: %s\n", path, strerror(errno));
 

@@ -3,7 +3,10 @@
  * master actually publishes (energy flow notifies, boiler pressure, the
  * statusUsage dataset, etc.) so the mirror can synthesize them.
  *
- *   boxtalk_sniff <host> <port> <user> <pass> [seconds]
+ *   boxtalk_sniff <host> <port> <user> <pass> [seconds [GUID varName]]
+ *
+ * With GUID and varName it also sends one QueryStateVariable to ThermostatInfo
+ * on that device. Default run time is 12 s.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,6 +52,7 @@ static int proxy_open(void) {
     if(!strstr(hdr," 200 ")){ fprintf(stderr,"auth failed: %.60s\n",hdr); close(s); return -1; }
     return s;
 }
+/* BoxTalk frames on the proxy socket are XML text, each ended by one NUL byte. */
 static int send_frame(int fd,const char*xml){ size_t n=strlen(xml); char z=0; if(send(fd,xml,n,0)!=(ssize_t)n)return -1; if(send(fd,&z,1,0)!=1)return -1; return 0; }
 static int read_frame(int fd,char*buf,int cap){ int n=0; for(;;){ char c; int k=recv(fd,&c,1,0); if(k<=0)return -1; if(c==0){buf[n]=0;return n;} if(n<cap-1)buf[n++]=c; } }
 

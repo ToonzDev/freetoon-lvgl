@@ -1,3 +1,8 @@
+/*
+ * zwave_store.c: freetoon_zwave's small text store (ZWAVE_DEFAULT_STORE,
+ * /mnt/data/freetoon_zwave.cfg). Settings lines (meter=, imported=,
+ * gas_divider=, ma_sensors=) and one node_id|uuid|name|state line per node.
+ */
 #include "zwave_store.h"
 
 #include <stdio.h>
@@ -5,6 +10,8 @@
 #include <string.h>
 #include <unistd.h>
 
+/* '|' separates the fields and a line ends at a newline, so neither may
+ * appear in a saved name. */
 static void sanitize_field(char *s) {
     for (; *s; s++) {
         if (*s == '|' || *s == '\n' || *s == '\r') *s = ' ';

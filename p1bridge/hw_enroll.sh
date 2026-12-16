@@ -1,7 +1,7 @@
 #!/bin/sh
 # hw_enroll.sh — mint a v2 API token from a HomeWizard P1 device.
 # Run on the Toon (or any host that can reach the HW IPs).
-# Usage:  hw_enroll.sh <hw-ip> <name-for-our-user>
+# Usage:  hw_enroll.sh <hw-ip> [name-for-our-user]   (default toon-p1bridge)
 # Example: hw_enroll.sh 192.168.99.69  toon-p1bridge-elec
 #
 # Flow (HomeWizard API v2):

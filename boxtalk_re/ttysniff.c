@@ -1,15 +1,17 @@
 /*
- * ttysniff.c — LD_PRELOAD that captures bytes on /dev/ttyS0 (the Toon
+ * ttysniff.c — LD_PRELOAD that captures bytes on /dev/ttymxc0 or ttyS0 (the Toon
  * keteladapter ↔ happ_thermstat link). Logs hex+timestamp per read/write.
  *
  * Tracks the fd via open()/open64() hooks; filters read/write/close by it.
+ * This is the reverse-engineering version; the capture FreeToon ships for
+ * support (ketellog, BACKLOG #64) is built from ttysniff/ttysniff.c.
  *
  * Build:
  *   arm-linux-gnueabihf-gcc -shared -fPIC -O2 -o libttysniff.so ttysniff.c -ldl
  * Load (test, one-shot):
  *   LD_PRELOAD=/mnt/data/libttysniff.so /qmf/sbin/happ_thermstat
  * Capture file:
- *   /var/volatile/tmp/ttyS0_capture.log   (hex frames, timestamped, R/W)
+ *   /var/volatile/tmp/ttymxc0_capture.log   (hex frames, timestamped, R/W)
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -41,7 +43,7 @@ static dup2_fn   real_dup2   = NULL;
 
 static int  log_fd   = -1;
 static int  tty_fd   = -1;          /* fd happ_thermstat has on the keteladapter UART */
-static __thread int in_hook = 0;
+static __thread int in_hook = 0;    /* set while we write the log, so our own writes are not logged */
 /* Toon i.MX6 keteladapter UART is /dev/ttymxc0; /dev/ttyS0 is the historical
    alias the binary still mentions. Match either. */
 static const char *TTY  = "/dev/ttymxc0";
@@ -98,7 +100,7 @@ static void dump(char dir, const void *buf, ssize_t n) {
     in_hook = 0;
 }
 
-/* Watch for opens of /dev/ttyS0 and remember the returned fd. */
+/* Watch for opens of the boiler UART (TTY or TTY2) and remember the returned fd. */
 static void note_open(const char *path, int fd) {
     if (fd < 0 || !path) return;
     if (strcmp(path, TTY) != 0 && strcmp(path, TTY2) != 0) return;

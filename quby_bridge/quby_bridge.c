@@ -11,7 +11,15 @@
  *                   <──(7-byte Quby resp)──    pty slave  <──
  *
  *   this daemon ──HTTP GET /api/v1/otgw/otmonitor──> OTGW   (poll, fill cache)
- *               ──HTTP POST /api/v0/otgw/command──> OTGW   (forward OT writes)
+ *               ──TCP :25238 (serial-over-IP) CH=/CS=/TT=/TR=/SW=──> OTGW
+ *                                                (forward OT writes; the HTTP
+ *                                                 /api/v0/otgw/command POST is
+ *                                                 still sent but never reaches
+ *                                                 the PIC, see OTGW_SERIAL_PORT)
+ *               ──BoxTalk notifies on 127.0.0.1:1337──> toonui / hcb_rrd
+ *                                                (ThermostatInfo / BoilerInfo)
+ *
+ * The OTGW host defaults to g_otgw_host below; $OTGW_HOST or -o overrides it.
  *
  * Modes (-m):
  *   passive   — open the pty pair, print all parsed frames, never bind-mount,
@@ -445,7 +453,7 @@ static int compose_did(uint8_t did, const char *json, uint16_t *out) {
         if (otm_find(json, "oemdiagnosticcode", v, sizeof(v)) != 0) return 0;
         *out = (uint16_t)atoi(v); return 1; }
     default:
-        return 0;                              /* unknown DID — caller sends Unknown-DataId */
+        return 0;                              /* unknown DID — not cached; handle_frame answers a read of it with a synthesized value */
     }
 }
 
@@ -602,10 +610,10 @@ static void publish_to_boxtalk(void) {
                    "OutsideTemperature", f88_to_double(v), 0);
     /* Burner state sourced *directly* from OTGW's otmonitor view of the
      * OT bus, not from cache DID 0. Once happ_thermstat writes the
-     * master HI byte of DID 0 the bridge marks DID 0 master-owned and
-     * poll_otgw stops refreshing the slave LO byte; the cached `flame`
-     * bit then stays at whatever it was on the last master-write (=0)
-     * even while the boiler is roaring. Reading flamestatus/chmodus/
+     * master HI byte of DID 0 the bridge marks DID 0 master-owned; before
+     * cache_set learned to keep refreshing the slave LO byte, the cached
+     * `flame` bit then stayed at whatever it was on the last master-write
+     * (=0) even while the boiler was roaring. Reading flamestatus/chmodus/
      * dhwmode straight off otmonitor sidesteps that and gives toonui a
      * burner badge that tracks reality at the 2s poll cadence.
      * Value matches the qt-gui mapping happ_thermstat normally emits:
@@ -830,7 +838,9 @@ static int handle_frame(const uint8_t f[7], uint8_t resp[7]) {
              *   4d 00 <MT> <DID> <HI> <LO> <CRC>
              *      ▲    ▲
              *      │    └── 0x04 (Read-Ack) when we have data, 0x0A
-             *      │        (Unknown-DataId) when we don't.
+             *      │        (Unknown-DataId) when we don't (not sent any
+             *      │        more: every read is answered from the cache
+             *      │        or the synthesized values above).
              *      └── byte 1 echoes the request's op (0x00 = Read-Data),
              *          NOT the response msg-type. Getting this wrong is
              *          what was making happ_thermstat ignore every reply
@@ -1071,7 +1081,7 @@ int main(int argc, char **argv) {
         time_t now = time(NULL);
         struct timeval tv = {
             .tv_sec  = (next_poll > now) ? (next_poll - now) : 0,
-            .tv_usec = 100000  /* always wake at least every 100ms */
+            .tv_usec = 100000  /* wake when the next poll is due (+100 ms, so never early) */
         };
         int sel = select(g_pty_master + 1, &rfds, NULL, NULL, &tv);
         if (sel > 0 && FD_ISSET(g_pty_master, &rfds)) {

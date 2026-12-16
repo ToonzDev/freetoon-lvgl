@@ -17,7 +17,8 @@ def load_capture(path):
         ts = float(m.group(3) + b'.' + m.group(4))
         n = int(m.group(5))
         payload = bytes(data[m.end():m.end()+n])
-        # tracker for truncated payloads (header may have requested n but actual data ends with truncation marker)
+        # The capture cuts long payloads: the header still says n, but the data ends
+        # in a "[...truncated...]" marker. Keep only the part before it.
         if b"[...truncated...]" in payload:
             payload = payload.split(b"\n[...truncated...]")[0]
         streams[(fd, dir_)].extend(payload)
@@ -30,8 +31,8 @@ def split_messages(stream):
 
 def classify(xml_text):
     try:
-        # ezxml-style: messages have a root element
-        # Strip XML processing instructions
+        # ezxml-style: each message is one XML element. Anything that does not
+        # start with '<' (a banner, a fragment) is reported as-is.
         s = xml_text.lstrip()
         if not s.startswith(b'<'):
             return ('banner-or-other', s[:80].decode('utf-8','replace'))
@@ -55,7 +56,7 @@ def summarize_message(xml_text):
             'serviceid': attrs.get('serviceid'),
             'requestid': attrs.get('requestid'),
         }
-        # Look for first child action verb
+        # The first child element is the action verb; strip a {namespace} prefix.
         for child in root:
             cn = re.sub(r'^\{[^}]+\}', '', child.tag)
             info['op'] = cn

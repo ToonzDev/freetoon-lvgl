@@ -59,6 +59,7 @@ static int b64enc(const unsigned char *in, int n, char *out, int outsz) {
     return o;
 }
 
+/* Read once at start-up: a changed auth file needs a proxy restart. */
 static void load_auth(void) {
     FILE *f = fopen(AUTH_FILE, "r");
     if (!f) { g_authb64_len = 0; return; }
@@ -119,6 +120,8 @@ static void handle(int c, const char *peer) {
         n += k; req[n] = 0;
         if (strstr(req, "\r\n\r\n")) break;   /* end of headers */
     }
+    /* Bytes after the blank line are not forwarded to the bus: a client must
+     * wait for the 200 before it sends its first BoxTalk frame. */
 
     int ok = (g_authb64_len == 0);            /* no auth file => open (logged) */
     if (g_authb64_len > 0) {

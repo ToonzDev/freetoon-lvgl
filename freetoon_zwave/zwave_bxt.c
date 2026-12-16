@@ -1,3 +1,10 @@
+/*
+ * zwave_bxt.c - the BoxTalk side of freetoon_zwave: answers hcb_comm's
+ * specific1 invokes addressed to "<hostname>:hdrv_zwave" (GetDevices, basicSet,
+ * SetDeviceName, Include/ExcludeDevice, NodeNeighborUpdate) from the
+ * controller's node table, as the stock hdrv_zwave would. Frames on the
+ * hcb_comm socket are NUL-terminated XML strings.
+ */
 #define _GNU_SOURCE
 #include "zwave_bxt.h"
 #include "zwave_store.h"
@@ -182,6 +189,9 @@ static void handle_get_devices(zw_bxt_t *bxt, const char *caller, const char *re
         char ename[128], euuid[80];
         xml_escape(nd->name, ename, sizeof(ename));
         xml_escape(nd->uuid, euuid, sizeof(euuid));
+        /* Generic device class 0x10 = binary switch, 0x11 = multilevel switch: a
+         * plug or switch. Command classes as hex: 20 Basic, 25 Switch Binary,
+         * 32 Meter, 72 Manufacturer Specific, 86 Version. */
         const char *type_str = (nd->generic_type == 0x10 || nd->generic_type == 0x11)
                                ? "HAE_SWITCH" : "ZWAVE_DEVICE";
         const char *cc_str   = (nd->generic_type == 0x10 || nd->generic_type == 0x11)
@@ -268,6 +278,7 @@ int zw_bxt_poll(zw_bxt_t *bxt, int timeout_ms) {
     if (r <= 0) return r;
 
     size_t space = sizeof(bxt->rx_buf) - 1 - bxt->rx_len;
+    /* A full buffer without a NUL holds no complete frame we can use: drop it. */
     if (space == 0) { bxt->rx_len = 0; space = sizeof(bxt->rx_buf) - 1; }
     ssize_t n = read(bxt->sock_fd, bxt->rx_buf + bxt->rx_len, space);
     if (n <= 0) return -1;

@@ -1,5 +1,10 @@
 #ifndef ZWAVE_SERIAL_H
 #define ZWAVE_SERIAL_H
+/*
+ * Z-Wave Serial API framing on the controller chip's UART (or a PTY for the
+ * bench tests): SOF/len/type/func/payload/checksum frames, ACK handling and
+ * request/response matching.
+ */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -93,7 +98,8 @@ void zw_serial_set_callback(zw_serial_t *ctx, zw_req_cb_t cb, void *user_data);
 /* Compute Z-Wave XOR checksum over [len, type, func_id, payload...]. */
 uint8_t zw_serial_checksum(const uint8_t *buf, size_t len);
 
-/* Send a raw frame and wait for ACK (retries up to 3x on NAK/CAN/timeout). */
+/* Send a raw frame and wait for ACK: up to 3 tries in all, resent after a
+ * back-off on NAK/CAN/timeout. 0 = ACKed, -1 = failed. */
 int zw_serial_send_frame(zw_serial_t *ctx, uint8_t type, uint8_t func_id,
                          const uint8_t *payload, size_t len);
 

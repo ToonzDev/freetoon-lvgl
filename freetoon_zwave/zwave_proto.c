@@ -1,3 +1,14 @@
+/*
+ * zwave_proto.c: the Z-Wave protocol layer of freetoon_zwave (FreeToon's own
+ * Serial API driver, the replacement for hdrv_zwave, #121; see README.md).
+ * Controller start-up and setup as hdrv_zwave does it, SendData with the
+ * transmit-status wait, include / exclude, heal, removing a failed node, the
+ * meter adapter's setup, and the parsing of what nodes report (Meter, Meter
+ * Table Monitor, CRC-16 and Multi Channel encapsulation).
+ * Unsolicited frames arrive through zw_proto_on_req(), the serial layer's
+ * callback, which runs from inside zw_serial_poll(): the waits below poll the
+ * serial port themselves and watch the fields that callback sets.
+ */
 #include "zwave_proto.h"
 #include "zwave_ma.h"
 
@@ -206,6 +217,8 @@ int zw_send_cmd(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, uint8_
     uint8_t buf[64];
     size_t n = 0;
     if (cmd_len > 40) return -1;
+    /* outermost CRC-16 Encap, then Multi Channel Cmd Encap (source ep 0, dest
+     * ep); the CRC covers everything from the 0x56 on */
     if (crc) { buf[n++] = CC_CRC16_ENCAP; buf[n++] = 0x01; }
     if (ep) { buf[n++] = CC_MULTI_CHANNEL; buf[n++] = 0x0D; buf[n++] = 0x00; buf[n++] = ep; }
     memcpy(buf + n, cmd, cmd_len);
@@ -420,6 +433,11 @@ int zw_parse_meter_report(const uint8_t *p, size_t len, zw_reading_t *rd) {
     return 0;
 }
 
+/* Meter Table Monitor Current Data Report (after cc + op): [reports to follow]
+ * [rate type] [dataset, 3 bytes, lowest byte first as the meter adapter
+ * sends and zw_meter_adapter_setup asks it] [year 2] [month] [day]
+ * [hour] [minute] [second], then 5 bytes (precision|scale, 4-byte value) per
+ * dataset bit set, lowest bit first. */
 int zw_parse_mtm_current(const uint8_t *p, size_t len, uint8_t ep, zw_reading_t *out, int max) {
     if (len < 12 || max <= 0) return 0;
     uint8_t rate = p[1] & 0x03;
@@ -460,6 +478,7 @@ static void store_reading(zw_controller_t *ctrl, zw_node_t *nd, const zw_reading
     }
     if (slot < 0) slot = nd->nrd < ZW_MAX_READINGS ? nd->nrd++ : oldest;
     nd->rd[slot] = *rd;
+    /* rate 2 = export: only import readings set the node's own kWh / W */
     if (rd->meter_type == METER_ELECTRIC && rd->rate != 2 && rd->role != ZW_ROLE_SOLAR) {   /* import */
         if (rd->scale == 0) nd->energy_kwh = rd->value;
         else if (rd->scale == 2) nd->power_w = rd->value;
@@ -467,6 +486,7 @@ static void store_reading(zw_controller_t *ctrl, zw_node_t *nd, const zw_reading
     if (ctrl->on_reading) ctrl->on_reading(nd, &nd->rd[slot], ctrl->on_reading_user);
 }
 
+/* CRC-16 Encap's checksum: CRC-CCITT, polynomial 0x1021, start value 0x1D0F. */
 uint16_t zw_crc16(const uint8_t *p, size_t len) {
     uint16_t c = 0x1D0F;
     for (size_t i = 0; i < len; i++) {
@@ -644,7 +664,7 @@ uint8_t zw_pick_meter_adapter(const zw_controller_t *ctrl) {
         const zw_node_t *nd = &ctrl->nodes[i];
         if (!nd->present || i == ctrl->node_id) continue;
         if (nd->mtm) return (uint8_t)i;                    /* it already sent its readings */
-        if (nd->generic_type == 0x31) { found = i; count++; }
+        if (nd->generic_type == 0x31) { found = i; count++; }   /* generic class: meter */
     }
     return count == 1 ? (uint8_t)found : 0;               /* two meters: wait for the readings */
 }

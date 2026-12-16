@@ -7,10 +7,11 @@
 #       1. mute the local data publishers (so the mirror is the only source),
 #       2. install the init-managed mirror (auto-discovers this Toon's own
 #          thermostat GUID — no manual step), pointing at the master's proxy.
+#       ([filter] is accepted but not passed on to boxtalk_mirror_run.sh.)
 #   boxtalk_mirror_client.sh --undo
 #       restore the local publishers + remove the mirror (back to stock).
 #
-# The MASTER must be running boxtalk_proxy (see boxtalk_proxy_run.sh) with a
+# The MASTER must be running boxtalk_proxy (see boxtalk_proxy/) with a
 # matching <user>:<pass> and a firewall opening <proxy_port> to this client.
 set -u
 HERE=$(dirname "$0")

@@ -1,6 +1,7 @@
 /*
- * connsniff.c — LD_PRELOAD that logs every connect() to /tmp/conn_log.txt.
- * Used to confirm qt-gui hits localhost:10080 (HTTP) when adjusting setpoint.
+ * connsniff.c — LD_PRELOAD that logs every IPv4 connect() to /tmp/conn_log.txt
+ * (AF_UNIX and IPv6 connects pass through unlogged). Used to confirm qt-gui
+ * hits localhost:10080 (HTTP) when adjusting setpoint.
  *
  * Build:
  *   /tmp/qt_rebuild/linaro/bin/arm-linux-gnueabihf-gcc \

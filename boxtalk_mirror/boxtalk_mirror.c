@@ -22,7 +22,12 @@
  *               qt-gui binds its tile to the LOCAL GUID, so we rewrite the master's
  *               GUID (auto-learned) to this one. Capture it from the dev's own
  *               ThermostatInfo notify before muting happ_thermstat.
+ *   --daemon  : the stock daemon to impersonate (default happ_thermstat; e.g.
+ *               happ_pwrusage or hdrv_sensory in an extra instance, see g_daemon)
  *   filter    : "thermostat" (default, ThermostatInfo only) | "all" (everything)
+ *
+ * Single-threaded: one select() loop, so the shared g_out / g_tmp buffers are
+ * safe. Only one dataset subscriber (g_sub_client) is tracked at a time.
  *
  * UUID bases are auto-detected from each bus's hcb_comm greeting
  * (uuid="qb-<serial>-<model>:hcb_comm").
@@ -349,7 +354,9 @@ static void ensure_registered(int fd, const char *devuuid, const char *svc) {
  * the master's hcb_comm routes that uuid's dataset/responses back to OUR
  * connection (not to the master's own identically-named node). Without this, a
  * relayed UpdateDataSetSubscription's UpdateDataSet is dropped (uuid unknown on
- * the master). Tracked so we announce each client uuid once per connection. */
+ * the master). Tracked so we announce each client uuid once.
+ * Not called any more: the dataset subscription is now relayed AS OURSELVES
+ * (g_up_uuid, see handle_frame), which routes the answer back without this. */
 static char g_cli_reg[MAXREG][96];
 static int  g_ncli_reg = 0;
 static void register_client_on_master(int fd, const char *cli_uuid) {
@@ -490,9 +497,9 @@ static void handle_frame(const char *frame, int wfd,
          * into qb-<master>:qt-gui — which COLLIDES with the master's OWN qt-gui, so
          * the master delivers the UpdateDataSet to its own qt-gui, never back to us
          * (→ client's dataset tile / right-panel controls stay empty). Fix: forward
-         * the sub KEEPING the client's sender uuid (so the response routes back over
-         * THIS connection / to that uuid which only we relay), swapping ONLY the
-         * daemon dest (qb-dev:<daemon> -> qb-master:<daemon>) + the device GUID. */
+         * the sub with OUR uuid as sender (below), swapping the daemon dest
+         * (qb-dev:<daemon> -> qb-master:<daemon>) + the device GUID, and map the
+         * answer back to the real client on the way down. */
         if (strstr(frame, "UpdateDataSetSubscription")) {
             /* Subscribe to the master AS OURSELVES (g_up_uuid = our up-connection's
              * connect uuid), so the master routes the UpdateDataSet back to THIS
