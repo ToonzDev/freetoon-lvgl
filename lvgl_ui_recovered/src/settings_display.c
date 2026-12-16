@@ -114,6 +114,16 @@ static void on_dim_thin_font_change(lv_event_t * e) {
     settings.dim_thin_font = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
+/* Taal / Language. Most screens are built once and kept, with their texts in
+ * them, so a change restarts the UI (as after a Marketplace update) instead
+ * of leaving half the screens in the old language. */
+static void on_language_change(lv_event_t * e) {
+    int lang = lv_dropdown_get_selected(lv_event_get_target(e)) == 1 ? LANG_EN : LANG_NL;
+    if (lang == settings.language) return;
+    settings.language = lang;
+    settings_save();
+    ui_request_restart();
+}
 static void on_dim_theme_change(lv_event_t * e) {
     settings.dim_theme = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
@@ -553,6 +563,18 @@ void open_display_modal(lv_event_t * e) {
     r = panel_row(p, y, tr("Thema ook op dimscherm (niet bij Licht)",
                            "Theme on dim screen too (not with Light)"), NULL);
     row_switch(r, settings.dim_theme, on_dim_theme_change);
+    y += 82;
+
+    /* Language: both names in both languages, so it can always be found back */
+    r = panel_row(p, y, "Taal / Language", NULL);
+    {
+        lv_obj_t * dd = lv_dropdown_create(r);
+        lv_dropdown_set_options(dd, "Nederlands\nEnglish");
+        lv_dropdown_set_selected(dd, settings.language == LANG_EN ? 1 : 0);
+        lv_obj_set_width(dd, SX(240));
+        lv_obj_align(dd, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+        lv_obj_add_event_cb(dd, on_language_change, LV_EVENT_VALUE_CHANGED, NULL);
+    }
     y += 82;
 
     r = panel_row(p, y, tr("Automatisch dimmen bij inactiviteit", "Auto-dim when idle"), NULL);
