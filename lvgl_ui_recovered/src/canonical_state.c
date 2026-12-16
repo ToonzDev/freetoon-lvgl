@@ -72,7 +72,9 @@ void canonical_state_get_boiler(canonical_boiler_t * out) {
     toon_state_t snap;
     boxtalk_get_snapshot(&snap);
 
-    out->protocol       = (snap.boiler_type == 0) ? 0 : 1;   /* 0 OpenTherm, else on/off (unknown -1 too) */
+    /* 0 OpenTherm, 1 on/off; -1 while happ_thermstat has not said yet, so
+     * /api/v1 does not claim an on/off boiler it does not know about */
+    out->protocol       = snap.boiler_type < 0 ? -1 : (snap.boiler_type == 0 ? 0 : 1);
     out->modulation_pct = snap.modulation_level;
     out->in_temp        = snap.boiler_in_temp;
     out->out_temp       = snap.boiler_out_temp;
@@ -183,7 +185,7 @@ int canonical_state_render_boiler_json(char * buf, size_t maxlen) {
         "{\"protocol\":\"%s\",\"modulation_pct\":%.1f,\"inlet_temp\":%.2f,"
         "\"outlet_temp\":%.2f,\"water_pressure\":%.2f,\"burner_on\":%d,"
         "\"dhw_on\":%d,\"comm_error\":%d}",
-        (b.protocol == 0) ? "opentherm" : "on_off",
+        b.protocol == 0 ? "opentherm" : (b.protocol > 0 ? "on_off" : "unknown"),
         b.modulation_pct, b.in_temp, b.out_temp, b.water_pressure,
         b.burner_on, b.dhw_on, b.comm_error);
 }

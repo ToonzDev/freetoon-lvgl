@@ -95,7 +95,7 @@ exec_qtgui() {
     if grep -q '^qbri:' /etc/inittab 2>/dev/null; then
         log "disabling quby_bridge in inittab for qt-gui"
         if [ -x /mnt/data/ot_mode_switch.sh ]; then
-            /mnt/data/ot_mode_switch.sh off >> /tmp/ot_mode_switch.log 2>&1 || true
+            /mnt/data/ot_mode_switch.sh off >> /var/volatile/tmp/ot_mode_switch.log 2>&1 || true
         elif [ -x /mnt/data/inittab_edit.sh ]; then
             /mnt/data/inittab_edit.sh drop qbri 2>/dev/null || true
             killall -9 quby_bridge 2>/dev/null || pkill -9 -x quby_bridge 2>/dev/null || true

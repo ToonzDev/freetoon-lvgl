@@ -322,7 +322,7 @@ void on_uimode_confirm_yes(lv_event_t * e) {
     /* Disable quby_bridge in /etc/inittab and kill/unmount so stock qt-gui
      * has exclusive ownership of the hardware keteladapter and UART /dev/ttymxc0 */
     if (access("/mnt/data/ot_mode_switch.sh", X_OK) == 0) {
-        system("/mnt/data/ot_mode_switch.sh off >> /tmp/ot_mode_switch.log 2>&1");
+        system("/mnt/data/ot_mode_switch.sh off >> /var/volatile/tmp/ot_mode_switch.log 2>&1");
     } else if (access("/mnt/data/inittab_edit.sh", X_OK) == 0) {
         system("/mnt/data/inittab_edit.sh drop qbri 2>/dev/null");
         /* killall, not pkill (missing on Toon 1). After dropping the PTY

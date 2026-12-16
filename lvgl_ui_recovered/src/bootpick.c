@@ -296,7 +296,7 @@ int bootpick_run(void) {
     }
 
     fprintf(stderr, "[bootpick] starting (default=%s, %d s timer)\n",
-        bp_default_choice == CHOICE_QTGUI ? "qt-gui" : "freetoon",
+        bp_default_choice == PICK_QTGUI ? "qt-gui" : "freetoon",
         BP_COUNTDOWN_S);
 
     lv_init();
@@ -323,7 +323,7 @@ int bootpick_run(void) {
                   (system_uptime() > BP_WARM_RESTART_S);
     if (is_warm) {
         fprintf(stderr, "[bootpick] warm restart — splash only, rc=%d\n",
-                bp_default_choice);
+                pick_to_rc(bp_default_choice));
         lv_obj_t * scr = lv_scr_act();
         lv_obj_set_style_bg_color(scr, lv_color_hex(0x0f1a2a), 0);
         lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);

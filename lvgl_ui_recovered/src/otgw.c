@@ -9,12 +9,13 @@
  * the remaining boiler-card fields straight from it — read-only, robust, and
  * without the proxy. Water pressure is written too, as a second live source
  * next to happ's (same OT data). Callers don't start it in client mode, and
- * main.c skips it at boot on ReToon (toon-boilerd owns the boiler there).
+ * it never starts on ReToon (toon-boilerd owns the boiler there).
  */
 #define _GNU_SOURCE
 #include "boxtalk.h"          /* toon_state */
 #include "settings.h"
 #include "http.h"
+#include "platform.h"         /* platform_is_retoon */
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,6 +91,9 @@ static void * otgw_thread(void * arg) {
  * host every round, so a changed host needs no restart). */
 int otgw_start(void) {
     static volatile int started = 0;
+    /* ReToon: toon-boilerd owns the boiler and retoon_bridge fills these
+     * fields. Checked here too, as the web settings save starts it as well. */
+    if (platform_is_retoon()) return 0;
     if (!settings.otgw_host[0]) {
         fprintf(stderr, "[otgw] no host configured — telemetry poller off\n");
         return 0;

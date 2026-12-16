@@ -44,7 +44,7 @@ typedef struct {
 
 /* Canonical Boiler Sub-State */
 typedef struct {
-    int   protocol;          /* 0=OpenTherm, 1=On/Off */
+    int   protocol;          /* 0=OpenTherm, 1=On/Off, -1=not known yet ("unknown" in /api/v1) */
     float modulation_pct;    /* Modulation percentage (0..100%) */
     float in_temp;           /* Boiler return (inlet) water temperature (°C) */
     float out_temp;          /* Boiler flow (outlet) water temperature (°C) */

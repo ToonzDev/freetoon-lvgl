@@ -320,7 +320,7 @@ inbox.
 |---|---|---|
 | `POST /api/install` | `{"id":"sonos"}` | Installs a marketplace app. It runs in the background; the new tile shows up in the next `/api/state/stream` frame. |
 | `POST /api/uninstall` | `{"id":"sonos"}` | Removes it. |
-| `POST /api/v1/marketplace/apps/<id>/state` | `{"value":"21.3","subtitle":"...","alert":"...","title":"..."}` | Sets what the app's home tile shows. Every field may be left out. App daemons use this; your own script may too. |
+| `POST /api/v1/marketplace/apps/<id>/state` | `{"value":"21.3","subtitle":"...","alert":"...","title":"..."}` | Sets what the app's home tile shows. Every field may be left out. App daemons use this; your own script may too. With the web login on, a script that does not run on the Toon itself needs a session (log in first). |
 
 ---
 

@@ -72,7 +72,17 @@ static int host_ok(const char * h) {
  * (Settings > Clientmodus) and keeps the session cookie in a jar on tmpfs; all
  * requests to a FreeToon master carry it. A redirect later on (session
  * expired, password changed) triggers a new sign-in. */
-#define MASTER_JAR "/tmp/ft_master_cookies"
+static const char * cl_tmpdir(void) {
+    return access("/var/volatile/tmp", W_OK) == 0 ? "/var/volatile/tmp" : "/tmp";
+}
+
+/* The jar sits in /var/volatile/tmp like our other temp files: /tmp is a
+ * broken link on some Toons, and then the session cookie was never kept. */
+static const char * master_jar(void) {
+    static char jar[64];
+    if (!jar[0]) snprintf(jar, sizeof jar, "%s/ft_master_cookies", cl_tmpdir());
+    return jar;
+}
 static pthread_mutex_t g_login_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_login_warned = 0;
 
@@ -105,8 +115,8 @@ static int master_login(void) {
     pthread_mutex_lock(&g_login_mu);
     char cmd[256];
     snprintf(cmd, sizeof cmd,
-        "curl -s -m 8 -o /dev/null -c " MASTER_JAR " --data-binary @- "
-        "'http://%s:%d/login' 2>/dev/null", settings.master_host, MASTER_PORT);
+        "curl -s -m 8 -o /dev/null -c %s --data-binary @- "
+        "'http://%s:%d/login' 2>/dev/null", master_jar(), settings.master_host, MASTER_PORT);
     int ok = 0;
     FILE * f = popen(cmd, "w");
     if (f) {
@@ -116,7 +126,7 @@ static int master_login(void) {
         fprintf(f, "user=%s&pass=%s", u, p);
         pclose(f);
         /* A wrong password returns the form again, without a cookie. */
-        FILE * j = fopen(MASTER_JAR, "r");
+        FILE * j = fopen(master_jar(), "r");
         if (j) {
             char line[256];
             while (!ok && fgets(line, sizeof line, j)) ok = strstr(line, "ft_sess") != NULL;
@@ -204,10 +214,10 @@ int client_link_check_master(const char * host, const char * user, const char * 
 /* GET from a FreeToon master with the session cookie; signs in and retries
  * once when the master answers with its login form. */
 static int master_get(const char * url, char * buf, size_t sz) {
-    if (http_fetch_cookies(url, MASTER_JAR, buf, sz) != 0) return -1;
+    if (http_fetch_cookies(url, master_jar(), buf, sz) != 0) return -1;
     if (!is_login_page(buf)) return 0;
     if (master_login() != 0) return -1;
-    return http_fetch_cookies(url, MASTER_JAR, buf, sz) == 0 && !is_login_page(buf) ? 0 : -1;
+    return http_fetch_cookies(url, master_jar(), buf, sz) == 0 && !is_login_page(buf) ? 0 : -1;
 }
 
 /* ---- tiny JSON field extractors (flat object, known keys) ---- */
@@ -938,7 +948,7 @@ static void poll_stock_master(void) {
 
 static void * reader_thread(void * arg) {
     (void)arg;
-    char url[160], cmd[256], line[8192], probe_buf[2048];
+    char url[160], cmd[320], line[8192], probe_buf[2048];
     sleep(8);                            /* initial settling delay for WiFi at boot */
     for (;;) {
         if (!host_ok(settings.master_host)) {
@@ -958,8 +968,8 @@ static void * reader_thread(void * arg) {
             /* With the session cookie; when it expires the master redirects,
                the stream ends, and the probe above signs in again. */
             snprintf(cmd, sizeof cmd,
-                     "curl -s -N --connect-timeout 8 -b " MASTER_JAR " -A freetoon-client '%s' 2>/dev/null",
-                     url);
+                     "curl -s -N --connect-timeout 8 -b %s -A freetoon-client '%s' 2>/dev/null",
+                     master_jar(), url);
             FILE * f = popen(cmd, "r");
             if (!f) { toon_state.connected = 0; sleep(5); continue; }
             /* A frame is one "data:" line with the whole state; it grew past
@@ -1021,9 +1031,9 @@ static void * reader_thread(void * arg) {
 static int post_json_once(const char * path, const char * qjson) {
     char cmd[1024];
     snprintf(cmd, sizeof cmd,
-        "curl -s -m 6 -o /dev/null -w '%%{http_code}' -b " MASTER_JAR " -X POST "
+        "curl -s -m 6 -o /dev/null -w '%%{http_code}' -b %s -X POST "
         "-H 'Content-Type: application/json' --data %s 'http://%s:%d%s' 2>/dev/null",
-        qjson, settings.master_host, MASTER_PORT, path);
+        master_jar(), qjson, settings.master_host, MASTER_PORT, path);
     FILE * f = popen(cmd, "r");
     if (!f) return 0;
     char out[16] = "";
@@ -1239,10 +1249,6 @@ int client_link_zwave_set(const char * uuid, int on) {
  * stock master" for the heating settings. */
 int client_link_master_known_freetoon(void) { return g_master_freetoon && !g_is_stock_master; }
 
-static const char * cl_tmpdir(void) {
-    return access("/var/volatile/tmp", W_OK) == 0 ? "/var/volatile/tmp" : "/tmp";
-}
-
 /* POST a body of any size (the weekly program is several KB, too long for
  * a command line): curl reads it from stdin, the HTTP status goes to a
  * file. Returns the status, 0 = no answer. */
@@ -1252,9 +1258,9 @@ static int post_body_once(const char * path, const char * body) {
     snprintf(codef, sizeof codef, "%s/ft_client_post.%d.%d", cl_tmpdir(), (int)getpid(),
              __sync_fetch_and_add(&seq, 1));
     snprintf(cmd, sizeof cmd,
-        "curl -s -m 8 -o /dev/null -w '%%{http_code}' -b " MASTER_JAR " -X POST "
+        "curl -s -m 8 -o /dev/null -w '%%{http_code}' -b %s -X POST "
         "-H 'Content-Type: application/json' --data-binary @- 'http://%s:%d%s' > %s 2>/dev/null",
-        settings.master_host, MASTER_PORT, path, codef);
+        master_jar(), settings.master_host, MASTER_PORT, path, codef);
     FILE * f = popen(cmd, "w");
     if (!f) return 0;
     fputs(body, f);
@@ -1428,7 +1434,9 @@ int client_link_plugs(plug_t * out, int max) {
             n++;
         }
         cn = p ? n : 0;
-        at = p ? now : 0;
+        /* A failed read waits its 5 s too: with an unreachable or older
+         * master every redraw used to block on a new request. */
+        at = now;
     }
     int n = cn < max ? cn : max;
     memcpy(out, cache, (size_t)n * sizeof *out);

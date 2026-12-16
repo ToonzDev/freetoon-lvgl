@@ -2336,7 +2336,7 @@ static int path_is_public(const char * path) {
      * serves the same file without login anyway. */
     if (!strcmp(path, "/ketellog") || !strcmp(path, "/ketellog?view")) return 1;
     if (!strcmp(path, "/log") || !strcmp(path, "/api/log") || !strncmp(path, "/log?", 5) || !strncmp(path, "/api/log?", 9) || !strncmp(path, "/log/", 5) || !strncmp(path, "/api/log/", 9)) return 1;
-    if (!strncmp(path, "/api/v1/marketplace/", 20)) return 1;   /* app daemons post their tile state */
+    if (!strncmp(path, "/api/v1/marketplace/", 20)) return 1;   /* app daemons post their tile state; the handler wants loopback or a session */
     /* inverter app daemon on the Toon itself; the handler refuses other peers */
     if (!strcmp(path, "/api/v1/solar/source")) return 1;
     if (!strncmp(path, "/api/v1/domoticz/device?", 24)) return 1;   /* the same: loopback only */
@@ -2718,7 +2718,18 @@ cleanup:
     return 0;
 }
 
-static int handle_v1_app_state_post(int fd, const char * app_id, const char * body) {
+/* POST /api/v1/marketplace/apps/<id>/state. The path is public so the app
+ * daemons on the Toon itself can post without a session; with the web login
+ * on, any other peer needs a logged-in session, or every LAN host could set
+ * tile texts. */
+static int handle_v1_app_state_post(int fd, const char * req, const char * app_id, const char * body) {
+    if (settings.pwa_login_enabled && !request_is_authed(req)) {
+        struct sockaddr_in peer;
+        socklen_t pl = sizeof peer;
+        if (getpeername(fd, (struct sockaddr *)&peer, &pl) != 0 || peer.sin_family != AF_INET ||
+            (ntohl(peer.sin_addr.s_addr) >> 24) != 127)
+            return send_status(fd, 403, "Forbidden", "{\"err\":\"local or logged in only\"}");
+    }
     char val[INTEG_VALUE_MAX] = "";
     char sub[INTEG_VALUE_MAX] = "";
     char alert[INTEG_VALUE_MAX] = "";
@@ -4564,7 +4575,7 @@ static int dispatch(int fd, char * req) {
                 char app_id[48]; size_t L = (size_t)(slash - tail);
                 if (L >= sizeof(app_id)) L = sizeof(app_id) - 1;
                 memcpy(app_id, tail, L); app_id[L] = 0;
-                return handle_v1_app_state_post(fd, app_id, body);
+                return handle_v1_app_state_post(fd, req, app_id, body);
             }
         }
 
@@ -4608,22 +4619,36 @@ static void * conn_thread(void * arg) {
     int fd = (int)(intptr_t)arg;
     struct timeval tv = { .tv_sec = 5, .tv_usec = 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    char req[4096];
+    /* 4 KB holds the headers and most bodies; the buffer grows to the
+     * Content-Length (up to PWA_MAX_REQ) because a full settings POST or a
+     * week program with many switch points is bigger, and a cut body lost
+     * its last keys / schedule entries without an error. */
+    #define PWA_MAX_REQ (64 * 1024)
+    size_t cap = 4096;
+    char * req = malloc(cap);
     size_t r = 0;
-    while (r < sizeof(req) - 1) {
-        ssize_t k = recv(fd, req + r, sizeof(req) - 1 - r, 0);
+    while (req && r < cap - 1) {
+        ssize_t k = recv(fd, req + r, cap - 1 - r, 0);
         if (k <= 0) break;
         r += (size_t)k;
         req[r] = 0;
         char * eoh = strstr(req, "\r\n\r\n");
         if (!eoh) continue;
         const char * cl = strcasestr(req, "Content-Length:");
-        if (!cl) break;
+        if (!cl || cl > eoh) break;
         size_t need = (size_t)atoi(cl + 15);
-        size_t have = r - (eoh + 4 - req);
+        size_t hlen = (size_t)(eoh + 4 - req);
+        size_t have = r - hlen;
         if (have >= need) break;
+        if (hlen + need + 1 > cap && hlen + need + 1 <= PWA_MAX_REQ) {
+            char * nr = realloc(req, hlen + need + 1);
+            if (!nr) break;
+            req = nr;
+            cap = hlen + need + 1;
+        }
     }
-    if (r > 0) dispatch(fd, req);
+    if (req && r > 0) dispatch(fd, req);
+    free(req);
     close(fd);
     pthread_mutex_lock(&g_pwa_clients_mu);
     g_pwa_active_clients--;

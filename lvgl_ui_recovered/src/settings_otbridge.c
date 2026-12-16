@@ -426,7 +426,7 @@ static void on_apply_click(lv_event_t * e) {
     s_old_proxy_running = 0;
     char cmd[256];
     snprintf(cmd, sizeof(cmd),
-        "/mnt/data/ot_mode_switch.sh %s >> /tmp/ot_mode_switch.log 2>&1 &", mode);
+        "/mnt/data/ot_mode_switch.sh %s >> /var/volatile/tmp/ot_mode_switch.log 2>&1 &", mode);
     system(cmd);
     lv_label_set_text(lbl_apply_warning,
         tr("Toegepast - bridge/thermstat herstart. "
