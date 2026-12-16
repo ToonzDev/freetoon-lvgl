@@ -33,6 +33,8 @@ static const char * cfg_path(void) {
 }
 
 int settings_legacy_layout = 0;
+/* 1 once the "MQTT switch governs Itho / HA too" migration ran (see settings_load) */
+static int s_mqtt_switch_v2 = 0;
 
 settings_t settings = {
     .auto_dim_enabled  = 1,
@@ -396,6 +398,7 @@ void settings_load(void) {
             snprintf(settings.otgw_pass,
                      sizeof settings.otgw_pass, "%s", v);
         else if (strcmp(k, "mqtt_enabled")      == 0) settings.mqtt_enabled = iv;
+        else if (strcmp(k, "mqtt_switch_v2")    == 0) s_mqtt_switch_v2 = iv ? 1 : 0;
         else if (strcmp(k, "mqtt_host")         == 0)
             snprintf(settings.mqtt_host, sizeof settings.mqtt_host, "%s", v);
         else if (strcmp(k, "mqtt_port")         == 0) settings.mqtt_port = iv;
@@ -684,6 +687,22 @@ autodetect:
     if (settings.ui_theme < 0 || settings.ui_theme >= UI_THEME_COUNT)
         settings.ui_theme = settings.home_light_mode ? UI_THEME_LIGHT : UI_THEME_BLUE;
     settings.home_light_mode = (settings.ui_theme == UI_THEME_LIGHT);
+
+    /* Migration (once): "MQTT inschakelen" used to switch only the package banner
+     * subscriber; the Itho status and HA discovery ran from /mnt/data/mqtt.cfg
+     * alone. Now the switch governs all three, so a Toon with a broker in
+     * mqtt.cfg gets the switch on, or an update would stop its ventilation tile
+     * and HA push. mqtt_switch_v2=1 in toonui.cfg: done (later choices stay). */
+    if (!s_mqtt_switch_v2) {
+        FILE * mf = fopen("/mnt/data/mqtt.cfg", "r");
+        if (mf) {
+            char line[256];
+            if (fgets(line, sizeof line, mf) && line[0] && line[0] != ':' && line[0] != '\n' && line[0] != '\r')
+                settings.mqtt_enabled = 1;
+            fclose(mf);
+        }
+        s_mqtt_switch_v2 = 1;
+    }
 
     /* Migration: if mqtt_pass is still empty, try to read /mnt/data/mqtt.cfg
      * (host:user:pass format from the legacy single-line tooling). Lets the
@@ -1241,6 +1260,7 @@ static void settings_write_file(void) {
     fprintf(f, "otgw_user=%s\n",           settings.otgw_user);
     fprintf(f, "otgw_pass=%s\n",           settings.otgw_pass);
     fprintf(f, "mqtt_enabled=%d\n",        settings.mqtt_enabled);
+    fprintf(f, "mqtt_switch_v2=%d\n",      s_mqtt_switch_v2);
     fprintf(f, "mqtt_host=%s\n",           settings.mqtt_host);
     fprintf(f, "mqtt_port=%d\n",           settings.mqtt_port);
     fprintf(f, "mqtt_user=%s\n",           settings.mqtt_user);

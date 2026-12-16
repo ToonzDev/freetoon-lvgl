@@ -309,6 +309,8 @@ static void on_mqtt_enabled_change(lv_event_t * e) {
     settings.mqtt_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
     mqtt_client_restart();     /* switching off drops the live session at once */
+    vent_mqtt_reload();        /* the Itho status and HA discovery follow the switch too */
+    ha_mqtt_reload();
 }
 
 

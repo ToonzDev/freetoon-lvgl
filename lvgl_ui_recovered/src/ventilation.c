@@ -764,10 +764,18 @@ static void * mqtt_thread(void * arg) {
     while (1) {
         /* Re-read every round: Settings > MQTT may have written the file
          * (or a new broker) since start-up. */
+        /* Settings > MQTT "Inschakelen" also switches the Itho status (off: no connection;
+         * the switch calls vent_mqtt_reload(), so it takes effect at once) */
+        if (!settings.mqtt_enabled) {
+            if (warned != 2) fprintf(stderr, "[mqtt] MQTT switched off in Settings: Itho status waits\n");
+            warned = 2;
+            sleep(5);
+            continue;
+        }
         g_mqtt_host[0] = g_mqtt_user[0] = g_mqtt_pass[0] = 0;
         load_mqtt_conf();
         if (!g_mqtt_host[0]) {     /* host only: a broker without login is fine */
-            if (!warned) fprintf(stderr, "[mqtt] no /mnt/data/mqtt.cfg yet — waiting for it\n");
+            if (warned != 1) fprintf(stderr, "[mqtt] no /mnt/data/mqtt.cfg yet — waiting for it\n");
             warned = 1;
             sleep(30);
             continue;

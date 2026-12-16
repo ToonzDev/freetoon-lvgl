@@ -444,7 +444,7 @@ static void run_once(void) {
     time_t next_ping = time(NULL) + (HA_KEEPALIVE_S - 5);
 
     g_reload = 0;
-    while (!g_reload) {   /* ha_mqtt_reload(): reconnect with the new mqtt.cfg */
+    while (!g_reload && settings.mqtt_enabled) {   /* ha_mqtt_reload(): reconnect with the new mqtt.cfg */
         time_t now = time(NULL);
         ext_apply();
         if (now >= next_pub)  { publish_state(fd); next_pub  = now + HA_PUBLISH_S; }
@@ -482,7 +482,8 @@ static void run_once(void) {
 static void * ha_mqtt_thread(void * arg) {
     (void)arg;
     for (;;) {
-        if (load_cfg() == 0 && g_host[0]) run_once();
+        /* Settings > MQTT "Inschakelen" switches HA discovery too (off: no connection) */
+        if (settings.mqtt_enabled && load_cfg() == 0 && g_host[0]) run_once();
         ext_apply();                                       /* expire inputs while offline */
         sleep(5);                                          /* reconnect / retry */
     }
