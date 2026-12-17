@@ -228,6 +228,11 @@ is drawn on the top layer over the whole screen, so it never clashes with the sw
    row, in the accent colour. Secondary buttons (Test, Discover, Open, Manage) stand to its left.
    A lone "do it" button is right-aligned to the content edge, not left.
 3. Several buttons in a row: secondary first, "do it" last. Never put the "do it" button first.
+4. **The active action is at the right, in green.** Save, Save + connect, Apply (Toepassen) is the
+   right-most button of the last button row, bottom right of the form, green. A lone "do it" button is
+   right-aligned too. Helper buttons (Test, Light/blinds) stay at the left, neutral. Name it for what it
+   does, short: "Toepassen", not "Modus toepassen". Test buttons that belong together sit in their own
+   "Tests" block, above the "do it" button.
 
 ### IP address and port (rule, 17 Dec 2026)
 An address with a port is two fields side by side, never one text "ip:port": a wide field "IP address"
