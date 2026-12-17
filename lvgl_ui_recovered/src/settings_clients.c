@@ -176,7 +176,9 @@ static void on_br_role(lv_event_t * e) { (void)e; br_show_role(); if (lbl_br_msg
 
 void open_boiler_remote_modal(lv_event_t * e) {
     (void)e;
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open(tr("Ketel via andere Toon", "Boiler via another Toon"), 540);
+    const int W = modal_form_w();
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
@@ -186,7 +188,7 @@ void open_boiler_remote_modal(lv_event_t * e) {
     ft_lan_ip(me, sizeof me);
     int role = (!settings.boiler_remote_host[0] && settings.boiler_remote_sender[0]) ? 1 : 0;
 
-    ui_form_t f = ui_form_begin(p, 4, 70, 776);
+    ui_form_t f = ui_form_begin(p, 4, 70, W);
     ui_form_note(&f, tr("Twee Toons werken samen: de kamer-Toon bepaalt wanneer er gestookt wordt, de ketel-Toon heeft de "
                         "ketel. Kies hieronder welke Toon dit is; leeg = uit.",
                         "Two Toons work together: the room Toon decides when to heat, the boiler Toon has the boiler. "
@@ -233,7 +235,7 @@ void open_boiler_remote_modal(lv_event_t * e) {
     int y_ket = ui_form_end(&ket);
     br_show_role();
 
-    ui_form_t row = ui_form_begin(p, 4, y_room > y_ket ? y_room : y_ket, 776);
+    ui_form_t row = ui_form_begin(p, 4, y_room > y_ket ? y_room : y_ket, W);
     ui_form_btn_t bt[1] = { { tr("Opslaan", "Save"), 200, on_br_save, NULL, 0 } };
     lv_obj_t * out[1];
     ui_form_buttons(&row, bt, 1, out);
@@ -243,7 +245,7 @@ void open_boiler_remote_modal(lv_event_t * e) {
     lbl_br_msg = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_br_msg, lv_color_hex(0xfbbf24), 0);
     lv_obj_set_style_text_font(lbl_br_msg, SF(16), 0);
-    lv_obj_set_width(lbl_br_msg, SX(776));
+    lv_obj_set_width(lbl_br_msg, SX(W));
     lv_label_set_long_mode(lbl_br_msg, LV_LABEL_LONG_WRAP);
     lv_label_set_text(lbl_br_msg, "");
     lv_obj_align(lbl_br_msg, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
@@ -252,7 +254,7 @@ void open_boiler_remote_modal(lv_event_t * e) {
     lbl_br_status = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_br_status, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(lbl_br_status, SF(18), 0);
-    lv_obj_set_width(lbl_br_status, SX(776));
+    lv_obj_set_width(lbl_br_status, SX(W));
     lv_label_set_long_mode(lbl_br_status, LV_LABEL_LONG_WRAP);
     lv_label_set_text(lbl_br_status, "");
     lv_obj_align(lbl_br_status, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
@@ -353,7 +355,9 @@ static void client_apply_save(void) {
 }
 void open_client_modal(lv_event_t * e) {
     (void)e;
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open(tr("Clientmodus", "Client mode"), 470);
+    const int W = modal_form_w();
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
@@ -363,7 +367,7 @@ void open_client_modal(lv_event_t * e) {
 
     /* STYLEGUIDE section 9: blocks, IP and port as two fields, the restart button orange at the right. The
      * content starts a little lower than usual so the subtitle under the title has room. */
-    ui_form_t f = ui_form_begin(p, 4, 88, 776);
+    ui_form_t f = ui_form_begin(p, 4, 88, W);
     ui_form_note(&f, tr("Deze Toon laat het scherm van een andere Toon zien en bedient die. Hij gebruikt zelf geen sensoren of koppelingen.",
                         "This Toon shows the screen of another Toon and controls it. It uses no sensors or integrations of its own."));
     ui_form_cols(&f, 2);
@@ -408,7 +412,7 @@ void open_client_modal(lv_event_t * e) {
     /* the result of the check of the other Toon: at the left of the button, in the free part of its row */
     lbl_client_status = lv_label_create(p);
     lv_obj_set_style_text_font(lbl_client_status, SF(16), 0);
-    lv_obj_set_width(lbl_client_status, SX(470));
+    lv_obj_set_width(lbl_client_status, SX(W - 310));
     lv_label_set_long_mode(lbl_client_status, LV_LABEL_LONG_WRAP);
     lv_label_set_text(lbl_client_status, "");
     lv_obj_align(lbl_client_status, LV_ALIGN_TOP_LEFT, SX(4), SY(yrow + 4));

@@ -893,7 +893,9 @@ static void on_manage_devices(lv_event_t * e) {
 
 void open_ha_entities_modal(lv_event_t * e) {
     (void)e;
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open("Home Assistant", 980);
+    const int W = modal_form_w();
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
@@ -906,11 +908,11 @@ void open_ha_entities_modal(lv_event_t * e) {
     static const char * names[6];
     names[0] = tr("Verbinding", "Server");     /* "Connection" is too wide for a sixth of the Toon 1 screen */ names[1] = tr("Apparaten", "Devices"); names[2] = tr("Energie", "Energy");
     names[3] = tr("Deurbel", "Doorbell");      names[4] = "Trackers";                 names[5] = tr("Agenda", "Calendar");
-    ui_tabs_create(&g_ha_tabs, p, 4, 70, 776, 296, names, 6);
+    ui_tabs_create(&g_ha_tabs, p, 4, 70, W, 296, names, 6);
 
     /* --- tab 0: Verbinding --- */
     {
-        ui_form_t f = ui_form_begin(g_ha_tabs.page[0], 0, 0, 776);
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[0], 0, 0, W);
         ui_form_cols(&f, 2);
         ui_form_t g1 = ui_form_group_begin(&f, 1, "HOME ASSISTANT");
         ui_form_ipport(&g1, 1, tr("IP-adres of naam", "IP address or name"), tr("Poort", "Port"), &ta_ha_host, &ta_ha_port);
@@ -938,7 +940,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     }
     /* --- tab 1: Apparaten --- */
     {
-        ui_form_t f = ui_form_begin(g_ha_tabs.page[1], 0, 0, 776);
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[1], 0, 0, W);
         ui_form_t g = ui_form_group_begin(&f, 1, tr("APPARATEN", "DEVICES"));
         ui_form_note(&g, tr("Lampen, zonwering, schakelaars, scripts en scenes - te zien achter de Apparaten-knop op start.",
                             "Lights, covers, switches, scripts and scenes - shown behind the home Devices button."));
@@ -949,7 +951,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     }
     /* --- tab 2: Energie --- */
     {
-        ui_form_t f = ui_form_begin(g_ha_tabs.page[2], 0, 0, 776);
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[2], 0, 0, W);
         ui_form_note(&f, tr("Stroom/gas worden alleen gebruikt als de energiebron op 'Home Assistant' staat (Integraties). Zon werkt altijd.",
                             "Power/gas are only used when the energy source is set to 'Home Assistant' (Integrations). Solar always applies."));
         ui_form_cols(&f, 2);
@@ -965,7 +967,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     }
     /* --- tab 3: Deurbel --- */
     {
-        ui_form_t f = ui_form_begin(g_ha_tabs.page[3], 0, 0, 776);
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[3], 0, 0, W);
         ui_form_cols(&f, 2);
         ui_form_t g1 = ui_form_group_begin(&f, 1, tr("DEURBEL", "DOORBELL"));
         ta_doorbell_entity = ha_entity_field(&g1, 1, tr("Trigger-entiteit", "Trigger entity"), "binary_sensor", settings.doorbell_entity, "binary_sensor.deurbel");
@@ -987,7 +989,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     }
     /* --- tab 4: Trackers --- */
     {
-        ui_form_t f = ui_form_begin(g_ha_tabs.page[4], 0, 0, 776);
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[4], 0, 0, W);
         ui_form_t g = ui_form_group_begin(&f, 1, "TRACKERS");
         ha_tracker_row(&g, tr("Tracker A (entiteit)", "Tracker A (entity)"), settings.life360_a_entity, "device_tracker.auto",
                        settings.life360_a_name, tr("Auto", "Car"), &ta_life360_a_entity, &ta_life360_a_name);
@@ -1000,7 +1002,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     }
     /* --- tab 5: Agenda --- */
     {
-        ui_form_t f = ui_form_begin(g_ha_tabs.page[5], 0, 0, 776);
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[5], 0, 0, W);
         ui_form_cols(&f, 2);
         ui_form_t g = ui_form_group_begin(&f, 1, tr("AGENDA", "CALENDAR"));
         ta_calendar_ha_entity = ha_entity_field(&g, 1, tr("HA-agenda-entiteit", "HA calendar entity"), "calendar", settings.calendar_ha_entity, "calendar.gezin");
@@ -1009,7 +1011,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     }
 
     /* Save: below the tabs, for every tab at once */
-    ui_form_t fb = ui_form_begin(p, 4, 70 + 50 + 296 + 8, 776);
+    ui_form_t fb = ui_form_begin(p, 4, 70 + 50 + 296 + 8, W);
     ui_form_btn_t sb[1] = { { tr("Opslaan & sluiten", "Save & close"), 240, on_ha_entities_save, NULL, 0 } };
     lv_obj_t * out[1];
     ui_form_buttons(&fb, sb, 1, out);

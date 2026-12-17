@@ -204,7 +204,9 @@ void ft_lan_ip(char * out, size_t n) {
 
 void open_web_modal(lv_event_t * e) {
     (void)e;
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open(tr("Webtoegang", "Web Access"), 540);
+    const int W = modal_form_w();
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
@@ -216,10 +218,10 @@ void open_web_modal(lv_event_t * e) {
     if (ip[0]) snprintf(url, sizeof url, "http://%s:10081", ip);
     else       snprintf(url, sizeof url, "http://<toon-ip>:10081");
 
-    ui_form_t f = ui_form_begin(p, 4, 70, 776);
+    ui_form_t f = ui_form_begin(p, 4, 70, W);
     /* the one option of the screen, half width, above both blocks so their tops line up */
     sw_pwa_login = ui_form_toggle(&f, 1, tr("Inloggen vereist", "Login required"), settings.pwa_login_enabled,
-                                  on_pwa_enabled_change, NULL, 388);
+                                  on_pwa_enabled_change, NULL, W / 2 - 6);
     ui_form_cols(&f, 2);
     ui_form_t gl = ui_form_group_begin(&f, 1, tr("OPENEN IN EEN BROWSER", "OPEN IN A BROWSER"));
     ui_form_url_qr(&gl, 1, UI_FORM_LABEL_H,       /* the QR code starts level with the first field next to it */
@@ -229,6 +231,7 @@ void open_web_modal(lv_event_t * e) {
     ui_form_t gr = ui_form_group_begin(&f, 1, tr("INLOGGEN", "LOGIN"));
     ta_pwa_user = ui_form_field(&gr, 1, tr("Gebruikersnaam", "Username"), 0);
     lv_textarea_set_text(ta_pwa_user, settings.pwa_login_user);
+    ui_form_space(&gr, 8);                         /* a little air between the field and the switch under it */
     sw_pwa_later = ui_form_toggle(&gr, 1, tr("Kies wachtwoord bij volgende bezoek", "Choose a password at the next visit"),
                                   settings.pwa_login_pass[0] == 0, on_pwa_later_change, NULL, 0);
     ta_pwa_pass = ui_form_field(&gr, 1, tr("Wachtwoord", "Password"), 0);
@@ -295,14 +298,16 @@ static void on_pin_apply_click(lv_event_t * e) {
 }
 void open_pin_settings_modal(lv_event_t * e) {
     (void)e;
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open(tr("Pincode", "PIN code"), 480);
+    const int W = modal_form_w();
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
 
     modal_add_enable(tr("Pincode vereist voor wijzigingen", "PIN required for changes"), settings.pin_enabled, on_pin_enabled_change, NULL);
 
-    ui_form_t f = ui_form_begin(p, 4, 70, 776);
+    ui_form_t f = ui_form_begin(p, 4, 70, W);
     ui_form_cols(&f, 2);
     ui_form_t gc = ui_form_group_begin(&f, 1, tr("CODE", "CODE"));
     ta_pin_code = ui_form_field(&gc, 1, tr("Pincode (4-6 cijfers)", "PIN (4-6 digits)"), 0);
