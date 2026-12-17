@@ -233,6 +233,13 @@ is drawn on the top layer over the whole screen, so it never clashes with the sw
    right-aligned too. Helper buttons (Test, Light/blinds) stay at the left, neutral. Name it for what it
    does, short: "Toepassen", not "Modus toepassen". Test buttons that belong together sit in their own
    "Tests" block, above the "do it" button.
+5. **Restart is orange.** A "do it" button that restarts something after the press (MQTT "Toepassen +
+   herstart", client mode "Toepassen & herstarten") is orange, not green: it is heavier, the user sees
+   the service drop. Green = applies at once, orange = applies and restarts.
+6. **Test buttons get their own "Tests" block only when there are several** and they logically belong
+   together. One test button stays in the button row, to the left of the "do it" button.
+7. **A test that is of no use in the current mode is greyed out** (disabled), like the fields of the
+   other mode (e.g. OT Bridge, Direct: "Test OTGW" and "Check GW mode" grey, "Test keteladapter" stays).
 
 ### IP address and port (rule, 17 Dec 2026)
 An address with a port is two fields side by side, never one text "ip:port": a wide field "IP address"
