@@ -3835,8 +3835,9 @@ int main(int argc, char ** argv) {
 
     /* `toonui-sim daycurve <out.ppm>`: mock-up of a day of power as a filled
      * curve (backlog #136). SIM_CURVE_USE / SIM_CURVE_PROD: getRrdData JSON of
-     * elec_flow / elec_produ_flow 5min; SIM_CURVE_DAY: 0 today (default), 1
-     * yesterday; SIM_CURVE_WIDE=1: full width instead of the chart's size. */
+     * elec_flow / elec_produ_flow 5min; SIM_CURVE_DAY: 0 the last 24 hours
+     * (default), 1 the 24 before; SIM_CURVE_WIDE=1: full width instead of the
+     * chart's size. */
     if (!strcmp(mode, "daycurve")) {
         const char * out = (argc > 2) ? argv[2] : "/tmp/sim_daycurve.ppm";
         ui_init();
@@ -3845,12 +3846,7 @@ int main(int argc, char ** argv) {
         for (int i = 0; i < SC_MAX_POINTS; i++) use[i] = prod[i] = NAN;
         int back = getenv("SIM_CURVE_DAY") ? atoi(getenv("SIM_CURVE_DAY")) : 0;
         time_t nowt = time(NULL);
-        struct tm lt;
-        localtime_r(&nowt, &lt);
-        lt.tm_hour = lt.tm_min = lt.tm_sec = 0;
-        lt.tm_mday -= back;
-        lt.tm_isdst = -1;
-        long d0 = (long)mktime(&lt);
+        long d0 = ((long)nowt - back * 86400L + 299) / 300 * 300 - 86400L;   /* the Uren window */
         const char * files[2] = { getenv("SIM_CURVE_USE"), getenv("SIM_CURVE_PROD") };
         float * dst[2] = { use, prod };
         for (int f = 0; f < 2; f++) {

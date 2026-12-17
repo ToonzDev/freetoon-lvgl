@@ -168,16 +168,27 @@ static void sc_draw(lv_event_t * e) {
     /* 1.5 label widths: the first and last label are pushed inward at the
      * edge, so on that side the whole label sits between two hour marks */
     int need = text_w(fL, "22:00") * 3 / 2 + SX(12);
+    float hours = span_s / 3600.0f;
     for (int k = 0; k < 4; k++)
-        if ((float)STEPS[k] / 24.0f * (float)W >= (float)need) { every = STEPS[k]; break; }
-    for (int h = 0; h <= 24; h += every) {
-        int x = x0 + (int)((float)h / 24.0f * (float)W);
-        snprintf(buf, sizeof buf, "%d:00", h % 24);
+        if ((float)STEPS[k] / hours * (float)W >= (float)need) { every = STEPS[k]; break; }
+    /* the window need not start at midnight (Uren: the last 24 hours): a
+     * label at every local full hour divisible by the step, skipped where it
+     * would touch the one before (the edges push labels inward) */
+    int last_r = -10000;
+    for (long t = (s->t0 + 3599) / 3600 * 3600; t <= s->t0 + (long)span_s; t += 3600) {
+        time_t tt = (time_t)t;
+        struct tm tm;
+        localtime_r(&tt, &tm);
+        if (tm.tm_min != 0 || tm.tm_hour % every) continue;   /* half-hour time zones: no labels */
+        int x = x0 + (int)((float)(t - s->t0) / span_s * (float)W);
+        snprintf(buf, sizeof buf, "%d:00", tm.tm_hour);
         int tw = text_w(fL, buf);
         int tx = x - tw / 2;
         if (tx < x0) tx = x0;
         if (tx + tw > a.x2) tx = a.x2 - tw;
+        if (tx < last_r + SX(8)) continue;
         draw_text(dc, fL, c_txt, tx, y1 + SY(4), buf);
+        last_r = tx + tw;
     }
 
     /* the tapped moment: a line, and "17:45  4,6 kW" in a box at the top */

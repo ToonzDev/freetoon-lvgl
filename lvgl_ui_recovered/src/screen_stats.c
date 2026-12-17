@@ -2219,14 +2219,15 @@ static void render_year(void) {
     }
 }
 
-/* ---- Nu as a day curve (settings.stats_line, backlog #136) ---------------
- * Electricity and solar: a day of 5-minute power (the flow loggers' "5min"
- * archive) as a filled curve (stats_curve.c) in place of the 12 bars of the
- * last hour. The arrows step a day (the archive keeps about a month). */
+/* ---- Uren as a curve (settings.stats_line, backlog #136) ------------------
+ * Electricity and solar: the same 24 hours as the Uren bars (ending now, the
+ * arrows step a day), but as 5-minute power (the flow loggers' "5min"
+ * archive) in a filled curve (stats_curve.c). The archive keeps about a
+ * month, so the arrows stop 30 days back. */
 #define CURVE_MAX_BACK 30
 
 static int line_possible(void) {
-    return selected_period == PERIOD_NOW && (selected_metric == 0 || selected_metric == 1) && !is_plug();
+    return selected_period == PERIOD_HOURS && (selected_metric == 0 || selected_metric == 1) && !is_plug();
 }
 static int curve_mode(void) { return settings.stats_line && line_possible() && g_curve; }
 
@@ -2237,7 +2238,7 @@ static void line_button_sync(void) {
     lv_obj_set_style_bg_color(btn_line, lv_color_hex(settings.stats_line ? THEME_ACCENT_BLUE : THEME_BTN_BG), 0);
 }
 
-/* A day of 5-minute values into slots from d0 (local midnight): the bins
+/* A day of 5-minute values into slots from d0 (a 5-minute boundary): the bins
  * are labelled with their end. Net power below 0 (a meter adapter on ReToon
  * reports import minus export) counts as export. */
 static void curve_fetch(const char * logger, long d0, float * use, float * prod) {
@@ -2262,13 +2263,11 @@ static void render_curve(void) {
     lv_obj_clear_flag(lbl_metric_name, LV_OBJ_FLAG_HIDDEN);
     if (btn_plug_next) lv_obj_add_flag(btn_plug_next, LV_OBJ_FLAG_HIDDEN);
 
+    /* the Uren window (load_for_period): 24 hours up to now, a day per arrow;
+     * its end rounded up to the next 5 minutes so the slots match the bins */
     time_t nowt = time(NULL);
-    struct tm lt;
-    localtime_r(&nowt, &lt);
-    lt.tm_hour = lt.tm_min = lt.tm_sec = 0;
-    lt.tm_mday += g_time_offset;
-    lt.tm_isdst = -1;
-    long d0 = (long)mktime(&lt);
+    long to = (long)nowt + (long)g_time_offset * 86400L;
+    long d0 = (to + 299) / 300 * 300 - 86400L;
 
     static float use[SC_MAX_POINTS], prod[SC_MAX_POINTS];
     for (int i = 0; i < SC_MAX_POINTS; i++) use[i] = prod[i] = NAN;
@@ -2296,15 +2295,17 @@ static void render_curve(void) {
     else lv_label_set_text_fmt(lbl_value, "%.0f W", (double)v);
     if (lbl_legend) lv_label_set_text(lbl_legend, "");
 
-    if (lbl_nav_range) {
-        char buf[64];
-        if (g_time_offset == 0)       snprintf(buf, sizeof buf, "%s", tr("Vandaag (per 5 minuten)", "Today (per 5 minutes)"));
-        else if (g_time_offset == -1) snprintf(buf, sizeof buf, "%s (%d %s)", tr("Gisteren", "Yesterday"),
-                                               lt.tm_mday, i18n_month_short(lt.tm_mon));
-        else                          snprintf(buf, sizeof buf, "%s %d %s", i18n_day_short(lt.tm_wday),
-                                               lt.tm_mday, i18n_month_short(lt.tm_mon));
-        lv_label_set_recolor(lbl_nav_range, false);
-        lv_label_set_text(lbl_nav_range, buf);
+    g_current_start_t = to - 86400L;
+    g_current_end_t = to;
+    update_nav_range_label(to - 86400L, to);            /* the same title as the bars */
+    if (btn_nav_prev && btn_nav_next) {                 /* today: no forward; a month: no back */
+        int fwd = g_time_offset < 0, back = g_time_offset > -CURVE_MAX_BACK;
+        lv_obj_clear_flag(btn_nav_prev, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(btn_nav_next, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_opa(btn_nav_next, fwd ? LV_OPA_COVER : LV_OPA_30, 0);
+        lv_obj_set_style_opa(btn_nav_prev, back ? LV_OPA_COVER : LV_OPA_30, 0);
+        if (fwd) lv_obj_add_flag(btn_nav_next, LV_OBJ_FLAG_CLICKABLE); else lv_obj_clear_flag(btn_nav_next, LV_OBJ_FLAG_CLICKABLE);
+        if (back) lv_obj_add_flag(btn_nav_prev, LV_OBJ_FLAG_CLICKABLE); else lv_obj_clear_flag(btn_nav_prev, LV_OBJ_FLAG_CLICKABLE);
     }
 }
 
@@ -2326,6 +2327,10 @@ static void reload_and_render(void) {
     }
     if (g_curve) lv_obj_add_flag(g_curve, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
+    if (btn_nav_prev) {                                 /* render_curve may have dimmed it */
+        lv_obj_set_style_opa(btn_nav_prev, LV_OPA_COVER, 0);
+        lv_obj_add_flag(btn_nav_prev, LV_OBJ_FLAG_CLICKABLE);
+    }
     if (selected_period == PERIOD_THISYEAR && metric_has_year()) {
         /* the pair of bars: last year (cs, grey, left) and this year */
         lv_label_set_text(lbl_metric_name, metric_title(selected_metric));
