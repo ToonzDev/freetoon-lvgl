@@ -682,20 +682,26 @@ static int import_series(int i) {
 #define WB_MAX_TRIES 5
 
 static void wb_path(char * p, size_t n) { snprintf(p, n, "%s/%s", hdir(), WB_FILE); }
+static long boot_time(void);
 
+/* The start is when this Toon started up on ReToon (not FreeToon's first
+ * minute): the same for a fresh switch, and for a Toon that was on ReToon
+ * before this FreeToon version it covers at least the current ReToon run. */
 static void retoon_pending_mark(long now) {
     static int done;
     if (done || !hist_own_only()) return;
     char p[300];
     wb_path(p, sizeof p);
     if (access(p, F_OK) == 0) { done = 1; return; }
+    long start = boot_time();
+    if (start < 1600000000L || start > now) start = now;   /* unknown: from now */
     FILE * f = fopen(p, "w");
     if (!f) return;                                    /* read-only right now: next minute */
-    fprintf(f, "start %ld tries 0\n", now);
+    fprintf(f, "start %ld tries 0\n", start);
     fflush(f); fsync(fileno(f));
     fclose(f);
     done = 1;
-    fprintf(stderr, "[hist-wb] ReToon period starts %ld: written back to hcb_rrd on the original software\n", now);
+    fprintf(stderr, "[hist-wb] ReToon period starts %ld: written back to hcb_rrd on the original software\n", start);
 }
 
 /* this boot's start (the end of the ReToon period), 0 = unknown */

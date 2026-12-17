@@ -632,8 +632,6 @@ static void fill_group(int g) {
 #ifndef WASM_BUILD   /* the bot runs on the Toon; the browser view can't manage it */
         tile_st("Telegram",                     tr("bot & meldingen", "bot & alerts"),                     open_telegram_modal, settings.telegram_enabled ? 1 : 0);
 #endif
-        if (sound_available())       /* ReToon only: stock has no sound */
-            tile_st(tr("Geluid", "Sound"),      tr("berichten, deurbel", "messages, doorbell"),            open_sound_modal, settings.sound_enabled ? 1 : 0);
         sec("Geinstalleerd via Marketplace", "Installed from Marketplace");
         if (tile_slots_integration_by_id("crypto") != NULL)
             tile("Crypto",                   tr("kies munten", "pick coins"),                           open_crypto_picker);
@@ -660,6 +658,10 @@ static void fill_group(int g) {
         sec("Andere Toons", "Other Toons");
         tile_st(tr("Clientmodus", "Client mode"), tr("een master-Toon spiegelen", "mirror a master Toon"), open_client_modal, settings.client_mode ? 1 : 0);
         tile(tr("Ketel via Toon", "Boiler via Toon"), tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal);
+        if (sound_available()) {     /* ReToon only: stock has no sound */
+            sec("Apparaat", "Device");
+            tile_st(tr("Geluid", "Sound"),      tr("berichten, deurbel", "messages, doorbell"),            open_sound_modal, settings.sound_enabled ? 1 : 0);
+        }
         sec("Software", "Software");
         tile(tr("UI-modus", "UI mode"),
              platform_is_retoon() ? "FreeToon/ReToon" : "FreeToon/ReToon/qt-gui",                       open_uimode_modal);

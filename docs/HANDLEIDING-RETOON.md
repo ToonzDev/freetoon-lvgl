@@ -76,7 +76,7 @@ ReToon staat **naast** de originele software. Er wordt niets van de originele so
 
 Alleen een Toon 2 op ReToon heeft geluid: een kleine zoemer, die op ReToon 1.103 goed te horen is. De originele software heeft geen geluid, en een Toon 1 heeft geen luidspreker op zijn print.
 
-Je stelt het in bij **Instellingen → Geluid** (die tegel zie je alleen op ReToon):
+Je stelt het in bij **Instellingen → Systeem → Geluid** (die tegel zie je alleen op ReToon):
 - **Geluid**: de hoofdschakelaar. Staat standaard **uit**.
 - **Nieuwe berichten**: een kort "pling" als er een nieuw bericht in je inbox komt. Berichten die er al stonden toen FreeToon startte, klinken niet.
 - **Meldingen van buiten**: een piep bij een melding op het scherm (zie **Instellingen → Meldingen**). Een *info*-melding geeft één piep, *normal* twee, *urgent* een alarmtoon die drie keer klinkt.

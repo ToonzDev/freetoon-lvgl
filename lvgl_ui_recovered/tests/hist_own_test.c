@@ -190,7 +190,11 @@ int main(void) {
     fprintf(f, "elec_plug_tuin 10 eneco-001-1:dev_10\n");           /* node 10 had this hcb_rrd logger */
     fclose(f);
     long tf = t0 + 10 * 86400L + 125;
+    char rtboot[32];
+    snprintf(rtboot, sizeof rtboot, "%ld", tf - 3600);              /* ReToon started an hour ago */
+    setenv("TOONUI_BOOT_TIME", rtboot, 1);
     hist_shadow_feed_now(tf);
+    unsetenv("TOONUI_BOOT_TIME");
     CHECK(hist_last("elec_quantity_nt", "5yrhours", &v, NULL, 0) == 0 && v == 7587046);
     CHECK(hist_last("elec_quantity_lt", "10yrdays", &v, NULL, 0) == 0 && v == 7499868);
     CHECK(hist_last("gas_quantity", "5yrhours", &v, &ts, 0) == 0 && v == 9482591 && ts == t0 + 10 * 86400L + 3600);
@@ -294,7 +298,7 @@ int main(void) {
     snprintf(p, sizeof p, "%s/retoon_pending", dir);
     long wstart = 0;
     int wtries = -1;
-    CHECK(g_pending_start == tf);                                    /* written by the first ReToon feed */
+    CHECK(g_pending_start == tf - 3600);                             /* the ReToon boot, not the first feed */
     f = fopen(p, "w");                                               /* again from try 0 */
     if (f) { fprintf(f, "start %ld tries 0\n", tf); fclose(f); }
     char bt[32];
