@@ -690,7 +690,7 @@ void open_uimode_modal(lv_event_t * e) {
     (void)e;
     int rt  = platform_is_retoon();
     int app = !rt && platform_retoon_install_available();   /* the original software */
-    lv_obj_t * p = modal_open(tr("UI-modus", "UI mode"), rt ? 356 : app ? 524 : 440);
+    lv_obj_t * p = modal_open(tr("UI-modus", "UI mode"), rt ? 560 : app ? 524 : 440);
     int y = 70;
 
     lv_obj_t * r;
@@ -712,6 +712,25 @@ void open_uimode_modal(lv_event_t * e) {
      * distinct from the benign panel rows. */
     if (rt) {
         uimode_button(p, y, tr("Terug naar ReToon...", "Back to ReToon..."), 0x2a4a6a, on_uimode_back_retoon);
+        y += 84;
+        /* how to get back: there is no button for it (user request 2026-12-17) */
+        lv_obj_t * note = lv_label_create(p);
+        lv_obj_set_style_text_font(note, SF(18), 0);
+        lv_obj_set_style_text_color(note, lv_color_hex(0xb8c2d6), 0);
+        lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(note, SX(800));
+        lv_obj_align(note, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+        lv_label_set_text(note, tr(
+            "Terug naar de originele Eneco-software: herstart de Toon (Instellingen > UI "
+            "herstarten > Toon herstarten). De Toon start dan de originele software, met FreeToon, "
+            "tenzij 'Always start ReToon' aan staat in de webinterface van ReToon.\n\n"
+            "Let op: het scherm van ReToon zelf heeft geen knop om FreeToon weer te starten. "
+            "Na 'Terug naar ReToon' kom je alleen met een herstart van de Toon terug in FreeToon.",
+            "Back to the original Eneco software: restart the Toon (Settings > Restart UI > "
+            "Reboot Toon). The Toon then starts the original software, with FreeToon, unless "
+            "'Always start ReToon' is on in ReToon's web interface.\n\n"
+            "Note: ReToon's own screen has no button to start FreeToon again. After 'Back to "
+            "ReToon', only a restart of the Toon brings you back to FreeToon."));
     } else {
         uimode_button(p, y, tr("Naar standaard qt-gui...", "Switch to stock qt-gui..."), 0x6a3a2a, on_uimode_to_qtgui);
         y += 84;

@@ -662,8 +662,7 @@ static void fill_group(int g) {
         tile(tr("Ketel via Toon", "Boiler via Toon"), tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal);
         sec("Software", "Software");
         tile(tr("UI-modus", "UI mode"),
-             platform_is_retoon() ? tr("freetoon vs ReToon", "freetoon vs ReToon")
-                                  : tr("freetoon vs qt-gui", "freetoon vs qt-gui"),                     open_uimode_modal);
+             platform_is_retoon() ? "FreeToon/ReToon" : "FreeToon/ReToon/qt-gui",                       open_uimode_modal);
         tile("Update",                       tr("versie & bijwerken", "version & update"),              open_about_modal);
         tile(tr("UI herstarten", "Restart UI"), tr("UI of Toon herstarten", "restart UI or Toon"),      open_restart_confirm);
         break;
