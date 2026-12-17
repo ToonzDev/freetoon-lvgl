@@ -314,6 +314,41 @@ Use this if you want to modify the UI or the bridges.
 
    Edit `lvgl_ui_recovered/src/settings.c` defaults or `/mnt/data/toonui.cfg` on-device to point at your own IPs.
 
+### Try a change in the simulator
+
+The simulator runs the real UI code on your computer, with example data, so you can see a change without a Toon.
+It is built in Docker (Linux headers are needed), native arm64 on an Apple Silicon Mac.
+`sim1` is the Toon 1 screen (800x480), `sim` the Toon 2 screen (1024x600).
+
+**Click in it yourself (Mac, or any host with Docker).**
+The simulator draws on a virtual screen and a VNC server shows it, so no XQuartz is needed:
+
+```bash
+scripts/sim_gui_mac.sh          # Toon 1;  `scripts/sim_gui_mac.sh sim` for Toon 2
+```
+
+Then open `vnc://localhost:5901` (Finder > Go > Connect to Server, password `freetoon`; the port is only open on your own machine).
+The first start builds the simulator and installs the VNC server, which takes a few minutes.
+The screen starts like a real Toon: after 10 seconds without a tap it dims, and a tap wakes it.
+Give it your own settings with a folder under `lvgl_ui_recovered/` that holds a `toonui.cfg` (and a `toonui_layout.cfg` for your own home layout): `scripts/sim_gui_mac.sh sim1 my-folder`.
+On Windows, `run-toon1-sim.bat` (or `run-toon2-sim.bat`) opens a window through WSL.
+
+**A screenshot of a screen, or of some taps (no window).**
+This is what the CI layout check and the sheets for a pull request use:
+
+```bash
+scripts/sim_docker.sh sim1 "build-sim1/toonui-sim1 settings .out/a.ppm"                      # a screen
+scripts/sim_docker.sh sim1 "build-sim1/toonui-sim1 win_tile_slots .out/b.ppm 294,359 wait:300"   # then tap x,y
+python3 scripts/ppm_to_png.py lvgl_ui_recovered/.out                                          # .ppm to .png (the .ppm goes)
+```
+
+The screen names are the `SCREENS[]` table in `lvgl_ui_recovered/src/sim.c` (`toonui-sim1 --help` lists the commands).
+`TOONUI_DATA_DIR=<folder>` points the simulator at your own `toonui.cfg`; with `TOONUI_SIM_CUSTOM_LAYOUT=1` it also reads `toonui_layout.cfg` from there.
+`scripts/sim_sheets.py` renders an OLD and a NEW tree side by side for a pull request (see its `--help`), and `scripts/ui_check_matrix.sh` runs the layout check that CI runs.
+
+What the simulator does not show: a real Toon's touch screen, its sensors and its network.
+Check the binary with `abi-check` and, when you can, on a Toon.
+
 ## Technical overview
 
 ```
