@@ -229,6 +229,21 @@ is drawn on the top layer over the whole screen, so it never clashes with the sw
    A lone "do it" button is right-aligned to the content edge, not left.
 3. Several buttons in a row: secondary first, "do it" last. Never put the "do it" button first.
 
+### IP address and port (rule, 17 Dec 2026)
+An address with a port is two fields side by side, never one text "ip:port": a wide field "IP address"
+(2/3) and a short field "Port" (about 110 design px, numeric keyboard), the label of each above its field.
+The stored setting may stay one string ("192.168.1.20:8080"); the screen splits it when it opens and joins
+it when it saves, so no setting key changes.
+
+### A switch that is only one option
+A switch row for a single option ("Show hidden devices") is half the width of the form, not full width;
+it does not need the whole line.
+
+### Mode choice with a label
+A choice of two or three modes (Direct / Via OTGW, like the update channel) is the label at the left and
+the buttons at the right of the same row. Fields that only matter in one mode are dimmed (and disabled)
+while the other mode is active, so the user sees what belongs to which mode.
+
 ### Tabs and the enable switch
 When a screen with tabs is switched off, the first tab stays selected but the tab bar is dimmed
 and disabled together with the body, so the user cannot open another tab. Switching on makes
