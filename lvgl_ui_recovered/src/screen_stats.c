@@ -251,6 +251,14 @@ static void on_meter_modal_delete(lv_event_t * e) {
 static double meter_latest(const char * logger) {
     static stats_series_t s;
     long now = (long)time(NULL);
+    /* the newest value, the running hour included: a read without a range
+     * shows the bin that is still filling (a range shows it as empty, as
+     * hcb_rrd does), so a client shows its master's reading right away and
+     * not only after the hour is over (.16 / .18, 2026-12-17) */
+    double lv;
+    long lts = 0;
+    if (hist_last(logger, "5yrhours", &lv, &lts, 0) == 0 && !isnan(lv) && lv > 0 && lts > now - 6 * 3600)
+        return lv;
     /* hcb_rrd stamps hourly buckets with their end time, so include the
      * running hour that ends in the future. */
     if (stats_fetch_range(logger, "5yrhours", now - 6 * 3600, now + 3600, 8, &s) != 0) return NAN;
