@@ -509,7 +509,7 @@ void open_otbridge_modal(lv_event_t * e) {
     lv_obj_set_style_text_font(lbl_test_result, SF(18), 0);
     lv_label_set_long_mode(lbl_test_result, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(lbl_test_result, SX(W - 6));
-    lv_obj_align(lbl_test_result, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_align(lbl_test_result, LV_ALIGN_TOP_LEFT, SX(4), SY(y));   /* design y, as the blocks above */
     lv_label_set_text(lbl_test_result, tr("OTGW-test: (niet uitgevoerd)", "OTGW test: (not run)"));
     y += 35;
 
@@ -518,7 +518,7 @@ void open_otbridge_modal(lv_event_t * e) {
     lv_obj_set_style_text_font(lbl_check_result, SF(18), 0);
     lv_obj_set_width(lbl_check_result, SX(W - 6));
     lv_label_set_long_mode(lbl_check_result, LV_LABEL_LONG_WRAP);
-    lv_obj_align(lbl_check_result, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_align(lbl_check_result, LV_ALIGN_TOP_LEFT, SX(4), SY(y));   /* design y, as the blocks above */
     lv_label_set_text(lbl_check_result, tr("GW-moduscheck: (niet uitgevoerd)", "GW mode check: (not run)"));
     y += 35;
 
@@ -527,7 +527,7 @@ void open_otbridge_modal(lv_event_t * e) {
     lv_obj_set_style_text_font(lbl_ket_result, SF(18), 0);
     lv_obj_set_width(lbl_ket_result, SX(W - 6));
     lv_label_set_long_mode(lbl_ket_result, LV_LABEL_LONG_WRAP);
-    lv_obj_align(lbl_ket_result, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_align(lbl_ket_result, LV_ALIGN_TOP_LEFT, SX(4), SY(y));   /* design y, as the blocks above */
     lv_label_set_text(lbl_ket_result, tr("Keteladapter-test: (niet uitgevoerd)", "Keteladapter test: (not run)"));
     y += 45;
 
@@ -536,7 +536,7 @@ void open_otbridge_modal(lv_event_t * e) {
     lv_obj_set_style_text_font(lbl_apply_warning, SF(18), 0);
     lv_label_set_long_mode(lbl_apply_warning, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(lbl_apply_warning, SX(W - 6));
-    lv_obj_align(lbl_apply_warning, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_align(lbl_apply_warning, LV_ALIGN_TOP_LEFT, SX(4), SY(y));   /* design y, as the blocks above */
     if (s_old_proxy_running)
         lv_label_set_text(lbl_apply_warning,
             tr("De oude Proxy-bridge (vervallen) draait nog. Tik op Toepassen om naar "

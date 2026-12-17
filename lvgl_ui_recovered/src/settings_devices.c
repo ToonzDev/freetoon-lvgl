@@ -403,8 +403,11 @@ void open_domoticz(lv_event_t * e) {
     lv_textarea_set_placeholder_text(ta_domoticz_pass, settings.domoticz_pass[0]
         ? tr("ingesteld - leeg laten om te houden", "set - leave empty to keep") : "");
     ui_form_group_end(&gl);
-    ui_form_switch(&f, 1, tr("Verborgen apparaten ($)", "Hidden devices ($)"),
+    ui_form_switch(&f, 1, tr("Verborgen apparaten tonen", "Show hidden devices"),
                    settings.domoticz_show_hidden, on_domoticz_hidden_change, NULL);
+    /* Domoticz hides a device whose name starts with '$'; this shows them too (domoticz.c, displayhidden=1) */
+    ui_form_note(&f, tr("Apparaten waarvan de naam in Domoticz met een $ begint (daar verborgen).",
+                        "Devices whose name starts with a $ in Domoticz (hidden there)."));
     ui_form_cols(&f, 1);
     ui_form_btn_t bt[2] = {
         { tr("Licht/zonwering", "View lights/blinds"), 240, on_domoticz_view_click, NULL, 0 },

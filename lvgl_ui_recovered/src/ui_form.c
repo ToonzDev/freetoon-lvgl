@@ -77,6 +77,21 @@ static lv_obj_t * small_label(lv_obj_t * parent, const char * text, int x, int y
 
 /* ---- fields ---- */
 
+/* lv_textarea_set_one_line() makes the field as high as its text (LV_SIZE_CONTENT), which is higher than
+ * UI_FORM_FIELD_H on a Toon 1 (42 px, not 35): the layout then counted a shorter field than was drawn and the
+ * bottom of a block sat right under the last field. Keep the real height, at least UI_FORM_FIELD_H, fixed, and
+ * make the row as high as label + that field. Returns the field height in screen px. */
+static int one_line(ui_form_t * f, lv_obj_t * ta) {
+    lv_textarea_set_one_line(ta, true);
+    lv_obj_update_layout(ta);
+    int h = lv_obj_get_height(ta);
+    if (h < SY(UI_FORM_FIELD_H)) h = SY(UI_FORM_FIELD_H);
+    lv_obj_set_height(ta, h);
+    int need = UI_FORM_LABEL_H + (h * DESIGN_VER + DISP_VER - 1) / DISP_VER;
+    if (need > f->row_h) f->row_h = need;
+    return h;
+}
+
 lv_obj_t * ui_form_field(ui_form_t * f, int span, const char * label, int max_w) {
     int x, w;
     slot(f, span, UI_FORM_LABEL_H + UI_FORM_FIELD_H, &x, &w);
@@ -85,7 +100,7 @@ lv_obj_t * ui_form_field(ui_form_t * f, int span, const char * label, int max_w)
     lv_obj_t * ta = lv_textarea_create(f->parent);
     lv_obj_set_size(ta, SX(w), SY(UI_FORM_FIELD_H));
     lv_obj_align(ta, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + UI_FORM_LABEL_H));
-    lv_textarea_set_one_line(ta, true);
+    one_line(f, ta);
     return ta;
 }
 
@@ -177,7 +192,8 @@ ui_form_t ui_form_group_begin(ui_form_t * f, int span, const char * heading) {
 
 void ui_form_group_end(ui_form_t * g) {
     row_end(g);
-    int h = g->y - g->gap + UI_FORM_PAD;     /* last row bottom + padding */
+    int h = g->y - g->gap + UI_FORM_PAD + 2;  /* last row bottom + padding (a little more than at the sides: the
+                                                 eye reads a block as tight at the bottom first) */
     lv_obj_set_height(g->card, SY(h));
     if (g->up && h > g->up->row_h) g->up->row_h = h;
     if (g->up && g->up->n_cards < UI_FORM_MAX_COLS) g->up->row_cards[g->up->n_cards++] = g->card;
@@ -261,13 +277,15 @@ static void ipport_impl(ui_form_t * f, int span, const char * ip_label, const ch
     lv_obj_t * a = lv_textarea_create(f->parent);
     lv_obj_set_size(a, SX(fw), SY(UI_FORM_FIELD_H));
     lv_obj_align(a, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + UI_FORM_LABEL_H));
-    lv_textarea_set_one_line(a, true);
     lv_obj_t * b = lv_textarea_create(f->parent);
     lv_obj_set_size(b, SX(UI_FORM_PORT_W), SY(UI_FORM_FIELD_H));
     lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x + iw + UI_FORM_GAP), SY(f->y + UI_FORM_LABEL_H));
+    int fh = one_line(f, a);
     lv_textarea_set_one_line(b, true);
+    lv_obj_set_height(b, fh);                                /* both fields equally high */
     if (btn_text) {
         lv_obj_t * pb = pick_button(f->parent, btn_text, x + iw - UI_FORM_PICK_W, f->y + UI_FORM_LABEL_H, cb, ud);
+        lv_obj_set_height(pb, fh);                           /* the button is as high as the field */
         if (btn) *btn = pb;
     }
     if (ip) *ip = a;
@@ -295,6 +313,7 @@ lv_obj_t * ui_form_field_btn(ui_form_t * f, int span, const char * label, const 
     lv_obj_align(ta, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + UI_FORM_LABEL_H));
     lv_textarea_set_one_line(ta, true);
     lv_obj_t * pb = pick_button(f->parent, btn_text, x + w - UI_FORM_PICK_W, f->y + UI_FORM_LABEL_H, cb, ud);
+    lv_obj_set_height(pb, one_line(f, ta));                  /* the button is as high as the field */
     if (btn) *btn = pb;
     return ta;
 }
