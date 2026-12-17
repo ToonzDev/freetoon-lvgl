@@ -317,7 +317,9 @@ static void on_mqtt_enabled_change(lv_event_t * e) {
 
 void open_mqtt_modal(lv_event_t * e) {
     (void)e;
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open("MQTT", 760);
+    const int W = modal_form_w();
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
@@ -329,7 +331,7 @@ void open_mqtt_modal(lv_event_t * e) {
 
     /* Two blocks side by side (STYLEGUIDE section 9, grouped form): BROKER (host, port) and LOGIN
      * (user, password). Label above each field; the "do it" button is the right-most of its row. */
-    ui_form_t f = ui_form_begin(p, 4, y, 776);
+    ui_form_t f = ui_form_begin(p, 4, y, W);
     ui_form_cols(&f, 2);
     ui_form_t gb = ui_form_group_begin(&f, 1, tr("BROKER", "BROKER"));
     ui_form_ipport(&gb, 1, tr("Host", "Host"), tr("Poort", "Port"), &ta_mqtt_host, &ta_mqtt_port);
@@ -362,7 +364,7 @@ void open_mqtt_modal(lv_event_t * e) {
     lbl_mqtt_result = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_mqtt_result, lv_color_hex(0xa8c4dc), 0);
     lv_obj_set_style_text_font(lbl_mqtt_result, SF(18), 0);
-    lv_obj_set_width(lbl_mqtt_result, SX(770));
+    lv_obj_set_width(lbl_mqtt_result, SX(W - 6));
     lv_label_set_long_mode(lbl_mqtt_result, LV_LABEL_LONG_WRAP);
     lv_obj_align(lbl_mqtt_result, LV_ALIGN_TOP_LEFT, SX(4), SY(y));   /* design y, as the blocks above */
     lv_label_set_text(lbl_mqtt_result, tr("Klaar. Test de broker of kies Ontdekken.", "Ready. Test the broker or hit Discover."));
@@ -370,7 +372,7 @@ void open_mqtt_modal(lv_event_t * e) {
 
     /* Discovered-topic checklist container — scrollable column */
     topics_container = lv_obj_create(p);
-    lv_obj_set_size(topics_container, SX(770), SY(280));
+    lv_obj_set_size(topics_container, SX(W - 6), SY(280));
     lv_obj_align(topics_container, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
     lv_obj_set_style_bg_opa(topics_container, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(topics_container, 0, 0);

@@ -302,6 +302,14 @@ void screen_settings_close_modals(void) {
    frame as every other page) with a scrolling body. Returns the body; callers place their
    content from y = 70 down (the page header is 70 high). */
 int g_modal_wide = 0;   /* next modal_open: near screen width (set just before the call) */
+static int g_modal_col_px = 0;   /* width of the content column of the window opened last, screen px */
+
+/* The width a form gets in the window opened last, in design px (what ui_form and SX() take), from x = 4.
+ * Wide windows (g_modal_wide) start level with the title and end level with the X. */
+int modal_form_w(void) {
+    int px = g_modal_col_px > 0 ? g_modal_col_px : SX(820);
+    return px * DESIGN_HOR / DISP_HOR - 8;
+}
 
 /* The page's X: close the topmost window our way (timers, keyboard, save) and tell ui_page
  * we did it (return 1), so it does not delete the page a second time. */
@@ -345,6 +353,7 @@ lv_obj_t * modal_open(const char * title, int panel_h) {
     g_modal_wide = 0;
     if (mw > DISP_HOR) mw = DISP_HOR;
     int side = (DISP_HOR - mw) / 2;                             /* empty strip left and right */
+    g_modal_col_px = mw - 2 * 20;                               /* the body's padding is side + 20 */
 
     /* Scrollable body hosting caller controls: the whole screen, so a swipe anywhere
      * scrolls (also in the side strips, without catching a slider). Content starts at

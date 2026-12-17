@@ -83,7 +83,21 @@ UI mode, Presets, Tile slots, Tile assign.
    and the gallery screen `formgrid`: done (branch `settings-forms`); MQTT now uses them. Still open: the
    layout checker, a field with a button beside it (bottom aligned), a long-label case in a card.
 3. **Forms** (blocks, label above, buttons rules): Domoticz, Homey, Hue, Web access, PIN, Client mode,
-   Boiler via another Toon, OT Bridge, HA tab Connection.
+   Boiler via another Toon, OT Bridge, HA (6 tabs): done (branch `settings-forms`), all on the full width
+   (`g_modal_wide` + `modal_form_w()`, the column starts level with the title and ends level with the X).
+   - **Check (Boiler via another Toon):** the field "IP van de kamer-Toon" on the boiler Toon is only needed when
+     that Toon runs ReToon: `boiler_remote_heartbeat()` refuses every heartbeat without it on ReToon, and on
+     FreeToon (stock firmware) it only checks the IP when one is set. The boiler Toon knows this itself
+     (`platform_is_retoon()`), so the screen could show the field as required on ReToon and as optional (or
+     hidden) otherwise, instead of the note "Alleen nodig als deze Toon ReToon draait". Check on a ReToon and a
+     FreeToon boiler Toon, then choose.
+   - **Look at (Boiler via another Toon):** at the bottom the status line says "Uit." when no IP is filled in
+     ("empty IP = off"). Decide what to do with it; maybe a header on/off switch, as on the other integration
+     windows, instead of "leeg = uit" (see "Still to decide" above).
+   - Home Assistant trackers: three (A, B, C) in settings, `ha_state.loc_a..c`, the web page and the stock home
+     tile. More trackers means new setting keys and a change in those three places; not started.
+   - The other Settings windows still use the old 860 px column with fixed x offsets: they get the full width
+     when they move to `ui_form` (steps 4 and 5).
 4. **Many options** (tabs / blocks):
    - Display: tabs Start & klok, Dimmen (blocks "Dimmen" and "Helderheid"), Dimscherm.
    - Calendar (tabs Calendars, View & alerts), Home Assistant (4 tabs), Integrations (4 tabs),

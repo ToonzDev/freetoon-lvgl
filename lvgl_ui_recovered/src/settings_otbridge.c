@@ -459,12 +459,14 @@ void open_otbridge_modal(lv_event_t * e) {
                  "%s", detected);
     }
 
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open("OT Bridge", 600);
+    const int W = modal_form_w();
     int y = 70;
 
     /* Blocks (STYLEGUIDE section 9): the mode as a label with buttons at the right; OTGW connection and login
      * (only for Via OTGW, dimmed in Direct); a half-width Tests block; Toepassen (restarts: orange) bottom right. */
-    ui_form_t f = ui_form_begin(p, 4, y, 776);
+    ui_form_t f = ui_form_begin(p, 4, y, W);
     static const char * mnames[2];
     mnames[0] = tr("Direct", "Direct"); mnames[1] = tr("Via OTGW", "Via OTGW");
     ot_modes = ui_form_modes(&f, tr("Modus", "Mode"), mnames, 2, strcmp(settings.ot_bridge_mode, "wireless") == 0, on_mode_change, NULL);
@@ -488,7 +490,7 @@ void open_otbridge_modal(lv_event_t * e) {
     ui_form_t gt = ui_form_group_begin(&f, 2, tr("TESTS", "TESTS"));   /* full width: all three tests in one row */
     ui_form_btn_t t1[3] = {
         { tr("Test OTGW", "Test OTGW"), 140, on_test_click, NULL, 0 },
-        { tr("GW-modus checken", "Check GW mode"), 200, on_check_click, NULL, 0 },
+        { tr("GW-modus checken", "Check GW mode"), 230, on_check_click, NULL, 0 },
         { tr("Test keteladapter", "Test keteladapter"), 200, on_ket_click, NULL, 0 },
     };
     lv_obj_t * tb[3];
@@ -506,7 +508,7 @@ void open_otbridge_modal(lv_event_t * e) {
     lv_obj_set_style_text_color(lbl_test_result, lv_color_hex(0xa8c4dc), 0);
     lv_obj_set_style_text_font(lbl_test_result, SF(18), 0);
     lv_label_set_long_mode(lbl_test_result, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(lbl_test_result, SX(770));
+    lv_obj_set_width(lbl_test_result, SX(W - 6));
     lv_obj_align(lbl_test_result, LV_ALIGN_TOP_LEFT, SX(4), y);
     lv_label_set_text(lbl_test_result, tr("OTGW-test: (niet uitgevoerd)", "OTGW test: (not run)"));
     y += 35;
@@ -514,7 +516,7 @@ void open_otbridge_modal(lv_event_t * e) {
     lbl_check_result = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_check_result, lv_color_hex(0xa8c4dc), 0);
     lv_obj_set_style_text_font(lbl_check_result, SF(18), 0);
-    lv_obj_set_width(lbl_check_result, SX(770));
+    lv_obj_set_width(lbl_check_result, SX(W - 6));
     lv_label_set_long_mode(lbl_check_result, LV_LABEL_LONG_WRAP);
     lv_obj_align(lbl_check_result, LV_ALIGN_TOP_LEFT, SX(4), y);
     lv_label_set_text(lbl_check_result, tr("GW-moduscheck: (niet uitgevoerd)", "GW mode check: (not run)"));
@@ -523,7 +525,7 @@ void open_otbridge_modal(lv_event_t * e) {
     lbl_ket_result = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_ket_result, lv_color_hex(0xa8c4dc), 0);
     lv_obj_set_style_text_font(lbl_ket_result, SF(18), 0);
-    lv_obj_set_width(lbl_ket_result, SX(770));
+    lv_obj_set_width(lbl_ket_result, SX(W - 6));
     lv_label_set_long_mode(lbl_ket_result, LV_LABEL_LONG_WRAP);
     lv_obj_align(lbl_ket_result, LV_ALIGN_TOP_LEFT, SX(4), y);
     lv_label_set_text(lbl_ket_result, tr("Keteladapter-test: (niet uitgevoerd)", "Keteladapter test: (not run)"));
@@ -533,7 +535,7 @@ void open_otbridge_modal(lv_event_t * e) {
     lv_obj_set_style_text_color(lbl_apply_warning, lv_color_hex(0xcc8866), 0);
     lv_obj_set_style_text_font(lbl_apply_warning, SF(18), 0);
     lv_label_set_long_mode(lbl_apply_warning, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(lbl_apply_warning, SX(770));
+    lv_obj_set_width(lbl_apply_warning, SX(W - 6));
     lv_obj_align(lbl_apply_warning, LV_ALIGN_TOP_LEFT, SX(4), y);
     if (s_old_proxy_running)
         lv_label_set_text(lbl_apply_warning,

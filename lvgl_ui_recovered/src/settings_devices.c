@@ -368,7 +368,9 @@ void open_domoticz(lv_event_t * e) {
      * running shows its result here when it ends. */
     if (g_dz_test_done) { g_dz_test_done = 0; g_dz_test_busy = 0; }
     g_dz_test_again = 0;
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open("Domoticz", 540);
+    const int W = modal_form_w();
     int y = 70;
 
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);          /* one row more than fits on a Toon 1 */
@@ -379,7 +381,7 @@ void open_domoticz(lv_event_t * e) {
 
     /* Blocks (STYLEGUIDE section 9): Verbinding (IP and port, two fields) next to Inloggen; the hidden-devices
      * option half width; the helper button at the left, the "do it" button green at the right. */
-    ui_form_t f = ui_form_begin(p, 4, y, 776);
+    ui_form_t f = ui_form_begin(p, 4, y, W);
     ui_form_cols(&f, 2);
     ui_form_t gc = ui_form_group_begin(&f, 1, tr("VERBINDING", "CONNECTION"));
     ui_form_ipport(&gc, 1, tr("IP-adres", "IP address"), tr("Poort", "Port"), &ta_domoticz_host, &ta_domoticz_port);
@@ -414,7 +416,7 @@ void open_domoticz(lv_event_t * e) {
     lbl_domoticz_result = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_domoticz_result, lv_color_hex(0xa8c4dc), 0);
     lv_obj_set_style_text_font(lbl_domoticz_result, SF(18), 0);
-    lv_obj_set_width(lbl_domoticz_result, SX(770));
+    lv_obj_set_width(lbl_domoticz_result, SX(W - 6));
     lv_label_set_long_mode(lbl_domoticz_result, LV_LABEL_LONG_WRAP);
     lv_obj_align(lbl_domoticz_result, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
     lv_label_set_text(lbl_domoticz_result, tr(
@@ -598,7 +600,9 @@ static void on_homey_apply_click(lv_event_t * e) {
 void open_homey(lv_event_t * e) {
     (void)e;
     g_homey_test_done = 0;   /* a test still running from a closed modal: drop its result */
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open("Homey", 600);
+    const int W = modal_form_w();
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
@@ -606,7 +610,7 @@ void open_homey(lv_event_t * e) {
     sw_homey = modal_add_enable(tr("Inschakelen", "Enable"), settings.enable_homey, on_homey_enabled_change, NULL);
 
     /* STYLEGUIDE section 9: blocks. The address (IP and port, two fields) next to the steps to make the API key. */
-    ui_form_t f = ui_form_begin(p, 4, 70, 776);
+    ui_form_t f = ui_form_begin(p, 4, 70, W);
     ui_form_cols(&f, 2);
     ui_form_t g1 = ui_form_group_begin(&f, 1, "HOMEY");
     ui_form_ipport(&g1, 1, tr("IP-adres", "IP address"), tr("Poort", "Port"), &ta_homey_host, &ta_homey_port);
@@ -819,7 +823,9 @@ static void on_hue_pair_click(lv_event_t * e) {
 
 void open_hue(lv_event_t * e) {
     (void)e;
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open("Philips Hue", 560);
+    const int W = modal_form_w();
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
@@ -829,7 +835,7 @@ void open_hue(lv_event_t * e) {
     /* Blocks (STYLEGUIDE section 9): Bridge (IP and port) next to Koppeling (pairing status, the answer of
      * a test, how to pair). Helper buttons at the left, the "do it" button (Koppelen) green at the right;
      * Test verbinding is dimmed while there is no pairing to test. */
-    ui_form_t f = ui_form_begin(p, 4, 70, 776);
+    ui_form_t f = ui_form_begin(p, 4, 70, W);
     ui_form_cols(&f, 2);
     ui_form_t g1 = ui_form_group_begin(&f, 1, tr("BRIDGE", "BRIDGE"));
     ui_form_ipport(&g1, 1, tr("IP-adres", "IP address"), tr("Poort", "Port"), &ta_hue_host, &ta_hue_port);

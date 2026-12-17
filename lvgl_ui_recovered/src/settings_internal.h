@@ -18,6 +18,7 @@ lv_obj_t * modal_add_enable(const char * label, int on, lv_event_cb_t cb, void *
 void modal_set_subtitle(const char * text);
 void modal_close(lv_event_t * e);      /* close the topmost window (e may be NULL) and save */
 extern int g_modal_wide;     /* set just before modal_open(): a near screen-wide content column */
+int modal_form_w(void);       /* design px a form gets in the window opened last (ui_form_begin(p, 4, y, modal_form_w())) */
 /* A card row at y with a title (and a value label on the right when out_val_lbl is set). */
 lv_obj_t * panel_row(lv_obj_t * parent, int y, const char * title, lv_obj_t ** out_val_lbl);
 lv_obj_t * row_slider(lv_obj_t * row, int lo, int hi, int val, lv_event_cb_t cb);
