@@ -111,14 +111,20 @@ static int master_api_rrd(const char * qs, char * out, size_t outsz, int timeout
     out[got] = 0;
     close(s);
     int status = 0;
-    if (sscanf(out, "HTTP/%*d.%*d %d", &status) != 1 || status != 200 || !strstr(out, "\r\n\r\n")) {
-        static int logged;
-        if (!logged++) fprintf(stderr, "[stats] master %s:%s /api/rrd: no answer (%d), using its port 80\n",
-                               host, MASTER_PWA_PORT, status);
+    if (sscanf(out, "HTTP/%*d.%*d %d", &status) == 1 && status == 200 && strstr(out, "\r\n\r\n"))
+        return 0;
+    /* a master with its web login on answers 302 to /login: again with the
+     * client's master login (a ReToon master has no hcb_rrd on port 80 to
+     * fall back to) */
+    if (status == 302 || status == 401) {
         out[0] = 0;
-        return -1;
+        if (client_link_master_rrd(qs, out, outsz) == 0 && out[0] == '{') return 0;
     }
-    return 0;
+    static int logged;
+    if (!logged++) fprintf(stderr, "[stats] master %s:%s /api/rrd: no answer (%d), using its port 80\n",
+                           host, MASTER_PWA_PORT, status);
+    out[0] = 0;
+    return -1;
 }
 
 /* `local`: always this Toon (127.0.0.1), also in client mode, where the

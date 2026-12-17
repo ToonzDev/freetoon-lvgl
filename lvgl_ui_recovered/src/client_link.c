@@ -220,6 +220,18 @@ static int master_get(const char * url, char * buf, size_t sz) {
     return http_fetch_cookies(url, master_jar(), buf, sz) == 0 && !is_login_page(buf) ? 0 : -1;
 }
 
+/* History from a FreeToon master that has its web login on: GET /api/rrd?qs
+ * with the session cookie (signs in when needed). stats.c tries without a
+ * login first. qs is a getRrdData query string (no quotes: it goes into the
+ * curl command line, and http_fetch_cookies refuses quotes anyway). */
+int client_link_master_rrd(const char * qs, char * out, size_t sz) {
+    if (!qs || !out || sz < 16 || !host_ok(settings.master_host)) return -1;
+    char url[640];
+    int w = snprintf(url, sizeof url, "http://%s:%d/api/rrd?%s", settings.master_host, MASTER_PORT, qs);
+    if (w <= 0 || (size_t)w >= sizeof url) return -1;
+    return master_get(url, out, sz);
+}
+
 /* ---- tiny JSON field extractors (flat object, known keys) ---- */
 static int jnum(const char * j, const char * key, double * out) {
     char pat[48];

@@ -16,6 +16,9 @@ int client_link_manual_preset(int preset);/* manual hold at preset temperature  
 int client_link_resume_schedule(void);   /* resume schedule on master Toon      */
 int client_link_hold_preset(int preset); /* POST /api/program  {"hold":n}       */
 int client_link_master_is_freetoon(void);
+/* GET /api/rrd?<qs> on the master with its login (session cookie); the
+ * answer body in out. 0 = ok. */
+int client_link_master_rrd(const char * qs, char * out, size_t sz);
 /* Check a master before saving Client mode (blocks up to ~15 s, not on the
    UI thread); msg gets one line for the screen. */
 #define CL_CHECK_OK           0

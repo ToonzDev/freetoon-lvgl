@@ -74,8 +74,12 @@ int hist_parse(const char * body, hist_pt_t * out, int max) {
 int hist_read(const char * series, const char * res, long from, long to,
               int max, hist_pt_t * out, int flags) {
     if (!series || !series[0] || !res || !out || max <= 0) return HIST_EERROR;
-    /* ReToon: no hcb_rrd; our own store is the only one (hist_own_only) */
-    if (hist_own_only()) return hist_shadow_own_read(series, res, from, to, max, out, flags);
+    /* ReToon: no hcb_rrd; our own store is the only one (hist_own_only).
+     * Not for a client: it shows its master's history (below, through the
+     * master's /api/rrd), as on stock; its own store only holds what it had
+     * before it became a client (.16, 2026-12-17: Nu / Uren empty, Dagen old). */
+    if (hist_own_only() && (!settings.client_mode || (flags & HIST_LOCAL)))
+        return hist_shadow_own_read(series, res, from, to, max, out, flags);
     /* B5: this Toon's own store, when switched on (a client keeps asking its
      * master's hcb_rrd) */
     {
