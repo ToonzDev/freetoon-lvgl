@@ -1,0 +1,117 @@
+#ifndef UI_FORM_H
+#define UI_FORM_H
+
+/* ui_form: the parts of a settings form (docs/ui-polish/STYLEGUIDE.md, section 9).
+ *
+ *   +-- BROKER ------------+  +-- LOGIN ----------------+     group card: heading + fields
+ *   | Host                 |  | User                    |     field: label ABOVE the input
+ *   | [__________________] |  | [_____________________] |
+ *   +----------------------+  +-------------------------+
+ *   [Test]  [Discover]                        [Apply]         button row: "do it" at the right
+ *   Help text, wrapped to the width of the form.              note
+ *
+ * A form is a cursor (ui_form_t) that places items left to right in 1..3 columns and goes to the
+ * next row when the columns are full. All numbers are design px (SX / SY are applied inside).
+ * The parent is any object with absolute placement (the body of a modal, a tab page, a group card).
+ *
+ *   ui_form_t f = ui_form_begin(body, 4, 70, 772);      // x, y, width
+ *   ui_form_cols(&f, 2);                                // two columns from here
+ *   ui_form_t g = ui_form_group_begin(&f, 1, "BROKER");  // a card in column 1
+ *   ta = ui_form_field(&g, 1, "Host", 0);
+ *   ui_form_group_end(&g);
+ *   ...
+ *   int y = ui_form_end(&f);                            // y below the last row, to go on by hand
+ *
+ * Rules (section 9): label above the field; short values get a short field (max_w); the "do it"
+ * button is the right-most of its row; a group card holds 1 to 4 fields.
+ * Items take the colours of the theme at build time; call nothing on a theme change (the settings
+ * windows are rebuilt when they open). */
+
+#include "lvgl.h"
+
+#define UI_FORM_MAX_COLS 3
+
+typedef struct ui_form {
+    lv_obj_t * parent;
+    int x, w;            /* left edge and width of the form inside `parent`, design px */
+    int y;               /* top of the current row */
+    int cols, col;       /* columns of the current row, next free column */
+    int row_h;           /* height of the tallest item of the current row */
+    int gap;             /* gap between columns and rows */
+    struct ui_form * up; /* for a group: the form that holds the card */
+    lv_obj_t * card;     /* for a group: the card object */
+    int up_span;         /* for a group: columns taken in `up` */
+} ui_form_t;
+
+/* The same sizes everywhere. */
+#define UI_FORM_GAP      12
+#define UI_FORM_LABEL_H  26   /* label above a field */
+#define UI_FORM_FIELD_H  44   /* one-line input */
+#define UI_FORM_BTN_H    50
+#define UI_FORM_PAD      14   /* inside a group card */
+
+/* Start a form at (x, y) design px in `parent`, w design px wide. One column to begin with. */
+ui_form_t ui_form_begin(lv_obj_t * parent, int x, int y, int w);
+/* From the next row on: n columns (1..3). Finishes the row in progress. */
+void ui_form_cols(ui_form_t * f, int n);
+/* Finish the row in progress (the next item starts a new row). */
+void ui_form_newline(ui_form_t * f);
+/* Finish the form; returns the design y just below the last row (+ the gap), so the caller can go on. */
+int ui_form_end(ui_form_t * f);
+/* Add vertical space (design px) before the next row. */
+void ui_form_space(ui_form_t * f, int px);
+
+/* A one-line text field with its label above. `span` columns wide; max_w > 0 limits the field to
+ * that many design px (port, interval). Returns the textarea. */
+lv_obj_t * ui_form_field(ui_form_t * f, int span, const char * label, int max_w);
+/* A drop-down with its label above ("opt1\nopt2"). Returns the dropdown. */
+lv_obj_t * ui_form_dropdown(ui_form_t * f, int span, const char * label, const char * options, int sel);
+/* A card row: label on the left, switch on the right. Returns the switch. */
+lv_obj_t * ui_form_switch(ui_form_t * f, int span, const char * label, int on, lv_event_cb_t cb, void * ud);
+/* A slider with its label above and the value at the right of the label. Returns the slider; the
+ * value label is its user-visible text, set with ui_form_slider_value(). */
+lv_obj_t * ui_form_slider(ui_form_t * f, int span, const char * label, int lo, int hi, int val,
+                          lv_event_cb_t cb, void * ud);
+void ui_form_slider_value(lv_obj_t * slider, const char * text);
+
+/* A card with a small upper-case heading, `span` columns wide. Add items to the returned form like
+ * to any form (it starts with one column); close it with ui_form_group_end(). */
+ui_form_t ui_form_group_begin(ui_form_t * f, int span, const char * heading);
+void ui_form_group_end(ui_form_t * g);
+
+/* Wrapped help text over the whole width of the form. Returns the label. */
+lv_obj_t * ui_form_note(ui_form_t * f, const char * text);
+
+/* A row of buttons: all but the last stand at the left (secondary), the last is the "do it" button
+ * at the right, in the accent colour. Fills out[] with the buttons when out is not NULL. A button
+ * whose cb is NULL is created without an event. */
+typedef struct {
+    const char * text;
+    int w;                /* design px; 0 = 200 */
+    lv_event_cb_t cb;
+    void * ud;
+} ui_form_btn_t;
+void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out);
+
+/* ---- tabs ---- */
+#define UI_TABS_MAX 6
+typedef struct {
+    lv_obj_t * bar;                 /* the strip with the tab buttons */
+    lv_obj_t * page[UI_TABS_MAX];   /* one page per tab; only the selected one is shown */
+    int n, sel;
+    int y, h;                       /* the strip and pages: top and page height, design px */
+} ui_tabs_t;
+
+/* Tab strip at (x, y) w design px wide and, below it, n pages of h design px each (not scrolling).
+ * `t` must stay valid while the pages exist (keep it static or in the screen's state). Build the
+ * contents of page i with ui_form_begin(t->page[i], 0, 0, w). Tab 0 is selected. */
+void ui_tabs_create(ui_tabs_t * t, lv_obj_t * parent, int x, int y, int w, int h,
+                    const char * const * names, int n);
+void ui_tabs_select(ui_tabs_t * t, int i);
+
+#ifdef SIM
+/* The gallery of all parts (sim screen "win_formgrid"); fills the body of a modal. */
+void ui_form_gallery(lv_obj_t * body);
+#endif
+
+#endif /* UI_FORM_H */

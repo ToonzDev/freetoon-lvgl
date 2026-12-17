@@ -242,6 +242,11 @@ everything usable again; the selected tab is the one that was selected before.
 | A control that must stay usable while the page is off | `ui_page_gate_exempt(sw, obj)` | `ui_page.c` |
 | Set the switch from code (not by a tap) | `ui_page_switch_set(sw, on)`; never `lv_obj_add_state(sw, CHECKED)` on a header switch, the page would not dim | `ui_page.c` |
 | Extra header button (Test, Open) | `ui_page_add_button*()`, called after the switch | `ui_page.c` |
+| Form in 1 to 3 columns, label above field, drop-down, switch row, slider, note | `ui_form_begin/cols/field/dropdown/switch/slider/note/end` | `ui_form.c` |
+| Group card with a heading (BROKER, LOGIN) | `ui_form_group_begin()` .. `ui_form_group_end()` | `ui_form.c` |
+| Button row with the "do it" button at the right | `ui_form_buttons()` | `ui_form.c` |
+| Tabs, one page per tab | `ui_tabs_create()`, build each page with `ui_form_begin(t->page[i], ...)` | `ui_form.c` |
+| See all parts at once | sim screen `win_formgrid` (`ui_form_gallery()`) | `ui_form.c` |
 
 Rules for new screens:
 1. If the function has an on/off, it is the header switch with the word "Enable" ("Inschakelen"), never a
