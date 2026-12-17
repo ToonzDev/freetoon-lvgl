@@ -72,6 +72,28 @@ int main(void) {
     CHECK(schedule_retoon_preset_splice(SAMPLE, 4, 1900, out, sizeof out) != 0);
     CHECK(schedule_retoon_preset_splice(SAMPLE, 1, 1900, out, 40) != 0);
 
+    /* top-level fields: temp_offset and preheat, as ReToon's web page keeps them */
+    double v = 0;
+    CHECK(schedule_retoon_key_splice(SAMPLE, "temp_offset", "-1.5", out, sizeof out) == 0);   /* added */
+    CHECK(mj_num(out, "temp_offset", &v) && v == -1.5);
+    CHECK(!strncmp(out, "{\n\t\"temp_offset\":\t-1.5,\n  \"version\": 2,", 39));
+    CHECK(schedule_retoon_parse(out) == 16 && preset(out, "sleep") == 15.5);
+    CHECK(schedule_retoon_key_splice(out, "temp_offset", "0.5", out2, sizeof out2) == 0);     /* replaced */
+    CHECK(mj_num(out2, "temp_offset", &v) && v == 0.5 && strstr(out2, "-1.5") == NULL);
+    CHECK(schedule_retoon_key_splice(out2, "temp_offset", NULL, out, sizeof out) == 0);       /* removed */
+    CHECK(!strcmp(out, SAMPLE));                              /* exactly the file it was */
+    CHECK(schedule_retoon_key_splice(SAMPLE, "temp_offset", NULL, out, sizeof out) == 0 && !strcmp(out, SAMPLE));
+    /* the last field (no comma after it) removed with the comma before it */
+    CHECK(schedule_retoon_key_splice("{\"program\": [], \"preheat\": true}", "preheat", NULL, out, sizeof out) == 0);
+    CHECK(!strcmp(out, "{\"program\": []}"));
+    CHECK(schedule_retoon_key_splice("{\"preheat\": true, \"program\": []}", "preheat", "false", out, sizeof out) == 0);
+    CHECK(!strcmp(out, "{\"preheat\": false, \"program\": []}") && !mj_bool(out, "preheat"));
+    CHECK(schedule_retoon_key_splice("{}", "preheat", "true", out, sizeof out) == 0);
+    CHECK(mj_bool(out, "preheat"));
+    /* refused: an object or string where a plain value belongs */
+    CHECK(schedule_retoon_key_splice("{\"preheat\": {\"a\": 1}}", "preheat", "true", out, sizeof out) != 0);
+    CHECK(schedule_retoon_key_splice("{\"preheat\": \"yes\"}", "preheat", "true", out, sizeof out) != 0);
+
     /* through the file: preset then program, both kept */
     char path[] = "/tmp/rt_thermo_XXXXXX";
     int fd = mkstemp(path);

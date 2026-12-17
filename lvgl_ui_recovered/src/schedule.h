@@ -72,6 +72,10 @@ int schedule_retoon_splice(const char * js, const char * prog, char * out, size_
  * splice keeps every other key. */
 int schedule_retoon_set_preset(int preset, int centi);
 int schedule_retoon_preset_splice(const char * js, int preset, int centi, char * out, size_t sz);
+/* A top-level field of thermostat.json (temp_offset, preheat): val is the
+ * JSON value as text ("-1.5", "true"), NULL removes the field. 0 = done. */
+int schedule_retoon_set_key(const char * key, const char * val);
+int schedule_retoon_key_splice(const char * js, const char * key, const char * val, char * out, size_t sz);
 
 /* Returns hex color for a given target_state for consistent UI coloring. */
 unsigned schedule_state_color(int state);

@@ -53,12 +53,9 @@ ReToon staat **naast** de originele software. Er wordt niets van de originele so
 
 ### Wat anders is
 
-- **De thermostaat is van ReToon.** ReToon regelt de ketel, ook als FreeToon even herstart. Een paar instellingen zijn daarom van ReToon. In FreeToon zie je ze, maar je kunt ze niet wijzigen; er staat **Geregeld door ReToon** bij:
-  - de **correctie binnentemperatuur**;
-  - **voorverwarmen** (ReToon leert dat zelf);
-  - de **verwarmingsinstallatie** (OpenTherm of Aan/Uit).
-
-  Die stel je in via de webinterface van ReToon (zie [hoofdstuk 5](#retoon-zelf-bekijken)).
+- **De thermostaat is van ReToon.** ReToon regelt de ketel, ook als FreeToon even herstart.
+  - De **correctie binnentemperatuur** en **voorverwarmen** stel je gewoon in FreeToon in (**Instellingen → Verwarming**). FreeToon geeft ze door aan ReToon; de correctie loopt op ReToon van -5,0 tot +5,0 graden en is binnen ongeveer 10 seconden actief. Het moment waarop het voorverwarmen begint, leert ReToon zelf.
+  - De **verwarmingsinstallatie** (OpenTherm of Aan/Uit) is van ReToon. In FreeToon zie je **Geregeld door ReToon**; die stel je in via de webinterface van ReToon (zie [hoofdstuk 5](#retoon-zelf-bekijken)).
 - **De verwarming aan of uit** is ook van ReToon, maar die zet je wel in FreeToon: **Instellingen → Verwarming → Verwarming (ReToon)**. Staat de verwarming uit, dan krijgt de ketel geen warmtevraag (alleen de vorstbeveiliging werkt). FreeToon laat dat dan duidelijk zien, zie [hoofdstuk 4](#4-overstappen-naar-freetoon-op-retoon).
 - **De kamertemperatuur** kan een paar tienden afwijken van wat je gewend was. ReToon corrigeert de temperatuur voor de warmte van de Toon zelf en het scherm.
 - **Niet beschikbaar op ReToon:**

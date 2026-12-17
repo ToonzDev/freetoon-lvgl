@@ -261,6 +261,78 @@ int schedule_retoon_preset_splice(const char * js, int preset, int centi, char *
     return (w > 0 && (size_t)w < sz) ? 0 : -1;
 }
 
+/* js with the top-level field "key" set to val (a JSON number or true/false,
+ * written as given), added after the opening brace when missing, or removed
+ * when val is NULL. Only for fields that occur once, at the top: temp_offset
+ * and preheat (ReToon's web page keeps them there). 0 = done. */
+int schedule_retoon_key_splice(const char * js, const char * key, const char * val, char * out, size_t sz) {
+    char k[40];
+    snprintf(k, sizeof k, "\"%s\"", key);
+    const char * ob = strchr(js, '{');
+    if (!ob) return -1;
+    const char * p = strstr(ob, k);
+    int w;
+    if (p) {
+        const char * v = p + strlen(k);
+        while (*v == ' ' || *v == '\t' || *v == '\n' || *v == '\r') v++;
+        if (*v != ':') return -1;
+        v++;
+        while (*v == ' ' || *v == '\t') v++;
+        const char * ve = v;
+        while (*ve && *ve != ',' && *ve != '}' && *ve != '\n' && *ve != '\r' && *ve != ' ' && *ve != '\t') ve++;
+        if (ve == v || *v == '{' || *v == '[' || *v == '"') return -1;   /* only plain values */
+        if (val) {
+            w = snprintf(out, sz, "%.*s%s%s", (int)(v - js), js, val, ve);
+        } else {
+            /* remove the field with the comma after it, or (the last field) the one before */
+            const char * a = p, * b = ve;
+            const char * c = b;
+            while (*c == ' ' || *c == '\t' || *c == '\n' || *c == '\r') c++;
+            if (*c == ',') {
+                /* with the line break and indent before it (the field had a line
+                 * of its own, as added here): the next field keeps its own */
+                b = c + 1;
+                const char * d = a;
+                while (d > ob + 1 && (d[-1] == ' ' || d[-1] == '\t')) d--;
+                if (d > ob + 1 && d[-1] == '\n') {
+                    a = d - 1;
+                    if (a > ob + 1 && a[-1] == '\r') a--;
+                } else {
+                    while (*b == ' ' || *b == '\t' || *b == '\n' || *b == '\r') b++;
+                }
+            } else {
+                const char * d = a;
+                while (d > ob + 1 && (d[-1] == ' ' || d[-1] == '\t' || d[-1] == '\n' || d[-1] == '\r')) d--;
+                if (d > ob + 1 && d[-1] == ',') a = d - 1;
+            }
+            w = snprintf(out, sz, "%.*s%s", (int)(a - js), js, b);
+        }
+    } else {
+        if (!val) { w = snprintf(out, sz, "%s", js); }
+        else {
+            const char * q = ob + 1;
+            while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') q++;
+            w = snprintf(out, sz, "%.*s\n\t%s:\t%s%s%s", (int)(ob + 1 - js), js, k, val,
+                         *q == '}' ? "\n" : ",", ob + 1);
+        }
+    }
+    return (w > 0 && (size_t)w < sz) ? 0 : -1;
+}
+
+/* One top-level field of thermostat.json (schedule_retoon_key_splice). ReToon
+ * reads the file again by itself (toon-sensord for temp_offset within ~10 s,
+ * seen on .16; toon-boilerd for preheat). 0 = written. */
+int schedule_retoon_set_key(const char * key, const char * val) {
+    static char out[24576];
+    pthread_mutex_lock(&g_rt_mu);
+    char * js = read_all(rt_path());
+    int rc = (js && schedule_retoon_key_splice(js, key, val, out, sizeof out) == 0)
+                 ? write_atomic(rt_path(), out) : -1;
+    pthread_mutex_unlock(&g_rt_mu);
+    fprintf(stderr, "[sched] ReToon: %s = %s in thermostat.json rc=%d\n", key, val ? val : "(removed)", rc);
+    return rc;
+}
+
 /* One preset temperature into thermostat.json (toon-boilerd has no MQTT
  * command for it). centi 500..3000. 0 = written. */
 int schedule_retoon_set_preset(int preset, int centi) {

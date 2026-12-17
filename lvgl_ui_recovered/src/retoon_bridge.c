@@ -158,6 +158,7 @@ static int rt_cmd(const char * fmt, ...) {
 
 /* -------------------------------------------------- preset temperatures */
 static int    g_pc[4] = { -1, -1, -1, -1 };
+static int    g_preheat_on = 1;     /* "preheat" in thermostat.json; missing = on (ReToon's default) */
 static time_t g_pc_mtime;
 
 static void presets_load(void) {
@@ -178,6 +179,7 @@ static void presets_load(void) {
         snprintf(path, sizeof path, "presets.%s", PRESETS[i]);
         g_pc[i] = mj_num(buf, path, &v) ? (int)(v * 100.0 + 0.5) : -1;
     }
+    g_preheat_on = mj_find(buf, "preheat", NULL) ? mj_bool(buf, "preheat") : 1;
 }
 
 /* thermostat.json was written by FreeToon: read it again on the next call
@@ -255,9 +257,10 @@ static void on_boiler(const char * js) {
     else if (hold >= 1) toon_state.program_state = PROG_TEMPOVERRIDE;
     else                toon_state.program_state = PROG_BASE;
 
-    /* ReToon pre-heats by itself (learned); FreeToon shows it while active */
+    /* "preheat" here is pre-heating now (ReToon learns when to start); the
+     * switch itself is "preheat" in thermostat.json (presets_load) */
     toon_state.preheating_active  = mj_num(js, "preheat", &v) && v != 0;
-    toon_state.preheating_enabled = 1;
+    toon_state.preheating_enabled = g_preheat_on;
 
     /* next program step "HH:MM preset" */
     int hh, mm;

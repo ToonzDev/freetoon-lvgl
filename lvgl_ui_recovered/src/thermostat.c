@@ -2,10 +2,10 @@
  * thermostat.c: picks the implementation of thermostat.h.
  *   - Eneco's happ_thermstat through boxtalk.c's boxtalk_* (stock software);
  *   - on ReToon (platform_is_retoon) its toon-boilerd over MQTT
- *     (retoon_bridge.c). What toon-boilerd does not offer over MQTT returns
- *     -1: temperature offset, preheating (it does that by itself) and the
- *     CH settings. The preset temperatures are written into its
- *     thermostat.json (schedule_retoon.c), as the weekly program.
+ *     (retoon_bridge.c). The preset temperatures, the temperature offset
+ *     and the pre-heating switch are written into its thermostat.json
+ *     (schedule_retoon.c), as the weekly program; ReToon reads that file
+ *     again by itself. The CH settings return -1 (ReToon's own).
  *   - in client mode, on either system, the master's thermostat through
  *     boxtalk_* -> client_link.c.
  */
@@ -14,7 +14,9 @@
 #include "platform.h"
 #include "retoon_bridge.h"
 #include "settings.h"
-#include "schedule.h"           /* schedule_retoon_set_preset */
+#include "schedule.h"           /* schedule_retoon_set_preset / _set_key */
+#include <stdio.h>
+#include <stdlib.h>
 
 /* A client Toon (also one on ReToon) controls its master's thermostat:
  * boxtalk.c's boxtalk_* hand that to client_link.c (the master's :10081). */
@@ -45,8 +47,33 @@ int thermostat_set_state_value(int preset, int centi) {
     return boxtalk_set_state_value(preset, centi);
 }
 int thermostat_set_boiler_type(int type)     { return RT ? retoon_set_boiler_type(type) : boxtalk_set_boiler_type(type); }
-int thermostat_set_preheating(int enable)    { if (RT) { (void)enable; return -1; } return boxtalk_set_preheating(enable); }
-int thermostat_set_temp_offset(float deg)    { if (RT) { (void)deg; return -1; } return boxtalk_set_temp_offset(deg); }
+/* ReToon: "preheat" in thermostat.json (true/false; ReToon's default when it
+ * is missing is on), read again by toon-boilerd. */
+int thermostat_set_preheating(int enable) {
+    if (RT) {
+        int rc = schedule_retoon_set_key("preheat", enable ? "true" : "false");
+        retoon_presets_reload();                   /* the bridge reads the switch back from the file */
+        if (rc == 0) toon_state.preheating_enabled = enable ? 1 : 0;
+        return rc;
+    }
+    return boxtalk_set_preheating(enable);
+}
+/* ReToon: "temp_offset" in thermostat.json, -5.0 .. 5.0 in tenths, missing =
+ * 0 (as ReToon's own web page writes it). toon-sensord applies it within
+ * ~10 s and reports it back in retoon/climate (seen on .16, 2026-12-17). */
+int thermostat_set_temp_offset(float deg) {
+    if (RT) {
+        int t = (int)(deg * 10.0f + (deg < 0 ? -0.5f : 0.5f));
+        if (t < -50) t = -50;
+        if (t >  50) t =  50;
+        char v[16];
+        snprintf(v, sizeof v, "%s%d.%d", t < 0 ? "-" : "", abs(t) / 10, abs(t) % 10);
+        int rc = schedule_retoon_set_key("temp_offset", t ? v : NULL);
+        if (rc == 0) toon_state.temp_offset = (float)t / 10.0f;   /* until retoon/climate confirms it */
+        return rc;
+    }
+    return boxtalk_set_temp_offset(deg);
+}
 int thermostat_get_ch_settings(void)         { return RT ? 0 : boxtalk_get_ch_settings(); }
 int thermostat_set_ch_settings(int type, int max_temp, int max_rate) {
     if (RT) { (void)type; (void)max_temp; (void)max_rate; return -1; }

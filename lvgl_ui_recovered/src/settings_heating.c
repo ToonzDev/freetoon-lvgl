@@ -80,20 +80,26 @@ static lv_obj_t * lbl_hvac_val = NULL;
 static int        pending_boiler_type = -1;
 static int        s_ot_check_countdown = -1;
 static int        s_ot_err_display_countdown = 0;
-/* Heating settings (correction, pre-heating, Verwarmingsinstallatie) that can't be
- * changed here, so they show read-only:
+/* Heating settings that can't be changed here, so they show read-only:
  *   - a client whose master doesn't take them (a stock master, or FreeToon before
  *     /api/heating); a client with a FreeToon master changes the master's, through
- *     boxtalk.c;
- *   - ReToon: they are ReToon's (not on its MQTT interface; it learns pre-heating
- *     itself). */
+ *     boxtalk.c. That holds for the correction, pre-heating and the
+ *     Verwarmingsinstallatie (heat_readonly);
+ *   - ReToon: the correction and pre-heating are written into its
+ *     thermostat.json (thermostat.c); only the Verwarmingsinstallatie stays
+ *     ReToon's own (heat_install_readonly). */
 static int heat_readonly(void) {
-    return (settings.client_mode && !boxtalk_heating_remote()) || platform_is_retoon();
+    return settings.client_mode && !boxtalk_heating_remote();
+}
+static int heat_install_readonly(void) {
+    return heat_readonly() || (platform_is_retoon() && !settings.client_mode);
 }
 static const char * heat_readonly_text(void) {
-    return platform_is_retoon() ? tr("Geregeld door ReToon", "Managed by ReToon")
-                                : tr("Beheerd door Master", "Managed by Master");
+    return (platform_is_retoon() && !settings.client_mode) ? tr("Geregeld door ReToon", "Managed by ReToon")
+                                                           : tr("Beheerd door Master", "Managed by Master");
 }
+/* ReToon takes -5.0 .. 5.0, happ_thermstat (qt-gui's range) -6.0 .. 6.0; in tenths */
+static int offset_range(void) { return (platform_is_retoon() && !settings.client_mode) ? 50 : 60; }
 /* Room-temp correction: happ_thermstat owns it (shared with qt-gui), the
  * slider works in tenths of a degree over qt-gui's ±6.0 range. Dragging only
  * updates the label; the value is written once, on release. */
@@ -274,7 +280,7 @@ static int chinst_type = CH_INST_STANDARD, chinst_temp = 90, chinst_rate = 3;
 static int chinst_shown = -2;   /* last painted (type*10000 + temp*100 + rate), -1 = unknown */
 
 static void chinst_row_sync(void) {
-    if (!lbl_chinst_val || heat_readonly()) return;
+    if (!lbl_chinst_val || heat_install_readonly()) return;
     int key = toon_state.ch_inst_valid
             ? toon_state.ch_heating_type * 10000 + (int)(toon_state.ch_max_temp + 0.5f) * 100
               + (int)(toon_state.ch_max_rate + 0.5f)
@@ -369,7 +375,7 @@ static lv_obj_t * chinst_stepper(lv_obj_t * par, lv_coord_t x, const char * capt
 
 void open_chinst_dialog(lv_event_t * e) {
     (void)e;
-    if (chinst_dlg || !cur_modal || heat_readonly()) return;
+    if (chinst_dlg || !cur_modal || heat_install_readonly()) return;
     if (!toon_state.ch_inst_valid) { thermostat_get_ch_settings(); return; }
     chinst_type = toon_state.ch_heating_type == CH_INST_MANUAL ? CH_INST_MANUAL : CH_INST_STANDARD;
     chinst_temp = (int)(toon_state.ch_max_temp + 0.5f);
@@ -553,11 +559,12 @@ void open_heating_modal(lv_event_t * e) {
         sl_offset = row_slider(r, -60, 60, 0, on_offset_change);
         lv_obj_add_state(sl_offset, LV_STATE_DISABLED);
     } else {
-        /* Shared with the stock GUI: read from / written to happ_thermstat. */
-        sl_offset = row_slider(r, -60, 60, 0, on_offset_change);
+        /* Stock: shared with the stock GUI, read from / written to
+         * happ_thermstat. ReToon: thermostat.json, read back from retoon/climate. */
+        sl_offset = row_slider(r, -offset_range(), offset_range(), 0, on_offset_change);
         lv_obj_add_event_cb(sl_offset, on_offset_change, LV_EVENT_RELEASED, NULL);
         offset_sync();
-        boxtalk_get_temp_offset();
+        if (!platform_is_retoon() || settings.client_mode) boxtalk_get_temp_offset();
     }
     y += 85;
 
@@ -581,7 +588,7 @@ void open_heating_modal(lv_event_t * e) {
     lv_obj_set_style_text_font(lbl_chinst_val, SF(20), 0);
     lv_obj_align(lbl_chinst_val, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     chinst_shown = -2;
-    if (heat_readonly()) {
+    if (heat_install_readonly()) {
         lv_label_set_text(lbl_chinst_val, heat_readonly_text());
     } else {
         lv_obj_t * ed = lv_label_create(r_ci);
