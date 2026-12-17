@@ -1,8 +1,9 @@
 /* anim_garland.inc - paper garlands for the birthday effect, included by anim_overlay.c
  * (it shares the overlay and the tick counter, so it is not a file of its own).
  *
- * A thin rope hangs in three swags along the top of the screen, and one more over a
- * tile. Paper triangles in several colours hang from the ropes, both top corners on
+ * A thin rope hangs in three swags along the top of the screen (only there: a fourth
+ * one over a tile was dropped, user 2026-12-17: "only at the top"). Paper triangles
+ * in several colours hang from the ropes, both top corners on
  * the rope. A soft breeze runs along them from left to right: every flag swings a
  * little, a bit later than its left neighbour.
  *
@@ -17,12 +18,12 @@
 #define GL_RND(x) ((int)((x) < 0 ? (x) - 0.5f : (x) + 0.5f))
 
 #define GL_MAX_FLAGS 40
-#define GL_ROPES     4             /* three swags along the top, one over a tile */
+#define GL_ROPES     3             /* three swags along the top */
 #define GL_TH_N      11            /* rope slope steps: -15 .. +15 degrees in 3 degree steps */
 #define GL_TH_STEP   3.0f
 #define GL_SW_N      5             /* swing steps: -10 .. +10 degrees in 5 degree steps (fewer steps = fewer redraws) */
 #define GL_SW_STEP   5.0f
-#define GL_SIZES     2             /* 0 = along the top, 1 = over the tile */
+#define GL_SIZES     1             /* one flag size (along the top) */
 #define GL_PERIOD_MS 3500.0f       /* one swing of the breeze */
 
 static const uint32_t PALETTE_GARLAND[] = {
@@ -45,7 +46,6 @@ static lv_obj_t * s_gropes[GL_ROPES];
 static lv_point_t s_gpts[GL_ROPES][24];
 static lv_img_dsc_t * s_gframes[GL_SIZES][GL_TH_N][GL_SW_N];
 static int8_t s_gdx[GL_SIZES][GL_TH_N][GL_SW_N], s_gdy[GL_SIZES][GL_TH_N][GL_SW_N];   /* picture's top left from the hanging point */
-static lv_obj_t * s_gl_scr = NULL;             /* the screen the tile garland was laid out for */
 static int s_gl_on = 0;
 
 /* The breeze from tables, so a step is whole-number arithmetic only: a Toon 1 has no
@@ -57,8 +57,9 @@ static uint8_t s_gl_str[GL_STR_N];   /* how strong the breeze is over time, 77 .
 #define GL_EVERY (100 / TICK_MS)     /* a swing step is looked at about every 100 ms */
 
 static void gl_dim(int sz, int * w, int * h) {
-    *w = sz ? GLU(14) : GLU(16);
-    *h = sz ? GLU(15) : GLU(17);
+    (void)sz;
+    *w = GLU(16);
+    *h = GLU(17);
 }
 
 /* Which side of the edge a->b the point p is on (all in 1/16 pixel, integers). */
@@ -193,8 +194,8 @@ static void gl_swag(int rope, int x0, int x1, int y, int sag, int gap, int sz) {
         f->ax = (int)((float)x0 + (float)(x1 - x0) * u);
         f->ay = (int)((float)y + (float)sag * 4.0f * u * (1.0f - u));
         float slope = (float)sag * 4.0f * (1.0f - 2.0f * u) / (float)(x1 - x0);
-        /* atan(x) = x for a gentle slope (under 0.25 along the top, at most ~0.4 over a
-         * narrow tile, and clamped to +-15 degrees below anyway): 1 rad = 57.3 degrees */
+        /* atan(x) = x for a gentle slope (under 0.25 along the top, and clamped to
+         * +-15 degrees below anyway): 1 rad = 57.3 degrees */
         int ti = GL_RND(slope * (180.0f / (float)M_PI) / GL_TH_STEP) + GL_TH_N / 2;
         if (ti < 0) ti = 0;
         if (ti > GL_TH_N - 1) ti = GL_TH_N - 1;
@@ -214,29 +215,7 @@ static void gl_swag(int rope, int x0, int x1, int y, int sag, int gap, int sz) {
     }
 }
 
-/* Find the tile to hang the garland over: of the tiles in the second row (not touching
- * the top), the right-most one. A tile is any child of the screen that is big enough. */
-static int gl_find_tile(lv_obj_t * parent, int depth, lv_area_t * best) {
-    int found = 0;
-    uint32_t n = lv_obj_get_child_cnt(parent);
-    for (uint32_t i = 0; i < n; i++) {
-        lv_obj_t * o = lv_obj_get_child(parent, i);
-        if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) continue;
-        lv_area_t a;
-        lv_obj_get_coords(o, &a);
-        int w = lv_area_get_width(&a), h = lv_area_get_height(&a);
-        if (w > DISP_HOR * 8 / 10 && h > DISP_VER * 8 / 10) {      /* a full-screen holder: look inside */
-            if (depth < 2 && gl_find_tile(o, depth + 1, best)) found = 1;
-            continue;
-        }
-        if (w < GLU(120) || h < GLU(60)) continue;
-        if (a.y1 < GLU(100) || a.y1 > DISP_VER / 2) continue;
-        if (!found || a.x1 > best->x1 || (a.x1 == best->x1 && a.y1 < best->y1)) { *best = a; found = 1; }
-    }
-    return found;
-}
-
-/* (Re)build the layout: the top swags once, the tile garland for the screen shown now. */
+/* Build the layout: the three swags along the top (the same on every screen). */
 static void gl_layout(void) {
     for (int i = 0; i < GL_MAX_FLAGS; i++) {
         s_gflags[i].used = 0;
@@ -248,10 +227,6 @@ static void gl_layout(void) {
     gl_swag(0, 0,         third,        0, GLU(16), GLU(38), 0);
     gl_swag(1, third,     2 * third,    0, GLU(16), GLU(38), 0);
     gl_swag(2, 2 * third, DISP_HOR,     0, GLU(16), GLU(38), 0);
-    s_gl_scr = lv_scr_act();
-    lv_area_t t;
-    if (gl_find_tile(s_gl_scr, 0, &t))
-        gl_swag(3, t.x1 + GLU(6), t.x2 - GLU(6), t.y1 + GLU(1), GLU(10), GLU(36), 1);
 }
 
 static void garland_start(void) {
@@ -282,8 +257,7 @@ static void garland_stop(void) {
  * itself gets stronger and weaker over about 17 s. Soft: at most 10 degrees. */
 static void garland_step(void) {
     if (!s_gl_on) return;
-    if (lv_scr_act() != s_gl_scr) gl_layout();       /* another screen: its tile, its garland */
-    if (s_tick_counter % GL_EVERY) return;            /* the swing is slow: no need to look every tick */
+    if (s_tick_counter % GL_EVERY) return;           /* the swing is slow: no need to look every tick */
     uint32_t ms = s_tick_counter * (uint32_t)TICK_MS;
     int t = (int)((ms % (uint32_t)GL_PERIOD_MS) * GL_TAB / (uint32_t)GL_PERIOD_MS);
     int str = s_gl_str[(ms % 17000u) * GL_STR_N / 17000u];
