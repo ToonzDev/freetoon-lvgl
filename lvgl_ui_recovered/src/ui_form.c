@@ -205,7 +205,7 @@ void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** 
         lv_obj_t * btn = lv_btn_create(f->parent);
         lv_obj_set_size(btn, SX(bw), SY(UI_FORM_BTN_H));
         lv_obj_align(btn, LV_ALIGN_TOP_LEFT, SX(last ? x + w - bw : left), SY(f->y));
-        lv_obj_set_style_bg_color(btn, lv_color_hex(last ? THEME_BTN_ACCENT : THEME_BTN_BG), 0);
+        lv_obj_set_style_bg_color(btn, lv_color_hex(last ? UI_FORM_BTN_DO : UI_FORM_BTN_SEC), 0);   /* as the MQTT screen always looked */
         if (b[i].cb) lv_obj_add_event_cb(btn, b[i].cb, LV_EVENT_CLICKED, b[i].ud);
         lv_obj_t * l = lv_label_create(btn);
         lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
