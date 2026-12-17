@@ -629,7 +629,12 @@ static int import_one(const char * name, int scale, const hs_arch_def_t * defs, 
         for (int a = 0; a < na && rc == 0; a++)
             for (int k = 0; k < npt[a]; k++)
                 if (!isnan(pts[a][k].v)) hs_put(s, defs[a].name, pts[a][k].ts, pts[a][k].v);
-        if (rc == 0 && hs_sync(s) != 0) rc = -1;
+        if (rc == 0 && hs_sync(s) != 0) {
+            rc = -1;                                     /* e.g. a full data partition (UBIFS on a Toon 1) */
+            fprintf(stderr, "[hist-import] %s: writing the store failed (%s)\n", name, strerror(errno));
+        } else if (!s) {
+            fprintf(stderr, "[hist-import] %s: no store file (cannot create or open it)\n", name);
+        }
         /* read back and compare: whole numbers in the store, so allow the
          * rounding of the scale */
         double tol = 0.5;
@@ -640,10 +645,19 @@ static int import_one(const char * name, int scale, const hs_arch_def_t * defs, 
             int max = ad->nbins + 2;
             hist_pt_t * back = malloc(sizeof *back * (size_t)max);
             if (!back) { rc = -1; break; }
-            int nb = hs_read(s, ad->name, now - (long)ad->bin_len * ad->nbins, now, max, back);
+            /* the whole archive, not a range: a ranged read shows the open
+             * bin (the one the minute feed is filling) as empty, as hcb_rrd
+             * does, so an imported value that landed in it never compared
+             * equal and the series stayed unimported at every run (suspected
+             * for a forum report, "12 van 16", 2026-12-17). max >= nbins, so
+             * nothing is thinned out. */
+            int nb = hs_read(s, ad->name, 0, 0, max, back);
             for (int k = 0, j = 0; k < npt[a]; k++) {
                 if (isnan(pts[a][k].v)) continue;
                 while (j < nb && back[j].ts < pts[a][k].ts) j++;
+                /* the newest bin may still be filling (the minute feed writes
+                 * into it): its value can have moved on since; not compared */
+                if (j == nb - 1 && back[j].ts == pts[a][k].ts) continue;
                 checked++;
                 if (j < nb && back[j].ts == pts[a][k].ts && fabs(back[j].v - pts[a][k].v) <= tol + 1e-9) equal++;
             }
