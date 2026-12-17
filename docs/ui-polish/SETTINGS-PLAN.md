@@ -101,6 +101,9 @@ UI mode, Presets, Tile slots, Tile assign.
    - **Spacing left / right:** make the margin left and right of every Settings window the same (title, blocks,
      buttons, the X) and use the screen well: one rule for the column (now `g_modal_wide` for the forms, the old
      860 px column elsewhere), checked by `formstest` / the layout checker on Toon 1 and Toon 2.
+   - **OT Bridge test output:** the result lines at the bottom (OTGW test, GW mode check, boiler adapter test, the
+     apply warning about /etc/inittab and quby_bridge) are technical and hard to follow. Rewrite them in plain words
+     (what was tested, OK or not, what to do), maybe as a status per test in the Tests block.
 4. **Many options** (tabs / blocks):
    - Display: tabs Start & klok, Dimmen (blocks "Dimmen" and "Helderheid"), Dimscherm.
    - Calendar (tabs Calendars, View & alerts), Home Assistant (4 tabs), Integrations (4 tabs),
