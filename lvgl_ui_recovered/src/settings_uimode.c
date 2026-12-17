@@ -509,10 +509,11 @@ static const char * rtinfo_text(void) {
 #ifdef TOON1
     return tr(
         "Dit is een betafunctie, getest op een beperkt aantal Toons.\n\n"
-        "Wat er gebeurt: FreeToon installeert ReToon, het open systeem voor de Toon van "
-        "Igor (ToonSoftwareCollective), naast de originele Eneco-software, en herstart. "
+        "Wat er gebeurt: FreeToon installeert ReToon, de nieuwe kernel en UI voor de Toon van "
+        "TheHogNL (ToonSoftwareCollective), naast de originele Eneco-software, en herstart. "
         "Daarna draait FreeToon op ReToon, zonder Eneco-programma's: ReToon regelt de "
-        "ketel, FreeToon de statistieken en Z-Wave. Je instellingen en geschiedenis gaan mee.\n\n"
+        "ketel, FreeToon de statistieken en Z-Wave. Je instellingen en geschiedenis worden "
+        "naar FreeToon overgezet.\n\n"
         "Op een Toon 1: er is geen speaker en geen Bluetooth. Het enige voordeel is een "
         "kleine snelheidswinst: FreeToon gebruikt ongeveer 15% minder processortijd dan op "
         "de originele software. ReToon schrijft zijn eigen kernel in het flashgeheugen; de "
@@ -523,8 +524,6 @@ static const char * rtinfo_text(void) {
         "- ReToon heeft een eigen thermostaatregeling, die zelf leert hoe snel je huis "
         "opwarmt. De eerste dagen kan je huis daardoor wat te vroeg of te laat op "
         "temperatuur zijn.\n"
-        "- Niet op ReToon: Ketel via Toon, en marketplace-apps die via de Eneco-software "
-        "werken.\n"
         "- Statistieken: op ReToon houdt FreeToon ze zelf bij. Ga je terug naar de originele "
         "software, dan zet FreeToon de periode op ReToon ook in de statistieken van Eneco, "
         "zodat ook de Eneco-interface (qt-gui) alles toont.\n"
@@ -533,10 +532,11 @@ static const char * rtinfo_text(void) {
         "Terug naar de originele software met FreeToon: herstart de Toon (zolang 'Always "
         "start ReToon' in de webinterface van ReToon uit staat; dat is standaard zo).",
         "This is a beta function, tested on a limited number of Toons.\n\n"
-        "What happens: FreeToon installs ReToon, the open system for the Toon by Igor "
+        "What happens: FreeToon installs ReToon, the new kernel and UI for the Toon by TheHogNL "
         "(ToonSoftwareCollective), next to the original Eneco software, and restarts. "
         "FreeToon then runs on ReToon, without Eneco programs: ReToon drives the boiler, "
-        "FreeToon keeps the statistics and Z-Wave. Your settings and history come along.\n\n"
+        "FreeToon keeps the statistics and Z-Wave. Your settings and history are copied over "
+        "into FreeToon.\n\n"
         "On a Toon 1: there is no speaker and no Bluetooth. The only benefit is a small "
         "performance gain: FreeToon uses about 15% less CPU time than on the original "
         "software. ReToon writes its own kernel to the flash memory; the original kernel "
@@ -547,8 +547,6 @@ static const char * rtinfo_text(void) {
         "- ReToon has its own thermostat control, which learns by itself how fast your "
         "home heats up. In the first days your home may therefore reach its temperature "
         "a little early or late.\n"
-        "- Not on ReToon: Boiler via Toon, and marketplace apps that work through the Eneco "
-        "software.\n"
         "- Statistics: on ReToon FreeToon keeps them itself. If you go back to the original "
         "software, FreeToon also puts the ReToon period into the Eneco statistics, so the "
         "Eneco interface (qt-gui) shows everything too.\n"
@@ -559,10 +557,11 @@ static const char * rtinfo_text(void) {
 #else
     return tr(
         "Dit is een betafunctie, getest op een beperkt aantal Toons.\n\n"
-        "Wat er gebeurt: FreeToon installeert ReToon, het open systeem voor de Toon van "
-        "Igor (ToonSoftwareCollective), naast de originele Eneco-software, en herstart. "
+        "Wat er gebeurt: FreeToon installeert ReToon, de nieuwe kernel en UI voor de Toon van "
+        "TheHogNL (ToonSoftwareCollective), naast de originele Eneco-software, en herstart. "
         "Daarna draait FreeToon op ReToon, zonder Eneco-programma's: ReToon regelt de "
-        "ketel, FreeToon de statistieken en Z-Wave. Je instellingen en geschiedenis gaan mee.\n\n"
+        "ketel, FreeToon de statistieken en Z-Wave. Je instellingen en geschiedenis worden "
+        "naar FreeToon overgezet.\n\n"
         "Op een Toon 2 is dit veilig te gebruiken: de originele software blijft onaangeroerd "
         "op zijn eigen partitie staan. Alleen op ReToon kan FreeToon de kleine speaker van de "
         "Toon 2 gebruiken (meldingsgeluiden) en Bluetooth-sensoren koppelen.\n\n"
@@ -572,8 +571,6 @@ static const char * rtinfo_text(void) {
         "- ReToon heeft een eigen thermostaatregeling, die zelf leert hoe snel je huis "
         "opwarmt. De eerste dagen kan je huis daardoor wat te vroeg of te laat op "
         "temperatuur zijn.\n"
-        "- Niet op ReToon: Ketel via Toon, en marketplace-apps die via de Eneco-software "
-        "werken.\n"
         "- Statistieken: op ReToon houdt FreeToon ze zelf bij. Ga je terug naar de originele "
         "software, dan zet FreeToon de periode op ReToon ook in de statistieken van Eneco, "
         "zodat ook de Eneco-interface (qt-gui) alles toont.\n"
@@ -582,10 +579,11 @@ static const char * rtinfo_text(void) {
         "Terug naar de originele software met FreeToon: herstart de Toon (zolang 'Always "
         "start ReToon' in de webinterface van ReToon uit staat; dat is standaard zo).",
         "This is a beta function, tested on a limited number of Toons.\n\n"
-        "What happens: FreeToon installs ReToon, the open system for the Toon by Igor "
+        "What happens: FreeToon installs ReToon, the new kernel and UI for the Toon by TheHogNL "
         "(ToonSoftwareCollective), next to the original Eneco software, and restarts. "
         "FreeToon then runs on ReToon, without Eneco programs: ReToon drives the boiler, "
-        "FreeToon keeps the statistics and Z-Wave. Your settings and history come along.\n\n"
+        "FreeToon keeps the statistics and Z-Wave. Your settings and history are copied over "
+        "into FreeToon.\n\n"
         "On a Toon 2 this is safe to use: the original software stays untouched on its own "
         "partition. Only on ReToon can FreeToon use the Toon 2's small speaker "
         "(notification sounds) and connect Bluetooth sensors.\n\n"
@@ -595,8 +593,6 @@ static const char * rtinfo_text(void) {
         "- ReToon has its own thermostat control, which learns by itself how fast your "
         "home heats up. In the first days your home may therefore reach its temperature "
         "a little early or late.\n"
-        "- Not on ReToon: Boiler via Toon, and marketplace apps that work through the Eneco "
-        "software.\n"
         "- Statistics: on ReToon FreeToon keeps them itself. If you go back to the original "
         "software, FreeToon also puts the ReToon period into the Eneco statistics, so the "
         "Eneco interface (qt-gui) shows everything too.\n"
@@ -653,7 +649,13 @@ void uimode_retoon_info_open(void) {
     lv_obj_set_size(box, SX(900), SY(560) - 40 - SY(44) - SY(64) - SY(16));
     lv_obj_align(box, LV_ALIGN_TOP_LEFT, 0, SY(44));
     lv_obj_set_scroll_dir(box, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(box, LV_SCROLLBAR_MODE_AUTO);
+    /* a clear scrollbar, always shown: the text is longer than the box */
+    lv_obj_set_scrollbar_mode(box, LV_SCROLLBAR_MODE_ON);
+    lv_obj_set_style_width(box, 8, LV_PART_SCROLLBAR);
+    lv_obj_set_style_radius(box, 4, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_color(box, lv_color_hex(0x8fb4dd), LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_right(box, 2, LV_PART_SCROLLBAR);
     lv_obj_t * body = lv_label_create(box);
     lv_obj_set_style_text_font(body, SF(18), 0);
     lv_obj_set_style_text_color(body, lv_color_hex(0xddddee), 0);

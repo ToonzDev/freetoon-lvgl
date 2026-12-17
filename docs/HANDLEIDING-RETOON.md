@@ -19,7 +19,7 @@
 
 ## 1. Wat is ReToon?
 
-**ReToon** is een nieuw, open besturingssysteem voor de Toon 1 en de Toon 2. Het is gemaakt door **Igor (TheHogNL)** van de Toon Software Collective: <https://github.com/ToonSoftwareCollective/ReToon>. Dank aan Igor, die FreeToon op ReToon mogelijk maakte en al onze vragen beantwoordde.
+**ReToon** is een nieuwe kernel en UI voor de Toon 1 en de Toon 2. Het is gemaakt door **TheHogNL** van de Toon Software Collective: <https://github.com/ToonSoftwareCollective/ReToon>. Dank aan TheHogNL, die FreeToon op ReToon mogelijk maakte en al onze vragen beantwoordde.
 
 Normaal draait FreeToon op de **originele software** van de Toon (van Eneco/Quby). FreeToon is dan alleen het scherm. De thermostaat, de meteradapter, Z-Wave en de statistieken doen de programma's van Eneco.
 
