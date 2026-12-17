@@ -126,6 +126,13 @@ void layout_cell_px(int col, int row, int w, int h,
 
 const char * layout_type_name(int type);   /* human label for the editor palette */
 
+/* The tile_slots.h slot that tile i of L shows on the home screen, or -1 when its content
+ * cannot be chosen. Home: Energie/Familie/Ventilatie/Water -> slots 0..3, and the k-th
+ * Integratie tile -> TILE_SLOT_HOME_0 + k. Page 2: the k-th visible tile of any type
+ * (an Integratie tile only). Page 3: the k-th Integratie tile. Keep in step with
+ * screen_home.c and ed_slot_of() in screen_layout_editor.c. */
+int layout_tile_slot(const layout_t * L, int i);
+
 /* Smallest grid span (in cells) a tile type's content renders sensibly at.
  * Multi-row data tiles (energy, agenda, …) report a min height > 2 so the editor
  * refuses to put them in a short "Half"/"Breed" tile; strip tiles (ticker,

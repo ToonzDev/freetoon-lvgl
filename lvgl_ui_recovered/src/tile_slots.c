@@ -9,6 +9,7 @@
  */
 #include "tile_slots.h"
 #include "settings.h"
+#include "tile_rot.h"
 #include "boxtalk.h"
 #include "notify.h"
 #include "i18n.h"
@@ -378,9 +379,105 @@ static char * slot_field(int slot) {
     }
 }
 
-const char * tile_slots_binding(int slot) {
+const char * tile_slots_binding_raw(int slot) {
     char * f = slot_field(slot);
     return (f && f[0]) ? f : NULL;
+}
+
+/* ---- Auto-rotate (the configuration itself is in tile_rot.c) ---- */
+static int slot_ok(int slot) { return slot >= 0 && slot < TILE_SLOT_COUNT; }
+int tile_slots_rotating(int slot) {            /* really cycling: on, two or more members */
+    return slot_ok(slot) && tile_rot_on(slot) && tile_rot_count(slot) >= 2;
+}
+int tile_slots_rot_seconds(int slot) { return tile_rot_secs(slot); }
+int tile_slots_rot_has(int slot, const char * id) { return slot_ok(slot) && tile_rot_has(slot, id); }
+int tile_slots_rot_set(int slot, const char * id, int on) { return slot_ok(slot) && tile_rot_set_member(slot, id, on); }
+void tile_slots_rot_clear(int slot) { tile_rot_clear(slot); }
+
+/* Can this member be shown right now? An app that was uninstalled, or a sensor that is no
+ * longer picked, is skipped instead of showing "tap to assign" for a whole interval. */
+static int rot_member_usable(const char * id) {
+    if (!strcmp(id, "-") || !strncmp(id, "local:", 6)) return 1;
+    if (!strcmp(id, "agenda") || !strcmp(id, "sonos") || !strcmp(id, "temperaturelogger")) return 1;   /* old aliases */
+    return tile_slots_integration_by_id(id) != NULL;
+}
+
+/* Rotation clock and pause. A touch stops the rotation of every tile for ROT_PAUSE_MS, at what
+ * the user was looking at: the clock is frozen at the first touch, so a content cannot slide
+ * away between the press and the release (the thermostat, say). */
+#define ROT_PAUSE_MS 20000
+static long long g_pause_until_ms = 0, g_freeze_ms = 0;
+static long long g_frame_ms = -1;                    /* when the home screen was last drawn (tile_slots_rot_frame) */
+static unsigned  g_integ_gen = 1;                     /* bumped when the app registry changes */
+static long long mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+static int (*g_rot_hit)(int x, int y) = NULL;
+void tile_slots_rot_set_hit(int (*hit)(int x, int y)) { g_rot_hit = hit; }
+void tile_slots_rot_touch_at(int x, int y) {
+    if (g_rot_hit && g_rot_hit(x, y)) tile_slots_rot_touch();
+}
+/* The clock rotation follows: the time of the last home refresh, so what a tap opens is what the
+ * tile shows (the turn can change between two refreshes); the real clock when nobody draws. */
+static long long rot_now_ms(void) { return g_frame_ms >= 0 ? g_frame_ms : mono_ms(); }
+void tile_slots_rot_frame(void) { g_frame_ms = mono_ms(); }
+void tile_slots_rot_touch(void) {
+    long long now = mono_ms();
+    if (now >= g_pause_until_ms) g_freeze_ms = rot_now_ms();     /* stand still on what is drawn */
+    g_pause_until_ms = now + ROT_PAUSE_MS;
+}
+int tile_slots_rot_paused(void) { return mono_ms() < g_pause_until_ms; }
+
+/* What the member in turn is, per tile, kept until the turn or any list changes: the tile
+ * is asked several times per refresh (labels, title, a tap), so this is worked out once. */
+typedef struct {
+    int valid, n, pos, isnull;                        /* n = usable members, pos = the one in turn */
+    long long turn;
+    unsigned gen, igen;
+    char id[INTEG_ID_MAX + 8];
+} rot_cache_t;
+static rot_cache_t g_rc[TILE_SLOT_COUNT];
+
+/* The member whose turn it is: the clock decides (seconds / interval), so rotating tiles stay
+ * in step and no timer is needed. Unusable members are skipped; none usable = the fixed binding. */
+const char * tile_slots_binding(int slot) {
+    if (slot_ok(slot) && tile_rot_on(slot)) {
+        rot_cache_t * c = &g_rc[slot];
+        long long sec = (tile_slots_rot_paused() ? g_freeze_ms : rot_now_ms()) / 1000;
+        long long turn = sec / tile_rot_secs(slot);
+        unsigned gen = tile_rot_generation();
+        if (!(c->valid && c->turn == turn && c->gen == gen && c->igen == g_integ_gen)) {
+            char id[INTEG_ID_MAX + 8];
+            int n = tile_rot_count(slot), usable = 0;
+            for (int i = 0; i < n; i++)
+                if (tile_rot_member(slot, i, id, sizeof id) && rot_member_usable(id)) usable++;
+            c->valid = 1; c->turn = turn; c->gen = gen; c->igen = g_integ_gen; c->n = usable; c->pos = -1; c->isnull = 0; c->id[0] = 0;
+            if (usable > 0) {
+                int want = (int)(turn % usable);
+                for (int i = 0, k = 0; i < n; i++) {
+                    if (!tile_rot_member(slot, i, id, sizeof id) || !rot_member_usable(id)) continue;
+                    if (k++ != want) continue;
+                    snprintf(c->id, sizeof c->id, "%s", id);
+                    c->pos = want;
+                    c->isnull = !strcmp(id, "-");     /* "-" = the tile's own content */
+                    break;
+                }
+            }
+        }
+        if (c->n > 0) return c->isnull ? NULL : c->id;
+    }
+    return tile_slots_binding_raw(slot);
+}
+
+/* Which of the usable members is shown (0-based, -1 = none) and how many there are. */
+int tile_slots_rot_pos(int slot, int * n) {
+    if (n) *n = 0;
+    if (!slot_ok(slot) || !tile_rot_on(slot)) return -1;
+    (void)tile_slots_binding(slot);
+    if (n) *n = g_rc[slot].n;
+    return g_rc[slot].n > 0 ? g_rc[slot].pos : -1;
 }
 
 const integration_meta_t * tile_slots_meta_for(int slot) {
@@ -395,9 +492,6 @@ void tile_slots_bind(int slot, const char * integration_id) {
     /* every tile_slot_* field is char[48], as tile_slot_energy */
     snprintf(f, sizeof settings.tile_slot_energy, "%s",
              integration_id ? integration_id : "");
-    if (slot == TILE_SLOT_P1_0 && integration_id && integration_id[0]) {
-        settings.tile_rotate_enabled = 0;
-    }
     settings_save();
     fprintf(stderr, "[tiles] slot %s bound to '%s'\n",
             tile_slot_label(slot), f);
@@ -436,6 +530,7 @@ void tile_slots_set_from_remote(int n, const integration_meta_t * src) {
     if (n < g_integ_count) g_integ_count = n;
     for (int i = 0; i < n; i++) g_integ[i] = src[i];
     g_integ_count = n;
+    g_integ_gen++;
     pthread_mutex_unlock(&g_integ_mu);
 }
 
@@ -579,6 +674,7 @@ int tile_slots_init(void) {
     if (n < g_integ_count) g_integ_count = n;
     memcpy(g_integ, scan, (size_t)n * sizeof scan[0]);
     g_integ_count = n;
+    g_integ_gen++;
     g_local_integ = n;
     pthread_mutex_unlock(&g_integ_mu);
     fprintf(stderr, "[tiles] %d integrations registered\n", n);
@@ -604,3 +700,4 @@ void tile_slots_subscribe_all(void) {
         }
     }
 }
+

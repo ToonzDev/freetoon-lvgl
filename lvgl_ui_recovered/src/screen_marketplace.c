@@ -392,7 +392,7 @@ static void * uninstall_thread(void * arg) {
     /* Unbind from any tile slot in settings if currently bound (only when the
      * helper actually removed it — otherwise the integration is still there) */
     for (int s = 0; rc == 0 && s < TILE_SLOT_COUNT; s++) {
-        const char * b = tile_slots_binding(s);
+        const char * b = tile_slots_binding_raw(s);
         if (b && (strcmp(b, e->id) == 0 || (strncmp(b, "local:", 6) == 0 && strcmp(b + 6, e->id) == 0))) {
             tile_slots_bind(s, "");
         }

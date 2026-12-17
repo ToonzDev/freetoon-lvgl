@@ -89,8 +89,7 @@ void open_hue(lv_event_t * e);
 void open_ble(lv_event_t * e);
 void open_wifi(lv_event_t * e);
 
-/* ---- settings_tiles.c (continued): Auto-wisselen ---- */
-void open_rotate_modal(lv_event_t * e);
+/* ---- settings_tiles.c (continued) ---- */
 
 /* ---- settings_clients.c: Ketel via Toon and Clientmodus ---- */
 void open_boiler_remote_modal(lv_event_t * e);

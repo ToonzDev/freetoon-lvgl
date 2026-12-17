@@ -2,6 +2,7 @@
  * tile. See tile_ext.h. */
 #include "tile_ext.h"
 #include "tile_slots.h"
+#include "tile_rot.h"        /* tile_rot_has: a device that is one member of a rotation */
 #include "settings.h"
 #include "i18n.h"
 #include "homeassistant.h"
@@ -28,8 +29,12 @@ static int        g_fetched[TILE_EXT_SLOTS];   /* fetched since bound (else "dir
 /* settings value "ha:<id>" / "dz:<idx>" -> kind + id */
 static int parse_bind(int slot, char * id, size_t n) {
     if (slot < 0 || slot >= TILE_EXT_SLOTS) return TEXT_NONE;
-    const char * b = tile_slots_binding(slot);
-    if (!b || strcmp(b, "local:ext")) return TEXT_NONE;
+    /* Does this tile show the device at all: as its fixed content, or as one member of its
+     * rotation. Not "is it its turn now": that is the UI thread's tile_slots_binding() (not
+     * thread-safe), and a rotating tile must keep being fetched and updated between its turns.
+     * Runs on the HA and Domoticz threads too. */
+    const char * b = tile_slots_binding_raw(slot);
+    if (!(b && !strcmp(b, "local:ext")) && !tile_rot_has(slot, "local:ext")) return TEXT_NONE;
     const char * v = settings.tile_slot_ext[slot];
     int k = !strncmp(v, "ha:", 3) ? TEXT_HA : !strncmp(v, "dz:", 3) ? TEXT_DZ : TEXT_NONE;
     if (k && id) snprintf(id, n, "%s", v + 3);

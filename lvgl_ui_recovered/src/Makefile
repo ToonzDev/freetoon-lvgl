@@ -153,7 +153,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  wastecollection.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
                  notify.c healthcheck.c pwa_server.c stock_api.c canonical_state.c packages.c mqtt_client.c \
                  schedule.c icons.c backlight.c settings.c bootpick.c update_check.c app_updates.c telegram.c \
-                 tile_slots.c tile_ext.c client_link.c news.c doorbell.c calendar.c layout.c \
+                 tile_slots.c tile_rot.c tile_ext.c client_link.c news.c doorbell.c calendar.c layout.c \
                  toon1_touch.c pin_modal.c update_modal.c update_view.c video.c ui_cmd.c anim_overlay.c anim_seasonal.c clock_studio.c energy_prices.c screen_prices.c \
                  ble_decode.c ble_events.c blesens.c screen_ble.c loopstat.c \
                  lv_font_montserrat_96_custom.c lv_font_montserrat_64_custom.c lv_font_montserrat_76_bold.c \
@@ -406,6 +406,13 @@ test-hist:
 
 # Host-side unit test for the marketplace tile registry: each app's tile shows
 # only its own value (state.json seed, posts, rescans). Fake apps in a temp dir.
+.PHONY: test-tile-rot
+test-tile-rot:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/tile_rot_test ../tests/tile_rot_test.c -lpthread
+	../build-test/tile_rot_test
+
 .PHONY: test-tiles
 test-tiles:
 	@mkdir -p ../build-test
@@ -507,4 +514,4 @@ test-update-view:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse
+test: test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse

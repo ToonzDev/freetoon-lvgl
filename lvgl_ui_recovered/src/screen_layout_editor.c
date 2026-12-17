@@ -16,11 +16,13 @@
 #include "screens.h"
 #include "display.h"   /* SF()/SX()/SY() scaling for Toon 1 */
 #include "layout.h"
+#include "tile_rot.h"
 #include "tile_slots.h"   /* TILE_SLOT_P1_N */
 #include "settings.h"
 #include "theme.h"
 #include "i18n.h"
 #include <stdio.h>
+#include <stdlib.h>   /* free() for the rotation texts (the web build does not get it from lvgl.h) */
 #include <string.h>
 #include <stdint.h>
 #include <unistd.h>
@@ -57,6 +59,10 @@ static int        sel = -1;
  * binding on the tile: it binds by position (see ed_slot_of), so a deleted tile used to
  * shift every later binding by one. Loaded when the editor opens, written back on save. */
 static char g_bind[LAYOUT_MAX_TILES][INTEG_ID_MAX + 8];
+/* The same for the auto-rotate setup of each Integratie tile (tile_rot.h, as text; NULL = none):
+ * it has to move with the tile too, or deleting a tile gives the next one the wrong rotation. */
+static char * g_rot[LAYOUT_MAX_TILES];
+static void rot_set(int i, char * blob) { free(g_rot[i]); g_rot[i] = blob; }
 
 /* The tile_slots slot that tile i shows on the home screen, or -1. MUST match screen_home.c:
  * page 1: the k-th visible LT_SLOT -> TILE_SLOT_HOME_0 + k; page 2: the k-th visible tile of
@@ -77,11 +83,12 @@ static int ed_slot_of(const layout_t * L, int i) {
 }
 
 static void bind_load(void) {
-    for (int i = 0; i < LAYOUT_MAX_TILES; i++) g_bind[i][0] = 0;
+    for (int i = 0; i < LAYOUT_MAX_TILES; i++) { g_bind[i][0] = 0; rot_set(i, NULL); }
     for (int i = 0; i < edit.count; i++) {
         int sl = edit.tiles[i].type == LT_SLOT ? ed_slot_of(&edit, i) : -1;
-        const char * b = sl >= 0 ? tile_slots_binding(sl) : NULL;
+        const char * b = sl >= 0 ? tile_slots_binding_raw(sl) : NULL;
         snprintf(g_bind[i], sizeof g_bind[i], "%s", b ? b : "");
+        if (sl >= 0) g_rot[i] = tile_rot_export(sl);
     }
 }
 
@@ -89,7 +96,7 @@ static void bind_load(void) {
  * a page that no longer have a tile. Only changed slots are written (binding page 2's first
  * slot switches auto-rotate off). */
 static void bind_one(int slot, const char * want) {
-    const char * cur = tile_slots_binding(slot);
+    const char * cur = tile_slots_binding_raw(slot);
     if (strcmp(cur ? cur : "", want)) tile_slots_bind(slot, want);
 }
 static void bind_apply(const layout_t * L) {
@@ -99,10 +106,11 @@ static void bind_apply(const layout_t * L) {
         if (sl < 0 || sl >= TILE_SLOT_COUNT) continue;
         used[sl] = 1;
         bind_one(sl, L->tiles[i].type == LT_SLOT ? g_bind[i] : "");
+        tile_rot_import(sl, L->tiles[i].type == LT_SLOT ? g_rot[i] : NULL);   /* the rotation follows the tile */
     }
-    for (int k = 0; k < TILE_SLOT_HOME_N; k++) if (!used[TILE_SLOT_HOME_0 + k]) bind_one(TILE_SLOT_HOME_0 + k, "");
-    for (int k = 0; k < TILE_SLOT_P1_N; k++)   if (!used[TILE_SLOT_P1_0 + k])   bind_one(TILE_SLOT_P1_0 + k, "");
-    for (int k = 0; k < TILE_SLOT_P3_N; k++)   if (!used[TILE_SLOT_P3_0 + k])   bind_one(TILE_SLOT_P3_0 + k, "");
+    for (int k = 0; k < TILE_SLOT_HOME_N; k++) if (!used[TILE_SLOT_HOME_0 + k]) { bind_one(TILE_SLOT_HOME_0 + k, ""); tile_slots_rot_clear(TILE_SLOT_HOME_0 + k); }
+    for (int k = 0; k < TILE_SLOT_P1_N; k++)   if (!used[TILE_SLOT_P1_0 + k])   { bind_one(TILE_SLOT_P1_0 + k, "");   tile_slots_rot_clear(TILE_SLOT_P1_0 + k); }
+    for (int k = 0; k < TILE_SLOT_P3_N; k++)   if (!used[TILE_SLOT_P3_0 + k])   { bind_one(TILE_SLOT_P3_0 + k, "");   tile_slots_rot_clear(TILE_SLOT_P3_0 + k); }
 }
 
 /* What the editor shows on tile i: the bound app's own name on an Integratie tile. */
@@ -431,6 +439,7 @@ static void do_insert(int type, int w, int h) {
     int i = edit.count;
     int c, r;
     g_bind[i][0] = 0;                          /* a new tile: no app (on_app_pick sets one) */
+    rot_set(i, NULL);
     if (find_free_cell(-1, w, h, &c, &r)) {
         edit.tiles[i] = (layout_tile_t){ .type = type, .page = edit_page, .col = c, .row = r,
                                          .w = w, .h = h, .visible = 1, .slot = -1 };
@@ -553,6 +562,7 @@ static void on_type_pick(lv_event_t * e) {
         close_chooser();
         edit.tiles[i].type = type;
         g_bind[i][0] = 0;                      /* an empty Integratie tile, or no slot at all */
+        rot_set(i, NULL);
         build_canvas_rects();
         select_tile(i);
         return;
@@ -731,14 +741,17 @@ static void on_toggle_vis(lv_event_t * e) {
 static void delete_tile(int i) {
     if (i < 0 || i >= edit.count) return;
     if (rects[i]) { lv_obj_del(rects[i]); rects[i] = NULL; }
+    rot_set(i, NULL);
     for (int k = i; k < edit.count - 1; k++) {
         edit.tiles[k] = edit.tiles[k + 1];
         memcpy(g_bind[k], g_bind[k + 1], sizeof g_bind[k]);    /* the app moves with its tile */
+        g_rot[k] = g_rot[k + 1];                               /* and so does its rotation */
         rects[k] = rects[k + 1];
         if (rects[k]) lv_obj_set_user_data(rects[k], (void *)(intptr_t)k);  /* fix stored index */
     }
     edit.count--;
     rects[edit.count] = NULL;
+    g_rot[edit.count] = NULL;                  /* (moved down, not freed) */
     sel = -1;
     update_sel_label();
 }
@@ -1144,9 +1157,10 @@ static void on_page_toggle(lv_event_t * e) {
 static void copy_page0_to_page1(void) {
     int w = 0;                                   /* drop existing page-1 tiles */
     for (int i = 0; i < edit.count; i++)
-        if (edit.tiles[i].page != 1) { memcpy(g_bind[w], g_bind[i], sizeof g_bind[w]); edit.tiles[w++] = edit.tiles[i]; }
+        if (edit.tiles[i].page != 1) { memcpy(g_bind[w], g_bind[i], sizeof g_bind[w]); g_rot[w] = g_rot[i]; edit.tiles[w++] = edit.tiles[i]; }
+        else { free(g_rot[i]); g_rot[i] = NULL; }
     edit.count = w;
-    for (int i = w; i < LAYOUT_MAX_TILES; i++) g_bind[i][0] = 0;   /* the copies start empty */
+    for (int i = w; i < LAYOUT_MAX_TILES; i++) { g_bind[i][0] = 0; g_rot[i] = NULL; }   /* the copies start empty */
     int base = edit.count;
     for (int i = 0; i < base && edit.count < LAYOUT_MAX_TILES; i++) {
         layout_tile_t * s = &edit.tiles[i];

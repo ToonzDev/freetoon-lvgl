@@ -7,6 +7,7 @@
 #define _GNU_SOURCE
 #include "layout.h"
 #include "i18n.h"
+#include "tile_slots.h"   /* TILE_SLOT_* ids for layout_tile_slot() */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -614,4 +615,30 @@ const char * dim_block_name(int id) {
         case DB_RADAR:    return "Radar";
     }
     return "?";
+}
+
+int layout_tile_slot(const layout_t * L, int i) {
+    if (!L || i < 0 || i >= L->count) return -1;
+    const layout_tile_t * t = &L->tiles[i];
+    if (!t->visible) return -1;
+    if (t->page == 0) {
+        switch (t->type) {
+            case LT_ENERGY: return TILE_SLOT_ENERGY;
+            case LT_FAMILY: return TILE_SLOT_FAMILY;
+            case LT_VENT:   return TILE_SLOT_VENT;
+            case LT_WATER:  return TILE_SLOT_WATER;
+            default: break;
+        }
+    }
+    if (t->type != LT_SLOT) return -1;
+    int k = 0;
+    for (int j = 0; j < i; j++) {
+        const layout_tile_t * u = &L->tiles[j];
+        if (!u->visible || u->page != t->page) continue;
+        if (t->page == 1 || u->type == LT_SLOT) k++;
+    }
+    if (t->page == 0) return k < TILE_SLOT_HOME_N ? TILE_SLOT_HOME_0 + k : -1;
+    if (t->page == 1) return k < TILE_SLOT_P1_N ? TILE_SLOT_P1_0 + k : -1;
+    if (t->page == 2) return k < TILE_SLOT_P3_N ? TILE_SLOT_P3_0 + k : -1;
+    return -1;
 }

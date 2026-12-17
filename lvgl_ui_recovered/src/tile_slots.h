@@ -139,9 +139,34 @@ int          tile_slots_local_enabled(int i);   /* 1 if its integration is on */
 /* Look up by serviceId (what BoxTalk notify frames carry). */
 integration_meta_t * tile_slots_integration_by_service(const char * service_id);
 
-/* Get the integration id currently bound to the given slot. NULL if
- * the slot is empty (built-in behaviour active). */
+/* Get the integration id the given slot shows RIGHT NOW. NULL if the slot is empty
+ * (built-in behaviour active). A slot that auto-rotates (tile_slots_rotating) returns the
+ * member whose turn it is, so rendering and tapping need no special case.
+ * UI THREAD ONLY: it works through a per-slot cache without a lock and returns a pointer
+ * into it. Other threads use tile_slots_binding_raw() and tile_rot_has() (both safe). */
 const char * tile_slots_binding(int slot);
+
+/* The slot's own (fixed) binding, whatever it rotates: for the editors. */
+const char * tile_slots_binding_raw(int slot);
+
+/* Auto-rotate (per slot). Rotating = switched on and at least one member. The member in
+ * turn follows the clock (seconds / interval), so all rotating tiles stay in step and no
+ * timer is needed. Members are a comma-separated list of binding ids; "-" is the tile's
+ * built-in content. */
+int  tile_slots_rotating(int slot);
+int  tile_slots_rot_seconds(int slot);                 /* 3..120, default 10 */
+int  tile_slots_rot_has(int slot, const char * id);    /* 1 if id is a member */
+int  tile_slots_rot_set(int slot, const char * id, int on);   /* 0 if the list is full */
+void tile_slots_rot_clear(int slot);                   /* off, no members, default interval */
+void tile_slots_rot_touch(void);                       /* every rotation stands still for 20 s, at what was shown */
+/* A press at x,y (the touch drivers): pauses only when it lands on a tile that rotates, on the
+ * home screen (the hit test is set by screen_home.c), so a tap to wake the screen or in another
+ * screen does not stop the rotation. */
+void tile_slots_rot_touch_at(int x, int y);
+void tile_slots_rot_set_hit(int (*hit)(int x, int y));
+void tile_slots_rot_frame(void);                       /* the home screen refreshes: rotation turns follow this */
+int  tile_slots_rot_paused(void);
+int  tile_slots_rot_pos(int slot, int * n);            /* which usable member is shown (0-based, -1 none) and how many */
 
 /* Resolve a slot to its bound integration's metadata, or NULL. */
 const integration_meta_t * tile_slots_meta_for(int slot);

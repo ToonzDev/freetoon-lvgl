@@ -14,8 +14,11 @@ SRC="${1:-$(dirname "$0")/../lvgl_ui_recovered/src/settings.c}"
 
 # Read-only on purpose: old names that settings_load still accepts and maps
 # onto a key that IS saved, or reads once for a migration. Add a key here only
-# with one of those reasons.
+# with one of those reasons, or when another module writes them (tile_rot_%d: the
+# per-tile auto-rotate lines are written by tile_rot_write(), tests/tile_rot_test.c
+# checks the round trip).
 LEGACY="
+tile_rot_%d
 custom_layout_enabled
 dim_custom_enabled
 camera_enabled

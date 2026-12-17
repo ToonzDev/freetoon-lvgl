@@ -152,6 +152,8 @@ void screen_settings_open_tile_slots_modal(void);
 /* Open single-slot assignment modal for a specific tile slot
  * (0..TILE_SLOT_COUNT-1, tile_slots.h). */
 void screen_settings_open_tile_slot_single_modal(int slot);
+/* The Tegelinhoud window (map + tabs) with the tile of this slot selected. */
+void screen_settings_open_tile_map_for(int slot);
 
 /* Open detail screen or app for an integration ID (or local: ID). Returns 1 if handled. */
 int open_integration_by_id(const char * b);

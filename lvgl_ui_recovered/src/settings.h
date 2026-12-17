@@ -193,12 +193,12 @@ typedef struct {
      * "tap to assign" placeholder. */
     char tile_slot_page1[12][48];   /* page-2 slot bindings; must match TILE_SLOT_P1_N */
 
-    /* Auto-rotate: one tile position cycles its content through a chosen set
-     * of installed integrations every N seconds. rotate_members is a
-     * comma-separated list of integration ids. */
+    /* Auto-rotate, the old single list (page 2, tile 1). No longer used: kept only so the
+     * fields after it stay where plugins expect them (see plugin_loader.c). The rotation
+     * of every tile is in tile_rot.c, outside this struct; the old config keys are migrated. */
     int  tile_rotate_enabled;
-    int  tile_rotate_seconds;          /* 3..120 */
-    char tile_rotate_members[256];     /* "id1,id2,id3" */
+    int  tile_rotate_seconds;
+    char tile_rotate_members[256];
 
     /* Home Assistant — host:port (no scheme), empty = HA disabled. The two
      * presence entities + display names drive the Family tile (e.g. Life360
