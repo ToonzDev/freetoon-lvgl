@@ -1135,6 +1135,7 @@
 - Not taken over from the review: "release_v* binaries committed to main" is wrong (release_*/ is in .gitignore, nothing in history; packed repo 14 MiB). Signing (review step 4) and plugin API v2 were already on the STRATEGY 2027 row.
 
 ### 133. Colour themes in the remaining full screens (news screen and others)
+- **Status**: News done (2026-12-17): the news page (tile_news.c) and Instellingen > Nieuwslezer (settings_news.c) use the THEME_* colours; checked in the sim in all four themes on Toon 1 and Toon 2 (`win_news`, `news` with TOONUI_SIM_NEWS=full). The red remove and green add buttons keep their colour on purpose. Open: the sweep of the other screens below.
 - **Request** (user, 2026-12-17): the colour themes (Kleurthema: Donker / Licht / Kleurrijk / ...) also in screens that still have their own fixed colours, e.g. the news screen.
 - First step: go through all full screens with each theme in the sim (`SIM_THEME=0..3`, `toonui-sim all <dir>`) and list the ones that keep fixed backgrounds / text colours; then move them to the theme colours (THEME_BG, theme_tile_bg, THEME_TEXT, THEME_TEXT_DIM) as the home and dim screens do. Check the light theme especially (dark text on light background). Also check marketplace plugin screens (they draw themselves; plugin_ui.h may need the theme colours).
 

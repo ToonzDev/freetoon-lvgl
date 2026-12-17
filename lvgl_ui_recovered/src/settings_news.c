@@ -176,7 +176,9 @@ static void news_feeds_rebuild(void) {
         lv_obj_t * b = lv_list_add_btn(news_feeds_list,
             disabled ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN, shown);
         lv_obj_set_style_text_font(b, SF(14), 0);
-        if (disabled) lv_obj_set_style_text_color(b, lv_color_hex(0x66788a), 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(THEME_CARD_BG), 0);
+        lv_obj_set_style_border_color(b, lv_color_hex(THEME_BORDER), 0);
+        lv_obj_set_style_text_color(b, lv_color_hex(disabled ? THEME_TEXT_MUTED : THEME_TEXT_HI), 0);
         lv_obj_set_style_pad_right(b, SX(56), 0);          /* room for trash */
         lv_obj_add_event_cb(b, on_news_feed_toggle, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         /* trash button overlaid on the right edge (own click → remove) */
@@ -284,9 +286,10 @@ void open_news_modal(lv_event_t * e) {
     lv_obj_t * onb = lv_btn_create(p);
     lv_obj_set_size(onb, SX(220), SY(46));
     lv_obj_align(onb, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_set_style_bg_color(onb, lv_color_hex(0x2a4060), 0);
+    lv_obj_set_style_bg_color(onb, lv_color_hex(THEME_BTN_ACCENT), 0);
     lv_obj_add_event_cb(onb, on_news_open_click, LV_EVENT_CLICKED, NULL);
     lv_obj_t * onl = lv_label_create(onb); lv_label_set_text(onl, tr("Nieuws openen", "Open news")); lv_obj_center(onl);
+    lv_obj_set_style_text_color(onl, lv_color_hex(THEME_TEXT_HI), 0);
     y += 64;
 
     /* RSS feeds — a list (tap a row to show / hide the feed, its trash button
@@ -300,7 +303,8 @@ void open_news_modal(lv_event_t * e) {
     news_feeds_list = lv_list_create(p);
     lv_obj_set_size(news_feeds_list, SX(740), SY(150));
     lv_obj_align(news_feeds_list, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_set_style_bg_color(news_feeds_list, lv_color_hex(0x0e1a2a), 0);
+    lv_obj_set_style_bg_color(news_feeds_list, lv_color_hex(settings.home_light_mode ? THEME_ROW_BG : THEME_BG), 0);
+    lv_obj_set_style_border_color(news_feeds_list, lv_color_hex(THEME_BORDER), 0);
     news_feeds_rebuild();
     y += 158;
 
@@ -318,10 +322,10 @@ void open_news_modal(lv_event_t * e) {
     lv_obj_t * tbtn = lv_btn_create(p);
     lv_obj_set_size(tbtn, SX(120), SY(44));
     lv_obj_align(tbtn, LV_ALIGN_TOP_LEFT, SX(614), SY(y));
-    lv_obj_set_style_bg_color(tbtn, lv_color_hex(0x33445a), 0);
+    lv_obj_set_style_bg_color(tbtn, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_add_event_cb(tbtn, on_news_test, LV_EVENT_CLICKED, NULL);
     lv_obj_t * tl = lv_label_create(tbtn); lv_label_set_text(tl, tr("Test", "Test")); lv_obj_center(tl);
-    lv_obj_set_style_text_color(tl, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_HI), 0);
     y += 64;
 
     int spd = settings.news_scroll_speed >= 30 ? settings.news_scroll_speed : 30;
@@ -331,7 +335,7 @@ void open_news_modal(lv_event_t * e) {
     y += 86;
 
     lbl_news_status = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_news_status, lv_color_hex(0x9fc4e6), 0);
+    lv_obj_set_style_text_color(lbl_news_status, lv_color_hex(settings.home_light_mode ? THEME_ACCENT_BLUE : theme_mix(THEME_ACCENT_BLUE, 0xffffff, 110)), 0);
     lv_obj_set_style_text_font(lbl_news_status, SF(18), 0);
     lv_obj_set_width(lbl_news_status, SX(800));
     lv_label_set_long_mode(lbl_news_status, LV_LABEL_LONG_WRAP);
@@ -340,7 +344,7 @@ void open_news_modal(lv_event_t * e) {
     y += 30;
 
     lv_obj_t * hint = lv_label_create(p);
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
+    lv_obj_set_style_text_color(hint, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(hint, SF(18), 0);
     lv_obj_set_width(hint, SX(800));
     lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
@@ -357,11 +361,11 @@ void open_news_modal(lv_event_t * e) {
     lv_obj_t * btn = lv_btn_create(p);
     lv_obj_set_size(btn, SX(240), SY(50));
     lv_obj_align(btn, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_set_style_bg_color(btn, lv_color_hex(0x3a6090), 0);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(THEME_BTN_ACCENT), 0);
     lv_obj_add_event_cb(btn, on_news_apply, LV_EVENT_CLICKED, NULL);
     lv_obj_t * bl = lv_label_create(btn);
     lv_label_set_text(bl, tr("Toepassen & herstarten", "Apply & restart"));
-    lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_center(bl);
     y += 60;
 }

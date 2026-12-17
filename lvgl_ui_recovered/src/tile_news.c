@@ -14,6 +14,16 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/* The news page in the colour theme (backlog #133). Blauw and Licht keep
+ * about their old fixed colours; Donker and Kleurrijk follow their palette. */
+static uint32_t news_pane_bg(void)   { return settings.home_light_mode ? THEME_ROW_BG : THEME_BG; }
+/* article text: between the bright and the dim text */
+static uint32_t news_body_text(void) { return theme_mix(THEME_TEXT_HI, THEME_TEXT_DIM, 60); }
+/* feed headers: the theme's accent, lightened on the dark themes */
+static uint32_t news_head_text(void) {
+    return settings.home_light_mode ? THEME_TEXT_HI : theme_mix(THEME_ACCENT_BLUE, 0xffffff, 110);
+}
+
 /* Custom-layout news summary tile (LT_NEWS_SUMMARY): its content label; NULL unless created. */
 static lv_obj_t * tile_news_sum_lbl = NULL;
 
@@ -223,14 +233,15 @@ static void news_add_item_row(int i) {
     char ti[NEWS_TITLE_MAX];
     if (news_item(i, ti, sizeof ti, NULL, 0) != 0) return;
     lv_obj_t * b = lv_list_add_btn(news_list, NULL, ti);
+    ui_obj_set_style_border_color(b, lv_color_hex(THEME_BORDER), 0);
     ui_obj_set_style_text_font(b, SF(16), 0);
-    ui_obj_set_style_bg_color(b, lv_color_hex(settings.home_light_mode ? 0xffffff : 0x16243a), 0);
+    ui_obj_set_style_bg_color(b, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_add_event_cb(b, on_news_item, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     lv_obj_t * bl = lv_obj_get_child(b, lv_obj_get_child_cnt(b) - 1);
     if (bl) {
         lv_label_set_long_mode(bl, LV_LABEL_LONG_DOT);
         lv_obj_set_width(bl, lv_pct(100));
-        ui_obj_set_style_text_color(bl, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
+        ui_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
     }
 }
 
@@ -243,7 +254,8 @@ static void news_list_rebuild(void) {
     if (n == 0) {
         lv_obj_t * empty = lv_list_add_text(news_list, tr("Geen artikelen geladen", "No articles loaded"));
         ui_obj_set_style_text_font(empty, SF(16), 0);
-        ui_obj_set_style_text_color(empty, lv_color_hex(settings.home_light_mode ? 0x687c94 : 0x8899aa), 0);
+        ui_obj_set_style_text_color(empty, lv_color_hex(THEME_TEXT_DIM), 0);
+        ui_obj_set_style_bg_opa(empty, LV_OPA_TRANSP, 0);
         return;
     }
     for (int f = 0; f < nf; f++) {
@@ -254,10 +266,11 @@ static void news_list_rebuild(void) {
         snprintf(hdr, sizeof hdr, "%s  %s  (%d)",
                  news_collapsed[f] ? LV_SYMBOL_RIGHT : LV_SYMBOL_DOWN, fname, cnt);
         lv_obj_t * h = lv_list_add_btn(news_list, NULL, hdr);
+        ui_obj_set_style_border_color(h, lv_color_hex(THEME_BORDER), 0);
         ui_obj_set_style_text_font(h, SF(16), 0);
-        ui_obj_set_style_bg_color(h, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x24364f), 0);
+        ui_obj_set_style_bg_color(h, lv_color_hex(THEME_BTN_BG), 0);
         ui_obj_set_style_bg_opa(h, LV_OPA_COVER, 0);
-        ui_obj_set_style_text_color(h, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0x9fd0ff), 0);
+        ui_obj_set_style_text_color(h, lv_color_hex(news_head_text()), 0);
         lv_obj_add_event_cb(h, on_news_feed_toggle, LV_EVENT_CLICKED, (void *)(intptr_t)f);
         if (news_collapsed[f]) continue;
         for (int i = 0; i < n; i++)
@@ -292,7 +305,8 @@ void nw_tap(lv_event_t * e) {
     news_list = lv_list_create(card);
     lv_obj_set_size(news_list, list_w, content_h);
     lv_obj_set_pos(news_list, margin_x, top_y);
-    ui_obj_set_style_bg_color(news_list, lv_color_hex(settings.home_light_mode ? 0xf0f4f8 : 0x0e1a2a), 0);
+    ui_obj_set_style_bg_color(news_list, lv_color_hex(news_pane_bg()), 0);
+    ui_obj_set_style_border_color(news_list, lv_color_hex(THEME_BORDER), 0);
     /* Start with every feed expanded; headers collapse/expand on tap. */
     for (int f = 0; f < NEWS_MAX_FEEDS; f++) news_collapsed[f] = false;
     news_list_rebuild();
@@ -302,7 +316,7 @@ void nw_tap(lv_event_t * e) {
     news_pane = lv_obj_create(card);
     lv_obj_set_size(news_pane, pane_w, content_h);
     lv_obj_set_pos(news_pane, margin_x + list_w + margin_x, top_y);
-    ui_obj_set_style_bg_color(news_pane, lv_color_hex(settings.home_light_mode ? 0xf0f4f8 : 0x0e1a2a), 0);
+    ui_obj_set_style_bg_color(news_pane, lv_color_hex(news_pane_bg()), 0);
     ui_obj_set_style_border_width(news_pane, 0, 0);
     lv_obj_set_style_radius(news_pane, 10, 0);
     lv_obj_set_style_pad_all(news_pane, SX(12), 0);
@@ -314,13 +328,13 @@ void nw_tap(lv_event_t * e) {
 
     news_body_title = lv_label_create(news_pane);
     ui_obj_set_style_text_font(news_body_title, SF(20), 0);
-    ui_obj_set_style_text_color(news_body_title, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
+    ui_obj_set_style_text_color(news_body_title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_label_set_long_mode(news_body_title, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(news_body_title, lv_pct(100));
 
     news_body_lbl = lv_label_create(news_pane);
     ui_obj_set_style_text_font(news_body_lbl, SF(16), 0);
-    ui_obj_set_style_text_color(news_body_lbl, lv_color_hex(settings.home_light_mode ? 0x334455 : 0xcdd9e6), 0);
+    ui_obj_set_style_text_color(news_body_lbl, lv_color_hex(news_body_text()), 0);
     lv_obj_set_style_text_line_space(news_body_lbl, SY(4), 0);
     lv_label_set_long_mode(news_body_lbl, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(news_body_lbl, lv_pct(100));
@@ -417,7 +431,7 @@ void nw_ticker_build(lv_obj_t * root) {
             settings.news_scroll_speed >= 30 ? settings.news_scroll_speed : 30, 0);
         lv_obj_set_width(news_ticker, SX(1000));
         ui_obj_align(news_ticker, LV_ALIGN_TOP_LEFT, SX(12), SY(432));
-        ui_obj_set_style_text_color(news_ticker, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xcfe0f0), 0);
+        ui_obj_set_style_text_color(news_ticker, lv_color_hex(news_body_text()), 0);
         ui_obj_set_style_text_font(news_ticker, SF(18), 0);
         ui_label_set_text(news_ticker, "");
         ui_obj_add_flag(news_ticker, LV_OBJ_FLAG_CLICKABLE);
