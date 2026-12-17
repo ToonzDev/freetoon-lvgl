@@ -2544,13 +2544,27 @@ static int sim_formstest(const char * dir) {
     snprintf(settings.pwa_login_user, sizeof settings.pwa_login_user, "%s", "admin");
     snprintf(settings.pwa_login_pass, sizeof settings.pwa_login_pass, "%s", "geheim");
     fo_open(open_web_modal);
-    fo_layout("web, password set");
+    g_fo_scroll_ok = 1; fo_layout("web, password set"); g_fo_scroll_ok = 0;   /* the Toon API block is below the fold */
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_web.ppm", dir); dump_ppm(p); }
     fo_check(!lv_obj_has_state(settings_access_sim_obj(1), LV_STATE_CHECKED), "password set: 'choose at next visit' is off", "web");
     fo_check(!fo_off(settings_access_sim_obj(3)), "password set: the password field is usable", "web");
     fo_check(!fo_off(settings_access_sim_obj(4)), "password set: Wachtwoord resetten is usable", "web");
     fo_check(!strcmp(fo_text(settings_access_sim_obj(3)), "geheim"), "the stored password is in the field", "web");
     fo_check(lv_label_get_text(settings_access_sim_obj(6))[0] == 0, "no note while the password is chosen now", "web");
+    {   /* the Toon API switch (#138) is there and stores settings.stock_api */
+        lv_area_t sa;
+        lv_obj_get_coords(settings_access_sim_obj(5), &sa);
+        snprintf(m, sizeof m, "Opslaan is in view without scrolling (bottom %d of %d)", (int)sa.y2, DISP_VER);
+        fo_check(sa.y2 <= DISP_VER, m, "web");
+        int was = settings.stock_api;
+        fo_check(settings_access_sim_obj(8) != NULL, "the Toon API switch is there", "web");
+        settings_access_sim_click(8);
+        pump(5);
+        fo_check(settings.stock_api == !was, "a tap on the Toon API switch stores stock_api", "web");
+        settings_access_sim_click(8);
+        pump(5);
+        fo_check(settings.stock_api == was, "a second tap sets it back", "web");
+    }
     {   /* the QR code is there, big enough: 3 px per module at least */
         lv_obj_t * body = lv_obj_get_child(cur_modal, 0);
         int qr_w = 0;
@@ -2574,7 +2588,7 @@ static int sim_formstest(const char * dir) {
     fo_check(fo_text(settings_access_sim_obj(3))[0] == 0, "on: the password field is empty", "web");
     fo_check(fo_off(settings_access_sim_obj(4)), "on: Wachtwoord resetten is dimmed and disabled", "web");
     fo_check(lv_label_get_text(settings_access_sim_obj(6))[0] != 0, "on: the note says the password is chosen at the next visit", "web");
-    fo_layout("web, choose later");
+    g_fo_scroll_ok = 1; fo_layout("web, choose later"); g_fo_scroll_ok = 0;   /* the Toon API block is below the fold */
     settings_access_sim_click(5);                  /* Opslaan */
     pump(10);
     fo_check(settings.pwa_login_pass[0] == 0, "Opslaan with 'choose at next visit': the stored password is empty", "web");
@@ -2599,7 +2613,7 @@ static int sim_formstest(const char * dir) {
     fo_check(fo_off(settings_access_sim_obj(2)) && fo_off(settings_access_sim_obj(3)) && fo_off(settings_access_sim_obj(4)),
              "login off: user, password and reset are dimmed and disabled", "web");
     fo_check(lv_label_get_text(settings_access_sim_obj(6))[0] != 0, "login off: the note says the page opens without a password", "web");
-    fo_layout("web, login off");
+    g_fo_scroll_ok = 1; fo_layout("web, login off"); g_fo_scroll_ok = 0;   /* the Toon API block is below the fold */
     settings_access_sim_click(0);                  /* login on again */
     pump(10);
     fo_check(!fo_off(settings_access_sim_obj(2)), "login on again: the user field is usable", "web");

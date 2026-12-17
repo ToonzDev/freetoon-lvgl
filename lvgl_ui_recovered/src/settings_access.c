@@ -91,6 +91,7 @@ SA_STATIC lv_obj_t * sw_pwa_later = NULL;     /* "Kies wachtwoord bij volgende b
 SA_STATIC lv_obj_t * btn_pwa_reset = NULL;
 SA_STATIC lv_obj_t * btn_pwa_save = NULL;
 SA_STATIC lv_obj_t * lbl_pwa_note = NULL;
+SA_STATIC lv_obj_t * sw_stock_api = NULL;     /* "Toon-API voor Domoticz e.d." (#138) */
 static lv_obj_t * ta_pin_code = NULL;
 
 /* The state of the Inloggen block follows from two switches:
@@ -249,6 +250,20 @@ void open_web_modal(lv_event_t * e) {
     ui_form_buttons(&f, bt, 2, out);
     btn_pwa_reset = out[0];
     btn_pwa_save = out[1];
+    /* The original software's HTTP calls on :10081 (#138): a separate thing from the web page login, so its own
+     * block under the buttons; the window scrolls on a Toon 1 to reach it. */
+    ui_form_t ga = ui_form_group_begin(&f, 1, tr("TOON-API VOOR DOMOTICZ E.D.", "TOON API FOR DOMOTICZ ETC."));
+    sw_stock_api = ui_form_toggle(&ga, 1, tr("Toon-API aan", "Toon API on"), settings.stock_api, on_stock_api_change, NULL,
+                                  W / 2 - 20);       /* a single option: half width */
+    ui_form_note(&ga, tr("Beantwoordt de oproepen van de originele software (thermostaat, meters, grafieken) "
+                         "op poort 10081, zonder login, alleen vanaf het eigen netwerk. Zet in de "
+                         "Domoticz Toon-plugin poort 10081. Nodig op ReToon; op de originele software "
+                         "werkt poort 80 ook.",
+                         "Answers the original software's calls (thermostat, meters, graphs) on port "
+                         "10081, without login, from the local network only. Set port 10081 in the "
+                         "Domoticz Toon plugin. Needed on ReToon; on the original software port 80 "
+                         "works as well."));
+    ui_form_group_end(&ga);
     ui_form_end(&f);
     pwa_refresh();
 }
@@ -259,14 +274,14 @@ lv_obj_t * settings_access_sim_obj(int which) {
     switch (which) {
     case 0: return sw_pwa_login;  case 1: return sw_pwa_later;  case 2: return ta_pwa_user;
     case 3: return ta_pwa_pass;   case 4: return btn_pwa_reset; case 5: return btn_pwa_save;
-    case 6: return lbl_pwa_note;  case 7: return ta_pin_code;
+    case 6: return lbl_pwa_note;  case 7: return ta_pin_code;   case 8: return sw_stock_api;
     }
     return NULL;
 }
 void settings_access_sim_click(int which) {     /* a tap on the switch / button, as on the screen */
     lv_obj_t * o = settings_access_sim_obj(which);
     if (!o || lv_obj_has_state(o, LV_STATE_DISABLED)) return;
-    if (which == 0 || which == 1) {
+    if (which == 0 || which == 1 || which == 8) {
         if (lv_obj_has_state(o, LV_STATE_CHECKED)) lv_obj_clear_state(o, LV_STATE_CHECKED);
         else lv_obj_add_state(o, LV_STATE_CHECKED);
         lv_event_send(o, LV_EVENT_VALUE_CHANGED, NULL);
