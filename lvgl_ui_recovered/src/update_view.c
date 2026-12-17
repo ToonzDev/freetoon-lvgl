@@ -46,7 +46,10 @@ void upd_view_compute(const upd_in_t * in, upd_view_t * v) {
     v->show_apps_btn     = in->apps_n > 0 || in->apps_updating;
     v->install_busy      = in->installing;
     v->apps_busy         = in->apps_updating;
-    v->buttons_enabled   = !busy;
+    /* Not while the check runs either: Install would install the release found by an earlier
+     * check (a Toon that knew 1.0.37 and is asked to update after 1.0.38 came out got 1.0.37
+     * again, .18 on 2026-12-17). The screen checks every time it opens. */
+    v->buttons_enabled   = !busy && !in->checking;
     v->controls_enabled  = !busy;
 }
 

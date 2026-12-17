@@ -121,6 +121,11 @@ static void test_busy_locks(void) {
     in.apps_updating = 0;
     v = view(&in);
     CHECK(v.buttons_enabled && v.controls_enabled, "done: unlocked again");
+    /* while the screen's own check runs, Install would take an older check's release */
+    in.checking = 1;
+    v = view(&in);
+    CHECK(!v.buttons_enabled && v.controls_enabled, "checking: buttons wait for the check, channel stays usable");
+    CHECK(v.show_install_btn && v.show_skip_btn, "checking: buttons stay in place (greyed)");
 }
 
 static void test_log(void) {

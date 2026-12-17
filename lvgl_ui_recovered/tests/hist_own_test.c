@@ -264,8 +264,14 @@ int main(void) {
     /* the import ran (hcb_rrd stubbed away: nothing imported), give it a moment */
     for (int i = 0; i < 50 && access(p, F_OK) != 0; i++) usleep(100 * 1000);
     CHECK(access(p, F_OK) == 0);                                     /* the plug map was written */
-    usleep(300 * 1000);                                              /* the import run ends */
-    why = hist_ready_for_retoon();
+    /* until the import run ends (it also tries the ReToon write-back): while it runs the answer
+     * is a progress text; under load (make -j) that can take more than a moment */
+    why = NULL;
+    for (int i = 0; i < 50; i++) {
+        usleep(100 * 1000);
+        why = hist_ready_for_retoon();
+        if (why && strstr(why, "hcb_rrd")) break;
+    }
     CHECK(why != NULL && strstr(why, "hcb_rrd"));                     /* hcb_rrd did not answer */
     if (why) printf("  not ready: %s\n", why);
     /* every series imported -> ready */

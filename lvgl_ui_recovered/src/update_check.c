@@ -428,8 +428,20 @@ void update_spawn_installer(const char * log_path, int delay_s) {
 }
 
 /* Kick off the on-device self-installer (detached) + a Toon banner. Used by
- * the nightly auto-update and the "Update now" button. */
+ * the nightly auto-update and the web app's update button (POST /api/update),
+ * both off the UI thread. It checks again first: the release found by the
+ * last check (up to a day old) may no longer be the newest, and installing it
+ * would leave the Toon one release behind (.18, 2026-12-17: 1.0.37 installed
+ * after 1.0.38 was out). */
 void update_install_now(void) {
+    update_check_now();
+    update_state_lock();
+    int avail = g_update_state.available || g_update_state.dev_release;
+    update_state_unlock();
+    if (!avail) {
+        fprintf(stderr, "[update] install asked, but no newer release found (running %s)\n", BUILD_VERSION);
+        return;
+    }
     char msg[96];
     snprintf(msg, sizeof msg, tr("Updaten naar %s...", "Updating to %s..."),
              g_update_state.latest_version[0] ? g_update_state.latest_version : tr("nieuwste versie", "latest version"));
