@@ -15,8 +15,20 @@
 # Password: if /mnt/data/toonvnc.plain exists and is non-empty its first line
 # is used as the VNC password (x11vnc -passwdfile). toonui's Settings >
 # Remote control modal writes this file. No file / empty = no password.
+#
+# ReToon (/etc/retoon-version) has no /etc/inittab to keep a row in (its root
+# is a squashfs with a RAM layer, and its init does not pick a row up), so
+# VNC never started there (forum report 2026-12-17). There `enable` starts
+# `loop` in the background instead: x11vnc in the foreground (respawn),
+# again 5 s after it stops, while vnc_enabled=1 in toonui.cfg and no
+# "off" marker exists; a lock keeps it to one loop. FreeToon calls `enable`
+# at every start with VNC on, so the loop comes back after a restart.
+# `disable` sets the marker and stops x11vnc, which ends the loop.
 
 PORT=5900
+RETOON=0; [ -e /etc/retoon-version ] && RETOON=1
+LOOP_LOCK=/var/volatile/tmp/toonvnc.loop     # pid of the running loop (ReToon)
+LOOP_OFF=/var/volatile/tmp/toonvnc.off       # "switched off": the loop ends (ReToon)
 INPUT=/mnt/data/fbvnc_input
 PASSFILE=/mnt/data/toonvnc.plain
 LOG=/tmp/x11vnc.log
@@ -183,6 +195,17 @@ case "$CMD" in
     fi
     ;;
   enable)
+    if [ "$RETOON" = 1 ]; then
+      mkdir -p /var/volatile/tmp
+      rm -f "$LOOP_OFF"
+      if [ -s "$LOOP_LOCK" ] && kill -0 "$(cat "$LOOP_LOCK")" 2>/dev/null; then
+        echo "x11vnc loop already running (ReToon)"
+      else
+        setsid sh /mnt/data/toonvnc.sh loop >> /var/volatile/tmp/x11vnc.log 2>&1 < /dev/null &
+        echo "x11vnc loop started (ReToon)"
+      fi
+      exit 0
+    fi
     VNCS_ROW="vncs:2345:respawn:/mnt/data/toonvnc.sh respawn >> /var/volatile/tmp/x11vnc.log 2>&1"
     if [ -x /mnt/data/inittab_edit.sh ]; then
       /mnt/data/inittab_edit.sh upsert vncs "$VNCS_ROW"
@@ -200,6 +223,13 @@ case "$CMD" in
     echo "x11vnc enabled in inittab"
     ;;
   disable)
+    if [ "$RETOON" = 1 ]; then
+      mkdir -p /var/volatile/tmp
+      touch "$LOOP_OFF"
+      killall -9 x11vnc 2>/dev/null || true
+      echo "x11vnc disabled and stopped (ReToon)"
+      exit 0
+    fi
     if [ -x /mnt/data/inittab_edit.sh ]; then
       /mnt/data/inittab_edit.sh drop vncs
     else
@@ -216,9 +246,22 @@ case "$CMD" in
     killall -9 x11vnc 2>/dev/null || pkill -9 -x x11vnc 2>/dev/null || true
     echo "x11vnc disabled and stopped"
     ;;
+  loop)
+    # ReToon: our own respawn (see the header); one loop at a time
+    if [ -s "$LOOP_LOCK" ] && kill -0 "$(cat "$LOOP_LOCK")" 2>/dev/null; then exit 0; fi
+    echo $$ > "$LOOP_LOCK"
+    while [ ! -e "$LOOP_OFF" ] && grep -q '^vnc_enabled=1' /mnt/data/toonui.cfg 2>/dev/null; do
+      sh /mnt/data/toonvnc.sh respawn
+      [ -e "$LOOP_OFF" ] && break
+      sleep 5
+    done
+    rm -f "$LOOP_LOCK"
+    echo "toonvnc: loop ended"
+    ;;
   respawn)
     # Check if VNC is explicitly enabled in toonui.cfg. If not, drop inittab row and exit cleanly.
     if [ -f /mnt/data/toonui.cfg ] && ! grep -q '^vnc_enabled=1' /mnt/data/toonui.cfg 2>/dev/null; then
+      [ "$RETOON" = 1 ] && exit 0                # no inittab row on ReToon: the loop just ends
       echo "toonvnc: vnc_enabled is not 1 in toonui.cfg; removing from inittab"
       if [ -x /mnt/data/inittab_edit.sh ]; then
         /mnt/data/inittab_edit.sh drop vncs
@@ -236,6 +279,7 @@ case "$CMD" in
     fi
     # If x11vnc binary is missing, remove inittab respawn to prevent tight loop
     if ! command -v "$X11VNC" >/dev/null 2>&1 && [ ! -x "$X11VNC" ]; then
+      if [ "$RETOON" = 1 ]; then echo "toonvnc: x11vnc binary not found"; touch "$LOOP_OFF"; exit 0; fi
       echo "toonvnc: x11vnc binary not found; removing from inittab"
       if [ -x /mnt/data/inittab_edit.sh ]; then
         /mnt/data/inittab_edit.sh drop vncs
@@ -268,6 +312,6 @@ case "$CMD" in
       -desktop ToonUI $AUTH
     ;;
   *)
-    echo "usage: $0 [start|stop|restart|status|respawn|enable|disable]"; exit 1
+    echo "usage: $0 [start|stop|restart|status|respawn|enable|disable|loop]"; exit 1
     ;;
 esac
