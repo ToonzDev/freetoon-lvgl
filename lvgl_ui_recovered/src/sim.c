@@ -2412,6 +2412,286 @@ static int sim_settingstest(const char * dir) {
     return st_fail ? 1 : 0;
 }
 
+/* `formstest [dir]`: self-test of the settings forms built on ui_form (Webtoegang, Pincode, Homey, Philips Hue,
+ * Clientmodus, Home Assistant). Per window: nothing sticks out of its block, of the screen or of the window;
+ * no two controls overlap; the window fits the screen without scrolling. Per screen the logic: what the switches
+ * and buttons do (Web access: the password choice, the reset button), and that an address stored as one string
+ * is split over the fields and joined again the same (IP / port / protocol). Exit 1 when a check fails. */
+#include "hostparse.h"
+extern lv_obj_t * settings_access_sim_obj(int which);
+extern void       settings_access_sim_click(int which);
+extern lv_obj_t * settings_devices_sim_obj(int which);
+extern void       settings_devices_sim_homey_host(char * out, size_t n);
+extern lv_obj_t * settings_devices_sim_hue_obj(int which);
+extern void       settings_devices_sim_hue_save(void);
+extern lv_obj_t * settings_clients_sim_obj(int which);
+extern lv_obj_t * settings_integrations_sim_ha_obj(int which);
+static int fo_n, fo_fail;
+static void fo_check(int ok, const char * what, const char * view) {
+    fo_n++;
+    if (!ok) fo_fail++;
+    if (!ok || getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[formstest] %s %s: %s\n", ok ? "ok  " : "FAIL", view, what);
+}
+static int fo_is_ctl(lv_obj_t * o) {
+    return lv_obj_check_type(o, &lv_label_class) || lv_obj_check_type(o, &lv_textarea_class) ||
+           lv_obj_check_type(o, &lv_btn_class) || lv_obj_check_type(o, &lv_switch_class);
+}
+static int fo_hidden(lv_obj_t * o) { return lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN); }
+static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap, lv_coord_t * maxy, lv_coord_t * maxx,
+                    const char * view) {
+    if (fo_hidden(o)) return;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    if (o != body && !(o->class_p == &lv_obj_class && lv_obj_get_child_cnt(o) == 0)) {   /* (a childless plain object is the dimming overlay of a switched-off window) */
+        if (a.y2 > *maxy) *maxy = a.y2;
+        if (a.x2 > *maxx) *maxx = a.x2;
+    }
+    uint32_t n = lv_obj_get_child_cnt(o);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t * c = lv_obj_get_child(o, i);
+        if (fo_hidden(c)) continue;
+        lv_area_t b;
+        lv_obj_get_coords(c, &b);
+        if (o != body && (b.x1 < a.x1 - 3 || b.x2 > a.x2 + 3 || b.y1 < a.y1 - 3 || b.y2 > a.y2 + 3)) {
+            (*outside)++;
+            if (getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[formstest] sticks out %s: child %d,%d-%d,%d of %d,%d-%d,%d\n",
+                                                    view, b.x1, b.y1, b.x2, b.y2, a.x1, a.y1, a.x2, a.y2);
+        }
+        if (fo_is_ctl(c)) {
+            for (uint32_t j = i + 1; j < n; j++) {
+                lv_obj_t * d = lv_obj_get_child(o, j);
+                if (fo_hidden(d) || !fo_is_ctl(d)) continue;
+                lv_area_t e, x;
+                lv_obj_get_coords(d, &e);
+                if (_lv_area_intersect(&x, &b, &e) && lv_area_get_width(&x) > 3 && lv_area_get_height(&x) > 3) {
+                    (*overlap)++;
+                    if (getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[formstest] overlap %s: %d,%d-%d,%d and %d,%d-%d,%d\n", view,
+                                                            b.x1, b.y1, b.x2, b.y2, e.x1, e.y1, e.x2, e.y2);
+                }
+            }
+        }
+        fo_walk(c, body, outside, overlap, maxy, maxx, view);
+    }
+}
+static void fo_layout(const char * view) {
+    lv_obj_t * body = cur_modal ? lv_obj_get_child(cur_modal, 0) : NULL;
+    fo_check(body != NULL, "the window is open", view);
+    if (!body) return;
+    lv_obj_update_layout(lv_scr_act());
+    int outside = 0, overlap = 0;
+    lv_coord_t maxy = 0, maxx = 0;
+    fo_walk(body, body, &outside, &overlap, &maxy, &maxx, view);
+    char m[96];
+    snprintf(m, sizeof m, "nothing sticks out of its block (%d)", outside);
+    fo_check(outside == 0, m, view);
+    snprintf(m, sizeof m, "no two controls overlap (%d)", overlap);
+    fo_check(overlap == 0, m, view);
+    snprintf(m, sizeof m, "it fits the screen without scrolling (lowest %d of %d, widest %d of %d)", (int)maxy, DISP_VER, (int)maxx, DISP_HOR);
+    fo_check(maxy <= DISP_VER && maxx <= DISP_HOR, m, view);
+}
+static void fo_open(void (*fn)(lv_event_t *)) {
+    screen_settings_close_modals();
+    pump(20);
+    fn(NULL);
+    pump(30);
+}
+static const char * fo_text(lv_obj_t * ta) { return ta ? lv_textarea_get_text(ta) : "?"; }
+static int fo_off(lv_obj_t * o) { return o && lv_obj_has_state(o, LV_STATE_DISABLED); }
+
+static int sim_formstest(const char * dir) {
+    ui_init();
+    pump(60);
+    ui_push(screen_settings_create());
+    pump(60);
+    char m[200];
+
+    /* ---- Web access ---- */
+    settings.pwa_login_enabled = 1;
+    snprintf(settings.pwa_login_user, sizeof settings.pwa_login_user, "%s", "admin");
+    snprintf(settings.pwa_login_pass, sizeof settings.pwa_login_pass, "%s", "geheim");
+    fo_open(open_web_modal);
+    fo_layout("web, password set");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_web.ppm", dir); dump_ppm(p); }
+    fo_check(!lv_obj_has_state(settings_access_sim_obj(1), LV_STATE_CHECKED), "password set: 'choose at next visit' is off", "web");
+    fo_check(!fo_off(settings_access_sim_obj(3)), "password set: the password field is usable", "web");
+    fo_check(!fo_off(settings_access_sim_obj(4)), "password set: Wachtwoord resetten is usable", "web");
+    fo_check(!strcmp(fo_text(settings_access_sim_obj(3)), "geheim"), "the stored password is in the field", "web");
+    fo_check(lv_label_get_text(settings_access_sim_obj(6))[0] == 0, "no note while the password is chosen now", "web");
+    {   /* the QR code is there, big enough: 3 px per module at least */
+        lv_obj_t * body = lv_obj_get_child(cur_modal, 0);
+        int qr_w = 0;
+        lv_obj_update_layout(body);
+        lv_obj_t * stack[64]; int sp = 0; stack[sp++] = body;
+        while (sp > 0) {
+            lv_obj_t * o = stack[--sp];
+            if (lv_obj_has_class(o, &lv_canvas_class)) { qr_w = lv_obj_get_width(o); break; }
+            for (uint32_t i = 0; i < lv_obj_get_child_cnt(o) && sp < 60; i++) stack[sp++] = lv_obj_get_child(o, i);
+        }
+        int mods = 25;                             /* version 2: up to 26 characters; a longer address gives 29 */
+        char ip[40]; ft_lan_ip(ip, sizeof ip);
+        if (strlen(ip) + 13 > 26) mods = 29;       /* "http://" + ip + ":10081" */
+        snprintf(m, sizeof m, "the QR code is drawn at 3 px or more per module (canvas %d px, %d modules)", qr_w, mods);
+        fo_check(qr_w >= 3 * mods && qr_w % mods == 0, m, "web");
+    }
+    settings_access_sim_click(1);                  /* tap "choose at next visit": on */
+    pump(10);
+    fo_check(lv_obj_has_state(settings_access_sim_obj(1), LV_STATE_CHECKED), "tap: 'choose at next visit' is on", "web");
+    fo_check(fo_off(settings_access_sim_obj(3)), "on: the password field is dimmed and disabled", "web");
+    fo_check(fo_text(settings_access_sim_obj(3))[0] == 0, "on: the password field is empty", "web");
+    fo_check(fo_off(settings_access_sim_obj(4)), "on: Wachtwoord resetten is dimmed and disabled", "web");
+    fo_check(lv_label_get_text(settings_access_sim_obj(6))[0] != 0, "on: the note says the password is chosen at the next visit", "web");
+    fo_layout("web, choose later");
+    settings_access_sim_click(5);                  /* Opslaan */
+    pump(10);
+    fo_check(settings.pwa_login_pass[0] == 0, "Opslaan with 'choose at next visit': the stored password is empty", "web");
+    fo_check(!strcmp(settings.pwa_login_user, "admin"), "Opslaan keeps the user", "web");
+    settings_access_sim_click(1);                  /* off again, type a password */
+    pump(10);
+    fo_check(!fo_off(settings_access_sim_obj(3)), "off again: the password field is usable", "web");
+    fo_check(!fo_off(settings_access_sim_obj(4)), "off again: Wachtwoord resetten is usable", "web");
+    lv_textarea_set_text(settings_access_sim_obj(3), "nieuw1");
+    settings_access_sim_click(5);
+    pump(10);
+    fo_check(!strcmp(settings.pwa_login_pass, "nieuw1"), "Opslaan with a typed password: it is stored", "web");
+    settings_access_sim_click(4);                  /* Wachtwoord resetten */
+    pump(10);
+    fo_check(settings.pwa_login_pass[0] == 0, "Wachtwoord resetten: the stored password is empty at once", "web");
+    fo_check(lv_obj_has_state(settings_access_sim_obj(1), LV_STATE_CHECKED), "Wachtwoord resetten: 'choose at next visit' goes on", "web");
+    fo_check(fo_off(settings_access_sim_obj(4)), "Wachtwoord resetten: the button is dimmed afterwards", "web");
+    fo_check(fo_text(settings_access_sim_obj(3))[0] == 0, "Wachtwoord resetten: the field is empty", "web");
+    settings_access_sim_click(0);                  /* login off */
+    pump(10);
+    fo_check(!settings.pwa_login_enabled, "login switch off: stored", "web");
+    fo_check(fo_off(settings_access_sim_obj(2)) && fo_off(settings_access_sim_obj(3)) && fo_off(settings_access_sim_obj(4)),
+             "login off: user, password and reset are dimmed and disabled", "web");
+    fo_check(lv_label_get_text(settings_access_sim_obj(6))[0] != 0, "login off: the note says the page opens without a password", "web");
+    fo_layout("web, login off");
+    settings_access_sim_click(0);                  /* login on again */
+    pump(10);
+    fo_check(!fo_off(settings_access_sim_obj(2)), "login on again: the user field is usable", "web");
+    fo_check(fo_off(settings_access_sim_obj(3)), "login on again: password still dimmed (choose at next visit is on)", "web");
+    /* the screen opens in the right state for an empty password */
+    fo_open(open_web_modal);
+    fo_check(lv_obj_has_state(settings_access_sim_obj(1), LV_STATE_CHECKED), "empty stored password: opens with 'choose at next visit' on", "web");
+    fo_check(fo_off(settings_access_sim_obj(4)), "empty stored password: reset is dimmed", "web");
+
+    /* ---- PIN ---- */
+    settings.pin_enabled = 1;
+    snprintf(settings.pin_code, sizeof settings.pin_code, "%s", "1234");
+    fo_open(open_pin_settings_modal);
+    fo_layout("pin");
+    fo_check(!strcmp(fo_text(settings_access_sim_obj(7)), "1234"), "the stored code is in the field", "pin");
+
+    /* ---- Homey ---- */
+    static const char * hosts[] = { "", "192.168.1.50", "192.168.1.50:8080", "http://homey.local", "https://homey.local:4443", "fe80::1" };
+    for (size_t k = 0; k < sizeof hosts / sizeof *hosts; k++) {
+        snprintf(settings.homey_host, sizeof settings.homey_host, "%s", hosts[k]);
+        fo_open(open_homey);
+        char joined[160];
+        settings_devices_sim_homey_host(joined, sizeof joined);
+        snprintf(m, sizeof m, "stored '%s' is split and joined back the same (got '%s')", hosts[k], joined);
+        fo_check(!strcmp(joined, hosts[k]), m, "homey");
+        if (k == 2) {
+            fo_check(!strcmp(fo_text(settings_devices_sim_obj(0)), "192.168.1.50") && !strcmp(fo_text(settings_devices_sim_obj(1)), "8080"),
+                     "'192.168.1.50:8080' shows IP and port in two fields", "homey");
+            fo_layout("homey");
+            if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_homey.ppm", dir); dump_ppm(p); }
+        }
+    }
+    settings.homey_host[0] = 0;
+
+    /* ---- Philips Hue ---- */
+    settings.hue_user[0] = 0;
+    snprintf(settings.hue_host, sizeof settings.hue_host, "%s", "192.168.1.60:8080");
+    fo_open(open_hue);
+    fo_layout("hue, not paired");
+    fo_check(fo_off(settings_devices_sim_hue_obj(2)), "not paired: Test verbinding is dimmed and disabled", "hue");
+    fo_check(!strcmp(fo_text(settings_devices_sim_hue_obj(0)), "192.168.1.60") && !strcmp(fo_text(settings_devices_sim_hue_obj(1)), "8080"),
+             "the address is split into IP and port", "hue");
+    lv_textarea_set_text(settings_devices_sim_hue_obj(1), "");
+    settings_devices_sim_hue_save();
+    fo_check(!strcmp(settings.hue_host, "192.168.1.60"), "an empty port: just the IP is stored", "hue");
+    lv_textarea_set_text(settings_devices_sim_hue_obj(1), "81");
+    settings_devices_sim_hue_save();
+    fo_check(!strcmp(settings.hue_host, "192.168.1.60:81"), "IP and port are stored as ip:port", "hue");
+    snprintf(settings.hue_user, sizeof settings.hue_user, "%s", "abcdefghijklmnop");
+    fo_open(open_hue);
+    fo_layout("hue, paired");
+    fo_check(!fo_off(settings_devices_sim_hue_obj(2)), "paired: Test verbinding is usable", "hue");
+    fo_check(strstr(lv_label_get_text(settings_devices_sim_hue_obj(4)), "abcdefghijkl") != NULL, "paired: the token is shown", "hue");
+    settings.hue_user[0] = 0;
+    settings.hue_host[0] = 0;
+
+    /* ---- Client mode ---- */
+    snprintf(settings.master_host, sizeof settings.master_host, "%s", "192.168.1.20:10081");
+    settings.client_mode = 0;
+    fo_open(open_client_modal);
+    fo_layout("client");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_client.ppm", dir); dump_ppm(p); }
+    fo_check(!strcmp(fo_text(settings_clients_sim_obj(0)), "192.168.1.20") && !strcmp(fo_text(settings_clients_sim_obj(1)), "10081"),
+             "the other Toon's address is split into IP and port", "client");
+    fo_check(settings_clients_sim_obj(4) != NULL, "the apply button exists", "client");
+    snprintf(settings.master_host, sizeof settings.master_host, "%s", "192.168.1.20");
+    fo_open(open_client_modal);
+    fo_check(!strcmp(fo_text(settings_clients_sim_obj(0)), "192.168.1.20") && fo_text(settings_clients_sim_obj(1))[0] == 0,
+             "an address without a port leaves the port field empty", "client");
+    settings.master_host[0] = 0;
+
+    /* ---- Home Assistant ---- */
+    static const struct { const char * stored; int https; const char * host, * port, * saved; } ha[] = {
+        { "192.168.1.10:8123", 0, "192.168.1.10", "8123", "192.168.1.10:8123" },
+        { "https://ha.thuis.nl", 1, "ha.thuis.nl", "", "https://ha.thuis.nl" },
+        { "https://ha.thuis.nl:8123", 1, "ha.thuis.nl", "8123", "https://ha.thuis.nl:8123" },
+        { "http://10.0.0.5:8123", 0, "10.0.0.5", "8123", "10.0.0.5:8123" },
+        { "", 0, "", "", "" },
+    };
+    settings.enable_ha = 0;       /* a save must not start the HA client in the test */
+    for (size_t k = 0; k < sizeof ha / sizeof *ha; k++) {
+        snprintf(settings.ha_host, sizeof settings.ha_host, "%s", ha[k].stored);
+        fo_open(open_ha_entities_modal);
+        if (k == 0) {
+            fo_layout("ha, tab Verbinding");
+            if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_ha.ppm", dir); dump_ppm(p); }
+        }
+        snprintf(m, sizeof m, "stored '%s': protocol %d, IP '%s', port '%s'", ha[k].stored, ha[k].https, ha[k].host, ha[k].port);
+        fo_check(ui_form_modes_get(settings_integrations_sim_ha_obj(2)) == ha[k].https &&
+                 !strcmp(fo_text(settings_integrations_sim_ha_obj(0)), ha[k].host) &&
+                 !strcmp(fo_text(settings_integrations_sim_ha_obj(1)), ha[k].port), m, "ha");
+        lv_event_send(settings_integrations_sim_ha_obj(4), LV_EVENT_CLICKED, NULL);     /* Opslaan & sluiten */
+        pump(10);
+        snprintf(m, sizeof m, "saving '%s' unchanged stores '%s' (got '%s')", ha[k].stored, ha[k].saved, settings.ha_host);
+        fo_check(!strcmp(settings.ha_host, ha[k].saved), m, "ha");
+    }
+    /* the user changes protocol and port */
+    snprintf(settings.ha_host, sizeof settings.ha_host, "%s", "192.168.1.10:8123");
+    fo_open(open_ha_entities_modal);
+    ui_form_modes_set(settings_integrations_sim_ha_obj(2), 1);
+    lv_textarea_set_text(settings_integrations_sim_ha_obj(1), "8443");
+    lv_event_send(settings_integrations_sim_ha_obj(4), LV_EVENT_CLICKED, NULL);
+    pump(10);
+    fo_check(!strcmp(settings.ha_host, "https://192.168.1.10:8443"), "protocol https + port 8443: stored as https://ip:port", "ha");
+    /* every tab: it fits and nothing sticks out */
+    snprintf(settings.ha_host, sizeof settings.ha_host, "%s", "192.168.1.10:8123");
+    for (int t = 0; t < 6; t++) {
+        fo_open(open_ha_entities_modal);
+        ui_tabs_t * tt = NULL; (void)tt;
+        for (int i = 0; i < 6; i++) {
+            lv_obj_t * pg = settings_integrations_sim_ha_obj(10 + i);
+            if (pg) { if (i == t) lv_obj_clear_flag(pg, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(pg, LV_OBJ_FLAG_HIDDEN); }
+        }
+        pump(10);
+        snprintf(m, sizeof m, "ha, tab %d", t);
+        fo_layout(m);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_ha_tab%d.ppm", dir, t); dump_ppm(p); }
+    }
+    screen_settings_close_modals();
+    pump(20);
+    settings.ha_host[0] = 0;
+
+    fprintf(stderr, "[formstest] %d checks, %d failed\n", fo_n, fo_fail);
+    return fo_fail ? 1 : 0;
+}
+
 /* `clientlink` with SIM_CLIENT_API=1: one call per second against the
  * master, each printed with its outcome (#121 step 9). */
 #include "thermostat.h"
@@ -3264,6 +3544,10 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "settingstest")) {
         const char * dir = (argc > 2) ? argv[2] : NULL;
         return sim_settingstest(dir);
+    }
+    if (!strcmp(mode, "formstest")) {
+        const char * dir = (argc > 2) ? argv[2] : NULL;
+        return sim_formstest(dir);
     }
 
     if (!strcmp(mode, "all")) {

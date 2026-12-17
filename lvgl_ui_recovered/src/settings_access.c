@@ -78,13 +78,52 @@
 /* (modal-close-without-apply discards them). Apply also calls            */
 /* settings_save() itself, so the change is on disk at once.             */
 /* ===================================================================== */
-static lv_obj_t * ta_pwa_user = NULL;
-static lv_obj_t * ta_pwa_pass = NULL;
+#include "ui_form.h"
+#ifdef SIM
+#define SA_STATIC          /* the sim test reaches these through settings_access_sim_obj() */
+#else
+#define SA_STATIC static
+#endif
+SA_STATIC lv_obj_t * ta_pwa_user = NULL;
+SA_STATIC lv_obj_t * ta_pwa_pass = NULL;
+SA_STATIC lv_obj_t * sw_pwa_login = NULL;     /* "Inloggen vereist" */
+SA_STATIC lv_obj_t * sw_pwa_later = NULL;     /* "Kies wachtwoord bij volgende bezoek" */
+SA_STATIC lv_obj_t * btn_pwa_reset = NULL;
+SA_STATIC lv_obj_t * btn_pwa_save = NULL;
+SA_STATIC lv_obj_t * lbl_pwa_note = NULL;
 static lv_obj_t * ta_pin_code = NULL;
 
+/* The state of the Inloggen block follows from two switches:
+ *   login off             -> user, password choice and password are dimmed; the note says the page is open
+ *   login on, "later" on  -> the password field is dimmed (empty password = the browser asks for one at
+ *                            the next visit); Wachtwoord resetten is dimmed too: nothing to reset
+ *   login on, "later" off -> everything usable */
+static int pwa_sw_on(lv_obj_t * sw) { return sw && lv_obj_has_state(sw, LV_STATE_CHECKED); }
+static void pwa_refresh(void) {
+    int login = pwa_sw_on(sw_pwa_login);
+    int later = pwa_sw_on(sw_pwa_later);
+    if (ta_pwa_user) ui_form_enable(ta_pwa_user, login);
+    if (sw_pwa_later) ui_form_enable(lv_obj_get_parent(sw_pwa_later), login);
+    if (ta_pwa_pass) ui_form_enable(ta_pwa_pass, login && !later);
+    if (btn_pwa_reset) ui_form_enable(btn_pwa_reset, login && !later);
+    if (lbl_pwa_note) {
+        const char * t = "";
+        if (!login) t = tr("Inloggen staat uit: iedereen op je netwerk kan de webpagina openen, zonder wachtwoord.",
+                           "Login is off: anyone on your network can open the web page, without a password.");
+        else if (later) t = tr("Je kiest het wachtwoord bij je volgende bezoek aan de webpagina.",
+                               "You choose the password at your next visit to the web page.");
+        lv_label_set_text(lbl_pwa_note, t);
+    }
+}
 static void on_pwa_enabled_change(lv_event_t * e) {
     settings.pwa_login_enabled =
         lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    pwa_refresh();
+}
+static void on_pwa_later_change(lv_event_t * e) {
+    (void)e;
+    if (pwa_sw_on(sw_pwa_later) && ta_pwa_pass) lv_textarea_set_text(ta_pwa_pass, "");   /* no password: the field is empty */
+    pwa_refresh();
 }
 static void on_stock_api_change(lv_event_t * e) {
     settings.stock_api = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
@@ -93,35 +132,33 @@ static void on_stock_api_change(lv_event_t * e) {
 static void on_pwa_apply_click(lv_event_t * e) {
     (void)e;
     const char * u = lv_textarea_get_text(ta_pwa_user);
-    const char * p = lv_textarea_get_text(ta_pwa_pass);
-    /* Empty user → fall back to "admin" rather than locking the user out
+    /* "Choose at the next visit" = an empty password; otherwise what is in the field. */
+    const char * p = pwa_sw_on(sw_pwa_later) ? "" : lv_textarea_get_text(ta_pwa_pass);
+    /* Empty user -> fall back to "admin" rather than locking the user out
      * (a blank username field would otherwise make login impossible). */
     snprintf(settings.pwa_login_user, sizeof settings.pwa_login_user,
              "%s", (u && *u) ? u : "admin");
-    /* Password may legitimately be empty — that flips the PWA into the
-     * /set-password forced-onboarding state, which is the right behaviour
-     * after the user clears the field. */
+    /* An empty password flips the PWA into the /set-password forced-onboarding state. */
     int changed = strcmp(settings.pwa_login_pass, p ? p : "") != 0;
     snprintf(settings.pwa_login_pass, sizeof settings.pwa_login_pass,
              "%s", p ? p : "");
     settings_save();
     if (changed) pwa_sessions_clear();   /* browsers sign in with the new one */
 }
-/* One-tap "I forgot the web password" recovery — clear pwa_login_pass and
- * persist, so the next browser visit hits /set-password and the user can
- * mint a new one. Also clears the textarea so they don't see stale dots
- * from the password-mode field. Username is left alone (you reset the
- * password you forgot, not the username).
+/* "I forgot the web password": clear pwa_login_pass and persist, so the next browser visit hits
+ * /set-password and the user can mint a new one. The switch "choose the password at the next visit"
+ * goes on, the field is emptied and this button is dimmed (there is nothing left to reset). Username
+ * is left alone (you reset the password you forgot, not the username).
  *
- * In WASM build the user is sitting in a logged-in browser session — the
- * cleared password only matters at the auth gate on the next visit, so
- * nothing visibly changes without further action. Kick the session by
- * navigating to /logout so the user immediately sees the set-password
- * form: visible confirmation that the reset took effect. */
+ * In WASM build the user is sitting in a logged-in browser session: the cleared password only matters
+ * at the auth gate on the next visit. Kick the session by navigating to /logout so the user
+ * immediately sees the set-password form: visible confirmation that the reset took effect. */
 static void on_pwa_reset_click(lv_event_t * e) {
     (void)e;
     settings.pwa_login_pass[0] = 0;
     if (ta_pwa_pass) lv_textarea_set_text(ta_pwa_pass, "");
+    if (sw_pwa_later) lv_obj_add_state(sw_pwa_later, LV_STATE_CHECKED);
+    pwa_refresh();
     settings_save();
     pwa_sessions_clear();
 #ifdef WASM_BUILD
@@ -171,111 +208,68 @@ void open_web_modal(lv_event_t * e) {
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    int y = 70;
 
-    /* Headline: the web UI is on :10081 — NOT :10080 (that's the stock Toon API
-     * and shows a blank page). Spell out this Toon's address so nobody guesses. */
-    char _ip[40]; ft_lan_ip(_ip, sizeof _ip);
-    char _url[72];
-    if (_ip[0]) snprintf(_url, sizeof _url, "http://%s:10081", _ip);
-    else        snprintf(_url, sizeof _url, "http://<toon-ip>:10081");
-    lv_obj_t * lcap = lv_label_create(p);
-    lv_obj_set_style_text_color(lcap, lv_color_hex(0x99aabb), 0);
-    lv_obj_set_style_text_font(lcap, SF(14), 0);
-    lv_label_set_text(lcap, tr("Openen in een browser op (telefoon/tablet/pc):",
-                               "Open in a browser at (phone/tablet/PC):"));
-    lv_obj_align(lcap, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_t * lurl = lv_label_create(p);
-    lv_obj_set_style_text_color(lurl, lv_color_hex(0x66ccff), 0);
-    lv_obj_set_style_text_font(lurl, SF(22), 0);
-    lv_label_set_text(lurl, _url);
-    lv_obj_align(lurl, LV_ALIGN_TOP_LEFT, SX(4), SY(y + 26));
-    y += 90;
+    /* The web UI is on :10081, NOT :10080 (that is the stock Toon API and shows a blank page): spell out
+     * this Toon's address, as text and as a QR code. */
+    char ip[40]; ft_lan_ip(ip, sizeof ip);
+    char url[72];
+    if (ip[0]) snprintf(url, sizeof url, "http://%s:10081", ip);
+    else       snprintf(url, sizeof url, "http://<toon-ip>:10081");
 
-    lv_obj_t * r_en = panel_row(p, y, tr("Login vereist (browser)", "Login required (browser)"), NULL);
-    row_switch(r_en, settings.pwa_login_enabled, on_pwa_enabled_change);
-    y += 82;
-
-    lv_obj_t * lu = lv_label_create(p);
-    lv_obj_set_style_text_color(lu, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lu, SF(22), 0);
-    lv_label_set_text(lu, tr("Gebruikersnaam:", "Username:"));
-    lv_obj_align(lu, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_pwa_user = lv_textarea_create(p);
-    lv_obj_set_size(ta_pwa_user, SX(420), SY(44));
-    lv_obj_align(ta_pwa_user, LV_ALIGN_TOP_LEFT, SX(260), SY(y - 4));
-    lv_textarea_set_one_line(ta_pwa_user, true);
+    ui_form_t f = ui_form_begin(p, 4, 70, 776);
+    /* the one option of the screen, half width, above both blocks so their tops line up */
+    sw_pwa_login = ui_form_toggle(&f, 1, tr("Inloggen vereist", "Login required"), settings.pwa_login_enabled,
+                                  on_pwa_enabled_change, NULL, 388);
+    ui_form_cols(&f, 2);
+    ui_form_t gl = ui_form_group_begin(&f, 1, tr("OPENEN IN EEN BROWSER", "OPEN IN A BROWSER"));
+    ui_form_url_qr(&gl, 1, UI_FORM_LABEL_H,       /* the QR code starts level with the first field next to it */
+                   tr("Scan de code met de camera van je telefoon of tablet.", "Scan the code with the camera of your phone or tablet."),
+                   tr("Of typ het adres in een browser:", "Or type the address in a browser:"), url);
+    ui_form_group_end(&gl);
+    ui_form_t gr = ui_form_group_begin(&f, 1, tr("INLOGGEN", "LOGIN"));
+    ta_pwa_user = ui_form_field(&gr, 1, tr("Gebruikersnaam", "Username"), 0);
     lv_textarea_set_text(ta_pwa_user, settings.pwa_login_user);
-    y += 60;
-
-    lv_obj_t * lp = lv_label_create(p);
-    lv_obj_set_style_text_color(lp, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lp, SF(22), 0);
-    lv_label_set_text(lp, tr("Wachtwoord:", "Password:"));
-    lv_obj_align(lp, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_pwa_pass = lv_textarea_create(p);
-    lv_obj_set_size(ta_pwa_pass, SX(420), SY(44));
-    lv_obj_align(ta_pwa_pass, LV_ALIGN_TOP_LEFT, SX(260), SY(y - 4));
-    lv_textarea_set_one_line(ta_pwa_pass, true);
+    sw_pwa_later = ui_form_toggle(&gr, 1, tr("Kies wachtwoord bij volgende bezoek", "Choose a password at the next visit"),
+                                  settings.pwa_login_pass[0] == 0, on_pwa_later_change, NULL, 0);
+    ta_pwa_pass = ui_form_field(&gr, 1, tr("Wachtwoord", "Password"), 0);
     lv_textarea_set_password_mode(ta_pwa_pass, true);
     lv_textarea_set_text(ta_pwa_pass, settings.pwa_login_pass);
-    y += 64;
-
-    lv_obj_t * b_apply = lv_btn_create(p);
-    lv_obj_set_size(b_apply, SX(220), SY(50));
-    lv_obj_align(b_apply, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_set_style_bg_color(b_apply, lv_color_hex(0xc06030), 0);
-    lv_obj_add_event_cb(b_apply, on_pwa_apply_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * la = lv_label_create(b_apply);
-    lv_label_set_text(la, tr("Opslaan", "Save")); lv_obj_center(la);
-
-    /* "Forgot password" / reset button — alongside Save. Clearing
-     * the field + Save does the same thing, but a dedicated button is
-     * faster to find when the password is genuinely lost. */
-    lv_obj_t * b_reset = lv_btn_create(p);
-    lv_obj_set_size(b_reset, SX(200), SY(50));
-    lv_obj_align(b_reset, LV_ALIGN_TOP_LEFT, SX(244), SY(y));
-    lv_obj_set_style_bg_color(b_reset, lv_color_hex(0x444444), 0);
-    lv_obj_add_event_cb(b_reset, on_pwa_reset_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * lr = lv_label_create(b_reset);
-    lv_label_set_text(lr, tr("Wachtwoord resetten", "Reset password")); lv_obj_center(lr);
-
-    /* Note label — explains the empty-password fallback so users aren't
-     * surprised when clearing the field doesn't fully disable login. */
-    lv_obj_t * note = lv_label_create(p);
-    lv_obj_set_style_text_color(note, lv_color_hex(0x99aabb), 0);
-    lv_obj_set_style_text_font(note, SF(14), 0);
-    lv_label_set_text(note,
-        tr("Leeg wachtwoord = volgende browserbezoek vraagt er een in te stellen.\n"
-           "Wachtwoord resetten = hetzelfde, in 1 tik (als je het vergeten bent).\n"
-           "Zet de schakelaar uit om login volledig uit te schakelen.",
-           "Empty password = next browser visit prompts to set one.\n"
-           "Reset password = same, in one tap (when you forgot it).\n"
-           "Turn the toggle off to disable login entirely."));
-    lv_obj_align(note, LV_ALIGN_TOP_LEFT, SX(4), SY(y + 60));
-    y += 140;
-
-    /* #138: the original software's HTTP calls on :10081, for Domoticz e.d. */
-    lv_obj_t * r_api = panel_row(p, y, tr("Toon-API voor Domoticz e.d.", "Toon API for Domoticz etc."), NULL);
-    row_switch(r_api, settings.stock_api, on_stock_api_change);
-    y += 82;
-    lv_obj_t * napi = lv_label_create(p);
-    lv_obj_set_style_text_color(napi, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(napi, SF(14), 0);
-    lv_obj_set_width(napi, SX(700));
-    lv_label_set_long_mode(napi, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(napi,
-        tr("Beantwoordt de oproepen van de originele software (thermostaat, meters, grafieken) "
-           "op poort 10081, zonder login, alleen vanaf het eigen netwerk. Zet in de "
-           "Domoticz Toon-plugin poort 10081. Nodig op ReToon; op de originele software "
-           "werkt poort 80 ook.",
-           "Answers the original software's calls (thermostat, meters, graphs) on port "
-           "10081, without login, from the local network only. Set port 10081 in the "
-           "Domoticz Toon plugin. Needed on ReToon; on the original software port 80 "
-           "works as well."));
-    lv_obj_align(napi, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    y += 90;
+    lbl_pwa_note = ui_form_note(&gr, tr("Inloggen staat uit: iedereen op je netwerk kan de webpagina openen, zonder wachtwoord.",
+                                        "Login is off: anyone on your network can open the web page, without a password."));
+    ui_form_group_end(&gr);
+    ui_form_cols(&f, 1);
+    ui_form_btn_t bt[2] = {
+        { tr("Wachtwoord resetten", "Reset password"), 240, on_pwa_reset_click, NULL, UI_BAD_BG },
+        { tr("Opslaan", "Save"), 200, on_pwa_apply_click, NULL, 0 },
+    };
+    lv_obj_t * out[2];
+    ui_form_buttons(&f, bt, 2, out);
+    btn_pwa_reset = out[0];
+    btn_pwa_save = out[1];
+    ui_form_end(&f);
+    pwa_refresh();
 }
+
+#ifdef SIM
+/* The sim test (sim.c, `formstest`) reaches the controls of the Web access window. */
+lv_obj_t * settings_access_sim_obj(int which) {
+    switch (which) {
+    case 0: return sw_pwa_login;  case 1: return sw_pwa_later;  case 2: return ta_pwa_user;
+    case 3: return ta_pwa_pass;   case 4: return btn_pwa_reset; case 5: return btn_pwa_save;
+    case 6: return lbl_pwa_note;  case 7: return ta_pin_code;
+    }
+    return NULL;
+}
+void settings_access_sim_click(int which) {     /* a tap on the switch / button, as on the screen */
+    lv_obj_t * o = settings_access_sim_obj(which);
+    if (!o || lv_obj_has_state(o, LV_STATE_DISABLED)) return;
+    if (which == 0 || which == 1) {
+        if (lv_obj_has_state(o, LV_STATE_CHECKED)) lv_obj_clear_state(o, LV_STATE_CHECKED);
+        else lv_obj_add_state(o, LV_STATE_CHECKED);
+        lv_event_send(o, LV_EVENT_VALUE_CHANGED, NULL);
+    } else lv_event_send(o, LV_EVENT_CLICKED, NULL);
+}
+#endif
 
 static void on_pin_enabled_change(lv_event_t * e) {
     settings.pin_enabled =
@@ -305,43 +299,36 @@ void open_pin_settings_modal(lv_event_t * e) {
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    int y = 70;
 
     modal_add_enable(tr("Pincode vereist voor wijzigingen", "PIN required for changes"), settings.pin_enabled, on_pin_enabled_change, NULL);
 
-    lv_obj_t * lp = lv_label_create(p);
-    lv_obj_set_style_text_color(lp, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lp, SF(22), 0);
-    lv_label_set_text(lp, tr("Pincode (4-6 cijfers):", "PIN (4-6 digits):"));
-    lv_obj_align(lp, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_pin_code = lv_textarea_create(p); ta_make_numeric(ta_pin_code);
-    lv_obj_set_size(ta_pin_code, SX(260), SY(44));
-    lv_obj_align(ta_pin_code, LV_ALIGN_TOP_LEFT, SX(260), SY(y - 4));
-    lv_textarea_set_one_line(ta_pin_code, true);
+    ui_form_t f = ui_form_begin(p, 4, 70, 776);
+    ui_form_cols(&f, 2);
+    ui_form_t gc = ui_form_group_begin(&f, 1, tr("CODE", "CODE"));
+    ta_pin_code = ui_form_field(&gc, 1, tr("Pincode (4-6 cijfers)", "PIN (4-6 digits)"), 0);
+    ta_make_numeric(ta_pin_code);
     lv_textarea_set_password_mode(ta_pin_code, true);
     lv_textarea_set_max_length(ta_pin_code, sizeof settings.pin_code - 1);
     lv_textarea_set_text(ta_pin_code, settings.pin_code);
-    y += 64;
-
-    lv_obj_t * b_apply = lv_btn_create(p);
-    lv_obj_set_size(b_apply, SX(220), SY(50));
-    lv_obj_align(b_apply, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_set_style_bg_color(b_apply, lv_color_hex(0xc06030), 0);
-    lv_obj_add_event_cb(b_apply, on_pin_apply_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * la = lv_label_create(b_apply);
-    lv_label_set_text(la, tr("Opslaan", "Save")); lv_obj_center(la);
-
-    lv_obj_t * note = lv_label_create(p);
-    lv_obj_set_style_text_color(note, lv_color_hex(0x99aabb), 0);
-    lv_obj_set_style_text_font(note, SF(14), 0);
-    lv_label_set_text(note,
-        tr("Indien aan, beschermt de pincode: Instellingen openen,\n"
-           "thermostaatvoorkeuren (Comfort/Thuis/Slapen/Weg),\n"
-           "+/- streefwaarde-aanpassingen en schema/handmatig-schakelaar.\n"
-           "Lege pincode = beveiliging blijft open, ook al staat hij aan.",
-           "When enabled, the PIN gates: opening Settings,\n"
-           "thermostat presets (Comfort/Home/Sleep/Away),\n"
-           "+/- setpoint nudges, and schedule/manual toggle.\n"
-           "Empty PIN = gate stays open even if toggle is on."));
-    lv_obj_align(note, LV_ALIGN_TOP_LEFT, SX(4), SY(y + 60));
+    ui_form_note(&gc, tr("Leeg = alles blijft open, ook als de schakelaar aan staat.",
+                         "Empty = everything stays open, even when the switch is on."));
+    ui_form_group_end(&gc);
+    ui_form_t gb = ui_form_group_begin(&f, 1, tr("BESCHERMT", "PROTECTS"));
+    ui_form_note(&gb, tr("\xE2\x80\xA2 Instellingen openen", "\xE2\x80\xA2 Opening Settings"));
+    ui_form_note(&gb, tr("\xE2\x80\xA2 Voorkeuren Comfort / Thuis / Slapen / Weg", "\xE2\x80\xA2 Presets Comfort / Home / Sleep / Away"));
+    ui_form_note(&gb, tr("\xE2\x80\xA2 + en - van de streefwaarde", "\xE2\x80\xA2 + and - of the setpoint"));
+    ui_form_note(&gb, tr("\xE2\x80\xA2 Schakelen programma / handmatig", "\xE2\x80\xA2 Switching schedule / manual"));
+    ui_form_group_end(&gb);
+    ui_form_cols(&f, 1);
+    ui_form_t gf = ui_form_group_begin(&f, 1, tr("PINCODE VERGETEN?", "FORGOT THE PIN?"));
+    ui_form_note(&gf, tr("Na 3 foute pogingen sluit het pincodevenster alleen; de Toon wordt niet geblokkeerd. "
+                         "Er is geen reset op de Toon zelf. Log in op de Toon, zet in /mnt/data/toonui.cfg de regel pin_enabled=0 "
+                         "(of haal de regel pin_code= weg) en herstart de Toon.",
+                         "After 3 wrong tries the PIN window just closes; the Toon is not locked. "
+                         "There is no reset on the Toon itself. Log in on the Toon, set pin_enabled=0 in /mnt/data/toonui.cfg "
+                         "(or remove the pin_code= line) and restart the Toon."));
+    ui_form_group_end(&gf);
+    ui_form_btn_t bt[1] = { { tr("Opslaan", "Save"), 200, on_pin_apply_click, NULL, 0 } };
+    ui_form_buttons(&f, bt, 1, NULL);
+    ui_form_end(&f);
 }

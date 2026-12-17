@@ -67,6 +67,8 @@
 #include <net/if.h>
 #include <stdlib.h>
 #include "settings_internal.h"
+#include "ui_form.h"
+#include "hostparse.h"
 /* ==================== Integrations modal ====================
  * Runtime on/off switches for the optional integrations. Toggles persist
  * to /mnt/data/toonui.cfg (at once, or via modal_close → settings_save).
@@ -746,7 +748,11 @@ void open_integrations_modal(lv_event_t * e) {
 }
 
 /* ============== HA entity configuration modal ============== */
-static lv_obj_t * ta_ha_host            = NULL;
+static lv_obj_t * ta_ha_host            = NULL;   /* the address as stored (ip, ip:port, https://...) is shown as protocol + IP + port */
+static lv_obj_t * ta_ha_port            = NULL;
+static lv_obj_t * ha_proto_modes        = NULL;
+static lv_obj_t * ha_save_btn           = NULL;
+static ui_tabs_t  g_ha_tabs;
 static lv_obj_t * ta_ha_token           = NULL;
 static lv_obj_t * ta_curtain_entity     = NULL;
 static lv_obj_t * ta_curtain_bat_a      = NULL;
@@ -792,55 +798,44 @@ static void on_ha_browse(lv_event_t * e) {
      * is deleted via on_browse_delete. */
 }
 
-/* Helper: add a labelled textarea row to the modal panel. Returns the
- * y position for the next row. If `domain` is non-NULL a small browse
- * button is placed next to the textarea — tapping it opens the
- * HA entity picker filtered to that domain. */
-static int ha_field_row(lv_obj_t * p, int y, const char * label,
-                        const char * value, const char * placeholder,
-                        int width, lv_obj_t ** ta_out,
-                        const char * domain) {
-    lv_obj_t * lb = lv_label_create(p);
-    lv_obj_set_style_text_color(lb, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lb, SF(18), 0);
-    lv_label_set_text(lb, label);
-    lv_obj_align(lb, LV_ALIGN_TOP_LEFT, SX(4), y + 4);
-
-    lv_obj_t * ta = lv_textarea_create(p);
-    lv_obj_set_size(ta, width, SY(36));
-    lv_obj_align(ta, LV_ALIGN_TOP_LEFT, SX(260), y);
-    lv_textarea_set_one_line(ta, true);
+/* An entity field with the pick button at its right: tapping it opens the HA entity picker filtered
+ * to `domain` ("sensor", "device_tracker,person", ...). */
+static struct ha_browse_ctx * ha_ctx_new(const char * domain) {
+    struct ha_browse_ctx * ctx = malloc(sizeof(*ctx));
+    if (ctx) { ctx->ta = NULL; snprintf(ctx->domain, sizeof(ctx->domain), "%s", domain); }
+    return ctx;
+}
+static lv_obj_t * ha_entity_field(ui_form_t * f, int span, const char * label, const char * domain,
+                                  const char * value, const char * placeholder) {
+    struct ha_browse_ctx * ctx = ha_ctx_new(domain);
+    lv_obj_t * btn = NULL;
+    lv_obj_t * ta = ui_form_field_btn(f, span, label, LV_SYMBOL_LIST, on_ha_browse, ctx, &btn);
+    if (ctx) { ctx->ta = ta; lv_obj_add_event_cb(btn, on_browse_delete, LV_EVENT_DELETE, ctx); }
     if (placeholder) lv_textarea_set_placeholder_text(ta, placeholder);
     if (value && value[0]) lv_textarea_set_text(ta, value);
-    *ta_out = ta;
-
-    /* Browse button for entity fields */
-    if (domain) {
-        struct ha_browse_ctx * ctx = malloc(sizeof(*ctx));
-        if (ctx) {
-            ctx->ta = ta;
-            snprintf(ctx->domain, sizeof(ctx->domain), "%s", domain);
-            lv_obj_t * b = lv_btn_create(p);
-            lv_obj_set_size(b, SX(46), SY(36));
-            lv_obj_align(b, LV_ALIGN_TOP_LEFT,
-                         SX(260) + width + SX(6), y);
-            lv_obj_set_style_radius(b, 6, 0);
-            lv_obj_t * bl = lv_label_create(b);
-            lv_label_set_text(bl, LV_SYMBOL_LIST);
-            lv_obj_set_style_text_font(bl, SF(18), 0);
-            lv_obj_center(bl);
-            lv_obj_add_event_cb(b, on_ha_browse, LV_EVENT_CLICKED, ctx);
-            lv_obj_add_event_cb(b, on_browse_delete, LV_EVENT_DELETE, ctx);
-        }
-    }
-    return y + 44;
+    return ta;
+}
+/* A tracker row: the entity (with the pick button) and a short name field next to it. */
+static void ha_tracker_row(ui_form_t * f, const char * label, const char * entity, const char * ent_ph,
+                           const char * name, const char * name_ph, lv_obj_t ** ta_e, lv_obj_t ** ta_n) {
+    struct ha_browse_ctx * ctx = ha_ctx_new("device_tracker,person");
+    lv_obj_t * btn = NULL;
+    ui_form_ipport_btn(f, 1, label, tr("Naam", "Name"), LV_SYMBOL_LIST, on_ha_browse, ctx, ta_e, ta_n, &btn);
+    if (ctx) { ctx->ta = *ta_e; lv_obj_add_event_cb(btn, on_browse_delete, LV_EVENT_DELETE, ctx); }
+    lv_textarea_set_placeholder_text(*ta_e, ent_ph);
+    if (entity && entity[0]) lv_textarea_set_text(*ta_e, entity);
+    lv_textarea_set_placeholder_text(*ta_n, name_ph);
+    if (name && name[0]) lv_textarea_set_text(*ta_n, name);
 }
 
 static void on_ha_entities_save(lv_event_t * e) {
     (void)e;
     if (ta_ha_host) {
-        const char * v = lv_textarea_get_text(ta_ha_host);
-        snprintf(settings.ha_host, sizeof settings.ha_host, "%s", v ? v : "");
+        /* protocol + IP + port back into the one stored string (hostparse.c) */
+        char joined[sizeof settings.ha_host];
+        ha_addr_join(ui_form_modes_get(ha_proto_modes) == 1, lv_textarea_get_text(ta_ha_host),
+                     ta_ha_port ? lv_textarea_get_text(ta_ha_port) : "", joined, sizeof joined);
+        snprintf(settings.ha_host, sizeof settings.ha_host, "%s", joined);
     }
     if (ta_ha_token) {
         const char * tk = lv_textarea_get_text(ta_ha_token);
@@ -899,164 +894,136 @@ static void on_manage_devices(lv_event_t * e) {
 void open_ha_entities_modal(lv_event_t * e) {
     (void)e;
     lv_obj_t * p = modal_open("Home Assistant", 980);
-    int y = (DISP_VER < 600) ? 86 : 70;
-    const int tw = SX(480);
+    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(p, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
 
     /* Enable switch in the header: makes this a self-contained HA config (like the Domoticz
        tile), so the dedicated Settings tile is all you need. */
     modal_add_enable(tr("Inschakelen", "Enable"), settings.enable_ha, on_int_ha, NULL);
 
-    /* HA host */
-    lv_obj_t * lh = lv_label_create(p);
-    lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lh, SF(22), 0);
-    lv_label_set_text(lh, tr("HA-host:", "HA host:"));
-    lv_obj_align(lh, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_ha_host = lv_textarea_create(p);
-    lv_obj_set_size(ta_ha_host, tw, SY(44));
-    lv_obj_align(ta_ha_host, LV_ALIGN_TOP_LEFT, SX(260), y - 4);
-    lv_textarea_set_one_line(ta_ha_host, true);
-    /* ip:port, or a full URL — https:// is accepted (see homeassistant.c). */
-    lv_textarea_set_placeholder_text(ta_ha_host, tr("192.168.1.10:8123 of https://ha.thuis.nl", "192.168.1.10:8123 or https://ha.home.nl"));
-    lv_textarea_set_text(ta_ha_host, settings.ha_host);
-    y += 56;
+    /* One page per kind of setting (STYLEGUIDE section 9, tabs); every tab fits without scrolling on a Toon 1. */
+    static const char * names[6];
+    names[0] = tr("Verbinding", "Server");     /* "Connection" is too wide for a sixth of the Toon 1 screen */ names[1] = tr("Apparaten", "Devices"); names[2] = tr("Energie", "Energy");
+    names[3] = tr("Deurbel", "Doorbell");      names[4] = "Trackers";                 names[5] = tr("Agenda", "Calendar");
+    ui_tabs_create(&g_ha_tabs, p, 4, 70, 776, 296, names, 6);
 
-    /* HA Long-Lived Access Token -> /mnt/data/ha.cfg. HA auth is a token (no
-     * user/pass); create one in HA at Profile -> Long-Lived Access Tokens.
-     * Long to type on the panel — easier to paste via the web UI on :10081 —
-     * but settable here so the on-device config is complete. */
-    lv_obj_t * ltk = lv_label_create(p);
-    lv_obj_set_style_text_color(ltk, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(ltk, SF(22), 0);
-    lv_label_set_text(ltk, tr("HA-token:", "HA token:"));
-    lv_obj_align(ltk, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_ha_token = lv_textarea_create(p);
-    lv_obj_set_size(ta_ha_token, tw, SY(44));
-    lv_obj_align(ta_ha_token, LV_ALIGN_TOP_LEFT, SX(260), y - 4);
-    lv_textarea_set_one_line(ta_ha_token, true);
-    lv_textarea_set_password_mode(ta_ha_token, true);
-    lv_textarea_set_placeholder_text(ta_ha_token, "Long-Lived Access Token");
-    { char tok[256]; ha_get_token(tok, sizeof tok); if (tok[0]) lv_textarea_set_text(ta_ha_token, tok); }
-    y += 56;
-
-    /* ── Devices ── (dynamic list: lights, covers, switches, scripts, scenes) */
-    lv_obj_t * lsec = lv_label_create(p);
-    lv_obj_set_style_text_color(lsec, lv_color_hex(0x44aaff), 0);
-    lv_obj_set_style_text_font(lsec, SF(22), 0);
-    lv_label_set_text(lsec, tr("Apparaten", "Devices"));
-    lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += 36;
+    /* --- tab 0: Verbinding --- */
     {
-        lv_obj_t * hint = lv_label_create(p);
-        lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
-        lv_obj_set_style_text_font(hint, SF(18), 0);
-        lv_label_set_text(hint, tr("Lampen, zonwering, schakelaars, scripts en scenes -\n"
-                                    "te zien achter de Apparaten-knop op start.",
-                                    "Lights, covers, switches, scripts and scenes -\n"
-                                    "shown behind the home Devices button."));
-        lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), y);
-        y += 52;
-        lv_obj_t * bm = lv_btn_create(p);
-        lv_obj_set_size(bm, SX(300), SY(48));
-        lv_obj_align(bm, LV_ALIGN_TOP_LEFT, SX(4), y);
-        lv_obj_set_style_bg_color(bm, lv_color_hex(0x2e5e8a), 0);
-        lv_obj_set_style_radius(bm, 8, 0);
-        lv_obj_add_event_cb(bm, on_manage_devices, LV_EVENT_CLICKED, NULL);
-        lv_obj_t * bml = lv_label_create(bm);
-        lv_obj_set_style_text_color(bml, lv_color_hex(0xffffff), 0);
-        lv_obj_set_style_text_font(bml, SF(20), 0);
-        lv_label_set_text(bml, tr("Apparaten beheren...", "Manage devices..."));
-        lv_obj_center(bml);
-        y += 60;
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[0], 0, 0, 776);
+        ui_form_cols(&f, 2);
+        ui_form_t g1 = ui_form_group_begin(&f, 1, "HOME ASSISTANT");
+        ui_form_ipport(&g1, 1, tr("IP-adres of naam", "IP address or name"), tr("Poort", "Port"), &ta_ha_host, &ta_ha_port);
+        ta_make_numeric(ta_ha_port);
+        int https = 0;
+        {
+            char hp[sizeof settings.ha_host], pt[16];
+            ha_addr_split(settings.ha_host, &https, hp, sizeof hp, pt, sizeof pt);
+            lv_textarea_set_text(ta_ha_host, hp);
+            lv_textarea_set_text(ta_ha_port, pt);
+            lv_textarea_set_placeholder_text(ta_ha_host, "192.168.1.10");
+        }
+        static const char * proto[2] = { "http", "https" };
+        ha_proto_modes = ui_form_modes(&g1, tr("Protocol", "Protocol"), proto, 2, https, NULL, NULL);
+        ui_form_group_end(&g1);
+        ui_form_t g2 = ui_form_group_begin(&f, 1, tr("TOEGANG", "ACCESS"));
+        /* HA auth is a token (no user/pass); create one in HA at Profile -> Security -> Long-Lived Access Tokens.
+         * Long to type on the panel: easier to paste via the web UI on :10081, but settable here too. */
+        ta_ha_token = ui_form_field(&g2, 1, "Long-Lived Access Token", 0);
+        lv_textarea_set_password_mode(ta_ha_token, true);
+        { char tok[256]; ha_get_token(tok, sizeof tok); if (tok[0]) lv_textarea_set_text(ta_ha_token, tok); }
+        ui_form_note(&g2, tr("Maken in HA: Profiel > Beveiliging > Tokens.", "Make it in HA: Profile > Security > Tokens."));
+        ui_form_group_end(&g2);
+        ui_form_end(&f);
     }
-
-    /* ── Energy ── */
-    lsec = lv_label_create(p);
-    lv_obj_set_style_text_color(lsec, lv_color_hex(0x44aaff), 0);
-    lv_obj_set_style_text_font(lsec, SF(22), 0);
-    lv_label_set_text(lsec, tr("Energie", "Energy"));
-    lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += 36;
+    /* --- tab 1: Apparaten --- */
     {
-        lv_obj_t * hint = lv_label_create(p);
-        lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
-        lv_obj_set_style_text_font(hint, SF(18), 0);
-        lv_label_set_text(hint, tr(
-            "Stroom/gas worden alleen gebruikt als de energiebron op\n"
-            "'Home Assistant' staat (Integraties). Zon werkt altijd.",
-            "Power/gas are only used when the energy source is set to\n"
-            "'Home Assistant' (Integrations). Solar always applies."));
-        lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), y);
-        y += 52;
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[1], 0, 0, 776);
+        ui_form_t g = ui_form_group_begin(&f, 1, tr("APPARATEN", "DEVICES"));
+        ui_form_note(&g, tr("Lampen, zonwering, schakelaars, scripts en scenes - te zien achter de Apparaten-knop op start.",
+                            "Lights, covers, switches, scripts and scenes - shown behind the home Devices button."));
+        ui_form_btn_t bt[1] = { { tr("Apparaten beheren...", "Manage devices..."), 280, on_manage_devices, NULL, 0 } };
+        ui_form_buttons_left(&g, bt, 1, NULL);
+        ui_form_group_end(&g);
+        ui_form_end(&f);
     }
-    y = ha_field_row(p, y, tr("Stroom nu (W):", "Power now (W):"),
-                     settings.ha_power_entity, "sensor.power_consumption", tw,
-                     &ta_ha_power_entity, "sensor");
-    y = ha_field_row(p, y, tr("Gasmeter (m³):", "Gas meter (m³):"),
-                     settings.ha_gas_entity, "sensor.gas_consumption", tw,
-                     &ta_ha_gas_entity, "sensor");
-    y = ha_field_row(p, y, tr("Zonnepanelen (W):", "Solar production (W):"),
-                     settings.ha_solar_entity, "sensor.solar_power", tw,
-                     &ta_ha_solar_entity, "sensor");
-    y = ha_field_row(p, y, tr("Zon totaal (kWh):", "Solar total (kWh):"),
-                     settings.ha_solar_total_entity, "sensor.solar_energy_total", tw,
-                     &ta_ha_solar_total, "sensor");
-
-    /* ── Doorbell ── */
-    lsec = lv_label_create(p);
-    lv_obj_set_style_text_color(lsec, lv_color_hex(0x44aaff), 0);
-    lv_obj_set_style_text_font(lsec, SF(22), 0);
-    lv_label_set_text(lsec, tr("Deurbel", "Doorbell"));
-    lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += 36;
-    y = ha_field_row(p, y, tr("Trigger-entiteit:", "Trigger entity:"), settings.doorbell_entity, "binary_sensor.deurbel", tw, &ta_doorbell_entity, "binary_sensor");
-    y = ha_field_row(p, y, tr("Camera-entiteit:", "Camera entity:"), settings.doorbell_camera, "camera.voordeur", tw, &ta_doorbell_camera, "camera");
-    y = ha_field_row(p, y, tr("Seconden tonen (3-300):", "Show seconds (3-300):"), NULL, "30", SX(120), &ta_doorbell_seconds, NULL);
-    if (ta_doorbell_seconds) {
-        char sec_str[8];
-        snprintf(sec_str, sizeof(sec_str), "%d", settings.doorbell_seconds);
-        lv_textarea_set_text(ta_doorbell_seconds, sec_str);
+    /* --- tab 2: Energie --- */
+    {
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[2], 0, 0, 776);
+        ui_form_note(&f, tr("Stroom/gas worden alleen gebruikt als de energiebron op 'Home Assistant' staat (Integraties). Zon werkt altijd.",
+                            "Power/gas are only used when the energy source is set to 'Home Assistant' (Integrations). Solar always applies."));
+        ui_form_cols(&f, 2);
+        ui_form_t g1 = ui_form_group_begin(&f, 1, tr("STROOM EN GAS", "POWER AND GAS"));
+        ta_ha_power_entity = ha_entity_field(&g1, 1, tr("Stroom nu (W)", "Power now (W)"), "sensor", settings.ha_power_entity, "sensor.power_consumption");
+        ta_ha_gas_entity   = ha_entity_field(&g1, 1, tr("Gasmeter (m³)", "Gas meter (m³)"), "sensor", settings.ha_gas_entity, "sensor.gas_consumption");
+        ui_form_group_end(&g1);
+        ui_form_t g2 = ui_form_group_begin(&f, 1, tr("ZON", "SOLAR"));
+        ta_ha_solar_entity = ha_entity_field(&g2, 1, tr("Zonnepanelen (W)", "Solar production (W)"), "sensor", settings.ha_solar_entity, "sensor.solar_power");
+        ta_ha_solar_total  = ha_entity_field(&g2, 1, tr("Zon totaal (kWh)", "Solar total (kWh)"), "sensor", settings.ha_solar_total_entity, "sensor.solar_energy_total");
+        ui_form_group_end(&g2);
+        ui_form_end(&f);
     }
-    y = ha_field_row(p, y, tr("Camera-URL (MJPEG of JPEG):", "Camera URL (MJPEG or JPEG):"), settings.doorbell_stream_url, tr("http://.../stream.mjpeg of .../current.cgi", "http://.../stream.mjpeg or .../current.cgi"), tw, &ta_doorbell_stream, NULL);
-    /* Camera tile: the HA automation / script / button that starts the
-     * stream before the overlay opens (a Eufy camera streams on request) */
-    y = ha_field_row(p, y, tr("Start bij openen:", "Start on open:"), settings.doorbell_start, "automation.doorbell_start_p2p_stream", tw, &ta_doorbell_start, "automation");
-    y += 8;
+    /* --- tab 3: Deurbel --- */
+    {
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[3], 0, 0, 776);
+        ui_form_cols(&f, 2);
+        ui_form_t g1 = ui_form_group_begin(&f, 1, tr("DEURBEL", "DOORBELL"));
+        ta_doorbell_entity = ha_entity_field(&g1, 1, tr("Trigger-entiteit", "Trigger entity"), "binary_sensor", settings.doorbell_entity, "binary_sensor.deurbel");
+        ta_doorbell_camera = ha_entity_field(&g1, 1, tr("Camera-entiteit", "Camera entity"), "camera", settings.doorbell_camera, "camera.voordeur");
+        ui_form_note(&g1, tr("Wat de deurbel laat afgaan en welke camera je ziet.", "What rings the doorbell and which camera you see."));
+        ui_form_group_end(&g1);
+        ui_form_t g2 = ui_form_group_begin(&f, 1, tr("CAMERA", "CAMERA"));
+        ta_doorbell_stream = ui_form_field(&g2, 1, tr("Camera-URL (MJPEG of JPEG)", "Camera URL (MJPEG or JPEG)"), 0);
+        lv_textarea_set_placeholder_text(ta_doorbell_stream, tr("http://.../stream.mjpeg of .../current.cgi", "http://.../stream.mjpeg or .../current.cgi"));
+        lv_textarea_set_text(ta_doorbell_stream, settings.doorbell_stream_url);
+        /* Camera tile: the HA automation / script / button that starts the stream before the overlay
+         * opens (a Eufy camera streams on request) */
+        ta_doorbell_start = ha_entity_field(&g2, 1, tr("Start bij openen", "Start on open"), "automation", settings.doorbell_start, "automation.doorbell_start_p2p_stream");
+        ta_doorbell_seconds = ui_form_field(&g2, 1, tr("Seconden tonen (3-300)", "Show seconds (3-300)"), 220);
+        { char sec_str[8]; snprintf(sec_str, sizeof sec_str, "%d", settings.doorbell_seconds); lv_textarea_set_text(ta_doorbell_seconds, sec_str); }
+        ta_make_numeric(ta_doorbell_seconds);
+        ui_form_group_end(&g2);
+        ui_form_end(&f);
+    }
+    /* --- tab 4: Trackers --- */
+    {
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[4], 0, 0, 776);
+        ui_form_t g = ui_form_group_begin(&f, 1, "TRACKERS");
+        ha_tracker_row(&g, tr("Tracker A (entiteit)", "Tracker A (entity)"), settings.life360_a_entity, "device_tracker.auto",
+                       settings.life360_a_name, tr("Auto", "Car"), &ta_life360_a_entity, &ta_life360_a_name);
+        ha_tracker_row(&g, tr("Tracker B (entiteit)", "Tracker B (entity)"), settings.life360_b_entity, "device_tracker.google_pixel_6a",
+                       settings.life360_b_name, tr("Telefoon", "Phone"), &ta_life360_b_entity, &ta_life360_b_name);
+        ha_tracker_row(&g, tr("Tracker C (entiteit)", "Tracker C (entity)"), settings.life360_c_entity, "device_tracker.life360_member",
+                       settings.life360_c_name, tr("Persoon", "Person"), &ta_life360_c_entity, &ta_life360_c_name);
+        ui_form_group_end(&g);
+        ui_form_end(&f);
+    }
+    /* --- tab 5: Agenda --- */
+    {
+        ui_form_t f = ui_form_begin(g_ha_tabs.page[5], 0, 0, 776);
+        ui_form_cols(&f, 2);
+        ui_form_t g = ui_form_group_begin(&f, 1, tr("AGENDA", "CALENDAR"));
+        ta_calendar_ha_entity = ha_entity_field(&g, 1, tr("HA-agenda-entiteit", "HA calendar entity"), "calendar", settings.calendar_ha_entity, "calendar.gezin");
+        ui_form_group_end(&g);
+        ui_form_end(&f);
+    }
 
-    /* ── Family / Trackers ── */
-    lsec = lv_label_create(p);
-    lv_obj_set_style_text_color(lsec, lv_color_hex(0x44aaff), 0);
-    lv_obj_set_style_text_font(lsec, SF(22), 0);
-    lv_label_set_text(lsec, tr("Trackers", "Trackers"));
-    lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += 36;
-    y = ha_field_row(p, y, tr("Tracker A entiteit:", "Tracker A entity:"), settings.life360_a_entity, "device_tracker.auto", tw, &ta_life360_a_entity, "device_tracker,person");
-    y = ha_field_row(p, y, tr("Tracker A naam:", "Tracker A name:"), settings.life360_a_name, tr("Auto", "Car"), tw, &ta_life360_a_name, NULL);
-    y = ha_field_row(p, y, tr("Tracker B entiteit:", "Tracker B entity:"), settings.life360_b_entity, "device_tracker.google_pixel_6a", tw, &ta_life360_b_entity, "device_tracker,person");
-    y = ha_field_row(p, y, tr("Tracker B naam:", "Tracker B name:"), settings.life360_b_name, tr("Telefoon", "Phone"), tw, &ta_life360_b_name, NULL);
-    y = ha_field_row(p, y, tr("Tracker C entiteit:", "Tracker C entity:"), settings.life360_c_entity, "device_tracker.life360_member", tw, &ta_life360_c_entity, "device_tracker,person");
-    y = ha_field_row(p, y, tr("Tracker C naam:", "Tracker C name:"), settings.life360_c_name, tr("Persoon", "Person"), tw, &ta_life360_c_name, NULL);
-    y += 8;
-
-    /* ── Calendar ── */
-    lsec = lv_label_create(p);
-    lv_obj_set_style_text_color(lsec, lv_color_hex(0x44aaff), 0);
-    lv_obj_set_style_text_font(lsec, SF(22), 0);
-    lv_label_set_text(lsec, tr("Agenda", "Calendar"));
-    lv_obj_align(lsec, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += 36;
-    y = ha_field_row(p, y, tr("HA-agenda-entiteit:", "HA calendar entity:"), settings.calendar_ha_entity, "calendar.gezin", tw, &ta_calendar_ha_entity, "calendar");
-    y += 16;
-
-    /* Save button */
-    lv_obj_t * b_save = lv_btn_create(p);
-    lv_obj_set_size(b_save, SX(240), SY(50));
-    lv_obj_align(b_save, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_set_style_bg_color(b_save, lv_color_hex(0x2e6e3a), 0);
-    lv_obj_set_style_radius(b_save, 8, 0);
-    lv_obj_add_event_cb(b_save, on_ha_entities_save, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bsl = lv_label_create(b_save);
-    lv_obj_set_style_text_color(bsl, lv_color_hex(0xffffff), 0);
-    lv_label_set_text(bsl, tr("Opslaan & sluiten", "Save & close"));
-    lv_obj_center(bsl);
+    /* Save: below the tabs, for every tab at once */
+    ui_form_t fb = ui_form_begin(p, 4, 70 + 50 + 296 + 8, 776);
+    ui_form_btn_t sb[1] = { { tr("Opslaan & sluiten", "Save & close"), 240, on_ha_entities_save, NULL, 0 } };
+    lv_obj_t * out[1];
+    ui_form_buttons(&fb, sb, 1, out);
+    ha_save_btn = out[0];
+    ui_form_end(&fb);
 }
+
+#ifdef SIM
+/* sim test hooks: the fields of the Home Assistant window; which: 0 IP, 1 port, 2 protocol modes, 3 token,
+ * 4 save button, 10 + i the page of tab i */
+lv_obj_t * settings_integrations_sim_ha_obj(int which) {
+    switch (which) { case 0: return ta_ha_host; case 1: return ta_ha_port; case 2: return ha_proto_modes;
+                     case 3: return ta_ha_token; case 4: return ha_save_btn; }
+    if (which >= 10 && which < 10 + g_ha_tabs.n) return g_ha_tabs.page[which - 10];
+    return NULL;
+}
+#endif
