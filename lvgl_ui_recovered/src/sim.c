@@ -88,6 +88,7 @@ static XImage  * g_x_image   = NULL;
 static uint32_t* g_x_pixels  = NULL;
 static Atom      g_wm_delete = 0;
 static int       g_mouse_x = 0, g_mouse_y = 0, g_mouse_down = 0;
+static int       g_press_seen = 0;   /* a press not yet reported to LVGL (a fast click: press + release before the next read) */
 
 static lv_color_t fb[DISP_HOR * DISP_VER];
 
@@ -158,6 +159,7 @@ static void x11_handle_events(void) {
             case ButtonPress:
                 if (ev.xbutton.button == Button1) {
                     g_mouse_down = 1;
+                    g_press_seen = 1;
                     g_mouse_x = ev.xbutton.x;
                     g_mouse_y = ev.xbutton.y;
                 }
@@ -224,7 +226,11 @@ static void x11_indev_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
     (void)drv;
     data->point.x = g_mouse_x;
     data->point.y = g_mouse_y;
-    data->state = g_mouse_down ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
+    /* A click through VNC / xdotool sends press and release at once; LVGL reads the pointer
+     * only every ~30 ms and would see "released" both times, so the tap (and the wake from
+     * the dim screen) was lost. Report the press once, then the release. */
+    if (g_press_seen) { data->state = LV_INDEV_STATE_PR; g_press_seen = 0; }
+    else data->state = g_mouse_down ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
     if (data->state == LV_INDEV_STATE_PR) ui_mark_activity();
 }
 
