@@ -5,8 +5,9 @@
  * - Where a dot lands on the top of something visible, it now and then stays lying: on a text
  *   (the top of its letters), a button, a picture, and - not on the dim screen, where the tiles
  *   cannot be seen - the top of a tile. Most dots fall on, so it keeps snowing.
- * - A pile grows in small cells and spreads a little to the sides. When a cell gets too high,
- *   the pile slides off sideways and falls out of the screen; a new pile can start there. When
+ * - A pile grows in small cells and spreads a little to the sides. When a cell gets too high
+ *   (a good deal higher than before), the pile breaks up into many small white dots that swirl
+ *   down, faster than the normal snow, and out of the screen; a new pile can start there. When
  *   the screen has as much snow as it may have (it must stay readable), no dot sticks.
  * - Once a second the screen is read again: snow on something that moved or went away falls
  *   straight down out of the screen.
@@ -27,20 +28,24 @@
 #define SN_SURF     40
 #define SN_CELLS    1400                /* pile cells for the whole screen */
 #define SN_CELL     GLU(4)              /* a pile cell is this wide */
-#define SN_HMAX     GLU(8)              /* a cell this high: the pile slides off */
-#define SN_TOTAL    (DISP_HOR * 4)      /* snow lying on the whole screen, at most (sum of cell heights) */
-#define SN_PIECES   16                  /* falling pieces at the same time */
+#define SN_HMAX     GLU(18)             /* a cell this high: the pile breaks up and falls */
+#define SN_TOTAL    (DISP_HOR * 8)      /* snow lying on the whole screen, at most (sum of cell heights) */
+#ifdef TOON1
+#define SN_SPARKS   80                  /* small dots from a broken pile, at the same time */
+#else
+#define SN_SPARKS   140
+#endif
 #define SN_STICK    3                   /* a landing dot stays lying 1 in SN_STICK times */
 
 typedef struct { int16_t x1, x2, y; uint16_t c0, nc; uint8_t keep, tile; } sn_surf_t;
-typedef struct { int16_t x, y, w, h, vx, vy; uint8_t used, wait; } sn_piece_t;
+typedef struct { int16_t x, y; int8_t vx; uint8_t vy, sz, used; } sn_spark_t;
 
 static int16_t s_sn_x[SN_DOTS], s_sn_y[SN_DOTS];
 static uint8_t s_sn_sp[SN_DOTS], s_sn_sz[SN_DOTS];
 static sn_surf_t s_sn_surf[SN_SURF];
 static int s_sn_nsurf = 0, s_sn_ncells = 0;
 static uint8_t s_sn_h[SN_CELLS];
-static sn_piece_t s_sn_piece[SN_PIECES];
+static sn_spark_t s_sn_spark[SN_SPARKS];
 static lv_obj_t * s_sn_cv = NULL;
 static lv_obj_t * s_sn_scr = NULL;
 static int s_sn_on = 0, s_sn_next = 0, s_sn_total = 0;
@@ -180,14 +185,21 @@ static void sn_collect(lv_obj_t * parent, int depth, int dim) {
     }
 }
 
-/* ---- falling pieces: a pile that slides off, or snow that lost what it lay on ---- */
-static void sn_piece_add(int x, int y, int w, int h, int vx, int wait) {
-    for (int i = 0; i < SN_PIECES; i++) {
-        sn_piece_t * p = &s_sn_piece[i];
+/* ---- a broken pile: many small dots that swirl down fast ---- */
+/* Spray the snow of a box (x, y, w, h) as dots, spread over the box. dir: sideways push, or 0. */
+static void sn_spray(int x, int y, int w, int h, int dir) {
+    int n = w * h / (GLU(12) * GLU(4));
+    if (n < 2) n = 2;
+    int sz = GLU(2) < 2 ? 2 : GLU(2);
+    for (int i = 0; i < SN_SPARKS && n > 0; i++) {
+        sn_spark_t * p = &s_sn_spark[i];
         if (p->used) continue;
-        p->x = (int16_t)x; p->y = (int16_t)y; p->w = (int16_t)w; p->h = (int16_t)h;
-        p->vx = (int16_t)vx; p->vy = 0; p->wait = (uint8_t)wait; p->used = 1;
-        return;
+        p->x = (int16_t)(x + (int)(sn_rand() % (uint32_t)(w > 0 ? w : 1)));
+        p->y = (int16_t)(y + (int)(sn_rand() % (uint32_t)(h > 0 ? h : 1)) - sz);
+        p->vx = (int8_t)(dir * (1 + (int)(sn_rand() % 2u)));
+        p->vy = (uint8_t)(GLU(2) + sn_rand() % (uint32_t)(GLU(3) + 1));
+        p->sz = (uint8_t)sz; p->used = 1;
+        n--;
     }
 }
 
@@ -207,22 +219,27 @@ static void sn_release(sn_surf_t * s, int slide) {
         int x = s->x1 + c * SN_CELL, w = per * SN_CELL;
         if (x + w > s->x2 + 1) w = s->x2 + 1 - x;
         sn_dirty(x, s->y - top, x + w - 1, s->y - 1);
-        sn_piece_add(x, s->y - top, w, top, slide ? dir * GLU(3) : 0, slide ? 4 : 0);
+        sn_spray(x, s->y - top, w, top, slide ? dir : 0);
     }
     if (s_sn_total < 0) s_sn_total = 0;
     if (slide) s_sn_slides++; else s_sn_drops++;
 }
 
-static void sn_pieces_step(void) {
-    for (int i = 0; i < SN_PIECES; i++) {
-        sn_piece_t * p = &s_sn_piece[i];
+static void sn_sparks_step(void) {
+    for (int i = 0; i < SN_SPARKS; i++) {
+        sn_spark_t * p = &s_sn_spark[i];
         if (!p->used) continue;
-        int ox = p->x, oy = p->y;
-        if (p->wait) { p->wait--; p->x = (int16_t)(p->x + p->vx); }        /* sliding off */
-        else { p->x = (int16_t)(p->x + p->vx / 2); p->vy = (int16_t)(p->vy + GLU(2)); p->y = (int16_t)(p->y + p->vy); }
-        int x1 = ox < p->x ? ox : p->x, x2 = (ox > p->x ? ox : p->x) + p->w - 1;
-        sn_dirty(x1, oy, x2, p->y + p->h - 1);
-        if (p->y >= DISP_VER) p->used = 0;
+        int ox = p->x, oy = p->y, z = p->sz;
+        int vx = p->vx + (int)(sn_rand() % 3u) - 1;                 /* swirl */
+        int lim = GLU(3) < 2 ? 2 : GLU(3);
+        if (vx > lim) vx = lim;
+        if (vx < -lim) vx = -lim;
+        p->vx = (int8_t)vx;
+        p->x = (int16_t)(ox + vx);
+        if (p->vy < GLU(7)) p->vy++;                                /* faster and faster, up to a limit */
+        p->y = (int16_t)(oy + p->vy);
+        sn_dirty(ox < p->x ? ox : p->x, oy, (ox > p->x ? ox : p->x) + z - 1, p->y + z - 1);
+        if (p->y >= DISP_VER || p->x < -z || p->x >= DISP_HOR) p->used = 0;
     }
 }
 
@@ -275,7 +292,7 @@ static void sn_surfaces_sync(void) {
                     int x = o->x1 + c * SN_CELL, w = per * SN_CELL;
                     if (x + w > o->x2 + 1) w = o->x2 + 1 - x;
                     sn_dirty(x, o->y - top, x + w - 1, o->y - 1);
-                    sn_piece_add(x, o->y - top, w, top, 0, 0);
+                    sn_spray(x, o->y - top, w, top, 0);
                 }
                 s_sn_drops++;
             }
@@ -356,10 +373,11 @@ static void sn_draw_cb(lv_event_t * e) {
             lv_draw_rect(ctx, &d, &a);
         }
     }
-    for (int i = 0; i < SN_PIECES; i++) {
-        sn_piece_t * p = &s_sn_piece[i];
+    for (int i = 0; i < SN_SPARKS; i++) {
+        sn_spark_t * p = &s_sn_spark[i];
         if (!p->used) continue;
-        lv_area_t a = { p->x, p->y, (lv_coord_t)(p->x + p->w - 1), (lv_coord_t)(p->y + p->h - 1) };
+        if (p->x > clip->x2 || p->x + p->sz - 1 < clip->x1 || p->y > clip->y2 || p->y + p->sz - 1 < clip->y1) continue;
+        lv_area_t a = { p->x, p->y, (lv_coord_t)(p->x + p->sz - 1), (lv_coord_t)(p->y + p->sz - 1) };
         lv_draw_rect(ctx, &d, &a);
     }
 }
@@ -371,7 +389,7 @@ static void sn_start(void) {
     s_sn_nsurf = s_sn_ncells = 0; s_sn_total = 0; s_sn_next = 0;
     s_sn_slides = s_sn_drops = s_sn_maxh = 0;
     s_sn_nink = 0;
-    memset(s_sn_piece, 0, sizeof s_sn_piece);
+    memset(s_sn_spark, 0, sizeof s_sn_spark);
     for (int i = 0; i < SN_DOTS; i++) sn_dot_new(i, 0);
     if (!s_sn_cv) {
         s_sn_cv = lv_obj_create(s_overlay);
@@ -388,7 +406,7 @@ static void sn_start(void) {
 static void sn_stop(void) {
     s_sn_on = 0;
     s_sn_nsurf = s_sn_ncells = 0; s_sn_total = 0;
-    memset(s_sn_piece, 0, sizeof s_sn_piece);
+    memset(s_sn_spark, 0, sizeof s_sn_spark);
     if (s_sn_cv) { lv_obj_del(s_sn_cv); s_sn_cv = NULL; }
 }
 
@@ -404,7 +422,7 @@ static void sn_step(void) {
     s_sn_has_ovf = 0;
     /* Another screen, dimmed or not, or once a second: read the screen again */
     if (lv_scr_act() != s_sn_scr || s_tick_counter % (1000 / TICK_MS) == 5) sn_surfaces_sync();
-    sn_pieces_step();
+    sn_sparks_step();
     int every = (SN_DOTS + SN_BATCH - 1) / SN_BATCH;
     for (int n = 0; n < SN_BATCH; n++) {
         int i = s_sn_next;
@@ -424,7 +442,7 @@ static void sn_step(void) {
 void anim_overlay_snow_stats(int * cells, int * maxh, int * slides, int * drops, int * pieces) {
     int c = 0, m = 0, p = 0;
     for (int i = 0; s_sn_on && i < s_sn_ncells; i++) { if (s_sn_h[i]) c++; if (s_sn_h[i] > m) m = s_sn_h[i]; }
-    for (int i = 0; i < SN_PIECES; i++) p += s_sn_piece[i].used;
+    for (int i = 0; i < SN_SPARKS; i++) p += s_sn_spark[i].used;
     if (cells) *cells = c;
     if (maxh) *maxh = m;
     if (slides) *slides = s_sn_slides;
