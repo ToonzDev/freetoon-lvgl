@@ -45,6 +45,8 @@ typedef struct ui_form {
     struct ui_form * up; /* for a group: the form that holds the card */
     lv_obj_t * card;     /* for a group: the card object */
     int up_span;         /* for a group: columns taken in `up` */
+    lv_obj_t * row_cards[UI_FORM_MAX_COLS];   /* group cards of the row in progress: all get the height of the row */
+    int n_cards;
 } ui_form_t;
 
 /* The same sizes everywhere. */
@@ -108,8 +110,36 @@ void ui_form_buttons_left(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_
  * it, each with its label above (STYLEGUIDE section 9). Returns both through the out pointers. */
 void ui_form_ipport(ui_form_t * f, int span, const char * ip_label, const char * port_label,
                     lv_obj_t ** ip, lv_obj_t ** port);
-/* Split "host:port" in `in` into host and port text (port "" when there is none). */
+/* Split "host:port" in `in` into host and port text (port "" when there is none); see hostparse.h. */
 void ui_form_hostport_split(const char * in, char * host, size_t hn, char * port, size_t pn);
+/* The same, with a small button at the right of the wide field (the pick-an-entity button of the Home
+ * Assistant screen); the button is as high as the field and bottom aligned with it. */
+void ui_form_ipport_btn(ui_form_t * f, int span, const char * ip_label, const char * port_label,
+                        const char * btn_text, lv_event_cb_t cb, void * ud,
+                        lv_obj_t ** ip, lv_obj_t ** port, lv_obj_t ** btn);
+/* One field with a small button at its right (same height, bottom aligned). Returns the textarea. */
+lv_obj_t * ui_form_field_btn(ui_form_t * f, int span, const char * label, const char * btn_text,
+                             lv_event_cb_t cb, void * ud, lv_obj_t ** btn);
+
+/* A switch row without a card, for use inside a group card or on its own: the label wraps to two
+ * lines at the left, the switch sits at the right. max_w > 0 limits the row (half width: the
+ * single option of a screen). Returns the switch; dim the whole row with ui_form_enable(lv_obj_get_parent(sw), on). */
+lv_obj_t * ui_form_toggle(ui_form_t * f, int span, const char * label, int on, lv_event_cb_t cb, void * ud, int max_w);
+
+/* An address people open in a browser: a small caption and, under it, the address in the link
+ * colour (SF 22). The caption wraps. Returns the address label. */
+lv_obj_t * ui_form_url(ui_form_t * f, int span, const char * caption, const char * url);
+/* The same address as a QR code (STYLEGUIDE section 9, "Address and QR code"): for a group card.
+ * The QR code sits at the top left, `qr_top` design px below the top of the row (so it lines up with a
+ * field in the card next to it), with `scan_hint` at its right; the caption and the address are
+ * aligned to the bottom of the card, so they stay at the bottom when the card is made as high as its
+ * neighbour. One module is 4 design px (3 px minimum); the white border is 2 modules. Returns the
+ * white box that holds the QR code. */
+lv_obj_t * ui_form_url_qr(ui_form_t * f, int span, int qr_top, const char * scan_hint,
+                          const char * caption, const char * url);
+
+/* Numbered steps: a round number at the left of each wrapped text. */
+void ui_form_steps(ui_form_t * f, int span, const char * const * texts, int n);
 
 /* A card row with a label at the left and a value at the right (read only). Returns the value label. */
 lv_obj_t * ui_form_info(ui_form_t * f, int span, const char * label, const char * value);

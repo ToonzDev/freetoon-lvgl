@@ -274,6 +274,23 @@ everything usable again; the selected tab is the one that was selected before.
 | Button row with the "do it" button at the right | `ui_form_buttons()` | `ui_form.c` |
 | Tabs, one page per tab | `ui_tabs_create()`, build each page with `ui_form_begin(t->page[i], ...)` | `ui_form.c` |
 | See all parts at once | sim screen `win_formgrid` (`ui_form_gallery()`) | `ui_form.c` |
+| IP and port fields (stored as one "ip:port" string) | `ui_form_ipport()`; split / join with `hp_split()` / `hp_join()`, for Home Assistant with a protocol `ha_addr_split()` / `ha_addr_join()` | `ui_form.c`, `hostparse.c` |
+| A field with a small pick button at its right (HA entity) | `ui_form_field_btn()`; with a short second field `ui_form_ipport_btn()` | `ui_form.c` |
+| A switch row without a card, label may wrap (inside a block, or a half-width single option) | `ui_form_toggle(f, span, label, on, cb, ud, max_w)` | `ui_form.c` |
+| An address people open in a browser (blue link text) | `ui_form_url(f, span, caption, url)` | `ui_form.c` |
+| The same as a QR code with a scan hint, caption + address at the bottom of the block | `ui_form_url_qr(f, span, qr_top, hint, caption, url)` | `ui_form.c` |
+| Numbered steps (how to make an API key) | `ui_form_steps(f, span, texts, n)` | `ui_form.c` |
+| Self-test of the forms (layout, switches, address round trip) | sim `formstest`, in CI | `sim.c` |
+
+### Address and QR code (rule, 17 Dec 2026)
+A page people open on another device (the web page on :10081) is shown as a QR code AND as text, in one block
+"Open in a browser": the QR code at the top left, level with the first field of the block next to it, the scan hint
+at its right; "Or type the address in a browser:" and the address in the link colour at the bottom of the block.
+One QR module is 4 design px (3 screen px on a Toon 1 at least) with a white border of two modules: about 22 mm on a
+Toon 1. The screenshot decodes with zbar down to 60 % (Toon 1) and 50 % (Toon 2) of its size.
+
+### Blocks side by side are equally high
+Group cards in one row get the height of the row (`ui_form` does it when the row ends), so their bottoms line up.
 
 Rules for new screens:
 1. If the function has an on/off, it is the header switch with the word "Enable" ("Inschakelen"), never a

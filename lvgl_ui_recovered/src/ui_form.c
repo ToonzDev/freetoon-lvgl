@@ -9,6 +9,7 @@
 #include "display.h"
 #include "theme.h"
 #include "ui_lazy.h"
+#include "hostparse.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -25,6 +26,9 @@ ui_form_t ui_form_begin(lv_obj_t * parent, int x, int y, int w) {
 }
 
 static void row_end(ui_form_t * f) {
+    for (int i = 0; i < f->n_cards; i++)             /* blocks side by side are equally high */
+        if (f->row_cards[i]) lv_obj_set_height(f->row_cards[i], SY(f->row_h));
+    f->n_cards = 0;
     if (f->col > 0 || f->row_h > 0) f->y += f->row_h + f->gap;
     f->col = 0;
     f->row_h = 0;
@@ -176,6 +180,7 @@ void ui_form_group_end(ui_form_t * g) {
     int h = g->y - g->gap + UI_FORM_PAD;     /* last row bottom + padding */
     lv_obj_set_height(g->card, SY(h));
     if (g->up && h > g->up->row_h) g->up->row_h = h;
+    if (g->up && g->up->n_cards < UI_FORM_MAX_COLS) g->up->row_cards[g->up->n_cards++] = g->card;
 }
 
 /* ---- note and buttons ---- */
@@ -228,39 +233,228 @@ void ui_form_buttons_left(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_
 /* ---- address and port ---- */
 
 #define UI_FORM_PORT_W 110
+#define UI_FORM_PICK_W 46    /* the small button at the right of a field */
 
-void ui_form_ipport(ui_form_t * f, int span, const char * ip_label, const char * port_label,
-                    lv_obj_t ** ip, lv_obj_t ** port) {
+static lv_obj_t * pick_button(lv_obj_t * parent, const char * text, int x, int y, lv_event_cb_t cb, void * ud) {
+    lv_obj_t * b = lv_btn_create(parent);
+    lv_obj_set_size(b, SX(UI_FORM_PICK_W), SY(UI_FORM_FIELD_H));
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
+    lv_obj_set_style_radius(b, 6, 0);
+    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+    lv_obj_t * l = lv_label_create(b);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    return b;
+}
+
+static void ipport_impl(ui_form_t * f, int span, const char * ip_label, const char * port_label,
+                        const char * btn_text, lv_event_cb_t cb, void * ud,
+                        lv_obj_t ** ip, lv_obj_t ** port, lv_obj_t ** btn) {
     int x, w;
     slot(f, span, UI_FORM_LABEL_H + UI_FORM_FIELD_H, &x, &w);
     int iw = w - UI_FORM_PORT_W - UI_FORM_GAP;
+    int fw = btn_text ? iw - UI_FORM_PICK_W - 6 : iw;      /* the text field; the button sits in the rest */
     small_label(f->parent, ip_label, x, f->y, iw);
     small_label(f->parent, port_label, x + iw + UI_FORM_GAP, f->y, UI_FORM_PORT_W);
     lv_obj_t * a = lv_textarea_create(f->parent);
-    lv_obj_set_size(a, SX(iw), SY(UI_FORM_FIELD_H));
+    lv_obj_set_size(a, SX(fw), SY(UI_FORM_FIELD_H));
     lv_obj_align(a, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + UI_FORM_LABEL_H));
     lv_textarea_set_one_line(a, true);
     lv_obj_t * b = lv_textarea_create(f->parent);
     lv_obj_set_size(b, SX(UI_FORM_PORT_W), SY(UI_FORM_FIELD_H));
     lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x + iw + UI_FORM_GAP), SY(f->y + UI_FORM_LABEL_H));
     lv_textarea_set_one_line(b, true);
+    if (btn_text) {
+        lv_obj_t * pb = pick_button(f->parent, btn_text, x + iw - UI_FORM_PICK_W, f->y + UI_FORM_LABEL_H, cb, ud);
+        if (btn) *btn = pb;
+    }
     if (ip) *ip = a;
     if (port) *port = b;
 }
 
+void ui_form_ipport(ui_form_t * f, int span, const char * ip_label, const char * port_label,
+                    lv_obj_t ** ip, lv_obj_t ** port) {
+    ipport_impl(f, span, ip_label, port_label, NULL, NULL, NULL, ip, port, NULL);
+}
+
+void ui_form_ipport_btn(ui_form_t * f, int span, const char * ip_label, const char * port_label,
+                        const char * btn_text, lv_event_cb_t cb, void * ud,
+                        lv_obj_t ** ip, lv_obj_t ** port, lv_obj_t ** btn) {
+    ipport_impl(f, span, ip_label, port_label, btn_text, cb, ud, ip, port, btn);
+}
+
+lv_obj_t * ui_form_field_btn(ui_form_t * f, int span, const char * label, const char * btn_text,
+                             lv_event_cb_t cb, void * ud, lv_obj_t ** btn) {
+    int x, w;
+    slot(f, span, UI_FORM_LABEL_H + UI_FORM_FIELD_H, &x, &w);
+    small_label(f->parent, label, x, f->y, w);
+    lv_obj_t * ta = lv_textarea_create(f->parent);
+    lv_obj_set_size(ta, SX(w - UI_FORM_PICK_W - 6), SY(UI_FORM_FIELD_H));
+    lv_obj_align(ta, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + UI_FORM_LABEL_H));
+    lv_textarea_set_one_line(ta, true);
+    lv_obj_t * pb = pick_button(f->parent, btn_text, x + w - UI_FORM_PICK_W, f->y + UI_FORM_LABEL_H, cb, ud);
+    if (btn) *btn = pb;
+    return ta;
+}
+
 void ui_form_hostport_split(const char * in, char * host, size_t hn, char * port, size_t pn) {
-    if (hn) host[0] = 0;
-    if (pn) port[0] = 0;
-    if (!in) return;
-    const char * c = strrchr(in, ':');
-    if (c && strchr(in, ':') == c) {            /* exactly one ':' = host:port (an IPv6 address is left whole) */
-        size_t l = (size_t)(c - in);
-        if (l >= hn) l = hn ? hn - 1 : 0;
-        memcpy(host, in, l); host[l] = 0;
-        snprintf(port, pn, "%s", c + 1);
-    } else {
-        snprintf(host, hn, "%s", in);
+    hp_split(in, host, hn, port, pn);
+}
+
+/* ---- switch row without a card ---- */
+
+lv_obj_t * ui_form_toggle(ui_form_t * f, int span, const char * label, int on, lv_event_cb_t cb, void * ud, int max_w) {
+    int x, w;
+    slot(f, span, 46, &x, &w);
+    if (max_w > 0 && max_w < w) w = max_w;
+    lv_obj_t * row = lv_obj_create(f->parent);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, SX(w), SY(46));
+    lv_obj_align(row, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * l = lv_label_create(row);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_obj_set_width(l, SX(w - 90));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(l, label);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t * sw = lv_switch_create(row);
+    if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
+    if (cb) lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, ud);
+    return sw;
+}
+
+/* ---- address people open in a browser ---- */
+
+static int measure_h(lv_obj_t * l) {       /* design px height of a wrapped label, after LVGL laid it out */
+    lv_obj_update_layout(l);
+    return (int)lv_obj_get_height(l) * DESIGN_VER / DISP_VER + 1;
+}
+
+lv_obj_t * ui_form_url(ui_form_t * f, int span, const char * caption, const char * url) {
+    int x, w;
+    slot(f, span, 0, &x, &w);
+    int y = f->y;
+    if (caption && caption[0]) {
+        lv_obj_t * c = lv_label_create(f->parent);
+        lv_obj_set_style_text_color(c, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(c, SF(14), 0);
+        lv_obj_set_width(c, SX(w));
+        lv_label_set_long_mode(c, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(c, caption);
+        lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
+        y += measure_h(c) + 2;
     }
+    lv_obj_t * u = lv_label_create(f->parent);
+    lv_obj_set_style_text_color(u, lv_color_hex(THEME_ACCENT_BLUE), 0);
+    lv_obj_set_style_text_font(u, SF(22), 0);
+    lv_obj_set_width(u, SX(w));
+    lv_label_set_long_mode(u, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(u, url);
+    lv_obj_align(u, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
+    y += measure_h(u);
+    if (y - f->y > f->row_h) f->row_h = y - f->y;
+    return u;
+}
+
+/* The number of modules per side of a QR code of `len` bytes at error correction M (byte mode):
+ * version v holds 14, 26, 42, 62, 84, 106, 122, 152, 180, 213 bytes and has 17 + 4 v modules. */
+static int qr_modules(int len) {
+    static const int cap[10] = { 14, 26, 42, 62, 84, 106, 122, 152, 180, 213 };
+    for (int v = 0; v < 10; v++) if (len <= cap[v]) return 21 + 4 * v;
+    return 0;
+}
+
+lv_obj_t * ui_form_url_qr(ui_form_t * f, int span, int qr_top, const char * scan_hint,
+                          const char * caption, const char * url) {
+    int x, w;
+    int mods = qr_modules((int)strlen(url));
+    int mod = SX(4) < 3 ? 3 : SX(4);                       /* px per module on this display (>= 3) */
+    int box_px = (mods + 4) * mod;                         /* white box with a border of 2 modules */
+    int box_d = box_px * DESIGN_VER / DISP_VER + 1;        /* the same in design px, for the layout */
+    slot(f, span, qr_top + box_d + 10 + 52, &x, &w);
+    lv_obj_t * box = lv_obj_create(f->parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, box_px, box_px);
+    lv_obj_set_style_bg_color(box, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(box, 4, 0);
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + qr_top));
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    if (mods) {
+        lv_obj_t * qr = lv_qrcode_create(box, mods * mod, lv_color_hex(0x000000), lv_color_hex(0xffffff));
+        lv_obj_center(qr);
+        lv_obj_clear_flag(qr, LV_OBJ_FLAG_CLICKABLE);
+        lv_qrcode_update(qr, url, (uint32_t)strlen(url));
+    }
+    if (scan_hint && scan_hint[0]) {
+        lv_obj_t * h = lv_label_create(f->parent);
+        lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(h, SF(16), 0);
+        int hx = x + box_d + 14;
+        lv_obj_set_width(h, SX(w - box_d - 14));
+        lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(h, scan_hint);
+        lv_obj_align(h, LV_ALIGN_TOP_LEFT, SX(hx), SY(f->y + qr_top + 4));
+    }
+    /* caption + address in one block, aligned to the bottom of the card */
+    lv_obj_t * blk = lv_obj_create(f->parent);
+    lv_obj_remove_style_all(blk);
+    lv_obj_set_size(blk, SX(w), SY(52));
+    lv_obj_align(blk, LV_ALIGN_BOTTOM_LEFT, SX(x), -SY(f->up ? UI_FORM_PAD : 0));
+    lv_obj_clear_flag(blk, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t * c = lv_label_create(blk);
+    lv_obj_set_style_text_color(c, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(c, SF(14), 0);
+    lv_obj_set_width(c, SX(w));
+    lv_label_set_long_mode(c, LV_LABEL_LONG_DOT);
+    lv_label_set_text(c, caption ? caption : "");
+    lv_obj_align(c, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_t * u = lv_label_create(blk);
+    lv_obj_set_style_text_color(u, lv_color_hex(THEME_ACCENT_BLUE), 0);
+    lv_obj_set_style_text_font(u, SF(22), 0);
+    lv_obj_set_width(u, SX(w));
+    lv_label_set_long_mode(u, LV_LABEL_LONG_DOT);
+    lv_label_set_text(u, url);
+    lv_obj_align(u, LV_ALIGN_TOP_LEFT, 0, SY(22));
+    return box;
+}
+
+/* ---- numbered steps ---- */
+
+void ui_form_steps(ui_form_t * f, int span, const char * const * texts, int n) {
+    int x, w;
+    slot(f, span, 0, &x, &w);
+    int y = f->y;
+    for (int i = 0; i < n; i++) {
+        lv_obj_t * t = lv_label_create(f->parent);
+        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(t, SF(14), 0);
+        lv_obj_set_width(t, SX(w - 32));
+        lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(t, texts[i]);
+        lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(x + 32), SY(y));
+        int th = measure_h(t);
+        lv_obj_t * b = lv_obj_create(f->parent);
+        lv_obj_remove_style_all(b);
+        lv_obj_set_size(b, SX(22), SX(22));
+        lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_ACCENT), 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
+        lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t * nl = lv_label_create(b);
+        lv_obj_set_style_text_color(nl, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(nl, SF(14), 0);
+        lv_label_set_text_fmt(nl, "%d", i + 1);
+        lv_obj_center(nl);
+        y += (th > 22 ? th : 22) + 4;
+    }
+    if (y - f->y > f->row_h) f->row_h = y - f->y;
 }
 
 /* ---- info row ---- */
@@ -337,7 +531,9 @@ lv_obj_t * ui_form_modes(ui_form_t * f, const char * label, const char * const *
     lv_obj_set_style_text_font(l, SF(18), 0);
     lv_label_set_text(l, label);
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + 12));
-    const int bw = 150, bg = 8;
+    const int bg = 8;
+    int bw = 150;                                         /* narrower in a narrow block, so label and buttons both fit */
+    if (n > 0 && (w - 110 - (n - 1) * bg) / n < bw) bw = (w - 110 - (n - 1) * bg) / n;
     lv_obj_t * m = lv_obj_create(f->parent);
     lv_obj_set_size(m, SX(n * bw + (n - 1) * bg), SY(UI_FORM_BTN_H));
     lv_obj_align(m, LV_ALIGN_TOP_LEFT, SX(x + w - (n * bw + (n - 1) * bg)), SY(f->y));

@@ -67,8 +67,10 @@
 #include <stdlib.h>
 #include "settings_internal.h"
 #include "ui_form.h"
+#include "hostparse.h"
 
 static lv_obj_t * ta_master   = NULL;
+static lv_obj_t * ta_master_port = NULL;   /* the port of the other Toon; stored together with the IP as ip:port */
 static lv_obj_t * ta_master_user = NULL;
 static lv_obj_t * ta_master_pass = NULL;
 static lv_obj_t * sw_client   = NULL;
@@ -296,12 +298,20 @@ static void client_check_tick(void) {
     if (ok) client_apply_save();
 }
 
+/* The address of the other Toon as it is stored: the IP field and the port field joined ("ip" or "ip:port"). */
+static void client_master_text(char * out, size_t n) {
+    hp_join(ta_master ? lv_textarea_get_text(ta_master) : "",
+            ta_master_port ? lv_textarea_get_text(ta_master_port) : "", out, n);
+}
+
 void on_client_apply(lv_event_t * e) {
     (void)e;
     int on = sw_client ? lv_obj_has_state(sw_client, LV_STATE_CHECKED) : settings.client_mode;
     if (!on || !ta_master || !lbl_client_status) { client_apply_save(); return; }
     if (client_check_state == 1) return;                /* already checking */
-    const char * h = lv_textarea_get_text(ta_master);
+    char hbuf[sizeof client_check_host];
+    client_master_text(hbuf, sizeof hbuf);
+    const char * h = hbuf;
     const char * u = ta_master_user ? lv_textarea_get_text(ta_master_user) : "";
     const char * pw = ta_master_pass ? lv_textarea_get_text(ta_master_pass) : "";
     snprintf(client_check_host, sizeof client_check_host, "%s", h ? h : "");
@@ -325,8 +335,9 @@ void on_client_apply(lv_event_t * e) {
 static void client_apply_save(void) {
     if (sw_client) settings.client_mode = lv_obj_has_state(sw_client, LV_STATE_CHECKED) ? 1 : 0;
     if (ta_master) {
-        const char * h = lv_textarea_get_text(ta_master);
-        snprintf(settings.master_host, sizeof settings.master_host, "%s", h ? h : "");
+        char hbuf[sizeof settings.master_host];
+        client_master_text(hbuf, sizeof hbuf);
+        snprintf(settings.master_host, sizeof settings.master_host, "%s", hbuf);
     }
     if (ta_master_user) {
         const char * u = lv_textarea_get_text(ta_master_user);
@@ -346,95 +357,71 @@ void open_client_modal(lv_event_t * e) {
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    int y = 70;
 
     sw_client = modal_add_enable(tr("Inschakelen", "Enable"), settings.client_mode, NULL, NULL);
-    modal_set_subtitle(tr("Spiegel een master-Toon", "Mirror a master Toon"));
+    modal_set_subtitle(tr("Spiegel een andere Toon", "Mirror another Toon"));
 
-    lv_obj_t * lbl = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl, SF(22), 0);
-    lv_label_set_text(lbl, tr("Master-IP:", "Master IP:"));
-    lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_master = lv_textarea_create(p); ta_make_numeric(ta_master);
-    lv_obj_set_size(ta_master, SX(400), SY(44));
-    lv_obj_align(ta_master, LV_ALIGN_TOP_LEFT, SX(200), y - 4);
-    lv_textarea_set_one_line(ta_master, true);
-    lv_textarea_set_text(ta_master, settings.master_host);
-    y += 64;
-
-    /* The master's web login (its Settings > Webtoegang), if it has one. */
-    lv_obj_t * lu = lv_label_create(p);
-    lv_obj_set_style_text_color(lu, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lu, SF(22), 0);
-    lv_label_set_text(lu, tr("Web-gebruiker:", "Web user:"));
-    lv_obj_align(lu, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_master_user = lv_textarea_create(p);
-    lv_obj_set_size(ta_master_user, SX(400), SY(44));
-    lv_obj_align(ta_master_user, LV_ALIGN_TOP_LEFT, SX(200), y - 4);
-    lv_textarea_set_one_line(ta_master_user, true);
+    /* STYLEGUIDE section 9: blocks, IP and port as two fields, the restart button orange at the right. The
+     * content starts a little lower than usual so the subtitle under the title has room. */
+    ui_form_t f = ui_form_begin(p, 4, 88, 776);
+    ui_form_note(&f, tr("Deze Toon laat het scherm van een andere Toon zien en bedient die. Hij gebruikt zelf geen sensoren of koppelingen.",
+                        "This Toon shows the screen of another Toon and controls it. It uses no sensors or integrations of its own."));
+    ui_form_cols(&f, 2);
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("ANDERE TOON", "OTHER TOON"));
+    ui_form_ipport(&g1, 1, tr("IP-adres", "IP address"), tr("Poort", "Port"), &ta_master, &ta_master_port);
+    ta_make_numeric(ta_master);
+    ta_make_numeric(ta_master_port);
+    {
+        char hp[64], pt[16];
+        hp_split(settings.master_host, hp, sizeof hp, pt, sizeof pt);
+        lv_textarea_set_text(ta_master, hp);
+        lv_textarea_set_text(ta_master_port, pt);
+        lv_textarea_set_placeholder_text(ta_master_port, "10081");
+    }
+    ui_form_note(&g1, tr("Op de andere Toon hoef je niets in te stellen: het werkt meteen met een freetoon of een gewone Toon.",
+                         "Nothing needs to be set on the other Toon: it works at once with a freetoon or a standard Toon."));
+    ui_form_group_end(&g1);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("INLOGGEN OP DE ANDERE TOON", "LOGIN ON THE OTHER TOON"));
+    ta_master_user = ui_form_field(&g2, 1, tr("Gebruiker", "User"), 0);
     lv_textarea_set_text(ta_master_user, settings.master_web_user);
-    y += 60;
-
-    lv_obj_t * lpw = lv_label_create(p);
-    lv_obj_set_style_text_color(lpw, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lpw, SF(22), 0);
-    lv_label_set_text(lpw, tr("Web-wachtw.:", "Web password:"));
-    lv_obj_align(lpw, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_master_pass = lv_textarea_create(p);
-    lv_obj_set_size(ta_master_pass, SX(400), SY(44));
-    lv_obj_align(ta_master_pass, LV_ALIGN_TOP_LEFT, SX(200), y - 4);
-    lv_textarea_set_one_line(ta_master_pass, true);
+    ta_master_pass = ui_form_field(&g2, 1, tr("Wachtwoord", "Password"), 0);
     lv_textarea_set_password_mode(ta_master_pass, true);
     lv_textarea_set_text(ta_master_pass, settings.master_web_pass);
-    y += 64;
-
-    lv_obj_t * lnote = lv_label_create(p);
-    lv_obj_set_style_text_color(lnote, lv_color_hex(0x88aabb), 0);
-    lv_obj_set_style_text_font(lnote, SF(16), 0);
-    lv_label_set_text(lnote, tr("Gebruiker en wachtwoord van Webtoegang op de master (leeg als die geen login heeft).",
-                                "User and password of Web Access on the master (empty if it has no login)."));
-    lv_obj_align(lnote, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += 40;
-
-    lv_obj_t * hint = lv_label_create(p);
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
-    lv_obj_set_style_text_font(hint, SF(18), 0);
-    lv_label_set_text(hint,
-        tr("Deze Toon wordt een alleen-weergave-slave: hij toont de thermostaat/\n"
-           "ketel/lucht/gordijnen van de master en stuurt bediening terug, zonder\n"
-           "lokale sensoren of integraties. Voer het IP van de master-Toon in\n"
-           "(een Android-tablet kan in plaats daarvan http://<master>:10081 openen).",
-           "This Toon becomes a display-only slave: it shows the master's\n"
-           "thermostat/boiler/air/curtains and sends control back to it, with\n"
-           "no local sensors or integrations. Enter the master Toon's IP\n"
-           "(an Android tablet can instead just open http://<master>:10081 )."));
-    lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += 110;
-
-    lv_obj_t * btn = lv_btn_create(p);
-    lv_obj_set_size(btn, (DISP_VER < 600 ? 230 : SX(240)), SY(50));
-    lv_obj_align(btn, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_set_style_bg_color(btn, lv_color_hex(0x3a6090), 0);
-    lv_obj_add_event_cb(btn, on_client_apply, LV_EVENT_CLICKED, NULL);
+    ui_form_note(&g2, tr("Alleen als de andere Toon een login heeft (Webtoegang). Anders leeg laten.",
+                         "Only when the other Toon has a login (Web access). Otherwise leave empty."));
+    ui_form_group_end(&g2);
+    ui_form_cols(&f, 1);
+    ui_form_url(&f, 1, tr("Geen tweede Toon? Bedien de Toon dan via een browser, bv. op een Android-tablet, telefoon of pc:",
+                          "No second Toon? Then control the Toon from a browser, e.g. on an Android tablet, phone or PC:"),
+                tr("http://<ip-van-de-andere-toon>:10081", "http://<ip-of-the-other-toon>:10081"));
+    ui_form_newline(&f);
+    int yrow = f.y;
+    ui_form_btn_t bt[1] = { { tr("Toepassen & herstarten", "Apply & restart"), 280, on_client_apply, NULL, UI_FORM_BTN_RESTART } };
+    lv_obj_t * out[1];
+    ui_form_buttons(&f, bt, 1, out);
+    btn_client_apply = out[0];
     /* The switch is only stored by this button: it must stay usable while the switch is off,
      * or client mode could never be switched off. */
-    ui_page_gate_exempt(sw_client, btn);
-    lv_obj_t * bl = lv_label_create(btn);
-    lv_label_set_text(bl, tr("Toepassen & herstarten", "Apply & restart"));
-    lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);
-    lv_obj_center(bl);
-    btn_client_apply = btn;
+    ui_page_gate_exempt(sw_client, btn_client_apply);
+    ui_form_end(&f);
 
-    /* the master check's result, under the button */
+    /* the result of the check of the other Toon: at the left of the button, in the free part of its row */
     lbl_client_status = lv_label_create(p);
-    lv_obj_set_style_text_font(lbl_client_status, SF(18), 0);
-    lv_obj_set_width(lbl_client_status, SX(780));
+    lv_obj_set_style_text_font(lbl_client_status, SF(16), 0);
+    lv_obj_set_width(lbl_client_status, SX(470));
     lv_label_set_long_mode(lbl_client_status, LV_LABEL_LONG_WRAP);
     lv_label_set_text(lbl_client_status, "");
-    lv_obj_align(lbl_client_status, LV_ALIGN_TOP_LEFT, SX(4), y + SY(60));
+    lv_obj_align(lbl_client_status, LV_ALIGN_TOP_LEFT, SX(4), SY(yrow + 4));
     client_check_state = 0;
     modal_tick_fn = client_check_tick;
     modal_timer = lv_timer_create(modal_timer_cb, 300, NULL);
 }
 
+#ifdef SIM
+/* sim test hooks: the fields and the stored string of the Client mode window */
+lv_obj_t * settings_clients_sim_obj(int which) {
+    switch (which) { case 0: return ta_master; case 1: return ta_master_port; case 2: return ta_master_user;
+                     case 3: return ta_master_pass; case 4: return btn_client_apply; case 5: return sw_client; }
+    return NULL;
+}
+#endif

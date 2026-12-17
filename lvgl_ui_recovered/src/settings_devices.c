@@ -68,6 +68,7 @@
 #include <stdlib.h>
 #include "settings_internal.h"
 #include "ui_form.h"
+#include "hostparse.h"
 /* Marketplace tile-tap: push the marketplace browser screen onto the
  * navigation stack. The browser does its own HTTP fetch in a background
  * thread, so this returns immediately. */
@@ -435,6 +436,7 @@ void open_domoticz(lv_event_t * e) {
  * status. */
 void ft_lan_ip(char * out, size_t n);
 static lv_obj_t * ta_homey_host = NULL;
+static lv_obj_t * ta_homey_port = NULL;   /* the address is stored as one string (ip or ip:port); the screen shows two fields */
 static lv_obj_t * ta_homey_key  = NULL;
 static lv_obj_t * lbl_homey_result = NULL;
 static lv_obj_t * lbl_homey_status = NULL;
@@ -451,6 +453,17 @@ static volatile int g_homey_test_rc   = 0;
  * replaced once the poller connects, or when the address or key is changed
  * via the web page. */
 static int g_homey_result_err = 0;
+/* The address as stored: the IP field and the port field joined; and the other way round. */
+static void homey_host_text(char * out, size_t n) {
+    hp_join(ta_homey_host ? lv_textarea_get_text(ta_homey_host) : "",
+            ta_homey_port ? lv_textarea_get_text(ta_homey_port) : "", out, n);
+}
+static void homey_host_set(const char * str) {
+    char h[sizeof settings.homey_host], pt[16];
+    hp_split(str, h, sizeof h, pt, sizeof pt);
+    if (ta_homey_host) lv_textarea_set_text(ta_homey_host, h);
+    if (ta_homey_port) lv_textarea_set_text(ta_homey_port, pt);
+}
 static const char * homey_hint(void) {
     return tr("Vul adres en API-sleutel in en kies Opslaan + testen.",
               "Enter the address and API key, then Save + test.");
@@ -482,10 +495,12 @@ static void homey_show_result(int rc) {
 
 static void homey_tick(void) {
     /* Follow a change made via the web page, unless that field was edited here. */
+    char shown_now[sizeof settings.homey_host];
+    homey_host_text(shown_now, sizeof shown_now);
     if (ta_homey_host && strcmp(settings.homey_host, homey_shown_host) != 0 &&
-        !strcmp(lv_textarea_get_text(ta_homey_host), homey_shown_host)) {
+        !strcmp(shown_now, homey_shown_host)) {
         snprintf(homey_shown_host, sizeof homey_shown_host, "%s", settings.homey_host);
-        lv_textarea_set_text(ta_homey_host, homey_shown_host);
+        homey_host_set(homey_shown_host);
         if (lbl_homey_result && !g_homey_test_busy) { lv_label_set_text(lbl_homey_result, homey_hint()); g_homey_result_err = 0; }
     }
     if (ta_homey_key) {
@@ -540,8 +555,9 @@ static void on_homey_enabled_change(lv_event_t * e) {
 static void on_homey_apply_click(lv_event_t * e) {
     (void)e;
     if (!lbl_homey_result) return;
-    const char * h = lv_textarea_get_text(ta_homey_host);
-    if (h && strcmp(h, homey_shown_host) != 0) {
+    char h[sizeof settings.homey_host];
+    homey_host_text(h, sizeof h);
+    if (strcmp(h, homey_shown_host) != 0) {
         snprintf(settings.homey_host, sizeof settings.homey_host, "%s", h);
         snprintf(homey_shown_host, sizeof homey_shown_host, "%s", h);
     }
@@ -579,93 +595,91 @@ static void on_homey_apply_click(lv_event_t * e) {
     else { g_homey_test_busy = 0; lv_label_set_text(lbl_homey_result, tr("Test kon niet starten.", "Could not start the test.")); }
 }
 
-static lv_obj_t * homey_label(lv_obj_t * p, int y, const char * txt, int font, uint32_t color) {
-    lv_obj_t * l = lv_label_create(p);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
-    lv_obj_set_style_text_font(l, SF(font), 0);
-    lv_obj_set_width(l, SX(770));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_label_set_text(l, txt);
-    return l;
-}
-
 void open_homey(lv_event_t * e) {
     (void)e;
     g_homey_test_done = 0;   /* a test still running from a closed modal: drop its result */
     lv_obj_t * p = modal_open("Homey", 600);
-    int is_t1 = (DISP_VER < 600);
-    int y = is_t1 ? 60 : 70;
+    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(p, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
 
     sw_homey = modal_add_enable(tr("Inschakelen", "Enable"), settings.enable_homey, on_homey_enabled_change, NULL);
 
-    lv_obj_t * lh = lv_label_create(p);
-    lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lh, SF(22), 0);
-    lv_label_set_text(lh, tr("Adres (ip):", "Address (ip):"));
-    lv_obj_align(lh, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
-    ta_homey_host = lv_textarea_create(p); ta_make_numeric(ta_homey_host);
-    lv_obj_set_size(ta_homey_host, SX(420), SY(44));
-    lv_obj_align(ta_homey_host, LV_ALIGN_TOP_LEFT, SX(260), y);
-    lv_textarea_set_one_line(ta_homey_host, true);
-    lv_textarea_set_placeholder_text(ta_homey_host, "192.168.1.50");
-    lv_textarea_set_text(ta_homey_host, settings.homey_host);
+    /* STYLEGUIDE section 9: blocks. The address (IP and port, two fields) next to the steps to make the API key. */
+    ui_form_t f = ui_form_begin(p, 4, 70, 776);
+    ui_form_cols(&f, 2);
+    ui_form_t g1 = ui_form_group_begin(&f, 1, "HOMEY");
+    ui_form_ipport(&g1, 1, tr("IP-adres", "IP address"), tr("Poort", "Port"), &ta_homey_host, &ta_homey_port);
+    ta_make_numeric(ta_homey_host);
+    ta_make_numeric(ta_homey_port);
     snprintf(homey_shown_host, sizeof homey_shown_host, "%s", settings.homey_host);
-    y += is_t1 ? 48 : 58;
-
-    lv_obj_t * lk = lv_label_create(p);
-    lv_obj_set_style_text_color(lk, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lk, SF(22), 0);
-    lv_label_set_text(lk, tr("API-sleutel:", "API key:"));
-    lv_obj_align(lk, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
-    ta_homey_key = lv_textarea_create(p);
-    lv_obj_set_size(ta_homey_key, SX(420), SY(44));
-    lv_obj_align(ta_homey_key, LV_ALIGN_TOP_LEFT, SX(260), y);
-    lv_textarea_set_one_line(ta_homey_key, true);
+    homey_host_set(settings.homey_host);
+    /* the answer of the test and the live status of the poller, under the address (the block has the room):
+     * created with their longest text so the block is high enough for three and two lines */
+    g_homey_result_err = 0;
+    lbl_homey_result = ui_form_note(&g1, tr("Fout: API-sleutel geweigerd (verkeerde sleutel of te weinig rechten).",
+                                            "Error: API key rejected (wrong key or missing permissions)."));
+    lv_label_set_text(lbl_homey_result, homey_hint());
+    lbl_homey_status = ui_form_note(&g1, tr("Status: verbonden - 42 apparaten, 8 flows (3s geleden bijgewerkt)",
+                                            "Status: connected - 42 devices, 8 flows (updated 3s ago)"));
+    lv_label_set_text(lbl_homey_status, "");
+    ui_form_group_end(&g1);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("API-SLEUTEL MAKEN", "MAKE THE API KEY"));
+    ta_homey_key = ui_form_field(&g2, 1, tr("Sleutel", "Key"), 0);
     lv_textarea_set_password_mode(ta_homey_key, true);
     lv_textarea_set_max_length(ta_homey_key, 159);
     lv_obj_set_scrollbar_mode(ta_homey_key, LV_SCROLLBAR_MODE_OFF);   /* ~110 masked chars overflow */
     lv_textarea_set_placeholder_text(ta_homey_key, "API key");
     homey_get_key(homey_shown_key, sizeof homey_shown_key);
     if (homey_shown_key[0]) lv_textarea_set_text(ta_homey_key, homey_shown_key);
-    y += is_t1 ? 52 : 62;
-
-    lv_obj_t * b_apply = lv_btn_create(p);
-    lv_obj_set_size(b_apply, SX(220), SY(48));
-    lv_obj_align(b_apply, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_set_style_bg_color(b_apply, lv_color_hex(0xc06030), 0);
-    lv_obj_add_event_cb(b_apply, on_homey_apply_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * la = lv_label_create(b_apply); lv_label_set_text(la, tr("Opslaan + testen", "Save + test")); lv_obj_center(la);
-    y += is_t1 ? 56 : 64;
-
-    g_homey_result_err = 0;
-    lbl_homey_result = homey_label(p, y, homey_hint(), 18, 0xa8c4dc);
-    y += is_t1 ? 44 : 50;
-    lbl_homey_status = homey_label(p, y, "", 18, 0xa8c4dc);
-    y += is_t1 ? 44 : 50;
+    const char * steps[3] = {
+        tr("Open de Homey web-app (my.homey.app).", "Open the Homey web app (my.homey.app)."),
+        tr("Ga naar Instellingen > API-sleutels en maak een sleutel.", "Go to Settings > API keys and make a key."),
+        tr("Geef de sleutel deze rechten: apparaten bekijken + bedienen, zones bekijken, flows bekijken + starten.",
+           "Give the key these permissions: view + control devices, view zones, view + start flows."),
+    };
+    ui_form_steps(&g2, 1, steps, 3);
     {
-        char ip[40], help[480];
+        char ip[40], url[72];
         ft_lan_ip(ip, sizeof ip);
-        snprintf(help, sizeof help,
-                 tr("API-sleutel maken: Homey web-app (my.homey.app) > Instellingen > API-sleutels. "
-                    "Rechten: apparaten bekijken + bedienen, zones bekijken, flows bekijken + starten. "
-                    "Plakken gaat makkelijker in een browser: http://%s:10081/homey",
-                    "Create an API key in the Homey web app (my.homey.app) > Settings > API keys. "
-                    "Permissions: view + control devices, view zones, view + start flows. "
-                    "Easier to paste in a browser: http://%s:10081/homey"),
-                 ip[0] ? ip : "<toon-ip>");
-        homey_label(p, y, help, 16, 0x8090a0);
+        snprintf(url, sizeof url, "http://%s:10081/homey", ip[0] ? ip : "<toon-ip>");
+        ui_form_url(&g2, 1, tr("Plakken gaat makkelijker in een browser:", "Pasting is easier in a browser:"), url);
     }
+    ui_form_group_end(&g2);
+    ui_form_cols(&f, 1);
+    ui_form_btn_t bt[1] = { { tr("Opslaan + testen", "Save + test"), 240, on_homey_apply_click, NULL, 0 } };
+    ui_form_buttons(&f, bt, 1, NULL);
+    ui_form_end(&f);
 
     homey_tick();
     modal_tick_fn = homey_tick;
     modal_timer = lv_timer_create(modal_timer_cb, 1000, NULL);
 }
 
+#ifdef SIM
+/* sim test hooks: the fields of the Homey window */
+lv_obj_t * settings_devices_sim_obj(int which) {
+    switch (which) { case 0: return ta_homey_host; case 1: return ta_homey_port; case 2: return ta_homey_key;
+                     case 3: return lbl_homey_result; case 4: return lbl_homey_status; }
+    return NULL;
+}
+void settings_devices_sim_homey_host(char * out, size_t n) { homey_host_text(out, n); }
+#endif
+
 /* Philips Hue config & pairing modal */
 static lv_obj_t * ta_hue_host = NULL;
+static lv_obj_t * ta_hue_port = NULL;
+static lv_obj_t * btn_hue_test = NULL;
 static lv_obj_t * lbl_hue_token = NULL;
 static lv_obj_t * lbl_hue_result = NULL;
+
+/* The bridge address is stored as one string (ip or ip:port); the screen shows two fields. */
+static void hue_host_from_fields(void) {
+    if (!ta_hue_host) return;
+    hp_join(lv_textarea_get_text(ta_hue_host), ta_hue_port ? lv_textarea_get_text(ta_hue_port) : "",
+            settings.hue_host, sizeof settings.hue_host);
+}
+static void hue_result_color(uint32_t c) { if (lbl_hue_result) lv_obj_set_style_text_color(lbl_hue_result, lv_color_hex(c), 0); }
 
 static void on_hue_enabled_change(lv_event_t * e) {
     settings.hue_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
@@ -711,6 +725,7 @@ static void * hue_job_thread(void * arg) {
     return NULL;
 }
 static void hue_job_start(int kind) {
+    hue_result_color(THEME_TEXT_DIM);
     g_hue_job_kind = kind;
     snprintf(g_hue_job_host, sizeof g_hue_job_host, "%s", settings.hue_host);
     snprintf(g_hue_job_user, sizeof g_hue_job_user, "%s", settings.hue_user);
@@ -722,6 +737,7 @@ static void hue_job_start(int kind) {
 
 static void hue_show_test(int rc) {
     if (!lbl_hue_result) return;
+    hue_result_color(rc >= 0 ? UI_OK : UI_BAD);
     if (rc >= 0) {
         lv_label_set_text_fmt(lbl_hue_result, tr("Verbonden - %d lampen gevonden", "Connected - %d lights found"), rc);
         extern int hue_start(void);
@@ -735,6 +751,8 @@ static void hue_show_test(int rc) {
 }
 
 static void hue_show_pair(int rc, const char * token, const char * err) {
+    hue_result_color(rc == 0 && token[0] ? UI_OK : rc == 1 ? UI_AMBER : UI_BAD);
+    if (rc == 0 && token[0] && btn_hue_test) ui_form_enable(btn_hue_test, 1);   /* paired: Test is of use now */
     if (rc == 0 && token[0]) {
         /* the bridge whose token this is (the field may have been edited meanwhile) */
         snprintf(settings.hue_host, sizeof(settings.hue_host), "%s", g_hue_job_host);
@@ -768,8 +786,7 @@ static void hue_tick(void) {
 static void on_hue_test_click(lv_event_t * e) {
     (void)e;
     if (g_hue_job_busy) return;   /* the label already says what is running */
-    const char * h = ta_hue_host ? lv_textarea_get_text(ta_hue_host) : settings.hue_host;
-    snprintf(settings.hue_host, sizeof(settings.hue_host), "%s", h ? h : "");
+    hue_host_from_fields();
     settings_save();
 
     if (!lbl_hue_result) return;
@@ -789,8 +806,7 @@ static void on_hue_test_click(lv_event_t * e) {
 static void on_hue_pair_click(lv_event_t * e) {
     (void)e;
     if (g_hue_job_busy) return;   /* the label already says what is running */
-    const char * h = ta_hue_host ? lv_textarea_get_text(ta_hue_host) : settings.hue_host;
-    snprintf(settings.hue_host, sizeof(settings.hue_host), "%s", h ? h : "");
+    hue_host_from_fields();
 
     if (!settings.hue_host[0]) {
         if (lbl_hue_result) lv_label_set_text(lbl_hue_result, tr("Vul eerst het IP-adres in.", "Enter IP address first."));
@@ -804,69 +820,68 @@ static void on_hue_pair_click(lv_event_t * e) {
 void open_hue(lv_event_t * e) {
     (void)e;
     lv_obj_t * p = modal_open("Philips Hue", 560);
-    int is_t1 = (DISP_VER < 600);
-    int y = is_t1 ? 60 : 70;
+    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(p, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
 
     modal_add_enable(tr("Inschakelen", "Enable"), settings.hue_enabled, on_hue_enabled_change, NULL);
 
-    lv_obj_t * lh = lv_label_create(p);
-    lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lh, SF(22), 0);
-    lv_label_set_text(lh, tr("Bridge IP-adres:", "Bridge IP address:"));
-    lv_obj_align(lh, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
-    ta_hue_host = lv_textarea_create(p); ta_make_numeric(ta_hue_host);
-    lv_obj_set_size(ta_hue_host, SX(420), SY(44));
-    lv_obj_align(ta_hue_host, LV_ALIGN_TOP_LEFT, SX(260), y);
-    lv_textarea_set_one_line(ta_hue_host, true);
-    lv_textarea_set_placeholder_text(ta_hue_host, "192.168.1.50");
-    lv_textarea_set_text(ta_hue_host, settings.hue_host);
-    y += is_t1 ? 50 : 60;
-
-    lbl_hue_token = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_hue_token, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(lbl_hue_token, SF(16), 0);
+    /* Blocks (STYLEGUIDE section 9): Bridge (IP and port) next to Koppeling (pairing status, the answer of
+     * a test, how to pair). Helper buttons at the left, the "do it" button (Koppelen) green at the right;
+     * Test verbinding is dimmed while there is no pairing to test. */
+    ui_form_t f = ui_form_begin(p, 4, 70, 776);
+    ui_form_cols(&f, 2);
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("BRIDGE", "BRIDGE"));
+    ui_form_ipport(&g1, 1, tr("IP-adres", "IP address"), tr("Poort", "Port"), &ta_hue_host, &ta_hue_port);
+    ta_make_numeric(ta_hue_host);
+    ta_make_numeric(ta_hue_port);
+    {
+        char hp[64], pt[16];
+        hp_split(settings.hue_host, hp, sizeof hp, pt, sizeof pt);
+        lv_textarea_set_text(ta_hue_host, hp);
+        lv_textarea_set_text(ta_hue_port, pt);
+        lv_textarea_set_placeholder_text(ta_hue_host, "192.168.1.50");
+        lv_textarea_set_placeholder_text(ta_hue_port, "80");
+    }
+    ui_form_group_end(&g1);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("KOPPELING", "PAIRING"));
+    lbl_hue_token = ui_form_note(&g2, tr("Nog niet gekoppeld (geen API-token).", "Not paired yet (no API token)."));
     if (settings.hue_user[0]) {
         char trunc_u[20];
         snprintf(trunc_u, sizeof(trunc_u), "%.12s...", settings.hue_user);
         lv_label_set_text_fmt(lbl_hue_token, tr("Gekoppelde token: %s", "Paired token: %s"), trunc_u);
-    } else {
-        lv_label_set_text(lbl_hue_token, tr("Nog niet gekoppeld (geen API-token).", "Not paired yet (no API token)."));
     }
-    lv_obj_align(lbl_hue_token, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += is_t1 ? 40 : 50;
-
-    /* Buttons: Koppelen, Testen, Bekijk lampen */
-    lv_obj_t * b_pair = lv_btn_create(p);
-    lv_obj_set_size(b_pair, SX(210), SY(48));
-    lv_obj_align(b_pair, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_set_style_bg_color(b_pair, lv_color_hex(0xc06030), 0);
-    lv_obj_add_event_cb(b_pair, on_hue_pair_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * lp = lv_label_create(b_pair); lv_label_set_text(lp, tr("Koppelen met Bridge", "Pair with Bridge")); lv_obj_center(lp);
-
-    lv_obj_t * b_test = lv_btn_create(p);
-    lv_obj_set_size(b_test, SX(180), SY(48));
-    lv_obj_align(b_test, LV_ALIGN_TOP_LEFT, SX(222), y);
-    lv_obj_set_style_bg_color(b_test, lv_color_hex(0x2e6e3a), 0);
-    lv_obj_add_event_cb(b_test, on_hue_test_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * lt = lv_label_create(b_test); lv_label_set_text(lt, tr("Test verbinding", "Test connection")); lv_obj_center(lt);
-
-    lv_obj_t * b_view = lv_btn_create(p);
-    lv_obj_set_size(b_view, SX(180), SY(48));
-    lv_obj_align(b_view, LV_ALIGN_TOP_LEFT, SX(410), y);
-    lv_obj_set_style_bg_color(b_view, lv_color_hex(0x2a4060), 0);
-    lv_obj_add_event_cb(b_view, on_hue_view_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * lv = lv_label_create(b_view); lv_label_set_text(lv, tr("Bekijk lampen", "View lights")); lv_obj_center(lv);
-    y += is_t1 ? 58 : 68;
-
-    lbl_hue_result = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_hue_result, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_hue_result, SF(16), 0);
+    /* the hint first, then the answer of a test or of pairing under it (room for two lines) */
+    ui_form_note(&g2, tr("Druk eerst op de knop op de bridge, daarna binnen 30 seconden op Koppelen.",
+                         "First press the button on the bridge, then Pair within 30 seconds."));
+    lbl_hue_result = ui_form_note(&g2, tr("Koppelen mislukt: geen verbinding met de bridge op dit adres.", "Pairing failed: no connection to the bridge at this address."));
     lv_label_set_text(lbl_hue_result, g_hue_job_busy ? tr("Bezig...", "Busy...") : "");
-    lv_obj_align(lbl_hue_result, LV_ALIGN_TOP_LEFT, SX(4), y);
+    ui_form_group_end(&g2);
+    ui_form_cols(&f, 1);
+    ui_form_btn_t bt[3] = {
+        { tr("Bekijk lampen", "View lights"), 200, on_hue_view_click, NULL, 0 },
+        { tr("Test verbinding", "Test connection"), 200, on_hue_test_click, NULL, 0 },
+        { tr("Koppelen", "Pair"), 200, on_hue_pair_click, NULL, 0 },
+    };
+    lv_obj_t * out[3];
+    ui_form_buttons(&f, bt, 3, out);
+    btn_hue_test = out[1];
+    if (!settings.hue_user[0]) ui_form_enable(btn_hue_test, 0);
+    ui_form_end(&f);
     modal_tick_fn = hue_tick;
     modal_timer = lv_timer_create(modal_timer_cb, 300, NULL);
     hue_tick();   /* a job that ended while the window was closed: show it (and keep a pairing token) */
 }
+
+#ifdef SIM
+/* sim test hooks: the fields and buttons of the Hue window */
+lv_obj_t * settings_devices_sim_hue_obj(int which) {
+    switch (which) { case 0: return ta_hue_host; case 1: return ta_hue_port; case 2: return btn_hue_test;
+                     case 3: return lbl_hue_result; case 4: return lbl_hue_token; }
+    return NULL;
+}
+void settings_devices_sim_hue_save(void) { hue_host_from_fields(); }
+#endif
 
 void open_ble(lv_event_t * e) {
     (void)e;

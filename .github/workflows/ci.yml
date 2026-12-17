@@ -96,6 +96,13 @@ jobs:
           cd "$(mktemp -d)"
           SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" settingstest
           SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" settingstest
+      - name: Settings forms self-test (ASan)
+        # Web access, PIN, Homey, Hue, Client mode, Home Assistant: layout per window and tab, switches and
+        # buttons, and that an address stored as one string survives the IP / port / protocol fields
+        run: |
+          d="$(mktemp -d)"
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" formstest
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" formstest
       - name: Update screen test (ASan)
         # every state of the Update screen, read back from the widgets; buttons, install log, skip, channel
         run: |
@@ -111,6 +118,9 @@ jobs:
           cd "$(mktemp -d)"
           SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" settingstest
           SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" settingstest
+          d="$(mktemp -d)"
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" formstest
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" formstest
       - name: Idle redraw budget (Toon 2 geometry)
         run: sh scripts/ci_redraw_check.sh lvgl_ui_recovered/build-sim/toonui-sim 5
       - name: Idle redraw budget (Toon 1 geometry)
