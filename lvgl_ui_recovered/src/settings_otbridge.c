@@ -485,16 +485,15 @@ void open_otbridge_modal(lv_event_t * e) {
     lv_textarea_set_text(ta_otgw_pass, settings.otgw_pass);
     ui_form_group_end(&gl);
     ot_card_login = gl.card;
-    ui_form_t gt = ui_form_group_begin(&f, 1, tr("TESTS", "TESTS"));
-    ui_form_btn_t t1[2] = {
+    ui_form_t gt = ui_form_group_begin(&f, 2, tr("TESTS", "TESTS"));   /* full width: all three tests in one row */
+    ui_form_btn_t t1[3] = {
         { tr("Test OTGW", "Test OTGW"), 140, on_test_click, NULL, 0 },
         { tr("GW-modus checken", "Check GW mode"), 200, on_check_click, NULL, 0 },
+        { tr("Test keteladapter", "Test keteladapter"), 200, on_ket_click, NULL, 0 },
     };
-    lv_obj_t * tb[2];
-    ui_form_buttons_left(&gt, t1, 2, tb);
+    lv_obj_t * tb[3];
+    ui_form_buttons_left(&gt, t1, 3, tb);
     ot_btn_test = tb[0]; ot_btn_check = tb[1];
-    ui_form_btn_t t2[1] = { { tr("Test keteladapter", "Test keteladapter"), 190, on_ket_click, NULL, 0 } };
-    ui_form_buttons_left(&gt, t2, 1, NULL);
     ui_form_group_end(&gt);
     ui_form_cols(&f, 1);
     ui_form_btn_t ap[1] = { { tr("Toepassen", "Apply"), 200, on_apply_click, NULL, UI_FORM_BTN_RESTART } };
