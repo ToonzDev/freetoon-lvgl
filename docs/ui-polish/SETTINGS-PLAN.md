@@ -104,6 +104,9 @@ UI mode, Presets, Tile slots, Tile assign.
    - **OT Bridge test output:** the result lines at the bottom (OTGW test, GW mode check, boiler adapter test, the
      apply warning about /etc/inittab and quby_bridge) are technical and hard to follow. Rewrite them in plain words
      (what was tested, OK or not, what to do), maybe as a status per test in the Tests block.
+   - **Domoticz help text:** the text under the buttons ("Stel de Domoticz-host in ..." and the tip about a
+     Domoticz user with only the shared devices and Local Networks) is long. Find a way to fit it better in the
+     screen: shorter, in a block, or behind a "?" / help button.
 4. **Many options** (tabs / blocks):
    - Display: tabs Start & klok, Dimmen (blocks "Dimmen" and "Helderheid"), Dimscherm.
    - Calendar (tabs Calendars, View & alerts), Home Assistant (4 tabs), Integrations (4 tabs),
