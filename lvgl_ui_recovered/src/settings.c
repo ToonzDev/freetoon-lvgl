@@ -508,6 +508,7 @@ void settings_load(void) {
         else if (strcmp(k, "weather_anim_enabled")  == 0) settings.weather_anim_enabled = iv;
         else if (strcmp(k, "ui_theme")              == 0) settings.ui_theme = iv;
         else if (strcmp(k, "dim_theme")             == 0) settings.dim_theme = iv ? 1 : 0;
+        else if (strcmp(k, "stats_line")            == 0) settings.stats_line = iv ? 1 : 0;
         else if (strcmp(k, "anim_duration_sec")     == 0) settings.anim_duration_sec = iv;
         else if (strcmp(k, "home_theme")         == 0) settings.home_theme = iv;
         else if (strcmp(k, "home_light_mode")    == 0) settings.home_light_mode = iv;
@@ -1339,6 +1340,7 @@ static void settings_write_file(void) {
     fprintf(f, "weather_anim_enabled=%d\n", settings.weather_anim_enabled);
     fprintf(f, "ui_theme=%d\n", settings.ui_theme);
     fprintf(f, "dim_theme=%d\n", settings.dim_theme);
+    fprintf(f, "stats_line=%d\n", settings.stats_line);
     fprintf(f, "anim_duration_sec=%d\n", settings.anim_duration_sec);
     fprintf(f, "home_theme=%d\n", settings.home_theme);
     fprintf(f, "home_light_mode=%d\n", settings.home_light_mode);

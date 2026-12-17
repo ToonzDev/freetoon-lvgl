@@ -28,6 +28,7 @@
 #include "boxtalk.h"
 #include "plugs.h"
 #include "energy_prices.h"
+#include "stats_curve.h"   /* Nu as a day curve (#136) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -88,6 +89,8 @@ static lv_obj_t * btn_nav_prev = NULL;
 static lv_obj_t * btn_nav_next = NULL;
 static lv_obj_t * lbl_nav_range = NULL;
 static int        g_time_offset = 0;     /* 0 = present, -1 = 1 window back, etc. */
+static lv_obj_t * g_curve = NULL;        /* Nu as a day curve (render_curve) */
+static lv_obj_t * btn_line = NULL;       /* its Lijn button */
 static long       g_current_start_t = 0;
 static long       g_current_end_t = 0;
 
@@ -227,6 +230,8 @@ static void on_scr_delete(lv_event_t * e) {
     s_tooltip_last_id = -1;
     btn_plug_next = NULL;
     lbl_legend = NULL;
+    g_curve = NULL;
+    btn_line = NULL;
     g_cs_cur = NULL;          /* went with the chart */
     for (int i = 0; i < N_METRIC; i++) tab_metric_btns[i] = NULL;
     scr_root = NULL;
@@ -2214,8 +2219,113 @@ static void render_year(void) {
     }
 }
 
+/* ---- Nu as a day curve (settings.stats_line, backlog #136) ---------------
+ * Electricity and solar: a day of 5-minute power (the flow loggers' "5min"
+ * archive) as a filled curve (stats_curve.c) in place of the 12 bars of the
+ * last hour. The arrows step a day (the archive keeps about a month). */
+#define CURVE_MAX_BACK 30
+
+static int line_possible(void) {
+    return selected_period == PERIOD_NOW && (selected_metric == 0 || selected_metric == 1) && !is_plug();
+}
+static int curve_mode(void) { return settings.stats_line && line_possible() && g_curve; }
+
+static void line_button_sync(void) {
+    if (!btn_line) return;
+    if (!line_possible()) { lv_obj_add_flag(btn_line, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_clear_flag(btn_line, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_bg_color(btn_line, lv_color_hex(settings.stats_line ? THEME_ACCENT_BLUE : THEME_BTN_BG), 0);
+}
+
+/* A day of 5-minute values into slots from d0 (local midnight): the bins
+ * are labelled with their end. Net power below 0 (a meter adapter on ReToon
+ * reports import minus export) counts as export. */
+static void curve_fetch(const char * logger, long d0, float * use, float * prod) {
+    static hist_pt_t pts[SC_MAX_POINTS + 8];
+    int n = hist_read(logger, "5min", d0, d0 + 86400, SC_MAX_POINTS + 8, pts, 0);
+    for (int k = 0; k < n; k++) {
+        if (isnan(pts[k].v)) continue;
+        long slot = (pts[k].ts - 300 - d0) / 300;
+        if (slot < 0 || slot >= SC_MAX_POINTS) continue;
+        if (pts[k].v < 0 && prod) { prod[slot] = (float)-pts[k].v; if (isnan(use[slot])) use[slot] = 0; }
+        else use[slot] = (float)pts[k].v;
+    }
+}
+
+static void render_curve(void) {
+    const metric_t * m = &metrics[selected_metric];
+    if (g_time_offset < -CURVE_MAX_BACK) g_time_offset = -CURVE_MAX_BACK;
+    lv_obj_add_flag(chart, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < XLBL_COUNT; i++) if (g_xlbl[i]) lv_obj_add_flag(g_xlbl[i], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(g_curve, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(lbl_metric_name, metric_title(selected_metric));
+    lv_obj_clear_flag(lbl_metric_name, LV_OBJ_FLAG_HIDDEN);
+    if (btn_plug_next) lv_obj_add_flag(btn_plug_next, LV_OBJ_FLAG_HIDDEN);
+
+    time_t nowt = time(NULL);
+    struct tm lt;
+    localtime_r(&nowt, &lt);
+    lt.tm_hour = lt.tm_min = lt.tm_sec = 0;
+    lt.tm_mday += g_time_offset;
+    lt.tm_isdst = -1;
+    long d0 = (long)mktime(&lt);
+
+    static float use[SC_MAX_POINTS], prod[SC_MAX_POINTS];
+    for (int i = 0; i < SC_MAX_POINTS; i++) use[i] = prod[i] = NAN;
+    if (selected_metric == 1) {                         /* solar: the solar meter, else the P1 export */
+        curve_fetch(m->flow_logger, d0, use, NULL);
+        int any = 0;
+        for (int i = 0; i < SC_MAX_POINTS && !any; i++) any = !isnan(use[i]);
+        if (!any) curve_fetch("elec_produ_flow", d0, use, NULL);
+        sc_set_colours(g_curve, m->color, EXPORT_COLOR);
+        sc_set(g_curve, use, NULL, SC_MAX_POINTS, 300, d0, g_time_offset ? 0 : (long)nowt);
+    } else {
+        curve_fetch(m->flow_logger, d0, use, prod);
+        curve_fetch("elec_produ_flow", d0, prod, NULL);   /* the export meter, where there is one */
+        sc_set_colours(g_curve, m->color, EXPORT_COLOR);
+        sc_set(g_curve, use, prod, SC_MAX_POINTS, 300, d0, g_time_offset ? 0 : (long)nowt);
+    }
+
+    /* the left column: now (today) or the day's peak */
+    float last = NAN, peak = NAN;
+    for (int i = 0; i < SC_MAX_POINTS; i++)
+        if (!isnan(use[i])) { last = use[i]; if (isnan(peak) || use[i] > peak) peak = use[i]; }
+    lv_label_set_text(lbl_unit, g_time_offset ? tr("Piek", "Peak") : tr("Huidig", "Current"));
+    float v = g_time_offset ? peak : last;
+    if (isnan(v)) lv_label_set_text(lbl_value, tr("geen data", "no data"));
+    else lv_label_set_text_fmt(lbl_value, "%.0f W", (double)v);
+    if (lbl_legend) lv_label_set_text(lbl_legend, "");
+
+    if (lbl_nav_range) {
+        char buf[64];
+        if (g_time_offset == 0)       snprintf(buf, sizeof buf, "%s", tr("Vandaag (per 5 minuten)", "Today (per 5 minutes)"));
+        else if (g_time_offset == -1) snprintf(buf, sizeof buf, "%s (%d %s)", tr("Gisteren", "Yesterday"),
+                                               lt.tm_mday, i18n_month_short(lt.tm_mon));
+        else                          snprintf(buf, sizeof buf, "%s %d %s", i18n_day_short(lt.tm_wday),
+                                               lt.tm_mday, i18n_month_short(lt.tm_mon));
+        lv_label_set_recolor(lbl_nav_range, false);
+        lv_label_set_text(lbl_nav_range, buf);
+    }
+}
+
+static void on_line_toggle(lv_event_t * e) {
+    (void)e;
+    settings.stats_line = !settings.stats_line;
+    settings_save();
+    g_time_offset = 0;
+    reload_and_render();
+}
+
 static void reload_and_render(void) {
     hide_tooltip();
+    line_button_sync();
+    if (curve_mode()) {
+        render_curve();
+        update_rate_labels();
+        return;
+    }
+    if (g_curve) lv_obj_add_flag(g_curve, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
     if (selected_period == PERIOD_THISYEAR && metric_has_year()) {
         /* the pair of bars: last year (cs, grey, left) and this year */
         lv_label_set_text(lbl_metric_name, metric_title(selected_metric));
@@ -2497,6 +2607,8 @@ lv_obj_t * screen_stats_create(void) {
     lbl_rate_gas = NULL;
     scr_light_mode = THEME_KEY;
     btn_prices = NULL;
+    g_curve = NULL;
+    btn_line = NULL;
 
     ui_page_t pg = ui_page_create(tr("Statistieken", "Statistics"), 0);
     scr_root = pg.root;
@@ -2750,6 +2862,25 @@ lv_obj_t * screen_stats_create(void) {
     lv_label_set_text(lbl_legend, "");
     lv_obj_add_flag(chart, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(chart, on_chart_click, LV_EVENT_CLICKED, NULL);
+
+    /* Nu as a day curve (settings.stats_line): the curve on the chart's
+     * place, and the Lijn button left of the time arrows */
+    g_curve = sc_create(scr_root, SX(660), SY(280));
+    lv_obj_align(g_curve, LV_ALIGN_TOP_RIGHT, SX(-30), SY(250));
+    lv_obj_add_flag(g_curve, LV_OBJ_FLAG_HIDDEN);
+    btn_line = lv_btn_create(scr_root);
+    lv_obj_set_size(btn_line, SX(110), SY(32));
+    lv_obj_set_pos(btn_line, SX(236), SY(214));
+    lv_obj_set_style_radius(btn_line, 6, 0);
+    lv_obj_set_style_border_color(btn_line, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(btn_line, 1, 0);
+    lv_obj_set_ext_click_area(btn_line, 8);
+    lv_obj_add_event_cb(btn_line, on_line_toggle, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * lbl_line = lv_label_create(btn_line);
+    lv_label_set_text(lbl_line, tr("Lijn", "Line"));
+    lv_obj_set_style_text_color(lbl_line, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(lbl_line, SF(16), 0);
+    lv_obj_center(lbl_line);
 
     /* Manual X-axis label widgets under the chart. */
     for (int i = 0; i < XLBL_COUNT; i++) {

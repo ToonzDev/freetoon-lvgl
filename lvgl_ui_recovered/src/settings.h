@@ -553,6 +553,10 @@ typedef struct {
      * tile as on the home screen; Kleurrijk: each in its own colour). 0 = black (default).
      * Not for Licht: the dim screen's text is light. */
     int   dim_theme;
+    /* Statistieken, Nu view of Elektriciteit / Zon: 1 = a day of 5-minute
+     * power as a filled curve (stats_curve.c), 0 = the 12 bars of the last
+     * hour (default). The Lijn / Staaf button sets it. */
+    int   stats_line;
 } settings_t;
 
 #define FORECAST_AUTO   0

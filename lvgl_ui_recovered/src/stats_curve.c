@@ -1,0 +1,274 @@
+/* stats_curve: see stats_curve.h (backlog #136, mock-up) */
+#include "stats_curve.h"
+#include "display.h"
+#include "i18n.h"
+#include "settings.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+typedef struct {
+    float use[SC_MAX_POINTS], prod[SC_MAX_POINTS];
+    int n, step_s, has_prod;
+    long t0, now;
+    uint32_t c_use, c_prod;
+    int px0, pw;                 /* the plot's x range of the last draw (screen px) */
+    int sel;                     /* the tapped sample, -1 = none */
+} sc_t;
+
+/* Own floor: a new libm import would need a refresh of the ABI baseline. */
+static int ifloor(float x) { int i = (int)x; return ((float)i > x) ? i - 1 : i; }
+
+static int text_w(const lv_font_t * f, const char * s) {
+    lv_point_t p;
+    lv_txt_get_size(&p, s, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return p.x;
+}
+
+static void draw_text(lv_draw_ctx_t * dc, const lv_font_t * f, lv_color_t col, int x, int y, const char * s) {
+    lv_draw_label_dsc_t d;
+    lv_draw_label_dsc_init(&d);
+    d.font = f; d.color = col; d.opa = LV_OPA_COVER;
+    lv_area_t a = { (lv_coord_t)x, (lv_coord_t)y, (lv_coord_t)(x + text_w(f, s) + 2),
+                    (lv_coord_t)(y + lv_font_get_line_height(f)) };
+    lv_draw_label(dc, &d, &a, s, NULL);
+}
+
+static void draw_hline(lv_draw_ctx_t * dc, int x0, int x1, int y, lv_color_t c, int w) {
+    lv_draw_line_dsc_t d; lv_draw_line_dsc_init(&d);
+    d.color = c; d.width = (lv_coord_t)w; d.opa = LV_OPA_COVER;
+    lv_point_t p1 = { (lv_coord_t)x0, (lv_coord_t)y }, p2 = { (lv_coord_t)x1, (lv_coord_t)y };
+    lv_draw_line(dc, &d, &p1, &p2);
+}
+
+/* One pixel column filled between two fractional y values, the edge rows
+ * partly transparent: an anti-aliased outline (as rain_graph.c). */
+static void draw_vspan(lv_draw_ctx_t * dc, int x, float y0, float y1, lv_color_t c, int opa) {
+    if (y1 <= y0) return;
+    lv_draw_rect_dsc_t rd;
+    lv_draw_rect_dsc_init(&rd);
+    rd.bg_color = c; rd.border_width = 0; rd.radius = 0;
+    int r0 = ifloor(y0), r1 = ifloor(y1);
+    for (int pass = 0; pass < 3; pass++) {
+        int ra, rb; float cov;
+        if (pass == 0) { ra = rb = r0; cov = (r0 == r1) ? (y1 - y0) : (float)(r0 + 1) - y0; }
+        else if (pass == 1) { if (r1 - r0 < 2) continue; ra = r0 + 1; rb = r1 - 1; cov = 1.0f; }
+        else { if (r1 == r0) continue; ra = rb = r1; cov = y1 - (float)r1; }
+        if (cov <= 0.02f) continue;
+        rd.bg_opa = (lv_opa_t)(opa * cov);
+        lv_area_t a = { (lv_coord_t)x, (lv_coord_t)ra, (lv_coord_t)x, (lv_coord_t)rb };
+        lv_draw_rect(dc, &rd, &a);
+    }
+}
+
+/* The value at a pixel column covering samples [p0, p1): with more samples
+ * than pixels the highest one (a kettle peak of 5 minutes stays visible),
+ * with fewer a straight line between the two neighbours. NaN = no data. */
+static float col_value(const float * v, int n, float p0, float p1) {
+    if (p1 - p0 >= 1.0f) {
+        int a = ifloor(p0), b = ifloor(p1);
+        if (a < 0) a = 0;
+        if (b > n - 1) b = n - 1;
+        float m = NAN;
+        for (int i = a; i <= b; i++) if (!isnan(v[i]) && (isnan(m) || v[i] > m)) m = v[i];
+        return m;
+    }
+    float pos = 0.5f * (p0 + p1);
+    if (pos < 0 || pos > (float)(n - 1)) return NAN;
+    int i = ifloor(pos);
+    if (i >= n - 1) return v[n - 1];
+    float t = pos - (float)i;
+    if (isnan(v[i]) || isnan(v[i + 1])) return isnan(v[i]) ? v[i + 1] : v[i];
+    return v[i] + (v[i + 1] - v[i]) * t;
+}
+
+/* A round step for the y axis: 1, 2 or 5 times a power of ten (W). */
+static float nice_step(float range, int lines) {
+    float raw = range / (float)lines, p = 1.0f;
+    while (p * 10.0f <= raw) p *= 10.0f;
+    float m = raw / p;
+    return (m <= 1.0f ? 1.0f : m <= 2.0f ? 2.0f : m <= 5.0f ? 5.0f : 10.0f) * p;
+}
+
+static void fmt_kw(char * out, size_t n, float w) {
+    if (fabsf(w) < 1000.0f) { snprintf(out, n, "%.0f W", (double)w); return; }
+    float kw = w / 1000.0f;
+    if (fabsf(kw - (float)(int)kw) < 0.05f) snprintf(out, n, "%d kW", (int)kw);
+    else snprintf(out, n, "%.1f kW", (double)kw);
+    if (settings.language != LANG_EN) for (char * p = out; *p; p++) if (*p == '.') *p = ',';
+}
+
+static void sc_draw(lv_event_t * e) {
+    lv_obj_t * obj = lv_event_get_target(e);
+    sc_t * s = lv_obj_get_user_data(obj);
+    lv_draw_ctx_t * dc = lv_event_get_draw_ctx(e);
+    if (!s || s->n < 2) return;
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    const lv_font_t * fL = SF(14);
+    int lh = lv_font_get_line_height(fL);
+    lv_color_t c_txt = lv_color_hex(0x88aabb), c_grid = lv_color_hex(0x3a4658);
+    lv_color_t c_use = lv_color_hex(s->c_use), c_prod = lv_color_hex(s->c_prod);
+
+    /* scale: the highest usage on top, export (when there is any) below zero */
+    float hi = 0, lo = 0;
+    for (int i = 0; i < s->n; i++) {
+        if (!isnan(s->use[i]) && s->use[i] > hi) hi = s->use[i];
+        if (s->has_prod && !isnan(s->prod[i]) && -s->prod[i] < lo) lo = -s->prod[i];
+    }
+    if (hi < 500.0f) hi = 500.0f;
+    float step = nice_step(hi - lo, 4);
+    float top = step * (float)(int)(hi / step + 0.999f);
+    float bot = lo < 0 ? -step * (float)(int)(-lo / step + 0.999f) : 0;
+
+    /* plot area: y labels left, hours below */
+    char buf[24];
+    fmt_kw(buf, sizeof buf, top);
+    int lab_w = text_w(fL, buf) + SX(8);
+    int x0 = a.x1 + lab_w, x1 = a.x2 - SX(4);
+    int y0 = a.y1 + lh / 2, y1 = a.y2 - lh - SY(6);
+    int W = x1 - x0 + 1;
+    float H = (float)(y1 - y0);
+    s->px0 = x0; s->pw = W;
+    #define YOF(w) ((float)y0 + (top - (w)) / (top - bot) * H)
+
+    /* grid and y labels */
+    for (float g = bot; g <= top + 0.5f; g += step) {
+        int y = (int)(YOF(g) + 0.5f);
+        draw_hline(dc, x0, x1, y, c_grid, g == 0 ? 2 : 1);
+        fmt_kw(buf, sizeof buf, g);
+        draw_text(dc, fL, c_txt, a.x1, y - lh / 2, g == 0 ? "0" : buf);
+    }
+
+    /* the curve: per column usage up from 0, export down from 0 */
+    float zero = YOF(0);
+    float span_s = (float)s->n * (float)s->step_s;           /* the day the samples cover */
+    for (int x = 0; x < W; x++) {
+        long tc = s->t0 + (long)((float)(x + 1) / (float)W * span_s);
+        if (s->now && tc > s->now + s->step_s) break;         /* today: nothing after now */
+        float p0 = (float)x / (float)W * (float)s->n, p1 = (float)(x + 1) / (float)W * (float)s->n;
+        float u = col_value(s->use, s->n, p0, p1);
+        if (!isnan(u) && u > 0) {
+            float yt = YOF(u);
+            draw_vspan(dc, x0 + x, yt, zero, c_use, LV_OPA_70);
+            draw_vspan(dc, x0 + x, yt, yt + 2.0f, c_use, LV_OPA_COVER);      /* a brighter edge */
+        }
+        if (s->has_prod) {
+            float p = col_value(s->prod, s->n, p0, p1);
+            if (!isnan(p) && p > 0) draw_vspan(dc, x0 + x, zero, YOF(-p), c_prod, LV_OPA_80);
+        }
+    }
+
+    /* hours along the bottom: every 2, 3, 4 or 6 hours, the smallest step
+     * whose labels do not touch ("22:00" is the widest) */
+    static const int STEPS[] = { 2, 3, 4, 6 };
+    int every = 6;
+    /* 1.5 label widths: the first and last label are pushed inward at the
+     * edge, so on that side the whole label sits between two hour marks */
+    int need = text_w(fL, "22:00") * 3 / 2 + SX(12);
+    for (int k = 0; k < 4; k++)
+        if ((float)STEPS[k] / 24.0f * (float)W >= (float)need) { every = STEPS[k]; break; }
+    for (int h = 0; h <= 24; h += every) {
+        int x = x0 + (int)((float)h / 24.0f * (float)W);
+        snprintf(buf, sizeof buf, "%d:00", h % 24);
+        int tw = text_w(fL, buf);
+        int tx = x - tw / 2;
+        if (tx < x0) tx = x0;
+        if (tx + tw > a.x2) tx = a.x2 - tw;
+        draw_text(dc, fL, c_txt, tx, y1 + SY(4), buf);
+    }
+
+    /* the tapped moment: a line, and "17:45  4,6 kW" in a box at the top */
+    if (s->sel >= 0 && s->sel < s->n) {
+        float v = s->use[s->sel];
+        int exp = 0;
+        if ((isnan(v) || v <= 0) && s->has_prod && !isnan(s->prod[s->sel]) && s->prod[s->sel] > 0) {
+            v = s->prod[s->sel];
+            exp = 1;
+        }
+        if (!isnan(v)) {
+            int x = x0 + (int)(((float)s->sel + 0.5f) / (float)s->n * (float)W);
+            lv_draw_line_dsc_t ld; lv_draw_line_dsc_init(&ld);
+            ld.color = lv_color_hex(0xffffff); ld.width = 1; ld.opa = LV_OPA_70;
+            lv_point_t q1 = { (lv_coord_t)x, (lv_coord_t)y0 }, q2 = { (lv_coord_t)x, (lv_coord_t)y1 };
+            lv_draw_line(dc, &ld, &q1, &q2);
+            time_t ts = (time_t)(s->t0 + (long)s->sel * s->step_s);
+            struct tm tm;
+            localtime_r(&ts, &tm);
+            char val[24], txt[48];
+            fmt_kw(val, sizeof val, v);
+            snprintf(txt, sizeof txt, "%d:%02d  %s%s", tm.tm_hour, tm.tm_min, val,
+                     exp ? tr(" terug", " export") : "");
+            const lv_font_t * fT = SF(16);
+            int tw = text_w(fT, txt), th = lv_font_get_line_height(fT);
+            int bx = x - tw / 2 - SX(8);
+            if (bx < x0) bx = x0;
+            if (bx + tw + SX(16) > x1) bx = x1 - tw - SX(16);
+            lv_draw_rect_dsc_t rd; lv_draw_rect_dsc_init(&rd);
+            rd.bg_color = lv_color_hex(0x0e1a2a); rd.bg_opa = LV_OPA_COVER; rd.radius = 6;
+            rd.border_color = exp ? c_prod : c_use; rd.border_width = 2;
+            lv_area_t ba = { (lv_coord_t)bx, (lv_coord_t)y0, (lv_coord_t)(bx + tw + SX(16)), (lv_coord_t)(y0 + th + SY(8)) };
+            lv_draw_rect(dc, &rd, &ba);
+            draw_text(dc, fT, lv_color_hex(0xffffff), bx + SX(8), y0 + SY(4), txt);
+        }
+    }
+    #undef YOF
+}
+
+/* A tap: the sample under the finger is shown (again: hidden). */
+static void sc_click(lv_event_t * e) {
+    lv_obj_t * obj = lv_event_get_target(e);
+    sc_t * s = lv_obj_get_user_data(obj);
+    lv_indev_t * in = lv_indev_get_act();
+    if (!s || !in || s->pw <= 0 || s->n <= 0) return;
+    lv_point_t p;
+    lv_indev_get_point(in, &p);
+    int slot = (int)((float)(p.x - s->px0) / (float)s->pw * (float)s->n);
+    if (slot < 0 || slot >= s->n || slot == s->sel) slot = -1;
+    s->sel = slot;
+    lv_obj_invalidate(obj);
+}
+
+static void sc_delete(lv_event_t * e) {
+    sc_t * s = lv_obj_get_user_data(lv_event_get_target(e));
+    free(s);
+}
+
+lv_obj_t * sc_create(lv_obj_t * parent, int w, int h) {
+    lv_obj_t * o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, w, h);
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    sc_t * s = calloc(1, sizeof *s);
+    if (s) { s->c_use = 0xaa77ff; s->c_prod = 0xeeaa22; s->sel = -1; }
+    lv_obj_set_user_data(o, s);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(o, sc_draw, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_add_event_cb(o, sc_click, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(o, sc_delete, LV_EVENT_DELETE, NULL);
+    return o;
+}
+
+void sc_set(lv_obj_t * obj, const float * use, const float * prod, int n, int step_s, long t0, long now) {
+    sc_t * s = lv_obj_get_user_data(obj);
+    if (!s) return;
+    if (n > SC_MAX_POINTS) n = SC_MAX_POINTS;
+    s->n = n; s->step_s = step_s; s->t0 = t0; s->now = now;
+    s->has_prod = 0;
+    s->sel = -1;
+    for (int i = 0; i < n; i++) {
+        s->use[i] = use ? use[i] : NAN;
+        s->prod[i] = prod ? prod[i] : NAN;
+        if (prod && !isnan(prod[i]) && prod[i] > 0) s->has_prod = 1;
+    }
+    lv_obj_invalidate(obj);
+}
+
+void sc_set_colours(lv_obj_t * obj, uint32_t use_rgb, uint32_t prod_rgb) {
+    sc_t * s = lv_obj_get_user_data(obj);
+    if (!s) return;
+    s->c_use = use_rgb; s->c_prod = prod_rgb;
+    lv_obj_invalidate(obj);
+}

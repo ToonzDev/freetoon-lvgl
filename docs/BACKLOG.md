@@ -1152,6 +1152,7 @@
 - Do only when more users ask: one request so far. Check protocol versions on real plugs first (3.5 is common on newer ones).
 
 ### 136. Statistics: power as a filled day curve (like the rain graph)
+- **Status**: First version built (2026-12-17), at the current chart size: Elektriciteit and Zon, period "Nu", a "Lijn" button switches between the bars and a whole day of 5-minute power (stats_curve.c; setting `stats_line` remembers the choice). Arrows step per day (up to 30 days back), tap = time + value, export below zero in green. Open: user test on .16/.18, redraw cost on a Toon 1, gas/water (still bars).
 - **Request** (user, 2026-12-17, with a photo of a day chart: usage as a purple filled curve, production orange, 0:00 - 10:00 at fine resolution, kettle peaks visible): show the energy bars as nice lines, as the rain graph does.
 - Plan: a filled curve for "Nu" / "Uren" - a whole day of 5-minute power (288 points from elec_flow 5min, 31 days in hcb_rrd and the own store), usage in the electricity colour, production orange (below zero when exporting), drawn like rain_graph.c; arrows step per day; tap = time + value tooltip as for the bars. Dagen and longer stay bars (totals). A Staaf / Lijn switch next to the period buttons.
 - First step (agreed): a sim mock-up with real data from .18 (day curve next to today's bars, Toon 1 and Toon 2 sizes) for the user to judge. Then: redraw cost on a Toon 1 (full-width curve), the tooltip, gas (gas_flow is often empty: hourly fallback) and water.
@@ -1164,6 +1165,7 @@
 - Test on .16 (Toon 2) and .24 (Toon 1: 16 bpp framebuffer, x11vnc-toon1 build). Estimate about an hour.
 
 ### 138. ReToon: the stock HTTP calls that external systems use
+- **Decision** (user, 2026-12-17): keep port 10081 and build the compatibility layer in FreeToon ourselves (no change to ReToon's port 80). Where a call is close to what /api/rrd (getRrdData) and the /api/v1 endpoints already give, that may be enough: only add stock-format paths where the existing ones differ too much for the tools.
 - **Question** (user, 2026-12-17): Domoticz and other systems pulled a lot from the Toon through happ_thermstat, hcb_rrd etc. Did we break that, and are there alternatives?
 - **Original software: not broken.** happ_thermstat, hcb_rrd and happ_pwrusage still run and answer on port 80 (the Toon's lighttpd) as before; FreeToon only replaces qt-gui. (hcb_rrd keeps recording also with read_own on.)
 - **ReToon: gone.** No Eneco programs, and port 80 is ReToon's own web interface (redirect to https). Tools that call e.g. `/happ_thermstat?action=getThermostatInfo`, `setSetpoint`, `changeSchemeState`, `/happ_pwrusage?action=GetCurrentUsage` or `/hcb_rrd?action=getRrdData` stop working: the Domoticz Toon plugin, local Home Assistant Toon integrations, the Homey "Toon Water" app (seen in a requester's Homey, see #28), and similar.

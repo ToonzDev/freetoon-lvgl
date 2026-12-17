@@ -25,6 +25,8 @@
 #include "tile_flows.h"
 #include "buienradar_rain.h"
 #include "rain_graph.h"
+#include "stats_curve.h"   /* daycurve mock-up (#136) */
+#include "hist.h"          /* hist_parse, hist_pt_t */
 #include "theme.h"
 #include "platform.h"
 #include "retoon_bridge.h"
@@ -3830,6 +3832,60 @@ int main(int argc, char ** argv) {
 
     /* `toonui-sim seasonal-test [out_dir]`: the seasonal effects with a fake calendar. */
     if (!strcmp(mode, "seasonal-test")) return seasonal_test((argc > 2) ? argv[2] : "/tmp/seasonal_test");
+
+    /* `toonui-sim daycurve <out.ppm>`: mock-up of a day of power as a filled
+     * curve (backlog #136). SIM_CURVE_USE / SIM_CURVE_PROD: getRrdData JSON of
+     * elec_flow / elec_produ_flow 5min; SIM_CURVE_DAY: 0 today (default), 1
+     * yesterday; SIM_CURVE_WIDE=1: full width instead of the chart's size. */
+    if (!strcmp(mode, "daycurve")) {
+        const char * out = (argc > 2) ? argv[2] : "/tmp/sim_daycurve.ppm";
+        ui_init();
+        static hist_pt_t pts[800];
+        static float use[SC_MAX_POINTS], prod[SC_MAX_POINTS];
+        for (int i = 0; i < SC_MAX_POINTS; i++) use[i] = prod[i] = NAN;
+        int back = getenv("SIM_CURVE_DAY") ? atoi(getenv("SIM_CURVE_DAY")) : 0;
+        time_t nowt = time(NULL);
+        struct tm lt;
+        localtime_r(&nowt, &lt);
+        lt.tm_hour = lt.tm_min = lt.tm_sec = 0;
+        lt.tm_mday -= back;
+        lt.tm_isdst = -1;
+        long d0 = (long)mktime(&lt);
+        const char * files[2] = { getenv("SIM_CURVE_USE"), getenv("SIM_CURVE_PROD") };
+        float * dst[2] = { use, prod };
+        for (int f = 0; f < 2; f++) {
+            if (!files[f]) continue;
+            FILE * fp = fopen(files[f], "rb");
+            if (!fp) continue;
+            static char body[65536];
+            size_t got = fread(body, 1, sizeof body - 1, fp);
+            fclose(fp);
+            body[got] = 0;
+            int n = hist_parse(body, pts, 800);
+            for (int k = 0; k < n; k++) {
+                long slot = (pts[k].ts - 300 - d0) / 300;          /* the bin's start */
+                if (slot >= 0 && slot < SC_MAX_POINTS) dst[f][slot] = (float)pts[k].v;
+            }
+        }
+        lv_obj_t * scr = lv_obj_create(NULL);
+        lv_obj_set_style_bg_color(scr, lv_color_hex(THEME_BG), 0);
+        lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t * t = lv_label_create(scr);
+        lv_label_set_text(t, back ? tr("Elektriciteit - gisteren", "Electricity - yesterday")
+                                  : tr("Elektriciteit - vandaag", "Electricity - today"));
+        lv_obj_set_style_text_font(t, SF(28), 0);
+        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_pos(t, SX(30), SY(30));
+        int wide = getenv("SIM_CURVE_WIDE") && atoi(getenv("SIM_CURVE_WIDE"));
+        lv_obj_t * c = sc_create(scr, wide ? SX(964) : SX(660), wide ? SY(420) : SY(280));
+        if (wide) lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(30), SY(110));
+        else lv_obj_align(c, LV_ALIGN_TOP_RIGHT, SX(-30), SY(250));
+        sc_set(c, use, prod, SC_MAX_POINTS, 300, d0, back ? 0 : (long)nowt);
+        lv_scr_load(scr);
+        pump(30);
+        dump_ppm(out);
+        return 0;
+    }
 
     if (!strcmp(mode, "anim")) {
         const char * effect_name = (argc > 2) ? argv[2] : "leaves";
