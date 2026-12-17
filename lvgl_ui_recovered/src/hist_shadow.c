@@ -549,6 +549,13 @@ static void compare_all(long now) {
 
 static volatile int g_import_running;   /* the import thread is busy */
 static volatile int g_import_unreach;   /* hcb_rrd did not answer during the last run */
+/* The last finished run left series not imported (other than hcb_rrd not
+ * answering): how many and which, for hist_ready_for_retoon's message (g_imp_mtx).
+ * A forum report (2026-12-17) showed "12 van 16" for good: the run had ended
+ * with 4 failures, but the screen kept saying it was busy and started a new
+ * run every 5 s. */
+static int  g_import_failed_n;
+static char g_import_failed[200];
 
 /* A series' marker: 0 = none, 1 = imported from hcb_rrd, 2 = kept on ReToon
  * since *since ("retoon <time>", mark_own_on_retoon): complete in the own
@@ -830,17 +837,27 @@ static void * import_thread(void * arg) {
         }
     }
     int failed = 0;
-    for (int i = 0; i < N_SERIES; i++) if (import_series(i) != 0) failed++;
+    char names[sizeof g_import_failed] = "";
+    size_t nl = 0;
+#define NOTE_FAILED(nm) do { failed++; \
+        if (nl < sizeof names - 1) { \
+            int w_ = snprintf(names + nl, sizeof names - nl, "%s%s", nl ? ", " : "", (nm)); \
+            nl = (w_ > 0 && nl + (size_t)w_ < sizeof names) ? nl + (size_t)w_ : sizeof names - 1; } \
+    } while (0)
+    for (int i = 0; i < N_SERIES; i++) if (import_series(i) != 0) NOTE_FAILED(SERIES[i].name);
     /* the plug counters (Z-Wave plugs, HomeWizard sockets): names from
      * hcb_rrd's config, the plug layout (1monthhour + 1yearday) */
     static char plugs[MAX_PLUGS][64];
     int np = rrd_loggers_with_rra("1monthhour", plugs, MAX_PLUGS);
     for (int k = 0; k < np; k++)
-        if (safe_name(plugs[k]) && import_one(plugs[k], 0, A_PLUG, N_OF(A_PLUG), 1) != 0) failed++;
+        if (safe_name(plugs[k]) && import_one(plugs[k], 0, A_PLUG, N_OF(A_PLUG), 1) != 0) NOTE_FAILED(plugs[k]);
+#undef NOTE_FAILED
     write_plug_map();               /* which plug is which Z-Wave node, for ReToon */
-    if (failed) fprintf(stderr, "[hist-import] %d series not done, again at the next start\n", failed);
+    if (failed) fprintf(stderr, "[hist-import] %d series not done (%s), again at the next start\n", failed, names);
     writeback_retoon();             /* a ReToon period: into hcb_rrd as well */
     pthread_mutex_lock(&g_imp_mtx);
+    g_import_failed_n = failed;
+    snprintf(g_import_failed, sizeof g_import_failed, "%s", names);
     g_import_running = 0;
     pthread_mutex_unlock(&g_imp_mtx);
     return NULL;
@@ -1329,7 +1346,7 @@ static int g_ready_transient = 0;
 int hist_ready_transient(void) { return g_ready_transient; }
 
 const char * hist_ready_for_retoon(void) {
-    static char msg[400];
+    static char msg[720];
     char p[300];
     g_ready_transient = 0;
     if (hist_own_only()) return NULL;
@@ -1392,6 +1409,28 @@ const char * hist_ready_for_retoon(void) {
         return NULL;
     }
     int running = g_import_running;
+    /* the last run has ended and left series out (not for lack of room, and
+     * hcb_rrd did answer): say so once, with their names, and wait for the
+     * user. The next call (the button again) starts a new run; so does the
+     * next start of FreeToon. */
+    pthread_mutex_lock(&g_imp_mtx);
+    int failed_n = running ? 0 : g_import_failed_n;
+    char failed[sizeof g_import_failed];
+    snprintf(failed, sizeof failed, "%s", g_import_failed);
+    if (failed_n) g_import_failed_n = 0;
+    pthread_mutex_unlock(&g_imp_mtx);
+    if (failed_n > 0 && !g_import_unreach && !g_no_room) {
+        g_ready_transient = 0;
+        snprintf(msg, sizeof msg, tr("De statistieken konden niet allemaal worden overgezet (%d van %d klaar). "
+                 "Niet gelukt: %s. De reden staat in het logboek (regels met [hist-import]). "
+                 "Probeer het later opnieuw; FreeToon probeert het ook bij elke start.",
+                 "Not all statistics could be moved (%d of %d done). Failed: %s. The reason is in the "
+                 "log (lines with [hist-import]). Try again later; FreeToon also tries at every start."),
+                 done, total, failed);
+        fprintf(stderr, "[hist-shadow] not ready for ReToon: %d of %d series imported, the last run left out: %s\n",
+                done, total, failed);
+        return msg;
+    }
     if (!running) start_threads(1);                /* import now (also writes the plug map) */
     /* waiting helps (the screen retries by itself) unless there is no room */
     g_ready_transient = !g_no_room;

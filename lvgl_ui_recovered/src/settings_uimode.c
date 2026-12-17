@@ -228,7 +228,7 @@ static void uimode_yes_to_retoon(void) {
      * not yet. */
     const char * why = hist_ready_for_retoon();
     if (why) {
-        char msg[480];
+        char msg[800];   /* hist_ready_for_retoon can name the series that failed */
         if (b_uimode_yes) lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
         if (hist_ready_transient() && g_retoon_ready_tries < RETOON_READY_MAX) {
             /* waiting helps: show it, keep "Annuleren", try again by itself */
