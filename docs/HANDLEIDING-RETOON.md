@@ -163,7 +163,7 @@ Het eigen scherm van ReToon is handig om de **webinterface van ReToon** te opene
 
 **Let op als je heen en weer gaat:**
 - Wat je op ReToon verandert aan het **weekprogramma** en de **voorkeurstemperaturen**, gaat niet mee terug naar de originele software. Bij een nieuwe overstap neemt het installatieprogramma van ReToon die van de originele software alleen over als ReToon er zelf nog geen heeft.
-- De **statistieken** over de tijd op ReToon staan in FreeToon's eigen opslag. Bij de overstap heeft FreeToon ingesteld dat het op de originele software ook uit die opslag leest, dus je ziet daar ook de periode op ReToon. FreeToon houdt die opslag op de originele software gewoon bij (en de statistieken van Eneco ook). **Alleen de Eneco-interface (qt-gui)** leest de statistieken van Eneco, en daarin ontbreekt de periode op ReToon: FreeToon schrijft die niet terug.
+- De **statistieken** over de tijd op ReToon staan in FreeToon's eigen opslag. Bij de overstap heeft FreeToon ingesteld dat het op de originele software ook uit die opslag leest, dus je ziet daar ook de periode op ReToon. FreeToon houdt die opslag op de originele software gewoon bij (en de statistieken van Eneco ook). De **Eneco-interface (qt-gui)** leest alleen de statistieken van Eneco. Daarom zet FreeToon bij de eerste start op de originele software de periode op ReToon ook daarin (op de achtergrond, een paar minuten na het opstarten). Daarna toont ook de Eneco-interface die periode.
 
 ### Terug naar de Eneco-interface
 

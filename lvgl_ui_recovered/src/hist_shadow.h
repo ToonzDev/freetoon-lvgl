@@ -27,6 +27,10 @@ int  hist_shadow_own_read(const char * series, const char * res, long from, long
 int  hist_shadow_own_write(const char * series, const char * res, const hist_pt_t * pts, int n);
 /* One feed round now (the feed thread does one a minute); for the host test. */
 void hist_shadow_feed_now(long now);
+/* Original software: write a pending ReToon period (file "retoon_pending")
+ * from our own store into hcb_rrd now. The import thread does this after
+ * its run at start; this is for the host test. */
+void hist_shadow_writeback_now(void);
 /* FreeToon is stopping (SIGTERM): write everything, open periods included. */
 void hist_shadow_stop(void);
 /* Flush and compare with hcb_rrd now (log lines "[hist-shadow] ..."). */

@@ -27,8 +27,18 @@ toon_state_t toon_state;
 meter_state_t meter_state;
 hw_state_t hw_state;
 static int stock_http_calls;
+/* the write-back test: hcb_rrd answers setRrdData ("year" is unknown to
+ * it), and what was written is kept in g_sets */
+static int g_hcb_up;
+static char g_sets[20000];
 int stats_http_get_timeout(const char * q, char * o, size_t n, int l, int t) {
-    (void)q; (void)n; (void)l; (void)t; stock_http_calls++; o[0] = 0; return -1;
+    (void)l; (void)t; stock_http_calls++; o[0] = 0;
+    if (!q || !g_hcb_up || !strstr(q, "action=setRrdData")) return -1;
+    size_t used = strlen(g_sets);
+    snprintf(g_sets + used, sizeof g_sets - used, "%s\n", q);
+    snprintf(o, n, "%s", strstr(q, "rra=year") ? "{\"result\": \"error\", \"error\": \"unknown rra\"}"
+                                               : "{\"result\": \"ok\"}");
+    return 0;
 }
 int boxtalk_query_var(const char * d, const char * s, const char * v, const char * r) {
     (void)d; (void)s; (void)v; (void)r; return -1;
@@ -230,6 +240,14 @@ int main(void) {
     CHECK(file_size(b2) > 0 && file_size(b2) == file_size(b1));
     CHECK(hist_own_backup("nosuch", bdir) == -1);
 
+    /* the start of the ReToon period, kept for the write-back on stock */
+    snprintf(p, sizeof p, "%s/retoon_pending", dir);
+    long g_pending_start = 0;
+    int ptries = -1;
+    f = fopen(p, "r");
+    CHECK(f != NULL);
+    if (f) { CHECK(fscanf(f, "start %ld tries %d", &g_pending_start, &ptries) == 2 && ptries == 0); fclose(f); }
+
     /* ---- stock: ready for ReToon? ---- */
     g_retoon = 0;
     stock_http_calls = 0;
@@ -269,6 +287,43 @@ int main(void) {
     settings.client_mode = 1;
     g_stock_plugs = 0;
     CHECK(hist_ready_for_retoon() == NULL);                           /* a client has nothing to move */
+    settings.client_mode = 0;
+
+    /* ---- back on the original software: the ReToon period into hcb_rrd ---- */
+    usleep(500 * 1000);                    /* the import thread above (it tries a write-back too) ends */
+    snprintf(p, sizeof p, "%s/retoon_pending", dir);
+    long wstart = 0;
+    int wtries = -1;
+    CHECK(g_pending_start == tf);                                    /* written by the first ReToon feed */
+    f = fopen(p, "w");                                               /* again from try 0 */
+    if (f) { fprintf(f, "start %ld tries 0\n", tf); fclose(f); }
+    char bt[32];
+    snprintf(bt, sizeof bt, "%ld", tf + 7200);                        /* this boot: after the period */
+    setenv("TOONUI_BOOT_TIME", bt, 1);
+    g_hcb_up = 0;                                                    /* hcb_rrd not answering */
+    hist_shadow_writeback_now();
+    f = fopen(p, "r");
+    CHECK(f != NULL);                                                /* kept for the next start */
+    if (f) { CHECK(fscanf(f, "start %ld tries %d", &wstart, &wtries) == 2 && wtries == 1); fclose(f); }
+    g_hcb_up = 1;
+    g_sets[0] = 0;
+    hist_shadow_writeback_now();
+    CHECK(access(p, F_OK) != 0);                                     /* done: the file is gone */
+    char want[200];
+    /* the boiler temperature fed at tf + 60 (60.5): its 30days bin */
+    const char * bl = strstr(g_sets, "loggerName=thermstat_boilerTemp&rra=30days");
+    CHECK(bl != NULL && strstr(bl, "%3A60.500") != NULL);
+    CHECK(strstr(g_sets, "loggerName=water_quantity&rra=10yrhours") != NULL);
+    CHECK(strstr(g_sets, "loggerName=elec_plug_tuin&rra=1monthhour") != NULL);
+    snprintf(want, sizeof want, "%%22%ld%%22", t0);                   /* before the period: not written */
+    CHECK(strstr(g_sets, want) == NULL);
+    CHECK(strstr(g_sets, "loggerName=thermstat_boilerTemp&rra=year") != NULL);   /* tried, refused, skipped */
+    if (fails) printf("%s", g_sets);
+    /* nothing pending: nothing asked */
+    stock_http_calls = 0;
+    hist_shadow_writeback_now();
+    CHECK(stock_http_calls == 0);
+    unsetenv("TOONUI_BOOT_TIME");
 
     char cmd[300];
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);

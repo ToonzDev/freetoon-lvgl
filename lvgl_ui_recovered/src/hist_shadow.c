@@ -27,6 +27,8 @@
  * hist_ready_for_retoon() (stock) checks that the import is complete before
  * the switch, and then switches "read_own" on, so that after a return to the
  * original software the statistics of the ReToon period are read from here.
+ * Back on the original software the ReToon period is also written into
+ * hcb_rrd once (writeback_retoon), for the Eneco interface.
  */
 #include "hist_shadow.h"
 #include "hist_store.h"
@@ -419,9 +421,11 @@ static void feed_water(long now) {
     add("water_flow", now, water_now_lpm());
 }
 
+static void retoon_pending_mark(long now);
 static void feed(long now) {
     if (hist_own_only()) {
         feed_own(now);                     /* ReToon: no BoxTalk */
+        retoon_pending_mark(now);          /* the start of the ReToon period, once */
     } else
     /* FreeToon's own Z-Wave driver: no Eneco device answers a query; the
      * meter adapter's values come from the driver into meter_state
@@ -656,6 +660,140 @@ static int import_series(int i) {
     return import_one(SERIES[i].name, SERIES[i].scale, SERIES[i].a, SERIES[i].na, 0);
 }
 
+/* ---- the ReToon period back into hcb_rrd (user request 2026-12-17) -----
+ * hcb_rrd does not run on ReToon. Back on the original software it does not
+ * leave the period empty: it repeats the last value until it runs again
+ * (seen on .16, 2026-12-09/10), so the Eneco interface (qt-gui) shows a flat
+ * line and then the whole period's usage in one bin. FreeToon's own store
+ * has the real values (it was the only store on ReToon).
+ *
+ * On ReToon: the file "retoon_pending" gets the start of the period
+ * ("start <time> tries 0"), once, until the write-back has run.
+ * On the original software (after the import): every value the own store
+ * has from that start until this boot is written into hcb_rrd (hist_write:
+ * an existing bin is overwritten), series by series, archive by archive.
+ * Empty bins are skipped, so a time the own store was not fed (e.g. qt-gui
+ * ran instead of FreeToon) keeps what hcb_rrd recorded itself. An archive
+ * or series hcb_rrd lacks is skipped. When hcb_rrd does not answer, the file
+ * stays (tries + 1) and the next start tries again; after WB_MAX_TRIES it is
+ * given up. Then the file goes. Several ReToon starts in a row (Always
+ * start ReToon) count as one period: the file is only written when absent. */
+#define WB_FILE      "retoon_pending"
+#define WB_MAX_TRIES 5
+
+static void wb_path(char * p, size_t n) { snprintf(p, n, "%s/%s", hdir(), WB_FILE); }
+
+static void retoon_pending_mark(long now) {
+    static int done;
+    if (done || !hist_own_only()) return;
+    char p[300];
+    wb_path(p, sizeof p);
+    if (access(p, F_OK) == 0) { done = 1; return; }
+    FILE * f = fopen(p, "w");
+    if (!f) return;                                    /* read-only right now: next minute */
+    fprintf(f, "start %ld tries 0\n", now);
+    fflush(f); fsync(fileno(f));
+    fclose(f);
+    done = 1;
+    fprintf(stderr, "[hist-wb] ReToon period starts %ld: written back to hcb_rrd on the original software\n", now);
+}
+
+/* this boot's start (the end of the ReToon period), 0 = unknown */
+static long boot_time(void) {
+    const char * e = getenv("TOONUI_BOOT_TIME");       /* host test */
+    if (e && *e) return atol(e);
+    FILE * f = fopen("/proc/uptime", "r");
+    double up = 0;
+    if (!f) return 0;
+    int ok = fscanf(f, "%lf", &up) == 1;
+    fclose(f);
+    return ok && up > 0 ? (long)time(NULL) - (long)up : 0;
+}
+
+/* One series: its archives' own values in [from, to] into hcb_rrd. Returns
+ * the number written, or -1 when hcb_rrd did not answer. *refused counts the
+ * archives hcb_rrd refused (no such logger / archive). */
+static int writeback_one(const char * name, const hs_arch_def_t * defs, int na,
+                         long from, long to, int * refused) {
+    int total = 0;
+    for (int a = 0; a < na; a++) {
+        const hs_arch_def_t * ad = &defs[a];
+        /* only what this archive still covers (a long period would make
+         * the 1-minute archives far bigger than they are) */
+        long oldest = (long)time(NULL) - (long)ad->bin_len * ad->nbins;
+        long af = from > oldest ? from : oldest;
+        if (af >= to) continue;
+        int max = (int)((to - af) / ad->bin_len) + 4;
+        hist_pt_t * pts = malloc(sizeof *pts * (size_t)(max + 1));
+        if (!pts) return -1;
+        int n = hist_shadow_own_read(name, ad->name, af, to, max, pts, 0);
+        int m = 0;
+        for (int k = 0; k < n; k++)                    /* values only, inside the period */
+            if (!isnan(pts[k].v) && pts[k].ts >= af && pts[k].ts <= to) pts[m++] = pts[k];
+        /* a ranged read shows the open bin as empty (as hcb_rrd does); the
+         * last bin of the ReToon period is often still open: take it from
+         * the newest value */
+        hist_pt_t last;
+        if (hist_shadow_own_read(name, ad->name, 0, 0, 1, &last, 0) == 1 && !isnan(last.v) &&
+            last.ts >= af && last.ts <= to && (m == 0 || pts[m - 1].ts < last.ts))
+            pts[m++] = last;
+        if (m > 0) {
+            int w = hist_write(name, ad->name, pts, m);
+            if (w == HIST_EUNREACH) { free(pts); return -1; }
+            if (w < 0) {
+                (*refused)++;
+                fprintf(stderr, "[hist-wb] %s/%s: hcb_rrd refused (%d), skipped\n", name, ad->name, w);
+            } else {
+                total += w;
+            }
+            sleep(1);                                  /* hcb_rrd is slow on a Toon 1 */
+        }
+        free(pts);
+    }
+    return total;
+}
+
+static void writeback_retoon(void) {
+    if (hist_own_only()) return;
+    char p[300];
+    wb_path(p, sizeof p);
+    FILE * f = fopen(p, "r");
+    if (!f) return;
+    long start = 0;
+    int tries = 0;
+    int got = fscanf(f, "start %ld tries %d", &start, &tries);
+    fclose(f);
+    long end = boot_time();
+    if (got < 1 || start < 1600000000L || end <= start) {
+        fprintf(stderr, "[hist-wb] %s unusable (start %ld, boot %ld): removed\n", p, start, end);
+        unlink(p);
+        return;
+    }
+    time_t t0 = time(NULL);
+    int written = 0, refused = 0, unreach = 0;
+    for (int i = 0; i < N_SERIES && !unreach; i++) {
+        int w = writeback_one(SERIES[i].name, SERIES[i].a, SERIES[i].na, start, end, &refused);
+        if (w < 0) unreach = 1; else written += w;
+    }
+    static char pn[MAX_PLUGS][64], pd[MAX_PLUGS][48];
+    int np = unreach ? 0 : hist_own_plugs(pn, pd, MAX_PLUGS);
+    for (int k = 0; k < np && !unreach; k++) {
+        int w = writeback_one(pn[k], A_PLUG, N_OF(A_PLUG), start, end, &refused);
+        if (w < 0) unreach = 1; else written += w;
+    }
+    if (unreach && ++tries < WB_MAX_TRIES) {
+        FILE * o = fopen(p, "w");
+        if (o) { fprintf(o, "start %ld tries %d\n", start, tries); fclose(o); }
+        fprintf(stderr, "[hist-wb] hcb_rrd did not answer: ReToon period written back at the next start "
+                        "(try %d of %d; %d values so far)\n", tries, WB_MAX_TRIES, written);
+        return;
+    }
+    unlink(p);
+    fprintf(stderr, "[hist-wb] ReToon period %ld..%ld %s: %d values into hcb_rrd in %ld s, %d archives "
+                    "hcb_rrd does not have\n", start, end, unreach ? "given up" : "written back",
+            written, (long)(time(NULL) - t0), refused);
+}
+
 static void write_plug_map(void);
 static pthread_mutex_t g_imp_mtx = PTHREAD_MUTEX_INITIALIZER;
 
@@ -695,6 +833,7 @@ static void * import_thread(void * arg) {
         if (safe_name(plugs[k]) && import_one(plugs[k], 0, A_PLUG, N_OF(A_PLUG), 1) != 0) failed++;
     write_plug_map();               /* which plug is which Z-Wave node, for ReToon */
     if (failed) fprintf(stderr, "[hist-import] %d series not done, again at the next start\n", failed);
+    writeback_retoon();             /* a ReToon period: into hcb_rrd as well */
     pthread_mutex_lock(&g_imp_mtx);
     g_import_running = 0;
     pthread_mutex_unlock(&g_imp_mtx);
@@ -1277,4 +1416,8 @@ const char * hist_ready_for_retoon(void) {
 /* One feed round now, as the feed thread does every minute (host test). */
 void hist_shadow_feed_now(long now) {
     if (enabled()) feed(now);
+}
+
+void hist_shadow_writeback_now(void) {
+    if (enabled()) writeback_retoon();
 }
