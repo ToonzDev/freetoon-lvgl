@@ -54,6 +54,7 @@
 #include "notify.h"
 #include "update_check.h"
 #include "canonical_state.h"
+#include "stock_api.h"      /* #138: the original software's HTTP calls */
 #include "otgw.h"
 #include "ha_mqtt.h"
 #include "mqtt_client.h"
@@ -4451,6 +4452,37 @@ static int handle_schema_post(int fd, const char * req, const char * body) {
     return send_redirect(fd, "/schema", NULL);
 }
 
+/* GET /happ_thermstat, /hcb_config, /hdrv_zwave, /hcb_rrd,
+ * /boilerstatus/boilervalues.txt in the stock shape (backlog #138). Only
+ * with Instellingen > Webtoegang > "Toon-API voor Domoticz e.d." on, and only
+ * from the LAN or the Toon itself: these calls have no login. Off, they get
+ * the 404 a Toon without them gives. */
+static int handle_stock_api(int fd, const char * path) {
+    if (!settings.stock_api)
+        return send_status(fd, 404, "Not Found", "not found (Instellingen > Webtoegang > Toon-API)");
+    struct sockaddr_in peer;
+    socklen_t pl = sizeof peer;
+    if (getpeername(fd, (struct sockaddr *)&peer, &pl) != 0 || peer.sin_family != AF_INET)
+        return send_status(fd, 403, "Forbidden", "ipv4 only");
+    uint32_t a = ntohl(peer.sin_addr.s_addr);
+    if (!((a >> 24) == 10 || (a >> 20) == 0xac1 || (a >> 16) == 0xc0a8 || (a >> 24) == 127))
+        return send_status(fd, 403, "Forbidden", "LAN only");
+    static char out[4096];                    /* one call at a time */
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    int code = 404, rc;
+    pthread_mutex_lock(&mu);
+    int kind = stock_api_answer(path, out, sizeof out, &code);
+    if (kind == STOCK_API_JSON) rc = send_json_response(fd, code, out);
+    pthread_mutex_unlock(&mu);
+    if (kind == STOCK_API_JSON) return rc;
+    if (kind == STOCK_API_RRD) {               /* the same as /api/rrd */
+        const char * q = strchr(path, '?');
+        if (!handle_rrd_own(fd, q ? q + 1 : "", &rc)) rc = handle_rrd_proxy(fd, q ? q + 1 : "");
+        return rc;
+    }
+    return send_status(fd, 404, "Not Found", "not found");
+}
+
 static int dispatch(int fd, char * req) {
     char method[8] = "", path[256] = "";
     if (sscanf(req, "%7s %255s", method, path) != 2) {
@@ -4458,6 +4490,10 @@ static int dispatch(int fd, char * req) {
     }
     char * body = strstr(req, "\r\n\r\n");
     if (body) body += 4; else body = "";
+
+    /* The original software's calls (#138, stock_api.c), before the auth
+     * gate: the tools that use them never log in. */
+    if (!strcmp(method, "GET") && stock_api_path(path)) return handle_stock_api(fd, path);
 
     /* Auth gate — redirects to /login or /set-password and returns 0
      * if the request shouldn't reach the normal route handlers.

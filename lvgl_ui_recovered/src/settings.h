@@ -553,10 +553,15 @@ typedef struct {
      * tile as on the home screen; Kleurrijk: each in its own colour). 0 = black (default).
      * Not for Licht: the dim screen's text is light. */
     int   dim_theme;
-    /* Statistieken, Nu view of Elektriciteit / Zon: 1 = a day of 5-minute
-     * power as a filled curve (stats_curve.c), 0 = the 12 bars of the last
-     * hour (default). The Lijn / Staaf button sets it. */
+    /* Statistieken, Uren view of Elektriciteit / Zon: 1 = the 24 hours as
+     * 5-minute power in a filled curve (stats_curve.c), 0 = the 24 hourly
+     * bars (default). The Lijn button sets it. */
     int   stats_line;
+    /* 1 = answer the original software's HTTP calls on :10081 (/happ_thermstat,
+     * /hcb_config, /hdrv_zwave, /hcb_rrd; stock_api.c) without login, for LAN
+     * callers only, so tools such as the Domoticz Toon plugin keep working on
+     * ReToon. 0 = off (default). Instellingen > Webtoegang. */
+    int   stock_api;
 } settings_t;
 
 #define FORECAST_AUTO   0

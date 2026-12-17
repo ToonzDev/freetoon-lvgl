@@ -1323,6 +1323,9 @@ int hist_rrd_answer(const char * query, char ** body) {
     *body = NULL;
     hist_query_t q;
     int ok = hist_query_parse(query, &q) == 0 && q.get;
+    /* from without to: up to now, as hcb_rrd (the Domoticz Toon plugin asks
+     * only the last minutes like this); hs_read would give the whole series */
+    if (q.from > 0 && q.to <= 0) q.to = (long)time(NULL);
     int own = hist_own_only();
     if (!own) {
         enabled();

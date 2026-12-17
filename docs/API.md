@@ -16,7 +16,7 @@ scripts, Home Assistant, Node-RED and the like.
 
 ## Access
 
-There are three kinds of endpoints.
+There are four kinds of endpoints.
 
 ### 1. Normal endpoints: the web login
 
@@ -59,6 +59,29 @@ but the source address is checked:
 | `/api/v1/boiler/remote` | private IPv4; when this Toon is a client of a master given by IP, only that master |
 | `/api/v1/marketplace/...` | open (marketplace app daemons on the Toon post their tile state here) |
 | `/logs`, `/log`, `/api/log`, `/diag`, `/ketellog` | open (diagnostics) |
+| the stock calls below (`/happ_thermstat` …) | private IPv4, and only with **Toon-API voor Domoticz e.d.** on |
+
+### 4. The original software's calls (Domoticz e.d.)
+
+Tools such as the Domoticz Toon plugin read and set the thermostat with the
+calls of the Toon's original software on port 80. On ReToon those programs
+are gone. FreeToon answers the same calls on port 10081, in the same JSON
+shape, from its own state. Set the tool's port to 10081.
+
+- Off by default. Switch on in **Settings → Webtoegang → Toon-API voor Domoticz e.d.** (`stock_api=1`).
+- No login, as on the original software; only callers with a private IPv4 address. Switched off, the calls get `404`.
+- On the original software port 80 keeps working as before; 10081 then gives FreeToon's view of the same data.
+
+| Call | Answer |
+|---|---|
+| `GET /happ_thermstat?action=getThermostatInfo` | `currentTemp`, `currentSetpoint` (centi-degrees), `programState`, `activeState`, `nextProgram`, `nextState`, `nextTime`, `nextSetpoint`, `burnerInfo` (0 off, 1 heating, 2 hot water, 3 pre-heating), `currentModulationLevel`, `currentInternalBoilerSetpoint`, `otCommError`; all as strings |
+| `GET /happ_thermstat?action=setSetpoint&Setpoint=2050` | a temporary setpoint (centi-degrees, 500–3000) → `{"result":"ok"}` |
+| `GET /happ_thermstat?action=changeSchemeState&state=<s>[&temperatureState=<p>]` | `0` program off, `1` program on, `2` with `temperatureState` 0–3 (Comfort, Thuis, Slapen, Weg): that preset until the next program block (in manual mode: the preset's temperature), `3` holiday (Weg until changed) |
+| `GET /hcb_config?action=getObjectConfigTree&package=happ_thermstat&internalAddress=thermostatStates` | the preset temperatures: `{"states":[{"state":[{"id":["0"],"tempValue":["2150"],…}]}]}` |
+| `GET /hdrv_zwave?action=getDevices.json` | the meter as a meter adapter's devices: `2.1` gas (`CurrentGasQuantity`, litres); electricity (`CurrentElectricityQuantity` Wh, `CurrentElectricityFlow` W) on Toon 2 `2.4` / `2.6` delivered normal / low, `2.5` / `2.7` received normal / low; on Toon 1 `2.3` / `2.5` and `2.4` / `2.6`. Unknown values are `"NaN"`. A client Toon has no meter totals: point the tool at the master. |
+| `GET /hcb_rrd?action=getRrdData&…` | the same as `/api/rrd` below |
+| `GET /boilerstatus/boilervalues.txt` | `{"boilerPressure":1.5,"boilerSetpoint":45.0,"boilerModulationLevel":20,"boilerFlowTemp":45.2,"boilerReturnTemp":38.0}`, known values only |
+| `GET /tsc/tscSettings.userSettings.json` | `404`, as on a Toon without it |
 
 ### Conventions
 
@@ -246,7 +269,7 @@ parameters:
 |---|---|
 | `loggerName` | e.g. `elec_quantity_nt_orig`, `gas_quantity`, `thermstat_realTemp` |
 | `rra` | resolution: `5min`, `10yrhours`, `10yrdays`, `5yrhours`, `30days` … |
-| `from`, `to` | Unix time in seconds |
+| `from`, `to` | Unix time in seconds; `from` without `to` = up to now |
 | `samples` | maximum number of points |
 | `readableTime` | `1` for date strings as keys instead of seconds |
 

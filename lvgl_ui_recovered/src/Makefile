@@ -151,7 +151,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
                  stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c homewizard.c p1esphome.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c templogger.c \
                  wastecollection.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
-                 notify.c healthcheck.c pwa_server.c canonical_state.c packages.c mqtt_client.c \
+                 notify.c healthcheck.c pwa_server.c stock_api.c canonical_state.c packages.c mqtt_client.c \
                  schedule.c icons.c backlight.c settings.c bootpick.c update_check.c app_updates.c telegram.c \
                  tile_slots.c tile_ext.c client_link.c news.c doorbell.c calendar.c layout.c \
                  toon1_touch.c pin_modal.c update_modal.c update_view.c video.c ui_cmd.c anim_overlay.c anim_seasonal.c clock_studio.c energy_prices.c screen_prices.c \
@@ -443,6 +443,15 @@ test-ble:
 
 # Host-side unit test for minijson.c, the JSON reader behind every device and web reply.
 .PHONY: test-minijson
+# Host-side unit test for the stock HTTP calls on :10081 (#138), with stub
+# thermostat / energy functions. Synthetic values.
+.PHONY: test-stock-api
+test-stock-api:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer -I. \
+	    -o ../build-test/stock_api_test ../tests/stock_api_test.c stock_api.c -lm
+	../build-test/stock_api_test
+
 # sonos_say.c: topology parsing, the audioClip JSON, the speech URL (#127)
 test-sonos-say:
 	@mkdir -p ../build-test
@@ -490,4 +499,4 @@ test-update-view:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say
+test: test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api

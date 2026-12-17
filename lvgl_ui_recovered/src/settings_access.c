@@ -86,6 +86,10 @@ static void on_pwa_enabled_change(lv_event_t * e) {
     settings.pwa_login_enabled =
         lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
 }
+static void on_stock_api_change(lv_event_t * e) {
+    settings.stock_api = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+}
 static void on_pwa_apply_click(lv_event_t * e) {
     (void)e;
     const char * u = lv_textarea_get_text(ta_pwa_user);
@@ -249,7 +253,28 @@ void open_web_modal(lv_event_t * e) {
            "Reset password = same, in one tap (when you forgot it).\n"
            "Turn the toggle off to disable login entirely."));
     lv_obj_align(note, LV_ALIGN_TOP_LEFT, SX(4), SY(y + 60));
-    y += 130;
+    y += 140;
+
+    /* #138: the original software's HTTP calls on :10081, for Domoticz e.d. */
+    lv_obj_t * r_api = panel_row(p, y, tr("Toon-API voor Domoticz e.d.", "Toon API for Domoticz etc."), NULL);
+    row_switch(r_api, settings.stock_api, on_stock_api_change);
+    y += 82;
+    lv_obj_t * napi = lv_label_create(p);
+    lv_obj_set_style_text_color(napi, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(napi, SF(14), 0);
+    lv_obj_set_width(napi, SX(700));
+    lv_label_set_long_mode(napi, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(napi,
+        tr("Beantwoordt de oproepen van de originele software (thermostaat, meters, grafieken) "
+           "op poort 10081, zonder login, alleen vanaf het eigen netwerk. Zet in de "
+           "Domoticz Toon-plugin poort 10081. Nodig op ReToon; op de originele software "
+           "werkt poort 80 ook.",
+           "Answers the original software's calls (thermostat, meters, graphs) on port "
+           "10081, without login, from the local network only. Set port 10081 in the "
+           "Domoticz Toon plugin. Needed on ReToon; on the original software port 80 "
+           "works as well."));
+    lv_obj_align(napi, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+    y += 90;
 }
 
 static void on_pin_enabled_change(lv_event_t * e) {
