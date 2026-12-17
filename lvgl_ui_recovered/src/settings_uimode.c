@@ -255,6 +255,17 @@ static void uimode_yes_to_retoon(void) {
     if (b_uimode_yes) lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
     if (b_uimode_no)  lv_obj_add_flag(b_uimode_no, LV_OBJ_FLAG_HIDDEN);
     settings_save();
+    /* a client stays a client on ReToon (platform_retoon_startup reads this file) */
+    if (settings.client_mode) {
+#ifdef SIM
+        fprintf(stderr, "[uimode] sim: would create %s\n", PLATFORM_RETOON_CLIENT_FLAG);
+#else
+        FILE * cf = fopen(PLATFORM_RETOON_CLIENT_FLAG, "w");
+        if (cf) fclose(cf);
+        fprintf(stderr, "[uimode] client of %s: %s written, stays a client on ReToon\n",
+                settings.master_host, PLATFORM_RETOON_CLIENT_FLAG);
+#endif
+    }
     int src = platform_start_retoon();
     if (src == -3 || src == -4) {
         /* FreeToon's boot script for ReToon (or its Z-Wave driver) is not in
@@ -478,9 +489,9 @@ void uimode_dialog_open(int kind) {
 /* ---- "Naar FreeToon op ReToon": the information screen first ----
  * What ReToon is, that it is a beta, what it brings on this Toon and what
  * not. "Verder" leads to the confirm dialog (UIM_TO_RETOON), which does the
- * history check and starts the installer. A client Toon is refused there:
- * on ReToon it would become its own thermostat (PLATFORM_RETOON_CLIENT_FLAG
- * is for testers only). */
+ * history check and starts the installer. A client Toon stays a client:
+ * the confirm step writes PLATFORM_RETOON_CLIENT_FLAG first (without it
+ * ReToon's start would make it its own thermostat). */
 static lv_obj_t * g_rtinfo = NULL;
 
 static void rtinfo_close(void) {
@@ -493,16 +504,6 @@ static void on_rtinfo_next(lv_event_t * e) {
     (void)e;
     rtinfo_close();
     uimode_dialog_open(UIM_TO_RETOON);
-    if (settings.client_mode) {
-        if (b_uimode_yes) lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
-        uimode_body(tr("Deze Toon staat in clientmodus (hij volgt een andere Toon). FreeToon op "
-                       "ReToon kan nog geen client zijn. Zet eerst de clientmodus uit "
-                       "(Instellingen > Clients) als deze Toon zelf de ketel moet regelen.",
-                       "This Toon is in client mode (it follows another Toon). FreeToon on "
-                       "ReToon cannot be a client yet. Switch client mode off first "
-                       "(Settings > Clients) if this Toon is to drive the boiler itself."),
-                    0xff8866, 1);
-    }
 }
 
 static const char * rtinfo_text(void) {

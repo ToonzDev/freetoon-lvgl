@@ -43,9 +43,14 @@ extern int platform_client_mode_kept;
 void platform_retoon_startup(void);
 /* With this file a ReToon Toon stays a client of its master (#121 step 9):
  * the master's thermostat, program, energy and messages over the master's
- * :10081, as on stock. Opt-in, so a Toon that was a client on stock and now
- * runs its own boiler on ReToon keeps doing so. */
+ * :10081, as on stock. Switching client mode on in FreeToon on ReToon
+ * creates it (platform_retoon_client_set), and "Naar FreeToon op ReToon"
+ * creates it for a client; without it (an older setup) client mode is off
+ * on ReToon and the Toon runs its own boiler through ReToon. */
 #define PLATFORM_RETOON_CLIENT_FLAG "/mnt/data/freetoon_retoon_client"
+/* ReToon: the user switched client mode on (creates the file) or off
+ * (removes it). Nothing on the original software. */
+void platform_retoon_client_set(int on);
 
 /* Stock software: "Naar FreeToon op ReToon" (UI-modus) installs ReToon and
  * restarts into it, FreeToon on top. No ReToon app from the ToonStore needed:

@@ -304,6 +304,7 @@ static void client_apply_save(void) {
         const char * pw = lv_textarea_get_text(ta_master_pass);
         snprintf(settings.master_web_pass, sizeof settings.master_web_pass, "%s", pw ? pw : "");
     }
+    platform_retoon_client_set(settings.client_mode);   /* ReToon: kept over restarts */
     settings_save();
     open_restart_confirm(NULL);   /* takes effect after a UI restart */
 }

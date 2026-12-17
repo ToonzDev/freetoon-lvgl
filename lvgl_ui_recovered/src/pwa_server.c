@@ -28,6 +28,7 @@
 #include "sonos_say.h"
 #include "minijson.h"
 #include "pwa_server.h"
+#include "platform.h"      /* platform_retoon_client_set */
 #include "boxtalk.h"
 #include "thermostat.h"
 #include "homeassistant.h"
@@ -1954,7 +1955,10 @@ static int handle_settings_post(int fd, const char * body) {
         str_copy(settings.mqtt_pass, sizeof settings.mqtt_pass, sv);
     if (extract_int(body, "auto_home_enabled", &iv))  settings.auto_home_enabled = !!iv;
     if (extract_int(body, "auto_home_seconds", &iv))  settings.auto_home_seconds = iv < 5 ? 5 : (iv > 600 ? 600 : iv);
-    if (extract_int(body, "client_mode", &iv))        settings.client_mode = !!iv;
+    if (extract_int(body, "client_mode", &iv)) {
+        settings.client_mode = !!iv;
+        platform_retoon_client_set(settings.client_mode);   /* ReToon: kept over restarts */
+    }
     if (extract_str(body, "master_host", sv, sizeof sv))
         str_copy(settings.master_host, sizeof settings.master_host, sv);
     if (extract_int(body, "home_theme", &iv))         settings.home_theme = !!iv;
@@ -3358,6 +3362,7 @@ static int handle_client_post(int fd, const char * req, const char * body) {
         }
     }
     settings.client_mode = want;
+    platform_retoon_client_set(want);   /* ReToon: kept over restarts */
     snprintf(settings.master_host, sizeof settings.master_host, "%s", host);
     snprintf(settings.master_web_user, sizeof settings.master_web_user, "%s", user);
     snprintf(settings.master_web_pass, sizeof settings.master_web_pass, "%s", pass);

@@ -98,7 +98,7 @@ Hetzelfde bericht of dezelfde melding klinkt maar één keer, en hetzelfde soort
 
   Staat er bij *Avail* minder dan 15 MB? Verwijder dan eerst wat je niet meer gebruikt, bijvoorbeeld een app uit de Marketplace. Een Toon 2 heeft ruimte genoeg.
 - **Je statistieken overgezet.** Dat doet FreeToon zelf bij de overstap (zie hieronder). Het kan een paar minuten duren.
-- **Niet als tweede Toon.** Is deze Toon een kopie van een andere Toon (**Clientmodus**)? Dat kan nog niet: FreeToon weigert de overstap zolang de clientmodus aan staat. Op ReToon zou een tweede Toon een gewone thermostaat worden.
+- **Een tweede Toon (Clientmodus)** blijft op ReToon een client van zijn master: hij toont en bedient de thermostaat, het programma en de energie van de master, en regelt zelf geen ketel. Zet je op ReToon de clientmodus aan of uit (**Instellingen → Systeem → Clientmodus**), dan blijft dat zo, ook na een herstart. (Vóór FreeToon 1.0.40 kon dat alleen met het bestand `/mnt/data/freetoon_retoon_client`.)
 
 ---
 
@@ -126,7 +126,6 @@ Hetzelfde bericht of dezelfde melding klinkt maar één keer, en hetzelfde soort
 | Melding | Wat te doen |
 |---|---|
 | *De Z-Wave-driver van FreeToon ontbreekt* of *het opstartscript van FreeToon voor ReToon kon niet worden geplaatst* | Werk FreeToon bij (**Instellingen → Update**) en probeer het opnieuw |
-| *Deze Toon staat in clientmodus* | Zet de clientmodus uit (**Instellingen → Clients**) als deze Toon zelf de ketel moet regelen |
 | *Cannot download the ReToon installer* | Controleer de internetverbinding en probeer het opnieuw. Er is niets veranderd |
 | *The ReToon installer did not pass its check* | Het gedownloade installatieprogramma klopt niet met de versie die FreeToon verwacht. Er is niets veranderd. Probeer het later opnieuw, of meld het op het forum |
 | *Geen antwoord van het installatieprogramma van ReToon* | Probeer het later opnieuw. Het logboek staat in `/var/volatile/tmp/toonui_retoon.log` |
@@ -193,7 +192,7 @@ FreeToon werkt dan alleen zijn eigen bestanden bij en herstart. ReToon zelf en d
 
 ## 7. Bekende beperkingen
 
-- **Tweede Toon (clientmodus):** nog niet; FreeToon weigert de overstap zolang de clientmodus aan staat.
+- **Tweede Toon (clientmodus):** werkt, maar is nog maar op één Toon getest, met een master die FreeToon draait.
 - **Ketel via Toon:** niet op ReToon.
 - **Ketel-log:** niet op ReToon.
 - **Branduren van de ketel:** worden op ReToon niet bijgehouden.

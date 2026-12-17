@@ -174,6 +174,29 @@ void platform_retoon_startup(void) {
     }
 }
 
+/* ReToon: the user switched client mode on or off (Clientmodus, the web
+ * page /client, /api/settings). On: the opt-in file, so the next start keeps
+ * this Toon a client of its master (tested on .16, 2026-12-17); off: the file
+ * goes. Either way what the switch says is what is saved, also for the
+ * original software (platform_client_mode_kept no longer overrides it). */
+void platform_retoon_client_set(int on) {
+    if (!platform_is_retoon()) return;
+    platform_client_mode_kept = 0;
+#ifdef SIM
+    fprintf(stderr, "[platform] sim: would %s %s\n", on ? "create" : "remove", PLATFORM_RETOON_CLIENT_FLAG);
+#else
+    if (on) {
+        FILE * f = fopen(PLATFORM_RETOON_CLIENT_FLAG, "w");
+        if (f) fclose(f);
+        else fprintf(stderr, "[platform] ReToon: cannot create %s\n", PLATFORM_RETOON_CLIENT_FLAG);
+    } else {
+        unlink(PLATFORM_RETOON_CLIENT_FLAG);
+    }
+    fprintf(stderr, "[platform] ReToon: client mode %s (%s)\n", on ? "on, kept over restarts" : "off",
+            PLATFORM_RETOON_CLIENT_FLAG);
+#endif
+}
+
 /* ReToon: end its start-up picture (toon-splash, left running by
  * S50toon-ui stop while FreeToon builds its screens) and wait until it has
  * really exited: on SIGTERM it first runs its bar full, redrawing the
