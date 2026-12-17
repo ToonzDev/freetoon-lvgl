@@ -67,6 +67,7 @@
 #include <net/if.h>
 #include <stdlib.h>
 #include "settings_internal.h"
+#include "ui_form.h"
 /* Marketplace tile-tap: push the marketplace browser screen onto the
  * navigation stack. The browser does its own HTTP fetch in a background
  * thread, so this returns immediately. */
@@ -238,6 +239,7 @@ void open_adapters(lv_event_t * e) {
 /* On-device Domoticz config — host/user/enable can now be set on the Toon
  * itself (previously PWA-only). "View lights/blinds" opens the device list. */
 static lv_obj_t * ta_domoticz_host = NULL;
+static lv_obj_t * ta_domoticz_port = NULL;
 static lv_obj_t * ta_domoticz_user = NULL;
 static lv_obj_t * ta_domoticz_pass = NULL;
 static lv_obj_t * lbl_domoticz_result = NULL;
@@ -313,7 +315,9 @@ static void on_domoticz_apply_click(lv_event_t * e) {
     (void)e;
     const char * h = lv_textarea_get_text(ta_domoticz_host);
     const char * u = lv_textarea_get_text(ta_domoticz_user);
-    snprintf(settings.domoticz_host, sizeof(settings.domoticz_host), "%s", h ? h : "");
+    const char * pt = lv_textarea_get_text(ta_domoticz_port);
+    if (h && h[0] && pt && pt[0]) snprintf(settings.domoticz_host, sizeof(settings.domoticz_host), "%s:%s", h, pt);   /* stored as ip:port */
+    else snprintf(settings.domoticz_host, sizeof(settings.domoticz_host), "%s", h ? h : "");
     snprintf(settings.domoticz_user, sizeof(settings.domoticz_user), "%s", u ? u : "");
     /* password: empty field = keep the stored one; no user = no password */
     const char * pw = ta_domoticz_pass ? lv_textarea_get_text(ta_domoticz_pass) : NULL;
@@ -331,7 +335,7 @@ static void on_domoticz_apply_click(lv_event_t * e) {
     extern int domoticz_start(void);
     domoticz_start();    /* (re)connect with the new host */
     if (!lbl_domoticz_result) return;
-    if (!settings.domoticz_host[0]) { lv_label_set_text(lbl_domoticz_result, tr("Vul eerst de host in (ip:poort).", "Enter the host first (ip:port).")); return; }
+    if (!settings.domoticz_host[0]) { lv_label_set_text(lbl_domoticz_result, tr("Vul eerst het IP-adres in.", "Enter the IP address first.")); return; }
 
     /* Real connection test via domoticz_probe(): it runs the exact auth ladder
      * the live client uses — DMZSID session login (modern / "Login Page" mode)
@@ -364,8 +368,7 @@ void open_domoticz(lv_event_t * e) {
     if (g_dz_test_done) { g_dz_test_done = 0; g_dz_test_busy = 0; }
     g_dz_test_again = 0;
     lv_obj_t * p = modal_open("Domoticz", 540);
-    int is_t1 = (DISP_VER < 600);
-    int y = is_t1 ? 60 : 70;
+    int y = 70;
 
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);          /* one row more than fits on a Toon 1 */
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
@@ -373,71 +376,46 @@ void open_domoticz(lv_event_t * e) {
 
     modal_add_enable(tr("Inschakelen", "Enable"), settings.enable_domoticz, on_domoticz_enabled_change, NULL);
 
-    /* Hidden devices ('$' name, used on a room plan only) */
-    lv_obj_t * r_hid = panel_row(p, y, tr("Verborgen apparaten tonen ($)", "Show hidden devices ($)"), NULL);
-    row_switch(r_hid, settings.domoticz_show_hidden, on_domoticz_hidden_change);
-    y += is_t1 ? 72 : 88;
-
-    lv_obj_t * lh = lv_label_create(p);
-    lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lh, SF(22), 0);
-    lv_label_set_text(lh, tr("Host (ip:poort):", "Host (ip:port):"));
-    lv_obj_align(lh, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
-    ta_domoticz_host = lv_textarea_create(p); ta_make_numeric(ta_domoticz_host);
-    lv_obj_set_size(ta_domoticz_host, SX(420), SY(44));
-    lv_obj_align(ta_domoticz_host, LV_ALIGN_TOP_LEFT, SX(260), y);
-    lv_textarea_set_one_line(ta_domoticz_host, true);
-    lv_textarea_set_text(ta_domoticz_host, settings.domoticz_host);
-    y += is_t1 ? 48 : 58;
-
-    lv_obj_t * lu = lv_label_create(p);
-    lv_obj_set_style_text_color(lu, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lu, SF(22), 0);
-    lv_label_set_text(lu, tr("Gebruiker (opt):", "User (opt):"));
-    lv_obj_align(lu, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
-    ta_domoticz_user = lv_textarea_create(p);
-    lv_obj_set_size(ta_domoticz_user, SX(420), SY(44));
-    lv_obj_align(ta_domoticz_user, LV_ALIGN_TOP_LEFT, SX(260), y);
-    lv_textarea_set_one_line(ta_domoticz_user, true);
+    /* Blocks (STYLEGUIDE section 9): Verbinding (IP and port, two fields) next to Inloggen; the hidden-devices
+     * option half width; the helper button at the left, the "do it" button green at the right. */
+    ui_form_t f = ui_form_begin(p, 4, y, 776);
+    ui_form_cols(&f, 2);
+    ui_form_t gc = ui_form_group_begin(&f, 1, tr("VERBINDING", "CONNECTION"));
+    ui_form_ipport(&gc, 1, tr("IP-adres", "IP address"), tr("Poort", "Port"), &ta_domoticz_host, &ta_domoticz_port);
+    ta_make_numeric(ta_domoticz_host);
+    ta_make_numeric(ta_domoticz_port);
+    {
+        char hp[64], pt[16];
+        ui_form_hostport_split(settings.domoticz_host, hp, sizeof hp, pt, sizeof pt);
+        lv_textarea_set_text(ta_domoticz_host, hp);
+        lv_textarea_set_text(ta_domoticz_port, pt);
+    }
+    ui_form_group_end(&gc);
+    ui_form_t gl = ui_form_group_begin(&f, 1, tr("INLOGGEN (OPTIONEEL)", "LOGIN (OPTIONAL)"));
+    ta_domoticz_user = ui_form_field(&gl, 1, tr("Gebruiker", "User"), 0);
     lv_textarea_set_text(ta_domoticz_user, settings.domoticz_user);
-    y += is_t1 ? 48 : 58;
-
-    lv_obj_t * lpw = lv_label_create(p);
-    lv_obj_set_style_text_color(lpw, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lpw, SF(22), 0);
-    lv_label_set_text(lpw, tr("Wachtwoord (opt):", "Password (opt):"));
-    lv_obj_align(lpw, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
-    ta_domoticz_pass = lv_textarea_create(p);
-    lv_obj_set_size(ta_domoticz_pass, SX(420), SY(44));
-    lv_obj_align(ta_domoticz_pass, LV_ALIGN_TOP_LEFT, SX(260), y);
-    lv_textarea_set_one_line(ta_domoticz_pass, true);
+    ta_domoticz_pass = ui_form_field(&gl, 1, tr("Wachtwoord", "Password"), 0);
     lv_textarea_set_password_mode(ta_domoticz_pass, true);
     lv_textarea_set_text(ta_domoticz_pass, "");
     lv_textarea_set_placeholder_text(ta_domoticz_pass, settings.domoticz_pass[0]
         ? tr("ingesteld - leeg laten om te houden", "set - leave empty to keep") : "");
-    y += is_t1 ? 52 : 62;
-
-    lv_obj_t * b_apply = lv_btn_create(p);
-    lv_obj_set_size(b_apply, SX(220), SY(48));
-    lv_obj_align(b_apply, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_set_style_bg_color(b_apply, lv_color_hex(0xc06030), 0);
-    lv_obj_add_event_cb(b_apply, on_domoticz_apply_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * la = lv_label_create(b_apply); lv_label_set_text(la, tr("Opslaan + verbinden", "Save + connect")); lv_obj_center(la);
-
-    lv_obj_t * b_view = lv_btn_create(p);
-    lv_obj_set_size(b_view, SX(240), SY(48));
-    lv_obj_align(b_view, LV_ALIGN_TOP_LEFT, SX(244), y);
-    lv_obj_set_style_bg_color(b_view, lv_color_hex(0x2a4060), 0);
-    lv_obj_add_event_cb(b_view, on_domoticz_view_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * lv = lv_label_create(b_view); lv_label_set_text(lv, tr("Licht/zonwering", "View lights/blinds")); lv_obj_center(lv);
-    y += is_t1 ? 52 : 60;
+    ui_form_group_end(&gl);
+    ui_form_switch(&f, 1, tr("Verborgen apparaten ($)", "Hidden devices ($)"),
+                   settings.domoticz_show_hidden, on_domoticz_hidden_change, NULL);
+    ui_form_cols(&f, 1);
+    ui_form_btn_t bt[2] = {
+        { tr("Licht/zonwering", "View lights/blinds"), 240, on_domoticz_view_click, NULL, 0 },
+        { tr("Opslaan + verbinden", "Save + connect"), 240, on_domoticz_apply_click, NULL, 0 },
+    };
+    ui_form_buttons(&f, bt, 2, NULL);
+    y = ui_form_end(&f) - UI_FORM_GAP + 10;
 
     lbl_domoticz_result = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_domoticz_result, lv_color_hex(0xa8c4dc), 0);
     lv_obj_set_style_text_font(lbl_domoticz_result, SF(18), 0);
     lv_obj_set_width(lbl_domoticz_result, SX(770));
     lv_label_set_long_mode(lbl_domoticz_result, LV_LABEL_LONG_WRAP);
-    lv_obj_align(lbl_domoticz_result, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_align(lbl_domoticz_result, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
     lv_label_set_text(lbl_domoticz_result, tr(
         "Stel de Domoticz-host in en kies Opslaan + verbinden.\n"
         "Tip: maak in Domoticz een gebruiker die alleen de apparaten deelt die je op de Toon wilt "

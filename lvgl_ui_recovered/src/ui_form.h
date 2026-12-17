@@ -28,6 +28,10 @@
  * windows are rebuilt when they open). */
 
 #include "lvgl.h"
+#include "theme.h"
+#include "ui_style.h"   /* UI_OK_BG */
+#include <stddef.h>
+#include <stdint.h>
 
 #define UI_FORM_MAX_COLS 3
 
@@ -50,7 +54,8 @@ typedef struct ui_form {
 #define UI_FORM_BTN_H    50
 #define UI_FORM_PAD      14   /* inside a group card */
 #define UI_FORM_BTN_SEC  0x2a4060   /* helper buttons (Test, Discover) */
-#define UI_FORM_BTN_DO   0xc06030   /* the "do it" button (Apply, Save) */
+#define UI_FORM_BTN_DO   UI_OK_BG   /* the "do it" button (Apply, Save): green */
+#define UI_FORM_BTN_RESTART 0xc06030 /* a "do it" that restarts something after the press: orange */
 
 /* Start a form at (x, y) design px in `parent`, w design px wide. One column to begin with. */
 ui_form_t ui_form_begin(lv_obj_t * parent, int x, int y, int w);
@@ -92,8 +97,33 @@ typedef struct {
     int w;                /* design px; 0 = 200 */
     lv_event_cb_t cb;
     void * ud;
+    uint32_t col;         /* 0 = default (secondary blue; the last button green); UI_FORM_BTN_RESTART for a restart */
 } ui_form_btn_t;
 void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out);
+
+/* The same, but every button stands at the left in the secondary colour (a row of tests inside a block). */
+void ui_form_buttons_left(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out);
+
+/* An address with a port: a wide "IP address" field (about 2/3) and a short "Port" field next to
+ * it, each with its label above (STYLEGUIDE section 9). Returns both through the out pointers. */
+void ui_form_ipport(ui_form_t * f, int span, const char * ip_label, const char * port_label,
+                    lv_obj_t ** ip, lv_obj_t ** port);
+/* Split "host:port" in `in` into host and port text (port "" when there is none). */
+void ui_form_hostport_split(const char * in, char * host, size_t hn, char * port, size_t pn);
+
+/* A card row with a label at the left and a value at the right (read only). Returns the value label. */
+lv_obj_t * ui_form_info(ui_form_t * f, int span, const char * label, const char * value);
+void ui_form_info_set_label(lv_obj_t * value, const char * label);   /* change the label of an info row */
+
+/* Label at the left, 2 or 3 mode buttons at the right of the same row (as the update channel).
+ * `cb` gets LV_EVENT_VALUE_CHANGED on the returned object after a tap; read it with ui_form_modes_get(). */
+lv_obj_t * ui_form_modes(ui_form_t * f, const char * label, const char * const * names, int n, int sel,
+                         lv_event_cb_t cb, void * ud);
+int  ui_form_modes_get(lv_obj_t * modes);
+void ui_form_modes_set(lv_obj_t * modes, int sel);   /* does not send the event */
+
+/* Dim and disable a block (group card, field, button) and everything in it, or bring it back. */
+void ui_form_enable(lv_obj_t * obj, int enable);
 
 /* ---- tabs ---- */
 #define UI_TABS_MAX 6

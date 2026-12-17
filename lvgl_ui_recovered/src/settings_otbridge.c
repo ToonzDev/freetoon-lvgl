@@ -65,6 +65,7 @@
 #include <net/if.h>
 #include <stdlib.h>
 #include "settings_internal.h"
+#include "ui_form.h"
 /* ============================ OT Bridge modal ============================ *
  *
  * Lets the user toggle between the two heating-control topologies:
@@ -326,10 +327,9 @@ static void on_check_click(lv_event_t * e) {
  * The former Proxy mode was removed: it broke OpenTherm for some boiler
  * modules and the boiler flow/return temps come from the patched
  * happ_thermstat. */
-static lv_obj_t * btn_off  = NULL;
-static lv_obj_t * btn_wireless = NULL;
-static lv_obj_t * lbl_off  = NULL;
-static lv_obj_t * lbl_wireless = NULL;
+static lv_obj_t * ot_modes = NULL;
+static lv_obj_t * ot_card_host = NULL, * ot_card_login = NULL;
+static lv_obj_t * ot_btn_test = NULL, * ot_btn_check = NULL;
 static int s_old_proxy_running = 0;   /* inittab still has the removed proxy row */
 
 static const char * mode_label(const char * m) {
@@ -340,54 +340,28 @@ static const char * mode_label(const char * m) {
     return                             tr("Direct - keteladapter is de OT-master (origineel qt-gui-gedrag, geen bridge-script)", "Direct - keteladapter is the OT master (original qt-gui behaviour, no bridge script)");
 }
 
-static void paint_mode_buttons(void) {
-    const struct { lv_obj_t * b; lv_obj_t * lbl; const char * mode; } items[] = {
-        { btn_off,      lbl_off,      "off" },
-        { btn_wireless, lbl_wireless, "wireless" },
-    };
-    for (unsigned i = 0; i < sizeof items / sizeof items[0]; i++) {
-        if (!items[i].b) continue;
-        int active = strcmp(settings.ot_bridge_mode, items[i].mode) == 0;
-        /* Force opacity so theme defaults don't fight us. */
-        lv_obj_set_style_bg_opa(items[i].b, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(items[i].b,
-            lv_color_hex(active ? 0x3a6090 : 0x1a2a44), 0);
-        /* Label text color lives on the LABEL, not the button — lv_btn
-         * doesn't propagate text styles to its children. */
-        if (items[i].lbl) {
-            lv_obj_set_style_text_color(items[i].lbl,
-                lv_color_hex(active ? 0xffffff : 0x88aabb), 0);
-        }
-        /* Belt-and-braces: mark dirty so LVGL repaints at next refresh. */
-        lv_obj_invalidate(items[i].b);
-    }
+static void set_mode_and_repaint(const char * m) {
+    if (m != settings.ot_bridge_mode) snprintf(settings.ot_bridge_mode, sizeof(settings.ot_bridge_mode), "%s", m);
+    lv_label_set_text(lbl_otmode, mode_label(m));
+    ui_form_modes_set(ot_modes, strcmp(m, "off") != 0 ? 1 : 0);
+    /* Apply warning only after the user changed the mode, not when the window opens. */
+    /* OTGW host/user/pass and its two tests only mean something for Via OTGW; "Test keteladapter" works in both. */
+    int needs_otgw = strcmp(m, "off") != 0;
+    ui_form_enable(ot_card_host, needs_otgw);
+    ui_form_enable(ot_card_login, needs_otgw);
+    ui_form_enable(ot_btn_test, needs_otgw);
+    ui_form_enable(ot_btn_check, needs_otgw);
 }
 
-static void set_mode_and_repaint(const char * m) {
-    snprintf(settings.ot_bridge_mode, sizeof(settings.ot_bridge_mode), "%s", m);
-    lv_label_set_text(lbl_otmode, mode_label(m));
-    paint_mode_buttons();
+static void on_mode_change(lv_event_t * e) {
+    (void)e;
+    set_mode_and_repaint(ui_form_modes_get(ot_modes) == 1 ? "wireless" : "off");
     lv_label_set_text(lbl_apply_warning,
         tr("Tik op Toepassen om inittab te schrijven + bridge/thermstat te herstarten.\n"
            "Verwarming is ~10-15s uit tijdens het omschakelen.",
            "Tap Apply to write inittab + restart bridge/thermstat.\n"
            "Heat will be off for ~10-15s during the switch."));
-    /* OTGW host/user/pass only meaningful for wireless (talks to the OTGW).
-     * Direct doesn't need them. */
-    int needs_otgw = strcmp(m, "off") != 0;
-    if (needs_otgw) {
-        lv_obj_clear_state(ta_otgw_host, LV_STATE_DISABLED);
-        lv_obj_clear_state(ta_otgw_user, LV_STATE_DISABLED);
-        lv_obj_clear_state(ta_otgw_pass, LV_STATE_DISABLED);
-    } else {
-        lv_obj_add_state(ta_otgw_host, LV_STATE_DISABLED);
-        lv_obj_add_state(ta_otgw_user, LV_STATE_DISABLED);
-        lv_obj_add_state(ta_otgw_pass, LV_STATE_DISABLED);
-    }
 }
-
-static void on_mode_off_click(lv_event_t * e)      { (void)e; set_mode_and_repaint("off"); }
-static void on_mode_wireless_click(lv_event_t * e) { (void)e; set_mode_and_repaint("wireless"); }
 
 static void on_apply_click(lv_event_t * e) {
     (void)e;
@@ -488,131 +462,45 @@ void open_otbridge_modal(lv_event_t * e) {
     lv_obj_t * p = modal_open("OT Bridge", 600);
     int y = 70;
 
-    /* Mode picker — Direct / Via OTGW. */
-    lv_obj_t * mode_lbl = lv_label_create(p);
-    lv_obj_set_style_text_color(mode_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(mode_lbl, SF(22), 0);
-    lv_label_set_text(mode_lbl, tr("Modus:", "Mode:"));
-    lv_obj_align(mode_lbl, LV_ALIGN_TOP_LEFT, SX(4), y + 12);
-
-    const struct { lv_obj_t ** btn_slot; lv_obj_t ** lbl_slot;
-                   const char * caption;
-                   lv_event_cb_t cb; int x; } picks[] = {
-        { &btn_off,      &lbl_off,      tr("Direct", "Direct"),     on_mode_off_click,      120 },
-        { &btn_wireless, &lbl_wireless, tr("Via OTGW", "Via OTGW"), on_mode_wireless_click, 270 },
-    };
-    for (unsigned i = 0; i < sizeof picks / sizeof picks[0]; i++) {
-        lv_obj_t * b = lv_btn_create(p);
-        lv_obj_set_size(b, SX(140), SY(50));
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(picks[i].x), SY(y));
-        lv_obj_set_style_radius(b, 12, 0);
-        lv_obj_add_event_cb(b, picks[i].cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t * l = lv_label_create(b);
-        lv_label_set_text(l, picks[i].caption);
-        lv_obj_set_style_text_font(l, SF(22), 0);
-        lv_obj_center(l);
-        *picks[i].btn_slot = b;
-        *picks[i].lbl_slot = l;
-    }
-    y += 60;
-
-    /* Mode description (one-liner that flips with the selection). */
-    lbl_otmode = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_otmode, lv_color_hex(0xa8c4dc), 0);
-    lv_obj_set_style_text_font(lbl_otmode, SF(18), 0);
-    lv_obj_set_width(lbl_otmode, SX(560));
-    lv_label_set_long_mode(lbl_otmode, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(lbl_otmode, mode_label(settings.ot_bridge_mode));
-    lv_obj_align(lbl_otmode, LV_ALIGN_TOP_LEFT, SX(4), y);
-    paint_mode_buttons();
-    y += 64;   /* room for a two-line description (50 left it touching the host row) */
-
-    /* OTGW host */
-    lv_obj_t * lbl_host = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_host, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_host, SF(22), 0);
-    lv_label_set_text(lbl_host, tr("OTGW-host:", "OTGW host:"));
-    lv_obj_align(lbl_host, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_otgw_host = lv_textarea_create(p); ta_make_numeric(ta_otgw_host);
-    lv_obj_set_size(ta_otgw_host, SX(380), SY(44));
-    lv_obj_align(ta_otgw_host, LV_ALIGN_TOP_LEFT, SX(260), y - 4);
-    lv_textarea_set_one_line(ta_otgw_host, true);
+    /* Blocks (STYLEGUIDE section 9): the mode as a label with buttons at the right; OTGW connection and login
+     * (only for Via OTGW, dimmed in Direct); a half-width Tests block; Toepassen (restarts: orange) bottom right. */
+    ui_form_t f = ui_form_begin(p, 4, y, 776);
+    static const char * mnames[2];
+    mnames[0] = tr("Direct", "Direct"); mnames[1] = tr("Via OTGW", "Via OTGW");
+    ot_modes = ui_form_modes(&f, tr("Modus", "Mode"), mnames, 2, strcmp(settings.ot_bridge_mode, "wireless") == 0, on_mode_change, NULL);
+    lbl_otmode = ui_form_note(&f, mode_label(settings.ot_bridge_mode));
+    ui_form_space(&f, 20);   /* room for a two-line description */
+    ui_form_cols(&f, 2);
+    ui_form_t gh = ui_form_group_begin(&f, 1, tr("OTGW-VERBINDING", "OTGW CONNECTION"));
+    ta_otgw_host = ui_form_field(&gh, 1, tr("OTGW-host", "OTGW host"), 0);
+    ta_make_numeric(ta_otgw_host);
     lv_textarea_set_text(ta_otgw_host, settings.otgw_host);
-    y += 60;
-
-    /* OTGW user/pass */
-    lv_obj_t * lbl_user = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_user, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_user, SF(22), 0);
-    lv_label_set_text(lbl_user, tr("Gebruiker (opt):", "User (opt):"));
-    lv_obj_align(lbl_user, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_otgw_user = lv_textarea_create(p);
-    lv_obj_set_size(ta_otgw_user, SX(380), SY(44));
-    lv_obj_align(ta_otgw_user, LV_ALIGN_TOP_LEFT, SX(260), y - 4);
-    lv_textarea_set_one_line(ta_otgw_user, true);
+    ui_form_group_end(&gh);
+    ot_card_host = gh.card;
+    ui_form_t gl = ui_form_group_begin(&f, 1, tr("INLOGGEN (OPTIONEEL)", "LOGIN (OPTIONAL)"));
+    ta_otgw_user = ui_form_field(&gl, 1, tr("Gebruiker", "User"), 0);
     lv_textarea_set_text(ta_otgw_user, settings.otgw_user);
-    y += 60;
-
-    lv_obj_t * lbl_pass = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_pass, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_pass, SF(22), 0);
-    lv_label_set_text(lbl_pass, tr("Wachtwoord (opt):", "Password (opt):"));
-    lv_obj_align(lbl_pass, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_otgw_pass = lv_textarea_create(p);
-    lv_obj_set_size(ta_otgw_pass, SX(380), SY(44));
-    lv_obj_align(ta_otgw_pass, LV_ALIGN_TOP_LEFT, SX(260), y - 4);
-    lv_textarea_set_one_line(ta_otgw_pass, true);
+    ta_otgw_pass = ui_form_field(&gl, 1, tr("Wachtwoord", "Password"), 0);
     lv_textarea_set_password_mode(ta_otgw_pass, true);
     lv_textarea_set_text(ta_otgw_pass, settings.otgw_pass);
-    y += 60;
-
-    /* Enable/disable host/user/pass per current mode */
-    int wireless = strcmp(settings.ot_bridge_mode, "wireless") == 0;   /* was "otgw": never matched */
-    if (!wireless) {
-        lv_obj_add_state(ta_otgw_host, LV_STATE_DISABLED);
-        lv_obj_add_state(ta_otgw_user, LV_STATE_DISABLED);
-        lv_obj_add_state(ta_otgw_pass, LV_STATE_DISABLED);
-    }
-
-    /* Buttons row — two OTGW-side buttons and the keteladapter test */
-    lv_obj_t * b_test = lv_btn_create(p);
-    lv_obj_set_size(b_test, SX(200), SY(50));
-    lv_obj_align(b_test, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_set_style_bg_color(b_test, lv_color_hex(0x2a4060), 0);
-    lv_obj_add_event_cb(b_test, on_test_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * b_test_lbl = lv_label_create(b_test);
-    lv_label_set_text(b_test_lbl, tr("Test OTGW", "Test OTGW"));
-    lv_obj_center(b_test_lbl);
-
-    lv_obj_t * b_check = lv_btn_create(p);
-    lv_obj_set_size(b_check, SX(220), SY(50));
-    lv_obj_align(b_check, LV_ALIGN_TOP_LEFT, SX(218), y);
-    lv_obj_set_style_bg_color(b_check, lv_color_hex(0x2a4060), 0);
-    lv_obj_add_event_cb(b_check, on_check_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * b_check_lbl = lv_label_create(b_check);
-    lv_label_set_text(b_check_lbl, tr("GW-modus checken", "Check GW mode"));
-    lv_obj_center(b_check_lbl);
-
-    lv_obj_t * b_ket = lv_btn_create(p);
-    lv_obj_set_size(b_ket, SX(220), SY(50));
-    lv_obj_align(b_ket, LV_ALIGN_TOP_LEFT, SX(452), y);
-    lv_obj_set_style_bg_color(b_ket, lv_color_hex(0x2a4060), 0);
-    lv_obj_add_event_cb(b_ket, on_ket_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * b_ket_lbl = lv_label_create(b_ket);
-    lv_label_set_text(b_ket_lbl, tr("Test keteladapter", "Test keteladapter"));
-    lv_obj_center(b_ket_lbl);
-    y += 65;
-
-    /* Second button row — just Apply */
-    lv_obj_t * b_apply = lv_btn_create(p);
-    lv_obj_set_size(b_apply, SX(200), SY(50));
-    lv_obj_align(b_apply, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_set_style_bg_color(b_apply, lv_color_hex(0x884422), 0);
-    lv_obj_add_event_cb(b_apply, on_apply_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * b_apply_lbl = lv_label_create(b_apply);
-    lv_label_set_text(b_apply_lbl, tr("Modus toepassen", "Apply mode"));
-    lv_obj_center(b_apply_lbl);
-    y += 60;
+    ui_form_group_end(&gl);
+    ot_card_login = gl.card;
+    ui_form_t gt = ui_form_group_begin(&f, 1, tr("TESTS", "TESTS"));
+    ui_form_btn_t t1[2] = {
+        { tr("Test OTGW", "Test OTGW"), 140, on_test_click, NULL, 0 },
+        { tr("GW-modus checken", "Check GW mode"), 200, on_check_click, NULL, 0 },
+    };
+    lv_obj_t * tb[2];
+    ui_form_buttons_left(&gt, t1, 2, tb);
+    ot_btn_test = tb[0]; ot_btn_check = tb[1];
+    ui_form_btn_t t2[1] = { { tr("Test keteladapter", "Test keteladapter"), 190, on_ket_click, NULL, 0 } };
+    ui_form_buttons_left(&gt, t2, 1, NULL);
+    ui_form_group_end(&gt);
+    ui_form_cols(&f, 1);
+    ui_form_btn_t ap[1] = { { tr("Toepassen", "Apply"), 200, on_apply_click, NULL, UI_FORM_BTN_RESTART } };
+    ui_form_buttons(&f, ap, 1, NULL);
+    y = ui_form_end(&f) - UI_FORM_GAP + 10;
+    set_mode_and_repaint(settings.ot_bridge_mode);
 
     /* Result labels stacked below the button rows */
     lbl_test_result = lv_label_create(p);
