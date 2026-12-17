@@ -77,8 +77,12 @@ if [ -x "$TC_ROOT/toon1-toolchain/bin/arm-linux-gcc" ]; then
     say "Toon 1 (Bootlin armv5): already present"
 else
     say "Toon 1 (Bootlin armv5)"
+    # second address: a copy on the FreeToon server (plain http is fine,
+    # fetch checks the SHA-256); toolchains.bootlin.com was down 2026-12-17
+    # and failed both CI build jobs
     fetch "$BOOTLIN_TAR" "$BOOTLIN_SHA256" \
-        "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/$BOOTLIN_TAR"
+        "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/$BOOTLIN_TAR" \
+        "http://158.178.156.110/freetoon/toolchains/$BOOTLIN_TAR"
     mkdir -p "$TC_ROOT/toon1-toolchain"
     tar xf "$CACHE/$BOOTLIN_TAR" -C "$TC_ROOT/toon1-toolchain" --strip-components=1
 fi
