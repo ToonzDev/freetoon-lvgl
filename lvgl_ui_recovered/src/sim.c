@@ -1851,6 +1851,14 @@ static void sim_win_scroll(void) {
 }
 #define SIM_WIN(fn) extern void fn(lv_event_t * e); \
     static lv_obj_t * sim_win_##fn(void) { lv_obj_t * s = screen_settings_create(); fn(NULL); sim_win_scroll(); return s; }
+#include "ui_form.h"
+extern lv_obj_t * modal_open(const char * title, int panel_h);
+static lv_obj_t * sim_win_formgrid(void) {   /* the gallery of the ui_form parts */
+    lv_obj_t * s = screen_settings_create();
+    ui_form_gallery(modal_open("formgrid", 0));
+    sim_win_scroll();
+    return s;
+}
 SIM_WIN(open_web_modal)          SIM_WIN(open_pin_settings_modal)  SIM_WIN(open_anim_modal)
 SIM_WIN(open_calendar_modal)     SIM_WIN(open_boiler_remote_modal) SIM_WIN(open_client_modal)
 SIM_WIN(open_domoticz)           SIM_WIN(open_homey)               SIM_WIN(open_hue)
@@ -1938,6 +1946,7 @@ static const sim_screen_t SCREENS[] = {
     { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
     { "win_ha",           sim_win_open_ha_entities_modal,  SCR_WINDOW, NULL },
     { "win_mqtt",         sim_win_open_mqtt_modal,         SCR_WINDOW, NULL },
+    { "win_formgrid",     sim_win_formgrid,                SCR_WINDOW, NULL },
     { "win_news",         sim_win_open_news_modal,         SCR_WINDOW, NULL },
     { "win_notify",       sim_win_open_notify_modal,       SCR_WINDOW, NULL },
     { "win_sound",        sim_win_open_sound_modal,        SCR_WINDOW, NULL },

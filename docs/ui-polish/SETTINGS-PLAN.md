@@ -79,9 +79,9 @@ UI mode, Presets, Tile slots, Tile assign.
 - Integrations: no master switch; per source a switch in its own block (option B of round 2) or as now.
 
 ### To do
-2. **Form parts** `ui_form.c/.h` (grid, switch/slider/dropdown/field rows, group block, tabs, note) and the
-   gallery screen `formgrid`; the layout checker at 0 findings. Not started: the MQTT blocks are still
-   hand-written in `settings_mqtt.c` and must move to the group block.
+2. **Form parts** `ui_form.c/.h` (grid, switch/slider/dropdown/field rows, group block, tabs, note, button row)
+   and the gallery screen `formgrid`: done (branch `settings-forms`); MQTT now uses them. Still open: the
+   layout checker, a field with a button beside it (bottom aligned), a long-label case in a card.
 3. **Forms** (blocks, label above, buttons rules): Domoticz, Homey, Hue, Web access, PIN, Client mode,
    Boiler via another Toon, OT Bridge, HA tab Connection.
 4. **Many options** (tabs / blocks):
