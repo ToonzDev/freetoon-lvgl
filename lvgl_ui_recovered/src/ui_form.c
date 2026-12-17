@@ -10,6 +10,7 @@
 #include "theme.h"
 #include "ui_lazy.h"
 #include <string.h>
+#include <stdio.h>
 
 /* ---- the cursor ---- */
 
@@ -110,7 +111,7 @@ lv_obj_t * ui_form_switch(ui_form_t * f, int span, const char * label, int on, l
     lv_obj_t * l = lv_label_create(card);
     lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(l, SF(18), 0);
-    lv_obj_set_width(l, SX(w - 100));
+    lv_obj_set_size(l, SX(w - 100), SY(22));
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_label_set_text(l, label);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, SX(UI_FORM_PAD), 0);
@@ -195,17 +196,17 @@ lv_obj_t * ui_form_note(ui_form_t * f, const char * text) {
     return l;
 }
 
-void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out) {
+static void buttons_impl(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out, int all_left) {
     int x, w;
     slot(f, f->cols, UI_FORM_BTN_H, &x, &w);
     int left = x;
     for (int i = 0; i < n; i++) {
         int bw = b[i].w > 0 ? b[i].w : 200;
-        int last = (i == n - 1);
+        int last = (i == n - 1) && !all_left;
         lv_obj_t * btn = lv_btn_create(f->parent);
         lv_obj_set_size(btn, SX(bw), SY(UI_FORM_BTN_H));
         lv_obj_align(btn, LV_ALIGN_TOP_LEFT, SX(last ? x + w - bw : left), SY(f->y));
-        lv_obj_set_style_bg_color(btn, lv_color_hex(last ? UI_FORM_BTN_DO : UI_FORM_BTN_SEC), 0);   /* as the MQTT screen always looked */
+        lv_obj_set_style_bg_color(btn, lv_color_hex(b[i].col ? b[i].col : last ? UI_FORM_BTN_DO : UI_FORM_BTN_SEC), 0);   /* as the MQTT screen always looked */
         if (b[i].cb) lv_obj_add_event_cb(btn, b[i].cb, LV_EVENT_CLICKED, b[i].ud);
         lv_obj_t * l = lv_label_create(btn);
         lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
@@ -214,6 +215,181 @@ void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** 
         if (out) out[i] = btn;
         left += bw + f->gap;
     }
+}
+
+void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out) {
+    buttons_impl(f, b, n, out, 0);
+}
+
+void ui_form_buttons_left(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out) {
+    buttons_impl(f, b, n, out, 1);
+}
+
+/* ---- address and port ---- */
+
+#define UI_FORM_PORT_W 110
+
+void ui_form_ipport(ui_form_t * f, int span, const char * ip_label, const char * port_label,
+                    lv_obj_t ** ip, lv_obj_t ** port) {
+    int x, w;
+    slot(f, span, UI_FORM_LABEL_H + UI_FORM_FIELD_H, &x, &w);
+    int iw = w - UI_FORM_PORT_W - UI_FORM_GAP;
+    small_label(f->parent, ip_label, x, f->y, iw);
+    small_label(f->parent, port_label, x + iw + UI_FORM_GAP, f->y, UI_FORM_PORT_W);
+    lv_obj_t * a = lv_textarea_create(f->parent);
+    lv_obj_set_size(a, SX(iw), SY(UI_FORM_FIELD_H));
+    lv_obj_align(a, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + UI_FORM_LABEL_H));
+    lv_textarea_set_one_line(a, true);
+    lv_obj_t * b = lv_textarea_create(f->parent);
+    lv_obj_set_size(b, SX(UI_FORM_PORT_W), SY(UI_FORM_FIELD_H));
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x + iw + UI_FORM_GAP), SY(f->y + UI_FORM_LABEL_H));
+    lv_textarea_set_one_line(b, true);
+    if (ip) *ip = a;
+    if (port) *port = b;
+}
+
+void ui_form_hostport_split(const char * in, char * host, size_t hn, char * port, size_t pn) {
+    if (hn) host[0] = 0;
+    if (pn) port[0] = 0;
+    if (!in) return;
+    const char * c = strrchr(in, ':');
+    if (c && strchr(in, ':') == c) {            /* exactly one ':' = host:port (an IPv6 address is left whole) */
+        size_t l = (size_t)(c - in);
+        if (l >= hn) l = hn ? hn - 1 : 0;
+        memcpy(host, in, l); host[l] = 0;
+        snprintf(port, pn, "%s", c + 1);
+    } else {
+        snprintf(host, hn, "%s", in);
+    }
+}
+
+/* ---- info row ---- */
+
+lv_obj_t * ui_form_info(ui_form_t * f, int span, const char * label, const char * value) {
+    int x, w;
+    slot(f, span, UI_FORM_BTN_H, &x, &w);
+    lv_obj_t * card = lv_obj_create(f->parent);
+    lv_obj_set_size(card, SX(w), SY(UI_FORM_BTN_H));
+    lv_obj_align(card, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_ROW_BG), 0);
+    lv_obj_set_style_border_width(card, 0, 0);
+    lv_obj_set_style_radius(card, 12, 0);
+    lv_obj_set_style_pad_all(card, 0, 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * v = lv_label_create(card);
+    lv_obj_set_style_text_color(v, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(v, SF(18), 0);
+    lv_label_set_text(v, value);
+    lv_obj_align(v, LV_ALIGN_RIGHT_MID, -SX(UI_FORM_PAD), 0);
+    lv_obj_t * l = lv_label_create(card);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(16), 0);
+    lv_obj_set_size(l, SX(w - 2 * UI_FORM_PAD - 140), SY(22));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_label_set_text(l, label);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, SX(UI_FORM_PAD), 0);
+    lv_obj_set_user_data(card, l);               /* for ui_form_info_set_label() */
+    return v;
+}
+
+void ui_form_info_set_label(lv_obj_t * value, const char * label) {
+    lv_obj_t * l = value ? (lv_obj_t *)lv_obj_get_user_data(lv_obj_get_parent(value)) : NULL;
+    if (l) ui_label_set_text(l, label);
+}
+
+/* ---- mode buttons ---- */
+
+typedef struct { int n, sel; } modes_t;
+
+static void modes_paint(lv_obj_t * m) {
+    modes_t * s = (modes_t *)lv_obj_get_user_data(m);
+    if (!s) return;
+    for (int i = 0; i < s->n; i++) {
+        lv_obj_t * b = lv_obj_get_child(m, i);
+        if (b) lv_obj_set_style_bg_color(b, lv_color_hex(i == s->sel ? THEME_BTN_ACCENT : THEME_BTN_BG), 0);
+    }
+}
+
+static void modes_click(lv_event_t * e) {
+    lv_obj_t * b = lv_event_get_target(e);
+    lv_obj_t * m = lv_obj_get_parent(b);
+    modes_t * s = (modes_t *)lv_obj_get_user_data(m);
+    int i = (int)(intptr_t)lv_obj_get_user_data(b);
+    if (!s || i == s->sel) return;
+    s->sel = i;
+    modes_paint(m);
+    lv_event_send(m, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+static void modes_del(lv_event_t * e) {
+    lv_obj_t * m = lv_event_get_target(e);
+    modes_t * s = (modes_t *)lv_obj_get_user_data(m);
+    if (s) { lv_obj_set_user_data(m, NULL); lv_mem_free(s); }
+}
+
+lv_obj_t * ui_form_modes(ui_form_t * f, const char * label, const char * const * names, int n, int sel,
+                         lv_event_cb_t cb, void * ud) {
+    int x, w;
+    slot(f, f->cols, UI_FORM_BTN_H, &x, &w);
+    if (n > 3) n = 3;
+    lv_obj_t * l = lv_label_create(f->parent);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_label_set_text(l, label);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + 12));
+    const int bw = 150, bg = 8;
+    lv_obj_t * m = lv_obj_create(f->parent);
+    lv_obj_set_size(m, SX(n * bw + (n - 1) * bg), SY(UI_FORM_BTN_H));
+    lv_obj_align(m, LV_ALIGN_TOP_LEFT, SX(x + w - (n * bw + (n - 1) * bg)), SY(f->y));
+    lv_obj_set_style_bg_opa(m, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m, 0, 0);
+    lv_obj_set_style_pad_all(m, 0, 0);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_SCROLLABLE);
+    modes_t * s = (modes_t *)lv_mem_alloc(sizeof *s);
+    if (!s) return m;
+    s->n = n; s->sel = (sel >= 0 && sel < n) ? sel : 0;
+    lv_obj_set_user_data(m, s);
+    lv_obj_add_event_cb(m, modes_del, LV_EVENT_DELETE, NULL);
+    for (int i = 0; i < n; i++) {
+        lv_obj_t * b = lv_btn_create(m);
+        lv_obj_set_size(b, SX(bw), SY(UI_FORM_BTN_H));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(i * (bw + bg)), 0);
+        lv_obj_set_user_data(b, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(b, modes_click, LV_EVENT_CLICKED, NULL);
+        lv_obj_t * t = lv_label_create(b);
+        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_label_set_text(t, names[i]);
+        lv_obj_center(t);
+    }
+    modes_paint(m);
+    if (cb) lv_obj_add_event_cb(m, cb, LV_EVENT_VALUE_CHANGED, ud);
+    return m;
+}
+
+int ui_form_modes_get(lv_obj_t * m) {
+    modes_t * s = m ? (modes_t *)lv_obj_get_user_data(m) : NULL;
+    return s ? s->sel : 0;
+}
+
+void ui_form_modes_set(lv_obj_t * m, int sel) {
+    modes_t * s = m ? (modes_t *)lv_obj_get_user_data(m) : NULL;
+    if (!s || sel < 0 || sel >= s->n) return;
+    s->sel = sel;
+    modes_paint(m);
+}
+
+/* ---- enable / dim ---- */
+
+static void enable_rec(lv_obj_t * o, int en) {
+    if (en) lv_obj_clear_state(o, LV_STATE_DISABLED); else lv_obj_add_state(o, LV_STATE_DISABLED);
+    uint32_t n = lv_obj_get_child_cnt(o);
+    for (uint32_t i = 0; i < n; i++) enable_rec(lv_obj_get_child(o, i), en);
+}
+
+void ui_form_enable(lv_obj_t * obj, int enable) {
+    if (!obj) return;
+    lv_obj_set_style_opa(obj, enable ? LV_OPA_COVER : LV_OPA_40, 0);
+    enable_rec(obj, enable);
 }
 
 /* ---- tabs ---- */
@@ -308,9 +484,9 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_note(&f, tr("Hulptekst over de volle breedte van het formulier; hij breekt af op de breedte en schuift de rijen eronder omlaag.",
                         "Help text over the full width of the form; it wraps at the width and pushes the rows below it down."));
     ui_form_btn_t bt[3] = {
-        { tr("Testen", "Test"), 160, NULL, NULL },
-        { tr("Ontdekken", "Discover"), 160, NULL, NULL },
-        { tr("Toepassen", "Apply"), 200, NULL, NULL },
+        { tr("Testen", "Test"), 160, NULL, NULL, 0 },
+        { tr("Ontdekken", "Discover"), 160, NULL, NULL, 0 },
+        { tr("Toepassen", "Apply"), 200, NULL, NULL, 0 },
     };
     ui_form_buttons(&f, bt, 3, NULL);
 

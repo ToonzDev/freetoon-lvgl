@@ -66,6 +66,7 @@
 #include <net/if.h>
 #include <stdlib.h>
 #include "settings_internal.h"
+#include "ui_form.h"
 
 static lv_obj_t * ta_master   = NULL;
 static lv_obj_t * ta_master_user = NULL;
@@ -118,110 +119,141 @@ static int br_parse_c(lv_obj_t * ta, int dflt) {
     int c = (int)(v * 100 + (v >= 0 ? 0.5 : -0.5));
     return (c >= 600 && c <= 3000) ? c : -1;
 }
+static lv_obj_t * br_modes, * br_card_ctl, * br_card_sp, * br_card_ket, * br_ip_val;
+static lv_obj_t * br_btn_save;
 static void on_br_save(lv_event_t * e) {
     (void)e;
-    const char * h = lv_textarea_get_text(ta_br_host);
-    char host[64];
-    snprintf(host, sizeof host, "%s", h ? h : "");
-    if (host[0] && !boiler_remote_host_ok(host)) {
-        lv_label_set_text(lbl_br_msg, tr("Ongeldig adres.", "Invalid address."));
-        return;
+    int ket = ui_form_modes_get(br_modes) == 1;
+    char host[64] = "", sender[64] = "";
+    int on = settings.boiler_remote_on, off = settings.boiler_remote_off;
+    if (!ket) {
+        const char * h = lv_textarea_get_text(ta_br_host);
+        snprintf(host, sizeof host, "%s", h ? h : "");
+        if (host[0] && !boiler_remote_host_ok(host)) {
+            lv_label_set_text(lbl_br_msg, tr("Ongeldig adres.", "Invalid address."));
+            return;
+        }
+        on = br_parse_c(ta_br_on, 3000); off = br_parse_c(ta_br_off, 600);
+        if (on < 0 || off < 0 || off >= on) {
+            lv_label_set_text(lbl_br_msg, tr("Setpoints tussen 6 en 30°C, aan hoger dan uit.",
+                                             "Setpoints between 6 and 30°C, on above off."));
+            return;
+        }
+    } else {
+        const char * sd = lv_textarea_get_text(ta_br_sender);
+        snprintf(sender, sizeof sender, "%s", sd ? sd : "");
+        struct in_addr sa;
+        if (sender[0] && inet_pton(AF_INET, sender, &sa) != 1) {
+            lv_label_set_text(lbl_br_msg, tr("Kamer-Toon: vul een IP-adres in (bijv. 192.168.1.20).",
+                                             "Room Toon: enter an IP address (e.g. 192.168.1.20)."));
+            return;
+        }
     }
-    const char * sd = lv_textarea_get_text(ta_br_sender);
-    char sender[64];
-    snprintf(sender, sizeof sender, "%s", sd ? sd : "");
-    struct in_addr sa;
-    if (sender[0] && inet_pton(AF_INET, sender, &sa) != 1) {
-        lv_label_set_text(lbl_br_msg, tr("Kamer-Toon: vul een IP-adres in (bijv. 192.168.1.20).",
-                                         "Room Toon: enter an IP address (e.g. 192.168.1.20)."));
-        return;
-    }
-    int on = br_parse_c(ta_br_on, 3000), off = br_parse_c(ta_br_off, 600);
-    if (on < 0 || off < 0 || off >= on) {
-        lv_label_set_text(lbl_br_msg, tr("Setpoints tussen 6 en 30°C, aan hoger dan uit.",
-                                         "Setpoints between 6 and 30°C, on above off."));
-        return;
-    }
+    /* Only the side of this Toon's role is kept; the other IP is cleared so the role stays unambiguous. */
     snprintf(settings.boiler_remote_host, sizeof settings.boiler_remote_host, "%s", host);
     settings.boiler_remote_on = on;
     settings.boiler_remote_off = off;
     snprintf(settings.boiler_remote_sender, sizeof settings.boiler_remote_sender, "%s", sender);
     settings_save();
-    lv_label_set_text(lbl_br_msg, host[0] ? tr("Opgeslagen. De ketel-Toon wordt binnen enkele seconden aangestuurd.",
+    if (ket) lv_label_set_text(lbl_br_msg, sender[0] ? tr("Opgeslagen.", "Saved.") : tr("Opgeslagen: uit.", "Saved: off."));
+    else lv_label_set_text(lbl_br_msg, host[0] ? tr("Opgeslagen. De ketel-Toon wordt binnen enkele seconden aangestuurd.",
                                                "Saved. The boiler Toon is driven within seconds.")
                                           : tr("Opgeslagen: uit.", "Saved: off."));
 }
-static lv_obj_t * br_ta(lv_obj_t * p, const char * label, const char * val, int y, int w) {
-    lv_obj_t * l = lv_label_create(p);
-    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(l, SF(22), 0);
-    lv_label_set_text(l, label);
-    lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_t * ta = lv_textarea_create(p); ta_make_numeric(ta);
-    lv_obj_set_size(ta, w, SY(44));
-    lv_obj_align(ta, LV_ALIGN_TOP_LEFT, SX(290), y - 4);
-    lv_textarea_set_one_line(ta, true);
-    lv_textarea_set_text(ta, val);
-    return ta;
+/* The role of this Toon decides which side is shown. Saved settings stay the same: a boiler Toon IP
+ * means "this is the room Toon"; only a room Toon IP means "this is the boiler Toon". */
+
+static void br_show_role(void) {
+    int ket = ui_form_modes_get(br_modes) == 1;
+    if (ket) { lv_obj_add_flag(br_card_ctl, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(br_card_sp, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(br_card_ket, LV_OBJ_FLAG_HIDDEN); }
+    else     { lv_obj_clear_flag(br_card_ctl, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(br_card_sp, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(br_card_ket, LV_OBJ_FLAG_HIDDEN); }
+    ui_form_info_set_label(br_ip_val, ket ? tr("IP van deze Toon (vul dit in op de kamer-Toon)", "IP of this Toon (enter it on the room Toon)")
+                                          : tr("IP van deze Toon (vul dit in op de ketel-Toon)", "IP of this Toon (enter it on the boiler Toon)"));
 }
+static void on_br_role(lv_event_t * e) { (void)e; br_show_role(); if (lbl_br_msg) lv_label_set_text(lbl_br_msg, ""); }
+
 void open_boiler_remote_modal(lv_event_t * e) {
     (void)e;
     lv_obj_t * p = modal_open(tr("Ketel via andere Toon", "Boiler via another Toon"), 540);
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    int y = 70;
-    lv_obj_t * hint = lv_label_create(p);
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
-    lv_obj_set_style_text_font(hint, SF(16), 0);
-    lv_obj_set_width(hint, SX(790));
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(hint, tr("Hangt de ketel aan een andere Toon (bijvoorbeeld in een koude ruimte)? Vul op de kamer-Toon het "
-                               "IP van de ketel-Toon in: de kamer-Toon bepaalt dan wanneer er gestookt wordt en zet de ketel-Toon "
-                               "op het aan- of uit-setpoint, met zijn programma uit. Draait er FreeToon op de ketel-Toon, dan valt "
-                               "die na 15 minuten zonder bericht terug op het uit-setpoint. Op de ketel-Toon het IP van de "
-                               "kamer-Toon invullen: nodig als de ketel-Toon ReToon draait. Leeg = uit.",
-                               "Is the boiler wired to another Toon (e.g. in a cold room)? On the room Toon, enter the boiler "
-                               "Toon's IP: the room Toon then decides when to heat and sets the boiler Toon to the on or off "
-                               "setpoint, its programme off. With FreeToon on the boiler Toon, it falls back to the off setpoint "
-                               "after 15 minutes without word. On the boiler Toon, enter the room Toon's IP: needed when the "
-                               "boiler Toon runs ReToon. Empty = off."));
-    lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_update_layout(hint);
-    y += lv_obj_get_height(hint) + 24;
-    char on[16], off[16];
+    char on[16], off[16], me[48];
     snprintf(on, sizeof on, "%.1f", settings.boiler_remote_on / 100.0);
     snprintf(off, sizeof off, "%.1f", settings.boiler_remote_off / 100.0);
-    ta_br_host = br_ta(p, tr("IP van de ketel-Toon:", "Boiler Toon IP:"), settings.boiler_remote_host, y, SX(300)); y += 62;
-    ta_br_on   = br_ta(p, tr("Aan-setpoint (°C):", "On setpoint (°C):"), on, y, SX(140)); y += 62;
-    ta_br_off  = br_ta(p, tr("Uit-setpoint (°C):", "Off setpoint (°C):"), off, y, SX(140)); y += 62;
-    ta_br_sender = br_ta(p, tr("IP van de kamer-Toon:", "Room Toon IP:"), settings.boiler_remote_sender, y, SX(300)); y += 66;
+    ft_lan_ip(me, sizeof me);
+    int role = (!settings.boiler_remote_host[0] && settings.boiler_remote_sender[0]) ? 1 : 0;
 
-    lv_obj_t * btn = lv_btn_create(p);
-    lv_obj_set_size(btn, (DISP_VER < 600 ? 160 : SX(180)), SY(50));
-    lv_obj_align(btn, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_set_style_bg_color(btn, lv_color_hex(0x3a6090), 0);
-    lv_obj_add_event_cb(btn, on_br_save, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(btn);
-    lv_label_set_text(bl, tr("Opslaan", "Save"));
-    lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);
-    lv_obj_center(bl);
+    ui_form_t f = ui_form_begin(p, 4, 70, 776);
+    ui_form_note(&f, tr("Twee Toons werken samen: de kamer-Toon bepaalt wanneer er gestookt wordt, de ketel-Toon heeft de "
+                        "ketel. Kies hieronder welke Toon dit is; leeg = uit.",
+                        "Two Toons work together: the room Toon decides when to heat, the boiler Toon has the boiler. "
+                        "Choose below which Toon this is; empty = off."));
+    static const char * names[2];
+    names[0] = tr("Kamer-Toon", "Room Toon"); names[1] = tr("Ketel-Toon", "Boiler Toon");
+    br_modes = ui_form_modes(&f, tr("Deze Toon is de", "This Toon is the"), names, 2, role, on_br_role, NULL);
+    br_ip_val = ui_form_info(&f, 1, "", me[0] ? me : "?");
+
+    /* both sides start at the same y; the one that does not apply is hidden */
+    ui_form_newline(&f);
+    ui_form_t room = f;
+    ui_form_cols(&room, 2);
+    ui_form_t g1 = ui_form_group_begin(&room, 1, tr("KETEL-TOON AANSTUREN", "DRIVE THE BOILER TOON"));
+    ta_br_host = ui_form_field(&g1, 1, tr("IP van de ketel-Toon", "Boiler Toon IP"), 0);
+    ta_make_numeric(ta_br_host);
+    lv_textarea_set_text(ta_br_host, settings.boiler_remote_host);
+    ui_form_note(&g1, tr("Bij stoken zet deze Toon de ketel-Toon op het aan-setpoint, anders op het uit-setpoint (programma uit).",
+                         "When heating, this Toon sets the boiler Toon to the on setpoint, otherwise to the off setpoint (programme off)."));
+    ui_form_group_end(&g1);
+    br_card_ctl = g1.card;
+    ui_form_t g2 = ui_form_group_begin(&room, 1, tr("SETPOINTS VOOR DE KETEL-TOON", "SETPOINTS FOR THE BOILER TOON"));
+    ta_br_on = ui_form_field(&g2, 1, tr("Aan-setpoint (°C)", "On setpoint (°C)"), 0);
+    ta_make_numeric(ta_br_on);
+    lv_textarea_set_text(ta_br_on, on);
+    ta_br_off = ui_form_field(&g2, 1, tr("Uit-setpoint (°C)", "Off setpoint (°C)"), 0);
+    ta_make_numeric(ta_br_off);
+    lv_textarea_set_text(ta_br_off, off);
+    ui_form_group_end(&g2);
+    br_card_sp = g2.card;
+    int y_room = ui_form_end(&room);
+
+    ui_form_t ket = f;
+    ui_form_t g3 = ui_form_group_begin(&ket, 1, tr("KAMER-TOON DIE MIJ AANSTUURT", "ROOM TOON THAT DRIVES ME"));
+    ta_br_sender = ui_form_field(&g3, 1, tr("IP van de kamer-Toon", "Room Toon IP"), 0);
+    ta_make_numeric(ta_br_sender);
+    lv_textarea_set_text(ta_br_sender, settings.boiler_remote_sender);
+    ui_form_note(&g3, tr("Alleen nodig als deze Toon ReToon draait: hij neemt dan alleen opdrachten van dit IP aan. "
+                         "Draait hij FreeToon, dan hoef je niets in te vullen.",
+                         "Only needed when this Toon runs ReToon: it then accepts commands from this IP only. "
+                         "With FreeToon you do not need to fill anything in."));
+    ui_form_group_end(&g3);
+    br_card_ket = g3.card;
+    int y_ket = ui_form_end(&ket);
+    br_show_role();
+
+    ui_form_t row = ui_form_begin(p, 4, y_room > y_ket ? y_room : y_ket, 776);
+    ui_form_btn_t bt[1] = { { tr("Opslaan", "Save"), 200, on_br_save, NULL, 0 } };
+    lv_obj_t * out[1];
+    ui_form_buttons(&row, bt, 1, out);
+    br_btn_save = out[0];
+    int y = ui_form_end(&row);
+
     lbl_br_msg = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_br_msg, lv_color_hex(0xfbbf24), 0);
     lv_obj_set_style_text_font(lbl_br_msg, SF(16), 0);
-    lv_obj_set_width(lbl_br_msg, SX(560));
+    lv_obj_set_width(lbl_br_msg, SX(776));
     lv_label_set_long_mode(lbl_br_msg, LV_LABEL_LONG_WRAP);
     lv_label_set_text(lbl_br_msg, "");
-    lv_obj_align(lbl_br_msg, LV_ALIGN_TOP_LEFT, SX(210), y + 4);
-    y += 70;
+    lv_obj_align(lbl_br_msg, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+    y += 28;
 
     lbl_br_status = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_br_status, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(lbl_br_status, SF(18), 0);
-    lv_obj_set_width(lbl_br_status, SX(790));
+    lv_obj_set_width(lbl_br_status, SX(776));
     lv_label_set_long_mode(lbl_br_status, LV_LABEL_LONG_WRAP);
     lv_label_set_text(lbl_br_status, "");
-    lv_obj_align(lbl_br_status, LV_ALIGN_TOP_LEFT, SX(4), y);
+    lv_obj_align(lbl_br_status, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
     br_tick();
     modal_tick_fn = br_tick;
     modal_timer = lv_timer_create(modal_timer_cb, 1000, NULL);

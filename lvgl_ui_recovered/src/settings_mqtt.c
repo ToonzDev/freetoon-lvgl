@@ -332,10 +332,9 @@ void open_mqtt_modal(lv_event_t * e) {
     ui_form_t f = ui_form_begin(p, 4, y, 776);
     ui_form_cols(&f, 2);
     ui_form_t gb = ui_form_group_begin(&f, 1, tr("BROKER", "BROKER"));
-    ta_mqtt_host = ui_form_field(&gb, 1, tr("Host", "Host"), 0);
+    ui_form_ipport(&gb, 1, tr("Host", "Host"), tr("Poort", "Port"), &ta_mqtt_host, &ta_mqtt_port);
     ta_make_numeric(ta_mqtt_host);
     lv_textarea_set_text(ta_mqtt_host, settings.mqtt_host);
-    ta_mqtt_port = ui_form_field(&gb, 1, tr("Poort", "Port"), 120);
     ta_make_numeric(ta_mqtt_port);
     char portbuf[8]; snprintf(portbuf, sizeof(portbuf), "%d",
                               settings.mqtt_port ? settings.mqtt_port : 1883);
@@ -352,9 +351,9 @@ void open_mqtt_modal(lv_event_t * e) {
     /* Test / Discover on the left, Apply (the "do it" button) at the right edge */
     ui_form_cols(&f, 1);
     ui_form_btn_t bt[3] = {
-        { tr("Verbinding testen", "Test connection"), 200, on_mqtt_test_click, NULL },
-        { tr("Topics ontdekken (5s)", "Discover topics (5s)"), 240, on_mqtt_discover_click, NULL },
-        { tr("Toepassen + herstart", "Apply + restart"), 230, on_mqtt_apply_click, NULL },
+        { tr("Verbinding testen", "Test connection"), 200, on_mqtt_test_click, NULL, 0 },
+        { tr("Topics ontdekken (5s)", "Discover topics (5s)"), 240, on_mqtt_discover_click, NULL, 0 },
+        { tr("Toepassen + herstart", "Apply + restart"), 230, on_mqtt_apply_click, NULL, UI_FORM_BTN_RESTART },
     };
     ui_form_buttons(&f, bt, 3, NULL);
     y = ui_form_end(&f) - UI_FORM_GAP + 10;
