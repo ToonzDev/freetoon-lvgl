@@ -1150,3 +1150,9 @@
 - Idea: a Marketplace app that talks to Tuya plugs on the LAN, without the Tuya cloud: discovery by UDP broadcast (ports 6666/6667), the Tuya local protocol (3.3 AES-ECB, 3.4 / 3.5 with session key negotiation), on/off and the power / energy data points; tiles via tile_slots like the other apps, switching from the Verlichting tile / Schakelschema.
 - Hard part: every plug needs its "local key", which only the Tuya cloud hands out (Tuya IoT developer account + linked Smart Life app, or a helper such as tinytuya's wizard). Plan a one-time key fetch on the web page (cloud API id/secret entered once), then local only.
 - Do only when more users ask: one request so far. Check protocol versions on real plugs first (3.5 is common on newer ones).
+
+### 136. Statistics: power as a filled day curve (like the rain graph)
+- **Request** (user, 2026-12-17, with a photo of a day chart: usage as a purple filled curve, production orange, 0:00 - 10:00 at fine resolution, kettle peaks visible): show the energy bars as nice lines, as the rain graph does.
+- Plan: a filled curve for "Nu" / "Uren" - a whole day of 5-minute power (288 points from elec_flow 5min, 31 days in hcb_rrd and the own store), usage in the electricity colour, production orange (below zero when exporting), drawn like rain_graph.c; arrows step per day; tap = time + value tooltip as for the bars. Dagen and longer stay bars (totals). A Staaf / Lijn switch next to the period buttons.
+- First step (agreed): a sim mock-up with real data from .18 (day curve next to today's bars, Toon 1 and Toon 2 sizes) for the user to judge. Then: redraw cost on a Toon 1 (full-width curve), the tooltip, gas (gas_flow is often empty: hourly fallback) and water.
+- Estimate: half a day to a day.
