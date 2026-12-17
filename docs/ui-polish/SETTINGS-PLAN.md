@@ -107,6 +107,11 @@ UI mode, Presets, Tile slots, Tile assign.
    - **Domoticz help text:** the text under the buttons ("Stel de Domoticz-host in ..." and the tip about a
      Domoticz user with only the shared devices and Local Networks) is long. Find a way to fit it better in the
      screen: shorter, in a block, or behind a "?" / help button.
+   - **MQTT topic ticks:** the two ticks at the bottom are the MQTT topics this Toon subscribes to (at most 8,
+     `mqtt_topic_N`). By default `home/packages/banner` and `home/packages/state`: the parcel tracker from Home
+     Assistant (`packages.c`, a banner on home and the dim screen). "Topics ontdekken" lists what the broker sends;
+     a tick = subscribe, stored with "Toepassen + herstart". The screen does not say any of this: add a heading
+     ("Topics om te volgen") and a short line what they are for, or move them to their own block.
 4. **Many options** (tabs / blocks):
    - Display: tabs Start & klok, Dimmen (blocks "Dimmen" and "Helderheid"), Dimscherm.
    - Calendar (tabs Calendars, View & alerts), Home Assistant (4 tabs), Integrations (4 tabs),
