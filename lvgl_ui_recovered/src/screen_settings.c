@@ -866,6 +866,7 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "presets"))    open_presets_modal(NULL);
     else if (!strcmp(which, "uimode"))     open_uimode_modal(NULL);
     else if (!strcmp(which, "uimodeqt"))   { open_uimode_modal(NULL); uimode_dialog_open(UIM_QTGUI); }
+    else if (!strcmp(which, "uimodertninfo")) { open_uimode_modal(NULL); uimode_retoon_info_open(); }
     else if (!strcmp(which, "uimodertn"))  { open_uimode_modal(NULL); uimode_dialog_open(UIM_TO_RETOON); }
     else if (!strcmp(which, "uimodertnyes")) {        /* and "Ja": SIM_RETOON_NOBOOT=3|4 for the refusals */
         open_uimode_modal(NULL); uimode_dialog_open(UIM_TO_RETOON); on_uimode_confirm_yes(NULL);

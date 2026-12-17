@@ -45,28 +45,21 @@ void platform_exit_to_retoon(void) {
     _exit(0);
 }
 
-/* ---- stock -> ReToon, through the ReToon app (see platform.h) ---- */
+/* ---- stock -> ReToon with FreeToon on top (see platform.h) ---- */
 #define RETOON_STATUS "/tmp/retoon.status"
 
-int platform_retoon_app_available(void) {
-    if (getenv("SIM_RETOON_APP")) return !platform_is_retoon();     /* sim: pretend the app is there */
-    /* Dormant until FreeToon on ReToon is released for everyone: "Naar
-     * ReToon" only shows with the switch file (testers). */
-    if (access(PLATFORM_RETOON_ENABLE, F_OK) != 0) return 0;
-    return !platform_is_retoon() && access(PLATFORM_RETOON_APP, R_OK) == 0 &&
-           access("/usr/bin/tsc", X_OK) == 0;
-}
-
-static int write_small(const char * path, const char * text) {
-    FILE * f = fopen(path, "w");
-    if (!f) return -1;
-    int ok = fputs(text, f) >= 0;
-    if (fclose(f) != 0) ok = 0;
-    return ok ? 0 : -1;
+int platform_retoon_install_available(void) {
+    if (getenv("SIM_RETOON_APP")) return !platform_is_retoon();     /* sim: show the button */
+#ifdef SIM
+    return 0;
+#else
+    /* the original software: its /qmf is there (ReToon has none) */
+    return !platform_is_retoon() && access("/qmf", F_OK) == 0;
+#endif
 }
 
 int platform_start_retoon(void) {
-    if (!platform_retoon_app_available()) return -1;
+    if (!platform_retoon_install_available()) return -1;
     /* the statistics must be in FreeToon's own store first: ReToon has no
      * hcb_rrd (backlog #121; the screen shows hist_ready_for_retoon's text) */
     const char * why = hist_ready_for_retoon();
@@ -84,11 +77,13 @@ int platform_start_retoon(void) {
         fprintf(stderr, "[platform] sim: boot script not placed (%s)\n", simfail);
         return atoi(simfail) == 4 ? -4 : -3;
     }
-    fprintf(stderr, "[platform] sim: would place the boot script and hand the ReToon request to tsc now\n");
+    fprintf(stderr, "[platform] sim: would place the boot script and start the ReToon installer now\n");
     return 0;
 #else
-    if (access(PLATFORM_RETOON_HELPER, R_OK) != 0) {
-        fprintf(stderr, "[platform] ReToon not started: %s missing (FreeToon installed before ReToon support)\n",
+    /* a helper from before install-retoon (it comes with FreeToon's update) */
+    if (access(PLATFORM_RETOON_HELPER, R_OK) != 0 ||
+        system("grep -q install-retoon " PLATFORM_RETOON_HELPER) != 0) {
+        fprintf(stderr, "[platform] ReToon not started: %s missing or too old (update FreeToon)\n",
                 PLATFORM_RETOON_HELPER);
         return -3;
     }
@@ -103,19 +98,21 @@ int platform_start_retoon(void) {
 #endif
     unlink(RETOON_STATUS);                 /* no status from an earlier run */
 #ifdef TOON1
-    const char * board = "toon1";
+#define RETOON_BOARD "toon1"
 #else
-    const char * board = "toon2";
+#define RETOON_BOARD "toon2"
 #endif
-    /* same order as RetoonApp.qml: the command for tsc last. These stay in
-     * /tmp: tsc and the app's retoon.sh read exactly these paths */
-    if (write_small("/tmp/retoon.board", board) ||
-        write_small("/tmp/retoon.request", "install") ||
-        write_small("/tmp/tsc.command", "external-retoon")) {
-        fprintf(stderr, "[platform] could not hand the ReToon request to tsc\n");
+    /* In the background: the download and the install take minutes and end
+     * in a restart. The helper writes /tmp/retoon.status from its first
+     * step on (retoon.sh carries on there); the dialog polls it. */
+    int irc = system("sh " PLATFORM_RETOON_HELPER " install-retoon " RETOON_BOARD
+                     " < /dev/null >> /var/volatile/tmp/toonui_retoon.log 2>&1 &");
+    if (irc != 0) {
+        fprintf(stderr, "[platform] could not start the ReToon installer (rc %d)\n", irc);
         return -1;
     }
-    fprintf(stderr, "[platform] ReToon requested through the ReToon app (%s)\n", board);
+    fprintf(stderr, "[platform] ReToon installer started (%s, log /var/volatile/tmp/toonui_retoon.log)\n",
+            RETOON_BOARD);
     return 0;
 }
 

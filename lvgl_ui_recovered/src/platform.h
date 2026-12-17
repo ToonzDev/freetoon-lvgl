@@ -47,28 +47,27 @@ void platform_retoon_startup(void);
  * runs its own boiler on ReToon keeps doing so. */
 #define PLATFORM_RETOON_CLIENT_FLAG "/mnt/data/freetoon_retoon_client"
 
-/* Stock software: start ReToon exactly as the ReToon app's button does
- * (ToonSoftwareCollective/ReToon, RetoonApp.qml request("install")): write
- * the board, the request "install" and "external-retoon" to the tsc helper,
- * which runs the app's retoon.sh as root. That script checks or installs
- * ReToon (the first time it downloads the newest image), reports in
- * /tmp/retoon.status and restarts the Toon into ReToon.
- * platform_retoon_app_available(): the ReToon app and the tsc helper exist.
- * platform_start_retoon(): 0 = request handed to tsc; -2 = not yet: the
+/* Stock software: "Naar FreeToon op ReToon" (UI-modus) installs ReToon and
+ * restarts into it, FreeToon on top. No ReToon app from the ToonStore needed:
+ * PLATFORM_RETOON_HELPER install-retoon (run in the background) downloads
+ * ReToon's own installer retoon.sh at a pinned release, checks its SHA-256
+ * and runs it as root. That script installs ReToon (the first time it
+ * downloads the newest image), reports in /tmp/retoon.status and restarts
+ * the Toon into ReToon.
+ * platform_retoon_install_available(): the original software on a Toon (not
+ * ReToon, not the sim unless SIM_RETOON_APP).
+ * platform_start_retoon(): 0 = installer started; -2 = not yet: the
  * statistics are not all in FreeToon's own store (ReToon has no hcb_rrd);
  * hist_ready_for_retoon() (hist.h) gives the Dutch text to show and starts
- * the import when needed. -1 = no app / tsc refused. Right before the
- * hand-over FreeToon's boot script goes into ReToon's boot script folder
- * (PLATFORM_RETOON_HELPER place --enable; the ReToon app never touches that
+ * the import when needed. -1 = the installer could not be started. Right
+ * before it FreeToon's boot script goes into ReToon's boot script folder
+ * (PLATFORM_RETOON_HELPER place --enable; retoon.sh never touches that
  * folder), so the first ReToon start runs FreeToon: -3 = the boot script
- * could not be placed (missing, or not writable), -4 = the Z-Wave driver
- * /mnt/data/freetoon_zwave is missing. Both mean: update FreeToon first. */
-#define PLATFORM_RETOON_APP "/qmf/qml/apps/retoon/retoon.sh"
-/* While FreeToon on ReToon is not released for everyone, "Naar ReToon" is
- * offered only when this file exists (testers: touch it, restart the UI). */
-#define PLATFORM_RETOON_ENABLE "/mnt/data/freetoon_retoon_enable"
+ * could not be placed (missing helper, or not writable), -4 = the Z-Wave
+ * driver /mnt/data/freetoon_zwave is missing. Both mean: update FreeToon
+ * first. */
 #define PLATFORM_RETOON_HELPER "/mnt/data/freetoon-retoon/freetoon-retoon.sh"
-int platform_retoon_app_available(void);
+int platform_retoon_install_available(void);
 int platform_start_retoon(void);
 /* /tmp/retoon.status: {"state":..,"step":..,"steps":..,"text":..}.
  * 1 = read; state e.g. "busy", "ready", "error", "restarting". */

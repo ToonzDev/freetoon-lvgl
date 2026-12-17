@@ -72,6 +72,7 @@ enum { UIM_QTGUI, UIM_TO_RETOON, UIM_BACK_TO_RETOON };   /* the confirm dialog's
 void open_uimode_modal(lv_event_t * e);
 void uimode_dialog_open(int kind);        /* also sim hooks */
 void on_uimode_confirm_yes(lv_event_t * e);
+void uimode_retoon_info_open(void);       /* "Naar FreeToon op ReToon": the information screen */
 
 /* ---- settings_devices.c: device sources and tiles that open other screens ---- */
 void open_marketplace(lv_event_t * e);

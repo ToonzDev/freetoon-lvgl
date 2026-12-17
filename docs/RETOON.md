@@ -10,7 +10,9 @@
 
 ## Installing FreeToon for ReToon
 
-**Dormant for now (2026-12-09):** on the original software FreeToon offers "Naar ReToon" (Instellingen > UI-modus) only when `/mnt/data/freetoon_retoon_enable` exists, so a release does not put the switch in front of every user with the ReToon app. Testers: `touch /mnt/data/freetoon_retoon_enable` and restart the UI. Everything else for ReToon only runs on ReToon itself.
+**Beta for everyone (2026-12-17, for 1.0.38):** on the original software Instellingen > UI-modus has **Naar FreeToon op ReToon...** for every user; the switch file `/mnt/data/freetoon_retoon_enable` and the ReToon app from the ToonStore are no longer needed. The button opens an information screen (beta; Toon 2: speaker and Bluetooth; Toon 1: about 15% less CPU; heating off after the install; ReToon's own thermostat learns; what is not on ReToon), then **ReToon installeren?**. A client Toon is refused there (decision C1, option 1).
+
+**The installer:** `freetoon-retoon.sh install-retoon toon1|toon2`, started by FreeToon in the background after `place --enable`. It downloads ReToon's own installer (`retoon.sh`, `thermostat.awk`, `images.url`) from `raw.githubusercontent.com/ToonSoftwareCollective/ReToon/<RT_TAG>/` into `/var/volatile/tmp/freetoon-retoon-app`, checks each against the SHA-256 in the helper, and execs `retoon.sh install`. That is the same script the ReToon app runs through tsc; it writes `/tmp/retoon.status`, which FreeToon's dialog polls (the helper writes its own first step and its errors in the same format). Pinned to 1.0.19 (7da3e09). **A new ReToon installer release:** set `RT_TAG` and the three checksums in `scripts/retoon/freetoon-retoon.sh`, test on both Toons, release FreeToon. Log: `/var/volatile/tmp/toonui_retoon.log`.
 
 The route: install FreeToon on the original software, then switch to ReToon from FreeToon. ReToon keeps the original data partition as `/mnt/data`, so FreeToon's files there are used by both systems.
 
@@ -31,7 +33,7 @@ The route: install FreeToon on the original software, then switch to ReToon from
 **When it is placed:**
 1. `install.sh` on the original software: when `/mnt/data/toon-os` exists (ReToon was installed here before).
 2. `ui_launcher.sh`, at every FreeToon start on the original software: the same, so a missing or older boot script comes back.
-3. **"Naar ReToon"** (Instellingen > UI-modus, with the ReToon app installed): after `hist_ready_for_retoon()`, and right before the request goes to the ReToon app, `place --enable` (creates the folder; switches a disabled boot script on). If that fails, or `/mnt/data/freetoon_zwave` is missing, ReToon is not started and the dialog says to update FreeToon first.
+3. **"Naar FreeToon op ReToon"** (Instellingen > UI-modus): after `hist_ready_for_retoon()`, and right before `install-retoon` starts, `place --enable` (creates the folder; switches a disabled boot script on). If that fails, or `/mnt/data/freetoon_zwave` is missing, ReToon is not started and the dialog says to update FreeToon first.
 4. `install.sh` on ReToon (the self-update).
 
 **Why before the hand-over works:** the ReToon app's `retoon.sh` (ToonSoftwareCollective/ReToon, read 2026-12-09) writes only `toon-os/rootfs.squashfs`, `boot.scr`, `uImage-toon1-flash` / `vendor-uImage` (Toon 1), `config/` (WiFi, thermostat, Z-Wave keys), `firmware/` and a temporary `download/`. It never creates, empties or removes `toon-os/bootscripts/`. A fresh ReToon has no such folder (seen on .24), so FreeToon creates it. Assumption, to confirm with Igor: ReToon's own updates leave `bootscripts/` alone as well.
@@ -62,7 +64,7 @@ Prepared 2026-12-10, after 1.0.33 (the first release with the driver assets; "Na
 | "Naar ReToon" from the button, end to end (history check, boot script, app download, restart, FreeToon up) | [ ] (switched by hand so far) | [x] 2026-12-09 |
 | The same with a large history (a copy of .18's, about 690,000 values): import time, space used, the "probeer het opnieuw" messages | [ ] | [ ] |
 | Too little space on a Toon 1: what the ReToon app reports, and that FreeToon's dialog shows it | n/a | [ ] |
-| Thermostat with a **real boiler**: setpoint, presets, program, pre-heat, the boiler really heats (ReToon's README: its thermostat was never connected to a real boiler) | [ ] | [ ] |
+| Thermostat with a **real boiler**: setpoint, presets, program, pre-heat, the boiler really heats. ReToon itself has been heating homes on many Toons for a while (user, 2026-12-17; its README's "not yet tested with a real boiler" is outdated); this row is about FreeToon driving it | [ ] | [ ] |
 | Meter adapter: live readings into the Stats screen on ReToon (.16 has no meter source; .24's v2 sends no readings) | [ ] | [ ] |
 | Meter adapter settings on the own driver (device test: the driver's steps and rollback; .24's adapter still has P0 = 1 / gas 108 from the 12-09 capture) | [ ] | [ ] |
 | Plugs on/off, include and exclude on the own driver | [x] on/off 2026-12-09 | [ ] |
@@ -76,7 +78,7 @@ Prepared 2026-12-10, after 1.0.33 (the first release with the driver assets; "Na
 
 ### C. Decisions
 
-- [ ] **Client mode on ReToon.** Today opt-in with `/mnt/data/freetoon_retoon_client`; without it a client Toon becomes its own thermostat on ReToon (`hist_ready_for_retoon()` lets a client through). Options: (1) refuse "Naar ReToon" while `settings.client_mode` is on, with a message; (2) create the flag file during "Naar ReToon" when `client_mode` is on, so a client stays a client; (3) keep it as it is (the user documentation says "not yet" for a second Toon). Option 2 needs a device test with a client on ReToon, and a ReToon master with a stock client is not device-tested either.
+- [x] **Client mode on ReToon.** Decided 2026-12-17: option 1, "Naar FreeToon op ReToon" refuses while `settings.client_mode` is on (the confirm dialog says to switch it off first). Before: opt-in with `/mnt/data/freetoon_retoon_client`; without it a client Toon becomes its own thermostat on ReToon (`hist_ready_for_retoon()` lets a client through). Options: (1) refuse "Naar ReToon" while `settings.client_mode` is on, with a message; (2) create the flag file during "Naar ReToon" when `client_mode` is on, so a client stays a client; (3) keep it as it is (the user documentation says "not yet" for a second Toon). Option 2 needs a device test with a client on ReToon, and a ReToon master with a stock client is not device-tested either.
 - [ ] **`boiler_remote` ("Ketel via Toon") on ReToon.** Hidden today (needs happ_thermstat on :80). Release without it (documented) or port it.
 - [x] **Heating off after the install** (A). Done (branch wt-retoon-hvac, 2026-12-10): `retoon_bridge.c` reads `hvac` (and `season`) from `retoon/boiler`. While it is `off`, the classic heater tile, the round thermostat tile, the classic Toon home and the thermostat screen show a red "Verwarming staat uit in ReToon" with "Verwarming aanzetten" (confirm dialog, PIN gate, then `@freetoon hvac heat` on `retoon/boiler/set`); Instellingen > Verwarming has a "Verwarming (ReToon)" switch (also with a confirm dialog). Not in client mode (the master decides). `/api/state` carries `rt_hvac`, `rt_season`, `rt_heating_off`; the remote page shows the warning with a button (`POST /api/hvac {"on":1}`). Device test on .16 / .24 still open (B).
 - [x] **Statistics after going back to the original software.** The period on ReToon is only in FreeToon's own store; FreeToon on the original software reads hcb_rrd unless `freetoon_hist/read_own` exists, so that period shows empty there. Proposal: write `read_own` when "Naar ReToon" passes `hist_ready_for_retoon()` (every series is imported by then, and the store keeps being fed on the original software). Then update section 5 of the user documentation. Done (branch wt-retoon-hvac): `hist_ready_for_retoon()` writes `read_own` when it passes; section 5 updated. Device test (B: "Terug naar ReToon, then restart") still open.
@@ -97,6 +99,8 @@ Prepared 2026-12-10, after 1.0.33 (the first release with the driver assets; "Na
 - **In the release notes:** the exact versions tested (FreeToon tag, ReToon version, boot script version).
 
 ### F. The code change
+
+**Done 2026-12-17** in a different form: the switch file and the ReToon-app check are gone (`platform_retoon_install_available()`), FreeToon runs ReToon's installer itself, and the button became "Naar FreeToon op ReToon" with an information screen. Kept below as the original plan.
 
 Remove the dormant check (`platform_retoon_app_available()` is the only reader of the switch file):
 

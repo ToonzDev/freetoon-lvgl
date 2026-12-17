@@ -78,9 +78,11 @@
  *
  * ReToon (platform.h): there is no qt-gui and no boot picker; the one
  * button is "Terug naar ReToon", which hands the screen back to ReToon's
- * own UI. Stock software with the ReToon app installed: a second button
- * "Naar ReToon" starts ReToon through that app (first checking that the
- * history can go along, hist_ready_for_retoon) and shows its progress. */
+ * own UI. On the original software a second button "Naar FreeToon op
+ * ReToon" shows an information screen (beta; what it brings on this Toon),
+ * then the confirm dialog; that checks the history can go along
+ * (hist_ready_for_retoon), places FreeToon's boot script and starts ReToon's
+ * installer (platform_start_retoon), and shows its progress. */
 #define UI_CHOICE_PATH "/mnt/data/ui_choice"
 
 static lv_obj_t * lbl_uimode_current;
@@ -167,8 +169,8 @@ static void uimode_body(const char * text, uint32_t color, int show_close) {
     }
 }
 
-/* Stock -> ReToon: the ReToon app's progress (/tmp/retoon.status) until its
- * retoon.sh restarts the Toon. An error, or no word at all for a minute,
+/* Stock -> ReToon: the installer's progress (/tmp/retoon.status) until
+ * ReToon's retoon.sh restarts the Toon. An error, or no word at all for a minute,
  * brings the Close button back. */
 #define RETOON_POLL_MS    2000
 #define RETOON_SILENT_MAX 30             /* polls: 60 s */
@@ -182,10 +184,10 @@ static void retoon_status_cb(lv_timer_t * t) {
     int step, steps;
     if (!platform_retoon_status(state, sizeof state, &step, &steps, text, sizeof text)) {
         if (++g_retoon_wait == RETOON_SILENT_MAX) {
-            uimode_body(tr("Geen antwoord van de ReToon-app. Probeer het later opnieuw, "
-                           "of start ReToon vanuit de ReToon-app in de originele software.",
-                           "No answer from the ReToon app. Try again later, or start "
-                           "ReToon from the ReToon app in the original software."), 0xff8866, 1);
+            uimode_body(tr("Geen antwoord van het installatieprogramma van ReToon. Probeer het "
+                           "later opnieuw (log: /var/volatile/tmp/toonui_retoon.log).",
+                           "No answer from ReToon's installer. Try again later "
+                           "(log: /var/volatile/tmp/toonui_retoon.log)."), 0xff8866, 1);
             lv_timer_del(g_retoon_timer);
             g_retoon_timer = NULL;
         }
@@ -270,12 +272,13 @@ static void uimode_yes_to_retoon(void) {
         return;
     }
     if (src != 0) {
-        uimode_body(tr("De ReToon-app kon niet gestart worden.", "Could not start the ReToon app."), 0xff8866, 1);
+        uimode_body(tr("Het installatieprogramma van ReToon kon niet gestart worden.",
+                       "Could not start ReToon's installer."), 0xff8866, 1);
         return;
     }
-    if (lbl_uimode_title) lv_label_set_text(lbl_uimode_title, tr("ReToon starten", "Starting ReToon"));
-    uimode_body(tr("ReToon wordt gestart...\nDe Toon herstart vanzelf.",
-                   "Starting ReToon...\nThe Toon restarts by itself."), 0xffcc66, 0);
+    if (lbl_uimode_title) lv_label_set_text(lbl_uimode_title, tr("ReToon installeren", "Installing ReToon"));
+    uimode_body(tr("Bezig met installeren van ReToon...\nDe Toon herstart vanzelf. Haal de stroom er niet af.",
+                   "Installing ReToon...\nThe Toon restarts by itself. Do not unplug it."), 0xffcc66, 0);
     g_retoon_wait = 0;
     if (!g_retoon_timer) g_retoon_timer = lv_timer_create(retoon_status_cb, RETOON_POLL_MS, NULL);
 }
@@ -392,7 +395,7 @@ void uimode_dialog_open(int kind) {
     lv_obj_set_style_text_font(dt, SF(28), 0);
     lv_obj_set_style_text_color(dt, lv_color_hex(0xffcc66), 0);
     lv_label_set_text(dt, kind == UIM_BACK_TO_RETOON ? tr("Terug naar ReToon?", "Back to ReToon?")
-                        : kind == UIM_TO_RETOON ? tr("Overschakelen naar ReToon?", "Switch to ReToon?")
+                        : kind == UIM_TO_RETOON ? tr("ReToon installeren?", "Install ReToon?")
                         : tr("Overschakelen naar standaard qt-gui?", "Switch to stock qt-gui?"));
     lv_obj_align(dt, LV_ALIGN_TOP_LEFT, 0, 0);
 
@@ -407,14 +410,12 @@ void uimode_dialog_open(int kind) {
            "FreeToon exits and ReToon's own screen takes over. ReToon keeps "
            "driving the boiler. Back to FreeToon: restart the Toon."));
     else if (kind == UIM_TO_RETOON) lv_label_set_text(lbl_uimode_body,
-        tr("FreeToon vraagt de ReToon-app om ReToon te starten. De app controleert "
-           "ReToon of installeert de nieuwste versie (de eerste keer duurt dat enkele "
-           "minuten) en herstart daarna de Toon. Terug naar de originele software: "
-           "herstart de Toon, tenzij 'Altijd ReToon starten' aan staat in ReToon.",
-           "FreeToon asks the ReToon app to start ReToon. The app checks ReToon or "
-           "installs the newest version (the first time this takes a few minutes) and "
-           "then restarts the Toon. Back to the original software: restart the Toon, "
-           "unless 'Always start ReToon' is switched on in ReToon."));
+        tr("FreeToon haalt het installatieprogramma van ReToon op en installeert de "
+           "nieuwste ReToon (de eerste keer duurt dat enkele minuten). Daarna herstart de "
+           "Toon en start FreeToon op ReToon. Haal in die tijd de stroom er niet af.",
+           "FreeToon fetches ReToon's installer and installs the newest ReToon (the first "
+           "time this takes a few minutes). Then the Toon restarts and FreeToon starts on "
+           "ReToon. Do not unplug the Toon meanwhile."));
     else lv_label_set_text(lbl_uimode_body,
         tr("De freetoon-UI sluit af en de originele Eneco-UI neemt het "
            "daarna over. Onze hulpbruggen (p1bridge, "
@@ -468,13 +469,204 @@ void uimode_dialog_open(int kind) {
     lv_obj_set_style_radius(b_uimode_yes, 12, 0);
     lv_obj_add_event_cb(b_uimode_yes, on_uimode_confirm_yes, LV_EVENT_CLICKED, NULL);
     lv_obj_t * b_yes_l = lv_label_create(b_uimode_yes);
-    lv_label_set_text(b_yes_l, qt ? tr("Naar qt-gui", "Switch to qt-gui") : tr("Naar ReToon", "To ReToon"));
+    lv_label_set_text(b_yes_l, qt ? tr("Naar qt-gui", "Switch to qt-gui")
+                             : kind == UIM_TO_RETOON ? tr("Installeren", "Install") : tr("Naar ReToon", "To ReToon"));
     lv_obj_set_style_text_font(b_yes_l, SF(22), 0);
     lv_obj_center(b_yes_l);
 }
 
+/* ---- "Naar FreeToon op ReToon": the information screen first ----
+ * What ReToon is, that it is a beta, what it brings on this Toon and what
+ * not. "Verder" leads to the confirm dialog (UIM_TO_RETOON), which does the
+ * history check and starts the installer. A client Toon is refused there:
+ * on ReToon it would become its own thermostat (PLATFORM_RETOON_CLIENT_FLAG
+ * is for testers only). */
+static lv_obj_t * g_rtinfo = NULL;
+
+static void rtinfo_close(void) {
+    /* the settings window may have gone (and the screen with it) */
+    if (g_rtinfo && lv_obj_is_valid(g_rtinfo)) lv_obj_del_async(g_rtinfo);
+    g_rtinfo = NULL;
+}
+static void on_rtinfo_cancel(lv_event_t * e) { (void)e; rtinfo_close(); }
+static void on_rtinfo_next(lv_event_t * e) {
+    (void)e;
+    rtinfo_close();
+    uimode_dialog_open(UIM_TO_RETOON);
+    if (settings.client_mode) {
+        if (b_uimode_yes) lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
+        uimode_body(tr("Deze Toon staat in clientmodus (hij volgt een andere Toon). FreeToon op "
+                       "ReToon kan nog geen client zijn. Zet eerst de clientmodus uit "
+                       "(Instellingen > Clients) als deze Toon zelf de ketel moet regelen.",
+                       "This Toon is in client mode (it follows another Toon). FreeToon on "
+                       "ReToon cannot be a client yet. Switch client mode off first "
+                       "(Settings > Clients) if this Toon is to drive the boiler itself."),
+                    0xff8866, 1);
+    }
+}
+
+static const char * rtinfo_text(void) {
+#ifdef TOON1
+    return tr(
+        "Dit is een betafunctie, getest op een beperkt aantal Toons.\n\n"
+        "Wat er gebeurt: FreeToon installeert ReToon, het open systeem voor de Toon van "
+        "Igor (ToonSoftwareCollective), naast de originele Eneco-software, en herstart. "
+        "Daarna draait FreeToon op ReToon, zonder Eneco-programma's: ReToon regelt de "
+        "ketel, FreeToon de statistieken en Z-Wave. Je instellingen en geschiedenis gaan mee.\n\n"
+        "Op een Toon 1: er is geen speaker en geen Bluetooth. Het enige voordeel is een "
+        "kleine snelheidswinst: FreeToon gebruikt ongeveer 15% minder processortijd dan op "
+        "de originele software. ReToon schrijft zijn eigen kernel in het flashgeheugen; de "
+        "originele kernel wordt eerst apart bewaard. Er is ongeveer 15 MB vrije ruimte nodig.\n\n"
+        "Goed om te weten:\n"
+        "- Na de installatie staat de verwarming in ReToon uit. FreeToon laat dat zien, met "
+        "een knop om hem aan te zetten. Controleer daarna of de ketel echt verwarmt.\n"
+        "- ReToon heeft een eigen thermostaatregeling, die zelf leert hoe snel je huis "
+        "opwarmt. De eerste dagen kan je huis daardoor wat te vroeg of te laat op "
+        "temperatuur zijn.\n"
+        "- Niet op ReToon: Ketel via Toon, en marketplace-apps die via de Eneco-software "
+        "werken.\n"
+        "- Statistieken: op ReToon houdt FreeToon ze zelf bij. Ga je terug naar de originele "
+        "software, dan toont FreeToon nog steeds alles, maar de Eneco-interface (qt-gui) mist "
+        "de periode op ReToon.\n"
+        "- De eerste keer duurt het enkele minuten en is internet nodig. Haal in die tijd de "
+        "stroom er niet af.\n\n"
+        "Terug naar de originele software met FreeToon: herstart de Toon (zolang 'Always "
+        "start ReToon' in de webinterface van ReToon uit staat; dat is standaard zo).",
+        "This is a beta function, tested on a limited number of Toons.\n\n"
+        "What happens: FreeToon installs ReToon, the open system for the Toon by Igor "
+        "(ToonSoftwareCollective), next to the original Eneco software, and restarts. "
+        "FreeToon then runs on ReToon, without Eneco programs: ReToon drives the boiler, "
+        "FreeToon keeps the statistics and Z-Wave. Your settings and history come along.\n\n"
+        "On a Toon 1: there is no speaker and no Bluetooth. The only benefit is a small "
+        "performance gain: FreeToon uses about 15% less CPU time than on the original "
+        "software. ReToon writes its own kernel to the flash memory; the original kernel "
+        "is kept aside first. About 15 MB of free space is needed.\n\n"
+        "Good to know:\n"
+        "- After the installation the heating is off in ReToon. FreeToon shows this, with a "
+        "button to switch it on. Then check that the boiler really heats.\n"
+        "- ReToon has its own thermostat control, which learns by itself how fast your "
+        "home heats up. In the first days your home may therefore reach its temperature "
+        "a little early or late.\n"
+        "- Not on ReToon: Boiler via Toon, and marketplace apps that work through the Eneco "
+        "software.\n"
+        "- Statistics: on ReToon FreeToon keeps them itself. If you go back to the original "
+        "software, FreeToon still shows everything, but the Eneco interface (qt-gui) misses "
+        "the period on ReToon.\n"
+        "- The first time takes a few minutes and needs the internet. Do not unplug the Toon "
+        "meanwhile.\n\n"
+        "Back to the original software with FreeToon: restart the Toon (as long as 'Always "
+        "start ReToon' is off in ReToon's web interface, which it is by default).");
+#else
+    return tr(
+        "Dit is een betafunctie, getest op een beperkt aantal Toons.\n\n"
+        "Wat er gebeurt: FreeToon installeert ReToon, het open systeem voor de Toon van "
+        "Igor (ToonSoftwareCollective), naast de originele Eneco-software, en herstart. "
+        "Daarna draait FreeToon op ReToon, zonder Eneco-programma's: ReToon regelt de "
+        "ketel, FreeToon de statistieken en Z-Wave. Je instellingen en geschiedenis gaan mee.\n\n"
+        "Op een Toon 2 is dit veilig te gebruiken: de originele software blijft onaangeroerd "
+        "op zijn eigen partitie staan. Alleen op ReToon kan FreeToon de kleine speaker van de "
+        "Toon 2 gebruiken (meldingsgeluiden) en Bluetooth-sensoren koppelen.\n\n"
+        "Goed om te weten:\n"
+        "- Na de installatie staat de verwarming in ReToon uit. FreeToon laat dat zien, met "
+        "een knop om hem aan te zetten. Controleer daarna of de ketel echt verwarmt.\n"
+        "- ReToon heeft een eigen thermostaatregeling, die zelf leert hoe snel je huis "
+        "opwarmt. De eerste dagen kan je huis daardoor wat te vroeg of te laat op "
+        "temperatuur zijn.\n"
+        "- Niet op ReToon: Ketel via Toon, en marketplace-apps die via de Eneco-software "
+        "werken.\n"
+        "- Statistieken: op ReToon houdt FreeToon ze zelf bij. Ga je terug naar de originele "
+        "software, dan toont FreeToon nog steeds alles, maar de Eneco-interface (qt-gui) mist "
+        "de periode op ReToon.\n"
+        "- De eerste keer duurt het enkele minuten en is internet nodig. Haal in die tijd de "
+        "stroom er niet af.\n\n"
+        "Terug naar de originele software met FreeToon: herstart de Toon (zolang 'Always "
+        "start ReToon' in de webinterface van ReToon uit staat; dat is standaard zo).",
+        "This is a beta function, tested on a limited number of Toons.\n\n"
+        "What happens: FreeToon installs ReToon, the open system for the Toon by Igor "
+        "(ToonSoftwareCollective), next to the original Eneco software, and restarts. "
+        "FreeToon then runs on ReToon, without Eneco programs: ReToon drives the boiler, "
+        "FreeToon keeps the statistics and Z-Wave. Your settings and history come along.\n\n"
+        "On a Toon 2 this is safe to use: the original software stays untouched on its own "
+        "partition. Only on ReToon can FreeToon use the Toon 2's small speaker "
+        "(notification sounds) and connect Bluetooth sensors.\n\n"
+        "Good to know:\n"
+        "- After the installation the heating is off in ReToon. FreeToon shows this, with a "
+        "button to switch it on. Then check that the boiler really heats.\n"
+        "- ReToon has its own thermostat control, which learns by itself how fast your "
+        "home heats up. In the first days your home may therefore reach its temperature "
+        "a little early or late.\n"
+        "- Not on ReToon: Boiler via Toon, and marketplace apps that work through the Eneco "
+        "software.\n"
+        "- Statistics: on ReToon FreeToon keeps them itself. If you go back to the original "
+        "software, FreeToon still shows everything, but the Eneco interface (qt-gui) misses "
+        "the period on ReToon.\n"
+        "- The first time takes a few minutes and needs the internet. Do not unplug the Toon "
+        "meanwhile.\n\n"
+        "Back to the original software with FreeToon: restart the Toon (as long as 'Always "
+        "start ReToon' is off in ReToon's web interface, which it is by default).");
+#endif
+}
+
+static void dlg_button(lv_obj_t * dlg, lv_align_t al, int w, uint32_t bg, const char * text, lv_event_cb_t cb) {
+    lv_obj_t * b = lv_btn_create(dlg);
+    lv_obj_set_size(b, SX(w), SY(64));
+    lv_obj_align(b, al, 0, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, SF(22), 0);
+    lv_obj_center(l);
+}
+
+void uimode_retoon_info_open(void) {
+    rtinfo_close();
+    g_rtinfo = lv_obj_create(cur_modal);
+    lv_obj_remove_style_all(g_rtinfo);
+    lv_obj_set_size(g_rtinfo, LV_HOR_RES, LV_VER_RES);
+    lv_obj_set_pos(g_rtinfo, 0, 0);
+    lv_obj_set_style_bg_color(g_rtinfo, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(g_rtinfo, LV_OPA_70, 0);
+    lv_obj_clear_flag(g_rtinfo, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(g_rtinfo, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t * dlg = lv_obj_create(g_rtinfo);
+    lv_obj_set_size(dlg, SX(940), SY(560));
+    lv_obj_center(dlg);
+    lv_obj_set_style_bg_color(dlg, lv_color_hex(0x1c2230), 0);
+    lv_obj_set_style_border_color(dlg, lv_color_hex(0x4a7aaa), 0);
+    lv_obj_set_style_border_width(dlg, 2, 0);
+    lv_obj_set_style_radius(dlg, 16, 0);
+    lv_obj_set_style_pad_all(dlg, 20, 0);
+    lv_obj_clear_flag(dlg, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t * t = lv_label_create(dlg);
+    lv_obj_set_style_text_font(t, SF(28), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(0xffcc66), 0);
+    lv_label_set_text(t, tr("FreeToon op ReToon (beta)", "FreeToon on ReToon (beta)"));
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    /* the text scrolls between the title and the buttons */
+    lv_obj_t * box = lv_obj_create(dlg);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, SX(900), SY(560) - 40 - SY(44) - SY(64) - SY(16));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, 0, SY(44));
+    lv_obj_set_scroll_dir(box, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(box, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_t * body = lv_label_create(box);
+    lv_obj_set_style_text_font(body, SF(18), 0);
+    lv_obj_set_style_text_color(body, lv_color_hex(0xddddee), 0);
+    lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(body, SX(880));
+    lv_label_set_text(body, rtinfo_text());
+
+    dlg_button(dlg, LV_ALIGN_BOTTOM_LEFT, 220, 0x44556a, tr("Annuleren", "Cancel"), on_rtinfo_cancel);
+    dlg_button(dlg, LV_ALIGN_BOTTOM_RIGHT, 300, 0x2a6a9a, tr("Verder", "Continue"), on_rtinfo_next);
+}
+
 static void on_uimode_to_qtgui(lv_event_t * e)     { (void)e; uimode_dialog_open(UIM_QTGUI); }
-static void on_uimode_to_retoon(lv_event_t * e)    { (void)e; uimode_dialog_open(UIM_TO_RETOON); }
+static void on_uimode_to_retoon(lv_event_t * e)    { (void)e; uimode_retoon_info_open(); }
 static void on_uimode_back_retoon(lv_event_t * e)  { (void)e; uimode_dialog_open(UIM_BACK_TO_RETOON); }
 
 /* A full-width action button in the UI-mode panel, at design y. */
@@ -495,7 +687,7 @@ static void uimode_button(lv_obj_t * p, int y, const char * text, uint32_t bg, l
 void open_uimode_modal(lv_event_t * e) {
     (void)e;
     int rt  = platform_is_retoon();
-    int app = !rt && platform_retoon_app_available();   /* stock + the ReToon app */
+    int app = !rt && platform_retoon_install_available();   /* the original software */
     lv_obj_t * p = modal_open(tr("UI-modus", "UI mode"), rt ? 356 : app ? 524 : 440);
     int y = 70;
 
@@ -521,6 +713,7 @@ void open_uimode_modal(lv_event_t * e) {
     } else {
         uimode_button(p, y, tr("Naar standaard qt-gui...", "Switch to stock qt-gui..."), 0x6a3a2a, on_uimode_to_qtgui);
         y += 84;
-        if (app) uimode_button(p, y, tr("Naar ReToon...", "Switch to ReToon..."), 0x2a4a6a, on_uimode_to_retoon);
+        if (app) uimode_button(p, y, tr("Naar FreeToon op ReToon...", "Switch to FreeToon on ReToon..."),
+                               0x2a4a6a, on_uimode_to_retoon);
     }
 }
