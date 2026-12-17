@@ -98,6 +98,9 @@ UI mode, Presets, Tile slots, Tile assign.
      tile. More trackers means new setting keys and a change in those three places; not started.
    - The other Settings windows still use the old 860 px column with fixed x offsets: they get the full width
      when they move to `ui_form` (steps 4 and 5).
+   - **Spacing left / right:** make the margin left and right of every Settings window the same (title, blocks,
+     buttons, the X) and use the screen well: one rule for the column (now `g_modal_wide` for the forms, the old
+     860 px column elsewhere), checked by `formstest` / the layout checker on Toon 1 and Toon 2.
 4. **Many options** (tabs / blocks):
    - Display: tabs Start & klok, Dimmen (blocks "Dimmen" and "Helderheid"), Dimscherm.
    - Calendar (tabs Calendars, View & alerts), Home Assistant (4 tabs), Integrations (4 tabs),

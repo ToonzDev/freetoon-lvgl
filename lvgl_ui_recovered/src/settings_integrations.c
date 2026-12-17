@@ -891,6 +891,7 @@ static void on_manage_devices(lv_event_t * e) {
     ui_push(screen_ha_devices_create());
 }
 
+#define HA_PAGE_H 330   /* design px of a tab page: the tallest tab (Deurbel, Trackers: three fields in a block) */
 void open_ha_entities_modal(lv_event_t * e) {
     (void)e;
     g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
@@ -908,7 +909,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     static const char * names[6];
     names[0] = tr("Verbinding", "Server");     /* "Connection" is too wide for a sixth of the Toon 1 screen */ names[1] = tr("Apparaten", "Devices"); names[2] = tr("Energie", "Energy");
     names[3] = tr("Deurbel", "Doorbell");      names[4] = "Trackers";                 names[5] = tr("Agenda", "Calendar");
-    ui_tabs_create(&g_ha_tabs, p, 4, 70, W, 296, names, 6);
+    ui_tabs_create(&g_ha_tabs, p, 4, 70, W, HA_PAGE_H, names, 6);
 
     /* --- tab 0: Verbinding --- */
     {
@@ -1011,7 +1012,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     }
 
     /* Save: below the tabs, for every tab at once */
-    ui_form_t fb = ui_form_begin(p, 4, 70 + 50 + 296 + 8, W);
+    ui_form_t fb = ui_form_begin(p, 4, 70 + 50 + HA_PAGE_H + 8, W);
     ui_form_btn_t sb[1] = { { tr("Opslaan & sluiten", "Save & close"), 240, on_ha_entities_save, NULL, 0 } };
     lv_obj_t * out[1];
     ui_form_buttons(&fb, sb, 1, out);

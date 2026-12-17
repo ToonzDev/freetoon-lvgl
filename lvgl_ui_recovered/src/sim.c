@@ -2443,11 +2443,41 @@ static int fo_is_ctl(lv_obj_t * o) {
            lv_obj_check_type(o, &lv_btn_class) || lv_obj_check_type(o, &lv_switch_class);
 }
 static int fo_hidden(lv_obj_t * o) { return lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN); }
+static int g_fo_cards, g_fo_tight;
+static int g_fo_scroll_ok;         /* this window scrolls by design (OT Bridge: the result lines under the button) */     /* blocks seen / with too little room under their lowest control */
 static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap, lv_coord_t * maxy, lv_coord_t * maxx,
                     const char * view) {
     if (fo_hidden(o)) return;
     lv_area_t a;
     lv_obj_get_coords(o, &a);
+    /* a block (group card): room under its lowest control, as above its heading */
+    if (o != body && o->class_p == &lv_obj_class && lv_obj_get_child_cnt(o) > 1 &&
+        !(lv_obj_get_child_cnt(o) == 2 && lv_obj_check_type(lv_obj_get_child(o, 1), &lv_switch_class)) &&   /* not a switch row */
+        wt_same(lv_obj_get_style_bg_color(o, LV_PART_MAIN), THEME_ROW_BG) &&
+        lv_obj_get_style_bg_opa(o, LV_PART_MAIN) == LV_OPA_COVER) {
+        lv_coord_t low = a.y1;
+        for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+            lv_obj_t * c = lv_obj_get_child(o, i);
+            if (fo_hidden(c)) continue;
+            lv_area_t b;
+            lv_obj_get_coords(c, &b);
+            if (lv_obj_check_type(c, &lv_label_class)) {    /* a label: its text, not its box */
+                lv_point_t sz;
+                const lv_font_t * fnt = lv_obj_get_style_text_font(c, LV_PART_MAIN);
+                lv_txt_get_size(&sz, lv_label_get_text(c), fnt, 0, 0, lv_area_get_width(&b), LV_TEXT_FLAG_NONE);
+                if (!lv_label_get_text(c)[0]) continue;
+                b.y2 = b.y1 + sz.y - 1;
+            }
+            if (b.y2 > low) low = b.y2;
+        }
+        int pad = a.y2 - low;
+        g_fo_cards++;
+        if (pad < SY(12)) {
+            g_fo_tight++;
+            fprintf(stderr, "[formstest] tight block %s: %d px under the lowest control (block %d,%d-%d,%d)\n",
+                    view, pad, a.x1, a.y1, a.x2, a.y2);
+        }
+    }
     if (o != body && !(o->class_p == &lv_obj_class && lv_obj_get_child_cnt(o) == 0)) {   /* (a childless plain object is the dimming overlay of a switched-off window) */
         if (a.y2 > *maxy) *maxy = a.y2;
         if (a.x2 > *maxx) *maxx = a.x2;
@@ -2486,14 +2516,18 @@ static void fo_layout(const char * view) {
     lv_obj_update_layout(lv_scr_act());
     int outside = 0, overlap = 0;
     lv_coord_t maxy = 0, maxx = 0;
+    g_fo_cards = g_fo_tight = 0;
     fo_walk(body, body, &outside, &overlap, &maxy, &maxx, view);
     char m[96];
+    snprintf(m, sizeof m, "every block has room under its lowest control (%d of %d tight)", g_fo_tight, g_fo_cards);
+    fo_check(g_fo_tight == 0, m, view);
     snprintf(m, sizeof m, "nothing sticks out of its block (%d)", outside);
     fo_check(outside == 0, m, view);
     snprintf(m, sizeof m, "no two controls overlap (%d)", overlap);
     fo_check(overlap == 0, m, view);
-    snprintf(m, sizeof m, "it fits the screen without scrolling (lowest %d of %d, widest %d of %d)", (int)maxy, DISP_VER, (int)maxx, DISP_HOR);
-    fo_check(maxy <= DISP_VER && maxx <= DISP_HOR, m, view);
+    snprintf(m, sizeof m, "it fits the screen%s (lowest %d of %d, widest %d of %d)", g_fo_scroll_ok ? " in width (it may scroll)" : " without scrolling",
+             (int)maxy, DISP_VER, (int)maxx, DISP_HOR);
+    fo_check((g_fo_scroll_ok || maxy <= DISP_VER) && maxx <= DISP_HOR, m, view);
 }
 static void fo_open(void (*fn)(lv_event_t *)) {
     screen_settings_close_modals();
@@ -2693,6 +2727,15 @@ static int sim_formstest(const char * dir) {
     screen_settings_close_modals();
     pump(20);
     settings.ha_host[0] = 0;
+
+    /* ---- the other ui_form windows: layout only ---- */
+    fo_open(open_domoticz);            fo_layout("domoticz");
+    fo_open(open_mqtt_modal);          fo_layout("mqtt");
+    fo_open(open_otbridge_modal);      g_fo_scroll_ok = 1; fo_layout("otbridge"); g_fo_scroll_ok = 0;
+    fo_open(open_boiler_remote_modal); fo_layout("boiler");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler.ppm", dir); dump_ppm(p); }
+    screen_settings_close_modals();
+    pump(20);
 
     fprintf(stderr, "[formstest] %d checks, %d failed\n", fo_n, fo_fail);
     return fo_fail ? 1 : 0;
