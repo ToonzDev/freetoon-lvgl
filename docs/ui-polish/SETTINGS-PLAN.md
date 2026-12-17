@@ -115,11 +115,31 @@ UI mode, Presets, Tile slots, Tile assign.
 4. **Many options** (tabs / blocks):
    - Display: tabs Start & klok, Dimmen (blocks "Dimmen" and "Helderheid"), Dimscherm.
    - Calendar (tabs Calendars, View & alerts), Home Assistant (4 tabs), Integrations (4 tabs),
-     Telegram (3 tabs, first tab selected and tab bar dimmed when off), Waste (2 tabs), Tile slots (2 tabs).
+     Telegram (3 tabs, first tab selected and tab bar dimmed when off), Waste (2 tabs). ("Tile slots" is gone:
+     Tegelinhoud is one screen now, see below.)
    - Heating: option A (blocks Boiler control and Heating, installation row below; no "current mode" text).
-5. **Small screens**: Presets, Sound, Notifications, Weather, UI mode, Rotate, Slot, Vent Homey (2 columns).
+5. **Small screens**: Presets, Sound, Notifications, Weather, UI mode, Vent Homey (2 columns). (Rotate and Slot
+   are gone, replaced by Tegelinhoud.)
 6. **Full-screen apps** (WiFi, Z-Wave, BLE, Marketplace, layout editors): mockups first.
 7. README screenshots.
+8. **Tegelinhoud follow-ups** (the screen from the tile-content PR; it replaces Tegelslots, Auto-wisselen and
+   the single-tile window, so the "Tile auto-rotate" header switch above is gone with it):
+   - **Dim screen, Integratie block rotates** (asked 2026-12-17, left for later). In Tegelinhoud the Dimscherm tab
+     has no Vast / Wisselen for it. Needs: `dim_integ_update()` (screen_dim_grid.c) renders the built-in contents
+     (local:energy, :clock, :weathernow, :thermostat, ... as the home tiles do in `render_local_into`, screen_home.c;
+     make that a shared text helper), then allow Wisselen for `TILE_SLOT_DIM` in the panel. No pause after a touch
+     needed there. Small.
+   - **More than one Integratie block on the dim screen** (a slot per block; the editor already places blocks).
+   - **Other dim blocks, and the big home tiles (Klok, Thermostaat, Weer strook, radar), swapping into each other**:
+     not planned. They are one-of-a-kind widgets (one instance, own timers, a minimum size, the Toon 1 memory
+     pool). Needs the multi-instance rework first; mockups before any code.
+   - **As in the mockup, not built**: the pause per tile (now every rotating tile stops on a touch) with a pause
+     sign (now the dots turn amber), and the weather icon in the compact "Weer nu" content (the generic tile has
+     text labels only).
+   - **Marketplace**: the "Marketplace openen" button is not on Tegelinhoud any more; check that Settings >
+     Marketplace is easy enough to find, or put a link back.
+   - Done: the dropdown text "Ingebouwd (Energie)" touched the arrow on Toon 1; it is "Ingebouwd" now (the panel
+     title names the tile).
 
 ### Not checked yet
 Toon 1 binary size and `abi-check`, the layout checker, idle redraw, a real Toon. A test that the body is

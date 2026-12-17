@@ -19,6 +19,7 @@
  */
 #ifdef TOON1
 
+#include "tile_slots.h"
 #include "toon1_touch.h"
 #include "display.h"
 #include "settings.h"
@@ -223,7 +224,7 @@ void toon1_touch_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
         data->point.x = (lv_coord_t)cx;
         data->point.y = (lv_coord_t)cy;
         data->state   = report_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-        if (report_pressed && !prev_pressed) ui_mark_activity();
+        if (report_pressed && !prev_pressed) { ui_mark_activity(); tile_slots_rot_touch_at(data->point.x, data->point.y); }
         return;
     }
     if (settings.touch_swap_xy) {
@@ -241,7 +242,7 @@ void toon1_touch_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
     data->point.x = out_x;
     data->point.y = out_y;
     data->state   = report_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-    if (report_pressed && !prev_pressed) ui_mark_activity();
+    if (report_pressed && !prev_pressed) { ui_mark_activity(); tile_slots_rot_touch_at(data->point.x, data->point.y); }
 }
 
 #endif /* TOON1 */

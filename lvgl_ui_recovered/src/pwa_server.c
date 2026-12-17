@@ -46,6 +46,7 @@
 #include "domoticz.h"
 #include "news.h"
 #include "tile_slots.h"
+#include "tile_rot.h"
 #include "app_updates.h"
 #include "layout.h"
 #include "packages.h"
@@ -274,7 +275,7 @@ static int render_state_json(char * body, size_t sz) {
     {
         char b[4][INTEG_ID_MAX];
         for (int i = 0; i < 4; i++) {
-            const char * s = tile_slots_binding(i);
+            const char * s = tile_slots_binding_raw(i);
             json_strcpy(b[i], s ? s : "", sizeof b[i]);
         }
         if (p < end) p += snprintf(p, end-p, "\"tile_bind\":[\"%s\",\"%s\",\"%s\",\"%s\"],",
@@ -289,7 +290,7 @@ static int render_state_json(char * body, size_t sz) {
         if (!L->visible) continue;
         char id[INTEG_ID_MAX] = "";
         if (L->type == LT_SLOT) {
-            const char * b = tile_slots_binding(L->slot);
+            const char * b = tile_slots_binding_raw(L->slot);
             if (b) json_strcpy(id, b, sizeof id);
         }
         if (p < end) p += snprintf(p, end-p,
@@ -956,9 +957,10 @@ static void * install_job_thread(void * arg) {
     int rc = system(cmd);
     if (job->uninstall && rc == 0) {
         for (int s = 0; s < TILE_SLOT_COUNT; s++) {
-            const char * b = tile_slots_binding(s);
+            const char * b = tile_slots_binding_raw(s);
             if (b && (strcmp(b, job->id) == 0 || (strncmp(b, "local:", 6) == 0 && strcmp(b + 6, job->id) == 0)))
                 tile_slots_bind(s, "");
+            tile_slots_rot_set(s, job->id, 0);      /* and out of any rotating list */
         }
     }
     tile_slots_init();
@@ -1746,6 +1748,8 @@ static int extract_int(const char * body, const char * key, int * out) {
 }
 
 static int handle_settings_get(int fd) {
+    char rot_csv[768];
+    tile_rot_members_csv(TILE_SLOT_P1_0, rot_csv, sizeof rot_csv);   /* the web remote's one list: page 2, tile 1 */
     char body[6144];   /* ~3.5 KB of settings + the HomeWizard block */
     int n = snprintf(body, sizeof body,
         "{"
@@ -1803,7 +1807,7 @@ static int handle_settings_get(int fd) {
         settings.energy_source, settings.auto_update_enabled, settings.auto_update_hour,
         settings.news_enabled, settings.news_rss_url, settings.news_scroll_speed,
         settings.calendar_enabled, settings.calendar_ha_entity, settings.calendar_ics_url,
-        settings.tile_rotate_enabled, settings.tile_rotate_seconds, settings.tile_rotate_members,
+        tile_rot_is_on_flag(TILE_SLOT_P1_0), tile_rot_secs(TILE_SLOT_P1_0), rot_csv,
         settings.client_mode, settings.master_host,
         settings.home_theme);
     /* HomeWizard kWh meter + Energy Sockets (#37): appended in place of the
@@ -2020,10 +2024,10 @@ static int handle_settings_post(int fd, const char * body) {
     if (cal_touched) { extern void calendar_refresh_async(void); calendar_refresh_async(); }
     if (extract_int(body, "news_scroll_speed", &iv)) settings.news_scroll_speed = (iv > 0 && iv < 30) ? 30 : (iv > 150 ? 150 : iv);
     /* Tile auto-rotate */
-    if (extract_int(body, "tile_rotate_enabled", &iv))settings.tile_rotate_enabled = !!iv;
-    if (extract_int(body, "tile_rotate_seconds", &iv))settings.tile_rotate_seconds = iv < 3 ? 3 : (iv > 120 ? 120 : iv);
+    if (extract_int(body, "tile_rotate_enabled", &iv))tile_rot_set_on(TILE_SLOT_P1_0, !!iv);
+    if (extract_int(body, "tile_rotate_seconds", &iv))tile_rot_set_secs(TILE_SLOT_P1_0, iv);
     if (extract_str(body, "tile_rotate_members", sv, sizeof sv))
-        str_copy(settings.tile_rotate_members, sizeof settings.tile_rotate_members, sv);
+        tile_rot_set_members_csv(TILE_SLOT_P1_0, sv);
     /* HomeWizard kWh meter + Energy Sockets (#37). IPs: digits and dots only,
      * like the device field (homewizard.c connects by IPv4 address). */
     #define HW_IP_COPY(dst) do { size_t o_ = 0; \

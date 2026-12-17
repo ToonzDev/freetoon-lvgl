@@ -170,7 +170,6 @@ static int        tl_rows_fit = 2;      /* rows that fit under the title */
 static int        tl_max_cols = 1;      /* 2 when the tile is wide enough for two columns */
 static int        tl_cw = 0, tl_ch = 0; /* the tile's content size */
 static unsigned   tl_geo_sig = 0;       /* geometry last applied (see update_tile_lights) */
-static char       g_current_rot_id[48] = "";
 
 /* Smart plug tile (LT_SMARTPLUG) */
 static lv_obj_t * tile_smartplug = NULL;
@@ -639,8 +638,7 @@ static void on_tile_preset(lv_event_t * e) {
  * anyway — so the handler just opens the shared picker. Cheaper UI and
  * no fragile tile-→-slot mapping. */
 static void on_tile_longpress(lv_event_t * e) {
-    (void)e;
-    screen_settings_open_tile_slots_modal();
+    screen_settings_open_tile_map_for((int)(intptr_t)lv_event_get_user_data(e));   /* Tegelinhoud, this tile selected */
 }
 
 static void open_family_map(lv_event_t * e);
@@ -654,6 +652,9 @@ int open_integration_by_id(const char * b) {
         screen_calendar_show();
         return 1;
     }
+    if (!strcmp(b, "local:thermostat")) { ui_push(screen_thermostat_create()); return 1; }
+    if (!strcmp(b, "local:weathernow")) { ui_push(screen_forecast_create()); return 1; }
+    if (!strcmp(b, "local:clock"))      { cs_open_fullscreen(); return 1; }
     if (!strcmp(b, "local:energy")) {
         ui_push(screen_stats_create());
         return 1;
@@ -858,6 +859,7 @@ static void apply_offline_tile_visibility(void) {
 }
 
 static int render_tile_slot(int slot, lv_obj_t * lbl_main, lv_obj_t * lbl_sub);  /* fwd */
+static void render_local_into(const char * id, lv_obj_t * title, lv_obj_t * main, lv_obj_t * sub);  /* fwd */
 
 /* Agenda overlay for the 4 swappable right-column tiles (ENERGY/FAMILY/VENT/
  * WATER). Shows a 3-column view (date, start time, title) when that slot is
@@ -885,6 +887,127 @@ typedef struct {
 
 static slot_templogger_view_t * slot_templogger[4] = {0};
 static lv_obj_t * lbl_title_slot[TILE_SLOT_COUNT] = {0};
+
+/* Dots at the bottom of a tile that rotates: one per member (5 at most), the one in turn is
+ * bright, amber while a touch has paused the rotation. Drawn again only when something changed. */
+#define ROT_DOTS_MAX 8
+static lv_obj_t * rot_dot[TILE_SLOT_COUNT][ROT_DOTS_MAX];
+static lv_obj_t * rot_tile[TILE_SLOT_COUNT];          /* the tile the dots are on (hit test) */
+static int        rot_dot_state[TILE_SLOT_COUNT];
+/* Remember the tile of a slot; its dots are only made once it starts rotating
+ * (rot_dots_make, from rot_dots_update): most tiles never rotate, and 8 hidden objects on
+ * every assignable tile add up on a Toon 1. */
+static void rot_dots_attach(lv_obj_t * tile, int slot) {
+    if (!tile || slot < 0 || slot >= TILE_SLOT_COUNT) return;
+    rot_tile[slot] = tile;
+    memset(rot_dot[slot], 0, sizeof rot_dot[slot]);   /* a new tile: dots of an old one are gone */
+    rot_dot_state[slot] = -1;
+}
+static void rot_dots_make(int slot) {
+    lv_obj_t * tile = rot_tile[slot];
+    if (!tile || rot_dot[slot][0]) return;
+    for (int k = 0; k < ROT_DOTS_MAX; k++) {
+        lv_obj_t * d = lv_obj_create(tile);
+        lv_obj_set_size(d, 6, 6);
+        lv_obj_clear_flag(d, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(d, LV_OBJ_FLAG_IGNORE_LAYOUT | LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(d, 0, 0);
+        lv_obj_set_style_pad_all(d, 0, 0);
+        rot_dot[slot][k] = d;
+    }
+    rot_dot_state[slot] = -1;
+}
+
+/* A press on a tile that rotates, on the home screen (tile_slots_rot_touch_at). */
+static int rot_hit(int x, int y) {
+    if (!scr_root || lv_scr_act() != scr_root) return 0;
+    for (int slot = 0; slot < TILE_SLOT_COUNT; slot++) {
+        lv_obj_t * t = rot_tile[slot];
+        if (!t || !tile_slots_rotating(slot) || lv_obj_has_flag(t, LV_OBJ_FLAG_HIDDEN)) continue;
+        lv_obj_t * p = lv_obj_get_parent(t);
+        if (p && lv_obj_has_flag(p, LV_OBJ_FLAG_HIDDEN)) continue;      /* a page that is not shown */
+        lv_area_t a;
+        lv_obj_get_coords(t, &a);
+        if (x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2) return 1;
+    }
+    return 0;
+}
+
+/* The four fixed right-hand tiles showing another built-in content (Klok, Water, ...): their own
+ * labels have their own fonts, colours and places, so that content goes on a plain overlay with
+ * title / value / line, as on a page tile. A tap opens that content's screen. */
+typedef struct { lv_obj_t * root, * title, * main, * sub; } slot_text_view_t;
+static slot_text_view_t slot_text[4];
+static void on_slot_text_tap(lv_event_t * e) {
+    int ai = (int)(intptr_t)lv_event_get_user_data(e);
+    open_integration_by_id(tile_slots_binding(ai));
+}
+static void make_slot_text(lv_obj_t * tile, int ai) {
+    if (!tile || ai < 0 || ai > 3) return;
+    slot_text_view_t * v = &slot_text[ai];
+    v->root = lv_obj_create(tile);
+    lv_obj_set_size(v->root, LV_PCT(100), LV_PCT(100));
+    ui_obj_align(v->root, LV_ALIGN_TOP_LEFT, 0, 0);
+    ui_obj_set_style_bg_color(v->root, lv_color_hex(THEME_CARD_BG), 0);
+    ui_obj_set_style_bg_opa(v->root, LV_OPA_COVER, 0);
+    tile_inner_clear(v->root);
+    lv_obj_set_style_radius(v->root, 10, 0);
+    lv_obj_set_style_pad_all(v->root, SX(8), 0);
+    ui_obj_set_style_border_width(v->root, 0, 0);
+    ui_obj_clear_flag(v->root, LV_OBJ_FLAG_SCROLLABLE);
+    ui_obj_add_flag(v->root, LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(v->root, on_slot_text_tap, LV_EVENT_CLICKED, (void *)(intptr_t)ai);
+    v->title = lv_label_create(v->root);
+    ui_obj_set_style_text_color(v->title, lv_color_hex(THEME_TEXT_DIM), 0);
+    ui_obj_set_style_text_font(v->title, SF(18), 0);
+    ui_obj_align(v->title, LV_ALIGN_TOP_LEFT, 0, 0);
+    v->main = lv_label_create(v->root);
+    ui_obj_set_style_text_color(v->main, lv_color_hex(THEME_TEXT_HI), 0);
+    v->sub = lv_label_create(v->root);
+    ui_obj_set_style_text_color(v->sub, lv_color_hex(THEME_TEXT_DIM), 0);
+    ui_obj_set_style_text_font(v->sub, SF(16), 0);
+    lv_label_set_long_mode(v->sub, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(v->sub, LV_PCT(100));
+    lv_obj_set_style_text_align(v->sub, LV_TEXT_ALIGN_CENTER, 0);
+    ui_obj_align(v->sub, LV_ALIGN_BOTTOM_MID, 0, -SY(8));
+    ui_label_set_text(v->title, ""); ui_label_set_text(v->main, ""); ui_label_set_text(v->sub, "");
+}
+
+static void rot_dots_update(void) {
+    int paused = tile_slots_rot_paused();
+    for (int slot = 0; slot < TILE_SLOT_COUNT; slot++) {
+        if (!rot_tile[slot]) continue;
+        int n = 0, pos = tile_slots_rot_pos(slot, &n);
+        int show = tile_slots_rotating(slot) ? (n > ROT_DOTS_MAX ? ROT_DOTS_MAX : n) : 0;
+        if (!rot_dot[slot][0]) {
+            if (!show) continue;                     /* not rotating: no dots made */
+            rot_dots_make(slot);
+            if (!rot_dot[slot][0]) continue;
+        }
+        if (pos >= ROT_DOTS_MAX) pos = ROT_DOTS_MAX - 1;
+        int st = show * 100 + (pos < 0 ? 9 : pos) * 10 + (paused ? 1 : 0);
+        if (st == rot_dot_state[slot]) continue;
+        rot_dot_state[slot] = st;
+        for (int k = 0; k < ROT_DOTS_MAX; k++) {
+            lv_obj_t * d = rot_dot[slot][k];
+            if (k >= show) { lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN); continue; }
+            lv_obj_clear_flag(d, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_align(d, LV_ALIGN_BOTTOM_MID, (2 * k - (show - 1)) * 6, -3);
+            lv_obj_set_style_bg_color(d, lv_color_hex(k == pos ? (paused ? 0xffcc44 : THEME_TEXT_HI) : THEME_TEXT_DIM), 0);
+            lv_obj_set_style_bg_opa(d, k == pos ? LV_OPA_COVER : LV_OPA_60, 0);
+        }
+    }
+    /* Keep the dots on top: an overlay (agenda, waste, text) is brought to the front when it is
+     * filled, which put it over the dots. Moved only when something got above them. */
+    for (int slot = 0; slot < TILE_SLOT_COUNT; slot++) {
+        lv_obj_t * d0 = rot_dot[slot][0];
+        if (!d0 || lv_obj_has_flag(d0, LV_OBJ_FLAG_HIDDEN)) continue;
+        lv_obj_t * t = lv_obj_get_parent(d0);
+        if ((int)lv_obj_get_index(d0) >= (int)lv_obj_get_child_cnt(t) - ROT_DOTS_MAX) continue;
+        for (int k = 0; k < ROT_DOTS_MAX; k++) lv_obj_move_foreground(rot_dot[slot][k]);
+    }
+}
 
 static void on_slot_agenda_tap(lv_event_t * e) {
     (void)e;
@@ -1582,6 +1705,11 @@ static int slot_render_or_agenda(int slot, int ai, lv_obj_t * lbl_main, lv_obj_t
         }
     }
 
+    {   /* the text overlay only for a plain built-in content (the other overlays draw their own) */
+        int texty = b && !strncmp(b, "local:", 6) && strcmp(b, "local:hue") && strcmp(b, "local:agenda") &&
+                    strcmp(b, "local:waste") && strcmp(b, "local:templogger");
+        if (ai >= 0 && ai < 4 && slot_text[ai].root && !texty) ui_obj_add_flag(slot_text[ai].root, LV_OBJ_FLAG_HIDDEN);
+    }
     if (b && !strcmp(b, "local:hue")) {
         if (slot_waste[ai]) ui_obj_add_flag(slot_waste[ai], LV_OBJ_FLAG_HIDDEN);
         if (slot_agenda[ai]) ui_obj_add_flag(slot_agenda[ai]->root, LV_OBJ_FLAG_HIDDEN);
@@ -1683,6 +1811,15 @@ static void render_meta_labels(const integration_meta_t * m, int scale_val,
 static int render_tile_slot(int slot, lv_obj_t * lbl_main, lv_obj_t * lbl_sub) {
     const integration_meta_t * m = tile_slots_meta_for(slot);
     if (!m) {
+        const char * lb = tile_slots_binding(slot);
+        slot_text_view_t * v = (slot >= 0 && slot < 4) ? &slot_text[slot] : NULL;
+        if (v && v->root && lb && !strncmp(lb, "local:", 6)) {   /* a built-in content chosen in Tegelinhoud */
+            render_local_into(lb, v->title, v->main, v->sub);
+            ui_obj_clear_flag(v->root, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_move_foreground(v->root);
+            return 1;
+        }
+        if (v && v->root) ui_obj_add_flag(v->root, LV_OBJ_FLAG_HIDDEN);
         if (slot == TILE_SLOT_VENT) {
             vt_slot_own();
         } else if (slot == TILE_SLOT_ENERGY) {
@@ -1803,6 +1940,40 @@ static void render_local_into(const char * id, lv_obj_t * title,
         if (main)  ui_label_set_text(main, ha_state.loc_a[0] ? (const char *)ha_state.loc_a : "-");
         if (sub)   ui_label_set_text(sub,  (const char *)ha_state.loc_b);
         if (fam_tile_label_c()) ui_label_set_text(fam_tile_label_c(), ha_state.loc_c[0] ? (const char *)ha_state.loc_c : "");
+    } else if (!strcmp(id, "local:clock")) {
+        if (title) ui_label_set_text(title, tr("Klok", "Clock"));
+        time_t now = time(NULL);
+        struct tm tm;
+        localtime_r(&now, &tm);
+        char hm[16], dt[48];
+        strftime(hm, sizeof hm, "%H:%M", &tm);
+        i18n_date_short(dt, sizeof dt, &tm);
+        if (main) ui_label_set_text(main, hm);
+        if (sub)  ui_label_set_text(sub, dt);
+    } else if (!strcmp(id, "local:weathernow")) {
+        if (title) ui_label_set_text(title, tr("Weer nu", "Weather now"));
+        if (weather_state.connected) {
+            char desc[sizeof weather_state.current_desc];
+            snprintf(desc, sizeof desc, "%s", weather_state.current_desc);
+            hy_fold_text(desc);                       /* the UI fonts have no Latin-1 */
+            if (main) ui_label_set_text_fmt(main, "%.1f°", (double)weather_display_temp());
+            if (sub)  ui_label_set_text(sub, desc);
+        } else {
+            if (main) ui_label_set_text(main, "--");
+            if (sub)  ui_label_set_text(sub, "");
+        }
+    } else if (!strcmp(id, "local:thermostat")) {
+        if (title) ui_label_set_text(title, tr("Thermostaat", "Thermostat"));
+        if (main) {
+            if (toon_state.indoor_temp > 0) ui_label_set_text_fmt(main, "%.1f°", (double)toon_state.indoor_temp);
+            else ui_label_set_text(main, "--");
+        }
+        if (sub) {
+            if (toon_state.setpoint > 0)
+                ui_label_set_text_fmt(sub, "%s %.1f°%s", tr("doel", "set"), (double)toon_state.setpoint,
+                                      toon_state.burner_on ? tr(" · verwarmt", " · heating") : "");
+            else ui_label_set_text(sub, "");
+        }
     } else if (!strcmp(id, "local:air")) {
         if (title) ui_label_set_text(title, tr("Lucht", "Air"));
         if (main)  ui_label_set_text_fmt(main, "%d ppm", toon_state.eco2);
@@ -1839,34 +2010,6 @@ static void render_local_into(const char * id, lv_obj_t * title,
         }
     }
 }
-
-/* Return the n-th (wrapping) integration id from the comma-separated
- * settings.tile_rotate_members list. Returns 0 if the list is empty. */
-static int rotate_member_at(int n, char * out, size_t sz) {
-    const char * s = settings.tile_rotate_members;
-    if (!s[0]) return 0;
-    int count = 1;
-    for (const char * p = s; *p; p++) if (*p == ',') count++;
-    int want = ((n % count) + count) % count;
-    int idx = 0;
-    const char * start = s;
-    for (const char * p = s; ; p++) {
-        if (*p == ',' || *p == 0) {
-            if (idx == want) {
-                size_t len = (size_t)(p - start);
-                if (len >= sz) len = sz - 1;
-                memcpy(out, start, len); out[len] = 0;
-                /* trim spaces */
-                while (out[0] == ' ') memmove(out, out + 1, strlen(out));
-                return out[0] ? 1 : 0;
-            }
-            idx++; start = p + 1;
-            if (*p == 0) break;
-        }
-    }
-    return 0;
-}
-
 
 /* The Verlichting tile's rows: what they control is resolved on every use
  * from settings.tile_light1..8 (tile_lights.c), chosen with a long press on
@@ -2286,10 +2429,20 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
 
 static void on_home_screen_change(lv_event_t * e) { (void)e; nw_ticker_anim_sync(scr_root); }
 
+/* The home screen deleted by someone else than screen_home_destroy() (which clears scr_root
+ * first), e.g. the simulator's rain-test: stop the refresh, or it could run on a new screen that
+ * got the freed screen's address and touch the gone tiles (a crash on x86 in CI). */
+static void on_home_root_deleted(lv_event_t * e) {
+    if (lv_event_get_target(e) != scr_root) return;
+    if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
+    scr_root = NULL;
+}
+
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     nw_ticker_anim_sync(scr_root);
     if (!scr_root || lv_scr_act() != scr_root) return;
+    tile_slots_rot_frame();             /* the turns of rotating tiles follow this refresh */
 
     static int zw_poll_ticks = 0;
     if (++zw_poll_ticks >= 4) {
@@ -2383,31 +2536,7 @@ static void refresh_cb(lv_timer_t * t) {
 
     nw_ticker_update(home_tile_page);   /* ticker text + visibility (tile_news.c) */
     nw_modal_update();                  /* the open news reader (tile_news.c) */
-
-    /* Auto-rotate: page-1 slot 0 cycles through the chosen integrations every
-     * tile_rotate_seconds, counted in ticks of this refresh — no extra timer.
-     * The refresh runs every 500 ms, so a second is two ticks; the setting is
-     * shown to the user as seconds.
-     * Only runs if slot 0 has not been explicitly assigned to another integration. */
-    const char * slot0_bind = tile_slots_binding(TILE_SLOT_P1_0);
-    if (settings.tile_rotate_enabled && settings.tile_rotate_members[0] &&
-        (!slot0_bind || !slot0_bind[0])) {
-        static int rot_ctr = 0, rot_idx = 0;
-        int period = 2 * (settings.tile_rotate_seconds < 3 ? 3 : settings.tile_rotate_seconds);
-        if (++rot_ctr >= period) { rot_ctr = 0; rot_idx++; }
-        char id[48];
-        if (rotate_member_at(rot_idx, id, sizeof id)) {
-            snprintf(g_current_rot_id, sizeof g_current_rot_id, "%s", id);
-            if (strncmp(id, "local:", 6) == 0) {
-                render_local_into(id, p1_title[0], p1_main[0], p1_sub[0]);
-            } else {
-                const integration_meta_t * m = tile_slots_integration_by_id(id);
-                if (m) render_meta_into(m, p1_title[0], p1_main[0], p1_sub[0]);
-            }
-        }
-    } else {
-        g_current_rot_id[0] = '\0';
-    }
+    rot_dots_update();                  /* the dots of the tiles that rotate */
 
     /* Update-available banner — toggled live so the user sees it within
      * a refresh tick of the background checker finding a new release. */
@@ -2983,11 +3112,6 @@ static void on_page1_slot(lv_event_t * e) {
     for (int i = 0; i < g_p1_count; i++) {
         if (p1_main[i] && tapped == lv_obj_get_parent(p1_main[i])) {
             const char * b0 = tile_slots_binding(4 + i);
-            /* If slot 0 is auto-rotating and unassigned, open the currently displayed item */
-            if (i == 0 && settings.tile_rotate_enabled && settings.tile_rotate_members[0] &&
-                (!b0 || !b0[0]) && g_current_rot_id[0]) {
-                if (open_integration_by_id(g_current_rot_id)) return;
-            }
             if (check_slot_integration_open(4 + i)) return;
 
             /* Slot 0: efanlamp tile when configured and unassigned */
@@ -3077,6 +3201,7 @@ static void make_slot_tile(lv_obj_t * parent, int x, int y, int w, int h, uint32
     if (horiz) ui_obj_add_flag(*sub, LV_OBJ_FLAG_HIDDEN);   /* no room on one row */
     else ui_obj_align(*sub, LV_ALIGN_BOTTOM_MID, 0, -4);
     lv_obj_add_event_cb(s.tile, on_page1_slot_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)slot);
+    rot_dots_attach(s.tile, slot);
 }
 static void on_page1_slot_longpress(lv_event_t * e) {
     int slot = (int)(intptr_t)lv_event_get_user_data(e);
@@ -3163,6 +3288,7 @@ lv_obj_t * screen_home_create(void) {
     }
 
     scr_root = lv_obj_create(NULL);
+    lv_obj_add_event_cb(scr_root, on_home_root_deleted, LV_EVENT_DELETE, NULL);
     ui_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
     if (theme_is_colorful()) {   /* a little depth behind the tiles */
         lv_obj_set_style_bg_grad_color(scr_root, lv_color_hex(0x0a0820), 0);
@@ -3538,8 +3664,11 @@ lv_obj_t * screen_home_create(void) {
     make_tile(scr_root, 790, 20, 214, 130, LT_ENERGY, tr("Energie", "Energy"), 0xaa77ff,
               open_stats, &energy_t);
     tile_energy = energy_t.tile;
+    rot_dots_attach(tile_energy, TILE_SLOT_ENERGY);
     lbl_title_slot[TILE_SLOT_ENERGY] = energy_t.title;
     slot_agenda[0] = make_slot_agenda(tile_energy, 0x4477cc);
+    make_slot_text(tile_energy, 0);
+    tile_slots_rot_set_hit(rot_hit);          /* a press on a rotating tile pauses the rotation */
     slot_waste[0]  = make_slot_waste(tile_energy, 0x1e3a24);
     slot_hue[0]    = make_slot_hue(tile_energy, energy_t.title);
     slot_templogger[0] = make_slot_templogger(tile_energy);
@@ -3561,8 +3690,10 @@ lv_obj_t * screen_home_create(void) {
     make_tile(scr_root, 560, 230, 220, 200, LT_VENT, tr("Ventilatie", "Vent"), 0x66bbdd,
               (lv_event_cb_t)open_vent, &vent);
     tile_vent = vent.tile;
+    rot_dots_attach(tile_vent, TILE_SLOT_VENT);
     lbl_title_slot[TILE_SLOT_VENT] = vent.title;
     slot_agenda[2] = make_slot_agenda(tile_vent, 0x4477cc);
+    make_slot_text(tile_vent, 2);
     slot_waste[2]  = make_slot_waste(tile_vent, 0x1e3a24);
     slot_hue[2]    = make_slot_hue(tile_vent, vent.title);
     slot_templogger[2] = make_slot_templogger(tile_vent);
@@ -3577,8 +3708,10 @@ lv_obj_t * screen_home_create(void) {
     make_tile(scr_root, 790, 160, 214, 130, LT_FAMILY, tr("Familie", "Family"), 0xff8866,
               open_family_map, &family_t);
     tile_family = family_t.tile;
+    rot_dots_attach(tile_family, TILE_SLOT_FAMILY);
     lbl_title_slot[TILE_SLOT_FAMILY] = family_t.title;
     slot_agenda[1] = make_slot_agenda(tile_family, 0x4477cc);
+    make_slot_text(tile_family, 1);
     slot_waste[1]  = make_slot_waste(tile_family, 0x1e3a24);
     slot_hue[1]    = make_slot_hue(tile_family, family_t.title);
     slot_templogger[1] = make_slot_templogger(tile_family);
@@ -3772,6 +3905,7 @@ lv_obj_t * screen_home_create(void) {
         else ui_obj_align(hs_sub[k], LV_ALIGN_BOTTOM_MID, 0, -4);
         lv_obj_add_event_cb(s.tile, on_page1_slot_longpress, LV_EVENT_LONG_PRESSED,
                             (void *)(intptr_t)(TILE_SLOT_HOME_0 + k));
+        rot_dots_attach(s.tile, TILE_SLOT_HOME_0 + k);
     }
 
     /* Round thermostat tile: dial + knob, -/+; tap in the middle = thermostat screen */
@@ -3862,8 +3996,10 @@ lv_obj_t * screen_home_create(void) {
         lv_obj_add_event_cb(tile_clockstudio, tile_click_wrapper, LV_EVENT_CLICKED, (void *)on_clockstudio_click);
     }
     tile_water = water_t.tile;
+    rot_dots_attach(tile_water, TILE_SLOT_WATER);
     lbl_title_slot[TILE_SLOT_WATER] = water_t.title;
     slot_agenda[3] = make_slot_agenda(tile_water, 0x4477cc);
+    make_slot_text(tile_water, 3);
     slot_waste[3]  = make_slot_waste(tile_water, 0x1e3a24);
     slot_hue[3]    = make_slot_hue(tile_water, water_t.title);
     slot_templogger[3] = make_slot_templogger(tile_water);
@@ -3872,10 +4008,10 @@ lv_obj_t * screen_home_create(void) {
      * Same modal as Settings → Tiles. Cheap to attach; the handler only
      * fires when LVGL's long-press timer expires (default 400 ms), so a
      * normal tap still routes through the existing CLICKED handler. */
-    lv_obj_add_event_cb(tile_energy, on_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
-    lv_obj_add_event_cb(tile_family, on_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
-    lv_obj_add_event_cb(tile_vent,   on_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
-    lv_obj_add_event_cb(tile_water,  on_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_add_event_cb(tile_energy, on_tile_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)TILE_SLOT_ENERGY);
+    lv_obj_add_event_cb(tile_family, on_tile_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)TILE_SLOT_FAMILY);
+    lv_obj_add_event_cb(tile_vent,   on_tile_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)TILE_SLOT_VENT);
+    lv_obj_add_event_cb(tile_water,  on_tile_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)TILE_SLOT_WATER);
     /* the big number, the flow line and the spinner (tile_water.c); the two labels also
      * show an app bound to this slot */
     wt_tile_build(water_t.tile, &lbl_inbox_main, &lbl_inbox_sub);
@@ -4308,6 +4444,9 @@ void screen_home_destroy(void) {
         lbl_life360_b = NULL;
         tile_waste = NULL;
         tile_energy = NULL;
+        memset(rot_dot, 0, sizeof rot_dot);      /* the tiles (and their dots) are gone */
+        memset(rot_tile, 0, sizeof rot_tile);
+        memset(slot_text, 0, sizeof slot_text);
         tile_vent = NULL;
         vt_tile_forget();
         lbl_boiler_state = NULL;

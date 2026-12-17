@@ -616,8 +616,7 @@ static void fill_group(int g) {
         tile(tr("Schoonmaken", "Clean"),     tr("30 s schermvergrendeling", "30 s screen lock"),        open_clean_modal);
         sec("Startscherm", "Home screen");
         tile(tr("Tegelindeling", "Tile layout"),   tr("tegelindeling bewerken", "tile layout editor"),  open_layout_editor);
-        tile(tr("Tegelinhoud", "Tile content"),    tr("starttegels toewijzen", "assign home tiles"),    open_tile_slots_modal);
-        tile_st(tr("Auto-wisselen", "Auto-rotate"),   tr("tegel wisselen", "cycle tile"),                  open_rotate_modal, settings.tile_rotate_enabled ? 1 : 0);
+        tile(tr("Tegelinhoud", "Tile content"),    tr("inhoud kiezen, wisselen", "choose, rotate"), open_tile_slots_modal);
         tile_st(tr("Animaties", "Animations"),        tr("effecten & feest", "effects & party"),           open_anim_modal, settings.anim_enabled ? 1 : 0);
         sec("Dimscherm", "Dim screen");
         tile(tr("Dim indeling", "Dim layout"),     tr("blokken dimscherm", "dim screen blocks"),        open_dim_layout_editor);

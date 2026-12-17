@@ -32,6 +32,7 @@
 #include "retoon_bridge.h"
 #include "msgstore.h"
 #include "settings.h"
+#include "tile_slots.h"
 #include "update_check.h"
 #include "homeassistant.h"
 #include "layout.h"
@@ -233,7 +234,11 @@ static void x11_indev_read(lv_indev_drv_t * drv, lv_indev_data_t * data) {
      * the dim screen) was lost. Report the press once, then the release. */
     if (g_press_seen) { data->state = LV_INDEV_STATE_PR; g_press_seen = 0; }
     else data->state = g_mouse_down ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
+    static int was_pressed = 0;
     if (data->state == LV_INDEV_STATE_PR) ui_mark_activity();
+    if (data->state == LV_INDEV_STATE_PR && !was_pressed)   /* only the press itself, as toon1_touch.c */
+        tile_slots_rot_touch_at(data->point.x, data->point.y);
+    was_pressed = data->state == LV_INDEV_STATE_PR;
 }
 
 static void x11_gui_close(void) {
@@ -1867,7 +1872,7 @@ SIM_WIN(open_heating_modal)      SIM_WIN(open_presets_modal)       SIM_WIN(open_
 SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_otbridge_modal)     SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
-SIM_WIN(open_rotate_modal)       SIM_WIN(open_uimode_modal)
+SIM_WIN(open_uimode_modal)
 extern void screen_settings_open_tile_slot_single_modal(int slot);
 static lv_obj_t * sim_win_slot(void) {
     lv_obj_t * s = screen_settings_create(); screen_settings_open_tile_slot_single_modal(0); return s;
@@ -1954,7 +1959,6 @@ static const sim_screen_t SCREENS[] = {
     { "win_telegram",     sim_win_open_telegram_modal,     SCR_WINDOW, NULL },
     { "win_tile_slots",   sim_win_open_tile_slots_modal,   SCR_WINDOW, NULL },
     { "win_slot",         sim_win_slot,                    SCR_WINDOW, NULL },
-    { "win_rotate",       sim_win_open_rotate_modal,       SCR_WINDOW, NULL },
     { "win_uimode",       sim_win_open_uimode_modal,       SCR_WINDOW, NULL },
     { "adapters",      screen_adapters_create,            0,         NULL },
     { "meteradapters", screen_meteradapters_create,       0,         NULL },

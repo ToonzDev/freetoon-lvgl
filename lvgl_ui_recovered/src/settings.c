@@ -5,6 +5,7 @@
  * New settings_t fields go at the end of the struct (plugin ABI, settings.h).
  */
 #include "settings.h"
+#include "tile_rot.h"
 #include "theme.h"
 #include "strutil.h"
 #include "platform.h"
@@ -125,8 +126,6 @@ settings_t settings = {
     .sonos_host          = "",
     .sonos_port          = 1400,
     .sonos_zone          = "",
-    .tile_rotate_enabled = 0,
-    .tile_rotate_seconds = 10,
     .news_enabled        = 0,
     .news_rss_url        = "https://feeds.nos.nl/nosnieuwsalgemeen",
     .news_scroll_speed   = 30,
@@ -244,6 +243,11 @@ void settings_load(void) {
     int seen_p1_elec = 0, seen_p1_water = 0, seen_vent = 0, seen_ha = 0;
     int seen_domoticz = 0, seen_sonos = 0, seen_hue = 0;
     int cfg_existed = 0;
+    tile_rot_reset();                      /* a reload starts clean */
+    /* The old global auto-rotate keys (one list, for page 2 tile 1), read here and moved into
+     * the per-tile fields once, after the loop. */
+    int legacy_rot_on = 0, legacy_rot_secs = 10;
+    char legacy_rot_members[256] = "";
 
     FILE * f = fopen(cfg_path(), "r");
     if (!f) f = fopen(CFG_PATH, "r");
@@ -485,10 +489,12 @@ void settings_load(void) {
             int n = atoi(k + 13);                  /* tile_slot_p1_0 .. _11 */
             if (n >= 0 && n < 12) snprintf(settings.tile_slot_page1[n], 48, "%s", v);
         }
-        else if (strcmp(k, "tile_rotate_enabled") == 0) settings.tile_rotate_enabled = iv;
-        else if (strcmp(k, "tile_rotate_seconds") == 0) settings.tile_rotate_seconds = iv < 3 ? 3 : (iv > 120 ? 120 : iv);
+        else if (strncmp(k, "tile_rot_", 9) == 0) tile_rot_kv(k + 9, v);      /* tile_rot.c owns this format */
+        /* The old single global list; migrated to page 2, tile 1 after the loop. */
+        else if (strcmp(k, "tile_rotate_enabled") == 0) legacy_rot_on = iv ? 1 : 0;
+        else if (strcmp(k, "tile_rotate_seconds") == 0) legacy_rot_secs = iv < 3 ? 3 : (iv > 120 ? 120 : iv);
         else if (strcmp(k, "tile_rotate_members") == 0)
-            snprintf(settings.tile_rotate_members, sizeof settings.tile_rotate_members, "%s", v);
+            snprintf(legacy_rot_members, sizeof legacy_rot_members, "%s", v);
         else if (strcmp(k, "news_enabled")    == 0) settings.news_enabled = iv;
         else if (strcmp(k, "news_rss_url")    == 0) {
             snprintf(settings.news_rss_url, sizeof settings.news_rss_url, "%s", v);
@@ -647,6 +653,19 @@ void settings_load(void) {
         }
     }
     fclose(f);
+
+    /* Once: the old global auto-rotate list belonged to page 2, tile 1 (slot 4), and only ran
+     * while that tile had no fixed content. Move it to that tile's own settings. A list that
+     * was switched off, or a tile with fixed content (where it never ran), stays "Vast"; the
+     * old list is still kept so choosing "Wisselen" shows the old choices again. */
+    if (tile_rot_version() < 1) {
+        if (legacy_rot_members[0] && !tile_rot_count(4)) {
+            tile_rot_set_members_csv(4, legacy_rot_members);
+            tile_rot_set_secs(4, legacy_rot_secs);
+            tile_rot_set_on(4, legacy_rot_on && !settings.tile_slot_page1[0][0]);
+        }
+        tile_rot_set_version(1);
+    }
 
 autodetect:
     /* Two-mode autodetect:
@@ -1030,7 +1049,7 @@ static void sanitize_all_strings(void) {
         settings.tile_slot_home[3], settings.tile_slot_dim,
         settings.master_web_user, settings.master_web_pass,
         settings.toonwater_host,
-        settings.tile_rotate_members, settings.calendar_ha_entity,
+        settings.calendar_ha_entity,
         settings.ha_host, settings.curtain_entity,
         settings.curtain_bat_a, settings.curtain_bat_b, settings.blinds_entity,
         settings.blinds_bat_a, settings.blinds_bat_b, settings.doorbell_entity,
@@ -1319,9 +1338,15 @@ static void settings_write_file(void) {
     for (int i = 0; i < 33; i++)
         if (settings.tile_slot_ext[i][0]) fprintf(f, "tile_slot_ext_%d=%s\n", i, settings.tile_slot_ext[i]);
     fprintf(f, "tile_slot_dim=%s\n", settings.tile_slot_dim);
-    fprintf(f, "tile_rotate_enabled=%d\n", settings.tile_rotate_enabled);
-    fprintf(f, "tile_rotate_seconds=%d\n", settings.tile_rotate_seconds);
-    fprintf(f, "tile_rotate_members=%s\n", settings.tile_rotate_members);
+    tile_rot_write(f);
+    /* The old keys, for a downgrade: they described page 2 tile 1 (slot 4). */
+    fprintf(f, "tile_rotate_enabled=%d\n", tile_rot_is_on_flag(4));
+    fprintf(f, "tile_rotate_seconds=%d\n", tile_rot_secs(4));
+    {
+        char legacy[256];
+        tile_rot_members_csv(4, legacy, sizeof legacy);
+        fprintf(f, "tile_rotate_members=%s\n", legacy);
+    }
     fprintf(f, "news_enabled=%d\n", settings.news_enabled);
     /* Encode the newline-separated feed list as tabs so the whole list stays on
      * one key=value line (a raw '\n' would split it and drop later feeds).

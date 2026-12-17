@@ -44,7 +44,11 @@
 /* Wrap evdev_read so any PR event marks activity for the idle timer. */
 static void evdev_read_with_activity(lv_indev_drv_t * drv, lv_indev_data_t * data) {
     evdev_read(drv, data);
+    static int was_pressed = 0;
     if (data->state == LV_INDEV_STATE_PR) ui_mark_activity();
+    if (data->state == LV_INDEV_STATE_PR && !was_pressed)   /* only the press itself, as toon1_touch.c */
+        tile_slots_rot_touch_at(data->point.x, data->point.y);   /* a tile must not change under the finger */
+    was_pressed = data->state == LV_INDEV_STATE_PR;
 }
 
 /* DISP_HOR / DISP_VER come from display.h (per-target geometry).

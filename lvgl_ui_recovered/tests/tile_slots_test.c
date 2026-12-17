@@ -6,6 +6,7 @@
  *    posted value, by id, also when the directory order changes;
  *  - a removed app is gone, a new one starts empty.
  * Fake apps in a temp dir via $TOONUI_INTEG_ROOT.  make test-tiles (in src/) */
+#include "../src/tile_rot.c"
 #include "../src/tile_slots.c"
 #include <stdarg.h>
 #include <unistd.h>
@@ -118,6 +119,48 @@ int main(void) {
         if (strcmp(m->id, "postnl") && strcmp(m->id, "stocks"))
             CHECK(((const char *)m->latest_value)[0] == 0);
     }
+
+    /* auto-rotate: the member in turn is shown; a member that is not usable (an app that was
+     * uninstalled) is skipped; none usable = the tile's own fixed binding */
+    tile_rot_reset();
+    tile_slots_bind(4, "local:energy");
+    tile_rot_set_member(4, "stocks", 1); tile_rot_set_member(4, "gone-app", 1); tile_rot_set_on(4, 1);
+    for (int i = 0; i < 3; i++) CHECK(tile_slots_binding(4) && !strcmp(tile_slots_binding(4), "stocks"));
+    CHECK(!strcmp(tile_slots_binding_raw(4), "local:energy"));            /* the fixed one is untouched */
+    CHECK(tile_slots_rotating(4));
+    tile_rot_reset();
+    tile_rot_set_member(4, "gone-1", 1); tile_rot_set_member(4, "gone-2", 1); tile_rot_set_on(4, 1);
+    CHECK(!strcmp(tile_slots_binding(4), "local:energy"));                /* nothing usable: back to the fixed one */
+    tile_rot_reset();
+    tile_rot_set_member(4, "stocks", 1); tile_rot_set_member(4, "postnl", 1); tile_rot_set_member(4, "-", 1); tile_rot_set_on(4, 1);
+    { const char * b = tile_slots_binding(4);
+      CHECK(!b || !strcmp(b, "stocks") || !strcmp(b, "postnl")); }       /* "-" = the tile's own content = NULL */
+    tile_rot_set_on(4, 0);
+    CHECK(!strcmp(tile_slots_binding(4), "local:energy") && !tile_slots_rotating(4));
+    tile_rot_reset();
+    tile_rot_set_member(0, "-", 1); tile_rot_set_on(0, 1);
+    CHECK(tile_slots_binding(0) == NULL);                                  /* a fixed home tile showing its own content */
+    CHECK(tile_slots_binding(-1) == NULL && tile_slots_binding(TILE_SLOT_COUNT) == NULL);
+    /* a changed list is seen at once (the answer is cached per turn); the position; a touch freezes the rotation */
+    tile_rot_reset();
+    tile_rot_set_member(4, "stocks", 1); tile_rot_set_member(4, "postnl", 1); tile_rot_set_on(4, 1);
+    { int n = 0; int pos = tile_slots_rot_pos(4, &n); CHECK(n == 2 && pos >= 0 && pos < 2); }
+    tile_rot_set_member(4, "stocks", 0);                                   /* only postnl is left */
+    CHECK(!strcmp(tile_slots_binding(4), "postnl"));
+    { int n = 0; CHECK(tile_slots_rot_pos(4, &n) == 0 && n == 1); }
+    tile_rot_set_member(4, "stocks", 1);
+    tile_rot_set_member(4, "p2000", 1);             /* three: 3.3 s can be one or two turns, both change it */
+    tile_rot_set_secs(4, 3);
+    { char first[64]; snprintf(first, sizeof first, "%s", tile_slots_binding(4));
+      usleep(3300000);                                                     /* one turn (3 s) later: the other member */
+      CHECK(strcmp(first, tile_slots_binding(4)) != 0); }
+    CHECK(!tile_slots_rot_paused());
+    tile_slots_rot_touch();
+    CHECK(tile_slots_rot_paused());
+    { char keep[64]; snprintf(keep, sizeof keep, "%s", tile_slots_binding(4));
+      usleep(3300000);                                                     /* longer than one turn (3 s) */
+      CHECK(!strcmp(tile_slots_binding(4), keep)); }                       /* still the one that was shown at the touch */
+    tile_rot_reset();
 
     snprintf(cmd, sizeof cmd, "rm -rf %s", root);
     CHECK(system(cmd) == 0);

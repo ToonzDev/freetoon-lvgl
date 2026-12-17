@@ -93,7 +93,7 @@ alles ook via VNC of touch in te vullen is.
 | **Adapters** | Meteradapter (Z-Wave) + keteladapter (bedraad): status & test |
 | **Domoticz** | Lampen + zonwering via de Domoticz JSON-API (HA-alternatief) |
 | **Client mode** | Deze Toon als "slave" van een master-Toon (zie verderop) |
-| **Auto-rotate** | Eén tegel (Pagina-2 slot 1) laat zijn inhoud rouleren langs gekozen integraties + instelbaar interval |
+| **Tile content** | Plattegrond van de startpagina's: per tegel **Vast** of **Wisselen** (rouleren langs gekozen integraties, instelbaar interval) |
 | **Newsreader** | RSS-ticker aan/uit + feed-URL (default NOS) met een **Test-knop** die de feed controleert |
 | **Restart UI** | De interface herstarten (leest instellingen opnieuw) |
 
@@ -133,8 +133,8 @@ aan een tegel via **Instellingen → Tiles** (of door op een tegel te
 De vier **Pagina-2-slots** (de veegpagina) zijn vrij toewijsbaar: elke slot toont
 de waarde/titel/subtitel van de gekoppelde integratie. Tik een lege slot aan om de
 tegel-picker te openen — daar kies je een geïnstalleerde integratie of tik je op
-**"Open Marketplace"** om er meteen één te installeren. Met **Auto-rotate** kan
-één slot zijn inhoud automatisch laten rouleren langs een door jou gekozen set
+**"Open Marketplace"** om er meteen één te installeren. Met **Wisselen** (in Tegelinhoud) kan
+elke tegel zijn inhoud automatisch laten rouleren langs een door jou gekozen set
 integraties, met instelbaar interval.
 
 ---

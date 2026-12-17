@@ -51,6 +51,8 @@
 #include "retoon_hvac_ui.h"
 #include "sound.h"           /* Geluid (ReToon) */
 #include "blesens.h"
+#include "layout.h"
+#include "tile_rot.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,12 +79,12 @@
  */
 static lv_obj_t * dd_tile_slot[TILE_SLOT_COUNT];
 
-/* One tile dropdown's choices: index 0 is "Geen" / "Ingebouwd (...)" (id ""), the rest -
+/* One tile dropdown's choices: index 0 is "Geen" / "Ingebouwd" (id ""), the rest -
  * built-in tile types, marketplace apps by their own name and picked Bluetooth sensors - in one
  * alphabetical list (case-insensitive). The option text, a picked index and the current binding
  * all go through slot_entries(), so they always agree. UI thread only (static buffer). */
 typedef struct { char id[INTEG_ID_MAX + 8]; char label[INTEG_NAME_MAX + 8]; } slot_entry_t;
-#define SLOT_ENTRIES_MAX (12 + MAX_INSTALLED_INTEGRATIONS + BLESENS_PICK_MAX)
+#define SLOT_ENTRIES_MAX (24 + MAX_INSTALLED_INTEGRATIONS + BLESENS_PICK_MAX)
 static slot_entry_t g_slot_entries[SLOT_ENTRIES_MAX];
 
 static void slot_entry_add(int * n, const char * id, const char * label) {
@@ -97,13 +99,22 @@ static int slot_entries(int slot) {
     if (slot == TILE_SLOT_DIM) {
         slot_entry_add(&n, "", tr("Geen", "None"));
     } else if (slot < 4) {
-        slot_entry_add(&n, "", slot == 0 ? tr("Ingebouwd (Energie)", "Built-in (Energy)")
-                             : slot == 1 ? tr("Ingebouwd (Familie)", "Built-in (Family)")
-                             : slot == 2 ? tr("Ingebouwd (Ventilatie)", "Built-in (Ventilation)")
-                             :             tr("Ingebouwd (Water)", "Built-in (Water)"));
+        /* just "Ingebouwd": the panel title already names the tile, and "Ingebouwd (Ventilatie)"
+         * ran into the dropdown arrow in the narrow panel on Toon 1 */
+        slot_entry_add(&n, "", tr("Ingebouwd", "Built-in"));
+        /* everything a page tile can show, except the tile's own content (that is the first entry) */
+        if (slot != 0) slot_entry_add(&n, "local:energy", tr("Energie", "Energy"));
+        if (slot != 1) slot_entry_add(&n, "local:family", tr("Familie", "Family"));
+        if (slot != 2) slot_entry_add(&n, "local:vent",   tr("Ventilatie", "Ventilation"));
+        if (slot != 3) slot_entry_add(&n, "local:water",  tr("Water", "Water"));
         slot_entry_add(&n, "local:agenda", tr("Agenda", "Calendar"));
         slot_entry_add(&n, "local:waste",  tr("Afval", "Waste"));
         slot_entry_add(&n, "local:hue",    "Philips Hue");
+        slot_entry_add(&n, "local:air",    tr("Luchtkwaliteit", "Air quality"));
+        slot_entry_add(&n, "local:templogger", tr("Temperatuur", "Temperature"));
+        slot_entry_add(&n, "local:clock",       tr("Klok", "Clock"));
+        slot_entry_add(&n, "local:weathernow",  tr("Weer nu", "Weather now"));
+        slot_entry_add(&n, "local:thermostat",  tr("Thermostaat", "Thermostat"));
     } else {
         slot_entry_add(&n, "", tr("Geen", "None"));
         slot_entry_add(&n, "local:energy", tr("Energie", "Energy"));
@@ -113,13 +124,18 @@ static int slot_entries(int slot) {
         slot_entry_add(&n, "local:agenda", tr("Agenda", "Calendar"));
         slot_entry_add(&n, "local:waste",  tr("Afval", "Waste"));
         slot_entry_add(&n, "local:wifiqr", tr("WiFi QR-code", "WiFi QR code"));
+        slot_entry_add(&n, "local:air",    tr("Luchtkwaliteit", "Air quality"));
+        slot_entry_add(&n, "local:templogger", tr("Temperatuur", "Temperature"));
+        slot_entry_add(&n, "local:clock",       tr("Klok", "Clock"));
+        slot_entry_add(&n, "local:weathernow",  tr("Weer nu", "Weather now"));
+        slot_entry_add(&n, "local:thermostat",  tr("Thermostaat", "Thermostat"));
     }
     int total = tile_slots_integration_count();
     for (int i = 0; i < total; i++) {
         const integration_meta_t * m = tile_slots_integration_at(i);
         if (m) slot_entry_add(&n, m->id, tile_slots_integration_name(m));
     }
-    if (slot >= 4 && slot != TILE_SLOT_DIM)
+    if (slot != TILE_SLOT_DIM)
         for (int k = 0; k < BLESENS_PICK_MAX; k++)
             if (blesens_tile_enabled(k)) {
                 char l[BLESENS_NAME_MAX + 8];
@@ -188,115 +204,453 @@ lv_obj_t * marketplace_button(lv_obj_t * parent) {
     return b;
 }
 
-void open_tile_slots_modal(lv_event_t * e) {
-    (void)e;
-    lv_obj_t * p = modal_open(tr("Tegelslots", "Tile slots"), 500);
+/* ==================== Tegelinhoud: what every tile shows ====================
+ * One window for the whole home screen: a map of the tiles of the chosen page (tabs under
+ * the map), and on the right the choice for the tapped tile: "Vast" (one thing, a dropdown)
+ * or "Wisselen" (cycle through the ticked things every N seconds). Tiles whose content
+ * cannot be chosen (clock, thermostat, news, forecast, ...) are drawn in grey and say so.
+ * Replaces the old "Tegelslots" list and the separate "Auto-wisselen" window; the rotation
+ * itself lives in tile_slots.c (tile_slots_binding() returns the member in turn). */
+static int        tm_page = 0;
+static int        tm_sel = -1;                 /* index in g_layout.tiles, or -1 */
+static lv_obj_t * tm_map = NULL, * tm_panel = NULL;
+#define TM_DIM_PAGE 3                     /* the tab of the dim screen (the home pages are 0..2) */
+#define TM_DIM_SEL   1000                  /* tm_sel for dim block id = TM_DIM_SEL + id */
+static lv_obj_t * tm_tab[LAYOUT_PAGES + 1];
+static int        tm_y0 = 70;
+/* Sizes, set in tm_open from the screen: the map grows to fill the window left of the
+ * panel, the tabs sit under the map, the panel runs to the bottom. Nothing scrolls. */
+static int        tm_mw = 0, tm_mh = 0;                 /* the map */
+static int        tm_pw_out = 0, tm_ph_out = 0;         /* the panel, padding included */
+#define TM_PAD 12                                       /* the panel's inner padding */
+static const int  tm_secs_choice[] = { 5, 10, 20, 30 }; /* the interval buttons (seconds) */
 
-    /* 8 real physical slots hosted in a vertical scroller */
-    lv_obj_t * sc = lv_obj_create(p);
-    lv_obj_set_size(sc, SX(820), (DISP_VER < 600) ? 250 : SY(320));
-    lv_obj_align(sc, LV_ALIGN_TOP_LEFT, 0, SY(64));
+static void tm_rebuild_all(void);
+static void tm_async_cb(void * ud) { (void)ud; if (tm_map && tm_panel) tm_rebuild_all(); }
+/* The window is gone: forget its objects, so a queued rebuild cannot touch freed memory. */
+static void tm_on_del(lv_event_t * e) { lv_obj_t ** pp = (lv_obj_t **)lv_event_get_user_data(e); if (pp) *pp = NULL; }
+static void tm_rebuild_async(void) { lv_async_call(tm_async_cb, NULL); }
+
+/* The label of binding id `id` on slot `slot` (as in its dropdown), or "". */
+static const char * tm_label_for(int slot, const char * id) {
+    int n = slot_entries(slot);
+    for (int i = (slot < 4 ? 0 : 1); i < n; i++)
+        if (!strcmp(g_slot_entries[i].id, id)) return g_slot_entries[i].label;
+    return "";
+}
+
+static void tm_tile_name(int i, int slot, char * out, size_t sz) {
+    if (i >= TM_DIM_SEL) {                                /* a block of the dim screen */
+        int id = i - TM_DIM_SEL;
+        const char * raw = slot >= 0 ? tile_slots_binding_raw(slot) : NULL;
+        const char * lab = (raw && raw[0]) ? tm_label_for(slot, raw) : "";
+        snprintf(out, sz, "%s", lab[0] ? lab : dim_block_name(id));
+        return;
+    }
+    const layout_tile_t * t = &g_layout.tiles[i];
+    const char * raw = slot >= 0 ? tile_slots_binding_raw(slot) : NULL;
+    const char * lab = (raw && raw[0]) ? tm_label_for(slot, raw) : "";
+    if (lab[0]) snprintf(out, sz, "%s", lab);
+    else if (t->type == LT_SLOT) snprintf(out, sz, "%s", tr("Integratie", "Integration"));
+    else snprintf(out, sz, "%s", layout_type_name(t->type));
+}
+
+static void tm_build_panel(void);
+static void tm_build_map(void);
+/* Changes in the panel redraw only what they change (a tap on a tick box, an interval
+ * button or a tile used to rebuild the whole window: every box went off and on again). */
+static lv_obj_t * tm_secs_btn[4];                       /* the interval buttons of the panel */
+static lv_obj_t * tm_hint = NULL;                       /* "tick at least 2" */
+
+/* A tap on a tile of the map: move the yellow frame, build only the panel. */
+static void tm_select_async(void * ud) {
+    (void)ud;
+    if (!tm_map || !tm_panel) return;
+    uint32_t n = lv_obj_get_child_cnt(tm_map);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t * c = lv_obj_get_child(tm_map, i);
+        if (!lv_obj_has_flag(c, LV_OBJ_FLAG_CLICKABLE)) continue;   /* the "no tiles" label */
+        lv_obj_set_style_border_width(c, (int)(intptr_t)lv_obj_get_user_data(c) == tm_sel ? 3 : 0, 0);
+    }
+    tm_build_panel();
+}
+static void tm_on_tile(lv_event_t * e) {
+    int sel = (int)(intptr_t)lv_event_get_user_data(e);
+    if (sel == tm_sel) return;
+    tm_sel = sel;
+    lv_async_call(tm_select_async, NULL);
+}
+static void tm_on_tab(lv_event_t * e) {
+    tm_page = (int)(intptr_t)lv_event_get_user_data(e);
+    tm_sel = -1;
+    tm_rebuild_async();
+}
+
+/* One tile of the map: `sel` is what a tap selects, slot < 0 = fixed content (grey). */
+static void tm_add_tile(int sel, int x0, int y0, int x1, int y1, int slot, int rotating) {
+    lv_obj_t * b = lv_obj_create(tm_map);
+    lv_obj_set_pos(b, x0, y0);
+    lv_obj_set_size(b, x1 - x0, y1 - y0);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x1e304a), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_pad_all(b, 2, 0);
+    lv_obj_set_style_border_width(b, sel == tm_sel ? 3 : 0, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(0xffcc44), 0);
+    lv_obj_set_user_data(b, (void *)(intptr_t)sel);       /* (tm_select_async moves the frame) */
+    lv_obj_add_event_cb(b, tm_on_tile, LV_EVENT_CLICKED, (void *)(intptr_t)sel);
+    char nm[INTEG_NAME_MAX + 8];
+    tm_tile_name(sel, slot, nm, sizeof nm);
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(l, x1 - x0 - 8);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(l, SF(12), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(slot < 0 ? THEME_TEXT_DIM : 0xffffff), 0);   /* grey = fixed */
+    lv_label_set_text(l, nm);
+    lv_obj_center(l);
+    if (rotating) {                                       /* three dots: this tile cycles */
+        for (int k = 0; k < 3; k++) {
+            lv_obj_t * d = lv_obj_create(b);
+            lv_obj_set_size(d, 6, 6);
+            lv_obj_clear_flag(d, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_border_width(d, 0, 0);
+            lv_obj_set_style_bg_color(d, lv_color_hex(k == 0 ? 0xffffff : 0x50607a), 0);
+            lv_obj_align(d, LV_ALIGN_BOTTOM_MID, (k - 1) * 12, -2);
+        }
+    }
+}
+
+static void tm_build_map(void) {
+    lv_obj_clean(tm_map);
+    int mw = tm_mw, mh = tm_mh, n = 0;                    /* (the size set in tm_open) */
+    if (tm_page == TM_DIM_PAGE) {                         /* the dim screen: the same 12 x 8 grid, its blocks */
+        for (int id = 0; id < DB_COUNT; id++) {
+            const dim_block_t * d = &g_dim_blocks[id];
+            if (!d->visible) continue;
+            n++;
+            tm_add_tile(TM_DIM_SEL + id, d->col * mw / LAYOUT_COLS + 2, d->row * mh / LAYOUT_ROWS + 2,
+                        (d->col + d->w) * mw / LAYOUT_COLS - 2, (d->row + d->h) * mh / LAYOUT_ROWS - 2,
+                        id == DB_INTEG ? TILE_SLOT_DIM : -1, 0);
+        }
+    } else {
+        for (int i = 0; i < g_layout.count; i++) {
+            const layout_tile_t * t = &g_layout.tiles[i];
+            if (!t->visible || t->page != tm_page) continue;
+            n++;
+            int slot = layout_tile_slot(&g_layout, i);
+            tm_add_tile(i, t->col * mw / LAYOUT_COLS + 2, t->row * mh / LAYOUT_ROWS + 2,
+                        (t->col + t->w) * mw / LAYOUT_COLS - 2, (t->row + t->h) * mh / LAYOUT_ROWS - 2,
+                        slot, slot >= 0 && tile_slots_rotating(slot));
+        }
+    }
+    if (!n) {
+        lv_obj_t * l = lv_label_create(tm_map);
+        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(l, SF(16), 0);
+        lv_label_set_text(l, tr("Geen tegels op deze pagina.", "No tiles on this page."));
+        lv_obj_center(l);
+    }
+}
+
+static void tm_set_mode(int slot, int on) {
+    if (on && tile_rot_count(slot) == 0) {               /* start from what the tile shows now */
+        const char * raw = tile_slots_binding_raw(slot);
+        if (raw && raw[0] && tm_label_for(slot, raw)[0]) tile_slots_rot_set(slot, raw, 1);   /* only if it is in the list */
+        else if (slot < 4 && !raw) tile_slots_rot_set(slot, "-", 1);
+    }
+    tile_rot_set_on(slot, on);                            /* saved when the window closes (modal_close) */
+}
+static void tm_on_mode(lv_event_t * e) {
+    int v = (int)(intptr_t)lv_event_get_user_data(e);     /* slot * 2 + on */
+    tm_set_mode(v / 2, v % 2);
+    tm_rebuild_async();
+}
+static void tm_on_dd(lv_event_t * e) {
+    on_tile_slot_change(e);                               /* binds and saves */
+    lv_async_call(tm_async_cb, NULL);
+}
+/* The interval: only the four buttons change colour. Saved when the window closes. */
+static void tm_on_secs(lv_event_t * e) {
+    int ud = (int)(intptr_t)lv_event_get_user_data(e);    /* slot * 1000 + seconds */
+    tile_rot_set_secs(ud / 1000, ud % 1000);
+    for (int k = 0; k < 4; k++)
+        if (tm_secs_btn[k])
+            lv_obj_set_style_bg_color(tm_secs_btn[k], lv_color_hex(tm_secs_choice[k] == ud % 1000 ? 0x2e6e9e : 0x33445a), 0);
+}
+/* A tick box: the box has already changed itself; only the hint, and the dots in the map when
+ * the tile starts or stops rotating, follow. Saved when the window closes. */
+static void tm_on_member(lv_event_t * e) {
+    int ud = (int)(intptr_t)lv_event_get_user_data(e);    /* slot * 1024 + entry */
+    int slot = ud / 1024, idx = ud % 1024;
+    lv_obj_t * cb = lv_event_get_target(e);
+    int on = lv_obj_has_state(cb, LV_STATE_CHECKED) ? 1 : 0;
+    int n = slot_entries(slot);
+    if (idx >= n) return;
+    const char * id = g_slot_entries[idx].id[0] ? g_slot_entries[idx].id : "-";
+    int was = tile_slots_rotating(slot);
+    if (!tile_slots_rot_set(slot, id, on)) lv_obj_clear_state(cb, LV_STATE_CHECKED);   /* list full */
+    if (tm_hint) {
+        if (tile_rot_count(slot) < 2) lv_obj_clear_flag(tm_hint, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(tm_hint, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (tile_slots_rotating(slot) != was) tm_build_map();   /* the dots of that tile */
+}
+
+static void on_modal_ext_pick(lv_event_t * e);
+static void on_modal_wifiqr(lv_event_t * e);
+static void tm_on_unbind(lv_event_t * e) {
+    tile_ext_bind((int)(intptr_t)lv_event_get_user_data(e), TEXT_NONE, NULL, NULL);
+    tm_rebuild_async();
+}
+
+static lv_obj_t * tm_label(lv_obj_t * p, const char * txt, int font, uint32_t col) {
+    lv_obj_t * l = lv_label_create(p);
+    lv_obj_set_style_text_font(l, SF(font), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
+    lv_label_set_text(l, txt);
+    return l;
+}
+
+static void tm_build_panel(void) {
+    lv_obj_clean(tm_panel);
+    for (int k = 0; k < 4; k++) tm_secs_btn[k] = NULL;
+    tm_hint = NULL;
+    int pw = tm_pw_out - 2 * TM_PAD, ph = tm_ph_out - 2 * TM_PAD;   /* the inner size (set in tm_open) */
+    if (tm_sel < 0 || (tm_sel < TM_DIM_SEL && tm_sel >= g_layout.count)) {
+        const char * txt = tr("Tik op een tegel om te kiezen wat hij laat zien.", "Tap a tile to choose what it shows.");
+        if (tm_page == TM_DIM_PAGE)                      /* the dim screen: only the Integratie block can be chosen */
+            txt = g_dim_blocks[DB_INTEG].visible
+                ? tr("Op het dimscherm kies je alleen wat het blok Integratie toont. Tik erop. "
+                     "De andere blokken hebben een vaste inhoud. Wisselen kan op het dimscherm (nog) niet.",
+                     "On the dim screen you only choose what the Integratie block shows. Tap it. "
+                     "The other blocks have fixed content. Rotating is not possible on the dim screen (yet).")
+                : tr("Op het dimscherm kies je alleen wat het blok Integratie toont, en dat blok staat er niet. "
+                     "Voeg het toe in Instellingen > Dim indeling.",
+                     "On the dim screen you only choose what the Integratie block shows, and there is none. "
+                     "Add it in Settings > Dim layout.");
+        lv_obj_t * l = tm_label(tm_panel, txt, 16, THEME_TEXT_DIM);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(l, pw);
+        return;
+    }
+    int slot = tm_sel >= TM_DIM_SEL ? (tm_sel - TM_DIM_SEL == DB_INTEG ? TILE_SLOT_DIM : -1) : layout_tile_slot(&g_layout, tm_sel);
+    char nm[INTEG_NAME_MAX + 8];
+    tm_tile_name(tm_sel, slot, nm, sizeof nm);
+    lv_obj_t * t = tm_label(tm_panel, nm, 22, 0xffffff);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(t, pw);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+    if (slot < 0) {                                       /* a tile with fixed content */
+        lv_obj_t * l = tm_label(tm_panel, tr("De inhoud is niet te kiezen.", "The content cannot be chosen."), 16, THEME_TEXT_DIM);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(l, pw);
+        lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, SY(40));
+        return;
+    }
+    int can_rot = (slot != TILE_SLOT_DIM);                /* the dim screen's block does not rotate */
+    int rot = can_rot && tile_rot_is_on_flag(slot);
+    int y = SY(40);
+    for (int k = 0; can_rot && k < 2; k++) {                         /* Vast | Wisselen */
+        lv_obj_t * b = modal_small_btn(tm_panel, pw / 2 - 2, k ? tr("Wisselen", "Rotate") : tr("Vast", "Fixed"),
+                                       (k == rot) ? 0x2e6e9e : 0x33445a, tm_on_mode, slot * 2 + k);
+        lv_obj_set_height(b, SY(40));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, k * (pw / 2 + 2), y);
+    }
+    if (can_rot) y += SY(52);
+    if (!rot) {
+        char opts[1024];
+        build_slot_options(slot, opts, sizeof opts);
+        lv_obj_t * dd = lv_dropdown_create(tm_panel);
+        lv_obj_set_size(dd, pw, SY(48));
+        lv_obj_align(dd, LV_ALIGN_TOP_LEFT, 0, y);
+        lv_dropdown_set_options(dd, opts);
+        lv_dropdown_set_selected(dd, slot_dropdown_from_id(slot, tile_slots_binding_raw(slot)));
+        lv_obj_set_style_text_font(dd, SF(16), 0);
+        lv_obj_add_event_cb(dd, tm_on_dd, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)slot);
+        dd_tile_slot[slot] = dd;
+        if (tile_ext_kind(slot)) lv_dropdown_set_text(dd, "Home Assistant / Domoticz");
+        y += SY(58);
+        if (slot >= 4) {                                      /* an HA entity or Domoticz device on the tile, or the WiFi network of a QR tile */
+            const char * bnd = tile_slots_binding_raw(slot);
+            char cur[140];
+            tile_ext_describe(slot, cur, sizeof cur);
+            if (cur[0]) {
+                lv_obj_t * l = lv_label_create(tm_panel);
+                lv_obj_set_style_text_font(l, SF(14), 0);
+                lv_obj_set_style_text_color(l, lv_color_hex(0xffcc44), 0);
+                lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+                lv_obj_set_width(l, pw);
+                lv_label_set_text_fmt(l, "%s %s", tr("Nu:", "Now:"), cur);
+                lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, y);
+                y += SY(24);
+                lv_obj_t * u = modal_small_btn(tm_panel, pw, tr("Ontkoppel", "Unlink"), 0x6e2e2e, tm_on_unbind, slot);
+                lv_obj_set_height(u, SY(38)); lv_obj_align(u, LV_ALIGN_TOP_LEFT, 0, y); y += SY(44);
+            }
+            if (bnd && !strcmp(bnd, "local:wifiqr")) {
+                lv_obj_t * w = modal_small_btn(tm_panel, pw, tr("WiFi-netwerk...", "WiFi network..."), 0x2f8f6f, on_modal_wifiqr, 0);
+                lv_obj_set_height(w, SY(38)); lv_obj_align(w, LV_ALIGN_TOP_LEFT, 0, y); y += SY(44);
+            }
+            if (settings.enable_ha) {
+                lv_obj_t * b = modal_small_btn(tm_panel, pw, "Home Assistant...", 0x2e4e6e, on_modal_ext_pick, slot * 2);
+                lv_obj_set_height(b, SY(38)); lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, y); y += SY(44);
+            }
+            if (settings.enable_domoticz && settings.domoticz_host[0]) {
+                lv_obj_t * b = modal_small_btn(tm_panel, pw, "Domoticz...", 0x2e4e6e, on_modal_ext_pick, slot * 2 + 1);
+                lv_obj_set_height(b, SY(38)); lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, y); y += SY(44);
+            }
+        }
+        if (can_rot) {
+            lv_obj_t * h = tm_label(tm_panel, tr("Kies Wisselen om meer dingen om de beurt te tonen.", "Choose Rotate to show several things in turn."), 14, THEME_TEXT_DIM);
+            lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+            lv_obj_set_width(h, pw);
+            lv_obj_align(h, LV_ALIGN_TOP_LEFT, 0, y + SY(4));
+        }
+        return;
+    }
+    /* "Elke" and four buttons 5 / 10 / 20 / 30 s (an interval that is not one of them, from an
+     * old config, lights no button and stays until a button is tapped) */
+    tm_label(tm_panel, tr("Elke", "Every"), 16, 0xffffff);
+    lv_obj_t * lab = lv_obj_get_child(tm_panel, -1);
+    lv_obj_align(lab, LV_ALIGN_TOP_LEFT, 0, y + SY(9));
+    lv_obj_update_layout(lab);
+    int bx = lv_obj_get_width(lab) + SX(10), nb = (int)(sizeof tm_secs_choice / sizeof tm_secs_choice[0]);
+    int bw = (pw - bx - (nb - 1) * 4) / nb, cur = tile_slots_rot_seconds(slot);
+    for (int k = 0; k < nb; k++) {
+        char t[8];
+        snprintf(t, sizeof t, "%d s", tm_secs_choice[k]);
+        lv_obj_t * b = modal_small_btn(tm_panel, bw, t, cur == tm_secs_choice[k] ? 0x2e6e9e : 0x33445a,
+                                       tm_on_secs, slot * 1000 + tm_secs_choice[k]);
+        tm_secs_btn[k] = b;
+        lv_obj_set_height(b, SY(40));
+        lv_obj_set_style_text_font(lv_obj_get_child(b, 0), SF(16), 0);
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, bx + k * (bw + 4), y);
+    }
+    y += SY(52);
+    /* The list: A-Z, no upper limit, in two columns so it fits the panel without scrolling
+     * (it only scrolls when there are more apps than room). */
+    lv_obj_t * sc = lv_obj_create(tm_panel);
+    int sc_h = ph - y - SY(30);                           /* room for the "tick at least 2" line */
+    lv_obj_set_size(sc, pw + 12, sc_h);
+    lv_obj_align(sc, LV_ALIGN_TOP_LEFT, -6, y);
     lv_obj_set_style_bg_opa(sc, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(sc, 0, 0);
     lv_obj_set_style_pad_all(sc, 0, 0);
     lv_obj_set_scroll_dir(sc, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(sc, LV_SCROLLBAR_MODE_AUTO);
+    int n = slot_entries(slot), first = (slot < 4 ? 0 : 1);
+    int rows_fit = sc_h / SY(34), cnt = n - first;
+    int cols = cnt > rows_fit ? 2 : 1;
+    int rows = cols == 2 ? (cnt + 1) / 2 : cnt;
+    int colw = (pw + 12) / cols;
+    for (int i = first; i < n; i++) {
+        const char * id = g_slot_entries[i].id[0] ? g_slot_entries[i].id : "-";
+        int j = i - first, c = j / rows, r = j % rows;
+        lv_obj_t * cb = lv_checkbox_create(sc);
+        lv_checkbox_set_text(cb, g_slot_entries[i].label);
+        lv_obj_set_style_text_font(cb, SF(cols == 2 ? 14 : 16), 0);
+        lv_obj_set_style_text_color(cb, lv_color_hex(0xffffff), 0);
+        lv_obj_align(cb, LV_ALIGN_TOP_LEFT, 6 + c * colw, r * SY(34));
+        if (tile_slots_rot_has(slot, id)) lv_obj_add_state(cb, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(cb, tm_on_member, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)(slot * 1024 + i));
+    }
+    /* always made, hidden while there are 2 or more (tm_on_member shows / hides it) */
+    tm_hint = tm_label(tm_panel, tr("Vink minstens 2 aan om te wisselen.", "Tick at least 2 to rotate."), 14, 0xffcc44);
+    lv_label_set_long_mode(tm_hint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(tm_hint, pw);
+    lv_obj_align(tm_hint, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    if (tile_rot_count(slot) >= 2) lv_obj_add_flag(tm_hint, LV_OBJ_FLAG_HIDDEN);
+}
 
-    int y = 0;
+static void tm_build_tabs(void) {
+    int on_p3 = 0;                                        /* page 3 exists only when the layout puts a tile on it */
+    for (int i = 0; i < g_layout.count; i++)
+        if (g_layout.tiles[i].visible && g_layout.tiles[i].page == 2) on_p3 = 1;
+    int nshow = 0;
+    for (int k = 0; k <= LAYOUT_PAGES; k++) nshow += !(k == 2 && !on_p3 && tm_page != 2);
+    int gap = SX(8), tw = (tm_mw - (nshow - 1) * gap) / (nshow ? nshow : 1);   /* the tabs fill the map's width */
+    for (int k = 0, shown = 0; k <= LAYOUT_PAGES; k++) {
+        int hide = (k == 2 && !on_p3 && tm_page != 2);
+        lv_obj_set_style_bg_color(tm_tab[k], lv_color_hex(k == tm_page ? 0x2e6e9e : 0x33445a), 0);
+        if (hide) { lv_obj_add_flag(tm_tab[k], LV_OBJ_FLAG_HIDDEN); continue; }
+        lv_obj_clear_flag(tm_tab[k], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_width(tm_tab[k], tw);
+        lv_obj_set_pos(tm_tab[k], shown++ * (tw + gap), tm_y0 + tm_mh + SY(10));   /* under the map */
+    }
+}
 
-    /* Section 1: Startscherm (4 vaste tegels) */
-    lv_obj_t * sec1 = lv_label_create(sc);
-    lv_obj_set_style_text_font(sec1, SF(20), 0);
-    lv_obj_set_style_text_color(sec1, lv_color_hex(0xffcc44), 0);
-    lv_label_set_text(sec1, tr("Startscherm (4 vaste tegels)", "Home screen (4 fixed tiles)"));
-    lv_obj_align(sec1, LV_ALIGN_TOP_LEFT, SX(8), y + 6);
-    y += 34;
+static void tm_rebuild_all(void) {
+    tm_build_tabs();
+    tm_build_map();
+    tm_build_panel();
+}
 
-    for (int s = 0; s < 4; s++) {
-        lv_obj_t * row = lv_obj_create(sc);
-        lv_obj_set_size(row, SX(790), SY(72));
-        lv_obj_align(row, LV_ALIGN_TOP_LEFT, SX(4), y);
-        lv_obj_set_style_bg_color(row, lv_color_hex(0x152033), 0);
-        lv_obj_set_style_radius(row, 10, 0);
-        lv_obj_set_style_pad_all(row, 8, 0);
-        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+/* slot >= 0: open with that tile selected (from the single-tile window). */
+static void tm_open(int slot) {
+    g_modal_wide = 1;                                     /* the whole width (STYLEGUIDE section 9) */
+    lv_obj_t * p = modal_open(tr("Tegelinhoud", "Tile content"), 500);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);         /* everything fits: no scrolling */
+    int is_t1 = (DISP_VER < 600);
+    tm_y0 = is_t1 ? 60 : 70;
+    {   /* the content column of a wide window (modal_open): the screen less SX(24), less 2 x 20 */
+        int cw = DISP_HOR - SX(24) - 40;
+        int ch = DISP_VER - tm_y0 - SY(12);              /* down to the bottom, a small margin */
+        int gap = SX(14);
+        tm_pw_out = SX(390);
+        tm_ph_out = ch;
+        tm_mw = cw - tm_pw_out - gap;
+        tm_mh = ch - SY(46) - SY(10);                     /* the tabs under it */
+    }
+    tm_page = 0;
+    tm_sel = -1;
+    if (slot == TILE_SLOT_DIM && g_dim_blocks[DB_INTEG].visible) { tm_page = TM_DIM_PAGE; tm_sel = TM_DIM_SEL + DB_INTEG; }
+    for (int i = 0; slot >= 0 && slot != TILE_SLOT_DIM && i < g_layout.count; i++)
+        if (layout_tile_slot(&g_layout, i) == slot) { tm_page = g_layout.tiles[i].page; tm_sel = i; break; }
 
-        lv_obj_t * lbl = lv_label_create(row);
-        lv_obj_set_style_text_font(lbl, SF(22), 0);
-        lv_obj_set_style_text_color(lbl, lv_color_hex(0xffffff), 0);
-        lv_label_set_text(lbl, tile_slot_label(s));
-        lv_obj_align(lbl, LV_ALIGN_LEFT_MID, SX(8), 0);
+    tm_map = lv_obj_create(p);
+    lv_obj_set_size(tm_map, tm_mw, tm_mh);
+    lv_obj_set_pos(tm_map, 0, tm_y0);
+    lv_obj_set_style_bg_opa(tm_map, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(tm_map, 0, 0);
+    lv_obj_set_style_pad_all(tm_map, 0, 0);
+    lv_obj_clear_flag(tm_map, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(tm_map, tm_on_del, LV_EVENT_DELETE, &tm_map);
 
-        char slot_opts[1024];
-        build_slot_options(s, slot_opts, sizeof slot_opts);
-
-        lv_obj_t * dd = lv_dropdown_create(row);
-        lv_obj_set_size(dd, SX(480), SY(56));
-        lv_obj_align(dd, LV_ALIGN_RIGHT_MID, SX(-8), 0);
-        lv_dropdown_set_options(dd, slot_opts);
-        lv_dropdown_set_selected(dd, slot_dropdown_from_id(s, tile_slots_binding(s)));
-        lv_obj_set_style_text_font(dd, SF(22), 0);
-        lv_obj_add_event_cb(dd, on_tile_slot_change, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)s);
-        dd_tile_slot[s] = dd;
-
-        y += 82;
+    for (int k = 0; k <= LAYOUT_PAGES; k++) {
+        const char * nm = k == 0 ? tr("Startscherm", "Home") : (k == 1 ? tr("Pagina 2", "Page 2")
+                        : (k == 2 ? tr("Pagina 3", "Page 3") : tr("Dimscherm", "Dim screen")));
+        tm_tab[k] = modal_small_btn(p, SX(130), nm, 0x33445a, tm_on_tab, k);
+        lv_obj_set_height(tm_tab[k], SY(46));
     }
 
-    y += 10;
-    /* Section 2: Pagina 2 (Veegscherm - 4 tegels) */
-    lv_obj_t * sec2 = lv_label_create(sc);
-    lv_obj_set_style_text_font(sec2, SF(20), 0);
-    lv_obj_set_style_text_color(sec2, lv_color_hex(0xffcc44), 0);
-    lv_label_set_text(sec2, tr("Pagina 2 (Veegscherm - 4 tegels)", "Page 2 (Swipe screen - 4 tiles)"));
-    lv_obj_align(sec2, LV_ALIGN_TOP_LEFT, SX(8), y + 6);
-    y += 34;
+    tm_panel = lv_obj_create(p);
+    lv_obj_set_size(tm_panel, tm_pw_out, tm_ph_out);
+    lv_obj_set_pos(tm_panel, tm_mw + SX(14), tm_y0);
+    lv_obj_set_style_bg_color(tm_panel, lv_color_hex(0x0e1a2a), 0);
+    lv_obj_set_style_bg_opa(tm_panel, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(tm_panel, 0, 0);
+    lv_obj_set_style_radius(tm_panel, 14, 0);
+    lv_obj_set_style_pad_all(tm_panel, TM_PAD, 0);
+    lv_obj_clear_flag(tm_panel, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(tm_panel, tm_on_del, LV_EVENT_DELETE, &tm_panel);
 
-    for (int s = 4; s < 8; s++) {
-        lv_obj_t * row = lv_obj_create(sc);
-        lv_obj_set_size(row, SX(790), SY(72));
-        lv_obj_align(row, LV_ALIGN_TOP_LEFT, SX(4), y);
-        lv_obj_set_style_bg_color(row, lv_color_hex(0x152033), 0);
-        lv_obj_set_style_radius(row, 10, 0);
-        lv_obj_set_style_pad_all(row, 8, 0);
-        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    tm_rebuild_all();
+}
 
-        lv_obj_t * lbl = lv_label_create(row);
-        lv_obj_set_style_text_font(lbl, SF(22), 0);
-        lv_obj_set_style_text_color(lbl, lv_color_hex(0xffffff), 0);
-        lv_label_set_text(lbl, tile_slot_label(s));
-        lv_obj_align(lbl, LV_ALIGN_LEFT_MID, SX(8), 0);
+void open_tile_slots_modal(lv_event_t * e) {
+    (void)e;
+    tm_open(-1);
+}
 
-        char slot_opts[1024];
-        build_slot_options(s, slot_opts, sizeof slot_opts);
-
-        lv_obj_t * dd = lv_dropdown_create(row);
-        lv_obj_set_size(dd, SX(480), SY(56));
-        lv_obj_align(dd, LV_ALIGN_RIGHT_MID, SX(-8), 0);
-        lv_dropdown_set_options(dd, slot_opts);
-        lv_dropdown_set_selected(dd, slot_dropdown_from_id(s, tile_slots_binding(s)));
-        lv_obj_set_style_text_font(dd, SF(22), 0);
-        lv_obj_add_event_cb(dd, on_tile_slot_change, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)s);
-        dd_tile_slot[s] = dd;
-
-        y += 82;
-    }
-
-    lv_obj_t * hint = lv_label_create(p);
-    lv_obj_set_style_text_font(hint, SF(18), 0);
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
-    lv_obj_set_width(hint, SX(540));
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(hint,
-        tr("Startscherm: 4 tegels rechts. Pagina 2: 4 tegels op het veegscherm. "
-           "\"Ingebouwd\" of \"Geen\" herstelt de standaardinhoud.",
-           "Home screen: 4 tiles right. Page 2: 4 tiles on the swipe screen. "
-           "\"Built-in\" or \"None\" keeps default content."));
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_LEFT, SX(4), SY(-8));
-    marketplace_button(p);
+/* The tile window with this slot's tile selected. */
+void screen_settings_open_tile_map_for(int slot) {
+    tm_open(slot);
 }
 
 /* Public entry point called by screen_home.c long-press handler. Just
- * opens the same modal — keeps the picker UI consistent. */
+ * opens the same window — keeps the picker UI consistent. */
 void screen_settings_open_tile_slots_modal(void) {
     open_tile_slots_modal(NULL);
 }
@@ -313,11 +667,6 @@ static void on_modal_wifiqr(lv_event_t * e) {
     modal_close(e);
     pin_gate(wq_open_action, NULL);       /* the dialog shows the network: PIN when set */
 }
-static void on_modal_ext_unbind(lv_event_t * e) {
-    int slot = (int)(intptr_t)lv_event_get_user_data(e);
-    tile_ext_bind(slot, TEXT_NONE, NULL, NULL);
-    modal_close(e);
-}
 lv_obj_t * modal_small_btn(lv_obj_t * parent, int w, const char * txt, uint32_t col,
                                   lv_event_cb_t cb, int ud) {
     lv_obj_t * b = lv_btn_create(parent);
@@ -331,223 +680,11 @@ lv_obj_t * modal_small_btn(lv_obj_t * parent, int w, const char * txt, uint32_t 
     return b;
 }
 
-/* Open single-slot assignment modal for a specific tile slot
- * (0..TILE_SLOT_COUNT-1: home, page 2, page 3 and the dim screen's slot). */
+/* The window of one tile (a long press, a tap on an empty tile, the dim screen's block):
+ * the same screen as Tegelinhoud, with that tile selected. */
 void screen_settings_open_tile_slot_single_modal(int slot) {
     if (slot < 0 || slot >= TILE_SLOT_COUNT) return;
-    char title[64];
-    snprintf(title, sizeof title, "%s: %s", tr("Tegel toewijzen", "Assign tile"), tile_slot_label(slot));
-    /* taller from slot 4 on: room for "Nu: ..." + the HA / Domoticz buttons */
-    lv_obj_t * p = modal_open(title, slot >= 4 ? 340 : 260);
-
-    lv_obj_t * info = lv_label_create(p);
-    lv_obj_set_style_text_font(info, SF(18), 0);
-    lv_obj_set_style_text_color(info, lv_color_hex(0x88aabb), 0);
-    lv_label_set_text(info, tr("Kies welke integratie of inhoud op deze tegel getoond wordt:",
-                               "Choose which integration or content is displayed on this tile:"));
-    lv_obj_align(info, LV_ALIGN_TOP_LEFT, SX(20), SY(70));
-
-    char slot_opts[1024];
-    build_slot_options(slot, slot_opts, sizeof slot_opts);
-
-    lv_obj_t * dd = lv_dropdown_create(p);
-    lv_obj_set_size(dd, SX(540), SY(56));
-    lv_obj_align(dd, LV_ALIGN_TOP_LEFT, SX(20), SY(104));
-    lv_dropdown_set_options(dd, slot_opts);
-    lv_dropdown_set_selected(dd, slot_dropdown_from_id(slot, tile_slots_binding(slot)));
-    lv_obj_set_style_text_font(dd, SF(22), 0);
-    lv_obj_add_event_cb(dd, on_tile_slot_change, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)slot);
-    dd_tile_slot[slot] = dd;
-    if (tile_ext_kind(slot)) lv_dropdown_set_text(dd, tr("Home Assistant / Domoticz", "Home Assistant / Domoticz"));
-
-    /* An HA entity or Domoticz device on the tile (not on the four fixed
-     * home tiles, which have their own content). */
-    if (slot >= 4) {
-        const char * bnd = tile_slots_binding(slot);
-        if (bnd && !strcmp(bnd, "local:wifiqr")) {      /* which network the QR code holds */
-            lv_obj_t * w = modal_small_btn(p, SX(250), tr("WiFi-netwerk...", "WiFi network..."), 0x2f8f6f, on_modal_wifiqr, 0);
-            lv_obj_align(w, LV_ALIGN_TOP_RIGHT, SX(-4), SY(160));
-        }
-        char cur[140];
-        tile_ext_describe(slot, cur, sizeof cur);
-        if (cur[0]) {
-            lv_obj_t * l = lv_label_create(p);
-            lv_obj_set_style_text_font(l, SF(16), 0);
-            lv_obj_set_style_text_color(l, lv_color_hex(0xffcc44), 0);
-            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-            lv_obj_set_width(l, SX(560));
-            lv_label_set_text_fmt(l, "%s %s", tr("Nu:", "Now:"), cur);
-            lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(20), SY(172));
-            lv_obj_t * u = modal_small_btn(p, SX(160), tr("Ontkoppel", "Unlink"), 0x6e2e2e, on_modal_ext_unbind, slot);
-            lv_obj_align(u, LV_ALIGN_TOP_RIGHT, SX(-4), SY(160));
-        }
-        int x = SX(4);
-        if (settings.enable_ha) {
-            lv_obj_t * b = modal_small_btn(p, SX(250), "Home Assistant...", 0x2e4e6e, on_modal_ext_pick, slot * 2);
-            lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, x, SY(-8));
-            x += SX(260);
-        }
-        if (settings.enable_domoticz && settings.domoticz_host[0]) {
-            lv_obj_t * b = modal_small_btn(p, SX(250), "Domoticz...", 0x2e4e6e, on_modal_ext_pick, slot * 2 + 1);
-            lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, x, SY(-8));
-        }
-    }
-
-    marketplace_button(p);
-}
-
-/* Auto-rotate modal widgets */
-static lv_obj_t * sw_rotate       = NULL;
-static lv_obj_t * ta_rotate_secs  = NULL;
-static lv_obj_t * rotate_cb[16]   = {0};
-static char       rotate_cb_id[16][48];
-static int        rotate_cb_count = 0;
-
-static int rotate_member_is_checked(const char * id) {
-    char wrap[300];
-    snprintf(wrap, sizeof wrap, ",%s,", settings.tile_rotate_members);
-    char needle[52];
-    snprintf(needle, sizeof needle, ",%s,", id);
-    return strstr(wrap, needle) != NULL;
-}
-static void on_rotate_apply(lv_event_t * e) {
-    (void)e;
-    if (sw_rotate) settings.tile_rotate_enabled = lv_obj_has_state(sw_rotate, LV_STATE_CHECKED) ? 1 : 0;
-    if (ta_rotate_secs) {
-        int v = atoi(lv_textarea_get_text(ta_rotate_secs));
-        settings.tile_rotate_seconds = v < 3 ? 3 : (v > 120 ? 120 : v);
-    }
-    char buf[256] = ""; int first = 1;
-    for (int i = 0; i < rotate_cb_count; i++) {
-        if (rotate_cb[i] && lv_obj_has_state(rotate_cb[i], LV_STATE_CHECKED)) {
-            if (!first) strncat(buf, ",", sizeof buf - strlen(buf) - 1);
-            strncat(buf, rotate_cb_id[i], sizeof buf - strlen(buf) - 1);
-            first = 0;
-        }
-    }
-    snprintf(settings.tile_rotate_members, sizeof settings.tile_rotate_members, "%s", buf);
-    settings_save();
-}
-lv_obj_t * marketplace_button(lv_obj_t * parent);   /* defined above (Tile slots modal) */
-
-/* Add one rotate-member checkbox (id + label) to the scroll container. */
-static void rotate_add_cb(lv_obj_t * sc, const char * id, const char * label, int * cy) {
-    if (rotate_cb_count >= 16) return;
-    lv_obj_t * cb = lv_checkbox_create(sc);
-    lv_checkbox_set_text(cb, label);
-    lv_obj_set_style_text_font(cb, SF(22), 0);
-    lv_obj_set_style_text_color(cb, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_align(cb, LV_ALIGN_TOP_LEFT, SX(6), *cy);
-    if (rotate_member_is_checked(id)) lv_obj_add_state(cb, LV_STATE_CHECKED);
-    rotate_cb[rotate_cb_count] = cb;
-    snprintf(rotate_cb_id[rotate_cb_count], 48, "%s", id);
-    rotate_cb_count++;
-    *cy += (DISP_VER < 600) ? 44 : 50;
-}
-
-void open_rotate_modal(lv_event_t * e) {
-    (void)e;
-    lv_obj_t * p = modal_open(tr("Tegel automatisch wisselen", "Auto-rotate tile"), 540);
-    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_pad_bottom(p, 0, 0);
-
-    int is_t1 = (DISP_VER < 600);
-    int y = is_t1 ? 60 : 70;
-
-    sw_rotate = modal_add_enable(tr("Inschakelen", "Enable"), settings.tile_rotate_enabled, NULL, NULL);
-
-    lv_obj_t * lbl = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl, SF(22), 0);
-    lv_label_set_text(lbl, tr("Interval (s):", "Interval (s):"));
-    lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, SX(4), y);
-    ta_rotate_secs = lv_textarea_create(p);
-    ta_make_numeric(ta_rotate_secs);
-    lv_obj_set_size(ta_rotate_secs, SX(160), SY(44));
-    lv_obj_align(ta_rotate_secs, LV_ALIGN_TOP_LEFT, SX(200), y - 4);
-    lv_textarea_set_one_line(ta_rotate_secs, true);
-    lv_textarea_set_accepted_chars(ta_rotate_secs, "0123456789");
-    char sbuf[8]; snprintf(sbuf, sizeof sbuf, "%d", settings.tile_rotate_seconds);
-    lv_textarea_set_text(ta_rotate_secs, sbuf);
-    y += is_t1 ? 48 : 58;
-
-    rotate_cb_count = 0;
-
-    lv_obj_t * pick = lv_label_create(p);
-    lv_obj_set_style_text_color(pick, lv_color_hex(0x88aabb), 0);
-    lv_obj_set_style_text_font(pick, SF(18), 0);
-    lv_label_set_text(pick, tr("Wissel tussen:", "Cycle through:"));
-    lv_obj_align(pick, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += is_t1 ? 28 : 34;
-
-    int h = SY(540);
-    int sc_bottom = h - (is_t1 ? 78 : 98);
-    int sc_h = sc_bottom - y;
-    if (sc_h < 60) sc_h = 60;
-
-    lv_obj_t * sc = lv_obj_create(p);
-    lv_obj_set_size(sc, SX(820), sc_h);
-    lv_obj_align(sc, LV_ALIGN_TOP_LEFT, SX(4), y);
-    lv_obj_set_style_bg_opa(sc, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(sc, 0, 0);
-    lv_obj_set_style_clip_corner(sc, true, 0);
-    lv_obj_set_style_pad_all(sc, 0, 0);
-    lv_obj_set_style_pad_left(sc, SX(4), 0);
-    lv_obj_set_style_pad_top(sc, 4, 0);
-    lv_obj_set_style_pad_bottom(sc, 4, 0);
-    lv_obj_set_scroll_dir(sc, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(sc, LV_SCROLLBAR_MODE_AUTO);
-    int cy = 0;
-
-    /* Built-in local integrations that are switched on and the installed marketplace apps (by
-     * their own name), in one alphabetical list. */
-    struct { const char * id, * label; } rl[32 + MAX_INSTALLED_INTEGRATIONS];
-    int nr = 0;
-    int nl = tile_slots_local_count();
-    for (int i = 0; i < nl && nr < 32; i++)
-        if (tile_slots_local_enabled(i)) { rl[nr].id = tile_slots_local_id(i); rl[nr].label = tile_slots_local_label(i); nr++; }
-    int ni = tile_slots_integration_count();
-    for (int i = 0; i < ni; i++) {
-        const integration_meta_t * im = tile_slots_integration_at(i);
-        if (im) { rl[nr].id = im->id; rl[nr].label = tile_slots_integration_name(im); nr++; }
-    }
-    for (int i = 1; i < nr; i++)
-        for (int k = i; k > 0 && strcasecmp(rl[k - 1].label, rl[k].label) > 0; k--) {
-            const char * t = rl[k].id; rl[k].id = rl[k - 1].id; rl[k - 1].id = t;
-            t = rl[k].label; rl[k].label = rl[k - 1].label; rl[k - 1].label = t;
-        }
-    for (int i = 0; i < nr; i++) rotate_add_cb(sc, rl[i].id, rl[i].label, &cy);
-
-    if (rotate_cb_count == 0) {
-        lv_obj_t * m = lv_label_create(sc);
-        lv_obj_set_style_text_color(m, lv_color_hex(0x88aabb), 0);
-        lv_obj_set_style_text_font(m, SF(18), 0);
-        lv_obj_set_width(m, SX(780));
-        lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
-        lv_label_set_text(m, tr("Geen integraties aan. Zet ze aan bij Integraties, of installeer er een uit de Marketplace.", "No integrations on. Enable them under Integrations, or install one from the Marketplace."));
-    }
-
-    /* Remark pointing at the marketplace for more, placed above bottom buttons */
-    lv_obj_t * note = lv_label_create(p);
-    lv_obj_set_style_text_color(note, lv_color_hex(0x88aabb), 0);
-    lv_obj_set_style_text_font(note, SF(18), 0);
-    lv_obj_set_width(note, SX(800));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(note, tr("Meer integraties vind je in de Marketplace.", "Find more integrations in the Marketplace."));
-    lv_obj_align(note, LV_ALIGN_BOTTOM_LEFT, SX(16), SY(-66));
-
-    lv_obj_t * btn = lv_btn_create(p);
-    lv_obj_set_size(btn, SX(160), SY(50));
-    lv_obj_align(btn, LV_ALIGN_BOTTOM_LEFT, SX(16), SY(-8));
-    lv_obj_set_style_bg_color(btn, lv_color_hex(0x3a6090), 0);
-    lv_obj_add_event_cb(btn, on_rotate_apply, LV_EVENT_CLICKED, NULL);
-    /* The switch is only stored by this button: keep it usable while the switch is off,
-     * or rotating could never be switched off. */
-    ui_page_gate_exempt(sw_rotate, btn);
-    lv_obj_t * bl = lv_label_create(btn); lv_label_set_text(bl, tr("Toepassen", "Apply"));
-    lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0); lv_obj_center(bl);
-
-    marketplace_button(p);   /* bottom-right → opens the Marketplace screen */
+    tm_open(slot);
 }
 
 /* Bluetooth-sensoren (ReToon, Toon 2): built per open. */

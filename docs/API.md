@@ -394,7 +394,7 @@ Home Assistant's `imap_content` event gives it:
   - `mqtt_host`, `ha_host`;
   - `doorbell_camera`;
   - `calendar_ics_url`;
-  - `tile_rotate_members`;
+  - `tile_rotate_members` (the web remote's single list = page 2, tile 1; the other tiles are set on the Toon, in Tegelinhoud);
   - `client_mode`, `master_host`;
   - `home_theme`.
 - `POST` takes any subset of the same keys, stores it, and applies it at once.
