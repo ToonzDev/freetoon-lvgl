@@ -12,6 +12,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
@@ -153,6 +154,22 @@ int main(void) {
         CHECK(fabsf(meter_state.solar_w - 850.0f) < 0.01f && meter_state.solar_at > 0);
         CHECK(fabsf(meter_state.house_w - 1249.0f) < 0.01f && meter_state.house_at > 0);
         CHECK(fabs(meter_state.heat_kwh - 321.0) < 1e-9 && meter_state.heat_at > 0);
+        /* old readings: a counter is still the last meter reading (the low
+         * tariff in the day, .18 2026-12-17), a power value is not "now" */
+        {
+            own_reading_t r4[16];
+            memcpy(r4, r3, sizeof r4);
+            r4[2].age_s = 7000;                          /* low tariff kWh, hours old */
+            r4[1].age_s = 7000;                          /* normal tariff W, hours old */
+            r4[7].age_s = 7000;                          /* heat kWh */
+            memset(&meter_state, 0, sizeof meter_state);
+            g_flow = NAN;
+            CHECK(meteradapter_own_apply(r4, n3) == 1);
+            CHECK(fabs(meter_state.reading_elec_low_wh - 7499868.0) < 0.5);
+            CHECK(fabsf(g_flow - 0.0f) < 0.01f);                         /* the old 399 W left out */
+            CHECK(fabs(meter_state.heat_kwh - 321.0) < 1e-9 &&
+                  meter_state.heat_at > 0 && meter_state.heat_at <= (long)time(NULL) - 6999);
+        }
         /* a v2 like .24: export on 4 / 6 is production, not consumption */
         own_reading_t r2[2];
         memset(r2, 0, sizeof r2);

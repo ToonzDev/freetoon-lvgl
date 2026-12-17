@@ -33,7 +33,18 @@
 #include <unistd.h>
 
 #define OWN_API "http://127.0.0.1:10082"
-#define READING_MAX_AGE_S 600     /* older values are not used */
+#define READING_MAX_AGE_S 600     /* older power / flow values are not used */
+
+/* A counter (kWh, m3) is the meter's last known reading however old: the
+ * adapter only reports one when it changes, so the counter that does not
+ * run (the low tariff in the day, gas in summer) can be hours old. Dropping
+ * it left "Stroom laag" at 0 in Meterstanden and the low tariff out of the
+ * own store after a start in the day (.18 on ReToon, 2026-12-17). Power and
+ * flow (W, m3/h) older than READING_MAX_AGE_S are not used: they are "now". */
+static int reading_too_old(const own_reading_t * x) {
+    if (!strcmp(x->unit, "kWh") || !strcmp(x->unit, "m3")) return 0;
+    return x->age_s > READING_MAX_AGE_S;
+}
 
 /* {"readings":[{"node":4,"ep":4,"type":"electric","rate":"import","unit":"kWh","value":1.0,"age_s":3
  *   [,"role":"elec","tariff":"normal","raw":1.0]}, ...], "meter_node":4, "model":"v3"} */
@@ -75,7 +86,7 @@ static int apply_legacy(const own_reading_t * r, int n) {
             ((r[i].ep == 2 || r[i].ep == 4 || r[i].ep == 6) && !strcmp(r[i].unit, "kWh")))
             node = r[i].node;
     for (int i = 0; i < n; i++) {
-        if (r[i].node != node || r[i].age_s > READING_MAX_AGE_S || r[i].ep < 1 || r[i].ep > 7) continue;
+        if (r[i].node != node || reading_too_old(&r[i]) || r[i].ep < 1 || r[i].ep > 7) continue;
         if (!strcmp(r[i].type, "electric")) {
             /* the endpoint's direction must match the report's: on .18 2 / 4 / 6
              * report import and 5 / 7 export, but the adapter on .24 reports
@@ -129,9 +140,10 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
     double kwh[2][2] = { { NAN, NAN }, { NAN, NAN } }, w[2][2] = { { NAN, NAN }, { NAN, NAN } };
     double a_kwh = NAN, a_w = NAN, s_w = NAN, gas_m3 = NAN, gas_m3h = NAN;
     double wat_m3 = NAN, wat_m3h = NAN, heat_kwh = NAN, heat_w = NAN;
+    long wat_age = 0, heat_age = 0;
     for (int i = 0; i < n; i++) {
         const own_reading_t * x = &r[i];
-        if (!x->role[0] || x->age_s > READING_MAX_AGE_S) continue;
+        if (!x->role[0] || reading_too_old(x)) continue;
         int kwh_u = !strcmp(x->unit, "kWh"), w_u = !strcmp(x->unit, "W");
         int m3 = !strcmp(x->unit, "m3"), m3h = !strcmp(x->unit, "m3/h");
         int ex = !strcmp(x->rate, "export");
@@ -146,9 +158,9 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
         } else if (!strcmp(x->role, "gas")) {
             if (m3) gas_m3 = x->value; else if (m3h) gas_m3h = x->value;
         } else if (!strcmp(x->role, "water")) {
-            if (m3) wat_m3 = x->value; else if (m3h) wat_m3h = x->value;
+            if (m3) { wat_m3 = x->value; wat_age = x->age_s; } else if (m3h) wat_m3h = x->value;
         } else if (!strcmp(x->role, "heat")) {
-            if (kwh_u) heat_kwh = x->value; else if (w_u) heat_w = x->value;
+            if (kwh_u) { heat_kwh = x->value; heat_age = x->age_s; } else if (w_u) heat_w = x->value;
         }
     }
     /* an analog electricity meter: one counter, shown as the normal tariff
@@ -169,9 +181,10 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
         any = 1;
     }
     if (!isnan(gas_m3h)) meter_state.gas_now_m3h = (float)gas_m3h;
-    if (!isnan(wat_m3)) { meter_state.water_m3 = wat_m3; meter_state.water_at = now; any = 1; }
+    /* when the reading was taken (a counter can be old, see reading_too_old) */
+    if (!isnan(wat_m3)) { meter_state.water_m3 = wat_m3; meter_state.water_at = now - wat_age; any = 1; }
     if (!isnan(wat_m3h)) meter_state.water_lpm = (float)(wat_m3h * 1000.0 / 60.0);
-    if (!isnan(heat_kwh)) { meter_state.heat_kwh = heat_kwh; meter_state.heat_at = now; any = 1; }
+    if (!isnan(heat_kwh)) { meter_state.heat_kwh = heat_kwh; meter_state.heat_at = now - heat_age; any = 1; }
     if (!isnan(heat_w)) meter_state.heat_w = (float)heat_w;
     /* live power: import minus export over both tariffs */
     int have_w = 0;
