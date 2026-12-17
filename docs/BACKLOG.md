@@ -1137,3 +1137,9 @@
 ### 133. Colour themes in the remaining full screens (news screen and others)
 - **Request** (user, 2026-12-17): the colour themes (Kleurthema: Donker / Licht / Kleurrijk / ...) also in screens that still have their own fixed colours, e.g. the news screen.
 - First step: go through all full screens with each theme in the sim (`SIM_THEME=0..3`, `toonui-sim all <dir>`) and list the ones that keep fixed backgrounds / text colours; then move them to the theme colours (THEME_BG, theme_tile_bg, THEME_TEXT, THEME_TEXT_DIM) as the home and dim screens do. Check the light theme especially (dark text on light background). Also check marketplace plugin screens (they draw themselves; plugin_ui.h may need the theme colours).
+
+### 134. ReToon: set the room temperature correction from FreeToon
+- **Request** (user, 2026-12-17): on ReToon the room temperature showed 1 degree too high; the correction can only be set in ReToon's web interface (https://<toon>/, user admin, password under the (i) on ReToon's own screen, which means "Terug naar ReToon" and a restart, or `cat /run/toon/web-users` over SSH). Clumsy for a FreeToon user.
+- Today FreeToon only reads it: `temp_offset` from `retoon/climate` (retoon_bridge.c), shown as "Geregeld door ReToon" in Instellingen > Verwarming.
+- Wanted: the existing correction slider (Instellingen > Verwarming, 0.1 steps, +-6.0) also works on ReToon: write the value to ReToon and read it back from `retoon/climate`. Same for the web app's `temp_offset_centi` setting.
+- **Open**: which MQTT topic / payload ReToon accepts for the offset (like `@freetoon hvac heat` on `retoon/boiler/set` for the heating switch) - ask TheHogNL; and whether ReToon saves it (config/thermostat.json or climate config).
