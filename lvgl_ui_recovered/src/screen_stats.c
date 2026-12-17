@@ -1171,6 +1171,39 @@ static void style_period_tab(int i, int sel) {
  * running total. Labelling the delta with v[i]'s own timestamp put today's
  * usage under tomorrow (user report), the last day of a month in the next
  * month, and hour 20-21 under "21:00". The year bucket moves with it. */
+static void diff_in_place(stats_series_t * s, int n, double cap);
+/* The second tariff (series2: low tariff, or the second export / solar
+ * counter) diffed and added to series' first n usage values, matched by
+ * interval label (and year), not by position: the two series need not be
+ * equally long. FreeToon's own store has a bin only once a value came in, and
+ * a meter adapter reports the counter that does not run (low tariff in the
+ * day) only now and then, so its newest bin can be missing. Before, the
+ * whole second tariff was then left out ("series2.n >= n"), and the hours at
+ * night showed nothing (.18 on ReToon, 2026-12-17). Call after series was
+ * diffed. */
+static void add_second_tariff(int n, double cap) {
+    int n2 = series2.n > STATS_MAX_SAMPLES ? STATS_MAX_SAMPLES : series2.n;
+    if (n2 <= 0) return;
+    diff_in_place(&series2, n2, cap);
+    int j = 0;
+    for (int i = 0; i < n; i++) {
+        int k = -1;
+        for (int t = 0; t < n2; t++) {                 /* usually at j: start there */
+            int c = (j + t) % n2;
+            if (!strcmp(series2.labels[c], series.labels[i]) && !strcmp(series2.year2[c], series.year2[i])) {
+                k = c;
+                break;
+            }
+        }
+        if (k < 0) continue;
+        j = k + 1 < n2 ? k + 1 : 0;
+        double v2 = series2.samples[k];
+        if (isnan(v2)) continue;
+        if (isnan(series.samples[i])) series.samples[i] = v2;
+        else                          series.samples[i] += v2;
+    }
+}
+
 static void diff_in_place(stats_series_t * s, int n, double cap) {
     double prev = NAN;   /* previous real cumulative reading */
     char prev_lab[sizeof s->labels[0]] = "";
@@ -1564,15 +1597,7 @@ static void render_chart(void) {
             default:            cap = 200000.0; break;
         }
         diff_in_place(&series, n, cap);
-        if ((m->cum_logger_extra || g_solar_produ) && series2.n >= n) {
-            diff_in_place(&series2, n, cap);
-            for (int i = 0; i < n; i++) {
-                if (isnan(series.samples[i]) && !isnan(series2.samples[i]))
-                    series.samples[i] = series2.samples[i];
-                else if (!isnan(series.samples[i]) && !isnan(series2.samples[i]))
-                    series.samples[i] += series2.samples[i];
-            }
-        }
+        if (m->cum_logger_extra || g_solar_produ) add_second_tariff(n, cap);
     }
 
     g_dyn_applied = 0;
@@ -2028,15 +2053,7 @@ static void year_months(int year, double out[12], int have[12]) {
     if (rc != 0) return;
     int n = series.n > STATS_MAX_SAMPLES ? STATS_MAX_SAMPLES : series.n;
     diff_in_place(&series, n, 4000000.0);
-    if ((m->cum_logger_extra || g_solar_produ) && series2.n >= n) {
-        diff_in_place(&series2, n, 4000000.0);
-        for (int i = 0; i < n; i++) {
-            if (isnan(series.samples[i]) && !isnan(series2.samples[i]))
-                series.samples[i] = series2.samples[i];
-            else if (!isnan(series.samples[i]) && !isnan(series2.samples[i]))
-                series.samples[i] += series2.samples[i];
-        }
-    }
+    if (m->cum_logger_extra || g_solar_produ) add_second_tariff(n, 4000000.0);
     int euro = settings.stats_show_euro && metric_has_euro();
     g_dyn_applied = 0;
     if (euro && ep_dynamic(metric_com())) apply_dynamic_prices(n);
