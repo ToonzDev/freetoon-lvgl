@@ -1156,3 +1156,9 @@
 - Plan: a filled curve for "Nu" / "Uren" - a whole day of 5-minute power (288 points from elec_flow 5min, 31 days in hcb_rrd and the own store), usage in the electricity colour, production orange (below zero when exporting), drawn like rain_graph.c; arrows step per day; tap = time + value tooltip as for the bars. Dagen and longer stay bars (totals). A Staaf / Lijn switch next to the period buttons.
 - First step (agreed): a sim mock-up with real data from .18 (day curve next to today's bars, Toon 1 and Toon 2 sizes) for the user to judge. Then: redraw cost on a Toon 1 (full-width curve), the tooltip, gas (gas_flow is often empty: hourly fallback) and water.
 - Estimate: half a day to a day.
+
+### 137. VNC on ReToon
+- **Report** (forum user, 2026-12-17, the one who switched to ReToon with 1.0.40): VNC does not work on ReToon.
+- Cause: Instellingen > VNC runs `/mnt/data/toonvnc.sh enable`, which adds a `vncs:2345:respawn:/mnt/data/toonvnc.sh respawn` row to `/etc/inittab` (inittab_edit.sh). That is the original software only: on ReToon /etc/inittab is in the squashfs with a RAM overlay (lost at a restart) and init does not pick the row up. So VNC has never started on ReToon. The rest is there: toonvnc.sh and the static x11vnc in /mnt/data (shared partition); toonvnc.sh picks the touchscreen (event0 on ReToon) itself.
+- Fix: on ReToon FreeToon starts VNC itself. Switching on writes a marker (e.g. /mnt/data/toonvnc.on) and starts a small loop (`toonvnc.sh respawn`, again after it stops, while the marker exists); at every FreeToon start on ReToon the loop is started when the marker exists; switching off removes the marker and kills x11vnc. No new boot script version needed. Settings path: settings.c (vnc enable/disable, ~line 1440).
+- Test on .16 (Toon 2) and .24 (Toon 1: 16 bpp framebuffer, x11vnc-toon1 build). Estimate about an hour.
