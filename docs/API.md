@@ -63,10 +63,12 @@ but the source address is checked:
 
 ### 4. The original software's calls (Domoticz e.d.)
 
-Tools such as the Domoticz Toon plugin read and set the thermostat with the
+Tools such as the Domoticz Toon plugin and Home Assistant's toon_climate,
+toon_smartmeter and toon_boilerstatus read and set the thermostat with the
 calls of the Toon's original software on port 80. On ReToon those programs
 are gone. FreeToon answers the same calls on port 10081, in the same JSON
-shape, from its own state. Set the tool's port to 10081.
+shape and with the same `Content-Type` (`text/javascript; charset=utf-8`,
+`text/plain` for the `.txt`), from its own state. Set the tool's port to 10081.
 
 - Off by default. Switch on in **Settings → Webtoegang → Toon-API voor Domoticz e.d.** (`stock_api=1`).
 - No login, as on the original software; only callers with a private IPv4 address. Switched off, the calls get `404`.
@@ -78,9 +80,10 @@ shape, from its own state. Set the tool's port to 10081.
 | `GET /happ_thermstat?action=setSetpoint&Setpoint=2050` | a temporary setpoint (centi-degrees, 500–3000) → `{"result":"ok"}` |
 | `GET /happ_thermstat?action=changeSchemeState&state=<s>[&temperatureState=<p>]` | `0` program off, `1` program on, `2` with `temperatureState` 0–3 (Comfort, Thuis, Slapen, Weg): that preset until the next program block (in manual mode: the preset's temperature), `3` holiday (Weg until changed) |
 | `GET /hcb_config?action=getObjectConfigTree&package=happ_thermstat&internalAddress=thermostatStates` | the preset temperatures: `{"states":[{"state":[{"id":["0"],"tempValue":["2150"],…}]}]}` |
-| `GET /hdrv_zwave?action=getDevices.json` | the meter as a meter adapter's devices: `2.1` gas (`CurrentGasQuantity`, litres); electricity (`CurrentElectricityQuantity` Wh, `CurrentElectricityFlow` W) on Toon 2 `2.4` / `2.6` delivered normal / low, `2.5` / `2.7` received normal / low; on Toon 1 `2.3` / `2.5` and `2.4` / `2.6`. Unknown values are `"NaN"`. A client Toon has no meter totals: point the tool at the master. |
+| `GET /hdrv_zwave?action=getDevices.json` | the meter as a meter adapter's devices, on node `<n>` (the real adapter's node, else the lowest from 2 that no plug uses): `<n>.1` gas (`CurrentGasQuantity`, litres); electricity (`CurrentElectricityQuantity` Wh, `CurrentElectricityFlow` W) on Toon 2 (type `HAE_METER_v4_<sub>`) `.4` / `.6` delivered normal / low, `.5` / `.7` received normal / low; on Toon 1 (type `HAE_METER_v2_<sub>`) `.3` / `.5` and `.4` / `.6`. Then this Toon's Z-Wave switches and plugs: `dev_<node>` with `TargetStatus` (0/1) and `CurrentElectricityFlow`. Unknown values are `"NaN"`. A client Toon has no meter totals and lists only its own plugs: point the tool at the master. |
+| `POST /hdrv_zwave` (form) | `action=basicCommand&nodeID=<node>&state=0\|1` switches one of this Toon's plugs; `action=GetBasic&nodeID=<node>` is accepted (the list stays current) |
 | `GET /hcb_rrd?action=getRrdData&…` | the same as `/api/rrd` below |
-| `GET /boilerstatus/boilervalues.txt` | `{"boilerPressure":1.5,"boilerSetpoint":45.0,"boilerModulationLevel":20,"boilerFlowTemp":45.2,"boilerReturnTemp":38.0}`, known values only |
+| `GET /boilerstatus/boilervalues.txt` | `{"sampleTime":"2026-12-18 10:08:58","boilerPressure":1.40,"boilerSetpoint":41.9,"boilerModulationLevel":0,"boilerOutTemp":41.0,"boilerFlowTemp":41.0,"boilerInTemp":37.5,"boilerReturnTemp":37.5}`: flow and return under both names (the boilerstatus app's and the Domoticz plugin's), known values only |
 | `GET /tsc/tscSettings.userSettings.json` | `404`, as on a Toon without it |
 
 ### Conventions

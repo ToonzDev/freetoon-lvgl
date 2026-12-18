@@ -4,6 +4,8 @@
 #include "thermostat.h"
 #include "canonical_state.h"
 #include "energy.h"
+#include "screen_zwave.h"   /* zwave_dev_at: the switches and plugs */
+#include "zwave.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,13 +154,17 @@ static int thermostat_states(char * out, size_t sz) {
     return 200;
 }
 
-/* The meter adapter's sub-devices as hdrv_zwave lists them. Which
- * sub-address holds which register differs between Toon 1 and Toon 2; the
- * Domoticz plugin knows both layouts (its ToonVersion setting). */
-#define P1_NODE "2"
+/* The meter as a meter adapter's sub-devices, as hdrv_zwave lists them.
+ * Which sub-address holds which register depends on the adapter version;
+ * tools take it from the address (the Domoticz plugin's ToonVersion setting:
+ * v1 = 1/3/5/4/6, v2 = 1/4/6/5/7) or from the type name (Home Assistant's
+ * toon_smartmeter: HAE_METER_v2_<n> = 3/4/5/6, v3/v4 = 4/5/6/7). Toon 1
+ * gets the v2 layout and names, Toon 2 the v4 ones, so both agree. */
 #ifdef TOON1
+#define METER_TYPE "HAE_METER_v2"
 enum { SUB_GAS = 1, SUB_ELEC = 2, SUB_DNT = 3, SUB_RNT = 4, SUB_DLT = 5, SUB_RLT = 6, SUB_MAX = 6 };
 #else
+#define METER_TYPE "HAE_METER_v4"
 enum { SUB_GAS = 1, SUB_ELEC = 2, SUB_DNT = 4, SUB_RNT = 5, SUB_DLT = 6, SUB_RLT = 7, SUB_MAX = 7 };
 #endif
 
@@ -167,35 +173,61 @@ static void num(char * b, size_t sz, double v) {
     else snprintf(b, sz, "%.0f", v);
 }
 
-static size_t zw_dev(char * out, size_t sz, int sub, const char * extra) {
-    char ia[16];
-    if (sub) snprintf(ia, sizeof ia, P1_NODE ".%d", sub);
-    else     snprintf(ia, sizeof ia, P1_NODE);
-    return (size_t)snprintf(out, sz,
-        "%s\"dev_%s\": {\"uuid\": \"freetoon-p1-%s\", \"name\": \"HAE_METER_v2%s%s\", "
-        "\"internalAddress\": \"%s\", \"type\": \"HAE_METER_v2%s%s\", \"nodeFlags\": [], %s"
-        "\"DeviceName\": \"HAE_METER_v2%s%s\"}",
-        sub ? ", " : "", ia, ia, sub ? "_" : "", sub ? ia + sizeof P1_NODE : "",
-        ia, sub ? "_" : "", sub ? ia + sizeof P1_NODE : "", extra,
-        sub ? "_" : "", sub ? ia + sizeof P1_NODE : "");
+/* s as the inside of a JSON string (names are typed by the user) */
+static void esc(char * o, size_t sz, const char * s) {
+    size_t k = 0;
+    for (; s && *s && k + 7 < sz; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') { o[k++] = '\\'; o[k++] = (char)c; }
+        else if (c < 0x20) k += (size_t)snprintf(o + k, sz - k, "\\u%04x", c);
+        else o[k++] = (char)c;
+    }
+    o[k] = 0;
 }
 
-/* /hdrv_zwave?action=getDevices.json: the meter readings (Wh, litres of
- * gas, W) from FreeToon's energy source (meter adapter, P1 dongle, ...). */
+/* The meter's node number: the real adapter's when the Z-Wave list has it,
+ * else the lowest from 2 up that no plug uses. */
+static int meter_node(void) {
+    zwave_dev_t z;
+    for (int i = 0; zwave_dev_at(i, &z); i++)
+        if (!z.remote && !strncmp(z.type, "HAE_METER", 9) && z.node_id > 0) return z.node_id;
+    for (int node = 2; node < 256; node++) {
+        int used = 0;
+        for (int i = 0; !used && zwave_dev_at(i, &z); i++) used = !z.remote && z.node_id == node;
+        if (!used) return node;
+    }
+    return 2;
+}
+
+static size_t zw_meter(char * out, size_t sz, int node, int sub, const char * extra) {
+    char ia[24], suf[16] = "";
+    if (sub) { snprintf(ia, sizeof ia, "%d.%d", node, sub); snprintf(suf, sizeof suf, "_%d", sub); }
+    else     snprintf(ia, sizeof ia, "%d", node);
+    return (size_t)snprintf(out, sz,
+        "%s\"dev_%s\": {\"uuid\": \"freetoon-meter-%s\", \"name\": \"" METER_TYPE "%s\", "
+        "\"internalAddress\": \"%s\", \"type\": \"" METER_TYPE "%s\", \"nodeFlags\": [], %s"
+        "\"DeviceName\": \"" METER_TYPE "%s\"}",
+        sub ? ", " : "", ia, ia, suf, ia, suf, extra, suf);
+}
+
+/* /hdrv_zwave?action=getDevices.json: the meter readings (Wh, litres of gas,
+ * W) from FreeToon's energy source (meter adapter, P1 dongle, ...) and this
+ * Toon's Z-Wave switches and plugs (TargetStatus, watts). */
 static int zwave_devices(char * out, size_t sz) {
     energy_readings_t r;
     if (!energy_readings(&r)) r.elec_normal_wh = r.elec_low_wh = r.prod_normal_wh = r.prod_low_wh = r.gas_l = NAN;
     float p = energy_connected() ? energy_power_w() : NAN;
     double imp = isnan(p) ? NAN : (p > 0 ? p : 0), exp_ = isnan(p) ? NAN : (p < 0 ? -p : 0);
+    int node = meter_node();
     size_t n = (size_t)snprintf(out, sz, "{");
-    n += zw_dev(out + n, sz > n ? sz - n : 0, 0, "\"IsConnected\": \"1\", \"HealthValue\": \"10\", ");
+    n += zw_meter(out + n, sz > n ? sz - n : 0, node, 0, "\"IsConnected\": \"1\", \"HealthValue\": \"10\", ");
     for (int sub = 1; sub <= SUB_MAX && n < sz; sub++) {
         char e[200], a[24], b[24];
         double q = NAN, f = 0;
         if (sub == SUB_GAS) {
             num(a, sizeof a, r.gas_l);
             snprintf(e, sizeof e, "\"CurrentGasFlow\": \"NaN\", \"CurrentGasQuantity\": \"%s\", ", a);
-            n += zw_dev(out + n, sz - n, sub, e);
+            n += zw_meter(out + n, sz - n, node, sub, e);
             continue;
         }
         if (sub == SUB_DNT)      { q = r.elec_normal_wh; f = imp; }
@@ -206,29 +238,92 @@ static int zwave_devices(char * out, size_t sz) {
         num(a, sizeof a, f);
         num(b, sizeof b, q);
         snprintf(e, sizeof e, "\"CurrentElectricityFlow\": \"%s\", \"CurrentElectricityQuantity\": \"%s\", ", a, b);
-        n += zw_dev(out + n, sz - n, sub, e);
+        n += zw_meter(out + n, sz - n, node, sub, e);
+    }
+    /* switches and plugs: Home Assistant's toon_smartmeter lists and switches
+     * them (TargetStatus + CurrentElectricityFlow, a type not HAE_METER) */
+    zwave_dev_t z;
+    for (int i = 0; n < sz && zwave_dev_at(i, &z); i++) {
+        if (z.remote || !z.is_switch || z.node_id <= 0 || z.node_id == node) continue;
+        char nm[140], ty[100], w[24], cn[64];
+        /* the name given in FreeToon, else the driver's, else the type */
+        if (!zwave_get_custom_name(z.uuid, z.node_id, cn, sizeof cn) || !cn[0])
+            snprintf(cn, sizeof cn, "%s", z.name[0] ? z.name : z.type);
+        esc(nm, sizeof nm, cn);
+        esc(ty, sizeof ty, z.type);
+        num(w, sizeof w, z.power_w);
+        n += (size_t)snprintf(out + n, sz - n,
+            ", \"dev_%d\": {\"uuid\": \"%s\", \"name\": \"%s\", \"internalAddress\": \"%d\", \"type\": \"%s\", "
+            "\"nodeFlags\": [], \"IsConnected\": \"1\", \"TargetStatus\": \"%s\", "
+            "\"CurrentElectricityFlow\": \"%s\", \"CurrentElectricityQuantity\": \"NaN\", \"DeviceName\": \"%s\"}",
+            z.node_id, z.uuid, nm, z.node_id, ty, z.state == 1 ? "1" : z.state == 0 ? "0" : "NaN", w, nm);
     }
     if (n < sz) snprintf(out + n, sz - n, "}");
     return 200;
 }
 
+/* POST /hdrv_zwave with action=basicCommand&nodeID=<n>&state=0|1 (switch a
+ * plug, Home Assistant's toon_smartmeter) or action=GetBasic&nodeID=<n>
+ * (refresh: the list is kept up to date anyway). */
+static int zwave_post(const char * body, char * out, size_t sz) {
+    char act[40] = "";
+    int node = -1, st = -1;
+    qget(body, "action", act, sizeof act);
+    qint(body, "nodeID", &node);
+    zwave_dev_t z;
+    int found = 0;
+    for (int i = 0; !found && zwave_dev_at(i, &z); i++)
+        found = !z.remote && z.is_switch && z.node_id == node;
+    int code = 200;
+    if (!found) code = 404;
+    else if (!strcmp(act, "basicCommand")) {
+        if (!qint(body, "state", &st) || (st != 0 && st != 1)) code = 400;
+        else if (zwave_switch(z.uuid, z.node_id, st) != 0) code = 502;
+    } else if (strcmp(act, "GetBasic")) code = 400;
+    snprintf(out, sz, "{\"result\":\"%s\"}", code == 200 ? "ok" : "error");
+    return code;
+}
+
 /* /boilerstatus/boilervalues.txt (the ToonStore boilerstatus app's file):
- * the boiler values the Domoticz plugin reads from it, from FreeToon's own
- * boiler data. Values that are not known are left out. */
+ * FreeToon's own boiler values under the names the tools read, the
+ * boilerstatus app's (boilerInTemp / boilerOutTemp, Home Assistant's
+ * toon_boilerstatus) and the Domoticz plugin's (boilerFlowTemp /
+ * boilerReturnTemp). Values that are not known are left out. */
 static int boiler_values(char * out, size_t sz) {
     toon_state_t s;
     boxtalk_get_snapshot(&s);
-    size_t n = (size_t)snprintf(out, sz, "{");
-    const char * sep = "";
-    #define ADD(key, fmt, val) do { if (n < sz) n += (size_t)snprintf(out + n, sz - n, "%s\"" key "\":" fmt, sep, val); sep = ","; } while (0)
+    time_t now = time(NULL);
+    struct tm tm;
+    char ts[24];
+    localtime_r(&now, &tm);
+    strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", &tm);
+    size_t n = (size_t)snprintf(out, sz, "{\"sampleTime\":\"%s\"", ts);
+    #define ADD(key, fmt, val) do { if (n < sz) n += (size_t)snprintf(out + n, sz - n, ",\"" key "\":" fmt, val); } while (0)
     if (s.water_pressure > 0.05f)    ADD("boilerPressure", "%.2f", (double)s.water_pressure);
     if (s.ch_setpoint > 0)           ADD("boilerSetpoint", "%.1f", (double)s.ch_setpoint);
     if (s.modulation_level >= 0)     ADD("boilerModulationLevel", "%d", iround(s.modulation_level));
-    if (s.boiler_out_temp > 0)       ADD("boilerFlowTemp", "%.1f", (double)s.boiler_out_temp);
-    if (s.boiler_in_temp > 0)        ADD("boilerReturnTemp", "%.1f", (double)s.boiler_in_temp);
+    if (s.boiler_out_temp > 0)     { ADD("boilerOutTemp", "%.1f", (double)s.boiler_out_temp);
+                                     ADD("boilerFlowTemp", "%.1f", (double)s.boiler_out_temp); }
+    if (s.boiler_in_temp > 0)      { ADD("boilerInTemp", "%.1f", (double)s.boiler_in_temp);
+                                     ADD("boilerReturnTemp", "%.1f", (double)s.boiler_in_temp); }
     #undef ADD
     if (n < sz) snprintf(out + n, sz - n, "}");
     return 200;
+}
+
+const char * stock_api_ctype(const char * path) {
+    const char * q;
+    /* lighttpd on a stock Toon: the programs' answers as JavaScript, a .txt as text */
+    return is_call(path, "/boilerstatus/boilervalues.txt", &q) ? "text/plain"
+                                                                : "text/javascript; charset=utf-8";
+}
+
+int stock_api_post(const char * path, const char * body, char * out, size_t sz, int * code) {
+    const char * q;
+    if (sz) out[0] = 0;
+    if (!is_call(path, "/hdrv_zwave", &q)) { *code = 404; return STOCK_API_NONE; }
+    *code = zwave_post(body ? body : "", out, sz);
+    return STOCK_API_JSON;
 }
 
 int stock_api_answer(const char * path, char * out, size_t sz, int * code) {

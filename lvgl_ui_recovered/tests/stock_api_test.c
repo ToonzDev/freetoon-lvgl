@@ -6,6 +6,8 @@
 #include "../src/thermostat.h"
 #include "../src/canonical_state.h"
 #include "../src/energy.h"
+#include "../src/screen_zwave.h"
+#include "../src/zwave.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +37,26 @@ static float g_p;
 int   energy_readings(energy_readings_t * r) { *r = g_r; return g_have_r; }
 int   energy_connected(void) { return g_conn; }
 float energy_power_w(void) { return g_p; }
+/* Z-Wave: plug "Tuin" on node 2 (so the meter takes node 3), a master's
+ * plug (client mode, not listed) and a non-switch */
+static zwave_dev_t g_dev[] = {
+    { "uuid-tuin", "NAS_WR01Z", "NAS_WR01Z", 2, 1, 1, 12.6f, 0 },
+    { "uuid-master", "Kerst", "NAS_WR01Z", 9, 1, 0, 3.0f, 1 },
+    { "uuid-sensor", "Deur", "SENSOR", 4, 0, -1, NAN, 0 },
+};
+static int g_sw_node = -1, g_sw_on = -1;
+int zwave_dev_at(int i, zwave_dev_t * out) {
+    if (i < 0 || i >= (int)(sizeof g_dev / sizeof g_dev[0])) return 0;
+    *out = g_dev[i];
+    return 1;
+}
+int zwave_get_custom_name(const char * uuid, int node, char * out, size_t sz) {
+    (void)node;
+    if (strcmp(uuid, "uuid-tuin")) { out[0] = 0; return 0; }
+    snprintf(out, sz, "Tuin \"achter\"");
+    return 1;
+}
+int zwave_switch(const char * uuid, int node, int on) { (void)uuid; g_sw_node = node; g_sw_on = on; return 0; }
 
 static int ask(const char * path, char * out, int * code) {
     g_last[0] = 0;
@@ -112,24 +134,48 @@ int main(void) {
     g_have_r = 1; g_conn = 1; g_p = -850.4f;
     g_r.elec_normal_wh = 1234567; g_r.elec_low_wh = 2345678; g_r.prod_normal_wh = 345; g_r.prod_low_wh = NAN; g_r.gas_l = 4567890;
     CHECK(ask("/hdrv_zwave?action=getDevices.json", out, &code) == STOCK_API_JSON && code == 200, "zwave");
+    /* the meter on node 3 (node 2 is a plug); the layout and type names of
+     * the Toon (Toon 1: HAE_METER_v2, 3/4/5/6; Toon 2: v4, 4/5/6/7) */
 #ifdef TOON1
-    const char * dnt = "\"dev_2.3\"", * rnt = "\"dev_2.4\"", * rlt = "\"dev_2.6\"";
+    const char * dnt = "\"dev_3.3\"", * rnt = "\"dev_3.4\"", * rlt = "\"dev_3.6\"", * gasname = "\"type\": \"HAE_METER_v2_1\"";
 #else
-    const char * dnt = "\"dev_2.4\"", * rnt = "\"dev_2.5\"", * rlt = "\"dev_2.7\"";
+    const char * dnt = "\"dev_3.4\"", * rnt = "\"dev_3.5\"", * rlt = "\"dev_3.7\"", * gasname = "\"type\": \"HAE_METER_v4_1\"";
 #endif
     const char * d;
-    CHECK((d = strstr(out, "\"dev_2.1\"")) && strstr(d, "\"CurrentGasQuantity\": \"4567890\""), "gas: %s", out);
+    CHECK((d = strstr(out, "\"dev_3.1\"")) && strstr(d, "\"CurrentGasQuantity\": \"4567890\""), "gas: %s", out);
     CHECK((d = strstr(out, dnt)) && strstr(d, "\"CurrentElectricityFlow\": \"0\", \"CurrentElectricityQuantity\": \"1234567\""), "delivered normal: %s", out);
     CHECK((d = strstr(out, rnt)) && strstr(d, "\"CurrentElectricityFlow\": \"850\", \"CurrentElectricityQuantity\": \"345\""), "received normal: %s", out);
     CHECK((d = strstr(out, rlt)) && strstr(d, "\"CurrentElectricityQuantity\": \"NaN\""), "unknown register: %s", out);
-    CHECK(strstr(out, "\"internalAddress\": \"2.1\"") && strstr(out, "\"name\": \"HAE_METER_v2_1\""), "names: %s", out);
+    CHECK(strstr(out, "\"internalAddress\": \"3.1\"") && strstr(out, gasname), "names: %s", out);
+    /* the plug: FreeToon's name (escaped), switch state, watts; not the
+     * master's plug, not the sensor */
+    CHECK((d = strstr(out, "\"dev_2\": {")) && strstr(d, "\"name\": \"Tuin \\\"achter\\\"\"") &&
+          strstr(d, "\"internalAddress\": \"2\"") && strstr(d, "\"type\": \"NAS_WR01Z\"") &&
+          strstr(d, "\"TargetStatus\": \"1\"") && strstr(d, "\"CurrentElectricityFlow\": \"13\""), "plug: %s", out);
+    CHECK(!strstr(out, "\"dev_9\"") && !strstr(out, "\"dev_4\""), "only own switches: %s", out);
+    CHECK(out[strlen(out) - 1] == '}', "closed: %s", out + strlen(out) - 20);
+    CHECK(!strcmp(stock_api_ctype("/hdrv_zwave?action=getDevices.json"), "text/javascript; charset=utf-8"), "ctype");
+    CHECK(!strcmp(stock_api_ctype("/boilerstatus/boilervalues.txt"), "text/plain"), "txt ctype");
 
-    /* the boiler values file: only known values */
+    /* switching a plug (Home Assistant's toon_smartmeter) */
+    CHECK(stock_api_post("/hdrv_zwave?", "action=basicCommand&nodeID=2&state=0", out, sizeof out, &code) == STOCK_API_JSON &&
+          code == 200 && g_sw_node == 2 && g_sw_on == 0, "switch off: %d %d %d", code, g_sw_node, g_sw_on);
+    g_sw_node = -1;
+    stock_api_post("/hdrv_zwave?", "action=basicCommand&nodeID=9&state=1", out, sizeof out, &code);
+    CHECK(code == 404 && g_sw_node == -1, "the master's plug is not switched here: %d", code);
+    stock_api_post("/hdrv_zwave?", "action=basicCommand&nodeID=2&state=5", out, sizeof out, &code);
+    CHECK(code == 400 && g_sw_node == -1, "bad state: %d", code);
+    stock_api_post("/hdrv_zwave?", "action=GetBasic&nodeID=2", out, sizeof out, &code);
+    CHECK(code == 200 && g_sw_node == -1, "GetBasic: %d", code);
+    CHECK(stock_api_post("/happ_thermstat?action=x", "", out, sizeof out, &code) == STOCK_API_NONE, "other POST");
+
+    /* the boiler values file: only known values, both tools' names */
     memset(&g_s, 0, sizeof g_s);
     g_s.water_pressure = 1.5f; g_s.boiler_out_temp = 45.2f;
     CHECK(ask("/boilerstatus/boilervalues.txt", out, &code) == STOCK_API_JSON, "boiler");
-    CHECK(strstr(out, "\"boilerPressure\":1.50") && strstr(out, "\"boilerFlowTemp\":45.2") &&
-          !strstr(out, "boilerReturnTemp") && !strstr(out, "boilerSetpoint"), "boiler: %s", out);
+    CHECK(strstr(out, "\"sampleTime\":\"") && strstr(out, "\"boilerPressure\":1.50") &&
+          strstr(out, "\"boilerFlowTemp\":45.2") && strstr(out, "\"boilerOutTemp\":45.2") &&
+          !strstr(out, "boilerReturnTemp") && !strstr(out, "boilerInTemp") && !strstr(out, "boilerSetpoint"), "boiler: %s", out);
 
     CHECK(ask("/hcb_rrd?action=getRrdData&loggerName=x&rra=30days", out, &code) == STOCK_API_RRD, "rrd handed on");
     CHECK(ask("/tsc/tscSettings.userSettings.json", out, &code) == STOCK_API_NONE, "tsc: 404");

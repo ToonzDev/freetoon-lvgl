@@ -26,4 +26,12 @@ int stock_api_path(const char * path);
  * changeSchemeState). */
 int stock_api_answer(const char * path, char * out, size_t sz, int * code);
 
+/* POST: only /hdrv_zwave (action=basicCommand&nodeID=<n>&state=0|1 switches
+ * a plug, action=GetBasic&nodeID=<n> is accepted). */
+int stock_api_post(const char * path, const char * body, char * out, size_t sz, int * code);
+
+/* The Content-Type a stock Toon's lighttpd sends for path: tools check it
+ * (Home Assistant's aiohttp json(content_type=...)). */
+const char * stock_api_ctype(const char * path);
+
 #endif

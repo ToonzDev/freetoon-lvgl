@@ -4453,11 +4453,22 @@ static int handle_schema_post(int fd, const char * req, const char * body) {
 }
 
 /* GET /happ_thermstat, /hcb_config, /hdrv_zwave, /hcb_rrd,
- * /boilerstatus/boilervalues.txt in the stock shape (backlog #138). Only
- * with Instellingen > Webtoegang > "Toon-API voor Domoticz e.d." on, and only
- * from the LAN or the Toon itself: these calls have no login. Off, they get
- * the 404 a Toon without them gives. */
-static int handle_stock_api(int fd, const char * path) {
+ * /boilerstatus/boilervalues.txt and POST /hdrv_zwave in the stock shape
+ * (backlog #138). Only with Instellingen > Webtoegang > "Toon-API voor
+ * Domoticz e.d." on, and only from the LAN or the Toon itself: these calls
+ * have no login. Off, they get the 404 a Toon without them gives. */
+static int send_typed(int fd, int code, const char * ctype, const char * body) {
+    size_t len = strlen(body);
+    char hdr[256];
+    int hn = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\n"
+        "Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+        code, code == 200 ? "OK" : "Error", ctype, len);
+    if (sock_send_all(fd, hdr, hn) < 0) return -1;
+    return len ? sock_send_all(fd, body, len) : 0;
+}
+
+static int handle_stock_api(int fd, const char * method, const char * path, const char * body) {
     if (!settings.stock_api)
         return send_status(fd, 404, "Not Found", "not found (Instellingen > Webtoegang > Toon-API)");
     struct sockaddr_in peer;
@@ -4467,12 +4478,13 @@ static int handle_stock_api(int fd, const char * path) {
     uint32_t a = ntohl(peer.sin_addr.s_addr);
     if (!((a >> 24) == 10 || (a >> 20) == 0xac1 || (a >> 16) == 0xc0a8 || (a >> 24) == 127))
         return send_status(fd, 403, "Forbidden", "LAN only");
-    static char out[4096];                    /* one call at a time */
+    static char out[16384];                   /* one call at a time; the device list with 24 plugs */
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-    int code = 404, rc;
+    int code = 404, rc = 0;
     pthread_mutex_lock(&mu);
-    int kind = stock_api_answer(path, out, sizeof out, &code);
-    if (kind == STOCK_API_JSON) rc = send_json_response(fd, code, out);
+    int kind = !strcmp(method, "POST") ? stock_api_post(path, body, out, sizeof out, &code)
+                                       : stock_api_answer(path, out, sizeof out, &code);
+    if (kind == STOCK_API_JSON) rc = send_typed(fd, code, stock_api_ctype(path), out);
     pthread_mutex_unlock(&mu);
     if (kind == STOCK_API_JSON) return rc;
     if (kind == STOCK_API_RRD) {               /* the same as /api/rrd */
@@ -4493,7 +4505,8 @@ static int dispatch(int fd, char * req) {
 
     /* The original software's calls (#138, stock_api.c), before the auth
      * gate: the tools that use them never log in. */
-    if (!strcmp(method, "GET") && stock_api_path(path)) return handle_stock_api(fd, path);
+    if ((!strcmp(method, "GET") || !strcmp(method, "POST")) && stock_api_path(path))
+        return handle_stock_api(fd, method, path, body);
 
     /* Auth gate — redirects to /login or /set-password and returns 0
      * if the request shouldn't reach the normal route handlers.
