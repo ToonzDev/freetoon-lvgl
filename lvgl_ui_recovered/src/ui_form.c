@@ -11,6 +11,7 @@
 #include "ui_lazy.h"
 #include "hostparse.h"
 #include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
 
 /* ---- the cursor ---- */
@@ -347,6 +348,49 @@ lv_obj_t * ui_form_toggle(ui_form_t * f, int span, const char * label, int on, l
     return sw;
 }
 
+lv_obj_t * ui_form_toggle_sub(ui_form_t * f, int span, const char * label, const char * sub, int on,
+                              lv_event_cb_t cb, void * ud) {
+    const int H = 56;
+    int x, w;
+    slot(f, span, H, &x, &w);
+    lv_obj_t * row = lv_obj_create(f->parent);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, SX(w), SY(H));
+    lv_obj_align(row, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * txt = lv_obj_create(row);                    /* label and subtitle, one under the other */
+    lv_obj_remove_style_all(txt);
+    lv_obj_set_size(txt, SX(w - 90), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(txt, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(txt, SY(2), 0);
+    lv_obj_clear_flag(txt, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(txt, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t * l = lv_label_create(txt);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_obj_set_width(l, SX(w - 90));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(l, label);
+    lv_obj_t * t = lv_label_create(txt);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(t, SF(14), 0);
+    lv_obj_set_width(t, SX(w - 90));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(t, sub);
+    lv_obj_t * sw = lv_switch_create(row);
+    if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
+    if (cb) lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, ud);
+    /* a label that wraps (a narrow display, a long translation) makes the row higher */
+    lv_obj_update_layout(txt);
+    int need = (int)lv_obj_get_height(txt) * DESIGN_VER / DISP_VER + 8;
+    if (need > H) {
+        lv_obj_set_height(row, SY(need));
+        if (need > f->row_h) f->row_h = need;
+    }
+    return sw;
+}
+
 /* ---- address people open in a browser ---- */
 
 static int measure_h(lv_obj_t * l) {       /* design px height of a wrapped label, after LVGL laid it out */
@@ -593,18 +637,302 @@ void ui_form_modes_set(lv_obj_t * m, int sel) {
     modes_paint(m);
 }
 
+
+/* ---- a choice of a few fixed values ---- */
+
+lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const char * const * names, int n, int sel,
+                          lv_event_cb_t cb, void * ud) {
+    const int LH = 24, BH = 38, BG = 6;
+    int x, w;
+    if (n > 8) n = 8;
+    slot(f, span, LH + BH, &x, &w);
+    lv_obj_t * box = lv_obj_create(f->parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, SX(w), SY(LH + BH));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * l = lv_label_create(box);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(16), 0);
+    lv_label_set_text(l, label);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_t * m = lv_obj_create(box);
+    lv_obj_set_size(m, SX(w), SY(BH));
+    lv_obj_align(m, LV_ALIGN_TOP_LEFT, 0, SY(LH));
+    lv_obj_set_style_bg_opa(m, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m, 0, 0);
+    lv_obj_set_style_pad_all(m, 0, 0);
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_SCROLLABLE);
+    modes_t * s = (modes_t *)lv_mem_alloc(sizeof *s);
+    if (!s) return m;
+    s->n = n; s->sel = (sel >= 0 && sel < n) ? sel : -1;
+    lv_obj_set_user_data(m, s);
+    lv_obj_add_event_cb(m, modes_del, LV_EVENT_DELETE, NULL);
+    int bw = (w - (n - 1) * BG) / (n > 0 ? n : 1);
+    for (int i = 0; i < n; i++) {
+        lv_obj_t * b = lv_btn_create(m);
+        lv_obj_set_size(b, SX(bw), SY(BH));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(i * (bw + BG)), 0);
+        lv_obj_set_style_pad_all(b, 0, 0);
+        lv_obj_set_user_data(b, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(b, modes_click, LV_EVENT_CLICKED, NULL);
+        lv_obj_t * t = lv_label_create(b);
+        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(t, SF(14), 0);
+        lv_label_set_text(t, names[i]);
+        lv_obj_center(t);
+    }
+    modes_paint(m);
+    if (cb) lv_obj_add_event_cb(m, cb, LV_EVENT_VALUE_CHANGED, ud);
+    return m;
+}
+
+/* ---- a slider with fixed stops ---- */
+
+#define STOPS_MAX 16
+typedef struct { int n; const char * const * texts; lv_obj_t * val; lv_obj_t * tick[STOPS_MAX]; } stops_t;
+
+/* the look of the ticks: 0 = dots on the track, 1 = short ticks under it, 2 = lines through it */
+#ifndef UI_STOPS_TICK
+#define UI_STOPS_TICK 0
+#endif
+static int stops_style(void) {
+#ifdef SIM
+    const char * v = getenv("SIM_TICK");
+    if (v && v[0] >= '0' && v[0] <= '2') return v[0] - '0';
+#endif
+    return UI_STOPS_TICK;
+}
+
+/* Ticks left of the knob are light (on the filled part), those right of it dim; the one under the knob is hidden. */
+static void stops_paint(lv_obj_t * s) {
+    stops_t * st = (stops_t *)lv_obj_get_user_data(s);
+    if (!st) return;
+    int v = lv_slider_get_value(s);
+    for (int i = 0; i < st->n && i < STOPS_MAX; i++) {
+        lv_obj_t * t = st->tick[i];
+        if (!t) continue;
+        if (i == v) { lv_obj_add_flag(t, LV_OBJ_FLAG_HIDDEN); continue; }
+        lv_obj_clear_flag(t, LV_OBJ_FLAG_HIDDEN);
+        if (i < v) { lv_obj_set_style_bg_color(t, lv_color_hex(0xffffff), 0); lv_obj_set_style_bg_opa(t, LV_OPA_70, 0); }
+        else       { lv_obj_set_style_bg_color(t, lv_color_hex(THEME_TEXT_DIM), 0); lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0); }
+    }
+}
+
+static void stops_changed(lv_event_t * e) {
+    lv_obj_t * s = lv_event_get_target(e);
+    stops_t * st = (stops_t *)lv_obj_get_user_data(s);
+    int i = lv_slider_get_value(s);
+    if (st && st->val && i >= 0 && i < st->n) ui_label_set_text(st->val, st->texts[i]);
+    stops_paint(s);
+}
+
+static void stops_del(lv_event_t * e) {
+    lv_obj_t * s = lv_event_get_target(e);
+    stops_t * st = (stops_t *)lv_obj_get_user_data(s);
+    if (st) { lv_obj_set_user_data(s, NULL); lv_mem_free(st); }
+}
+
+lv_obj_t * ui_form_stops(ui_form_t * f, int span, const char * label, const char * const * texts, int n, int sel,
+                         lv_event_cb_t cb, void * ud) {
+    int x, w;
+    if (n < 2) n = 2;
+    if (n > STOPS_MAX) n = STOPS_MAX;
+    const int style = stops_style();
+    const int track_y = UI_FORM_LABEL_H + 8;                 /* top of the track, design px; it is 14 high */
+    slot(f, span, UI_FORM_LABEL_H + (style == 1 ? 44 : 34), &x, &w);
+    lv_obj_t * box = lv_obj_create(f->parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, SX(w), SY(UI_FORM_LABEL_H + (style == 1 ? 44 : 34)));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * l = lv_label_create(box);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(16), 0);
+    lv_label_set_text(l, label);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_t * vl = lv_label_create(box);
+    lv_obj_set_style_text_color(vl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(vl, SF(14), 0);
+    lv_obj_set_width(vl, SX(120));
+    lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(vl, LV_ALIGN_TOP_RIGHT, 0, SY(2));
+    const int sx = 16, sw = w - 32;                 /* room for the knob, which sticks out half its width at both ends */
+    lv_obj_t * s = lv_slider_create(box);
+    lv_slider_set_range(s, 0, n - 1);
+    if (sel < 0) sel = 0;
+    if (sel > n - 1) sel = n - 1;
+    lv_slider_set_value(s, sel, LV_ANIM_OFF);
+    lv_obj_set_size(s, SX(sw), SY(14));
+    lv_obj_align(s, LV_ALIGN_TOP_LEFT, SX(sx), SY(track_y));
+    stops_t * st = (stops_t *)lv_mem_alloc(sizeof *st);
+    if (!st) { if (cb) lv_obj_add_event_cb(s, cb, LV_EVENT_VALUE_CHANGED, ud); return s; }
+    memset(st, 0, sizeof *st);
+    st->n = n; st->texts = texts; st->val = vl;
+    lv_obj_set_user_data(s, st);
+    lv_obj_add_event_cb(s, stops_del, LV_EVENT_DELETE, NULL);
+    lv_obj_add_event_cb(s, stops_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    ui_label_set_text(vl, texts[sel]);
+    /* a tick at every allowed value, above the slider; the one under the knob is hidden */
+    for (int i = 0; i < n; i++) {
+        if (style == 0 && (i == 0 || i == n - 1)) continue;    /* the two ends of the track mark themselves: a dot there sits half on the rounded end */
+        lv_obj_t * t = lv_obj_create(box);
+        lv_obj_remove_style_all(t);
+        int cx = SX(sx) + SX(sw) * i / (n - 1);                /* centre of this stop */
+        int tw, th, ty;
+        if (style == 0)      { tw = th = SX(6); ty = SY(track_y + 7) - th / 2; }          /* a dot on the track */
+        else if (style == 1) { tw = 2; th = SY(6); ty = SY(track_y + 24); }              /* a short tick under it */
+        else                 { tw = 2; th = SY(22); ty = SY(track_y + 7) - th / 2; }     /* a line through it */
+        lv_obj_set_size(t, tw, th);
+        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+        if (style == 0) lv_obj_set_style_radius(t, LV_RADIUS_CIRCLE, 0);
+        lv_obj_clear_flag(t, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(t, LV_ALIGN_TOP_LEFT, cx - tw / 2, ty);
+        st->tick[i] = t;
+    }
+    stops_paint(s);
+    if (cb) lv_obj_add_event_cb(s, cb, LV_EVENT_VALUE_CHANGED, ud);
+    return s;
+}
+
+/* ---- a row with a label and a small button ---- */
+
+lv_obj_t * ui_form_row_button(ui_form_t * f, int span, const char * label, const char * btn_text,
+                              lv_event_cb_t cb, void * ud) {
+    int x, w;
+    slot(f, span, 46, &x, &w);
+    lv_obj_t * l = lv_label_create(f->parent);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_obj_set_width(l, SX(w - 170));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_label_set_text(l, label);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + 12));
+    lv_obj_t * b = lv_btn_create(f->parent);
+    lv_obj_set_size(b, SX(150), SY(40));
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x + w - 150), SY(f->y + 3));
+    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+    lv_obj_t * t = lv_label_create(b);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_text(t, btn_text);
+    lv_obj_center(t);
+    return b;
+}
+
+lv_obj_t * ui_form_custom(ui_form_t * f, int span, int h, int * x, int * w) {
+    int xx, ww;
+    slot(f, span, h, &xx, &ww);
+    if (x) *x = xx;
+    if (w) *w = ww;
+    return f->parent;
+}
+
+/* ---- confirm dialog ---- */
+
+static void dlg_close(lv_event_t * e) {          /* queued first, so a yes handler may close the whole window */
+    lv_obj_t * bd = lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(e)));
+    lv_obj_del_async(bd);
+}
+
+lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * body,
+                          const char * no_text, const char * yes_text, uint32_t yes_col,
+                          lv_event_cb_t yes_cb, void * ud) {
+    lv_obj_t * bd = lv_obj_create(parent);
+    lv_obj_remove_style_all(bd);
+    lv_obj_set_size(bd, LV_HOR_RES, LV_VER_RES);
+    lv_obj_set_pos(bd, 0, 0);
+    lv_obj_set_style_bg_color(bd, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(bd, LV_OPA_60, 0);
+    lv_obj_clear_flag(bd, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE);          /* taps must not reach the window below */
+    lv_obj_t * dlg = lv_obj_create(bd);
+    lv_obj_set_size(dlg, SX(600), SY(320));
+    lv_obj_center(dlg);
+    lv_obj_set_style_bg_color(dlg, lv_color_hex(THEME_ROW_BG), 0);
+    lv_obj_set_style_border_color(dlg, lv_color_hex(THEME_ACCENT_BLUE), 0);
+    lv_obj_set_style_border_width(dlg, 2, 0);
+    lv_obj_set_style_radius(dlg, 14, 0);
+    lv_obj_set_style_pad_all(dlg, 0, 0);
+    lv_obj_clear_flag(dlg, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * t = lv_label_create(dlg);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(22), 0);
+    lv_label_set_text(t, title);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
+    lv_obj_t * b = lv_label_create(dlg);
+    lv_obj_set_style_text_color(b, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(b, SF(16), 0);
+    lv_obj_set_width(b, SX(552));
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(b, body);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(24), SY(64));
+    lv_obj_t * bn = lv_btn_create(dlg);
+    lv_obj_set_size(bn, SX(270), SY(44));
+    lv_obj_align(bn, LV_ALIGN_BOTTOM_LEFT, SX(24), -SY(20));
+    lv_obj_set_style_bg_color(bn, lv_color_hex(UI_FORM_BTN_SEC), 0);           /* the "stay" button is a helper button */
+    lv_obj_add_event_cb(bn, dlg_close, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * l1 = lv_label_create(bn);
+    lv_obj_set_style_text_color(l1, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_text(l1, no_text);
+    lv_obj_center(l1);
+    lv_obj_t * by = lv_btn_create(dlg);
+    lv_obj_set_size(by, SX(270), SY(44));
+    lv_obj_align(by, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20));
+    lv_obj_set_style_bg_color(by, lv_color_hex(yes_col ? yes_col : UI_FORM_BTN_DO), 0);
+    lv_obj_add_event_cb(by, dlg_close, LV_EVENT_CLICKED, NULL);
+    if (yes_cb) lv_obj_add_event_cb(by, yes_cb, LV_EVENT_CLICKED, ud);
+    lv_obj_t * l2 = lv_label_create(by);
+    lv_obj_set_style_text_color(l2, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_text(l2, yes_text);
+    lv_obj_center(l2);
+    return bd;
+}
+
 /* ---- enable / dim ---- */
 
-static void enable_rec(lv_obj_t * o, int en) {
-    if (en) lv_obj_clear_state(o, LV_STATE_DISABLED); else lv_obj_add_state(o, LV_STATE_DISABLED);
-    uint32_t n = lv_obj_get_child_cnt(o);
-    for (uint32_t i = 0; i < n; i++) enable_rec(lv_obj_get_child(o, i), en);
+/* Dimming a block must not restyle every button, switch and slider in it: each of those has a theme transition
+ * for its disabled look, and many of them animating at once flickers. So a block is dimmed the way ui_page gates a
+ * window: one opacity on the block and an invisible object over it that swallows the taps. Only the block itself
+ * gets LV_STATE_DISABLED (a plain block has no transitions; a single button or field fades as it always did).
+ * ui_form_is_off() says whether a control is inside a dimmed block. */
+static const char s_blocker_tag = 0;
+
+static lv_obj_t * find_blocker(lv_obj_t * o) {
+    for (int i = (int)lv_obj_get_child_cnt(o) - 1; i >= 0; i--) {
+        lv_obj_t * c = lv_obj_get_child(o, i);
+        if (lv_obj_get_user_data(c) == (void *)&s_blocker_tag) return c;
+    }
+    return NULL;
 }
 
 void ui_form_enable(lv_obj_t * obj, int enable) {
     if (!obj) return;
-    lv_obj_set_style_opa(obj, enable ? LV_OPA_COVER : LV_OPA_40, 0);
-    enable_rec(obj, enable);
+    lv_obj_t * b = find_blocker(obj);
+    if (enable) {
+        if (!b && !lv_obj_has_state(obj, LV_STATE_DISABLED)) return;       /* nothing to undo */
+        if (b) lv_obj_del(b);
+        lv_obj_clear_state(obj, LV_STATE_DISABLED);
+        lv_obj_set_style_opa(obj, LV_OPA_COVER, 0);
+        return;
+    }
+    if (!b) {
+        b = lv_obj_create(obj);
+        lv_obj_remove_style_all(b);
+        lv_obj_set_user_data(b, (void *)&s_blocker_tag);
+        lv_obj_add_flag(b, LV_OBJ_FLAG_FLOATING | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_size(b, LV_PCT(100), LV_PCT(100));
+        lv_obj_set_pos(b, 0, 0);
+    }
+    lv_obj_move_foreground(b);
+    lv_obj_add_state(obj, LV_STATE_DISABLED);
+    lv_obj_set_style_opa(obj, LV_OPA_40, 0);
+}
+
+int ui_form_is_off(lv_obj_t * o) {
+    for (int depth = 0; o && depth < 8; depth++, o = lv_obj_get_parent(o))
+        if (find_blocker(o)) return 1;
+    return 0;
 }
 
 /* ---- tabs ---- */

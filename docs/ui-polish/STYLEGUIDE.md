@@ -280,7 +280,30 @@ everything usable again; the selected tab is the one that was selected before.
 | An address people open in a browser (blue link text) | `ui_form_url(f, span, caption, url)` | `ui_form.c` |
 | The same as a QR code with a scan hint, caption + address at the bottom of the block | `ui_form_url_qr(f, span, qr_top, hint, caption, url)` | `ui_form.c` |
 | Numbered steps (how to make an API key) | `ui_form_steps(f, span, texts, n)` | `ui_form.c` |
+| A choice from a few fixed values (wait times, scale): n equal buttons, label above | `ui_form_choice()`; read with `ui_form_modes_get()`; dim with `ui_form_enable(lv_obj_get_parent(strip), on)` | `ui_form.c` |
+| A slider that only stops at allowed values, with a tick per stop and the text of the stop at the right | `ui_form_stops()` | `ui_form.c` |
+| A switch row with a one-line subtitle under its label | `ui_form_toggle_sub()` | `ui_form.c` |
+| A label with a small button at the right (Klok Studio "Instellen") | `ui_form_row_button()` | `ui_form.c` |
+| Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
+| A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |
 | Self-test of the forms (layout, switches, address round trip) | sim `formstest`, in CI | `sim.c` |
+
+### Fixed values instead of free sliders (rule, 18 Dec 2026)
+A setting that only makes sense at a few values (a wait time, a brightness in steps, a scale) does not get a
+free slider or an input box: up to 8 values are buttons (`ui_form_choice`), more are a slider with stops
+(`ui_form_stops`, a tick per stop). A stored value that is not one of the stops is kept until the user taps
+a button (no button lit) or drags the slider (the slider stands on the nearest stop).
+
+### Greyed because of a switch above (rule, 18 Dec 2026)
+What depends on a switch is greyed with `ui_form_enable()` (one opacity on the block plus an invisible object that swallows taps; it never sets LV_STATE_DISABLED on every control inside, which makes all their theme transitions run at once and flicker; ask `ui_form_is_off()` whether a control is dimmed), not hidden: auto-dim off greys its wait time, return
+to home off greys its wait time, usage bars off
+greys "vertical" and the scale. A control that cannot work on this device ("Volg omgevingslicht" on a Toon 1) is shown greyed
+with the reason in its label.
+
+### Password with a switch (rule, 18 Dec 2026)
+A password the user may switch off has a switch "Require password" above the field. Off: the field is greyed, the
+stored password is kept, and an orange line says what that means ("Anyone on your network can ..."). On with an empty
+field: Save does nothing and the line asks for a password. Examples: Web access, VNC.
 
 ### Address and QR code (rule, 17 Dec 2026)
 A page people open on another device (the web page on :10081) is shown as a QR code AND as text, in one block

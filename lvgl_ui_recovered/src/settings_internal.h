@@ -109,6 +109,9 @@ void open_mqtt_modal(lv_event_t * e);
 void open_web_modal(lv_event_t * e);
 void open_pin_settings_modal(lv_event_t * e);
 
+/* ---- settings_vnc.c: VNC schermovername ---- */
+void open_vnc_modal(lv_event_t * e);
+
 /* ---- settings_display.c: Scherm, Weer, WiFi QR tile (public in screens.h), Afval ---- */
 void open_display_modal(lv_event_t * e);
 void open_weather_modal(lv_event_t * e);
