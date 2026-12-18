@@ -40,6 +40,27 @@ static int qint(const char * q, const char * key, int * v) {
     return 1;
 }
 
+/* A whole number that may carry decimals ("2010.0000000000002": a
+ * JavaScript temperature * 100, as the Homey Open Toon app sends), rounded. */
+static int qcenti(const char * q, const char * key, int * v) {
+    char b[40];
+    if (!qget(q, key, b, sizeof b) || !b[0]) return 0;
+    const char * p = b;
+    int neg = *p == '-';
+    if (neg) p++;
+    if (*p < '0' || *p > '9') return 0;
+    long l = 0;
+    while (*p >= '0' && *p <= '9' && l < 1000000) l = l * 10 + (*p++ - '0');
+    if (*p == '.') {
+        p++;
+        if (*p >= '5' && *p <= '9') l++;
+        while (*p >= '0' && *p <= '9') p++;
+    }
+    if (*p) return 0;
+    *v = (int)(neg ? -l : l);
+    return 1;
+}
+
 /* path "/name?query": 1 when the part before '?' is name; *q = the query */
 static int is_call(const char * path, const char * name, const char ** q) {
     size_t n = strlen(name);
@@ -50,7 +71,7 @@ static int is_call(const char * path, const char * name, const char ** q) {
 
 int stock_api_path(const char * path) {
     const char * q;
-    return is_call(path, "/happ_thermstat", &q) || is_call(path, "/hcb_config", &q) ||
+    return is_call(path, "/happ_thermstat", &q) || is_call(path, "/happ_pwrusage", &q) || is_call(path, "/hcb_config", &q) ||
            is_call(path, "/hdrv_zwave", &q) || is_call(path, "/hcb_rrd", &q) ||
            is_call(path, "/boilerstatus/boilervalues.txt", &q) ||
            is_call(path, "/tsc/tscSettings.userSettings.json", &q);   /* 404, as on a stock Toon without it */
@@ -99,7 +120,7 @@ static int thermostat_info(char * out, size_t sz) {
 /* setSetpoint&Setpoint=<centi>: a temporary setpoint, as +/- on the Toon */
 static int set_setpoint(const char * q, char * out, size_t sz) {
     int c;
-    if (!qint(q, "Setpoint", &c) || c < 500 || c > 3000) {
+    if (!qcenti(q, "Setpoint", &c) || c < 500 || c > 3000) {
         snprintf(out, sz, "{\"result\":\"error\"}");
         return 400;
     }
@@ -311,6 +332,44 @@ static int boiler_values(char * out, size_t sz) {
     return 200;
 }
 
+/* A JSON number, or null when v is not known (v < 0 or NaN). */
+static void jnum(char * b, size_t sz, double v) {
+    if (isnan(v) || v < 0) snprintf(b, sz, "null");
+    else snprintf(b, sz, "%.0f", v);
+}
+
+/* /happ_pwrusage?action=GetCurrentUsage: power now (W) and the meter (Wh,
+ * litres), as happ_pwrusage gives them (the Homey Open Toon app reads
+ * powerUsage.value and dayUsage + dayLowUsage). Today's usage is not kept
+ * per tariff: all of it is in dayUsage, dayLowUsage is 0. */
+static int current_usage(char * out, size_t sz) {
+    energy_readings_t r;
+    if (!energy_readings(&r)) r.elec_normal_wh = r.elec_low_wh = r.prod_normal_wh = r.prod_low_wh = r.gas_l = NAN;
+    int conn = energy_connected();
+    float p = conn ? energy_power_w() : NAN;
+    float day = energy_elec_today_kwh();
+    float gh = energy_gas_hour_m3();
+    char use[24], prod[24], mr[24], mrl[24], mp[24], mpl[24], du[24], dl[24], g[24], gm[24];
+    jnum(use, sizeof use, isnan(p) ? NAN : (p > 0 ? p : 0));
+    jnum(prod, sizeof prod, isnan(p) ? NAN : (p < 0 ? -p : 0));
+    jnum(mr, sizeof mr, r.elec_normal_wh);
+    jnum(mrl, sizeof mrl, r.elec_low_wh);
+    jnum(mp, sizeof mp, r.prod_normal_wh);
+    jnum(mpl, sizeof mpl, r.prod_low_wh);
+    jnum(du, sizeof du, day >= 0 ? day * 1000.0 : NAN);
+    jnum(dl, sizeof dl, day >= 0 ? 0 : NAN);
+    jnum(g, sizeof g, gh >= 0 ? gh * 1000.0 : NAN);     /* litres in the last hour ~ L/h */
+    jnum(gm, sizeof gm, r.gas_l);
+    snprintf(out, sz,
+        "{\"result\":\"ok\",\n"
+        "\"powerUsage\": {\"value\":%s,\"avgValue\":%s,\"meterReading\":%s,\"meterReadingLow\":%s,"
+        "\"dayUsage\":%s,\"dayLowUsage\":%s,\"isSmart\":1},\n"
+        "\"powerProduction\": {\"value\":%s,\"avgValue\":%s,\"meterReading\":%s,\"meterReadingLow\":%s},\n"
+        "\"gasUsage\": {\"value\":%s,\"avgValue\":%s,\"meterReading\":%s,\"isSmart\":1}\n}",
+        use, use, mr, mrl, du, dl, prod, prod, mp, mpl, g, g, gm);
+    return 200;
+}
+
 const char * stock_api_ctype(const char * path) {
     const char * q;
     /* lighttpd on a stock Toon: the programs' answers as JavaScript, a .txt as text */
@@ -337,6 +396,12 @@ int stock_api_answer(const char * path, char * out, size_t sz, int * code) {
         else if (!strcmp(act, "setSetpoint"))  *code = set_setpoint(q, out, sz);
         else if (!strcmp(act, "changeSchemeState")) *code = change_scheme(q, out, sz);
         else return STOCK_API_NONE;
+        return STOCK_API_JSON;
+    }
+    if (is_call(path, "/happ_pwrusage", &q)) {
+        qget(q, "action", act, sizeof act);
+        if (strcmp(act, "GetCurrentUsage")) return STOCK_API_NONE;
+        *code = current_usage(out, sz);
         return STOCK_API_JSON;
     }
     if (is_call(path, "/hcb_config", &q)) {

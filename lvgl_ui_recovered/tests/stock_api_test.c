@@ -37,6 +37,9 @@ static float g_p;
 int   energy_readings(energy_readings_t * r) { *r = g_r; return g_have_r; }
 int   energy_connected(void) { return g_conn; }
 float energy_power_w(void) { return g_p; }
+static float g_day = -1, g_gash = -1;
+float energy_elec_today_kwh(void) { return g_day; }
+float energy_gas_hour_m3(void) { return g_gash; }
 /* Z-Wave: plug "Tuin" on node 2 (so the meter takes node 3), a master's
  * plug (client mode, not listed) and a non-switch */
 static zwave_dev_t g_dev[] = {
@@ -94,7 +97,13 @@ int main(void) {
     /* setSetpoint */
     CHECK(ask("/happ_thermstat?action=setSetpoint&Setpoint=1950", out, &code) == STOCK_API_JSON && code == 200 &&
           !strcmp(g_last, "setpoint") && fabsf(g_sp - 19.5f) < 0.001f && !strcmp(out, "{\"result\":\"ok\"}"), "setpoint %d %s %f", code, out, g_sp);
+    /* JavaScript: 20.1 * 100 = 2010.0000000000002 (Homey Open Toon) */
+    CHECK(ask("/happ_thermstat?action=setSetpoint&Setpoint=2010.0000000000002", out, &code) && code == 200 &&
+          fabsf(g_sp - 20.1f) < 0.001f, "decimals %d %f", code, g_sp);
+    CHECK(ask("/happ_thermstat?action=setSetpoint&Setpoint=2049.6", out, &code) && code == 200 &&
+          fabsf(g_sp - 20.5f) < 0.001f, "rounded %d %f", code, g_sp);
     CHECK(ask("/happ_thermstat?action=setSetpoint&Setpoint=abc", out, &code) && code == 400 && !g_last[0], "bad setpoint %d", code);
+    CHECK(ask("/happ_thermstat?action=setSetpoint&Setpoint=20x0", out, &code) && code == 400 && !g_last[0], "junk setpoint %d", code);
     CHECK(ask("/happ_thermstat?action=setSetpoint", out, &code) && code == 400 && !g_last[0], "no setpoint %d", code);
     g_rc = -1;
     CHECK(ask("/happ_thermstat?action=setSetpoint&Setpoint=2000", out, &code) && code == 502 && strstr(out, "error"), "failed setpoint %d", code);
@@ -156,6 +165,19 @@ int main(void) {
     CHECK(out[strlen(out) - 1] == '}', "closed: %s", out + strlen(out) - 20);
     CHECK(!strcmp(stock_api_ctype("/hdrv_zwave?action=getDevices.json"), "text/javascript; charset=utf-8"), "ctype");
     CHECK(!strcmp(stock_api_ctype("/boilerstatus/boilervalues.txt"), "text/plain"), "txt ctype");
+
+    /* GetCurrentUsage (Homey Open Toon): import now, the day in dayUsage */
+    g_day = 7.158f; g_gash = 0.25f; g_p = 443.0f;
+    CHECK(ask("/happ_pwrusage?action=GetCurrentUsage", out, &code) == STOCK_API_JSON && code == 200, "usage");
+    CHECK(strstr(out, "\"powerUsage\": {\"value\":443,\"avgValue\":443,\"meterReading\":1234567,\"meterReadingLow\":2345678,"
+                      "\"dayUsage\":7158,\"dayLowUsage\":0") &&
+          strstr(out, "\"powerProduction\": {\"value\":0,") && strstr(out, "\"meterReadingLow\":null}") &&
+          strstr(out, "\"gasUsage\": {\"value\":250,\"avgValue\":250,\"meterReading\":4567890"), "usage: %s", out);
+    g_conn = 0; g_day = -1;
+    ask("/happ_pwrusage?action=GetCurrentUsage", out, &code);
+    CHECK(strstr(out, "\"powerUsage\": {\"value\":null,") && strstr(out, "\"dayUsage\":null,\"dayLowUsage\":null"), "no meter: %s", out);
+    g_conn = 1; g_p = -850.4f;
+    CHECK(ask("/happ_pwrusage?action=other", out, &code) == STOCK_API_NONE, "other pwrusage");
 
     /* switching a plug (Home Assistant's toon_smartmeter) */
     CHECK(stock_api_post("/hdrv_zwave?", "action=basicCommand&nodeID=2&state=0", out, sizeof out, &code) == STOCK_API_JSON &&

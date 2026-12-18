@@ -63,8 +63,9 @@ but the source address is checked:
 
 ### 4. The original software's calls (Domoticz e.d.)
 
-Tools such as the Domoticz Toon plugin and Home Assistant's toon_climate,
-toon_smartmeter and toon_boilerstatus read and set the thermostat with the
+Tools such as the Domoticz Toon plugin, Home Assistant's toon_climate,
+toon_smartmeter and toon_boilerstatus, and the Homey app Open Toon (address
+`<toon-ip>:10081`) read and set the thermostat with the
 calls of the Toon's original software on port 80. On ReToon those programs
 are gone. FreeToon answers the same calls on port 10081, in the same JSON
 shape and with the same `Content-Type` (`text/javascript; charset=utf-8`,
@@ -77,7 +78,8 @@ shape and with the same `Content-Type` (`text/javascript; charset=utf-8`,
 | Call | Answer |
 |---|---|
 | `GET /happ_thermstat?action=getThermostatInfo` | `currentTemp`, `currentSetpoint` (centi-degrees), `programState`, `activeState`, `nextProgram`, `nextState`, `nextTime`, `nextSetpoint`, `burnerInfo` (0 off, 1 heating, 2 hot water, 3 pre-heating), `currentModulationLevel`, `currentInternalBoilerSetpoint`, `otCommError`; all as strings |
-| `GET /happ_thermstat?action=setSetpoint&Setpoint=2050` | a temporary setpoint (centi-degrees, 500–3000) → `{"result":"ok"}` |
+| `GET /happ_thermstat?action=setSetpoint&Setpoint=2050` | a temporary setpoint (centi-degrees, 500–3000; decimals such as `2010.0000000000002` are rounded) → `{"result":"ok"}` |
+| `GET /happ_pwrusage?action=GetCurrentUsage` | `{"result":"ok","powerUsage":{"value":443,"avgValue":443,"meterReading":<Wh normal>,"meterReadingLow":<Wh low>,"dayUsage":<Wh today>,"dayLowUsage":0,"isSmart":1},"powerProduction":{"value":0,…},"gasUsage":{"value":<L last hour>,"avgValue":…,"meterReading":<litres>,"isSmart":1}}`; `null` where not known. Today is not kept per tariff: all of it is in `dayUsage`. |
 | `GET /happ_thermstat?action=changeSchemeState&state=<s>[&temperatureState=<p>]` | `0` program off, `1` program on, `2` with `temperatureState` 0–3 (Comfort, Thuis, Slapen, Weg): that preset until the next program block (in manual mode: the preset's temperature), `3` holiday (Weg until changed) |
 | `GET /hcb_config?action=getObjectConfigTree&package=happ_thermstat&internalAddress=thermostatStates` | the preset temperatures: `{"states":[{"state":[{"id":["0"],"tempValue":["2150"],…}]}]}` |
 | `GET /hdrv_zwave?action=getDevices.json` | the meter as a meter adapter's devices, on node `<n>` (the real adapter's node, else the lowest from 2 that no plug uses): `<n>.1` gas (`CurrentGasQuantity`, litres); electricity (`CurrentElectricityQuantity` Wh, `CurrentElectricityFlow` W) on Toon 2 (type `HAE_METER_v4_<sub>`) `.4` / `.6` delivered normal / low, `.5` / `.7` received normal / low; on Toon 1 (type `HAE_METER_v2_<sub>`) `.3` / `.5` and `.4` / `.6`. Then this Toon's Z-Wave switches and plugs: `dev_<node>` with `TargetStatus` (0/1) and `CurrentElectricityFlow`. Unknown values are `"NaN"`. A client Toon has no meter totals and lists only its own plugs: point the tool at the master. |
