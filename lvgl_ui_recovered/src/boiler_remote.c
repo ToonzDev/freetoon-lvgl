@@ -50,12 +50,13 @@ static const char * local_base(void) {
 }
 
 /* Own heat demand: 1 heat, 0 none, -1 unknown. Stock: happ_thermstat's burnerInfo. ReToon:
- * toon-boilerd's "heat" (retoon/boiler, in toon_state.burner_on through retoon_bridge.c). That is
+ * toon-boilerd's "heat" (retoon/boiler, retoon_heat_demand(): not toon_state.burner_on, which drops
+ * while the boiler makes hot water). That is
  * its heat request, also without a boiler on this Toon (checked on .16 2026-12-11: no OpenTherm
  * device, on/off mode, "heat":1 while the room was below the effective target). */
 static int own_demand(void) {
     if (platform_is_retoon())
-        return retoon_bridge_connected() ? (toon_state.burner_on ? 1 : 0) : -1;
+        return retoon_bridge_connected() ? (retoon_heat_demand() ? 1 : 0) : -1;
     char url[128], body[1024] = "";
     snprintf(url, sizeof url, "%s/happ_thermstat?action=getThermostatInfo", local_base());
     if (http_fetch_to(url, body, sizeof body, 5) != 0) return -1;

@@ -159,6 +159,7 @@ static int rt_cmd(const char * fmt, ...) {
 /* -------------------------------------------------- preset temperatures */
 static int    g_pc[4] = { -1, -1, -1, -1 };
 static int    g_preheat_on = 1;     /* "preheat" in thermostat.json; missing = on (ReToon's default) */
+static int    g_heat_demand = 0;    /* toon-boilerd's "heat": its heat request, also during hot water */
 static time_t g_pc_mtime;
 static int    g_curve[4] = { -10, 45, 15, 30 };   /* max_flow_curve: cold, cold_flow, warm, warm_flow */
 
@@ -213,6 +214,8 @@ void retoon_ch_curve_text(char * out, size_t sz) {
  * (its mtime may not have changed within the same second) */
 void retoon_presets_reload(void) { g_pc_mtime = 0; }
 
+int retoon_heat_demand(void) { return g_heat_demand; }
+
 int retoon_preset_centi(int preset) {
     if (preset < 0 || preset > 3) return -1;
     presets_load();
@@ -254,8 +257,13 @@ static void on_boiler(const char * js) {
     presets_load();
     boxtalk_lock();
     if (mj_num(js, "target", &v)) toon_state.setpoint = (float)v;
-    if (mj_num(js, "heat", &v))   toon_state.burner_on = v != 0;
+    if (mj_num(js, "heat", &v))   g_heat_demand = v != 0;
     toon_state.dhw_on = mj_num(js, "hw_active", &v) && v != 0;
+    /* One flame at a time, as happ_thermstat's burnerInfo (1 heating, 2 hot
+     * water): the boiler serves hot water first, the heating waits. ReToon
+     * reports its heat request on through a tap ("heat":1 and "hw_active":1),
+     * which showed both icons (user, 2026-12-18). */
+    toon_state.burner_on = g_heat_demand && !toon_state.dhw_on;
     if (mj_num(js, "flow", &v))   toon_state.ch_setpoint = (float)v;
     if (mj_str(js, "mode", s, sizeof s))
         toon_state.boiler_type = !strcmp(s, "opentherm") ? 0 : !strcmp(s, "onoff") ? 1 : -1;

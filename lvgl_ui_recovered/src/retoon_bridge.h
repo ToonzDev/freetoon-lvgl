@@ -45,6 +45,10 @@ void retoon_ch_curve_text(char * out, size_t sz);
 
 /* 1 while the bridge is connected to ReToon's broker and has a boiler state. */
 int  retoon_bridge_connected(void);
+/* toon-boilerd's heat request ("heat"), also while the boiler makes hot water:
+ * toon_state.burner_on is that request only while no hot water runs (the
+ * flame shown). For "Ketel via andere Toon", which passes the request on. */
+int  retoon_heat_demand(void);
 
 /* ReToon's thermostat switch: "hvac" in retoon/boiler. toon-boilerd knows
  * only "heat" (the thermostat is on) and "off" (no heat asked for, only its
