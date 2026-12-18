@@ -624,7 +624,7 @@ static void show_impl(int keep) {
     save_btn = ui_page_add_button_ex(&pg, tr("Opslaan", "Save"), on_save, NULL, UI_PAGE_BTN_ACCENT, 0);
     le_mode_build(&pg, mode_btn, on_mode);
     del_btn = le_header_icon(&pg, 0, LV_SYMBOL_TRASH, on_hide_sel);
-    app_btn = le_header_app(&pg, 1, tr("Kies app", "Choose app"), tr("Integratie", "Integration"), on_app);
+    app_btn = le_header_app(&pg, 1, tr("Kies app", "Pick app"), tr("Integratie", "Integration"), on_app);
     le_grid_init(&G, &pg);
     lv_obj_add_event_cb(pg.content, dots_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     lv_obj_add_event_cb(pg.content, on_bg_click, LV_EVENT_CLICKED, NULL);
