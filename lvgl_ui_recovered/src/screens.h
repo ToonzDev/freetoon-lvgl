@@ -106,7 +106,32 @@ void screen_layout_editor_close(void);           /* close without saving (as Ann
 void screen_layout_editor_show_page(int page);   /* 0..2: open on that home page */
 lv_obj_t * screen_layout_editor_create(void);
 /* Dim-screen block layout editor ("Dim indeling"). */
+/* The home and the dim layout editor are one editing session: switching between them (the tabs at
+ * the bottom) keeps the edits of both; only the X (or Opslaan) ends the session. */
+void screen_layout_editor_switch(int page);       /* from the dim editor: open on home page `page`, keep edits */
+int  screen_layout_editor_changed(void);          /* the working copy differs from the saved layout */
+void screen_layout_editor_commit(void);           /* write the working copy (no restart) */
+void screen_layout_editor_discard(void);          /* drop the working copy */
+void screen_dim_layout_editor_switch(void);       /* from the home editor: open the dim editor, keep edits */
+int  screen_dim_layout_editor_changed(void);
+void screen_dim_layout_editor_commit(void);
+void screen_dim_layout_editor_discard(void);
 void screen_dim_layout_editor_show(void);
+#ifdef SIM
+/* test hooks of the two layout editors (sim.c, `layouttest`) */
+int  screen_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch);
+lv_obj_t * screen_layout_editor_sim_obj(int which);
+lv_obj_t * screen_layout_editor_sim_popup_btn(int i);
+const char * screen_layout_editor_sim_subtitle(void);
+int  screen_layout_editor_sim_tile(int i, int * col, int * row, int * w, int * h);
+int  screen_layout_editor_sim_count(void);
+int  screen_layout_editor_sim_page(void);
+int  screen_dim_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch);
+lv_obj_t * screen_dim_layout_editor_sim_obj(int which);
+lv_obj_t * screen_dim_layout_editor_sim_popup_btn(int i);
+const char * screen_dim_layout_editor_sim_subtitle(void);
+int  screen_dim_layout_editor_sim_block(int i, int * col, int * row, int * w, int * h);
+#endif
 void screen_dim_layout_editor_close(void);       /* close without saving (as Annuleren) */
 lv_obj_t * screen_dim_layout_editor_create(void);
 /* Boot picker layout (headless-sim render only; device path is bootpick_run). */

@@ -1,20 +1,18 @@
 /*
  * screen_dim_layout_editor.c — "Dim indeling" editor.
  *
- * Full-screen modal (on the top layer) that arranges the dim/ambient screen's
- * blocks (DB_* in layout.h: thermostat readout, weather, forecast strip,
- * waste, Life360, ventilation, clock, date, energy, gas, agenda, an app, ...)
- * on the same LAYOUT_COLS×LAYOUT_ROWS grid the home editor uses. It edits a
- * copy (edit_dim); Opslaan writes g_dim_blocks and restarts the UI to apply.
+ * The same page as the home layout editor (screen_layout_editor.c, shared parts in
+ * layout_edit_ui.c), for the blocks of the dim/ambient screen (DB_* in layout.h: thermostat readout,
+ * weather, forecast strip, waste, Life360, ventilation, clock, date, energy, gas, agenda, an app, ...)
+ * on the same LAYOUT_COLS×LAYOUT_ROWS grid. It edits a copy (edit_dim); Opslaan writes g_dim_blocks
+ * and restarts the UI to apply.
  *
- * Behaviour:
- * - Full Light/Dark theme support (THEME_BG, THEME_CARD_BG, THEME_BORDER, etc.)
- * - Swap fallback & collision prevention when dragging (no overlap/stacking)
- * - Live drag feedback: green border when valid/swap, red border when no room
- * - Clean tile hiding (hidden block rect is removed, freeing the grid cells)
- * - "+ Blok" picker modal to restore any hidden block cleanly
- * - Safe resizing that respects adjacent block boundaries
- * - Enlarged touch targets for all toolbar buttons
+ * - Verplaats | Formaat switch in the header: hold a block and drag it (a swap with the block it is
+ *   dropped on is the fallback), or tap + / - to grow into free cells / give an edge cell back.
+ * - The trash can hides the selected block; "+ Blok" brings a hidden block back.
+ * - The gear in the header chooses the app of the Integratie block.
+ * - Opslaan is grey until something changed; the X asks what to do with changes.
+ * - The tabs at the bottom go to the home pages.
  */
 #include "lvgl/lvgl.h"
 #include "screens.h"
@@ -24,6 +22,10 @@
 #include "theme.h"
 #include "i18n.h"
 #include "tile_slots.h"
+#include "ui_page.h"
+#include "ui_style.h"
+#include "layout_edit_ui.h"
+#include "layout_move.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -35,36 +37,33 @@
 #  define SCR_W 1024
 #  define SCR_H 600
 #endif
-#define BAR_H    64
-/* The selection text sits on a thin strip on top of the toolbar, so the buttons get the
- * whole row (on Toon 1 they were cut to fixed widths; see screen_layout_editor.c). */
-#define HINT_H   24
-#define CANVAS_H (SCR_H - BAR_H - HINT_H)
-#define CELL_W   (SCR_W / LAYOUT_COLS)
-#define CELL_H   (CANVAS_H / LAYOUT_ROWS)
 #define DIM_MIN_W 2
 #define DIM_MIN_H 2
 
-static lv_obj_t * modal = NULL;
-static lv_obj_t * chooser_modal = NULL;
+static le_grid_t G;   /* grid origin and cell size, px */
+#define CELL_W G.cw
+#define CELL_H G.ch
+
+static lv_obj_t * modal = NULL;            /* the page root (pg.root) */
+static ui_page_t  pg;
+static lv_obj_t * chooser_modal = NULL;    /* "+ Blok" */
+static lv_obj_t * close_modal = NULL;      /* "Sluiten zonder toepassen?" */
+static lv_obj_t * reset_modal = NULL;      /* "Standaard indeling?" */
 static lv_obj_t * rects[DB_COUNT];
 static dim_block_t edit_dim[DB_COUNT];
 static int sel = -1;
-static int replace_idx = -1;
-static lv_obj_t * sel_lbl = NULL;
+static int ed_mode = LE_MODE_RESIZE;       /* what a touch on the selected block does */
+static int have_copy;                      /* edit_dim is a working copy that outlives the page: it stays while the home editor is open */
+static void show_impl(int keep);           /* fwd */
+static lv_obj_t * save_btn, * del_btn, * app_btn;   /* header: Opslaan, trash can, Kies app (the app of the Integratie block) */
+static lv_obj_t * add_btn, * reset_btn;             /* bottom row: + Tegel, Gebruik standaard */
+static lv_obj_t * mode_btn[2];
+static lv_obj_t * tab_btn[LE_TABS];
+static lv_obj_t * fx;                      /* transparent layer: dashed outlines and the move icon */
+static lv_obj_t * ctl_obj[40];             /* + and - buttons of the selected block */
+static int        n_ctl;
 
-static int drag_moved = 0, press_x0 = 0, press_y0 = 0;
-static int drag_last_col = -1, drag_last_row = -1;
-static dim_block_t drag_preview[DB_COUNT];
-static int drag_preview_ok = 0;
-
-static const uint32_t DB_COL[DB_COUNT] = {
-    [DB_THERMO]=0x335577, [DB_WEATHER]=0x4488aa, [DB_FORECAST]=0x66bbdd,
-    [DB_WASTE]=0x88dd66,  [DB_FAMILY]=0xff8866,  [DB_VENT]=0x6666aa,
-    [DB_ENERGY]=0xaa77ff, [DB_GAS]=0xffaa33,     [DB_CLOCK]=0x2b7bbb,
-    [DB_DATE]=0x486b88,   [DB_AGENDA]=0x4477cc,  [DB_RAINFALL]=0x3a77aa,
-    [DB_SOLAR]=0xeeaa22,  [DB_EDAY]=0x8855dd, [DB_CLOCKSTUDIO]=0x5577cc, [DB_CLIMATE]=0x4fb3a9, [DB_BOILER]=0xcc6644, [DB_INTEG]=0x778899, [DB_DIAL]=0x3b6fb0, [DB_RADAR]=0x3a77aa,
-};
+static lv_timer_t * integ_tmr;             /* keeps "Geen app gekozen" / the app name on the Integratie block up to date */
 
 static void place_rect(int i);
 static void create_rect(int i);
@@ -72,30 +71,31 @@ static void build_canvas_rects(void);
 static void update_sel_label(void);
 static void close_chooser(void);
 static void open_add_modal(lv_event_t * e);
-static void show_block_confirm(int i);
+static void ctl_clear(void);
 
-static int        confirm_idx = -1;
-static lv_obj_t * confirm_modal = NULL;
+/* Smallest size of a block. */
+static void block_min(int idx, int * mw, int * mh) {
+    int energy = (idx == DB_ENERGY || idx == DB_GAS || idx == DB_SOLAR || idx == DB_EDAY);
+    *mh = (idx == DB_DATE || energy) ? 1 : DIM_MIN_H;
+    *mw = (energy && settings.dim_bars_vertical) ? 1 : DIM_MIN_W;
+}
+
+static int dim_diff(void) {
+    for (int i = 0; i < DB_COUNT; i++) {
+        const dim_block_t * a = &edit_dim[i], * b = &g_dim_blocks[i];
+        if (a->col != b->col || a->row != b->row || a->w != b->w || a->h != b->h || a->visible != b->visible) return 1;
+    }
+    return 0;
+}
+
+int screen_dim_layout_editor_changed(void) { return have_copy && dim_diff(); }
+/* Something changed in this editor or in the home editor (they are one editing session). */
+static int any_changed(void) { return screen_dim_layout_editor_changed() || screen_layout_editor_changed(); }
 
 static void select_block(int i) {
     sel = i;
-    for (int k = 0; k < DB_COUNT; k++) {
-        if (rects[k]) {
-            lv_obj_set_style_border_width(rects[k], k == i ? 4 : 0, 0);
-            lv_obj_set_style_border_color(rects[k], lv_color_hex(0xffffff), 0);
-        }
-    }
+    for (int k = 0; k < DB_COUNT; k++) if (rects[k]) le_rect_style(rects[k], k == i ? 1 : 0);
     update_sel_label();
-}
-
-static void update_sel_label(void) {
-    if (!sel_lbl) return;
-    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible) {
-        lv_label_set_text(sel_lbl, tr("Tik een blok om te selecteren", "Tap a block to select"));
-        return;
-    }
-    dim_block_t * b = &edit_dim[sel];
-    lv_label_set_text_fmt(sel_lbl, "%s  %dx%d", dim_block_name(sel), b->w, b->h);
 }
 
 static int would_overlap(int idx, int c, int r, int w, int h) {
@@ -120,139 +120,41 @@ static int find_free_cell(int idx, int w, int h, int * oc, int * orow) {
     return 0;
 }
 
-static void snap_cell(int i, int * oc, int * orow) {
-    dim_block_t * b = &edit_dim[i];
-    int col = (lv_obj_get_x(rects[i]) + CELL_W / 2) / CELL_W;
-    int row = (lv_obj_get_y(rects[i]) + CELL_H / 2) / CELL_H;
-    if (col < 0) col = 0;
-    if (row < 0) row = 0;
-    if (col + b->w > LAYOUT_COLS) col = LAYOUT_COLS - b->w;
-    if (row + b->h > LAYOUT_ROWS) row = LAYOUT_ROWS - b->h;
-    *oc = col; *orow = row;
-}
-
-/* Block i dropped at col,row: 1 when that works, with the resulting layout in
- * out (free cells, or a swap with the one block it lands on); 0 = no room. */
-static int trial_move(int i, int col, int row, dim_block_t * out) {
-    memcpy(out, edit_dim, sizeof(dim_block_t) * DB_COUNT);
-    out[i].col = col;
-    out[i].row = row;
-
-    int orig_col = edit_dim[i].col;
-    int orig_row = edit_dim[i].row;
-    int w = edit_dim[i].w;
-    int h = edit_dim[i].h;
-
-    /* Check clash with other visible blocks */
-    int clash_idx = -1, clash_count = 0;
-    for (int k = 0; k < DB_COUNT; k++) {
-        if (k == i || !edit_dim[k].visible) continue;
-        const dim_block_t * b = &edit_dim[k];
-        if (col < b->col + b->w && b->col < col + w &&
-            row < b->row + b->h && b->row < row + h) {
-            clash_idx = k;
-            clash_count++;
-        }
-    }
-
-    if (clash_count == 0) return 1; /* Clean drop into free space */
-
-    /* Swap fallback: if dropped onto exactly 1 other block, try swapping */
-    if (clash_count == 1 && clash_idx >= 0) {
-        int cw = edit_dim[clash_idx].w;
-        int ch = edit_dim[clash_idx].h;
-        if (orig_col + cw <= LAYOUT_COLS && orig_row + ch <= LAYOUT_ROWS) {
-            out[clash_idx].col = orig_col;
-            out[clash_idx].row = orig_row;
-            /* Verify clash_idx does not clash with any other block, nor with
-             * the moved block at its new place: with blocks of different sizes
-             * a short move can make the two overlap after the swap. */
-            int ok = !(orig_col < col + w && col < orig_col + cw &&
-                       orig_row < row + h && row < orig_row + ch);
-            for (int k = 0; k < DB_COUNT && ok; k++) {
-                if (k == i || k == clash_idx || !out[k].visible) continue;
-                const dim_block_t * a = &out[k];
-                if (orig_col < a->col + a->w && a->col < orig_col + cw &&
-                    orig_row < a->row + a->h && a->row < orig_row + ch) {
-                    ok = 0;
-                }
-            }
-            if (ok) return 1;
-        }
-    }
-
-    return 0;
-}
-
-static void preview_others(const dim_block_t * src, int except) {
-    for (int k = 0; k < DB_COUNT; k++) {
-        if (k == except || !rects[k] || !src[k].visible) continue;
-        lv_obj_set_pos(rects[k], src[k].col * CELL_W, src[k].row * CELL_H);
-    }
-}
-
+/* A touch on a block selects it. Moving goes with the dashed tiles (see ctl_rebuild), not with dragging. */
 static void rect_event(lv_event_t * e) {
-    lv_event_code_t code = lv_event_get_code(e);
-    lv_obj_t * r = lv_event_get_target(e);
-    int i = (int)(intptr_t)lv_obj_get_user_data(r);
-    if (code == LV_EVENT_PRESSED) {
-        select_block(i);
-        drag_moved = 0;
-        drag_last_col = drag_last_row = -1;
-        press_x0 = lv_obj_get_x(r); press_y0 = lv_obj_get_y(r);
-    } else if (code == LV_EVENT_LONG_PRESSED) {
-        /* a long press without dragging: the change / hide dialog. After
-         * lv_indev_wait_release the rest of this press (moves, release) is
-         * not sent to the block, so it cannot start a drag under the dialog. */
-        if (!drag_moved) {
-            lv_indev_t * in = lv_indev_get_act();
-            if (in) lv_indev_wait_release(in);
-            for (int k = 0; k < DB_COUNT; k++) place_rect(k);
-            select_block(i);
-            show_block_confirm(i);
-            drag_last_col = drag_last_row = -1;
-            return;
-        }
-    } else if (code == LV_EVENT_PRESSING) {
-        lv_indev_t * in = lv_indev_get_act();
-        lv_point_t v; lv_indev_get_vect(in, &v);
-        lv_obj_set_pos(r, lv_obj_get_x(r) + v.x, lv_obj_get_y(r) + v.y);
-        int dx = lv_obj_get_x(r) - press_x0, dy = lv_obj_get_y(r) - press_y0;
-        if (dx < 0) dx = -dx;
-        if (dy < 0) dy = -dy;
-        if (dx > 10 || dy > 10) drag_moved = 1;
-        if (!drag_moved) return;
+    if (lv_event_get_code(e) != LV_EVENT_PRESSED) return;
+    int i = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target(e));
+    if (sel != i) select_block(i);
+}
 
-        int col, row; snap_cell(i, &col, &row);
-        if (col != drag_last_col || row != drag_last_row) {
-            drag_last_col = col; drag_last_row = row;
-            drag_preview_ok = trial_move(i, col, row, drag_preview);
-            lv_obj_set_style_border_width(r, 4, 0);
-            lv_obj_set_style_border_color(r,
-                lv_color_hex(drag_preview_ok ? 0x33dd66 : 0xdd4444), 0);
-            preview_others(drag_preview_ok ? drag_preview : edit_dim, i);
-        }
-    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
-        if (drag_moved) {
-            int col, row; snap_cell(i, &col, &row);
-            if (trial_move(i, col, row, drag_preview)) {
-                memcpy(edit_dim, drag_preview, sizeof edit_dim);
-            }
-        }
-        for (int k = 0; k < DB_COUNT; k++) place_rect(k);
-        select_block(i);
-        drag_moved = 0;
-        drag_last_col = drag_last_row = -1;
-    }
+/* The app of the Integratie block, or NULL when none is chosen yet. */
+static const char * integ_app_name(void) {
+    const char * id = tile_slots_binding(TILE_SLOT_DIM);
+    if (!id || !id[0]) return NULL;
+    const integration_meta_t * m = tile_slots_integration_by_id(id);
+    if (m) return tile_slots_integration_name(m);
+    for (int k = 0; k < tile_slots_local_count(); k++)
+        if (!strcmp(tile_slots_local_id(k), id)) return tile_slots_local_label(k);
+    return id;
+}
+static void integ_label_update(lv_obj_t * rect) {
+    lv_obj_t * l = lv_obj_get_child(rect, 1);
+    if (!l) return;
+    const char * app = integ_app_name();
+    lv_label_set_text(l, app ? app : tr("Geen app gekozen", "No app chosen"));
+    lv_obj_set_style_text_color(l, lv_color_hex(app ? THEME_TEXT_DIM : UI_AMBER), 0);
+}
+static void integ_tick(lv_timer_t * t) {
+    (void)t;
+    if (rects[DB_INTEG]) integ_label_update(rects[DB_INTEG]);
 }
 
 static void place_rect(int i) {
     dim_block_t * b = &edit_dim[i];
     lv_obj_t * r = rects[i];
     if (!r || !b->visible) return;
-    lv_obj_set_pos(r, b->col * CELL_W, b->row * CELL_H);
-    lv_obj_set_size(r, b->w * CELL_W - 4, b->h * CELL_H - 4);
-    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+    lv_obj_set_pos(r, G.x0 + b->col * CELL_W + 3, G.y0 + b->row * CELL_H + 3);
+    lv_obj_set_size(r, b->w * CELL_W - 6, b->h * CELL_H - 6);
 }
 
 static void create_rect(int i) {
@@ -263,18 +165,27 @@ static void create_rect(int i) {
     lv_obj_t * r = lv_obj_create(modal);
     rects[i] = r;
     lv_obj_set_user_data(r, (void *)(intptr_t)i);
-    lv_obj_set_style_bg_color(r, lv_color_hex(DB_COL[i]), 0);
-    lv_obj_set_style_radius(r, 10, 0);
-    lv_obj_set_style_pad_all(r, 6, 0);
+    lv_obj_set_style_radius(r, LE_TILE_R, 0);
+    lv_obj_set_style_pad_all(r, 4, 0);
+    lv_obj_set_style_shadow_width(r, 0, 0);
     lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
     lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(r, rect_event, LV_EVENT_ALL, NULL);
 
     lv_obj_t * l = lv_label_create(r);
     lv_label_set_text(l, dim_block_name(i));
-    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_text_font(l, SF(15), 0);
-    lv_obj_align(l, LV_ALIGN_TOP_LEFT, 2, 2);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, 2, 0);
+    if (i == DB_INTEG) {                          /* the app it shows, under the name */
+        lv_obj_t * l2 = lv_label_create(r);
+        lv_label_set_long_mode(l2, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_font(l2, UI_FONT_CAPTION, 0);
+        lv_obj_align(l2, LV_ALIGN_TOP_LEFT, 2, lv_font_get_line_height(UI_FONT_BODY) + 2);
+        integ_label_update(r);
+    }
+    le_rect_style(r, i == sel ? 1 : 0);
     place_rect(i);
 }
 
@@ -286,171 +197,192 @@ static void build_canvas_rects(void) {
         }
     }
     for (int i = 0; i < DB_COUNT; i++) create_rect(i);
+    if (fx) lv_obj_move_foreground(fx);
 }
 
-static void on_resize(lv_event_t * e) {
-    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible) return;
-    int d = (int)(intptr_t)lv_event_get_user_data(e);   /* 0:w- 1:w+ 2:h- 3:h+ */
-    dim_block_t * b = &edit_dim[sel];
-    int is_energy_block = (sel == DB_ENERGY || sel == DB_GAS || sel == DB_SOLAR || sel == DB_EDAY);
-    int min_h = (sel == DB_DATE || is_energy_block) ? 1 : DIM_MIN_H;
-    int min_w = (is_energy_block && settings.dim_bars_vertical) ? 1 : DIM_MIN_W;
+/* ---- Formaat and Verplaats: the buttons and dashed tiles of the selected block ----- */
+enum { ACT_GROW = 0, ACT_SHRINK = 4, ACT_STEP = 8, ACT_JUMP = 16 };   /* + LE_D_xxx (ACT_STEP + LM_xxx) or the jump number */
 
-    if (d == 0) { /* W- */
-        if (b->w > min_w) b->w--;
-    } else if (d == 1) { /* W+ */
-        if (b->col + b->w < LAYOUT_COLS && !would_overlap(sel, b->col, b->row, b->w + 1, b->h)) {
-            b->w++;
-        } else if (b->col > 0 && !would_overlap(sel, b->col - 1, b->row, b->w + 1, b->h)) {
-            b->col--;
-            b->w++;
-        } else {
-            lv_label_set_text(sel_lbl, tr("Geen ruimte om te vergroten", "No room to enlarge"));
-            return;
-        }
-    } else if (d == 2) { /* H- */
-        if (b->h > min_h) b->h--;
-    } else if (d == 3) { /* H+ */
-        if (b->row + b->h < LAYOUT_ROWS && !would_overlap(sel, b->col, b->row, b->w, b->h + 1)) {
-            b->h++;
-        } else if (b->row > 0 && !would_overlap(sel, b->col, b->row - 1, b->w, b->h + 1)) {
-            b->row--;
-            b->h++;
-        } else {
-            lv_label_set_text(sel_lbl, tr("Geen ruimte om te vergroten", "No room to enlarge"));
-            return;
-        }
+static int cells_free(int col, int row, int w, int h) {
+    if (col < 0 || row < 0 || col + w > LAYOUT_COLS || row + h > LAYOUT_ROWS) return 0;
+    return !would_overlap(sel, col, row, w, h);
+}
+static int grow_ok(int d) {
+    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible) return 0;
+    const dim_block_t * b = &edit_dim[sel];
+    switch (d) {
+    case LE_D_RIGHT:  return cells_free(b->col + b->w, b->row, 1, b->h);
+    case LE_D_LEFT:   return cells_free(b->col - 1, b->row, 1, b->h);
+    case LE_D_BOTTOM: return cells_free(b->col, b->row + b->h, b->w, 1);
+    default:          return cells_free(b->col, b->row - 1, b->w, 1);
+    }
+}
+static int shrink_ok(int d) {
+    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible) return 0;
+    int mw, mh; block_min(sel, &mw, &mh);
+    return (d == LE_D_RIGHT || d == LE_D_LEFT) ? edit_dim[sel].w > mw : edit_dim[sel].h > mh;
+}
+
+/* Verplaats: the places the selected block can go (layout_move.c), see screen_layout_editor.c. */
+#define MV_MAX_JUMPS 8
+static lm_step_t mv_step[4], mv_jump[MV_MAX_JUMPS];
+static int mv_ns, mv_nj;
+static void move_options(void) {
+    mv_ns = mv_nj = 0;
+    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible || ed_mode != LE_MODE_MOVE || !rects[sel]) return;
+    lm_rect_t o[DB_COUNT]; int n = 0;
+    for (int k = 0; k < DB_COUNT; k++) {
+        if (k == sel || !edit_dim[k].visible) continue;
+        o[n++] = (lm_rect_t){ edit_dim[k].col, edit_dim[k].row, edit_dim[k].w, edit_dim[k].h };
+    }
+    const dim_block_t * s = &edit_dim[sel];
+    lm_rect_t self = { s->col, s->row, s->w, s->h };
+    mv_ns = lm_steps(o, n, &self, mv_step);
+    mv_nj = lm_jumps(o, n, &self, mv_jump, MV_MAX_JUMPS);
+}
+
+static void on_ctl(lv_event_t * e) {
+    int a = (int)(intptr_t)lv_event_get_user_data(e);
+    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible) return;
+    dim_block_t * b = &edit_dim[sel];
+    if (a >= ACT_JUMP) {
+        int k = a - ACT_JUMP;
+        if (k < 0 || k >= mv_nj) return;
+        b->col = mv_jump[k].col; b->row = mv_jump[k].row;
+    } else if (a >= ACT_STEP) {
+        int d = a - ACT_STEP, k = 0;
+        while (k < mv_ns && mv_step[k].dir != d) k++;
+        if (k == mv_ns) return;
+        b->col = mv_step[k].col; b->row = mv_step[k].row;
+    } else if (a >= ACT_GROW && a < ACT_SHRINK) {
+        if (!grow_ok(a)) return;
+        if (a == LE_D_RIGHT) b->w++;
+        else if (a == LE_D_LEFT) { b->col--; b->w++; }
+        else if (a == LE_D_BOTTOM) b->h++;
+        else { b->row--; b->h++; }
+    } else {
+        int d = a - ACT_SHRINK;
+        if (!shrink_ok(d)) return;
+        if (d == LE_D_RIGHT) b->w--;
+        else if (d == LE_D_LEFT) { b->col++; b->w--; }
+        else if (d == LE_D_BOTTOM) b->h--;
+        else { b->row++; b->h--; }
     }
     place_rect(sel);
-    select_block(sel);
-}
-
-static void on_toggle_vis(lv_event_t * e) {
-    (void)e;
-    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible) {
-        lv_label_set_text(sel_lbl, tr("Tik eerst een blok", "Tap a block first"));
-        return;
-    }
-    edit_dim[sel].visible = 0;
-    if (rects[sel]) {
-        lv_obj_del(rects[sel]);
-        rects[sel] = NULL;
-    }
-    sel = -1;
     update_sel_label();
 }
 
-static void confirm_close(void) {
-    if (confirm_modal) {
-        lv_obj_del(confirm_modal);
-        confirm_modal = NULL;
-    }
-    confirm_idx = -1;
+static void ctl_clear(void) {
+    for (int i = 0; i < n_ctl; i++) if (ctl_obj[i]) lv_obj_del(ctl_obj[i]);
+    n_ctl = 0;
 }
-
-static void on_confirm_cancel(lv_event_t * e) { (void)e; confirm_close(); }
-
-static void on_confirm_hide(lv_event_t * e) {
-    (void)e;
-    int i = confirm_idx;
-    confirm_close();
-    if (i >= 0 && i < DB_COUNT && edit_dim[i].visible) {
-        edit_dim[i].visible = 0;
-        if (rects[i]) {
-            lv_obj_del(rects[i]);
-            rects[i] = NULL;
-        }
-        sel = -1;
-        update_sel_label();
-    }
+static void ctl_push(lv_obj_t * o) {
+    if (n_ctl < (int)(sizeof ctl_obj / sizeof ctl_obj[0])) ctl_obj[n_ctl++] = o; else lv_obj_del(o);
 }
-
-static void on_confirm_replace(lv_event_t * e) {
-    (void)e;
-    int i = confirm_idx;
-    confirm_close();
-    if (i >= 0 && i < DB_COUNT && edit_dim[i].visible) {
-        replace_idx = i;
-        open_add_modal(NULL);
-    }
+static void ctl_add(int cx, int cy, int plus, int act) {
+    ctl_push(le_round_btn(modal, cx, cy, plus, on_ctl, (void *)(intptr_t)act));
 }
-
-static void on_confirm_app(lv_event_t * e) {
-    (void)e;
-    confirm_close();
-    screen_settings_open_tile_slot_single_modal(TILE_SLOT_DIM);
+static void ctl_target(int x, int y, int w, int h, const char * symbol, int act) {
+    ctl_push(le_target(modal, x, y, w, h, on_ctl, (void *)(intptr_t)act));
+    ctl_push(le_round_icon(modal, x + w / 2, y + h / 2, symbol, NULL, NULL));
 }
-
-static void show_block_confirm(int i) {
-    if (confirm_modal || i < 0 || i >= DB_COUNT || !edit_dim[i].visible) return;
-    confirm_idx = i;
-    confirm_modal = lv_obj_create(modal);
-    lv_obj_set_size(confirm_modal, SCR_W, SCR_H);
-    lv_obj_set_pos(confirm_modal, 0, 0);
-    lv_obj_set_style_bg_color(confirm_modal, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(confirm_modal, LV_OPA_60, 0);
-    lv_obj_set_style_border_width(confirm_modal, 0, 0);
-    lv_obj_clear_flag(confirm_modal, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
-
-    lv_obj_t * card = lv_obj_create(confirm_modal);
-    lv_obj_set_size(card, SCR_W * 62 / 100, SY(180));
-    lv_obj_center(card);
-    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_border_color(card, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(card, 2, 0);
-    lv_obj_set_style_radius(card, 12, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t * t = lv_label_create(card);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(t, SF(18), 0);
-    lv_label_set_text_fmt(t, tr("%s aanpassen of verbergen?", "Change or hide %s?"), dim_block_name(i));
-    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, SY(16));
-
-    lv_obj_t * ca = lv_btn_create(card);
-    lv_obj_set_size(ca, SX(130), SY(50));
-    lv_obj_align(ca, LV_ALIGN_BOTTOM_LEFT, SX(10), SY(-14));
-    lv_obj_set_style_bg_color(ca, lv_color_hex(0x444444), 0);
-    lv_obj_add_event_cb(ca, on_confirm_cancel, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cal = lv_label_create(ca); lv_label_set_text(cal, tr("Annuleer", "Cancel")); lv_obj_center(cal);
-
-    lv_obj_t * rep = lv_btn_create(card);
-    lv_obj_set_size(rep, SX(170), SY(50));
-    lv_obj_align(rep, LV_ALIGN_BOTTOM_MID, 0, SY(-14));
-    lv_obj_set_style_bg_color(rep, lv_color_hex(0x2a5070), 0);
-    lv_obj_add_event_cb(rep, on_confirm_replace, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * repl = lv_label_create(rep); lv_label_set_text(repl, tr("Vervang type", "Change type")); lv_obj_center(repl);
-
-    if (i == DB_INTEG) {               /* which app the block shows */
-        lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(10), SY(16));
-        lv_obj_t * ap = lv_btn_create(card);
-        lv_obj_set_size(ap, SX(170), SY(50));
-        lv_obj_align(ap, LV_ALIGN_TOP_RIGHT, SX(-10), SY(6));
-        lv_obj_set_style_bg_color(ap, lv_color_hex(0x2a7050), 0);
-        lv_obj_add_event_cb(ap, on_confirm_app, LV_EVENT_CLICKED, NULL);
-        lv_obj_t * apl = lv_label_create(ap); lv_label_set_text(apl, tr("App kiezen", "Choose app")); lv_obj_center(apl);
-    }
-
-    lv_obj_t * del = lv_btn_create(card);
-    lv_obj_set_size(del, SX(130), SY(50));
-    lv_obj_align(del, LV_ALIGN_BOTTOM_RIGHT, SX(-10), SY(-14));
-    lv_obj_set_style_bg_color(del, lv_color_hex(0x553355), 0);
-    lv_obj_add_event_cb(del, on_confirm_hide, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * dl = lv_label_create(del); lv_label_set_text(dl, tr("Verberg", "Hide")); lv_obj_center(dl);
-}
-
-static void on_replace_click(lv_event_t * e) {
-    (void)e;
-    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible) {
-        lv_label_set_text(sel_lbl, tr("Tik eerst een blok", "Tap a block first"));
+static void ctl_rebuild(void) {
+    ctl_clear();
+    move_options();
+    if (sel < 0 || sel >= DB_COUNT || !rects[sel]) {
+        for (int k = 0; k < DB_COUNT; k++)
+            if (rects[k] && lv_obj_get_child(rects[k], 0)) lv_obj_align(lv_obj_get_child(rects[k], 0), LV_ALIGN_TOP_LEFT, 2, 0);
         return;
     }
-    replace_idx = sel;
-    open_add_modal(NULL);
+    const dim_block_t * b = &edit_dim[sel];
+    const int tx = G.x0 + b->col * CELL_W + 3, ty = G.y0 + b->row * CELL_H + 3;
+    const int tw = b->w * CELL_W - 6, th = b->h * CELL_H - 6;
+    int cx, cy;
+    if (ed_mode == LE_MODE_RESIZE) {
+        for (int d = 0; d < 4; d++)
+            if (grow_ok(d))   { le_plus_pos(&G, d, tx, ty, tw, th, &cx, &cy); ctl_add(cx, cy, 1, ACT_GROW + d); }
+        for (int d = 0; d < 4; d++)
+            if (shrink_ok(d)) { le_minus_pos(d, tx, ty, tw, th, &cx, &cy);    ctl_add(cx, cy, 0, ACT_SHRINK + d); }
+    } else {
+        for (int i = 0; i < mv_ns; i++) {
+            int d = mv_step[i].dir;
+            int x = tx - 3, y = ty - 3, w = tw + 6, h = th + 6;
+            const char * sym;
+            if (d == LM_RIGHT)       { x += w;        w = CELL_W; sym = LV_SYMBOL_RIGHT; }
+            else if (d == LM_LEFT)   { x -= CELL_W;   w = CELL_W; sym = LV_SYMBOL_LEFT; }
+            else if (d == LM_BOTTOM) { y += h;        h = CELL_H; sym = LV_SYMBOL_DOWN; }
+            else                     { y -= CELL_H;   h = CELL_H; sym = LV_SYMBOL_UP; }
+            ctl_target(x, y, w, h, sym, ACT_STEP + d);
+        }
+        for (int k = 0; k < mv_nj; k++)
+            ctl_target(G.x0 + mv_jump[k].col * CELL_W + 3, G.y0 + mv_jump[k].row * CELL_H + 3, tw, th, LV_SYMBOL_DOWNLOAD, ACT_JUMP + k);
+        if (mv_ns + mv_nj == 0)
+            ctl_push(le_banner(modal, tr("Verklein of verberg eerst een blok om ruimte te maken",
+                                         "Make a block smaller or hide one to make room")));
+    }
+    /* a thin block (one row) has no room for its name next to a - at the left edge */
+    for (int k = 0; k < DB_COUNT; k++) {
+        if (!rects[k]) continue;
+        lv_obj_t * l = lv_obj_get_child(rects[k], 0);
+        if (l) lv_obj_align(l, LV_ALIGN_TOP_LEFT, (k == sel && ed_mode == LE_MODE_RESIZE && th < 2 * CELL_H && shrink_ok(LE_D_LEFT)) ? le_ctl_d() + 8 : 2, 0);
+    }
 }
 
+static void fx_draw(lv_event_t * e) {
+    lv_draw_ctx_t * dc = lv_event_get_draw_ctx(e);
+    if (sel < 0 || sel >= DB_COUNT || !rects[sel]) return;
+    const dim_block_t * b = &edit_dim[sel];
+    float X = G.x0 + b->col * CELL_W + 3, Y = G.y0 + b->row * CELL_H + 3;
+    float W = b->w * CELL_W - 6, H = b->h * CELL_H - 6;
+    if (ed_mode == LE_MODE_RESIZE) {
+        for (int d = 0; d < 4; d++) if (grow_ok(d)) le_draw_grow_outline(dc, &G, d, X, Y, W, H);
+    } else {
+        lv_area_t hide = { (lv_coord_t)X, (lv_coord_t)Y, (lv_coord_t)(X + W), (lv_coord_t)(Y + H) };
+        for (int i = 0; i < mv_ns; i++)
+            le_draw_dashed_rect(dc, G.x0 + mv_step[i].col * CELL_W + 3, G.y0 + mv_step[i].row * CELL_H + 3, W, H, &hide);
+        for (int k = 0; k < mv_nj; k++)
+            le_draw_dashed_rect(dc, G.x0 + mv_jump[k].col * CELL_W + 3, G.y0 + mv_jump[k].row * CELL_H + 3, W, H, NULL);
+    }
+}
+
+/* ---- header buttons ----------------------------------------------------- */
+/* Trash can: hides the selected block (it comes back with "+ Blok"). */
+static void on_hide_sel(lv_event_t * e) {
+    (void)e;
+    if (sel < 0 || sel >= DB_COUNT || !edit_dim[sel].visible) return;
+    int i = sel;
+    edit_dim[i].visible = 0;
+    if (rects[i]) { lv_obj_del(rects[i]); rects[i] = NULL; }
+    sel = -1;
+    update_sel_label();
+}
+/* Gear: which app the Integratie block shows. */
+static void on_app(lv_event_t * e) {
+    (void)e;
+    if (sel == DB_INTEG) screen_settings_open_tile_slot_single_modal(TILE_SLOT_DIM);
+}
+static void on_mode(lv_event_t * e) {
+    int m = (int)(intptr_t)lv_event_get_user_data(e);
+    if (sel < 0 || m == ed_mode) return;
+    ed_mode = m;
+    update_sel_label();
+}
+
+static void update_sel_label(void) {
+    if (!modal) return;
+    int have = sel >= 0 && sel < DB_COUNT && edit_dim[sel].visible;
+    ctl_rebuild();                               /* first: it works out where the block can go */
+    le_set_subtitle(&pg, le_hint(have, ed_mode, have && ed_mode == LE_MODE_MOVE && mv_ns + mv_nj == 0));
+    le_mode_style(mode_btn, have, ed_mode);
+    le_save_style(save_btn, any_changed());
+    le_icon_style(del_btn, have, UI_BAD);
+    le_header_app_style(app_btn, have && sel == DB_INTEG);
+    le_tabs_style(tab_btn, 3);
+    if (fx) lv_obj_invalidate(fx);
+}
+
+/* ---- "+ Blok": bring a hidden block back --------------------------------- */
 static void close_chooser(void) {
-    replace_idx = -1;
     if (chooser_modal) {
         lv_obj_del(chooser_modal);
         chooser_modal = NULL;
@@ -466,67 +398,10 @@ static void on_restore_block(lv_event_t * e) {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
     if (idx < 0 || idx >= DB_COUNT) return;
 
-    if (replace_idx >= 0 && replace_idx < DB_COUNT) {
-        int old_idx = replace_idx;
-        replace_idx = -1;
-
-        if (edit_dim[idx].visible) {
-            /* Swap positions and sizes of old_idx and idx */
-            dim_block_t tmp = edit_dim[old_idx];
-            edit_dim[old_idx].col = edit_dim[idx].col;
-            edit_dim[old_idx].row = edit_dim[idx].row;
-            edit_dim[old_idx].w = edit_dim[idx].w;
-            edit_dim[old_idx].h = edit_dim[idx].h;
-            edit_dim[idx].col = tmp.col;
-            edit_dim[idx].row = tmp.row;
-            edit_dim[idx].w = tmp.w;
-            edit_dim[idx].h = tmp.h;
-        } else {
-            int col = edit_dim[old_idx].col;
-            int row = edit_dim[old_idx].row;
-            int w = edit_dim[old_idx].w;
-            int h = edit_dim[old_idx].h;
-            int is_energy_block = (idx == DB_ENERGY || idx == DB_GAS || idx == DB_SOLAR || idx == DB_EDAY);
-            int min_h = (idx == DB_DATE || is_energy_block) ? 1 : DIM_MIN_H;
-            int min_w = (is_energy_block && settings.dim_bars_vertical) ? 1 : DIM_MIN_W;
-            if (w < min_w) w = min_w;
-            if (h < min_h) h = min_h;
-            if (col + w > LAYOUT_COLS) col = LAYOUT_COLS - w;
-            if (row + h > LAYOUT_ROWS) row = LAYOUT_ROWS - h;
-
-            edit_dim[old_idx].visible = 0;
-
-            if (would_overlap(idx, col, row, w, h)) {
-                if (row > 0 && !would_overlap(idx, col, row - 1, w, h)) {
-                    row--;
-                } else if (!find_free_cell(idx, w, h, &col, &row)) {
-                    w = min_w;
-                    h = min_h;
-                    if (!find_free_cell(idx, w, h, &col, &row)) {
-                        col = 0; row = 0;
-                    }
-                }
-            }
-
-            edit_dim[idx].col = col;
-            edit_dim[idx].row = row;
-            edit_dim[idx].w = w;
-            edit_dim[idx].h = h;
-            edit_dim[idx].visible = 1;
-        }
-
-        close_chooser();
-        build_canvas_rects();
-        select_block(idx);
-        return;
-    }
-
     /* Default newly added blocks to 3x2, which fits more easily */
     int w = 3;
     int h = 2;
-    int is_energy_block = (idx == DB_ENERGY || idx == DB_GAS || idx == DB_SOLAR || idx == DB_EDAY);
-    int min_h = (idx == DB_DATE || is_energy_block) ? 1 : DIM_MIN_H;
-    int min_w = (is_energy_block && settings.dim_bars_vertical) ? 1 : DIM_MIN_W;
+    int min_w, min_h; block_min(idx, &min_w, &min_h);
     if (w < min_w) w = min_w;
     if (h < min_h) h = min_h;
 
@@ -552,12 +427,7 @@ static void on_restore_block(lv_event_t * e) {
 
 static void open_add_modal(lv_event_t * e) {
     (void)e;
-    /* close_chooser() clears replace_idx; "Vervang type" set it just before
-     * calling us, so keep it (without this every type change was an add:
-     * the old block stayed and the new one landed in a free spot / 0,0). */
-    int keep = replace_idx;
     close_chooser();
-    replace_idx = keep;
 
     chooser_modal = lv_obj_create(modal);
     lv_obj_set_size(chooser_modal, SCR_W, SCR_H);
@@ -565,6 +435,7 @@ static void open_add_modal(lv_event_t * e) {
     lv_obj_set_style_bg_color(chooser_modal, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_opa(chooser_modal, LV_OPA_60, 0);
     lv_obj_set_style_border_width(chooser_modal, 0, 0);
+    lv_obj_set_style_radius(chooser_modal, 0, 0);
     lv_obj_clear_flag(chooser_modal, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t * card = lv_obj_create(chooser_modal);
@@ -580,10 +451,7 @@ static void open_add_modal(lv_event_t * e) {
     lv_obj_t * title = lv_label_create(card);
     lv_obj_set_style_text_color(title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(title, SF(20), 0);
-    if (replace_idx >= 0)
-        lv_label_set_text(title, tr("Kies nieuw type voor het blok", "Pick new type for block"));
-    else
-        lv_label_set_text(title, tr("Blok toevoegen", "Add block"));
+    lv_label_set_text(title, tr("Tegel toevoegen", "Add tile"));
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t * b_close = lv_btn_create(card);
@@ -613,38 +481,18 @@ static void open_add_modal(lv_event_t * e) {
 #ifdef TOON1
         if (i == DB_CLIMATE) continue;     /* Toon 1 has no humidity / air sensor */
 #endif
-        if (replace_idx >= 0) {
-            if (i == replace_idx) continue;
-            hidden_count++;
-            lv_obj_t * btn = lv_btn_create(grid);
-            lv_obj_set_size(btn, SX(160), SY(52));
-            lv_obj_set_style_bg_color(btn, lv_color_hex(DB_COL[i]), 0);
-            lv_obj_set_style_radius(btn, 10, 0);
-            lv_obj_add_event_cb(btn, on_restore_block, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-
-            lv_obj_t * bl = lv_label_create(btn);
-            if (edit_dim[i].visible) {
-                lv_label_set_text_fmt(bl, "%s %s", dim_block_name(i), tr("(wissel)", "(swap)"));
-            } else {
-                lv_label_set_text(bl, dim_block_name(i));
-            }
-            lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);
-            lv_obj_set_style_text_font(bl, SF(15), 0);
-            lv_obj_center(bl);
-        } else if (!edit_dim[i].visible) {
-            hidden_count++;
-            lv_obj_t * btn = lv_btn_create(grid);
-            lv_obj_set_size(btn, SX(160), SY(52));
-            lv_obj_set_style_bg_color(btn, lv_color_hex(DB_COL[i]), 0);
-            lv_obj_set_style_radius(btn, 10, 0);
-            lv_obj_add_event_cb(btn, on_restore_block, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-
-            lv_obj_t * bl = lv_label_create(btn);
-            lv_label_set_text(bl, dim_block_name(i));
-            lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);
-            lv_obj_set_style_text_font(bl, SF(15), 0);
-            lv_obj_center(bl);
-        }
+        if (edit_dim[i].visible) continue;
+        hidden_count++;
+        lv_obj_t * btn = lv_btn_create(grid);
+        lv_obj_set_size(btn, SX(160), SY(52));
+        lv_obj_set_style_bg_color(btn, lv_color_hex(THEME_BTN_BG), 0);
+        lv_obj_set_style_radius(btn, 10, 0);
+        lv_obj_add_event_cb(btn, on_restore_block, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t * bl = lv_label_create(btn);
+        lv_label_set_text(bl, dim_block_name(i));
+        lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(bl, SF(15), 0);
+        lv_obj_center(bl);
     }
 
     if (hidden_count == 0) {
@@ -655,48 +503,93 @@ static void open_add_modal(lv_event_t * e) {
     }
 }
 
-static void on_reset(lv_event_t * e) {
+/* ---- save, close, tabs --------------------------------------------------- */
+static void destroy_ui(void) {
+    if (integ_tmr) { lv_timer_del(integ_tmr); integ_tmr = NULL; }
+    close_chooser();
+    if (modal) { lv_obj_del(modal); modal = NULL; }
+    for (int i = 0; i < DB_COUNT; i++) rects[i] = NULL;
+    close_modal = reset_modal = NULL; fx = NULL;
+    save_btn = del_btn = app_btn = add_btn = reset_btn = NULL;
+    mode_btn[0] = mode_btn[1] = NULL;
+    for (int i = 0; i < LE_TABS; i++) tab_btn[i] = NULL;
+    n_ctl = 0;
+    memset(&pg, 0, sizeof pg);
+    sel = -1;
+}
+/* Close for good: the working copies of this editor and of the home editor are dropped. */
+static void on_cancel(lv_event_t * e) {
+    (void)e;
+    destroy_ui();
+    have_copy = 0;
+    screen_layout_editor_discard();
+}
+void screen_dim_layout_editor_close(void) { on_cancel(NULL); }
+void screen_dim_layout_editor_discard(void) { have_copy = 0; }
+void screen_dim_layout_editor_commit(void) {
+    if (!have_copy) return;
+    for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i] = edit_dim[i];
+    dim_layout_save();
+}
+
+static void on_save(lv_event_t * e) {
+    (void)e;
+    screen_dim_layout_editor_commit();
+    screen_layout_editor_commit();               /* one session: the home layout goes along */
+    fprintf(stderr, "[dim-layout] saved — restarting UI to apply\n");
+    ui_request_restart();
+}
+
+/* The close popup: the X (or a home tab) with unsaved changes. */
+static void on_close_apply(lv_event_t * e) { (void)e; on_save(NULL); }
+static void on_close_continue(lv_event_t * e) { (void)e; if (close_modal) { lv_obj_del(close_modal); close_modal = NULL; } }
+static void on_close_keep_old(lv_event_t * e) {
+    (void)e;
+    on_cancel(NULL);                             /* the working copies are dropped, nothing is saved */
+}
+static void show_close_popup(void) {
+    if (close_modal || reset_modal || !modal) return;
+    close_modal = le_popup(modal, tr("Sluiten zonder toepassen?", "Close without applying?"),
+                           tr("Je wijzigingen gaan verloren. De oude indeling blijft.", "Your changes are lost. The old layout stays."),
+                           tr("Wijzigingen toepassen", "Apply changes"), on_close_apply,
+                           tr("Verder bewerken", "Keep editing"), on_close_continue,
+                           tr("Behoud oude indeling", "Keep old layout"), on_close_keep_old);
+}
+static int on_page_close(void * ud) {
+    (void)ud;
+    if (close_modal || reset_modal) return 1;
+    if (!any_changed()) { on_cancel(NULL); return 1; }
+    show_close_popup();
+    return 1;
+}
+
+static void on_tab(lv_event_t * e) {
+    int t = (int)(intptr_t)lv_event_get_user_data(e);
+    if (close_modal || reset_modal || t >= LAYOUT_PAGES) return;
+    destroy_ui();                                /* the edits stay: the home editor is part of the same session */
+    screen_layout_editor_switch(t);
+}
+
+/* "Standaard": put the default dim layout back (restarts the UI). */
+static void on_reset_do(lv_event_t * e) {
     (void)e;
     dim_layout_reset_default();
     dim_layout_save();
     fprintf(stderr, "[dim-layout] reset to the default layout — restarting UI\n");
     ui_request_restart();
 }
-
-static void on_cancel(lv_event_t * e) {
+static void on_reset_no(lv_event_t * e) { (void)e; if (reset_modal) { lv_obj_del(reset_modal); reset_modal = NULL; } }
+static void on_reset(lv_event_t * e) {
     (void)e;
-    close_chooser();
-    if (modal) { lv_obj_del(modal); modal = NULL; }
-    for (int i = 0; i < DB_COUNT; i++) rects[i] = NULL;
-    sel = -1;
-}
-void screen_dim_layout_editor_close(void) { on_cancel(NULL); }
-
-static void on_save(lv_event_t * e) {
-    (void)e;
-    for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i] = edit_dim[i];
-    dim_layout_save();
-    fprintf(stderr, "[dim-layout] saved — restarting UI to apply\n");
-    ui_request_restart();
+    if (close_modal || reset_modal || !modal) return;
+    reset_modal = le_popup(modal, tr("Standaard dim-indeling?", "Default dim layout?"),
+                           tr("De dim-indeling wordt teruggezet en de app start opnieuw.", "The dim layout is reset and the app restarts."),
+                           tr("Annuleer", "Cancel"), on_reset_no,
+                           tr("Standaard terugzetten", "Reset to default"), on_reset_do, NULL, NULL);
 }
 
-/* A toolbar button: as wide as its text (at least min_w), in the bar's flex row. */
-static lv_obj_t * tb_btn(lv_obj_t * bar, int min_w, const char * txt,
-                         lv_event_cb_t cb, void * ud, uint32_t col) {
-    lv_obj_t * b = lv_btn_create(bar);
-    lv_obj_set_size(b, LV_SIZE_CONTENT, SY(BAR_H - 14));
-    lv_obj_set_style_min_width(b, min_w, 0);
-    lv_obj_set_style_pad_hor(b, SX(10), 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
-    lv_obj_t * l = lv_label_create(b);
-    lv_label_set_text(l, txt);
-#ifdef TOON1
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
-#endif
-    lv_obj_center(l);
-    return b;
-}
+static void dots_draw(lv_event_t * e) { le_draw_dots(lv_event_get_draw_ctx(e), &G); }
+static void on_bg_click(lv_event_t * e) { (void)e; if (sel >= 0 && !close_modal && !reset_modal) select_block(-1); }
 
 lv_obj_t * screen_dim_layout_editor_create(void) {
     lv_obj_t * scr = lv_obj_create(NULL);
@@ -706,90 +599,96 @@ lv_obj_t * screen_dim_layout_editor_create(void) {
 }
 
 void screen_dim_layout_editor_show(void) {
+    screen_layout_editor_discard();              /* a new session */
+    show_impl(0);
+}
+/* From the home editor's Dimscherm tab: open with the edits made so far. */
+void screen_dim_layout_editor_switch(void) { show_impl(1); }
+
+static void show_impl(int keep) {
     if (modal) lv_obj_del(modal);
-    modal = NULL; chooser_modal = NULL; sel = -1;
-    replace_idx = -1; confirm_modal = NULL; confirm_idx = -1;
-    drag_moved = 0; drag_last_col = -1; drag_last_row = -1;
-    for (int i = 0; i < DB_COUNT; i++) {
-        rects[i] = NULL;
-        edit_dim[i] = g_dim_blocks[i];
+    modal = NULL; chooser_modal = NULL; close_modal = NULL; reset_modal = NULL; fx = NULL; sel = -1;
+    save_btn = del_btn = app_btn = add_btn = reset_btn = NULL; n_ctl = 0;
+    mode_btn[0] = mode_btn[1] = NULL;
+    for (int i = 0; i < LE_TABS; i++) tab_btn[i] = NULL;
+    for (int i = 0; i < DB_COUNT; i++) rects[i] = NULL;
+    if (!(keep && have_copy)) {
+        for (int i = 0; i < DB_COUNT; i++) edit_dim[i] = g_dim_blocks[i];
+        have_copy = 1;
     }
 
-    modal = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(modal, SCR_W, SCR_H);
-    lv_obj_set_pos(modal, 0, 0);
-    lv_obj_set_style_bg_color(modal, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_bg_opa(modal, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(modal, 0, 0);
-    lv_obj_set_style_radius(modal, 0, 0);
-    lv_obj_set_style_pad_all(modal, 0, 0);
-    lv_obj_clear_flag(modal, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+    /* The page frame: title, subtitle, Opslaan and the X, on the display's top layer. */
+    pg = ui_page_create(tr("Dim indeling", "Dim layout"), UI_PAGE_OVERLAY);
+    modal = pg.root;
+    ui_page_set_on_close(&pg, on_page_close, NULL);
+    save_btn = ui_page_add_button_ex(&pg, tr("Opslaan", "Save"), on_save, NULL, UI_PAGE_BTN_ACCENT, 0);
+    le_mode_build(&pg, mode_btn, on_mode);
+    del_btn = le_header_icon(&pg, 0, LV_SYMBOL_TRASH, on_hide_sel);
+    app_btn = le_header_app(&pg, 1, tr("Kies app", "Choose app"), tr("Integratie", "Integration"), on_app);
+    le_grid_init(&G, &pg);
+    lv_obj_add_event_cb(pg.content, dots_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_obj_add_event_cb(pg.content, on_bg_click, LV_EVENT_CLICKED, NULL);
 
-    /* faint grid backdrop */
-    for (int c = 1; c < LAYOUT_COLS; c++) {
-        lv_obj_t * ln = lv_obj_create(modal);
-        lv_obj_remove_style_all(ln);
-        lv_obj_set_size(ln, 1, CANVAS_H);
-        lv_obj_set_pos(ln, c * CELL_W, 0);
-        lv_obj_set_style_bg_color(ln, lv_color_hex(THEME_BORDER), 0);
-        lv_obj_set_style_bg_opa(ln, LV_OPA_50, 0);
-        lv_obj_clear_flag(ln, LV_OBJ_FLAG_CLICKABLE);
-    }
-    for (int r = 1; r < LAYOUT_ROWS; r++) {
-        lv_obj_t * ln = lv_obj_create(modal);
-        lv_obj_remove_style_all(ln);
-        lv_obj_set_size(ln, SCR_W, 1);
-        lv_obj_set_pos(ln, 0, r * CELL_H);
-        lv_obj_set_style_bg_color(ln, lv_color_hex(THEME_BORDER), 0);
-        lv_obj_set_style_bg_opa(ln, LV_OPA_50, 0);
-        lv_obj_clear_flag(ln, LV_OBJ_FLAG_CLICKABLE);
-    }
+    fx = lv_obj_create(modal);                   /* dashed outlines and the move icon */
+    lv_obj_remove_style_all(fx);
+    lv_obj_set_size(fx, SCR_W, SCR_H);
+    lv_obj_set_pos(fx, 0, 0);
+    lv_obj_clear_flag(fx, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(fx, fx_draw, LV_EVENT_DRAW_POST, NULL);
 
     build_canvas_rects();
+    integ_tmr = lv_timer_create(integ_tick, 1000, NULL);   /* the app is chosen in another window */
 
-    /* bottom toolbar: the selection text on a strip at the top, the buttons in one row below
-     * it (as wide as their text, left to right), Opslaan at the right end */
-    lv_obj_t * bar = lv_obj_create(modal);
-    lv_obj_set_size(bar, SCR_W, BAR_H + HINT_H);
-    lv_obj_set_pos(bar, 0, SCR_H - BAR_H - HINT_H);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_border_color(bar, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(bar, settings.home_light_mode ? 1 : 0, 0);
-    lv_obj_set_style_radius(bar, 0, 0);
-    lv_obj_set_style_pad_all(bar, 0, 0);
-    lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
-
-    sel_lbl = lv_label_create(bar);
-    lv_obj_set_style_text_color(sel_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(sel_lbl, SF(14), 0);
-    lv_label_set_long_mode(sel_lbl, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(sel_lbl, SCR_W - SX(24));
-    lv_obj_set_pos(sel_lbl, SX(12), (HINT_H - lv_font_get_line_height(SF(14))) / 2 + 2);
-
-    lv_obj_t * row = lv_obj_create(bar);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, SCR_W, BAR_H);
-    lv_obj_set_pos(row, 0, HINT_H);
-    lv_obj_set_style_pad_hor(row, SX(8), 0);
-    lv_obj_set_style_pad_column(row, SX(6), 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-
-    tb_btn(row, SX(56), tr("Sluit", "Close"), on_cancel, NULL, 0x444444);
-    tb_btn(row, SX(40), "W-", on_resize, (void *)(intptr_t)0, 0x2a4060);
-    tb_btn(row, SX(40), "W+", on_resize, (void *)(intptr_t)1, 0x2a4060);
-    tb_btn(row, SX(40), "H-", on_resize, (void *)(intptr_t)2, 0x2a4060);
-    tb_btn(row, SX(40), "H+", on_resize, (void *)(intptr_t)3, 0x2a4060);
-    tb_btn(row, SX(70), tr("Vervang", "Replace"), on_replace_click, NULL, 0x2a5070);
-    tb_btn(row, SX(70), tr("Verberg", "Hide"), on_toggle_vis, NULL, 0x553355);
-    tb_btn(row, SX(64), tr("+ Blok", "+ Block"), open_add_modal, NULL, 0x2e5e6e);
-    tb_btn(row, SX(76), tr("Standaard", "Default"), on_reset, NULL, 0x665522);
-
-    lv_obj_t * gap = lv_obj_create(row);   /* pushes Opslaan to the right end */
-    lv_obj_remove_style_all(gap);
-    lv_obj_set_height(gap, 1);
-    lv_obj_set_flex_grow(gap, 1);
-    tb_btn(row, SX(80), tr("Opslaan", "Save"), on_save, NULL, 0x2e6e3a);
+    lv_obj_t * row = le_bottom_row(modal);
+    le_tabs_build(row, tab_btn, on_tab);
+    add_btn = le_bot_btn(row, tr("+ Tegel", "+ Tile"), open_add_modal, NULL);
+    lv_obj_t * rs = reset_btn = le_bot_btn(row, tr("Gebruik standaard", "Use default"), on_reset, NULL);
+    lv_obj_set_flex_grow(rs, 1);
     update_sel_label();
 }
+
+#ifdef SIM
+/* ---- test hooks for the sim self-test (sim.c, `layouttest`) ----------------------------------------- */
+int screen_dim_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch) {
+    if (!modal) return 0;
+    *x0 = G.x0; *y0 = G.y0; *cw = G.cw; *ch = G.ch;
+    return 1;
+}
+/* 0 Verplaats, 1 Formaat, 2 trash, 3 Opslaan, 4..7 tabs, 8 X, 9 the close popup, 10 Kies app, 11 + Tegel,
+ * 12 Gebruik standaard, 13 the reset popup, 14 the first button of the + Tegel list, 20+i the rect of block i */
+lv_obj_t * screen_dim_layout_editor_sim_obj(int which) {
+    if (!modal) return NULL;
+    if (which >= 20) return which - 20 < DB_COUNT ? rects[which - 20] : NULL;
+    switch (which) {
+    case 0: case 1: return mode_btn[which];
+    case 2: return del_btn;
+    case 3: return save_btn;
+    case 4: case 5: case 6: case 7: return tab_btn[which - 4];
+    case 8: return pg.close;
+    case 9: return close_modal;
+    case 10: return app_btn;
+    case 11: return add_btn;
+    case 12: return reset_btn;
+    case 13: return reset_modal;
+    case 14: {
+        lv_obj_t * card = chooser_modal ? lv_obj_get_child(chooser_modal, 0) : NULL;
+        lv_obj_t * grid = card ? lv_obj_get_child(card, 2) : NULL;
+        return grid ? lv_obj_get_child(grid, 0) : NULL;
+    }
+    }
+    return NULL;
+}
+lv_obj_t * screen_dim_layout_editor_sim_popup_btn(int i) {
+    lv_obj_t * m = close_modal ? close_modal : reset_modal;
+    if (!m) return NULL;
+    lv_obj_t * card = lv_obj_get_child(m, 0);
+    lv_obj_t * row = card ? lv_obj_get_child(card, 2) : NULL;
+    return row ? lv_obj_get_child(row, i) : NULL;
+}
+const char * screen_dim_layout_editor_sim_subtitle(void) { return modal && pg.subtitle ? lv_label_get_text(pg.subtitle) : ""; }
+int screen_dim_layout_editor_sim_block(int i, int * col, int * row, int * w, int * h) {   /* 1 = visible */
+    if (!modal || i < 0 || i >= DB_COUNT) return -1;
+    *col = edit_dim[i].col; *row = edit_dim[i].row; *w = edit_dim[i].w; *h = edit_dim[i].h;
+    return edit_dim[i].visible;
+}
+#endif

@@ -1,16 +1,18 @@
 /*
- * screen_layout_editor.c — "Indeling" (home-tile layout) editor. Phase 2.
+ * screen_layout_editor.c — "Indeling" (home-tile layout) editor.
  *
- * Full-screen modal that edits a working copy of the grid tiles of the three
- * home pages (layout.c; "Pagina" switches page). Drag a tile to move it: instead
- * of blocking an overlapping drop, the other tiles are pushed out of the way and
- * the grid re-packs upward (layout_reflow_push; a swap with the one tile dropped
- * on as fallback) — the moved tile stays where you drop it, and the reflow is
- * previewed live while you drag (green = fits, red = no room). W-/W+/H-/H+
- * resize the selected tile (also reflowing), "Verberg" hides/shows it, and
- * "+ Tegel" opens a palette to insert a tile at a chosen size (Klein/Half/Groot/
- * Breed). Save writes the layout and restarts the
- * UI to apply; Cancel discards. 1:1 on the real screen — WYSIWYG.
+ * A full page (ui_page overlay: title, Opslaan and the X in the header) that edits a working
+ * copy of the grid tiles of the home pages (layout.c). The tabs at the bottom switch page
+ * (Beginscherm, Pagina 2, Pagina 3) or go to the dim screen editor.
+ *
+ * Select a tile, then pick what a touch does with the Verplaats | Formaat switch in the header
+ * (grey while no tile is selected):
+ *   Verplaats  hold the tile, then drag it: the other tiles are pushed out of the way and the grid
+ *              re-packs (layout_reflow_push); green = fits, red = no room.
+ *   Formaat    a dashed outline with a + shows where the tile grows (only where the cells are free);
+ *              a - inside the tile takes the edge cell back (not below the type's minimum).
+ * Opslaan (grey until something changed) writes the layout and restarts the UI. The X asks what to
+ * do with changes: apply them, go on editing, or keep the old layout.
  */
 #include "lvgl/lvgl.h"
 #include "screens.h"
@@ -20,9 +22,14 @@
 #include "settings.h"
 #include "theme.h"
 #include "i18n.h"
+#include "ui_page.h"
+#include "ui_style.h"
+#include "layout_edit_ui.h"
+#include "layout_move.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <math.h>
 #include <unistd.h>
 
 #ifdef TOON1
@@ -32,19 +39,15 @@
 #  define SCR_W 1024
 #  define SCR_H 600
 #endif
-#define BAR_H  64
-/* A thin strip on top of the toolbar holds the selection text ("Tik een tegel ...", or the
- * tile and its size), so the buttons get the whole row: on Toon 1 the text used to run
- * into Opslaan and the buttons were cut to fixed widths. */
-#define HINT_H 24
-/* The editor canvas is the area ABOVE the toolbar, so a cell's height is based
- * on (SCR_H - BAR_H - HINT_H): all LAYOUT_ROWS rows fit above the bar and nothing is
- * hidden behind it. Width is unaffected (the bar is full-width at the bottom).
- * Only the editor's preview scaling changes — the saved layout (grid units) and
- * the real home rendering (layout_cell_px, full-screen) are untouched. */
-#define CANVAS_H (SCR_H - BAR_H - HINT_H)
-#define CELL_W (SCR_W / LAYOUT_COLS)
-#define CELL_H (CANVAS_H / LAYOUT_ROWS)
+/* The grid area sits between the page header and the bottom row (tabs and buttons). Geometry is
+ * set when the editor opens (ed_geometry), so it follows the header height of the device. Only the
+ * editor's preview scaling changes: the saved layout (grid units) and the real home rendering are
+ * untouched. */
+static le_grid_t G;   /* grid origin and cell size, px */
+#define g_cx0  G.x0
+#define g_cy0  G.y0
+#define CELL_W G.cw
+#define CELL_H G.ch
 
 static lv_obj_t * modal;
 static lv_obj_t * chooser;      /* the "+ Tegel" size/type palette, when open */
@@ -118,11 +121,23 @@ static const char * tile_label(int i) {
 }
 static int        replace_idx = -1;
 static int        edit_page = 0;   /* which page the editor is currently editing */
-static lv_obj_t * sel_lbl;
-static lv_obj_t * page_btn;        /* toolbar page-switch button (label shows current page) */
-static lv_obj_t * vis_btn = NULL;  /* toolbar hide/show toggle button */
+#define MODE_MOVE   LE_MODE_MOVE
+#define MODE_RESIZE LE_MODE_RESIZE
+static int        ed_mode = MODE_RESIZE;   /* what a touch on the selected tile does */
+static ui_page_t  pg;                      /* the page frame (modal is pg.root) */
+static lv_obj_t * save_btn;                /* header Opslaan: grey until something changed */
+static lv_obj_t * del_btn;                 /* header trash can: grey while no tile is selected */
+static lv_obj_t * mode_btn[2];             /* the Verplaats | Formaat switch */
+static lv_obj_t * tab_btn[LAYOUT_PAGES + 1]; /* bottom tabs: the pages, then Dimscherm */
+static lv_obj_t * fx;                      /* transparent layer: dashed outlines and the move icon */
+static lv_obj_t * ctl_obj[40];             /* + / - / trash buttons of the selected tile */
+static int        n_ctl;
+static lv_obj_t * close_modal;             /* "Sluiten zonder toepassen?" */
+static int        have_copy;               /* `edit` is a working copy that outlives the page: it stays while the dim editor is open */
+static void show_impl(int keep);   /* fwd */
 static void build_canvas_rects(void);   /* fwd */
 static void on_copy_p2(lv_event_t * e);  /* fwd */
+static void ed_msg(const char * text);   /* fwd: one line under the title */
 
 /* insert-palette size presets (grid units) */
 static const struct { const char * name; const char * name_en; int w, h; } SIZES[] = {
@@ -190,207 +205,222 @@ static int find_free_cell(int idx, int w, int h, int * oc, int * orow) {
     return 0;
 }
 
-/* Grid cell the rect's current pixel position rounds to, clamped on-screen. */
-static void snap_cell(int i, int * out_col, int * out_row) {
-    lv_obj_t * r = rects[i];
-    int w = edit.tiles[i].w, h = edit.tiles[i].h;
-    int col = (lv_obj_get_x(r) + CELL_W / 2) / CELL_W;
-    int row = (lv_obj_get_y(r) + CELL_H / 2) / CELL_H;
-    if (col < 0) col = 0;
-    if (row < 0) row = 0;
-    if (col + w > LAYOUT_COLS) col = LAYOUT_COLS - w;
-    if (row + h > LAYOUT_ROWS) row = LAYOUT_ROWS - h;
-    *out_col = col; *out_row = row;
-}
-
-/* Try moving tile i to (col,row) and re-pack the rest into `out`.
- * Returns 1 if the whole arrangement fits the grid. */
-static int trial_move(int i, int col, int row, layout_t * out) {
-    *out = edit;
-    out->tiles[i].col = col;
-    out->tiles[i].row = row;
-    if (layout_reflow_push(out, i)) return 1;
-
-    /* Swap fallback: If straight push/firstfit failed (e.g. tightly packed grid),
-     * see if we can cleanly swap `i` with the single tile it was dropped onto. */
-    int orig_col = edit.tiles[i].col;
-    int orig_row = edit.tiles[i].row;
-    int orig_w = edit.tiles[i].w;
-    int orig_h = edit.tiles[i].h;
-    int pg = edit.tiles[i].page;
-
-    int clash_idx = -1, clash_count = 0;
-    for (int k = 0; k < edit.count; k++) {
-        if (k == i) continue;
-        const layout_tile_t * t = &edit.tiles[k];
-        if (t->page != pg || !t->visible) continue;
-        if (col < t->col + t->w && t->col < col + orig_w &&
-            row < t->row + t->h && t->row < row + orig_h) {
-            clash_idx = k;
-            clash_count++;
-        }
-    }
-    if (clash_count == 1 && clash_idx >= 0) {
-        layout_t sw = edit;
-        sw.tiles[i].col = col;
-        sw.tiles[i].row = row;
-        sw.tiles[clash_idx].col = orig_col;
-        sw.tiles[clash_idx].row = orig_row;
-        /* Verify that neither tile clashes with any other tile on the page */
-        int ok = 1;
-        for (int k = 0; k < sw.count && ok; k++) {
-            if (!sw.tiles[k].visible || sw.tiles[k].page != pg) continue;
-            for (int j = k + 1; j < sw.count && ok; j++) {
-                if (!sw.tiles[j].visible || sw.tiles[j].page != pg) continue;
-                const layout_tile_t * a = &sw.tiles[k];
-                const layout_tile_t * b = &sw.tiles[j];
-                if (a->col < b->col + b->w && b->col < a->col + a->w &&
-                    a->row < b->row + b->h && b->row < a->row + a->h) {
-                    ok = 0;
-                }
-            }
-        }
-        if (ok) {
-            *out = sw;
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/* Position every rect EXCEPT `except` from layout `src` (used for live preview
- * of where the other tiles re-pack to while dragging). */
-static void preview_others(const layout_t * src, int except) {
-    for (int k = 0; k < edit.count; k++) {
-        if (k == except || !rects[k]) continue;
-        const layout_tile_t * t = &src->tiles[k];
-        lv_obj_set_pos(rects[k], t->col * CELL_W + 4, t->row * CELL_H + 4);
-    }
-}
+static void delete_tile(int i);   /* fwd */
+/* ---- looks of a tile --------------------------------------------------- */
+enum { RS_NORMAL = 0, RS_SELECTED, RS_LIFTED };
+static void rect_style(int i, int st) { le_rect_style(rects[i], st); }
 
 static void select_tile(int i) {
     sel = i;
-    for (int k = 0; k < edit.count; k++) {
-        if (!rects[k]) continue;
-        lv_obj_set_style_border_width(rects[k], k == i ? 4 : 0, 0);
-        lv_obj_set_style_border_color(rects[k], lv_color_hex(0xffffff), 0);
-    }
+    for (int k = 0; k < edit.count; k++) rect_style(k, k == i ? RS_SELECTED : RS_NORMAL);
     update_sel_label();
 }
 
-static int drag_last_col = -1, drag_last_row = -1;
-static layout_t drag_preview;
-static int       drag_preview_ok;
-static int       long_pressed;            /* held long enough on this press */
-static int       drag_moved;              /* finger moved → it's a drag, never a delete */
-static int       press_x0, press_y0;      /* rect pixel pos when the press started */
-static void show_delete_confirm(int i);   /* fwd */
-
+/* A touch on a tile selects it. Moving goes with the dashed tiles (see ctl_rebuild), not with dragging. */
 static void rect_event(lv_event_t * e) {
-    lv_event_code_t code = lv_event_get_code(e);
-    lv_obj_t * r = lv_event_get_target(e);
-    int i = (int)(intptr_t)lv_obj_get_user_data(r);
-    if (code == LV_EVENT_PRESSED) {
-        select_tile(i);
-        drag_last_col = drag_last_row = -1;
-        long_pressed = drag_moved = 0;
-        press_x0 = lv_obj_get_x(r); press_y0 = lv_obj_get_y(r);
-    } else if (code == LV_EVENT_LONG_PRESSED) {
-        /* Just mark it. The delete is offered on RELEASE and only if the tile was
-         * NOT dragged, so a long-press-then-drag stays a drag, never a delete. */
-        long_pressed = 1;
-    } else if (code == LV_EVENT_PRESSING) {
-        lv_indev_t * in = lv_indev_get_act();
-        lv_point_t v; lv_indev_get_vect(in, &v);
-        lv_obj_set_pos(r, lv_obj_get_x(r) + v.x, lv_obj_get_y(r) + v.y);
-        int dx = lv_obj_get_x(r) - press_x0, dy = lv_obj_get_y(r) - press_y0;
-        if (dx < 0) dx = -dx;
-        if (dy < 0) dy = -dy;
-        if (dx > 10 || dy > 10) drag_moved = 1;   /* moved enough → it's a drag */
-        if (!drag_moved) return;                  /* still a tap: don't preview/re-pack */
-        /* Re-evaluate only when the snap target cell changes — cheap + smooth. */
-        int col, row; snap_cell(i, &col, &row);
-        if (col != drag_last_col || row != drag_last_row) {
-            drag_last_col = col; drag_last_row = row;
-            drag_preview_ok = trial_move(i, col, row, &drag_preview);
-            lv_obj_set_style_border_width(r, 4, 0);
-            lv_obj_set_style_border_color(r,
-                lv_color_hex(drag_preview_ok ? 0x33dd66 : 0xdd4444), 0);
-            /* Live re-pack the other tiles (or snap them back if it won't fit). */
-            preview_others(drag_preview_ok ? &drag_preview : &edit, i);
-        }
-    } else if (code == LV_EVENT_RELEASED) {
-        if (long_pressed && !drag_moved) {   /* held in place, no drag → confirm delete */
-            for (int k = 0; k < edit.count; k++) if (rects[k]) place_rect(k);
-            select_tile(i);
-            show_delete_confirm(i);
-            drag_last_col = drag_last_row = -1;
-            return;
-        }
-        if (!drag_moved) {                   /* a plain tap → just select, no move */
-            place_rect(i);                   /* undo any sub-threshold jitter */
-            select_tile(i);                  /* selection persists for the W+/H+ buttons */
-            drag_last_col = drag_last_row = -1;
-            return;
-        }
-        int col, row; snap_cell(i, &col, &row);
-        layout_t res;
-        if (trial_move(i, col, row, &res)) edit = res;   /* commit re-packed layout */
-        /* else: edit untouched → everything snaps back to where it was */
-        for (int k = 0; k < edit.count; k++) if (rects[k]) place_rect(k);
-        select_tile(i);
-        drag_last_col = drag_last_row = -1;
-    } else if (code == LV_EVENT_PRESS_LOST) {
-        /* touch interrupted mid-press: restore tiles + keep the selection, so we
-         * never leave a stuck green-border / half-dragged state. */
-        for (int k = 0; k < edit.count; k++) if (rects[k]) place_rect(k);
-        select_tile(i);
-        drag_last_col = drag_last_row = -1;
-    }
+    if (lv_event_get_code(e) != LV_EVENT_PRESSED) return;
+    int i = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target(e));
+    if (sel != i) select_tile(i);
 }
 
 static void place_rect(int i) {
     layout_tile_t * t = &edit.tiles[i];
     lv_obj_t * r = rects[i];
     if (!r) return;
-    lv_obj_set_pos(r, t->col * CELL_W + 4, t->row * CELL_H + 4);
-    lv_obj_set_size(r, t->w * CELL_W - 8, t->h * CELL_H - 8);
-    lv_obj_set_style_bg_opa(r, t->visible ? LV_OPA_COVER : 60, 0);
+    lv_obj_set_pos(r, g_cx0 + t->col * CELL_W + 3, g_cy0 + t->row * CELL_H + 3);
+    lv_obj_set_size(r, t->w * CELL_W - 6, t->h * CELL_H - 6);
 }
 
-/* Build the draggable rect for tile i (visible tiles on edit_page only). */
+/* Build the rect for tile i (visible tiles on edit_page only): a card with the tile's name. */
 static void create_rect(int i) {
     layout_tile_t * t = &edit.tiles[i];
     if (t->page != edit_page || !t->visible) { rects[i] = NULL; return; }
     lv_obj_t * r = lv_obj_create(modal);
     rects[i] = r;
     lv_obj_set_user_data(r, (void *)(intptr_t)i);
-    lv_obj_set_style_bg_color(r, lv_color_hex(TYPE_COL[t->type % LT_COUNT]), 0);
-    lv_obj_set_style_radius(r, 10, 0);
+    lv_obj_set_style_radius(r, LE_TILE_R, 0);
     lv_obj_set_style_pad_all(r, 4, 0);
+    lv_obj_set_style_shadow_width(r, 0, 0);
     /* SCROLL_CHAIN off too: without it, dragging a tile is forwarded as a scroll
-     * gesture up to the scrollable home screen behind the modal, so the whole
-     * screen scrolls along with the drag. */
+     * gesture up to the scrollable screen behind the editor. */
     lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
     lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(r, rect_event, LV_EVENT_ALL, NULL);
     lv_obj_t * l = lv_label_create(r);
     lv_label_set_text(l, tile_label(i));
-    lv_obj_set_style_text_color(l, lv_color_hex(0x0a121e), 0);
-    lv_obj_set_style_text_font(l, SF(14), 0);
-    lv_obj_align(l, LV_ALIGN_TOP_LEFT, 2, 2);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, 2, 0);
+    rect_style(i, i == sel ? RS_SELECTED : RS_NORMAL);
     place_rect(i);
 }
 
-static void update_sel_label(void) {
-    if (!sel_lbl) return;
-    if (vis_btn) {
-        lv_obj_t * l = lv_obj_get_child(vis_btn, 0);
-        if (l) lv_label_set_text(l, tr("Verberg", "Hide"));
+/* ---- Formaat and Verplaats: the buttons and dashed tiles of the selected tile ----- */
+#define D_RIGHT  LE_D_RIGHT
+#define D_LEFT   LE_D_LEFT
+#define D_BOTTOM LE_D_BOTTOM
+#define D_TOP    LE_D_TOP
+enum { ACT_GROW = 0, ACT_SHRINK = 4, ACT_STEP = 8, ACT_JUMP = 16 };   /* + D_xxx (ACT_STEP + LM_xxx) or the jump number */
+
+static int cells_free(int col, int row, int w, int h) {
+    if (col < 0 || row < 0 || col + w > LAYOUT_COLS || row + h > LAYOUT_ROWS) return 0;
+    return !would_overlap(sel, col, row, w, h);
+}
+/* The strip of cells that tile `sel` takes when it grows in direction d is free and on the grid. */
+static int grow_ok(int d) {
+    if (sel < 0 || sel >= edit.count) return 0;
+    const layout_tile_t * t = &edit.tiles[sel];
+    switch (d) {
+    case D_RIGHT:  return cells_free(t->col + t->w, t->row, 1, t->h);
+    case D_LEFT:   return cells_free(t->col - 1, t->row, 1, t->h);
+    case D_BOTTOM: return cells_free(t->col, t->row + t->h, t->w, 1);
+    default:       return cells_free(t->col, t->row - 1, t->w, 1);
     }
-    if (sel < 0) { lv_label_set_text(sel_lbl, tr("Tik een tegel om te selecteren", "Tap a tile to select")); return; }
+}
+/* The tile may lose its edge row or column when it stays at least the minimum of its type. */
+static int shrink_ok(int d) {
+    if (sel < 0 || sel >= edit.count) return 0;
+    const layout_tile_t * t = &edit.tiles[sel];
+    int mw, mh; layout_type_min(t->type, &mw, &mh);
+    if (mw < 1) mw = 1;
+    if (mh < 1) mh = 1;
+    return (d == D_RIGHT || d == D_LEFT) ? t->w > mw : t->h > mh;
+}
+
+/* Verplaats: the places the selected tile can go (layout_move.c): a step in each free direction, and a
+ * jump to every free region it cannot walk to. Filled by move_options(), used by the buttons and the
+ * dashed tiles. */
+#define MV_MAX_JUMPS 8
+static lm_step_t mv_step[4], mv_jump[MV_MAX_JUMPS];
+static int mv_ns, mv_nj;
+static void move_options(void) {
+    mv_ns = mv_nj = 0;
+    if (sel < 0 || sel >= edit.count || ed_mode != MODE_MOVE || !rects[sel]) return;
+    lm_rect_t o[LAYOUT_MAX_TILES]; int n = 0;
+    for (int k = 0; k < edit.count; k++) {
+        const layout_tile_t * t = &edit.tiles[k];
+        if (k == sel || !t->visible || t->page != edit_page) continue;
+        o[n++] = (lm_rect_t){ t->col, t->row, t->w, t->h };
+    }
+    const layout_tile_t * s = &edit.tiles[sel];
+    lm_rect_t self = { s->col, s->row, s->w, s->h };
+    mv_ns = lm_steps(o, n, &self, mv_step);
+    mv_nj = lm_jumps(o, n, &self, mv_jump, MV_MAX_JUMPS);
+}
+
+static void on_ctl(lv_event_t * e) {
+    int a = (int)(intptr_t)lv_event_get_user_data(e);
+    if (sel < 0 || sel >= edit.count) return;
     layout_tile_t * t = &edit.tiles[sel];
-    lv_label_set_text_fmt(sel_lbl, "%s  %dx%d", tile_label(sel), t->w, t->h);
+    if (a >= ACT_JUMP) {
+        int k = a - ACT_JUMP;
+        if (k < 0 || k >= mv_nj) return;
+        t->col = mv_jump[k].col; t->row = mv_jump[k].row;
+    } else if (a >= ACT_STEP) {
+        int d = a - ACT_STEP, k = 0;
+        while (k < mv_ns && mv_step[k].dir != d) k++;
+        if (k == mv_ns) return;
+        t->col = mv_step[k].col; t->row = mv_step[k].row;
+    } else if (a >= ACT_GROW && a < ACT_SHRINK) {
+        if (!grow_ok(a)) return;
+        if (a == D_RIGHT) t->w++;
+        else if (a == D_LEFT) { t->col--; t->w++; }
+        else if (a == D_BOTTOM) t->h++;
+        else { t->row--; t->h++; }
+    } else {
+        int d = a - ACT_SHRINK;
+        if (!shrink_ok(d)) return;
+        if (d == D_RIGHT) t->w--;
+        else if (d == D_LEFT) { t->col++; t->w--; }
+        else if (d == D_BOTTOM) t->h--;
+        else { t->row++; t->h--; }
+    }
+    place_rect(sel);
+    update_sel_label();
+}
+
+static void ctl_clear(void) {
+    for (int i = 0; i < n_ctl; i++) if (ctl_obj[i]) lv_obj_del(ctl_obj[i]);
+    n_ctl = 0;
+}
+static void ctl_push(lv_obj_t * o) {
+    if (n_ctl < (int)(sizeof ctl_obj / sizeof ctl_obj[0])) ctl_obj[n_ctl++] = o; else lv_obj_del(o);
+}
+static void ctl_add(int cx, int cy, int plus, int act) {
+    ctl_push(le_round_btn(modal, cx, cy, plus, on_ctl, (void *)(intptr_t)act));
+}
+/* A touch target over x,y,w,h with a blue icon in the middle. */
+static void ctl_target(int x, int y, int w, int h, const char * symbol, int act) {
+    ctl_push(le_target(modal, x, y, w, h, on_ctl, (void *)(intptr_t)act));
+    ctl_push(le_round_icon(modal, x + w / 2, y + h / 2, symbol, NULL, NULL));
+}
+
+/* The buttons of the selected tile.
+ * Formaat: a + in every free neighbour strip and a - inside the tile at every edge that can move in.
+ * Verplaats: an arrow in the cell of every step, a place icon on every jump tile; or a note when there is
+ * nowhere to go. */
+static void ctl_rebuild(void) {
+    ctl_clear();
+    move_options();
+    if (sel < 0 || sel >= edit.count || !rects[sel]) {
+        for (int k = 0; k < edit.count; k++)
+            if (rects[k] && lv_obj_get_child(rects[k], 0)) lv_obj_align(lv_obj_get_child(rects[k], 0), LV_ALIGN_TOP_LEFT, 2, 0);
+        return;
+    }
+    const layout_tile_t * t = &edit.tiles[sel];
+    const int tx = g_cx0 + t->col * CELL_W + 3, ty = g_cy0 + t->row * CELL_H + 3;
+    const int tw = t->w * CELL_W - 6, th = t->h * CELL_H - 6;
+    int cx, cy;
+    if (ed_mode == MODE_RESIZE) {
+        for (int d = 0; d < 4; d++) {
+            if (grow_ok(d))   { le_plus_pos(&G, d, tx, ty, tw, th, &cx, &cy); ctl_add(cx, cy, 1, ACT_GROW + d); }
+        }
+        for (int d = 0; d < 4; d++) {
+            if (shrink_ok(d)) { le_minus_pos(d, tx, ty, tw, th, &cx, &cy);    ctl_add(cx, cy, 0, ACT_SHRINK + d); }
+        }
+    } else {
+        for (int i = 0; i < mv_ns; i++) {              /* the cell the tile moves into is the touch target */
+            int d = mv_step[i].dir;
+            int x = tx - 3, y = ty - 3, w = tw + 6, h = th + 6;   /* the tile's own cells */
+            const char * sym;
+            if (d == LM_RIGHT)       { x += w;        w = CELL_W; sym = LV_SYMBOL_RIGHT; }
+            else if (d == LM_LEFT)   { x -= CELL_W;   w = CELL_W; sym = LV_SYMBOL_LEFT; }
+            else if (d == LM_BOTTOM) { y += h;        h = CELL_H; sym = LV_SYMBOL_DOWN; }
+            else                     { y -= CELL_H;   h = CELL_H; sym = LV_SYMBOL_UP; }
+            ctl_target(x, y, w, h, sym, ACT_STEP + d);
+        }
+        for (int k = 0; k < mv_nj; k++)                 /* a jump tile is the whole tile at the new place */
+            ctl_target(g_cx0 + mv_jump[k].col * CELL_W + 3, g_cy0 + mv_jump[k].row * CELL_H + 3, tw, th, LV_SYMBOL_DOWNLOAD, ACT_JUMP + k);
+        if (mv_ns + mv_nj == 0)
+            ctl_push(le_banner(modal, tr("Verklein of verwijder eerst een tegel om ruimte te maken",
+                                         "Make a tile smaller or delete one to make room")));
+    }
+    /* a thin tile (one row) has no room for its name next to a - at the left edge */
+    for (int k = 0; k < edit.count; k++) {
+        if (!rects[k]) continue;
+        lv_obj_t * l = lv_obj_get_child(rects[k], 0);
+        if (l) lv_obj_align(l, LV_ALIGN_TOP_LEFT, (k == sel && ed_mode == MODE_RESIZE && th < 2 * CELL_H && shrink_ok(D_LEFT)) ? le_ctl_d() + 8 : 2, 0);
+    }
+}
+
+/* The dashed outline of every growth the selected tile can make (Formaat), or of every place it can go
+ * (Verplaats; the part inside the tile itself is left out). */
+static void fx_draw(lv_event_t * e) {
+    lv_draw_ctx_t * dc = lv_event_get_draw_ctx(e);
+    if (sel < 0 || sel >= edit.count || !rects[sel]) return;
+    const layout_tile_t * t = &edit.tiles[sel];
+    float X = g_cx0 + t->col * CELL_W + 3, Y = g_cy0 + t->row * CELL_H + 3;
+    float W = t->w * CELL_W - 6, H = t->h * CELL_H - 6;
+    if (ed_mode == MODE_RESIZE) {
+        for (int d = 0; d < 4; d++) if (grow_ok(d)) le_draw_grow_outline(dc, &G, d, X, Y, W, H);
+    } else {
+        lv_area_t hide = { (lv_coord_t)X, (lv_coord_t)Y, (lv_coord_t)(X + W), (lv_coord_t)(Y + H) };
+        for (int i = 0; i < mv_ns; i++)
+            le_draw_dashed_rect(dc, g_cx0 + mv_step[i].col * CELL_W + 3, g_cy0 + mv_step[i].row * CELL_H + 3, W, H, &hide);
+        for (int k = 0; k < mv_nj; k++)
+            le_draw_dashed_rect(dc, g_cx0 + mv_jump[k].col * CELL_W + 3, g_cy0 + mv_jump[k].row * CELL_H + 3, W, H, NULL);
+    }
 }
 
 /* ---- insert palette ("+ Tegel") --------------------------------------- */
@@ -416,7 +446,7 @@ static void do_insert(int type, int w, int h) {
                 s.tiles[k].col = 0;
                 s.tiles[k].row = 0;
                 if (!layout_reflow_push(&s, k)) {
-                    lv_label_set_text(sel_lbl, tr("Geen ruimte - kies een kleinere grootte of verberg iets", "No room - pick smaller size or hide something"));
+                    ed_msg(tr("Geen ruimte - kies een kleinere grootte of verberg iets", "No room - pick smaller size or hide something"));
                     return;
                 }
             }
@@ -427,7 +457,7 @@ static void do_insert(int type, int w, int h) {
         }
     }
 
-    if (edit.count >= LAYOUT_MAX_TILES) { lv_label_set_text(sel_lbl, tr("Maximum bereikt", "Maximum reached")); return; }
+    if (edit.count >= LAYOUT_MAX_TILES) { ed_msg(tr("Maximum bereikt", "Maximum reached")); return; }
     int i = edit.count;
     int c, r;
     g_bind[i][0] = 0;                          /* a new tile: no app (on_app_pick sets one) */
@@ -441,7 +471,7 @@ static void do_insert(int type, int w, int h) {
                                       .w = w, .h = h, .visible = 1, .slot = -1 };
         s.count++;
         if (!layout_reflow_push(&s, i)) {
-            lv_label_set_text(sel_lbl, tr("Geen ruimte - kies een kleinere tegel of verberg er een", "No room - pick a smaller tile or hide one"));
+            ed_msg(tr("Geen ruimte - kies een kleinere tegel of verberg er een", "No room - pick a smaller tile or hide one"));
             return;
         }
         edit = s;
@@ -591,7 +621,7 @@ static void on_chooser_close(lv_event_t * e) { (void)e; close_chooser(); }
 static void on_add(lv_event_t * e) {
     (void)e;
     if (chooser) return;
-    if (replace_idx < 0 && edit.count >= LAYOUT_MAX_TILES) { lv_label_set_text(sel_lbl, tr("Maximum bereikt", "Maximum reached")); return; }
+    if (replace_idx < 0 && edit.count >= LAYOUT_MAX_TILES) { ed_msg(tr("Maximum bereikt", "Maximum reached")); return; }
 
     chooser = lv_obj_create(modal);
     lv_obj_set_size(chooser, SCR_W * 72 / 100, SCR_H * 84 / 100);
@@ -659,72 +689,6 @@ static void on_add(lv_event_t * e) {
     lv_obj_center(cl);
 }
 
-/* ---- toolbar actions -------------------------------------------------- */
-static void on_resize(lv_event_t * e) {
-    if (sel < 0) return;
-    int d = (int)(intptr_t)lv_event_get_user_data(e);   /* 0:w- 1:w+ 2:h- 3:h+ */
-    layout_tile_t * t = &edit.tiles[sel];
-    int w = t->w, h = t->h, col = t->col, row = t->row;
-    int mw, mh; layout_type_min(t->type, &mw, &mh);
-    if (mw < 1) mw = 1;
-    if (mh < 1) mh = 1;
-    if (d == 0 && w > mw) w--;                       /* W-: shrink from the right */
-    if (d == 1) {                                    /* W+: grow right, or left if at the edge */
-        if (col + w < LAYOUT_COLS) w++;
-        else if (col > 0) { col--; w++; }            /* right edge → extend leftward instead */
-    }
-    if (d == 2 && h > mh) h--;                        /* H- */
-    if (d == 3) {                                    /* H+: grow down, or up if at the edge */
-        if (row + h < LAYOUT_ROWS) h++;
-        else if (row > 0) { row--; h++; }
-    }
-    if (w == t->w && h == t->h && col == t->col && row == t->row) {
-        lv_label_set_text(sel_lbl, tr("Kan niet verder - min. grootte of schermrand bereikt", "Can't go further - min. size or screen edge reached"));
-        return;
-    }
-    /* Re-pack the rest around the new size; revert if it can't be made to fit. */
-    layout_t s = edit;
-    s.tiles[sel].w = w; s.tiles[sel].h = h; s.tiles[sel].col = col; s.tiles[sel].row = row;
-    if (layout_reflow_push(&s, sel)) {
-        edit = s;
-        for (int k = 0; k < edit.count; k++) if (rects[k]) place_rect(k);
-        select_tile(sel);   /* keep the selection visible on the resized tile */
-    } else {
-        /* Fallback: if growing right/down failed to fit, try extending left/up if there is room */
-        int alt_ok = 0;
-        if (d == 1 && t->col > 0) {
-            s = edit;
-            s.tiles[sel].col = t->col - 1; s.tiles[sel].w = t->w + 1;
-            s.tiles[sel].row = t->row;     s.tiles[sel].h = t->h;
-            if (layout_reflow_push(&s, sel)) alt_ok = 1;
-        } else if (d == 3 && t->row > 0) {
-            s = edit;
-            s.tiles[sel].row = t->row - 1; s.tiles[sel].h = t->h + 1;
-            s.tiles[sel].col = t->col;     s.tiles[sel].w = t->w;
-            if (layout_reflow_push(&s, sel)) alt_ok = 1;
-        }
-        if (alt_ok) {
-            edit = s;
-            for (int k = 0; k < edit.count; k++) if (rects[k]) place_rect(k);
-            select_tile(sel);
-        } else {
-            lv_label_set_text(sel_lbl, tr("Kan niet verder - geen ruimte om te vergroten", "Can't go further - no room to enlarge"));
-        }
-    }
-    update_sel_label();
-}
-static void on_toggle_vis(lv_event_t * e) {
-    (void)e;
-    if (sel < 0 || sel >= edit.count) return;
-    layout_tile_t * t = &edit.tiles[sel];
-    t->visible = 0;
-    if (rects[sel]) {
-        lv_obj_del(rects[sel]);
-        rects[sel] = NULL;
-    }
-    sel = -1;
-    update_sel_label();
-}
 /* Remove tile `i` entirely (not just hide it): frees its grid cell AND its type,
  * so a smaller tile of any type can be added in its place. Keeps the parallel
  * edit.tiles[]/rects[] arrays in sync by compacting both. */
@@ -743,68 +707,6 @@ static void delete_tile(int i) {
     update_sel_label();
 }
 
-/* Confirm dialog (also opened by a long-press on a tile). */
-static int        confirm_idx = -1;
-static lv_obj_t * confirm_modal;
-static void confirm_close(void) { if (confirm_modal) { lv_obj_del(confirm_modal); confirm_modal = NULL; } confirm_idx = -1; }
-static void on_confirm_cancel(lv_event_t * e) { (void)e; confirm_close(); }
-static void on_confirm_ok(lv_event_t * e) { (void)e; int i = confirm_idx; confirm_close(); delete_tile(i); }
-static void on_confirm_replace(lv_event_t * e) { (void)e; int i = confirm_idx; confirm_close(); replace_idx = i; on_add(NULL); }
-
-static void show_delete_confirm(int i) {
-    if (confirm_modal || i < 0 || i >= edit.count) return;
-    confirm_idx = i;
-    confirm_modal = lv_obj_create(modal);          /* full-screen input-capturing backdrop */
-    lv_obj_set_size(confirm_modal, SCR_W, SCR_H);
-    lv_obj_set_pos(confirm_modal, 0, 0);
-    lv_obj_set_style_bg_color(confirm_modal, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(confirm_modal, LV_OPA_60, 0);
-    lv_obj_set_style_border_width(confirm_modal, 0, 0);
-    lv_obj_clear_flag(confirm_modal, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
-
-    lv_obj_t * card = lv_obj_create(confirm_modal);
-    lv_obj_set_size(card, SCR_W * 62 / 100, 180);
-    lv_obj_center(card);
-    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_border_color(card, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(card, 2, 0);
-    lv_obj_set_style_radius(card, 12, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t * t = lv_label_create(card);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(t, SF(18), 0);
-    lv_label_set_text_fmt(t, tr("%s aanpassen of verwijderen?", "Change or delete %s?"), tile_label(i));
-    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 16);
-
-    lv_obj_t * ca = lv_btn_create(card);
-    lv_obj_set_size(ca, SX(130), SY(50));
-    lv_obj_align(ca, LV_ALIGN_BOTTOM_LEFT, SX(10), SY(-14));
-    lv_obj_set_style_bg_color(ca, lv_color_hex(0x444444), 0);
-    lv_obj_add_event_cb(ca, on_confirm_cancel, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cal = lv_label_create(ca); lv_label_set_text(cal, tr("Annuleer", "Cancel")); lv_obj_center(cal);
-
-    lv_obj_t * rep = lv_btn_create(card);
-    lv_obj_set_size(rep, SX(170), SY(50));
-    lv_obj_align(rep, LV_ALIGN_BOTTOM_MID, 0, SY(-14));
-    lv_obj_set_style_bg_color(rep, lv_color_hex(0x2a5070), 0);
-    lv_obj_add_event_cb(rep, on_confirm_replace, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * repl = lv_label_create(rep); lv_label_set_text(repl, tr("Vervang type", "Change type")); lv_obj_center(repl);
-
-    lv_obj_t * del = lv_btn_create(card);
-    lv_obj_set_size(del, SX(130), SY(50));
-    lv_obj_align(del, LV_ALIGN_BOTTOM_RIGHT, SX(-10), SY(-14));
-    lv_obj_set_style_bg_color(del, lv_color_hex(0x6e2e2e), 0);
-    lv_obj_add_event_cb(del, on_confirm_ok, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * dl = lv_label_create(del); lv_label_set_text(dl, tr("Verwijder", "Delete")); lv_obj_center(dl);
-}
-
-/* Toolbar "Verwijder" — routes through the same confirm dialog as the long-press. */
-static void on_delete_tile(lv_event_t * e) {
-    (void)e;
-    if (sel < 0) { lv_label_set_text(sel_lbl, tr("Tik eerst een tegel", "Tap a tile first")); return; }
-    show_delete_confirm(sel);
-}
 static void on_reset(lv_event_t * e) {
     (void)e;
     /* Recover a messy layout straight from the GUI: restore the built-in default
@@ -919,7 +821,7 @@ static void on_preset_load(lv_event_t * e) {
     snprintf(settings.active_layout, sizeof settings.active_layout, "%s", name);
     layout_load_named(name);          /* → g_layout */
     preset_mgr_close();
-    screen_layout_editor_show();      /* re-open the editor on the loaded layout */
+    show_impl(0);                     /* re-open the editor on the loaded layout */
 }
 /* "Startscherm" — make this preset the one shown on home, right now: persist it
  * as the active layout, enable custom layout, and restart so home boots from it.
@@ -1065,12 +967,32 @@ static void open_preset_mgr(lv_event_t * e) {
     lv_obj_add_event_cb(cl, on_preset_close, LV_EVENT_CLICKED, NULL);
     lv_obj_t * cll = lv_label_create(cl); lv_label_set_text(cll, tr("Sluit", "Close")); lv_obj_center(cll);
 }
-static void on_cancel(lv_event_t * e) {
-    (void)e;
-    /* Close the editor and return to the screen underneath (Settings). Deleting
-     * `modal` also frees any open sub-modals (they're its children); NULL their
-     * static handles too so a stale non-NULL pointer can't block a later re-open
-     * or get dereferenced after free. */
+/* ---- page frame: header switch, tabs, close popup ---------------------- */
+
+/* True when the working copy differs from the layout that is in use. */
+static int home_diff(void) {
+    if (edit.count != g_layout.count) return 1;
+    for (int i = 0; i < edit.count; i++) {
+        const layout_tile_t * a = &edit.tiles[i], * b = &g_layout.tiles[i];
+        if (a->type != b->type || a->page != b->page || a->col != b->col || a->row != b->row ||
+            a->w != b->w || a->h != b->h || a->visible != b->visible || a->slot != b->slot) return 1;
+    }
+    return 0;
+}
+
+int screen_layout_editor_changed(void) { return have_copy && home_diff(); }
+/* Something changed in this editor or in the dim editor (they are one editing session). */
+static int any_changed(void) { return screen_layout_editor_changed() || screen_dim_layout_editor_changed(); }
+
+static void ed_msg(const char * text) {
+    if (!modal) return;
+    le_set_subtitle(&pg, text);
+}
+
+static void destroy_ui(void) {
+    /* Close the editor and return to the screen underneath. Deleting `modal` also frees every
+     * open sub-modal and button (they are its children); NULL the static handles too so a stale
+     * pointer can't block a later re-open or get dereferenced after free. */
     close_chooser();
     if (modal) { lv_obj_del(modal); modal = NULL; }
     for (int i = 0; i < LAYOUT_MAX_TILES; i++) rects[i] = NULL;
@@ -1078,19 +1000,33 @@ static void on_cancel(lv_event_t * e) {
     chooser = type_grid = NULL;
     preset_mgr = preset_list = NULL;
     name_modal = name_ta = NULL;
-    confirm_modal = NULL; confirm_idx = -1;
+    close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL;
+    mode_btn[0] = mode_btn[1] = NULL;
+    for (int i = 0; i < LE_TABS; i++) tab_btn[i] = NULL;
+    n_ctl = 0;
+    memset(&pg, 0, sizeof pg);
     sel = -1;
-    sel_lbl = NULL;
-    page_btn = NULL;
-    vis_btn = NULL;
+}
+/* Close for good: the working copies of this editor and of the dim editor are dropped. */
+static void on_cancel(lv_event_t * e) {
+    (void)e;
+    destroy_ui();
+    have_copy = 0;
+    screen_dim_layout_editor_discard();
 }
 void screen_layout_editor_close(void) { on_cancel(NULL); }
-static void on_save(lv_event_t * e) {
-    (void)e;
+void screen_layout_editor_discard(void) { have_copy = 0; }
+void screen_layout_editor_commit(void) {
+    if (!have_copy) return;
     g_layout = edit;
     bind_apply(&edit);                           /* the tiles' apps onto the slots they will show */
     layout_save_named(settings.active_layout);   /* save to the ACTIVE preset */
     settings_save();
+}
+static void on_save(lv_event_t * e) {
+    (void)e;
+    screen_layout_editor_commit();
+    screen_dim_layout_editor_commit();           /* one session: the dim layout goes along */
     /* Apply by restarting the UI (ui_launcher.sh respawns us) — same clean path
      * the "Restart UI" tile uses; the new layout is read on boot. */
     fprintf(stderr, "[layout] saved preset '%s' — restarting UI to apply\n",
@@ -1098,44 +1034,90 @@ static void on_save(lv_event_t * e) {
     ui_request_restart();
 }
 
-/* A toolbar button: as wide as its text (at least min_w), in the bar's flex row. */
-static lv_obj_t * tb_btn(lv_obj_t * bar, int min_w, const char * txt,
-                         lv_event_cb_t cb, void * ud, uint32_t col) {
-    lv_obj_t * b = lv_btn_create(bar);
-    lv_obj_set_size(b, LV_SIZE_CONTENT, SY(BAR_H - 14));
-    lv_obj_set_style_min_width(b, min_w, 0);
-    lv_obj_set_style_pad_hor(b, SX(10), 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
-    lv_obj_t * l = lv_label_create(b);
-    lv_label_set_text(l, txt);
-#ifdef TOON1
-    /* Ten buttons and Opslaan on 800 px: a smaller label keeps them on one row. */
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
-#endif
-    lv_obj_center(l);
-    return b;
+/* The close popup: the X (or the Dimscherm tab) with unsaved changes. */
+static void close_popup_del(void) { if (close_modal) { lv_obj_del(close_modal); close_modal = NULL; } }
+static void on_close_apply(lv_event_t * e) { (void)e; on_save(NULL); }
+static void on_close_continue(lv_event_t * e) { (void)e; close_popup_del(); }
+static void on_close_keep_old(lv_event_t * e) {
+    (void)e;
+    on_cancel(NULL);                             /* the working copies are dropped, nothing is saved */
+}
+static void show_close_popup(void) {
+    if (close_modal || !modal) return;
+    close_modal = le_popup(modal, tr("Sluiten zonder toepassen?", "Close without applying?"),
+                           tr("Je wijzigingen gaan verloren. De oude indeling blijft.", "Your changes are lost. The old layout stays."),
+                           tr("Wijzigingen toepassen", "Apply changes"), on_close_apply,
+                           tr("Verder bewerken", "Keep editing"), on_close_continue,
+                           tr("Behoud oude indeling", "Keep old layout"), on_close_keep_old);
+}
+/* The X of the page: close at once when nothing changed, else ask. */
+static int on_page_close(void * ud) {
+    (void)ud;
+    if (close_modal) return 1;
+    if (!any_changed()) { on_cancel(NULL); return 1; }
+    show_close_popup();
+    return 1;
 }
 
-/* (Re)build the draggable rects for the tiles on the current edit_page. */
+/* Header trash can: removes the selected tile (grey while no tile is selected). */
+static void on_delete_sel(lv_event_t * e) { (void)e; if (sel >= 0) delete_tile(sel); }
+
+/* Verplaats | Formaat (header) */
+static void on_mode(lv_event_t * e) {
+    int m = (int)(intptr_t)lv_event_get_user_data(e);
+    if (sel < 0 || m == ed_mode) return;
+    ed_mode = m;
+    update_sel_label();
+}
+
+/* Bottom row: tabs (pages, then the dim screen), + Tegel, saved layouts */
+static void set_edit_page(int p);
+static void on_tab(lv_event_t * e) {
+    int t = (int)(intptr_t)lv_event_get_user_data(e);
+    if (close_modal) return;
+    if (t < LAYOUT_PAGES) { if (t != edit_page) set_edit_page(t); return; }
+    destroy_ui();                                /* the edits stay: the dim editor is part of the same session */
+    screen_dim_layout_editor_switch();
+}
+static void bot_build(void) {
+    lv_obj_t * row = le_bottom_row(modal);
+    le_tabs_build(row, tab_btn, on_tab);
+    le_bot_btn(row, tr("+ Tegel", "+ Tile"), on_add, NULL);
+    lv_obj_t * pr = le_bot_btn(row, tr("Opgeslagen indelingen", "Saved layouts"), open_preset_mgr, NULL);
+    lv_obj_set_flex_grow(pr, 1);
+}
+
+/* Grid dots, drawn on the page body (no objects). */
+static void dots_draw(lv_event_t * e) { le_draw_dots(lv_event_get_draw_ctx(e), &G); }
+static void on_bg_click(lv_event_t * e) { (void)e; if (sel >= 0 && !close_modal) select_tile(-1); }
+
+/* Everything that depends on the selection, the mode and the changes: the line under the title,
+ * the switch, Opslaan, the trash can, the tabs and the + / - buttons of the selected tile. */
+static void update_sel_label(void) {
+    if (!modal) return;
+    ctl_rebuild();                               /* first: it works out where the tile can go */
+    ed_msg(le_hint(sel >= 0, ed_mode, sel >= 0 && ed_mode == MODE_MOVE && mv_ns + mv_nj == 0));
+    le_mode_style(mode_btn, sel >= 0, ed_mode);
+    le_save_style(save_btn, any_changed());
+    le_icon_style(del_btn, sel >= 0, UI_BAD);
+    le_tabs_style(tab_btn, edit_page);
+    if (fx) lv_obj_invalidate(fx);
+}
+
+/* (Re)build the tile rects for the tiles on the current edit_page. */
 static void build_canvas_rects(void) {
     for (int i = 0; i < LAYOUT_MAX_TILES; i++)
         if (rects[i]) { lv_obj_del(rects[i]); rects[i] = NULL; }
     for (int i = 0; i < edit.count; i++) { rects[i] = NULL; create_rect(i); }
+    if (fx) lv_obj_move_foreground(fx);
 }
 
-/* Show page `p` (0..2) in the editor: button label, canvas, hint. */
+/* Show page `p` (0..2) in the editor. */
 static void set_edit_page(int p) {
     edit_page = (p >= 0 && p < LAYOUT_PAGES) ? p : 0;
     sel = -1;
-    if (page_btn) lv_label_set_text_fmt(lv_obj_get_child(page_btn, 0), tr("Pagina %d", "Page %d"), edit_page + 1);
     build_canvas_rects();
-    if (sel_lbl) lv_label_set_text_fmt(sel_lbl, tr("Pagina %d - tik een tegel om te selecteren", "Page %d - tap a tile to select"), edit_page + 1);
-}
-/* Toolbar "Pagina" — cycle page 1 -> 2 -> 3 -> 1 (0..2 internally). */
-static void on_page_toggle(lv_event_t * e) {
-    (void)e;
-    set_edit_page((edit_page + 1) % LAYOUT_PAGES);
+    update_sel_label();
 }
 
 /* Copy the SHAPE of page-0's visible tiles onto page 1 as generic slots (no
@@ -1162,10 +1144,8 @@ static void on_copy_p2(lv_event_t * e) {
     (void)e;
     copy_page0_to_page1();
     preset_mgr_close();
-    edit_page = 1;
-    if (page_btn) lv_label_set_text(lv_obj_get_child(page_btn, 0), tr("Pagina 2", "Page 2"));
-    build_canvas_rects();
-    if (sel_lbl) lv_label_set_text(sel_lbl, tr("Pagina 2 - gekopieerd; sleep + wijs integraties toe", "Page 2 - copied; drag + assign integrations"));
+    set_edit_page(1);
+    ed_msg(tr("Pagina 2 - gekopieerd; wijs integraties toe", "Page 2 - copied; assign integrations"));
 }
 
 /* Create-style wrapper so the headless sim (render_one expects a screen) can
@@ -1177,110 +1157,98 @@ lv_obj_t * screen_layout_editor_create(void) {
     return scr;
 }
 
-void screen_layout_editor_show(void) {
+static void show_impl(int keep) {
     if (modal) lv_obj_del(modal);
     modal = NULL; chooser = NULL; type_grid = NULL; sel = -1;
     for (int i = 0; i < LAYOUT_MAX_TILES; i++) rects[i] = NULL;
     for (int i = 0; i < N_SIZES; i++) size_btns[i] = NULL;
     preset_mgr = NULL; preset_list = NULL; name_modal = NULL; name_ta = NULL;
-    confirm_modal = NULL; confirm_idx = -1; long_pressed = drag_moved = 0;
-    edit_page = 0; page_btn = NULL; vis_btn = NULL; sel_lbl = NULL;
-    drag_last_col = drag_last_row = -1;
+    close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; n_ctl = 0;
+    mode_btn[0] = mode_btn[1] = NULL;
+    for (int i = 0; i < LAYOUT_PAGES + 1; i++) tab_btn[i] = NULL;
+    edit_page = 0; replace_idx = -1;
     /* Working copy; ensure we have something to edit. */
-    if (g_layout.count == 0) layout_reset_default();
-    edit = g_layout;
-    bind_load();
-
-    /* Build on the display's top layer, NOT lv_scr_act(): the editor is opened
-     * from the Settings page, which is scrollable — adding the modal to a
-     * scrolled screen placed it at the scrolled content origin, pushing the
-     * whole editor (incl. the bottom toolbar) up into the middle of the screen.
-     * The top layer is a fixed full-screen overlay unaffected by any scroll. */
-    modal = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(modal, SCR_W, SCR_H);
-    lv_obj_set_pos(modal, 0, 0);
-    lv_obj_set_style_bg_color(modal, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_bg_opa(modal, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(modal, 0, 0);
-    lv_obj_set_style_radius(modal, 0, 0);
-    lv_obj_set_style_pad_all(modal, 0, 0);
-    lv_obj_clear_flag(modal, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
-
-    /* Faint grid backdrop so the snap cells are visible while dragging. Created
-     * before the tiles (lower z) and non-interactive so it never eats drags. */
-    for (int c = 1; c < LAYOUT_COLS; c++) {
-        lv_obj_t * ln = lv_obj_create(modal);
-        lv_obj_remove_style_all(ln);
-        lv_obj_set_size(ln, 1, CANVAS_H);
-        lv_obj_set_pos(ln, c * CELL_W, 0);
-        lv_obj_set_style_bg_color(ln, lv_color_hex(THEME_BORDER), 0);
-        lv_obj_set_style_bg_opa(ln, LV_OPA_50, 0);
-        lv_obj_clear_flag(ln, LV_OBJ_FLAG_CLICKABLE);
-    }
-    for (int r = 1; r < LAYOUT_ROWS; r++) {
-        lv_obj_t * ln = lv_obj_create(modal);
-        lv_obj_remove_style_all(ln);
-        lv_obj_set_size(ln, SCR_W, 1);
-        lv_obj_set_pos(ln, 0, r * CELL_H);
-        lv_obj_set_style_bg_color(ln, lv_color_hex(THEME_BORDER), 0);
-        lv_obj_set_style_bg_opa(ln, LV_OPA_50, 0);
-        lv_obj_clear_flag(ln, LV_OBJ_FLAG_CLICKABLE);
+    if (!(keep && have_copy)) {
+        if (g_layout.count == 0) layout_reset_default();
+        edit = g_layout;
+        bind_load();
+        have_copy = 1;
     }
 
-    /* One draggable rect per tile on the current edit page. */
+    /* The page frame: title, subtitle, Opslaan and the X. It sits on the display's top layer, so a
+     * scrolled screen underneath cannot move it. */
+    pg = ui_page_create(tr("Indeling", "Layout"), UI_PAGE_OVERLAY);
+    modal = pg.root;
+    ui_page_set_on_close(&pg, on_page_close, NULL);
+    save_btn = ui_page_add_button_ex(&pg, tr("Opslaan", "Save"), on_save, NULL, UI_PAGE_BTN_ACCENT, 0);
+    le_mode_build(&pg, mode_btn, on_mode);
+    del_btn = le_header_icon(&pg, 0, LV_SYMBOL_TRASH, on_delete_sel);
+    le_grid_init(&G, &pg);      /* the area between the header and the bottom row */
+    lv_obj_add_event_cb(pg.content, dots_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_obj_add_event_cb(pg.content, on_bg_click, LV_EVENT_CLICKED, NULL);
+
+    fx = lv_obj_create(modal);                   /* dashed outlines and the move icon */
+    lv_obj_remove_style_all(fx);
+    lv_obj_set_size(fx, SCR_W, SCR_H);
+    lv_obj_set_pos(fx, 0, 0);
+    lv_obj_clear_flag(fx, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(fx, fx_draw, LV_EVENT_DRAW_POST, NULL);
+
     build_canvas_rects();
-
-    /* Bottom toolbar: the selection text on a strip at the top, the buttons in one row below
-     * it (as wide as their text, left to right), Opslaan at the right end. */
-    lv_obj_t * bar = lv_obj_create(modal);
-    lv_obj_set_size(bar, SCR_W, BAR_H + HINT_H);
-    lv_obj_set_pos(bar, 0, SCR_H - BAR_H - HINT_H);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_border_color(bar, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(bar, settings.home_light_mode ? 1 : 0, 0);
-    lv_obj_set_style_radius(bar, 0, 0);
-    lv_obj_set_style_pad_all(bar, 0, 0);
-    lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
-
-    sel_lbl = lv_label_create(bar);
-    lv_obj_set_style_text_color(sel_lbl, lv_color_hex(THEME_TEXT_HI), 0);   /* was a fixed light blue, unreadable in light mode */
-    lv_obj_set_style_text_font(sel_lbl, SF(14), 0);
-    lv_label_set_long_mode(sel_lbl, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(sel_lbl, SCR_W - SX(24));
-    lv_obj_set_pos(sel_lbl, SX(12), (HINT_H - lv_font_get_line_height(SF(14))) / 2 + 2);
-
-    lv_obj_t * row = lv_obj_create(bar);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, SCR_W, BAR_H);
-    lv_obj_set_pos(row, 0, HINT_H);
-    lv_obj_set_style_pad_hor(row, SX(8), 0);
-    lv_obj_set_style_pad_column(row, SX(6), 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-
-    tb_btn(row, SX(56), tr("Sluit", "Close"),      on_cancel,       NULL, 0x444444);
-    page_btn = tb_btn(row, SX(70), tr("Pagina 1", "Page 1"), on_page_toggle, NULL, 0x4a3a6a);
-    tb_btn(row, SX(40), "W-", on_resize, (void *)(intptr_t)0, 0x2a4060);
-    tb_btn(row, SX(40), "W+", on_resize, (void *)(intptr_t)1, 0x2a4060);
-    tb_btn(row, SX(40), "H-", on_resize, (void *)(intptr_t)2, 0x2a4060);
-    tb_btn(row, SX(40), "H+", on_resize, (void *)(intptr_t)3, 0x2a4060);
-    tb_btn(row, SX(70), tr("Verberg", "Hide"),    on_toggle_vis,   NULL, 0x553355);
-    tb_btn(row, SX(70), tr("Verwijder", "Delete"),  on_delete_tile,  NULL, 0x6e2e2e);
-    tb_btn(row, SX(64), tr("+ Tegel", "+ Tile"),    on_add,          NULL, 0x2e5e6e);
-    tb_btn(row, SX(80), tr("Indelingen", "Layouts"), open_preset_mgr, NULL, 0x2e4e6e);
-
-    lv_obj_t * gap = lv_obj_create(row);   /* pushes Opslaan to the right end */
-    lv_obj_remove_style_all(gap);
-    lv_obj_set_height(gap, 1);
-    lv_obj_set_flex_grow(gap, 1);
-    tb_btn(row, SX(80), tr("Opslaan", "Save"), on_save, NULL, 0x2e6e3a);
+    bot_build();
     update_sel_label();
 }
 
 /* Open the editor directly on home page `page` (0..2): the edit icon on the
  * home screen's pages 2 and 3. */
 void screen_layout_editor_show_page(int page) {
-    screen_layout_editor_show();
+    screen_dim_layout_editor_discard();          /* a new session */
+    show_impl(0);
     if (page > 0) set_edit_page(page);
 }
+void screen_layout_editor_show(void) {
+    screen_dim_layout_editor_discard();          /* a new session */
+    show_impl(0);
+}
+/* From the dim editor's tabs: open on home page `page`, with the edits made so far. */
+void screen_layout_editor_switch(int page) {
+    show_impl(1);
+    if (page > 0) set_edit_page(page);
+}
+
+#ifdef SIM
+/* ---- test hooks for the sim self-test (sim.c, `layouttest`) ----------------------------------------- */
+int screen_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch) {
+    if (!modal) return 0;
+    *x0 = G.x0; *y0 = G.y0; *cw = G.cw; *ch = G.ch;
+    return 1;
+}
+/* 0 Verplaats, 1 Formaat, 2 trash, 3 Opslaan, 4..7 tabs, 8 X, 9 the close popup, 10+i the rect of tile i */
+lv_obj_t * screen_layout_editor_sim_obj(int which) {
+    if (!modal) return NULL;
+    if (which >= 10) return which - 10 < LAYOUT_MAX_TILES ? rects[which - 10] : NULL;
+    switch (which) {
+    case 0: case 1: return mode_btn[which];
+    case 2: return del_btn;
+    case 3: return save_btn;
+    case 4: case 5: case 6: case 7: return tab_btn[which - 4];
+    case 8: return pg.close;
+    case 9: return close_modal;
+    }
+    return NULL;
+}
+lv_obj_t * screen_layout_editor_sim_popup_btn(int i) {
+    if (!close_modal) return NULL;
+    lv_obj_t * card = lv_obj_get_child(close_modal, 0);
+    lv_obj_t * row = card ? lv_obj_get_child(card, 2) : NULL;
+    return row ? lv_obj_get_child(row, i) : NULL;
+}
+const char * screen_layout_editor_sim_subtitle(void) { return modal && pg.subtitle ? lv_label_get_text(pg.subtitle) : ""; }
+int screen_layout_editor_sim_tile(int i, int * col, int * row, int * w, int * h) {
+    if (!modal || i < 0 || i >= edit.count) return 0;
+    *col = edit.tiles[i].col; *row = edit.tiles[i].row; *w = edit.tiles[i].w; *h = edit.tiles[i].h;
+    return 1;
+}
+int screen_layout_editor_sim_count(void) { return modal ? edit.count : -1; }
+int screen_layout_editor_sim_page(void) { return modal ? edit_page : -1; }
+#endif
