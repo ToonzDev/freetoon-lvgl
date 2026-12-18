@@ -356,6 +356,10 @@ void client_link_apply_state(const char * j) {
     #undef STATE_STR
     #undef STATE_OWN
 
+    /* One flame at a time: hot water wins (as burnerInfo). A ReToon master
+     * before f4d1ca9 sends burner_on and dhw_on both set during a tap. */
+    if (toon_state.dhw_on) toon_state.burner_on = 0;
+
     /* ---- today's electricity / gas as the master shows them (day_kwh,
      * day_gas; a master from before 1.0.29 does not send them). On a client,
      * energy_elec_today_kwh() / energy_gas_today_m3() take these first. */
