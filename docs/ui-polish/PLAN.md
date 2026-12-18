@@ -84,6 +84,8 @@ there is no 16 px step.
       runs `sh scripts/ui_check_matrix.sh` on `build-sim` (Toon 2) and `build-sim1` (Toon 1), NL/EN x
       dark/light, and reports any finding that is not in `scripts/ui_check_allow.txt`. Soft fail
       (`continue-on-error`): findings show as warnings and in the job summary, the pipeline stays green.
+      Since 2026-12-18 (#131) blocking, in its own `layout` job per geometry (#106): a new finding
+      makes the job red.
       Run time measured in Docker: about 32 s per binary (65 s for both), almost all of it waiting in the simulator.
 - [x] Artifact on failure (branch `ci-layout-check`): when the layout check fails, all screenshots
       (Toon 1 + Toon 2, NL/EN, dark/light, 304 images) are converted to PNG with

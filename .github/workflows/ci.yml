@@ -148,8 +148,9 @@ jobs:
 
   # The layout check has its own job, one per geometry, so it runs next to the soak job
   # instead of after it (it was the longest step of that job, 87 s). Each job builds
-  # only the simulator it checks. Soft fail for now: new findings show as warnings, in
-  # the job summary and as an artifact, but they do not make the pipeline red.
+  # only the simulator it checks. Blocking (#131, 2026-12-18): a new finding (not in
+  # scripts/ui_check_allow.txt) makes the job red; the findings show as warnings, in the
+  # job summary and as an artifact with all screenshots.
   layout:
     name: Layout check (${{ matrix.name }}; NL/EN, dark/light)
     runs-on: ubuntu-24.04
@@ -195,7 +196,6 @@ jobs:
         run: make TARGET=${{ matrix.target }} -j"$(nproc)"
       - name: Layout check (${{ matrix.name }}; NL/EN, dark/light)
         id: layout
-        continue-on-error: true
         run: |
           rc=0
           sh scripts/ui_check_matrix.sh lvgl_ui_recovered/${{ matrix.bin }} "$RUNNER_TEMP/ui_check_${{ matrix.dev }}" || rc=1

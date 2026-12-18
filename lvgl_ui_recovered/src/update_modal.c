@@ -818,12 +818,46 @@ static void apply_header(const upd_view_t * v, const snap_t * s, upd_inst_t ph, 
     }
 }
 
+/* A version row: the value right of its label when it fits there in the big
+ * font; a longer one (a build between releases, "1.0.40-35-ga8b58203") goes
+ * under the label, smaller and the full width, so it is shown whole. */
+static lv_coord_t s_ver_fw, s_ver_pad, s_ver_y[2];
+static lv_obj_t * s_ver_obj[2];
+static char s_ver_key[2][128];          /* value + label last placed: re-place only on a change */
+static void set_version(int row, lv_obj_t * val, lv_obj_t * lbl, const char * t) {
+    if (!val || !lbl || row < 0 || row > 1) return;
+    char key[128];
+    snprintf(key, sizeof key, "%s\x01%s", t, lv_label_get_text(lbl));
+    if (s_ver_obj[row] == val && !strcmp(key, s_ver_key[row])) return;   /* no redraw when nothing changed */
+    s_ver_obj[row] = val;
+    snprintf(s_ver_key[row], sizeof s_ver_key[row], "%s", key);
+    set_text(val, t);
+    lv_point_t ls, vs;
+    lv_txt_get_size(&ls, lv_label_get_text(lbl), SF(16), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&vs, t, SF(22), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_coord_t side = s_ver_fw - 2 * s_ver_pad - ls.x - SX(12);
+    if (vs.x <= side) {
+        lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, s_ver_pad, s_ver_y[row] + SY(6));
+        lv_obj_set_style_text_font(val, SF(22), 0);
+        lv_obj_set_size(val, side, lv_font_get_line_height(SF(22)));
+        lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(val, LV_ALIGN_TOP_RIGHT, -s_ver_pad, s_ver_y[row]);
+    } else {
+        /* two lines above the row's separator (SY(42)): the label at the top */
+        lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, s_ver_pad, s_ver_y[row]);
+        lv_obj_set_style_text_font(val, SF(14), 0);
+        lv_obj_set_size(val, s_ver_fw - 2 * s_ver_pad, lv_font_get_line_height(SF(14)));
+        lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_LEFT, 0);
+        lv_obj_align(val, LV_ALIGN_TOP_LEFT, s_ver_pad, s_ver_y[row] + lv_font_get_line_height(SF(16)));
+    }
+}
+
 static void apply_facts(const upd_view_t * v, const snap_t * s) {
-    set_text(W.cur_val, BUILD_VERSION);
-    set_text(W.latest_val, (s->update_available || s->dev_release) ? s->latest : BUILD_VERSION);
     /* A skipped release: the row says so (in amber) instead of getting a line of its own. */
     set_text(W.latest_lbl, v->show_skipped_row ? tr("Overgeslagen versie", "Skipped version")
                                                : tr("Nieuwste freetoon versie", "Latest freetoon version"));
+    set_version(0, W.cur_val, W.cur_lbl, BUILD_VERSION);
+    set_version(1, W.latest_val, W.latest_lbl, (s->update_available || s->dev_release) ? s->latest : BUILD_VERSION);
     set_color(W.latest_lbl, v->show_skipped_row ? UI_AMBER : THEME_TEXT_DIM);
     set_color(W.latest_val, v->show_skipped_row ? UI_AMBER : s->update_available ? UI_OK : THEME_TEXT_HI);
 
@@ -1093,9 +1127,9 @@ void update_modal_open(lv_obj_t * parent) {
         lv_obj_align(l, LV_ALIGN_TOP_LEFT, pad, SY(16) + i * row + SY(6));
         *R[i].val = mk_label(facts, SF(22), THEME_TEXT_HI, "");
         lv_label_set_long_mode(*R[i].val, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(*R[i].val, fw - 2 * pad - SX(180));
-        lv_obj_set_style_text_align(*R[i].val, LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_align(*R[i].val, LV_ALIGN_TOP_RIGHT, -pad, SY(16) + i * row);
+        /* placed with its text: beside the label or under it (set_version) */
+        s_ver_fw = fw; s_ver_pad = pad; s_ver_y[i] = SY(16) + i * row;
+        set_version(i, *R[i].val, l, "");
         lv_obj_t * ln = mk_card(facts, pad, SY(16) + i * row + SY(42), fw - 2 * pad, 1, THEME_BORDER);
         lv_obj_set_style_radius(ln, 0, 0);
     }

@@ -36,6 +36,11 @@ void et_tile_build(lv_obj_t * t, int ew, int eh, lv_obj_t ** main_out, lv_obj_t 
     ui_obj_set_style_text_font(lbl_energy_w, font_ew, 0);
     ui_label_set_text(lbl_energy_w, "-- W");
     g_energy_w_y = (eh >= 170 ? 0 : 6);
+#ifdef TOON1
+    /* the floating gear / devices buttons (54 px, not scaled) reach to y 58: in
+     * the default top-right place the watts went under the devices button */
+    if (eh < 170) g_energy_w_y = 12;
+#endif
     g_energy_w_h = lv_font_get_line_height(font_ew);
     ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, g_energy_w_y);
 
