@@ -235,7 +235,10 @@ jobs:
               lvgl_ui_recovered/build-toon1/fbvnc_input
               lvgl_ui_recovered/build-toon1/doorbell_daemon
     env:
-      TC_ROOT: ${{ github.workspace }}/../toolchains
+      # No '..' in this path: actions/cache refuses it ("Relative pathing '..' is not
+      # allowed"), so the tarball cache below was never saved and every run downloaded
+      # the toolchains again.
+      TC_ROOT: /home/runner/toolchains
     steps:
       - uses: actions/checkout@v5
         with:
@@ -248,7 +251,7 @@ jobs:
       - name: Cache toolchain tarballs
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/../toolchains/cache
+          path: ${{ env.TC_ROOT }}/cache
           key: toolchains-${{ hashFiles('scripts/setup-toolchains.sh') }}
       - name: Set up cross toolchains
         run: SKIP_WASM=1 sh scripts/setup-toolchains.sh
@@ -274,7 +277,10 @@ jobs:
           submodules: recursive
           fetch-depth: 0          # git describe --tags -> FT_BUILD_VERSION
       # Pinned to the version the releases are built with; bump both together.
-      - uses: mymindstorm/setup-emsdk@v14
+      # v14 uses an old @actions/cache that GitHub no longer serves ("Cache service
+      # responded with 400"), so emsdk was downloaded on every run. The action moved to
+      # emscripten-core; v15 and later use the current cache client.
+      - uses: emscripten-core/setup-emsdk@v16
         with:
           version: 6.0.12
           actions-cache-folder: emsdk-cache
