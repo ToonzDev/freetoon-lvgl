@@ -2757,6 +2757,23 @@ static void lt_session(void) {
     lt_check(g_layout.count == 5 && g_layout.tiles[2].col == 5 && g_layout.tiles[2].row == 3, "Wijzigingen toepassen saved the home layout", v);
     lt_check(g_dim_blocks[2].col == 3 && g_dim_blocks[2].row == 3, "Wijzigingen toepassen saved the dim layout too", v);
     screen_layout_editor_close(); screen_dim_layout_editor_close();
+
+    /* Opslaan answers at once: the note "Indeling wordt toegepast" is up before the saving and the restart start.
+     * (a child process again: the restart exits it) */
+    pid = fork();
+    if (pid == 0) {
+        lt_open(&LT_HOME, S1, 5);
+        lt_pick(&LT_HOME, 2); lt_mode(&LT_HOME, 0); lt_tap_side(&LT_HOME, 2, 0);
+        int before = le_applying();
+        lv_area_t a; lv_obj_get_coords(screen_layout_editor_sim_obj(3), &a);
+        tap_x = (a.x1 + a.x2) / 2; tap_y = (a.y1 + a.y2) / 2; tap_pressed = 1; pump(4);
+        tap_pressed = 0; pump(4);                                                         /* about 130 ms: the note is up, the restart is not */
+        lt_dump("home", "applying");
+        _exit(before ? 52 : le_applying() ? 50 : 51);
+    }
+    st = 0;
+    if (pid > 0) waitpid(pid, &st, 0);
+    lt_check(pid > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 50, "Opslaan: the note 'Indeling wordt toegepast' is up at once, before the restart", v);
 }
 
 static void lt_dim_only(void) {

@@ -532,12 +532,16 @@ void screen_dim_layout_editor_commit(void) {
     dim_layout_save();
 }
 
-static void on_save(lv_event_t * e) {
-    (void)e;
+/* Opslaan: a note with a spinner first (see screen_layout_editor.c), then the saving and the restart. */
+static void save_now(void) {
     screen_dim_layout_editor_commit();
     screen_layout_editor_commit();               /* one session: the home layout goes along */
     fprintf(stderr, "[dim-layout] saved — restarting UI to apply\n");
     ui_request_restart();
+}
+static void on_save(lv_event_t * e) {
+    (void)e;
+    le_apply_then(modal, tr("Indeling wordt toegepast", "Applying the layout"), save_now);
 }
 
 /* The close popup: the X (or a home tab) with unsaved changes. */
@@ -570,13 +574,14 @@ static void on_tab(lv_event_t * e) {
     screen_layout_editor_switch(t);
 }
 
-/* "Standaard": put the default dim layout back (restarts the UI). */
+/* "Gebruik standaard": put the default dim layout back (restarts the UI, behind the note "Indeling wordt toegepast"). */
+static void restart_now(void) { ui_request_restart(); }
 static void on_reset_do(lv_event_t * e) {
     (void)e;
     dim_layout_reset_default();
     dim_layout_save();
     fprintf(stderr, "[dim-layout] reset to the default layout — restarting UI\n");
-    ui_request_restart();
+    le_apply_then(modal, tr("Indeling wordt toegepast", "Applying the layout"), restart_now);
 }
 static void on_reset_no(lv_event_t * e) { (void)e; if (reset_modal) { lv_obj_del(reset_modal); reset_modal = NULL; } }
 static void on_reset(lv_event_t * e) {

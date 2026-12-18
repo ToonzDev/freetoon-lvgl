@@ -364,6 +364,58 @@ void le_draw_dashed_rect(lv_draw_ctx_t * dc, float X, float Y, float W, float H,
     fx_dashed(dc, (const float (*)[2])pt, n, hide);
 }
 
+/* ---- applying -------------------------------------------------------------- */
+static void (*g_apply)(void);
+static int g_applying;
+static void apply_tick(lv_timer_t * t) {
+    (void)t;
+    void (*f)(void) = g_apply;
+    g_apply = NULL;
+    if (f) f();                                /* saves and restarts the UI: does not come back on the Toon */
+    g_applying = 0;
+}
+int le_applying(void) { return g_applying; }
+void le_apply_then(lv_obj_t * parent, const char * text, void (*apply)(void)) {
+    if (g_applying || !parent || !apply) return;
+    g_applying = 1;
+    lv_obj_t * back = lv_obj_create(parent);     /* full-screen backdrop that catches every touch */
+    lv_obj_set_size(back, DISP_HOR, DISP_VER);
+    lv_obj_set_pos(back, 0, 0);
+    lv_obj_set_style_bg_color(back, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(back, LV_OPA_60, 0);
+    lv_obj_set_style_border_width(back, 0, 0);
+    lv_obj_set_style_radius(back, 0, 0);
+    lv_obj_clear_flag(back, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+
+    lv_obj_t * card = lv_obj_create(back);
+    lv_obj_set_size(card, DISP_HOR * 62 / 100, 150);
+    lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(card, 2, 0);
+    lv_obj_set_style_radius(card, 16, 0);
+    lv_obj_set_style_pad_all(card, 24, 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * sp = lv_spinner_create(card, 1000, 60);
+    lv_obj_set_size(sp, 56, 56);
+    lv_obj_align(sp, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_set_style_arc_width(sp, 6, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(sp, 6, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(sp, lv_color_hex(THEME_BTN_BG), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(sp, lv_color_hex(THEME_ACCENT_BLUE), LV_PART_INDICATOR);
+    lv_obj_t * t = lv_label_create(card);
+    lv_label_set_text(t, text);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(t, DISP_HOR * 62 / 100 - 48 - 56 - 20);
+    lv_obj_set_style_text_font(t, UI_FONT_TITLE, 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, 76, 0);
+
+    g_apply = apply;
+    lv_timer_t * tm = lv_timer_create(apply_tick, 150, NULL);   /* let the note be drawn first */
+    lv_timer_set_repeat_count(tm, 1);
+}
+
 /* ---- popup ------------------------------------------------------------- */
 static void popup_btn(lv_obj_t * row, const char * txt, lv_event_cb_t cb, int primary) {
     lv_obj_t * b = lv_btn_create(row);

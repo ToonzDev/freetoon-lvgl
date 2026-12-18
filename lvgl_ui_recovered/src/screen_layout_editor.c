@@ -707,6 +707,8 @@ static void delete_tile(int i) {
     update_sel_label();
 }
 
+static void restart_now(void) { ui_request_restart(); }   /* after the note "Indeling wordt toegepast" is up */
+
 static void on_reset(lv_event_t * e) {
     (void)e;
     /* Recover a messy layout straight from the GUI: restore the built-in default
@@ -719,7 +721,7 @@ static void on_reset(lv_event_t * e) {
     layout_save_named(settings.active_layout);    /* persist defaults to active preset */
     settings_save();
     fprintf(stderr, "[layout] reset to default — restarting UI\n");
-    ui_request_restart();                          /* ui_launcher.sh respawns; home is clean */
+    le_apply_then(modal, tr("Indeling wordt toegepast", "Applying the layout"), restart_now);   /* ui_launcher.sh respawns; home is clean */
 }
 
 /* ---- preset manager ("Indelingen") ------------------------------------ */
@@ -833,7 +835,7 @@ static void on_preset_apply(lv_event_t * e) {
     settings_save();
     fprintf(stderr, "[layout] preset '%s' set as home — restarting UI\n",
             name[0] ? name : "(standaard)");
-    ui_request_restart();              /* ui_launcher.sh respawns; home loads this preset */
+    le_apply_then(modal, tr("Indeling wordt toegepast", "Applying the layout"), restart_now);   /* ui_launcher.sh respawns; home loads this preset */
 }
 static void on_preset_delete(lv_event_t * e) {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
@@ -1023,8 +1025,9 @@ void screen_layout_editor_commit(void) {
     layout_save_named(settings.active_layout);   /* save to the ACTIVE preset */
     settings_save();
 }
-static void on_save(lv_event_t * e) {
-    (void)e;
+/* Opslaan saves both layouts and restarts the UI, which takes a few seconds on the Toon: first a note
+ * with a spinner ("Indeling wordt toegepast"), so the touch is answered at once, then the real work. */
+static void save_now(void) {
     screen_layout_editor_commit();
     screen_dim_layout_editor_commit();           /* one session: the dim layout goes along */
     /* Apply by restarting the UI (ui_launcher.sh respawns us) — same clean path
@@ -1032,6 +1035,10 @@ static void on_save(lv_event_t * e) {
     fprintf(stderr, "[layout] saved preset '%s' — restarting UI to apply\n",
             settings.active_layout[0] ? settings.active_layout : "(standaard)");
     ui_request_restart();
+}
+static void on_save(lv_event_t * e) {
+    (void)e;
+    le_apply_then(modal, tr("Indeling wordt toegepast", "Applying the layout"), save_now);
 }
 
 /* The close popup: the X (or the Dimscherm tab) with unsaved changes. */

@@ -72,6 +72,12 @@ void le_draw_grow_outline(lv_draw_ctx_t * dc, const le_grid_t * g, int dir, floa
  * which is drawn there itself) is left out; hide may be NULL. */
 void le_draw_dashed_rect(lv_draw_ctx_t * dc, float X, float Y, float W, float H, const lv_area_t * hide);
 
+/* Opslaan: put a note with a spinner over the page ("Indeling wordt toegepast"), so the touch is answered
+ * at once, and run `apply` a moment later (it saves and restarts the UI, which takes a few seconds on the
+ * Toon). The note swallows every touch, a second call does nothing. */
+void le_apply_then(lv_obj_t * parent, const char * text, void (*apply)(void));
+int  le_applying(void);                       /* 1 while the note is up */
+
 /* A popup over the whole page with a title, one line of text and up to three buttons (NULL label =
  * no button). The last button is the blue one. Returns the backdrop; delete it to close the popup. */
 lv_obj_t * le_popup(lv_obj_t * parent, const char * title, const char * body,
