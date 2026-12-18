@@ -1206,3 +1206,9 @@
 - **Today**: the seasonal overlay is calendar-only (anim_seasonal.c): snow on 2-5 January, Christmas flakes 24-26 December; otherwise snow only when chosen by hand (Instellingen > Animaties). No weather link.
 - **Idea**: when the current weather is snow (weather_state.current_icon is a Buienradar snow code: i, t, u, v, w, as wxicon.c draws them; maybe also sleet), start the snow effect, and stop it some time after the snow stops (with a delay, so a short break does not switch it off and on). Only with Animaties and "Seizoenen en feestdagen" on, or a separate switch "Sneeuw bij sneeuwweer". A calendar effect (Christmas, fireworks) and an effect chosen by hand win over it. Toon 1: the lighter snow settings (92205d7) apply. Check the English weather (VM) gives the same icon codes.
 - **Estimate**: a few hours, plus a sim test (fake weather state) and a seasonal-test case.
+
+### 142. A character the font does not have: the middle dot (·)
+- **Report** (user, 2026-12-18): on the weather screen an illegal character between "www.buienradar.nl" and "Translated by Google".
+- **Cause**: U+00B7 "·" (`\xc2\xb7`); FreeToon's fonts are ASCII + ° + symbols only. Two places: screen_forecast.c:490 (the English credit line, "Source: www.buienradar.nl · Translated by Google") and screen_home.c:1974 (the thermostat as tile content from #104, "doel 20.5° · verwarmt").
+- **Fix**: a character the font has (" - " or " | "), or add U+00B7 to the fonts. Also a check that catches this class: grep the UI strings for bytes >= 0x80 other than ° (and the known symbols), e.g. in scripts/check_settings_keys.sh or the static CI job.
+- **Estimate**: under an hour including the check.
