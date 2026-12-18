@@ -36,6 +36,7 @@
 #include "update_check.h"
 #include "homeassistant.h"
 #include "layout.h"
+#include "tile_slots.h"
 #include "boxtalk.h"
 #include "weather.h"
 #include "client_link.h"
@@ -2422,6 +2423,439 @@ static int sim_settingstest(const char * dir) {
     return st_fail ? 1 : 0;
 }
 
+/* `layouttest`: self-test of the two layout editors (home tiles, dim blocks), driven with taps on the
+ * real widgets. Moving with steps and jumps (where the tile can walk and where it cannot), Formaat with
+ * + and -, delete, the tabs, the one editing session over both editors, the close popup, Opslaan grey or
+ * not, "Kies app" and "Geen app gekozen" on the dim editor. Exit 1 when a check fails.
+ * Run it with TOONUI_DATA_DIR pointing at an empty directory: it saves layouts. */
+#include "layout_edit_ui.h"
+#include <sys/wait.h>
+static int lt_n, lt_fail;
+static const char * lt_dir;                   /* when given: a picture of the main states goes here */
+static void lt_dump(const char * ed, const char * what) {
+    if (!lt_dir) return;
+    char p[300]; snprintf(p, sizeof p, "%s/layouttest_%s_%s.ppm", lt_dir, ed, what);
+    dump_ppm(p);
+}
+static void lt_check(int ok, const char * what, const char * view) {
+    lt_n++;
+    if (!ok) lt_fail++;
+    if (!ok || getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[layouttest] %s %s: %s\n", ok ? "ok  " : "FAIL", view, what);
+}
+static void lt_tap_obj(lv_obj_t * o) {
+    if (!o) return;
+    lv_area_t a; lv_obj_get_coords(o, &a);
+    sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+}
+typedef struct { int col, row, w, h; } lt_box;
+typedef struct {
+    const char * name;
+    int (*geo)(int *, int *, int *, int *);
+    lv_obj_t * (*obj)(int);
+    int rect0;                                             /* obj() number of the rect of tile 0 */
+    int (*pos)(int, int *, int *, int *, int *);           /* 1 when tile i exists / is visible */
+    void (*show)(void);
+    void (*close)(void);
+    int (*changed)(void);
+    const char * (*sub)(void);
+    lv_obj_t * (*popup)(int);
+    void (*set)(const lt_box *, int);
+    int tab_home, tab_dim;                                 /* obj() numbers of the Beginscherm and Dimscherm tabs */
+} lt_ed_t;
+static int lt_home_pos(int i, int * c, int * r, int * w, int * h) { return screen_layout_editor_sim_tile(i, c, r, w, h); }
+static int lt_dim_pos(int i, int * c, int * r, int * w, int * h) { return screen_dim_layout_editor_sim_block(i, c, r, w, h) > 0; }
+static void lt_home_set(const lt_box * b, int n) {
+    g_layout.count = n;
+    for (int i = 0; i < n; i++)
+        g_layout.tiles[i] = (layout_tile_t){ .type = LT_SLOT, .page = 0, .col = b[i].col, .row = b[i].row, .w = b[i].w, .h = b[i].h, .visible = 1, .slot = -1 };
+}
+static void lt_dim_set(const lt_box * b, int n) {
+    for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i].visible = 0;
+    for (int i = 0; i < n; i++) g_dim_blocks[i] = (dim_block_t){ b[i].col, b[i].row, b[i].w, b[i].h, 1 };
+}
+static int lt_dim_changed(void) { return screen_dim_layout_editor_changed(); }
+static const lt_ed_t LT_HOME = { "home", screen_layout_editor_sim_geo, screen_layout_editor_sim_obj, 10, lt_home_pos,
+    screen_layout_editor_show, screen_layout_editor_close, screen_layout_editor_changed, screen_layout_editor_sim_subtitle,
+    screen_layout_editor_sim_popup_btn, lt_home_set, 4, 7 };
+static const lt_ed_t LT_DIM = { "dim", screen_dim_layout_editor_sim_geo, screen_dim_layout_editor_sim_obj, 20, lt_dim_pos,
+    screen_dim_layout_editor_show, screen_dim_layout_editor_close, lt_dim_changed, screen_dim_layout_editor_sim_subtitle,
+    screen_dim_layout_editor_sim_popup_btn, lt_dim_set, 4, 7 };
+
+static int lt_x0, lt_y0, lt_cw, lt_ch;
+static void lt_open(const lt_ed_t * e, const lt_box * b, int n) {
+    screen_layout_editor_close(); screen_dim_layout_editor_close();     /* no session left from before */
+    e->set(b, n);
+    e->show();
+    pump(30);
+    e->geo(&lt_x0, &lt_y0, &lt_cw, &lt_ch);
+}
+static void lt_tap_cell(int c, int r) { sim_tap(lt_x0 + c * lt_cw + lt_cw / 2, lt_y0 + r * lt_ch + lt_ch / 2); }
+static void lt_pick(const lt_ed_t * e, int i) { lt_tap_obj(e->obj(e->rect0 + i)); pump(5); }
+static void lt_mode(const lt_ed_t * e, int m) { lt_tap_obj(e->obj(m)); pump(5); }     /* 0 Verplaats, 1 Formaat */
+static int lt_at(const lt_ed_t * e, int i, int col, int row) {
+    int c, r, w, h;
+    return e->pos(i, &c, &r, &w, &h) && c == col && r == row;
+}
+static int lt_is(const lt_ed_t * e, int i, int col, int row, int w, int h) {
+    int c, r, ww, hh;
+    return e->pos(i, &c, &r, &ww, &hh) && c == col && r == row && ww == w && hh == h;
+}
+static int lt_off(lv_obj_t * o) { return o && lv_obj_has_state(o, LV_STATE_DISABLED); }
+static int lt_clickable(lv_obj_t * o) { return o && lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE); }
+/* tap the cell next to tile i: dir 0 right, 1 left, 2 below, 3 above */
+static void lt_tap_side(const lt_ed_t * e, int i, int dir) {
+    int c, r, w, h;
+    e->pos(i, &c, &r, &w, &h);
+    if (dir == 0) lt_tap_cell(c + w, r);
+    else if (dir == 1) lt_tap_cell(c - 1, r);
+    else if (dir == 2) lt_tap_cell(c, r + h);
+    else lt_tap_cell(c, r - 1);
+    pump(5);
+}
+
+/* The scenarios of the mockups (and of layout_move_test): the tile `sel` is the one that moves. */
+typedef struct { const char * name; const lt_box * b; int n, sel; } lt_scn_t;
+static const lt_box S1[] = { {0,0,4,2}, {8,0,4,2}, {4,3,3,2}, {0,6,4,2}, {8,6,4,2} };
+static const lt_box S2[] = { {0,0,4,3}, {4,0,4,3}, {8,0,4,4}, {0,3,3,2}, {4,3,4,2}, {0,6,5,2}, {5,6,3,2}, {8,4,4,2} };
+static const lt_box S3[] = { {4,0,3,3}, {0,3,4,2}, {7,3,5,2}, {4,3,3,2}, {4,5,3,3}, {0,5,4,1} };
+static const lt_box S4[] = { {0,0,12,3}, {0,3,4,2}, {7,3,5,2}, {4,3,3,2}, {0,5,4,3}, {4,5,3,3}, {7,5,5,3} };
+static const lt_box S5[] = { {0,0,3,2}, {3,0,1,8}, {0,2,3,1}, {4,0,8,3} };
+static const lt_box S6[] = { {0,0,4,3}, {7,0,5,3}, {4,0,3,3}, {0,3,4,2}, {7,3,5,2}, {4,3,3,2}, {4,5,3,3}, {0,5,4,1}, {0,7,3,1}, {8,5,4,2}, {8,7,2,1} };
+
+static void lt_moves(const lt_ed_t * e) {
+    char v[40]; snprintf(v, sizeof v, "%s moves", e->name);
+    char m[160];
+
+    /* 1: room to walk: four steps, and back */
+    lt_open(e, S1, 5);
+    lt_check(!e->changed() && lt_off(e->obj(3)), "nothing changed: Opslaan is grey", v);
+    lt_check(!lt_clickable(e->obj(0)) && !lt_clickable(e->obj(1)), "no tile chosen: the switch is grey and dead", v);
+    lt_check(lt_off(e->obj(2)), "no tile chosen: the trash can is grey", v);
+    lt_pick(e, 2);
+    lt_check(lt_clickable(e->obj(0)) && lt_clickable(e->obj(1)), "tile chosen: the switch works", v);
+    lt_mode(e, 0);
+    lt_tap_side(e, 2, 0); lt_check(lt_at(e, 2, 5, 3), "step right", v);
+    lt_check(e->changed() && !lt_off(e->obj(3)), "after a step: changed, Opslaan is active", v);
+    lt_tap_side(e, 2, 1); lt_check(lt_at(e, 2, 4, 3), "step left, back where it was", v);
+    lt_check(!e->changed() && lt_off(e->obj(3)), "back at the start: not changed, Opslaan grey again", v);
+    lt_tap_side(e, 2, 2); lt_check(lt_at(e, 2, 4, 4), "step down", v);
+    lt_tap_side(e, 2, 3); lt_check(lt_at(e, 2, 4, 3), "step up", v);
+    lt_tap_side(e, 2, 3); lt_check(lt_at(e, 2, 4, 2), "step up again (free cells above)", v);
+    lt_tap_side(e, 2, 2); lt_check(lt_at(e, 2, 4, 3) && !e->changed(), "step down: unchanged again", v);
+    for (int k = 0; k < 4; k++) lt_tap_side(e, 2, 1);
+    lt_check(lt_at(e, 2, 0, 3), "four steps left reach the edge", v);
+    lt_tap_obj(e->obj(e->rect0 + 2)); pump(5);
+    {   /* at the left edge there is no step left: the cell beside it does not exist; the tile stays */
+        int c, r, w, h; e->pos(2, &c, &r, &w, &h);
+        lt_check(c == 0, "the tile stays inside the grid", v);
+    }
+    lt_check(e->changed(), "moved away from the start: changed", v);
+    for (int k = 0; k < 4; k++) lt_tap_side(e, 2, 0);
+    lt_check(lt_at(e, 2, 4, 3) && !e->changed(), "four steps right: back at the start", v);
+
+    /* 2: one free place further on is a jump, not reachable by steps */
+    lt_open(e, S2, 8);
+    lt_pick(e, 3); lt_mode(e, 0);
+    lt_dump(e->name, "S2_steps_and_jump");
+    lt_tap_side(e, 3, 0); lt_check(lt_at(e, 3, 1, 3), "S2: step right", v);
+    lt_tap_side(e, 3, 1); lt_check(lt_at(e, 3, 0, 3), "S2: step left", v);
+    lt_tap_cell(8, 6); pump(5);
+    lt_check(lt_at(e, 3, 8, 6), "S2: the jump to the free corner at the bottom right", v);
+    lt_tap_side(e, 3, 0); lt_check(lt_at(e, 3, 9, 6), "S2: from there it can step right", v);
+    lt_tap_side(e, 3, 1); lt_check(lt_at(e, 3, 8, 6), "S2: and left again", v);
+    lt_tap_cell(0, 3); pump(5);
+    lt_check(lt_at(e, 3, 0, 3), "S2: the way back is a jump too (the old place is a region of its own)", v);
+    lt_check(!e->changed(), "S2: back at the start: not changed", v);
+
+    /* 3: boxed in: only jumps, one per free region */
+    lt_open(e, S3, 6);
+    lt_pick(e, 3); lt_mode(e, 0);
+    lt_check(strcmp(e->sub(), tr("Geen vrije plek voor deze tegel", "No free place for this tile")) != 0, "S3: boxed in but with jumps: no 'no room' hint", v);
+    lt_tap_cell(0, 0); pump(5); lt_check(lt_at(e, 3, 0, 0), "S3: jump to the top left corner", v);
+    lt_tap_cell(4, 3); pump(5); lt_check(lt_at(e, 3, 4, 3), "S3: and back to the box", v);
+    lt_tap_cell(7, 0); pump(5); lt_check(lt_at(e, 3, 7, 0), "S3: jump to the top right corner", v);
+    lt_tap_cell(4, 3); pump(5); lt_check(lt_at(e, 3, 4, 3), "S3: back", v);
+    lt_tap_cell(7, 5); pump(5); lt_check(lt_at(e, 3, 7, 5), "S3: jump to the bottom right corner", v);
+    lt_tap_cell(4, 3); pump(5); lt_check(lt_at(e, 3, 4, 3), "S3: back", v);
+    lt_tap_cell(0, 6); pump(5); lt_check(lt_at(e, 3, 0, 6), "S3: jump to the bottom left corner", v);
+    lt_tap_cell(4, 3); pump(5); lt_check(lt_at(e, 3, 4, 3) && !e->changed(), "S3: back, unchanged", v);
+
+    /* 4: full: nowhere to go, and it says so */
+    lt_open(e, S4, 7);
+    lt_pick(e, 3); lt_mode(e, 0);
+    snprintf(m, sizeof m, "S4: full: the hint says there is no room (got '%s')", e->sub());
+    lt_check(!strcmp(e->sub(), tr("Geen vrije plek voor deze tegel", "No free place for this tile")), m, v);
+    lt_dump(e->name, "S4_no_room");
+    lt_tap_obj(e->obj(e->rect0 + 3)); pump(5);
+    lt_check(lt_at(e, 3, 4, 3) && !e->changed() && lt_off(e->obj(3)), "S4: nothing moves, Opslaan stays grey", v);
+    lt_mode(e, 1);
+    lt_check(strcmp(e->sub(), tr("Geen vrije plek voor deze tegel", "No free place for this tile")) != 0, "S4: in Formaat mode the hint is the Formaat one", v);
+
+    /* 5: two separate free regions: a jump to each */
+    lt_open(e, S5, 4);
+    lt_pick(e, 0); lt_mode(e, 0);
+    lt_tap_cell(4, 3); pump(5); lt_check(lt_at(e, 0, 4, 3), "S5: jump to the big region", v);
+    lt_tap_side(e, 0, 0); lt_check(lt_at(e, 0, 5, 3), "S5: it can walk in there", v);
+    lt_tap_side(e, 0, 1); lt_tap_side(e, 0, 1);
+    lt_check(lt_at(e, 0, 4, 3), "S5: and not further left than the wall (the second tap selects the wall's neighbour or nothing)", v);
+    lt_pick(e, 0);
+    lt_tap_cell(0, 3); pump(5); lt_check(lt_at(e, 0, 0, 3), "S5: jump to the small region", v);
+    lt_tap_cell(0, 0); pump(5); lt_check(lt_at(e, 0, 0, 0), "S5: and back to the first place", v);
+    lt_check(lt_at(e, 0, 0, 0), "S5: unchanged place", v);
+
+    /* 6: the free places are too small: no jumps, no steps */
+    lt_open(e, S6, 11);
+    lt_pick(e, 5); lt_mode(e, 0);
+    lt_check(!strcmp(e->sub(), tr("Geen vrije plek voor deze tegel", "No free place for this tile")), "S6: free places too small: 'no room'", v);
+}
+
+static void lt_resize(const lt_ed_t * e) {
+    char v[40]; snprintf(v, sizeof v, "%s resize", e->name);
+    int inset = le_ctl_d() / 2 + 4;
+    lt_open(e, S1, 5);
+    lt_pick(e, 2); lt_mode(e, 1);                       /* tile 2 is 3x2 at 4,3 */
+    lt_check(lt_is(e, 2, 4, 3, 3, 2), "start 4,3 3x2", v);
+    int c, r, w, h;
+    #define TX() (lt_x0 + c * lt_cw + 3)
+    #define TY() (lt_y0 + r * lt_ch + 3)
+    #define TW() (w * lt_cw - 6)
+    #define TH() (h * lt_ch - 6)
+    e->pos(2, &c, &r, &w, &h); sim_tap(lt_x0 + (c + w) * lt_cw + lt_cw / 2 - 3, TY() + TH() / 2); pump(5);
+    lt_check(lt_is(e, 2, 4, 3, 4, 2), "+ on the right: wider", v);
+    e->pos(2, &c, &r, &w, &h); sim_tap(lt_x0 + (c - 1) * lt_cw + lt_cw / 2 + 3, TY() + TH() / 2); pump(5);
+    lt_check(lt_is(e, 2, 3, 3, 5, 2), "+ on the left: wider, the tile moves one cell left", v);
+    e->pos(2, &c, &r, &w, &h); sim_tap(TX() + TW() / 2, lt_y0 + (r + h) * lt_ch + lt_ch / 2 - 3); pump(5);
+    lt_check(lt_is(e, 2, 3, 3, 5, 3), "+ below: higher", v);
+    e->pos(2, &c, &r, &w, &h); sim_tap(TX() + TW() / 2, lt_y0 + (r - 1) * lt_ch + lt_ch / 2 + 3); pump(5);
+    lt_check(lt_is(e, 2, 3, 2, 5, 4), "+ above: higher, the tile moves one cell up", v);
+    lt_check(e->changed() && !lt_off(e->obj(3)), "resized: changed, Opslaan active", v);
+    e->pos(2, &c, &r, &w, &h); sim_tap(TX() + TW() - inset, TY() + TH() / 2); pump(5);
+    lt_check(lt_is(e, 2, 3, 2, 4, 4), "- right: narrower", v);
+    e->pos(2, &c, &r, &w, &h); sim_tap(TX() + inset, TY() + TH() / 2); pump(5);
+    lt_check(lt_is(e, 2, 4, 2, 3, 4), "- left: narrower, the tile moves one cell right", v);
+    e->pos(2, &c, &r, &w, &h); sim_tap(TX() + TW() / 2, TY() + TH() - inset); pump(5);
+    lt_check(lt_is(e, 2, 4, 2, 3, 3), "- bottom: lower", v);
+    e->pos(2, &c, &r, &w, &h); sim_tap(TX() + TW() / 2, TY() + inset); pump(5);
+    lt_check(lt_is(e, 2, 4, 3, 3, 2) && !e->changed(), "- top: lower: back at the start, not changed", v);
+    /* the minimum: no - at 2x2 (the minimum of a tile and of a block), so a tap there does nothing to the size */
+    e->pos(2, &c, &r, &w, &h); sim_tap(TX() + TW() / 2, TY() + TH() - inset); pump(5);
+    lt_check(lt_is(e, 2, 4, 3, 3, 2), "no - below the minimum height", v);
+    e->pos(2, &c, &r, &w, &h); sim_tap(TX() + TW() - inset, TY() + TH() / 2); pump(5);
+    e->pos(2, &c, &r, &w, &h); sim_tap(TX() + TW() - inset, TY() + TH() / 2); pump(5);
+    e->pos(2, &c, &r, &w, &h);
+    lt_check(w >= 2, "- never goes below the minimum width", v);
+    /* no + where the next cells are taken: the tile at the grid edge and next to another tile */
+    lt_open(e, S3, 6);
+    lt_pick(e, 3); lt_mode(e, 1);
+    e->pos(3, &c, &r, &w, &h);
+    sim_tap(lt_x0 + (c + w) * lt_cw + lt_cw / 2 - 3, TY() + TH() / 2); pump(5);   /* lands on the neighbour: selects it */
+    lt_check(lt_is(e, 3, 4, 3, 3, 2), "boxed in: nothing grows into a taken cell", v);
+    #undef TX
+    #undef TY
+    #undef TW
+    #undef TH
+}
+
+static void lt_misc(const lt_ed_t * e) {
+    char v[40]; snprintf(v, sizeof v, "%s misc", e->name);
+    int c, r, w, h;
+    /* the trash can */
+    lt_open(e, S1, 5);
+    lt_pick(e, 2);
+    lt_check(!lt_off(e->obj(2)), "a tile is chosen: the trash can works", v);
+    lt_tap_obj(e->obj(2)); pump(10);
+    lt_check(e->changed(), "after the trash can: changed", v);
+    lt_check(!lt_off(e->obj(3)), "after the trash can: Opslaan active", v);
+    lt_check(lt_off(e->obj(2)), "nothing chosen any more: the trash can is grey", v);
+    /* the X closes at once when nothing changed */
+    lt_open(e, S1, 5);
+    lt_tap_obj(e->obj(8)); pump(20);
+    lt_check(e->obj(8) == NULL, "X without changes closes at once (no popup)", v);
+    /* the X with changes asks; each of the answers */
+    lt_open(e, S1, 5);
+    lt_pick(e, 2); lt_mode(e, 0); lt_tap_side(e, 2, 0);
+    lt_tap_obj(e->obj(8)); pump(20);
+    lt_check(e->obj(8) != NULL && e->popup(0) != NULL && e->popup(1) != NULL && e->popup(2) != NULL, "X with changes: the popup with three buttons", v);
+    lt_tap_obj(e->popup(1)); pump(20);
+    lt_check(e->obj(8) != NULL && e->popup(0) == NULL, "Verder bewerken: the popup is gone, the editor stays", v);
+    lt_check(lt_at(e, 2, 5, 3), "Verder bewerken: the change is still there", v);
+    lt_tap_obj(e->obj(8)); pump(20);
+    lt_tap_obj(e->popup(2)); pump(20);
+    lt_check(e->obj(8) == NULL, "Behoud oude indeling: the editor closes", v);
+    lt_check(!screen_layout_editor_changed() && !screen_dim_layout_editor_changed(), "Behoud oude indeling: the working copies are dropped", v);
+    (void)c; (void)r; (void)w; (void)h;
+}
+
+static void lt_session(void) {
+    const char * v = "session";
+    int x, y;
+    /* home -> dim -> home keeps the edits of both, without a popup */
+    lt_open(&LT_HOME, S1, 5);
+    lt_pick(&LT_HOME, 2); lt_mode(&LT_HOME, 0); lt_tap_side(&LT_HOME, 2, 0);
+    lt_check(lt_at(&LT_HOME, 2, 5, 3), "home: tile moved", v);
+    lt_tap_obj(screen_layout_editor_sim_obj(7)); pump(30);                      /* the Dimscherm tab */
+    lt_check(screen_layout_editor_sim_obj(8) == NULL, "Dimscherm tab: the home editor is gone", v);
+    lt_check(screen_dim_layout_editor_sim_obj(8) != NULL, "Dimscherm tab: the dim editor is open", v);
+    lt_check(screen_dim_layout_editor_sim_obj(9) == NULL, "Dimscherm tab: no popup", v);
+    lt_check(screen_layout_editor_changed(), "the home edit is kept while the dim editor is open", v);
+    lt_check(!lt_off(screen_dim_layout_editor_sim_obj(3)), "the dim editor's Opslaan is active (the home edit counts)", v);
+    lt_check(!screen_dim_layout_editor_changed(), "nothing changed in the dim layout itself", v);
+    screen_dim_layout_editor_sim_geo(&lt_x0, &lt_y0, &lt_cw, &lt_ch);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(4)); pump(30);                  /* the Beginscherm tab */
+    lt_check(screen_layout_editor_sim_obj(8) != NULL && screen_dim_layout_editor_sim_obj(8) == NULL, "Beginscherm tab: back in the home editor", v);
+    lt_check(screen_layout_editor_sim_obj(9) == NULL, "Beginscherm tab: no popup", v);
+    lt_check(lt_at(&LT_HOME, 2, 5, 3), "back in the home editor: the moved tile is still moved", v);
+    /* a change in the dim editor is kept too, and counts in the home editor */
+    lt_tap_obj(screen_layout_editor_sim_obj(7)); pump(30);
+    lt_check(screen_dim_layout_editor_sim_obj(8) != NULL, "to the dim editor again", v);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(4)); pump(30);
+    lt_check(screen_layout_editor_sim_obj(8) != NULL, "and back", v);
+    lt_tap_obj(screen_layout_editor_sim_obj(5)); pump(30);                      /* Pagina 2 */
+    lt_check(screen_layout_editor_sim_page() == 1, "Pagina 2 tab: the editor shows page 2", v);
+    lt_check(screen_layout_editor_sim_obj(10 + 2) == NULL, "page 2: the tiles of page 1 are not there", v);
+    lt_check(screen_layout_editor_changed(), "page 2: the edit of page 1 is kept", v);
+    lt_tap_obj(screen_layout_editor_sim_obj(4)); pump(30);
+    lt_check(screen_layout_editor_sim_page() == 0 && lt_at(&LT_HOME, 2, 5, 3), "Beginscherm: page 1, the move is still there", v);
+    /* the X asks, and Behoud oude indeling drops both */
+    lt_tap_obj(screen_layout_editor_sim_obj(8)); pump(20);
+    lt_check(screen_layout_editor_sim_obj(9) != NULL, "X: the popup", v);
+    lt_tap_obj(screen_layout_editor_sim_popup_btn(2)); pump(20);
+    lt_check(screen_layout_editor_sim_obj(8) == NULL && !screen_layout_editor_changed(), "Behoud oude indeling: closed, the move is dropped", v);
+    lt_check(g_layout.tiles[2].col == 4, "the saved layout is unchanged", v);
+    (void)x; (void)y;
+
+    /* a change in the dim layout only: the home editor offers Opslaan and the X asks */
+    lt_open(&LT_DIM, S1, 5);
+    lt_pick(&LT_DIM, 2); lt_mode(&LT_DIM, 0); lt_tap_side(&LT_DIM, 2, 0);
+    lt_check(lt_at(&LT_DIM, 2, 5, 3), "dim: block moved", v);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(4)); pump(30);
+    lt_check(screen_layout_editor_sim_obj(8) != NULL, "dim -> home: the home editor", v);
+    lt_check(!lt_off(screen_layout_editor_sim_obj(3)), "home: Opslaan active because of the dim change", v);
+    lt_check(!screen_layout_editor_changed() && screen_dim_layout_editor_changed(), "only the dim layout changed", v);
+    lt_tap_obj(screen_layout_editor_sim_obj(8)); pump(20);
+    lt_check(screen_layout_editor_sim_obj(9) != NULL, "the X in the home editor asks (the dim change counts)", v);
+    lt_tap_obj(screen_layout_editor_sim_popup_btn(2)); pump(20);
+    lt_check(!screen_dim_layout_editor_changed() && g_dim_blocks[2].col == 4, "Behoud oude indeling drops the dim change", v);
+
+    /* Wijzigingen toepassen saves both and restarts: run it in a child (the sim exits with 42 on a restart) */
+    lt_open(&LT_HOME, S1, 5);
+    for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i].visible = 0;
+    g_dim_blocks[2] = (dim_block_t){ 4, 3, 3, 2, 1 };
+    pid_t pid = fork();
+    if (pid == 0) {
+        lt_open(&LT_HOME, S1, 5);
+        lt_pick(&LT_HOME, 2); lt_mode(&LT_HOME, 0); lt_tap_side(&LT_HOME, 2, 0);          /* home tile 2 to col 5 */
+        lt_tap_obj(screen_layout_editor_sim_obj(7)); pump(30);
+        screen_dim_layout_editor_sim_geo(&lt_x0, &lt_y0, &lt_cw, &lt_ch);
+        lt_tap_obj(screen_dim_layout_editor_sim_obj(20 + 2)); pump(5);
+        lt_mode(&LT_DIM, 0); lt_tap_side(&LT_DIM, 2, 1);                                  /* dim block 2 to col 3 */
+        lt_tap_obj(screen_dim_layout_editor_sim_obj(8)); pump(20);
+        lt_tap_obj(screen_dim_layout_editor_sim_popup_btn(0)); pump(20);                  /* Wijzigingen toepassen */
+        _exit(7);                                                                         /* not reached: the restart exits 42 */
+    }
+    int st = 0;
+    if (pid > 0) waitpid(pid, &st, 0);
+    lt_check(pid > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 42, "Wijzigingen toepassen asks for a restart", v);
+    layout_load_named(settings.active_layout);
+    dim_layout_load();
+    lt_check(g_layout.count == 5 && g_layout.tiles[2].col == 5 && g_layout.tiles[2].row == 3, "Wijzigingen toepassen saved the home layout", v);
+    lt_check(g_dim_blocks[2].col == 3 && g_dim_blocks[2].row == 3, "Wijzigingen toepassen saved the dim layout too", v);
+    screen_layout_editor_close(); screen_dim_layout_editor_close();
+
+    /* Opslaan answers at once: the note "Indeling wordt toegepast" is up before the saving and the restart start.
+     * (a child process again: the restart exits it) */
+    pid = fork();
+    if (pid == 0) {
+        lt_open(&LT_HOME, S1, 5);
+        lt_pick(&LT_HOME, 2); lt_mode(&LT_HOME, 0); lt_tap_side(&LT_HOME, 2, 0);
+        int before = le_applying();
+        lv_area_t a; lv_obj_get_coords(screen_layout_editor_sim_obj(3), &a);
+        tap_x = (a.x1 + a.x2) / 2; tap_y = (a.y1 + a.y2) / 2; tap_pressed = 1; pump(4);
+        tap_pressed = 0; pump(4);                                                         /* about 130 ms: the note is up, the restart is not */
+        lt_dump("home", "applying");
+        _exit(before ? 52 : le_applying() ? 50 : 51);
+    }
+    st = 0;
+    if (pid > 0) waitpid(pid, &st, 0);
+    lt_check(pid > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 50, "Opslaan: the note 'Indeling wordt toegepast' is up at once, before the restart", v);
+}
+
+static void lt_dim_only(void) {
+    const char * v = "dim extra";
+    /* the Integratie block: Kies app, and what the block says about its app */
+    static const lt_box B[] = { {0,3,3,2}, {4,3,4,2} };
+    for (int i = 0; i < DB_COUNT; i++) g_dim_blocks[i].visible = 0;
+    g_dim_blocks[DB_INTEG] = (dim_block_t){ 0, 3, 3, 2, 1 };
+    g_dim_blocks[DB_THERMO] = (dim_block_t){ 4, 3, 4, 2, 1 };
+    (void)B;
+    tile_slots_bind(TILE_SLOT_DIM, "");
+    screen_layout_editor_close(); screen_dim_layout_editor_close();
+    screen_dim_layout_editor_show(); pump(30);
+    lt_dump("dim", "integratie_none_chosen");
+    lv_obj_t * app = screen_dim_layout_editor_sim_obj(10);
+    lv_obj_t * integ = screen_dim_layout_editor_sim_obj(20 + DB_INTEG);
+    lv_obj_t * thermo = screen_dim_layout_editor_sim_obj(20 + DB_THERMO);
+    lt_check(app && lv_obj_get_child_cnt(app) == 2, "Kies app has two lines", v);
+    lt_check(app && !strcmp(lv_label_get_text(lv_obj_get_child(app, 0)), tr("Kies app", "Pick app")), "line 1: Kies app", v);
+    lt_check(app && !strcmp(lv_label_get_text(lv_obj_get_child(app, 1)), tr("Integratie", "Integration")), "line 2: Integratie", v);
+    lt_check(lt_off(app), "no block chosen: Kies app is grey", v);
+    lt_check(integ && lv_obj_get_child_cnt(integ) == 2, "the Integratie block has a second line", v);
+    lt_check(integ && !strcmp(lv_label_get_text(lv_obj_get_child(integ, 1)), tr("Geen app gekozen", "No app chosen")), "no app chosen: 'Geen app gekozen' in the block", v);
+    lt_check(thermo && lv_obj_get_child_cnt(thermo) == 1, "other blocks have no second line", v);
+    lt_tap_obj(thermo); pump(5);
+    lt_check(lt_off(app), "another block chosen: Kies app is grey", v);
+    lt_tap_obj(integ); pump(5);
+    lt_check(!lt_off(app), "the Integratie block chosen: Kies app is active", v);
+    lt_dump("dim", "integratie_chosen");
+    lt_tap_obj(thermo); pump(5);
+    lt_check(lt_off(app), "back to another block: grey again", v);
+    tile_slots_bind(TILE_SLOT_DIM, "testapp");
+    pump(90);                                                                       /* the block looks at its app once a second */
+    lt_check(!strcmp(lv_label_get_text(lv_obj_get_child(integ, 1)), "testapp"), "an app is chosen: its name shows in the block", v);
+    tile_slots_bind(TILE_SLOT_DIM, "");
+    pump(90);
+    lt_check(!strcmp(lv_label_get_text(lv_obj_get_child(integ, 1)), tr("Geen app gekozen", "No app chosen")), "the app is removed: 'Geen app gekozen' again", v);
+    screen_dim_layout_editor_close();
+
+    /* hide with the trash can, bring back with + Tegel */
+    static const lt_box S[] = { {0,0,3,2}, {4,0,3,2}, {8,0,3,2} };
+    lt_open(&LT_DIM, S, 3);
+    int c, r, w, h;
+    lt_pick(&LT_DIM, 1);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(2)); pump(10);
+    lt_check(screen_dim_layout_editor_sim_block(1, &c, &r, &w, &h) == 0, "the trash can hides the block", v);
+    lt_check(screen_dim_layout_editor_changed(), "hiding is a change", v);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(11)); pump(10);
+    lv_obj_t * first = screen_dim_layout_editor_sim_obj(14);
+    lt_check(first != NULL, "+ Tegel lists the hidden blocks", v);
+    lt_tap_obj(first); pump(10);
+    int back = 0;
+    for (int i = 0; i < DB_COUNT; i++) if (screen_dim_layout_editor_sim_block(i, &c, &r, &w, &h) == 1) back++;
+    lt_check(back == 3, "choosing one brings a block back (three visible again)", v);
+    /* Gebruik standaard asks first; Annuleer does nothing */
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(12)); pump(10);
+    lt_check(screen_dim_layout_editor_sim_obj(13) != NULL, "Gebruik standaard asks first", v);
+    lt_tap_obj(screen_dim_layout_editor_sim_popup_btn(0)); pump(10);
+    lt_check(screen_dim_layout_editor_sim_obj(13) == NULL && screen_dim_layout_editor_sim_obj(8) != NULL, "Annuleer: the popup is gone, the editor stays", v);
+    screen_dim_layout_editor_close();
+}
+
+static int sim_layouttest(const char * dir) {
+    lt_dir = dir;
+    ui_init();
+    pump(60);
+    lt_moves(&LT_HOME);
+    lt_moves(&LT_DIM);
+    lt_resize(&LT_HOME);
+    lt_resize(&LT_DIM);
+    lt_misc(&LT_HOME);
+    lt_misc(&LT_DIM);
+    lt_session();
+    lt_dim_only();
+    fprintf(stderr, "[layouttest] %d checks, %d failed\n", lt_n, lt_fail);
+    return lt_fail ? 1 : 0;
+}
+
 /* `formstest [dir]`: self-test of the settings forms built on ui_form (Webtoegang, Pincode, Homey, Philips Hue,
  * Clientmodus, Home Assistant). Per window: nothing sticks out of its block, of the screen or of the window;
  * no two controls overlap; the window fits the screen without scrolling. Per screen the logic: what the switches
@@ -3612,6 +4046,7 @@ int main(int argc, char ** argv) {
         const char * dir = (argc > 2) ? argv[2] : NULL;
         return sim_settingstest(dir);
     }
+    if (!strcmp(mode, "layouttest")) return sim_layouttest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "formstest")) {
         const char * dir = (argc > 2) ? argv[2] : NULL;
         return sim_formstest(dir);
