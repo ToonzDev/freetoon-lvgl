@@ -338,6 +338,13 @@ static int seasonal_test(const char * outdir) {
         }
         int slides1;
         anim_overlay_snow_stats(&cells, &maxh, &slides1, &drops, &pieces);
+        /* Where snow can lie is decided by what is on the screen, and the clock tile shows the time of day: at some
+         * minutes a minute is not enough for a pile to fill up and slide (seen in CI on a Toon 1, and here at 18:08).
+         * Give it up to three minutes more, as long as no pile got too high. */
+        for (int i = 0; i < 180000 / 35 && slides1 <= slides && maxh <= anim_overlay_snow_hmax(); i++) {
+            lv_tick_inc(35); lv_timer_handler();
+            anim_overlay_snow_stats(&cells, &maxh, &slides1, &drops, &pieces);
+        }
         SEA_CHECK(maxh <= anim_overlay_snow_hmax(), "snow: with every dot sticking a pile got %d px", maxh);
         SEA_CHECK(slides1 > slides, "snow: with every dot sticking no pile slid off");
         snprintf(path, sizeof path, "%s/snow-home-full.ppm", outdir);
