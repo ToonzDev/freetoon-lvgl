@@ -667,7 +667,7 @@
 - **Options**: (1) add "RV 45%" to the dim screen's metrics row (TVOC / CO2 / CV bar / air quality) in `screen_dim.c` + `screen_dim_grid.c` — small; (2) small "RV 45%" on the home thermostat tile — small, but that tile is already full on Toon 1; (3) new "Binnenklimaat" layout tile (humidity + CO2 + TVOC + air-quality label) — append the LT_* value at the end of the enum. In all cases hide it when no value is reported (Toon 1).
 
 ### 57. Layout editor: pick an integration directly on page 2
-- **Status**: Open (2026-11-18, parked after 85ff5df).
+- **Status**: Done (2026-12-12, 9404a96): the layout editor picks an app directly for an Integratie tile.
 - **Situation**: since 85ff5df page 2's "+ Tegel" offers only "Integratie" (and Neerslag); the integration itself (e.g. Teletekst) is chosen afterwards by tapping the empty tile on the home screen. A user expected to find Teletekst in the editor list.
 - **Options**: (a) clearer label, e.g. "Integratie (bijv. Teletekst - koppelen op het scherm)" plus one line of explanation; (b) list the installed integrations in "+ Tegel" on page 2 and place the tile already bound. Page-2 slots are bound by position (slot 4+i), so (b) must keep a binding with its tile when tiles are moved or deleted in the editor.
 
@@ -980,7 +980,7 @@
 - **Not in this item**: "one definition per setting" (table / X-macro for default, load, save, web API) - separate.
 
 ### 105. Inline documentation: fix stale comments, add file maps, comment rule
-- **Status**: Open (2026-11-28), not started.
+- **Status**: Done (2026-12-16): the comment pass over the UI source (b21364c), the bridges and Z-Wave driver (b8330e6), and the scripts and web build (72516d1); the file maps became largely unneeded with the #104 split.
 - **Assessment**: comments are strong on the "why" (device quirks: hcb_rrd stamps / archives, happ_thermstat, BoxTalk, LVGL event order, the ABI baseline) and newer modules have good header docs (notify_ext.h, tile_dial.h, tile_wifiqr.h, energy.h, ui_cmd.h). Weak spots: stale comments (screen_stats.c header still says three metric / five period tabs; README install section and docs/topicstart_nl.md outdated), comments that tell a bug's history instead of the current behaviour, no map of the two big files (screen_home.c / screen_settings.c), terse "archaeological" comments in the recovered code ("splat-recovered", "CR10"), and shared state (toon_state, hw_state, weather_state) without a note on who writes it and whether a lock is needed.
 - **Plan**: (1) one pass over file header comments and the user docs (README install section, topicstart_nl.md) to match the code; (2) a "map" comment at the top of screen_home.c and screen_settings.c (which statics belong to which tile / window, where refresh and page visibility live) until #104 splits them; (3) a note at each shared state struct: writer thread(s), readers, locking; (4) rule from now on: comments describe the current behaviour, the history goes in the commit message (a "#NN" reference to the backlog is fine).
 - **Related**: #104 (the split makes the maps largely unnecessary).
@@ -1072,6 +1072,7 @@
 - **Idea**: a page in the :10081 gear menu (next to Clientmodus), behind the web login: HA host and token field (token write-only: never shown back, only "set" / "not set"), a "Test" button (GET /api/ with the token), and save to the existing token file + restart of the HA client (ha_start), as the Toon's own HA settings do.
 
 ### 121. FreeToon without Eneco software: ReToon kernel + own replacements (future)
+- **Status (2026-12-18)**: DONE as planned. FreeToon runs on ReToon next to the original software ("Naar FreeToon op ReToon", released in 1.0.38-1.0.40): thermostat through ReToon (retoon_bridge.c, thermostat.json), own history store, own Z-Wave driver, messages without happ_usermsg, client mode, write-back to hcb_rrd on a return. Follow-ups have their own items (#134, #137-#140).
 - **Status**: Inventory done (2026-12-04): **docs/ENECO-INVENTORY.md** (what runs, what FreeToon uses each Eneco part for, measured cost, replacement order, open questions). Thermostat out of scope: ReToon's own thermostat over MQTT. Step plan in section 6 of that document (A: interface layer, history first; B: own history store alongside hcb_rrd; C: Z-Wave research; D: Z-Wave simulator; E: questions for TheHogNL). Started 2026-12-04 with A (history). Follows #115 / #116 (stopped 2026-12-01, tag `retoon-experiment`, docs/RETOON.md).
 - **Measured 2026-12-04**: hcb_rrd averages 12.4% CPU on the Toon 1 (.24), three times FreeToon itself; 0.04% on the Toon 2. hdrv_zwave ~3.5% on both.
 - **Why reopen**: TheHogNL (ToonSoftwareCollective), asked by the user: write access for FreeToon "is really no problem". But hcb_rrd itself is heavy on disk and CPU, especially on a Toon 1. Suggested direction:
@@ -1127,9 +1128,11 @@
 - Idea: the updater keeps ONE last-known-good toonui (written by the updater only, after the new binary has run past the 120 s window); the guard first tries that, and only then qt-gui. This is an explicit exception to the "no toonui.bak-* on Toons" rule, which is about hand-made test copies. Think about: flash space on Toon 1, plugin ABI of the old binary vs installed plugins, telling the user (notification / web log) that it rolled back.
 
 ### 131. CI layout check from soft to blocking
+- **Status**: Done (2026-12-18): `continue-on-error` removed from the layout job; main had two findings, both fixed first (Update screen: a long build version ran under its label, now beside it or under it, whole; Toon 1 home: the Energie watts under the floating devices button). Both sizes, NL/EN, dark/light clean.
 - The layout check step in ci.yml has `continue-on-error: true`; scripts/ui_check_allow.txt has 12 entries. Make it blocking once a few releases in a row pass without new findings.
 
 ### 132. Docs: STRATEGY.md / README to 1.0.36, written release checklist
+- **Status**: Done (2026-12-18): docs/RELEASE.md (the release recipe as one checklist, incl. the beta -> stable rule and what to do when a release breaks); README brought up to date (ReToon, the release contents and installer, the architecture with ReToon, CI, status). STRATEGY.md is a local document (not in git): updated there.
 - STRATEGY.md and README.md still describe an older state; bring them to 1.0.36.
 - Write the release recipe down as one checklist (now spread over the release items' status lines here: build from the chore(release) commit, helpers, index.* from web/build.sh, SHA256SUMS, abi-check, ld.so --verify on .24 and .16, tag, publish, freetoon-integrations min_toonui). Also a beta -> stable rule. Lowers the bus factor (STRATEGY "one maintainer").
 - Not taken over from the review: "release_v* binaries committed to main" is wrong (release_*/ is in .gitignore, nothing in history; packed repo 14 MiB). Signing (review step 4) and plugin API v2 were already on the STRATEGY 2027 row.
