@@ -2775,7 +2775,7 @@ static void lt_dim_only(void) {
     lv_obj_t * integ = screen_dim_layout_editor_sim_obj(20 + DB_INTEG);
     lv_obj_t * thermo = screen_dim_layout_editor_sim_obj(20 + DB_THERMO);
     lt_check(app && lv_obj_get_child_cnt(app) == 2, "Kies app has two lines", v);
-    lt_check(app && !strcmp(lv_label_get_text(lv_obj_get_child(app, 0)), tr("Kies app", "Choose app")), "line 1: Kies app", v);
+    lt_check(app && !strcmp(lv_label_get_text(lv_obj_get_child(app, 0)), tr("Kies app", "Pick app")), "line 1: Kies app", v);
     lt_check(app && !strcmp(lv_label_get_text(lv_obj_get_child(app, 1)), tr("Integratie", "Integration")), "line 2: Integratie", v);
     lt_check(lt_off(app), "no block chosen: Kies app is grey", v);
     lt_check(integ && lv_obj_get_child_cnt(integ) == 2, "the Integratie block has a second line", v);
