@@ -578,6 +578,8 @@ static void on_tab(lv_event_t * e) {
 static void restart_now(void) { ui_request_restart(); }
 static void on_reset_do(lv_event_t * e) {
     (void)e;
+    /* one editing session: the home pages' unsaved edits go along, they are not lost in the restart */
+    screen_layout_editor_commit();
     dim_layout_reset_default();
     dim_layout_save();
     fprintf(stderr, "[dim-layout] reset to the default layout — restarting UI\n");
@@ -588,7 +590,10 @@ static void on_reset(lv_event_t * e) {
     (void)e;
     if (close_modal || reset_modal || !modal) return;
     reset_modal = le_popup(modal, tr("Standaard dim-indeling?", "Default dim layout?"),
-                           tr("De dim-indeling wordt teruggezet en de app start opnieuw.", "The dim layout is reset and the app restarts."),
+                           screen_layout_editor_changed()
+                               ? tr("De dim-indeling wordt teruggezet, je wijzigingen op het startscherm worden toegepast en de app start opnieuw.",
+                                    "The dim layout is reset, your home screen changes are applied and the app restarts.")
+                               : tr("De dim-indeling wordt teruggezet en de app start opnieuw.", "The dim layout is reset and the app restarts."),
                            tr("Annuleer", "Cancel"), on_reset_no,
                            tr("Standaard terugzetten", "Reset to default"), on_reset_do, NULL, NULL);
 }

@@ -730,6 +730,7 @@ static void on_reset(lv_event_t * e) {
      * so a wedged layout looked unfixable (BUG 6). Persist defaults to the active
      * preset, switch home back to the stock (non-custom) arrangement, and restart
      * so home boots clean — the same apply path on_save uses. */
+    screen_dim_layout_editor_commit();            /* one editing session: the dim edits go along */
     layout_reset_default();                       /* g_layout = built-in default */
     layout_save_named(settings.active_layout);    /* persist defaults to active preset */
     settings_save();
@@ -843,6 +844,7 @@ static void on_preset_load(lv_event_t * e) {
  * No edit/save round-trip. */
 static void on_preset_apply(lv_event_t * e) {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);     /* -1 = Standaard */
+    screen_dim_layout_editor_commit();  /* one editing session: the dim edits go along */
     const char * name = (idx < 0) ? "" : g_preset_names[idx];
     snprintf(settings.active_layout, sizeof settings.active_layout, "%s", name);
     settings_save();

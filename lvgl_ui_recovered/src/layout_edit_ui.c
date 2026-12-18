@@ -462,6 +462,8 @@ lv_obj_t * le_popup(lv_obj_t * parent, const char * title, const char * body,
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_t * b = lv_label_create(card);
     lv_label_set_text(b, body);
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);   /* two lines fit between the title and the buttons */
+    lv_obj_set_width(b, LV_PCT(100));
     lv_obj_set_style_text_font(b, UI_FONT_BODY, 0);
     lv_obj_set_style_text_color(b, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, 42);
