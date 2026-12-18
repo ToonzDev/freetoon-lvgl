@@ -1,5 +1,6 @@
 #ifndef TOON_RETOON_BRIDGE_H
 #define TOON_RETOON_BRIDGE_H
+#include <stddef.h>   /* size_t */
 
 /* The thermostat on ReToon OS (docs/RE-FREETOON_STRATEGY.md, section 4.2).
  *
@@ -37,6 +38,10 @@ int  retoon_set_boiler_type(int type);          /* 0 = OpenTherm, 1 = on/off */
  * sleep, away), -1 when unknown. */
 int  retoon_preset_centi(int preset);
 void retoon_presets_reload(void);   /* after FreeToon wrote thermostat.json */
+
+/* ReToon's heating curve as text ("-10° > 45°, 15° > 30°"), from thermostat.json
+ * max_flow_curve; for the Verwarmingsinstallatie row when its mode is the curve. */
+void retoon_ch_curve_text(char * out, size_t sz);
 
 /* 1 while the bridge is connected to ReToon's broker and has a boiler state. */
 int  retoon_bridge_connected(void);

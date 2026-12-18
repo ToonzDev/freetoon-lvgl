@@ -186,6 +186,7 @@ int boxtalk_set_temp_offset(float deg);
    max heating rate 1..8 °C per hour, then reads them back. Not on a client. */
 #define CH_INST_STANDARD 3
 #define CH_INST_MANUAL   0
+#define CH_INST_CURVE    101   /* ReToon only: its heating curve (max flow by outside temperature) */
 int boxtalk_get_ch_settings(void);
 int boxtalk_set_ch_settings(int type, int max_temp, int max_rate);
 /* 1 on a client Toon whose FreeToon master takes the heating settings

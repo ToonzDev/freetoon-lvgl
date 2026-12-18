@@ -85,14 +85,13 @@ static int        s_ot_err_display_countdown = 0;
  *     /api/heating); a client with a FreeToon master changes the master's, through
  *     boxtalk.c. That holds for the correction, pre-heating and the
  *     Verwarmingsinstallatie (heat_readonly);
- *   - ReToon: the correction and pre-heating are written into its
- *     thermostat.json (thermostat.c); only the Verwarmingsinstallatie stays
- *     ReToon's own (heat_install_readonly). */
+ *   - ReToon: the correction, pre-heating and the Verwarmingsinstallatie are
+ *     written into its thermostat.json (thermostat.c). */
 static int heat_readonly(void) {
     return settings.client_mode && !boxtalk_heating_remote();
 }
 static int heat_install_readonly(void) {
-    return heat_readonly() || (platform_is_retoon() && !settings.client_mode);
+    return heat_readonly();
 }
 static const char * heat_readonly_text(void) {
     return (platform_is_retoon() && !settings.client_mode) ? tr("Geregeld door ReToon", "Managed by ReToon")
@@ -279,6 +278,11 @@ static lv_obj_t * chinst_btn_std = NULL, * chinst_btn_man = NULL, * chinst_manua
 static int chinst_type = CH_INST_STANDARD, chinst_temp = 90, chinst_rate = 3;
 static int chinst_shown = -2;   /* last painted (type*10000 + temp*100 + rate), -1 = unknown */
 
+/* this Toon's own ReToon: thermostat.json, 20..80 °C (thermostat.c) */
+static int chinst_retoon(void) { return platform_is_retoon() && !settings.client_mode; }
+static int chinst_tmin(void) { return chinst_retoon() ? 20 : 6; }
+static int chinst_tmax(void) { return chinst_retoon() ? 80 : 90; }
+
 static void chinst_row_sync(void) {
     if (!lbl_chinst_val || heat_install_readonly()) return;
     int key = toon_state.ch_inst_valid
@@ -287,9 +291,18 @@ static void chinst_row_sync(void) {
             : -1;
     if (key == chinst_shown) return;
     chinst_shown = key;
-    if (!toon_state.ch_inst_valid)
+    if (!toon_state.ch_inst_valid) {
         lv_label_set_text(lbl_chinst_val, tr("Onbekend", "Unknown"));
-    else
+    } else if (toon_state.ch_heating_type == CH_INST_CURVE) {     /* ReToon's heating curve */
+        char c[48];
+        retoon_ch_curve_text(c, sizeof c);
+        lv_label_set_text_fmt(lbl_chinst_val, tr("Stooklijn %s, max. %d\xC2\xB0 /uur", "Heating curve %s, max. %d\xC2\xB0 /hour"),
+                              c, (int)(toon_state.ch_max_rate + 0.5f));
+    } else if (chinst_retoon() && toon_state.ch_heating_type != CH_INST_MANUAL) {
+        /* ReToon's "boiler": the boiler's own maximum, no 90° of FreeToon's own */
+        lv_label_set_text_fmt(lbl_chinst_val, tr("Standaard (ketel, max. %d\xC2\xB0 /uur)", "Default (boiler, max. %d\xC2\xB0 /hour)"),
+                              (int)(toon_state.ch_max_rate + 0.5f));
+    } else
         lv_label_set_text_fmt(lbl_chinst_val, tr("%s (%d\xC2\xB0, max. %d\xC2\xB0 /uur)", "%s (%d\xC2\xB0, max. %d\xC2\xB0 /hour)"),
                               toon_state.ch_heating_type == CH_INST_MANUAL ? tr("Handmatig", "Manual")
                                                                            : tr("Standaard", "Default"),
@@ -323,8 +336,8 @@ static void on_chinst_type(lv_event_t * e) {
 }
 static void on_chinst_step(lv_event_t * e) {
     int code = (int)(intptr_t)lv_event_get_user_data(e);   /* 1/-1 temp, 2/-2 rate */
-    if (code == 1  && chinst_temp < 90) chinst_temp++;
-    if (code == -1 && chinst_temp > 6)  chinst_temp--;
+    if (code == 1  && chinst_temp < chinst_tmax()) chinst_temp++;
+    if (code == -1 && chinst_temp > chinst_tmin()) chinst_temp--;
     if (code == 2  && chinst_rate < 8)  chinst_rate++;
     if (code == -2 && chinst_rate > 1)  chinst_rate--;
     chinst_paint();
@@ -380,6 +393,10 @@ void open_chinst_dialog(lv_event_t * e) {
     chinst_type = toon_state.ch_heating_type == CH_INST_MANUAL ? CH_INST_MANUAL : CH_INST_STANDARD;
     chinst_temp = (int)(toon_state.ch_max_temp + 0.5f);
     chinst_rate = (int)(toon_state.ch_max_rate + 0.5f);
+    if (chinst_temp < chinst_tmin()) chinst_temp = chinst_tmin();
+    if (chinst_temp > chinst_tmax()) chinst_temp = chinst_tmax();
+    if (chinst_rate < 1) chinst_rate = 1;
+    if (chinst_rate > 8) chinst_rate = 8;
 
     /* over the Verwarming window, gone with it */
     chinst_dlg = lv_obj_create(cur_modal);
@@ -410,7 +427,8 @@ void open_chinst_dialog(lv_event_t * e) {
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_coord_t bw = SX(305);
-    chinst_btn_std = chinst_btn(p, tr("Standaard (90\xC2\xB0, max. 3\xC2\xB0 /uur)", "Default (90\xC2\xB0, max. 3\xC2\xB0 /hour)"),
+    chinst_btn_std = chinst_btn(p, chinst_retoon() ? tr("Standaard (ketel, 3\xC2\xB0 /uur)", "Default (boiler, 3\xC2\xB0 /hour)")
+                                                   : tr("Standaard (90\xC2\xB0, max. 3\xC2\xB0 /uur)", "Default (90\xC2\xB0, max. 3\xC2\xB0 /hour)"),
                                 bw, SY(56), on_chinst_type, CH_INST_STANDARD);
     lv_obj_align(chinst_btn_std, LV_ALIGN_TOP_LEFT, 0, SY(50));
     chinst_btn_man = chinst_btn(p, tr("Handmatig", "Manual"), bw, SY(56), on_chinst_type, CH_INST_MANUAL);
@@ -427,8 +445,15 @@ void open_chinst_dialog(lv_event_t * e) {
     lv_obj_t * note = lv_label_create(p);
     lv_obj_set_width(note, LV_PCT(100));
     lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(note, tr("Gedeeld met de Eneco-weergave; het wordt direct in de thermostaat opgeslagen.",
-                               "Shared with the Eneco UI; stored in the thermostat straight away."));
+    if (!chinst_retoon())
+        lv_label_set_text(note, tr("Gedeeld met de Eneco-weergave; het wordt direct in de thermostaat opgeslagen.",
+                                   "Shared with the Eneco UI; stored in the thermostat straight away."));
+    else if (toon_state.ch_heating_type == CH_INST_CURVE)
+        lv_label_set_text(note, tr("Nu: de stooklijn van ReToon (in te stellen op de ReToon-webpagina). Opslaan vervangt die.",
+                                   "Now: ReToon's heating curve (set on ReToon's web page). Saving replaces it."));
+    else
+        lv_label_set_text(note, tr("Gedeeld met de ReToon-webpagina; ReToon neemt het direct over. Aanvoer 20-80\xC2\xB0.",
+                                   "Shared with ReToon's web page; ReToon takes it at once. Flow 20-80\xC2\xB0."));
     lv_obj_set_style_text_font(note, SF(16), 0);
     lv_obj_set_style_text_color(note, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_align(note, LV_ALIGN_TOP_LEFT, 0, SY(244));

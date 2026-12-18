@@ -90,9 +90,17 @@ int main(void) {
     CHECK(!strcmp(out, "{\"preheat\": false, \"program\": []}") && !mj_bool(out, "preheat"));
     CHECK(schedule_retoon_key_splice("{}", "preheat", "true", out, sizeof out) == 0);
     CHECK(mj_bool(out, "preheat"));
-    /* refused: an object or string where a plain value belongs */
+    /* refused: an object where a plain value belongs */
     CHECK(schedule_retoon_key_splice("{\"preheat\": {\"a\": 1}}", "preheat", "true", out, sizeof out) != 0);
-    CHECK(schedule_retoon_key_splice("{\"preheat\": \"yes\"}", "preheat", "true", out, sizeof out) != 0);
+    /* strings (max_flow_mode), and max_flow next to max_flow_mode / max_flow_curve */
+    const char * TH = "{\"max_flow_mode\": \"boiler\", \"max_flow\": 45, \"max_flow_curve\": {\"cold\": -10}, \"max_rate\": 3}";
+    CHECK(schedule_retoon_key_splice(TH, "max_flow_mode", "\"fixed\"", out, sizeof out) == 0);
+    CHECK(!strcmp(out, "{\"max_flow_mode\": \"fixed\", \"max_flow\": 45, \"max_flow_curve\": {\"cold\": -10}, \"max_rate\": 3}"));
+    CHECK(schedule_retoon_key_splice(out, "max_flow", "60", out2, sizeof out2) == 0);
+    CHECK(!strcmp(out2, "{\"max_flow_mode\": \"fixed\", \"max_flow\": 60, \"max_flow_curve\": {\"cold\": -10}, \"max_rate\": 3}"));
+    CHECK(schedule_retoon_key_splice("{\"a\": \"x\\\"y\", \"b\": 1}", "a", "\"z\"", out, sizeof out) == 0 &&
+          !strcmp(out, "{\"a\": \"z\", \"b\": 1}"));                    /* an escaped quote inside */
+    CHECK(schedule_retoon_key_splice("{\"a\": \"open", "a", "\"z\"", out, sizeof out) != 0);   /* unterminated */
 
     /* through the file: preset then program, both kept */
     char path[] = "/tmp/rt_thermo_XXXXXX";

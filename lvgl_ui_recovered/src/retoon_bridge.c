@@ -160,6 +160,7 @@ static int rt_cmd(const char * fmt, ...) {
 static int    g_pc[4] = { -1, -1, -1, -1 };
 static int    g_preheat_on = 1;     /* "preheat" in thermostat.json; missing = on (ReToon's default) */
 static time_t g_pc_mtime;
+static int    g_curve[4] = { -10, 45, 15, 30 };   /* max_flow_curve: cold, cold_flow, warm, warm_flow */
 
 static void presets_load(void) {
     const char * path = getenv("RETOON_THERMOSTAT_JSON");     /* tests */
@@ -180,6 +181,32 @@ static void presets_load(void) {
         g_pc[i] = mj_num(buf, path, &v) ? (int)(v * 100.0 + 0.5) : -1;
     }
     g_preheat_on = mj_find(buf, "preheat", NULL) ? mj_bool(buf, "preheat") : 1;
+
+    /* Verwarmingsinstallatie: toon-boilerd's maximum flow temperature,
+     * "max_flow_mode" boiler (the boiler's own limit) / fixed ("max_flow",
+     * 20..80) / curve ("max_flow_curve" by outside temperature), and
+     * "max_rate" (°C per hour, 0.5..10). Missing = ReToon's defaults, as its
+     * web page fills them in: boiler, 45, 3. */
+    char mode[16] = "boiler";
+    mj_str(buf, "max_flow_mode", mode, sizeof mode);
+    double mf = 45, mr = 3;
+    mj_num(buf, "max_flow", &mf);
+    mj_num(buf, "max_rate", &mr);
+    toon_state.ch_heating_type = !strcmp(mode, "fixed") ? CH_INST_MANUAL
+                               : !strcmp(mode, "curve") ? CH_INST_CURVE : CH_INST_STANDARD;
+    toon_state.ch_max_temp = (float)mf;
+    toon_state.ch_max_rate = (float)mr;
+    toon_state.ch_inst_valid = 1;
+    double c;
+    g_curve[0] = mj_num(buf, "max_flow_curve.cold", &c) ? (int)c : -10;
+    g_curve[1] = mj_num(buf, "max_flow_curve.cold_flow", &c) ? (int)c : 45;
+    g_curve[2] = mj_num(buf, "max_flow_curve.warm", &c) ? (int)c : 15;
+    g_curve[3] = mj_num(buf, "max_flow_curve.warm_flow", &c) ? (int)c : 30;
+}
+
+void retoon_ch_curve_text(char * out, size_t sz) {
+    presets_load();
+    snprintf(out, sz, "%d\xC2\xB0 > %d\xC2\xB0, %d\xC2\xB0 > %d\xC2\xB0", g_curve[0], g_curve[1], g_curve[2], g_curve[3]);
 }
 
 /* thermostat.json was written by FreeToon: read it again on the next call

@@ -74,8 +74,36 @@ int thermostat_set_temp_offset(float deg) {
     }
     return boxtalk_set_temp_offset(deg);
 }
-int thermostat_get_ch_settings(void)         { return RT ? 0 : boxtalk_get_ch_settings(); }
+/* ReToon: toon-boilerd's max_flow_mode / max_flow / max_rate in
+ * thermostat.json (as ReToon's own web page writes them; toon-boilerd reads
+ * the file again). The bridge fills toon_state.ch_* from it. */
+int thermostat_get_ch_settings(void) {
+    if (RT) { retoon_presets_reload(); retoon_preset_centi(0); return 0; }   /* loads the file */
+    return boxtalk_get_ch_settings();
+}
 int thermostat_set_ch_settings(int type, int max_temp, int max_rate) {
-    if (RT) { (void)type; (void)max_temp; (void)max_rate; return -1; }
+    if (RT) {
+        int rc;
+        if (type == CH_INST_MANUAL) {
+            /* ReToon takes 20..80 °C and 0.5..10 °C an hour */
+            if (max_temp < 20) max_temp = 20;
+            if (max_temp > 80) max_temp = 80;
+            if (max_rate < 1)  max_rate = 1;
+            if (max_rate > 10) max_rate = 10;
+            char t[12], r[12];
+            snprintf(t, sizeof t, "%d", max_temp);
+            snprintf(r, sizeof r, "%d", max_rate);
+            rc = schedule_retoon_set_key("max_flow", t);
+            if (rc == 0) rc = schedule_retoon_set_key("max_rate", r);
+            if (rc == 0) rc = schedule_retoon_set_key("max_flow_mode", "\"fixed\"");
+        } else {
+            /* Standaard: the boiler's own limit, 3 °C an hour (qt-gui's default) */
+            rc = schedule_retoon_set_key("max_rate", "3");
+            if (rc == 0) rc = schedule_retoon_set_key("max_flow_mode", "\"boiler\"");
+        }
+        retoon_presets_reload();
+        retoon_preset_centi(0);                    /* read back into toon_state.ch_* */
+        return rc;
+    }
     return boxtalk_set_ch_settings(type, max_temp, max_rate);
 }

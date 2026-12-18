@@ -261,10 +261,11 @@ int schedule_retoon_preset_splice(const char * js, int preset, int centi, char *
     return (w > 0 && (size_t)w < sz) ? 0 : -1;
 }
 
-/* js with the top-level field "key" set to val (a JSON number or true/false,
- * written as given), added after the opening brace when missing, or removed
- * when val is NULL. Only for fields that occur once, at the top: temp_offset
- * and preheat (ReToon's web page keeps them there). 0 = done. */
+/* js with the top-level field "key" set to val (a JSON number, true/false or a
+ * quoted string, written as given), added after the opening brace when
+ * missing, or removed when val is NULL. Only for fields that occur once, at
+ * the top: temp_offset, preheat, max_flow_mode, max_flow, max_rate (ReToon's
+ * web page keeps them there). 0 = done. */
 int schedule_retoon_key_splice(const char * js, const char * key, const char * val, char * out, size_t sz) {
     char k[40];
     snprintf(k, sizeof k, "\"%s\"", key);
@@ -279,8 +280,15 @@ int schedule_retoon_key_splice(const char * js, const char * key, const char * v
         v++;
         while (*v == ' ' || *v == '\t') v++;
         const char * ve = v;
-        while (*ve && *ve != ',' && *ve != '}' && *ve != '\n' && *ve != '\r' && *ve != ' ' && *ve != '\t') ve++;
-        if (ve == v || *v == '{' || *v == '[' || *v == '"') return -1;   /* only plain values */
+        if (*v == '"') {                          /* a string: up to its closing quote */
+            ve = v + 1;
+            while (*ve && *ve != '"') ve += (*ve == '\\' && ve[1]) ? 2 : 1;
+            if (*ve != '"') return -1;
+            ve++;
+        } else {
+            while (*ve && *ve != ',' && *ve != '}' && *ve != '\n' && *ve != '\r' && *ve != ' ' && *ve != '\t') ve++;
+        }
+        if (ve == v || *v == '{' || *v == '[') return -1;   /* no objects or lists */
         if (val) {
             w = snprintf(out, sz, "%.*s%s%s", (int)(v - js), js, val, ve);
         } else {
