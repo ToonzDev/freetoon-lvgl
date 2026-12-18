@@ -18,8 +18,8 @@
  * has no floating point unit. */
 
 #ifdef TOON1
-#define SN_DOTS     64                  /* 4 big flakes take 8 of LVGL's 32 areas */
-#define SN_BATCH    16
+#define SN_DOTS     40                  /* 4 big flakes take 8 of LVGL's 32 areas; 64 dots stuttered on a Toon 1 (user, 2026-12-18) */
+#define SN_BATCH    10                  /* every dot still moves each 4th frame */
 #else
 #define SN_DOTS     70                  /* 6 big flakes take 12 */
 #define SN_BATCH    14
@@ -31,7 +31,7 @@
 #define SN_HMAX     GLU(18)             /* a cell this high: the pile breaks up and falls */
 #define SN_TOTAL    (DISP_HOR * 8)      /* snow lying on the whole screen, at most (sum of cell heights) */
 #ifdef TOON1
-#define SN_SPARKS   80                  /* small dots from a broken pile, at the same time */
+#define SN_SPARKS   48                  /* small dots from a broken pile, at the same time (80 stuttered) */
 #else
 #define SN_SPARKS   140
 #endif
