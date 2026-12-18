@@ -10,6 +10,7 @@
 
 void ui_push(lv_obj_t * scr);
 void ui_pop(void);
+void ui_go_home(void);               /* pop every screen above the home screen */
 int  ui_stack_has(lv_obj_t * scr);   /* scr is on the navigation stack (on show or covered) */
 /* Push a screen that is built fresh on every open. The stack deletes it
  * (async) once it leaves the stack — back button, auto-home, anything — so

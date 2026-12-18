@@ -562,6 +562,12 @@ typedef struct {
      * callers only, so tools such as the Domoticz Toon plugin keep working on
      * ReToon. 0 = off (default). Instellingen > Webtoegang. */
     int   stock_api;
+    /* VNC (Instellingen > Systeem > VNC): 1 = "Vereis wachtwoord" is off, x11vnc runs without a password;
+     * the stored vnc_pass is kept. -1 = not in toonui.cfg yet: follows vnc_pass (empty = off). */
+    int   vnc_pass_off;
+    /* Colour theme (ui_theme) from before the home screen was switched to the old Toon style, which
+     * needs Licht; put back when the user switches back to the tile style. -1 = nothing to put back. */
+    int   ui_theme_before_stock;
 } settings_t;
 
 #define FORECAST_AUTO   0

@@ -663,6 +663,7 @@ static void fill_group(int g) {
         tile("WiFi",                         tr("zoeken & verbinden", "scan & connect"),                open_wifi);
         tile(tr("Webtoegang", "Web Access"), tr("bediening via browser", "remote via browser"),         open_web_modal);
         tile_st(tr("Pincode", "PIN code"),      tr("wijzigingen vergrendelen", "lock changes"),            open_pin_settings_modal, settings.pin_enabled ? 1 : 0);
+        tile_st(tr("VNC", "VNC"),               tr("scherm op afstand", "remote screen"),                  open_vnc_modal, settings.vnc_enabled ? 1 : 0);
         sec("Andere Toons", "Other Toons");
         tile_st(tr("Clientmodus", "Client mode"), tr("een master-Toon spiegelen", "mirror a master Toon"), open_client_modal, settings.client_mode ? 1 : 0);
         tile(tr("Ketel via Toon", "Boiler via Toon"), tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal);

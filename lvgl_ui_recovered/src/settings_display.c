@@ -66,36 +66,19 @@
 #include <net/if.h>
 #include <stdlib.h>
 #include "settings_internal.h"
+#include "ui_form.h"
+#include "ui_style.h"
 
-static lv_obj_t * sw_enable;
-static lv_obj_t * sl_timeout,  * lbl_timeout_val;
-static lv_obj_t * sw_home_enable;
-static lv_obj_t * sl_home_timeout, * lbl_home_timeout_val;
-static lv_obj_t * sl_act,      * lbl_act_val;
-static lv_obj_t * sl_dim,      * lbl_dim_val;
 static lv_obj_t * sw_dim_wx;
 static lv_obj_t * sw_forecast_mode, * sw_weather_feel, * sw_dim_place;
 static lv_obj_t * sw_dim_waste;
-static lv_obj_t * sw_dim_bars;
-static lv_obj_t * lbl_dim_elec_scale_val  = NULL;
 static lv_obj_t * sl_waste_lead, * lbl_waste_lead;
 static lv_obj_t * sl_waste_hour, * lbl_waste_hour;
-static void on_enable_change(lv_event_t * e) {
-    settings.auto_dim_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
-}
 static void on_dim_wx_change(lv_event_t * e) {
     settings.show_dim_weather = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
 }
 static void on_dim_bars_change(lv_event_t * e) {
     settings.show_dim_bars = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
-    settings_save();
-}
-static void on_dim_elec_scale_change(lv_event_t * e) {
-    int v = lv_slider_get_value(lv_event_get_target(e));
-    settings.dim_elec_max_kwh = v;
-    if (lbl_dim_elec_scale_val) {
-        lv_label_set_text_fmt(lbl_dim_elec_scale_val, "%d kWh", v);
-    }
     settings_save();
 }
 static void on_dim_bars_vertical_change(lv_event_t * e) {
@@ -119,6 +102,13 @@ static void on_dim_thin_font_change(lv_event_t * e) {
  * of leaving half the screens in the old language. */
 static void on_language_change(lv_event_t * e) {
     int lang = lv_dropdown_get_selected(lv_event_get_target(e)) == 1 ? LANG_EN : LANG_NL;
+    if (lang == settings.language) return;
+    settings.language = lang;
+    settings_save();
+    ui_request_restart();
+}
+static void on_language_mode(lv_event_t * e) {          /* the mode selector: 0 = English, 1 = Nederlands */
+    int lang = ui_form_modes_get(lv_event_get_target(e)) == 0 ? LANG_EN : LANG_NL;
     if (lang == settings.language) return;
     settings.language = lang;
     settings_save();
@@ -347,30 +337,6 @@ static void on_waste_hour_change(lv_event_t * e) {
     settings.dim_waste_hour = v;
     if (lbl_waste_hour) lv_label_set_text_fmt(lbl_waste_hour, "%02d:00", v);
 }
-static void on_timeout_change(lv_event_t * e) {
-    int v = lv_slider_get_value(lv_event_get_target(e));
-    settings.auto_dim_seconds = v;
-    lv_label_set_text_fmt(lbl_timeout_val, "%d s", v);
-}
-static void on_home_enable_change(lv_event_t * e) {
-    settings.auto_home_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
-}
-static void on_home_timeout_change(lv_event_t * e) {
-    int v = lv_slider_get_value(lv_event_get_target(e));
-    settings.auto_home_seconds = v;
-    lv_label_set_text_fmt(lbl_home_timeout_val, "%d s", v);
-}
-static void on_act_change(lv_event_t * e) {
-    int v = lv_slider_get_value(lv_event_get_target(e));
-    settings.active_brightness = v;
-    lv_label_set_text_fmt(lbl_act_val, "%d", v);
-    backlight_set(v);                       /* live preview */
-}
-static void on_dim_change(lv_event_t * e) {
-    int v = lv_slider_get_value(lv_event_get_target(e));
-    settings.dim_brightness = v;
-    lv_label_set_text_fmt(lbl_dim_val, "%d", v);
-}
 static void on_auto_brightness_change(lv_event_t * e) {
     int on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings.auto_brightness = on;
@@ -381,28 +347,10 @@ static void on_auto_brightness_change(lv_event_t * e) {
         backlight_set(settings.active_brightness);
     }
 }
-static lv_obj_t * lbl_theme_val = NULL;
 static lv_obj_t * lbl_light_mode_val = NULL;
 static lv_obj_t * sw_light_mode = NULL;
 static void settings_apply_theme(void);
 static void theme_picker_sync(void);
-static void on_home_theme_change(lv_event_t * e) {
-    int on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
-    settings.home_theme = on ? 1 : 0;
-    if (lbl_theme_val)
-        lv_label_set_text(lbl_theme_val, on ? tr("Stock", "Stock")
-                                            : tr("freetoon", "freetoon"));
-    if (on) {
-        settings.ui_theme = UI_THEME_LIGHT;
-        settings.home_light_mode = 1;
-        theme_picker_sync();
-        settings_apply_theme();
-        ui_refresh_theme();
-        scr_light_mode = -1;
-    }
-    settings_save();
-    ui_apply_home_theme();   /* live swap — visible next time home is shown */
-}
 static void settings_apply_theme(void) {
     settings_grid_retheme();   /* sidebar, headings and tiles of the Settings screen */
     if (cur_modal) {
@@ -473,6 +421,19 @@ static void theme_picker_sync(void) {
         lv_obj_set_style_border_color(b, lv_color_hex(sel ? THEME_ACCENT_BLUE : THEME_BORDER), 0);
     }
 }
+static ui_tabs_t g_disp_tabs;
+static int disp_current_tab(void) { return g_disp_tabs.sel; }
+static int g_disp_rebuild_tab_next = 0; /* the tab the rebuilt window opens on */
+static int g_disp_rebuild_tab = -1;     /* >= 0: the Display window is rebuilt (new theme colours) on this tab */
+static void disp_reopen_async(void * u) {
+    (void)u;
+    int tab = g_disp_rebuild_tab;
+    g_disp_rebuild_tab = -1;
+    if (tab < 0) return;
+    screen_settings_close_modals();
+    g_disp_rebuild_tab_next = tab;
+    open_display_modal(NULL);
+}
 static void on_theme_pick(lv_event_t * e) {
     int t = (int)(intptr_t)lv_event_get_user_data(e);
     if (t == theme_index()) return;
@@ -483,24 +444,30 @@ static void on_theme_pick(lv_event_t * e) {
     settings_apply_theme();
     ui_refresh_theme();
     scr_light_mode = -1;
+    /* the form parts take their colours when they are built: open the window again in the new theme */
+    g_disp_rebuild_tab = disp_current_tab();
+    lv_async_call(disp_reopen_async, NULL);
 }
 static void on_theme_picker_deleted(lv_event_t * e) {
     if (lv_event_get_target(e) == sw_light_mode) sw_light_mode = NULL;
 }
-static lv_obj_t * theme_picker(lv_obj_t * row) {
-    lv_obj_t * box = lv_obj_create(row);
+/* Colour theme picker for a form: four swatch buttons across w design px at (x, y) in parent,
+ * each in the colours of its theme, with the name on a card-coloured chip. */
+static lv_obj_t * theme_swatches(lv_obj_t * parent, int x, int y, int w) {
+    const int gap = 6, bh = 40;
+    int bw = (w - 3 * gap) / 4;
+    lv_obj_t * box = lv_obj_create(parent);
     lv_obj_add_event_cb(box, on_theme_picker_deleted, LV_EVENT_DELETE, NULL);
     lv_obj_remove_style_all(box);
-    lv_obj_set_size(box, LV_SIZE_CONTENT, SY(56));
-    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(box, SP_S, 0);
-    lv_obj_align(box, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+    lv_obj_set_size(box, SX(w), SY(bh));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
     lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
     for (int i = 0; i < UI_THEME_COUNT; i++) {
         int t = THEME_ORDER[i];
         const theme_palette_t * P = &THEME_PALETTES[t];
         lv_obj_t * b = lv_obj_create(box);
-        lv_obj_set_size(b, SX(104), SY(56));
+        lv_obj_set_size(b, SX(bw), SY(bh));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(i * (bw + gap)), 0);
         lv_obj_set_style_radius(b, RAD_CHIP, 0);
         lv_obj_set_style_pad_all(b, 0, 0);
         lv_obj_set_style_bg_color(b, lv_color_hex(P->bg), 0);
@@ -516,7 +483,7 @@ static lv_obj_t * theme_picker(lv_obj_t * row) {
         /* a card-coloured pill with the name, like a tile on that theme */
         lv_obj_t * chip = lv_obj_create(b);
         lv_obj_remove_style_all(chip);
-        lv_obj_set_size(chip, SX(88), SY(30));
+        lv_obj_set_size(chip, SX(bw - 14), SY(26));
         lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(chip, lv_color_hex(t == UI_THEME_COLORFUL ? 0x2a1f5c : P->card_bg), 0);
         lv_obj_set_style_radius(chip, RAD_CHIP, 0);
@@ -530,171 +497,307 @@ static lv_obj_t * theme_picker(lv_obj_t * row) {
     }
     return box;
 }
-static lv_obj_t * lbl_vnc_val = NULL;
-static void on_vnc_change(lv_event_t * e) {
-    settings.vnc_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
-    if (lbl_vnc_val)
-        lv_label_set_text(lbl_vnc_val, settings.vnc_enabled ? tr("Aan", "On") : tr("Uit", "Off"));
-    settings_save();
-    vnc_apply_state(settings.vnc_enabled);
+
+/* ===================================================================================================
+ * Scherm (Display): four tabs of ui_form blocks (STYLEGUIDE section 9, SETTINGS-PLAN step 4).
+ *   Uiterlijk  colour theme, language, Klok Studio, the home screen style (tiles / old Toon style)
+ *   Dimmen     auto-dim and return-to-home wait times (buttons), brightness (slider with fixed stops)
+ *   Dimscherm  what the dim screen shows
+ *   Verbruik   usage bars and the Energy tile
+ * VNC moved to its own window (settings_vnc.c).
+ * =================================================================================================== */
+
+static const int  IDLE_S[6]  = { 10, 20, 30, 60, 120, 300 };
+static const char * const IDLE_N[6] = { "10 s", "20 s", "30 s", "1 min", "2 min", "5 min" };
+static const int  HOME_S[6]  = { 10, 30, 60, 120, 300, 600 };
+static const char * const HOME_N[6] = { "10 s", "30 s", "1 min", "2 min", "5 min", "10 min" };
+static const int  SCALE_K[8] = { 5, 10, 15, 20, 30, 40, 50, 100 };
+static const char * const SCALE_N[8] = { "5 kWh", "10 kWh", "15 kWh", "20 kWh", "30 kWh", "40 kWh", "50 kWh", "100 kWh" };
+/* brightness: the stored value is 0..1000 (the backlight scale); the screen shows percent. Active: 10..100 %
+ * in steps of 10, dimmed: 5..50 % in steps of 5. */
+#define ACT_N 10
+#define DIM_N 10
+static char act_txt[ACT_N][8], dim_txt[DIM_N][8];
+static const char * act_p[ACT_N], * dim_p[DIM_N];
+
+static lv_obj_t * d_sw_idle, * d_ch_idle, * d_sw_home, * d_ch_home;
+static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale;
+
+static int idx_of(const int * a, int n, int v) {
+    for (int i = 0; i < n; i++) if (a[i] == v) return i;
+    return -1;
 }
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* what is greyed follows the switches above it */
+static void disp_refresh(void) {
+    if (d_ch_idle)  ui_form_enable(lv_obj_get_parent(d_ch_idle), settings.auto_dim_enabled);
+    if (d_ch_home)  ui_form_enable(lv_obj_get_parent(d_ch_home), settings.auto_home_enabled);
+    /* Automatisch (light sensor) does not grey the active brightness: it is the top of the range the sensor picks from */
+    if (d_sw_vert)  ui_form_enable(lv_obj_get_parent(d_sw_vert), settings.show_dim_bars);
+    if (d_ch_scale) ui_form_enable(lv_obj_get_parent(d_ch_scale), settings.show_dim_bars);
+}
+static void on_d_auto_dim(lv_event_t * e) {
+    settings.auto_dim_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    disp_refresh();
+}
+static void on_d_auto_home(lv_event_t * e) {
+    settings.auto_home_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    disp_refresh();
+}
+static void on_d_idle(lv_event_t * e) {
+    int i = ui_form_modes_get(lv_event_get_target(e));
+    if (i >= 0 && i < 6) settings.auto_dim_seconds = IDLE_S[i];
+}
+static void on_d_home(lv_event_t * e) {
+    int i = ui_form_modes_get(lv_event_get_target(e));
+    if (i >= 0 && i < 6) settings.auto_home_seconds = HOME_S[i];
+}
+static void on_d_act(lv_event_t * e) {
+    int v = (lv_slider_get_value(lv_event_get_target(e)) + 1) * 100;
+    settings.active_brightness = v;
+    backlight_set(v);                       /* live preview */
+}
+static void on_d_dim(lv_event_t * e) {
+    settings.dim_brightness = (lv_slider_get_value(lv_event_get_target(e)) + 1) * 50;
+}
+static void on_d_auto_brightness(lv_event_t * e) {
+    on_auto_brightness_change(e);
+    disp_refresh();
+}
+static void on_d_bars(lv_event_t * e) {
+    on_dim_bars_change(e);
+    disp_refresh();
+}
+static void on_d_scale(lv_event_t * e) {
+    int i = ui_form_modes_get(lv_event_get_target(e));
+    if (i >= 0 && i < 8) { settings.dim_elec_max_kwh = SCALE_K[i]; settings_save(); }
+}
+
+/* ---- home screen style: tiles (freetoon) or the old Toon look; both are freetoon ---- */
+static void style_apply_settings(int stock) {
+    if (stock) {
+        if (settings.home_theme != 1) settings.ui_theme_before_stock = settings.ui_theme;   /* put back on the way back */
+        settings.home_theme = 1;
+        settings.ui_theme = UI_THEME_LIGHT;          /* the old look is light */
+        settings.home_light_mode = 1;
+    } else {
+        settings.home_theme = 0;
+        if (settings.ui_theme_before_stock >= 0) {
+            settings.ui_theme = settings.ui_theme_before_stock;
+            settings.home_light_mode = (settings.ui_theme == UI_THEME_LIGHT);
+        }
+        settings.ui_theme_before_stock = -1;
+    }
+}
+static void style_switch(int stock) {
+    style_apply_settings(stock);
+    settings_save();
+    screen_settings_close_modals();
+    scr_light_mode = -1;
+    ui_apply_home_theme();                           /* swap the home screens ... */
+    ui_refresh_theme();                              /* ... in the colours of the theme now set */
+    ui_go_home();                                    /* and show it at once */
+}
+static void on_style_yes(lv_event_t * e) {
+    style_switch((int)(intptr_t)lv_event_get_user_data(e));
+}
+static void on_style_go(lv_event_t * e) {
+    int stock = (int)(intptr_t)lv_event_get_user_data(e);
+    if (stock)
+        ui_form_dialog(cur_modal,
+            tr("Ga naar Oude Toon-stijl?", "Go to the old Toon style?"),
+            tr("Het hoofdscherm krijgt lichte kaarten, zoals de oude Toon. Dit is nog steeds freetoon.\n\n"
+               "Je gaat meteen naar het nieuwe hoofdscherm. Het kleurthema is Licht zolang je de oude stijl gebruikt.",
+               "The home screen gets light cards, like the old Toon. This is still freetoon.\n\n"
+               "You go to the new home screen at once. The colour theme is Light while you use the old style."),
+            tr("Blijf bij Tegel-stijl", "Stay with Tile style"), tr("Ga naar Oude Toon-stijl", "Go to old Toon style"),
+            0, on_style_yes, (void *)(intptr_t)1);
+    else
+        ui_form_dialog(cur_modal,
+            tr("Ga naar Tegel-stijl?", "Go to the tile style?"),
+            tr("Het hoofdscherm wordt weer het freetoon-hoofdscherm met tegels. Dit is nog steeds freetoon.\n\n"
+               "Je gaat meteen naar dat scherm. Je eigen kleurthema komt terug.",
+               "The home screen becomes the freetoon tile home screen again. This is still freetoon.\n\n"
+               "You go to that screen at once. Your own colour theme comes back."),
+            tr("Blijf bij Oude Toon-stijl", "Stay with old Toon style"), tr("Ga naar Tegel-stijl", "Go to tile style"),
+            0, on_style_yes, (void *)(intptr_t)0);
+}
+
+/* One of the two styles in the Hoofdscherm block: title, "in gebruik" tag, what it is, and the button to go there
+ * (only for the style that is not in use). */
+static void style_col(ui_form_t * g, int stock, int active, const char * title, const char * desc, const char * btn) {
+    int x, w;
+    lv_obj_t * par = ui_form_custom(g, 1, 122, &x, &w);
+    int y = g->y;
+    lv_obj_t * t = lv_label_create(par);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(18), 0);
+    lv_label_set_text(t, title);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
+    if (active) {
+        lv_obj_t * tag = lv_label_create(par);
+        lv_obj_set_style_text_color(tag, lv_color_hex(UI_OK), 0);
+        lv_obj_set_style_text_font(tag, SF(14), 0);
+        lv_label_set_text(tag, tr("in gebruik", "in use"));
+        lv_label_set_long_mode(tag, LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(tag, SX(120));
+        lv_obj_set_style_text_align(tag, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(tag, LV_ALIGN_TOP_LEFT, SX(x + w - 120), SY(y + 4));
+    }
+    lv_obj_t * d = lv_label_create(par);
+    lv_obj_set_style_text_color(d, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(d, SF(14), 0);
+    lv_obj_set_width(d, SX(w));
+    lv_label_set_long_mode(d, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(d, desc);
+    lv_obj_align(d, LV_ALIGN_TOP_LEFT, SX(x), SY(y + 30));
+    if (!active) {
+        lv_obj_t * b = lv_btn_create(par);
+        lv_obj_set_size(b, SX(w < 320 ? w : 320), SY(40));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x), SY(y + 78));
+        lv_obj_add_event_cb(b, on_style_go, LV_EVENT_CLICKED, (void *)(intptr_t)stock);
+        lv_obj_t * l = lv_label_create(b);
+        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_label_set_text(l, btn);
+        lv_obj_center(l);
+    }
+}
+
+static void disp_page_look(lv_obj_t * pg, int W) {
+    ui_form_t f = ui_form_begin(pg, 0, 0, W);
+    ui_form_cols(&f, 2);
+    ui_form_t gk = ui_form_group_begin(&f, 1, tr("KLEURTHEMA", "COLOUR THEME"));
+    {
+        int x, w;
+        lv_obj_t * par = ui_form_custom(&gk, 1, 40, &x, &w);
+        sw_light_mode = theme_swatches(par, x, gk.y, w);
+        theme_picker_sync();
+    }
+    ui_form_toggle(&gk, 1, tr("Ook op dimscherm (behalve licht)", "Also on dim screen (not Light)"),
+                   settings.dim_theme, on_dim_theme_change, NULL, 0);
+    ui_form_group_end(&gk);
+    ui_form_t gt = ui_form_group_begin(&f, 1, tr("TAAL EN MEER", "LANGUAGE AND MORE"));
+    static const char * const lang_names[2] = { "English", "Nederlands" };
+    ui_form_choice(&gt, 1, "Taal / Language", lang_names, 2, settings.language == LANG_EN ? 0 : 1, on_language_mode, NULL);
+    ui_form_row_button(&gt, 1, tr("Klok Studio", "Clock Studio"), tr("Instellen", "Configure"), on_clockstudio_open, NULL);
+    ui_form_group_end(&gt);
+    ui_form_cols(&f, 1);
+    ui_form_t gh = ui_form_group_begin(&f, 1, tr("HOOFDSCHERM", "HOME SCREEN"));
+    ui_form_cols(&gh, 2);
+    int stock = settings.home_theme == 1;
+    style_col(&gh, 0, !stock, tr("Tegel-stijl", "Tile style"),
+              tr("Donkere tegels die je zelf indeelt (tegeleditor en tegelinhoud).",
+                 "Dark tiles that you arrange yourself (tile editor and tile content)."),
+              tr("Ga naar Tegel-stijl", "Go to tile style"));
+    style_col(&gh, 1, stock, tr("Oude Toon-stijl", "Old Toon style"),
+              tr("Lichte kaarten in 4 pagina's, zoals de oude Toon. Wisselen met lang indrukken.",
+                 "Light cards in 4 pages, like the old Toon. Change a card with a long press."),
+              tr("Ga naar Oude Toon-stijl", "Go to old Toon style"));
+    ui_form_group_end(&gh);
+    ui_form_end(&f);
+}
+
+static void disp_page_dim(lv_obj_t * pg, int W) {
+    for (int i = 0; i < ACT_N; i++) { snprintf(act_txt[i], sizeof act_txt[i], "%d %%", (i + 1) * 10); act_p[i] = act_txt[i]; }
+    for (int i = 0; i < DIM_N; i++) { snprintf(dim_txt[i], sizeof dim_txt[i], "%d %%", (i + 1) * 5); dim_p[i] = dim_txt[i]; }
+    ui_form_t f = ui_form_begin(pg, 0, 0, W);
+    ui_form_cols(&f, 2);
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("DIMMEN", "DIMMING"));
+    d_sw_idle = ui_form_toggle(&g1, 1, tr("Automatisch dimmen bij inactiviteit", "Auto-dim when idle"),
+                               settings.auto_dim_enabled, on_d_auto_dim, NULL, 0);
+    d_ch_idle = ui_form_choice(&g1, 1, tr("Wachttijd inactief", "Idle timeout"), IDLE_N, 6,
+                               idx_of(IDLE_S, 6, settings.auto_dim_seconds), on_d_idle, NULL);
+    ui_form_group_end(&g1);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("TERUG NAAR START", "BACK TO HOME"));
+    d_sw_home = ui_form_toggle(&g2, 1, tr("Terug naar start bij inactiviteit", "Return to home when idle"),
+                               settings.auto_home_enabled, on_d_auto_home, NULL, 0);
+    d_ch_home = ui_form_choice(&g2, 1, tr("Wachttijd terug naar start", "Return-home timeout"), HOME_N, 6,
+                               idx_of(HOME_S, 6, settings.auto_home_seconds), on_d_home, NULL);
+    ui_form_group_end(&g2);
+    ui_form_cols(&f, 1);
+    ui_form_t g3 = ui_form_group_begin(&f, 1, tr("HELDERHEID", "BRIGHTNESS"));
+    ui_form_cols(&g3, 2);
+    d_st_act = ui_form_stops(&g3, 1, tr("Helderheid actief", "Active brightness"), act_p, ACT_N,
+                             clampi((settings.active_brightness + 50) / 100 - 1, 0, ACT_N - 1), on_d_act, NULL);
+#ifndef TOON1
+    d_sw_auto = ui_form_toggle_sub(&g3, 1, tr("Volg omgevingslicht (alleen Toon 2)", "Follow ambient light (Toon 2 only)"),
+                                   tr("Het actieve scherm past zich aan het licht aan.", "The active screen adapts to the light."),
+                                   settings.auto_brightness, on_d_auto_brightness, NULL);
+#else
+    d_sw_auto = ui_form_toggle_sub(&g3, 1, tr("Volg omgevingslicht (alleen Toon 2)", "Follow ambient light (Toon 2 only)"),
+                                   tr("Het actieve scherm past zich aan het licht aan.", "The active screen adapts to the light."),
+                                   0, NULL, NULL);
+    ui_form_enable(lv_obj_get_parent(d_sw_auto), 0);          /* no light sensor on a Toon 1 */
+#endif
+    d_st_dim = ui_form_stops(&g3, 1, tr("Helderheid gedimd", "Dim brightness"), dim_p, DIM_N,
+                             clampi((settings.dim_brightness + 25) / 50 - 1, 0, DIM_N - 1), on_d_dim, NULL);
+    ui_form_group_end(&g3);
+    ui_form_end(&f);
+}
+
+static void disp_page_dimscreen(lv_obj_t * pg, int W) {
+    ui_form_t f = ui_form_begin(pg, 0, 0, W);
+    ui_form_cols(&f, 2);
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("DIMSCHERM UIT", "DIM SCREEN OFF"));
+    ui_form_toggle(&g1, 1, tr("Altijd uit", "Always off"), settings.dim_home_black, on_dim_home_black_change, NULL, 0);
+    ui_form_toggle(&g1, 1, tr("Uit bij Slapen en Weg", "Off on Sleep and Away"), settings.dim_sleep_away_black,
+                   on_dim_sleep_away_black_change, NULL, 0);
+    ui_form_group_end(&g1);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("KLOK EN TEMPERATUUR", "CLOCK AND TEMPERATURE"));
+    ui_form_toggle(&g2, 1, tr("Dunne letters", "Thin font"), settings.dim_thin_font, on_dim_thin_font_change, NULL, 0);
+    ui_form_toggle(&g2, 1, tr("Getallen in het midden", "Numbers centred"), settings.dim_center_width, on_dim_center_change, NULL, 0);
+    ui_form_toggle(&g2, 1, tr("Nachttemperatuur in voorspelling", "Night temperature in forecast"), settings.dim_fc_min,
+                   on_dim_fc_min_change, NULL, 0);
+    ui_form_group_end(&g2);
+    ui_form_end(&f);
+}
+
+static void disp_page_usage(lv_obj_t * pg, int W) {
+    ui_form_t f = ui_form_begin(pg, 0, 0, W);
+    ui_form_cols(&f, 2);
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("VERBRUIKSBALKEN", "USAGE BARS"));
+    d_sw_bars = ui_form_toggle(&g1, 1, tr("Verbruiksbalken op dimscherm (3 balken)", "Usage bars on dim screen (3 bars)"),
+                               settings.show_dim_bars, on_d_bars, NULL, 0);
+    d_sw_vert = ui_form_toggle(&g1, 1, tr("Balken verticaal (klassieke Toon-stijl)", "Bars vertical (classic Toon style)"),
+                               settings.dim_bars_vertical, on_dim_bars_vertical_change, NULL, 0);
+    ui_form_group_end(&g1);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("ENERGIE-TEGEL", "ENERGY TILE"));
+    ui_form_toggle(&g2, 1, tr("Aan/uit-sprongen in het verbruik", "On/off jumps in the usage"),
+                   settings.energy_nilm_label, on_energy_nilm_change, NULL, 0);
+    ui_form_note(&g2, tr("De Energie-tegel laat even zien hoeveel het verbruik springt: ~120 W AAN of UIT.",
+                         "The Energy tile briefly shows how much the usage jumps: ~120 W ON or OFF."));
+    ui_form_group_end(&g2);
+    ui_form_cols(&f, 1);
+    ui_form_t g3 = ui_form_group_begin(&f, 1, tr("SCHAAL STROOM DAGTOTAAL", "ELECTRICITY DAY TOTAL SCALE"));
+    d_ch_scale = ui_form_choice(&g3, 1, tr("Volle balk bij", "Full bar at"), SCALE_N, 8,
+                                idx_of(SCALE_K, 8, settings.dim_elec_max_kwh > 0 ? settings.dim_elec_max_kwh : 15), on_d_scale, NULL);
+    ui_form_group_end(&g3);
+    ui_form_end(&f);
+}
+
 void open_display_modal(lv_event_t * e) {
     (void)e;
-    /* wide, with a free strip right of the rows: a long list of sliders */
-    g_modal_wide = 1;
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open(tr("Scherm", "Display"), 560);
-    /* Far more rows than fit on one screen — let it scroll. */
+    const int W = modal_form_w();
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    int y = 70;
-    lv_obj_t * r;
-
-    /* Colour theme first: it is the one most people come here for. Applies to all screens. */
-    r = panel_row(p, y, tr("Kleurthema", "Colour theme"), NULL);
-    lbl_light_mode_val = NULL;
-    sw_light_mode = theme_picker(r);
-    theme_picker_sync();
-    y += 82;
-
-    /* Right under the theme: the dim screen in the theme's colours too, each
-     * block on a tile as on the home screen (off: black). Not with Licht.
-     * Applied on the next dim. */
-    r = panel_row(p, y, tr("Thema ook op dimscherm (niet bij Licht)",
-                           "Theme on dim screen too (not with Light)"), NULL);
-    row_switch(r, settings.dim_theme, on_dim_theme_change);
-    y += 82;
-
-    /* Language: both names in both languages, so it can always be found back */
-    r = panel_row(p, y, "Taal / Language", NULL);
-    {
-        lv_obj_t * dd = lv_dropdown_create(r);
-        lv_dropdown_set_options(dd, "Nederlands\nEnglish");
-        lv_dropdown_set_selected(dd, settings.language == LANG_EN ? 1 : 0);
-        lv_obj_set_width(dd, SX(240));
-        lv_obj_align(dd, LV_ALIGN_RIGHT_MID, SX(-12), 0);
-        lv_obj_add_event_cb(dd, on_language_change, LV_EVENT_VALUE_CHANGED, NULL);
-    }
-    y += 82;
-
-    r = panel_row(p, y, tr("Automatisch dimmen bij inactiviteit", "Auto-dim when idle"), NULL);
-    sw_enable = row_switch(r, settings.auto_dim_enabled, on_enable_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("Wachttijd inactief", "Idle timeout"), &lbl_timeout_val);
-    lv_label_set_text_fmt(lbl_timeout_val, "%d s", settings.auto_dim_seconds);
-    sl_timeout = row_slider(r, 5, 300, settings.auto_dim_seconds, on_timeout_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("Terug naar start bij inactiviteit", "Return to home when idle"), NULL);
-    sw_home_enable = row_switch(r, settings.auto_home_enabled, on_home_enable_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("Wachttijd terug naar start", "Return-home timeout"), &lbl_home_timeout_val);
-    lv_label_set_text_fmt(lbl_home_timeout_val, "%d s", settings.auto_home_seconds);
-    sl_home_timeout = row_slider(r, 5, 600, settings.auto_home_seconds, on_home_timeout_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("Helderheid actief", "Active brightness"), &lbl_act_val);
-    lv_label_set_text_fmt(lbl_act_val, "%d", settings.active_brightness);
-    sl_act = row_slider(r, 100, 1000, settings.active_brightness, on_act_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("Helderheid gedimd", "Dim brightness"), &lbl_dim_val);
-    lv_label_set_text_fmt(lbl_dim_val, "%d", settings.dim_brightness);
-    sl_dim = row_slider(r, 0, 400, settings.dim_brightness, on_dim_change);
-    y += 82;
-
-    /* Screen off on sleep / away presets (pure black + backlight 0) */
-    r = panel_row(p, y, tr("Dim scherm uit bij Slapen en Weg", "Dim screen off on Sleep and Away"), NULL);
-    row_switch(r, settings.dim_sleep_away_black, on_dim_sleep_away_black_change);
-    y += 82;
-    /* never the dim screen: dimming always switches the screen off */
-    r = panel_row(p, y, tr("Dim scherm altijd uit", "Dim screen always off"), NULL);
-    row_switch(r, settings.dim_home_black, on_dim_home_black_change);
-    y += 82;
-
-    /* Clock + indoor/outdoor temperature on the dim screen: thin (original
-     * Montserrat Regular) instead of Bold, same size. */
-    r = panel_row(p, y, tr("Dunne letters op dimscherm (klok en temperatuur)",
-                           "Thin font on dim screen (clock and temperature)"), NULL);
-    row_switch(r, settings.dim_thin_font, on_dim_thin_font_change);
-    y += 82;
-
-    /* Off: the colon and the decimal point stay in the middle (nothing
-     * shifts when a digit changes); on: the digits are centred. */
-    r = panel_row(p, y, tr("Klok en temperatuur op dimscherm in het midden",
-                           "Dim screen clock and temperature centred"), NULL);
-    row_switch(r, settings.dim_center_width, on_dim_center_change);
-    y += 82;
-
-    /* Forecast on the dim screen: also the night (minimum) temperature. */
-    r = panel_row(p, y, tr("Ook nachttemperatuur in voorspelling op dimscherm",
-                           "Also night temperature in dim screen forecast"), NULL);
-    row_switch(r, settings.dim_fc_min, on_dim_fc_min_change);
-    y += 82;
-
-    /* Energie tile: the NILM step label ("~120 W AAN") after a power jump. */
-    r = panel_row(p, y, tr("Energie-tegel: sprong in verbruik tonen (~120 W AAN)",
-                           "Energy tile: show power jumps (~120 W ON)"), NULL);
-    row_switch(r, settings.energy_nilm_label, on_energy_nilm_change);
-    y += 82;
-
-    /* Klok Studio (#55): clock faces for the home tile and the dim screen */
-    r = panel_row(p, y, tr("Klok Studio (wijzerplaten)", "Clock Studio (clock faces)"), NULL);
-    {
-        lv_obj_t * b = lv_btn_create(r);
-        lv_obj_set_size(b, SX(150), SY(44));
-        lv_obj_align(b, LV_ALIGN_RIGHT_MID, SX(-4), 0);
-        lv_obj_add_event_cb(b, on_clockstudio_open, LV_EVENT_CLICKED, NULL);
-        lv_obj_t * bl = lv_label_create(b);
-        lv_label_set_text(bl, tr("Instellen", "Configure"));
-        lv_obj_center(bl);
-    }
-    y += 82;
-
-#ifndef TOON1
-    /* Auto-brightness — follow the LTR-303 ambient sensor (Toon 2). When on, the
-       active backlight tracks the room between the dim and active values above. */
-    r = panel_row(p, y, tr("Auto-helderheid (lichtsensor)", "Auto-brightness (light sensor)"), NULL);
-    row_switch(r, settings.auto_brightness, on_auto_brightness_change);
-    y += 82;
-#endif
-
-    /* Usage bars flanking the dim clock: energy now (W) + gas day (m³) + energy day (kWh) */
-    r = panel_row(p, y, tr("Verbruiksbalken op dimscherm (3 balken)", "Usage bars on dim screen (3 bars)"), NULL);
-    sw_dim_bars = row_switch(r, settings.show_dim_bars, on_dim_bars_change);
-    y += 82;
-
-    /* Electricity day total full-scale slider (default 15 kWh) */
-    r = panel_row(p, y, tr("Schaal stroom dagtotaal", "Electricity day total scale"), &lbl_dim_elec_scale_val);
-    lv_label_set_text_fmt(lbl_dim_elec_scale_val, "%d kWh",
-                          settings.dim_elec_max_kwh > 0 ? settings.dim_elec_max_kwh : 15);
-    row_slider(r, 5, 50, settings.dim_elec_max_kwh > 0 ? settings.dim_elec_max_kwh : 15, on_dim_elec_scale_change);
-    y += 82;
-
-    /* Bars orientation: horizontal vs vertical segmented (classic Toon style) */
-    r = panel_row(p, y, tr("Balken: verticaal (klassieke Toon-stijl)", "Bars: vertical (classic Toon style)"), NULL);
-    row_switch(r, settings.dim_bars_vertical, on_dim_bars_vertical_change);
-    y += 82;
-
-    /* Home theme — classic Toon (stock) light tile-carousel vs freetoon dark
-       dashboard. Takes effect on the next return-to-home / restart. */
-    r = panel_row(p, y, tr("Thema startscherm (klassieke Toon-look)",
-                           "Home screen theme (classic Toon look)"), &lbl_theme_val);
-    lv_label_set_text(lbl_theme_val, settings.home_theme == 1
-                      ? tr("Stock", "Stock") : tr("freetoon", "freetoon"));
-    row_switch(r, settings.home_theme == 1, on_home_theme_change);
-    y += 82;
-
-
-    /* VNC remote control (x11vnc server on port 5900) */
-    r = panel_row(p, y, tr("VNC schermovername (poort 5900)",
-                           "VNC remote control (port 5900)"), &lbl_vnc_val);
-    lv_label_set_text(lbl_vnc_val, settings.vnc_enabled ? tr("Aan", "On") : tr("Uit", "Off"));
-    row_switch(r, settings.vnc_enabled, on_vnc_change);
-    y += 82;
+    static const char * names[4];
+    names[0] = tr("Uiterlijk", "Appearance"); names[1] = tr("Dimmen", "Dimming");
+    names[2] = tr("Dimscherm", "Dim screen");  names[3] = tr("Verbruik", "Usage");
+    d_sw_idle = d_ch_idle = d_sw_home = d_ch_home = d_st_act = d_st_dim = d_sw_auto = NULL;
+    d_sw_bars = d_sw_vert = d_ch_scale = NULL;
+    ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 6, names, 4);
+    disp_page_look(g_disp_tabs.page[0], W);
+    disp_page_dim(g_disp_tabs.page[1], W);
+    disp_page_dimscreen(g_disp_tabs.page[2], W);
+    disp_page_usage(g_disp_tabs.page[3], W);
+    disp_refresh();
+    if (g_disp_rebuild_tab_next > 0) { ui_tabs_select(&g_disp_tabs, g_disp_rebuild_tab_next); g_disp_rebuild_tab_next = 0; }
 }
+
 
 /* Radar mode dropdown: the event's user data is the setting it changes. The
  * radar views read the setting every second, so no rebuild is needed. */
@@ -1251,3 +1354,35 @@ void open_waste_modal(lv_event_t * e) {
     lv_label_set_text(lbl_waste_status, tr("Kies een provider en vul de velden die deze nodig heeft.", "Pick a provider and fill in the fields it needs."));
     lv_obj_align(lbl_waste_status, LV_ALIGN_TOP_LEFT, SX(RX + 160 + 18), SY(y + 4));
 }
+
+#ifdef SIM
+/* The sim test (sim.c, `formstest`) reaches the controls of the Display window. */
+lv_obj_t * settings_display_sim_obj(int which) {
+    switch (which) {
+    case 0: return d_sw_idle;  case 1: return d_ch_idle;  case 2: return d_sw_home;  case 3: return d_ch_home;
+    case 4: return d_st_act;   case 5: return d_st_dim;   case 6: return d_sw_auto;  case 7: return d_sw_bars;
+    case 8: return d_sw_vert;  case 9: return d_ch_scale;
+    }
+    return NULL;
+}
+void settings_display_sim_tab(int i) { ui_tabs_select(&g_disp_tabs, i); }
+void settings_display_sim_click(int which) {                 /* a tap on a switch */
+    lv_obj_t * o = settings_display_sim_obj(which);
+    if (!o || (lv_obj_has_state(o, LV_STATE_DISABLED) || ui_form_is_off(o))) return;
+    if (lv_obj_has_state(o, LV_STATE_CHECKED)) lv_obj_clear_state(o, LV_STATE_CHECKED);
+    else lv_obj_add_state(o, LV_STATE_CHECKED);
+    lv_event_send(o, LV_EVENT_VALUE_CHANGED, NULL);
+}
+void settings_display_sim_choice(int which, int i) {         /* a tap on button i of a choice */
+    lv_obj_t * o = settings_display_sim_obj(which);
+    lv_obj_t * b = o ? lv_obj_get_child(o, i) : NULL;
+    if (b && !ui_form_is_off(b)) lv_event_send(b, LV_EVENT_CLICKED, NULL);
+}
+void settings_display_sim_stops(int which, int idx) {        /* drag a stops slider to stop idx */
+    lv_obj_t * o = settings_display_sim_obj(which);
+    if (!o || (lv_obj_has_state(o, LV_STATE_DISABLED) || ui_form_is_off(o))) return;
+    lv_slider_set_value(o, idx, LV_ANIM_OFF);
+    lv_event_send(o, LV_EVENT_VALUE_CHANGED, NULL);
+}
+void settings_display_sim_style(int stock) { style_apply_settings(stock); }
+#endif
