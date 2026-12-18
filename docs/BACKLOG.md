@@ -1200,3 +1200,9 @@
 - **Approach**: a helper process running the apps in QuickJS (already in the tree, used by wastefetch), drawing lists sent to toonui (as the Marketplace daemons post tile state); a "ReToon-app" tile type (home, pages 2/3, dim) and the app's full screen on a tap; state / watch / call through FreeToon's HA connection, fetch through its HTTP code; a settings form from the manifest (as /solar) with an HA entity picker; MDI icons need a font subset or a mapping.
 - **Risks**: ReToon's app API is at version 18 and moving: ask Igor (TheHogNL) whether it is documented / can be shared as a spec. Many apps duplicate FreeToon built-ins; new value mainly F1 Race Center, NL-Alert, Stookwijzer, Meter Studio, Entiteitstatus, Verwarmingsstatus.
 - **First step**: ask Igor about the API; then the host with one new app (NL-Alert or Stookwijzer). Estimate: several days for a first version.
+
+### 141. Snow animation when it really snows
+- **Request** (user, 2026-12-18): start the snow effect by itself when the weather is snow, not only on the calendar.
+- **Today**: the seasonal overlay is calendar-only (anim_seasonal.c): snow on 2-5 January, Christmas flakes 24-26 December; otherwise snow only when chosen by hand (Instellingen > Animaties). No weather link.
+- **Idea**: when the current weather is snow (weather_state.current_icon is a Buienradar snow code: i, t, u, v, w, as wxicon.c draws them; maybe also sleet), start the snow effect, and stop it some time after the snow stops (with a delay, so a short break does not switch it off and on). Only with Animaties and "Seizoenen en feestdagen" on, or a separate switch "Sneeuw bij sneeuwweer". A calendar effect (Christmas, fireworks) and an effect chosen by hand win over it. Toon 1: the lighter snow settings (92205d7) apply. Check the English weather (VM) gives the same icon codes.
+- **Estimate**: a few hours, plus a sim test (fake weather state) and a seasonal-test case.
