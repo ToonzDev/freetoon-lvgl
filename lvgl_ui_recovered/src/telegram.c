@@ -19,6 +19,7 @@
  */
 #define _GNU_SOURCE
 #include "notify_ext.h"
+#include "sonos_say.h"
 #include "telegram.h"
 #include "hist.h"
 #include "settings.h"
@@ -808,7 +809,9 @@ static void build_help(char * out, size_t n, const char * unknown, long long cha
         "  /auto_u  Zet auto programma uit\n"
         "  /therm_xx (6-30) Pas de thermostaat aan. Voeg een 5 toe voor een halve graad.\n"
         "  /melding tekst   Grote melding op het scherm (eerste regel = titel)\n"
-        "  /melding_urgent tekst   Dringend: maakt het scherm altijd wakker\n\n"
+        "  /melding_urgent tekst   Dringend: maakt het scherm altijd wakker\n"
+        "  /zeg tekst   Een Sonos-speaker leest de tekst voor\n"
+        "  /zeg_alle tekst   In alle kamers; /zeg_Keuken tekst in een kamer\n\n"
         "  Voorbeeld:\n"
         "    /prog_c    voor programma Comfort\n"
         "    /therm_19  voor thermostaat op 19 graden\n"
@@ -824,7 +827,9 @@ static void build_help(char * out, size_t n, const char * unknown, long long cha
         "  /auto_u  Auto program off\n"
         "  /therm_xx (6-30) Set the thermostat. Add a 5 for half a degree.\n"
         "  /notify text   Large notification on the screen (first line = title)\n"
-        "  /notify_urgent text   Urgent: always wakes the screen\n\n"
+        "  /notify_urgent text   Urgent: always wakes the screen\n"
+        "  /say text   A Sonos speaker reads the text out loud\n"
+        "  /say_all text   In every room; /say_Kitchen text in one room\n\n"
         "  Examples:\n"
         "    /prog_c    for program Comfort\n"
         "    /therm_19  for 19 degrees\n"
@@ -960,6 +965,50 @@ static void handle_command(long long chat, const char * who, const char * raw) {
             snprintf(reply + o, sizeof reply - o, "%s", tr("Zet de tekst achter het commando: /melding Pizza is er!",
                                                            "Put the text after the command: /notify Pizza is here!"));
             result = tr("Fout", "Error");
+        }
+    } else if (!strcmp(cmd, "/zeg") || !strcmp(cmd, "/say")) {
+        /* "/zeg tekst" (the Sonos app's room), "/zeg_alle tekst" (every room),
+         * "/zeg_Keuken tekst" (a room; '_' for a space: /zeg_Woonkamer_boven). #127 */
+        size_t o = (size_t)snprintf(reply, sizeof reply, "%s", ack);
+        const char * r = raw;
+        while (*r == ' ') r++;
+        while (*r && *r != ' ' && *r != '\n' && *r != '_' && *r != '@') r++;   /* the command */
+        char room[64] = "";
+        if (*r == '_') {
+            r++;
+            size_t k = 0;
+            while (*r && *r != ' ' && *r != '\n' && *r != '@' && k + 1 < sizeof room) { room[k++] = *r == '_' ? ' ' : *r; r++; }
+            room[k] = 0;
+        }
+        if (*r == '@') while (*r && *r != ' ' && *r != '\n') r++;   /* /zeg@my_bot */
+        while (*r == ' ' || *r == '\n') r++;
+        if (!strcasecmp(room, "alle") || !strcasecmp(room, "all")) snprintf(room, sizeof room, "all");
+        static time_t win_start;                            /* as /api/sonos/say: 10 a minute */
+        static int win_n;
+        time_t now = time(NULL);
+        if (now - win_start >= 60) { win_start = now; win_n = 0; }
+        char msg[256] = "", done[256] = "", em[300], ed[300];
+        if (!*r) {
+            snprintf(reply + o, sizeof reply - o, "%s", tr("Zet de tekst achter het commando: /zeg Het eten is klaar",
+                                                           "Put the text after the command: /say Dinner is ready"));
+            result = tr("Fout", "Error");
+        } else if (++win_n > 10) {
+            snprintf(reply + o, sizeof reply - o, "%s", tr("Te veel berichten, probeer het over een minuut weer.",
+                                                           "Too many messages, try again in a minute."));
+            result = tr("Te veel", "Too many");
+        } else {
+            int rc = sonos_say(r, 0, room, msg, sizeof msg, done, sizeof done);
+            html_escape(msg, em, sizeof em);
+            html_escape(done, ed, sizeof ed);
+            fprintf(stderr, "[sonos_say] via Telegram: %s (%s)\n", msg, done[0] ? done : "-");
+            if (rc > 0 && !strcmp(msg, "ok"))
+                snprintf(reply + o, sizeof reply - o, tr("Gezegd in: %s", "Said in: %s"), ed);
+            else if (rc > 0)
+                snprintf(reply + o, sizeof reply - o, tr("Gezegd in: %s\nNiet gelukt: %s", "Said in: %s\nFailed: %s"), ed, em);
+            else {
+                snprintf(reply + o, sizeof reply - o, tr("Niet gelukt: %s", "Failed: %s"), em);
+                result = tr("Fout", "Error");
+            }
         }
     } else if (!strcmp(cmd, "/therm") && parse_therm(arg) > 0) {
         int rc = canonical_state_set_setpoint(parse_therm(arg));

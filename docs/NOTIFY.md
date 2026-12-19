@@ -135,6 +135,7 @@ Content-Type: application/json
 - **Nodig:** de Sonos-app uit de Marketplace (FreeToon vindt de speakers via de speaker die daar gekozen is) en S2-speakers. De spraak komt van Google Translate; de speaker haalt die zelf op, dus hij moet internet hebben.
 - Hoogstens 10 berichten per minuut.
 - Op de Toon zelf: de knop **Bericht** op het Sonos-scherm.
+- Via Telegram: `/zeg De was is klaar` (zie hieronder).
 
 **Home Assistant:**
 
@@ -167,6 +168,19 @@ De meterkast staat onder water
 - **Afzender:** de melding toont "Telegram: <naam>" als afzender.
 - **Engels:** `/notify` werkt ook.
 - **Antwoord:** de bot meldt of het gelukt is. Staan de meldingen uit, of zijn het er te veel in een minuut, dan zegt de bot dat.
+
+Een Sonos-speaker iets laten voorlezen:
+
+```
+/zeg Het eten is klaar
+/zeg_alle Iedereen naar beneden
+/zeg_Keuken De was is klaar
+/zeg_Woonkamer_boven Bedtijd
+```
+
+- **Kamer:** zonder kamer is het de kamer die in de Sonos-app van FreeToon gekozen is; `_alle` is alle kamers; `_Keuken` is die kamer (een `_` voor een spatie in de naam). Bestaat de kamer niet, dan noemt de bot de kamers die er wel zijn.
+- **Engels:** `/say`, `/say_all`.
+- Verder als `/api/sonos/say` hierboven: de speaker gebruikt zijn eigen volume, hoogstens 200 tekens en 10 berichten per minuut. De meldingen hoeven hiervoor niet aan te staan.
 
 ## Via MQTT
 
