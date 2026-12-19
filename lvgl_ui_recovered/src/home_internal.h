@@ -8,4 +8,7 @@
  * at the label's design size base_px (screen_home.c). */
 void fit_font(lv_obj_t * lbl, const char * txt, lv_coord_t max_w, int base_px);
 
+/* Colour of an idle (not selected) button on a home tile for the current theme (screen_home.c). */
+uint32_t home_idle_btn_bg(void);
+
 #endif

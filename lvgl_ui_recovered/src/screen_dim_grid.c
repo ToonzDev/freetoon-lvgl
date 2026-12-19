@@ -74,7 +74,9 @@ static int        dim_agenda_row_count = 0;
 /* Buienradar rain forecast block (DB_RAINFALL): one reusable rain_graph block */
 static rg_t * dim_rain_rg = NULL;
 static lv_obj_t * dim_vent_fan  = NULL;   /* spinning fan icon */
-static lv_obj_t * dim_vent_lbl  = NULL;   /* "57 %" — actual ExhFanSpeed */
+static lv_obj_t * dim_vent_lbl  = NULL;   /* the mode word, big ("Laag") */
+static lv_obj_t * dim_vent_sub  = NULL;   /* "31%" (+ minutes of a timer), small and dark under it */
+static int        dim_vent_bw = 0, dim_vent_bh = 0;   /* the block's size */
 static lv_obj_t * dim_img_water = NULL;   /* drop icon, visible while pouring */
 static lv_obj_t * dim_lbl_water = NULL;   /* "1.4 L/m" / "+1.4 L" */
 static int        dim_vent_period_ms = 0; /* current spin animation period */
@@ -220,6 +222,27 @@ static lv_obj_t * en_eday_segs[DIM_GRID_NSEG];
 static lv_obj_t * en_eday_vlbl, * en_eday_vunit;
 #define DIM_E_FULL_W    5000.0f     /* power at a full bar (fixed scale) */
 #define DIM_G_FULL_M3H  2.0f        /* gas (m³/h) at a full bar (fixed scale) */
+
+/* The block: a small fan with the mode word big next to it and the speed small under the word,
+ * the group centred in the block (a long word such as "Handmatig" is cut to the room left). */
+static void dim_vent_place(void) {
+    if (!dim_vent_fan || !dim_vent_lbl || !dim_vent_sub || dim_vent_bw <= 0) return;
+    const int fan_px = 32, gap = 8;
+    lv_obj_set_width(dim_vent_lbl, LV_SIZE_CONTENT);
+    lv_obj_set_width(dim_vent_sub, LV_SIZE_CONTENT);
+    lv_obj_update_layout(dim_vent_lbl);
+    lv_obj_update_layout(dim_vent_sub);
+    int tw = lv_obj_get_width(dim_vent_lbl), sw = lv_obj_get_width(dim_vent_sub);
+    int room = dim_vent_bw - 4 - fan_px - gap;
+    if (tw > room) { tw = room; lv_obj_set_width(dim_vent_lbl, room); }
+    int text_w = tw > sw ? tw : sw;
+    int x0 = (dim_vent_bw - (fan_px + gap + text_w)) / 2;
+    if (x0 < 2) x0 = 2;
+    int cy = dim_vent_bh / 2;
+    ui_obj_align(dim_vent_fan, LV_ALIGN_TOP_LEFT, x0 + fan_px / 2 - 40, cy - 40);   /* the 80 px box centred on the fan */
+    ui_obj_align(dim_vent_lbl, LV_ALIGN_TOP_LEFT, x0 + fan_px + gap, cy - 26);
+    ui_obj_align(dim_vent_sub, LV_ALIGN_TOP_LEFT, x0 + fan_px + gap, cy + 4);
+}
 
 static void dim_vent_fan_anim_cb(void * obj, int32_t v) {
     /* ~10 fps is plenty for a spinning icon on an idle screen. */
@@ -965,30 +988,35 @@ static void refresh_cb(lv_timer_t * t) {
        topic) — current firmware dropped FanInfo so last_cmd is the source.
        Both are already swap-corrected to the user-intent label. Online/offline
        (itho/lwt) is shown on the HOME tile, not here. */
-    if (dim_vent_fan && dim_vent_lbl) {
+    if (dim_vent_fan && dim_vent_lbl && dim_vent_sub) {
         if (vent_state.connected && vent_state.itho_online == 0) {
             /* Itho reported itself offline via its MQTT LWT — show that
                (overrides the mode) and park the spinner. Normal case below
                shows what it's doing (mode + %). */
             ui_label_set_text(dim_vent_lbl, tr("offline", "offline"));
+            ui_label_set_text(dim_vent_sub, "");
             dim_vent_apply_anim(0);
+            dim_vent_place();
             ui_obj_clear_flag(dim_vent_fan, LV_OBJ_FLAG_HIDDEN);
             ui_obj_clear_flag(dim_vent_lbl, LV_OBJ_FLAG_HIDDEN);
+            ui_obj_clear_flag(dim_vent_sub, LV_OBJ_FLAG_HIDDEN);
         } else if (vent_state.connected) {
-            const char * pretty = vent_mode_label();
+            /* the mode word big, the speed (and the minutes left of a timer) small under it */
+            ui_label_set_text(dim_vent_lbl, vent_mode_label());
             if (vent_state.remaining_min > 0)
-                ui_label_set_text_fmt(dim_vent_lbl, "%s %dm %d %%",
-                                      pretty, vent_state.remaining_min,
-                                      vent_state.speed_pct);
+                ui_label_set_text_fmt(dim_vent_sub, "%d%% \xC2\xB7 %dm",
+                                      vent_state.speed_pct, vent_state.remaining_min);
             else
-                ui_label_set_text_fmt(dim_vent_lbl, "%s %d %%",
-                                      pretty, vent_state.speed_pct);
+                ui_label_set_text_fmt(dim_vent_sub, "%d%%", vent_state.speed_pct);
             dim_vent_apply_anim(vent_state.fan_rpm);
+            dim_vent_place();
             ui_obj_clear_flag(dim_vent_fan, LV_OBJ_FLAG_HIDDEN);
             ui_obj_clear_flag(dim_vent_lbl, LV_OBJ_FLAG_HIDDEN);
+            ui_obj_clear_flag(dim_vent_sub, LV_OBJ_FLAG_HIDDEN);
         } else {
             ui_obj_add_flag(dim_vent_fan, LV_OBJ_FLAG_HIDDEN);
             ui_obj_add_flag(dim_vent_lbl, LV_OBJ_FLAG_HIDDEN);
+            ui_obj_add_flag(dim_vent_sub, LV_OBJ_FLAG_HIDDEN);
         }
     }
 
@@ -1544,29 +1572,31 @@ lv_obj_t * screen_dim_grid_create(void) {
     ui_label_set_text(dim_lbl_water, "");
     ui_obj_add_flag(dim_lbl_water, LV_OBJ_FLAG_HIDDEN);
 
-    /* ---- VENT: fan icon centred, mode/% below ---- */
-    int vbw = 0, vbh = 0; lv_obj_t * bx_v = dim_box(DB_VENT, &vbw, &vbh); (void)vbh;
+    /* ---- VENT: small fan, the mode word big next to it, the speed small under the word ---- */
+    int vbw = 0, vbh = 0; lv_obj_t * bx_v = dim_box(DB_VENT, &vbw, &vbh);
+    dim_vent_bw = vbw; dim_vent_bh = vbh;
     dim_vent_fan = lv_img_create(bx_v);
     ui_img_set_src(dim_vent_fan, &icon_fan);
-    lv_img_set_zoom(dim_vent_fan, 128);
+    lv_img_set_zoom(dim_vent_fan, 102);              /* 80 px icon -> 32 px */
     ui_obj_set_style_img_recolor(dim_vent_fan, lv_color_hex(0xbbbbbb), 0);
     ui_obj_set_style_img_recolor_opa(dim_vent_fan, 255, 0);
     lv_img_set_pivot(dim_vent_fan, 40, 40);
-    ui_obj_align(dim_vent_fan, LV_ALIGN_TOP_MID, 0, 8);
+    ui_obj_align(dim_vent_fan, LV_ALIGN_TOP_LEFT, 0, 0);
     ui_obj_add_flag(dim_vent_fan, LV_OBJ_FLAG_HIDDEN);
 
     dim_vent_lbl = lv_label_create(bx_v);
     ui_obj_set_style_text_color(dim_vent_lbl, lv_color_hex(0xbbbbbb), 0);
-    ui_obj_set_style_text_font(dim_vent_lbl, &lv_font_montserrat_18, 0);
-    ui_label_set_text(dim_vent_lbl, "-- %");
-    lv_obj_set_style_text_align(dim_vent_lbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_width(dim_vent_lbl, vbw - 4);
-    /* The fan IMG object is 80px tall (zoom only shrinks the drawn pixels, not
-     * the layout box, which starts at y=8), so the label goes at y=84, not
-     * y=52, or it lands on the fan — about the offset the waste block uses
-     * for its 80px bin glyph. */
-    ui_obj_align(dim_vent_lbl, LV_ALIGN_TOP_MID, 0, 84);
+    ui_obj_set_style_text_font(dim_vent_lbl, &lv_font_montserrat_24, 0);
+    ui_label_set_text(dim_vent_lbl, "--");
+    lv_label_set_long_mode(dim_vent_lbl, LV_LABEL_LONG_DOT);
     ui_obj_add_flag(dim_vent_lbl, LV_OBJ_FLAG_HIDDEN);
+
+    dim_vent_sub = lv_label_create(bx_v);
+    ui_obj_set_style_text_color(dim_vent_sub, lv_color_hex(0x787878), 0);
+    ui_obj_set_style_text_font(dim_vent_sub, &lv_font_montserrat_14, 0);
+    ui_label_set_text(dim_vent_sub, "");
+    ui_obj_add_flag(dim_vent_sub, LV_OBJ_FLAG_HIDDEN);
+    dim_vent_place();
 
     /* ---- FAMILY: Life360 lines stacked, right-aligned ---- */
     int fbw = 0, fbh = 0; lv_obj_t * bx_f = dim_box(DB_FAMILY, &fbw, &fbh); (void)fbh;
