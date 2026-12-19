@@ -182,8 +182,20 @@ The stock Eneco software stays untouched on the Toon.
   Inside FreeToon, **Settings -> UI mode** switches without SSH.
   Your choice is stored in `/mnt/data/ui_choice`.
 * **Safety net:** after three failed starts the Toon falls back to the stock UI by itself.
-* **Uninstall:** `./install.sh --uninstall` (on the Toon or from a PC) stops FreeToon, puts the stock `qt-gui` rows back in `/etc/inittab` and removes FreeToon and its files.
+* **Uninstall:** tap **Uninstall Freetoon** in the FreeToon app from the ToonStore, or run `install.sh --uninstall` (see below).
+  It stops FreeToon, puts the stock `qt-gui` rows back in `/etc/inittab` and removes FreeToon and its files, the boot picker included.
   The original software keeps running as before.
+  Choosing *Stock qt-gui* in the boot picker or in Settings only switches the UI; FreeToon and the picker stay.
+
+  `install.sh` is not kept on the Toon, so over SSH download it first:
+
+  ```bash
+  cd /var/volatile/tmp
+  curl -fsSL -o install.sh https://raw.githubusercontent.com/ToonzDev/freetoon-lvgl/main/install.sh
+  sh install.sh --uninstall
+  ```
+
+  From a PC with this repository: `TOON_HOST=<ip> ./install.sh --uninstall`.
 
 Uninstall deletes what FreeToon wrote to `/mnt/data`: the helper binaries, the bridge and integration configs, layouts and tokens.
 Files of the stock software and of the Toon Software Collective (`/mnt/data/tsc`) are not touched.
@@ -206,8 +218,8 @@ Needs a rooted Toon 1 or Toon 2 with SSH.
   curl -fsSL https://raw.githubusercontent.com/ToonzDev/freetoon-lvgl/main/scripts/toon-selfinstall.sh | sh
   ```
 
-* **From a PC:** `TOON_HOST=<ip> ./install.sh` (re-run to update).
-  `./install.sh --uninstall` brings back the stock UI.
+* **From a PC** (in a clone of this repository): `TOON_HOST=<ip> ./install.sh` (re-run to update).
+  `TOON_HOST=<ip> ./install.sh --uninstall` brings back the stock UI.
 
 `install.sh` detects Toon 1 or Toon 2, edits `/etc/inittab` with a backup (`/etc/inittab.bak`) and sets up the boot picker.
 All integrations (HomeWizard, Itho, Home Assistant, MQTT) are disabled until you enable them in Settings.
@@ -234,7 +246,7 @@ RELEASE_NOTES_<version>.md
 ```
 
 `install.sh` (and the Update screen on the Toon) downloads the newest release over HTTPS, skips files whose `SHA256SUMS` entry matches the installed copy (on the Toon itself), and takes its own helper scripts from the same release tag, never from `main`.
-On the Toon itself: `sh ./install.sh` (or `--download` to force a fresh download); from a PC: `TOON_HOST=<ip> ./install.sh`.
+On the Toon itself: `install.sh` is not kept there, so download it to `/var/volatile/tmp` first (see [Switching back and uninstalling](#switching-back-and-uninstalling)), then `sh install.sh` (or `--download` to force a fresh download); from a PC: `TOON_HOST=<ip> ./install.sh`.
 Re-running it updates; `--uninstall` brings back the stock UI.
 How a release is made: [docs/RELEASE.md](docs/RELEASE.md).
 
