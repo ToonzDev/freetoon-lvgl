@@ -45,8 +45,14 @@ int rp_buffer_width(int track_w, int built, int places);
  * 0: not readable. */
 int rp_gif_frames(const char * path);
 
+/* The first `frames` whole frames of a GIF that may still be coming in (curl
+ * writing it): the number of bytes from the start up to the end of the last
+ * of them, or 0 when the data does not hold that many complete frames yet.
+ * Those bytes plus a trailer byte (0x3B) are a GIF of their own. */
+long rp_gif_head_len(const unsigned char * d, long n, int frames);
+
 /* Which file we have: a new GIF replaces the old one by `mv` (a new inode). */
-typedef struct { ino_t ino; time_t mtime; } rp_file_id_t;
+typedef struct { ino_t ino; time_t mtime; off_t size; } rp_file_id_t;
 int rp_file_id_get(const char * path, rp_file_id_t * id);              /* 1: the file exists */
 int rp_file_id_same(const rp_file_id_t * a, const rp_file_id_t * b);   /* 1: the same file */
 

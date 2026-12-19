@@ -124,6 +124,7 @@ static void rv_apply_mode(rv_t * v) {
 static void rv_on_done(void * ctx) {
     rv_t * v = ctx;
     rp_set_t nw;
+    rp_build_source(v->build, &v->seen);              /* the GIF these frames really come from */
     rp_build_take(v->build, &nw);
     rp_build_free(v->build);
     v->build = NULL;

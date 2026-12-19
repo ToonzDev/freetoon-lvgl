@@ -7,6 +7,8 @@
  * screen and any number of tiles can each have one. */
 #include "radar_player.h"
 #include "theme.h"
+#include "radar_math.h"
+#include <sys/stat.h>
 #include "lvgl/src/extra/libs/gif/gifdec.h"
 #include "lvgl/src/extra/others/snapshot/lv_snapshot.h"
 #include <stdio.h>
@@ -38,19 +40,47 @@ typedef struct {
     int       n;                /* frames decoded so far */
     int       first, last;      /* hand over frames first..last */
     int       inline_decode;    /* no thread (the web build): the UI steps decode */
+    int       err;              /* 1: the decoder failed on a frame, 2: the GIF did not open */
+    uint8_t * data;             /* the whole GIF, read in one go (gifdec decodes from memory) */
+    rp_file_id_t src;           /* the file that was read: the one the frames come from */
+    int       src_ok;
 } rp_job_t;
 
 static void rp_job_free(rp_job_t * j) {
     if (j->g) gd_close_gif(j->g);
     free(j->buf[0]);
     free(j->buf[1]);
+    free(j->data);                       /* after gd_close_gif: the decoder reads from it */
     free(j);                             /* (a default mutex needs no destroy) */
 }
 
 /* Open the GIF and the two buffers. 0: failed. */
+/* The GIF is read whole, from one open file. Two reasons:
+ *  - weather.c replaces it with `mv` (the still picture, then the full one a
+ *    second later). The owner used to stat the path when the conversion
+ *    started, while the thread opened it a moment later: when the full GIF
+ *    came in between, the owner took the still one's 3 frames for the full
+ *    GIF and never loaded it. Now the id comes from the file read (fstat).
+ *  - gifdec on a file reads through lv_fs a few bytes at a time; from memory
+ *    the first frame is ready sooner (the GIF is 0.1-0.75 MB). */
 static int rp_job_open(rp_job_t * j) {
-    gd_GIF * g = gd_open_gif_file(j->path);
-    if (!g) return 0;
+    const char * p = j->path;
+    if (p[0] && p[1] == ':') p += 2;     /* "S:/tmp/..." -> "/tmp/..." (LV_FS_STDIO) */
+    FILE * f = fopen(p, "rb");
+    struct stat st;
+    if (!f || fstat(fileno(f), &st) != 0 || st.st_size <= 0) { if (f) fclose(f); j->err = 2; return 0; }
+    /* zeros after the end: a cut-off GIF reads as an end, not as memory beyond the buffer */
+    uint8_t * data = calloc(1, (size_t)st.st_size + 4096);
+    size_t got = data ? fread(data, 1, (size_t)st.st_size, f) : 0;
+    fclose(f);
+    if (!data || got != (size_t)st.st_size) { free(data); j->err = 2; return 0; }
+    pthread_mutex_lock(&j->mu);
+    j->data = data;
+    j->src.ino = st.st_ino; j->src.mtime = st.st_mtime; j->src.size = st.st_size;
+    j->src_ok = 1;
+    pthread_mutex_unlock(&j->mu);
+    gd_GIF * g = gd_open_gif_data(data);
+    if (!g) { j->err = 2; return 0; }
     g->loop_count = -1;                  /* a looping GIF must end once: each frame once */
     size_t sz = (size_t)g->width * g->height * j->px;
     uint8_t * b0 = malloc(sz), * b1 = malloc(sz);
@@ -71,7 +101,12 @@ static int rp_job_decode_next(rp_job_t * j) {
     for (int k = 0; k < 2 && slot < 0; k++) if (j->state[k] == 0) slot = k;
     pthread_mutex_unlock(&j->mu);
     if (stop || slot < 0) return 0;
-    if (j->n > j->last || gd_get_frame(j->g) != 1) return -1;
+    if (j->n > j->last) return -1;
+    int rc = gd_get_frame(j->g);                        /* 1: a frame, 0: the end, -1: an error */
+    if (rc != 1) {
+        if (rc < 0) { pthread_mutex_lock(&j->mu); j->err = 1; pthread_mutex_unlock(&j->mu); }
+        return -1;
+    }
     j->g->loop_count = -1;
     /* also for a frame that is not handed over: this composes the canvas
      * the next frames are drawn on */
@@ -117,6 +152,9 @@ struct rp_builder {
     rp_set_t       set;                 /* the frames finished so far */
     lv_timer_t *   step;
     rp_job_t *     job;
+    const char *   why;                 /* set when the conversion ends for a reason other than "done" */
+    rp_file_id_t   src;                 /* the file the frames come from (src_ok: known) */
+    int            src_ok;
     int            slot, strip;         /* the job buffer being scaled (-1: none), its next strip */
     lv_img_dsc_t * wip;                 /* the frame being scaled, strip by strip */
     /* the hidden box the frames are scaled in: the decoded GIF canvas as an
@@ -240,7 +278,11 @@ static int rp_take_frame(rp_builder_t * b) {
     pthread_mutex_unlock(&j->mu);
     if (slot < 0) return done ? -1 : 0;
     if (b->set.n >= RP_MAX_FRAMES) return -1;
-    if (!b->snap_box && !rp_snap_make(b, j->w, j->h)) return -1;
+#ifdef SIM
+    /* radar-test: fail as an out-of-memory would, after this many frames */
+    { const char * e = getenv("TOONUI_RADAR_FAIL_AFTER"); if (e && b->set.n == atoi(e)) { b->why = "test: out of memory"; return -1; } }
+#endif
+    if (!b->snap_box && !rp_snap_make(b, j->w, j->h)) { b->why = "no scaling box"; return -1; }
 
     b->snap_src.header.always_zero = 0;
     b->snap_src.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;     /* what gifdec's canvas is, as in lv_gif */
@@ -263,7 +305,7 @@ static int rp_take_frame(rp_builder_t * b) {
     size_t sz = (size_t)b->cfg.w * b->cfg.h * (LV_COLOR_SIZE / 8);
     lv_img_dsc_t * d = lv_mem_alloc(sizeof *d);
     void * px = lv_mem_alloc(sz);
-    if (!d || !px) { lv_mem_free(d); lv_mem_free(px); return -1; }
+    if (!d || !px) { lv_mem_free(d); lv_mem_free(px); b->why = "out of memory"; return -1; }
     lv_memset_00(d, sizeof *d);
     d->header.cf = LV_IMG_CF_TRUE_COLOR;
     d->header.w = b->cfg.w;
@@ -291,7 +333,7 @@ static int rp_scale_strip(rp_builder_t * b) {
     lv_img_dsc_t part;
     if (lv_snapshot_take_to_buf(b->snap_box, LV_IMG_CF_TRUE_COLOR, &part,
                                 (uint8_t *)b->wip->data + (size_t)y0 * fw * bpp,
-                                (uint32_t)hh * fw * bpp) != LV_RES_OK) return -1;
+                                (uint32_t)hh * fw * bpp) != LV_RES_OK) { b->why = "snapshot failed"; return -1; }
     b->strip++;
     return y0 + hh >= fh;
 }
@@ -305,6 +347,18 @@ static void rp_stop(rp_builder_t * b) {
 
 /* The end: all frames converted (or the GIF ended / went wrong). */
 static void rp_finish(rp_builder_t * b) {
+    /* a conversion that stops early is logged with its reason: a set shorter
+     * than the GIF used to pass for a finished one without a trace */
+    const char * why = b->why;
+    if (!why && b->job) {
+        pthread_mutex_lock(&b->job->mu);
+        int err = b->job->err;
+        pthread_mutex_unlock(&b->job->mu);
+        if (err) why = err == 2 ? "the GIF does not open" : "decode error";
+    }
+    if (why) fprintf(stderr, "[radar] conversion ended after %d frames: %s\n", b->set.n, why);
+    rp_file_id_t keep;
+    rp_build_source(b, &keep);           /* remember it: the job goes in rp_stop */
     rp_stop(b);
     if (b->cfg.on_done) b->cfg.on_done(b->cfg.ctx);   /* the owner frees us: touch nothing after this */
 }
@@ -386,6 +440,16 @@ rp_builder_t * rp_build_start(const rp_cfg_t * cfg) {
     b->job = j;
     b->step = lv_timer_create(rp_step_cb, RP_STEP_MIN_MS, b);
     return b;
+}
+
+int rp_build_source(rp_builder_t * b, rp_file_id_t * id) {
+    if (b->job && !b->src_ok) {
+        pthread_mutex_lock(&b->job->mu);
+        if (b->job->src_ok) { b->src = b->job->src; b->src_ok = 1; }
+        pthread_mutex_unlock(&b->job->mu);
+    }
+    if (b->src_ok && id) *id = b->src;
+    return b->src_ok;
 }
 
 const rp_set_t * rp_build_frames(const rp_builder_t * b) {

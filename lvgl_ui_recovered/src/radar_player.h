@@ -3,6 +3,7 @@
 
 #include "lvgl/lvgl.h"
 #include "display.h"
+#include "radar_math.h"
 
 /* The radar's frame builder: converts the Buienradar GIF (WEATHER_RADAR_FILE) into
  * a set of ready-to-draw w x h images, a little at a time so the screen stays
@@ -72,6 +73,10 @@ rp_builder_t * rp_build_start(const rp_cfg_t * cfg);
 
 /* The frames finished so far (valid until the builder is freed or the set taken). */
 const rp_set_t * rp_build_frames(const rp_builder_t * b);
+
+/* The file the frames come from, as it was when it was read (it may have been
+ * replaced since). 0: not read yet (or it did not open). Also in on_done. */
+int rp_build_source(rp_builder_t * b, rp_file_id_t * id);
 
 /* Move the finished frames to `out` (the builder keeps none). */
 void rp_build_take(rp_builder_t * b, rp_set_t * out);

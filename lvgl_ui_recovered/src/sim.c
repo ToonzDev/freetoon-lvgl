@@ -39,6 +39,7 @@
 #include "tile_slots.h"
 #include "boxtalk.h"
 #include "weather.h"
+#include "radar_math.h"   /* rp_gif_head_len: radar-test */
 #include "client_link.h"
 #include "wastecollection.h"
 #include "homewizard.h"
@@ -3621,6 +3622,28 @@ static int sim_schedrefresh(const char * mode, const char * outdir) {
 
 #include "sim_seasonal_test.inc"
 
+/* radar-test: the first `frames` frames of a GIF as a GIF of their own (what Buienradar sends
+ * for a still picture). */
+static void rt_gif_head(const char * src, const char * dst, int frames_wanted) {
+    FILE * in = fopen(src, "rb"), * out = fopen(dst, "wb");
+    if (!in || !out) { if (in) fclose(in); if (out) fclose(out); return; }
+    static unsigned char b[4 << 20];
+    size_t n = fread(b, 1, sizeof b, in), i = 13, end = 0;
+    int frames = 0;
+    if (b[10] & 0x80) i += 3u * (1u << ((b[10] & 7) + 1));
+    while (i < n && frames < frames_wanted) {
+        unsigned char c = b[i++];
+        if (c == 0x2C) { unsigned char fl = b[i + 8]; i += 9; if (fl & 0x80) i += 3u * (1u << ((fl & 7) + 1)); i++; }
+        else if (c == 0x21) i++;
+        else break;
+        while (i < n && b[i]) i += b[i] + 1u;
+        i++;
+        if (c == 0x2C) { frames++; end = i; }
+    }
+    fwrite(b, 1, end, out); fputc(0x3B, out);
+    fclose(in); fclose(out);
+}
+
 int main(int argc, char ** argv) {
     signal(SIGINT, sim_signal_handler);
     signal(SIGTERM, sim_signal_handler);
@@ -4438,6 +4461,110 @@ int main(int argc, char ** argv) {
         for (int n = 0; n < 30; n++) { pump(1); RT_INFO(); p = playing; if (fop > peak) peak = fop; }
         RT_CHECK(p == 0, "a second tap paused");
         RT_CHECK(peak >= 100, "the flash showed again (peak opacity %d)", peak);
+
+        /* 4) a still picture on disk (the home tile left it), then the full GIF: the 3 old
+         *    frames must not loop until everything is built. The new frames take over as
+         *    soon as the first one is ready and the slider has its full length from then on. */
+        fprintf(stderr, "[radar-test] 4: still GIF first, the full GIF follows\n");
+        {
+            extern void screen_forecast_test_places(int *, int *, int *);
+            const char * full = "/tmp/toonui_radar_test_full.gif", * still = "/tmp/toonui_radar_test_still.gif";
+            snprintf(cmd, sizeof cmd, "cp '%s' %s", gif, full);
+            if (system(cmd) != 0) return 2;
+            rt_gif_head(full, still, RADAR_STILL_FRAMES);
+            ui_pop(); pump(20);
+            snprintf(cmd, sizeof cmd, "cp %s " WEATHER_RADAR_FILE ".tmp && mv " WEATHER_RADAR_FILE ".tmp " WEATHER_RADAR_FILE, still);
+            if (system(cmd) != 0) return 2;
+            ui_push(screen_forecast_create());
+            int pl = 0, mx2 = 0, ld = 1;
+            for (int n = 0; n < 20000; n++) { pump(1); screen_forecast_test_places(&pl, &mx2, &ld); if (!ld) break; }
+            RT_INFO();
+            RT_CHECK(!ld && built == RADAR_STILL_FRAMES && pl == RADAR_STILL_FRAMES, "the still GIF on show (%d frames, %d places)", built, pl);
+            snprintf(cmd, sizeof cmd, "cp %s " WEATHER_RADAR_FILE ".tmp && mv " WEATHER_RADAR_FILE ".tmp " WEATHER_RADAR_FILE, full);
+            if (system(cmd) != 0) return 2;
+            int grew = 0, longest_old = 0, old_run = 0;
+            for (int n = 0; n < 30000; n++) {
+                pump(1);
+                screen_forecast_test_places(&pl, &mx2, &ld);
+                RT_INFO();
+                if (ld && built >= 1 && built < RADAR_FRAMES - 1 && pl > RADAR_STILL_FRAMES) grew = 1;
+                if (ld && pl == RADAR_STILL_FRAMES) { if (++old_run > longest_old) longest_old = old_run; } else old_run = 0;
+                if (!ld && built > RADAR_STILL_FRAMES) break;
+            }
+            RT_CHECK(grew, "while the full GIF is built the set grows: slider has %d places, not %d", pl, RADAR_STILL_FRAMES);
+            RT_CHECK(!ld && built > RADAR_STILL_FRAMES, "the full GIF ends up on show (%d frames)", built);
+            RT_CHECK(longest_old < 600, "the old 3 frames did not wait for the whole build (%d pumps)", longest_old);
+        }
+
+        /* 5) a conversion that stops early (out of memory after 4 frames): a short set, and it is
+         *    built again, from the start, until it is complete */
+        fprintf(stderr, "[radar-test] 5: a conversion that stops early is built again\n");
+        {
+            extern void screen_forecast_test_places(int *, int *, int *);
+            extern int screen_forecast_test_retries(void);
+            ui_pop(); pump(20);
+            setenv("TOONUI_RADAR_FAIL_AFTER", "4", 1);
+            snprintf(cmd, sizeof cmd, "cp '%s' " WEATHER_RADAR_FILE ".tmp && mv " WEATHER_RADAR_FILE ".tmp " WEATHER_RADAR_FILE, gif);
+            if (system(cmd) != 0) return 2;
+            ui_push(screen_forecast_create());
+            int pl = 0, mx2 = 0, ld = 1, seen4 = 0;
+            for (int n = 0; n < 20000; n++) { pump(1); screen_forecast_test_places(&pl, &mx2, &ld); RT_INFO(); if (!ld && built == 4) { seen4 = 1; break; } }
+            RT_CHECK(seen4, "the short set of 4 frames is on show (%d)", built);
+            unsetenv("TOONUI_RADAR_FAIL_AFTER");
+            for (int n = 0; n < 30000; n++) { pump(1); screen_forecast_test_places(&pl, &mx2, &ld); RT_INFO(); if (!ld && built > 4) break; }
+            RT_CHECK(!ld && built > 4, "built again, complete now (%d frames)", built);
+            RT_CHECK(screen_forecast_test_retries() == 1, "one new try was enough (%d)", screen_forecast_test_retries());
+            /* and a conversion that keeps failing is given up after RADAR_RETRY_MAX tries */
+            ui_pop(); pump(20);
+            setenv("TOONUI_RADAR_FAIL_AFTER", "4", 1);
+            snprintf(cmd, sizeof cmd, "cp '%s' " WEATHER_RADAR_FILE ".tmp && mv " WEATHER_RADAR_FILE ".tmp " WEATHER_RADAR_FILE, gif);
+            if (system(cmd) != 0) return 2;
+            ui_push(screen_forecast_create());
+            for (int n = 0; n < 40000; n++) pump(1);
+            RT_INFO();
+            screen_forecast_test_places(&pl, &mx2, &ld);
+            RT_CHECK(!ld && built == 4 && screen_forecast_test_retries() == 2, "gave up after 2 tries (%d frames, %d tries)", built, screen_forecast_test_retries());
+            unsetenv("TOONUI_RADAR_FAIL_AFTER");
+        }
+
+
+        /* 6) the first frame while the GIF is still coming in: an empty map shows the
+         *    spinner; once frame 0 is complete in WEATHER_RADAR_PART it is on show (the
+         *    slider keeps its full length); the whole GIF then takes over */
+        fprintf(stderr, "[radar-test] 6: the first frame while the GIF comes in\n");
+        {
+            extern void screen_forecast_test_places(int *, int *, int *);
+            extern int screen_forecast_test_spinner(void);
+            extern int screen_forecast_test_head(void);
+            ui_pop(); pump(20);
+            unlink(WEATHER_RADAR_FILE);
+            unlink(WEATHER_RADAR_PART);
+            static unsigned char gd[4 << 20];
+            FILE * g = fopen(gif, "rb");
+            long gn = g ? (long)fread(gd, 1, sizeof gd, g) : 0;
+            if (g) fclose(g);
+            long l1 = rp_gif_head_len(gd, gn, 1);
+            weather_radar_test_fetching(1);
+            FILE * part = fopen(WEATHER_RADAR_PART, "wb");
+            fwrite(gd, 1, (size_t)(l1 - 1), part); fflush(part);       /* frame 0 not quite in */
+            ui_push(screen_forecast_create());
+            for (int n = 0; n < 200; n++) pump(1);
+            RT_INFO();
+            RT_CHECK(built == 0 && screen_forecast_test_spinner(), "frame 0 not complete: nothing shown, the spinner turns (%d built)", built);
+            fwrite(gd + l1 - 1, 1, (size_t)(gn / 3 - (l1 - 1)), part); fflush(part);   /* a third of the GIF in */
+            int pl = 0, mx2 = 0, ld = 1, head_seen = 0;
+            for (int n = 0; n < 2000; n++) { pump(1); if (screen_forecast_test_head()) { head_seen = 1; break; } }
+            RT_INFO();
+            screen_forecast_test_places(&pl, &mx2, &ld);
+            RT_CHECK(head_seen && built == 1 && pl == RADAR_FRAMES, "the first frame on show (%d built, %d places)", built, pl);
+            RT_CHECK(!screen_forecast_test_spinner(), "the spinner is gone");
+            fwrite(gd + gn / 3, 1, (size_t)(gn - gn / 3), part); fclose(part);
+            rename(WEATHER_RADAR_PART, WEATHER_RADAR_FILE);
+            weather_radar_test_fetching(0);
+            for (int n = 0; n < 30000; n++) { pump(1); screen_forecast_test_places(&pl, &mx2, &ld); RT_INFO(); if (!ld && built > 1) break; }
+            RT_CHECK(!ld && built == pl && built > RADAR_STILL_FRAMES && !screen_forecast_test_head(), "the whole GIF on show (%d frames)", built);
+            RT_CHECK(!screen_forecast_test_spinner(), "no spinner with frames on show");
+        }
         fprintf(stderr, fails ? "[radar-test] %d FAILED\n" : "[radar-test] all passed\n", fails);
         return fails ? 1 : 0;
     }
