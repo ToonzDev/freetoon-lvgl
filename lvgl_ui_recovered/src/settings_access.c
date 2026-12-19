@@ -280,7 +280,7 @@ lv_obj_t * settings_access_sim_obj(int which) {
 }
 void settings_access_sim_click(int which) {     /* a tap on the switch / button, as on the screen */
     lv_obj_t * o = settings_access_sim_obj(which);
-    if (!o || lv_obj_has_state(o, LV_STATE_DISABLED)) return;
+    if (!o || (lv_obj_has_state(o, LV_STATE_DISABLED) || ui_form_is_off(o))) return;
     if (which == 0 || which == 1 || which == 8) {
         if (lv_obj_has_state(o, LV_STATE_CHECKED)) lv_obj_clear_state(o, LV_STATE_CHECKED);
         else lv_obj_add_state(o, LV_STATE_CHECKED);

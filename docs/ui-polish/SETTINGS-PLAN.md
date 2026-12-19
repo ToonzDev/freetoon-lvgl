@@ -144,3 +144,39 @@ UI mode, Presets, Tile slots, Tile assign.
 ### Not checked yet
 Toon 1 binary size and `abi-check`, the layout checker, idle redraw, a real Toon. A test that the body is
 really gated when the switch is off (taps swallowed) is not written; only checked by eye in the screenshots.
+
+### Done 18 Dec 2026 (branch `settings-next`): Display window and VNC window
+- **Scherm** is four tabs (Uiterlijk, Dimmen, Dimscherm, Verbruik) on `ui_form`; no setting was removed, VNC moved.
+  Wait times and the electricity scale are buttons, brightness is a slider with stops (active 10..100 %, dimmed 5..50 %);
+  stored values keep their scale (0..1000). Auto-dim / return-home / usage bars grey what depends on them ("Volg omgevingslicht" on a Toon 2 does not grey the active brightness: it is the top of the sensor range).
+- **Hoofdscherm** block: "Tegel-stijl" and "Oude Toon-stijl", with a confirm popup and a switch at once to the home screen.
+  The own colour theme is remembered (`ui_theme_before_stock`) and comes back with the tile style.
+- **VNC schermovername** is its own window and tile (System > Network & access): header switch, address, "Vereis wachtwoord"
+  with a password field (max 8 characters), new setting `vnc_pass_off` (default: on while no password is stored).
+- Tests: `formstest` 212 / 213 checks (layout of every tab, greying, stops, password logic), `settingstest` 142, all 0 failed
+  on Toon 1 and Toon 2, NL and EN. Toon 1 native build: abi-check OK. Not tested: a real Toon, the WASM build, idle redraw.
+
+### TODO: Klok Studio and VNC (Display window, 18 Dec 2026)
+- (VNC is done, see above; Klok Studio still sits in "Taal en meer".)
+- **Klok Studio** stays in the Display window (block "Taal en meer") for now. It does not belong there: it sets the
+  clock faces of the home tile and the dim screen. Entry points today: the button in Display, a tap on the clock tile
+  on the home screen (full screen), and the gear inside full-screen Klok Studio. Decide later: its own tile in the
+  Display group of the Settings landing page, next to "Dim indeling".
+- **VNC** gets its own tile "VNC" under System > Network & access, with a header switch, a password field
+  (`settings.vnc_pass` exists but has no field today: without it x11vnc runs with `-nopw`, so anyone on the network
+  can see and control the screen) and a status line (x11vnc found or not). It leaves the Display window.
+  `vnc_apply_state()` only does something on the Toon (`__arm__`); the sim and WASM show the window and do nothing.
+  Needed: a `win_vnc` entry in `sim.c`, texts in NL and EN, `formstest` coverage.
+
+### TODO: setting "Elektra aansluiting" (18 Dec 2026)
+A new setting for the size of the electricity connection, used to scale the energy bars. Today the bars "Stroom nu"
+and "Zon nu" on the dim screen have a fixed full scale of 5000 W (`DIM_E_FULL_W` in `screen_dim_grid.c`), which is
+wrong for a house with a bigger connection (and for solar). With the connection known, the full bar can be the most
+the connection can deliver.
+- Choice (buttons or a drop-down, in Display > Verbruik, or with the Energy settings): 1x25, 1x35, 3x25, 3x35, 3x50,
+  3x63, 3x80 A, default 1x25. Maximum power at 230 V = phases x 230 V x amps: 1x25 = 5.75 kW, 1x35 = 8.05 kW,
+  3x25 = 17.25 kW, 3x35 = 24.15 kW, 3x50 = 34.5 kW, 3x63 = 43.5 kW, 3x80 = 55.2 kW.
+- New setting key (for example `elec_connection`), no migration: while it is not set, keep the 5000 W scale.
+- Use it for: the full scale of "Stroom nu" (and "Zon nu") on the dim screen; check the power tile and the stats
+  screens for the same fixed scale. The day total scale (`dim_elec_max_kwh`) stays a separate setting.
+- Decide: negative power (solar feed-in) on the same scale; whether "Zon nu" should use the solar array size instead.

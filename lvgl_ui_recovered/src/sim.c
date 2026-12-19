@@ -1874,7 +1874,7 @@ SIM_WIN(open_heating_modal)      SIM_WIN(open_presets_modal)       SIM_WIN(open_
 SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_otbridge_modal)     SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
-SIM_WIN(open_uimode_modal)
+SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
 extern void screen_settings_open_tile_slot_single_modal(int slot);
 static lv_obj_t * sim_win_slot(void) {
     lv_obj_t * s = screen_settings_create(); screen_settings_open_tile_slot_single_modal(0); return s;
@@ -1946,6 +1946,7 @@ static const sim_screen_t SCREENS[] = {
     { "win_homey",        sim_win_open_homey,              SCR_WINDOW, NULL },
     { "win_hue",          sim_win_open_hue,                SCR_WINDOW, NULL },
     { "win_display",      sim_win_open_display_modal,      SCR_WINDOW, NULL },
+    { "win_vnc",          sim_win_open_vnc_modal,          SCR_WINDOW, NULL },
     { "win_weather",      sim_win_open_weather_modal,      SCR_WINDOW, NULL },
     { "win_waste",        sim_win_open_waste_modal,        SCR_WINDOW, NULL },
     { "win_heating",      sim_win_open_heating_modal,      SCR_WINDOW, NULL },
@@ -2233,7 +2234,10 @@ static int sim_wintest(const char * dir) {
     if (swatch) lv_event_send(swatch, LV_EVENT_CLICKED, NULL);
     pump(20);
     wt_check(settings.ui_theme == UI_THEME_LIGHT && settings.home_light_mode == 1, "the button turns the light theme on");
-    wt_check(w && lv_obj_is_valid(w) && cur_modal == w, "the window stays open");
+    /* The form parts take the colours of the theme when they are built, so the window is built again in the new theme
+     * (on the same tab): a new window object, open at once. */
+    w = cur_modal;
+    wt_check(w && lv_obj_is_valid(w), "the window is open again, built in the new theme");
     if (w && lv_obj_is_valid(w)) {
         lv_obj_t * hdr = lv_obj_get_child(w, 1);
         lv_obj_t * x = wt_x(w);
@@ -2866,6 +2870,14 @@ static int sim_layouttest(const char * dir) {
 #include "hostparse.h"
 extern lv_obj_t * settings_access_sim_obj(int which);
 extern void       settings_access_sim_click(int which);
+extern lv_obj_t * settings_vnc_sim_obj(int which);
+extern void       settings_vnc_sim_click(int which);
+extern lv_obj_t * settings_display_sim_obj(int which);
+extern void       settings_display_sim_tab(int i);
+extern void       settings_display_sim_click(int which);
+extern void       settings_display_sim_choice(int which, int i);
+extern void       settings_display_sim_stops(int which, int idx);
+extern void       settings_display_sim_style(int stock);
 extern lv_obj_t * settings_devices_sim_obj(int which);
 extern void       settings_devices_sim_homey_host(char * out, size_t n);
 extern lv_obj_t * settings_devices_sim_hue_obj(int which);
@@ -2899,6 +2911,7 @@ static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap,
         for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
             lv_obj_t * c = lv_obj_get_child(o, i);
             if (fo_hidden(c)) continue;
+            if (lv_obj_has_flag(c, LV_OBJ_FLAG_FLOATING)) continue;     /* the invisible cover of a dimmed block */
             lv_area_t b;
             lv_obj_get_coords(c, &b);
             if (lv_obj_check_type(c, &lv_label_class)) {    /* a label: its text, not its box */
@@ -2976,7 +2989,7 @@ static void fo_open(void (*fn)(lv_event_t *)) {
     pump(30);
 }
 static const char * fo_text(lv_obj_t * ta) { return ta ? lv_textarea_get_text(ta) : "?"; }
-static int fo_off(lv_obj_t * o) { return o && lv_obj_has_state(o, LV_STATE_DISABLED); }
+static int fo_off(lv_obj_t * o) { return o && (lv_obj_has_state(o, LV_STATE_DISABLED) || ui_form_is_off(o)); }
 
 static int sim_formstest(const char * dir) {
     ui_init();
@@ -3068,6 +3081,102 @@ static int sim_formstest(const char * dir) {
     fo_open(open_web_modal);
     fo_check(lv_obj_has_state(settings_access_sim_obj(1), LV_STATE_CHECKED), "empty stored password: opens with 'choose at next visit' on", "web");
     fo_check(fo_off(settings_access_sim_obj(4)), "empty stored password: reset is dimmed", "web");
+
+    /* ---- VNC ---- */
+    settings.vnc_enabled = 1; settings.vnc_pass_off = 0;
+    snprintf(settings.vnc_pass, sizeof settings.vnc_pass, "%s", "secret");
+    fo_open(open_vnc_modal);
+    fo_layout("vnc, password required");
+    fo_check(lv_obj_has_state(settings_vnc_sim_obj(0), LV_STATE_CHECKED), "password set: Vereis wachtwoord is on", "vnc");
+    fo_check(!strcmp(fo_text(settings_vnc_sim_obj(1)), "secret"), "the stored password is in the field", "vnc");
+    fo_check(!fo_off(settings_vnc_sim_obj(1)), "password required: the field is usable", "vnc");
+    char vnc_note_on[120];
+    snprintf(vnc_note_on, sizeof vnc_note_on, "%s", lv_label_get_text(settings_vnc_sim_obj(2)));
+    settings_vnc_sim_click(0);                     /* Vereis wachtwoord off */
+    pump(10);
+    fo_check(fo_off(settings_vnc_sim_obj(1)), "switch off: the password field is dimmed and disabled", "vnc");
+    fo_check(strcmp(lv_label_get_text(settings_vnc_sim_obj(2)), vnc_note_on) != 0, "switch off: the note warns that anyone can connect", "vnc");
+    fo_layout("vnc, password off");
+    settings_vnc_sim_click(3);                     /* Opslaan */
+    pump(10);
+    fo_check(settings.vnc_pass_off == 1, "Opslaan with the switch off: no password is asked", "vnc");
+    fo_check(!strcmp(settings.vnc_pass, "secret"), "Opslaan with the switch off: the stored password is kept", "vnc");
+    settings_vnc_sim_click(0);                     /* on again, empty field */
+    lv_textarea_set_text(settings_vnc_sim_obj(1), "");
+    settings_vnc_sim_click(3);
+    pump(10);
+    fo_check(settings.vnc_pass_off == 1 && !strcmp(settings.vnc_pass, "secret"), "required but empty: nothing is saved", "vnc");
+    lv_textarea_set_text(settings_vnc_sim_obj(1), "abc12345xyz");
+    fo_check(lv_textarea_get_max_length(settings_vnc_sim_obj(1)) == 8, "the password field takes at most 8 characters (VNC reads 8)", "vnc");
+    settings_vnc_sim_click(3);
+    pump(10);
+    fo_check(settings.vnc_pass_off == 0 && !strcmp(settings.vnc_pass, "abc12345"), "Opslaan with a password: it is stored and asked", "vnc");
+    settings.vnc_pass_off = 1;
+    fo_open(open_vnc_modal);
+    fo_check(!lv_obj_has_state(settings_vnc_sim_obj(0), LV_STATE_CHECKED), "no password asked: the window opens with the switch off", "vnc");
+    fo_check(fo_off(settings_vnc_sim_obj(1)), "no password asked: the field opens dimmed", "vnc");
+
+    /* ---- Display (Scherm) ---- */
+    settings.auto_dim_enabled = 0; settings.auto_dim_seconds = 30;
+    settings.auto_home_enabled = 1; settings.auto_home_seconds = 77;      /* 77 s is not one of the buttons */
+    settings.active_brightness = 700; settings.dim_brightness = 200;
+    settings.show_dim_bars = 1; settings.dim_elec_max_kwh = 30; settings.auto_brightness = 0;
+    fo_open(open_display_modal);
+    for (int t = 0; t < 4; t++) {
+        char v[40]; snprintf(v, sizeof v, "display, tab %d", t);
+        settings_display_sim_tab(t); pump(5);
+        fo_layout(v);
+    }
+    settings_display_sim_tab(1); pump(5);
+    fo_check(fo_off(settings_display_sim_obj(1)), "auto-dim off: the idle times are dimmed and disabled", "display");
+    fo_check(!fo_off(settings_display_sim_obj(3)), "return home on: its times are usable", "display");
+    fo_check(lv_slider_get_value(settings_display_sim_obj(4)) == 6, "active 70 %: the slider stands on stop 6", "display");
+    fo_check(lv_slider_get_value(settings_display_sim_obj(5)) == 3, "dim 20 %: the slider stands on stop 3 (5 to 50 %)", "display");
+    fo_check(settings.auto_home_seconds == 77, "a stored time that is not a button is kept until a button is tapped", "display");
+    settings_display_sim_click(0);                 /* auto-dim on */
+    pump(5);
+    fo_check(settings.auto_dim_enabled == 1 && !fo_off(settings_display_sim_obj(1)), "auto-dim on: stored, the idle times are usable", "display");
+    settings_display_sim_choice(1, 3);             /* 1 min */
+    fo_check(settings.auto_dim_seconds == 60, "idle time button 1 min: 60 s stored", "display");
+    settings_display_sim_choice(3, 5);             /* 10 min */
+    fo_check(settings.auto_home_seconds == 600, "return-home button 10 min: 600 s stored", "display");
+    settings_display_sim_stops(4, 2);
+    fo_check(settings.active_brightness == 300, "active brightness stop 2: 300 stored", "display");
+    settings_display_sim_stops(5, 3);
+    fo_check(settings.dim_brightness == 200, "dim brightness stop 3 (20 %): 200 stored", "display");
+    settings_display_sim_stops(5, 9);
+    fo_check(settings.dim_brightness == 500, "dim brightness last stop (50 %): 500 stored", "display");
+    settings_display_sim_stops(5, 0);
+    fo_check(settings.dim_brightness == 50, "dim brightness first stop (5 %): 50 stored", "display");
+#ifdef TOON1
+    fo_check(fo_off(settings_display_sim_obj(6)), "Toon 1: Automatisch is greyed (no light sensor)", "display");
+#else
+    settings_display_sim_click(6);                 /* Automatisch on */
+    pump(5);
+    fo_check(settings.auto_brightness == 1 && !fo_off(settings_display_sim_obj(4)), "Automatisch on: the active brightness stays usable (it is the top of the range)", "display");
+    settings_display_sim_click(6);
+    pump(5);
+    fo_check(settings.auto_brightness == 0 && !fo_off(settings_display_sim_obj(4)), "Automatisch off: the active brightness is usable", "display");
+    fo_check(settings.auto_brightness == 0, "Automatisch off: stored", "display");
+#endif
+    settings_display_sim_tab(3); pump(5);
+    settings_display_sim_click(7);                 /* usage bars off */
+    pump(5);
+    fo_check(settings.show_dim_bars == 0 && fo_off(settings_display_sim_obj(8)) && fo_off(settings_display_sim_obj(9)),
+             "usage bars off: vertical and the scale are greyed", "display");
+    settings_display_sim_click(7);
+    pump(5);
+    fo_check(settings.show_dim_bars == 1 && !fo_off(settings_display_sim_obj(9)), "usage bars on: the scale is usable", "display");
+    settings_display_sim_choice(9, 7);             /* 100 kWh */
+    fo_check(settings.dim_elec_max_kwh == 100, "scale button 100 kWh: 100 stored", "display");
+    settings.ui_theme = UI_THEME_DARK; settings.home_theme = 0; settings.ui_theme_before_stock = -1;
+    settings_display_sim_style(1);
+    fo_check(settings.home_theme == 1 && settings.ui_theme == UI_THEME_LIGHT && settings.home_light_mode == 1 &&
+             settings.ui_theme_before_stock == UI_THEME_DARK, "old Toon style: Light theme, the own theme is remembered", "display");
+    settings_display_sim_style(0);
+    fo_check(settings.home_theme == 0 && settings.ui_theme == UI_THEME_DARK && settings.home_light_mode == 0 &&
+             settings.ui_theme_before_stock == -1, "tile style: the own theme is back", "display");
+    settings.home_theme = 0;
 
     /* ---- PIN ---- */
     settings.pin_enabled = 1;

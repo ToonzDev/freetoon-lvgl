@@ -195,6 +195,11 @@ void ui_pop(void) {
     release_screen(gone, gone_owned);
 }
 
+/* Back to the home screen: pop everything above it. */
+void ui_go_home(void) {
+    while (sp > 1) ui_pop();
+}
+
 static volatile int wake_pending = 0;
 static uint32_t     dim_suppress_wake_until = 0;
 

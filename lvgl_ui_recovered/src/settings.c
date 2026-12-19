@@ -72,6 +72,8 @@ settings_t settings = {
     .dim_waste_hour      = 18,
     .vnc_enabled       = 0,
     .vnc_pass          = "",
+    .vnc_pass_off      = -1,
+    .ui_theme_before_stock = -1,
     .weather_location    = "De Bilt",
     .weather_lat         = "",
     .weather_lon         = "",
@@ -520,6 +522,8 @@ void settings_load(void) {
         else if (strcmp(k, "eflow_bat")             == 0) snprintf(settings.eflow_bat, sizeof settings.eflow_bat, "%s", v);
         else if (strcmp(k, "eflow_soc")             == 0) snprintf(settings.eflow_soc, sizeof settings.eflow_soc, "%s", v);
         else if (strcmp(k, "eflow_bat_inv")         == 0) settings.eflow_bat_inv = atoi(v) ? 1 : 0;
+        else if (strcmp(k, "vnc_pass_off")          == 0) settings.vnc_pass_off = iv ? 1 : 0;
+        else if (strcmp(k, "ui_theme_before_stock") == 0) settings.ui_theme_before_stock = iv;
         else if (strcmp(k, "anim_duration_sec")     == 0) settings.anim_duration_sec = iv;
         else if (strcmp(k, "home_theme")         == 0) settings.home_theme = iv;
         else if (strcmp(k, "home_light_mode")    == 0) settings.home_light_mode = iv;
@@ -712,6 +716,8 @@ autodetect:
     if (settings.ui_theme < 0 || settings.ui_theme >= UI_THEME_COUNT)
         settings.ui_theme = settings.home_light_mode ? UI_THEME_LIGHT : UI_THEME_BLUE;
     settings.home_light_mode = (settings.ui_theme == UI_THEME_LIGHT);
+    if (settings.vnc_pass_off < 0) settings.vnc_pass_off = settings.vnc_pass[0] ? 0 : 1;
+    if (settings.ui_theme_before_stock >= UI_THEME_COUNT) settings.ui_theme_before_stock = -1;
 
     /* Migration (once): "MQTT inschakelen" used to switch only the package banner
      * subscriber; the Itho status and HA discovery ran from /mnt/data/mqtt.cfg
@@ -1379,6 +1385,8 @@ static void settings_write_file(void) {
     fprintf(f, "eflow_bat=%s\n", settings.eflow_bat);
     fprintf(f, "eflow_soc=%s\n", settings.eflow_soc);
     fprintf(f, "eflow_bat_inv=%d\n", settings.eflow_bat_inv);
+    fprintf(f, "vnc_pass_off=%d\n", settings.vnc_pass_off < 0 ? (settings.vnc_pass[0] ? 0 : 1) : settings.vnc_pass_off);
+    if (settings.ui_theme_before_stock >= 0) fprintf(f, "ui_theme_before_stock=%d\n", settings.ui_theme_before_stock);
     fprintf(f, "anim_duration_sec=%d\n", settings.anim_duration_sec);
     fprintf(f, "home_theme=%d\n", settings.home_theme);
     fprintf(f, "home_light_mode=%d\n", settings.home_light_mode);
@@ -1478,7 +1486,7 @@ void vnc_apply_state(int enabled) {
     return;
 #else
     if (enabled) {
-        if (settings.vnc_pass[0]) {
+        if (settings.vnc_pass[0] && !settings.vnc_pass_off) {
             FILE * pf = fopen("/mnt/data/toonvnc.plain", "w");
             if (pf) {
                 fprintf(pf, "%s\n", settings.vnc_pass);

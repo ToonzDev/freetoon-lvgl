@@ -126,6 +126,12 @@ lv_obj_t * ui_form_field_btn(ui_form_t * f, int span, const char * label, const 
  * single option of a screen). Returns the switch; dim the whole row with ui_form_enable(lv_obj_get_parent(sw), on). */
 lv_obj_t * ui_form_toggle(ui_form_t * f, int span, const char * label, int on, lv_event_cb_t cb, void * ud, int max_w);
 
+/* The same with a subtitle: the label with a smaller grey line right under it at the left, the switch at the
+ * right, centred on the two. For an option that needs one line of explanation. Dim it with
+ * ui_form_enable(lv_obj_get_parent(sw), on). */
+lv_obj_t * ui_form_toggle_sub(ui_form_t * f, int span, const char * label, const char * sub, int on,
+                              lv_event_cb_t cb, void * ud);
+
 /* An address people open in a browser: a small caption and, under it, the address in the link
  * colour (SF 22). The caption wraps. Returns the address label. */
 lv_obj_t * ui_form_url(ui_form_t * f, int span, const char * caption, const char * url);
@@ -152,8 +158,41 @@ lv_obj_t * ui_form_modes(ui_form_t * f, const char * label, const char * const *
 int  ui_form_modes_get(lv_obj_t * modes);
 void ui_form_modes_set(lv_obj_t * modes, int sel);   /* does not send the event */
 
+
+/* A row of n equal buttons (2 to 8) with the label above: a choice from a few fixed values (wait times,
+ * scale). The returned object is the button strip; read it with ui_form_modes_get() / ui_form_modes_set()
+ * (sel -1 = no button lit, for a stored value that is not one of the buttons). A tap sends
+ * LV_EVENT_VALUE_CHANGED on the strip. To dim label and buttons together use
+ * ui_form_enable(lv_obj_get_parent(strip), on). `names` must stay valid while the window exists. */
+lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const char * const * names, int n, int sel,
+                          lv_event_cb_t cb, void * ud);
+
+/* A slider that stops at n fixed values, with a tick at each stop and the text of the current stop at
+ * the right of the label. The slider range is 0..n-1; LV_EVENT_VALUE_CHANGED is sent on a tap or drag
+ * (not when it is set from code). `texts` must stay valid while the window exists. Dim label and slider
+ * together with ui_form_enable(lv_obj_get_parent(slider), on). */
+lv_obj_t * ui_form_stops(ui_form_t * f, int span, const char * label, const char * const * texts, int n, int sel,
+                         lv_event_cb_t cb, void * ud);
+
+/* Label at the left, a small button at the right (Klok Studio "Instellen"). Returns the button. */
+lv_obj_t * ui_form_row_button(ui_form_t * f, int span, const char * label, const char * btn_text,
+                              lv_event_cb_t cb, void * ud);
+
+/* Reserve h design px in `span` columns for something the caller draws itself: returns the parent and the
+ * left edge and width (design px); place objects at (x, f->y + dy). */
+lv_obj_t * ui_form_custom(ui_form_t * f, int span, int h, int * x, int * w);
+
+/* A confirm dialog over `parent` (a window): title, body text, a secondary button at the left and the
+ * "do it" button at the right (green, or `yes_col` when not 0). `yes_cb` gets the click; both buttons
+ * close the dialog first. Returns the backdrop (deleted with its parent). */
+lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * body,
+                          const char * no_text, const char * yes_text, uint32_t yes_col,
+                          lv_event_cb_t yes_cb, void * ud);
+
 /* Dim and disable a block (group card, field, button) and everything in it, or bring it back. */
 void ui_form_enable(lv_obj_t * obj, int enable);
+/* 1 when `o` is (inside) a block dimmed with ui_form_enable(). Use this, not LV_STATE_DISABLED, on a control in a block. */
+int  ui_form_is_off(lv_obj_t * o);
 
 /* ---- tabs ---- */
 #define UI_TABS_MAX 6
