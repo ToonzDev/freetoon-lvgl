@@ -12,6 +12,7 @@
 #include "tile_ext.h"
 #include "hist.h"
 #include "icons.h"
+#include "layout_edit_ui.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -481,41 +482,40 @@ static lv_obj_t * g_page_ef;
 static lv_timer_t * g_page_tmr;
 
 static void page_tick(lv_timer_t * t) { (void)t; if (g_page_ef) ef_refresh(g_page_ef); }
+static lv_obj_t * g_page_root;
+static lv_obj_t * g_ev_popup;                    /* the EV-lader question, a child of the page */
 static void page_del(lv_event_t * e) {
     (void)e;
     if (g_page_tmr) { lv_timer_del(g_page_tmr); g_page_tmr = NULL; }
-    g_page_ef = NULL;
+    g_page_ef = NULL; g_page_root = NULL; g_ev_popup = NULL;   /* the popup goes with the page */
 }
 
-/* the EV charger: a Home Assistant entity or a Domoticz device, or none */
-static void ev_choice(lv_event_t * e) {
-    lv_obj_t * mb = lv_event_get_current_target(e);
-    const char * b = lv_msgbox_get_active_btn_text(mb);
-    lv_msgbox_close(mb);
-    if (!b) return;
-    if (!strcmp(b, "Home Assistant")) screen_ext_picker_open_tile(TILE_EXT_EFLOW, 0);
-    else if (!strcmp(b, "Domoticz"))  screen_ext_picker_open_tile(TILE_EXT_EFLOW, 1);
-    else if (!strcmp(b, tr("Geen", "None"))) { tile_ext_bind(TILE_EXT_EFLOW, TEXT_NONE, NULL, NULL); if (g_page_ef) ef_refresh(g_page_ef); }
+/* the EV charger: a Home Assistant entity or a Domoticz device, or none.
+ * The themed popup of the layout editors (le_popup), so it looks like the rest. */
+static void ev_popup_close(void) { if (g_ev_popup) { lv_obj_del(g_ev_popup); g_ev_popup = NULL; } }
+static void ev_none(lv_event_t * e) {
+    (void)e; ev_popup_close();
+    tile_ext_bind(TILE_EXT_EFLOW, TEXT_NONE, NULL, NULL);
+    if (g_page_ef) ef_refresh(g_page_ef);
 }
+static void ev_dz(lv_event_t * e) { (void)e; ev_popup_close(); screen_ext_picker_open_tile(TILE_EXT_EFLOW, 1); }
+static void ev_ha(lv_event_t * e) { (void)e; ev_popup_close(); screen_ext_picker_open_tile(TILE_EXT_EFLOW, 0); }
 static void on_ev_btn(lv_event_t * e) {
     (void)e;
-    static const char * btns_nl[] = { "Home Assistant", "Domoticz", "Geen", "" };
-    static const char * btns_en[] = { "Home Assistant", "Domoticz", "None", "" };
+    if (g_ev_popup || !g_page_root) return;
     char cur[160], body[256];
     tile_ext_describe(TILE_EXT_EFLOW, cur, sizeof cur);
-    snprintf(body, sizeof body, "%s\n%s",
-             tr("Waar komt het vermogen van de laadpaal vandaan (W of kW)?", "Where does the charger's power come from (W or kW)?"),
+    snprintf(body, sizeof body, "%s %s",
+             tr("Vermogen van de laadpaal (W of kW).", "The charger's power (W or kW)."),
              cur[0] ? cur : tr("Nu: geen", "Now: none"));
-    lv_obj_t * mb = lv_msgbox_create(NULL, tr("EV-lader", "EV charger"), body,
-                                     settings.language == LANG_EN ? btns_en : btns_nl, true);
-    lv_obj_set_width(mb, SX(640));
-    lv_obj_center(mb);
-    lv_obj_add_event_cb(mb, ev_choice, LV_EVENT_VALUE_CHANGED, NULL);
+    g_ev_popup = le_popup(g_page_root, tr("EV-lader", "EV charger"), body,
+                          tr("Geen", "None"), ev_none, "Domoticz", ev_dz, "Home Assistant", ev_ha);
 }
 
 static lv_obj_t * page_build(void) {
     ui_page_t pg = ui_page_create(tr("Energiestroom", "Energy flow"), 0);
     ui_page_add_button(&pg, tr("EV-lader", "EV charger"), on_ev_btn, NULL);
+    g_page_root = pg.root;
     lv_obj_update_layout(pg.root);
     int w = lv_obj_get_width(pg.content), h = lv_obj_get_height(pg.content);
     g_page_ef = ef_create(pg.content, w - SX(24), h - SY(12), 1);
@@ -529,5 +529,9 @@ static lv_obj_t * page_build(void) {
 void eflow_open_page(void) { ui_push_owned(page_build()); }
 
 #ifdef SIM
-lv_obj_t * eflow_sim_page(void) { return page_build(); }
+lv_obj_t * eflow_sim_page(void) {
+    lv_obj_t * p = page_build();
+    if (getenv("SIM_EFLOW_EV")) on_ev_btn(NULL);     /* the EV-lader question, for screenshots */
+    return p;
+}
 #endif
