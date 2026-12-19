@@ -76,6 +76,10 @@ typedef struct {
     int leave;           /* balls: 1 while falling out of the bottom of the screen */
     float ax, ay;        /* balls: where the ball was 40 steps ago ... */
     int an;              /* ... and how many steps ago, to see that it is stuck */
+    int fy, fvy;         /* christmas flakes, whole numbers: y and fall speed in 1/16 px (a Toon 1 has no FPU) */
+    int fph, ffq;        /* sway phase and its step per tick, in 1/65536 of a turn */
+    int ftum, ftq;       /* tumble angle and its step per tick, in 1/16 of 0.1 degree */
+    int fbx, famp;       /* centre x and sway width in px */
 } particle_t;
 
 /* Pre-rotated snowflakes. Rotating and zooming the snowflake while drawing
@@ -454,7 +458,12 @@ static void spawn_snow(particle_t * p, int stagger) {
     p->active = 1;
     /* Crystalline 6-fold snowflake asset: 64x64 native, in four sizes (35px to 60px) */
     p->flake = 1;
+#ifdef TOON1
+    /* snow: the two smaller sizes; christmas: only the smallest, big flakes are too heavy for a Toon 1 */
+    p->sf_zi = (s_current_effect == ANIM_EFFECT_SNOW) ? rand() % 2 : (s_current_effect == ANIM_EFFECT_CHRISTMAS) ? 0 : rand() % SF_SIZES;
+#else
     p->sf_zi = (s_current_effect == ANIM_EFFECT_SNOW) ? rand() % 2 : rand() % SF_SIZES;   /* snow: the two smaller sizes */
+#endif
     p->sf_ai = -1;
     int zoom = SF_ZOOM[p->sf_zi];
     p->base_w = (64 * zoom) / 256;
@@ -534,6 +543,15 @@ static void spawn_present(particle_t * p, int stagger) {
 /* Christmas: only snowflakes. The lights, ornaments and toppers (anim_xmas.inc) carry the rest. */
 static void spawn_christmas(particle_t * p, int stagger) {
     spawn_snow(p, stagger);
+    /* The floats of spawn_snow (rare) become whole numbers; the per-tick step uses only those. */
+    p->fy  = (int)(p->y * 16.0f);
+    p->fvy = (int)(p->vy * TSCALE * 16.0f);
+    p->fph = (int)((p->phase / (float)(2 * M_PI)) * 65536.0f) & 0xffff;
+    p->ffq = (int)((p->freq * TSCALE / (float)(2 * M_PI)) * 65536.0f);
+    p->ftum = (int)(p->tumble_angle * (1800.0f / (float)M_PI) * 16.0f);
+    p->ftq = (int)(p->tumble_speed * TSCALE * (1800.0f / (float)M_PI) * 16.0f);
+    p->fbx = (int)p->base_x;
+    p->famp = (int)p->amp;
 }
 
 static void spawn_leaf(particle_t * p, int stagger) {
@@ -757,28 +775,28 @@ static void anim_step(void) {
         }
     }
     else if (s_current_effect == ANIM_EFFECT_CHRISTMAS) {
+        /* Whole numbers only: a Toon 1 has no FPU, and sinf/float maths is done in software. */
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
-            p->y += p->vy * TSCALE;
-            float sway = sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
-            p->x = p->base_x + p->amp * sway;
+            p->fy += p->fvy;
+            p->fph = (p->fph + p->ffq) & 0xffff;
+            int sw = xm_isin(p->fph >> 8);                       /* -256 .. 256 */
+            int x = p->fbx + (p->famp * sw) / 256;
+            int y = p->fy >> 4;
 
             if (p->flake) {
-                p->tumble_angle += p->tumble_speed * TSCALE;
-                int angle_tenth_deg = (int)(p->tumble_angle * (1800.0f / (float)M_PI));
-                while (angle_tenth_deg >= 3600) angle_tenth_deg -= 3600;
-                while (angle_tenth_deg < 0) angle_tenth_deg += 3600;
-                snowflake_set_angle(p, angle_tenth_deg);
+                p->ftum += p->ftq;
+                snowflake_set_angle(p, p->ftum >> 4);
             } else {
-                int angle_tenth_deg = (int)(sway * 160.0f);
-                rot_set_angle(p, angle_tenth_deg);
+                rot_set_angle(p, (sw * 160) / 256);
             }
 
-            if (p->y > DISP_VER + SUNI(20)) {
+            if (y > DISP_VER + SUNI(20)) {
                 spawn_christmas(p, 0);
+                continue;
             }
-            lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
+            lv_obj_set_pos(p->cont, (lv_coord_t)x, (lv_coord_t)y);
         }
         xmas_step();
     }
@@ -1007,6 +1025,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
      * much slower CPU (ARM926) than the Toon 2. */
     active_limit /= 2;
     if (active_limit < 4 && effect != ANIM_EFFECT_BALLOONS) active_limit = 4;   /* balloons: 3 on a Toon 1, the garland pays for the 4th */
+    if (effect == ANIM_EFFECT_CHRISTMAS && s_stop_tick == 0) active_limit = 3;   /* christmas all day: 3 flakes, the white dots do the rest */
 #endif
 
     /* Initialize particles for chosen effect */

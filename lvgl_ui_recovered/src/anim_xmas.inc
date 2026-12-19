@@ -24,16 +24,17 @@
 #define XM_BULBS     (XM_SWAGS * XM_PER_SWAG)
 #define XM_ORN_MAX   8
 #define XM_TOP_MAX   5
-#define XM_DOTS_MAX  48
+#define XM_DOTS_MAX  64
 #define XM_RECTS     64
 #define XM_TILES     16
 #define XM_LABELS    24
+#define XM_FALL_MAX  2                 /* ornaments falling at the same time */
 #define XM_SLOTS     15                /* 10 ball colours, star, bell, heart, gingerbread man, cane */
 
 #ifdef TOON1
-#define XM_DOTS 24
+#define XM_DOTS 40
 #else
-#define XM_DOTS 32
+#define XM_DOTS 56
 #endif
 
 static const uint32_t XM_BALL[10] = {
@@ -248,6 +249,8 @@ static lv_obj_t * s_xdot[XM_DOTS_MAX];
 static int16_t s_xdot_x[XM_DOTS_MAX], s_xdot_y[XM_DOTS_MAX];
 static uint8_t s_xdot_sp[XM_DOTS_MAX], s_xdot_ph[XM_DOTS_MAX], s_xdot_sz[XM_DOTS_MAX];
 static int8_t s_xsin[GL_TAB];
+static int16_t s_xisin[256];                /* one turn of sine, -256 .. 256: the flakes sway from this table */
+static int xm_isin(int i) { return s_xisin[i & 255]; }
 static int s_xm_on = 0;
 static int s_xm_ntops = 0, s_xm_norns = 0, s_xm_orn_seq = 0;
 static int s_xm_pat = 0;                   /* light pattern step */
@@ -422,7 +425,7 @@ static void xm_dots_build(void) {
 /* LVGL keeps at most LV_INV_BUF_SIZE (32) dirty areas per frame; one more and it redraws the
  * WHOLE screen. Every moved dot makes two (where it was, where it is), so only a few dots
  * move per tick, in turn, each a bigger step: XM_DOT_BATCH dots per tick. */
-#define XM_DOT_BATCH 6
+#define XM_DOT_BATCH 8
 static void xm_dots_step(void) {
     static int next = 0;
     int every = (XM_DOTS + XM_DOT_BATCH - 1) / XM_DOT_BATCH;      /* each dot moves every `every` ticks */
@@ -520,14 +523,18 @@ static int xm_orn_add(void) {
     return 0;
 }
 
-/* Once a second, and when the screen changes: let go of what has lost its place, hang new ones. */
+/* Once a second, and when the screen changes: let go of what has lost its place (at most XM_FALL_MAX
+ * at once, the rest wait until one is gone), hang new ones. */
 static void xm_orns_sync(void) {
-    for (int i = 0; i < XM_ORN_MAX; i++) {
+    int falling = 0;                                                  /* at most two at a time: a Toon 1 is too slow for more */
+    for (int i = 0; i < XM_ORN_MAX; i++) falling += s_xorns[i].used && s_xorns[i].fall;
+    for (int i = 0; i < XM_ORN_MAX && falling < XM_FALL_MAX; i++) {
         xorn_t * o = &s_xorns[i];
         if (!o->used || o->fall) continue;
         if (!xm_orn_fits(i, o->sx, o->sy, o->L)) {
             o->fall = 1; o->vy = GLU(2);
             lv_obj_add_flag(o->str, LV_OBJ_FLAG_HIDDEN);              /* the string lets go */
+            falling++;                                                /* the next one waits for the next check */
         }
     }
     int free_slots = 0;
@@ -643,6 +650,7 @@ static void xm_layout(void) {
 }
 
 static void xmas_start(void) {
+    for (int i = 0; i < 256; i++) s_xisin[i] = (int16_t)GL_RND(256.0f * sinf(2.0f * (float)M_PI * (float)i / 256.0f));
     for (int i = 0; i < GL_TAB; i++) s_xsin[i] = (int8_t)GL_RND(127.0f * sinf(2.0f * (float)M_PI * (float)i / GL_TAB));
     s_xm_on = 1;
     s_xm_pat = 0;
