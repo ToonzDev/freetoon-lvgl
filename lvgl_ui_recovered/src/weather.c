@@ -129,6 +129,9 @@ static char g_wr_published[40];        /* "published" of the report in weather_s
 static volatile int g_wr_translated;   /* weather_state holds the English translation */
 
 int weather_report_translated(void) { return g_wr_translated; }
+static volatile int g_own_desc;        /* current_desc came from this Toon's own forecast */
+int weather_own_report(void) { return g_wr_published[0] != 0; }
+int weather_own_desc(void) { return g_own_desc; }
 
 static int js_str(const char * begin, const char * end, const char * key,
                   char * out, size_t outsz) {
@@ -484,6 +487,7 @@ static int parse_br_forecast(const char * body, double * lat, double * lon) {
     weather_state.feel_temp    = C->feel_temp;
     snprintf(weather_state.current_icon, sizeof weather_state.current_icon, "%s", C->icon);
     snprintf(weather_state.current_desc, sizeof weather_state.current_desc, "%s", br_desc(C->icon));
+    g_own_desc = 1;
 
     /* Home/dim strip: 3-hour steps from "now". */
     int hc = 0;

@@ -349,12 +349,20 @@ void client_link_apply_state(const char * j) {
         if (jnum(j, #jname, &_d)) g.f = (float)_d; } while (0);
     #define STATE_INT(g, f, jname)       do { int _v; \
         if (!STATE_OWN(&g.f) && jint(j, #jname, &_v)) g.f = _v; } while (0);
-    #define STATE_STR(g, f, jname)       jstr(j, #jname, (char *)g.f, sizeof g.f);
+    /* Weather texts are in the language of the Toon that made them: once this Toon has its
+     * own (its weather thread runs in client mode too), the master's copy would put e.g. the
+     * Dutch report over this Toon's English translation on every frame. */
+    #define STATE_SKIP_STR(p) ( \
+        (((const void *)(p) == (const void *)weather_state.weatherreport_title || \
+          (const void *)(p) == (const void *)weather_state.weatherreport_text) && weather_own_report()) || \
+        ((const void *)(p) == (const void *)weather_state.current_desc && weather_own_desc()))
+    #define STATE_STR(g, f, jname)       do { if (!STATE_SKIP_STR(g.f)) jstr(j, #jname, (char *)g.f, sizeof g.f); } while (0);
     #include "state_fields.def"
     #undef STATE_NUM
     #undef STATE_INT
     #undef STATE_STR
     #undef STATE_OWN
+    #undef STATE_SKIP_STR
 
     /* One flame at a time: hot water wins (as burnerInfo). A ReToon master
      * before f4d1ca9 sends burner_on and dhw_on both set during a tap. */

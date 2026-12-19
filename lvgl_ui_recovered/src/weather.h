@@ -167,5 +167,10 @@ void weather_radar_test_counts(int * attempts, int * fetches);
 /* 1 when weatherreport_title/text hold the English translation (from the FreeToon VM,
  * by Google): the forecast screen then names the translator next to Buienradar. */
 int weather_report_translated(void);
+/* 1 once this Toon parsed a weather report / current conditions of its own (also in client
+ * mode, where the weather thread runs too). The client then keeps its own texts instead of
+ * the master's: those are in the master's language (client_link.c). */
+int weather_own_report(void);
+int weather_own_desc(void);
 
 #endif
