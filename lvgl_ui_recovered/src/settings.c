@@ -516,6 +516,7 @@ void settings_load(void) {
         else if (strcmp(k, "dim_theme")             == 0) settings.dim_theme = iv ? 1 : 0;
         else if (strcmp(k, "stats_line")            == 0) settings.stats_line = iv ? 1 : 0;
         else if (strcmp(k, "stock_api")             == 0) settings.stock_api = iv ? 1 : 0;
+        else if (strcmp(k, "eflow_ev")              == 0) snprintf(settings.eflow_ev, sizeof settings.eflow_ev, "%s", v);
         else if (strcmp(k, "anim_duration_sec")     == 0) settings.anim_duration_sec = iv;
         else if (strcmp(k, "home_theme")         == 0) settings.home_theme = iv;
         else if (strcmp(k, "home_light_mode")    == 0) settings.home_light_mode = iv;
@@ -1067,6 +1068,7 @@ static void sanitize_all_strings(void) {
     settings_sanitize_str(settings.hw_kwh_host);
     for (int i = 0; i < 12; i++) settings_sanitize_str(settings.tile_slot_page3[i]);
     for (int i = 0; i < 33; i++) settings_sanitize_str(settings.tile_slot_ext[i]);
+    settings_sanitize_str(settings.eflow_ev);
     settings_sanitize_str(settings.wifiqr_ssid);
     settings_sanitize_str(settings.wifiqr_pass);
     settings_sanitize_str(settings.hw_kwh2_host);
@@ -1368,6 +1370,7 @@ static void settings_write_file(void) {
     fprintf(f, "dim_theme=%d\n", settings.dim_theme);
     fprintf(f, "stats_line=%d\n", settings.stats_line);
     fprintf(f, "stock_api=%d\n", settings.stock_api);
+    fprintf(f, "eflow_ev=%s\n", settings.eflow_ev);
     fprintf(f, "anim_duration_sec=%d\n", settings.anim_duration_sec);
     fprintf(f, "home_theme=%d\n", settings.home_theme);
     fprintf(f, "home_light_mode=%d\n", settings.home_light_mode);

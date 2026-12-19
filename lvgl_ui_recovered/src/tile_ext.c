@@ -23,11 +23,17 @@ static void __attribute__((noinline)) copy_str(char * dst, size_t n, const char 
 }
 
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
-static tile_ext_t g_cache[TILE_EXT_SLOTS];
-static int        g_fetched[TILE_EXT_SLOTS];   /* fetched since bound (else "dirty") */
+static tile_ext_t g_cache[TILE_EXT_ALL];
+static int        g_fetched[TILE_EXT_ALL];   /* fetched since bound (else "dirty") */
 
 /* settings value "ha:<id>" / "dz:<idx>" -> kind + id */
 static int parse_bind(int slot, char * id, size_t n) {
+    if (slot == TILE_EXT_EFLOW) {                /* the Energiestroom tile's EV value: no tile slot */
+        const char * v = settings.eflow_ev;
+        int k = !strncmp(v, "ha:", 3) ? TEXT_HA : !strncmp(v, "dz:", 3) ? TEXT_DZ : TEXT_NONE;
+        if (k && id) snprintf(id, n, "%s", v + 3);
+        return k && v[3] ? k : TEXT_NONE;
+    }
     if (slot < 0 || slot >= TILE_EXT_SLOTS) return TEXT_NONE;
     /* Does this tile show the device at all: as its fixed content, or as one member of its
      * rotation. Not "is it its turn now": that is the UI thread's tile_slots_binding() (not
@@ -44,22 +50,24 @@ static int parse_bind(int slot, char * id, size_t n) {
 int tile_ext_kind(int slot) { return parse_bind(slot, NULL, 0); }
 
 void tile_ext_bind(int slot, int kind, const char * id, const char * name) {
-    if (slot < 0 || slot >= TILE_EXT_SLOTS) return;
+    if (slot < 0 || slot >= TILE_EXT_ALL) return;
+    char * field = slot == TILE_EXT_EFLOW ? settings.eflow_ev : settings.tile_slot_ext[slot];
+    size_t fsz = slot == TILE_EXT_EFLOW ? sizeof settings.eflow_ev : sizeof settings.tile_slot_ext[slot];
     pthread_mutex_lock(&g_mtx);
     memset(&g_cache[slot], 0, sizeof g_cache[slot]);
     g_fetched[slot] = 0;
     if (kind != TEXT_NONE && id && id[0]) {
-        snprintf(settings.tile_slot_ext[slot], sizeof settings.tile_slot_ext[slot], "%s:%s",
-                 kind == TEXT_HA ? "ha" : "dz", id);
+        snprintf(field, fsz, "%s:%s", kind == TEXT_HA ? "ha" : "dz", id);
         g_cache[slot].kind = kind;
         snprintf(g_cache[slot].id, sizeof g_cache[slot].id, "%s", id);
         snprintf(g_cache[slot].name, sizeof g_cache[slot].name, "%s", name ? name : "");
         hy_fold_text(g_cache[slot].name);
     } else {
-        settings.tile_slot_ext[slot][0] = 0;
+        field[0] = 0;
     }
     pthread_mutex_unlock(&g_mtx);
-    tile_slots_bind(slot, kind != TEXT_NONE ? "local:ext" : "");   /* saves the settings */
+    if (slot == TILE_EXT_EFLOW) settings_save();                   /* no tile slot to bind */
+    else tile_slots_bind(slot, kind != TEXT_NONE ? "local:ext" : "");   /* saves the settings */
     if (kind == TEXT_HA) ha_tiles_refresh_async();
     if (kind == TEXT_DZ) domoticz_tiles_refresh_async();
 }
@@ -89,7 +97,7 @@ void tile_ext_describe(int slot, char * out, size_t n) {
 }
 
 int tile_ext_next(int kind, int * it, char * id, size_t n, int only_dirty) {
-    for (int s = *it < 0 ? 0 : *it; s < TILE_EXT_SLOTS; s++) {
+    for (int s = *it < 0 ? 0 : *it; s < TILE_EXT_ALL; s++) {
         char v[96];
         if (parse_bind(s, v, sizeof v) != kind) continue;
         if (only_dirty) {
@@ -102,12 +110,12 @@ int tile_ext_next(int kind, int * it, char * id, size_t n, int only_dirty) {
         *it = s + 1;
         return s;
     }
-    *it = TILE_EXT_SLOTS;
+    *it = TILE_EXT_ALL;
     return -1;
 }
 
 int tile_ext_wants_ha(const char * entity_id) {
-    for (int s = 0; s < TILE_EXT_SLOTS; s++) {
+    for (int s = 0; s < TILE_EXT_ALL; s++) {
         char v[96];
         if (parse_bind(s, v, sizeof v) == TEXT_HA && !strcmp(v, entity_id)) return 1;
     }
@@ -227,7 +235,7 @@ void tile_ext_apply_ha(const char * entity_id, const char * json, int ok) {
     time_t ch = lc[0] ? parse_iso(lc) : 0;
 
     pthread_mutex_lock(&g_mtx);
-    for (int s = 0; s < TILE_EXT_SLOTS; s++) {
+    for (int s = 0; s < TILE_EXT_ALL; s++) {
         char v[96];
         if (parse_bind(s, v, sizeof v) != TEXT_HA || strcmp(v, entity_id)) continue;
         tile_ext_t * c = &g_cache[s];
@@ -345,7 +353,7 @@ void tile_ext_apply_dz(int idx, const char * obj, const char * end, int ok) {
     char want[16];
     snprintf(want, sizeof want, "%d", idx);
     pthread_mutex_lock(&g_mtx);
-    for (int s = 0; s < TILE_EXT_SLOTS; s++) {
+    for (int s = 0; s < TILE_EXT_ALL; s++) {
         char v[96];
         if (parse_bind(s, v, sizeof v) != TEXT_DZ || strcmp(v, want)) continue;
         tile_ext_t * c = &g_cache[s];

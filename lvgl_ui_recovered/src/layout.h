@@ -48,6 +48,7 @@ typedef enum {
     LT_RADAR,           /* Buienradar radar map, still or animated (radar_view.c) */
     LT_CAMERA,          /* doorbell camera: tap = start the stream + the doorbell overlay */
     LT_PINNED,          /* "Vastgepind": HA devices flagged Home, as the old layout's strips (tile_pinned.c) */
+    LT_ENERGYFLOW,      /* "Energiestroom": sun, grid, gas and EV around the house, moving dots (tile_eflow.c) */
     LT_COUNT
 } layout_tile_type_t;
 

@@ -43,6 +43,7 @@
 #include "tile_waste.h"
 #include "tile_climate.h"
 #include "tile_wxnow.h"
+#include "tile_eflow.h"
 #include "tile_smartplug.h"
 #include "tile_sonos.h"
 #include "tile_clock.h"
@@ -178,6 +179,7 @@ static lv_obj_t * tile_pinned = NULL;      /* Vastgepind (LT_PINNED, tile_pinned
 /* Binnenklimaat tile (LT_CLIMATE, #56): the Toon 2's own humidity + CO2/TVOC
  * sensor (toon_state.humidity / eco2 / tvoc). */
 static lv_obj_t * tile_climate = NULL;
+static lv_obj_t * tile_eflow = NULL;          /* "Energiestroom" (LT_ENERGYFLOW, tile_eflow.c) */
 static lv_obj_t * tile_wxnow = NULL;          /* "Weer nu" (LT_WEATHER_NOW, tile_wxnow.c) */
 static lv_obj_t * tile_clockstudio = NULL;
 static lv_obj_t * tile_hflows = NULL;
@@ -795,6 +797,8 @@ static void open_camera(lv_event_t * e) {
     (void)e;
     ha_doorbell_open();               /* start the stream, then the doorbell overlay */
 }
+static void open_eflow(lv_event_t * e) { (void)e; eflow_open_page(); }
+
 static void open_forecast(lv_event_t * e) {
     (void)e;
     fprintf(stderr, "[ui] forecast tap\n");
@@ -2455,6 +2459,7 @@ static void refresh_cb(lv_timer_t * t) {
     pn_tile_update();
     cl_tile_update();
     wxn_tile_update();
+    eflow_tile_update();
     tf_tile_update();
     td_tile_update();
     update_rain_tile_ui();
@@ -2981,6 +2986,13 @@ static void home_show_page(int n) {
         if (Lx && Lx->page == 0) {
             if (n == 0 && Lx->visible) ui_obj_clear_flag(tile_wxnow, LV_OBJ_FLAG_HIDDEN);
             else ui_obj_add_flag(tile_wxnow, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (tile_eflow) {
+        const layout_tile_t * Le = layout_find(LT_ENERGYFLOW);
+        if (Le && Le->page == 0) {
+            if (n == 0 && Le->visible) ui_obj_clear_flag(tile_eflow, LV_OBJ_FLAG_HIDDEN);
+            else ui_obj_add_flag(tile_eflow, LV_OBJ_FLAG_HIDDEN);
         }
     }
     if (tile_wifiqr) {
@@ -3976,6 +3988,14 @@ lv_obj_t * screen_home_create(void) {
         wxn_tile_build(tile_wxnow, wx_t.title);   /* place + the weather block (tile_wxnow.c) */
     }
 
+    /* "Energiestroom" tile: sun, grid, gas and EV around the house (tile_eflow.c) */
+    if (layout_find(LT_ENERGYFLOW)) {
+        tile_t ef_t;
+        make_tile(scr_root, 0, 0, 200, 200, LT_ENERGYFLOW, tr("Energiestroom", "Energy flow"), 0xc9a227, open_eflow, &ef_t);
+        tile_eflow = ef_t.tile;
+        eflow_tile_build(tile_eflow, ef_t.title);
+    }
+
     /* Homey flows tile: a button per chosen flow; long press = chooser */
     if (layout_find(LT_HOMEY_FLOWS)) {
         tile_t hf_t;
@@ -4416,6 +4436,7 @@ void screen_home_destroy(void) {
         tile_radar = NULL;
         tile_camera = NULL;
         tile_wxnow = NULL; wxn_tile_forget();
+        tile_eflow = NULL; eflow_tile_forget();
         wq_tile_forget();
         for (int k = 0; k < TILE_SLOT_HOME_N; k++) hs_tile[k] = hs_title[k] = hs_main[k] = hs_sub[k] = NULL;
         g_hs_count = 0;

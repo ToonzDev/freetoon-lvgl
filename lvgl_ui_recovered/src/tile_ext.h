@@ -12,6 +12,10 @@
 #include <stddef.h>
 
 #define TILE_EXT_SLOTS 33          /* = TILE_SLOT_COUNT; settings.tile_slot_ext */
+/* One more entry, not a tile slot: the EV value of the Energiestroom tile (tile_eflow.c),
+ * stored in settings.eflow_ev. Fetched and updated like the tiles' values. */
+#define TILE_EXT_EFLOW TILE_EXT_SLOTS
+#define TILE_EXT_ALL   (TILE_EXT_SLOTS + 1)
 #define TILE_EXT_LEVELS 12         /* selector switch levels kept per tile */
 enum { TEXT_NONE = 0, TEXT_HA = 1, TEXT_DZ = 2 };
 

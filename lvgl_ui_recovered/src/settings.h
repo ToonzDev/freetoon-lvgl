@@ -562,6 +562,10 @@ typedef struct {
      * callers only, so tools such as the Domoticz Toon plugin keep working on
      * ReToon. 0 = off (default). Instellingen > Webtoegang. */
     int   stock_api;
+    /* The Energiestroom tile's EV charger (tile_eflow.c): "ha:<entity_id>" or "dz:<idx>",
+     * "" = none. Chosen on its full page (the HA / Domoticz picker, tile_ext entry
+     * TILE_EXT_EFLOW). */
+    char  eflow_ev[96];
 } settings_t;
 
 #define FORECAST_AUTO   0

@@ -46,6 +46,7 @@
 #include "meteradapter.h"
 #include "inbox.h"
 #include "tile_news.h"
+#include "tile_eflow.h"
 #include "sound.h"
 #include "ventilation.h"
 #include "efanlamp.h"
@@ -1913,6 +1914,7 @@ static const sim_screen_t SCREENS[] = {
     { "schedule",      screen_schedule_create,            0,         NULL },
     { "stats",         screen_stats_create,               0,         NULL },
     { "prices",        screen_prices_create,              SCR_OWNED, NULL },
+    { "eflow",         eflow_sim_page,                    SCR_OWNED, NULL },
     { "clockfaces",    sim_clockfaces_create,             0,         NULL },
     { "forecast",      screen_forecast_create,            0,         NULL },
     { "weather14",     screen_weather14_create,           0,         NULL },

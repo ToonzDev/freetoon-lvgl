@@ -459,6 +459,7 @@ void layout_type_min(int type, int * min_w, int * min_h) {
         case LT_RADAR:        w = 2; h = 2; break;
         case LT_CAMERA:       w = 2; h = 1; break;
         case LT_PINNED:       w = 3; h = 2; break;
+        case LT_ENERGYFLOW:   w = 3; h = 3; break;   /* room for "1,2 kW" in the circles */
         default:              w = 0; h = 0; break;
     }
     if (min_w) *min_w = w;
@@ -492,6 +493,7 @@ const char * layout_type_name(int type) {
         case LT_RADAR:       return "Radar";
         case LT_CAMERA:      return "Camera";
         case LT_PINNED:      return tr("Vastgepind", "Pinned");
+        case LT_ENERGYFLOW:  return tr("Energiestroom", "Energy flow");
         default:             return "?";
     }
 }
