@@ -76,11 +76,6 @@ static int vent_narrow = 0;
 static lv_obj_t * lbl_vent_offline = NULL;
 static int        vent_anim_period_ms = -1;
 
-/* Forward-declared here because on_vent_mode (next) writes to it but the
- * full set of vent statics below also references it from the timer handler.
- * See the 90-s window logic in vt_tile_update's src_tag branch. */
-static uint32_t   vent_local_press_ms = 0;
-
 /* The remaining corner buttons send virtual-remote commands directly.
  * user_data is a literal C string (low/high/auto). The async send keeps
  * the LVGL event loop snappy — the HTTP roundtrip used to block ~1 s. */
@@ -89,7 +84,6 @@ static void on_vent_mode(lv_event_t * e) {
     /* via Homey the Auto button is "Uit" ("auto" itself = cancel a timer) */
     if (cmd && !strcmp(cmd, "auto") && vent_homey_active()) cmd = "off";
     if (cmd) {
-        vent_local_press_ms = lv_tick_get();
         vent_send_vremote_async(cmd);
     }
 }
@@ -120,7 +114,6 @@ static void on_vent_timer(lv_event_t * e) {
         default: cmd = "auto";   label = tr("Timer", "Timer"); vent_timer_step = 0; break;
     }
     if (vent_timer_lbl) ui_label_set_text(vent_timer_lbl, label);
-    vent_local_press_ms = lv_tick_get();
     vent_send_vremote_async(cmd);
 }
 

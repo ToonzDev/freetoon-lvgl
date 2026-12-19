@@ -1004,7 +1004,7 @@ static void refresh_cb(lv_timer_t * t) {
             /* the mode word big, the speed (and the minutes left of a timer) small under it */
             ui_label_set_text(dim_vent_lbl, vent_mode_label());
             if (vent_state.remaining_min > 0)
-                ui_label_set_text_fmt(dim_vent_sub, "%d%% \xC2\xB7 %dm",
+                ui_label_set_text_fmt(dim_vent_sub, "%d%%  %dm"   /* no middle dot: the fonts lack it */,
                                       vent_state.speed_pct, vent_state.remaining_min);
             else
                 ui_label_set_text_fmt(dim_vent_sub, "%d%%", vent_state.speed_pct);

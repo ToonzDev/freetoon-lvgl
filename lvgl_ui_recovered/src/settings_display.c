@@ -100,13 +100,6 @@ static void on_dim_thin_font_change(lv_event_t * e) {
 /* Taal / Language. Most screens are built once and kept, with their texts in
  * them, so a change restarts the UI (as after a Marketplace update) instead
  * of leaving half the screens in the old language. */
-static void on_language_change(lv_event_t * e) {
-    int lang = lv_dropdown_get_selected(lv_event_get_target(e)) == 1 ? LANG_EN : LANG_NL;
-    if (lang == settings.language) return;
-    settings.language = lang;
-    settings_save();
-    ui_request_restart();
-}
 static void on_language_mode(lv_event_t * e) {          /* the mode selector: 0 = English, 1 = Nederlands */
     int lang = ui_form_modes_get(lv_event_get_target(e)) == 0 ? LANG_EN : LANG_NL;
     if (lang == settings.language) return;
