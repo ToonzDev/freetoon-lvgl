@@ -22,6 +22,7 @@
 #include "rain_graph.h"
 #include "wxblock.h"
 #include "ui_page.h"
+#include "ui_style.h"   /* UI_OK: the spinner, as on the update screen */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -103,6 +104,27 @@ static int             radar_idx = 0;          /* place on the slider, 0..radar_
 static lv_obj_t *      radar_frame_obj = NULL; /* the bordered box the radar sits in */
 static lv_obj_t *      radar_track = NULL;     /* the slider track (our own) ... */
 static lv_obj_t *      radar_buffer = NULL;    /* ... and its lighter, built part */
+/* A GIF with more frames than the set on show (the still picture the tile
+ * left on disk, or a set that stopped early) is built as a first set: the
+ * frames on show go as soon as the first new one is ready, and the radar then
+ * plays on while the rest is built. Without it the 3 old frames looped until
+ * the whole new set was done, with a buffer bar that stood still. */
+static int             radar_upgrading = 0;
+/* A conversion that ended with fewer frames than the GIF holds is tried again,
+ * at most RADAR_RETRY_MAX times for the same file. */
+#define RADAR_RETRY_MAX 2
+static int             radar_retries = 0;
+static rp_file_id_t    radar_retry_file;
+/* The first frame while the GIF is still coming in: weather.c's curl writes
+ * WEATHER_RADAR_PART, and once its first frame is complete that part (with
+ * a GIF end) is copied to RADAR_HEAD_FILE and shown, ~2-4 s before the whole
+ * GIF is in on a Toon 1. The full GIF then takes over as an upgrade (above).
+ * radar_cur_head: the set on show is that one frame (the slider keeps its
+ * full length, the knob waits). */
+#define RADAR_HEAD_FILE "/tmp/toonui_radar_head.gif"
+static int             radar_cur_head = 0;
+static int             radar_head_building = 0;   /* the build running is that first frame */
+static lv_obj_t *      radar_spin = NULL;      /* loading spinner while the map is empty */
 
 /* The set that plays: the one on show, else the first one while it is built. */
 static const rp_set_t * radar_play_set(void) {
@@ -122,13 +144,36 @@ static void radar_set_free(rp_set_t * set) {
     free(set);
 }
 
+/* The spinner in the middle of the map while there is no picture to show
+ * (radar view only), the same as the one at the top of the update screen. */
+static void radar_spin_sync(int empty) {
+    int want = empty && radar_frame_obj && fc_view_mode == 0;
+    if (want && !radar_spin) {
+        radar_spin = lv_spinner_create(radar_frame_obj, 1000, 60);
+        lv_obj_set_size(radar_spin, SX(36), SX(36));
+        lv_obj_set_style_arc_width(radar_spin, 3, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(radar_spin, 3, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(radar_spin, lv_color_hex(0x000000), LV_PART_MAIN);
+        lv_obj_set_style_arc_opa(radar_spin, LV_OPA_20, LV_PART_MAIN);
+        lv_obj_set_style_arc_color(radar_spin, lv_color_hex(UI_OK), LV_PART_INDICATOR);
+        lv_obj_clear_flag(radar_spin, LV_OBJ_FLAG_CLICKABLE);   /* a tap goes to the map (play/pause) */
+        lv_obj_add_flag(radar_spin, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_center(radar_spin);
+    } else if (!want && radar_spin) {
+        lv_obj_del(radar_spin);
+        radar_spin = NULL;
+    }
+}
+
 /* Point the image at frame f, or hide it (f NULL: the frame it shows is about to go away). */
 static void radar_show(const rp_frame_t * f) {
     if (!radar_img) return;
     if (!f) {
         lv_obj_add_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
+        radar_spin_sync(1);
         return;
     }
+    radar_spin_sync(0);
     int resized = lv_obj_get_width(radar_img) != f->img->header.w || lv_obj_get_height(radar_img) != f->img->header.h;
     lv_img_set_src(radar_img, f->img);
     if (resized) lv_obj_center(radar_img);
@@ -163,7 +208,7 @@ static void radar_anim_run(int run) {
  * is not known yet. With a fixed RADAR_FRAMES the knob could never reach the
  * end of a shorter GIF. */
 static int radar_places(void) {
-    return rp_places(radar_cur ? radar_cur->n : 0, RADAR_FRAMES);
+    return rp_places(radar_cur && !radar_cur_head ? radar_cur->n : 0, RADAR_FRAMES);
 }
 
 /* The slider is always there: a new frame never moves the knob; playing only
@@ -260,6 +305,8 @@ static void on_radar_slider(lv_event_t * e) {
 
 /* Stop converting a GIF and drop what was built so far. */
 static void radar_load_abort(void) {
+    radar_upgrading = 0;
+    radar_head_building = 0;
     if (radar_build) {
         /* the image may be showing frame 0 of the set being built (first load) */
         if (!radar_cur) radar_show(NULL);
@@ -277,11 +324,16 @@ static void radar_free_all(void) {
     radar_show(NULL);
     radar_set_free(radar_cur);
     radar_cur = NULL;
+    radar_cur_head = 0;
     radar_idx = 0;
     radar_loaded = 0;
+    radar_retries = 0;
+    memset(&radar_retry_file, 0, sizeof radar_retry_file);
     radar_slider_sync();
     radar_build_hint();
 }
+
+static void radar_wait_start(void);
 
 /* The conversion is over (all frames, or the GIF ended / went wrong): put the
  * new set on show. */
@@ -289,23 +341,76 @@ static void radar_on_done(void * ctx) {
     (void)ctx;
     rp_builder_t * b = radar_build;
     radar_build = NULL;
+    int head = radar_head_building;
+    radar_head_building = 0;
+    /* the GIF these frames really come from (not for the first-frame file: that is not the GIF) */
+    if (!head) rp_build_source(b, &radar_seen);
     rp_set_t * set = calloc(1, sizeof *set);
     if (set) rp_build_take(b, set);
     rp_build_free(b);
-    if (!set || set->n == 0) { radar_set_free(set); return; }
+    if (!set || set->n == 0) { radar_set_free(set); radar_wait_start(); return; }
 
     rp_set_t * old = radar_cur;
     radar_cur = set;
+    radar_cur_head = head;
+    radar_upgrading = 0;
+    if (radar_cur_head) {                     /* the first frame only: the whole GIF follows */
+        fprintf(stderr, "[radar] rain screen: first frame on show while the GIF comes in\n");
+        radar_slider_sync();
+        radar_show_place();
+        radar_set_free(old);
+        radar_build_hint();
+        radar_wait_start();
+        return;
+    }
     radar_slider_sync();                      /* its length: this set's frame count */
     radar_show_place();                       /* same place: the image leaves the old frames ... */
     radar_set_free(old);                      /* ... before they are freed */
     radar_build_hint();
+
+    /* Fewer frames than the GIF on disk holds (an out-of-memory or decoder
+     * stop, see the "[radar] conversion ended" log): build it again, from the
+     * start, as an upgrade. Only for the file this set was made from: a newer
+     * one is picked up by radar_file_new() anyway. */
+    rp_file_id_t now;
+    int want = rp_gif_frames(RADAR_FILE);
+    if (want > RADAR_FRAMES) want = RADAR_FRAMES;
+    int same = rp_file_id_get(RADAR_FILE, &now) && rp_file_id_same(&now, &radar_seen);
+    fprintf(stderr, "[radar] rain screen: %d frames on show (GIF on disk: %d frames, %s)\n",
+            set->n, rp_gif_frames(RADAR_FILE), same ? "the same file" : "a newer file");
+    if (!same) {
+        /* the GIF was replaced while these frames were built (the full one
+         * after the still picture): load it now, not at the next 5 s refresh */
+        radar_wait_start();
+    } else if (set->n < want) {
+        if (!rp_file_id_same(&now, &radar_retry_file)) { radar_retry_file = now; radar_retries = 0; }
+        if (radar_retries < RADAR_RETRY_MAX) {
+            radar_retries++;
+            fprintf(stderr, "[radar] %d of %d frames built: building again (%d of %d)\n",
+                    set->n, want, radar_retries, RADAR_RETRY_MAX);
+            radar_loaded = 0;                 /* radar_file_new(): the next look starts it */
+            radar_wait_start();
+        }
+    } else if (set->n <= RADAR_STILL_FRAMES) {
+        radar_wait_start();                   /* the still picture: the moving map follows within seconds */
+    }
 }
 
 /* A frame is finished. No frames on show yet: show each new frame as soon as
  * it is ready, so the radar starts moving while the rest is still converted. */
 static void radar_on_frame(void * ctx, const rp_frame_t * f) {
     (void)ctx; (void)f;
+    if (radar_upgrading && radar_cur && radar_build && rp_build_frames(radar_build)->n >= 1) {
+        /* the first new frame is on screen: the old set goes, the new one plays on */
+        rp_set_t * old = radar_cur;
+        radar_cur = NULL;
+        radar_cur_head = 0;
+        radar_upgrading = 0;
+        radar_idx = 0;
+        radar_slider_sync();                  /* places: RADAR_FRAMES until the set is complete */
+        radar_show_place();
+        radar_set_free(old);
+    }
     if (!radar_cur) radar_show_place();
     radar_build_hint();
 }
@@ -317,6 +422,57 @@ static int radar_on_show(void * ctx) {
 }
 
 /* Start converting RADAR_FILE (a first set, or a replacement for the one on show). */
+/* Start a conversion of `path` (GIF frames 0..last). 0: there is no map to fill. */
+static int radar_build_from(const char * path, int last, int one_go) {
+    lv_obj_t * frame = radar_img ? lv_obj_get_parent(radar_img) : NULL;
+    int fw = frame ? lv_obj_get_content_width(frame) : 0;
+    int fh = frame ? lv_obj_get_content_height(frame) : 0;
+    if (fw < 16 || fh < 16) return 0;
+    rp_cfg_t c = {
+        .path = path,
+        .parent = frame,
+        .w = fw, .h = fh,
+        .first = 0, .last = last,
+        .bg = THEME_BG,
+        .radius = RADAR_FRAME_RADIUS - 1,      /* inside the 1 px border */
+        .frame_look = 1,
+        .anchor = RP_ANCHOR_LEFT_VCENTER,
+        .delay_min_ms = 20, .delay_fallback_ms = 20,
+        .one_go = one_go,
+        .on_show = radar_on_show, .on_frame = radar_on_frame, .on_done = radar_on_done,
+    };
+    radar_build = rp_build_start(&c);
+    return 1;
+}
+
+/* Nothing on show and the GIF still coming in: once its first frame is
+ * complete in WEATHER_RADAR_PART, show that frame (RADAR_HEAD_FILE). Read
+ * from the start each look (0.25 s); a frame is ~30-60 KB, so only the first
+ * RADAR_HEAD_MAX bytes are read. */
+#define RADAR_HEAD_MAX (256 * 1024)
+static void radar_head_try(void) {
+    if (radar_cur || radar_build || !weather_radar_fetching()) return;
+    FILE * f = fopen(WEATHER_RADAR_PART, "rb");
+    if (!f) return;
+    unsigned char * d = malloc(RADAR_HEAD_MAX + 1);
+    long n = d ? (long)fread(d, 1, RADAR_HEAD_MAX, f) : 0;
+    fclose(f);
+    long len = d ? rp_gif_head_len(d, n, 1) : 0;
+    int ok = 0;
+    if (len > 0 && weather_radar_fetching()) {  /* (still this fetch's part) */
+        d[len] = 0x3B;                           /* the GIF end */
+        FILE * o = fopen(RADAR_HEAD_FILE ".tmp", "wb");
+        ok = o && fwrite(d, 1, (size_t)len + 1, o) == (size_t)len + 1;
+        if (o && fclose(o) != 0) ok = 0;
+        ok = ok && rename(RADAR_HEAD_FILE ".tmp", RADAR_HEAD_FILE) == 0;
+    }
+    free(d);
+    if (!ok) return;
+    if (!radar_build_from("S:" RADAR_HEAD_FILE, 0, 1) || !radar_build) return;
+    radar_head_building = 1;
+    radar_build_hint();
+}
+
 static void radar_load_start(void) {
     radar_load_abort();
     lv_obj_t * frame = radar_img ? lv_obj_get_parent(radar_img) : NULL;
@@ -327,6 +483,7 @@ static void radar_load_start(void) {
         radar_note_loaded();
         return;
     }
+    int upgrade = radar_cur && rp_gif_frames(RADAR_FILE) > radar_cur->n;
     rp_cfg_t c = {
         .path = "S:" RADAR_FILE,
         .parent = frame,
@@ -337,11 +494,12 @@ static void radar_load_start(void) {
         .frame_look = 1,
         .anchor = RP_ANCHOR_LEFT_VCENTER,
         .delay_min_ms = 20, .delay_fallback_ms = 20,
-        .one_go = radar_cur == NULL,
+        .one_go = radar_cur == NULL || upgrade,
         .on_show = radar_on_show, .on_frame = radar_on_frame, .on_done = radar_on_done,
     };
     radar_build = rp_build_start(&c);
     if (!radar_build) { radar_loaded = 0; return; }
+    radar_upgrading = upgrade;
     radar_loaded = 1;
     radar_note_loaded();
     radar_build_hint();
@@ -350,8 +508,8 @@ static void radar_load_start(void) {
 /* Waiting for a fresh GIF (none on disk, or too old to show): look every
  * half second instead of at the next 5 s refresh. weather.c fetches it within
  * about a second, so the empty radar lasted up to 5 s for nothing. */
-#define RADAR_WAIT_MS   500
-#define RADAR_WAIT_MAX  120                 /* 60 s, then the 5 s refresh carries on */
+#define RADAR_WAIT_MS   250                 /* (also how soon the first frame of a GIF coming in shows) */
+#define RADAR_WAIT_MAX  240                 /* 60 s, then the 5 s refresh carries on */
 static lv_timer_t * radar_wait_timer = NULL;
 static int radar_wait_n = 0;
 static void radar_ensure(void);
@@ -376,15 +534,17 @@ static void radar_wait_start(void) {
 static void radar_ensure_for(int loading_screen) {
     if (!scr_root || fc_view_mode != 0) return;
     if (!loading_screen && lv_scr_act() != scr_root) return;
-    weather_radar_want(1, WEATHER_RADAR_WANT_UI_S);       /* on show: fetch it now if it is old */
+    weather_radar_want(2, WEATHER_RADAR_WANT_UI_S);       /* on show: fetch it now if it is old */
     if (radar_build) return;                              /* already converting */
     rp_file_id_t file;
     if (!rp_file_id_get(RADAR_FILE, &file) || access(RADAR_FILE, R_OK) != 0) {
+        radar_head_try();
         radar_wait_start();
         return;
     }
     /* too old to pass for now: the empty radar until the fresh one comes */
     if (weather_radar_age((long)file.mtime) > WEATHER_RADAR_SHOW_MAX_S) {
+        radar_head_try();
         radar_wait_start();
         return;
     }
@@ -411,11 +571,13 @@ static void update_forecast_view_mode(void) {
 
     if (fc_view_mode == 0) {
         if (radar_img && radar_frame_at(radar_idx)) lv_obj_clear_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
+        radar_spin_sync(radar_frame_at(radar_idx) == NULL);
         radar_anim_run(1);
         radar_ensure();
         if (fc_rain_cont) lv_obj_add_flag(fc_rain_cont, LV_OBJ_FLAG_HIDDEN);
     } else {
         if (radar_img) lv_obj_add_flag(radar_img, LV_OBJ_FLAG_HIDDEN);
+        radar_spin_sync(0);
         radar_anim_run(0);
         if (fc_rain_cont) lv_obj_clear_flag(fc_rain_cont, LV_OBJ_FLAG_HIDDEN);
 
@@ -464,7 +626,7 @@ static void refresh_cb(lv_timer_t * t) {
     if (fc_view_mode == 0) {
         radar_anim_run(1);
         /* the radar is on show: weather.c keeps it fresh (every 5 minutes) */
-        weather_radar_want(1, WEATHER_RADAR_WANT_UI_S);
+        weather_radar_want(2, WEATHER_RADAR_WANT_UI_S);
     }
     if (fc_view_mode != 0) {
         update_forecast_view_mode();
@@ -551,6 +713,7 @@ static void on_screen_event(lv_event_t * e) {
         radar_bar = radar_btn = radar_btn_lbl = radar_slider = NULL;
         radar_flash_obj = radar_flash_lbl = NULL;   /* go with the screen */
         radar_frame_obj = NULL;
+        radar_spin = NULL;                  /* (went with the frame) */
         radar_track = radar_buffer = NULL;
         lbl_attr = NULL;
     }
@@ -578,6 +741,7 @@ lv_obj_t * screen_forecast_create(void) {
         radar_bar = radar_btn = radar_btn_lbl = radar_slider = NULL;
         radar_flash_obj = radar_flash_lbl = NULL;
         radar_frame_obj = NULL;
+        radar_spin = NULL;                  /* (went with the frame) */
         radar_track = radar_buffer = NULL;
     }
     scr_light_mode = THEME_KEY;
@@ -720,6 +884,7 @@ lv_obj_t * screen_forecast_create(void) {
     radar_btn_paint();
     radar_slider_sync();             /* always there, also before the first frame */
     radar_build_hint();
+    radar_spin_sync(radar_frame_at(radar_idx) == NULL);   /* empty map: the loading spinner */
 
     /* Expanded Rain Forecast container (3h / 24h charts) inside radar_frame */
     fc_rain_cont = lv_obj_create(radar_frame);
@@ -875,6 +1040,9 @@ void screen_forecast_test_info(int * idx, int * built, int * playing, int * flas
 
 /* Also for "radar-test": the slider's places and its maximum, and whether a
  * set is still being built (1) or the set on show is complete (0). */
+int screen_forecast_test_retries(void) { return radar_retries; }
+int screen_forecast_test_spinner(void) { return radar_spin != NULL; }
+int screen_forecast_test_head(void) { return radar_cur_head; }
 void screen_forecast_test_places(int * places, int * slider_max, int * loading) {
     if (places) *places = radar_places();
     if (slider_max) *slider_max = radar_slider ? (int)lv_slider_get_max_value(radar_slider) : -1;

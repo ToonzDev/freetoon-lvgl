@@ -78,6 +78,30 @@ int main(int argc, char ** argv) {
     snprintf(path, sizeof path, "%s/homey_zones.json", fixtures);
     CHECK(rp_gif_frames(path) == 0);                     /* not a GIF */
 
+    /* rp_gif_head_len: the first frames of a GIF still coming in */
+    {
+        snprintf(path, sizeof path, "%s/radar_test.gif", fixtures);
+        FILE * g = fopen(path, "rb");
+        static unsigned char d[4 << 20];
+        long n = g ? (long)fread(d, 1, sizeof d, g) : 0;
+        if (g) fclose(g);
+        long l1 = rp_gif_head_len(d, n, 1), l3 = rp_gif_head_len(d, n, 3);
+        CHECK(l1 > 13 && l1 < l3 && l3 < n);
+        CHECK(rp_gif_head_len(d, l1, 1) == l1);           /* exactly the first frame is in */
+        CHECK(rp_gif_head_len(d, l1 - 1, 1) == 0);        /* one byte short: not yet */
+        CHECK(rp_gif_head_len(d, 20, 1) == 0);            /* only the header */
+        CHECK(rp_gif_head_len(d, n, 21) == 0);            /* more frames than there are */
+        CHECK(rp_gif_head_len(d, n, 20) > 0);
+        CHECK(rp_gif_head_len((const unsigned char *)"hello world, no gif", 19, 1) == 0);
+        /* the head plus a trailer is a GIF of that many frames */
+        char hp[300];
+        snprintf(hp, sizeof hp, "/tmp/radar_math_head_%d.gif", (int)getpid());
+        FILE * o = fopen(hp, "wb");
+        fwrite(d, 1, (size_t)l3, o); fputc(0x3B, o); fclose(o);
+        CHECK(rp_gif_frames(hp) == 3);
+        unlink(hp);
+    }
+
     /* a new file is a different file: by inode, though not by name */
     char dir[] = "/tmp/radar_math_test_XXXXXX";
     CHECK(mkdtemp(dir) != NULL);

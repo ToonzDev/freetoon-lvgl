@@ -127,7 +127,9 @@ double weather_coord_atof(const char * s);
  * at once if the GIF is missing or WEATHER_RADAR_REFRESH_S old, and again
  * every WEATHER_RADAR_REFRESH_S while the wish lasts. Nobody asking for
  * `ttl_s` seconds: no fetches.
- * `full`: the moving map is wanted (every frame); 0: only a still picture,
+ * `full`: the moving map is wanted (every frame); 2: the same, asked by a
+ * person who opened the rain screen (not held back in the first minute after
+ * a start); 0: only a still picture,
  * for which a GIF of RADAR_STILL_FRAMES frames is fetched (~118 KB instead
  * of ~0.7 MB; its last frame is the current time, "now"). A full GIF serves a
  * still view too. */
@@ -139,6 +141,12 @@ double weather_coord_atof(const char * s);
  * pass for now): the view waits for the fresh one, as on a first start. */
 #define WEATHER_RADAR_SHOW_MAX_S (30 * 60)
 void weather_radar_want(int full, int ttl_s);
+/* While the radar GIF is being fetched, curl writes it here (then `mv`s it to
+ * WEATHER_RADAR_FILE). The rain screen shows the first frame from it as soon
+ * as that frame is in, before the rest is. */
+#define WEATHER_RADAR_PART      WEATHER_RADAR_FILE ".tmp"
+/* 1 while a fetch writes WEATHER_RADAR_PART (it was emptied before it began). */
+int  weather_radar_fetching(void);
 /* 0: nobody shows the radar now, 1: a still picture is shown, 2: a moving map. */
 int  weather_radar_wanted(void);
 /* Age in seconds of a GIF with this mtime (a time ahead of the clock counts as
@@ -161,6 +169,8 @@ int weather_fetch_now(void);
  * asking Buienradar. */
 void weather_radar_test_reset(void);
 int  weather_radar_test_poll(void);
+/* radar-test: pretend a fetch is writing WEATHER_RADAR_PART (1) or not (0) */
+void weather_radar_test_fetching(int on);
 void weather_radar_test_counts(int * attempts, int * fetches);
 #endif
 

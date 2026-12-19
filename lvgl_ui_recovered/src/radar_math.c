@@ -77,14 +77,45 @@ int rp_gif_frames(const char * path) {
     return n;
 }
 
+long rp_gif_head_len(const unsigned char * d, long n, int frames) {
+    if (frames <= 0 || n < 13 || memcmp(d, "GIF", 3)) return 0;
+    long i = 13;
+    if (d[10] & 0x80) i += 3L * (1 << ((d[10] & 7) + 1));     /* global colour table */
+    int got = 0;
+    while (i < n) {
+        int c = d[i++];
+        if (c == 0x2C) {                                       /* image */
+            if (i + 9 > n) return 0;
+            int fl = d[i + 8];
+            i += 9;
+            if (fl & 0x80) i += 3L * (1 << ((fl & 7) + 1));     /* local colour table */
+            i++;                                               /* LZW minimum code size */
+        } else if (c == 0x21) {                                /* extension: its label */
+            i++;
+        } else {
+            return 0;                                          /* the trailer or junk: no more frames */
+        }
+        for (;;) {                                             /* the data sub-blocks, up to the 0 */
+            if (i >= n) return 0;                              /* not all here yet */
+            int len = d[i++];
+            if (len == 0) break;
+            i += len;
+        }
+        if (i > n) return 0;
+        if (c == 0x2C && ++got == frames) return i;
+    }
+    return 0;
+}
+
 int rp_file_id_get(const char * path, rp_file_id_t * id) {
     struct stat st;
-    if (stat(path, &st) != 0) { id->ino = 0; id->mtime = 0; return 0; }
+    if (stat(path, &st) != 0) { id->ino = 0; id->mtime = 0; id->size = 0; return 0; }
     id->ino = st.st_ino;
     id->mtime = st.st_mtime;
+    id->size = st.st_size;
     return 1;
 }
 
 int rp_file_id_same(const rp_file_id_t * a, const rp_file_id_t * b) {
-    return a->ino == b->ino && a->mtime == b->mtime;
+    return a->ino == b->ino && a->mtime == b->mtime && a->size == b->size;
 }

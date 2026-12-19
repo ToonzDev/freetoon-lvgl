@@ -804,14 +804,18 @@ static void report_english(void) {
 #define RADAR_URL_FMT "https://image.buienradar.nl/2.0/image/animation/RadarMapRainNL" \
     "?height=%d&width=%d&renderBackground=True&renderBranding=False&renderText=True" \
     "&history=%d&forecast=%d"
+static volatile int g_radar_fetching = 0;   /* WEATHER_RADAR_PART is the fetch running now */
+static volatile int g_radar_kick = 0;       /* a new wish: the weather thread looks at once */
+int weather_radar_fetching(void) { return g_radar_fetching; }
+
 static int fetch_radar_image(int full) {
     char cmd[640], url[256];
 #ifdef SIM
     /* radar-demand-test: a copy of a fixture instead of Buienradar */
     const char * src = getenv(full ? "TOONUI_RADAR_SRC" : "TOONUI_RADAR_SRC_STILL");
     if (src) {
-        snprintf(cmd, sizeof cmd, "cp '%s' " WEATHER_RADAR_FILE ".tmp 2>/dev/null && mv "
-                 WEATHER_RADAR_FILE ".tmp " WEATHER_RADAR_FILE, src);
+        snprintf(cmd, sizeof cmd, "cp '%s' " WEATHER_RADAR_PART " 2>/dev/null && mv "
+                 WEATHER_RADAR_PART " " WEATHER_RADAR_FILE, src);
         return system(cmd) == 0 ? 0 : -1;
     }
 #endif
@@ -820,9 +824,13 @@ static int fetch_radar_image(int full) {
     /* -f: an HTTP error leaves the GIF on disk as it was (no error page in its place) */
     snprintf(cmd, sizeof(cmd),
         "/usr/bin/curl -s -f -k -L --max-time 90 -A 'toonui/1.0' "   /* up to ~0.75 MB: allow a busy Toon 1 time */
-        "-o " WEATHER_RADAR_FILE ".tmp '%s' && mv " WEATHER_RADAR_FILE ".tmp " WEATHER_RADAR_FILE,
+        "-o " WEATHER_RADAR_PART " '%s' && mv " WEATHER_RADAR_PART " " WEATHER_RADAR_FILE,
         url);
+    /* what a failed fetch left behind must not pass for this one's first frame */
+    unlink(WEATHER_RADAR_PART);
+    g_radar_fetching = 1;
     int rc = bg_system(cmd);
+    g_radar_fetching = 0;
     return (rc == 0) ? 0 : -1;
 }
 
@@ -846,12 +854,17 @@ static long mono_s(void) {
  * by the UI thread and the web server's threads, read by the weather thread:
  * a lost race only shortens one wish by a few seconds. */
 static volatile long g_radar_want_until = 0, g_radar_full_until = 0;
+static volatile long g_radar_user_until = 0;   /* the rain screen is open: no start-up grace */
 static long g_radar_retry_at = 0;        /* weather thread: no try before this (after a failure) */
 
 void weather_radar_want(int full, int ttl_s) {
-    long until = mono_s() + ttl_s;
+    long now = mono_s(), until = now + ttl_s;
+    /* a new wish (nothing wanted it, or not moving): wake the weather thread
+     * now, instead of at its next look up to a second later */
+    if (now >= g_radar_want_until || (full && now >= g_radar_full_until)) g_radar_kick = 1;
     if (until > g_radar_want_until) g_radar_want_until = until;
     if (full && until > g_radar_full_until) g_radar_full_until = until;
+    if (full >= 2 && until > g_radar_user_until) g_radar_user_until = until;
 }
 
 int weather_radar_wanted(void) {
@@ -919,14 +932,26 @@ static int radar_poll(void) {
     if (!what) return 0;
     /* First minute of a start: at most the still picture. The moving map is
      * 700 KB and would fetch on top of weather, rain, calendar and waste. */
-    if (what == 2 && now - g_radar_t0 < RADAR_BOOT_GRACE_S) {
+    /* Not for the rain screen: someone opened it to see the moving map, and
+     * on a Toon 1 the full GIF takes ~18 s to fetch (19 Dec 2026). With the
+     * grace a rain screen opened right after a start stayed at the 3 frames
+     * of the still GIF for up to 80 s. */
+    if (what == 2 && now - g_radar_t0 < RADAR_BOOT_GRACE_S && now >= g_radar_user_until) {
         if (age < 0 || age >= WEATHER_RADAR_REFRESH_S) what = 1;
         else return 0;
     }
 
+    /* The rain screen is open: a person waits for this one. Not behind the
+     * other background fetches (one at a time, bgjob.h): on a Toon 1 the
+     * GIF took 11-14 s from the moment it was asked while curl alone takes
+     * 2-3 s (19 Dec 2026). */
+    int user = now < g_radar_user_until;
+    if (user) bg_set_prio(BG_PRIO_USER);
     g_radar_attempts++;
+    long t_fetch = mono_s();
     int ok = fetch_radar_image(what == 2) == 0;
-    long took = mono_s() - now;
+    long took = mono_s() - t_fetch;
+    if (user) bg_set_prio(BG_PRIO_WEATHER);
     struct stat st;
     int frames = 0;
     if (ok && stat(WEATHER_RADAR_FILE, &st) == 0) frames = weather_gif_frames(WEATHER_RADAR_FILE);
@@ -1262,7 +1287,9 @@ static void * wx_thread(void * arg) {
         long cycle_end = mono_s() + 15 * 60;
         for (int s = 1; !g_wx_wake && !refetch && mono_s() < cycle_end; s++) {
             radar_poll();
-            sleep(1);
+            /* a second, in tenths: a new wish (g_radar_kick) is looked at at once */
+            for (int k = 0; k < 10 && !g_radar_kick && !g_wx_wake; k++) usleep(100000);
+            g_radar_kick = 0;
             if (!g_loc_by_name && s % 60 == 0) refetch = weather_check_name();
         }
         g_wx_wake = 0;
@@ -1284,11 +1311,12 @@ int weather_start(void) {
 
 #ifdef SIM
 void weather_radar_test_reset(void) {
-    g_radar_want_until = g_radar_full_until = 0;
+    g_radar_want_until = g_radar_full_until = g_radar_user_until = 0;
     g_radar_retry_at = 0;
     g_radar_t0 = mono_s() - RADAR_BOOT_GRACE_S - 1;   /* past the first-minute still-only rule */
 }
 int weather_radar_test_poll(void) { return radar_poll(); }
+void weather_radar_test_fetching(int on) { g_radar_fetching = on; }
 void weather_radar_test_counts(int * attempts, int * fetches) {
     if (attempts) *attempts = g_radar_attempts;
     if (fetches) *fetches = g_radar_fetches;
