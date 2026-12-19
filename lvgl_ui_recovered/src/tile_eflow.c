@@ -22,16 +22,18 @@
 #include <unistd.h>
 
 /* ---- the data ------------------------------------------------------------ */
-enum { N_SUN = 0, N_GRID, N_GAS, N_EV, N_NODES };
+enum { N_SUN = 0, N_GRID, N_GAS, N_EV, N_BAT, N_NODES };
 
 typedef struct {
     int   have[N_NODES];
     float sun_w, grid_w, ev_w;       /* grid: + import, - export */
+    float bat_w;                     /* home battery: + discharging (to the house), - charging */
+    float bat_soc;                   /* charge level in %, < 0 = not known */
     float gas_today_m3;
     int   gas_burning;               /* the boiler fires now: gas flows */
     float sun_today_kwh;             /* < 0 = not known */
     float home_w;                    /* what the rest of the house uses */
-    float share_sun;                 /* 0..1 of the house's power from the sun */
+    float share_sun, share_bat;      /* 0..1 of the house's power from the sun / the battery */
     char  ev_name[64];
 } ef_data_t;
 
@@ -77,14 +79,27 @@ static float parse_power(const char * s) {
     return NAN;
 }
 
+/* "64 %" / "64" -> 64; -1 when it is no number */
+static float parse_pct(const char * s) {
+    char b[64];
+    snprintf(b, sizeof b, "%s", s ? s : "");
+    for (char * p = b; *p; p++) if (*p == ',') *p = '.';
+    char * end;
+    float v = strtof(b, &end);
+    if (end == b || v < 0 || v > 100) return -1;
+    return v;
+}
+
 static void ef_read(ef_data_t * d) {
     memset(d, 0, sizeof *d);
 #ifdef SIM
-    /* SIM_EFLOW="sun,grid,ev,gas_m3,burning": made-up values for screenshots */
+    /* SIM_EFLOW="sun,grid,ev,gas_m3,burning[,battery,soc]": made-up values for screenshots
+     * (battery + = discharging; leave it out for no battery) */
     const char * sim = getenv("SIM_EFLOW");
     if (sim) {
-        float s = 0, g = 0, e = -1, m = -1; int b = 0;
-        sscanf(sim, "%f,%f,%f,%f,%d", &s, &g, &e, &m, &b);
+        float s = 0, g = 0, e = -1, m = -1, bw = NAN, bs = -1; int b = 0;
+        sscanf(sim, "%f,%f,%f,%f,%d,%f,%f", &s, &g, &e, &m, &b, &bw, &bs);
+        d->have[N_BAT] = !isnan(bw); d->bat_w = isnan(bw) ? 0 : bw; d->bat_soc = bs;
         d->have[N_SUN] = s >= 0; d->sun_w = s;
         d->have[N_GRID] = 1;     d->grid_w = g;
         d->have[N_EV] = e >= 0;  d->ev_w = e;
@@ -113,18 +128,30 @@ static void ef_read(ef_data_t * d) {
         d->ev_w = isnan(w) ? 0 : w;
         snprintf(d->ev_name, sizeof d->ev_name, "%s", x.name[0] ? x.name : tr("EV laden", "EV charging"));
     }
+    d->bat_soc = -1;
+    if (tile_ext_get(TILE_EXT_EBAT, &x)) {
+        d->have[N_BAT] = 1;
+        float w = x.have ? parse_power(x.value) : NAN;
+        d->bat_w = isnan(w) ? 0 : (settings.eflow_bat_inv ? -w : w);
+    }
+    if (d->have[N_BAT] && tile_ext_get(TILE_EXT_ESOC, &x) && x.have) d->bat_soc = parse_pct(x.value);
 #ifdef SIM
 derive:
 #endif
     if (d->sun_w < 0) d->sun_w = 0;
     if (d->ev_w < 0) d->ev_w = 0;
-    /* the house: everything that comes in, minus what goes to the grid and the car */
-    d->home_w = d->sun_w + d->grid_w - d->ev_w;
+    /* the house: everything that comes in (sun, grid, battery discharging), minus what goes
+     * out (export, the car, the battery charging) */
+    d->home_w = d->sun_w + d->grid_w - d->ev_w + d->bat_w;
     if (d->home_w < 0) d->home_w = 0;
-    float from_sun = d->sun_w - (d->grid_w < 0 ? -d->grid_w : 0);
+    /* the sun's share is what is left of it after export and charging the battery */
+    float from_sun = d->sun_w - (d->grid_w < 0 ? -d->grid_w : 0) - (d->bat_w < 0 ? -d->bat_w : 0);
     if (from_sun < 0) from_sun = 0;
     float from_grid = d->grid_w > 0 ? d->grid_w : 0;
-    d->share_sun = (from_sun + from_grid) > 1 ? from_sun / (from_sun + from_grid) : 0;
+    float from_bat = d->bat_w > 0 ? d->bat_w : 0;
+    float all = from_sun + from_grid + from_bat;
+    d->share_sun = all > 1 ? from_sun / all : 0;
+    d->share_bat = all > 1 ? from_bat / all : 0;
 }
 
 /* "613 W", "1,2 kW" */
@@ -140,7 +167,7 @@ static void fmt_num1(char * out, size_t n, float v, const char * unit) {
 }
 
 /* ---- the picture ----------------------------------------------------------- */
-static const uint32_t NODE_COL[N_NODES] = { 0xffb300, 0x4da3ff, 0xff6b3d, 0x6cd36c };
+static const uint32_t NODE_COL[N_NODES] = { 0xffb300, 0x4da3ff, 0xff6b3d, 0x6cd36c, 0xb48cff };
 #define DOTS_PER_LINE 8
 
 typedef struct {
@@ -161,12 +188,17 @@ static int isqrt(long v) {
 }
 
 typedef struct { int cx, cy, rn, rh, hx, hy; int nx[N_NODES], ny[N_NODES]; } geo_t;
-static void geo(lv_obj_t * o, int big, geo_t * g) {
+static void geo(lv_obj_t * o, int big, int bat, geo_t * g) {
     int w = lv_obj_get_width(o), h = lv_obj_get_height(o);
     int m = w < h ? w : h;
     g->rh = m * 17 / 100;                         /* the house */
     g->rn = m * (big ? 11 : 18) / 100;           /* a node: room for "1,8 kW" on a tile */
-    g->hx = w / 2; g->hy = h / 2;
+    if (bat && !big && h < w * 3 / 2) {          /* a battery under the house: a smaller house */
+        g->rh = m * 15 / 100; g->rn = m * 17 / 100;
+    }
+    if (bat && !big && g->rn > (w / 2 - 6) / 3) g->rn = (w / 2 - 6) / 3;   /* three circles side by side at the bottom */
+    g->hx = w / 2; g->hy = bat ? h * 40 / 100 : h / 2;   /* the battery below: the house moves up */
+    g->nx[N_BAT] = g->hx; g->ny[N_BAT] = h - g->rn - (big ? SY(8) : 2);
     int xl = big ? w * 17 / 100 : g->rn + 2, xr = w - xl;
     int yt = big ? h * 22 / 100 : g->rn + 2, yb = h - yt;
     g->nx[N_SUN] = xl;  g->ny[N_SUN] = yt;
@@ -193,6 +225,7 @@ static float flow_w(const ef_data_t * d, int i) {
     case N_GRID: return d->grid_w;
     case N_GAS:  return 0;            /* gas is no electricity: no line, no dots */
     case N_EV:   return -d->ev_w;
+    case N_BAT:  return d->bat_w;
     }
     return 0;
 }
@@ -252,7 +285,7 @@ static void ef_draw(lv_event_t * e) {
     lv_area_t a;
     lv_obj_get_coords(o, &a);
     geo_t g;
-    geo(o, s->big, &g);
+    geo(o, s->big, s->d.have[N_BAT], &g);
     const ef_data_t * d = &s->d;
     int ox = a.x1, oy = a.y1;
     int fv_px = s->big ? 22 : 14;                         /* values (fit_font may go smaller) */
@@ -300,20 +333,31 @@ static void ef_draw(lv_event_t * e) {
             lv_area_t la = { (lv_coord_t)(cx - r), (lv_coord_t)(iy - lh / 2), (lv_coord_t)(cx + r), (lv_coord_t)(iy + lh / 2) };
             lv_draw_label(dc, &ld, &la, LV_SYMBOL_CHARGE, NULL);
         }
+        if (i == N_BAT) {                 /* the battery symbol shows the charge level */
+            lv_draw_label_dsc_t ld; lv_draw_label_dsc_init(&ld);
+            ld.font = s->big ? &lv_font_montserrat_24 : &lv_font_montserrat_16; ld.color = lv_color_hex(NODE_COL[i]);
+            ld.align = LV_TEXT_ALIGN_CENTER;
+            int lh = lv_font_get_line_height(ld.font);
+            float c = d->bat_soc;
+            const char * sym = c < 0 ? LV_SYMBOL_BATTERY_3 : c >= 90 ? LV_SYMBOL_BATTERY_FULL : c >= 60 ? LV_SYMBOL_BATTERY_3
+                             : c >= 35 ? LV_SYMBOL_BATTERY_2 : c >= 10 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
+            lv_area_t la = { (lv_coord_t)(cx - r), (lv_coord_t)(iy - lh / 2), (lv_coord_t)(cx + r), (lv_coord_t)(iy + lh / 2) };
+            lv_draw_label(dc, &ld, &la, sym, NULL);
+        }
         if (i == N_GAS) fmt_num1(b1, sizeof b1, d->gas_today_m3, "m3");
         else fmt_w(b1, sizeof b1, flow_w(d, i));
         text_at(dc, fit_font(b1, r * 2 - rd.border_width * 2 - SX(6), fv_px), THEME_TEXT_HI, cx, cy + r * 5 / 100, r * 2, b1);
 
         if (!s->big) continue;
         /* name and details beside the node, towards the middle (as the photo) */
-        int left = i == N_SUN || i == N_GRID;
+        int left = i == N_SUN || i == N_GRID || i == N_BAT;
         int tx = left ? cx + r + SX(10) : cx - r - SX(10);
         int tw = SX(220);
         lv_draw_label_dsc_t ld; lv_draw_label_dsc_init(&ld);
         ld.font = fn; ld.align = left ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_RIGHT;
         int lh = lv_font_get_line_height(fn);
         const char * name = i == N_SUN ? tr("Zon", "Sun") : i == N_GRID ? tr("Net", "Grid")
-                          : i == N_GAS ? "Gas" : d->ev_name;
+                          : i == N_GAS ? "Gas" : i == N_BAT ? tr("Thuisbatterij", "Home battery") : d->ev_name;
         b2[0] = 0;
         if (i == N_SUN && d->sun_today_kwh >= 0) { fmt_num1(b1, sizeof b1, d->sun_today_kwh, "kWh"); snprintf(b2, sizeof b2, "%s %s", tr("Vandaag:", "Today:"), b1); }
         if (i == N_GRID) {
@@ -321,6 +365,11 @@ static void ef_draw(lv_event_t * e) {
             snprintf(b2, sizeof b2, "%s %s", d->grid_w < 0 ? tr("Teruglevering", "Export") : tr("Afname", "Import"), b1);
         }
         if (i == N_GAS) snprintf(b2, sizeof b2, "%s", d->gas_burning ? tr("Ketel brandt", "Boiler on") : tr("Vandaag", "Today"));
+        if (i == N_BAT) {
+            const char * st = d->bat_w > 5 ? tr("Ontladen", "Discharging") : d->bat_w < -5 ? tr("Laden", "Charging") : tr("Rust", "Idle");
+            if (d->bat_soc >= 0) snprintf(b2, sizeof b2, "%s, %d %%", st, (int)(d->bat_soc + 0.5f));
+            else snprintf(b2, sizeof b2, "%s", st);
+        }
         int ty = cy - lh;
         lv_area_t na = { (lv_coord_t)(left ? tx : tx - tw), (lv_coord_t)ty, (lv_coord_t)(left ? tx + tw : tx), (lv_coord_t)(ty + lh) };
         ld.color = lv_color_hex(NODE_COL[i]);
@@ -332,7 +381,7 @@ static void ef_draw(lv_event_t * e) {
         }
     }
 
-    /* the house: a ring of sun (yellow) and grid (blue) around it */
+    /* the house: a ring of sun (yellow), battery (purple) and grid (blue) around it */
     {
         int cx = ox + g.hx, cy = oy + g.hy, r = g.rh;
         lv_draw_rect_dsc_t rd; lv_draw_rect_dsc_init(&rd);
@@ -342,15 +391,20 @@ static void ef_draw(lv_event_t * e) {
         lv_draw_arc_dsc_t ad; lv_draw_arc_dsc_init(&ad);
         ad.width = s->big ? 8 : 5; ad.rounded = 0;
         lv_point_t ctr = { (lv_coord_t)cx, (lv_coord_t)cy };
-        int sun_deg = (int)(d->share_sun * 360.0f + 0.5f);
         if (d->home_w + d->ev_w > 1) {
-            /* a whole ring is 0..360: 270..270 would draw nothing */
-            if (sun_deg >= 360 || sun_deg <= 0) {
-                ad.color = lv_color_hex(NODE_COL[sun_deg > 0 ? N_SUN : N_GRID]);
-                lv_draw_arc(dc, &ad, &ctr, (uint16_t)r, 0, 360);
-            } else {
-                ad.color = lv_color_hex(NODE_COL[N_GRID]); lv_draw_arc(dc, &ad, &ctr, (uint16_t)r, (uint16_t)((270 + sun_deg) % 360), 270);
-                ad.color = lv_color_hex(NODE_COL[N_SUN]);  lv_draw_arc(dc, &ad, &ctr, (uint16_t)r, 270, (uint16_t)((270 + sun_deg) % 360));
+            /* clockwise from the top: sun, battery, grid. A whole ring is 0..360: 270..270
+             * would draw nothing. */
+            int deg[3] = { (int)(d->share_sun * 360.0f + 0.5f), (int)(d->share_bat * 360.0f + 0.5f), 0 };
+            if (deg[0] + deg[1] > 360) deg[1] = 360 - deg[0];
+            deg[2] = 360 - deg[0] - deg[1];
+            static const int WHO[3] = { N_SUN, N_BAT, N_GRID };
+            int at = 270;
+            for (int k = 0; k < 3; k++) {
+                if (deg[k] <= 0) continue;
+                ad.color = lv_color_hex(NODE_COL[WHO[k]]);
+                if (deg[k] >= 360) lv_draw_arc(dc, &ad, &ctr, (uint16_t)r, 0, 360);
+                else lv_draw_arc(dc, &ad, &ctr, (uint16_t)r, (uint16_t)(at % 360), (uint16_t)((at + deg[k]) % 360));
+                at += deg[k];
             }
         } else {
             ad.color = lv_color_hex(THEME_BORDER);
@@ -359,13 +413,16 @@ static void ef_draw(lv_event_t * e) {
         lv_draw_label_dsc_t ld; lv_draw_label_dsc_init(&ld);
         ld.font = s->big ? &lv_font_montserrat_24 : &lv_font_montserrat_16; ld.color = lv_color_hex(THEME_TEXT_HI);
         ld.align = LV_TEXT_ALIGN_CENTER;
-        int lh = lv_font_get_line_height(ld.font);
-        lv_area_t la = { (lv_coord_t)(cx - r), (lv_coord_t)(cy - r / 2 - lh / 2), (lv_coord_t)(cx + r), (lv_coord_t)(cy - r / 2 + lh / 2) };
-        lv_draw_label(dc, &ld, &la, LV_SYMBOL_HOME, NULL);
         fmt_w(b1, sizeof b1, d->home_w);
         const lv_font_t * fh = fit_font(b1, r * 2 - (int)ad.width * 2 - SX(6), s->big ? 28 : 18);
-        text_at(dc, fh, THEME_TEXT_HI, cx, cy - lv_font_get_line_height(fh) / 3, r * 2, b1);
-        if (s->big) text_at(dc, fn, THEME_TEXT_DIM, cx, cy + r + SY(8), SX(200), tr("Huis", "Home"));
+        /* the house symbol over the watts, the two centred together */
+        int lh = lv_font_get_line_height(ld.font), th = lv_font_get_line_height(fh);
+        int top = cy - (lh + th) / 2;
+        lv_area_t la = { (lv_coord_t)(cx - r), (lv_coord_t)top, (lv_coord_t)(cx + r), (lv_coord_t)(top + lh) };
+        lv_draw_label(dc, &ld, &la, LV_SYMBOL_HOME, NULL);
+        text_at(dc, fh, THEME_TEXT_HI, cx, top + lh - 2, r * 2, b1);
+        if (s->big && !d->have[N_BAT])   /* with a battery its line runs there */
+            text_at(dc, fn, THEME_TEXT_DIM, cx, cy + r + SY(8), SX(200), tr("Huis", "Home"));
     }
 }
 
@@ -375,7 +432,7 @@ static void ef_tick(lv_timer_t * t) {
     ef_t * s = lv_obj_get_user_data(o);
     if (!s || !lv_obj_is_visible(o)) return;
     geo_t g;
-    geo(o, s->big, &g);
+    geo(o, s->big, s->d.have[N_BAT], &g);
     float dt = t->period / 1000.0f;
     for (int i = 0; i < N_NODES; i++) {
         float w = s->d.have[i] ? flow_w(&s->d, i) : 0;
@@ -490,31 +547,72 @@ static void page_del(lv_event_t * e) {
     g_page_ef = NULL; g_page_root = NULL; g_ev_popup = NULL;   /* the popup goes with the page */
 }
 
-/* the EV charger: a Home Assistant entity or a Domoticz device, or none.
- * The themed popup of the layout editors (le_popup), so it looks like the rest. */
+/* Where a value comes from: a Home Assistant entity or a Domoticz device, or none (the EV
+ * charger's power, the battery's power, its charge level). The themed popup of the layout
+ * editors (le_popup), so it looks like the rest. */
+static int g_src_slot;                           /* TILE_EXT_EFLOW / _EBAT / _ESOC */
 static void ev_popup_close(void) { if (g_ev_popup) { lv_obj_del(g_ev_popup); g_ev_popup = NULL; } }
-static void ev_none(lv_event_t * e) {
+static void src_none(lv_event_t * e) {
     (void)e; ev_popup_close();
-    tile_ext_bind(TILE_EXT_EFLOW, TEXT_NONE, NULL, NULL);
+    tile_ext_bind(g_src_slot, TEXT_NONE, NULL, NULL);
     if (g_page_ef) ef_refresh(g_page_ef);
 }
-static void ev_dz(lv_event_t * e) { (void)e; ev_popup_close(); screen_ext_picker_open_tile(TILE_EXT_EFLOW, 1); }
-static void ev_ha(lv_event_t * e) { (void)e; ev_popup_close(); screen_ext_picker_open_tile(TILE_EXT_EFLOW, 0); }
+static void src_dz(lv_event_t * e) { (void)e; ev_popup_close(); screen_ext_picker_open_tile(g_src_slot, 1); }
+static void src_ha(lv_event_t * e) { (void)e; ev_popup_close(); screen_ext_picker_open_tile(g_src_slot, 0); }
+static void src_popup(int slot, const char * title, const char * what) {
+    char cur[160], body[300];
+    g_src_slot = slot;
+    tile_ext_describe(slot, cur, sizeof cur);
+    snprintf(body, sizeof body, "%s %s", what, cur[0] ? cur : tr("Nu: geen", "Now: none"));
+    g_ev_popup = le_popup(g_page_root, title, body,
+                          tr("Geen", "None"), src_none, "Domoticz", src_dz, "Home Assistant", src_ha);
+}
 static void on_ev_btn(lv_event_t * e) {
     (void)e;
     if (g_ev_popup || !g_page_root) return;
-    char cur[160], body[256];
-    tile_ext_describe(TILE_EXT_EFLOW, cur, sizeof cur);
-    snprintf(body, sizeof body, "%s %s",
-             tr("Vermogen van de laadpaal (W of kW).", "The charger's power (W or kW)."),
-             cur[0] ? cur : tr("Nu: geen", "Now: none"));
-    g_ev_popup = le_popup(g_page_root, tr("EV-lader", "EV charger"), body,
-                          tr("Geen", "None"), ev_none, "Domoticz", ev_dz, "Home Assistant", ev_ha);
+    src_popup(TILE_EXT_EFLOW, tr("EV-lader", "EV charger"),
+              tr("Vermogen van de laadpaal (W of kW).", "The charger's power (W or kW)."));
 }
+
+/* the home battery: its power, its charge level, and which sign is discharging */
+static void bat_menu(void);
+static void bat_power(lv_event_t * e) {
+    (void)e; ev_popup_close();
+    src_popup(TILE_EXT_EBAT, tr("Thuisbatterij", "Home battery"),
+              tr("Vermogen van de batterij (W of kW).", "The battery's power (W or kW)."));
+}
+static void bat_soc(lv_event_t * e) {
+    (void)e; ev_popup_close();
+    src_popup(TILE_EXT_ESOC, tr("Thuisbatterij", "Home battery"),
+              tr("Laadniveau van de batterij (%).", "The battery's charge level (%)."));
+}
+static void bat_flip(lv_event_t * e) {
+    (void)e; ev_popup_close();
+    settings.eflow_bat_inv = !settings.eflow_bat_inv;
+    settings_save();
+    if (g_page_ef) ef_refresh(g_page_ef);
+    bat_menu();                                  /* again, with the new sign */
+}
+static void bat_menu(void) {
+    if (g_ev_popup || !g_page_root) return;
+    char p[160], c[160], body[420];
+    tile_ext_describe(TILE_EXT_EBAT, p, sizeof p);
+    tile_ext_describe(TILE_EXT_ESOC, c, sizeof c);
+    snprintf(body, sizeof body, "%s %s\n%s %s\n%s",
+             tr("Vermogen:", "Power:"), p[0] ? p : tr("geen", "none"),
+             tr("Laadniveau:", "Charge level:"), c[0] ? c : tr("geen", "none"),
+             settings.eflow_bat_inv ? tr("Positief vermogen = laden.", "Positive power = charging.")
+                                    : tr("Positief vermogen = ontladen.", "Positive power = discharging."));
+    g_ev_popup = le_popup(g_page_root, tr("Thuisbatterij", "Home battery"), body,
+                          tr("Omdraaien", "Flip sign"), bat_flip, tr("Laadniveau", "Charge level"), bat_soc,
+                          tr("Vermogen", "Power"), bat_power);
+}
+static void on_bat_btn(lv_event_t * e) { (void)e; bat_menu(); }
 
 static lv_obj_t * page_build(void) {
     ui_page_t pg = ui_page_create(tr("Energiestroom", "Energy flow"), 0);
     ui_page_add_button(&pg, tr("EV-lader", "EV charger"), on_ev_btn, NULL);
+    ui_page_add_button(&pg, tr("Thuisbatterij", "Home battery"), on_bat_btn, NULL);
     g_page_root = pg.root;
     lv_obj_update_layout(pg.root);
     int w = lv_obj_get_width(pg.content), h = lv_obj_get_height(pg.content);
@@ -532,6 +630,7 @@ void eflow_open_page(void) { ui_push_owned(page_build()); }
 lv_obj_t * eflow_sim_page(void) {
     lv_obj_t * p = page_build();
     if (getenv("SIM_EFLOW_EV")) on_ev_btn(NULL);     /* the EV-lader question, for screenshots */
+    if (getenv("SIM_EFLOW_BAT")) bat_menu();         /* the battery menu */
     return p;
 }
 #endif

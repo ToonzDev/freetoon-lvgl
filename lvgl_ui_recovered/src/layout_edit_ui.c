@@ -467,6 +467,9 @@ lv_obj_t * le_popup(lv_obj_t * parent, const char * title, const char * body,
     lv_obj_set_style_text_font(b, UI_FONT_BODY, 0);
     lv_obj_set_style_text_color(b, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, 42);
+    lv_obj_update_layout(card);
+    int extra = lv_obj_get_height(b) - 2 * lv_font_get_line_height(UI_FONT_BODY);
+    if (extra > 0) { lv_obj_set_height(card, 190 + extra); lv_obj_center(card); }   /* a longer text */
 
     lv_obj_t * row = lv_obj_create(card);
     lv_obj_remove_style_all(row);

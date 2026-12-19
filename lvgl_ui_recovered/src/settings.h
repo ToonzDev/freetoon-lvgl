@@ -566,6 +566,12 @@ typedef struct {
      * "" = none. Chosen on its full page (the HA / Domoticz picker, tile_ext entry
      * TILE_EXT_EFLOW). */
     char  eflow_ev[96];
+    /* The Energiestroom tile's home battery: its power and (optional) charge level in %, both
+     * "ha:<entity_id>" / "dz:<idx>" like eflow_ev ("" = none; tile_ext TILE_EXT_EBAT / _ESOC).
+     * eflow_bat_inv: 0 = a positive power is discharging (to the house), 1 = charging. */
+    char  eflow_bat[96];
+    char  eflow_soc[96];
+    int   eflow_bat_inv;
 } settings_t;
 
 #define FORECAST_AUTO   0

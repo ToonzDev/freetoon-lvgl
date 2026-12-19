@@ -26,10 +26,19 @@ static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
 static tile_ext_t g_cache[TILE_EXT_ALL];
 static int        g_fetched[TILE_EXT_ALL];   /* fetched since bound (else "dirty") */
 
+/* the settings field of an entry that is no tile slot (the Energiestroom tile's values) */
+static char * extra_field(int slot, size_t * sz) {
+    char * f = slot == TILE_EXT_EFLOW ? settings.eflow_ev : slot == TILE_EXT_EBAT ? settings.eflow_bat
+             : slot == TILE_EXT_ESOC ? settings.eflow_soc : NULL;
+    if (f && sz) *sz = sizeof settings.eflow_ev;        /* all three are char[96] */
+    return f;
+}
+
 /* settings value "ha:<id>" / "dz:<idx>" -> kind + id */
 static int parse_bind(int slot, char * id, size_t n) {
-    if (slot == TILE_EXT_EFLOW) {                /* the Energiestroom tile's EV value: no tile slot */
-        const char * v = settings.eflow_ev;
+    if (slot >= TILE_EXT_SLOTS) {                /* the Energiestroom tile's values: no tile slot */
+        const char * v = extra_field(slot, NULL);
+        if (!v) return TEXT_NONE;
         int k = !strncmp(v, "ha:", 3) ? TEXT_HA : !strncmp(v, "dz:", 3) ? TEXT_DZ : TEXT_NONE;
         if (k && id) snprintf(id, n, "%s", v + 3);
         return k && v[3] ? k : TEXT_NONE;
@@ -51,8 +60,9 @@ int tile_ext_kind(int slot) { return parse_bind(slot, NULL, 0); }
 
 void tile_ext_bind(int slot, int kind, const char * id, const char * name) {
     if (slot < 0 || slot >= TILE_EXT_ALL) return;
-    char * field = slot == TILE_EXT_EFLOW ? settings.eflow_ev : settings.tile_slot_ext[slot];
-    size_t fsz = slot == TILE_EXT_EFLOW ? sizeof settings.eflow_ev : sizeof settings.tile_slot_ext[slot];
+    size_t fsz = sizeof settings.tile_slot_ext[0];
+    char * field = slot >= TILE_EXT_SLOTS ? extra_field(slot, &fsz) : settings.tile_slot_ext[slot];
+    if (!field) return;
     pthread_mutex_lock(&g_mtx);
     memset(&g_cache[slot], 0, sizeof g_cache[slot]);
     g_fetched[slot] = 0;
@@ -66,7 +76,7 @@ void tile_ext_bind(int slot, int kind, const char * id, const char * name) {
         field[0] = 0;
     }
     pthread_mutex_unlock(&g_mtx);
-    if (slot == TILE_EXT_EFLOW) settings_save();                   /* no tile slot to bind */
+    if (slot >= TILE_EXT_SLOTS) settings_save();                   /* no tile slot to bind */
     else tile_slots_bind(slot, kind != TEXT_NONE ? "local:ext" : "");   /* saves the settings */
     if (kind == TEXT_HA) ha_tiles_refresh_async();
     if (kind == TEXT_DZ) domoticz_tiles_refresh_async();
