@@ -108,7 +108,6 @@ static int seasonal_test(const char * outdir) {
         { 2027,  2, 14, 12, ANIM_EFFECT_HEARTS,    "hearts" },
         { 2026, 12, 24, 12, ANIM_EFFECT_CHRISTMAS, "christmas-24dec" },
         { 2026, 12, 26, 12, ANIM_EFFECT_CHRISTMAS, "christmas-26dec" },
-        { 2027,  1,  3, 12, ANIM_EFFECT_SNOW,      "snow" },
         { 2026, 12, 31, 19, ANIM_EFFECT_FIREWORKS, "fireworks-eve" },
         { 2027,  1,  1,  2, ANIM_EFFECT_FIREWORKS, "fireworks-newyear" },
         { 2027,  3, 28, 12, ANIM_EFFECT_EASTER,    "easter-sunday" },
@@ -181,6 +180,43 @@ static int seasonal_test(const char * outdir) {
     settings.anim_seasonal_enabled = 1; settings.anim_enabled = 0;
     sea_set(2028, 12, 5, 12, 0); sea_wait(15); sea_settle();
     SEA_CHECK(!anim_overlay_is_active(), "animations off: nothing may start");
+
+    /* 5b. Snow by the weather (#141): on an ordinary day snow starts when it snows now or the next
+     * 3-hour slot has snow, plays on for an hour after the snow is gone, then stops; a second shower
+     * the same day plays again; stopped by the user it stays stopped. 2-5 Jan is no snow date any more. */
+    sea_stop(); settings.anim_enabled = 1;
+    {
+        char ci[8], h1[8];
+        snprintf(ci, sizeof ci, "%s", weather_state.current_icon);
+        snprintf(h1, sizeof h1, "%s", weather_state.hours[1].icon);
+        int conn = weather_state.connected, hc = weather_state.hour_count;
+        weather_state.connected = 1; weather_state.hour_count = 6;
+        strcpy(weather_state.current_icon, "a"); strcpy(weather_state.hours[1].icon, "a");
+        sea_set(2030, 1, 3, 12, 0); sea_wait(30); sea_settle();
+        SEA_CHECK(!anim_overlay_is_active(), "3 Jan without snow: nothing may play, got %s", sea_now());
+        sea_set(2030, 1, 15, 10, 0);
+        strcpy(weather_state.current_icon, "t");                     /* it snows */
+        sea_wait(6); sea_settle();
+        SEA_CHECK(anim_overlay_get_current() == ANIM_EFFECT_SNOW, "snowing: snow expected, got %s", sea_now());
+        snprintf(path, sizeof path, "%s/snow-weather.ppm", outdir);
+        dump_ppm(path);
+        strcpy(weather_state.current_icon, "a");                     /* it stops */
+        sea_wait(40); sea_settle();
+        SEA_CHECK(anim_overlay_get_current() == ANIM_EFFECT_SNOW, "40 min after the snow: snow must still play, got %s", sea_now());
+        sea_wait(30); sea_settle();
+        SEA_CHECK(!anim_overlay_is_active(), "70 min after the snow: snow must have stopped, got %s", sea_now());
+        strcpy(weather_state.hours[1].icon, "u");                    /* snow expected in the next slot */
+        sea_wait(6); sea_settle();
+        SEA_CHECK(anim_overlay_get_current() == ANIM_EFFECT_SNOW, "snow expected later today: snow expected again, got %s", sea_now());
+        anim_overlay_stop(); sea_wait(20); sea_settle();
+        SEA_CHECK(!anim_overlay_is_active(), "snow stopped by the user: it must stay stopped, got %s", sea_now());
+        weather_state.connected = 0; strcpy(weather_state.current_icon, "t");
+        sea_set(2030, 1, 20, 12, 0); sea_wait(15); sea_settle();
+        SEA_CHECK(!anim_overlay_is_active(), "no weather connection: no snow, got %s", sea_now());
+        snprintf(weather_state.current_icon, sizeof weather_state.current_icon, "%s", ci);
+        snprintf(weather_state.hours[1].icon, sizeof weather_state.hours[1].icon, "%s", h1);
+        weather_state.connected = conn; weather_state.hour_count = hc;
+    }
 
     /* 6. Bouncing balls: they stay on screen, land on tiles and on the floor, never end up inside a tile. */
     sea_stop(); settings.anim_enabled = 1; sea_set(2028, 6, 1, 12, 0);
@@ -271,7 +307,7 @@ static int seasonal_test(const char * outdir) {
     SEA_CHECK(anim_overlay_garland_count() == 0, "garland: %d flags shown with confetti", anim_overlay_garland_count());
     sea_stop(); sea_settle();
 
-    /* 7c. Christmas: snow only (no presents), lights, ornaments and star toppers. The ornaments
+    /* 7c. Christmas: the Snow effect (flakes, dots that pile up), lights, ornaments and star toppers. The ornaments
      * keep clear of the lights band and of every text, button and picture; the lights change
      * only every 6 to 10 s; nothing is left after stopping. */
     sea_stop(); sea_set(2028, 12, 25, 12, 0);
@@ -287,7 +323,7 @@ static int seasonal_test(const char * outdir) {
 #ifdef TOON1
         SEA_CHECK(nf >= 1 && nf <= 4, "christmas: %d flakes on a Toon 1 (4 wanted)", nf);
 #else
-        SEA_CHECK(nf >= 1 && nf <= 8, "christmas: %d flakes (8 wanted)", nf);
+        SEA_CHECK(nf >= 1 && nf <= 6, "christmas: %d flakes (6 wanted)", nf);
 #endif
         for (int i = 0; i < 8; i++) {
             int b[4], r[4];
@@ -308,12 +344,20 @@ static int seasonal_test(const char * outdir) {
         for (int i = 0; i < 30000 / 35; i++) { lv_tick_inc(35); lv_timer_handler(); }
         anim_overlay_xmas_stats(NULL, NULL, NULL, &ls1);
         SEA_CHECK(ls1 - ls0 >= 2 && ls1 - ls0 <= 5, "christmas: the lights changed %d times in 30 s", ls1 - ls0);
+        int cells;
+        anim_overlay_snow_stats(&cells, NULL, NULL, NULL, NULL);
+        SEA_CHECK(cells >= 3, "christmas: after 30 s only %d cells of snow lie (the snow must pile up as with Snow)", cells);
+        snprintf(path, sizeof path, "%s/christmas-piles.ppm", outdir);
+        dump_ppm(path);
     }
     sea_stop();
     {
         int no, nt, nbulb;
         anim_overlay_xmas_stats(&no, &nt, &nbulb, NULL);
         SEA_CHECK(no + nt + nbulb == 0, "christmas: %d decorations left after stopping", no + nt + nbulb);
+        int cells;
+        anim_overlay_snow_stats(&cells, NULL, NULL, NULL, NULL);
+        SEA_CHECK(cells == 0, "christmas: %d cells of snow left after stopping", cells);
     }
     sea_stop(); sea_settle();
 

@@ -10,6 +10,7 @@
  */
 #include "anim_overlay.h"
 #include "anim_seasonal.h"
+#include "weather.h"
 #include "settings.h"
 #include "display.h"
 #include "screens.h"
@@ -280,6 +281,31 @@ static time_t (*s_clock)(void) = NULL;
 static time_t anim_now(void) { return s_clock ? s_clock() : time(NULL); }
 void anim_overlay_set_clock(time_t (*clock_fn)(void)) { s_clock = clock_fn; }
 
+/* Snow by the weather: it snows now (the current hour's icon) or the forecast's
+ * next 3-hour slot has snow. Once seen, it counts for SNOW_HOLD_S more, so a
+ * short break in the snow (or an icon that flips back and forth) does not stop
+ * and restart the effect. */
+#define SNOW_HOLD_S (60 * 60)
+static time_t s_snow_seen = 0;
+static int snow_weather(time_t now) {
+    int snow = 0;
+    weather_lock();
+    if (weather_state.connected)
+        snow = anim_icon_is_snow(weather_state.current_icon) ||
+               (weather_state.hour_count > 1 && anim_icon_is_snow(weather_state.hours[1].icon));
+    weather_unlock();
+    if (snow) s_snow_seen = now;
+    return s_snow_seen != 0 && now >= s_snow_seen && now - s_snow_seen < SNOW_HOLD_S;
+}
+
+/* What the seasonal switch plays now: the calendar first (Christmas brings its
+ * own snow), else snow when the weather has it. */
+static anim_effect_t seasonal_now(const struct tm * tm, time_t now) {
+    anim_effect_t e = anim_seasonal_effect(tm);
+    if (e == ANIM_EFFECT_NONE && snow_weather(now)) e = ANIM_EFFECT_SNOW;
+    return e;
+}
+
 static uint32_t s_tick_counter = 0;
 static particle_t s_particles[MAX_PARTICLES];
 static volatile int s_pending_effect = -1;
@@ -454,7 +480,8 @@ static void spawn_snow(particle_t * p, int stagger) {
     p->active = 1;
     /* Crystalline 6-fold snowflake asset: 64x64 native, in four sizes (35px to 60px) */
     p->flake = 1;
-    p->sf_zi = (s_current_effect == ANIM_EFFECT_SNOW) ? rand() % 2 : rand() % SF_SIZES;   /* snow: the two smaller sizes */
+    p->sf_zi = (s_current_effect == ANIM_EFFECT_SNOW || s_current_effect == ANIM_EFFECT_CHRISTMAS)
+             ? rand() % 2 : rand() % SF_SIZES;   /* snow and Christmas: the two smaller sizes */
     p->sf_ai = -1;
     int zoom = SF_ZOOM[p->sf_zi];
     p->base_w = (64 * zoom) / 256;
@@ -529,11 +556,6 @@ static void spawn_present(particle_t * p, int stagger) {
 
     lv_obj_set_size(p->cont, p->base_w + 12, p->base_h + 12);
     lv_obj_clear_flag(p->cont, LV_OBJ_FLAG_HIDDEN);
-}
-
-/* Christmas: only snowflakes. The lights, ornaments and toppers (anim_xmas.inc) carry the rest. */
-static void spawn_christmas(particle_t * p, int stagger) {
-    spawn_snow(p, stagger);
 }
 
 static void spawn_leaf(particle_t * p, int stagger) {
@@ -645,7 +667,7 @@ static void anim_timer_tick(lv_timer_t * timer) {
                 /* A seasonal window that runs on past midnight (fireworks into 1 Jan,
                  * Christmas, Easter Monday): carry on into the new day instead of a gap
                  * until the next seasonal check. */
-                if (settings.anim_seasonal_enabled && anim_seasonal_effect(&tm_now) == s_current_effect) {
+                if (settings.anim_seasonal_enabled && seasonal_now(&tm_now, now_sec) == s_current_effect) {
                     s_active_day = tm_now.tm_yday;
                 } else {
                     anim_overlay_stop();
@@ -714,7 +736,8 @@ static void anim_step(void) {
             lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
         }
     }
-    else if (s_current_effect == ANIM_EFFECT_SNOW) {
+    else if (s_current_effect == ANIM_EFFECT_SNOW || s_current_effect == ANIM_EFFECT_CHRISTMAS) {
+        /* Christmas is the Snow effect (piles included) with the decorations of anim_xmas.inc on top. */
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
@@ -735,6 +758,7 @@ static void anim_step(void) {
             lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
         }
         sn_step();
+        if (s_current_effect == ANIM_EFFECT_CHRISTMAS) xmas_step();
     }
     else if (s_current_effect == ANIM_EFFECT_SINT) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
@@ -755,32 +779,6 @@ static void anim_step(void) {
             }
             lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
         }
-    }
-    else if (s_current_effect == ANIM_EFFECT_CHRISTMAS) {
-        for (int i = 0; i < MAX_PARTICLES; i++) {
-            particle_t * p = &s_particles[i];
-            if (!p->active) continue;
-            p->y += p->vy * TSCALE;
-            float sway = sinf(p->phase + (float)s_tick_counter * TSCALE * p->freq);
-            p->x = p->base_x + p->amp * sway;
-
-            if (p->flake) {
-                p->tumble_angle += p->tumble_speed * TSCALE;
-                int angle_tenth_deg = (int)(p->tumble_angle * (1800.0f / (float)M_PI));
-                while (angle_tenth_deg >= 3600) angle_tenth_deg -= 3600;
-                while (angle_tenth_deg < 0) angle_tenth_deg += 3600;
-                snowflake_set_angle(p, angle_tenth_deg);
-            } else {
-                int angle_tenth_deg = (int)(sway * 160.0f);
-                rot_set_angle(p, angle_tenth_deg);
-            }
-
-            if (p->y > DISP_VER + SUNI(20)) {
-                spawn_christmas(p, 0);
-            }
-            lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
-        }
-        xmas_step();
     }
     else if (s_current_effect == ANIM_EFFECT_LEAVES) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
@@ -957,7 +955,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
     if (effect == ANIM_EFFECT_BALLOONS) garland_start(); else if (s_gl_on) garland_stop();
     if (effect == ANIM_EFFECT_CHRISTMAS) xmas_start(); else if (s_xm_on) xmas_stop();
     if (effect != ANIM_EFFECT_FIREWORKS && s_fw_on) fw_stop();
-    if (effect == ANIM_EFFECT_SNOW) sn_start(); else if (s_sn_on) sn_stop();
+    if (effect == ANIM_EFFECT_SNOW || effect == ANIM_EFFECT_CHRISTMAS) sn_start(); else if (s_sn_on) sn_stop();
     if (effect == ANIM_EFFECT_BALLS) { balls_refresh_rects(); s_hits_tile = s_hits_floor = s_balls_dropped = s_balls_heavy = 0; }
     if (effect == ANIM_EFFECT_EASTER || effect == ANIM_EFFECT_BLOCKS) { plats_refresh(); s_walk_best_top = 100000; s_walk_jumps_up = 0; }
     if (duration_sec < 0) duration_sec = settings.anim_duration_sec > 0 ? settings.anim_duration_sec : 25;
@@ -993,10 +991,8 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
         active_limit = 8;                 /* 4 on a Toon 1 */
     } else if (effect == ANIM_EFFECT_EASTER) {
         active_limit = 6;                 /* six bunnies (4 on a Toon 1: halved, at least 4) */
-    } else if (effect == ANIM_EFFECT_SNOW) {
+    } else if (effect == ANIM_EFFECT_SNOW || effect == ANIM_EFFECT_CHRISTMAS) {
         active_limit = 6;                 /* a few big flakes (4 on a Toon 1), all day and started by hand; the dots do the rest */
-    } else if (effect == ANIM_EFFECT_CHRISTMAS) {
-        active_limit = (s_stop_tick == 0) ? 8 : 20;     /* all day: 8 flakes (4 on a Toon 1); the decorations cost about one more */
     } else if (s_stop_tick == 0) {
         if (effect == ANIM_EFFECT_HEARTS) active_limit = 12;
         else if (effect == ANIM_EFFECT_LEAVES) active_limit = 12;
@@ -1017,11 +1013,10 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
         else if (effect == ANIM_EFFECT_EASTER)      spawn_bunny(&s_particles[i], i);
         else if (effect == ANIM_EFFECT_BALLS)       spawn_ball(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_BLOCKS)      spawn_blocks(&s_particles[i], i);
-        else if (effect == ANIM_EFFECT_SNOW)        spawn_snow(&s_particles[i], 1);
+        else if (effect == ANIM_EFFECT_SNOW || effect == ANIM_EFFECT_CHRISTMAS) spawn_snow(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_LEAVES)      spawn_leaf(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_HEARTS)      spawn_heart(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_SINT)        spawn_present(&s_particles[i], 1);
-        else if (effect == ANIM_EFFECT_CHRISTMAS)   spawn_christmas(&s_particles[i], 1);
     }
     for (int i = active_limit; i < MAX_PARTICLES; i++) {
         s_particles[i].active = 0;
@@ -1155,19 +1150,24 @@ void anim_overlay_check_seasonal(void) {
     struct tm tm;
     localtime_r(&now, &tm);
 
-    anim_effect_t eff = anim_seasonal_effect(&tm);
+    anim_effect_t eff = seasonal_now(&tm, now);
 
     /* The window of a seasonal effect that began inside a day has closed (fireworks
-     * stop at 06:00 on 1 Jan): end it, unless the user has started something else. */
+     * stop at 06:00 on 1 Jan, the snow has stopped for an hour): end it, unless the
+     * user has started something else. Closed by itself, the day's turn is given
+     * back, so a second snow shower later that day plays again. */
     static anim_effect_t s_seasonal_running = ANIM_EFFECT_NONE;
+    static int s_done_year = -1, s_done_yday = -1, s_done_effect = -1;
     if (s_seasonal_running != ANIM_EFFECT_NONE) {
-        if (s_current_effect == s_seasonal_running && eff != s_seasonal_running) anim_overlay_stop();
+        if (s_current_effect == s_seasonal_running && eff != s_seasonal_running) {
+            anim_overlay_stop();
+            s_done_effect = -1;
+        }
         if (s_current_effect != s_seasonal_running || eff != s_seasonal_running) s_seasonal_running = ANIM_EFFECT_NONE;
     }
     if (eff == ANIM_EFFECT_NONE) return;
 
     /* Once per effect and day: if the user stops it, it stays stopped. */
-    static int s_done_year = -1, s_done_yday = -1, s_done_effect = -1;
     if (tm.tm_year == s_done_year && tm.tm_yday == s_done_yday && (int)eff == s_done_effect) return;
 
     /* Already playing (carried on past midnight): today's turn is this one. */

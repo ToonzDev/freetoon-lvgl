@@ -29,7 +29,6 @@ anim_effect_t anim_seasonal_effect(const struct tm * tm) {
     if (mon == 12 && mday == 5)                return ANIM_EFFECT_SINT;
     if (mon == 2 && mday == 14)                return ANIM_EFFECT_HEARTS;
     if (mon == 12 && mday >= 24 && mday <= 26) return ANIM_EFFECT_CHRISTMAS;
-    if (mon == 1 && mday >= 2 && mday <= 5)    return ANIM_EFFECT_SNOW;
 
     /* Easter Sunday and Easter Monday. */
     int ey = easter_yday(tm->tm_year + 1900);
@@ -40,4 +39,13 @@ anim_effect_t anim_seasonal_effect(const struct tm * tm) {
         return ANIM_EFFECT_KINGSDAY;
 
     return ANIM_EFFECT_NONE;
+}
+
+/* Buienradar's snow codes, as wxicon.c draws them: i, t, u, v, w. */
+int anim_icon_is_snow(const char * icon) {
+    if (!icon) return 0;
+    switch (icon[0]) {
+        case 'i': case 't': case 'u': case 'v': case 'w': return 1;
+        default: return 0;
+    }
 }

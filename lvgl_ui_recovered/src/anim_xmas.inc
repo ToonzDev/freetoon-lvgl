@@ -8,10 +8,11 @@
  *   now: never on the lights, never on a text, button or picture, never on each other.
  * - Star toppers: a star on a thin stick on the first letter of a few big texts, sized by
  *   the letter. One of them twinkles now and then (about every 10 s).
- * - Snow: the normal flakes of the overlay plus a few tiny dots.
+ * - Snow: the Snow effect itself (anim_snow.inc: flakes, dots, snow that piles up); this
+ *   file only adds the decorations.
  *
  * Cost: everything is drawn once as small pictures and then only moved or swapped when it
- * changes (a bulb every ~8 s, a twinkle every ~10 s, the dots every other tick). Whole
+ * changes (a bulb every ~8 s, a twinkle every ~10 s). Whole
  * numbers only while it runs: a Toon 1 has no floating point unit. */
 
 #define XU (16 * DISP_HOR / 800)       /* 1/16 pixel per design unit; designs are in half pixels of an 800 px screen */
@@ -24,17 +25,10 @@
 #define XM_BULBS     (XM_SWAGS * XM_PER_SWAG)
 #define XM_ORN_MAX   8
 #define XM_TOP_MAX   5
-#define XM_DOTS_MAX  48
 #define XM_RECTS     64
 #define XM_TILES     16
 #define XM_LABELS    24
 #define XM_SLOTS     15                /* 10 ball colours, star, bell, heart, gingerbread man, cane */
-
-#ifdef TOON1
-#define XM_DOTS 24
-#else
-#define XM_DOTS 32
-#endif
 
 static const uint32_t XM_BALL[10] = {
     0xdc2828, 0x28aa50, 0xfac828, 0x3c82f0, 0x9646c8, 0xf064aa, 0xc8cdd7, 0xfa821e, 0x1eaaaa, 0xf5f5fa
@@ -244,10 +238,6 @@ static lv_obj_t * s_xspark_img = NULL;
 static lv_obj_t * s_xbulb[XM_BULBS];
 static lv_obj_t * s_xrope[XM_SWAGS];
 static lv_point_t s_xpts[XM_SWAGS][XM_PER_SWAG + 2];
-static lv_obj_t * s_xdot[XM_DOTS_MAX];
-static int16_t s_xdot_x[XM_DOTS_MAX], s_xdot_y[XM_DOTS_MAX];
-static uint8_t s_xdot_sp[XM_DOTS_MAX], s_xdot_ph[XM_DOTS_MAX], s_xdot_sz[XM_DOTS_MAX];
-static int8_t s_xsin[GL_TAB];
 static int s_xm_on = 0;
 static int s_xm_ntops = 0, s_xm_norns = 0, s_xm_orn_seq = 0;
 static int s_xm_pat = 0;                   /* light pattern step */
@@ -390,49 +380,6 @@ static void xm_lights_build(void) {
             lv_obj_clear_flag(s_xbulb[i], LV_OBJ_FLAG_HIDDEN);
             xm_lights_color(i);
         }
-    }
-}
-
-/* ---- the snow dots ---- */
-static void xm_dot_respawn(int i, int top) {
-    s_xdot_x[i] = (int16_t)(5 + xm_rand() % (uint32_t)(DISP_HOR - 10));
-    s_xdot_y[i] = (int16_t)(top ? -4 - (int)(xm_rand() % 20u) : (int)(xm_rand() % (uint32_t)DISP_VER));
-    s_xdot_sp[i] = (uint8_t)(1 + (xm_rand() & 1));
-    s_xdot_ph[i] = (uint8_t)(xm_rand() % GL_TAB);
-    s_xdot_sz[i] = (uint8_t)(2 + xm_rand() % 3u);
-    lv_obj_set_size(s_xdot[i], s_xdot_sz[i], s_xdot_sz[i]);
-}
-
-static void xm_dots_build(void) {
-    for (int i = 0; i < XM_DOTS; i++) {
-        if (!s_xdot[i]) {
-            s_xdot[i] = lv_obj_create(s_overlay);
-            lv_obj_remove_style_all(s_xdot[i]);
-            lv_obj_clear_flag(s_xdot[i], LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_set_style_bg_opa(s_xdot[i], LV_OPA_COVER, 0);
-            lv_obj_set_style_bg_color(s_xdot[i], lv_color_hex(0xebf0ff), 0);
-            lv_obj_set_style_radius(s_xdot[i], LV_RADIUS_CIRCLE, 0);
-        }
-        xm_dot_respawn(i, 0);
-        lv_obj_set_pos(s_xdot[i], s_xdot_x[i], s_xdot_y[i]);
-        lv_obj_clear_flag(s_xdot[i], LV_OBJ_FLAG_HIDDEN);
-    }
-}
-
-/* LVGL keeps at most LV_INV_BUF_SIZE (32) dirty areas per frame; one more and it redraws the
- * WHOLE screen. Every moved dot makes two (where it was, where it is), so only a few dots
- * move per tick, in turn, each a bigger step: XM_DOT_BATCH dots per tick. */
-#define XM_DOT_BATCH 6
-static void xm_dots_step(void) {
-    static int next = 0;
-    int every = (XM_DOTS + XM_DOT_BATCH - 1) / XM_DOT_BATCH;      /* each dot moves every `every` ticks */
-    for (int n = 0; n < XM_DOT_BATCH; n++) {
-        int i = next;
-        next = (next + 1) % XM_DOTS;
-        s_xdot_y[i] = (int16_t)(s_xdot_y[i] + s_xdot_sp[i] * every / 2);
-        if (s_xdot_y[i] > DISP_VER) xm_dot_respawn(i, 1);
-        int sway = (s_xsin[(s_xdot_ph[i] + s_tick_counter / 4) % GL_TAB] * 3) / 127;
-        lv_obj_set_pos(s_xdot[i], s_xdot_x[i] + sway, s_xdot_y[i]);
     }
 }
 
@@ -643,12 +590,10 @@ static void xm_layout(void) {
 }
 
 static void xmas_start(void) {
-    for (int i = 0; i < GL_TAB; i++) s_xsin[i] = (int8_t)GL_RND(127.0f * sinf(2.0f * (float)M_PI * (float)i / GL_TAB));
     s_xm_on = 1;
     s_xm_pat = 0;
     s_xm_seed = 12345u;
     xm_lights_build();
-    xm_dots_build();
     xm_layout();
     s_xm_next_light = 6000u + xm_rand() % 4000u;
     s_xm_next_twinkle = 3000u + xm_rand() % 6000u;
@@ -660,7 +605,6 @@ static void xmas_stop(void) {
     s_xm_on = 0;
     for (int i = 0; i < XM_BULBS; i++) if (s_xbulb[i]) lv_obj_add_flag(s_xbulb[i], LV_OBJ_FLAG_HIDDEN);
     for (int s = 0; s < XM_SWAGS; s++) if (s_xrope[s]) lv_obj_add_flag(s_xrope[s], LV_OBJ_FLAG_HIDDEN);
-    for (int i = 0; i < XM_DOTS_MAX; i++) if (s_xdot[i]) lv_obj_add_flag(s_xdot[i], LV_OBJ_FLAG_HIDDEN);
     for (int i = 0; i < XM_ORN_MAX; i++) {
         if (s_xorns[i].img) { lv_img_set_src(s_xorns[i].img, &icon_anim_snowflake); lv_obj_add_flag(s_xorns[i].img, LV_OBJ_FLAG_HIDDEN); }
         if (s_xorns[i].str) lv_obj_add_flag(s_xorns[i].str, LV_OBJ_FLAG_HIDDEN);
@@ -688,7 +632,6 @@ static void xmas_step(void) {
         else xm_orns_sync();
     }
     xm_orns_fall();
-    xm_dots_step();
     if (ms >= s_xm_next_light) {                             /* lights: one step every 6 to 10 s */
         s_xm_pat++;
         for (int i = 0; i < XM_BULBS; i++) xm_lights_color(i);
