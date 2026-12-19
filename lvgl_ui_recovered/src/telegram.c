@@ -811,7 +811,8 @@ static void build_help(char * out, size_t n, const char * unknown, long long cha
         "  /melding tekst   Grote melding op het scherm (eerste regel = titel)\n"
         "  /melding_urgent tekst   Dringend: maakt het scherm altijd wakker\n"
         "  /zeg tekst   Een Sonos-speaker leest de tekst voor\n"
-        "  /zeg_alle tekst   In alle kamers; /zeg_Keuken tekst in een kamer\n\n"
+        "  /zeg_alle tekst   In alle kamers; /zeg_Keuken tekst in een kamer\n"
+        "  /zeg 40% tekst   Met volume 40 (1-100)\n\n"
         "  Voorbeeld:\n"
         "    /prog_c    voor programma Comfort\n"
         "    /therm_19  voor thermostaat op 19 graden\n"
@@ -829,7 +830,8 @@ static void build_help(char * out, size_t n, const char * unknown, long long cha
         "  /notify text   Large notification on the screen (first line = title)\n"
         "  /notify_urgent text   Urgent: always wakes the screen\n"
         "  /say text   A Sonos speaker reads the text out loud\n"
-        "  /say_all text   In every room; /say_Kitchen text in one room\n\n"
+        "  /say_all text   In every room; /say_Kitchen text in one room\n"
+        "  /say 40% text   At volume 40 (1-100)\n\n"
         "  Examples:\n"
         "    /prog_c    for program Comfort\n"
         "    /therm_19  for 19 degrees\n"
@@ -983,6 +985,17 @@ static void handle_command(long long chat, const char * who, const char * raw) {
         if (*r == '@') while (*r && *r != ' ' && *r != '\n') r++;   /* /zeg@my_bot */
         while (*r == ' ' || *r == '\n') r++;
         if (!strcasecmp(room, "alle") || !strcasecmp(room, "all")) snprintf(room, sizeof room, "all");
+        /* "/zeg 40% tekst": a first word of 1..100 followed by '%' is the volume for this message. */
+        int volume = 0;
+        {
+            int v = 0, d = 0;
+            while (isdigit((unsigned char)r[d]) && d < 3) { v = v * 10 + (r[d] - '0'); d++; }
+            if (d > 0 && r[d] == '%' && (r[d + 1] == ' ' || r[d + 1] == '\n' || !r[d + 1]) && v >= 1 && v <= 100) {
+                volume = v;
+                r += d + 1;
+                while (*r == ' ' || *r == '\n') r++;
+            }
+        }
         static time_t win_start;                            /* as /api/sonos/say: 10 a minute */
         static int win_n;
         time_t now = time(NULL);
@@ -997,7 +1010,7 @@ static void handle_command(long long chat, const char * who, const char * raw) {
                                                            "Too many messages, try again in a minute."));
             result = tr("Te veel", "Too many");
         } else {
-            int rc = sonos_say(r, 0, room, msg, sizeof msg, done, sizeof done);
+            int rc = sonos_say(r, volume, room, msg, sizeof msg, done, sizeof done);
             html_escape(msg, em, sizeof em);
             html_escape(done, ed, sizeof ed);
             fprintf(stderr, "[sonos_say] via Telegram: %s (%s)\n", msg, done[0] ? done : "-");

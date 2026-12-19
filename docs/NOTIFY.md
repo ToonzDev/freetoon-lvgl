@@ -176,11 +176,13 @@ Een Sonos-speaker iets laten voorlezen:
 /zeg_alle Iedereen naar beneden
 /zeg_Keuken De was is klaar
 /zeg_Woonkamer_boven Bedtijd
+/zeg_Keuken 30% Zachtjes: de baby slaapt
 ```
 
 - **Kamer:** zonder kamer is het de kamer die in de Sonos-app van FreeToon gekozen is; `_alle` is alle kamers; `_Keuken` is die kamer (een `_` voor een spatie in de naam). Bestaat de kamer niet, dan noemt de bot de kamers die er wel zijn.
 - **Engels:** `/say`, `/say_all`.
-- Verder als `/api/sonos/say` hierboven: de speaker gebruikt zijn eigen volume, hoogstens 200 tekens en 10 berichten per minuut. De meldingen hoeven hiervoor niet aan te staan.
+- **Volume:** een eerste woord als `30%` (1 tot 100) is het volume voor dit bericht; zonder gebruikt de speaker zijn eigen volume.
+- Verder als `/api/sonos/say` hierboven: hoogstens 200 tekens en 10 berichten per minuut. De meldingen hoeven hiervoor niet aan te staan.
 
 ## Via MQTT
 

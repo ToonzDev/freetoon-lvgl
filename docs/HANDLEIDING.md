@@ -484,7 +484,7 @@ Met **Instellingen → Telegram** bedien je de Toon via Telegram:
 | `/auto_a` / `/auto_u` | Weekprogramma aan / uit |
 | `/therm_195` | Gewenste temperatuur 19,5 °C (`/therm_20` = 20 °C) |
 | `/melding Pizza is er!` | Grote melding op het scherm. De eerste regel is de titel. `/melding_urgent ...` voor dringend. |
-| `/zeg Het eten is klaar` | Een Sonos-speaker leest de tekst voor (de kamer van de Sonos-app). `/zeg_alle ...` in alle kamers, `/zeg_Keuken ...` in één kamer. |
+| `/zeg Het eten is klaar` | Een Sonos-speaker leest de tekst voor (de kamer van de Sonos-app). `/zeg_alle ...` in alle kamers, `/zeg_Keuken ...` in één kamer, `/zeg 40% ...` met volume 40. |
 
 **Meldingen naar Telegram:** de bot stuurt zelf een bericht bij een ketelstoring, een lage waterdruk (onder 0,8 bar) of als de thermostaat niet bereikbaar is. Per chat zet je dat aan of uit.
 
