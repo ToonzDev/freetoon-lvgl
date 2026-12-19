@@ -313,6 +313,7 @@ static uint32_t idle_btn_bg(uint32_t tile_accent) {
     }
 }
 #define TH_ACCENT 0xff7a3d   /* the thermostat tile's colour in Kleurrijk */
+uint32_t home_idle_btn_bg(void) { return idle_btn_bg(TH_ACCENT); }
 
 /* Fill a home card for the current theme: the plain card colour, or in Kleurrijk
  * the card's own colour with a soft top-to-bottom gradient (theme.h). */

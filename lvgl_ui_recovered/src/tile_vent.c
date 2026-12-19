@@ -170,101 +170,128 @@ static void vent_apply_fan_anim(int rpm) {
     lv_anim_start(&a);
 }
 
+/* Layout (mockup V2, #vent-tile): no title; a small fan with the mode word as the header, the
+ * speed % big under it with the rpm below, and (from 3x2 / 2x3 up) four grey buttons where only
+ * the active preset is blue with a white border, like the thermostat's preset row. A 2x2 tile
+ * has no buttons (a tap opens the remote). A narrow tile (2 columns) stacks the buttons 2x2. */
+static lv_obj_t * lbl_vent_val = NULL;     /* the speed %, big (or the Homey watts) */
+static int vent_short = 0;                 /* 2 rows: header + buttons only */
+static int vent_has_btns = 1;
+static int vent_cw = 0;                    /* content width of the tile */
+static lv_align_t pres_align = LV_ALIGN_CENTER; static int pres_x = 0, pres_y = 0;
+static lv_align_t val_align  = LV_ALIGN_CENTER; static int val_x  = 0, val_y  = 0;
+
+/* The layout numbers below are Toon 1 (800x480) pixels; scale them for Toon 2 (1024x600). */
+#define T1X(x) ((lv_coord_t)(((int)(x) * DISP_HOR) / 800))
+#define T1Y(y) ((lv_coord_t)(((int)(y) * DISP_VER) / 480))
+static uint32_t vent_hi_col(void)  { return settings.home_light_mode ? 0x223344 : 0xffffff; }
+static uint32_t vent_dim_col(void) { return settings.home_light_mode ? 0x2b4f6e : 0x88aabb; }
+
 void vt_tile_build(lv_obj_t * t, lv_obj_t * title_lbl, lv_obj_t ** state_out, lv_obj_t ** line_out) {
     tile = t;
     title = title_lbl;
-    /* Speed % shares the title row with the "Vent" label so the
-       top-row buttons can sit cleanly below without overlap. */
-    lbl_boiler_state = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_boiler_state, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(lbl_boiler_state, SF(18), 0);
-    ui_label_set_text(lbl_boiler_state, "-- %");
-    ui_obj_align(lbl_boiler_state, LV_ALIGN_TOP_RIGHT, -4, 14);   /* font auto-fit at refresh */
+    lv_obj_update_layout(t);
+    int cw = lv_obj_get_content_width(t), ch = lv_obj_get_content_height(t);
+    vent_cw = cw;
+    vent_narrow = cw < T1X(140);                 /* 2 columns (T1X/T1Y: the numbers are Toon 1 pixels; Toon 2 is 1.28x / 1.25x bigger) */
+    vent_short   = ch < T1Y(110);                /* 2 rows */
+    vent_has_btns = !(vent_narrow && vent_short);
+    if (title_lbl) ui_obj_add_flag(title_lbl, LV_OBJ_FLAG_HIDDEN);   /* shown again when the tile is offline / an app owns it */
 
-    /* Spinning fan: 80x80 TRUE_COLOR_ALPHA icon (color baked in). Rotated
-       directly with lv_img_set_angle — works reliably on this format.
-       Scaled to ~50px (zoom 160) and parked dead-centre so it has clear
-       space below it for the 2-line % / rpm / source label without any
-       overlap on either side. */
+    /* header: fan (one colour, like the selected button) + the mode word */
     vent_fan_img = lv_img_create(t);
     ui_img_set_src(vent_fan_img, &icon_fan);
     lv_img_set_pivot(vent_fan_img, 40, 40);
-    lv_img_set_zoom(vent_fan_img, 160);            /* 160/256 ≈ 62 % */
-    ui_obj_align(vent_fan_img, LV_ALIGN_CENTER, 0, -6);
-    ui_obj_add_flag(vent_fan_img, LV_OBJ_FLAG_EVENT_BUBBLE);  /* tap → tile */
+    lv_img_set_zoom(vent_fan_img, T1X(64));        /* 80 px icon -> 20 px (26 on Toon 2) */
+    ui_obj_set_style_img_recolor(vent_fan_img, lv_color_hex(theme_is_colorful() ? 0xffffff : 0x3377cc), 0);   /* blue on blue is lost in Kleurrijk */
+    ui_obj_set_style_img_recolor_opa(vent_fan_img, 255, 0);
+    ui_obj_align(vent_fan_img, LV_ALIGN_TOP_LEFT, T1X(10) - 40, T1Y(11) - 40);   /* the 80 px box centred on (10, 11) */
+    ui_obj_add_flag(vent_fan_img, LV_OBJ_FLAG_EVENT_BUBBLE);
 
-    /* Four corner buttons — Low / High at top, Auto / Timer at bottom.
-       Each issues an Itho-Wifi virtual-remote command (vremotecmd=…).
-       Timer cycles 10/20/30 min and resets to "auto". */
-    /* Buttons send user-intent commands ("low"/"high"). ventilation.c
-     * applies the wire-side swap (VENT_SWAP_LOW_HIGH) and translates
-     * FanInfo back, so UI code deals only in intuitive labels. */
-    struct { lv_align_t a; int x, y; uint32_t col; const char * cmd;
-             const char * txt; lv_event_cb_t cb; } btn[] = {
-        { LV_ALIGN_TOP_LEFT,     4,  46, 0x224d70, "low",  "Low",   on_vent_mode  },
-        { LV_ALIGN_TOP_RIGHT,   -4,  46, 0x804030, "high", "High",  on_vent_mode  },
-        { LV_ALIGN_BOTTOM_LEFT,  4,  -4, 0x2e6e3a, "auto", "Auto",  on_vent_mode  },
-        { LV_ALIGN_BOTTOM_RIGHT,-4,  -4, 0x6a5424, NULL,   "Timer", on_vent_timer },
-    };
-    /* As wide as the tile allows: two 60 px buttons and the fan between
-     * them need ~180 px; a Toon 1 tile is ~120 px wide (user photo: Laag /
-     * Hoog over the fan, Auto / Timer over each other). */
-    lv_obj_update_layout(t);
-    int vcw = lv_obj_get_content_width(t);
-    int vbw = 60, vbh = 28;
-    vent_narrow = vcw < 60 * 2 + 8;            /* two buttons side by side + a gap */
-    if (vent_narrow) {
-        vbw = (vcw - 6) / 2;
-        if (vbw > 60) vbw = 60;
-        if (vbw < 40) vbw = 40;
-        vbh = 26;
-        ui_obj_add_flag(vent_fan_img, LV_OBJ_FLAG_HIDDEN);
-    }
-    for (size_t i = 0; i < sizeof(btn)/sizeof(btn[0]); i++) {
-        lv_obj_t * b = lv_btn_create(t);
-        lv_obj_set_size(b, vbw, vbh);
-        ui_obj_align(b, btn[i].a, vent_narrow ? (btn[i].x < 0 ? -1 : 1) : btn[i].x,
-                     vent_narrow && btn[i].y > 0 ? 40 : btn[i].y);
-        ui_obj_set_style_bg_color(b, lv_color_hex(btn[i].col), 0);
-        lv_obj_set_style_radius(b, 8, 0);
-        /* Pre-style border to 0 so the refresh-side toggle is a single
-         * width change (color always white when shown). */
-        ui_obj_set_style_border_color(b, lv_color_hex(0xffffff), 0);
-        ui_obj_set_style_border_width(b, 0, 0);
-        lv_obj_add_event_cb(b, btn[i].cb, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)(uintptr_t)btn[i].cmd);
-        lv_obj_t * bl = lv_label_create(b);
-        ui_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);
-        ui_obj_set_style_text_font(bl, vent_narrow ? SF(13) : SF(14), 0);
-        /* btn[i].txt stays the stable English key for the strcmp() ref
-         * matching below; only the visible label is translated. */
-        const char * disp = btn[i].txt;
-        if      (strcmp(disp, "Low")   == 0) disp = tr("Laag",  "Low");
-        else if (strcmp(disp, "High")  == 0) disp = tr("Hoog",  "High");
-        else if (strcmp(disp, "Auto")  == 0) disp = tr("Auto",  "Auto");
-        else if (strcmp(disp, "Timer") == 0) disp = tr("Timer", "Timer");
-        ui_label_set_text(bl, disp);
-        lv_obj_center(bl);
-        if (btn[i].cb == on_vent_timer) vent_timer_lbl = bl;
-        /* Refs keyed by the stable English label, not the cmd (they were once
-         * inverted for low/high on this Itho; ventilation.c now does that swap). */
-        if      (strcmp(btn[i].txt, "Low")   == 0) vent_btn_low   = b;
-        else if (strcmp(btn[i].txt, "High")  == 0) vent_btn_high  = b;
-        else if (strcmp(btn[i].txt, "Auto")  == 0) vent_btn_auto  = b;
-        else if (btn[i].cb == on_vent_timer)       vent_btn_timer = b;
+    lbl_boiler_state = lv_label_create(t);
+    ui_obj_set_style_text_color(lbl_boiler_state, lv_color_hex(vent_hi_col()), 0);
+    ui_obj_set_style_text_font(lbl_boiler_state, SF(18), 0);
+    ui_label_set_text(lbl_boiler_state, "--");
+    ui_obj_align(lbl_boiler_state, LV_ALIGN_TOP_LEFT, T1X(28), 0);
+
+    /* buttons: a row of four, or 2x2 in a narrow tile; none on 2x2 */
+    int btn_top = ch;                              /* y of the top edge of the buttons */
+    if (vent_has_btns) {
+        struct { const char * cmd; lv_event_cb_t cb; } btn[] = {
+            { "low",  on_vent_mode  },
+            { "high", on_vent_mode  },
+            { "auto", on_vent_mode  },
+            { NULL,   on_vent_timer },
+        };
+        const int gap = T1X(6);
+        int bh = T1Y(vent_narrow ? 30 : (vent_short ? 30 : 32));
+        int bw = vent_narrow ? (cw - gap) / 2 : (cw - 3 * gap) / 4;
+        btn_top = vent_narrow ? ch - 2 * bh - gap : ch - bh;
+        for (int i = 0; i < 4; i++) {
+            lv_obj_t * b = lv_btn_create(t);
+            lv_obj_set_size(b, bw, bh);
+            int x, y;
+            if (vent_narrow) { x = (i % 2) * (bw + gap); y = (i / 2 == 0) ? -(bh + gap) : 0; }
+            else             { x = i * (bw + gap);      y = 0; }
+            ui_obj_align(b, LV_ALIGN_BOTTOM_LEFT, x, y);
+            ui_obj_set_style_bg_color(b, lv_color_hex(home_idle_btn_bg()), 0);
+            lv_obj_set_style_radius(b, 8, 0);
+            ui_obj_set_style_border_color(b, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
+            ui_obj_set_style_border_width(b, 0, 0);
+            lv_obj_add_event_cb(b, btn[i].cb, LV_EVENT_CLICKED,
+                                (void *)(intptr_t)(uintptr_t)btn[i].cmd);
+            lv_obj_t * bl = lv_label_create(b);
+            ui_obj_set_style_text_color(bl, lv_color_hex(vent_dim_col()), 0);
+            ui_obj_set_style_text_font(bl, bw < 46 ? SF(12) : SF(14), 0);
+            const char * disp;
+            if      (i == 0) disp = tr("Laag",  "Low");
+            else if (i == 1) disp = tr("Hoog",  "High");
+            else if (i == 2) disp = tr("Auto",  "Auto");
+            else             disp = tr("Timer", "Timer");
+            ui_label_set_text(bl, disp);
+            lv_obj_center(bl);
+            if (btn[i].cb == on_vent_timer) { vent_timer_lbl = bl; vent_btn_timer = b; }
+            else if (i == 0) vent_btn_low  = b;
+            else if (i == 1) vent_btn_high = b;
+            else if (i == 2) vent_btn_auto = b;
+        }
     }
 
-    /* % + rpm + source on two lines just above the Auto/Timer buttons.
-       Two lines so the per-line width stays narrow and the text doesn't
-       have to overlap the fan icon. Brighter colour than the old DIM grey
-       so it's actually readable against the navy tile. */
+    /* speed % and rpm */
+    lbl_vent_val = lv_label_create(t);
+    ui_obj_set_style_text_color(lbl_vent_val, lv_color_hex(vent_hi_col()), 0);
+    lv_obj_set_style_text_align(lbl_vent_val, LV_TEXT_ALIGN_CENTER, 0);
+    ui_label_set_text(lbl_vent_val, "--");
+
     lbl_boiler_pressure = lv_label_create(t);
-    ui_obj_set_style_text_color(lbl_boiler_pressure, lv_color_hex(settings.home_light_mode ? 0x2b4f6e : 0xbbd6e8), 0);
-    ui_obj_set_style_text_font(lbl_boiler_pressure, SF(14), 0);
+    ui_obj_set_style_text_color(lbl_boiler_pressure, lv_color_hex(vent_dim_col()), 0);
+    ui_obj_set_style_text_font(lbl_boiler_pressure, vent_narrow ? SF(12) : SF(14), 0);
     lv_obj_set_style_text_align(lbl_boiler_pressure, LV_TEXT_ALIGN_CENTER, 0);
-    ui_label_set_text(lbl_boiler_pressure, "--\n--");
-    ui_obj_align(lbl_boiler_pressure, LV_ALIGN_BOTTOM_MID, 0, -38);
-    if (vent_narrow) ui_obj_align(lbl_boiler_pressure, LV_ALIGN_CENTER, 0, 10);   /* where the fan was */
+    ui_label_set_text(lbl_boiler_pressure, "");
+
+    if (vent_short && !vent_narrow) {
+        /* 3x2 / 4x2: the value sits in the header, right-aligned; the rpm goes behind it on 4x2 */
+        ui_obj_set_style_text_font(lbl_vent_val, SF(18), 0);
+        val_align = LV_ALIGN_TOP_RIGHT; val_x = 0; val_y = 0;
+        ui_obj_align(lbl_vent_val, val_align, val_x, val_y);
+        ui_obj_add_flag(lbl_boiler_pressure, LV_OBJ_FLAG_HIDDEN);
+        pres_align = LV_ALIGN_BOTTOM_MID; pres_x = 0; pres_y = -10;
+    } else {
+        /* the free zone between the header and the buttons: % and rpm centred in it */
+        int y0 = T1Y(30), y1 = btn_top - T1Y(6);
+        if (y1 < y0 + T1Y(30)) y1 = y0 + T1Y(30);
+        int avail = y1 - y0, cap = vent_narrow ? 36 : 48, px = 22;
+        static const int tbl[] = { 48, 36, 28, 24, 22 };
+        for (unsigned i = 0; i < sizeof tbl / sizeof tbl[0]; i++)
+            if (tbl[i] <= cap && tbl[i] * 5 / 4 + T1Y(18) <= avail) { px = tbl[i]; break; }
+        ui_obj_set_style_text_font(lbl_vent_val, SF(px), 0);
+        int zc = (y0 + y1) / 2 - ch / 2;           /* zone centre relative to the tile centre */
+        int vh = px * 5 / 4;
+        val_align = LV_ALIGN_CENTER; val_x = 0; val_y = zc - 8;
+        pres_align = LV_ALIGN_CENTER; pres_x = 0; pres_y = zc - 8 + vh / 2 + 10;
+        ui_obj_align(lbl_vent_val, val_align, val_x, val_y);
+        ui_obj_align(lbl_boiler_pressure, pres_align, pres_x, pres_y);
+    }
 
     lbl_vent_offline = lv_label_create(t);
     ui_obj_set_style_text_color(lbl_vent_offline, lv_color_hex(THEME_TEXT_DIM), 0);
@@ -278,36 +305,44 @@ void vt_tile_build(lv_obj_t * t, lv_obj_t * title_lbl, lv_obj_t ** state_out, lv
     if (line_out)  *line_out  = lbl_boiler_pressure;
 }
 
+static void vent_btn_mark(lv_obj_t * b, int active) {
+    if (!b) return;
+    ui_obj_set_style_border_width(b, active ? 2 : 0, 0);
+    ui_obj_set_style_bg_color(b, lv_color_hex(active ? 0x3377cc : home_idle_btn_bg()), 0);
+    lv_obj_t * bl = lv_obj_get_child(b, 0);
+    if (bl) ui_obj_set_style_text_color(bl, lv_color_hex(active ? vent_hi_col() : vent_dim_col()), 0);
+}
+
+static void vent_set_online_hidden(int hide) {
+    lv_obj_t * o[] = { vent_fan_img, vent_btn_low, vent_btn_high, vent_btn_auto, vent_btn_timer,
+                       lbl_boiler_state, lbl_vent_val };
+    for (unsigned i = 0; i < sizeof o / sizeof o[0]; i++) {
+        if (!o[i]) continue;
+        if (hide) ui_obj_add_flag(o[i], LV_OBJ_FLAG_HIDDEN); else ui_obj_clear_flag(o[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    if (lbl_boiler_pressure) {
+        if (hide || (vent_short && !vent_narrow)) ui_obj_add_flag(lbl_boiler_pressure, LV_OBJ_FLAG_HIDDEN);
+        else ui_obj_clear_flag(lbl_boiler_pressure, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 void vt_tile_update(int slot_active) {
-    /* Vent tile. Top-right line combines preset + remaining ("Auto", "High",
-       "Timer 25m"); bottom line combines % + rpm + source ("100%  695rpm"
-       over "via API"). All four physical signals (preset/pct/rpm/who) on two
-       label widgets so the tile stays uncluttered. Skip the whole block
-       when a marketplace integration has taken over the slot — the labels
-       were already rewritten by render_tile_slot. */
+    /* Skipped when a marketplace integration (or an agenda / waste overlay) has taken over the
+     * slot: the mode and % / rpm labels were already rewritten by render_tile_slot. The title
+     * (hidden in the built-in view) then names what the tile shows. */
+    if (title && slot_active) ui_obj_clear_flag(title, LV_OBJ_FLAG_HIDDEN);
     if (!slot_active) {
         int vent_hy = vent_homey_active();
         int vent_online = (settings.enable_vent || settings.client_mode || vent_hy) &&
                           vent_state.connected && (vent_state.itho_online != 0);
 
         if (!vent_online) {
-            if (vent_fan_img) {
-                ui_obj_add_flag(vent_fan_img, LV_OBJ_FLAG_HIDDEN);
-                lv_anim_del(vent_fan_img, NULL);
-                vent_anim_period_ms = -1;
-            }
-            if (vent_btn_low)   ui_obj_add_flag(vent_btn_low,   LV_OBJ_FLAG_HIDDEN);
-            if (vent_btn_high)  ui_obj_add_flag(vent_btn_high,  LV_OBJ_FLAG_HIDDEN);
-            if (vent_btn_auto)  ui_obj_add_flag(vent_btn_auto,  LV_OBJ_FLAG_HIDDEN);
-            if (vent_btn_timer) ui_obj_add_flag(vent_btn_timer, LV_OBJ_FLAG_HIDDEN);
-            if (lbl_boiler_state) {
-                ui_label_set_text(lbl_boiler_state, "");
-                ui_obj_add_flag(lbl_boiler_state, LV_OBJ_FLAG_HIDDEN);
-            }
-            if (lbl_boiler_pressure) {
-                ui_label_set_text(lbl_boiler_pressure, "");
-                ui_obj_add_flag(lbl_boiler_pressure, LV_OBJ_FLAG_HIDDEN);
-            }
+            if (vent_fan_img) { lv_anim_del(vent_fan_img, NULL); vent_anim_period_ms = -1; }
+            vent_set_online_hidden(1);
+            if (title) ui_obj_clear_flag(title, LV_OBJ_FLAG_HIDDEN);   /* name the tile when there is nothing else to see */
+            if (lbl_boiler_state) ui_label_set_text(lbl_boiler_state, "");
+            if (lbl_vent_val) ui_label_set_text(lbl_vent_val, "");
+            if (lbl_boiler_pressure) ui_label_set_text(lbl_boiler_pressure, "");
             if (lbl_vent_offline) {
                 const char * off_txt = (!settings.enable_vent && !settings.client_mode && !vent_hy)
                     ? tr("Geen instellingen", "No settings")
@@ -319,60 +354,56 @@ void vt_tile_update(int slot_active) {
                 ui_obj_clear_flag(lbl_vent_offline, LV_OBJ_FLAG_HIDDEN);
             }
         } else {
+            if (title) ui_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
             if (lbl_vent_offline) ui_obj_add_flag(lbl_vent_offline, LV_OBJ_FLAG_HIDDEN);
-            if (vent_fan_img && !vent_narrow) ui_obj_clear_flag(vent_fan_img, LV_OBJ_FLAG_HIDDEN);
-            if (vent_btn_low)     ui_obj_clear_flag(vent_btn_low,     LV_OBJ_FLAG_HIDDEN);
-            if (vent_btn_high)    ui_obj_clear_flag(vent_btn_high,    LV_OBJ_FLAG_HIDDEN);
-            if (vent_btn_auto)    ui_obj_clear_flag(vent_btn_auto,    LV_OBJ_FLAG_HIDDEN);
-            if (vent_btn_timer)   ui_obj_clear_flag(vent_btn_timer,   LV_OBJ_FLAG_HIDDEN);
-            if (lbl_boiler_state) ui_obj_clear_flag(lbl_boiler_state, LV_OBJ_FLAG_HIDDEN);
-            if (lbl_boiler_pressure) ui_obj_clear_flag(lbl_boiler_pressure, LV_OBJ_FLAG_HIDDEN);
+            vent_set_online_hidden(0);
 
-            /* Same snapshot trick as last_source — fan_info is a non-
-             * volatile char[] written by another thread; memcpy a local
-             * copy each refresh to dodge stale-cache reads. */
+            /* fan_info is a non-volatile char[] written by another thread; copy it per refresh.
+             * Current Itho firmware no longer publishes FanInfo: fall back to last_cmd. Both are
+             * already swap-corrected to the user-intent label. */
             char fi_local[16];
-            memcpy(fi_local, (const char *)vent_state.fan_info,
-                   sizeof(fi_local));
+            memcpy(fi_local, (const char *)vent_state.fan_info, sizeof(fi_local));
             fi_local[sizeof(fi_local) - 1] = 0;
-            /* Current Itho firmware no longer publishes FanInfo, so fall
-             * back to last_cmd (itho/lastcmd MQTT) for the live mode. Both
-             * are already swap-corrected to the user-intent label. */
             if (!fi_local[0]) {
-                memcpy(fi_local, (const char *)vent_state.last_cmd,
-                       sizeof(fi_local));
+                memcpy(fi_local, (const char *)vent_state.last_cmd, sizeof(fi_local));
                 fi_local[sizeof(fi_local) - 1] = 0;
             }
-            /* Title is the clean mode word ("Low"/"High"/"Auto"/"Manual"/
-             * "Timer 20m"); vent_mode_label() maps the raw "speed:N" the
-             * slider produces to "Manual". The source ("via API"/"via TOON")
-             * stays on the lower line only. fi_local is still used below for
-             * the per-button highlight. */
             const char * preset_pretty = vent_mode_label();
             char vshown[32];
             if (vent_state.remaining_min > 0)
-                snprintf(vshown, sizeof vshown, "%s %dm",
-                         preset_pretty, vent_state.remaining_min);
+                snprintf(vshown, sizeof vshown, "%s %dm", preset_pretty, vent_state.remaining_min);
             else
                 snprintf(vshown, sizeof vshown, "%s", preset_pretty);
+
+            /* value: the speed %, or via Homey the Shelly's power if it reports it */
+            char val[24], rpm[24];
+            if (vent_hy) {
+                double w = vent_homey_watts();
+                if (w >= 0) snprintf(val, sizeof val, "%.0f W", w); else snprintf(val, sizeof val, "--");
+                snprintf(rpm, sizeof rpm, "via Homey");
+            } else {
+                snprintf(val, sizeof val, "%d%%", vent_state.speed_pct);
+                snprintf(rpm, sizeof rpm, "%d rpm", vent_state.fan_rpm);
+            }
+            int inline_val = vent_short && !vent_narrow;      /* 3x2 / 4x2: the value is in the header */
+            if (lbl_vent_val) {
+                ui_label_set_text(lbl_vent_val, val);   /* (the fonts have no middle dot: no "31% . 900 rpm") */
+                ui_obj_align(lbl_vent_val, val_align, val_x, val_y);
+            }
+            if (lbl_boiler_pressure && !inline_val) {
+                ui_label_set_text(lbl_boiler_pressure, rpm);
+                ui_obj_align(lbl_boiler_pressure, pres_align, pres_x, pres_y);
+            }
             if (lbl_boiler_state) {
                 ui_label_set_text(lbl_boiler_state, vshown);
-                /* Shrink the font (no truncation) so the mode label never collides
-                 * with the "Vent" title in a narrow custom tile. */
                 if (tile) {
-                    /* the room the title leaves (measured: "Ventilatie" is
-                     * wider than the 64 px this assumed, user photo) */
-                    lv_obj_t * vt = title;
-                    int tw = (vt && !lv_obj_has_flag(vt, LV_OBJ_FLAG_HIDDEN)) ? lv_obj_get_width(vt) + SX(10) : 0;
-                    if (tw < SX(40)) tw = SX(40);
-                    fit_font(lbl_boiler_state, vshown,
-                             lv_obj_get_content_width(tile) - tw, 18);
+                    int room = vent_cw - T1X(28);
+                    if (inline_val) room -= 60;
+                    fit_font(lbl_boiler_state, vshown, room, 18);
                 }
             }
 
-            /* Highlight whichever preset button matches the current fan_info
-             * (Timer wins when a countdown is running). White border = active,
-             * 0 = idle. ventilation.c already translates wire→user-intent. */
+            /* The active preset: blue with a white border (Timer wins while a countdown runs). */
             int act_low   = strcmp(fi_local, "low")    == 0;
             int act_high  = strcmp(fi_local, "high")   == 0;
             int act_auto  = strcmp(fi_local, "auto")   == 0
@@ -385,49 +416,10 @@ void vt_tile_update(int slot_active) {
             int act_timer = strncasecmp(fi_local, "timer", 5) == 0
                          || vent_state.remaining_min > 0;
             if (act_timer) { act_low = act_high = act_auto = 0; }
-            if (vent_btn_low)
-                ui_obj_set_style_border_width(vent_btn_low,   act_low   ? 2 : 0, 0);
-            if (vent_btn_high)
-                ui_obj_set_style_border_width(vent_btn_high,  act_high  ? 2 : 0, 0);
-            if (vent_btn_auto)
-                ui_obj_set_style_border_width(vent_btn_auto,  act_auto  ? 2 : 0, 0);
-            if (vent_btn_timer)
-                ui_obj_set_style_border_width(vent_btn_timer, act_timer ? 2 : 0, 0);
-
-            if (lbl_boiler_pressure) {
-                /* Classify source into a 3-char tag so the line stays compact:
-                   API = HTML/vremote (toonui or HA), RF  = physical radio remote,
-                   BTN = Itho front-panel button, ???  = anything unrecognised. */
-                char src_local[64];
-                memcpy(src_local, (const char *)vent_state.last_source,
-                       sizeof(src_local));
-                src_local[sizeof(src_local) - 1] = 0;
-                const char * src_tag = "?";
-                const char * s = src_local;
-                int api_src = (strstr(s, "vremote") || strstr(s, "HTML")) ? 1 : 0;
-                if      (api_src)                                   src_tag = "API";
-                else if (strstr(s, "RFT")     || strstr(s, "RF"))   src_tag = "RF";
-                else if (strstr(s, "button")  || strstr(s, "Itho")) src_tag = "BTN";
-                else if (s[0])                                      src_tag = s;
-                /* If the source looks like a vremote/HTML call AND we issued one
-                 * locally within the last 90 s, attribute it to TOON. Itho can't
-                 * distinguish callers — this is our only signal. */
-                if (api_src && vent_local_press_ms != 0 &&
-                    (lv_tick_get() - vent_local_press_ms) < 90000) {
-                    src_tag = "TOON";
-                }
-                if (vent_hy) {
-                    /* relays via Homey: no % / rpm, the Shelly's power if it reports it */
-                    double w = vent_homey_watts();
-                    if (w >= 0) ui_label_set_text_fmt(lbl_boiler_pressure, "%.0f W\nvia Homey", w);
-                    else        ui_label_set_text(lbl_boiler_pressure, "via Homey");
-                } else
-                ui_label_set_text_fmt(lbl_boiler_pressure,
-                                      tr("%d%%  %drpm\nvia %s", "%d%%  %drpm\nvia %s"),
-                                      vent_state.speed_pct,
-                                      vent_state.fan_rpm,
-                                      src_tag);
-            }
+            vent_btn_mark(vent_btn_low,   act_low);
+            vent_btn_mark(vent_btn_high,  act_high);
+            vent_btn_mark(vent_btn_auto,  act_auto);
+            vent_btn_mark(vent_btn_timer, act_timer);
 
             /* Spin tracks the real fan rpm. */
             vent_apply_fan_anim(vent_state.fan_rpm);
@@ -436,20 +428,16 @@ void vt_tile_update(int slot_active) {
 }
 
 void vt_slot_own(void) {
-    if (lbl_boiler_state) ui_obj_align(lbl_boiler_state, LV_ALIGN_TOP_RIGHT, -4, 14);
-    if (lbl_boiler_pressure) {
-        if (vent_narrow) ui_obj_align(lbl_boiler_pressure, LV_ALIGN_CENTER, 0, 10);
-        else             ui_obj_align(lbl_boiler_pressure, LV_ALIGN_BOTTOM_MID, 0, -38);
-    }
+    if (lbl_boiler_state) ui_obj_align(lbl_boiler_state, LV_ALIGN_TOP_LEFT, T1X(28), 0);
+    if (lbl_boiler_pressure) ui_obj_align(lbl_boiler_pressure, pres_align, pres_x, pres_y);
+    if (lbl_vent_val) ui_obj_align(lbl_vent_val, val_align, val_x, val_y);
 }
 
 void vt_slot_app(void) {
-    if (vent_fan_img) ui_obj_add_flag(vent_fan_img, LV_OBJ_FLAG_HIDDEN);
-    if (vent_btn_low) ui_obj_add_flag(vent_btn_low, LV_OBJ_FLAG_HIDDEN);
-    if (vent_btn_high) ui_obj_add_flag(vent_btn_high, LV_OBJ_FLAG_HIDDEN);
-    if (vent_btn_auto) ui_obj_add_flag(vent_btn_auto, LV_OBJ_FLAG_HIDDEN);
-    if (vent_btn_timer) ui_obj_add_flag(vent_btn_timer, LV_OBJ_FLAG_HIDDEN);
-    if (lbl_vent_offline) ui_obj_add_flag(lbl_vent_offline, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t * o[] = { vent_fan_img, vent_btn_low, vent_btn_high, vent_btn_auto, vent_btn_timer,
+                       lbl_vent_offline, lbl_vent_val };
+    for (unsigned i = 0; i < sizeof o / sizeof o[0]; i++) if (o[i]) ui_obj_add_flag(o[i], LV_OBJ_FLAG_HIDDEN);
+    if (title) ui_obj_clear_flag(title, LV_OBJ_FLAG_HIDDEN);
     if (lbl_boiler_state) ui_obj_align(lbl_boiler_state, LV_ALIGN_CENTER, 0, -10);
     if (lbl_boiler_pressure) ui_obj_align(lbl_boiler_pressure, LV_ALIGN_BOTTOM_MID, 0, -10);
 }
@@ -458,6 +446,7 @@ void vt_tile_forget(void) {
     tile = title = lbl_boiler_state = lbl_boiler_pressure = NULL;
     vent_fan_img = NULL;
     lbl_vent_offline = NULL;
+    lbl_vent_val = NULL;
     vent_btn_low = NULL;
     vent_btn_high = NULL;
     vent_btn_auto = NULL;
