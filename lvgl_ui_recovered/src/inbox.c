@@ -117,7 +117,7 @@ static int is_netcon_msg(const inbox_msg_t * m) {
         "niet verbonden met internet", "niet verbonden met de router",
         "not connected to the internet", "not connected to the router",
         "nicht mit dem internet verbunden", "nicht mit dem router verbunden",
-        "pas connect", "no est\xc3\xa1 conectado",   /* fr "n'est pas connecté", es (UTF-8 á) */
+        "pas connect", "no est\xc3\xa1 conectado",   /* font-ok: matched, not drawn. fr "n'est pas connecté", es (UTF-8 á) */
     };
     if (has_ci(m->type, "netcon") || has_ci(m->sub_type, "netcon")) return 1;
     for (size_t i = 0; i < sizeof pat / sizeof pat[0]; i++)

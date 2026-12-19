@@ -407,7 +407,7 @@ static void on_cal_import_click(lv_event_t * e) {
         settings_save();
         calendar_refresh_async();
         cal_feeds_rebuild();
-        if (lbl_cal_status) lv_label_set_text_fmt(lbl_cal_status, tr("%d kalenders geïmporteerd!", "%d calendars imported!"), added);
+        if (lbl_cal_status) lv_label_set_text_fmt(lbl_cal_status, tr("%d kalenders toegevoegd!", "%d calendars imported!"), added);
     } else {
         if (lbl_cal_status) lv_label_set_text(lbl_cal_status, tr("Alle kalenders al aanwezig", "All calendars already present"));
     }

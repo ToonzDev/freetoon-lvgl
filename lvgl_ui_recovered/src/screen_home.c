@@ -1976,7 +1976,7 @@ static void render_local_into(const char * id, lv_obj_t * title,
         if (sub) {
             if (toon_state.setpoint > 0)
                 ui_label_set_text_fmt(sub, "%s %.1f°%s", tr("doel", "set"), (double)toon_state.setpoint,
-                                      toon_state.burner_on ? tr(" · verwarmt", " · heating") : "");
+                                      toon_state.burner_on ? tr(", verwarmt", ", heating") : "");
             else ui_label_set_text(sub, "");
         }
     } else if (!strcmp(id, "local:air")) {

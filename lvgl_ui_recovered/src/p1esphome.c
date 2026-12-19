@@ -201,7 +201,7 @@ static void * p1_thread(void * arg) {
                             p1esp_state.power_w, p1esp_state.consumed_w, p1esp_state.produced_w);
                 else if (last_fail == RS_NO_VALUE)
                     fprintf(stderr, "[p1esp] %s answered but has no 'power_consumed' / "
-                                    "'power_produced' sensor — the sensor names in its ESPHome "
+                                    "'power_produced' sensor - the sensor names in its ESPHome "
                                     "YAML differ from Zuidwijk's stock config. Check "
                                     "http://%s/sensor/power_consumed in a browser.\n", host, host);
                 else

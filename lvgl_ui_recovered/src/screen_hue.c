@@ -378,8 +378,8 @@ static void refresh_cb(lv_timer_t * tmr) {
                                                  "Connected to Hue Bridge (%d lights)"),
                                   s_hue.count);
         } else {
-            lv_label_set_text(lbl_status, tr("Niet verbonden met Hue Bridge — controleer host/token",
-                                             "Not connected to Hue Bridge — check host/token"));
+            lv_label_set_text(lbl_status, tr("Niet verbonden met Hue Bridge: controleer host/token",
+                                             "Not connected to Hue Bridge: check host/token"));
         }
     }
 

@@ -487,7 +487,7 @@ static void fc_fill(void) {
     if (strcmp(lv_label_get_text(lbl_body),  wx.weatherreport_text))  lv_label_set_text(lbl_body,  wx.weatherreport_text);
     if (lbl_attr) {                               /* the translation can come in after the screen was built */
         const char * attr = weather_report_translated()
-            ? "Source: www.buienradar.nl \xc2\xb7 Translated by Google"
+            ? "Source: www.buienradar.nl - Translated by Google"
             : tr("Bron: www.buienradar.nl", "Source: www.buienradar.nl");
         if (strcmp(lv_label_get_text(lbl_attr), attr)) lv_label_set_text(lbl_attr, attr);
     }

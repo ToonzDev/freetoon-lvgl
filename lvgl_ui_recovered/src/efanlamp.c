@@ -395,7 +395,7 @@ static int do_handshake(int fd, noise_ctx_t *ctx, const uint8_t psk[32]) {
     memcpy(empty_tag, tag2, 16);
     /* the "ciphertext" is just the 16-byte tag; plaintext is empty */
     if (noise_decrypt_and_hash(&ctx->sym, empty_tag, 16, NULL) != 0) {
-        DBG("[efanlamp] FAIL decrypt server tag (bad MAC) — psk/prologue mismatch\n");
+        DBG("[efanlamp] FAIL decrypt server tag (bad MAC) - psk/prologue mismatch\n");
         return -1;
     }
     DBG("[efanlamp] handshake OK, session keys derived\n");

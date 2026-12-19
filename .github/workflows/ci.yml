@@ -37,6 +37,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Settings keys (loaded = saved)
         run: sh scripts/check_settings_keys.sh
+      - name: UI strings only use characters the fonts have (#142)
+        run: python3 scripts/check_font_chars.py lvgl_ui_recovered/src
       - name: Radar arithmetic (unit test, ASan/UBSan)
         run: make -C lvgl_ui_recovered/src test-radar
       - name: Shell syntax of the installer and on-device scripts
