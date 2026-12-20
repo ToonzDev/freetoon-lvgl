@@ -58,6 +58,9 @@ int waste_next_2_pickups(waste_pickup_t * out1, waste_pickup_t * out2);
    home and waste tiles and the web app; the dim screen uses
    waste_get_dim_pickup() instead. Returns count filled. */
 int waste_next_n_windowed(int lead_days, waste_pickup_t * out, int max_n);
+/* 1 when this Toon has waste dates of its own (its saved answer or its own fetch). A client
+ * Toon then keeps them instead of the master's (client_link.c). */
+int waste_own_dates(void);
 
 /* Whole days from today to an ISO "YYYY-MM-DD" date (negative if past). */
 long waste_days_until(const char * date);

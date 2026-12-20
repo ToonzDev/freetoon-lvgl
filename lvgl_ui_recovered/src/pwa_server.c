@@ -319,8 +319,10 @@ static int render_state_json(char * body, size_t sz) {
     /* ---- next-up waste pickups: the few entries the home tile + dim use ---- */
     if (p < end) p += snprintf(p, end-p, "\"wt_next\":[");
     {
-        waste_pickup_t wp[3];
-        int nw = waste_next_n_windowed(7, wp, 3);     /* up to 3 within 7 days */
+        /* As many as the waste tile shows (WASTE_TYPES), as far ahead as it looks: a client
+         * without an address of its own showed only the pickups of the next 7 days. */
+        waste_pickup_t wp[WASTE_TYPES];
+        int nw = waste_next_n_windowed(365, wp, WASTE_TYPES);
         for (int i = 0; i < nw; i++) {
             char lbl[64];
             json_strcpy(lbl, wp[i].labels, sizeof lbl);

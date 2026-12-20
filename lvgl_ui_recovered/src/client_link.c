@@ -438,8 +438,11 @@ void client_link_apply_state(const char * j) {
         if (p) weather_state.day_count = idx;
     }
 
-    /* ---- next waste pickups array → waste_state.items[] ---- */
-    {
+    /* ---- next waste pickups array → waste_state.items[] ----
+     * Not when this Toon has its own waste dates (an address of its own): the master's
+     * list replaced them on every frame, and older masters send only the next 7 days, so
+     * the waste tile dropped from four rows to one a few seconds after a start (.16, 20 Dec). */
+    if (!waste_own_dates()) {
         const char * p = find_array(j, "wt_next");
         int idx = 0;
         char obj[120];
@@ -457,7 +460,7 @@ void client_link_apply_state(const char * j) {
             waste_state.connected = 1;
         }
     }
-    {
+    if (!waste_own_dates()) {
         int v;
         if (jint(j, "waste_connected", &v)) waste_state.connected = v;
     }

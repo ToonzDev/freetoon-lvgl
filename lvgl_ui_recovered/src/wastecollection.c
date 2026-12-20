@@ -639,6 +639,11 @@ static int fetch_ics(void) {
     return parse_ics(body);
 }
 
+/* 1 once this Toon has dates of its own (the saved answer or its own fetch). A client Toon
+ * with its own address then keeps them: the master's short list must not replace them. */
+static volatile int g_own_dates = 0;
+int waste_own_dates(void) { return g_own_dates; }
+
 /* The plugin's answer. It is written next to the final file and only renamed
  * over it after it parsed, so a failed fetch no longer destroys the last good
  * dates (they are shown again at the next start: waste_show_saved). */
@@ -704,6 +709,7 @@ static void waste_show_saved(void) {
     g_ics_body[n] = 0; fclose(f);
     if (strstr(g_ics_body, "VEVENT") && parse_ics(g_ics_body) == 0) {
         waste_state.connected = 1;
+        g_own_dates = 1;
         fprintf(stderr, "[waste] dates from the saved answer\n");
     }
 }
@@ -740,6 +746,7 @@ static void * waste_thread(void * arg) {
                 idle_logged = 1;
             }
             waste_state.connected = 0;
+            g_own_dates = 0;                 /* address cleared: a client shows the master's dates again */
             for (int s = 0; s < 60 && !waste_state.wake_fetch; s++) sleep(1);
             waste_state.wake_fetch = 0;
             continue;
@@ -759,6 +766,7 @@ static void * waste_thread(void * arg) {
                 ok = 1;
         }
         waste_state.connected = ok;
+        if (ok) g_own_dates = 1;
         if (ok)
             fprintf(stderr, "[waste] %s=%s %s=%s %s=%s %s=%s\n",
                     waste_state.items[0].label, waste_state.items[0].date,
