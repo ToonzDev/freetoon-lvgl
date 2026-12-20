@@ -125,6 +125,8 @@ lv_obj_t * screen_layout_editor_sim_obj(int which);
 lv_obj_t * screen_layout_editor_sim_popup_btn(int i);
 void screen_layout_editor_sim_add(void);           /* sim: open the "+ Tegel" list */
 void screen_layout_editor_sim_pick(int type);      /* sim: pick a type in it */
+void screen_layout_editor_sim_change_type(void);   /* sim: "Ander type" for the selected tile */
+int  screen_layout_editor_sim_type(int i);         /* sim: the type of tile i (-1: none) */
 const char * screen_layout_editor_sim_subtitle(void);
 int  screen_layout_editor_sim_tile(int i, int * col, int * row, int * w, int * h);
 int  screen_layout_editor_sim_count(void);

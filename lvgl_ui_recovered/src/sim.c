@@ -2867,6 +2867,18 @@ static void lt_fit(void) {
     ok = lt_home_pos(1, &c, &r, &w, &h);
     lt_check(ok && c == 0 && r == 0 && w == 3 && h == 2, "Passend: a clock on an almost empty page is 3x2", "home");
     LT_HOME.close(); pump(10);
+
+    /* "Ander type": a selected Integratie tile becomes Energiestroom, at its place and size. */
+    const lt_box big[] = { { 0, 0, 6, 4 }, { 6, 0, 6, 4 } };
+    lt_open(&LT_HOME, big, 2);
+    lt_pick(&LT_HOME, 0);
+    screen_layout_editor_sim_change_type(); pump(10);
+    screen_layout_editor_sim_pick(LT_ENERGYFLOW); pump(10);
+    ok = lt_home_pos(0, &c, &r, &w, &h);
+    lt_check(screen_layout_editor_sim_type(0) == LT_ENERGYFLOW && ok && c == 0 && r == 0 && w == 6 && h == 4,
+             "Ander type: the selected tile becomes Energiestroom in its place", "home");
+    lt_check(screen_layout_editor_sim_type(1) == LT_SLOT, "Ander type: the other tile stays an Integratie tile", "home");
+    LT_HOME.close(); pump(10);
 }
 
 static int sim_layouttest(const char * dir) {
@@ -4347,9 +4359,16 @@ int main(int argc, char ** argv) {
         const char * dir = argc > 2 ? argv[2] : "/tmp";
         char p[300];
         ui_init(); pump(30);
-        screen_layout_editor_show(); pump(30);
+        /* SIM_ADD_PAGE=1 / 2: the list of page 2 / 3 */
+        if (getenv("SIM_ADD_PAGE")) screen_layout_editor_show_page(atoi(getenv("SIM_ADD_PAGE")));
+        else screen_layout_editor_show();
+        pump(30);
         screen_layout_editor_sim_add(); pump(30);
         snprintf(p, sizeof p, "%s/addlist_home.ppm", dir); dump_ppm(p);
+        if (getenv("SIM_ADD_PICK")) {          /* SIM_ADD_PICK=<type>: tap it, then the editor */
+            screen_layout_editor_sim_pick(atoi(getenv("SIM_ADD_PICK"))); pump(30);
+            snprintf(p, sizeof p, "%s/addlist_picked.ppm", dir); dump_ppm(p);
+        }
         screen_layout_editor_close(); pump(10);
         screen_dim_layout_editor_show(); pump(30);
         screen_dim_layout_editor_sim_add(); pump(30);

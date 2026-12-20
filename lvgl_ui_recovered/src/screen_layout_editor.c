@@ -136,6 +136,7 @@ static int        ed_mode = MODE_RESIZE;   /* what a touch on the selected tile 
 static ui_page_t  pg;                      /* the page frame (modal is pg.root) */
 static lv_obj_t * save_btn;                /* header Opslaan: grey until something changed */
 static lv_obj_t * del_btn;                 /* header trash can: grey while no tile is selected */
+static lv_obj_t * type_btn;                /* header "Ander type": the selected tile becomes another type */
 static lv_obj_t * mode_btn[2];             /* the Verplaats | Formaat switch */
 static lv_obj_t * tab_btn[LAYOUT_PAGES + 1]; /* bottom tabs: the pages, then Dimscherm */
 static lv_obj_t * fx;                      /* transparent layer: dashed outlines and the move icon */
@@ -665,6 +666,17 @@ static void on_app_pick(lv_event_t * e) {
 }
 static void on_chooser_close(lv_event_t * e) { (void)e; close_chooser(); }
 
+static void on_add(lv_event_t * e);   /* fwd */
+/* "Ander type": the list of types for the selected tile, at its size (an Integratie tile on page 2
+ * can become Energiestroom). The button was lost with the editor rework (#108); the list and its
+ * handling (replace_idx) were still there. */
+static void on_change_type(lv_event_t * e) {
+    (void)e;
+    if (sel < 0 || sel >= edit.count || chooser) return;
+    replace_idx = sel;
+    on_add(NULL);
+}
+
 static void on_add(lv_event_t * e) {
     (void)e;
     if (chooser) return;
@@ -1056,7 +1068,7 @@ static void destroy_ui(void) {
     chooser = type_grid = NULL;
     preset_mgr = preset_list = NULL;
     name_modal = name_ta = NULL;
-    close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL;
+    close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; type_btn = NULL;
     mode_btn[0] = mode_btn[1] = NULL;
     for (int i = 0; i < LE_TABS; i++) tab_btn[i] = NULL;
     n_ctl = 0;
@@ -1161,6 +1173,7 @@ static void update_sel_label(void) {
     le_mode_style(mode_btn, sel >= 0, ed_mode);
     le_save_style(save_btn, any_changed());
     le_icon_style(del_btn, sel >= 0, UI_BAD);
+    le_header_app_style(type_btn, sel >= 0);
     le_tabs_style(tab_btn, edit_page);
     if (fx) lv_obj_invalidate(fx);
 }
@@ -1225,7 +1238,7 @@ static void show_impl(int keep) {
     for (int i = 0; i < LAYOUT_MAX_TILES; i++) rects[i] = NULL;
     for (int i = 0; i < N_SIZES; i++) size_btns[i] = NULL;
     preset_mgr = NULL; preset_list = NULL; name_modal = NULL; name_ta = NULL;
-    close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; n_ctl = 0;
+    close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; type_btn = NULL; n_ctl = 0;
     mode_btn[0] = mode_btn[1] = NULL;
     for (int i = 0; i < LAYOUT_PAGES + 1; i++) tab_btn[i] = NULL;
     edit_page = 0; replace_idx = -1;
@@ -1245,6 +1258,7 @@ static void show_impl(int keep) {
     save_btn = ui_page_add_button_ex(&pg, tr("Opslaan", "Save"), on_save, NULL, UI_PAGE_BTN_ACCENT, 0);
     le_mode_build(&pg, mode_btn, on_mode);
     del_btn = le_header_icon(&pg, 0, LV_SYMBOL_TRASH, on_delete_sel);
+    type_btn = le_header_app(&pg, 1, tr("Ander type", "Other type"), tr("voor de tegel", "for the tile"), on_change_type);
     le_grid_init(&G, &pg);      /* the area between the header and the bottom row */
     lv_obj_add_event_cb(pg.content, dots_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     lv_obj_add_event_cb(pg.content, on_bg_click, LV_EVENT_CLICKED, NULL);
@@ -1313,6 +1327,9 @@ int screen_layout_editor_sim_tile(int i, int * col, int * row, int * w, int * h)
 }
 int screen_layout_editor_sim_count(void) { return modal ? edit.count : -1; }
 int screen_layout_editor_sim_page(void) { return modal ? edit_page : -1; }
+/* For the simulator: "Ander type" for the selected tile, and a tile's type. */
+void screen_layout_editor_sim_change_type(void) { on_change_type(NULL); }
+int screen_layout_editor_sim_type(int i) { return modal && i >= 0 && i < edit.count ? edit.tiles[i].type : -1; }
 /* For the simulator: open the "+ Tegel" list of the open editor. */
 void screen_layout_editor_sim_add(void) { if (modal) on_add(NULL); }
 /* For the simulator: pick a type in the open "+ Tegel" list (as a tap on its button). */
