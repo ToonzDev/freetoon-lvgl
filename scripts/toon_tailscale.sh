@@ -130,10 +130,11 @@ pkill -x tailscaled 2>/dev/null || true
 sleep 1
 kill -HUP 1
 log "tailscaled launching..."
-# Wait for the socket to come up — up to ~15 s.
+# Wait for the socket to come up — up to ~15 s. Whole seconds: BusyBox sleep
+# on a Toon 2 refuses "0.5", which ended this script under set -e.
 i=0
-while [ ! -S "$SOCKET" ] && [ $i -lt 30 ]; do
-    sleep 0.5
+while [ ! -S "$SOCKET" ] && [ $i -lt 15 ]; do
+    sleep 1
     i=$((i + 1))
 done
 [ -S "$SOCKET" ] || die "tailscaled didn't open $SOCKET — check /var/volatile/tmp/tailscaled.log"

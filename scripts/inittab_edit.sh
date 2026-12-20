@@ -25,7 +25,7 @@ TMP_FILE="/etc/inittab.tmp.$$"
 LOCK_HELD=0
 
 acquire_lock() {
-    # Spin-lock with timeout (10 seconds)
+    # Spin-lock with timeout (20 seconds)
     for _i in $(seq 1 20); do
         if mkdir "$LOCK_DIR" 2>/dev/null; then
             LOCK_HELD=1
@@ -46,7 +46,10 @@ acquire_lock() {
                 rmdir "$LOCK_DIR" 2>/dev/null || true
             fi
         fi
-        sleep 0.5
+        # Whole seconds: BusyBox sleep on a Toon 2 refuses "0.5", and under
+        # set -e that ended the script the first time the lock was busy (an
+        # app install at the same moment as another failed, 2026-12-20).
+        sleep 1
     done
     echo "inittab_edit: ERROR: timed out waiting for lock $LOCK_DIR" >&2
     return 1
