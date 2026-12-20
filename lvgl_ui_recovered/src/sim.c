@@ -3161,6 +3161,15 @@ static int sim_formstest(const char * dir) {
     fo_check(!lv_obj_has_state(settings_vnc_sim_obj(0), LV_STATE_CHECKED), "no password asked: the window opens with the switch off", "vnc");
     fo_check(fo_off(settings_vnc_sim_obj(1)), "no password asked: the field opens dimmed", "vnc");
 
+    /* ---- the gallery of the ui_form parts: every tab, with the list, the colour choice, the block button ---- */
+    screen_settings_close_modals(); pump(20);
+    ui_form_gallery(modal_open("formgrid", 0)); pump(30);
+    for (int t = 0; t < 3; t++) {
+        char v[40]; snprintf(v, sizeof v, "formgrid, tab %d", t);
+        ui_form_gallery_tab(t); pump(5);
+        g_fo_scroll_ok = 1; fo_layout(v); g_fo_scroll_ok = 0;            /* the gallery is longer than the screen by design */
+    }
+
     /* ---- Agenda: the iCal links in settings (calendar.c), the list, Agenda toevoegen, Agenda aanpassen ---- */
     settings.calendar_enabled = 1; settings.calendar_colors = 0; settings.calendar_notify_enabled = 0;
     settings.calendar_ha_entity[0] = 0; settings.calendar_ics_url[0] = 0; settings.calendar_feed_style[0] = 0;

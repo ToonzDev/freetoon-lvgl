@@ -146,7 +146,7 @@ lv_obj_t * ui_form_slider(ui_form_t * f, int span, const char * label, int lo, i
                           lv_event_cb_t cb, void * ud) {
     int x, w;
     slot(f, span, UI_FORM_LABEL_H + 30, &x, &w);
-    small_label(f->parent, label, x, f->y, w);
+    small_label(f->parent, label, x, f->y, w - 90);              /* the value has the right 90 */
     lv_obj_t * vl = lv_label_create(f->parent);
     lv_obj_set_style_text_color(vl, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(vl, SF(14), 0);
@@ -833,6 +833,8 @@ lv_obj_t * ui_form_custom(ui_form_t * f, int span, int h, int * x, int * w) {
 ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading, const char * btn_text,
                                   lv_event_cb_t cb, void * ud, lv_obj_t ** btn) {
     ui_form_t g = ui_form_group_begin(f, span, heading);
+    lv_obj_t * hl = lv_obj_get_child(g.card, 0);                 /* the heading: leave the right 138 to the button */
+    if (hl && lv_obj_check_type(hl, &lv_label_class)) lv_obj_set_width(hl, lv_obj_get_width(hl) - SX(138));
     lv_obj_t * b = lv_btn_create(g.card);
     lv_obj_set_size(b, SX(130), SY(28));
     lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -SX(UI_FORM_PAD), SY(4));
@@ -1283,12 +1285,32 @@ void ui_form_gallery(lv_obj_t * body) {
     static const char * names[3];
     names[0] = tr("Eerste", "First"); names[1] = tr("Tweede", "Second"); names[2] = tr("Derde", "Third");
     int y = ui_form_end(&f);
-    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 150, names, 3);
+    names[2] = tr("Lijst en kleur", "List and colour");
+    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 290, names, 3);
     ui_form_t p0 = ui_form_begin(g_gal_tabs.page[0], 0, 0, 772);
     ui_form_cols(&p0, 2);
     ui_form_field(&p0, 1, tr("Veld op tab 1", "Field on tab 1"), 0);
     ui_form_field(&p0, 1, tr("Nog een veld", "Another field"), 0);
     ui_form_t p1 = ui_form_begin(g_gal_tabs.page[1], 0, 0, 772);
     ui_form_note(&p1, tr("Tab twee: alleen tekst.", "Tab two: text only."));
+    /* the list of things the user manages, the colour choice, a block heading with a button, a field with a word on its button */
+    static const uint32_t pal[16] = { 0x4a90d9, 0x2fb37a, 0xe0a030, 0xd9534f, 0x9b6ad6, 0x20b2c8, 0xe0709a, 0x8a9aa8,
+                                      0x1e6bff, 0x00d24f, 0xffe100, 0xff1f1f, 0xb000ff, 0x00e1ff, 0xff7a00, 0xffffff };
+    ui_form_t p2 = ui_form_begin(g_gal_tabs.page[2], 0, 0, 772);
+    ui_form_cols(&p2, 2);
+    ui_form_t la = ui_form_group_begin_btn(&p2, 1, tr("LIJST", "LIST"), tr("Een knop", "A button"), NULL, NULL, NULL);
+    lv_obj_t * l = ui_form_list(&la, 1, 3, tr("Nog niets", "Nothing yet"), tr("Aanpassen", "Edit"), NULL, NULL);
+    ui_form_list_add(l, pal[0], tr("Gezin", "Family"), "HA", 0);
+    ui_form_list_add(l, pal[1], tr("Werk", "Work"), NULL, 1);
+    ui_form_list_add(l, 0, tr("Zonder kleur", "No colour"), NULL, 2);
+    ui_form_group_end(&la);
+    ui_form_t lb = ui_form_group_begin(&p2, 1, tr("KLEUR", "COLOUR"));
+    ui_form_colors(&lb, 1, pal, 16, 2, tr("Automatisch", "Automatic"), tr("Geen", "None"), NULL, NULL);
+    ui_form_group_end(&lb);
+    ui_form_cols(&p2, 1);
+    ui_form_field_btn(&p2, 1, tr("Veld met een woord op de knop", "Field with a word on its button"), tr("Kiezen", "Pick"),
+                      NULL, NULL, NULL);
 }
+
+void ui_form_gallery_tab(int i) { ui_tabs_select(&g_gal_tabs, i); }
 #endif

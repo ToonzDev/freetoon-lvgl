@@ -235,6 +235,7 @@ void ui_tabs_select(ui_tabs_t * t, int i);
 #ifdef SIM
 /* The gallery of all parts (sim screen "win_formgrid"); fills the body of a modal. */
 void ui_form_gallery(lv_obj_t * body);
+void ui_form_gallery_tab(int i);      /* select a tab of the gallery (sim test) */
 #endif
 
 #endif /* UI_FORM_H */
