@@ -15,6 +15,7 @@
  * lasting API key: renew_session() gets a 24 h local token through Athom's
  * cloud with the stored refresh token (homey_cloud.conf). */
 #include "homey.h"
+#include "http.h"   /* CURL_NOVERIFY */
 #include "settings.h"
 #include "shell_util.h"
 #include "minijson.h"
@@ -259,7 +260,7 @@ static int homey_req(const char * method, const char * path, const char * json,
     int cl = snprintf(cmd, sizeof cmd,
              "/usr/bin/curl -s -4 %s--compressed --max-time 20 --connect-timeout 4 "
              "-H %s %s-w '\\n%%{http_code}' %s 2>/dev/null",
-             tls ? "-k " : "", qhdr, extra, qurl);
+             tls ? CURL_NOVERIFY : "", qhdr, extra, qurl);
     if (cl < 0 || (size_t)cl >= sizeof cmd) return 0;   /* never run a cut-off command */
 
     FILE * p = popen(cmd, "r");
@@ -465,7 +466,7 @@ static int cloud_post(const char * url, const char * hdr_line, const char * ctyp
     int cl = snprintf(cmd, sizeof cmd,
         "/usr/bin/curl -s -4 %s--max-time 20 -X POST -H 'Content-Type: %s' -H 'Accept: application/json' "
         "%s%s-w '\\n%%{http_code}' %s 2>/dev/null",
-        tls_insecure ? "-k " : "", ctype, harg, darg, qurl);
+        tls_insecure ? CURL_NOVERIFY : "", ctype, harg, darg, qurl);
     int code = 0;
     if (cl > 0 && (size_t)cl < sizeof cmd) {
         FILE * p = popen(cmd, "r");

@@ -14,6 +14,7 @@
  * Build: links quickjs core objects (quickjs/cutils/libregexp/libunicode).
  */
 #include "quickjs.h"
+#include "http.h"   /* CURL_NOVERIFY (only the macro: wastefetch is a program of its own) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,7 +53,7 @@ static char * http_get_ex(const char * url, int verify_tls, const char * post_bo
      * verification (verify_tls=1). -L: follow redirects; bounded time. */
     snprintf(cmd, sizeof cmd,
              "curl -s %s-L --max-time 25 --connect-timeout 8 "
-             "-A 'Mozilla/5.0' %s%s%s", verify_tls ? "" : "-k ",
+             "-A 'Mozilla/5.0' %s%s%s", verify_tls ? "" : CURL_NOVERIFY,
              post_body ? "--data-raw " : "", post_body ? qbody : "",
              post_body ? " " : "");
     snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), "%s", qurl);
