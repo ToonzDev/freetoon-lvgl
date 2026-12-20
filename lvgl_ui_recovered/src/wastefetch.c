@@ -19,6 +19,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include <time.h>
+#include <ctype.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "shell_util.h"
@@ -32,11 +33,46 @@
 static char g_dates[64 * 1024];   /* captured wasteDates.txt (date,code lines) */
 static char g_ics[128 * 1024];    /* captured wasteDates.ics (if the script makes one) */
 
-/* --- shell out to curl for HTTP(S) GET; returns malloc'd body or NULL --- */
-static char * http_get_ex(const char * url, int verify_tls, const char * post_body) {
+/* HTTP status of the last request (0 = no answer). Scripts only see a 4xx/5xx as such;
+ * everything below stays 200 as before, so no provider that worked changes. */
+static int g_last_status = 0;
+
+/* Request headers a provider script set with setRequestHeader(), one "Name: value" per line.
+ * Each line is checked (token name, no control characters) and shell-quoted on its own. */
+static int append_header_args(char * cmd, size_t cmdsz, const char * headers) {
+    if (!headers || !headers[0]) return 1;
+    char hl[2048];                    /* a Firebase ID token alone is ~900 characters */
+    for (const char * p = headers; *p; ) {
+        const char * e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        if (n > 0) {
+            if (n >= sizeof hl) return 0;
+            memcpy(hl, p, n); hl[n] = 0;
+            const char * colon = strchr(hl, ':');
+            if (!colon || colon == hl) return 0;
+            for (const char * q = hl; *q; q++) {
+                unsigned char c = (unsigned char)*q;
+                if (c < 0x20 || c == 0x7f) return 0;                  /* no CR/LF/control */
+                if (q < colon && !(isalnum(c) || c == '-' || c == '_')) return 0;
+            }
+            char qh[4400];
+            if (!sh_quote(qh, sizeof qh, hl)) return 0;
+            size_t l = strlen(cmd);
+            if (l + strlen(qh) + 6 >= cmdsz) return 0;
+            snprintf(cmd + l, cmdsz - l, " -H %s", qh);
+        }
+        if (!e) break;
+        p = e + 1;
+    }
+    return 1;
+}
+
+/* --- shell out to curl for HTTP(S); returns malloc'd body or NULL --- */
+static char * http_get_ex(const char * url, int verify_tls, const char * post_body, const char * headers) {
     /* Only allow http/https; the script also does file:// PUTs (handled separately).
      * The URL is built by the provider JS from API data, so it is quoted as a
      * single shell word — never pasted between '...' by hand. */
+    g_last_status = 0;
     if (!sh_is_http_url(url)) return NULL;
     char qurl[2400];
     if (!sh_quote(qurl, sizeof qurl, url)) return NULL;
@@ -46,16 +82,18 @@ static char * http_get_ex(const char * url, int verify_tls, const char * post_bo
      * the request went out as a bare GET and the API answered 405. */
     char qbody[2400] = "";
     if (post_body && !sh_quote(qbody, sizeof qbody, post_body)) return NULL;
-    char cmd[5200];
+    char cmd[8000];
     /* Provider API calls: -k, provider/CDN certs vary and the data is only
      * parsed. The provider *script* itself is code, so it is fetched with
-     * verification (verify_tls=1). -L: follow redirects; bounded time. */
+     * verification (verify_tls=1). -L: follow redirects; bounded time.
+     * -w appends the HTTP status after the body as "\n@@HTTP@@<code>". */
     snprintf(cmd, sizeof cmd,
              "curl -s %s-L --max-time 25 --connect-timeout 8 "
-             "-A 'Mozilla/5.0' %s%s%s", verify_tls ? "" : "-k ",
+             "-A 'Mozilla/5.0' -w '\\n@@HTTP@@%%{http_code}' %s%s%s", verify_tls ? "" : "-k ",
              post_body ? "--data-raw " : "", post_body ? qbody : "",
              post_body ? " " : "");
-    snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), "%s", qurl);
+    if (!append_header_args(cmd, sizeof cmd - 2400, headers)) return NULL;
+    snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), " %s", qurl);
     FILE * fp = popen(cmd, "r");
     if (!fp) return NULL;
     size_t cap = 65536, len = 0;
@@ -68,10 +106,12 @@ static char * http_get_ex(const char * url, int verify_tls, const char * post_bo
     }
     buf[len] = 0;
     pclose(fp);
+    /* take the status off the end */
+    for (char * q = buf + len; q >= buf; q--) {
+        if (strncmp(q, "\n@@HTTP@@", 9) == 0) { g_last_status = atoi(q + 9); *q = 0; break; }
+    }
     return buf;
 }
-
-static char * http_get(const char * url) { return http_get_ex(url, 0, NULL); }
 
 /* Write `s` as the body of a JS double-quoted string literal. */
 static size_t js_escape(char * dst, size_t dstsz, const char * s) {
@@ -95,13 +135,72 @@ static JSValue js_http_get(JSContext * ctx, JSValueConst this_val, int argc, JSV
     const char * url = JS_ToCString(ctx, argv[0]);
     if (!url) return JS_NULL;
     const char * post = (argc >= 2 && JS_IsString(argv[1])) ? JS_ToCString(ctx, argv[1]) : NULL;
-    char * body = post ? http_get_ex(url, 0, post) : http_get(url);
+    const char * hdrs = (argc >= 3 && JS_IsString(argv[2])) ? JS_ToCString(ctx, argv[2]) : NULL;
+    char * body = http_get_ex(url, 0, post, hdrs);
+    if (hdrs) JS_FreeCString(ctx, hdrs);
     if (post) JS_FreeCString(ctx, post);
     JS_FreeCString(ctx, url);
     if (!body) return JS_NULL;
     JSValue r = JS_NewString(ctx, body);
     free(body);
     return r;
+}
+
+/* JS global: __http_status() -> status of the last __http_get (0 = no answer) */
+static JSValue js_http_status(JSContext * ctx, JSValueConst this_val, int argc, JSValueConst * argv) {
+    (void)this_val; (void)argc; (void)argv;
+    return JS_NewInt32(ctx, g_last_status);
+}
+
+/* A small key/value store for provider scripts (for example an address id that never changes).
+ * One file per key in <plugin dir>/kv/. Keys are plain names, values one short line. */
+static char g_kv_dir[256] = "/mnt/data/waste_plugins/kv";
+
+static int kv_path(char * out, size_t outsz, const char * key) {
+    if (!sh_is_ident(key, 64)) return 0;
+    return snprintf(out, outsz, "%s/%s", g_kv_dir, key) < (int)outsz;
+}
+
+/* JS global: __kv_get(key) -> string ("" when missing) */
+static JSValue js_kv_get(JSContext * ctx, JSValueConst this_val, int argc, JSValueConst * argv) {
+    (void)this_val;
+    char val[256] = "", path[400];
+    const char * key = argc >= 1 ? JS_ToCString(ctx, argv[0]) : NULL;
+    if (key && kv_path(path, sizeof path, key)) {
+        FILE * f = fopen(path, "r");
+        if (f) {
+            size_t n = fread(val, 1, sizeof val - 1, f);
+            val[n] = 0; fclose(f);
+            val[strcspn(val, "\r\n")] = 0;
+        }
+    }
+    if (key) JS_FreeCString(ctx, key);
+    return JS_NewString(ctx, val);
+}
+
+/* JS global: __kv_set(key, value): an empty value removes the key */
+static JSValue js_kv_set(JSContext * ctx, JSValueConst this_val, int argc, JSValueConst * argv) {
+    (void)this_val;
+    if (argc < 2) return JS_UNDEFINED;
+    const char * key = JS_ToCString(ctx, argv[0]);
+    const char * val = JS_ToCString(ctx, argv[1]);
+    char path[400], tmp[420];
+    if (key && val && kv_path(path, sizeof path, key)) {
+        if (!val[0]) unlink(path);
+        else if (strlen(val) < 200 && !strpbrk(val, "\r\n")) {
+            mkdir(g_kv_dir, 0755);
+            snprintf(tmp, sizeof tmp, "%s.tmp", path);
+            FILE * f = fopen(tmp, "w");
+            if (f) {
+                int ok = fputs(val, f) >= 0;
+                ok = (fclose(f) == 0) && ok;
+                if (ok) rename(tmp, path); else unlink(tmp);
+            }
+        }
+    }
+    if (key) JS_FreeCString(ctx, key);
+    if (val) JS_FreeCString(ctx, val);
+    return JS_UNDEFINED;
 }
 
 /* JS global: __file_put(url, body) -> capture wasteDates.txt / .ics */
@@ -125,14 +224,14 @@ static JSValue js_file_put(JSContext * ctx, JSValueConst this_val, int argc, JSV
 static const char * XHR_PRELUDE =
     "function XMLHttpRequest(){this.readyState=0;this.status=0;this.responseText='';}"
     "XMLHttpRequest.DONE=4;"
-    "XMLHttpRequest.prototype.open=function(m,u,a){this._m=m;this._u=u;};"
-    "XMLHttpRequest.prototype.setRequestHeader=function(){};"
+    "XMLHttpRequest.prototype.open=function(m,u,a){this._m=m;this._u=u;this._h=[];};"
+    "XMLHttpRequest.prototype.setRequestHeader=function(k,v){(this._h=this._h||[]).push(String(k)+': '+String(v));};"
     "XMLHttpRequest.prototype.abort=function(){};"
     "XMLHttpRequest.prototype.getAllResponseHeaders=function(){return '';};"
     "XMLHttpRequest.prototype.send=function(body){"
     "  if(this._m==='PUT'||this._m==='POST'&&this._u.indexOf('file:')===0){__file_put(this._u,body||'');this.status=0;}"
     "  else if(this._u.indexOf('file:')===0){__file_put(this._u,body||'');this.status=0;}"
-    "  else{var r=(this._m==='POST')?__http_get(this._u,String(body||'')):__http_get(this._u);this.responseText=(r===null?'':r);this.status=(r===null?0:200);}"
+    "  else{var h=(this._h||[]).join('\\n');var r=__http_get(this._u,(this._m==='POST')?String(body||''):null,h);var s=__http_status();this.responseText=(r===null?'':r);this.status=(r===null?0:(s>=400?s:200));}"
     "  this.readyState=4;"
     "  if(typeof this.onreadystatechange==='function')this.onreadystatechange();"
     "  if(typeof this.onload==='function')this.onload();"
@@ -192,12 +291,20 @@ int main(int argc, char ** argv) {
     /* Fresh download if the cache is missing or older than PLUGIN_CACHE_MAX_AGE;
      * the cached copy is the fallback when the download fails (offline). */
     struct stat cst;
-    int cache_fresh = (stat(local_path, &cst) == 0) &&
-                      (time(NULL) - cst.st_mtime) < PLUGIN_CACHE_MAX_AGE;
+    /* Development: WASTEFETCH_PLUGIN_DIR=<dir> loads <dir>/wastecollectionProvider_<id>.js
+     * and never downloads, so a changed script can be tried before it is published. */
+    const char * dev_dir = getenv("WASTEFETCH_PLUGIN_DIR");
+    if (dev_dir && dev_dir[0]) {
+        snprintf(local_path, sizeof local_path, "%s/wastecollectionProvider_%s.js", dev_dir, pid);
+        snprintf(g_kv_dir, sizeof g_kv_dir, "%s/kv", dev_dir);
+    }
+    int cache_fresh = (dev_dir && dev_dir[0]) ||
+                      ((stat(local_path, &cst) == 0) &&
+                       (time(NULL) - cst.st_mtime) < PLUGIN_CACHE_MAX_AGE);
     if (!cache_fresh) {
         char url[512];
         snprintf(url, sizeof url, "%swastecollectionProvider_%s.js", PLUGIN_BASE, pid);
-        script = http_get_ex(url, 1, NULL);
+        script = http_get_ex(url, 1, NULL, NULL);
         if (script && strlen(script) >= 50) {
             mkdir("/mnt/data/waste_plugins", 0755);
             char tmp_path[280];
@@ -234,6 +341,9 @@ int main(int argc, char ** argv) {
     JSContext * ctx = JS_NewContext(rt);
     JSValue glob = JS_GetGlobalObject(ctx);
     JS_SetPropertyStr(ctx, glob, "__http_get", JS_NewCFunction(ctx, js_http_get, "__http_get", 1));
+    JS_SetPropertyStr(ctx, glob, "__http_status", JS_NewCFunction(ctx, js_http_status, "__http_status", 0));
+    JS_SetPropertyStr(ctx, glob, "__kv_get", JS_NewCFunction(ctx, js_kv_get, "__kv_get", 1));
+    JS_SetPropertyStr(ctx, glob, "__kv_set", JS_NewCFunction(ctx, js_kv_set, "__kv_set", 2));
     JS_SetPropertyStr(ctx, glob, "__file_put", JS_NewCFunction(ctx, js_file_put, "__file_put", 2));
     JS_FreeValue(ctx, glob);
 
