@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <stdarg.h>
 #include <time.h>
 #include <ctype.h>
@@ -50,6 +51,18 @@ static int append_header_args(char * cmd, size_t cmdsz, const char * headers) {
             memcpy(hl, p, n); hl[n] = 0;
             const char * colon = strchr(hl, ':');
             if (!colon || colon == hl) return 0;
+            /* curl sets these itself. Several providers (27, 30, 34, 36, 38, 43 ...) set
+             * Content-length from the JS string length, which is wrong for multibyte text and
+             * makes the request hang or break; Connection and Host are curl's business too. */
+            {
+                size_t nl = (size_t)(colon - hl);
+                static const char * const own[] = { "content-length", "connection", "host",
+                                                    "transfer-encoding", "expect", NULL };
+                int skip = 0;
+                for (int oi = 0; own[oi]; oi++)
+                    if (strlen(own[oi]) == nl && strncasecmp(hl, own[oi], nl) == 0) skip = 1;
+                if (skip) goto next_header;
+            }
             for (const char * q = hl; *q; q++) {
                 unsigned char c = (unsigned char)*q;
                 if (c < 0x20 || c == 0x7f) return 0;                  /* no CR/LF/control */
@@ -61,6 +74,7 @@ static int append_header_args(char * cmd, size_t cmdsz, const char * headers) {
             if (l + strlen(qh) + 6 >= cmdsz) return 0;
             snprintf(cmd + l, cmdsz - l, " -H %s", qh);
         }
+    next_header:
         if (!e) break;
         p = e + 1;
     }
