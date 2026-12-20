@@ -625,7 +625,12 @@ static void dim_agenda_fill(void) {
             lv_obj_t * tl = dim_lbl_agenda_time[r], * ls = dim_lbl_agenda_title[r];
             if (lv_obj_get_style_pad_left(tl, LV_PART_MAIN) != bar_pad) lv_obj_set_style_pad_left(tl, bar_pad, 0);
             ui_obj_set_style_border_width(tl, bar_w, 0);
-            if (bars) ui_obj_set_style_border_color(tl, lv_color_hex(calendar_feed_color(ev->feed)), 0);
+            if (bars) {
+                unsigned int bc = calendar_feed_color(ev->feed);          /* 0 = "Geen": the bar is not drawn */
+                lv_opa_t want = bc ? LV_OPA_COVER : LV_OPA_TRANSP;
+                if (lv_obj_get_style_border_opa(tl, LV_PART_MAIN) != want) lv_obj_set_style_border_opa(tl, want, 0);
+                if (bc) ui_obj_set_style_border_color(tl, lv_color_hex(bc), 0);
+            }
             /* LVGL 8 takes the border width off the content on every side, also
              * where no border is drawn: the bar (a left border) pushes the text
              * down by its width. Move the label up and make it taller by that. */

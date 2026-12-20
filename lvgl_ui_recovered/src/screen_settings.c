@@ -872,7 +872,11 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "chinstman")) chinst_sim_manual();
     else if (!strcmp(which, "client"))      open_client_modal(NULL);
     else if (!strcmp(which, "clientapply")) on_client_apply(NULL);   /* "Toepassen" in that window */
-    else if (!strcmp(which, "calcol"))  { open_calendar_modal(NULL); calcol_open(2); }
+    else if (!strcmp(which, "caladd"))  { open_calendar_modal(NULL); open_cal_add_modal(NULL); }
+    else if (!strcmp(which, "caledit")) { open_calendar_modal(NULL); open_cal_edit_modal(1); }
+    else if (!strcmp(which, "caledit0")) { open_calendar_modal(NULL); open_cal_edit_modal(0); }
+    else if (!strcmp(which, "calnote")) { open_calendar_modal(NULL); settings_calendar_sim_tab(1); }
+    else if (!strcmp(which, "caldel"))  { open_calendar_modal(NULL); settings_calendar_sim_confirm_remove(1); }
     else if (!strcmp(which, "presets"))    open_presets_modal(NULL);
     else if (!strcmp(which, "uimode"))     open_uimode_modal(NULL);
     else if (!strcmp(which, "uimodeqt"))   { open_uimode_modal(NULL); uimode_dialog_open(UIM_QTGUI); }

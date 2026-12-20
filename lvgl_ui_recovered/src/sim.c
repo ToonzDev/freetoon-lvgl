@@ -2870,6 +2870,14 @@ static int sim_layouttest(const char * dir) {
 #include "hostparse.h"
 extern lv_obj_t * settings_access_sim_obj(int which);
 extern void       settings_access_sim_click(int which);
+extern lv_obj_t * settings_calendar_sim_obj(int which);
+extern void       settings_calendar_sim_add_ok(void);
+extern void       settings_calendar_sim_edit_apply(void);
+extern void       settings_calendar_sim_confirm_remove(int feed);
+extern void       settings_calendar_sim_remove(int feed);
+extern void       settings_calendar_sim_tab(int i);
+extern void       open_cal_add_modal(lv_event_t * e);
+extern void       open_cal_edit_modal(int feed);
 extern lv_obj_t * settings_vnc_sim_obj(int which);
 extern void       settings_vnc_sim_click(int which);
 extern lv_obj_t * settings_display_sim_obj(int which);
@@ -2933,6 +2941,7 @@ static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap,
     }
     if (o != body && !(o->class_p == &lv_obj_class && lv_obj_get_child_cnt(o) == 0)) {   /* (a childless plain object is the dimming overlay of a switched-off window) */
         if (a.y2 > *maxy) *maxy = a.y2;
+        if (a.y2 > DISP_VER && getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[formstest] below the screen %s: %d,%d-%d,%d (%s)\n", view, a.x1, a.y1, a.x2, a.y2, o->class_p == &lv_label_class ? "label" : o->class_p == &lv_btn_class ? "button" : "object");
         if (a.x2 > *maxx) *maxx = a.x2;
     }
     uint32_t n = lv_obj_get_child_cnt(o);
@@ -3115,6 +3124,118 @@ static int sim_formstest(const char * dir) {
     fo_open(open_vnc_modal);
     fo_check(!lv_obj_has_state(settings_vnc_sim_obj(0), LV_STATE_CHECKED), "no password asked: the window opens with the switch off", "vnc");
     fo_check(fo_off(settings_vnc_sim_obj(1)), "no password asked: the field opens dimmed", "vnc");
+
+    /* ---- Agenda: the iCal links in settings (calendar.c), the list, Agenda toevoegen, Agenda aanpassen ---- */
+    settings.calendar_enabled = 1; settings.calendar_colors = 0; settings.calendar_notify_enabled = 0;
+    settings.calendar_ha_entity[0] = 0; settings.calendar_ics_url[0] = 0; settings.calendar_feed_style[0] = 0;
+    settings.ha_host[0] = 0;
+    fo_check(calendar_ics_add("webcal://example.org/a.ics") == 1, "a webcal:// link is added as feed 1", "calendar");
+    fo_check(strstr(settings.calendar_ics_url, "https://example.org/a.ics") != NULL, "webcal:// is stored as https://", "calendar");
+    fo_check(calendar_ics_add("https://example.org/a.ics") == CAL_ICS_DUP, "the same link twice is refused", "calendar");
+    fo_check(calendar_ics_add("nonsense") == CAL_ICS_BAD, "text that is no link is refused", "calendar");
+    fo_check(calendar_ics_add("  ") == CAL_ICS_EMPTY, "an empty link is refused", "calendar");
+    fo_check(calendar_ics_add("example.org/b.ics") == 2, "a bare address gets https:// and is feed 2", "calendar");
+    fo_check(calendar_ics_add("https://example.org/c.ics") == 3, "feed 3", "calendar");
+    calendar_set_feed_name(2, "Werk"); calendar_set_feed_color(2, 4);
+    calendar_set_feed_name(3, "Club"); calendar_set_feed_color(3, CAL_COLOR_NONE);
+    fo_check(calendar_feed_none(3) && calendar_feed_color(3) == 0 && !calendar_feed_none(2) && calendar_feed_color(2) != 0,
+             "Geen is colour 0 and only for that calendar", "calendar");
+    fo_check(calendar_ics_remove(1) == 0 && calendar_ics_count() == 2, "removing feed 1 leaves two links", "calendar");
+    {
+        char nm[32]; calendar_feed_name(1, nm, sizeof nm);
+        fo_check(!strcmp(nm, "Werk") && calendar_feed_color_index(1) == 4, "the name and colour move up with their link", "calendar");
+        calendar_feed_name(2, nm, sizeof nm);
+        fo_check(!strcmp(nm, "Club") && calendar_feed_none(2) && !calendar_feed_exists(3), "Geen moves up too, feed 3 is gone", "calendar");
+    }
+    for (int i = 0; i < 6; i++) { char u[60]; snprintf(u, sizeof u, "https://example.org/x%d.ics", i); calendar_ics_add(u); }
+    fo_check(calendar_ics_count() == 8 && calendar_ics_add("https://example.org/full.ics") == CAL_ICS_FULL, "at most 8 links", "calendar");
+    settings.calendar_ics_url[0] = 0; settings.calendar_feed_style[0] = 0;
+
+    fo_open(open_calendar_modal);
+    fo_layout("calendar, tab Agenda, nothing yet");
+    fo_check(lv_obj_get_child_cnt(settings_calendar_sim_obj(0)) == 1, "no calendars: the list shows only its empty text", "calendar");
+    settings_calendar_sim_tab(1); pump(5);
+    fo_layout("calendar, tab Meldingen, off");
+    fo_check(fo_off(settings_calendar_sim_obj(1)), "notification off: the time choice is dimmed", "calendar");
+    {
+        lv_obj_t * sw = settings_calendar_sim_obj(2);
+        lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        fo_check(settings.calendar_notify_enabled == 1 && !fo_off(settings_calendar_sim_obj(1)), "notification on: the time choice is usable", "calendar");
+        settings.calendar_notify_lead_min = 20;           /* not one of the buttons */
+    }
+    fo_open(open_calendar_modal);
+    settings_calendar_sim_tab(1); pump(5);
+    fo_check(ui_form_modes_get(settings_calendar_sim_obj(1)) == -1 && settings.calendar_notify_lead_min == 20,
+             "a stored time that is not a button is kept until a button is tapped", "calendar");
+    ui_form_modes_set(settings_calendar_sim_obj(1), 3);
+    lv_event_send(settings_calendar_sim_obj(1), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+    fo_check(settings.calendar_notify_lead_min == 30, "tapping 30 min stores 30", "calendar");
+    fo_layout("calendar, tab Meldingen, on");
+
+    snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "calendar.gezin");
+    calendar_ics_add("https://example.org/work.ics"); calendar_set_feed_name(1, "Werk"); calendar_set_feed_color(1, 0);
+    fo_open(open_calendar_modal);
+    fo_check(lv_obj_get_child_cnt(settings_calendar_sim_obj(0)) == 2, "Home Assistant and one link: two rows", "calendar");
+    fo_layout("calendar, tab Agenda, two calendars");
+    open_cal_add_modal(NULL); pump(30);
+    fo_layout("calendar add, Home Assistant not linked");
+    lv_textarea_set_text(settings_calendar_sim_obj(4), "not a link");
+    settings_calendar_sim_add_ok(); pump(5);
+    fo_check(lv_label_get_text(settings_calendar_sim_obj(6))[0] && calendar_ics_count() == 1, "a wrong link: a message and nothing added", "calendar");
+    lv_textarea_set_text(settings_calendar_sim_obj(3), "Club");
+    lv_textarea_set_text(settings_calendar_sim_obj(4), "webcal://example.org/club.ics");
+    ui_form_colors_set(settings_calendar_sim_obj(5), CAL_COLOR_NONE);
+    settings_calendar_sim_add_ok(); pump(30);
+    {
+        char nm[32]; calendar_feed_name(2, nm, sizeof nm);
+        fo_check(calendar_ics_count() == 2 && !strcmp(nm, "Club") && calendar_feed_none(2), "added with a name and Geen", "calendar");
+        fo_check(settings.calendar_colors == 0, "choosing Geen does not switch the bars on", "calendar");
+        fo_check(lv_obj_get_child_cnt(settings_calendar_sim_obj(0)) == 3, "the window below shows three rows", "calendar");
+    }
+    open_cal_add_modal(NULL); pump(30);
+    lv_textarea_set_text(settings_calendar_sim_obj(4), "https://example.org/blue.ics");
+    ui_form_colors_set(settings_calendar_sim_obj(5), 0);
+    settings_calendar_sim_add_ok(); pump(30);
+    fo_check(settings.calendar_colors == 1 && calendar_feed_color_index(3) == 0, "a chosen colour switches the bars on", "calendar");
+    settings.ha_host[0] = 0;
+    snprintf(settings.ha_host, sizeof settings.ha_host, "192.168.1.5:8123");
+    open_cal_add_modal(NULL); pump(30);
+    fo_layout("calendar add, Home Assistant linked");
+    fo_check(fo_off(settings_calendar_sim_obj(11)), "a Home Assistant calendar is set: its button is dimmed (one fits)", "calendar");
+    fo_open(open_calendar_modal);
+    settings.calendar_ha_entity[0] = 0;
+    open_cal_add_modal(NULL); pump(30);
+    fo_check(!fo_off(settings_calendar_sim_obj(11)), "no Home Assistant calendar: its button is usable", "calendar");
+    fo_open(open_calendar_modal);
+    open_cal_edit_modal(1); pump(30);
+    fo_layout("calendar edit, iCal link");
+    fo_check(!strcmp(fo_text(settings_calendar_sim_obj(8)), "https://example.org/work.ics"), "the edit window shows the link", "calendar");
+    lv_textarea_set_text(settings_calendar_sim_obj(8), "x y");
+    settings_calendar_sim_edit_apply(); pump(5);
+    fo_check(lv_label_get_text(settings_calendar_sim_obj(10))[0], "a bad link: a message, the window stays", "calendar");
+    lv_textarea_set_text(settings_calendar_sim_obj(7), "Kantoor");
+    lv_textarea_set_text(settings_calendar_sim_obj(8), "https://example.org/office.ics");
+    ui_form_colors_set(settings_calendar_sim_obj(9), 5);
+    settings_calendar_sim_edit_apply(); pump(30);
+    {
+        char nm[32], u[320]; calendar_feed_name(1, nm, sizeof nm); calendar_ics_get(1, u, sizeof u);
+        fo_check(!strcmp(nm, "Kantoor") && !strcmp(u, "https://example.org/office.ics") && calendar_feed_color_index(1) == 5,
+                 "Toepassen stores name, link and colour", "calendar");
+    }
+    snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "calendar.gezin");
+    open_cal_edit_modal(0); pump(30);
+    fo_layout("calendar edit, Home Assistant");
+    fo_check(!strcmp(fo_text(settings_calendar_sim_obj(14)), "calendar.gezin"), "the Home Assistant edit window shows the calendar name", "calendar");
+    fo_open(open_calendar_modal);
+    settings_calendar_sim_confirm_remove(1); pump(20);
+    fo_check(calendar_ics_count() == 3, "the confirm dialog removes nothing by itself", "calendar");
+    settings_calendar_sim_remove(1); pump(5);
+    fo_check(calendar_ics_count() == 2 && lv_obj_get_child_cnt(settings_calendar_sim_obj(0)) == 3, "removing a link leaves two links and a list of three rows", "calendar");
+    settings_calendar_sim_remove(0); pump(5);
+    fo_check(!settings.calendar_ha_entity[0] && lv_obj_get_child_cnt(settings_calendar_sim_obj(0)) == 2, "removing Home Assistant empties its entity", "calendar");
+    settings.ha_host[0] = 0; settings.calendar_ics_url[0] = 0; settings.calendar_feed_style[0] = 0;
+    settings.calendar_ha_entity[0] = 0; settings.calendar_colors = 0; settings.calendar_notify_enabled = 0;
+    settings.calendar_notify_lead_min = 15;
 
     /* ---- Display (Scherm) ---- */
     settings.auto_dim_enabled = 0; settings.auto_dim_seconds = 30;

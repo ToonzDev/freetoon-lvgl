@@ -1111,7 +1111,9 @@ static void agenda_bars(lv_obj_t * lbl_dates, int n, int on) {
         if (h < 4) h = 4;
         if (lv_obj_get_x(b) != x || lv_obj_get_y(b) != y) lv_obj_set_pos(b, x, y);
         if (lv_obj_get_width(b) != w || lv_obj_get_height(b) != h) lv_obj_set_size(b, w, h);
-        ui_obj_set_style_bg_color(b, lv_color_hex(calendar_feed_color(calendar_state.ev[evi].feed)), 0);
+        unsigned int bc = calendar_feed_color(calendar_state.ev[evi].feed);
+        if (!bc) { ui_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN); continue; }       /* "Geen": no bar for this calendar */
+        ui_obj_set_style_bg_color(b, lv_color_hex(bc), 0);
         ui_obj_clear_flag(b, LV_OBJ_FLAG_HIDDEN);
     }
     for (int i = want; i < nb; i++) ui_obj_add_flag(bars[i], LV_OBJ_FLAG_HIDDEN);

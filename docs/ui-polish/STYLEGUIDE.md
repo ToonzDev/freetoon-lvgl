@@ -286,7 +286,29 @@ everything usable again; the selected tab is the one that was selected before.
 | A label with a small button at the right (Klok Studio "Instellen") | `ui_form_row_button()` | `ui_form.c` |
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
 | A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |
+| A block heading with a small button at its right ("Toon import") | `ui_form_group_begin_btn()` | `ui_form.c` |
+| A list of things the user manages (calendars): colour bar, name, small tag, "Aanpassen" and a red bin per row; scrolls after `rows` | `ui_form_list()` + `ui_form_list_clear()` / `ui_form_list_add()` | `ui_form.c` |
+| A colour choice: 16 swatches, "Automatisch" and "Geen" | `ui_form_colors()`; read with `ui_form_colors_get()` (swatch, -1 automatic, -2 none) | `ui_form.c` |
+| A field with a word on its button ("Kiezen") instead of "..." | `ui_form_field_btn()` widens the button when the text is longer than 3 characters | `ui_form.c` |
 | Self-test of the forms (layout, switches, address round trip) | sim `formstest`, in CI | `sim.c` |
+
+### Things the user adds, edits and removes (pattern, 20 Dec 2026; Agenda)
+A screen that manages a list of things (calendars, later Waste addresses, HA trackers) is built like this:
+1. **The screen has the list** (`ui_form_list`): one row per thing with its colour, a name and a small tag ("HA"), an
+   **Aanpassen** button and a red **bin**. No free input field in the list screen: a green **Agenda toevoegen** button under
+   the list opens the Add window. Nothing in the list screen needs a Save button; every window applies by itself.
+2. **Add window**: the fields and the colour, with **Annuleren** at the left and **Toevoegen** at the right. The X closes it
+   too. Other sources (Home Assistant, the ToonStore Agenda app) are buttons in a block "Of kies een andere bron"; a source
+   that does not exist on this Toon is not shown (the ToonStore button only when its settings file exists), a source that
+   needs a link-up first says so ("Home Assistant is niet gekoppeld.") with a button to do it.
+3. **Edit window** ("Agenda aanpassen"): name, the full link and the colour; **Verwijderen** (red) at the left and **Toepassen**
+   at the right. A wrong value shows an orange line in the window and keeps it open.
+4. **Removing** (bin or Verwijderen) asks first with `ui_form_dialog`: "De agenda "Werk" verdwijnt van deze Toon. De agenda zelf
+   blijft bestaan." with Annuleren at the left and Verwijderen (red) at the right.
+5. A colour is chosen in the swatches of the Add / Edit window, never by tapping the colour bar of the row (nobody guesses that).
+   "Automatisch" lets the Toon pick, "Geen" draws no bar for this one. Do not explain the colours.
+6. **Open ... button** (a shortcut to the thing itself, "Open agenda") is bottom right, under the tabs, in the helper colour.
+7. The header switch ("Inschakelen") sits directly left of the X.
 
 ### Fixed values instead of free sliders (rule, 18 Dec 2026)
 A setting that only makes sense at a few values (a wait time, a brightness in steps, a scale) does not get a

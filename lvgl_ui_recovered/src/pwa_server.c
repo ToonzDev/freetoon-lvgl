@@ -3478,13 +3478,15 @@ static int agenda_feed_rows(char * out, size_t n) {
         calendar_feed_name(feed, nm, sizeof nm);
         html_attr_esc(nme, sizeof nme, nm);
         html_text_esc(he, sizeof he, host[feed]);
-        int sel = cal_style_has(feed) ? calendar_feed_color_index(feed) : -1;
+        int none = calendar_feed_none(feed);
+        int sel = cal_style_has(feed) && !none ? calendar_feed_color_index(feed) : -1;
         int r = snprintf(out + pos, n - pos,
             "<div class=\"cf\"><span class=\"sw\" style=\"background:#%06x\"></span>"
             "<span class=\"src\">%s %s</span>"
             "<input type=\"text\" name=\"n%d\" value=\"%s\" placeholder=\"naam\" maxlength=\"24\" autocomplete=\"off\">"
-            "<select name=\"c%d\"><option value=\"a\"%s>Automatisch</option>",
-            calendar_feed_color(feed), feed ? "iCal" : "HA", he, feed, nme, feed, sel < 0 ? " selected" : "");
+            "<select name=\"c%d\"><option value=\"a\"%s>Automatisch</option><option value=\"x\"%s>Geen</option>",
+            calendar_feed_color(feed), feed ? "iCal" : "HA", he, feed, nme, feed, sel < 0 && !none ? " selected" : "",
+            none ? " selected" : "");
         if (r < 0 || (size_t)r >= n - pos) return -1;
         pos += (size_t)r;
         for (int c = 0; c < CAL_PALETTE_N; c++) {
@@ -3641,11 +3643,13 @@ static int handle_agenda_post(int fd, const char * req, const char * body) {
             settings_sanitize_str(nm);
             for (char * c = nm; *c; c++) if (*c == ';' || *c == '|' || *c == '=') *c = ' ';
             nm[24] = 0;
+            int none = cv[0] == 'x';              /* "Geen": no bar for this calendar (stored as 000000) */
             int ci = (cv[0] >= '0' && cv[0] <= '9') ? atoi(cv) : -1;
             if (ci >= CAL_PALETTE_N) ci = -1;
-            if (ci < 0 && !nm[0]) continue;
+            if (ci < 0 && !none && !nm[0]) continue;
             char colhex[8] = "";                  /* empty: the automatic colour */
             if (ci >= 0) snprintf(colhex, sizeof colhex, "%06x", cal_palette[ci]);
+            else if (none) snprintf(colhex, sizeof colhex, "000000");
             int r = snprintf(style + sp, sizeof style - sp, "%s%d=%s|%s", sp ? ";" : "", f, colhex, nm);
             if (r > 0 && (size_t)r < sizeof style - sp) sp += (size_t)r;
         }

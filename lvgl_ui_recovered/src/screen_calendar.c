@@ -260,7 +260,7 @@ static void render_calendar_page(void) {
         lv_label_set_text(tl, time_str);
         lv_obj_set_style_text_font(tl, ft, 0);
         lv_obj_set_style_text_color(tl, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x88ccff), 0);
-        if (cal_colors) {
+        if (cal_colors && calendar_feed_color(ev->feed)) {      /* colour 0 = "Geen": no bar for this calendar */
             /* which calendar: a bar in its colour, in the row's left padding. Not a
              * border: LVGL adds a border's width to the row height on every side,
              * so rows with bars were 7 px further apart than rows without. */

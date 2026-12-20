@@ -56,7 +56,16 @@ void open_otbridge_modal(lv_event_t * e);
 
 /* ---- settings_calendar.c: Agenda ---- */
 void open_calendar_modal(lv_event_t * e);
-void calcol_open(int feed);             /* the colour picker of one calendar (also a sim hook) */
+void open_cal_add_modal(lv_event_t * e);   /* "Agenda toevoegen" (also a sim hook) */
+void open_cal_edit_modal(int feed);
+#ifdef SIM
+lv_obj_t * settings_calendar_sim_obj(int which);        /* the controls of the Agenda windows, for formstest */
+void settings_calendar_sim_add_ok(void);
+void settings_calendar_sim_edit_apply(void);
+void settings_calendar_sim_confirm_remove(int feed);
+void settings_calendar_sim_remove(int feed);
+void settings_calendar_sim_tab(int i);
+#endif        /* "Agenda aanpassen" for feed 0 (Home Assistant) or 1.. (iCal link) */
 
 /* ---- settings_integrations.c: Integraties and its sub-windows ---- */
 void open_integrations_modal(lv_event_t * e);
