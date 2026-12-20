@@ -344,6 +344,19 @@ test-waste:
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -o ../build-test/wastekind_test ../tests/wastekind_test.c wastekind.c
 	../build-test/wastekind_test
 
+# Host-side test of wastefetch (headers, HTTP status, key/value store, POST body) and of the
+# Utrecht provider scripts in ../../plugins, with a fake curl and made-up fixtures (no network).
+WF_TEST_QJS := quickjs cutils libregexp libunicode libbf
+.PHONY: test-wastefetch
+test-wastefetch:
+	@mkdir -p ../build-test/qjs
+	for f in $(WF_TEST_QJS); do \
+	  [ -f ../build-test/qjs/$$f.o ] || gcc -O1 -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs \
+	    -c quickjs/$$f.c -o ../build-test/qjs/$$f.o || exit 1; done
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer -Iquickjs \
+	    -o ../build-test/wastefetch_test_bin wastefetch.c $(addprefix ../build-test/qjs/,$(addsuffix .o,$(WF_TEST_QJS))) -lm -lpthread
+	sh ../tests/wastefetch_test.sh ../build-test/wastefetch_test_bin ../tests ../../plugins
+
 # Host-side unit test for the Homey parser (BACKLOG #28). Synthetic fixtures
 # only; uses the host gcc whatever TARGET is set to, with ASan/UBSan.
 .PHONY: test-homey
@@ -522,4 +535,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-wastefetch test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
