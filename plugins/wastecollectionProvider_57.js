@@ -2,8 +2,8 @@
 //Afvalapp Utrecht (gemeente Utrecht, incl. Vleuten, Leidsche Rijn, De Meern). Replaces mijnafvalwijzer.nl for Utrecht.
 //Data of the Utrechtse Afvalapp (Burgerportaal), the same source as the public martijnvwezel/afvalapp-utrecht-ha
 //integration (MIT). Unofficial: not made or endorsed by Gemeente Utrecht.
-//Needs a host that passes XMLHttpRequest request headers (setRequestHeader) and the HTTP status, and (optional)
-//__kv_get / __kv_set to remember the address id.
+//Uses XMLHttpRequest with request headers (setRequestHeader) and its HTTP status, with callbacks (works for both
+//asynchronous and synchronous hosts). Optional: __kv_get / __kv_set to remember the address id.
 //House number: type it with the addition, for example 118A or "118 A".
 
 	var UTRECHT_KEY = "AIzaSyA6NkRqJypTfP-cjWzrZNFJzPUbBaGjOdk";   // public web key of the Afvalapp (anonymous sign-in)
@@ -15,68 +15,93 @@
 		var m = /^\s*([0-9]+)\s*[-\s]?\s*([A-Za-z0-9]*)\s*$/.exec(String(wasteHouseNr));
 		if (!m) { return; }
 		var wantAdd = m[2].toUpperCase();
+		var cacheKey = "utrecht_" + zip + "_" + m[1] + "_" + wantAdd;
+
+		function forget() {
+			// No answer: the dates of the last good round stay. Look the address up again next time.
+			if (typeof __kv_set == "function") { __kv_set(cacheKey, ""); }
+		}
+
+		function finish(rows) {
+			var dates = [];
+			var seen = {};
+			var k;
+			for (k = 0; k < rows.length; k++) {
+				var line = String(rows[k].collectionDate).substring(0, 10) + "," + wasteTypeUtrecht(rows[k].fraction);
+				if (!seen[line]) { seen[line] = 1; dates.push(line); }
+			}
+			var tmp = sortArray2(dates, extraDates);
+			wasteDatesString = "";
+			for (k = 0; k < tmp.length; k++) { wasteDatesString = wasteDatesString + tmp[k] + "\n"; }
+			writeWasteDates(wasteDatesString, enableCreateICS);
+		}
 
 		// Anonymous sign-in: a new ID token each round (valid 1 hour, rounds are further apart).
-		var auth = utrechtRequest("POST", "https://www.googleapis.com/identitytoolkit/v3/relyingparty/signupNewUser?key=" + UTRECHT_KEY, '{"returnSecureToken":true}', null);
-		if (!auth || !auth.idToken) { return; }
+		utrechtRequest("POST", "https://www.googleapis.com/identitytoolkit/v3/relyingparty/signupNewUser?key=" + UTRECHT_KEY, '{"returnSecureToken":true}', null, function(auth) {
+			if (!auth || !auth.idToken) { return; }
+			var idToken = auth.idToken;
 
-		// The address id of a house does not change: keep it when the host can.
-		var cacheKey = "utrecht_" + zip + "_" + m[1] + "_" + wantAdd;
-		var addressId = (typeof __kv_get == "function") ? __kv_get(cacheKey) : "";
-		var k;
-		var rows = null;
-		if (!addressId) {
-			var list = utrechtRequest("GET", UTRECHT_BASE + "/address?zipcode=" + zip + "&housenumber=" + m[1], null, auth.idToken);
-			if (!list || !list.length) { return; }
-			// Order: the typed addition, then no addition, then the others. A building can have
-			// an address without a pickup schedule (the API answers 204) next to units 122A, 122B
-			// that do: the first one with a schedule is used, and its id is kept.
-			var order = [];
-			for (k = 0; k < list.length; k++) {
-				if (String(list[k].addition || "").toUpperCase() == wantAdd) { order.push(list[k]); }
+			function calendar(id, cb) {
+				utrechtRequest("GET", UTRECHT_BASE + "/address/" + id + "/calendar", null, idToken, cb);
 			}
-			for (k = 0; k < list.length; k++) {
-				if (String(list[k].addition || "").toUpperCase() != wantAdd && !list[k].addition) { order.push(list[k]); }
+
+			// The address id of a house does not change: keep it when the host can.
+			var addressId = (typeof __kv_get == "function") ? __kv_get(cacheKey) : "";
+			if (addressId) {
+				calendar(addressId, function(rows) {
+					if (rows && rows.length) { finish(rows); } else { forget(); }
+				});
+				return;
 			}
-			for (k = 0; k < list.length; k++) {
-				if (String(list[k].addition || "").toUpperCase() != wantAdd && list[k].addition) { order.push(list[k]); }
-			}
-			for (k = 0; k < order.length && k < 4 && !(rows && rows.length); k++) {
-				rows = utrechtRequest("GET", UTRECHT_BASE + "/address/" + order[k].addressId + "/calendar", null, auth.idToken);
-				if (rows && rows.length) {
-					addressId = String(order[k].addressId);
-					if (typeof __kv_set == "function") { __kv_set(cacheKey, addressId); }
+
+			utrechtRequest("GET", UTRECHT_BASE + "/address?zipcode=" + zip + "&housenumber=" + m[1], null, idToken, function(list) {
+				if (!list || !list.length) { return; }
+				// Order: the typed addition, then no addition, then the others. A building can have an address
+				// without a pickup schedule (the API answers 204) next to units 122A, 122B that do: the first
+				// one with a schedule is used, and its id is kept.
+				var order = [];
+				var k;
+				for (k = 0; k < list.length; k++) {
+					if (String(list[k].addition || "").toUpperCase() == wantAdd) { order.push(list[k]); }
 				}
-			}
-		} else {
-			rows = utrechtRequest("GET", UTRECHT_BASE + "/address/" + addressId + "/calendar", null, auth.idToken);
-		}
-		if (!rows || !rows.length) {
-			// No answer: the host keeps the dates of the last good round. Look the address up again next time.
-			if (typeof __kv_set == "function") { __kv_set(cacheKey, ""); }
-			return;
-		}
-
-		var dates = [];
-		var seen = {};
-		for (k = 0; k < rows.length; k++) {
-			var line = String(rows[k].collectionDate).substring(0, 10) + "," + wasteTypeUtrecht(rows[k].fraction);
-			if (!seen[line]) { seen[line] = 1; dates.push(line); }
-		}
-		var tmp = sortArray2(dates, extraDates);
-		wasteDatesString = "";
-		for (k = 0; k < tmp.length; k++) { wasteDatesString = wasteDatesString + tmp[k] + "\n"; }
-		writeWasteDates(wasteDatesString, enableCreateICS);
+				for (k = 0; k < list.length; k++) {
+					if (String(list[k].addition || "").toUpperCase() != wantAdd && !list[k].addition) { order.push(list[k]); }
+				}
+				for (k = 0; k < list.length; k++) {
+					if (String(list[k].addition || "").toUpperCase() != wantAdd && list[k].addition) { order.push(list[k]); }
+				}
+				function tryNext(i) {
+					if (i >= order.length || i >= 4) { forget(); return; }
+					calendar(String(order[i].addressId), function(rows) {
+						if (rows && rows.length) {
+							if (typeof __kv_set == "function") { __kv_set(cacheKey, String(order[i].addressId)); }
+							finish(rows);
+						} else {
+							tryNext(i + 1);
+						}
+					});
+				}
+				tryNext(0);
+			});
+		});
 	}
 
-	function utrechtRequest(method, url, body, idToken) {
+	// Calls cb(parsedJson), or cb(null) when the answer is not a 200 with JSON.
+	function utrechtRequest(method, url, body, idToken, cb) {
 		var x = new XMLHttpRequest();
+		x.onreadystatechange = function() {
+			if (x.readyState == 4) {
+				var r = null;
+				if (x.status == 200) {
+					try { r = JSON.parse(x.responseText); } catch (e) { r = null; }
+				}
+				cb(r);
+			}
+		};
 		x.open(method, url, true);
 		if (body) { x.setRequestHeader("Content-Type", "application/json"); }
 		if (idToken) { x.setRequestHeader("authorization", idToken); }
 		x.send(body);
-		if (x.status != 200) { return null; }
-		try { return JSON.parse(x.responseText); } catch (e) { return null; }
 	}
 
 	// API fraction -> waste code of the Toon app (see wasteTypeFriendlyName)
