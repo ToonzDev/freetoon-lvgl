@@ -1,81 +1,405 @@
 /*
- * settings_calendar.c - Settings window "Agenda" (on/off, HA calendar entity, iCal feeds,
- * colour per calendar). Moved out of screen_settings.c (#104); the shared window helpers are
- * in settings_internal.h.
+ * settings_calendar.c - Settings window "Agenda": two tabs (Agenda, Meldingen), a header switch for the whole
+ * function and "Open agenda" at the bottom right. Built on ui_form (STYLEGUIDE section 9, "Agenda").
+ *
+ * Tab Agenda: a list with one row per calendar (the Home Assistant one first, then the iCal links), each with
+ * a colour bar, "Aanpassen" and a bin. "Agenda toevoegen" opens its own window (a link, a name, a colour, or
+ * a calendar from Home Assistant, or the links of the ToonStore Agenda app). "Aanpassen" opens a window with
+ * name, link and colour and "Verwijderen" / "Toepassen". The bin asks first. Tab Meldingen: the notification
+ * a little before an appointment.
+ *
+ * Nothing in the tab Agenda needs a Save button: every window applies with its own "Toevoegen" / "Toepassen".
+ * A calendar's colour lives in settings.calendar_feed_style (calendar.c): a palette colour, Automatisch or
+ * Geen ("000000": no bar). Choosing any colour switches settings.calendar_colors on, so the bars show with two
+ * or more calendars.
  */
 #include "screens.h"
 #include "strutil.h"
-#include "shell_util.h"
-#include "boiler_remote.h"
-#include "platform.h"
-#include "ui_lazy.h"
-#include "display.h"
 #include "settings.h"
-#include "energy.h"   /* water_meter_m3 */
-#include "notify_ext.h"
+#include "display.h"
 #include "theme.h"
 #include "i18n.h"
-#include "domoticz.h"
-#include "homey.h"
-#include "otgw.h"
-#include "ventilation.h"
-#include "ha_mqtt.h"
-#include "video.h"
-#include "hue.h"
-#include "homeassistant.h"
 #include "calendar.h"
-#include "weather.h"
-#include "backlight.h"
-#include "boxtalk.h"
-#include "thermostat.h"
-#include "wifi.h"
-#include "icons.h"
-#include "wxicon.h"
-#include "tile_slots.h"
-#include "tile_ext.h"
-#include "tile_wifiqr.h"
-#include "pin_modal.h"      /* pin_gate */
-#include "homey_parse.h"   /* hy_fold_text */
-#include "news.h"
-#include "wastecollection.h"
-#include "update_check.h"
-#include "update_modal.h"
-#include "app_updates.h"
-#include "homewizard.h"
-#include "rrd_repair.h"
-#include "anim_overlay.h"
-#include "clock_studio.h"
-#include "telegram.h"
-#include "pwa_server.h"
-#include "retoon_bridge.h"   /* retoon_hvac */
-#include "retoon_hvac_ui.h"
-#include "sound.h"           /* Geluid (ReToon) */
-#include "blesens.h"
+#include "ui_form.h"
+#include "ui_style.h"
+#include "ui_page.h"
+#include "ui_lazy.h"
+#include "settings_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <ctype.h>
 #include <unistd.h>
-#include <pthread.h>
-#include "client_link.h"   /* client_link_check_master */
-#include <sys/stat.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <net/if.h>
-#include <stdlib.h>
-#include "settings_internal.h"
-/* ---- Calendar (agenda): enable + HA entity + multi-iCal URLs + open-agenda. ---- */
-static lv_obj_t * sw_cal = NULL;
-static lv_obj_t * ta_cal_ha = NULL;
-static lv_obj_t * ta_cal_ics = NULL;
-static lv_obj_t * cal_feeds_list = NULL;
-static lv_obj_t * lbl_cal_status = NULL;
-static lv_obj_t * sw_cal_notify = NULL;
-static lv_obj_t * ta_cal_lead = NULL;
 
-static void cal_feeds_rebuild(void);
+#define TOONSTORE_CAL "/mnt/data/tsc/calendar.userSettings.json"   /* the ToonStore Agenda app's settings */
+
+#ifdef SIM
+#define SC_STATIC          /* the sim test reaches these through settings_calendar_sim_obj() */
+#else
+#define SC_STATIC static
+#endif
+
+/* ---- the Agenda window ---- */
+static lv_obj_t * sw_cal = NULL;           /* the header switch */
+static ui_tabs_t  g_cal_tabs;
+SC_STATIC lv_obj_t * cal_list = NULL;      /* the list of calendars */
+SC_STATIC lv_obj_t * cal_lead = NULL;      /* "Hoe lang van tevoren" */
+SC_STATIC lv_obj_t * cal_sw_notify = NULL;
+static lv_obj_t * cal_prev_box = NULL, * cal_prev_cap = NULL, * cal_prev_lbl = NULL;
+
+/* ---- the Add and Edit windows ---- */
+SC_STATIC lv_obj_t * ad_name = NULL, * ad_url = NULL, * ad_colors = NULL, * ad_msg = NULL, * ad_pick = NULL;
+SC_STATIC lv_obj_t * ad_btn_ha = NULL, * ad_btn_app = NULL;
+SC_STATIC lv_obj_t * ed_name = NULL, * ed_url = NULL, * ed_ha = NULL, * ed_colors = NULL, * ed_msg = NULL;
+static int ed_feed = 0;
+
+static const int k_lead_vals[5] = { 5, 10, 15, 30, 60 };
+
+static void nullify_on_delete(lv_event_t * e) {
+    lv_obj_t ** slot = (lv_obj_t **)lv_event_get_user_data(e);
+    if (slot) *slot = NULL;
+}
+static void forget_on_delete(lv_obj_t * o, lv_obj_t ** slot) {
+    if (o) lv_obj_add_event_cb(o, nullify_on_delete, LV_EVENT_DELETE, slot);
+}
+
+/* ---- the calendars ---- */
+
+/* The host of an iCal link ("calendar.google.com"), for a calendar that has no name. */
+static void host_of(const char * url, char * out, size_t n) {
+    const char * h = url;
+    if (!strncmp(h, "https://", 8)) h += 8;
+    else if (!strncmp(h, "http://", 7)) h += 7;
+    else if (!strncmp(h, "webcal://", 9)) h += 9;
+    size_t j = 0;
+    while (h[j] && h[j] != '/' && h[j] != '?' && j + 1 < n) { out[j] = h[j]; j++; }
+    out[j] = 0;
+}
+
+/* What a calendar is called in the list: its name, else the HA entity or the host of its link. */
+static void feed_label(int feed, char * out, size_t n) {
+    calendar_feed_name(feed, out, n);
+    if (out[0]) return;
+    if (feed == 0) { snprintf(out, n, "%s", settings.calendar_ha_entity); return; }
+    char url[320];
+    if (calendar_ics_get(feed, url, sizeof url) == 0) host_of(url, out, n);
+}
+
+/* The colour of a row: 0 = no bar (Geen). */
+static uint32_t feed_rgb(int feed) {
+    return calendar_feed_none(feed) ? 0 : calendar_feed_color(feed);
+}
+
+/* 1 = the calendar has a colour of its own in the style (a palette colour, or Geen). */
+static int feed_has_own_color(int feed) {
+    char key[8];
+    snprintf(key, sizeof key, "%d=", feed);
+    const char * s = strstr(settings.calendar_feed_style, key);
+    if (!s || !(s == settings.calendar_feed_style || s[-1] == ';')) return 0;
+    return isxdigit((unsigned char)s[strlen(key)]) != 0;
+}
+
+/* The choice shown in a colour block for a calendar: swatch index, -1 Automatisch, -2 Geen. */
+static int feed_color_choice(int feed) {
+    if (calendar_feed_none(feed)) return CAL_COLOR_NONE;
+    return feed_has_own_color(feed) ? calendar_feed_color_index(feed) : -1;
+}
+
+static void cal_list_refresh(void) {
+    if (!cal_list) return;
+    ui_form_list_clear(cal_list);
+    char nm[64];
+    if (settings.calendar_ha_entity[0]) {
+        feed_label(0, nm, sizeof nm);
+        ui_form_list_add(cal_list, feed_rgb(0), nm, "HA", 0);
+    }
+    int n = calendar_ics_count();
+    for (int f = 1; f <= n; f++) {
+        feed_label(f, nm, sizeof nm);
+        ui_form_list_add(cal_list, feed_rgb(f), nm, NULL, f);
+    }
+}
+
+/* A change was made: save, fetch again, show it in the list, and make sure the function is on. */
+static void cal_changed(int chose_colour) {
+    if (chose_colour) settings.calendar_colors = 1;           /* a colour was chosen: the bars show (2+ calendars) */
+    settings.calendar_enabled = 1;
+    if (sw_cal && !lv_obj_has_state(sw_cal, LV_STATE_CHECKED)) ui_page_switch_set(sw_cal, 1);
+    settings_save();
+    calendar_refresh_async();
+    cal_list_refresh();
+}
+
+static void cal_remove_feed(int feed) {
+    if (feed == 0) settings.calendar_ha_entity[0] = 0;
+    else calendar_ics_remove(feed);
+    settings_save();
+    calendar_refresh_async();
+    cal_list_refresh();
+}
+
+static void set_msg(lv_obj_t * lbl, const char * text) {
+    if (!lbl) return;
+    lv_label_set_text(lbl, text);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(UI_AMBER), 0);
+}
+
+static const char * ics_error_text(int r) {
+    switch (r) {
+    case CAL_ICS_EMPTY: return tr("Vul de link naar de agenda in.", "Enter the link to the calendar.");
+    case CAL_ICS_DUP:   return tr("Deze agenda staat al in de lijst.", "This calendar is already in the list.");
+    case CAL_ICS_FULL:  return tr("Er passen maximaal 8 agenda's met een link.", "At most 8 calendars with a link fit.");
+    default:            return tr("Dat is geen geldige link. Begin met http://, https:// of webcal://.",
+                                  "That is not a valid link. Start with http://, https:// or webcal://.");
+    }
+}
+
+/* "Verwijderen?" over the window on top; `yes` gets the feed number as user data. */
+static void confirm_remove(int feed, lv_event_cb_t yes) {
+    char nm[64], body[200];
+    feed_label(feed, nm, sizeof nm);
+    snprintf(body, sizeof body, tr("De agenda \"%s\" verdwijnt van deze Toon. De agenda zelf blijft bestaan.",
+                                   "The calendar \"%s\" is removed from this Toon. The calendar itself stays as it is."), nm);
+    ui_form_dialog(cur_modal, tr("Agenda verwijderen?", "Remove calendar?"), body,
+                   tr("Annuleren", "Cancel"), tr("Verwijderen", "Remove"), UI_BAD_BG, yes, (void *)(intptr_t)feed);
+}
+
+static void on_remove_yes_list(lv_event_t * e) { cal_remove_feed((int)(intptr_t)lv_event_get_user_data(e)); }
+static void on_remove_yes_edit(lv_event_t * e) {
+    cal_remove_feed((int)(intptr_t)lv_event_get_user_data(e));
+    modal_close(NULL);                                          /* the Edit window */
+}
+static void on_cal_del(lv_event_t * e) { confirm_remove((int)(intptr_t)lv_event_get_user_data(e), on_remove_yes_list); }
+
+/* ---- Agenda toevoegen ---- */
+
+/* 1 when Home Assistant is set up (an address is filled in): then its calendars can be listed. */
+static int ha_linked(void) { return settings.ha_host[0] != 0; }
+
+static void on_ad_ha_picked(lv_event_t * e) {                   /* the picker wrote an entity into the hidden field */
+    (void)e;
+    const char * v = ad_pick ? lv_textarea_get_text(ad_pick) : NULL;
+    if (!v || !v[0]) return;
+    snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "%s", v);
+    int c = ad_colors ? ui_form_colors_get(ad_colors) : -1;
+    calendar_set_feed_color(0, c);
+    cal_changed(c != CAL_COLOR_NONE);
+    modal_close(NULL);                                          /* the Add window */
+}
+static void on_ad_pick_ha(lv_event_t * e) {
+    (void)e;
+    if (ad_pick) screen_ha_picker_open("calendar", ad_pick);
+}
+static void on_ad_link_ha(lv_event_t * e) { open_ha_entities_modal(e); }   /* Home Assistant is not set up yet */
+
+/* The links of the ToonStore Agenda app on this Toon (its settings file holds "Calendar_URL": [...]). */
+static int toonstore_has_calendar(void) { return access(TOONSTORE_CAL, R_OK) == 0; }
+
+static void on_ad_import(lv_event_t * e) {
+    (void)e;
+    FILE * cf = fopen(TOONSTORE_CAL, "r");
+    if (!cf) { set_msg(ad_msg, tr("De Agenda-app is niet gevonden.", "The Agenda app was not found.")); return; }
+    char cbuf[8192];
+    size_t n = fread(cbuf, 1, sizeof(cbuf) - 1, cf);
+    fclose(cf);
+    cbuf[n] = 0;
+    int added = 0;
+    const char * cu = strstr(cbuf, "\"Calendar_URL\"");
+    const char * p = cu ? strchr(cu, '[') : NULL;
+    if (p) {
+        p++;
+        while (*p && *p != ']') {
+            while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ',') p++;
+            if (*p != '"') { p++; continue; }
+            p++;
+            const char * q = strchr(p, '"');
+            if (!q) break;
+            char u[300];
+            size_t ulen = (size_t)(q - p);
+            if (ulen >= sizeof u) ulen = sizeof u - 1;
+            memcpy(u, p, ulen);
+            u[ulen] = 0;
+            if (calendar_ics_add(u) > 0) added++;                /* webcal:// becomes https://; known links are skipped */
+            p = q + 1;
+        }
+    }
+    if (added > 0) { cal_changed(1); modal_close(NULL); }
+    else set_msg(ad_msg, tr("Alle agenda's uit de Agenda-app staan er al.", "All calendars of the Agenda app are already here."));
+}
+
+static void on_ad_cancel(lv_event_t * e) { modal_close(e); }
+
+static void on_ad_ok(lv_event_t * e) {
+    (void)e;
+    const char * url = ad_url ? lv_textarea_get_text(ad_url) : "";
+    int r = calendar_ics_add(url);
+    if (r <= 0) { set_msg(ad_msg, ics_error_text(r)); return; }
+    const char * nm = ad_name ? lv_textarea_get_text(ad_name) : "";
+    if (nm && nm[0]) calendar_set_feed_name(r, nm);
+    int c = ad_colors ? ui_form_colors_get(ad_colors) : -1;
+    calendar_set_feed_color(r, c);
+    cal_changed(c != CAL_COLOR_NONE);
+    modal_close(NULL);
+}
+
+void open_cal_add_modal(lv_event_t * e) {
+    (void)e;
+    g_modal_wide = 1;
+    lv_obj_t * p = modal_open(tr("Agenda toevoegen", "Add calendar"), 480);
+    const int W = modal_form_w();
+    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(p, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
+    modal_set_subtitle(tr("Een nieuwe agenda op deze Toon", "A new calendar on this Toon"));
+
+    ui_form_t f = ui_form_begin(p, 4, 70, W);
+    ui_form_cols(&f, 2);
+    ui_form_t gl = ui_form_group_begin(&f, 1, tr("AGENDA VIA EEN LINK", "CALENDAR VIA A LINK"));
+    ad_name = ui_form_field(&gl, 1, tr("Naam", "Name"), 0);
+    lv_textarea_set_placeholder_text(ad_name, tr("bijvoorbeeld Werk", "for example Work"));
+    lv_textarea_set_max_length(ad_name, 24);
+    ad_url = ui_form_field(&gl, 1, tr("Link naar de agenda (.ics)", "Link to the calendar (.ics)"), 0);
+    lv_textarea_set_placeholder_text(ad_url, "https://... .ics");
+    lv_textarea_set_max_length(ad_url, 290);
+    ui_form_group_end(&gl);
+    ui_form_t gc = ui_form_group_begin(&f, 1, tr("KLEUR", "COLOUR"));
+    uint32_t pal[CAL_PALETTE_N];
+    for (int i = 0; i < CAL_PALETTE_N; i++) pal[i] = cal_palette[i];
+    ad_colors = ui_form_colors(&gc, 1, pal, CAL_PALETTE_N, -1, tr("Automatisch", "Automatic"), tr("Geen", "None"), NULL, NULL);
+    ui_form_group_end(&gc);
+
+    ui_form_cols(&f, 1);
+    int app = toonstore_has_calendar();
+    ui_form_t go = ui_form_group_begin(&f, 1, tr("OF KIES EEN ANDERE BRON", "OR PICK ANOTHER SOURCE"));
+    ad_btn_ha = ad_btn_app = NULL;
+    ui_form_btn_t bt[2];
+    int nb = 0;
+    if (ha_linked()) {
+        bt[nb++] = (ui_form_btn_t){ tr("Uit Home Assistant kiezen", "Pick from Home Assistant"), 300, on_ad_pick_ha, NULL, 0 };
+    } else {
+        lv_obj_t * w = ui_form_note(&go, tr("Home Assistant is niet gekoppeld.", "Home Assistant is not linked."));
+        lv_obj_set_style_text_color(w, lv_color_hex(UI_AMBER), 0);
+        bt[nb++] = (ui_form_btn_t){ tr("Home Assistant koppelen", "Link Home Assistant"), 300, on_ad_link_ha, NULL, 0 };
+    }
+    if (app) bt[nb++] = (ui_form_btn_t){ tr("Overnemen uit de Agenda-app", "Take over from the Agenda app"), 320, on_ad_import, NULL, 0 };
+    lv_obj_t * out[2] = { NULL, NULL };
+    ui_form_buttons_left(&go, bt, nb, out);
+    ad_btn_ha = out[0];
+    ad_btn_app = app ? out[1] : NULL;
+    if (ha_linked() && settings.calendar_ha_entity[0]) ui_form_enable(ad_btn_ha, 0);   /* one Home Assistant calendar fits */
+    if (app)
+        ui_form_note(&go, tr("De Agenda-app uit de ToonStore staat op deze Toon. Je kunt de agenda's daaruit overnemen.",
+                             "The Agenda app from the ToonStore is on this Toon. You can take over its calendars."));
+    ui_form_group_end(&go);
+
+    int mx, mw;
+    lv_obj_t * mp = ui_form_custom(&f, 1, 22, &mx, &mw);       /* the message line, above the buttons */
+    ad_msg = lv_label_create(mp);
+    lv_obj_set_width(ad_msg, SX(mw));
+    lv_label_set_long_mode(ad_msg, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(ad_msg, SF(16), 0);
+    lv_label_set_text(ad_msg, "");
+    lv_obj_align(ad_msg, LV_ALIGN_TOP_LEFT, SX(mx), SY(f.y));
+
+    ui_form_btn_t bb[2] = { { tr("Annuleren", "Cancel"), 160, on_ad_cancel, NULL, 0 },
+                            { tr("Toevoegen", "Add"), 180, on_ad_ok, NULL, 0 } };
+    ui_form_buttons(&f, bb, 2, NULL);
+    ui_form_end(&f);
+
+    ad_pick = lv_textarea_create(p);                            /* the Home Assistant picker writes the choice here */
+    lv_obj_add_flag(ad_pick, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(ad_pick, on_ad_ha_picked, LV_EVENT_VALUE_CHANGED, NULL);
+    forget_on_delete(ad_pick, &ad_pick);
+    forget_on_delete(ad_name, &ad_name); forget_on_delete(ad_url, &ad_url);
+    forget_on_delete(ad_colors, &ad_colors); forget_on_delete(ad_msg, &ad_msg);
+}
+
+/* ---- Agenda aanpassen ---- */
+
+static void on_ed_cancel_del(lv_event_t * e) { (void)e; confirm_remove(ed_feed, on_remove_yes_edit); }
+static void on_ed_pick_ha(lv_event_t * e) { (void)e; if (ed_ha) screen_ha_picker_open("calendar", ed_ha); }
+
+static void on_ed_apply(lv_event_t * e) {
+    (void)e;
+    if (ed_feed == 0) {
+        const char * v = ed_ha ? lv_textarea_get_text(ed_ha) : "";
+        if (!v || !v[0]) { set_msg(ed_msg, tr("Kies een agenda, of verwijder deze.", "Pick a calendar, or remove this one.")); return; }
+        snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "%s", v);
+    } else {
+        const char * u = ed_url ? lv_textarea_get_text(ed_url) : "";
+        int r = calendar_ics_set(ed_feed, u);
+        if (r != CAL_ICS_OK) { set_msg(ed_msg, ics_error_text(r)); return; }
+        calendar_set_feed_name(ed_feed, ed_name ? lv_textarea_get_text(ed_name) : "");
+    }
+    int c = ed_colors ? ui_form_colors_get(ed_colors) : -1;
+    calendar_set_feed_color(ed_feed, c);
+    cal_changed(c != CAL_COLOR_NONE);
+    modal_close(NULL);
+}
+
+void open_cal_edit_modal(int feed) {
+    ed_feed = feed;
+    g_modal_wide = 1;
+    lv_obj_t * p = modal_open(tr("Agenda aanpassen", "Edit calendar"), 480);
+    const int W = modal_form_w();
+    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(p, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
+    char nm[64];
+    feed_label(feed, nm, sizeof nm);
+    modal_set_subtitle(feed == 0 ? "Home Assistant" : nm);
+
+    ui_form_t f = ui_form_begin(p, 4, 70, W);
+    ui_form_cols(&f, 2);
+    ed_name = ed_url = ed_ha = NULL;
+    if (feed == 0) {
+        ui_form_t gl = ui_form_group_begin(&f, 1, tr("AGENDA IN HOME ASSISTANT", "CALENDAR IN HOME ASSISTANT"));
+        ed_ha = ui_form_field_btn(&gl, 1, tr("Naam in Home Assistant", "Name in Home Assistant"), tr("Kiezen", "Pick"),
+                                  on_ed_pick_ha, NULL, NULL);
+        lv_textarea_set_max_length(ed_ha, 63);
+        lv_textarea_set_text(ed_ha, settings.calendar_ha_entity);
+        ui_form_note(&gl, tr("Kiezen opent de lijst met agenda's uit Home Assistant.",
+                             "Pick opens the list of calendars from Home Assistant."));
+        ui_form_group_end(&gl);
+    } else {
+        ui_form_t gl = ui_form_group_begin(&f, 1, tr("AGENDA", "CALENDAR"));
+        ed_name = ui_form_field(&gl, 1, tr("Naam", "Name"), 0);
+        lv_textarea_set_max_length(ed_name, 24);
+        lv_textarea_set_text(ed_name, nm);
+        ed_url = ui_form_field(&gl, 1, tr("Link naar de agenda (.ics)", "Link to the calendar (.ics)"), 0);
+        lv_textarea_set_max_length(ed_url, 290);
+        char url[320] = "";
+        calendar_ics_get(feed, url, sizeof url);
+        lv_textarea_set_text(ed_url, url);
+        ui_form_group_end(&gl);
+    }
+    ui_form_t gc = ui_form_group_begin(&f, 1, tr("KLEUR", "COLOUR"));
+    uint32_t pal[CAL_PALETTE_N];
+    for (int i = 0; i < CAL_PALETTE_N; i++) pal[i] = cal_palette[i];
+    ed_colors = ui_form_colors(&gc, 1, pal, CAL_PALETTE_N, feed_color_choice(feed),
+                               tr("Automatisch", "Automatic"), tr("Geen", "None"), NULL, NULL);
+    ui_form_group_end(&gc);
+
+    ui_form_cols(&f, 1);
+    int mx, mw;
+    lv_obj_t * mp = ui_form_custom(&f, 1, 22, &mx, &mw);
+    ed_msg = lv_label_create(mp);
+    lv_obj_set_width(ed_msg, SX(mw));
+    lv_label_set_long_mode(ed_msg, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(ed_msg, SF(16), 0);
+    lv_label_set_text(ed_msg, "");
+    lv_obj_align(ed_msg, LV_ALIGN_TOP_LEFT, SX(mx), SY(f.y));
+    ui_form_btn_t bb[2] = { { tr("Verwijderen", "Remove"), 170, on_ed_cancel_del, NULL, UI_BAD_BG },
+                            { tr("Toepassen", "Apply"), 180, on_ed_apply, NULL, 0 } };
+    ui_form_buttons(&f, bb, 2, NULL);
+    ui_form_end(&f);
+    forget_on_delete(ed_name, &ed_name); forget_on_delete(ed_url, &ed_url); forget_on_delete(ed_ha, &ed_ha);
+    forget_on_delete(ed_colors, &ed_colors); forget_on_delete(ed_msg, &ed_msg);
+}
+
+static void on_cal_edit(lv_event_t * e) { open_cal_edit_modal((int)(intptr_t)lv_event_get_user_data(e)); }
+
+/* ---- the window itself ---- */
 
 static void on_cal_enabled_change(lv_event_t * e) {
     settings.calendar_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
@@ -83,470 +407,143 @@ static void on_cal_enabled_change(lv_event_t * e) {
      * saved when the window closes (modal_close) */
     if (settings.calendar_enabled) calendar_refresh_async();
 }
-static void on_cal_colors_change(lv_event_t * e) {
-    settings.calendar_colors = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
-    settings_save();
-    cal_feeds_rebuild();                  /* the colours next to the links come and go */
-}
-static void on_cal_notify_change(lv_event_t * e) {
-    settings.calendar_notify_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
-}
 static void on_cal_open_click(lv_event_t * e) { (void)e; screen_calendar_show(); }
 
-static void on_cal_save_click(lv_event_t * e) {
-    (void)e;
-    if (ta_cal_ha) { const char * v = lv_textarea_get_text(ta_cal_ha);
-        snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "%s", v ? v : ""); }
-    if (ta_cal_lead) { const char * v = lv_textarea_get_text(ta_cal_lead);
-        int m = v ? atoi(v) : 15; if (m < 1) m = 1; if (m > 1440) m = 1440;
-        settings.calendar_notify_lead_min = m; }
-    settings_save();
-    calendar_refresh_async();          /* off-thread fetch so the UI stays responsive */
+/* "Tandarts over 15 min (14:30)": what the notification will look like with the chosen time. */
+static void cal_prev_update(void) {
+    if (!cal_prev_lbl) return;
+    int lead = settings.calendar_notify_lead_min > 0 ? settings.calendar_notify_lead_min : 15;
+    lv_label_set_text_fmt(cal_prev_lbl, tr("Tandarts over %d min (14:30)", "Dentist in %d min (14:30)"), lead);
 }
 
-static void on_cal_feed_remove(lv_event_t * e) {
-    int idx = (int)(intptr_t)lv_event_get_user_data(e);
-    char tmp[sizeof settings.calendar_ics_url], out[sizeof settings.calendar_ics_url] = "";
-    snprintf(tmp, sizeof tmp, "%s", settings.calendar_ics_url);
-    int i = 0; char * save = NULL;
-    for (char * u = strtok_r(tmp, "\n\t\r", &save); u; u = strtok_r(NULL, "\n\t\r", &save)) {
-        while (*u == ' ' || *u == '\t') u++;
-        if (!*u) continue;
-        if (i++ == idx) continue;
-        if (out[0]) strncat(out, "\n", sizeof out - strlen(out) - 1);
-        strncat(out, u, sizeof out - strlen(out) - 1);
-    }
-    snprintf(settings.calendar_ics_url, sizeof settings.calendar_ics_url, "%s", out);
-    settings_save();
-    calendar_refresh_async();
-    cal_feeds_rebuild();
+static void cal_notify_refresh(void) {
+    int on = settings.calendar_notify_enabled;
+    if (cal_lead) ui_form_enable(lv_obj_get_parent(cal_lead), on);
+    if (cal_prev_cap) ui_form_enable(cal_prev_cap, on);
+    if (cal_prev_box) ui_form_enable(cal_prev_box, on);
 }
 
-/* ---- colour per calendar, picked on the Toon ------------------------------
- * A tap on a link's row (or on the HA calendar's swatch) opens this dialog:
- * Automatisch or one of the palette colours; saved at once (as /agenda). */
-static lv_obj_t * calcol_dlg = NULL;
-static lv_obj_t * calcol_ha_sw = NULL;      /* the HA calendar's swatch in the window */
-static int        calcol_feed = 0;
-
-static void calcol_close(void) {
-    if (calcol_dlg) { lv_obj_del_async(calcol_dlg); calcol_dlg = NULL; }
-}
-static void on_calcol_deleted(lv_event_t * e) {
-    if (lv_event_get_target(e) == calcol_dlg) calcol_dlg = NULL;
-}
-static void on_calcol_cancel(lv_event_t * e) { (void)e; calcol_close(); }
-static void on_calcol_pick(lv_event_t * e) {
-    int pal = (int)(intptr_t)lv_event_get_user_data(e);   /* -1 = Automatisch */
-    calendar_set_feed_color(calcol_feed, pal);
-    settings_save();
-    calcol_close();
-    cal_feeds_rebuild();
-    if (calcol_ha_sw) lv_obj_set_style_bg_color(calcol_ha_sw, lv_color_hex(calendar_feed_color(0)), 0);
+static void on_cal_notify_change(lv_event_t * e) {
+    settings.calendar_notify_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    cal_notify_refresh();
 }
 
-void calcol_open(int feed) {
-    if (calcol_dlg || !cur_modal) return;
-    calcol_feed = feed;
-    int cur = -1;                              /* the current choice: a palette colour of its own? */
-    {
-        char key[8];
-        snprintf(key, sizeof key, "%d=", feed);
-        const char * s = strstr(settings.calendar_feed_style, key);
-        if (s && (s == settings.calendar_feed_style || s[-1] == ';') && isxdigit((unsigned char)s[strlen(key)]))
-            cur = calendar_feed_color_index(feed);
-    }
-    calcol_dlg = lv_obj_create(cur_modal);
-    lv_obj_remove_style_all(calcol_dlg);
-    lv_obj_set_size(calcol_dlg, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(calcol_dlg, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(calcol_dlg, LV_OPA_60, 0);
-    lv_obj_add_flag(calcol_dlg, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_clear_flag(calcol_dlg, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(calcol_dlg, on_calcol_cancel, LV_EVENT_CLICKED, NULL);
-    lv_obj_add_event_cb(calcol_dlg, on_calcol_deleted, LV_EVENT_DELETE, NULL);
-
-    lv_obj_t * p = lv_obj_create(calcol_dlg);
-    lv_obj_set_size(p, SX(620), SY(320));
-    lv_obj_center(p);
-    lv_obj_set_style_bg_color(p, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_border_color(p, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(p, 1, 0);
-    lv_obj_set_style_radius(p, 16, 0);
-    lv_obj_set_style_pad_all(p, SX(22), 0);
-    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);
-
-    char nm[32];
-    calendar_feed_name(feed, nm, sizeof nm);
-    lv_obj_t * t = lv_label_create(p);
-    lv_obj_set_width(t, LV_PCT(100));
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    if (nm[0]) lv_label_set_text_fmt(t, tr("Kleur voor %s", "Colour for %s"), nm);
-    else       lv_label_set_text(t, tr("Kleur voor deze agenda", "Colour for this calendar"));
-    lv_obj_set_style_text_font(t, SF(24), 0);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
-
-    /* the colours in rows of 8 (calm, then bright), Automatisch and
-     * Annuleren below */
-    lv_coord_t inner = SX(620) - 2 * SX(22), gap = SX(10);
-    lv_coord_t sw = (inner - 7 * gap) / 8, sh = SY(56);
-    for (int c = 0; c < CAL_PALETTE_N; c++) {
-        lv_obj_t * b = lv_btn_create(p);
-        lv_obj_set_size(b, sw, sh);
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, (c % 8) * (sw + gap), SY(52) + (c / 8) * (sh + gap));
-        lv_obj_set_style_radius(b, 10, 0);
-        lv_obj_set_style_shadow_width(b, 0, 0);
-        lv_obj_set_style_bg_color(b, lv_color_hex(cal_palette[c]), 0);
-        /* the current one outlined (white; black around the white swatch) */
-        lv_obj_set_style_border_color(b, lv_color_hex(cal_palette[c] == 0xffffff ? 0x000000 : 0xffffff), 0);
-        lv_obj_set_style_border_width(b, c == cur ? 3 : 0, 0);
-        lv_obj_set_ext_click_area(b, 4);
-        lv_obj_add_event_cb(b, on_calcol_pick, LV_EVENT_CLICKED, (void *)(intptr_t)c);
-    }
-    lv_coord_t bw = (inner - gap) / 2, bh = SY(54);
-    lv_obj_t * a = lv_btn_create(p);
-    lv_obj_set_size(a, bw, bh);
-    lv_obj_align(a, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    lv_obj_set_style_bg_color(a, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_set_style_border_color(a, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_border_width(a, cur < 0 ? 2 : 0, 0);
-    lv_obj_add_event_cb(a, on_calcol_pick, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
-    lv_obj_t * al = lv_label_create(a);
-    lv_label_set_text(al, tr("Automatisch", "Automatic"));
-    lv_obj_set_style_text_font(al, SF(20), 0);
-    lv_obj_set_style_text_color(al, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(al);
-    lv_obj_t * cn = lv_btn_create(p);
-    lv_obj_set_size(cn, bw, bh);
-    lv_obj_align(cn, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-    lv_obj_set_style_bg_color(cn, lv_color_hex(THEME_BTN_BG), 0);
-    lv_obj_add_event_cb(cn, on_calcol_cancel, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cl = lv_label_create(cn);
-    lv_label_set_text(cl, tr("Annuleren", "Cancel"));
-    lv_obj_set_style_text_font(cl, SF(20), 0);
-    lv_obj_set_style_text_color(cl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_center(cl);
-}
-static void on_cal_feed_color(lv_event_t * e) {
-    if (!settings.calendar_colors) return;
-    calcol_open((int)(intptr_t)lv_event_get_user_data(e));
+static void on_cal_lead_change(lv_event_t * e) {
+    int sel = ui_form_modes_get(lv_event_get_target(e));
+    if (sel < 0 || sel >= 5) return;
+    settings.calendar_notify_lead_min = k_lead_vals[sel];
+    cal_prev_update();
 }
 
-static void cal_feeds_rebuild(void) {
-    if (!cal_feeds_list) return;
-    lv_obj_clean(cal_feeds_list);
-    char tmp[sizeof settings.calendar_ics_url];
-    snprintf(tmp, sizeof tmp, "%s", settings.calendar_ics_url);
-    int i = 0; char * save = NULL;
-    for (char * u = strtok_r(tmp, "\n\t\r", &save); u; u = strtok_r(NULL, "\n\t\r", &save)) {
-        while (*u == ' ' || *u == '\t') u++;
-        if (!*u) continue;
+static void page_agenda(lv_obj_t * page, int W) {
+    ui_form_t f = ui_form_begin(page, 0, 0, W);
+    ui_form_cols(&f, 2);
+    ui_form_t gl = ui_form_group_begin(&f, 1, tr("AGENDA'S", "CALENDARS"));
+    cal_list = ui_form_list(&gl, 1, 3, tr("Nog geen agenda toegevoegd", "No calendar added yet"),
+                            tr("Aanpassen", "Edit"), on_cal_edit, on_cal_del);
+    forget_on_delete(cal_list, &cal_list);
+    ui_form_btn_t ab[1] = { { tr("Agenda toevoegen", "Add calendar"), 220, open_cal_add_modal, NULL, 0 } };
+    ui_form_buttons(&gl, ab, 1, NULL);
+    ui_form_group_end(&gl);
 
-        lv_obj_t * btn = lv_list_add_btn(cal_feeds_list, NULL, u);
-        lv_obj_set_style_text_font(btn, SF(15), 0);
-        lv_obj_set_style_text_color(btn, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_obj_set_style_bg_color(btn, lv_color_hex(THEME_CARD_BG), 0);
-        lv_obj_set_style_pad_left(btn, SX(12), 0);
-        lv_obj_set_style_pad_right(btn, SX(56), 0);
-        if (settings.calendar_colors) {
-            /* this calendar's colour, as its bar in the agenda (feed i+1) */
-            lv_obj_set_style_border_side(btn, LV_BORDER_SIDE_LEFT, 0);
-            lv_obj_set_style_border_width(btn, SX(6), 0);
-            lv_obj_set_style_border_color(btn, lv_color_hex(calendar_feed_color(i + 1)), 0);
-            /* a tap on the row: choose its colour */
-            lv_obj_add_event_cb(btn, on_cal_feed_color, LV_EVENT_CLICKED, (void *)(intptr_t)(i + 1));
-        }
-
-        /* Delete button on the right */
-        lv_obj_t * tr_btn = lv_btn_create(btn);
-        lv_obj_add_flag(tr_btn, LV_OBJ_FLAG_IGNORE_LAYOUT);
-        lv_obj_set_size(tr_btn, SX(46), SY(34));
-        lv_obj_align(tr_btn, LV_ALIGN_RIGHT_MID, 0, 0);
-        lv_obj_set_style_bg_color(tr_btn, lv_color_hex(0x882222), 0);
-        lv_obj_set_style_radius(tr_btn, 8, 0);
-        lv_obj_add_event_cb(tr_btn, on_cal_feed_remove, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_t * tl = lv_label_create(tr_btn);
-        lv_obj_set_style_text_color(tl, lv_color_hex(0xffffff), 0);
-        lv_label_set_text(tl, LV_SYMBOL_TRASH);
-        lv_obj_center(tl);
-
-        /* Ensure child label text color */
-        uint32_t cnt = lv_obj_get_child_cnt(btn);
-        for (uint32_t c = 0; c < cnt; c++) {
-            lv_obj_t * ch = lv_obj_get_child(btn, c);
-            if (ch != tr_btn) {
-                lv_obj_set_style_text_color(ch, lv_color_hex(THEME_TEXT_HI), 0);
-                lv_obj_set_style_text_font(ch, SF(15), 0);
-            }
-        }
-        i++;
-    }
-    if (i == 0) {
-        lv_obj_t * txt = lv_list_add_text(cal_feeds_list, tr("(geen kalenders - voeg er een toe)", "(no calendars - add one)"));
-        lv_obj_set_style_text_color(txt, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_set_style_text_font(txt, SF(15), 0);
-        lv_obj_set_style_bg_opa(txt, LV_OPA_TRANSP, 0);
-    }
+    char ip[40]; ft_lan_ip(ip, sizeof ip);
+    char url[80];
+    snprintf(url, sizeof url, "http://%s:10081/agenda", ip[0] ? ip : "<toon-ip>");
+    ui_form_t gr = ui_form_group_begin(&f, 1, tr("MAKKELIJKER INVOEREN", "EASIER TO ENTER"));
+    ui_form_url_qr(&gr, 1, 0,
+                   tr("Scan: daar kun je ook agenda's toevoegen en een naam geven.",
+                      "Scan: you can also add calendars there and give them a name."),
+                   tr("Of typ dit adres in een browser:", "Or type this address in a browser:"), url);
+    ui_form_group_end(&gr);
+    ui_form_end(&f);
+    cal_list_refresh();
 }
 
-static void on_cal_add_click(lv_event_t * e) {
-    (void)e;
-    const char * raw = ta_cal_ics ? lv_textarea_get_text(ta_cal_ics) : NULL;
-    if (!raw || !raw[0]) {
-        if (lbl_cal_status)
-            lv_label_set_text(lbl_cal_status, tr("Voer eerst een .ics URL in", "Enter an .ics URL first"));
-        return;
-    }
-    while (*raw == ' ' || *raw == '\t' || *raw == '\r' || *raw == '\n') raw++;
-    char u[300];
-    size_t len = strlen(raw);
-    while (len > 0 && (raw[len - 1] == ' ' || raw[len - 1] == '\t' || raw[len - 1] == '\r' || raw[len - 1] == '\n'))
-        len--;
-    if (len >= sizeof(u)) len = sizeof(u) - 1;
-    memcpy(u, raw, len);
-    u[len] = 0;
-    if (!u[0]) {
-        if (lbl_cal_status)
-            lv_label_set_text(lbl_cal_status, tr("Voer eerst een .ics URL in", "Enter an .ics URL first"));
-        return;
-    }
-    if (strncmp(u, "webcal://", 9) == 0) {
-        char conv[320];
-        snprintf(conv, sizeof(conv), "https://%s", u + 9);
-        str_copy(u, sizeof u, conv);
-    } else if (strncmp(u, "http://", 7) != 0 && strncmp(u, "https://", 8) != 0) {
-        if (strchr(u, '.') && !strchr(u, ' ')) {
-            char conv[320];
-            snprintf(conv, sizeof(conv), "https://%s", u);
-            str_copy(u, sizeof u, conv);
-        } else {
-            if (lbl_cal_status)
-                lv_label_set_text(lbl_cal_status, tr("Ongeldige URL (moet http://, https:// of webcal:// zijn)", "Invalid URL (must start with http://, https:// or webcal://)"));
-            return;
-        }
-    }
-    if (strstr(settings.calendar_ics_url, u)) {
-        if (lbl_cal_status)
-            lv_label_set_text(lbl_cal_status, tr("Kalender staat al in de lijst", "Calendar already in list"));
-        return;
-    }
-    if (settings.calendar_ics_url[0])
-        strncat(settings.calendar_ics_url, "\n", sizeof settings.calendar_ics_url - strlen(settings.calendar_ics_url) - 1);
-    strncat(settings.calendar_ics_url, u, sizeof settings.calendar_ics_url - strlen(settings.calendar_ics_url) - 1);
-    settings.calendar_enabled = 1;
-    if (sw_cal && !lv_obj_has_state(sw_cal, LV_STATE_CHECKED))
-        ui_page_switch_set(sw_cal, 1);
-    settings_save();
-    calendar_refresh_async();
-    if (ta_cal_ics) lv_textarea_set_text(ta_cal_ics, "");
-    cal_feeds_rebuild();
-    if (lbl_cal_status)
-        lv_label_set_text(lbl_cal_status, tr("Kalender toegevoegd! Bezig met laden...", "Calendar added! Fetching..."));
-}
-
-static void on_cal_ta_ready(lv_event_t * e) {
-    (void)e;
-    kb_hide();
-    on_cal_add_click(NULL);
-}
-
-/* Import the links of the ToonStore calendar app: its settings file holds a
- * "Calendar_URL": [ "...", ... ] array. webcal:// becomes https://; links
- * already in the list are skipped. */
-static void on_cal_import_click(lv_event_t * e) {
-    (void)e;
-    FILE * cf = fopen("/mnt/data/tsc/calendar.userSettings.json", "r");
-    if (!cf) {
-        if (lbl_cal_status) lv_label_set_text(lbl_cal_status, tr("Geen Toon-instellingen gevonden", "No Toon settings found"));
-        return;
-    }
-    char cbuf[8192];
-    size_t n = fread(cbuf, 1, sizeof(cbuf) - 1, cf);
-    fclose(cf);
-    cbuf[n] = 0;
-    int added = 0;
-    const char * cu = strstr(cbuf, "\"Calendar_URL\"");
-    if (cu) {
-        const char * p = strchr(cu, '[');
-        if (p) {
-            p++;
-            while (*p && *p != ']') {
-                while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ',') p++;
-                if (*p == '"') {
-                    p++;
-                    const char * q = strchr(p, '"');
-                    if (!q) break;
-                    size_t ulen = (size_t)(q - p);
-                    char u[300];
-                    if (ulen >= sizeof(u)) ulen = sizeof(u) - 1;
-                    memcpy(u, p, ulen);
-                    u[ulen] = 0;
-                    if (strncmp(u, "webcal://", 9) == 0) {
-                        char conv[300];
-                        snprintf(conv, sizeof conv, "https://%s", u + 9);
-                        memcpy(u, conv, sizeof u);
-                    }
-                    if (strncmp(u, "http://", 7) == 0 || strncmp(u, "https://", 8) == 0) {
-                        if (!strstr(settings.calendar_ics_url, u)) {
-                            if (settings.calendar_ics_url[0])
-                                strncat(settings.calendar_ics_url, "\n", sizeof(settings.calendar_ics_url) - strlen(settings.calendar_ics_url) - 1);
-                            strncat(settings.calendar_ics_url, u, sizeof(settings.calendar_ics_url) - strlen(settings.calendar_ics_url) - 1);
-                            added++;
-                        }
-                    }
-                    p = q + 1;
-                } else {
-                    p++;
-                }
-            }
-        }
-    }
-    if (added > 0) {
-        settings_save();
-        calendar_refresh_async();
-        cal_feeds_rebuild();
-        if (lbl_cal_status) lv_label_set_text_fmt(lbl_cal_status, tr("%d kalenders toegevoegd!", "%d calendars imported!"), added);
-    } else {
-        if (lbl_cal_status) lv_label_set_text(lbl_cal_status, tr("Alle kalenders al aanwezig", "All calendars already present"));
-    }
+static void page_notify(lv_obj_t * page, int W) {
+    ui_form_t f = ui_form_begin(page, 0, 0, W);
+    ui_form_t g = ui_form_group_begin(&f, 1, tr("MELDING VOOR EEN AFSPRAAK", "NOTIFICATION BEFORE AN APPOINTMENT"));
+    cal_sw_notify = ui_form_toggle_sub(&g, 1, tr("Melding op de Toon", "Notification on the Toon"),
+                                       tr("Voor elke afspraak met een tijd", "For every appointment with a time"),
+                                       settings.calendar_notify_enabled, on_cal_notify_change, NULL);
+    ui_form_note(&g, tr("De melding staat in je Inbox (de envelop op het startscherm) en als balk op het dimscherm. "
+                        "Het scherm wordt niet vol. Afspraken van een hele dag krijgen geen melding.",
+                        "The notification appears in your Inbox (the envelope on the home screen) and as a bar on the dim "
+                        "screen. It does not fill the screen. All-day appointments get no notification."));
+    static const char * names[5];
+    names[0] = tr("5 min", "5 min"); names[1] = tr("10 min", "10 min"); names[2] = tr("15 min", "15 min");
+    names[3] = tr("30 min", "30 min"); names[4] = tr("1 uur", "1 hour");
+    int sel = -1;                                   /* a stored value that is not a button is kept until one is tapped */
+    for (int i = 0; i < 5; i++) if (settings.calendar_notify_lead_min == k_lead_vals[i]) sel = i;
+    cal_lead = ui_form_choice(&g, 1, tr("Hoe lang van tevoren", "How long before"), names, 5, sel, on_cal_lead_change, NULL);
+    cal_prev_cap = ui_form_note(&g, tr("Zo ziet de melding eruit:", "This is what the notification looks like:"));
+    int bx, bw;
+    lv_obj_t * bp = ui_form_custom(&g, 1, 34, &bx, &bw);
+    cal_prev_box = lv_obj_create(bp);
+    lv_obj_remove_style_all(cal_prev_box);
+    lv_obj_set_size(cal_prev_box, SX(bw), SY(32));
+    lv_obj_align(cal_prev_box, LV_ALIGN_TOP_LEFT, SX(bx), SY(g.y));
+    lv_obj_set_style_bg_color(cal_prev_box, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(cal_prev_box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(cal_prev_box, 8, 0);
+    lv_obj_clear_flag(cal_prev_box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    cal_prev_lbl = lv_label_create(cal_prev_box);
+    lv_obj_set_style_text_color(cal_prev_lbl, lv_color_hex(UI_AMBER), 0);
+    lv_obj_set_style_text_font(cal_prev_lbl, SF(16), 0);
+    lv_obj_align(cal_prev_lbl, LV_ALIGN_LEFT_MID, SX(12), 0);
+    forget_on_delete(cal_prev_box, &cal_prev_box);
+    forget_on_delete(cal_prev_lbl, &cal_prev_lbl);
+    forget_on_delete(cal_prev_cap, &cal_prev_cap);
+    forget_on_delete(cal_lead, &cal_lead);
+    forget_on_delete(cal_sw_notify, &cal_sw_notify);
+    cal_prev_update();
+    ui_form_group_end(&g);
+    ui_form_end(&f);
+    cal_notify_refresh();
 }
 
 void open_calendar_modal(lv_event_t * e) {
     (void)e;
-    lv_obj_t * p = modal_open(tr("Agenda", "Calendar"), 640);
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
+    lv_obj_t * p = modal_open(tr("Agenda", "Calendar"), 560);
+    const int W = modal_form_w();
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    int y = 70;
 
     sw_cal = modal_add_enable(tr("Inschakelen", "Enable"), settings.calendar_enabled, on_cal_enabled_change, NULL);
+    forget_on_delete(sw_cal, &sw_cal);
+    modal_set_subtitle(tr("Afspraken op het startscherm en de dimschermen", "Appointments on the home screen and the dim screens"));
 
-    /* a coloured bar per calendar (with two or more calendars); the names
-     * and colours are set on the web page :10081/agenda */
-    lv_obj_t * r = panel_row(p, y, tr("Gekleurd balkje per agenda", "Coloured bar per calendar"), NULL);
-    row_switch(r, settings.calendar_colors, on_cal_colors_change);
-    y += 86;
+    static const char * names[2];
+    names[0] = tr("Agenda", "Calendar"); names[1] = tr("Meldingen", "Notifications");
+    cal_list = cal_lead = cal_sw_notify = NULL;
+    cal_prev_box = cal_prev_cap = cal_prev_lbl = NULL;
+    ui_tabs_create(&g_cal_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 6 - 56, names, 2);   /* the "Open agenda" row fits under the tabs */
+    page_agenda(g_cal_tabs.page[0], W);
+    page_notify(g_cal_tabs.page[1], W);
 
-    lv_obj_t * l1 = lv_label_create(p);
-    lv_obj_set_style_text_color(l1, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(l1, SF(18), 0);
-    lv_label_set_text(l1, tr("Home Assistant agenda-entiteit (optioneel):", "Home Assistant calendar entity (optional):"));
-    lv_obj_align(l1, LV_ALIGN_TOP_LEFT, SX(4), SY(y)); y += 26;
-    ta_cal_ha = lv_textarea_create(p);
-    lv_obj_set_size(ta_cal_ha, SX(470), SY(44));
-    lv_obj_align(ta_cal_ha, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_textarea_set_one_line(ta_cal_ha, true);
-    lv_textarea_set_placeholder_text(ta_cal_ha, tr("calendar.gezin", "calendar.family"));
-    lv_textarea_set_text(ta_cal_ha, settings.calendar_ha_entity);
-    calcol_ha_sw = NULL;
-    calcol_dlg = NULL;
-    if (settings.calendar_colors && settings.calendar_ha_entity[0]) {
-        /* the HA calendar's colour, as its bar in the agenda (feed 0); a tap
-         * chooses it */
-        lv_obj_t * sw = lv_obj_create(p);
-        lv_obj_remove_style_all(sw);
-        lv_obj_set_size(sw, SX(14), SY(44));
-        lv_obj_align(sw, LV_ALIGN_TOP_LEFT, SX(482), SY(y));
-        lv_obj_set_style_radius(sw, 4, 0);
-        lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(sw, lv_color_hex(calendar_feed_color(0)), 0);
-        lv_obj_clear_flag(sw, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(sw, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_ext_click_area(sw, SX(14));
-        lv_obj_add_event_cb(sw, on_cal_feed_color, LV_EVENT_CLICKED, (void *)(intptr_t)0);
-        calcol_ha_sw = sw;
-    }
-    y += 56;
-
-    /* Multi-calendar ICS feeds list */
-    lv_obj_t * l2 = lv_label_create(p);
-    lv_obj_set_style_text_color(l2, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(l2, SF(18), 0);
-    lv_label_set_text(l2, tr("iCal (.ics) kalenders:", "iCal (.ics) calendars:"));
-    lv_obj_align(l2, LV_ALIGN_TOP_LEFT, SX(4), SY(y)); y += 26;
-
-    cal_feeds_list = lv_list_create(p);
-    lv_obj_set_size(cal_feeds_list, SX(740), SY(130));
-    lv_obj_align(cal_feeds_list, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_set_style_bg_color(cal_feeds_list, lv_color_hex(THEME_ROW_BG), 0);
-    lv_obj_set_style_border_color(cal_feeds_list, lv_color_hex(THEME_BORDER), 0);
-    lv_obj_set_style_border_width(cal_feeds_list, 1, 0);
-    lv_obj_set_style_radius(cal_feeds_list, 10, 0);
-    cal_feeds_rebuild();
-    y += 140;
-
-    ta_cal_ics = lv_textarea_create(p);
-    lv_obj_set_size(ta_cal_ics, SX(450), SY(44));
-    lv_obj_align(ta_cal_ics, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_textarea_set_one_line(ta_cal_ics, true);
-    lv_textarea_set_placeholder_text(ta_cal_ics, "https://... .ics");
-    lv_obj_add_event_cb(ta_cal_ics, on_cal_ta_ready, LV_EVENT_READY, NULL);
-
-    lv_obj_t * addb = lv_btn_create(p);
-    lv_obj_set_size(addb, SX(120), SY(44));
-    lv_obj_align(addb, LV_ALIGN_TOP_LEFT, SX(464), SY(y));
-    lv_obj_set_style_bg_color(addb, lv_color_hex(0x2e6e3a), 0);
-    lv_obj_set_ext_click_area(addb, (DISP_VER < 600) ? 10 : 4);
-    lv_obj_add_event_cb(addb, on_cal_add_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * al = lv_label_create(addb); lv_label_set_text(al, tr("Toevoegen", "Add")); lv_obj_center(al);
-
-    lv_obj_t * impb = lv_btn_create(p);
-    lv_obj_set_size(impb, SX(150), SY(44));
-    lv_obj_align(impb, LV_ALIGN_TOP_LEFT, SX(594), SY(y));
-    lv_obj_set_style_bg_color(impb, lv_color_hex(0x224466), 0);
-    lv_obj_set_ext_click_area(impb, (DISP_VER < 600) ? 10 : 4);
-    lv_obj_add_event_cb(impb, on_cal_import_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * il = lv_label_create(impb); lv_label_set_text(il, tr("Toon import", "Toon import")); lv_obj_center(il);
-    y += 52;
-
-    lbl_cal_status = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_cal_status, lv_color_hex(0x9fc4e6), 0);
-    lv_obj_set_style_text_font(lbl_cal_status, SF(16), 0);
-    lv_obj_set_width(lbl_cal_status, SX(740));
-    lv_label_set_long_mode(lbl_cal_status, LV_LABEL_LONG_WRAP);
-    {   /* until a link is added here: where pasting is easier */
-        char ip[40];
-        ft_lan_ip(ip, sizeof ip);
-        lv_label_set_text_fmt(lbl_cal_status, tr("Lange link? Plakken gaat makkelijker in een browser: http://%s:10081/agenda",
-                                                 "Long link? Easier to paste in a browser: http://%s:10081/agenda"),
-                              ip[0] ? ip : "<toon-ip>");
-    }
-    lv_obj_align(lbl_cal_status, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    y += 52;   /* room for two lines (the address tip wraps) */
-
-    /* Notifications */
-    lv_obj_t * rn = panel_row(p, y, tr("Meldingen", "Notifications"), NULL);
-    sw_cal_notify = row_switch(rn, settings.calendar_notify_enabled, on_cal_notify_change);
-    y += 86;
-
-    lv_obj_t * l3 = lv_label_create(p);
-    lv_obj_set_style_text_color(l3, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(l3, SF(18), 0);
-    lv_label_set_text(l3, tr("Minuten van tevoren:", "Minutes before:"));
-    lv_obj_align(l3, LV_ALIGN_TOP_LEFT, SX(4), SY(y + 8));
-    ta_cal_lead = lv_textarea_create(p);
-    lv_obj_set_size(ta_cal_lead, SX(120), SY(44));
-    lv_obj_align(ta_cal_lead, LV_ALIGN_TOP_LEFT, SX(300), SY(y));
-    lv_textarea_set_one_line(ta_cal_lead, true);
-    lv_textarea_set_accepted_chars(ta_cal_lead, "0123456789");
-    lv_textarea_set_max_length(ta_cal_lead, 4);
-    char leadbuf[8]; snprintf(leadbuf, sizeof leadbuf, "%d", settings.calendar_notify_lead_min);
-    lv_textarea_set_text(ta_cal_lead, leadbuf);
-    y += 60;
-
-    lv_obj_t * saveb = lv_btn_create(p);
-    lv_obj_set_size(saveb, SX(150), SY(46));
-    lv_obj_align(saveb, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_set_style_bg_color(saveb, lv_color_hex(0x2e6e3a), 0);
-    lv_obj_add_event_cb(saveb, on_cal_save_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * sl = lv_label_create(saveb); lv_label_set_text(sl, tr("Opslaan", "Save")); lv_obj_center(sl);
-
-    lv_obj_t * openb = lv_btn_create(p);
-    lv_obj_set_size(openb, SX(180), SY(46));
-    lv_obj_align(openb, LV_ALIGN_TOP_LEFT, SX(170), SY(y));
-    lv_obj_set_style_bg_color(openb, lv_color_hex(0x2a4060), 0);
-    lv_obj_add_event_cb(openb, on_cal_open_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * ol = lv_label_create(openb); lv_label_set_text(ol, tr("Agenda openen", "Open calendar")); lv_obj_center(ol);
+    ui_form_t fb = ui_form_begin(p, 4, DESIGN_VER - 62, W);     /* bottom right, under both tabs */
+    ui_form_btn_t ob[1] = { { tr("Open agenda", "Open calendar"), 200, on_cal_open_click, NULL, UI_FORM_BTN_SEC } };
+    ui_form_buttons(&fb, ob, 1, NULL);
+    ui_form_end(&fb);
 }
+
+#ifdef SIM
+/* The sim test (sim.c, `formstest`) reaches the controls of the Agenda windows. which: 0 list, 1 lead choice,
+ * 2 notify switch, 3 add: name, 4 add: link, 5 add: colours, 6 add: message, 7 edit: name, 8 edit: link,
+ * 9 edit: colours, 10 edit: message, 11 add: Home Assistant button, 12 add: Agenda-app button, 13 tabs bar, 14 edit: Home Assistant field */
+lv_obj_t * settings_calendar_sim_obj(int which) {
+    switch (which) {
+    case 0: return cal_list;   case 1: return cal_lead;   case 2: return cal_sw_notify;
+    case 3: return ad_name;    case 4: return ad_url;     case 5: return ad_colors;    case 6: return ad_msg;
+    case 7: return ed_name;    case 8: return ed_url;     case 9: return ed_colors;    case 10: return ed_msg;
+    case 11: return ad_btn_ha; case 12: return ad_btn_app; case 13: return g_cal_tabs.bar;  case 14: return ed_ha;
+    }
+    return NULL;
+}
+void settings_calendar_sim_add_ok(void) { on_ad_ok(NULL); }
+void settings_calendar_sim_edit_apply(void) { on_ed_apply(NULL); }
+void settings_calendar_sim_confirm_remove(int feed) { confirm_remove(feed, on_remove_yes_list); }
+void settings_calendar_sim_remove(int feed) { cal_remove_feed(feed); }
+void settings_calendar_sim_tab(int i) { ui_tabs_select(&g_cal_tabs, i); }
+#endif

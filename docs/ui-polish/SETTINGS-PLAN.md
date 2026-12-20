@@ -180,3 +180,24 @@ the connection can deliver.
 - Use it for: the full scale of "Stroom nu" (and "Zon nu") on the dim screen; check the power tile and the stats
   screens for the same fixed scale. The day total scale (`dim_elec_max_kwh`) stays a separate setting.
 - Decide: negative power (solar feed-in) on the same scale; whether "Zon nu" should use the solar array size instead.
+
+### Done 20 Dec 2026 (branch `settings-next2`): Agenda window
+- **Agenda** is two tabs (Agenda, Meldingen) on `ui_form`, header switch next to the X, **Open agenda** bottom right.
+  Tab Agenda: list of calendars (Home Assistant first, then the iCal links), each with a colour bar, **Aanpassen** and a bin,
+  a green **Agenda toevoegen** button, and a QR code + address for the web page `:10081/agenda`.
+  Tab Meldingen: the notification before an appointment (it goes to the Inbox and the dim screen banner, not full screen,
+  timed appointments only), the time as buttons (5, 10, 15, 30, 60 min; a stored other value is kept) with a preview line.
+- **Agenda toevoegen** (link, name, colour; or from Home Assistant; or take over the ToonStore Agenda app's links, only shown
+  when `/mnt/data/tsc/calendar.userSettings.json` exists) and **Agenda aanpassen** (name, link, colour, Verwijderen / Toepassen);
+  the bin asks first. Both are full windows on top of the Agenda window.
+- The toggle "Gekleurd balkje per agenda" is gone from the Toon: each calendar has its colour, or **Geen** (stored as `000000`
+  in `calendar_feed_style`, so no new setting key). Choosing a colour switches `calendar_colors` on; the three places that draw
+  the bar (full agenda, home tile, dim screen) skip a calendar whose colour is 0; the web page `/agenda` has a "Geen" option too.
+- `calendar.c`: `calendar_ics_add/set/remove/get/normalize` (the links are positions: removing one moves the colours and names
+  behind it up, which the old bin did not do), `calendar_set_feed_name`, `calendar_feed_none`.
+- New parts in `ui_form`: `ui_form_list`, `ui_form_colors`, `ui_form_group_begin_btn`; `ui_form_field_btn` widens its button for a word.
+- Tests: `formstest` 286 (Toon 1) / 288 (Toon 2) checks, `settingstest` 142, `layouttest` 177, NL and EN, all 0 failed.
+  Not tested: a real Toon, the WASM build, the real Home Assistant picker, idle redraw.
+- Left: the Home Assistant calendar picker (existing screen) still lists every entity of the domain; "Toon import" now is
+  "Overnemen uit de Agenda-app"; the gallery `win_formgrid` does not show the new parts yet.
+

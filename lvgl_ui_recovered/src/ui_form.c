@@ -252,9 +252,9 @@ void ui_form_buttons_left(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_
 #define UI_FORM_PORT_W 110
 #define UI_FORM_PICK_W 46    /* the small button at the right of a field */
 
-static lv_obj_t * pick_button(lv_obj_t * parent, const char * text, int x, int y, lv_event_cb_t cb, void * ud) {
+static lv_obj_t * pick_button(lv_obj_t * parent, const char * text, int x, int y, int w, lv_event_cb_t cb, void * ud) {
     lv_obj_t * b = lv_btn_create(parent);
-    lv_obj_set_size(b, SX(UI_FORM_PICK_W), SY(UI_FORM_FIELD_H));
+    lv_obj_set_size(b, SX(w), SY(UI_FORM_FIELD_H));
     lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
     lv_obj_set_style_radius(b, 6, 0);
     if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
@@ -285,7 +285,7 @@ static void ipport_impl(ui_form_t * f, int span, const char * ip_label, const ch
     lv_textarea_set_one_line(b, true);
     lv_obj_set_height(b, fh);                                /* both fields equally high */
     if (btn_text) {
-        lv_obj_t * pb = pick_button(f->parent, btn_text, x + iw - UI_FORM_PICK_W, f->y + UI_FORM_LABEL_H, cb, ud);
+        lv_obj_t * pb = pick_button(f->parent, btn_text, x + iw - UI_FORM_PICK_W, f->y + UI_FORM_LABEL_H, UI_FORM_PICK_W, cb, ud);
         lv_obj_set_height(pb, fh);                           /* the button is as high as the field */
         if (btn) *btn = pb;
     }
@@ -310,10 +310,11 @@ lv_obj_t * ui_form_field_btn(ui_form_t * f, int span, const char * label, const 
     slot(f, span, UI_FORM_LABEL_H + UI_FORM_FIELD_H, &x, &w);
     small_label(f->parent, label, x, f->y, w);
     lv_obj_t * ta = lv_textarea_create(f->parent);
-    lv_obj_set_size(ta, SX(w - UI_FORM_PICK_W - 6), SY(UI_FORM_FIELD_H));
+    int bw = strlen(btn_text) > 3 ? 104 : UI_FORM_PICK_W;     /* a word ("Kiezen") needs a wider button than "..." */
+    lv_obj_set_size(ta, SX(w - bw - 6), SY(UI_FORM_FIELD_H));
     lv_obj_align(ta, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + UI_FORM_LABEL_H));
     lv_textarea_set_one_line(ta, true);
-    lv_obj_t * pb = pick_button(f->parent, btn_text, x + w - UI_FORM_PICK_W, f->y + UI_FORM_LABEL_H, cb, ud);
+    lv_obj_t * pb = pick_button(f->parent, btn_text, x + w - bw, f->y + UI_FORM_LABEL_H, bw, cb, ud);
     lv_obj_set_height(pb, one_line(f, ta));                  /* the button is as high as the field */
     if (btn) *btn = pb;
     return ta;
@@ -825,6 +826,252 @@ lv_obj_t * ui_form_custom(ui_form_t * f, int span, int h, int * x, int * w) {
     if (x) *x = xx;
     if (w) *w = ww;
     return f->parent;
+}
+
+/* ---- a block heading with a small button ---- */
+
+ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading, const char * btn_text,
+                                  lv_event_cb_t cb, void * ud, lv_obj_t ** btn) {
+    ui_form_t g = ui_form_group_begin(f, span, heading);
+    lv_obj_t * b = lv_btn_create(g.card);
+    lv_obj_set_size(b, SX(130), SY(28));
+    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -SX(UI_FORM_PAD), SY(4));
+    lv_obj_set_style_pad_all(b, 0, 0);
+    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+    lv_obj_t * t = lv_label_create(b);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(14), 0);
+    lv_label_set_text(t, btn_text);
+    lv_obj_center(t);
+    if (btn) *btn = b;
+    return g;
+}
+
+/* ---- a list of rows with a colour bar, a name and two buttons ---- */
+
+#define LIST_ROW_H 40
+#define LIST_EDIT_W 112
+#define LIST_BIN_W 34
+typedef struct {
+    lv_event_cb_t edit, del;
+    char edit_text[24], empty_text[64];
+    int n, w;                 /* rows so far, width in design px */
+    lv_obj_t * empty;         /* the "nothing yet" text while there are no rows */
+} list_t;
+
+static void list_free(lv_event_t * e) {
+    lv_obj_t * l = lv_event_get_target(e);
+    list_t * s = (list_t *)lv_obj_get_user_data(l);
+    if (s) { lv_obj_set_user_data(l, NULL); lv_mem_free(s); }
+}
+
+void ui_form_list_clear(lv_obj_t * l) {
+    list_t * s = l ? (list_t *)lv_obj_get_user_data(l) : NULL;
+    if (!s) return;
+    lv_obj_clean(l);
+    s->n = 0;
+    s->empty = lv_label_create(l);
+    lv_obj_set_style_text_color(s->empty, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(s->empty, SF(14), 0);
+    lv_label_set_text(s->empty, s->empty_text);
+    lv_obj_center(s->empty);
+}
+
+lv_obj_t * ui_form_list(ui_form_t * f, int span, int rows, const char * empty_text, const char * edit_text,
+                        lv_event_cb_t edit_cb, lv_event_cb_t del_cb) {
+    int x, w;
+    if (rows < 1) rows = 1;
+    slot(f, span, rows * LIST_ROW_H + 8, &x, &w);
+    lv_obj_t * l = lv_obj_create(f->parent);
+    lv_obj_set_size(l, SX(w), SY(rows * LIST_ROW_H + 8));
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_set_style_bg_color(l, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(l, 0, 0);
+    lv_obj_set_style_radius(l, 8, 0);
+    lv_obj_set_style_pad_all(l, 0, 0);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(l, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_AUTO);
+    list_t * s = (list_t *)lv_mem_alloc(sizeof *s);
+    if (!s) return l;
+    memset(s, 0, sizeof *s);
+    s->edit = edit_cb; s->del = del_cb; s->w = w;
+    snprintf(s->edit_text, sizeof s->edit_text, "%s", edit_text ? edit_text : "");
+    snprintf(s->empty_text, sizeof s->empty_text, "%s", empty_text ? empty_text : "");
+    lv_obj_set_user_data(l, s);
+    lv_obj_add_event_cb(l, list_free, LV_EVENT_DELETE, NULL);
+    ui_form_list_clear(l);
+    return l;
+}
+
+void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const char * tag, int id) {
+    list_t * s = l ? (list_t *)lv_obj_get_user_data(l) : NULL;
+    if (!s) return;
+    if (s->empty) { lv_obj_del(s->empty); s->empty = NULL; }
+    lv_obj_t * row = lv_obj_create(l);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, SX(s->w), SY(LIST_ROW_H));
+    lv_obj_set_pos(row, 0, SY(4 + s->n * LIST_ROW_H));
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    if (s->n > 0) {                                         /* a thin line between rows */
+        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
+        lv_obj_set_style_border_width(row, 1, 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(THEME_BORDER), 0);
+    }
+    lv_obj_t * bar = lv_obj_create(row);                    /* the calendar's colour; an empty frame = no colour */
+    lv_obj_remove_style_all(bar);
+    lv_obj_set_size(bar, SX(8), SY(24));
+    lv_obj_align(bar, LV_ALIGN_TOP_LEFT, SX(10), SY(8));
+    lv_obj_set_style_radius(bar, 3, 0);
+    if (color) {
+        lv_obj_set_style_bg_color(bar, lv_color_hex(color), 0);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    } else {
+        lv_obj_set_style_border_width(bar, 1, 0);
+        lv_obj_set_style_border_color(bar, lv_color_hex(THEME_TEXT_DIM), 0);
+    }
+    int binx = s->w - 8 - LIST_BIN_W, editx = binx - 6 - LIST_EDIT_W;
+    int tagw = (tag && tag[0]) ? 36 : 0;
+    int tx = editx - 8 - tagw;
+    lv_obj_t * t = lv_label_create(row);
+    lv_obj_set_size(t, SX(tx - 28), SY(22));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(16), 0);
+    lv_label_set_text(t, text ? text : "");
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(28), SY(9));
+    if (tagw) {
+        lv_obj_t * c = lv_obj_create(row);
+        lv_obj_remove_style_all(c);
+        lv_obj_set_size(c, SX(30), SY(18));
+        lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(editx - 8 - 30), SY(11));
+        lv_obj_set_style_radius(c, 4, 0);
+        lv_obj_set_style_bg_color(c, lv_color_hex(THEME_BTN_BG), 0);
+        lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+        lv_obj_t * ct = lv_label_create(c);
+        lv_obj_set_style_text_color(ct, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(ct, SF(12), 0);
+        lv_label_set_text(ct, tag);
+        lv_obj_center(ct);
+    }
+    lv_obj_t * eb = lv_btn_create(row);
+    lv_obj_set_size(eb, SX(LIST_EDIT_W), SY(32));
+    lv_obj_align(eb, LV_ALIGN_TOP_LEFT, SX(editx), SY(4));
+    lv_obj_set_style_pad_all(eb, 0, 0);
+    lv_obj_set_style_bg_color(eb, lv_color_hex(UI_FORM_BTN_SEC), 0);
+    if (s->edit) lv_obj_add_event_cb(eb, s->edit, LV_EVENT_CLICKED, (void *)(intptr_t)id);
+    lv_obj_t * et = lv_label_create(eb);
+    lv_obj_set_style_text_color(et, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(et, SF(14), 0);
+    lv_label_set_text(et, s->edit_text);
+    lv_obj_center(et);
+    lv_obj_t * db = lv_btn_create(row);
+    lv_obj_set_size(db, SX(LIST_BIN_W), SY(32));
+    lv_obj_align(db, LV_ALIGN_TOP_LEFT, SX(binx), SY(4));
+    lv_obj_set_style_pad_all(db, 0, 0);
+    lv_obj_set_style_bg_color(db, lv_color_hex(UI_BAD_BG), 0);
+    if (s->del) lv_obj_add_event_cb(db, s->del, LV_EVENT_CLICKED, (void *)(intptr_t)id);
+    lv_obj_t * dt = lv_label_create(db);
+    lv_obj_set_style_text_color(dt, lv_color_hex(0xffffff), 0);
+    lv_label_set_text(dt, LV_SYMBOL_TRASH);
+    lv_obj_center(dt);
+    s->n++;
+}
+
+/* ---- a colour choice: swatches, Automatisch and Geen ---- */
+
+#define COLORS_PER_ROW 8
+#define COLORS_SW_H 38
+#define COLORS_PITCH 44
+#define COLORS_BTN_H 34
+
+static void colors_paint(lv_obj_t * m) {
+    modes_t * s = (modes_t *)lv_obj_get_user_data(m);
+    if (!s) return;
+    for (int i = 0; i < s->n; i++) {
+        lv_obj_t * b = lv_obj_get_child(m, i);
+        if (!b) continue;
+        lv_obj_set_style_border_width(b, i == s->sel ? 3 : 0, 0);
+        lv_obj_set_style_border_color(b, lv_color_hex(THEME_TEXT_HI), 0);
+    }
+    for (int k = 0; k < 2; k++) {                           /* Automatisch (-1), Geen (-2) */
+        lv_obj_t * b = lv_obj_get_child(m, s->n + k);
+        if (b) lv_obj_set_style_bg_color(b, lv_color_hex(s->sel == -1 - k ? THEME_BTN_ACCENT : THEME_BTN_BG), 0);
+    }
+}
+
+static void colors_click(lv_event_t * e) {
+    lv_obj_t * b = lv_event_get_target(e);
+    lv_obj_t * m = lv_obj_get_parent(b);
+    modes_t * s = (modes_t *)lv_obj_get_user_data(m);
+    int v = (int)(intptr_t)lv_obj_get_user_data(b);
+    if (!s || v == s->sel) return;
+    s->sel = v;
+    colors_paint(m);
+    lv_event_send(m, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, int sel,
+                          const char * auto_text, const char * none_text, lv_event_cb_t cb, void * ud) {
+    int x, w;
+    if (n > 16) n = 16;
+    int rows = (n + COLORS_PER_ROW - 1) / COLORS_PER_ROW;
+    int h = rows * COLORS_PITCH + COLORS_BTN_H;
+    slot(f, span, h, &x, &w);
+    lv_obj_t * m = lv_obj_create(f->parent);
+    lv_obj_remove_style_all(m);
+    lv_obj_set_size(m, SX(w), SY(h));
+    lv_obj_align(m, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(m, LV_OBJ_FLAG_SCROLLABLE);
+    modes_t * s = (modes_t *)lv_mem_alloc(sizeof *s);
+    if (!s) return m;
+    s->n = n; s->sel = (sel >= -2 && sel < n) ? sel : -1;
+    lv_obj_set_user_data(m, s);
+    lv_obj_add_event_cb(m, modes_del, LV_EVENT_DELETE, NULL);
+    const int g = 6;
+    int sw = (w - (COLORS_PER_ROW - 1) * g) / COLORS_PER_ROW;
+    for (int i = 0; i < n; i++) {
+        lv_obj_t * b = lv_btn_create(m);
+        lv_obj_set_size(b, SX(sw), SY(COLORS_SW_H));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX((i % COLORS_PER_ROW) * (sw + g)), SY((i / COLORS_PER_ROW) * COLORS_PITCH));
+        lv_obj_set_style_pad_all(b, 0, 0);
+        lv_obj_set_style_radius(b, 8, 0);
+        lv_obj_set_style_shadow_width(b, 0, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(pal[i]), 0);
+        lv_obj_set_user_data(b, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(b, colors_click, LV_EVENT_CLICKED, NULL);
+    }
+    const char * txt[2] = { auto_text, none_text };
+    const int bw[2] = { 150, 100 };
+    for (int k = 0; k < 2; k++) {
+        lv_obj_t * b = lv_btn_create(m);
+        lv_obj_set_size(b, SX(bw[k]), SY(COLORS_BTN_H));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(k ? bw[0] + g : 0), SY(rows * COLORS_PITCH));
+        lv_obj_set_style_pad_all(b, 0, 0);
+        lv_obj_set_user_data(b, (void *)(intptr_t)(-1 - k));
+        lv_obj_add_event_cb(b, colors_click, LV_EVENT_CLICKED, NULL);
+        lv_obj_t * t = lv_label_create(b);
+        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(t, SF(14), 0);
+        lv_label_set_text(t, txt[k]);
+        lv_obj_center(t);
+    }
+    colors_paint(m);
+    if (cb) lv_obj_add_event_cb(m, cb, LV_EVENT_VALUE_CHANGED, ud);
+    return m;
+}
+
+int ui_form_colors_get(lv_obj_t * m) {
+    modes_t * s = m ? (modes_t *)lv_obj_get_user_data(m) : NULL;
+    return s ? s->sel : -1;
+}
+
+void ui_form_colors_set(lv_obj_t * m, int sel) {
+    modes_t * s = m ? (modes_t *)lv_obj_get_user_data(m) : NULL;
+    if (!s || sel < -2 || sel >= s->n) return;
+    s->sel = sel;
+    colors_paint(m);
 }
 
 /* ---- confirm dialog ---- */

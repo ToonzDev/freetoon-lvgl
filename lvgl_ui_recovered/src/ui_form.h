@@ -189,6 +189,28 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
                           const char * no_text, const char * yes_text, uint32_t yes_col,
                           lv_event_cb_t yes_cb, void * ud);
 
+/* A block with a heading and, at the right of the heading, a small button ("Uit Home Assistant"). Close it
+ * with ui_form_group_end(). Returns the block's form; *btn gets the button when btn is not NULL. */
+ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading, const char * btn_text,
+                                  lv_event_cb_t cb, void * ud, lv_obj_t ** btn);
+
+/* A list of rows, each with a colour bar (colour 0 = an empty frame), a text, an optional small tag ("HA")
+ * and two buttons: edit_text ("Aanpassen") and a red bin. `rows` rows are visible, more scroll. A tap on
+ * a button calls edit_cb / del_cb with the row's id in the event's user data ((int)(intptr_t)). Fill it with
+ * ui_form_list_clear() + ui_form_list_add(); an empty list shows empty_text. */
+lv_obj_t * ui_form_list(ui_form_t * f, int span, int rows, const char * empty_text, const char * edit_text,
+                        lv_event_cb_t edit_cb, lv_event_cb_t del_cb);
+void ui_form_list_clear(lv_obj_t * list);
+void ui_form_list_add(lv_obj_t * list, uint32_t color, const char * text, const char * tag, int id);
+
+/* A colour choice: n swatches (2 rows of 8) and two buttons below, "Automatisch" (-1) and "Geen" (-2).
+ * sel is a swatch index, -1 or -2. A tap sends LV_EVENT_VALUE_CHANGED on the returned object; read it with
+ * ui_form_colors_get(), set it from code (no event) with ui_form_colors_set(). `pal` is copied at once. */
+lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, int sel,
+                          const char * auto_text, const char * none_text, lv_event_cb_t cb, void * ud);
+int  ui_form_colors_get(lv_obj_t * colors);
+void ui_form_colors_set(lv_obj_t * colors, int sel);
+
 /* Dim and disable a block (group card, field, button) and everything in it, or bring it back. */
 void ui_form_enable(lv_obj_t * obj, int enable);
 /* 1 when `o` is (inside) a block dimmed with ui_form_enable(). Use this, not LV_STATE_DISABLED, on a control in a block. */

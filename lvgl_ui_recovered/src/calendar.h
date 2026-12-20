@@ -56,7 +56,20 @@ unsigned int calendar_feed_color(int feed);      /* 0xRRGGBB */
 int          calendar_feed_color_index(int feed);/* palette index; -1 = not a palette colour */
 void         calendar_feed_name(int feed, char * out, size_t n);   /* "" when unknown */
 int          calendar_colors_on(void);           /* setting on and more than one calendar */
-void         calendar_set_feed_color(int feed, int pal);   /* palette index, -1 = automatic; caller saves */
+#define CAL_COLOR_NONE (-2)                      /* "Geen": no bar for this calendar */
+void         calendar_set_feed_color(int feed, int pal);   /* palette index, -1 = automatic, CAL_COLOR_NONE; caller saves */
+int          calendar_feed_none(int feed);       /* 1 = no bar ("Geen"); calendar_feed_color() is 0 then */
+void         calendar_set_feed_name(int feed, const char * name);   /* "" = the feed's own name; caller saves */
+
+/* The iCal links of the settings, one calendar each: feed = position + 1 (1..CAL_FEEDS-1). The caller saves
+ * the settings and calls calendar_refresh_async(). Removing a link moves the colours and names behind it up. */
+enum { CAL_ICS_OK = 0, CAL_ICS_EMPTY = -1, CAL_ICS_BAD = -2, CAL_ICS_DUP = -3, CAL_ICS_FULL = -4 };
+int          calendar_ics_count(void);
+int          calendar_ics_get(int feed, char * out, size_t n);        /* 0 = found */
+int          calendar_ics_normalize(const char * in, char * out, size_t n);   /* trims; webcal:// and a bare host become https:// */
+int          calendar_ics_add(const char * url);                      /* the new feed number (>= 1) or a CAL_ICS_ error */
+int          calendar_ics_set(int feed, const char * url);            /* CAL_ICS_OK or a CAL_ICS_ error */
+int          calendar_ics_remove(int feed);                           /* 0 = removed */
 /* An agenda to show: set up here, or (client Toon) the master's arrives. */
 int          calendar_configured(void);
 /* client Toon: the master's calendars, from its state frame ("cal_feeds") */

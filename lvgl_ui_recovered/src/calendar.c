@@ -492,20 +492,18 @@ void calendar_feed_name(int feed, char * out, size_t n) {
     pthread_mutex_unlock(&cal_mtx);
 }
 
-/* Set one calendar's colour in settings.calendar_feed_style (palette index,
- * -1 = automatic), keeping its name and the other calendars' entries. The
- * caller saves the settings. */
-void calendar_set_feed_color(int feed, int pal) {
-    if (feed < 0 || feed >= CAL_FEEDS) return;
-    char col[CAL_FEEDS][8], nm[CAL_FEEDS][32];
-    memset(col, 0, sizeof col);
-    memset(nm, 0, sizeof nm);
+/* All entries of settings.calendar_feed_style: colour as "rrggbb" ("" = Automatisch, "000000" = Geen) and name. */
+static void style_load(char col[CAL_FEEDS][8], char nm[CAL_FEEDS][32]) {
+    memset(col, 0, (size_t)CAL_FEEDS * 8);
+    memset(nm, 0, (size_t)CAL_FEEDS * 32);
     for (int f = 0; f < CAL_FEEDS; f++) {
         unsigned int c;
-        if (style_lookup(f, &c, nm[f], sizeof nm[f])) snprintf(col[f], sizeof col[f], "%06x", c);
+        if (style_lookup(f, &c, nm[f], 32)) snprintf(col[f], 8, "%06x", c);
     }
-    if (pal >= 0 && pal < CAL_PALETTE_N) snprintf(col[feed], sizeof col[feed], "%06x", cal_palette[pal]);
-    else col[feed][0] = 0;
+}
+
+/* Write them back; a calendar with neither a colour nor a name has no entry. */
+static void style_store(char col[CAL_FEEDS][8], char nm[CAL_FEEDS][32]) {
     char out[sizeof settings.calendar_feed_style] = "";
     size_t sp = 0;
     for (int f = 0; f < CAL_FEEDS; f++) {
@@ -514,6 +512,147 @@ void calendar_set_feed_color(int feed, int pal) {
         if (r > 0 && (size_t)r < sizeof out - sp) sp += (size_t)r;
     }
     snprintf(settings.calendar_feed_style, sizeof settings.calendar_feed_style, "%s", out);
+}
+
+/* Set one calendar's colour in settings.calendar_feed_style (palette index,
+ * -1 = automatic, CAL_COLOR_NONE = no bar), keeping its name and the other
+ * calendars' entries. The caller saves the settings. */
+void calendar_set_feed_color(int feed, int pal) {
+    if (feed < 0 || feed >= CAL_FEEDS) return;
+    char col[CAL_FEEDS][8], nm[CAL_FEEDS][32];
+    style_load(col, nm);
+    if (pal >= 0 && pal < CAL_PALETTE_N) snprintf(col[feed], sizeof col[feed], "%06x", cal_palette[pal]);
+    else if (pal == CAL_COLOR_NONE)      snprintf(col[feed], sizeof col[feed], "000000");
+    else col[feed][0] = 0;
+    style_store(col, nm);
+}
+
+/* 1 = this calendar has no bar ("Geen"): its colour is stored as 000000, which no palette colour is. */
+int calendar_feed_none(int feed) {
+    unsigned int c;
+    if (feed < 0 || feed >= CAL_FEEDS) return 0;
+    if (settings.client_mode && g_remote.valid) return g_remote.color[feed] == 0;
+    return style_lookup(feed, &c, NULL, 0) && c == 0;
+}
+
+/* The name of one calendar ("" = the feed's own X-WR-CALNAME). The caller saves the settings. */
+void calendar_set_feed_name(int feed, const char * name) {
+    if (feed < 0 || feed >= CAL_FEEDS) return;
+    char col[CAL_FEEDS][8], nm[CAL_FEEDS][32];
+    style_load(col, nm);
+    size_t j = 0;
+    for (const char * p = name ? name : ""; *p && j < 24; p++)      /* the same limit as the web page */
+        nm[feed][j++] = (*p == ';' || *p == '|' || *p == '=' || *p == '\n' || *p == '\r') ? ' ' : *p;
+    nm[feed][j] = 0;
+    while (j > 0 && nm[feed][j - 1] == ' ') nm[feed][--j] = 0;
+    style_store(col, nm);
+}
+
+/* ---- the iCal links: settings.calendar_ics_url, one calendar each (feed = position + 1) ---- */
+
+/* The valid links, in order (the same tokens as ics_feed_count() and the refresh), at most CAL_FEEDS - 1. */
+static int ics_list(char out[][320]) {
+    char urls[sizeof settings.calendar_ics_url];
+    snprintf(urls, sizeof urls, "%s", settings.calendar_ics_url);
+    int k = 0;
+    char * save = NULL;
+    for (char * u = strtok_r(urls, "\r\n;,", &save); u && k < CAL_FEEDS - 1; u = strtok_r(NULL, "\r\n;,", &save)) {
+        while (*u == ' ' || *u == '\t') u++;
+        if (strncmp(u, "webcal://", 9) && strncmp(u, "http://", 7) && strncmp(u, "https://", 8)) continue;
+        size_t n = strlen(u);
+        while (n > 0 && (u[n - 1] == ' ' || u[n - 1] == '\t')) n--;
+        if (n >= 320) n = 319;
+        memcpy(out[k], u, n);
+        out[k][n] = 0;
+        k++;
+    }
+    return k;
+}
+
+static void ics_store(char list[][320], int n) {
+    settings.calendar_ics_url[0] = 0;
+    size_t sp = 0;
+    for (int i = 0; i < n; i++) {
+        int r = snprintf(settings.calendar_ics_url + sp, sizeof settings.calendar_ics_url - sp, "%s%s", i ? "\n" : "", list[i]);
+        if (r > 0 && (size_t)r < sizeof settings.calendar_ics_url - sp) sp += (size_t)r; else break;
+    }
+}
+
+int calendar_ics_count(void) { return ics_feed_count(); }
+
+int calendar_ics_get(int feed, char * out, size_t n) {
+    if (out && n) out[0] = 0;
+    if (feed < 1 || feed >= CAL_FEEDS || !out || !n) return -1;
+    char list[CAL_FEEDS][320];
+    int k = ics_list(list);
+    if (feed > k) return -1;
+    snprintf(out, n, "%s", list[feed - 1]);
+    return 0;
+}
+
+int calendar_ics_normalize(const char * in, char * out, size_t n) {
+    if (!out || !n) return CAL_ICS_BAD;
+    out[0] = 0;
+    if (!in) return CAL_ICS_EMPTY;
+    while (*in == ' ' || *in == '\t' || *in == '\r' || *in == '\n') in++;
+    size_t len = strlen(in);
+    while (len > 0 && (in[len - 1] == ' ' || in[len - 1] == '\t' || in[len - 1] == '\r' || in[len - 1] == '\n')) len--;
+    if (!len) return CAL_ICS_EMPTY;
+    char u[300];
+    if (len >= sizeof u) len = sizeof u - 1;
+    memcpy(u, in, len);
+    u[len] = 0;
+    if (strchr(u, ' ') || strchr(u, ';') || strchr(u, ',')) return CAL_ICS_BAD;   /* the refresh splits on these */
+    if (!strncmp(u, "webcal://", 9)) snprintf(out, n, "https://%s", u + 9);
+    else if (!strncmp(u, "http://", 7) || !strncmp(u, "https://", 8)) snprintf(out, n, "%s", u);
+    else if (strchr(u, '.')) snprintf(out, n, "https://%s", u);
+    else return CAL_ICS_BAD;
+    return CAL_ICS_OK;
+}
+
+int calendar_ics_add(const char * url) {
+    char u[320];
+    int r = calendar_ics_normalize(url, u, sizeof u);
+    if (r != CAL_ICS_OK) return r;
+    char list[CAL_FEEDS][320];
+    int k = ics_list(list);
+    for (int i = 0; i < k; i++) if (!strcmp(list[i], u)) return CAL_ICS_DUP;
+    if (k >= CAL_FEEDS - 1) return CAL_ICS_FULL;
+    snprintf(list[k], sizeof list[k], "%s", u);
+    ics_store(list, k + 1);
+    return k + 1;
+}
+
+int calendar_ics_set(int feed, const char * url) {
+    char u[320];
+    int r = calendar_ics_normalize(url, u, sizeof u);
+    if (r != CAL_ICS_OK) return r;
+    char list[CAL_FEEDS][320];
+    int k = ics_list(list);
+    if (feed < 1 || feed > k) return CAL_ICS_BAD;
+    for (int i = 0; i < k; i++) if (i != feed - 1 && !strcmp(list[i], u)) return CAL_ICS_DUP;
+    snprintf(list[feed - 1], sizeof list[feed - 1], "%s", u);
+    ics_store(list, k);
+    return CAL_ICS_OK;
+}
+
+/* Remove link `feed`; the calendars behind it move one place up, with their colour and name. */
+int calendar_ics_remove(int feed) {
+    char list[CAL_FEEDS][320];
+    int k = ics_list(list);
+    if (feed < 1 || feed > k) return -1;
+    for (int i = feed - 1; i + 1 < k; i++) snprintf(list[i], sizeof list[i], "%s", list[i + 1]);
+    ics_store(list, k - 1);
+    char col[CAL_FEEDS][8], nm[CAL_FEEDS][32];
+    style_load(col, nm);
+    for (int f = feed; f + 1 < CAL_FEEDS; f++) {
+        memcpy(col[f], col[f + 1], sizeof col[f]);
+        memcpy(nm[f], nm[f + 1], sizeof nm[f]);
+    }
+    col[CAL_FEEDS - 1][0] = 0;
+    nm[CAL_FEEDS - 1][0] = 0;
+    style_store(col, nm);
+    return 0;
 }
 
 int calendar_colors_on(void) {
