@@ -1218,3 +1218,16 @@
 - **Fix**: a character the font has (" - " or " | "), or add U+00B7 to the fonts. Also a check that catches this class: grep the UI strings for bytes >= 0x80 other than ° (and the known symbols), e.g. in scripts/check_settings_keys.sh or the static CI job.
 - **Estimate**: under an hour including the check.
 - **Status**: DONE 2026-12-19. Fixed: the two middle dots, an em dash on the Hue screen, "geïmporteerd" (now "toegevoegd"), and "m³" on the old-style home (its OpenSans fonts have Latin-1 but no ³). The Montserrat UI fonts do have ³, € and • (patches/lvgl-0002/0005). New CI check scripts/check_font_chars.py (static job): string literals in lvgl_ui_recovered/src with characters the fonts lack; log lines, telegram.c and pwa_server.c skipped, other lines can opt out with a "font-ok" comment.
+
+### 143. Move freetoon-lvgl and freetoon-integrations to ToonSoftwareCollective
+- **Request** (user, 2026-12-20): host both repos under the ToonSoftwareCollective organisation (the Freetoon app already lives there).
+- **Way: GitHub "Transfer ownership"**, not a new repo. A transfer keeps history, tags, releases with their assets, issues, PRs and stars, and GitHub redirects the old URLs. A new repo would strand every Toon in the field: the repo name is compiled in (update_check.c: api.github.com/repos/ToonzDev/freetoon-lvgl/releases/latest; app_updates.c / screen_marketplace.c: the catalog on raw.githubusercontent.com; the Freetoon app's freetoon.sh: install.sh from ToonzDev/freetoon-lvgl), so old Toons would never see another update.
+- **Steps**:
+  1. The user may create repos in ToonSoftwareCollective (or an org owner accepts the transfer).
+  2. Settings > Danger Zone > Transfer ownership, for freetoon-lvgl and freetoon-integrations.
+  3. Right after: check with curl that the old URLs redirect (API releases/latest, release asset downloads, raw.githubusercontent.com files); GitHub Actions run in the org; repo secrets, branch protection and collaborators (Hein-Jan) are still in place.
+  4. One commit that changes every `ToonzDev/freetoon…` (42 today, 2026-12-20): update_check.c, app_updates.c, screen_marketplace.c, install.sh (REPO default), scripts/integrations-install.sh, switch_to_freetoon.sh, toon-selfinstall.sh, README, HANDLEIDING(-RETOON); freetoon-integrations catalog/index.json (22 package URLs, live on push); the Freetoon app's freetoon.sh (new app version + ToonRepo.xml bump).
+  5. Release 1.0.44 (or the next) with the new URLs; the redirects remain the safety net for Toons that have not updated.
+  6. Local clones: `git remote set-url origin https://github.com/ToonSoftwareCollective/<repo>.git` (or GitHub Desktop > Repository settings).
+- **Never afterwards**: create a repo named freetoon-lvgl / freetoon-integrations under ToonzDev, or delete the ToonzDev account. Both break the redirects that not-yet-updated Toons depend on.
+- **Estimate**: the transfer is minutes (user); checks + URL commit + release about two hours (me).
