@@ -346,12 +346,14 @@ test-waste:
 
 # Host-side test of wastefetch (headers, HTTP status, key/value store, POST body) and of the
 # Utrecht provider scripts in ../../plugins, with a fake curl and made-up fixtures (no network).
+# QuickJS at -O2 as in the real build: without CONFIG_BIGNUM, gcc at -O1 keeps a dead call to
+# bfdec_normalize_and_round in libbf.c and the link fails.
 WF_TEST_QJS := quickjs cutils libregexp libunicode libbf
 .PHONY: test-wastefetch
 test-wastefetch:
 	@mkdir -p ../build-test/qjs
 	for f in $(WF_TEST_QJS); do \
-	  [ -f ../build-test/qjs/$$f.o ] || gcc -O1 -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs \
+	  [ -f ../build-test/qjs/$$f.o ] || gcc -O2 -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs \
 	    -c quickjs/$$f.c -o ../build-test/qjs/$$f.o || exit 1; done
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer -Iquickjs \
 	    -o ../build-test/wastefetch_test_bin wastefetch.c $(addprefix ../build-test/qjs/,$(addsuffix .o,$(WF_TEST_QJS))) -lm -lpthread
