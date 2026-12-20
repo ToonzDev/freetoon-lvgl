@@ -1076,6 +1076,248 @@ void ui_form_colors_set(lv_obj_t * m, int sel) {
     colors_paint(m);
 }
 
+/* ---- a card that shows the current choice and opens a screen to change it ---- */
+
+typedef struct { lv_obj_t * name, * sub, * badge, * badge_lbl; lv_coord_t w; } cardpick_t;
+
+static void cardpick_free(lv_event_t * e) {
+    lv_obj_t * c = lv_event_get_target(e);
+    cardpick_t * s = (cardpick_t *)lv_obj_get_user_data(c);
+    if (s) { lv_obj_set_user_data(c, NULL); lv_mem_free(s); }
+}
+
+void ui_form_card_pick_set(lv_obj_t * card, const char * name, const char * sub, const char * badge) {
+    cardpick_t * s = card ? (cardpick_t *)lv_obj_get_user_data(card) : NULL;
+    if (!s) return;
+    lv_coord_t x = SX(12);
+    if (badge && badge[0]) {
+        lv_label_set_text(s->badge_lbl, badge);
+        lv_point_t sz;
+        lv_txt_get_size(&sz, badge, SF(12), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_obj_set_size(s->badge, sz.x + SX(14), SY(20));
+        lv_obj_align(s->badge, LV_ALIGN_TOP_LEFT, x, SY(8));
+        lv_obj_clear_flag(s->badge, LV_OBJ_FLAG_HIDDEN);
+        x += sz.x + SX(14) + SX(8);
+    } else lv_obj_add_flag(s->badge, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(s->name, name ? name : "");
+    lv_label_set_text(s->sub, sub ? sub : "");
+    lv_coord_t w = s->w - x - SX(132);                            /* the rest up to the button */
+    lv_obj_set_size(s->name, w, SY(22));                          /* one line each, cut with "..." */
+    lv_obj_set_size(s->sub, w, SY(16));
+    lv_obj_align(s->name, LV_ALIGN_TOP_LEFT, x, SY(5));
+    lv_obj_align(s->sub, LV_ALIGN_TOP_LEFT, x, SY(28));
+}
+
+lv_obj_t * ui_form_card_pick(ui_form_t * f, int span, const char * label, const char * name, const char * sub,
+                             const char * badge, const char * btn_text, lv_event_cb_t cb, void * ud) {
+    const int CH = 50;
+    int x, w;
+    slot(f, span, UI_FORM_LABEL_H + CH, &x, &w);
+    small_label(f->parent, label, x, f->y, w);
+    lv_obj_t * c = lv_obj_create(f->parent);
+    lv_obj_set_size(c, SX(w), SY(CH));
+    lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + UI_FORM_LABEL_H));
+    lv_obj_set_style_bg_color(c, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(c, 0, 0);
+    lv_obj_set_style_radius(c, 8, 0);
+    lv_obj_set_style_pad_all(c, 0, 0);
+    lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    cardpick_t * s = (cardpick_t *)lv_mem_alloc(sizeof *s);
+    if (!s) return c;
+    s->w = SX(w);
+    s->badge = lv_obj_create(c);
+    lv_obj_remove_style_all(s->badge);
+    lv_obj_set_style_radius(s->badge, 5, 0);
+    lv_obj_set_style_bg_color(s->badge, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_style_bg_opa(s->badge, LV_OPA_COVER, 0);
+    s->badge_lbl = lv_label_create(s->badge);
+    lv_obj_set_style_text_color(s->badge_lbl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(s->badge_lbl, SF(12), 0);
+    lv_obj_center(s->badge_lbl);
+    s->name = lv_label_create(c);
+    lv_obj_set_style_text_color(s->name, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(s->name, SF(16), 0);
+    lv_label_set_long_mode(s->name, LV_LABEL_LONG_DOT);
+    s->sub = lv_label_create(c);
+    lv_obj_set_style_text_color(s->sub, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(s->sub, SF(12), 0);
+    lv_label_set_long_mode(s->sub, LV_LABEL_LONG_DOT);
+    lv_obj_set_user_data(c, s);
+    lv_obj_add_event_cb(c, cardpick_free, LV_EVENT_DELETE, NULL);
+    lv_obj_t * b = lv_btn_create(c);                          /* "Wijzigen" with a pencil: it opens a screen */
+    lv_obj_set_size(b, SX(120), SY(36));
+    lv_obj_align(b, LV_ALIGN_RIGHT_MID, -SX(8), 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
+    lv_obj_t * bl = lv_label_create(b);
+    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(bl, SF(14), 0);
+    lv_label_set_text_fmt(bl, LV_SYMBOL_EDIT " %s", btn_text);
+    lv_obj_center(bl);
+    if (cb) {
+        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);              /* a tap anywhere on the card works too */
+        lv_obj_add_event_cb(c, cb, LV_EVENT_CLICKED, ud);
+        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+    }
+    ui_form_card_pick_set(c, name, sub, badge);
+    return c;
+}
+
+/* ---- a list of options to pick one from (a full-screen chooser) ---- */
+
+#define PICK_ROW_H 46
+#define PICK_ROW_SUB_H 60
+typedef struct { lv_event_cb_t cb; char empty[64]; int n, y, w; lv_obj_t * empty_lbl; } picklist_t;
+
+static void picklist_free(lv_event_t * e) {
+    lv_obj_t * l = lv_event_get_target(e);
+    picklist_t * s = (picklist_t *)lv_obj_get_user_data(l);
+    if (s) { lv_obj_set_user_data(l, NULL); lv_mem_free(s); }
+}
+
+void ui_form_picklist_clear(lv_obj_t * l) {
+    picklist_t * s = l ? (picklist_t *)lv_obj_get_user_data(l) : NULL;
+    if (!s) return;
+    lv_obj_clean(l);
+    s->n = 0; s->y = 4;
+    s->empty_lbl = lv_label_create(l);
+    lv_obj_set_style_text_color(s->empty_lbl, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(s->empty_lbl, SF(14), 0);
+    lv_label_set_text(s->empty_lbl, s->empty);
+    lv_obj_align(s->empty_lbl, LV_ALIGN_TOP_MID, 0, SY(20));
+    lv_obj_scroll_to_y(l, 0, LV_ANIM_OFF);
+}
+
+lv_obj_t * ui_form_picklist(ui_form_t * f, int span, int h, const char * empty_text, lv_event_cb_t cb) {
+    int x, w;
+    slot(f, span, h, &x, &w);
+    lv_obj_t * l = lv_obj_create(f->parent);
+    lv_obj_set_size(l, SX(w), SY(h));
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_set_style_bg_color(l, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(l, 0, 0);
+    lv_obj_set_style_radius(l, 8, 0);
+    lv_obj_set_style_pad_all(l, 0, 0);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(l, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_AUTO);
+    picklist_t * s = (picklist_t *)lv_mem_alloc(sizeof *s);
+    if (!s) return l;
+    memset(s, 0, sizeof *s);
+    s->cb = cb; s->w = w;
+    snprintf(s->empty, sizeof s->empty, "%s", empty_text ? empty_text : "");
+    lv_obj_set_user_data(l, s);
+    lv_obj_add_event_cb(l, picklist_free, LV_EVENT_DELETE, NULL);
+    ui_form_picklist_clear(l);
+    return l;
+}
+
+void ui_form_picklist_add(lv_obj_t * l, const char * text, const char * sub, const char * tag, int selected, int id) {
+    picklist_t * s = l ? (picklist_t *)lv_obj_get_user_data(l) : NULL;
+    if (!s) return;
+    if (s->empty_lbl) { lv_obj_del(s->empty_lbl); s->empty_lbl = NULL; }
+    int rh = (sub && sub[0]) ? PICK_ROW_SUB_H : PICK_ROW_H;
+    lv_obj_t * row = lv_obj_create(l);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, SX(s->w - 12), SY(rh));
+    lv_obj_set_pos(row, SX(6), SY(s->y));
+    lv_obj_set_style_radius(row, 8, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(THEME_ROW_BG), 0);
+    lv_obj_set_style_bg_opa(row, selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    if (s->cb) lv_obj_add_event_cb(row, s->cb, LV_EVENT_CLICKED, (void *)(intptr_t)id);
+    int right = s->w - 12 - 10;                                    /* design px, from the row's left edge */
+    if (selected) {
+        lv_obj_t * ck = lv_label_create(row);
+        lv_obj_set_style_text_color(ck, lv_color_hex(UI_OK), 0);
+        lv_label_set_text(ck, LV_SYMBOL_OK);
+        lv_obj_align(ck, LV_ALIGN_TOP_LEFT, SX(right - 18), SY((rh - 20) / 2));
+        right -= 28;
+    }
+    int tagw = 0;
+    if (tag && tag[0]) {
+        lv_point_t sz;
+        lv_txt_get_size(&sz, tag, SF(12), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        tagw = sz.x * DESIGN_HOR / DISP_HOR + 16;
+        lv_obj_t * c = lv_obj_create(row);
+        lv_obj_remove_style_all(c);
+        lv_obj_set_size(c, SX(tagw), SY(20));
+        lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(right - tagw), SY((rh - 20) / 2));
+        lv_obj_set_style_radius(c, 5, 0);
+        lv_obj_set_style_bg_color(c, lv_color_hex(THEME_BTN_BG), 0);
+        lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+        lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t * ct = lv_label_create(c);
+        lv_obj_set_style_text_color(ct, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(ct, SF(12), 0);
+        lv_label_set_text(ct, tag);
+        lv_obj_center(ct);
+    }
+    int tw = right - tagw - 8 - 12;
+    lv_obj_t * t = lv_label_create(row);
+    lv_obj_set_size(t, SX(tw), SY(22));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(16), 0);
+    lv_label_set_text(t, text ? text : "");
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(12), SY(sub && sub[0] ? 8 : (rh - 22) / 2));
+    if (sub && sub[0]) {
+        lv_obj_t * st = lv_label_create(row);
+        lv_obj_set_size(st, SX(tw), SY(16));
+        lv_label_set_long_mode(st, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_color(st, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(st, SF(12), 0);
+        lv_label_set_text(st, sub);
+        lv_obj_align(st, LV_ALIGN_TOP_LEFT, SX(12), SY(32));
+    }
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_PRESS_LOCK);
+    s->y += rh + 2;
+    s->n++;
+}
+
+int ui_form_picklist_count(lv_obj_t * l) {
+    picklist_t * s = l ? (picklist_t *)lv_obj_get_user_data(l) : NULL;
+    return s ? s->n : 0;
+}
+
+/* ---- a wheel ---- */
+
+lv_obj_t * ui_form_roller(ui_form_t * f, int span, const char * label, const char * options, int sel, int w_max,
+                          lv_event_cb_t cb, void * ud) {
+    const int RH = 104;
+    int x, w;
+    slot(f, span, UI_FORM_LABEL_H + RH, &x, &w);
+    int col_w = w;
+    if (w_max > 0 && w_max < w) w = w_max;
+    lv_obj_t * box = lv_obj_create(f->parent);                 /* label and wheel together, so ui_form_enable(parent) dims both */
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, SX(col_w), SY(UI_FORM_LABEL_H + RH));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    small_label(box, label, 0, 0, col_w);
+    lv_obj_t * r = lv_roller_create(box);
+    lv_roller_set_options(r, options, LV_ROLLER_MODE_NORMAL);
+    lv_roller_set_visible_row_count(r, 3);
+    lv_roller_set_selected(r, (uint16_t)sel, LV_ANIM_OFF);
+    lv_obj_set_size(r, SX(w), SY(RH));
+    lv_obj_align(r, LV_ALIGN_TOP_LEFT, 0, SY(UI_FORM_LABEL_H));
+    lv_obj_set_style_text_font(r, SF(18), 0);
+    lv_obj_set_style_text_align(r, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_bg_color(r, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(r, 0, 0);
+    lv_obj_set_style_text_color(r, lv_color_hex(THEME_TEXT_DIM), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(r, lv_color_hex(THEME_ROW_BG), LV_PART_SELECTED);
+    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_PART_SELECTED);
+    lv_obj_set_style_text_color(r, lv_color_hex(THEME_TEXT_HI), LV_PART_SELECTED);
+    if (cb) lv_obj_add_event_cb(r, cb, LV_EVENT_VALUE_CHANGED, ud);
+    return r;
+}
+
 /* ---- confirm dialog ---- */
 
 static void dlg_close(lv_event_t * e) {          /* queued first, so a yes handler may close the whole window */
@@ -1282,11 +1524,12 @@ void ui_form_gallery(lv_obj_t * body) {
     };
     ui_form_buttons(&f, bt, 3, NULL);
 
-    static const char * names[3];
+    static const char * names[4];
     names[0] = tr("Eerste", "First"); names[1] = tr("Tweede", "Second"); names[2] = tr("Derde", "Third");
+    names[3] = tr("Kaart en wiel", "Card and wheel");
     int y = ui_form_end(&f);
     names[2] = tr("Lijst en kleur", "List and colour");
-    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 290, names, 3);
+    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 410, names, 4);
     ui_form_t p0 = ui_form_begin(g_gal_tabs.page[0], 0, 0, 772);
     ui_form_cols(&p0, 2);
     ui_form_field(&p0, 1, tr("Veld op tab 1", "Field on tab 1"), 0);
@@ -1310,6 +1553,25 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_cols(&p2, 1);
     ui_form_field_btn(&p2, 1, tr("Veld met een woord op de knop", "Field with a word on its button"), tr("Kiezen", "Pick"),
                       NULL, NULL, NULL);
+    /* the card that opens a chooser, the list to pick from, the wheel */
+    ui_form_t p3 = ui_form_begin(g_gal_tabs.page[3], 0, 0, 772);
+    ui_form_cols(&p3, 2);
+    ui_form_t ca = ui_form_group_begin(&p3, 1, tr("KAART", "CARD"));
+    ui_form_card_pick(&ca, 1, tr("Afvalverwerker", "Waste collector"), "mijnafvalwijzer.nl", tr("Postcode en huisnummer", "Postcode and house number"),
+                      NULL, tr("Wijzigen", "Change"), NULL, NULL);
+    ui_form_card_pick(&ca, 1, tr("Met een label", "With a badge"), tr("Eigen kalender-link", "Own calendar link"),
+                      tr("iCal / ICS-link", "iCal / ICS link"), "ICS", tr("Wijzigen", "Change"), NULL, NULL);
+    ui_form_group_end(&ca);
+    ui_form_t cb = ui_form_group_begin(&p3, 1, tr("WIEL", "WHEEL"));
+    ui_form_roller(&cb, 1, tr("Tot hoe laat", "Until what time"), "16:00\n17:00\n18:00\n19:00\n20:00", 2, 190, NULL, NULL);
+    ui_form_group_end(&cb);
+    ui_form_cols(&p3, 1);
+    ui_form_t cl = ui_form_group_begin(&p3, 1, tr("KEUZELIJST", "PICK LIST"));
+    lv_obj_t * pl = ui_form_picklist(&cl, 1, 120, tr("Niets gevonden", "Nothing found"), NULL);
+    ui_form_picklist_add(pl, "overige gemeentes", tr("Werkt voor de meeste gemeentes", "Works for most municipalities"), tr("Postcode", "Postcode"), 1, 0);
+    ui_form_picklist_add(pl, "almere.nl", NULL, tr("Postcode", "Postcode"), 0, 1);
+    ui_form_picklist_add(pl, "prezero.nl", NULL, tr("Kalendernummer", "Calendar number"), 0, 2);
+    ui_form_group_end(&cl);
 }
 
 void ui_form_gallery_tab(int i) { ui_tabs_select(&g_gal_tabs, i); }

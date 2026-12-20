@@ -79,6 +79,12 @@ void ui_page_gate_exempt(lv_obj_t * sw, lv_obj_t * obj);
 /* Set the switch and the gate from code (does not call the callback). */
 void ui_page_switch_set(lv_obj_t * sw, int on);
 
+/* A small status text at the top right, left of the X, as the Update screen has: "Ophalen..." with a green spinner
+ * while busy, "Bijgewerkt vandaag 13:42" when done, a red text when it failed. Create it once, set it as often as
+ * you like (a window timer). Returns the label; the page frees it. `color` is 0xRRGGBB (THEME_TEXT_DIM, UI_BAD). */
+lv_obj_t * ui_page_status_create(ui_page_t * p);
+void ui_page_status_set(lv_obj_t * status, const char * text, uint32_t color, int spinner);
+
 /* What the X does first. `cb` runs when the X is tapped (clean up: timers, modals, a running
  * pairing). Return 0 and the page closes as usual; return 1 and the page leaves the closing to
  * `cb` (it may close the page itself). */

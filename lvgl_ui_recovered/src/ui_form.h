@@ -211,6 +211,27 @@ lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, 
 int  ui_form_colors_get(lv_obj_t * colors);
 void ui_form_colors_set(lv_obj_t * colors, int sel);
 
+/* A card that shows the current choice (name, a line under it, an optional small badge like "ICS") with a pencil
+ * button "Wijzigen" at the right; a tap on the button or the card calls cb. It does not look like a field, so nobody
+ * tries to type in it: it opens a screen to choose from. Change what it shows with ui_form_card_pick_set(). */
+lv_obj_t * ui_form_card_pick(ui_form_t * f, int span, const char * label, const char * name, const char * sub,
+                             const char * badge, const char * btn_text, lv_event_cb_t cb, void * ud);
+void ui_form_card_pick_set(lv_obj_t * card, const char * name, const char * sub, const char * badge);
+
+/* A list to pick one row from, `h` design px high (scrolls). Rows have a text, an optional second line, an optional
+ * small tag at the right, and a tick when selected; a tap calls cb with the row's id in the event's user data
+ * ((int)(intptr_t)). Fill it with ui_form_picklist_clear() + ui_form_picklist_add(); an empty list shows empty_text. */
+lv_obj_t * ui_form_picklist(ui_form_t * f, int span, int h, const char * empty_text, lv_event_cb_t cb);
+void ui_form_picklist_clear(lv_obj_t * list);
+void ui_form_picklist_add(lv_obj_t * list, const char * text, const char * sub, const char * tag, int selected, int id);
+int  ui_form_picklist_count(lv_obj_t * list);
+
+/* A wheel with three rows visible for a choice from a longer list (an hour of the day): options "a\nb\nc" as for a
+ * drop-down, at most w_max design px wide (0 = the column). LV_EVENT_VALUE_CHANGED on the returned roller; read it
+ * with lv_roller_get_selected(). */
+lv_obj_t * ui_form_roller(ui_form_t * f, int span, const char * label, const char * options, int sel, int w_max,
+                          lv_event_cb_t cb, void * ud);
+
 /* Dim and disable a block (group card, field, button) and everything in it, or bring it back. */
 void ui_form_enable(lv_obj_t * obj, int enable);
 /* 1 when `o` is (inside) a block dimmed with ui_form_enable(). Use this, not LV_STATE_DISABLED, on a control in a block. */

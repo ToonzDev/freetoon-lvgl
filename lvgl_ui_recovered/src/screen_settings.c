@@ -68,6 +68,8 @@
 #include "retoon_hvac_ui.h"
 #include "sound.h"           /* Geluid (ReToon) */
 #include "blesens.h"
+#include "ui_form.h"
+#include "layout.h"
 #include "settings_internal.h"   /* helpers shared with settings_*.c (#104) */
 #include <stdio.h>
 #include <stdlib.h>
@@ -332,6 +334,7 @@ lv_obj_t * modal_add_enable(const char * label, int on, lv_event_cb_t cb, void *
 }
 /* One line of small dim text under the title of the window just opened. */
 void modal_set_subtitle(const char * text) { ui_page_set_subtitle(&g_last_pg, text); }
+lv_obj_t * modal_status_create(void) { return ui_page_status_create(&g_last_pg); }
 
 lv_obj_t * modal_open(const char * title, int panel_h) {
     /* On the TOP LAYER (UI_PAGE_OVERLAY), not lv_scr_act(): the Settings grid scrolls, and a
@@ -860,7 +863,21 @@ lv_obj_t * screen_settings_create(void) {
 void screen_settings_sim_modal(const char * which) {
     if (!strcmp(which, "venthomey"))    open_vent_homey_modal(NULL);
     else if (!strcmp(which, "anim"))    open_anim_modal(NULL);
-    else if (!strcmp(which, "waste"))   open_waste_modal(NULL);
+    else if (!strncmp(which, "waste", 5)) {            /* Afval: wasteics, wastecity, wasteown, wastefile, wastenone, wastenote, wastemissing, wastepick */
+        extern void settings_waste_sim_tab(int);
+        extern void settings_waste_sim_picker(void);
+        extern void settings_waste_sim_demo_list(void);
+        const char * v = which + 5;
+        settings_waste_sim_demo_list();
+        const char * plug = !strcmp(v, "ics") ? "3" : !strcmp(v, "city") ? "10" : !strcmp(v, "own") ? "0" : !strcmp(v, "file") ? "9" : "33";
+        snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "%s", plug);
+        if (!strcmp(v, "own")) snprintf(settings.waste_ics_url, sizeof settings.waste_ics_url, "https://afval.example.org/kalender.ics");
+        if (!strcmp(v, "none")) { extern int waste_prov_parse(const char *); waste_prov_parse(""); }
+        g_dim_blocks[DB_WASTE].visible = strcmp(v, "missing") != 0;
+        open_waste_modal(NULL);
+        if (!strcmp(v, "note") || !strcmp(v, "missing")) settings_waste_sim_tab(1);
+        if (!strcmp(v, "pick")) settings_waste_sim_picker();
+    }
     else if (!strcmp(which, "wifiqr"))  screen_settings_open_wifiqr_modal();
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);
     else if (!strcmp(which, "integrations")) open_integrations_modal(NULL);

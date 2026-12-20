@@ -2906,6 +2906,16 @@ static int sim_layouttest(const char * dir) {
 #include "hostparse.h"
 extern lv_obj_t * settings_access_sim_obj(int which);
 extern void       settings_access_sim_click(int which);
+#include "waste_providers.h"
+#include "wastecollection.h"
+extern lv_obj_t * settings_waste_sim_obj(int which);
+extern void       settings_waste_sim_tab(int i);
+extern void       settings_waste_sim_apply(void);
+extern void       settings_waste_sim_picker(void);
+extern void       settings_waste_sim_choose(int idx);
+extern void       settings_waste_sim_choose_own(void);
+extern const char * settings_waste_sim_sel(void);
+extern void       settings_waste_sim_status(void);
 extern lv_obj_t * settings_calendar_sim_obj(int which);
 extern void       settings_calendar_sim_add_ok(void);
 extern void       settings_calendar_sim_edit_apply(void);
@@ -2980,6 +2990,7 @@ static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap,
         if (a.y2 > DISP_VER && getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[formstest] below the screen %s: %d,%d-%d,%d (%s)\n", view, a.x1, a.y1, a.x2, a.y2, o->class_p == &lv_label_class ? "label" : o->class_p == &lv_btn_class ? "button" : "object");
         if (a.x2 > *maxx) *maxx = a.x2;
     }
+    if (o != body && (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) || lv_obj_check_type(o, &lv_roller_class))) return;   /* a list or wheel that scrolls: its rows run past it by design */
     uint32_t n = lv_obj_get_child_cnt(o);
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t * c = lv_obj_get_child(o, i);
@@ -3164,7 +3175,7 @@ static int sim_formstest(const char * dir) {
     /* ---- the gallery of the ui_form parts: every tab, with the list, the colour choice, the block button ---- */
     screen_settings_close_modals(); pump(20);
     ui_form_gallery(modal_open("formgrid", 0)); pump(30);
-    for (int t = 0; t < 3; t++) {
+    for (int t = 0; t < 4; t++) {
         char v[40]; snprintf(v, sizeof v, "formgrid, tab %d", t);
         ui_form_gallery_tab(t); pump(5);
         g_fo_scroll_ok = 1; fo_layout(v); g_fo_scroll_ok = 0;            /* the gallery is longer than the screen by design */
@@ -3298,6 +3309,138 @@ static int sim_formstest(const char * dir) {
     settings.ha_host[0] = 0; settings.calendar_ics_url[0] = 0; settings.calendar_feed_style[0] = 0;
     settings.calendar_ha_entity[0] = 0; settings.calendar_colors = 0; settings.calendar_notify_enabled = 0;
     settings.calendar_notify_lead_min = 15;
+
+    /* ---- Afval: the list of collectors (waste_providers.c), the window, the chooser, the dim-screen choices ---- */
+    {
+        static const char * J =
+            "{\"plugins\":[\n"
+            "{\"friendlyName\":\"Alleen extra datums\", \"provider\":\"0\", \"data\": [], \"info\":\"Alleen extra datums\"},\n"
+            "{\"friendlyName\":\"mijnafvalwijzer.nl\", \"provider\":\"1\", \"data\": [\"zipcode\",\"housenr\"], \"info\":\"Plugin voor postcode\"},\n"
+            "{\"friendlyName\":\"prezero.nl\", \"provider\":\"3\", \"data\": [\"ICSId\"], \"info\":\"Plugin voor het kalender nummer\"},\n"
+            "{\"friendlyName\":\"katwijk.nl\", \"provider\":\"5\", \"data\": [], \"info\":\"Vul de URL achter de tag 'ICSUrl' in het bestand in\"},\n"
+            "{\"friendlyName\":\"iok.be\", \"provider\":\"9\", \"data\": [], \"info\":\"Kopieer waste_calendar.ics naar de Toon\"},\n"
+            "{\"friendlyName\":\"limburg.net\", \"provider\":\"10\", \"data\": [\"city\",\"streetName\"], \"info\":\"Plaats en straat\"},\n"
+            "{\"friendlyName\":\"overige gemeentes\", \"provider\":\"33\", \"data\": [\"zipcode\",\"housenr\"], \"info\":\"Generiek\"},\n"
+            "{\"friendlyName\":\"almere.nl\", \"provider\":\"38\", \"data\": [\"zipcode\",\"housenr\"], \"info\":\"Plugin voor postcode\"}\n"
+            "]}\n";
+        fo_check(waste_prov_parse(J) == 8, "the plugin list: eight collectors parsed", "waste");
+        fo_check(!strcmp(waste_prov_get(0)->id, "33") && !strcmp(waste_prov_get(7)->id, "0"),
+                 "sorted: overige gemeentes first, Alleen extra datums last", "waste");
+        fo_check(waste_prov_get(waste_prov_find("3"))->flags == WPF_ICSID && waste_prov_get(waste_prov_find("1"))->flags == WPF_ZIP &&
+                 waste_prov_get(waste_prov_find("10"))->flags == WPF_CITY, "the fields each collector asks for", "waste");
+        fo_check(waste_prov_get(waste_prov_find("5"))->kind == WPK_LINKFILE && waste_prov_get(waste_prov_find("9"))->kind == WPK_COPYFILE &&
+                 waste_prov_get(waste_prov_find("0"))->kind == WPK_EXTRA, "a link in a file, a file to copy, extra dates", "waste");
+        fo_check(waste_prov_group(waste_prov_get(waste_prov_find("1"))) == 0 && waste_prov_group(waste_prov_get(waste_prov_find("3"))) == 1 &&
+                 waste_prov_group(waste_prov_get(waste_prov_find("10"))) == 2, "the filter groups", "waste");
+
+        settings.waste_plugin[0] = 0; settings.waste_postcode[0] = 0; settings.waste_housenr[0] = 0; settings.waste_icsid[0] = 0;
+        settings.waste_street[0] = 0; settings.waste_city[0] = 0; settings.waste_ics_url[0] = 0;
+        settings.show_dim_waste = 1; settings.dim_waste_lead_days = 2; settings.dim_waste_hour = 18;
+        g_dim_blocks[DB_WASTE].visible = 1;
+        fo_open(open_waste_modal);
+        fo_layout("waste, tab Afvalkalender, postcode");
+        fo_check(settings_waste_sim_obj(0) && settings_waste_sim_obj(2) && settings_waste_sim_obj(3) && !settings_waste_sim_obj(4) &&
+                 !settings_waste_sim_obj(7), "no plugin set: overige gemeentes with postcode and house number only", "waste");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(lv_label_get_text(settings_waste_sim_obj(1))[0] && !settings.waste_postcode[0], "an empty postcode: a message and nothing saved", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(2), "12 34ab");
+        lv_textarea_set_text(settings_waste_sim_obj(3), "7");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(!strcmp(settings.waste_postcode, "1234AB") && !strcmp(settings.waste_housenr, "7") && !strcmp(settings.waste_plugin, "33"),
+                 "Opslaan stores the postcode (upper case, no spaces), the number and the plugin", "waste");
+        fo_check(waste_fetch_status.fetching == 1, "Opslaan asks for a fetch: the status shows it is busy", "waste");
+        settings_waste_sim_status(); pump(5);
+        fo_check(!strcmp(lv_label_get_text(settings_waste_sim_obj(16)), tr("Ophalen...", "Fetching...")), "status: Ophalen...", "waste");
+        waste_fetch_status.fetching = 0; waste_fetch_status.last_result = 2; settings_waste_sim_status();
+        fo_check(strstr(lv_label_get_text(settings_waste_sim_obj(16)), tr("mislukt", "failed")) != NULL, "status: a failed fetch says so", "waste");
+        waste_fetch_status.last_result = 1; waste_fetch_status.last_ok_epoch = (long)time(NULL); settings_waste_sim_status();
+        fo_check(strstr(lv_label_get_text(settings_waste_sim_obj(16)), tr("Bijgewerkt", "Updated")) != NULL, "status: Bijgewerkt (when) after a good fetch", "waste");
+        waste_fetch_status.last_result = 0;
+
+        settings_waste_sim_picker(); pump(30);
+        fo_layout("waste chooser, all");
+        fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 7, "the chooser lists the 7 collectors (extra dates is the own link)", "waste");
+        ui_form_modes_set(settings_waste_sim_obj(13), 1);
+        lv_event_send(settings_waste_sim_obj(13), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 3, "filter Postcode: three collectors", "waste");
+        ui_form_modes_set(settings_waste_sim_obj(13), 3);
+        lv_event_send(settings_waste_sim_obj(13), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 3, "filter Andere: place and street, a link in a file, a file to copy", "waste");
+        ui_form_modes_set(settings_waste_sim_obj(13), 0);
+        lv_event_send(settings_waste_sim_obj(13), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        lv_textarea_set_text(settings_waste_sim_obj(12), "ALM"); pump(5);
+        fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 1, "searching 'ALM' finds almere.nl only (any case)", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(12), "zzz"); pump(5);
+        fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 0, "nothing found: an empty list", "waste");
+        settings_waste_sim_choose(waste_prov_find("3")); pump(30);
+        fo_layout("waste, calendar number");
+        fo_check(!strcmp(settings_waste_sim_sel(), "3") && settings_waste_sim_obj(4) && !settings_waste_sim_obj(2) && !settings_waste_sim_obj(7),
+                 "prezero.nl: only the calendar number (and the steps)", "waste");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(lv_label_get_text(settings_waste_sim_obj(1))[0] && strcmp(settings.waste_plugin, "3") != 0, "an empty calendar number: a message, plugin unchanged", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(4), "1234567890123456");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(!strcmp(settings.waste_plugin, "3") && !strcmp(settings.waste_icsid, "1234567890123456"), "the calendar number and the plugin are stored", "waste");
+        settings_waste_sim_picker(); pump(30);
+        settings_waste_sim_choose(waste_prov_find("10")); pump(30);
+        fo_layout("waste, place and street");
+        fo_check(settings_waste_sim_obj(5) && settings_waste_sim_obj(6) && !settings_waste_sim_obj(2), "limburg.net: place and street", "waste");
+        settings_waste_sim_picker(); pump(30);
+        settings_waste_sim_choose(waste_prov_find("9")); pump(30);
+        fo_layout("waste, a file to copy");
+        fo_check(!settings_waste_sim_obj(2) && !settings_waste_sim_obj(4) && !settings_waste_sim_obj(5) && !settings_waste_sim_obj(7),
+                 "iok.be: no fields, its own explanation", "waste");
+        settings_waste_sim_picker(); pump(30);
+        settings_waste_sim_choose_own(); pump(30);
+        fo_layout("waste, own calendar link");
+        fo_check(settings_waste_sim_obj(7) && !settings_waste_sim_obj(2), "the own link: one field for the link", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(7), "not a link");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(lv_label_get_text(settings_waste_sim_obj(1))[0] && strcmp(settings.waste_plugin, "0") != 0, "a wrong link: a message, nothing changed", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(7), "webcal://example.org/afval.ics");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(!strcmp(settings.waste_plugin, "0") && !strcmp(settings.waste_ics_url, "https://example.org/afval.ics"),
+                 "the own link is stored as https:// and the plugin is 0", "waste");
+        fo_open(open_waste_modal);
+        fo_check(settings_waste_sim_obj(7) && !strcmp(fo_text(settings_waste_sim_obj(7)), "https://example.org/afval.ics"),
+                 "reopened: plugin 0 shows the own link again", "waste");
+
+        settings_waste_sim_tab(1); pump(5);
+        fo_layout("waste, tab Meldingen ophaaldag");
+        fo_check(ui_form_modes_get(settings_waste_sim_obj(8)) == 2 && ui_form_modes_get(settings_waste_sim_obj(9)) == 1 &&
+                 lv_roller_get_selected(settings_waste_sim_obj(10)) == 18, "2 days ahead, 18:00: Dagen vooraf, 2, wheel at 18", "waste");
+        fo_check(!fo_off(settings_waste_sim_obj(9)), "Dagen vooraf: the day buttons are usable", "waste");
+        lv_obj_t * st = settings_waste_sim_obj(8);
+        lv_event_send(lv_obj_get_child(st, 0), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(settings.show_dim_waste == 0 && fo_off(settings_waste_sim_obj(9)) && fo_off(settings_waste_sim_obj(10)),
+                 "Nooit: not shown, the days and the hour are dimmed", "waste");
+        lv_event_send(lv_obj_get_child(st, 1), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(settings.show_dim_waste == 1 && settings.dim_waste_lead_days == 0 && fo_off(settings_waste_sim_obj(9)) &&
+                 !fo_off(settings_waste_sim_obj(10)), "Altijd: lead 0, the days dimmed, the hour usable", "waste");
+        lv_event_send(lv_obj_get_child(st, 2), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(settings.show_dim_waste == 1 && settings.dim_waste_lead_days == 2 && !fo_off(settings_waste_sim_obj(9)),
+                 "Dagen vooraf: 2 days by default, the days usable", "waste");
+        lv_event_send(lv_obj_get_child(settings_waste_sim_obj(9), 4), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(settings.dim_waste_lead_days == 5, "tapping 5 stores 5 days", "waste");
+        lv_roller_set_selected(settings_waste_sim_obj(10), 20, LV_ANIM_OFF);
+        lv_event_send(settings_waste_sim_obj(10), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        fo_check(settings.dim_waste_hour == 20, "the wheel stores the hour", "waste");
+        g_dim_blocks[DB_WASTE].visible = 0;
+        fo_open(open_waste_modal); settings_waste_sim_tab(1); pump(5);
+        fo_layout("waste, tab Meldingen ophaaldag, block missing");
+        fo_check(fo_off(settings_waste_sim_obj(8)) && fo_off(settings_waste_sim_obj(9)) && fo_off(settings_waste_sim_obj(10)),
+                 "the Waste block is not on the dim screen: everything is dimmed, with a note and a button", "waste");
+        g_dim_blocks[DB_WASTE].visible = 1;
+
+        snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "33");
+        waste_prov_parse("");                                      /* the list is not available */
+        fo_open(open_waste_modal);
+        fo_layout("waste, list not available");
+        fo_check(settings_waste_sim_obj(0) != NULL, "no list: the card still shows the stored collector, with a retry button", "waste");
+        waste_prov_parse(J);
+        settings.waste_plugin[0] = 0; settings.waste_ics_url[0] = 0; settings.waste_icsid[0] = 0; settings.waste_postcode[0] = 0;
+        settings.waste_housenr[0] = 0; settings.show_dim_waste = 0; settings.dim_waste_lead_days = 0; settings.dim_waste_hour = 18;
+    }
 
     /* ---- Display (Scherm) ---- */
     settings.auto_dim_enabled = 0; settings.auto_dim_seconds = 30;

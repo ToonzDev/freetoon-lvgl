@@ -16,6 +16,7 @@
 lv_obj_t * modal_open(const char * title, int panel_h);
 lv_obj_t * modal_add_enable(const char * label, int on, lv_event_cb_t cb, void * user_data);   /* header enable switch of the window just opened */
 void modal_set_subtitle(const char * text);
+lv_obj_t * modal_status_create(void);   /* the status text at the top right of the window just opened (ui_page_status_set) */
 void modal_close(lv_event_t * e);      /* close the topmost window (e may be NULL) and save */
 extern int g_modal_wide;     /* set just before modal_open(): a near screen-wide content column */
 int modal_form_w(void);       /* design px a form gets in the window opened last (ui_form_begin(p, 4, y, modal_form_w())) */
@@ -125,6 +126,12 @@ void open_vnc_modal(lv_event_t * e);
 void open_display_modal(lv_event_t * e);
 void open_weather_modal(lv_event_t * e);
 void open_waste_modal(lv_event_t * e);
+#ifdef SIM
+lv_obj_t * settings_waste_sim_obj(int which);
+void settings_waste_sim_tab(int i);
+void settings_waste_sim_picker(void);
+void settings_waste_sim_demo_list(void);
+#endif
 
 /* ---- settings_heating.c: Verwarming, Verwarmingsinstallatie, preset temperatures ---- */
 void open_heating_modal(lv_event_t * e);
