@@ -273,7 +273,7 @@ everything usable again; the selected tab is the one that was selected before.
 | Group card with a heading (BROKER, LOGIN) | `ui_form_group_begin()` .. `ui_form_group_end()` | `ui_form.c` |
 | Button row with the "do it" button at the right | `ui_form_buttons()` | `ui_form.c` |
 | Tabs, one page per tab | `ui_tabs_create()`, build each page with `ui_form_begin(t->page[i], ...)` | `ui_form.c` |
-| See all parts at once | sim screen `win_formgrid` (`ui_form_gallery()`) | `ui_form.c` |
+| See all parts at once (every new or changed part is added here in the same change) | sim screen `win_formgrid` (`ui_form_gallery()`), tabs First / Second / List and colour | `ui_form.c` |
 | IP and port fields (stored as one "ip:port" string) | `ui_form_ipport()`; split / join with `hp_split()` / `hp_join()`, for Home Assistant with a protocol `ha_addr_split()` / `ha_addr_join()` | `ui_form.c`, `hostparse.c` |
 | A field with a small pick button at its right (HA entity) | `ui_form_field_btn()`; with a short second field `ui_form_ipport_btn()` | `ui_form.c` |
 | A switch row without a card, label may wrap (inside a block, or a half-width single option) | `ui_form_toggle(f, span, label, on, cb, ud, max_w)` | `ui_form.c` |

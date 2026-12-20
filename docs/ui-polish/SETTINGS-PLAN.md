@@ -199,5 +199,5 @@ the connection can deliver.
 - Tests: `formstest` 286 (Toon 1) / 288 (Toon 2) checks, `settingstest` 142, `layouttest` 177, NL and EN, all 0 failed.
   Not tested: a real Toon, the WASM build, the real Home Assistant picker, idle redraw.
 - Left: the Home Assistant calendar picker (existing screen) still lists every entity of the domain; "Toon import" now is
-  "Overnemen uit de Agenda-app"; the gallery `win_formgrid` does not show the new parts yet.
+  "Overnemen uit de Agenda-app"; the new parts are in the gallery `win_formgrid` (tab "List and colour", and a `formstest` check of its three tabs). Rule from now on: every new or changed `ui_form` part goes into the gallery in the same change.
 

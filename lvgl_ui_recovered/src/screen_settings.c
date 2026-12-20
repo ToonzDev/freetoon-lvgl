@@ -875,6 +875,7 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "caladd"))  { open_calendar_modal(NULL); open_cal_add_modal(NULL); }
     else if (!strcmp(which, "caledit")) { open_calendar_modal(NULL); open_cal_edit_modal(1); }
     else if (!strcmp(which, "caledit0")) { open_calendar_modal(NULL); open_cal_edit_modal(0); }
+    else if (!strncmp(which, "formgrid", 8)) { ui_form_gallery(modal_open("formgrid", 0)); ui_form_gallery_tab(which[8] ? which[8] - '0' : 0); }
     else if (!strcmp(which, "calnote")) { open_calendar_modal(NULL); settings_calendar_sim_tab(1); }
     else if (!strcmp(which, "caldel"))  { open_calendar_modal(NULL); settings_calendar_sim_confirm_remove(1); }
     else if (!strcmp(which, "presets"))    open_presets_modal(NULL);
