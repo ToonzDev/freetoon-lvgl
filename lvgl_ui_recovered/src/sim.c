@@ -2868,7 +2868,7 @@ static void lt_fit(void) {
     lt_check(ok && c == 0 && r == 0 && w == 3 && h == 2, "Passend: a clock on an almost empty page is 3x2", "home");
     LT_HOME.close(); pump(10);
 
-    /* "Ander type": a selected Integratie tile becomes Energiestroom, at its place and size. */
+    /* "Type wijzigen": a selected Integratie tile becomes Energiestroom, at its place and size. */
     const lt_box big[] = { { 0, 0, 6, 4 }, { 6, 0, 6, 4 } };
     lt_open(&LT_HOME, big, 2);
     lt_pick(&LT_HOME, 0);
@@ -2876,8 +2876,8 @@ static void lt_fit(void) {
     screen_layout_editor_sim_pick(LT_ENERGYFLOW); pump(10);
     ok = lt_home_pos(0, &c, &r, &w, &h);
     lt_check(screen_layout_editor_sim_type(0) == LT_ENERGYFLOW && ok && c == 0 && r == 0 && w == 6 && h == 4,
-             "Ander type: the selected tile becomes Energiestroom in its place", "home");
-    lt_check(screen_layout_editor_sim_type(1) == LT_SLOT, "Ander type: the other tile stays an Integratie tile", "home");
+             "Type wijzigen: the selected tile becomes Energiestroom in its place", "home");
+    lt_check(screen_layout_editor_sim_type(1) == LT_SLOT, "Type wijzigen: the other tile stays an Integratie tile", "home");
     LT_HOME.close(); pump(10);
 }
 

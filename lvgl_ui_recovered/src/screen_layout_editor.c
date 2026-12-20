@@ -136,7 +136,7 @@ static int        ed_mode = MODE_RESIZE;   /* what a touch on the selected tile 
 static ui_page_t  pg;                      /* the page frame (modal is pg.root) */
 static lv_obj_t * save_btn;                /* header Opslaan: grey until something changed */
 static lv_obj_t * del_btn;                 /* header trash can: grey while no tile is selected */
-static lv_obj_t * type_btn;                /* header "Ander type": the selected tile becomes another type */
+static lv_obj_t * type_btn;                /* header "Type wijzigen": the selected tile becomes another type */
 static lv_obj_t * mode_btn[2];             /* the Verplaats | Formaat switch */
 static lv_obj_t * tab_btn[LAYOUT_PAGES + 1]; /* bottom tabs: the pages, then Dimscherm */
 static lv_obj_t * fx;                      /* transparent layer: dashed outlines and the move icon */
@@ -667,7 +667,7 @@ static void on_app_pick(lv_event_t * e) {
 static void on_chooser_close(lv_event_t * e) { (void)e; close_chooser(); }
 
 static void on_add(lv_event_t * e);   /* fwd */
-/* "Ander type": the list of types for the selected tile, at its size (an Integratie tile on page 2
+/* "Type wijzigen": the list of types for the selected tile, at its size (an Integratie tile on page 2
  * can become Energiestroom). The button was lost with the editor rework (#108); the list and its
  * handling (replace_idx) were still there. */
 static void on_change_type(lv_event_t * e) {
@@ -1258,7 +1258,7 @@ static void show_impl(int keep) {
     save_btn = ui_page_add_button_ex(&pg, tr("Opslaan", "Save"), on_save, NULL, UI_PAGE_BTN_ACCENT, 0);
     le_mode_build(&pg, mode_btn, on_mode);
     del_btn = le_header_icon(&pg, 0, LV_SYMBOL_TRASH, on_delete_sel);
-    type_btn = le_header_app(&pg, 1, tr("Ander type", "Other type"), tr("voor de tegel", "for the tile"), on_change_type);
+    type_btn = le_header_app(&pg, 1, tr("Type", "Type"), tr("wijzigen", "change"), on_change_type);   /* short: the button is narrow on a Toon 1 */
     le_grid_init(&G, &pg);      /* the area between the header and the bottom row */
     lv_obj_add_event_cb(pg.content, dots_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     lv_obj_add_event_cb(pg.content, on_bg_click, LV_EVENT_CLICKED, NULL);
@@ -1327,7 +1327,7 @@ int screen_layout_editor_sim_tile(int i, int * col, int * row, int * w, int * h)
 }
 int screen_layout_editor_sim_count(void) { return modal ? edit.count : -1; }
 int screen_layout_editor_sim_page(void) { return modal ? edit_page : -1; }
-/* For the simulator: "Ander type" for the selected tile, and a tile's type. */
+/* For the simulator: "Type wijzigen" for the selected tile, and a tile's type. */
 void screen_layout_editor_sim_change_type(void) { on_change_type(NULL); }
 int screen_layout_editor_sim_type(int i) { return modal && i >= 0 && i < edit.count ? edit.tiles[i].type : -1; }
 /* For the simulator: open the "+ Tegel" list of the open editor. */
