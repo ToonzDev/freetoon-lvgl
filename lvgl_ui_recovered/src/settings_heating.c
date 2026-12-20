@@ -238,6 +238,7 @@ static void on_boiler_switch(lv_event_t * e) {
     lv_label_set_text_fmt(b_yes_l, tr("Zet %s", "Set %s"), want_onoff ? "On/Off" : "OpenTherm");
     lv_obj_set_style_text_font(b_yes_l, SF(22), 0);
     lv_obj_center(b_yes_l);
+    ui_page_raise_header(cur_modal);    /* the X of the window still closes it (modal_close drops confirm_box) */
 }
 
 /* Pre-heating row: shows happ_thermstat's own setting (maxPreheatTime > 0),

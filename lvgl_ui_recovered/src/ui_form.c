@@ -10,6 +10,7 @@
 #include "theme.h"
 #include "ui_lazy.h"
 #include "hostparse.h"
+#include "ui_page.h"      /* UI_PAGE_HEADER_FLAG: a popup keeps the page's X on top */
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -245,6 +246,25 @@ void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** 
 
 void ui_form_buttons_left(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out) {
     buttons_impl(f, b, n, out, 1);
+}
+
+/* The button row with a message line between the left buttons and the "do it" button: an error then shows
+ * next to the button that caused it, and the row sits right under the blocks (no empty line kept free). */
+lv_obj_t * ui_form_buttons_msg(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out) {
+    int y = f->y, x0 = f->x, x1 = f->x + f->w;
+    if (f->col > 0) y += f->row_h + f->gap;               /* buttons_impl starts a new row too */
+    buttons_impl(f, b, n, out, 0);
+    for (int i = 0; i < n - 1; i++) x0 += (b[i].w > 0 ? b[i].w : 200) + f->gap;
+    if (n > 0) x1 -= (b[n - 1].w > 0 ? b[n - 1].w : 200) + f->gap;
+    lv_obj_t * l = lv_label_create(f->parent);
+    lv_obj_set_width(l, SX(x1 - x0 > 40 ? x1 - x0 : 40));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(l, SF(14), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(UI_AMBER), 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_text(l, "");
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(x0), SY(y + 6));   /* two lines fit beside a 50 px button */
+    return l;
 }
 
 /* ---- address and port ---- */
@@ -851,9 +871,9 @@ ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading,
 
 /* ---- a list of rows with a colour bar, a name and two buttons ---- */
 
-#define LIST_ROW_H 40
-#define LIST_EDIT_W 112
-#define LIST_BIN_W 34
+#define LIST_ROW_H 50     /* was 40: rows sat tight; a 40 px button with 5 px above and below */
+#define LIST_BTN_W 44     /* the pencil and the bin: square-ish icon buttons */
+#define LIST_BTN_H 40
 typedef struct {
     lv_event_cb_t edit, del;
     char edit_text[24], empty_text[64];
@@ -923,8 +943,8 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     }
     lv_obj_t * bar = lv_obj_create(row);                    /* the calendar's colour; an empty frame = no colour */
     lv_obj_remove_style_all(bar);
-    lv_obj_set_size(bar, SX(8), SY(24));
-    lv_obj_align(bar, LV_ALIGN_TOP_LEFT, SX(10), SY(8));
+    lv_obj_set_size(bar, SX(8), SY(30));
+    lv_obj_align(bar, LV_ALIGN_TOP_LEFT, SX(10), SY(10));
     lv_obj_set_style_radius(bar, 3, 0);
     if (color) {
         lv_obj_set_style_bg_color(bar, lv_color_hex(color), 0);
@@ -933,7 +953,9 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
         lv_obj_set_style_border_width(bar, 1, 0);
         lv_obj_set_style_border_color(bar, lv_color_hex(THEME_TEXT_DIM), 0);
     }
-    int binx = s->w - 8 - LIST_BIN_W, editx = binx - 6 - LIST_EDIT_W;
+    int pencil = !s->edit_text[0];                          /* no text: a pencil icon, much narrower */
+    int editw = pencil ? LIST_BTN_W : 112;
+    int binx = s->w - 8 - LIST_BTN_W, editx = binx - 8 - editw;
     int tagw = (tag && tag[0]) ? 36 : 0;
     int tx = editx - 8 - tagw;
     lv_obj_t * t = lv_label_create(row);
@@ -942,12 +964,12 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(t, SF(16), 0);
     lv_label_set_text(t, text ? text : "");
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(28), SY(9));
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(28), SY(14));
     if (tagw) {
         lv_obj_t * c = lv_obj_create(row);
         lv_obj_remove_style_all(c);
         lv_obj_set_size(c, SX(30), SY(18));
-        lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(editx - 8 - 30), SY(11));
+        lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(editx - 8 - 30), SY(16));
         lv_obj_set_style_radius(c, 4, 0);
         lv_obj_set_style_bg_color(c, lv_color_hex(THEME_BTN_BG), 0);
         lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
@@ -958,24 +980,25 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
         lv_obj_center(ct);
     }
     lv_obj_t * eb = lv_btn_create(row);
-    lv_obj_set_size(eb, SX(LIST_EDIT_W), SY(32));
-    lv_obj_align(eb, LV_ALIGN_TOP_LEFT, SX(editx), SY(4));
+    lv_obj_set_size(eb, SX(editw), SY(LIST_BTN_H));
+    lv_obj_align(eb, LV_ALIGN_TOP_LEFT, SX(editx), SY(5));
     lv_obj_set_style_pad_all(eb, 0, 0);
     lv_obj_set_style_bg_color(eb, lv_color_hex(UI_FORM_BTN_SEC), 0);
     if (s->edit) lv_obj_add_event_cb(eb, s->edit, LV_EVENT_CLICKED, (void *)(intptr_t)id);
     lv_obj_t * et = lv_label_create(eb);
     lv_obj_set_style_text_color(et, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(et, SF(14), 0);
-    lv_label_set_text(et, s->edit_text);
+    lv_obj_set_style_text_font(et, SF(pencil ? 18 : 14), 0);
+    lv_label_set_text(et, pencil ? LV_SYMBOL_EDIT : s->edit_text);
     lv_obj_center(et);
     lv_obj_t * db = lv_btn_create(row);
-    lv_obj_set_size(db, SX(LIST_BIN_W), SY(32));
-    lv_obj_align(db, LV_ALIGN_TOP_LEFT, SX(binx), SY(4));
+    lv_obj_set_size(db, SX(LIST_BTN_W), SY(LIST_BTN_H));
+    lv_obj_align(db, LV_ALIGN_TOP_LEFT, SX(binx), SY(5));
     lv_obj_set_style_pad_all(db, 0, 0);
     lv_obj_set_style_bg_color(db, lv_color_hex(UI_BAD_BG), 0);
     if (s->del) lv_obj_add_event_cb(db, s->del, LV_EVENT_CLICKED, (void *)(intptr_t)id);
     lv_obj_t * dt = lv_label_create(db);
     lv_obj_set_style_text_color(dt, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(dt, SF(18), 0);
     lv_label_set_text(dt, LV_SYMBOL_TRASH);
     lv_obj_center(dt);
     s->n++;
@@ -985,7 +1008,9 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
 
 #define COLORS_PER_ROW 8
 #define COLORS_SW_H 38
-#define COLORS_PITCH 44
+#define COLORS_GAP 8        /* between swatches: STYLEGUIDE section 3, at least 8 between targets */
+#define COLORS_PITCH (COLORS_SW_H + COLORS_GAP)
+#define COLORS_BTN_GAP 12   /* swatches to the Automatisch / Geen buttons (was 6: they sat on the colours) */
 #define COLORS_BTN_H 34
 
 static void colors_paint(lv_obj_t * m) {
@@ -1019,7 +1044,7 @@ lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, 
     int x, w;
     if (n > 16) n = 16;
     int rows = (n + COLORS_PER_ROW - 1) / COLORS_PER_ROW;
-    int h = rows * COLORS_PITCH + COLORS_BTN_H;
+    int h = rows * COLORS_PITCH - COLORS_GAP + COLORS_BTN_GAP + COLORS_BTN_H;
     slot(f, span, h, &x, &w);
     lv_obj_t * m = lv_obj_create(f->parent);
     lv_obj_remove_style_all(m);
@@ -1031,7 +1056,7 @@ lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, 
     s->n = n; s->sel = (sel >= -2 && sel < n) ? sel : -1;
     lv_obj_set_user_data(m, s);
     lv_obj_add_event_cb(m, modes_del, LV_EVENT_DELETE, NULL);
-    const int g = 6;
+    const int g = COLORS_GAP;
     int sw = (w - (COLORS_PER_ROW - 1) * g) / COLORS_PER_ROW;
     for (int i = 0; i < n; i++) {
         lv_obj_t * b = lv_btn_create(m);
@@ -1049,7 +1074,7 @@ lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, 
     for (int k = 0; k < 2; k++) {
         lv_obj_t * b = lv_btn_create(m);
         lv_obj_set_size(b, SX(bw[k]), SY(COLORS_BTN_H));
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(k ? bw[0] + g : 0), SY(rows * COLORS_PITCH));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(k ? bw[0] + g : 0), SY(rows * COLORS_PITCH - COLORS_GAP + COLORS_BTN_GAP));
         lv_obj_set_style_pad_all(b, 0, 0);
         lv_obj_set_user_data(b, (void *)(intptr_t)(-1 - k));
         lv_obj_add_event_cb(b, colors_click, LV_EVENT_CLICKED, NULL);
@@ -1078,9 +1103,14 @@ void ui_form_colors_set(lv_obj_t * m, int sel) {
 
 /* ---- confirm dialog ---- */
 
-static void dlg_close(lv_event_t * e) {          /* queued first, so a yes handler may close the whole window */
+/* A yes handler may close the whole window too (Verwijderen in Agenda aanpassen, Sluiten zonder toevoegen). LVGL
+ * runs async calls newest first, so the window's delete ran before the popup's and the popup was then freed twice
+ * (found by sim `closetest` under ASan). Delete the popup only when it still exists. */
+static void dlg_del_if_alive(void * bd) { if (lv_obj_is_valid((lv_obj_t *)bd)) lv_obj_del((lv_obj_t *)bd); }
+static void dlg_close(lv_event_t * e) {
     lv_obj_t * bd = lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(e)));
-    lv_obj_del_async(bd);
+    lv_obj_add_flag(bd, LV_OBJ_FLAG_HIDDEN);    /* gone at once; deleted after the click */
+    lv_async_call(dlg_del_if_alive, bd);
 }
 
 lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * body,
@@ -1094,6 +1124,7 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
     lv_obj_set_style_bg_opa(bd, LV_OPA_60, 0);
     lv_obj_clear_flag(bd, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE);          /* taps must not reach the window below */
+    ui_page_raise_header(parent);                        /* ... but the X of the page still closes it */
     lv_obj_t * dlg = lv_obj_create(bd);
     lv_obj_set_size(dlg, SX(600), SY(320));
     lv_obj_center(dlg);
@@ -1286,7 +1317,7 @@ void ui_form_gallery(lv_obj_t * body) {
     names[0] = tr("Eerste", "First"); names[1] = tr("Tweede", "Second"); names[2] = tr("Derde", "Third");
     int y = ui_form_end(&f);
     names[2] = tr("Lijst en kleur", "List and colour");
-    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 290, names, 3);
+    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 380, names, 3);   /* tab 3 holds the list, the colours and a button row with a message */
     ui_form_t p0 = ui_form_begin(g_gal_tabs.page[0], 0, 0, 772);
     ui_form_cols(&p0, 2);
     ui_form_field(&p0, 1, tr("Veld op tab 1", "Field on tab 1"), 0);
@@ -1299,7 +1330,7 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_t p2 = ui_form_begin(g_gal_tabs.page[2], 0, 0, 772);
     ui_form_cols(&p2, 2);
     ui_form_t la = ui_form_group_begin_btn(&p2, 1, tr("LIJST", "LIST"), tr("Een knop", "A button"), NULL, NULL, NULL);
-    lv_obj_t * l = ui_form_list(&la, 1, 3, tr("Nog niets", "Nothing yet"), tr("Aanpassen", "Edit"), NULL, NULL);
+    lv_obj_t * l = ui_form_list(&la, 1, 3, tr("Nog niets", "Nothing yet"), NULL, NULL, NULL);
     ui_form_list_add(l, pal[0], tr("Gezin", "Family"), "HA", 0);
     ui_form_list_add(l, pal[1], tr("Werk", "Work"), NULL, 1);
     ui_form_list_add(l, 0, tr("Zonder kleur", "No colour"), NULL, 2);
@@ -1310,6 +1341,9 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_cols(&p2, 1);
     ui_form_field_btn(&p2, 1, tr("Veld met een woord op de knop", "Field with a word on its button"), tr("Kiezen", "Pick"),
                       NULL, NULL, NULL);
+    ui_form_btn_t mb[2] = { { tr("Annuleren", "Cancel"), 160, NULL, NULL, 0 }, { tr("Toevoegen", "Add"), 180, NULL, NULL, 0 } };
+    lv_obj_t * ml = ui_form_buttons_msg(&p2, mb, 2, NULL);   /* the button row with a message between */
+    lv_label_set_text(ml, tr("Dat is geen geldige link.", "That is not a valid link."));
 }
 
 void ui_form_gallery_tab(int i) { ui_tabs_select(&g_gal_tabs, i); }

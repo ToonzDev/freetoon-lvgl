@@ -140,6 +140,12 @@ static void uimode_confirm_dismiss(void) {
     lbl_uimode_no = NULL;
     lbl_uimode_title = NULL;
 }
+/* The X of the window closes it with the popup in it: forget the popup and stop its timers. */
+static void on_confirm_uimode_delete(lv_event_t * e) {
+    if (lv_event_get_target(e) != confirm_uimode) return;
+    confirm_uimode = NULL;
+    uimode_confirm_dismiss();
+}
 
 /* qt-gui debug logging: a marker file on the data partition (so it survives
  * freetoon updates) whose contents are the log path ui_launcher.sh redirects
@@ -319,6 +325,12 @@ void on_uimode_confirm_yes(lv_event_t * e) {
 #endif
         return;
     }
+#ifdef SIM
+    {   /* sim `closetest` taps at random: never edit inittab or kill processes, only count it as a restart */
+        extern int sim_no_restart, sim_restarts;
+        if (sim_no_restart) { sim_restarts++; uimode_confirm_dismiss(); return; }
+    }
+#endif
     if (b_uimode_no)    lv_obj_add_flag(b_uimode_no, LV_OBJ_FLAG_HIDDEN);
     if (b_uimode_yes)   lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
     if (sw_uimode_dbg)  lv_obj_add_flag(sw_uimode_dbg, LV_OBJ_FLAG_HIDDEN);
@@ -390,6 +402,7 @@ void uimode_dialog_open(int kind) {
     lv_obj_set_style_bg_opa(confirm_uimode, LV_OPA_70, 0);
     lv_obj_clear_flag(confirm_uimode, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(confirm_uimode, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(confirm_uimode, on_confirm_uimode_delete, LV_EVENT_DELETE, NULL);
 
     lv_obj_t * dlg = lv_obj_create(confirm_uimode);
     lv_obj_set_size(dlg, SX(760), SY(380));
@@ -484,6 +497,7 @@ void uimode_dialog_open(int kind) {
                              : kind == UIM_TO_RETOON ? tr("Installeren", "Install") : tr("Naar ReToon", "To ReToon"));
     lv_obj_set_style_text_font(b_yes_l, SF(22), 0);
     lv_obj_center(b_yes_l);
+    ui_page_raise_header(cur_modal);    /* the X of the window still closes it (STYLEGUIDE "The X always closes") */
 }
 
 /* ---- "Naar FreeToon op ReToon": the information screen first ----

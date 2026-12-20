@@ -1876,6 +1876,18 @@ SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_otbridge_modal)     SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
+/* The Agenda add and edit windows, on top of the Agenda window (as from its buttons). Edit: a link calendar. */
+extern void open_cal_add_modal(lv_event_t * e);
+extern void open_cal_edit_modal(int feed);
+static lv_obj_t * sim_win_cal_add(void) {
+    lv_obj_t * s = screen_settings_create(); open_calendar_modal(NULL); open_cal_add_modal(NULL); sim_win_scroll(); return s;
+}
+static void prep_cal_feed(void) {
+    if (calendar_ics_count() < 1) calendar_ics_add("https://calendar.example.org/werk/basic.ics");
+}
+static lv_obj_t * sim_win_cal_edit(void) {
+    lv_obj_t * s = screen_settings_create(); open_calendar_modal(NULL); open_cal_edit_modal(1); sim_win_scroll(); return s;
+}
 extern void screen_settings_open_tile_slot_single_modal(int slot);
 static lv_obj_t * sim_win_slot(void) {
     lv_obj_t * s = screen_settings_create(); screen_settings_open_tile_slot_single_modal(0); return s;
@@ -1941,6 +1953,8 @@ static const sim_screen_t SCREENS[] = {
     { "win_pin",          sim_win_open_pin_settings_modal, SCR_WINDOW, NULL },
     { "win_anim",         sim_win_open_anim_modal,         SCR_WINDOW, NULL },
     { "win_calendar",     sim_win_open_calendar_modal,     SCR_WINDOW, NULL },
+    { "win_cal_add",      sim_win_cal_add,                 SCR_WINDOW, NULL },
+    { "win_cal_edit",     sim_win_cal_edit,                SCR_WINDOW, prep_cal_feed },
     { "win_boiler",       sim_win_open_boiler_remote_modal, SCR_WINDOW, NULL },
     { "win_client",       sim_win_open_client_modal,       SCR_WINDOW, NULL },
     { "win_domoticz",     sim_win_open_domoticz,           SCR_WINDOW, NULL },
@@ -2928,6 +2942,8 @@ extern lv_obj_t * settings_devices_sim_hue_obj(int which);
 extern void       settings_devices_sim_hue_save(void);
 extern lv_obj_t * settings_clients_sim_obj(int which);
 extern lv_obj_t * settings_integrations_sim_ha_obj(int which);
+static lv_obj_t * ct_top_x(int * pages);   /* closetest: the X of the topmost page */
+extern lv_obj_t * cur_modal;
 static int fo_n, fo_fail;
 static void fo_check(int ok, const char * what, const char * view) {
     fo_n++;
@@ -3294,6 +3310,74 @@ static int sim_formstest(const char * dir) {
     {
         char nm[32]; calendar_feed_name(0, nm, sizeof nm);
         fo_check(calendar_feed_color_index(0) != 2 && !nm[0], "removing Home Assistant drops its colour and name", "calendar");
+    }
+    {   /* the row's edit button is a pencil, not the word "Aanpassen" */
+        lv_obj_t * row = lv_obj_get_child(settings_calendar_sim_obj(0), 0), * pen = NULL;
+        for (uint32_t k = 0; row && k < lv_obj_get_child_cnt(row); k++) {
+            lv_obj_t * c = lv_obj_get_child(row, k);
+            if (lv_obj_check_type(c, &lv_btn_class) && lv_obj_get_child_cnt(c) == 1 &&
+                !strcmp(lv_label_get_text(lv_obj_get_child(c, 0)), LV_SYMBOL_EDIT)) pen = c;
+        }
+        fo_check(pen != NULL, "each row has a pencil button", "calendar");
+    }
+    {   /* the list grows downwards: 8 links and Home Assistant are 9 rows, the window does not scroll */
+        settings.ha_host[0] = 'h'; settings.ha_host[1] = 0;
+        snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "calendar.gezin");
+        for (int k = 0; calendar_ics_count() < 8 && k < 20; k++) {
+            char u[64]; snprintf(u, sizeof u, "https://example.org/grow%d.ics", k);
+            calendar_ics_add(u);
+        }
+        fo_open(open_calendar_modal);
+        lv_obj_t * l = settings_calendar_sim_obj(0);
+        lv_obj_update_layout(l);
+        fo_check(lv_obj_get_child_cnt(l) == 9, "8 links and Home Assistant: 9 rows", "calendar");
+        fo_check(lv_obj_get_scroll_bottom(l) <= 0, "the list shows all 9 rows itself (it grew, it does not scroll)", "calendar");
+        lv_obj_t * body = lv_obj_get_child(cur_modal, 0);
+        lv_obj_update_layout(body);
+        fo_check(lv_obj_get_scroll_bottom(body) <= 0, "with 9 rows the window still does not scroll (only its tab does)", "calendar");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_calendar_9.ppm", dir); dump_ppm(p); }
+        while (calendar_ics_count() > 0) calendar_ics_remove(1);
+        settings.calendar_ha_entity[0] = 0;
+    }
+    {   /* the X of Agenda toevoegen / aanpassen: asks when something was filled in or changed; a second X closes */
+        extern lv_obj_t * ask_dlg;
+        int pages;
+        fo_open(open_calendar_modal);
+        open_cal_add_modal(NULL); pump(30);
+        lv_event_send(ct_top_x(&pages), LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 1 && !ask_dlg, "Agenda toevoegen, nothing filled in: the X closes at once", "calendar");
+        open_cal_add_modal(NULL); pump(30);
+        lv_textarea_set_text(settings_calendar_sim_obj(3), "Werk");
+        lv_event_send(ct_top_x(&pages), LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 2 && ask_dlg != NULL, "a name filled in: the X asks first", "calendar");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_calendar_ask.ppm", dir); dump_ppm(p); }
+        lv_area_t xa; lv_obj_get_coords(ct_top_x(NULL), &xa);
+        lv_obj_t * hit = lv_indev_search_obj(lv_layer_top(), &(lv_point_t){ (xa.x1 + xa.x2) / 2, (xa.y1 + xa.y2) / 2 });
+        fo_check(hit == ct_top_x(NULL) || (hit && lv_obj_get_parent(hit) == ct_top_x(NULL)),
+                 "while the question is up, the X is on top and can be tapped", "calendar");
+        lv_event_send(ct_top_x(&pages), LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 1 && calendar_ics_count() == 0, "the X again closes without adding", "calendar");
+        calendar_ics_add("https://example.org/edit.ics");
+        fo_open(open_calendar_modal);
+        open_cal_edit_modal(1); pump(30);
+        lv_event_send(ct_top_x(&pages), LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 1, "Agenda aanpassen, nothing changed: the X closes at once", "calendar");
+        open_cal_edit_modal(1); pump(30);
+        ui_form_colors_set(settings_calendar_sim_obj(9), 3);
+        lv_event_send(ct_top_x(&pages), LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 2 && ask_dlg != NULL, "a colour changed: the X asks first", "calendar");
+        lv_obj_t * stay = lv_obj_get_child(lv_obj_get_child(ask_dlg, 0), 2);   /* the dialog's left button */
+        lv_event_send(stay, LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 2 && !ask_dlg && ui_form_colors_get(settings_calendar_sim_obj(9)) == 3,
+                 "'Verder met aanpassen' keeps the window and the choice", "calendar");
+        screen_settings_close_modals(); pump(20);
+        while (calendar_ics_count() > 0) calendar_ics_remove(1);
     }
     settings.ha_host[0] = 0; settings.calendar_ics_url[0] = 0; settings.calendar_feed_style[0] = 0;
     settings.calendar_ha_entity[0] = 0; settings.calendar_colors = 0; settings.calendar_notify_enabled = 0;
@@ -3824,6 +3908,175 @@ static void rt_gif_head(const char * src, const char * dst, int frames_wanted) {
     }
     fwrite(b, 1, end, out); fputc(0x3B, out);
     fclose(in); fclose(out);
+}
+
+/* `closetest [window]`: the X always closes. Every SCR_WINDOW window (Settings windows, the Agenda add / edit
+ * windows) and the full-screen overlays (Afval, Agenda) is opened, tapped and dragged at random places (a fixed
+ * seed, so a failure repeats; a tap may open a window, a popup or the full agenda on top), then the X of the
+ * topmost page is tapped where it is on the screen. After at most 8 such taps no page may be left: an X that
+ * does nothing (hidden under a popup, or a window that lost track of the one under it) fails. Exit 1 on a failure. */
+static int ct_n, ct_fail;
+static lv_obj_t * ct_find_x(lv_obj_t * o) {           /* the ui_page close button: a button with only the X icon */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_check_type(o, &lv_btn_class) && lv_obj_get_child_cnt(o) == 1) {
+        lv_obj_t * l = lv_obj_get_child(o, 0);
+        if (lv_obj_check_type(l, &lv_label_class) && !strcmp(lv_label_get_text(l), LV_SYMBOL_CLOSE)) return o;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t * r = ct_find_x(lv_obj_get_child(o, i));
+        if (r) return r;
+    }
+    return NULL;
+}
+static lv_obj_t * ct_top_x(int * pages) {              /* the X of the topmost page on the top layer */
+    lv_obj_t * top = NULL;
+    int n = 0;
+    lv_obj_t * L = lv_layer_top();
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(L); i++) {
+        lv_obj_t * x = ct_find_x(lv_obj_get_child(L, i));
+        if (x) { n++; top = x; }
+    }
+    if (pages) *pages = n;
+    return top;
+}
+/* A short tap (3 + 6 frames, about 150 ms): the random taps are many, the normal sim_tap is 50 frames. */
+static void ct_tap(int x, int y) { tap_x = x; tap_y = y; tap_pressed = 1; pump(3); tap_pressed = 0; pump(6); }
+static int sim_closetest(const char * only) {
+    extern int sim_no_restart, sim_restarts;
+    unsigned rng = 12345;
+    sim_no_restart = 1;
+    int restarts0 = 0;
+    ui_init(); pump(60);
+    for (int i = 0; i < N_SCREENS; i++) {
+        int overlay = !strcmp(SCREENS[i].name, "waste") || !strcmp(SCREENS[i].name, "calendar");
+        if (!(SCREENS[i].flags & SCR_WINDOW) && !overlay) continue;
+        if (only && strcmp(only, SCREENS[i].name)) continue;
+        if (overlay && SCREENS[i].fn == sim_calendar_create) continue;   /* the same agenda twice in the table */
+        for (int run = 0; run < 6; run++) {
+            screen_settings_close_modals();
+            screen_waste_close(); screen_calendar_close();
+            ui_go_home();                                    /* every run from home, as on the Toon: home > Settings > window */
+            pump(20);
+            if (SCREENS[i].prep) SCREENS[i].prep();
+            lv_obj_t * s = SCREENS[i].fn();                  /* a new Settings screen may delete the old one: not active now */
+            if (s && s != lv_scr_act()) ui_push(s);
+            pump(40);
+            int taps = 6 + run * 8;
+            for (int t = 0; t < taps; t++) {
+                rng = rng * 1103515245u + 12345u;
+                int x = (int)((rng >> 8) % DISP_HOR);
+                rng = rng * 1103515245u + 12345u;
+                int y = (int)((rng >> 8) % DISP_VER);
+                lv_obj_t * X = ct_top_x(NULL);
+                if (X) {                                       /* not the X itself: closing is the step after */
+                    lv_area_t a; lv_obj_get_coords(X, &a);
+                    if (x >= a.x1 - 30 && x <= a.x2 + 30 && y <= a.y2 + 30) continue;
+                }
+                rng = rng * 1103515245u + 12345u;
+                if (((rng >> 8) & 3) == 0) {                   /* a drag: a slider, or a swipe that scrolls */
+                    rng = rng * 1103515245u + 12345u;
+                    int dx = (int)((rng >> 8) % 201) - 100;
+                    rng = rng * 1103515245u + 12345u;
+                    int dy = (int)((rng >> 8) % 201) - 100;
+                    tap_x = x; tap_y = y; tap_pressed = 1; pump(3);
+                    for (int k = 1; k <= 5; k++) {
+                        int nx = x + dx * k / 5, ny = y + dy * k / 5;
+                        tap_x = nx < 0 ? 0 : nx >= DISP_HOR ? DISP_HOR - 1 : nx;
+                        tap_y = ny < 0 ? 0 : ny >= DISP_VER ? DISP_VER - 1 : ny;
+                        pump(2);
+                    }
+                    tap_pressed = 0; pump(6);
+                } else ct_tap(x, y);
+            }
+            if (sim_restarts != restarts0) {                 /* a tap restarted the UI (a new process on the Toon): no X to test */
+                restarts0 = sim_restarts;
+                ct_n++;
+                if (getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[closetest] ok   %s run %d (the UI restarts)\n", SCREENS[i].name, run);
+                screen_settings_close_modals(); pump(10);
+                for (int k = (int)lv_obj_get_child_cnt(lv_layer_top()) - 1; k >= 0; k--) {   /* the "wordt herstart" note */
+                    lv_obj_t * c = lv_obj_get_child(lv_layer_top(), k);                     /* stays: the process did not end */
+                    if (!lv_obj_check_type(c, &lv_keyboard_class) && !ct_find_x(c)) lv_obj_del(c);
+                }
+                pump(10);
+                continue;
+            }
+            {   /* a random tap on "Test" in Meldingen shows a notification over everything until its OK: not a page */
+                extern int notify_ext_sim_close(void);
+                if (notify_ext_sim_close()) pump(10);
+            }
+            int pages = 0, before, xtaps = 0;
+            ct_top_x(&before);
+            lv_obj_t * X;
+            while ((X = ct_top_x(&pages)) != NULL && xtaps < 8) {
+                lv_area_t a; lv_obj_get_coords(X, &a);
+                ct_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+                pump(10);
+                xtaps++;
+            }
+            ct_top_x(&pages);
+            ct_n++;
+            if (pages) {
+                ct_fail++;
+                fprintf(stderr, "[closetest] FAIL %s run %d: %d of %d pages still open after %d taps on the X\n",
+                        SCREENS[i].name, run, pages, before, xtaps);
+                if (getenv("SIM_CLOSE_SHOT")) {              /* a folder: one picture per failure */
+                    char p[300]; snprintf(p, sizeof p, "%s/close_%s_%d.ppm", getenv("SIM_CLOSE_SHOT"), SCREENS[i].name, run);
+                    dump_ppm(p);
+                }
+            } else if (getenv("SIM_TEST_VERBOSE"))
+                fprintf(stderr, "[closetest] ok   %s run %d (%d pages, %d taps on the X)\n", SCREENS[i].name, run, before, xtaps);
+        }
+    }
+    if (sim_restarts) fprintf(stderr, "[closetest] (%d restart requests from random taps, ignored)\n", sim_restarts);
+    fprintf(stderr, "[closetest] %d checks, %d failed\n", ct_n, ct_fail);
+    return ct_fail ? 1 : 0;
+}
+
+/* `noscrolltest`: a Settings window fits the screen. Every SCR_WINDOW window is opened and its body may not
+ * scroll (content plus bottom padding no higher than the screen). Windows that scroll by design are in
+ * k_scroll_ok with the reason. Exit 1 on a failure. */
+static const struct { const char * name; const char * why; } k_scroll_ok[] = {
+    { "win_formgrid",  "the gallery shows every part, longer than a screen" },
+    { "win_web",       "the Toon API block is below the fold" },
+    { "win_otbridge",  "the test result lines come under the buttons" },
+    /* not rebuilt on ui_form yet (docs/ui-polish/SETTINGS-PLAN.md steps 4 and 5): off this list when rebuilt */
+    { "win_weather",      "not rebuilt yet (step 5)" },
+    { "win_integrations", "not rebuilt yet (step 4)" },
+    { "win_mqtt",         "the topic switches run below the fold; to fit in a later step" },
+    { "win_news",         "not rebuilt yet (step 5)" },
+    { "win_sound",        "not rebuilt yet (step 5)" },
+    { "win_telegram",     "not rebuilt yet (step 4)" },
+};
+static int sim_noscrolltest(void) {
+    extern lv_obj_t * cur_modal;
+    int n = 0, fail = 0;
+    ui_init(); pump(60);
+    ui_push(screen_settings_create()); pump(60);
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (!(SCREENS[i].flags & SCR_WINDOW)) continue;
+        screen_settings_close_modals(); pump(20);
+        if (SCREENS[i].prep) SCREENS[i].prep();
+        (void)SCREENS[i].fn(); pump(40);
+        if (!cur_modal) continue;
+        lv_obj_t * body = lv_obj_get_child(cur_modal, 0);
+        lv_obj_update_layout(body);
+        lv_coord_t over = lv_obj_get_scroll_bottom(body) + lv_obj_get_scroll_top(body);
+        const char * ok = NULL;
+        for (size_t k = 0; k < sizeof k_scroll_ok / sizeof k_scroll_ok[0]; k++)
+            if (!strcmp(k_scroll_ok[k].name, SCREENS[i].name)) ok = k_scroll_ok[k].why;
+        n++;
+        if (over > 0 && !ok) {
+            fail++;
+            fprintf(stderr, "[noscrolltest] FAIL %s: scrolls %d px (content below the screen)\n", SCREENS[i].name, (int)over);
+            for (uint32_t c = 0; getenv("SIM_TEST_VERBOSE") && c < lv_obj_get_child_cnt(body); c++) {
+                lv_area_t a; lv_obj_get_coords(lv_obj_get_child(body, c), &a);
+                if (a.y2 > DISP_VER - 40) fprintf(stderr, "[noscrolltest]   child %u: %d,%d-%d,%d\n", c, a.x1, a.y1, a.x2, a.y2);
+            }
+        } else if (getenv("SIM_TEST_VERBOSE"))
+            fprintf(stderr, "[noscrolltest] ok   %s: %d px%s%s\n", SCREENS[i].name, (int)over, ok ? ", allowed: " : "", ok ? ok : "");
+    }
+    fprintf(stderr, "[noscrolltest] %d checks, %d failed\n", n, fail);
+    return fail ? 1 : 0;
 }
 
 int main(int argc, char ** argv) {
@@ -4362,6 +4615,8 @@ int main(int argc, char ** argv) {
         const char * dir = (argc > 2) ? argv[2] : NULL;
         return sim_settingstest(dir);
     }
+    if (!strcmp(mode, "closetest")) return sim_closetest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "noscrolltest")) return sim_noscrolltest();
     if (!strcmp(mode, "layouttest")) return sim_layouttest(argc > 2 ? argv[2] : NULL);
     /* `toonui-sim addlist <dir>`: the "+ Tegel" list of the home and the dim editor, as pictures. */
     if (!strcmp(mode, "addlist")) {

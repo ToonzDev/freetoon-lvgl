@@ -287,15 +287,19 @@ everything usable again; the selected tab is the one that was selected before.
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
 | A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |
 | A block heading with a small button at its right ("Toon import") | `ui_form_group_begin_btn()` | `ui_form.c` |
-| A list of things the user manages (calendars): colour bar, name, small tag, "Aanpassen" and a red bin per row; scrolls after `rows` | `ui_form_list()` + `ui_form_list_clear()` / `ui_form_list_add()` | `ui_form.c` |
-| A colour choice: 16 swatches, "Automatisch" and "Geen" | `ui_form_colors()`; read with `ui_form_colors_get()` (swatch, -1 automatic, -2 none) | `ui_form.c` |
+| A list of things the user manages (calendars): colour bar, name, small tag, a pencil and a red bin per row (rows 50 px); grows downwards (build it again with rows = count, at least 3) | `ui_form_list()` (edit_text NULL = pencil) + `ui_form_list_clear()` / `ui_form_list_add()` | `ui_form.c` |
+| Button row with an orange message line between the left buttons and the "do it" button (an error beside the button that caused it) | `ui_form_buttons_msg()` | `ui_form.c` |
+| A question before the X closes a window with input that is not applied | `modal_set_close_ask()` + `ui_form_dialog()` | `screen_settings.c` |
+| A colour choice: 16 swatches (8 px apart), "Automatisch" and "Geen" 12 px below them | `ui_form_colors()`; read with `ui_form_colors_get()` (swatch, -1 automatic, -2 none) | `ui_form.c` |
 | A field with a word on its button ("Kiezen") instead of "..." | `ui_form_field_btn()` widens the button when the text is longer than 3 characters | `ui_form.c` |
 | Self-test of the forms (layout, switches, address round trip) | sim `formstest`, in CI | `sim.c` |
+| The X always closes: every window and full-screen page, after random taps, swipes and popups | sim `closetest [window]`, in CI | `sim.c` |
+| A window fits the screen without scrolling (allow-list `k_scroll_ok`, with the reason per window) | sim `noscrolltest`, in CI | `sim.c` |
 
 ### Things the user adds, edits and removes (pattern, 20 Dec 2026; Agenda)
 A screen that manages a list of things (calendars, later Waste addresses, HA trackers) is built like this:
 1. **The screen has the list** (`ui_form_list`): one row per thing with its colour, a name and a small tag ("HA"), an
-   **Aanpassen** button and a red **bin**. No free input field in the list screen: a green **Agenda toevoegen** button under
+   **pencil** button (edit) and a red **bin**. No free input field in the list screen: a green **Agenda toevoegen** button under
    the list opens the Add window. Nothing in the list screen needs a Save button; every window applies by itself.
 2. **Add window**: the fields and the colour, with **Annuleren** at the left and **Toevoegen** at the right. The X closes it
    too. Other sources (Home Assistant, the ToonStore Agenda app) are buttons in a block "Of kies een andere bron"; a source
@@ -309,6 +313,31 @@ A screen that manages a list of things (calendars, later Waste addresses, HA tra
    "Automatisch" lets the Toon pick, "Geen" draws no bar for this one. Do not explain the colours.
 6. **Open ... button** (a shortcut to the thing itself, "Open agenda") is bottom right, under the tabs, in the helper colour.
 7. The header switch ("Inschakelen") sits directly left of the X.
+
+### The X always closes (rule, 20 Dec 2026)
+The X of a window or full-screen page always does something that ends in closing. A popup on a window keeps the
+window's header (title, switch, X) on top, so the X still works while the popup is up (`ui_form_dialog` does this).
+A window opened from a window opened from a window still closes one level per X (a real stack in `modal_open`).
+Checked by `closetest`.
+
+### Closing with input that is not applied (rule, 20 Dec 2026; Agenda toevoegen / aanpassen)
+An Add or Edit window whose fields or colour were changed asks before the X closes it (`modal_set_close_ask`).
+Nothing changed: the X closes at once. The question is a `ui_form_dialog`, like every confirm popup:
+- title "Stoppen met toevoegen?" / "Stoppen met aanpassen?", one or two short lines on what is lost;
+- the "stay" button at the left: "Verder met toevoegen" / "Verder met aanpassen";
+- the "go" button at the right, red because input is lost: "Sluiten zonder toevoegen" / "Sluiten zonder toepassen".
+A second tap on the X while the question is up closes the window. (The layout editors ask the same with three
+buttons, because they can also apply from there: "Wijzigingen toepassen", "Verder bewerken", "Behoud oude indeling".)
+
+### No scrolling (rule, 20 Dec 2026)
+A window fits the screen on Toon 1 and Toon 2 without a swipe. The window keeps 12 px under its last control
+(it was 40, which made "Open agenda" on a Toon 1 need a swipe). A window that scrolls by design is on the
+allow-list of `noscrolltest` with its reason. A list that grows (more calendars than fit) scrolls inside its tab,
+not the whole window.
+
+### Room between targets (rule, section 3)
+At least 8 px between two things you can tap, also between rows of swatches. A row of buttons under a group of
+other targets (Automatisch / Geen under the colours) gets 12 px.
 
 ### Fixed values instead of free sliders (rule, 18 Dec 2026)
 A setting that only makes sense at a few values (a wait time, a brightness in steps, a scale) does not get a

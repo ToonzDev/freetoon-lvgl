@@ -43,7 +43,7 @@ static lv_obj_t * s_lbl_page = NULL;
 static int        s_cal_page = 0;
 
 static void cal_close(void) {
-    if (modal) { lv_obj_del(modal); modal = NULL; }
+    if (modal) { lv_obj_del_async(modal); modal = NULL; }   /* async: the X that asked is inside it */
     s_col_left = NULL;
     s_col_right = NULL;
     s_btn_prev = NULL;

@@ -51,12 +51,16 @@ static void release_screen(lv_obj_t * scr, int was_owned) {
  * launcher, which re-launches toonui with the freshly saved cfg/layout. */
 #define UI_RESTART_MARKER "/var/volatile/tmp/toonui_restart"
 #ifdef SIM
+int sim_no_restart = 0;   /* sim `closetest`: random taps may hit a restart button; count it, keep running */
+int sim_restarts = 0;
 void ui_request_restart(void) {
+    if (sim_no_restart) { sim_restarts++; return; }
     fprintf(stderr, "[sim] UI restart requested — exiting with code 42 to respawn\n");
     fflush(stderr);
     _exit(42);
 }
 void ui_request_reboot(void) {
+    if (sim_no_restart) { sim_restarts++; return; }
     fprintf(stderr, "[sim] device reboot requested — exiting\n");
     fflush(stderr);
     _exit(0);

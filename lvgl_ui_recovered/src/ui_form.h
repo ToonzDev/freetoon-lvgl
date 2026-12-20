@@ -105,6 +105,9 @@ void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** 
 
 /* The same, but every button stands at the left in the secondary colour (a row of tests inside a block). */
 void ui_form_buttons_left(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out);
+/* ui_form_buttons() with an empty orange message line between the left buttons and the "do it" button
+ * (right aligned, up to two lines). Returns the label; set its text for an error ("Dat is geen geldige link"). */
+lv_obj_t * ui_form_buttons_msg(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out);
 
 /* An address with a port: a wide "IP address" field (about 2/3) and a short "Port" field next to
  * it, each with its label above (STYLEGUIDE section 9). Returns both through the out pointers. */
@@ -195,7 +198,8 @@ ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading,
                                   lv_event_cb_t cb, void * ud, lv_obj_t ** btn);
 
 /* A list of rows, each with a colour bar (colour 0 = an empty frame), a text, an optional small tag ("HA")
- * and two buttons: edit_text ("Aanpassen") and a red bin. `rows` rows are visible, more scroll. A tap on
+ * and two buttons: a pencil (edit_text NULL or "", the usual choice) or a word, and a red bin. `rows` rows are
+ * visible, more scroll; a list that grows downwards is built again with rows = its count (at least 3). A tap on
  * a button calls edit_cb / del_cb with the row's id in the event's user data ((int)(intptr_t)). Fill it with
  * ui_form_list_clear() + ui_form_list_add(); an empty list shows empty_text. */
 lv_obj_t * ui_form_list(ui_form_t * f, int span, int rows, const char * empty_text, const char * edit_text,

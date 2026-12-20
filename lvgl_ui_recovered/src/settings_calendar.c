@@ -52,6 +52,12 @@ SC_STATIC lv_obj_t * ad_name = NULL, * ad_url = NULL, * ad_colors = NULL, * ad_m
 SC_STATIC lv_obj_t * ad_btn_ha = NULL, * ad_btn_app = NULL;
 SC_STATIC lv_obj_t * ed_name = NULL, * ed_url = NULL, * ed_ha = NULL, * ed_colors = NULL, * ed_msg = NULL;
 static int ed_feed = 0;
+static char ed_start[3][320];               /* name, link / HA entity as the Edit window opened them */
+static int  ed_start_color;
+SC_STATIC lv_obj_t * ask_dlg = NULL;        /* "Stoppen met toevoegen?" / "... aanpassen?" while it is up */
+static lv_obj_t * g_cal_page0 = NULL;       /* the Agenda tab, built again when the list grows or shrinks */
+static int g_cal_w = 0, g_cal_rows = 0;
+#define CAL_LIST_MIN_ROWS 3
 
 static const int k_lead_vals[5] = { 5, 10, 15, 30, 60 };
 
@@ -105,8 +111,17 @@ static int feed_color_choice(int feed) {
     return feed_has_own_color(feed) ? calendar_feed_color_index(feed) : -1;
 }
 
+static int cal_count(void) { return (settings.calendar_ha_entity[0] ? 1 : 0) + calendar_ics_count(); }
+static void page_agenda(lv_obj_t * page, int W);
+
 static void cal_list_refresh(void) {
     if (!cal_list) return;
+    int want = cal_count() > CAL_LIST_MIN_ROWS ? cal_count() : CAL_LIST_MIN_ROWS;
+    if (want != g_cal_rows && g_cal_page0) {            /* the list grows downwards: build the tab again */
+        lv_obj_clean(g_cal_page0);
+        page_agenda(g_cal_page0, g_cal_w);              /* calls this again with the right number of rows */
+        return;
+    }
     ui_form_list_clear(cal_list);
     char nm[64];
     if (settings.calendar_ha_entity[0]) {
@@ -233,6 +248,38 @@ static void on_ad_import(lv_event_t * e) {
 
 static void on_ad_cancel(lv_event_t * e) { modal_close(e); }
 
+/* ---- the X of the Add and Edit windows: ask when something was typed or chosen (STYLEGUIDE, "Closing with
+ * input that is not applied"). A second X while the question is up closes: the X always closes. ---- */
+static void on_ask_leave(lv_event_t * e) { (void)e; modal_close(NULL); }
+static void show_ask(const char * title, const char * body, const char * stay, const char * leave) {
+    ask_dlg = ui_form_dialog(cur_modal, title, body, stay, leave, UI_BAD_BG, on_ask_leave, NULL);
+    forget_on_delete(ask_dlg, &ask_dlg);
+}
+static int ad_ask_close(void) {
+    if (ask_dlg) return 0;                                      /* the X again: close */
+    int typed = (ad_name && lv_textarea_get_text(ad_name)[0]) || (ad_url && lv_textarea_get_text(ad_url)[0]);
+    int coloured = ad_colors && ui_form_colors_get(ad_colors) != -1;
+    if (!typed && !coloured) return 0;
+    show_ask(tr("Stoppen met toevoegen?", "Stop adding?"),
+             tr("De agenda is nog niet toegevoegd. Wat je hebt ingevuld, gaat verloren.",
+                "The calendar has not been added yet. What you filled in is lost."),
+             tr("Verder met toevoegen", "Keep adding"), tr("Sluiten zonder toevoegen", "Close without adding"));
+    return 1;
+}
+static int ed_ask_close(void) {
+    if (ask_dlg) return 0;
+    int changed = (ed_name && strcmp(lv_textarea_get_text(ed_name), ed_start[0])) ||
+                  (ed_url && strcmp(lv_textarea_get_text(ed_url), ed_start[1])) ||
+                  (ed_ha && strcmp(lv_textarea_get_text(ed_ha), ed_start[2])) ||
+                  (ed_colors && ui_form_colors_get(ed_colors) != ed_start_color);
+    if (!changed) return 0;
+    show_ask(tr("Stoppen met aanpassen?", "Stop editing?"),
+             tr("Je wijzigingen zijn nog niet toegepast. Ze gaan verloren.",
+                "Your changes have not been applied yet. They are lost."),
+             tr("Verder met aanpassen", "Keep editing"), tr("Sluiten zonder toepassen", "Close without applying"));
+    return 1;
+}
+
 static void on_ad_ok(lv_event_t * e) {
     (void)e;
     const char * url = ad_url ? lv_textarea_get_text(ad_url) : "";
@@ -296,19 +343,11 @@ void open_cal_add_modal(lv_event_t * e) {
                              "The Agenda app from the ToonStore is on this Toon. You can take over its calendars."));
     ui_form_group_end(&go);
 
-    int mx, mw;
-    lv_obj_t * mp = ui_form_custom(&f, 1, 22, &mx, &mw);       /* the message line, above the buttons */
-    ad_msg = lv_label_create(mp);
-    lv_obj_set_width(ad_msg, SX(mw));
-    lv_label_set_long_mode(ad_msg, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(ad_msg, SF(16), 0);
-    lv_label_set_text(ad_msg, "");
-    lv_obj_align(ad_msg, LV_ALIGN_TOP_LEFT, SX(mx), SY(f.y));
-
     ui_form_btn_t bb[2] = { { tr("Annuleren", "Cancel"), 160, on_ad_cancel, NULL, 0 },
                             { tr("Toevoegen", "Add"), 180, on_ad_ok, NULL, 0 } };
-    ui_form_buttons(&f, bb, 2, NULL);
+    ad_msg = ui_form_buttons_msg(&f, bb, 2, NULL);              /* right under the blocks, an error beside Toevoegen */
     ui_form_end(&f);
+    modal_set_close_ask(ad_ask_close);
 
     ad_pick = lv_textarea_create(p);                            /* the Home Assistant picker writes the choice here */
     lv_obj_add_flag(ad_pick, LV_OBJ_FLAG_HIDDEN);
@@ -385,18 +424,15 @@ void open_cal_edit_modal(int feed) {
     ui_form_group_end(&gc);
 
     ui_form_cols(&f, 1);
-    int mx, mw;
-    lv_obj_t * mp = ui_form_custom(&f, 1, 22, &mx, &mw);
-    ed_msg = lv_label_create(mp);
-    lv_obj_set_width(ed_msg, SX(mw));
-    lv_label_set_long_mode(ed_msg, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(ed_msg, SF(16), 0);
-    lv_label_set_text(ed_msg, "");
-    lv_obj_align(ed_msg, LV_ALIGN_TOP_LEFT, SX(mx), SY(f.y));
     ui_form_btn_t bb[2] = { { tr("Verwijderen", "Remove"), 170, on_ed_cancel_del, NULL, UI_BAD_BG },
                             { tr("Toepassen", "Apply"), 180, on_ed_apply, NULL, 0 } };
-    ui_form_buttons(&f, bb, 2, NULL);
+    ed_msg = ui_form_buttons_msg(&f, bb, 2, NULL);              /* right under the blocks, an error beside Toepassen */
     ui_form_end(&f);
+    snprintf(ed_start[0], sizeof ed_start[0], "%s", ed_name ? lv_textarea_get_text(ed_name) : "");
+    snprintf(ed_start[1], sizeof ed_start[1], "%s", ed_url ? lv_textarea_get_text(ed_url) : "");
+    snprintf(ed_start[2], sizeof ed_start[2], "%s", ed_ha ? lv_textarea_get_text(ed_ha) : "");
+    ed_start_color = ui_form_colors_get(ed_colors);
+    modal_set_close_ask(ed_ask_close);
     forget_on_delete(ed_name, &ed_name); forget_on_delete(ed_url, &ed_url); forget_on_delete(ed_ha, &ed_ha);
     forget_on_delete(ed_colors, &ed_colors); forget_on_delete(ed_msg, &ed_msg);
 }
@@ -443,8 +479,9 @@ static void page_agenda(lv_obj_t * page, int W) {
     ui_form_t f = ui_form_begin(page, 0, 0, W);
     ui_form_cols(&f, 2);
     ui_form_t gl = ui_form_group_begin(&f, 1, tr("AGENDA'S", "CALENDARS"));
-    cal_list = ui_form_list(&gl, 1, 3, tr("Nog geen agenda toegevoegd", "No calendar added yet"),
-                            tr("Aanpassen", "Edit"), on_cal_edit, on_cal_del);
+    g_cal_rows = cal_count() > CAL_LIST_MIN_ROWS ? cal_count() : CAL_LIST_MIN_ROWS;   /* grows downwards, no inner scroll */
+    cal_list = ui_form_list(&gl, 1, g_cal_rows, tr("Nog geen agenda toegevoegd", "No calendar added yet"),
+                            NULL, on_cal_edit, on_cal_del);                       /* NULL: a pencil, not "Aanpassen" */
     forget_on_delete(cal_list, &cal_list);
     ui_form_btn_t ab[1] = { { tr("Agenda toevoegen", "Add calendar"), 220, open_cal_add_modal, NULL, 0 } };
     ui_form_buttons(&gl, ab, 1, NULL);
@@ -522,11 +559,17 @@ void open_calendar_modal(lv_event_t * e) {
     names[0] = tr("Agenda", "Calendar"); names[1] = tr("Meldingen", "Notifications");
     cal_list = cal_lead = cal_sw_notify = NULL;
     cal_prev_box = cal_prev_cap = cal_prev_lbl = NULL;
-    ui_tabs_create(&g_cal_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 6 - 56, names, 2);   /* the "Open agenda" row fits under the tabs */
-    page_agenda(g_cal_tabs.page[0], W);
+    ui_tabs_create(&g_cal_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 6 - 78, names, 2);   /* the "Open agenda" row fits under the tabs */
+    g_cal_page0 = g_cal_tabs.page[0];
+    g_cal_w = W;
+    forget_on_delete(g_cal_page0, &g_cal_page0);
+    lv_obj_add_flag(g_cal_page0, LV_OBJ_FLAG_SCROLLABLE);   /* only with more calendars than fit: the list grows downwards */
+    lv_obj_set_scroll_dir(g_cal_page0, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(g_cal_page0, LV_SCROLLBAR_MODE_AUTO);
+    page_agenda(g_cal_page0, W);
     page_notify(g_cal_tabs.page[1], W);
 
-    ui_form_t fb = ui_form_begin(p, 4, DESIGN_VER - 62, W);     /* bottom right, under both tabs */
+    ui_form_t fb = ui_form_begin(p, 4, DESIGN_VER - 74, W);     /* bottom right, under both tabs, in view on a Toon 1 */
     ui_form_btn_t ob[1] = { { tr("Open agenda", "Open calendar"), 200, on_cal_open_click, NULL, UI_FORM_BTN_SEC } };
     ui_form_buttons(&fb, ob, 1, NULL);
     ui_form_end(&fb);

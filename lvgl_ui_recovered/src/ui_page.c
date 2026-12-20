@@ -114,6 +114,7 @@ ui_page_t ui_page_create(const char * title, unsigned flags)
     lv_obj_set_size(p.header, DISP_HOR, hdr_h);
     lv_obj_align(p.header, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_clear_flag(p.header, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(p.header, UI_PAGE_HEADER_FLAG);   /* a popup on the page keeps the header (and its X) on top */
 
     /* Close button: always top right. 70x50 (Toon 2) or 60x46 (Toon 1); the touch area is
      * widened so a thumb hits it. */
@@ -223,6 +224,15 @@ lv_obj_t * ui_page_add_button_ex(ui_page_t * p, const char * text, lv_event_cb_t
 lv_obj_t * ui_page_add_button(ui_page_t * p, const char * text, lv_event_cb_t cb, void * user_data)
 {
     return ui_page_add_button_ex(p, text, cb, user_data, UI_PAGE_BTN_NEUTRAL, 0);
+}
+
+void ui_page_raise_header(lv_obj_t * root)
+{
+    if (!root) return;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(root); i++) {
+        lv_obj_t * h = lv_obj_get_child(root, i);
+        if (lv_obj_has_flag(h, UI_PAGE_HEADER_FLAG)) { lv_obj_move_foreground(h); return; }
+    }
 }
 
 void ui_page_set_on_close(ui_page_t * p, int (*cb)(void *), void * user_data)

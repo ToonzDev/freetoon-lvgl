@@ -238,18 +238,9 @@ void open_boiler_remote_modal(lv_event_t * e) {
     ui_form_t row = ui_form_begin(p, 4, y_room > y_ket ? y_room : y_ket, W);
     ui_form_btn_t bt[1] = { { tr("Opslaan", "Save"), 200, on_br_save, NULL, 0 } };
     lv_obj_t * out[1];
-    ui_form_buttons(&row, bt, 1, out);
+    lbl_br_msg = ui_form_buttons_msg(&row, bt, 1, out);    /* the message beside Opslaan: the window fits without scrolling */
     br_btn_save = out[0];
     int y = ui_form_end(&row);
-
-    lbl_br_msg = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_br_msg, lv_color_hex(0xfbbf24), 0);
-    lv_obj_set_style_text_font(lbl_br_msg, SF(16), 0);
-    lv_obj_set_width(lbl_br_msg, SX(W));
-    lv_label_set_long_mode(lbl_br_msg, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(lbl_br_msg, "");
-    lv_obj_align(lbl_br_msg, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    y += 28;
 
     lbl_br_status = lv_label_create(p);
     lv_obj_set_style_text_color(lbl_br_status, lv_color_hex(THEME_TEXT_HI), 0);

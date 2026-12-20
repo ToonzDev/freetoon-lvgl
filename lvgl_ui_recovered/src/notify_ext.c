@@ -323,6 +323,11 @@ static void card_close(void) {
     pthread_mutex_unlock(&g_mtx);
 }
 
+#ifdef SIM
+/* sim `closetest`: a notification from outside covers every screen until OK (by design); close it like OK. */
+int notify_ext_sim_close(void) { int was = g_card != NULL; if (was) card_close(); return was; }
+#endif
+
 static void on_ok(lv_event_t * e) {
     (void)e;
     /* ToonChat posts ids starting "tc-": OK also clears its inbox entry (the
