@@ -599,7 +599,7 @@ int calendar_ics_normalize(const char * in, char * out, size_t n) {
     while (len > 0 && (in[len - 1] == ' ' || in[len - 1] == '\t' || in[len - 1] == '\r' || in[len - 1] == '\n')) len--;
     if (!len) return CAL_ICS_EMPTY;
     char u[300];
-    if (len >= sizeof u) len = sizeof u - 1;
+    if (len >= sizeof u) return CAL_ICS_BAD;   /* cut off, it would be stored as a broken link */
     memcpy(u, in, len);
     u[len] = 0;
     if (strchr(u, ' ') || strchr(u, ';') || strchr(u, ',')) return CAL_ICS_BAD;   /* the refresh splits on these */

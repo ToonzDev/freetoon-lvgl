@@ -10,7 +10,7 @@
  *
  * Nothing in the tab Agenda needs a Save button: every window applies with its own "Toevoegen" / "Toepassen".
  * A calendar's colour lives in settings.calendar_feed_style (calendar.c): a palette colour, Automatisch or
- * Geen ("000000": no bar). Choosing any colour switches settings.calendar_colors on, so the bars show with two
+ * Geen ("000000": no bar). Choosing a palette colour (not Automatisch or Geen) switches settings.calendar_colors on, so the bars show with two
  * or more calendars.
  */
 #include "screens.h"
@@ -131,7 +131,11 @@ static void cal_changed(int chose_colour) {
 }
 
 static void cal_remove_feed(int feed) {
-    if (feed == 0) settings.calendar_ha_entity[0] = 0;
+    if (feed == 0) {
+        settings.calendar_ha_entity[0] = 0;
+        calendar_set_feed_color(0, -1);      /* a next HA calendar starts without this one's colour and name */
+        calendar_set_feed_name(0, "");
+    }
     else calendar_ics_remove(feed);
     settings_save();
     calendar_refresh_async();
@@ -183,7 +187,7 @@ static void on_ad_ha_picked(lv_event_t * e) {                   /* the picker wr
     snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "%s", v);
     int c = ad_colors ? ui_form_colors_get(ad_colors) : -1;
     calendar_set_feed_color(0, c);
-    cal_changed(c != CAL_COLOR_NONE);
+    cal_changed(c >= 0);                 /* only a palette colour switches the bars on; Automatisch and Geen do not */
     modal_close(NULL);                                          /* the Add window */
 }
 static void on_ad_pick_ha(lv_event_t * e) {
@@ -223,7 +227,7 @@ static void on_ad_import(lv_event_t * e) {
             p = q + 1;
         }
     }
-    if (added > 0) { cal_changed(1); modal_close(NULL); }
+    if (added > 0) { cal_changed(0); modal_close(NULL); }   /* imported with the automatic colour: the bars setting stays */
     else set_msg(ad_msg, tr("Alle agenda's uit de Agenda-app staan er al.", "All calendars of the Agenda app are already here."));
 }
 
@@ -238,7 +242,7 @@ static void on_ad_ok(lv_event_t * e) {
     if (nm && nm[0]) calendar_set_feed_name(r, nm);
     int c = ad_colors ? ui_form_colors_get(ad_colors) : -1;
     calendar_set_feed_color(r, c);
-    cal_changed(c != CAL_COLOR_NONE);
+    cal_changed(c >= 0);                 /* only a palette colour switches the bars on; Automatisch and Geen do not */
     modal_close(NULL);
 }
 
@@ -333,7 +337,7 @@ static void on_ed_apply(lv_event_t * e) {
     }
     int c = ed_colors ? ui_form_colors_get(ed_colors) : -1;
     calendar_set_feed_color(ed_feed, c);
-    cal_changed(c != CAL_COLOR_NONE);
+    cal_changed(c >= 0);                 /* only a palette colour switches the bars on; Automatisch and Geen do not */
     modal_close(NULL);
 }
 

@@ -3183,6 +3183,11 @@ static int sim_formstest(const char * dir) {
     lv_textarea_set_text(settings_calendar_sim_obj(4), "not a link");
     settings_calendar_sim_add_ok(); pump(5);
     fo_check(lv_label_get_text(settings_calendar_sim_obj(6))[0] && calendar_ics_count() == 1, "a wrong link: a message and nothing added", "calendar");
+    {
+        char lng[340] = "https://example.org/";
+        while (strlen(lng) < 320) strcat(lng, "abcdefghij");
+        fo_check(calendar_ics_add(lng) == CAL_ICS_BAD && calendar_ics_count() == 1, "a link too long to store whole is refused, not cut off", "calendar");
+    }
     lv_textarea_set_text(settings_calendar_sim_obj(3), "Club");
     lv_textarea_set_text(settings_calendar_sim_obj(4), "webcal://example.org/club.ics");
     ui_form_colors_set(settings_calendar_sim_obj(5), CAL_COLOR_NONE);
@@ -3223,7 +3228,15 @@ static int sim_formstest(const char * dir) {
         fo_check(!strcmp(nm, "Kantoor") && !strcmp(u, "https://example.org/office.ics") && calendar_feed_color_index(1) == 5,
                  "Toepassen stores name, link and colour", "calendar");
     }
+    settings.calendar_colors = 0;
+    open_cal_edit_modal(1); pump(30);
+    ui_form_colors_set(settings_calendar_sim_obj(9), -1);
+    settings_calendar_sim_edit_apply(); pump(30);
+    fo_check(settings.calendar_colors == 0, "Automatisch does not switch the bars on", "calendar");
+    settings.calendar_colors = 1;
     snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "calendar.gezin");
+    calendar_set_feed_color(0, 2);
+    calendar_set_feed_name(0, "Gezin");
     open_cal_edit_modal(0); pump(30);
     fo_layout("calendar edit, Home Assistant");
     fo_check(!strcmp(fo_text(settings_calendar_sim_obj(14)), "calendar.gezin"), "the Home Assistant edit window shows the calendar name", "calendar");
@@ -3234,6 +3247,10 @@ static int sim_formstest(const char * dir) {
     fo_check(calendar_ics_count() == 2 && lv_obj_get_child_cnt(settings_calendar_sim_obj(0)) == 3, "removing a link leaves two links and a list of three rows", "calendar");
     settings_calendar_sim_remove(0); pump(5);
     fo_check(!settings.calendar_ha_entity[0] && lv_obj_get_child_cnt(settings_calendar_sim_obj(0)) == 2, "removing Home Assistant empties its entity", "calendar");
+    {
+        char nm[32]; calendar_feed_name(0, nm, sizeof nm);
+        fo_check(calendar_feed_color_index(0) != 2 && !nm[0], "removing Home Assistant drops its colour and name", "calendar");
+    }
     settings.ha_host[0] = 0; settings.calendar_ics_url[0] = 0; settings.calendar_feed_style[0] = 0;
     settings.calendar_ha_entity[0] = 0; settings.calendar_colors = 0; settings.calendar_notify_enabled = 0;
     settings.calendar_notify_lead_min = 15;
