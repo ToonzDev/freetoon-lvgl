@@ -936,15 +936,19 @@ CFG
     echo "  • Settings → Integrations: configure P1 / Itho / HA"
 }
 
-# Runs on the Toon (locally or via ssh). Removes every active inittab row that
-# runs from /mnt/data/integrations/ via inittab_edit.sh drop_safe (which only
-# drops rows really pointing there), stops the integrations, and deletes the
-# folder only when no such row is left (no respawn loop on a deleted binary).
-# Without an engine that knows drop_safe, integrations are kept.
-# D is built in two steps: the literal path with its trailing slash in this
-# sh -c's own command line matched the pkill -f pattern below, and pkill
-# (where it exists, e.g. busybox with pkill) killed this cleanup itself.
-INTEG_CLEANUP='E=/mnt/data/inittab_edit.sh; D=/mnt/data/integrations; D="$D/"
+# Runs on the Toon (locally or via ssh). Removes every active inittab row of a
+# Marketplace app via inittab_edit.sh drop_safe (which only drops rows really
+# containing D), stops the integrations, and deletes the folder only when no
+# such row is left (no respawn loop on a deleted binary). Without an engine
+# that knows drop_safe, integrations are kept.
+# D has no trailing slash on purpose: since #79 an app's row runs
+# "/bin/sh /mnt/data/integrations-install.sh run <id>", before that
+# "/mnt/data/integrations/<id>/...". "/mnt/data/integrations/" missed the new
+# rows, which stayed after an uninstall (seen on .16, 2026-12-20).
+# D is built in two steps: the literal path in this sh -c's own command line
+# matched the pkill -f pattern below, and pkill (where it exists, e.g. busybox
+# with pkill) killed this cleanup itself.
+INTEG_CLEANUP='E=/mnt/data/inittab_edit.sh; D=/mnt/data/integ; D="${D}rations"
 if [ -x "$E" ] && grep -q drop_safe "$E" 2>/dev/null; then
     for id in $(grep -v "^#" /etc/inittab 2>/dev/null | grep -F "$D" | cut -d: -f1); do
         [ -n "$id" ] && { echo "  removing integration row $id"; "$E" drop_safe "$id" "$D" || true; }
@@ -953,6 +957,7 @@ fi
 # init stops processes whose rows were dropped; pkill is a bonus where it exists
 # (not on Toon 1). [/] keeps the pattern from matching this sh -c itself.
 pkill -9 -f "[/]mnt/data/integrations/" 2>/dev/null || true
+pkill -9 -f "[i]ntegrations-install.sh run" 2>/dev/null || true
 if grep -v "^#" /etc/inittab 2>/dev/null | grep -qF "$D"; then
     echo "  WARNING: integration inittab rows left; keeping /mnt/data/integrations"
 elif [ -d /mnt/data/integrations ]; then

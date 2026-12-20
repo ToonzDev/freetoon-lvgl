@@ -91,8 +91,16 @@ validate_inittab() {
 }
 
 commit_inittab() {
-    _orig_lines=$(wc -l < "$INITTAB" 2>/dev/null || echo 0)
-    _new_lines=$(wc -l < "$TMP_FILE" 2>/dev/null || echo 0)
+    # Runs of empty lines (left by many earlier installs and edits) become one,
+    # so the rows stay readable on one screen.
+    if [ -f "$TMP_FILE" ]; then
+        awk '/^[ \t]*$/ { if (blank) next; blank = 1; print ""; next } { blank = 0; print $0 }' \
+            "$TMP_FILE" > "$TMP_FILE.sq" 2>/dev/null && [ -s "$TMP_FILE.sq" ] \
+            && mv -f "$TMP_FILE.sq" "$TMP_FILE" || rm -f "$TMP_FILE.sq" 2>/dev/null
+    fi
+    # Counted without empty lines: squeezing them is no "massive change".
+    _orig_lines=$(awk 'NF { n++ } END { print n + 0 }' "$INITTAB" 2>/dev/null); _orig_lines=${_orig_lines:-0}
+    _new_lines=$(awk 'NF { n++ } END { print n + 0 }' "$TMP_FILE" 2>/dev/null); _new_lines=${_new_lines:-0}
 
     # Validate temp file
     if ! validate_inittab "$TMP_FILE"; then
