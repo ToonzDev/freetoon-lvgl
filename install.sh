@@ -1030,36 +1030,38 @@ do_uninstall() {
     # Boiler serial capture (#64): stop it and drop its HCBv2 hook block
     # BEFORE the tap is deleted (a happ_thermstat respawn must not look for it).
     remote "[ -f /mnt/data/ketellog.sh ] && sh /mnt/data/ketellog.sh stop >/dev/null 2>&1; rm -f /qmf/www/freetoon-ketellog.txt /var/volatile/tmp/ketellog.txt /var/volatile/tmp/ketellog.txt.old /mnt/data/ketellog.sh /mnt/data/libttysniff.so; true"
-    remote "rm -f /mnt/data/toonui /mnt/data/inittab_edit.sh /mnt/data/ui_launcher.sh /mnt/data/companion_gate.sh /mnt/data/toonvnc.sh /mnt/data/ot_mode_switch.sh /mnt/data/fbvnc_input /mnt/data/ui_choice /mnt/data/toonvnc.plain /mnt/data/toonui.cfg /mnt/data/homey.key"
+    remote "rm -f /mnt/data/toonui /mnt/data/inittab_edit.sh /mnt/data/ui_launcher.sh /mnt/data/companion_gate.sh /mnt/data/toonvnc.sh /mnt/data/ot_mode_switch.sh /mnt/data/fbvnc_input /mnt/data/ui_choice /mnt/data/toonvnc.plain"
     remote "rm -rf /mnt/data/pwa"
     # FreeToon on ReToon (#121): the boot script in ReToon's folder (ReToon
     # then starts its own UI again), the parked copy and the Z-Wave driver.
     remote "H=/mnt/data/freetoon-retoon/freetoon-retoon.sh; if [ -f \$H ]; then sh \$H remove; else rm -f /mnt/data/toon-os/bootscripts/99-freetoon.sh; fi; killall freetoon_zwave 2>/dev/null; rm -rf /mnt/data/freetoon-retoon; rm -f /mnt/data/freetoon_zwave; true"
-    # Everything else FreeToon put or wrote on /mnt/data: helper binaries, the
-    # bridge configs, its own settings stores (layouts, tokens) and the
-    # downloads. Only FreeToon's own names are listed: files of the stock
-    # software and of the Toon Software Collective (/mnt/data/tsc) stay.
-    # Three things stay on purpose, so a reinstall picks them up again:
-    #  - /mnt/data/freetoon_hist: FreeToon's own statistics, the only copy of
-    #    a period on ReToon (nothing writes that back into the Toon's own
-    #    files yet, backlog #126);
-    #  - /mnt/data/freetoon_zwave.cfg: the devices paired with FreeToon's own
-    #    Z-Wave driver;
-    #  - /mnt/data/freetoon_rrd_backup: copies of the Toon's own statistics
-    #    files from before FreeToon repaired them.
+    # The rest of FreeToon's programs, downloads, caches and logs. Only
+    # FreeToon's own names are listed: files of the stock software and of the
+    # Toon Software Collective (/mnt/data/tsc) stay.
+    # The user's settings and data STAY, as with the Freetoon app's uninstall,
+    # so a reinstall comes back as it was (2026-12-20: an uninstall test wiped
+    # a user's layouts, Home Assistant key and Telegram token):
+    #  - settings: toonui.cfg, toonui_layout.cfg, ha.cfg, mqtt.cfg, homey.key,
+    #    doorbell.token, p1bridge.conf, vent.conf, ha_lights.conf,
+    #    ha_devices.conf, freetoon_rrd_*.cfg, touch_linear, toonui_telegram_chats.txt
+    #    and the switch files (freetoon_zwave_use/_off, freetoon_boxtalk,
+    #    freetoon_retoon_*);
+    #  - data: freetoon_hist (own statistics, the only copy of a ReToon period,
+    #    #126), freetoon_zwave.cfg (paired devices), freetoon_rrd_backup,
+    #    the message inbox and the small history files (*hist.bin, solar,
+    #    day base).
+    # To remove those too, delete them by hand (README, "Switching back and
+    # uninstalling").
     remote "killall p1bridge quby_bridge x11vnc 2>/dev/null; cd /mnt/data 2>/dev/null || exit 0; \
         rm -f p1bridge quby_bridge wastefetch x11vnc integrations-install.sh \
-              p1bridge.conf vent.conf ha.cfg mqtt.cfg ha_lights.conf ha_devices.conf ha_trackers.dat \
-              toonui.cfg.new toonui_layout.cfg toonui_inbox.txt freetoon_msgs.json doorbell.token packages.json \
-              freetoon_zwave_use freetoon_zwave_off freetoon_boxtalk \
-              freetoon_retoon_enable freetoon_retoon_client freetoon_solar_acc.dat \
-              freetoon_rrd_solardev.cfg freetoon_rrd_meterdev.cfg freetoon_daybase.txt \
-              freetoon_preshist.bin freetoon_preshist.bin.tmp freetoon_airhist.bin freetoon_airhist.bin.tmp \
-              wastedates.ics wastedates.ics.new touch_linear qtlog .freetoon_dl.* 2>/dev/null; \
+              ha_trackers.dat toonui.cfg.new packages.json \
+              freetoon_preshist.bin.tmp freetoon_airhist.bin.tmp \
+              wastedates.ics wastedates.ics.new qtlog .freetoon_dl.* 2>/dev/null; \
         rm -rf x11vnc-bundle waste_plugins .freetoon_dl.* 2>/dev/null; \
         rm -f /var/volatile/tmp/toonui.log /var/volatile/tmp/x11vnc.log 2>/dev/null; true"
     remote "kill -HUP 1 2>/dev/null || telinit q 2>/dev/null || true"
     echo "Uninstalled. Stock qt-gui takes over on next launcher cycle."
+    echo "Your FreeToon settings (toonui.cfg, layouts, integration keys) are kept in /mnt/data for a reinstall."
 }
 
 # From a PC to a Toon that runs ReToon: refused. This script does the stock

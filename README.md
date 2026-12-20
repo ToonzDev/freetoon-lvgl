@@ -197,15 +197,22 @@ The stock Eneco software stays untouched on the Toon.
 
   From a PC with this repository: `TOON_HOST=<ip> ./install.sh --uninstall`.
 
-Uninstall deletes what FreeToon wrote to `/mnt/data`: the helper binaries, the bridge and integration configs, layouts and tokens.
+Uninstall deletes FreeToon's programs, scripts, Marketplace apps, downloads and logs from `/mnt/data`.
 Files of the stock software and of the Toon Software Collective (`/mnt/data/tsc`) are not touched.
-Three things stay on purpose, so a reinstall picks them up again:
+Your settings and data stay, both with the app and with `install.sh`, so a reinstall comes back as it was:
 
+* settings: `toonui.cfg`, `toonui_layout.cfg` (layouts), `ha.cfg`, `mqtt.cfg`, `homey.key`, `doorbell.token`, the bridge and device configs (`*.conf`) and the Telegram chats;
 * `/mnt/data/freetoon_hist`: FreeToon's own statistics history;
 * `/mnt/data/freetoon_zwave.cfg`: the devices paired with FreeToon's own Z-Wave driver;
 * `/mnt/data/freetoon_rrd_backup`: copies of the Toon's own statistics files from before FreeToon repaired them.
 
-You can remove these manually: `rm -rf /mnt/data/freetoon_hist /mnt/data/freetoon_zwave.cfg /mnt/data/freetoon_rrd_backup`.
+To remove everything, delete these by hand after the uninstall:
+
+```bash
+cd /mnt/data && rm -rf toonui.cfg toonui_layout.cfg ha.cfg mqtt.cfg homey.key doorbell.token \
+  p1bridge.conf vent.conf ha_lights.conf ha_devices.conf toonui_telegram_chats.txt toonui_inbox.txt \
+  freetoon_* touch_linear
+```
 
 ## Install
 
