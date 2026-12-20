@@ -4104,6 +4104,8 @@ lv_obj_t * screen_home_create(void) {
     int rain3 = 0;
     const layout_tile_t * Lr3 = layout_find(LT_RAINFALL);
     if (Lr3 && Lr3->page == 2 && Lr3->visible) rain3 = 1;
+    const layout_tile_t * Le3 = layout_find(LT_ENERGYFLOW);       /* Energiestroom may live on page 3 too */
+    if (Le3 && Le3->page == 2 && Le3->visible) rain3 = 1;
     if (g_p3_count > 0 || rain3) {
         home_page2 = lv_obj_create(scr_root);
         ui_obj_set_style_border_width(home_page2, 0, 0);
@@ -4334,6 +4336,19 @@ lv_obj_t * screen_home_create(void) {
     ui_obj_add_flag(tile_rain, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(tile_rain, open_forecast, LV_EVENT_CLICKED, NULL);
     if (!rt_show) ui_obj_add_flag(tile_rain, LV_OBJ_FLAG_HIDDEN);
+
+    /* Energiestroom on page 2 or 3: it was built on the screen (before the page overlays
+     * exist); move it onto its page, at the same place (the overlays cover the whole screen),
+     * under the page's pencil. */
+    {
+        const layout_tile_t * Le = layout_find(LT_ENERGYFLOW);
+        lv_obj_t * ep = !tile_eflow || !Le ? NULL
+                      : Le->page == 1 ? home_page1 : (Le->page == 2 ? home_page2 : NULL);
+        if (ep) {
+            lv_obj_set_parent(tile_eflow, ep);
+            if (Le->page < LAYOUT_PAGES && page_edit_btn[Le->page]) lv_obj_move_foreground(page_edit_btn[Le->page]);
+        }
+    }
 
     /* The rain block fills the card, a few px in from the rounded corners. It is not clickable,
      * so a tap on it opens the weather screen (the tile's own click). */

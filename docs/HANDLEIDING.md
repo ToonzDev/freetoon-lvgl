@@ -108,7 +108,7 @@ De stipjes rechtsonder laten zien op welke pagina je bent.
 
 ### Pagina 2 en 3
 
-Pagina 2 (en een optionele pagina 3) bevat **Integratie-tegels**. Dat zijn tegels die je zelf koppelt aan een app uit de Marketplace, een apparaat uit Home Assistant of Domoticz, of de WiFi-QR-code. Een lege tegel toont **"Tik om te koppelen"**.
+Pagina 2 (en een optionele pagina 3) bevat **Integratie-tegels**. Dat zijn tegels die je zelf koppelt aan een app uit de Marketplace, een apparaat uit Home Assistant of Domoticz, of de WiFi-QR-code. Een lege tegel toont **"Tik om te koppelen"**. Daarnaast kunnen op pagina 2 en 3 de tegels **Neerslag** en **Energiestroom** staan (elk één keer, op een pagina naar keuze).
 
 Met het **potlood** rechtsboven open je de [indeling](#3-de-indeling-aanpassen) van die pagina.
 

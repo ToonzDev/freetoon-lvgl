@@ -166,9 +166,9 @@ static lv_obj_t * preset_list;               /* scrollable list inside preset_mg
 static lv_obj_t * name_modal;                /* keyboard modal for "Opslaan als…" */
 static lv_obj_t * name_ta;                   /* its text area */
 
-/* Tile types offerable in the insert palette, per page. Page 2 only renders
- * integration slots and the rain tile (layout_type_fits_page): offering e.g.
- * the news ticker there put it on page 1, over the page-1 tiles. */
+/* Tile types offerable in the insert palette, per page. Pages 2 and 3 only render
+ * integration slots, the rain tile and Energiestroom (layout_type_fits_page):
+ * offering e.g. the news ticker there put it on page 1, over the page-1 tiles. */
 static const int PALETTE[] = {
     LT_CLOCK, LT_THERMOSTAT, LT_FORECAST, LT_RAINFALL, LT_NEWS_TICKER, LT_NEWS_SUMMARY, LT_CALENDAR,
     LT_ENERGY, LT_WATER, LT_VENT, LT_FAMILY, LT_WASTE, LT_LIGHTS, LT_SONOS, LT_SMARTPLUG,
@@ -178,7 +178,7 @@ static const int PALETTE[] = {
 #endif
 };
 #define N_PALETTE ((int)(sizeof PALETTE / sizeof PALETTE[0]))
-static const int PALETTE_P2[] = { LT_SLOT, LT_RAINFALL };
+static const int PALETTE_P2[] = { LT_SLOT, LT_RAINFALL, LT_ENERGYFLOW };
 #define N_PALETTE_P2 ((int)(sizeof PALETTE_P2 / sizeof PALETTE_P2[0]))
 
 static const uint32_t TYPE_COL[LT_COUNT] = {

@@ -268,7 +268,7 @@ void layout_cell_px(int col, int row, int w, int h,
  * layout_find(). */
 int layout_type_fits_page(int type, int page) {
     if (page == 0) return 1;            /* LT_SLOT too: home Integratie tiles (TILE_SLOT_HOME_*) */
-    if (page == 1 || page == 2) return type == LT_SLOT || type == LT_RAINFALL;
+    if (page == 1 || page == 2) return type == LT_SLOT || type == LT_RAINFALL || type == LT_ENERGYFLOW;
     return 0;
 }
 
