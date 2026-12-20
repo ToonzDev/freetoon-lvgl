@@ -123,6 +123,7 @@ void screen_dim_layout_editor_show(void);
 int  screen_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch);
 lv_obj_t * screen_layout_editor_sim_obj(int which);
 lv_obj_t * screen_layout_editor_sim_popup_btn(int i);
+void screen_layout_editor_sim_add(void);           /* sim: open the "+ Tegel" list */
 const char * screen_layout_editor_sim_subtitle(void);
 int  screen_layout_editor_sim_tile(int i, int * col, int * row, int * w, int * h);
 int  screen_layout_editor_sim_count(void);
@@ -130,6 +131,7 @@ int  screen_layout_editor_sim_page(void);
 int  screen_dim_layout_editor_sim_geo(int * x0, int * y0, int * cw, int * ch);
 lv_obj_t * screen_dim_layout_editor_sim_obj(int which);
 lv_obj_t * screen_dim_layout_editor_sim_popup_btn(int i);
+void screen_dim_layout_editor_sim_add(void);       /* sim: open the "+ Tegel" list */
 const char * screen_dim_layout_editor_sim_subtitle(void);
 int  screen_dim_layout_editor_sim_block(int i, int * col, int * row, int * w, int * h);
 #endif

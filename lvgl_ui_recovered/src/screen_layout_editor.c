@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>   /* free() for the rotation texts (the web build does not get it from lvgl.h) */
 #include <string.h>
+#include <strings.h>
 #include <stdint.h>
 #include <math.h>
 #include <unistd.h>
@@ -514,8 +515,20 @@ static void populate_types(void) {
         if (edit.tiles[k].type == LT_SLOT && edit.tiles[k].visible &&
             edit.tiles[k].page == edit_page && k != replace_idx) slots_here++;
     int slots_max = edit_page == 0 ? TILE_SLOT_HOME_N : edit_page == 1 ? TILE_SLOT_P1_N : TILE_SLOT_P3_N;
+    /* A-Z by the name shown (in the current language), so a type such as
+     * "Thermostaat (rond)" is found next to "Thermostaat" instead of far down
+     * an unsorted list that needs scrolling. */
+    int sorted[N_PALETTE];
     for (int p = 0; p < npal; p++) {
-        int type = pal[p];
+        int k = p;
+        while (k > 0 && strcasecmp(layout_type_name(sorted[k - 1]), layout_type_name(pal[p])) > 0) {
+            sorted[k] = sorted[k - 1];
+            k--;
+        }
+        sorted[k] = pal[p];
+    }
+    for (int p = 0; p < npal; p++) {
+        int type = sorted[p];
         int visible_any = 0;       /* every type but the slot is ONE object on the home screen */
         int hidden_on_page = 0;
         for (int k = 0; k < edit.count; k++) {
@@ -555,6 +568,15 @@ static void populate_types(void) {
         for (int k = 0; k < ni && g_pick_n < MAX_INSTALLED_INTEGRATIONS; k++) {
             const integration_meta_t * m = tile_slots_integration_at(order[k]);
             if (!m || !m->id[0]) continue;
+            if (g_pick_n == 0) {
+                /* The apps as a group of their own under the A-Z types, with a heading
+                 * on a line of its own (full width breaks the wrapping row). */
+                lv_obj_t * h = lv_label_create(type_grid);
+                lv_obj_set_width(h, LV_PCT(100));
+                lv_label_set_text(h, tr("Marketplace-apps", "Marketplace apps"));
+                lv_obj_set_style_text_color(h, lv_color_hex(0xccddee), 0);
+                lv_obj_set_style_pad_top(h, added ? 8 : 0, 0);
+            }
             snprintf(g_pick_ids[g_pick_n], sizeof g_pick_ids[0], "%s", m->id);
             lv_obj_t * b = lv_btn_create(type_grid);
             lv_obj_set_size(b, SCR_W * 72 / 100 / 3 - 18, 52);
@@ -687,6 +709,8 @@ static void on_add(lv_event_t * e) {
     lv_obj_set_style_border_width(type_grid, 0, 0);
     lv_obj_set_style_pad_all(type_grid, 2, 0);
     lv_obj_set_flex_flow(type_grid, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_scrollbar_mode(type_grid, LV_SCROLLBAR_MODE_AUTO); /* a bar whenever the list is longer than the window */
+    lv_obj_set_scroll_dir(type_grid, LV_DIR_VER);                 /* up and down only: no empty sideways bar */
     populate_types();
 
     lv_obj_t * close = lv_btn_create(chooser);
@@ -1275,3 +1299,5 @@ int screen_layout_editor_sim_tile(int i, int * col, int * row, int * w, int * h)
 int screen_layout_editor_sim_count(void) { return modal ? edit.count : -1; }
 int screen_layout_editor_sim_page(void) { return modal ? edit_page : -1; }
 #endif
+/* For the simulator: open the "+ Tegel" list of the open editor. */
+void screen_layout_editor_sim_add(void) { if (modal) on_add(NULL); }

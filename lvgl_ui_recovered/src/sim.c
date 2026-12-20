@@ -4181,6 +4181,21 @@ int main(int argc, char ** argv) {
         return sim_settingstest(dir);
     }
     if (!strcmp(mode, "layouttest")) return sim_layouttest(argc > 2 ? argv[2] : NULL);
+    /* `toonui-sim addlist <dir>`: the "+ Tegel" list of the home and the dim editor, as pictures. */
+    if (!strcmp(mode, "addlist")) {
+        const char * dir = argc > 2 ? argv[2] : "/tmp";
+        char p[300];
+        ui_init(); pump(30);
+        screen_layout_editor_show(); pump(30);
+        screen_layout_editor_sim_add(); pump(30);
+        snprintf(p, sizeof p, "%s/addlist_home.ppm", dir); dump_ppm(p);
+        screen_layout_editor_close(); pump(10);
+        screen_dim_layout_editor_show(); pump(30);
+        screen_dim_layout_editor_sim_add(); pump(30);
+        snprintf(p, sizeof p, "%s/addlist_dim.ppm", dir); dump_ppm(p);
+        screen_dim_layout_editor_close(); pump(10);
+        return 0;
+    }
     if (!strcmp(mode, "formstest")) {
         const char * dir = (argc > 2) ? argv[2] : NULL;
         return sim_formstest(dir);

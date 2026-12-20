@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include <strings.h>
 
 #ifdef TOON1
 #  define SCR_W 800
@@ -475,9 +476,22 @@ static void open_add_modal(lv_event_t * e) {
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_add_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollbar_mode(grid, LV_SCROLLBAR_MODE_AUTO); /* a bar whenever the list is longer than the window */
+    lv_obj_set_scroll_dir(grid, LV_DIR_VER);                 /* up and down only: no empty sideways bar */
 
-    int hidden_count = 0;
+    /* A-Z by the name shown, as in the home editor's "+ Tegel" list. */
+    int sorted[DB_COUNT];
     for (int i = 0; i < DB_COUNT; i++) {
+        int k = i;
+        while (k > 0 && strcasecmp(dim_block_name(sorted[k - 1]), dim_block_name(i)) > 0) {
+            sorted[k] = sorted[k - 1];
+            k--;
+        }
+        sorted[k] = i;
+    }
+    int hidden_count = 0;
+    for (int s = 0; s < DB_COUNT; s++) {
+        int i = sorted[s];
 #ifdef TOON1
         if (i == DB_CLIMATE) continue;     /* Toon 1 has no humidity / air sensor */
 #endif
@@ -702,3 +716,5 @@ int screen_dim_layout_editor_sim_block(int i, int * col, int * row, int * w, int
     return edit_dim[i].visible;
 }
 #endif
+/* For the simulator: open the "+ Tegel" list of the open dim editor. */
+void screen_dim_layout_editor_sim_add(void) { if (modal) open_add_modal(NULL); }
