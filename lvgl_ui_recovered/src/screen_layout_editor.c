@@ -149,14 +149,16 @@ static void on_copy_p2(lv_event_t * e);  /* fwd */
 static void ed_msg(const char * text);   /* fwd: one line under the title */
 
 /* insert-palette size presets (grid units) */
+/* 0 x 0 = "Passend": every type is offered and gets its own size at a free spot (do_insert_fit). */
 static const struct { const char * name; const char * name_en; int w, h; } SIZES[] = {
+    { "Passend\nautomatisch", "Fit\nautomatic", 0, 0 },
     { "Klein\n3x2",  "Small\n3x2",  3, 2 },
     { "Half\n6x2",   "Half\n6x2",   6, 2 },
     { "Groot\n6x4",  "Large\n6x4",  6, 4 },
     { "Breed\n12x2", "Wide\n12x2", 12, 2 },
 };
 #define N_SIZES ((int)(sizeof SIZES / sizeof SIZES[0]))
-static int        pick_w = 3, pick_h = 2;   /* currently-selected insert size */
+static int        pick_w = 0, pick_h = 0;   /* currently-selected insert size (0 x 0: Passend) */
 static lv_obj_t * size_btns[N_SIZES];
 static lv_obj_t * type_grid;                 /* palette's type-button container */
 static lv_obj_t * preset_mgr;                /* "Indelingen" preset-manager modal */
@@ -490,6 +492,19 @@ static void do_insert(int type, int w, int h) {
     select_tile(i);
 }
 
+/* "Passend": the usual size (3x2) or what the type needs if that is more (Energiestroom 3x3,
+ * Weer 4x2), at the first free place. No free place that size: the type's smallest size.
+ * Not even that: as a fixed size, the other tiles move up for it (or "no room"). */
+static void do_insert_fit(int type) {
+    int mw, mh, c, r;
+    layout_type_min(type, &mw, &mh);
+    if (mw < 1) mw = 1;
+    if (mh < 1) mh = 1;
+    int w = mw > 3 ? mw : 3, h = mh > 2 ? mh : 2;
+    if (find_free_cell(-1, w, h, &c, &r)) { do_insert(type, w, h); return; }
+    do_insert(type, mw, mh);
+}
+
 static void close_chooser(void) {
     replace_idx = -1;
     if (chooser) { lv_obj_del(chooser); chooser = NULL; type_grid = NULL; }
@@ -541,7 +556,7 @@ static void populate_types(void) {
         if (type == LT_SLOT && slots_here >= slots_max) continue;   /* home 4, pages 2 and 3 12 each */
 
         int mw, mh; layout_type_min(type, &mw, &mh);
-        if (cur_w < mw || cur_h < mh) continue;   /* too small for this content */
+        if (cur_w && (cur_w < mw || cur_h < mh)) continue;   /* too small for this content (Passend: every type) */
         lv_obj_t * b = lv_btn_create(type_grid);
         lv_obj_set_size(b, SCR_W * 72 / 100 / 3 - 18, 52);
         lv_obj_set_style_bg_color(b, lv_color_hex(TYPE_COL[type % LT_COUNT]), 0);
@@ -562,7 +577,7 @@ static void populate_types(void) {
     int slot_ok = slots_here < slots_max;
     for (int p = 0; p < npal && slot_ok; p++) if (pal[p] == LT_SLOT) slot_ok = 2;
     int smw, smh; layout_type_min(LT_SLOT, &smw, &smh);
-    if (slot_ok == 2 && cur_w >= smw && cur_h >= smh) {
+    if (slot_ok == 2 && (!cur_w || (cur_w >= smw && cur_h >= smh))) {
         int order[MAX_INSTALLED_INTEGRATIONS];
         int ni = tile_slots_integration_sorted(order, MAX_INSTALLED_INTEGRATIONS);
         for (int k = 0; k < ni && g_pick_n < MAX_INSTALLED_INTEGRATIONS; k++) {
@@ -620,7 +635,7 @@ static void on_type_pick(lv_event_t * e) {
         return;
     }
     close_chooser();
-    do_insert(type, pick_w, pick_h);
+    if (!pick_w) do_insert_fit(type); else do_insert(type, pick_w, pick_h);
 }
 /* #57: an app from "+ Tegel": an Integratie tile already bound to it (or, when changing the
  * type of the selected tile, that tile becomes one). */
@@ -640,7 +655,7 @@ static void on_app_pick(lv_event_t * e) {
     }
     close_chooser();
     select_tile(-1);                           /* after the insert, the selection is the new tile */
-    do_insert(LT_SLOT, pick_w, pick_h);
+    if (!pick_w) do_insert_fit(LT_SLOT); else do_insert(LT_SLOT, pick_w, pick_h);
     if (sel >= 0 && sel < edit.count && edit.tiles[sel].type == LT_SLOT) {
         int i = sel;
         snprintf(g_bind[i], sizeof g_bind[i], "%s", id);
@@ -669,13 +684,13 @@ static void on_add(lv_event_t * e) {
     if (replace_idx >= 0)
         lv_label_set_text(title, tr("Kies nieuw type voor de geselecteerde tegel", "Pick new type for selected tile"));
     else
-        lv_label_set_text(title, tr("Tegel toevoegen  -  kies grootte, dan type", "Add tile  -  pick size, then type"));
+        lv_label_set_text(title, tr("Tegel toevoegen  -  kies een type", "Add tile  -  pick a type"));
     lv_obj_set_style_text_color(title, lv_color_hex(0xeaf2ff), 0);
     lv_obj_set_style_text_font(title, SF(14), 0);
 
     /* size row (only when adding, not when replacing type) */
     if (replace_idx < 0) {
-        pick_w = 3; pick_h = 2;
+        pick_w = 0; pick_h = 0;                 /* Passend */
         lv_obj_t * srow = lv_obj_create(chooser);
         lv_obj_set_width(srow, LV_PCT(100));
         lv_obj_set_height(srow, 70);
@@ -1298,6 +1313,14 @@ int screen_layout_editor_sim_tile(int i, int * col, int * row, int * w, int * h)
 }
 int screen_layout_editor_sim_count(void) { return modal ? edit.count : -1; }
 int screen_layout_editor_sim_page(void) { return modal ? edit_page : -1; }
-#endif
 /* For the simulator: open the "+ Tegel" list of the open editor. */
 void screen_layout_editor_sim_add(void) { if (modal) on_add(NULL); }
+/* For the simulator: pick a type in the open "+ Tegel" list (as a tap on its button). */
+void screen_layout_editor_sim_pick(int type) {
+    if (!chooser) return;
+    lv_event_t e;
+    lv_memset_00(&e, sizeof e);
+    e.user_data = (void *)(intptr_t)type;
+    on_type_pick(&e);
+}
+#endif

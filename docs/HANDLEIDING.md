@@ -134,7 +134,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 - **Een tegel selecteren:** tik erop. Sleep hem daarna naar een andere plek.
 - **Knoppen onderaan:**
   - **W− / W+ / H− / H+:** smaller, breder, lager of hoger.
-  - **+ Tegel:** kies eerst een grootte (Klein 3x2, Half 6x2, Groot 6x4, Breed 12x2), dan het type. Is er geen ruimte, dan schuiven de andere tegels op.
+  - **+ Tegel:** kies het type. Met **Passend** (staat al aan) krijgt de tegel zelf de grootte die hij nodig heeft (meestal 3x2, Energiestroom 3x3, Weer 4x2) op de eerste vrije plek; past dat nergens, dan zijn kleinste grootte. Wil je meteen een grote tegel, kies dan eerst Klein 3x2, Half 6x2, Groot 6x4 of Breed 12x2. Is er geen ruimte, dan schuiven de andere tegels op. De types staan op alfabet, de Marketplace-apps eronder.
   - **Verberg** en **Verwijder:** een tegel tijdelijk of definitief weghalen.
   - **Pagina:** wisselt tussen pagina 1, 2 en 3.
   - **Indelingen:** bewaar verschillende indelingen onder een naam en wissel ertussen.

@@ -2847,6 +2847,28 @@ static void lt_dim_only(void) {
     screen_dim_layout_editor_close();
 }
 
+/* "+ Tegel" with "Passend": the type gets the size it needs at a free place. Energiestroom (3x3 at
+ * least) goes into the one free 3x3 hole; a clock on an almost empty page gets the usual 3x2. */
+static void lt_fit(void) {
+    const lt_box full[] = { { 0, 0, 12, 5 }, { 0, 5, 9, 3 } };      /* free: columns 9-11, rows 5-7 */
+    lt_open(&LT_HOME, full, 2);
+    screen_layout_editor_sim_add(); pump(10);
+    screen_layout_editor_sim_pick(LT_ENERGYFLOW); pump(10);
+    int c = -1, r = -1, w = 0, h = 0;
+    int ok = lt_home_pos(2, &c, &r, &w, &h);
+    lt_check(ok && c == 9 && r == 5 && w == 3 && h == 3, "Passend: Energiestroom fills the free 3x3 hole", "home");
+    lt_check(lt_home_pos(0, &c, &r, &w, &h) && c == 0 && r == 0 && w == 12 && h == 5, "Passend: the other tiles stay where they are", "home");
+    LT_HOME.close(); pump(10);
+
+    const lt_box corner[] = { { 9, 6, 3, 2 } };    /* one small tile, bottom right (0 tiles = the default layout) */
+    lt_open(&LT_HOME, corner, 1);
+    screen_layout_editor_sim_add(); pump(10);
+    screen_layout_editor_sim_pick(LT_CLOCK); pump(10);
+    ok = lt_home_pos(1, &c, &r, &w, &h);
+    lt_check(ok && c == 0 && r == 0 && w == 3 && h == 2, "Passend: a clock on an almost empty page is 3x2", "home");
+    LT_HOME.close(); pump(10);
+}
+
 static int sim_layouttest(const char * dir) {
     lt_dir = dir;
     ui_init();
@@ -2859,6 +2881,7 @@ static int sim_layouttest(const char * dir) {
     lt_misc(&LT_DIM);
     lt_session();
     lt_dim_only();
+    lt_fit();
     fprintf(stderr, "[layouttest] %d checks, %d failed\n", lt_n, lt_fail);
     return lt_fail ? 1 : 0;
 }

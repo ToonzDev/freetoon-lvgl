@@ -715,6 +715,6 @@ int screen_dim_layout_editor_sim_block(int i, int * col, int * row, int * w, int
     *col = edit_dim[i].col; *row = edit_dim[i].row; *w = edit_dim[i].w; *h = edit_dim[i].h;
     return edit_dim[i].visible;
 }
-#endif
 /* For the simulator: open the "+ Tegel" list of the open dim editor. */
 void screen_dim_layout_editor_sim_add(void) { if (modal) open_add_modal(NULL); }
+#endif
