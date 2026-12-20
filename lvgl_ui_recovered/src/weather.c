@@ -823,7 +823,7 @@ static int fetch_radar_image(int full) {
              full ? RADAR_FORECAST : RADAR_STILL_FRAMES - RADAR_HISTORY);
     /* -f: an HTTP error leaves the GIF on disk as it was (no error page in its place) */
     snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s -f -k -L --max-time 90 -A 'toonui/1.0' "   /* up to ~0.75 MB: allow a busy Toon 1 time */
+        "/usr/bin/curl -s -f " CURL_NOVERIFY "-L --max-time 90 -A 'toonui/1.0' "   /* up to ~0.75 MB: allow a busy Toon 1 time */
         "-o " WEATHER_RADAR_PART " '%s' && mv " WEATHER_RADAR_PART " " WEATHER_RADAR_FILE,
         url);
     /* what a failed fetch left behind must not pass for this one's first frame */

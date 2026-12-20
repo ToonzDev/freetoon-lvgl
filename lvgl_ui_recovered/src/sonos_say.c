@@ -2,6 +2,7 @@
  * sonos_say.c - see sonos_say.h.
  */
 #include "sonos_say.h"
+#include "http.h"   /* CURL_NOVERIFY */
 #include "settings.h"
 #include "i18n.h"
 
@@ -201,7 +202,7 @@ static int clip_to(const sonos_say_room_t * r, const char * json, char * why, si
     fputs(json, f);
     fclose(f);
     snprintf(cmd, sizeof cmd,
-             "curl -s -k -m 8 -X POST -H 'X-Sonos-Api-Key: " SONOS_LOCAL_API_KEY "' -H 'Content-Type: application/json' "
+             "curl -s " CURL_NOVERIFY "-m 8 -X POST -H 'X-Sonos-Api-Key: " SONOS_LOCAL_API_KEY "' -H 'Content-Type: application/json' "
              "--data-binary @%s https://%s:1443/api/v1/players/%s/audioClip 2>/dev/null", tmp, r->ip, r->uuid);
     run(cmd, resp, sizeof resp);
     unlink(tmp);
