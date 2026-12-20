@@ -765,8 +765,14 @@ static void * waste_thread(void * arg) {
                 fetch_afvalstromen() == 0)
                 ok = 1;
         }
-        waste_state.connected = ok;
+        /* A failed fetch (provider down, network not up yet) keeps the dates this Toon already
+         * has (the saved answer, or the last fetch): the tile went to "..." while the dates were
+         * still good and the waste screen still listed them (field report on 1.0.42). */
+        int have = 0;
+        for (int i = 0; i < WASTE_TYPES; i++) if (waste_state.items[i].date[0]) have = 1;
+        waste_state.connected = ok || (g_own_dates && have);
         if (ok) g_own_dates = 1;
+        if (!ok) fprintf(stderr, "[waste] fetch failed%s\n", waste_state.connected ? ": the dates from before stay" : "");
         if (ok)
             fprintf(stderr, "[waste] %s=%s %s=%s %s=%s %s=%s\n",
                     waste_state.items[0].label, waste_state.items[0].date,
@@ -780,7 +786,7 @@ static void * waste_thread(void * arg) {
          * provider every 10 s (e.g. a wrong address, or a data partition
          * the helper cannot write to). A settings save resets it. */
         static int fail_wait = 0;
-        if (!waste_state.connected && is_waste_configured()) {
+        if (!ok && is_waste_configured()) {             /* retry on the fetch itself, also with old dates shown */
             fail_wait = fail_wait ? fail_wait * 2 : 10;
             if (fail_wait > 30 * 60) fail_wait = 30 * 60;
             for (int s = 0; s < fail_wait && !waste_state.wake_fetch; s++)
