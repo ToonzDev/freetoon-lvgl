@@ -510,7 +510,7 @@ static void build_tab2(lv_obj_t * page, int W) {
     static char opts[24 * 7];
     opts[0] = 0;
     for (int h = 0; h < 24; h++) { char one[8]; snprintf(one, sizeof one, "%s%02d:00", h ? "\n" : "", h); strncat(opts, one, sizeof opts - strlen(opts) - 1); }
-    w_roller = ui_form_roller(&g, 1, tr("Tot hoe laat (op de ophaaldag)", "Until what time (on the pickup day)"), opts,
+    w_roller = ui_form_roller(&g, 1, tr("Vanaf en tot hoe laat (op de ophaaldag)", "From and until what time (on the pickup day)"), opts,
                               settings.dim_waste_hour >= 0 && settings.dim_waste_hour <= 23 ? settings.dim_waste_hour : 18, 190, on_hour, NULL);
     w_hour_box = lv_obj_get_parent(w_roller);                  /* label and wheel */
     forget_on_delete(w_ch_mode, &w_ch_mode); forget_on_delete(w_ch_days, &w_ch_days);

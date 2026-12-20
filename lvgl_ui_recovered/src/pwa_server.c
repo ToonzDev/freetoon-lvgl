@@ -3747,7 +3747,7 @@ static int handle_afval_get(int fd, const char * msg) {
        "<option value=\"n\"%s>Nooit</option><option value=\"a\"%s>Altijd</option>", mode == 0 ? " selected" : "", mode == 1 ? " selected" : "");
     for (int d = 1; d <= 7; d++)
         AP("<option value=\"%d\"%s>%d %s vooraf</option>", d, (mode == 2 && settings.dim_waste_lead_days == d) ? " selected" : "", d, d == 1 ? "dag" : "dagen");
-    AP("</select><label>Tot hoe laat (op de ophaaldag)</label><select name=\"hour\">");
+    AP("</select><label>Vanaf en tot hoe laat (op de ophaaldag)</label><select name=\"hour\">");
     for (int h = 0; h < 24; h++) AP("<option value=\"%d\"%s>%02d:00</option>", h, settings.dim_waste_hour == h ? " selected" : "", h);
     char se[200];
     html_text_esc(se, sizeof se, status);

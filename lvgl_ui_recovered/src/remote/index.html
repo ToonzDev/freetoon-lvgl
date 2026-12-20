@@ -333,6 +333,7 @@ var T = {
   logout:["Uitloggen","Sign out"],
   menu:["Instellingen","Settings"], mSettings:["Instellingen","Settings"], mSupport:["Ondersteuning","Support"],
   mAgenda:["Agenda","Calendar"], mAgendaS:["Agenda's koppelen (iCal / webcal)","Link calendars (iCal / webcal)"],
+  mAfval:["Afval","Waste"], mAfvalS:["Afvalverwerker en meldingen ophaaldag","Waste collector and pickup alerts"],
   mSchema:["Schakelschema","Switch schedule"], mSchemaS:["Lampen en stekkers op vaste tijden","Lights and plugs at set times"],
   mSolar:["Zonnepanelen","Solar panels"], mSolarS:["Omvormers en bronnen voor zon","Inverters and solar sources"],
   mHomey:["Homey","Homey"], mHomeyS:["Koppeling met Homey","Homey link"],
@@ -529,7 +530,7 @@ $("btn-logout").onclick = function () { location.href = "/logout"; };
 /* Gear menu: every settings / support page the Toon serves, in its language. */
 var MENU = [
   ["mSettings"],
-  ["/agenda", "mAgenda", "mAgendaS"], ["/schema", "mSchema", "mSchemaS"],
+  ["/agenda", "mAgenda", "mAgendaS"], ["/afval", "mAfval", "mAfvalS"], ["/schema", "mSchema", "mSchemaS"],
   ["/solar", "mSolar", "mSolarS"], ["/homey", "mHomey", "mHomeyS"],
   ["/ha", "mHa", "mHaS"], ["/postnl", "mPostnl", "mPostnlS"],
   ["/client", "mClient", "mClientS"],
