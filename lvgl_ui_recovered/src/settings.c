@@ -118,6 +118,8 @@ settings_t settings = {
     .tile_light2         = "auto",
     .boiler_remote_on    = 3000,
     .boiler_remote_off   = 600,
+    .boiler_remote_enabled = -1,
+    .boiler_remote_role  = -1,
     .hue_enabled         = 0,
     .hue_host            = "",
     .hue_user            = "",
@@ -315,6 +317,8 @@ void settings_load(void) {
         else if (strcmp(k, "boiler_remote_off") == 0) { if (iv >= 600 && iv <= 3000) settings.boiler_remote_off = iv; }
         else if (strcmp(k, "boiler_remote_sender") == 0)
             snprintf(settings.boiler_remote_sender, sizeof settings.boiler_remote_sender, "%s", v);
+        else if (strcmp(k, "boiler_remote_enabled") == 0) settings.boiler_remote_enabled = (iv == 0 || iv == 1) ? iv : -1;
+        else if (strcmp(k, "boiler_remote_role") == 0) settings.boiler_remote_role = (iv == 0 || iv == 1) ? iv : -1;
         else if (strcmp(k, "dyn_tariff")        == 0) settings.dyn_elec = settings.dyn_gas = iv ? 1 : 0; /* legacy: both */
         else if (strcmp(k, "dyn_elec")          == 0) settings.dyn_elec          = iv ? 1 : 0;
         else if (strcmp(k, "dyn_gas")           == 0) settings.dyn_gas           = iv ? 1 : 0;
@@ -1243,6 +1247,8 @@ static void settings_write_file(void) {
     fprintf(f, "boiler_remote_on=%d\n",  settings.boiler_remote_on);
     fprintf(f, "boiler_remote_off=%d\n", settings.boiler_remote_off);
     fprintf(f, "boiler_remote_sender=%s\n", settings.boiler_remote_sender);
+    fprintf(f, "boiler_remote_enabled=%d\n", settings.boiler_remote_enabled);
+    fprintf(f, "boiler_remote_role=%d\n", settings.boiler_remote_role);
     fprintf(f, "dim_elec_max_kwh=%d\n",  settings.dim_elec_max_kwh);
     fprintf(f, "dim_waste_lead_days=%d\n", settings.dim_waste_lead_days);
     fprintf(f, "dim_waste_hour=%d\n",      settings.dim_waste_hour);

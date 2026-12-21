@@ -542,6 +542,11 @@ typedef struct {
      * heartbeats may drive this Toon's boiler. Required on ReToon; on stock only checked when
      * set. Empty = none. */
     char  boiler_remote_sender[64];
+    /* Ketel via Toon, the Inschakelen switch of its window. -1 = never saved from the window (an old setup:
+     * on when an IP is set), 0 off, 1 on. Off keeps the IPs and setpoints. */
+    int   boiler_remote_enabled;
+    /* The role chosen in the window: -1 not chosen yet (taken from the IPs), 0 room Toon, 1 boiler Toon. */
+    int   boiler_remote_role;
     /* Weather icons move a little (wxicon.c): rain falls, the sun turns (default 1). */
     int   weather_anim_enabled;
     /* Colour theme for all screens (theme.h): 0 = Blauw (the classic dark blue),
