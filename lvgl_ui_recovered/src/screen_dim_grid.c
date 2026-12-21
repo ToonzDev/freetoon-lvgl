@@ -220,7 +220,6 @@ static lv_obj_t * en_sol_segs[DIM_GRID_NSEG];
 static lv_obj_t * en_sol_vlbl, * en_sol_vunit;
 static lv_obj_t * en_eday_segs[DIM_GRID_NSEG];
 static lv_obj_t * en_eday_vlbl, * en_eday_vunit;
-#define DIM_E_FULL_W    5000.0f     /* power at a full bar (fixed scale) */
 #define DIM_G_FULL_M3H  2.0f        /* gas (m³/h) at a full bar (fixed scale) */
 
 /* The block: a small fan with the mode word big next to it and the speed small under the word,
@@ -511,6 +510,23 @@ static void en_set_vbar_color(lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t * lbl, lv
 static void en_set_vbar(lv_obj_t * segs[DIM_GRID_NSEG], lv_obj_t * lbl, lv_obj_t * unit_lbl,
                         float ratio, const char * val, const char * unit, const char * name) {
     en_set_vbar_color(segs, lbl, unit_lbl, ratio, val, unit, name, 0x689F38, 0xCCCC33);
+}
+
+/* "Stroom nu": the colour follows the real power against the connection: white (green when vertical) while
+ * calm, orange from 60 % of the full scale, red from 85 %. Zon nu keeps its yellow: yield is no warning. */
+static uint32_t en_zone_col(int zone, uint32_t normal) {
+    return zone == 0 ? normal : (zone == 1 ? EBAR_ORANGE : EBAR_RED);
+}
+static void en_power_colors(lv_obj_t * fill, lv_obj_t * segs[DIM_GRID_NSEG], float w) {
+    if (fill) ui_obj_set_style_bg_color(fill, lv_color_hex(en_zone_col(energy_bar_zone(w), 0xffffff)), 0);
+    int lit = energy_bar_lit(w, DIM_GRID_NSEG);
+    for (int i = 0; i < DIM_GRID_NSEG; i++) {
+        if (!segs[i]) continue;
+        int fb = DIM_GRID_NSEG - 1 - i;                    /* 0 = bottom */
+        float top = (float)(fb + 1) / DIM_GRID_NSEG;       /* the bar is a square root: this segment ends at top^2 of the full power */
+        int zone = top * top < 0.60f ? 0 : (top * top < 0.85f ? 1 : 2);
+        ui_obj_set_style_bg_color(segs[i], lv_color_hex(fb < lit ? en_zone_col(zone, 0x689F38) : 0x2A3540), 0);
+    }
 }
 
 static void on_wake_tap(lv_event_t * e) {
@@ -1212,9 +1228,10 @@ static void refresh_cb(lv_timer_t * t) {
             snprintf(eday_unit, sizeof eday_unit, "kWh");
         }
 
-        float er = e / DIM_E_FULL_W;
+        /* Stroom nu / Zon nu: the scale is the electricity connection (Scherm > Verbruik), square-root so 100 W shows */
+        float er = energy_bar_ratio(e);
         float gr = (g_today >= 0) ? (g / 5.0f) : (g / DIM_G_FULL_M3H);   /* full bar: 5 m³ a day */
-        float sr = s / DIM_E_FULL_W;
+        float sr = energy_bar_ratio(s);
         float max_kwh = (settings.dim_elec_max_kwh > 0) ? (float)settings.dim_elec_max_kwh : 15.0f;
         float edr = (ed > 0) ? (ed / max_kwh) : 0.0f;
         if (edr > 1.0f) edr = 1.0f;
@@ -1233,6 +1250,7 @@ static void refresh_cb(lv_timer_t * t) {
                    tr("Stroom vandaag", "Power today"), tr("vandaag", "today"));
 
         en_set_vbar(en_pwr_segs, en_pwr_vlbl, en_pwr_vunit, er, epwr_val, epwr_unit, tr("nu", "now"));
+        en_power_colors(en_pwr_fill, en_pwr_segs, e);
         en_set_vbar(en_gas_segs, en_gas_vlbl, en_gas_vunit, gr, gas_val,  gas_unit, tr("gas", "gas"));
         en_set_vbar_color(en_sol_segs, en_sol_vlbl, en_sol_vunit, sr, sol_val, sol_unit, tr("zon", "solar"),
                           0xE5A93B, 0xFFD54F);

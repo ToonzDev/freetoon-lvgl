@@ -168,7 +168,18 @@ really gated when the switch is off (taps swallowed) is not written; only checke
   `vnc_apply_state()` only does something on the Toon (`__arm__`); the sim and WASM show the window and do nothing.
   Needed: a `win_vnc` entry in `sim.c`, texts in NL and EN, `formstest` coverage.
 
-### TODO: setting "Elektra aansluiting" (18 Dec 2026)
+### Done 21 Dec 2026 (branch `settings-elec`): setting "Elektra aansluiting"
+Built in Scherm > Verbruik (mockup option B) as one block "Schalen": seven buttons for the connection with a line under
+them ("Volle balk bij 8,05 kW. Oranje vanaf 60 %, rood vanaf 85 %."), then the day total scale. Setting `elec_max_w` (watts, at the end of
+the struct), 0 = not chosen: counts as **1x35 A (8050 W)** and no button is lit (this replaces the default 1x25 and the fixed
+5000 W below). Scale and colour live in `energy.c`: `energy_full_w()`, `energy_bar_ratio()` (square root of power / full
+scale, so 100 or 250 W still shows), `energy_bar_zone()` (normal below 60 %, orange 60-85 %, red from 85 %, by the real
+power) and `energy_bar_lit()` (segments, at least one from 50 W). Used by: dim screen "Stroom nu" (horizontal bar white /
+orange / red, vertical segments green / orange / red) and "Zon nu" (same scale, stays yellow), the Tegel-stijl Stroom tile
+(12 segments, was fixed 2500 W), the Energiestroom tile (arrow speed) and the remote web page (`elec_full_w` in the state).
+Feed-in is still shown as it was (empty bar, number with minus). Test: `formstest` 306 (Toon 1) / 308 (Toon 2) incl. bar maths.
+
+### Earlier TODO text: setting "Elektra aansluiting" (18 Dec 2026)
 A new setting for the size of the electricity connection, used to scale the energy bars. Today the bars "Stroom nu"
 and "Zon nu" on the dim screen have a fixed full scale of 5000 W (`DIM_E_FULL_W` in `screen_dim_grid.c`), which is
 wrong for a house with a bigger connection (and for solar). With the connection known, the full bar can be the most
@@ -180,6 +191,9 @@ the connection can deliver.
 - Use it for: the full scale of "Stroom nu" (and "Zon nu") on the dim screen; check the power tile and the stats
   screens for the same fixed scale. The day total scale (`dim_elec_max_kwh`) stays a separate setting.
 - Decide: negative power (solar feed-in) on the same scale; whether "Zon nu" should use the solar array size instead.
+- Decided 21 Dec 2026: feed-in (negative power) is treated as it is now: the bar stays empty and the number shows the
+  minus. TODO for later: show feed-in as a filled bar in one colour (never orange or red), label "Terug 1200 W", same
+  square-root scale and maximum, also on the vertical bar and the Tegel-stijl Stroom tile. Not built.
 
 ### Done 20 Dec 2026 (branch `settings-next2`): Agenda window
 - **Agenda** is two tabs (Agenda, Meldingen) on `ui_form`, header switch next to the X, **Open agenda** bottom right.

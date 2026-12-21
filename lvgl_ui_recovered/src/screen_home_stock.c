@@ -430,11 +430,14 @@ static void refresh_slot(slot_t * s) {
     case TT_POWER: {
         float w = cur_power_w(); if (w < 0) w = 0;
         snprintf(b, sizeof b, "%.0f Watt", cur_power_w()); lv_label_set_text(s->val, b);
-        int lit = (int)(w / 2500.0f * N_ESEG + 0.5f); if (lit > N_ESEG) lit = N_ESEG;
+        /* scale = the electricity connection (Scherm > Verbruik), square root; orange from 60 %, red from 85 % */
+        int lit = energy_bar_lit(w, N_ESEG);
         for (int i = 0; i < N_ESEG; i++) {
             if (!s->gauge[i]) continue;
             int fb = N_ESEG - 1 - i;
-            uint32_t c = (fb < lit) ? (fb < 7 ? 0x689F38 : 0xCCCC33) : 0xE0E0E0;
+            float top = (float)(fb + 1) / N_ESEG;       /* this segment ends at top^2 of the full power */
+            uint32_t on = top * top < 0.60f ? 0x689F38 : (top * top < 0.85f ? EBAR_ORANGE : EBAR_RED);
+            uint32_t c = (fb < lit) ? on : 0xE0E0E0;
             lv_obj_set_style_bg_color(s->gauge[i], lv_color_hex(c), 0);
         }
         break; }

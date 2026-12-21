@@ -956,6 +956,9 @@ static void mock_state(void) {
     meter_state.power_w   = 384.0f;
     hw_state.connected_p1 = 1;
     hw_state.power_w      = 384.0f;
+    if (getenv("SIM_POWER")) {      /* SIM_POWER=<watts>: the power now (bars, gauges), e.g. 250, 4000, -1200 */
+        meter_state.power_w = hw_state.power_w = (float)atof(getenv("SIM_POWER"));
+    }
     hw_state.gas_hour_m3  = 0.0f;   /* boiler idle → empty gas channel (visible track) */
 
     /* Itho ventilation so the vent tiles render ("Low 31%"). */
@@ -3343,6 +3346,45 @@ static int sim_formstest(const char * dir) {
     fo_check(settings.show_dim_bars == 1 && !fo_off(settings_display_sim_obj(9)), "usage bars on: the scale is usable", "display");
     settings_display_sim_choice(9, 7);             /* 100 kWh */
     fo_check(settings.dim_elec_max_kwh == 100, "scale button 100 kWh: 100 stored", "display");
+    /* Elektra aansluiting: nothing lit until chosen, counts as 1x35 A (8050 W) */
+    fo_check(settings.elec_max_w == 0 && ui_form_modes_get(settings_display_sim_obj(10)) == -1 && energy_full_w() == 8050.0f,
+             "connection not chosen: no button lit, full scale 8050 W (1x35 A)", "display");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_display_elec_none.ppm", dir); dump_ppm(p); }
+    fo_check(strstr(lv_label_get_text(settings_display_sim_obj(11)), "8,05 kW") != NULL, "connection not chosen: the line says full bar at 8,05 kW", "display");
+    settings_display_sim_choice(10, 0);
+    fo_check(strstr(lv_label_get_text(settings_display_sim_obj(11)), "5,75 kW") != NULL, "connection 1x25 A: the line says 5,75 kW", "display");
+    fo_check(settings.elec_max_w == 5750 && energy_full_w() == 5750.0f, "connection 1x25 A: 5750 W stored and used", "display");
+    fo_check(!fo_off(settings_display_sim_obj(10)), "connection stays usable when the usage bars are on", "display");
+    settings_display_sim_choice(10, 6);
+    fo_check(settings.elec_max_w == 55200, "connection 3x80 A: 55200 W stored", "display");
+    settings_display_sim_choice(10, 5);
+    fo_check(settings.elec_max_w == 43470, "connection 3x63 A: 43470 W stored", "display");
+    settings_display_sim_choice(10, 2);
+    fo_check(settings.elec_max_w == 17250 && ui_form_modes_get(settings_display_sim_obj(10)) == 2, "connection 3x25 A: 17250 W stored and lit", "display");
+    fo_check(strstr(lv_label_get_text(settings_display_sim_obj(11)), "17,25 kW") != NULL, "connection 3x25 A: the line says 17,25 kW", "display");
+    settings_display_sim_choice(10, 4);
+    fo_check(strstr(lv_label_get_text(settings_display_sim_obj(11)), "34,5 kW") != NULL, "connection 3x50 A: the line says 34,5 kW (no trailing zero)", "display");
+    settings_display_sim_choice(10, 2);
+    pump(5);
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_display_elec_3x25.ppm", dir); dump_ppm(p); }
+    settings.elec_max_w = 5750;                    /* 1x25 A for the bar maths */
+    fo_check(energy_bar_ratio(0) == 0.0f && energy_bar_ratio(-300) == 0.0f, "bar: 0 W and feed-in give an empty bar", "display");
+    fo_check(energy_bar_ratio(250) > 0.20f && energy_bar_ratio(250) < 0.22f, "bar: 250 W on 1x25 A is about 21 % (not 4 %)", "display");
+    fo_check(energy_bar_ratio(100) > 0.12f && energy_bar_ratio(100) < 0.14f, "bar: 100 W on 1x25 A is about 13 %", "display");
+    fo_check(energy_bar_ratio(5750) == 1.0f && energy_bar_ratio(99999) == 1.0f, "bar: full at the maximum and never above", "display");
+    fo_check(energy_bar_ratio(1437.5f) > 0.49f && energy_bar_ratio(1437.5f) < 0.51f, "bar: a quarter of the maximum is half the bar (square root)", "display");
+    fo_check(energy_bar_zone(3449) == 0 && energy_bar_zone(3451) == 1, "colour: orange from 60 % of the maximum", "display");
+    fo_check(energy_bar_zone(4886) == 1 && energy_bar_zone(4888) == 2 && energy_bar_zone(9000) == 2, "colour: red from 85 % of the maximum", "display");
+    fo_check(energy_bar_lit(0, 12) == 0 && energy_bar_lit(-50, 12) == 0 && energy_bar_lit(5750, 12) == 12 && energy_bar_lit(99999, 12) == 12,
+             "segments: none at 0 W and feed-in, all 12 at the maximum and never more", "display");
+    settings.elec_max_w = 55200;
+    fo_check(energy_bar_lit(20, 12) == 0 && energy_bar_lit(50, 12) == 1,
+             "3x80 A: under 50 W no segment, from 50 W at least one", "display");
+    fo_check(energy_bar_lit(60, 12) == 1 && energy_bar_zone(30000) == 0 && energy_bar_zone(35000) == 1 && energy_bar_zone(48000) == 2,
+             "3x80 A: a small load still lights a segment, the colour zones follow the big maximum", "display");
+    settings.elec_max_w = 0;
+    fo_check(energy_full_w() == 8050.0f && energy_bar_zone(5000) == 1 && energy_bar_zone(7000) == 2, "not chosen: the zones use 8050 W", "display");
+
     settings.ui_theme = UI_THEME_DARK; settings.home_theme = 0; settings.ui_theme_before_stock = -1;
     settings_display_sim_style(1);
     fo_check(settings.home_theme == 1 && settings.ui_theme == UI_THEME_LIGHT && settings.home_light_mode == 1 &&
@@ -3845,6 +3887,8 @@ int main(int argc, char ** argv) {
     /* checker matrix: SIM_LANG=en|nl, SIM_LIGHT=0|1 */
     if (getenv("SIM_LANG"))  settings.language = !strcmp(getenv("SIM_LANG"), "en") ? 1 : 0;
     if (getenv("SIM_LIGHT")) settings.home_light_mode = atoi(getenv("SIM_LIGHT")) ? 1 : 0;
+    if (getenv("SIM_BARS_VERT")) settings.dim_bars_vertical = atoi(getenv("SIM_BARS_VERT")) ? 1 : 0;
+    if (getenv("SIM_ELEC_MAX")) settings.elec_max_w = atoi(getenv("SIM_ELEC_MAX"));   /* the electricity connection in W */
     /* SIM_THEME=0..3: the colour theme (theme.h: blauw, licht, donker, kleurrijk) */
     if (getenv("SIM_THEME")) {
         settings.ui_theme = atoi(getenv("SIM_THEME"));

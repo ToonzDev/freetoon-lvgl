@@ -578,6 +578,10 @@ typedef struct {
     /* Colour theme (ui_theme) from before the home screen was switched to the old Toon style, which
      * needs Licht; put back when the user switches back to the tile style. -1 = nothing to put back. */
     int   ui_theme_before_stock;
+    /* Size of the electricity connection as the most it can deliver, in watts (phases x 230 V x amps:
+     * 5750 .. 55200). Full scale of the power bars and gauges (energy_full_w()). 0 = not chosen yet:
+     * counts as 1x35 A (8050 W) and shows nothing selected until a button is tapped. */
+    int   elec_max_w;
 } settings_t;
 
 #define FORECAST_AUTO   0
