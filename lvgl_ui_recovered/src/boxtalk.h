@@ -25,6 +25,8 @@ typedef struct {
     volatile float  humidity;        /* %  */
     volatile int    eco2;            /* ppm */
     volatile int    tvoc;            /* ppb */
+    volatile int    voc_index;       /* % (ReToon retoon/voc) */
+    char            voc_quality[16]; /* good/fair/moderate/poor/warmup (ReToon) */
     volatile float  setpoint;        /* °C — current thermostat (room) setpoint */
     volatile float  ch_setpoint;     /* °C — control setpoint: target CH water
                                         temperature happ_thermstat is commanding

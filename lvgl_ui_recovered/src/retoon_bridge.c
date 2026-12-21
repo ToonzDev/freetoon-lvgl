@@ -23,6 +23,7 @@
 
 #define RT_TOPIC_BOILER  "retoon/boiler"
 #define RT_TOPIC_CLIMATE "retoon/climate"
+#define RT_TOPIC_VOC     "retoon/voc"
 #define RT_TOPIC_SET     "retoon/boiler/set"
 #define RT_THERMO_JSON   "/mnt/data/toon-os/config/thermostat.json"
 #define RT_KEEPALIVE     60
@@ -335,10 +336,33 @@ static void on_climate(const char * js) {
     canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_SENSORS);
 }
 
+static void on_voc(const char * js) {
+    char state[16] = "", qual[16] = "", qlast[16] = "";
+    double idx = 0;
+    int has_idx = mj_num(js, "index", &idx);
+    mj_str(js, "state", state, sizeof state);
+    mj_str(js, "quality", qual, sizeof qual);
+    mj_str(js, "quality_last", qlast, sizeof qlast);
+    boxtalk_lock();
+    if (!strcmp(state, "warmup")) {
+        str_copy((char *)toon_state.voc_quality, sizeof toon_state.voc_quality,
+                 qlast[0] ? qlast : "warmup");
+        if (has_idx) toon_state.voc_index = (int)idx;
+    } else if (qual[0] || !strcmp(state, "ok")) {
+        if (qual[0])
+            str_copy((char *)toon_state.voc_quality, sizeof toon_state.voc_quality, qual);
+        if (has_idx) toon_state.voc_index = (int)idx;
+    }
+    toon_state.msg_count++;
+    boxtalk_unlock();
+    canonical_state_notify(CSTATE_EVT_SENSORS);
+}
+
 void retoon_bridge_feed(const char * topic, const char * payload) {
     if (!topic || !payload) return;
     if (!strcmp(topic, RT_TOPIC_BOILER))       on_boiler(payload);
     else if (!strcmp(topic, RT_TOPIC_CLIMATE)) on_climate(payload);
+    else if (!strcmp(topic, RT_TOPIC_VOC))     on_voc(payload);
 }
 
 /* Read one packet; 0 = ok, -1 = connection lost. Only PUBLISH is used:
@@ -391,7 +415,9 @@ static void * bridge_thread(void * arg) {
             continue;
         }
         fails = 0;
-        if (mq_subscribe(fd, 1, RT_TOPIC_BOILER) || mq_subscribe(fd, 2, RT_TOPIC_CLIMATE)) {
+        if (mq_subscribe(fd, 1, RT_TOPIC_BOILER) ||
+            mq_subscribe(fd, 2, RT_TOPIC_CLIMATE) ||
+            mq_subscribe(fd, 3, RT_TOPIC_VOC)) {
             close(fd);
             sleep(5);
             continue;

@@ -19,6 +19,7 @@
 #include "retoon_hvac_ui.h"
 #include "ui_page.h"
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 static lv_obj_t * scr_root = NULL;
@@ -407,8 +408,21 @@ static void refresh_cb(lv_timer_t * t) {
 #endif
     if (toon_state.humidity > 0)
         ui_label_set_text_fmt(lbl_humidity, tr("RV %.0f%%", "RH %.0f%%"), toon_state.humidity);
-    if (toon_state.eco2 || toon_state.tvoc)
+    if (toon_state.eco2 || toon_state.tvoc) {
         ui_label_set_text_fmt(lbl_voc, tr("eCO2 %d ppm", "eCO2 %d ppm"), toon_state.eco2);
+    } else if (toon_state.voc_quality[0]) {
+        const char * q = toon_state.voc_quality;
+        const char * qtxt =
+            !strcmp(q, "good")     ? tr("Goed", "Good") :
+            !strcmp(q, "fair")     ? tr("Redelijk", "Fair") :
+            !strcmp(q, "moderate") ? tr("Matig", "Moderate") :
+            !strcmp(q, "poor")     ? tr("Slecht", "Poor") :
+            !strcmp(q, "warmup")   ? tr("Meten...", "Warming up") : q;
+        if (strcmp(q, "warmup") != 0 && toon_state.voc_index >= 0)
+            ui_label_set_text_fmt(lbl_voc, tr("Lucht %s (%d%%)", "Air %s (%d%%)"), qtxt, toon_state.voc_index);
+        else
+            ui_label_set_text_fmt(lbl_voc, tr("Lucht %s", "Air %s"), qtxt);
+    }
 
     if (water_available() && water_meter_m3() >= 0) {   /* energy.h: every water source */
         /* 3 decimals — every litre poured ticks the displayed total. */
