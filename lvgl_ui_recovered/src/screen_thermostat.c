@@ -418,10 +418,7 @@ static void refresh_cb(lv_timer_t * t) {
             !strcmp(q, "moderate") ? tr("Matig", "Moderate") :
             !strcmp(q, "poor")     ? tr("Slecht", "Poor") :
             !strcmp(q, "warmup")   ? tr("Meten...", "Warming up") : q;
-        if (strcmp(q, "warmup") != 0 && toon_state.voc_index >= 0)
-            ui_label_set_text_fmt(lbl_voc, tr("Lucht %s (%d%%)", "Air %s (%d%%)"), qtxt, toon_state.voc_index);
-        else
-            ui_label_set_text_fmt(lbl_voc, tr("Lucht %s", "Air %s"), qtxt);
+        ui_label_set_text_fmt(lbl_voc, tr("Lucht %s", "Air %s"), qtxt);
     }
 
     if (water_available() && water_meter_m3() >= 0) {   /* energy.h: every water source */
