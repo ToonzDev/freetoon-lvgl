@@ -31,6 +31,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include "gas_rewrite.h"
+#include "gas_flow.h"
 
 hw_state_t hw_state = {0};
 
@@ -164,8 +165,8 @@ static void gas_hour_update(float gas_now) {
  * HomeWizard calls the flat total_gas_m3 deprecated in favour of this list,
  * and it can be null while the list has the reading. Returns the gas meter
  * with the newest timestamp (a replaced meter can leave an old entry), or
- * -1 when there is none. */
-static double parse_external_gas(const char * json) {
+ * -1 when there is none; *ts_out gets its timestamp (YYMMDDhhmmss). */
+static double parse_external_gas(const char * json, double * ts_out) {
     double best = -1, best_ts = -1;
     const char * p = json;
     while ((p = strstr(p, "\"gas_meter\"")) != NULL) {
@@ -186,8 +187,12 @@ static double parse_external_gas(const char * json) {
         double ts = parse_num(entry, "timestamp", 0);
         if (v > 0 && ts >= best_ts) { best = v; best_ts = ts; }
     }
+    if (ts_out) *ts_out = best_ts;
     return best;
 }
+
+/* 5-minute gas flow from the meter's own reading stamps (gas_flow.h) */
+static gas_flow_t s_gas_flow;
 
 static void poll_p1(void) {
     if (!settings.enable_p1_elec || !settings.p1_elec_host[0]) { hw_state.connected_p1 = 0; return; }
@@ -213,11 +218,14 @@ static void poll_p1(void) {
     hw_state.kwh_export_t2    = (float)parse_num(j, "total_power_export_t2_kwh", 0);
     hw_state.tariff           = (int)  parse_num(j, "active_tariff",          1);
     double gas_m3 = parse_num(j, "total_gas_m3", 0);
+    double gas_stamp = parse_num(j, "gas_timestamp", 0);
     if (gas_m3 <= 0) {                       /* missing / null: use the external list */
-        double ext = parse_external_gas(j);
-        if (ext > 0) gas_m3 = ext;
+        double ext_ts = 0;
+        double ext = parse_external_gas(j, &ext_ts);
+        if (ext > 0) { gas_m3 = ext; gas_stamp = ext_ts; }
     }
     hw_state.gas_m3           = (float)gas_m3;
+    gas_flow_feed(&s_gas_flow, gas_m3, gas_flow_meter_ts(gas_stamp));
     gas_hour_update(hw_state.gas_m3);
     hw_state.voltage_l1_v     = (float)parse_num(j, "active_voltage_l1_v",    0);
     hw_state.current_l1_a     = (float)parse_num(j, "active_current_a",       0);
@@ -699,6 +707,14 @@ static void push_to_rrd(void) {
             hist_put("elec_flow",  "5min", b5, hw_state.power_w);
         if (hw_state.connected_water)
             hist_put("water_flow", "5min", b5, hw_state.water_lpm);
+    }
+    {   /* gas flow in L/h, one bin per meter reading (gas_flow.h); only with
+         * the HomeWizard P1 as energy source, else the meter adapter (0),
+         * ESPHome P1 (2) or Home Assistant (3) keeps gas_flow as it was */
+        long gbin; double lph;
+        if (gas_flow_take(&s_gas_flow, now, &gbin, &lph) && hw_state.connected_p1 &&
+            settings.energy_source == 1)
+            hist_put("gas_flow", "5min", gbin, lph);
     }
     if (bh != last_hour) {
         last_hour = bh;
