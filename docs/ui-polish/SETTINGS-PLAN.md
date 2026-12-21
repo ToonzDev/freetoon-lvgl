@@ -177,7 +177,8 @@ scale, so 100 or 250 W still shows), `energy_bar_zone()` (normal below 60 %, ora
 power) and `energy_bar_lit()` (segments, at least one from 50 W). Used by: dim screen "Stroom nu" (horizontal bar white /
 orange / red, vertical segments green / orange / red) and "Zon nu" (same scale, stays yellow), the Tegel-stijl Stroom tile
 (12 segments, was fixed 2500 W), the Energiestroom tile (arrow speed) and the remote web page (`elec_full_w` in the state).
-Feed-in is still shown as it was (empty bar, number with minus). Test: `formstest` 306 (Toon 1) / 308 (Toon 2) incl. bar maths.
+Feed-in is still shown as it was (empty bar, number with minus). Tests: `formstest` 310 (Toon 1) / 312 (Toon 2) incl. the bar maths, `settingstest` 142, `layouttest` 182, NL and EN, all 0 failed;
+WASM build ok. Not tested: a real Toon, the Tegel-stijl Stroom tile and the Energiestroom tile on screen (compiled, same maths).
 
 ### Earlier TODO text: setting "Elektra aansluiting" (18 Dec 2026)
 A new setting for the size of the electricity connection, used to scale the energy bars. Today the bars "Stroom nu"
