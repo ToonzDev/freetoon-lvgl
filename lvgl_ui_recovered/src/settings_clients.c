@@ -207,13 +207,9 @@ static void br_show_role(void) {
     int ket = ui_form_modes_get(br_modes) == 1;
     if (ket) { lv_obj_add_flag(br_card_ctl, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(br_card_sp, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(br_card_ket, LV_OBJ_FLAG_HIDDEN); }
     else     { lv_obj_clear_flag(br_card_ctl, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(br_card_sp, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(br_card_ket, LV_OBJ_FLAG_HIDDEN); }
-    if (br_ip_val) {
-        char t[160];
-        snprintf(t, sizeof t, ket ? tr("IP van deze Toon: %s (vul dit in op de kamer-Toon)", "IP of this Toon: %s (enter it on the room Toon)")
-                                  : tr("IP van deze Toon: %s (vul dit in op de ketel-Toon)", "IP of this Toon: %s (enter it on the boiler Toon)"),
-                 br_me[0] ? br_me : "?");
-        lv_label_set_text(br_ip_val, t);
-    }
+    if (br_ip_val)
+        ui_form_info_set_label(br_ip_val, ket ? tr("IP van deze Toon (vul dit in op de kamer-Toon)", "IP of this Toon (enter it on the room Toon)")
+                                              : tr("IP van deze Toon (vul dit in op de ketel-Toon)", "IP of this Toon (enter it on the boiler Toon)"));
 }
 static void on_br_role(lv_event_t * e) { (void)e; br_show_role(); br_msg("", 0); }
 
@@ -246,8 +242,7 @@ void open_boiler_remote_modal(lv_event_t * e) {
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
     br_ask = NULL;
     sw_br = modal_add_enable(tr("Inschakelen", "Enable"), boiler_remote_enabled(), NULL, NULL);
-    modal_set_subtitle(tr("Twee Toons werken samen: de kamer-Toon bepaalt wanneer er gestookt wordt",
-                          "Two Toons work together: the room Toon decides when to heat"));
+    modal_set_subtitle(tr("Twee Toons werken samen.", "Two Toons work together."));
     modal_set_close_ask(br_ask_close);
     char on[16], off[16];
     br_ip_val = NULL;
@@ -260,7 +255,10 @@ void open_boiler_remote_modal(lv_event_t * e) {
     ui_form_t f = ui_form_begin(p, 4, 70, W);
     static const char * names[2];
     names[0] = tr("Kamer-Toon", "Room Toon"); names[1] = tr("Ketel-Toon", "Boiler Toon");
+    ui_form_note(&f, tr("De kamer-Toon bepaalt wanneer er gestookt wordt, de ketel-Toon heeft de ketel.",
+                        "The room Toon decides when to heat, the boiler Toon has the boiler."));
     br_modes = ui_form_modes(&f, tr("Deze Toon is de", "This Toon is the"), names, 2, role, on_br_role, NULL);
+    br_ip_val = ui_form_info(&f, 1, "", br_me[0] ? br_me : "?");           /* what to enter on the other Toon */
 
     /* both sides start at the same y; the one that does not apply is hidden */
     ui_form_newline(&f);
@@ -299,13 +297,10 @@ void open_boiler_remote_modal(lv_event_t * e) {
     br_card_ket = g3.card;
     int y_ket = ui_form_end(&ket);
 
-    /* the status: one block over the full width, two lines of room */
+    /* the status: one plain line under the blocks */
     ui_form_t fs = ui_form_begin(p, 4, y_room > y_ket ? y_room : y_ket, W);
-    ui_form_t gs = ui_form_group_begin(&fs, 1, tr("STATUS", "STATUS"));
-    br_ip_val = ui_form_note(&gs, "x");                   /* this Toon's own IP: what to enter on the other Toon */
-    lbl_br_status = ui_form_note(&gs, "\n");
+    lbl_br_status = ui_form_note(&fs, "\n");                /* two lines of room */
     lv_obj_set_style_text_color(lbl_br_status, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_form_group_end(&gs);
     int y = ui_form_end(&fs);
     br_show_role();
 
