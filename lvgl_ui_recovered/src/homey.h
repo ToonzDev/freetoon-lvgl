@@ -72,6 +72,9 @@ int  homey_set_key(const char * key);
  * local session token automatically every 20h (or on 401/403). */
 void homey_get_cloud(char * id_out, size_t id_n, int * has_refresh, long * token_at_out);
 int  homey_set_cloud(const char * homey_id, const char * refresh_token);
+/* Step at which the last older-Homey session renewal failed; 0 when it did not. */
+enum { HOMEY_RENEW_FAIL_REFRESH = 1, HOMEY_RENEW_FAIL_HOMEY_ID, HOMEY_RENEW_FAIL_LOCAL };
+int  homey_renew_fail(void);
 
 /* Settings "test": one synchronous device fetch. Returns the device count
  * (>= 0), or -HOMEY_ST_AUTH / -HOMEY_ST_NOCONN / -HOMEY_ST_BADDATA. */

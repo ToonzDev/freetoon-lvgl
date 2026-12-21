@@ -71,6 +71,8 @@ static char g_cloud_refresh[1100];
 static long g_token_at;
 static int  g_cloud_loaded;
 static time_t g_renew_try;
+/* Which step of the last session renewal failed (0 = none), for the /homey status line. */
+static volatile int g_renew_fail;
 
 /* Homey API keys look like "<uuid>:<uuid>:<hex>". Anything outside this set
  * cannot be a key and is refused (it also keeps the curl header simple). */
@@ -205,6 +207,7 @@ int homey_set_cloud(const char * homey_id, const char * refresh_token) {
     else if (!clean_id[0]) g_cloud_refresh[0] = 0;
     g_token_at = 0;
     g_renew_try = 0;
+    g_renew_fail = 0;
     if (save_cloud() != 0) return -1;
     homey_kick();
     return 0;
@@ -487,6 +490,8 @@ static int cloud_post(const char * url, const char * hdr_line, const char * ctyp
     return code;
 }
 
+int homey_renew_fail(void) { return g_renew_fail; }
+
 /* Renew 24h local session token for older Homeys (Early 2016/2018). Returns 1 on success. */
 static int renew_session(void) {
     if (!g_cloud_loaded) load_cloud();
@@ -510,6 +515,7 @@ static int renew_session(void) {
     char access[1200] = "", refresh[1100] = "";
     if (code != 200 || !mj_str(resp, "access_token", access, sizeof access) || !access[0]) {
         fprintf(stderr, "[homey] cloud token renewal failed at /oauth2/token (HTTP %d)\n", code);
+        g_renew_fail = HOMEY_RENEW_FAIL_REFRESH;
         return 0;
     }
     if (mj_str(resp, "refresh_token", refresh, sizeof refresh) && refresh[0] && key_safe(refresh) &&
@@ -525,6 +531,7 @@ static int renew_session(void) {
     char jwt[1200] = "";
     if (code < 200 || code >= 300 || json_root_str(resp, jwt, sizeof jwt) != 0 || !key_safe(jwt)) {
         fprintf(stderr, "[homey] cloud token renewal failed at /delegation/token (HTTP %d)\n", code);
+        g_renew_fail = HOMEY_RENEW_FAIL_HOMEY_ID;
         return 0;
     }
 
@@ -534,10 +541,12 @@ static int renew_session(void) {
     code = cloud_post(url, NULL, "application/json", login, tls, resp, sizeof resp);
     if (code != 200 || json_root_str(resp, tok, sizeof tok) != 0 || strlen(tok) >= sizeof g_key || !key_safe(tok)) {
         fprintf(stderr, "[homey] local Homey login failed (HTTP %d)\n", code);
+        g_renew_fail = HOMEY_RENEW_FAIL_LOCAL;
         return 0;
     }
 
     write_key_file(tok);
+    g_renew_fail = 0;
     g_token_at = (long)now;
     save_cloud();
     fprintf(stderr, "[homey] renewed 24h session token for older Homey\n");

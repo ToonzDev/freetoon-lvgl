@@ -3113,6 +3113,12 @@ static int handle_homey_get(int fd, const char * msg) {
     else if (st == HOMEY_ST_OK)
         snprintf(status, sizeof status, "Verbonden: %d apparaten, %d flows (%lds geleden bijgewerkt).",
                  nd, nf, (long)time(NULL) - homey_state.last_ok);
+    else if (st == HOMEY_ST_AUTH && cid[0] && has_refresh && homey_renew_fail() == HOMEY_RENEW_FAIL_REFRESH)
+        snprintf(status, sizeof status, "Athom weigert de vernieuwsleutel. Draai tools/homey-login.sh opnieuw en plak de nieuwe vernieuwsleutel.");
+    else if (st == HOMEY_ST_AUTH && cid[0] && has_refresh && homey_renew_fail() == HOMEY_RENEW_FAIL_HOMEY_ID)
+        snprintf(status, sizeof status, "Athom kent deze Homey-id niet bij dit account. Gebruik de Homey-id die homey-login.sh toont.");
+    else if (st == HOMEY_ST_AUTH && cid[0] && has_refresh && homey_renew_fail() == HOMEY_RENEW_FAIL_LOCAL)
+        snprintf(status, sizeof status, "De Homey weigert de login. Klopt het adres, en hoort de Homey-id bij deze Homey?");
     else if (st == HOMEY_ST_AUTH)    snprintf(status, sizeof status, "API-sleutel geweigerd (verkeerde sleutel of te weinig rechten).");
     else if (st == HOMEY_ST_NOCONN)  snprintf(status, sizeof status, "Geen verbinding - controleer het adres.");
     else if (st == HOMEY_ST_BADDATA) snprintf(status, sizeof status, "Onverwacht antwoord - is dit een Homey Pro?");

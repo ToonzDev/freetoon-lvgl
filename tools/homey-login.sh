@@ -20,10 +20,18 @@ trap 'rm -rf "$D"' EXIT INT TERM
 chmod 700 "$D"
 umask 077
 
-echo "A browser window opens: log in with the Athom account of your Homey."
-HOME="$D" homey login || true
+# HOMEY_HOME points the CLI at the throwaway profile. HOME alone is not enough:
+# on Windows the CLI keeps its login in %APPDATA%\athom-cli and ignores HOME
+# (user report 2026-12-21: "No login found" under Git Bash / MSYS2). Node on
+# Windows needs a Windows path, so convert it where cygpath exists.
+P="$D/athom-cli"
+if command -v cygpath >/dev/null 2>&1; then P=$(cygpath -m "$P"); fi
+mkdir -p "$D/athom-cli"
 
-F="$D/.athom-cli/settings.json"
+echo "A browser window opens: log in with the Athom account of your Homey."
+HOMEY_HOME="$P" HOME="$D" homey login || true
+
+F="$P/settings.json"
 [ -f "$F" ] || { echo "No login found, try again." >&2; exit 1; }
 REFRESH=$(node -e 'const s=require(process.argv[1]); process.stdout.write(s.homeyApi.token.refresh_token||"")' "$F")
 ACCESS=$(node -e 'const s=require(process.argv[1]); process.stdout.write(s.homeyApi.token.access_token||"")' "$F")
