@@ -74,6 +74,7 @@ int stock_api_path(const char * path) {
     return is_call(path, "/happ_thermstat", &q) || is_call(path, "/happ_pwrusage", &q) || is_call(path, "/hcb_config", &q) ||
            is_call(path, "/hdrv_zwave", &q) || is_call(path, "/hcb_rrd", &q) ||
            is_call(path, "/boilerstatus/boilervalues.txt", &q) ||
+           is_call(path, "/tsc/sensors", &q) ||
            is_call(path, "/tsc/tscSettings.userSettings.json", &q);   /* 404, as on a stock Toon without it */
 }
 
@@ -370,10 +371,21 @@ static int current_usage(char * out, size_t sz) {
     return 200;
 }
 
+/* GET /tsc/sensors — room sensor JSON as served by TSC on a stock Toon 2. */
+static int tsc_sensors(char * out, size_t sz) {
+    toon_state_t s;
+    boxtalk_get_snapshot(&s);
+    snprintf(out, sz,
+             "{\"temperature\":%.1f, \"humidity\":%.1f, \"tvoc\":%d, \"eco2\":%d, \"intensity\":0}",
+             s.indoor_temp, s.humidity, s.tvoc, s.eco2);
+    return 200;
+}
+
 const char * stock_api_ctype(const char * path) {
     const char * q;
     /* lighttpd on a stock Toon: the programs' answers as JavaScript, a .txt as text */
     return is_call(path, "/boilerstatus/boilervalues.txt", &q) ? "text/plain"
+         : is_call(path, "/tsc/sensors", &q)                   ? "application/json"
                                                                 : "text/javascript; charset=utf-8";
 }
 
@@ -421,6 +433,10 @@ int stock_api_answer(const char * path, char * out, size_t sz, int * code) {
     if (is_call(path, "/hcb_rrd", &q)) return STOCK_API_RRD;
     if (is_call(path, "/boilerstatus/boilervalues.txt", &q)) {
         *code = boiler_values(out, sz);
+        return STOCK_API_JSON;
+    }
+    if (is_call(path, "/tsc/sensors", &q)) {
+        *code = tsc_sensors(out, sz);
         return STOCK_API_JSON;
     }
     return STOCK_API_NONE;
