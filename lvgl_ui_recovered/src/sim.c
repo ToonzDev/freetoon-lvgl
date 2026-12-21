@@ -3032,6 +3032,11 @@ static void fo_layout(const char * view) {
     lv_coord_t maxy = 0, maxx = 0;
     g_fo_cards = g_fo_tight = 0;
     fo_walk(body, body, &outside, &overlap, &maxy, &maxx, view);
+    if (getenv("SIM_TEST_VERBOSE")) {
+        lv_area_t ba; lv_obj_get_coords(body, &ba);
+        fprintf(stderr, "[formstest] %s body y %d..%d (h %d), content lowest %d, scroll_bottom %d\n", view, (int)ba.y1, (int)ba.y2,
+                (int)lv_obj_get_height(body), (int)maxy, (int)lv_obj_get_scroll_bottom(body));
+    }
     char m[96];
     snprintf(m, sizeof m, "every block has room under its lowest control (%d of %d tight)", g_fo_tight, g_fo_cards);
     fo_check(g_fo_tight == 0, m, view);
@@ -3563,6 +3568,11 @@ static int sim_formstest(const char * dir) {
     fo_open(open_mqtt_modal);          fo_layout("mqtt");
     fo_open(open_otbridge_modal);      g_fo_scroll_ok = 1; fo_layout("otbridge"); g_fo_scroll_ok = 0;
     fo_open(open_boiler_remote_modal); fo_layout("boiler");
+    fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "boiler: room Toon, no scrolling needed (also on a Toon 1)", "boiler");
+    { extern lv_obj_t * settings_boiler_sim_obj(int which); lv_obj_t * md = settings_boiler_sim_obj(4);
+      ui_form_modes_set(md, 1); lv_event_send(md, LV_EVENT_VALUE_CHANGED, NULL); pump(10); lv_obj_update_layout(lv_scr_act()); }
+    fo_layout("boiler, boiler Toon");
+    fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "boiler: boiler Toon, no scrolling needed", "boiler");
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler.ppm", dir); dump_ppm(p); }
     screen_settings_close_modals();
     pump(20);
@@ -3588,7 +3598,8 @@ static int sim_formstest(const char * dir) {
         if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_ask.ppm", dir); dump_ppm(p); }
         screen_settings_close_modals();
         pump(20);
-        fo_check(settings.boiler_remote_enabled == -1, "boiler: closing without saving stores nothing", "boiler");
+        { extern int boiler_remote_enabled(void);
+        fo_check(settings.boiler_remote_enabled == -1 && !boiler_remote_enabled(), "boiler: closing without saving stores nothing, the tile stays Uit", "boiler"); }
 
         fo_open(open_boiler_remote_modal);
         sw = settings_boiler_sim_obj(5);

@@ -691,7 +691,7 @@ static void fill_group(int g) {
         tile_st(tr("VNC", "VNC"),               tr("scherm op afstand", "remote screen"),                  open_vnc_modal, settings.vnc_enabled ? 1 : 0);
         sec("Andere Toons", "Other Toons");
         tile_st(tr("Clientmodus", "Client mode"), tr("een master-Toon spiegelen", "mirror a master Toon"), open_client_modal, settings.client_mode ? 1 : 0);
-        tile(tr("Ketel via Toon", "Boiler via Toon"), tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal);
+        tile_st(tr("Ketel via Toon", "Boiler via Toon"), tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal, boiler_remote_enabled() ? 1 : 0);
         if (sound_available()) {     /* ReToon only: stock has no sound */
             sec("Apparaat", "Device");
             tile_st(tr("Geluid", "Sound"),      tr("berichten, deurbel", "messages, doorbell"),            open_sound_modal, settings.sound_enabled ? 1 : 0);
