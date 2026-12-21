@@ -18,6 +18,8 @@
 static volatile sig_atomic_t g_req;    /* seconds requested, 0 = none */
 static int      g_active, g_secs;
 static double   g_t0_ms, g_cpu0_ms, g_mark_ms, g_handler_ms, g_other_ms;
+static double   g_wmark_ms, g_handler_wall_ms, g_handler_wall_max;
+static double   g_idle_wall_ms, g_idle_wall_max;
 static uint32_t g_passes;
 static long     g_tick0, g_vcs0, g_ivcs0;
 
@@ -41,7 +43,9 @@ static void note_inv_areas(lv_disp_t * d);
 
 static struct { lv_timer_t * t; lv_timer_cb_t cb; } g_wrap[LS_MAX];
 static int g_nwrap;
-static struct { lv_timer_cb_t cb; uint32_t runs, period; double ms, max_ms; } g_st[LS_MAX];
+/* ms/max_ms: the callback's CPU; wall_ms/max_wall_ms: its wall-clock time, which also
+ * counts time it spends blocked (a socket read, a lock) without using the CPU */
+static struct { lv_timer_cb_t cb; uint32_t runs, period; double ms, max_ms, wall_ms, max_wall_ms; } g_st[LS_MAX];
 static int g_nst;
 
 static double now_ms(clockid_t c) {
@@ -88,13 +92,15 @@ static void tramp(lv_timer_t * t) {
     if (k < LS_MAX) g_st[k].period = t->period;
     lv_disp_t * dp = lv_disp_get_default();
     if (dp && t == dp->refr_timer) note_inv_areas(dp);
-    double a = cpu_ms();
+    double a = cpu_ms(), aw = now_ms(CLOCK_MONOTONIC);
     cb(t);                                  /* may delete t: not touched after this */
-    double d = cpu_ms() - a;
+    double d = cpu_ms() - a, dw = now_ms(CLOCK_MONOTONIC) - aw;
     if (k < LS_MAX) {
         g_st[k].runs++;
         g_st[k].ms += d;
         if (d > g_st[k].max_ms) g_st[k].max_ms = d;
+        g_st[k].wall_ms += dw;
+        if (dw > g_st[k].max_wall_ms) g_st[k].max_wall_ms = dw;
     }
 }
 
@@ -206,6 +212,8 @@ static void start(lv_disp_drv_t * drv) {
     g_active = 1;
     g_passes = 0;
     g_handler_ms = g_other_ms = 0;
+    g_handler_wall_ms = g_handler_wall_max = 0;
+    g_idle_wall_ms = g_idle_wall_max = 0;
     g_refr_n = g_refr_ms = g_flush_n = 0;
     g_refr_px = g_flush_px = 0;
     g_flush_cpu_ms = 0;
@@ -263,6 +271,10 @@ static void finish(void) {
     fprintf(stderr, "\n");
     fprintf(stderr, "[loopstat]   in lv_timer_handler %.1f ms/s, rest of the loop %.1f ms/s\n",
             g_handler_ms / s, g_other_ms / s);
+    fprintf(stderr, "[loopstat]   lv_timer_handler wall clock %.1f ms/s, longest pass %.0f ms\n",
+            g_handler_wall_ms / s, g_handler_wall_max);
+    fprintf(stderr, "[loopstat]   ui_idle_tick wall clock %.1f ms/s, longest %.0f ms\n",
+            g_idle_wall_ms / s, g_idle_wall_max);
     fprintf(stderr, "[loopstat]   redraws %.1f/s, %.0f px/s (%.2f screens/s), render %.1f ms/s; "
             "flush %.1f/s, %.0f px/s, %.1f ms/s CPU\n",
             g_refr_n / s, g_refr_px / s, g_refr_px / s / screen, g_refr_ms / s,
@@ -270,12 +282,13 @@ static void finish(void) {
     /* most expensive first */
     for (int i = 0; i < g_nst; i++)
         for (int j = i + 1; j < g_nst; j++)
-            if (g_st[j].ms > g_st[i].ms) { __typeof__(g_st[0]) x = g_st[i]; g_st[i] = g_st[j]; g_st[j] = x; }
+            if (g_st[j].wall_ms > g_st[i].wall_ms) { __typeof__(g_st[0]) x = g_st[i]; g_st[i] = g_st[j]; g_st[j] = x; }
     for (int i = 0; i < g_nst; i++) {
         char nb[48];
-        fprintf(stderr, "[loopstat]   timer %-28s period %5u ms: %6.1f runs/s, %7.2f ms/s CPU, max %.1f ms\n",
+        fprintf(stderr, "[loopstat]   timer %-28s period %5u ms: %6.1f runs/s, %7.2f ms/s CPU, max %.1f ms; "
+                "wall %.1f ms/s, max %.0f ms\n",
                 cb_name(g_st[i].cb, nb, sizeof nb), g_st[i].period, g_st[i].runs / s,
-                g_st[i].ms / s, g_st[i].max_ms);
+                g_st[i].ms / s, g_st[i].max_ms, g_st[i].wall_ms / s, g_st[i].max_wall_ms);
     }
     for (int i = 0; i < g_nanims; i++)
         for (int j = i + 1; j < g_nanims; j++)
@@ -313,8 +326,18 @@ int loopstat_pass_start(lv_disp_drv_t * drv) {
     }
     g_passes++;
     wrap_timers();
+    g_wmark_ms = now_ms(CLOCK_MONOTONIC);
     sample_anims();
     return 0;
+}
+
+void loopstat_idle_tick(void (*fn)(void)) {
+    if (!g_active) { fn(); return; }
+    double a = now_ms(CLOCK_MONOTONIC);
+    fn();
+    double w = now_ms(CLOCK_MONOTONIC) - a;
+    g_idle_wall_ms += w;
+    if (w > g_idle_wall_max) g_idle_wall_max = w;
 }
 
 void loopstat_after_handler(void) {
@@ -322,4 +345,7 @@ void loopstat_after_handler(void) {
     double c = cpu_ms();
     g_handler_ms += c - g_mark_ms;
     g_mark_ms = c;
+    double w = now_ms(CLOCK_MONOTONIC) - g_wmark_ms;
+    g_handler_wall_ms += w;
+    if (w > g_handler_wall_max) g_handler_wall_max = w;
 }
