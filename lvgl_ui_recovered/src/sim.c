@@ -3581,6 +3581,7 @@ static int sim_formstest(const char * dir) {
         fo_check(!ui_form_is_off(settings_uimode_sim_obj(1)), "uimode: the boot picker picture is usable while the switch is on", "uimode");
         lv_obj_clear_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
         fo_check(ui_form_is_off(settings_uimode_sim_obj(1)) && !settings.boot_picker_enabled, "uimode: switched off, the boot picker picture is grey", "uimode");
+        pump(10);
         if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_uimode_off.ppm", dir); dump_ppm(p); }
         lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
         fo_check(!ui_form_is_off(settings_uimode_sim_obj(1)), "uimode: switched on again, the picture is back", "uimode");
