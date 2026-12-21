@@ -3568,6 +3568,7 @@ static int sim_formstest(const char * dir) {
     fo_open(open_mqtt_modal);          fo_layout("mqtt");
     fo_open(open_otbridge_modal);      g_fo_scroll_ok = 1; fo_layout("otbridge"); g_fo_scroll_ok = 0;
     fo_open(open_boiler_remote_modal); fo_layout("boiler");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_room.ppm", dir); dump_ppm(p); }
     fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "boiler: room Toon, no scrolling needed (also on a Toon 1)", "boiler");
     { extern lv_obj_t * settings_boiler_sim_obj(int which); lv_obj_t * md = settings_boiler_sim_obj(4);
       ui_form_modes_set(md, 1); lv_event_send(md, LV_EVENT_VALUE_CHANGED, NULL); pump(10); lv_obj_update_layout(lv_scr_act()); }
@@ -3589,12 +3590,15 @@ static int sim_formstest(const char * dir) {
         lv_obj_t * sw = settings_boiler_sim_obj(5);
         fo_check(sw && !lv_obj_has_state(sw, LV_STATE_CHECKED), "boiler: off on a Toon that never saved it", "boiler");
         fo_check(!settings_boiler_sim_ask_close(), "boiler: the X closes at once when nothing changed", "boiler");
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
+        lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
         settings_boiler_sim_save();                    /* on, but no IP of the boiler Toon */
         fo_check(settings.boiler_remote_enabled == -1 && settings_boiler_sim_obj(7) &&
                  lv_label_get_text(settings_boiler_sim_obj(7))[0], "boiler: on with an empty IP is refused, with a message", "boiler");
+        pump(10);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_error.ppm", dir); dump_ppm(p); }
         fo_check(settings_boiler_sim_ask_close() == 1 && settings_boiler_sim_obj(9), "boiler: the X asks when the switch changed", "boiler");
         fo_check(settings_boiler_sim_ask_close() == 0, "boiler: a second X closes", "boiler");
+        pump(10);
         if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_ask.ppm", dir); dump_ppm(p); }
         screen_settings_close_modals();
         pump(20);
@@ -3603,7 +3607,7 @@ static int sim_formstest(const char * dir) {
 
         fo_open(open_boiler_remote_modal);
         sw = settings_boiler_sim_obj(5);
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
+        lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
         lv_textarea_set_text(settings_boiler_sim_obj(0), "192.168.1.30");
         lv_textarea_set_text(settings_boiler_sim_obj(1), "5");           /* below 6 °C */
         settings_boiler_sim_save();
@@ -3612,12 +3616,15 @@ static int sim_formstest(const char * dir) {
         settings_boiler_sim_save();
         fo_check(settings.boiler_remote_enabled == 1 && settings.boiler_remote_role == 0 &&
                  !strcmp(settings.boiler_remote_host, "192.168.1.30"), "boiler: a good setup is stored, switch on", "boiler");
+        pump(10);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_on.ppm", dir); dump_ppm(p); }
         fo_check(settings_boiler_sim_ask_close() == 0, "boiler: the X closes at once after Opslaan", "boiler");
-        lv_obj_clear_state(sw, LV_STATE_CHECKED);
+        lv_obj_clear_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
         settings_boiler_sim_save();
         fo_check(settings.boiler_remote_enabled == 0 && !strcmp(settings.boiler_remote_host, "192.168.1.30"),
                  "boiler: switched off keeps the IP", "boiler");
         fo_check(boiler_remote_heartbeat("192.168.1.20", "{\"on\":1}") == -2, "boiler: switched off refuses heartbeats", "boiler");
+        pump(10);
         if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_off.ppm", dir); dump_ppm(p); }
         screen_settings_close_modals();
         pump(20);
@@ -3625,7 +3632,7 @@ static int sim_formstest(const char * dir) {
         fo_check(!lv_obj_has_state(settings_boiler_sim_obj(5), LV_STATE_CHECKED) &&
                  !strcmp(fo_text(settings_boiler_sim_obj(0)), "192.168.1.30"), "boiler: reopened off, the IP is still there", "boiler");
         ui_form_modes_set(settings_boiler_sim_obj(4), 1);               /* boiler Toon: an empty room Toon IP is fine on FreeToon */
-        lv_obj_add_state(settings_boiler_sim_obj(5), LV_STATE_CHECKED);
+        lv_obj_add_state(settings_boiler_sim_obj(5), LV_STATE_CHECKED); lv_event_send(settings_boiler_sim_obj(5), LV_EVENT_VALUE_CHANGED, NULL);
         lv_textarea_set_text(settings_boiler_sim_obj(3), "");
         settings_boiler_sim_save();
         fo_check(settings.boiler_remote_enabled == 1 && settings.boiler_remote_role == 1 && !settings.boiler_remote_host[0],
