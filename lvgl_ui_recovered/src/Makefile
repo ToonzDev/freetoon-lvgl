@@ -370,6 +370,14 @@ test-solar:
 	    -o ../build-test/solar_acc_test ../tests/solar_acc_test.c solar_acc.c -lm
 	../build-test/solar_acc_test
 
+# Host-side unit test for the delayed hourly gas write (gas_rewrite.h). Synthetic times.
+.PHONY: test-gas-rewrite
+test-gas-rewrite:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/gas_rewrite_test ../tests/gas_rewrite_test.c
+	../build-test/gas_rewrite_test
+
 # Host-side unit test for the schakelschema core. Synthetic data.
 .PHONY: test-schedule
 test-schedule:
@@ -522,4 +530,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-fetchcache test-homey test-solar test-gas-rewrite test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
