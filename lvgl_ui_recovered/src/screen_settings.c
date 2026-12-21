@@ -673,7 +673,7 @@ static void fill_group(int g) {
         }
         sec("Software", "Software");
         tile(tr("Stijl en systeem", "Style and system"),
-             tr("scherm en besturingssysteem", "screen and operating system"),                         open_uimode_modal);
+             tr("scherm en software", "screen and software"),                         open_uimode_modal);
         tile("Update",                       tr("versie & bijwerken", "version & update"),              open_about_modal);
         tile(tr("UI herstarten", "Restart UI"), tr("UI of Toon herstarten", "restart UI or Toon"),      open_restart_confirm);
         break;

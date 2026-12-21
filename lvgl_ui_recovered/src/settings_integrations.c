@@ -1043,7 +1043,7 @@ void open_ha_entities_modal(lv_event_t * e) {
         /* Camera tile: the HA automation / script / button that starts the stream before the overlay
          * opens (a Eufy camera streams on request) */
         ta_doorbell_start = ha_entity_field(&g2, 1, tr("Start bij openen", "Start on open"), "automation", settings.doorbell_start, "automation.doorbell_start_p2p_stream");
-        ta_doorbell_seconds = ui_form_field(&g2, 1, tr("Seconden tonen (3-300)", "Show seconds (3-300)"), 220);
+        ta_doorbell_seconds = ui_form_field(&g2, 1, tr("Seconden (3-300)", "Seconds (3-300)"), 220);
         { char sec_str[8]; snprintf(sec_str, sizeof sec_str, "%d", settings.doorbell_seconds); lv_textarea_set_text(ta_doorbell_seconds, sec_str); }
         ta_make_numeric(ta_doorbell_seconds);
         ui_form_group_end(&g2);

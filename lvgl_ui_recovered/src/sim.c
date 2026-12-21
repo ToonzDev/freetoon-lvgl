@@ -2330,6 +2330,23 @@ static void st_shot(const char * dir, const char * name) {
     snprintf(p, sizeof p, "%s/settingstest_%s.ppm", dir, name);
     dump_ppm(p);
 }
+/* 1 when a label cuts its text (shows "..." or is clipped): a title, a caption or a block text that shows "scherm en ..."
+ * instead of the whole text. Used by settingstest (the tiles) and formstest (every window). */
+static int label_text_cut(lv_obj_t * l) {
+    if (!lv_obj_check_type(l, &lv_label_class)) return 0;
+    lv_label_t * lb = (lv_label_t *)l;
+    if (lb->long_mode == LV_LABEL_LONG_DOT)             /* LVGL keeps the length of the whole text in dot_end while the dots are shown */
+        return lb->dot_end != 0xFFFFFFFF;
+    if (lb->long_mode != LV_LABEL_LONG_CLIP) return 0;
+    const char * txt = lv_label_get_text(l);
+    if (!txt || !txt[0]) return 0;
+    lv_point_t sz;
+    const lv_font_t * fnt = lv_obj_get_style_text_font(l, LV_PART_MAIN);
+    lv_txt_get_size(&sz, txt, fnt, lv_obj_get_style_text_letter_space(l, LV_PART_MAIN), lv_obj_get_style_text_line_space(l, LV_PART_MAIN),
+                    LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return sz.x > lv_obj_get_width(l);
+}
+
 static void st_check_view(const char * view) {
     lv_obj_t * pane = screen_settings_sim_pane();
     st_check(pane && lv_obj_is_valid(pane), "the pane exists", view);
@@ -2340,7 +2357,7 @@ static void st_check_view(const char * view) {
     lv_coord_t pw = lv_area_get_width(&pa);
     uint32_t n = lv_obj_get_child_cnt(pane);
     int tiles = 0, bad_size = 0, outside = 0, overlap = 0, no_title = 0, lone_head = 0, unpainted = 0;
-    int off_centre = 0;
+    int off_centre = 0, cut_text = 0;
     lv_coord_t first_tile_y = -1;
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t * o = lv_obj_get_child(pane, i);
@@ -2369,6 +2386,13 @@ static void st_check_view(const char * view) {
         lv_obj_t * t = lv_obj_get_child_cnt(o) > 0 ? lv_obj_get_child(o, 0) : NULL;
         if (!t || !lv_obj_check_type(t, &lv_label_class) || !lv_label_get_text(t)[0] || lv_obj_get_width(t) <= 0) no_title++;
         if (first_tile_y < 0) first_tile_y = a.y1;
+        for (uint32_t k = 0; k < lv_obj_get_child_cnt(o) && k < 2; k++) {       /* title, caption: whole, no \"...\" */
+            lv_obj_t * lb = lv_obj_get_child(o, k);
+            if (label_text_cut(lb)) {
+                cut_text++;
+                fprintf(stderr, "[settingstest] cut off in %s: '%s'\n", view, lv_label_get_text(lb));
+            }
+        }
         /* title and caption sit as one block in the middle: as much space above as below */
         lv_obj_t * cap = lv_obj_get_child_cnt(o) > 1 ? lv_obj_get_child(o, 1) : NULL;
         if (t && cap) {
@@ -2397,6 +2421,8 @@ static void st_check_view(const char * view) {
     st_check(lone_head == 0, m, view);
     snprintf(m, sizeof m, "every tile on screen is drawn (%d not)", unpainted);
     st_check(unpainted == 0, m, view);
+    snprintf(m, sizeof m, "no title or caption of a tile is cut off with dots (%d cut)", cut_text);
+    st_check(cut_text == 0, m, view);
     snprintf(m, sizeof m, "title and caption are centred in every tile (%d not)", off_centre);
     st_check(off_centre == 0, m, view);
     {   /* the first sidebar button starts level with the first row of tiles */
@@ -2995,7 +3021,7 @@ static int fo_is_ctl(lv_obj_t * o) {
            lv_obj_check_type(o, &lv_btn_class) || lv_obj_check_type(o, &lv_switch_class);
 }
 static int fo_hidden(lv_obj_t * o) { return lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN); }
-static int g_fo_cards, g_fo_tight;
+static int g_fo_cards, g_fo_tight, g_fo_cut;
 static int g_fo_scroll_ok;         /* this window scrolls by design (OT Bridge: the result lines under the button) */     /* blocks seen / with too little room under their lowest control */
 static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap, lv_coord_t * maxy, lv_coord_t * maxx,
                     const char * view) {
@@ -3047,6 +3073,10 @@ static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap,
             if (getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[formstest] sticks out %s: child %d,%d-%d,%d of %d,%d-%d,%d\n",
                                                     view, b.x1, b.y1, b.x2, b.y2, a.x1, a.y1, a.x2, a.y2);
         }
+        if (label_text_cut(c) && !fo_hidden(c)) {
+            g_fo_cut++;
+            fprintf(stderr, "[formstest] text cut off in %s: '%s'\n", view, lv_label_get_text(c));
+        }
         if (fo_is_ctl(c)) {
             for (uint32_t j = i + 1; j < n; j++) {
                 lv_obj_t * d = lv_obj_get_child(o, j);
@@ -3070,11 +3100,13 @@ static void fo_layout(const char * view) {
     lv_obj_update_layout(lv_scr_act());
     int outside = 0, overlap = 0;
     lv_coord_t maxy = 0, maxx = 0;
-    g_fo_cards = g_fo_tight = 0;
+    g_fo_cards = g_fo_tight = g_fo_cut = 0;
     fo_walk(body, body, &outside, &overlap, &maxy, &maxx, view);
     char m[96];
     snprintf(m, sizeof m, "every block has room under its lowest control (%d of %d tight)", g_fo_tight, g_fo_cards);
     fo_check(g_fo_tight == 0, m, view);
+    snprintf(m, sizeof m, "no text is cut off with dots (%d cut)", g_fo_cut);
+    fo_check(g_fo_cut == 0, m, view);
     snprintf(m, sizeof m, "nothing sticks out of its block (%d)", outside);
     fo_check(outside == 0, m, view);
     snprintf(m, sizeof m, "no two controls overlap (%d)", overlap);
@@ -3082,6 +3114,23 @@ static void fo_layout(const char * view) {
     snprintf(m, sizeof m, "it fits the screen%s (lowest %d of %d, widest %d of %d)", g_fo_scroll_ok ? " in width (it may scroll)" : " without scrolling",
              (int)maxy, DISP_VER, (int)maxx, DISP_HOR);
     fo_check((g_fo_scroll_ok || maxy <= DISP_VER) && maxx <= DISP_HOR, m, view);
+}
+/* Every label under o that cuts its text with dots or a clip (window, all its tabs). */
+static int fo_count_cut(lv_obj_t * o, const char * view) {
+    int n = 0;
+    if (label_text_cut(o)) { n++; fprintf(stderr, "[formstest] text cut off in %s: '%s'\n", view, lv_label_get_text(o)); }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) n += fo_count_cut(lv_obj_get_child(o, i), view);
+    return n;
+}
+static void fo_cut_check(const char * view) {
+    lv_obj_t * body = cur_modal ? lv_obj_get_child(cur_modal, 0) : NULL;
+    if (!body) { fo_check(0, "the window is open", view); return; }
+    lv_obj_update_layout(lv_scr_act());
+    pump(5);
+    char m[96];
+    int n = fo_count_cut(body, view);
+    snprintf(m, sizeof m, "no text is cut off with dots (%d cut)", n);
+    fo_check(n == 0, m, view);
 }
 static void fo_open(void (*fn)(lv_event_t *)) {
     screen_settings_close_modals();
@@ -3591,6 +3640,16 @@ static int sim_formstest(const char * dir) {
     fo_open(open_uimode_modal);        fo_layout("uimode, on ReToon");
     unsetenv("SIM_RETOON");
     fo_open(open_vent_homey_modal);    fo_layout("vent homey, Homey not linked");
+    screen_settings_close_modals();
+    pump(20);
+
+    /* ---- the other settings windows: no text cut off with dots ---- */
+    static void (* const sweep[])(lv_event_t *) = { open_pin_settings_modal, open_anim_modal, open_calendar_modal, open_waste_modal,
+        open_heating_modal, open_integrations_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
+        open_display_modal, open_homey, open_client_modal };
+    static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "heating", "integrations", "news", "telegram",
+        "tile slots", "vnc", "display", "homey", "client" };
+    for (size_t k = 0; k < sizeof sweep / sizeof *sweep; k++) { fo_open(sweep[k]); fo_cut_check(sweep_name[k]); }
     screen_settings_close_modals();
     pump(20);
 
