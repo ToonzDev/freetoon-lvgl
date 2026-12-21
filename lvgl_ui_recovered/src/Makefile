@@ -370,6 +370,14 @@ test-solar:
 	    -o ../build-test/solar_acc_test ../tests/solar_acc_test.c solar_acc.c -lm
 	../build-test/solar_acc_test
 
+# Host-side unit test for the 5-minute gas flow from P1 readings (gas_flow.h). Synthetic data.
+.PHONY: test-gas-flow
+test-gas-flow:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/gas_flow_test ../tests/gas_flow_test.c -lm
+	../build-test/gas_flow_test
+
 # Host-side unit test for the schakelschema core. Synthetic data.
 .PHONY: test-schedule
 test-schedule:
@@ -522,4 +530,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-fetchcache test-homey test-solar test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-fetchcache test-homey test-solar test-gas-flow test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
