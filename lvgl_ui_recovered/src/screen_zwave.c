@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
 
 
 #include "screen_zwave.h"
@@ -413,9 +414,63 @@ static void sync_states_from_driver(void) {
     if (n >= 0) sync_states_from(st, n);
 }
 
+/* zwave_poll runs on the UI thread (home and device screens' refresh, every
+ * ~2 s), but zwave_read_status is a blocking HTTP request to hdrv_zwave with a
+ * 4 s timeout. With hdrv_zwave stopped (Z-Wave switched off) every request
+ * waited the full 4 s and the screen stood still 4 s out of every ~6. So the
+ * request runs on a short-lived worker thread and zwave_poll only applies the
+ * last answer. After a failure the next request waits longer (4 s doubling to
+ * 2 min), so a missing driver costs a thread now and then, nothing on screen. */
+static pthread_mutex_t zp_mtx = PTHREAD_MUTEX_INITIALIZER;
+static zwave_node_t    zp_res[ZWAVE_NODE_MAX];
+static int             zp_n, zp_ready, zp_busy, zp_fails;
+static time_t          zp_next;
+
+static void * zp_worker(void * arg) {
+    (void)arg;
+    static zwave_node_t buf[ZWAVE_NODE_MAX];
+    int n = zwave_read_status(buf, ZWAVE_NODE_MAX);
+    pthread_mutex_lock(&zp_mtx);
+    if (n >= 0) {
+        memcpy(zp_res, buf, sizeof zp_res);
+        zp_n = n;
+        zp_ready = 1;
+        zp_fails = 0;
+        zp_next = 0;
+    } else {
+        if (zp_fails < 5) zp_fails++;
+        zp_next = time(NULL) + (2 << zp_fails);   /* 4, 8, 16, 32, 64 s */
+        if (zp_fails >= 5) zp_next = time(NULL) + 120;
+    }
+    zp_busy = 0;
+    pthread_mutex_unlock(&zp_mtx);
+    return NULL;
+}
+
 void zwave_poll(void) {
     static zwave_node_t st[ZWAVE_NODE_MAX];
-    int n = zwave_read_status(st, ZWAVE_NODE_MAX);
+    int n = -1, start = 0;
+    pthread_mutex_lock(&zp_mtx);
+    if (zp_ready) {
+        memcpy(st, zp_res, sizeof st);
+        n = zp_n;
+        zp_ready = 0;
+    }
+    if (!zp_busy && time(NULL) >= zp_next) { zp_busy = 1; start = 1; }
+    pthread_mutex_unlock(&zp_mtx);
+    if (start) {
+        pthread_t th;
+        pthread_attr_t at;
+        pthread_attr_init(&at);
+        pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+        pthread_attr_setstacksize(&at, 64 * 1024);
+        if (pthread_create(&th, &at, zp_worker, NULL) != 0) {
+            pthread_mutex_lock(&zp_mtx);
+            zp_busy = 0;
+            pthread_mutex_unlock(&zp_mtx);
+        }
+        pthread_attr_destroy(&at);
+    }
     if (n < 0) return;
     if (g_dev_count == 0) list_from_status(st, n);
     else sync_states_from(st, n);
