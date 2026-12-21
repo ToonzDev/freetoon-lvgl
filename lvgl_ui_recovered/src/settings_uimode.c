@@ -789,9 +789,11 @@ static void on_uimode_os(lv_event_t * e) {
                         on_uimode_reboot_yes, NULL);
 }
 
+static lv_obj_t * boot_mini_obj = NULL;      /* the picture of the boot picker: grey while the switch is off */
 static void on_uimode_picker_sw(lv_event_t * e) {
     on_uimode_picker(e);
     settings_save();
+    if (boot_mini_obj) ui_form_enable(boot_mini_obj, settings.boot_picker_enabled);
 }
 
 /* "Bij het opstarten tonen": the switch and what it does at the left, a small picture of the boot picker at the right. */
@@ -819,6 +821,7 @@ static void boot_text(ui_form_t * g) {
                             "If you touch nothing, the current screen style starts."));
     lv_obj_align(d, LV_ALIGN_TOP_LEFT, SX(x), SY(g->y + 34));
 }
+static void on_boot_mini_delete(lv_event_t * e) { (void)e; boot_mini_obj = NULL; }
 static void boot_mini(ui_form_t * g) {
     int x, w;
     lv_obj_t * par = ui_form_custom(g, 1, 92, &x, &w);
@@ -826,6 +829,8 @@ static void boot_mini(ui_form_t * g) {
     lv_obj_remove_style_all(m);
     lv_obj_set_size(m, SX(w), SY(84));
     lv_obj_align(m, LV_ALIGN_TOP_LEFT, SX(x), SY(g->y));
+    boot_mini_obj = m;
+    lv_obj_add_event_cb(m, on_boot_mini_delete, LV_EVENT_DELETE, NULL);
     lv_obj_clear_flag(m, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(m, lv_color_hex(0x0a1e34), 0);
     lv_obj_set_style_bg_opa(m, LV_OPA_COVER, 0);
@@ -857,6 +862,7 @@ static void boot_mini(ui_form_t * g) {
     lv_obj_set_style_text_font(bot, SF(12), 0);
     lv_label_set_text(bot, tr("Niets aanraken = huidige stijl", "Touch nothing = current style"));
     lv_obj_align(bot, LV_ALIGN_TOP_MID, 0, SY(64));
+    ui_form_enable(m, settings.boot_picker_enabled);       /* switched off: the picture is grey */
 }
 
 void open_uimode_modal(lv_event_t * e) {
@@ -897,3 +903,8 @@ void open_uimode_modal(lv_event_t * e) {
     }
     ui_form_end(&f);
 }
+
+#ifdef SIM
+/* The sim test (sim.c, `formstest`) reaches the boot picker switch (0) and the picture of it (1). */
+lv_obj_t * settings_uimode_sim_obj(int which) { return which == 0 ? sw_uimode_picker : boot_mini_obj; }
+#endif

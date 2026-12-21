@@ -2970,6 +2970,7 @@ extern void       open_presets_modal(lv_event_t * e);
 extern void       open_weather_modal(lv_event_t * e);
 extern void       open_uimode_modal(lv_event_t * e);
 extern int        notify_ext_quiet_now(void);
+extern lv_obj_t * settings_uimode_sim_obj(int which);
 extern void       settings_vnc_sim_click(int which);
 extern lv_obj_t * settings_display_sim_obj(int which);
 extern void       settings_display_sim_tab(int i);
@@ -3575,6 +3576,15 @@ static int sim_formstest(const char * dir) {
     setenv("SIM_RETOON_APP", "1", 1);
     fo_open(open_uimode_modal);        fo_layout("uimode, Eneco with ReToon possible");
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_uimode.ppm", dir); dump_ppm(p); }
+    if (settings_uimode_sim_obj(0) && settings_uimode_sim_obj(1)) {
+        lv_obj_t * sw = settings_uimode_sim_obj(0);
+        fo_check(!ui_form_is_off(settings_uimode_sim_obj(1)), "uimode: the boot picker picture is usable while the switch is on", "uimode");
+        lv_obj_clear_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
+        fo_check(ui_form_is_off(settings_uimode_sim_obj(1)) && !settings.boot_picker_enabled, "uimode: switched off, the boot picker picture is grey", "uimode");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_uimode_off.ppm", dir); dump_ppm(p); }
+        lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
+        fo_check(!ui_form_is_off(settings_uimode_sim_obj(1)), "uimode: switched on again, the picture is back", "uimode");
+    } else fo_check(0, "uimode: the boot picker switch exists", "uimode");
     unsetenv("SIM_RETOON_APP");
     setenv("SIM_RETOON", "1", 1);
     fo_open(open_uimode_modal);        fo_layout("uimode, on ReToon");
