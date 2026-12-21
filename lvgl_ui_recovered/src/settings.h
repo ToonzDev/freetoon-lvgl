@@ -578,6 +578,12 @@ typedef struct {
     /* Colour theme (ui_theme) from before the home screen was switched to the old Toon style, which
      * needs Licht; put back when the user switches back to the tile style. -1 = nothing to put back. */
     int   ui_theme_before_stock;
+    /* HA electricity import counters for energy_source == 3 (kWh / Wh / MWh,
+     * like ha_solar_total_entity): t1 = low (dal), t2 = normal. When set,
+     * energy_rrd.c writes elec_quantity_lt / _nt history from them. Appended
+     * at the end: plugins rely on the offsets of the fields above. */
+    char ha_elec_t1_entity[64];
+    char ha_elec_t2_entity[64];
 } settings_t;
 
 #define FORECAST_AUTO   0

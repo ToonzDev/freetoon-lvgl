@@ -774,6 +774,8 @@ static lv_obj_t * ta_life360_c_name     = NULL;
 static lv_obj_t * ta_calendar_ha_entity = NULL;
 static lv_obj_t * ta_ha_power_entity    = NULL;
 static lv_obj_t * ta_ha_gas_entity      = NULL;
+static lv_obj_t * ta_ha_elec_t1_entity  = NULL;
+static lv_obj_t * ta_ha_elec_t2_entity  = NULL;
 static lv_obj_t * ta_ha_solar_entity    = NULL;
 static lv_obj_t * ta_ha_solar_total     = NULL;
 
@@ -864,6 +866,8 @@ static void on_ha_entities_save(lv_event_t * e) {
     SAVE_TA(ta_calendar_ha_entity, settings.calendar_ha_entity);
     SAVE_TA(ta_ha_power_entity,    settings.ha_power_entity);
     SAVE_TA(ta_ha_gas_entity,      settings.ha_gas_entity);
+    SAVE_TA(ta_ha_elec_t1_entity,  settings.ha_elec_t1_entity);
+    SAVE_TA(ta_ha_elec_t2_entity,  settings.ha_elec_t2_entity);
     SAVE_TA(ta_ha_solar_entity,    settings.ha_solar_entity);
     SAVE_TA(ta_ha_solar_total,     settings.ha_solar_total_entity);
     if (ta_doorbell_seconds) {
@@ -955,11 +959,15 @@ void open_ha_entities_modal(lv_event_t * e) {
         ui_form_t f = ui_form_begin(g_ha_tabs.page[2], 0, 0, W);
         ui_form_note(&f, tr("Stroom/gas worden alleen gebruikt als de energiebron op 'Home Assistant' staat (Integraties). Zon werkt altijd.",
                             "Power/gas are only used when the energy source is set to 'Home Assistant' (Integrations). Solar always applies."));
-        ui_form_cols(&f, 2);
+        ui_form_cols(&f, 3);
         ui_form_t g1 = ui_form_group_begin(&f, 1, tr("STROOM EN GAS", "POWER AND GAS"));
         ta_ha_power_entity = ha_entity_field(&g1, 1, tr("Stroom nu (W)", "Power now (W)"), "sensor", settings.ha_power_entity, "sensor.power_consumption");
         ta_ha_gas_entity   = ha_entity_field(&g1, 1, tr("Gasmeter (m³)", "Gas meter (m³)"), "sensor", settings.ha_gas_entity, "sensor.gas_consumption");
         ui_form_group_end(&g1);
+        ui_form_t g3 = ui_form_group_begin(&f, 1, tr("STROOMMETER", "ELECTRICITY METER"));
+        ta_ha_elec_t2_entity = ha_entity_field(&g3, 1, tr("Normaal (kWh)", "Normal (kWh)"), "sensor", settings.ha_elec_t2_entity, "sensor.energy_tariff_2");
+        ta_ha_elec_t1_entity = ha_entity_field(&g3, 1, tr("Dal (kWh)", "Low (kWh)"), "sensor", settings.ha_elec_t1_entity, "sensor.energy_tariff_1");
+        ui_form_group_end(&g3);
         ui_form_t g2 = ui_form_group_begin(&f, 1, tr("ZON", "SOLAR"));
         ta_ha_solar_entity = ha_entity_field(&g2, 1, tr("Zonnepanelen (W)", "Solar production (W)"), "sensor", settings.ha_solar_entity, "sensor.solar_power");
         ta_ha_solar_total  = ha_entity_field(&g2, 1, tr("Zon totaal (kWh)", "Solar total (kWh)"), "sensor", settings.ha_solar_total_entity, "sensor.solar_energy_total");

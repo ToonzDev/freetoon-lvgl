@@ -953,7 +953,8 @@ static int apply_ha_number(const char * json, volatile float * out, volatile int
 /* A lifetime energy sensor, in Wh. HA reports kWh mostly, some integrations
  * Wh or MWh; a sensor without a known energy unit is refused (a W sensor
  * picked by mistake would otherwise count as a counter). */
-static int apply_ha_energy(const char * json, volatile double * out_wh, volatile int * have) {
+static int apply_ha_energy(const char * json, const char * entity,
+                           volatile double * out_wh, volatile int * have) {
     char st[32], unit[16] = "";
     if (!extract_str(json, "state", st, sizeof st)) return -1;
     if (!strcmp(st, "unknown") || !strcmp(st, "unavailable") || !st[0]) return -1;
@@ -966,14 +967,12 @@ static int apply_ha_energy(const char * json, volatile double * out_wh, volatile
     else if (!strcmp(unit, "Wh")) mul = 1.0;
     else if (!strcmp(unit, "MWh")) mul = 1e6;
     else {
-        static int warned;
-        if (!warned++) fprintf(stderr, "[ha] %s: unit '%s' is not kWh / Wh / MWh, ignored\n",
-                               settings.ha_solar_total_entity, unit);
+        if (!*have) fprintf(stderr, "[ha] %s: unit '%s' is not kWh / Wh / MWh, ignored\n",
+                            entity, unit);
         return -1;
     }
     if (!*have)
-        fprintf(stderr, "[ha] solar total %s: %.3f %s = %.0f Wh\n",
-                settings.ha_solar_total_entity, v, unit, v * mul);
+        fprintf(stderr, "[ha] energy counter %s: %.3f %s = %.0f Wh\n", entity, v, unit, v * mul);
     *out_wh = v * mul;
     *have = 1;
     return 0;
@@ -984,6 +983,14 @@ static int poll_ha_number(const char * entity_id, volatile float * out, volatile
     if (!entity_id[0]) { *have = 0; return -1; }
     if (ha_get_state(entity_id, body, sizeof body) != 0) return -1;
     return apply_ha_number(body, out, have);
+}
+
+/* An energy counter entity (kWh / Wh / MWh) into *out_wh; "" clears *have. */
+static void poll_ha_energy(const char * entity_id, volatile double * out_wh, volatile int * have) {
+    if (!entity_id[0]) { *have = 0; return; }
+    char body[2048];
+    if (ha_get_state(entity_id, body, sizeof body) == 0)
+        apply_ha_energy(body, entity_id, out_wh, have);
 }
 
 /* Energy + solar sensors. Solar is polled regardless of energy_source: it is a
@@ -997,10 +1004,15 @@ static void poll_energy(void) {
     if (settings.ha_solar_total_entity[0]) {
         char body[2048];
         if (ha_get_state(settings.ha_solar_total_entity, body, sizeof body) == 0)
-            apply_ha_energy(body, &ha_state.solar_total_wh, &ha_state.have_solar_total);
+            apply_ha_energy(body, settings.ha_solar_total_entity,
+                            &ha_state.solar_total_wh, &ha_state.have_solar_total);
     } else {
         ha_state.have_solar_total = 0;
     }
+    poll_ha_energy(settings.energy_source == 3 ? settings.ha_elec_t1_entity : "",
+                   &ha_state.elec_t1_wh, &ha_state.have_elec_t1);
+    poll_ha_energy(settings.energy_source == 3 ? settings.ha_elec_t2_entity : "",
+                   &ha_state.elec_t2_wh, &ha_state.have_elec_t2);
 }
 
 static void poll_life360(void) {
@@ -1549,7 +1561,13 @@ static void dispatch_event(const char * msg) {
     else if (settings.ha_solar_entity[0] && !strcmp(ent, settings.ha_solar_entity))
         apply_ha_number(ns, &ha_state.solar_w, &ha_state.have_solar);
     else if (settings.ha_solar_total_entity[0] && !strcmp(ent, settings.ha_solar_total_entity))
-        apply_ha_energy(ns, &ha_state.solar_total_wh, &ha_state.have_solar_total);
+        apply_ha_energy(ns, ent, &ha_state.solar_total_wh, &ha_state.have_solar_total);
+    else if (settings.energy_source == 3 && settings.ha_elec_t1_entity[0] &&
+             !strcmp(ent, settings.ha_elec_t1_entity))
+        apply_ha_energy(ns, ent, &ha_state.elec_t1_wh, &ha_state.have_elec_t1);
+    else if (settings.energy_source == 3 && settings.ha_elec_t2_entity[0] &&
+             !strcmp(ent, settings.ha_elec_t2_entity))
+        apply_ha_energy(ns, ent, &ha_state.elec_t2_wh, &ha_state.have_elec_t2);
     else if (settings.energy_source == 3 && settings.ha_power_entity[0] &&
              !strcmp(ent, settings.ha_power_entity))
         apply_ha_number(ns, &ha_state.energy_power_w, &ha_state.have_power);

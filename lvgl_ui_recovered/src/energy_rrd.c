@@ -14,9 +14,10 @@
  *     elec_flow 5min (W), elec_quantity_nt / _lt 5yrhours + 10yrdays (Wh),
  *     gas_quantity 5yrhours + 10yrdays (m³ x 1000, hourly bin written again
  *     after hcb_rrd's +60 s sample, gas_rewrite.h), gas_flow 5min (L/h)
- *   Home Assistant (a power sensor in W and a gas counter in m³ only):
- *     elec_flow, gas_quantity, gas_flow as above; no kWh counters, so no
- *     elec_quantity history
+ *   Home Assistant (power in W, gas counter in m³, and optionally the
+ *     import counters ha_elec_t1_entity / _t2_entity in kWh / Wh / MWh):
+ *     elec_flow, gas_quantity, gas_flow as above; elec_quantity_lt / _nt
+ *     only when those counter entities are set
  *
  * Neither source gives the meter's gas stamp, so gas_flow uses the time a
  * changed reading is first seen (gas_flow_feed_polled). rrd_push.c points the
@@ -61,11 +62,14 @@ static int read_source(int src, reading_t * r) {
         r->kwh_t2 = p1esp_state.kwh_import_t2;
         r->gas_m3 = p1esp_state.gas_m3;
     } else if (src == 3) {
-        if (!settings.enable_ha || (!ha_state.have_power && !ha_state.have_gas)) return 0;
+        if (!settings.enable_ha || (!ha_state.have_power && !ha_state.have_gas &&
+                                    !ha_state.have_elec_t1 && !ha_state.have_elec_t2)) return 0;
         r->ok = 1;
         r->have_power = ha_state.have_power;
         r->power_w = ha_state.energy_power_w;
         r->gas_m3 = ha_state.have_gas ? ha_state.energy_gas_m3 : 0;
+        r->kwh_t1 = ha_state.have_elec_t1 ? ha_state.elec_t1_wh / 1000.0 : 0;
+        r->kwh_t2 = ha_state.have_elec_t2 ? ha_state.elec_t2_wh / 1000.0 : 0;
     }
     return r->ok;
 }
