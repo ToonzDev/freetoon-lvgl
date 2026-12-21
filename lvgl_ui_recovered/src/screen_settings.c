@@ -877,7 +877,8 @@ void screen_settings_sim_modal(const char * which) {
         g_dim_blocks[DB_WASTE].visible = strcmp(v, "missing") != 0;
         open_waste_modal(NULL);
         if (!strcmp(v, "note") || !strcmp(v, "missing")) settings_waste_sim_tab(1);
-        if (!strcmp(v, "pick")) settings_waste_sim_picker();
+        if (!strcmp(v, "pick") || !strcmp(v, "pickother")) settings_waste_sim_picker();
+        if (!strcmp(v, "pickother")) { extern void settings_waste_sim_filter(int); settings_waste_sim_filter(3); }
     }
     else if (!strcmp(which, "wifiqr"))  screen_settings_open_wifiqr_modal();
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);

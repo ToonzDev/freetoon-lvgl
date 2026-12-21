@@ -192,10 +192,16 @@ $(shell mkdir -p $(BUILDDIR); [ "$$(cat $(VERFILE) 2>/dev/null)" = "$(BUILD_VERS
 # already applied, which makes this idempotent.
 LVGL_PATCHES := $(sort $(wildcard ../../patches/lvgl-*.patch))
 ifneq ($(wildcard lvgl/.git),)
-LVGL_PATCH_ERR := $(shell for p in $(LVGL_PATCHES); do \
-    a=$$(cd $$(dirname $$p) && pwd)/$$(basename $$p); \
+# A patch can sit on top of an earlier one (0006 adds a glyph to fonts that 0002 and 0005 changed): then the earlier
+# one no longer reverses cleanly, but a later patch that does reverse cleanly proves it is applied.
+LVGL_PATCH_ERR := $(shell abs() { echo "$$(cd $$(dirname $$1) && pwd)/$$(basename $$1)"; }; \
+  set -- $(LVGL_PATCHES); \
+  while [ $$# -gt 0 ]; do \
+    p=$$1; shift; a=$$(abs $$p); \
     git -C lvgl apply --check --reverse "$$a" >/dev/null 2>&1 && continue; \
-    git -C lvgl apply "$$a" >/dev/null 2>&1 || echo "$$(basename $$p)"; \
+    git -C lvgl apply "$$a" >/dev/null 2>&1 && continue; \
+    for q in "$$@"; do git -C lvgl apply --check --reverse "$$(abs $$q)" >/dev/null 2>&1 && continue 2; done; \
+    echo "$$(basename $$p)"; \
   done)
 ifneq ($(strip $(LVGL_PATCH_ERR)),)
 $(error LVGL patch failed to apply: $(LVGL_PATCH_ERR) — the submodule has \

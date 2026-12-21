@@ -3328,6 +3328,16 @@ static int sim_formstest(const char * dir) {
             "]}\n";
         setenv("WASTE_PROV_NO_NET", "1", 1);                    /* no download thread in the test */
         fo_check(waste_prov_parse(J) == 8, "the plugin list: eight collectors parsed", "waste");
+        {
+            const lv_font_t * fs[7] = { &lv_font_montserrat_12, &lv_font_montserrat_14, &lv_font_montserrat_16, &lv_font_montserrat_18,
+                                        &lv_font_montserrat_20, &lv_font_montserrat_22, &lv_font_montserrat_24 };
+            int ok = 1;
+            for (int i = 0; i < 7; i++) {
+                lv_font_glyph_dsc_t d;
+                if (!lv_font_get_glyph_dsc(fs[i], &d, 0xEB, 0) || d.box_w == 0) ok = 0;      /* e with a diaeresis: \"Bestand kopieren\" */
+            }
+            fo_check(ok, "the letter e with a diaeresis is in the Montserrat fonts of 12 to 24 px (lvgl patch 0006)", "waste");
+        }
         fo_check(!strcmp(waste_prov_get(0)->id, "33") && !strcmp(waste_prov_get(7)->id, "0"),
                  "sorted: overige gemeentes first, Alleen extra datums last", "waste");
         fo_check(waste_prov_get(waste_prov_find("3"))->flags == WPF_ICSID && waste_prov_get(waste_prov_find("1"))->flags == WPF_ZIP &&
@@ -3343,6 +3353,7 @@ static int sim_formstest(const char * dir) {
         g_dim_blocks[DB_WASTE].visible = 1;
         fo_open(open_waste_modal);
         fo_layout("waste, tab Afvalkalender, postcode");
+        fo_check(!lv_obj_has_flag(lv_obj_get_child(cur_modal, 0), LV_OBJ_FLAG_SCROLLABLE), "the Afval window: the page does not scroll", "waste");
         fo_check(settings_waste_sim_obj(0) && settings_waste_sim_obj(2) && settings_waste_sim_obj(3) && !settings_waste_sim_obj(4) &&
                  !settings_waste_sim_obj(7), "no plugin set: overige gemeentes with postcode and house number only", "waste");
         settings_waste_sim_apply(); pump(5);
@@ -3363,6 +3374,8 @@ static int sim_formstest(const char * dir) {
 
         settings_waste_sim_picker(); pump(30);
         fo_layout("waste chooser, all");
+        fo_check(!lv_obj_has_flag(lv_obj_get_child(cur_modal, 0), LV_OBJ_FLAG_SCROLLABLE) && lv_obj_has_flag(settings_waste_sim_obj(14), LV_OBJ_FLAG_SCROLLABLE),
+                 "the chooser: the page does not scroll, only the list does", "waste");
         fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 7, "the chooser lists the 7 collectors (extra dates is the own link)", "waste");
         ui_form_modes_set(settings_waste_sim_obj(13), 1);
         lv_event_send(settings_waste_sim_obj(13), LV_EVENT_VALUE_CHANGED, NULL); pump(5);

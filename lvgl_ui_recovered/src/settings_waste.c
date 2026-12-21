@@ -400,6 +400,8 @@ static void open_picker(lv_event_t * e) {
     g_modal_wide = 1;
     lv_obj_t * p = modal_open(tr("Afvalverwerker kiezen", "Pick a waste collector"), 560);
     const int W = modal_form_w();
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);             /* only the list scrolls, not the whole page */
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_OFF);
     modal_set_subtitle(tr("Kies jouw afvalverwerker of gemeente", "Pick your waste collector or municipality"));
     p_status = modal_status_create();                             /* a spinner while the list is loaded */
     forget_on_delete(p_status, &p_status);
@@ -560,9 +562,8 @@ void open_waste_modal(lv_event_t * e) {
     lv_obj_t * p = modal_open(tr("Afval", "Waste"), 560);
     const int W = modal_form_w();
     g_w_W = W;
-    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(p, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);             /* the page does not scroll: only the list in the chooser does */
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_OFF);
     modal_set_subtitle(tr("Wanneer de afvalbak aan de weg moet", "When the bins go out"));
 
     w_status = modal_status_create();
@@ -602,6 +603,7 @@ lv_obj_t * settings_waste_sim_obj(int which) {
 void settings_waste_sim_tab(int i) { ui_tabs_select(&g_w_tabs, i); }
 void settings_waste_sim_apply(void) { on_apply(NULL); }
 void settings_waste_sim_picker(void) { open_picker(NULL); }
+void settings_waste_sim_filter(int g) { if (p_filter) { ui_form_modes_set(p_filter, g); lv_event_send(p_filter, LV_EVENT_VALUE_CHANGED, NULL); } }
 void settings_waste_sim_choose(int idx) { lv_obj_t * fake = NULL; (void)fake; snprintf(w_sel, sizeof w_sel, "%s", waste_prov_get(idx) ? waste_prov_get(idx)->id : w_sel); modal_close(NULL); rebuild_tab1(); }
 void settings_waste_sim_choose_own(void) { snprintf(w_sel, sizeof w_sel, "0"); modal_close(NULL); rebuild_tab1(); }
 const char * settings_waste_sim_sel(void) { return w_sel; }
