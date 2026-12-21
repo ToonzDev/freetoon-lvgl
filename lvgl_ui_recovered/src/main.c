@@ -418,7 +418,7 @@ int main(int argc, char** argv) {
         /* Cheap idle check ~5x/sec; ui_idle_tick only acts on timeout. */
         uint32_t now = lv_tick_get();
         if (now - last_idle_check > 200 || force_idle) {
-            ui_idle_tick();
+            loopstat_idle_tick(ui_idle_tick);
             last_idle_check = now;
         }
     }
