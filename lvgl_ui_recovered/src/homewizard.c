@@ -30,6 +30,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include "gas_rewrite.h"
 
 hw_state_t hw_state = {0};
 
@@ -681,6 +682,8 @@ static int tariff_fix_history(void) {
     return s_tariff_ok;
 }
 
+static gas_rewrite_t s_gas_rewrite;
+
 static void push_to_rrd(void) {
     long now = (long)time(NULL);
     static long last_5min = 0, last_hour = 0, last_day = 0;
@@ -701,8 +704,10 @@ static void push_to_rrd(void) {
         last_hour = bh;
         /* Cumulative meters in their hourly archive. Toon stores the
            cumulative reading as integer in milli-units (litres for water,
-           Wh for electricity, m³x1000 for gas). */
-        if (hw_state.connected_p1) {
+           Wh for electricity, m³x1000 for gas). Only with the HomeWizard
+           P1 as energy source: with another source it would fight that
+           source (or hcb_rrd's meter adapter sampling) for the same bins. */
+        if (hw_state.connected_p1 && settings.energy_source == 1) {
             if (s_tariff_ok) {                   /* after the one-time repair above */
                 hist_put("elec_quantity_nt", "5yrhours", bh,
                          hw_state.kwh_import_t2 * 1000.0);   /* tariff 2 = normal */
@@ -711,10 +716,17 @@ static void push_to_rrd(void) {
             }
             hist_put("gas_quantity",     "5yrhours", bh,
                      hw_state.gas_m3 * 1000.0);
+            /* refused until hcb_rrd's own sample at +60 s: again at +90 s (gas_rewrite.h) */
+            if (hw_state.gas_m3 > 0)
+                gas_rewrite_arm(&s_gas_rewrite, bh, hw_state.gas_m3 * 1000.0);
         }
         if (hw_state.connected_water)
             hist_put("water_quantity", "10yrhours", bh,
                      hw_state.water_total_m3 * 1000.0);
+    }
+    if (gas_rewrite_due(&s_gas_rewrite, now)) {
+        hist_put("gas_quantity", "5yrhours", s_gas_rewrite.bin, s_gas_rewrite.value);
+        gas_rewrite_done(&s_gas_rewrite);
     }
     if (bd != last_day) {
         last_day = bd;
