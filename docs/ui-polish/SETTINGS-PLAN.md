@@ -217,8 +217,9 @@ the connection can deliver.
 - New parts: `ui_form_card_pick`, `ui_form_picklist` (with letter buttons that jump), `ui_form_stepper` (- value +, the hour of the
   dim-screen alert), `ui_page_status_create/set` (all in the gallery `win_formgrid`). The chooser has "Eigen link" as its fifth filter
   button and the list takes the room of the old own-link card.
-- The first open after a boot used to wait for the plugin list download (several seconds on a Toon 1): the list is now saved on the Toon
-  and fetched on a thread (`waste_prov_init`, `waste_prov_refresh_async`, `waste_prov_poll`); the window opens at once.
+- The first open after a boot used to wait for the plugin list download (several seconds on a Toon 1): the window now opens at once, greyed
+  with a spinner, and the list is fetched on a thread (`waste_prov_refresh_async`, `waste_prov_poll`) and kept in `/tmp` (volatile: no flash
+  wear), so once per boot, when the configuration is opened; not every hour.
 - Tests: `formstest` 403 (Toon 1) / 405 (Toon 2), `settingstest` 142, `layouttest` 182: 0 failed, NL and EN. The Toon 1 binary passes abi-check.
   Not tested on a real Toon; the real plugin list (the sim has no internet; the test uses an inline copy).
 

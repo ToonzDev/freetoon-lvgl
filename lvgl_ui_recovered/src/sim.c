@@ -3462,6 +3462,19 @@ static int sim_formstest(const char * dir) {
         fo_open(open_waste_modal);
         fo_layout("waste, list not available");
         fo_check(settings_waste_sim_obj(0) != NULL, "no list: the card still shows the stored collector, with a retry button", "waste");
+        fo_check(!fo_off(settings_waste_sim_obj(0)), "no list and not loading: not greyed, it is a failure not a wait", "waste");
+        waste_prov_test_busy(1);                                   /* a download is running */
+        fo_open(open_waste_modal);
+        fo_layout("waste, loading the list");
+        fo_check(fo_off(settings_waste_sim_obj(0)), "no list yet, loading: the page is greyed", "waste");
+        settings_waste_sim_status(); pump(5);
+        fo_check(!strcmp(lv_label_get_text(settings_waste_sim_obj(16)), tr("Afvalverwerkers laden...", "Loading collectors...")),
+                 "no list yet, loading: the status says so (with a spinner)", "waste");
+        waste_prov_test_busy(0);
+        waste_prov_test_deliver(J);                                /* the thread is done */
+        settings_waste_sim_poll(); pump(10);
+        fo_check(waste_prov_count() == 8 && settings_waste_sim_obj(0) && !fo_off(settings_waste_sim_obj(0)),
+                 "the list arrives: the page rebuilds and is usable", "waste");
         waste_prov_parse(J);
         settings.waste_plugin[0] = 0; settings.waste_ics_url[0] = 0; settings.waste_icsid[0] = 0; settings.waste_postcode[0] = 0;
         settings.waste_housenr[0] = 0; settings.show_dim_waste = 0; settings.dim_waste_lead_days = 0; settings.dim_waste_hour = 18;

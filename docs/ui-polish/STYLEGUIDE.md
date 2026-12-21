@@ -328,9 +328,11 @@ current choice and a pencil button "Wijzigen" (`ui_form_card_pick`); the button 
    leaves the "Eigen link" button and shows the list again.
 3. A tap on a row or the card chooses and closes the window; the screen behind rebuilds with the fields of the choice
    only. What was typed is kept. The X closes without choosing.
-4. The list is never waited for: the copy saved on the Toon (`/mnt/data/waste_providers.json`) opens at once and a thread
-   fetches a fresh one (at most once an hour); the screen says "wordt geladen..." until it arrives and rebuilds itself. When
-   it cannot be loaded at all the card still shows what is stored, with an orange line and "Opnieuw proberen".
+4. The list is never waited for. It is kept in the volatile part of the Toon (`/tmp/waste_providers.json`: no flash wear, gone
+   after a reboot) and is only needed while configuring, so it is fetched on a thread when there is no copy (once per boot, or
+   when the copy is older than 14 days) and on "Opnieuw proberen". Until it arrives the window is open at once with the page
+   greyed and a spinner with "Afvalverwerkers laden..." at the top right; it rebuilds itself when the list is in. When it
+   cannot be loaded at all the card still shows what is stored, with an orange line and "Opnieuw proberen".
 
 ### Status at the top right (pattern, 20 Dec 2026)
 A window that fetches something shows it as the Update screen does, in the header left of the X: "Ophalen..." with a green

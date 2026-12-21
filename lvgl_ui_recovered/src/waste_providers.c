@@ -8,6 +8,7 @@
 #include <strings.h>
 #include <time.h>
 #include <pthread.h>
+#include <sys/stat.h>
 
 static waste_prov_t g_prov[WASTE_PROV_MAX];
 static int g_n = 0;
@@ -95,6 +96,8 @@ int waste_prov_init(void) {
     g_inited = 1;
     FILE * f = fopen(WASTE_PROV_CACHE, "r");
     if (!f) return g_n;
+    struct stat sb;
+    if (stat(WASTE_PROV_CACHE, &sb) == 0) g_last_good = (long)sb.st_mtime;     /* how old the copy is */
     static char body[24576];                                  /* only the UI thread (and the web page, rarely) gets here */
     size_t n = fread(body, 1, sizeof body - 1, f);
     fclose(f);
@@ -129,7 +132,7 @@ static void * refresh_thread(void * arg) {
 void waste_prov_refresh_async(int force) {
     if (getenv("WASTE_PROV_NO_NET")) return;
     if (g_busy) return;
-    if (!force && g_n > 0 && g_last_good && (long)time(NULL) - g_last_good < 3600) return;
+    if (!force && g_n > 0 && g_last_good && (long)time(NULL) - g_last_good < WASTE_PROV_MAX_AGE) return;
     g_busy = 1;
     pthread_t th;
     if (pthread_create(&th, NULL, refresh_thread, NULL) != 0) { g_busy = 0; return; }
@@ -137,6 +140,9 @@ void waste_prov_refresh_async(int force) {
 }
 
 int waste_prov_busy(void) { return g_busy; }
+
+void waste_prov_test_busy(int busy) { g_busy = busy; }
+void waste_prov_test_deliver(const char * json) { g_new_n = parse_into(json, g_new, WASTE_PROV_MAX); g_ready = g_new_n > 0; }
 
 int waste_prov_poll(void) {
     if (!g_ready) return 0;

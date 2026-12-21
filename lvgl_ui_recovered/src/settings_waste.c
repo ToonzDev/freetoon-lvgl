@@ -71,7 +71,9 @@ static void status_refresh(void) {
     if (!w_status) return;
     waste_fetch_status_t * st = &waste_fetch_status;
     char buf[80], when[48];
-    if (st->fetching) {
+    if (waste_prov_count() == 0 && waste_prov_busy()) {
+        ui_page_status_set(w_status, tr("Afvalverwerkers laden...", "Loading collectors..."), THEME_TEXT_DIM, 1);
+    } else if (st->fetching) {
         ui_page_status_set(w_status, tr("Ophalen...", "Fetching..."), THEME_TEXT_DIM, 1);
     } else if (st->last_result == 2) {
         ui_page_status_set(w_status, tr("Ophalen mislukt - controleer de gegevens", "Fetch failed - check the details"), UI_BAD, 0);
@@ -86,9 +88,14 @@ static void status_refresh(void) {
 static void rebuild_tab1(void);
 static void pick_fill(void);
 static lv_obj_t * p_list_ref(void);
+static lv_obj_t * p_status = NULL;
 static void status_tick(lv_timer_t * t) {
     (void)t;
     status_refresh();
+    if (p_status) {
+        if (waste_prov_count() == 0 && waste_prov_busy()) ui_page_status_set(p_status, tr("Lijst laden...", "Loading the list..."), THEME_TEXT_DIM, 1);
+        else ui_page_status_set(p_status, "", THEME_TEXT_DIM, 0);
+    }
     if (waste_prov_poll()) {                                   /* the list arrived: show it where it is open */
         rebuild_tab1();
         if (p_list_ref()) pick_fill();
@@ -213,8 +220,9 @@ static void rebuild_tab1(void) {
                                    tr("iCal / ICS-link van je ophaalkalender", "iCal / ICS link of your pickup calendar"), "ICS",
                                    tr("Wijzigen", "Change"), open_picker, NULL);
     else
-        w_card = ui_form_card_pick(&g, 1, tr("Afvalverwerker", "Waste collector"), pv ? pv->name : w_sel,
-                                   pv ? waste_prov_need(pv) : tr("Lijst niet beschikbaar", "List not available"), NULL,
+        w_card = ui_form_card_pick(&g, 1, tr("Afvalverwerker", "Waste collector"),
+                                   pv ? pv->name : waste_prov_busy() ? tr("Lijst wordt geladen...", "Loading the list...") : w_sel,
+                                   pv ? waste_prov_need(pv) : waste_prov_busy() ? "" : tr("Lijst niet beschikbaar", "List not available"), NULL,
                                    tr("Wijzigen", "Change"), open_picker, NULL);
     forget_on_delete(w_card, &w_card);
     if (!listed && !own) {
@@ -278,6 +286,8 @@ static void rebuild_tab1(void) {
     lv_obj_align(w_msg, LV_ALIGN_TOP_LEFT, SX(mx), SY(g.y));
     forget_on_delete(w_msg, &w_msg);
     ui_form_group_end(&g);
+    int loading = !listed && !own && waste_prov_busy();           /* no list yet: the page opens greyed, a spinner says why */
+    if (loading) ui_form_enable(g.card, 0);
 
     if (qr) {
         char ip[40]; ft_lan_ip(ip, sizeof ip);
@@ -291,7 +301,9 @@ static void rebuild_tab1(void) {
     }
     ui_form_cols(&f, 1);
     ui_form_btn_t ob[1] = { { tr("Opslaan", "Save"), 200, on_apply, NULL, 0 } };
-    ui_form_buttons(&f, ob, 1, NULL);
+    lv_obj_t * okb[1];
+    ui_form_buttons(&f, ob, 1, okb);
+    if (loading) ui_form_enable(okb[0], 0);
     ui_form_end(&f);
 }
 
@@ -389,6 +401,9 @@ static void open_picker(lv_event_t * e) {
     lv_obj_t * p = modal_open(tr("Afvalverwerker kiezen", "Pick a waste collector"), 560);
     const int W = modal_form_w();
     modal_set_subtitle(tr("Kies jouw afvalverwerker of gemeente", "Pick your waste collector or municipality"));
+    p_status = modal_status_create();                             /* a spinner while the list is loaded */
+    forget_on_delete(p_status, &p_status);
+    if (p_status && waste_prov_count() == 0 && waste_prov_busy()) ui_page_status_set(p_status, tr("Lijst laden...", "Loading the list..."), THEME_TEXT_DIM, 1);
     int n_zip = 0, n_ics = 0, n_oth = 0, n_all = 0;
     for (int i = 0; i < waste_prov_count(); i++) {
         const waste_prov_t * pv = waste_prov_get(i);

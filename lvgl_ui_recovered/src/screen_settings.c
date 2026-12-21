@@ -873,6 +873,7 @@ void screen_settings_sim_modal(const char * which) {
         snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "%s", plug);
         if (!strcmp(v, "own")) snprintf(settings.waste_ics_url, sizeof settings.waste_ics_url, "https://afval.example.org/kalender.ics");
         if (!strcmp(v, "none")) { extern int waste_prov_parse(const char *); waste_prov_parse(""); }
+        if (!strcmp(v, "load")) { extern int waste_prov_parse(const char *); extern void waste_prov_test_busy(int); waste_prov_parse(""); waste_prov_test_busy(1); }
         g_dim_blocks[DB_WASTE].visible = strcmp(v, "missing") != 0;
         open_waste_modal(NULL);
         if (!strcmp(v, "note") || !strcmp(v, "missing")) settings_waste_sim_tab(1);

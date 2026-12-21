@@ -7,7 +7,8 @@
  *
  * Loading never blocks the screen: waste_prov_init() reads the copy saved on the Toon (instant), and
  * waste_prov_refresh_async() fetches the list on a thread of its own and saves it; the UI thread picks the new list up
- * with waste_prov_poll(). Before this the window waited for the download (several seconds on a Toon 1) each first open. */
+ * with waste_prov_poll(). The list is only needed while configuring and rarely changes: it is fetched when there is no copy
+ * (the window then opens greyed with a spinner until it arrives; the copy is in /tmp, so that is once per boot), when it is older than 14 days, or on "Opnieuw proberen". */
 #include <stddef.h>
 
 enum {
@@ -34,8 +35,8 @@ typedef struct {
 
 /* The list saved on the Toon (WASTE_PROV_CACHE), read once; returns the number of collectors (0 = none saved yet). */
 int waste_prov_init(void);
-/* Fetch the list on a thread of its own and save it. Not again while one runs, nor within an hour of the last good one
- * unless force. The environment variable WASTE_PROV_NO_NET switches it off (tests). */
+/* Fetch the list on a thread of its own and save it. Not again while one runs, nor when there is a copy younger than
+ * 14 days, unless force. The environment variable WASTE_PROV_NO_NET switches it off (tests). */
 void waste_prov_refresh_async(int force);
 int  waste_prov_busy(void);                 /* 1 while the thread runs */
 /* UI thread: take over a list the thread has fetched. Returns 1 when the list changed. */
@@ -51,6 +52,11 @@ const char * waste_prov_need(const waste_prov_t * p);
 /* The filter group: 0 = postcode, 1 = calendar number, 2 = other. */
 int waste_prov_group(const waste_prov_t * p);
 
-#define WASTE_PROV_CACHE "/mnt/data/waste_providers.json"
+#define WASTE_PROV_CACHE "/tmp/waste_providers.json"      /* the volatile part of the Toon: no flash wear, gone after a reboot */
+#define WASTE_PROV_MAX_AGE (14L * 24 * 3600)
+
+/* tests: pretend a download is running / has delivered this plugin_index.json */
+void waste_prov_test_busy(int busy);
+void waste_prov_test_deliver(const char * json);
 
 #endif
