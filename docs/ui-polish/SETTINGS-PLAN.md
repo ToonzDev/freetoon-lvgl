@@ -169,8 +169,8 @@ really gated when the switch is off (taps swallowed) is not written; only checke
   Needed: a `win_vnc` entry in `sim.c`, texts in NL and EN, `formstest` coverage.
 
 ### Done 21 Dec 2026 (branch `settings-elec`): setting "Elektra aansluiting"
-Built in Scherm > Verbruik (mockup option B) as one block "Schalen": seven buttons for the connection with a line under
-them ("Volle balk bij 8,05 kW. Oranje vanaf 60 %, rood vanaf 85 %."), then the day total scale. Setting `elec_max_w` (watts, at the end of
+Built in Scherm > Verbruik (mockup option B) as one block "Schalen": seven buttons for the connection with
+"Volle balk bij 8,05 kW" in grey at the right end of the label row, then the day total scale. Setting `elec_max_w` (watts, at the end of
 the struct), 0 = not chosen: counts as **1x35 A (8050 W)** and no button is lit (this replaces the default 1x25 and the fixed
 5000 W below). Scale and colour live in `energy.c`: `energy_full_w()`, `energy_bar_ratio()` (square root of power / full
 scale, so 100 or 250 W still shows), `energy_bar_zone()` (normal below 60 %, orange 60-85 %, red from 85 %, by the real

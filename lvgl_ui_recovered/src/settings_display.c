@@ -567,7 +567,7 @@ static void on_d_bars(lv_event_t * e) {
     on_dim_bars_change(e);
     disp_refresh();
 }
-/* the line under the connection buttons: what a full bar means now (also while nothing is chosen) */
+/* the text right of "Elektra aansluiting": what a full bar means now (also while nothing is chosen) */
 static void elec_note_text(char * b, size_t bsz) {
     char kw[16];
     int w = (int)(energy_full_w() + 0.5f);
@@ -575,14 +575,14 @@ static void elec_note_text(char * b, size_t bsz) {
     char * c = kw + strlen(kw) - 1;
     while (c > kw && *c == '0') *c-- = 0;                  /* 5,75  8,05  34,5  55,2 */
     if (*c == ',') *c = 0;
-    snprintf(b, bsz, tr("Volle balk bij %s kW. Oranje vanaf 60 %%, rood vanaf 85 %%.",
-                        "Full bar at %s kW. Orange from 60 %%, red from 85 %%."), kw);
+    snprintf(b, bsz, tr("Volle balk bij %s kW", "Full bar at %s kW"), kw);
 }
 static void elec_note_update(void) {
     char b[120];
     if (!d_elec_note) return;
     elec_note_text(b, sizeof b);
     lv_label_set_text(d_elec_note, b);
+    lv_obj_align(d_elec_note, LV_ALIGN_TOP_RIGHT, 0, SY(2));
 }
 static void on_d_elec(lv_event_t * e) {
     int i = ui_form_modes_get(lv_event_get_target(e));
@@ -792,8 +792,14 @@ static void disp_page_usage(lv_obj_t * pg, int W) {
     /* nothing chosen yet (elec_max_w 0) counts as 1x35 A for the bars, but no button is lit */
     d_ch_elec = ui_form_choice(&g3, 1, tr("Elektra aansluiting", "Electricity connection"),
                                ELEC_NAMES, ELEC_N, idx_of(ELEC_W, ELEC_N, settings.elec_max_w), on_d_elec, NULL);
-    char note0[120]; elec_note_text(note0, sizeof note0);
-    d_elec_note = ui_form_note(&g3, note0);
+    {   /* what a full bar means now: grey text at the right end of the label row, inside the choice's box */
+        char note0[120]; elec_note_text(note0, sizeof note0);
+        d_elec_note = lv_label_create(lv_obj_get_parent(d_ch_elec));
+        lv_obj_set_style_text_color(d_elec_note, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(d_elec_note, SF(14), 0);
+        lv_label_set_text(d_elec_note, note0);
+        lv_obj_align(d_elec_note, LV_ALIGN_TOP_RIGHT, 0, SY(2));
+    }
     d_ch_scale = ui_form_choice(&g3, 1, tr("Volle balk stroom dagtotaal", "Full bar electricity day total"), SCALE_N, 8,
                                 idx_of(SCALE_K, 8, settings.dim_elec_max_kwh > 0 ? settings.dim_elec_max_kwh : 15), on_d_scale, NULL);
     ui_form_group_end(&g3);
