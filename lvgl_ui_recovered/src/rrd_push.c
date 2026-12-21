@@ -58,8 +58,9 @@ int rrd_create_counter_logger(const char * name) {
 /* ---- stock meter loggers vs. a P1 energy source ----
  * gas_quantity, gas_flow, elec_quantity_nt/_lt and elec_flow are stock
  * loggers: hcb_rrd samples a meter-adapter device into them (the device is
- * picked by happ_pwrusage). With a HomeWizard/ESPHome P1 as energy source
- * FreeToon pushes the P1 readings into the same loggers, and a removed or
+ * picked by happ_pwrusage). With a HomeWizard/ESPHome P1 or Home Assistant as
+ * energy source FreeToon pushes those readings into the same loggers
+ * (homewizard.c, energy_rrd.c), and a removed or
  * stale adapter's counter got mixed in — "gas vandaag" took the old counter
  * as its 00:00 value, the graphs got spikes. So with a P1 source the loggers
  * are pointed at "placeholder" (what happ_pwrusage itself sets for an unused
@@ -261,7 +262,9 @@ void rrd_meter_loggers_sync(void) {
 
 static void meter_loggers_sync_locked(void) {
     if (settings.client_mode) return;
-    int p1 = settings.energy_source == 1 || settings.energy_source == 2;   /* HomeWizard or ESPHome P1 */
+    /* HomeWizard or ESPHome P1, or Home Assistant: FreeToon writes the loggers
+     * (homewizard.c, energy_rrd.c), so the meter adapter must not sample them */
+    int p1 = settings.energy_source >= 1 && settings.energy_source <= 3;
     char * cfg = NULL;
     for (size_t i = 0; !cfg && i < sizeof rrd_cfg_paths / sizeof rrd_cfg_paths[0]; i++)
         cfg = read_file(rrd_cfg_paths[i]);

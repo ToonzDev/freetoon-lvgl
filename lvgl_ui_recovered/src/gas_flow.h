@@ -69,6 +69,21 @@ static inline void gas_flow_feed(gas_flow_t * g, double m3, long ts) {
     g->last_ts = ts;
 }
 
+/* For a source without the meter's stamp (ESPHome P1, Home Assistant): a
+ * reading counts as stamped when it is first seen changed, and an unchanged
+ * counter is fed again once a full bin has passed, so no use gives 0 bins
+ * instead of gaps. *seen_m3 / *seen_at are the caller's (start at 0). Coarser
+ * than the stamp path: a change seen near a boundary can shift one bin. */
+static inline void gas_flow_feed_polled(gas_flow_t * g, double m3, long now,
+                                        double * seen_m3, long * seen_at) {
+    if (m3 <= 0 || now <= 0) return;
+    if (m3 != *seen_m3 || now - *seen_at >= GAS_FLOW_BIN_S) {
+        *seen_m3 = m3;
+        *seen_at = now;
+        gas_flow_feed(g, m3, now);
+    }
+}
+
 /* 1 = write *bin with *lph now (and the queued bin is cleared). */
 static inline int gas_flow_take(gas_flow_t * g, long now, long * bin, double * lph) {
     if (!g->pend_bin || now < g->pend_bin + GAS_FLOW_WRITE_LAG) return 0;

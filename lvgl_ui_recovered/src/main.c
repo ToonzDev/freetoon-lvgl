@@ -239,6 +239,9 @@ int main(int argc, char** argv) {
         extern int p1esphome_start(void);
         if (p1esphome_start() != 0)
             fprintf(stderr, "[main] p1esphome_start failed\n");
+        extern int energy_rrd_start(void);
+        if (energy_rrd_start() != 0)
+            fprintf(stderr, "[main] energy_rrd_start failed\n");
         extern int meteradapter_start(void);
         if (meteradapter_start() != 0)
             fprintf(stderr, "[main] meteradapter_start failed\n");

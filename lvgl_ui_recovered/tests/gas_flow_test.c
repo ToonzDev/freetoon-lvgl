@@ -81,6 +81,24 @@ int main(void) {
     gas_flow_feed(&h, 175.0, 0);
     CHECK(h.last_ts == 0 && h.last_m3 == 0, "no reading / no stamp ignored");
 
+    /* polled source (ESPHome / HA): no meter stamp, the time a change is seen */
+    gas_flow_t p = {0};
+    double seen = 0; long seen_at = 0;
+    long q = 1797860700L;                                 /* 14:45:00 */
+    gas_flow_feed_polled(&p, 100.000, q + 7, &seen, &seen_at);       /* baseline */
+    gas_flow_feed_polled(&p, 100.000, q + 17, &seen, &seen_at);      /* unchanged, too soon */
+    CHECK(!gas_flow_take(&p, q + 20, &bin, &lph), "polled baseline writes nothing");
+    gas_flow_feed_polled(&p, 100.030, q + 307, &seen, &seen_at);     /* changed: 30 L in 300 s */
+    CHECK(gas_flow_take(&p, q + 310, &bin, &lph) && bin == q + 300 && NEAR(lph, 360.0),
+          "polled change: bin %ld %.2f", bin, lph);
+    gas_flow_feed_polled(&p, 100.030, q + 317, &seen, &seen_at);     /* same, too soon */
+    CHECK(!gas_flow_take(&p, q + 320, &bin, &lph), "polled: unchanged within a bin");
+    gas_flow_feed_polled(&p, 100.030, q + 607, &seen, &seen_at);     /* unchanged a full bin */
+    CHECK(gas_flow_take(&p, q + 610, &bin, &lph) && bin == q + 600 && NEAR(lph, 0.0),
+          "polled: no use gives a 0 bin: %ld %.2f", bin, lph);
+    gas_flow_feed_polled(&p, 0, q + 900, &seen, &seen_at);
+    CHECK(seen == 100.030, "polled: no reading ignored");
+
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
