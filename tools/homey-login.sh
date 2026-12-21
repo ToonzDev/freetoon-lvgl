@@ -48,7 +48,8 @@ case "$HOMEY_ID" in *[!0-9a-f]*|"") echo "Unexpected Homey id" >&2; exit 1 ;; es
 TARGET="${1:-}"
 if [ -z "$TARGET" ]; then
     echo
-    echo "Paste these in http://<toon>:10081/homey (Oudere Homey):"
+    echo "Paste these in http://<toon>:10081/homey (Oudere Homey), and fill in the"
+    echo "Homey's IP address under Adres too (leave API-sleutel empty):"
     echo "  Homey-id:        $HOMEY_ID"
     echo "  Vernieuwsleutel: $REFRESH"
     exit 0
@@ -60,4 +61,4 @@ umask 077
 cat > /mnt/data/homey_cloud.conf.new
 chmod 600 /mnt/data/homey_cloud.conf.new
 mv /mnt/data/homey_cloud.conf.new /mnt/data/homey_cloud.conf
-echo "Saved /mnt/data/homey_cloud.conf on the Toon; restart toonui or press Opslaan on /homey."'
+echo "Saved /mnt/data/homey_cloud.conf on the Toon. Now open /homey, fill in the IP address of the Homey under Adres and press Opslaan + verbinden."'

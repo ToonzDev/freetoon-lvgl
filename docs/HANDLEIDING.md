@@ -578,6 +578,7 @@ Voor een **Homey Pro (2023)**.
   - flows bekijken en starten.
 
   Is er al een sleutel ingesteld, dan zie je sterretjes. Laat het veld leeg om de sleutel te houden. Verander je het adres, vul dan ook de sleutel opnieuw in.
+- **Oudere Homey (Early 2016/2018, zonder API-sleutels):** haal op een pc met de Homey CLI eenmalig de **Homey-id** en de **vernieuwsleutel** op met `tools/homey-login.sh` en plak die in de onderste twee velden. Vul ook het **Adres** in; het veld API-sleutel blijft leeg. FreeToon vernieuwt zijn sessie daarna zelf.
 - **Opslaan + verbinden:** de pagina ververst tot de verbinding er is.
 - **Status:**
   - *Verbonden: 40 apparaten, 12 flows*.

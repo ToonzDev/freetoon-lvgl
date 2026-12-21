@@ -3107,7 +3107,9 @@ static int handle_homey_get(int fd, const char * msg) {
     homey_lock();
     int nd = homey_state.ndev, nf = homey_state.nflow;
     homey_unlock();
-    if (!settings.enable_homey || !settings.homey_host[0]) snprintf(status, sizeof status, "Uit.");
+    if (!settings.homey_host[0] && (key[0] || (cid[0] && has_refresh)))
+        snprintf(status, sizeof status, "Uit: vul het adres (ip) van de Homey in.");
+    else if (!settings.enable_homey || !settings.homey_host[0]) snprintf(status, sizeof status, "Uit.");
     else if (st == HOMEY_ST_OK)
         snprintf(status, sizeof status, "Verbonden: %d apparaten, %d flows (%lds geleden bijgewerkt).",
                  nd, nf, (long)time(NULL) - homey_state.last_ok);
@@ -3142,7 +3144,8 @@ static int handle_homey_get(int fd, const char * msg) {
         "<label>API-sleutel%s</label>"
         "<input type=\"password\" name=\"key\" placeholder=\"%s\" autocomplete=\"off\">"
         "<h2>Oudere Homey (Early 2016/2018, zonder API-sleutel)</h2>"
-        "<p>Gebruik <code>tools/homey-login.sh</code> op een pc met Homey CLI om onderstaande twee waarden eenmalig op te halen; FreeToon vernieuwt de 24-uurs sessie daarna automatisch.</p>"
+        "<p>Gebruik <code>tools/homey-login.sh</code> op een pc met Homey CLI om onderstaande twee waarden eenmalig op te halen; FreeToon vernieuwt de 24-uurs sessie daarna automatisch. "
+        "Vul ook hierboven het <b>adres</b> van de Homey in: FreeToon praat daarna met de Homey in je eigen netwerk. Het veld API-sleutel blijft dan leeg.</p>"
         "<label>Homey-id</label>"
         "<input type=\"text\" name=\"homey_id\" value=\"%s\" placeholder=\"24 hex tekens\" autocomplete=\"off\">"
         "<label>Vernieuwsleutel (refresh token)%s</label>"
@@ -3396,6 +3399,11 @@ static int handle_homey_post(int fd, const char * req, const char * body) {
 
     if (!homey_host_ok(host))
         return handle_homey_get(fd, "Ongeldig adres: alleen letters, cijfers en . : - _ / [ ].");
+    /* A key or a Homey-id + refresh token without an address switched Homey off without a word
+     * (user report 2026-12-21: an older Homey, only the two lower fields filled in, status "Uit").
+     * Both ways talk to the Homey in the home network, so the address is needed. */
+    if (!host[0] && (key[0] || homey_id[0] || cloud_refresh[0]))
+        return handle_homey_get(fd, "Vul ook het adres (ip) van de Homey in: FreeToon praat met de Homey in je eigen netwerk, ook bij een oudere Homey.");
     if (strcmp(host, settings.homey_host) != 0 && !key[0] && !cloud_refresh[0]) {
         char cur[1200]; homey_get_key(cur, sizeof cur);
         int has_ref = 0; homey_get_cloud(NULL, 0, &has_ref, NULL);
