@@ -211,6 +211,17 @@ lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, 
 int  ui_form_colors_get(lv_obj_t * colors);
 void ui_form_colors_set(lv_obj_t * colors, int sel);
 
+/* A number with a - button, the value and a + button, for a value with many steps (an hour of the day). One tap is one
+ * step, and a button held down repeats. fmt is a printf format for the value ("%02d:00"). wrap: past the last value comes
+ * the first. The returned object holds label and buttons: LV_EVENT_VALUE_CHANGED is sent on it, read it with
+ * ui_form_stepper_get(); dim all of it with ui_form_enable(). */
+lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
+                           const char * fmt, lv_event_cb_t cb, void * ud);
+int  ui_form_stepper_get(lv_obj_t * stepper);
+void ui_form_stepper_set(lv_obj_t * stepper, int v);               /* does not send the event */
+void ui_form_stepper_step(lv_obj_t * stepper, int delta);          /* as a tap on - (-1) or + (+1) */
+void ui_form_stepper_cfg(lv_obj_t * stepper, int step, int tenths);    /* a step of more than 1; the value in tenths (200 = 20.0, fmt "%d.%d") */
+
 /* Dim and disable a block (group card, field, button) and everything in it, or bring it back. */
 void ui_form_enable(lv_obj_t * obj, int enable);
 /* 1 when `o` is (inside) a block dimmed with ui_form_enable(). Use this, not LV_STATE_DISABLED, on a control in a block. */

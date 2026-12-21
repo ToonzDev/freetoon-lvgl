@@ -137,6 +137,7 @@ static void fold_lines(char * s) {
 
 int notify_ext_quiet_now(void) {
     int f = settings.notify_quiet_from, t = settings.notify_quiet_to;
+    if (settings.notify_quiet_on == 0) return 0;                   /* switched off: the times are kept, not used */
     if (f == t || f < 0 || f > 23 || t < 0 || t > 23) return 0;
     time_t now = time(NULL);
     struct tm lt;

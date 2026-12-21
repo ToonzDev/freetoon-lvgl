@@ -144,6 +144,8 @@ static void on_dim_place_change(lv_event_t * e) {
  * thread they froze the screen. wx_apply_finish then applies the result on the
  * UI thread, also when the window was closed meanwhile (its own lv_timer, not
  * the modal timer); the widgets are only touched while they still exist. */
+static int g_wx_picked = 0;              /* the id field holds a place chosen from the list (the place picker, below) */
+static int g_wx_picked_id = 0;
 static lv_obj_t * ta_wx_city = NULL;
 static lv_obj_t * ta_wx_id   = NULL;
 static lv_obj_t * ta_wx_lat  = NULL;
@@ -299,6 +301,7 @@ static void on_weather_apply(lv_event_t * e) {
     g_wx.do_coords  = have_coords && !coords_bad && coords_changed;
     g_wx.la = la; g_wx.lo = lo;
     g_wx.do_city    = city_changed && settings.weather_location[0];
+    if (g_wx_picked && g_wx.field_id == g_wx_picked_id) g_wx.do_city = g_wx.do_coords = 0;   /* a place from the list: keep what was chosen */
     snprintf(g_wx.city, sizeof g_wx.city, "%s", settings.weather_location);
     g_wx.gid_c = g_wx.gid_n = 0;
     g_wx_busy = 1;
@@ -567,95 +570,7 @@ static void on_d_scale(lv_event_t * e) {
     if (i >= 0 && i < 8) { settings.dim_elec_max_kwh = SCALE_K[i]; settings_save(); }
 }
 
-/* ---- home screen style: tiles (freetoon) or the old Toon look; both are freetoon ---- */
-static void style_apply_settings(int stock) {
-    if (stock) {
-        if (settings.home_theme != 1) settings.ui_theme_before_stock = settings.ui_theme;   /* put back on the way back */
-        settings.home_theme = 1;
-        settings.ui_theme = UI_THEME_LIGHT;          /* the old look is light */
-        settings.home_light_mode = 1;
-    } else {
-        settings.home_theme = 0;
-        if (settings.ui_theme_before_stock >= 0) {
-            settings.ui_theme = settings.ui_theme_before_stock;
-            settings.home_light_mode = (settings.ui_theme == UI_THEME_LIGHT);
-        }
-        settings.ui_theme_before_stock = -1;
-    }
-}
-static void style_switch(int stock) {
-    style_apply_settings(stock);
-    settings_save();
-    screen_settings_close_modals();
-    scr_light_mode = -1;
-    ui_apply_home_theme();                           /* swap the home screens ... */
-    ui_refresh_theme();                              /* ... in the colours of the theme now set */
-    ui_go_home();                                    /* and show it at once */
-}
-static void on_style_yes(lv_event_t * e) {
-    style_switch((int)(intptr_t)lv_event_get_user_data(e));
-}
-static void on_style_go(lv_event_t * e) {
-    int stock = (int)(intptr_t)lv_event_get_user_data(e);
-    if (stock)
-        ui_form_dialog(cur_modal,
-            tr("Ga naar Oude Toon-stijl?", "Go to the old Toon style?"),
-            tr("Het hoofdscherm krijgt lichte kaarten, zoals de oude Toon. Dit is nog steeds freetoon.\n\n"
-               "Je gaat meteen naar het nieuwe hoofdscherm. Het kleurthema is Licht zolang je de oude stijl gebruikt.",
-               "The home screen gets light cards, like the old Toon. This is still freetoon.\n\n"
-               "You go to the new home screen at once. The colour theme is Light while you use the old style."),
-            tr("Blijf bij Tegel-stijl", "Stay with Tile style"), tr("Ga naar Oude Toon-stijl", "Go to old Toon style"),
-            0, on_style_yes, (void *)(intptr_t)1);
-    else
-        ui_form_dialog(cur_modal,
-            tr("Ga naar Tegel-stijl?", "Go to the tile style?"),
-            tr("Het hoofdscherm wordt weer het freetoon-hoofdscherm met tegels. Dit is nog steeds freetoon.\n\n"
-               "Je gaat meteen naar dat scherm. Je eigen kleurthema komt terug.",
-               "The home screen becomes the freetoon tile home screen again. This is still freetoon.\n\n"
-               "You go to that screen at once. Your own colour theme comes back."),
-            tr("Blijf bij Oude Toon-stijl", "Stay with old Toon style"), tr("Ga naar Tegel-stijl", "Go to tile style"),
-            0, on_style_yes, (void *)(intptr_t)0);
-}
-
-/* One of the two styles in the Hoofdscherm block: title, "in gebruik" tag, what it is, and the button to go there
- * (only for the style that is not in use). */
-static void style_col(ui_form_t * g, int stock, int active, const char * title, const char * desc, const char * btn) {
-    int x, w;
-    lv_obj_t * par = ui_form_custom(g, 1, 122, &x, &w);
-    int y = g->y;
-    lv_obj_t * t = lv_label_create(par);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(t, SF(18), 0);
-    lv_label_set_text(t, title);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
-    if (active) {
-        lv_obj_t * tag = lv_label_create(par);
-        lv_obj_set_style_text_color(tag, lv_color_hex(UI_OK), 0);
-        lv_obj_set_style_text_font(tag, SF(14), 0);
-        lv_label_set_text(tag, tr("in gebruik", "in use"));
-        lv_label_set_long_mode(tag, LV_LABEL_LONG_CLIP);
-        lv_obj_set_width(tag, SX(120));
-        lv_obj_set_style_text_align(tag, LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_align(tag, LV_ALIGN_TOP_LEFT, SX(x + w - 120), SY(y + 4));
-    }
-    lv_obj_t * d = lv_label_create(par);
-    lv_obj_set_style_text_color(d, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(d, SF(14), 0);
-    lv_obj_set_width(d, SX(w));
-    lv_label_set_long_mode(d, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(d, desc);
-    lv_obj_align(d, LV_ALIGN_TOP_LEFT, SX(x), SY(y + 30));
-    if (!active) {
-        lv_obj_t * b = lv_btn_create(par);
-        lv_obj_set_size(b, SX(w < 320 ? w : 320), SY(40));
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x), SY(y + 78));
-        lv_obj_add_event_cb(b, on_style_go, LV_EVENT_CLICKED, (void *)(intptr_t)stock);
-        lv_obj_t * l = lv_label_create(b);
-        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_text(l, btn);
-        lv_obj_center(l);
-    }
-}
+void ui_style_apply_settings(int stock);   /* settings_uimode.c: the home screen style moved to the window Stijl en besturingssysteem */
 
 static void disp_page_look(lv_obj_t * pg, int W) {
     ui_form_t f = ui_form_begin(pg, 0, 0, W);
@@ -675,19 +590,6 @@ static void disp_page_look(lv_obj_t * pg, int W) {
     ui_form_choice(&gt, 1, "Taal / Language", lang_names, 2, settings.language == LANG_EN ? 0 : 1, on_language_mode, NULL);
     ui_form_row_button(&gt, 1, tr("Klok Studio", "Clock Studio"), tr("Instellen", "Configure"), on_clockstudio_open, NULL);
     ui_form_group_end(&gt);
-    ui_form_cols(&f, 1);
-    ui_form_t gh = ui_form_group_begin(&f, 1, tr("HOOFDSCHERM", "HOME SCREEN"));
-    ui_form_cols(&gh, 2);
-    int stock = settings.home_theme == 1;
-    style_col(&gh, 0, !stock, tr("Tegel-stijl", "Tile style"),
-              tr("Donkere tegels die je zelf indeelt (tegeleditor en tegelinhoud).",
-                 "Dark tiles that you arrange yourself (tile editor and tile content)."),
-              tr("Ga naar Tegel-stijl", "Go to tile style"));
-    style_col(&gh, 1, stock, tr("Oude Toon-stijl", "Old Toon style"),
-              tr("Lichte kaarten in 4 pagina's, zoals de oude Toon. Wisselen met lang indrukken.",
-                 "Light cards in 4 pages, like the old Toon. Change a card with a long press."),
-              tr("Ga naar Oude Toon-stijl", "Go to old Toon style"));
-    ui_form_group_end(&gh);
     ui_form_end(&f);
 }
 
@@ -792,144 +694,198 @@ void open_display_modal(lv_event_t * e) {
 }
 
 
-/* Radar mode dropdown: the event's user data is the setting it changes. The
- * radar views read the setting every second, so no rebuild is needed. */
+/* Radar mode: three buttons; the event's user data is the setting it changes. The radar views read the setting
+ * every second, so no rebuild is needed. 0 = still, 1 = animated, 2 = animated when rain is expected. */
 static void on_radar_mode(lv_event_t * e) {
     int * mode = lv_event_get_user_data(e);
-    *mode = (int)lv_dropdown_get_selected(lv_event_get_target(e));
+    *mode = ui_form_modes_get(lv_event_get_target(e));
     settings_save();
 }
-static void radar_mode_dd(lv_obj_t * row, int * mode) {
-    lv_obj_t * dd = lv_dropdown_create(row);
-    lv_dropdown_set_options(dd, tr("Stilstaand\nBewegend\nBewegend bij regen",
-                                   "Still\nAnimated\nAnimated when rain is expected"));
-    lv_dropdown_set_selected(dd, (uint16_t)(*mode >= 0 && *mode <= 2 ? *mode : 0));
-    lv_obj_set_width(dd, SX(300));
-    lv_obj_align(dd, LV_ALIGN_RIGHT_MID, SX(-12), 0);
-    lv_obj_add_event_cb(dd, on_radar_mode, LV_EVENT_VALUE_CHANGED, mode);
+
+/* ---- the place picker: type a name, tap the place in the list ----
+ * "Zoeken" in the Plaats tab opens it with the typed name. The search (HTTP, up to 15 s) runs on a worker thread; the
+ * list is filled on the UI thread when it is done, if the picker is still open. A tap on a place fills the city, the
+ * Buienradar id and the coordinates in the Plaats tab and closes the picker; "Toepassen" then stores them without
+ * looking the name up again (g_wx_picked), so a place in Belgium or a village with a common name stays what was chosen. */
+#define PS_MAX 6
+static weather_place_t g_ps_res[PS_MAX];
+static int g_ps_n = 0, g_ps_busy = 0;
+static volatile int g_ps_done = 0;
+static char g_ps_query[64];
+static lv_obj_t * ps_ta = NULL, * ps_list = NULL, * ps_msg = NULL;
+
+static void ps_delete(lv_event_t * e) { (void)e; ps_ta = ps_list = ps_msg = NULL; }
+static void on_ps_pick(lv_event_t * e) {
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= g_ps_n) return;
+    const weather_place_t * p = &g_ps_res[i];
+    char b[24];
+    if (ta_wx_city) lv_textarea_set_text(ta_wx_city, p->name);
+    snprintf(b, sizeof b, "%d", p->id);
+    if (ta_wx_id) lv_textarea_set_text(ta_wx_id, b);
+    snprintf(b, sizeof b, "%.4f", p->lat);
+    if (ta_wx_lat) lv_textarea_set_text(ta_wx_lat, b);
+    snprintf(b, sizeof b, "%.4f", p->lon);
+    if (ta_wx_lon) lv_textarea_set_text(ta_wx_lon, b);
+    g_wx_picked = 1;
+    g_wx_picked_id = p->id;
+    modal_close(NULL);                   /* the picker; the weather window stays */
+}
+static void ps_show(void) {
+    if (!ps_list) return;
+    lv_obj_clean(ps_list);
+    for (int i = 0; i < g_ps_n; i++) {
+        lv_obj_t * b = lv_btn_create(ps_list);
+        lv_obj_set_size(b, lv_pct(100), SY(44));
+        lv_obj_set_style_bg_color(b, lv_color_hex(THEME_ROW_BG), 0);
+        lv_obj_set_style_radius(b, 8, 0);
+        lv_obj_add_event_cb(b, on_ps_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t * l = lv_label_create(b);
+        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(l, SF(16), 0);
+        lv_label_set_text(l, g_ps_res[i].name);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, SX(4), 0);
+        lv_obj_t * c = lv_label_create(b);
+        lv_obj_set_style_text_color(c, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(c, SF(14), 0);
+        lv_label_set_text(c, g_ps_res[i].cc);
+        lv_obj_align(c, LV_ALIGN_RIGHT_MID, SX(-4), 0);
+    }
+    if (ps_msg) lv_label_set_text(ps_msg, g_ps_n ? tr("Tik op je plaats.", "Tap your place.")
+                                                 : tr("Geen plaats gevonden. Controleer de spelling.", "No place found. Check the spelling."));
+}
+static void * ps_thread(void * arg) {
+    (void)arg;
+    g_ps_n = weather_search(g_ps_query, g_ps_res, PS_MAX);
+    __atomic_store_n(&g_ps_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+static void ps_poll_cb(lv_timer_t * t) {
+    if (!__atomic_load_n(&g_ps_done, __ATOMIC_ACQUIRE)) return;
+    lv_timer_del(t);
+    g_ps_done = 0; g_ps_busy = 0;
+    ps_show();
+}
+static void ps_search(void) {
+    if (g_ps_busy || !ps_ta) return;
+    snprintf(g_ps_query, sizeof g_ps_query, "%s", lv_textarea_get_text(ps_ta));
+    if (!g_ps_query[0]) return;
+    g_ps_busy = 1; g_ps_n = 0;
+    if (ps_list) lv_obj_clean(ps_list);
+    if (ps_msg) lv_label_set_text(ps_msg, tr("Bezig met zoeken...", "Searching..."));
+    pthread_t t;
+#ifdef SIM
+    if (0) {                             /* the sim has no network: the fake answer comes at once */
+#else
+    if (pthread_create(&t, NULL, ps_thread, NULL) == 0) {
+#endif
+        pthread_detach(t);
+        lv_timer_create(ps_poll_cb, 200, NULL);
+    } else {
+        ps_thread(NULL);                 /* no thread (the web build): search inline */
+        g_ps_done = 0; g_ps_busy = 0;
+        ps_show();
+    }
+}
+static void on_ps_search(lv_event_t * e) { (void)e; ps_search(); }
+static void on_ps_ready(lv_event_t * e) { (void)e; ps_search(); }          /* the keyboard's OK key */
+
+void open_weather_picker(lv_event_t * e) {
+    (void)e;
+    g_modal_wide = 1;
+    lv_obj_t * p = modal_open(tr("Plaats zoeken", "Find your place"), 480);
+    lv_obj_add_event_cb(p, ps_delete, LV_EVENT_DELETE, NULL);
+    ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
+    lv_obj_t * btn = NULL;
+    ps_ta = ui_form_field_btn(&f, 1, tr("Naam van de plaats", "Name of the place"), tr("Zoeken", "Search"), on_ps_search, NULL, &btn);
+    lv_textarea_set_one_line(ps_ta, true);
+    lv_textarea_set_text(ps_ta, ta_wx_city ? lv_textarea_get_text(ta_wx_city) : "");
+    lv_obj_add_event_cb(ps_ta, on_ps_ready, LV_EVENT_READY, NULL);
+    ps_msg = ui_form_note(&f, "");
+    int x, w;
+    lv_obj_t * par = ui_form_custom(&f, 1, 6 * 48, &x, &w);
+    ps_list = lv_obj_create(par);
+    lv_obj_remove_style_all(ps_list);
+    lv_obj_set_size(ps_list, SX(w), SY(6 * 48 - 4));
+    lv_obj_align(ps_list, LV_ALIGN_TOP_LEFT, SX(x), SY(f.y));
+    lv_obj_set_flex_flow(ps_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(ps_list, SY(4), 0);
+    lv_obj_set_scroll_dir(ps_list, LV_DIR_VER);
+    ui_form_end(&f);
+    g_ps_n = 0;
+    if (ps_ta && lv_textarea_get_text(ps_ta)[0]) ps_search();     /* the typed name is searched at once */
+}
+
+static ui_tabs_t g_wxw_tabs;
+
+static void on_wx_search_btn(lv_event_t * e) { open_weather_picker(e); }
+#ifdef SIM
+void settings_weather_sim_tab(int i) { ui_tabs_select(&g_wxw_tabs, i); }
+#endif
+
+static void wx_page_show(lv_obj_t * pg, int W) {
+    static const char * const radar_names[3] = { "Stil", "Beweegt", "Bij regen" };
+    static const char * const radar_names_en[3] = { "Still", "Moving", "In rain" };
+    const char * const * rn = settings.language == LANG_EN ? radar_names_en : radar_names;
+    ui_form_t f = ui_form_begin(pg, 0, 0, W);
+    ui_form_cols(&f, 2);
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("DIMSCHERM", "DIM SCREEN"));
+    sw_dim_wx = ui_form_toggle(&g1, 1, tr("Weer tonen", "Show weather"), settings.show_dim_weather, on_dim_wx_change, NULL, 0);
+    sw_dim_place = ui_form_toggle(&g1, 1, tr("Plaats tonen", "Show place"), settings.show_dim_place, on_dim_place_change, NULL, 0);
+    sw_forecast_mode = ui_form_toggle(&g1, 1, tr("5-daagse verwachting", "5-day forecast"), settings.forecast_mode == FORECAST_DAILY,
+                                      on_forecast_mode_change, NULL, 0);
+    sw_weather_feel = ui_form_toggle(&g1, 1, tr("Gevoelstemperatuur", "Feel temperature"), settings.weather_use_feel, on_weather_feel_change, NULL, 0);
+    ui_form_group_end(&g1);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("RADAR", "RADAR"));
+    int mt = settings.radar_tile_mode, md = settings.radar_dim_mode;
+    ui_form_choice(&g2, 1, tr("Radar op het thuisscherm", "Radar on the home screen"), rn, 3, mt >= 0 && mt <= 2 ? mt : 0,
+                   on_radar_mode, &settings.radar_tile_mode);
+    ui_form_choice(&g2, 1, tr("Radar op het dimscherm", "Radar on the dim screen"), rn, 3, md >= 0 && md <= 2 ? md : 0,
+                   on_radar_mode, &settings.radar_dim_mode);
+    ui_form_group_end(&g2);
+    ui_form_end(&f);
+}
+
+static void wx_page_place(lv_obj_t * pg, int W) {
+    ui_form_t f = ui_form_begin(pg, 0, 0, W);
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("ZOEK JE PLAATS", "FIND YOUR PLACE"));
+    ta_wx_city = ui_form_field_btn(&g1, 1, tr("Plaats", "Place"), tr("Zoeken", "Search"), on_wx_search_btn, NULL, NULL);
+    lv_textarea_set_one_line(ta_wx_city, true);
+    lv_textarea_set_text(ta_wx_city, settings.weather_location);
+    ui_form_note(&g1, tr("Zoeken vult het Buienradar-id, de breedtegraad en de lengtegraad in.", "Searching fills in the Buienradar id, latitude and longitude."));
+    ui_form_group_end(&g1);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("GEGEVENS VAN DE PLAATS", "DATA OF THE PLACE"));
+    ui_form_cols(&g2, 3);
+    ta_wx_id = ui_form_field(&g2, 1, tr("Buienradar-id", "Buienradar id"), 0);
+    lv_textarea_set_accepted_chars(ta_wx_id, "0123456789");
+    { char b[16]; snprintf(b, sizeof b, "%d", settings.weather_location_id); lv_textarea_set_text(ta_wx_id, b); }
+    ta_wx_lat = ui_form_field(&g2, 1, tr("Breedtegraad", "Latitude"), 0);
+    lv_textarea_set_accepted_chars(ta_wx_lat, "0123456789.-");
+    lv_textarea_set_text(ta_wx_lat, settings.weather_lat);
+    ta_wx_lon = ui_form_field(&g2, 1, tr("Lengtegraad", "Longitude"), 0);
+    lv_textarea_set_accepted_chars(ta_wx_lon, "0123456789.-");
+    lv_textarea_set_text(ta_wx_lon, settings.weather_lon);
+    ui_form_group_end(&g2);
+    ui_form_cols(&f, 1);
+    ui_form_btn_t bt[1] = { { tr("Toepassen", "Apply"), 200, on_weather_apply, NULL, 0 } };
+    ui_form_buttons(&f, bt, 1, NULL);
+    lbl_wx_status = ui_form_note(&f, "");
+    lv_obj_add_event_cb(lbl_wx_status, on_wx_status_delete, LV_EVENT_DELETE, NULL);
+    if (g_wx_busy) lv_label_set_text(lbl_wx_status, tr("Bezig met opzoeken...", "Looking up..."));
+    ui_form_end(&f);
 }
 
 void open_weather_modal(lv_event_t * e) {
     (void)e;
-    lv_obj_t * p = modal_open(tr("Weer", "Weather"), 580);
-    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(p, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    int y = 70;
-
-    lv_obj_t * r = panel_row(p, y, tr("Weer tonen op dimscherm", "Show weather on dim screen"), NULL);
-    sw_dim_wx = row_switch(r, settings.show_dim_weather, on_dim_wx_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("5-daagse verwachting (i.p.v. per 3 uur)", "5-day forecast (instead of 3-hourly)"), NULL);
-    sw_forecast_mode = row_switch(r, settings.forecast_mode == FORECAST_DAILY, on_forecast_mode_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("Gevoelstemperatuur tonen", "Show feel temperature"), NULL);
-    sw_weather_feel = row_switch(r, settings.weather_use_feel, on_weather_feel_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("Plaats op dimscherm", "Place on dim screen"), NULL);
-    sw_dim_place = row_switch(r, settings.show_dim_place, on_dim_place_change);
-    y += 82;
-
-    /* Radar tile / dim block (radar_view.c): still, animated, or animated
-     * only when rain is expected. The tile and the block are placed with
-     * Indeling / Dim indeling ("Radar"). */
-    r = panel_row(p, y, tr("Radar-tegel", "Radar tile"), NULL);
-    radar_mode_dd(r, &settings.radar_tile_mode);
-    y += 82;
-    r = panel_row(p, y, tr("Radar op dimscherm", "Radar on dim screen"), NULL);
-    radar_mode_dd(r, &settings.radar_dim_mode);
-    y += 82;
-
-    /* City name (looked up to an id on Apply) + Buienradar GeoNames id (used by the API). */
-    lv_obj_t * lbl_city = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_city, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_city, SF(22), 0);
-    lv_label_set_text(lbl_city, tr("Plaats:", "City:"));
-    lv_obj_align(lbl_city, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_wx_city = lv_textarea_create(p);
-    lv_obj_set_size(ta_wx_city, SX(380), SY(44));
-    lv_obj_align(ta_wx_city, LV_ALIGN_TOP_LEFT, SX(240), SY(y - 4));
-    lv_textarea_set_one_line(ta_wx_city, true);
-    lv_textarea_set_text(ta_wx_city, settings.weather_location);
-    y += 60;
-
-    lv_obj_t * lbl_id = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_id, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_id, SF(22), 0);
-    lv_label_set_text(lbl_id, tr("Buienradar-id:", "Buienradar id:"));
-    lv_obj_align(lbl_id, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_wx_id = lv_textarea_create(p);
-    lv_obj_set_size(ta_wx_id, SX(380), SY(44));
-    lv_obj_align(ta_wx_id, LV_ALIGN_TOP_LEFT, SX(240), SY(y - 4));
-    lv_textarea_set_one_line(ta_wx_id, true);
-    lv_textarea_set_accepted_chars(ta_wx_id, "0123456789");
-    char id_str[16]; snprintf(id_str, sizeof id_str, "%d",
-                              settings.weather_location_id);
-    lv_textarea_set_text(ta_wx_id, id_str);
-    y += 50;
-
-    lv_obj_t * lbl_lat = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_lat, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_lat, SF(22), 0);
-    lv_label_set_text(lbl_lat, tr("Breedtegraad (Lat):", "Latitude:"));
-    lv_obj_align(lbl_lat, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_wx_lat = lv_textarea_create(p);
-    lv_obj_set_size(ta_wx_lat, SX(380), SY(44));
-    lv_obj_align(ta_wx_lat, LV_ALIGN_TOP_LEFT, SX(240), SY(y - 4));
-    lv_textarea_set_one_line(ta_wx_lat, true);
-    lv_textarea_set_accepted_chars(ta_wx_lat, "0123456789.-");
-    lv_textarea_set_text(ta_wx_lat, settings.weather_lat);
-    y += 50;
-
-    lv_obj_t * lbl_lon = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_lon, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_lon, SF(22), 0);
-    lv_label_set_text(lbl_lon, tr("Lengtegraad (Lon):", "Longitude:"));
-    lv_obj_align(lbl_lon, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_wx_lon = lv_textarea_create(p);
-    lv_obj_set_size(ta_wx_lon, SX(380), SY(44));
-    lv_obj_align(ta_wx_lon, LV_ALIGN_TOP_LEFT, SX(240), SY(y - 4));
-    lv_textarea_set_one_line(ta_wx_lon, true);
-    lv_textarea_set_accepted_chars(ta_wx_lon, "0123456789.-");
-    lv_textarea_set_text(ta_wx_lon, settings.weather_lon);
-    y += 50;
-
-    /* Hint — where to find the id. */
-    lv_obj_t * hint = lv_label_create(p);
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
-    lv_obj_set_style_text_font(hint, SF(14), 0);
-    lv_label_set_text(hint,
-        tr("Vind de id van je plaats in de URL op buienradar.nl/weer/<plaats>/nl/<ID>\n"
-           "(bijv. Medemblik = 2751073, De Bilt = 2757783). Gewone KNMI-codes\n"
-           "werken niet - dit zijn GeoNames-id's.",
-           "Find your city's id in the URL on buienradar.nl/weer/<city>/nl/<ID>\n"
-           "(e.g. Medemblik = 2751073, De Bilt = 2757783). Plain KNMI codes\n"
-           "won't work - these are GeoNames ids."));
-    lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    y += 70;
-
-    lv_obj_t * btn = lv_btn_create(p);
-    lv_obj_set_size(btn, SX(200), SY(50));
-    lv_obj_align(btn, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_set_style_bg_color(btn, lv_color_hex(0x3a6090), 0);
-    lv_obj_add_event_cb(btn, on_weather_apply, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(btn);
-    lv_label_set_text(bl, tr("Toepassen", "Apply"));
-    lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);
-    lv_obj_center(bl);
-
-    lbl_wx_status = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_wx_status, lv_color_hex(0x9fc4e6), 0);
-    lv_obj_set_style_text_font(lbl_wx_status, SF(18), 0);
-    lv_label_set_text(lbl_wx_status, "");
-    lv_obj_set_width(lbl_wx_status, SX(580));
-    lv_label_set_long_mode(lbl_wx_status, LV_LABEL_LONG_WRAP);
-    lv_obj_align(lbl_wx_status, LV_ALIGN_TOP_LEFT, SX(220), SY(y + 12));
-    lv_obj_add_event_cb(lbl_wx_status, on_wx_status_delete, LV_EVENT_DELETE, NULL);
-    if (g_wx_busy) lv_label_set_text(lbl_wx_status, tr("Bezig met opzoeken...", "Looking up..."));
+    g_modal_wide = 1;                                       /* the form uses the whole width (STYLEGUIDE section 9) */
+    lv_obj_t * p = modal_open(tr("Weer", "Weather"), 480);
+    const int W = modal_form_w();
+    static const char * names[2];
+    names[0] = tr("Tonen", "Show"); names[1] = tr("Plaats", "Place");
+    g_wx_picked = 0;
+    ui_tabs_create(&g_wxw_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 6, names, 2);
+    wx_page_show(g_wxw_tabs.page[0], W);
+    wx_page_place(g_wxw_tabs.page[1], W);
 }
 
 static lv_obj_t * lbl_waste_status = NULL;
@@ -1377,5 +1333,5 @@ void settings_display_sim_stops(int which, int idx) {        /* drag a stops sli
     lv_slider_set_value(o, idx, LV_ANIM_OFF);
     lv_event_send(o, LV_EVENT_VALUE_CHANGED, NULL);
 }
-void settings_display_sim_style(int stock) { style_apply_settings(stock); }
+void settings_display_sim_style(int stock) { ui_style_apply_settings(stock); }
 #endif

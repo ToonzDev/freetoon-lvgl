@@ -693,51 +693,93 @@ void open_heating_modal(lv_event_t * e) {
  * buttons on the home/heater screens apply. Without an editor those
  * values can only be set via the stock Toon UI (which we replaced) or
  * by hand-poking the HTTP API. */
-static lv_obj_t * lbl_preset_val[4];
+#include "ui_form.h"
+static lv_obj_t * pst_step[4];               /* the - value + control of each stand */
 static int        last_preset_centi[4] = {-1,-1,-1,-1};
+static int        pst_pending[4];            /* a value not sent yet: a held button changes it ten times a second */
+static lv_timer_t * pst_timer = NULL;
+
+/* The standard values of a Toon (docs/API.md: GET /api/presets answers 2000, 1900, 1600, 1500). */
+static const int PST_DEFAULT_C[4] = { 2000, 1900, 1600, 1500 };
+
+static void pst_flush(void) {
+    for (int i = 0; i < 4; i++) {
+        if (!pst_pending[i]) continue;
+        pst_pending[i] = 0;
+        if (pst_step[i]) thermostat_set_state_value(i, ui_form_stepper_get(pst_step[i]) * 10);
+    }
+}
+static void pst_timer_cb(lv_timer_t * t) { (void)t; pst_flush(); lv_timer_del(pst_timer); pst_timer = NULL; }
 
 static void on_preset_change(lv_event_t * e) {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
-    int v = lv_slider_get_value(lv_event_get_target(e));
-    /* Quantise to 0.5 °C steps so the displayed value matches the schedule
-     * editor's resolution and we don't write a fresh HTTP for each pixel. */
-    int snapped = ((v + 25) / 50) * 50;
-    if (snapped < 500)  snapped = 500;
-    if (snapped > 3000) snapped = 3000;
-    if (lbl_preset_val[idx])
-        lv_label_set_text_fmt(lbl_preset_val[idx], "%.1f C", snapped / 100.0f);
-    if (snapped != last_preset_centi[idx]) {
-        last_preset_centi[idx] = snapped;
-        thermostat_set_state_value(idx, snapped);
+    int centi = ui_form_stepper_get(lv_event_get_target(e)) * 10;
+    if (centi == last_preset_centi[idx]) return;
+    last_preset_centi[idx] = centi;
+    pst_pending[idx] = 1;
+    if (pst_timer) lv_timer_reset(pst_timer);
+    else pst_timer = lv_timer_create(pst_timer_cb, 400, NULL);       /* one write after the last tap, not one per step */
+}
+static void on_presets_delete(lv_event_t * e) {
+    (void)e;
+    pst_flush();                                   /* the window closes before the pause is over: write it now */
+    if (pst_timer) { lv_timer_del(pst_timer); pst_timer = NULL; }
+    for (int i = 0; i < 4; i++) pst_step[i] = NULL;
+}
+static void on_presets_default_yes(lv_event_t * e) {
+    (void)e;
+    for (int i = 0; i < 4; i++) {
+        if (pst_step[i]) ui_form_stepper_set(pst_step[i], PST_DEFAULT_C[i] / 10);
+        last_preset_centi[i] = PST_DEFAULT_C[i];
+        pst_pending[i] = 0;
+        thermostat_set_state_value(i, PST_DEFAULT_C[i]);
     }
+}
+static void on_presets_default(lv_event_t * e) {
+    (void)e;
+    static char kept[160];
+    snprintf(kept, sizeof kept, tr("Comfort wordt %.1f, Thuis %.1f, Slapen %.1f en Weg %.1f \xc2\xb0""C.",
+                                   "Comfort becomes %.1f, Home %.1f, Sleep %.1f and Away %.1f \xc2\xb0""C."),
+             PST_DEFAULT_C[0] / 100.0, PST_DEFAULT_C[1] / 100.0, PST_DEFAULT_C[2] / 100.0, PST_DEFAULT_C[3] / 100.0);
+    ui_form_dialog(cur_modal, tr("Terug naar standaard?", "Back to the defaults?"), kept,
+                   tr("Annuleren", "Cancel"), tr("Terugzetten", "Reset"), 0, on_presets_default_yes, NULL);
 }
 
 void open_presets_modal(lv_event_t * e) {
     (void)e;
     /* on ReToon thermostat_set_state_value writes toon-boilerd's thermostat.json */
-    lv_obj_t * p = modal_open(tr("Voorkeurstemperaturen", "Preset temperatures"), 430);
+    g_modal_wide = 1;                                   /* the form uses the whole width (STYLEGUIDE section 9) */
+    lv_obj_t * p = modal_open(tr("Voorkeurstemperaturen", "Preset temperatures"), 480);
+    lv_obj_add_event_cb(p, on_presets_delete, LV_EVENT_DELETE, NULL);
+    modal_set_subtitle(tr("De vier standen van de thermostaat", "The four modes of the thermostat"));
     static const char * names[4];
-    names[0] = tr("Comfort", "Comfort");
-    names[1] = tr("Thuis",   "Home");
-    names[2] = tr("Slapen",  "Sleep");
-    names[3] = tr("Weg",     "Away");
-    int y = 70;
+    names[0] = tr("COMFORT", "COMFORT");
+    names[1] = tr("THUIS",   "HOME");
+    names[2] = tr("SLAPEN",  "SLEEP");
+    names[3] = tr("WEG",     "AWAY");
+    ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
+    ui_form_cols(&f, 2);
     for (int i = 0; i < 4; i++) {
         int v = boxtalk_get_state_value(i);
-        if (v < 500) v = 2000;   /* fallback if happ_thermstat unreachable */
+        if (v < 500) v = PST_DEFAULT_C[i];   /* fallback if happ_thermstat unreachable */
         last_preset_centi[i] = v;
-        lv_obj_t * r = panel_row(p, y, names[i], &lbl_preset_val[i]);
-        lv_label_set_text_fmt(lbl_preset_val[i], "%.1f C", v / 100.0f);
-        lv_obj_t * s = lv_slider_create(r);
-        lv_obj_set_size(s, SX(760), SY(14));
-        lv_obj_align(s, LV_ALIGN_BOTTOM_MID, 0, SY(-2));
-        lv_slider_set_range(s, 500, 3000);
-        lv_slider_set_value(s, v, LV_ANIM_OFF);
-        lv_obj_add_event_cb(s, on_preset_change, LV_EVENT_VALUE_CHANGED,
-                            (void *)(intptr_t)i);
-        y += 84;
+        pst_pending[i] = 0;
+        ui_form_t g = ui_form_group_begin(&f, 1, names[i]);
+        pst_step[i] = ui_form_stepper(&g, 1, "", 50, 300, v / 10, 0, "%d.%d \xc2\xb0""C", on_preset_change, (void *)(intptr_t)i);
+        ui_form_stepper_cfg(pst_step[i], 5, 1);          /* half a degree a tap, the value in tenths */
+        ui_form_group_end(&g);
     }
+    ui_form_cols(&f, 1);
+    ui_form_btn_t bt[1] = { { tr("Terug naar standaard", "Back to defaults"), 260, on_presets_default, NULL, 0 } };
+    ui_form_buttons_left(&f, bt, 1, NULL);
+    ui_form_end(&f);
 }
+
+#ifdef SIM
+/* The sim test (sim.c, `formstest`) reaches the - value + controls of Voorkeurstemperaturen and its reset. */
+lv_obj_t * settings_presets_sim_obj(int i) { return i >= 0 && i < 4 ? pst_step[i] : NULL; }
+void settings_presets_sim_default(void) { on_presets_default_yes(NULL); }
+#endif
 
 #ifdef SIM
 /* Simulator hook "chinstman" (screen_settings_sim_modal): the installation dialog with a

@@ -66,51 +66,69 @@
 #include <net/if.h>
 #include <stdlib.h>
 #include "settings_internal.h"
-/* ============== Meldingen: notifications from outside (#102) ============== */
-static lv_obj_t * nx_lbl_help = NULL;
-static lv_obj_t * nx_lbl_test = NULL;
+#include "ui_form.h"
 
-static void nx_help_text(void) {
-    if (!nx_lbl_help) return;
+/* ============== Meldingen: notifications from outside (#102) ============== */
+static lv_obj_t * nx_lbl_test = NULL;
+static lv_obj_t * nx_key = NULL;          /* the token field */
+static lv_obj_t * nx_quiet_from = NULL;
+static lv_obj_t * nx_quiet_to = NULL;
+
+/* Quiet hours of the notifications: on when notify_quiet_on says so; -1 (never set) = on when the two times differ. */
+static int nx_quiet_is_on(void) {
+    return settings.notify_quiet_on < 0 ? settings.notify_quiet_from != settings.notify_quiet_to : settings.notify_quiet_on;
+}
+
+/* How to send a notification: address, header, MQTT topic and an example, for the popup "Toon voorbeeld JSON". */
+static const char * nx_example_text(void) {
+    static char buf[640];
     char ip[40];
     ft_lan_ip(ip, sizeof ip);
-    if (!settings.notify_enabled) {
-        lv_label_set_text(nx_lbl_help, tr("Uit: de Toon neemt geen meldingen aan.",
-                                          "Off: the Toon accepts no notifications."));
-        return;
-    }
-    lv_label_set_text_fmt(nx_lbl_help,
-        tr("Sleutel: %s\n\n"
-           "HTTP:  POST http://%s:10081/api/notify\n"
+    snprintf(buf, sizeof buf,
+        tr("HTTP:  POST http://%s:10081/api/notify\n"
            "       header  X-FreeToon-Token: <sleutel>\n"
            "MQTT:  freetoon/toon/notify  (broker uit mqtt.cfg)\n\n"
-           "JSON:  {\"title\":\"Voordeur\", \"text\":\"Er wordt aangebeld\",\n"
-           "        \"priority\":\"info|normal|urgent\", \"icon\":\"bell\", \"timeout\":60}",
-           "Token: %s\n\n"
+           "{\"title\":\"Voordeur\", \"text\":\"Er wordt aangebeld\",\n"
+           " \"priority\":\"info|normal|urgent\", \"icon\":\"bell\", \"timeout\":60}",
            "HTTP:  POST http://%s:10081/api/notify\n"
            "       header  X-FreeToon-Token: <token>\n"
            "MQTT:  freetoon/toon/notify  (broker from mqtt.cfg)\n\n"
-           "JSON:  {\"title\":\"Front door\", \"text\":\"Someone rang\",\n"
-           "        \"priority\":\"info|normal|urgent\", \"icon\":\"bell\", \"timeout\":60}"),
-        settings.notify_token, ip);
+           "{\"title\":\"Front door\", \"text\":\"Someone rang\",\n"
+           " \"priority\":\"info|normal|urgent\", \"icon\":\"bell\", \"timeout\":60}"), ip);
+    return buf;
+}
+
+static void nx_key_show(void) {
+    if (nx_key) lv_textarea_set_text(nx_key, settings.notify_token);
 }
 
 static void on_nx_enable(lv_event_t * e) {
     settings.notify_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     if (settings.notify_enabled && !settings.notify_token[0]) notify_ext_new_token();
     settings_save();
-    nx_help_text();
+    nx_key_show();
 }
 static void on_nx_new_token(lv_event_t * e) {
     (void)e;
     notify_ext_new_token();
     settings_save();
-    nx_help_text();
+    nx_key_show();
+}
+static void on_nx_quiet_on(lv_event_t * e) {
+    int on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings.notify_quiet_on = on;
+    if (on && settings.notify_quiet_from == settings.notify_quiet_to) {      /* switched on with two equal times: use the usual night */
+        settings.notify_quiet_from = 23; settings.notify_quiet_to = 7;
+        if (nx_quiet_from) ui_form_stepper_set(nx_quiet_from, 23);
+        if (nx_quiet_to)   ui_form_stepper_set(nx_quiet_to, 7);
+    }
+    if (nx_quiet_from) ui_form_enable(nx_quiet_from, on);
+    if (nx_quiet_to)   ui_form_enable(nx_quiet_to, on);
+    settings_save();
 }
 static void on_nx_quiet(lv_event_t * e) {
-    lv_obj_t * dd = lv_event_get_target(e);
     int which = (int)(intptr_t)lv_event_get_user_data(e);
-    int v = (int)lv_dropdown_get_selected(dd);
+    int v = ui_form_stepper_get(lv_event_get_target(e));
     if (which == 0) settings.notify_quiet_from = v; else settings.notify_quiet_to = v;
     settings_save();
 }
@@ -126,78 +144,83 @@ static void on_nx_test(lv_event_t * e) {
         lv_label_set_text(nx_lbl_test, rc == NOTIFY_OK ? "" :
                           tr("Zet eerst 'Meldingen van buiten' aan.", "Switch on 'Notifications from outside' first."));
 }
-static void on_nx_modal_delete(lv_event_t * e) { (void)e; nx_lbl_help = nx_lbl_test = NULL; }
+static void on_nx_example(lv_event_t * e) {
+    (void)e;
+    ui_form_dialog(cur_modal, tr("Een melding sturen", "Sending a notification"), nx_example_text(),
+                   tr("Sluiten", "Close"), tr("Testmelding", "Test"), 0, on_nx_test, NULL);
+}
+static void on_nx_modal_delete(lv_event_t * e) { (void)e; nx_lbl_test = nx_key = nx_quiet_from = nx_quiet_to = NULL; }
+
+/* A block "quiet hours": a switch and the two times as - and +. wide: from and to side by side (a block as wide as the
+ * form); not wide: one under the other (half the form). Returns the switch; from / to get the two steppers. */
+static lv_obj_t * qh_block(ui_form_t * f, int span, const char * heading, int wide, int on, int from, int to,
+                           lv_event_cb_t cb_on, void * ud_on, lv_event_cb_t cb_time, void * ud_from, void * ud_to,
+                           lv_obj_t ** o_from, lv_obj_t ** o_to, ui_form_t * keep_open) {
+    ui_form_t g = ui_form_group_begin(f, span, heading);
+    lv_obj_t * sw = ui_form_toggle(&g, 1, tr("Stille uren gebruiken", "Use quiet hours"), on, cb_on, ud_on, 0);
+    if (wide) ui_form_cols(&g, 2);
+    *o_from = ui_form_stepper(&g, 1, tr("Van", "From"), 0, 23, from, 1, "%02d:00", cb_time, ud_from);
+    *o_to   = ui_form_stepper(&g, 1, tr("Tot", "Until"), 0, 23, to, 1, "%02d:00", cb_time, ud_to);
+    if (wide) ui_form_cols(&g, 1);
+    ui_form_enable(*o_from, on);
+    ui_form_enable(*o_to, on);
+    if (keep_open) { *keep_open = g; return sw; }          /* the caller adds more and closes the block */
+    ui_form_group_end(&g);
+    return sw;
+}
 
 void open_notify_modal(lv_event_t * e) {
     (void)e;
-    lv_obj_t * p = modal_open(tr("Meldingen", "Notifications"), 600);
+    g_modal_wide = 1;                                       /* the form uses the whole width (STYLEGUIDE section 9) */
+    lv_obj_t * p = modal_open(tr("Meldingen", "Notifications"), 480);
     lv_obj_add_event_cb(p, on_nx_modal_delete, LV_EVENT_DELETE, NULL);
-    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(p, LV_DIR_VER);
-    int y = 70;
-
     modal_add_enable(tr("Inschakelen", "Enable"), settings.notify_enabled, on_nx_enable, NULL);
     modal_set_subtitle(tr("Van buiten", "From outside"));
+    ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
 
-    /* quiet hours: only "urgent" wakes a dark screen */
-    lv_obj_t * r = panel_row(p, y, tr("Stille uren", "Quiet hours"), NULL);
+    qh_block(&f, 1, tr("STILLE UREN VOOR MELDINGEN", "QUIET HOURS FOR NOTIFICATIONS"), 1, nx_quiet_is_on(),
+             settings.notify_quiet_from, settings.notify_quiet_to, on_nx_quiet_on, NULL, on_nx_quiet,
+             (void *)(intptr_t)0, (void *)(intptr_t)1, &nx_quiet_from, &nx_quiet_to, NULL);
+
+    ui_form_cols(&f, 2);
+    ui_form_t gs = ui_form_group_begin(&f, 1, tr("SOORTEN MELDING", "KINDS OF NOTIFICATION"));
+    ui_form_note(&gs, tr("info: alleen als het scherm aan is.\n"
+                         "normal: maakt het scherm wakker, behalve in de stille uren.\n"
+                         "urgent: altijd, blijft staan tot OK.\n"
+                         "Alles komt ook in de inbox.",
+                         "info: only while the screen is on.\n"
+                         "normal: wakes the screen, except in the quiet hours.\n"
+                         "urgent: always, stays until OK.\n"
+                         "Everything also goes to the inbox."));
+    ui_form_group_end(&gs);
+    ui_form_t gk = ui_form_group_begin(&f, 1, tr("SLEUTEL", "TOKEN"));
+    nx_key = ui_form_field_btn(&gk, 1, "X-FreeToon-Token", tr("Vernieuw", "Renew"), on_nx_new_token, NULL, NULL);
+    lv_textarea_set_one_line(nx_key, true);
+    lv_obj_clear_flag(nx_key, LV_OBJ_FLAG_CLICKABLE);       /* it is shown, not typed */
+    nx_key_show();
     {
-        static char hours[24 * 6 + 1];
-        if (!hours[0]) {
-            size_t o = 0;
-            for (int h = 0; h < 24; h++) o += (size_t)snprintf(hours + o, sizeof hours - o, h ? "\n%02d:00" : "%02d:00", h);
-        }
-        for (int k = 0; k < 2; k++) {
-            lv_obj_t * dd = lv_dropdown_create(r);
-            lv_dropdown_set_options(dd, hours);
-            lv_dropdown_set_selected(dd, (uint16_t)(k == 0 ? settings.notify_quiet_from : settings.notify_quiet_to));
-            lv_obj_set_width(dd, SX(120));
-            lv_obj_align(dd, LV_ALIGN_RIGHT_MID, k == 0 ? SX(-176) : SX(-12), 0);
-            lv_obj_add_event_cb(dd, on_nx_quiet, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)k);
-        }
-        lv_obj_t * tl = lv_label_create(r);
-        lv_label_set_text(tl, tr("tot", "to"));
-        lv_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_align(tl, LV_ALIGN_RIGHT_MID, SX(-142), 0);
+        char ip[40], t[160];
+        ft_lan_ip(ip, sizeof ip);
+        snprintf(t, sizeof t, tr("Stuur naar http://%s:10081/api/notify of MQTT freetoon/toon/notify.",
+                                 "Send to http://%s:10081/api/notify or MQTT freetoon/toon/notify."), ip);
+        ui_form_note(&gk, t);
     }
-    y += 86;
+    ui_form_group_end(&gk);
 
-    lv_obj_t * q = lv_label_create(p);
-    lv_obj_set_style_text_color(q, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(q, SF(14), 0);
-    lv_obj_set_width(q, SX(740));
-    lv_label_set_long_mode(q, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(q, tr("info: alleen als het scherm aan is.  normal: maakt het scherm wakker, behalve in de stille uren.  "
-                            "urgent: altijd, blijft staan tot OK. Alles komt ook in de inbox. Zelfde tijd = geen stille uren.",
-                            "info: only while the screen is on.  normal: wakes the screen, except in the quiet hours.  "
-                            "urgent: always, stays until OK. Everything also goes to the inbox. Same time = no quiet hours."));
-    lv_obj_align(q, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    y += 60;
-
-    lv_obj_t * b1 = modal_small_btn(p, SX(200), tr("Testmelding", "Test"), 0x2e6e3a, on_nx_test, 0);
-    lv_obj_align(b1, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_t * b2 = modal_small_btn(p, SX(200), tr("Nieuwe sleutel", "New token"), 0x224466, on_nx_new_token, 0);
-    lv_obj_align(b2, LV_ALIGN_TOP_LEFT, SX(220), SY(y));
-    nx_lbl_test = lv_label_create(p);
-    lv_obj_set_style_text_color(nx_lbl_test, lv_color_hex(0xf0a040), 0);
-    lv_obj_set_style_text_font(nx_lbl_test, SF(14), 0);
-    lv_label_set_text(nx_lbl_test, "");
-    lv_obj_align(nx_lbl_test, LV_ALIGN_TOP_LEFT, SX(440), SY(y + 14));
-    y += 60;
-
-    nx_lbl_help = lv_label_create(p);
-    lv_obj_set_style_text_color(nx_lbl_help, lv_color_hex(0x9fc4e6), 0);
-    lv_obj_set_style_text_font(nx_lbl_help, SF(16), 0);
-    lv_obj_set_width(nx_lbl_help, SX(740));
-    lv_label_set_long_mode(nx_lbl_help, LV_LABEL_LONG_WRAP);
-    lv_obj_align(nx_lbl_help, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    nx_help_text();
+    ui_form_cols(&f, 1);
+    ui_form_btn_t bt[2] = { { tr("Testmelding", "Test"), 200, on_nx_test, NULL, 0 },
+                            { tr("Toon voorbeeld JSON", "Show example JSON"), 250, on_nx_example, NULL, 0 } };
+    ui_form_buttons_left(&f, bt, 2, NULL);
+    nx_lbl_test = ui_form_note(&f, "");
+    lv_obj_set_style_text_color(nx_lbl_test, lv_color_hex(UI_AMBER), 0);
+    ui_form_end(&f);
 }
 
 /* ============== Geluid: notification sounds, ReToon only (sound.h) ==============
  * The tile shows only when sound_available(): on the stock software there is
  * no sound at all. */
-static lv_obj_t * snd_lbl_vol = NULL;
+static lv_obj_t * snd_quiet_from = NULL;
+static lv_obj_t * snd_quiet_to = NULL;
 
 static void on_snd_switch(lv_event_t * e) {
     int * field = (int *)lv_event_get_user_data(e);
@@ -205,101 +228,65 @@ static void on_snd_switch(lv_event_t * e) {
     settings_save();
 }
 static void on_snd_vol(lv_event_t * e) {
-    lv_obj_t * s = lv_event_get_target(e);
-    settings.sound_volume = (int)lv_slider_get_value(s);
-    if (snd_lbl_vol) lv_label_set_text_fmt(snd_lbl_vol, "%d%%", settings.sound_volume);
-    if (lv_event_get_code(e) == LV_EVENT_RELEASED) settings_save();   /* once, not per step */
+    settings.sound_volume = (lv_slider_get_value(lv_event_get_target(e)) + 1) * 10;
+    settings_save();
+}
+static void on_snd_quiet_on(lv_event_t * e) {
+    on_snd_switch(e);
+    if (snd_quiet_from) ui_form_enable(snd_quiet_from, settings.sound_quiet);
+    if (snd_quiet_to)   ui_form_enable(snd_quiet_to, settings.sound_quiet);
 }
 static void on_snd_quiet(lv_event_t * e) {
-    lv_obj_t * dd = lv_event_get_target(e);
     int which = (int)(intptr_t)lv_event_get_user_data(e);
-    int v = (int)lv_dropdown_get_selected(dd);
+    int v = ui_form_stepper_get(lv_event_get_target(e));
     if (which == 0) settings.sound_quiet_from = v; else settings.sound_quiet_to = v;
     settings_save();
 }
 void on_snd_test(lv_event_t * e) { (void)e; sound_test(); }
-static void on_snd_modal_delete(lv_event_t * e) { (void)e; snd_lbl_vol = NULL; }
-
-/* A switch row bound to an int field of settings. */
-static void snd_switch_row(lv_obj_t * p, int y, const char * title, int * field) {
-    lv_obj_t * r = panel_row(p, y, title, NULL);
-    lv_obj_t * sw = lv_switch_create(r);
-    lv_obj_set_size(sw, SX(64), SY(30));
-    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, SX(-4), 0);
-    if (*field) lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw, on_snd_switch, LV_EVENT_VALUE_CHANGED, field);
-}
+static void on_snd_modal_delete(lv_event_t * e) { (void)e; snd_quiet_from = snd_quiet_to = NULL; }
 
 void open_sound_modal(lv_event_t * e) {
     (void)e;
-    g_modal_wide = 1;            /* an empty strip on the right to swipe the list (user, 2026-12-10) */
-    lv_obj_t * p = modal_open(tr("Geluid", "Sound"), 900);
+    g_modal_wide = 1;                                       /* the form uses the whole width (STYLEGUIDE section 9) */
+    lv_obj_t * p = modal_open(tr("Geluid", "Sound"), 480);
     lv_obj_add_event_cb(p, on_snd_modal_delete, LV_EVENT_DELETE, NULL);
-    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(p, LV_DIR_VER);
-    int y = 70;
-
     modal_add_enable(tr("Inschakelen", "Enable"), settings.sound_enabled, on_snd_switch, &settings.sound_enabled);
-    snd_switch_row(p, y, tr("Nieuwe berichten", "New messages"), &settings.sound_messages);
-    y += 86;
-    snd_switch_row(p, y, tr("Meldingen van buiten", "Notifications from outside"), &settings.sound_notify);
-    y += 86;
-    snd_switch_row(p, y, tr("Deurbel", "Doorbell"), &settings.sound_doorbell);
-    y += 86;
+    modal_set_subtitle(tr("Geluid bij berichten en meldingen", "Sound for messages and notifications"));
+    ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
+    ui_form_cols(&f, 2);
 
-    lv_obj_t * r = panel_row(p, y, tr("Volume", "Volume"), &snd_lbl_vol);
-    lv_label_set_text_fmt(snd_lbl_vol, "%d%%", settings.sound_volume);
-    lv_obj_t * s = row_slider(r, 0, 100, settings.sound_volume, on_snd_vol);
-    lv_obj_add_event_cb(s, on_snd_vol, LV_EVENT_RELEASED, NULL);
-    y += 86;
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("WANNEER EEN GELUID", "WHEN TO PLAY A SOUND"));
+    ui_form_toggle(&g1, 1, tr("Nieuwe berichten", "New messages"), settings.sound_messages, on_snd_switch, &settings.sound_messages, 0);
+    ui_form_toggle(&g1, 1, tr("Meldingen van buiten", "Notifications from outside"), settings.sound_notify, on_snd_switch, &settings.sound_notify, 0);
+    ui_form_toggle(&g1, 1, tr("Deurbel", "Doorbell"), settings.sound_doorbell, on_snd_switch, &settings.sound_doorbell, 0);
+    static const char * const vol_txt[10] = { "10 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %", "80 %", "90 %", "100 %" };
+    int vi = (settings.sound_volume + 5) / 10 - 1;           /* a stored value that is not a multiple of 10 stands on the nearest stop */
+    ui_form_stops(&g1, 1, tr("Volume", "Volume"), vol_txt, 10, vi < 0 ? 0 : vi > 9 ? 9 : vi, on_snd_vol, NULL);
+    ui_form_group_end(&g1);
 
-    snd_switch_row(p, y, tr("Stille uren", "Quiet hours"), &settings.sound_quiet);
-    y += 86;
-    r = panel_row(p, y, tr("Stil van", "Quiet from"), NULL);
-    {
-        static char hours[24 * 6 + 1];
-        if (!hours[0]) {
-            size_t o = 0;
-            for (int h = 0; h < 24; h++) o += (size_t)snprintf(hours + o, sizeof hours - o, h ? "\n%02d:00" : "%02d:00", h);
-        }
-        for (int k = 0; k < 2; k++) {
-            lv_obj_t * dd = lv_dropdown_create(r);
-            lv_dropdown_set_options(dd, hours);
-            lv_dropdown_set_selected(dd, (uint16_t)(k == 0 ? settings.sound_quiet_from : settings.sound_quiet_to));
-            lv_obj_set_width(dd, SX(120));
-            lv_obj_align(dd, LV_ALIGN_RIGHT_MID, k == 0 ? SX(-176) : SX(-12), 0);
-            lv_obj_add_event_cb(dd, on_snd_quiet, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)k);
-        }
-        lv_obj_t * tl = lv_label_create(r);
-        lv_label_set_text(tl, tr("tot", "to"));
-        lv_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_align(tl, LV_ALIGN_RIGHT_MID, SX(-142), 0);
-    }
-    y += 86;
-    snd_switch_row(p, y, tr("Urgent en deurbel ook in stille uren", "Urgent and doorbell in quiet hours too"),
-                   &settings.sound_quiet_urgent);
-    y += 86;
+    ui_form_t g2;
+    qh_block(&f, 1, tr("STILLE UREN VOOR GELUID", "QUIET HOURS FOR SOUND"), 0, settings.sound_quiet,
+             settings.sound_quiet_from, settings.sound_quiet_to, on_snd_quiet_on, &settings.sound_quiet, on_snd_quiet,
+             (void *)(intptr_t)0, (void *)(intptr_t)1, &snd_quiet_from, &snd_quiet_to, &g2);
+    ui_form_toggle(&g2, 1, tr("Urgent en deurbel blijven klinken", "Urgent and doorbell keep sounding"),
+                   settings.sound_quiet_urgent, on_snd_switch, &settings.sound_quiet_urgent, 0);
+    ui_form_group_end(&g2);
 
-    lv_obj_t * b = modal_small_btn(p, SX(200), tr("Test", "Test"), 0x2e6e3a, on_snd_test, 0);
-    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_t * bl = lv_label_create(p);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(bl, SF(14), 0);
-    lv_obj_set_width(bl, SX(540));
-    lv_label_set_long_mode(bl, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(bl, tr("Speelt alle geluiden na elkaar: bericht, melding, urgente melding, deurbel.",
-                             "Plays every sound in a row: message, notification, urgent notification, doorbell."));
-    lv_obj_align(bl, LV_ALIGN_TOP_LEFT, SX(220), SY(y + 6));
-    y += 66;
-
-    lv_obj_t * q = lv_label_create(p);
-    lv_obj_set_style_text_color(q, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(q, SF(14), 0);
-    lv_obj_set_width(q, SX(740));
-    lv_label_set_long_mode(q, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(q, tr("Een bericht of melding klinkt een keer; hetzelfde soort geluid hooguit "
-                            "eens per 10 seconden. Zelfde tijd bij van en tot = geen stille uren.",
-                            "A message or notification sounds once; the same kind at most once per 10 seconds. "
-                            "The same from and to time = no quiet hours."));
-    lv_obj_align(q, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+    ui_form_cols(&f, 1);
+    ui_form_btn_t bt[1] = { { tr("Test", "Test"), 200, on_snd_test, NULL, 0 } };
+    ui_form_buttons_left(&f, bt, 1, NULL);
+    ui_form_note(&f, tr("Test speelt alle geluiden na elkaar: bericht, melding, urgente melding, deurbel. "
+                        "Een bericht of melding klinkt een keer; hetzelfde soort hooguit eens per 10 seconden.",
+                        "Test plays every sound in a row: message, notification, urgent notification, doorbell. "
+                        "A message or notification sounds once; the same kind at most once per 10 seconds."));
+    ui_form_end(&f);
 }
+
+#ifdef SIM
+/* The sim test (sim.c, `formstest`) reaches the quiet-hours controls of Meldingen (0 = switch is the header, 1 = from,
+ * 2 = to) and of Geluid (3 = from, 4 = to). */
+lv_obj_t * settings_notify_sim_obj(int which) {
+    switch (which) { case 1: return nx_quiet_from; case 2: return nx_quiet_to; case 3: return snd_quiet_from; case 4: return snd_quiet_to; }
+    return NULL;
+}
+#endif

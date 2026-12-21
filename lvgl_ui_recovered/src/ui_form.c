@@ -1074,6 +1074,121 @@ void ui_form_colors_set(lv_obj_t * m, int sel) {
     colors_paint(m);
 }
 
+/* ---- a number with - and + buttons ---- */
+
+typedef struct { int lo, hi, val, wrap, step, tenths; char fmt[24]; lv_obj_t * lbl; } stepper_t;
+
+static void stepper_free(lv_event_t * e) {
+    lv_obj_t * c = lv_event_get_target(e);
+    stepper_t * s = (stepper_t *)lv_obj_get_user_data(c);
+    if (s) { lv_obj_set_user_data(c, NULL); lv_mem_free(s); }
+}
+
+static void stepper_show(stepper_t * s) {
+    char b[32];
+    if (s->tenths) snprintf(b, sizeof b, s->fmt, s->val / 10, s->val % 10);
+    else           snprintf(b, sizeof b, s->fmt, s->val);
+    lv_label_set_text(s->lbl, b);
+}
+
+void ui_form_stepper_set(lv_obj_t * c, int v) {
+    stepper_t * s = c ? (stepper_t *)lv_obj_get_user_data(c) : NULL;
+    if (!s) return;
+    s->val = v < s->lo ? s->lo : v > s->hi ? s->hi : v;
+    stepper_show(s);
+}
+
+int ui_form_stepper_get(lv_obj_t * c) {
+    stepper_t * s = c ? (stepper_t *)lv_obj_get_user_data(c) : NULL;
+    return s ? s->val : 0;
+}
+
+/* One step (delta +1 or -1), as a tap on - or +; sends LV_EVENT_VALUE_CHANGED when the value changed. */
+void ui_form_stepper_step(lv_obj_t * c, int delta) {
+    stepper_t * s = c ? (stepper_t *)lv_obj_get_user_data(c) : NULL;
+    if (!s) return;
+    int v = s->val + delta * (s->step > 0 ? s->step : 1);
+    if (v > s->hi) v = s->wrap ? s->lo : s->hi;
+    if (v < s->lo) v = s->wrap ? s->hi : s->lo;
+    if (v == s->val) return;
+    s->val = v;
+    stepper_show(s);
+    lv_event_send(c, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+static void stepper_btn(lv_event_t * e) {                 /* a tap, and every repeat while the button is held */
+    lv_obj_t * b = lv_event_get_target(e);
+    lv_obj_t * c = lv_obj_get_parent(b);
+    ui_form_stepper_step(c, (int)(intptr_t)lv_obj_get_user_data(b));
+}
+
+
+/* Steps of more than 1 and a value in tenths: the value is stored as an integer (200 = 20.0); fmt gets the whole part and
+ * the tenth ("%d.%d \xc2\xb0C"). A tap changes the value by `step` (5 = half a degree). */
+void ui_form_stepper_cfg(lv_obj_t * c, int step, int tenths) {
+    stepper_t * s = c ? (stepper_t *)lv_obj_get_user_data(c) : NULL;
+    if (!s) return;
+    s->step = step > 0 ? step : 1;
+    s->tenths = tenths ? 1 : 0;
+    stepper_show(s);
+}
+
+lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
+                           const char * fmt, lv_event_cb_t cb, void * ud) {
+    const int BH = 44;
+    const int LH = label && label[0] ? UI_FORM_LABEL_H : 0;      /* no label: the control stands alone in a block */
+    int x, w;
+    slot(f, span, LH + BH, &x, &w);
+    lv_obj_t * c = lv_obj_create(f->parent);                  /* label and the three parts: ui_form_enable(c) dims all */
+    lv_obj_remove_style_all(c);
+    lv_obj_set_size(c, SX(w), SY(LH + BH));
+    lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    if (LH) small_label(c, label, 0, 0, w);
+    stepper_t * s = (stepper_t *)lv_mem_alloc(sizeof *s);
+    if (!s) return c;
+    memset(s, 0, sizeof *s);
+    s->step = 1;
+    s->lo = lo; s->hi = hi; s->wrap = wrap;
+    snprintf(s->fmt, sizeof s->fmt, "%s", fmt && fmt[0] ? fmt : "%d");
+    lv_obj_set_user_data(c, s);
+    lv_obj_add_event_cb(c, stepper_free, LV_EVENT_DELETE, NULL);
+    const int BW = 60, G = 8;
+    int VW = w - 2 * BW - 2 * G;                                  /* the value fills the column */
+    if (VW < 100) VW = 100;
+    for (int k = 0; k < 2; k++) {                              /* k 0 = minus, 1 = plus */
+        lv_obj_t * b = lv_btn_create(c);
+        lv_obj_set_size(b, SX(BW), SY(BH));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(k ? BW + G + VW + G : 0), SY(LH));
+        lv_obj_set_style_pad_all(b, 0, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
+        lv_obj_set_user_data(b, (void *)(intptr_t)(k ? 1 : -1));
+        lv_obj_add_event_cb(b, stepper_btn, LV_EVENT_SHORT_CLICKED, NULL);
+        lv_obj_add_event_cb(b, stepper_btn, LV_EVENT_LONG_PRESSED_REPEAT, NULL);
+        lv_obj_t * t = lv_label_create(b);
+        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(t, SF(22), 0);
+        lv_label_set_text(t, k ? "+" : "-");
+        lv_obj_center(t);
+    }
+    lv_obj_t * vb = lv_obj_create(c);                          /* the value, like a field */
+    lv_obj_set_size(vb, SX(VW), SY(BH));
+    lv_obj_align(vb, LV_ALIGN_TOP_LEFT, SX(BW + G), SY(LH));
+    lv_obj_set_style_bg_color(vb, lv_color_hex(0xf0f0f5), 0);
+    lv_obj_set_style_bg_opa(vb, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(vb, 0, 0);
+    lv_obj_set_style_radius(vb, 8, 0);
+    lv_obj_set_style_pad_all(vb, 0, 0);
+    lv_obj_clear_flag(vb, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    s->lbl = lv_label_create(vb);
+    lv_obj_set_style_text_color(s->lbl, lv_color_hex(0x282832), 0);
+    lv_obj_set_style_text_font(s->lbl, SF(22), 0);
+    lv_obj_center(s->lbl);
+    ui_form_stepper_set(c, val);
+    if (cb) lv_obj_add_event_cb(c, cb, LV_EVENT_VALUE_CHANGED, ud);
+    return c;
+}
+
 /* ---- confirm dialog ---- */
 
 static void dlg_close(lv_event_t * e) {          /* queued first, so a yes handler may close the whole window */
@@ -1289,6 +1404,9 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_field(&p0, 1, tr("Veld op tab 1", "Field on tab 1"), 0);
     ui_form_field(&p0, 1, tr("Nog een veld", "Another field"), 0);
     ui_form_t p1 = ui_form_begin(g_gal_tabs.page[1], 0, 0, 772);
-    ui_form_note(&p1, tr("Tab twee: alleen tekst.", "Tab two: text only."));
+    ui_form_cols(&p1, 2);
+    ui_form_stepper(&p1, 1, tr("Uur (na 23:00 komt 00:00)", "Hour (23:00 is followed by 00:00)"), 0, 23, 18, 1, "%02d:00", NULL, NULL);
+    lv_obj_t * st = ui_form_stepper(&p1, 1, tr("Temperatuur (stappen van 0,5)", "Temperature (steps of 0.5)"), 50, 300, 205, 0, "%d.%d \xc2\xb0""C", NULL, NULL);
+    ui_form_stepper_cfg(st, 5, 1);
 }
 #endif

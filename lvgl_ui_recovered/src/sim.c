@@ -1876,6 +1876,43 @@ SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_otbridge_modal)     SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
+extern void settings_weather_sim_tab(int i);
+extern void open_weather_picker(lv_event_t * e);
+static lv_obj_t * sim_win_weather_place(void) {
+    lv_obj_t * s = screen_settings_create(); open_weather_modal(NULL); settings_weather_sim_tab(1); return s;
+}
+static lv_obj_t * sim_win_weather_picker(void) {
+    lv_obj_t * s = screen_settings_create();
+    snprintf(settings.weather_location, sizeof settings.weather_location, "Utrecht");
+    open_weather_modal(NULL); settings_weather_sim_tab(1); open_weather_picker(NULL); return s;
+}
+/* The small windows with the function switched on (the plain win_* shows them off, so dimmed), and Ventilatie via Homey with
+ * a few fake Homey switches. */
+#include "homey.h"
+extern void open_vent_homey_modal(lv_event_t * e);
+static lv_obj_t * sim_win_sound_on(void)  { settings.sound_enabled = 1; lv_obj_t * s = screen_settings_create(); open_sound_modal(NULL); return s; }
+static lv_obj_t * sim_win_notify_on(void) {
+    settings.notify_enabled = 1; snprintf(settings.notify_token, sizeof settings.notify_token, "k7Qp2xN9vB3m");
+    lv_obj_t * s = screen_settings_create(); open_notify_modal(NULL); return s;
+}
+static lv_obj_t * sim_win_vent_homey_on(void) {
+    static const char * const nm[5] = { "Boiler", "Tuinverlichting", "Ventilatie laag", "Ventilatie hoog", "Wasmachine" };
+    memset(&homey_state, 0, sizeof homey_state);
+    for (int i = 0; i < 5; i++) {
+        hy_dev_t * d = &homey_state.dev[i];
+        snprintf(d->id, sizeof d->id, "dev%d", i); snprintf(d->name, sizeof d->name, "%s", nm[i]);
+        d->ncap = 1; snprintf(d->cap[0].id, sizeof d->cap[0].id, "onoff"); d->cap[0].setable = 1; d->cap[0].getable = 1;
+    }
+    homey_state.ndev = 5;
+    settings.enable_homey = 1; settings.vent_homey = 1;
+    snprintf(settings.vent_hy_r1, sizeof settings.vent_hy_r1, "dev2"); snprintf(settings.vent_hy_r2, sizeof settings.vent_hy_r2, "dev3");
+    settings.vent_hy_low = 1; settings.vent_hy_high = 3;
+    lv_obj_t * s = screen_settings_create(); open_vent_homey_modal(NULL); return s;
+}
+extern void open_vh_pick_sim(void);
+static lv_obj_t * sim_win_vent_homey_pick(void) {
+    lv_obj_t * s = sim_win_vent_homey_on(); open_vh_pick_sim(); return s;
+}
 extern void screen_settings_open_tile_slot_single_modal(int slot);
 static lv_obj_t * sim_win_slot(void) {
     lv_obj_t * s = screen_settings_create(); screen_settings_open_tile_slot_single_modal(0); return s;
@@ -1949,6 +1986,12 @@ static const sim_screen_t SCREENS[] = {
     { "win_display",      sim_win_open_display_modal,      SCR_WINDOW, NULL },
     { "win_vnc",          sim_win_open_vnc_modal,          SCR_WINDOW, NULL },
     { "win_weather",      sim_win_open_weather_modal,      SCR_WINDOW, NULL },
+    { "win_weather_place", sim_win_weather_place,           SCR_WINDOW, NULL },
+    { "win_sound_on",     sim_win_sound_on,                SCR_WINDOW, NULL },
+    { "win_notify_on",    sim_win_notify_on,               SCR_WINDOW, NULL },
+    { "win_vent_homey_on", sim_win_vent_homey_on,          SCR_WINDOW, NULL },
+    { "win_vent_homey_pick", sim_win_vent_homey_pick,      SCR_WINDOW, NULL },
+    { "win_weather_picker", sim_win_weather_picker,         SCR_WINDOW, NULL },
     { "win_waste",        sim_win_open_waste_modal,        SCR_WINDOW, NULL },
     { "win_heating",      sim_win_open_heating_modal,      SCR_WINDOW, NULL },
     { "win_presets",      sim_win_open_presets_modal,      SCR_WINDOW, NULL },
@@ -2915,6 +2958,18 @@ extern void       settings_calendar_sim_tab(int i);
 extern void       open_cal_add_modal(lv_event_t * e);
 extern void       open_cal_edit_modal(int feed);
 extern lv_obj_t * settings_vnc_sim_obj(int which);
+extern lv_obj_t * settings_presets_sim_obj(int i);
+extern void       settings_presets_sim_default(void);
+extern lv_obj_t * settings_notify_sim_obj(int which);
+extern void       settings_weather_sim_tab(int i);
+extern void       open_weather_picker(lv_event_t * e);
+extern void       open_vent_homey_modal(lv_event_t * e);
+extern void       open_sound_modal(lv_event_t * e);
+extern void       open_notify_modal(lv_event_t * e);
+extern void       open_presets_modal(lv_event_t * e);
+extern void       open_weather_modal(lv_event_t * e);
+extern void       open_uimode_modal(lv_event_t * e);
+extern int        notify_ext_quiet_now(void);
 extern void       settings_vnc_sim_click(int which);
 extern lv_obj_t * settings_display_sim_obj(int which);
 extern void       settings_display_sim_tab(int i);
@@ -3471,6 +3526,60 @@ static int sim_formstest(const char * dir) {
     fo_open(open_otbridge_modal);      g_fo_scroll_ok = 1; fo_layout("otbridge"); g_fo_scroll_ok = 0;
     fo_open(open_boiler_remote_modal); fo_layout("boiler");
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler.ppm", dir); dump_ppm(p); }
+    screen_settings_close_modals();
+    pump(20);
+
+    /* ---- the small screens: Voorkeurstemperaturen, Geluid, Meldingen, Weer, Stijl en systeem, Ventilatie via Homey ---- */
+    fo_open(open_presets_modal);       fo_layout("presets");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_presets.ppm", dir); dump_ppm(p); }
+    {
+        lv_obj_t * st = settings_presets_sim_obj(0);
+        fo_check(st != NULL, "presets: the - value + control of Comfort exists", "presets");
+        if (st) {
+            int v0 = ui_form_stepper_get(st);
+            ui_form_stepper_step(st, 1);
+            fo_check(ui_form_stepper_get(st) == v0 + 5, "presets: a tap on + is half a degree (5 tenths)", "presets");
+            ui_form_stepper_step(st, -1); ui_form_stepper_step(st, -1);
+            fo_check(ui_form_stepper_get(st) == v0 - 5, "presets: a tap on - is half a degree down", "presets");
+            settings_presets_sim_default();
+            fo_check(ui_form_stepper_get(settings_presets_sim_obj(0)) == 200 && ui_form_stepper_get(settings_presets_sim_obj(3)) == 150,
+                     "presets: Terug naar standaard gives 20.0 and 15.0 degrees", "presets");
+        }
+    }
+    fo_open(open_sound_modal);         fo_layout("sound");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sound.ppm", dir); dump_ppm(p); }
+    fo_check(settings_notify_sim_obj(3) && settings_notify_sim_obj(4), "sound: the quiet hours have a from and a to", "sound");
+    if (settings_notify_sim_obj(3)) {
+        ui_form_stepper_set(settings_notify_sim_obj(3), 23);
+        ui_form_stepper_step(settings_notify_sim_obj(3), 1);
+        fo_check(ui_form_stepper_get(settings_notify_sim_obj(3)) == 0 && settings.sound_quiet_from == 0,
+                 "sound: 23:00 and + wraps to 00:00 and is stored", "sound");
+    }
+    fo_open(open_notify_modal);        fo_layout("notify");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_notify.ppm", dir); dump_ppm(p); }
+    settings.notify_quiet_from = 0; settings.notify_quiet_to = 23; settings.notify_quiet_on = 0;
+    fo_check(notify_ext_quiet_now() == 0, "notify: with the quiet hours switched off nothing is quiet, whatever the times", "notify");
+    settings.notify_quiet_on = -1; settings.notify_quiet_from = settings.notify_quiet_to = 5;
+    fo_check(notify_ext_quiet_now() == 0, "notify: not set and two equal times (the old 'off') stays off", "notify");
+    settings.notify_quiet_on = -1; settings.notify_quiet_from = 23; settings.notify_quiet_to = 7;
+    fo_open(open_weather_modal);       fo_layout("weather, tab Tonen");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_weather0.ppm", dir); dump_ppm(p); }
+    settings_weather_sim_tab(1); pump(5);
+    fo_layout("weather, tab Plaats");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_weather1.ppm", dir); dump_ppm(p); }
+    snprintf(settings.weather_location, sizeof settings.weather_location, "Utrecht");
+    open_weather_picker(NULL); pump(10);
+    fo_layout("weather, the place picker");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_weather2.ppm", dir); dump_ppm(p); }
+    snprintf(settings.weather_location, sizeof settings.weather_location, "De Bilt");
+    setenv("SIM_RETOON_APP", "1", 1);
+    fo_open(open_uimode_modal);        fo_layout("uimode, Eneco with ReToon possible");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_uimode.ppm", dir); dump_ppm(p); }
+    unsetenv("SIM_RETOON_APP");
+    setenv("SIM_RETOON", "1", 1);
+    fo_open(open_uimode_modal);        fo_layout("uimode, on ReToon");
+    unsetenv("SIM_RETOON");
+    fo_open(open_vent_homey_modal);    fo_layout("vent homey, Homey not linked");
     screen_settings_close_modals();
     pump(20);
 

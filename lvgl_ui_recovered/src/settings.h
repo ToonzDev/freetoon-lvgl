@@ -578,6 +578,9 @@ typedef struct {
     /* Colour theme (ui_theme) from before the home screen was switched to the old Toon style, which
      * needs Licht; put back when the user switches back to the tile style. -1 = nothing to put back. */
     int   ui_theme_before_stock;
+    /* Quiet hours of the notifications from outside on or off, with the times kept while it is off.
+     * -1 = not set yet: on when notify_quiet_from differs from notify_quiet_to (the old meaning). */
+    int   notify_quiet_on;
 } settings_t;
 
 #define FORECAST_AUTO   0
