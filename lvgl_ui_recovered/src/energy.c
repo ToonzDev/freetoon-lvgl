@@ -62,6 +62,25 @@ int energy_connected(void) {
     }
 }
 
+float energy_full_w(void) { return settings.elec_max_w >= 1000 ? (float)settings.elec_max_w : 8050.0f; }
+
+float energy_bar_ratio(float w) {
+    if (!(w > 0.0f)) return 0.0f;
+    float r = sqrtf(w / energy_full_w());
+    return r > 1.0f ? 1.0f : r;
+}
+
+int energy_bar_zone(float w) {
+    float f = w / energy_full_w();
+    return f < 0.60f ? 0 : (f < 0.85f ? 1 : 2);
+}
+
+int energy_bar_lit(float w, int nseg) {
+    int lit = (int)(energy_bar_ratio(w) * nseg + 0.5f);
+    if (lit < 1 && w >= 50.0f) lit = 1;
+    return lit > nseg ? nseg : lit;
+}
+
 float energy_power_w(void) {
     if (settings.client_mode) {
         if (master_fresh()) return g_master.power_w;

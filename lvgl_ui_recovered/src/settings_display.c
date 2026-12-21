@@ -504,6 +504,11 @@ static const int  IDLE_S[6]  = { 10, 20, 30, 60, 120, 300 };
 static const char * const IDLE_N[6] = { "10 s", "20 s", "30 s", "1 min", "2 min", "5 min" };
 static const int  HOME_S[6]  = { 10, 30, 60, 120, 300, 600 };
 static const char * const HOME_N[6] = { "10 s", "30 s", "1 min", "2 min", "5 min", "10 min" };
+/* electricity connection: the most it can deliver, in W (phases x 230 V x amps); 0 = nothing chosen, counts as 1x35 A */
+#define ELEC_N 7
+static const int  ELEC_W[ELEC_N] = { 5750, 8050, 17250, 24150, 34500, 43470, 55200 };
+static const char * const ELEC_NAMES[ELEC_N] = {
+    "1x25 A", "1x35 A", "3x25 A", "3x35 A", "3x50 A", "3x63 A", "3x80 A" };
 static const int  SCALE_K[8] = { 5, 10, 15, 20, 30, 40, 50, 100 };
 static const char * const SCALE_N[8] = { "5 kWh", "10 kWh", "15 kWh", "20 kWh", "30 kWh", "40 kWh", "50 kWh", "100 kWh" };
 /* brightness: the stored value is 0..1000 (the backlight scale); the screen shows percent. Active: 10..100 %
@@ -514,7 +519,7 @@ static char act_txt[ACT_N][8], dim_txt[DIM_N][8];
 static const char * act_p[ACT_N], * dim_p[DIM_N];
 
 static lv_obj_t * d_sw_idle, * d_ch_idle, * d_sw_home, * d_ch_home;
-static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale;
+static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale, * d_ch_elec, * d_elec_note;
 
 static int idx_of(const int * a, int n, int v) {
     for (int i = 0; i < n; i++) if (a[i] == v) return i;
@@ -561,6 +566,27 @@ static void on_d_auto_brightness(lv_event_t * e) {
 static void on_d_bars(lv_event_t * e) {
     on_dim_bars_change(e);
     disp_refresh();
+}
+/* the line under the connection buttons: what a full bar means now (also while nothing is chosen) */
+static void elec_note_text(char * b, size_t bsz) {
+    char kw[16];
+    int w = (int)(energy_full_w() + 0.5f);
+    snprintf(kw, sizeof kw, "%d,%02d", w / 1000, (w % 1000) / 10);
+    char * c = kw + strlen(kw) - 1;
+    while (c > kw && *c == '0') *c-- = 0;                  /* 5,75  8,05  34,5  55,2 */
+    if (*c == ',') *c = 0;
+    snprintf(b, bsz, tr("Volle balk bij %s kW. Oranje vanaf 60 %%, rood vanaf 85 %%.",
+                        "Full bar at %s kW. Orange from 60 %%, red from 85 %%."), kw);
+}
+static void elec_note_update(void) {
+    char b[120];
+    if (!d_elec_note) return;
+    elec_note_text(b, sizeof b);
+    lv_label_set_text(d_elec_note, b);
+}
+static void on_d_elec(lv_event_t * e) {
+    int i = ui_form_modes_get(lv_event_get_target(e));
+    if (i >= 0 && i < ELEC_N) { settings.elec_max_w = ELEC_W[i]; settings_save(); elec_note_update(); }
 }
 static void on_d_scale(lv_event_t * e) {
     int i = ui_form_modes_get(lv_event_get_target(e));
@@ -762,8 +788,13 @@ static void disp_page_usage(lv_obj_t * pg, int W) {
                          "The Energy tile briefly shows how much the usage jumps: ~120 W ON or OFF."));
     ui_form_group_end(&g2);
     ui_form_cols(&f, 1);
-    ui_form_t g3 = ui_form_group_begin(&f, 1, tr("SCHAAL STROOM DAGTOTAAL", "ELECTRICITY DAY TOTAL SCALE"));
-    d_ch_scale = ui_form_choice(&g3, 1, tr("Volle balk bij", "Full bar at"), SCALE_N, 8,
+    ui_form_t g3 = ui_form_group_begin(&f, 1, tr("SCHALEN", "SCALES"));
+    /* nothing chosen yet (elec_max_w 0) counts as 1x35 A for the bars, but no button is lit */
+    d_ch_elec = ui_form_choice(&g3, 1, tr("Elektra aansluiting", "Electricity connection"),
+                               ELEC_NAMES, ELEC_N, idx_of(ELEC_W, ELEC_N, settings.elec_max_w), on_d_elec, NULL);
+    char note0[120]; elec_note_text(note0, sizeof note0);
+    d_elec_note = ui_form_note(&g3, note0);
+    d_ch_scale = ui_form_choice(&g3, 1, tr("Volle balk stroom dagtotaal", "Full bar electricity day total"), SCALE_N, 8,
                                 idx_of(SCALE_K, 8, settings.dim_elec_max_kwh > 0 ? settings.dim_elec_max_kwh : 15), on_d_scale, NULL);
     ui_form_group_end(&g3);
     ui_form_end(&f);
@@ -781,7 +812,7 @@ void open_display_modal(lv_event_t * e) {
     names[0] = tr("Uiterlijk", "Appearance"); names[1] = tr("Dimmen", "Dimming");
     names[2] = tr("Dimscherm", "Dim screen");  names[3] = tr("Verbruik", "Usage");
     d_sw_idle = d_ch_idle = d_sw_home = d_ch_home = d_st_act = d_st_dim = d_sw_auto = NULL;
-    d_sw_bars = d_sw_vert = d_ch_scale = NULL;
+    d_sw_bars = d_sw_vert = d_ch_scale = d_ch_elec = d_elec_note = NULL;
     ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 6, names, 4);
     disp_page_look(g_disp_tabs.page[0], W);
     disp_page_dim(g_disp_tabs.page[1], W);
@@ -1354,7 +1385,7 @@ lv_obj_t * settings_display_sim_obj(int which) {
     switch (which) {
     case 0: return d_sw_idle;  case 1: return d_ch_idle;  case 2: return d_sw_home;  case 3: return d_ch_home;
     case 4: return d_st_act;   case 5: return d_st_dim;   case 6: return d_sw_auto;  case 7: return d_sw_bars;
-    case 8: return d_sw_vert;  case 9: return d_ch_scale;
+    case 8: return d_sw_vert;  case 9: return d_ch_scale;  case 10: return d_ch_elec;  case 11: return d_elec_note;
     }
     return NULL;
 }

@@ -744,8 +744,12 @@ function renderTiles() {
     var w = p1 ? S.p1_power_w : (meter ? S.meter_power_w : null);
     var maxKwh = (typeof S.dim_elec_max_kwh === "number" && S.dim_elec_max_kwh > 0) ? S.dim_elec_max_kwh : 15;
     var bars = [];
-    if (p1 || meter) bars.push(ebar(t("pwrNow"), fmtW(w), (w || 0) / 5000, "#689F38"));
-    if (hasSol) bars.push(ebar(t("solNow"), fmtW(S.solar_w), (S.solar_w || 0) / 5000, "#e5a93b"));
+    /* scale = the electricity connection, square root; orange from 60 %, red from 85 % of it */
+    var fullW = (typeof S.elec_full_w === "number" && S.elec_full_w > 0) ? S.elec_full_w : 8050;
+    var sq = function (x) { return x > 0 ? Math.min(1, Math.sqrt(x / fullW)) : 0; };
+    var pf = (w || 0) / fullW, pcol = pf < 0.6 ? "#689F38" : (pf < 0.85 ? "#FF9628" : "#EB3737");
+    if (p1 || meter) bars.push(ebar(t("pwrNow"), fmtW(w), sq(w || 0), pcol));
+    if (hasSol) bars.push(ebar(t("solNow"), fmtW(S.solar_w), sq(S.solar_w || 0), "#e5a93b"));
     bars.push(ebar(t("pwrDay"), hasDayKwh ? fmtDecUnit(S.day_kwh, "kWh") : "-- kWh", hasDayKwh ? (S.day_kwh / maxKwh) : 0, "#44aaff"));
     bars.push(ebar(t("gasDay"), hasDayGas ? fmtDecUnit(S.day_gas, "m³") : "-- m³", hasDayGas ? (S.day_gas / 5) : 0, "#aa77ff"));
     if (!hasDayGas && hasHrGas) bars.push(ebar(t("gasHr"), fmtDecUnit(S.gas_hour_m3, "m³/h"), S.gas_hour_m3 / 2, "#aa77ff"));
