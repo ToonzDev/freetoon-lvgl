@@ -313,13 +313,17 @@ $(BUILDDIR)/doorbell_daemon: doorbell_daemon.c $(GLIBC_SRC)
 
 # wastefetch — QuickJS host that runs the ToonSoftwareCollective provider
 # scripts (full stock-app mimic). QuickJS is vendored under quickjs/.
+# Built for size: it runs one short script every few hours and waits on curl, so speed does
+# not matter. -Os plus unused-section removal: Toon 1 645 KB -> 477 KB (stripped), and a
+# provider run takes the same time on the device.
+WF_SIZE := -Os -ffunction-sections -fdata-sections
 QJS_OBJ := $(addprefix $(BUILDDIR)/quickjs/,quickjs.o cutils.o libregexp.o libunicode.o libbf.o)
 $(BUILDDIR)/quickjs/%.o: quickjs/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) -O2 -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs -c $< -o $@
+	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) $(WF_SIZE) -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs -c $< -o $@
 $(BUILDDIR)/wastefetch: wastefetch.c $(QJS_OBJ)
 	@mkdir -p $(dir $@)
-	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) -O2 -Iquickjs -o $@ wastefetch.c $(QJS_OBJ) -lm -lpthread
+	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) $(WF_SIZE) -Wl,--gc-sections -Iquickjs -o $@ wastefetch.c $(QJS_OBJ) -lm -lpthread
 	@$(WF_POST)
 
 # Pull in header-dep files (.d) emitted by -MMD so changes to .h trigger rebuild.
