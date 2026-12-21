@@ -2916,6 +2916,9 @@ extern void       settings_waste_sim_choose(int idx);
 extern void       settings_waste_sim_choose_own(void);
 extern const char * settings_waste_sim_sel(void);
 extern void       settings_waste_sim_status(void);
+extern void       settings_waste_sim_hour_step(int d);
+extern int        settings_waste_sim_letter(char from, char to);
+extern void       settings_waste_sim_poll(void);
 extern lv_obj_t * settings_calendar_sim_obj(int which);
 extern void       settings_calendar_sim_add_ok(void);
 extern void       settings_calendar_sim_edit_apply(void);
@@ -3323,6 +3326,7 @@ static int sim_formstest(const char * dir) {
             "{\"friendlyName\":\"overige gemeentes\", \"provider\":\"33\", \"data\": [\"zipcode\",\"housenr\"], \"info\":\"Generiek\"},\n"
             "{\"friendlyName\":\"almere.nl\", \"provider\":\"38\", \"data\": [\"zipcode\",\"housenr\"], \"info\":\"Plugin voor postcode\"}\n"
             "]}\n";
+        setenv("WASTE_PROV_NO_NET", "1", 1);                    /* no download thread in the test */
         fo_check(waste_prov_parse(J) == 8, "the plugin list: eight collectors parsed", "waste");
         fo_check(!strcmp(waste_prov_get(0)->id, "33") && !strcmp(waste_prov_get(7)->id, "0"),
                  "sorted: overige gemeentes first, Alleen extra datums last", "waste");
@@ -3372,6 +3376,19 @@ static int sim_formstest(const char * dir) {
         fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 1, "searching 'ALM' finds almere.nl only (any case)", "waste");
         lv_textarea_set_text(settings_waste_sim_obj(12), "zzz"); pump(5);
         fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 0, "nothing found: an empty list", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(12), ""); pump(5);
+        fo_check(settings_waste_sim_letter('m', 'p') == waste_prov_find("1"), "letter M-P jumps to mijnafvalwijzer.nl (not to the pinned overige gemeentes)", "waste");
+        fo_check(settings_waste_sim_letter('t', 'z') == waste_prov_find("3"), "letter T-Z: nothing starts there, it goes to the last row", "waste");
+        fo_check(settings_waste_sim_letter('b', 'c') == waste_prov_find("9"), "letter B-C: nothing starts there, it goes to the next row (iok.be)", "waste");
+        ui_form_modes_set(settings_waste_sim_obj(13), 4);
+        lv_event_send(settings_waste_sim_obj(13), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        fo_check(lv_obj_has_flag(settings_waste_sim_obj(14), LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(settings_waste_sim_obj(17), LV_OBJ_FLAG_HIDDEN),
+                 "filter Eigen link: the list is replaced by the explanation and a button", "waste");
+        fo_layout("waste chooser, own link");
+        lv_textarea_set_text(settings_waste_sim_obj(12), "alm"); pump(5);
+        fo_check(!lv_obj_has_flag(settings_waste_sim_obj(14), LV_OBJ_FLAG_HIDDEN) && ui_form_picklist_count(settings_waste_sim_obj(14)) == 1,
+                 "typing in the search field brings the list back", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(12), ""); pump(5);
         settings_waste_sim_choose(waste_prov_find("3")); pump(30);
         fo_layout("waste, calendar number");
         fo_check(!strcmp(settings_waste_sim_sel(), "3") && settings_waste_sim_obj(4) && !settings_waste_sim_obj(2) && !settings_waste_sim_obj(7),
@@ -3408,7 +3425,7 @@ static int sim_formstest(const char * dir) {
         settings_waste_sim_tab(1); pump(5);
         fo_layout("waste, tab Meldingen ophaaldag");
         fo_check(ui_form_modes_get(settings_waste_sim_obj(8)) == 2 && ui_form_modes_get(settings_waste_sim_obj(9)) == 1 &&
-                 lv_roller_get_selected(settings_waste_sim_obj(10)) == 18, "2 days ahead, 18:00: Dagen vooraf, 2, wheel at 18", "waste");
+                 ui_form_stepper_get(settings_waste_sim_obj(10)) == 18, "2 days ahead, 18:00: Dagen vooraf, 2, the hour at 18", "waste");
         fo_check(!fo_off(settings_waste_sim_obj(9)), "Dagen vooraf: the day buttons are usable", "waste");
         lv_obj_t * st = settings_waste_sim_obj(8);
         lv_event_send(lv_obj_get_child(st, 0), LV_EVENT_CLICKED, NULL); pump(5);
@@ -3422,9 +3439,17 @@ static int sim_formstest(const char * dir) {
                  "Dagen vooraf: 2 days by default, the days usable", "waste");
         lv_event_send(lv_obj_get_child(settings_waste_sim_obj(9), 4), LV_EVENT_CLICKED, NULL); pump(5);
         fo_check(settings.dim_waste_lead_days == 5, "tapping 5 stores 5 days", "waste");
-        lv_roller_set_selected(settings_waste_sim_obj(10), 20, LV_ANIM_OFF);
-        lv_event_send(settings_waste_sim_obj(10), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
-        fo_check(settings.dim_waste_hour == 20, "the wheel stores the hour", "waste");
+        settings_waste_sim_hour_step(2); pump(5);
+        fo_check(settings.dim_waste_hour == 20, "+ twice: the hour 20 is stored", "waste");
+        settings_waste_sim_hour_step(-1); pump(5);
+        fo_check(settings.dim_waste_hour == 19, "- once: 19", "waste");
+        settings_waste_sim_hour_step(4); pump(5);
+        fo_check(settings.dim_waste_hour == 23, "+ four times from 19: 23", "waste");
+        settings_waste_sim_hour_step(1); pump(5);
+        fo_check(settings.dim_waste_hour == 0, "+ past 23 wraps to 00", "waste");
+        settings_waste_sim_hour_step(-1); pump(5);
+        fo_check(settings.dim_waste_hour == 23, "- past 00 wraps to 23", "waste");
+        settings.dim_waste_hour = 20; ui_form_stepper_set(settings_waste_sim_obj(10), 20);
         g_dim_blocks[DB_WASTE].visible = 0;
         fo_open(open_waste_modal); settings_waste_sim_tab(1); pump(5);
         fo_layout("waste, tab Meldingen ophaaldag, block missing");

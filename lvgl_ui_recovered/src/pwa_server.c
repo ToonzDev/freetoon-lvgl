@@ -3681,7 +3681,8 @@ static int afval_clean(const char * s) {          /* printable text without quot
 }
 
 static int handle_afval_get(int fd, const char * msg) {
-    waste_prov_load(0);
+    waste_prov_init();
+    if (waste_prov_count() == 0) waste_prov_refresh_async(0);
     const size_t cap = 48000;
     char * body = (char *)malloc(cap);
     if (!body) return send_status(fd, 500, "Internal Server Error", "out of memory");
@@ -3788,7 +3789,7 @@ static int handle_afval_post(int fd, const char * req, const char * body) {
         return handle_afval_get(fd, "Een veld bevat een teken dat daar niet in hoort.");
     for (const char * c = plugin; *c; c++) if (!isdigit((unsigned char)*c)) return handle_afval_get(fd, "Onbekende afvalverwerker.");
     if (!plugin[0]) return handle_afval_get(fd, "Kies een afvalverwerker.");
-    waste_prov_load(0);
+    waste_prov_init();
     const waste_prov_t * pv = strcmp(plugin, "0") ? waste_prov_get(waste_prov_find(plugin)) : NULL;
     unsigned flags = pv ? pv->flags : 0;
     if (strcmp(plugin, "0") && waste_prov_count() > 0 && !pv) return handle_afval_get(fd, "Onbekende afvalverwerker.");

@@ -214,7 +214,11 @@ the connection can deliver.
 - `waste_providers.c`: the plugin list with what each collector needs (the `data` and `info` of plugin_index.json), shared by the
   window and the web page. New `waste_fetch_status` in `wastecollection.c` (fetching, last result, last good time).
 - `/afval` web page (like `/agenda`): the collector drop-down (fields follow it), the own link, the dim-screen choices, status.
-- New parts: `ui_form_card_pick`, `ui_form_picklist`, `ui_form_roller`, `ui_page_status_create/set` (all in the gallery `win_formgrid`).
-- Tests: `formstest` 389 (Toon 1) / 391 (Toon 2), `settingstest` 142, `layouttest` 182: 0 failed, NL and EN. The Toon 1 binary passes abi-check.
+- New parts: `ui_form_card_pick`, `ui_form_picklist` (with letter buttons that jump), `ui_form_stepper` (- value +, the hour of the
+  dim-screen alert), `ui_page_status_create/set` (all in the gallery `win_formgrid`). The chooser has "Eigen link" as its fifth filter
+  button and the list takes the room of the old own-link card.
+- The first open after a boot used to wait for the plugin list download (several seconds on a Toon 1): the list is now saved on the Toon
+  and fetched on a thread (`waste_prov_init`, `waste_prov_refresh_async`, `waste_prov_poll`); the window opens at once.
+- Tests: `formstest` 403 (Toon 1) / 405 (Toon 2), `settingstest` 142, `layouttest` 182: 0 failed, NL and EN. The Toon 1 binary passes abi-check.
   Not tested on a real Toon; the real plugin list (the sim has no internet; the test uses an inline copy).
 

@@ -55,7 +55,7 @@ static char t_zip[12], t_nr[8], t_icsid[48], t_street[48], t_city[48], t_ics[256
 /* the chooser window */
 SW_STATIC lv_obj_t * p_search = NULL, * p_filter = NULL, * p_list = NULL, * p_note = NULL;
 static int p_group = 0;                        /* 0 all, 1 postcode, 2 calendar number, 3 other */
-static char p_names[4][40];
+static char p_names[5][40];
 
 static void nullify_on_delete(lv_event_t * e) {
     lv_obj_t ** slot = (lv_obj_t **)lv_event_get_user_data(e);
@@ -83,7 +83,17 @@ static void status_refresh(void) {
         ui_page_status_set(w_status, "", THEME_TEXT_DIM, 0);
     }
 }
-static void status_tick(lv_timer_t * t) { (void)t; status_refresh(); }
+static void rebuild_tab1(void);
+static void pick_fill(void);
+static lv_obj_t * p_list_ref(void);
+static void status_tick(lv_timer_t * t) {
+    (void)t;
+    status_refresh();
+    if (waste_prov_poll()) {                                   /* the list arrived: show it where it is open */
+        rebuild_tab1();
+        if (p_list_ref()) pick_fill();
+    }
+}
 static void status_gone(lv_event_t * e) {
     (void)e;
     if (w_timer) { lv_timer_del(w_timer); w_timer = NULL; }
@@ -166,12 +176,11 @@ static void on_apply(lv_event_t * e) {
     status_refresh();
 }
 
-static void rebuild_tab1(void);
 static void rebuild_async(void * u) { (void)u; rebuild_tab1(); }
 
 static void on_retry(lv_event_t * e) {
     (void)e;
-    waste_prov_load(1);
+    waste_prov_refresh_async(1);
     lv_async_call(rebuild_async, NULL);      /* not inside the click of a button the rebuild deletes */
 }
 
@@ -184,6 +193,7 @@ static const char * w_steps[3];
 static void rebuild_tab1(void) {
     lv_obj_t * page = g_w_tabs.page[0];
     if (!page) return;
+    capture();                                                 /* what was typed stays when the page is rebuilt */
     lv_obj_clean(page);
     w_card = w_msg = NULL;
     w_ta_zip = w_ta_nr = w_ta_icsid = w_ta_street = w_ta_city = w_ta_ics = NULL;
@@ -208,11 +218,15 @@ static void rebuild_tab1(void) {
                                    tr("Wijzigen", "Change"), open_picker, NULL);
     forget_on_delete(w_card, &w_card);
     if (!listed && !own) {
-        lv_obj_t * w = ui_form_note(&g, tr("De lijst met afvalverwerkers is niet beschikbaar. Controleer je internet.",
-                                           "The list of waste collectors is not available. Check your internet."));
-        lv_obj_set_style_text_color(w, lv_color_hex(UI_AMBER), 0);
-        ui_form_btn_t rb[1] = { { tr("Opnieuw proberen", "Try again"), 220, on_retry, NULL, UI_FORM_BTN_SEC } };
-        ui_form_buttons_left(&g, rb, 1, NULL);
+        if (waste_prov_busy()) {
+            ui_form_note(&g, tr("De lijst met afvalverwerkers wordt geladen...", "Loading the list of waste collectors..."));
+        } else {
+            lv_obj_t * w = ui_form_note(&g, tr("De lijst met afvalverwerkers is niet beschikbaar. Controleer je internet.",
+                                               "The list of waste collectors is not available. Check your internet."));
+            lv_obj_set_style_text_color(w, lv_color_hex(UI_AMBER), 0);
+            ui_form_btn_t rb[1] = { { tr("Opnieuw proberen", "Try again"), 220, on_retry, NULL, UI_FORM_BTN_SEC } };
+            ui_form_buttons_left(&g, rb, 1, NULL);
+        }
     }
     if (own) {
         w_ta_ics = ui_form_field(&g, 1, tr("Link naar de kalender (.ics)", "Link to the calendar (.ics)"), 0);
@@ -308,6 +322,8 @@ static int has_text(const char * hay, const char * needle) {
     return 0;
 }
 
+static lv_obj_t * p_list_ref(void) { return p_list; }
+
 static void pick_fill(void) {
     if (!p_list) return;
     const char * q = p_search ? lv_textarea_get_text(p_search) : "";
@@ -319,7 +335,7 @@ static void pick_fill(void) {
         if (p_group && g != p_group) continue;
         if (!has_text(pv->name, q)) continue;
         const char * sub = !strcmp(pv->id, "33") ? tr("Werkt voor de meeste gemeentes", "Works for most municipalities") : NULL;
-        ui_form_picklist_add(p_list, pv->name, sub, waste_prov_need(pv), !strcmp(pv->id, w_sel), i);
+        ui_form_picklist_add(p_list, pv->name, sub, waste_prov_need(pv), !strcmp(pv->id, w_sel), !strcmp(pv->id, "33"), i);
     }
 }
 
@@ -335,17 +351,40 @@ static const char * filter_note(int g) {
     }
 }
 
+static lv_obj_t * p_own_btn = NULL;
+
+static void own_text_show(int own) {
+    if (p_list) ui_form_picklist_show(p_list, !own);
+    if (p_own_btn) { if (own) lv_obj_clear_flag(p_own_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(p_own_btn, LV_OBJ_FLAG_HIDDEN); }
+}
+
 static void on_pick_filter(lv_event_t * e) {
-    p_group = ui_form_modes_get(lv_event_get_target(e));
+    int sel = ui_form_modes_get(lv_event_get_target(e));        /* 0 all, 1 postcode, 2 calendar number, 3 other, 4 own link */
+    if (sel == 4) {
+        if (p_note) lv_label_set_text(p_note, tr("Staat jouw afvalverwerker er niet bij? Veel afvalbedrijven en gemeenten geven een iCal-link om de kalender aan je agenda toe te voegen. Die kun je gebruiken. Je vult de link daarna op de pagina Afvalkalender in.",
+                                                 "Not in the list? Many waste companies and municipalities give an iCal link to add the calendar to your agenda. You can use it. You enter the link afterwards on the Waste calendar page."));
+        own_text_show(1);
+        return;
+    }
+    p_group = sel;
     if (p_note) lv_label_set_text(p_note, filter_note(p_group));
+    own_text_show(0);
     pick_fill();
 }
-static void on_pick_search(lv_event_t * e) { (void)e; pick_fill(); }
+static void on_pick_search(lv_event_t * e) {
+    (void)e;
+    if (p_filter && ui_form_modes_get(p_filter) == 4) {          /* typing means looking in the list */
+        ui_form_modes_set(p_filter, 0);
+        p_group = 0;
+        if (p_note) lv_label_set_text(p_note, filter_note(0));
+        own_text_show(0);
+    }
+    pick_fill();
+}
 
 static void open_picker(lv_event_t * e) {
     (void)e;
     capture();
-    if (waste_prov_count() == 0) waste_prov_load(0);
     g_modal_wide = 1;
     lv_obj_t * p = modal_open(tr("Afvalverwerker kiezen", "Pick a waste collector"), 560);
     const int W = modal_form_w();
@@ -360,66 +399,45 @@ static void open_picker(lv_event_t * e) {
     }
     snprintf(p_names[0], sizeof p_names[0], "%s (%d)", tr("Alle", "All"), n_all);
     snprintf(p_names[1], sizeof p_names[1], "%s (%d)", tr("Postcode", "Postcode"), n_zip);
-    snprintf(p_names[2], sizeof p_names[2], "%s (%d)", tr("Kalendernummer", "Calendar number"), n_ics);
+    snprintf(p_names[2], sizeof p_names[2], "%s (%d)", tr("Kalendernr", "Calendar no."), n_ics);
     snprintf(p_names[3], sizeof p_names[3], "%s (%d)", tr("Andere", "Other"), n_oth);
-    static const char * names[4];
-    for (int i = 0; i < 4; i++) names[i] = p_names[i];
+    snprintf(p_names[4], sizeof p_names[4], "%s", tr("Eigen link", "Own link"));
+    static const char * names[5];
+    for (int i = 0; i < 5; i++) names[i] = p_names[i];
     p_group = 0;
 
     ui_form_t f = ui_form_begin(p, 4, 70, W);
-    p_search = ui_form_field(&f, 1, tr("Zoeken", "Search"), 0);
-    lv_textarea_set_placeholder_text(p_search, tr("bijvoorbeeld almere", "for example almere"));
+    int sx, sw;
+    lv_obj_t * sp = ui_form_custom(&f, 1, 44, &sx, &sw);                 /* the search field, no label: its placeholder says it */
+    p_search = lv_textarea_create(sp);
+    lv_obj_set_size(p_search, SX(sw), SY(44));
+    lv_obj_align(p_search, LV_ALIGN_TOP_LEFT, SX(sx), SY(f.y));
+    lv_textarea_set_one_line(p_search, true);
+    lv_textarea_set_placeholder_text(p_search, tr("Zoek op naam, bijvoorbeeld almere", "Search by name, for example almere"));
     lv_obj_add_event_cb(p_search, on_pick_search, LV_EVENT_VALUE_CHANGED, NULL);
-    p_filter = ui_form_choice(&f, 1, tr("Wat vraagt de afvalverwerker?", "What does the collector ask for?"), names, 4, 0, on_pick_filter, NULL);
+    p_filter = ui_form_choice(&f, 1, "", names, 5, 0, on_pick_filter, NULL);
     p_note = ui_form_note(&f, filter_note(0));
-    int cx, cw;
-    lv_obj_t * cp = ui_form_custom(&f, 1, 70, &cx, &cw);                 /* the own-link card, apart from the websites */
-    lv_obj_t * card = lv_obj_create(cp);
-    lv_obj_set_size(card, SX(cw), SY(66));
-    lv_obj_align(card, LV_ALIGN_TOP_LEFT, SX(cx), SY(f.y));
-    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_ROW_BG), 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(card, 0, 0);
-    lv_obj_set_style_radius(card, 10, 0);
-    lv_obj_set_style_pad_all(card, 0, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(card, on_pick_own, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bd = lv_obj_create(card);
-    lv_obj_remove_style_all(bd);
-    lv_obj_set_size(bd, SX(40), SY(20));
-    lv_obj_align(bd, LV_ALIGN_LEFT_MID, SX(12), 0);
-    lv_obj_set_style_radius(bd, 5, 0);
-    lv_obj_set_style_bg_color(bd, lv_color_hex(THEME_BTN_ACCENT), 0);
-    lv_obj_set_style_bg_opa(bd, LV_OPA_COVER, 0);
-    lv_obj_clear_flag(bd, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t * bl = lv_label_create(bd);
-    lv_obj_set_style_text_font(bl, SF(12), 0);
-    lv_label_set_text(bl, "ICS");
-    lv_obj_center(bl);
-    lv_obj_t * t1 = lv_label_create(card);
-    lv_obj_set_style_text_color(t1, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(t1, SF(16), 0);
-    lv_label_set_text(t1, tr("Eigen kalender-link", "Own calendar link"));
-    lv_obj_align(t1, LV_ALIGN_TOP_LEFT, SX(64), SY(10));
-    lv_obj_t * t2 = lv_label_create(card);
-    lv_obj_set_width(t2, SX(cw - 100));
-    lv_label_set_long_mode(t2, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_color(t2, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(t2, SF(12), 0);
-    lv_label_set_text(t2, tr("Staat jouw afvalverwerker er niet bij? Gebruik de iCal-link van je ophaalkalender.",
-                             "Not in the list? Use the iCal link of your pickup calendar."));
-    lv_obj_align(t2, LV_ALIGN_TOP_LEFT, SX(64), SY(36));
-    lv_obj_t * ar = lv_label_create(card);
-    lv_label_set_text(ar, LV_SYMBOL_RIGHT);
-    lv_obj_align(ar, LV_ALIGN_RIGHT_MID, -SX(14), 0);
     ui_form_newline(&f);                                          /* f.y is the top of the next row now */
-    p_list = ui_form_picklist(&f, 1, DESIGN_VER - f.y - 24 > 120 ? DESIGN_VER - f.y - 24 : 120,
+    int list_y = f.y;
+    int list_h = DESIGN_VER - f.y - 16 > 140 ? DESIGN_VER - f.y - 16 : 140;
+    p_list = ui_form_picklist(&f, 1, list_h,
                               waste_prov_count() ? tr("Niets gevonden", "Nothing found")
-                                                 : tr("De lijst met afvalverwerkers is niet beschikbaar. Controleer je internet.",
-                                                      "The list of waste collectors is not available. Check your internet."),
-                              on_pick_row);
+                                                 : waste_prov_busy() ? tr("De lijst met afvalverwerkers wordt geladen...", "Loading the list of waste collectors...")
+                                                                     : tr("De lijst met afvalverwerkers is niet beschikbaar. Controleer je internet.",
+                                                                          "The list of waste collectors is not available. Check your internet."),
+                              on_pick_row, "A|B-C|D-G|H-L|M-P|R-S|T-Z");
     ui_form_end(&f);
+    p_own_btn = lv_btn_create(p);                                 /* with the filter "Eigen link": the way on, in place of the list */
+    lv_obj_set_size(p_own_btn, SX(300), SY(52));
+    lv_obj_align(p_own_btn, LV_ALIGN_TOP_LEFT, SX(4 + W - 300), SY(list_y + list_h - 56));
+    lv_obj_set_style_bg_color(p_own_btn, lv_color_hex(UI_FORM_BTN_DO), 0);
+    lv_obj_add_event_cb(p_own_btn, on_pick_own, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_flag(p_own_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t * ol = lv_label_create(p_own_btn);
+    lv_obj_set_style_text_color(ol, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_text(ol, tr("Eigen link gebruiken", "Use an own link"));
+    lv_obj_center(ol);
+    forget_on_delete(p_own_btn, &p_own_btn);
     forget_on_delete(p_list, &p_list); forget_on_delete(p_search, &p_search);
     forget_on_delete(p_filter, &p_filter); forget_on_delete(p_note, &p_note);
     pick_fill();
@@ -485,7 +503,7 @@ static void on_days(lv_event_t * e) {
     dim_refresh();
 }
 static void on_hour(lv_event_t * e) {
-    settings.dim_waste_hour = (int)lv_roller_get_selected(lv_event_get_target(e));
+    settings.dim_waste_hour = ui_form_stepper_get(lv_event_get_target(e));
     note_refresh();
 }
 
@@ -507,14 +525,13 @@ static void build_tab2(lv_obj_t * page, int W) {
     int dsel = settings.dim_waste_lead_days >= 1 && settings.dim_waste_lead_days <= 7 ? settings.dim_waste_lead_days - 1 : -1;
     w_ch_days = ui_form_choice(&g, 1, tr("Hoeveel dagen vooraf", "How many days ahead"), dn, 7, dsel, on_days, NULL);
     w_note = ui_form_note(&g, "");
-    static char opts[24 * 7];
-    opts[0] = 0;
-    for (int h = 0; h < 24; h++) { char one[8]; snprintf(one, sizeof one, "%s%02d:00", h ? "\n" : "", h); strncat(opts, one, sizeof opts - strlen(opts) - 1); }
-    w_roller = ui_form_roller(&g, 1, tr("Vanaf en tot hoe laat (op de ophaaldag)", "From and until what time (on the pickup day)"), opts,
-                              settings.dim_waste_hour >= 0 && settings.dim_waste_hour <= 23 ? settings.dim_waste_hour : 18, 190, on_hour, NULL);
-    w_hour_box = lv_obj_get_parent(w_roller);                  /* label and wheel */
+    w_roller = ui_form_stepper(&g, 1, tr("Vanaf en tot hoe laat (op de ophaaldag)", "From and until what time (on the pickup day)"), 0, 23,
+                               settings.dim_waste_hour >= 0 && settings.dim_waste_hour <= 23 ? settings.dim_waste_hour : 18, 1, "%02d:00",
+                               on_hour, NULL);
+    w_hour_box = w_roller;                                     /* label, - , value and + */
     forget_on_delete(w_ch_mode, &w_ch_mode); forget_on_delete(w_ch_days, &w_ch_days);
     forget_on_delete(w_roller, &w_roller); forget_on_delete(w_note, &w_note);
+    forget_on_delete(w_hour_box, &w_hour_box);
     ui_form_group_end(&g);
     ui_form_end(&f);
     dim_refresh();
@@ -536,7 +553,8 @@ void open_waste_modal(lv_event_t * e) {
     w_status = modal_status_create();
     if (w_status) lv_obj_add_event_cb(w_status, status_gone, LV_EVENT_DELETE, NULL);
 
-    waste_prov_load(0);                                       /* the list of collectors (a few seconds without a cache) */
+    waste_prov_init();                                        /* the copy saved on the Toon: at once */
+    waste_prov_refresh_async(0);                              /* and a fresh one on a thread of its own, at most once an hour */
     snprintf(w_sel, sizeof w_sel, "%s", settings.waste_plugin[0] ? settings.waste_plugin : "33");
     load_typed_from_settings();
 
@@ -562,7 +580,7 @@ lv_obj_t * settings_waste_sim_obj(int which) {
     case 4: return w_ta_icsid;  case 5: return w_ta_street; case 6: return w_ta_city;   case 7: return w_ta_ics;
     case 8: return w_ch_mode;   case 9: return w_ch_days;   case 10: return w_roller;   case 11: return w_note;
     case 12: return p_search;   case 13: return p_filter;   case 14: return p_list;     case 15: return p_note;
-    case 16: return w_status;
+    case 16: return w_status;   case 17: return p_own_btn;
     }
     return NULL;
 }
@@ -573,6 +591,9 @@ void settings_waste_sim_choose(int idx) { lv_obj_t * fake = NULL; (void)fake; sn
 void settings_waste_sim_choose_own(void) { snprintf(w_sel, sizeof w_sel, "0"); modal_close(NULL); rebuild_tab1(); }
 const char * settings_waste_sim_sel(void) { return w_sel; }
 void settings_waste_sim_status(void) { status_refresh(); }
+void settings_waste_sim_hour_step(int d) { ui_form_stepper_step(w_roller, d); }
+int settings_waste_sim_letter(char from, char to) { return ui_form_picklist_jump(p_list, from, to); }
+void settings_waste_sim_poll(void) { status_tick(NULL); }
 /* The simulator has no internet: a list of collectors as plugin_index.json has it (a selection), for screenshots. */
 void settings_waste_sim_demo_list(void) {
     static const char * J =

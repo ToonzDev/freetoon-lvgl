@@ -3,7 +3,11 @@
 /* The waste collectors of the ToonSoftwareCollective wastecollection plugins (plugin_index.json): the id of the
  * plugin (settings.waste_plugin), the name (the website of the collector or municipality, not a municipality's name),
  * and what the plugin needs: a postcode and house number, a calendar number (ICS id), a city and street, or nothing
- * (a link in a file, or a calendar file to copy by hand). Shared by the Afval window and the web page /afval. */
+ * (a link in a file, or a calendar file to copy by hand). Shared by the Afval window and the web page /afval.
+ *
+ * Loading never blocks the screen: waste_prov_init() reads the copy saved on the Toon (instant), and
+ * waste_prov_refresh_async() fetches the list on a thread of its own and saves it; the UI thread picks the new list up
+ * with waste_prov_poll(). Before this the window waited for the download (several seconds on a Toon 1) each first open. */
 #include <stddef.h>
 
 enum {
@@ -28,11 +32,15 @@ typedef struct {
 
 #define WASTE_PROV_MAX 80
 
-/* Fetch the list from the internet (blocking, a few seconds at most) unless it is already loaded; `force` fetches
- * again. Returns the number of collectors, 0 when the list is not available (no internet). Sorted by name, with
- * "overige gemeentes" (the generic plugin, id 33) first and "Alleen extra datums" (id 0) last. */
-int waste_prov_load(int force);
-/* Parse a plugin_index.json text instead (tests); replaces the list. Returns the number found. */
+/* The list saved on the Toon (WASTE_PROV_CACHE), read once; returns the number of collectors (0 = none saved yet). */
+int waste_prov_init(void);
+/* Fetch the list on a thread of its own and save it. Not again while one runs, nor within an hour of the last good one
+ * unless force. The environment variable WASTE_PROV_NO_NET switches it off (tests). */
+void waste_prov_refresh_async(int force);
+int  waste_prov_busy(void);                 /* 1 while the thread runs */
+/* UI thread: take over a list the thread has fetched. Returns 1 when the list changed. */
+int  waste_prov_poll(void);
+/* Parse a plugin_index.json text (tests); replaces the list. Returns the number found. */
 int waste_prov_parse(const char * json);
 int waste_prov_count(void);
 const waste_prov_t * waste_prov_get(int i);
@@ -42,5 +50,7 @@ int waste_prov_find(const char * id);                     /* index or -1 */
 const char * waste_prov_need(const waste_prov_t * p);
 /* The filter group: 0 = postcode, 1 = calendar number, 2 = other. */
 int waste_prov_group(const waste_prov_t * p);
+
+#define WASTE_PROV_CACHE "/mnt/data/waste_providers.json"
 
 #endif
