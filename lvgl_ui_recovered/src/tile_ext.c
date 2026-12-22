@@ -1,5 +1,5 @@
-/* tile_ext.c — a Home Assistant entity or Domoticz device on an Integratie
- * tile. See tile_ext.h. */
+/* tile_ext.c — a Home Assistant entity, Domoticz device or Homey device on an
+ * Integratie tile. See tile_ext.h. */
 #include "tile_ext.h"
 #include "tile_slots.h"
 #include "tile_rot.h"        /* tile_rot_has: a device that is one member of a rotation */
@@ -8,6 +8,7 @@
 #include "homeassistant.h"
 #include "domoticz.h"
 #include "homey_parse.h"     /* hy_fold_text: names -> what the UI fonts draw */
+#include "homey.h"           /* Homey devices: homey_state, homey_onoff / homey_press */
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,12 +35,22 @@ static char * extra_field(int slot, size_t * sz) {
     return f;
 }
 
-/* settings value "ha:<id>" / "dz:<idx>" -> kind + id */
+/* the kind of a settings value by its prefix */
+static int kind_of(const char * v) {
+    return !strncmp(v, "ha:", 3) ? TEXT_HA : !strncmp(v, "dz:", 3) ? TEXT_DZ
+         : !strncmp(v, "hy:", 3) ? TEXT_HY : TEXT_NONE;
+}
+static const char * kind_prefix(int kind) {
+    return kind == TEXT_HA ? "ha" : kind == TEXT_DZ ? "dz" : "hy";
+}
+
+/* settings value "ha:<id>" / "dz:<idx>" / "hy:<device id>" -> kind + id */
 static int parse_bind(int slot, char * id, size_t n) {
     if (slot >= TILE_EXT_SLOTS) {                /* the Energiestroom tile's values: no tile slot */
         const char * v = extra_field(slot, NULL);
         if (!v) return TEXT_NONE;
-        int k = !strncmp(v, "ha:", 3) ? TEXT_HA : !strncmp(v, "dz:", 3) ? TEXT_DZ : TEXT_NONE;
+        int k = kind_of(v);
+        if (k == TEXT_HY) k = TEXT_NONE;         /* its picker offers HA and Domoticz only */
         if (k && id) snprintf(id, n, "%s", v + 3);
         return k && v[3] ? k : TEXT_NONE;
     }
@@ -51,7 +62,7 @@ static int parse_bind(int slot, char * id, size_t n) {
     const char * b = tile_slots_binding_raw(slot);
     if (!(b && !strcmp(b, "local:ext")) && !tile_rot_has(slot, "local:ext")) return TEXT_NONE;
     const char * v = settings.tile_slot_ext[slot];
-    int k = !strncmp(v, "ha:", 3) ? TEXT_HA : !strncmp(v, "dz:", 3) ? TEXT_DZ : TEXT_NONE;
+    int k = kind_of(v);
     if (k && id) snprintf(id, n, "%s", v + 3);
     return k && v[3] ? k : TEXT_NONE;
 }
@@ -67,7 +78,7 @@ void tile_ext_bind(int slot, int kind, const char * id, const char * name) {
     memset(&g_cache[slot], 0, sizeof g_cache[slot]);
     g_fetched[slot] = 0;
     if (kind != TEXT_NONE && id && id[0]) {
-        snprintf(field, fsz, "%s:%s", kind == TEXT_HA ? "ha" : "dz", id);
+        snprintf(field, fsz, "%s:%s", kind_prefix(kind), id);
         g_cache[slot].kind = kind;
         snprintf(g_cache[slot].id, sizeof g_cache[slot].id, "%s", id);
         snprintf(g_cache[slot].name, sizeof g_cache[slot].name, "%s", name ? name : "");
@@ -82,16 +93,60 @@ void tile_ext_bind(int slot, int kind, const char * id, const char * name) {
     if (kind == TEXT_DZ) domoticz_tiles_refresh_async();
 }
 
+/* Homey: a device's current state from the poller's list (name, value, on,
+ * switchable into f). 1 = found. Not found: *err says whether to show "no
+ * answer" (Homey off or failing, or its list has no such device) rather
+ * than "..." (the first poll is still under way). */
+static int hy_read(const char * id, tile_ext_t * f, int * err) {
+    int found = 0;
+    homey_lock();
+    for (int i = 0; i < homey_state.ndev; i++) {
+        const hy_dev_t * d = &homey_state.dev[i];
+        if (strcmp(d->id, id)) continue;
+        snprintf(f->name, sizeof f->name, "%s", d->name);
+        tile_ext_homey_value(d, f->value, sizeof f->value, &f->on, &f->switchable);
+        found = 1;
+        break;
+    }
+    int st = homey_state.status;
+    homey_unlock();
+    *err = !found && (!settings.enable_homey || st != HOMEY_ST_OFF);
+    return found;
+}
+
 int tile_ext_get(int slot, tile_ext_t * out) {
     char id[96];
     int k = parse_bind(slot, id, sizeof id);
     if (!k) return 0;
+    tile_ext_t hy;                                  /* Homey: read before taking g_mtx */
+    int hy_found = 0, hy_err = 0;
+    if (k == TEXT_HY) {
+        memset(&hy, 0, sizeof hy);
+        hy_found = hy_read(id, &hy, &hy_err);
+    }
     pthread_mutex_lock(&g_mtx);
     if (g_cache[slot].kind != k || strcmp(g_cache[slot].id, id)) {   /* loaded from settings */
         memset(&g_cache[slot], 0, sizeof g_cache[slot]);
         g_cache[slot].kind = k;
         snprintf(g_cache[slot].id, sizeof g_cache[slot].id, "%s", id);
         g_fetched[slot] = 0;
+    }
+    if (k == TEXT_HY) {
+        tile_ext_t * c = &g_cache[slot];
+        if (hy_found) {
+            /* Homey reports no change time: count from the first change seen */
+            if (c->have && strcmp(c->value, hy.value)) c->changed = time(NULL);
+            snprintf(c->name, sizeof c->name, "%s", hy.name);
+            snprintf(c->value, sizeof c->value, "%s", hy.value);
+            c->on = hy.on;
+            c->switchable = hy.switchable;
+            c->have = 1;
+            c->error = 0;
+        } else {
+            c->have = 0;
+            c->error = hy_err;
+            if (!c->name[0]) copy_str(c->name, sizeof c->name, "Homey");   /* not the uuid as the tile's title */
+        }
     }
     *out = g_cache[slot];
     pthread_mutex_unlock(&g_mtx);
@@ -103,6 +158,11 @@ void tile_ext_describe(int slot, char * out, size_t n) {
     int k = parse_bind(slot, id, sizeof id);
     if (k == TEXT_HA) snprintf(out, n, "Home Assistant: %s", id);
     else if (k == TEXT_DZ) snprintf(out, n, "Domoticz: %s %s", tr("apparaat", "device"), id);
+    else if (k == TEXT_HY) {                        /* the id is a long uuid: show the name */
+        tile_ext_t x;
+        snprintf(out, n, "Homey: %s", tile_ext_get(slot, &x) && x.have && x.name[0] ? x.name
+                                      : tr("apparaat (nog niet geladen)", "device (not loaded yet)"));
+    }
     else out[0] = 0;
 }
 
@@ -410,6 +470,12 @@ int tile_ext_tap(int slot) {
     if (!tile_ext_get(slot, &c)) return 0;
     if (!c.switchable || !c.have) return 1;         /* a sensor: a tap does nothing */
     if (c.kind == TEXT_DZ && c.selector) return 2;   /* the caller shows the levels */
+    if (c.kind == TEXT_HY) {
+        /* homey_* update homey_state at once; the next tile_ext_get shows it.
+         * A scene / button has no onoff: homey_onoff refuses, press it. */
+        if (homey_onoff(c.id, !c.on) != 0) homey_press(c.id);
+        return 1;
+    }
     if (c.kind == TEXT_HA) ha_entity_toggle_async(c.id);
     else if (c.kind == TEXT_DZ) domoticz_switch_async(atoi(c.id), "Toggle");
     /* show the new state at once; the backend's next value confirms it */
@@ -433,4 +499,58 @@ void tile_ext_age(time_t changed, char * out, size_t n) {
     else if (d < 3600) snprintf(out, n, tr("%ld min geleden", "%ld min ago"), d / 60);
     else if (d < 24 * 3600) snprintf(out, n, tr("%ld uur geleden", "%ld h ago"), d / 3600);
     else snprintf(out, n, tr("%ld dagen geleden", "%ld days ago"), d / 86400);
+}
+
+/* ---- Homey: one short value per device, by what matters most for it */
+static int hy_bool(const hy_dev_t * d, const char * cap) {    /* -1 unknown, 0, 1 */
+    const hy_cap_t * c = hy_dev_cap(d, cap);
+    return (c && (c->type == HY_V_BOOL || c->type == HY_V_NUM)) ? (c->num != 0) : -1;
+}
+static int hy_num(const hy_dev_t * d, const char * cap, double * v) {
+    const hy_cap_t * c = hy_dev_cap(d, cap);
+    if (!c || c->type != HY_V_NUM) return 0;
+    *v = c->num;
+    return 1;
+}
+
+void tile_ext_homey_value(const void * dev, char * out, size_t n, int * on, int * sw) {
+    const hy_dev_t * d = dev;
+    int b, is_on = 0, can = 0;
+    double v, h;
+    const hy_cap_t * ws = hy_dev_cap(d, "windowcoverings_state");
+    if (!d->available) snprintf(out, n, "%s", tr("n.b.", "n/a"));
+    else if ((b = hy_bool(d, "onoff")) >= 0) {
+        is_on = b;
+        can = homey_switchable(d);
+        if (b && hy_num(d, "dim", &v)) snprintf(out, n, "%s %d%%", tr("Aan", "On"), (int)(v * 100 + 0.5));
+        else snprintf(out, n, "%s", b ? tr("Aan", "On") : tr("Uit", "Off"));
+    }
+    else if (ws && ws->type == HY_V_STR)
+        snprintf(out, n, "%s", !strcmp(ws->str, "up") ? tr("Open", "Open") : !strcmp(ws->str, "down") ? tr("Dicht", "Closed")
+                             : !strcmp(ws->str, "idle") ? tr("Gestopt", "Stopped") : ws->str);
+    else if (hy_num(d, "windowcoverings_set", &v)) snprintf(out, n, "%d%%", (int)(v * 100 + 0.5));
+    else if ((b = hy_bool(d, "locked")) >= 0) snprintf(out, n, "%s", b ? tr("Op slot", "Locked") : tr("Niet op slot", "Unlocked"));
+    else if ((b = hy_bool(d, "alarm_smoke")) == 1) snprintf(out, n, "%s", tr("ROOK", "SMOKE"));
+    else if ((b = hy_bool(d, "alarm_water")) == 1) snprintf(out, n, "%s", tr("LEKKAGE", "LEAK"));
+    else if (hy_num(d, "measure_temperature", &v)) {
+        if (hy_num(d, "measure_humidity", &h)) snprintf(out, n, "%.1f \xc2\xb0" "C, %.0f %%", v, h);
+        else snprintf(out, n, "%.1f \xc2\xb0" "C", v);
+    }
+    else if (hy_num(d, "measure_power", &v)) snprintf(out, n, "%.0f W", v);
+    else if (hy_num(d, "measure_humidity", &v)) snprintf(out, n, "%.0f %%", v);
+    else if ((b = hy_bool(d, "alarm_contact")) >= 0) snprintf(out, n, "%s", b ? tr("Open", "Open") : tr("Dicht", "Closed"));
+    else if ((b = hy_bool(d, "alarm_motion")) >= 0) snprintf(out, n, "%s", b ? tr("Beweging", "Motion") : tr("Geen beweging", "No motion"));
+    else if ((b = hy_bool(d, "alarm_presence")) >= 0) snprintf(out, n, "%s", b ? tr("Aanwezig", "Present") : tr("Afwezig", "Away"));
+    else if (hy_num(d, "target_temperature", &v)) snprintf(out, n, "%.1f \xc2\xb0" "C", v);
+    else if (hy_num(d, "meter_power", &v)) snprintf(out, n, "%.1f kWh", v);
+    else if (hy_num(d, "meter_gas", &v)) snprintf(out, n, "%.2f m3", v);
+    else if (hy_num(d, "measure_luminance", &v)) snprintf(out, n, "%.0f lx", v);
+    else if (hy_num(d, "measure_battery", &v)) snprintf(out, n, "%.0f %%", v);
+    else if (hy_dev_cap(d, "play_scene") || hy_dev_cap(d, "button")) {
+        snprintf(out, n, "%s", hy_dev_cap(d, "play_scene") ? tr("Scene", "Scene") : tr("Knop", "Button"));
+        can = !homey_read_only(d);
+    }
+    else snprintf(out, n, "--");
+    if (on) *on = is_on;
+    if (sw) *sw = can;
 }

@@ -6,8 +6,8 @@
  *   - screen_ha_picker_open(): the [🔍] browse buttons of Settings →
  *     integrations; the entity_id goes into the calling textarea;
  *   - screen_ha_picker_open_add(): "add device"; appended to ha_devices[];
- *   - screen_ext_picker_open_tile(): Integratie tile; an HA entity or a
- *     Domoticz device is bound to the tile (tile_ext_bind).
+ *   - screen_ext_picker_open_tile(): Integratie tile; an HA entity, a
+ *     Domoticz device or a Homey device is bound to the tile (tile_ext_bind).
  */
 #include "screens.h"
 #include "display.h"        /* SX()/SY()/SF() */
@@ -18,6 +18,7 @@
 #include "ui_page.h"
 #include "tile_ext.h"       /* Integratie-tile mode */
 #include "domoticz.h"       /* ... with a Domoticz device */
+#include "homey.h"          /* ... or a Homey device (homey_state) */
 #include "homey_parse.h"    /* hy_fold_text */
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,9 +38,9 @@ static char          g_domain[32];
 static lv_obj_t    * g_target_ta;
 static int           g_add_type = -1;
 /* Integratie-tile mode (g_tile_slot >= 0): the pick goes to tile_ext_bind;
- * g_tile_dz: list Domoticz devices instead of HA entities. */
+ * g_tile_src: list HA entities, Domoticz devices or Homey devices. */
 static int           g_tile_slot = -1;
-static int           g_tile_dz;
+static int           g_tile_src;         /* 0 = HA, 1 = Domoticz, 2 = Homey */
 #define TILE_HA_DOMAINS "sensor,binary_sensor,switch,light,input_boolean"
 #define TILE_LIST_MAX   500
 
@@ -62,7 +63,7 @@ static void on_pick(lv_event_t * e) {
     struct pick_item * it = (struct pick_item *)lv_obj_get_user_data(btn);
     if (it && it->entity[0]) {
         if (g_tile_slot >= 0)
-            tile_ext_bind(g_tile_slot, g_tile_dz ? TEXT_DZ : TEXT_HA, it->entity, it->fname);
+            tile_ext_bind(g_tile_slot, g_tile_src == 2 ? TEXT_HY : g_tile_src ? TEXT_DZ : TEXT_HA, it->entity, it->fname);
         else if (g_add_type >= 0)
             ha_device_add(g_add_type, it->entity, it->fname, 0);
         else if (g_target_ta)
@@ -126,19 +127,49 @@ static int cmp_ent(const void * a, const void * b) {
  * overtaken by a refresh, or whose screen has closed meanwhile. */
 struct load_job {
     unsigned          gen;
-    int               tile, dz;          /* Integratie-tile mode; Domoticz devices */
+    int               tile, src;         /* Integratie-tile mode; source: 0 HA, 1 Domoticz, 2 Homey */
     char              domain[32];
     int               rc;                /* HA: 0 = ok; Domoticz: count or -1 */
     int               count, complete;
     ha_discovered_t * ents;
     dz_item_t       * dzl;
+    struct hy_row   * hyl;               /* Homey: count rows, rc = HOMEY_ST_* */
     volatile int      done;
 };
 static unsigned g_load_gen;
 
+/* Homey: a copy of what the picker shows of a device (the poller's list
+ * holds no lock while the screen draws). */
+struct hy_row { char id[HY_ID_LEN]; char name[HY_NAME_LEN]; char zone[HY_NAME_LEN]; char detail[120]; };
+static int cmp_hy(const void * a, const void * b) {           /* by room, then name */
+    const struct hy_row * x = a, * y = b;
+    int c = strcasecmp(x->zone, y->zone);
+    return c ? c : strcasecmp(x->name, y->name);
+}
+static void load_homey(struct load_job * j) {
+    j->hyl = malloc(sizeof *j->hyl * HY_MAX_DEV);
+    if (!j->hyl) { j->rc = HOMEY_ST_OFF; return; }
+    homey_lock();
+    j->rc = homey_state.status;
+    for (int i = 0; i < homey_state.ndev && j->count < HY_MAX_DEV; i++) {
+        const hy_dev_t * d = &homey_state.dev[i];
+        struct hy_row * r = &j->hyl[j->count++];
+        char val[64];
+        snprintf(r->id, sizeof r->id, "%s", d->id);
+        snprintf(r->name, sizeof r->name, "%s", d->name);
+        snprintf(r->zone, sizeof r->zone, "%s", homey_zone_name(d->zone));
+        tile_ext_homey_value(d, val, sizeof val, NULL, NULL);
+        snprintf(r->detail, sizeof r->detail, "%s%s%s", r->zone, r->zone[0] ? " - " : "", val);
+    }
+    homey_unlock();
+    if (j->count > 1) qsort(j->hyl, (size_t)j->count, sizeof *j->hyl, cmp_hy);
+}
+
 static void * load_worker(void * arg) {
     struct load_job * j = arg;
-    if (j->tile && j->dz) {
+    if (j->tile && j->src == 2) {
+        load_homey(j);
+    } else if (j->tile && j->src) {
         j->dzl = malloc(sizeof *j->dzl * TILE_LIST_MAX);
         j->rc = j->dzl ? domoticz_list_all(j->dzl, TILE_LIST_MAX) : -1;
         j->complete = domoticz_list_complete();
@@ -152,9 +183,22 @@ static void * load_worker(void * arg) {
     return NULL;
 }
 
-/* Integratie-tile mode: HA entities of the tile domains, or Domoticz devices. */
+/* Integratie-tile mode: HA entities of the tile domains, Domoticz or Homey devices. */
 static void show_tile_list(struct load_job * j) {
-    if (j->dz) {
+    if (j->src == 2) {
+        if (j->count == 0)
+            list_message(!settings.enable_homey ? tr("Homey staat uit - zet hem aan bij Instellingen > Homey",
+                                                     "Homey is off - switch it on in Settings > Homey")
+                       : j->rc == HOMEY_ST_OK ? tr("Homey heeft geen apparaten", "Homey has no devices")
+                       : j->rc == HOMEY_ST_OFF ? tr("Verbinden met Homey... probeer het zo opnieuw",
+                                                    "Connecting to Homey... try again shortly")
+                       : tr("Geen antwoord van Homey - controleer adres en API-sleutel",
+                            "No answer from Homey - check address and API key"));
+        for (int i = 0; j->hyl && i < j->count; i++)
+            add_row(j->hyl[i].name, j->hyl[i].detail, j->hyl[i].id);
+        return;
+    }
+    if (j->src) {
         dz_item_t * d = j->dzl;
         int n = j->rc;
         if (n < 0) list_message(tr("Geen antwoord van Domoticz - controleer adres en login",
@@ -246,6 +290,7 @@ static void job_finish(struct load_job * j) {
     if (j->gen == g_load_gen && lst_results) show_entities(j);
     free(j->ents);
     free(j->dzl);
+    free(j->hyl);
     free(j);
 }
 static void load_poll_cb(lv_timer_t * t) {
@@ -262,7 +307,7 @@ static void load_entities(void) {
     if (!j) { lv_obj_add_flag(spinner, LV_OBJ_FLAG_HIDDEN); return; }
     j->gen  = ++g_load_gen;
     j->tile = g_tile_slot >= 0;
-    j->dz   = g_tile_dz;
+    j->src   = g_tile_src;
     snprintf(j->domain, sizeof j->domain, "%s", g_domain);
     pthread_t th;
     if (pthread_create(&th, NULL, load_worker, j) == 0) {
@@ -295,8 +340,9 @@ static void on_scr_delete(lv_event_t * e) {
 lv_obj_t * screen_ha_picker_create(void) {
     char title[64];
     if (g_tile_slot >= 0)
-        snprintf(title, sizeof(title), "%s", g_tile_dz ? tr("Kies een Domoticz-apparaat", "Pick a Domoticz device")
-                                                       : tr("Kies een Home Assistant-entiteit", "Pick a Home Assistant entity"));
+        snprintf(title, sizeof(title), "%s", g_tile_src == 2 ? tr("Kies een Homey-apparaat", "Pick a Homey device")
+                                           : g_tile_src ? tr("Kies een Domoticz-apparaat", "Pick a Domoticz device")
+                                                        : tr("Kies een Home Assistant-entiteit", "Pick a Home Assistant entity"));
     else
         snprintf(title, sizeof(title), tr("Kies %s-entiteit", "Pick %s entity"), g_domain);
 
@@ -353,14 +399,14 @@ void screen_ha_picker_open_add(const char * domain, int dev_type) {
     ui_push_owned(screen_ha_picker_create());
 }
 
-/* Integratie-tile mode: the picked HA entity (dz=0) or Domoticz device (dz=1)
- * goes onto tile `slot` (tile_ext_bind). */
-void screen_ext_picker_open_tile(int slot, int dz) {
+/* Integratie-tile mode: the picked HA entity (src 0), Domoticz device (1) or
+ * Homey device (2) goes onto tile `slot` (tile_ext_bind). */
+void screen_ext_picker_open_tile(int slot, int src) {
     g_domain[0] = 0;
     g_target_ta = NULL;
     g_add_type  = -1;
     g_tile_slot = slot;
-    g_tile_dz   = dz;
+    g_tile_src  = src;
     lv_obj_add_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
     ui_push_owned(screen_ha_picker_create());
 }

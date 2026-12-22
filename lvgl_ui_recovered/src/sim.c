@@ -1806,6 +1806,7 @@ static int ut_run(void) {
     return ut_fails ? 1 : 0;
 }
 static lv_obj_t * soak_ha_picker(void) { screen_ha_picker_open("light", NULL); return NULL; }
+static lv_obj_t * soak_ext_picker_homey(void) { screen_ext_picker_open_tile(TILE_SLOT_P1_0, 2); return NULL; }   /* Integratie tile: a Homey device */
 
 /* Page frame demos (ui_page.h): title only, and title + subtitle + three header buttons.
  * They are in the registry so the checker, the sheets and the soak cover the frame. */
@@ -1982,6 +1983,7 @@ static const sim_screen_t SCREENS[] = {
     { "calendar",      sim_calendar_create,               0,         NULL },
     { "update",        sim_update_create,                 0,         NULL },
     { "ha_picker",     soak_ha_picker,                    SCR_OWNED | SCR_SELF_PUSH, NULL },
+    { "homey_picker",  soak_ext_picker_homey,             SCR_OWNED | SCR_SELF_PUSH, NULL },
     { "page",          sim_page_create,                   SCR_OWNED, NULL },
     { "page_btns",     sim_page_btns_create,              SCR_OWNED, NULL },
     { "waste",         sim_waste_overlay,                 0,         NULL },
@@ -4403,6 +4405,11 @@ int main(int argc, char ** argv) {
         if (settings.enable_domoticz && settings.domoticz_host[0]) {
             extern int domoticz_start(void);
             if (domoticz_start() != 0) fprintf(stderr, "[sim] domoticz_start failed\n");
+        }
+        /* Homey against a local mock (tests/homey_mock.py + HOMEY_SIM_KEY), as main.c */
+        if (settings.enable_homey && settings.homey_host[0]) {
+            homey_start();
+            for (int w = 0; w < 50 && !homey_state.ndev; w++) usleep(100000);
         }
         /* Home Assistant against a local mock (e.g. the Camera tile: service
          * call + doorbell overlay with its live frames) */
