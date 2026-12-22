@@ -33,6 +33,17 @@ int main(void) {
     check(mask(3, 1, "p", "g", "a", "b") == ALL, "HA, everything set: all ours");
     check(mask(3, 0, "p", "g", "a", "b") == 0,   "HA switched off: loggers stay bound");
     check(mask(9, 1, "p", "g", "a", "b") == 0,   "unknown source: loggers stay bound");
+
+    energy_loggers_watch_t w = { 0, 0 };
+    check(!energy_loggers_changed(&w, 0),        "watch: nothing changed");
+    check(!energy_loggers_changed(&w, ALL),      "watch: a change waits for a second look");
+    check(energy_loggers_changed(&w, ALL),       "watch: still there: sync");
+    check(!energy_loggers_changed(&w, ALL),      "watch: one sync per change");
+    check(!energy_loggers_changed(&w, FLOW) && energy_loggers_changed(&w, FLOW), "watch: the next change syncs too");
+    check(!energy_loggers_changed(&w, 0) && !energy_loggers_changed(&w, FLOW) && !energy_loggers_changed(&w, FLOW),
+          "watch: changed and put back: no sync");
+    check(!energy_loggers_changed(&w, GAS) && !energy_loggers_changed(&w, ALL) && energy_loggers_changed(&w, ALL),
+          "watch: only the final set syncs");
     printf("%d checks, %d failed\n", n, failed);
     return failed != 0;
 }

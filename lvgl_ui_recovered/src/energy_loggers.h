@@ -49,4 +49,23 @@ static inline int energy_logger_is_ours(const energy_loggers_cfg_t * c, const ch
     return 0;
 }
 
+/* Sees a change of the loggers FreeToon fills (one bit per logger), so
+ * rrd_push.c can re-point them soon after a settings change instead of at its
+ * next 10-minute round. Call it every few seconds with the current set: 1 =
+ * the set differs from the synced one and is the same as at the previous
+ * call. That second look skips a half-filled settings form and a source
+ * picked by mistake. */
+typedef struct {
+    unsigned synced;                   /* the set at the last sync */
+    unsigned seen;                     /* the set at the previous call */
+} energy_loggers_watch_t;
+
+static inline int energy_loggers_changed(energy_loggers_watch_t * w, unsigned now) {
+    int stable = now == w->seen;
+    w->seen = now;
+    if (!stable || now == w->synced) return 0;
+    w->synced = now;
+    return 1;
+}
+
 #endif /* ENERGY_LOGGERS_H */
