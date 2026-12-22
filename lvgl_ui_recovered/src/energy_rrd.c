@@ -17,18 +17,20 @@
  *   Home Assistant (power in W, gas counter in m³, and optionally the
  *     import counters ha_elec_t1_entity / _t2_entity in kWh / Wh / MWh):
  *     elec_flow, gas_quantity, gas_flow as above; elec_quantity_lt / _nt
- *     only when those counter entities are set
+ *     only when both counter entities are set
  *
  * Neither source gives the meter's gas stamp, so gas_flow uses the time a
  * changed reading is first seen (gas_flow_feed_polled). rrd_push.c points the
- * loggers at "placeholder" for these sources, so the meter adapter does not
- * compete. Not on a client Toon (it reads its master's history).
+ * loggers written here at "placeholder", so the meter adapter does not
+ * compete; energy_loggers.h decides which, for both. With Home Assistant the
+ * others stay with the meter adapter. Not on a client Toon (it reads its master's history).
  */
 #include "energy_rrd.h"
 #include "hist.h"
 #include "settings.h"
 #include "p1esphome.h"
 #include "homeassistant.h"
+#include "energy_loggers.h"
 #include "gas_flow.h"
 #include "gas_rewrite.h"
 #include <pthread.h>
@@ -95,6 +97,11 @@ static void * energy_rrd_thread(void * arg) {
         if (src != 2 && src != 3) continue;
         reading_t r;
         if (!read_source(src, &r)) continue;
+        /* only the loggers rrd_push.c takes away from the meter adapter */
+        const energy_loggers_cfg_t own = ENERGY_LOGGERS_CFG();
+        if (!energy_logger_is_ours(&own, "elec_flow")) r.have_power = 0;
+        if (!energy_logger_is_ours(&own, "elec_quantity_nt")) r.kwh_t1 = r.kwh_t2 = 0;
+        if (!energy_logger_is_ours(&own, "gas_quantity")) r.gas_m3 = 0;
 
         long now = (long)time(NULL);
         long b5 = bin_5min(now), bh = bin_hour(now), bd = bin_day(now);

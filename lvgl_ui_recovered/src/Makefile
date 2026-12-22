@@ -403,6 +403,14 @@ test-gas-rewrite:
 	    -o ../build-test/gas_rewrite_test ../tests/gas_rewrite_test.c
 	../build-test/gas_rewrite_test
 
+# Host-side unit test for which meter loggers FreeToon takes over (energy_loggers.h).
+.PHONY: test-energy-loggers
+test-energy-loggers:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/energy_loggers_test ../tests/energy_loggers_test.c
+	../build-test/energy_loggers_test
+
 # Host-side unit test for the 5-minute gas flow from P1 readings (gas_flow.h). Synthetic data.
 .PHONY: test-gas-flow
 test-gas-flow:
@@ -563,4 +571,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-energy-loggers test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
