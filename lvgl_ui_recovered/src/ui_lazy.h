@@ -151,5 +151,23 @@ UI_LAZY_STYLE_NUM(img_recolor_opa, LV_STYLE_IMG_RECOLOR_OPA, lv_opa_t)
 UI_LAZY_STYLE_NUM(img_opa,        LV_STYLE_IMG_OPA,        lv_opa_t)
 UI_LAZY_STYLE_NUM(text_opa,       LV_STYLE_TEXT_OPA,       lv_opa_t)
 UI_LAZY_STYLE_PTR(text_font,      LV_STYLE_TEXT_FONT,      const lv_font_t *)
+UI_LAZY_STYLE_NUM(pad_left,       LV_STYLE_PAD_LEFT,       lv_coord_t)
+UI_LAZY_STYLE_NUM(pad_right,      LV_STYLE_PAD_RIGHT,      lv_coord_t)
+UI_LAZY_STYLE_NUM(pad_top,        LV_STYLE_PAD_TOP,        lv_coord_t)
+UI_LAZY_STYLE_NUM(pad_bottom,     LV_STYLE_PAD_BOTTOM,     lv_coord_t)
+UI_LAZY_STYLE_NUM(radius,         LV_STYLE_RADIUS,         lv_coord_t)
+
+/* A label as a filled, rounded pill (on) or plain text again (off): background, padding
+ * (ph left and right, pv top and bottom) and radius. Its text colour is the caller's. */
+static inline void ui_label_pill(lv_obj_t * l, int on, lv_color_t bg, lv_coord_t ph, lv_coord_t pv)
+{
+    ui_obj_set_style_bg_opa(l, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    if (on) ui_obj_set_style_bg_color(l, bg, 0);
+    ui_obj_set_style_pad_left(l, on ? ph : 0, 0);
+    ui_obj_set_style_pad_right(l, on ? ph : 0, 0);
+    ui_obj_set_style_pad_top(l, on ? pv : 0, 0);
+    ui_obj_set_style_pad_bottom(l, on ? pv : 0, 0);
+    ui_obj_set_style_radius(l, on ? LV_RADIUS_CIRCLE : 0, 0);
+}
 
 #endif /* UI_LAZY_H */

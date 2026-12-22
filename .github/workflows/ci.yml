@@ -124,6 +124,13 @@ jobs:
           d="$(mktemp -d)"
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan inbox-client-test
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan dim-inbox-test
+      - name: Integratie tiles, colour by on / off (ASan)
+        # Homey / Home Assistant / Domoticz values as on / off, the colour choice per tile, the pill on the
+        # home tile and the dim screen's block, "alleen tonen als aan"
+        run: |
+          for l in nl en; do
+            TOONUI_DATA_DIR="$(mktemp -d)" SIM_ANIM=0 SIM_LANG=$l lvgl_ui_recovered/build-sim-asan/toonui-sim-asan ext-color-test
+          done
       - name: Layout editors self-test (ASan)
         # home and dim editor driven with taps: steps and jumps, Formaat, trash can, tabs, one editing session over
         # both editors, the close popup, Opslaan grey or not, Kies app and "Geen app gekozen"

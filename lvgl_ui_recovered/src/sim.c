@@ -59,6 +59,7 @@ extern lv_obj_t * screen_zwave_sim_repeater(void);   /* screen_zwave.c (SIM) */
 #include "calendar.h"
 #include "energy_prices.h"
 #include "homey.h"
+#include "tile_ext.h"
 #include "radar_view.h"
 #include "loopstat.h"
 #include "doorbell.h"
@@ -1913,6 +1914,30 @@ static lv_obj_t * sim_win_notify_on(void) {
     settings.notify_enabled = 1; snprintf(settings.notify_token, sizeof settings.notify_token, "k7Qp2xN9vB3m");
     lv_obj_t * s = screen_settings_create(); open_notify_modal(NULL); return s;
 }
+/* The first label under obj with exactly this text (ext-color-test). */
+static lv_obj_t * ect_find_label(lv_obj_t * obj, const char * text) {
+    if (lv_obj_check_type(obj, &lv_label_class) && !strcmp(lv_label_get_text(obj), text)) return obj;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(obj); i++) {
+        lv_obj_t * f = ect_find_label(lv_obj_get_child(obj, (int32_t)i), text);
+        if (f) return f;
+    }
+    return NULL;
+}
+/* Two fake Homey devices for the Integratie tiles' colour by state (SIM_EXT_COLOR, ext-color-test):
+ * "gd" Garagedeur, a contact sensor (open = 1), and "lamp" Lamp keuken (on). Homey is not polled. */
+static void sim_ext_color_devices(int open) {
+    memset(&homey_state, 0, sizeof homey_state);
+    hy_dev_t * d = &homey_state.dev[0];
+    snprintf(d->id, sizeof d->id, "gd"); snprintf(d->name, sizeof d->name, "Garagedeur");
+    d->available = 1; d->ncap = 1; snprintf(d->cap[0].id, sizeof d->cap[0].id, "alarm_contact");
+    d->cap[0].type = HY_V_BOOL; d->cap[0].getable = 1; d->cap[0].num = open;
+    d = &homey_state.dev[1];
+    snprintf(d->id, sizeof d->id, "lamp"); snprintf(d->name, sizeof d->name, "Lamp keuken");
+    d->available = 1; d->ncap = 1; snprintf(d->cap[0].id, sizeof d->cap[0].id, "onoff");
+    d->cap[0].type = HY_V_BOOL; d->cap[0].getable = d->cap[0].setable = 1; d->cap[0].num = 1;
+    homey_state.ndev = 2;
+    settings.enable_homey = 1;
+}
 static lv_obj_t * sim_win_vent_homey_on(void) {
     static const char * const nm[5] = { "Boiler", "Tuinverlichting", "Ventilatie laag", "Ventilatie hoog", "Wasmachine" };
     memset(&homey_state, 0, sizeof homey_state);
@@ -1933,7 +1958,9 @@ static lv_obj_t * sim_win_vent_homey_pick(void) {
 }
 extern void screen_settings_open_tile_slot_single_modal(int slot);
 static lv_obj_t * sim_win_slot(void) {
-    lv_obj_t * s = screen_settings_create(); screen_settings_open_tile_slot_single_modal(0); return s;
+    /* SIM_SLOT=n: another tile slot (4 = page 2's first tile, 20 = the dim Integratie block) */
+    lv_obj_t * s = screen_settings_create();
+    screen_settings_open_tile_slot_single_modal(getenv("SIM_SLOT") ? atoi(getenv("SIM_SLOT")) : 0); return s;
 }
 /* The news reader (an overlay on lv_layer_top) over a blank screen; no feeds in the sim, so
  * it shows its "nothing loaded" text. */
@@ -4623,6 +4650,10 @@ int main(int argc, char ** argv) {
         settings.home_light_mode = (settings.ui_theme == 1);
     }
     if (getenv("SIM_DIM_THEME")) settings.dim_theme = atoi(getenv("SIM_DIM_THEME")) ? 1 : 0;   /* "Thema ook op dimscherm" */
+    /* SIM_EXT_COLOR=0|1: two fake Homey devices for the Integratie tiles' colour by state: "gd"
+     * Garagedeur (a contact sensor, open when 1) and "lamp" Lamp keuken (on). Bind them in the
+     * cfg (tile_slot_ext_N=hy:gd, tile_ext_color=...); Homey is not polled (no homey_host). */
+    if (getenv("SIM_EXT_COLOR")) sim_ext_color_devices(atoi(getenv("SIM_EXT_COLOR")) ? 1 : 0);
     mock_state();
     /* ReToon's thermostat (SIM_RETOON=1): SIM_RT_BOILER / SIM_RT_CLIMATE = a
      * retained retoon/boiler / retoon/climate JSON, fed through the bridge's
@@ -5053,6 +5084,99 @@ int main(int argc, char ** argv) {
         ICT(inbox_count == 3, "not a client: the own store as before (all 3, also the stock notice)");
 #undef ICT
         printf("[inbox-client] %s\n", fail ? "FAILED" : "all ok");
+        return fail ? 1 : 0;
+    }
+
+    /* Integratie tiles: the colour by on / off state (tile_ext_state_rgb) for Homey, Home Assistant
+     * and Domoticz values, the colour choice in settings, and how the home tile and the dim
+     * screen's Integratie block draw it (a pill; "alleen bij aan").
+     * `toonui-sim ext-color-test [dir]`: 0 = pass; screenshots in dir. */
+    if (!strcmp(mode, "ext-color-test")) {
+        const char * dir = (argc > 2) ? argv[2] : NULL;
+        int fail = 0;
+#define ECT(c, m) do { int ok_ = (c); printf("[ext-color] %s %s\n", ok_ ? "ok  " : "FAIL", m); if (!ok_) fail++; } while (0)
+        ui_init();
+        pump(30);
+        sim_ext_color_devices(1);
+        tile_ext_t x;
+        unsigned int rgb = 0;
+        /* Homey: a contact sensor, by the colour choice */
+        tile_ext_bind(4, TEXT_HY, "gd", "Garagedeur");
+        ECT(tile_ext_get(4, &x) && x.have && x.state == 1, "Homey contact open: state on");
+        ECT(!tile_ext_state_rgb(4, &x, &rgb), "no colour chosen: no colour");
+        tile_ext_set_color_mode(4, TILE_EXT_COL_ON_RED);
+        ECT(!strcmp(settings.tile_ext_color, "00001"), "the choice is kept per slot (\"00001\")");
+        ECT(tile_ext_get(4, &x) && tile_ext_state_rgb(4, &x, &rgb) && rgb == 0xff3344, "Aan = rood, open: red");
+        homey_state.dev[0].cap[0].num = 0;
+        ECT(tile_ext_get(4, &x) && x.state == 0 && tile_ext_state_rgb(4, &x, &rgb) && rgb == 0x4cd26a, "Aan = rood, closed: green");
+        tile_ext_set_color_mode(4, TILE_EXT_COL_ON_GREEN);
+        ECT(tile_ext_get(4, &x) && tile_ext_state_rgb(4, &x, &rgb) && rgb == 0xff3344, "Aan = groen, closed: red");
+        tile_ext_set_color_mode(4, TILE_EXT_COL_NONE);
+        ECT(settings.tile_ext_color[0] == 0, "no colour anywhere: the setting is empty again");
+        tile_ext_set_color_mode(4, TILE_EXT_COL_ON_RED);
+        tile_ext_bind(4, TEXT_HY, "lamp", "Lamp keuken");
+        ECT(tile_ext_color_mode(4) == TILE_EXT_COL_NONE, "another device on the tile: its colour is chosen again");
+        homey_state.dev[1].available = 0;
+        ECT(tile_ext_get(4, &x) && x.state == -1, "Homey device unavailable: no state");
+        homey_state.dev[1].available = 1;
+        /* Home Assistant (bound directly: no fetch thread in the sim, the values come through
+         * the same apply function the HA thread uses) */
+        snprintf(settings.tile_slot_ext[5], sizeof settings.tile_slot_ext[5], "ha:binary_sensor.voordeur");
+        tile_slots_bind(5, "local:ext");
+        tile_ext_apply_ha("binary_sensor.voordeur",
+                          "{\"state\":\"on\",\"attributes\":{\"device_class\":\"door\",\"friendly_name\":\"Voordeur\"}}", 1);
+        ECT(tile_ext_get(5, &x) && x.state == 1 && !strcmp(x.value, tr("Open", "Open")), "HA door sensor on: Open, state on");
+        snprintf(settings.tile_slot_ext[5], sizeof settings.tile_slot_ext[5], "ha:cover.garage");
+        tile_ext_apply_ha("cover.garage", "{\"state\":\"closed\"}", 1);
+        ECT(tile_ext_get(5, &x) && x.state == 0, "HA cover closed: state off");
+        snprintf(settings.tile_slot_ext[5], sizeof settings.tile_slot_ext[5], "ha:sensor.temp");
+        tile_ext_apply_ha("sensor.temp", "{\"state\":\"21.5\",\"attributes\":{\"unit_of_measurement\":\"\\u00b0C\"}}", 1);
+        ECT(tile_ext_get(5, &x) && x.have && x.state == -1, "HA temperature: no state, no colour");
+        /* Domoticz */
+        snprintf(settings.tile_slot_ext[6], sizeof settings.tile_slot_ext[6], "dz:12");
+        tile_slots_bind(6, "local:ext");
+        static const char dz_open[] = "{\"Name\":\"Achterdeur\",\"SwitchType\":\"Contact\",\"Status\":\"Open\",\"Data\":\"Open\"}";
+        tile_ext_apply_dz(12, dz_open, dz_open + sizeof dz_open - 1, 1);
+        ECT(tile_ext_get(6, &x) && x.state == 1, "Domoticz contact Open: state on");
+        static const char dz_off[] = "{\"Name\":\"Lamp\",\"SwitchType\":\"On/Off\",\"Status\":\"Off\",\"Data\":\"Off\"}";
+        tile_ext_apply_dz(12, dz_off, dz_off + sizeof dz_off - 1, 1);
+        ECT(tile_ext_get(6, &x) && x.state == 0, "Domoticz switch Off: state off");
+        static const char dz_temp[] = "{\"Name\":\"Zolder\",\"Data\":\"18.5 C\",\"Status\":\"\"}";
+        tile_ext_apply_dz(12, dz_temp, dz_temp + sizeof dz_temp - 1, 1);
+        ECT(tile_ext_get(6, &x) && x.have && x.state == -1, "Domoticz temperature: no state");
+        /* drawn: page 2's first tile, Garagedeur open, Aan = rood: the value in a red pill */
+        homey_state.dev[0].cap[0].num = 1;
+        tile_ext_bind(4, TEXT_HY, "gd", "Garagedeur");
+        tile_ext_set_color_mode(4, TILE_EXT_COL_ON_RED);
+        lv_scr_load(screen_home_create()); pump(20);
+        screen_home_force_page(1); pump(40);
+        lv_obj_t * l = ect_find_label(lv_scr_act(), tr("Open", "Open"));
+        ECT(l && lv_obj_get_style_bg_opa(l, LV_PART_MAIN) == LV_OPA_COVER &&
+            lv_color_to32(lv_obj_get_style_bg_color(l, LV_PART_MAIN)) == lv_color_to32(lv_color_hex(0xff3344)),
+            "home tile: the value in a red pill");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/ext_color_home.ppm", dir); dump_ppm(p); }
+        /* the dim screen's Integratie block: the pill, and "alleen bij aan" */
+        for (int i = 0; i < DB_COUNT; i++) if (i != DB_CLOCK) g_dim_blocks[i].visible = 0;
+        g_dim_blocks[DB_INTEG] = (dim_block_t){ 0, 3, 3, 2, 1 };
+        tile_ext_bind(TILE_SLOT_DIM, TEXT_HY, "gd", "Garagedeur");
+        tile_ext_set_color_mode(TILE_SLOT_DIM, TILE_EXT_COL_ON_RED);
+        settings.dim_integ_only_on = 1;
+        lv_scr_load(screen_dim_create()); pump(60);
+        l = ect_find_label(lv_scr_act(), tr("Open", "Open"));
+        ECT(l && !lv_obj_has_flag(l, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_style_bg_opa(l, LV_PART_MAIN) == LV_OPA_COVER,
+            "dim block, open: shown, in a pill");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/ext_color_dim_open.ppm", dir); dump_ppm(p); }
+        homey_state.dev[0].cap[0].num = 0;
+        pump(200);                                      /* the dim screen's refresh */
+        l = ect_find_label(lv_scr_act(), "Garagedeur");
+        ECT(l && lv_obj_has_flag(l, LV_OBJ_FLAG_HIDDEN), "dim block, closed with 'alleen bij aan': empty");
+        settings.dim_integ_only_on = 0;
+        pump(200);
+        l = ect_find_label(lv_scr_act(), tr("Dicht", "Closed"));
+        ECT(l && !lv_obj_has_flag(l, LV_OBJ_FLAG_HIDDEN), "dim block, closed, option off: shown (green)");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/ext_color_dim_closed.ppm", dir); dump_ppm(p); }
+#undef ECT
+        printf("[ext-color] %s\n", fail ? "FAILED" : "all ok");
         return fail ? 1 : 0;
     }
 

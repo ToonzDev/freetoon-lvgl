@@ -426,6 +426,18 @@ In **Tegelinhoud** zie je een plattegrond van het startscherm (tabs voor Startsc
 
 ![Tegels toewijzen](handleiding/30-inst-tegels.png)
 
+### Kleur bij aan of uit
+
+Zo zie je in één oogopslag of de garagedeur openstaat of een lamp nog brandt. Heeft een Integratie-tegel een Home Assistant-, Domoticz- of Homey-apparaat, dan staan onder **Nu: ...** drie knoppen:
+
+- **Geen kleur:** de tegel ziet eruit zoals altijd (standaard).
+- **Aan = rood:** aan of open is rood, uit of dicht is groen. Handig voor een deur of raam die dicht hoort te zijn.
+- **Aan = groen:** andersom.
+
+Met een kleur staat de waarde (Aan, Uit, Open, Dicht) in een gekleurd vlak, en de tegel krijgt een rand in dezelfde kleur. Dat geldt ook voor het blok **Integratie** op het dimscherm. Daar kun je ook **Alleen tonen als hij aan / open is** aanvinken: het blok blijft dan leeg zolang de deur dicht is of de lamp uit.
+
+Een kleur werkt bij alles wat aan of uit kan zijn: schakelaars, lampen, deur- en raamsensoren, bewegingsmelders, sloten (open is "aan") en rolluiken of garagedeuren. Een getal, zoals een temperatuur, krijgt geen kleur. De keuze wordt meteen bewaard. Kies je een ander apparaat voor de tegel, dan staat hij weer op **Geen kleur**.
+
 ### WiFi QR-code voor bezoek
 
 De WiFi QR-tegel (of een Integratie-tegel met WiFi QR) toont een QR-code. Daarmee komt je bezoek met de camera van de telefoon op je WiFi.

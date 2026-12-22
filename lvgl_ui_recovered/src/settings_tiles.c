@@ -401,6 +401,17 @@ static void tm_on_member(lv_event_t * e) {
 
 static void on_modal_ext_pick(lv_event_t * e);
 static void on_modal_wifiqr(lv_event_t * e);
+/* Colour by state: user data slot * 4 + TILE_EXT_COL_*. */
+static void tm_on_color(lv_event_t * e) {
+    int ud = (int)(intptr_t)lv_event_get_user_data(e);
+    tile_ext_set_color_mode(ud / 4, ud % 4);
+    tm_rebuild_async();
+}
+/* The dim screen's block: only while the device is on. */
+static void tm_on_only_on(lv_event_t * e) {
+    settings.dim_integ_only_on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();
+}
 static void tm_on_unbind(lv_event_t * e) {
     tile_ext_bind((int)(intptr_t)lv_event_get_user_data(e), TEXT_NONE, NULL, NULL);
     tm_rebuild_async();
@@ -487,6 +498,37 @@ static void tm_build_panel(void) {
                 lv_label_set_text_fmt(l, "%s %s", tr("Nu:", "Now:"), cur);
                 lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, y);
                 y += SY(24);
+                if (xk) {                                     /* colour by on / off: Geen | Aan rood | Aan groen */
+                    static const char * const nl[3] = { "Geen kleur", "Aan = rood", "Aan = groen" };
+                    static const char * const en[3] = { "No colour", "On = red", "On = green" };
+                    static const uint32_t col[3] = { 0x33445a, 0x8e3a34, 0x2e6e3a };
+                    int cm = tile_ext_color_mode(slot), bw = (pw - 8) / 3;
+                    for (int k = 0; k < 3; k++) {
+                        lv_obj_t * b = modal_small_btn(tm_panel, bw, tr(nl[k], en[k]), col[k], tm_on_color, slot * 4 + k);
+                        lv_obj_set_height(b, SY(38));
+                        lv_obj_set_style_text_font(lv_obj_get_child(b, 0), SF(14), 0);
+                        lv_obj_set_style_border_width(b, k == cm ? 2 : 0, 0);
+                        lv_obj_set_style_border_color(b, lv_color_hex(0xffffff), 0);
+                        lv_obj_align(b, LV_ALIGN_TOP_LEFT, k * (bw + 4), y);
+                    }
+                    y += SY(44);
+                    /* this dialog saves at once; the layout editors' Opslaan is for the blocks only */
+                    lv_obj_t * sv = tm_label(tm_panel, tr("Wordt meteen bewaard.", "Saved at once."), 14, THEME_TEXT_DIM);
+                    lv_label_set_long_mode(sv, LV_LABEL_LONG_DOT);
+                    lv_obj_set_size(sv, pw, lv_font_get_line_height(SF(14)));
+                    lv_obj_align(sv, LV_ALIGN_TOP_LEFT, 0, y);
+                    y += SY(22);
+                    if (slot == TILE_SLOT_DIM) {
+                        lv_obj_t * cb = lv_checkbox_create(tm_panel);
+                        lv_checkbox_set_text(cb, tr("Alleen tonen als hij aan / open is", "Only show it while on / open"));
+                        lv_obj_set_style_text_font(cb, SF(14), 0);
+                        lv_obj_set_style_text_color(cb, lv_color_hex(0xffffff), 0);
+                        if (settings.dim_integ_only_on) lv_obj_add_state(cb, LV_STATE_CHECKED);
+                        lv_obj_add_event_cb(cb, tm_on_only_on, LV_EVENT_VALUE_CHANGED, NULL);
+                        lv_obj_align(cb, LV_ALIGN_TOP_LEFT, 0, y);
+                        y += SY(34);
+                    }
+                }
                 lv_obj_t * u = modal_small_btn(tm_panel, pw, tr("Ontkoppel", "Unlink"), 0x6e2e2e, tm_on_unbind, slot);
                 lv_obj_set_height(u, SY(38)); lv_obj_align(u, LV_ALIGN_TOP_LEFT, 0, y); y += SY(44);
             }

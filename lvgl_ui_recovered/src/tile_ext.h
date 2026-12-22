@@ -40,6 +40,10 @@ typedef struct {
     int    nlevels;                /* names in levels[] (index i = level i*10) */
     int    off_hidden;             /* Domoticz "LevelOffHidden": no "Off" (level 0) to choose */
     char   levels[TILE_EXT_LEVELS][24];
+    /* The device as on / off, whatever its kind: a switch or light (on), a door or window
+     * sensor (open), a motion sensor (motion), a lock (unlocked), a cover (open). -1 = not an
+     * on/off kind of value (a temperature, power) or not known yet. Drives the tile colour. */
+    int    state;
 } tile_ext_t;
 
 /* Binding (UI thread). kind TEXT_NONE clears. Saves settings, asks the
@@ -54,6 +58,15 @@ void tile_ext_describe(int slot, char * out, size_t n);
  * 2 = a Domoticz selector switch: the caller shows the levels to choose
  * from (tile_ext_get) and calls tile_ext_set_level. */
 int  tile_ext_tap(int slot);
+/* The colour by state (settings.tile_ext_color): TILE_EXT_COL_NONE, _ON_RED (on is red, off is
+ * green: a garage door that is open) or _ON_GREEN. Setting it saves the settings. */
+enum { TILE_EXT_COL_NONE = 0, TILE_EXT_COL_ON_RED = 1, TILE_EXT_COL_ON_GREEN = 2 };
+int  tile_ext_color_mode(int slot);
+void tile_ext_set_color_mode(int slot, int mode);
+/* The colour a tile shows its value in now: 1 and *rgb when the slot has a colour mode and the
+ * device's state is known; 0 = no colour (draw as before). */
+int  tile_ext_state_rgb(int slot, const tile_ext_t * x, unsigned int * rgb);
+
 /* Set a selector switch to a level (0, 10, 20, ...). */
 void tile_ext_set_level(int slot, int level);
 /* Age text of a value for a tile ("zojuist", "5 min geleden"); "" when

@@ -2334,17 +2334,30 @@ static void update_tile_lights(void) {
  * the bound local content or integration, or a "tap to assign" placeholder. */
 static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj_t * sb) {
     const char * b = tile_slots_binding(slot);
+    lv_obj_t * tile = mn ? lv_obj_get_parent(mn) : NULL;
+    if (tile && !(b && !strcmp(b, "local:ext"))) {                /* no device (any more): no colour */
+        ui_obj_set_style_border_width(tile, 0, 0);
+        ui_label_pill(mn, 0, lv_color_black(), 0, 0);
+    }
     if (b && !strcmp(b, "local:wifiqr")) { wq_slot_render(t, mn, sb); return; }   /* WiFi QR code */
     wq_slot_clear(mn);                                                           /* bound to something else now */
     tile_ext_t x;
     if (b && !strcmp(b, "local:ext") && tile_ext_get(slot, &x)) {   /* an HA entity / Domoticz device */
+        unsigned int scol = 0;
+        int coloured = tile_ext_state_rgb(slot, &x, &scol);       /* red / green by on / off */
+        if (tile) {                                               /* the coloured edge */
+            ui_obj_set_style_border_width(tile, coloured ? 3 : 0, 0);
+            if (coloured) ui_obj_set_style_border_color(tile, lv_color_hex(scol), 0);
+        }
         if (t) ui_label_set_text(t, x.name[0] ? x.name : x.id);
         if (mn) {
             lv_obj_t * pt = lv_obj_get_parent(mn);
             lv_coord_t th = pt ? lv_obj_get_height(pt) : 0;
             const lv_font_t * vf = (th >= 230) ? SF(48) : (th >= 130 ? SF(28) : SF(22));
             ui_obj_set_style_text_font(mn, vf, 0);
-            ui_obj_set_style_text_color(mn, lv_color_hex(x.switchable && x.on ? 0xffcc44 : THEME_TEXT_HI), 0);
+            /* coloured: the value in a pill of that colour, dark text on it */
+            ui_label_pill(mn, coloured, lv_color_hex(scol), th >= 130 ? SX(18) : SX(10), th >= 130 ? SY(4) : SY(2));
+            ui_obj_set_style_text_color(mn, lv_color_hex(coloured ? 0x0e1622 : x.switchable && x.on ? 0xffcc44 : THEME_TEXT_HI), 0);
             if (th >= 110) ui_obj_align(mn, LV_ALIGN_CENTER, 0, th >= 130 ? -8 : 0);
             else ui_obj_align(mn, LV_ALIGN_RIGHT_MID, -4, 0);
             ui_label_set_text(mn, x.have ? x.value : (x.error ? tr("geen antwoord", "no answer") : "..."));

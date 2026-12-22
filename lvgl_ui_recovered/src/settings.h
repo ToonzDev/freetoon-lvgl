@@ -599,6 +599,13 @@ typedef struct {
      * at the end: plugins rely on the offsets of the fields above. */
     char ha_elec_t1_entity[64];
     char ha_elec_t2_entity[64];
+    /* Integratie tiles (tile_ext): a colour by the on/off state of the device, one character per
+     * tile slot (0..32): 0 = none, 1 = on is red / off is green (a garage door that is open),
+     * 2 = on is green / off is red. "" = none anywhere. */
+    char tile_ext_color[36];
+    /* The dim screen's Integratie block shows the device only while it is on (a door that is
+     * open); empty otherwise. 0 = always (default). */
+    int  dim_integ_only_on;
 } settings_t;
 
 #define FORECAST_AUTO   0

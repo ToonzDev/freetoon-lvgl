@@ -87,11 +87,17 @@ void tile_ext_bind(int slot, int kind, const char * id, const char * name) {
         field[0] = 0;
     }
     pthread_mutex_unlock(&g_mtx);
+    /* another device (or none): its colour is chosen again; saved with the binding below */
+    if (slot < TILE_EXT_SLOTS && slot < (int)sizeof settings.tile_ext_color - 1 &&
+        tile_ext_color_mode(slot) != TILE_EXT_COL_NONE)
+        settings.tile_ext_color[slot] = '0';
     if (slot >= TILE_EXT_SLOTS) settings_save();                   /* no tile slot to bind */
     else tile_slots_bind(slot, kind != TEXT_NONE ? "local:ext" : "");   /* saves the settings */
     if (kind == TEXT_HA) ha_tiles_refresh_async();
     if (kind == TEXT_DZ) domoticz_tiles_refresh_async();
 }
+
+static int hy_state(const hy_dev_t * d);
 
 /* Homey: a device's current state from the poller's list (name, value, on,
  * switchable into f). 1 = found. Not found: *err says whether to show "no
@@ -105,6 +111,7 @@ static int hy_read(const char * id, tile_ext_t * f, int * err) {
         if (strcmp(d->id, id)) continue;
         snprintf(f->name, sizeof f->name, "%s", d->name);
         tile_ext_homey_value(d, f->value, sizeof f->value, &f->on, &f->switchable);
+        f->state = hy_state(d);
         found = 1;
         break;
     }
@@ -139,6 +146,7 @@ int tile_ext_get(int slot, tile_ext_t * out) {
             snprintf(c->name, sizeof c->name, "%s", hy.name);
             snprintf(c->value, sizeof c->value, "%s", hy.value);
             c->on = hy.on;
+            c->state = hy.state;
             c->switchable = hy.switchable;
             c->have = 1;
             c->error = 0;
@@ -303,6 +311,14 @@ void tile_ext_apply_ha(const char * entity_id, const char * json, int ok) {
     }
     hy_fold_text(fname);
     time_t ch = lc[0] ? parse_iso(lc) : 0;
+    /* on / off for the colour: switches, lights, binary sensors; covers (a garage door) open /
+     * closed; a lock unlocked / locked. Anything else (a number, a mode) has none. */
+    int st = -1;
+    if (onoff && (!strcmp(state, "on") || !strcmp(state, "off"))) st = !strcmp(state, "on");
+    else if (!strcmp(dom, "cover") && (!strcmp(state, "open") || !strcmp(state, "opening"))) st = 1;
+    else if (!strcmp(dom, "cover") && (!strcmp(state, "closed") || !strcmp(state, "closing"))) st = 0;
+    else if (!strcmp(dom, "lock") && (!strcmp(state, "unlocked") || !strcmp(state, "open"))) st = 1;
+    else if (!strcmp(dom, "lock") && !strcmp(state, "locked")) st = 0;
 
     pthread_mutex_lock(&g_mtx);
     for (int s = 0; s < TILE_EXT_ALL; s++) {
@@ -319,6 +335,7 @@ void tile_ext_apply_ha(const char * entity_id, const char * json, int ok) {
         if (ch) c->changed = ch;
         c->switchable = sw;
         c->on = !strcmp(state, "on");
+        c->state = st;
         c->have = 1;
     }
     pthread_mutex_unlock(&g_mtx);
@@ -412,6 +429,12 @@ void tile_ext_apply_dz(int idx, const char * obj, const char * end, int ok) {
         val[o] = 0;
     }
     hy_fold_text(name);
+    /* on / off for the colour: switches and selectors as above; contacts, doors, locks, blinds
+     * and motion sensors by their Status. A sensor with a number has none. */
+    int st = -1;
+    if (sel || sw) st = on;
+    else if (!strcmp(status, "On") || !strcmp(status, "Open") || !strcmp(status, "Unlocked")) st = 1;
+    else if (!strcmp(status, "Off") || !strcmp(status, "Closed") || !strcmp(status, "Locked")) st = 0;
     time_t ch = 0;
     int Y, M, D, h, m, sec;
     if (sscanf(lu, "%d-%d-%d %d:%d:%d", &Y, &M, &D, &h, &m, &sec) == 6) {   /* Domoticz: local time */
@@ -437,6 +460,7 @@ void tile_ext_apply_dz(int idx, const char * obj, const char * end, int ok) {
         if (ch > 0) c->changed = ch;
         c->switchable = sw || sel;
         c->on = on;
+        c->state = st;
         c->selector = sel;
         c->level = level;
         c->nlevels = sel ? nlev : 0;
@@ -458,6 +482,7 @@ void tile_ext_set_level(int slot, int level) {
     if (g->kind == TEXT_DZ && !strcmp(g->id, c.id) && g->selector) {
         g->level = level;
         g->on = level > 0;
+        g->state = g->on;
         int i = level / 10;
         if (i >= 0 && i < g->nlevels) copy_str(g->value, sizeof g->value, g->levels[i]);
         g->changed = time(NULL);
@@ -483,6 +508,7 @@ int tile_ext_tap(int slot) {
     tile_ext_t * g = &g_cache[slot];
     if (g->kind == c.kind && !strcmp(g->id, c.id) && (!strcmp(g->value, tr("Aan", "On")) || !strcmp(g->value, tr("Uit", "Off")))) {
         g->on = !g->on;
+        if (g->state >= 0) g->state = g->on;
         snprintf(g->value, sizeof g->value, "%s", g->on ? tr("Aan", "On") : tr("Uit", "Off"));
         g->changed = time(NULL);
     }
@@ -553,4 +579,55 @@ void tile_ext_homey_value(const void * dev, char * out, size_t n, int * on, int 
     else snprintf(out, n, "--");
     if (on) *on = is_on;
     if (sw) *sw = can;
+}
+
+/* Homey: on / off for the colour, by the same capability tile_ext_homey_value shows (so the
+ * colour always matches the text): onoff, a cover, a lock (unlocked = on), smoke / water alarm,
+ * contact (open = on), motion, presence. A temperature or power value has none (-1). */
+static int hy_state(const hy_dev_t * d) {
+    int b;
+    double v;
+    if (!d->available) return -1;
+    if ((b = hy_bool(d, "onoff")) >= 0) return b;
+    const hy_cap_t * ws = hy_dev_cap(d, "windowcoverings_state");
+    if (ws && ws->type == HY_V_STR)
+        return !strcmp(ws->str, "up") ? 1 : !strcmp(ws->str, "down") ? 0 : -1;
+    if (hy_num(d, "windowcoverings_set", &v)) return v > 0.01;
+    if ((b = hy_bool(d, "locked")) >= 0) return !b;
+    if (hy_bool(d, "alarm_smoke") == 1 || hy_bool(d, "alarm_water") == 1) return 1;
+    if (hy_num(d, "measure_temperature", &v) || hy_num(d, "measure_power", &v) ||
+        hy_num(d, "measure_humidity", &v)) return -1;
+    if ((b = hy_bool(d, "alarm_contact")) >= 0) return b;
+    if ((b = hy_bool(d, "alarm_motion")) >= 0) return b;
+    if ((b = hy_bool(d, "alarm_presence")) >= 0) return b;
+    return -1;
+}
+
+/* ---- colour by state (settings.tile_ext_color: one digit per tile slot) */
+int tile_ext_color_mode(int slot) {
+    if (slot < 0 || slot >= TILE_EXT_SLOTS || slot >= (int)strlen(settings.tile_ext_color)) return TILE_EXT_COL_NONE;
+    char c = settings.tile_ext_color[slot];
+    return c == '1' ? TILE_EXT_COL_ON_RED : c == '2' ? TILE_EXT_COL_ON_GREEN : TILE_EXT_COL_NONE;
+}
+
+void tile_ext_set_color_mode(int slot, int mode) {
+    if (slot < 0 || slot >= TILE_EXT_SLOTS || slot >= (int)sizeof settings.tile_ext_color - 1) return;
+    char * s = settings.tile_ext_color;
+    size_t n = strlen(s);
+    while ((int)n <= slot) s[n++] = '0';            /* pad the slots before it */
+    s[n] = 0;
+    s[slot] = mode == TILE_EXT_COL_ON_RED ? '1' : mode == TILE_EXT_COL_ON_GREEN ? '2' : '0';
+    while (n > 0 && s[n - 1] == '0') s[--n] = 0;    /* no colour anywhere: "" */
+    settings_save();
+}
+
+/* Red and green that read on the dark tiles and on the black dim screen without glaring. */
+#define COL_RED   0xff3344      /* as the dim screen's too-low CH pressure */
+#define COL_GREEN 0x4cd26a
+int tile_ext_state_rgb(int slot, const tile_ext_t * x, unsigned int * rgb) {
+    int m = tile_ext_color_mode(slot);
+    if (m == TILE_EXT_COL_NONE || !x || !x->have || x->error || x->state < 0) return 0;
+    int red = (m == TILE_EXT_COL_ON_RED) ? x->state : !x->state;
+    *rgb = red ? COL_RED : COL_GREEN;
+    return 1;
 }

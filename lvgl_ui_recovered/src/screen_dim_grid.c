@@ -748,18 +748,47 @@ static void dim_boiler_update(void) {
 
 /* Integratie block (DB_INTEG): the tile value of the app bound to
  * TILE_SLOT_DIM (chosen in the dim layout editor), title / value / subtitle. */
-static lv_obj_t * dim_in_title = NULL, * dim_in_val = NULL, * dim_in_sub = NULL;
+static lv_obj_t * dim_in_title = NULL, * dim_in_val = NULL, * dim_in_sub = NULL, * dim_in_box = NULL;
+static int dim_in_w;                                /* the value label's full width */
+static void dim_in_set_w(lv_coord_t w) {            /* only on a change: the refresh runs often */
+    if (lv_obj_get_style_width(dim_in_val, LV_PART_MAIN) != w) lv_obj_set_width(dim_in_val, w);
+}
+/* The block's labels shown or hidden together, its coloured edge off when hidden ("alleen bij aan"). */
+static void dim_integ_show(int show) {
+    lv_obj_t * o[] = { dim_in_title, dim_in_val, dim_in_sub };
+    for (int i = 0; i < 3; i++) if (o[i]) { if (show) ui_obj_clear_flag(o[i], LV_OBJ_FLAG_HIDDEN); else ui_obj_add_flag(o[i], LV_OBJ_FLAG_HIDDEN); }
+    if (!show && dim_in_box) ui_obj_set_style_border_width(dim_in_box, 0, 0);
+}
 static void dim_integ_update(void) {
     if (!dim_in_val) return;
     tile_ext_t x;
     if (tile_ext_get(TILE_SLOT_DIM, &x)) {           /* an HA entity / Domoticz device */
+        /* "alleen bij aan": the block stays empty while the device is off (a closed door);
+         * a value that is not on / off, or not known yet, is shown as always */
+        if (settings.dim_integ_only_on && x.have && !x.error && x.state == 0) { dim_integ_show(0); return; }
+        dim_integ_show(1);
         char age[40];
         tile_ext_age(x.have ? x.changed : 0, age, sizeof age);
         ui_label_set_text(dim_in_title, x.name[0] ? x.name : x.id);
         ui_label_set_text(dim_in_val, x.have ? x.value : "--");
         ui_label_set_text(dim_in_sub, age);
+        unsigned int scol = 0;                       /* red / green by on / off (tile dialog) */
+        int coloured = tile_ext_state_rgb(TILE_SLOT_DIM, &x, &scol);
+        /* coloured: the value in a pill of that colour (as wide as its text), dark text on it */
+        dim_in_set_w(coloured ? LV_SIZE_CONTENT : dim_in_w);
+        ui_label_pill(dim_in_val, coloured, lv_color_hex(scol), SX(16), SY(5));
+        ui_obj_set_style_text_color(dim_in_val, lv_color_hex(coloured ? 0x0e1622 : 0xffffff), 0);
+        if (dim_in_box) {                            /* a thin edge in the same colour */
+            ui_obj_set_style_border_width(dim_in_box, coloured ? 2 : 0, 0);
+            if (coloured) ui_obj_set_style_border_color(dim_in_box, lv_color_hex(scol), 0);
+        }
         return;
     }
+    dim_integ_show(1);
+    if (dim_in_box) ui_obj_set_style_border_width(dim_in_box, 0, 0);
+    dim_in_set_w(dim_in_w);
+    ui_label_pill(dim_in_val, 0, lv_color_black(), 0, 0);
+    ui_obj_set_style_text_color(dim_in_val, lv_color_hex(0xffffff), 0);
     const integration_meta_t * m = tile_slots_meta_for(TILE_SLOT_DIM);
     if (!m) {
         ui_label_set_text(dim_in_title, tr("Integratie", "Integration"));
@@ -1890,13 +1919,23 @@ lv_obj_t * screen_dim_grid_create(void) {
     }
 
     /* ---- Integratie (DB_INTEG): an app's tile value. Both Toons. ---- */
-    dim_in_title = dim_in_val = dim_in_sub = NULL;
+    dim_in_title = dim_in_val = dim_in_sub = dim_in_box = NULL;
     if (g_dim_blocks[DB_INTEG].visible) {
         int iw = 0, ih = 0;
         lv_obj_t * bx = dim_box(DB_INTEG, &iw, &ih);
+        dim_in_box = bx;
+        /* in by 3 px, as the tiles behind the blocks: the coloured edge keeps clear of its neighbours */
+        lv_obj_set_pos(bx, lv_obj_get_style_x(bx, LV_PART_MAIN) + 3, lv_obj_get_style_y(bx, LV_PART_MAIN) + 3);   /* the set position (coords are not laid out yet) */
+        lv_obj_set_size(bx, iw - 6, ih - 6);
+        iw -= 6; ih -= 6;
+        lv_obj_set_style_radius(bx, 14, 0);
+        lv_obj_set_style_border_opa(bx, LV_OPA_80, 0);
         int big = ih >= SY(150);
         dim_in_title = dim_integ_label(bx, iw - 8, SF(15), 0xc4dcee, LV_ALIGN_TOP_MID, 2);
         dim_in_val   = dim_integ_label(bx, iw - 8, big ? SF(28) : SF(22), 0xffffff, LV_ALIGN_CENTER, 0);
+        dim_in_w = iw - 8;
+        lv_obj_set_height(dim_in_val, LV_SIZE_CONTENT);   /* one line, plus the pill's padding when coloured */
+        lv_obj_set_style_max_width(dim_in_val, iw - 8, 0);   /* a pill (content width) never grows past the block */
         dim_in_sub   = dim_integ_label(bx, iw - 8, SF(15), 0xc4dcee, LV_ALIGN_BOTTOM_MID, -2);
         dim_integ_update();
     }

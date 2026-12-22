@@ -536,6 +536,8 @@ void settings_load(void) {
         else if (strcmp(k, "elec_max_w")        == 0) settings.elec_max_w = (iv >= 1000 && iv <= 100000) ? iv : 0;
         else if (strcmp(k, "notify_quiet_on")       == 0) settings.notify_quiet_on = iv ? 1 : 0;
         else if (strcmp(k, "dim_inbox_icon")        == 0) settings.dim_inbox_icon = iv ? 1 : 0;
+        else if (strcmp(k, "tile_ext_color") == 0) snprintf(settings.tile_ext_color, sizeof settings.tile_ext_color, "%s", v);
+        else if (strcmp(k, "dim_integ_only_on") == 0) settings.dim_integ_only_on = iv ? 1 : 0;
         else if (strcmp(k, "anim_duration_sec")     == 0) settings.anim_duration_sec = iv;
         else if (strcmp(k, "home_theme")         == 0) settings.home_theme = iv;
         else if (strcmp(k, "home_light_mode")    == 0) settings.home_light_mode = iv;
@@ -1408,6 +1410,8 @@ static void settings_write_file(void) {
     fprintf(f, "elec_max_w=%d\n", settings.elec_max_w);
     fprintf(f, "notify_quiet_on=%d\n", settings.notify_quiet_on < 0 ? (settings.notify_quiet_from != settings.notify_quiet_to) : settings.notify_quiet_on);
     fprintf(f, "dim_inbox_icon=%d\n", settings.dim_inbox_icon);
+    if (settings.tile_ext_color[0]) fprintf(f, "tile_ext_color=%s\n", settings.tile_ext_color);
+    fprintf(f, "dim_integ_only_on=%d\n", settings.dim_integ_only_on);
     fprintf(f, "anim_duration_sec=%d\n", settings.anim_duration_sec);
     fprintf(f, "home_theme=%d\n", settings.home_theme);
     fprintf(f, "home_light_mode=%d\n", settings.home_light_mode);
