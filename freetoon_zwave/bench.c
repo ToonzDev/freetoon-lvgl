@@ -48,6 +48,7 @@ typedef struct {
     volatile int failed[ZW_MAX_NODES + 1];
     volatile int rf_calls;
     volatile int keep_on_remove;     /* exclude of another network's device */
+    volatile int flaky_node, flaky_n; /* this node ACKs only every other SendData (health test) */
     /* a meter adapter on node ma_node: answers Manufacturer Specific and
      * Configuration Get / Set (CRC-16 encapsulated) as a v2 / v3 / v4 would */
     volatile int ma_node;
@@ -208,7 +209,8 @@ static void *mock_chip_thread(void *arg) {
             if (mc->nsent < 64 && plen <= 64) { memcpy(mc->sent[mc->nsent], pl, plen); mc->sent_len[mc->nsent] = plen; mc->nsent++; }
             const uint8_t ok[1] = { 0x01 };
             mock_send_frame(mc->master_fd, ZW_RES, func_id, ok, 1);
-            uint8_t st[2] = { cb, (uint8_t)(node == 9 ? 0x01 : 0x00) };   /* node 9: no ACK */
+            int miss = node == 9 || (mc->flaky_node && node == mc->flaky_node && (mc->flaky_n++ & 1));
+            uint8_t st[2] = { cb, (uint8_t)(miss ? 0x01 : 0x00) };   /* node 9: no ACK; flaky_node: every other one */
             if (node == 9) mc->failed[9] = 1;                              /* as a chip marks it */
             mock_send_frame(mc->master_fd, ZW_REQ, func_id, st, sizeof st);
             if (mc->ma_node && node == mc->ma_node) mock_adapter(mc, pl + 2, pl[1]);
@@ -626,6 +628,24 @@ int zw_run_bench(void) {
         printf("[bench] remove failed node OK\n");
     }
 
+    /* health test (Eneco's testNodeHealth scale): NOPs, how many arrive */
+    {
+        int sent = 0; long avg = 0;
+        CHECK(zw_node_health(&ser, &ctrl, 3, &sent, &avg) == 10 && sent == ZW_HEALTH_TRIES && avg >= 0);
+        ctrl.nodes[8].present = 1; ctrl.nodes[8].listening = 1;
+        mc.flaky_node = 8; mc.flaky_n = 0;
+        CHECK(zw_node_health(&ser, &ctrl, 8, &sent, &avg) == 5 && sent == ZW_HEALTH_TRIES);
+        mc.flaky_node = 0;
+        ctrl.nodes[9].present = 1; ctrl.nodes[9].listening = 1;
+        CHECK(zw_node_health(&ser, &ctrl, 9, &sent, &avg) == 0 && sent == 3 && avg == -1);   /* 3 misses: stops */
+        ctrl.nodes[9].present = 0;
+        ctrl.nodes[8].listening = 0;
+        CHECK(zw_node_health(&ser, &ctrl, 8, &sent, &avg) == -1);    /* sleeping: cannot answer */
+        ctrl.nodes[8].present = 0;
+        CHECK(zw_node_health(&ser, &ctrl, 1, &sent, &avg) == -1);    /* the controller itself */
+        printf("[bench] node health OK\n");
+    }
+
     /* the store keeps the meter adapter and the import marker */
     {
         const char *sp = "/tmp/freetoon_zwave_bench_store.cfg";   /* host only */
@@ -748,6 +768,7 @@ int zw_run_bench(void) {
         CHECK(api_get(&api, "/meters", resp, sizeof resp) == 200);
         CHECK(strstr(resp, "\"type\":\"electric\",\"rate\":\"import\",\"unit\":\"kWh\",\"value\":1234.567") != NULL);
         CHECK(api_get(&api, "/switch?node=3&on=0", resp, sizeof resp) == 403);   /* probe */
+        CHECK(api_get(&api, "/health?node=3", resp, sizeof resp) == 403);        /* probe: it sends frames */
         CHECK(api_get(&api, "/nosuch", resp, sizeof resp) == 404);
         zw_api_close(&api);
         CHECK(zw_api_open(&api, 10182, &ser, &ctrl, store_api, 1) == 0);
@@ -757,6 +778,9 @@ int zw_run_bench(void) {
         CHECK(!strcmp(ctrl.nodes[3].name, "Lamp & zo"));
         CHECK(api_get(&api, "/nodes", resp, sizeof resp) == 200 && strstr(resp, "\"name\":\"Lamp & zo\""));
         CHECK(api_get(&api, "/mgmt", resp, sizeof resp) == 200 && strstr(resp, "\"mode\":\"none\""));
+        ctrl.nodes[3].listening = 1;
+        CHECK(api_get(&api, "/health?node=3", resp, sizeof resp) == 200 && strstr(resp, "\"ok\":1,\"node\":3,\"health\":10,"));
+        CHECK(api_get(&api, "/health", resp, sizeof resp) == 200 && strstr(resp, "\"node\":6"));   /* no node: the meter adapter */
         zw_api_close(&api);
         unlink(store_api);
         printf("[bench] HTTP API (read, 403 in the probe, switch / rename in driver mode) OK\n");

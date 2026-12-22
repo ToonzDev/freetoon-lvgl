@@ -228,6 +228,15 @@ uint8_t zw_pick_meter_adapter(const zw_controller_t *ctrl);
  * 0 = removed, -2 = the node answers (use exclude), -1 = error. WRITES. */
 int zw_remove_failed(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id);
 
+/* Network health of a node on Eneco's testNodeHealth scale, 0..10: ZW_HEALTH_TRIES NOPs with
+ * ACK, auto route and explore, health = how many arrived (x 10 / tries). Three misses in a row
+ * end it early (a dead node costs ~18 s, not a minute). Blocks while it runs (up to ~10 x 6 s).
+ * sent_out: NOPs sent; avg_ms_out: mean time of the delivered ones (-1 = none). -1 = not
+ * possible (unknown, sleeping or own node, or an include / exclude / heal is running). WRITES
+ * (sends frames; changes nothing on the node). */
+#define ZW_HEALTH_TRIES 10
+int zw_node_health(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, int *sent_out, long *avg_ms_out);
+
 /* Timeouts and the next heal step; call from the main loop (~every 50 ms). */
 void zw_proto_tick(zw_serial_t *ser, zw_controller_t *ctrl);
 

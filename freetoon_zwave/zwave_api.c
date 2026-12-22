@@ -275,7 +275,7 @@ static void handle(zw_api_t *api, int fd, const char *path) {
     }
     int write_op = !strcmp(p, "/switch") || !strcmp(p, "/rename") || !strcmp(p, "/heal") ||
                    !strcmp(p, "/include") || !strcmp(p, "/exclude") || !strcmp(p, "/remove_failed") ||
-                   !strcmp(p, "/ma_config");
+                   !strcmp(p, "/ma_config") || !strcmp(p, "/health");
     if (!write_op) { reply(fd, 404, "{\"err\":\"not found\"}"); return; }
     if (!api->writable) { reply(fd, 403, "{\"err\":\"read-only probe (start with --driver)\"}"); return; }
 
@@ -328,6 +328,17 @@ static void handle(zw_api_t *api, int fd, const char *path) {
         }
         answer_ma_config(api, out, sizeof out, rc == 0, err);
         reply(fd, 200, out);
+        return;
+    } else if (!strcmp(p, "/health")) {
+        /* node=N, or no node: the meter adapter. Blocks while the NOPs go out (up to a minute). */
+        int node = query_arg(q, "node", a, sizeof a) ? atoi(a) : api->ctrl->meter_node;
+        if (node < 1 || node > ZW_MAX_NODES) { reply(fd, 400, "{\"err\":\"bad arguments\"}"); return; }
+        int sent = 0; long avg = -1;
+        int h = zw_node_health(api->ser, api->ctrl, (uint8_t)node, &sent, &avg);
+        char hb[160];
+        if (h < 0) snprintf(hb, sizeof hb, "{\"ok\":0,\"node\":%d,\"err\":\"not possible now\"}", node);
+        else snprintf(hb, sizeof hb, "{\"ok\":1,\"node\":%d,\"health\":%d,\"sent\":%d,\"avg_ms\":%ld}", node, h, sent, avg);
+        reply(fd, 200, hb);
         return;
     } else if (!strcmp(p, "/remove_failed") && query_arg(q, "node", a, sizeof a)) {
         int node = atoi(a);
