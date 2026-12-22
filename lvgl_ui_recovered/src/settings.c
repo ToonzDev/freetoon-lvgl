@@ -201,6 +201,8 @@ settings_t settings = {
     .ha_gas_entity       = "",
     .ha_solar_entity     = "",
     .ha_solar_total_entity = "",
+    .ha_elec_t1_entity   = "",
+    .ha_elec_t2_entity   = "",
     .tile_flows          = "auto",
     .rate_elec_kwh       = 0.30f,
     .notify_quiet_from   = 23,
@@ -628,6 +630,10 @@ void settings_load(void) {
         }
         else if (strcmp(k, "ha_solar_total_entity") == 0)
             snprintf(settings.ha_solar_total_entity, sizeof settings.ha_solar_total_entity, "%s", v);
+        else if (strcmp(k, "ha_elec_t1_entity") == 0)
+            snprintf(settings.ha_elec_t1_entity, sizeof settings.ha_elec_t1_entity, "%s", v);
+        else if (strcmp(k, "ha_elec_t2_entity") == 0)
+            snprintf(settings.ha_elec_t2_entity, sizeof settings.ha_elec_t2_entity, "%s", v);
         else if (strcmp(k, "boot_picker_enabled") == 0) settings.boot_picker_enabled = iv;
         else if (strcmp(k, "update_check_enabled") == 0) settings.update_check_enabled = iv;
         else if (strcmp(k, "update_channel")       == 0) settings.update_channel = !!iv;
@@ -1468,6 +1474,8 @@ static void settings_write_file(void) {
     if (settings.ha_gas_entity[0])   fprintf(f, "ha_gas_entity=%s\n", settings.ha_gas_entity);
     if (settings.ha_solar_entity[0]) fprintf(f, "ha_solar_entity=%s\n", settings.ha_solar_entity);
     if (settings.ha_solar_total_entity[0]) fprintf(f, "ha_solar_total_entity=%s\n", settings.ha_solar_total_entity);
+    if (settings.ha_elec_t1_entity[0]) fprintf(f, "ha_elec_t1_entity=%s\n", settings.ha_elec_t1_entity);
+    if (settings.ha_elec_t2_entity[0]) fprintf(f, "ha_elec_t2_entity=%s\n", settings.ha_elec_t2_entity);
     fprintf(f, "tile_flows=%s\n", settings.tile_flows);
     fprintf(f, "boot_picker_enabled=%d\n", settings.boot_picker_enabled);
     fprintf(f, "update_check_enabled=%d\n", settings.update_check_enabled);

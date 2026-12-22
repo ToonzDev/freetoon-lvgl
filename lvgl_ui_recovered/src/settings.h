@@ -593,6 +593,12 @@ typedef struct {
     /* The dim screen shows the inbox envelope (top right, with the unread count) while there is
      * something unread; a tap wakes the Toon and opens the inbox. 1 = on (default). */
     int   dim_inbox_icon;
+    /* HA electricity import counters for energy_source == 3 (kWh / Wh / MWh,
+     * like ha_solar_total_entity): t1 = low (dal), t2 = normal. When set,
+     * energy_rrd.c writes elec_quantity_lt / _nt history from them. Appended
+     * at the end: plugins rely on the offsets of the fields above. */
+    char ha_elec_t1_entity[64];
+    char ha_elec_t2_entity[64];
 } settings_t;
 
 #define FORECAST_AUTO   0

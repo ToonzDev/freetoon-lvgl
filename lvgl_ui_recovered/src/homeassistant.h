@@ -59,6 +59,10 @@ typedef struct {
      * from unit_of_measurement: kWh / Wh / MWh). */
     volatile double solar_total_wh;
     volatile int    have_solar_total;
+    /* settings.ha_elec_t1_entity / _t2_entity (energy_source == 3): import
+     * counters in Wh, t1 = low, t2 = normal. */
+    volatile double elec_t1_wh, elec_t2_wh;
+    volatile int    have_elec_t1, have_elec_t2;
 } ha_state_t;
 
 /* Where poll_doorbell() writes the fetched JPEG (LVGL stdio drive 'S'). */

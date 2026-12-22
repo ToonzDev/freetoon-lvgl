@@ -149,7 +149,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  screen_dim_layout_editor.c screen_dim_grid.c flame_anim.c thermo_quick.c \
                  screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c ui_page.c ui_state.c ui_form.c ui_thumbs.c hostparse.c layout_move.c \
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
-                 stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c homewizard.c p1esphome.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c templogger.c \
+                 stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c homewizard.c p1esphome.c energy_rrd.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c templogger.c \
                  wastecollection.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
                  notify.c healthcheck.c pwa_server.c stock_api.c canonical_state.c packages.c mqtt_client.c \
                  schedule.c icons.c backlight.c settings.c bootpick.c update_check.c app_updates.c telegram.c \
@@ -403,6 +403,14 @@ test-gas-rewrite:
 	    -o ../build-test/gas_rewrite_test ../tests/gas_rewrite_test.c
 	../build-test/gas_rewrite_test
 
+# Host-side unit test for which meter loggers FreeToon takes over (energy_loggers.h).
+.PHONY: test-energy-loggers
+test-energy-loggers:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/energy_loggers_test ../tests/energy_loggers_test.c
+	../build-test/energy_loggers_test
+
 # Host-side unit test for the 5-minute gas flow from P1 readings (gas_flow.h). Synthetic data.
 .PHONY: test-gas-flow
 test-gas-flow:
@@ -563,4 +571,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-energy-loggers test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove

@@ -58,18 +58,22 @@ int rrd_create_counter_logger(const char * name) {
 /* ---- stock meter loggers vs. a P1 energy source ----
  * gas_quantity, gas_flow, elec_quantity_nt/_lt and elec_flow are stock
  * loggers: hcb_rrd samples a meter-adapter device into them (the device is
- * picked by happ_pwrusage). With a HomeWizard/ESPHome P1 as energy source
- * FreeToon pushes the P1 readings into the same loggers, and a removed or
+ * picked by happ_pwrusage). With a HomeWizard/ESPHome P1 or Home Assistant as
+ * energy source FreeToon pushes those readings into the same loggers
+ * (homewizard.c, energy_rrd.c), and a removed or
  * stale adapter's counter got mixed in — "gas vandaag" took the old counter
  * as its 00:00 value, the graphs got spikes. So with a P1 source the loggers
  * are pointed at "placeholder" (what happ_pwrusage itself sets for an unused
  * meter); switching back to the meter adapter restores the saved device.
+ * With Home Assistant only the loggers it has a sensor for are switched; the
+ * others stay with the adapter (energy_loggers.h).
  *
  * Verified on a Toon 2 (2026-11-18): SetObjectConfig with the existing
  * <rrdLogger> block (same <uuid>, only <deviceUuid> changed) updates it in
  * place — same .rra/.dat files, history kept, survives an hcb_rrd restart,
  * setRrdData keeps working. */
 #include "settings.h"
+#include "energy_loggers.h"
 #include <pthread.h>
 #include <unistd.h>
 
@@ -261,7 +265,7 @@ void rrd_meter_loggers_sync(void) {
 
 static void meter_loggers_sync_locked(void) {
     if (settings.client_mode) return;
-    int p1 = settings.energy_source == 1 || settings.energy_source == 2;   /* HomeWizard or ESPHome P1 */
+    const energy_loggers_cfg_t own = ENERGY_LOGGERS_CFG();
     char * cfg = NULL;
     for (size_t i = 0; !cfg && i < sizeof rrd_cfg_paths / sizeof rrd_cfg_paths[0]; i++)
         cfg = read_file(rrd_cfg_paths[i]);
@@ -276,7 +280,11 @@ static void meter_loggers_sync_locked(void) {
         if (logger_block(cfg, meter_loggers[i], blk, sizeof blk) != 0 ||
             block_device(blk, dev, sizeof dev) != 0) continue;
         int is_ph = !strcmp(dev, "placeholder");
-        if (p1 && !is_ph && dev_ok(dev)) {
+        /* FreeToon writes this one (homewizard.c, energy_rrd.c), so the meter
+         * adapter must not be sampled into it. Per logger: Home Assistant may
+         * provide the power only, with the adapter for the counters. */
+        int ours = energy_logger_is_ours(&own, meter_loggers[i]);
+        if (ours && !is_ph && dev_ok(dev)) {
             /* Remember the adapter device first, then switch it off. A
              * different device than saved = happ_pwrusage set up a new one:
              * that is the one to restore later. */
@@ -285,18 +293,18 @@ static void meter_loggers_sync_locked(void) {
                 saved_store(saved);
             }
             if (send_with_device(blk, "placeholder") == 0) {
-                fprintf(stderr, "[rrd] %s: P1 energy source, stop sampling meter adapter "
+                fprintf(stderr, "[rrd] %s: written by FreeToon, stop sampling meter adapter "
                                 "device %s\n", meter_loggers[i], dev);
                 changed = 1;
             }
-        } else if (!p1 && is_ph && dev_ok(saved[i])) {
+        } else if (!ours && is_ph && dev_ok(saved[i])) {
             if (send_with_device(blk, saved[i]) == 0) {
-                fprintf(stderr, "[rrd] %s: meter adapter is energy source again, sample "
+                fprintf(stderr, "[rrd] %s: from the meter adapter again, sample "
                                 "device %s\n", meter_loggers[i], saved[i]);
                 saved[i][0] = 0;
                 changed = 1;
             }
-        } else if (!p1 && saved[i][0]) {
+        } else if (!ours && saved[i][0]) {
             saved[i][0] = 0;        /* happ_pwrusage set a device itself */
             changed = 1;
         }

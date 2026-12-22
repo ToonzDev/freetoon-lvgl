@@ -1,0 +1,151 @@
+/*
+ * energy_rrd.c — fill hcb_rrd's stock energy loggers from an ESPHome P1 or
+ * Home Assistant energy source, as homewizard.c's push_to_rrd does for a
+ * HomeWizard P1.
+ *
+ * With the HomeWizard as source (energy_source 1) homewizard.c writes these
+ * loggers itself (its poller runs only when a HomeWizard is configured, and it
+ * has the meter's own gas stamps). With the Toon's meter adapter (0) hcb_rrd
+ * samples them. For an ESPHome P1 (2) or Home Assistant (3) nothing wrote
+ * them, so Statistics had no history from those sources. This thread does,
+ * with the same archives, units and timing:
+ *
+ *   ESPHome P1 (full DSMR counters):
+ *     elec_flow 5min (W), elec_quantity_nt / _lt 5yrhours + 10yrdays (Wh),
+ *     gas_quantity 5yrhours + 10yrdays (m³ x 1000, hourly bin written again
+ *     after hcb_rrd's +60 s sample, gas_rewrite.h), gas_flow 5min (L/h)
+ *   Home Assistant (power in W, gas counter in m³, and optionally the
+ *     import counters ha_elec_t1_entity / _t2_entity in kWh / Wh / MWh):
+ *     elec_flow, gas_quantity, gas_flow as above; elec_quantity_lt / _nt
+ *     only when both counter entities are set
+ *
+ * Neither source gives the meter's gas stamp, so gas_flow uses the time a
+ * changed reading is first seen (gas_flow_feed_polled). rrd_push.c points the
+ * loggers written here at "placeholder", so the meter adapter does not
+ * compete; energy_loggers.h decides which, for both. With Home Assistant the
+ * others stay with the meter adapter. Not on a client Toon (it reads its master's history).
+ */
+#include "energy_rrd.h"
+#include "hist.h"
+#include "settings.h"
+#include "p1esphome.h"
+#include "homeassistant.h"
+#include "energy_loggers.h"
+#include "gas_flow.h"
+#include "gas_rewrite.h"
+#include <pthread.h>
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
+
+#define TICK_S 2
+
+static long bin_5min(long ts) { return ts - (ts % 300); }
+static long bin_hour(long ts) { return ts - (ts % 3600); }
+static long bin_day(long ts)  { return ts - (ts % 86400); }
+
+typedef struct {
+    int    ok;             /* the chosen source answers */
+    double power_w;        /* NAN-free: only used when have_power */
+    int    have_power;
+    double kwh_t1, kwh_t2; /* import counters, 0 = not available */
+    double gas_m3;         /* 0 = not available */
+} reading_t;
+
+static int read_source(int src, reading_t * r) {
+    r->ok = r->have_power = 0;
+    r->power_w = r->kwh_t1 = r->kwh_t2 = r->gas_m3 = 0;
+    if (src == 2) {
+        if (!p1esp_state.connected) return 0;
+        r->ok = 1;
+        r->power_w = p1esp_state.power_w;
+        r->have_power = 1;
+        r->kwh_t1 = p1esp_state.kwh_import_t1;
+        r->kwh_t2 = p1esp_state.kwh_import_t2;
+        r->gas_m3 = p1esp_state.gas_m3;
+    } else if (src == 3) {
+        if (!settings.enable_ha || (!ha_state.have_power && !ha_state.have_gas &&
+                                    !ha_state.have_elec_t1 && !ha_state.have_elec_t2)) return 0;
+        r->ok = 1;
+        r->have_power = ha_state.have_power;
+        r->power_w = ha_state.energy_power_w;
+        r->gas_m3 = ha_state.have_gas ? ha_state.energy_gas_m3 : 0;
+        r->kwh_t1 = ha_state.have_elec_t1 ? ha_state.elec_t1_wh / 1000.0 : 0;
+        r->kwh_t2 = ha_state.have_elec_t2 ? ha_state.elec_t2_wh / 1000.0 : 0;
+    }
+    return r->ok;
+}
+
+static void * energy_rrd_thread(void * arg) {
+    (void)arg;
+    long last_5min = 0, last_hour = 0, last_day = 0;
+    int last_src = -1;
+    gas_flow_t flow = {0};
+    gas_rewrite_t rewrite = {0};
+    double seen_m3 = 0; long seen_at = 0;
+
+    for (;;) {
+        sleep(TICK_S);
+        int src = settings.energy_source;
+        if (src != last_src) {             /* source switched: start over */
+            last_src = src;
+            last_5min = last_hour = last_day = 0;
+            gas_flow_t z = {0}; flow = z;
+            gas_rewrite_done(&rewrite);
+            seen_m3 = 0; seen_at = 0;
+        }
+        if (src != 2 && src != 3) continue;
+        reading_t r;
+        if (!read_source(src, &r)) continue;
+        /* only the loggers rrd_push.c takes away from the meter adapter */
+        const energy_loggers_cfg_t own = ENERGY_LOGGERS_CFG();
+        if (!energy_logger_is_ours(&own, "elec_flow")) r.have_power = 0;
+        if (!energy_logger_is_ours(&own, "elec_quantity_nt")) r.kwh_t1 = r.kwh_t2 = 0;
+        if (!energy_logger_is_ours(&own, "gas_quantity")) r.gas_m3 = 0;
+
+        long now = (long)time(NULL);
+        long b5 = bin_5min(now), bh = bin_hour(now), bd = bin_day(now);
+
+        if (b5 != last_5min) {
+            last_5min = b5;
+            if (r.have_power) hist_put("elec_flow", "5min", b5, r.power_w);
+        }
+
+        if (r.gas_m3 > 0) {
+            gas_flow_feed_polled(&flow, r.gas_m3, now, &seen_m3, &seen_at);
+            long gbin; double lph;
+            if (gas_flow_take(&flow, now, &gbin, &lph))
+                hist_put("gas_flow", "5min", gbin, lph);
+        }
+
+        if (bh != last_hour) {
+            last_hour = bh;
+            if (r.kwh_t2 > 0) hist_put("elec_quantity_nt", "5yrhours", bh, r.kwh_t2 * 1000.0); /* t2 = normal */
+            if (r.kwh_t1 > 0) hist_put("elec_quantity_lt", "5yrhours", bh, r.kwh_t1 * 1000.0); /* t1 = low */
+            if (r.gas_m3 > 0) {
+                hist_put("gas_quantity", "5yrhours", bh, r.gas_m3 * 1000.0);
+                gas_rewrite_arm(&rewrite, bh, r.gas_m3 * 1000.0);
+            }
+        }
+        if (gas_rewrite_due(&rewrite, now)) {
+            hist_put("gas_quantity", "5yrhours", rewrite.bin, rewrite.value);
+            gas_rewrite_done(&rewrite);
+        }
+
+        if (bd != last_day) {
+            last_day = bd;
+            if (r.kwh_t2 > 0) hist_put("elec_quantity_nt", "10yrdays", bd, r.kwh_t2 * 1000.0);
+            if (r.kwh_t1 > 0) hist_put("elec_quantity_lt", "10yrdays", bd, r.kwh_t1 * 1000.0);
+            if (r.gas_m3 > 0) hist_put("gas_quantity", "10yrdays", bd, r.gas_m3 * 1000.0);
+        }
+    }
+    return NULL;
+}
+
+int energy_rrd_start(void) {
+    if (settings.client_mode) return 0;
+    pthread_t th;
+    if (pthread_create(&th, NULL, energy_rrd_thread, NULL) != 0) return -1;
+    pthread_detach(th);
+    return 0;
+}
