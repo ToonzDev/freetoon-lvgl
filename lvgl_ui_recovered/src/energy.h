@@ -17,7 +17,10 @@ int   energy_connected(void);
  * power: below 60 % of full scale normal, 60..85 % orange, from 85 % red. */
 #define EBAR_ORANGE 0xFF9628
 #define EBAR_RED    0xEB3737
-float energy_full_w(void);
+float energy_full_w(void);          /* the connection (Elektra aansluiting) */
+/* The power at a full bar: "Volle balk stroom nu" when chosen, else the connection. The bars'
+ * length, colour zones and lit segments below use this one. */
+float energy_bar_full_w(void);
 float energy_bar_ratio(float w);     /* 0..1, 0 for w <= 0 */
 int   energy_bar_zone(float w);      /* 0 normal, 1 orange, 2 red (by w / full scale) */
 int   energy_bar_lit(float w, int nseg);   /* lit segments of nseg; at least 1 from 50 W */

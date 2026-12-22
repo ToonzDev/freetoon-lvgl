@@ -746,7 +746,7 @@ function renderTiles() {
     var maxKwh = (typeof S.dim_elec_max_kwh === "number" && S.dim_elec_max_kwh > 0) ? S.dim_elec_max_kwh : 15;
     var maxGas = (typeof S.dim_gas_max_m3 === "number" && S.dim_gas_max_m3 > 0) ? S.dim_gas_max_m3 : 5;
     var bars = [];
-    /* scale = the electricity connection, square root; orange from 60 %, red from 85 % of it */
+    /* scale = "Volle balk stroom nu" (else the electricity connection), square root; orange from 60 %, red from 85 % of it */
     var fullW = (typeof S.elec_full_w === "number" && S.elec_full_w > 0) ? S.elec_full_w : 8050;
     var sq = function (x) { return x > 0 ? Math.min(1, Math.sqrt(x / fullW)) : 0; };
     var pf = (w || 0) / fullW, pcol = pf < 0.6 ? "#689F38" : (pf < 0.85 ? "#FF9628" : "#EB3737");

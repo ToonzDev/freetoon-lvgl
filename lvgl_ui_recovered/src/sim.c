@@ -3729,7 +3729,7 @@ static int sim_formstest(const char * dir) {
     settings.active_brightness = 700; settings.dim_brightness = 200;
     settings.show_dim_bars = 1; settings.dim_elec_max_kwh = 30; settings.auto_brightness = 0;
     fo_open(open_display_modal);
-    for (int t = 0; t < 4; t++) {
+    for (int t = 0; t < 5; t++) {
         char v[40]; snprintf(v, sizeof v, "display, tab %d", t);
         settings_display_sim_tab(t); pump(5);
         fo_layout(v);
@@ -3775,6 +3775,7 @@ static int sim_formstest(const char * dir) {
     settings_display_sim_click(7);
     pump(5);
     fo_check(settings.show_dim_bars == 1 && !fo_off(settings_display_sim_obj(9)), "usage bars on: the scale is usable", "display");
+    settings_display_sim_tab(4); pump(5);          /* Schalen */
     settings_display_sim_choice(9, 7);             /* 100 kWh */
     fo_check(settings.dim_elec_max_kwh == 100, "scale button 100 kWh: 100 stored", "display");
     {   /* the stored value is lit (5 m³ on a fresh data dir; a second run in the same dir keeps 30) */
@@ -3807,6 +3808,7 @@ static int sim_formstest(const char * dir) {
     pump(5);
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_display_elec_3x25.ppm", dir); dump_ppm(p); }
     settings.elec_max_w = 5750;                    /* 1x25 A for the bar maths */
+    settings.dim_power_full_w = 0;                 /* "Volle balk stroom nu" = the connection (a run before may have saved another) */
     fo_check(energy_bar_ratio(0) == 0.0f && energy_bar_ratio(-300) == 0.0f, "bar: 0 W and feed-in give an empty bar", "display");
     fo_check(energy_bar_ratio(250) > 0.20f && energy_bar_ratio(250) < 0.22f, "bar: 250 W on 1x25 A is about 21 % (not 4 %)", "display");
     fo_check(energy_bar_ratio(100) > 0.12f && energy_bar_ratio(100) < 0.14f, "bar: 100 W on 1x25 A is about 13 %", "display");
@@ -3823,6 +3825,16 @@ static int sim_formstest(const char * dir) {
              "3x80 A: a small load still lights a segment, the colour zones follow the big maximum", "display");
     settings.elec_max_w = 0;
     fo_check(energy_full_w() == 8050.0f && energy_bar_zone(5000) == 1 && energy_bar_zone(7000) == 2, "not chosen: the zones use 8050 W", "display");
+    /* "Volle balk stroom nu": a lower full bar so ordinary use shows (a 2200 W fryer) */
+    fo_check(ui_form_modes_get(settings_display_sim_obj(13)) == 0, "full bar power now: Aansluiting is lit", "display");
+    settings_display_sim_choice(13, 2);            /* 3 kW */
+    fo_check(settings.dim_power_full_w == 3000 && energy_bar_full_w() == 3000.0f && energy_full_w() == 8050.0f,
+             "full bar power now 3 kW: stored and used by the bar, the connection keeps its own value", "display");
+    fo_check(energy_bar_zone(2200) == 1 && energy_bar_ratio(2200) > 0.85f, "3 kW: a 2200 W fryer fills most of the bar and is orange", "display");
+    fo_check(energy_bar_zone(2600) == 2 && energy_bar_ratio(3000) == 1.0f, "3 kW: red from 2550 W, full at 3 kW", "display");
+    fo_check(strstr(lv_label_get_text(settings_display_sim_obj(11)), "3 kW") != NULL, "3 kW: the line says Volle balk bij 3 kW", "display");
+    settings_display_sim_choice(13, 0);            /* Aansluiting */
+    fo_check(settings.dim_power_full_w == 0 && energy_bar_full_w() == energy_full_w(), "Aansluiting: the bar follows the connection again", "display");
 
     settings.ui_theme = UI_THEME_DARK; settings.home_theme = 0; settings.ui_theme_before_stock = -1;
     settings_display_sim_style(1);
@@ -4532,9 +4544,11 @@ static int sim_closetest(const char * only) {
                 pump(10);
                 continue;
             }
-            {   /* a random tap on "Test" in Meldingen shows a notification over everything until its OK: not a page */
+            {   /* a random tap on "Test" in Meldingen shows a notification over everything until its OK: not a page.
+                 * Two taps on Test queue two: the next one shows on the notifications' next tick (300 ms, about
+                 * 19 frames) after the first is closed, so wait past a tick before looking again. */
                 extern int notify_ext_sim_close(void);
-                if (notify_ext_sim_close()) pump(10);
+                for (int k = 0; k < 8; k++) { pump(25); if (!notify_ext_sim_close()) break; }
             }
             int pages = 0, before, xtaps = 0;
             ct_top_x(&before);

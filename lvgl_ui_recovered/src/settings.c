@@ -69,6 +69,7 @@ settings_t settings = {
     .dim_bars_vertical = 0,
     .dim_elec_max_kwh  = 15,
     .dim_gas_max_m3    = 5,
+    .dim_power_full_w  = 0,
     .dim_waste_lead_days = 3,
     .dim_waste_hour      = 18,
     .vnc_enabled       = 0,
@@ -303,6 +304,7 @@ void settings_load(void) {
         else if (strcmp(k, "dim_bars_vertical") == 0) settings.dim_bars_vertical = iv;
         else if (strcmp(k, "dim_elec_max_kwh")  == 0) settings.dim_elec_max_kwh  = (iv < 5 ? 5 : (iv > 100 ? 100 : iv));
         else if (strcmp(k, "dim_gas_max_m3")    == 0) settings.dim_gas_max_m3    = (iv < 1 ? 1 : (iv > 100 ? 100 : iv));
+        else if (strcmp(k, "dim_power_full_w")  == 0) settings.dim_power_full_w  = (iv < 1000 ? 0 : (iv > 60000 ? 60000 : iv));
         else if (strcmp(k, "dim_thin_font")     == 0) settings.dim_thin_font     = iv ? 1 : 0;
         else if (strcmp(k, "dim_fc_min")        == 0) settings.dim_fc_min        = iv ? 1 : 0;
         else if (strcmp(k, "energy_nilm_label") == 0) settings.energy_nilm_label = iv ? 1 : 0;
@@ -1267,6 +1269,7 @@ static void settings_write_file(void) {
     fprintf(f, "boiler_remote_role=%d\n", settings.boiler_remote_role);
     fprintf(f, "dim_elec_max_kwh=%d\n",  settings.dim_elec_max_kwh);
     fprintf(f, "dim_gas_max_m3=%d\n",    settings.dim_gas_max_m3);
+    fprintf(f, "dim_power_full_w=%d\n",  settings.dim_power_full_w);
     fprintf(f, "dim_waste_lead_days=%d\n", settings.dim_waste_lead_days);
     fprintf(f, "dim_waste_hour=%d\n",      settings.dim_waste_hour);
     fprintf(f, "waste_postcode=%s\n",      settings.waste_postcode);

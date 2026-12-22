@@ -430,7 +430,7 @@ static void refresh_slot(slot_t * s) {
     case TT_POWER: {
         float w = cur_power_w(); if (w < 0) w = 0;
         snprintf(b, sizeof b, "%.0f Watt", cur_power_w()); lv_label_set_text(s->val, b);
-        /* scale = the electricity connection (Scherm > Verbruik), square root; orange from 60 %, red from 85 % */
+        /* scale = "Volle balk stroom nu", else the connection (Scherm > Schalen), square root; orange from 60 %, red from 85 % */
         int lit = energy_bar_lit(w, N_ESEG);
         for (int i = 0; i < N_ESEG; i++) {
             if (!s->gauge[i]) continue;

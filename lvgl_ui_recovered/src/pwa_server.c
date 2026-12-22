@@ -250,7 +250,7 @@ static int render_state_json(char * body, size_t sz) {
         "\"solar_connected\":%d,\"solar_w\":%.1f,\"dim_elec_max_kwh\":%d,\"dim_gas_max_m3\":%d,\"elec_full_w\":%.0f,",
         (double)energy_elec_today_kwh(), (double)energy_gas_today_m3(),
         energy_have_solar(), energy_have_solar() ? (double)energy_solar_w() : 0.0,
-        settings.dim_elec_max_kwh, settings.dim_gas_max_m3, (double)energy_full_w());
+        settings.dim_elec_max_kwh, settings.dim_gas_max_m3, (double)energy_bar_full_w());   /* the bar's full power */
 
     /* ---- water from energy.h's one source (HomeWizard, the meter adapter,
      * Eneco's water reader): the names the HomeWizard fields had in

@@ -606,9 +606,13 @@ typedef struct {
     /* The dim screen's Integratie block shows the device only while it is on (a door that is
      * open); empty otherwise. 0 = always (default). */
     int  dim_integ_only_on;
-    /* The gas day total at a full bar (dim screen, Scherm > Verbruik), in m³: 3..30 (default 5).
+    /* The gas day total at a full bar (dim screen, Scherm > Schalen), in m³: 3..30 (default 5).
      * Appended at the end: plugins rely on the offsets of the fields above. */
     int  dim_gas_max_m3;
+    /* The power at a full "stroom nu" bar (dim screen, Energie tile bars), in watts: 2000..6000, or
+     * 0 = the connection (elec_max_w), the default. A lower value makes ordinary use show: a 2200 W
+     * fryer on 3000 W turns the bar orange. energy_bar_full_w(). Appended at the end (plugin ABI). */
+    int  dim_power_full_w;
 } settings_t;
 
 #define FORECAST_AUTO   0

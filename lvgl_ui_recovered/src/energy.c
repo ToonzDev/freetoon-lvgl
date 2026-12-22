@@ -64,15 +64,16 @@ int energy_connected(void) {
 }
 
 float energy_full_w(void) { return settings.elec_max_w >= 1000 ? (float)settings.elec_max_w : 8050.0f; }
+float energy_bar_full_w(void) { return settings.dim_power_full_w >= 1000 ? (float)settings.dim_power_full_w : energy_full_w(); }
 
 float energy_bar_ratio(float w) {
     if (!(w > 0.0f)) return 0.0f;
-    float r = ui_sqrtf(w / energy_full_w());      /* ui_sqrtf: no new libm import (ABI check) */
+    float r = ui_sqrtf(w / energy_bar_full_w());      /* ui_sqrtf: no new libm import (ABI check) */
     return r > 1.0f ? 1.0f : r;
 }
 
 int energy_bar_zone(float w) {
-    float f = w / energy_full_w();
+    float f = w / energy_bar_full_w();
     return f < 0.60f ? 0 : (f < 0.85f ? 1 : 2);
 }
 

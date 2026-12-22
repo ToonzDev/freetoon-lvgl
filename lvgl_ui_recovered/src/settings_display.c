@@ -499,6 +499,9 @@ static const char * const ELEC_NAMES[ELEC_N] = {
     "1x25 A", "1x35 A", "3x25 A", "3x35 A", "3x50 A", "3x63 A", "3x80 A" };
 static const int  SCALE_K[8] = { 5, 10, 15, 20, 30, 40, 50, 100 };
 static const char * const SCALE_N[8] = { "5 kWh", "10 kWh", "15 kWh", "20 kWh", "30 kWh", "40 kWh", "50 kWh", "100 kWh" };
+static const int  PWR_K[6] = { 0, 2000, 3000, 4000, 5000, 6000 };   /* 0 = the connection */
+static const char * const PWR_N_NL[6] = { "Aansluiting", "2 kW", "3 kW", "4 kW", "5 kW", "6 kW" };
+static const char * const PWR_N_EN[6] = { "Connection", "2 kW", "3 kW", "4 kW", "5 kW", "6 kW" };
 static const int  GAS_K[8] = { 3, 5, 8, 10, 15, 20, 25, 30 };
 static const char * const GAS_N[8] = { "3 m³", "5 m³", "8 m³", "10 m³", "15 m³", "20 m³", "25 m³", "30 m³" };
 /* brightness: the stored value is 0..1000 (the backlight scale); the screen shows percent. Active: 10..100 %
@@ -509,7 +512,7 @@ static char act_txt[ACT_N][8], dim_txt[DIM_N][8];
 static const char * act_p[ACT_N], * dim_p[DIM_N];
 
 static lv_obj_t * d_sw_idle, * d_ch_idle, * d_sw_home, * d_ch_home;
-static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale, * d_ch_gas, * d_ch_elec, * d_elec_note;
+static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale, * d_ch_gas, * d_ch_pwr, * d_ch_elec, * d_elec_note;
 
 static int idx_of(const int * a, int n, int v) {
     for (int i = 0; i < n; i++) if (a[i] == v) return i;
@@ -561,7 +564,7 @@ static void on_d_bars(lv_event_t * e) {
 /* the text right of "Elektra aansluiting": what a full bar means now (also while nothing is chosen) */
 static void elec_note_text(char * b, size_t bsz) {
     char kw[16];
-    int w = (int)(energy_full_w() + 0.5f);
+    int w = (int)(energy_bar_full_w() + 0.5f);          /* "Volle balk stroom nu", else the connection */
     snprintf(kw, sizeof kw, "%d,%02d", w / 1000, (w % 1000) / 10);
     char * c = kw + strlen(kw) - 1;
     while (c > kw && *c == '0') *c-- = 0;                  /* 5,75  8,05  34,5  55,2 */
@@ -582,6 +585,10 @@ static void on_d_elec(lv_event_t * e) {
 static void on_d_scale(lv_event_t * e) {
     int i = ui_form_modes_get(lv_event_get_target(e));
     if (i >= 0 && i < 8) { settings.dim_elec_max_kwh = SCALE_K[i]; settings_save(); }
+}
+static void on_d_pwr(lv_event_t * e) {
+    int i = ui_form_modes_get(lv_event_get_target(e));
+    if (i >= 0 && i < 6) { settings.dim_power_full_w = PWR_K[i]; settings_save(); elec_note_update(); }
 }
 static void on_d_gas(lv_event_t * e) {
     int i = ui_form_modes_get(lv_event_get_target(e));
@@ -683,6 +690,13 @@ static void disp_page_usage(lv_obj_t * pg, int W) {
     ui_form_note(&g2, tr("De Energie-tegel laat even zien hoeveel het verbruik springt: ~120 W AAN of UIT.",
                          "The Energy tile briefly shows how much the usage jumps: ~120 W ON or OFF."));
     ui_form_group_end(&g2);
+    ui_form_end(&f);
+}
+
+/* Schalen: what a full bar means (the connection, stroom nu, the day totals). A tab of its own: four rows of
+ * buttons do not fit under the switches of Verbruik. */
+static void disp_page_scales(lv_obj_t * pg, int W) {
+    ui_form_t f = ui_form_begin(pg, 0, 0, W);
     ui_form_cols(&f, 1);
     ui_form_t g3 = ui_form_group_begin(&f, 1, tr("SCHALEN", "SCALES"));
     /* nothing chosen yet (elec_max_w 0) counts as 1x35 A for the bars, but no button is lit */
@@ -695,6 +709,12 @@ static void disp_page_usage(lv_obj_t * pg, int W) {
         lv_obj_set_style_text_font(d_elec_note, SF(14), 0);
         lv_label_set_text(d_elec_note, note0);
         lv_obj_align(d_elec_note, LV_ALIGN_TOP_RIGHT, 0, SY(2));
+    }
+    {   /* the full "stroom nu" bar: Aansluiting (the connection above) or a lower value, so ordinary use shows */
+        static const char * names[6];
+        for (int i = 0; i < 6; i++) names[i] = tr(PWR_N_NL[i], PWR_N_EN[i]);
+        d_ch_pwr = ui_form_choice(&g3, 1, tr("Volle balk stroom nu", "Full bar power now"), names, 6,
+                                  idx_of(PWR_K, 6, settings.dim_power_full_w >= 1000 ? settings.dim_power_full_w : 0), on_d_pwr, NULL);
     }
     d_ch_scale = ui_form_choice(&g3, 1, tr("Volle balk stroom dagtotaal", "Full bar electricity day total"), SCALE_N, 8,
                                 idx_of(SCALE_K, 8, settings.dim_elec_max_kwh > 0 ? settings.dim_elec_max_kwh : 15), on_d_scale, NULL);
@@ -713,16 +733,17 @@ void open_display_modal(lv_event_t * e) {
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    static const char * names[4];
+    static const char * names[5];
     names[0] = tr("Uiterlijk", "Appearance"); names[1] = tr("Dimmen", "Dimming");
-    names[2] = tr("Dimscherm", "Dim screen");  names[3] = tr("Verbruik", "Usage");
+    names[2] = tr("Dimscherm", "Dim screen");  names[3] = tr("Verbruik", "Usage"); names[4] = tr("Schalen", "Scales");
     d_sw_idle = d_ch_idle = d_sw_home = d_ch_home = d_st_act = d_st_dim = d_sw_auto = NULL;
-    d_sw_bars = d_sw_vert = d_ch_scale = d_ch_gas = d_ch_elec = d_elec_note = NULL;
-    ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 4);   /* + the window's bottom room: no scrolling */
+    d_sw_bars = d_sw_vert = d_ch_scale = d_ch_gas = d_ch_pwr = d_ch_elec = d_elec_note = NULL;
+    ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 5);   /* + the window's bottom room: no scrolling */
     disp_page_look(g_disp_tabs.page[0], W);
     disp_page_dim(g_disp_tabs.page[1], W);
     disp_page_dimscreen(g_disp_tabs.page[2], W);
     disp_page_usage(g_disp_tabs.page[3], W);
+    disp_page_scales(g_disp_tabs.page[4], W);
     disp_refresh();
     if (g_disp_rebuild_tab_next > 0) { ui_tabs_select(&g_disp_tabs, g_disp_rebuild_tab_next); g_disp_rebuild_tab_next = 0; }
 }
@@ -1159,6 +1180,7 @@ lv_obj_t * settings_display_sim_obj(int which) {
     case 4: return d_st_act;   case 5: return d_st_dim;   case 6: return d_sw_auto;  case 7: return d_sw_bars;
     case 8: return d_sw_vert;  case 9: return d_ch_scale;  case 10: return d_ch_elec;  case 11: return d_elec_note;
     case 12: return d_ch_gas;
+    case 13: return d_ch_pwr;
     }
     return NULL;
 }

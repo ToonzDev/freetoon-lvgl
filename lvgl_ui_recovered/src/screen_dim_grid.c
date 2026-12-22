@@ -1325,9 +1325,9 @@ static void refresh_cb(lv_timer_t * t) {
             snprintf(eday_unit, sizeof eday_unit, "kWh");
         }
 
-        /* Stroom nu / Zon nu: the scale is the electricity connection (Scherm > Verbruik), square-root so 100 W shows */
+        /* Stroom nu / Zon nu: the scale is "Volle balk stroom nu", else the connection (Scherm > Schalen), square-root so 100 W shows */
         float er = energy_bar_ratio(e);
-        /* full bar: the gas day total of Scherm > Verbruik (default 5 m³), or 2 m³/h per hour */
+        /* full bar: the gas day total of Scherm > Schalen (default 5 m³), or 2 m³/h per hour */
         float gmax = settings.dim_gas_max_m3 > 0 ? (float)settings.dim_gas_max_m3 : 5.0f;
         float gr = (g_today >= 0) ? (g / gmax) : (g / DIM_G_FULL_M3H);
         if (gr > 1.0f) gr = 1.0f;
