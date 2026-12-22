@@ -313,13 +313,17 @@ $(BUILDDIR)/doorbell_daemon: doorbell_daemon.c $(GLIBC_SRC)
 
 # wastefetch — QuickJS host that runs the ToonSoftwareCollective provider
 # scripts (full stock-app mimic). QuickJS is vendored under quickjs/.
+# Built for size: it runs one short script every few hours and waits on curl, so speed does
+# not matter. -Os plus unused-section removal: Toon 1 645 KB -> 477 KB (stripped), and a
+# provider run takes the same time on the device.
+WF_SIZE := -Os -ffunction-sections -fdata-sections
 QJS_OBJ := $(addprefix $(BUILDDIR)/quickjs/,quickjs.o cutils.o libregexp.o libunicode.o libbf.o)
 $(BUILDDIR)/quickjs/%.o: quickjs/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) -O2 -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs -c $< -o $@
+	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) $(WF_SIZE) -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs -c $< -o $@
 $(BUILDDIR)/wastefetch: wastefetch.c $(QJS_OBJ)
 	@mkdir -p $(dir $@)
-	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) -O2 -Iquickjs -o $@ wastefetch.c $(QJS_OBJ) -lm -lpthread
+	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) $(WF_SIZE) -Wl,--gc-sections -Iquickjs -o $@ wastefetch.c $(QJS_OBJ) -lm -lpthread
 	@$(WF_POST)
 
 # Pull in header-dep files (.d) emitted by -MMD so changes to .h trigger rebuild.
@@ -343,6 +347,21 @@ test-waste:
 	@mkdir -p ../build-test
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -o ../build-test/wastekind_test ../tests/wastekind_test.c wastekind.c
 	../build-test/wastekind_test
+
+# Host-side test of wastefetch (headers, HTTP status, key/value store, POST body) and of the
+# Utrecht provider scripts in ../../plugins, with a fake curl and made-up fixtures (no network).
+# QuickJS at -O2 as in the real build: without CONFIG_BIGNUM, gcc at -O1 keeps a dead call to
+# bfdec_normalize_and_round in libbf.c and the link fails.
+WF_TEST_QJS := quickjs cutils libregexp libunicode libbf
+.PHONY: test-wastefetch
+test-wastefetch:
+	@mkdir -p ../build-test/qjs
+	for f in $(WF_TEST_QJS); do \
+	  [ -f ../build-test/qjs/$$f.o ] || gcc -O2 -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs \
+	    -c quickjs/$$f.c -o ../build-test/qjs/$$f.o || exit 1; done
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer -Iquickjs \
+	    -o ../build-test/wastefetch_test_bin wastefetch.c $(addprefix ../build-test/qjs/,$(addsuffix .o,$(WF_TEST_QJS))) -lm -lpthread
+	sh ../tests/wastefetch_test.sh ../build-test/wastefetch_test_bin ../tests ../../plugins
 
 # Host-side unit test for the Homey parser (BACKLOG #28). Synthetic fixtures
 # only; uses the host gcc whatever TARGET is set to, with ASan/UBSan.
@@ -538,4 +557,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
