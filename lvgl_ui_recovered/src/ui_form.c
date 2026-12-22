@@ -10,6 +10,7 @@
 #include "theme.h"
 #include "ui_lazy.h"
 #include "hostparse.h"
+#include "ui_page.h"      /* UI_PAGE_HEADER_FLAG: a popup keeps the page's X on top */
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -146,7 +147,7 @@ lv_obj_t * ui_form_slider(ui_form_t * f, int span, const char * label, int lo, i
                           lv_event_cb_t cb, void * ud) {
     int x, w;
     slot(f, span, UI_FORM_LABEL_H + 30, &x, &w);
-    small_label(f->parent, label, x, f->y, w);
+    small_label(f->parent, label, x, f->y, w - 90);              /* the value has the right 90 */
     lv_obj_t * vl = lv_label_create(f->parent);
     lv_obj_set_style_text_color(vl, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(vl, SF(14), 0);
@@ -245,6 +246,25 @@ void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** 
 
 void ui_form_buttons_left(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out) {
     buttons_impl(f, b, n, out, 1);
+}
+
+/* The button row with a message line between the left buttons and the "do it" button: an error then shows
+ * next to the button that caused it, and the row sits right under the blocks (no empty line kept free). */
+lv_obj_t * ui_form_buttons_msg(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out) {
+    int y = f->y, x0 = f->x, x1 = f->x + f->w;
+    if (f->col > 0) y += f->row_h + f->gap;               /* buttons_impl starts a new row too */
+    buttons_impl(f, b, n, out, 0);
+    for (int i = 0; i < n - 1; i++) x0 += (b[i].w > 0 ? b[i].w : 200) + f->gap;
+    if (n > 0) x1 -= (b[n - 1].w > 0 ? b[n - 1].w : 200) + f->gap;
+    lv_obj_t * l = lv_label_create(f->parent);
+    lv_obj_set_width(l, SX(x1 - x0 > 40 ? x1 - x0 : 40));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(l, SF(14), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(UI_AMBER), 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_text(l, "");
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(x0), SY(y + 6));   /* two lines fit beside a 50 px button */
+    return l;
 }
 
 /* ---- address and port ---- */
@@ -643,7 +663,8 @@ void ui_form_modes_set(lv_obj_t * m, int sel) {
 
 lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const char * const * names, int n, int sel,
                           lv_event_cb_t cb, void * ud) {
-    const int LH = 24, BH = 38, BG = 6;
+    const int BH = 38, BG = 6;
+    const int LH = (label && label[0]) ? 24 : 0;                 /* no label: no room for one */
     int x, w;
     if (n > 8) n = 8;
     slot(f, span, LH + BH, &x, &w);
@@ -833,6 +854,8 @@ lv_obj_t * ui_form_custom(ui_form_t * f, int span, int h, int * x, int * w) {
 ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading, const char * btn_text,
                                   lv_event_cb_t cb, void * ud, lv_obj_t ** btn) {
     ui_form_t g = ui_form_group_begin(f, span, heading);
+    lv_obj_t * hl = lv_obj_get_child(g.card, 0);                 /* the heading: leave the right 138 to the button */
+    if (hl && lv_obj_check_type(hl, &lv_label_class)) lv_obj_set_width(hl, lv_obj_get_width(hl) - SX(138));
     lv_obj_t * b = lv_btn_create(g.card);
     lv_obj_set_size(b, SX(130), SY(28));
     lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -SX(UI_FORM_PAD), SY(4));
@@ -849,9 +872,9 @@ ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading,
 
 /* ---- a list of rows with a colour bar, a name and two buttons ---- */
 
-#define LIST_ROW_H 40
-#define LIST_EDIT_W 112
-#define LIST_BIN_W 34
+#define LIST_ROW_H 50     /* was 40: rows sat tight; a 40 px button with 5 px above and below */
+#define LIST_BTN_W 44     /* the pencil and the bin: square-ish icon buttons */
+#define LIST_BTN_H 40
 typedef struct {
     lv_event_cb_t edit, del;
     char edit_text[24], empty_text[64];
@@ -921,8 +944,8 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     }
     lv_obj_t * bar = lv_obj_create(row);                    /* the calendar's colour; an empty frame = no colour */
     lv_obj_remove_style_all(bar);
-    lv_obj_set_size(bar, SX(8), SY(24));
-    lv_obj_align(bar, LV_ALIGN_TOP_LEFT, SX(10), SY(8));
+    lv_obj_set_size(bar, SX(8), SY(30));
+    lv_obj_align(bar, LV_ALIGN_TOP_LEFT, SX(10), SY(10));
     lv_obj_set_style_radius(bar, 3, 0);
     if (color) {
         lv_obj_set_style_bg_color(bar, lv_color_hex(color), 0);
@@ -931,7 +954,9 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
         lv_obj_set_style_border_width(bar, 1, 0);
         lv_obj_set_style_border_color(bar, lv_color_hex(THEME_TEXT_DIM), 0);
     }
-    int binx = s->w - 8 - LIST_BIN_W, editx = binx - 6 - LIST_EDIT_W;
+    int pencil = !s->edit_text[0];                          /* no text: a pencil icon, much narrower */
+    int editw = pencil ? LIST_BTN_W : 112;
+    int binx = s->w - 8 - LIST_BTN_W, editx = binx - 8 - editw;
     int tagw = (tag && tag[0]) ? 36 : 0;
     int tx = editx - 8 - tagw;
     lv_obj_t * t = lv_label_create(row);
@@ -940,12 +965,12 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(t, SF(16), 0);
     lv_label_set_text(t, text ? text : "");
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(28), SY(9));
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(28), SY(14));
     if (tagw) {
         lv_obj_t * c = lv_obj_create(row);
         lv_obj_remove_style_all(c);
         lv_obj_set_size(c, SX(30), SY(18));
-        lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(editx - 8 - 30), SY(11));
+        lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(editx - 8 - 30), SY(16));
         lv_obj_set_style_radius(c, 4, 0);
         lv_obj_set_style_bg_color(c, lv_color_hex(THEME_BTN_BG), 0);
         lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
@@ -956,24 +981,25 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
         lv_obj_center(ct);
     }
     lv_obj_t * eb = lv_btn_create(row);
-    lv_obj_set_size(eb, SX(LIST_EDIT_W), SY(32));
-    lv_obj_align(eb, LV_ALIGN_TOP_LEFT, SX(editx), SY(4));
+    lv_obj_set_size(eb, SX(editw), SY(LIST_BTN_H));
+    lv_obj_align(eb, LV_ALIGN_TOP_LEFT, SX(editx), SY(5));
     lv_obj_set_style_pad_all(eb, 0, 0);
     lv_obj_set_style_bg_color(eb, lv_color_hex(UI_FORM_BTN_SEC), 0);
     if (s->edit) lv_obj_add_event_cb(eb, s->edit, LV_EVENT_CLICKED, (void *)(intptr_t)id);
     lv_obj_t * et = lv_label_create(eb);
     lv_obj_set_style_text_color(et, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(et, SF(14), 0);
-    lv_label_set_text(et, s->edit_text);
+    lv_obj_set_style_text_font(et, SF(pencil ? 18 : 14), 0);
+    lv_label_set_text(et, pencil ? LV_SYMBOL_EDIT : s->edit_text);
     lv_obj_center(et);
     lv_obj_t * db = lv_btn_create(row);
-    lv_obj_set_size(db, SX(LIST_BIN_W), SY(32));
-    lv_obj_align(db, LV_ALIGN_TOP_LEFT, SX(binx), SY(4));
+    lv_obj_set_size(db, SX(LIST_BTN_W), SY(LIST_BTN_H));
+    lv_obj_align(db, LV_ALIGN_TOP_LEFT, SX(binx), SY(5));
     lv_obj_set_style_pad_all(db, 0, 0);
     lv_obj_set_style_bg_color(db, lv_color_hex(UI_BAD_BG), 0);
     if (s->del) lv_obj_add_event_cb(db, s->del, LV_EVENT_CLICKED, (void *)(intptr_t)id);
     lv_obj_t * dt = lv_label_create(db);
     lv_obj_set_style_text_color(dt, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(dt, SF(18), 0);
     lv_label_set_text(dt, LV_SYMBOL_TRASH);
     lv_obj_center(dt);
     s->n++;
@@ -983,7 +1009,9 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
 
 #define COLORS_PER_ROW 8
 #define COLORS_SW_H 38
-#define COLORS_PITCH 44
+#define COLORS_GAP 8        /* between swatches: STYLEGUIDE section 3, at least 8 between targets */
+#define COLORS_PITCH (COLORS_SW_H + COLORS_GAP)
+#define COLORS_BTN_GAP 12   /* swatches to the Automatisch / Geen buttons (was 6: they sat on the colours) */
 #define COLORS_BTN_H 34
 
 static void colors_paint(lv_obj_t * m) {
@@ -1017,7 +1045,7 @@ lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, 
     int x, w;
     if (n > 16) n = 16;
     int rows = (n + COLORS_PER_ROW - 1) / COLORS_PER_ROW;
-    int h = rows * COLORS_PITCH + COLORS_BTN_H;
+    int h = rows * COLORS_PITCH - COLORS_GAP + COLORS_BTN_GAP + COLORS_BTN_H;
     slot(f, span, h, &x, &w);
     lv_obj_t * m = lv_obj_create(f->parent);
     lv_obj_remove_style_all(m);
@@ -1029,7 +1057,7 @@ lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, 
     s->n = n; s->sel = (sel >= -2 && sel < n) ? sel : -1;
     lv_obj_set_user_data(m, s);
     lv_obj_add_event_cb(m, modes_del, LV_EVENT_DELETE, NULL);
-    const int g = 6;
+    const int g = COLORS_GAP;
     int sw = (w - (COLORS_PER_ROW - 1) * g) / COLORS_PER_ROW;
     for (int i = 0; i < n; i++) {
         lv_obj_t * b = lv_btn_create(m);
@@ -1047,7 +1075,7 @@ lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, 
     for (int k = 0; k < 2; k++) {
         lv_obj_t * b = lv_btn_create(m);
         lv_obj_set_size(b, SX(bw[k]), SY(COLORS_BTN_H));
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(k ? bw[0] + g : 0), SY(rows * COLORS_PITCH));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(k ? bw[0] + g : 0), SY(rows * COLORS_PITCH - COLORS_GAP + COLORS_BTN_GAP));
         lv_obj_set_style_pad_all(b, 0, 0);
         lv_obj_set_user_data(b, (void *)(intptr_t)(-1 - k));
         lv_obj_add_event_cb(b, colors_click, LV_EVENT_CLICKED, NULL);
@@ -1074,11 +1102,416 @@ void ui_form_colors_set(lv_obj_t * m, int sel) {
     colors_paint(m);
 }
 
+/* ---- a card that shows the current choice and opens a screen to change it ---- */
+
+typedef struct { lv_obj_t * name, * sub, * badge, * badge_lbl; lv_coord_t w; } cardpick_t;
+
+static void cardpick_free(lv_event_t * e) {
+    lv_obj_t * c = lv_event_get_target(e);
+    cardpick_t * s = (cardpick_t *)lv_obj_get_user_data(c);
+    if (s) { lv_obj_set_user_data(c, NULL); lv_mem_free(s); }
+}
+
+void ui_form_card_pick_set(lv_obj_t * card, const char * name, const char * sub, const char * badge) {
+    cardpick_t * s = card ? (cardpick_t *)lv_obj_get_user_data(card) : NULL;
+    if (!s) return;
+    lv_coord_t x = SX(12);
+    if (badge && badge[0]) {
+        lv_label_set_text(s->badge_lbl, badge);
+        lv_point_t sz;
+        lv_txt_get_size(&sz, badge, SF(12), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_obj_set_size(s->badge, sz.x + SX(14), SY(20));
+        lv_obj_align(s->badge, LV_ALIGN_TOP_LEFT, x, SY(8));
+        lv_obj_clear_flag(s->badge, LV_OBJ_FLAG_HIDDEN);
+        x += sz.x + SX(14) + SX(8);
+    } else lv_obj_add_flag(s->badge, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(s->name, name ? name : "");
+    lv_label_set_text(s->sub, sub ? sub : "");
+    lv_coord_t w = s->w - x - SX(132);                            /* the rest up to the button */
+    lv_obj_set_size(s->name, w, SY(22));                          /* one line each, cut with "..." */
+    lv_obj_set_size(s->sub, w, SY(16));
+    lv_obj_align(s->name, LV_ALIGN_TOP_LEFT, x, SY(5));
+    lv_obj_align(s->sub, LV_ALIGN_TOP_LEFT, x, SY(28));
+}
+
+lv_obj_t * ui_form_card_pick(ui_form_t * f, int span, const char * label, const char * name, const char * sub,
+                             const char * badge, const char * btn_text, lv_event_cb_t cb, void * ud) {
+    const int CH = 50;
+    int x, w;
+    slot(f, span, UI_FORM_LABEL_H + CH, &x, &w);
+    small_label(f->parent, label, x, f->y, w);
+    lv_obj_t * c = lv_obj_create(f->parent);
+    lv_obj_set_size(c, SX(w), SY(CH));
+    lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + UI_FORM_LABEL_H));
+    lv_obj_set_style_bg_color(c, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(c, 0, 0);
+    lv_obj_set_style_radius(c, 8, 0);
+    lv_obj_set_style_pad_all(c, 0, 0);
+    lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    cardpick_t * s = (cardpick_t *)lv_mem_alloc(sizeof *s);
+    if (!s) return c;
+    s->w = SX(w);
+    s->badge = lv_obj_create(c);
+    lv_obj_remove_style_all(s->badge);
+    lv_obj_set_style_radius(s->badge, 5, 0);
+    lv_obj_set_style_bg_color(s->badge, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_style_bg_opa(s->badge, LV_OPA_COVER, 0);
+    s->badge_lbl = lv_label_create(s->badge);
+    lv_obj_set_style_text_color(s->badge_lbl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(s->badge_lbl, SF(12), 0);
+    lv_obj_center(s->badge_lbl);
+    s->name = lv_label_create(c);
+    lv_obj_set_style_text_color(s->name, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(s->name, SF(16), 0);
+    lv_label_set_long_mode(s->name, LV_LABEL_LONG_DOT);
+    s->sub = lv_label_create(c);
+    lv_obj_set_style_text_color(s->sub, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(s->sub, SF(12), 0);
+    lv_label_set_long_mode(s->sub, LV_LABEL_LONG_DOT);
+    lv_obj_set_user_data(c, s);
+    lv_obj_add_event_cb(c, cardpick_free, LV_EVENT_DELETE, NULL);
+    lv_obj_t * b = lv_btn_create(c);                          /* "Wijzigen" with a pencil: it opens a screen */
+    lv_obj_set_size(b, SX(120), SY(36));
+    lv_obj_align(b, LV_ALIGN_RIGHT_MID, -SX(8), 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
+    lv_obj_t * bl = lv_label_create(b);
+    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(bl, SF(14), 0);
+    lv_label_set_text_fmt(bl, LV_SYMBOL_EDIT " %s", btn_text);
+    lv_obj_center(bl);
+    if (cb) {
+        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);              /* a tap anywhere on the card works too */
+        lv_obj_add_event_cb(c, cb, LV_EVENT_CLICKED, ud);
+        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+    }
+    ui_form_card_pick_set(c, name, sub, badge);
+    return c;
+}
+
+/* ---- a list of options to pick one from (a full-screen chooser), with an index of letters ---- */
+
+#define PICK_ROW_H 46
+#define PICK_ROW_SUB_H 60
+#define PICK_ROWS_MAX 128
+#define PICK_INDEX_W 48        /* the letter buttons at the right */
+typedef struct { int y; int id; char ch; unsigned char pinned; } pickrow_t;
+static char lc(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
+typedef struct {
+    lv_event_cb_t cb; char empty[64]; int n, y, w;
+    lv_obj_t * empty_lbl, * index;
+    pickrow_t rows[PICK_ROWS_MAX];
+} picklist_t;
+
+static void picklist_free(lv_event_t * e) {
+    lv_obj_t * l = lv_event_get_target(e);
+    picklist_t * s = (picklist_t *)lv_obj_get_user_data(l);
+    if (s) { lv_obj_set_user_data(l, NULL); lv_mem_free(s); }
+}
+
+void ui_form_picklist_clear(lv_obj_t * l) {
+    picklist_t * s = l ? (picklist_t *)lv_obj_get_user_data(l) : NULL;
+    if (!s) return;
+    lv_obj_clean(l);
+    s->n = 0; s->y = 4;
+    s->empty_lbl = lv_label_create(l);
+    lv_obj_set_style_text_color(s->empty_lbl, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(s->empty_lbl, SF(14), 0);
+    lv_label_set_text(s->empty_lbl, s->empty);
+    lv_obj_align(s->empty_lbl, LV_ALIGN_TOP_MID, 0, SY(20));
+    lv_obj_scroll_to_y(l, 0, LV_ANIM_OFF);
+}
+
+/* Scroll to the first row whose first letter is from..to (not a pinned row); with none there, to the next row after
+ * the group, else the last one. Returns that row's id, or -1 for an empty list. */
+int ui_form_picklist_jump(lv_obj_t * l, char from, char to) {
+    picklist_t * s = l ? (picklist_t *)lv_obj_get_user_data(l) : NULL;
+    if (!s || s->n == 0) return -1;
+    int at = -1, after = -1;
+    for (int i = 0; i < s->n; i++) {
+        if (s->rows[i].pinned) continue;
+        char c = s->rows[i].ch;
+        if (c >= from && c <= to) { at = i; break; }
+        if (c > to && after < 0) after = i;
+    }
+    if (at < 0) at = after;
+    if (at < 0) at = s->n - 1;
+    lv_obj_scroll_to_y(l, SY(s->rows[at].y - 4), LV_ANIM_ON);
+    return s->rows[at].id;
+}
+
+static void index_click(lv_event_t * e) {
+    lv_obj_t * b = lv_event_get_target(e);
+    lv_obj_t * l = (lv_obj_t *)lv_event_get_user_data(e);
+    intptr_t v = (intptr_t)lv_obj_get_user_data(b);
+    ui_form_picklist_jump(l, (char)(v >> 8), (char)(v & 0xff));
+}
+
+lv_obj_t * ui_form_picklist(ui_form_t * f, int span, int h, const char * empty_text, lv_event_cb_t cb, const char * letters) {
+    int x, w;
+    slot(f, span, h, &x, &w);
+    int lw = letters ? w - PICK_INDEX_W - 8 : w;
+    lv_obj_t * l = lv_obj_create(f->parent);
+    lv_obj_set_size(l, SX(lw), SY(h));
+    lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_set_style_bg_color(l, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(l, 0, 0);
+    lv_obj_set_style_radius(l, 8, 0);
+    lv_obj_set_style_pad_all(l, 0, 0);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(l, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_AUTO);
+    picklist_t * s = (picklist_t *)lv_mem_alloc(sizeof *s);
+    if (!s) return l;
+    memset(s, 0, sizeof *s);
+    s->cb = cb; s->w = lw;
+    snprintf(s->empty, sizeof s->empty, "%s", empty_text ? empty_text : "");
+    lv_obj_set_user_data(l, s);
+    lv_obj_add_event_cb(l, picklist_free, LV_EVENT_DELETE, NULL);
+    if (letters && letters[0]) {                                 /* "A|B-C|D-G": one button each, a tap jumps there */
+        char buf[80];
+        snprintf(buf, sizeof buf, "%s", letters);
+        int n = 1;
+        for (const char * p = buf; *p; p++) if (*p == '|') n++;
+        lv_obj_t * ix = lv_obj_create(f->parent);
+        lv_obj_remove_style_all(ix);
+        lv_obj_set_size(ix, SX(PICK_INDEX_W), SY(h));
+        lv_obj_align(ix, LV_ALIGN_TOP_LEFT, SX(x + w - PICK_INDEX_W), SY(f->y));
+        lv_obj_clear_flag(ix, LV_OBJ_FLAG_SCROLLABLE);
+        s->index = ix;
+        int bh = (h - (n - 1) * 4) / n, k = 0;
+        char * save = NULL;
+        for (char * g = strtok_r(buf, "|", &save); g; g = strtok_r(NULL, "|", &save), k++) {
+            size_t gl = strlen(g);
+            lv_obj_t * b = lv_btn_create(ix);
+            lv_obj_set_size(b, SX(PICK_INDEX_W), SY(bh));
+            lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, SY(k * (bh + 4)));
+            lv_obj_set_style_pad_all(b, 0, 0);
+            lv_obj_set_style_radius(b, 6, 0);
+            lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
+            char lo = lc(g[0]), hi = lc(g[gl - 1]);
+            lv_obj_set_user_data(b, (void *)(intptr_t)(((int)(unsigned char)lo << 8) | (unsigned char)hi));
+            lv_obj_add_event_cb(b, index_click, LV_EVENT_CLICKED, l);
+            lv_obj_t * t = lv_label_create(b);
+            lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+            lv_obj_set_style_text_font(t, SF(12), 0);
+            lv_label_set_text(t, g);
+            lv_obj_center(t);
+        }
+    }
+    ui_form_picklist_clear(l);
+    return l;
+}
+
+/* Show or hide the list together with its letter buttons. */
+void ui_form_picklist_show(lv_obj_t * l, int show) {
+    picklist_t * s = l ? (picklist_t *)lv_obj_get_user_data(l) : NULL;
+    if (!s) return;
+    if (show) lv_obj_clear_flag(l, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    if (s->index) { if (show) lv_obj_clear_flag(s->index, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s->index, LV_OBJ_FLAG_HIDDEN); }
+}
+
+void ui_form_picklist_add(lv_obj_t * l, const char * text, const char * sub, const char * tag, int selected, int pinned, int id) {
+    picklist_t * s = l ? (picklist_t *)lv_obj_get_user_data(l) : NULL;
+    if (!s) return;
+    if (s->empty_lbl) { lv_obj_del(s->empty_lbl); s->empty_lbl = NULL; }
+    int rh = (sub && sub[0]) ? PICK_ROW_SUB_H : PICK_ROW_H;
+    if (s->n < PICK_ROWS_MAX) {
+        pickrow_t * r = &s->rows[s->n];
+        r->y = s->y; r->id = id; r->pinned = (unsigned char)pinned;
+        r->ch = lc(text && text[0] ? text[0] : ' ');
+    }
+    lv_obj_t * row = lv_obj_create(l);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, SX(s->w - 12), SY(rh));
+    lv_obj_set_pos(row, SX(6), SY(s->y));
+    lv_obj_set_style_radius(row, 8, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(THEME_ROW_BG), 0);
+    lv_obj_set_style_bg_opa(row, selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    if (s->cb) lv_obj_add_event_cb(row, s->cb, LV_EVENT_CLICKED, (void *)(intptr_t)id);
+    int right = s->w - 12 - 10;                                    /* design px, from the row's left edge */
+    if (selected) {
+        lv_obj_t * ck = lv_label_create(row);
+        lv_obj_set_style_text_color(ck, lv_color_hex(UI_OK), 0);
+        lv_label_set_text(ck, LV_SYMBOL_OK);
+        lv_obj_align(ck, LV_ALIGN_TOP_LEFT, SX(right - 18), SY((rh - 20) / 2));
+        right -= 28;
+    }
+    int tagw = 0;
+    if (tag && tag[0]) {
+        lv_point_t sz;
+        lv_txt_get_size(&sz, tag, SF(12), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        tagw = sz.x * DESIGN_HOR / DISP_HOR + 16;
+        lv_obj_t * c = lv_obj_create(row);
+        lv_obj_remove_style_all(c);
+        lv_obj_set_size(c, SX(tagw), SY(20));
+        lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(right - tagw), SY((rh - 20) / 2));
+        lv_obj_set_style_radius(c, 5, 0);
+        lv_obj_set_style_bg_color(c, lv_color_hex(THEME_BTN_BG), 0);
+        lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+        lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t * ct = lv_label_create(c);
+        lv_obj_set_style_text_color(ct, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(ct, SF(12), 0);
+        lv_label_set_text(ct, tag);
+        lv_obj_center(ct);
+    }
+    int tw = right - tagw - 8 - 12;
+    lv_obj_t * t = lv_label_create(row);
+    lv_obj_set_size(t, SX(tw), SY(22));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(16), 0);
+    lv_label_set_text(t, text ? text : "");
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(12), SY(sub && sub[0] ? 8 : (rh - 22) / 2));
+    if (sub && sub[0]) {
+        lv_obj_t * st = lv_label_create(row);
+        lv_obj_set_size(st, SX(tw), SY(16));
+        lv_label_set_long_mode(st, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_color(st, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(st, SF(12), 0);
+        lv_label_set_text(st, sub);
+        lv_obj_align(st, LV_ALIGN_TOP_LEFT, SX(12), SY(32));
+    }
+    s->y += rh + 2;
+    s->n++;
+}
+
+int ui_form_picklist_count(lv_obj_t * l) {
+    picklist_t * s = l ? (picklist_t *)lv_obj_get_user_data(l) : NULL;
+    return s ? s->n : 0;
+}
+
+/* ---- a number with - and + buttons ---- */
+
+typedef struct { int lo, hi, val, wrap, step, tenths; char fmt[24]; lv_obj_t * lbl; } stepper_t;
+
+static void stepper_free(lv_event_t * e) {
+    lv_obj_t * c = lv_event_get_target(e);
+    stepper_t * s = (stepper_t *)lv_obj_get_user_data(c);
+    if (s) { lv_obj_set_user_data(c, NULL); lv_mem_free(s); }
+}
+
+static void stepper_show(stepper_t * s) {
+    char b[32];
+    if (s->tenths) snprintf(b, sizeof b, s->fmt, s->val / 10, s->val % 10);
+    else           snprintf(b, sizeof b, s->fmt, s->val);
+    lv_label_set_text(s->lbl, b);
+}
+
+void ui_form_stepper_set(lv_obj_t * c, int v) {
+    stepper_t * s = c ? (stepper_t *)lv_obj_get_user_data(c) : NULL;
+    if (!s) return;
+    s->val = v < s->lo ? s->lo : v > s->hi ? s->hi : v;
+    stepper_show(s);
+}
+
+int ui_form_stepper_get(lv_obj_t * c) {
+    stepper_t * s = c ? (stepper_t *)lv_obj_get_user_data(c) : NULL;
+    return s ? s->val : 0;
+}
+
+/* One step (delta +1 or -1), as a tap on - or +; sends LV_EVENT_VALUE_CHANGED when the value changed. */
+void ui_form_stepper_step(lv_obj_t * c, int delta) {
+    stepper_t * s = c ? (stepper_t *)lv_obj_get_user_data(c) : NULL;
+    if (!s) return;
+    int v = s->val + delta * (s->step > 0 ? s->step : 1);
+    if (v > s->hi) v = s->wrap ? s->lo : s->hi;
+    if (v < s->lo) v = s->wrap ? s->hi : s->lo;
+    if (v == s->val) return;
+    s->val = v;
+    stepper_show(s);
+    lv_event_send(c, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+static void stepper_btn(lv_event_t * e) {                 /* a tap, and every repeat while the button is held */
+    lv_obj_t * b = lv_event_get_target(e);
+    lv_obj_t * c = lv_obj_get_parent(b);
+    ui_form_stepper_step(c, (int)(intptr_t)lv_obj_get_user_data(b));
+}
+
+
+/* Steps of more than 1 and a value in tenths: the value is stored as an integer (200 = 20.0); fmt gets the whole part and
+ * the tenth ("%d.%d \xc2\xb0C"). A tap changes the value by `step` (5 = half a degree). */
+void ui_form_stepper_cfg(lv_obj_t * c, int step, int tenths) {
+    stepper_t * s = c ? (stepper_t *)lv_obj_get_user_data(c) : NULL;
+    if (!s) return;
+    s->step = step > 0 ? step : 1;
+    s->tenths = tenths ? 1 : 0;
+    stepper_show(s);
+}
+
+lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
+                           const char * fmt, lv_event_cb_t cb, void * ud) {
+    const int BH = 44;
+    const int LH = label && label[0] ? UI_FORM_LABEL_H : 0;      /* no label: the control stands alone in a block */
+    int x, w;
+    slot(f, span, LH + BH, &x, &w);
+    lv_obj_t * c = lv_obj_create(f->parent);                  /* label and the three parts: ui_form_enable(c) dims all */
+    lv_obj_remove_style_all(c);
+    lv_obj_set_size(c, SX(w), SY(LH + BH));
+    lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    if (LH) small_label(c, label, 0, 0, w);
+    stepper_t * s = (stepper_t *)lv_mem_alloc(sizeof *s);
+    if (!s) return c;
+    memset(s, 0, sizeof *s);
+    s->step = 1;
+    s->lo = lo; s->hi = hi; s->wrap = wrap;
+    snprintf(s->fmt, sizeof s->fmt, "%s", fmt && fmt[0] ? fmt : "%d");
+    lv_obj_set_user_data(c, s);
+    lv_obj_add_event_cb(c, stepper_free, LV_EVENT_DELETE, NULL);
+    const int BW = 60, G = 8;
+    int VW = w - 2 * BW - 2 * G;                                  /* the value fills the column */
+    if (VW < 100) VW = 100;
+    for (int k = 0; k < 2; k++) {                              /* k 0 = minus, 1 = plus */
+        lv_obj_t * b = lv_btn_create(c);
+        lv_obj_set_size(b, SX(BW), SY(BH));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(k ? BW + G + VW + G : 0), SY(LH));
+        lv_obj_set_style_pad_all(b, 0, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
+        lv_obj_set_user_data(b, (void *)(intptr_t)(k ? 1 : -1));
+        lv_obj_add_event_cb(b, stepper_btn, LV_EVENT_SHORT_CLICKED, NULL);
+        lv_obj_add_event_cb(b, stepper_btn, LV_EVENT_LONG_PRESSED_REPEAT, NULL);
+        lv_obj_t * t = lv_label_create(b);
+        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(t, SF(22), 0);
+        lv_label_set_text(t, k ? "+" : "-");
+        lv_obj_center(t);
+    }
+    lv_obj_t * vb = lv_obj_create(c);                          /* the value, like a field */
+    lv_obj_set_size(vb, SX(VW), SY(BH));
+    lv_obj_align(vb, LV_ALIGN_TOP_LEFT, SX(BW + G), SY(LH));
+    lv_obj_set_style_bg_color(vb, lv_color_hex(0xf0f0f5), 0);
+    lv_obj_set_style_bg_opa(vb, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(vb, 0, 0);
+    lv_obj_set_style_radius(vb, 8, 0);
+    lv_obj_set_style_pad_all(vb, 0, 0);
+    lv_obj_clear_flag(vb, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    s->lbl = lv_label_create(vb);
+    lv_obj_set_style_text_color(s->lbl, lv_color_hex(0x282832), 0);
+    lv_obj_set_style_text_font(s->lbl, SF(22), 0);
+    lv_obj_center(s->lbl);
+    ui_form_stepper_set(c, val);
+    if (cb) lv_obj_add_event_cb(c, cb, LV_EVENT_VALUE_CHANGED, ud);
+    return c;
+}
+
 /* ---- confirm dialog ---- */
 
-static void dlg_close(lv_event_t * e) {          /* queued first, so a yes handler may close the whole window */
+/* A yes handler may close the whole window too (Verwijderen in Agenda aanpassen, Sluiten zonder toevoegen). LVGL
+ * runs async calls newest first, so the window's delete ran before the popup's and the popup was then freed twice
+ * (found by sim `closetest` under ASan). Delete the popup only when it still exists. */
+static void dlg_del_if_alive(void * bd) { if (lv_obj_is_valid((lv_obj_t *)bd)) lv_obj_del((lv_obj_t *)bd); }
+static void dlg_close(lv_event_t * e) {
     lv_obj_t * bd = lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(e)));
-    lv_obj_del_async(bd);
+    lv_obj_add_flag(bd, LV_OBJ_FLAG_HIDDEN);    /* gone at once; deleted after the click */
+    lv_async_call(dlg_del_if_alive, bd);
 }
 
 lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * body,
@@ -1092,6 +1525,7 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
     lv_obj_set_style_bg_opa(bd, LV_OPA_60, 0);
     lv_obj_clear_flag(bd, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE);          /* taps must not reach the window below */
+    ui_page_raise_header(parent);                        /* ... but the X of the page still closes it */
     lv_obj_t * dlg = lv_obj_create(bd);
     lv_obj_set_size(dlg, SX(600), SY(320));
     lv_obj_center(dlg);
@@ -1280,15 +1714,61 @@ void ui_form_gallery(lv_obj_t * body) {
     };
     ui_form_buttons(&f, bt, 3, NULL);
 
-    static const char * names[3];
+    static const char * names[4];
     names[0] = tr("Eerste", "First"); names[1] = tr("Tweede", "Second"); names[2] = tr("Derde", "Third");
+    names[3] = tr("Kaart en stappen", "Card and steps");
     int y = ui_form_end(&f);
-    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 150, names, 3);
+    names[2] = tr("Lijst en kleur", "List and colour");
+    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 480, names, 4);
     ui_form_t p0 = ui_form_begin(g_gal_tabs.page[0], 0, 0, 772);
     ui_form_cols(&p0, 2);
     ui_form_field(&p0, 1, tr("Veld op tab 1", "Field on tab 1"), 0);
     ui_form_field(&p0, 1, tr("Nog een veld", "Another field"), 0);
     ui_form_t p1 = ui_form_begin(g_gal_tabs.page[1], 0, 0, 772);
-    ui_form_note(&p1, tr("Tab twee: alleen tekst.", "Tab two: text only."));
+    ui_form_cols(&p1, 2);
+    ui_form_stepper(&p1, 1, tr("Uur (na 23:00 komt 00:00)", "Hour (23:00 is followed by 00:00)"), 0, 23, 18, 1, "%02d:00", NULL, NULL);
+    lv_obj_t * st = ui_form_stepper(&p1, 1, tr("Temperatuur (stappen van 0,5)", "Temperature (steps of 0.5)"), 50, 300, 205, 0, "%d.%d \xc2\xb0""C", NULL, NULL);
+    ui_form_stepper_cfg(st, 5, 1);
+    /* the list of things the user manages, the colour choice, a block heading with a button, a field with a word on its button */
+    static const uint32_t pal[16] = { 0x4a90d9, 0x2fb37a, 0xe0a030, 0xd9534f, 0x9b6ad6, 0x20b2c8, 0xe0709a, 0x8a9aa8,
+                                      0x1e6bff, 0x00d24f, 0xffe100, 0xff1f1f, 0xb000ff, 0x00e1ff, 0xff7a00, 0xffffff };
+    ui_form_t p2 = ui_form_begin(g_gal_tabs.page[2], 0, 0, 772);
+    ui_form_cols(&p2, 2);
+    ui_form_t la = ui_form_group_begin_btn(&p2, 1, tr("LIJST", "LIST"), tr("Een knop", "A button"), NULL, NULL, NULL);
+    lv_obj_t * l = ui_form_list(&la, 1, 3, tr("Nog niets", "Nothing yet"), NULL, NULL, NULL);
+    ui_form_list_add(l, pal[0], tr("Gezin", "Family"), "HA", 0);
+    ui_form_list_add(l, pal[1], tr("Werk", "Work"), NULL, 1);
+    ui_form_list_add(l, 0, tr("Zonder kleur", "No colour"), NULL, 2);
+    ui_form_group_end(&la);
+    ui_form_t lb = ui_form_group_begin(&p2, 1, tr("KLEUR", "COLOUR"));
+    ui_form_colors(&lb, 1, pal, 16, 2, tr("Automatisch", "Automatic"), tr("Geen", "None"), NULL, NULL);
+    ui_form_group_end(&lb);
+    ui_form_cols(&p2, 1);
+    ui_form_field_btn(&p2, 1, tr("Veld met een woord op de knop", "Field with a word on its button"), tr("Kiezen", "Pick"),
+                      NULL, NULL, NULL);
+    ui_form_btn_t mb[2] = { { tr("Annuleren", "Cancel"), 160, NULL, NULL, 0 }, { tr("Toevoegen", "Add"), 180, NULL, NULL, 0 } };
+    lv_obj_t * ml = ui_form_buttons_msg(&p2, mb, 2, NULL);   /* the button row with a message between */
+    lv_label_set_text(ml, tr("Dat is geen geldige link.", "That is not a valid link."));
+    /* the card that opens a chooser, the list to pick from, the wheel */
+    ui_form_t p3 = ui_form_begin(g_gal_tabs.page[3], 0, 0, 772);
+    ui_form_cols(&p3, 2);
+    ui_form_t ca = ui_form_group_begin(&p3, 1, tr("KAART", "CARD"));
+    ui_form_card_pick(&ca, 1, tr("Afvalverwerker", "Waste collector"), "mijnafvalwijzer.nl", tr("Postcode en huisnummer", "Postcode and house number"),
+                      NULL, tr("Wijzigen", "Change"), NULL, NULL);
+    ui_form_card_pick(&ca, 1, tr("Met een label", "With a badge"), tr("Eigen kalender-link", "Own calendar link"),
+                      tr("iCal / ICS-link", "iCal / ICS link"), "ICS", tr("Wijzigen", "Change"), NULL, NULL);
+    ui_form_group_end(&ca);
+    ui_form_t cb = ui_form_group_begin(&p3, 1, tr("MIN EN PLUS", "MINUS AND PLUS"));
+    ui_form_stepper(&cb, 1, tr("Tot hoe laat", "Until what time"), 0, 23, 18, 1, "%02d:00", NULL, NULL);
+    ui_form_group_end(&cb);
+    ui_form_cols(&p3, 1);
+    ui_form_t cl = ui_form_group_begin(&p3, 1, tr("KEUZELIJST", "PICK LIST"));
+    lv_obj_t * pl = ui_form_picklist(&cl, 1, 150, tr("Niets gevonden", "Nothing found"), NULL, "A|B-C|D-G|H-L|M-P|R-S|T-Z");
+    ui_form_picklist_add(pl, "overige gemeentes", tr("Werkt voor de meeste gemeentes", "Works for most municipalities"), tr("Postcode", "Postcode"), 1, 1, 0);
+    ui_form_picklist_add(pl, "almere.nl", NULL, tr("Postcode", "Postcode"), 0, 0, 1);
+    ui_form_picklist_add(pl, "prezero.nl", NULL, tr("Kalendernummer", "Calendar number"), 0, 0, 2);
+    ui_form_group_end(&cl);
 }
+
+void ui_form_gallery_tab(int i) { ui_tabs_select(&g_gal_tabs, i); }
 #endif

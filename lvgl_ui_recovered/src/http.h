@@ -3,6 +3,16 @@
 
 #include <stddef.h>
 
+/* curl's "do not check the certificate" options, for every fetch that skips
+ * the check. `-k` alone still makes the Toon's old curl (7.50) read and parse
+ * the whole CA bundle (/etc/ssl/certs/ca-certificates.crt, ~200 KB) at each
+ * start, and then not use it: 1.2-2.8 s per https fetch on a Toon 1
+ * (measured 20 Dec 2026; with an empty CA file the TLS setup took 0.25 s).
+ * `--cacert /dev/null` gives it nothing to read. With -k this is exactly as
+ * (in)secure as before. Newer curl (8.x) skips the bundle with -k by itself.
+ * Fetches that DO check (http_fetch_secure, updates) keep the full bundle. */
+#define CURL_NOVERIFY "-k --cacert /dev/null "
+
 /* Fetch a URL via curl (Toon has /usr/bin/curl + libcurl with TLS).
    We popen curl instead of linking libcurl — keeps the cross-build
    self-contained and dodges header / ABI mismatch. Plain http:// is tried

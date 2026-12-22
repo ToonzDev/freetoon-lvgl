@@ -74,6 +74,8 @@ settings_t settings = {
     .vnc_pass          = "",
     .vnc_pass_off      = -1,
     .ui_theme_before_stock = -1,
+    .elec_max_w        = 0,
+    .notify_quiet_on   = -1,
     .weather_location    = "De Bilt",
     .weather_lat         = "",
     .weather_lon         = "",
@@ -118,6 +120,8 @@ settings_t settings = {
     .tile_light2         = "auto",
     .boiler_remote_on    = 3000,
     .boiler_remote_off   = 600,
+    .boiler_remote_enabled = -1,
+    .boiler_remote_role  = -1,
     .hue_enabled         = 0,
     .hue_host            = "",
     .hue_user            = "",
@@ -317,6 +321,8 @@ void settings_load(void) {
         else if (strcmp(k, "boiler_remote_off") == 0) { if (iv >= 600 && iv <= 3000) settings.boiler_remote_off = iv; }
         else if (strcmp(k, "boiler_remote_sender") == 0)
             snprintf(settings.boiler_remote_sender, sizeof settings.boiler_remote_sender, "%s", v);
+        else if (strcmp(k, "boiler_remote_enabled") == 0) settings.boiler_remote_enabled = (iv == 0 || iv == 1) ? iv : -1;
+        else if (strcmp(k, "boiler_remote_role") == 0) settings.boiler_remote_role = (iv == 0 || iv == 1) ? iv : -1;
         else if (strcmp(k, "dyn_tariff")        == 0) settings.dyn_elec = settings.dyn_gas = iv ? 1 : 0; /* legacy: both */
         else if (strcmp(k, "dyn_elec")          == 0) settings.dyn_elec          = iv ? 1 : 0;
         else if (strcmp(k, "dyn_gas")           == 0) settings.dyn_gas           = iv ? 1 : 0;
@@ -526,6 +532,8 @@ void settings_load(void) {
         else if (strcmp(k, "eflow_bat_inv")         == 0) settings.eflow_bat_inv = atoi(v) ? 1 : 0;
         else if (strcmp(k, "vnc_pass_off")          == 0) settings.vnc_pass_off = iv ? 1 : 0;
         else if (strcmp(k, "ui_theme_before_stock") == 0) settings.ui_theme_before_stock = iv;
+        else if (strcmp(k, "elec_max_w")        == 0) settings.elec_max_w = (iv >= 1000 && iv <= 100000) ? iv : 0;
+        else if (strcmp(k, "notify_quiet_on")       == 0) settings.notify_quiet_on = iv ? 1 : 0;
         else if (strcmp(k, "anim_duration_sec")     == 0) settings.anim_duration_sec = iv;
         else if (strcmp(k, "home_theme")         == 0) settings.home_theme = iv;
         else if (strcmp(k, "home_light_mode")    == 0) settings.home_light_mode = iv;
@@ -1249,6 +1257,8 @@ static void settings_write_file(void) {
     fprintf(f, "boiler_remote_on=%d\n",  settings.boiler_remote_on);
     fprintf(f, "boiler_remote_off=%d\n", settings.boiler_remote_off);
     fprintf(f, "boiler_remote_sender=%s\n", settings.boiler_remote_sender);
+    fprintf(f, "boiler_remote_enabled=%d\n", settings.boiler_remote_enabled);
+    fprintf(f, "boiler_remote_role=%d\n", settings.boiler_remote_role);
     fprintf(f, "dim_elec_max_kwh=%d\n",  settings.dim_elec_max_kwh);
     fprintf(f, "dim_waste_lead_days=%d\n", settings.dim_waste_lead_days);
     fprintf(f, "dim_waste_hour=%d\n",      settings.dim_waste_hour);
@@ -1393,6 +1403,8 @@ static void settings_write_file(void) {
     fprintf(f, "eflow_bat_inv=%d\n", settings.eflow_bat_inv);
     fprintf(f, "vnc_pass_off=%d\n", settings.vnc_pass_off < 0 ? (settings.vnc_pass[0] ? 0 : 1) : settings.vnc_pass_off);
     if (settings.ui_theme_before_stock >= 0) fprintf(f, "ui_theme_before_stock=%d\n", settings.ui_theme_before_stock);
+    fprintf(f, "elec_max_w=%d\n", settings.elec_max_w);
+    fprintf(f, "notify_quiet_on=%d\n", settings.notify_quiet_on < 0 ? (settings.notify_quiet_from != settings.notify_quiet_to) : settings.notify_quiet_on);
     fprintf(f, "anim_duration_sec=%d\n", settings.anim_duration_sec);
     fprintf(f, "home_theme=%d\n", settings.home_theme);
     fprintf(f, "home_light_mode=%d\n", settings.home_light_mode);

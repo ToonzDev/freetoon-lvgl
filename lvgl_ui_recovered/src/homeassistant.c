@@ -53,7 +53,7 @@ static const char * ha_scheme(void) { return ha_is_https() ? "https" : "http"; }
 /* HA's own cert is usually self-signed or from a CA the Toon's 2018 trust store
  * has never heard of, and there is no way to install one from the UI — so skip
  * verification rather than fail every request. */
-static const char * ha_tls_opt(void) { return ha_is_https() ? "-k " : ""; }
+static const char * ha_tls_opt(void) { return ha_is_https() ? CURL_NOVERIFY : ""; }
 
 /* A host string minus scheme, trailing slash and any pasted path. */
 static const char * hostport_of(const char * h, char * out, size_t outsz) {
@@ -181,7 +181,7 @@ int ha_check_login(const char * host, const char * token, char * msg, size_t n) 
     snprintf(cmd, sizeof cmd,
         "/usr/bin/curl -s %s--max-time 8 --connect-timeout 4 -w '\\n%%{http_code}' "
         "-H 'Authorization: Bearer %s' '%s://%s/api/' 2>/dev/null",
-        https ? "-k " : "", tok, https ? "https" : "http", hp);
+        https ? CURL_NOVERIFY : "", tok, https ? "https" : "http", hp);
     FILE * p = popen(cmd, "r");
     if (!p) { snprintf(msg, n, "%s", tr("Kon de test niet starten.", "Could not start the test.")); return -1; }
     char body[512] = "";
@@ -801,7 +801,7 @@ static void reverse_city(double lat, double lon, int person, int want_street,
     if (strcmp(key, geo_key[person]) == 0) { snprintf(out, osz, "%s", geo_city[person]); return; }
     char cmd[400];
     snprintf(cmd, sizeof cmd,
-        "/usr/bin/curl -fsSL -k --max-time 8 -A 'freetoon-lvgl/1.0' "
+        "/usr/bin/curl -fsSL " CURL_NOVERIFY "--max-time 8 -A 'freetoon-lvgl/1.0' "
         "'https://nominatim.openstreetmap.org/reverse?lat=%.5f&lon=%.5f"
         "&format=json&zoom=%d&addressdetails=1'", lat, lon, want_street ? 18 : 14);
     FILE * fp = popen(cmd, "r");
@@ -1034,7 +1034,7 @@ static void poll_life360(void) {
  * https mostly have a self-signed certificate (as wget --no-check-certificate).
  * --anyauth: user:password@ in the URL works with Basic and Digest login
  * (Dafang Hacks' lighttpd asks for Digest; curl only sends Basic unasked). */
-#define CAM_CURL_OPTS "-k --anyauth "
+#define CAM_CURL_OPTS CURL_NOVERIFY "--anyauth "
 
 /* Fetch a fresh snapshot of the configured doorbell camera into
  * DOORBELL_SNAP_PATH (JPEG). Returns 0 on success. */

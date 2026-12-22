@@ -273,7 +273,7 @@ everything usable again; the selected tab is the one that was selected before.
 | Group card with a heading (BROKER, LOGIN) | `ui_form_group_begin()` .. `ui_form_group_end()` | `ui_form.c` |
 | Button row with the "do it" button at the right | `ui_form_buttons()` | `ui_form.c` |
 | Tabs, one page per tab | `ui_tabs_create()`, build each page with `ui_form_begin(t->page[i], ...)` | `ui_form.c` |
-| See all parts at once | sim screen `win_formgrid` (`ui_form_gallery()`) | `ui_form.c` |
+| See all parts at once (every new or changed part is added here in the same change) | sim screen `win_formgrid` (`ui_form_gallery()`), tabs First / Second / List and colour / Card and steps | `ui_form.c` |
 | IP and port fields (stored as one "ip:port" string) | `ui_form_ipport()`; split / join with `hp_split()` / `hp_join()`, for Home Assistant with a protocol `ha_addr_split()` / `ha_addr_join()` | `ui_form.c`, `hostparse.c` |
 | A field with a small pick button at its right (HA entity) | `ui_form_field_btn()`; with a short second field `ui_form_ipport_btn()` | `ui_form.c` |
 | A switch row without a card, label may wrap (inside a block, or a half-width single option) | `ui_form_toggle(f, span, label, on, cb, ud, max_w)` | `ui_form.c` |
@@ -282,20 +282,29 @@ everything usable again; the selected tab is the one that was selected before.
 | Numbered steps (how to make an API key) | `ui_form_steps(f, span, texts, n)` | `ui_form.c` |
 | A choice from a few fixed values (wait times, scale): n equal buttons, label above | `ui_form_choice()`; read with `ui_form_modes_get()`; dim with `ui_form_enable(lv_obj_get_parent(strip), on)` | `ui_form.c` |
 | A slider that only stops at allowed values, with a tick per stop and the text of the stop at the right | `ui_form_stops()` | `ui_form.c` |
+| A number with many steps (an hour, a temperature): a - button, the value and a + button; a held button repeats | `ui_form_stepper()` (+ `ui_form_stepper_cfg(step, tenths)` for 0.5 steps shown as 20.5); read with `ui_form_stepper_get()` | `ui_form.c` |
 | A switch row with a one-line subtitle under its label | `ui_form_toggle_sub()` | `ui_form.c` |
 | A label with a small button at the right (Klok Studio "Instellen") | `ui_form_row_button()` | `ui_form.c` |
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
 | A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |
 | A block heading with a small button at its right ("Toon import") | `ui_form_group_begin_btn()` | `ui_form.c` |
-| A list of things the user manages (calendars): colour bar, name, small tag, "Aanpassen" and a red bin per row; scrolls after `rows` | `ui_form_list()` + `ui_form_list_clear()` / `ui_form_list_add()` | `ui_form.c` |
-| A colour choice: 16 swatches, "Automatisch" and "Geen" | `ui_form_colors()`; read with `ui_form_colors_get()` (swatch, -1 automatic, -2 none) | `ui_form.c` |
+| A list of things the user manages (calendars): colour bar, name, small tag, a pencil and a red bin per row (rows 50 px); grows downwards (build it again with rows = count, at least 3) | `ui_form_list()` (edit_text NULL = pencil) + `ui_form_list_clear()` / `ui_form_list_add()` | `ui_form.c` |
+| Button row with an orange message line between the left buttons and the "do it" button (an error beside the button that caused it) | `ui_form_buttons_msg()` | `ui_form.c` |
+| A question before the X closes a window with input that is not applied | `modal_set_close_ask()` + `ui_form_dialog()` | `screen_settings.c` |
+| A colour choice: 16 swatches (8 px apart), "Automatisch" and "Geen" 12 px below them | `ui_form_colors()`; read with `ui_form_colors_get()` (swatch, -1 automatic, -2 none) | `ui_form.c` |
+| A card with the current choice and a pencil button "Wijzigen" that opens a chooser screen (not a drop-down: a field looks typeable) | `ui_form_card_pick()`, change it with `ui_form_card_pick_set()` | `ui_form.c` |
+| The chooser itself: a list of rows (text, second line, tag, tick) to pick one from; scrolls with a finger and has a column of letter buttons ("A", "B-C", ...) that jump | `ui_form_picklist()` + `_clear()` / `_add()` / `_jump()` / `_show()`, with a search field and filter buttons (`ui_form_choice`, no label: it takes no room) above it | `ui_form.c` |
+| A number with a - button, the value and a + button (an hour of the day: 24 steps, wraps, a held button repeats) | `ui_form_stepper()`, `ui_form_stepper_get/set/step()` | `ui_form.c` |
+| A status text at the top right of a page, left of the X ("Ophalen...", a green spinner while busy, "Bijgewerkt vandaag 13:42", red on a failure) | `ui_page_status_create()` + `ui_page_status_set()`; in Settings windows `modal_status_create()` | `ui_page.c`, `screen_settings.c` |
 | A field with a word on its button ("Kiezen") instead of "..." | `ui_form_field_btn()` widens the button when the text is longer than 3 characters | `ui_form.c` |
 | Self-test of the forms (layout, switches, address round trip) | sim `formstest`, in CI | `sim.c` |
+| The X always closes: every window and full-screen page, after random taps, swipes and popups | sim `closetest [window]`, in CI | `sim.c` |
+| A window fits the screen without scrolling (allow-list `k_scroll_ok`, with the reason per window) | sim `noscrolltest`, in CI | `sim.c` |
 
 ### Things the user adds, edits and removes (pattern, 20 Dec 2026; Agenda)
 A screen that manages a list of things (calendars, later Waste addresses, HA trackers) is built like this:
 1. **The screen has the list** (`ui_form_list`): one row per thing with its colour, a name and a small tag ("HA"), an
-   **Aanpassen** button and a red **bin**. No free input field in the list screen: a green **Agenda toevoegen** button under
+   **pencil** button (edit) and a red **bin**. No free input field in the list screen: a green **Agenda toevoegen** button under
    the list opens the Add window. Nothing in the list screen needs a Save button; every window applies by itself.
 2. **Add window**: the fields and the colour, with **Annuleren** at the left and **Toevoegen** at the right. The X closes it
    too. Other sources (Home Assistant, the ToonStore Agenda app) are buttons in a block "Of kies een andere bron"; a source
@@ -310,11 +319,80 @@ A screen that manages a list of things (calendars, later Waste addresses, HA tra
 6. **Open ... button** (a shortcut to the thing itself, "Open agenda") is bottom right, under the tabs, in the helper colour.
 7. The header switch ("Inschakelen") sits directly left of the X.
 
+### The X always closes (rule, 20 Dec 2026)
+The X of a window or full-screen page always does something that ends in closing. A popup on a window keeps the
+window's header (title, switch, X) on top, so the X still works while the popup is up (`ui_form_dialog` does this).
+A window opened from a window opened from a window still closes one level per X (a real stack in `modal_open`).
+Checked by `closetest`.
+
+### Closing with input that is not applied (rule, 20 Dec 2026; Agenda toevoegen / aanpassen)
+An Add or Edit window whose fields or colour were changed asks before the X closes it (`modal_set_close_ask`).
+Nothing changed: the X closes at once. The question is a `ui_form_dialog`, like every confirm popup:
+- title "Stoppen met toevoegen?" / "Stoppen met aanpassen?", one or two short lines on what is lost;
+- the "stay" button at the left: "Verder met toevoegen" / "Verder met aanpassen";
+- the "go" button at the right, red because input is lost: "Sluiten zonder toevoegen" / "Sluiten zonder toepassen".
+A second tap on the X while the question is up closes the window. (The layout editors ask the same with three
+buttons, because they can also apply from there: "Wijzigingen toepassen", "Verder bewerken", "Behoud oude indeling".)
+
+### No scrolling (rule, 20 Dec 2026)
+A window fits the screen on Toon 1 and Toon 2 without a swipe. The window keeps 12 px under its last control
+(it was 40, which made "Open agenda" on a Toon 1 need a swipe). A window that scrolls by design is on the
+allow-list of `noscrolltest` with its reason. A list that grows (more calendars than fit) scrolls inside its tab,
+not the whole window.
+
+### Room between targets (rule, section 3)
+At least 8 px between two things you can tap, also between rows of swatches. A row of buttons under a group of
+other targets (Automatisch / Geen under the colours) gets 12 px.
+### Choosing from a long list (pattern, 20 Dec 2026; Afval)
+A list of more than about 10 things (the 53 waste collectors) is not a drop-down. The screen shows a card with the
+current choice and a pencil button "Wijzigen" (`ui_form_card_pick`); the button opens a full window:
+1. A search field, then filter buttons that say what the things ask for ("Postcode (8)", "Kalendernummer (4)", counts in
+   the label), then one line of grey text that explains the list (here: these are websites, not names of municipalities).
+2. "None of these, use my own link" is the last filter button ("Eigen link"), not a card above the list: the list gets
+   the room. That button swaps the list for an explanation and a green button "Eigen link gebruiken". The list
+   (`ui_form_picklist`) has a small tag per row for what it asks for, the current one is ticked, and the best default comes
+   first and pinned, with a second line ("Werkt voor de meeste gemeentes").
+   A column of letter buttons at the right ("A", "B-C", "D-G" ...) jumps to the first name that starts there: crossing 50
+   rows with a thumb is hard, and a long list that is alphabetical should always have it. Typing in the search field
+   leaves the "Eigen link" button and shows the list again.
+3. A tap on a row or the card chooses and closes the window; the screen behind rebuilds with the fields of the choice
+   only. What was typed is kept. The X closes without choosing.
+4. The list is never waited for. It is kept in the volatile part of the Toon (`/tmp/waste_providers.json`: no flash wear, gone
+   after a reboot) and is only needed while configuring, so it is fetched on a thread when there is no copy (once per boot, or
+   when the copy is older than 14 days) and on "Opnieuw proberen". Until it arrives the window is open at once with the page
+   greyed and a spinner with "Afvalverwerkers laden..." at the top right; it rebuilds itself when the list is in. When it
+   cannot be loaded at all the card still shows what is stored, with an orange line and "Opnieuw proberen".
+
+### Status at the top right (pattern, 20 Dec 2026)
+A window that fetches something shows it as the Update screen does, in the header left of the X: "Ophalen..." with a green
+spinner while a fetch runs (also right after Opslaan), "Bijgewerkt vandaag 13:42" (grey) when it worked, a red line when it
+failed. One status for the whole window, not per tab; a window timer (not `modal_timer`, which a nested window's close stops)
+refreshes it every second.
+
 ### Fixed values instead of free sliders (rule, 18 Dec 2026)
 A setting that only makes sense at a few values (a wait time, a brightness in steps, a scale) does not get a
 free slider or an input box: up to 8 values are buttons (`ui_form_choice`), more are a slider with stops
 (`ui_form_stops`, a tick per stop). A stored value that is not one of the stops is kept until the user taps
 a button (no button lit) or drags the slider (the slider stands on the nearest stop).
+
+### Quiet hours (rule, 21 Dec 2026; Geluid and Meldingen)
+A block "Stille uren voor <wat>" has a switch "Stille uren gebruiken" and, under it, **Van** and **Tot** as `ui_form_stepper`
+(an hour, 23:00 is followed by 00:00). Switched off, the two steppers are greyed and the times are kept. The block is the same
+in both windows; it shows Van and Tot side by side when it is as wide as the form, and one under the other in a half block.
+No explanation text: the switch and the two times say it. Notifications keep `notify_quiet_from/to` and have a new
+`notify_quiet_on` (-1 = not set: on when the two times differ, which is how it worked before).
+
+### Choosing from a list that is long or comes from outside (rule, 21 Dec 2026)
+A drop-down is not used on a Toon (small, hard to scroll). A choice from a few fixed values is `ui_form_choice` (buttons); a choice
+from a list the Toon does not know beforehand (the Homey relays, a place) is a read-only field with a **Kiezen** / **Zoeken**
+button that opens a list on its own screen; a tap on a row picks it. Examples: Ventilatie via Homey (relay 1 and 2), Weer > Plaats.
+
+### Screen style and operating system (21 Dec 2026)
+The window **Stijl en besturingssysteem** (tile "Stijl en systeem") has three cards with a small screenshot (Tegel-stijl, Oude
+Toon-stijl and the original Toon screen, on ReToon the ReToon screen), a block **Besturingssysteem** (Eneco original or ReToon)
+and a block **Bootkiezer** with a drawing of the boot picker. The style popups are the ones the Scherm window had ("Ga naar Oude
+Toon-stijl?"). The screenshots are in `docs/ui-polish/thumbs/`; `tools/gen_ui_thumbs.py` turns them into `ui_thumbs.c` (indexed
+images, about 14 KB each on a Toon 1).
 
 ### Greyed because of a switch above (rule, 18 Dec 2026)
 What depends on a switch is greyed with `ui_form_enable()` (one opacity on the block plus an invisible object that swallows taps; it never sets LV_STATE_DISABLED on every control inside, which makes all their theme transitions run at once and flicker; ask `ui_form_is_off()` whether a control is dimmed), not hidden: auto-dim off greys its wait time, return

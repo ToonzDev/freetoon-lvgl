@@ -177,7 +177,18 @@ static void watchdog(time_t now) {
             from, silence, safe / 100.0, rc == 0 && strstr(body, "ok") ? "ok" : "FAILED");
 }
 
+int boiler_remote_enabled(void) {
+    if (settings.boiler_remote_enabled >= 0) return settings.boiler_remote_enabled;
+    return settings.boiler_remote_host[0] || settings.boiler_remote_sender[0];
+}
+int boiler_remote_role(void) {
+    if (settings.boiler_remote_role >= 0) return settings.boiler_remote_role;
+    return !settings.boiler_remote_host[0] && settings.boiler_remote_sender[0];
+}
+
 int boiler_remote_heartbeat(const char * peer_ip, const char * body) {
+    /* Switched off in the window (explicitly: an old setup that never saved it keeps answering). */
+    if (settings.boiler_remote_enabled == 0) return -2;
     /* Only from the room Toon set here: required on ReToon, where the heartbeat drives
      * toon-boilerd; on stock checked when set. */
     const char * allowed = settings.boiler_remote_sender;
@@ -243,7 +254,7 @@ static void * thread_fn(void * arg) {
         watchdog(now);
         apply_remote(now);
         const char * host = settings.boiler_remote_host;
-        int configured = host[0] && boiler_remote_host_ok(host);
+        int configured = settings.boiler_remote_enabled != 0 && boiler_remote_role() == 0 && host[0] && boiler_remote_host_ok(host);
         pthread_mutex_lock(&g_mtx);
         g_st.configured = configured;
         pthread_mutex_unlock(&g_mtx);

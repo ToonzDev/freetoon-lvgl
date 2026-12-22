@@ -710,3 +710,32 @@ int zw_remove_failed(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id) {
     if (zw_sync_node_list(ser, ctrl) != 0) ctrl->store_dirty = 1;
     return st == 1 ? 0 : st == 0 ? -2 : -1;
 }
+
+int zw_node_health(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, int *sent_out, long *avg_ms_out) {
+    if (sent_out) *sent_out = 0;
+    if (avg_ms_out) *avg_ms_out = -1;
+    if (node_id < 1 || node_id > ZW_MAX_NODES || node_id == ctrl->node_id || !ctrl->nodes[node_id].present) return -1;
+    if (!ctrl->nodes[node_id].listening) return -1;                    /* a sleeping node cannot answer */
+    if (ctrl->mgmt_mode != ZW_MGMT_NONE || ctrl->heal_next) return -1;   /* one thing at a time */
+    const uint8_t nop[1] = { 0x00 };
+    int ok = 0, sent = 0, miss_run = 0;
+    long total_ms = 0;
+    for (int i = 0; i < ZW_HEALTH_TRIES; i++) {
+        long t0 = zw_now_ms();
+        int r = zw_send_data(ser, ctrl, node_id, nop, sizeof nop);
+        long dt = zw_now_ms() - t0;
+        sent++;
+        if (r == 0) { ok++; total_ms += dt; miss_run = 0; }
+        else if (++miss_run >= 3) break;                                 /* gone: not a minute of 6 s timeouts */
+        long until = zw_now_ms() + 150;                                  /* a short pause, and let reports in */
+        while (zw_now_ms() < until)
+            if (zw_serial_poll(ser, 50) < 0) break;
+    }
+    /* every try that was not made after an early stop counts as missed */
+    int health = ok * 10 / ZW_HEALTH_TRIES;
+    if (sent_out) *sent_out = sent;
+    if (avg_ms_out) *avg_ms_out = ok ? total_ms / ok : -1;
+    fprintf(stderr, "[zw] health of node %u: %d/10 (%d of %d NOPs delivered, %ld ms on average)\n",
+            node_id, health, ok, sent, ok ? total_ms / ok : -1L);
+    return health;
+}

@@ -71,9 +71,6 @@
 
 static lv_obj_t * sw_dim_wx;
 static lv_obj_t * sw_forecast_mode, * sw_weather_feel, * sw_dim_place;
-static lv_obj_t * sw_dim_waste;
-static lv_obj_t * sl_waste_lead, * lbl_waste_lead;
-static lv_obj_t * sl_waste_hour, * lbl_waste_hour;
 static void on_dim_wx_change(lv_event_t * e) {
     settings.show_dim_weather = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
 }
@@ -144,6 +141,8 @@ static void on_dim_place_change(lv_event_t * e) {
  * thread they froze the screen. wx_apply_finish then applies the result on the
  * UI thread, also when the window was closed meanwhile (its own lv_timer, not
  * the modal timer); the widgets are only touched while they still exist. */
+static int g_wx_picked = 0;              /* the id field holds a place chosen from the list (the place picker, below) */
+static int g_wx_picked_id = 0;
 static lv_obj_t * ta_wx_city = NULL;
 static lv_obj_t * ta_wx_id   = NULL;
 static lv_obj_t * ta_wx_lat  = NULL;
@@ -299,6 +298,7 @@ static void on_weather_apply(lv_event_t * e) {
     g_wx.do_coords  = have_coords && !coords_bad && coords_changed;
     g_wx.la = la; g_wx.lo = lo;
     g_wx.do_city    = city_changed && settings.weather_location[0];
+    if (g_wx_picked && g_wx.field_id == g_wx_picked_id) g_wx.do_city = g_wx.do_coords = 0;   /* a place from the list: keep what was chosen */
     snprintf(g_wx.city, sizeof g_wx.city, "%s", settings.weather_location);
     g_wx.gid_c = g_wx.gid_n = 0;
     g_wx_busy = 1;
@@ -313,22 +313,6 @@ static void on_weather_apply(lv_event_t * e) {
         g_wx_done = 0;
         wx_apply_finish();
     }
-}
-static void on_dim_waste_change(lv_event_t * e) {
-    settings.show_dim_waste = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
-    waste_ensure_started();
-}
-static void on_waste_lead_change(lv_event_t * e) {
-    int v = lv_slider_get_value(lv_event_get_target(e));
-    settings.dim_waste_lead_days = v;
-    if (v == 0)      lv_label_set_text(lbl_waste_lead, tr("uit", "off"));
-    else if (v == 1) lv_label_set_text(lbl_waste_lead, tr("vanaf 1 dag vooraf", "from 1 day ahead"));
-    else             lv_label_set_text_fmt(lbl_waste_lead, tr("vanaf %d dagen vooraf", "from %d days ahead"), v);
-}
-static void on_waste_hour_change(lv_event_t * e) {
-    int v = lv_slider_get_value(lv_event_get_target(e));
-    settings.dim_waste_hour = v;
-    if (lbl_waste_hour) lv_label_set_text_fmt(lbl_waste_hour, "%02d:00", v);
 }
 static void on_auto_brightness_change(lv_event_t * e) {
     int on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
@@ -504,6 +488,11 @@ static const int  IDLE_S[6]  = { 10, 20, 30, 60, 120, 300 };
 static const char * const IDLE_N[6] = { "10 s", "20 s", "30 s", "1 min", "2 min", "5 min" };
 static const int  HOME_S[6]  = { 10, 30, 60, 120, 300, 600 };
 static const char * const HOME_N[6] = { "10 s", "30 s", "1 min", "2 min", "5 min", "10 min" };
+/* electricity connection: the most it can deliver, in W (phases x 230 V x amps); 0 = nothing chosen, counts as 1x35 A */
+#define ELEC_N 7
+static const int  ELEC_W[ELEC_N] = { 5750, 8050, 17250, 24150, 34500, 43470, 55200 };
+static const char * const ELEC_NAMES[ELEC_N] = {
+    "1x25 A", "1x35 A", "3x25 A", "3x35 A", "3x50 A", "3x63 A", "3x80 A" };
 static const int  SCALE_K[8] = { 5, 10, 15, 20, 30, 40, 50, 100 };
 static const char * const SCALE_N[8] = { "5 kWh", "10 kWh", "15 kWh", "20 kWh", "30 kWh", "40 kWh", "50 kWh", "100 kWh" };
 /* brightness: the stored value is 0..1000 (the backlight scale); the screen shows percent. Active: 10..100 %
@@ -514,7 +503,7 @@ static char act_txt[ACT_N][8], dim_txt[DIM_N][8];
 static const char * act_p[ACT_N], * dim_p[DIM_N];
 
 static lv_obj_t * d_sw_idle, * d_ch_idle, * d_sw_home, * d_ch_home;
-static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale;
+static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale, * d_ch_elec, * d_elec_note;
 
 static int idx_of(const int * a, int n, int v) {
     for (int i = 0; i < n; i++) if (a[i] == v) return i;
@@ -562,100 +551,33 @@ static void on_d_bars(lv_event_t * e) {
     on_dim_bars_change(e);
     disp_refresh();
 }
+/* the text right of "Elektra aansluiting": what a full bar means now (also while nothing is chosen) */
+static void elec_note_text(char * b, size_t bsz) {
+    char kw[16];
+    int w = (int)(energy_full_w() + 0.5f);
+    snprintf(kw, sizeof kw, "%d,%02d", w / 1000, (w % 1000) / 10);
+    char * c = kw + strlen(kw) - 1;
+    while (c > kw && *c == '0') *c-- = 0;                  /* 5,75  8,05  34,5  55,2 */
+    if (*c == ',') *c = 0;
+    snprintf(b, bsz, tr("Volle balk bij %s kW", "Full bar at %s kW"), kw);
+}
+static void elec_note_update(void) {
+    char b[120];
+    if (!d_elec_note) return;
+    elec_note_text(b, sizeof b);
+    lv_label_set_text(d_elec_note, b);
+    lv_obj_align(d_elec_note, LV_ALIGN_TOP_RIGHT, 0, SY(2));
+}
+static void on_d_elec(lv_event_t * e) {
+    int i = ui_form_modes_get(lv_event_get_target(e));
+    if (i >= 0 && i < ELEC_N) { settings.elec_max_w = ELEC_W[i]; settings_save(); elec_note_update(); }
+}
 static void on_d_scale(lv_event_t * e) {
     int i = ui_form_modes_get(lv_event_get_target(e));
     if (i >= 0 && i < 8) { settings.dim_elec_max_kwh = SCALE_K[i]; settings_save(); }
 }
 
-/* ---- home screen style: tiles (freetoon) or the old Toon look; both are freetoon ---- */
-static void style_apply_settings(int stock) {
-    if (stock) {
-        if (settings.home_theme != 1) settings.ui_theme_before_stock = settings.ui_theme;   /* put back on the way back */
-        settings.home_theme = 1;
-        settings.ui_theme = UI_THEME_LIGHT;          /* the old look is light */
-        settings.home_light_mode = 1;
-    } else {
-        settings.home_theme = 0;
-        if (settings.ui_theme_before_stock >= 0) {
-            settings.ui_theme = settings.ui_theme_before_stock;
-            settings.home_light_mode = (settings.ui_theme == UI_THEME_LIGHT);
-        }
-        settings.ui_theme_before_stock = -1;
-    }
-}
-static void style_switch(int stock) {
-    style_apply_settings(stock);
-    settings_save();
-    screen_settings_close_modals();
-    scr_light_mode = -1;
-    ui_apply_home_theme();                           /* swap the home screens ... */
-    ui_refresh_theme();                              /* ... in the colours of the theme now set */
-    ui_go_home();                                    /* and show it at once */
-}
-static void on_style_yes(lv_event_t * e) {
-    style_switch((int)(intptr_t)lv_event_get_user_data(e));
-}
-static void on_style_go(lv_event_t * e) {
-    int stock = (int)(intptr_t)lv_event_get_user_data(e);
-    if (stock)
-        ui_form_dialog(cur_modal,
-            tr("Ga naar Oude Toon-stijl?", "Go to the old Toon style?"),
-            tr("Het hoofdscherm krijgt lichte kaarten, zoals de oude Toon. Dit is nog steeds freetoon.\n\n"
-               "Je gaat meteen naar het nieuwe hoofdscherm. Het kleurthema is Licht zolang je de oude stijl gebruikt.",
-               "The home screen gets light cards, like the old Toon. This is still freetoon.\n\n"
-               "You go to the new home screen at once. The colour theme is Light while you use the old style."),
-            tr("Blijf bij Tegel-stijl", "Stay with Tile style"), tr("Ga naar Oude Toon-stijl", "Go to old Toon style"),
-            0, on_style_yes, (void *)(intptr_t)1);
-    else
-        ui_form_dialog(cur_modal,
-            tr("Ga naar Tegel-stijl?", "Go to the tile style?"),
-            tr("Het hoofdscherm wordt weer het freetoon-hoofdscherm met tegels. Dit is nog steeds freetoon.\n\n"
-               "Je gaat meteen naar dat scherm. Je eigen kleurthema komt terug.",
-               "The home screen becomes the freetoon tile home screen again. This is still freetoon.\n\n"
-               "You go to that screen at once. Your own colour theme comes back."),
-            tr("Blijf bij Oude Toon-stijl", "Stay with old Toon style"), tr("Ga naar Tegel-stijl", "Go to tile style"),
-            0, on_style_yes, (void *)(intptr_t)0);
-}
-
-/* One of the two styles in the Hoofdscherm block: title, "in gebruik" tag, what it is, and the button to go there
- * (only for the style that is not in use). */
-static void style_col(ui_form_t * g, int stock, int active, const char * title, const char * desc, const char * btn) {
-    int x, w;
-    lv_obj_t * par = ui_form_custom(g, 1, 122, &x, &w);
-    int y = g->y;
-    lv_obj_t * t = lv_label_create(par);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(t, SF(18), 0);
-    lv_label_set_text(t, title);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
-    if (active) {
-        lv_obj_t * tag = lv_label_create(par);
-        lv_obj_set_style_text_color(tag, lv_color_hex(UI_OK), 0);
-        lv_obj_set_style_text_font(tag, SF(14), 0);
-        lv_label_set_text(tag, tr("in gebruik", "in use"));
-        lv_label_set_long_mode(tag, LV_LABEL_LONG_CLIP);
-        lv_obj_set_width(tag, SX(120));
-        lv_obj_set_style_text_align(tag, LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_align(tag, LV_ALIGN_TOP_LEFT, SX(x + w - 120), SY(y + 4));
-    }
-    lv_obj_t * d = lv_label_create(par);
-    lv_obj_set_style_text_color(d, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(d, SF(14), 0);
-    lv_obj_set_width(d, SX(w));
-    lv_label_set_long_mode(d, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(d, desc);
-    lv_obj_align(d, LV_ALIGN_TOP_LEFT, SX(x), SY(y + 30));
-    if (!active) {
-        lv_obj_t * b = lv_btn_create(par);
-        lv_obj_set_size(b, SX(w < 320 ? w : 320), SY(40));
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x), SY(y + 78));
-        lv_obj_add_event_cb(b, on_style_go, LV_EVENT_CLICKED, (void *)(intptr_t)stock);
-        lv_obj_t * l = lv_label_create(b);
-        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_text(l, btn);
-        lv_obj_center(l);
-    }
-}
+void ui_style_apply_settings(int stock);   /* settings_uimode.c: the home screen style moved to the window Stijl en besturingssysteem */
 
 static void disp_page_look(lv_obj_t * pg, int W) {
     ui_form_t f = ui_form_begin(pg, 0, 0, W);
@@ -675,19 +597,6 @@ static void disp_page_look(lv_obj_t * pg, int W) {
     ui_form_choice(&gt, 1, "Taal / Language", lang_names, 2, settings.language == LANG_EN ? 0 : 1, on_language_mode, NULL);
     ui_form_row_button(&gt, 1, tr("Klok Studio", "Clock Studio"), tr("Instellen", "Configure"), on_clockstudio_open, NULL);
     ui_form_group_end(&gt);
-    ui_form_cols(&f, 1);
-    ui_form_t gh = ui_form_group_begin(&f, 1, tr("HOOFDSCHERM", "HOME SCREEN"));
-    ui_form_cols(&gh, 2);
-    int stock = settings.home_theme == 1;
-    style_col(&gh, 0, !stock, tr("Tegel-stijl", "Tile style"),
-              tr("Donkere tegels die je zelf indeelt (tegeleditor en tegelinhoud).",
-                 "Dark tiles that you arrange yourself (tile editor and tile content)."),
-              tr("Ga naar Tegel-stijl", "Go to tile style"));
-    style_col(&gh, 1, stock, tr("Oude Toon-stijl", "Old Toon style"),
-              tr("Lichte kaarten in 4 pagina's, zoals de oude Toon. Wisselen met lang indrukken.",
-                 "Light cards in 4 pages, like the old Toon. Change a card with a long press."),
-              tr("Ga naar Oude Toon-stijl", "Go to old Toon style"));
-    ui_form_group_end(&gh);
     ui_form_end(&f);
 }
 
@@ -762,8 +671,19 @@ static void disp_page_usage(lv_obj_t * pg, int W) {
                          "The Energy tile briefly shows how much the usage jumps: ~120 W ON or OFF."));
     ui_form_group_end(&g2);
     ui_form_cols(&f, 1);
-    ui_form_t g3 = ui_form_group_begin(&f, 1, tr("SCHAAL STROOM DAGTOTAAL", "ELECTRICITY DAY TOTAL SCALE"));
-    d_ch_scale = ui_form_choice(&g3, 1, tr("Volle balk bij", "Full bar at"), SCALE_N, 8,
+    ui_form_t g3 = ui_form_group_begin(&f, 1, tr("SCHALEN", "SCALES"));
+    /* nothing chosen yet (elec_max_w 0) counts as 1x35 A for the bars, but no button is lit */
+    d_ch_elec = ui_form_choice(&g3, 1, tr("Elektra aansluiting", "Electricity connection"),
+                               ELEC_NAMES, ELEC_N, idx_of(ELEC_W, ELEC_N, settings.elec_max_w), on_d_elec, NULL);
+    {   /* what a full bar means now: grey text at the right end of the label row, inside the choice's box */
+        char note0[120]; elec_note_text(note0, sizeof note0);
+        d_elec_note = lv_label_create(lv_obj_get_parent(d_ch_elec));
+        lv_obj_set_style_text_color(d_elec_note, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(d_elec_note, SF(14), 0);
+        lv_label_set_text(d_elec_note, note0);
+        lv_obj_align(d_elec_note, LV_ALIGN_TOP_RIGHT, 0, SY(2));
+    }
+    d_ch_scale = ui_form_choice(&g3, 1, tr("Volle balk stroom dagtotaal", "Full bar electricity day total"), SCALE_N, 8,
                                 idx_of(SCALE_K, 8, settings.dim_elec_max_kwh > 0 ? settings.dim_elec_max_kwh : 15), on_d_scale, NULL);
     ui_form_group_end(&g3);
     ui_form_end(&f);
@@ -781,8 +701,8 @@ void open_display_modal(lv_event_t * e) {
     names[0] = tr("Uiterlijk", "Appearance"); names[1] = tr("Dimmen", "Dimming");
     names[2] = tr("Dimscherm", "Dim screen");  names[3] = tr("Verbruik", "Usage");
     d_sw_idle = d_ch_idle = d_sw_home = d_ch_home = d_st_act = d_st_dim = d_sw_auto = NULL;
-    d_sw_bars = d_sw_vert = d_ch_scale = NULL;
-    ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 6, names, 4);
+    d_sw_bars = d_sw_vert = d_ch_scale = d_ch_elec = d_elec_note = NULL;
+    ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 4);   /* + the window's bottom room: no scrolling */
     disp_page_look(g_disp_tabs.page[0], W);
     disp_page_dim(g_disp_tabs.page[1], W);
     disp_page_dimscreen(g_disp_tabs.page[2], W);
@@ -792,222 +712,198 @@ void open_display_modal(lv_event_t * e) {
 }
 
 
-/* Radar mode dropdown: the event's user data is the setting it changes. The
- * radar views read the setting every second, so no rebuild is needed. */
+/* Radar mode: three buttons; the event's user data is the setting it changes. The radar views read the setting
+ * every second, so no rebuild is needed. 0 = still, 1 = animated, 2 = animated when rain is expected. */
 static void on_radar_mode(lv_event_t * e) {
     int * mode = lv_event_get_user_data(e);
-    *mode = (int)lv_dropdown_get_selected(lv_event_get_target(e));
+    *mode = ui_form_modes_get(lv_event_get_target(e));
     settings_save();
 }
-static void radar_mode_dd(lv_obj_t * row, int * mode) {
-    lv_obj_t * dd = lv_dropdown_create(row);
-    lv_dropdown_set_options(dd, tr("Stilstaand\nBewegend\nBewegend bij regen",
-                                   "Still\nAnimated\nAnimated when rain is expected"));
-    lv_dropdown_set_selected(dd, (uint16_t)(*mode >= 0 && *mode <= 2 ? *mode : 0));
-    lv_obj_set_width(dd, SX(300));
-    lv_obj_align(dd, LV_ALIGN_RIGHT_MID, SX(-12), 0);
-    lv_obj_add_event_cb(dd, on_radar_mode, LV_EVENT_VALUE_CHANGED, mode);
+
+/* ---- the place picker: type a name, tap the place in the list ----
+ * "Zoeken" in the Plaats tab opens it with the typed name. The search (HTTP, up to 15 s) runs on a worker thread; the
+ * list is filled on the UI thread when it is done, if the picker is still open. A tap on a place fills the city, the
+ * Buienradar id and the coordinates in the Plaats tab and closes the picker; "Toepassen" then stores them without
+ * looking the name up again (g_wx_picked), so a place in Belgium or a village with a common name stays what was chosen. */
+#define PS_MAX 6
+static weather_place_t g_ps_res[PS_MAX];
+static int g_ps_n = 0, g_ps_busy = 0;
+static volatile int g_ps_done = 0;
+static char g_ps_query[64];
+static lv_obj_t * ps_ta = NULL, * ps_list = NULL, * ps_msg = NULL;
+
+static void ps_delete(lv_event_t * e) { (void)e; ps_ta = ps_list = ps_msg = NULL; }
+static void on_ps_pick(lv_event_t * e) {
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= g_ps_n) return;
+    const weather_place_t * p = &g_ps_res[i];
+    char b[24];
+    if (ta_wx_city) lv_textarea_set_text(ta_wx_city, p->name);
+    snprintf(b, sizeof b, "%d", p->id);
+    if (ta_wx_id) lv_textarea_set_text(ta_wx_id, b);
+    snprintf(b, sizeof b, "%.4f", p->lat);
+    if (ta_wx_lat) lv_textarea_set_text(ta_wx_lat, b);
+    snprintf(b, sizeof b, "%.4f", p->lon);
+    if (ta_wx_lon) lv_textarea_set_text(ta_wx_lon, b);
+    g_wx_picked = 1;
+    g_wx_picked_id = p->id;
+    modal_close(NULL);                   /* the picker; the weather window stays */
+}
+static void ps_show(void) {
+    if (!ps_list) return;
+    lv_obj_clean(ps_list);
+    for (int i = 0; i < g_ps_n; i++) {
+        lv_obj_t * b = lv_btn_create(ps_list);
+        lv_obj_set_size(b, lv_pct(100), SY(44));
+        lv_obj_set_style_bg_color(b, lv_color_hex(THEME_ROW_BG), 0);
+        lv_obj_set_style_radius(b, 8, 0);
+        lv_obj_add_event_cb(b, on_ps_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t * l = lv_label_create(b);
+        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(l, SF(16), 0);
+        lv_label_set_text(l, g_ps_res[i].name);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, SX(4), 0);
+        lv_obj_t * c = lv_label_create(b);
+        lv_obj_set_style_text_color(c, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(c, SF(14), 0);
+        lv_label_set_text(c, g_ps_res[i].cc);
+        lv_obj_align(c, LV_ALIGN_RIGHT_MID, SX(-4), 0);
+    }
+    if (ps_msg) lv_label_set_text(ps_msg, g_ps_n ? tr("Tik op je plaats.", "Tap your place.")
+                                                 : tr("Geen plaats gevonden. Controleer de spelling.", "No place found. Check the spelling."));
+}
+static void * ps_thread(void * arg) {
+    (void)arg;
+    g_ps_n = weather_search(g_ps_query, g_ps_res, PS_MAX);
+    __atomic_store_n(&g_ps_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+static void ps_poll_cb(lv_timer_t * t) {
+    if (!__atomic_load_n(&g_ps_done, __ATOMIC_ACQUIRE)) return;
+    lv_timer_del(t);
+    g_ps_done = 0; g_ps_busy = 0;
+    ps_show();
+}
+static void ps_search(void) {
+    if (g_ps_busy || !ps_ta) return;
+    snprintf(g_ps_query, sizeof g_ps_query, "%s", lv_textarea_get_text(ps_ta));
+    if (!g_ps_query[0]) return;
+    g_ps_busy = 1; g_ps_n = 0;
+    if (ps_list) lv_obj_clean(ps_list);
+    if (ps_msg) lv_label_set_text(ps_msg, tr("Bezig met zoeken...", "Searching..."));
+    pthread_t t;
+#ifdef SIM
+    if (0) {                             /* the sim has no network: the fake answer comes at once */
+#else
+    if (pthread_create(&t, NULL, ps_thread, NULL) == 0) {
+#endif
+        pthread_detach(t);
+        lv_timer_create(ps_poll_cb, 200, NULL);
+    } else {
+        ps_thread(NULL);                 /* no thread (the web build): search inline */
+        g_ps_done = 0; g_ps_busy = 0;
+        ps_show();
+    }
+}
+static void on_ps_search(lv_event_t * e) { (void)e; ps_search(); }
+static void on_ps_ready(lv_event_t * e) { (void)e; ps_search(); }          /* the keyboard's OK key */
+
+void open_weather_picker(lv_event_t * e) {
+    (void)e;
+    g_modal_wide = 1;
+    lv_obj_t * p = modal_open(tr("Plaats zoeken", "Find your place"), 480);
+    lv_obj_add_event_cb(p, ps_delete, LV_EVENT_DELETE, NULL);
+    ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
+    lv_obj_t * btn = NULL;
+    ps_ta = ui_form_field_btn(&f, 1, tr("Naam van de plaats", "Name of the place"), tr("Zoeken", "Search"), on_ps_search, NULL, &btn);
+    lv_textarea_set_one_line(ps_ta, true);
+    lv_textarea_set_text(ps_ta, ta_wx_city ? lv_textarea_get_text(ta_wx_city) : "");
+    lv_obj_add_event_cb(ps_ta, on_ps_ready, LV_EVENT_READY, NULL);
+    ps_msg = ui_form_note(&f, "");
+    int x, w;
+    lv_obj_t * par = ui_form_custom(&f, 1, 6 * 48, &x, &w);
+    ps_list = lv_obj_create(par);
+    lv_obj_remove_style_all(ps_list);
+    lv_obj_set_size(ps_list, SX(w), SY(6 * 48 - 4));
+    lv_obj_align(ps_list, LV_ALIGN_TOP_LEFT, SX(x), SY(f.y));
+    lv_obj_set_flex_flow(ps_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(ps_list, SY(4), 0);
+    lv_obj_set_scroll_dir(ps_list, LV_DIR_VER);
+    ui_form_end(&f);
+    g_ps_n = 0;
+    if (ps_ta && lv_textarea_get_text(ps_ta)[0]) ps_search();     /* the typed name is searched at once */
+}
+
+static ui_tabs_t g_wxw_tabs;
+
+static void on_wx_search_btn(lv_event_t * e) { open_weather_picker(e); }
+#ifdef SIM
+void settings_weather_sim_tab(int i) { ui_tabs_select(&g_wxw_tabs, i); }
+#endif
+
+static void wx_page_show(lv_obj_t * pg, int W) {
+    static const char * const radar_names[3] = { "Stil", "Beweegt", "Bij regen" };
+    static const char * const radar_names_en[3] = { "Still", "Moving", "In rain" };
+    const char * const * rn = settings.language == LANG_EN ? radar_names_en : radar_names;
+    ui_form_t f = ui_form_begin(pg, 0, 0, W);
+    ui_form_cols(&f, 2);
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("DIMSCHERM", "DIM SCREEN"));
+    sw_dim_wx = ui_form_toggle(&g1, 1, tr("Weer tonen", "Show weather"), settings.show_dim_weather, on_dim_wx_change, NULL, 0);
+    sw_dim_place = ui_form_toggle(&g1, 1, tr("Plaats tonen", "Show place"), settings.show_dim_place, on_dim_place_change, NULL, 0);
+    sw_forecast_mode = ui_form_toggle(&g1, 1, tr("5-daagse verwachting", "5-day forecast"), settings.forecast_mode == FORECAST_DAILY,
+                                      on_forecast_mode_change, NULL, 0);
+    sw_weather_feel = ui_form_toggle(&g1, 1, tr("Gevoelstemperatuur", "Feel temperature"), settings.weather_use_feel, on_weather_feel_change, NULL, 0);
+    ui_form_group_end(&g1);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("RADAR", "RADAR"));
+    int mt = settings.radar_tile_mode, md = settings.radar_dim_mode;
+    ui_form_choice(&g2, 1, tr("Radar op het thuisscherm", "Radar on the home screen"), rn, 3, mt >= 0 && mt <= 2 ? mt : 0,
+                   on_radar_mode, &settings.radar_tile_mode);
+    ui_form_choice(&g2, 1, tr("Radar op het dimscherm", "Radar on the dim screen"), rn, 3, md >= 0 && md <= 2 ? md : 0,
+                   on_radar_mode, &settings.radar_dim_mode);
+    ui_form_group_end(&g2);
+    ui_form_end(&f);
+}
+
+static void wx_page_place(lv_obj_t * pg, int W) {
+    ui_form_t f = ui_form_begin(pg, 0, 0, W);
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("ZOEK JE PLAATS", "FIND YOUR PLACE"));
+    ta_wx_city = ui_form_field_btn(&g1, 1, tr("Plaats", "Place"), tr("Zoeken", "Search"), on_wx_search_btn, NULL, NULL);
+    lv_textarea_set_one_line(ta_wx_city, true);
+    lv_textarea_set_text(ta_wx_city, settings.weather_location);
+    ui_form_note(&g1, tr("Zoeken vult het Buienradar-id, de breedtegraad en de lengtegraad in.", "Searching fills in the Buienradar id, latitude and longitude."));
+    ui_form_group_end(&g1);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("GEGEVENS VAN DE PLAATS", "DATA OF THE PLACE"));
+    ui_form_cols(&g2, 3);
+    ta_wx_id = ui_form_field(&g2, 1, tr("Buienradar-id", "Buienradar id"), 0);
+    lv_textarea_set_accepted_chars(ta_wx_id, "0123456789");
+    { char b[16]; snprintf(b, sizeof b, "%d", settings.weather_location_id); lv_textarea_set_text(ta_wx_id, b); }
+    ta_wx_lat = ui_form_field(&g2, 1, tr("Breedtegraad", "Latitude"), 0);
+    lv_textarea_set_accepted_chars(ta_wx_lat, "0123456789.-");
+    lv_textarea_set_text(ta_wx_lat, settings.weather_lat);
+    ta_wx_lon = ui_form_field(&g2, 1, tr("Lengtegraad", "Longitude"), 0);
+    lv_textarea_set_accepted_chars(ta_wx_lon, "0123456789.-");
+    lv_textarea_set_text(ta_wx_lon, settings.weather_lon);
+    ui_form_group_end(&g2);
+    ui_form_cols(&f, 1);
+    ui_form_btn_t bt[1] = { { tr("Toepassen", "Apply"), 200, on_weather_apply, NULL, 0 } };
+    ui_form_buttons(&f, bt, 1, NULL);
+    lbl_wx_status = ui_form_note(&f, "");
+    lv_obj_add_event_cb(lbl_wx_status, on_wx_status_delete, LV_EVENT_DELETE, NULL);
+    if (g_wx_busy) lv_label_set_text(lbl_wx_status, tr("Bezig met opzoeken...", "Looking up..."));
+    ui_form_end(&f);
 }
 
 void open_weather_modal(lv_event_t * e) {
     (void)e;
-    lv_obj_t * p = modal_open(tr("Weer", "Weather"), 580);
-    lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(p, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    int y = 70;
-
-    lv_obj_t * r = panel_row(p, y, tr("Weer tonen op dimscherm", "Show weather on dim screen"), NULL);
-    sw_dim_wx = row_switch(r, settings.show_dim_weather, on_dim_wx_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("5-daagse verwachting (i.p.v. per 3 uur)", "5-day forecast (instead of 3-hourly)"), NULL);
-    sw_forecast_mode = row_switch(r, settings.forecast_mode == FORECAST_DAILY, on_forecast_mode_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("Gevoelstemperatuur tonen", "Show feel temperature"), NULL);
-    sw_weather_feel = row_switch(r, settings.weather_use_feel, on_weather_feel_change);
-    y += 82;
-
-    r = panel_row(p, y, tr("Plaats op dimscherm", "Place on dim screen"), NULL);
-    sw_dim_place = row_switch(r, settings.show_dim_place, on_dim_place_change);
-    y += 82;
-
-    /* Radar tile / dim block (radar_view.c): still, animated, or animated
-     * only when rain is expected. The tile and the block are placed with
-     * Indeling / Dim indeling ("Radar"). */
-    r = panel_row(p, y, tr("Radar-tegel", "Radar tile"), NULL);
-    radar_mode_dd(r, &settings.radar_tile_mode);
-    y += 82;
-    r = panel_row(p, y, tr("Radar op dimscherm", "Radar on dim screen"), NULL);
-    radar_mode_dd(r, &settings.radar_dim_mode);
-    y += 82;
-
-    /* City name (looked up to an id on Apply) + Buienradar GeoNames id (used by the API). */
-    lv_obj_t * lbl_city = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_city, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_city, SF(22), 0);
-    lv_label_set_text(lbl_city, tr("Plaats:", "City:"));
-    lv_obj_align(lbl_city, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_wx_city = lv_textarea_create(p);
-    lv_obj_set_size(ta_wx_city, SX(380), SY(44));
-    lv_obj_align(ta_wx_city, LV_ALIGN_TOP_LEFT, SX(240), SY(y - 4));
-    lv_textarea_set_one_line(ta_wx_city, true);
-    lv_textarea_set_text(ta_wx_city, settings.weather_location);
-    y += 60;
-
-    lv_obj_t * lbl_id = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_id, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_id, SF(22), 0);
-    lv_label_set_text(lbl_id, tr("Buienradar-id:", "Buienradar id:"));
-    lv_obj_align(lbl_id, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_wx_id = lv_textarea_create(p);
-    lv_obj_set_size(ta_wx_id, SX(380), SY(44));
-    lv_obj_align(ta_wx_id, LV_ALIGN_TOP_LEFT, SX(240), SY(y - 4));
-    lv_textarea_set_one_line(ta_wx_id, true);
-    lv_textarea_set_accepted_chars(ta_wx_id, "0123456789");
-    char id_str[16]; snprintf(id_str, sizeof id_str, "%d",
-                              settings.weather_location_id);
-    lv_textarea_set_text(ta_wx_id, id_str);
-    y += 50;
-
-    lv_obj_t * lbl_lat = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_lat, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_lat, SF(22), 0);
-    lv_label_set_text(lbl_lat, tr("Breedtegraad (Lat):", "Latitude:"));
-    lv_obj_align(lbl_lat, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_wx_lat = lv_textarea_create(p);
-    lv_obj_set_size(ta_wx_lat, SX(380), SY(44));
-    lv_obj_align(ta_wx_lat, LV_ALIGN_TOP_LEFT, SX(240), SY(y - 4));
-    lv_textarea_set_one_line(ta_wx_lat, true);
-    lv_textarea_set_accepted_chars(ta_wx_lat, "0123456789.-");
-    lv_textarea_set_text(ta_wx_lat, settings.weather_lat);
-    y += 50;
-
-    lv_obj_t * lbl_lon = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_lon, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lbl_lon, SF(22), 0);
-    lv_label_set_text(lbl_lon, tr("Lengtegraad (Lon):", "Longitude:"));
-    lv_obj_align(lbl_lon, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    ta_wx_lon = lv_textarea_create(p);
-    lv_obj_set_size(ta_wx_lon, SX(380), SY(44));
-    lv_obj_align(ta_wx_lon, LV_ALIGN_TOP_LEFT, SX(240), SY(y - 4));
-    lv_textarea_set_one_line(ta_wx_lon, true);
-    lv_textarea_set_accepted_chars(ta_wx_lon, "0123456789.-");
-    lv_textarea_set_text(ta_wx_lon, settings.weather_lon);
-    y += 50;
-
-    /* Hint — where to find the id. */
-    lv_obj_t * hint = lv_label_create(p);
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
-    lv_obj_set_style_text_font(hint, SF(14), 0);
-    lv_label_set_text(hint,
-        tr("Vind de id van je plaats in de URL op buienradar.nl/weer/<plaats>/nl/<ID>\n"
-           "(bijv. Medemblik = 2751073, De Bilt = 2757783). Gewone KNMI-codes\n"
-           "werken niet - dit zijn GeoNames-id's.",
-           "Find your city's id in the URL on buienradar.nl/weer/<city>/nl/<ID>\n"
-           "(e.g. Medemblik = 2751073, De Bilt = 2757783). Plain KNMI codes\n"
-           "won't work - these are GeoNames ids."));
-    lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    y += 70;
-
-    lv_obj_t * btn = lv_btn_create(p);
-    lv_obj_set_size(btn, SX(200), SY(50));
-    lv_obj_align(btn, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    lv_obj_set_style_bg_color(btn, lv_color_hex(0x3a6090), 0);
-    lv_obj_add_event_cb(btn, on_weather_apply, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * bl = lv_label_create(btn);
-    lv_label_set_text(bl, tr("Toepassen", "Apply"));
-    lv_obj_set_style_text_color(bl, lv_color_hex(0xffffff), 0);
-    lv_obj_center(bl);
-
-    lbl_wx_status = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_wx_status, lv_color_hex(0x9fc4e6), 0);
-    lv_obj_set_style_text_font(lbl_wx_status, SF(18), 0);
-    lv_label_set_text(lbl_wx_status, "");
-    lv_obj_set_width(lbl_wx_status, SX(580));
-    lv_label_set_long_mode(lbl_wx_status, LV_LABEL_LONG_WRAP);
-    lv_obj_align(lbl_wx_status, LV_ALIGN_TOP_LEFT, SX(220), SY(y + 12));
-    lv_obj_add_event_cb(lbl_wx_status, on_wx_status_delete, LV_EVENT_DELETE, NULL);
-    if (g_wx_busy) lv_label_set_text(lbl_wx_status, tr("Bezig met opzoeken...", "Looking up..."));
-}
-
-static lv_obj_t * lbl_waste_status = NULL;
-static lv_obj_t * ta_waste_ics = NULL, * dd_waste_prov = NULL;
-static lv_obj_t * ta_waste_pc = NULL, * ta_waste_nr = NULL, * ta_waste_icsid = NULL,
-                * ta_waste_street = NULL, * ta_waste_city = NULL;
-
-/* Provider list from the ToonSoftwareCollective plugin_index.json (the same
-   dropdown the stock app shows). Fetched on modal open. */
-#define WASTE_MAX_PROV 80
-static char g_prov_ids[WASTE_MAX_PROV][8];
-static int  g_prov_count = 0;
-static char g_prov_opts[6144];
-
-static void waste_load_providers(void) {
-    extern int http_fetch(const char *, char *, size_t);
-    g_prov_count = 0; g_prov_opts[0] = 0;
-    static char body[24576];
-    if (http_fetch("https://raw.githubusercontent.com/ToonSoftwareCollective/"
-                   "wastecollection_plugins/main/plugin_index.json", body, sizeof body) != 0)
-        return;
-    const char * p = body;
-    while (g_prov_count < WASTE_MAX_PROV) {
-        const char * fn = strstr(p, "\"friendlyName\"");
-        if (!fn) break;
-        const char * colon = strchr(fn, ':');
-        const char * q1 = colon ? strchr(colon, '"') : NULL;   /* opening quote of value */
-        const char * q2 = q1 ? strchr(q1 + 1, '"') : NULL;     /* closing quote of value */
-        if (!q1 || !q2) break;
-        char name[64]; int nl = (int)(q2 - q1 - 1); if (nl > 63) nl = 63;
-        memcpy(name, q1 + 1, nl); name[nl] = 0;
-        const char * pr = strstr(q2, "\"provider\"");
-        const char * v1 = pr ? strchr(pr + 10, '"') : NULL;
-        const char * v2 = v1 ? strchr(v1 + 1, '"') : NULL;
-        if (!v1 || !v2) break;
-        int il = (int)(v2 - v1 - 1); if (il > 7) il = 7;
-        memcpy(g_prov_ids[g_prov_count], v1 + 1, il); g_prov_ids[g_prov_count][il] = 0;
-        if (g_prov_count) strncat(g_prov_opts, "\n", sizeof g_prov_opts - strlen(g_prov_opts) - 1);
-        strncat(g_prov_opts, name, sizeof g_prov_opts - strlen(g_prov_opts) - 1);
-        g_prov_count++;
-        p = v2 + 1;
-    }
-}
-
-static void waste_set_field_upper(char * dst, size_t dsz, const char * src) {
-    size_t o = 0;
-    for (const char * q = src; *q && o + 1 < dsz; q++) {
-        unsigned char c = (unsigned char)*q;
-        if (c == ' ') continue;
-        if (c >= 'a' && c <= 'z') c -= 32;
-        dst[o++] = (char)c;
-    }
-    dst[o] = 0;
-}
-
-static void on_waste_apply(lv_event_t * e) {
-    (void)e;
-    if (dd_waste_prov && g_prov_count) {
-        int idx = lv_dropdown_get_selected(dd_waste_prov);
-        if (idx >= 0 && idx < g_prov_count)
-            snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "%s", g_prov_ids[idx]);
-    }
-    if (ta_waste_pc)    waste_set_field_upper(settings.waste_postcode, sizeof settings.waste_postcode,
-                                              lv_textarea_get_text(ta_waste_pc));
-    if (ta_waste_nr)    snprintf(settings.waste_housenr, sizeof settings.waste_housenr, "%s", lv_textarea_get_text(ta_waste_nr));
-    if (ta_waste_icsid) snprintf(settings.waste_icsid,   sizeof settings.waste_icsid,   "%s", lv_textarea_get_text(ta_waste_icsid));
-    if (ta_waste_street)snprintf(settings.waste_street,  sizeof settings.waste_street,  "%s", lv_textarea_get_text(ta_waste_street));
-    if (ta_waste_city)  snprintf(settings.waste_city,    sizeof settings.waste_city,    "%s", lv_textarea_get_text(ta_waste_city));
-    if (ta_waste_ics)   snprintf(settings.waste_ics_url, sizeof settings.waste_ics_url, "%s", lv_textarea_get_text(ta_waste_ics));
-    settings_save();
-    waste_ensure_started();       /* start or wake the background fetcher so
-                                     the "refreshes within a few seconds" status
-                                     below is actually true (else up to 4h, or
-                                     never when it wasn't running at boot). */
-    if (lbl_waste_status)
-        lv_label_set_text(lbl_waste_status,
-            tr("Opgeslagen - de kalender ververst binnen enkele seconden.",
-               "Saved - the calendar refreshes within a few seconds."));
+    g_modal_wide = 1;                                       /* the form uses the whole width (STYLEGUIDE section 9) */
+    lv_obj_t * p = modal_open(tr("Weer", "Weather"), 480);
+    const int W = modal_form_w();
+    static const char * names[2];
+    names[0] = tr("Tonen", "Show"); names[1] = tr("Plaats", "Place");
+    g_wx_picked = 0;
+    ui_tabs_create(&g_wxw_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 2);   /* + the window's bottom room: no scrolling (as Scherm) */
+    wx_page_show(g_wxw_tabs.page[0], W);
+    wx_page_place(g_wxw_tabs.page[1], W);
 }
 
 /* small labelled one-line text field; returns the textarea. The label sits 30 px above the field,
@@ -1239,122 +1135,13 @@ void screen_settings_open_wifiqr_modal(void) {
     lv_obj_center(sl);
 }
 
-/* Narrow a row made by panel_row()/row_slider() to one column of the two-column Waste page. */
-static void waste_col_row(lv_obj_t * row, lv_obj_t * slider, int w, int h) {
-    lv_obj_set_size(row, SX(w), SY(h));
-    if (slider) lv_obj_set_width(slider, SX(w - 40));
-}
-
-/* The Waste page on one screen, no scrolling: the dim-screen options and the provider on the left,
- * what the provider needs (postcode, ICS ...) and Save on the right. Spacing: 14 px between the
- * rows on the left, 22 px between the fields on the right and 16 px between fields side by side,
- * so nothing sits tight against its neighbour. */
-void open_waste_modal(lv_event_t * e) {
-    (void)e;
-    g_modal_wide = 1;
-    lv_obj_t * p = modal_open(tr("Afval", "Waste"), 720);
-    const int LW = 470, RX = 506, RW = 470;           /* left column width, right column x and width (design px) */
-    const int GAP = 14;                               /* between the rows on the left */
-    int y = 76;
-    lv_obj_t * r;
-
-    /* ---- left: when the dim screen shows waste, and who collects it ---- */
-    r = panel_row(p, y, tr("Afval tonen op dimscherm", "Show waste on dim screen"), NULL);
-    sw_dim_waste = row_switch(r, settings.show_dim_waste, on_dim_waste_change);
-    waste_col_row(r, NULL, LW, 62);
-    y += 62 + GAP;
-
-    r = panel_row(p, y, tr("Tonen vooraf", "Show ahead"), &lbl_waste_lead);
-    if      (settings.dim_waste_lead_days == 0) lv_label_set_text(lbl_waste_lead, tr("uit", "off"));
-    else if (settings.dim_waste_lead_days == 1) lv_label_set_text(lbl_waste_lead, tr("vanaf 1 dag vooraf", "from 1 day ahead"));
-    else lv_label_set_text_fmt(lbl_waste_lead, tr("vanaf %d dagen vooraf", "from %d days ahead"), settings.dim_waste_lead_days);
-    sl_waste_lead = row_slider(r, 0, 7, settings.dim_waste_lead_days, on_waste_lead_change);
-    waste_col_row(r, sl_waste_lead, LW, 84);
-    y += 84 + GAP;
-
-    r = panel_row(p, y, tr("Waarschuwingstijd", "Alert time"), &lbl_waste_hour);
-    lv_label_set_text_fmt(lbl_waste_hour, "%02d:00", settings.dim_waste_hour);
-    sl_waste_hour = row_slider(r, 0, 23, settings.dim_waste_hour, on_waste_hour_change);
-    waste_col_row(r, sl_waste_hour, LW, 84);
-    y += 84 + GAP + 8;
-
-    /* Provider dropdown — the ToonSoftwareCollective plugin list (same as the
-       stock Afvalkalender app). Fetched live; the wastefetch helper then runs
-       the chosen provider's script. */
-    lv_obj_t * lp = lv_label_create(p);
-    lv_obj_set_style_text_color(lp, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lp, SF(22), 0);
-    lv_label_set_text(lp, tr("Afvalverwerker (provider):", "Waste collector (provider):"));
-    lv_obj_align(lp, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
-    waste_load_providers();
-    dd_waste_prov = lv_dropdown_create(p);
-    lv_obj_set_width(dd_waste_prov, SX(LW));
-    lv_obj_align(dd_waste_prov, LV_ALIGN_TOP_LEFT, SX(4), SY(y + 36));
-    if (g_prov_count) {
-        lv_dropdown_set_options(dd_waste_prov, g_prov_opts);
-        if (!settings.waste_plugin[0] || strcmp(settings.waste_plugin, "0") == 0) {
-            snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "33");
-            settings_save();
-        }
-        int sel = -1;
-        for (int i = 0; i < g_prov_count; i++) {
-            if (strcmp(g_prov_ids[i], settings.waste_plugin) == 0) { sel = i; break; }
-        }
-        if (sel < 0) {
-            for (int i = 0; i < g_prov_count; i++) {
-                if (strcmp(g_prov_ids[i], "33") == 0) {
-                    sel = i;
-                    snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "33");
-                    settings_save();
-                    break;
-                }
-            }
-        }
-        if (sel >= 0) lv_dropdown_set_selected(dd_waste_prov, sel);
-    } else {
-        lv_dropdown_set_options(dd_waste_prov, tr("(providerlijst niet beschikbaar - controleer internet)", "(provider list unavailable - check internet)"));
-    }
-    y += 96;
-    (void)y;
-
-    /* ---- right: what the provider needs. Fill the fields it asks for (postcode + number, or a
-       calendar number / ICS id, or street + city), or give your own iCal / ICS URL. ---- */
-    y = 76;
-    const int FG = 16, FY = 74 + 22;                  /* gap between fields side by side, row step */
-    ta_waste_pc    = waste_field(p, RX,                 y, 190, tr("Postcode", "Postcode"),        settings.waste_postcode);
-    ta_waste_nr    = waste_field(p, RX + 190 + FG,      y, 100, tr("Huisnr", "House no."),         settings.waste_housenr);
-    ta_waste_icsid = waste_field(p, RX + 290 + 2 * FG,  y, RW - 290 - 2 * FG, tr("ICS-id", "ICS id"), settings.waste_icsid);
-    ta_make_numeric(ta_waste_nr); ta_make_numeric(ta_waste_icsid);
-    y += FY;
-    ta_waste_street = waste_field(p, RX,                     y, (RW - FG) / 2, tr("Straat (opt)", "Street (opt)"), settings.waste_street);
-    ta_waste_city   = waste_field(p, RX + (RW - FG) / 2 + FG, y, (RW - FG) / 2, tr("Plaats (opt)", "City (opt)"),   settings.waste_city);
-    y += FY;
-    ta_waste_ics = waste_field(p, RX, y, RW, tr("of: eigen iCal / ICS URL", "or: own iCal / ICS URL"), settings.waste_ics_url);
-    y += FY + 6;
-
-    lv_obj_t * apply = lv_btn_create(p);
-    lv_obj_set_size(apply, SX(160), SY(48));
-    lv_obj_align(apply, LV_ALIGN_TOP_LEFT, SX(RX), SY(y));
-    lv_obj_set_style_bg_color(apply, lv_color_hex(0x2e6e3a), 0);
-    lv_obj_add_event_cb(apply, on_waste_apply, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * al = lv_label_create(apply); lv_label_set_text(al, tr("Opslaan", "Save")); lv_obj_center(al);
-
-    lbl_waste_status = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_waste_status, lv_color_hex(0x88aabb), 0);
-    lv_obj_set_style_text_font(lbl_waste_status, SF(14), 0);
-    lv_obj_set_width(lbl_waste_status, SX(RW - 160 - 18));
-    lv_label_set_long_mode(lbl_waste_status, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(lbl_waste_status, tr("Kies een provider en vul de velden die deze nodig heeft.", "Pick a provider and fill in the fields it needs."));
-    lv_obj_align(lbl_waste_status, LV_ALIGN_TOP_LEFT, SX(RX + 160 + 18), SY(y + 4));
-}
-
 #ifdef SIM
 /* The sim test (sim.c, `formstest`) reaches the controls of the Display window. */
 lv_obj_t * settings_display_sim_obj(int which) {
     switch (which) {
     case 0: return d_sw_idle;  case 1: return d_ch_idle;  case 2: return d_sw_home;  case 3: return d_ch_home;
     case 4: return d_st_act;   case 5: return d_st_dim;   case 6: return d_sw_auto;  case 7: return d_sw_bars;
-    case 8: return d_sw_vert;  case 9: return d_ch_scale;
+    case 8: return d_sw_vert;  case 9: return d_ch_scale;  case 10: return d_ch_elec;  case 11: return d_elec_note;
     }
     return NULL;
 }
@@ -1377,5 +1164,5 @@ void settings_display_sim_stops(int which, int idx) {        /* drag a stops sli
     lv_slider_set_value(o, idx, LV_ANIM_OFF);
     lv_event_send(o, LV_EVENT_VALUE_CHANGED, NULL);
 }
-void settings_display_sim_style(int stock) { style_apply_settings(stock); }
+void settings_display_sim_style(int stock) { ui_style_apply_settings(stock); }
 #endif

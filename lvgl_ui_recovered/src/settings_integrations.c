@@ -197,6 +197,11 @@ static void fix_close(void) {
     if (s_fix_dlg) { lv_obj_del_async(s_fix_dlg); s_fix_dlg = NULL; }
     s_fix_lbl = s_fix_go = s_fix_close = NULL;
 }
+static void on_fix_dlg_delete(lv_event_t * e) {          /* deleted with its window (the X): stop the timer */
+    if (lv_event_get_target(e) != s_fix_dlg) return;
+    s_fix_dlg = NULL;
+    fix_close();
+}
 static void on_fix_close(lv_event_t * e) {
     (void)e;
     int st = rrd_repair_status(NULL, 0, NULL);
@@ -223,7 +228,10 @@ static void fix_tick(lv_timer_t * t) {
 static void open_history_fix(lv_event_t * e) {
     (void)e;
     if (s_fix_dlg) return;
-    s_fix_dlg = lv_obj_create(lv_layer_top());
+    /* On the window, under its header: the X of the window still closes it (STYLEGUIDE "The X always closes");
+     * a repair that runs then goes on in its thread. */
+    s_fix_dlg = lv_obj_create(cur_modal ? cur_modal : lv_layer_top());
+    lv_obj_add_event_cb(s_fix_dlg, on_fix_dlg_delete, LV_EVENT_DELETE, NULL);
     lv_obj_set_size(s_fix_dlg, LV_HOR_RES, LV_VER_RES);
     lv_obj_set_pos(s_fix_dlg, 0, 0);
     lv_obj_set_style_bg_color(s_fix_dlg, lv_color_hex(0x000000), 0);
@@ -262,6 +270,7 @@ static void open_history_fix(lv_event_t * e) {
     rrd_repair_scan_start();              /* no-op while a run is busy: shows its status */
     s_fix_tmr = lv_timer_create(fix_tick, 400, NULL);
     fix_tick(NULL);
+    if (cur_modal) ui_page_raise_header(cur_modal);
 }
 
 static void on_int_hw_field(lv_event_t * e) {
@@ -431,47 +440,11 @@ static void on_vh_enable(lv_event_t * e) {
     settings.vent_homey = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     vh_save();
 }
-static void on_vh_relay(lv_event_t * e) {
-    int which = (int)(intptr_t)lv_event_get_user_data(e);
-    int sel = (int)lv_dropdown_get_selected(lv_event_get_target(e));
-    char * dst = which ? settings.vent_hy_r2 : settings.vent_hy_r1;
-    size_t n = which ? sizeof settings.vent_hy_r2 : sizeof settings.vent_hy_r1;
-    char * cdst = which ? settings.vent_hy_c2 : settings.vent_hy_c1;
-    size_t cn = which ? sizeof settings.vent_hy_c2 : sizeof settings.vent_hy_c1;
-    int ok = sel > 0 && sel <= vh_n;
-    snprintf(dst, n, "%s", ok ? vh_opt[sel - 1].id : "");
-    snprintf(cdst, cn, "%s", ok && strcmp(vh_opt[sel - 1].cap, "onoff") ? vh_opt[sel - 1].cap : "");
-    vh_save();
-}
-static void on_vh_map(lv_event_t * e) {
-    int which = (int)(intptr_t)lv_event_get_user_data(e);
-    int mask = (int)lv_dropdown_get_selected(lv_event_get_target(e)) + 1;   /* 1, 2, 3 */
-    if (which) settings.vent_hy_high = mask; else settings.vent_hy_low = mask;
-    vh_save();
-}
-static lv_obj_t * vh_dropdown(lv_obj_t * row, const char * opts, int sel, lv_event_cb_t cb, int which) {
-    lv_obj_t * dd = lv_dropdown_create(row);
-    lv_dropdown_set_options(dd, opts);
-    lv_dropdown_set_selected(dd, (uint16_t)sel);
-    lv_obj_set_width(dd, SX(380));
-    lv_obj_align(dd, LV_ALIGN_RIGHT_MID, SX(-12), 0);
-    lv_obj_add_event_cb(dd, cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)which);
-    return dd;
-}
-void open_vent_homey_modal(lv_event_t * e) {
-    (void)e;
-    lv_obj_t * p = modal_open(tr("Ventilatie via Homey", "Ventilation via Homey"), 620);
-    int y = 70;
-    modal_add_enable(tr("Inschakelen", "Enable"), settings.vent_homey, on_vh_enable, NULL);
-
-    /* Every switchable on/off capability of every Homey device, sorted by
-     * name, "(geen)" first. A multi-channel device (a Shelly 2PM in some
-     * Homey apps: onoff.1 / onoff.2 instead of onoff) gives one entry per
-     * channel. Was the first 40 devices with a plain "onoff" only, so a
-     * relay could be missing from the list. */
-    static char opts[VH_MAX * (HY_NAME_LEN + 28) + 16];
-    int sel1 = 0, sel2 = 0;
-    size_t o = (size_t)snprintf(opts, sizeof opts, "%s", tr("(geen)", "(none)"));
+/* The two relays are chosen from the switchable devices Homey knows. A drop-down is no good on a Toon, so each relay is a
+ * field with a "Kiezen" button; that opens a list on its own screen (vh_pick), the same way the Home Assistant entities are
+ * chosen. Every switchable on/off capability of every Homey device is one entry, sorted by name; a multi-channel device
+ * (onoff.1 / onoff.2) gives one entry per channel. */
+static void vh_build_list(void) {
     vh_n = 0;
     homey_lock();
     for (int i = 0; i < homey_state.ndev && vh_n < VH_MAX; i++) {
@@ -496,42 +469,139 @@ void open_vent_homey_modal(lv_event_t * e) {
     }
     homey_unlock();
     if (vh_n > 1) qsort(vh_opt, (size_t)vh_n, sizeof vh_opt[0], vh_cmp);
-    const char * c1 = settings.vent_hy_c1[0] ? settings.vent_hy_c1 : "onoff";
-    const char * c2 = settings.vent_hy_c2[0] ? settings.vent_hy_c2 : "onoff";
-    for (int i = 0; i < vh_n; i++) {
-        if (!strcmp(vh_opt[i].id, settings.vent_hy_r1) && !strcmp(vh_opt[i].cap, c1)) sel1 = i + 1;
-        if (!strcmp(vh_opt[i].id, settings.vent_hy_r2) && !strcmp(vh_opt[i].cap, c2)) sel2 = i + 1;
-        if (o < sizeof opts) o += (size_t)snprintf(opts + o, sizeof opts - o, "\n%s", vh_opt[i].label);
+}
+/* 0 = (geen); else the 1-based entry of vh_opt that relay `which` points at. */
+static int vh_selected(int which) {
+    const char * id = which ? settings.vent_hy_r2 : settings.vent_hy_r1;
+    const char * cap = (which ? settings.vent_hy_c2 : settings.vent_hy_c1)[0] ? (which ? settings.vent_hy_c2 : settings.vent_hy_c1) : "onoff";
+    for (int i = 0; i < vh_n; i++) if (!strcmp(vh_opt[i].id, id) && !strcmp(vh_opt[i].cap, cap)) return i + 1;
+    return 0;
+}
+static const char * vh_label(int sel) { return sel > 0 && sel <= vh_n ? vh_opt[sel - 1].label : tr("(geen)", "(none)"); }
+
+static lv_obj_t * vh_field[2];            /* the two read-only fields in the window */
+static int vh_pick_which = 0, vh_pick_sel = 0;
+static lv_obj_t * vh_pick_rows[VH_MAX + 1];
+static lv_obj_t * vh_pick_list = NULL;
+
+static void vh_pick_paint(void) {
+    for (int i = 0; i <= vh_n; i++) {
+        if (!vh_pick_rows[i]) continue;
+        lv_obj_set_style_bg_color(vh_pick_rows[i], lv_color_hex(i == vh_pick_sel ? THEME_ACCENT_BLUE : THEME_ROW_BG), 0);
     }
+}
+static void on_vh_pick_row(lv_event_t * e) {
+    vh_pick_sel = (int)(intptr_t)lv_event_get_user_data(e);
+    vh_pick_paint();
+}
+static void on_vh_pick_ok(lv_event_t * e) {
+    (void)e;
+    int which = vh_pick_which, sel = vh_pick_sel;
+    char * dst = which ? settings.vent_hy_r2 : settings.vent_hy_r1;
+    size_t n = which ? sizeof settings.vent_hy_r2 : sizeof settings.vent_hy_r1;
+    char * cdst = which ? settings.vent_hy_c2 : settings.vent_hy_c1;
+    size_t cn = which ? sizeof settings.vent_hy_c2 : sizeof settings.vent_hy_c1;
+    int ok = sel > 0 && sel <= vh_n;
+    snprintf(dst, n, "%s", ok ? vh_opt[sel - 1].id : "");
+    snprintf(cdst, cn, "%s", ok && strcmp(vh_opt[sel - 1].cap, "onoff") ? vh_opt[sel - 1].cap : "");
+    vh_save();
+    if (vh_field[which]) lv_textarea_set_text(vh_field[which], vh_label(sel));
+    modal_close(NULL);                                 /* the list; the window stays */
+}
+static void on_vh_pick_cancel(lv_event_t * e) { (void)e; modal_close(NULL); }
+static void on_vh_pick_delete(lv_event_t * e) { (void)e; vh_pick_list = NULL; memset(vh_pick_rows, 0, sizeof vh_pick_rows); }
 
-    lv_obj_t * r = panel_row(p, y, tr("Relais 1", "Relay 1"), NULL);
-    vh_dropdown(r, opts, sel1, on_vh_relay, 0);
-    y += 82;
-    r = panel_row(p, y, tr("Relais 2", "Relay 2"), NULL);
-    vh_dropdown(r, opts, sel2, on_vh_relay, 1);
-    y += 82;
-    const char * mopts = tr("Relais 1 aan\nRelais 2 aan\nBeide aan", "Relay 1 on\nRelay 2 on\nBoth on");
-    r = panel_row(p, y, tr("Stand Laag", "Position Low"), NULL);
-    vh_dropdown(r, mopts, ((settings.vent_hy_low & 3) ? (settings.vent_hy_low & 3) : 1) - 1, on_vh_map, 0);
-    y += 82;
-    r = panel_row(p, y, tr("Stand Hoog", "Position High"), NULL);
-    vh_dropdown(r, mopts, ((settings.vent_hy_high & 3) ? (settings.vent_hy_high & 3) : 2) - 1, on_vh_map, 1);
-    y += 82;
+static void vh_pick_open(int which) {
+    vh_pick_which = which;
+    vh_pick_sel = vh_selected(vh_pick_which);
+    g_modal_wide = 1;
+    lv_obj_t * p = modal_open(vh_pick_which ? tr("Kies relais 2", "Choose relay 2") : tr("Kies relais 1", "Choose relay 1"), 480);
+    lv_obj_add_event_cb(p, on_vh_pick_delete, LV_EVENT_DELETE, NULL);
+    ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
+    int x, w;
+    const int ROWH = 44, VIS = 6;
+    lv_obj_t * par = ui_form_custom(&f, 1, VIS * (ROWH + 4), &x, &w);
+    vh_pick_list = lv_obj_create(par);
+    lv_obj_remove_style_all(vh_pick_list);
+    lv_obj_set_size(vh_pick_list, SX(w), SY(VIS * (ROWH + 4) - 4));
+    lv_obj_align(vh_pick_list, LV_ALIGN_TOP_LEFT, SX(x), SY(f.y));
+    lv_obj_set_flex_flow(vh_pick_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(vh_pick_list, SY(4), 0);
+    lv_obj_set_scroll_dir(vh_pick_list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(vh_pick_list, LV_SCROLLBAR_MODE_AUTO);
+    memset(vh_pick_rows, 0, sizeof vh_pick_rows);
+    for (int i = 0; i <= vh_n; i++) {
+        lv_obj_t * b = lv_btn_create(vh_pick_list);
+        vh_pick_rows[i] = b;
+        lv_obj_set_size(b, lv_pct(100), SY(ROWH));
+        lv_obj_set_style_radius(b, 8, 0);
+        lv_obj_add_event_cb(b, on_vh_pick_row, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t * l = lv_label_create(b);
+        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(l, SF(16), 0);
+        lv_label_set_text(l, vh_label(i));
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, SX(4), 0);
+    }
+    vh_pick_paint();
+    ui_form_btn_t bt[2] = { { tr("Annuleren", "Cancel"), 170, on_vh_pick_cancel, NULL, 0 },
+                            { tr("Kiezen", "Choose"), 170, on_vh_pick_ok, NULL, 0 } };
+    ui_form_buttons(&f, bt, 2, NULL);
+    ui_form_end(&f);
+}
+static void open_vh_pick(lv_event_t * e) { vh_pick_open((int)(intptr_t)lv_event_get_user_data(e)); }
+#ifdef SIM
+void open_vh_pick_sim(void) { vh_pick_open(0); }
+#endif
+static void on_vh_stand(lv_event_t * e) {
+    int which = (int)(intptr_t)lv_event_get_user_data(e);
+    int mask = ui_form_modes_get(lv_event_get_target(e)) + 1;   /* 1 = relay 1, 2 = relay 2, 3 = both */
+    if (which) settings.vent_hy_high = mask; else settings.vent_hy_low = mask;
+    vh_save();
+}
+static void on_vh_homey(lv_event_t * e) { extern void open_homey(lv_event_t *); open_homey(e); }
 
-    lv_obj_t * hint = lv_label_create(p);
-    lv_obj_set_style_text_font(hint, SF(16), 0);
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x88aabb), 0);
-    lv_obj_set_width(hint, SX(800));
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
-    if (!settings.enable_homey || vh_n == 0)
-        lv_label_set_text(hint, tr("Zet eerst Homey aan (Instellingen > Homey): hier verschijnen de schakelaars die Homey kent.",
-                                   "Switch Homey on first (Settings > Homey): its switches appear here."));
-    else
-        lv_label_set_text(hint, tr("Uit = beide relais uit. De tegel toont Laag / Hoog / Uit / Timer (10-30 min hoog, daarna "
-                                   "terug). FreeToon zet altijd eerst het ene relais uit en dan het andere aan.",
-                                   "Off = both relays off. The tile shows Low / High / Off / Timer (10-30 min high, then back). "
-                                   "FreeToon always switches one relay off before the other on."));
-    lv_obj_align(hint, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+void open_vent_homey_modal(lv_event_t * e) {
+    (void)e;
+    g_modal_wide = 1;                                   /* the form uses the whole width (STYLEGUIDE section 9) */
+    lv_obj_t * p = modal_open(tr("Ventilatie via Homey", "Ventilation via Homey"), 480);
+    modal_add_enable(tr("Inschakelen", "Enable"), settings.vent_homey, on_vh_enable, NULL);
+    modal_set_subtitle(tr("Ventilatie schakelen met twee Homey-relais", "Switch ventilation with two Homey relays"));
+    vh_build_list();
+    ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
+    if (!settings.enable_homey || vh_n == 0) {          /* nothing to choose from yet */
+        ui_form_t g = ui_form_group_begin(&f, 1, tr("HOMEY IS NOG NIET GEKOPPELD", "HOMEY IS NOT LINKED YET"));
+        ui_form_note(&g, tr("Hier verschijnen de schakelaars die Homey kent. Koppel eerst Homey.",
+                            "The switches Homey knows appear here. Link Homey first."));
+        ui_form_btn_t bt[1] = { { tr("Homey koppelen", "Link Homey"), 240, on_vh_homey, NULL, 0 } };
+        ui_form_buttons(&g, bt, 1, NULL);
+        ui_form_group_end(&g);
+        ui_form_end(&f);
+        return;
+    }
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("RELAIS", "RELAYS"));
+    ui_form_cols(&g1, 2);
+    for (int k = 0; k < 2; k++) {
+        vh_field[k] = ui_form_field_btn(&g1, 1, k ? tr("Relais 2", "Relay 2") : tr("Relais 1", "Relay 1"), tr("Kiezen", "Choose"),
+                                        open_vh_pick, (void *)(intptr_t)k, NULL);
+        lv_textarea_set_one_line(vh_field[k], true);
+        lv_obj_clear_flag(vh_field[k], LV_OBJ_FLAG_CLICKABLE);       /* shown, chosen with the button */
+        lv_textarea_set_text(vh_field[k], vh_label(vh_selected(k)));
+    }
+    ui_form_group_end(&g1);
+    static const char * const stand[3] = { "Relais 1", "Relais 2", "Beide" };
+    static const char * const stand_en[3] = { "Relay 1", "Relay 2", "Both" };
+    const char * const * sn = settings.language == LANG_EN ? stand_en : stand;
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("STANDEN", "POSITIONS"));
+    ui_form_cols(&g2, 2);
+    ui_form_choice(&g2, 1, tr("Stand Laag", "Position Low"), sn, 3, ((settings.vent_hy_low & 3) ? (settings.vent_hy_low & 3) : 1) - 1,
+                   on_vh_stand, (void *)(intptr_t)0);
+    ui_form_choice(&g2, 1, tr("Stand Hoog", "Position High"), sn, 3, ((settings.vent_hy_high & 3) ? (settings.vent_hy_high & 3) : 2) - 1,
+                   on_vh_stand, (void *)(intptr_t)1);
+    ui_form_group_end(&g2);
+    ui_form_cols(&f, 1);
+    ui_form_note(&f, tr("Uit = beide relais uit. De tegel toont Laag, Hoog, Uit of Timer. FreeToon zet altijd eerst het ene relais uit en dan het andere aan.",
+                        "Off = both relays off. The tile shows Low, High, Off or Timer. FreeToon always switches one relay off before the other on."));
+    ui_form_end(&f);
 }
 
 static void on_int_video(lv_event_t * e) {
@@ -990,7 +1060,7 @@ void open_ha_entities_modal(lv_event_t * e) {
         /* Camera tile: the HA automation / script / button that starts the stream before the overlay
          * opens (a Eufy camera streams on request) */
         ta_doorbell_start = ha_entity_field(&g2, 1, tr("Start bij openen", "Start on open"), "automation", settings.doorbell_start, "automation.doorbell_start_p2p_stream");
-        ta_doorbell_seconds = ui_form_field(&g2, 1, tr("Seconden tonen (3-300)", "Show seconds (3-300)"), 220);
+        ta_doorbell_seconds = ui_form_field(&g2, 1, tr("Seconden (3-300)", "Seconds (3-300)"), 220);
         { char sec_str[8]; snprintf(sec_str, sizeof sec_str, "%d", settings.doorbell_seconds); lv_textarea_set_text(ta_doorbell_seconds, sec_str); }
         ta_make_numeric(ta_doorbell_seconds);
         ui_form_group_end(&g2);

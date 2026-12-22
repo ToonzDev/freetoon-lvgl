@@ -38,6 +38,18 @@ typedef struct {
 
 extern waste_state_t waste_state;
 
+/* What the fetcher is doing, for the status at the top right of the Afval window (like the Update screen):
+ * fetching = a fetch is running or has just been asked for; last_result 0 = none yet, 1 = fetched, 2 = failed;
+ * last_ok_epoch = when the dates were last fetched. Written by the fetch thread (and waste_ensure_started). */
+typedef struct {
+    volatile int  fetching;
+    volatile int  last_result;
+    volatile long last_ok_epoch;
+} waste_fetch_status_t;
+extern waste_fetch_status_t waste_fetch_status;
+/* 1 when there is something to fetch for (postcode, calendar number, street or an iCal link). */
+int waste_has_source(void);
+
 int waste_start(void);           /* once; later calls are no-ops */
 void waste_ensure_started(void); /* start when configured, else wake a re-fetch */
 

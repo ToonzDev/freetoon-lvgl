@@ -84,6 +84,8 @@ Standaard zie je:
 - **rechts:** afval, energie, ventilatie, familie en water;
 - **onderaan:** de weersverwachting per 3 uur.
 
+De tegels **Energie** en **Water** tonen onderaan een klein staafdiagram van vandaag, per uur (van middernacht tot nu; de staaf van het lopende uur is feller). Een regeltje erboven zegt wat het is en wat het hoogste uur was, bijvoorbeeld "stroom per uur, piek 1,2 kWh". Op de Energie-tegel staat het stroomverbruik van het net omhoog (paars) en de opwek omlaag (oranje): de zonnepanelen als je die gekoppeld hebt, anders de teruglevering. Op de Water-tegel staan de liters per uur (blauw). Na een herstart vult de Toon de eerdere uren van vandaag aan uit de historie; een uur zonder historie blijft leeg.
+
 ### Wat gebeurt er als je tikt
 
 | Op het scherm | Tikken | Lang ingedrukt houden |
@@ -108,7 +110,7 @@ De stipjes rechtsonder laten zien op welke pagina je bent.
 
 ### Pagina 2 en 3
 
-Pagina 2 (en een optionele pagina 3) bevat **Integratie-tegels**. Dat zijn tegels die je zelf koppelt aan een app uit de Marketplace, een apparaat uit Home Assistant of Domoticz, of de WiFi-QR-code. Een lege tegel toont **"Tik om te koppelen"**. Daarnaast kunnen op pagina 2 en 3 de tegels **Neerslag** en **Energiestroom** staan (elk één keer, op een pagina naar keuze).
+Pagina 2 (en een optionele pagina 3) bevat **Integratie-tegels**. Dat zijn tegels die je zelf koppelt aan een app uit de Marketplace, een apparaat uit Home Assistant, Domoticz of Homey, of de WiFi-QR-code. Een lege tegel toont **"Tik om te koppelen"**. Daarnaast kunnen op pagina 2 en 3 de tegels **Neerslag** en **Energiestroom** staan (elk één keer, op een pagina naar keuze).
 
 Met het **potlood** rechtsboven open je de [indeling](#3-de-indeling-aanpassen) van die pagina.
 
@@ -336,7 +338,7 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 | Homey | Instellingen → Homey (IP-adres + API-sleutel) |
 | Domoticz | Instellingen → Domoticz (host, eventueel gebruiker en wachtwoord). Tip: maak in Domoticz een gebruiker die alleen de apparaten deelt die je op de Toon wilt (Setup > Users > Set Devices); dan blijft de lijst op de Toon kort. |
 | Philips Hue | Instellingen → Philips Hue: IP van de bridge, dan **Koppelen met Bridge** en de knop op de bridge indrukken |
-| Z-Wave (ingebouwd in de Toon) | Instellingen → Z-Wave: apparaten toevoegen, verwijderen en hernoemen |
+| Z-Wave (ingebouwd in de Toon) | Instellingen → Z-Wave: apparaten toevoegen, verwijderen en hernoemen; met **Repeater...** een repeater koppelen en daarna de verbinding met de meteradapter testen (goed vanaf 3 van 10) |
 | HomeWizard-stekkers | Instellingen → Integraties → HomeWizard stekker 1-4 (IP en naam) |
 
 **Schakelschema.** Bovenin Apparaten staat **Schakelschema**. Daarmee zet je lampen en stekkers op vaste tijden aan of uit, desgewenst met **Willekeurig ±20 min** (handig als je op vakantie bent). Je kunt dit ook in de browser instellen: `http://<toon>:10081/schema`.
@@ -420,7 +422,7 @@ Tik op een lege Integratie-tegel, of houd een tegel lang ingedrukt. Dan kies je 
 - **WiFi QR-code:** zie hieronder;
 - **Ingebouwd:** Energie, Water, Ventilatie, Familie of Agenda.
 
-In **Tegelinhoud** zie je een plattegrond van het startscherm (tabs voor Startscherm, Pagina 2 en Pagina 3). Tik op een tegel en kies **Vast** (één ding) of **Wisselen**: vink aan welke dingen om de beurt getoond worden (A-Z, geen maximum) en stel het interval in (3 tot 120 seconden). Elke tegel kan zijn eigen set hebben; een tegel die wisselt heeft stipjes in de plattegrond en op het startscherm (de stip van de inhoud die je ziet is wit). Elke tegel kan ook de **Klok**, **Weer nu** of de **Thermostaat** tonen, in een compacte versie (alleen lezen; een tik opent het scherm daarvan). Raak je het scherm aan, dan staan alle wisselende tegels 20 seconden stil, op wat je zag (de stippen zijn dan oranje); zo verandert een tegel niet onder je vinger. Tegels waarvan de inhoud vast ligt (klok, thermostaat, nieuws, weer, ...) staan grijs en zeggen dat de inhoud niet te kiezen is. De tab **Dimscherm** laat de blokken van het dimscherm zien; het blok Integratie kies je daar op dezelfde manier. Heeft een tegel een Home Assistant- of Domoticz-apparaat, of een WiFi-QR-code, dan staan de knoppen daarvoor in hetzelfde paneel (met **Ontkoppel**). Lang drukken op een tegel, of tikken op een lege tegel, opent dit scherm met die tegel gekozen.
+In **Tegelinhoud** zie je een plattegrond van het startscherm (tabs voor Startscherm, Pagina 2 en Pagina 3). Tik op een tegel en kies **Vast** (één ding) of **Wisselen**: vink aan welke dingen om de beurt getoond worden (A-Z, geen maximum) en stel het interval in (3 tot 120 seconden). Elke tegel kan zijn eigen set hebben; een tegel die wisselt heeft stipjes in de plattegrond en op het startscherm (de stip van de inhoud die je ziet is wit). Elke tegel kan ook de **Klok**, **Weer nu** of de **Thermostaat** tonen, in een compacte versie (alleen lezen; een tik opent het scherm daarvan). Raak je het scherm aan, dan staan alle wisselende tegels 20 seconden stil, op wat je zag (de stippen zijn dan oranje); zo verandert een tegel niet onder je vinger. Tegels waarvan de inhoud vast ligt (klok, thermostaat, nieuws, weer, ...) staan grijs en zeggen dat de inhoud niet te kiezen is. De tab **Dimscherm** laat de blokken van het dimscherm zien; het blok Integratie kies je daar op dezelfde manier. Heeft een tegel een Home Assistant-, Domoticz- of Homey-apparaat, of een WiFi-QR-code, dan staan de knoppen daarvoor in hetzelfde paneel (met **Ontkoppel**). Een Homey-apparaat laat zijn belangrijkste waarde zien (aan/uit met dimstand, temperatuur, vermogen, open/dicht, ...); een tik zet een schakelaar of lamp aan of uit, of start een scene. Lang drukken op een tegel, of tikken op een lege tegel, opent dit scherm met die tegel gekozen.
 
 ![Tegels toewijzen](handleiding/30-inst-tegels.png)
 
@@ -694,7 +696,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Webtoegang** | Bediening via de browser, login | [13](#in-de-browser-of-op-je-telefoon) |
 | **Weer** | Plaats, weer op het dimscherm | [6](#6-weer) |
 | **WiFi** | Netwerken zoeken en verbinden, Gast-QR | [schermafdruk](handleiding/30-inst-wifi.png) |
-| **Z-Wave** | De ingebouwde Z-Wave: apparaten toevoegen, verwijderen, hernoemen | [schermafdruk](handleiding/30-inst-z-wave.png) |
+| **Z-Wave** | De ingebouwde Z-Wave: apparaten toevoegen, verwijderen, hernoemen; een repeater koppelen en de verbinding met de meteradapter testen (**Repeater...**) | [schermafdruk](handleiding/30-inst-z-wave.png) |
 
 ---
 

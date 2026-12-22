@@ -208,7 +208,7 @@ static int curl_fetch(const char * url, char * out, size_t out_max, int timeout_
     char cmd[1024];
     snprintf(cmd, sizeof(cmd),
         "/usr/bin/curl -s -4 %s-L --compressed --max-time %d --connect-timeout %d "
-        "-A 'toonui/1.0' '%s'", verify_tls ? "" : "-k ", timeout_s, conn_to, url);
+        "-A 'toonui/1.0' '%s'", verify_tls ? "" : CURL_NOVERIFY, timeout_s, conn_to, url);
     FILE * fp = bg_popen(cmd, "r");
     if (!fp) return -1;
     size_t got = 0;
@@ -269,7 +269,7 @@ int http_fetch_cookies(const char * url, const char * jar, char * out, size_t ou
 
     char cmd[1400];
     snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s -4 -k -L --compressed --max-time 8 --connect-timeout 4 "
+        "/usr/bin/curl -s -4 " CURL_NOVERIFY "-L --compressed --max-time 8 --connect-timeout 4 "
         "-A 'toonui/1.0' -c '%s' -b '%s' '%s'", jar, jar, url);
     FILE * fp = bg_popen(cmd, "r");
     if (!fp) return -1;

@@ -181,7 +181,7 @@ static int slot_dropdown_from_id(int slot, const char * id) {
 
 static void on_tile_slot_change(lv_event_t * e) {
     lv_obj_t * dd = lv_event_get_target(e);
-    lv_dropdown_set_text(dd, NULL);            /* drop the "Home Assistant / Domoticz" caption */
+    lv_dropdown_set_text(dd, NULL);            /* drop the "Home Assistant" / "Domoticz" / "Homey" caption */
     int slot = (int)(intptr_t)lv_event_get_user_data(e);
     int idx  = lv_dropdown_get_selected(dd);
     tile_slots_bind(slot, slot_dropdown_to_id(slot, idx));
@@ -471,9 +471,10 @@ static void tm_build_panel(void) {
         lv_obj_set_style_text_font(dd, SF(16), 0);
         lv_obj_add_event_cb(dd, tm_on_dd, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)slot);
         dd_tile_slot[slot] = dd;
-        if (tile_ext_kind(slot)) lv_dropdown_set_text(dd, "Home Assistant / Domoticz");
+        int xk = tile_ext_kind(slot);                         /* the source of the bound device (static text: LVGL keeps the pointer) */
+        if (xk) lv_dropdown_set_text(dd, xk == TEXT_HA ? "Home Assistant" : xk == TEXT_DZ ? "Domoticz" : "Homey");
         y += SY(58);
-        if (slot >= 4) {                                      /* an HA entity or Domoticz device on the tile, or the WiFi network of a QR tile */
+        if (slot >= 4) {                                      /* an HA entity, Domoticz or Homey device on the tile, or the WiFi network of a QR tile */
             const char * bnd = tile_slots_binding_raw(slot);
             char cur[140];
             tile_ext_describe(slot, cur, sizeof cur);
@@ -494,11 +495,15 @@ static void tm_build_panel(void) {
                 lv_obj_set_height(w, SY(38)); lv_obj_align(w, LV_ALIGN_TOP_LEFT, 0, y); y += SY(44);
             }
             if (settings.enable_ha) {
-                lv_obj_t * b = modal_small_btn(tm_panel, pw, "Home Assistant...", 0x2e4e6e, on_modal_ext_pick, slot * 2);
+                lv_obj_t * b = modal_small_btn(tm_panel, pw, "Home Assistant...", 0x2e4e6e, on_modal_ext_pick, slot * 4);
                 lv_obj_set_height(b, SY(38)); lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, y); y += SY(44);
             }
             if (settings.enable_domoticz && settings.domoticz_host[0]) {
-                lv_obj_t * b = modal_small_btn(tm_panel, pw, "Domoticz...", 0x2e4e6e, on_modal_ext_pick, slot * 2 + 1);
+                lv_obj_t * b = modal_small_btn(tm_panel, pw, "Domoticz...", 0x2e4e6e, on_modal_ext_pick, slot * 4 + 1);
+                lv_obj_set_height(b, SY(38)); lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, y); y += SY(44);
+            }
+            if (settings.enable_homey && settings.homey_host[0]) {
+                lv_obj_t * b = modal_small_btn(tm_panel, pw, "Homey...", 0x2e4e6e, on_modal_ext_pick, slot * 4 + 2);
                 lv_obj_set_height(b, SY(38)); lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, y); y += SY(44);
             }
         }
@@ -655,12 +660,12 @@ void screen_settings_open_tile_slots_modal(void) {
     open_tile_slots_modal(NULL);
 }
 
-/* "Home Assistant..." / "Domoticz..." in the tile dialog: pick an entity /
- * device for the tile (user data: slot * 2 + dz). */
+/* "Home Assistant..." / "Domoticz..." / "Homey..." in the tile dialog: pick an
+ * entity / device for the tile (user data: slot * 4 + source, 0 HA, 1 Domoticz, 2 Homey). */
 static void on_modal_ext_pick(lv_event_t * e) {
     int v = (int)(intptr_t)lv_event_get_user_data(e);
     modal_close(e);
-    screen_ext_picker_open_tile(v / 2, v % 2);
+    screen_ext_picker_open_tile(v / 4, v % 4);
 }
 static void wq_open_action(void * ctx) { (void)ctx; screen_settings_open_wifiqr_modal(); }
 static void on_modal_wifiqr(lv_event_t * e) {

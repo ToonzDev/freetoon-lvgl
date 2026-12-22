@@ -1,13 +1,15 @@
 #ifndef TOON_TILE_EXT_H
 #define TOON_TILE_EXT_H
-/* tile_ext — a Home Assistant entity or a Domoticz device on an Integratie
- * tile (home page, pages 2 and 3, the dim Integratie block).
+/* tile_ext — a Home Assistant entity, a Domoticz device or a Homey device on
+ * an Integratie tile (home page, pages 2 and 3, the dim Integratie block).
  *
  * The tile's slot binding is "local:ext"; what it shows is in
- * settings.tile_slot_ext[slot]: "ha:<entity_id>" or "dz:<idx>" (a separate
- * field: entity ids do not fit the 48-char binding). The values are filled by
- * the HA and Domoticz threads (seed + live events / pushes) into a per-slot
- * cache guarded by a mutex; the UI reads copies. */
+ * settings.tile_slot_ext[slot]: "ha:<entity_id>", "dz:<idx>" or
+ * "hy:<device id>" (a separate field: entity ids do not fit the 48-char
+ * binding). HA and Domoticz values are filled by their threads (seed + live
+ * events / pushes) into a per-slot cache guarded by a mutex; the UI reads
+ * copies. Homey values are taken from the Homey poller's device list
+ * (homey_state) each time the tile is drawn (tile_ext_get). */
 #include <time.h>
 #include <stddef.h>
 
@@ -20,11 +22,11 @@
 #define TILE_EXT_ESOC  (TILE_EXT_SLOTS + 2)
 #define TILE_EXT_ALL   (TILE_EXT_SLOTS + 3)
 #define TILE_EXT_LEVELS 12         /* selector switch levels kept per tile */
-enum { TEXT_NONE = 0, TEXT_HA = 1, TEXT_DZ = 2 };
+enum { TEXT_NONE = 0, TEXT_HA = 1, TEXT_DZ = 2, TEXT_HY = 3 };
 
 typedef struct {
     int    kind;                   /* TEXT_* */
-    char   id[96];                 /* entity_id, or the Domoticz idx */
+    char   id[96];                 /* entity_id, the Domoticz idx, or the Homey device id */
     char   name[64];               /* friendly name / device name */
     char   value[64];              /* display value incl. unit ("58 %", "Aan") */
     time_t changed;                /* last change (0 = unknown) */
@@ -45,9 +47,10 @@ typedef struct {
 void tile_ext_bind(int slot, int kind, const char * id, const char * name);
 int  tile_ext_kind(int slot);                      /* TEXT_* of a slot (from settings) */
 int  tile_ext_get(int slot, tile_ext_t * out);     /* 1 = bound (out filled) */
-/* "Home Assistant: sensor.x" / "Domoticz: apparaat 12" for the assign dialog. */
+/* "Home Assistant: sensor.x" / "Domoticz: apparaat 12" / "Homey: Lamp" for the assign dialog. */
 void tile_ext_describe(int slot, char * out, size_t n);
-/* Tap on the tile: toggles a switchable entity/device. 1 = handled;
+/* Tap on the tile: toggles a switchable entity/device (a Homey scene or
+ * button: presses it). 1 = handled;
  * 2 = a Domoticz selector switch: the caller shows the levels to choose
  * from (tile_ext_get) and calls tile_ext_set_level. */
 int  tile_ext_tap(int slot);
@@ -66,5 +69,11 @@ int  tile_ext_wants_ha(const char * entity_id);    /* any tile shows it */
 void tile_ext_apply_ha(const char * entity_id, const char * json, int ok);
 /* Domoticz: one device object of getdevices (p..end). ok=0: failed. */
 void tile_ext_apply_dz(int idx, const char * obj, const char * end, int ok);
+
+/* Homey: the short value a tile shows for a device ("Aan 40%", "21.5 °C",
+ * "Dicht"); also the picker's detail line. *on / *sw (may be NULL): the
+ * device is on / a tap does something (toggle, or press a scene/button).
+ * `dev` is a const hy_dev_t *; the caller holds homey_lock() or owns a copy. */
+void tile_ext_homey_value(const void * dev, char * out, size_t n, int * on, int * sw);
 
 #endif

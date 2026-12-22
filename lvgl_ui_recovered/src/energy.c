@@ -14,6 +14,7 @@
 #include "solar_app.h"
 #include "i18n.h"
 #include "http.h"
+#include "ui_math.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -60,6 +61,25 @@ int energy_connected(void) {
         case 3:  return settings.enable_ha && ha_state.have_power;
         default: return meter_state.connected;
     }
+}
+
+float energy_full_w(void) { return settings.elec_max_w >= 1000 ? (float)settings.elec_max_w : 8050.0f; }
+
+float energy_bar_ratio(float w) {
+    if (!(w > 0.0f)) return 0.0f;
+    float r = ui_sqrtf(w / energy_full_w());      /* ui_sqrtf: no new libm import (ABI check) */
+    return r > 1.0f ? 1.0f : r;
+}
+
+int energy_bar_zone(float w) {
+    float f = w / energy_full_w();
+    return f < 0.60f ? 0 : (f < 0.85f ? 1 : 2);
+}
+
+int energy_bar_lit(float w, int nseg) {
+    int lit = (int)(energy_bar_ratio(w) * nseg + 0.5f);
+    if (lit < 1 && w >= 50.0f) lit = 1;
+    return lit > nseg ? nseg : lit;
 }
 
 float energy_power_w(void) {

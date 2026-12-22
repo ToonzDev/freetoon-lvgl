@@ -137,6 +137,7 @@ static void fold_lines(char * s) {
 
 int notify_ext_quiet_now(void) {
     int f = settings.notify_quiet_from, t = settings.notify_quiet_to;
+    if (settings.notify_quiet_on == 0) return 0;                   /* switched off: the times are kept, not used */
     if (f == t || f < 0 || f > 23 || t < 0 || t > 23) return 0;
     time_t now = time(NULL);
     struct tm lt;
@@ -322,6 +323,11 @@ static void card_close(void) {
     g_close = g_redraw = 0;
     pthread_mutex_unlock(&g_mtx);
 }
+
+#ifdef SIM
+/* sim `closetest`: a notification from outside covers every screen until OK (by design); close it like OK. */
+int notify_ext_sim_close(void) { int was = g_card != NULL; if (was) card_close(); return was; }
+#endif
 
 static void on_ok(lv_event_t * e) {
     (void)e;

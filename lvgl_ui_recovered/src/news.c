@@ -11,6 +11,7 @@
  */
 #define _GNU_SOURCE
 #include "news.h"
+#include "http.h"   /* CURL_NOVERIFY */
 #include "bgjob.h"
 #include "settings.h"
 #include "i18n.h"
@@ -321,7 +322,7 @@ static void * fetch_thread(void * arg) {
                 if (!url_ok(u)) continue;
                 char cmd[600];
                 snprintf(cmd, sizeof cmd,
-                    "curl -k -s -L -m 20 -A 'Mozilla/5.0 (freetoon-news)' '%s' 2>/dev/null", u);
+                    "curl " CURL_NOVERIFY "-s -L -m 20 -A 'Mozilla/5.0 (freetoon-news)' '%s' 2>/dev/null", u);
                 FILE * f = bg_popen(cmd, "r");
                 if (!f) continue;
                 size_t got = fread(buf, 1, sizeof buf - 1, f);
@@ -379,7 +380,7 @@ int news_test_feed(const char * raw_url, char * msg, size_t msgsz) {
     if (!url_ok(url)) { snprintf(msg, msgsz, "%s", tr("Ongeldige URL (http/https, geen spaties)", "Invalid URL (http/https, no spaces)")); return -1; }
     char cmd[600];
     snprintf(cmd, sizeof cmd,
-        "curl -k -s -L -m 15 -A 'Mozilla/5.0 (freetoon-news)' '%s' 2>/dev/null", url);
+        "curl " CURL_NOVERIFY "-s -L -m 15 -A 'Mozilla/5.0 (freetoon-news)' '%s' 2>/dev/null", url);
     FILE * f = bg_popen(cmd, "r");
     if (!f) { snprintf(msg, msgsz, "%s", tr("Kon curl niet starten", "Could not start curl")); return -1; }
     static char buf[131072];

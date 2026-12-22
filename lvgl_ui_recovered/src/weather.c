@@ -823,7 +823,7 @@ static int fetch_radar_image(int full) {
              full ? RADAR_FORECAST : RADAR_STILL_FRAMES - RADAR_HISTORY);
     /* -f: an HTTP error leaves the GIF on disk as it was (no error page in its place) */
     snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s -f -k -L --max-time 90 -A 'toonui/1.0' "   /* up to ~0.75 MB: allow a busy Toon 1 time */
+        "/usr/bin/curl -s -f " CURL_NOVERIFY "-L --max-time 90 -A 'toonui/1.0' "   /* up to ~0.75 MB: allow a busy Toon 1 time */
         "-o " WEATHER_RADAR_PART " '%s' && mv " WEATHER_RADAR_PART " " WEATHER_RADAR_FILE,
         url);
     /* what a failed fetch left behind must not pass for this one's first frame */
@@ -1059,6 +1059,61 @@ int weather_geocode(const char * city) {
 }
 
 double weather_coord_atof(const char * s) { return coord_atof(s); }
+
+/* The places the Buienradar location search finds for a name (Dutch first, then Belgian, then the rest). */
+struct br_list { weather_place_t * out; int n, max; };
+static void collect_place(const char * ob, const char * oe, void * ctx) {
+    struct br_list * L = (struct br_list *)ctx;
+    if (L->n >= L->max) return;
+    int id = (int)obj_num(ob, oe, "id", 0);
+    if (id <= 0) return;
+    weather_place_t * p = &L->out[L->n++];
+    memset(p, 0, sizeof *p);
+    p->id = id;
+    obj_str(ob, oe, "name", p->name, sizeof p->name);
+    obj_str(ob, oe, "countrycode", p->cc, sizeof p->cc);
+    const char * loc = obj_get(ob, oe, "location");
+    if (loc && *loc == '{') {
+        const char * le = json_skip(loc, oe);
+        p->lat = obj_num(loc, le, "lat", 0);
+        p->lon = obj_num(loc, le, "lon", 0);
+    }
+}
+static int place_rank(const weather_place_t * p) { return !strcasecmp(p->cc, "NL") ? 0 : !strcasecmp(p->cc, "BE") ? 1 : 2; }
+int weather_search(const char * query, weather_place_t * out, int max) {
+    if (!query || !query[0] || !out || max < 1) return 0;
+#ifdef SIM
+    if (!strncasecmp(query, "utre", 4)) {            /* the sim has no network: three places to look at */
+        static const weather_place_t fake[3] = {
+            { 2745912, "Utrecht", "NL", 52.0907, 5.1214 }, { 2745913, "Utrechtse Heuvelrug", "NL", 52.0500, 5.3000 },
+            { 2745914, "Utrecht-Overvecht", "NL", 52.1100, 5.1200 } };
+        int n = max < 3 ? max : 3;
+        memcpy(out, fake, (size_t)n * sizeof fake[0]);
+        return n;
+    }
+    return 0;
+#endif
+    char enc[160]; size_t o = 0;
+    for (const char * p = query; *p && o + 4 < sizeof enc; p++) {
+        unsigned char c = (unsigned char)*p;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') enc[o++] = (char)c;
+        else { snprintf(enc + o, 4, "%%%02X", c); o += 3; }
+    }
+    enc[o] = 0;
+    char url[256];
+    snprintf(url, sizeof url, "https://location.buienradar.nl/1.1/location/search?query=%s", enc);
+    static char body[24 * 1024];
+    if (http_fetch_to(url, body, sizeof body, 15) != 0) return 0;
+    struct br_list L = { out, 0, max };
+    const char * arr = strchr(body, '[');
+    if (!arr) return 0;
+    each_obj(arr, body + strlen(body), collect_place, &L);
+    for (int i = 1; i < L.n; i++)                      /* a stable sort on the country: few results, insertion sort */
+        for (int j = i; j > 0 && place_rank(&out[j]) < place_rank(&out[j - 1]); j--) {
+            weather_place_t t = out[j]; out[j] = out[j - 1]; out[j - 1] = t;
+        }
+    return L.n;
+}
 
 /* Coordinate -> nearest place: location.buienradar.nl/1.1/location/geo
  * answers with a redirect (curl -L follows it) to one object

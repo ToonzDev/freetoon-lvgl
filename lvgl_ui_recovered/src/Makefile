@@ -140,14 +140,14 @@ $(shell grep -q has_gct lvgl/src/extra/libs/gif/gifdec.c 2>/dev/null || (cd lvgl
 # Sources
 LVGL_SRC      := $(shell find lvgl/src -name '*.c')
 APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen_home_stock.c screen_thermostat.c \
-                 screen_dim.c screen_settings.c settings_notify.c settings_telegram.c settings_otbridge.c settings_calendar.c settings_integrations.c settings_tiles.c settings_uimode.c settings_devices.c settings_clients.c settings_news.c settings_anim.c settings_mqtt.c settings_access.c settings_vnc.c settings_display.c settings_heating.c screen_schedule.c \
+                 screen_dim.c screen_settings.c settings_notify.c settings_telegram.c settings_otbridge.c settings_calendar.c settings_integrations.c settings_tiles.c settings_uimode.c settings_devices.c settings_clients.c settings_news.c settings_anim.c settings_mqtt.c settings_access.c settings_vnc.c settings_waste.c waste_providers.c settings_display.c settings_heating.c screen_schedule.c \
                  screen_stats.c screen_forecast.c rain_graph.c stats_curve.c wxblock.c wxicon.c wastekind.c wasteicon.c screen_weather_hourly.c screen_weather14.c screen_inbox.c \
                  screen_heater_advanced.c \
                  screen_vent_remote.c screen_vent_advanced.c \
                  screen_lights.c screen_devices.c screen_marketplace.c screen_zwave.c screen_wifi.c wifi_eneco.c msgstore.c msg_eneco.c msg_local.c sensors.c zwave.c zwave_eneco.c zwave_own.c meteradapter_own.c thermostat.c retoon_bridge.c retoon_hvac_ui.c retoon_wifi.c schedule_retoon.c \
-                 screen_adapters.c ketellog.c homey.c homey_parse.c screen_homey.c tile_lights.c screen_tile_lights.c tile_flows.c tile_dial.c tile_wifiqr.c tile_water.c tile_energy.c tile_family.c tile_vent.c tile_waste.c tile_climate.c tile_wxnow.c tile_eflow.c tile_smartplug.c tile_sonos.c tile_clock.c tile_news.c tile_pinned.c radar_view.c radar_player.c radar_math.c notify_ext.c sonos_say.c sound.c vent_homey.c logstamp.c switch_sched_core.c switch_schedule.c screen_switch_schedule.c boiler_remote.c minijson.c platform.c solar_app.c solar_acc.c solar_rrd.c app_settings.c screen_meteradapters.c ma_admin.c plugs.c screen_domoticz.c screen_hue.c screen_calendar.c screen_layout_editor.c layout_edit_ui.c screen_efanlamp.c \
+                 screen_adapters.c ketellog.c homey.c homey_parse.c screen_homey.c tile_lights.c screen_tile_lights.c tile_flows.c tile_dial.c tile_wifiqr.c tile_water.c tile_energy.c hourbars.c tile_family.c tile_vent.c tile_waste.c tile_climate.c tile_wxnow.c tile_eflow.c tile_smartplug.c tile_sonos.c tile_clock.c tile_news.c tile_pinned.c radar_view.c radar_player.c radar_math.c notify_ext.c sonos_say.c sound.c vent_homey.c logstamp.c switch_sched_core.c switch_schedule.c screen_switch_schedule.c boiler_remote.c minijson.c platform.c solar_app.c solar_acc.c solar_rrd.c app_settings.c screen_meteradapters.c ma_admin.c plugs.c screen_domoticz.c screen_hue.c screen_calendar.c screen_layout_editor.c layout_edit_ui.c screen_efanlamp.c \
                  screen_dim_layout_editor.c screen_dim_grid.c flame_anim.c thermo_quick.c \
-                 screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c ui_page.c ui_state.c ui_form.c hostparse.c layout_move.c \
+                 screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c ui_page.c ui_state.c ui_form.c ui_thumbs.c hostparse.c layout_move.c \
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
                  stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c homewizard.c p1esphome.c energy_rrd.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c templogger.c \
                  wastecollection.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
@@ -192,10 +192,16 @@ $(shell mkdir -p $(BUILDDIR); [ "$$(cat $(VERFILE) 2>/dev/null)" = "$(BUILD_VERS
 # already applied, which makes this idempotent.
 LVGL_PATCHES := $(sort $(wildcard ../../patches/lvgl-*.patch))
 ifneq ($(wildcard lvgl/.git),)
-LVGL_PATCH_ERR := $(shell for p in $(LVGL_PATCHES); do \
-    a=$$(cd $$(dirname $$p) && pwd)/$$(basename $$p); \
+# A patch can sit on top of an earlier one (0006 adds a glyph to fonts that 0002 and 0005 changed): then the earlier
+# one no longer reverses cleanly, but a later patch that does reverse cleanly proves it is applied.
+LVGL_PATCH_ERR := $(shell abs() { echo "$$(cd $$(dirname $$1) && pwd)/$$(basename $$1)"; }; \
+  set -- $(LVGL_PATCHES); \
+  while [ $$# -gt 0 ]; do \
+    p=$$1; shift; a=$$(abs $$p); \
     git -C lvgl apply --check --reverse "$$a" >/dev/null 2>&1 && continue; \
-    git -C lvgl apply "$$a" >/dev/null 2>&1 || echo "$$(basename $$p)"; \
+    git -C lvgl apply "$$a" >/dev/null 2>&1 && continue; \
+    for q in "$$@"; do git -C lvgl apply --check --reverse "$$(abs $$q)" >/dev/null 2>&1 && continue 2; done; \
+    echo "$$(basename $$p)"; \
   done)
 ifneq ($(strip $(LVGL_PATCH_ERR)),)
 $(error LVGL patch failed to apply: $(LVGL_PATCH_ERR) — the submodule has \
@@ -313,13 +319,17 @@ $(BUILDDIR)/doorbell_daemon: doorbell_daemon.c $(GLIBC_SRC)
 
 # wastefetch — QuickJS host that runs the ToonSoftwareCollective provider
 # scripts (full stock-app mimic). QuickJS is vendored under quickjs/.
+# Built for size: it runs one short script every few hours and waits on curl, so speed does
+# not matter. -Os plus unused-section removal: Toon 1 645 KB -> 477 KB (stripped), and a
+# provider run takes the same time on the device.
+WF_SIZE := -Os -ffunction-sections -fdata-sections
 QJS_OBJ := $(addprefix $(BUILDDIR)/quickjs/,quickjs.o cutils.o libregexp.o libunicode.o libbf.o)
 $(BUILDDIR)/quickjs/%.o: quickjs/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) -O2 -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs -c $< -o $@
+	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) $(WF_SIZE) -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs -c $< -o $@
 $(BUILDDIR)/wastefetch: wastefetch.c $(QJS_OBJ)
 	@mkdir -p $(dir $@)
-	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) -O2 -Iquickjs -o $@ wastefetch.c $(QJS_OBJ) -lm -lpthread
+	$(CC) $(SYSROOTFLAG) $(ARCHFLAGS) $(WF_SIZE) -Wl,--gc-sections -Iquickjs -o $@ wastefetch.c $(QJS_OBJ) -lm -lpthread
 	@$(WF_POST)
 
 # Pull in header-dep files (.d) emitted by -MMD so changes to .h trigger rebuild.
@@ -343,6 +353,21 @@ test-waste:
 	@mkdir -p ../build-test
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -o ../build-test/wastekind_test ../tests/wastekind_test.c wastekind.c
 	../build-test/wastekind_test
+
+# Host-side test of wastefetch (headers, HTTP status, key/value store, POST body) and of the
+# Utrecht provider scripts in ../../plugins, with a fake curl and made-up fixtures (no network).
+# QuickJS at -O2 as in the real build: without CONFIG_BIGNUM, gcc at -O1 keeps a dead call to
+# bfdec_normalize_and_round in libbf.c and the link fails.
+WF_TEST_QJS := quickjs cutils libregexp libunicode libbf
+.PHONY: test-wastefetch
+test-wastefetch:
+	@mkdir -p ../build-test/qjs
+	for f in $(WF_TEST_QJS); do \
+	  [ -f ../build-test/qjs/$$f.o ] || gcc -O2 -w -DCONFIG_VERSION='"2024-01-13"' -D_GNU_SOURCE -Iquickjs \
+	    -c quickjs/$$f.c -o ../build-test/qjs/$$f.o || exit 1; done
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer -Iquickjs \
+	    -o ../build-test/wastefetch_test_bin wastefetch.c $(addprefix ../build-test/qjs/,$(addsuffix .o,$(WF_TEST_QJS))) -lm -lpthread
+	sh ../tests/wastefetch_test.sh ../build-test/wastefetch_test_bin ../tests ../../plugins
 
 # Host-side unit test for the Homey parser (BACKLOG #28). Synthetic fixtures
 # only; uses the host gcc whatever TARGET is set to, with ASan/UBSan.
@@ -538,4 +563,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove

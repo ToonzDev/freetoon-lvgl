@@ -542,6 +542,11 @@ typedef struct {
      * heartbeats may drive this Toon's boiler. Required on ReToon; on stock only checked when
      * set. Empty = none. */
     char  boiler_remote_sender[64];
+    /* Ketel via Toon, the Inschakelen switch of its window. -1 = never saved from the window (an old setup:
+     * on when an IP is set), 0 off, 1 on. Off keeps the IPs and setpoints. */
+    int   boiler_remote_enabled;
+    /* The role chosen in the window: -1 not chosen yet (taken from the IPs), 0 room Toon, 1 boiler Toon. */
+    int   boiler_remote_role;
     /* Weather icons move a little (wxicon.c): rain falls, the sun turns (default 1). */
     int   weather_anim_enabled;
     /* Colour theme for all screens (theme.h): 0 = Blauw (the classic dark blue),
@@ -578,6 +583,13 @@ typedef struct {
     /* Colour theme (ui_theme) from before the home screen was switched to the old Toon style, which
      * needs Licht; put back when the user switches back to the tile style. -1 = nothing to put back. */
     int   ui_theme_before_stock;
+    /* Size of the electricity connection as the most it can deliver, in watts (phases x 230 V x amps:
+     * 5750 .. 55200). Full scale of the power bars and gauges (energy_full_w()). 0 = not chosen yet:
+     * counts as 1x35 A (8050 W) and shows nothing selected until a button is tapped. */
+    int   elec_max_w;
+    /* Quiet hours of the notifications from outside on or off, with the times kept while it is off.
+     * -1 = not set yet: on when notify_quiet_from differs from notify_quiet_to (the old meaning). */
+    int   notify_quiet_on;
     /* HA electricity import counters for energy_source == 3 (kWh / Wh / MWh,
      * like ha_solar_total_entity): t1 = low (dal), t2 = normal. When set,
      * energy_rrd.c writes elec_quantity_lt / _nt history from them. Appended

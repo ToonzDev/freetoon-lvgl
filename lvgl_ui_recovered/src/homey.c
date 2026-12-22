@@ -15,6 +15,7 @@
  * lasting API key: renew_session() gets a 24 h local token through Athom's
  * cloud with the stored refresh token (homey_cloud.conf). */
 #include "homey.h"
+#include "http.h"   /* CURL_NOVERIFY */
 #include "settings.h"
 #include "shell_util.h"
 #include "minijson.h"
@@ -262,7 +263,7 @@ static int homey_req(const char * method, const char * path, const char * json,
     int cl = snprintf(cmd, sizeof cmd,
              "/usr/bin/curl -s -4 %s--compressed --max-time 20 --connect-timeout 4 "
              "-H %s %s-w '\\n%%{http_code}' %s 2>/dev/null",
-             tls ? "-k " : "", qhdr, extra, qurl);
+             tls ? CURL_NOVERIFY : "", qhdr, extra, qurl);
     if (cl < 0 || (size_t)cl >= sizeof cmd) return 0;   /* never run a cut-off command */
 
     FILE * p = popen(cmd, "r");
@@ -345,6 +346,23 @@ static int poll_devices_locked(int * count_out) {
     return HOMEY_ST_OK;
 }
 
+/* The outcome of the two flow lists (0 = standard flows, 1 = Advanced Flows) in the log: a request
+ * that failed, an answer that did not parse, or how many flows can be started by hand. Only flows
+ * with the trigger card "Deze flow wordt gestart" count (hy_parse_flows), so "0 to start by hand"
+ * explains an empty list on the Toon while the Homey has flows. Logged when the outcome changes,
+ * not every round. n: flows that count, -1 = the answer did not parse. */
+static void flow_log(int adv, int code, int n) {
+    static int last_code[2] = { -2, -2 }, last_n[2] = { -2, -2 };
+    if (code == last_code[adv] && n == last_n[adv]) return;
+    last_code[adv] = code; last_n[adv] = n;
+    const char * what = adv ? "Advanced Flows" : "flows";
+    if (code == 0)        fprintf(stderr, "[homey] %s: no answer from the Homey\n", what);
+    else if (code != 200) fprintf(stderr, "[homey] %s: request refused (HTTP %d)%s\n", what, code,
+                                  code == 401 || code == 403 ? " - the key or login has no access to flows" : "");
+    else if (n < 0)       fprintf(stderr, "[homey] %s: answer not understood\n", what);
+    else                  fprintf(stderr, "[homey] %s: %d to start by hand (trigger \"This flow is started\")\n", what, n);
+}
+
 static void poll_meta(void) {
     pthread_mutex_lock(&g_poll_mu);
     char * body; size_t len;
@@ -359,15 +377,21 @@ static void poll_meta(void) {
     }
     free(body);
 
-    int nf = 0, ok = 0;
-    if (homey_get("manager/flow/flow/", &body, &len) == 200) {
+    int nf = 0, ok = 0, code;
+    if ((code = homey_get("manager/flow/flow/", &body, &len)) == 200) {
         int n = hy_parse_flows(body, len, 0, g_flow, 0, HY_MAX_FLOW);
+        flow_log(0, code, n < 0 ? -1 : n);
         if (n >= 0) { nf = n; ok = 1; }
+    } else {
+        flow_log(0, code, 0);
     }
     free(body);
-    if (homey_get("manager/flow/advancedflow/", &body, &len) == 200) {
+    if ((code = homey_get("manager/flow/advancedflow/", &body, &len)) == 200) {
         int n = hy_parse_flows(body, len, 1, g_flow, nf, HY_MAX_FLOW);
+        flow_log(1, code, n < 0 ? -1 : n - nf);
         if (n >= 0) { nf = n; ok = 1; }
+    } else {
+        flow_log(1, code, 0);
     }
     free(body);
     if (ok) {
@@ -468,7 +492,7 @@ static int cloud_post(const char * url, const char * hdr_line, const char * ctyp
     int cl = snprintf(cmd, sizeof cmd,
         "/usr/bin/curl -s -4 %s--max-time 20 -X POST -H 'Content-Type: %s' -H 'Accept: application/json' "
         "%s%s-w '\\n%%{http_code}' %s 2>/dev/null",
-        tls_insecure ? "-k " : "", ctype, harg, darg, qurl);
+        tls_insecure ? CURL_NOVERIFY : "", ctype, harg, darg, qurl);
     int code = 0;
     if (cl > 0 && (size_t)cl < sizeof cmd) {
         FILE * p = popen(cmd, "r");

@@ -114,6 +114,7 @@ ui_page_t ui_page_create(const char * title, unsigned flags)
     lv_obj_set_size(p.header, DISP_HOR, hdr_h);
     lv_obj_align(p.header, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_clear_flag(p.header, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(p.header, UI_PAGE_HEADER_FLAG);   /* a popup on the page keeps the header (and its X) on top */
 
     /* Close button: always top right. 70x50 (Toon 2) or 60x46 (Toon 1); the touch area is
      * widened so a thumb hits it. */
@@ -225,6 +226,15 @@ lv_obj_t * ui_page_add_button(ui_page_t * p, const char * text, lv_event_cb_t cb
     return ui_page_add_button_ex(p, text, cb, user_data, UI_PAGE_BTN_NEUTRAL, 0);
 }
 
+void ui_page_raise_header(lv_obj_t * root)
+{
+    if (!root) return;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(root); i++) {
+        lv_obj_t * h = lv_obj_get_child(root, i);
+        if (lv_obj_has_flag(h, UI_PAGE_HEADER_FLAG)) { lv_obj_move_foreground(h); return; }
+    }
+}
+
 void ui_page_set_on_close(ui_page_t * p, int (*cb)(void *), void * user_data)
 {
     page_state_t * st = state_of(p);
@@ -324,4 +334,61 @@ void ui_page_gate_exempt(lv_obj_t * sw, lv_obj_t * obj)
     gate_t * g = sw ? lv_obj_get_user_data(sw) : NULL;
     if (!g || !obj) return;
     for (int k = 0; k < 4; k++) if (!g->exempt[k]) { g->exempt[k] = obj; break; }
+}
+
+/* ---- the status text in the header ---- */
+
+typedef struct { lv_obj_t * spin; } pstatus_t;
+#define STATUS_W 300      /* design px: the most the text can take */
+
+static void status_free(lv_event_t * e) {
+    lv_obj_t * l = lv_event_get_target(e);
+    pstatus_t * s = (pstatus_t *)lv_obj_get_user_data(l);
+    if (s) { lv_obj_set_user_data(l, NULL); lv_mem_free(s); }
+}
+
+lv_obj_t * ui_page_status_create(ui_page_t * p) {
+    if (!p || !p->header) return NULL;
+    const lv_coord_t x_w = (DISP_VER < 600) ? 60 : 70;
+    lv_obj_t * l = lv_label_create(p->header);
+    lv_obj_set_width(l, SX(STATUS_W));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_font(l, SF(14), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_label_set_text(l, "");
+    lv_coord_t right = DISP_HOR - SX(PAGE_EDGE_GAP) - x_w - SX(PAGE_BTN_GAP) - SX(8);   /* right edge of the text */
+    lv_coord_t y = SY(PAGE_EDGE_GAP) + (btn_h() - lv_font_get_line_height(SF(14))) / 2;
+    lv_obj_set_pos(l, right - SX(STATUS_W), y);
+    pstatus_t * s = (pstatus_t *)lv_mem_alloc(sizeof *s);
+    if (s) { s->spin = NULL; lv_obj_set_user_data(l, s); lv_obj_add_event_cb(l, status_free, LV_EVENT_DELETE, NULL); }
+    return l;
+}
+
+void ui_page_status_set(lv_obj_t * l, const char * text, uint32_t color, int spinner) {
+    if (!l) return;
+    if (!text) text = "";
+    if (strcmp(lv_label_get_text(l), text) != 0) lv_label_set_text(l, text);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    pstatus_t * s = (pstatus_t *)lv_obj_get_user_data(l);
+    if (!s) return;
+    if (spinner && !s->spin) {                    /* a spinner only exists while it shows (a hidden one keeps animating) */
+        s->spin = lv_spinner_create(lv_obj_get_parent(l), 1000, 60);
+        lv_obj_set_size(s->spin, SX(18), SX(18));
+        lv_obj_set_style_arc_width(s->spin, 3, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(s->spin, 3, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(s->spin, lv_color_hex(0x000000), LV_PART_MAIN);
+        lv_obj_set_style_arc_opa(s->spin, LV_OPA_20, LV_PART_MAIN);
+        lv_obj_set_style_arc_color(s->spin, lv_color_hex(UI_OK), LV_PART_INDICATOR);
+        lv_obj_clear_flag(s->spin, LV_OBJ_FLAG_CLICKABLE);
+    } else if (!spinner && s->spin) {
+        lv_obj_del(s->spin);
+        s->spin = NULL;
+    }
+    if (s->spin) {                                /* left of the text, which is right-aligned in its box */
+        lv_point_t sz;
+        lv_txt_get_size(&sz, text, SF(14), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_coord_t x2 = lv_obj_get_x(l) + lv_obj_get_width(l);
+        lv_obj_set_pos(s->spin, x2 - sz.x - SX(18) - SX(8), lv_obj_get_y(l) + (lv_obj_get_height(l) - SX(18)) / 2);
+    }
 }

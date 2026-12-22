@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
 
 
 #include "screen_zwave.h"
@@ -53,6 +54,9 @@ static zw_dev_t g_dev[MAX_ZW_DEV];
 static int      g_dev_count = 0;
 static int      g_inc_active = 0;
 static int      g_exc_active = 0;
+static int      g_rep_link = 0;      /* the running inclusion is "Repeater koppelen" (see the repeater part) */
+static int      g_health_seq0 = -1;  /* a meter adapter connection test runs (its seq before) */
+static lv_obj_t * g_rep_modal = NULL; /* the Repeater window */
 static char     g_status[192] = "";
 static int      g_poll_ticks = 0;
 
@@ -413,9 +417,63 @@ static void sync_states_from_driver(void) {
     if (n >= 0) sync_states_from(st, n);
 }
 
+/* zwave_poll runs on the UI thread (home and device screens' refresh, every
+ * ~2 s), but zwave_read_status is a blocking HTTP request to hdrv_zwave with a
+ * 4 s timeout. With hdrv_zwave stopped (Z-Wave switched off) every request
+ * waited the full 4 s and the screen stood still 4 s out of every ~6. So the
+ * request runs on a short-lived worker thread and zwave_poll only applies the
+ * last answer. After a failure the next request waits longer (4 s doubling to
+ * 2 min), so a missing driver costs a thread now and then, nothing on screen. */
+static pthread_mutex_t zp_mtx = PTHREAD_MUTEX_INITIALIZER;
+static zwave_node_t    zp_res[ZWAVE_NODE_MAX];
+static int             zp_n, zp_ready, zp_busy, zp_fails;
+static time_t          zp_next;
+
+static void * zp_worker(void * arg) {
+    (void)arg;
+    static zwave_node_t buf[ZWAVE_NODE_MAX];
+    int n = zwave_read_status(buf, ZWAVE_NODE_MAX);
+    pthread_mutex_lock(&zp_mtx);
+    if (n >= 0) {
+        memcpy(zp_res, buf, sizeof zp_res);
+        zp_n = n;
+        zp_ready = 1;
+        zp_fails = 0;
+        zp_next = 0;
+    } else {
+        if (zp_fails < 5) zp_fails++;
+        zp_next = time(NULL) + (2 << zp_fails);   /* 4, 8, 16, 32, 64 s */
+        if (zp_fails >= 5) zp_next = time(NULL) + 120;
+    }
+    zp_busy = 0;
+    pthread_mutex_unlock(&zp_mtx);
+    return NULL;
+}
+
 void zwave_poll(void) {
     static zwave_node_t st[ZWAVE_NODE_MAX];
-    int n = zwave_read_status(st, ZWAVE_NODE_MAX);
+    int n = -1, start = 0;
+    pthread_mutex_lock(&zp_mtx);
+    if (zp_ready) {
+        memcpy(st, zp_res, sizeof st);
+        n = zp_n;
+        zp_ready = 0;
+    }
+    if (!zp_busy && time(NULL) >= zp_next) { zp_busy = 1; start = 1; }
+    pthread_mutex_unlock(&zp_mtx);
+    if (start) {
+        pthread_t th;
+        pthread_attr_t at;
+        pthread_attr_init(&at);
+        pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+        pthread_attr_setstacksize(&at, 64 * 1024);
+        if (pthread_create(&th, &at, zp_worker, NULL) != 0) {
+            pthread_mutex_lock(&zp_mtx);
+            zp_busy = 0;
+            pthread_mutex_unlock(&zp_mtx);
+        }
+        pthread_attr_destroy(&at);
+    }
     if (n < 0) return;
     if (g_dev_count == 0) list_from_status(st, n);
     else sync_states_from(st, n);
@@ -683,6 +741,7 @@ static void on_include(lv_event_t * e) {
     (void)e;
     if (g_exc_active) { zw_exc(0); g_exc_active = 0; }
     g_inc_active = !g_inc_active;
+    g_rep_link = 0;                     /* a plain add, not "Repeater koppelen" */
     zw_inc(g_inc_active);
     snprintf(g_status, sizeof g_status, "%s", g_inc_active
         ? tr("Toevoegen actief - start koppelen op het apparaat (stopt vanzelf na 2 min).",
@@ -705,6 +764,147 @@ static void on_heal(lv_event_t * e) {
     (void)e;
     zwave_heal();
     snprintf(g_status, sizeof g_status, "%s", tr("Herstel aangevraagd - routering wordt op de achtergrond bijgewerkt.", "Heal requested - routing update runs in the background."));
+}
+
+/* --- repeater ---------------------------------------------------------
+ * As the stock "Repeater koppelen" (eMetersSettings): a normal inclusion, with the repeater
+ * plugged in within 2 m of the Toon; any device that is added counts. It then gets the name
+ * "Repeater" and is placed between the Toon and the meter adapter. Nothing else is needed for
+ * it: the Z-Wave controller routes over it by itself (a heal refreshes the routes). Then the
+ * meter adapter's connection is tested (ma_health_start, stock scale 0..10, good from 3). */
+
+/* "Repeater", or "Repeater 2", ... when that name is taken */
+static void repeater_name(char * out, size_t n) {
+    for (int k = 1; k < 20; k++) {
+        if (k == 1) snprintf(out, n, "Repeater"); else snprintf(out, n, "Repeater %d", k);
+        int taken = 0;
+        for (int i = 0; i < g_dev_count && !taken; i++) taken = !strcmp(g_dev[i].name, out);
+        if (!taken) return;
+    }
+}
+
+static void rep_close(void) {
+    if (g_rep_modal) { lv_obj_t * m = g_rep_modal; g_rep_modal = NULL; lv_obj_del(m); }
+}
+static void on_rep_close(lv_event_t * e) { (void)e; rep_close(); }
+/* also when the screen itself goes (a theme change rebuilds it): no dangling pointer */
+static void on_rep_deleted(lv_event_t * e) { if (lv_event_get_target(e) == g_rep_modal) g_rep_modal = NULL; }
+
+static void on_rep_link(lv_event_t * e) {
+    (void)e;
+    rep_close();
+    if (g_exc_active) { zw_exc(0); g_exc_active = 0; }
+    if (!g_inc_active) { g_inc_active = 1; zw_inc(1); }
+    g_rep_link = 1;
+    snprintf(g_status, sizeof g_status, "%s",
+        tr("Repeater koppelen: steek de repeater in een stopcontact binnen 2 meter van de Toon en druk een paar keer "
+           "op de knop van de repeater (stopt vanzelf na 2 min).",
+           "Linking a repeater: plug it in within 2 metres of the Toon and press the button on the repeater a few "
+           "times (stops by itself after 2 min)."));
+    g_poll_ticks = 0;
+}
+
+static void on_rep_test(lv_event_t * e) {
+    (void)e;
+    rep_close();
+    ma_health_t h; ma_get_health(&h);
+    if (ma_health_start() != 0) {
+        snprintf(g_status, sizeof g_status, "%s", h.busy
+            ? tr("Er loopt al een verbindingstest.", "A connection test is already running.")
+            : tr("Geen meteradapter gevonden om te testen.", "No meter adapter found to test."));
+        return;
+    }
+    g_health_seq0 = h.seq;
+    snprintf(g_status, sizeof g_status, "%s",
+        tr("Verbinding met de meteradapter testen... dit kan een paar minuten duren.",
+           "Testing the connection with the meter adapter... this can take a few minutes."));
+}
+
+/* the test's result in the status line (refresh_cb) */
+static void health_poll(void) {
+    if (g_health_seq0 < 0) return;
+    ma_health_t h; ma_get_health(&h);
+    if (h.busy || h.seq == g_health_seq0) return;
+    g_health_seq0 = -1;
+    if (!h.ok)
+        snprintf(g_status, sizeof g_status, "%s", tr("De verbindingstest gaf geen uitkomst. Probeer het over een minuut opnieuw.",
+                                                     "The connection test gave no result. Try again in a minute."));
+    else if (h.health >= MA_HEALTH_GOOD)
+        snprintf(g_status, sizeof g_status, tr("Verbinding met de meteradapter: goed (%d van 10).",
+                                               "Connection with the meter adapter: good (%d of 10)."), h.health);
+    else
+        snprintf(g_status, sizeof g_status, tr("Verbinding met de meteradapter: zwak (%d van 10). Zet de repeater dichter bij de "
+                                               "meteradapter of de Toon, tik op Netwerk herstellen en test opnieuw.",
+                                               "Connection with the meter adapter: weak (%d of 10). Move the repeater closer to the "
+                                               "meter adapter or the Toon, tap Heal network and test again."), h.health);
+}
+
+static lv_obj_t * rep_btn(lv_obj_t * card, const char * txt, uint32_t col, lv_event_cb_t cb, lv_align_t al, int x) {
+    lv_obj_t * b = lv_btn_create(card);
+    lv_obj_set_size(b, SX(200), SY(50));
+    lv_obj_align(b, al, SX(x), 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * l = lv_label_create(b);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_label_set_text(l, txt);
+    lv_obj_center(l);
+    return b;
+}
+
+static void on_repeater(lv_event_t * e) {
+    (void)e;
+    rep_close();
+    g_rep_modal = lv_obj_create(lv_layer_top());   /* a popup on the top layer, as the Settings windows; closed when the screen goes */
+    lv_obj_set_size(g_rep_modal, LV_HOR_RES, LV_VER_RES);
+    lv_obj_set_pos(g_rep_modal, 0, 0);
+    lv_obj_set_style_bg_color(g_rep_modal, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(g_rep_modal, LV_OPA_70, 0);
+    lv_obj_set_style_border_width(g_rep_modal, 0, 0);
+    lv_obj_clear_flag(g_rep_modal, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(g_rep_modal, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(g_rep_modal, on_rep_close, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(g_rep_modal, on_rep_deleted, LV_EVENT_DELETE, NULL);
+
+    lv_obj_t * card = lv_obj_create(g_rep_modal);
+    lv_obj_set_size(card, SX(660), SY(400));
+    lv_obj_align(card, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_width(card, 0, 0);
+    lv_obj_set_style_radius(card, 14, 0);
+    lv_obj_set_style_pad_all(card, SX(18), 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);              /* a tap on the card does not close it */
+
+    lv_obj_t * t = lv_label_create(card);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(24), 0);
+    lv_label_set_text(t, "Repeater");
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    lv_obj_t * b = lv_label_create(card);
+    lv_obj_set_style_text_color(b, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(b, SF(18), 0);
+    lv_obj_set_width(b, lv_pct(100));
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(b, tr(
+        "Een repeater geeft de Z-Wave-signalen door, voor een meteradapter of stekker die ver van de Toon zit.\n"
+        "1. Steek de repeater in een stopcontact binnen 2 meter van de Toon, tik op Koppelen en druk een paar keer "
+        "op de knop van de repeater.\n"
+        "2. Zet de repeater daarna ongeveer halverwege de Toon en de meteradapter en tik op Netwerk herstellen.\n"
+        "3. Tik na een minuut op Verbinding testen.",
+        "A repeater passes the Z-Wave signals on, for a meter adapter or plug far from the Toon.\n"
+        "1. Plug the repeater in within 2 metres of the Toon, tap Link and press the button on the repeater a few "
+        "times.\n"
+        "2. Then place the repeater about halfway between the Toon and the meter adapter and tap Heal network.\n"
+        "3. After a minute, tap Test connection."));
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, SY(42));
+
+    /* the middle one wider: "Verbinding testen" is the longest */
+    lv_obj_set_width(rep_btn(card, tr("Koppelen", "Link"), UI_OK_BG, on_rep_link, LV_ALIGN_BOTTOM_LEFT, 0), SX(180));
+    lv_obj_set_width(rep_btn(card, tr("Verbinding testen", "Test connection"), 0x2a4060, on_rep_test, LV_ALIGN_BOTTOM_MID, 0), SX(236));
+    lv_obj_set_width(rep_btn(card, tr("Sluiten", "Close"), 0x555555, on_rep_close, LV_ALIGN_BOTTOM_RIGHT, 0), SX(180));
 }
 
 static void on_enable_toggled(lv_event_t * e) {
@@ -832,7 +1032,19 @@ static void refresh_cb(lv_timer_t * t) {
             int was_inc = g_inc_active, was_exc = g_exc_active;
             g_inc_active = g_exc_active = 0;
             g_poll_ticks = 0;
-            if (was_inc && !strcmp(a.status, "added")) {
+            int was_rep = g_rep_link;
+            g_rep_link = 0;
+            if (was_inc && was_rep && !strcmp(a.status, "added") && a.uuid[0]) {
+                /* "Repeater koppelen": name it, and say where it goes (no plug check: it is a repeater) */
+                char nm[24];
+                repeater_name(nm, sizeof nm);
+                zwave_rename(a.uuid, nm);
+                snprintf(g_status, sizeof g_status,
+                    tr("Repeater gekoppeld als \"%s\". Zet hem nu ongeveer halverwege de Toon en de meteradapter, tik op "
+                       "Netwerk herstellen en na een minuut op Repeater... > Verbinding testen.",
+                       "Repeater linked as \"%s\". Now place it about halfway between the Toon and the meter adapter, tap "
+                       "Heal network and after a minute Repeater... > Test connection."), nm);
+            } else if (was_inc && !strcmp(a.status, "added")) {
                 snprintf(g_status, sizeof g_status, tr("Toegevoegd: %s. Controleren of het een stekker is...",
                                                        "Added: %s. Checking whether it is a plug..."), a.dev_type);
                 snprintf(g_plug_uuid, sizeof g_plug_uuid, "%s", a.uuid);
@@ -847,6 +1059,7 @@ static void refresh_cb(lv_timer_t * t) {
             }
         }
     }
+    health_poll();                              /* the meter adapter connection test (repeater) */
     /* A just-added device: once hdrv_zwave lists its electricity counter it
      * is a smart plug -> EnableDevice, so happ_smartplug creates its loggers. */
     if (g_plug_uuid[0] && g_plug_tick-- <= 0) {
@@ -914,6 +1127,7 @@ static void on_scr_event(lv_event_t * e) {
         g_poll_ticks = 0;
     } else if (c == LV_EVENT_SCREEN_UNLOADED) {
         if (refresh_timer) lv_timer_pause(refresh_timer);
+        rep_close();                    /* the Repeater window is on the top layer: not over the next screen */
         g_rows_built = 0;
     }
 }
@@ -985,9 +1199,11 @@ lv_obj_t * screen_zwave_create(void) {
     lv_obj_set_style_border_width(bar_actions, 0, 0);
     lv_obj_set_style_pad_all(bar_actions, 0, 0);
     lv_obj_clear_flag(bar_actions, LV_OBJ_FLAG_SCROLLABLE);
-    mk_action_btn(bar_actions, tr("+ Apparaat toevoegen", "+ Add device"), UI_OK_BG,   on_include, 0,   &btn_inc_lbl);
-    mk_action_btn(bar_actions, tr("- Verwijderen", "- Remove"),     UI_BAD_BG, on_exclude, 320, &btn_exc_lbl);
-    mk_action_btn(bar_actions, tr("Netwerk herstellen", "Heal network"), 0x2a4060, on_heal,    640, NULL);
+    /* four buttons across the 980 of the bar (12 apart), wider where the text is longer */
+    lv_obj_set_width(mk_action_btn(bar_actions, tr("+ Apparaat toevoegen", "+ Add device"), UI_OK_BG, on_include, 0, &btn_inc_lbl), SX(272));
+    lv_obj_set_width(mk_action_btn(bar_actions, tr("- Verwijderen", "- Remove"), UI_BAD_BG, on_exclude, 284, &btn_exc_lbl), SX(210));
+    lv_obj_set_width(mk_action_btn(bar_actions, "Repeater...", 0x2a5a50, on_repeater, 506, NULL), SX(210));
+    lv_obj_set_width(mk_action_btn(bar_actions, tr("Netwerk herstellen", "Heal network"), 0x2a4060, on_heal, 728, NULL), SX(252));
     if (!settings.enable_zwave) lv_obj_add_flag(bar_actions, LV_OBJ_FLAG_HIDDEN);
 
     lbl_status = lv_label_create(scr_root);
@@ -1158,5 +1374,14 @@ void zwave_sim_set_local(int n, const zwave_dev_t * src) {
     if (n > MAX_ZW_DEV) n = MAX_ZW_DEV;
     for (int i = 0; i < n; i++) g_dev[i] = src[i];
     g_dev_count = n;
+}
+#endif
+
+#ifdef SIM
+/* Sim: the Z-Wave screen with its Repeater window open. */
+lv_obj_t * screen_zwave_sim_repeater(void) {
+    lv_obj_t * s = screen_zwave_create();
+    on_repeater(NULL);
+    return s;
 }
 #endif

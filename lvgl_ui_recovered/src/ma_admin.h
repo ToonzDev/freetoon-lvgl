@@ -108,6 +108,23 @@ int  ma_exclude_stop(void);
 int  ma_force_remove(const char * dev_uuid);
 void ma_admin_timeout(void);               /* UI gave up waiting */
 void ma_get_admin(ma_admin_t * out);
+
+/* Connection test of the meter adapter (after placing a repeater), on the
+ * stock scale 0..10, good from 3 (stock ConnectionQualityScreen). hdrv_zwave:
+ * specific1 testNodeHealth on the adapter's device (can take minutes); own
+ * driver: freetoon_zwave's /health (NOPs, up to a minute). Async: start, then
+ * read the state; seq goes up when a test ends. */
+typedef struct {
+    int  busy;         /* a test runs */
+    int  seq;          /* bumped when one ends */
+    int  ok;           /* the last one gave a result */
+    int  health;       /* 0..10 */
+    int  sent;         /* own driver: NOPs sent (0 = unknown) */
+    long avg_ms;       /* own driver: mean time of the delivered ones (-1 = unknown) */
+} ma_health_t;
+#define MA_HEALTH_GOOD 3
+int  ma_health_start(void);                /* 0 = started; -1 = no meter adapter / busy */
+void ma_get_health(ma_health_t * out);
 int  ma_is_meter_type(const char * dev_type);
 
 /* Smart plugs (Z-Wave screen). After pairing, a plug must be adopted by

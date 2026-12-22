@@ -9,12 +9,14 @@
 #include "meteradapter.h"
 #include "stats.h"
 #include "zwave.h"
+#include "zwave_impl.h"   /* zwave_own_health */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <time.h>
 
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
 
@@ -27,6 +29,7 @@ static int           g_set_seq, g_set_ok;
 static int           g_mc_seq, g_mc_ok;  /* SetMeterConfiguration replies */
 static char          g_admin_rid[32];   /* requestid of the pending admin call */
 static int           g_rid_n;
+static void parse_health_reply(const char * xml);   /* meter adapter connection test, below */
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -404,6 +407,7 @@ void ma_handle_action(const char * xml) {
     if (!strstr(xml, "class=\"response\"")) return;
     if      (strstr(xml, "IncludeDeviceResponse"))          parse_admin_reply(xml, 1);
     else if (strstr(xml, "ExcludeDeviceResponse"))          parse_admin_reply(xml, 0);
+    else if (strstr(xml, "testNodeHealthResponse"))         parse_health_reply(xml);
     else if (strstr(xml, "GetSensorConfigurationResponse")) parse_sensor_config(xml);
     else if (strstr(xml, "GetMeasureCapabilitiesResponse")) parse_caps(xml);
     else if (strstr(xml, "EnableDeviceResponse"))
@@ -548,6 +552,85 @@ int ma_force_remove(const char * dev_uuid) {
     if (!safe_token(dev_uuid)) return -1;
     fprintf(stderr, "[ma] force RemoveDevice %s\n", dev_uuid);
     return zwave_remove_device(dev_uuid);   /* zwave.h */
+}
+
+/* ------------------------------------------------ meter adapter connection test */
+static ma_health_t g_health;
+static time_t      g_health_t0;
+static char        g_health_rid[32];
+#define HEALTH_GIVE_UP_S 330             /* stock waits 300 s for testNodeHealth */
+
+static void health_end(int ok, int health, int sent, long avg_ms) {
+    pthread_mutex_lock(&g_mtx);
+    g_health.busy = 0;
+    g_health.ok = ok;
+    g_health.health = ok ? health : 0;
+    g_health.sent = sent;
+    g_health.avg_ms = avg_ms;
+    g_health.seq++;
+    g_health_rid[0] = 0;
+    pthread_mutex_unlock(&g_mtx);
+    if (ok) fprintf(stderr, "[ma] meter adapter connection: %d/10\n", health);
+    else    fprintf(stderr, "[ma] meter adapter connection test: no result\n");
+}
+
+static void * health_own_thread(void * arg) {
+    (void)arg;
+    int h = 0, sent = 0; long avg = -1;
+    int rc = zwave_own_health(0, &h, &sent, &avg);     /* 0: the driver's meter adapter */
+    health_end(rc == 0, h, sent, avg);
+    return NULL;
+}
+
+int ma_health_start(void) {
+    pthread_mutex_lock(&g_mtx);
+    int busy = g_health.busy && time(NULL) - g_health_t0 < HEALTH_GIVE_UP_S;
+    if (!busy) { g_health.busy = 1; g_health_t0 = time(NULL); }
+    pthread_mutex_unlock(&g_mtx);
+    if (busy) return -1;
+    ma_info_t inf;
+    ma_get_info(&inf);
+    if (inf.n < 1) { health_end(0, 0, 0, -1); return -1; }    /* no meter adapter to test */
+    if (zwave_own_driver()) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, health_own_thread, NULL) == 0) { pthread_detach(t); return 0; }
+        health_end(0, 0, 0, -1);
+        return -1;
+    }
+    /* hdrv_zwave: testNodeHealth on the meter adapter's own device, as the stock screen does */
+    if (!safe_token(inf.dev[0].uuid)) { health_end(0, 0, 0, -1); return -1; }
+    pthread_mutex_lock(&g_mtx);
+    snprintf(g_health_rid, sizeof g_health_rid, "%d-mh%d", (int)getpid(), ++g_rid_n);
+    char xml[768];
+    snprintf(xml, sizeof xml,
+        "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
+        "serviceid=\"urn:hcb-hae-com:serviceId:specific1\" requestid=\"%s\">"
+        "<u:testNodeHealth xmlns:u=\"urn:hcb-hae-com:service:specific1:1\"></u:testNodeHealth></action>",
+        boxtalk_our_uuid(), inf.dev[0].uuid, g_health_rid);
+    pthread_mutex_unlock(&g_mtx);
+    fprintf(stderr, "[ma] testNodeHealth %s\n", inf.dev[0].uuid);
+    if (boxtalk_send_raw_xml(xml) != 0) { health_end(0, 0, 0, -1); return -1; }
+    return 0;
+}
+
+void ma_get_health(ma_health_t * out) {
+    pthread_mutex_lock(&g_mtx);
+    int stale = g_health.busy && time(NULL) - g_health_t0 >= HEALTH_GIVE_UP_S;
+    pthread_mutex_unlock(&g_mtx);
+    if (stale) health_end(0, 0, 0, -1);                /* hdrv_zwave never answered */
+    pthread_mutex_lock(&g_mtx);
+    *out = g_health;
+    pthread_mutex_unlock(&g_mtx);
+}
+
+/* <device><success>1</success><health>8</health></device> (stock ZWaveUtils.doNodeHealthTest) */
+static void parse_health_reply(const char * xml) {
+    const char * s = strstr(xml, "<success>");
+    const char * h = strstr(xml, "<health>");
+    int ok = s && s[9] == '1' && h;
+    int health = h ? atoi(h + 8) : 0;
+    fprintf(stderr, "[ma] testNodeHealth reply: %.200s\n", xml);
+    health_end(ok, health < 0 ? 0 : health > 10 ? 10 : health, 0, -1);
 }
 
 /* Same list the stock AddDeviceScreen accepts as a metering device. */

@@ -58,10 +58,24 @@ To apply them by hand:
      checks that all stock glyphs are unchanged before it writes.
   Turning on another built-in Montserrat size needs the same treatment.
 
+- **`lvgl-0006-font-e-diaeresis-in-montserrat.patch`**
+  The letter ë (U+00EB, "Bestand kopiëren" on the Afval chooser) in `lv_font_montserrat_12`, `_14`, `_16`, `_18`, `_20`,
+  `_22` and `_24`: the sizes of text (28 and up are the big numbers). Made like 0005: `lv_font_conv` 1.5.3 with the options in
+  the font's header and `-r ...,0x20AC,0xEB`, then `scripts/font_add_glyphs.py` so that every stock glyph stays byte for byte
+  the same; the script prints "all 159 stock glyphs unchanged" for each size. Another letter that the Dutch UI needs (é, ï)
+  is the same recipe with one more code point; add it to `scripts/check_font_chars.py` too.
+
 0002 and 0003 were first committed inside the submodule itself (2026-11),
 which made the superproject point at a commit that exists only on one PC: a
 fresh clone could not build. Never commit inside the submodule; add a patch
 here instead.
+
+## Patches on top of patches
+
+The Makefile applies the patches in name order, and a patch counts as applied when it reverses cleanly. When a
+patch is made on top of an earlier one (0006 adds a glyph to fonts that 0002 and 0005 changed), the earlier one no
+longer reverses cleanly; the Makefile then accepts it as applied when a later patch reverses cleanly. Make such a
+patch from the tree with the earlier patches applied, and number it after them.
 
 ## Adding a patch
 

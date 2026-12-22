@@ -168,7 +168,19 @@ really gated when the switch is off (taps swallowed) is not written; only checke
   `vnc_apply_state()` only does something on the Toon (`__arm__`); the sim and WASM show the window and do nothing.
   Needed: a `win_vnc` entry in `sim.c`, texts in NL and EN, `formstest` coverage.
 
-### TODO: setting "Elektra aansluiting" (18 Dec 2026)
+### Done 21 Dec 2026 (branch `settings-elec`): setting "Elektra aansluiting"
+Built in Scherm > Verbruik (mockup option B) as one block "Schalen": seven buttons for the connection with
+"Volle balk bij 8,05 kW" in grey at the right end of the label row, then the day total scale. Setting `elec_max_w` (watts, at the end of
+the struct), 0 = not chosen: counts as **1x35 A (8050 W)** and no button is lit (this replaces the default 1x25 and the fixed
+5000 W below). Scale and colour live in `energy.c`: `energy_full_w()`, `energy_bar_ratio()` (square root of power / full
+scale, so 100 or 250 W still shows), `energy_bar_zone()` (normal below 60 %, orange 60-85 %, red from 85 %, by the real
+power) and `energy_bar_lit()` (segments, at least one from 50 W). Used by: dim screen "Stroom nu" (horizontal bar white /
+orange / red, vertical segments green / orange / red) and "Zon nu" (same scale, stays yellow), the Tegel-stijl Stroom tile
+(12 segments, was fixed 2500 W), the Energiestroom tile (arrow speed) and the remote web page (`elec_full_w` in the state).
+Feed-in is still shown as it was (empty bar, number with minus). Tests: `formstest` 310 (Toon 1) / 312 (Toon 2) incl. the bar maths, `settingstest` 142, `layouttest` 182, NL and EN, all 0 failed;
+WASM build ok. Not tested: a real Toon, the Tegel-stijl Stroom tile and the Energiestroom tile on screen (compiled, same maths).
+
+### Earlier TODO text: setting "Elektra aansluiting" (18 Dec 2026)
 A new setting for the size of the electricity connection, used to scale the energy bars. Today the bars "Stroom nu"
 and "Zon nu" on the dim screen have a fixed full scale of 5000 W (`DIM_E_FULL_W` in `screen_dim_grid.c`), which is
 wrong for a house with a bigger connection (and for solar). With the connection known, the full bar can be the most
@@ -180,6 +192,9 @@ the connection can deliver.
 - Use it for: the full scale of "Stroom nu" (and "Zon nu") on the dim screen; check the power tile and the stats
   screens for the same fixed scale. The day total scale (`dim_elec_max_kwh`) stays a separate setting.
 - Decide: negative power (solar feed-in) on the same scale; whether "Zon nu" should use the solar array size instead.
+- Decided 21 Dec 2026: feed-in (negative power) is treated as it is now: the bar stays empty and the number shows the
+  minus. TODO for later: show feed-in as a filled bar in one colour (never orange or red), label "Terug 1200 W", same
+  square-root scale and maximum, also on the vertical bar and the Tegel-stijl Stroom tile. Not built.
 
 ### Done 20 Dec 2026 (branch `settings-next2`): Agenda window
 - **Agenda** is two tabs (Agenda, Meldingen) on `ui_form`, header switch next to the X, **Open agenda** bottom right.
@@ -199,5 +214,66 @@ the connection can deliver.
 - Tests: `formstest` 286 (Toon 1) / 288 (Toon 2) checks, `settingstest` 142, `layouttest` 177, NL and EN, all 0 failed.
   Not tested: a real Toon, the WASM build, the real Home Assistant picker, idle redraw.
 - Left: the Home Assistant calendar picker (existing screen) still lists every entity of the domain; "Toon import" now is
-  "Overnemen uit de Agenda-app"; the gallery `win_formgrid` does not show the new parts yet.
+  "Overnemen uit de Agenda-app"; the new parts are in the gallery `win_formgrid` (tab "List and colour", and a `formstest` check of its three tabs). Rule from now on: every new or changed `ui_form` part goes into the gallery in the same change.
 
+### Done 20 Dec 2026 (branch `settings-next2`): Agenda follow-ups, the X always closes, no scrolling
+- The list rows are 50 px high with a **pencil** and a bin (no "Aanpassen" word). The list **grows downwards**: at most 8 links
+  and 1 Home Assistant calendar (9 rows); past what fits, the Agenda tab scrolls, not the window.
+- Agenda toevoegen / aanpassen: the buttons sit right under the blocks, the error line is between them (`ui_form_buttons_msg`).
+  The X asks "Stoppen met toevoegen?" / "Stoppen met aanpassen?" when something was filled in or changed (`modal_set_close_ask`).
+- Colour choice: 8 px between swatches, 12 px above Automatisch / Geen (STYLEGUIDE section 3).
+- Windows keep 12 px under their last control (was 40): "Open agenda" on a Toon 1 is in view without a swipe. Also fixed:
+  Ketel via andere Toon (message beside Opslaan), Scherm (tabs 10 px lower).
+- **The X always closes**: windows are a real stack (a third window lost the first one, whose X then closed nothing); a popup keeps
+  the window's header on top (ui_form_dialog, UI-modus, Verwarming boiler type, Herstarten, Energiegeschiedenis herstellen);
+  popups are deleted safely (LVGL runs async deletes newest first, so a popup was freed twice when its window closed with it);
+  the full agenda's X deletes it after the click.
+- New sim tests in CI: `closetest` (every window and full-screen page, random taps and swipes, then the X) and `noscrolltest`
+  (allow-list `k_scroll_ok` in `sim.c`: formgrid, Webtoegang, OT Bridge, and Weer, Integraties, MQTT, Nieuws, Geluid, Telegram
+  until they are rebuilt).
+### Done 20 Dec 2026 (branch `settings-waste`, stacked on `settings-next2`): Afval window
+- **Afval** is two tabs, **Afvalkalender** and **Meldingen ophaaldag**, with a status at the top right (Ophalen... / Bijgewerkt / failed).
+  Tab Afvalkalender: a card with the collector and "Wijzigen" (a chooser window: search, filters Alle / Postcode / Kalendernummer /
+  Andere with counts, an own-link card with an ICS badge, the list), only the fields that collector asks for (postcode and house
+  number; a calendar number with three steps to find it; place and street; or the plugin's own explanation), Opslaan bottom right, a
+  QR code to `/afval` next to the long inputs (calendar number, own link). The own iCal link is a choice in the chooser, not a
+  second selector: it stores plugin `0` (before, the plugin default `33` won and the link only worked with "Alleen extra datums").
+- **Meldingen ophaaldag**: Nooit / Altijd / Dagen vooraf, the days 1 to 7 as buttons, a wheel for the hour. `Nooit` is
+  `show_dim_waste = 0`, so no new setting. When the Waste block is not in the dim layout: "Blok Afval staat niet op het dimscherm."
+  with a button to the dim layout editor, the rest greyed.
+- `waste_providers.c`: the plugin list with what each collector needs (the `data` and `info` of plugin_index.json), shared by the
+  window and the web page. New `waste_fetch_status` in `wastecollection.c` (fetching, last result, last good time).
+- `/afval` web page (like `/agenda`): the collector drop-down (fields follow it), the own link, the dim-screen choices, status.
+- New parts: `ui_form_card_pick`, `ui_form_picklist` (with letter buttons that jump), `ui_form_stepper` (- value +, the hour of the
+  dim-screen alert), `ui_page_status_create/set` (all in the gallery `win_formgrid`). The chooser has "Eigen link" as its fifth filter
+  button and the list takes the room of the old own-link card.
+- The first open after a boot used to wait for the plugin list download (several seconds on a Toon 1): the window now opens at once, greyed
+  with a spinner, and the list is fetched on a thread (`waste_prov_refresh_async`, `waste_prov_poll`) and kept in `/tmp` (volatile: no flash
+  wear), so once per boot, when the configuration is opened; not every hour.
+- Tests: `formstest` 403 (Toon 1) / 405 (Toon 2), `settingstest` 142, `layouttest` 182: 0 failed, NL and EN. The Toon 1 binary passes abi-check.
+  Not tested on a real Toon; the real plugin list (the sim has no internet; the test uses an inline copy).
+
+
+### Done 21 Dec 2026 (branch `settings-next3`): the small screens (step 5)
+- **Voorkeurstemperaturen**: four blocks (Comfort, Thuis, Slapen, Weg), each a - value + control in steps of 0.5 degrees (`ui_form_stepper`);
+  no sliders. **Terug naar standaard** asks first and sets 20.0, 19.0, 16.0 and 15.0 (the example values of `docs/API.md`; the Toon itself
+  has no stored defaults, so these are not checked on a real Toon). The writes to the thermostat wait 400 ms after the last tap.
+- **Geluid**: blocks "Wanneer een geluid" (three switches and the volume as a slider with stops of 10 %, no tick at the two ends) and
+  "Stille uren voor geluid" (switch, Van, Tot as steppers, "Urgent en deurbel blijven klinken").
+- **Meldingen**: block "Stille uren voor meldingen" (the same block as Geluid, full width), "Soorten melding", "Sleutel" with Vernieuw and
+  the buttons Testmelding and Toon voorbeeld JSON (a popup with the address, header, MQTT topic and an example). New setting
+  `notify_quiet_on` (appended to the struct; -1 = not set: on when the two times differ).
+- **Weer**: tabs Tonen (Dimscherm block, Radar block with three buttons Stil / Beweegt / Bij regen) and Plaats (field with Zoeken, id and
+  coordinates, Toepassen). **Zoeken** opens a list window (`weather_search()`, Buienradar location search, Dutch places first); a tap on a
+  place fills in the fields and Toepassen keeps what was chosen (no second lookup by name).
+- **Stijl en besturingssysteem** (was UI-modus; tile "Stijl en systeem"): three cards with a small screenshot (Tegel-stijl, Oude Toon-stijl,
+  Originele Toon / on ReToon the ReToon screen), the block Besturingssysteem (Eneco or ReToon; on ReToon the note that Eneco means a
+  restart) and the block Bootkiezer with a picture of it. The home screen style left the Scherm window (its block Hoofdscherm is gone);
+  the popups are the same. Screenshots: `docs/ui-polish/thumbs/`, `tools/gen_ui_thumbs.py` writes `ui_thumbs.c`.
+- **Ventilatie via Homey**: each relay is a read-only field with Kiezen, which opens a list (no drop-downs); Stand Laag and Stand Hoog are
+  buttons (Relais 1, Relais 2, Beide). Without Homey the window says so and has a button Homey koppelen.
+- Tests: `formstest` 342 (Toon 1) and 344 (Toon 2) checks, `settingstest` 142, `layouttest` 182, NL and EN, all 0 failed. New in formstest: layout
+  of every new window and tab, the presets steps and reset, the quiet-hours wrap and `notify_quiet_on`.
+- Not done / not tested: a real Toon, the WASM build, the Toon 1 binary with abi-check, the real Homey list and the real Buienradar search
+  (the sim answers three fixed places for "utre"), the Bootkiezer picture against the real boot picker, the Originele Toon and ReToon
+  buttons on a real Toon.

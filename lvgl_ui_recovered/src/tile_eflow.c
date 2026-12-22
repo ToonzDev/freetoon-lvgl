@@ -444,7 +444,7 @@ static void ef_tick(lv_timer_t * t) {
         int moving = (w > 5 || w < -5) && n > 0;
         if (moving) {
             float aw = w < 0 ? -w : w;
-            float v = (float)SX(30) + (float)SX(170) * (aw > 5000 ? 1.0f : aw / 5000.0f);   /* px a second */
+            float v = (float)SX(30) + (float)SX(170) * energy_bar_ratio(aw);   /* px a second */
             float step = v * dt / (float)(len > 0 ? len : 1);
             s->phase[i] += w > 0 ? step : -step;
             while (s->phase[i] >= 1.0f / n) s->phase[i] -= 1.0f / n;

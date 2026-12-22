@@ -11,6 +11,16 @@
  *   3 = Home Assistant sensor entities                          — homeassistant.c
  */
 int   energy_connected(void);
+/* Scale of the power bars and gauges: the most the electricity connection can deliver (settings.elec_max_w,
+ * 8050 W = 1x35 A while nothing is chosen). The bar is not linear: its length is the square root of
+ * power / full scale, so 100 or 250 W still colours a visible piece. The colour follows the real
+ * power: below 60 % of full scale normal, 60..85 % orange, from 85 % red. */
+#define EBAR_ORANGE 0xFF9628
+#define EBAR_RED    0xEB3737
+float energy_full_w(void);
+float energy_bar_ratio(float w);     /* 0..1, 0 for w <= 0 */
+int   energy_bar_zone(float w);      /* 0 normal, 1 orange, 2 red (by w / full scale) */
+int   energy_bar_lit(float w, int nseg);   /* lit segments of nseg; at least 1 from 50 W */
 float energy_power_w(void);          /* watts; negative = exporting */
 float energy_gas_m3(void);           /* cumulative m³, or <0 when unavailable */
 float energy_gas_hour_m3(void);      /* trailing hour m³, or <0 when unavailable; the meter

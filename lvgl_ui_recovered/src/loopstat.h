@@ -6,7 +6,9 @@
  * as "[loopstat]" lines: wake-ups/s, the main thread's CPU (its own clock and
  * /proc utime+stime), context switches, redraws (count, pixels, render ms),
  * the fbdev flush, the time spent in lv_timer_handler and outside it, and per
- * LVGL timer callback how often it ran and its CPU. A callback shows as its
+ * LVGL timer callback how often it ran, its CPU and its wall-clock time
+ * (which shows a callback that blocks on a socket or a lock without using the
+ * CPU), and the wall-clock time of lv_timer_handler and ui_idle_tick. A callback shows as its
  * address: `addr2line -f -e build/toonui <addr>` on the unstripped build
  * (the Toon 2 binary is not stripped; the sim prints names).
  *
@@ -31,5 +33,8 @@ int  loopstat_active(void);
  * while measuring). Returns 1 from _pass_start when a measurement just ended. */
 int  loopstat_pass_start(lv_disp_drv_t * drv);
 void loopstat_after_handler(void);
+/* Runs fn (the main loop's ui_idle_tick) and, while measuring, adds its
+ * wall-clock time to the report. */
+void loopstat_idle_tick(void (*fn)(void));
 
 #endif

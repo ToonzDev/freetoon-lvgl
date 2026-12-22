@@ -37,6 +37,13 @@ typedef struct {
     lv_obj_t * content;   /* area below the header, not scrollable by default */
 } ui_page_t;
 
+/* Marks a page's header. A popup on the page (ui_form_dialog) puts the header back on top, so the X still
+ * closes the page while a popup is up: the X always closes. */
+#define UI_PAGE_HEADER_FLAG LV_OBJ_FLAG_USER_4
+
+/* Put the header of the page `root` back on top, after a popup was made on the page: the X then still works. */
+void ui_page_raise_header(lv_obj_t * root);
+
 /* Create a page with a title and the close button. */
 ui_page_t ui_page_create(const char * title, unsigned flags);
 
@@ -78,6 +85,12 @@ lv_obj_t * ui_page_add_switch(ui_page_t * p, const char * label, int on, lv_even
 void ui_page_gate_exempt(lv_obj_t * sw, lv_obj_t * obj);
 /* Set the switch and the gate from code (does not call the callback). */
 void ui_page_switch_set(lv_obj_t * sw, int on);
+
+/* A small status text at the top right, left of the X, as the Update screen has: "Ophalen..." with a green spinner
+ * while busy, "Bijgewerkt vandaag 13:42" when done, a red text when it failed. Create it once, set it as often as
+ * you like (a window timer). Returns the label; the page frees it. `color` is 0xRRGGBB (THEME_TEXT_DIM, UI_BAD). */
+lv_obj_t * ui_page_status_create(ui_page_t * p);
+void ui_page_status_set(lv_obj_t * status, const char * text, uint32_t color, int spinner);
 
 /* What the X does first. `cb` runs when the X is tapped (clean up: timers, modals, a running
  * pairing). Return 0 and the page closes as usual; return 1 and the page leaves the closing to

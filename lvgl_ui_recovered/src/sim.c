@@ -20,6 +20,7 @@
 #include "display.h"
 #include "screens.h"
 #include "screen_zwave.h"
+extern lv_obj_t * screen_zwave_sim_repeater(void);   /* screen_zwave.c (SIM) */
 #include "clock_studio.h"
 #include "flame_anim.h"
 #include "tile_flows.h"
@@ -33,6 +34,7 @@
 #include "msgstore.h"
 #include "settings.h"
 #include "tile_slots.h"
+#include "hourbars.h"     /* SIM_HOURBARS */
 #include "update_check.h"
 #include "homeassistant.h"
 #include "layout.h"
@@ -956,6 +958,9 @@ static void mock_state(void) {
     meter_state.power_w   = 384.0f;
     hw_state.connected_p1 = 1;
     hw_state.power_w      = 384.0f;
+    if (getenv("SIM_POWER")) {      /* SIM_POWER=<watts>: the power now (bars, gauges), e.g. 250, 4000, -1200 */
+        meter_state.power_w = hw_state.power_w = (float)atof(getenv("SIM_POWER"));
+    }
     hw_state.gas_hour_m3  = 0.0f;   /* boiler idle → empty gas channel (visible track) */
 
     /* Itho ventilation so the vent tiles render ("Low 31%"). */
@@ -1806,6 +1811,7 @@ static int ut_run(void) {
     return ut_fails ? 1 : 0;
 }
 static lv_obj_t * soak_ha_picker(void) { screen_ha_picker_open("light", NULL); return NULL; }
+static lv_obj_t * soak_ext_picker_homey(void) { screen_ext_picker_open_tile(TILE_SLOT_P1_0, 2); return NULL; }   /* Integratie tile: a Homey device */
 
 /* Page frame demos (ui_page.h): title only, and title + subtitle + three header buttons.
  * They are in the registry so the checker, the sheets and the soak cover the frame. */
@@ -1876,6 +1882,55 @@ SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_otbridge_modal)     SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
+/* The Agenda add and edit windows, on top of the Agenda window (as from its buttons). Edit: a link calendar. */
+extern void open_cal_add_modal(lv_event_t * e);
+extern void open_cal_edit_modal(int feed);
+static lv_obj_t * sim_win_cal_add(void) {
+    lv_obj_t * s = screen_settings_create(); open_calendar_modal(NULL); open_cal_add_modal(NULL); sim_win_scroll(); return s;
+}
+static void prep_cal_feed(void) {
+    if (calendar_ics_count() < 1) calendar_ics_add("https://calendar.example.org/werk/basic.ics");
+}
+static lv_obj_t * sim_win_cal_edit(void) {
+    lv_obj_t * s = screen_settings_create(); open_calendar_modal(NULL); open_cal_edit_modal(1); sim_win_scroll(); return s;
+}
+extern void settings_weather_sim_tab(int i);
+extern void open_weather_picker(lv_event_t * e);
+static lv_obj_t * sim_win_weather_place(void) {
+    lv_obj_t * s = screen_settings_create(); open_weather_modal(NULL); settings_weather_sim_tab(1); return s;
+}
+static lv_obj_t * sim_win_weather_picker(void) {
+    lv_obj_t * s = screen_settings_create();
+    snprintf(settings.weather_location, sizeof settings.weather_location, "Utrecht");
+    open_weather_modal(NULL); settings_weather_sim_tab(1); open_weather_picker(NULL); return s;
+}
+/* The small windows with the function switched on (the plain win_* shows them off, so dimmed), and Ventilatie via Homey with
+ * a few fake Homey switches. */
+#include "homey.h"
+extern void open_vent_homey_modal(lv_event_t * e);
+static lv_obj_t * sim_win_sound_on(void)  { settings.sound_enabled = 1; lv_obj_t * s = screen_settings_create(); open_sound_modal(NULL); return s; }
+static lv_obj_t * sim_win_notify_on(void) {
+    settings.notify_enabled = 1; snprintf(settings.notify_token, sizeof settings.notify_token, "k7Qp2xN9vB3m");
+    lv_obj_t * s = screen_settings_create(); open_notify_modal(NULL); return s;
+}
+static lv_obj_t * sim_win_vent_homey_on(void) {
+    static const char * const nm[5] = { "Boiler", "Tuinverlichting", "Ventilatie laag", "Ventilatie hoog", "Wasmachine" };
+    memset(&homey_state, 0, sizeof homey_state);
+    for (int i = 0; i < 5; i++) {
+        hy_dev_t * d = &homey_state.dev[i];
+        snprintf(d->id, sizeof d->id, "dev%d", i); snprintf(d->name, sizeof d->name, "%s", nm[i]);
+        d->ncap = 1; snprintf(d->cap[0].id, sizeof d->cap[0].id, "onoff"); d->cap[0].setable = 1; d->cap[0].getable = 1;
+    }
+    homey_state.ndev = 5;
+    settings.enable_homey = 1; settings.vent_homey = 1;
+    snprintf(settings.vent_hy_r1, sizeof settings.vent_hy_r1, "dev2"); snprintf(settings.vent_hy_r2, sizeof settings.vent_hy_r2, "dev3");
+    settings.vent_hy_low = 1; settings.vent_hy_high = 3;
+    lv_obj_t * s = screen_settings_create(); open_vent_homey_modal(NULL); return s;
+}
+extern void open_vh_pick_sim(void);
+static lv_obj_t * sim_win_vent_homey_pick(void) {
+    lv_obj_t * s = sim_win_vent_homey_on(); open_vh_pick_sim(); return s;
+}
 extern void screen_settings_open_tile_slot_single_modal(int slot);
 static lv_obj_t * sim_win_slot(void) {
     lv_obj_t * s = screen_settings_create(); screen_settings_open_tile_slot_single_modal(0); return s;
@@ -1931,6 +1986,7 @@ static const sim_screen_t SCREENS[] = {
     { "schedule_sw",   screen_switch_schedule_create,     SCR_OWNED, NULL },
     { "marketplace",   screen_marketplace_create,         0,         NULL },
     { "zwave",         screen_zwave_create,               0,         NULL },
+    { "zwave_repeater", screen_zwave_sim_repeater,        0,         NULL },
     { "ble",           screen_ble_create,                 SCR_OWNED, NULL },
     { "wifi",          screen_wifi_create,                0,         prep_wifi },
     /* Before ha_devices: that screen hides lv_layer_top() and nothing in `all` shows it
@@ -1941,6 +1997,8 @@ static const sim_screen_t SCREENS[] = {
     { "win_pin",          sim_win_open_pin_settings_modal, SCR_WINDOW, NULL },
     { "win_anim",         sim_win_open_anim_modal,         SCR_WINDOW, NULL },
     { "win_calendar",     sim_win_open_calendar_modal,     SCR_WINDOW, NULL },
+    { "win_cal_add",      sim_win_cal_add,                 SCR_WINDOW, NULL },
+    { "win_cal_edit",     sim_win_cal_edit,                SCR_WINDOW, prep_cal_feed },
     { "win_boiler",       sim_win_open_boiler_remote_modal, SCR_WINDOW, NULL },
     { "win_client",       sim_win_open_client_modal,       SCR_WINDOW, NULL },
     { "win_domoticz",     sim_win_open_domoticz,           SCR_WINDOW, NULL },
@@ -1949,6 +2007,12 @@ static const sim_screen_t SCREENS[] = {
     { "win_display",      sim_win_open_display_modal,      SCR_WINDOW, NULL },
     { "win_vnc",          sim_win_open_vnc_modal,          SCR_WINDOW, NULL },
     { "win_weather",      sim_win_open_weather_modal,      SCR_WINDOW, NULL },
+    { "win_weather_place", sim_win_weather_place,           SCR_WINDOW, NULL },
+    { "win_sound_on",     sim_win_sound_on,                SCR_WINDOW, NULL },
+    { "win_notify_on",    sim_win_notify_on,               SCR_WINDOW, NULL },
+    { "win_vent_homey_on", sim_win_vent_homey_on,          SCR_WINDOW, NULL },
+    { "win_vent_homey_pick", sim_win_vent_homey_pick,      SCR_WINDOW, NULL },
+    { "win_weather_picker", sim_win_weather_picker,         SCR_WINDOW, NULL },
     { "win_waste",        sim_win_open_waste_modal,        SCR_WINDOW, NULL },
     { "win_heating",      sim_win_open_heating_modal,      SCR_WINDOW, NULL },
     { "win_presets",      sim_win_open_presets_modal,      SCR_WINDOW, NULL },
@@ -1982,6 +2046,7 @@ static const sim_screen_t SCREENS[] = {
     { "calendar",      sim_calendar_create,               0,         NULL },
     { "update",        sim_update_create,                 0,         NULL },
     { "ha_picker",     soak_ha_picker,                    SCR_OWNED | SCR_SELF_PUSH, NULL },
+    { "homey_picker",  soak_ext_picker_homey,             SCR_OWNED | SCR_SELF_PUSH, NULL },
     { "page",          sim_page_create,                   SCR_OWNED, NULL },
     { "page_btns",     sim_page_btns_create,              SCR_OWNED, NULL },
     { "waste",         sim_waste_overlay,                 0,         NULL },
@@ -2287,6 +2352,23 @@ static void st_shot(const char * dir, const char * name) {
     snprintf(p, sizeof p, "%s/settingstest_%s.ppm", dir, name);
     dump_ppm(p);
 }
+/* 1 when a label cuts its text (shows "..." or is clipped): a title, a caption or a block text that shows "scherm en ..."
+ * instead of the whole text. Used by settingstest (the tiles) and formstest (every window). */
+static int label_text_cut(lv_obj_t * l) {
+    if (!lv_obj_check_type(l, &lv_label_class)) return 0;
+    lv_label_t * lb = (lv_label_t *)l;
+    if (lb->long_mode == LV_LABEL_LONG_DOT)             /* LVGL keeps the length of the whole text in dot_end while the dots are shown */
+        return lb->dot_end != 0xFFFFFFFF;
+    if (lb->long_mode != LV_LABEL_LONG_CLIP) return 0;
+    const char * txt = lv_label_get_text(l);
+    if (!txt || !txt[0]) return 0;
+    lv_point_t sz;
+    const lv_font_t * fnt = lv_obj_get_style_text_font(l, LV_PART_MAIN);
+    lv_txt_get_size(&sz, txt, fnt, lv_obj_get_style_text_letter_space(l, LV_PART_MAIN), lv_obj_get_style_text_line_space(l, LV_PART_MAIN),
+                    LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return sz.x > lv_obj_get_width(l);
+}
+
 static void st_check_view(const char * view) {
     lv_obj_t * pane = screen_settings_sim_pane();
     st_check(pane && lv_obj_is_valid(pane), "the pane exists", view);
@@ -2297,7 +2379,7 @@ static void st_check_view(const char * view) {
     lv_coord_t pw = lv_area_get_width(&pa);
     uint32_t n = lv_obj_get_child_cnt(pane);
     int tiles = 0, bad_size = 0, outside = 0, overlap = 0, no_title = 0, lone_head = 0, unpainted = 0;
-    int off_centre = 0;
+    int off_centre = 0, cut_text = 0;
     lv_coord_t first_tile_y = -1;
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t * o = lv_obj_get_child(pane, i);
@@ -2326,6 +2408,13 @@ static void st_check_view(const char * view) {
         lv_obj_t * t = lv_obj_get_child_cnt(o) > 0 ? lv_obj_get_child(o, 0) : NULL;
         if (!t || !lv_obj_check_type(t, &lv_label_class) || !lv_label_get_text(t)[0] || lv_obj_get_width(t) <= 0) no_title++;
         if (first_tile_y < 0) first_tile_y = a.y1;
+        for (uint32_t k = 0; k < lv_obj_get_child_cnt(o) && k < 2; k++) {       /* title, caption: whole, no \"...\" */
+            lv_obj_t * lb = lv_obj_get_child(o, k);
+            if (label_text_cut(lb)) {
+                cut_text++;
+                fprintf(stderr, "[settingstest] cut off in %s: '%s'\n", view, lv_label_get_text(lb));
+            }
+        }
         /* title and caption sit as one block in the middle: as much space above as below */
         lv_obj_t * cap = lv_obj_get_child_cnt(o) > 1 ? lv_obj_get_child(o, 1) : NULL;
         if (t && cap) {
@@ -2354,6 +2443,8 @@ static void st_check_view(const char * view) {
     st_check(lone_head == 0, m, view);
     snprintf(m, sizeof m, "every tile on screen is drawn (%d not)", unpainted);
     st_check(unpainted == 0, m, view);
+    snprintf(m, sizeof m, "no title or caption of a tile is cut off with dots (%d cut)", cut_text);
+    st_check(cut_text == 0, m, view);
     snprintf(m, sizeof m, "title and caption are centred in every tile (%d not)", off_centre);
     st_check(off_centre == 0, m, view);
     {   /* the first sidebar button starts level with the first row of tiles */
@@ -2906,6 +2997,19 @@ static int sim_layouttest(const char * dir) {
 #include "hostparse.h"
 extern lv_obj_t * settings_access_sim_obj(int which);
 extern void       settings_access_sim_click(int which);
+#include "waste_providers.h"
+#include "wastecollection.h"
+extern lv_obj_t * settings_waste_sim_obj(int which);
+extern void       settings_waste_sim_tab(int i);
+extern void       settings_waste_sim_apply(void);
+extern void       settings_waste_sim_picker(void);
+extern void       settings_waste_sim_choose(int idx);
+extern void       settings_waste_sim_choose_own(void);
+extern const char * settings_waste_sim_sel(void);
+extern void       settings_waste_sim_status(void);
+extern void       settings_waste_sim_hour_step(int d);
+extern int        settings_waste_sim_letter(char from, char to);
+extern void       settings_waste_sim_poll(void);
 extern lv_obj_t * settings_calendar_sim_obj(int which);
 extern void       settings_calendar_sim_add_ok(void);
 extern void       settings_calendar_sim_edit_apply(void);
@@ -2915,6 +3019,19 @@ extern void       settings_calendar_sim_tab(int i);
 extern void       open_cal_add_modal(lv_event_t * e);
 extern void       open_cal_edit_modal(int feed);
 extern lv_obj_t * settings_vnc_sim_obj(int which);
+extern lv_obj_t * settings_presets_sim_obj(int i);
+extern void       settings_presets_sim_default(void);
+extern lv_obj_t * settings_notify_sim_obj(int which);
+extern void       settings_weather_sim_tab(int i);
+extern void       open_weather_picker(lv_event_t * e);
+extern void       open_vent_homey_modal(lv_event_t * e);
+extern void       open_sound_modal(lv_event_t * e);
+extern void       open_notify_modal(lv_event_t * e);
+extern void       open_presets_modal(lv_event_t * e);
+extern void       open_weather_modal(lv_event_t * e);
+extern void       open_uimode_modal(lv_event_t * e);
+extern int        notify_ext_quiet_now(void);
+extern lv_obj_t * settings_uimode_sim_obj(int which);
 extern void       settings_vnc_sim_click(int which);
 extern lv_obj_t * settings_display_sim_obj(int which);
 extern void       settings_display_sim_tab(int i);
@@ -2928,6 +3045,8 @@ extern lv_obj_t * settings_devices_sim_hue_obj(int which);
 extern void       settings_devices_sim_hue_save(void);
 extern lv_obj_t * settings_clients_sim_obj(int which);
 extern lv_obj_t * settings_integrations_sim_ha_obj(int which);
+static lv_obj_t * ct_top_x(int * pages);   /* closetest: the X of the topmost page */
+extern lv_obj_t * cur_modal;
 static int fo_n, fo_fail;
 static void fo_check(int ok, const char * what, const char * view) {
     fo_n++;
@@ -2939,8 +3058,9 @@ static int fo_is_ctl(lv_obj_t * o) {
            lv_obj_check_type(o, &lv_btn_class) || lv_obj_check_type(o, &lv_switch_class);
 }
 static int fo_hidden(lv_obj_t * o) { return lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN); }
-static int g_fo_cards, g_fo_tight;
+static int g_fo_cards, g_fo_tight, g_fo_cut;
 static int g_fo_scroll_ok;         /* this window scrolls by design (OT Bridge: the result lines under the button) */     /* blocks seen / with too little room under their lowest control */
+static int g_fo_cut_ok;            /* this window cuts text by design (the ui_form gallery shows a label that must be cut) */
 static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap, lv_coord_t * maxy, lv_coord_t * maxx,
                     const char * view) {
     if (fo_hidden(o)) return;
@@ -2980,6 +3100,7 @@ static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap,
         if (a.y2 > DISP_VER && getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[formstest] below the screen %s: %d,%d-%d,%d (%s)\n", view, a.x1, a.y1, a.x2, a.y2, o->class_p == &lv_label_class ? "label" : o->class_p == &lv_btn_class ? "button" : "object");
         if (a.x2 > *maxx) *maxx = a.x2;
     }
+    if (o != body && (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) || lv_obj_check_type(o, &lv_roller_class))) return;   /* a list or wheel that scrolls: its rows run past it by design */
     uint32_t n = lv_obj_get_child_cnt(o);
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t * c = lv_obj_get_child(o, i);
@@ -2990,6 +3111,10 @@ static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap,
             (*outside)++;
             if (getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[formstest] sticks out %s: child %d,%d-%d,%d of %d,%d-%d,%d\n",
                                                     view, b.x1, b.y1, b.x2, b.y2, a.x1, a.y1, a.x2, a.y2);
+        }
+        if (label_text_cut(c) && !fo_hidden(c)) {
+            g_fo_cut++;
+            fprintf(stderr, "[formstest] text cut off in %s: '%s'\n", view, lv_label_get_text(c));
         }
         if (fo_is_ctl(c)) {
             for (uint32_t j = i + 1; j < n; j++) {
@@ -3014,11 +3139,18 @@ static void fo_layout(const char * view) {
     lv_obj_update_layout(lv_scr_act());
     int outside = 0, overlap = 0;
     lv_coord_t maxy = 0, maxx = 0;
-    g_fo_cards = g_fo_tight = 0;
+    g_fo_cards = g_fo_tight = g_fo_cut = 0;
     fo_walk(body, body, &outside, &overlap, &maxy, &maxx, view);
+    if (getenv("SIM_TEST_VERBOSE")) {
+        lv_area_t ba; lv_obj_get_coords(body, &ba);
+        fprintf(stderr, "[formstest] %s body y %d..%d (h %d), content lowest %d, scroll_bottom %d\n", view, (int)ba.y1, (int)ba.y2,
+                (int)lv_obj_get_height(body), (int)maxy, (int)lv_obj_get_scroll_bottom(body));
+    }
     char m[96];
     snprintf(m, sizeof m, "every block has room under its lowest control (%d of %d tight)", g_fo_tight, g_fo_cards);
     fo_check(g_fo_tight == 0, m, view);
+    snprintf(m, sizeof m, "no text is cut off with dots (%d cut)", g_fo_cut);
+    fo_check(g_fo_cut == 0 || g_fo_cut_ok, m, view);
     snprintf(m, sizeof m, "nothing sticks out of its block (%d)", outside);
     fo_check(outside == 0, m, view);
     snprintf(m, sizeof m, "no two controls overlap (%d)", overlap);
@@ -3026,6 +3158,23 @@ static void fo_layout(const char * view) {
     snprintf(m, sizeof m, "it fits the screen%s (lowest %d of %d, widest %d of %d)", g_fo_scroll_ok ? " in width (it may scroll)" : " without scrolling",
              (int)maxy, DISP_VER, (int)maxx, DISP_HOR);
     fo_check((g_fo_scroll_ok || maxy <= DISP_VER) && maxx <= DISP_HOR, m, view);
+}
+/* Every label under o that cuts its text with dots or a clip (window, all its tabs). */
+static int fo_count_cut(lv_obj_t * o, const char * view) {
+    int n = 0;
+    if (label_text_cut(o)) { n++; fprintf(stderr, "[formstest] text cut off in %s: '%s'\n", view, lv_label_get_text(o)); }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) n += fo_count_cut(lv_obj_get_child(o, i), view);
+    return n;
+}
+static void fo_cut_check(const char * view) {
+    lv_obj_t * body = cur_modal ? lv_obj_get_child(cur_modal, 0) : NULL;
+    if (!body) { fo_check(0, "the window is open", view); return; }
+    lv_obj_update_layout(lv_scr_act());
+    pump(5);
+    char m[96];
+    int n = fo_count_cut(body, view);
+    snprintf(m, sizeof m, "no text is cut off with dots (%d cut)", n);
+    fo_check(n == 0, m, view);
 }
 static void fo_open(void (*fn)(lv_event_t *)) {
     screen_settings_close_modals();
@@ -3161,6 +3310,15 @@ static int sim_formstest(const char * dir) {
     fo_check(!lv_obj_has_state(settings_vnc_sim_obj(0), LV_STATE_CHECKED), "no password asked: the window opens with the switch off", "vnc");
     fo_check(fo_off(settings_vnc_sim_obj(1)), "no password asked: the field opens dimmed", "vnc");
 
+    /* ---- the gallery of the ui_form parts: every tab, with the list, the colour choice, the block button ---- */
+    screen_settings_close_modals(); pump(20);
+    ui_form_gallery(modal_open("formgrid", 0)); pump(30);
+    for (int t = 0; t < 4; t++) {
+        char v[40]; snprintf(v, sizeof v, "formgrid, tab %d", t);
+        ui_form_gallery_tab(t); pump(5);
+        g_fo_scroll_ok = g_fo_cut_ok = 1; fo_layout(v); g_fo_scroll_ok = g_fo_cut_ok = 0;   /* the gallery is longer than the screen, and shows a cut label, by design */
+    }
+
     /* ---- Agenda: the iCal links in settings (calendar.c), the list, Agenda toevoegen, Agenda aanpassen ---- */
     settings.calendar_enabled = 1; settings.calendar_colors = 0; settings.calendar_notify_enabled = 0;
     settings.calendar_ha_entity[0] = 0; settings.calendar_ics_url[0] = 0; settings.calendar_feed_style[0] = 0;
@@ -3286,9 +3444,257 @@ static int sim_formstest(const char * dir) {
         char nm[32]; calendar_feed_name(0, nm, sizeof nm);
         fo_check(calendar_feed_color_index(0) != 2 && !nm[0], "removing Home Assistant drops its colour and name", "calendar");
     }
+    {   /* the row's edit button is a pencil, not the word "Aanpassen" */
+        lv_obj_t * row = lv_obj_get_child(settings_calendar_sim_obj(0), 0), * pen = NULL;
+        for (uint32_t k = 0; row && k < lv_obj_get_child_cnt(row); k++) {
+            lv_obj_t * c = lv_obj_get_child(row, k);
+            if (lv_obj_check_type(c, &lv_btn_class) && lv_obj_get_child_cnt(c) == 1 &&
+                !strcmp(lv_label_get_text(lv_obj_get_child(c, 0)), LV_SYMBOL_EDIT)) pen = c;
+        }
+        fo_check(pen != NULL, "each row has a pencil button", "calendar");
+    }
+    {   /* the list grows downwards: 8 links and Home Assistant are 9 rows, the window does not scroll */
+        settings.ha_host[0] = 'h'; settings.ha_host[1] = 0;
+        snprintf(settings.calendar_ha_entity, sizeof settings.calendar_ha_entity, "calendar.gezin");
+        for (int k = 0; calendar_ics_count() < 8 && k < 20; k++) {
+            char u[64]; snprintf(u, sizeof u, "https://example.org/grow%d.ics", k);
+            calendar_ics_add(u);
+        }
+        fo_open(open_calendar_modal);
+        lv_obj_t * l = settings_calendar_sim_obj(0);
+        lv_obj_update_layout(l);
+        fo_check(lv_obj_get_child_cnt(l) == 9, "8 links and Home Assistant: 9 rows", "calendar");
+        fo_check(lv_obj_get_scroll_bottom(l) <= 0, "the list shows all 9 rows itself (it grew, it does not scroll)", "calendar");
+        lv_obj_t * body = lv_obj_get_child(cur_modal, 0);
+        lv_obj_update_layout(body);
+        fo_check(lv_obj_get_scroll_bottom(body) <= 0, "with 9 rows the window still does not scroll (only its tab does)", "calendar");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_calendar_9.ppm", dir); dump_ppm(p); }
+        while (calendar_ics_count() > 0) calendar_ics_remove(1);
+        settings.calendar_ha_entity[0] = 0;
+    }
+    {   /* the X of Agenda toevoegen / aanpassen: asks when something was filled in or changed; a second X closes */
+        extern lv_obj_t * ask_dlg;
+        int pages;
+        fo_open(open_calendar_modal);
+        open_cal_add_modal(NULL); pump(30);
+        lv_event_send(ct_top_x(&pages), LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 1 && !ask_dlg, "Agenda toevoegen, nothing filled in: the X closes at once", "calendar");
+        open_cal_add_modal(NULL); pump(30);
+        lv_textarea_set_text(settings_calendar_sim_obj(3), "Werk");
+        lv_event_send(ct_top_x(&pages), LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 2 && ask_dlg != NULL, "a name filled in: the X asks first", "calendar");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_calendar_ask.ppm", dir); dump_ppm(p); }
+        lv_area_t xa; lv_obj_get_coords(ct_top_x(NULL), &xa);
+        lv_obj_t * hit = lv_indev_search_obj(lv_layer_top(), &(lv_point_t){ (xa.x1 + xa.x2) / 2, (xa.y1 + xa.y2) / 2 });
+        fo_check(hit == ct_top_x(NULL) || (hit && lv_obj_get_parent(hit) == ct_top_x(NULL)),
+                 "while the question is up, the X is on top and can be tapped", "calendar");
+        lv_event_send(ct_top_x(&pages), LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 1 && calendar_ics_count() == 0, "the X again closes without adding", "calendar");
+        calendar_ics_add("https://example.org/edit.ics");
+        fo_open(open_calendar_modal);
+        open_cal_edit_modal(1); pump(30);
+        lv_event_send(ct_top_x(&pages), LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 1, "Agenda aanpassen, nothing changed: the X closes at once", "calendar");
+        open_cal_edit_modal(1); pump(30);
+        ui_form_colors_set(settings_calendar_sim_obj(9), 3);
+        lv_event_send(ct_top_x(&pages), LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 2 && ask_dlg != NULL, "a colour changed: the X asks first", "calendar");
+        lv_obj_t * stay = lv_obj_get_child(lv_obj_get_child(ask_dlg, 0), 2);   /* the dialog's left button */
+        lv_event_send(stay, LV_EVENT_CLICKED, NULL); pump(20);
+        ct_top_x(&pages);
+        fo_check(pages == 2 && !ask_dlg && ui_form_colors_get(settings_calendar_sim_obj(9)) == 3,
+                 "'Verder met aanpassen' keeps the window and the choice", "calendar");
+        screen_settings_close_modals(); pump(20);
+        while (calendar_ics_count() > 0) calendar_ics_remove(1);
+    }
     settings.ha_host[0] = 0; settings.calendar_ics_url[0] = 0; settings.calendar_feed_style[0] = 0;
     settings.calendar_ha_entity[0] = 0; settings.calendar_colors = 0; settings.calendar_notify_enabled = 0;
     settings.calendar_notify_lead_min = 15;
+
+    /* ---- Afval: the list of collectors (waste_providers.c), the window, the chooser, the dim-screen choices ---- */
+    {
+        static const char * J =
+            "{\"plugins\":[\n"
+            "{\"friendlyName\":\"Alleen extra datums\", \"provider\":\"0\", \"data\": [], \"info\":\"Alleen extra datums\"},\n"
+            "{\"friendlyName\":\"mijnafvalwijzer.nl\", \"provider\":\"1\", \"data\": [\"zipcode\",\"housenr\"], \"info\":\"Plugin voor postcode\"},\n"
+            "{\"friendlyName\":\"prezero.nl\", \"provider\":\"3\", \"data\": [\"ICSId\"], \"info\":\"Plugin voor het kalender nummer\"},\n"
+            "{\"friendlyName\":\"katwijk.nl\", \"provider\":\"5\", \"data\": [], \"info\":\"Vul de URL achter de tag 'ICSUrl' in het bestand in\"},\n"
+            "{\"friendlyName\":\"iok.be\", \"provider\":\"9\", \"data\": [], \"info\":\"Kopieer waste_calendar.ics naar de Toon\"},\n"
+            "{\"friendlyName\":\"limburg.net\", \"provider\":\"10\", \"data\": [\"city\",\"streetName\"], \"info\":\"Plaats en straat\"},\n"
+            "{\"friendlyName\":\"overige gemeentes\", \"provider\":\"33\", \"data\": [\"zipcode\",\"housenr\"], \"info\":\"Generiek\"},\n"
+            "{\"friendlyName\":\"almere.nl\", \"provider\":\"38\", \"data\": [\"zipcode\",\"housenr\"], \"info\":\"Plugin voor postcode\"}\n"
+            "]}\n";
+        setenv("WASTE_PROV_NO_NET", "1", 1);                    /* no download thread in the test */
+        fo_check(waste_prov_parse(J) == 8, "the plugin list: eight collectors parsed", "waste");
+        {
+            const lv_font_t * fs[7] = { &lv_font_montserrat_12, &lv_font_montserrat_14, &lv_font_montserrat_16, &lv_font_montserrat_18,
+                                        &lv_font_montserrat_20, &lv_font_montserrat_22, &lv_font_montserrat_24 };
+            int ok = 1;
+            for (int i = 0; i < 7; i++) {
+                lv_font_glyph_dsc_t d;
+                if (!lv_font_get_glyph_dsc(fs[i], &d, 0xEB, 0) || d.box_w == 0) ok = 0;      /* e with a diaeresis: \"Bestand kopieren\" */
+            }
+            fo_check(ok, "the letter e with a diaeresis is in the Montserrat fonts of 12 to 24 px (lvgl patch 0006)", "waste");
+        }
+        fo_check(!strcmp(waste_prov_get(0)->id, "33") && !strcmp(waste_prov_get(7)->id, "0"),
+                 "sorted: overige gemeentes first, Alleen extra datums last", "waste");
+        fo_check(waste_prov_get(waste_prov_find("3"))->flags == WPF_ICSID && waste_prov_get(waste_prov_find("1"))->flags == WPF_ZIP &&
+                 waste_prov_get(waste_prov_find("10"))->flags == WPF_CITY, "the fields each collector asks for", "waste");
+        fo_check(waste_prov_get(waste_prov_find("5"))->kind == WPK_LINKFILE && waste_prov_get(waste_prov_find("9"))->kind == WPK_COPYFILE &&
+                 waste_prov_get(waste_prov_find("0"))->kind == WPK_EXTRA, "a link in a file, a file to copy, extra dates", "waste");
+        fo_check(waste_prov_group(waste_prov_get(waste_prov_find("1"))) == 0 && waste_prov_group(waste_prov_get(waste_prov_find("3"))) == 1 &&
+                 waste_prov_group(waste_prov_get(waste_prov_find("10"))) == 2, "the filter groups", "waste");
+
+        settings.waste_plugin[0] = 0; settings.waste_postcode[0] = 0; settings.waste_housenr[0] = 0; settings.waste_icsid[0] = 0;
+        settings.waste_street[0] = 0; settings.waste_city[0] = 0; settings.waste_ics_url[0] = 0;
+        settings.show_dim_waste = 1; settings.dim_waste_lead_days = 2; settings.dim_waste_hour = 18;
+        g_dim_blocks[DB_WASTE].visible = 1;
+        fo_open(open_waste_modal);
+        fo_layout("waste, tab Afvalkalender, postcode");
+        fo_check(!lv_obj_has_flag(lv_obj_get_child(cur_modal, 0), LV_OBJ_FLAG_SCROLLABLE), "the Afval window: the page does not scroll", "waste");
+        fo_check(settings_waste_sim_obj(0) && settings_waste_sim_obj(2) && settings_waste_sim_obj(3) && !settings_waste_sim_obj(4) &&
+                 !settings_waste_sim_obj(7), "no plugin set: overige gemeentes with postcode and house number only", "waste");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(lv_label_get_text(settings_waste_sim_obj(1))[0] && !settings.waste_postcode[0], "an empty postcode: a message and nothing saved", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(2), "12 34ab");
+        lv_textarea_set_text(settings_waste_sim_obj(3), "7");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(!strcmp(settings.waste_postcode, "1234AB") && !strcmp(settings.waste_housenr, "7") && !strcmp(settings.waste_plugin, "33"),
+                 "Opslaan stores the postcode (upper case, no spaces), the number and the plugin", "waste");
+        fo_check(waste_fetch_status.fetching == 1, "Opslaan asks for a fetch: the status shows it is busy", "waste");
+        settings_waste_sim_status(); pump(5);
+        fo_check(!strcmp(lv_label_get_text(settings_waste_sim_obj(16)), tr("Ophalen...", "Fetching...")), "status: Ophalen...", "waste");
+        waste_fetch_status.fetching = 0; waste_fetch_status.last_result = 2; settings_waste_sim_status();
+        fo_check(strstr(lv_label_get_text(settings_waste_sim_obj(16)), tr("mislukt", "failed")) != NULL, "status: a failed fetch says so", "waste");
+        waste_fetch_status.last_result = 1; waste_fetch_status.last_ok_epoch = (long)time(NULL); settings_waste_sim_status();
+        fo_check(strstr(lv_label_get_text(settings_waste_sim_obj(16)), tr("Bijgewerkt", "Updated")) != NULL, "status: Bijgewerkt (when) after a good fetch", "waste");
+        waste_fetch_status.last_result = 0;
+
+        settings_waste_sim_picker(); pump(30);
+        fo_layout("waste chooser, all");
+        fo_check(!lv_obj_has_flag(lv_obj_get_child(cur_modal, 0), LV_OBJ_FLAG_SCROLLABLE) && lv_obj_has_flag(settings_waste_sim_obj(14), LV_OBJ_FLAG_SCROLLABLE),
+                 "the chooser: the page does not scroll, only the list does", "waste");
+        fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 7, "the chooser lists the 7 collectors (extra dates is the own link)", "waste");
+        ui_form_modes_set(settings_waste_sim_obj(13), 1);
+        lv_event_send(settings_waste_sim_obj(13), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 3, "filter Postcode: three collectors", "waste");
+        ui_form_modes_set(settings_waste_sim_obj(13), 3);
+        lv_event_send(settings_waste_sim_obj(13), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 3, "filter Andere: place and street, a link in a file, a file to copy", "waste");
+        ui_form_modes_set(settings_waste_sim_obj(13), 0);
+        lv_event_send(settings_waste_sim_obj(13), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        lv_textarea_set_text(settings_waste_sim_obj(12), "ALM"); pump(5);
+        fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 1, "searching 'ALM' finds almere.nl only (any case)", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(12), "zzz"); pump(5);
+        fo_check(ui_form_picklist_count(settings_waste_sim_obj(14)) == 0, "nothing found: an empty list", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(12), ""); pump(5);
+        fo_check(settings_waste_sim_letter('m', 'p') == waste_prov_find("1"), "letter M-P jumps to mijnafvalwijzer.nl (not to the pinned overige gemeentes)", "waste");
+        fo_check(settings_waste_sim_letter('t', 'z') == waste_prov_find("3"), "letter T-Z: nothing starts there, it goes to the last row", "waste");
+        fo_check(settings_waste_sim_letter('b', 'c') == waste_prov_find("9"), "letter B-C: nothing starts there, it goes to the next row (iok.be)", "waste");
+        ui_form_modes_set(settings_waste_sim_obj(13), 4);
+        lv_event_send(settings_waste_sim_obj(13), LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+        fo_check(lv_obj_has_flag(settings_waste_sim_obj(14), LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(settings_waste_sim_obj(17), LV_OBJ_FLAG_HIDDEN),
+                 "filter Eigen link: the list is replaced by the explanation and a button", "waste");
+        fo_layout("waste chooser, own link");
+        lv_textarea_set_text(settings_waste_sim_obj(12), "alm"); pump(5);
+        fo_check(!lv_obj_has_flag(settings_waste_sim_obj(14), LV_OBJ_FLAG_HIDDEN) && ui_form_picklist_count(settings_waste_sim_obj(14)) == 1,
+                 "typing in the search field brings the list back", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(12), ""); pump(5);
+        settings_waste_sim_choose(waste_prov_find("3")); pump(30);
+        fo_layout("waste, calendar number");
+        fo_check(!strcmp(settings_waste_sim_sel(), "3") && settings_waste_sim_obj(4) && !settings_waste_sim_obj(2) && !settings_waste_sim_obj(7),
+                 "prezero.nl: only the calendar number (and the steps)", "waste");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(lv_label_get_text(settings_waste_sim_obj(1))[0] && strcmp(settings.waste_plugin, "3") != 0, "an empty calendar number: a message, plugin unchanged", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(4), "1234567890123456");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(!strcmp(settings.waste_plugin, "3") && !strcmp(settings.waste_icsid, "1234567890123456"), "the calendar number and the plugin are stored", "waste");
+        settings_waste_sim_picker(); pump(30);
+        settings_waste_sim_choose(waste_prov_find("10")); pump(30);
+        fo_layout("waste, place and street");
+        fo_check(settings_waste_sim_obj(5) && settings_waste_sim_obj(6) && !settings_waste_sim_obj(2), "limburg.net: place and street", "waste");
+        settings_waste_sim_picker(); pump(30);
+        settings_waste_sim_choose(waste_prov_find("9")); pump(30);
+        fo_layout("waste, a file to copy");
+        fo_check(!settings_waste_sim_obj(2) && !settings_waste_sim_obj(4) && !settings_waste_sim_obj(5) && !settings_waste_sim_obj(7),
+                 "iok.be: no fields, its own explanation", "waste");
+        settings_waste_sim_picker(); pump(30);
+        settings_waste_sim_choose_own(); pump(30);
+        fo_layout("waste, own calendar link");
+        fo_check(settings_waste_sim_obj(7) && !settings_waste_sim_obj(2), "the own link: one field for the link", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(7), "not a link");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(lv_label_get_text(settings_waste_sim_obj(1))[0] && strcmp(settings.waste_plugin, "0") != 0, "a wrong link: a message, nothing changed", "waste");
+        lv_textarea_set_text(settings_waste_sim_obj(7), "webcal://example.org/afval.ics");
+        settings_waste_sim_apply(); pump(5);
+        fo_check(!strcmp(settings.waste_plugin, "0") && !strcmp(settings.waste_ics_url, "https://example.org/afval.ics"),
+                 "the own link is stored as https:// and the plugin is 0", "waste");
+        fo_open(open_waste_modal);
+        fo_check(settings_waste_sim_obj(7) && !strcmp(fo_text(settings_waste_sim_obj(7)), "https://example.org/afval.ics"),
+                 "reopened: plugin 0 shows the own link again", "waste");
+
+        settings_waste_sim_tab(1); pump(5);
+        fo_layout("waste, tab Meldingen ophaaldag");
+        fo_check(ui_form_modes_get(settings_waste_sim_obj(8)) == 2 && ui_form_modes_get(settings_waste_sim_obj(9)) == 1 &&
+                 ui_form_stepper_get(settings_waste_sim_obj(10)) == 18, "2 days ahead, 18:00: Dagen vooraf, 2, the hour at 18", "waste");
+        fo_check(!fo_off(settings_waste_sim_obj(9)), "Dagen vooraf: the day buttons are usable", "waste");
+        lv_obj_t * st = settings_waste_sim_obj(8);
+        lv_event_send(lv_obj_get_child(st, 0), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(settings.show_dim_waste == 0 && fo_off(settings_waste_sim_obj(9)) && fo_off(settings_waste_sim_obj(10)),
+                 "Nooit: not shown, the days and the hour are dimmed", "waste");
+        lv_event_send(lv_obj_get_child(st, 1), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(settings.show_dim_waste == 1 && settings.dim_waste_lead_days == 0 && fo_off(settings_waste_sim_obj(9)) &&
+                 !fo_off(settings_waste_sim_obj(10)), "Altijd: lead 0, the days dimmed, the hour usable", "waste");
+        lv_event_send(lv_obj_get_child(st, 2), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(settings.show_dim_waste == 1 && settings.dim_waste_lead_days == 2 && !fo_off(settings_waste_sim_obj(9)),
+                 "Dagen vooraf: 2 days by default, the days usable", "waste");
+        lv_event_send(lv_obj_get_child(settings_waste_sim_obj(9), 4), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(settings.dim_waste_lead_days == 5, "tapping 5 stores 5 days", "waste");
+        settings_waste_sim_hour_step(2); pump(5);
+        fo_check(settings.dim_waste_hour == 20, "+ twice: the hour 20 is stored", "waste");
+        settings_waste_sim_hour_step(-1); pump(5);
+        fo_check(settings.dim_waste_hour == 19, "- once: 19", "waste");
+        settings_waste_sim_hour_step(4); pump(5);
+        fo_check(settings.dim_waste_hour == 23, "+ four times from 19: 23", "waste");
+        settings_waste_sim_hour_step(1); pump(5);
+        fo_check(settings.dim_waste_hour == 0, "+ past 23 wraps to 00", "waste");
+        settings_waste_sim_hour_step(-1); pump(5);
+        fo_check(settings.dim_waste_hour == 23, "- past 00 wraps to 23", "waste");
+        settings.dim_waste_hour = 20; ui_form_stepper_set(settings_waste_sim_obj(10), 20);
+        g_dim_blocks[DB_WASTE].visible = 0;
+        fo_open(open_waste_modal); settings_waste_sim_tab(1); pump(5);
+        fo_layout("waste, tab Meldingen ophaaldag, block missing");
+        fo_check(fo_off(settings_waste_sim_obj(8)) && fo_off(settings_waste_sim_obj(9)) && fo_off(settings_waste_sim_obj(10)),
+                 "the Waste block is not on the dim screen: everything is dimmed, with a note and a button", "waste");
+        g_dim_blocks[DB_WASTE].visible = 1;
+
+        snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "33");
+        waste_prov_parse("");                                      /* the list is not available */
+        fo_open(open_waste_modal);
+        fo_layout("waste, list not available");
+        fo_check(settings_waste_sim_obj(0) != NULL, "no list: the card still shows the stored collector, with a retry button", "waste");
+        fo_check(!fo_off(settings_waste_sim_obj(0)), "no list and not loading: not greyed, it is a failure not a wait", "waste");
+        waste_prov_test_busy(1);                                   /* a download is running */
+        fo_open(open_waste_modal);
+        fo_layout("waste, loading the list");
+        fo_check(fo_off(settings_waste_sim_obj(0)), "no list yet, loading: the page is greyed", "waste");
+        settings_waste_sim_status(); pump(5);
+        fo_check(!strcmp(lv_label_get_text(settings_waste_sim_obj(16)), tr("Afvalverwerkers laden...", "Loading collectors...")),
+                 "no list yet, loading: the status says so (with a spinner)", "waste");
+        waste_prov_test_busy(0);
+        waste_prov_test_deliver(J);                                /* the thread is done */
+        settings_waste_sim_poll(); pump(10);
+        fo_check(waste_prov_count() == 8 && settings_waste_sim_obj(0) && !fo_off(settings_waste_sim_obj(0)),
+                 "the list arrives: the page rebuilds and is usable", "waste");
+        waste_prov_parse(J);
+        settings.waste_plugin[0] = 0; settings.waste_ics_url[0] = 0; settings.waste_icsid[0] = 0; settings.waste_postcode[0] = 0;
+        settings.waste_housenr[0] = 0; settings.show_dim_waste = 0; settings.dim_waste_lead_days = 0; settings.dim_waste_hour = 18;
+    }
 
     /* ---- Display (Scherm) ---- */
     settings.auto_dim_enabled = 0; settings.auto_dim_seconds = 30;
@@ -3343,6 +3749,45 @@ static int sim_formstest(const char * dir) {
     fo_check(settings.show_dim_bars == 1 && !fo_off(settings_display_sim_obj(9)), "usage bars on: the scale is usable", "display");
     settings_display_sim_choice(9, 7);             /* 100 kWh */
     fo_check(settings.dim_elec_max_kwh == 100, "scale button 100 kWh: 100 stored", "display");
+    /* Elektra aansluiting: nothing lit until chosen, counts as 1x35 A (8050 W) */
+    fo_check(settings.elec_max_w == 0 && ui_form_modes_get(settings_display_sim_obj(10)) == -1 && energy_full_w() == 8050.0f,
+             "connection not chosen: no button lit, full scale 8050 W (1x35 A)", "display");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_display_elec_none.ppm", dir); dump_ppm(p); }
+    fo_check(strstr(lv_label_get_text(settings_display_sim_obj(11)), "8,05 kW") != NULL, "connection not chosen: the line says full bar at 8,05 kW", "display");
+    settings_display_sim_choice(10, 0);
+    fo_check(strstr(lv_label_get_text(settings_display_sim_obj(11)), "5,75 kW") != NULL, "connection 1x25 A: the line says 5,75 kW", "display");
+    fo_check(settings.elec_max_w == 5750 && energy_full_w() == 5750.0f, "connection 1x25 A: 5750 W stored and used", "display");
+    fo_check(!fo_off(settings_display_sim_obj(10)), "connection stays usable when the usage bars are on", "display");
+    settings_display_sim_choice(10, 6);
+    fo_check(settings.elec_max_w == 55200, "connection 3x80 A: 55200 W stored", "display");
+    settings_display_sim_choice(10, 5);
+    fo_check(settings.elec_max_w == 43470, "connection 3x63 A: 43470 W stored", "display");
+    settings_display_sim_choice(10, 2);
+    fo_check(settings.elec_max_w == 17250 && ui_form_modes_get(settings_display_sim_obj(10)) == 2, "connection 3x25 A: 17250 W stored and lit", "display");
+    fo_check(strstr(lv_label_get_text(settings_display_sim_obj(11)), "17,25 kW") != NULL, "connection 3x25 A: the line says 17,25 kW", "display");
+    settings_display_sim_choice(10, 4);
+    fo_check(strstr(lv_label_get_text(settings_display_sim_obj(11)), "34,5 kW") != NULL, "connection 3x50 A: the line says 34,5 kW (no trailing zero)", "display");
+    settings_display_sim_choice(10, 2);
+    pump(5);
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_display_elec_3x25.ppm", dir); dump_ppm(p); }
+    settings.elec_max_w = 5750;                    /* 1x25 A for the bar maths */
+    fo_check(energy_bar_ratio(0) == 0.0f && energy_bar_ratio(-300) == 0.0f, "bar: 0 W and feed-in give an empty bar", "display");
+    fo_check(energy_bar_ratio(250) > 0.20f && energy_bar_ratio(250) < 0.22f, "bar: 250 W on 1x25 A is about 21 % (not 4 %)", "display");
+    fo_check(energy_bar_ratio(100) > 0.12f && energy_bar_ratio(100) < 0.14f, "bar: 100 W on 1x25 A is about 13 %", "display");
+    fo_check(energy_bar_ratio(5750) == 1.0f && energy_bar_ratio(99999) == 1.0f, "bar: full at the maximum and never above", "display");
+    fo_check(energy_bar_ratio(1437.5f) > 0.49f && energy_bar_ratio(1437.5f) < 0.51f, "bar: a quarter of the maximum is half the bar (square root)", "display");
+    fo_check(energy_bar_zone(3449) == 0 && energy_bar_zone(3451) == 1, "colour: orange from 60 % of the maximum", "display");
+    fo_check(energy_bar_zone(4886) == 1 && energy_bar_zone(4888) == 2 && energy_bar_zone(9000) == 2, "colour: red from 85 % of the maximum", "display");
+    fo_check(energy_bar_lit(0, 12) == 0 && energy_bar_lit(-50, 12) == 0 && energy_bar_lit(5750, 12) == 12 && energy_bar_lit(99999, 12) == 12,
+             "segments: none at 0 W and feed-in, all 12 at the maximum and never more", "display");
+    settings.elec_max_w = 55200;
+    fo_check(energy_bar_lit(20, 12) == 0 && energy_bar_lit(50, 12) == 1,
+             "3x80 A: under 50 W no segment, from 50 W at least one", "display");
+    fo_check(energy_bar_lit(60, 12) == 1 && energy_bar_zone(30000) == 0 && energy_bar_zone(35000) == 1 && energy_bar_zone(48000) == 2,
+             "3x80 A: a small load still lights a segment, the colour zones follow the big maximum", "display");
+    settings.elec_max_w = 0;
+    fo_check(energy_full_w() == 8050.0f && energy_bar_zone(5000) == 1 && energy_bar_zone(7000) == 2, "not chosen: the zones use 8050 W", "display");
+
     settings.ui_theme = UI_THEME_DARK; settings.home_theme = 0; settings.ui_theme_before_stock = -1;
     settings_display_sim_style(1);
     fo_check(settings.home_theme == 1 && settings.ui_theme == UI_THEME_LIGHT && settings.home_light_mode == 1 &&
@@ -3470,7 +3915,151 @@ static int sim_formstest(const char * dir) {
     fo_open(open_mqtt_modal);          fo_layout("mqtt");
     fo_open(open_otbridge_modal);      g_fo_scroll_ok = 1; fo_layout("otbridge"); g_fo_scroll_ok = 0;
     fo_open(open_boiler_remote_modal); fo_layout("boiler");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_room.ppm", dir); dump_ppm(p); }
+    fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "boiler: room Toon, no scrolling needed (also on a Toon 1)", "boiler");
+    { extern lv_obj_t * settings_boiler_sim_obj(int which); lv_obj_t * md = settings_boiler_sim_obj(4);
+      ui_form_modes_set(md, 1); lv_event_send(md, LV_EVENT_VALUE_CHANGED, NULL); pump(10); lv_obj_update_layout(lv_scr_act()); }
+    fo_layout("boiler, boiler Toon");
+    fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "boiler: boiler Toon, no scrolling needed", "boiler");
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler.ppm", dir); dump_ppm(p); }
+    screen_settings_close_modals();
+    pump(20);
+
+    /* ---- Ketel via andere Toon: the Inschakelen switch, the checks of Opslaan, the X that asks ---- */
+    {
+        extern lv_obj_t * settings_boiler_sim_obj(int which);
+        extern void settings_boiler_sim_save(void);
+        extern int settings_boiler_sim_ask_close(void);
+        extern int boiler_remote_heartbeat(const char * peer_ip, const char * body);
+        settings.boiler_remote_host[0] = 0; settings.boiler_remote_sender[0] = 0;
+        settings.boiler_remote_enabled = -1; settings.boiler_remote_role = -1;
+        fo_open(open_boiler_remote_modal);
+        lv_obj_t * sw = settings_boiler_sim_obj(5);
+        fo_check(sw && !lv_obj_has_state(sw, LV_STATE_CHECKED), "boiler: off on a Toon that never saved it", "boiler");
+        fo_check(!settings_boiler_sim_ask_close(), "boiler: the X closes at once when nothing changed", "boiler");
+        lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
+        settings_boiler_sim_save();                    /* on, but no IP of the boiler Toon */
+        fo_check(settings.boiler_remote_enabled == -1 && settings_boiler_sim_obj(7) &&
+                 lv_label_get_text(settings_boiler_sim_obj(7))[0], "boiler: on with an empty IP is refused, with a message", "boiler");
+        pump(10);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_error.ppm", dir); dump_ppm(p); }
+        fo_check(settings_boiler_sim_ask_close() == 1 && settings_boiler_sim_obj(9), "boiler: the X asks when the switch changed", "boiler");
+        fo_check(settings_boiler_sim_ask_close() == 0, "boiler: a second X closes", "boiler");
+        pump(10);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_ask.ppm", dir); dump_ppm(p); }
+        screen_settings_close_modals();
+        pump(20);
+        { extern int boiler_remote_enabled(void);
+        fo_check(settings.boiler_remote_enabled == -1 && !boiler_remote_enabled(), "boiler: closing without saving stores nothing, the tile stays Uit", "boiler"); }
+
+        fo_open(open_boiler_remote_modal);
+        sw = settings_boiler_sim_obj(5);
+        lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
+        lv_textarea_set_text(settings_boiler_sim_obj(0), "192.168.1.30");
+        lv_textarea_set_text(settings_boiler_sim_obj(1), "5");           /* below 6 °C */
+        settings_boiler_sim_save();
+        fo_check(settings.boiler_remote_enabled == -1, "boiler: wrong setpoints are refused", "boiler");
+        lv_textarea_set_text(settings_boiler_sim_obj(1), "30");
+        settings_boiler_sim_save();
+        fo_check(settings.boiler_remote_enabled == 1 && settings.boiler_remote_role == 0 &&
+                 !strcmp(settings.boiler_remote_host, "192.168.1.30"), "boiler: a good setup is stored, switch on", "boiler");
+        pump(10);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_on.ppm", dir); dump_ppm(p); }
+        fo_check(settings_boiler_sim_ask_close() == 0, "boiler: the X closes at once after Opslaan", "boiler");
+        lv_obj_clear_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
+        settings_boiler_sim_save();
+        fo_check(settings.boiler_remote_enabled == 0 && !strcmp(settings.boiler_remote_host, "192.168.1.30"),
+                 "boiler: switched off keeps the IP", "boiler");
+        fo_check(boiler_remote_heartbeat("192.168.1.20", "{\"on\":1}") == -2, "boiler: switched off refuses heartbeats", "boiler");
+        pump(10);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_off.ppm", dir); dump_ppm(p); }
+        screen_settings_close_modals();
+        pump(20);
+        fo_open(open_boiler_remote_modal);
+        fo_check(!lv_obj_has_state(settings_boiler_sim_obj(5), LV_STATE_CHECKED) &&
+                 !strcmp(fo_text(settings_boiler_sim_obj(0)), "192.168.1.30"), "boiler: reopened off, the IP is still there", "boiler");
+        ui_form_modes_set(settings_boiler_sim_obj(4), 1);               /* boiler Toon: an empty room Toon IP is fine on FreeToon */
+        lv_obj_add_state(settings_boiler_sim_obj(5), LV_STATE_CHECKED); lv_event_send(settings_boiler_sim_obj(5), LV_EVENT_VALUE_CHANGED, NULL);
+        lv_textarea_set_text(settings_boiler_sim_obj(3), "");
+        settings_boiler_sim_save();
+        fo_check(settings.boiler_remote_enabled == 1 && settings.boiler_remote_role == 1 && !settings.boiler_remote_host[0],
+                 "boiler: boiler Toon on, no room Toon IP (FreeToon), the other IP is cleared", "boiler");
+        screen_settings_close_modals();
+        pump(20);
+        settings.boiler_remote_host[0] = 0; settings.boiler_remote_sender[0] = 0;
+        settings.boiler_remote_enabled = -1; settings.boiler_remote_role = -1;
+    }
+    /* ---- the small screens: Voorkeurstemperaturen, Geluid, Meldingen, Weer, Stijl en systeem, Ventilatie via Homey ---- */
+    fo_open(open_presets_modal);       fo_layout("presets");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_presets.ppm", dir); dump_ppm(p); }
+    {
+        lv_obj_t * st = settings_presets_sim_obj(0);
+        fo_check(st != NULL, "presets: the - value + control of Comfort exists", "presets");
+        if (st) {
+            int v0 = ui_form_stepper_get(st);
+            ui_form_stepper_step(st, 1);
+            fo_check(ui_form_stepper_get(st) == v0 + 5, "presets: a tap on + is half a degree (5 tenths)", "presets");
+            ui_form_stepper_step(st, -1); ui_form_stepper_step(st, -1);
+            fo_check(ui_form_stepper_get(st) == v0 - 5, "presets: a tap on - is half a degree down", "presets");
+            settings_presets_sim_default();
+            fo_check(ui_form_stepper_get(settings_presets_sim_obj(0)) == 200 && ui_form_stepper_get(settings_presets_sim_obj(3)) == 150,
+                     "presets: Terug naar standaard gives 20.0 and 15.0 degrees", "presets");
+        }
+    }
+    fo_open(open_sound_modal);         fo_layout("sound");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sound.ppm", dir); dump_ppm(p); }
+    fo_check(settings_notify_sim_obj(3) && settings_notify_sim_obj(4), "sound: the quiet hours have a from and a to", "sound");
+    if (settings_notify_sim_obj(3)) {
+        ui_form_stepper_set(settings_notify_sim_obj(3), 23);
+        ui_form_stepper_step(settings_notify_sim_obj(3), 1);
+        fo_check(ui_form_stepper_get(settings_notify_sim_obj(3)) == 0 && settings.sound_quiet_from == 0,
+                 "sound: 23:00 and + wraps to 00:00 and is stored", "sound");
+    }
+    fo_open(open_notify_modal);        fo_layout("notify");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_notify.ppm", dir); dump_ppm(p); }
+    settings.notify_quiet_from = 0; settings.notify_quiet_to = 23; settings.notify_quiet_on = 0;
+    fo_check(notify_ext_quiet_now() == 0, "notify: with the quiet hours switched off nothing is quiet, whatever the times", "notify");
+    settings.notify_quiet_on = -1; settings.notify_quiet_from = settings.notify_quiet_to = 5;
+    fo_check(notify_ext_quiet_now() == 0, "notify: not set and two equal times (the old 'off') stays off", "notify");
+    settings.notify_quiet_on = -1; settings.notify_quiet_from = 23; settings.notify_quiet_to = 7;
+    fo_open(open_weather_modal);       fo_layout("weather, tab Tonen");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_weather0.ppm", dir); dump_ppm(p); }
+    settings_weather_sim_tab(1); pump(5);
+    fo_layout("weather, tab Plaats");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_weather1.ppm", dir); dump_ppm(p); }
+    snprintf(settings.weather_location, sizeof settings.weather_location, "Utrecht");
+    open_weather_picker(NULL); pump(10);
+    fo_layout("weather, the place picker");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_weather2.ppm", dir); dump_ppm(p); }
+    snprintf(settings.weather_location, sizeof settings.weather_location, "De Bilt");
+    setenv("SIM_RETOON_APP", "1", 1);
+    fo_open(open_uimode_modal);        fo_layout("uimode, Eneco with ReToon possible");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_uimode.ppm", dir); dump_ppm(p); }
+    if (settings_uimode_sim_obj(0) && settings_uimode_sim_obj(1)) {
+        lv_obj_t * sw = settings_uimode_sim_obj(0);
+        fo_check(!ui_form_is_off(settings_uimode_sim_obj(1)), "uimode: the boot picker picture is usable while the switch is on", "uimode");
+        lv_obj_clear_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
+        fo_check(ui_form_is_off(settings_uimode_sim_obj(1)) && !settings.boot_picker_enabled, "uimode: switched off, the boot picker picture is grey", "uimode");
+        pump(10);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_uimode_off.ppm", dir); dump_ppm(p); }
+        lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
+        fo_check(!ui_form_is_off(settings_uimode_sim_obj(1)), "uimode: switched on again, the picture is back", "uimode");
+    } else fo_check(0, "uimode: the boot picker switch exists", "uimode");
+    unsetenv("SIM_RETOON_APP");
+    setenv("SIM_RETOON", "1", 1);
+    fo_open(open_uimode_modal);        fo_layout("uimode, on ReToon");
+    unsetenv("SIM_RETOON");
+    fo_open(open_vent_homey_modal);    fo_layout("vent homey, Homey not linked");
+    screen_settings_close_modals();
+    pump(20);
+
+    /* ---- the other settings windows: no text cut off with dots ---- */
+    static void (* const sweep[])(lv_event_t *) = { open_pin_settings_modal, open_anim_modal, open_calendar_modal, open_waste_modal,
+        open_heating_modal, open_integrations_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
+        open_display_modal, open_homey, open_client_modal };
+    static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "heating", "integrations", "news", "telegram",
+        "tile slots", "vnc", "display", "homey", "client" };
+    for (size_t k = 0; k < sizeof sweep / sizeof *sweep; k++) { fo_open(sweep[k]); fo_cut_check(sweep_name[k]); }
     screen_settings_close_modals();
     pump(20);
 
@@ -3817,6 +4406,175 @@ static void rt_gif_head(const char * src, const char * dst, int frames_wanted) {
     fclose(in); fclose(out);
 }
 
+/* `closetest [window]`: the X always closes. Every SCR_WINDOW window (Settings windows, the Agenda add / edit
+ * windows) and the full-screen overlays (Afval, Agenda) is opened, tapped and dragged at random places (a fixed
+ * seed, so a failure repeats; a tap may open a window, a popup or the full agenda on top), then the X of the
+ * topmost page is tapped where it is on the screen. After at most 8 such taps no page may be left: an X that
+ * does nothing (hidden under a popup, or a window that lost track of the one under it) fails. Exit 1 on a failure. */
+static int ct_n, ct_fail;
+static lv_obj_t * ct_find_x(lv_obj_t * o) {           /* the ui_page close button: a button with only the X icon */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_check_type(o, &lv_btn_class) && lv_obj_get_child_cnt(o) == 1) {
+        lv_obj_t * l = lv_obj_get_child(o, 0);
+        if (lv_obj_check_type(l, &lv_label_class) && !strcmp(lv_label_get_text(l), LV_SYMBOL_CLOSE)) return o;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t * r = ct_find_x(lv_obj_get_child(o, i));
+        if (r) return r;
+    }
+    return NULL;
+}
+static lv_obj_t * ct_top_x(int * pages) {              /* the X of the topmost page on the top layer */
+    lv_obj_t * top = NULL;
+    int n = 0;
+    lv_obj_t * L = lv_layer_top();
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(L); i++) {
+        lv_obj_t * x = ct_find_x(lv_obj_get_child(L, i));
+        if (x) { n++; top = x; }
+    }
+    if (pages) *pages = n;
+    return top;
+}
+/* A short tap (3 + 6 frames, about 150 ms): the random taps are many, the normal sim_tap is 50 frames. */
+static void ct_tap(int x, int y) { tap_x = x; tap_y = y; tap_pressed = 1; pump(3); tap_pressed = 0; pump(6); }
+static int sim_closetest(const char * only) {
+    extern int sim_no_restart, sim_restarts;
+    unsigned rng = 12345;
+    sim_no_restart = 1;
+    int restarts0 = 0;
+    ui_init(); pump(60);
+    for (int i = 0; i < N_SCREENS; i++) {
+        int overlay = !strcmp(SCREENS[i].name, "waste") || !strcmp(SCREENS[i].name, "calendar");
+        if (!(SCREENS[i].flags & SCR_WINDOW) && !overlay) continue;
+        if (only && strcmp(only, SCREENS[i].name)) continue;
+        if (overlay && SCREENS[i].fn == sim_calendar_create) continue;   /* the same agenda twice in the table */
+        for (int run = 0; run < 6; run++) {
+            screen_settings_close_modals();
+            screen_waste_close(); screen_calendar_close();
+            ui_go_home();                                    /* every run from home, as on the Toon: home > Settings > window */
+            pump(20);
+            if (SCREENS[i].prep) SCREENS[i].prep();
+            lv_obj_t * s = SCREENS[i].fn();                  /* a new Settings screen may delete the old one: not active now */
+            if (s && s != lv_scr_act()) ui_push(s);
+            pump(40);
+            int taps = 6 + run * 8;
+            for (int t = 0; t < taps; t++) {
+                rng = rng * 1103515245u + 12345u;
+                int x = (int)((rng >> 8) % DISP_HOR);
+                rng = rng * 1103515245u + 12345u;
+                int y = (int)((rng >> 8) % DISP_VER);
+                lv_obj_t * X = ct_top_x(NULL);
+                if (X) {                                       /* not the X itself: closing is the step after */
+                    lv_area_t a; lv_obj_get_coords(X, &a);
+                    if (x >= a.x1 - 30 && x <= a.x2 + 30 && y <= a.y2 + 30) continue;
+                }
+                rng = rng * 1103515245u + 12345u;
+                if (((rng >> 8) & 3) == 0) {                   /* a drag: a slider, or a swipe that scrolls */
+                    rng = rng * 1103515245u + 12345u;
+                    int dx = (int)((rng >> 8) % 201) - 100;
+                    rng = rng * 1103515245u + 12345u;
+                    int dy = (int)((rng >> 8) % 201) - 100;
+                    tap_x = x; tap_y = y; tap_pressed = 1; pump(3);
+                    for (int k = 1; k <= 5; k++) {
+                        int nx = x + dx * k / 5, ny = y + dy * k / 5;
+                        tap_x = nx < 0 ? 0 : nx >= DISP_HOR ? DISP_HOR - 1 : nx;
+                        tap_y = ny < 0 ? 0 : ny >= DISP_VER ? DISP_VER - 1 : ny;
+                        pump(2);
+                    }
+                    tap_pressed = 0; pump(6);
+                } else ct_tap(x, y);
+            }
+            if (sim_restarts != restarts0) {                 /* a tap restarted the UI (a new process on the Toon): no X to test */
+                restarts0 = sim_restarts;
+                ct_n++;
+                if (getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[closetest] ok   %s run %d (the UI restarts)\n", SCREENS[i].name, run);
+                screen_settings_close_modals(); pump(10);
+                for (int k = (int)lv_obj_get_child_cnt(lv_layer_top()) - 1; k >= 0; k--) {   /* the "wordt herstart" note */
+                    lv_obj_t * c = lv_obj_get_child(lv_layer_top(), k);                     /* stays: the process did not end */
+                    if (!lv_obj_check_type(c, &lv_keyboard_class) && !ct_find_x(c)) lv_obj_del(c);
+                }
+                pump(10);
+                continue;
+            }
+            {   /* a random tap on "Test" in Meldingen shows a notification over everything until its OK: not a page */
+                extern int notify_ext_sim_close(void);
+                if (notify_ext_sim_close()) pump(10);
+            }
+            int pages = 0, before, xtaps = 0;
+            ct_top_x(&before);
+            lv_obj_t * X;
+            while ((X = ct_top_x(&pages)) != NULL && xtaps < 8) {
+                lv_area_t a; lv_obj_get_coords(X, &a);
+                ct_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+                pump(10);
+                xtaps++;
+            }
+            ct_top_x(&pages);
+            ct_n++;
+            if (pages) {
+                ct_fail++;
+                fprintf(stderr, "[closetest] FAIL %s run %d: %d of %d pages still open after %d taps on the X\n",
+                        SCREENS[i].name, run, pages, before, xtaps);
+                if (getenv("SIM_CLOSE_SHOT")) {              /* a folder: one picture per failure */
+                    char p[300]; snprintf(p, sizeof p, "%s/close_%s_%d.ppm", getenv("SIM_CLOSE_SHOT"), SCREENS[i].name, run);
+                    dump_ppm(p);
+                }
+            } else if (getenv("SIM_TEST_VERBOSE"))
+                fprintf(stderr, "[closetest] ok   %s run %d (%d pages, %d taps on the X)\n", SCREENS[i].name, run, before, xtaps);
+        }
+    }
+    if (sim_restarts) fprintf(stderr, "[closetest] (%d restart requests from random taps, ignored)\n", sim_restarts);
+    fprintf(stderr, "[closetest] %d checks, %d failed\n", ct_n, ct_fail);
+    return ct_fail ? 1 : 0;
+}
+
+/* `noscrolltest`: a Settings window fits the screen. Every SCR_WINDOW window is opened and its body may not
+ * scroll (content plus bottom padding no higher than the screen). Windows that scroll by design are in
+ * k_scroll_ok with the reason. Exit 1 on a failure. */
+static const struct { const char * name; const char * why; } k_scroll_ok[] = {
+    { "win_formgrid",  "the gallery shows every part, longer than a screen" },
+    { "win_web",       "the Toon API block is below the fold" },
+    { "win_otbridge",  "the test result lines come under the buttons" },
+    /* not rebuilt on ui_form yet (docs/ui-polish/SETTINGS-PLAN.md steps 4 and 5): off this list when rebuilt */
+    { "win_weather",      "not rebuilt yet (step 5)" },
+    { "win_integrations", "not rebuilt yet (step 4)" },
+    { "win_mqtt",         "the topic switches run below the fold; to fit in a later step" },
+    { "win_news",         "not rebuilt yet (step 5)" },
+    { "win_sound",        "not rebuilt yet (step 5)" },
+    { "win_telegram",     "not rebuilt yet (step 4)" },
+};
+static int sim_noscrolltest(void) {
+    extern lv_obj_t * cur_modal;
+    int n = 0, fail = 0;
+    ui_init(); pump(60);
+    ui_push(screen_settings_create()); pump(60);
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (!(SCREENS[i].flags & SCR_WINDOW)) continue;
+        screen_settings_close_modals(); pump(20);
+        if (SCREENS[i].prep) SCREENS[i].prep();
+        (void)SCREENS[i].fn(); pump(40);
+        if (!cur_modal) continue;
+        lv_obj_t * body = lv_obj_get_child(cur_modal, 0);
+        lv_obj_update_layout(body);
+        lv_coord_t over = lv_obj_get_scroll_bottom(body) + lv_obj_get_scroll_top(body);
+        const char * ok = NULL;
+        for (size_t k = 0; k < sizeof k_scroll_ok / sizeof k_scroll_ok[0]; k++)
+            if (!strcmp(k_scroll_ok[k].name, SCREENS[i].name)) ok = k_scroll_ok[k].why;
+        n++;
+        if (over > 0 && !ok) {
+            fail++;
+            fprintf(stderr, "[noscrolltest] FAIL %s: scrolls %d px (content below the screen)\n", SCREENS[i].name, (int)over);
+            for (uint32_t c = 0; getenv("SIM_TEST_VERBOSE") && c < lv_obj_get_child_cnt(body); c++) {
+                lv_area_t a; lv_obj_get_coords(lv_obj_get_child(body, c), &a);
+                if (a.y2 > DISP_VER - 40) fprintf(stderr, "[noscrolltest]   child %u: %d,%d-%d,%d\n", c, a.x1, a.y1, a.x2, a.y2);
+            }
+        } else if (getenv("SIM_TEST_VERBOSE"))
+            fprintf(stderr, "[noscrolltest] ok   %s: %d px%s%s\n", SCREENS[i].name, (int)over, ok ? ", allowed: " : "", ok ? ok : "");
+    }
+    fprintf(stderr, "[noscrolltest] %d checks, %d failed\n", n, fail);
+    return fail ? 1 : 0;
+}
+
 int main(int argc, char ** argv) {
     signal(SIGINT, sim_signal_handler);
     signal(SIGTERM, sim_signal_handler);
@@ -3845,6 +4603,20 @@ int main(int argc, char ** argv) {
     /* checker matrix: SIM_LANG=en|nl, SIM_LIGHT=0|1 */
     if (getenv("SIM_LANG"))  settings.language = !strcmp(getenv("SIM_LANG"), "en") ? 1 : 0;
     if (getenv("SIM_LIGHT")) settings.home_light_mode = atoi(getenv("SIM_LIGHT")) ? 1 : 0;
+    if (getenv("SIM_BARS_VERT")) settings.dim_bars_vertical = atoi(getenv("SIM_BARS_VERT")) ? 1 : 0;
+    if (getenv("SIM_ELEC_MAX")) settings.elec_max_w = atoi(getenv("SIM_ELEC_MAX"));   /* the electricity connection in W */
+    /* SIM_HOURBARS=1: a made-up day on the Energy / Water tiles' hour bars (hourbars.c), up to now */
+    if (getenv("SIM_HOURBARS")) {
+        time_t nt = time(NULL); struct tm ntm; localtime_r(&nt, &ntm);
+        float u[24], p[24], w[24];
+        for (int h = 0; h < 24; h++) {
+            int on = h <= ntm.tm_hour;
+            u[h] = on ? (h < 6 ? 0.2f : h < 9 ? 0.7f : h < 17 ? 0.35f : h < 22 ? 1.1f : 0.4f) + (h % 3) * 0.05f : NAN;
+            p[h] = on ? (h >= 9 && h <= 16 ? 1.8f * (1.0f - (h - 12.5f) * (h - 12.5f) / 16.0f) : 0.0f) : NAN;
+            w[h] = on ? (h == 7 ? 65.0f : h == 8 ? 20.0f : h == 12 ? 8.0f : h == 18 ? 35.0f : h == 21 ? 12.0f : h < 6 ? 0.0f : 2.0f) : NAN;
+        }
+        hb_sim_set(HB_V_USE, u); hb_sim_set(HB_V_PROD, p); hb_sim_set(HB_V_WATER, w);
+    }
     /* SIM_THEME=0..3: the colour theme (theme.h: blauw, licht, donker, kleurrijk) */
     if (getenv("SIM_THEME")) {
         settings.ui_theme = atoi(getenv("SIM_THEME"));
@@ -4353,6 +5125,8 @@ int main(int argc, char ** argv) {
         const char * dir = (argc > 2) ? argv[2] : NULL;
         return sim_settingstest(dir);
     }
+    if (!strcmp(mode, "closetest")) return sim_closetest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "noscrolltest")) return sim_noscrolltest();
     if (!strcmp(mode, "layouttest")) return sim_layouttest(argc > 2 ? argv[2] : NULL);
     /* `toonui-sim addlist <dir>`: the "+ Tegel" list of the home and the dim editor, as pictures. */
     if (!strcmp(mode, "addlist")) {
@@ -4403,6 +5177,11 @@ int main(int argc, char ** argv) {
         if (settings.enable_domoticz && settings.domoticz_host[0]) {
             extern int domoticz_start(void);
             if (domoticz_start() != 0) fprintf(stderr, "[sim] domoticz_start failed\n");
+        }
+        /* Homey against a local mock (tests/homey_mock.py + HOMEY_SIM_KEY), as main.c */
+        if (settings.enable_homey && settings.homey_host[0]) {
+            homey_start();
+            for (int w = 0; w < 50 && !homey_state.ndev; w++) usleep(100000);
         }
         /* Home Assistant against a local mock (e.g. the Camera tile: service
          * call + doorbell overlay with its live frames) */

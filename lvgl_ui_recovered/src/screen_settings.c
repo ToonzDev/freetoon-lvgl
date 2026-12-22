@@ -68,6 +68,8 @@
 #include "retoon_hvac_ui.h"
 #include "sound.h"           /* Geluid (ReToon) */
 #include "blesens.h"
+#include "ui_form.h"
+#include "layout.h"
 #include "settings_internal.h"   /* helpers shared with settings_*.c (#104) */
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,7 +92,14 @@ int        scr_light_mode = -1;
 
 /* ---- modal state ---- */
 lv_obj_t *   cur_modal     = NULL;   /* backdrop of the topmost open modal */
-static lv_obj_t *   parent_modal  = NULL;   /* backdrop underneath cur_modal when nested */
+/* The windows underneath cur_modal, bottom first. A real stack: with one saved window only, a third window
+ * (Agenda > Agenda toevoegen > Home Assistant koppelen) lost the first, and its X then closed nothing. */
+#define MODAL_DEPTH 8
+/* Room under the last control of a window (SP_M). It was 40, which made a window whose controls end just
+ * above the screen edge scroll for nothing (Agenda on Toon 1: "Open agenda" only in view after a swipe). */
+#define MODAL_PAD_BOTTOM SUNI(12)
+static lv_obj_t *   modal_under[MODAL_DEPTH];
+static int          modal_n_under = 0;
 lv_obj_t *   confirm_box   = NULL;   /* boiler-type confirm dialog (child of cur_modal) */
 lv_timer_t * modal_timer   = NULL;   /* live refresh for Heating/About modals */
 void       (*modal_tick_fn)(void) = NULL;
@@ -196,7 +205,7 @@ static lv_obj_t * s_last_scroll_parent = NULL;
 void kb_hide(void) {
     if (g_kb) lv_obj_add_flag(g_kb, LV_OBJ_FLAG_HIDDEN);
     if (s_last_scroll_parent && lv_obj_is_valid(s_last_scroll_parent)) {
-        lv_obj_set_style_pad_bottom(s_last_scroll_parent, SUNI(40), 0);
+        lv_obj_set_style_pad_bottom(s_last_scroll_parent, MODAL_PAD_BOTTOM, 0);
         s_last_scroll_parent = NULL;
     }
 }
@@ -271,16 +280,18 @@ static void settings_attach_kb_async(void * panel) { settings_attach_kb_tree((lv
 void modal_timer_cb(lv_timer_t * t) { (void)t; if (modal_tick_fn) modal_tick_fn(); }
 
 static void settings_grid_refresh_async(void * u);
+static void del_if_alive(void * o) { if (lv_obj_is_valid((lv_obj_t *)o)) lv_obj_del((lv_obj_t *)o); }
 void modal_close(lv_event_t * e) {
     (void)e;
     kb_hide();
-    if (confirm_box) { lv_obj_del_async(confirm_box); confirm_box = NULL; }
+    /* confirm_box is inside the window, and async deletes run newest first: the window's (below) would go first and
+     * the box's would then free it twice. Delete it only when it still exists. */
+    if (confirm_box) { lv_async_call(del_if_alive, confirm_box); confirm_box = NULL; }
     if (modal_timer) { lv_timer_del(modal_timer); modal_timer = NULL; }
     modal_tick_fn = NULL;
     if (cur_modal) {
         lv_obj_t * m = cur_modal;
-        cur_modal = parent_modal;     /* restore the modal underneath, if any */
-        parent_modal = NULL;
+        cur_modal = modal_n_under > 0 ? modal_under[--modal_n_under] : NULL;   /* the window underneath, if any */
         lv_obj_del_async(m);          /* async: we're inside a descendant's event */
     }
     if (e) lv_event_stop_bubbling(e); /* prevent the click from bubbling to the
@@ -330,15 +341,32 @@ lv_obj_t * modal_add_enable(const char * label, int on, lv_event_cb_t cb, void *
     lv_obj_set_style_pad_top(g_last_body, SY(10), 0);
     return ui_page_add_switch(&g_last_pg, label, on, cb, user_data, g_last_body);
 }
+/* The X of the window just opened asks first. `ask` returns 1 when it showed a question (the window stays),
+ * 0 to close now. A second X while the question is up closes the window: the X always closes. */
+static int modal_x_ask_hook(void * ud) {
+    int (*ask)(void) = (int (*)(void))ud;
+    if (ask && ask()) return 1;
+    modal_close(NULL);
+    return 1;
+}
+void modal_set_close_ask(int (*ask)(void)) { ui_page_set_on_close(&g_last_pg, modal_x_ask_hook, (void *)ask); }
 /* One line of small dim text under the title of the window just opened. */
 void modal_set_subtitle(const char * text) { ui_page_set_subtitle(&g_last_pg, text); }
+lv_obj_t * modal_status_create(void) { return ui_page_status_create(&g_last_pg); }
 
 lv_obj_t * modal_open(const char * title, int panel_h) {
     /* On the TOP LAYER (UI_PAGE_OVERLAY), not lv_scr_act(): the Settings grid scrolls, and a
      * window parented to the scrolled screen would sit at content-(0,0), above the viewport.
      * The top layer is never scrolled, and it also works when a window is opened from the
      * home screen. */
-    if (cur_modal) parent_modal = cur_modal;  /* nesting: save the window underneath */
+    if (cur_modal) {                          /* nesting: save the window underneath */
+        if (modal_n_under == MODAL_DEPTH) {   /* never in practice: drop the lowest window */
+            lv_obj_del(modal_under[0]);
+            memmove(modal_under, modal_under + 1, (MODAL_DEPTH - 1) * sizeof modal_under[0]);
+            modal_n_under--;
+        }
+        modal_under[modal_n_under++] = cur_modal;
+    }
     ui_page_t pg = ui_page_create(title, UI_PAGE_OVERLAY);
     ui_page_set_on_close(&pg, modal_x_hook, NULL);
     cur_modal = pg.root;
@@ -366,7 +394,7 @@ lv_obj_t * modal_open(const char * title, int panel_h) {
     lv_obj_set_style_radius(body, 0, 0);
     lv_obj_set_style_pad_hor(body, side + 20, 0);
     lv_obj_set_style_pad_top(body, 0, 0);
-    lv_obj_set_style_pad_bottom(body, SUNI(40), 0);
+    lv_obj_set_style_pad_bottom(body, MODAL_PAD_BOTTOM, 0);
     lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(body, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
@@ -666,14 +694,14 @@ static void fill_group(int g) {
         tile_st(tr("VNC", "VNC"),               tr("scherm op afstand", "remote screen"),                  open_vnc_modal, settings.vnc_enabled ? 1 : 0);
         sec("Andere Toons", "Other Toons");
         tile_st(tr("Clientmodus", "Client mode"), tr("een master-Toon spiegelen", "mirror a master Toon"), open_client_modal, settings.client_mode ? 1 : 0);
-        tile(tr("Ketel via Toon", "Boiler via Toon"), tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal);
+        tile_st(tr("Ketel via Toon", "Boiler via Toon"), tr("ketel aan andere Toon", "boiler on another Toon"), open_boiler_remote_modal, boiler_remote_enabled() ? 1 : 0);
         if (sound_available()) {     /* ReToon only: stock has no sound */
             sec("Apparaat", "Device");
             tile_st(tr("Geluid", "Sound"),      tr("berichten, deurbel", "messages, doorbell"),            open_sound_modal, settings.sound_enabled ? 1 : 0);
         }
         sec("Software", "Software");
-        tile(tr("UI-modus", "UI mode"),
-             platform_is_retoon() ? "FreeToon/ReToon" : "FreeToon/ReToon/qt-gui",                       open_uimode_modal);
+        tile(tr("Stijl en systeem", "Style and system"),
+             tr("scherm en software", "screen and software"),                         open_uimode_modal);
         tile("Update",                       tr("versie & bijwerken", "version & update"),              open_about_modal);
         tile(tr("UI herstarten", "Restart UI"), tr("UI of Toon herstarten", "restart UI or Toon"),      open_restart_confirm);
         break;
@@ -860,7 +888,23 @@ lv_obj_t * screen_settings_create(void) {
 void screen_settings_sim_modal(const char * which) {
     if (!strcmp(which, "venthomey"))    open_vent_homey_modal(NULL);
     else if (!strcmp(which, "anim"))    open_anim_modal(NULL);
-    else if (!strcmp(which, "waste"))   open_waste_modal(NULL);
+    else if (!strncmp(which, "waste", 5)) {            /* Afval: wasteics, wastecity, wasteown, wastefile, wastenone, wastenote, wastemissing, wastepick */
+        extern void settings_waste_sim_tab(int);
+        extern void settings_waste_sim_picker(void);
+        extern void settings_waste_sim_demo_list(void);
+        const char * v = which + 5;
+        settings_waste_sim_demo_list();
+        const char * plug = !strcmp(v, "ics") ? "3" : !strcmp(v, "city") ? "10" : !strcmp(v, "own") ? "0" : !strcmp(v, "file") ? "9" : "33";
+        snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "%s", plug);
+        if (!strcmp(v, "own")) snprintf(settings.waste_ics_url, sizeof settings.waste_ics_url, "https://afval.example.org/kalender.ics");
+        if (!strcmp(v, "none")) { extern int waste_prov_parse(const char *); waste_prov_parse(""); }
+        if (!strcmp(v, "load")) { extern int waste_prov_parse(const char *); extern void waste_prov_test_busy(int); waste_prov_parse(""); waste_prov_test_busy(1); }
+        g_dim_blocks[DB_WASTE].visible = strcmp(v, "missing") != 0;
+        open_waste_modal(NULL);
+        if (!strcmp(v, "note") || !strcmp(v, "missing")) settings_waste_sim_tab(1);
+        if (!strcmp(v, "pick") || !strcmp(v, "pickother")) settings_waste_sim_picker();
+        if (!strcmp(v, "pickother")) { extern void settings_waste_sim_filter(int); settings_waste_sim_filter(3); }
+    }
     else if (!strcmp(which, "wifiqr"))  screen_settings_open_wifiqr_modal();
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);
     else if (!strcmp(which, "integrations")) open_integrations_modal(NULL);
@@ -875,6 +919,7 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "caladd"))  { open_calendar_modal(NULL); open_cal_add_modal(NULL); }
     else if (!strcmp(which, "caledit")) { open_calendar_modal(NULL); open_cal_edit_modal(1); }
     else if (!strcmp(which, "caledit0")) { open_calendar_modal(NULL); open_cal_edit_modal(0); }
+    else if (!strncmp(which, "formgrid", 8)) { ui_form_gallery(modal_open("formgrid", 0)); ui_form_gallery_tab(which[8] ? which[8] - '0' : 0); }
     else if (!strcmp(which, "calnote")) { open_calendar_modal(NULL); settings_calendar_sim_tab(1); }
     else if (!strcmp(which, "caldel"))  { open_calendar_modal(NULL); settings_calendar_sim_confirm_remove(1); }
     else if (!strcmp(which, "presets"))    open_presets_modal(NULL);

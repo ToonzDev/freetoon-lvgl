@@ -105,6 +105,14 @@ jobs:
           d="$(mktemp -d)"
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" formstest
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" formstest
+      - name: The X always closes, windows fit without scrolling (ASan)
+        # every Settings window and full-screen page: random taps, swipes and popups, then the X until nothing is
+        # left; and no window scrolls unless it is on the allow-list in sim.c (k_scroll_ok)
+        run: |
+          d="$(mktemp -d)"
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" closetest
+          d="$(mktemp -d)"
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" noscrolltest
       - name: Update screen test (ASan)
         # every state of the Update screen, read back from the widgets; buttons, install log, skip, channel
         run: |
@@ -131,6 +139,11 @@ jobs:
           d="$(mktemp -d)"
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" formstest
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" formstest
+          d="$(mktemp -d)"
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" noscrolltest
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" noscrolltest
+          d="$(mktemp -d)"
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" closetest
           d="$(mktemp -d)"
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" layouttest
           d="$(mktemp -d)"
