@@ -125,25 +125,70 @@ static int is_netcon_msg(const inbox_msg_t * m) {
     return 0;
 }
 
-/* Build inbox_msgs[] from g_all[]. Caller holds g_mtx. */
+/* Client mode: the master's list as client_link.c last handed it over (inbox_set_master). */
+static inbox_msg_t     g_master[INBOX_MAX];
+static int             g_master_n = 0;
+static int             g_master_valid = 0;
+
+/* On a client, which of its own messages join the master's list: the ones FreeToon raises
+ * itself (notify_show), not the stock software's own notices about the client's hardware
+ * (a client has no boiler; those were never shown on a client). */
+static int client_own_type(const inbox_msg_t * m) {
+    static const char * const own[] = { "extern", "system", "calendar", "package", "telegram",
+                                        "integration", "update" };
+    for (size_t i = 0; i < sizeof own / sizeof own[0]; i++) if (!strcmp(m->type, own[i])) return 1;
+    return 0;
+}
+/* the same message as one of the master's: the same uuid, or type + subtype + text (an update
+ * notice that both Toons raise) */
+static int same_msg(const inbox_msg_t * a, const inbox_msg_t * b) {
+    if (a->uuid[0] && !strcmp(a->uuid, b->uuid)) return 1;
+    return !strcmp(a->type, b->type) && !strcmp(a->sub_type, b->sub_type) && !strcmp(a->text, b->text);
+}
+
+static int newest_first(const void * a, const void * b) {
+    long x = ((const inbox_msg_t *)a)->creation_date, y = ((const inbox_msg_t *)b)->creation_date;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+
+/* Build inbox_msgs[] from g_all[] (this Toon's store) and, on a client, the master's list:
+ * both, newest first. They used to overwrite each other: a notification sent to the client
+ * itself was in the Inbox for one sync (~5 s) and then gone. Caller holds g_mtx. */
 static void apply_locked(void) {
+    static inbox_msg_t tmp[INBOX_MAX * 2];          /* under g_mtx */
     long now = (long)time(NULL);
     int down = healthcheck_internet_down();
+    int client = settings.client_mode && g_master_valid;
     int n = 0, unread = 0, held = 0;
-    for (int i = 0; i < g_all_n && n < INBOX_MAX; i++) {
+    if (client) {
+        for (int i = 0; i < g_master_n; i++) {
+            tmp[n] = g_master[i];
+            tmp[n].read = g_master[i].read || is_in_read_list(g_master[i].uuid);   /* read here: stays read */
+            n++;
+        }
+    }
+    int n_master = n;
+    for (int i = 0; i < g_all_n; i++) {
         if (is_netcon_msg(&g_all[i]) &&
             !(down && now - g_all_seen[i] >= INBOX_NETCON_HOLD_S)) {
             held++;
             continue;
         }
-        inbox_msgs[n] = g_all[i];
-        inbox_msgs[n].read = is_in_read_list(inbox_msgs[n].uuid);
-        if (!inbox_msgs[n].read) unread++;
+        if (client && !client_own_type(&g_all[i])) continue;   /* not a FreeToon message */
+        int dup = 0;
+        for (int k = 0; k < n_master && !dup; k++) dup = same_msg(&tmp[k], &g_all[i]);
+        if (dup) continue;
+        tmp[n] = g_all[i];
+        tmp[n].read = is_in_read_list(tmp[n].uuid);
         n++;
     }
+    if (client && n > 1) qsort(tmp, (size_t)n, sizeof tmp[0], newest_first);   /* two lists: one order */
+    if (n > INBOX_MAX) n = INBOX_MAX;
+    for (int i = 0; i < n; i++) if (!tmp[i].read) unread++;
+    memcpy(inbox_msgs, tmp, sizeof(inbox_msg_t) * (size_t)n);
     inbox_count = n;
     inbox_unread = unread;
-    /* a client's list is its master's (client_link.c feeds that one) */
+    /* a client's master messages sound from client_link.c; its own notifications have the popup */
     if (!settings.client_mode) sound_inbox_list(0, inbox_msgs, n);
     if (held != g_held_logged) {
         if (held || g_held_logged > 0)
@@ -155,9 +200,19 @@ static void apply_locked(void) {
 }
 
 void inbox_reapply(void) {
-    if (settings.client_mode) return;    /* the master's list comes via client_link */
     pthread_mutex_lock(&g_mtx);
-    if (g_all_valid) apply_locked();
+    if (g_all_valid || g_master_valid) apply_locked();
+    pthread_mutex_unlock(&g_mtx);
+}
+
+void inbox_set_master(const inbox_msg_t * msgs, int n) {
+    if (n < 0) n = 0;
+    if (n > INBOX_MAX) n = INBOX_MAX;
+    pthread_mutex_lock(&g_mtx);
+    memcpy(g_master, msgs, sizeof(inbox_msg_t) * (size_t)n);
+    g_master_n = n;
+    g_master_valid = 1;
+    apply_locked();
     pthread_mutex_unlock(&g_mtx);
 }
 
@@ -216,9 +271,14 @@ void inbox_delete(const char * uuid_in) {
     }
     if (idx < 0) return;
 
-    /* a client's Inbox is its master's list: delete it there (#121 step 9) */
-    if (settings.client_mode) client_link_inbox_delete(uuid, type, st);
-    else                      msgstore_delete(type, st, uuid);
+    /* a client shows its master's list and its own messages: a master's one is deleted there
+     * (#121 step 9), its own one in its own store */
+    int own = 0;
+    pthread_mutex_lock(&g_mtx);
+    for (int i = 0; i < g_all_n && !own; i++) own = !strcmp(g_all[i].uuid, uuid);
+    pthread_mutex_unlock(&g_mtx);
+    if (settings.client_mode && !own) client_link_inbox_delete(uuid, type, st);
+    else                              msgstore_delete(type, st, uuid);
 
     /* local removal now; the store's new list follows */
     pthread_mutex_lock(&g_mtx);
@@ -227,6 +287,13 @@ void inbox_delete(const char * uuid_in) {
             memmove(&g_all[j], &g_all[j + 1], (size_t)(g_all_n - j - 1) * sizeof(inbox_msg_t));
             memmove(&g_all_seen[j], &g_all_seen[j + 1], (size_t)(g_all_n - j - 1) * sizeof(long));
             g_all_n--;
+            break;
+        }
+    }
+    for (int j = 0; j < g_master_n; j++) {             /* a master's one: gone before its next sync too */
+        if (strcmp(g_master[j].uuid, uuid) == 0) {
+            memmove(&g_master[j], &g_master[j + 1], (size_t)(g_master_n - j - 1) * sizeof(inbox_msg_t));
+            g_master_n--;
             break;
         }
     }

@@ -118,6 +118,12 @@ jobs:
         run: |
           d="$(mktemp -d)"
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan updtest
+      - name: Inbox on a client, envelope on the dim screen (ASan)
+        # a client shows its master's messages and its own; the dim screen's envelope: shown, tap wakes + opens the inbox
+        run: |
+          d="$(mktemp -d)"
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan inbox-client-test
+          TOONUI_DATA_DIR="$d" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan dim-inbox-test
       - name: Layout editors self-test (ASan)
         # home and dim editor driven with taps: steps and jumps, Formaat, trash can, tabs, one editing session over
         # both editors, the close popup, Opslaan grey or not, Kies app and "Geen app gekozen"

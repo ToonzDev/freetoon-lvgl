@@ -5007,6 +5007,55 @@ int main(int argc, char ** argv) {
         return 0;
     }
 
+    /* Inbox on a client: the master's list together with the client's own FreeToon messages
+     * (a notification sent to the client itself used to vanish at the next sync).
+     * `toonui-sim inbox-client-test`: 0 = pass. */
+    if (!strcmp(mode, "inbox-client-test")) {
+        int fail = 0;
+#define ICT(c, m) do { int ok_ = (c); printf("[inbox-client] %s %s\n", ok_ ? "ok  " : "FAIL", m); if (!ok_) fail++; } while (0)
+        static inbox_msg_t ma[2], own[3];
+        memset(ma, 0, sizeof ma); memset(own, 0, sizeof own);
+        snprintf(ma[0].uuid, sizeof ma[0].uuid, "m-1-%d", (int)getpid()); snprintf(ma[0].type, sizeof ma[0].type, "update");
+        snprintf(ma[0].sub_type, sizeof ma[0].sub_type, "freetoon"); snprintf(ma[0].text, sizeof ma[0].text, "FreeToon 9.9 is er");
+        ma[0].creation_date = 1000; ma[0].read = 0;
+        snprintf(ma[1].uuid, sizeof ma[1].uuid, "m-2-%d", (int)getpid()); snprintf(ma[1].type, sizeof ma[1].type, "extern");
+        snprintf(ma[1].text, sizeof ma[1].text, "Oud bericht"); ma[1].creation_date = 500; ma[1].read = 1;
+        snprintf(own[0].uuid, sizeof own[0].uuid, "c-1-%d", (int)getpid());   /* unique: the read list may be on disk */ snprintf(own[0].type, sizeof own[0].type, "extern");
+        snprintf(own[0].sub_type, sizeof own[0].sub_type, "deur"); snprintf(own[0].text, sizeof own[0].text, "Bel op de client");
+        own[0].creation_date = 2000;
+        snprintf(own[1].uuid, sizeof own[1].uuid, "c-2-%d", (int)getpid()); snprintf(own[1].type, sizeof own[1].type, "boiler");
+        snprintf(own[1].text, sizeof own[1].text, "Geen ketel gevonden"); own[1].creation_date = 1500;   /* stock notice */
+        snprintf(own[2].uuid, sizeof own[2].uuid, "c-3-%d", (int)getpid()); snprintf(own[2].type, sizeof own[2].type, "update");
+        snprintf(own[2].sub_type, sizeof own[2].sub_type, "freetoon"); snprintf(own[2].text, sizeof own[2].text, "FreeToon 9.9 is er");
+        own[2].creation_date = 1100;                                          /* the same notice as the master's */
+
+        settings.client_mode = 1;
+        inbox_set_all(own, 3);
+        inbox_set_master(ma, 2);
+        ICT(inbox_count == 3, "client: master's 2 + its own notification (no stock notice, no double update)");
+        ICT(inbox_count >= 1 && !strcmp(inbox_msgs[0].uuid, own[0].uuid), "newest first: the client's own notification on top");
+        ICT(inbox_unread == 2, "unread over both lists: the master's update and the own notification");
+        inbox_set_master(ma, 2);                                               /* the next sync */
+        ICT(inbox_count == 3 && inbox_unread == 2, "the next sync keeps the client's own message");
+        inbox_mark_read(own[0].uuid);
+        inbox_set_master(ma, 2);
+        ICT(inbox_unread == 1, "read on the client stays read after a sync");
+        inbox_mark_read(ma[0].uuid);
+        inbox_set_master(ma, 2);                                               /* the master still says unread */
+        ICT(inbox_unread == 0, "a master's message read on the client stays read too");
+        inbox_delete(own[0].uuid);
+        ICT(inbox_count == 2, "deleting the own message (in the client's store)");
+        inbox_set_master(ma, 2);
+        ICT(inbox_count == 2, "... and it does not come back with the next sync");
+
+        settings.client_mode = 0;
+        inbox_set_all(own, 3);
+        ICT(inbox_count == 3, "not a client: the own store as before (all 3, also the stock notice)");
+#undef ICT
+        printf("[inbox-client] %s\n", fail ? "FAILED" : "all ok");
+        return fail ? 1 : 0;
+    }
+
     /* The dim screen's inbox envelope: shown with unread messages, a tap wakes the Toon and
      * opens the messages page. `toonui-sim dim-inbox-test [dir]`: 0 = pass; screenshots in dir. */
     if (!strcmp(mode, "dim-inbox-test")) {
@@ -5037,6 +5086,13 @@ int main(int argc, char ** argv) {
         DIT(!ui_is_dimmed(), "a tap on it wakes the Toon");
         DIT(screen_inbox_is_open(), "... and opens the messages page");
         if (dir) { char p[300]; snprintf(p, sizeof p, "%s/dim_inbox_2.ppm", dir); dump_ppm(p); }
+        /* a message that comes in while the Toon is dimmed (the usual case): the envelope appears */
+        inbox_unread = 0; settings.dim_inbox_icon = 1;
+        ui_dim_now(); pump(80);
+        inbox_unread = 1; pump(150);
+        hit = lv_indev_search_obj(lv_scr_act(), &(lv_point_t){ DISP_HOR - 33, 33 });
+        DIT(hit && lv_obj_check_type(hit, &lv_btn_class), "a message while dimmed: the envelope appears");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/dim_inbox_3.ppm", dir); dump_ppm(p); }
         /* nothing unread, or the option off: no envelope */
         inbox_unread = 0;
         ui_dim_now(); pump(80);

@@ -863,9 +863,19 @@ static void on_dim_env_tap(lv_event_t * e) {
     (void)e;
     ui_wake_then(dim_env_open);
 }
+/* One log line each time the envelope's state changes (shown, or why not), so a report from a
+ * Toon can be checked: the unread count, the option, and whether the dim screen is the active one. */
+static void dim_inbox_log(int shown, int n) {
+    static int last = -1, last_n = -1;
+    if (shown == last && n == last_n) return;
+    last = shown; last_n = n;
+    fprintf(stderr, "[dim] envelope %s (unread %d, option %d, dim screen active %d)\n",
+            shown ? "shown" : "hidden", n, settings.dim_inbox_icon, lv_scr_act() == scr_root);
+}
 static void dim_inbox_update(void) {
     if (!dim_env_btn) return;
     int n = inbox_unread;
+    dim_inbox_log(settings.dim_inbox_icon && n > 0, n);
     if (!settings.dim_inbox_icon || n <= 0) {
         ui_obj_add_flag(dim_env_btn, LV_OBJ_FLAG_HIDDEN);
         ui_obj_add_flag(dim_env_badge, LV_OBJ_FLAG_HIDDEN);

@@ -514,10 +514,14 @@ void client_link_apply_state(const char * j) {
     /* ---- inbox messages ---- */
     {
         const char * p = find_array(j, "inbox");
+        /* the master's list goes to inbox.c, which shows it together with this Toon's own
+         * messages (a notification sent to the client itself); static: one sync at a time */
+        static inbox_msg_t mlist[INBOX_MAX];
+        memset(mlist, 0, sizeof mlist);
         int idx = 0, v;
         char obj[700];
         while (p && idx < INBOX_MAX && walk_object(&p, obj, sizeof obj)) {
-            inbox_msg_t * m = &inbox_msgs[idx];
+            inbox_msg_t * m = &mlist[idx];
             jstr(obj, "uuid", m->uuid,     sizeof m->uuid);
             jstr(obj, "type", m->type,     sizeof m->type);
             jstr(obj, "sub",  m->sub_type, sizeof m->sub_type);
@@ -538,9 +542,8 @@ void client_link_apply_state(const char * j) {
             if (jint(obj, "read", &v)) m->read = v;
             idx++;
         }
-        if (p) inbox_count = idx;
-        if (p) sound_inbox_list(1, inbox_msgs, idx);   /* a new message of the master: a sound (ReToon) */
-        if (jint(j, "inbox_unread", &v)) inbox_unread = v;
+        if (p) sound_inbox_list(1, mlist, idx);   /* a new message of the master: a sound (ReToon) */
+        if (p) inbox_set_master(mlist, idx);       /* read flags as the master has them; inbox.c counts unread */
     }
 
     /* ---- calendar events ---- */
