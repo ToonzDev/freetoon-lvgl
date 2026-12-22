@@ -1037,6 +1037,7 @@ void open_ha_entities_modal(lv_event_t * e) {
         ui_form_t g3 = ui_form_group_begin(&f, 1, tr("STROOMMETER", "ELECTRICITY METER"));
         ta_ha_elec_t2_entity = ha_entity_field(&g3, 1, tr("Normaal (kWh)", "Normal (kWh)"), "sensor", settings.ha_elec_t2_entity, "sensor.energy_tariff_2");
         ta_ha_elec_t1_entity = ha_entity_field(&g3, 1, tr("Dal (kWh)", "Low (kWh)"), "sensor", settings.ha_elec_t1_entity, "sensor.energy_tariff_1");
+        ui_form_note(&g3, tr("Beide nodig voor historie", "Both needed for history"));
         ui_form_group_end(&g3);
         ui_form_t g2 = ui_form_group_begin(&f, 1, tr("ZON", "SOLAR"));
         ta_ha_solar_entity = ha_entity_field(&g2, 1, tr("Zonnepanelen (W)", "Solar production (W)"), "sensor", settings.ha_solar_entity, "sensor.solar_power");
