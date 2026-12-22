@@ -218,6 +218,13 @@ void ui_mark_activity(void) {
     }
 }
 
+/* What to do once a wake is done (ui_wake_then), on the UI thread; NULL = nothing. */
+static void (*wake_then_fn)(void) = NULL;
+void ui_wake_then(void (*fn)(void)) {
+    wake_then_fn = fn;
+    wake_pending = 1;
+}
+
 void ui_wake_now(void) {
     wake_pending = 1;
 }
@@ -242,6 +249,7 @@ void ui_dim_now(void) {
     is_dimmed = 1;
     set_dim_timers(1);
     wake_pending = 0;
+    wake_then_fn = NULL;               /* a leftover never fires on a later, ordinary wake */
     dim_suppress_wake_until = lv_tick_get() + 600; /* ignore lingering touch while releasing */
     lv_indev_t * id = lv_indev_get_next(NULL);
     while (id) {
@@ -384,9 +392,12 @@ void ui_idle_tick(void) {
             lv_indev_wait_release(id);
             id = lv_indev_get_next(id);
         }
+        /* ui_wake_then: the home screen is the active one again; now e.g. the inbox on it */
+        if (wake_then_fn) { void (*fn)(void) = wake_then_fn; wake_then_fn = NULL; fn(); }
         return;
     }
     wake_pending = 0;
+    wake_then_fn = NULL;               /* a leftover never fires on a later, ordinary wake */
 
     /* Auto-brightness: while active, retrack the ambient sensor every ~3 s. */
     if (!is_dimmed && settings.auto_brightness) {

@@ -7,6 +7,7 @@
  * a tile in the theme's colours. Tap anywhere to wake.
  */
 #include "screens.h"
+#include "inbox.h"          /* inbox_unread: the envelope */
 #include "ui_style.h"
 #include "theme.h"          /* "Thema ook op dimscherm" */
 #include "wxblock.h"
@@ -852,6 +853,62 @@ static void dim_dial_update(void) {
     }
 }
 
+
+/* The inbox envelope, top right (settings.dim_inbox_icon): only while something is unread,
+ * with the count in the red badge as on the home screen, so a new message can be seen
+ * without waking the Toon. A tap wakes it and opens the inbox (ui_wake_then). */
+static lv_obj_t * dim_env_btn = NULL, * dim_env_badge = NULL, * dim_env_badge_lbl = NULL;
+static void dim_env_open(void) { screen_inbox_show(); }
+static void on_dim_env_tap(lv_event_t * e) {
+    (void)e;
+    ui_wake_then(dim_env_open);
+}
+static void dim_inbox_update(void) {
+    if (!dim_env_btn) return;
+    int n = inbox_unread;
+    if (!settings.dim_inbox_icon || n <= 0) {
+        ui_obj_add_flag(dim_env_btn, LV_OBJ_FLAG_HIDDEN);
+        ui_obj_add_flag(dim_env_badge, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    if (n > 9) ui_label_set_text(dim_env_badge_lbl, "9+");
+    else       ui_label_set_text_fmt(dim_env_badge_lbl, "%d", n);
+    ui_obj_clear_flag(dim_env_btn, LV_OBJ_FLAG_HIDDEN);
+    ui_obj_clear_flag(dim_env_badge, LV_OBJ_FLAG_HIDDEN);
+}
+static void dim_inbox_create(void) {
+    /* last on the screen: over the block in that corner, as the home screen's buttons over its tiles */
+    dim_env_btn = lv_btn_create(scr_root);
+    lv_obj_set_size(dim_env_btn, 54, 54);
+    ui_obj_align(dim_env_btn, LV_ALIGN_TOP_RIGHT, -6, 6);
+    ui_obj_set_style_bg_color(dim_env_btn, lv_color_hex(0x2a3a52), 0);   /* subdued: it is night on this screen */
+    lv_obj_set_style_radius(dim_env_btn, 27, 0);
+    lv_obj_set_style_shadow_width(dim_env_btn, 0, 0);
+    lv_obj_set_ext_click_area(dim_env_btn, 14);
+    lv_obj_add_event_cb(dim_env_btn, on_dim_env_tap, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * l = lv_label_create(dim_env_btn);
+    ui_label_set_text(l, LV_SYMBOL_ENVELOPE);
+    ui_obj_set_style_text_color(l, lv_color_hex(0xdddddd), 0);
+    ui_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
+    lv_obj_center(l);
+
+    dim_env_badge = lv_obj_create(scr_root);
+    lv_obj_set_size(dim_env_badge, 20, 20);
+    ui_obj_align(dim_env_badge, LV_ALIGN_TOP_RIGHT, 0, 4);
+    ui_obj_set_style_bg_color(dim_env_badge, lv_color_hex(0xff3344), 0);
+    lv_obj_set_style_radius(dim_env_badge, 10, 0);
+    ui_obj_set_style_border_width(dim_env_badge, 2, 0);
+    ui_obj_set_style_border_color(dim_env_badge, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_pad_all(dim_env_badge, 0, 0);
+    ui_obj_clear_flag(dim_env_badge, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    dim_env_badge_lbl = lv_label_create(dim_env_badge);
+    ui_obj_set_style_text_color(dim_env_badge_lbl, lv_color_hex(0xffffff), 0);
+    ui_obj_set_style_text_font(dim_env_badge_lbl, SF(14), 0);
+    ui_label_set_text(dim_env_badge_lbl, "0");
+    lv_obj_center(dim_env_badge_lbl);
+    dim_inbox_update();
+}
+
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     if (lv_scr_act() != scr_root) return;
@@ -859,6 +916,7 @@ static void refresh_cb(lv_timer_t * t) {
     dim_boiler_update();
     dim_integ_update();
     dim_dial_update();
+    dim_inbox_update();
 
     time_t now = time(NULL);
     struct tm tm;
@@ -1886,6 +1944,7 @@ lv_obj_t * screen_dim_grid_create(void) {
         rg_set_bg(dim_rain_rg, 0x000000);
     }
 
+    dim_inbox_create();          /* the envelope, last: on top of the blocks */
     dim_theme_apply();
     if (!refresh_timer) refresh_timer = lv_timer_create(refresh_cb, 1000, NULL);
     return scr_root;

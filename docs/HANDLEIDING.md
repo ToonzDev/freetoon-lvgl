@@ -99,7 +99,7 @@ De tegels **Energie** en **Water** tonen onderaan een klein staafdiagram van van
 | **Familie** | Kaart met waar iedereen is | Tegels toewijzen |
 | **Weersverwachting** | [Weerscherm](#6-weer) met radar | — |
 | **Bliksem-knop** (rechtsboven) | [Apparaten](#8-apparaten-lampen-stekkers-en-zonwering). De knop verschijnt zodra er een koppeling met lampen of stekkers is, behalve als je al een Verlichting-tegel hebt. | — |
-| **Envelop met een getal** (rechtsboven) | De inbox: berichten van de Toon, van FreeToon en [meldingen](#11-meldingen-en-telegram) | — |
+| **Envelop met een getal** (rechtsboven) | De inbox: berichten van de Toon, van FreeToon en [meldingen](#11-meldingen-en-telegram). Is er iets ongelezen, dan staat de envelop met het aantal ook rechtsboven op het dimscherm; een tik daarop zet het scherm aan en opent de inbox meteen (uit te zetten in Instellingen > Scherm > Dimscherm). | — |
 | **Tandwiel** (rechtsboven) | [Instellingen](#14-alle-instellingen-van-a-tot-z) | Scherm direct dimmen |
 
 **Vegen:**

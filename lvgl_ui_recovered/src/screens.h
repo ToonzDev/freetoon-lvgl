@@ -198,6 +198,7 @@ void ui_init(void);
 void ui_mark_activity(void);
 void ui_idle_tick(void);   /* call from main loop, cheap */
 void ui_wake_now(void);    /* explicit wake from dim screen tap */
+void ui_wake_then(void (*fn)(void));   /* wake, then fn() on the home screen (e.g. open the inbox) */
 void ui_dim_now(void);     /* explicit transition to dim screen (e.g. gear long-press) */
 void ui_theme_install(void); /* theme tweaks (Toon 1: no button shadows); ui_init calls it */
 int  ui_is_dimmed(void);    /* returns 1 if dim screen is currently active */

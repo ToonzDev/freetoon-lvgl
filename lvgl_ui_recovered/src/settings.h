@@ -590,6 +590,9 @@ typedef struct {
     /* Quiet hours of the notifications from outside on or off, with the times kept while it is off.
      * -1 = not set yet: on when notify_quiet_from differs from notify_quiet_to (the old meaning). */
     int   notify_quiet_on;
+    /* The dim screen shows the inbox envelope (top right, with the unread count) while there is
+     * something unread; a tap wakes the Toon and opens the inbox. 1 = on (default). */
+    int   dim_inbox_icon;
 } settings_t;
 
 #define FORECAST_AUTO   0

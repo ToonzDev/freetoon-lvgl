@@ -5007,6 +5007,49 @@ int main(int argc, char ** argv) {
         return 0;
     }
 
+    /* The dim screen's inbox envelope: shown with unread messages, a tap wakes the Toon and
+     * opens the messages page. `toonui-sim dim-inbox-test [dir]`: 0 = pass; screenshots in dir. */
+    if (!strcmp(mode, "dim-inbox-test")) {
+        extern int screen_inbox_is_open(void);
+        const char * dir = (argc > 2) ? argv[2] : NULL;
+        int fail = 0;
+#define DIT(c, m) do { int ok_ = (c); printf("[dim-inbox] %s %s\n", ok_ ? "ok  " : "FAIL", m); if (!ok_) fail++; } while (0)
+        ui_init();
+        pump(60);
+        memset(inbox_msgs, 0, 2 * sizeof inbox_msgs[0]);
+        snprintf(inbox_msgs[0].uuid, sizeof inbox_msgs[0].uuid, "sim-1");
+        snprintf(inbox_msgs[0].type, sizeof inbox_msgs[0].type, "notify");
+        snprintf(inbox_msgs[0].text, sizeof inbox_msgs[0].text, "Er staat iemand voor de deur.");
+        snprintf(inbox_msgs[1].uuid, sizeof inbox_msgs[1].uuid, "sim-2");
+        snprintf(inbox_msgs[1].type, sizeof inbox_msgs[1].type, "notify");
+        snprintf(inbox_msgs[1].text, sizeof inbox_msgs[1].text, "De wasmachine is klaar.");
+        inbox_count = 2; inbox_unread = 2;
+        settings.dim_inbox_icon = 1;
+        ui_dim_now(); pump(80);
+        DIT(ui_is_dimmed(), "the Toon is dimmed");
+        lv_obj_t * hit = lv_indev_search_obj(lv_scr_act(), &(lv_point_t){ DISP_HOR - 33, 33 });
+        DIT(hit && lv_obj_check_type(hit, &lv_btn_class), "an envelope button sits top right");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/dim_inbox_1.ppm", dir); dump_ppm(p); }
+        /* dimmed, the touch is read slower (set_dim_timers): hold the tap as a finger does */
+        tap_x = DISP_HOR - 33; tap_y = 33; tap_pressed = 1; pump(90);
+        tap_pressed = 0; pump(90);
+        for (int i = 0; i < 5; i++) { ui_idle_tick(); pump(10); }
+        DIT(!ui_is_dimmed(), "a tap on it wakes the Toon");
+        DIT(screen_inbox_is_open(), "... and opens the messages page");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/dim_inbox_2.ppm", dir); dump_ppm(p); }
+        /* nothing unread, or the option off: no envelope */
+        inbox_unread = 0;
+        ui_dim_now(); pump(80);
+        hit = lv_indev_search_obj(lv_scr_act(), &(lv_point_t){ DISP_HOR - 33, 33 });
+        DIT(!(hit && lv_obj_check_type(hit, &lv_btn_class)), "nothing unread: no envelope");
+        inbox_unread = 2; settings.dim_inbox_icon = 0; pump(80);
+        hit = lv_indev_search_obj(lv_scr_act(), &(lv_point_t){ DISP_HOR - 33, 33 });
+        DIT(!(hit && lv_obj_check_type(hit, &lv_btn_class)), "option off: no envelope");
+#undef DIT
+        printf("[dim-inbox] %s\n", fail ? "FAILED" : "all ok");
+        return fail ? 1 : 0;
+    }
+
     /* Main-loop cost as on a Toon: `toonui-sim loopstat [seconds] [home|dim]`.
      * Runs main.c's loop in real time (the same sleep rule, ui_idle_tick
      * 5x/s) with the overlays main.c adds, and prints loopstat.c's report

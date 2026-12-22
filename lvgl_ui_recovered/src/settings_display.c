@@ -116,6 +116,10 @@ static void on_dim_fc_min_change(lv_event_t * e) {
     settings.dim_fc_min = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
+static void on_dim_inbox_icon_change(lv_event_t * e) {
+    settings.dim_inbox_icon = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();                       /* the dim screen reads it on each refresh */
+}
 static void on_energy_nilm_change(lv_event_t * e) {
     settings.energy_nilm_label = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
@@ -641,10 +645,12 @@ static void disp_page_dim(lv_obj_t * pg, int W) {
 static void disp_page_dimscreen(lv_obj_t * pg, int W) {
     ui_form_t f = ui_form_begin(pg, 0, 0, W);
     ui_form_cols(&f, 2);
-    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("DIMSCHERM UIT", "DIM SCREEN OFF"));
+    ui_form_t g1 = ui_form_group_begin(&f, 1, tr("DIMSCHERM", "DIM SCREEN"));
     ui_form_toggle(&g1, 1, tr("Altijd uit", "Always off"), settings.dim_home_black, on_dim_home_black_change, NULL, 0);
     ui_form_toggle(&g1, 1, tr("Uit bij Slapen en Weg", "Off on Sleep and Away"), settings.dim_sleep_away_black,
                    on_dim_sleep_away_black_change, NULL, 0);
+    ui_form_toggle(&g1, 1, tr("Envelop bij nieuwe berichten", "Envelope for new messages"), settings.dim_inbox_icon,
+                   on_dim_inbox_icon_change, NULL, 0);
     ui_form_group_end(&g1);
     ui_form_t g2 = ui_form_group_begin(&f, 1, tr("KLOK EN TEMPERATUUR", "CLOCK AND TEMPERATURE"));
     ui_form_toggle(&g2, 1, tr("Dunne letters", "Thin font"), settings.dim_thin_font, on_dim_thin_font_change, NULL, 0);

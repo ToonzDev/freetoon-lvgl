@@ -125,6 +125,9 @@ static void rebuild_list(void) {
     }
 }
 
+/* 1 = the messages page is open (the dim screen's envelope test in the sim) */
+int screen_inbox_is_open(void) { return modal != NULL; }
+
 void screen_inbox_show(void) {
     if (modal) lv_obj_del(modal);
 
