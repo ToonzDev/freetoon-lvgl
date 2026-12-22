@@ -240,6 +240,9 @@ static lv_obj_t * devices_btn       = NULL;   /* top-right, opens the Devices hu
 static lv_obj_t * home_page1      = NULL;   /* page-1 overlay container */
 static lv_obj_t * home_page2      = NULL;   /* page-2 overlay ("Pagina 3"), custom layout only */
 static lv_obj_t * home_dot[LAYOUT_PAGES] = {0};   /* pagination dots */
+/* Bottom right, around the dots: a tap goes to the next page (after the last: the first), for those who
+ * hit a tile when they mean to swipe. No box, only "2 >" next to the dots; the touch area is bigger. */
+static lv_obj_t * home_pg_btn = NULL, * home_pg_lbl = NULL;
 static int        home_tile_page  = 0;
 static int        home_npages     = 2;      /* 3 when the custom layout puts tiles on page 3 */
 static lv_obj_t * page_edit_btn[LAYOUT_PAGES] = {0};   /* pencil on pages 2 and 3 */
@@ -2356,9 +2359,14 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
             const lv_font_t * vf = (th >= 230) ? SF(48) : (th >= 130 ? SF(28) : SF(22));
             ui_obj_set_style_text_font(mn, vf, 0);
             /* coloured: the value in a pill of that colour, dark text on it */
-            ui_label_pill(mn, coloured, lv_color_hex(scol), th >= 130 ? SX(18) : SX(10), th >= 130 ? SY(4) : SY(2));
+            ui_label_pill(mn, coloured, lv_color_hex(scol), th >= 130 ? SX(18) : SX(10), th >= 230 ? SY(4) : SY(2));
             ui_obj_set_style_text_color(mn, lv_color_hex(coloured ? 0x0e1622 : x.switchable && x.on ? 0xffcc44 : THEME_TEXT_HI), 0);
-            if (th >= 110) ui_obj_align(mn, LV_ALIGN_CENTER, 0, th >= 130 ? -8 : 0);
+            /* A pill is taller than the text: in a tile that is not tall, lifting it 8 px (as the plain value)
+             * pushed it into the title. It sits in the middle of the room between the title and the age line. */
+            int dy = th >= 130 ? -8 : 0;
+            if (coloured && th < 230 && t && sb)
+                dy = (lv_obj_get_height(t) - lv_obj_get_height(sb)) / 2;
+            if (th >= 110) ui_obj_align(mn, LV_ALIGN_CENTER, 0, dy);
             else ui_obj_align(mn, LV_ALIGN_RIGHT_MID, -4, 0);
             ui_label_set_text(mn, x.have ? x.value : (x.error ? tr("geen antwoord", "no answer") : "..."));
         }
@@ -2911,6 +2919,12 @@ static void on_devices_btn(lv_event_t * e) { (void)e; open_devices_hub(); }
 
 /* ---- swipeable tile pages ---- */
 static void home_set_dot(int active) {
+    if (home_pg_btn) {                             /* over the pages (each is brought to the front when shown) */
+        char t[16];
+        snprintf(t, sizeof t, "%d " LV_SYMBOL_RIGHT, (active + 1) % (home_npages > 0 ? home_npages : 1) + 1);
+        if (home_pg_lbl) ui_label_set_text(home_pg_lbl, t);
+        lv_obj_move_foreground(home_pg_btn);
+    }
     for (int i = 0; i < LAYOUT_PAGES; i++)
         if (home_dot[i]) {
             ui_obj_set_style_bg_opa(home_dot[i],
@@ -3247,6 +3261,12 @@ void screen_home_reset_to_main(void) {
 }
 /* Headless-sim helper: page 2 is gesture-only, so the sim can't swipe to it. */
 void screen_home_force_page(int n) { home_show_page(n); }
+int screen_home_page(void) { return home_tile_page; }
+/* The page button (bottom right): the next page, after the last the first. */
+static void on_home_pg_btn(lv_event_t * e) {
+    (void)e;
+    if (home_npages > 1) home_show_page((home_tile_page + 1) % home_npages);
+}
 
 static void on_home_gesture(lv_event_t * e) {
     (void)e;
@@ -4142,6 +4162,7 @@ lv_obj_t * screen_home_create(void) {
 
     /* Pagination dots, centred in the gap under the tile zone. */
     for (int i = 0; i < LAYOUT_PAGES; i++) home_dot[i] = NULL;
+    home_pg_btn = home_pg_lbl = NULL;
     for (int i = 0; i < home_npages; i++) {
         /* As low as they go: the bottom-right corner, inside the forecast
          * strip right of its last column; drawn on top (home_set_dot). */
@@ -4153,6 +4174,25 @@ lv_obj_t * screen_home_create(void) {
         ui_obj_set_style_bg_color(home_dot[i], lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
         ui_obj_set_style_border_width(home_dot[i], 0, 0);
         ui_obj_clear_flag(home_dot[i], LV_OBJ_FLAG_SCROLLABLE);
+    }
+    if (home_npages > 1) {
+        /* the page button: around the dots, the label left of them, centred on their line */
+        const lv_font_t * pf = SF(14);
+        int lh = lv_font_get_line_height(pf);
+        int dots_left = SX(24) + (home_npages - 1) * SX(16);          /* from the right edge */
+        int bw = dots_left + SX(56), bh = SY(40);
+        home_pg_btn = lv_obj_create(scr_root);
+        lv_obj_remove_style_all(home_pg_btn);
+        lv_obj_set_size(home_pg_btn, bw, bh);
+        lv_obj_align(home_pg_btn, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+        ui_obj_clear_flag(home_pg_btn, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+        ui_obj_add_flag(home_pg_btn, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(home_pg_btn, on_home_pg_btn, LV_EVENT_CLICKED, NULL);
+        home_pg_lbl = lv_label_create(home_pg_btn);
+        ui_obj_set_style_text_font(home_pg_lbl, pf, 0);
+        ui_obj_set_style_text_color(home_pg_lbl, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
+        int dot_mid = SY(16) - 4;                                     /* the dots' centre above the bottom */
+        lv_obj_align(home_pg_lbl, LV_ALIGN_BOTTOM_RIGHT, -(dots_left + SX(8)), -(dot_mid - lh / 2));
     }
     home_show_page(0);
 

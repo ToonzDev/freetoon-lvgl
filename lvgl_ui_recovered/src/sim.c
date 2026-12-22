@@ -5110,6 +5110,29 @@ int main(int argc, char ** argv) {
         return fail ? 1 : 0;
     }
 
+    /* The page button bottom right on the home screen: a tap goes to the next page and from the last
+     * back to the first; a tap elsewhere in the weather strip does not change the page.
+     * `toonui-sim page-btn-test [dir]`: 0 = pass; screenshots in dir. */
+    if (!strcmp(mode, "page-btn-test")) {
+        const char * dir = (argc > 2) ? argv[2] : NULL;
+        int fail = 0;
+#define PBT(c, m) do { int ok_ = (c); printf("[page-btn] %s %s\n", ok_ ? "ok  " : "FAIL", m); if (!ok_) fail++; } while (0)
+        ui_init();
+        pump(60);
+        PBT(screen_home_page() == 0, "the start page is on show");
+        tap_x = DISP_HOR - SX(20); tap_y = DISP_VER - SY(10); tap_pressed = 1; pump(8); tap_pressed = 0; pump(20);
+        PBT(screen_home_page() == 1, "a tap in the corner: page 2");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/page_btn_p2.ppm", dir); dump_ppm(p); }
+        tap_x = DISP_HOR - SX(80); tap_y = DISP_VER - SY(10); tap_pressed = 1; pump(8); tap_pressed = 0; pump(20);
+        PBT(screen_home_page() == 0, "a tap on the number left of the dots, on the last page: back to the start page");
+        tap_x = DISP_HOR / 2; tap_y = DISP_VER - SY(10); tap_pressed = 1; pump(8); tap_pressed = 0; pump(20);
+        PBT(screen_home_page() == 0, "a tap in the middle of the bottom edge: the page stays");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/page_btn_p1.ppm", dir); dump_ppm(p); }
+#undef PBT
+        printf("[page-btn] %s\n", fail ? "FAILED" : "all ok");
+        return fail ? 1 : 0;
+    }
+
     /* Integratie tiles: the colour by on / off state (tile_ext_state_rgb) for Homey, Home Assistant
      * and Domoticz values, the colour choice in settings, and how the home tile and the dim
      * screen's Integratie block draw it (a pill; "alleen bij aan").

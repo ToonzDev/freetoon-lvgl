@@ -106,7 +106,7 @@ De tegels **Energie** en **Water** tonen onderaan een klein staafdiagram van van
 - **naar links:** naar pagina 2 (en pagina 3, als je die hebt);
 - **naar rechts:** op de eerste pagina opent dit Apparaten.
 
-De stipjes rechtsonder laten zien op welke pagina je bent.
+De stipjes rechtsonder laten zien op welke pagina je bent. Ernaast staat het nummer van de volgende pagina (bijvoorbeeld **2 >**): tik rechtsonder om meteen naar die pagina te gaan, zonder te vegen. Op de laatste pagina brengt die tik je terug naar het startscherm. Handig als je bij het vegen per ongeluk een tegel aantikt.
 
 ### Pagina 2 en 3
 
