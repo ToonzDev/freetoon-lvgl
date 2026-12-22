@@ -87,6 +87,10 @@ int hy_parse_zones(const char * body, size_t len, hy_zone_t * out, int max);
  * `already` entries (call once per endpoint); returns the new total. */
 int hy_parse_flows(const char * body, size_t len, int advanced,
                    hy_flow_t * out, int already, int max);
+/* How many entries the last hy_parse_* call skipped because their shape was not understood
+ * (the rest of the list is still parsed). Not thread-safe: read it right after the parse,
+ * under the same lock. */
+int hy_parse_skipped(void);
 
 /* In place: UTF-8 -> what the UI fonts can draw (ASCII). Accented Latin-1
  * letters fold to their base letter, typographic quotes/dashes to ASCII,

@@ -326,6 +326,12 @@ static int poll_devices_locked(int * count_out) {
     if (code == 401 || code == 403) { free(body); return HOMEY_ST_AUTH; }
     int n = code == 200 ? hy_parse_devices(body, len, g_dev, HY_MAX_DEV) : -1;
     free(body);
+    static int last_skipped;
+    if (n >= 0 && hy_parse_skipped() != last_skipped) {      /* logged when it changes */
+        last_skipped = hy_parse_skipped();
+        if (last_skipped > 0)
+            fprintf(stderr, "[homey] devices: %d not understood, left out\n", last_skipped);
+    }
     if (n < 0) return HOMEY_ST_BADDATA;
     static int logged_full;
     if (n >= HY_MAX_DEV && !logged_full) {
@@ -350,17 +356,20 @@ static int poll_devices_locked(int * count_out) {
  * that failed, an answer that did not parse, or how many flows can be started by hand. Only flows
  * with the trigger card "Deze flow wordt gestart" count (hy_parse_flows), so "0 to start by hand"
  * explains an empty list on the Toon while the Homey has flows. Logged when the outcome changes,
- * not every round. n: flows that count, -1 = the answer did not parse. */
-static void flow_log(int adv, int code, int n) {
-    static int last_code[2] = { -2, -2 }, last_n[2] = { -2, -2 };
-    if (code == last_code[adv] && n == last_n[adv]) return;
-    last_code[adv] = code; last_n[adv] = n;
+ * not every round. n: flows that count, -1 = the answer did not parse; skipped: flows whose shape
+ * was not understood (left out, the rest of the list still counts). */
+static void flow_log(int adv, int code, int n, int skipped) {
+    static int last_code[2] = { -2, -2 }, last_n[2] = { -2, -2 }, last_sk[2] = { -2, -2 };
+    if (code == last_code[adv] && n == last_n[adv] && skipped == last_sk[adv]) return;
+    last_code[adv] = code; last_n[adv] = n; last_sk[adv] = skipped;
     const char * what = adv ? "Advanced Flows" : "flows";
     if (code == 0)        fprintf(stderr, "[homey] %s: no answer from the Homey\n", what);
     else if (code != 200) fprintf(stderr, "[homey] %s: request refused (HTTP %d)%s\n", what, code,
                                   code == 401 || code == 403 ? " - the key or login has no access to flows" : "");
     else if (n < 0)       fprintf(stderr, "[homey] %s: answer not understood\n", what);
     else                  fprintf(stderr, "[homey] %s: %d to start by hand (trigger \"This flow is started\")\n", what, n);
+    if (code == 200 && skipped > 0)
+        fprintf(stderr, "[homey] %s: %d not understood, left out\n", what, skipped);
 }
 
 static void poll_meta(void) {
@@ -380,18 +389,18 @@ static void poll_meta(void) {
     int nf = 0, ok = 0, code;
     if ((code = homey_get("manager/flow/flow/", &body, &len)) == 200) {
         int n = hy_parse_flows(body, len, 0, g_flow, 0, HY_MAX_FLOW);
-        flow_log(0, code, n < 0 ? -1 : n);
+        flow_log(0, code, n < 0 ? -1 : n, hy_parse_skipped());
         if (n >= 0) { nf = n; ok = 1; }
     } else {
-        flow_log(0, code, 0);
+        flow_log(0, code, 0, 0);
     }
     free(body);
     if ((code = homey_get("manager/flow/advancedflow/", &body, &len)) == 200) {
         int n = hy_parse_flows(body, len, 1, g_flow, nf, HY_MAX_FLOW);
-        flow_log(1, code, n < 0 ? -1 : n - nf);
+        flow_log(1, code, n < 0 ? -1 : n - nf, hy_parse_skipped());
         if (n >= 0) { nf = n; ok = 1; }
     } else {
-        flow_log(1, code, 0);
+        flow_log(1, code, 0, 0);
     }
     free(body);
     if (ok) {

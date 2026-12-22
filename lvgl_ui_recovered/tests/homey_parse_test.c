@@ -191,6 +191,36 @@ int main(int argc, char ** argv) {
         CHECK(n == 1 && !strcmp(f[0].name, "Adv old") && f[0].advanced);
     }
 
+    /* A flow (or device) whose shape is not understood is left out, not the whole list:
+     * "enabled": yes is skippable JSON-ish text the flow parser refuses. */
+    {
+        static const char odd[] =
+            "{\"o1\":{\"id\":\"o1\",\"name\":\"Odd one\",\"enabled\":yes,"
+            "\"trigger\":{\"id\":\"homey:manager:flow:programmatic_trigger\"}},"
+            "\"o2\":{\"id\":\"o2\",\"name\":\"Screensaver uit\",\"enabled\":true,"
+            "\"trigger\":{\"id\":\"homey:manager:flow:programmatic_trigger\",\"args\":{}}}}";
+        n = hy_parse_flows(odd, sizeof odd - 1, 0, f, 0, HY_MAX_FLOW);
+        CHECK(n == 1 && !strcmp(f[0].name, "Screensaver uit"));
+        CHECK(hy_parse_skipped() == 1);
+        static const char odd_dev[] =
+            "[{\"id\":\"d1\",\"name\":\"Odd\",\"available\":maybe,\"capabilitiesObj\":{}},"
+            "{\"id\":\"d2\",\"name\":\"Lamp\",\"class\":\"light\",\"capabilities\":[\"onoff\"],"
+            "\"capabilitiesObj\":{\"onoff\":{\"id\":\"onoff\",\"value\":true,\"setable\":true,\"getable\":true}}}]";
+        hy_dev_t dv[4];
+        n = hy_parse_devices(odd_dev, sizeof odd_dev - 1, dv, 4);
+        CHECK(n == 1 && !strcmp(dv[0].name, "Lamp"));
+        CHECK(hy_parse_skipped() == 1);
+        /* broken JSON (cut off) still fails as a whole, as before */
+        static const char cut[] = "{\"o2\":{\"id\":\"o2\",\"name\":\"X\",\"trigger\":{\"id\":";
+        CHECK(hy_parse_flows(cut, sizeof cut - 1, 0, f, 0, HY_MAX_FLOW) == -1);
+        /* a normal list skips nothing */
+        snprintf(path, sizeof path, "%s/homey_flows.json", dir);
+        b = slurp(path, &len);
+        n = hy_parse_flows(b, len, 0, f, 0, HY_MAX_FLOW);
+        CHECK(n == 2 && hy_parse_skipped() == 0);
+        free(b);
+    }
+
     if (fails) { fprintf(stderr, "%d check(s) failed\n", fails); return 1; }
     printf("homey_parse_test: all checks passed\n");
     return 0;

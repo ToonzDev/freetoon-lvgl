@@ -245,18 +245,36 @@ static void copy_name(char * dst, size_t dsz, const jval_t * v) {
     if (!dst[0]) snprintf(dst, dsz, "Homey");
 }
 
+/* Elements of the last parse that did not have the shape a parser expects and were skipped. */
+static int g_skipped;
+int hy_parse_skipped(void) { return g_skipped; }
+
+/* One element: cb, or when cb does not understand it, skip the element as plain JSON and go
+ * on, so one odd device or flow (a shape a newer firmware sends) does not lose the whole
+ * list. cb adds its entry only at the end, so a skipped element leaves nothing half done.
+ * 0 = the body itself is broken (not JSON there). */
+static int elem_or_skip(jp_t * j, int (*cb)(jp_t *, void *), void * ctx) {
+    const char * start = j->p;
+    if (cb(j, ctx)) return 1;
+    j->p = start;
+    if (!skip_value(j, 0)) return 0;
+    g_skipped++;
+    return 1;
+}
+
 /* Iterate the top-level collection: object keyed by id, or array. Calls
  * cb(j, ctx) with j->p at each element value; cb must consume the value.
  * Returns 0 on success, -1 on a shape error. */
 typedef int (*elem_cb)(jp_t * j, void * ctx);
 static int for_each_elem(jp_t * j, elem_cb cb, void * ctx) {
+    g_skipped = 0;
     int c = peek(j);
     if (c == '{') {
         j->p++;
         if (eat(j, '}')) return 0;
         for (;;) {
             if (!jstring(j, NULL, 0) || !eat(j, ':')) return -1;
-            if (peek(j) == '{') { if (!cb(j, ctx)) return -1; }
+            if (peek(j) == '{') { if (!elem_or_skip(j, cb, ctx)) return -1; }
             else if (!skip_value(j, 0)) return -1;
             if (eat(j, ',')) continue;
             return eat(j, '}') ? 0 : -1;
@@ -266,7 +284,7 @@ static int for_each_elem(jp_t * j, elem_cb cb, void * ctx) {
         j->p++;
         if (eat(j, ']')) return 0;
         for (;;) {
-            if (peek(j) == '{') { if (!cb(j, ctx)) return -1; }
+            if (peek(j) == '{') { if (!elem_or_skip(j, cb, ctx)) return -1; }
             else if (!skip_value(j, 0)) return -1;
             if (eat(j, ',')) continue;
             return eat(j, ']') ? 0 : -1;
