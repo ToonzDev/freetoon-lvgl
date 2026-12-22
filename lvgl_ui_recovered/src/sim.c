@@ -33,6 +33,7 @@
 #include "msgstore.h"
 #include "settings.h"
 #include "tile_slots.h"
+#include "hourbars.h"     /* SIM_HOURBARS */
 #include "update_check.h"
 #include "homeassistant.h"
 #include "layout.h"
@@ -3891,6 +3892,18 @@ int main(int argc, char ** argv) {
     if (getenv("SIM_LIGHT")) settings.home_light_mode = atoi(getenv("SIM_LIGHT")) ? 1 : 0;
     if (getenv("SIM_BARS_VERT")) settings.dim_bars_vertical = atoi(getenv("SIM_BARS_VERT")) ? 1 : 0;
     if (getenv("SIM_ELEC_MAX")) settings.elec_max_w = atoi(getenv("SIM_ELEC_MAX"));   /* the electricity connection in W */
+    /* SIM_HOURBARS=1: a made-up day on the Energy / Water tiles' hour bars (hourbars.c), up to now */
+    if (getenv("SIM_HOURBARS")) {
+        time_t nt = time(NULL); struct tm ntm; localtime_r(&nt, &ntm);
+        float u[24], p[24], w[24];
+        for (int h = 0; h < 24; h++) {
+            int on = h <= ntm.tm_hour;
+            u[h] = on ? (h < 6 ? 0.2f : h < 9 ? 0.7f : h < 17 ? 0.35f : h < 22 ? 1.1f : 0.4f) + (h % 3) * 0.05f : NAN;
+            p[h] = on ? (h >= 9 && h <= 16 ? 1.8f * (1.0f - (h - 12.5f) * (h - 12.5f) / 16.0f) : 0.0f) : NAN;
+            w[h] = on ? (h == 7 ? 65.0f : h == 8 ? 20.0f : h == 12 ? 8.0f : h == 18 ? 35.0f : h == 21 ? 12.0f : h < 6 ? 0.0f : 2.0f) : NAN;
+        }
+        hb_sim_set(HB_V_USE, u); hb_sim_set(HB_V_PROD, p); hb_sim_set(HB_V_WATER, w);
+    }
     /* SIM_THEME=0..3: the colour theme (theme.h: blauw, licht, donker, kleurrijk) */
     if (getenv("SIM_THEME")) {
         settings.ui_theme = atoi(getenv("SIM_THEME"));

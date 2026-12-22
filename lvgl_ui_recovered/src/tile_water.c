@@ -6,11 +6,13 @@
 #include "theme.h"
 #include "settings.h"
 #include "energy.h"        /* water_available, water_now_lpm, water_meter_m3, energy_water_today_m3 */
+#include "hourbars.h"      /* today per hour, behind the number */
 #include <stdio.h>
 
 static lv_obj_t * lbl_main;     /* the big number */
 static lv_obj_t * lbl_sub;      /* the flow line */
 static lv_obj_t * spinner;      /* turns while water runs */
+static lv_obj_t * chart;        /* litres per hour today (hourbars.c) */
 
 /* The Water tile's big number: the meter reading (with the user's
  * correction), or today's usage in litres (Instellingen > Integraties).
@@ -29,6 +31,9 @@ static void water_main_text(char * b, size_t n) {
 }
 
 void wt_tile_build(lv_obj_t * tile, lv_obj_t ** main_out, lv_obj_t ** sub_out) {
+    /* first: drawn behind the labels. A band along the bottom, a good third of the tile. */
+    chart = hb_create(tile, HB_WATER, LV_PCT(36));
+    if (chart) ui_obj_align(chart, LV_ALIGN_BOTTOM_MID, 0, 0);
     lbl_main = lv_label_create(tile);
     ui_obj_set_style_text_color(lbl_main, lv_color_hex(THEME_TEXT_HI), 0);
     ui_obj_set_style_text_font(lbl_main, SF(28), 0);
@@ -79,6 +84,8 @@ void wt_tile_update(int slot_active) {
             }
         }
     }
+    hb_fit_below(chart, lbl_main, NULL, lbl_sub, 36);   /* under the big number, above the flow line */
+    hb_refresh(chart);
     /* Show the spinner only while water is actually flowing. */
     if (spinner) {
         if (water_now_lpm() > 0.05f)                    /* 0 without a source */
@@ -89,5 +96,5 @@ void wt_tile_update(int slot_active) {
 }
 
 void wt_tile_forget(void) {
-    lbl_main = lbl_sub = spinner = NULL;
+    lbl_main = lbl_sub = spinner = chart = NULL;
 }

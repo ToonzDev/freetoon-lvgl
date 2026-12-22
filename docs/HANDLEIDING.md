@@ -84,6 +84,8 @@ Standaard zie je:
 - **rechts:** afval, energie, ventilatie, familie en water;
 - **onderaan:** de weersverwachting per 3 uur.
 
+De tegels **Energie** en **Water** tonen onderaan een klein staafdiagram van vandaag, per uur (van middernacht tot nu; de staaf van het lopende uur is feller). Op de Energie-tegel staat het stroomverbruik van het net omhoog (paars) en de opwek omlaag (oranje): de zonnepanelen als je die gekoppeld hebt, anders de teruglevering. Op de Water-tegel staan de liters per uur (blauw). Na een herstart vult de Toon de eerdere uren van vandaag aan uit de historie; een uur zonder historie blijft leeg.
+
 ### Wat gebeurt er als je tikt
 
 | Op het scherm | Tikken | Lang ingedrukt houden |

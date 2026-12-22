@@ -8,6 +8,7 @@
 #include "energy.h"          /* energy_connected, energy_power_w, energy_offline_label, energy_gas_today_m3 */
 #include "energy_prices.h"   /* ep_* (#44) */
 #include "meteradapter.h"    /* meter_state: NILM events */
+#include "hourbars.h"        /* today per hour, behind the watts */
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -17,11 +18,15 @@ static lv_obj_t * lbl_energy_w;
 static lv_obj_t * lbl_energy_gas;
 static lv_obj_t * lbl_energy_today;
 static lv_obj_t * lbl_nilm_event;
+static lv_obj_t * chart;            /* today per hour: use up, production down (hourbars.c) */
 static int        g_energy_w_y;      /* the watts' y offset from the tile centre */
 static int        g_energy_w_h;      /* line height of the watts' font, px */
 
 void et_tile_build(lv_obj_t * t, int ew, int eh, lv_obj_t ** main_out, lv_obj_t ** sub_out) {
     tile = t;
+    /* first: drawn behind the labels. A band along the bottom, a good third of the tile. */
+    chart = hb_create(t, HB_ELEC, LV_PCT(36));
+    if (chart) ui_obj_align(chart, LV_ALIGN_BOTTOM_MID, 0, 0);
     const lv_font_t * font_ew;
     if (ew >= 360 || eh >= 220) {
         font_ew = SF(64);
@@ -136,6 +141,8 @@ void et_tile_update(int slot_active) {
             }
         }
     }
+    hb_fit_below(chart, lbl_energy_w, lbl_energy_today, lbl_energy_gas, 36);   /* under the watts and the price, above the gas line */
+    hb_refresh(chart);
     /* NILM transient device label — visible for 10 s after a step-change event */
     if (lbl_nilm_event) {
         if (settings.energy_nilm_label && meter_state.nilm_event_ts &&
@@ -149,6 +156,7 @@ void et_tile_update(int slot_active) {
 }
 
 void et_slot_own(void) {
+    if (chart) ui_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_today) ui_obj_clear_flag(lbl_energy_today, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_gas) ui_obj_clear_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, g_energy_w_y);
@@ -156,6 +164,7 @@ void et_slot_own(void) {
 }
 
 void et_slot_app(void) {
+    if (chart) ui_obj_add_flag(chart, LV_OBJ_FLAG_HIDDEN);            /* an app has the tile */
     if (lbl_energy_today) ui_obj_add_flag(lbl_energy_today, LV_OBJ_FLAG_HIDDEN);
     if (lbl_nilm_event) ui_obj_add_flag(lbl_nilm_event, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, -10);
@@ -163,5 +172,5 @@ void et_slot_app(void) {
 }
 
 void et_tile_forget(void) {
-    tile = lbl_energy_w = lbl_energy_gas = lbl_energy_today = lbl_nilm_event = NULL;
+    tile = lbl_energy_w = lbl_energy_gas = lbl_energy_today = lbl_nilm_event = chart = NULL;
 }
