@@ -338,7 +338,7 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 | Homey | Instellingen → Homey (IP-adres + API-sleutel) |
 | Domoticz | Instellingen → Domoticz (host, eventueel gebruiker en wachtwoord). Tip: maak in Domoticz een gebruiker die alleen de apparaten deelt die je op de Toon wilt (Setup > Users > Set Devices); dan blijft de lijst op de Toon kort. |
 | Philips Hue | Instellingen → Philips Hue: IP van de bridge, dan **Koppelen met Bridge** en de knop op de bridge indrukken |
-| Z-Wave (ingebouwd in de Toon) | Instellingen → Z-Wave: apparaten toevoegen, verwijderen en hernoemen |
+| Z-Wave (ingebouwd in de Toon) | Instellingen → Z-Wave: apparaten toevoegen, verwijderen en hernoemen; met **Repeater...** een repeater koppelen en daarna de verbinding met de meteradapter testen (goed vanaf 3 van 10) |
 | HomeWizard-stekkers | Instellingen → Integraties → HomeWizard stekker 1-4 (IP en naam) |
 
 **Schakelschema.** Bovenin Apparaten staat **Schakelschema**. Daarmee zet je lampen en stekkers op vaste tijden aan of uit, desgewenst met **Willekeurig ±20 min** (handig als je op vakantie bent). Je kunt dit ook in de browser instellen: `http://<toon>:10081/schema`.
@@ -696,7 +696,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Webtoegang** | Bediening via de browser, login | [13](#in-de-browser-of-op-je-telefoon) |
 | **Weer** | Plaats, weer op het dimscherm | [6](#6-weer) |
 | **WiFi** | Netwerken zoeken en verbinden, Gast-QR | [schermafdruk](handleiding/30-inst-wifi.png) |
-| **Z-Wave** | De ingebouwde Z-Wave: apparaten toevoegen, verwijderen, hernoemen | [schermafdruk](handleiding/30-inst-z-wave.png) |
+| **Z-Wave** | De ingebouwde Z-Wave: apparaten toevoegen, verwijderen, hernoemen; een repeater koppelen en de verbinding met de meteradapter testen (**Repeater...**) | [schermafdruk](handleiding/30-inst-z-wave.png) |
 
 ---
 

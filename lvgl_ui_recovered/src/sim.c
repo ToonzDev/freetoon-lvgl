@@ -20,6 +20,7 @@
 #include "display.h"
 #include "screens.h"
 #include "screen_zwave.h"
+extern lv_obj_t * screen_zwave_sim_repeater(void);   /* screen_zwave.c (SIM) */
 #include "clock_studio.h"
 #include "flame_anim.h"
 #include "tile_flows.h"
@@ -1985,6 +1986,7 @@ static const sim_screen_t SCREENS[] = {
     { "schedule_sw",   screen_switch_schedule_create,     SCR_OWNED, NULL },
     { "marketplace",   screen_marketplace_create,         0,         NULL },
     { "zwave",         screen_zwave_create,               0,         NULL },
+    { "zwave_repeater", screen_zwave_sim_repeater,        0,         NULL },
     { "ble",           screen_ble_create,                 SCR_OWNED, NULL },
     { "wifi",          screen_wifi_create,                0,         prep_wifi },
     /* Before ha_devices: that screen hides lv_layer_top() and nothing in `all` shows it

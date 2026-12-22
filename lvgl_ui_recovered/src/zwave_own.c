@@ -163,6 +163,22 @@ int zwave_own_rename(const char * uuid, const char * name) {
 
 int zwave_own_heal(void) { return ok_answer("/heal"); }
 
+/* The driver's connection test of a node (node 0: the meter adapter): up to ten NOPs, which
+ * blocks the driver's answer up to about a minute, so the timeout is long and this runs on a
+ * worker thread. 0 = a result in *health (0..10), -1 = no answer or not possible now. */
+int zwave_own_health(int node, int * health, int * sent, long * avg_ms) {
+    char url[256], body[256], v[32];
+    if (node > 0) snprintf(url, sizeof url, OWN_API "/health?node=%d", node);
+    else snprintf(url, sizeof url, OWN_API "/health");
+    if (http_fetch_to(url, body, sizeof body, 90) != 0 || !strstr(body, "\"ok\":1")) return -1;
+    const char * end = body + strlen(body);
+    if (!jfield(body, end, "health", v, sizeof v)) return -1;
+    *health = atoi(v);
+    if (sent)   *sent   = jfield(body, end, "sent", v, sizeof v) ? atoi(v) : 0;
+    if (avg_ms) *avg_ms = jfield(body, end, "avg_ms", v, sizeof v) ? atol(v) : -1;
+    return 0;
+}
+
 /* remove a node that is gone: the driver checks with the chip and may need
  * ~40 s (a NOP that is not answered, then the chip's removal), so not on
  * the UI thread; the screens check the device list afterwards */
