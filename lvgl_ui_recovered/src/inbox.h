@@ -26,6 +26,12 @@ extern volatile int      inbox_unread;
 /* The store's complete list (msgstore.h implementations call this). */
 void inbox_set_all(const inbox_msg_t * msgs, int n);
 
+/* Client mode: the master's list (client_link.c). The Inbox then shows it together with this
+   Toon's own messages (inbox_set_all: e.g. a notification sent to the client itself), newest
+   first, and counts the unread ones over both. A master's message is read when the master
+   says so or when it was read here. */
+void inbox_set_master(const inbox_msg_t * msgs, int n);
+
 void inbox_mark_read(const char * uuid);
 void inbox_delete(const char * uuid);   /* removes locally + deletes it in the store (msgstore_delete) */
 
