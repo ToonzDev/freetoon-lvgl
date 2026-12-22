@@ -518,6 +518,16 @@ static int ends_with_prog(const char * id) {
     return n >= t && !strcmp(id + n - t, tail);
 }
 
+/* Firmware differs in how it names the card: the full id
+ * "homey:manager:flow:programmatic_trigger", or a separate uri with a bare
+ * id: {"uri":"homey:manager:flow","id":"programmatic_trigger"}. uri "" = not
+ * given. Another app's card with a bare id of the same name does not count. */
+static int is_prog_trigger(const char * id, const char * uri) {
+    if (ends_with_prog(id)) return 1;
+    if (strcmp(id, "programmatic_trigger")) return 0;
+    return !uri[0] || !strcmp(uri, "homey:manager:flow") || ends_with_prog(uri);
+}
+
 /* Advanced flow "cards": a map of card objects {type, id, ...}. Returns 1 if
  * one of them is a programmatic trigger, 0 if none, -1 on a shape error. */
 static int cards_have_prog_trigger(jp_t * j) {
@@ -528,7 +538,7 @@ static int cards_have_prog_trigger(jp_t * j) {
     for (;;) {
         if (!jstring(j, NULL, 0) || !eat(j, ':')) return -1;
         if (peek(j) == '{') {
-            char type[16] = "", id[96] = "";
+            char type[16] = "", id[96] = "", uri[96] = "";
             j->p++;
             if (!eat(j, '}')) {
                 for (;;) {
@@ -537,13 +547,17 @@ static int cards_have_prog_trigger(jp_t * j) {
                     jval_t v;
                     if (!strcmp(key, "type"))    { if (!read_value(j, &v)) return -1; copy_str(type, sizeof type, &v); }
                     else if (!strcmp(key, "id")) { if (!read_value(j, &v)) return -1; copy_str(id, sizeof id, &v); }
+                    else if (!strcmp(key, "uri") || !strcmp(key, "ownerUri")) {
+                        if (!read_value(j, &v)) return -1;
+                        copy_str(uri, sizeof uri, &v);
+                    }
                     else if (!skip_value(j, 0)) return -1;
                     if (eat(j, ',')) continue;
                     if (!eat(j, '}')) return -1;
                     break;
                 }
             }
-            if (!strcmp(type, "trigger") && ends_with_prog(id)) found = 1;
+            if (!strcmp(type, "trigger") && is_prog_trigger(id, uri)) found = 1;
         } else if (!skip_value(j, 0)) {
             return -1;
         }
@@ -571,18 +585,19 @@ static int flow_cb(jp_t * j, void * vctx) {
                 const char * s = j->p;
                 if (!skip_value(j, 0)) return 0;
                 jp_t t = { s, j->p };
+                char tid[96] = "", turi[96] = "";
                 if (eat(&t, '{')) {
                     while (!eat(&t, '}')) {
                         char tk[8];
+                        jval_t tv;
                         if (!jstring(&t, tk, sizeof tk) || !eat(&t, ':')) break;
-                        if (!strcmp(tk, "id")) {
-                            jval_t tv;
-                            if (read_value(&t, &tv) && tv.type == HY_V_STR && ends_with_prog(tv.str))
-                                prog = 1;
-                        } else if (!skip_value(&t, 0)) break;
+                        if (!strcmp(tk, "id"))       { if (read_value(&t, &tv)) copy_str(tid, sizeof tid, &tv); }
+                        else if (!strcmp(tk, "uri")) { if (read_value(&t, &tv)) copy_str(turi, sizeof turi, &tv); }
+                        else if (!skip_value(&t, 0)) break;
                         eat(&t, ',');
                     }
                 }
+                if (is_prog_trigger(tid, turi)) prog = 1;
             }
             else if (!strcmp(key, "cards") && ctx->advanced) {
                 int r = cards_have_prog_trigger(j);

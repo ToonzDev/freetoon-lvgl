@@ -168,6 +168,29 @@ int main(int argc, char ** argv) {
     CHECK(n == 3 && !strcmp(f[2].name, "Start Office Time") && f[2].advanced);
     free(b);
 
+    /* Older firmware: the "This flow is started" card as a separate uri and a
+     * bare id (either order); another app's card with that bare id does not count. */
+    {
+        static const char old_std[] =
+            "{\"a1\":{\"id\":\"a1\",\"name\":\"Screensaver uit\",\"enabled\":true,"
+            "\"trigger\":{\"uri\":\"homey:manager:flow\",\"id\":\"programmatic_trigger\",\"args\":{}}},"
+            "\"a2\":{\"id\":\"a2\",\"name\":\"Id first\",\"enabled\":true,"
+            "\"trigger\":{\"id\":\"programmatic_trigger\",\"droptoken\":null,\"uri\":\"homey:manager:flow\"}},"
+            "\"a3\":{\"id\":\"a3\",\"name\":\"Other app\",\"enabled\":true,"
+            "\"trigger\":{\"uri\":\"homey:app:com.example\",\"id\":\"programmatic_trigger\"}}}";
+        n = hy_parse_flows(old_std, sizeof old_std - 1, 0, f, 0, HY_MAX_FLOW);
+        CHECK(n == 2);
+        CHECK(n == 2 && !strcmp(f[0].name, "Screensaver uit") && !strcmp(f[1].name, "Id first"));
+        static const char old_adv[] =
+            "{\"b1\":{\"id\":\"b1\",\"name\":\"Adv old\",\"enabled\":true,\"cards\":{"
+            "\"c1\":{\"type\":\"trigger\",\"ownerUri\":\"homey:manager:flow\",\"id\":\"programmatic_trigger\"},"
+            "\"c2\":{\"type\":\"action\",\"ownerUri\":\"homey:manager:flow\",\"id\":\"programmatic_trigger\"}}},"
+            "\"b2\":{\"id\":\"b2\",\"name\":\"Adv action only\",\"enabled\":true,\"cards\":{"
+            "\"c1\":{\"type\":\"action\",\"ownerUri\":\"homey:manager:flow\",\"id\":\"programmatic_trigger\"}}}}";
+        n = hy_parse_flows(old_adv, sizeof old_adv - 1, 1, f, 0, HY_MAX_FLOW);
+        CHECK(n == 1 && !strcmp(f[0].name, "Adv old") && f[0].advanced);
+    }
+
     if (fails) { fprintf(stderr, "%d check(s) failed\n", fails); return 1; }
     printf("homey_parse_test: all checks passed\n");
     return 0;
