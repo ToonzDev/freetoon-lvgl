@@ -46,6 +46,7 @@ extern lv_obj_t * screen_zwave_sim_repeater(void);   /* screen_zwave.c (SIM) */
 #include "wastecollection.h"
 #include "homewizard.h"
 #include "energy.h"
+#include "energy_loggers.h"
 #include "meteradapter.h"
 #include "inbox.h"
 #include "tile_news.h"
@@ -1882,7 +1883,7 @@ SIM_WIN(open_heating_modal)      SIM_WIN(open_presets_modal)       SIM_WIN(open_
 SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_otbridge_modal)     SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
-SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
+SIM_WIN(open_sources_modal)      SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
 /* The Agenda add and edit windows, on top of the Agenda window (as from its buttons). Edit: a link calendar. */
 extern void open_cal_add_modal(lv_event_t * e);
 extern void open_cal_edit_modal(int feed);
@@ -2045,6 +2046,7 @@ static const sim_screen_t SCREENS[] = {
     { "win_presets",      sim_win_open_presets_modal,      SCR_WINDOW, NULL },
     { "win_vent_homey",   sim_win_open_vent_homey_modal,   SCR_WINDOW, NULL },
     { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
+    { "win_sources",      sim_win_open_sources_modal,      SCR_WINDOW, NULL },
     { "win_ha",           sim_win_open_ha_entities_modal,  SCR_WINDOW, NULL },
     { "win_mqtt",         sim_win_open_mqtt_modal,         SCR_WINDOW, NULL },
     { "win_formgrid",     sim_win_formgrid,                SCR_WINDOW, NULL },
@@ -2280,6 +2282,7 @@ static lv_obj_t * wt_find_label(lv_obj_t * o, const char * text) {
 }
 static int wt_same(lv_color_t a, uint32_t hex) { return lv_color_to32(a) == lv_color_to32(lv_color_hex(hex)); }
 extern void open_ha_entities_modal(lv_event_t * e);
+extern void open_sources_modal(lv_event_t * e);
 
 static int sim_wintest(const char * dir) {
     settings.home_light_mode = 0;
@@ -3072,6 +3075,7 @@ extern lv_obj_t * settings_devices_sim_hue_obj(int which);
 extern void       settings_devices_sim_hue_save(void);
 extern lv_obj_t * settings_clients_sim_obj(int which);
 extern lv_obj_t * settings_integrations_sim_ha_obj(int which);
+extern lv_obj_t * settings_integrations_sim_src_obj(int val, int which);
 static lv_obj_t * ct_top_x(int * pages);   /* closetest: the X of the topmost page */
 extern lv_obj_t * cur_modal;
 static int fo_n, fo_fail;
@@ -3957,6 +3961,45 @@ static int sim_formstest(const char * dir) {
     screen_settings_close_modals();
     pump(20);
     settings.ha_host[0] = 0;
+
+    /* ---- Bron per waarde ---- */
+    {
+        settings_t keep = settings;
+        settings.energy_source = 1; settings.src_power = settings.src_elec = settings.src_gas = 0;
+        settings.enable_p1_elec = 1; snprintf(settings.p1_elec_host, sizeof settings.p1_elec_host, "192.168.1.30");
+        settings.p1esp_host[0] = 0; settings.enable_ha = 1;
+        snprintf(settings.ha_power_entity, sizeof settings.ha_power_entity, "sensor.p");
+        snprintf(settings.ha_gas_entity, sizeof settings.ha_gas_entity, "sensor.g");
+        snprintf(settings.ha_elec_t1_entity, sizeof settings.ha_elec_t1_entity, "sensor.t1");
+        settings.ha_elec_t2_entity[0] = 0;
+        fo_open(open_sources_modal);
+        fo_layout("sources"); fo_cut_check("sources");
+        fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "no scrolling needed (also on a Toon 1)", "sources");
+        lv_obj_t * dp = settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 0), * de = settings_integrations_sim_src_obj(ENERGY_VAL_ELEC, 0);
+        fo_check(lv_dropdown_get_option_cnt(dp) == 4 && lv_dropdown_get_selected(dp) == 0,
+                 "power: automatic, adapter, HomeWizard and HA are listed (no ESPHome host)", "sources");
+        fo_check(lv_dropdown_get_option_cnt(de) == 3, "counters: HA is not listed with one of its two sensors", "sources");
+        fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 1)), "HomeWizard P1"),
+                 "automatic shows the source it follows", "sources");
+        settings.enable_ha = 0;        /* a pick must not start the HA client in the test */
+        lv_dropdown_set_selected(dp, 3); lv_event_send(dp, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
+        fo_check(settings.src_power == 4 && settings.src_elec == 0 && settings.src_gas == 0, "picking HA for the power changes only the power", "sources");
+        fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 1)), "Home Assistant") &&
+                 !strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 2)), "--"),
+                 "a picked source that is off shows no value (no silent fallback)", "sources");
+        settings_t saved = settings;
+        settings.src_power = 0; settings_load();
+        fo_check(settings.src_power == 4, "the pick is kept over a restart", "sources");
+        settings = saved;
+        fo_open(open_sources_modal);   /* HA is off now: the pick stays listed */
+        dp = settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 0);
+        fo_check(lv_dropdown_get_option_cnt(dp) == 4 && lv_dropdown_get_selected(dp) == 3, "the chosen source stays listed when it is switched off", "sources");
+        lv_dropdown_set_selected(dp, 0); lv_event_send(dp, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
+        fo_check(settings.src_power == 0, "back to automatic", "sources");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sources.ppm", dir); dump_ppm(p); }
+        screen_settings_close_modals(); pump(20);
+        settings = keep; settings_save();
+    }
 
     /* ---- the other ui_form windows: layout only ---- */
     fo_open(open_domoticz);            fo_layout("domoticz");

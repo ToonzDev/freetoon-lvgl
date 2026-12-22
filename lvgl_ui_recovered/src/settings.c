@@ -622,6 +622,9 @@ void settings_load(void) {
             snprintf(settings.domoticz_pass, sizeof settings.domoticz_pass, "%s", v);
         else if (strcmp(k, "enable_zwave")    == 0) settings.enable_zwave = iv;
         else if (strcmp(k, "energy_source")   == 0) settings.energy_source = iv;
+        else if (strcmp(k, "src_power")       == 0) settings.src_power = (iv < 0 || iv > 4) ? 0 : iv;
+        else if (strcmp(k, "src_elec")        == 0) settings.src_elec  = (iv < 0 || iv > 4) ? 0 : iv;
+        else if (strcmp(k, "src_gas")         == 0) settings.src_gas   = (iv < 0 || iv > 4) ? 0 : iv;
         else if (strcmp(k, "p1esp_host")      == 0) snprintf(settings.p1esp_host, sizeof settings.p1esp_host, "%s", v);
         else if (strcmp(k, "ha_power_entity") == 0) snprintf(settings.ha_power_entity, sizeof settings.ha_power_entity, "%s", v);
         else if (strcmp(k, "ha_gas_entity")   == 0) snprintf(settings.ha_gas_entity, sizeof settings.ha_gas_entity, "%s", v);
@@ -1479,6 +1482,9 @@ static void settings_write_file(void) {
     fprintf(f, "domoticz_pass=%s\n",   settings.domoticz_pass);
     fprintf(f, "enable_zwave=%d\n",    settings.enable_zwave);
     fprintf(f, "energy_source=%d\n",   settings.energy_source);
+    fprintf(f, "src_power=%d\n",       settings.src_power);
+    fprintf(f, "src_elec=%d\n",        settings.src_elec);
+    fprintf(f, "src_gas=%d\n",         settings.src_gas);
     if (settings.p1esp_host[0])      fprintf(f, "p1esp_host=%s\n", settings.p1esp_host);
     if (settings.ha_power_entity[0]) fprintf(f, "ha_power_entity=%s\n", settings.ha_power_entity);
     if (settings.ha_gas_entity[0])   fprintf(f, "ha_gas_entity=%s\n", settings.ha_gas_entity);

@@ -365,6 +365,8 @@ Waar komt je stroom- en gasverbruik vandaan?
 
 Zet in de HomeWizard Energy-app per apparaat **Lokale API** aan, en geef het apparaat een vast IP-adres in je router.
 
+**Bron per waarde → Bronnen kiezen** laat je stroom nu, de stroommeter en gas elk een eigen bron geven, bijvoorbeeld de stroom van nu uit Home Assistant en de meterstanden van de meteradapter. **Automatisch** volgt de energiebron. Je ziet per waarde welke bron gebruikt wordt en wat die nu meldt; alleen ingestelde bronnen staan in de lijst. Valt een gekozen bron uit, dan pakt FreeToon geen andere. Na een wissel begint "vandaag" opnieuw. Op een client-Toon staat deze keuze er niet: die toont de waarden van zijn master.
+
 **Energiegeschiedenis → Controleren / herstellen** repareert de geschiedenis als die na een meterwissel niet klopt.
 
 ### Water

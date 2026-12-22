@@ -31,6 +31,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include "gas_rewrite.h"
+#include "energy_loggers.h"   /* the source of each value */
 #include "gas_flow.h"
 
 hw_state_t hw_state = {0};
@@ -703,7 +704,7 @@ static void push_to_rrd(void) {
     if (b5 != last_5min) {
         last_5min = b5;
         /* Flow archives — 5-minute live values from HomeWizard. */
-        if (hw_state.connected_p1)
+        if (hw_state.connected_p1 && ENERGY_HW_WRITES(ENERGY_VAL_POWER))
             hist_put("elec_flow",  "5min", b5, hw_state.power_w);
         if (hw_state.connected_water)
             hist_put("water_flow", "5min", b5, hw_state.water_lpm);
@@ -713,7 +714,7 @@ static void push_to_rrd(void) {
          * ESPHome P1 (2) or Home Assistant (3) keeps gas_flow as it was */
         long gbin; double lph;
         if (gas_flow_take(&s_gas_flow, now, &gbin, &lph) && hw_state.connected_p1 &&
-            settings.energy_source == 1)
+            ENERGY_SOURCE_OF(ENERGY_VAL_GAS) == ENERGY_SRC_HOMEWIZARD)
             hist_put("gas_flow", "5min", gbin, lph);
     }
     if (bh != last_hour) {
@@ -723,13 +724,15 @@ static void push_to_rrd(void) {
            Wh for electricity, m³x1000 for gas). Only with the HomeWizard
            P1 as energy source: with another source it would fight that
            source (or hcb_rrd's meter adapter sampling) for the same bins. */
-        if (hw_state.connected_p1 && settings.energy_source == 1) {
+        if (hw_state.connected_p1 && ENERGY_SOURCE_OF(ENERGY_VAL_ELEC) == ENERGY_SRC_HOMEWIZARD) {
             if (s_tariff_ok) {                   /* after the one-time repair above */
                 hist_put("elec_quantity_nt", "5yrhours", bh,
                          hw_state.kwh_import_t2 * 1000.0);   /* tariff 2 = normal */
                 hist_put("elec_quantity_lt", "5yrhours", bh,
                          hw_state.kwh_import_t1 * 1000.0);   /* tariff 1 = low (dal) */
             }
+        }
+        if (hw_state.connected_p1 && ENERGY_SOURCE_OF(ENERGY_VAL_GAS) == ENERGY_SRC_HOMEWIZARD) {
             hist_put("gas_quantity",     "5yrhours", bh,
                      hw_state.gas_m3 * 1000.0);
             /* refused until hcb_rrd's own sample at +60 s: again at +90 s (gas_rewrite.h) */
@@ -748,13 +751,15 @@ static void push_to_rrd(void) {
         last_day = bd;
         /* Daily cumulative — same value rolled into the daily archive
            for the long-term graphs. */
-        if (hw_state.connected_p1) {
+        if (hw_state.connected_p1 && ENERGY_HW_WRITES(ENERGY_VAL_ELEC)) {
             if (s_tariff_ok) {                   /* after the one-time repair above */
                 hist_put("elec_quantity_nt", "10yrdays", bd,
                          hw_state.kwh_import_t2 * 1000.0);   /* tariff 2 = normal */
                 hist_put("elec_quantity_lt", "10yrdays", bd,
                          hw_state.kwh_import_t1 * 1000.0);   /* tariff 1 = low (dal) */
             }
+        }
+        if (hw_state.connected_p1 && ENERGY_HW_WRITES(ENERGY_VAL_GAS)) {
             hist_put("gas_quantity",     "10yrdays", bd,
                      hw_state.gas_m3 * 1000.0);
         }
@@ -855,7 +860,7 @@ static void * hw_thread(void * arg) {
         /* Feed NILM at most every 5 s (so every 6 s with the 2 s tick) from the
          * cached P1 reading (P1 HTTP poll stays at 10 s to avoid exhausting its
          * lwIP TIME_WAIT PCBs). */
-        if (settings.energy_source == 1 && hw_state.connected_p1) {
+        if (ENERGY_SOURCE_OF(ENERGY_VAL_POWER) == ENERGY_SRC_HOMEWIZARD && hw_state.connected_p1) {
             time_t now = time(NULL);
             if (now - last_nilm_s >= 5) {
                 meteradapter_on_flow(hw_state.power_w);

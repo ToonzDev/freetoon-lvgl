@@ -23,7 +23,9 @@
  * changed reading is first seen (gas_flow_feed_polled). rrd_push.c points the
  * loggers written here at "placeholder", so the meter adapter does not
  * compete; energy_loggers.h decides which, for both. With Home Assistant the
- * others stay with the meter adapter. Not on a client Toon (it reads its master's history).
+ * others stay with the meter adapter. The power, the counters and the gas can
+ * each have another source (energy_value_source): each is read from its own,
+ * and starts over when that changes. Not on a client Toon (it reads its master's history).
  */
 #include "energy_rrd.h"
 #include "hist.h"
@@ -35,6 +37,7 @@
 #include "gas_rewrite.h"
 #include <pthread.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -44,71 +47,88 @@ static long bin_5min(long ts) { return ts - (ts % 300); }
 static long bin_hour(long ts) { return ts - (ts % 3600); }
 static long bin_day(long ts)  { return ts - (ts % 86400); }
 
+/* What the sources give now; 0 / have_power 0 = not available. */
 typedef struct {
-    int    ok;             /* the chosen source answers */
-    double power_w;        /* NAN-free: only used when have_power */
+    double power_w;        /* only used when have_power */
     int    have_power;
-    double kwh_t1, kwh_t2; /* import counters, 0 = not available */
-    double gas_m3;         /* 0 = not available */
+    double kwh_t1, kwh_t2; /* import counters */
+    double gas_m3;
 } reading_t;
 
-static int read_source(int src, reading_t * r) {
-    r->ok = r->have_power = 0;
+/* Each value from its own source; a HomeWizard's or the adapter's stay empty
+ * (homewizard.c and hcb_rrd write those). */
+static void read_sources(const int src[3], reading_t * r) {
+    r->have_power = 0;
     r->power_w = r->kwh_t1 = r->kwh_t2 = r->gas_m3 = 0;
-    if (src == 2) {
-        if (!p1esp_state.connected) return 0;
-        r->ok = 1;
+    int esp = p1esp_state.connected, ha = settings.enable_ha;
+    if (src[ENERGY_VAL_POWER] == ENERGY_SRC_ESPHOME && esp) {
         r->power_w = p1esp_state.power_w;
         r->have_power = 1;
+    } else if (src[ENERGY_VAL_POWER] == ENERGY_SRC_HA && ha) {
+        r->power_w = ha_state.energy_power_w;
+        r->have_power = ha_state.have_power;
+    }
+    if (src[ENERGY_VAL_ELEC] == ENERGY_SRC_ESPHOME && esp) {
         r->kwh_t1 = p1esp_state.kwh_import_t1;
         r->kwh_t2 = p1esp_state.kwh_import_t2;
-        r->gas_m3 = p1esp_state.gas_m3;
-    } else if (src == 3) {
-        if (!settings.enable_ha || (!ha_state.have_power && !ha_state.have_gas &&
-                                    !ha_state.have_elec_t1 && !ha_state.have_elec_t2)) return 0;
-        r->ok = 1;
-        r->have_power = ha_state.have_power;
-        r->power_w = ha_state.energy_power_w;
-        r->gas_m3 = ha_state.have_gas ? ha_state.energy_gas_m3 : 0;
+    } else if (src[ENERGY_VAL_ELEC] == ENERGY_SRC_HA && ha) {
         r->kwh_t1 = ha_state.have_elec_t1 ? ha_state.elec_t1_wh / 1000.0 : 0;
         r->kwh_t2 = ha_state.have_elec_t2 ? ha_state.elec_t2_wh / 1000.0 : 0;
     }
-    return r->ok;
+    if (src[ENERGY_VAL_GAS] == ENERGY_SRC_ESPHOME && esp)     r->gas_m3 = p1esp_state.gas_m3;
+    else if (src[ENERGY_VAL_GAS] == ENERGY_SRC_HA && ha)      r->gas_m3 = ha_state.have_gas ? ha_state.energy_gas_m3 : 0;
 }
 
 static void * energy_rrd_thread(void * arg) {
     (void)arg;
-    long last_5min = 0, last_hour = 0, last_day = 0;
-    int last_src = -1;
+    /* the last bin written, per value */
+    long flow_5min = 0, elec_hour = 0, elec_day = 0, gas_hour = 0, gas_day = 0;
+    int last[3] = { -1, -1, -1 };
     gas_flow_t flow = {0};
     gas_rewrite_t rewrite = {0};
     double seen_m3 = 0; long seen_at = 0;
 
     for (;;) {
         sleep(TICK_S);
-        int src = settings.energy_source;
-        if (src != last_src) {             /* source switched: start over */
-            last_src = src;
-            last_5min = last_hour = last_day = 0;
+        const energy_loggers_cfg_t own = ENERGY_LOGGERS_CFG();
+        int src[3];
+        for (int v = 0; v < 3; v++) src[v] = energy_value_source(&own, v);
+        /* source switched: that value starts over */
+        if (src[ENERGY_VAL_POWER] != last[ENERGY_VAL_POWER]) flow_5min = 0;
+        if (src[ENERGY_VAL_ELEC]  != last[ENERGY_VAL_ELEC])  elec_hour = elec_day = 0;
+        if (src[ENERGY_VAL_GAS]   != last[ENERGY_VAL_GAS]) {
+            gas_hour = gas_day = 0;
             gas_flow_t z = {0}; flow = z;
             gas_rewrite_done(&rewrite);
             seen_m3 = 0; seen_at = 0;
         }
-        if (src != 2 && src != 3) continue;
+        memcpy(last, src, sizeof last);
+
         reading_t r;
-        if (!read_source(src, &r)) continue;
+        read_sources(src, &r);
         /* only the loggers rrd_push.c takes away from the meter adapter */
-        const energy_loggers_cfg_t own = ENERGY_LOGGERS_CFG();
         if (!energy_logger_is_ours(&own, "elec_flow")) r.have_power = 0;
         if (!energy_logger_is_ours(&own, "elec_quantity_nt")) r.kwh_t1 = r.kwh_t2 = 0;
         if (!energy_logger_is_ours(&own, "gas_quantity")) r.gas_m3 = 0;
 
         long now = (long)time(NULL);
         long b5 = bin_5min(now), bh = bin_hour(now), bd = bin_day(now);
+        int have_elec = r.kwh_t1 > 0 || r.kwh_t2 > 0;
 
-        if (b5 != last_5min) {
-            last_5min = b5;
-            if (r.have_power) hist_put("elec_flow", "5min", b5, r.power_w);
+        if (r.have_power && b5 != flow_5min) {
+            flow_5min = b5;
+            hist_put("elec_flow", "5min", b5, r.power_w);
+        }
+
+        if (have_elec && bh != elec_hour) {
+            elec_hour = bh;
+            if (r.kwh_t2 > 0) hist_put("elec_quantity_nt", "5yrhours", bh, r.kwh_t2 * 1000.0); /* t2 = normal */
+            if (r.kwh_t1 > 0) hist_put("elec_quantity_lt", "5yrhours", bh, r.kwh_t1 * 1000.0); /* t1 = low */
+        }
+        if (have_elec && bd != elec_day) {
+            elec_day = bd;
+            if (r.kwh_t2 > 0) hist_put("elec_quantity_nt", "10yrdays", bd, r.kwh_t2 * 1000.0);
+            if (r.kwh_t1 > 0) hist_put("elec_quantity_lt", "10yrdays", bd, r.kwh_t1 * 1000.0);
         }
 
         if (r.gas_m3 > 0) {
@@ -116,27 +136,19 @@ static void * energy_rrd_thread(void * arg) {
             long gbin; double lph;
             if (gas_flow_take(&flow, now, &gbin, &lph))
                 hist_put("gas_flow", "5min", gbin, lph);
-        }
-
-        if (bh != last_hour) {
-            last_hour = bh;
-            if (r.kwh_t2 > 0) hist_put("elec_quantity_nt", "5yrhours", bh, r.kwh_t2 * 1000.0); /* t2 = normal */
-            if (r.kwh_t1 > 0) hist_put("elec_quantity_lt", "5yrhours", bh, r.kwh_t1 * 1000.0); /* t1 = low */
-            if (r.gas_m3 > 0) {
+            if (bh != gas_hour) {
+                gas_hour = bh;
                 hist_put("gas_quantity", "5yrhours", bh, r.gas_m3 * 1000.0);
                 gas_rewrite_arm(&rewrite, bh, r.gas_m3 * 1000.0);
+            }
+            if (bd != gas_day) {
+                gas_day = bd;
+                hist_put("gas_quantity", "10yrdays", bd, r.gas_m3 * 1000.0);
             }
         }
         if (gas_rewrite_due(&rewrite, now)) {
             hist_put("gas_quantity", "5yrhours", rewrite.bin, rewrite.value);
             gas_rewrite_done(&rewrite);
-        }
-
-        if (bd != last_day) {
-            last_day = bd;
-            if (r.kwh_t2 > 0) hist_put("elec_quantity_nt", "10yrdays", bd, r.kwh_t2 * 1000.0);
-            if (r.kwh_t1 > 0) hist_put("elec_quantity_lt", "10yrdays", bd, r.kwh_t1 * 1000.0);
-            if (r.gas_m3 > 0) hist_put("gas_quantity", "10yrdays", bd, r.gas_m3 * 1000.0);
         }
     }
     return NULL;

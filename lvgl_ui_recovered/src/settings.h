@@ -613,6 +613,12 @@ typedef struct {
      * 0 = the connection (elec_max_w), the default. A lower value makes ordinary use show: a 2200 W
      * fryer on 3000 W turns the bar orange. energy_bar_full_w(). Appended at the end (plugin ABI). */
     int  dim_power_full_w;
+    /* The energy source per value (Settings > Integraties > Bron per waarde): 0 = automatic, follow
+     * energy_source; 1 + energy_source's number = always that source (1 meter adapter, 2 HomeWizard
+     * P1, 3 ESPHome P1, 4 Home Assistant). Read through energy_loggers.h. Appended at the end. */
+    int  src_power;             /* power now and elec_flow */
+    int  src_elec;              /* the electricity counters and their history */
+    int  src_gas;               /* the gas counter, gas_flow and their history */
 } settings_t;
 
 #define FORECAST_AUTO   0
