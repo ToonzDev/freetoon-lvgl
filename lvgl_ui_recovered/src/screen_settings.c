@@ -700,8 +700,8 @@ static void fill_group(int g) {
             tile_st(tr("Geluid", "Sound"),      tr("berichten, deurbel", "messages, doorbell"),            open_sound_modal, settings.sound_enabled ? 1 : 0);
         }
         sec("Software", "Software");
-        tile(tr("UI-modus", "UI mode"),
-             platform_is_retoon() ? "FreeToon/ReToon" : "FreeToon/ReToon/qt-gui",                       open_uimode_modal);
+        tile(tr("Stijl en systeem", "Style and system"),
+             tr("scherm en software", "screen and software"),                         open_uimode_modal);
         tile("Update",                       tr("versie & bijwerken", "version & update"),              open_about_modal);
         tile(tr("UI herstarten", "Restart UI"), tr("UI of Toon herstarten", "restart UI or Toon"),      open_restart_confirm);
         break;

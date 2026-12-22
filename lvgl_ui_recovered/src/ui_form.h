@@ -244,6 +244,7 @@ lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, 
 int  ui_form_stepper_get(lv_obj_t * stepper);
 void ui_form_stepper_set(lv_obj_t * stepper, int v);               /* does not send the event */
 void ui_form_stepper_step(lv_obj_t * stepper, int delta);          /* as a tap on - (-1) or + (+1) */
+void ui_form_stepper_cfg(lv_obj_t * stepper, int step, int tenths);    /* a step of more than 1; the value in tenths (200 = 20.0, fmt "%d.%d") */
 
 /* Dim and disable a block (group card, field, button) and everything in it, or bring it back. */
 void ui_form_enable(lv_obj_t * obj, int enable);

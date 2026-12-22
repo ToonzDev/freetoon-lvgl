@@ -282,6 +282,7 @@ everything usable again; the selected tab is the one that was selected before.
 | Numbered steps (how to make an API key) | `ui_form_steps(f, span, texts, n)` | `ui_form.c` |
 | A choice from a few fixed values (wait times, scale): n equal buttons, label above | `ui_form_choice()`; read with `ui_form_modes_get()`; dim with `ui_form_enable(lv_obj_get_parent(strip), on)` | `ui_form.c` |
 | A slider that only stops at allowed values, with a tick per stop and the text of the stop at the right | `ui_form_stops()` | `ui_form.c` |
+| A number with many steps (an hour, a temperature): a - button, the value and a + button; a held button repeats | `ui_form_stepper()` (+ `ui_form_stepper_cfg(step, tenths)` for 0.5 steps shown as 20.5); read with `ui_form_stepper_get()` | `ui_form.c` |
 | A switch row with a one-line subtitle under its label | `ui_form_toggle_sub()` | `ui_form.c` |
 | A label with a small button at the right (Klok Studio "Instellen") | `ui_form_row_button()` | `ui_form.c` |
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
@@ -373,6 +374,25 @@ A setting that only makes sense at a few values (a wait time, a brightness in st
 free slider or an input box: up to 8 values are buttons (`ui_form_choice`), more are a slider with stops
 (`ui_form_stops`, a tick per stop). A stored value that is not one of the stops is kept until the user taps
 a button (no button lit) or drags the slider (the slider stands on the nearest stop).
+
+### Quiet hours (rule, 21 Dec 2026; Geluid and Meldingen)
+A block "Stille uren voor <wat>" has a switch "Stille uren gebruiken" and, under it, **Van** and **Tot** as `ui_form_stepper`
+(an hour, 23:00 is followed by 00:00). Switched off, the two steppers are greyed and the times are kept. The block is the same
+in both windows; it shows Van and Tot side by side when it is as wide as the form, and one under the other in a half block.
+No explanation text: the switch and the two times say it. Notifications keep `notify_quiet_from/to` and have a new
+`notify_quiet_on` (-1 = not set: on when the two times differ, which is how it worked before).
+
+### Choosing from a list that is long or comes from outside (rule, 21 Dec 2026)
+A drop-down is not used on a Toon (small, hard to scroll). A choice from a few fixed values is `ui_form_choice` (buttons); a choice
+from a list the Toon does not know beforehand (the Homey relays, a place) is a read-only field with a **Kiezen** / **Zoeken**
+button that opens a list on its own screen; a tap on a row picks it. Examples: Ventilatie via Homey (relay 1 and 2), Weer > Plaats.
+
+### Screen style and operating system (21 Dec 2026)
+The window **Stijl en besturingssysteem** (tile "Stijl en systeem") has three cards with a small screenshot (Tegel-stijl, Oude
+Toon-stijl and the original Toon screen, on ReToon the ReToon screen), a block **Besturingssysteem** (Eneco original or ReToon)
+and a block **Bootkiezer** with a drawing of the boot picker. The style popups are the ones the Scherm window had ("Ga naar Oude
+Toon-stijl?"). The screenshots are in `docs/ui-polish/thumbs/`; `tools/gen_ui_thumbs.py` turns them into `ui_thumbs.c` (indexed
+images, about 14 KB each on a Toon 1).
 
 ### Greyed because of a switch above (rule, 18 Dec 2026)
 What depends on a switch is greyed with `ui_form_enable()` (one opacity on the block plus an invisible object that swallows taps; it never sets LV_STATE_DISABLED on every control inside, which makes all their theme transitions run at once and flicker; ask `ui_form_is_off()` whether a control is dimmed), not hidden: auto-dim off greys its wait time, return

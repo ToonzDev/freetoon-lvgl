@@ -1893,6 +1893,43 @@ static void prep_cal_feed(void) {
 static lv_obj_t * sim_win_cal_edit(void) {
     lv_obj_t * s = screen_settings_create(); open_calendar_modal(NULL); open_cal_edit_modal(1); sim_win_scroll(); return s;
 }
+extern void settings_weather_sim_tab(int i);
+extern void open_weather_picker(lv_event_t * e);
+static lv_obj_t * sim_win_weather_place(void) {
+    lv_obj_t * s = screen_settings_create(); open_weather_modal(NULL); settings_weather_sim_tab(1); return s;
+}
+static lv_obj_t * sim_win_weather_picker(void) {
+    lv_obj_t * s = screen_settings_create();
+    snprintf(settings.weather_location, sizeof settings.weather_location, "Utrecht");
+    open_weather_modal(NULL); settings_weather_sim_tab(1); open_weather_picker(NULL); return s;
+}
+/* The small windows with the function switched on (the plain win_* shows them off, so dimmed), and Ventilatie via Homey with
+ * a few fake Homey switches. */
+#include "homey.h"
+extern void open_vent_homey_modal(lv_event_t * e);
+static lv_obj_t * sim_win_sound_on(void)  { settings.sound_enabled = 1; lv_obj_t * s = screen_settings_create(); open_sound_modal(NULL); return s; }
+static lv_obj_t * sim_win_notify_on(void) {
+    settings.notify_enabled = 1; snprintf(settings.notify_token, sizeof settings.notify_token, "k7Qp2xN9vB3m");
+    lv_obj_t * s = screen_settings_create(); open_notify_modal(NULL); return s;
+}
+static lv_obj_t * sim_win_vent_homey_on(void) {
+    static const char * const nm[5] = { "Boiler", "Tuinverlichting", "Ventilatie laag", "Ventilatie hoog", "Wasmachine" };
+    memset(&homey_state, 0, sizeof homey_state);
+    for (int i = 0; i < 5; i++) {
+        hy_dev_t * d = &homey_state.dev[i];
+        snprintf(d->id, sizeof d->id, "dev%d", i); snprintf(d->name, sizeof d->name, "%s", nm[i]);
+        d->ncap = 1; snprintf(d->cap[0].id, sizeof d->cap[0].id, "onoff"); d->cap[0].setable = 1; d->cap[0].getable = 1;
+    }
+    homey_state.ndev = 5;
+    settings.enable_homey = 1; settings.vent_homey = 1;
+    snprintf(settings.vent_hy_r1, sizeof settings.vent_hy_r1, "dev2"); snprintf(settings.vent_hy_r2, sizeof settings.vent_hy_r2, "dev3");
+    settings.vent_hy_low = 1; settings.vent_hy_high = 3;
+    lv_obj_t * s = screen_settings_create(); open_vent_homey_modal(NULL); return s;
+}
+extern void open_vh_pick_sim(void);
+static lv_obj_t * sim_win_vent_homey_pick(void) {
+    lv_obj_t * s = sim_win_vent_homey_on(); open_vh_pick_sim(); return s;
+}
 extern void screen_settings_open_tile_slot_single_modal(int slot);
 static lv_obj_t * sim_win_slot(void) {
     lv_obj_t * s = screen_settings_create(); screen_settings_open_tile_slot_single_modal(0); return s;
@@ -1968,6 +2005,12 @@ static const sim_screen_t SCREENS[] = {
     { "win_display",      sim_win_open_display_modal,      SCR_WINDOW, NULL },
     { "win_vnc",          sim_win_open_vnc_modal,          SCR_WINDOW, NULL },
     { "win_weather",      sim_win_open_weather_modal,      SCR_WINDOW, NULL },
+    { "win_weather_place", sim_win_weather_place,           SCR_WINDOW, NULL },
+    { "win_sound_on",     sim_win_sound_on,                SCR_WINDOW, NULL },
+    { "win_notify_on",    sim_win_notify_on,               SCR_WINDOW, NULL },
+    { "win_vent_homey_on", sim_win_vent_homey_on,          SCR_WINDOW, NULL },
+    { "win_vent_homey_pick", sim_win_vent_homey_pick,      SCR_WINDOW, NULL },
+    { "win_weather_picker", sim_win_weather_picker,         SCR_WINDOW, NULL },
     { "win_waste",        sim_win_open_waste_modal,        SCR_WINDOW, NULL },
     { "win_heating",      sim_win_open_heating_modal,      SCR_WINDOW, NULL },
     { "win_presets",      sim_win_open_presets_modal,      SCR_WINDOW, NULL },
@@ -2307,6 +2350,23 @@ static void st_shot(const char * dir, const char * name) {
     snprintf(p, sizeof p, "%s/settingstest_%s.ppm", dir, name);
     dump_ppm(p);
 }
+/* 1 when a label cuts its text (shows "..." or is clipped): a title, a caption or a block text that shows "scherm en ..."
+ * instead of the whole text. Used by settingstest (the tiles) and formstest (every window). */
+static int label_text_cut(lv_obj_t * l) {
+    if (!lv_obj_check_type(l, &lv_label_class)) return 0;
+    lv_label_t * lb = (lv_label_t *)l;
+    if (lb->long_mode == LV_LABEL_LONG_DOT)             /* LVGL keeps the length of the whole text in dot_end while the dots are shown */
+        return lb->dot_end != 0xFFFFFFFF;
+    if (lb->long_mode != LV_LABEL_LONG_CLIP) return 0;
+    const char * txt = lv_label_get_text(l);
+    if (!txt || !txt[0]) return 0;
+    lv_point_t sz;
+    const lv_font_t * fnt = lv_obj_get_style_text_font(l, LV_PART_MAIN);
+    lv_txt_get_size(&sz, txt, fnt, lv_obj_get_style_text_letter_space(l, LV_PART_MAIN), lv_obj_get_style_text_line_space(l, LV_PART_MAIN),
+                    LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return sz.x > lv_obj_get_width(l);
+}
+
 static void st_check_view(const char * view) {
     lv_obj_t * pane = screen_settings_sim_pane();
     st_check(pane && lv_obj_is_valid(pane), "the pane exists", view);
@@ -2317,7 +2377,7 @@ static void st_check_view(const char * view) {
     lv_coord_t pw = lv_area_get_width(&pa);
     uint32_t n = lv_obj_get_child_cnt(pane);
     int tiles = 0, bad_size = 0, outside = 0, overlap = 0, no_title = 0, lone_head = 0, unpainted = 0;
-    int off_centre = 0;
+    int off_centre = 0, cut_text = 0;
     lv_coord_t first_tile_y = -1;
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t * o = lv_obj_get_child(pane, i);
@@ -2346,6 +2406,13 @@ static void st_check_view(const char * view) {
         lv_obj_t * t = lv_obj_get_child_cnt(o) > 0 ? lv_obj_get_child(o, 0) : NULL;
         if (!t || !lv_obj_check_type(t, &lv_label_class) || !lv_label_get_text(t)[0] || lv_obj_get_width(t) <= 0) no_title++;
         if (first_tile_y < 0) first_tile_y = a.y1;
+        for (uint32_t k = 0; k < lv_obj_get_child_cnt(o) && k < 2; k++) {       /* title, caption: whole, no \"...\" */
+            lv_obj_t * lb = lv_obj_get_child(o, k);
+            if (label_text_cut(lb)) {
+                cut_text++;
+                fprintf(stderr, "[settingstest] cut off in %s: '%s'\n", view, lv_label_get_text(lb));
+            }
+        }
         /* title and caption sit as one block in the middle: as much space above as below */
         lv_obj_t * cap = lv_obj_get_child_cnt(o) > 1 ? lv_obj_get_child(o, 1) : NULL;
         if (t && cap) {
@@ -2374,6 +2441,8 @@ static void st_check_view(const char * view) {
     st_check(lone_head == 0, m, view);
     snprintf(m, sizeof m, "every tile on screen is drawn (%d not)", unpainted);
     st_check(unpainted == 0, m, view);
+    snprintf(m, sizeof m, "no title or caption of a tile is cut off with dots (%d cut)", cut_text);
+    st_check(cut_text == 0, m, view);
     snprintf(m, sizeof m, "title and caption are centred in every tile (%d not)", off_centre);
     st_check(off_centre == 0, m, view);
     {   /* the first sidebar button starts level with the first row of tiles */
@@ -2948,6 +3017,19 @@ extern void       settings_calendar_sim_tab(int i);
 extern void       open_cal_add_modal(lv_event_t * e);
 extern void       open_cal_edit_modal(int feed);
 extern lv_obj_t * settings_vnc_sim_obj(int which);
+extern lv_obj_t * settings_presets_sim_obj(int i);
+extern void       settings_presets_sim_default(void);
+extern lv_obj_t * settings_notify_sim_obj(int which);
+extern void       settings_weather_sim_tab(int i);
+extern void       open_weather_picker(lv_event_t * e);
+extern void       open_vent_homey_modal(lv_event_t * e);
+extern void       open_sound_modal(lv_event_t * e);
+extern void       open_notify_modal(lv_event_t * e);
+extern void       open_presets_modal(lv_event_t * e);
+extern void       open_weather_modal(lv_event_t * e);
+extern void       open_uimode_modal(lv_event_t * e);
+extern int        notify_ext_quiet_now(void);
+extern lv_obj_t * settings_uimode_sim_obj(int which);
 extern void       settings_vnc_sim_click(int which);
 extern lv_obj_t * settings_display_sim_obj(int which);
 extern void       settings_display_sim_tab(int i);
@@ -2974,8 +3056,9 @@ static int fo_is_ctl(lv_obj_t * o) {
            lv_obj_check_type(o, &lv_btn_class) || lv_obj_check_type(o, &lv_switch_class);
 }
 static int fo_hidden(lv_obj_t * o) { return lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN); }
-static int g_fo_cards, g_fo_tight;
+static int g_fo_cards, g_fo_tight, g_fo_cut;
 static int g_fo_scroll_ok;         /* this window scrolls by design (OT Bridge: the result lines under the button) */     /* blocks seen / with too little room under their lowest control */
+static int g_fo_cut_ok;            /* this window cuts text by design (the ui_form gallery shows a label that must be cut) */
 static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap, lv_coord_t * maxy, lv_coord_t * maxx,
                     const char * view) {
     if (fo_hidden(o)) return;
@@ -3027,6 +3110,10 @@ static void fo_walk(lv_obj_t * o, lv_obj_t * body, int * outside, int * overlap,
             if (getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[formstest] sticks out %s: child %d,%d-%d,%d of %d,%d-%d,%d\n",
                                                     view, b.x1, b.y1, b.x2, b.y2, a.x1, a.y1, a.x2, a.y2);
         }
+        if (label_text_cut(c) && !fo_hidden(c)) {
+            g_fo_cut++;
+            fprintf(stderr, "[formstest] text cut off in %s: '%s'\n", view, lv_label_get_text(c));
+        }
         if (fo_is_ctl(c)) {
             for (uint32_t j = i + 1; j < n; j++) {
                 lv_obj_t * d = lv_obj_get_child(o, j);
@@ -3050,7 +3137,7 @@ static void fo_layout(const char * view) {
     lv_obj_update_layout(lv_scr_act());
     int outside = 0, overlap = 0;
     lv_coord_t maxy = 0, maxx = 0;
-    g_fo_cards = g_fo_tight = 0;
+    g_fo_cards = g_fo_tight = g_fo_cut = 0;
     fo_walk(body, body, &outside, &overlap, &maxy, &maxx, view);
     if (getenv("SIM_TEST_VERBOSE")) {
         lv_area_t ba; lv_obj_get_coords(body, &ba);
@@ -3060,6 +3147,8 @@ static void fo_layout(const char * view) {
     char m[96];
     snprintf(m, sizeof m, "every block has room under its lowest control (%d of %d tight)", g_fo_tight, g_fo_cards);
     fo_check(g_fo_tight == 0, m, view);
+    snprintf(m, sizeof m, "no text is cut off with dots (%d cut)", g_fo_cut);
+    fo_check(g_fo_cut == 0 || g_fo_cut_ok, m, view);
     snprintf(m, sizeof m, "nothing sticks out of its block (%d)", outside);
     fo_check(outside == 0, m, view);
     snprintf(m, sizeof m, "no two controls overlap (%d)", overlap);
@@ -3067,6 +3156,23 @@ static void fo_layout(const char * view) {
     snprintf(m, sizeof m, "it fits the screen%s (lowest %d of %d, widest %d of %d)", g_fo_scroll_ok ? " in width (it may scroll)" : " without scrolling",
              (int)maxy, DISP_VER, (int)maxx, DISP_HOR);
     fo_check((g_fo_scroll_ok || maxy <= DISP_VER) && maxx <= DISP_HOR, m, view);
+}
+/* Every label under o that cuts its text with dots or a clip (window, all its tabs). */
+static int fo_count_cut(lv_obj_t * o, const char * view) {
+    int n = 0;
+    if (label_text_cut(o)) { n++; fprintf(stderr, "[formstest] text cut off in %s: '%s'\n", view, lv_label_get_text(o)); }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) n += fo_count_cut(lv_obj_get_child(o, i), view);
+    return n;
+}
+static void fo_cut_check(const char * view) {
+    lv_obj_t * body = cur_modal ? lv_obj_get_child(cur_modal, 0) : NULL;
+    if (!body) { fo_check(0, "the window is open", view); return; }
+    lv_obj_update_layout(lv_scr_act());
+    pump(5);
+    char m[96];
+    int n = fo_count_cut(body, view);
+    snprintf(m, sizeof m, "no text is cut off with dots (%d cut)", n);
+    fo_check(n == 0, m, view);
 }
 static void fo_open(void (*fn)(lv_event_t *)) {
     screen_settings_close_modals();
@@ -3208,7 +3314,7 @@ static int sim_formstest(const char * dir) {
     for (int t = 0; t < 4; t++) {
         char v[40]; snprintf(v, sizeof v, "formgrid, tab %d", t);
         ui_form_gallery_tab(t); pump(5);
-        g_fo_scroll_ok = 1; fo_layout(v); g_fo_scroll_ok = 0;            /* the gallery is longer than the screen by design */
+        g_fo_scroll_ok = g_fo_cut_ok = 1; fo_layout(v); g_fo_scroll_ok = g_fo_cut_ok = 0;   /* the gallery is longer than the screen, and shows a cut label, by design */
     }
 
     /* ---- Agenda: the iCal links in settings (calendar.c), the list, Agenda toevoegen, Agenda aanpassen ---- */
@@ -3881,6 +3987,79 @@ static int sim_formstest(const char * dir) {
         settings.boiler_remote_host[0] = 0; settings.boiler_remote_sender[0] = 0;
         settings.boiler_remote_enabled = -1; settings.boiler_remote_role = -1;
     }
+    /* ---- the small screens: Voorkeurstemperaturen, Geluid, Meldingen, Weer, Stijl en systeem, Ventilatie via Homey ---- */
+    fo_open(open_presets_modal);       fo_layout("presets");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_presets.ppm", dir); dump_ppm(p); }
+    {
+        lv_obj_t * st = settings_presets_sim_obj(0);
+        fo_check(st != NULL, "presets: the - value + control of Comfort exists", "presets");
+        if (st) {
+            int v0 = ui_form_stepper_get(st);
+            ui_form_stepper_step(st, 1);
+            fo_check(ui_form_stepper_get(st) == v0 + 5, "presets: a tap on + is half a degree (5 tenths)", "presets");
+            ui_form_stepper_step(st, -1); ui_form_stepper_step(st, -1);
+            fo_check(ui_form_stepper_get(st) == v0 - 5, "presets: a tap on - is half a degree down", "presets");
+            settings_presets_sim_default();
+            fo_check(ui_form_stepper_get(settings_presets_sim_obj(0)) == 200 && ui_form_stepper_get(settings_presets_sim_obj(3)) == 150,
+                     "presets: Terug naar standaard gives 20.0 and 15.0 degrees", "presets");
+        }
+    }
+    fo_open(open_sound_modal);         fo_layout("sound");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sound.ppm", dir); dump_ppm(p); }
+    fo_check(settings_notify_sim_obj(3) && settings_notify_sim_obj(4), "sound: the quiet hours have a from and a to", "sound");
+    if (settings_notify_sim_obj(3)) {
+        ui_form_stepper_set(settings_notify_sim_obj(3), 23);
+        ui_form_stepper_step(settings_notify_sim_obj(3), 1);
+        fo_check(ui_form_stepper_get(settings_notify_sim_obj(3)) == 0 && settings.sound_quiet_from == 0,
+                 "sound: 23:00 and + wraps to 00:00 and is stored", "sound");
+    }
+    fo_open(open_notify_modal);        fo_layout("notify");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_notify.ppm", dir); dump_ppm(p); }
+    settings.notify_quiet_from = 0; settings.notify_quiet_to = 23; settings.notify_quiet_on = 0;
+    fo_check(notify_ext_quiet_now() == 0, "notify: with the quiet hours switched off nothing is quiet, whatever the times", "notify");
+    settings.notify_quiet_on = -1; settings.notify_quiet_from = settings.notify_quiet_to = 5;
+    fo_check(notify_ext_quiet_now() == 0, "notify: not set and two equal times (the old 'off') stays off", "notify");
+    settings.notify_quiet_on = -1; settings.notify_quiet_from = 23; settings.notify_quiet_to = 7;
+    fo_open(open_weather_modal);       fo_layout("weather, tab Tonen");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_weather0.ppm", dir); dump_ppm(p); }
+    settings_weather_sim_tab(1); pump(5);
+    fo_layout("weather, tab Plaats");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_weather1.ppm", dir); dump_ppm(p); }
+    snprintf(settings.weather_location, sizeof settings.weather_location, "Utrecht");
+    open_weather_picker(NULL); pump(10);
+    fo_layout("weather, the place picker");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_weather2.ppm", dir); dump_ppm(p); }
+    snprintf(settings.weather_location, sizeof settings.weather_location, "De Bilt");
+    setenv("SIM_RETOON_APP", "1", 1);
+    fo_open(open_uimode_modal);        fo_layout("uimode, Eneco with ReToon possible");
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_uimode.ppm", dir); dump_ppm(p); }
+    if (settings_uimode_sim_obj(0) && settings_uimode_sim_obj(1)) {
+        lv_obj_t * sw = settings_uimode_sim_obj(0);
+        fo_check(!ui_form_is_off(settings_uimode_sim_obj(1)), "uimode: the boot picker picture is usable while the switch is on", "uimode");
+        lv_obj_clear_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
+        fo_check(ui_form_is_off(settings_uimode_sim_obj(1)) && !settings.boot_picker_enabled, "uimode: switched off, the boot picker picture is grey", "uimode");
+        pump(10);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_uimode_off.ppm", dir); dump_ppm(p); }
+        lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL);
+        fo_check(!ui_form_is_off(settings_uimode_sim_obj(1)), "uimode: switched on again, the picture is back", "uimode");
+    } else fo_check(0, "uimode: the boot picker switch exists", "uimode");
+    unsetenv("SIM_RETOON_APP");
+    setenv("SIM_RETOON", "1", 1);
+    fo_open(open_uimode_modal);        fo_layout("uimode, on ReToon");
+    unsetenv("SIM_RETOON");
+    fo_open(open_vent_homey_modal);    fo_layout("vent homey, Homey not linked");
+    screen_settings_close_modals();
+    pump(20);
+
+    /* ---- the other settings windows: no text cut off with dots ---- */
+    static void (* const sweep[])(lv_event_t *) = { open_pin_settings_modal, open_anim_modal, open_calendar_modal, open_waste_modal,
+        open_heating_modal, open_integrations_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
+        open_display_modal, open_homey, open_client_modal };
+    static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "heating", "integrations", "news", "telegram",
+        "tile slots", "vnc", "display", "homey", "client" };
+    for (size_t k = 0; k < sizeof sweep / sizeof *sweep; k++) { fo_open(sweep[k]); fo_cut_check(sweep_name[k]); }
+    screen_settings_close_modals();
+    pump(20);
 
     fprintf(stderr, "[formstest] %d checks, %d failed\n", fo_n, fo_fail);
     return fo_fail ? 1 : 0;

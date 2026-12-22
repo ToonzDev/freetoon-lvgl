@@ -115,6 +115,10 @@ int weather_geocode(const char * city);
  * (0 = no answer / nothing found) and copies its name into name. */
 #include <stddef.h>
 int weather_geocode_coords(double lat, double lon, char * name, size_t namesz);
+/* The places the Buienradar location search finds for a name, Dutch first (the Settings > Weather place picker).
+ * Fills out[0..n-1] and returns n (0 = nothing found or no answer). Blocks for up to 15 s: call it from a thread. */
+typedef struct { int id; char name[48]; char cc[4]; double lat, lon; } weather_place_t;
+int weather_search(const char * query, weather_place_t * out, int max);
 /* "51.83" or "51,83" -> 51.83 */
 double weather_coord_atof(const char * s);
 

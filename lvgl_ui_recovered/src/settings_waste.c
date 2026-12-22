@@ -217,7 +217,7 @@ static void rebuild_tab1(void) {
     ui_form_t g = ui_form_group_begin(&f, 1, tr("OPHAALDAGEN", "PICKUP DAYS"));
     if (own)
         w_card = ui_form_card_pick(&g, 1, tr("Afvalverwerker", "Waste collector"), tr("Eigen kalender-link", "Own calendar link"),
-                                   tr("iCal / ICS-link van je ophaalkalender", "iCal / ICS link of your pickup calendar"), "ICS",
+                                   tr("iCal / ICS-link", "iCal / ICS link"), "ICS",   /* the longer text was cut in the column next to the QR code */
                                    tr("Wijzigen", "Change"), open_picker, NULL);
     else
         w_card = ui_form_card_pick(&g, 1, tr("Afvalverwerker", "Waste collector"),
@@ -577,7 +577,7 @@ void open_waste_modal(lv_event_t * e) {
     static const char * names[2];
     names[0] = tr("Afvalkalender", "Waste calendar"); names[1] = tr("Meldingen ophaaldag", "Pickup alerts");
     w_card = w_msg = w_ch_mode = w_ch_days = w_roller = w_note = NULL;
-    ui_tabs_create(&g_w_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 6, names, 2);
+    ui_tabs_create(&g_w_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 2);   /* + the window's bottom room: no scrolling (as Scherm) */
     rebuild_tab1();
     build_tab2(g_w_tabs.page[1], W);
 

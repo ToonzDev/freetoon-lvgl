@@ -253,3 +253,27 @@ the connection can deliver.
 - Tests: `formstest` 403 (Toon 1) / 405 (Toon 2), `settingstest` 142, `layouttest` 182: 0 failed, NL and EN. The Toon 1 binary passes abi-check.
   Not tested on a real Toon; the real plugin list (the sim has no internet; the test uses an inline copy).
 
+
+### Done 21 Dec 2026 (branch `settings-next3`): the small screens (step 5)
+- **Voorkeurstemperaturen**: four blocks (Comfort, Thuis, Slapen, Weg), each a - value + control in steps of 0.5 degrees (`ui_form_stepper`);
+  no sliders. **Terug naar standaard** asks first and sets 20.0, 19.0, 16.0 and 15.0 (the example values of `docs/API.md`; the Toon itself
+  has no stored defaults, so these are not checked on a real Toon). The writes to the thermostat wait 400 ms after the last tap.
+- **Geluid**: blocks "Wanneer een geluid" (three switches and the volume as a slider with stops of 10 %, no tick at the two ends) and
+  "Stille uren voor geluid" (switch, Van, Tot as steppers, "Urgent en deurbel blijven klinken").
+- **Meldingen**: block "Stille uren voor meldingen" (the same block as Geluid, full width), "Soorten melding", "Sleutel" with Vernieuw and
+  the buttons Testmelding and Toon voorbeeld JSON (a popup with the address, header, MQTT topic and an example). New setting
+  `notify_quiet_on` (appended to the struct; -1 = not set: on when the two times differ).
+- **Weer**: tabs Tonen (Dimscherm block, Radar block with three buttons Stil / Beweegt / Bij regen) and Plaats (field with Zoeken, id and
+  coordinates, Toepassen). **Zoeken** opens a list window (`weather_search()`, Buienradar location search, Dutch places first); a tap on a
+  place fills in the fields and Toepassen keeps what was chosen (no second lookup by name).
+- **Stijl en besturingssysteem** (was UI-modus; tile "Stijl en systeem"): three cards with a small screenshot (Tegel-stijl, Oude Toon-stijl,
+  Originele Toon / on ReToon the ReToon screen), the block Besturingssysteem (Eneco or ReToon; on ReToon the note that Eneco means a
+  restart) and the block Bootkiezer with a picture of it. The home screen style left the Scherm window (its block Hoofdscherm is gone);
+  the popups are the same. Screenshots: `docs/ui-polish/thumbs/`, `tools/gen_ui_thumbs.py` writes `ui_thumbs.c`.
+- **Ventilatie via Homey**: each relay is a read-only field with Kiezen, which opens a list (no drop-downs); Stand Laag and Stand Hoog are
+  buttons (Relais 1, Relais 2, Beide). Without Homey the window says so and has a button Homey koppelen.
+- Tests: `formstest` 342 (Toon 1) and 344 (Toon 2) checks, `settingstest` 142, `layouttest` 182, NL and EN, all 0 failed. New in formstest: layout
+  of every new window and tab, the presets steps and reset, the quiet-hours wrap and `notify_quiet_on`.
+- Not done / not tested: a real Toon, the WASM build, the Toon 1 binary with abi-check, the real Homey list and the real Buienradar search
+  (the sim answers three fixed places for "utre"), the Bootkiezer picture against the real boot picker, the Originele Toon and ReToon
+  buttons on a real Toon.

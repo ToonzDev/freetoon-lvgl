@@ -587,6 +587,9 @@ typedef struct {
      * 5750 .. 55200). Full scale of the power bars and gauges (energy_full_w()). 0 = not chosen yet:
      * counts as 1x35 A (8050 W) and shows nothing selected until a button is tapped. */
     int   elec_max_w;
+    /* Quiet hours of the notifications from outside on or off, with the times kept while it is off.
+     * -1 = not set yet: on when notify_quiet_from differs from notify_quiet_to (the old meaning). */
+    int   notify_quiet_on;
 } settings_t;
 
 #define FORECAST_AUTO   0

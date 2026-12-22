@@ -75,6 +75,7 @@ settings_t settings = {
     .vnc_pass_off      = -1,
     .ui_theme_before_stock = -1,
     .elec_max_w        = 0,
+    .notify_quiet_on   = -1,
     .weather_location    = "De Bilt",
     .weather_lat         = "",
     .weather_lon         = "",
@@ -530,6 +531,7 @@ void settings_load(void) {
         else if (strcmp(k, "vnc_pass_off")          == 0) settings.vnc_pass_off = iv ? 1 : 0;
         else if (strcmp(k, "ui_theme_before_stock") == 0) settings.ui_theme_before_stock = iv;
         else if (strcmp(k, "elec_max_w")        == 0) settings.elec_max_w = (iv >= 1000 && iv <= 100000) ? iv : 0;
+        else if (strcmp(k, "notify_quiet_on")       == 0) settings.notify_quiet_on = iv ? 1 : 0;
         else if (strcmp(k, "anim_duration_sec")     == 0) settings.anim_duration_sec = iv;
         else if (strcmp(k, "home_theme")         == 0) settings.home_theme = iv;
         else if (strcmp(k, "home_light_mode")    == 0) settings.home_light_mode = iv;
@@ -1396,6 +1398,7 @@ static void settings_write_file(void) {
     fprintf(f, "vnc_pass_off=%d\n", settings.vnc_pass_off < 0 ? (settings.vnc_pass[0] ? 0 : 1) : settings.vnc_pass_off);
     if (settings.ui_theme_before_stock >= 0) fprintf(f, "ui_theme_before_stock=%d\n", settings.ui_theme_before_stock);
     fprintf(f, "elec_max_w=%d\n", settings.elec_max_w);
+    fprintf(f, "notify_quiet_on=%d\n", settings.notify_quiet_on < 0 ? (settings.notify_quiet_from != settings.notify_quiet_to) : settings.notify_quiet_on);
     fprintf(f, "anim_duration_sec=%d\n", settings.anim_duration_sec);
     fprintf(f, "home_theme=%d\n", settings.home_theme);
     fprintf(f, "home_light_mode=%d\n", settings.home_light_mode);
