@@ -700,6 +700,8 @@ static int fetch_plugin(void) {
 /* A start of toonui: show the dates of the last good fetch at once. Only the
  * provider-plugin path writes that file. Past dates are skipped by parse_ics. */
 static int waste_has_address(void);
+waste_fetch_status_t waste_fetch_status;
+int waste_has_source(void) { return waste_has_address(); }
 static void waste_show_saved(void) {
     if (!settings.waste_plugin[0] || strcmp(settings.waste_plugin, "0") == 0) return;
     if (!waste_has_address()) return;
@@ -752,6 +754,7 @@ static void * waste_thread(void * arg) {
             continue;
         }
         idle_logged = 0;
+        waste_fetch_status.fetching = 1;
         /* Provider plugin (full stock-app mimic) wins when configured; then a
          * direct iCal URL; then the legacy HVC postcode lookup. */
         if (settings.waste_plugin[0] && strcmp(settings.waste_plugin, "0") != 0) {
@@ -772,6 +775,9 @@ static void * waste_thread(void * arg) {
         for (int i = 0; i < WASTE_TYPES; i++) if (waste_state.items[i].date[0]) have = 1;
         waste_state.connected = ok || (g_own_dates && have);
         if (ok) g_own_dates = 1;
+        waste_fetch_status.last_result = ok ? 1 : 2;
+        if (ok) waste_fetch_status.last_ok_epoch = (long)time(NULL);
+        waste_fetch_status.fetching = 0;
         if (!ok) fprintf(stderr, "[waste] fetch failed%s\n", waste_state.connected ? ": the dates from before stay" : "");
         if (ok)
             fprintf(stderr, "[waste] %s=%s %s=%s %s=%s %s=%s\n",
@@ -832,6 +838,7 @@ int waste_start(void) {
  * now. Called from the waste settings (device + web) after a save. */
 void waste_ensure_started(void) {
     if (!waste_wanted()) return;
+    if (waste_has_address()) waste_fetch_status.fetching = 1;     /* the Afval window shows "Ophalen..." at once */
     if (s_waste_started) waste_state.wake_fetch = 1;
     else waste_start();
 }

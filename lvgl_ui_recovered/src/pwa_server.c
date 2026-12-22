@@ -83,6 +83,9 @@
 #include "tile_lights.h"
 #include "switch_schedule.h"
 #include "boiler_remote.h"
+#include "waste_providers.h"
+#include "wastecollection.h"
+#include "update_view.h"
 #include "msgstore.h"       /* /api/inbox/delete (client mode, #121 step 9) */
 #include "plugs.h"          /* /api/plugs (client mode, #121 step 9) */
 #include "retoon_bridge.h"  /* rt_hvac in /api/state, /api/hvac */
@@ -3680,6 +3683,165 @@ static int handle_agenda_post(int fd, const char * req, const char * body) {
     return send_redirect(fd, "/agenda?saved", NULL);
 }
 
+/* ---------------------------------------------------------------- /afval
+ * The Afval settings on a phone or computer, for the long inputs (an iCal link, a calendar number): the waste collector
+ * (a drop-down; the fields shown follow it), an own iCal link, and when the dim screen shows the next pickup. The same
+ * choices as the window "Afval" on the Toon (settings_waste.c); the QR code in that window points here. */
+
+static int afval_clean(const char * s) {          /* printable text without quotes, backslash, backtick or angle brackets */
+    for (; *s; s++)
+        if ((unsigned char)*s < 0x20 || *s == '"' || *s == '\\' || *s == '`' || *s == '<' || *s == '>') return 0;
+    return 1;
+}
+
+static int handle_afval_get(int fd, const char * msg) {
+    waste_prov_init();
+    if (waste_prov_count() == 0) waste_prov_refresh_async(0);
+    const size_t cap = 48000;
+    char * body = (char *)malloc(cap);
+    if (!body) return send_status(fd, 500, "Internal Server Error", "out of memory");
+    size_t pos = 0;
+#define AP(...) do { if (pos < cap) { int r_ = snprintf(body + pos, cap - pos, __VA_ARGS__); if (r_ > 0) pos += (size_t)r_; } } while (0)
+    waste_fetch_status_t * st = &waste_fetch_status;
+    char status[160], when[48];
+    if (st->fetching) snprintf(status, sizeof status, "Ophalen...");
+    else if (st->last_result == 2) snprintf(status, sizeof status, "Ophalen mislukt - controleer de gegevens.");
+    else if (st->last_result == 1) {
+        upd_fmt_when(st->last_ok_epoch, (long)time(NULL), 1, when, sizeof when);
+        snprintf(status, sizeof status, "Bijgewerkt %s.", when);
+    } else snprintf(status, sizeof status, "Nog niets opgehaald.");
+    const char * sel = settings.waste_plugin[0] ? settings.waste_plugin : "33";
+    AP("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">%s"
+       "<title>FreeToon - Afval</title><style>"
+       "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1a2a;color:#e2e8f0;margin:0;padding:24px;line-height:1.5}"
+       ".card{max-width:720px;margin:0 auto;background:#1e293b;border-radius:12px;padding:24px}"
+       "h1{margin-top:0;font-size:22px;color:#38bdf8}h2{font-size:16px;color:#38bdf8;margin:26px 0 0}p{color:#94a3b8;font-size:14px}"
+       "label{display:block;margin:14px 0 4px;font-size:14px}"
+       "input[type=text],select{width:100%%;box-sizing:border-box;padding:9px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:14px}"
+       ".btn{background:#2563eb;color:#fff;border:0;padding:9px 18px;border-radius:6px;font-size:14px;cursor:pointer;margin-top:18px;text-decoration:none;display:inline-block}"
+       ".btn-sec{background:#334155;color:#e2e8f0}.st{background:#0f172a;border-radius:8px;padding:10px 14px;margin-top:18px}.msg{color:#fbbf24}"
+       "</style></head><body><div class=\"card\"><h1>Afval</h1>"
+       "<p>Kies de afvalverwerker. Dat is de website van het afvalbedrijf of de gemeente, niet de naam van je gemeente. "
+       "Staat die van jou er niet bij? Kies dan &quot;overige gemeentes&quot; (postcode en huisnummer) of vul een eigen iCal-link in.</p>",
+       st->fetching ? "<meta http-equiv=\"refresh\" content=\"3\">" : "");
+    if (msg) { char e[300]; html_text_esc(e, sizeof e, msg); AP("<p class=\"msg\">%s</p>", e); }
+    AP("<form method=\"post\" action=\"/afval\"><label>Afvalverwerker</label><select name=\"plugin\" id=\"pv\" onchange=\"sw()\">"
+       "<option value=\"0\" data-n=\"own\"%s>Eigen kalender-link (iCal / ICS)</option>", !strcmp(sel, "0") ? " selected" : "");
+    for (int i = 0; i < waste_prov_count(); i++) {
+        const waste_prov_t * pv = waste_prov_get(i);
+        if (!strcmp(pv->id, "0")) continue;
+        const char * n = (pv->flags & WPF_ZIP) ? "zip" : (pv->flags & WPF_ICSID) ? "ics" : (pv->flags & WPF_CITY) ? "city" : "other";
+        char nm[120];
+        html_text_esc(nm, sizeof nm, pv->name);
+        AP("<option value=\"%s\" data-n=\"%s\"%s>%s</option>", pv->id, n, !strcmp(sel, pv->id) ? " selected" : "", nm);
+    }
+    if (waste_prov_count() == 0 && strcmp(sel, "0")) {
+        char e[24]; html_attr_esc(e, sizeof e, sel);
+        AP("<option value=\"%s\" data-n=\"other\" selected>Afvalverwerker %s (de lijst is niet beschikbaar)</option>", e, e);
+    }
+    AP("</select>");
+    char a[300], b[300];
+    html_attr_esc(a, sizeof a, settings.waste_postcode); html_attr_esc(b, sizeof b, settings.waste_housenr);
+    AP("<div id=\"f-zip\"><label>Postcode</label><input type=\"text\" name=\"zip\" value=\"%s\" placeholder=\"1234AB\" autocomplete=\"off\">"
+       "<label>Huisnummer</label><input type=\"text\" name=\"nr\" value=\"%s\" autocomplete=\"off\"></div>", a, b);
+    html_attr_esc(a, sizeof a, settings.waste_icsid);
+    AP("<div id=\"f-ics\"><label>Kalendernummer</label><input type=\"text\" name=\"icsid\" value=\"%s\" placeholder=\"1234567890123456\" autocomplete=\"off\">"
+       "<p>Log in op de website van de afvalverwerker en zoek de downloadlink van je kalender. Het nummer aan het eind van de link is je "
+       "kalendernummer (meestal 16 cijfers).</p></div>", a);
+    html_attr_esc(a, sizeof a, settings.waste_city); html_attr_esc(b, sizeof b, settings.waste_street);
+    AP("<div id=\"f-city\"><label>Plaats</label><input type=\"text\" name=\"city\" value=\"%s\" autocomplete=\"off\">"
+       "<label>Straat</label><input type=\"text\" name=\"street\" value=\"%s\" autocomplete=\"off\"><p>De eerste letters van de straat zijn genoeg.</p></div>", a, b);
+    char u[600];
+    html_attr_esc(u, sizeof u, settings.waste_ics_url);
+    AP("<div id=\"f-own\"><label>Link naar de kalender (.ics)</label><input type=\"text\" name=\"ics\" value=\"%s\" placeholder=\"https://... .ics\" autocomplete=\"off\">"
+       "<p>Je afvalbedrijf of gemeente geeft meestal een link om de kalender aan je agenda toe te voegen. Vul die hier in.</p></div>"
+       "<div id=\"f-other\"><p>Deze afvalverwerker vraagt iets anders: een link of een bestand dat je zelf op de Toon zet. "
+       "De uitleg staat bij de instellingen op de Toon. Heb je een iCal-link? Kies dan &quot;Eigen kalender-link&quot;.</p></div>", u);
+    int mode = !settings.show_dim_waste ? 0 : settings.dim_waste_lead_days <= 0 ? 1 : 2;
+    AP("<h2>Meldingen ophaaldag</h2><label>Op het dimscherm tonen</label><select name=\"days\">"
+       "<option value=\"n\"%s>Nooit</option><option value=\"a\"%s>Altijd</option>", mode == 0 ? " selected" : "", mode == 1 ? " selected" : "");
+    for (int d = 1; d <= 7; d++)
+        AP("<option value=\"%d\"%s>%d %s vooraf</option>", d, (mode == 2 && settings.dim_waste_lead_days == d) ? " selected" : "", d, d == 1 ? "dag" : "dagen");
+    AP("</select><label>Vanaf en tot hoe laat (op de ophaaldag)</label><select name=\"hour\">");
+    for (int h = 0; h < 24; h++) AP("<option value=\"%d\"%s>%02d:00</option>", h, settings.dim_waste_hour == h ? " selected" : "", h);
+    char se[200];
+    html_text_esc(se, sizeof se, status);
+    AP("</select><br><button class=\"btn\">Opslaan</button></form><div class=\"st\"><b>Status:</b> %s</div>"
+       "<p style=\"margin-top:20px;text-align:center\"><a href=\"/\" class=\"btn btn-sec\">&larr; Terug naar Toon</a></p></div>"
+       "<script>function sw(){var o=document.getElementById('pv');var n=o.options[o.selectedIndex].getAttribute('data-n');"
+       "['zip','ics','city','own','other'].forEach(function(k){document.getElementById('f-'+k).style.display=(k==n)?'block':'none';});}sw();</script>"
+       "</body></html>", se);
+#undef AP
+    if (pos >= cap) { free(body); return send_status(fd, 500, "Internal Server Error", "page too large"); }
+    char hdr[200];
+    int hn = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\n"
+        "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n", (int)pos);
+    int rc = sock_send_all(fd, hdr, hn);
+    if (rc >= 0) rc = sock_send_all(fd, body, (int)pos);
+    free(body);
+    return rc;
+}
+
+static int handle_afval_post(int fd, const char * req, const char * body) {
+    if (!homey_same_origin(req))
+        return send_status(fd, 403, "Forbidden", "cross-site request refused");
+    const char * cl = strcasestr(req, "Content-Length:");
+    if (cl && strlen(body) < (size_t)atoi(cl + 15))
+        return handle_afval_get(fd, "Het formulier was te groot en is niet opgeslagen.");
+    char plugin[8] = "", zip[24] = "", nr[16] = "", icsid[64] = "", city[64] = "", street[64] = "", ics[400] = "", days[8] = "", hour[8] = "";
+    form_get(body, "plugin", plugin, sizeof plugin);
+    form_get(body, "zip", zip, sizeof zip);
+    form_get(body, "nr", nr, sizeof nr);
+    form_get(body, "icsid", icsid, sizeof icsid);
+    form_get(body, "city", city, sizeof city);
+    form_get(body, "street", street, sizeof street);
+    form_get(body, "ics", ics, sizeof ics);
+    form_get(body, "days", days, sizeof days);
+    form_get(body, "hour", hour, sizeof hour);
+    if (!afval_clean(zip) || !afval_clean(nr) || !afval_clean(icsid) || !afval_clean(city) || !afval_clean(street) || !afval_clean(ics))
+        return handle_afval_get(fd, "Een veld bevat een teken dat daar niet in hoort.");
+    for (const char * c = plugin; *c; c++) if (!isdigit((unsigned char)*c)) return handle_afval_get(fd, "Onbekende afvalverwerker.");
+    if (!plugin[0]) return handle_afval_get(fd, "Kies een afvalverwerker.");
+    waste_prov_init();
+    const waste_prov_t * pv = strcmp(plugin, "0") ? waste_prov_get(waste_prov_find(plugin)) : NULL;
+    unsigned flags = pv ? pv->flags : 0;
+    if (strcmp(plugin, "0") && waste_prov_count() > 0 && !pv) return handle_afval_get(fd, "Onbekende afvalverwerker.");
+    if (!strcmp(plugin, "0")) {
+        char u[sizeof settings.waste_ics_url];
+        int r = calendar_ics_normalize(ics, u, sizeof u);
+        if (r == CAL_ICS_EMPTY) return handle_afval_get(fd, "Vul de link naar de kalender in.");
+        if (r != CAL_ICS_OK) return handle_afval_get(fd, "Dat is geen geldige link. Begin met https://, http:// of webcal://.");
+        snprintf(settings.waste_ics_url, sizeof settings.waste_ics_url, "%s", u);
+    } else {
+        if ((flags & WPF_ZIP) && (!zip[0] || !nr[0])) return handle_afval_get(fd, "Vul je postcode en huisnummer in.");
+        if ((flags & WPF_ICSID) && !icsid[0]) return handle_afval_get(fd, "Vul het kalendernummer in.");
+        if ((flags & WPF_CITY) && (!city[0] || !street[0])) return handle_afval_get(fd, "Vul de plaats en de straat in.");
+        if (flags & WPF_ZIP) {
+            size_t o = 0;
+            for (const char * q = zip; *q && o + 1 < sizeof settings.waste_postcode; q++)
+                if (*q != ' ') settings.waste_postcode[o++] = (*q >= 'a' && *q <= 'z') ? (char)(*q - 32) : *q;   /* not toupper(): a new glibc import */
+            settings.waste_postcode[o] = 0;
+            snprintf(settings.waste_housenr, sizeof settings.waste_housenr, "%s", nr);
+        }
+        if (flags & WPF_ICSID) snprintf(settings.waste_icsid, sizeof settings.waste_icsid, "%s", icsid);
+        if (flags & WPF_CITY) {
+            snprintf(settings.waste_city, sizeof settings.waste_city, "%s", city);
+            snprintf(settings.waste_street, sizeof settings.waste_street, "%s", street);
+        }
+    }
+    snprintf(settings.waste_plugin, sizeof settings.waste_plugin, "%s", plugin);
+    if (!strcmp(days, "n")) settings.show_dim_waste = 0;
+    else if (!strcmp(days, "a")) { settings.show_dim_waste = 1; settings.dim_waste_lead_days = 0; }
+    else if (days[0] >= '1' && days[0] <= '7' && !days[1]) { settings.show_dim_waste = 1; settings.dim_waste_lead_days = days[0] - '0'; }
+    int hh = hour[0] ? atoi(hour) : settings.dim_waste_hour;
+    settings.dim_waste_hour = hh < 0 ? 0 : hh > 23 ? 23 : hh;
+    settings_save();
+    waste_ensure_started();
+    return send_redirect(fd, "/afval?saved", NULL);
+}
+
+
 /* ---------------------------------------------------------------- /postnl
  * PostNL & DHL settings page — lets the user paste credentials from a
  * browser/password manager into /mnt/data/integrations/postnl/postnl.conf.
@@ -4595,6 +4757,8 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/client"))      return handle_client_get(fd, NULL, 0);
         if (!strcmp(path, "/ha"))          return handle_ha_get(fd, NULL, 0);
         if (!strcmp(path, "/agenda"))       return handle_agenda_get(fd, NULL);
+        if (!strcmp(path, "/afval"))        return handle_afval_get(fd, NULL);
+        if (!strcmp(path, "/afval?saved"))  return handle_afval_get(fd, "Opgeslagen. De Toon haalt de ophaaldagen nu op.");
         if (!strcmp(path, "/agenda?saved")) return handle_agenda_get(fd, "Opgeslagen. De Toon haalt de agenda nu op.");
         if (!strcmp(path, "/postnl"))       return handle_postnl_get(fd, NULL);
         if (!strcmp(path, "/postnl?saved")) return handle_postnl_get(fd, "Opgeslagen. PostNL & DHL worden nu opnieuw opgehaald.");
@@ -4645,6 +4809,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/client"))         return handle_client_post(fd, req, body);
         if (!strcmp(path, "/ha"))             return handle_ha_post(fd, req, body);
         if (!strcmp(path, "/agenda"))         return handle_agenda_post(fd, req, body);
+        if (!strcmp(path, "/afval"))          return handle_afval_post(fd, req, body);
         if (!strcmp(path, "/postnl"))         return handle_postnl_post(fd, req, body);
         if (!strcmp(path, "/solar"))          return handle_solar_post(fd, req, body);
         if (!strcmp(path, "/schema"))         return handle_schema_post(fd, req, body);

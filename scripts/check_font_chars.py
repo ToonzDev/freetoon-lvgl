@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """check_font_chars.py - characters in UI strings that the FreeToon fonts do not have.
 
-The UI fonts hold ASCII, the degree sign, the bullet (U+2022), superscript 3 and the euro sign
-(patches/lvgl-0002 and -0005) and the LVGL symbols (U+F000..U+F8FF); any other
+The UI fonts hold ASCII, the degree sign, the bullet (U+2022), superscript 3, the euro sign and
+e with a diaeresis (U+00EB; patches/lvgl-0002, -0005 and -0006, in the Montserrat sizes of text,
+12 to 24) and the LVGL symbols (U+F000..U+F8FF); any other
 character in a label shows as a box (backlog #142: a middle dot "·" on the weather screen).
 This scans the string literals of the UI sources (lvgl_ui_recovered/src/*.c, *.h) for other
 characters, written literally or as \\x escapes, and lists them.
@@ -57,7 +58,7 @@ def unescape_bytes(lit):
 
 
 def bad_chars(b, opensans=False):
-    """Characters the fonts lack. Montserrat (the UI): ASCII, degree, superscript 3, bullet, euro,
+    """Characters the fonts lack. Montserrat (the UI): ASCII, degree, superscript 3, bullet, euro, e-diaeresis,
     LVGL symbols. OpenSans (the old-style home, fonts_opensans.h): ASCII, degree, Latin-1 letters."""
     found = []
     s = b.decode("utf-8", "replace")
@@ -68,7 +69,7 @@ def bad_chars(b, opensans=False):
         if opensans:
             if 0xC0 <= o <= 0xFF or 0xF000 <= o <= 0xF8FF:   # symbols: drawn with a Montserrat label there
                 continue
-        elif o in (0xB3, 0x2022, 0x20AC) or 0xF000 <= o <= 0xF8FF:
+        elif o in (0xB3, 0x2022, 0x20AC, 0xEB) or 0xF000 <= o <= 0xF8FF:
             continue
         found.append(ch)
     return found

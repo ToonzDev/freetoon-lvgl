@@ -215,6 +215,36 @@ lv_obj_t * ui_form_colors(ui_form_t * f, int span, const uint32_t * pal, int n, 
 int  ui_form_colors_get(lv_obj_t * colors);
 void ui_form_colors_set(lv_obj_t * colors, int sel);
 
+/* A card that shows the current choice (name, a line under it, an optional small badge like "ICS") with a pencil
+ * button "Wijzigen" at the right; a tap on the button or the card calls cb. It does not look like a field, so nobody
+ * tries to type in it: it opens a screen to choose from. Change what it shows with ui_form_card_pick_set(). */
+lv_obj_t * ui_form_card_pick(ui_form_t * f, int span, const char * label, const char * name, const char * sub,
+                             const char * badge, const char * btn_text, lv_event_cb_t cb, void * ud);
+void ui_form_card_pick_set(lv_obj_t * card, const char * name, const char * sub, const char * badge);
+
+/* A list to pick one row from, `h` design px high (scrolls with a finger). Rows have a text, an optional second line, an
+ * optional small tag at the right and a tick when selected; a tap calls cb with the row's id in the event's user data
+ * ((int)(intptr_t)). `letters` ("A|B-C|D-G|...", or NULL) adds a column of buttons at the right: a tap jumps to the first
+ * row whose name starts with one of those letters, which is how a long alphabetical list is crossed with a thumb.
+ * Fill it with ui_form_picklist_clear() + ui_form_picklist_add() (`pinned`: a row that stays out of the letter jumps, such
+ * as "the best default" at the top); an empty list shows empty_text. */
+lv_obj_t * ui_form_picklist(ui_form_t * f, int span, int h, const char * empty_text, lv_event_cb_t cb, const char * letters);
+void ui_form_picklist_clear(lv_obj_t * list);
+void ui_form_picklist_add(lv_obj_t * list, const char * text, const char * sub, const char * tag, int selected, int pinned, int id);
+int  ui_form_picklist_count(lv_obj_t * list);
+int  ui_form_picklist_jump(lv_obj_t * list, char from, char to);   /* what a letter button does; returns the row's id */
+void ui_form_picklist_show(lv_obj_t * list, int show);             /* the list and its letter buttons together */
+
+/* A number with a - button, the value and a + button, for a value with many steps (an hour of the day). One tap is one
+ * step, and a button held down repeats. fmt is a printf format for the value ("%02d:00"). wrap: past the last value comes
+ * the first. The returned object holds label and buttons: LV_EVENT_VALUE_CHANGED is sent on it, read it with
+ * ui_form_stepper_get(); dim all of it with ui_form_enable(). */
+lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
+                           const char * fmt, lv_event_cb_t cb, void * ud);
+int  ui_form_stepper_get(lv_obj_t * stepper);
+void ui_form_stepper_set(lv_obj_t * stepper, int v);               /* does not send the event */
+void ui_form_stepper_step(lv_obj_t * stepper, int delta);          /* as a tap on - (-1) or + (+1) */
+
 /* Dim and disable a block (group card, field, button) and everything in it, or bring it back. */
 void ui_form_enable(lv_obj_t * obj, int enable);
 /* 1 when `o` is (inside) a block dimmed with ui_form_enable(). Use this, not LV_STATE_DISABLED, on a control in a block. */

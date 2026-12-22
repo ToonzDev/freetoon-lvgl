@@ -140,7 +140,7 @@ $(shell grep -q has_gct lvgl/src/extra/libs/gif/gifdec.c 2>/dev/null || (cd lvgl
 # Sources
 LVGL_SRC      := $(shell find lvgl/src -name '*.c')
 APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen_home_stock.c screen_thermostat.c \
-                 screen_dim.c screen_settings.c settings_notify.c settings_telegram.c settings_otbridge.c settings_calendar.c settings_integrations.c settings_tiles.c settings_uimode.c settings_devices.c settings_clients.c settings_news.c settings_anim.c settings_mqtt.c settings_access.c settings_vnc.c settings_display.c settings_heating.c screen_schedule.c \
+                 screen_dim.c screen_settings.c settings_notify.c settings_telegram.c settings_otbridge.c settings_calendar.c settings_integrations.c settings_tiles.c settings_uimode.c settings_devices.c settings_clients.c settings_news.c settings_anim.c settings_mqtt.c settings_access.c settings_vnc.c settings_waste.c waste_providers.c settings_display.c settings_heating.c screen_schedule.c \
                  screen_stats.c screen_forecast.c rain_graph.c stats_curve.c wxblock.c wxicon.c wastekind.c wasteicon.c screen_weather_hourly.c screen_weather14.c screen_inbox.c \
                  screen_heater_advanced.c \
                  screen_vent_remote.c screen_vent_advanced.c \
@@ -192,10 +192,16 @@ $(shell mkdir -p $(BUILDDIR); [ "$$(cat $(VERFILE) 2>/dev/null)" = "$(BUILD_VERS
 # already applied, which makes this idempotent.
 LVGL_PATCHES := $(sort $(wildcard ../../patches/lvgl-*.patch))
 ifneq ($(wildcard lvgl/.git),)
-LVGL_PATCH_ERR := $(shell for p in $(LVGL_PATCHES); do \
-    a=$$(cd $$(dirname $$p) && pwd)/$$(basename $$p); \
+# A patch can sit on top of an earlier one (0006 adds a glyph to fonts that 0002 and 0005 changed): then the earlier
+# one no longer reverses cleanly, but a later patch that does reverse cleanly proves it is applied.
+LVGL_PATCH_ERR := $(shell abs() { echo "$$(cd $$(dirname $$1) && pwd)/$$(basename $$1)"; }; \
+  set -- $(LVGL_PATCHES); \
+  while [ $$# -gt 0 ]; do \
+    p=$$1; shift; a=$$(abs $$p); \
     git -C lvgl apply --check --reverse "$$a" >/dev/null 2>&1 && continue; \
-    git -C lvgl apply "$$a" >/dev/null 2>&1 || echo "$$(basename $$p)"; \
+    git -C lvgl apply "$$a" >/dev/null 2>&1 && continue; \
+    for q in "$$@"; do git -C lvgl apply --check --reverse "$$(abs $$q)" >/dev/null 2>&1 && continue 2; done; \
+    echo "$$(basename $$p)"; \
   done)
 ifneq ($(strip $(LVGL_PATCH_ERR)),)
 $(error LVGL patch failed to apply: $(LVGL_PATCH_ERR) — the submodule has \

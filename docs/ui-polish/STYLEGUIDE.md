@@ -273,7 +273,7 @@ everything usable again; the selected tab is the one that was selected before.
 | Group card with a heading (BROKER, LOGIN) | `ui_form_group_begin()` .. `ui_form_group_end()` | `ui_form.c` |
 | Button row with the "do it" button at the right | `ui_form_buttons()` | `ui_form.c` |
 | Tabs, one page per tab | `ui_tabs_create()`, build each page with `ui_form_begin(t->page[i], ...)` | `ui_form.c` |
-| See all parts at once (every new or changed part is added here in the same change) | sim screen `win_formgrid` (`ui_form_gallery()`), tabs First / Second / List and colour | `ui_form.c` |
+| See all parts at once (every new or changed part is added here in the same change) | sim screen `win_formgrid` (`ui_form_gallery()`), tabs First / Second / List and colour / Card and steps | `ui_form.c` |
 | IP and port fields (stored as one "ip:port" string) | `ui_form_ipport()`; split / join with `hp_split()` / `hp_join()`, for Home Assistant with a protocol `ha_addr_split()` / `ha_addr_join()` | `ui_form.c`, `hostparse.c` |
 | A field with a small pick button at its right (HA entity) | `ui_form_field_btn()`; with a short second field `ui_form_ipport_btn()` | `ui_form.c` |
 | A switch row without a card, label may wrap (inside a block, or a half-width single option) | `ui_form_toggle(f, span, label, on, cb, ud, max_w)` | `ui_form.c` |
@@ -291,6 +291,10 @@ everything usable again; the selected tab is the one that was selected before.
 | Button row with an orange message line between the left buttons and the "do it" button (an error beside the button that caused it) | `ui_form_buttons_msg()` | `ui_form.c` |
 | A question before the X closes a window with input that is not applied | `modal_set_close_ask()` + `ui_form_dialog()` | `screen_settings.c` |
 | A colour choice: 16 swatches (8 px apart), "Automatisch" and "Geen" 12 px below them | `ui_form_colors()`; read with `ui_form_colors_get()` (swatch, -1 automatic, -2 none) | `ui_form.c` |
+| A card with the current choice and a pencil button "Wijzigen" that opens a chooser screen (not a drop-down: a field looks typeable) | `ui_form_card_pick()`, change it with `ui_form_card_pick_set()` | `ui_form.c` |
+| The chooser itself: a list of rows (text, second line, tag, tick) to pick one from; scrolls with a finger and has a column of letter buttons ("A", "B-C", ...) that jump | `ui_form_picklist()` + `_clear()` / `_add()` / `_jump()` / `_show()`, with a search field and filter buttons (`ui_form_choice`, no label: it takes no room) above it | `ui_form.c` |
+| A number with a - button, the value and a + button (an hour of the day: 24 steps, wraps, a held button repeats) | `ui_form_stepper()`, `ui_form_stepper_get/set/step()` | `ui_form.c` |
+| A status text at the top right of a page, left of the X ("Ophalen...", a green spinner while busy, "Bijgewerkt vandaag 13:42", red on a failure) | `ui_page_status_create()` + `ui_page_status_set()`; in Settings windows `modal_status_create()` | `ui_page.c`, `screen_settings.c` |
 | A field with a word on its button ("Kiezen") instead of "..." | `ui_form_field_btn()` widens the button when the text is longer than 3 characters | `ui_form.c` |
 | Self-test of the forms (layout, switches, address round trip) | sim `formstest`, in CI | `sim.c` |
 | The X always closes: every window and full-screen page, after random taps, swipes and popups | sim `closetest [window]`, in CI | `sim.c` |
@@ -338,6 +342,31 @@ not the whole window.
 ### Room between targets (rule, section 3)
 At least 8 px between two things you can tap, also between rows of swatches. A row of buttons under a group of
 other targets (Automatisch / Geen under the colours) gets 12 px.
+### Choosing from a long list (pattern, 20 Dec 2026; Afval)
+A list of more than about 10 things (the 53 waste collectors) is not a drop-down. The screen shows a card with the
+current choice and a pencil button "Wijzigen" (`ui_form_card_pick`); the button opens a full window:
+1. A search field, then filter buttons that say what the things ask for ("Postcode (8)", "Kalendernummer (4)", counts in
+   the label), then one line of grey text that explains the list (here: these are websites, not names of municipalities).
+2. "None of these, use my own link" is the last filter button ("Eigen link"), not a card above the list: the list gets
+   the room. That button swaps the list for an explanation and a green button "Eigen link gebruiken". The list
+   (`ui_form_picklist`) has a small tag per row for what it asks for, the current one is ticked, and the best default comes
+   first and pinned, with a second line ("Werkt voor de meeste gemeentes").
+   A column of letter buttons at the right ("A", "B-C", "D-G" ...) jumps to the first name that starts there: crossing 50
+   rows with a thumb is hard, and a long list that is alphabetical should always have it. Typing in the search field
+   leaves the "Eigen link" button and shows the list again.
+3. A tap on a row or the card chooses and closes the window; the screen behind rebuilds with the fields of the choice
+   only. What was typed is kept. The X closes without choosing.
+4. The list is never waited for. It is kept in the volatile part of the Toon (`/tmp/waste_providers.json`: no flash wear, gone
+   after a reboot) and is only needed while configuring, so it is fetched on a thread when there is no copy (once per boot, or
+   when the copy is older than 14 days) and on "Opnieuw proberen". Until it arrives the window is open at once with the page
+   greyed and a spinner with "Afvalverwerkers laden..." at the top right; it rebuilds itself when the list is in. When it
+   cannot be loaded at all the card still shows what is stored, with an orange line and "Opnieuw proberen".
+
+### Status at the top right (pattern, 20 Dec 2026)
+A window that fetches something shows it as the Update screen does, in the header left of the X: "Ophalen..." with a green
+spinner while a fetch runs (also right after Opslaan), "Bijgewerkt vandaag 13:42" (grey) when it worked, a red line when it
+failed. One status for the whole window, not per tab; a window timer (not `modal_timer`, which a nested window's close stops)
+refreshes it every second.
 
 ### Fixed values instead of free sliders (rule, 18 Dec 2026)
 A setting that only makes sense at a few values (a wait time, a brightness in steps, a scale) does not get a

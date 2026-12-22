@@ -231,4 +231,25 @@ the connection can deliver.
 - New sim tests in CI: `closetest` (every window and full-screen page, random taps and swipes, then the X) and `noscrolltest`
   (allow-list `k_scroll_ok` in `sim.c`: formgrid, Webtoegang, OT Bridge, and Weer, Integraties, MQTT, Nieuws, Geluid, Telegram
   until they are rebuilt).
+### Done 20 Dec 2026 (branch `settings-waste`, stacked on `settings-next2`): Afval window
+- **Afval** is two tabs, **Afvalkalender** and **Meldingen ophaaldag**, with a status at the top right (Ophalen... / Bijgewerkt / failed).
+  Tab Afvalkalender: a card with the collector and "Wijzigen" (a chooser window: search, filters Alle / Postcode / Kalendernummer /
+  Andere with counts, an own-link card with an ICS badge, the list), only the fields that collector asks for (postcode and house
+  number; a calendar number with three steps to find it; place and street; or the plugin's own explanation), Opslaan bottom right, a
+  QR code to `/afval` next to the long inputs (calendar number, own link). The own iCal link is a choice in the chooser, not a
+  second selector: it stores plugin `0` (before, the plugin default `33` won and the link only worked with "Alleen extra datums").
+- **Meldingen ophaaldag**: Nooit / Altijd / Dagen vooraf, the days 1 to 7 as buttons, a wheel for the hour. `Nooit` is
+  `show_dim_waste = 0`, so no new setting. When the Waste block is not in the dim layout: "Blok Afval staat niet op het dimscherm."
+  with a button to the dim layout editor, the rest greyed.
+- `waste_providers.c`: the plugin list with what each collector needs (the `data` and `info` of plugin_index.json), shared by the
+  window and the web page. New `waste_fetch_status` in `wastecollection.c` (fetching, last result, last good time).
+- `/afval` web page (like `/agenda`): the collector drop-down (fields follow it), the own link, the dim-screen choices, status.
+- New parts: `ui_form_card_pick`, `ui_form_picklist` (with letter buttons that jump), `ui_form_stepper` (- value +, the hour of the
+  dim-screen alert), `ui_page_status_create/set` (all in the gallery `win_formgrid`). The chooser has "Eigen link" as its fifth filter
+  button and the list takes the room of the old own-link card.
+- The first open after a boot used to wait for the plugin list download (several seconds on a Toon 1): the window now opens at once, greyed
+  with a spinner, and the list is fetched on a thread (`waste_prov_refresh_async`, `waste_prov_poll`) and kept in `/tmp` (volatile: no flash
+  wear), so once per boot, when the configuration is opened; not every hour.
+- Tests: `formstest` 403 (Toon 1) / 405 (Toon 2), `settingstest` 142, `layouttest` 182: 0 failed, NL and EN. The Toon 1 binary passes abi-check.
+  Not tested on a real Toon; the real plugin list (the sim has no internet; the test uses an inline copy).
 
