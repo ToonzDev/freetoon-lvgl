@@ -14,6 +14,7 @@
 #include "solar_app.h"
 #include "i18n.h"
 #include "http.h"
+#include "ui_math.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -66,7 +67,7 @@ float energy_full_w(void) { return settings.elec_max_w >= 1000 ? (float)settings
 
 float energy_bar_ratio(float w) {
     if (!(w > 0.0f)) return 0.0f;
-    float r = sqrtf(w / energy_full_w());
+    float r = ui_sqrtf(w / energy_full_w());      /* ui_sqrtf: no new libm import (ABI check) */
     return r > 1.0f ? 1.0f : r;
 }
 
