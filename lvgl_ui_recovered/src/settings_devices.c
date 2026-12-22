@@ -122,6 +122,11 @@ static void restart_dismiss(void) {
     }
 }
 static void on_restart_no(lv_event_t * e)  { (void)e; restart_dismiss(); }
+/* Deleted with its window (the X): forget it. */
+static void on_restart_modal_delete(lv_event_t * e) {
+    if (lv_event_get_target(e) != g_restart_modal) return;
+    g_restart_modal = g_restart_lbl = g_restart_btn_cancel = g_restart_btn_ui = g_restart_btn_reboot = NULL;
+}
 
 static void on_restart_ui(lv_event_t * e) {
     (void)e;
@@ -162,7 +167,10 @@ void open_restart_confirm(lv_event_t * e) {
      * scrolled content — off-screen when the user has scrolled down to (e.g.)
      * the news section, which looked like "Apply did nothing". The top layer
      * is viewport-fixed and always covers the screen. */
-    g_restart_modal = lv_obj_create(lv_layer_top());
+    /* From a window (Clientmodus "Toepassen & herstarten"): on that window, under its header, so the X of the
+     * window still closes it (STYLEGUIDE "The X always closes"). */
+    g_restart_modal = lv_obj_create(cur_modal ? cur_modal : lv_layer_top());
+    lv_obj_add_event_cb(g_restart_modal, on_restart_modal_delete, LV_EVENT_DELETE, NULL);
     lv_obj_set_size(g_restart_modal, LV_HOR_RES, LV_VER_RES);
     lv_obj_set_pos(g_restart_modal, 0, 0);
     lv_obj_set_style_bg_color(g_restart_modal, lv_color_hex(0x000000), 0);
@@ -229,6 +237,7 @@ void open_restart_confirm(lv_event_t * e) {
     lv_obj_set_ext_click_area(g_restart_btn_cancel, (DISP_VER < 600) ? 8 : 4);
     lv_obj_set_ext_click_area(g_restart_btn_ui, (DISP_VER < 600) ? 8 : 4);
     lv_obj_set_ext_click_area(g_restart_btn_reboot, (DISP_VER < 600) ? 8 : 4);
+    if (cur_modal) ui_page_raise_header(cur_modal);
 }
 
 /* Adapters tile-tap: push the meter/boiler adapter status + diagnostics screen. */

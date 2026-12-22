@@ -214,5 +214,21 @@ the connection can deliver.
 - Tests: `formstest` 286 (Toon 1) / 288 (Toon 2) checks, `settingstest` 142, `layouttest` 177, NL and EN, all 0 failed.
   Not tested: a real Toon, the WASM build, the real Home Assistant picker, idle redraw.
 - Left: the Home Assistant calendar picker (existing screen) still lists every entity of the domain; "Toon import" now is
-  "Overnemen uit de Agenda-app"; the gallery `win_formgrid` does not show the new parts yet.
+  "Overnemen uit de Agenda-app"; the new parts are in the gallery `win_formgrid` (tab "List and colour", and a `formstest` check of its three tabs). Rule from now on: every new or changed `ui_form` part goes into the gallery in the same change.
+
+### Done 20 Dec 2026 (branch `settings-next2`): Agenda follow-ups, the X always closes, no scrolling
+- The list rows are 50 px high with a **pencil** and a bin (no "Aanpassen" word). The list **grows downwards**: at most 8 links
+  and 1 Home Assistant calendar (9 rows); past what fits, the Agenda tab scrolls, not the window.
+- Agenda toevoegen / aanpassen: the buttons sit right under the blocks, the error line is between them (`ui_form_buttons_msg`).
+  The X asks "Stoppen met toevoegen?" / "Stoppen met aanpassen?" when something was filled in or changed (`modal_set_close_ask`).
+- Colour choice: 8 px between swatches, 12 px above Automatisch / Geen (STYLEGUIDE section 3).
+- Windows keep 12 px under their last control (was 40): "Open agenda" on a Toon 1 is in view without a swipe. Also fixed:
+  Ketel via andere Toon (message beside Opslaan), Scherm (tabs 10 px lower).
+- **The X always closes**: windows are a real stack (a third window lost the first one, whose X then closed nothing); a popup keeps
+  the window's header on top (ui_form_dialog, UI-modus, Verwarming boiler type, Herstarten, Energiegeschiedenis herstellen);
+  popups are deleted safely (LVGL runs async deletes newest first, so a popup was freed twice when its window closed with it);
+  the full agenda's X deletes it after the click.
+- New sim tests in CI: `closetest` (every window and full-screen page, random taps and swipes, then the X) and `noscrolltest`
+  (allow-list `k_scroll_ok` in `sim.c`: formgrid, Webtoegang, OT Bridge, and Weer, Integraties, MQTT, Nieuws, Geluid, Telegram
+  until they are rebuilt).
 

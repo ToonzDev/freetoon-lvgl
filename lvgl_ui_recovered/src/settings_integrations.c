@@ -197,6 +197,11 @@ static void fix_close(void) {
     if (s_fix_dlg) { lv_obj_del_async(s_fix_dlg); s_fix_dlg = NULL; }
     s_fix_lbl = s_fix_go = s_fix_close = NULL;
 }
+static void on_fix_dlg_delete(lv_event_t * e) {          /* deleted with its window (the X): stop the timer */
+    if (lv_event_get_target(e) != s_fix_dlg) return;
+    s_fix_dlg = NULL;
+    fix_close();
+}
 static void on_fix_close(lv_event_t * e) {
     (void)e;
     int st = rrd_repair_status(NULL, 0, NULL);
@@ -223,7 +228,10 @@ static void fix_tick(lv_timer_t * t) {
 static void open_history_fix(lv_event_t * e) {
     (void)e;
     if (s_fix_dlg) return;
-    s_fix_dlg = lv_obj_create(lv_layer_top());
+    /* On the window, under its header: the X of the window still closes it (STYLEGUIDE "The X always closes");
+     * a repair that runs then goes on in its thread. */
+    s_fix_dlg = lv_obj_create(cur_modal ? cur_modal : lv_layer_top());
+    lv_obj_add_event_cb(s_fix_dlg, on_fix_dlg_delete, LV_EVENT_DELETE, NULL);
     lv_obj_set_size(s_fix_dlg, LV_HOR_RES, LV_VER_RES);
     lv_obj_set_pos(s_fix_dlg, 0, 0);
     lv_obj_set_style_bg_color(s_fix_dlg, lv_color_hex(0x000000), 0);
@@ -262,6 +270,7 @@ static void open_history_fix(lv_event_t * e) {
     rrd_repair_scan_start();              /* no-op while a run is busy: shows its status */
     s_fix_tmr = lv_timer_create(fix_tick, 400, NULL);
     fix_tick(NULL);
+    if (cur_modal) ui_page_raise_header(cur_modal);
 }
 
 static void on_int_hw_field(lv_event_t * e) {

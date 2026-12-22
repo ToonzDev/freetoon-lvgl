@@ -55,5 +55,9 @@ void boiler_remote_status(boiler_remote_status_t * out);
 int  boiler_remote_heartbeat(const char * peer_ip, const char * body);
 /* 1 when host is a plain IPv4 address or host name (it goes into a URL). */
 int  boiler_remote_host_ok(const char * host);
+/* The Inschakelen switch and the role (0 room Toon, 1 boiler Toon) of the window. Old setups never saved
+ * them: on when an IP is set, and a room Toon unless only the room Toon IP is set. */
+int  boiler_remote_enabled(void);
+int  boiler_remote_role(void);
 
 #endif

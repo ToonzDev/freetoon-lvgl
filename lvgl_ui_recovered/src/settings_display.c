@@ -819,7 +819,7 @@ void open_display_modal(lv_event_t * e) {
     names[2] = tr("Dimscherm", "Dim screen");  names[3] = tr("Verbruik", "Usage");
     d_sw_idle = d_ch_idle = d_sw_home = d_ch_home = d_st_act = d_st_dim = d_sw_auto = NULL;
     d_sw_bars = d_sw_vert = d_ch_scale = d_ch_elec = d_elec_note = NULL;
-    ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 6, names, 4);
+    ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 4);   /* + the window's bottom room: no scrolling */
     disp_page_look(g_disp_tabs.page[0], W);
     disp_page_dim(g_disp_tabs.page[1], W);
     disp_page_dimscreen(g_disp_tabs.page[2], W);
@@ -986,8 +986,19 @@ static void waste_load_providers(void) {
     g_prov_count = 0; g_prov_opts[0] = 0;
     static char body[24576];
     if (http_fetch("https://raw.githubusercontent.com/ToonSoftwareCollective/"
-                   "wastecollection_plugins/main/plugin_index.json", body, sizeof body) != 0)
+                   "wastecollection_plugins/main/plugin_index.json", body, sizeof body) != 0) {
+#ifdef SIM
+        /* no network in the simulator: a long provider list, so the open dropdown can be tested */
+        for (int i = 0; i < 40 && g_prov_count < WASTE_MAX_PROV; i++) {
+            snprintf(g_prov_ids[g_prov_count], sizeof g_prov_ids[0], "%d", 30 + i);
+            char nm[40]; snprintf(nm, sizeof nm, "Provider %d", i + 1);
+            if (g_prov_count) strncat(g_prov_opts, "\n", sizeof g_prov_opts - strlen(g_prov_opts) - 1);
+            strncat(g_prov_opts, nm, sizeof g_prov_opts - strlen(g_prov_opts) - 1);
+            g_prov_count++;
+        }
+#endif
         return;
+    }
     const char * p = body;
     while (g_prov_count < WASTE_MAX_PROV) {
         const char * fn = strstr(p, "\"friendlyName\"");
