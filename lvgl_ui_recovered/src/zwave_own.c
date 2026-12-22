@@ -94,10 +94,16 @@ static int get(const char * path, char * out, size_t n) {
     return http_fetch_to(url, out, n, 3);
 }
 
+/* Called from the UI thread (device screens, the device list), from zwave_poll's worker thread and
+ * from this file's own threads: the body buffer is static (too big for a worker's stack), so one
+ * call at a time, as zwave_eneco.c's read_status. */
 int zwave_own_read_status(zwave_node_t * out, int max) {
     static char body[32768];
-    if (get("/nodes", body, sizeof body) != 0) return -1;
-    return zwave_own_parse_nodes(body, out, max);
+    static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&mtx);
+    int n = get("/nodes", body, sizeof body) != 0 ? -1 : zwave_own_parse_nodes(body, out, max);
+    pthread_mutex_unlock(&mtx);
+    return n;
 }
 
 int zwave_own_request_list(void) { g_want_list = 1; return 0; }
