@@ -4,6 +4,9 @@
 #include "hist.h"
 #include "settings.h"        /* theme.h reads the theme setting */
 #include "theme.h"
+#include "i18n.h"            /* tr */
+#include "display.h"         /* SF() */
+#include <stdio.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -267,8 +270,43 @@ lv_obj_t * hb_create(lv_obj_t * parent, int kind, lv_coord_t h) {
     lv_obj_add_event_cb(o, hb_draw_cb, LV_EVENT_DRAW_MAIN, b);
     lv_obj_add_event_cb(o, hb_delete_cb, LV_EVENT_DELETE, b);
     lv_obj_set_user_data(o, b);
+    lv_obj_t * cap = lv_label_create(o);                     /* child 0: the caption (hb_caption) */
+    lv_obj_set_style_text_font(cap, SF(12), 0);
+    lv_obj_set_style_text_color(cap, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_label_set_text(cap, "");
+    lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 2, 0);
     hb_refresh(o);
     return o;
+}
+
+/* The caption at the top left of the band (child 0, a label): what the bars are and the
+ * highest hour, "stroom per uur, piek 1,2 kWh" / "water per uur, piek 65 L"; on a narrow band
+ * only the unit ("kWh per uur"), and nothing on a band too low for a line of text and bars.
+ * Returns the height it takes (0 = none), which the bars leave free. */
+static int hb_caption(lv_obj_t * obj, int kind, float peak, int any) {
+    lv_obj_t * cap = lv_obj_get_child(obj, 0);
+    if (!cap) return 0;
+    const lv_font_t * f = lv_obj_get_style_text_font(cap, LV_PART_MAIN);
+    int lh = lv_font_get_line_height(f);
+    int W = lv_obj_get_width(obj) - 4;
+    char t[64] = "";
+    if (any && lv_obj_get_height(obj) >= lh * 2) {          /* room for the line and bars under it */
+        char pk[24];
+        if (kind == HB_WATER) snprintf(pk, sizeof pk, "%.0f L", (double)peak);
+        else snprintf(pk, sizeof pk, peak < 1.0f ? "%.2f kWh" : "%.1f kWh", (double)peak);
+        if (settings.language != LANG_EN) { char * d = strchr(pk, '.'); if (d) *d = ','; }
+        snprintf(t, sizeof t, kind == HB_WATER ? tr("water per uur, piek %s", "water per hour, peak %s")
+                                               : tr("stroom per uur, piek %s", "power per hour, peak %s"), pk);
+        lv_point_t sz;
+        lv_txt_get_size(&sz, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (sz.x > W) {
+            snprintf(t, sizeof t, "%s", kind == HB_WATER ? tr("L per uur", "L per hour") : tr("kWh per uur", "kWh per hour"));
+            lv_txt_get_size(&sz, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x > W) t[0] = 0;
+        }
+    }
+    if (strcmp(lv_label_get_text(cap), t)) lv_label_set_text(cap, t);   /* only a real change redraws */
+    return t[0] ? lh + 1 : 0;
 }
 
 void hb_refresh(lv_obj_t * obj) {
@@ -293,27 +331,30 @@ void hb_refresh(lv_obj_t * obj) {
     n.now_h = any ? now_h : -1;
     lv_obj_update_layout(obj);
     int H = lv_obj_get_height(obj);
+    /* the caption at the top ("stroom per uur, piek 1,2 kWh"): the bars get the room under it */
+    int top = hb_caption(obj, b->kind, mu, any);
+    int Hb = H - top;
     /* a floor so a quiet day does not fill the band: 0.5 kWh / 20 L an hour */
     float floor_v = b->kind == HB_WATER ? 20.0f : 0.5f;
     float scale = mu + (md > 0.01f ? md : 0);
     if (scale < floor_v) scale = floor_v;
     /* the band split between use (up) and production (down), each at least a third */
-    int zero = H - 1;
+    int zero = top + Hb - 1;
     if (md > 0.01f) {
         float f = mu / (mu + md);
         if (f < 0.34f) f = 0.34f;
         if (f > 0.66f) f = 0.66f;
-        zero = (int)(H * f);
+        zero = top + (int)(Hb * f);
         scale = (mu / f > md / (1 - f)) ? mu / f : md / (1 - f);
         if (scale < floor_v) scale = floor_v;
     }
     n.zero = zero;
     for (int h = 0; h < 24; h++) {
-        n.up[h]   = isnan(up[h]) ? -1 : (short)(up[h] / scale * H + 0.5f);
-        n.down[h] = isnan(dn[h]) ? -1 : (short)(dn[h] / scale * H + 0.5f);
+        n.up[h]   = isnan(up[h]) ? -1 : (short)(up[h] / scale * Hb + 0.5f);
+        n.down[h] = isnan(dn[h]) ? -1 : (short)(dn[h] / scale * Hb + 0.5f);
         if (n.up[h] == 0 && up[h] > 0) n.up[h] = 1;       /* a little use: still a line */
         if (n.down[h] == 0 && dn[h] > 0) n.down[h] = 1;
-        if (n.up[h] > zero) n.up[h] = (short)zero;
+        if (n.up[h] > zero - top) n.up[h] = (short)(zero - top);   /* never into the caption */
         if (n.down[h] > H - zero - 2) n.down[h] = (short)(H - zero - 2);
     }
     if (memcmp(&n, b, sizeof n) == 0) return;          /* nothing moved: no redraw */
