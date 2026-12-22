@@ -606,6 +606,9 @@ typedef struct {
     /* The dim screen's Integratie block shows the device only while it is on (a door that is
      * open); empty otherwise. 0 = always (default). */
     int  dim_integ_only_on;
+    /* The gas day total at a full bar (dim screen, Scherm > Verbruik), in m³: 3..30 (default 5).
+     * Appended at the end: plugins rely on the offsets of the fields above. */
+    int  dim_gas_max_m3;
 } settings_t;
 
 #define FORECAST_AUTO   0

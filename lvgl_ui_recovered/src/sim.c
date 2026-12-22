@@ -3771,11 +3771,20 @@ static int sim_formstest(const char * dir) {
     pump(5);
     fo_check(settings.show_dim_bars == 0 && fo_off(settings_display_sim_obj(8)) && fo_off(settings_display_sim_obj(9)),
              "usage bars off: vertical and the scale are greyed", "display");
+    fo_check(fo_off(settings_display_sim_obj(12)), "usage bars off: the gas scale is greyed too", "display");
     settings_display_sim_click(7);
     pump(5);
     fo_check(settings.show_dim_bars == 1 && !fo_off(settings_display_sim_obj(9)), "usage bars on: the scale is usable", "display");
     settings_display_sim_choice(9, 7);             /* 100 kWh */
     fo_check(settings.dim_elec_max_kwh == 100, "scale button 100 kWh: 100 stored", "display");
+    {   /* the stored value is lit (5 m³ on a fresh data dir; a second run in the same dir keeps 30) */
+        static const int gk[8] = { 3, 5, 8, 10, 15, 20, 25, 30 };
+        int want = -1;
+        for (int i = 0; i < 8; i++) if (gk[i] == settings.dim_gas_max_m3) want = i;
+        fo_check(want >= 0 && ui_form_modes_get(settings_display_sim_obj(12)) == want, "gas scale: the stored value is lit", "display");
+    }
+    settings_display_sim_choice(12, 7);            /* 30 m³ */
+    fo_check(settings.dim_gas_max_m3 == 30, "gas scale button 30 m³: 30 stored", "display");
     /* Elektra aansluiting: nothing lit until chosen, counts as 1x35 A (8050 W) */
     fo_check(settings.elec_max_w == 0 && ui_form_modes_get(settings_display_sim_obj(10)) == -1 && energy_full_w() == 8050.0f,
              "connection not chosen: no button lit, full scale 8050 W (1x35 A)", "display");

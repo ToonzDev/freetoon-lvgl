@@ -247,10 +247,10 @@ static int render_state_json(char * body, size_t sz) {
      * with a meter adapter had "--" there. <0 = unknown. (The energy_*
      * functions lock their own state, so the HTTP thread may call them.) */
     if (p < end) p += snprintf(p, end-p, "\"day_kwh\":%.3f,\"day_gas\":%.3f,"
-        "\"solar_connected\":%d,\"solar_w\":%.1f,\"dim_elec_max_kwh\":%d,\"elec_full_w\":%.0f,",
+        "\"solar_connected\":%d,\"solar_w\":%.1f,\"dim_elec_max_kwh\":%d,\"dim_gas_max_m3\":%d,\"elec_full_w\":%.0f,",
         (double)energy_elec_today_kwh(), (double)energy_gas_today_m3(),
         energy_have_solar(), energy_have_solar() ? (double)energy_solar_w() : 0.0,
-        settings.dim_elec_max_kwh, (double)energy_full_w());
+        settings.dim_elec_max_kwh, settings.dim_gas_max_m3, (double)energy_full_w());
 
     /* ---- water from energy.h's one source (HomeWizard, the meter adapter,
      * Eneco's water reader): the names the HomeWizard fields had in

@@ -198,7 +198,7 @@ Met **Instellingen → Dim indeling** stel je het dimscherm net als het beginsch
 - **Weergave:**
   - **Dunne letters op dimscherm:** een dunnere letter voor de klok en de temperatuur.
   - **Ook nachttemperatuur in voorspelling op dimscherm**, bijvoorbeeld "22°/12°".
-  - **Verbruiksbalken op dimscherm**: drie balken voor stroom nu, gas en stroom vandaag, met de opties ernaast.
+  - **Verbruiksbalken op dimscherm**: drie balken voor stroom nu, gas en stroom vandaag, met de opties ernaast. Wanneer een balk vol is, stel je in op het tabblad **Verbruik** onder **Schalen**: **Elektra aansluiting** (stroom nu), **Volle balk stroom dagtotaal** (5 tot 100 kWh) en **Volle balk gas dagtotaal** (3 tot 30 m³, standaard 5 m³). In de winter gebruiken veel huizen meer dan 5 m³ gas per dag; kies dan een hogere waarde, anders staat de gasbalk al halverwege de dag vol.
 - Weer en afval op het dimscherm zet je aan bij **Weer** en **Afval**.
 
 ![Scherm](handleiding/30-inst-scherm.png)

@@ -1327,7 +1327,10 @@ static void refresh_cb(lv_timer_t * t) {
 
         /* Stroom nu / Zon nu: the scale is the electricity connection (Scherm > Verbruik), square-root so 100 W shows */
         float er = energy_bar_ratio(e);
-        float gr = (g_today >= 0) ? (g / 5.0f) : (g / DIM_G_FULL_M3H);   /* full bar: 5 m³ a day */
+        /* full bar: the gas day total of Scherm > Verbruik (default 5 m³), or 2 m³/h per hour */
+        float gmax = settings.dim_gas_max_m3 > 0 ? (float)settings.dim_gas_max_m3 : 5.0f;
+        float gr = (g_today >= 0) ? (g / gmax) : (g / DIM_G_FULL_M3H);
+        if (gr > 1.0f) gr = 1.0f;
         float sr = energy_bar_ratio(s);
         float max_kwh = (settings.dim_elec_max_kwh > 0) ? (float)settings.dim_elec_max_kwh : 15.0f;
         float edr = (ed > 0) ? (ed / max_kwh) : 0.0f;

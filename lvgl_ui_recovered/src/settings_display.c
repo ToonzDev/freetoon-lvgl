@@ -499,6 +499,8 @@ static const char * const ELEC_NAMES[ELEC_N] = {
     "1x25 A", "1x35 A", "3x25 A", "3x35 A", "3x50 A", "3x63 A", "3x80 A" };
 static const int  SCALE_K[8] = { 5, 10, 15, 20, 30, 40, 50, 100 };
 static const char * const SCALE_N[8] = { "5 kWh", "10 kWh", "15 kWh", "20 kWh", "30 kWh", "40 kWh", "50 kWh", "100 kWh" };
+static const int  GAS_K[8] = { 3, 5, 8, 10, 15, 20, 25, 30 };
+static const char * const GAS_N[8] = { "3 m³", "5 m³", "8 m³", "10 m³", "15 m³", "20 m³", "25 m³", "30 m³" };
 /* brightness: the stored value is 0..1000 (the backlight scale); the screen shows percent. Active: 10..100 %
  * in steps of 10, dimmed: 5..50 % in steps of 5. */
 #define ACT_N 10
@@ -507,7 +509,7 @@ static char act_txt[ACT_N][8], dim_txt[DIM_N][8];
 static const char * act_p[ACT_N], * dim_p[DIM_N];
 
 static lv_obj_t * d_sw_idle, * d_ch_idle, * d_sw_home, * d_ch_home;
-static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale, * d_ch_elec, * d_elec_note;
+static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale, * d_ch_gas, * d_ch_elec, * d_elec_note;
 
 static int idx_of(const int * a, int n, int v) {
     for (int i = 0; i < n; i++) if (a[i] == v) return i;
@@ -522,6 +524,7 @@ static void disp_refresh(void) {
     /* Automatisch (light sensor) does not grey the active brightness: it is the top of the range the sensor picks from */
     if (d_sw_vert)  ui_form_enable(lv_obj_get_parent(d_sw_vert), settings.show_dim_bars);
     if (d_ch_scale) ui_form_enable(lv_obj_get_parent(d_ch_scale), settings.show_dim_bars);
+    if (d_ch_gas)   ui_form_enable(lv_obj_get_parent(d_ch_gas), settings.show_dim_bars);
 }
 static void on_d_auto_dim(lv_event_t * e) {
     settings.auto_dim_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
@@ -579,6 +582,10 @@ static void on_d_elec(lv_event_t * e) {
 static void on_d_scale(lv_event_t * e) {
     int i = ui_form_modes_get(lv_event_get_target(e));
     if (i >= 0 && i < 8) { settings.dim_elec_max_kwh = SCALE_K[i]; settings_save(); }
+}
+static void on_d_gas(lv_event_t * e) {
+    int i = ui_form_modes_get(lv_event_get_target(e));
+    if (i >= 0 && i < 8) { settings.dim_gas_max_m3 = GAS_K[i]; settings_save(); }
 }
 
 void ui_style_apply_settings(int stock);   /* settings_uimode.c: the home screen style moved to the window Stijl en besturingssysteem */
@@ -691,6 +698,9 @@ static void disp_page_usage(lv_obj_t * pg, int W) {
     }
     d_ch_scale = ui_form_choice(&g3, 1, tr("Volle balk stroom dagtotaal", "Full bar electricity day total"), SCALE_N, 8,
                                 idx_of(SCALE_K, 8, settings.dim_elec_max_kwh > 0 ? settings.dim_elec_max_kwh : 15), on_d_scale, NULL);
+    /* a stored value that is not a button (hand-edited cfg) lights none until one is tapped */
+    d_ch_gas = ui_form_choice(&g3, 1, tr("Volle balk gas dagtotaal", "Full bar gas day total"), GAS_N, 8,
+                              idx_of(GAS_K, 8, settings.dim_gas_max_m3), on_d_gas, NULL);
     ui_form_group_end(&g3);
     ui_form_end(&f);
 }
@@ -707,7 +717,7 @@ void open_display_modal(lv_event_t * e) {
     names[0] = tr("Uiterlijk", "Appearance"); names[1] = tr("Dimmen", "Dimming");
     names[2] = tr("Dimscherm", "Dim screen");  names[3] = tr("Verbruik", "Usage");
     d_sw_idle = d_ch_idle = d_sw_home = d_ch_home = d_st_act = d_st_dim = d_sw_auto = NULL;
-    d_sw_bars = d_sw_vert = d_ch_scale = d_ch_elec = d_elec_note = NULL;
+    d_sw_bars = d_sw_vert = d_ch_scale = d_ch_gas = d_ch_elec = d_elec_note = NULL;
     ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 4);   /* + the window's bottom room: no scrolling */
     disp_page_look(g_disp_tabs.page[0], W);
     disp_page_dim(g_disp_tabs.page[1], W);
@@ -1148,6 +1158,7 @@ lv_obj_t * settings_display_sim_obj(int which) {
     case 0: return d_sw_idle;  case 1: return d_ch_idle;  case 2: return d_sw_home;  case 3: return d_ch_home;
     case 4: return d_st_act;   case 5: return d_st_dim;   case 6: return d_sw_auto;  case 7: return d_sw_bars;
     case 8: return d_sw_vert;  case 9: return d_ch_scale;  case 10: return d_ch_elec;  case 11: return d_elec_note;
+    case 12: return d_ch_gas;
     }
     return NULL;
 }
