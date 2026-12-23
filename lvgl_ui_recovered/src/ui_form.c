@@ -854,13 +854,80 @@ lv_obj_t * ui_form_custom(ui_form_t * f, int span, int h, int * x, int * w) {
     return f->parent;
 }
 
+/* ---- check lines ---- */
+
+/* A transparent box with n rows; row i is a small round dot (child 2i) and a text label (child 2i+1). The
+ * state of a row is kept in the dot's user data. */
+lv_obj_t * ui_form_checks(ui_form_t * f, int span, int n) {
+    if (n < 1) n = 1;
+    if (n > UI_CHECKS_MAX) n = UI_CHECKS_MAX;
+    int x, w;
+    slot(f, span, n * UI_CHECKS_ROW_H, &x, &w);
+    lv_obj_t * box = lv_obj_create(f->parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, SX(w), SY(n * UI_CHECKS_ROW_H));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    const int d = 12;
+    for (int i = 0; i < n; i++) {
+        lv_obj_t * dot = lv_obj_create(box);
+        lv_obj_remove_style_all(dot);
+        lv_obj_set_size(dot, SX(d), SX(d));                 /* round: the same px both ways */
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_align(dot, LV_ALIGN_TOP_LEFT, 0, SY(i * UI_CHECKS_ROW_H + (UI_CHECKS_ROW_H - 2) / 2) - SX(d) / 2);
+        lv_obj_set_user_data(dot, (void *)(intptr_t)UI_CHECK_HIDE);
+        lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_t * l = lv_label_create(box);
+        lv_obj_set_style_text_font(l, SF(16), 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_width(l, SX(w) - SX(d + 10));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_label_set_text(l, "");
+        lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(d + 10), SY(i * UI_CHECKS_ROW_H + 2));
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    }
+    return box;
+}
+
+void ui_form_check_set(lv_obj_t * checks, int i, int state, const char * text) {
+    if (!checks || i < 0 || (uint32_t)(2 * i + 1) >= lv_obj_get_child_cnt(checks)) return;
+    lv_obj_t * dot = lv_obj_get_child(checks, 2 * i), * l = lv_obj_get_child(checks, 2 * i + 1);
+    lv_obj_set_user_data(dot, (void *)(intptr_t)state);
+    if (state == UI_CHECK_HIDE) {
+        lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    uint32_t c = state == UI_CHECK_OK ? UI_OK : state == UI_CHECK_WARN ? UI_AMBER :
+                 state == UI_CHECK_BAD ? UI_BAD : THEME_TEXT_DIM;
+    lv_obj_set_style_bg_color(dot, lv_color_hex(c), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(state == UI_CHECK_WAIT ? THEME_TEXT_DIM : THEME_TEXT_HI), 0);
+    ui_label_set_text(l, text ? text : "");
+    lv_obj_clear_flag(dot, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(l, LV_OBJ_FLAG_HIDDEN);
+}
+
+int ui_form_check_get(lv_obj_t * checks, int i) {
+    if (!checks || i < 0 || (uint32_t)(2 * i + 1) >= lv_obj_get_child_cnt(checks)) return UI_CHECK_HIDE;
+    return (int)(intptr_t)lv_obj_get_user_data(lv_obj_get_child(checks, 2 * i));
+}
+
+const char * ui_form_check_text(lv_obj_t * checks, int i) {
+    if (ui_form_check_get(checks, i) == UI_CHECK_HIDE) return "";
+    return lv_label_get_text(lv_obj_get_child(checks, 2 * i + 1));
+}
+
 /* ---- a block heading with a small button ---- */
 
 ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading, const char * btn_text,
                                   lv_event_cb_t cb, void * ud, lv_obj_t ** btn) {
     ui_form_t g = ui_form_group_begin(f, span, heading);
     lv_obj_t * hl = lv_obj_get_child(g.card, 0);                 /* the heading: leave the right 138 to the button */
-    if (hl && lv_obj_check_type(hl, &lv_label_class)) lv_obj_set_width(hl, lv_obj_get_width(hl) - SX(138));
+    if (hl && lv_obj_check_type(hl, &lv_label_class)) {
+        lv_obj_update_layout(hl);                                /* a fresh label has no width yet: it would go to 0 ("...") */
+        lv_obj_set_width(hl, lv_obj_get_width(hl) - SX(138));
+    }
     lv_obj_t * b = lv_btn_create(g.card);
     lv_obj_set_size(b, SX(130), SY(28));
     lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -SX(UI_FORM_PAD), SY(4));
@@ -1736,6 +1803,15 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_stepper(&p1, 1, tr("Uur (na 23:00 komt 00:00)", "Hour (23:00 is followed by 00:00)"), 0, 23, 18, 1, "%02d:00", NULL, NULL);
     lv_obj_t * st = ui_form_stepper(&p1, 1, tr("Temperatuur (stappen van 0,5)", "Temperature (steps of 0.5)"), 50, 300, 205, 0, "%d.%d \xc2\xb0""C", NULL, NULL);
     ui_form_stepper_cfg(st, 5, 1);
+    /* check lines: a test in plain words, one dot per line */
+    ui_form_cols(&p1, 1);
+    ui_form_t ck = ui_form_group_begin(&p1, 1, tr("CONTROLE", "CHECK"));
+    lv_obj_t * chk = ui_form_checks(&ck, 1, 4);
+    ui_form_check_set(chk, 0, UI_CHECK_OK,   tr("Kastje antwoordt", "The box answers"));
+    ui_form_check_set(chk, 1, UI_CHECK_WARN, tr("Nog niet gecontroleerd", "Not checked yet"));
+    ui_form_check_set(chk, 2, UI_CHECK_BAD,  tr("Geen antwoord van het kastje", "No answer from the box"));
+    ui_form_check_set(chk, 3, UI_CHECK_WAIT, tr("Controleren...", "Checking..."));
+    ui_form_group_end(&ck);
     /* the list of things the user manages, the colour choice, a block heading with a button, a field with a word on its button */
     static const uint32_t pal[16] = { 0x4a90d9, 0x2fb37a, 0xe0a030, 0xd9534f, 0x9b6ad6, 0x20b2c8, 0xe0709a, 0x8a9aa8,
                                       0x1e6bff, 0x00d24f, 0xffe100, 0xff1f1f, 0xb000ff, 0x00e1ff, 0xff7a00, 0xffffff };

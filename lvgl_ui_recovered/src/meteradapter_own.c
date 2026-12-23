@@ -308,6 +308,7 @@ void meteradapter_own_info(const zwave_node_t * nodes, int nn, const own_reading
         }
         d->dev_status = fresh ? 2 : 1;          /* 2 connected, 1 not (no readings) */
         if (ma && ma->node == nodes[i].node_id && ma->model[0]) {
+            snprintf(d->model, sizeof d->model, "%s", ma->model);
             /* what the adapter is set to read (stock usage types and measure
              * types: 0 analog, 1 smart meter, 2 laser) */
             for (int s = 0; s < ma->nsens; s++) {

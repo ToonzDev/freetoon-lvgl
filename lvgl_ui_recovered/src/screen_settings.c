@@ -654,10 +654,10 @@ static void fill_group(int g) {
         tile(tr("Verwarming", "Heating"),    tr("voorverwarmen, keteltype", "pre-heating, boiler type"), open_heating_modal);
         tile(tr("Voorkeuren", "Presets"),    tr("schema-streefwaarden", "scheme setpoints"),            open_presets_modal);
         tile(tr("Weekschema", "Schedule"),   tr("programma thermostaat", "thermostat program"),         open_program_screen);
-        sec("Ketelverbinding", "Boiler connection");
-        tile(tr("Adapters", "Adapters"),     tr("meter & ketel", "meter & boiler"),                     open_adapters);
-        if (!platform_is_retoon())   /* ReToon: toon-boilerd owns the boiler port */
-            tile("OT Bridge",                tr("direct / via OTGW", "direct / via OTGW"),              open_otbridge_modal);
+        sec("Ketel & meter", "Boiler & meter");
+        tile(tr("Aansluitingen", "Connections"),
+             platform_is_retoon() ? tr("meter & ketel", "meter & boiler")          /* ReToon: no OTGW choice */
+                                  : tr("meter, ketel & OTGW", "meter, boiler & OTGW"), open_connections_modal);
         sec("Historie", "History");
         tile(tr("Energie", "Energy"),        tr("grafieken & verbruik", "charts & usage"),              open_energy_stats);
         tile(tr("Temperatuurlog", "Temperature log"), tr("24-uurs grafiek", "24-hour chart"),           open_templogger);

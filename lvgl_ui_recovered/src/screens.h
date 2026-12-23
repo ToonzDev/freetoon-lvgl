@@ -164,8 +164,9 @@ lv_obj_t * screen_marketplace_create(void);
 lv_obj_t * screen_zwave_create(void);
 lv_obj_t * screen_wifi_create(void);
 lv_obj_t * screen_ble_create(void);    /* Bluetooth-sensoren (blesens.h); ui_push_owned */
-lv_obj_t * screen_adapters_create(void);
 lv_obj_t * screen_meteradapters_create(void);   /* add / configure / remove meter adapters */
+enum { MA_FLOW_ADD, MA_FLOW_METERS, MA_FLOW_REMOVE, MA_FLOW_RESET };
+void screen_meteradapters_flow(int kind, const char * uuid);   /* that screen for one flow; back when it ends */
 lv_obj_t * screen_domoticz_create(void);
 lv_obj_t * screen_hue_create(void);
 lv_obj_t * screen_homey_create(void);     /* Homey devices: dim, sensors, setpoint (#28) */

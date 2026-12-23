@@ -284,6 +284,7 @@ everything usable again; the selected tab is the one that was selected before.
 | A slider that only stops at allowed values, with a tick per stop and the text of the stop at the right | `ui_form_stops()` | `ui_form.c` |
 | A number with many steps (an hour, a temperature): a - button, the value and a + button; a held button repeats | `ui_form_stepper()` (+ `ui_form_stepper_cfg(step, tenths)` for 0.5 steps shown as 20.5); read with `ui_form_stepper_get()` | `ui_form.c` |
 | A switch row with a one-line subtitle under its label | `ui_form_toggle_sub()` | `ui_form.c` |
+| What a check found, in plain words, one line each with a dot: green OK, amber not checked yet or partly, red wrong, grey checking (a connection test; never a raw answer or a file name) | `ui_form_checks(f, span, n)` + `ui_form_check_set(checks, i, UI_CHECK_*, text)` | `ui_form.c` |
 | A label with a small button at the right (Klok Studio "Instellen") | `ui_form_row_button()` | `ui_form.c` |
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
 | A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |

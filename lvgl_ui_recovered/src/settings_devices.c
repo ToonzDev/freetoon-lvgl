@@ -240,10 +240,9 @@ void open_restart_confirm(lv_event_t * e) {
     if (cur_modal) ui_page_raise_header(cur_modal);
 }
 
-/* Adapters tile-tap: push the meter/boiler adapter status + diagnostics screen. */
+/* The former Adapters screen: now the Aansluitingen window (settings_otbridge.c). */
 void open_adapters(lv_event_t * e) {
-    (void)e;
-    ui_push(screen_adapters_create());
+    open_connections_modal(e);
 }
 
 /* On-device Domoticz config — host/user/enable can now be set on the Toon

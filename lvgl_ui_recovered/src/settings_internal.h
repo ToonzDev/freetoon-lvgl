@@ -54,7 +54,9 @@ void on_snd_test(lv_event_t * e);
 void open_telegram_modal(lv_event_t * e);
 
 /* ---- settings_otbridge.c: OT Bridge ---- */
-void open_otbridge_modal(lv_event_t * e);
+void open_otbridge_modal(lv_event_t * e);          /* Aansluitingen, tab Keteladapter */
+void open_connections_modal(lv_event_t * e);       /* Aansluitingen, tab Meteradapter */
+void open_connections_modal_tab(int tab);
 
 /* ---- settings_calendar.c: Agenda ---- */
 void open_calendar_modal(lv_event_t * e);

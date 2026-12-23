@@ -1,5 +1,6 @@
 /*
- * settings_otbridge.c - Settings window "OT Bridge" (the OpenTherm bridge / OTGW modes).
+ * settings_otbridge.c - Settings window "Aansluitingen": the meter adapters and how the Toon talks to
+ * the boiler (Toon-keteladapter or an OTGW box, the former "OT Bridge" window).
  * Moved out of screen_settings.c (#104); the shared window helpers are in settings_internal.h.
  */
 #include "screens.h"
@@ -66,64 +67,29 @@
 #include <stdlib.h>
 #include "settings_internal.h"
 #include "ui_form.h"
-/* ============================ OT Bridge modal ============================ *
- *
- * Lets the user toggle between the two heating-control topologies:
- *
- *   Keteladapter (wired)   — happ_thermstat speaks Quby directly to the
- *                            keteladapter on /dev/ttymxc0; keteladapter is
- *                            wired into OTGW T-side; OTGW relays in GW=1.
- *                            Currently the ONLY proven-working topology.
- *
- *   OTGW (wireless)        — quby_bridge bind-mounts a PTY over /dev/ttymxc0,
- *                            intercepts happ_thermstat's Quby frames, and
- *                            forwards OT writes to OTGW via HTTP. Removes
- *                            the need for OT wires keteladapter↔OTGW.
- *                            Boot-handshake mismatch on Subscribe/Enable
- *                            opcodes — not yet usable.
- *
- * Apply rewrites /etc/inittab + kicks quby_bridge / happ_thermstat.
- * Reads/writes settings via the existing settings.[ch] machinery.
- *
- * Test + Check buttons call OTGW HTTP from a detached thread so LVGL
- * stays responsive while curl runs. */
+#include "ma_admin.h"
+#include "ketellog.h"
 
-#include <sys/wait.h>
-
-/* Modal widget pointers (re-used per modal open). */
+/* Text fields of the Keteladapter tab. */
 static lv_obj_t * ta_otgw_host;
 static lv_obj_t * ta_otgw_user;
 static lv_obj_t * ta_otgw_pass;
-static lv_obj_t * lbl_otmode;
-static lv_obj_t * lbl_test_result;
-static lv_obj_t * lbl_check_result;
-static lv_obj_t * lbl_ket_result;
-static lv_obj_t * lbl_apply_warning;
 
-/* Latest async-test results (set by background thread, read by ui timer). */
-static char       g_test_result_buf[200]  = "";
-static char       g_check_result_buf[200] = "";
-static char       g_ket_result_buf[512]   = "";  /* fits the longest FAIL msg + detail */
-static volatile int g_test_pending  = 0;
-static volatile int g_check_pending = 0;
-static volatile int g_ket_pending   = 0;
-
-/* Spawn an HTTP request via popen+curl. Returns 0 when curl ran and gave a
- * body (any HTTP status: curl runs without -f) with the body in `out`, -1
- * otherwise. Mirrors homeassistant.c's helper to avoid a libcurl
- * link dep. */
-static int otgw_http_call(const char * method, const char * path,
+/* An HTTP request to the OTGW via popen+curl. Returns 0 when curl ran and gave a body (any HTTP status:
+ * curl runs without -f) with the body in `out`, -1 otherwise. Host, user and password are spliced into a
+ * shell command: the host is validated, the rest quoted. */
+#ifndef SIM
+static int otgw_http_call(const char * host_in, const char * user, const char * pass,
+                          const char * method, const char * path,
                           const char * body, char * out, size_t outsz) {
     char host[80], cmd[1400], auth[320] = "";
-    snprintf(host, sizeof(host), "%s", settings.otgw_host);
+    snprintf(host, sizeof(host), "%s", host_in);
     if (!host[0]) return -1;   /* no OTGW host configured */
-    /* host, user and password come from settings (on-device or PWA) and are
-     * spliced into a shell command: validate the host, quote the rest. */
     if (!sh_is_hostport(host)) return -1;
     if (strchr(path, '\'') || strchr(method, '\'')) return -1;
-    if (settings.otgw_user[0]) {
+    if (user[0]) {
         char up[200], qup[300];
-        snprintf(up, sizeof(up), "%s:%s", settings.otgw_user, settings.otgw_pass);
+        snprintf(up, sizeof(up), "%s:%s", user, pass);
         if (!sh_quote(qup, sizeof qup, up)) return -1;
         snprintf(auth, sizeof(auth), "-u %s ", qup);
     }
@@ -148,413 +114,617 @@ static int otgw_http_call(const char * method, const char * path,
     int rc = pclose(f);
     return (rc == 0 && n > 0) ? 0 : -1;
 }
+#endif
 
-static void * test_thread(void * arg) {
+/* ============================ Aansluitingen ============================== *
+ *
+ * Settings > Thermostaat & energie > Aansluitingen: one window, two tabs.
+ *
+ *   Meteradapter  the Toon's meter adapters (Z-Wave, up to MA_MAX_DEV): a row per adapter with a dot,
+ *                 its name, "Originele Toon-meteradapter" (+ the model when FreeToon's own driver knows
+ *                 it), what it measures, and Meters / Verwijderen. Those and "Meteradapter toevoegen"
+ *                 open the flows of screen_meteradapters.c, which comes back here when it is done.
+ *
+ *   Keteladapter  how the Toon talks to the boiler:
+ *                   Toon-keteladapter  happ_thermstat speaks to the keteladapter on /dev/ttymxc0, no
+ *                                      bridge (ot_bridge_mode "off", the stock set-up)
+ *                   OTGW-kastje        quby_bridge answers for the keteladapter and sends OpenTherm to
+ *                                      an OpenTherm Gateway over HTTP ("wireless", experimental)
+ *                 The check runs by itself: on opening, after a mode tap, and 1.5 s after the last key
+ *                 in the OTGW fields. Toepassen (orange: it restarts the thermostat) is only on when
+ *                 something changed, and for the OTGW-kastje only when that box answers.
+ *
+ * Apply runs /mnt/data/ot_mode_switch.sh off|wireless (rewrites /etc/inittab, restarts quby_bridge and
+ * happ_thermstat). The checks run on detached threads; the window's timer shows the results. */
+
+/* ---- the checks (worker threads) ---- */
+
+/* OTGW: a harmless read command (PR=A, the firmware version). The thread gets its own copy of the
+ * address and login as typed, so a check can run before Toepassen. */
+static char  c_q_host[80], c_q_user[64], c_q_pass[64];
+static volatile int g_otgw_pending, g_otgw_rc;
+static volatile int g_otgw_busy;
+
+static void * otgw_thread(void * arg) {
     (void)arg;
     char buf[256];
-    int rc = otgw_http_call("POST", "/api/v0/otgw/command",
-                            "{\"command\":\"PR=A\"}", buf, sizeof(buf));
-    /* Newlines to spaces; the result line shows the first 140 chars */
-    for (char * p = buf; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
-    if (rc == 0)
-        snprintf(g_test_result_buf, sizeof(g_test_result_buf),
-                 "OK: %.140s", buf);
-    else
-        snprintf(g_test_result_buf, sizeof(g_test_result_buf),
-                 tr("FOUT: %.140s", "FAIL: %.140s"), buf);
-    g_test_pending = 1;
+    int rc;
+#ifdef SIM
+    /* no OTGW in the simulator: SIM_OTGW=ok answers, anything else gets no answer */
+    rc = (getenv("SIM_OTGW") && !strcmp(getenv("SIM_OTGW"), "ok")) ? 0 : -1;
+    (void)buf;
+#else
+    rc = otgw_http_call(c_q_host, c_q_user, c_q_pass, "POST", "/api/v0/otgw/command",
+                        "{\"command\":\"PR=A\"}", buf, sizeof(buf));
+#endif
+    g_otgw_rc = rc;
+    g_otgw_pending = 1;
+    g_otgw_busy = 0;
     return NULL;
 }
 
-static void * check_thread(void * arg) {
-    (void)arg;
-    char buf[2048];
-    int rc = otgw_http_call("GET", "/api/v0/settings", NULL, buf, sizeof(buf));
-    if (rc != 0) {
-        snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 "%s", tr("FOUT: settings-endpoint onbereikbaar", "FAIL: settings endpoint unreachable"));
-        g_check_pending = 1; return NULL;
-    }
-    /* Look for `"otgwcommands","value":"..."` substring */
-    const char * needle = "\"otgwcommands\",\"value\":\"";
-    const char * p = strstr(buf, needle);
-    char gw_value[64] = "";
-    if (p) {
-        p += strlen(needle);
-        const char * e = strchr(p, '"');
-        if (e && e - p < (int)sizeof(gw_value) - 1) {
-            size_t L = e - p;
-            memcpy(gw_value, p, L); gw_value[L] = 0;
-        }
-    }
-    if (!gw_value[0]) {
-        snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 "%s", tr("LET OP: instelling otgwcommands niet gevonden in antwoord",
-                            "WARN: otgwcommands setting not found in response"));
-    } else if (strstr(gw_value, "GW=1")) {
-        snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 tr("OK: %s (gateway/relay - juist voor bedrade modus)",
-                    "OK: %s (gateway/relay - correct for wired mode)"), gw_value);
-    } else if (strstr(gw_value, "GW=2")) {
-        snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 tr("INFO: %s (modus zonder thermostaat - nodig voor draadloze modus)",
-                    "INFO: %s (no-thermostat mode - needed for wireless mode)"), gw_value);
-    } else if (strstr(gw_value, "GW=0")) {
-        snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 tr("LET OP: %s (alleen meekijken - stuurt de ketel niet aan)",
-                    "WARN: %s (monitor-only - won't drive boiler)"), gw_value);
-    } else {
-        snprintf(g_check_result_buf, sizeof(g_check_result_buf),
-                 "INFO: otgwcommands=\"%s\"", gw_value);
-    }
-    g_check_pending = 1;
-    return NULL;
-}
+/* Toon-keteladapter: ask happ_thermstat what the boiler side reports. Values that only fill while the
+ * keteladapter talks OpenTherm: burnerInfo (-1 = no slave status ever), otCommError (a fault), and the
+ * room temperature as a sanity check of the answer itself. */
+static volatile int g_ket_pending, g_ket_busy;
+static volatile int g_ket_http, g_ket_burner, g_ket_err;
+static volatile int g_ket_room_x100;
 
-static void on_test_click(lv_event_t * e) {
-    (void)e;
-    lv_label_set_text(lbl_test_result, tr("Testen...", "Testing..."));
-    pthread_t t;
-    if (pthread_create(&t, NULL, test_thread, NULL) == 0) pthread_detach(t);
-}
-
-/* Keteladapter (wired path) test. Verifies the
- * happ_thermstat ↔ /dev/ttymxc0 ↔ keteladapter chain by:
- *   - GET localhost:10080/happ_thermstat?action=getThermostatInfo
- *   - Checking the freshness/sanity of values that only populate when the
- *     adapter is actively talking OT:
- *       * currentTemp in (5..40)°C        → ambient sensor read OK
- *       * currentInternalBoilerSetpoint   → derived from stooklijn + OT slave-info;
- *                                           0 or absurd = no OT data flowing
- *       * burnerInfo != -1                → -1 means "no slave-status ever received"
- *       * otCommError                     → patched to 0; if non-zero anyway → real problem
- *
- * If the read fails, happ_thermstat is dead or /dev/ttymxc0 is locked
- * elsewhere (e.g. quby_bridge bind-mount in wireless mode while it's
- * mid-handshake).
- *
- * This is the wired-mode counterpart of the OTGW Test button; together
- * they cover both topologies. */
 static void * ket_thread(void * arg) {
     (void)arg;
+    int http = 0, burner = -99, err = -99, room = -9900;
+#ifdef SIM
+    http = 1; burner = 0; err = toon_state.ot_comm_error; room = (int)(toon_state.indoor_temp * 100);
+#else
     char buf[2048];
-    FILE * f = popen(
-        "/usr/bin/curl -s --max-time 4 --connect-timeout 2 "
-        "'http://localhost:10080/happ_thermstat?action=getThermostatInfo' 2>&1",
-        "r");
-    if (!f) {
-        snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 "%s", tr("FOUT: kan curl niet starten", "FAIL: cannot exec curl"));
-        g_ket_pending = 1; return NULL;
+    FILE * f = popen("/usr/bin/curl -s --max-time 4 --connect-timeout 2 "
+                     "'http://localhost:10080/happ_thermstat?action=getThermostatInfo' 2>&1", "r");
+    if (f) {
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        buf[n] = 0;
+        int rc = pclose(f);
+        if (rc == 0 && n > 0) {
+            const char * p;
+            http = 1;
+            if ((p = strstr(buf, "\"currentTemp\":\""))) room = atoi(p + 15);
+            if ((p = strstr(buf, "\"burnerInfo\":\""))) burner = atoi(p + 14);
+            if ((p = strstr(buf, "\"otCommError\":\""))) err = atoi(p + 15);
+        }
     }
-    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-    buf[n] = 0;
-    int rc = pclose(f);
-    if (rc != 0 || n == 0) {
-        snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 tr("FOUT: happ_thermstat HTTP onbereikbaar (rc=%d)",
-                    "FAIL: happ_thermstat HTTP unreachable (rc=%d)"), rc);
-        g_ket_pending = 1; return NULL;
-    }
-    /* Pull the key fields out of the flat JSON. */
-    int    burner_info = -99;
-    int    ot_err      = -99;
-    int    boil_sp     = -99;
-    double room_c      = -99.0;
-    const char * p;
-    if ((p = strstr(buf, "\"currentTemp\":\""))) room_c = atoi(p + 15) / 100.0;
-    if ((p = strstr(buf, "\"burnerInfo\":\""))) burner_info = atoi(p + 14);
-    if ((p = strstr(buf, "\"otCommError\":\""))) ot_err = atoi(p + 15);
-    if ((p = strstr(buf, "\"currentInternalBoilerSetpoint\":\"")))
-        boil_sp = atoi(p + 33);
-
-    /* Mode-aware analysis: in Direct mode (keteladapter is real OT
-     * master) expect REAL OT data; in wireless mode the keteladapter
-     * isn't in the loop so don't fail on absent burnerInfo. */
-    int wired = strcmp(settings.ot_bridge_mode, "wireless") != 0;
-    int ok = 1;
-    char detail[200];
-    snprintf(detail, sizeof(detail),
-             "room=%.2fC burner=%d boilerSP=%d otErr=%d",
-             room_c, burner_info, boil_sp, ot_err);
-    if (room_c < 5.0 || room_c > 40.0) {
-        ok = 0;
-        snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 tr("FOUT: kamersensor meet %.2fC (buiten bereik 5-40). %s",
-                    "FAIL: ambient sensor reads %.2fC (out of 5-40 range). %s"),
-                 room_c, detail);
-    } else if (wired && burner_info == -1) {
-        ok = 0;
-        snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 tr("FOUT: burnerInfo=-1 (geen OT slave-status ontvangen). "
-                    "Controleer de polariteit van de OT-draden keteladapter<->OTGW. %s",
-                    "FAIL: burnerInfo=-1 (no OT slave-status received). "
-                    "Check OT wires keteladapter<->OTGW polarity. %s"), detail);
-    } else if (ot_err > 0) {
-        ok = 0;
-        snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 tr("FOUT: otCommError=%d (actieve OT-storing). %s",
-                    "FAIL: otCommError=%d (active OT fault). %s"),
-                 ot_err, detail);
-    }
-    if (ok) {
-        snprintf(g_ket_result_buf, sizeof(g_ket_result_buf),
-                 tr("OK: keteladapter reageert. %s", "OK: keteladapter responding. %s"), detail);
-    }
+#endif
+    g_ket_http = http; g_ket_burner = burner; g_ket_err = err; g_ket_room_x100 = room;
     g_ket_pending = 1;
+    g_ket_busy = 0;
     return NULL;
 }
 
-static void on_ket_click(lv_event_t * e) {
-    (void)e;
-    lv_label_set_text(lbl_ket_result, tr("Keteladapter testen...", "Testing keteladapter..."));
+/* ---- the window's state ---- */
+
+enum { CK_NONE, CK_BUSY, CK_OK, CK_BAD };
+static ui_tabs_t  g_c_tabs;
+static lv_obj_t * c_choice, * c_note;
+static lv_obj_t * c_toon_card, * c_toon_checks, * c_ketlog_btn;
+static lv_obj_t * c_otgw_card, * c_login_card, * c_otgw_checks;
+static lv_obj_t * c_check_btn, * c_apply_btn, * c_msg;
+static int  c_sel, c_run;            /* chosen and running: 0 Toon-keteladapter, 1 OTGW-kastje */
+static int  c_old_proxy;             /* inittab still has the removed proxy row */
+static char c_saved_host[80], c_saved_user[64], c_saved_pass[64];
+static int  c_otgw, c_ket;           /* CK_* */
+static int  c_debounce;              /* ticks (500 ms) until the OTGW check after a key */
+static int  c_after_apply;           /* ticks until the check after Toepassen */
+static int  c_applied;               /* the message says "Toegepast" until the next change */
+
+static const char * ta_text(lv_obj_t * ta) {
+    const char * t = ta ? lv_textarea_get_text(ta) : NULL;
+    return t ? t : "";
+}
+
+static int c_changed(void) {
+    if (c_old_proxy && c_sel == 0) return 1;            /* Toepassen turns the old bridge off */
+    if (c_sel != c_run) return 1;
+    return c_sel == 1 && (strcmp(ta_text(ta_otgw_host), c_saved_host) || strcmp(ta_text(ta_otgw_user), c_saved_user) ||
+                          strcmp(ta_text(ta_otgw_pass), c_saved_pass));
+}
+
+static void start_otgw_check(void) {
+    if (g_otgw_busy) return;
+    snprintf(c_q_host, sizeof c_q_host, "%s", ta_text(ta_otgw_host));
+    snprintf(c_q_user, sizeof c_q_user, "%s", ta_text(ta_otgw_user));
+    snprintf(c_q_pass, sizeof c_q_pass, "%s", ta_text(ta_otgw_pass));
+    if (!c_q_host[0]) { c_otgw = CK_NONE; return; }
+    c_otgw = CK_BUSY;
+    g_otgw_busy = 1;
+    pthread_t t;
+    if (pthread_create(&t, NULL, otgw_thread, NULL) == 0) pthread_detach(t);
+    else { g_otgw_busy = 0; c_otgw = CK_BAD; }
+}
+
+static void start_ket_check(void) {
+    if (g_ket_busy) return;
+    c_ket = CK_BUSY;
+    g_ket_busy = 1;
+    if (!platform_is_retoon()) boxtalk_request_boiler_refresh();
     pthread_t t;
     if (pthread_create(&t, NULL, ket_thread, NULL) == 0) pthread_detach(t);
+    else { g_ket_busy = 0; c_ket = CK_BAD; }
 }
 
-static void on_check_click(lv_event_t * e) {
-    (void)e;
-    lv_label_set_text(lbl_check_result, tr("OTGW opvragen...", "Querying OTGW..."));
-    pthread_t t;
-    if (pthread_create(&t, NULL, check_thread, NULL) == 0) pthread_detach(t);
-}
-
-/* Two mode-pick buttons (Direct / Via OTGW); pointers cached so the click
- * handler can update their "checked" highlight state. The actual destructive
- * mode-swap runs on Apply, not on tap — taps just record the *intended* mode +
- * repaint. We also cache each button's label child because lv_btn doesn't
- * propagate style changes to its label (the label needs its own style update).
- * The former Proxy mode was removed: it broke OpenTherm for some boiler
- * modules and the boiler flow/return temps come from the patched
- * happ_thermstat. */
-static lv_obj_t * ot_modes = NULL;
-static lv_obj_t * ot_card_host = NULL, * ot_card_login = NULL;
-static lv_obj_t * ot_btn_test = NULL, * ot_btn_check = NULL;
-static int s_old_proxy_running = 0;   /* inittab still has the removed proxy row */
-
-static const char * mode_label(const char * m) {
-    /* Hyphens (not em-dashes): Montserrat at this size lacks the em-dash
-     * glyph and would render it as a missing-glyph square. */
-    if (strcmp(m, "wireless") == 0) return tr("Via OTGW (experimenteel) - alleen met een OpenTherm Gateway, niet voor een draadloze ketelmodule",
-                                              "Via OTGW (experimental) - only with an OpenTherm Gateway, not for a wireless boiler module");
-    return                             tr("Direct - keteladapter is de OT-master (origineel qt-gui-gedrag, geen bridge-script)", "Direct - keteladapter is the OT master (original qt-gui behaviour, no bridge script)");
-}
-
-static void set_mode_and_repaint(const char * m) {
-    if (m != settings.ot_bridge_mode) snprintf(settings.ot_bridge_mode, sizeof(settings.ot_bridge_mode), "%s", m);
-    lv_label_set_text(lbl_otmode, mode_label(m));
-    ui_form_modes_set(ot_modes, strcmp(m, "off") != 0 ? 1 : 0);
-    /* Apply warning only after the user changed the mode, not when the window opens. */
-    /* OTGW host/user/pass and its two tests only mean something for Via OTGW; "Test keteladapter" works in both. */
-    int needs_otgw = strcmp(m, "off") != 0;
-    ui_form_enable(ot_card_host, needs_otgw);
-    ui_form_enable(ot_card_login, needs_otgw);
-    ui_form_enable(ot_btn_test, needs_otgw);
-    ui_form_enable(ot_btn_check, needs_otgw);
-}
-
-static void on_mode_change(lv_event_t * e) {
-    (void)e;
-    set_mode_and_repaint(ui_form_modes_get(ot_modes) == 1 ? "wireless" : "off");
-    lv_label_set_text(lbl_apply_warning,
-        tr("Tik op Toepassen om inittab te schrijven + bridge/thermstat te herstarten.\n"
-           "Verwarming is ~10-15s uit tijdens het omschakelen.",
-           "Tap Apply to write inittab + restart bridge/thermstat.\n"
-           "Heat will be off for ~10-15s during the switch."));
-}
-
-static void on_apply_click(lv_event_t * e) {
-    (void)e;
-    /* ReToon: the boiler port belongs to its toon-boilerd; quby_bridge /
-     * ot_mode_switch.sh would take /dev/ttymxc0 away from it. (The tile is
-     * hidden there; this guards any other way in.) */
+/* The lines of the Toon-keteladapter block from the last answer of happ_thermstat (on ReToon: the link
+ * state ReToon reports), the boiler log in line 3. */
+static void paint_toon_checks(void) {
+    lv_obj_t * k = c_toon_checks;
+    if (!k) return;
     if (platform_is_retoon()) {
-        lv_label_set_text(lbl_apply_warning,
-            tr("Op ReToon regelt ReToon de ketel. Deze instelling geldt alleen op de "
-               "originele Toon-software.",
-               "On ReToon, ReToon drives the boiler. This setting only applies to the "
-               "original Toon software."));
-        return;
+        int ok = toon_state.ot_comm_error == 0;
+        ui_form_check_set(k, 0, ok ? UI_CHECK_OK : UI_CHECK_BAD,
+                          ok ? tr("Toon-keteladapter antwoordt", "Toon boiler adapter answers")
+                             : tr("Storing in de verbinding met de ketel", "Fault in the link to the boiler"));
+        ui_form_check_set(k, 1, UI_CHECK_HIDE, NULL);
+        ui_form_check_set(k, 2, UI_CHECK_HIDE, NULL);
+    } else if (c_ket == CK_BUSY || c_ket == CK_NONE) {
+        ui_form_check_set(k, 0, UI_CHECK_WAIT, tr("Controleren...", "Checking..."));
+        ui_form_check_set(k, 1, UI_CHECK_HIDE, NULL);
+        ui_form_check_set(k, 2, UI_CHECK_HIDE, NULL);
+    } else if (!g_ket_http) {
+        ui_form_check_set(k, 0, UI_CHECK_BAD, tr("Geen antwoord van de thermostaat-software", "No answer from the thermostat software"));
+        ui_form_check_set(k, 1, UI_CHECK_HIDE, NULL);
+        ui_form_check_set(k, 2, UI_CHECK_HIDE, NULL);
+    } else {
+        int seen = g_ket_burner != -1 && g_ket_burner != -99;
+        ui_form_check_set(k, 0, seen ? UI_CHECK_OK : UI_CHECK_BAD,
+                          seen ? tr("Toon-keteladapter antwoordt", "Toon boiler adapter answers")
+                               : tr("Geen antwoord van de Toon-keteladapter", "No answer from the Toon boiler adapter"));
+        ui_form_check_set(k, 1, seen ? UI_CHECK_OK : UI_CHECK_WARN,
+                          seen ? tr("Ketel meldt zijn status", "The boiler reports its state")
+                               : tr("Ketel meldt nog geen status", "The boiler reports no state yet"));
+        int err = g_ket_err > 0;
+        ui_form_check_set(k, 2, err ? UI_CHECK_BAD : UI_CHECK_OK,
+                          err ? tr("Storing in de verbinding met de ketel", "Fault in the link to the boiler")
+                              : tr("Geen storing", "No fault"));
     }
-    /* Persist text-area edits into settings before applying. */
-    const char * h = lv_textarea_get_text(ta_otgw_host);
-    const char * u = lv_textarea_get_text(ta_otgw_user);
-    const char * p = lv_textarea_get_text(ta_otgw_pass);
-    snprintf(settings.otgw_host, sizeof(settings.otgw_host), "%s", h ? h : "");
-    snprintf(settings.otgw_user, sizeof(settings.otgw_user), "%s", u ? u : "");
-    snprintf(settings.otgw_pass, sizeof(settings.otgw_pass), "%s", p ? p : "");
+    /* the boiler log (#64): only where the tap is installed */
+    ketellog_status_t kl;
+    ketellog_get_status(&kl);
+    if (c_ketlog_btn) {
+        if (kl.available) lv_obj_clear_flag(c_ketlog_btn, LV_OBJ_FLAG_HIDDEN);
+        else              lv_obj_add_flag(c_ketlog_btn, LV_OBJ_FLAG_HIDDEN);
+        if (lv_obj_get_child_cnt(c_ketlog_btn) > 0)
+            ui_label_set_text(lv_obj_get_child(c_ketlog_btn, 0),
+                              kl.active || kl.starting ? tr("Ketel-log stop", "Stop boiler log") : tr("Ketel-log", "Boiler log"));
+    }
+    char b[160];
+    if (kl.available && kl.starting)
+        ui_form_check_set(k, 3, UI_CHECK_WAIT, tr("Ketel-log starten (max. 1 minuut)...", "Starting boiler log (up to 1 minute)..."));
+    else if (kl.available && kl.active) {
+        snprintf(b, sizeof b, tr("Ketel-log loopt nog %ld min (%ld kB)", "Boiler log running, %ld min left (%ld kB)"),
+                 kl.minutes_left, kl.log_bytes / 1024);
+        ui_form_check_set(k, 3, UI_CHECK_OK, b);
+    } else if (kl.available && kl.log_bytes > 0) {
+        snprintf(b, sizeof b, tr("Ketel-log klaar: http://<ip-van-de-toon>/freetoon-ketellog.txt",
+                                 "Boiler log ready: http://<toon-ip>/freetoon-ketellog.txt"));
+        ui_form_check_set(k, 3, UI_CHECK_OK, b);
+    } else ui_form_check_set(k, 3, UI_CHECK_HIDE, NULL);
+}
 
-    /* ot_bridge_mode can also be set from the PWA: only the two modes the
-     * script knows are ever passed to the shell. */
-    const char * mode = settings.ot_bridge_mode;
-    if (strcmp(mode, "wireless")) mode = "off";
-    /* Via OTGW without an OTGW: the bridge would answer for the keteladapter
-     * and the boiler would never get a heat demand. Refuse before saving;
-     * nothing is written or switched. */
-    if (!strcmp(mode, "wireless") && !settings.otgw_host[0]) {
-        lv_label_set_text(lbl_apply_warning,
-            tr("Vul eerst het OTGW-adres in. Zonder OpenTherm Gateway krijgt de ketel "
-               "in deze modus geen warmtevraag - kies dan Direct.",
-               "Enter the OTGW address first. Without an OpenTherm Gateway the boiler "
-               "gets no heat demand in this mode - choose Direct instead."));
-        return;
-    }
+static void paint_otgw_checks(void) {
+    lv_obj_t * k = c_otgw_checks;
+    if (!k) return;
+    if (!ta_text(ta_otgw_host)[0])  ui_form_check_set(k, 0, UI_CHECK_WARN, tr("Vul het adres van het kastje in", "Enter the address of the box"));
+    else if (c_otgw == CK_BUSY)     ui_form_check_set(k, 0, UI_CHECK_WAIT, tr("Controleren...", "Checking..."));
+    else if (c_otgw == CK_OK)       ui_form_check_set(k, 0, UI_CHECK_OK,   tr("OTGW-kastje antwoordt", "The OTGW box answers"));
+    else if (c_otgw == CK_BAD)      ui_form_check_set(k, 0, UI_CHECK_BAD,  tr("Geen antwoord van het kastje", "No answer from the box"));
+    else                            ui_form_check_set(k, 0, UI_CHECK_WARN, tr("Nog niet gecontroleerd", "Not checked yet"));
+    ui_form_check_set(k, 1, UI_CHECK_HIDE, NULL);
+}
+
+/* Blocks, button text, Toepassen and the message from the state. */
+static void paint_ketel(void) {
+    int otgw = c_sel == 1;
+    if (c_toon_card)  { if (otgw) lv_obj_add_flag(c_toon_card, LV_OBJ_FLAG_HIDDEN);  else lv_obj_clear_flag(c_toon_card, LV_OBJ_FLAG_HIDDEN); }
+    if (c_otgw_card)  { if (otgw) lv_obj_clear_flag(c_otgw_card, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(c_otgw_card, LV_OBJ_FLAG_HIDDEN); }
+    if (c_login_card) { if (otgw) lv_obj_clear_flag(c_login_card, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(c_login_card, LV_OBJ_FLAG_HIDDEN); }
+    if (c_note)
+        ui_label_set_text(c_note, platform_is_retoon()
+            ? tr("Op ReToon regelt ReToon de ketel, via de Toon-keteladapter: het kastje bij de ketel.",
+                 "On ReToon, ReToon drives the boiler through the Toon boiler adapter: the box at the boiler.")
+            : otgw
+            ? tr("Via een OTGW-kastje (OpenTherm Gateway) in plaats van de Toon-keteladapter. Experimenteel: "
+                 "de ketel aansturen werkt misschien nog niet goed.",
+                 "Through an OTGW box (OpenTherm Gateway) instead of the Toon boiler adapter. Experimental: "
+                 "driving the boiler may not work well yet.")
+            : tr("Via de Toon-keteladapter: het kastje bij de ketel. Zo werkt een gewone Toon. Hier hoef je niets in te stellen.",
+                 "Through the Toon boiler adapter: the box at the boiler. That is how a normal Toon works. "
+                 "There is nothing to set here."));
+    if (c_check_btn && lv_obj_get_child_cnt(c_check_btn) > 0)
+        ui_label_set_text(lv_obj_get_child(c_check_btn, 0),
+                          otgw ? tr("Controleer OTGW-verbinding", "Check OTGW connection")
+                               : tr("Controleer ketelverbinding", "Check boiler connection"));
+    paint_toon_checks();
+    paint_otgw_checks();
+
+    int changed = c_changed();
+    int can = changed && (!otgw || c_otgw == CK_OK) && !platform_is_retoon();
+    if (c_apply_btn) ui_form_enable(c_apply_btn, can);
+    if (!c_msg) return;
+    const char * m = "";
+    uint32_t col = THEME_TEXT_DIM;
+    if (changed) c_applied = 0;
+    if (c_applied)
+        m = tr("Toegepast. De thermostaat start opnieuw; daarna wordt opnieuw gecontroleerd.",
+               "Applied. The thermostat restarts; then it is checked again.");
+    else if (can && c_old_proxy && c_sel == 0)
+        m = tr("De oude Proxy-bridge draait nog. Toepassen zet hem uit; de thermostaat start kort opnieuw op.",
+               "The old Proxy bridge still runs. Apply turns it off; the thermostat restarts briefly.");
+    else if (can)
+        m = tr("De thermostaat start kort opnieuw op.", "The thermostat restarts briefly.");
+    else if (changed && otgw && c_otgw == CK_BAD) {
+        m = tr("Klopt het adres? Staat het kastje aan? Toepassen kan pas als het kastje antwoordt.",
+               "Is the address right? Is the box on? Apply works once the box answers.");
+        col = UI_AMBER;
+    } else if (changed && otgw && !platform_is_retoon())
+        m = tr("Toepassen kan pas als het OTGW-kastje antwoordt.", "Apply works once the OTGW box answers.");
+    lv_obj_set_style_text_color(c_msg, lv_color_hex(col), 0);
+    ui_label_set_text(c_msg, m);
+}
+
+static void on_c_mode(lv_event_t * e) {
+    (void)e;
+    c_sel = ui_form_modes_get(c_choice) == 1 ? 1 : 0;
+    if (c_sel == 1 && c_otgw == CK_NONE) start_otgw_check();
+    if (c_sel == 0 && c_ket == CK_NONE) start_ket_check();
+    paint_ketel();
+}
+
+static void on_c_field(lv_event_t * e) {
+    (void)e;
+    if (c_otgw != CK_BUSY) c_otgw = CK_NONE;    /* the old answer was for another address */
+    c_debounce = 3;                              /* 1.5 s after the last key */
+    paint_ketel();
+}
+
+static void on_c_check(lv_event_t * e) {
+    (void)e;
+    if (c_sel == 1) start_otgw_check(); else start_ket_check();
+    paint_ketel();
+}
+
+static void on_c_ketlog(lv_event_t * e) {
+    (void)e;
+    ketellog_status_t kl;
+    ketellog_get_status(&kl);
+    if (kl.active || kl.starting) ketellog_stop();
+    else                          ketellog_start(60);
+    paint_toon_checks();
+}
+
+static void on_c_apply(lv_event_t * e) {
+    (void)e;
+    if (platform_is_retoon()) return;      /* the boiler port belongs to ReToon's toon-boilerd */
+    if (c_sel == 1 && (c_otgw != CK_OK || !ta_text(ta_otgw_host)[0])) { paint_ketel(); return; }
+    snprintf(settings.otgw_host, sizeof(settings.otgw_host), "%s", ta_text(ta_otgw_host));
+    snprintf(settings.otgw_user, sizeof(settings.otgw_user), "%s", ta_text(ta_otgw_user));
+    snprintf(settings.otgw_pass, sizeof(settings.otgw_pass), "%s", ta_text(ta_otgw_pass));
+    const char * mode = c_sel == 1 ? "wireless" : "off";   /* only the two modes the script knows */
+    snprintf(settings.ot_bridge_mode, sizeof(settings.ot_bridge_mode), "%s", mode);
     settings_save();
     if (!settings.client_mode) otgw_start();   /* boiler telemetry without a restart */
-
-    /* Apply mode switch via shell. We shell out because rewriting inittab
-     * + pkill + umount is messy to do via syscalls. The script lives at
-     * /mnt/data/ot_mode_switch.sh, accepts off|wireless and reads the OTGW
-     * host from toonui.cfg (saved just above). */
-    s_old_proxy_running = 0;
     char cmd[256];
-    snprintf(cmd, sizeof(cmd),
-        "/mnt/data/ot_mode_switch.sh %s >> /var/volatile/tmp/ot_mode_switch.log 2>&1 &", mode);
-    system(cmd);
-    lv_label_set_text(lbl_apply_warning,
-        tr("Toegepast - bridge/thermstat herstart. "
-           "Heropen dit venster over ~15s om te controleren.",
-           "Applied - bridge/thermstat restarting. "
-           "Re-open this modal in ~15s to verify."));
+    snprintf(cmd, sizeof(cmd), "/mnt/data/ot_mode_switch.sh %s >> /var/volatile/tmp/ot_mode_switch.log 2>&1 &", mode);
+#ifndef SIM
+    if (system(cmd) != 0) fprintf(stderr, "[otbridge] could not start: %s\n", cmd);
+#else
+    fprintf(stderr, "[otbridge] sim, not run: %s\n", cmd);
+#endif
+    c_run = c_sel;
+    c_old_proxy = 0;
+    snprintf(c_saved_host, sizeof c_saved_host, "%s", settings.otgw_host);
+    snprintf(c_saved_user, sizeof c_saved_user, "%s", settings.otgw_user);
+    snprintf(c_saved_pass, sizeof c_saved_pass, "%s", settings.otgw_pass);
+    c_applied = 1;
+    c_after_apply = 30;                    /* check again in 15 s, when happ_thermstat is back */
+    paint_ketel();
 }
 
-/* Per-tick: pick up async test/check results and update the modal labels. */
-static void otbridge_tick(void) {
-    if (g_test_pending) {
-        lv_label_set_text(lbl_test_result, g_test_result_buf);
-        g_test_pending = 0;
-    }
-    if (g_check_pending) {
-        lv_label_set_text(lbl_check_result, g_check_result_buf);
-        g_check_pending = 0;
-    }
-    if (g_ket_pending) {
-        lv_label_set_text(lbl_ket_result, g_ket_result_buf);
-        g_ket_pending = 0;
-    }
+/* ---- the Meteradapter tab ---- */
+
+static lv_obj_t * c_mlist, * c_mempty;
+static int c_mseq = -2;
+static char c_muuid[MA_MAX_DEV][48];
+static int c_mlist_w;
+
+static const char * c_usage_name(const char * t) {
+    if (!strcmp(t, "elec"))  return tr("stroom", "electricity");
+    if (!strcmp(t, "gas"))   return tr("gas", "gas");
+    if (!strcmp(t, "solar")) return tr("zon", "solar");
+    if (!strcmp(t, "heat"))  return tr("warmte", "heat");
+    if (!strcmp(t, "water")) return tr("water", "water");
+    return t;
+}
+static const char * c_measure_name(int m) {
+    if (m < 0) return "";
+    return m == 1 ? tr("slimme meter", "smart meter") : m == 2 ? tr("laser", "laser") : tr("analoog", "analog");
 }
 
-void open_otbridge_modal(lv_event_t * e) {
-    (void)e;
-    /* Sync settings.ot_bridge_mode to whatever is *actually* running before
-     * we paint, so the highlighted button reflects reality (not whatever
-     * was last saved to cfg). Reads /etc/inittab for the qbri line; if
-     * absent we're in `off`, otherwise the `-m <mode>` arg wins. The removed
-     * proxy mode shows as Direct, with a note that Apply turns it off. */
-    {
-        FILE * f = fopen("/etc/inittab", "r");
-        const char * detected = "off";
-        char line[256];
-        s_old_proxy_running = 0;
-        if (f) {
-            while (fgets(line, sizeof(line), f)) {
-                if (strncmp(line, "qbri:", 5) != 0) continue;
-                if (strstr(line, "-m active"))      detected = "wireless";
-                else if (strstr(line, "-m proxy"))  s_old_proxy_running = 1;
-                break;
+static void on_c_meters(lv_event_t * e) { screen_meteradapters_flow(MA_FLOW_METERS, lv_event_get_user_data(e)); }
+static void on_c_remove(lv_event_t * e) { screen_meteradapters_flow(MA_FLOW_REMOVE, lv_event_get_user_data(e)); }
+static void on_c_add(lv_event_t * e)    { (void)e; screen_meteradapters_flow(MA_FLOW_ADD, NULL); }
+static void on_c_reset(lv_event_t * e)  { (void)e; screen_meteradapters_flow(MA_FLOW_RESET, NULL); }
+
+static lv_obj_t * c_btn(lv_obj_t * par, const char * txt, int w, uint32_t col, lv_event_cb_t cb, void * ud) {
+    lv_obj_t * b = lv_btn_create(par);
+    lv_obj_set_size(b, SX(w), SY(44));
+    lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
+    lv_obj_set_style_radius(b, 10, 0);
+    lv_obj_set_ext_click_area(b, 4);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+    lv_obj_t * l = lv_label_create(b);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(l, SF(16), 0);
+    lv_label_set_text(l, txt);
+    lv_obj_center(l);
+    return b;
+}
+
+#define C_MROW_H 84
+static void build_meter_rows(const ma_info_t * inf) {
+    if (!c_mlist) return;
+    lv_obj_clean(c_mlist);
+    if (inf->seq == 0 || inf->n == 0) {
+        ui_label_set_text(c_mempty, inf->seq == 0
+            ? tr("Wachten op gegevens van de meteradapter...", "Waiting for meter adapter data...")
+            : tr("Geen meteradapter gekoppeld. Tik op Meteradapter toevoegen.", "No meter adapter paired. Tap Add meter adapter."));
+        lv_obj_clear_flag(c_mempty, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_obj_add_flag(c_mempty, LV_OBJ_FLAG_HIDDEN);
+    const int W = c_mlist_w;
+    for (int i = 0; i < inf->n && i < MA_MAX_DEV; i++) {
+        const ma_dev_t * d = &inf->dev[i];
+        snprintf(c_muuid[i], sizeof c_muuid[i], "%s", d->uuid);
+        lv_obj_t * c = lv_obj_create(c_mlist);
+        lv_obj_set_size(c, SX(W), SY(C_MROW_H));
+        lv_obj_align(c, LV_ALIGN_TOP_LEFT, 0, SY(i * (C_MROW_H + UI_FORM_GAP)));
+        lv_obj_set_style_bg_color(c, lv_color_hex(THEME_ROW_BG), 0);
+        lv_obj_set_style_border_width(c, 0, 0);
+        lv_obj_set_style_radius(c, 12, 0);
+        lv_obj_set_style_pad_all(c, 0, 0);
+        lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+        uint32_t col = d->dev_status == 2 ? UI_OK : UI_AMBER;
+        lv_obj_t * dot = lv_obj_create(c);
+        lv_obj_remove_style_all(dot);
+        lv_obj_set_size(dot, SX(12), SX(12));
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(dot, lv_color_hex(col), 0);
+        lv_obj_align(dot, LV_ALIGN_TOP_LEFT, SX(UI_FORM_PAD), SY(17) - SX(6));
+        const int tx = UI_FORM_PAD + 22, bw = 130 + 12 + 150 + UI_FORM_PAD;
+        char name[64];
+        if (d->ident[0]) snprintf(name, sizeof name, "%s", d->ident);
+        else snprintf(name, sizeof name, tr("Meteradapter %d", "Meter adapter %d"), i + 1);
+        lv_obj_t * t = lv_label_create(c);
+        lv_obj_set_style_text_font(t, SF(18), 0);
+        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_label_set_text(t, name);
+        lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(tx), SY(6));
+        lv_obj_t * s = lv_label_create(c);
+        lv_obj_set_style_text_font(s, SF(14), 0);
+        lv_obj_set_style_text_color(s, lv_color_hex(col), 0);
+        lv_label_set_text(s, d->status_str[0] ? d->status_str :
+                          d->dev_status == 2 ? tr("Verbonden", "Connected") :
+                          d->dev_status == 1 ? tr("Niet verbonden", "Not connected") : tr("Niet ingesteld", "Not set up"));
+        lv_obj_align_to(s, t, LV_ALIGN_OUT_RIGHT_MID, SX(12), 0);
+        char sub[64];
+        if (d->model[0]) snprintf(sub, sizeof sub, tr("Originele Toon-meteradapter (model %s)", "Original Toon meter adapter (model %s)"), d->model);
+        else snprintf(sub, sizeof sub, "%s", tr("Originele Toon-meteradapter", "Original Toon meter adapter"));
+        lv_obj_t * sl = lv_label_create(c);
+        lv_obj_set_style_text_font(sl, SF(14), 0);
+        lv_obj_set_style_text_color(sl, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_text(sl, sub);
+        lv_obj_align(sl, LV_ALIGN_TOP_LEFT, SX(tx), SY(32));
+        char m[200];
+        /* grouped by how it is read: "Meet: stroom en gas (slimme meter), zonnepanelen (analoog)" */
+        size_t o = (size_t)snprintf(m, sizeof m, "%s", tr("Meet: ", "Measures: "));
+        int done[MA_MAX_USAGE] = { 0 }, groups = 0;
+        for (int u = 0; u < d->n_usage && o < sizeof m; u++) {
+            if (done[u]) continue;
+            int ms = d->usage[u].measure, cnt = 0, total = 0;
+            for (int v = u; v < d->n_usage; v++) if (d->usage[v].measure == ms) total++;
+            o += (size_t)snprintf(m + o, sizeof m - o, "%s", groups++ ? ", " : "");
+            for (int v = u; v < d->n_usage && o < sizeof m; v++) {
+                if (d->usage[v].measure != ms) continue;
+                done[v] = 1;
+                cnt++;
+                o += (size_t)snprintf(m + o, sizeof m - o, "%s%s",
+                                      cnt == 1 ? "" : cnt == total ? tr(" en ", " and ") : ", ", c_usage_name(d->usage[v].type));
             }
-            fclose(f);
+            const char * mn = c_measure_name(ms);
+            if (mn[0] && o < sizeof m) o += (size_t)snprintf(m + o, sizeof m - o, " (%s)", mn);
         }
-        snprintf(settings.ot_bridge_mode, sizeof(settings.ot_bridge_mode),
-                 "%s", detected);
+        if (!d->n_usage) snprintf(m, sizeof m, "%s", tr("Nog geen meters ingesteld: tik op Meters.", "No meters set yet: tap Meters."));
+        lv_obj_t * ml = lv_label_create(c);
+        lv_obj_set_style_text_font(ml, SF(16), 0);
+        lv_obj_set_style_text_color(ml, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_size(ml, SX(W - tx - bw - 12), SY(22));      /* one line, cut with "..." when long */
+        lv_label_set_long_mode(ml, LV_LABEL_LONG_DOT);
+        lv_label_set_text(ml, m);
+        lv_obj_align(ml, LV_ALIGN_TOP_LEFT, SX(tx), SY(56));
+        lv_obj_t * br = c_btn(c, tr("Verwijderen", "Remove"), 150, UI_BAD_BG, on_c_remove, c_muuid[i]);
+        lv_obj_align(br, LV_ALIGN_RIGHT_MID, -SX(UI_FORM_PAD), 0);
+        lv_obj_t * bm = c_btn(c, tr("Meters", "Meters"), 130, UI_FORM_BTN_SEC, on_c_meters, c_muuid[i]);
+        lv_obj_align(bm, LV_ALIGN_RIGHT_MID, -SX(UI_FORM_PAD + 150 + 12), 0);
     }
+}
 
-    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
-    lv_obj_t * p = modal_open("OT Bridge", 600);
-    const int W = modal_form_w();
-    int y = 70;
+static void build_meter_tab(lv_obj_t * page, int W) {
+    ui_form_t f = ui_form_begin(page, 0, 0, W);
+    int x, w;
+    lv_obj_t * par = ui_form_custom(&f, 1, MA_MAX_DEV * (C_MROW_H + UI_FORM_GAP) - UI_FORM_GAP, &x, &w);
+    c_mlist = lv_obj_create(par);
+    lv_obj_remove_style_all(c_mlist);
+    lv_obj_set_size(c_mlist, SX(w), SY(MA_MAX_DEV * (C_MROW_H + UI_FORM_GAP)));
+    lv_obj_align(c_mlist, LV_ALIGN_TOP_LEFT, SX(x), SY(f.y));
+    lv_obj_clear_flag(c_mlist, LV_OBJ_FLAG_SCROLLABLE);
+    c_mlist_w = w;
+    c_mempty = lv_label_create(par);
+    lv_obj_set_style_text_font(c_mempty, SF(16), 0);
+    lv_obj_set_style_text_color(c_mempty, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_width(c_mempty, SX(w));
+    lv_label_set_long_mode(c_mempty, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(c_mempty, "");
+    lv_obj_align(c_mempty, LV_ALIGN_TOP_LEFT, SX(x), SY(f.y + 8));
+    ui_form_btn_t b[2] = {
+        { tr("Adapter resetten", "Reset adapter"), 220, on_c_reset, NULL, 0 },
+        { tr("Meteradapter toevoegen", "Add meter adapter"), 280, on_c_add, NULL, 0 },
+    };
+    ui_form_buttons(&f, b, 2, NULL);
+    ui_form_end(&f);
+    c_mseq = -2;
+}
 
-    /* Blocks (STYLEGUIDE section 9): the mode as a label with buttons at the right; OTGW connection and login
-     * (only for Via OTGW, dimmed in Direct); a half-width Tests block; Toepassen (restarts: orange) bottom right. */
-    ui_form_t f = ui_form_begin(p, 4, y, W);
-    static const char * mnames[2];
-    mnames[0] = tr("Direct", "Direct"); mnames[1] = tr("Via OTGW", "Via OTGW");
-    ot_modes = ui_form_modes(&f, tr("Modus", "Mode"), mnames, 2, strcmp(settings.ot_bridge_mode, "wireless") == 0, on_mode_change, NULL);
-    lbl_otmode = ui_form_note(&f, mode_label(settings.ot_bridge_mode));
-    ui_form_space(&f, 20);   /* room for a two-line description */
-    ui_form_cols(&f, 2);
-    ui_form_t gh = ui_form_group_begin(&f, 1, tr("OTGW-VERBINDING", "OTGW CONNECTION"));
+/* ---- the Keteladapter tab ---- */
+
+static void build_ketel_tab(lv_obj_t * page, int W) {
+    ui_form_t f = ui_form_begin(page, 0, 0, W);
+    static const char * names[2];
+    names[0] = tr("Toon-keteladapter", "Toon boiler adapter");
+    names[1] = tr("OTGW-kastje (experimenteel)", "OTGW box (experimental)");
+    c_choice = NULL;
+    if (!platform_is_retoon())
+        c_choice = ui_form_choice(&f, 1, tr("Hoe is de Toon met de ketel verbonden?", "How is the Toon connected to the boiler?"),
+                                  names, 2, c_sel, on_c_mode, NULL);
+    /* the longest of the texts first, so the row keeps room for each */
+    c_note = ui_form_note(&f, tr("Via een OTGW-kastje (OpenTherm Gateway) in plaats van de Toon-keteladapter. Experimenteel: "
+                                 "de ketel aansturen werkt misschien nog niet goed.",
+                                 "Through an OTGW box (OpenTherm Gateway) instead of the Toon boiler adapter. Experimental: "
+                                 "driving the boiler may not work well yet."));
+    int y0 = ui_form_end(&f);
+
+    /* Toon-keteladapter: what the check found, the boiler log button in the heading */
+    ui_form_t a = ui_form_begin(page, 0, y0, W);
+    ui_form_t g = ui_form_group_begin_btn(&a, 1, tr("TOON-KETELADAPTER", "TOON BOILER ADAPTER"), tr("Ketel-log", "Boiler log"),
+                                          on_c_ketlog, NULL, &c_ketlog_btn);
+    c_toon_checks = ui_form_checks(&g, 1, 4);
+    ui_form_group_end(&g);
+    c_toon_card = g.card;
+    int ya = ui_form_end(&a);
+
+    /* OTGW-kastje: address + its check at the left, the login at the right (only shown for this mode) */
+    ui_form_t b = ui_form_begin(page, 0, y0, W);
+    ui_form_cols(&b, 2);
+    ui_form_t gh = ui_form_group_begin(&b, 1, tr("OTGW-VERBINDING", "OTGW CONNECTION"));
     ta_otgw_host = ui_form_field(&gh, 1, tr("OTGW-host", "OTGW host"), 0);
     ta_make_numeric(ta_otgw_host);
     lv_textarea_set_text(ta_otgw_host, settings.otgw_host);
+    c_otgw_checks = ui_form_checks(&gh, 1, 2);
     ui_form_group_end(&gh);
-    ot_card_host = gh.card;
-    ui_form_t gl = ui_form_group_begin(&f, 1, tr("INLOGGEN (OPTIONEEL)", "LOGIN (OPTIONAL)"));
+    c_otgw_card = gh.card;
+    ui_form_t gl = ui_form_group_begin(&b, 1, tr("INLOGGEN (OPTIONEEL)", "LOGIN (OPTIONAL)"));
     ta_otgw_user = ui_form_field(&gl, 1, tr("Gebruiker", "User"), 0);
     lv_textarea_set_text(ta_otgw_user, settings.otgw_user);
     ta_otgw_pass = ui_form_field(&gl, 1, tr("Wachtwoord", "Password"), 0);
     lv_textarea_set_password_mode(ta_otgw_pass, true);
     lv_textarea_set_text(ta_otgw_pass, settings.otgw_pass);
     ui_form_group_end(&gl);
-    ot_card_login = gl.card;
-    ui_form_t gt = ui_form_group_begin(&f, 2, tr("TESTS", "TESTS"));   /* full width: all three tests in one row */
-    ui_form_btn_t t1[3] = {
-        { tr("Test OTGW", "Test OTGW"), 140, on_test_click, NULL, 0 },
-        { tr("GW-modus checken", "Check GW mode"), 230, on_check_click, NULL, 0 },
-        { tr("Test keteladapter", "Test keteladapter"), 200, on_ket_click, NULL, 0 },
+    c_login_card = gl.card;
+    int yb = ui_form_end(&b);
+    lv_obj_add_event_cb(ta_otgw_host, on_c_field, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(ta_otgw_user, on_c_field, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(ta_otgw_pass, on_c_field, LV_EVENT_VALUE_CHANGED, NULL);
+
+    /* the check button at the left, Toepassen (orange: it restarts the thermostat) at the right */
+    ui_form_t r = ui_form_begin(page, 0, (ya > yb ? ya : yb), W);
+    ui_form_btn_t bt[2] = {
+        { tr("Controleer ketelverbinding", "Check boiler connection"), 300, on_c_check, NULL, 0 },
+        { tr("Toepassen", "Apply"), 200, on_c_apply, NULL, UI_FORM_BTN_RESTART },
     };
-    lv_obj_t * tb[3];
-    ui_form_buttons_left(&gt, t1, 3, tb);
-    ot_btn_test = tb[0]; ot_btn_check = tb[1];
-    ui_form_group_end(&gt);
-    ui_form_cols(&f, 1);
-    ui_form_btn_t ap[1] = { { tr("Toepassen", "Apply"), 200, on_apply_click, NULL, UI_FORM_BTN_RESTART } };
-    ui_form_buttons(&f, ap, 1, NULL);
-    y = ui_form_end(&f) - UI_FORM_GAP + 10;
-    set_mode_and_repaint(settings.ot_bridge_mode);
+    lv_obj_t * out[2];
+    c_msg = ui_form_buttons_msg(&r, bt, 2, out);
+    c_check_btn = out[0]; c_apply_btn = out[1];
+    ui_form_end(&r);
+    if (platform_is_retoon()) lv_obj_add_flag(c_apply_btn, LV_OBJ_FLAG_HIDDEN);
+}
 
-    /* Result labels stacked below the button rows */
-    lbl_test_result = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_test_result, lv_color_hex(0xa8c4dc), 0);
-    lv_obj_set_style_text_font(lbl_test_result, SF(18), 0);
-    lv_label_set_long_mode(lbl_test_result, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(lbl_test_result, SX(W - 6));
-    lv_obj_align(lbl_test_result, LV_ALIGN_TOP_LEFT, SX(4), SY(y));   /* design y, as the blocks above */
-    lv_label_set_text(lbl_test_result, tr("OTGW-test: (niet uitgevoerd)", "OTGW test: (not run)"));
-    y += 35;
+/* ---- the window ---- */
 
-    lbl_check_result = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_check_result, lv_color_hex(0xa8c4dc), 0);
-    lv_obj_set_style_text_font(lbl_check_result, SF(18), 0);
-    lv_obj_set_width(lbl_check_result, SX(W - 6));
-    lv_label_set_long_mode(lbl_check_result, LV_LABEL_LONG_WRAP);
-    lv_obj_align(lbl_check_result, LV_ALIGN_TOP_LEFT, SX(4), SY(y));   /* design y, as the blocks above */
-    lv_label_set_text(lbl_check_result, tr("GW-moduscheck: (niet uitgevoerd)", "GW mode check: (not run)"));
-    y += 35;
+static void connections_tick(void) {
+    if (g_otgw_pending) { g_otgw_pending = 0; c_otgw = g_otgw_rc == 0 ? CK_OK : CK_BAD; paint_ketel(); }
+    if (g_ket_pending)  { g_ket_pending = 0; c_ket = CK_OK; paint_ketel(); }
+    if (c_debounce > 0 && --c_debounce == 0 && c_sel == 1) { start_otgw_check(); paint_ketel(); }
+    if (c_after_apply > 0 && --c_after_apply == 0) {
+        if (c_sel == 1) start_otgw_check(); else start_ket_check();
+        paint_ketel();
+    }
+    static int ticks;
+    if (++ticks % 2 == 0) paint_toon_checks();          /* the boiler log state, once a second */
+    ma_info_t inf;
+    ma_get_info(&inf);
+    if (inf.seq != c_mseq) { c_mseq = inf.seq; build_meter_rows(&inf); }
+}
 
-    lbl_ket_result = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_ket_result, lv_color_hex(0xa8c4dc), 0);
-    lv_obj_set_style_text_font(lbl_ket_result, SF(18), 0);
-    lv_obj_set_width(lbl_ket_result, SX(W - 6));
-    lv_label_set_long_mode(lbl_ket_result, LV_LABEL_LONG_WRAP);
-    lv_obj_align(lbl_ket_result, LV_ALIGN_TOP_LEFT, SX(4), SY(y));   /* design y, as the blocks above */
-    lv_label_set_text(lbl_ket_result, tr("Keteladapter-test: (niet uitgevoerd)", "Keteladapter test: (not run)"));
-    y += 45;
+/* Which mode really runs: the qbri row in /etc/inittab ("-m active" = OTGW); the removed proxy shows as
+ * the Toon-keteladapter, with Toepassen on to turn it off. */
+static void detect_running(void) {
+    FILE * f = fopen("/etc/inittab", "r");
+    char line[256];
+    c_run = 0; c_old_proxy = 0;
+    if (f) {
+        while (fgets(line, sizeof(line), f)) {
+            if (strncmp(line, "qbri:", 5) != 0) continue;
+            if (strstr(line, "-m active"))     c_run = 1;
+            else if (strstr(line, "-m proxy")) c_old_proxy = 1;
+            break;
+        }
+        fclose(f);
+    }
+#ifdef SIM
+    c_run = !strcmp(settings.ot_bridge_mode, "wireless");   /* no inittab here: the saved mode */
+#endif
+    snprintf(settings.ot_bridge_mode, sizeof(settings.ot_bridge_mode), "%s", c_run ? "wireless" : "off");
+}
 
-    lbl_apply_warning = lv_label_create(p);
-    lv_obj_set_style_text_color(lbl_apply_warning, lv_color_hex(0xcc8866), 0);
-    lv_obj_set_style_text_font(lbl_apply_warning, SF(18), 0);
-    lv_label_set_long_mode(lbl_apply_warning, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(lbl_apply_warning, SX(W - 6));
-    lv_obj_align(lbl_apply_warning, LV_ALIGN_TOP_LEFT, SX(4), SY(y));   /* design y, as the blocks above */
-    if (s_old_proxy_running)
-        lv_label_set_text(lbl_apply_warning,
-            tr("De oude Proxy-bridge (vervallen) draait nog. Tik op Toepassen om naar "
-               "Direct te gaan. Verwarming pauzeert ~10s.",
-               "The old Proxy bridge (removed) is still running. Tap Apply to switch to "
-               "Direct. Heat will pause for ~10s."));
-    else
-        lv_label_set_text(lbl_apply_warning,
-            tr("Toepassen herschrijft /etc/inittab en herstart quby_bridge + happ_thermstat. "
-               "Verwarming pauzeert ~10s tijdens het omschakelen.",
-               "Apply rewrites /etc/inittab and restarts quby_bridge + happ_thermstat. "
-               "Heat will pause for ~10s during the switch."));
+void open_connections_modal_tab(int tab) {
+    if (platform_is_retoon()) c_run = 0; else detect_running();
+    c_sel = c_run;
+    snprintf(c_saved_host, sizeof c_saved_host, "%s", settings.otgw_host);
+    snprintf(c_saved_user, sizeof c_saved_user, "%s", settings.otgw_user);
+    snprintf(c_saved_pass, sizeof c_saved_pass, "%s", settings.otgw_pass);
+    c_otgw = c_ket = CK_NONE;
+    c_debounce = c_after_apply = c_applied = 0;
+    g_otgw_pending = g_ket_pending = 0;
 
-    /* Reset async-result flags so this modal-open starts clean. */
-    g_test_pending = 0;
-    g_check_pending = 0;
-    g_ket_pending = 0;
+    g_modal_wide = 1;
+    lv_obj_t * p = modal_open(tr("Aansluitingen", "Connections"), 600);
+    const int W = modal_form_w();
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_OFF);
+    static const char * names[2];
+    names[0] = tr("Meteradapter", "Meter adapter");
+    names[1] = tr("Keteladapter", "Boiler adapter");
+    ui_tabs_create(&g_c_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 2);
+    build_meter_tab(g_c_tabs.page[0], W);
+    build_ketel_tab(g_c_tabs.page[1], W);
+    ui_tabs_select(&g_c_tabs, tab == 1 ? 1 : 0);
 
-    modal_tick_fn = otbridge_tick;
+    if (c_sel == 1) start_otgw_check(); else start_ket_check();   /* the check runs by itself */
+    paint_ketel();
+    connections_tick();
+    modal_tick_fn = connections_tick;
     modal_timer = lv_timer_create(modal_timer_cb, 500, NULL);
 }
+
+void open_connections_modal(lv_event_t * e) { (void)e; open_connections_modal_tab(0); }
+void open_otbridge_modal(lv_event_t * e)    { (void)e; open_connections_modal_tab(1); }
+
+#ifdef SIM
+/* The sim test reaches the controls: 0 mode choice, 1 Toon checks, 2 OTGW checks, 3 OTGW host, 4 check
+ * button, 5 Toepassen, 6 message, 7 Toon block, 8 OTGW block, 9 meter list, 10 empty text */
+lv_obj_t * settings_conn_sim_obj(int which) {
+    switch (which) {
+    case 0: return c_choice;      case 1: return c_toon_checks; case 2: return c_otgw_checks; case 3: return ta_otgw_host;
+    case 4: return c_check_btn;   case 5: return c_apply_btn;   case 6: return c_msg;         case 7: return c_toon_card;
+    case 8: return c_otgw_card;   case 9: return c_mlist;       case 10: return c_mempty;
+    }
+    return NULL;
+}
+void settings_conn_sim_tab(int i) { ui_tabs_select(&g_c_tabs, i); }
+#endif

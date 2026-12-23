@@ -1881,7 +1881,7 @@ SIM_WIN(open_display_modal)      SIM_WIN(open_weather_modal)       SIM_WIN(open_
 SIM_WIN(open_heating_modal)      SIM_WIN(open_presets_modal)       SIM_WIN(open_vent_homey_modal)
 SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
-SIM_WIN(open_otbridge_modal)     SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
+SIM_WIN(open_otbridge_modal)     SIM_WIN(open_connections_modal)    SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
 /* The Agenda add and edit windows, on top of the Agenda window (as from its buttons). Edit: a link calendar. */
 extern void open_cal_add_modal(lv_event_t * e);
@@ -2052,11 +2052,11 @@ static const sim_screen_t SCREENS[] = {
     { "win_notify",       sim_win_open_notify_modal,       SCR_WINDOW, NULL },
     { "win_sound",        sim_win_open_sound_modal,        SCR_WINDOW, NULL },
     { "win_otbridge",     sim_win_open_otbridge_modal,     SCR_WINDOW, NULL },
+    { "win_connections",  sim_win_open_connections_modal,  SCR_WINDOW, NULL },
     { "win_telegram",     sim_win_open_telegram_modal,     SCR_WINDOW, NULL },
     { "win_tile_slots",   sim_win_open_tile_slots_modal,   SCR_WINDOW, NULL },
     { "win_slot",         sim_win_slot,                    SCR_WINDOW, NULL },
     { "win_uimode",       sim_win_open_uimode_modal,       SCR_WINDOW, NULL },
-    { "adapters",      screen_adapters_create,            0,         NULL },
     { "meteradapters", screen_meteradapters_create,       0,         NULL },
     { "domoticz",      screen_domoticz_create,            0,         NULL },
     { "ha_devices",    screen_ha_devices_create,          0,         NULL },
@@ -3362,6 +3362,15 @@ static int sim_formstest(const char * dir) {
     /* ---- the gallery of the ui_form parts: every tab, with the list, the colour choice, the block button ---- */
     screen_settings_close_modals(); pump(20);
     ui_form_gallery(modal_open("formgrid", 0)); pump(30);
+    {   /* ui_form_checks: a line keeps its state and text, a hidden line reads back as hidden */
+        ui_form_t cf = ui_form_begin(lv_obj_get_child(cur_modal, 0), 4, 2000, 300);
+        lv_obj_t * k = ui_form_checks(&cf, 1, 2);
+        ui_form_check_set(k, 0, UI_CHECK_BAD, "x");
+        fo_check(ui_form_check_get(k, 0) == UI_CHECK_BAD && !strcmp(ui_form_check_text(k, 0), "x") &&
+                 ui_form_check_get(k, 1) == UI_CHECK_HIDE && !ui_form_check_text(k, 1)[0],
+                 "checks: state and text of a line, an unused line is hidden", "formgrid");
+        lv_obj_del(k);
+    }
     for (int t = 0; t < 4; t++) {
         char v[40]; snprintf(v, sizeof v, "formgrid, tab %d", t);
         ui_form_gallery_tab(t); pump(5);
@@ -3983,7 +3992,36 @@ static int sim_formstest(const char * dir) {
     /* ---- the other ui_form windows: layout only ---- */
     fo_open(open_domoticz);            fo_layout("domoticz");
     fo_open(open_mqtt_modal);          fo_layout("mqtt");
-    fo_open(open_otbridge_modal);      g_fo_scroll_ok = 1; fo_layout("otbridge"); g_fo_scroll_ok = 0;
+    fo_open(open_otbridge_modal);      fo_layout("otbridge");
+    {   /* Aansluitingen, tab Keteladapter: the check runs by itself, Toepassen only after a change that can work */
+        extern lv_obj_t * settings_conn_sim_obj(int which);
+        extern void settings_conn_sim_tab(int i);
+        lv_obj_t * ch = settings_conn_sim_obj(0), * ap = settings_conn_sim_obj(5);
+        pump(20);
+        fo_check(ui_form_check_get(settings_conn_sim_obj(1), 0) == UI_CHECK_OK,
+                 "connections: the Toon-keteladapter check ran by itself and is green", "otbridge");
+        fo_check(ui_form_is_off(ap), "connections: Toepassen is off while nothing changed", "otbridge");
+        ui_form_modes_set(ch, 1); lv_event_send(ch, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
+        fo_check(lv_obj_has_flag(settings_conn_sim_obj(7), LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(settings_conn_sim_obj(8), LV_OBJ_FLAG_HIDDEN),
+                 "connections: OTGW-kastje shows the OTGW blocks, not the Toon-keteladapter block", "otbridge");
+        fo_check(ui_form_is_off(ap), "connections: OTGW without an address: Toepassen stays off", "otbridge");
+        lv_textarea_set_text(settings_conn_sim_obj(3), "192.168.1.20");   /* sends VALUE_CHANGED: the check follows in 1.5 s */
+        pump(10);
+        fo_check(ui_form_check_get(settings_conn_sim_obj(2), 0) == UI_CHECK_WARN, "connections: right after typing: not checked yet", "otbridge");
+        for (int i = 0; i < 40 && ui_form_check_get(settings_conn_sim_obj(2), 0) != UI_CHECK_BAD; i++) pump(10);
+        fo_check(ui_form_check_get(settings_conn_sim_obj(2), 0) == UI_CHECK_BAD, "connections: 1.5 s after typing the box is checked (no box here: red)", "otbridge");
+        fo_check(ui_form_is_off(ap) && lv_label_get_text(settings_conn_sim_obj(6))[0],
+                 "connections: the box does not answer: Toepassen stays off and the message says why", "otbridge");
+        fo_layout("otbridge, OTGW");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_otbridge_otgw.ppm", dir); dump_ppm(p); }
+        ui_form_modes_set(ch, 0); lv_event_send(ch, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
+        fo_check(ui_form_is_off(ap), "connections: back to the running mode: Toepassen off again", "otbridge");
+        settings_conn_sim_tab(0); pump(10);
+        fo_check(!lv_obj_has_flag(settings_conn_sim_obj(10), LV_OBJ_FLAG_HIDDEN), "connections: no meter adapter: the tab says so", "otbridge");
+        fo_layout("otbridge, meter adapter");
+        settings.otgw_host[0] = 0;
+    }
+    screen_settings_close_modals(); pump(10);
     fo_open(open_boiler_remote_modal); fo_layout("boiler");
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_room.ppm", dir); dump_ppm(p); }
     fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "boiler: room Toon, no scrolling needed (also on a Toon 1)", "boiler");
@@ -4606,7 +4644,8 @@ static int sim_closetest(const char * only) {
 static const struct { const char * name; const char * why; } k_scroll_ok[] = {
     { "win_formgrid",  "the gallery shows every part, longer than a screen" },
     { "win_web",       "the Toon API block is below the fold" },
-    { "win_otbridge",  "the test result lines come under the buttons" },
+    { "win_otbridge",  "Aansluitingen, tab Keteladapter: the mode, the checks, Toepassen" },
+    { "win_connections", "Aansluitingen, tab Meteradapter: a row per adapter" },
     /* not rebuilt on ui_form yet (docs/ui-polish/SETTINGS-PLAN.md steps 4 and 5): off this list when rebuilt */
     { "win_weather",      "not rebuilt yet (step 5)" },
     { "win_integrations", "not rebuilt yet (step 4)" },
