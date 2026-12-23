@@ -744,7 +744,7 @@ static void on_uimode_reboot_yes(lv_event_t * e)   { (void)e; ui_request_reboot(
 
 /* One screen to choose from: a card with a small screenshot, the name, and "in gebruik" or a button. */
 static void view_card(ui_form_t * f, const lv_img_dsc_t * img, const char * title, int active, lv_event_cb_t cb, void * ud) {
-    const int H = 208;
+    const int H = 250;     /* picture 165 design px high (shared with the boot picker, bootpick.c) */
     int x, w;
     lv_obj_t * par = ui_form_custom(f, 1, H, &x, &w);
     lv_obj_t * c = lv_obj_create(par);
@@ -766,17 +766,17 @@ static void view_card(ui_form_t * f, const lv_img_dsc_t * img, const char * titl
     lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(t, SF(16), 0);
     lv_label_set_text(t, title);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(14), SY(10 + 117 + 8));
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(14), SY(10 + 165 + 8));
     if (active) {
         lv_obj_t * tag = lv_label_create(c);
         lv_obj_set_style_text_color(tag, lv_color_hex(UI_OK), 0);
         lv_obj_set_style_text_font(tag, SF(14), 0);
         lv_label_set_text(tag, tr("in gebruik", "in use"));
-        lv_obj_align(tag, LV_ALIGN_TOP_RIGHT, SX(-14), SY(10 + 117 + 10));
+        lv_obj_align(tag, LV_ALIGN_TOP_RIGHT, SX(-14), SY(10 + 165 + 10));
     } else {
         lv_obj_t * b = lv_btn_create(c);
         lv_obj_set_size(b, SX(w - 24), SY(30));
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(12), SY(10 + 117 + 8 + 26));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(12), SY(10 + 165 + 8 + 26));
         lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
         lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
         lv_obj_t * l = lv_label_create(b);
