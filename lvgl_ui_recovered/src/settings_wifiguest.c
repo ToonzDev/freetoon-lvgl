@@ -217,7 +217,7 @@ static void test_start(lv_event_t * e) {
     (void)e;
     capture();
     memset(&T.guest, 0, sizeof T.guest);
-    snprintf(T.guest.ssid, sizeof T.guest.ssid, "%s", g.ssid);
+    snprintf(T.guest.ssid, sizeof T.guest.ssid, "%.47s", g.ssid);   /* an SSID is at most 32 bytes; wifi_ap_t holds 48 */
     snprintf(T.guest.auth, sizeof T.guest.auth, "%s", g.known && g.auth[0] ? g.auth : auth_from_sec(g.sec));
     snprintf(T.guest.enc, sizeof T.guest.enc, "%s", g.known && g.enc[0] ? g.enc : "autodetect");
     if (g.known) snprintf(T.guest.bssid, sizeof T.guest.bssid, "%s", g.bssid);
