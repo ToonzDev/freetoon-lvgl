@@ -2120,6 +2120,7 @@ static const sim_screen_t SCREENS[] = {
     { "dim_layout",    screen_dim_layout_editor_create,   0,         NULL },
     { "dim_grid",      screen_dim_create,                 0,         NULL },   /* old name of "dim", kept for scripts */
     { "bootpick",      screen_bootpick_create,            0,         NULL },
+    { "bootpick_chosen", screen_bootpick_chosen_create,   0,         NULL },
     { "crypto_pick",   screen_crypto_picker_create,       SCR_OWNED, NULL },
     { "crypto",        screen_crypto_create,              0,         NULL },
     { "templogger",    screen_templogger_create,          0,         NULL },
