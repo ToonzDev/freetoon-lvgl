@@ -790,8 +790,8 @@ static void rename_open(zw_dev_t * d) {
     ui_page_raise_header(scr_root);
 
     lv_obj_t * card = lv_obj_create(g_rename_modal);
-    lv_obj_set_size(card, SX(640), SY(200));
-    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, SY(76));          /* under the header (title, subtitle, X), above the keyboard */
+    lv_obj_set_size(card, SX(640), SY(182));                  /* its bottom stays above the keyboard on a Toon 1 too */
+    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, SY(68));          /* under the header (title, subtitle, X), above the keyboard */
     lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_width(card, 0, 0);
     lv_obj_set_style_radius(card, 14, 0);
