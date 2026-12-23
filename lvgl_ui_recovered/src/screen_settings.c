@@ -297,7 +297,11 @@ static void settings_attach_kb_tree(lv_obj_t * obj) {
         settings_attach_kb_tree(ch);
     }
 }
-static void settings_attach_kb_async(void * panel) { settings_attach_kb_tree((lv_obj_t *)panel); }
+/* On the next tick after modal_open(). A window closed before that tick (async deletes run newest first) is gone by
+ * then: lv_obj_is_valid() only compares pointers, so it is safe on a freed window. */
+static void settings_attach_kb_async(void * panel) {
+    if (lv_obj_is_valid((lv_obj_t *)panel)) settings_attach_kb_tree((lv_obj_t *)panel);
+}
 
 /* ============================ modal infra ============================ */
 
