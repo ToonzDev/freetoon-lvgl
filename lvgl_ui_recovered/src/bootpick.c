@@ -227,7 +227,7 @@ static void bootpick_build_ui(lv_obj_t * scr) {
     lv_label_set_text_fmt(bp_lbl_countdown, tr("Start over %d s", "Starting in %d s"), bp_remaining_seconds);
     lv_obj_align(bp_lbl_countdown, LV_ALIGN_TOP_MID, 0, SY(105));
 
-    const lv_coord_t BW = SX(300), BH = SY(240), DX = SX(335), DY = SY(30);
+    const lv_coord_t BW = SX(300), BH = SY(240), DX = SX(335), DY = SY(12);
     for (int i = 0; i < 3; i++) {
         lv_obj_t * b = lv_btn_create(scr);
         bp_btn[i] = b;
