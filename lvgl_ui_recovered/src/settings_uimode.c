@@ -790,7 +790,7 @@ static void view_card(ui_form_t * f, const lv_img_dsc_t * img, const char * titl
         lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
         lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
         lv_obj_t * l = lv_label_create(b);
-        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
         lv_label_set_text(l, tr("Kies dit scherm", "Choose this screen"));
         lv_obj_center(l);
     }

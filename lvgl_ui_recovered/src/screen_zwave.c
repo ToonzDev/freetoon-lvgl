@@ -652,7 +652,7 @@ static void dlg_open(dk_t kind, const char * title, const char * body, const cha
     lv_obj_set_style_bg_color(bl, lv_color_hex(UI_FORM_BTN_SEC), 0);
     lv_obj_add_event_cb(bl, lcb ? lcb : on_dlg_close, LV_EVENT_CLICKED, NULL);
     lv_obj_t * l1 = lv_label_create(bl);
-    lv_obj_set_style_text_color(l1, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_color(l1, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
     lv_label_set_text(l1, left);
     lv_obj_center(l1);
     if (!one) {
@@ -1319,7 +1319,7 @@ static lv_obj_t * net_step(lv_obj_t * par, int x, int y, int w, const char * btn
     lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t * l = lv_label_create(b);
-    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
     lv_obj_set_style_text_font(l, SF(18), 0);
     lv_label_set_text(l, btn);
     lv_obj_center(l);

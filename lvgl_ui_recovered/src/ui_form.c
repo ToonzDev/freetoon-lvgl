@@ -233,7 +233,7 @@ lv_obj_t * ui_form_button(lv_obj_t * parent, const char * text, int w, uint32_t 
     lv_obj_set_style_bg_color(btn, lv_color_hex(col ? col : UI_FORM_BTN_SEC), 0);   /* as the MQTT screen always looked */
     if (cb) lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, ud);
     lv_obj_t * l = lv_label_create(btn);
-    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(theme_text_on(col ? col : UI_FORM_BTN_SEC)), 0);
     lv_label_set_text(l, text);
     lv_obj_update_layout(l);
     if (lv_obj_get_width(l) > SX(w - 20)) {               /* too long for the button: cut with "..." */
@@ -1124,7 +1124,7 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     lv_obj_set_style_bg_color(eb, lv_color_hex(UI_FORM_BTN_SEC), 0);
     if (s->edit) lv_obj_add_event_cb(eb, s->edit, LV_EVENT_CLICKED, (void *)(intptr_t)id);
     lv_obj_t * et = lv_label_create(eb);
-    lv_obj_set_style_text_color(et, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_color(et, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
     lv_obj_set_style_text_font(et, SF(pencil ? 18 : 14), 0);
     lv_label_set_text(et, pencil ? LV_SYMBOL_EDIT : s->edit_text);
     lv_obj_center(et);
@@ -1314,7 +1314,7 @@ lv_obj_t * ui_form_card_pick(ui_form_t * f, int span, const char * label, const 
     lv_obj_set_style_pad_all(b, 0, 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
     lv_obj_t * bl = lv_label_create(b);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_color(bl, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
     lv_obj_set_style_text_font(bl, SF(14), 0);
     lv_label_set_text_fmt(bl, LV_SYMBOL_EDIT " %s", btn_text);
     lv_obj_center(bl);
@@ -1432,7 +1432,7 @@ lv_obj_t * ui_form_picklist(ui_form_t * f, int span, int h, const char * empty_t
             lv_obj_set_user_data(b, (void *)(intptr_t)(((int)(unsigned char)lo << 8) | (unsigned char)hi));
             lv_obj_add_event_cb(b, index_click, LV_EVENT_CLICKED, l);
             lv_obj_t * t = lv_label_create(b);
-            lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+            lv_obj_set_style_text_color(t, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
             lv_obj_set_style_text_font(t, SF(12), 0);
             lv_label_set_text(t, g);
             lv_obj_center(t);
@@ -1616,7 +1616,7 @@ lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, 
         lv_obj_add_event_cb(b, stepper_btn, LV_EVENT_SHORT_CLICKED, NULL);
         lv_obj_add_event_cb(b, stepper_btn, LV_EVENT_LONG_PRESSED_REPEAT, NULL);
         lv_obj_t * t = lv_label_create(b);
-        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_color(t, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
         lv_obj_set_style_text_font(t, SF(22), 0);
         lv_label_set_text(t, k ? "+" : "-");
         lv_obj_center(t);
