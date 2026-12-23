@@ -31,6 +31,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include "gas_rewrite.h"
+#include "hist_retry.h"
 #include "gas_flow.h"
 
 hw_state_t hw_state = {0};
@@ -695,6 +696,8 @@ static gas_rewrite_t s_gas_rewrite;
 static void push_to_rrd(void) {
     long now = (long)time(NULL);
     static long last_5min = 0, last_hour = 0, last_day = 0;
+    static hist_retry_t again;           /* refused writes, tried again (hist_retry.h) */
+    hist_retry_run(&again, now);
 
     long b5 = bin_5min(now);
     long bh = bin_hour(now);
@@ -704,9 +707,9 @@ static void push_to_rrd(void) {
         last_5min = b5;
         /* Flow archives — 5-minute live values from HomeWizard. */
         if (hw_state.connected_p1)
-            hist_put("elec_flow",  "5min", b5, hw_state.power_w);
+            hist_put_retry(&again, now, "elec_flow",  "5min", b5, hw_state.power_w);
         if (hw_state.connected_water)
-            hist_put("water_flow", "5min", b5, hw_state.water_lpm);
+            hist_put_retry(&again, now, "water_flow", "5min", b5, hw_state.water_lpm);
     }
     {   /* gas flow in L/h, one bin per meter reading (gas_flow.h); only with
          * the HomeWizard P1 as energy source, else the meter adapter (0),
@@ -714,7 +717,7 @@ static void push_to_rrd(void) {
         long gbin; double lph;
         if (gas_flow_take(&s_gas_flow, now, &gbin, &lph) && hw_state.connected_p1 &&
             settings.energy_source == 1)
-            hist_put("gas_flow", "5min", gbin, lph);
+            hist_put_retry(&again, now, "gas_flow", "5min", gbin, lph);
     }
     if (bh != last_hour) {
         last_hour = bh;
@@ -725,9 +728,9 @@ static void push_to_rrd(void) {
            source (or hcb_rrd's meter adapter sampling) for the same bins. */
         if (hw_state.connected_p1 && settings.energy_source == 1) {
             if (s_tariff_ok) {                   /* after the one-time repair above */
-                hist_put("elec_quantity_nt", "5yrhours", bh,
+                hist_put_retry(&again, now, "elec_quantity_nt", "5yrhours", bh,
                          hw_state.kwh_import_t2 * 1000.0);   /* tariff 2 = normal */
-                hist_put("elec_quantity_lt", "5yrhours", bh,
+                hist_put_retry(&again, now, "elec_quantity_lt", "5yrhours", bh,
                          hw_state.kwh_import_t1 * 1000.0);   /* tariff 1 = low (dal) */
             }
             hist_put("gas_quantity",     "5yrhours", bh,
@@ -737,7 +740,7 @@ static void push_to_rrd(void) {
                 gas_rewrite_arm(&s_gas_rewrite, bh, hw_state.gas_m3 * 1000.0);
         }
         if (hw_state.connected_water)
-            hist_put("water_quantity", "10yrhours", bh,
+            hist_put_retry(&again, now, "water_quantity", "10yrhours", bh,
                      hw_state.water_total_m3 * 1000.0);
     }
     if (gas_rewrite_due(&s_gas_rewrite, now)) {
@@ -750,12 +753,12 @@ static void push_to_rrd(void) {
            for the long-term graphs. */
         if (hw_state.connected_p1) {
             if (s_tariff_ok) {                   /* after the one-time repair above */
-                hist_put("elec_quantity_nt", "10yrdays", bd,
+                hist_put_retry(&again, now, "elec_quantity_nt", "10yrdays", bd,
                          hw_state.kwh_import_t2 * 1000.0);   /* tariff 2 = normal */
-                hist_put("elec_quantity_lt", "10yrdays", bd,
+                hist_put_retry(&again, now, "elec_quantity_lt", "10yrdays", bd,
                          hw_state.kwh_import_t1 * 1000.0);   /* tariff 1 = low (dal) */
             }
-            hist_put("gas_quantity",     "10yrdays", bd,
+            hist_put_retry(&again, now, "gas_quantity",     "10yrdays", bd,
                      hw_state.gas_m3 * 1000.0);
         }
     }
