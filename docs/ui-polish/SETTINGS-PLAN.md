@@ -317,5 +317,7 @@ the connection can deliver.
     the same answer; every integration is on and pointed there. Fails on a crash, an LVGL warning, a frame over
     1.5 s or a window that takes over 1.5 s to open, and when no request was made. Checked with a fetch added to
     the VNC window's open: "opening win_vnc took 8.1 s".
-- These found no new faults. Not covered: MQTT, OTGW and the boiler (their own TCP protocols). Not checked: which
-  of the curl calls without a readable URL in the request log is Telegram's.
+- Found and fixed: **Telegram** asked again at once when `getUpdates` answered "ok" with nothing in it and did not
+  wait (a proxy, a broken answer): about 1 600 curl runs in 20 s. It waits 2 s then. `net_broken.sh` now fails a run
+  with more than 150 requests, and has the mode `okempty` for exactly this answer.
+- Not covered: MQTT, OTGW and the boiler (their own TCP protocols).
