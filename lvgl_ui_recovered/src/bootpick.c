@@ -17,6 +17,7 @@
 #include "lvgl/lvgl.h"
 #include "fbdev.h"
 #include "lv_drivers/indev/evdev.h"
+#include "ui_thumbs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,7 @@
 #define BP_VER DISP_VER
 #define BP_DRAW_LINES 100
 #define BP_COUNTDOWN_S 10
+#define BP_CHOSEN_MS   1000     /* how long the chosen card stays on screen after a tap */
 
 /* Launcher-visible return codes (ui_launcher.sh dispatches on these). The
  * stock-LVGL-theme pick is still freetoon as far as the launcher is concerned —
@@ -73,9 +75,11 @@ static int  bp_final_choice      = PICK_FREETOON;   /* a PICK_* value */
 static int  bp_user_picked       = 0;       /* 1 once a button is tapped */
 static int  bp_remaining_seconds = BP_COUNTDOWN_S;
 static lv_obj_t * bp_lbl_countdown      = NULL;
-static lv_obj_t * bp_btn_freetoon       = NULL;
-static lv_obj_t * bp_btn_freetoon_stock = NULL;
-static lv_obj_t * bp_btn_qtgui          = NULL;
+static lv_obj_t * bp_btn[3];                /* the three cards */
+static lv_obj_t * bp_badge              = NULL;     /* the label on a card */
+static lv_obj_t * bp_bar                = NULL;     /* the countdown bar */
+static lv_timer_t * bp_cd_timer         = NULL;
+static int  bp_chosen = 0;                  /* 1 once a card is tapped: the choice is shown, then we leave */
 static int  bp_done = 0;                    /* set to break out of loop */
 
 /* Map a picker-internal PICK_* to the launcher return code. Both freetoon
@@ -125,147 +129,158 @@ static void hl(lv_obj_t * b, int on) {
     lv_obj_set_style_border_color(b, lv_color_hex(0x88ccff), 0);
 }
 
-static void apply_button_highlight(void) {
-    /* The "default" button gets a brighter border so the user can see at
-     * a glance what's about to happen when the countdown hits zero. */
-    hl(bp_btn_freetoon,       bp_default_choice == PICK_FREETOON);
-    hl(bp_btn_freetoon_stock, bp_default_choice == PICK_FREETOON_STOCK);
-    hl(bp_btn_qtgui,          bp_default_choice == PICK_QTGUI);
-}
+/* The three cards, left to right: a screenshot (the same pictures as the window
+ * "Stijl en besturingssysteem", a bit bigger) with the style name under it. The
+ * names are the same as in that window. */
+typedef struct { int pick; const lv_img_dsc_t * img; uint32_t bg; } bp_card_t;
+static const bp_card_t bp_cards[3] = {
+    { PICK_FREETOON,       &ui_thumb_big_tegel, 0x2a4060 },
+    { PICK_FREETOON_STOCK, &ui_thumb_big_oud,   0x35506e },
+    { PICK_QTGUI,          &ui_thumb_big_orig,  0x483a2a },
+};
 
-static void on_pick_freetoon(lv_event_t * e) {
-    (void)e;
-    bp_final_choice = PICK_FREETOON;
-    bp_user_picked  = 1;
-    bp_done         = 1;
-}
-
-static void on_pick_freetoon_stock(lv_event_t * e) {
-    (void)e;
-    bp_final_choice = PICK_FREETOON_STOCK;
-    bp_user_picked  = 1;
-    bp_done         = 1;
-}
-
-static void on_pick_qtgui(lv_event_t * e) {
-    (void)e;
-    bp_final_choice = PICK_QTGUI;
-    bp_user_picked  = 1;
-    bp_done         = 1;
-}
-
-/* Display name of the current default pick, for the countdown line. */
-static const char * bp_default_name(void) {
-    switch (bp_default_choice) {
-        case PICK_QTGUI:          return tr("stock qt-gui", "stock qt-gui");
-        case PICK_FREETOON_STOCK: return tr("freetoon (stock thema)", "freetoon (stock theme)");
-        default:                  return "freetoon";
+static const char * bp_card_name(int i) {
+    switch (i) {
+        case 0:  return tr("Tegel-stijl", "Tile style");
+        case 1:  return tr("Oude Toon-stijl", "Old Toon style");
+        default: return tr("Originele Toon", "Original Toon");
     }
+}
+
+static int bp_card_of(int pick) {
+    for (int i = 0; i < 3; i++) if (bp_cards[i].pick == pick) return i;
+    return 0;
+}
+
+/* The label on a card: a check mark and a word, half over the card's top edge. */
+static void bp_badge_show(int card, const char * text) {
+    if (!bp_badge) return;
+    lv_label_set_text_fmt(bp_badge, LV_SYMBOL_OK "  %s", text);
+    lv_obj_update_layout(bp_badge);
+    lv_obj_align_to(bp_badge, bp_btn[card], LV_ALIGN_TOP_LEFT, SX(10), -lv_obj_get_height(bp_badge) / 2);
+}
+
+/* The screen after a tap: the chosen card gets the frame and the label "Gekozen", the other
+ * cards fade, the bar goes, the top line says what starts. The other cards are dimmed with
+ * one opacity each (no per-control theme transitions). */
+static void bp_show_chosen(int card) {
+    for (int i = 0; i < 3; i++) {
+        hl(bp_btn[i], i == card);
+        if (i != card) lv_obj_set_style_opa(bp_btn[i], LV_OPA_30, 0);
+    }
+    if (bp_bar) lv_obj_add_flag(bp_bar, LV_OBJ_FLAG_HIDDEN);
+    bp_badge_show(card, tr("Gekozen", "Chosen"));
+    lv_label_set_text_fmt(bp_lbl_countdown, tr("Starten met %s", "Starting with %s"), bp_card_name(card));
+}
+
+static void bp_finish_cb(lv_timer_t * t) {
+    (void)t;
+    bp_done = 1;
+}
+
+static void on_pick_card(lv_event_t * e) {
+    if (bp_chosen) return;
+    int card = (int)(intptr_t)lv_event_get_user_data(e);
+    bp_chosen       = 1;
+    bp_final_choice = bp_cards[card].pick;
+    bp_user_picked  = 1;
+    if (bp_cd_timer) lv_timer_pause(bp_cd_timer);
+    bp_show_chosen(card);
+    /* stay on screen for a moment so the choice can be seen, then leave */
+    lv_timer_t * t = lv_timer_create(bp_finish_cb, BP_CHOSEN_MS, NULL);
+    lv_timer_set_repeat_count(t, 1);
 }
 
 static void tick_countdown(lv_timer_t * t) {
     (void)t;
+    if (bp_chosen) return;
     bp_remaining_seconds--;
     if (bp_remaining_seconds <= 0) {
         bp_final_choice = bp_default_choice;
         bp_done = 1;
         return;
     }
-    if (bp_lbl_countdown) {
-        lv_label_set_text_fmt(bp_lbl_countdown,
-            tr("%s start over %d s - tik om te kiezen",
-               "Booting %s in %d s - tap to choose"),
-            bp_default_name(), bp_remaining_seconds);
-    }
+    if (bp_lbl_countdown)
+        lv_label_set_text_fmt(bp_lbl_countdown, tr("Start over %d s", "Starting in %d s"), bp_remaining_seconds);
+    if (bp_bar) lv_bar_set_value(bp_bar, bp_remaining_seconds * 100 / BP_COUNTDOWN_S, LV_ANIM_ON);
 }
 
-/* Build the picker UI (title + countdown + three big buttons) onto `scr`. Shared
- * by bootpick_run() and the headless-sim wrapper so the exact layout can be
+/* Build the picker UI (title + countdown + three cards with a screenshot) onto `scr`.
+ * Shared by bootpick_run() and the headless-sim wrapper so the exact layout can be
  * verified at 800x480 without the device. Coords are SX/SY-scaled so the picker
  * fits the Toon 1 panel, not just the 1024x600 design size. */
 static void bootpick_build_ui(lv_obj_t * scr) {
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x0f1a2a), 0);
     lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    bp_chosen = 0;
+    bp_cd_timer = NULL;
 
     lv_obj_t * title = lv_label_create(scr);
     lv_obj_set_style_text_font(title, SF(28), 0);
     lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), 0);
-    lv_label_set_text(title, tr("Kies UI", "Choose UI"));
+    lv_label_set_text(title, tr("Kies scherm-stijl", "Choose screen style"));
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, SY(50));
 
     bp_lbl_countdown = lv_label_create(scr);
     lv_obj_set_style_text_font(bp_lbl_countdown, SF(22), 0);
     lv_obj_set_style_text_color(bp_lbl_countdown, lv_color_hex(0x88aabb), 0);
-    lv_label_set_text(bp_lbl_countdown, "");
-    lv_obj_align(bp_lbl_countdown, LV_ALIGN_TOP_MID, 0, SY(140));
-    /* prime the label so the first second of the countdown isn't blank */
-    lv_label_set_text_fmt(bp_lbl_countdown,
-        tr("%s start over %d s - tik om te kiezen",
-           "Booting %s in %d s - tap to choose"),
-        bp_default_name(), bp_remaining_seconds);
+    lv_label_set_text_fmt(bp_lbl_countdown, tr("Start over %d s", "Starting in %d s"), bp_remaining_seconds);
+    lv_obj_align(bp_lbl_countdown, LV_ALIGN_TOP_MID, 0, SY(105));
 
-    /* Three big tap-friendly buttons, side by side and centred:
-     *   freetoon (dark)  |  freetoon (stock LVGL home)  |  original qt-gui
-     * Narrower than the old two-button layout so all three fit 800x480 too. */
     const lv_coord_t BW = SX(300), BH = SY(240), DX = SX(335), DY = SY(60);
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t * b = lv_btn_create(scr);
+        bp_btn[i] = b;
+        lv_obj_set_size(b, BW, BH);
+        lv_obj_align(b, LV_ALIGN_CENTER, (i - 1) * DX, DY);
+        lv_obj_set_style_bg_color(b, lv_color_hex(bp_cards[i].bg), 0);
+        lv_obj_set_style_radius(b, SX(24), 0);
+        lv_obj_set_style_pad_all(b, 0, 0);
+        lv_obj_add_event_cb(b, on_pick_card, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
-    bp_btn_freetoon = lv_btn_create(scr);
-    lv_obj_set_size(bp_btn_freetoon, BW, BH);
-    lv_obj_align(bp_btn_freetoon, LV_ALIGN_CENTER, -DX, DY);
-    lv_obj_set_style_bg_color(bp_btn_freetoon, lv_color_hex(0x2a4060), 0);
-    lv_obj_set_style_radius(bp_btn_freetoon, SX(24), 0);
-    lv_obj_add_event_cb(bp_btn_freetoon, on_pick_freetoon, LV_EVENT_CLICKED, NULL);
-    {
-        lv_obj_t * l = lv_label_create(bp_btn_freetoon);
+        lv_obj_t * im = lv_img_create(b);
+        lv_img_set_src(im, bp_cards[i].img);
+        lv_obj_align(im, LV_ALIGN_TOP_MID, 0, SY(12));
+
+        lv_obj_t * l = lv_label_create(b);
         lv_obj_set_style_text_font(l, SF(24), 0);
         lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-        lv_label_set_text(l, "freetoon-lvgl");
-        lv_obj_align(l, LV_ALIGN_CENTER, 0, SY(-24));
-        lv_obj_t * s = lv_label_create(bp_btn_freetoon);
-        lv_obj_set_style_text_font(s, SF(16), 0);
-        lv_obj_set_style_text_color(s, lv_color_hex(0x9ec4e6), 0);
-        lv_label_set_text(s, tr("Donker dashboard", "Dark dashboard"));
-        lv_obj_align(s, LV_ALIGN_CENTER, 0, SY(22));
+        lv_label_set_text(l, bp_card_name(i));
+        lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -SY(14));
     }
+    int def = bp_card_of(bp_default_choice);
+    hl(bp_btn[def], 1);
 
-    bp_btn_freetoon_stock = lv_btn_create(scr);
-    lv_obj_set_size(bp_btn_freetoon_stock, BW, BH);
-    lv_obj_align(bp_btn_freetoon_stock, LV_ALIGN_CENTER, 0, DY);
-    lv_obj_set_style_bg_color(bp_btn_freetoon_stock, lv_color_hex(0x35506e), 0);
-    lv_obj_set_style_radius(bp_btn_freetoon_stock, SX(24), 0);
-    lv_obj_add_event_cb(bp_btn_freetoon_stock, on_pick_freetoon_stock, LV_EVENT_CLICKED, NULL);
-    {
-        lv_obj_t * l = lv_label_create(bp_btn_freetoon_stock);
-        lv_obj_set_style_text_font(l, SF(24), 0);
-        lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-        lv_label_set_text(l, tr("Stock thema", "Stock theme"));
-        lv_obj_align(l, LV_ALIGN_CENTER, 0, SY(-24));
-        lv_obj_t * s = lv_label_create(bp_btn_freetoon_stock);
-        lv_obj_set_style_text_font(s, SF(16), 0);
-        lv_obj_set_style_text_color(s, lv_color_hex(0xb8d4ee), 0);
-        lv_label_set_text(s, tr("freetoon, qt-gui look", "freetoon, qt-gui look"));
-        lv_obj_align(s, LV_ALIGN_CENTER, 0, SY(22));
-    }
+    /* the countdown as a bar under the card that starts by itself */
+    bp_bar = lv_bar_create(scr);
+    lv_obj_set_size(bp_bar, BW, SY(8));
+    lv_bar_set_range(bp_bar, 0, 100);
+    lv_bar_set_value(bp_bar, bp_remaining_seconds * 100 / BP_COUNTDOWN_S, LV_ANIM_OFF);
+    lv_obj_set_style_radius(bp_bar, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_radius(bp_bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(bp_bar, lv_color_hex(0x24364f), 0);
+    lv_obj_set_style_bg_color(bp_bar, lv_color_hex(0x88ccff), LV_PART_INDICATOR);
+    lv_obj_set_style_anim_time(bp_bar, 900, 0);
+    lv_obj_update_layout(scr);
+    lv_obj_align_to(bp_bar, bp_btn[def], LV_ALIGN_OUT_BOTTOM_MID, 0, SY(14));
 
-    bp_btn_qtgui = lv_btn_create(scr);
-    lv_obj_set_size(bp_btn_qtgui, BW, BH);
-    lv_obj_align(bp_btn_qtgui, LV_ALIGN_CENTER, DX, DY);
-    lv_obj_set_style_bg_color(bp_btn_qtgui, lv_color_hex(0x483a2a), 0);
-    lv_obj_set_style_radius(bp_btn_qtgui, SX(24), 0);
-    lv_obj_add_event_cb(bp_btn_qtgui, on_pick_qtgui, LV_EVENT_CLICKED, NULL);
-    {
-        lv_obj_t * l = lv_label_create(bp_btn_qtgui);
-        lv_obj_set_style_text_font(l, SF(24), 0);
-        lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-        lv_label_set_text(l, tr("Stock qt-gui", "Stock qt-gui"));
-        lv_obj_align(l, LV_ALIGN_CENTER, 0, SY(-24));
-        lv_obj_t * s = lv_label_create(bp_btn_qtgui);
-        lv_obj_set_style_text_font(s, SF(16), 0);
-        lv_obj_set_style_text_color(s, lv_color_hex(0xddc296), 0);
-        lv_label_set_text(s, tr("Originele Eneco UI", "Original Eneco UI"));
-        lv_obj_align(s, LV_ALIGN_CENTER, 0, SY(22));
-    }
-    apply_button_highlight();
+    /* the label "Vorige keuze" on the card that starts by itself */
+    bp_badge = lv_label_create(scr);
+    lv_obj_set_style_text_font(bp_badge, SF(16), 0);
+    lv_obj_set_style_text_color(bp_badge, lv_color_hex(0x0f1a2a), 0);
+    lv_obj_set_style_bg_color(bp_badge, lv_color_hex(0x88ccff), 0);
+    lv_obj_set_style_bg_opa(bp_badge, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(bp_badge, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_hor(bp_badge, SX(12), 0);
+    lv_obj_set_style_pad_ver(bp_badge, SY(5), 0);
+    bp_badge_show(def, tr("Vorige keuze", "Previous choice"));
+
+    lv_obj_t * hint = lv_label_create(scr);
+    lv_obj_set_style_text_font(hint, SF(16), 0);
+    lv_obj_set_style_text_color(hint, lv_color_hex(0x6f8aa0), 0);
+    lv_label_set_text(hint, tr("Je keuze blijft bewaard voor de volgende keer",
+                               "Your choice is kept for the next time"));
+    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -SY(40));
 }
 
 /* Headless-sim wrapper: render the picker layout at the build's panel size
@@ -275,6 +290,13 @@ lv_obj_t * screen_bootpick_create(void) {
     bp_remaining_seconds = BP_COUNTDOWN_S;
     lv_obj_t * scr = lv_obj_create(NULL);
     bootpick_build_ui(scr);
+    return scr;
+}
+
+/* The same, after a tap on the middle card (the "Gekozen" look). */
+lv_obj_t * screen_bootpick_chosen_create(void) {
+    lv_obj_t * scr = screen_bootpick_create();
+    bp_show_chosen(1);
     return scr;
 }
 
@@ -371,8 +393,7 @@ int bootpick_run(void) {
      * a frame and the user sees nothing until the first tick. */
     lv_timer_handler();
 
-    lv_timer_t * cd = lv_timer_create(tick_countdown, 1000, NULL);
-    (void)cd;
+    bp_cd_timer = lv_timer_create(tick_countdown, 1000, NULL);
 
     /* Run the LVGL loop until a button fires or the timer expires. */
     while (!bp_done) {
