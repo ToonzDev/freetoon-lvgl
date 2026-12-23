@@ -13,7 +13,7 @@
 #include <time.h>
 #include <stddef.h>
 
-#define TILE_EXT_SLOTS 33          /* = TILE_SLOT_COUNT; settings.tile_slot_ext */
+#define TILE_EXT_SLOTS 36          /* = TILE_SLOT_COUNT; settings.tile_slot_ext (0..32) + tile_slot_ext_more (33..35) */
 /* More entries, not tile slots: the values of the Energiestroom tile (tile_eflow.c), the EV
  * charger's power (settings.eflow_ev), the home battery's power (eflow_bat) and its charge level
  * (eflow_soc). Fetched and updated like the tiles' values. */
@@ -66,6 +66,10 @@ void tile_ext_set_color_mode(int slot, int mode);
 /* The colour a tile shows its value in now: 1 and *rgb when the slot has a colour mode and the
  * device's state is known; 0 = no colour (draw as before). */
 int  tile_ext_state_rgb(int slot, const tile_ext_t * x, unsigned int * rgb);
+
+/* The "alleen tonen als hij aan / open is" setting of a dim Integratie block's slot (dim_integ_only_on,
+ * dim_integ_only_on_more); NULL for a slot that is no dim block. */
+int * tile_ext_dim_only_on(int slot);
 
 /* Set a selector switch to a level (0, 10, 20, ...). */
 void tile_ext_set_level(int slot, int level);

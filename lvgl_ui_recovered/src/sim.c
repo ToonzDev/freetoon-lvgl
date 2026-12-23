@@ -5205,6 +5205,10 @@ int main(int argc, char ** argv) {
         for (int i = 0; i < DB_COUNT; i++) if (i != DB_CLOCK) g_dim_blocks[i].visible = 0;
         g_dim_blocks[DB_INTEG] = (dim_block_t){ 0, 3, 3, 2, 1 };
         tile_ext_bind(TILE_SLOT_DIM, TEXT_HY, "gd", "Garagedeur");
+        /* block 2 (checked below): set up now, the dim screen is built once and then kept */
+        g_dim_blocks[DB_INTEG2] = (dim_block_t){ 8, 3, 4, 2, 1 };
+        tile_ext_bind(TILE_SLOT_DIM2, TEXT_HY, "lamp", "Lamp keuken");
+        tile_ext_set_color_mode(TILE_SLOT_DIM2, TILE_EXT_COL_ON_GREEN);
         tile_ext_set_color_mode(TILE_SLOT_DIM, TILE_EXT_COL_ON_RED);
         settings.dim_integ_only_on = 1;
         lv_scr_load(screen_dim_create()); pump(60);
@@ -5221,6 +5225,47 @@ int main(int argc, char ** argv) {
         l = ect_find_label(lv_scr_act(), tr("Dicht", "Closed"));
         ECT(l && !lv_obj_has_flag(l, LV_OBJ_FLAG_HIDDEN), "dim block, closed, option off: shown (green)");
         if (dir) { char p[300]; snprintf(p, sizeof p, "%s/ext_color_dim_closed.ppm", dir); dump_ppm(p); }
+        /* A second Integratie block on the dim screen: its own device, colour and "alleen bij aan";
+         * the settings of blocks 2..4 survive a save and a load. */
+        {
+            const int s2 = tile_slot_dim_k(1);
+            ECT(s2 == TILE_SLOT_DIM2 && tile_slot_dim_index(s2) == 1 && dim_integ_index(DB_INTEG2) == 1,
+                "block 2: its slot and block id");
+            ECT(tile_ext_color_mode(s2) == TILE_EXT_COL_ON_GREEN && tile_ext_color_mode(TILE_SLOT_DIM) == TILE_EXT_COL_ON_RED,
+                "block 2 has its own colour, block 1 keeps its own");
+            ECT(!strcmp(settings.tile_ext_color_dim, "2"), "block 2's colour is kept apart (tile_ext_color_dim \"2\")");
+            settings.dim_integ_only_on = 1;               /* block 1: only while on (the door is closed: empty) */
+            settings.dim_integ_only_on_more[0] = 0;
+            pump(200);                                    /* the dim screen's refresh (built above, with block 2) */
+            lv_obj_t * l1 = ect_find_label(lv_scr_act(), "Garagedeur");
+            lv_obj_t * l2 = ect_find_label(lv_scr_act(), "Lamp keuken");
+            lv_obj_t * v2 = ect_find_label(lv_scr_act(), tr("Aan", "On"));
+            ECT(l1 && lv_obj_has_flag(l1, LV_OBJ_FLAG_HIDDEN), "block 1 (door closed, only while on): empty");
+            ECT(l2 && !lv_obj_has_flag(l2, LV_OBJ_FLAG_HIDDEN), "block 2 shows its own device");
+            ECT(v2 && lv_obj_get_style_bg_opa(v2, LV_PART_MAIN) == LV_OPA_COVER &&
+                lv_color_to32(lv_obj_get_style_bg_color(v2, LV_PART_MAIN)) == lv_color_to32(lv_color_hex(0x4cd26a)),
+                "block 2: the lamp is on, Aan = groen: a green pill");
+            if (dir) { char p[300]; snprintf(p, sizeof p, "%s/ext_color_dim_two.ppm", dir); dump_ppm(p); }
+            /* save, wipe, load */
+            snprintf(settings.tile_slot_dim_more[2], sizeof settings.tile_slot_dim_more[2], "testapp");
+            settings.dim_integ_only_on_more[1] = 1;
+            settings_save();
+            char ext[96], col[4];
+            snprintf(ext, sizeof ext, "%s", settings.tile_slot_ext_more[0]);
+            snprintf(col, sizeof col, "%s", settings.tile_ext_color_dim);
+            memset(settings.tile_slot_ext_more, 0, sizeof settings.tile_slot_ext_more);
+            memset(settings.tile_slot_dim_more, 0, sizeof settings.tile_slot_dim_more);
+            memset(settings.dim_integ_only_on_more, 0, sizeof settings.dim_integ_only_on_more);
+            settings.tile_ext_color_dim[0] = 0;
+            settings_load();
+            ECT(!strcmp(settings.tile_slot_ext_more[0], "hy:lamp") && !strcmp(ext, "hy:lamp"), "after a load: block 2's device");
+            ECT(!strcmp(settings.tile_slot_dim_more[0], "local:ext") && !strcmp(settings.tile_slot_dim_more[2], "testapp"),
+                "after a load: blocks 2 and 4 keep what they show");
+            ECT(!strcmp(settings.tile_ext_color_dim, col) && settings.dim_integ_only_on_more[1] == 1 &&
+                settings.dim_integ_only_on_more[0] == 0, "after a load: the colours and 'alleen bij aan' per block");
+            snprintf(settings.tile_slot_dim_more[2], sizeof settings.tile_slot_dim_more[2], "%s", "");
+            g_dim_blocks[DB_INTEG2].visible = 0;
+        }
 #undef ECT
         printf("[ext-color] %s\n", fail ? "FAILED" : "all ok");
         return fail ? 1 : 0;

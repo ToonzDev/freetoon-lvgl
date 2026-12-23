@@ -96,8 +96,17 @@ typedef enum {
     DB_INTEG,        /* Integratie: a marketplace app's tile value (tile_slots TILE_SLOT_DIM) */
     DB_DIAL,         /* Thermostaat (rond): read-only dial like the home tile (tile_dial.c) */
     DB_RADAR,        /* Buienradar radar map, still or animated (radar_view.c) */
+    DB_INTEG2,       /* Integratie blocks 2..4: as DB_INTEG, each with its own device (TILE_SLOT_DIM2..) */
+    DB_INTEG3,
+    DB_INTEG4,
     DB_COUNT
 } dim_block_id_t;
+/* Integratie block k (0..3) as a block id, and the k of a block id (-1: not an Integratie block). */
+static inline int dim_integ_block(int k) { return k <= 0 ? DB_INTEG : DB_INTEG2 + k - 1; }
+static inline int dim_integ_index(int id) {
+    if (id == DB_INTEG) return 0;
+    return (id >= DB_INTEG2 && id <= DB_INTEG4) ? id - DB_INTEG2 + 1 : -1;
+}
 
 typedef struct { int col, row, w, h, visible; } dim_block_t;
 extern dim_block_t g_dim_blocks[DB_COUNT];

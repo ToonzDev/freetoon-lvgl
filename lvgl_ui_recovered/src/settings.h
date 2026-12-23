@@ -613,6 +613,14 @@ typedef struct {
      * 0 = the connection (elec_max_w), the default. A lower value makes ordinary use show: a 2200 W
      * fryer on 3000 W turns the bar orange. energy_bar_full_w(). Appended at the end (plugin ABI). */
     int  dim_power_full_w;
+    /* The dim screen's Integratie blocks 2..4 (tile slots TILE_SLOT_DIM2.., tile_slots.h), as block 1 has
+     * tile_slot_dim, tile_slot_ext[TILE_SLOT_DIM], its digit in tile_ext_color and dim_integ_only_on.
+     * Index 0 = block 2. Keys tile_slot_dim_2..4, tile_slot_ext_33..35, tile_ext_color_dim (a digit per
+     * block), dim_integ_only_on_2..4. Appended at the end: plugins rely on the offsets above. */
+    char tile_slot_dim_more[3][48];
+    char tile_slot_ext_more[3][96];
+    char tile_ext_color_dim[4];
+    int  dim_integ_only_on_more[3];
 } settings_t;
 
 #define FORECAST_AUTO   0

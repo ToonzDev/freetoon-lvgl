@@ -96,7 +96,7 @@ static void slot_entry_add(int * n, const char * id, const char * label) {
 
 static int slot_entries(int slot) {
     int n = 0;
-    if (slot == TILE_SLOT_DIM) {
+    if (tile_slot_dim_index(slot) >= 0) {                /* a dim Integratie block */
         slot_entry_add(&n, "", tr("Geen", "None"));
     } else if (slot < 4) {
         /* just "Ingebouwd": the panel title already names the tile, and "Ingebouwd (Ventilatie)"
@@ -135,7 +135,7 @@ static int slot_entries(int slot) {
         const integration_meta_t * m = tile_slots_integration_at(i);
         if (m) slot_entry_add(&n, m->id, tile_slots_integration_name(m));
     }
-    if (slot != TILE_SLOT_DIM)
+    if (tile_slot_dim_index(slot) < 0)
         for (int k = 0; k < BLESENS_PICK_MAX; k++)
             if (blesens_tile_enabled(k)) {
                 char l[BLESENS_NAME_MAX + 8];
@@ -333,7 +333,7 @@ static void tm_build_map(void) {
             n++;
             tm_add_tile(TM_DIM_SEL + id, d->col * mw / LAYOUT_COLS + 2, d->row * mh / LAYOUT_ROWS + 2,
                         (d->col + d->w) * mw / LAYOUT_COLS - 2, (d->row + d->h) * mh / LAYOUT_ROWS - 2,
-                        id == DB_INTEG ? TILE_SLOT_DIM : -1, 0);
+                        dim_integ_index(id) >= 0 ? tile_slot_dim_k(dim_integ_index(id)) : -1, 0);
         }
     } else {
         for (int i = 0; i < g_layout.count; i++) {
@@ -407,9 +407,11 @@ static void tm_on_color(lv_event_t * e) {
     tile_ext_set_color_mode(ud / 4, ud % 4);
     tm_rebuild_async();
 }
-/* The dim screen's block: only while the device is on. */
+/* A dim Integratie block: only while the device is on. User data: the slot. */
 static void tm_on_only_on(lv_event_t * e) {
-    settings.dim_integ_only_on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    int * on = tile_ext_dim_only_on((int)(intptr_t)lv_event_get_user_data(e));
+    if (!on) return;
+    *on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
 static void tm_on_unbind(lv_event_t * e) {
@@ -432,22 +434,26 @@ static void tm_build_panel(void) {
     int pw = tm_pw_out - 2 * TM_PAD, ph = tm_ph_out - 2 * TM_PAD;   /* the inner size (set in tm_open) */
     if (tm_sel < 0 || (tm_sel < TM_DIM_SEL && tm_sel >= g_layout.count)) {
         const char * txt = tr("Tik op een tegel om te kiezen wat hij laat zien.", "Tap a tile to choose what it shows.");
-        if (tm_page == TM_DIM_PAGE)                      /* the dim screen: only the Integratie block can be chosen */
-            txt = g_dim_blocks[DB_INTEG].visible
-                ? tr("Op het dimscherm kies je alleen wat het blok Integratie toont. Tik erop. "
+        if (tm_page == TM_DIM_PAGE) {                    /* the dim screen: only the Integratie blocks can be chosen */
+            int any = 0;
+            for (int k = 0; k < TILE_SLOT_DIM_N; k++) any |= g_dim_blocks[dim_integ_block(k)].visible;
+            txt = any
+                ? tr("Op het dimscherm kies je alleen wat de Integratie-blokken tonen. Tik op een ervan. "
                      "De andere blokken hebben een vaste inhoud. Wisselen kan op het dimscherm (nog) niet.",
-                     "On the dim screen you only choose what the Integratie block shows. Tap it. "
+                     "On the dim screen you only choose what the Integratie blocks show. Tap one. "
                      "The other blocks have fixed content. Rotating is not possible on the dim screen (yet).")
-                : tr("Op het dimscherm kies je alleen wat het blok Integratie toont, en dat blok staat er niet. "
-                     "Voeg het toe in Instellingen > Dim indeling.",
-                     "On the dim screen you only choose what the Integratie block shows, and there is none. "
-                     "Add it in Settings > Dim layout.");
+                : tr("Op het dimscherm kies je alleen wat een Integratie-blok toont, en er staat er geen. "
+                     "Voeg er een toe in Instellingen > Dim indeling.",
+                     "On the dim screen you only choose what an Integratie block shows, and there is none. "
+                     "Add one in Settings > Dim layout.");
+        }
         lv_obj_t * l = tm_label(tm_panel, txt, 16, THEME_TEXT_DIM);
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(l, pw);
         return;
     }
-    int slot = tm_sel >= TM_DIM_SEL ? (tm_sel - TM_DIM_SEL == DB_INTEG ? TILE_SLOT_DIM : -1) : layout_tile_slot(&g_layout, tm_sel);
+    int slot = tm_sel >= TM_DIM_SEL ? (dim_integ_index(tm_sel - TM_DIM_SEL) >= 0 ? tile_slot_dim_k(dim_integ_index(tm_sel - TM_DIM_SEL)) : -1)
+                                    : layout_tile_slot(&g_layout, tm_sel);
     char nm[INTEG_NAME_MAX + 8];
     tm_tile_name(tm_sel, slot, nm, sizeof nm);
     lv_obj_t * t = tm_label(tm_panel, nm, 22, 0xffffff);
@@ -461,7 +467,7 @@ static void tm_build_panel(void) {
         lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, SY(40));
         return;
     }
-    int can_rot = (slot != TILE_SLOT_DIM);                /* the dim screen's block does not rotate */
+    int can_rot = (tile_slot_dim_index(slot) < 0);        /* the dim screen's blocks do not rotate */
     int rot = can_rot && tile_rot_is_on_flag(slot);
     int y = SY(40);
     for (int k = 0; can_rot && k < 2; k++) {                         /* Vast | Wisselen */
@@ -518,13 +524,13 @@ static void tm_build_panel(void) {
                     lv_obj_set_size(sv, pw, lv_font_get_line_height(SF(14)));
                     lv_obj_align(sv, LV_ALIGN_TOP_LEFT, 0, y);
                     y += SY(22);
-                    if (slot == TILE_SLOT_DIM) {
+                    if (tile_ext_dim_only_on(slot)) {          /* a dim Integratie block */
                         lv_obj_t * cb = lv_checkbox_create(tm_panel);
                         lv_checkbox_set_text(cb, tr("Alleen tonen als hij aan / open is", "Only show it while on / open"));
                         lv_obj_set_style_text_font(cb, SF(14), 0);
                         lv_obj_set_style_text_color(cb, lv_color_hex(0xffffff), 0);
-                        if (settings.dim_integ_only_on) lv_obj_add_state(cb, LV_STATE_CHECKED);
-                        lv_obj_add_event_cb(cb, tm_on_only_on, LV_EVENT_VALUE_CHANGED, NULL);
+                        if (*tile_ext_dim_only_on(slot)) lv_obj_add_state(cb, LV_STATE_CHECKED);
+                        lv_obj_add_event_cb(cb, tm_on_only_on, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)slot);
                         lv_obj_align(cb, LV_ALIGN_TOP_LEFT, 0, y);
                         y += SY(34);
                     }
@@ -652,8 +658,9 @@ static void tm_open(int slot) {
     }
     tm_page = 0;
     tm_sel = -1;
-    if (slot == TILE_SLOT_DIM && g_dim_blocks[DB_INTEG].visible) { tm_page = TM_DIM_PAGE; tm_sel = TM_DIM_SEL + DB_INTEG; }
-    for (int i = 0; slot >= 0 && slot != TILE_SLOT_DIM && i < g_layout.count; i++)
+    int dk = tile_slot_dim_index(slot);                   /* a dim Integratie block: the Dimscherm tab, that block */
+    if (dk >= 0 && g_dim_blocks[dim_integ_block(dk)].visible) { tm_page = TM_DIM_PAGE; tm_sel = TM_DIM_SEL + dim_integ_block(dk); }
+    for (int i = 0; slot >= 0 && dk < 0 && i < g_layout.count; i++)
         if (layout_tile_slot(&g_layout, i) == slot) { tm_page = g_layout.tiles[i].page; tm_sel = i; break; }
 
     tm_map = lv_obj_create(p);

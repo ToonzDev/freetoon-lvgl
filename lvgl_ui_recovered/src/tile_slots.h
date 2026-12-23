@@ -50,7 +50,17 @@
  * LT_SLOT on page 3 in layout order shows TILE_SLOT_P3_0 + k. */
 #define TILE_SLOT_P3_0    21
 #define TILE_SLOT_P3_N    12
-#define TILE_SLOT_COUNT   33
+/* The dim screen's Integratie blocks 2..4 (block 1 is TILE_SLOT_DIM): after the others, so the slot
+ * numbers above (and the settings that store them by number) stay as they were. */
+#define TILE_SLOT_DIM2    33
+#define TILE_SLOT_DIM_N   4                           /* Integratie blocks on the dim screen */
+#define TILE_SLOT_COUNT   36
+/* The slot of dim Integratie block k (0..TILE_SLOT_DIM_N-1), and the block of a slot (-1: not one). */
+static inline int tile_slot_dim_k(int k) { return k <= 0 ? TILE_SLOT_DIM : TILE_SLOT_DIM2 + k - 1; }
+static inline int tile_slot_dim_index(int slot) {
+    if (slot == TILE_SLOT_DIM) return 0;
+    return (slot >= TILE_SLOT_DIM2 && slot < TILE_SLOT_DIM2 + TILE_SLOT_DIM_N - 1) ? slot - TILE_SLOT_DIM2 + 1 : -1;
+}
 
 #define INTEG_NAME_MAX        48
 #define INTEG_ID_MAX          48
