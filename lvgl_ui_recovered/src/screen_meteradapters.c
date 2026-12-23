@@ -33,6 +33,7 @@
 #include "ui_page.h"
 #include "ma_admin.h"
 #include "zwave.h"
+#include "ui_form.h"   /* ui_text_steps: the blue numbered steps */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,7 +57,7 @@ static int  g_verify_force;      /* F_REM_VERIFY after a force remove (vs exclus
 static time_t g_busy_since;
 static char g_uuid[48];          /* adapter being removed / configured */
 static char g_name[48];
-static lv_obj_t * ov, * ov_title, * ov_body, * ov_status, * ov_btn[3], * ov_btn_lbl[3], * ov_rows;
+static lv_obj_t * ov, * ov_card, * ov_title, * ov_body, * ov_status, * ov_btn[3], * ov_btn_lbl[3], * ov_rows;
 
 static void flow_set(int f);
 
@@ -193,7 +194,7 @@ static const char * editor_apply(void) {
     if (!any)
         return tr("Kies minstens een meter.", "Pick at least one meter.");
     ma_sens_t * d = conf_dev(g_uuid);
-    if (!d) return tr("Te veel meetadapters.", "Too many meter adapters.");
+    if (!d) return tr("Te veel meteradapters.", "Too many meter adapters.");
     ma_sens_t keep = *d;                 /* preserve sensors we don't manage */
     d->n = 0;
     for (int i = 0; i < keep.n && d->n < MA_MAX_SENS; i++)
@@ -449,13 +450,13 @@ static void build_list(const ma_info_t * inf) {
     if (inf->seq == 0) {
         lv_label_set_text(lbl_empty, zwave_own_driver()
                           ? tr("Wachten op de Z-Wave-driver van FreeToon...", "Waiting for FreeToon's Z-Wave driver...")
-                          : tr("Wachten op gegevens van de meetadapter-driver (hdrv_p1)...",
+                          : tr("Wachten op gegevens van de meteradapter-driver (hdrv_p1)...",
                                "Waiting for the meter adapter driver (hdrv_p1)..."));
         lv_obj_clear_flag(lbl_empty, LV_OBJ_FLAG_HIDDEN);
         return;
     }
     if (inf->n == 0) {
-        lv_label_set_text(lbl_empty, tr("Geen meetadapter gekoppeld.", "No meter adapter paired."));
+        lv_label_set_text(lbl_empty, tr("Geen meteradapter gekoppeld.", "No meter adapter paired."));
         lv_obj_clear_flag(lbl_empty, LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -481,7 +482,7 @@ static void build_list(const ma_info_t * inf) {
         lv_obj_t * t = lv_label_create(c);
         lv_obj_set_style_text_font(t, SF(22), 0);
         lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_text(t, d->ident[0] ? d->ident : tr("Meetadapter", "Meter adapter"));
+        lv_label_set_text(t, d->ident[0] ? d->ident : tr("Meteradapter", "Meter adapter"));
         lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
 
         lv_obj_t * s = lv_label_create(c);
@@ -522,38 +523,74 @@ static void ov_buttons(const char * b0, const char * b1, const char * b2) {
 }
 static void ov_text(const char * title, const char * body, const char * status, uint32_t scol) {
     lv_label_set_text(ov_title, title);
-    lv_label_set_text(ov_body, body ? body : "");
+    lv_obj_update_layout(ov_body);                  /* its width is set, not laid out yet */
+    ui_text_steps(ov_body, (int)lv_obj_get_width(ov_body) * DESIGN_HOR / DISP_HOR, body, 18, THEME_TEXT_HI);
     lv_label_set_text(ov_status, status ? status : "");
     lv_obj_set_style_text_color(ov_status, lv_color_hex(scol), 0);
 }
 
 static ma_admin_t g_res;   /* last admin result shown */
 
+/* The popup: near full screen for the meter choice and the pulse step (rows, a keypad), the size of the
+ * Z-Wave popups for the steps that are only text and buttons (add, remove, reset, results). */
+static void ov_size(int big) {
+    if (!ov_card) return;
+    const int w = big ? DISP_HOR - SX(80) : SX(720), h = big ? DISP_VER - SY(60) : SY(380);
+    const int bw = big ? SX(200) : SX(190);
+    lv_obj_set_size(ov_card, w, h);
+    lv_obj_center(ov_card);
+    lv_obj_set_size(ov_body, w - 36, big ? SY(220) : SY(200));
+    lv_obj_set_width(ov_status, w - 36);
+    lv_obj_set_style_text_font(ov_title, SF(big ? 24 : 22), 0);
+    for (int i = 0; i < 3; i++) lv_obj_set_width(ov_btn[i], i == 0 && big ? SX(260) : bw);
+    lv_obj_align(ov_btn[0], LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    lv_obj_align(ov_btn[1], LV_ALIGN_BOTTOM_RIGHT, big ? -SX(280) : -(bw + SX(14)), 0);
+    lv_obj_align(ov_btn[2], LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_align(ov_status, LV_ALIGN_BOTTOM_LEFT, 0, big ? SY(-62) : SY(-64));
+}
+
+static int g_launched;           /* opened for one flow from Aansluitingen: back there when it ends */
+static void (*g_done)(void);  /* the caller, when a launched flow ends */
+static void call_done(void) { void (*d)(void) = g_done; g_done = NULL; if (d) d(); }
+static void pop_async(void * u) { (void)u; ui_pop(); call_done(); }
+
 static void flow_set(int f) {
+    if (f == F_NONE && g_launched && g_flow != F_NONE) {
+        g_launched = 0;
+        lv_async_call(pop_async, NULL);   /* not from inside the button's own event */
+    }
     g_flow = f;
     if (g_kb) { lv_obj_add_flag(g_kb, LV_OBJ_FLAG_HIDDEN); lv_keyboard_set_textarea(g_kb, NULL); }
     /* the pulse step has a two-line explanation above its rows */
     if (ov_rows) lv_obj_align(ov_rows, LV_ALIGN_TOP_LEFT, 0, f == F_CFG_PULSE ? SY(120) : SY(84));
     if (f == F_NONE) { lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_clear_flag(ov, LV_OBJ_FLAG_HIDDEN);
+    ov_size(f == F_CFG_LOADING || f == F_CFG_EDIT || f == F_CFG_SAVING || f == F_CFG_PULSE || f == F_CFG_PSAVING);
+    /* the "do it" button is red where it removes (Verwijderen, Geforceerd), else green; the middle one
+     * ("Niet bij de hand", "Geforceerd") is then the secondary blue */
+    int rem = ((f == F_REM_INTRO || f == F_REM_RESULT) && g_uuid[0]) || f == F_FORCE_CONFIRM;   /* overnemen (no uuid): green */
+    lv_obj_set_style_bg_color(ov_btn[0], lv_color_hex(rem ? UI_BAD_BG : UI_OK_BG), 0);
+    lv_obj_set_style_bg_color(ov_btn[1], lv_color_hex(rem ? 0x2a4060 : UI_BAD_BG), 0);
+    /* opened for one flow from Aansluitingen: the page behind is not the one the user came from, keep it dark */
+    lv_obj_set_style_bg_opa(ov, g_launched ? LV_OPA_90 : LV_OPA_70, 0);
     lv_obj_add_flag(ov_rows, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(ov_body, LV_OBJ_FLAG_HIDDEN);
-    const char * T_ADD = tr("Meetadapter toevoegen", "Add meter adapter");
-    const char * T_REM = tr("Meetadapter verwijderen", "Remove meter adapter");
+    const char * T_ADD = tr("Meteradapter toevoegen", "Add meter adapter");
+    const char * T_REM = tr("Meteradapter verwijderen", "Remove meter adapter");
     const char * T_CFG = tr("Meters instellen", "Set up meters");
     char buf[256];
     switch (f) {
     case F_ADD_INTRO:
-        ov_text(T_ADD, tr("1. Steek de meetadapter in het stopcontact, binnen een paar meter van de Toon.\n"
+        ov_text(T_ADD, tr("1. Steek de meteradapter in het stopcontact, binnen een paar meter van de Toon.\n"
                           "2. Tik op Koppelen.\n"
-                          "3. Druk daarna een paar keer kort op de knop van de meetadapter.",
+                          "3. Druk daarna een paar keer kort op de knop van de meteradapter.",
                           "1. Plug the meter adapter in, within a few metres of the Toon.\n"
                           "2. Tap Link.\n"
                           "3. Then briefly press the button on the meter adapter a few times."), NULL, 0);
-        ov_buttons(tr("Koppelen", "Link"), NULL, tr("Annuleren", "Cancel"));
+        ov_buttons(tr("Koppelen", "Link"), NULL, tr("Terug", "Back"));
         break;
     case F_ADD_BUSY:
-        ov_text(T_ADD, tr("Druk nu een paar keer kort op de knop van de meetadapter.",
+        ov_text(T_ADD, tr("Druk nu een paar keer kort op de knop van de meteradapter.",
                           "Now briefly press the button on the meter adapter a few times."),
                 tr("Koppelen... (max. 2 minuten)", "Linking... (up to 2 minutes)"), UI_AMBER);
         ov_buttons(NULL, NULL, tr("Stoppen", "Stop"));
@@ -561,12 +598,12 @@ static void flow_set(int f) {
     case F_ADD_RESULT: {
         int ok = !strcmp(g_res.status, "added") && ma_is_meter_type(g_res.dev_type);
         if (ok)
-            ov_text(T_ADD, tr("De meetadapter is gekoppeld. Stel nu in welke meters hij uitleest.",
+            ov_text(T_ADD, tr("De meteradapter is gekoppeld. Stel nu in welke meters hij uitleest.",
                               "The meter adapter is linked. Now choose which meters it reads."),
                     tr("Gekoppeld", "Linked"), UI_OK);
         else {
             if (!strcmp(g_res.status, "added"))
-                snprintf(buf, sizeof buf, tr("Er is een apparaat gekoppeld, maar het is geen meetadapter (%s). "
+                snprintf(buf, sizeof buf, tr("Er is een apparaat gekoppeld, maar het is geen meteradapter (%s). "
                                              "Verwijder het eventueel via Instellingen > Z-Wave.",
                                              "A device was linked, but it is not a meter adapter (%s). "
                                              "Remove it via Settings > Z-Wave if needed."), g_res.dev_type);
@@ -575,9 +612,9 @@ static void flow_set(int f) {
                                                    "This device asks for an S2 PIN code; that is not supported."));
             else
                 snprintf(buf, sizeof buf, tr("Koppelen is niet gelukt (%s). Was de adapter eerder aan een andere "
-                                             "Toon gekoppeld? Gebruik dan eerst \"Adapter resetten\" en probeer opnieuw.",
+                                             "Toon gekoppeld? Gebruik dan eerst \"Adapter overnemen\" en probeer opnieuw.",
                                              "Linking failed (%s). Was the adapter linked to another Toon before? "
-                                             "Use \"Reset adapter\" first, then try again."), g_res.status);
+                                             "Use \"Take over adapter\" first, then try again."), g_res.status);
             ov_text(T_ADD, buf, tr("Niet gelukt", "Failed"), UI_BAD);
         }
         if (ok) {
@@ -590,28 +627,28 @@ static void flow_set(int f) {
     }
     case F_REM_INTRO:
         if (!g_uuid[0]) {   /* reset: release an adapter paired to another (old) Toon */
-            ov_text(tr("Meetadapter resetten", "Reset meter adapter"),
-                    tr("Gebruik dit voor een meetadapter die nog aan een andere (oude) Toon gekoppeld is.\n"
-                       "1. Steek de meetadapter in binnen 2 meter van deze Toon.\n"
-                       "2. Tik op Resetten.\n3. Druk daarna kort op de knop van de meetadapter.\n"
+            ov_text(tr("Meteradapter overnemen", "Take over a meter adapter"),
+                    tr("Gebruik dit voor een meteradapter die nog aan een andere (oude) Toon gekoppeld is.\n"
+                       "1. Steek de meteradapter in binnen 2 meter van deze Toon.\n"
+                       "2. Tik op Overnemen.\n3. Druk daarna kort op de knop van de meteradapter.\n"
                        "Daarna kun je hem gewoon toevoegen.",
                        "Use this for a meter adapter that is still linked to another (old) Toon.\n"
                        "1. Plug the meter adapter in within 2 metres of this Toon.\n"
-                       "2. Tap Reset.\n3. Then briefly press the button on the meter adapter.\n"
+                       "2. Tap Take over.\n3. Then briefly press the button on the meter adapter.\n"
                        "After that you can add it as usual."), NULL, 0);
-            ov_buttons(tr("Resetten", "Reset"), NULL, tr("Annuleren", "Cancel"));
+            ov_buttons(tr("Overnemen", "Take over"), NULL, tr("Terug", "Back"));
             break;
         }
         snprintf(buf, sizeof buf, tr("%s verwijderen:\n"
-                                     "1. Haal de meetadapter uit het stopcontact en steek hem in binnen 2 meter van de Toon.\n"
-                                     "2. Tik op Verwijderen.\n3. Druk daarna kort op de knop van de meetadapter.",
+                                     "1. Haal de meteradapter uit het stopcontact en steek hem in binnen 2 meter van de Toon.\n"
+                                     "2. Tik op Verwijderen.\n3. Druk daarna kort op de knop van de meteradapter.",
                                      "Removing %s:\n"
                                      "1. Unplug the meter adapter and plug it in within 2 metres of the Toon.\n"
                                      "2. Tap Remove.\n3. Then briefly press the button on the meter adapter."),
-                 g_name[0] ? g_name : tr("de meetadapter", "the meter adapter"));
+                 g_name[0] ? g_name : tr("de meteradapter", "the meter adapter"));
         ov_text(T_REM, buf, tr("Adapter defect of niet meer bij de hand? Tik op \"Niet bij de hand\".",
                                "Adapter broken or no longer at hand? Tap \"Not at hand\"."), THEME_TEXT_DIM);
-        ov_buttons(tr("Verwijderen", "Remove"), tr("Niet bij de hand", "Not at hand"), tr("Annuleren", "Cancel"));
+        ov_buttons(tr("Verwijderen", "Remove"), tr("Niet bij de hand", "Not at hand"), tr("Terug", "Back"));
         break;
     case F_REM_VERIFY:
         g_busy_since = time(NULL);
@@ -619,7 +656,7 @@ static void flow_set(int f) {
         ov_buttons(NULL, NULL, NULL);
         break;
     case F_REM_BUSY:
-        ov_text(T_REM, tr("Druk nu kort op de knop van de meetadapter.", "Now briefly press the button on the meter adapter."),
+        ov_text(T_REM, tr("Druk nu kort op de knop van de meteradapter.", "Now briefly press the button on the meter adapter."),
                 tr("Verwijderen... (max. 30 seconden)", "Removing... (up to 30 seconds)"), UI_AMBER);
         ov_buttons(NULL, NULL, tr("Stoppen", "Stop"));
         break;
@@ -630,12 +667,12 @@ static void flow_set(int f) {
              * the adapter has really left the list. */
             if (g_uuid[0]) { g_verify_force = 0; flow_set(F_REM_VERIFY); break; }
             if (!g_uuid[0])
-                ov_text(tr("Meetadapter resetten", "Reset meter adapter"),
-                        tr("De meetadapter is losgekoppeld van de oude Toon. Je kunt hem nu toevoegen.",
+                ov_text(tr("Meteradapter overnemen", "Take over a meter adapter"),
+                        tr("De meteradapter is losgekoppeld van de oude Toon. Je kunt hem nu toevoegen.",
                            "The meter adapter is released from the old Toon. You can add it now."),
-                        tr("Gereset", "Reset done"), UI_OK);
+                        tr("Overgenomen", "Taken over"), UI_OK);
             else
-                ov_text(T_REM, tr("De meetadapter is verwijderd.", "The meter adapter has been removed."),
+                ov_text(T_REM, tr("De meteradapter is verwijderd.", "The meter adapter has been removed."),
                         tr("Verwijderd", "Removed"), UI_OK);
             ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
         } else {
@@ -652,13 +689,13 @@ static void flow_set(int f) {
                           "gekoppeld en moet later gereset worden voordat hij opnieuw gekoppeld kan worden. Doorgaan?",
                           "Force-removing only removes the adapter from the Toon. The adapter itself stays paired "
                           "and must be reset before it can be linked again. Continue?"), NULL, 0);
-        ov_buttons(tr("Geforceerd verwijderen", "Force remove"), NULL, tr("Annuleren", "Cancel"));
+        ov_buttons(tr("Geforceerd verwijderen", "Force remove"), NULL, tr("Terug", "Back"));
         break;
     case F_CFG_OWN:
         /* own driver, the adapter's model not known (it did not answer the
          * Manufacturer Specific Get): its settings stay as they are */
-        ov_text(T_CFG, tr("FreeToon leest de meetadapter hier zelf uit, zonder de Eneco-software. Het type van "
-                          "deze meetadapter is niet bekend, dus welke meters hij uitleest (slimme meter, analoge "
+        ov_text(T_CFG, tr("FreeToon leest de meteradapter hier zelf uit, zonder de Eneco-software. Het type van "
+                          "deze meteradapter is niet bekend, dus welke meters hij uitleest (slimme meter, analoge "
                           "meter of laser) en de pulsinstellingen blijven zoals ze in de adapter staan.\n\n"
                           "Probeer het later nog eens, of stel de meters in met de originele Toon-software.",
                           "FreeToon reads the meter adapter itself here, without the Eneco software. The type of "
@@ -675,15 +712,15 @@ static void flow_set(int f) {
         ma_request_sensor_config();
         g_busy_since = time(NULL);
         ov_text(T_CFG, NULL, tr("Gegevens ophalen...", "Fetching settings..."), UI_AMBER);
-        ov_buttons(NULL, NULL, tr("Annuleren", "Cancel"));
+        ov_buttons(NULL, NULL, tr("Terug", "Back"));
         break;
     case F_CFG_EDIT:
         snprintf(buf, sizeof buf, tr("Welke meters leest %s uit?", "Which meters does %s read?"),
-                 g_name[0] ? g_name : tr("deze meetadapter", "this meter adapter"));
+                 g_name[0] ? g_name : tr("deze meteradapter", "this meter adapter"));
         ov_text(T_CFG, buf, NULL, 0);
         lv_obj_clear_flag(ov_rows, LV_OBJ_FLAG_HIDDEN);
         build_editor();
-        ov_buttons(tr("Opslaan", "Save"), NULL, tr("Annuleren", "Cancel"));
+        ov_buttons(tr("Opslaan", "Save"), NULL, tr("Terug", "Back"));
         break;
     case F_CFG_SAVING:
     case F_CFG_PSAVING:
@@ -786,9 +823,9 @@ static void tick(lv_timer_t * t) {
         if (time(NULL) - last_req >= 5) { last_req = time(NULL); ma_subscribe(); }  /* fresh full set */
         int present = 0;
         for (int i = 0; i < inf.n; i++) if (!strcmp(inf.dev[i].uuid, g_uuid)) present = 1;
-        const char * T_REM = tr("Meetadapter verwijderen", "Remove meter adapter");
+        const char * T_REM = tr("Meteradapter verwijderen", "Remove meter adapter");
         if (!present) {
-            ov_text(T_REM, tr("De meetadapter is verwijderd.", "The meter adapter has been removed."),
+            ov_text(T_REM, tr("De meteradapter is verwijderd.", "The meter adapter has been removed."),
                     tr("Verwijderd", "Removed"), UI_OK);
             g_flow = F_CFG_RESULT; ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
         } else if (time(NULL) - g_busy_since > (g_verify_force && zwave_own_driver() ? 75 : 20)) {
@@ -824,7 +861,7 @@ static void tick(lv_timer_t * t) {
             flow_set(F_CFG_EDIT);
         } else if (time(NULL) - g_busy_since > (own ? 25 : 10)) {   /* own: it may read the adapter first */
             ov_text(tr("Meters instellen", "Set up meters"), NULL,
-                    tr("Geen antwoord van de meetadapter-driver.", "No answer from the meter adapter driver."), UI_BAD);
+                    tr("Geen antwoord van de meteradapter-driver.", "No answer from the meter adapter driver."), UI_BAD);
             g_flow = F_CFG_RESULT; ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
         }
     } else if (g_flow == F_CFG_SAVING) {
@@ -851,7 +888,7 @@ static void tick(lv_timer_t * t) {
             ov_text(tr("Meters instellen", "Set up meters"),
                     all ? tr("Opgeslagen. Het kan een paar minuten duren voor het verbruik binnenkomt.",
                              "Saved. It can take a few minutes before usage comes in.")
-                        : tr("Verstuurd, maar de meetadapter-driver bevestigde niet. Controleer de waarde in het overzicht.",
+                        : tr("Verstuurd, maar de meteradapter-driver bevestigde niet. Controleer de waarde in het overzicht.",
                              "Sent, but the meter adapter driver did not confirm. Check the value in the overview."),
                     all ? tr("Opgeslagen", "Saved") : tr("Niet bevestigd", "Not confirmed"),
                     all ? UI_OK : UI_AMBER);
@@ -861,6 +898,9 @@ static void tick(lv_timer_t * t) {
 }
 
 #ifdef SIM
+/* The sim test: the flow on show (F_*, 0 = none) and a tap on "Terug" (ends it). */
+int  screen_meteradapters_sim_flow(void) { return g_flow; }
+void screen_meteradapters_sim_back(void) { flow_set(F_NONE); }
 /* Headless sim: BoxTalk can't send, so jump straight to the pulse step for
  * adapter `uuid` with the (mocked) sensor configuration. */
 void screen_meteradapters_sim_pulse(const char * uuid) {
@@ -873,14 +913,34 @@ void screen_meteradapters_sim_pulse(const char * uuid) {
 
 /* ------------------------------------------------------------- screen */
 /* The X: stop a running include/exclude window first, then the page closes as usual. */
+static void done_async(void * u) { (void)u; call_done(); }
 static int close_hook(void * u) {
     (void)u;
     if (g_flow == F_ADD_BUSY) ma_include_stop();
     if (g_flow == F_REM_BUSY) ma_exclude_stop();
+    g_launched = 0;                  /* the X closes the page itself: no second pop */
     flow_set(F_NONE);
+    lv_async_call(done_async, NULL); /* after the page is gone */
     return 0;
 }
 static void on_add(lv_event_t * e) { (void)e; flow_set(F_ADD_INTRO); }
+
+/* Aansluitingen > Meteradapter: open this screen for one flow (MA_FLOW_*) on adapter `uuid`; when the flow
+ * ends the screen goes back by itself. */
+void screen_meteradapters_flow(int kind, const char * uuid, void (*done)(void)) {
+    g_done = done;
+    ui_push(screen_meteradapters_create());
+    g_uuid[0] = 0; g_name[0] = 0;
+    if (uuid) {
+        ma_info_t inf; ma_get_info(&inf);
+        snprintf(g_uuid, sizeof g_uuid, "%s", uuid);
+        for (int i = 0; i < inf.n; i++)
+            if (!strcmp(inf.dev[i].uuid, uuid)) snprintf(g_name, sizeof g_name, "%s", inf.dev[i].ident);
+    }
+    g_launched = 1;
+    flow_set(kind == MA_FLOW_ADD ? F_ADD_INTRO : kind == MA_FLOW_METERS ? F_CFG_LOADING :
+             F_REM_INTRO);                         /* MA_FLOW_REMOVE, and MA_FLOW_RESET with no uuid */
+}
 static void on_reset(lv_event_t * e) { (void)e; g_uuid[0] = 0; g_name[0] = 0; flow_set(F_REM_INTRO); }
 static void on_scr_event(lv_event_t * e) {
     lv_event_code_t c = lv_event_get_code(e);
@@ -897,7 +957,7 @@ lv_obj_t * screen_meteradapters_create(void) {
     scr_light_mode = THEME_KEY;
     g_flow = F_NONE;
 
-    ui_page_t pg = ui_page_create(tr("Meetadapters", "Meter adapters"), 0);
+    ui_page_t pg = ui_page_create(tr("Meteradapters", "Meter adapters"), 0);
     scr_root = pg.root;
     ui_page_set_on_close(&pg, close_hook, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED, NULL);
@@ -916,10 +976,10 @@ lv_obj_t * screen_meteradapters_create(void) {
     lv_obj_align(lbl_empty, LV_ALIGN_TOP_LEFT, SX(24), SY(100));
     lv_label_set_text(lbl_empty, "");
 
-    lv_obj_t * add = mk_btn(scr_root, tr("Meetadapter toevoegen", "Add meter adapter"), UI_OK_BG, on_add, NULL, NULL);
+    lv_obj_t * add = mk_btn(scr_root, tr("Meteradapter toevoegen", "Add meter adapter"), UI_OK_BG, on_add, NULL, NULL);
     lv_obj_set_width(add, SX(320));
     lv_obj_align(add, LV_ALIGN_BOTTOM_LEFT, SX(22), SY(-18));
-    lv_obj_t * rst = mk_btn(scr_root, tr("Adapter resetten", "Reset adapter"), 0x2a4060, on_reset, NULL, NULL);
+    lv_obj_t * rst = mk_btn(scr_root, tr("Adapter overnemen", "Take over adapter"), 0x2a4060, on_reset, NULL, NULL);
     lv_obj_set_width(rst, SX(260));
     lv_obj_align(rst, LV_ALIGN_BOTTOM_LEFT, SX(362), SY(-18));
 
@@ -933,6 +993,7 @@ lv_obj_t * screen_meteradapters_create(void) {
     lv_obj_set_style_radius(ov, 0, 0);
     lv_obj_clear_flag(ov, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t * card = lv_obj_create(ov);
+    ov_card = card;
     lv_obj_set_size(card, DISP_HOR - SX(80), DISP_VER - SY(60));
     lv_obj_center(card);
     lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
@@ -944,12 +1005,11 @@ lv_obj_t * screen_meteradapters_create(void) {
     lv_obj_set_style_text_font(ov_title, SF(24), 0);
     lv_obj_set_style_text_color(ov_title, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_align(ov_title, LV_ALIGN_TOP_LEFT, 0, 0);
-    ov_body = lv_label_create(card);
-    lv_obj_set_style_text_font(ov_body, SF(18), 0);
-    lv_obj_set_style_text_color(ov_body, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_width(ov_body, DISP_HOR - SX(130));
-    lv_label_set_long_mode(ov_body, LV_LABEL_LONG_WRAP);
-    lv_obj_align(ov_body, LV_ALIGN_TOP_LEFT, 0, SY(44));
+    ov_body = lv_obj_create(card);                  /* the text: lines, "1. ..." with a blue number (ui_text_steps) */
+    lv_obj_remove_style_all(ov_body);
+    lv_obj_set_size(ov_body, DISP_HOR - SX(130), SY(220));
+    lv_obj_clear_flag(ov_body, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(ov_body, LV_ALIGN_TOP_LEFT, 0, SY(50));
     ov_rows = lv_obj_create(card);
     lv_obj_remove_style_all(ov_rows);
     lv_obj_set_size(ov_rows, DISP_HOR - SX(130), SY(292));   /* up to 5 meter rows (water: own driver, v4) */

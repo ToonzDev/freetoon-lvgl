@@ -154,6 +154,9 @@ lv_obj_t * ui_form_url_qr(ui_form_t * f, int span, int qr_top, const char * scan
 
 /* Numbered steps: a round number at the left of each wrapped text. */
 void ui_form_steps(ui_form_t * f, int span, const char * const * texts, int n);
+/* The same look for the text of a popup: lines ('\n'), a line "1. ..." gets the blue numbered circle. Fills `box`
+ * (cleaned first) from its top left, w design px wide, font px; returns the height in design px. */
+int ui_text_steps(lv_obj_t * box, int w, const char * text, int font, uint32_t color);
 
 /* A card row with a label at the left and a value at the right (read only). Returns the value label. */
 lv_obj_t * ui_form_info(ui_form_t * f, int span, const char * label, const char * value);
@@ -255,6 +258,19 @@ void ui_form_stepper_cfg(lv_obj_t * stepper, int step, int tenths);    /* a step
 void ui_form_enable(lv_obj_t * obj, int enable);
 /* 1 when `o` is (inside) a block dimmed with ui_form_enable(). Use this, not LV_STATE_DISABLED, on a control in a block. */
 int  ui_form_is_off(lv_obj_t * o);
+
+/* ---- check lines: what was checked, each with a coloured dot ---- */
+/* Up to UI_CHECKS_MAX lines of "dot + text" (a connection test in plain words: "OTGW-kastje antwoordt").
+ * The dot: green OK, amber WARN (not checked yet, partly), red BAD, grey WAIT (checking). A HIDE line takes
+ * no room in the drawing but keeps its place (the block keeps its height). Every line is UI_CHECKS_ROW_H
+ * design px high; the part takes n of them. */
+#define UI_CHECKS_MAX   5
+#define UI_CHECKS_ROW_H 28
+enum { UI_CHECK_HIDE = 0, UI_CHECK_WAIT, UI_CHECK_OK, UI_CHECK_WARN, UI_CHECK_BAD };
+lv_obj_t * ui_form_checks(ui_form_t * f, int span, int n);
+void ui_form_check_set(lv_obj_t * checks, int i, int state, const char * text);
+int  ui_form_check_get(lv_obj_t * checks, int i);                  /* the state of line i (sim test) */
+const char * ui_form_check_text(lv_obj_t * checks, int i);         /* its text (sim test) */
 
 /* ---- tabs ---- */
 #define UI_TABS_MAX 6

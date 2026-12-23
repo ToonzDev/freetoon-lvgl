@@ -168,8 +168,11 @@ lv_obj_t * screen_wifi_create(void);
 void wifi_tile_refresh(void);
 int  wifi_tile_summary(char * caption, size_t cn, char * word, size_t wn);
 lv_obj_t * screen_ble_create(void);    /* Bluetooth-sensoren (blesens.h); ui_push_owned */
-lv_obj_t * screen_adapters_create(void);
 lv_obj_t * screen_meteradapters_create(void);   /* add / configure / remove meter adapters */
+enum { MA_FLOW_ADD, MA_FLOW_METERS, MA_FLOW_REMOVE, MA_FLOW_RESET };
+/* That screen for one flow; when it ends (or its X) it goes back and calls done (may be NULL). Opened from a
+ * Settings window (top layer), the caller hides the window first and shows it again in done. */
+void screen_meteradapters_flow(int kind, const char * uuid, void (*done)(void));
 lv_obj_t * screen_domoticz_create(void);
 lv_obj_t * screen_hue_create(void);
 lv_obj_t * screen_homey_create(void);     /* Homey devices: dim, sensors, setpoint (#28) */

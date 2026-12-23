@@ -179,8 +179,12 @@ static void confirm_remove(int feed, lv_event_cb_t yes) {
     feed_label(feed, nm, sizeof nm);
     snprintf(body, sizeof body, tr("De agenda \"%s\" verdwijnt van deze Toon. De agenda zelf blijft bestaan.",
                                    "The calendar \"%s\" is removed from this Toon. The calendar itself stays as it is."), nm);
+    /* the "stay" button says what happens (STYLEGUIDE 9.2): keep it, with its name when that is short */
+    static char keep[48];
+    if (strlen(nm) <= 14) snprintf(keep, sizeof keep, tr("Behoud \"%s\"", "Keep \"%s\""), nm);
+    else snprintf(keep, sizeof keep, "%s", tr("Behoud agenda", "Keep calendar"));
     ui_form_dialog(cur_modal, tr("Agenda verwijderen?", "Remove calendar?"), body,
-                   tr("Annuleren", "Cancel"), tr("Verwijderen", "Remove"), UI_BAD_BG, yes, (void *)(intptr_t)feed);
+                   keep, tr("Verwijderen", "Remove"), UI_BAD_BG, yes, (void *)(intptr_t)feed);
 }
 
 static void on_remove_yes_list(lv_event_t * e) { cal_remove_feed((int)(intptr_t)lv_event_get_user_data(e)); }
@@ -343,7 +347,7 @@ void open_cal_add_modal(lv_event_t * e) {
                              "The Agenda app from the ToonStore is on this Toon. You can take over its calendars."));
     ui_form_group_end(&go);
 
-    ui_form_btn_t bb[2] = { { tr("Annuleren", "Cancel"), 160, on_ad_cancel, NULL, 0 },
+    ui_form_btn_t bb[2] = { { tr("Terug", "Back"), 160, on_ad_cancel, NULL, 0 },
                             { tr("Toevoegen", "Add"), 180, on_ad_ok, NULL, 0 } };
     ad_msg = ui_form_buttons_msg(&f, bb, 2, NULL);              /* right under the blocks, an error beside Toevoegen */
     ui_form_end(&f);
