@@ -297,7 +297,11 @@ static void settings_attach_kb_tree(lv_obj_t * obj) {
         settings_attach_kb_tree(ch);
     }
 }
-static void settings_attach_kb_async(void * panel) { settings_attach_kb_tree((lv_obj_t *)panel); }
+/* On the next tick after modal_open(). A window closed before that tick (async deletes run newest first) is gone by
+ * then: lv_obj_is_valid() only compares pointers, so it is safe on a freed window. */
+static void settings_attach_kb_async(void * panel) {
+    if (lv_obj_is_valid((lv_obj_t *)panel)) settings_attach_kb_tree((lv_obj_t *)panel);
+}
 
 /* ============================ modal infra ============================ */
 
@@ -576,7 +580,7 @@ static void sec(const char * nl, const char * en) { L.head = tr(nl, en); }
  * the corner, 0 = a small grey "uit" / "off", -1 (tile()) = nothing. The state is read when the group
  * is built; settings_grid_refresh_async() rebuilds the pane when a window closes. The marker is child 2 of
  * the tile (0 = title, 1 = caption), see settings_grid_retheme(). */
-static void tile_st(const char * title, const char * caption, lv_event_cb_t cb, int on) {
+static lv_obj_t * tile_core(const char * title, const char * caption, lv_event_cb_t cb, int on, const char * word) {
     lv_obj_t * pane = scr_tiles_cont;
     if (L.head) {                                   /* first tile under a new heading */
         if (L.col > 0) { L.col = 0; L.y += L.th + L.gap; }
@@ -637,13 +641,46 @@ static void tile_st(const char * title, const char * caption, lv_event_cb_t cb, 
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y0 + th + gap);
 
     /* child 2; up into the tile's padding, clear of a long title ("Home Assistant" on a Toon 1) */
-    if (on >= 0) ui_state_marker(t, on, LV_ALIGN_TOP_RIGHT, SX(2), -SY(2));
+    if (word) ui_state_marker_text(t, on, word, LV_ALIGN_TOP_RIGHT, SX(2), -SY(2));   /* a condition word instead of aan / uit */
+    else if (on >= 0) ui_state_marker(t, on, LV_ALIGN_TOP_RIGHT, SX(2), -SY(2));
 
     if (++L.col >= L.cols) { L.col = 0; L.y += L.th + L.gap; }
+    return t;
 }
+static void tile_st(const char * title, const char * caption, lv_event_cb_t cb, int on) { tile_core(title, caption, cb, on, NULL); }
 
 static void tile(const char * title, const char * caption, lv_event_cb_t cb) {
     tile_st(title, caption, cb, -1);
+}
+
+/* The WiFi tile has no on / off (WiFi is always there): it shows how the link is, in one word and a colour (STYLEGUIDE, "On / off").
+ * A timer asks for the link while the grid is on screen; it goes with the tile. */
+static lv_obj_t * g_wifi_tile = NULL;
+static lv_timer_t * g_wifi_tmr = NULL;
+#define WIFI_TILE_CAPTION tr("zoeken & verbinden", "scan & connect")
+static void wifi_tile_update(void) {
+    if (!g_wifi_tile) return;
+    char cap[64], word[32];
+    int st = wifi_tile_summary(cap, sizeof cap, word, sizeof word);
+    lv_obj_t * capl = lv_obj_get_child(g_wifi_tile, 1), * mk = lv_obj_get_child(g_wifi_tile, 2);
+    if (!capl || !mk) return;
+    if (st < 0) { lv_label_set_text(capl, WIFI_TILE_CAPTION); lv_obj_add_flag(mk, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_label_set_text(capl, cap);
+    ui_state_marker_set(mk, st, word);
+    lv_obj_clear_flag(mk, LV_OBJ_FLAG_HIDDEN);
+}
+static void wifi_tile_tmr(lv_timer_t * t) { (void)t; wifi_tile_refresh(); wifi_tile_update(); }
+static void on_wifi_tile_delete(lv_event_t * e) {
+    (void)e;
+    g_wifi_tile = NULL;
+    if (g_wifi_tmr) { lv_timer_del(g_wifi_tmr); g_wifi_tmr = NULL; }
+}
+static void wifi_tile_build(void) {
+    g_wifi_tile = tile_core("WiFi", WIFI_TILE_CAPTION, open_wifi, UI_STATE_OFF, "");
+    lv_obj_add_event_cb(g_wifi_tile, on_wifi_tile_delete, LV_EVENT_DELETE, NULL);
+    wifi_tile_refresh();
+    wifi_tile_update();
+    if (!g_wifi_tmr) g_wifi_tmr = lv_timer_create(wifi_tile_tmr, 2000, NULL);
 }
 
 /* The tiles of each group. Same Dutch/English text and the same show-conditions as before. */
@@ -712,7 +749,7 @@ static void fill_group(int g) {
         break;
     case SG_SYSTEM:
         sec("Netwerk & toegang", "Network & access");
-        tile("WiFi",                         tr("zoeken & verbinden", "scan & connect"),                open_wifi);
+        wifi_tile_build();
         tile(tr("Webtoegang", "Web Access"), tr("bediening via browser", "remote via browser"),         open_web_modal);
         tile_st(tr("Pincode", "PIN code"),      tr("wijzigingen vergrendelen", "lock changes"),            open_pin_settings_modal, settings.pin_enabled ? 1 : 0);
         tile_st(tr("VNC", "VNC"),               tr("scherm op afstand", "remote screen"),                  open_vnc_modal, settings.vnc_enabled ? 1 : 0);

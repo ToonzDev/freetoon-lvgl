@@ -219,6 +219,32 @@ lv_obj_t * ui_form_note(ui_form_t * f, const char * text) {
     return l;
 }
 
+/* The width of a button text in design px (the theme's normal font, as a button label gets it). */
+static int btn_text_w(const char * text) {
+    lv_point_t sz;
+    lv_txt_get_size(&sz, text ? text : "", lv_theme_get_font_normal(NULL), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return (int)sz.x * DESIGN_HOR / DISP_HOR + 1;
+}
+
+lv_obj_t * ui_form_button(lv_obj_t * parent, const char * text, int w, uint32_t col, lv_event_cb_t cb, void * ud) {
+    if (w <= 0) w = 200;
+    lv_obj_t * btn = lv_btn_create(parent);
+    lv_obj_set_size(btn, SX(w), SY(UI_FORM_BTN_H));
+    lv_obj_set_style_bg_color(btn, lv_color_hex(col ? col : UI_FORM_BTN_SEC), 0);   /* as the MQTT screen always looked */
+    if (cb) lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, ud);
+    lv_obj_t * l = lv_label_create(btn);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_text(l, text);
+    lv_obj_update_layout(l);
+    if (lv_obj_get_width(l) > SX(w - 20)) {               /* too long for the button: cut with "..." */
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(l, SX(w - 20));
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    }
+    lv_obj_center(l);
+    return btn;
+}
+
 static void buttons_impl(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out, int all_left) {
     int x, w;
     slot(f, f->cols, UI_FORM_BTN_H, &x, &w);
@@ -226,15 +252,9 @@ static void buttons_impl(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t
     for (int i = 0; i < n; i++) {
         int bw = b[i].w > 0 ? b[i].w : 200;
         int last = (i == n - 1) && !all_left;
-        lv_obj_t * btn = lv_btn_create(f->parent);
-        lv_obj_set_size(btn, SX(bw), SY(UI_FORM_BTN_H));
+        lv_obj_t * btn = ui_form_button(f->parent, b[i].text, bw, b[i].col ? b[i].col : last ? UI_FORM_BTN_DO : UI_FORM_BTN_SEC,
+                                        b[i].cb, b[i].ud);
         lv_obj_align(btn, LV_ALIGN_TOP_LEFT, SX(last ? x + w - bw : left), SY(f->y));
-        lv_obj_set_style_bg_color(btn, lv_color_hex(b[i].col ? b[i].col : last ? UI_FORM_BTN_DO : UI_FORM_BTN_SEC), 0);   /* as the MQTT screen always looked */
-        if (b[i].cb) lv_obj_add_event_cb(btn, b[i].cb, LV_EVENT_CLICKED, b[i].ud);
-        lv_obj_t * l = lv_label_create(btn);
-        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_text(l, b[i].text);
-        lv_obj_center(l);
         if (out) out[i] = btn;
         left += bw + f->gap;
     }
@@ -1552,25 +1572,19 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
     lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
     lv_label_set_text(b, body);
     lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(24), SY(64));
-    lv_obj_t * bn = lv_btn_create(dlg);
-    lv_obj_set_size(bn, SX(270), SY(44));
+    /* Two standard buttons, 270 each. A longer text makes its button wider while both still fit (the other one
+     * keeps what it needs); when even that is too little, the text is cut with "..." (ui_form_button). */
+    int wn = 270, wy = 270;
+    int nn = btn_text_w(no_text) + 40, ny = btn_text_w(yes_text) + 40;
+    if ((nn > 270 || ny > 270) && nn + ny <= 540) {
+        int rest = (540 - nn - ny) / 2;
+        wn = nn + rest; wy = ny + rest;
+    }
+    lv_obj_t * bn = ui_form_button(dlg, no_text, wn, UI_FORM_BTN_SEC, dlg_close, NULL);   /* the "stay" button is a helper button */
     lv_obj_align(bn, LV_ALIGN_BOTTOM_LEFT, SX(24), -SY(20));
-    lv_obj_set_style_bg_color(bn, lv_color_hex(UI_FORM_BTN_SEC), 0);           /* the "stay" button is a helper button */
-    lv_obj_add_event_cb(bn, dlg_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * l1 = lv_label_create(bn);
-    lv_obj_set_style_text_color(l1, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(l1, no_text);
-    lv_obj_center(l1);
-    lv_obj_t * by = lv_btn_create(dlg);
-    lv_obj_set_size(by, SX(270), SY(44));
+    lv_obj_t * by = ui_form_button(dlg, yes_text, wy, yes_col ? yes_col : UI_FORM_BTN_DO, dlg_close, NULL);
     lv_obj_align(by, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20));
-    lv_obj_set_style_bg_color(by, lv_color_hex(yes_col ? yes_col : UI_FORM_BTN_DO), 0);
-    lv_obj_add_event_cb(by, dlg_close, LV_EVENT_CLICKED, NULL);
     if (yes_cb) lv_obj_add_event_cb(by, yes_cb, LV_EVENT_CLICKED, ud);
-    lv_obj_t * l2 = lv_label_create(by);
-    lv_obj_set_style_text_color(l2, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(l2, yes_text);
-    lv_obj_center(l2);
     return bd;
 }
 
@@ -1720,6 +1734,13 @@ void ui_form_gallery(lv_obj_t * body) {
         { tr("Toepassen", "Apply"), 200, NULL, NULL, 0 },
     };
     ui_form_buttons(&f, bt, 3, NULL);
+    {   /* the standard button on its own (ui_form_button), here with a text too long for it: cut with "..." */
+        int cx, cw;
+        lv_obj_t * cp = ui_form_custom(&f, 1, UI_FORM_BTN_H, &cx, &cw);
+        lv_obj_t * sb = ui_form_button(cp, tr("Losse knop met een te lange tekst", "A single button with a text that is too long"),
+                                       220, 0, NULL, NULL);
+        lv_obj_align(sb, LV_ALIGN_TOP_LEFT, SX(cx), SY(f.y));
+    }
 
     static const char * names[4];
     names[0] = tr("Eerste", "First"); names[1] = tr("Tweede", "Second"); names[2] = tr("Derde", "Third");

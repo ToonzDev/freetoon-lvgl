@@ -163,6 +163,10 @@ int        devices_hub_available(void);   /* any device backend configured (home
 lv_obj_t * screen_marketplace_create(void);
 lv_obj_t * screen_zwave_create(void);
 lv_obj_t * screen_wifi_create(void);
+/* The Settings tile "WiFi" shows the link in one word (screen_wifi.c): ask for it every few seconds, then read it. The state is
+ * UI_STATE_ON / WARN / BAD (ui_state.h) with a word and a caption; -1 = not known yet. */
+void wifi_tile_refresh(void);
+int  wifi_tile_summary(char * caption, size_t cn, char * word, size_t wn);
 lv_obj_t * screen_ble_create(void);    /* Bluetooth-sensoren (blesens.h); ui_push_owned */
 lv_obj_t * screen_adapters_create(void);
 lv_obj_t * screen_meteradapters_create(void);   /* add / configure / remove meter adapters */
