@@ -13,6 +13,11 @@
  * open network). 0 = no network known. */
 int  wifiqr_payload(char * qr, size_t qn, char * ssid, size_t sn, char * pass, size_t pn);
 
+/* The Toon's own network as hcb_netcon stores it (name, security, router, key), to connect to it again.
+ * 0 = not known, also on ReToon. */
+#include "wifi.h"
+int  wifiqr_own_ap(wifi_ap_t * ap, char * key, size_t kn);
+
 void wq_tile_build(lv_obj_t * tile, lv_obj_t * title);   /* make_tile() result */
 void wq_tile_update(void);                               /* from the home refresh */
 void wq_tile_forget(void);                               /* home screen torn down */

@@ -492,9 +492,17 @@ static int data_loaded(void) {
     return m && (!strcmp(m, "full") || !strcmp(m, "long") || !strcmp(m, "extreme"));
 }
 extern void screen_wifi_sim_aps(int long_names);
+extern void screen_wifi_sim_link(const char * ssid, int quality, const char * ip, int internet);
 static void prep_wifi(void) {
     if (data_loaded()) screen_wifi_sim_aps(!strcmp(getenv("SIM_DATA"), "long"));
+    const char * m = getenv("SIM_WIFI");        /* off = not connected, nonet = connected without internet, weak = a weak signal */
+    if (m && !strcmp(m, "off"))        screen_wifi_sim_link("", -1, "", -1);
+    else if (m && !strcmp(m, "nonet")) screen_wifi_sim_link("Thuisnetwerk", 74, "192.168.1.24", 0);
+    else if (m && !strcmp(m, "weak"))  screen_wifi_sim_link("Thuisnetwerk", 18, "192.168.1.24", 1);
+    else                               screen_wifi_sim_link("Thuisnetwerk", 82, "192.168.1.24", 1);
 }
+
+static void prep_wifi_link(void) { if (getenv("SIM_WIFI")) prep_wifi(); }   /* the WiFi tile of the grid shows the link */
 
 static void apply_data_mode(void) {
     const char * m0 = getenv("SIM_DATA");
@@ -1905,6 +1913,42 @@ static lv_obj_t * sim_win_weather_picker(void) {
     snprintf(settings.weather_location, sizeof settings.weather_location, "Utrecht");
     open_weather_modal(NULL); settings_weather_sim_tab(1); open_weather_picker(NULL); return s;
 }
+/* WiFi: the share window (QR) and the guest network windows. */
+#include "tile_wifiqr.h"
+extern void settings_wifiguest_sim_pick(int row);
+/* The share window is no Settings window: nothing saves what these set up, so they save it themselves (savetest). */
+static lv_obj_t * sim_wifi_share_own(void)   { settings.wifiqr_mode = 0; settings_save(); lv_obj_t * s = screen_settings_create(); wq_show_big(); return s; }
+static lv_obj_t * sim_wifi_share_guest(void) {
+    snprintf(settings.wifiqr_ssid, sizeof settings.wifiqr_ssid, "Huis-Gast");
+    snprintf(settings.wifiqr_pass, sizeof settings.wifiqr_pass, "welkom2024");
+    settings.wifiqr_sec = 0; settings.wifiqr_mode = 1;
+    settings_save();
+    lv_obj_t * s = screen_settings_create(); wq_show_big(); return s;
+}
+static lv_obj_t * sim_wifi_share_none(void) {
+    settings.wifiqr_ssid[0] = 0; settings.wifiqr_mode = 1;
+    settings_save();
+    lv_obj_t * s = screen_settings_create(); wq_show_big(); return s;
+}
+extern void settings_wifiguest_sim_open_pick(void);
+extern void settings_wifiguest_sim_fill(const char * pass);
+static lv_obj_t * sim_win_wifi_guest(void) {
+    settings.wifiqr_ssid[0] = 0; settings.wifiqr_pass[0] = 0; settings.wifiqr_sec = 0; settings.wifiqr_hidden = 0;
+    lv_obj_t * s = screen_settings_create(); screen_settings_open_wifiqr_modal(); return s;
+}
+static lv_obj_t * sim_win_wifi_guest_set(void) {          /* a network picked from the list, with a password */
+    lv_obj_t * s = sim_win_wifi_guest();
+    settings_wifiguest_sim_open_pick(); settings_wifiguest_sim_pick(0); settings_wifiguest_sim_fill("welkom2024");
+    return s;
+}
+static lv_obj_t * sim_win_wifi_guest_hidden(void) {       /* "my network is hidden": the security is chosen by hand */
+    lv_obj_t * s = sim_win_wifi_guest();
+    settings_wifiguest_sim_open_pick(); settings_wifiguest_sim_pick(-1);
+    return s;
+}
+static lv_obj_t * sim_win_wifi_pick(void) {
+    lv_obj_t * s = sim_win_wifi_guest(); settings_wifiguest_sim_open_pick(); return s;
+}
 /* The small windows with the function switched on (the plain win_* shows them off, so dimmed), and Ventilatie via Homey with
  * a few fake Homey switches. */
 #include "homey.h"
@@ -1993,7 +2037,7 @@ static const sim_screen_t SCREENS[] = {
     { "home_stock",    screen_home_stock_create,          0,         NULL },
     { "dim",           screen_dim_create,                 0,         NULL },
     { "thermostat",    screen_thermostat_create,          0,         NULL },
-    { "settings",      screen_settings_create,            0,         NULL },
+    { "settings",      screen_settings_create,            0,         prep_wifi_link },
     { "schedule",      screen_schedule_create,            0,         NULL },
     { "stats",         screen_stats_create,               0,         NULL },
     { "prices",        screen_prices_create,              SCR_OWNED, NULL },
@@ -2041,6 +2085,13 @@ static const sim_screen_t SCREENS[] = {
     { "win_vent_homey_pick", sim_win_vent_homey_pick,      SCR_WINDOW, NULL },
     { "win_weather_picker", sim_win_weather_picker,         SCR_WINDOW, NULL },
     { "win_waste",        sim_win_open_waste_modal,        SCR_WINDOW, NULL },
+    { "win_wifi_guest",   sim_win_wifi_guest,              SCR_WINDOW, NULL },
+    { "win_wifi_guest_set", sim_win_wifi_guest_set,        SCR_WINDOW, NULL },
+    { "win_wifi_guest_hidden", sim_win_wifi_guest_hidden,  SCR_WINDOW, NULL },
+    { "win_wifi_pick",    sim_win_wifi_pick,               SCR_WINDOW, NULL },
+    { "win_wifi_share",   sim_wifi_share_own,              SCR_WINDOW, NULL },
+    { "win_wifi_share_guest", sim_wifi_share_guest,        SCR_WINDOW, NULL },
+    { "win_wifi_share_none", sim_wifi_share_none,          SCR_WINDOW, NULL },
     { "win_heating",      sim_win_open_heating_modal,      SCR_WINDOW, NULL },
     { "win_presets",      sim_win_open_presets_modal,      SCR_WINDOW, NULL },
     { "win_vent_homey",   sim_win_open_vent_homey_modal,   SCR_WINDOW, NULL },
@@ -3068,6 +3119,24 @@ extern void       settings_calendar_sim_tab(int i);
 extern void       open_cal_add_modal(lv_event_t * e);
 extern void       open_cal_edit_modal(int feed);
 extern lv_obj_t * settings_vnc_sim_obj(int which);
+extern lv_obj_t * settings_wifiguest_sim_obj(int which);
+extern void       settings_wifiguest_sim_click(int which);
+extern void       settings_wifiguest_sim_open_pick(void);
+extern void       settings_wifiguest_sim_pick(int row);
+extern void       settings_wifiguest_sim_fill(const char * pass);
+extern void       settings_wifiguest_sim_confirm_test(void);
+extern int        settings_wifiguest_sim_has_dialog(void);
+extern int        settings_wifiguest_sim_state(void);
+extern int        settings_wifiguest_sim_ok(void);
+extern void       settings_wifiguest_sim_set_link(const char * ssid, const char * ip, int q);
+extern void       settings_wifiguest_sim_tick(void);
+extern void       settings_wifiguest_sim_age(int secs);
+extern int        wq_sim_open(void);
+extern void       wq_sim_seg(int mode);
+extern int        wq_sim_hit_ok(int mode);
+extern int        wq_sim_shows_qr(void);
+extern void       screen_wifi_sim_link(const char * ssid, int quality, const char * ip, int internet);
+static void open_wifiqr_cb(lv_event_t * e) { (void)e; screen_settings_open_wifiqr_modal(); }
 extern lv_obj_t * settings_presets_sim_obj(int i);
 extern void       settings_presets_sim_default(void);
 extern lv_obj_t * settings_notify_sim_obj(int which);
@@ -3358,6 +3427,118 @@ static int sim_formstest(const char * dir) {
     fo_open(open_vnc_modal);
     fo_check(!lv_obj_has_state(settings_vnc_sim_obj(0), LV_STATE_CHECKED), "no password asked: the window opens with the switch off", "vnc");
     fo_check(fo_off(settings_vnc_sim_obj(1)), "no password asked: the field opens dimmed", "vnc");
+
+    /* ---- WiFi: the guest network window, the list, the test with connecting, the share window, the tile word ---- */
+    settings.wifiqr_ssid[0] = 0; settings.wifiqr_pass[0] = 0; settings.wifiqr_sec = 0; settings.wifiqr_hidden = 0; settings.wifiqr_mode = 0;
+    fo_open(open_wifiqr_cb);
+    fo_layout("wifi guest, empty");
+    settings_wifiguest_sim_click(6);                   /* Opslaan on an empty form */
+    pump(10);
+    fo_check(settings.wifiqr_ssid[0] == 0 && settings.wifiqr_mode == 0, "empty form: Opslaan stores nothing", "wifi");
+    fo_check(lv_label_get_text(settings_wifiguest_sim_obj(4))[0] != 0, "empty form: the note asks for name and password", "wifi");
+    settings_wifiguest_sim_open_pick(); pump(10);
+    fo_layout("wifi guest, list");
+    settings_wifiguest_sim_pick(0); pump(10);          /* Huis-Gast, WPA2 */
+    fo_check(!strcmp(fo_text(settings_wifiguest_sim_obj(0)), "Huis-Gast"), "a pick fills in the whole name", "wifi");
+    fo_check(ui_form_modes_get(settings_wifiguest_sim_obj(2)) == 0, "a WPA2 network lights WPA (nobody picks the security)", "wifi");
+    fo_layout("wifi guest, picked");
+    settings_wifiguest_sim_open_pick(); pump(5); settings_wifiguest_sim_pick(1); pump(10);     /* Gasten-Open */
+    fo_check(ui_form_modes_get(settings_wifiguest_sim_obj(2)) == 2, "an open network lights Geen (open)", "wifi");
+    fo_check(fo_off(settings_wifiguest_sim_obj(1)), "an open network: the password field is dimmed", "wifi");
+    settings_wifiguest_sim_open_pick(); pump(5); settings_wifiguest_sim_pick(3); pump(10);     /* Oud-WEP */
+    fo_check(ui_form_modes_get(settings_wifiguest_sim_obj(2)) == 1, "a WEP network lights WEP", "wifi");
+    settings_wifiguest_sim_open_pick(); pump(5); settings_wifiguest_sim_pick(-1); pump(10);    /* hidden */
+    fo_check(lv_obj_has_state(settings_wifiguest_sim_obj(3), LV_STATE_CHECKED), "'my network is hidden' switches Verborgen netwerk on", "wifi");
+    fo_layout("wifi guest, hidden");
+    settings_wifiguest_sim_open_pick(); pump(5); settings_wifiguest_sim_pick(0); pump(10);
+    lv_textarea_set_text(settings_wifiguest_sim_obj(1), "welkom2024");
+    settings_wifiguest_sim_click(6);                   /* Opslaan en tonen */
+    pump(10);
+    fo_check(!strcmp(settings.wifiqr_ssid, "Huis-Gast") && !strcmp(settings.wifiqr_pass, "welkom2024"), "Opslaan en tonen: name and password are stored", "wifi");
+    fo_check(settings.wifiqr_sec == 0 && settings.wifiqr_mode == 1 && settings.wifiqr_hidden == 0, "Opslaan en tonen: WPA, and the QR code holds the guest network", "wifi");
+    fo_check(wq_sim_open(), "Opslaan en tonen: the share window opens", "wifi");
+    pump(10);
+    fo_check(wq_sim_hit_ok(0) && wq_sim_hit_ok(1), "share window: a finger reaches both choice buttons (nothing lies over them)", "wifi");
+    wq_sim_seg(0); pump(10); fo_check(settings.wifiqr_mode == 0, "share window: 'Dit netwerk' sets the Toon's own network", "wifi");
+    fo_check(wq_sim_hit_ok(0) && wq_sim_hit_ok(1), "share window: after a tap the rebuilt buttons are reachable too", "wifi");
+    wq_sim_seg(1); pump(10); fo_check(settings.wifiqr_mode == 1, "share window: 'Gastnetwerk' sets the guest network", "wifi");
+    wq_close_big(); pump(10);
+    /* the guest network chosen but not set up (as on a Toon that had it once): the own network is shown, not "no network" */
+    snprintf(settings.wifiqr_ssid, sizeof settings.wifiqr_ssid, "%s", "");
+    settings.wifiqr_mode = 1;
+    setenv("WIFIQR_NETCON", "/tmp/ft_wifiqr_netcon2.xml", 1);
+    {
+        FILE * nf = fopen("/tmp/ft_wifiqr_netcon2.xml", "w");
+        if (nf) { fputs("<Config><interfaceSettings><wifi_essid>smartsmart</wifi_essid><wifi_auth>WPA2-PSK</wifi_auth><wifi_key>k</wifi_key></interfaceSettings></Config>", nf); fclose(nf); }
+    }
+    wq_show_big(); pump(10);
+    fo_check(wq_sim_shows_qr(), "share window: guest chosen but not set up: the QR code of the own network is shown", "wifi");
+    wq_close_big(); pump(10);
+    unsetenv("WIFIQR_NETCON");
+    snprintf(settings.wifiqr_ssid, sizeof settings.wifiqr_ssid, "%s", "");
+    wq_show_big(); pump(5); wq_sim_seg(1); pump(10);
+    fo_check(!wq_sim_open(), "share window: the guest network is not set yet: the choice opens the window to set it up", "wifi");
+    screen_settings_close_modals(); pump(10);
+
+    /* the test with connecting: the Toon goes to the guest network and back (own network from a stand-in hcb_netcon config) */
+    {
+        FILE * nf = fopen("/tmp/ft_wifiqr_netcon.xml", "w");
+        if (nf) {
+            fputs("<Config><interfaceSettings><iface>wlan0</iface><wifi_essid>Huis-5G</wifi_essid><wifi_enc>autodetect</wifi_enc>"
+                  "<wifi_auth>WPA2-PSK</wifi_auth><wifi_key>thuis1234</wifi_key><wifi_bssid>BA:8B:A9:28:97:3E</wifi_bssid></interfaceSettings></Config>", nf);
+            fclose(nf);
+        }
+        setenv("WIFIQR_NETCON", "/tmp/ft_wifiqr_netcon.xml", 1);
+        settings.wifiqr_ssid[0] = 0;
+        fo_open(open_wifiqr_cb);
+        settings_wifiguest_sim_open_pick(); pump(5); settings_wifiguest_sim_pick(0); pump(10);
+        lv_textarea_set_text(settings_wifiguest_sim_obj(1), "welkom2024");
+        settings_wifiguest_sim_click(5);               /* Test met verbinden: asks first */
+        pump(10);
+        fo_check(settings_wifiguest_sim_state() == 0, "the test asks first: nothing is started before the dialog is answered", "wifi");
+        settings_wifiguest_sim_confirm_test(); pump(5);
+        fo_check(settings_wifiguest_sim_state() == 1, "the test: connecting to the guest network", "wifi");
+        settings_wifiguest_sim_set_link("Huis-Gast", "192.168.20.14", 58); settings_wifiguest_sim_tick();
+        fo_check(settings_wifiguest_sim_ok() && settings_wifiguest_sim_state() == 2, "the test: the guest network is joined, the way back starts", "wifi");
+        settings_wifiguest_sim_tick();
+        fo_check(settings_wifiguest_sim_state() == 2, "the test: still on the guest network: the way back goes on", "wifi");
+        settings_wifiguest_sim_set_link("Huis-5G", "192.168.1.24", 80); settings_wifiguest_sim_tick(); pump(5);
+        fo_check(settings_wifiguest_sim_state() == 0 && settings_wifiguest_sim_has_dialog(), "the test: back on the own network, the result is shown", "wifi");
+        fo_layout("wifi guest, test result");
+        /* a wrong password: the guest network never answers; after 45 s the Toon goes back anyway */
+        fo_open(open_wifiqr_cb);
+        settings_wifiguest_sim_open_pick(); pump(5); settings_wifiguest_sim_pick(0); pump(10);
+        lv_textarea_set_text(settings_wifiguest_sim_obj(1), "fout");
+        settings_wifiguest_sim_click(5); pump(10);
+        settings_wifiguest_sim_confirm_test(); pump(5);
+        settings_wifiguest_sim_age(50); settings_wifiguest_sim_tick();
+        fo_check(settings_wifiguest_sim_state() == 2 && !settings_wifiguest_sim_ok(), "the test: no answer after 45 s: the Toon goes back", "wifi");
+        settings_wifiguest_sim_set_link("Huis-5G", "192.168.1.24", 80); settings_wifiguest_sim_tick(); pump(5);
+        fo_check(settings_wifiguest_sim_state() == 0 && !settings_wifiguest_sim_ok(), "the test: failed, and the Toon is back on its own network", "wifi");
+        /* no own network known (ReToon): testing is refused with a reason, nothing is started */
+        setenv("WIFIQR_NETCON", "/nonexistent/netcon.xml", 1);
+        fo_open(open_wifiqr_cb);
+        settings_wifiguest_sim_open_pick(); pump(5); settings_wifiguest_sim_pick(0); pump(10);
+        lv_textarea_set_text(settings_wifiguest_sim_obj(1), "welkom2024");
+        settings_wifiguest_sim_click(5); pump(10);
+        fo_check(settings_wifiguest_sim_state() == 0, "own network not known: the test is not started", "wifi");
+        fo_check(strstr(lv_label_get_text(settings_wifiguest_sim_obj(4)), "kan niet") != NULL || strstr(lv_label_get_text(settings_wifiguest_sim_obj(4)), "not possible") != NULL,
+                 "own network not known: the note says why", "wifi");
+        unsetenv("WIFIQR_NETCON");
+        screen_settings_close_modals(); pump(10);
+    }
+    /* the WiFi tile of Settings: how the link is, in one word */
+    {
+        char cap[64], word[32];
+        screen_wifi_sim_link("Huis-5G", 82, "192.168.1.24", 1);
+        fo_check(wifi_tile_summary(cap, sizeof cap, word, sizeof word) == 1 && !strcmp(cap, "Huis-5G, 82 %"), "WiFi tile: connected shows the name and the signal", "wifi");
+        screen_wifi_sim_link("Huis-5G", 18, "192.168.1.24", 1);
+        fo_check(wifi_tile_summary(cap, sizeof cap, word, sizeof word) == 2, "WiFi tile: a weak signal is a warning", "wifi");
+        screen_wifi_sim_link("Huis-5G", 74, "192.168.1.24", 0);
+        fo_check(wifi_tile_summary(cap, sizeof cap, word, sizeof word) == 2, "WiFi tile: connected without internet is a warning", "wifi");
+        screen_wifi_sim_link("", -1, "", -1);
+        fo_check(wifi_tile_summary(cap, sizeof cap, word, sizeof word) == 3, "WiFi tile: not connected is red", "wifi");
+    }
 
     /* ---- the gallery of the ui_form parts: every tab, with the list, the colour choice, the block button ---- */
     screen_settings_close_modals(); pump(20);
@@ -5728,6 +5909,7 @@ int main(int argc, char ** argv) {
             id.read_cb  = x11_indev_read;
             ui_init();
             anim_overlay_init();
+            if (getenv("SIM_WIFI")) prep_wifi();      /* the WiFi screen and tile with a made-up link and networks */
             {   /* live bot in the GUI sim when a token is configured */
                 signal(SIGPIPE, SIG_IGN);
                 extern int telegram_start(void);

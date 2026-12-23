@@ -103,6 +103,11 @@ typedef struct {
 } ui_form_btn_t;
 void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out);
 
+/* The standard button on its own, for a screen that places its buttons itself (a list row, a block, a popup):
+ * UI_FORM_BTN_H high, the theme's shape, w design px wide (0 = 200), colour `col` (0 = the helper colour). A text that
+ * does not fit is cut with "...". Place it with lv_obj_align(). Use this rather than a plain lv_btn (STYLEGUIDE, buttons rule 10). */
+lv_obj_t * ui_form_button(lv_obj_t * parent, const char * text, int w, uint32_t col, lv_event_cb_t cb, void * ud);
+
 /* The same, but every button stands at the left in the secondary colour (a row of tests inside a block). */
 void ui_form_buttons_left(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out);
 /* ui_form_buttons() with an empty orange message line between the left buttons and the "do it" button

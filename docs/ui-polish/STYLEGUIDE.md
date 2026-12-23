@@ -171,7 +171,11 @@ Rules:
    so the list can recolour it with `ui_state_marker_retheme()` when light / dark mode flips.
 3. The list reads the state when it is built and builds again when the window of a function closes, so it
    is never out of date.
-4. A third state ("on, but not connected", e.g. an amber word) is not built; add it to `ui_state_marker()`, not per screen.
+4. **A function that is always there has no on / off but a condition (22 Dec 2026, the WiFi tile).** It shows one word in
+   the colour of its state, `ui_state_marker_text()` and later `ui_state_marker_set()` in `ui_state.c`: green `UI_STATE_ON`
+   ("verbonden"), amber `UI_STATE_WARN` ("zwak", "geen internet"), red `UI_STATE_BAD` ("niet verbonden"). The caption says
+   what is useful in the state ("Huis-5G, 82 %", "tik om te verbinden"). No marker until the state is known. Add a new state
+   to `ui_state.c`, not per screen.
 5. A new list that needs this calls `ui_state_marker()`; never draw your own "aan" / "uit".
 
 ## 8. Checklist for a new or changed screen
@@ -240,6 +244,25 @@ is drawn on the top layer over the whole screen, so it never clashes with the sw
    together. One test button stays in the button row, to the left of the "do it" button.
 7. **A test that is of no use in the current mode is greyed out** (disabled), like the fields of the
    other mode (e.g. OT Bridge, Direct: "Test OTGW" and "Check GW mode" grey, "Test keteladapter" stays).
+8. **Avoid "Annuleer" / "Cancel" (rule, 22 Dec 2026).** A popup with a choice has two buttons that
+   each say what happens: "Blijf verbonden met Huis-5G" and "Verbind met Buren-Ziggo". The safe
+   choice (nothing changes) is on the left, neutral; the action is at the right. Use "Annuleer" only
+   when nothing else can be said (a form the user has not changed). The X of a window is not a
+   button of this kind and stays.
+9. **Avoid the drop-down (rule, 22 Dec 2026).** A drop-down is a bad control on a Toon: the list covers the
+   screen, a finger hides the options, it scrolls badly and the current choice is not visible until it is
+   opened. Do not add a new one, and move an old one to a pattern below when its screen is touched anyway.
+   - 2 to 8 fixed values: `ui_form_choice()` (a row of buttons, the chosen one lit) or `ui_form_modes()`.
+   - A steady number of steps (hours, minutes): `ui_form_stepper()` or `ui_form_stops()`.
+   - A long list (networks, places, collectors): a card with the current choice that opens a list window
+     (`ui_form_card_pick()` + `ui_form_picklist()`).
+   - On or off: a switch.
+10. **Use the standard button (rule, 23 Dec 2026).** Every button is the standard one: `ui_form_buttons()` in a form,
+    `ui_form_button()` where a screen places a button itself (a list row, a block, a popup). It is `UI_FORM_BTN_H` (50)
+    high with the theme's shape; a text that does not fit is cut with "...", and `ui_form_dialog()` makes a button wider
+    while both still fit. Do not make a plain `lv_btn` with an own height or radius: a lower button looks flatter and rounder
+    than the rest. A smaller button only where the standard one does not fit on the screen (a row of 8 choice buttons), and
+    the code says why.
 
 ### IP address and port (rule, 17 Dec 2026)
 An address with a port is two fields side by side, never one text "ip:port": a wide field "IP address"
@@ -287,6 +310,7 @@ everything usable again; the selected tab is the one that was selected before.
 | A label with a small button at the right (Klok Studio "Instellen") | `ui_form_row_button()` | `ui_form.c` |
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
 | A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |
+| One standard button placed by the screen itself (list row, block, popup); a too long text is cut with "..." | `ui_form_button()` | `ui_form.c` |
 | A block heading with a small button at its right ("Toon import") | `ui_form_group_begin_btn()` | `ui_form.c` |
 | A list of things the user manages (calendars): colour bar, name, small tag, a pencil and a red bin per row (rows 50 px); grows downwards (build it again with rows = count, at least 3) | `ui_form_list()` (edit_text NULL = pencil) + `ui_form_list_clear()` / `ui_form_list_add()` | `ui_form.c` |
 | Button row with an orange message line between the left buttons and the "do it" button (an error beside the button that caused it) | `ui_form_buttons_msg()` | `ui_form.c` |
