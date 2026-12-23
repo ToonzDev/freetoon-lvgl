@@ -44,6 +44,15 @@ int hist_put(const char * logger, const char * rra, long ts, double value) {
     return 0;
 }
 
+/* what is stored already, for a late write (hist_late.h): nothing, or g_stored */
+static double g_stored;
+int hist_value_at(const char * series, const char * res, long ts, double * v, int flags) {
+    (void)series; (void)res; (void)ts; (void)flags;
+    if (g_stored <= 0) return 0;
+    *v = g_stored;
+    return 1;
+}
+
 /* fake_sleep() drives the scenario: it moves the clock and ends the thread's loop */
 static long g_until;
 static jmp_buf g_out;
@@ -57,9 +66,10 @@ static unsigned fake_sleep(unsigned s) {
 }
 /* Run from 10 s before a whole hour for `secs`; `f` is called `at` seconds in. */
 #define HOUR0 1798000000L
+static long g_mark = 3600;     /* 86400: from 10 s before midnight UTC */
 static void run(long secs, void (*f)(void), long at) {
     memset(w, 0, sizeof w);
-    g_hour = HOUR0 - HOUR0 % 3600 + 3600;
+    g_hour = HOUR0 - HOUR0 % g_mark + g_mark;
     g_now = g_hour - 10;
     g_until = g_now + secs;
     g_at = f; g_at_time = g_now + at;
@@ -84,6 +94,7 @@ static int near_(double a, double b) { return a > b - 0.01 && a < b + 0.01; }
 
 static void power_to_esp(void)  { settings.src_power = 1 + ENERGY_SRC_ESPHOME; }
 static void gas_to_adapter(void) { settings.src_gas = 1 + ENERGY_SRC_ADAPTER; }
+static void gas_reading(void) { p1esp_state.gas_m3 = 1000.125; }   /* the meter's reading of the hour, 8 s after it */
 static void ha_up(void) { ha_state.have_elec_t1 = ha_state.have_elec_t2 = 1; }
 
 int main(void) {
@@ -130,12 +141,30 @@ int main(void) {
     reset(3); ha_state.have_elec_t1 = ha_state.have_elec_t2 = 0; run(200, ha_up, 60);
     check(near_(w[NT_H].v, 82000) && w[NT_H].bin == g_hour, "counters that arrive after the hour still get their bin");
 
+    /* a start 10 s before the hour: the hour before and the day are stored already */
+    g_stored = 9000;
+    reset(2); p1esp_state.kwh_import_t1 = 10; p1esp_state.kwh_import_t2 = 10; p1esp_state.gas_m3 = 9.5; run(200, NULL, 0);
+    check(w[NT_D].n + w[LT_D].n + w[GAS_D].n == 0, "a start later in the day: the day's readings stay");
+    check(w[NT_H].n == 1 && w[NT_H].at_hour == 1 && w[GAS_H].at_hour == w[GAS_H].n, "only the new hour is written");
+    g_stored = 18615330;
+    reset(2); run(200, NULL, 0);
+    check(w[NT_D].n == 1 && w[GAS_D].n == 1, "a stopped adapter's number is replaced");
+    g_stored = 0;
+
     /* the thread ticks on the mark itself: hcb_rrd refuses, the retry gets them in */
     g_strict = 1;
     reset(2); run(200, NULL, 0);
     check(near_(w[FLOW].v, 100) && w[FLOW].bin == g_hour, "refused on the mark: the power is written after all");
     check(near_(w[NT_H].v, 20000) && w[NT_H].bin == g_hour && near_(w[LT_H].v, 10000) && w[LT_H].bin == g_hour, "refused on the mark: both counters too");
     check(near_(w[GAS_H].v, 1000000) && w[GAS_H].bin == g_hour, "refused until +60 s: the hour of the gas");
+    reset(2); run(200, gas_reading, 18);
+    check(near_(w[GAS_H].v, 1000125) && w[GAS_H].bin == g_hour, "the reading that arrives just after the hour is the hour's");
+    g_mark = 86400;
+    reset(2); run(200, gas_reading, 18);
+    check(near_(w[GAS_H].v, 1000125) && near_(w[GAS_D].v, 1000125) && w[GAS_D].bin == g_hour, "at midnight UTC: the same reading for the day");
+    reset(2); run(400, gas_reading, 18);
+    check(near_(w[GAS_D].v, 1000125), "and no retry puts the older one back");
+    g_mark = 3600;
     g_strict = 0;
 
     printf("%d checks, %d failed\n", n, failed);

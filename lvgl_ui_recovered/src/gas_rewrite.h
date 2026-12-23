@@ -22,6 +22,12 @@
  * and is the last write of that bin. Electricity has no sampleOffset (hcb_rrd
  * steps on the hour, push_to_rrd writes just after), so only gas needs this.
  *
+ * It writes the reading of that moment, not the one from the hour: the meter
+ * stamps its reading of the hour a few seconds after it, so on the first tick
+ * the newest one is still 5 minutes old (DSMR 5; an hour for DSMR 4) and the
+ * last use of each hour was counted in the next. The day that closed at the
+ * same time gets the same reading.
+ *
  * Header-only, no I/O: the caller does the hist_put. Tested by
  * tests/gas_rewrite_test.c (make test-gas-rewrite in src/).
  */
@@ -51,6 +57,17 @@ static inline int gas_rewrite_due(gas_rewrite_t * g, long now) {
     if (now >= g->bin + 3600) { g->bin = 0; return 0; }
     return 1;
 }
+
+/* What to write: `current` (m3 x 1000), the meter's reading now, when it is a
+ * newer one that still belongs to the hour. Long after it (the poller stalled)
+ * or with no or a lower reading: the one from the hour. */
+#define GAS_REWRITE_FRESH_S 300
+static inline double gas_rewrite_value(const gas_rewrite_t * g, long now, double current) {
+    return now < g->bin + GAS_REWRITE_FRESH_S && current > g->value ? current : g->value;
+}
+
+/* 1 = the hour that closed also closed a day (hcb_rrd's days are UTC). */
+static inline int gas_rewrite_day(const gas_rewrite_t * g) { return g->bin % 86400 == 0; }
 
 static inline void gas_rewrite_done(gas_rewrite_t * g) { g->bin = 0; }
 

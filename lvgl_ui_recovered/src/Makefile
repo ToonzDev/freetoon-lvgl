@@ -419,6 +419,14 @@ test-energy-rrd:
 	    -o ../build-test/energy_rrd_test ../tests/energy_rrd_test.c -lpthread
 	../build-test/energy_rrd_test
 
+# Host-side unit test for a start later in the hour or day: stored readings stay (hist_late.h).
+.PHONY: test-hist-late
+test-hist-late:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/hist_late_test ../tests/hist_late_test.c
+	../build-test/hist_late_test
+
 # Host-side unit test for trying a refused history write again (hist_retry.h).
 .PHONY: test-hist-retry
 test-hist-retry:
@@ -426,6 +434,14 @@ test-hist-retry:
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
 	    -o ../build-test/hist_retry_test ../tests/hist_retry_test.c
 	../build-test/hist_retry_test
+
+# Host-side unit test for the number next to the Statistics "Nu" graph (stats_now.h).
+.PHONY: test-stats-now
+test-stats-now:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/stats_now_test ../tests/stats_now_test.c -lm
+	../build-test/stats_now_test
 
 # Host-side unit test for the 5-minute gas flow from P1 readings (gas_flow.h). Synthetic data.
 .PHONY: test-gas-flow
@@ -587,4 +603,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-energy-loggers test-energy-rrd test-hist-retry test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
