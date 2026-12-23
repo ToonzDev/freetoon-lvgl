@@ -2489,6 +2489,28 @@ static void st_check_view(const char * view) {
         snprintf(m, sizeof m, "sidebar button %d is %s", k, k == g ? "highlighted" : "not highlighted");
         st_check(b && wt_same(lv_obj_get_style_bg_color(b, LV_PART_MAIN), want), m, view);
     }
+    {   /* the names start at one x in all buttons, and nothing moves when another group opens */
+        static int base_x = -9999, base_y[8];
+        int bad_x = 0, moved = 0;
+        for (int k = 0; k < screen_settings_sim_ngroups() && k < 8; k++) {
+            lv_obj_t * b = screen_settings_sim_side_btn(k);
+            if (!b || lv_obj_get_child_cnt(b) < 2) { bad_x++; continue; }
+            lv_area_t ba, la, sa;
+            lv_obj_get_coords(b, &ba);
+            lv_obj_get_coords(lv_obj_get_child(b, 1), &la);
+            lv_obj_get_coords(lv_obj_get_child(b, 0), &sa);
+            int dx = la.x1 - ba.x1;
+            if (base_x == -9999) base_x = dx;
+            if (dx != base_x) bad_x++;
+            int sig = (la.y1 - ba.y1) * 1000 + (sa.x1 - ba.x1);
+            if (!base_y[k]) base_y[k] = sig + 1;
+            if (base_y[k] != sig + 1) moved++;
+        }
+        snprintf(m, sizeof m, "every sidebar name starts at the same x (%d not)", bad_x);
+        st_check(bad_x == 0, m, view);
+        snprintf(m, sizeof m, "sidebar text does not move when another group opens (%d moved)", moved);
+        st_check(moved == 0, m, view);
+    }
 }
 
 static int sim_settingstest(const char * dir) {

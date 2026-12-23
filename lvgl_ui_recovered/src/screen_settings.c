@@ -710,7 +710,7 @@ static void fill_group(int g) {
 
 static const char * group_name(int g) {
     switch (g) {
-    case SG_HEATING: return tr("Verwarming", "Heating");
+    case SG_HEATING: return tr("Thermostaat\n& energie", "Thermostat\n& energy");   /* two lines, the break before "&" */
     case SG_DISPLAY: return tr("Weergave", "Appearance");
     case SG_APPS:    return "Apps";
     case SG_SMART:   return "Smart home";
@@ -743,10 +743,10 @@ void settings_grid_retheme(void) {
         lv_obj_t * b = s_side_btn[g];
         if (!b) continue;
         lv_obj_set_style_bg_color(b, lv_color_hex(g == s_group ? THEME_BTN_ACCENT : THEME_CARD_BG), 0);
-        lv_obj_set_style_border_width(b, g == s_group ? 2 : 0, 0);
-        lv_obj_set_style_border_color(b, lv_color_hex(THEME_ACCENT_BLUE), 0);
-        if (lv_obj_get_child_cnt(b) > 0)
-            lv_obj_set_style_text_color(lv_obj_get_child(b, 0), lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_border_width(b, 2, 0);          /* never changes: the content must not shift */
+        lv_obj_set_style_border_color(b, lv_color_hex(g == s_group ? THEME_ACCENT_BLUE : THEME_CARD_BG), 0);
+        for (uint32_t ci = 0; ci < lv_obj_get_child_cnt(b); ci++)
+            lv_obj_set_style_text_color(lv_obj_get_child(b, ci), lv_color_hex(THEME_TEXT_HI), 0);
     }
     if (!scr_tiles_cont) return;
     uint32_t n = lv_obj_get_child_cnt(scr_tiles_cont);
@@ -843,12 +843,22 @@ lv_obj_t * screen_settings_create(void) {
         lv_obj_set_pos(b, side_x, y);
         lv_obj_set_style_radius(b, 12, 0);
         lv_obj_add_event_cb(b, on_group, LV_EVENT_CLICKED, (void *)(intptr_t)g);
+        /* Always a 2 px border (same colour as the card when the group is not open) so the content
+         * never shifts when the open group changes. The symbol sits in a column of fixed width and
+         * the name in its own label, so every name starts at the same x whatever the symbol's width. */
+        lv_obj_set_style_border_width(b, 2, 0);
+        const int sym_w = SX(34);
+        lv_obj_t * sl = lv_label_create(b);
+        lv_obj_set_style_text_font(sl, SF(22), 0);
+        lv_obj_set_width(sl, sym_w);
+        lv_label_set_text(sl, group_symbol(g));
+        lv_obj_align(sl, LV_ALIGN_LEFT_MID, 0, 0);
         lv_obj_t * l = lv_label_create(b);
         lv_obj_set_style_text_font(l, SF(22), 0);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(l, side_w - SX(24));
-        lv_label_set_text_fmt(l, "%s  %s", group_symbol(g), group_name(g));
-        lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);   /* "Thermostaat & energie" takes two lines */
+        lv_obj_set_width(l, side_w - SX(24) - sym_w);
+        lv_label_set_text(l, group_name(g));
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, sym_w, 0);
     }
 
     /* Thin divider between the sidebar and the pane */
