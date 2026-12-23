@@ -121,7 +121,26 @@ fetch() {
                  rm -f "$_f_out.part"; return 1
              fi ;;
     esac
+    # A release asset must match its line in the release's SHA256SUMS (when the release has one and
+    # lists it): a damaged or half download that passed the checks above is refused, and tried again.
+    case "$_f_url" in
+        */releases/download/*/SHA256SUMS) ;;
+        */releases/download/*)
+            if ! sum_matches "$(basename "$_f_url")" "$_f_out.part"; then
+                say "Rejected $(basename "$_f_out"): does not match the release's SHA256SUMS"
+                rm -f "$_f_out.part"; return 1
+            fi ;;
+    esac
     mv -f "$_f_out.part" "$_f_out"
+}
+
+# 0 = <file> has the SHA-256 the release's SHA256SUMS lists for <asset>, or the release has no
+# SHA256SUMS (older than 1.0.36), or does not list it. SUMS is set once it is downloaded.
+sum_matches() {   # <asset> <file>
+    [ -n "${SUMS:-}" ] && [ -f "$SUMS" ] || return 0
+    _sm_want=$(grep -E "^[0-9a-f]{64} [ *]$1\$" "$SUMS" 2>/dev/null | head -n 1 | cut -c1-64)
+    [ -n "$_sm_want" ] || return 0
+    [ "$(sha256sum "$2" 2>/dev/null | cut -c1-64)" = "$_sm_want" ]
 }
 
 # fetch, tried up to 3 times (a slow or flaky link on a Toon 1: one try failing is common).

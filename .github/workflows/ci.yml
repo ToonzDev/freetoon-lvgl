@@ -385,6 +385,8 @@ jobs:
       - name: Crash guard rollback to the previous toonui (#130)
         # install.sh keeps the toonui that worked; ui_launcher.sh and the ReToon boot script put it back
         run: sh lvgl_ui_recovered/tests/rollback_test.sh
+      - name: install.sh refuses a download that does not match SHA256SUMS
+        run: sh lvgl_ui_recovered/tests/install_sums_test.sh
 
   sim-edges:
     # What a user meets after the screen: a restart (savetest), the clock at midnight, summer time, New Year and a
