@@ -31,7 +31,9 @@ static void check(int ok, const char * what) {
 enum { FLOW, NT_H, LT_H, NT_D, LT_D, GAS_H, GAS_D, GFLOW, N_SERIES };
 static struct { int n, at_hour; long bin; double v; } w[N_SERIES];   /* at_hour: writes to the bin of g_hour */
 static long g_hour;
+static int g_strict;            /* 1 = refuse as hcb_rrd: a bin is open until its step, 1 s after the mark (gas_quantity: 60 s) */
 int hist_put(const char * logger, const char * rra, long ts, double value) {
+    if (g_strict && g_now < ts + (strcmp(logger, "gas_quantity") ? 1 : 60)) return -1;
     static const char * const id[N_SERIES] = { "elec_flow 5min", "elec_quantity_nt 5yrhours", "elec_quantity_lt 5yrhours",
         "elec_quantity_nt 10yrdays", "elec_quantity_lt 10yrdays", "gas_quantity 5yrhours", "gas_quantity 10yrdays", "gas_flow 5min" };
     char k[64];
@@ -127,6 +129,14 @@ int main(void) {
     check(w[GAS_H].at_hour == 1, "gas back to the adapter before +90 s: the second write is dropped");
     reset(3); ha_state.have_elec_t1 = ha_state.have_elec_t2 = 0; run(200, ha_up, 60);
     check(near_(w[NT_H].v, 82000) && w[NT_H].bin == g_hour, "counters that arrive after the hour still get their bin");
+
+    /* the thread ticks on the mark itself: hcb_rrd refuses, the retry gets them in */
+    g_strict = 1;
+    reset(2); run(200, NULL, 0);
+    check(near_(w[FLOW].v, 100) && w[FLOW].bin == g_hour, "refused on the mark: the power is written after all");
+    check(near_(w[NT_H].v, 20000) && w[NT_H].bin == g_hour && near_(w[LT_H].v, 10000) && w[LT_H].bin == g_hour, "refused on the mark: both counters too");
+    check(near_(w[GAS_H].v, 1000000) && w[GAS_H].bin == g_hour, "refused until +60 s: the hour of the gas");
+    g_strict = 0;
 
     printf("%d checks, %d failed\n", n, failed);
     return failed != 0;

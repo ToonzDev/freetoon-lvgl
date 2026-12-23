@@ -419,6 +419,14 @@ test-energy-rrd:
 	    -o ../build-test/energy_rrd_test ../tests/energy_rrd_test.c -lpthread
 	../build-test/energy_rrd_test
 
+# Host-side unit test for trying a refused history write again (hist_retry.h).
+.PHONY: test-hist-retry
+test-hist-retry:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/hist_retry_test ../tests/hist_retry_test.c
+	../build-test/hist_retry_test
+
 # Host-side unit test for the 5-minute gas flow from P1 readings (gas_flow.h). Synthetic data.
 .PHONY: test-gas-flow
 test-gas-flow:
@@ -579,4 +587,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-energy-loggers test-energy-rrd test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-energy-loggers test-energy-rrd test-hist-retry test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove

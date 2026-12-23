@@ -35,6 +35,7 @@
 #include "energy_loggers.h"
 #include "gas_flow.h"
 #include "gas_rewrite.h"
+#include "hist_retry.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -86,6 +87,7 @@ static void * energy_rrd_thread(void * arg) {
     int last[3] = { -1, -1, -1 };
     gas_flow_t flow = {0};
     gas_rewrite_t rewrite = {0};
+    hist_retry_t again = {0};             /* refused writes, tried again */
     double seen_m3 = 0; long seen_at = 0;
 
     for (;;) {
@@ -94,12 +96,21 @@ static void * energy_rrd_thread(void * arg) {
         int src[3];
         for (int v = 0; v < 3; v++) src[v] = energy_value_source(&own, v);
         /* source switched: that value starts over */
-        if (src[ENERGY_VAL_POWER] != last[ENERGY_VAL_POWER]) flow_5min = 0;
-        if (src[ENERGY_VAL_ELEC]  != last[ENERGY_VAL_ELEC])  elec_hour = elec_day = 0;
+        if (src[ENERGY_VAL_POWER] != last[ENERGY_VAL_POWER]) {
+            flow_5min = 0;
+            hist_retry_drop(&again, "elec_flow");
+        }
+        if (src[ENERGY_VAL_ELEC]  != last[ENERGY_VAL_ELEC]) {
+            elec_hour = elec_day = 0;
+            hist_retry_drop(&again, "elec_quantity_nt");
+            hist_retry_drop(&again, "elec_quantity_lt");
+        }
         if (src[ENERGY_VAL_GAS]   != last[ENERGY_VAL_GAS]) {
             gas_hour = gas_day = 0;
             gas_flow_t z = {0}; flow = z;
             gas_rewrite_done(&rewrite);
+            hist_retry_drop(&again, "gas_quantity");
+            hist_retry_drop(&again, "gas_flow");
             seen_m3 = 0; seen_at = 0;
         }
         memcpy(last, src, sizeof last);
@@ -114,28 +125,29 @@ static void * energy_rrd_thread(void * arg) {
         long now = (long)time(NULL);
         long b5 = bin_5min(now), bh = bin_hour(now), bd = bin_day(now);
         int have_elec = r.kwh_t1 > 0 || r.kwh_t2 > 0;
+        hist_retry_run(&again, now);
 
         if (r.have_power && b5 != flow_5min) {
             flow_5min = b5;
-            hist_put("elec_flow", "5min", b5, r.power_w);
+            hist_put_retry(&again, now, "elec_flow", "5min", b5, r.power_w);
         }
 
         if (have_elec && bh != elec_hour) {
             elec_hour = bh;
-            if (r.kwh_t2 > 0) hist_put("elec_quantity_nt", "5yrhours", bh, r.kwh_t2 * 1000.0); /* t2 = normal */
-            if (r.kwh_t1 > 0) hist_put("elec_quantity_lt", "5yrhours", bh, r.kwh_t1 * 1000.0); /* t1 = low */
+            if (r.kwh_t2 > 0) hist_put_retry(&again, now, "elec_quantity_nt", "5yrhours", bh, r.kwh_t2 * 1000.0); /* t2 = normal */
+            if (r.kwh_t1 > 0) hist_put_retry(&again, now, "elec_quantity_lt", "5yrhours", bh, r.kwh_t1 * 1000.0); /* t1 = low */
         }
         if (have_elec && bd != elec_day) {
             elec_day = bd;
-            if (r.kwh_t2 > 0) hist_put("elec_quantity_nt", "10yrdays", bd, r.kwh_t2 * 1000.0);
-            if (r.kwh_t1 > 0) hist_put("elec_quantity_lt", "10yrdays", bd, r.kwh_t1 * 1000.0);
+            if (r.kwh_t2 > 0) hist_put_retry(&again, now, "elec_quantity_nt", "10yrdays", bd, r.kwh_t2 * 1000.0);
+            if (r.kwh_t1 > 0) hist_put_retry(&again, now, "elec_quantity_lt", "10yrdays", bd, r.kwh_t1 * 1000.0);
         }
 
         if (r.gas_m3 > 0) {
             gas_flow_feed_polled(&flow, r.gas_m3, now, &seen_m3, &seen_at);
             long gbin; double lph;
             if (gas_flow_take(&flow, now, &gbin, &lph))
-                hist_put("gas_flow", "5min", gbin, lph);
+                hist_put_retry(&again, now, "gas_flow", "5min", gbin, lph);
             if (bh != gas_hour) {
                 gas_hour = bh;
                 hist_put("gas_quantity", "5yrhours", bh, r.gas_m3 * 1000.0);
@@ -143,7 +155,7 @@ static void * energy_rrd_thread(void * arg) {
             }
             if (bd != gas_day) {
                 gas_day = bd;
-                hist_put("gas_quantity", "10yrdays", bd, r.gas_m3 * 1000.0);
+                hist_put_retry(&again, now, "gas_quantity", "10yrdays", bd, r.gas_m3 * 1000.0);
             }
         }
         if (gas_rewrite_due(&rewrite, now)) {
