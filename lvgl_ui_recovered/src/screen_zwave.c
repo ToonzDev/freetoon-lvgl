@@ -1,5 +1,5 @@
 /*
- * Z-Wave management screen — Settings -> Z-Wave.
+ * Z-Wave management screen: Settings -> Z-Wave.
  *
  * Talks to the Toon's Z-Wave network through zwave.h (backlog #121 step A:
  * zwave_eneco.c on hdrv_zwave, or zwave_own.c on FreeToon's own driver,
@@ -8,9 +8,9 @@
  * (zwave_read_status), switch / rename / heal. Add and remove go through
  * ma_admin.c. Actions are fire-and-forget on the UI thread (lock-guarded).
  *
- * "Enable control" gates the write actions and is a pure toonui setting
- * (settings.enable_zwave) — we do NOT poke the stock supportControl flag or
- * restart the driver; reads work regardless and the API responds either way.
+ * Two tabs: "Apparaten" (the devices, "Nieuw apparaat", Aan/Uit, rename, bin) and "Netwerk" (the repeaters
+ * and "Verbinding verbeteren" / "Verbinding testen"). Every action that does something asks or explains in a popup.
+ * There is no lock any more: settings.enable_zwave stays in the settings (plugin ABI) but nothing reads it.
  */
 #include "screens.h"
 #include "strutil.h"
@@ -19,6 +19,7 @@
 #include "settings.h"
 #include "theme.h"
 #include "ui_page.h"
+#include "ui_form.h"
 #include "boxtalk.h"
 #include "ma_admin.h"
 #include "stats.h"
@@ -40,13 +41,8 @@
 typedef zwave_dev_t zw_dev_t;
 
 static lv_obj_t * scr_root      = NULL;
-static lv_obj_t * lbl_ctrl      = NULL;
 static lv_obj_t * lbl_status    = NULL;
 static lv_obj_t * list_box      = NULL;
-static lv_obj_t * sw_enable     = NULL;
-static lv_obj_t * bar_actions   = NULL;
-static lv_obj_t * btn_inc_lbl   = NULL;   /* "+ Add device" / "Stop" */
-static lv_obj_t * btn_exc_lbl   = NULL;
 static lv_timer_t * refresh_timer = NULL;
 static void build_rows(void);
 
@@ -56,7 +52,6 @@ static int      g_inc_active = 0;
 static int      g_exc_active = 0;
 static int      g_rep_link = 0;      /* the running inclusion is "Repeater koppelen" (see the repeater part) */
 static int      g_health_seq0 = -1;  /* a meter adapter connection test runs (its seq before) */
-static lv_obj_t * g_rep_modal = NULL; /* the Repeater window */
 static char     g_status[192] = "";
 static int      g_poll_ticks = 0;
 
@@ -532,25 +527,178 @@ static int parse_devices(const zwave_node_t * nodes, int n) {
 }
 
 /* ===================================================================== */
+/* Kinds of device                                                       */
+/* ===================================================================== */
+static int zw_is_meter(const zw_dev_t * d) {
+    return d->node_id == 7 || ci_strstr(d->type, "METER") || ma_is_meter_type(d->type);
+}
+
+/* A repeater has no type of its own that we know of: the ones linked here are remembered by uuid
+ * (toonui_zwave_repeaters.cfg), and a type that says so counts as well. */
+#define REP_MAX 16
+static char g_rep_uuid[REP_MAX][40];
+static int  g_rep_n = 0;
+static void rep_path(char * p, size_t n) { snprintf(p, n, "%s/toonui_zwave_repeaters.cfg", zwave_names_dir()); }
+static void rep_load(void) {
+    char path[256]; rep_path(path, sizeof path);
+    g_rep_n = 0;
+    FILE * f = fopen(path, "r");
+    if (!f) return;
+    char line[96];
+    while (g_rep_n < REP_MAX && fgets(line, sizeof line, f)) {
+        size_t l = strlen(line);
+        while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r')) line[--l] = 0;
+        if (l) snprintf(g_rep_uuid[g_rep_n++], sizeof g_rep_uuid[0], "%s", line);
+    }
+    fclose(f);
+}
+static void rep_remember(const char * uuid) {
+    if (!uuid || !uuid[0]) return;
+    rep_load();
+    for (int i = 0; i < g_rep_n; i++) if (!strcmp(g_rep_uuid[i], uuid)) return;
+    char path[256]; rep_path(path, sizeof path);
+    FILE * f = fopen(path, "a");
+    if (!f) return;
+    fprintf(f, "%s\n", uuid);
+    fclose(f);
+    rep_load();
+}
+static int zw_is_repeater(const zw_dev_t * d) {
+    if (ci_strstr(d->type, "REPEAT") || ci_strstr(d->type, "ROUTER")) return 1;
+    for (int i = 0; i < g_rep_n; i++) if (!strcmp(g_rep_uuid[i], d->uuid)) return 1;
+    return 0;
+}
+static const char * zw_kind(const zw_dev_t * d) {
+    if (d->node_id == 1)  return tr("Controller", "Controller");
+    if (zw_is_meter(d))   return tr("Meteradapter", "Meter adapter");
+    if (zw_is_repeater(d)) return "Repeater";
+    if (d->is_switch)     return tr("Stekker", "Plug");
+    return d->type;
+}
+
+/* ===================================================================== */
+/* Popups: one at a time, on the page (the X of the page still closes it) */
+/* ===================================================================== */
+typedef enum { DK_NONE = 0, DK_ADD, DK_REP, DK_DEL_ASK, DK_DEL_WAIT, DK_DEL_FAIL,
+               DK_IMP_ASK, DK_IMP_BUSY, DK_TEST_ASK, DK_TEST_BUSY, DK_TEST_DONE } dk_t;
+static dk_t       g_dk = DK_NONE;
+static lv_obj_t * g_dlg = NULL;         /* the backdrop */
+static lv_obj_t * g_dlg_body = NULL;
+static lv_obj_t * g_dlg_bar = NULL;
+static char       g_del_uuid[48] = "";
+static char       g_del_name[64] = "";
+static const char * g_del_the = "";   /* "de stekker" / "het apparaat" (the plug / the device) */
+static char       g_test_msg[256] = "";
+
+static void dlg_close(void) {
+    if (g_dlg) { lv_obj_t * d = g_dlg; g_dlg = NULL; g_dlg_body = NULL; g_dlg_bar = NULL; lv_obj_del(d); }
+    g_dk = DK_NONE;
+}
+static void on_dlg_close(lv_event_t * e) { (void)e; dlg_close(); }
+
+/* A popup with a title, a text and one or two buttons (the left one neutral, the right one `rcol`). With one button
+ * (right == NULL) it stands in the middle. `bar` adds a progress bar under the text. */
+static void dlg_open(dk_t kind, const char * title, const char * body, const char * left, lv_event_cb_t lcb,
+                     const char * right, uint32_t rcol, lv_event_cb_t rcb, int bar) {
+    dlg_close();
+    g_dk = kind;
+    lv_obj_t * bd = lv_obj_create(scr_root);
+    lv_obj_remove_style_all(bd);
+    lv_obj_set_size(bd, LV_HOR_RES, LV_VER_RES);
+    lv_obj_set_pos(bd, 0, 0);
+    lv_obj_set_style_bg_color(bd, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(bd, LV_OPA_60, 0);
+    lv_obj_clear_flag(bd, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE);          /* taps must not reach the page below */
+    ui_page_raise_header(scr_root);                      /* the X of the page still closes it */
+    g_dlg = bd;
+    lv_obj_t * dlg = lv_obj_create(bd);
+    lv_obj_set_size(dlg, SX(600), SY(bar ? 300 : 280));
+    lv_obj_center(dlg);
+    lv_obj_set_style_bg_color(dlg, lv_color_hex(THEME_ROW_BG), 0);
+    lv_obj_set_style_border_color(dlg, lv_color_hex(THEME_ACCENT_BLUE), 0);
+    lv_obj_set_style_border_width(dlg, 2, 0);
+    lv_obj_set_style_radius(dlg, 14, 0);
+    lv_obj_set_style_pad_all(dlg, 0, 0);
+    lv_obj_clear_flag(dlg, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * t = lv_label_create(dlg);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(22), 0);
+    lv_obj_set_width(t, SX(552));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_label_set_text(t, title);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
+    lv_obj_t * b = lv_label_create(dlg);
+    lv_obj_set_style_text_color(b, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(b, SF(16), 0);
+    lv_obj_set_width(b, SX(552));
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(b, body);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(24), SY(64));
+    g_dlg_body = b;
+    if (bar) {
+        lv_obj_t * br = lv_bar_create(dlg);
+        lv_obj_set_size(br, SX(552), SY(10));
+        lv_bar_set_range(br, 0, 30);
+        lv_bar_set_value(br, 0, LV_ANIM_OFF);
+        lv_obj_set_style_bg_color(br, lv_color_hex(0x1e3a5f), 0);
+        lv_obj_set_style_bg_color(br, lv_color_hex(UI_AMBER), LV_PART_INDICATOR);
+        lv_obj_align(br, LV_ALIGN_BOTTOM_LEFT, SX(24), -SY(90));
+        g_dlg_bar = br;
+    }
+    int one = (right == NULL);
+    lv_obj_t * bl = lv_btn_create(dlg);
+    lv_obj_set_size(bl, SX(270), SY(UI_FORM_BTN_H));
+    lv_obj_align(bl, one ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_BOTTOM_LEFT, one ? 0 : SX(24), -SY(20));
+    lv_obj_set_style_bg_color(bl, lv_color_hex(UI_FORM_BTN_SEC), 0);
+    lv_obj_add_event_cb(bl, lcb ? lcb : on_dlg_close, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * l1 = lv_label_create(bl);
+    lv_obj_set_style_text_color(l1, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_text(l1, left);
+    lv_obj_center(l1);
+    if (!one) {
+        lv_obj_t * br = lv_btn_create(dlg);
+        lv_obj_set_size(br, SX(270), SY(UI_FORM_BTN_H));
+        lv_obj_align(br, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20));
+        lv_obj_set_style_bg_color(br, lv_color_hex(rcol), 0);
+        lv_obj_add_event_cb(br, rcb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t * l2 = lv_label_create(br);
+        lv_obj_set_style_text_color(l2, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_label_set_text(l2, right);
+        lv_obj_center(l2);
+    }
+}
+
+/* ===================================================================== */
 /* Event handlers (all UI thread; zwave_* (zwave.h) are lock-guarded)     */
 /* ===================================================================== */
-static void on_switch_toggled(lv_event_t * e) {
-    zw_dev_t * d = (zw_dev_t *)lv_event_get_user_data(e);
-    lv_obj_t * sw = lv_event_get_target(e);
-    int want = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
+static uint32_t g_status_col_next = 0;     /* colour of the next status text (0 = dim) */
+
+/* Aan / Uit: two buttons, the lit one is the state. */
+static void style_choice(lv_obj_t * ch, int state) {
+    lv_obj_t * a = lv_obj_get_child(ch, 0), * u = lv_obj_get_child(ch, 1);
+    lv_obj_set_style_bg_color(a, lv_color_hex(state == 1 ? UI_OK_BG : 0x1e2d44), 0);
+    lv_obj_set_style_bg_color(u, lv_color_hex(state == 0 ? UI_BAD_BG : 0x1e2d44), 0);
+}
+static void set_switch(lv_obj_t * btn, int want) {
+    zw_dev_t * d = (zw_dev_t *)lv_obj_get_user_data(btn);
+    if (!d) return;
     d->state = want;
     g_switch_settle_until = time(NULL) + 5;
     zwave_switch(d->uuid, d->node_id, want);
+    style_choice(lv_obj_get_parent(btn), want);
     char lb[64];
     snprintf(g_status, sizeof g_status, "%s -> %s", zwave_label(d, lb, sizeof lb), want ? tr("aan", "on") : tr("uit", "off"));
-    if (lbl_status) lv_label_set_text(lbl_status, g_status);
     g_poll_ticks = 4;   /* pause polling to let mesh settle */
 }
+static void on_aan(lv_event_t * e) { set_switch(lv_event_get_target(e), 1); }
+static void on_uit(lv_event_t * e) { set_switch(lv_event_get_target(e), 0); }
 
 /* --- rename modal --------------------------------------------------- */
 static char       g_rename_uuid[40];
 static lv_obj_t * g_rename_ta = NULL;
 static lv_obj_t * g_rename_modal = NULL;
+static void build_rows(void);
 
 static void rename_close(void) {
     if (g_rename_modal) { lv_obj_del(g_rename_modal); g_rename_modal = NULL; }
@@ -596,9 +744,9 @@ static void on_rename_kb_event(lv_event_t * e) {
     }
 }
 
-static void on_row_rename(lv_event_t * e) {
-    zw_dev_t * d = (zw_dev_t *)lv_event_get_user_data(e);
+static void rename_open(zw_dev_t * d) {
     snprintf(g_rename_uuid, sizeof g_rename_uuid, "%s", d->uuid);
+    dlg_close();
 
     g_rename_modal = lv_obj_create(scr_root);
     lv_obj_set_size(g_rename_modal, LV_HOR_RES, LV_VER_RES);
@@ -608,7 +756,7 @@ static void on_row_rename(lv_event_t * e) {
     lv_obj_set_style_border_width(g_rename_modal, 0, 0);
     lv_obj_clear_flag(g_rename_modal, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(g_rename_modal, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(g_rename_modal, on_rename_cancel, LV_EVENT_CLICKED, NULL);
+    ui_page_raise_header(scr_root);
 
     lv_obj_t * card = lv_obj_create(g_rename_modal);
     lv_obj_set_size(card, SX(640), SY(200));
@@ -620,34 +768,38 @@ static void on_row_rename(lv_event_t * e) {
     lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
 
+    char lb[64];
+    zwave_label(d, lb, sizeof lb);
     lv_obj_t * t = lv_label_create(card);
     lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(t, SF(22), 0);
-    lv_label_set_text(t, tr("Apparaat hernoemen", "Rename device"));
+    lv_obj_set_width(t, SX(608));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_label_set_text_fmt(t, tr("%s hernoemen", "Rename %s"), lb);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
 
     g_rename_ta = lv_textarea_create(card);
     lv_textarea_set_one_line(g_rename_ta, true);
-    char lb[64];
-    lv_textarea_set_text(g_rename_ta, zwave_label(d, lb, sizeof lb));
+    lv_textarea_set_text(g_rename_ta, lb);
     lv_obj_set_size(g_rename_ta, SX(608), SY(46));
     lv_obj_align(g_rename_ta, LV_ALIGN_TOP_MID, 0, SY(38));
     lv_obj_set_style_text_font(g_rename_ta, SF(20), 0);
 
-    lv_obj_t * cancel = lv_btn_create(card);
-    lv_obj_set_size(cancel, SX(130), SY(42));
-    lv_obj_align(cancel, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    lv_obj_set_style_bg_color(cancel, lv_color_hex(THEME_OFF), 0);
-    lv_obj_add_event_cb(cancel, on_rename_cancel, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cl = lv_label_create(cancel); lv_label_set_text(cl, tr("Annuleer", "Cancel"));
+    /* no "Annuleer": each button says what it does (STYLEGUIDE, rule 8) */
+    lv_obj_t * keep = lv_btn_create(card);
+    lv_obj_set_size(keep, SX(270), SY(44));
+    lv_obj_align(keep, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_set_style_bg_color(keep, lv_color_hex(UI_FORM_BTN_SEC), 0);
+    lv_obj_add_event_cb(keep, on_rename_cancel, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * cl = lv_label_create(keep); lv_label_set_text(cl, tr("Laat zoals het was", "Keep the name"));
     lv_obj_center(cl);
 
     lv_obj_t * save = lv_btn_create(card);
-    lv_obj_set_size(save, SX(130), SY(42));
+    lv_obj_set_size(save, SX(270), SY(44));
     lv_obj_align(save, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
     lv_obj_set_style_bg_color(save, lv_color_hex(UI_OK_BG), 0);
     lv_obj_add_event_cb(save, on_rename_save, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * sl = lv_label_create(save); lv_label_set_text(sl, tr("Opslaan", "Save"));
+    lv_obj_t * sl = lv_label_create(save); lv_label_set_text(sl, tr("Bewaar naam", "Save name"));
     lv_obj_center(sl);
 
     lv_obj_t * kb = lv_keyboard_create(g_rename_modal);
@@ -657,121 +809,44 @@ static void on_row_rename(lv_event_t * e) {
     lv_obj_add_event_cb(kb, on_rename_kb_event, LV_EVENT_ALL, NULL);
 }
 
-/* --- delete modal --------------------------------------------------- */
-static char       g_delete_uuid[48] = "";
-static lv_obj_t * g_delete_modal = NULL;
+static void on_row_rename(lv_event_t * e) { rename_open((zw_dev_t *)lv_event_get_user_data(e)); }
 
-static void delete_close(void) {
-    if (g_delete_modal) { lv_obj_del(g_delete_modal); g_delete_modal = NULL; }
-    g_delete_uuid[0] = 0;
+/* --- add a device / link a repeater ---------------------------------- */
+static int add_left_s(void) {      /* seconds of the 2 minute pairing window that are left */
+    long left = 120 - (long)(time(NULL) - g_admin_t0);
+    return left < 0 ? 0 : (int)left;
 }
-static void on_delete_cancel(lv_event_t * e) { (void)e; delete_close(); }
-static void on_delete_confirm(lv_event_t * e) {
-    (void)e;
-    if (g_delete_uuid[0]) {
-        ma_force_remove(g_delete_uuid);
-        snprintf(g_status, sizeof g_status, "%s", tr("Apparaat verwijderd.", "Device removed."));
-        zwave_request_list();
-    }
-    delete_close();
+static void add_text(char * out, size_t n, int rep) {
+    int s = add_left_s();
+    snprintf(out, n, "%s\n%s\n%s %d:%02d.",
+        rep ? tr("1. Steek de repeater in een stopcontact binnen 2 meter van de Toon.",
+                 "1. Plug the repeater in within 2 metres of the Toon.")
+            : tr("1. Zet het nieuwe apparaat in de koppelstand. Meestal druk je een paar keer op zijn knop.",
+                 "1. Put the new device in pairing mode. Usually you press its button a few times."),
+        rep ? tr("2. Druk een paar keer op de knop van de repeater.", "2. Press the button on the repeater a few times.")
+            : tr("2. Wacht tot het hier in de lijst verschijnt.", "2. Wait until it shows up in the list."),
+        tr("Dit stopt vanzelf over", "This stops by itself in"), s / 60, s % 60);
 }
-
-static void on_row_delete(lv_event_t * e) {
-    zw_dev_t * d = (zw_dev_t *)lv_event_get_user_data(e);
-    snprintf(g_delete_uuid, sizeof g_delete_uuid, "%s", d->uuid);
-
-    g_delete_modal = lv_obj_create(scr_root);
-    lv_obj_set_size(g_delete_modal, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_pos(g_delete_modal, 0, 0);
-    lv_obj_set_style_bg_color(g_delete_modal, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(g_delete_modal, LV_OPA_70, 0);
-    lv_obj_set_style_border_width(g_delete_modal, 0, 0);
-    lv_obj_clear_flag(g_delete_modal, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(g_delete_modal, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(g_delete_modal, on_delete_cancel, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t * card = lv_obj_create(g_delete_modal);
-    lv_obj_set_size(card, SX(560), SY(230));
-    lv_obj_align(card, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_border_width(card, 0, 0);
-    lv_obj_set_style_radius(card, 14, 0);
-    lv_obj_set_style_pad_all(card, SX(16), 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
-
-    lv_obj_t * t = lv_label_create(card);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(t, SF(20), 0);
-    lv_label_set_text_fmt(t, tr("Geforceerd \"%s\" verwijderen?", "Force remove \"%s\"?"), d->name[0] ? d->name : d->type);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
-
-    lv_obj_t * warn = lv_label_create(card);
-    lv_obj_set_style_text_color(warn, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(warn, SF(15), 0);
-    lv_label_set_long_mode(warn, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(warn, SX(528));
-    lv_label_set_text(warn, tr(
-        "Dit verwijdert het apparaat direct uit de Toon-database zonder radiocommunicatie. "
-        "Gebruik dit alleen als normaal ontkoppelen via \"- Verwijderen\" mislukt.\n"
-        "Als het apparaat nog actief is, dient u het daarna handmatig via de knop op de stekker te resetten.",
-        "This deletes the device from the Toon database without radio exclusion. "
-        "Only use this if normal removal via \"- Remove\" fails.\n"
-        "If the device is still active, you will need to manually factory reset it using its physical button."));
-    lv_obj_align(warn, LV_ALIGN_TOP_LEFT, 0, SY(32));
-
-    lv_obj_t * cancel = lv_btn_create(card);
-    lv_obj_set_size(cancel, SX(130), SY(42));
-    lv_obj_align(cancel, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    lv_obj_set_style_bg_color(cancel, lv_color_hex(THEME_OFF), 0);
-    lv_obj_add_event_cb(cancel, on_delete_cancel, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cl = lv_label_create(cancel); lv_label_set_text(cl, tr("Annuleer", "Cancel"));
-    lv_obj_center(cl);
-
-    lv_obj_t * del = lv_btn_create(card);
-    lv_obj_set_size(del, SX(170), SY(42));
-    lv_obj_align(del, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-    lv_obj_set_style_bg_color(del, lv_color_hex(UI_BAD_BG), 0);
-    lv_obj_add_event_cb(del, on_delete_confirm, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * dl = lv_label_create(del); lv_label_set_text(dl, tr("Forceer verwijder", "Force remove"));
-    lv_obj_center(dl);
-}
-
-static void on_include(lv_event_t * e) {
-    (void)e;
-    if (g_exc_active) { zw_exc(0); g_exc_active = 0; }
-    g_inc_active = !g_inc_active;
-    g_rep_link = 0;                     /* a plain add, not "Repeater koppelen" */
-    zw_inc(g_inc_active);
-    snprintf(g_status, sizeof g_status, "%s", g_inc_active
-        ? tr("Toevoegen actief - start koppelen op het apparaat (stopt vanzelf na 2 min).",
-             "Inclusion active - trigger pairing on the device (auto-stops in 2 min).")
-        : tr("Toevoegen gestopt.", "Inclusion stopped."));
-    g_poll_ticks = 0;
-}
-static void on_exclude(lv_event_t * e) {
+static void on_add_stop(lv_event_t * e) {
     (void)e;
     if (g_inc_active) { zw_inc(0); g_inc_active = 0; }
-    g_exc_active = !g_exc_active;
-    zw_exc(g_exc_active);
-    snprintf(g_status, sizeof g_status, "%s", g_exc_active
-        ? tr("Verwijderen actief - start ontkoppelen op het apparaat (stopt vanzelf na 30 s).",
-             "Removal active - trigger exclusion on the device (auto-stops in 30 s).")
-        : tr("Verwijderen gestopt.", "Removal stopped."));
+    g_rep_link = 0;
+    dlg_close();
+    snprintf(g_status, sizeof g_status, "%s", tr("Toevoegen gestopt.", "Adding stopped."));
     g_poll_ticks = 0;
 }
-static void on_heal(lv_event_t * e) {
-    (void)e;
-    zwave_heal();
-    snprintf(g_status, sizeof g_status, "%s", tr("Herstel aangevraagd - routering wordt op de achtergrond bijgewerkt.", "Heal requested - routing update runs in the background."));
+static void add_open(int rep) {
+    if (g_exc_active) { zw_exc(0); g_exc_active = 0; }
+    if (!g_inc_active) { g_inc_active = 1; zw_inc(1); }
+    g_rep_link = rep;
+    char buf[400]; add_text(buf, sizeof buf, rep);
+    dlg_open(rep ? DK_REP : DK_ADD, rep ? tr("Repeater koppelen", "Link a repeater") : tr("Nieuw apparaat", "New device"),
+             buf, rep ? tr("Stop koppelen", "Stop linking") : tr("Stop toevoegen", "Stop adding"), on_add_stop, NULL, 0, NULL, 0);
+    lv_obj_set_style_bg_color(lv_obj_get_child(lv_obj_get_child(g_dlg, 0), -1), lv_color_hex(UI_AMBER_BG), 0);
+    g_poll_ticks = 0;
 }
-
-/* --- repeater ---------------------------------------------------------
- * As the stock "Repeater koppelen" (eMetersSettings): a normal inclusion, with the repeater
- * plugged in within 2 m of the Toon; any device that is added counts. It then gets the name
- * "Repeater" and is placed between the Toon and the meter adapter. Nothing else is needed for
- * it: the Z-Wave controller routes over it by itself (a heal refreshes the routes). Then the
- * meter adapter's connection is tested (ma_health_start, stock scale 0..10, good from 3). */
+static void on_new_device(lv_event_t * e) { (void)e; add_open(0); }
+static void on_rep_link(lv_event_t * e)   { (void)e; add_open(1); }
 
 /* "Repeater", or "Repeater 2", ... when that name is taken */
 static void repeater_name(char * out, size_t n) {
@@ -783,226 +858,266 @@ static void repeater_name(char * out, size_t n) {
     }
 }
 
-static void rep_close(void) {
-    if (g_rep_modal) { lv_obj_t * m = g_rep_modal; g_rep_modal = NULL; lv_obj_del(m); }
-}
-static void on_rep_close(lv_event_t * e) { (void)e; rep_close(); }
-/* also when the screen itself goes (a theme change rebuilds it): no dangling pointer */
-static void on_rep_deleted(lv_event_t * e) { if (lv_event_get_target(e) == g_rep_modal) g_rep_modal = NULL; }
-
-static void on_rep_link(lv_event_t * e) {
+/* --- remove a device: ask, wait for the button on the device, or force ---- */
+static void on_del_stop(lv_event_t * e) {
     (void)e;
-    rep_close();
     if (g_exc_active) { zw_exc(0); g_exc_active = 0; }
-    if (!g_inc_active) { g_inc_active = 1; zw_inc(1); }
-    g_rep_link = 1;
-    snprintf(g_status, sizeof g_status, "%s",
-        tr("Repeater koppelen: steek de repeater in een stopcontact binnen 2 meter van de Toon en druk een paar keer "
-           "op de knop van de repeater (stopt vanzelf na 2 min).",
-           "Linking a repeater: plug it in within 2 metres of the Toon and press the button on the repeater a few "
-           "times (stops by itself after 2 min)."));
+    dlg_close();
+    snprintf(g_status, sizeof g_status, "%s", tr("Verwijderen gestopt.", "Removal stopped."));
     g_poll_ticks = 0;
 }
-
-static void on_rep_test(lv_event_t * e) {
+static void del_text(char * out, size_t n) {
+    long left = 30 - (long)(time(NULL) - g_admin_t0);
+    if (left < 0) left = 0;
+    snprintf(out, n, "%s %s.\n%s %ld s.", tr("Druk nu op de knop van", "Now press the button on"), g_del_the,
+             tr("Nog", "Still"), left);
+}
+static void on_del_start(lv_event_t * e) {
     (void)e;
-    rep_close();
+    if (g_inc_active) { zw_inc(0); g_inc_active = 0; }
+    g_exc_active = 1; zw_exc(1);
+    char title[96], buf[160];
+    snprintf(title, sizeof title, tr("%s verwijderen", "Remove %s"), g_del_name);
+    del_text(buf, sizeof buf);
+    dlg_open(DK_DEL_WAIT, title, buf, tr("Stop met wachten", "Stop waiting"), on_del_stop, NULL, 0, NULL, 1);
+    g_poll_ticks = 0;
+}
+static void on_force(lv_event_t * e) {
+    (void)e;
+    if (g_del_uuid[0]) {
+        ma_force_remove(g_del_uuid);
+        snprintf(g_status, sizeof g_status, tr("%s is geforceerd verwijderd. Reset het apparaat met de knop erop.",
+                                               "%s was removed by force. Reset the device with the button on it."), g_del_name);
+        g_status_col_next = UI_AMBER;
+        zwave_request_list();
+    }
+    dlg_close();
+}
+static void del_fail_open(void) {
+    char title[96], buf[512];
+    snprintf(title, sizeof title, tr("%s verwijderen", "Remove %s"), g_del_name);
+    snprintf(buf, sizeof buf, tr("Het ontkoppelen is niet gelukt. Probeer het opnieuw, of verwijder geforceerd.\n"
+                                 "Geforceerd: de Toon vergeet %s direct. Reset daarna zelf met de knop erop, anders is opnieuw koppelen niet mogelijk.",
+                                 "Unpairing did not work. Try again, or remove by force.\n"
+                                 "By force: the Toon forgets %s at once. Then reset it yourself with the button on it, or it cannot be paired again."),
+             g_del_the);
+    dlg_open(DK_DEL_FAIL, title, buf, tr("Laat staan", "Keep it"), NULL, tr("Forceer verwijderen", "Remove by force"), UI_BAD_BG, on_force, 0);
+}
+static void row_delete(zw_dev_t * d) {
+    char lb[64];
+    snprintf(g_del_uuid, sizeof g_del_uuid, "%s", d->uuid);
+    snprintf(g_del_name, sizeof g_del_name, "%s", zwave_label(d, lb, sizeof lb));
+    g_del_the = d->is_switch ? tr("de stekker", "the plug") : tr("het apparaat", "the device");
+    char title[96], buf[300];
+    snprintf(title, sizeof title, tr("%s verwijderen?", "Remove %s?"), g_del_name);
+    snprintf(buf, sizeof buf, tr("De Toon ontkoppelt %s van het netwerk. Daarna druk je op de knop van %s.",
+                                 "The Toon unpairs %s from the network. Then you press the button on %s."), g_del_the, g_del_the);
+    dlg_open(DK_DEL_ASK, title, buf, tr("Laat staan", "Keep it"), NULL, tr("Start ontkoppelen", "Start unpairing"), UI_BAD_BG, on_del_start, 0);
+}
+
+static void on_row_delete(lv_event_t * e) { row_delete((zw_dev_t *)lv_event_get_user_data(e)); }
+
+/* --- improve and test the connection ---------------------------------- */
+static void on_imp_start(lv_event_t * e) {
+    (void)e;
+    zwave_heal();
+    snprintf(g_status, sizeof g_status, "%s", tr("Verbinding verbeteren loopt: de routes worden op de achtergrond bijgewerkt.",
+                                                 "Improving the connection: the routes are updated in the background."));
+    dlg_open(DK_IMP_BUSY, tr("Verbinding verbeteren", "Improve connection"),
+        tr("De Toon zoekt de beste routes. Dit gaat door op de achtergrond.\nJe kunt dit venster sluiten en verder gaan.",
+           "The Toon is looking for the best routes. This goes on in the background.\nYou can close this window and carry on."),
+        tr("Sluiten", "Close"), NULL, NULL, 0, NULL, 0);
+}
+static void on_imp(lv_event_t * e) {
+    (void)e;
+    dlg_open(DK_IMP_ASK, tr("Verbinding verbeteren", "Improve connection"),
+        tr("De Toon zoekt opnieuw de beste route naar elk apparaat. Doe dit na het verplaatsen of koppelen van een apparaat "
+           "of repeater. Het duurt een paar minuten. Er gaat niets verloren.",
+           "The Toon looks again for the best route to every device. Do this after moving or linking a device or "
+           "repeater. It takes a few minutes. Nothing is lost."),
+        tr("Nu niet", "Not now"), NULL, tr("Start verbeteren", "Start improving"), UI_OK_BG, on_imp_start, 0);
+}
+static void on_test_start(lv_event_t * e) {
+    (void)e;
     ma_health_t h; ma_get_health(&h);
     if (ma_health_start() != 0) {
         snprintf(g_status, sizeof g_status, "%s", h.busy
             ? tr("Er loopt al een verbindingstest.", "A connection test is already running.")
             : tr("Geen meteradapter gevonden om te testen.", "No meter adapter found to test."));
+        dlg_open(DK_TEST_DONE, tr("Verbinding testen", "Test connection"), g_status, tr("Klaar", "Done"), NULL, NULL, 0, NULL, 0);
         return;
     }
     g_health_seq0 = h.seq;
-    snprintf(g_status, sizeof g_status, "%s",
-        tr("Verbinding met de meteradapter testen... dit kan een paar minuten duren.",
-           "Testing the connection with the meter adapter... this can take a few minutes."));
+    dlg_open(DK_TEST_BUSY, tr("Verbinding testen", "Test connection"),
+        tr("De Toon meet het signaal naar de meteradapter. Dit duurt een paar minuten. Je kunt dit venster sluiten: de "
+           "uitkomst komt hier terug.",
+           "The Toon measures the signal to the meter adapter. This takes a few minutes. You can close this window: the "
+           "result comes back here."),
+        tr("Sluiten", "Close"), NULL, NULL, 0, NULL, 0);
+}
+static void on_test(lv_event_t * e) {
+    (void)e;
+    dlg_open(DK_TEST_ASK, tr("Verbinding testen", "Test connection"),
+        tr("De Toon meet het signaal naar de meteradapter. Het geeft een cijfer van 0 tot 10. De test duurt tot 5 minuten.",
+           "The Toon measures the signal to the meter adapter. It gives a score from 0 to 10. The test takes up to 5 minutes."),
+        tr("Nu niet", "Not now"), NULL, tr("Start test", "Start test"), UI_OK_BG, on_test_start, 0);
 }
 
-/* the test's result in the status line (refresh_cb) */
+/* the test's result: in the status line, and in a popup */
 static void health_poll(void) {
     if (g_health_seq0 < 0) return;
     ma_health_t h; ma_get_health(&h);
     if (h.busy || h.seq == g_health_seq0) return;
     g_health_seq0 = -1;
     if (!h.ok)
-        snprintf(g_status, sizeof g_status, "%s", tr("De verbindingstest gaf geen uitkomst. Probeer het over een minuut opnieuw.",
-                                                     "The connection test gave no result. Try again in a minute."));
+        snprintf(g_test_msg, sizeof g_test_msg, "%s", tr("De verbindingstest gaf geen uitkomst. Probeer het over een minuut opnieuw.",
+                                                         "The connection test gave no result. Try again in a minute."));
     else if (h.health >= MA_HEALTH_GOOD)
-        snprintf(g_status, sizeof g_status, tr("Verbinding met de meteradapter: goed (%d van 10).",
-                                               "Connection with the meter adapter: good (%d of 10)."), h.health);
+        snprintf(g_test_msg, sizeof g_test_msg, tr("Verbinding met de meteradapter: goed (%d van 10).",
+                                                   "Connection with the meter adapter: good (%d of 10)."), h.health);
     else
-        snprintf(g_status, sizeof g_status, tr("Verbinding met de meteradapter: zwak (%d van 10). Zet de repeater dichter bij de "
-                                               "meteradapter of de Toon, tik op Netwerk herstellen en test opnieuw.",
-                                               "Connection with the meter adapter: weak (%d of 10). Move the repeater closer to the "
-                                               "meter adapter or the Toon, tap Heal network and test again."), h.health);
-}
-
-static lv_obj_t * rep_btn(lv_obj_t * card, const char * txt, uint32_t col, lv_event_cb_t cb, lv_align_t al, int x) {
-    lv_obj_t * b = lv_btn_create(card);
-    lv_obj_set_size(b, SX(200), SY(50));
-    lv_obj_align(b, al, SX(x), 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * l = lv_label_create(b);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_text_font(l, SF(18), 0);
-    lv_label_set_text(l, txt);
-    lv_obj_center(l);
-    return b;
-}
-
-static void on_repeater(lv_event_t * e) {
-    (void)e;
-    rep_close();
-    g_rep_modal = lv_obj_create(lv_layer_top());   /* a popup on the top layer, as the Settings windows; closed when the screen goes */
-    lv_obj_set_size(g_rep_modal, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_pos(g_rep_modal, 0, 0);
-    lv_obj_set_style_bg_color(g_rep_modal, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(g_rep_modal, LV_OPA_70, 0);
-    lv_obj_set_style_border_width(g_rep_modal, 0, 0);
-    lv_obj_clear_flag(g_rep_modal, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(g_rep_modal, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(g_rep_modal, on_rep_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_add_event_cb(g_rep_modal, on_rep_deleted, LV_EVENT_DELETE, NULL);
-
-    lv_obj_t * card = lv_obj_create(g_rep_modal);
-    lv_obj_set_size(card, SX(660), SY(400));
-    lv_obj_align(card, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
-    lv_obj_set_style_border_width(card, 0, 0);
-    lv_obj_set_style_radius(card, 14, 0);
-    lv_obj_set_style_pad_all(card, SX(18), 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);              /* a tap on the card does not close it */
-
-    lv_obj_t * t = lv_label_create(card);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(t, SF(24), 0);
-    lv_label_set_text(t, "Repeater");
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
-
-    lv_obj_t * b = lv_label_create(card);
-    lv_obj_set_style_text_color(b, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(b, SF(18), 0);
-    lv_obj_set_width(b, lv_pct(100));
-    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(b, tr(
-        "Een repeater geeft de Z-Wave-signalen door, voor een meteradapter of stekker die ver van de Toon zit.\n"
-        "1. Steek de repeater in een stopcontact binnen 2 meter van de Toon, tik op Koppelen en druk een paar keer "
-        "op de knop van de repeater.\n"
-        "2. Zet de repeater daarna ongeveer halverwege de Toon en de meteradapter en tik op Netwerk herstellen.\n"
-        "3. Tik na een minuut op Verbinding testen.",
-        "A repeater passes the Z-Wave signals on, for a meter adapter or plug far from the Toon.\n"
-        "1. Plug the repeater in within 2 metres of the Toon, tap Link and press the button on the repeater a few "
-        "times.\n"
-        "2. Then place the repeater about halfway between the Toon and the meter adapter and tap Heal network.\n"
-        "3. After a minute, tap Test connection."));
-    lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, SY(42));
-
-    /* the middle one wider: "Verbinding testen" is the longest */
-    lv_obj_set_width(rep_btn(card, tr("Koppelen", "Link"), UI_OK_BG, on_rep_link, LV_ALIGN_BOTTOM_LEFT, 0), SX(180));
-    lv_obj_set_width(rep_btn(card, tr("Verbinding testen", "Test connection"), 0x2a4060, on_rep_test, LV_ALIGN_BOTTOM_MID, 0), SX(236));
-    lv_obj_set_width(rep_btn(card, tr("Sluiten", "Close"), 0x555555, on_rep_close, LV_ALIGN_BOTTOM_RIGHT, 0), SX(180));
-}
-
-static void on_enable_toggled(lv_event_t * e) {
-    lv_obj_t * sw = lv_event_get_target(e);
-    settings.enable_zwave = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
-    settings_save();
-    if (!settings.enable_zwave && (g_inc_active || g_exc_active)) {
-        if (g_inc_active) zw_inc(0);
-        if (g_exc_active) zw_exc(0);
-        g_inc_active = g_exc_active = 0;
-    }
-    snprintf(g_status, sizeof g_status, "%s", settings.enable_zwave
-        ? tr("Bediening ingeschakeld.", "Control enabled.")
-        : tr("Schakel bediening in om apparaten te beheren.", "Enable control to manage devices."));
-}
-
-/* A tap on the "Bediening aan" label toggles the switch next to it. */
-static void on_enable_label(lv_event_t * e) {
-    (void)e;
-    if (!sw_enable) return;
-    if (lv_obj_has_state(sw_enable, LV_STATE_CHECKED)) lv_obj_clear_state(sw_enable, LV_STATE_CHECKED);
-    else lv_obj_add_state(sw_enable, LV_STATE_CHECKED);
-    lv_event_send(sw_enable, LV_EVENT_VALUE_CHANGED, NULL);
+        snprintf(g_test_msg, sizeof g_test_msg, tr("Verbinding met de meteradapter: zwak (%d van 10).\n"
+                                                   "Zet de repeater dichter bij de meteradapter of de Toon, tik op Verbinding verbeteren en test opnieuw.",
+                                                   "Connection with the meter adapter: weak (%d of 10).\n"
+                                                   "Move the repeater closer to the meter adapter or the Toon, tap Improve connection and test again."),
+                 h.health);
+    snprintf(g_status, sizeof g_status, "%.190s", g_test_msg);
+    if (g_dk == DK_NONE || g_dk == DK_TEST_BUSY)
+        dlg_open(DK_TEST_DONE, tr("Verbinding testen", "Test connection"), g_test_msg, tr("Klaar", "Done"), NULL, NULL, 0, NULL, 0);
 }
 
 /* ===================================================================== */
 /* List rendering                                                        */
 /* ===================================================================== */
-static void build_rows(void) {
-    lv_obj_clean(list_box);
+static ui_tabs_t  g_tabs;
+static lv_obj_t * rep_box = NULL;        /* the repeaters on the Netwerk tab */
+static lv_obj_t * lbl_status2 = NULL;    /* the status line of the Netwerk tab */
 
-    if (g_dev_count == 0) {
-        lv_obj_t * empty = lv_label_create(list_box);
-        lv_obj_set_style_text_color(empty, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_set_style_text_font(empty, SF(18), 0);
-        lv_label_set_text(empty,
-            tr("Geen Z-Wave apparaten gekoppeld.\n"
-               "Tik op \"Apparaat toevoegen\" en start koppelen op het apparaat.",
-               "No Z-Wave devices paired.\n"
-               "Tap \"Add device\" and trigger inclusion on the device."));
+static lv_obj_t * rbtn(lv_obj_t * row, const char * txt, uint32_t col, int w, lv_event_cb_t cb, void * ud, int * xr) {
+    lv_obj_t * b = lv_btn_create(row);
+    lv_obj_set_size(b, SX(w), SY(UI_FORM_BTN_H));
+    lv_obj_align(b, LV_ALIGN_RIGHT_MID, SX(*xr), 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+    lv_obj_t * l = lv_label_create(b);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_label_set_text(l, txt);
+    lv_obj_center(l);
+    *xr -= w + 8;
+    return b;
+}
+
+static void open_meteradapters(lv_event_t * e) { (void)e; ui_push(screen_meteradapters_create()); }
+
+static void add_row(lv_obj_t * list, zw_dev_t * d) {
+    lv_obj_t * row = lv_obj_create(list);
+    lv_obj_set_size(row, lv_pct(100), SY(70));
+    lv_obj_set_style_bg_color(row, lv_color_hex(THEME_ROW_BG), 0);
+    lv_obj_set_style_border_color(row, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(row, settings.home_light_mode ? 1 : 0, 0);
+    lv_obj_set_style_radius(row, 12, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+    /* the name, and the technical id as a small grey label next to it */
+    lv_obj_t * nb = lv_obj_create(row);
+    lv_obj_remove_style_all(nb);
+    lv_obj_set_size(nb, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(nb, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(nb, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(nb, SX(10), 0);
+    lv_obj_align(nb, LV_ALIGN_TOP_LEFT, SX(16), SY(8));
+    lv_obj_clear_flag(nb, LV_OBJ_FLAG_CLICKABLE);
+    char lb[64];
+    lv_obj_t * nm = lv_label_create(nb);
+    lv_obj_set_style_text_font(nm, SF(22), 0);
+    lv_obj_set_style_text_color(nm, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(nm, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_width(nm, SX(380), 0);
+    lv_label_set_text(nm, zwave_label(d, lb, sizeof lb));
+    lv_obj_t * chip = lv_label_create(nb);
+    lv_obj_set_style_text_font(chip, SF(14), 0);
+    lv_obj_set_style_text_color(chip, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_bg_color(chip, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(chip, 12, 0);
+    lv_obj_set_style_pad_hor(chip, SX(10), 0);
+    lv_obj_set_style_pad_ver(chip, SY(2), 0);
+    lv_label_set_text_fmt(chip, "ID %d", d->node_id);
+
+    lv_obj_t * sub = lv_label_create(row);
+    lv_obj_set_style_text_font(sub, SF(14), 0);
+    lv_obj_set_style_text_color(sub, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_label_set_text(sub, zw_kind(d));
+    lv_obj_align(sub, LV_ALIGN_TOP_LEFT, SX(16), SY(42));
+
+    int x = -12;
+    if (d->node_id == 1) {                         /* the controller: nothing to change */
+        lv_obj_t * al = lv_label_create(row);
+        lv_obj_set_style_text_font(al, SF(14), 0);
+        lv_obj_set_style_text_color(al, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_text(al, tr("altijd aanwezig", "always present"));
+        lv_obj_align(al, LV_ALIGN_RIGHT_MID, SX(x), 0);
         return;
     }
+    if (zw_is_meter(d)) {                          /* removed in Meetadapters, not here */
+        rbtn(row, tr("Meetadapters", "Meter adapters"), UI_FORM_BTN_SEC, 170, open_meteradapters, NULL, &x);
+    } else {
+        lv_obj_t * tb = rbtn(row, LV_SYMBOL_TRASH, UI_BAD_BG, 64, on_row_delete, d, &x);
+        lv_obj_set_ext_click_area(tb, SX(4));
+    }
+    rbtn(row, tr("Hernoem", "Rename"), UI_FORM_BTN_SEC, 130, on_row_rename, d, &x);
+    if (d->is_switch) {                            /* Aan | Uit: the lit one is the state */
+        x -= 6;
+        lv_obj_t * ch = lv_obj_create(row);
+        lv_obj_remove_style_all(ch);
+        lv_obj_set_size(ch, SX(2 * 84 + 4), SY(UI_FORM_BTN_H));
+        lv_obj_align(ch, LV_ALIGN_RIGHT_MID, SX(x), 0);
+        lv_obj_clear_flag(ch, LV_OBJ_FLAG_SCROLLABLE);
+        for (int k = 0; k < 2; k++) {
+            lv_obj_t * b = lv_btn_create(ch);
+            lv_obj_set_size(b, SX(84), SY(UI_FORM_BTN_H));
+            lv_obj_align(b, LV_ALIGN_LEFT_MID, SX(k * 88), 0);
+            lv_obj_set_style_pad_all(b, 0, 0);
+            lv_obj_set_user_data(b, d);
+            lv_obj_add_event_cb(b, k ? on_uit : on_aan, LV_EVENT_CLICKED, NULL);
+            lv_obj_t * l = lv_label_create(b);
+            lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+            lv_obj_set_style_text_font(l, SF(18), 0);
+            lv_label_set_text(l, k ? tr("Uit", "Off") : tr("Aan", "On"));
+            lv_obj_center(l);
+        }
+        style_choice(ch, d->state);
+    }
+}
 
+static void empty_note(lv_obj_t * list, const char * text) {
+    lv_obj_t * empty = lv_label_create(list);
+    lv_obj_set_style_text_color(empty, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(empty, SF(16), 0);
+    lv_obj_set_width(empty, lv_pct(100));
+    lv_label_set_long_mode(empty, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(empty, text);
+}
+
+static void build_rows(void) {
+    rep_load();
+    lv_obj_clean(list_box);
+    if (rep_box) lv_obj_clean(rep_box);
+    int nlist = 0, nrep = 0;
     for (int i = 0; i < g_dev_count; i++) {
         zw_dev_t * d = &g_dev[i];
-        lv_obj_t * row = lv_obj_create(list_box);
-        lv_obj_set_size(row, SX(940), SY(84));
-        lv_obj_set_style_bg_color(row, lv_color_hex(THEME_CARD_BG), 0);
-        lv_obj_set_style_border_color(row, lv_color_hex(THEME_BORDER), 0);
-        lv_obj_set_style_border_width(row, settings.home_light_mode ? 1 : 0, 0);
-        lv_obj_set_style_radius(row, 12, 0);
-        lv_obj_set_style_pad_all(row, 10, 0);
-        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-
-        lv_obj_t * nm = lv_label_create(row);
-        lv_obj_set_style_text_font(nm, SF(22), 0);
-        lv_obj_set_style_text_color(nm, lv_color_hex(THEME_TEXT_HI), 0);
-        char lb[64];
-        lv_label_set_text(nm, zwave_label(d, lb, sizeof lb));
-        lv_obj_align(nm, LV_ALIGN_TOP_LEFT, SX(4), 0);
-
-        lv_obj_t * sub = lv_label_create(row);
-        lv_obj_set_style_text_font(sub, SF(14), 0);
-        lv_obj_set_style_text_color(sub, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_label_set_text_fmt(sub, tr("%s   node %d", "%s   node %d"), d->type, d->node_id);
-        lv_obj_align(sub, LV_ALIGN_TOP_LEFT, SX(4), SY(34));
-
-        int x = -4;
-        if (settings.enable_zwave) {
-            if (d->node_id > 1) {
-                lv_obj_t * del = lv_btn_create(row);
-                lv_obj_set_size(del, SX(110), SY(48));
-                lv_obj_align(del, LV_ALIGN_RIGHT_MID, SX(x), 0);
-                lv_obj_set_style_bg_color(del, lv_color_hex(UI_BAD_BG), 0);
-                lv_obj_add_event_cb(del, on_row_delete, LV_EVENT_CLICKED, d);
-                lv_obj_t * dl = lv_label_create(del); lv_label_set_text(dl, tr("Verwijder", "Delete"));
-                lv_obj_center(dl);
-                x -= 120;
-            }
-
-            lv_obj_t * ren = lv_btn_create(row);
-            lv_obj_set_size(ren, SX(110), SY(48));
-            lv_obj_align(ren, LV_ALIGN_RIGHT_MID, SX(x), 0);
-            lv_obj_set_style_bg_color(ren, lv_color_hex(0x2a4060), 0);
-            lv_obj_add_event_cb(ren, on_row_rename, LV_EVENT_CLICKED, d);
-            lv_obj_t * rl = lv_label_create(ren); lv_label_set_text(rl, tr("Hernoem", "Rename"));
-            lv_obj_center(rl);
-            x -= 120;
-
-            if (d->is_switch) {
-                lv_obj_t * sw = lv_switch_create(row);
-                lv_obj_align(sw, LV_ALIGN_RIGHT_MID, SX(x - 10), 0);
-                if (d->state == 1) lv_obj_add_state(sw, LV_STATE_CHECKED);
-                else lv_obj_clear_state(sw, LV_STATE_CHECKED);
-                lv_obj_add_event_cb(sw, on_switch_toggled, LV_EVENT_VALUE_CHANGED, d);
-            }
-        }
+        if (zw_is_repeater(d)) { if (rep_box) { add_row(rep_box, d); nrep++; } }
+        else { add_row(list_box, d); nlist++; }
     }
+    if (!nlist)
+        empty_note(list_box, tr("Geen Z-Wave apparaten gekoppeld. Tik op \"Nieuw apparaat\" en start koppelen op het apparaat.",
+                                "No Z-Wave devices paired. Tap \"New device\" and start pairing on the device."));
+    if (rep_box && !nrep)
+        empty_note(rep_box, tr("Nog geen repeaters gekoppeld.", "No repeaters linked yet."));
     g_rows_built = 1;
 }
 
@@ -1013,13 +1128,7 @@ static void refresh_cb(lv_timer_t * t) {
     static zwave_node_t s_nodes[ZWAVE_NODE_MAX];
     int s_n = 0;
     if (zwave_poll_list(s_nodes, ZWAVE_NODE_MAX, &s_n)) {
-        int need_rebuild = parse_devices(s_nodes, s_n);
-        if (need_rebuild) {
-            build_rows();
-            if (lbl_ctrl)
-                lv_label_set_text_fmt(lbl_ctrl, "%d %s", g_dev_count,
-                    g_dev_count == 1 ? tr("apparaat", "device") : tr("apparaten", "devices"));
-        }
+        if (parse_devices(s_nodes, s_n)) build_rows();
     }
 
     /* Result of add / remove (ma_admin). */
@@ -1034,32 +1143,63 @@ static void refresh_cb(lv_timer_t * t) {
             g_poll_ticks = 0;
             int was_rep = g_rep_link;
             g_rep_link = 0;
+            dk_t dk = g_dk;
             if (was_inc && was_rep && !strcmp(a.status, "added") && a.uuid[0]) {
                 /* "Repeater koppelen": name it, and say where it goes (no plug check: it is a repeater) */
                 char nm[24];
                 repeater_name(nm, sizeof nm);
                 zwave_rename(a.uuid, nm);
+                rep_remember(a.uuid);
                 snprintf(g_status, sizeof g_status,
-                    tr("Repeater gekoppeld als \"%s\". Zet hem nu ongeveer halverwege de Toon en de meteradapter, tik op "
-                       "Netwerk herstellen en na een minuut op Repeater... > Verbinding testen.",
-                       "Repeater linked as \"%s\". Now place it about halfway between the Toon and the meter adapter, tap "
-                       "Heal network and after a minute Repeater... > Test connection."), nm);
+                    tr("Repeater gekoppeld als \"%s\". Zet hem halverwege de Toon en de meteradapter, verbeter de verbinding en test daarna.",
+                       "Repeater linked as \"%s\". Place it halfway between the Toon and the meter adapter, improve the connection and test."), nm);
+                g_status_col_next = UI_OK;
             } else if (was_inc && !strcmp(a.status, "added")) {
                 snprintf(g_status, sizeof g_status, tr("Toegevoegd: %s. Controleren of het een stekker is...",
                                                        "Added: %s. Checking whether it is a plug..."), a.dev_type);
                 snprintf(g_plug_uuid, sizeof g_plug_uuid, "%s", a.uuid);
                 g_plug_deadline = time(NULL) + 45;
                 g_plug_tick = 0;
+                g_status_col_next = UI_OK;
             } else if (was_exc && !strcmp(a.status, "deleted") && a.uuid[0]) {
-                snprintf(g_status, sizeof g_status, tr("Verwijderd: %s.", "Removed: %s."), a.dev_type);
+                /* what was unpaired: the device asked for, or another one whose button was pressed */
+                char other[64]; snprintf(other, sizeof other, "%s", a.dev_type);
+                for (int i = 0; i < g_dev_count; i++)
+                    if (!strcmp(g_dev[i].uuid, a.uuid)) { zwave_label(&g_dev[i], other, sizeof other); break; }
+                if (dk == DK_DEL_WAIT && strcmp(a.uuid, g_del_uuid) != 0) {
+                    snprintf(g_status, sizeof g_status, tr("Let op: %s is verwijderd, niet %s.", "Note: %s was removed, not %s."),
+                             other, g_del_name);
+                    g_status_col_next = UI_AMBER;
+                } else {
+                    snprintf(g_status, sizeof g_status, tr("%s is verwijderd.", "%s was removed."), other);
+                    g_status_col_next = UI_OK;
+                }
+                zwave_request_list();
             } else if (was_exc && !strcmp(a.status, "deleted")) {
                 snprintf(g_status, sizeof g_status, "%s", tr("Er is geen apparaat verwijderd.", "No device was removed."));
+                if (dk == DK_DEL_WAIT) { del_fail_open(); dk = DK_NONE; }
             } else if (was_inc || was_exc) {
                 snprintf(g_status, sizeof g_status, tr("Niet gelukt (%s).", "Did not work (%s)."), a.status);
+                if (dk == DK_DEL_WAIT) { del_fail_open(); dk = DK_NONE; }
             }
+            if (dk == DK_ADD || dk == DK_REP || dk == DK_DEL_WAIT) dlg_close();   /* done: the popup goes, the line says what happened */
         }
     }
-    health_poll();                              /* the meter adapter connection test (repeater) */
+    /* A removal that nobody answered in time (30 s + a margin): the popup offers to force it. */
+    if (g_dk == DK_DEL_WAIT && time(NULL) - g_admin_t0 > 33) {
+        if (g_exc_active) { zw_exc(0); g_exc_active = 0; }
+        del_fail_open();
+    }
+    /* the countdowns of the open popup */
+    if (g_dk == DK_DEL_WAIT && g_dlg_body) {
+        char buf[160]; del_text(buf, sizeof buf);
+        lv_label_set_text(g_dlg_body, buf);
+        if (g_dlg_bar) lv_bar_set_value(g_dlg_bar, (int)(time(NULL) - g_admin_t0) > 30 ? 30 : (int)(time(NULL) - g_admin_t0), LV_ANIM_OFF);
+    } else if ((g_dk == DK_ADD || g_dk == DK_REP) && g_dlg_body) {
+        char buf[400]; add_text(buf, sizeof buf, g_dk == DK_REP);
+        lv_label_set_text(g_dlg_body, buf);
+    }
+    health_poll();                              /* the meter adapter connection test */
     /* A just-added device: once hdrv_zwave lists its electricity counter it
      * is a smart plug -> EnableDevice, so happ_smartplug creates its loggers. */
     if (g_plug_uuid[0] && g_plug_tick-- <= 0) {
@@ -1070,10 +1210,12 @@ static void refresh_cb(lv_timer_t * t) {
             snprintf(g_status, sizeof g_status, "%s",
                      tr("Stekker toegevoegd. Het verbruik verschijnt binnen een uur onder Statistieken > Stekkers.",
                         "Plug added. Its usage shows up under Statistics > Plugs within an hour."));
+            g_status_col_next = UI_OK;
             g_plug_uuid[0] = 0;
         } else if (time(NULL) > g_plug_deadline) {
             fprintf(stderr, "[zwave] %s: no electricity counter, not a smart plug\n", g_plug_uuid);
             snprintf(g_status, sizeof g_status, "%s", tr("Apparaat toegevoegd.", "Device added."));
+            g_status_col_next = UI_OK;
             g_plug_uuid[0] = 0;
         }
     }
@@ -1087,34 +1229,26 @@ static void refresh_cb(lv_timer_t * t) {
         g_poll_ticks--;
     }
 
-    /* Status + control-gated widgets. */
-    if (lbl_status)
-        lv_label_set_text(lbl_status, g_status[0] ? g_status :
-            (settings.enable_zwave ? tr("Bediening ingeschakeld. Apparaten toevoegen, verwijderen of schakelen.",
-                                        "Control enabled. Add, remove or toggle devices.")
-                                   : tr("Schakel bediening in om apparaten te beheren.",
-                                        "Enable control to manage devices.")));
-    if (sw_enable) {
-        if (settings.enable_zwave) lv_obj_add_state(sw_enable, LV_STATE_CHECKED);
-        else                       lv_obj_clear_state(sw_enable, LV_STATE_CHECKED);
+    /* The status line (both tabs). */
+    static char shown[192] = "";
+    if (strcmp(shown, g_status) != 0) {
+        snprintf(shown, sizeof shown, "%s", g_status);
+        uint32_t col = g_status_col_next ? g_status_col_next : THEME_TEXT_DIM;
+        g_status_col_next = 0;
+        if (lbl_status)  { lv_label_set_text(lbl_status, g_status);  lv_obj_set_style_text_color(lbl_status, lv_color_hex(col), 0); }
+        if (lbl_status2) { lv_label_set_text(lbl_status2, g_status); lv_obj_set_style_text_color(lbl_status2, lv_color_hex(col), 0); }
     }
-    if (bar_actions) {
-        if (settings.enable_zwave) lv_obj_clear_flag(bar_actions, LV_OBJ_FLAG_HIDDEN);
-        else                       lv_obj_add_flag(bar_actions, LV_OBJ_FLAG_HIDDEN);
-    }
-    if (btn_inc_lbl) lv_label_set_text(btn_inc_lbl, g_inc_active ? tr("Stop toevoegen", "Stop add") : tr("+ Apparaat toevoegen", "+ Add device"));
-    if (btn_exc_lbl) lv_label_set_text(btn_exc_lbl, g_exc_active ? tr("Stop verwijderen", "Stop remove") : tr("- Verwijderen", "- Remove"));
 }
 
 /* ===================================================================== */
 /* Screen build                                                          */
 /* ===================================================================== */
-/* The X: close the dialogs and leave no inclusion/exclusion window open behind us; then the
+/* The X: close the popups and leave no inclusion/exclusion window open behind us; then the
  * page closes as usual. */
 static int close_hook(void * u) {
     (void)u;
     rename_close();
-    delete_close();
+    dlg_close();
     if (g_inc_active) { zw_inc(0); g_inc_active = 0; }
     if (g_exc_active) { zw_exc(0); g_exc_active = 0; }
     return 0;
@@ -1127,31 +1261,32 @@ static void on_scr_event(lv_event_t * e) {
         g_poll_ticks = 0;
     } else if (c == LV_EVENT_SCREEN_UNLOADED) {
         if (refresh_timer) lv_timer_pause(refresh_timer);
-        rep_close();                    /* the Repeater window is on the top layer: not over the next screen */
         g_rows_built = 0;
     }
 }
 
-static lv_obj_t * mk_action_btn(lv_obj_t * parent, const char * txt,
-                                uint32_t col, lv_event_cb_t cb, int x,
-                                lv_obj_t ** out_lbl) {
-    lv_obj_t * b = lv_btn_create(parent);
-    lv_obj_set_size(b, SX(300), SY(56));
-    lv_obj_align(b, LV_ALIGN_LEFT_MID, SX(x), 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
-    lv_obj_set_style_radius(b, 10, 0);
-    lv_obj_set_ext_click_area(b, 10);
+static int scr_light_mode = -1;
+
+/* a button of the Netwerk tab's Verbinding block, with a short text under it */
+static void net_step(lv_obj_t * par, int x, int y, int w, const char * btn, const char * hint, lv_event_cb_t cb) {
+    lv_obj_t * b = lv_btn_create(par);
+    lv_obj_set_size(b, SX(w), SY(UI_FORM_BTN_H));
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
+    lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t * l = lv_label_create(b);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(l, SF(18), 0);
-    lv_label_set_text(l, txt);
+    lv_label_set_text(l, btn);
     lv_obj_center(l);
-    if (out_lbl) *out_lbl = l;
-    return b;
+    lv_obj_t * h = lv_label_create(par);
+    lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(h, SF(14), 0);
+    lv_obj_set_width(h, SX(w));
+    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(h, hint);
+    lv_obj_align(h, LV_ALIGN_TOP_LEFT, SX(x), SY(y + UI_FORM_BTN_H + 4));
 }
-
-static int scr_light_mode = -1;
 
 lv_obj_t * screen_zwave_create(void) {
     if (scr_root && scr_light_mode == THEME_KEY) return scr_root;
@@ -1161,76 +1296,119 @@ lv_obj_t * screen_zwave_create(void) {
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
     scr_light_mode = THEME_KEY;
     g_rows_built = 0;
+    g_dlg = NULL; g_dlg_body = NULL; g_dlg_bar = NULL; g_dk = DK_NONE;
+    g_rename_modal = NULL; g_rename_ta = NULL;
+    rep_box = NULL; lbl_status = NULL; lbl_status2 = NULL; list_box = NULL;
 
     ui_page_t pg = ui_page_create("Z-Wave", 0);
     scr_root = pg.root;
+    ui_page_set_subtitle(&pg, tr("Apparaten toevoegen en verwijderen", "Add and remove devices"));
     ui_page_set_on_close(&pg, close_hook, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
 
-    lbl_ctrl = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(lbl_ctrl, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(lbl_ctrl, SF(14), 0);
-    lv_label_set_text(lbl_ctrl, tr("opvragen...", "querying..."));
-    lv_obj_align(lbl_ctrl, LV_ALIGN_TOP_LEFT, SX(150), SY(30));
+    const char * tab_names[2] = { tr("Apparaten", "Devices"), tr("Netwerk", "Network") };
+    const int W = 980;
+    ui_tabs_create(&g_tabs, scr_root, 22, 70, W, DESIGN_VER - 70 - 50 - 16, tab_names, 2);
 
-    sw_enable = lv_switch_create(scr_root);
-    lv_obj_set_size(sw_enable, SX(64), SY(32));
-    lv_obj_align_to(sw_enable, pg.close, LV_ALIGN_OUT_LEFT_MID, -SX(16), 0);
-    if (settings.enable_zwave) lv_obj_add_state(sw_enable, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw_enable, on_enable_toggled, LV_EVENT_VALUE_CHANGED, NULL);
+    /* --- tab Apparaten: a heading with "Nieuw apparaat", the status line, the list --- */
+    lv_obj_t * p0 = g_tabs.page[0];
+    lv_obj_t * hd = lv_label_create(p0);
+    lv_obj_set_style_text_color(hd, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(hd, SF(14), 0);
+    lv_label_set_text(hd, tr("APPARATEN", "DEVICES"));
+    lv_obj_align(hd, LV_ALIGN_TOP_LEFT, SX(6), SY(18));
+    lv_obj_t * nb = lv_btn_create(p0);
+    lv_obj_set_size(nb, SX(220), SY(UI_FORM_BTN_H));
+    lv_obj_align(nb, LV_ALIGN_TOP_RIGHT, 0, 0);
+    lv_obj_set_style_bg_color(nb, lv_color_hex(UI_OK_BG), 0);
+    lv_obj_add_event_cb(nb, on_new_device, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * nl = lv_label_create(nb);
+    lv_obj_set_style_text_color(nl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(nl, SF(18), 0);
+    lv_label_set_text(nl, tr("Nieuw apparaat", "New device"));
+    lv_obj_center(nl);
 
-    lv_obj_t * en_lbl = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(en_lbl, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(en_lbl, SF(18), 0);
-    lv_label_set_text(en_lbl, tr("Bediening aan", "Enable control"));
-    lv_obj_align_to(en_lbl, sw_enable, LV_ALIGN_OUT_LEFT_MID, SX(-14), 0);
-    /* Small and near the top edge, where a Toon 1's resistive touch is least
-     * accurate: a larger touch area, and a tap on the label toggles it too. */
-    lv_obj_set_ext_click_area(sw_enable, SX(20));
-    lv_obj_add_flag(en_lbl, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(en_lbl, SX(16));
-    lv_obj_add_event_cb(en_lbl, on_enable_label, LV_EVENT_CLICKED, NULL);
-
-    bar_actions = lv_obj_create(scr_root);
-    lv_obj_set_size(bar_actions, SX(980), SY(76));
-    lv_obj_align(bar_actions, LV_ALIGN_TOP_LEFT, SX(22), SY(70));
-    lv_obj_set_style_bg_opa(bar_actions, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(bar_actions, 0, 0);
-    lv_obj_set_style_pad_all(bar_actions, 0, 0);
-    lv_obj_clear_flag(bar_actions, LV_OBJ_FLAG_SCROLLABLE);
-    /* four buttons across the 980 of the bar (12 apart), wider where the text is longer */
-    lv_obj_set_width(mk_action_btn(bar_actions, tr("+ Apparaat toevoegen", "+ Add device"), UI_OK_BG, on_include, 0, &btn_inc_lbl), SX(272));
-    lv_obj_set_width(mk_action_btn(bar_actions, tr("- Verwijderen", "- Remove"), UI_BAD_BG, on_exclude, 284, &btn_exc_lbl), SX(210));
-    lv_obj_set_width(mk_action_btn(bar_actions, "Repeater...", 0x2a5a50, on_repeater, 506, NULL), SX(210));
-    lv_obj_set_width(mk_action_btn(bar_actions, tr("Netwerk herstellen", "Heal network"), 0x2a4060, on_heal, 728, NULL), SX(252));
-    if (!settings.enable_zwave) lv_obj_add_flag(bar_actions, LV_OBJ_FLAG_HIDDEN);
-
-    lbl_status = lv_label_create(scr_root);
+    lbl_status = lv_label_create(p0);
     lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(lbl_status, SF(18), 0);
-    lv_obj_set_width(lbl_status, SX(980));
-    lv_label_set_long_mode(lbl_status, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(lbl_status,
-        settings.enable_zwave ? tr("Bediening ingeschakeld.", "Control enabled.")
-                              : tr("Schakel bediening in om apparaten te beheren.", "Enable control to manage devices."));
-    lv_obj_align(lbl_status, LV_ALIGN_TOP_LEFT, SX(22), SY(152));
+    lv_obj_set_style_text_font(lbl_status, SF(16), 0);
+    lv_obj_set_width(lbl_status, SX(W));
+    lv_label_set_long_mode(lbl_status, LV_LABEL_LONG_DOT);
+    lv_label_set_text(lbl_status, g_status);
+    lv_obj_align(lbl_status, LV_ALIGN_TOP_LEFT, SX(6), SY(58));
 
-    list_box = lv_obj_create(scr_root);
-    lv_obj_set_size(list_box, SX(980), SY(388));
-    lv_obj_align(list_box, LV_ALIGN_TOP_LEFT, SX(22), SY(188));
+    list_box = lv_obj_create(p0);
+    lv_obj_set_size(list_box, SX(W), SY(DESIGN_VER - 70 - 50 - 16 - 88 - 8));
+    lv_obj_align(list_box, LV_ALIGN_TOP_LEFT, 0, SY(88));
     lv_obj_set_style_bg_opa(list_box, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(list_box, 0, 0);
-    lv_obj_set_style_pad_all(list_box, 4, 0);
-    lv_obj_set_style_pad_row(list_box, 10, 0);
+    lv_obj_set_style_pad_all(list_box, 0, 0);
+    lv_obj_set_style_pad_row(list_box, 8, 0);
     lv_obj_set_flex_flow(list_box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(list_box, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list_box, LV_SCROLLBAR_MODE_AUTO);
+
+    /* --- tab Netwerk: the repeaters, and the Verbinding block --- */
+    ui_form_t f = ui_form_begin(g_tabs.page[1], 0, 0, W);
+    ui_form_t g = ui_form_group_begin(&f, 1, tr("Repeaters", "Repeaters"));
+    lv_obj_t * rb = lv_btn_create(g.card);
+    lv_obj_set_size(rb, SX(220), SY(UI_FORM_BTN_H));
+    lv_obj_align(rb, LV_ALIGN_TOP_RIGHT, -SX(UI_FORM_PAD), SY(6));
+    lv_obj_set_style_bg_color(rb, lv_color_hex(UI_OK_BG), 0);
+    lv_obj_add_event_cb(rb, on_rep_link, LV_EVENT_CLICKED, NULL);
+    lv_obj_t * rl = lv_label_create(rb);
+    lv_obj_set_style_text_color(rl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(rl, SF(18), 0);
+    lv_label_set_text(rl, tr("Repeater koppelen", "Link repeater"));
+    lv_obj_center(rl);
+    ui_form_space(&g, 22);
+    int rx, rw;
+    lv_obj_t * rp = ui_form_custom(&g, 1, 2 * 78 - 8, &rx, &rw);
+    rep_box = lv_obj_create(rp);
+    lv_obj_set_size(rep_box, SX(rw), SY(2 * 78 - 8));
+    lv_obj_align(rep_box, LV_ALIGN_TOP_LEFT, SX(rx), SY(g.y));
+    lv_obj_set_style_bg_opa(rep_box, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(rep_box, 0, 0);
+    lv_obj_set_style_pad_all(rep_box, 0, 0);
+    lv_obj_set_style_pad_row(rep_box, 8, 0);
+    lv_obj_set_flex_flow(rep_box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(rep_box, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(rep_box, LV_SCROLLBAR_MODE_AUTO);
+    ui_form_group_end(&g);
+
+    ui_form_t v = ui_form_group_begin(&f, 1, tr("Verbinding", "Connection"));
+    ui_form_note(&v, tr("Na het koppelen of verplaatsen van een apparaat: eerst verbeteren, dan testen.",
+                        "After linking or moving a device: first improve, then test."));
+    int vx, vw;
+    lv_obj_t * vp = ui_form_custom(&v, 1, UI_FORM_BTN_H + 4 + 36, &vx, &vw);
+    int bw = (vw - 40) / 2;
+    lv_obj_t * arrow = lv_label_create(vp);
+    lv_obj_set_style_text_color(arrow, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(arrow, SF(22), 0);
+    lv_label_set_text(arrow, LV_SYMBOL_RIGHT);
+    lv_obj_align(arrow, LV_ALIGN_TOP_LEFT, SX(vx + bw + 10), SY(v.y + 12));
+    net_step(vp, vx, v.y, bw, tr("1  Verbinding verbeteren", "1  Improve connection"),
+             tr("Zoekt de beste route naar elk apparaat.", "Finds the best route to every device."), on_imp);
+    net_step(vp, vx + bw + 40, v.y, bw, tr("2  Verbinding testen", "2  Test connection"),
+             tr("Meet het signaal naar de meteradapter (0 tot 10).", "Measures the signal to the meter adapter (0 to 10)."), on_test);
+    int sx2, sw2;
+    lv_obj_t * sp = ui_form_custom(&v, 1, 22, &sx2, &sw2);
+    lbl_status2 = lv_label_create(sp);
+    lv_obj_set_width(lbl_status2, SX(sw2));
+    lv_label_set_long_mode(lbl_status2, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(lbl_status2, SF(14), 0);
+    lv_obj_set_style_text_color(lbl_status2, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_label_set_text(lbl_status2, g_status);
+    lv_obj_align(lbl_status2, LV_ALIGN_TOP_LEFT, SX(sx2), SY(v.y));
+    ui_form_group_end(&v);
+    ui_form_end(&f);
+
     build_rows();
 
     refresh_timer = lv_timer_create(refresh_cb, 1000, NULL);
     return scr_root;
 }
+
 
 /* ---- master↔slave bridge -------------------------------------------------
  * The Toon's controller talks Z-Wave over BoxTalk on the master. On the WASM
@@ -1379,9 +1557,181 @@ void zwave_sim_set_local(int n, const zwave_dev_t * src) {
 
 #ifdef SIM
 /* Sim: the Z-Wave screen with its Repeater window open. */
+lv_obj_t * screen_zwave_sim_dlg(void) {      /* SIM_ZW_TAB=0|1, SIM_ZW_DLG=add|rep|del_ask|del_wait|del_fail|imp_ask|imp_busy|test_ask|test_busy|test_done|rename */
+    lv_obj_t * s = screen_zwave_create();
+    const char * tb = getenv("SIM_ZW_TAB"), * k = getenv("SIM_ZW_DLG");
+    if (tb) ui_tabs_select(&g_tabs, atoi(tb));
+    if (!k) return s;
+    zw_dev_t * w = NULL;
+    for (int i = 0; i < g_dev_count; i++) if (g_dev[i].node_id == 5) w = &g_dev[i];
+    if (!strcmp(k, "add")) add_open(0);
+    else if (!strcmp(k, "rep")) add_open(1);
+    else if (w && !strcmp(k, "del_ask")) row_delete(w);
+    else if (w && !strcmp(k, "del_wait")) { row_delete(w); on_del_start(NULL); g_admin_t0 -= 3; }
+    else if (w && !strcmp(k, "del_fail")) { row_delete(w); del_fail_open(); }
+    else if (w && !strcmp(k, "rename")) rename_open(w);
+    else if (!strcmp(k, "imp_ask")) on_imp(NULL);
+    else if (!strcmp(k, "imp_busy")) on_imp_start(NULL);
+    else if (!strcmp(k, "test_ask")) on_test(NULL);
+    else if (!strcmp(k, "test_busy")) on_test_start(NULL);
+    else if (!strcmp(k, "test_done")) {
+        snprintf(g_test_msg, sizeof g_test_msg, "%s", tr("Verbinding met de meteradapter: goed (7 van 10).", "Connection with the meter adapter: good (7 of 10)."));
+        dlg_open(DK_TEST_DONE, tr("Verbinding testen", "Test connection"), g_test_msg, tr("Klaar", "Done"), NULL, NULL, 0, NULL, 0);
+    }
+    return s;
+}
 lv_obj_t * screen_zwave_sim_repeater(void) {
     lv_obj_t * s = screen_zwave_create();
-    on_repeater(NULL);
+    ui_tabs_select(&g_tabs, 1);
     return s;
+}
+#endif
+
+#ifdef SIM
+/* ---- self-test (sim `zwavetest`, in CI): the list, the popups, Aan/Uit and the removal flow ---------------- */
+static lv_obj_t * ft_find(lv_obj_t * o, const char * text, int * nth) {
+    uint32_t n = lv_obj_get_child_cnt(o);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t * c = lv_obj_get_child(o, (int32_t)i);
+        if (lv_obj_check_type(c, &lv_label_class) && !strcmp(lv_label_get_text(c), text)) {
+            if (nth && (*nth)-- > 0) continue;
+            return o;
+        }
+        lv_obj_t * r = ft_find(c, text, nth);
+        if (r) return r;
+    }
+    return NULL;
+}
+static lv_obj_t * ft_btn(lv_obj_t * root, const char * text, int nth) {
+    int k = nth;
+    return ft_find(root, text, &k);
+}
+static int ft_count(lv_obj_t * root, const char * text) {
+    int c = 0;
+    for (;;) { int k = c; lv_obj_t * b = ft_find(root, text, &k); if (!b) break; c++; }
+    return c;
+}
+int screen_zwave_selftest(void (*pump)(int), void (*tap)(int, int)) {
+    int fail = 0;
+#define ZT(c, m) do { int ok_ = (c); printf("[zwavetest] %s %s\n", ok_ ? "ok  " : "FAIL", m); if (!ok_) fail++; } while (0)
+    {
+        static const struct { const char * u, * n, * ty; int id, sw; } D[] = {
+            { "u1", "Toon (controller)", "CONTROLLER", 1, 0 }, { "u7", "Meteradapter", "HAE_METER_v2", 7, 0 },
+            { "u5", "Wasmachine", "NAS_WR01Z", 5, 1 }, { "u6", "Tv-hoek", "NAS_WR01Z", 6, 1 },
+            { "u9", "Repeater", "REPEATER_X", 9, 0 }, { "u10", "Repeater 2", "REPEATER_X", 10, 0 } };
+        zwave_dev_t zd[6];
+        memset(zd, 0, sizeof zd);
+        for (int i = 0; i < 6; i++) {
+            snprintf(zd[i].uuid, sizeof zd[i].uuid, "%s", D[i].u); snprintf(zd[i].name, sizeof zd[i].name, "%s", D[i].n);
+            snprintf(zd[i].type, sizeof zd[i].type, "%s", D[i].ty); zd[i].node_id = D[i].id; zd[i].is_switch = D[i].sw; zd[i].state = 1;
+        }
+        zwave_sim_set_local(6, zd);
+    }
+    screen_zwave_create();
+    lv_scr_load(scr_root);
+    pump(30);
+    build_rows();
+    pump(10);
+    ZT(lv_obj_get_child_cnt(list_box) == 4, "Apparaten: the controller, the meter adapter and 2 plugs, no repeaters");
+    ZT(rep_box && lv_obj_get_child_cnt(rep_box) == 2, "Netwerk: the 2 repeaters");
+    ZT(ft_count(list_box, LV_SYMBOL_TRASH) == 2, "a bin on the plugs only (not on the controller or the meter adapter)");
+    ZT(ft_btn(list_box, "Meetadapters", 0) != NULL || ft_btn(list_box, "Meter adapters", 0) != NULL, "the meter adapter has Meetadapters instead of a bin");
+    ZT(ft_btn(scr_root, "Nieuw apparaat", 0) != NULL || ft_btn(scr_root, "New device", 0) != NULL, "the button Nieuw apparaat is on the page");
+
+    /* Aan / Uit */
+    zw_dev_t * w = NULL;
+    for (int i = 0; i < g_dev_count; i++) if (g_dev[i].is_switch) { w = &g_dev[i]; break; }
+    if (w) {
+        lv_obj_t * uit = ft_btn(list_box, tr("Uit", "Off"), 0), * aan = ft_btn(list_box, tr("Aan", "On"), 0);
+        if (uit && aan) {
+            lv_event_send(uit, LV_EVENT_CLICKED, NULL); pump(5);
+            ZT(w->state == 0, "Uit: the plug is off");
+            lv_event_send(aan, LV_EVENT_CLICKED, NULL); pump(5);
+            ZT(w->state == 1, "Aan: the plug is on");
+        } else ZT(0, "Aan and Uit buttons found");
+    }
+
+    /* removal: ask, stay, start, stop, fail, force */
+    lv_obj_t * bin = ft_btn(list_box, LV_SYMBOL_TRASH, 0);
+    ZT(bin != NULL, "a bin to tap");
+    if (bin) {
+        lv_event_send(bin, LV_EVENT_CLICKED, NULL); pump(5);
+        ZT(g_dk == DK_DEL_ASK, "the bin asks first (nothing is removed yet)");
+        ZT(!g_exc_active, "asking does not start unpairing");
+        /* the popup swallows taps: a tap on the Aan/Uit of the last plug (outside the popup, under its backdrop) changes nothing */
+        zw_dev_t * w2 = NULL;
+        for (int i = 0; i < g_dev_count; i++) if (g_dev[i].is_switch) w2 = &g_dev[i];
+        lv_obj_t * uit2 = ft_btn(list_box, tr("Uit", "Off"), 1);
+        if (w2 && w2 != w && uit2) {
+            lv_area_t a; lv_obj_get_coords(uit2, &a);
+            int st = w2->state;
+            tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); pump(10);
+            ZT(w2->state == st && g_dk == DK_DEL_ASK, "a tap on the page under the popup does nothing");
+        } else ZT(0, "a second plug to tap under the popup");
+        lv_obj_t * stay = ft_btn(g_dlg, tr("Laat staan", "Keep it"), 0);
+        ZT(stay != NULL, "Laat staan is a button");
+        if (stay) { lv_event_send(stay, LV_EVENT_CLICKED, NULL); pump(5); }
+        ZT(g_dk == DK_NONE && !g_exc_active, "Laat staan closes it, nothing started");
+        lv_event_send(bin, LV_EVENT_CLICKED, NULL); pump(5);
+        lv_obj_t * go = ft_btn(g_dlg, tr("Start ontkoppelen", "Start unpairing"), 0);
+        if (go) { lv_event_send(go, LV_EVENT_CLICKED, NULL); pump(5); }
+        ZT(g_dk == DK_DEL_WAIT && g_exc_active, "Start ontkoppelen: waits for the button on the plug");
+        ZT(ft_btn(g_dlg, tr("Forceer verwijderen", "Remove by force"), 0) == NULL, "no force button while waiting");
+        lv_obj_t * stop = ft_btn(g_dlg, tr("Stop met wachten", "Stop waiting"), 0);
+        if (stop) { lv_event_send(stop, LV_EVENT_CLICKED, NULL); pump(5); }
+        ZT(g_dk == DK_NONE && !g_exc_active, "Stop met wachten: nothing waits any more");
+        del_fail_open(); pump(5);
+        ZT(g_dk == DK_DEL_FAIL && ft_btn(g_dlg, tr("Forceer verwijderen", "Remove by force"), 0) != NULL, "after a failure: Forceer verwijderen");
+        dlg_close();
+    }
+
+    /* adding */
+    lv_obj_t * nb = ft_btn(scr_root, tr("Nieuw apparaat", "New device"), 0);
+    if (nb) {
+        lv_event_send(nb, LV_EVENT_CLICKED, NULL); pump(5);
+        ZT(g_dk == DK_ADD && g_inc_active, "Nieuw apparaat: a popup, pairing runs");
+        lv_obj_t * st = ft_btn(g_dlg, tr("Stop toevoegen", "Stop adding"), 0);
+        if (st) { lv_event_send(st, LV_EVENT_CLICKED, NULL); pump(5); }
+        ZT(g_dk == DK_NONE && !g_inc_active, "Stop toevoegen: it stops");
+    }
+
+    /* the Netwerk tab */
+    ui_tabs_select(&g_tabs, 1); pump(5);
+    lv_obj_t * rl = ft_btn(scr_root, tr("Repeater koppelen", "Link repeater"), 0);
+    if (rl) {
+        lv_event_send(rl, LV_EVENT_CLICKED, NULL); pump(5);
+        ZT(g_dk == DK_REP && g_inc_active && g_rep_link, "Repeater koppelen: a popup, pairing runs as a repeater");
+        lv_obj_t * st = ft_btn(g_dlg, tr("Stop koppelen", "Stop linking"), 0);
+        if (st) { lv_event_send(st, LV_EVENT_CLICKED, NULL); pump(5); }
+        ZT(g_dk == DK_NONE && !g_inc_active && !g_rep_link, "Stop koppelen: it stops");
+    } else ZT(0, "Repeater koppelen found");
+    lv_obj_t * vb = ft_btn(scr_root, tr("1  Verbinding verbeteren", "1  Improve connection"), 0);
+    if (vb) {
+        lv_event_send(vb, LV_EVENT_CLICKED, NULL); pump(5);
+        ZT(g_dk == DK_IMP_ASK, "Verbinding verbeteren asks first");
+        lv_obj_t * no = ft_btn(g_dlg, tr("Nu niet", "Not now"), 0);
+        if (no) { lv_event_send(no, LV_EVENT_CLICKED, NULL); pump(5); }
+        ZT(g_dk == DK_NONE, "Nu niet: closed, nothing started");
+    } else ZT(0, "Verbinding verbeteren found");
+    lv_obj_t * vt = ft_btn(scr_root, tr("2  Verbinding testen", "2  Test connection"), 0);
+    if (vt) {
+        lv_event_send(vt, LV_EVENT_CLICKED, NULL); pump(5);
+        ZT(g_dk == DK_TEST_ASK, "Verbinding testen asks first");
+        lv_obj_t * no = ft_btn(g_dlg, tr("Nu niet", "Not now"), 0);
+        if (no) { lv_event_send(no, LV_EVENT_CLICKED, NULL); pump(5); }
+        ZT(g_dk == DK_NONE && g_health_seq0 < 0, "Nu niet: closed, no test started");
+    } else ZT(0, "Verbinding testen found");
+
+    /* rename: no "Annuleer" */
+    ui_tabs_select(&g_tabs, 0); pump(5);
+    if (w) {
+        rename_open(w); pump(5);
+        ZT(g_rename_modal && ft_btn(g_rename_modal, "Annuleer", 0) == NULL && ft_btn(g_rename_modal, "Cancel", 0) == NULL, "rename has no Annuleer button");
+        rename_close();
+    }
+    dlg_close();
+#undef ZT
+    printf("[zwavetest] %s\n", fail ? "FAILED" : "all ok");
+    return fail ? 1 : 0;
 }
 #endif

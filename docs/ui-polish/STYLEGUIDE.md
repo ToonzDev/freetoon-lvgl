@@ -287,6 +287,10 @@ everything usable again; the selected tab is the one that was selected before.
 | A label with a small button at the right (Klok Studio "Instellen") | `ui_form_row_button()` | `ui_form.c` |
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
 | A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |
+| A popup for an action that takes time (Z-Wave: add a device, wait for the button, test the connection): title, text, an optional progress bar, one button in the middle (it stops the action) or two (stay / go) | `dlg_open()` in `screen_zwave.c` (to be moved to `ui_form` when a second screen needs it) | `screen_zwave.c` |
+| On / Off of a device as two buttons, the lit one is the state (green Aan, red Uit); never a small switch | `style_choice()` in `screen_zwave.c` | `screen_zwave.c` |
+| A bin button (red, `LV_SYMBOL_TRASH`) instead of the word "Verwijder"; it always asks first | `add_row()` in `screen_zwave.c` | `screen_zwave.c` |
+| A technical id next to a friendly name: a small grey label "ID 5" after the name | `add_row()` in `screen_zwave.c` | `screen_zwave.c` |
 | A block heading with a small button at its right ("Toon import") | `ui_form_group_begin_btn()` | `ui_form.c` |
 | A list of things the user manages (calendars): colour bar, name, small tag, a pencil and a red bin per row (rows 50 px); grows downwards (build it again with rows = count, at least 3) | `ui_form_list()` (edit_text NULL = pencil) + `ui_form_list_clear()` / `ui_form_list_add()` | `ui_form.c` |
 | Button row with an orange message line between the left buttons and the "do it" button (an error beside the button that caused it) | `ui_form_buttons_msg()` | `ui_form.c` |

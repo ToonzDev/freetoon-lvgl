@@ -21,6 +21,8 @@
 #include "screens.h"
 #include "screen_zwave.h"
 extern lv_obj_t * screen_zwave_sim_repeater(void);   /* screen_zwave.c (SIM) */
+extern int screen_zwave_selftest(void (*pump)(int), void (*tap)(int, int));   /* screen_zwave.c (SIM) */
+extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SIM_ZW_TAB, SIM_ZW_DLG */
 #include "clock_studio.h"
 #include "flame_anim.h"
 #include "tile_flows.h"
@@ -757,12 +759,13 @@ static void mock_state(void) {
         for (char * sv = NULL, * tok = strtok_r(buf, ",", &sv); tok && nz < ZWAVE_DEV_MAX; tok = strtok_r(NULL, ",", &sv)) {
             char * c1 = strchr(tok, ':'); if (!c1) continue; *c1++ = 0;
             char * c2 = strchr(c1, ':');  if (c2) *c2++ = 0;
+            char * c3 = c2 ? strchr(c2, ':') : NULL;  if (c3) *c3++ = 0;     /* optional 4th field: the driver's type */
             memset(&zd[nz], 0, sizeof zd[nz]);
             snprintf(zd[nz].uuid, sizeof zd[nz].uuid, "%s", tok);
             snprintf(zd[nz].name, sizeof zd[nz].name, "%s", c1);
-            snprintf(zd[nz].type, sizeof zd[nz].type, "NAS_WR01Z");
+            snprintf(zd[nz].type, sizeof zd[nz].type, "%s", c3 && c3[0] ? c3 : "NAS_WR01Z");
             zd[nz].node_id = c2 ? atoi(c2) : nz + 2;
-            zd[nz].is_switch = 1;
+            zd[nz].is_switch = zwave_is_switch_device(zd[nz].type, zd[nz].name, "", zd[nz].node_id) && zd[nz].node_id != 1;
             zd[nz].state = 1;
             nz++;
         }
@@ -2014,6 +2017,7 @@ static const sim_screen_t SCREENS[] = {
     { "marketplace",   screen_marketplace_create,         0,         NULL },
     { "zwave",         screen_zwave_create,               0,         NULL },
     { "zwave_repeater", screen_zwave_sim_repeater,        0,         NULL },
+    { "zwave_dlg",     screen_zwave_sim_dlg,              0,         NULL },
     { "ble",           screen_ble_create,                 SCR_OWNED, NULL },
     { "wifi",          screen_wifi_create,                0,         prep_wifi },
     /* Before ha_devices: that screen hides lv_layer_top() and nothing in `all` shows it
@@ -6408,6 +6412,7 @@ int main(int argc, char ** argv) {
         return sim_settingstest(dir);
     }
     if (!strcmp(mode, "closetest")) return sim_closetest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "zwavetest")) { ui_init(); pump(30); return screen_zwave_selftest(pump, sim_tap); }
     if (!strcmp(mode, "noscrolltest")) return sim_noscrolltest();
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "keytest")) return sim_keytest(argc > 2 ? argv[2] : NULL);
