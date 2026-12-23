@@ -411,6 +411,22 @@ test-energy-loggers:
 	    -o ../build-test/energy_loggers_test ../tests/energy_loggers_test.c
 	../build-test/energy_loggers_test
 
+# Host-side unit test for a start later in the hour or day: stored readings stay (hist_late.h).
+.PHONY: test-hist-late
+test-hist-late:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/hist_late_test ../tests/hist_late_test.c
+	../build-test/hist_late_test
+
+# Host-side unit test for trying a refused history write again (hist_retry.h).
+.PHONY: test-hist-retry
+test-hist-retry:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/hist_retry_test ../tests/hist_retry_test.c
+	../build-test/hist_retry_test
+
 # Host-side unit test for the 5-minute gas flow from P1 readings (gas_flow.h). Synthetic data.
 .PHONY: test-gas-flow
 test-gas-flow:
@@ -571,4 +587,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-energy-loggers test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-energy-loggers test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
