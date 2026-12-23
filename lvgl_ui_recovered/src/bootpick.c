@@ -152,12 +152,13 @@ static int bp_card_of(int pick) {
     return 0;
 }
 
-/* The label on a card: a check mark and a word, half over the card's top edge. */
+/* The label on a card: a check mark and a word, just above the card's top edge (not over the
+ * card: the layout checker counts text over another button as a fault). */
 static void bp_badge_show(int card, const char * text) {
     if (!bp_badge) return;
     lv_label_set_text_fmt(bp_badge, LV_SYMBOL_OK "  %s", text);
     lv_obj_update_layout(bp_badge);
-    lv_obj_align_to(bp_badge, bp_btn[card], LV_ALIGN_TOP_LEFT, SX(10), -lv_obj_get_height(bp_badge) / 2);
+    lv_obj_align_to(bp_badge, bp_btn[card], LV_ALIGN_OUT_TOP_LEFT, SX(10), -SY(6));
 }
 
 /* The screen after a tap: the chosen card gets the frame and the label "Gekozen", the other
