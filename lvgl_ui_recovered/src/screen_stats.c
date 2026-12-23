@@ -16,6 +16,7 @@
 #include "display.h"
 #include "i18n.h"
 #include "stats.h"
+#include "stats_now.h"
 #include "hist.h"
 #include "airhist.h"
 #include "homewizard.h"
@@ -1855,13 +1856,21 @@ static void render_chart(void) {
             if (selected_metric == 0 && energy_connected())                      cur = energy_power_w();
             else if (selected_metric == 1 && energy_have_solar())                cur = energy_solar_w();
             else if (selected_metric == 2) {
-                if (energy_gas_hour_m3() >= 0) cur = energy_gas_hour_m3();
+                /* the newest 5-minute slot; the sources' figure is the past hour added up */
+                double lph = g_gas_now_hourly_fallback ? NAN : stats_now_latest(series.samples, series.n);
+                if (!isnan(lph)) cur = lph / 1000.0;
+                else if (energy_gas_hour_m3() >= 0) cur = energy_gas_hour_m3();
                 else if (hw_state.gas_hour_m3 >= 0) cur = hw_state.gas_hour_m3;
             }
             else if (selected_metric == 3 && water_available())                  cur = water_now_lpm();
             else if (strcmp(m->label, "CV bar") == 0 && toon_state.water_pressure > 0.05f) cur = toon_state.water_pressure;
         }
-        if (isnan(cur) || cur == 0) {
+        int hourly_gas = selected_metric == 2 && g_gas_now_hourly_fallback;
+        if (g_time_offset != 0) {       /* an earlier period: the average of what is shown */
+            cur = hourly_gas ? stats_now_average(g_bar_val, g_bar_count)
+                             : stats_now_average(series.samples, series.n);
+            if (selected_metric == 2 && !hourly_gas) cur /= 1000.0;
+        } else if (isnan(cur) || cur == 0) {
             if (selected_metric == 2 && g_gas_now_hourly_fallback && g_bar_count > 0) {
                 cur = g_bar_val[g_bar_count - 1];
             } else {
@@ -1879,7 +1888,8 @@ static void render_chart(void) {
         } else if (show_euro) {
             double rate = rate_now();
             double eur_h;
-            if (selected_metric == 2 && g_gas_now_hourly_fallback && g_bar_count > 0 && cur == g_bar_val[g_bar_count - 1]) {
+            if (selected_metric == 2 && g_gas_now_hourly_fallback && g_bar_count > 0 &&
+                (g_time_offset != 0 || cur == g_bar_val[g_bar_count - 1])) {   /* bars: in euro already */
                 eur_h = cur;
             } else if (selected_metric == 0 || selected_metric == 1) {
                 eur_h = (cur / 1000.0) * rate;
