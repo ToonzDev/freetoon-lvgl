@@ -241,7 +241,10 @@ static void ta_kb_event(lv_event_t * e) {
         /* A field that only takes digits (a place id, an IP address) gets the number pad too: on the letters
          * its keys type nothing until "1#" is found (keytest). */
         const char * acc = lv_textarea_get_accepted_chars(ta);
-        int digits_only = acc && acc[0] && strspn(acc, "0123456789.:-") == strlen(acc);
+        int digits_only = acc && acc[0];
+        /* a plain loop, not strspn(): that is not in the Toons' ABI baseline (abi-check) */
+        for (const char * c = acc; digits_only && *c; c++)
+            if (!strchr("0123456789.:-", *c)) digits_only = 0;
         lv_keyboard_set_mode(g_kb, lv_obj_get_user_data(ta) == KB_NUMERIC || digits_only
                              ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
         lv_obj_clear_flag(g_kb, LV_OBJ_FLAG_HIDDEN);
