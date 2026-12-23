@@ -1,17 +1,25 @@
 /* Host test for hist_late.h: a start later in the hour or day keeps the
  * readings that are stored.   make test-hist-late   (in src/) */
 #include "../src/hist_late.h"
+#include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 static int fails = 0, checks = 0;
 #define CHECK(c, what) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, what); } } while (0)
 
 static int s_ret; static double s_old; static int s_asked;
-int hist_value_at(const char * series, const char * res, long ts, double * v, int flags) {
-    (void)series; (void)res; (void)ts; (void)flags;
+/* As a Toon 1's hcb_rrd answers: only bins that lie in [from, to] from their
+ * start, plus the one that is still open, with a stopped adapter's number. */
+int hist_read(const char * series, const char * res, long from, long to, int max, hist_pt_t * out, int flags) {
+    (void)series; (void)max; (void)flags;
+    long bin = strstr(res, "days") ? 86400 : 3600, last = to - to % bin;
+    int n = 0;
     s_asked++;
-    if (s_ret == 1) *v = s_old;
-    return s_ret;
+    if (s_ret < 0) return s_ret;
+    if (last - bin >= from) { out[n].ts = last; out[n++].v = s_ret ? s_old : NAN; }
+    out[n].ts = last + bin; out[n++].v = 18615330;
+    return n;
 }
 static int keep(long after, int ret, double old, double v, int day) {
     const long ts = 1797984000;

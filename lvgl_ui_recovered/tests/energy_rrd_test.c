@@ -46,10 +46,11 @@ int hist_put(const char * logger, const char * rra, long ts, double value) {
 
 /* what is stored already, for a late write (hist_late.h): nothing, or g_stored */
 static double g_stored;
-int hist_value_at(const char * series, const char * res, long ts, double * v, int flags) {
-    (void)series; (void)res; (void)ts; (void)flags;
+int hist_read(const char * series, const char * res, long from, long to, int max, hist_pt_t * out, int flags) {
+    (void)series; (void)from; (void)max; (void)flags;
+    long bin = strstr(res, "days") ? 86400 : 3600;
     if (g_stored <= 0) return 0;
-    *v = g_stored;
+    out[0].ts = to - to % bin; out[0].v = g_stored;
     return 1;
 }
 
