@@ -5288,11 +5288,22 @@ static int sv_string_tail(const unsigned char * a, const unsigned char * b, size
     }
     return 1;
 }
+/* Fields that come back on purpose as another value with the same meaning, with the reason. The list may only
+ * shrink. */
+static const struct { size_t off, len; const char * name, * why; } sv_derived[] = {
+    { offsetof(settings_t, notify_quiet_on), sizeof settings.notify_quiet_on, "notify_quiet_on",
+      "-1 (never chosen) is saved as what it means: on when the two times differ" },
+};
+static const char * sv_derived_name(size_t k, size_t e) {
+    for (size_t i = 0; i < sizeof sv_derived / sizeof sv_derived[0]; i++)
+        if (k >= sv_derived[i].off && e < sv_derived[i].off + sv_derived[i].len) return sv_derived[i].name;
+    return NULL;
+}
 static int sv_same(const unsigned char * a, const unsigned char * b, size_t n) {
     for (size_t k = 0; k < n; k++) {
         if (a[k] == b[k]) continue;
         size_t e = k; while (e + 1 < n && a[e + 1] != b[e + 1]) e++;
-        if (!sv_string_tail(a, b, k, e)) return 0;
+        if (!sv_string_tail(a, b, k, e) && !sv_derived_name(k, e)) return 0;
         k = e;
     }
     return 1;
@@ -5337,7 +5348,7 @@ static int sim_savetest(const char * only) {
                 for (size_t k = 0; k < sizeof settings && r < 4; k++) {
                     if (A[k] == b[k]) continue;
                     size_t e = k; while (e + 1 < sizeof settings && A[e + 1] != b[e + 1]) e++;
-                    if (sv_string_tail(A, b, k, e)) { k = e; continue; }
+                    if (sv_string_tail(A, b, k, e) || sv_derived_name(k, e)) { k = e; continue; }
                     fprintf(stderr, "[savetest]   %s: settings_t bytes %zu..%zu differ\n", SCREENS[i].name, k, e);
                     k = e; r++;
                 }

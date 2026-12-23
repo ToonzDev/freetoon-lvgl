@@ -305,6 +305,8 @@ the connection can deliver.
     defaults and `toonui.cfg` is loaded again (a restart), and the window is read again: the same controls with the
     same values, and the same `settings_t` (bytes behind the end of a string do not count). On a failure it names the
     controls and the cfg lines that differ. Checked by removing the `vent_homey` line from the save: three windows failed.
+    A field that comes back on purpose as another value with the same meaning goes in `sv_derived[]` with the reason
+    (now only `notify_quiet_on`: -1, never chosen, is saved as on or off).
   - `scripts/time_edges.sh` runs the sim's `timetest` under libfaketime from 10 s before each edge, in
     Europe/Amsterdam: midnight, summer time on (02:00 -> 03:00), summer time off (the hour twice; started as an offset
     so it is the first 02:59), New Year, 29 February. The clock and the date on the home and dim screens must be the
