@@ -852,7 +852,7 @@ lv_obj_t * screen_settings_create(void) {
         lv_obj_set_style_text_font(sl, SF(22), 0);
         lv_obj_set_width(sl, sym_w);
         lv_label_set_text(sl, group_symbol(g));
-        lv_obj_align(sl, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_align(sl, LV_ALIGN_LEFT_MID, -SX(6), 0);   /* a bit into the padding: closer to the edge */
         lv_obj_t * l = lv_label_create(b);
         lv_obj_set_style_text_font(l, SF(22), 0);
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);   /* "Thermostaat & energie" takes two lines */
