@@ -1,0 +1,18 @@
+name: Fetch simulator binaries
+description: >
+  Downloads the simulator binaries built once by the build-sim job (ASan, Toon 2 and Toon 1 geometry) and puts
+  them where the tests expect them (lvgl_ui_recovered/build-sim-asan, build-sim, build-sim1). Run it after checkout.
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: simbin-*
+        path: ${{ runner.temp }}/simbin
+    - shell: bash
+      run: |
+        set -e
+        s="$RUNNER_TEMP/simbin"
+        install -D -m755 "$s/simbin-asan/toonui-sim-asan" lvgl_ui_recovered/build-sim-asan/toonui-sim-asan
+        install -D -m755 "$s/simbin-sim/toonui-sim"       lvgl_ui_recovered/build-sim/toonui-sim
+        install -D -m755 "$s/simbin-sim1/toonui-sim1"     lvgl_ui_recovered/build-sim1/toonui-sim1
