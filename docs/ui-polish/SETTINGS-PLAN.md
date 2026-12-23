@@ -297,3 +297,23 @@ the connection can deliver.
   - Keyboard: a field that takes only digits (Weer place id) opened the letters; it gets the number pad.
 - Still open: the VNC walk-through and its CI step (Xvfb, xdotool, a screenshot per screen), and the other ideas: screenshot
   compare in CI, memory per window after many opens, fast and double taps, a video on a failure.
+
+### Done 23 Dec 2026 (branch `sim-tests2`, on `sim-tests`): savetest, time edges, broken network
+- In CI as their own job "Simulator (restart, time edges, broken network; ASan)".
+  - `savetest [window]`: per Settings window, from the defaults, every switch, the last button of every small button
+    group, every slider and every text field is changed; the X saves. The window is read, the settings go back to the
+    defaults and `toonui.cfg` is loaded again (a restart), and the window is read again: the same controls with the
+    same values, and the same `settings_t` (bytes behind the end of a string do not count). On a failure it names the
+    controls and the cfg lines that differ. Checked by removing the `vent_homey` line from the save: three windows failed.
+  - `scripts/time_edges.sh` runs the sim's `timetest` under libfaketime from 10 s before each edge, in
+    Europe/Amsterdam: midnight, summer time on (02:00 -> 03:00), summer time off (the hour twice; started as an offset
+    so it is the first 02:59), New Year, 29 February. The clock and the date on the home and dim screens must be the
+    new ones; then every screen and window is opened once. Checked with the dim clock frozen (TOONUI_SIM_TIME): it fails.
+  - `scripts/net_broken.sh` runs the sim's `nettest` once per kind of broken answer (`scripts/net_broken.py`:
+    empty, garbage, HTML, cut-off JSON, wrong types, 20 000-character texts, NUL bytes, deep nesting, 3 MB, HTTP 500,
+    no answer in time). A fake `/usr/bin/curl` (in its own mount namespace on the CI runner) and a local server give
+    the same answer; every integration is on and pointed there. Fails on a crash, an LVGL warning, a frame over
+    1.5 s or a window that takes over 1.5 s to open, and when no request was made. Checked with a fetch added to
+    the VNC window's open: "opening win_vnc took 8.1 s".
+- These found no new faults. Not covered: MQTT, OTGW and the boiler (their own TCP protocols). Not checked: which
+  of the curl calls without a readable URL in the request log is Telegram's.

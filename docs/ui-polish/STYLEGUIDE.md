@@ -303,6 +303,9 @@ everything usable again; the selected tab is the one that was selected before.
 | A greyed-out control takes no tap (block switch, header switch or disabled; nothing may change) | sim `taptest [window]`, in CI | `sim.c` |
 | Every text field opens the keyboard, stays above it and takes a key; a digits-only field gets the number pad; the keyboard goes with the window | sim `keytest [window]`, in CI | `sim.c`, `screen_settings.c` |
 | No LVGL `[Warn]` or `[Error]` while windows are opened and tapped (also read by taptest and keytest) | sim `logtest [window]`, in CI | `sim.c` |
+| What a window shows survives a restart (change everything, close, reload `toonui.cfg`, open again) | sim `savetest [window]`, in CI | `sim.c` |
+| Clock and date right across midnight, summer time on and off, New Year, a leap day | `scripts/time_edges.sh` (sim `timetest`, libfaketime), in CI | `sim.c` |
+| No crash and no frozen screen (over 1.5 s) on broken answers from every integration | `scripts/net_broken.sh` (sim `nettest`, fake curl + local server), in CI | `sim.c`, `scripts/net_broken.py` |
 
 ### Things the user adds, edits and removes (pattern, 20 Dec 2026; Agenda)
 A screen that manages a list of things (calendars, later Waste addresses, HA trackers) is built like this:

@@ -5125,6 +5125,441 @@ static int sim_logtest(const char * only) {
     return bad ? 1 : 0;
 }
 
+/* ===== savetest: what a window shows survives a restart =====
+ * `savetest [window]`: per Settings window, from the defaults: every switch is tapped, a key is typed in every text
+ * field, every slider is tapped at 70 %, and the last button of every small button group (ui_form_modes, a choice)
+ * is tapped. The X closes the window (modal_close saves). Then the window is opened and its controls are read (S1);
+ * the settings go back to the defaults and toonui.cfg is loaded again, as after a restart; the window is opened and
+ * read again (S2). S1 must equal S2, and the whole settings_t must be the same as before the reload: a value the
+ * window changed but the file does not keep fails, with the cfg lines that differ. */
+static uint32_t sv_sig_obj(lv_obj_t * o, uint32_t h) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || lv_obj_check_type(o, &lv_keyboard_class)) return h;
+    uint32_t st = (uint32_t)lv_obj_get_state(o) & LV_STATE_CHECKED;
+    h = tt_hash(h, &st, sizeof st);
+    if (lv_obj_check_type(o, &lv_textarea_class)) { const char * t = lv_textarea_get_text(o); h = tt_hash(h, t, strlen(t)); }
+    else if (lv_obj_check_type(o, &lv_slider_class)) { int v = lv_slider_get_value(o); h = tt_hash(h, &v, sizeof v); }
+    else if (lv_obj_check_type(o, &lv_dropdown_class)) { int v = lv_dropdown_get_selected(o); h = tt_hash(h, &v, sizeof v); }
+    else if (lv_obj_check_type(o, &lv_btn_class)) {    /* a selected mode button is painted, not checked */
+        lv_color_t c = lv_obj_get_style_bg_color(o, LV_PART_MAIN);
+        h = tt_hash(h, &c, sizeof c);
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) h = sv_sig_obj(lv_obj_get_child(o, i), h);
+    return h;
+}
+/* The same controls as text, one line each, for a report of what differs. */
+static void sv_desc_obj(lv_obj_t * o, char * buf, size_t cap, size_t * len) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || lv_obj_check_type(o, &lv_keyboard_class)) return;
+    char line[160] = "";
+    const char * nm = tt_name(o);
+    if (lv_obj_check_type(o, &lv_switch_class))
+        snprintf(line, sizeof line, "switch \"%.40s\" %s\n", nm, lv_obj_has_state(o, LV_STATE_CHECKED) ? "on" : "off");
+    else if (lv_obj_check_type(o, &lv_textarea_class))
+        snprintf(line, sizeof line, "field \"%.40s\" = \"%.60s\"\n", nm, lv_textarea_get_text(o));
+    else if (lv_obj_check_type(o, &lv_slider_class))
+        snprintf(line, sizeof line, "slider \"%.40s\" = %d\n", nm, lv_slider_get_value(o));
+    else if (lv_obj_check_type(o, &lv_btn_class))
+        snprintf(line, sizeof line, "button \"%.40s\" colour %06x%s\n", nm,
+                 (unsigned)(lv_color_to32(lv_obj_get_style_bg_color(o, LV_PART_MAIN)) & 0xffffff),
+                 lv_obj_has_state(o, LV_STATE_CHECKED) ? " checked" : "");
+    size_t n = strlen(line);
+    if (n && *len + n < cap) { memcpy(buf + *len, line, n + 1); *len += n; }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) sv_desc_obj(lv_obj_get_child(o, i), buf, cap, len);
+}
+static char sv_d1[16384], sv_d2[16384];
+/* One line per control, and a "\n" first, so a whole line is found as "\n<line>\n". */
+static void sv_desc(char * buf) { size_t len = 1; buf[0] = '\n'; buf[1] = 0; sv_desc_obj(lv_layer_top(), buf, sizeof sv_d1, &len); }
+/* The lines of a that b lacks: printed when scr is given; returned as a count. */
+static int sv_desc_lacks(const char * scr, const char * a, const char * b, const char * what) {
+    int missing = 0;
+    for (const char * p = a + 1; *p; ) {
+        const char * e = strchr(p, '\n'); if (!e) break;
+        char key[200];
+        int n = (int)(e - p);
+        if (n > (int)sizeof key - 3) n = (int)sizeof key - 3;
+        snprintf(key, sizeof key, "\n%.*s\n", n, p);
+        if (!strstr(b, key)) {
+            if (scr && missing < 6) fprintf(stderr, "[savetest]   %s: %s: %.*s\n", scr, what, n, p);
+            missing++;
+        }
+        p = e + 1;
+    }
+    return missing;
+}
+static void sv_desc_diff(const char * scr) {
+    sv_desc_lacks(scr, sv_d1, sv_d2, "only before the restart");
+    sv_desc_lacks(scr, sv_d2, sv_d1, "only after the restart");
+}
+/* The window's controls once it is done loading (Afval fills its card from a list a moment after it opens):
+ * read until three reads in a row agree, at most about 3 s. */
+static uint32_t sv_sig(void) {
+    uint32_t last = sv_sig_obj(lv_layer_top(), 2166136261u);
+    for (int same = 0, k = 0; same < 2 && k < 30; k++) {
+        pump(5);
+        uint32_t s = sv_sig_obj(lv_layer_top(), 2166136261u);
+        same = s == last ? same + 1 : 0;
+        last = s;
+    }
+    return last;
+}
+/* A button in a small group of buttons only (ui_form_modes / ui_form_choice): its last one. */
+static int sv_group_last(lv_obj_t * b) {
+    lv_obj_t * p = lv_obj_get_parent(b);
+    uint32_t n = p ? lv_obj_get_child_cnt(p) : 0, btns = 0;
+    if (n < 2 || n > 5) return 0;
+    for (uint32_t i = 0; i < n; i++) if (lv_obj_check_type(lv_obj_get_child(p, i), &lv_btn_class)) btns++;
+    return btns == n && lv_obj_get_child(p, n - 1) == b;
+}
+static void sv_collect(lv_obj_t * o, int kind, tt_list_t * L) {   /* 0 slider, 1 last button of a group */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || L->n >= TT_MAX) return;
+    int hit = kind == 0 ? lv_obj_check_type(o, &lv_slider_class)
+                        : lv_obj_check_type(o, &lv_btn_class) && sv_group_last(o);
+    if (hit && !tt_greyed(o) && tt_on_top(o)) L->o[L->n++] = o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) sv_collect(lv_obj_get_child(o, i), kind, L);
+}
+static void sv_change_all(void) {
+    extern int sim_restarts;
+    tt_list_t L;
+    int x, y;
+    for (int j = 0; j < 24; j++) {                      /* switches: re-read each time, a tap may rebuild the window */
+        tt_collect_all(TT_SWITCH, &L);
+        if (j >= L.n) break;
+        int r0 = sim_restarts;
+        if (!tt_shown(L.o[j], &x, &y)) continue;
+        ct_tap(x, y); pump(20);
+        if (sim_restarts != r0) return;
+    }
+    for (int j = 0; j < 24; j++) {                      /* groups of buttons: the last choice */
+        L.n = 0; sv_collect(lv_layer_top(), 1, &L);
+        if (j >= L.n) break;
+        if (!tt_shown(L.o[j], &x, &y)) continue;
+        ct_tap(x, y); pump(20);
+    }
+    for (int j = 0; j < 12; j++) {                      /* sliders: at 70 % of their width */
+        L.n = 0; sv_collect(lv_layer_top(), 0, &L);
+        if (j >= L.n) break;
+        lv_area_t a; lv_obj_get_coords(L.o[j], &a);
+        ct_tap(a.x1 + (a.x2 - a.x1) * 7 / 10, (a.y1 + a.y2) / 2); pump(20);
+    }
+    for (int j = 0; j < 24; j++) {                      /* text fields: one key; the next tap (or the X) ends the field */
+        tt_collect_all(TT_TEXTAREA, &L);
+        if (j >= L.n) break;
+        lv_obj_t * ta = L.o[j];
+        kb_hide(); pump(5);
+        if (!tt_on_top(ta) || !tt_shown(ta, &x, &y)) continue;
+        ct_tap(x, y); pump(30);
+        lv_obj_t * kb = kt_any_kb();
+        int kx, ky; char ch;
+        if (kb && lv_keyboard_get_textarea(kb) == ta && kt_key_for(kb, ta, &kx, &ky, &ch)) { ct_tap(kx, ky); pump(10); }
+    }
+    kb_hide(); pump(5);
+}
+static char * sv_read_cfg(void) {                      /* toonui.cfg as one string (malloc), or NULL */
+    char p[300]; snprintf(p, sizeof p, "%s/toonui.cfg", getenv("TOONUI_DATA_DIR") ? getenv("TOONUI_DATA_DIR") : ".");
+    FILE * f = fopen(p, "r");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
+    char * b = malloc((size_t)n + 1);
+    if (b) { size_t got = fread(b, 1, (size_t)n, f); b[got] = 0; }
+    fclose(f);
+    return b;
+}
+static void sv_report_cfg_diff(const char * scr, const char * a, const char * b) {   /* lines of a that b lacks */
+    int shown = 0;
+    for (const char * p = a; p && *p && shown < 6; ) {
+        const char * e = strchr(p, '\n'); size_t n = e ? (size_t)(e - p) : strlen(p);
+        int found = 0;
+        for (const char * q = b; q && *q; ) {
+            const char * qe = strchr(q, '\n'); size_t qn = qe ? (size_t)(qe - q) : strlen(q);
+            if (qn == n && !memcmp(p, q, n)) { found = 1; break; }
+            q = qe ? qe + 1 : q + qn;
+        }
+        if (!found) { fprintf(stderr, "[savetest]   %s: before the restart \"%.*s\"\n", scr, (int)(n > 120 ? 120 : n), p); shown++; }
+        p = e ? e + 1 : p + n;
+    }
+}
+/* Bytes k..e differ only behind the end of a string: "wireless" became "off" in memory ("off\0less"), the file
+ * has "off" and the reload leaves the defaults' zeros behind it. Nobody reads those bytes. Seen as: the byte before
+ * the range is a 0 in both, and both sides are text or 0. An int that changed is not text (1 is 0x01). */
+static int sv_string_tail(const unsigned char * a, const unsigned char * b, size_t k, size_t e) {
+    if (k == 0 || a[k - 1] != 0 || b[k - 1] != 0) return 0;
+    for (size_t j = k; j <= e; j++) {
+        if (a[j] && (a[j] < 0x20 || a[j] > 0x7e)) return 0;
+        if (b[j] && (b[j] < 0x20 || b[j] > 0x7e)) return 0;
+    }
+    return 1;
+}
+static int sv_same(const unsigned char * a, const unsigned char * b, size_t n) {
+    for (size_t k = 0; k < n; k++) {
+        if (a[k] == b[k]) continue;
+        size_t e = k; while (e + 1 < n && a[e + 1] != b[e + 1]) e++;
+        if (!sv_string_tail(a, b, k, e)) return 0;
+        k = e;
+    }
+    return 1;
+}
+static int sim_savetest(const char * only) {
+    extern int sim_no_restart;
+    static unsigned char D[sizeof settings], A[sizeof settings];
+    int n = 0, fail = 0, changed = 0;
+    sim_no_restart = 1;
+    if (!getenv("TOONUI_DATA_DIR")) { fprintf(stderr, "[savetest] needs TOONUI_DATA_DIR (it writes toonui.cfg)\n"); return 1; }
+    lg_begin();
+    ui_init(); pump(60);
+    memcpy(D, &settings, sizeof settings);
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (!(SCREENS[i].flags & SCR_WINDOW) || (only && strcmp(only, SCREENS[i].name))) continue;
+        memcpy(&settings, D, sizeof settings);
+        settings_save();
+        tt_open(i);
+        sv_change_all();
+        tt_close_by_x(); pump(20);                      /* modal_close saves */
+        /* read back after one more open: a sim window may set a setting while it opens (win_sound_on), and the
+         * close saves that too, so this is the state the restart has to bring back */
+        tt_open(i); (void)sv_sig(); sv_desc(sv_d1); tt_close_by_x(); pump(20);
+        memcpy(A, &settings, sizeof settings);
+        char * f1 = sv_read_cfg();
+        memcpy(&settings, D, sizeof settings);          /* a restart: the defaults, then the file */
+        settings_load();
+        int same = sv_same(A, (const unsigned char *)&settings, sizeof settings);
+        tt_open(i); (void)sv_sig(); sv_desc(sv_d2); tt_close_by_x(); pump(20);
+        /* the same controls with the same values; their order may differ (Afval fills its list as it loads) */
+        int shown = sv_desc_lacks(NULL, sv_d1, sv_d2, NULL) == 0 && sv_desc_lacks(NULL, sv_d2, sv_d1, NULL) == 0;
+        n++;
+        if (memcmp(A, D, sizeof settings)) changed++;
+        if (!shown || !same) {
+            fail++;
+            fprintf(stderr, "[savetest] FAIL %s: %s after a restart\n", SCREENS[i].name,
+                    !shown ? "the window shows other values" : "a setting has another value");
+            if (!shown) sv_desc_diff(SCREENS[i].name);
+            if (!same) {                                /* where, as byte ranges of settings_t, and the cfg lines */
+                const unsigned char * b = (const unsigned char *)&settings;
+                int r = 0;
+                for (size_t k = 0; k < sizeof settings && r < 4; k++) {
+                    if (A[k] == b[k]) continue;
+                    size_t e = k; while (e + 1 < sizeof settings && A[e + 1] != b[e + 1]) e++;
+                    if (sv_string_tail(A, b, k, e)) { k = e; continue; }
+                    fprintf(stderr, "[savetest]   %s: settings_t bytes %zu..%zu differ\n", SCREENS[i].name, k, e);
+                    k = e; r++;
+                }
+                char * f2 = NULL;
+                settings_save(); f2 = sv_read_cfg();
+                if (f1 && f2) sv_report_cfg_diff(SCREENS[i].name, f1, f2);
+                free(f2);
+            }
+        } else if (getenv("SIM_TEST_VERBOSE"))
+            fprintf(stderr, "[savetest] ok   %s%s\n", SCREENS[i].name, memcmp(A, D, sizeof settings) ? "" : " (changed nothing)");
+        free(f1);
+        lg_check(SCREENS[i].name);
+    }
+    memcpy(&settings, D, sizeof settings);
+    int bad = lg_end();
+    fprintf(stderr, "[savetest] %d windows, %d changed a setting, %d failed, %d warnings in the log\n", n, changed, fail, bad);
+    if (!changed) { fprintf(stderr, "[savetest] FAIL no window changed a setting: the test looks at nothing\n"); return 1; }
+    return fail || bad ? 1 : 0;
+}
+
+/* ===== timetest: midnight, summer time, a new year =====
+ * `timetest [name]`: run by scripts/time_edges.sh under libfaketime, which starts the clock 10 s before a time edge
+ * (midnight, the switch to and from summer time, New Year, a leap day). The home screen runs across the edge; then
+ * its clock and date must be the new ones, as must the dim screen's. Then every screen and every Settings window is
+ * opened once on the new day. Fails on a wrong clock or date, on an LVGL warning, and (ASan build) on a memory
+ * fault. The name only labels the report. */
+static int tm_find_text(lv_obj_t * o, const char * t) {          /* a shown label with exactly this text */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), t)) return 1;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) if (tm_find_text(lv_obj_get_child(o, i), t)) return 1;
+    return 0;
+}
+static int tm_find_part(lv_obj_t * o, const char * t) {          /* a shown label that contains this text */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), t)) return 1;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) if (tm_find_part(lv_obj_get_child(o, i), t)) return 1;
+    return 0;
+}
+/* All shown label texts, "|" between them, but not around a ":" label: the clock tile has the hours, the colon
+ * and the minutes in three labels, so "07" ":" "30" reads as "07:30". */
+static void tm_join(lv_obj_t * o, char * buf, size_t cap, size_t * len) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char * t = lv_label_get_text(o);
+        int colon = !strcmp(t, ":");
+        if (colon && *len && buf[*len - 1] == '|') (*len)--;
+        size_t n = strlen(t);
+        if (*len + n + 2 < cap) { memcpy(buf + *len, t, n); *len += n; if (!colon) buf[(*len)++] = '|'; buf[*len] = 0; }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) tm_join(lv_obj_get_child(o, i), buf, cap, len);
+}
+static int tm_shows(lv_obj_t * scr, const char * t) {
+    static char buf[32768];
+    size_t len = 1; buf[0] = '|'; buf[1] = 0;
+    tm_join(scr, buf, sizeof buf, &len);
+    if (tm_find_text(scr, t) || strstr(buf, t)) return 1;
+    /* the dim clock draws its ":" as an overlay after both numbers: then the hours and minutes labels and a ":" */
+    char hh[3] = { t[0], t[1], 0 }, mm[3] = { t[3], t[4], 0 };
+    return strlen(t) == 5 && tm_find_text(scr, hh) && tm_find_text(scr, mm) && tm_find_text(scr, ":");
+}
+/* Does the screen show the clock and the date of now? The minute may turn while we look: both minutes count. */
+static int tm_check_screen(const char * what, const char * edge, int * n, time_t before) {
+    int fail = 0;
+    char hm[2][16], dt[48], old_dt[48];
+    for (int k = 0; k < 2; k++) {
+        time_t t = time(NULL) - k * 60; struct tm tm; localtime_r(&t, &tm);
+        strftime(hm[k], sizeof hm[k], "%H:%M", &tm);
+        if (!k) i18n_date_short(dt, sizeof dt, &tm);
+    }
+    { struct tm tm; localtime_r(&before, &tm); i18n_date_short(old_dt, sizeof old_dt, &tm); }
+    lv_obj_t * scr = lv_scr_act();
+    (*n)++;
+    if (!tm_shows(scr, hm[0]) && !tm_shows(scr, hm[1])) {
+        fail++;
+        fprintf(stderr, "[timetest] FAIL %s %s: the clock does not show %s\n", edge, what, hm[0]);
+    }
+    if (strcmp(dt, old_dt)) {                          /* a new day: the old date may not be left on the screen */
+        (*n)++;
+        if (tm_find_part(scr, old_dt) && !tm_find_part(scr, dt)) {
+            fail++;
+            fprintf(stderr, "[timetest] FAIL %s %s: still the date of before (\"%s\", now \"%s\")\n", edge, what, old_dt, dt);
+        }
+    }
+    if (!fail && getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[timetest] ok   %s %s: %s, %s\n", edge, what, hm[0], dt);
+    return fail;
+}
+static int sim_timetest(const char * edge) {
+    extern int sim_no_restart;
+    int n = 0, fail = 0, opened = 0;
+    if (!edge) edge = "now";
+    sim_no_restart = 1;
+    lg_begin();
+    time_t t0 = time(NULL);
+    ui_init(); pump(60);
+    /* the home screen across the edge: libfaketime starts 10 s before it; 15 s of time pass here */
+    for (int k = 0; k < 200000 && time(NULL) < t0 + 15; k++) pump(1);
+    pump(80);                                           /* a 1 s timer is sure to have run on the new time */
+    fail += tm_check_screen("home", edge, &n, t0);
+    lg_check("home");
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (!strcmp(SCREENS[i].name, "dim")) {
+            ui_go_home(); pump(10);
+            lv_obj_t * s = SCREENS[i].fn();
+            if (s && s != lv_scr_act()) lv_scr_load(s);
+            pump(80);
+            fail += tm_check_screen("dim", edge, &n, t0);
+            lg_check("dim");
+        }
+    }
+    /* every screen and window once, on the new time (a day list, a "today" that moved, a week that turned) */
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (SCREENS[i].flags & SCR_SELF_PUSH) continue;
+        if (!strcmp(SCREENS[i].name, "dim_grid")) continue;
+        if (SCREENS[i].flags & SCR_WINDOW) tt_open(i);
+        else {
+            ui_go_home(); pump(10);
+            if (SCREENS[i].prep) SCREENS[i].prep();
+            lv_obj_t * s = SCREENS[i].fn();
+            if (s && s != lv_scr_act()) lv_scr_load(s);
+            pump(40);
+        }
+        opened++;
+        lg_check(SCREENS[i].name);
+        tt_close_by_x();
+        screen_settings_close_modals(); screen_waste_close(); screen_calendar_close();
+        pump(10);
+    }
+    int bad = lg_end();
+    char now[40]; { time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); strftime(now, sizeof now, "%Y-%m-%d %H:%M:%S %Z", &tm); }
+    fprintf(stderr, "[timetest] %s (now %s): %d checks, %d failed, %d screens opened, %d warnings in the log\n",
+            edge, now, n, fail, opened, bad);
+    return fail || bad ? 1 : 0;
+}
+
+/* ===== nettest: broken answers from the network =====
+ * `nettest [mode]`: run by scripts/net_broken.sh, with a fake /usr/bin/curl and a local server (127.0.0.1:NET_PORT)
+ * that both give one kind of broken answer (scripts/net_broken.py: empty, garbage, HTML, cut-off JSON, wrong types,
+ * long texts, NUL bytes, deep nesting, 3 MB, HTTP 500, no answer in time). Every integration is switched on and
+ * pointed at it, its poller is started as main.c does, and the home and dim screens and every Settings window are
+ * shown for about 20 s. Fails when the screen stops for more than 1.5 s (a fetch on the UI thread), on an LVGL
+ * warning, and (ASan build) on a memory fault. The mode only labels the report. */
+static double nt_now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+static double nt_worst;
+static char nt_worst_where[64];
+static void nt_pump(int frames, const char * where) {   /* pump, and remember the longest frame */
+    for (int i = 0; i < frames; i++) {
+        double t = nt_now_ms();
+        pump(1);
+        double d = nt_now_ms() - t;
+        if (d > nt_worst) { nt_worst = d; snprintf(nt_worst_where, sizeof nt_worst_where, "%s", where); }
+    }
+}
+static void nt_point_at(const char * hp) {             /* every integration on, at the broken server */
+    char url[96];
+    settings.enable_ha = 1;        snprintf(settings.ha_host, sizeof settings.ha_host, "%s", hp);
+    settings.enable_homey = 1;     snprintf(settings.homey_host, sizeof settings.homey_host, "%s", hp);
+    settings.enable_domoticz = 1;  snprintf(settings.domoticz_host, sizeof settings.domoticz_host, "%s", hp);
+    settings.hue_enabled = 1;      snprintf(settings.hue_host, sizeof settings.hue_host, "%s", hp);
+    snprintf(settings.hue_user, sizeof settings.hue_user, "nettestuser");
+    settings.enable_p1_elec = 1;   snprintf(settings.p1_elec_host, sizeof settings.p1_elec_host, "%s", hp);
+    settings.enable_p1_water = 1;  snprintf(settings.p1_water_host, sizeof settings.p1_water_host, "%s", hp);
+    snprintf(settings.toonwater_host, sizeof settings.toonwater_host, "%s", hp);
+    snprintf(url, sizeof url, "http://%s/feed.ics", hp);
+    settings.calendar_enabled = 1; snprintf(settings.calendar_ics_url, sizeof settings.calendar_ics_url, "%s", url);
+    settings.show_dim_waste = 1;   snprintf(settings.waste_ics_url, sizeof settings.waste_ics_url, "%s", url);
+    snprintf(url, sizeof url, "http://%s/news.rss", hp);
+    settings.news_enabled = 1;     snprintf(settings.news_rss_url, sizeof settings.news_rss_url, "%s", url);
+    settings.telegram_enabled = 1; snprintf(settings.telegram_token, sizeof settings.telegram_token, "123456:nettest");
+}
+static int sim_nettest(const char * mode) {
+    extern int sim_no_restart;
+    extern int ha_start(void), domoticz_start(void), homey_start(void), hue_start(void), news_start(void),
+               buienradar_rain_start(void), calendar_start(void);
+    const char * port = getenv("NET_PORT");
+    if (!mode) mode = getenv("NET_BAD_MODE") ? getenv("NET_BAD_MODE") : "?";
+    if (!port) { fprintf(stderr, "[nettest] needs NET_PORT (run scripts/net_broken.sh)\n"); return 1; }
+    char hp[32]; snprintf(hp, sizeof hp, "127.0.0.1:%s", port);
+    sim_no_restart = 1;
+    lg_begin();
+    nt_point_at(hp);
+    ui_init(); nt_pump(60, "start");
+    /* the pollers, as main.c starts them */
+    homewizard_start(); ha_start(); domoticz_start(); homey_start(); hue_start();
+    weather_start(); buienradar_rain_start(); waste_ensure_started(); news_start(); calendar_start(); telegram_start();
+    lg_check("start");
+    int opened = 0, slow_open = 0;
+    double t_end = nt_now_ms() + 20000;
+    for (int round = 0; nt_now_ms() < t_end || round == 0; round++) {
+        ui_go_home(); nt_pump(150, "home");
+        for (int i = 0; i < N_SCREENS; i++) {
+            if (!strcmp(SCREENS[i].name, "dim") && round == 0) {
+                lv_obj_t * s = SCREENS[i].fn();
+                if (s && s != lv_scr_act()) lv_scr_load(s);
+                nt_pump(150, "dim");
+                ui_go_home(); nt_pump(10, "home");
+            }
+            if (!(SCREENS[i].flags & SCR_WINDOW) || round > 0) continue;
+            double t = nt_now_ms();
+            screen_settings_close_modals(); ui_go_home(); pump(5);
+            if (SCREENS[i].prep) SCREENS[i].prep();
+            lv_obj_t * s = SCREENS[i].fn();             /* building the window: a fetch in here stops the screen */
+            if (s && s != lv_scr_act()) ui_push(s);
+            double built = nt_now_ms() - t;
+            if (built > 1500) {
+                slow_open++;
+                fprintf(stderr, "[nettest] FAIL %s: opening %s took %.1f s (the screen stood still)\n", mode, SCREENS[i].name, built / 1000);
+            }
+            nt_pump(40, SCREENS[i].name);
+            opened++;
+            lg_check(SCREENS[i].name);
+            tt_close_by_x(); nt_pump(5, SCREENS[i].name);
+        }
+        lg_check("home");
+    }
+    int bad = lg_end();
+    int hung = nt_worst > 1500;
+    if (hung) fprintf(stderr, "[nettest] FAIL %s: the screen stood still for %.1f s (in %s)\n", mode, nt_worst / 1000, nt_worst_where);
+    fprintf(stderr, "[nettest] %s: %d windows opened, longest frame %.0f ms (%s), %d slow opens, %d warnings in the log\n",
+            mode, opened, nt_worst, nt_worst_where, slow_open, bad);
+    return hung || slow_open || bad ? 1 : 0;
+}
+
 int main(int argc, char ** argv) {
     signal(SIGINT, sim_signal_handler);
     signal(SIGTERM, sim_signal_handler);
@@ -5899,6 +6334,9 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "keytest")) return sim_keytest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "logtest")) return sim_logtest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "savetest")) return sim_savetest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "timetest")) return sim_timetest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "nettest")) return sim_nettest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "layouttest")) return sim_layouttest(argc > 2 ? argv[2] : NULL);
     /* `toonui-sim addlist <dir>`: the "+ Tegel" list of the home and the dim editor, as pictures. */
     if (!strcmp(mode, "addlist")) {

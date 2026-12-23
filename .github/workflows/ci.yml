@@ -13,6 +13,8 @@
 #     the app's threads fails the pipeline.
 #   - taptest / keytest / logtest: greyed controls take no tap, every text field gets a working
 #     keyboard above it, and LVGL logs no warning while the windows are used.
+#   - savetest / time edges / broken network: what a window shows survives a restart; the clock and date
+#     across midnight, summer time, New Year and a leap day; no crash or frozen screen on broken answers.
 #   - layout check: text must not overlap, be cut off or fill its button on Toon 1
 #     and Toon 2 geometry, Dutch and English, dark and light. Known findings are
 #     in scripts/ui_check_allow.txt (the list may only shrink).
@@ -47,7 +49,8 @@ jobs:
         run: |
           for f in install.sh scripts/inittab_edit.sh scripts/ui_launcher.sh \
                    scripts/companion_gate.sh scripts/ot_mode_switch.sh \
-                   toonvnc.sh scripts/integrations-install.sh; do
+                   toonvnc.sh scripts/integrations-install.sh \
+                   scripts/time_edges.sh scripts/net_broken.sh; do
             sh -n "$f" && echo "ok   $f"
           done
 
@@ -376,6 +379,42 @@ jobs:
       - name: make test
         working-directory: lvgl_ui_recovered/src
         run: make test
+
+  sim-edges:
+    # What a user meets after the screen: a restart (savetest), the clock at midnight, summer time, New Year and a
+    # leap day (scripts/time_edges.sh, libfaketime), and broken answers from every integration
+    # (scripts/net_broken.sh: a fake /usr/bin/curl in its own mount namespace and a local server). Own job, so the
+    # soak job does not get longer.
+    name: Simulator (restart, time edges, broken network; ASan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Install host packages
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update -qq -o Acquire::Retries=3 &&
+            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 libx11-dev faketime && exit 0
+            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
+          done
+          exit 1
+      - name: Build sim (ASan)
+        working-directory: lvgl_ui_recovered/src
+        run: >
+          make TARGET=sim -j"$(nproc)"
+          SAN="-fsanitize=address -fno-omit-frame-pointer -g"
+          BUILDDIR=../build-sim-asan OUT=toonui-sim-asan
+      - name: Settings survive a restart (ASan)
+        # every Settings window: change everything, close, restart (reload toonui.cfg), the window shows the same
+        run: |
+          for l in nl en; do
+            TOONUI_DATA_DIR="$(mktemp -d)" SIM_ANIM=0 SIM_LANG=$l lvgl_ui_recovered/build-sim-asan/toonui-sim-asan savetest
+          done
+      - name: Time edges (ASan)
+        run: sh scripts/time_edges.sh lvgl_ui_recovered/build-sim-asan/toonui-sim-asan
+      - name: Broken network answers (ASan)
+        run: sh scripts/net_broken.sh lvgl_ui_recovered/build-sim-asan/toonui-sim-asan
 
   tsan:
     # ThreadSanitizer reports data races between the app's threads (HTTP,
