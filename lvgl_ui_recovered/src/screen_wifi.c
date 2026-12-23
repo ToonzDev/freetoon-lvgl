@@ -116,15 +116,15 @@ void wifi_tile_refresh(void) {
 int wifi_tile_summary(char * caption, size_t cn, char * word, size_t wn) {
     if (!g_status_known) return -1;
     if (!g_cur_ssid[0] && !g_cur_ip[0]) {
-        snprintf(word, wn, "%s", tr("niet verbonden", "not connected"));
+        snprintf(word, wn, "%s", tr("uit", "off"));
         snprintf(caption, cn, "%s", tr("tik om te verbinden", "tap to connect"));
         return 3;
     }
     snprintf(caption, cn, "%s, %d %%", g_cur_ssid[0] ? g_cur_ssid : "WiFi", g_cur_quality < 0 ? 0 : g_cur_quality);
     hy_fold_text(caption);
     if (g_cur_quality >= 0 && g_cur_quality < 25) { snprintf(word, wn, "%s", tr("zwak", "weak")); return 2; }
-    if (g_internet == 0)                          { snprintf(word, wn, "%s", tr("geen internet", "no internet")); return 2; }
-    snprintf(word, wn, "%s", tr("verbonden", "connected"));
+    if (g_internet == 0)                          { snprintf(word, wn, "%s", tr("offline", "offline")); return 2; }
+    snprintf(word, wn, "%s", tr("ok", "ok"));
     return 1;
 }
 

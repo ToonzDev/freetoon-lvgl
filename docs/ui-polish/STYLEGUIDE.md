@@ -173,9 +173,10 @@ Rules:
    is never out of date.
 4. **A function that is always there has no on / off but a condition (22 Dec 2026, the WiFi tile).** It shows one word in
    the colour of its state, `ui_state_marker_text()` and later `ui_state_marker_set()` in `ui_state.c`: green `UI_STATE_ON`
-   ("verbonden"), amber `UI_STATE_WARN` ("zwak", "geen internet"), red `UI_STATE_BAD` ("niet verbonden"). The caption says
-   what is useful in the state ("Huis-5G, 82 %", "tik om te verbinden"). No marker until the state is known. Add a new state
-   to `ui_state.c`, not per screen.
+   ("ok"), amber `UI_STATE_WARN` ("zwak", "offline": connected, no internet), red `UI_STATE_BAD` ("uit": not connected).
+   The word is short, as short as "aan" / "uit", so it does not run into the title of a Toon 1 tile; the caption says what is
+   useful in the state ("Huis-5G, 82 %", "tik om te verbinden"). No marker until the state is known. Add a new state to
+   `ui_state.c`, not per screen.
 5. A new list that needs this calls `ui_state_marker()`; never draw your own "aan" / "uit".
 
 ## 8. Checklist for a new or changed screen
