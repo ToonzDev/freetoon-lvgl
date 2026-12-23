@@ -4625,6 +4625,952 @@ static int sim_noscrolltest(void) {
     return fail ? 1 : 0;
 }
 
+/* ===== taptest, keytest, logtest: the UI as a finger and the log see it =====
+ * They share these helpers and the closetest ones above (ct_tap, ct_top_x). Every test opens each Settings
+ * window and full-screen page, as closetest does, and exits 1 on a failure. */
+extern void kb_hide(void);
+
+/* LVGL prints its warnings and errors with printf (LV_LOG_PRINTF). While a test runs, stdout goes to a temporary
+ * file; lg_check() reads what was printed since the last call and counts the "[Warn]" and "[Error]" lines. A
+ * warning that is known and harmless goes in lg_known[] with the reason, so the list may only shrink. */
+static const struct { const char * part; const char * why; } lg_known[] = {
+    { "", NULL },
+};
+static FILE * lg_f;
+static int lg_real = -1, lg_bad, lg_quiet;
+static off_t lg_off;
+static void lg_begin(void) {
+    fflush(stdout);
+    lg_real = dup(1);
+    lg_f = tmpfile();
+    if (lg_f && lg_real >= 0) dup2(fileno(lg_f), 1);
+    lg_off = 0; lg_bad = 0;
+}
+static void lg_check(const char * what) {
+    struct stat st;
+    if (!lg_f) return;
+    fflush(stdout);
+    if (fstat(fileno(lg_f), &st) || st.st_size <= lg_off) return;
+    size_t len = (size_t)(st.st_size - lg_off);
+    char * buf = malloc(len + 1);
+    if (!buf) return;
+    ssize_t got = pread(fileno(lg_f), buf, len, lg_off);
+    buf[got > 0 ? got : 0] = 0;
+    lg_off = st.st_size;
+    for (char * p = buf, * e; *p; p = e) {
+        e = strchr(p, '\n');
+        if (e) *e++ = 0; else e = p + strlen(p);
+        if (strncmp(p, "[Warn]", 6) && strncmp(p, "[Error]", 7)) continue;
+        int known = 0;
+        for (size_t k = 0; k < sizeof lg_known / sizeof lg_known[0]; k++)
+            if (lg_known[k].why && strstr(p, lg_known[k].part)) known = 1;
+        if (known) continue;
+        lg_bad++;
+        if (!lg_quiet) fprintf(stderr, "[log] FAIL %s: %s\n", what, p);
+    }
+    free(buf);
+}
+static int lg_end(void) {                              /* back to the real stdout; the number of bad lines */
+    if (!lg_f) return 0;
+    fflush(stdout);
+    if (getenv("SIM_TEST_VERBOSE")) {                  /* everything the test printed, for a look at it */
+        char b[4096]; size_t n; rewind(lg_f);
+        while ((n = fread(b, 1, sizeof b, lg_f)) > 0) if (write(lg_real, b, n) < 0) break;
+    }
+    dup2(lg_real, 1); close(lg_real);
+    fclose(lg_f); lg_f = NULL; lg_real = -1;
+    return lg_bad;
+}
+
+static int tt_wanted(int i, const char * only) {       /* the same screens as closetest */
+    int overlay = !strcmp(SCREENS[i].name, "waste") || !strcmp(SCREENS[i].name, "calendar");
+    if (!(SCREENS[i].flags & SCR_WINDOW) && !overlay) return 0;
+    if (only && strcmp(only, SCREENS[i].name)) return 0;
+    if (overlay && SCREENS[i].fn == sim_calendar_create) return 0;   /* the same agenda twice in the table */
+    return 1;
+}
+static void tt_open(int i) {                           /* from home, as on the Toon: home > Settings > window */
+    screen_settings_close_modals();
+    screen_waste_close(); screen_calendar_close();
+    ui_go_home(); pump(20);
+    if (SCREENS[i].prep) SCREENS[i].prep();
+    lv_obj_t * s = SCREENS[i].fn();
+    if (s && s != lv_scr_act()) ui_push(s);
+    pump(40);
+}
+static int tt_close_by_x(void) {                       /* tap the X of the top page; pages left after 8 taps */
+    int pages = 0, n = 0;
+    lv_obj_t * X;
+    while ((X = ct_top_x(&pages)) != NULL && n < 8) {
+        lv_area_t a; lv_obj_get_coords(X, &a);
+        ct_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+        pump(10);
+        n++;
+    }
+    ct_top_x(&pages);
+    return pages;
+}
+/* Is o on the screen, and where would a finger hit it? The centre must lie inside every parent too: a control
+ * scrolled out of its window is under the header or the keyboard, and a tap there is not a tap on it. */
+static int tt_shown(lv_obj_t * o, int * cx, int * cy) {
+    lv_area_t a; lv_obj_get_coords(o, &a);
+    int x = (a.x1 + a.x2) / 2, y = (a.y1 + a.y2) / 2;
+    if (a.x2 <= a.x1 || a.y2 <= a.y1 || x < 0 || y < 0 || x >= DISP_HOR || y >= DISP_VER) return 0;
+    for (lv_obj_t * p = o; p; p = lv_obj_get_parent(p)) {
+        lv_area_t pa;
+        if (lv_obj_has_flag(p, LV_OBJ_FLAG_HIDDEN)) return 0;
+        lv_obj_get_coords(p, &pa);
+        if (x < pa.x1 || x > pa.x2 || y < pa.y1 || y > pa.y2) return 0;
+    }
+    if (cx) *cx = x;
+    if (cy) *cy = y;
+    return 1;
+}
+#define TT_MAX 96
+typedef struct { lv_obj_t * o[TT_MAX]; int n; } tt_list_t;
+enum { TT_OFF, TT_SWITCH, TT_TEXTAREA };
+/* An invisible tap catcher over a switched-off block: floating, clickable, empty, at least as wide as its parent.
+ * Both ui_form_enable() (a block greyed by its own switch) and the header switch of ui_page make one. */
+static int tt_is_blocker(lv_obj_t * o) {
+    lv_obj_t * p = lv_obj_get_parent(o);
+    return p && lv_obj_has_flag(o, LV_OBJ_FLAG_FLOATING) && lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) &&
+           lv_obj_get_child_cnt(o) == 0 && lv_obj_get_width(o) >= lv_obj_get_width(p);
+}
+/* Drawn greyed out: the control or a parent is see-through (both gates set 40 %), or LV_STATE_DISABLED. This is
+ * what the user sees, so a greyed control that still reacts is a fault whatever made it grey. */
+static int tt_greyed(lv_obj_t * o) {
+    for (int depth = 0; o && depth < 10; depth++, o = lv_obj_get_parent(o)) {
+        if (lv_obj_has_state(o, LV_STATE_DISABLED)) return 1;
+        if (lv_obj_get_style_opa(o, LV_PART_MAIN) <= LV_OPA_50) return 1;
+    }
+    return 0;
+}
+static void tt_why_grey(lv_obj_t * o, char * buf, size_t n) {   /* for a report: which parent greys it, how */
+    for (int depth = 0; o && depth < 10; depth++, o = lv_obj_get_parent(o)) {
+        if (lv_obj_has_state(o, LV_STATE_DISABLED)) { snprintf(buf, n, "disabled, %d up", depth); return; }
+        if (lv_obj_get_style_opa(o, LV_PART_MAIN) <= LV_OPA_50) {
+            snprintf(buf, n, "opa %d, %d up", (int)lv_obj_get_style_opa(o, LV_PART_MAIN), depth); return;
+        }
+    }
+    snprintf(buf, n, "?");
+}
+/* Is o the top thing at its middle? A tap there reaches o, a child of o, or a blocker over it. Anything else
+ * (another window or a popup over it) means o is out of the finger's reach and not this test's business. */
+static int tt_on_top(lv_obj_t * o) {
+    int x, y;
+    if (!tt_shown(o, &x, &y)) return 0;
+    lv_point_t pt = { (lv_coord_t)x, (lv_coord_t)y };
+    lv_obj_t * h = lv_indev_search_obj(lv_layer_top(), &pt);
+    if (!h) h = lv_indev_search_obj(lv_scr_act(), &pt);
+    if (!h) return 0;
+    if (tt_is_blocker(h)) {                              /* the blocker must lie over o: in o's own window */
+        for (lv_obj_t * p = o; p; p = lv_obj_get_parent(p)) if (p == lv_obj_get_parent(h)) return 1;
+        return 0;
+    }
+    for (lv_obj_t * p = h; p; p = lv_obj_get_parent(p)) if (p == o) return 1;
+    return 0;
+}
+static void tt_collect(lv_obj_t * o, int kind, tt_list_t * L) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || L->n >= TT_MAX) return;
+    int off = tt_greyed(o), hit = 0;
+    if (kind == TT_OFF)         hit = off && lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) && !tt_is_blocker(o);
+    else if (kind == TT_SWITCH) hit = !off && lv_obj_check_type(o, &lv_switch_class);
+    else                        hit = !off && lv_obj_check_type(o, &lv_textarea_class) && lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    if (hit && tt_on_top(o)) L->o[L->n++] = o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) tt_collect(lv_obj_get_child(o, i), kind, L);
+}
+static void tt_collect_all(int kind, tt_list_t * L) {  /* the screen, then what lies over it */
+    L->n = 0;
+    tt_collect(lv_scr_act(), kind, L);
+    tt_collect(lv_layer_top(), kind, L);
+}
+/* A name for a report: the first text in o, else in the rows around it. */
+static const char * tt_label_in(lv_obj_t * o) {
+    if (lv_obj_check_type(o, &lv_label_class)) return lv_label_get_text(o);
+    if (lv_obj_check_type(o, &lv_textarea_class)) return NULL;   /* its text is what was typed, not its name */
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        const char * t = tt_label_in(lv_obj_get_child(o, i));
+        if (t && t[0]) return t;
+    }
+    return NULL;
+}
+static const char * tt_name(lv_obj_t * o) {
+    for (int up = 0; o && up < 3; up++, o = lv_obj_get_parent(o)) {
+        const char * t = tt_label_in(o);
+        if (t && t[0]) return t;
+    }
+    return "?";
+}
+/* What a tap on a switched-off control may not change: every state, text, slider value and the settings. Labels
+ * stay out: a clock or a counter changes without a tap. */
+static uint32_t tt_hash(uint32_t h, const void * p, size_t n) {
+    const unsigned char * b = (const unsigned char *)p;
+    while (n--) { h ^= *b++; h *= 16777619u; }
+    return h;
+}
+static uint32_t tt_sig_obj(lv_obj_t * o, uint32_t h) {
+    uint32_t st = (uint32_t)lv_obj_get_state(o) & LV_STATE_CHECKED;
+    h = tt_hash(h, &st, sizeof st);
+    if (lv_obj_check_type(o, &lv_textarea_class)) { const char * t = lv_textarea_get_text(o); h = tt_hash(h, t, strlen(t)); }
+    else if (lv_obj_check_type(o, &lv_slider_class)) { int v = lv_slider_get_value(o); h = tt_hash(h, &v, sizeof v); }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) h = tt_sig_obj(lv_obj_get_child(o, i), h);
+    return h;
+}
+static uint32_t tt_sig(void) {
+    uint32_t h = 2166136261u;
+    lv_obj_t * scr = lv_scr_act();
+    h = tt_hash(h, &scr, sizeof scr);
+    h = tt_sig_obj(scr, h);
+    h = tt_sig_obj(lv_layer_top(), h);
+    return tt_hash(h, &settings, sizeof settings);
+}
+/* The parts of tt_sig() one by one, so a failure can say what changed. */
+typedef struct { lv_obj_t * scr; uint32_t scr_h, top_h, set_h; uint32_t top_n; } tt_parts_t;
+static void tt_parts(tt_parts_t * p) {
+    p->scr = lv_scr_act();
+    p->scr_h = tt_sig_obj(p->scr, 2166136261u);
+    p->top_h = tt_sig_obj(lv_layer_top(), 2166136261u);
+    p->set_h = tt_hash(2166136261u, &settings, sizeof settings);
+    p->top_n = lv_obj_get_child_cnt(lv_layer_top());
+}
+static const char * tt_what_changed(const tt_parts_t * a, const tt_parts_t * b) {
+    if (a->scr != b->scr) return "another screen opened";
+    if (a->top_n != b->top_n) return "a window or popup opened or closed";
+    if (a->set_h != b->set_h) return "a setting changed";
+    if (a->top_h != b->top_h || a->scr_h != b->scr_h) return "a switch, field or slider changed";
+    return "the UI restarted";
+}
+static const char * tt_hit_name(int x, int y) {         /* what LVGL hands the tap to */
+    lv_point_t pt = { (lv_coord_t)x, (lv_coord_t)y };
+    lv_obj_t * o = lv_indev_search_obj(lv_layer_top(), &pt);
+    if (!o) o = lv_indev_search_obj(lv_scr_act(), &pt);
+    if (!o) return "nothing";
+    if (tt_is_blocker(o)) return "the blocker";
+    return lv_obj_check_type(o, &lv_btn_class) ? "a button" : lv_obj_check_type(o, &lv_label_class) ? "a label" :
+           lv_obj_check_type(o, &lv_textarea_class) ? "a text field" : lv_obj_check_type(o, &lv_switch_class) ? "a switch" :
+           lv_obj_check_type(o, &lv_slider_class) ? "a slider" : "a container";
+}
+
+/* `taptest [window]`: a greyed-out control takes no tap. In every window, each clickable control drawn greyed
+ * out (by its block's switch through ui_form_enable(), by the header switch, or disabled) is tapped in its middle;
+ * nothing may change: no state, text, slider value or setting, and no restart.
+ * Most blocks are off in only one state of the window, so the run is repeated once per switch with that switch
+ * flipped by a tap. A new window with a greyed block is covered here without a line of test code. */
+static int sim_taptest(const char * only) {
+    extern int sim_no_restart, sim_restarts;
+    static unsigned char saved[sizeof settings];
+    int n = 0, fail = 0, offs = 0;
+    sim_no_restart = 1;
+    lg_begin();
+    ui_init(); pump(60);
+    memcpy(saved, &settings, sizeof settings);
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (!tt_wanted(i, only)) continue;
+        for (int k = -1; ; k++) {                          /* k = -1: as it opens; k >= 0: after a tap on switch k */
+            char how[80] = "as opened";
+            tt_list_t L;
+            memcpy(&settings, saved, sizeof settings);
+            tt_open(i);
+            if (k >= 0) {
+                tt_collect_all(TT_SWITCH, &L);
+                if (k >= L.n) break;
+                int x, y, r0 = sim_restarts;
+                snprintf(how, sizeof how, "after switch %d (%.30s)", k, tt_name(L.o[k]));
+                tt_shown(L.o[k], &x, &y);
+                ct_tap(x, y); pump(20);
+                if (sim_restarts != r0) continue;           /* the UI restarts: nothing left to look at */
+            }
+            tt_collect_all(TT_OFF, &L);
+            for (int j = 0; j < L.n; j++) {
+                int x, y, r0 = sim_restarts;
+                if (!lv_obj_is_valid(L.o[j])) break;        /* an earlier tap rebuilt the window: reported there */
+                if (!tt_shown(L.o[j], &x, &y)) continue;
+                uint32_t before = tt_sig();
+                const char * nm = tt_name(L.o[j]);
+                char nmbuf[48]; snprintf(nmbuf, sizeof nmbuf, "%.40s", nm);
+                pump(15);                                   /* control: a window that changes by itself (a load that
+                                                             * finishes) proves nothing about a tap */
+                if (tt_sig() != before) {
+                    if (getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[taptest] skip %s %s: \"%s\" changes without a tap\n", SCREENS[i].name, how, nmbuf);
+                    continue;
+                }
+                tt_parts_t pa, pb;
+                tt_parts(&pa);
+                const char * hit = tt_hit_name(x, y);
+                ct_tap(x, y); pump(15);
+                n++; offs++;
+                if (sim_restarts == r0 && tt_sig() != before && !strcmp(hit, "the blocker")) {
+                    /* the blocker has no event handler and does not bubble: the tap ended there, so the change
+                     * is the window itself (Afval finishing its load on Toon 1) */
+                    if (getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[taptest] skip %s %s: \"%s\" changed by itself\n", SCREENS[i].name, how, nmbuf);
+                    break;
+                }
+                if (sim_restarts != r0 || tt_sig() != before) {
+                    fail++;
+                    tt_parts(&pb);
+                    char why[40] = "?";
+                    if (lv_obj_is_valid(L.o[j])) tt_why_grey(L.o[j], why, sizeof why);
+                    fprintf(stderr, "[taptest] FAIL %s %s: a tap on the greyed \"%s\" (%d,%d, %s, hits %s): %s\n",
+                            SCREENS[i].name, how, nmbuf, x, y, why, hit, tt_what_changed(&pa, &pb));
+                    break;                                  /* the state is not what the next tap expects */
+                } else if (getenv("SIM_TEST_VERBOSE"))
+                    fprintf(stderr, "[taptest] ok   %s %s: \"%s\"\n", SCREENS[i].name, how, nmbuf);
+            }
+            lg_check(SCREENS[i].name);
+        }
+    }
+    memcpy(&settings, saved, sizeof settings);
+    int bad = lg_end();
+    fprintf(stderr, "[taptest] %d taps on greyed controls, %d failed, %d warnings in the log\n", offs, fail, bad);
+    if (!offs) { fprintf(stderr, "[taptest] FAIL no greyed control found: the test looks at nothing\n"); return 1; }
+    return fail || bad ? 1 : 0;
+}
+
+/* `keytest [window]`: every text field opens the keyboard, stays above it, takes a key, and the keyboard goes
+ * away with the window. For each window, twice: as it opens, and with every switch that is off tapped on (a
+ * field greyed out by its switch is out of reach until then). Fields that take no keyboard are listed in
+ * kt_no_keyboard[] with the reason. */
+static const struct { const char * screen; const char * why; } kt_no_keyboard[] = {
+    { "", NULL },
+};
+static lv_obj_t * kt_find_kb(lv_obj_t * o) {            /* a keyboard that is on the screen now */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_check_type(o, &lv_keyboard_class)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t * r = kt_find_kb(lv_obj_get_child(o, i));
+        if (r) return r;
+    }
+    return NULL;
+}
+static lv_obj_t * kt_any_kb(void) {
+    lv_obj_t * k = kt_find_kb(lv_layer_top());
+    return k ? k : kt_find_kb(lv_scr_act());
+}
+/* Where a finger hits a key that types one character the field accepts: found by its text in the keyboard's
+ * own map and button areas, so a new key layout (the Toon's number pad, LVGL's letters) needs no change here.
+ * *ch is the character. 0 when no key fits. */
+static int kt_key_for(lv_obj_t * kb, lv_obj_t * ta, int * x, int * y, char * ch) {
+    lv_btnmatrix_t * bm = (lv_btnmatrix_t *)kb;
+    const char * acc = lv_textarea_get_accepted_chars(ta);
+    lv_area_t ka; lv_obj_get_coords(kb, &ka);
+    uint16_t id = 0;
+    for (uint16_t m = 0; bm->map_p[m] && bm->map_p[m][0] && id < bm->btn_cnt; m++) {
+        const char * t = bm->map_p[m];
+        if (!strcmp(t, "\n")) continue;
+        if (strlen(t) == 1 && t[0] > ' ' && t[0] < 127 && (!acc || strchr(acc, t[0])) &&
+            !(bm->ctrl_bits[id] & (LV_BTNMATRIX_CTRL_HIDDEN | LV_BTNMATRIX_CTRL_DISABLED))) {
+            lv_area_t a = bm->button_areas[id];
+            *x = ka.x1 + (a.x1 + a.x2) / 2;
+            *y = ka.y1 + (a.y1 + a.y2) / 2;
+            *ch = t[0];
+            return 1;
+        }
+        id++;
+    }
+    return 0;
+}
+static int sim_keytest(const char * only) {
+    extern int sim_no_restart, sim_restarts;
+    static unsigned char saved[sizeof settings];
+    int n = 0, fail = 0, fields = 0;
+    sim_no_restart = 1;
+    lg_begin();
+    ui_init(); pump(60);
+    memcpy(saved, &settings, sizeof settings);
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (!tt_wanted(i, only)) continue;
+        const char * skip = NULL;
+        for (size_t k = 0; k < sizeof kt_no_keyboard / sizeof kt_no_keyboard[0]; k++)
+            if (kt_no_keyboard[k].why && !strcmp(kt_no_keyboard[k].screen, SCREENS[i].name)) skip = kt_no_keyboard[k].why;
+        for (int pass = 0; pass < 2; pass++) {
+            tt_list_t L;
+            memcpy(&settings, saved, sizeof settings);
+            kb_hide();
+            tt_open(i);
+            if (pass == 1) {                                /* every switch that is off, on */
+                for (int j = 0; j < 24; j++) {
+                    int x, y, r0 = sim_restarts;
+                    tt_collect_all(TT_SWITCH, &L);
+                    if (j >= L.n) break;
+                    if (lv_obj_has_state(L.o[j], LV_STATE_CHECKED)) continue;
+                    tt_shown(L.o[j], &x, &y);
+                    ct_tap(x, y); pump(20);
+                    if (sim_restarts != r0) break;
+                }
+            }
+            tt_collect_all(TT_TEXTAREA, &L);
+            for (int j = 0; j < L.n; j++) {
+                lv_obj_t * ta = L.o[j];
+                int x, y;
+                if (!lv_obj_is_valid(ta)) break;
+                kb_hide(); pump(5);                         /* the window scrolls back: look where the field is now */
+                if (!tt_on_top(ta) || !tt_shown(ta, &x, &y)) continue;
+                char nm[48]; snprintf(nm, sizeof nm, "%.40s", tt_name(ta));
+                ct_tap(x, y); pump(40);                     /* the keyboard opens and the field scrolls into view */
+                lv_obj_t * kb = kt_any_kb();
+                n++; fields++;
+                if (!kb) {
+                    if (skip) continue;
+                    fail++;
+                    fprintf(stderr, "[keytest] FAIL %s pass %d: no keyboard after a tap on the field \"%s\"\n", SCREENS[i].name, pass, nm);
+                    continue;
+                }
+                lv_area_t ka, ta_a;
+                lv_obj_get_coords(kb, &ka); lv_obj_get_coords(ta, &ta_a);
+                if (ta_a.y2 > ka.y1 + 2) {
+                    fail++;
+                    fprintf(stderr, "[keytest] FAIL %s pass %d: the field \"%s\" is under the keyboard (bottom %d, keyboard top %d)\n",
+                            SCREENS[i].name, pass, nm, (int)ta_a.y2, (int)ka.y1);
+                    if (getenv("SIM_KEY_SHOT")) {             /* a folder: one picture per failure */
+                        char p[300]; snprintf(p, sizeof p, "%s/key_%s_%d_%d.ppm", getenv("SIM_KEY_SHOT"), SCREENS[i].name, pass, j);
+                        dump_ppm(p);
+                    }
+                }
+                if (lv_keyboard_get_textarea(kb) != ta) {
+                    fail++;
+                    fprintf(stderr, "[keytest] FAIL %s pass %d: the keyboard types in another field than \"%s\"\n", SCREENS[i].name, pass, nm);
+                    continue;
+                }
+                /* a key the field accepts; the text must grow by it (a full field is left alone) */
+                size_t len0 = strlen(lv_textarea_get_text(ta));
+                uint32_t max = lv_textarea_get_max_length(ta);
+                int numeric = lv_keyboard_get_mode(kb) == LV_KEYBOARD_MODE_NUMBER, kx, ky;
+                char ch = 0;
+                n++;
+                if (!kt_key_for(kb, ta, &kx, &ky, &ch)) {
+                    fail++;
+                    fprintf(stderr, "[keytest] FAIL %s pass %d: the %s keyboard has no key the field \"%s\" accepts\n",
+                            SCREENS[i].name, pass, numeric ? "number" : "letter", nm);
+                    continue;
+                }
+                ct_tap(kx, ky); pump(10);
+                if (!(max && len0 >= max) && strlen(lv_textarea_get_text(ta)) <= len0) {
+                    fail++;
+                    fprintf(stderr, "[keytest] FAIL %s pass %d: the key '%c' on the %s keyboard types nothing in \"%s\"\n",
+                            SCREENS[i].name, pass, ch, numeric ? "number" : "letter", nm);
+                } else if (getenv("SIM_TEST_VERBOSE"))
+                    fprintf(stderr, "[keytest] ok   %s pass %d: \"%s\" ('%c', %s keyboard)\n", SCREENS[i].name, pass, nm, ch, numeric ? "number" : "letter");
+            }
+            lg_check(SCREENS[i].name);
+            int pages = tt_close_by_x();
+            kb_hide(); pump(10);
+            n++;
+            if (pages) {
+                fail++;
+                fprintf(stderr, "[keytest] FAIL %s pass %d: %d pages still open after the X\n", SCREENS[i].name, pass, pages);
+            } else if (kt_find_kb(lv_layer_top()) || kt_find_kb(lv_scr_act())) {
+                fail++;
+                fprintf(stderr, "[keytest] FAIL %s pass %d: a keyboard is still on the screen after the window closed\n", SCREENS[i].name, pass);
+            }
+        }
+    }
+    memcpy(&settings, saved, sizeof settings);
+    int bad = lg_end();
+    fprintf(stderr, "[keytest] %d fields, %d checks, %d failed, %d warnings in the log\n", fields, n, fail, bad);
+    if (!fields) { fprintf(stderr, "[keytest] FAIL no text field found: the test looks at nothing\n"); return 1; }
+    return fail || bad ? 1 : 0;
+}
+
+/* `logtest [window]`: LVGL's own warnings and errors. Every window and full-screen page is opened and tapped at
+ * fixed random places (twice, from the same seed as closetest), then the log is read: a "[Warn]" or "[Error]"
+ * line fails the test, with the window it came from. taptest and keytest read the log the same way. */
+static int sim_logtest(const char * only) {
+    extern int sim_no_restart, sim_restarts;
+    static unsigned char saved[sizeof settings];
+    unsigned rng = 12345;
+    int n = 0;
+    sim_no_restart = 1;
+    lg_begin();
+    /* self-check: a warning of our own must be seen, or a "0 warnings" below would mean nothing */
+    lg_quiet = 1;
+    LV_LOG_WARN("logtest self-check");
+    lg_check("self-check");
+    lg_quiet = 0;
+    if (lg_bad != 1) {
+        lg_end();
+        fprintf(stderr, "[logtest] FAIL the log is not read: a test warning was not seen\n");
+        return 1;
+    }
+    lg_bad = 0;
+    ui_init(); pump(60);
+    lg_check("start");
+    memcpy(saved, &settings, sizeof settings);
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (!tt_wanted(i, only)) continue;
+        for (int run = 0; run < 2; run++) {
+            memcpy(&settings, saved, sizeof settings);
+            tt_open(i);
+            lg_check(SCREENS[i].name);                      /* what opening it printed */
+            for (int t = 0; t < 10; t++) {
+                int x, y;
+                rng = rng * 1103515245u + 12345u; x = (int)((rng >> 8) % DISP_HOR);
+                rng = rng * 1103515245u + 12345u; y = (int)((rng >> 8) % DISP_VER);
+                lv_obj_t * X = ct_top_x(NULL);
+                if (X) {                                    /* not the X itself: closing is the step after */
+                    lv_area_t a; lv_obj_get_coords(X, &a);
+                    if (x >= a.x1 - 30 && x <= a.x2 + 30 && y <= a.y2 + 30) continue;
+                }
+                ct_tap(x, y);
+            }
+            pump(30);
+            tt_close_by_x();
+            lg_check(SCREENS[i].name);
+            n++;
+        }
+    }
+    memcpy(&settings, saved, sizeof settings);
+    if (sim_restarts) fprintf(stderr, "[logtest] (%d restart requests from random taps, ignored)\n", sim_restarts);
+    int bad = lg_end();
+    fprintf(stderr, "[logtest] %d windows opened and tapped, %d warnings or errors in the log\n", n, bad);
+    return bad ? 1 : 0;
+}
+
+/* ===== savetest: what a window shows survives a restart =====
+ * `savetest [window]`: per Settings window, from the defaults: every switch is tapped, a key is typed in every text
+ * field, every slider is tapped at 70 %, and the last button of every small button group (ui_form_modes, a choice)
+ * is tapped. The X closes the window (modal_close saves). Then the window is opened and its controls are read (S1);
+ * the settings go back to the defaults and toonui.cfg is loaded again, as after a restart; the window is opened and
+ * read again (S2). S1 must equal S2, and the whole settings_t must be the same as before the reload: a value the
+ * window changed but the file does not keep fails, with the cfg lines that differ. */
+static uint32_t sv_sig_obj(lv_obj_t * o, uint32_t h) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || lv_obj_check_type(o, &lv_keyboard_class)) return h;
+    uint32_t st = (uint32_t)lv_obj_get_state(o) & LV_STATE_CHECKED;
+    h = tt_hash(h, &st, sizeof st);
+    if (lv_obj_check_type(o, &lv_textarea_class)) { const char * t = lv_textarea_get_text(o); h = tt_hash(h, t, strlen(t)); }
+    else if (lv_obj_check_type(o, &lv_slider_class)) { int v = lv_slider_get_value(o); h = tt_hash(h, &v, sizeof v); }
+    else if (lv_obj_check_type(o, &lv_dropdown_class)) { int v = lv_dropdown_get_selected(o); h = tt_hash(h, &v, sizeof v); }
+    else if (lv_obj_check_type(o, &lv_btn_class)) {    /* a selected mode button is painted, not checked */
+        lv_color_t c = lv_obj_get_style_bg_color(o, LV_PART_MAIN);
+        h = tt_hash(h, &c, sizeof c);
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) h = sv_sig_obj(lv_obj_get_child(o, i), h);
+    return h;
+}
+/* The same controls as text, one line each, for a report of what differs. */
+static void sv_desc_obj(lv_obj_t * o, char * buf, size_t cap, size_t * len) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || lv_obj_check_type(o, &lv_keyboard_class)) return;
+    char line[160] = "";
+    const char * nm = tt_name(o);
+    if (lv_obj_check_type(o, &lv_switch_class))
+        snprintf(line, sizeof line, "switch \"%.40s\" %s\n", nm, lv_obj_has_state(o, LV_STATE_CHECKED) ? "on" : "off");
+    else if (lv_obj_check_type(o, &lv_textarea_class))
+        snprintf(line, sizeof line, "field \"%.40s\" = \"%.60s\"\n", nm, lv_textarea_get_text(o));
+    else if (lv_obj_check_type(o, &lv_slider_class))
+        snprintf(line, sizeof line, "slider \"%.40s\" = %d\n", nm, lv_slider_get_value(o));
+    else if (lv_obj_check_type(o, &lv_btn_class))
+        snprintf(line, sizeof line, "button \"%.40s\" colour %06x%s\n", nm,
+                 (unsigned)(lv_color_to32(lv_obj_get_style_bg_color(o, LV_PART_MAIN)) & 0xffffff),
+                 lv_obj_has_state(o, LV_STATE_CHECKED) ? " checked" : "");
+    size_t n = strlen(line);
+    if (n && *len + n < cap) { memcpy(buf + *len, line, n + 1); *len += n; }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) sv_desc_obj(lv_obj_get_child(o, i), buf, cap, len);
+}
+static char sv_d1[16384], sv_d2[16384];
+/* One line per control, and a "\n" first, so a whole line is found as "\n<line>\n". */
+static void sv_desc(char * buf) { size_t len = 1; buf[0] = '\n'; buf[1] = 0; sv_desc_obj(lv_layer_top(), buf, sizeof sv_d1, &len); }
+/* The lines of a that b lacks: printed when scr is given; returned as a count. */
+static int sv_desc_lacks(const char * scr, const char * a, const char * b, const char * what) {
+    int missing = 0;
+    for (const char * p = a + 1; *p; ) {
+        const char * e = strchr(p, '\n'); if (!e) break;
+        char key[200];
+        int n = (int)(e - p);
+        if (n > (int)sizeof key - 3) n = (int)sizeof key - 3;
+        snprintf(key, sizeof key, "\n%.*s\n", n, p);
+        if (!strstr(b, key)) {
+            if (scr && missing < 6) fprintf(stderr, "[savetest]   %s: %s: %.*s\n", scr, what, n, p);
+            missing++;
+        }
+        p = e + 1;
+    }
+    return missing;
+}
+static void sv_desc_diff(const char * scr) {
+    sv_desc_lacks(scr, sv_d1, sv_d2, "only before the restart");
+    sv_desc_lacks(scr, sv_d2, sv_d1, "only after the restart");
+}
+/* The window's controls once it is done loading (Afval fills its card from a list a moment after it opens):
+ * read until three reads in a row agree, at most about 3 s. */
+static uint32_t sv_sig(void) {
+    uint32_t last = sv_sig_obj(lv_layer_top(), 2166136261u);
+    for (int same = 0, k = 0; same < 2 && k < 30; k++) {
+        pump(5);
+        uint32_t s = sv_sig_obj(lv_layer_top(), 2166136261u);
+        same = s == last ? same + 1 : 0;
+        last = s;
+    }
+    return last;
+}
+/* A button in a small group of buttons only (ui_form_modes / ui_form_choice): its last one. */
+static int sv_group_last(lv_obj_t * b) {
+    lv_obj_t * p = lv_obj_get_parent(b);
+    uint32_t n = p ? lv_obj_get_child_cnt(p) : 0, btns = 0;
+    if (n < 2 || n > 5) return 0;
+    for (uint32_t i = 0; i < n; i++) if (lv_obj_check_type(lv_obj_get_child(p, i), &lv_btn_class)) btns++;
+    return btns == n && lv_obj_get_child(p, n - 1) == b;
+}
+static void sv_collect(lv_obj_t * o, int kind, tt_list_t * L) {   /* 0 slider, 1 last button of a group */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || L->n >= TT_MAX) return;
+    int hit = kind == 0 ? lv_obj_check_type(o, &lv_slider_class)
+                        : lv_obj_check_type(o, &lv_btn_class) && sv_group_last(o);
+    if (hit && !tt_greyed(o) && tt_on_top(o)) L->o[L->n++] = o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) sv_collect(lv_obj_get_child(o, i), kind, L);
+}
+static void sv_change_all(void) {
+    extern int sim_restarts;
+    tt_list_t L;
+    int x, y;
+    for (int j = 0; j < 24; j++) {                      /* switches: re-read each time, a tap may rebuild the window */
+        tt_collect_all(TT_SWITCH, &L);
+        if (j >= L.n) break;
+        int r0 = sim_restarts;
+        if (!tt_shown(L.o[j], &x, &y)) continue;
+        ct_tap(x, y); pump(20);
+        if (sim_restarts != r0) return;
+    }
+    for (int j = 0; j < 24; j++) {                      /* groups of buttons: the last choice */
+        L.n = 0; sv_collect(lv_layer_top(), 1, &L);
+        if (j >= L.n) break;
+        if (!tt_shown(L.o[j], &x, &y)) continue;
+        ct_tap(x, y); pump(20);
+    }
+    for (int j = 0; j < 12; j++) {                      /* sliders: at 70 % of their width */
+        L.n = 0; sv_collect(lv_layer_top(), 0, &L);
+        if (j >= L.n) break;
+        lv_area_t a; lv_obj_get_coords(L.o[j], &a);
+        ct_tap(a.x1 + (a.x2 - a.x1) * 7 / 10, (a.y1 + a.y2) / 2); pump(20);
+    }
+    for (int j = 0; j < 24; j++) {                      /* text fields: one key; the next tap (or the X) ends the field */
+        tt_collect_all(TT_TEXTAREA, &L);
+        if (j >= L.n) break;
+        lv_obj_t * ta = L.o[j];
+        kb_hide(); pump(5);
+        if (!tt_on_top(ta) || !tt_shown(ta, &x, &y)) continue;
+        ct_tap(x, y); pump(30);
+        lv_obj_t * kb = kt_any_kb();
+        int kx, ky; char ch;
+        if (kb && lv_keyboard_get_textarea(kb) == ta && kt_key_for(kb, ta, &kx, &ky, &ch)) { ct_tap(kx, ky); pump(10); }
+    }
+    kb_hide(); pump(5);
+}
+static char * sv_read_cfg(void) {                      /* toonui.cfg as one string (malloc), or NULL */
+    char p[300]; snprintf(p, sizeof p, "%s/toonui.cfg", getenv("TOONUI_DATA_DIR") ? getenv("TOONUI_DATA_DIR") : ".");
+    FILE * f = fopen(p, "r");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
+    char * b = malloc((size_t)n + 1);
+    if (b) { size_t got = fread(b, 1, (size_t)n, f); b[got] = 0; }
+    fclose(f);
+    return b;
+}
+static void sv_report_cfg_diff(const char * scr, const char * a, const char * b) {   /* lines of a that b lacks */
+    int shown = 0;
+    for (const char * p = a; p && *p && shown < 6; ) {
+        const char * e = strchr(p, '\n'); size_t n = e ? (size_t)(e - p) : strlen(p);
+        int found = 0;
+        for (const char * q = b; q && *q; ) {
+            const char * qe = strchr(q, '\n'); size_t qn = qe ? (size_t)(qe - q) : strlen(q);
+            if (qn == n && !memcmp(p, q, n)) { found = 1; break; }
+            q = qe ? qe + 1 : q + qn;
+        }
+        if (!found) { fprintf(stderr, "[savetest]   %s: before the restart \"%.*s\"\n", scr, (int)(n > 120 ? 120 : n), p); shown++; }
+        p = e ? e + 1 : p + n;
+    }
+}
+/* Bytes k..e differ only behind the end of a string: "wireless" became "off" in memory ("off\0less"), the file
+ * has "off" and the reload leaves the defaults' zeros behind it. Nobody reads those bytes. Seen as: the byte before
+ * the range is a 0 in both, and both sides are text or 0. An int that changed is not text (1 is 0x01). */
+static int sv_string_tail(const unsigned char * a, const unsigned char * b, size_t k, size_t e) {
+    if (k == 0 || a[k - 1] != 0 || b[k - 1] != 0) return 0;
+    for (size_t j = k; j <= e; j++) {
+        if (a[j] && (a[j] < 0x20 || a[j] > 0x7e)) return 0;
+        if (b[j] && (b[j] < 0x20 || b[j] > 0x7e)) return 0;
+    }
+    return 1;
+}
+/* Fields that come back on purpose as another value with the same meaning, with the reason. The list may only
+ * shrink. */
+static const struct { size_t off, len; const char * name, * why; } sv_derived[] = {
+    { offsetof(settings_t, notify_quiet_on), sizeof settings.notify_quiet_on, "notify_quiet_on",
+      "-1 (never chosen) is saved as what it means: on when the two times differ" },
+};
+static const char * sv_derived_name(size_t k, size_t e) {
+    for (size_t i = 0; i < sizeof sv_derived / sizeof sv_derived[0]; i++)
+        if (k >= sv_derived[i].off && e < sv_derived[i].off + sv_derived[i].len) return sv_derived[i].name;
+    return NULL;
+}
+static int sv_same(const unsigned char * a, const unsigned char * b, size_t n) {
+    for (size_t k = 0; k < n; k++) {
+        if (a[k] == b[k]) continue;
+        size_t e = k; while (e + 1 < n && a[e + 1] != b[e + 1]) e++;
+        if (!sv_string_tail(a, b, k, e) && !sv_derived_name(k, e)) return 0;
+        k = e;
+    }
+    return 1;
+}
+static int sim_savetest(const char * only) {
+    extern int sim_no_restart;
+    static unsigned char D[sizeof settings], A[sizeof settings];
+    int n = 0, fail = 0, changed = 0;
+    sim_no_restart = 1;
+    if (!getenv("TOONUI_DATA_DIR")) { fprintf(stderr, "[savetest] needs TOONUI_DATA_DIR (it writes toonui.cfg)\n"); return 1; }
+    lg_begin();
+    ui_init(); pump(60);
+    memcpy(D, &settings, sizeof settings);
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (!(SCREENS[i].flags & SCR_WINDOW) || (only && strcmp(only, SCREENS[i].name))) continue;
+        memcpy(&settings, D, sizeof settings);
+        settings_save();
+        tt_open(i);
+        sv_change_all();
+        tt_close_by_x(); pump(20);                      /* modal_close saves */
+        /* read back after one more open: a sim window may set a setting while it opens (win_sound_on), and the
+         * close saves that too, so this is the state the restart has to bring back */
+        tt_open(i); (void)sv_sig(); sv_desc(sv_d1); tt_close_by_x(); pump(20);
+        memcpy(A, &settings, sizeof settings);
+        char * f1 = sv_read_cfg();
+        memcpy(&settings, D, sizeof settings);          /* a restart: the defaults, then the file */
+        settings_load();
+        int same = sv_same(A, (const unsigned char *)&settings, sizeof settings);
+        tt_open(i); (void)sv_sig(); sv_desc(sv_d2); tt_close_by_x(); pump(20);
+        /* the same controls with the same values; their order may differ (Afval fills its list as it loads) */
+        int shown = sv_desc_lacks(NULL, sv_d1, sv_d2, NULL) == 0 && sv_desc_lacks(NULL, sv_d2, sv_d1, NULL) == 0;
+        n++;
+        if (memcmp(A, D, sizeof settings)) changed++;
+        if (!shown || !same) {
+            fail++;
+            fprintf(stderr, "[savetest] FAIL %s: %s after a restart\n", SCREENS[i].name,
+                    !shown ? "the window shows other values" : "a setting has another value");
+            if (!shown) sv_desc_diff(SCREENS[i].name);
+            if (!same) {                                /* where, as byte ranges of settings_t, and the cfg lines */
+                const unsigned char * b = (const unsigned char *)&settings;
+                int r = 0;
+                for (size_t k = 0; k < sizeof settings && r < 4; k++) {
+                    if (A[k] == b[k]) continue;
+                    size_t e = k; while (e + 1 < sizeof settings && A[e + 1] != b[e + 1]) e++;
+                    if (sv_string_tail(A, b, k, e) || sv_derived_name(k, e)) { k = e; continue; }
+                    fprintf(stderr, "[savetest]   %s: settings_t bytes %zu..%zu differ\n", SCREENS[i].name, k, e);
+                    k = e; r++;
+                }
+                char * f2 = NULL;
+                settings_save(); f2 = sv_read_cfg();
+                if (f1 && f2) sv_report_cfg_diff(SCREENS[i].name, f1, f2);
+                free(f2);
+            }
+        } else if (getenv("SIM_TEST_VERBOSE"))
+            fprintf(stderr, "[savetest] ok   %s%s\n", SCREENS[i].name, memcmp(A, D, sizeof settings) ? "" : " (changed nothing)");
+        free(f1);
+        lg_check(SCREENS[i].name);
+    }
+    memcpy(&settings, D, sizeof settings);
+    int bad = lg_end();
+    fprintf(stderr, "[savetest] %d windows, %d changed a setting, %d failed, %d warnings in the log\n", n, changed, fail, bad);
+    if (!changed) { fprintf(stderr, "[savetest] FAIL no window changed a setting: the test looks at nothing\n"); return 1; }
+    return fail || bad ? 1 : 0;
+}
+
+/* ===== timetest: midnight, summer time, a new year =====
+ * `timetest [name]`: run by scripts/time_edges.sh under libfaketime, which starts the clock 10 s before a time edge
+ * (midnight, the switch to and from summer time, New Year, a leap day). The home screen runs across the edge; then
+ * its clock and date must be the new ones, as must the dim screen's. Then every screen and every Settings window is
+ * opened once on the new day. Fails on a wrong clock or date, on an LVGL warning, and (ASan build) on a memory
+ * fault. The name only labels the report. */
+static int tm_find_text(lv_obj_t * o, const char * t) {          /* a shown label with exactly this text */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), t)) return 1;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) if (tm_find_text(lv_obj_get_child(o, i), t)) return 1;
+    return 0;
+}
+static int tm_find_part(lv_obj_t * o, const char * t) {          /* a shown label that contains this text */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), t)) return 1;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) if (tm_find_part(lv_obj_get_child(o, i), t)) return 1;
+    return 0;
+}
+/* All shown label texts, "|" between them, but not around a ":" label: the clock tile has the hours, the colon
+ * and the minutes in three labels, so "07" ":" "30" reads as "07:30". */
+static void tm_join(lv_obj_t * o, char * buf, size_t cap, size_t * len) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char * t = lv_label_get_text(o);
+        int colon = !strcmp(t, ":");
+        if (colon && *len && buf[*len - 1] == '|') (*len)--;
+        size_t n = strlen(t);
+        if (*len + n + 2 < cap) { memcpy(buf + *len, t, n); *len += n; if (!colon) buf[(*len)++] = '|'; buf[*len] = 0; }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) tm_join(lv_obj_get_child(o, i), buf, cap, len);
+}
+static int tm_shows(lv_obj_t * scr, const char * t) {
+    static char buf[32768];
+    size_t len = 1; buf[0] = '|'; buf[1] = 0;
+    tm_join(scr, buf, sizeof buf, &len);
+    if (tm_find_text(scr, t) || strstr(buf, t)) return 1;
+    /* the dim clock draws its ":" as an overlay after both numbers: then the hours and minutes labels and a ":" */
+    char hh[3] = { t[0], t[1], 0 }, mm[3] = { t[3], t[4], 0 };
+    return strlen(t) == 5 && tm_find_text(scr, hh) && tm_find_text(scr, mm) && tm_find_text(scr, ":");
+}
+/* Does the screen show the clock and the date of now? The minute may turn while we look: both minutes count. */
+static int tm_check_screen(const char * what, const char * edge, int * n, time_t before) {
+    int fail = 0;
+    char hm[2][16], dt[48], old_dt[48];
+    for (int k = 0; k < 2; k++) {
+        time_t t = time(NULL) - k * 60; struct tm tm; localtime_r(&t, &tm);
+        strftime(hm[k], sizeof hm[k], "%H:%M", &tm);
+        if (!k) i18n_date_short(dt, sizeof dt, &tm);
+    }
+    { struct tm tm; localtime_r(&before, &tm); i18n_date_short(old_dt, sizeof old_dt, &tm); }
+    lv_obj_t * scr = lv_scr_act();
+    (*n)++;
+    if (!tm_shows(scr, hm[0]) && !tm_shows(scr, hm[1])) {
+        fail++;
+        fprintf(stderr, "[timetest] FAIL %s %s: the clock does not show %s\n", edge, what, hm[0]);
+    }
+    if (strcmp(dt, old_dt)) {                          /* a new day: the old date may not be left on the screen */
+        (*n)++;
+        if (tm_find_part(scr, old_dt) && !tm_find_part(scr, dt)) {
+            fail++;
+            fprintf(stderr, "[timetest] FAIL %s %s: still the date of before (\"%s\", now \"%s\")\n", edge, what, old_dt, dt);
+        }
+    }
+    if (!fail && getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[timetest] ok   %s %s: %s, %s\n", edge, what, hm[0], dt);
+    return fail;
+}
+static int sim_timetest(const char * edge) {
+    extern int sim_no_restart;
+    int n = 0, fail = 0, opened = 0;
+    if (!edge) edge = "now";
+    sim_no_restart = 1;
+    lg_begin();
+    time_t t0 = time(NULL);
+    ui_init(); pump(60);
+    /* the home screen across the edge: libfaketime starts 10 s before it; 15 s of time pass here */
+    for (int k = 0; k < 200000 && time(NULL) < t0 + 15; k++) pump(1);
+    pump(80);                                           /* a 1 s timer is sure to have run on the new time */
+    fail += tm_check_screen("home", edge, &n, t0);
+    lg_check("home");
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (!strcmp(SCREENS[i].name, "dim")) {
+            ui_go_home(); pump(10);
+            lv_obj_t * s = SCREENS[i].fn();
+            if (s && s != lv_scr_act()) lv_scr_load(s);
+            pump(80);
+            fail += tm_check_screen("dim", edge, &n, t0);
+            lg_check("dim");
+        }
+    }
+    /* every screen and window once, on the new time (a day list, a "today" that moved, a week that turned) */
+    for (int i = 0; i < N_SCREENS; i++) {
+        if (SCREENS[i].flags & SCR_SELF_PUSH) continue;
+        if (!strcmp(SCREENS[i].name, "dim_grid")) continue;
+        if (SCREENS[i].flags & SCR_WINDOW) tt_open(i);
+        else {
+            ui_go_home(); pump(10);
+            if (SCREENS[i].prep) SCREENS[i].prep();
+            lv_obj_t * s = SCREENS[i].fn();
+            if (s && s != lv_scr_act()) lv_scr_load(s);
+            pump(40);
+        }
+        opened++;
+        lg_check(SCREENS[i].name);
+        tt_close_by_x();
+        screen_settings_close_modals(); screen_waste_close(); screen_calendar_close();
+        pump(10);
+    }
+    int bad = lg_end();
+    char now[40]; { time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); strftime(now, sizeof now, "%Y-%m-%d %H:%M:%S %Z", &tm); }
+    fprintf(stderr, "[timetest] %s (now %s): %d checks, %d failed, %d screens opened, %d warnings in the log\n",
+            edge, now, n, fail, opened, bad);
+    return fail || bad ? 1 : 0;
+}
+
+/* ===== nettest: broken answers from the network =====
+ * `nettest [mode]`: run by scripts/net_broken.sh, with a fake /usr/bin/curl and a local server (127.0.0.1:NET_PORT)
+ * that both give one kind of broken answer (scripts/net_broken.py: empty, garbage, HTML, cut-off JSON, wrong types,
+ * long texts, NUL bytes, deep nesting, 3 MB, HTTP 500, no answer in time). Every integration is switched on and
+ * pointed at it, its poller is started as main.c does, and the home and dim screens and every Settings window are
+ * shown for about 20 s. Fails when the screen stops for more than 1.5 s (a fetch on the UI thread), on an LVGL
+ * warning, and (ASan build) on a memory fault. The mode only labels the report. */
+static double nt_now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+static double nt_worst;
+static char nt_worst_where[64];
+static void nt_pump(int frames, const char * where) {   /* pump, and remember the longest frame */
+    for (int i = 0; i < frames; i++) {
+        double t = nt_now_ms();
+        pump(1);
+        double d = nt_now_ms() - t;
+        if (d > nt_worst) { nt_worst = d; snprintf(nt_worst_where, sizeof nt_worst_where, "%s", where); }
+    }
+}
+static void nt_point_at(const char * hp) {             /* every integration on, at the broken server */
+    char url[96];
+    settings.enable_ha = 1;        snprintf(settings.ha_host, sizeof settings.ha_host, "%s", hp);
+    settings.enable_homey = 1;     snprintf(settings.homey_host, sizeof settings.homey_host, "%s", hp);
+    settings.enable_domoticz = 1;  snprintf(settings.domoticz_host, sizeof settings.domoticz_host, "%s", hp);
+    settings.hue_enabled = 1;      snprintf(settings.hue_host, sizeof settings.hue_host, "%s", hp);
+    snprintf(settings.hue_user, sizeof settings.hue_user, "nettestuser");
+    settings.enable_p1_elec = 1;   snprintf(settings.p1_elec_host, sizeof settings.p1_elec_host, "%s", hp);
+    settings.enable_p1_water = 1;  snprintf(settings.p1_water_host, sizeof settings.p1_water_host, "%s", hp);
+    snprintf(settings.toonwater_host, sizeof settings.toonwater_host, "%s", hp);
+    snprintf(url, sizeof url, "http://%s/feed.ics", hp);
+    settings.calendar_enabled = 1; snprintf(settings.calendar_ics_url, sizeof settings.calendar_ics_url, "%s", url);
+    settings.show_dim_waste = 1;   snprintf(settings.waste_ics_url, sizeof settings.waste_ics_url, "%s", url);
+    snprintf(url, sizeof url, "http://%s/news.rss", hp);
+    settings.news_enabled = 1;     snprintf(settings.news_rss_url, sizeof settings.news_rss_url, "%s", url);
+    settings.telegram_enabled = 1; snprintf(settings.telegram_token, sizeof settings.telegram_token, "123456:nettest");
+}
+static int sim_nettest(const char * mode) {
+    extern int sim_no_restart;
+    extern int ha_start(void), domoticz_start(void), homey_start(void), hue_start(void), news_start(void),
+               buienradar_rain_start(void), calendar_start(void);
+    const char * port = getenv("NET_PORT");
+    if (!mode) mode = getenv("NET_BAD_MODE") ? getenv("NET_BAD_MODE") : "?";
+    if (!port) { fprintf(stderr, "[nettest] needs NET_PORT (run scripts/net_broken.sh)\n"); return 1; }
+    char hp[32]; snprintf(hp, sizeof hp, "127.0.0.1:%s", port);
+    sim_no_restart = 1;
+    lg_begin();
+    nt_point_at(hp);
+    ui_init(); nt_pump(60, "start");
+    /* the pollers, as main.c starts them */
+    homewizard_start(); ha_start(); domoticz_start(); homey_start(); hue_start();
+    weather_start(); buienradar_rain_start(); waste_ensure_started(); news_start(); calendar_start(); telegram_start();
+    lg_check("start");
+    int opened = 0, slow_open = 0;
+    double t_end = nt_now_ms() + 20000;
+    for (int round = 0; nt_now_ms() < t_end || round == 0; round++) {
+        ui_go_home(); nt_pump(150, "home");
+        for (int i = 0; i < N_SCREENS; i++) {
+            if (!strcmp(SCREENS[i].name, "dim") && round == 0) {
+                lv_obj_t * s = SCREENS[i].fn();
+                if (s && s != lv_scr_act()) lv_scr_load(s);
+                nt_pump(150, "dim");
+                ui_go_home(); nt_pump(10, "home");
+            }
+            if (!(SCREENS[i].flags & SCR_WINDOW) || round > 0) continue;
+            double t = nt_now_ms();
+            screen_settings_close_modals(); ui_go_home(); pump(5);
+            if (SCREENS[i].prep) SCREENS[i].prep();
+            lv_obj_t * s = SCREENS[i].fn();             /* building the window: a fetch in here stops the screen */
+            if (s && s != lv_scr_act()) ui_push(s);
+            double built = nt_now_ms() - t;
+            if (built > 1500) {
+                slow_open++;
+                fprintf(stderr, "[nettest] FAIL %s: opening %s took %.1f s (the screen stood still)\n", mode, SCREENS[i].name, built / 1000);
+            }
+            nt_pump(40, SCREENS[i].name);
+            opened++;
+            lg_check(SCREENS[i].name);
+            tt_close_by_x(); nt_pump(5, SCREENS[i].name);
+        }
+        lg_check("home");
+    }
+    int bad = lg_end();
+    int hung = nt_worst > 1500;
+    if (hung) fprintf(stderr, "[nettest] FAIL %s: the screen stood still for %.1f s (in %s)\n", mode, nt_worst / 1000, nt_worst_where);
+    fprintf(stderr, "[nettest] %s: %d windows opened, longest frame %.0f ms (%s), %d slow opens, %d warnings in the log\n",
+            mode, opened, nt_worst, nt_worst_where, slow_open, bad);
+    return hung || slow_open || bad ? 1 : 0;
+}
+
 int main(int argc, char ** argv) {
     signal(SIGINT, sim_signal_handler);
     signal(SIGTERM, sim_signal_handler);
@@ -5441,6 +6387,12 @@ int main(int argc, char ** argv) {
     }
     if (!strcmp(mode, "closetest")) return sim_closetest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "noscrolltest")) return sim_noscrolltest();
+    if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "keytest")) return sim_keytest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "logtest")) return sim_logtest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "savetest")) return sim_savetest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "timetest")) return sim_timetest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "nettest")) return sim_nettest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "layouttest")) return sim_layouttest(argc > 2 ? argv[2] : NULL);
     /* `toonui-sim addlist <dir>`: the "+ Tegel" list of the home and the dim editor, as pictures. */
     if (!strcmp(mode, "addlist")) {
