@@ -601,6 +601,23 @@ static void on_kwh_del(lv_event_t * e) {
     snprintf(keep, sizeof keep, tr("Behoud kWh-meter %d", "Keep kWh meter %d"), s_del_slot + 1);
     if (g_it_win) ui_form_dialog(g_it_win, t, b, keep, tr("Verwijderen", "Remove"), UI_BAD_BG, on_kwh_del_yes, NULL);
 }
+/* The Home Assistant solar sensor no longer counts: only its two entities are emptied, the rest of Home Assistant
+ * stays. The poller reads an empty entity as "no value" at its next round (poll_ha_number), so it applies at once. */
+static void on_ha_solar_del_yes(lv_event_t * e) {
+    (void)e;
+    settings.ha_solar_entity[0] = 0;
+    settings.ha_solar_total_entity[0] = 0;
+    settings_save();
+    rebuild_later(2);
+}
+static void on_ha_solar_del(lv_event_t * e) {
+    (void)e;
+    if (!g_it_win) return;
+    ui_form_dialog(g_it_win, tr("Home Assistant-sensor niet meer meetellen?", "Stop counting the Home Assistant sensor?"),
+                   tr("De Zon-tegel telt de zonnepanelen uit Home Assistant dan niet meer mee. De rest van Home Assistant blijft zoals het is.",
+                      "The Solar tile then stops counting the solar panels from Home Assistant. The rest of Home Assistant stays as it is."),
+                   tr("Behoud sensor", "Keep the sensor"), tr("Verwijderen", "Remove"), UI_BAD_BG, on_ha_solar_del_yes, NULL);
+}
 static void build_zon(lv_obj_t * page) {
     ui_form_t f = ui_form_begin(page, 0, 0, g_it_W);
     int n = (settings.hw_kwh_host[0] != 0) + (settings.hw_kwh2_host[0] != 0);
@@ -623,8 +640,9 @@ static void build_zon(lv_obj_t * page) {
     ui_form_t s = ui_form_group_begin(&f, 1, tr("HOME ASSISTANT-SENSOR", "HOME ASSISTANT SENSOR"));
     lv_obj_t * hl = ui_form_note(&s, ha ? tr("Zonnepanelen (W): ingesteld", "Solar panels (W): set") : tr("Zonnepanelen (W): niet ingesteld", "Solar panels (W): not set"));
     if (ha) lv_obj_set_style_text_color(hl, lv_color_hex(UI_OK), 0);
-    ui_form_btn_t hb[1] = { { tr("Instellen...", "Set up..."), 220, on_ha_setup, NULL, UI_FORM_BTN_SEC } };
-    ui_form_buttons_left(&s, hb, 1, NULL);
+    ui_form_btn_t hb[2] = { { tr("Instellen...", "Set up..."), 220, on_ha_setup, NULL, UI_FORM_BTN_SEC },
+                            { LV_SYMBOL_TRASH, 50, on_ha_solar_del, NULL, UI_BAD_BG } };   /* a bin, as in the lists */
+    ui_form_buttons_left(&s, hb, settings.ha_solar_entity[0] || settings.ha_solar_total_entity[0] ? 2 : 1, NULL);
     ui_form_group_end(&s);
     /* what the Zon tile adds up (energy_solar_w() in energy.c) */
     char sum[200] = ""; int parts = 0;
@@ -851,6 +869,7 @@ void open_integrations_modal(lv_event_t * e) {
         if (!strcmp(dl, "sockadd"))  open_add_window(ADD_SOCKET, 1);
         if (!strcmp(dl, "kwhadd"))   open_add_window(ADD_KWH, 0);
         if (!strcmp(dl, "kwhedit"))  open_add_window(EDIT_KWH, 0);
+        if (!strcmp(dl, "hasolardel")) on_ha_solar_del(NULL);
         if (!strcmp(dl, "restart"))  integ_note_restart();
     }
 #endif
@@ -881,5 +900,6 @@ int settings_integ_sim_rename(int slot, const char * name) {
     return ok;
 }
 void settings_integ_sim_remove_socket(int slot) { s_del_slot = slot; on_sock_del_yes(NULL); }
+void settings_integ_sim_ha_solar_del(void) { on_ha_solar_del_yes(NULL); }
 lv_obj_t * settings_integ_sim_page(int i) { return (i >= 0 && i < 5) ? g_it.page[i] : NULL; }
 #endif

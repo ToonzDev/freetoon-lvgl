@@ -3113,6 +3113,7 @@ extern void settings_integ_sim_choose(int tab, int sel);
 extern int  settings_integ_sim_count(int tab);
 extern int  settings_integ_sim_rename(int slot, const char * name);
 extern void settings_integ_sim_remove_socket(int slot);
+extern void settings_integ_sim_ha_solar_del(void);
 extern lv_obj_t * settings_waste_sim_obj(int which);
 extern void       settings_waste_sim_tab(int i);
 extern void       settings_waste_sim_apply(void);
@@ -3624,6 +3625,15 @@ static int sim_formstest(const char * dir) {
                  "Bewaar nieuwe naam keeps the address and the slot", "integrations");
         settings_integ_sim_remove_socket(1); pump(10);
         fo_check(!settings.hw_socket_host[1][0], "Verwijderen empties the slot", "integrations");
+        settings.enable_ha = 1;
+        snprintf(settings.ha_solar_entity, sizeof settings.ha_solar_entity, "sensor.solar_power");
+        snprintf(settings.ha_solar_total_entity, sizeof settings.ha_solar_total_entity, "sensor.solar_total");
+        snprintf(settings.ha_power_entity, sizeof settings.ha_power_entity, "sensor.power");
+        settings_integ_sim_ha_solar_del(); pump(10);
+        fo_check(!settings.ha_solar_entity[0] && !settings.ha_solar_total_entity[0] && settings.enable_ha &&
+                 !strcmp(settings.ha_power_entity, "sensor.power"),
+                 "the bin at the Home Assistant sensor empties only the two solar entities", "integrations");
+        settings.ha_power_entity[0] = 0;
         screen_settings_close_modals(); pump(20);
         settings.water_src = -1; settings.toonwater_host[0] = 0; settings.energy_source = 0;
     }
