@@ -128,7 +128,7 @@ jobs:
               TOONUI_DATA_DIR="$(mktemp -d)" SIM_ANIM=0 SIM_LANG=$l "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" $m
             done
           done
-      - name: Z-Wave screen: list, popups, Aan/Uit, removal flow (ASan)
+      - name: Z-Wave screen (list, popups, Aan/Uit, removal flow) (ASan)
         run: |
           d="$(mktemp -d)"
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" zwavetest
