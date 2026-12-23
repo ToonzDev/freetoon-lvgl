@@ -85,6 +85,8 @@ static lv_obj_t * sw_int_p1_water;
 static lv_obj_t * sw_int_vent;
 static lv_obj_t * sw_int_ha;
 
+static void on_integ_hint_delete(lv_event_t * e) { (void)e; lbl_integ_hint = NULL; }
+
 static void integ_dirty_hint(void) {
     if (!lbl_integ_hint) return;
     lv_label_set_text(lbl_integ_hint,
@@ -152,9 +154,15 @@ static lv_obj_t * p1src_btn(lv_obj_t * card, const char * txt, uint32_t col, lv_
     return b;
 }
 
+static void on_p1src_dlg_delete(lv_event_t * e) {        /* deleted with its window (the X) */
+    if (lv_event_get_target(e) == s_p1src_dlg) s_p1src_dlg = NULL;
+}
 static void offer_p1_energy_source(void) {
     if (s_p1src_dlg || settings.energy_source == 1) return;
-    s_p1src_dlg = lv_obj_create(lv_layer_top());
+    /* On the window, under its header, as the history repair dialog below: on the top layer it covered the
+     * X, so the window could not be closed while the question was up (found by keytest). */
+    s_p1src_dlg = lv_obj_create(cur_modal ? cur_modal : lv_layer_top());
+    lv_obj_add_event_cb(s_p1src_dlg, on_p1src_dlg_delete, LV_EVENT_DELETE, NULL);
     lv_obj_set_size(s_p1src_dlg, LV_HOR_RES, LV_VER_RES);
     lv_obj_set_pos(s_p1src_dlg, 0, 0);
     lv_obj_set_style_bg_color(s_p1src_dlg, lv_color_hex(0x000000), 0);
@@ -187,6 +195,7 @@ static void offer_p1_energy_source(void) {
 
     p1src_btn(card, tr("Nee", "No"), 0x4a5a6a, LV_ALIGN_BOTTOM_LEFT, on_p1src_no);
     p1src_btn(card, tr("Ja, gebruiken", "Yes, use it"), 0x2e6e3a, LV_ALIGN_BOTTOM_RIGHT, on_p1src_yes);
+    if (cur_modal) ui_page_raise_header(cur_modal);
 }
 
 /* ---- "Energiegeschiedenis herstellen" (rrd_repair.c) ----
@@ -824,6 +833,9 @@ void open_integrations_modal(lv_event_t * e) {
            "Itho ventilation, Home Assistant on/off and the ESPHome P1 "
            "take effect after a toonui restart."));
     lv_obj_align(lbl_integ_hint, LV_ALIGN_TOP_LEFT, SX(4), SY(y));
+    /* The Home Assistant window shares on_int_ha, which writes this hint: forget it with its window,
+     * or a tap there after Integraties was closed writes to freed memory (found by taptest). */
+    lv_obj_add_event_cb(lbl_integ_hint, on_integ_hint_delete, LV_EVENT_DELETE, NULL);
 
     /* Button to open the HA entity configuration modal. */
     lv_obj_t * b_ha = lv_btn_create(p);

@@ -260,7 +260,7 @@ static void on_scr_event(lv_event_t * e) {
 
 lv_obj_t * screen_tile_lights_create(void) {
     int is_t1 = DISP_VER < 600;
-    ui_page_t pg = ui_page_create(tr("Verlichting-tegel", "Lighting tile"), 0);
+    ui_page_t pg = ui_page_create(tr("Apparaten-tegel", "Devices tile"), 0);
     scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);

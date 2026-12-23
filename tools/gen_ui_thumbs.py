@@ -14,7 +14,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'docs', 'ui-polish', 'thumbs')
 OUT = os.path.join(ROOT, 'lvgl_ui_recovered', 'src', 'ui_thumbs.c')
 PICS = [('tegel', 'ui-tegel.png'), ('oud', 'ui-oud.png'), ('orig', 'ui-eneco.png'), ('retoon', 'ui-retoon.png')]
-SIZES = [('TOON1', 156, 94), (None, 200, 117)]      # design 200 x 117 px; Toon 1 is 800 of 1024 wide, 480 of 600 high
+SIZES = [('TOON1', 214, 126), (None, 280, 165)]      # one size for both users: the boot picker shows them as they are,
+                                                      # the window Stijl en systeem shows them smaller (lv_img_set_zoom)      # design 200 x 117 px; Toon 1 is 800 of 1024 wide, 480 of 600 high
 
 
 def indexed(im, w, h):

@@ -410,20 +410,30 @@ void update_spawn_installer(const char * log_path, int delay_s) {
     char tag[UPDATE_VERSION_MAX];
     snprintf(tag, sizeof tag, "%s", g_update_state.latest_version);   /* other thread writes it */
     char cmd[1024];
-    if (tag_is_safe(tag)) {
-        snprintf(cmd, sizeof cmd,
-            "nohup sh -c ': > %s; sleep %d; f=/var/volatile/tmp/ft_install.sh; rm -f $f; "
-            "{ curl -fsSL -4 -o $f %s%s/install.sh || "
-            "{ echo \"[update] install.sh not found at tag %s, using main\"; curl -fsSL -4 -o $f %smain/install.sh; }; } "
-            "&& env FORCE_DOWNLOAD=1 FREETOON_TAG=%s sh -s -- --update < $f; rm -f $f' >> %s 2>&1 &",
-            log_path, delay_s, raw, tag, tag, raw, tag, log_path);
-    } else {
-        if (tag[0]) fprintf(stderr, "[update] unexpected tag '%s', installing newest release\n", tag);
-        snprintf(cmd, sizeof cmd,
-            "nohup sh -c ': > %s; sleep %d; curl -fsSL -4 %smain/install.sh "
-            "| env FORCE_DOWNLOAD=1 sh -s -- --update' >> %s 2>&1 &",
-            log_path, delay_s, raw, log_path);
+    /* Only the release's own install.sh, from its tag: main's may be another version than the
+     * release it installs (other file names, other steps). It used to be the fallback when the
+     * tag's could not be fetched, and the only choice for a tag name that looked odd. Now a few
+     * tries, then nothing is installed: the next update check (or a tap on Installeren) tries
+     * again. The "@@FAIL" line is what the update screen shows. */
+    if (!tag_is_safe(tag)) {
+        fprintf(stderr, "[update] no usable release tag ('%s'): not updating\n", tag);
+        FILE * lf = fopen(log_path, "w");
+        if (lf) {
+            fprintf(lf, "@@FAIL Geen geldige versie gevonden om te installeren\n"
+                        "[update] no usable release tag ('%s'): nothing installed\n", tag);
+            fclose(lf);
+        }
+        return;
     }
+    snprintf(cmd, sizeof cmd,
+        "nohup sh -c ': > %s; sleep %d; f=/var/volatile/tmp/ft_install.sh; rm -f $f; n=0; "
+        "until curl -fsSL -4 --connect-timeout 10 --max-time 60 -o $f %s%s/install.sh && sh -n $f; do "
+        "n=$((n + 1)); rm -f $f; [ $n -ge 3 ] && break; sleep 10; done; "
+        "if [ -s $f ]; then env FORCE_DOWNLOAD=1 FREETOON_TAG=%s sh -s -- --update < $f; "
+        "else echo \"@@FAIL Kon install.sh van versie %s niet downloaden; later opnieuw\"; "
+        "echo \"[update] install.sh of %s could not be fetched (3 tries): nothing installed\"; fi; "
+        "rm -f $f' >> %s 2>&1 &",
+        log_path, delay_s, raw, tag, tag, tag, tag, log_path);
     system(cmd);
 }
 

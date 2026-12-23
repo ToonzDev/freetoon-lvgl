@@ -1222,6 +1222,7 @@ static void * tg_poll_thread(void * arg) {
         char off[40];
         snprintf(off, sizeof off, "offset=%lld", offset);
         const char * kv[] = { off, "timeout=50", "limit=20", "allowed_updates=[\"message\"]", NULL };
+        struct timespec t_call; clock_gettime(CLOCK_MONOTONIC, &t_call);
         int n = tg_call("getUpdates", kv, 65, resp, sizeof resp, 1);
 
         pthread_mutex_lock(&g_mu);
@@ -1244,6 +1245,7 @@ static void * tg_poll_thread(void * arg) {
 
         const char * e = resp + n;
         const char * r = js_get(resp, e, "result");
+        int handled = 0;
         if (r && *r == '[') {
             const char * p = r + 1;
             for (;;) {
@@ -1255,11 +1257,17 @@ static void * tg_poll_thread(void * arg) {
                 if (js_ll(js_get(p, ue, "update_id"), ue, &uid) && uid >= offset)
                     offset = uid + 1;   /* confirm first: a crash mid-command must not replay it */
                 handle_update(p, ue, first_batch);
+                handled++;
                 p = js_ws(ue, e);
                 if (p < e && *p == ',') p++;
             }
         }
         first_batch = 0;
+        /* The long poll normally waits up to 50 s for a message. An answer that is "ok" but comes back at once
+         * with nothing in it (a proxy, a broken answer) would otherwise start the next curl straight away:
+         * about 75 a second in nettest, which a Toon 1 cannot carry. Wait 2 s before asking again then. */
+        struct timespec t_done; clock_gettime(CLOCK_MONOTONIC, &t_done);
+        if (!handled && t_done.tv_sec - t_call.tv_sec < 2) tg_wait(2, gen);
     }
     return NULL;
 }

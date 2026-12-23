@@ -44,6 +44,7 @@ typedef struct {
     int  dev_status;       /* 0 not configured, 1 not connected, 2 OK */
     int  n_usage;
     ma_usage_t usage[MA_MAX_USAGE];
+    char model[4];         /* "v2" / "v3" / "v4" when FreeToon's own Z-Wave driver knows it, else "" */
 } ma_dev_t;
 
 typedef struct {

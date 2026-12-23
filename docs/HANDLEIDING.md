@@ -151,11 +151,11 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 | Thermostaat (rond) | Een draaiknop met de gewenste temperatuur. Maak de tegel hoger dan hij breed is, dan komen Comfort / Thuis / Slapen / Weg eronder. |
 | Weer | Verwachting per 3 uur of per dag |
 | Weer nu | Buitentemperatuur met weericoon, in de grootte van de klok |
-| Neerslag | Buienradar-grafiek voor de komende uren |
+| Neerslag | Buienradar-grafiek voor de komende 3 uur. De knop rechtsboven (**24u** of **3u**) wisselt naar de andere periode |
 | Nieuws (ticker) / Nieuws (overzicht) | Lopende nieuwskoppen of een lijst met koppen |
 | Agenda | De eerstvolgende afspraken |
 | Energie, Water, Ventilatie, Familie, Afval | Zoals op het standaard beginscherm |
-| Verlichting | Tot 8 lampen met aan/uit (en schuifjes waar ze passen) |
+| Apparaten | Tot 8 apparaten uit elk systeem: lampen en stekkers met aan/uit (en schuifjes waar ze passen), Homey flows en Home Assistant-scènes met een knop **START** (heette eerder Verlichting) |
 | Slimme stekker | Een Z-Wave- of HomeWizard-stekker aan/uit met vermogen |
 | Binnenklimaat | Luchtvochtigheid, CO2 en TVOC (alleen Toon 2) |
 | Klok Studio | Een analoge klok met een wijzerplaat naar keuze |
@@ -343,7 +343,7 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 
 **Schakelschema.** Bovenin Apparaten staat **Schakelschema**. Daarmee zet je lampen en stekkers op vaste tijden aan of uit, desgewenst met **Willekeurig ±20 min** (handig als je op vakantie bent). Je kunt dit ook in de browser instellen: `http://<toon>:10081/schema`.
 
-**Verlichting-tegel.** Houd de tegel lang ingedrukt om te kiezen welke lampen erop staan.
+**Apparaten-tegel** (heette eerder Verlichting). Zet een apparaat op de tegel met de **+** naast het apparaat in het scherm Apparaten; het nummer op die knop is zijn plaats op de tegel, en een tik erop haalt het er weer af. Behalve lampen en stekkers kunnen er ook Homey flows en Home Assistant-scènes en -scripts op: die krijgen een knop **START**. Lang drukken op de tegel opent dezelfde keuze per plaats. Hoeveel apparaten erop passen hangt af van de grootte van de tegel (tot 8).
 
 ![Home Assistant](handleiding/30-inst-home-assistant.png)
 
@@ -436,7 +436,7 @@ Zo zie je in één oogopslag of de garagedeur openstaat of een lamp nog brandt. 
 - **Aan = rood:** aan of open is rood, uit of dicht is groen. Handig voor een deur of raam die dicht hoort te zijn.
 - **Aan = groen:** andersom.
 
-Met een kleur staat de waarde (Aan, Uit, Open, Dicht) in een gekleurd vlak, en de tegel krijgt een rand in dezelfde kleur. Dat geldt ook voor het blok **Integratie** op het dimscherm. Daar kun je ook **Alleen tonen als hij aan / open is** aanvinken: het blok blijft dan leeg zolang de deur dicht is of de lamp uit.
+Met een kleur staat de waarde (Aan, Uit, Open, Dicht) in een gekleurd vlak, en de tegel krijgt een rand in dezelfde kleur. Dat geldt ook voor de **Integratie**-blokken op het dimscherm. Daar kun je er tot vier plaatsen (Instellingen > Dim indeling > **+ Blok**: "Integratie", daarna "Integratie 2" tot "Integratie 4"), elk met een eigen app of apparaat, en per blok **Alleen tonen als hij aan / open is** aanvinken: dat blok blijft dan leeg zolang de deur dicht is of de lamp uit.
 
 Een kleur werkt bij alles wat aan of uit kan zijn: schakelaars, lampen, deur- en raamsensoren, bewegingsmelders, sloten (open is "aan") en rolluiken of garagedeuren. Een getal, zoals een temperatuur, krijgt geen kleur. De keuze wordt meteen bewaard. Kies je een ander apparaat voor de tegel, dan staat hij weer op **Geen kleur**.
 
@@ -719,7 +719,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | Probleem | Wat te doen |
 |---|---|
 | Het scherm reageert niet meer | **Instellingen → UI herstarten**, of houd de Toon even zonder stroom |
-| FreeToon start niet | Na drie mislukte starts schakelt de Toon zelf terug naar de Eneco-interface. Je kunt ook in de bootkiezer **Stock qt-gui** kiezen. |
+| FreeToon start niet | Start een nieuwe versie drie keer achter elkaar niet goed op, dan zet de Toon zelf de vorige versie terug die wel werkte. Je krijgt daarover een bericht in de inbox, en die nieuwe versie wordt bij **Updates** overgeslagen. Lukt ook dat niet (of is er geen vorige versie), dan schakelt de Toon terug naar de Eneco-interface (op ReToon: naar het ReToon-scherm). Je kunt ook in de bootkiezer **Stock qt-gui** kiezen. |
 | Er staat "--" op een tegel | De bron geeft geen gegevens. Controleer het IP-adres en, bij HomeWizard, of de **Lokale API** aan staat. Zie de log via `http://<toon>:10081/logs`. |
 | Een vraag op het forum | Stuur het diagnoserapport mee: `http://<toon>:10081/diag` (er staan geen wachtwoorden in) |
 | Problemen met de ketel | Op de pagina `/logs` kun je een **ketel-log** starten. Die legt 60 minuten de communicatie met de ketel vast, zie [/logs](#logs-logboeken-en-hulp-bij-problemen). |

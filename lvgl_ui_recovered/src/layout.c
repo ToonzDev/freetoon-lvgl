@@ -479,7 +479,7 @@ const char * layout_type_name(int type) {
         case LT_VENT:        return tr("Ventilatie", "Ventilation");
         case LT_FAMILY:      return tr("Familie", "Family");
         case LT_WASTE:       return tr("Afval", "Waste");
-        case LT_LIGHTS:      return tr("Verlichting", "Lighting");
+        case LT_LIGHTS:      return tr("Apparaten", "Devices");     /* lamps, plugs, flows and scenes (was "Verlichting") */
         case LT_SLOT:        return tr("Integratie", "Integration");
         case LT_SONOS:       return "Sonos";
         case LT_RAINFALL:    return tr("Neerslag", "Precipitation");
@@ -537,6 +537,9 @@ static const dim_block_t DIM_DEFAULTS[DB_COUNT] = {
     [DB_INTEG]    = { 0, 4, 3, 2, 0 },   /* Integratie: an app's value (default hidden) */
     [DB_DIAL]     = { 0, 3, 3, 3, 0 },   /* Thermostaat (rond): square, read-only (default hidden) */
     [DB_RADAR]    = { 0, 3, 3, 3, 0 },   /* Radar: Buienradar map (default hidden) */
+    [DB_INTEG2]   = { 0, 4, 3, 2, 0 },   /* Integratie 2..4 (default hidden) */
+    [DB_INTEG3]   = { 0, 4, 3, 2, 0 },
+    [DB_INTEG4]   = { 0, 4, 3, 2, 0 },
 };
 
 void dim_layout_reset_default(void) {
@@ -613,6 +616,9 @@ const char * dim_block_name(int id) {
         case DB_CLIMATE:  return tr("Binnenklimaat", "Indoor climate");
         case DB_BOILER:   return tr("Ketel", "Boiler");
         case DB_INTEG:    return tr("Integratie", "Integration");
+        case DB_INTEG2:   return tr("Integratie 2", "Integration 2");
+        case DB_INTEG3:   return tr("Integratie 3", "Integration 3");
+        case DB_INTEG4:   return tr("Integratie 4", "Integration 4");
         case DB_DIAL:     return tr("Thermostaat (rond)", "Thermostat (round)");
         case DB_RADAR:    return "Radar";
     }

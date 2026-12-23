@@ -228,8 +228,7 @@ static lv_obj_t * tile_cal_title    = NULL;   /* the "Agenda" title of the tile 
  * dim screen and the weather screen, with 3u / 24u buttons floating in its top right corner. */
 static lv_obj_t * tile_rain         = NULL;
 static rg_t     * rain_rg           = NULL;
-static lv_obj_t * rain_btn_3h       = NULL;
-static lv_obj_t * rain_btn_24h      = NULL;
+static lv_obj_t * rain_btn          = NULL;   /* the 3u / 24u switch on the Neerslag tile */
 static int rain_mode_24h            = 0;
 static lv_obj_t * devices_btn       = NULL;   /* top-right, opens the Devices hub */
 
@@ -826,22 +825,19 @@ static void rain_btn_style(lv_obj_t * b, int active) {
 /* Called every tick: rain_graph only redraws when the data, the minute or the settings changed. */
 static void update_rain_tile_ui(void) {
     if (!tile_rain || !rain_rg) return;
-    rain_btn_style(rain_btn_3h, !rain_mode_24h);
-    rain_btn_style(rain_btn_24h, rain_mode_24h);
+    if (rain_btn) {                     /* the one button names the other view: a tap switches to it */
+        rain_btn_style(rain_btn, 0);
+        lv_obj_t * bl = lv_obj_get_child(rain_btn, 0);
+        if (bl) ui_label_set_text(bl, rain_mode_24h ? tr("3u", "3h") : tr("24u", "24h"));
+    }
     buienradar_rain_snapshot_t snap;
     buienradar_rain_get_snapshot(&snap);
     rg_set_snapshot(rain_rg, &snap, rain_mode_24h ? RG_SPAN_24H : RG_SPAN_3H);
 }
 
-static void on_rain_toggle_3h(lv_event_t * e) {
+static void on_rain_toggle(lv_event_t * e) {
     (void)e;
-    rain_mode_24h = 0;
-    update_rain_tile_ui();
-}
-
-static void on_rain_toggle_24h(lv_event_t * e) {
-    (void)e;
-    rain_mode_24h = 1;
+    rain_mode_24h = !rain_mode_24h;
     update_rain_tile_ui();
 }
 
@@ -2297,6 +2293,10 @@ static void update_tile_lights(void) {
                 lv_obj_set_size(r->btn, w, rh);
                 lv_obj_align(r->btn, LV_ALIGN_TOP_LEFT, (i / per) * (colw + gap), y0 + (i % per) * pitch);
             }
+            /* A tap between two rows went to neither: each row reaches half way into the gap around it
+             * (the smaller of the row and the column gap, so never into its neighbour). */
+            int half = ((pitch - rh) < gap ? (pitch - rh) : gap) / 2;
+            lv_obj_set_ext_click_area(r->btn, n == 1 ? SY(8) : half);
             int slw = has_slider ? w * 30 / 100 : 0;
             lv_obj_set_width(r->name, w - sw_w - slw - (has_slider ? SX(30) : SX(16)));
             if (has_slider) {
@@ -2316,6 +2316,12 @@ static void update_tile_lights(void) {
         int known = tl_status(&src[i], name, sizeof name, &on);
         int has_slider = !lv_obj_has_flag(r->slider, LV_OBJ_FLAG_HIDDEN);
         ui_label_set_text_cached(r->name, name, r->name_txt, sizeof r->name_txt);
+        if (tl_is_run(&src[i])) {                  /* a flow / scene / script: a Start button, no state */
+            ui_label_set_text(r->st, known ? tr("START", "RUN") : "--");
+            ui_obj_set_style_bg_color(r->sw, lv_color_hex(known ? 0x2e5e8a : (settings.home_light_mode ? 0xd0d8e2 : 0x283848)), 0);
+            ui_obj_set_style_text_color(r->st, lv_color_hex(known ? 0xffffff : (settings.home_light_mode ? 0x485868 : 0x88aabb)), 0);
+            continue;
+        }
         if (!known)                                ui_label_set_text(r->st, "--");
         else if (on && lvl[i] >= 0 && !has_slider) ui_label_set_text_fmt(r->st, "%d%%", lvl[i] < 1 ? 1 : lvl[i]);
         else                                       ui_label_set_text(r->st, on ? tr("AAN", "ON") : tr("UIT", "OFF"));
@@ -3564,9 +3570,12 @@ lv_obj_t * screen_home_create(void) {
     /* A narrow tile that is at least 3 rows high (4x3, 4x4): the four presets as a
      * 2x2 grid with the full names, which uses the height and brings the
      * buttons up to the temperature. */
-    int p_btn_h = th_is_compact ? 26 : 30;
-    if (th_grid2) p_btn_h = (th_h >= 220 || th_roomy) ? 34 : 22;
-    if (th_slim && !th_tiny) p_btn_h = 20 * DISP_HOR / 800;   /* two-row tiles: low preset buttons, so the temperature can be larger */
+    /* Heights for a finger (they were 20 to 34 px, 22 on a Toon 1's default tile, and hard to hit): the
+     * temperature above them is fitted to the room that is left (th_fit_temp_font), so it gets a little
+     * smaller. Two-row tiles keep lower buttons, else the temperature would not fit. */
+    int p_btn_h = th_is_compact ? 34 : (th_roomy ? 40 : 36);
+    if (th_grid2) p_btn_h = (th_h >= 220 || th_roomy) ? 40 : 30;
+    if (th_slim && !th_tiny) p_btn_h = 26 * DISP_HOR / 800;   /* two-row tiles: lower preset buttons, so the temperature still fits */
     int p_row_h = th_grid2 ? 2 * p_btn_h + 4 + 2 : p_btn_h + 2;
     const int p_row_space = p_row_h;   /* what the row takes from the temperature */
     lv_obj_t * p_row = lv_obj_create(th);
@@ -3603,7 +3612,7 @@ lv_obj_t * screen_home_create(void) {
         ui_obj_set_style_border_width(tile_btn_preset[i], 0, 0);
         ui_obj_set_style_border_color(tile_btn_preset[i], lv_color_hex(0xffffff), 0);
         ui_obj_set_style_bg_color(tile_btn_preset[i], lv_color_hex(idle_btn_bg(TH_ACCENT)), 0);
-        lv_obj_set_ext_click_area(tile_btn_preset[i], 4);
+        lv_obj_set_ext_click_area(tile_btn_preset[i], p_gap / 2);   /* a near miss counts, half the gap: never the neighbour */
         lv_obj_add_event_cb(tile_btn_preset[i], on_tile_preset, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
         lv_obj_t * pl = lv_label_create(tile_btn_preset[i]);
@@ -3810,12 +3819,12 @@ lv_obj_t * screen_home_create(void) {
     /* Lights: a placeable button tile that opens the lights screen (the same
      * backend as the retractable side handle). Hidden until added in the editor. */
     tile_t lt;
-    make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Verlichting", "Lighting"), UI_TILE_LIGHTS, on_lights_tile, &lt);
+    make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Apparaten", "Devices"), UI_TILE_LIGHTS, on_lights_tile, &lt);
     lv_obj_add_event_cb(lt.tile, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
     tile_lights_lbl_default = lv_label_create(lt.tile);
     ui_obj_set_style_text_color(tile_lights_lbl_default, lv_color_hex(THEME_TEXT_HI), 0);
     ui_obj_set_style_text_font(tile_lights_lbl_default, SF(28), 0);
-    ui_label_set_text(tile_lights_lbl_default, tr("Lampen", "Lights"));
+    ui_label_set_text(tile_lights_lbl_default, tr("Kies apparaten", "Choose devices"));   /* a tap opens the Apparaten screen: its + puts them here */
     ui_obj_align(tile_lights_lbl_default, LV_ALIGN_CENTER, 0, 6);
 
     /* How many rows / columns fit (the same geometry make_tile used). */
@@ -4410,31 +4419,30 @@ lv_obj_t * screen_home_create(void) {
     lv_obj_set_pos(rg_obj(rain_rg), rin, rin);
     rg_set_bg(rain_rg, THEME_CARD_BG);
 
-    /* 3u / 24u in the top right corner, when the tile is wide enough to keep its title beside them;
-     * a narrow tile shows the 3 hours (a tap still opens the weather screen with both). */
-    rain_btn_3h = rain_btn_24h = NULL;
-    if (rtw >= SX(240)) {
-        int bw = SX(42) < 38 ? 38 : SX(42), bh = SY(24) < 22 ? 22 : SY(24), gap = SX(6);
-        for (int k = 0; k < 2; k++) {
-            lv_obj_t * b = lv_btn_create(tile_rain);
-            lv_obj_set_size(b, bw, bh);
-            lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -rin - (k == 0 ? 0 : bw + gap), rin + SY(4));
-            lv_obj_set_style_radius(b, 6, 0);
-            lv_obj_set_style_shadow_width(b, 0, 0);
-            lv_obj_set_ext_click_area(b, 6);
-            lv_obj_add_event_cb(b, k == 0 ? on_rain_toggle_24h : on_rain_toggle_3h, LV_EVENT_CLICKED, NULL);
-            lv_obj_t * bl = lv_label_create(b);
-            ui_label_set_text(bl, k == 0 ? tr("24u", "24h") : tr("3u", "3h"));
-            ui_obj_set_style_text_font(bl, SF(13), 0);
-            lv_obj_center(bl);
-            if (k == 0) rain_btn_24h = b; else rain_btn_3h = b;
-        }
-        rg_reserve_corner(rain_rg, 2 * bw + gap + SX(4), SY(4) + bh + SY(2));
+    /* One button in the top right corner that switches the view: "24u" while the 3 hours are on show,
+     * "3u" while the 24 hours are (two buttons ran into the tile's text on a small tile). Big enough
+     * for a finger (they were 42 x 24 px), with a touch margin into the free corner. Only when the tile
+     * is wide enough to keep its title beside it; a narrow tile shows the 3 hours (a tap still opens
+     * the weather screen with both). */
+    rain_btn = NULL;
+    if (rtw >= SX(200)) {
+        int bw = SX(52) < 46 ? 46 : SX(52), bh = SY(34) < 30 ? 30 : SY(34);
+        lv_obj_t * b = lv_btn_create(tile_rain);
+        lv_obj_set_size(b, bw, bh);
+        lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -rin, rin + SY(4));
+        lv_obj_set_style_radius(b, 6, 0);
+        lv_obj_set_style_shadow_width(b, 0, 0);
+        lv_obj_set_ext_click_area(b, SX(6));
+        lv_obj_add_event_cb(b, on_rain_toggle, LV_EVENT_CLICKED, NULL);
+        lv_obj_t * bl = lv_label_create(b);
+        ui_obj_set_style_text_font(bl, SF(13), 0);
+        lv_obj_center(bl);
+        rain_btn = b;
+        rg_reserve_corner(rain_rg, bw + SX(4), SY(4) + bh + SY(2));
     } else {
         rain_mode_24h = 0;
     }
     update_rain_tile_ui();
-
 
     /* Gear in the very top-right corner of the screen. */
     lv_coord_t gear_sz = 54;
@@ -4569,8 +4577,7 @@ void screen_home_destroy(void) {
         devices_btn = NULL;
         tile_rain = NULL;
         rain_rg = NULL;
-        rain_btn_3h = NULL;
-        rain_btn_24h = NULL;
+        rain_btn = NULL;
         if (s == lv_scr_act()) {
             /* Park on one reusable blank screen while home is rebuilt (a new
              * blank per rebuild used to leak, one per theme/mode toggle). */

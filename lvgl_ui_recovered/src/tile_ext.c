@@ -35,6 +35,15 @@ static char * extra_field(int slot, size_t * sz) {
     return f;
 }
 
+/* The device setting of a tile slot: settings.tile_slot_ext for slots 0..32, tile_slot_ext_more for the
+ * dim screen's Integratie blocks 2..4 (slots 33..35). All are char[96]. */
+static char * ext_field(int slot) {
+    if (slot >= 0 && slot < 33) return settings.tile_slot_ext[slot];
+    if (slot >= 33 && slot < TILE_EXT_SLOTS) return settings.tile_slot_ext_more[slot - 33];
+    return NULL;
+}
+static void color_set(int slot, int mode);
+
 /* the kind of a settings value by its prefix */
 static int kind_of(const char * v) {
     return !strncmp(v, "ha:", 3) ? TEXT_HA : !strncmp(v, "dz:", 3) ? TEXT_DZ
@@ -61,7 +70,8 @@ static int parse_bind(int slot, char * id, size_t n) {
      * Runs on the HA and Domoticz threads too. */
     const char * b = tile_slots_binding_raw(slot);
     if (!(b && !strcmp(b, "local:ext")) && !tile_rot_has(slot, "local:ext")) return TEXT_NONE;
-    const char * v = settings.tile_slot_ext[slot];
+    const char * v = ext_field(slot);
+    if (!v) return TEXT_NONE;
     int k = kind_of(v);
     if (k && id) snprintf(id, n, "%s", v + 3);
     return k && v[3] ? k : TEXT_NONE;
@@ -72,7 +82,7 @@ int tile_ext_kind(int slot) { return parse_bind(slot, NULL, 0); }
 void tile_ext_bind(int slot, int kind, const char * id, const char * name) {
     if (slot < 0 || slot >= TILE_EXT_ALL) return;
     size_t fsz = sizeof settings.tile_slot_ext[0];
-    char * field = slot >= TILE_EXT_SLOTS ? extra_field(slot, &fsz) : settings.tile_slot_ext[slot];
+    char * field = slot >= TILE_EXT_SLOTS ? extra_field(slot, &fsz) : ext_field(slot);
     if (!field) return;
     pthread_mutex_lock(&g_mtx);
     memset(&g_cache[slot], 0, sizeof g_cache[slot]);
@@ -88,9 +98,8 @@ void tile_ext_bind(int slot, int kind, const char * id, const char * name) {
     }
     pthread_mutex_unlock(&g_mtx);
     /* another device (or none): its colour is chosen again; saved with the binding below */
-    if (slot < TILE_EXT_SLOTS && slot < (int)sizeof settings.tile_ext_color - 1 &&
-        tile_ext_color_mode(slot) != TILE_EXT_COL_NONE)
-        settings.tile_ext_color[slot] = '0';
+    if (slot < TILE_EXT_SLOTS && tile_ext_color_mode(slot) != TILE_EXT_COL_NONE)
+        color_set(slot, TILE_EXT_COL_NONE);
     if (slot >= TILE_EXT_SLOTS) settings_save();                   /* no tile slot to bind */
     else tile_slots_bind(slot, kind != TEXT_NONE ? "local:ext" : "");   /* saves the settings */
     if (kind == TEXT_HA) ha_tiles_refresh_async();
@@ -603,21 +612,35 @@ static int hy_state(const hy_dev_t * d) {
     return -1;
 }
 
-/* ---- colour by state (settings.tile_ext_color: one digit per tile slot) */
+/* ---- colour by state: a digit per tile slot, in settings.tile_ext_color (slots 0..32) or, for the
+ * dim screen's Integratie blocks 2..4 (slots 33..35), in settings.tile_ext_color_dim */
+static char * color_str(int slot, int * idx, int * cap) {
+    if (slot >= 0 && slot < 33) { *idx = slot; *cap = (int)sizeof settings.tile_ext_color - 1; return settings.tile_ext_color; }
+    if (slot >= 33 && slot < TILE_EXT_SLOTS) { *idx = slot - 33; *cap = (int)sizeof settings.tile_ext_color_dim - 1; return settings.tile_ext_color_dim; }
+    return NULL;
+}
+
 int tile_ext_color_mode(int slot) {
-    if (slot < 0 || slot >= TILE_EXT_SLOTS || slot >= (int)strlen(settings.tile_ext_color)) return TILE_EXT_COL_NONE;
-    char c = settings.tile_ext_color[slot];
-    return c == '1' ? TILE_EXT_COL_ON_RED : c == '2' ? TILE_EXT_COL_ON_GREEN : TILE_EXT_COL_NONE;
+    int i, cap;
+    const char * s = color_str(slot, &i, &cap);
+    if (!s || i >= (int)strlen(s)) return TILE_EXT_COL_NONE;
+    return s[i] == '1' ? TILE_EXT_COL_ON_RED : s[i] == '2' ? TILE_EXT_COL_ON_GREEN : TILE_EXT_COL_NONE;
+}
+
+/* Set without saving (tile_ext_bind saves with the binding). */
+static void color_set(int slot, int mode) {
+    int i, cap;
+    char * s = color_str(slot, &i, &cap);
+    if (!s || i >= cap) return;
+    size_t n = strlen(s);
+    while ((int)n <= i) s[n++] = '0';               /* pad the slots before it */
+    s[n] = 0;
+    s[i] = mode == TILE_EXT_COL_ON_RED ? '1' : mode == TILE_EXT_COL_ON_GREEN ? '2' : '0';
+    while (n > 0 && s[n - 1] == '0') s[--n] = 0;    /* no colour anywhere: "" */
 }
 
 void tile_ext_set_color_mode(int slot, int mode) {
-    if (slot < 0 || slot >= TILE_EXT_SLOTS || slot >= (int)sizeof settings.tile_ext_color - 1) return;
-    char * s = settings.tile_ext_color;
-    size_t n = strlen(s);
-    while ((int)n <= slot) s[n++] = '0';            /* pad the slots before it */
-    s[n] = 0;
-    s[slot] = mode == TILE_EXT_COL_ON_RED ? '1' : mode == TILE_EXT_COL_ON_GREEN ? '2' : '0';
-    while (n > 0 && s[n - 1] == '0') s[--n] = 0;    /* no colour anywhere: "" */
+    color_set(slot, mode);
     settings_save();
 }
 
@@ -630,4 +653,10 @@ int tile_ext_state_rgb(int slot, const tile_ext_t * x, unsigned int * rgb) {
     int red = (m == TILE_EXT_COL_ON_RED) ? x->state : !x->state;
     *rgb = red ? COL_RED : COL_GREEN;
     return 1;
+}
+
+int * tile_ext_dim_only_on(int slot) {
+    int k = tile_slot_dim_index(slot);
+    if (k < 0) return NULL;
+    return k == 0 ? &settings.dim_integ_only_on : &settings.dim_integ_only_on_more[k - 1];
 }

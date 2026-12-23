@@ -447,13 +447,13 @@ void uimode_dialog_open(int kind) {
            "daarna over. Onze hulpbruggen (p1bridge, "
            "quby_bridge) gaan inactief zodat de standaard meteradapter / "
            "keteladapter de leiding houden. Om terug te komen, tik op de "
-           "freetoon-knop in de bootkiezer (of houd rechtsboven 10 s "
+           "Tegel-stijl of Oude Toon-stijl in het keuzescherm (of houd rechtsboven 10 s "
            "ingedrukt tijdens het opstarten van qt-gui).",
            "The freetoon UI will exit and the original Eneco UI takes "
            "over afterwards. Our companion bridges (p1bridge, "
            "quby_bridge) go idle so stock meteradapter / keteladapter "
-           "remain in charge. To come back, tap the freetoon button in "
-           "the boot picker (or hold the touch top-right for 10 s during "
+           "remain in charge. To come back, tap Tile style or Old Toon style in "
+           "the choice screen (or hold the touch top-right for 10 s during "
            "the qt-gui boot)."));
     lv_obj_align(lbl_uimode_body, LV_ALIGN_TOP_LEFT, 0, SY(56));
 
@@ -742,9 +742,9 @@ static void on_uimode_to_qtgui(lv_event_t * e)     { (void)e; uimode_dialog_open
 static void on_uimode_back_retoon(lv_event_t * e)  { (void)e; uimode_dialog_open(UIM_BACK_TO_RETOON); }
 static void on_uimode_reboot_yes(lv_event_t * e)   { (void)e; ui_request_reboot(); }
 
-/* One screen to choose from: a card with a small screenshot, the name, and "in gebruik" or a button. */
+/* One screen to choose from: a card with a screenshot, the name in the middle, and "huidige keuze" or a button under it. */
 static void view_card(ui_form_t * f, const lv_img_dsc_t * img, const char * title, int active, lv_event_cb_t cb, void * ud) {
-    const int H = 208;
+    const int H = 258;     /* picture 165 design px high (shared with the boot picker, bootpick.c) */
     int x, w;
     lv_obj_t * par = ui_form_custom(f, 1, H, &x, &w);
     lv_obj_t * c = lv_obj_create(par);
@@ -766,21 +766,31 @@ static void view_card(ui_form_t * f, const lv_img_dsc_t * img, const char * titl
     lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(t, SF(16), 0);
     lv_label_set_text(t, title);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(14), SY(10 + 117 + 8));
-    if (active) {
-        lv_obj_t * tag = lv_label_create(c);
-        lv_obj_set_style_text_color(tag, lv_color_hex(UI_OK), 0);
-        lv_obj_set_style_text_font(tag, SF(14), 0);
-        lv_label_set_text(tag, tr("in gebruik", "in use"));
-        lv_obj_align(tag, LV_ALIGN_TOP_RIGHT, SX(-14), SY(10 + 117 + 10));
+    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, SY(10 + 165 + 8));
+    if (active) {       /* a green outline with a check mark, where the other cards have their button */
+        lv_obj_t * tag = lv_obj_create(c);
+        lv_obj_remove_style_all(tag);
+        lv_obj_set_size(tag, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_clear_flag(tag, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_border_color(tag, lv_color_hex(UI_OK), 0);
+        lv_obj_set_style_border_width(tag, 2, 0);
+        lv_obj_set_style_radius(tag, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_pad_hor(tag, SX(14), 0);
+        lv_obj_set_style_pad_ver(tag, SY(3), 0);
+        lv_obj_t * tl = lv_label_create(tag);
+        lv_obj_set_style_text_color(tl, lv_color_hex(UI_OK), 0);
+        lv_obj_set_style_text_font(tl, SF(14), 0);
+        lv_label_set_text(tl, LV_SYMBOL_OK "  huidige keuze");
+        if (settings.language == LANG_EN) lv_label_set_text(tl, LV_SYMBOL_OK "  current choice");
+        lv_obj_align(tag, LV_ALIGN_TOP_MID, 0, SY(10 + 165 + 8 + 26));
     } else {
         lv_obj_t * b = lv_btn_create(c);
         lv_obj_set_size(b, SX(w - 24), SY(30));
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(12), SY(10 + 117 + 8 + 26));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(12), SY(10 + 165 + 8 + 26));
         lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
         lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
         lv_obj_t * l = lv_label_create(b);
-        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
         lv_label_set_text(l, tr("Kies dit scherm", "Choose this screen"));
         lv_obj_center(l);
     }
@@ -796,24 +806,40 @@ static void on_uimode_os(lv_event_t * e) {
     if (!rt) uimode_retoon_info_open();
     else ui_form_dialog(cur_modal, tr("Terug naar Eneco?", "Back to Eneco?"),
                         tr("Terug naar Eneco (origineel) herstart de Toon met het Eneco besturingssysteem. "
-                           "Kies vervolgens in de Bootkiezer de scherm-stijl.",
+                           "Kies vervolgens in het keuzescherm de scherm-stijl.",
                            "Back to Eneco (original) restarts the Toon with the Eneco operating system. "
-                           "Then choose the screen style in the boot picker."),
+                           "Then choose the screen style in the choice screen."),
                         tr("Annuleren", "Cancel"), tr("Herstart de Toon", "Restart the Toon"), UI_FORM_BTN_RESTART,
                         on_uimode_reboot_yes, NULL);
 }
 
-static lv_obj_t * boot_mini_obj = NULL;      /* the picture of the boot picker: grey while the switch is off */
+static lv_obj_t * boot_note_obj = NULL;      /* the text under the switch: it says what happens at start-up */
+static void on_boot_note_delete(lv_event_t * e) { (void)e; boot_note_obj = NULL; }
+
+/* What happens at start-up, with the name of the style that starts: two lines when the choice screen is on, one when it is off. */
+static void boot_note_set(void) {
+    if (!boot_note_obj) return;
+    const char * st = settings.home_theme == 1 ? tr("Oude Toon-stijl", "Old Toon style") : tr("Tegel-stijl", "Tile style");
+    if (settings.boot_picker_enabled)
+        lv_label_set_text_fmt(boot_note_obj, tr("Zet je de Toon aan, dan zie je 10 seconden een keuzescherm met de drie stijlen.\n"
+                                                "Raak je niets aan, dan start %s.",
+                                                "When you switch the Toon on, you see a choice screen with the three styles for 10 seconds.\n"
+                                                "If you touch nothing, %s starts."), st);
+    else
+        lv_label_set_text_fmt(boot_note_obj, tr("De Toon start meteen met %s, zonder keuzescherm.",
+                                                "The Toon starts straight away with %s, without a choice screen."), st);
+}
+
 static void on_uimode_picker_sw(lv_event_t * e) {
     on_uimode_picker(e);
     settings_save();
-    if (boot_mini_obj) ui_form_enable(boot_mini_obj, settings.boot_picker_enabled);
+    boot_note_set();
 }
 
-/* "Bij het opstarten tonen": the switch and what it does at the left, a small picture of the boot picker at the right. */
+/* "Bij het opstarten tonen": the switch, and under it what happens at start-up. */
 static void boot_text(ui_form_t * g) {
     int x, w;
-    lv_obj_t * par = ui_form_custom(g, 1, 92, &x, &w);
+    lv_obj_t * par = ui_form_custom(g, 1, 70, &x, &w);
     lv_obj_t * l = lv_label_create(par);
     lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(l, SF(16), 0);
@@ -825,58 +851,14 @@ static void boot_text(ui_form_t * g) {
     if (settings.boot_picker_enabled) lv_obj_add_state(sw_uimode_picker, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw_uimode_picker, on_uimode_picker_sw, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_t * d = lv_label_create(par);
+    boot_note_obj = d;
+    lv_obj_add_event_cb(d, on_boot_note_delete, LV_EVENT_DELETE, NULL);
     lv_obj_set_style_text_color(d, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(d, SF(14), 0);
     lv_obj_set_width(d, SX(w));
     lv_label_set_long_mode(d, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(d, tr("Zet je de Toon aan, dan zie je 10 seconden een keuzescherm met deze opties. "
-                            "Raak je niets aan, dan start de huidige scherm-stijl.",
-                            "When you switch the Toon on, you see a choice screen with these options for 10 seconds. "
-                            "If you touch nothing, the current screen style starts."));
+    boot_note_set();
     lv_obj_align(d, LV_ALIGN_TOP_LEFT, SX(x), SY(g->y + 34));
-}
-static void on_boot_mini_delete(lv_event_t * e) { (void)e; boot_mini_obj = NULL; }
-static void boot_mini(ui_form_t * g) {
-    int x, w;
-    lv_obj_t * par = ui_form_custom(g, 1, 92, &x, &w);
-    lv_obj_t * m = lv_obj_create(par);
-    lv_obj_remove_style_all(m);
-    lv_obj_set_size(m, SX(w), SY(84));
-    lv_obj_align(m, LV_ALIGN_TOP_LEFT, SX(x), SY(g->y));
-    boot_mini_obj = m;
-    lv_obj_add_event_cb(m, on_boot_mini_delete, LV_EVENT_DELETE, NULL);
-    lv_obj_clear_flag(m, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(m, lv_color_hex(0x0a1e34), 0);
-    lv_obj_set_style_bg_opa(m, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(m, 8, 0);
-    lv_obj_t * top = lv_label_create(m);
-    lv_obj_set_style_text_color(top, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(top, SF(12), 0);
-    lv_label_set_text(top, tr("Start over 10 s", "Starts in 10 s"));
-    lv_obj_align(top, LV_ALIGN_TOP_MID, 0, SY(6));
-    const char * names[3] = { tr("Tegel-stijl", "Tile style"), tr("Oude stijl", "Old style"), tr("Origineel", "Original") };
-    const int bw = (w - 24) / 3;
-    for (int i = 0; i < 3; i++) {
-        lv_obj_t * b = lv_obj_create(m);
-        lv_obj_remove_style_all(b);
-        lv_obj_set_size(b, SX(bw), SY(34));
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(8 + i * (bw + 4)), SY(24));
-        lv_obj_set_style_bg_color(b, lv_color_hex(i == 0 ? THEME_ACCENT_BLUE : UI_FORM_BTN_SEC), 0);
-        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(b, 6, 0);
-        lv_obj_clear_flag(b, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_t * t = lv_label_create(b);
-        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_obj_set_style_text_font(t, SF(12), 0);
-        lv_label_set_text(t, names[i]);
-        lv_obj_center(t);
-    }
-    lv_obj_t * bot = lv_label_create(m);
-    lv_obj_set_style_text_color(bot, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(bot, SF(12), 0);
-    lv_label_set_text(bot, tr("Niets aanraken = huidige stijl", "Touch nothing = current style"));
-    lv_obj_align(bot, LV_ALIGN_TOP_MID, 0, SY(64));
-    ui_form_enable(m, settings.boot_picker_enabled);       /* switched off: the picture is grey */
 }
 
 void open_uimode_modal(lv_event_t * e) {
@@ -902,23 +884,21 @@ void open_uimode_modal(lv_event_t * e) {
         os_strip = ui_form_choice(&g, 1, tr("Besturingssysteem op deze Toon", "Operating system on this Toon"),
                                   settings.language == LANG_EN ? os_en : os_nl, 2, rt ? 1 : 0, on_uimode_os, NULL);
         if (rt) ui_form_note(&g, tr("Terug naar Eneco (origineel) herstart de Toon met het Eneco besturingssysteem. "
-                                    "Kies vervolgens in de Bootkiezer de scherm-stijl.",
+                                    "Kies vervolgens in het keuzescherm de scherm-stijl.",
                                     "Back to Eneco (original) restarts the Toon with the Eneco operating system. "
-                                    "Then choose the screen style in the boot picker."));
+                                    "Then choose the screen style in the choice screen."));
         if (rt) ui_form_space(&g, 16);                      /* room under the note */
         ui_form_group_end(&g);
     }
     if (!rt) {          /* the boot picker is part of the stock ui_launcher.sh */
-        ui_form_t g = ui_form_group_begin(&f, 1, tr("BOOTKIEZER", "BOOT PICKER"));
-        ui_form_cols(&g, 2);
+        ui_form_t g = ui_form_group_begin(&f, 1, tr("KEUZESCHERM", "CHOICE SCREEN"));
         boot_text(&g);
-        boot_mini(&g);
         ui_form_group_end(&g);
     }
     ui_form_end(&f);
 }
 
 #ifdef SIM
-/* The sim test (sim.c, `formstest`) reaches the boot picker switch (0) and the picture of it (1). */
-lv_obj_t * settings_uimode_sim_obj(int which) { return which == 0 ? sw_uimode_picker : boot_mini_obj; }
+/* The sim test (sim.c, `formstest`) reaches the choice screen switch (0) and the text under it (1). */
+lv_obj_t * settings_uimode_sim_obj(int which) { return which == 0 ? sw_uimode_picker : boot_note_obj; }
 #endif

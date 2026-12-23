@@ -143,6 +143,7 @@ void screen_dim_layout_editor_close(void);       /* close without saving (as Ann
 lv_obj_t * screen_dim_layout_editor_create(void);
 /* Boot picker layout (headless-sim render only; device path is bootpick_run). */
 lv_obj_t * screen_bootpick_create(void);
+lv_obj_t * screen_bootpick_chosen_create(void);
 lv_obj_t * screen_crypto_picker_create(void);   /* Settings -> Crypto coin live-search */
 lv_obj_t * screen_ha_picker_create(void);       /* Settings -> HA entity picker (domain-filtered list) */
 void screen_ha_picker_open(const char * domain, lv_obj_t * target_ta);  /* sets domain+target, then ui_push */
@@ -163,9 +164,16 @@ int        devices_hub_available(void);   /* any device backend configured (home
 lv_obj_t * screen_marketplace_create(void);
 lv_obj_t * screen_zwave_create(void);
 lv_obj_t * screen_wifi_create(void);
+/* The Settings tile "WiFi" shows the link in one word (screen_wifi.c): ask for it every few seconds, then read it. The state is
+ * UI_STATE_ON / WARN / BAD (ui_state.h) with a word and a caption; -1 = not known yet. */
+void wifi_tile_refresh(void);
+int  wifi_tile_summary(char * caption, size_t cn, char * word, size_t wn);
 lv_obj_t * screen_ble_create(void);    /* Bluetooth-sensoren (blesens.h); ui_push_owned */
-lv_obj_t * screen_adapters_create(void);
 lv_obj_t * screen_meteradapters_create(void);   /* add / configure / remove meter adapters */
+enum { MA_FLOW_ADD, MA_FLOW_METERS, MA_FLOW_REMOVE, MA_FLOW_RESET };
+/* That screen for one flow; when it ends (or its X) it goes back and calls done (may be NULL). Opened from a
+ * Settings window (top layer), the caller hides the window first and shows it again in done. */
+void screen_meteradapters_flow(int kind, const char * uuid, void (*done)(void));
 lv_obj_t * screen_domoticz_create(void);
 lv_obj_t * screen_hue_create(void);
 lv_obj_t * screen_homey_create(void);     /* Homey devices: dim, sensors, setpoint (#28) */

@@ -899,16 +899,19 @@ lv_obj_t * screen_forecast_create(void) {
 
     /* The graph fills the container; the view buttons float over its top right corner. */
     int btn_w0 = (DISP_VER < 600) ? 70 : 80;
+    /* The view buttons: big enough to hit (they were 26 px, 4 px apart); a touch margin of half the gap
+     * around each, so a near miss still counts and never lands on the neighbour. */
+    const int vb_h = (DISP_VER < 600) ? 34 : 40, vb_gap = 6;
     fc_rain_rg = rg_create(fc_rain_cont, rf_w - 2 - 16, rf_h - 2 - 16, RG_HEADER | RG_SPAN_ONLY);
     lv_obj_set_pos(rg_obj(fc_rain_rg), 0, 0);
     rg_set_bg(fc_rain_rg, THEME_CARD_BG);
-    rg_reserve_corner(fc_rain_rg, btn_w0 + 6 + 6, 3 * 26 + 2 * 4 + 6 + 6);
+    rg_reserve_corner(fc_rain_rg, btn_w0 + 6 + 6, 3 * vb_h + 2 * vb_gap + 6 + 6);
 
     /* Floating view selector: the three buttons stacked in the top-right
        corner, clear of the radar image's timestamp (top-left). */
     int btn_w = (DISP_VER < 600) ? 70 : 80;
     lv_obj_t * pill_bar = lv_obj_create(radar_frame);
-    lv_obj_set_size(pill_bar, btn_w + 6, 3 * 26 + 2 * 4 + 6);
+    lv_obj_set_size(pill_bar, btn_w + 6, 3 * vb_h + 2 * vb_gap + 6);
     lv_obj_align(pill_bar, LV_ALIGN_TOP_RIGHT, -6, 6);
     lv_obj_set_style_bg_color(pill_bar, lv_color_hex(0x101722), 0);
     lv_obj_set_style_bg_opa(pill_bar, LV_OPA_80, 0);
@@ -919,7 +922,7 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_clear_flag(pill_bar, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
     btn_view_radar = lv_btn_create(pill_bar);
-    lv_obj_set_size(btn_view_radar, btn_w, 26);
+    lv_obj_set_size(btn_view_radar, btn_w, vb_h);
     lv_obj_align(btn_view_radar, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_set_style_radius(btn_view_radar, 6, 0);
     lv_obj_set_ext_click_area(btn_view_radar, 2);
@@ -930,8 +933,8 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_center(lr);
 
     btn_view_3h = lv_btn_create(pill_bar);
-    lv_obj_set_size(btn_view_3h, btn_w, 26);
-    lv_obj_align(btn_view_3h, LV_ALIGN_TOP_MID, 0, 30);
+    lv_obj_set_size(btn_view_3h, btn_w, vb_h);
+    lv_obj_align(btn_view_3h, LV_ALIGN_TOP_MID, 0, vb_h + vb_gap);
     lv_obj_set_style_radius(btn_view_3h, 6, 0);
     lv_obj_set_ext_click_area(btn_view_3h, 2);
     lv_obj_add_event_cb(btn_view_3h, on_view_btn_click, LV_EVENT_CLICKED, (void *)(intptr_t)1);
@@ -941,8 +944,8 @@ lv_obj_t * screen_forecast_create(void) {
     lv_obj_center(l3);
 
     btn_view_24h = lv_btn_create(pill_bar);
-    lv_obj_set_size(btn_view_24h, btn_w, 26);
-    lv_obj_align(btn_view_24h, LV_ALIGN_TOP_MID, 0, 60);
+    lv_obj_set_size(btn_view_24h, btn_w, vb_h);
+    lv_obj_align(btn_view_24h, LV_ALIGN_TOP_MID, 0, 2 * (vb_h + vb_gap));
     lv_obj_set_style_radius(btn_view_24h, 6, 0);
     lv_obj_set_ext_click_area(btn_view_24h, 2);
     lv_obj_add_event_cb(btn_view_24h, on_view_btn_click, LV_EVENT_CLICKED, (void *)(intptr_t)2);

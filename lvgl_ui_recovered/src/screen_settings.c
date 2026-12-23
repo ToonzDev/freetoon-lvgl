@@ -201,6 +201,7 @@ static const lv_btnmatrix_ctrl_t kb_num_ctrl[] = {
 };
 
 static lv_obj_t * s_last_scroll_parent = NULL;
+static lv_obj_t * s_made_scrollable = NULL;   /* a window body that scrolls only while the keyboard is up */
 
 void kb_hide(void) {
     if (g_kb) lv_obj_add_flag(g_kb, LV_OBJ_FLAG_HIDDEN);
@@ -208,6 +209,11 @@ void kb_hide(void) {
         lv_obj_set_style_pad_bottom(s_last_scroll_parent, MODAL_PAD_BOTTOM, 0);
         s_last_scroll_parent = NULL;
     }
+    if (s_made_scrollable && lv_obj_is_valid(s_made_scrollable)) {   /* back as it was, at the top */
+        lv_obj_scroll_to_y(s_made_scrollable, 0, LV_ANIM_OFF);
+        lv_obj_clear_flag(s_made_scrollable, LV_OBJ_FLAG_SCROLLABLE);
+    }
+    s_made_scrollable = NULL;
 }
 
 static void kb_event(lv_event_t * e) {
@@ -232,15 +238,33 @@ static void ta_kb_event(lv_event_t * e) {
             lv_keyboard_set_map(g_kb, LV_KEYBOARD_MODE_NUMBER, (const char **)kb_num_map, kb_num_ctrl);
         }
         lv_keyboard_set_textarea(g_kb, ta);
-        lv_keyboard_set_mode(g_kb, lv_obj_get_user_data(ta) == KB_NUMERIC
+        /* A field that only takes digits (a place id, an IP address) gets the number pad too: on the letters
+         * its keys type nothing until "1#" is found (keytest). */
+        const char * acc = lv_textarea_get_accepted_chars(ta);
+        int digits_only = acc && acc[0];
+        /* a plain loop, not strspn(): that is not in the Toons' ABI baseline (abi-check) */
+        for (const char * c = acc; digits_only && *c; c++)
+            if (!strchr("0123456789.:-", *c)) digits_only = 0;
+        lv_keyboard_set_mode(g_kb, lv_obj_get_user_data(ta) == KB_NUMERIC || digits_only
                              ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
         lv_obj_clear_flag(g_kb, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(g_kb);
 
-        /* Scroll the textarea up so it is never obscured by the keyboard */
+        /* Scroll the textarea up so it is never obscured by the keyboard. Only inside the window: a window that
+         * does not scroll (Afval, Scherm) used to hand this to the top layer, which then moved the keyboard
+         * up with everything else, over the field (keytest). Such a window body scrolls while the keyboard is up. */
         lv_obj_t * p = lv_obj_get_parent(ta);
-        while (p && !lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE)) {
+        lv_obj_t * body = NULL;
+        for (lv_obj_t * q = ta; q; q = lv_obj_get_parent(q))
+            if (lv_obj_get_parent(q) == cur_modal && cur_modal) { body = lv_obj_get_child(cur_modal, 0); break; }
+        while (p && p != body && p != cur_modal && p != lv_layer_top() && p != lv_scr_act() &&
+               !lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE)) {
             p = lv_obj_get_parent(p);
+        }
+        if (p == cur_modal || p == lv_layer_top() || p == lv_scr_act()) p = body;
+        if (p && !lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE)) {
+            lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+            s_made_scrollable = p;
         }
         if (p) {
             s_last_scroll_parent = p;
@@ -273,7 +297,11 @@ static void settings_attach_kb_tree(lv_obj_t * obj) {
         settings_attach_kb_tree(ch);
     }
 }
-static void settings_attach_kb_async(void * panel) { settings_attach_kb_tree((lv_obj_t *)panel); }
+/* On the next tick after modal_open(). A window closed before that tick (async deletes run newest first) is gone by
+ * then: lv_obj_is_valid() only compares pointers, so it is safe on a freed window. */
+static void settings_attach_kb_async(void * panel) {
+    if (lv_obj_is_valid((lv_obj_t *)panel)) settings_attach_kb_tree((lv_obj_t *)panel);
+}
 
 /* ============================ modal infra ============================ */
 
@@ -552,7 +580,7 @@ static void sec(const char * nl, const char * en) { L.head = tr(nl, en); }
  * the corner, 0 = a small grey "uit" / "off", -1 (tile()) = nothing. The state is read when the group
  * is built; settings_grid_refresh_async() rebuilds the pane when a window closes. The marker is child 2 of
  * the tile (0 = title, 1 = caption), see settings_grid_retheme(). */
-static void tile_st(const char * title, const char * caption, lv_event_cb_t cb, int on) {
+static lv_obj_t * tile_core(const char * title, const char * caption, lv_event_cb_t cb, int on, const char * word) {
     lv_obj_t * pane = scr_tiles_cont;
     if (L.head) {                                   /* first tile under a new heading */
         if (L.col > 0) { L.col = 0; L.y += L.th + L.gap; }
@@ -613,13 +641,46 @@ static void tile_st(const char * title, const char * caption, lv_event_cb_t cb, 
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, y0 + th + gap);
 
     /* child 2; up into the tile's padding, clear of a long title ("Home Assistant" on a Toon 1) */
-    if (on >= 0) ui_state_marker(t, on, LV_ALIGN_TOP_RIGHT, SX(2), -SY(2));
+    if (word) ui_state_marker_text(t, on, word, LV_ALIGN_TOP_RIGHT, SX(2), -SY(2));   /* a condition word instead of aan / uit */
+    else if (on >= 0) ui_state_marker(t, on, LV_ALIGN_TOP_RIGHT, SX(2), -SY(2));
 
     if (++L.col >= L.cols) { L.col = 0; L.y += L.th + L.gap; }
+    return t;
 }
+static void tile_st(const char * title, const char * caption, lv_event_cb_t cb, int on) { tile_core(title, caption, cb, on, NULL); }
 
 static void tile(const char * title, const char * caption, lv_event_cb_t cb) {
     tile_st(title, caption, cb, -1);
+}
+
+/* The WiFi tile has no on / off (WiFi is always there): it shows how the link is, in one word and a colour (STYLEGUIDE, "On / off").
+ * A timer asks for the link while the grid is on screen; it goes with the tile. */
+static lv_obj_t * g_wifi_tile = NULL;
+static lv_timer_t * g_wifi_tmr = NULL;
+#define WIFI_TILE_CAPTION tr("zoeken & verbinden", "scan & connect")
+static void wifi_tile_update(void) {
+    if (!g_wifi_tile) return;
+    char cap[64], word[32];
+    int st = wifi_tile_summary(cap, sizeof cap, word, sizeof word);
+    lv_obj_t * capl = lv_obj_get_child(g_wifi_tile, 1), * mk = lv_obj_get_child(g_wifi_tile, 2);
+    if (!capl || !mk) return;
+    if (st < 0) { lv_label_set_text(capl, WIFI_TILE_CAPTION); lv_obj_add_flag(mk, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_label_set_text(capl, cap);
+    ui_state_marker_set(mk, st, word);
+    lv_obj_clear_flag(mk, LV_OBJ_FLAG_HIDDEN);
+}
+static void wifi_tile_tmr(lv_timer_t * t) { (void)t; wifi_tile_refresh(); wifi_tile_update(); }
+static void on_wifi_tile_delete(lv_event_t * e) {
+    (void)e;
+    g_wifi_tile = NULL;
+    if (g_wifi_tmr) { lv_timer_del(g_wifi_tmr); g_wifi_tmr = NULL; }
+}
+static void wifi_tile_build(void) {
+    g_wifi_tile = tile_core("WiFi", WIFI_TILE_CAPTION, open_wifi, UI_STATE_OFF, "");
+    lv_obj_add_event_cb(g_wifi_tile, on_wifi_tile_delete, LV_EVENT_DELETE, NULL);
+    wifi_tile_refresh();
+    wifi_tile_update();
+    if (!g_wifi_tmr) g_wifi_tmr = lv_timer_create(wifi_tile_tmr, 2000, NULL);
 }
 
 /* The tiles of each group. Same Dutch/English text and the same show-conditions as before. */
@@ -630,10 +691,10 @@ static void fill_group(int g) {
         tile(tr("Verwarming", "Heating"),    tr("voorverwarmen, keteltype", "pre-heating, boiler type"), open_heating_modal);
         tile(tr("Voorkeuren", "Presets"),    tr("schema-streefwaarden", "scheme setpoints"),            open_presets_modal);
         tile(tr("Weekschema", "Schedule"),   tr("programma thermostaat", "thermostat program"),         open_program_screen);
-        sec("Ketelverbinding", "Boiler connection");
-        tile(tr("Adapters", "Adapters"),     tr("meter & ketel", "meter & boiler"),                     open_adapters);
-        if (!platform_is_retoon())   /* ReToon: toon-boilerd owns the boiler port */
-            tile("OT Bridge",                tr("direct / via OTGW", "direct / via OTGW"),              open_otbridge_modal);
+        sec("Ketel & meter", "Boiler & meter");
+        tile(tr("Aansluitingen", "Connections"),
+             platform_is_retoon() ? tr("meter & ketel", "meter & boiler")          /* ReToon: no OTGW choice */
+                                  : tr("meter, ketel & OTGW", "meter, boiler & OTGW"), open_connections_modal);
         sec("Historie", "History");
         tile(tr("Energie", "Energy"),        tr("grafieken & verbruik", "charts & usage"),              open_energy_stats);
         tile(tr("Temperatuurlog", "Temperature log"), tr("24-uurs grafiek", "24-hour chart"),           open_templogger);
@@ -681,14 +742,14 @@ static void fill_group(int g) {
         tile_st("Philips Hue",                  tr("bridge koppelen & lampen", "bridge pairing & lights"), open_hue, settings.hue_enabled ? 1 : 0);
         sec("Protocollen & sensoren", "Protocols & sensors");
         tile_st("MQTT",                         tr("broker + topics", "broker + topics"),                  open_mqtt_modal, settings.mqtt_enabled ? 1 : 0);
-        tile("Z-Wave",                       tr("ingebouwde apparaten", "built-in devices"),            open_zwave);
+        tile("Z-Wave",                       tr("stekkers en meteradapter", "plugs and meter adapter"),            open_zwave);
         if (blesens_available())     /* ReToon on a Toon 2: the combo chip's Bluetooth */
             tile(tr("Bluetooth-sensoren", "Bluetooth sensors"), tr("temperatuur & knoppen", "temperature & buttons"), open_ble);
         tile(tr("Integraties", "Integrations"), tr("P1 / water / vent / HA", "P1 / water / vent / HA"), open_integrations_modal);
         break;
     case SG_SYSTEM:
         sec("Netwerk & toegang", "Network & access");
-        tile("WiFi",                         tr("zoeken & verbinden", "scan & connect"),                open_wifi);
+        wifi_tile_build();
         tile(tr("Webtoegang", "Web Access"), tr("bediening via browser", "remote via browser"),         open_web_modal);
         tile_st(tr("Pincode", "PIN code"),      tr("wijzigingen vergrendelen", "lock changes"),            open_pin_settings_modal, settings.pin_enabled ? 1 : 0);
         tile_st(tr("VNC", "VNC"),               tr("scherm op afstand", "remote screen"),                  open_vnc_modal, settings.vnc_enabled ? 1 : 0);
@@ -710,7 +771,7 @@ static void fill_group(int g) {
 
 static const char * group_name(int g) {
     switch (g) {
-    case SG_HEATING: return tr("Verwarming", "Heating");
+    case SG_HEATING: return tr("Thermostaat\n& energie", "Thermostat\n& energy");   /* two lines, the break before "&" */
     case SG_DISPLAY: return tr("Weergave", "Appearance");
     case SG_APPS:    return "Apps";
     case SG_SMART:   return "Smart home";
@@ -743,10 +804,10 @@ void settings_grid_retheme(void) {
         lv_obj_t * b = s_side_btn[g];
         if (!b) continue;
         lv_obj_set_style_bg_color(b, lv_color_hex(g == s_group ? THEME_BTN_ACCENT : THEME_CARD_BG), 0);
-        lv_obj_set_style_border_width(b, g == s_group ? 2 : 0, 0);
-        lv_obj_set_style_border_color(b, lv_color_hex(THEME_ACCENT_BLUE), 0);
-        if (lv_obj_get_child_cnt(b) > 0)
-            lv_obj_set_style_text_color(lv_obj_get_child(b, 0), lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_border_width(b, 2, 0);          /* never changes: the content must not shift */
+        lv_obj_set_style_border_color(b, lv_color_hex(g == s_group ? THEME_ACCENT_BLUE : THEME_CARD_BG), 0);
+        for (uint32_t ci = 0; ci < lv_obj_get_child_cnt(b); ci++)
+            lv_obj_set_style_text_color(lv_obj_get_child(b, ci), lv_color_hex(THEME_TEXT_HI), 0);
     }
     if (!scr_tiles_cont) return;
     uint32_t n = lv_obj_get_child_cnt(scr_tiles_cont);
@@ -843,12 +904,22 @@ lv_obj_t * screen_settings_create(void) {
         lv_obj_set_pos(b, side_x, y);
         lv_obj_set_style_radius(b, 12, 0);
         lv_obj_add_event_cb(b, on_group, LV_EVENT_CLICKED, (void *)(intptr_t)g);
+        /* Always a 2 px border (same colour as the card when the group is not open) so the content
+         * never shifts when the open group changes. The symbol sits in a column of fixed width and
+         * the name in its own label, so every name starts at the same x whatever the symbol's width. */
+        lv_obj_set_style_border_width(b, 2, 0);
+        const int sym_w = SX(34);
+        lv_obj_t * sl = lv_label_create(b);
+        lv_obj_set_style_text_font(sl, SF(22), 0);
+        lv_obj_set_width(sl, sym_w);
+        lv_label_set_text(sl, group_symbol(g));
+        lv_obj_align(sl, LV_ALIGN_LEFT_MID, -SX(6), 0);   /* a bit into the padding: closer to the edge */
         lv_obj_t * l = lv_label_create(b);
         lv_obj_set_style_text_font(l, SF(22), 0);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(l, side_w - SX(24));
-        lv_label_set_text_fmt(l, "%s  %s", group_symbol(g), group_name(g));
-        lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);   /* "Thermostaat & energie" takes two lines */
+        lv_obj_set_width(l, side_w - SX(24) - sym_w);
+        lv_label_set_text(l, group_name(g));
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, sym_w, 0);
     }
 
     /* Thin divider between the sidebar and the pane */

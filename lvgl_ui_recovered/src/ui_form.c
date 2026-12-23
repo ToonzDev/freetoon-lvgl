@@ -219,6 +219,32 @@ lv_obj_t * ui_form_note(ui_form_t * f, const char * text) {
     return l;
 }
 
+/* The width of a button text in design px (the theme's normal font, as a button label gets it). */
+static int btn_text_w(const char * text) {
+    lv_point_t sz;
+    lv_txt_get_size(&sz, text ? text : "", lv_theme_get_font_normal(NULL), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return (int)sz.x * DESIGN_HOR / DISP_HOR + 1;
+}
+
+lv_obj_t * ui_form_button(lv_obj_t * parent, const char * text, int w, uint32_t col, lv_event_cb_t cb, void * ud) {
+    if (w <= 0) w = 200;
+    lv_obj_t * btn = lv_btn_create(parent);
+    lv_obj_set_size(btn, SX(w), SY(UI_FORM_BTN_H));
+    lv_obj_set_style_bg_color(btn, lv_color_hex(col ? col : UI_FORM_BTN_SEC), 0);   /* as the MQTT screen always looked */
+    if (cb) lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, ud);
+    lv_obj_t * l = lv_label_create(btn);
+    lv_obj_set_style_text_color(l, lv_color_hex(theme_text_on(col ? col : UI_FORM_BTN_SEC)), 0);
+    lv_label_set_text(l, text);
+    lv_obj_update_layout(l);
+    if (lv_obj_get_width(l) > SX(w - 20)) {               /* too long for the button: cut with "..." */
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(l, SX(w - 20));
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    }
+    lv_obj_center(l);
+    return btn;
+}
+
 static void buttons_impl(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out, int all_left) {
     int x, w;
     slot(f, f->cols, UI_FORM_BTN_H, &x, &w);
@@ -226,15 +252,9 @@ static void buttons_impl(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t
     for (int i = 0; i < n; i++) {
         int bw = b[i].w > 0 ? b[i].w : 200;
         int last = (i == n - 1) && !all_left;
-        lv_obj_t * btn = lv_btn_create(f->parent);
-        lv_obj_set_size(btn, SX(bw), SY(UI_FORM_BTN_H));
+        lv_obj_t * btn = ui_form_button(f->parent, b[i].text, bw, b[i].col ? b[i].col : last ? UI_FORM_BTN_DO : UI_FORM_BTN_SEC,
+                                        b[i].cb, b[i].ud);
         lv_obj_align(btn, LV_ALIGN_TOP_LEFT, SX(last ? x + w - bw : left), SY(f->y));
-        lv_obj_set_style_bg_color(btn, lv_color_hex(b[i].col ? b[i].col : last ? UI_FORM_BTN_DO : UI_FORM_BTN_SEC), 0);   /* as the MQTT screen always looked */
-        if (b[i].cb) lv_obj_add_event_cb(btn, b[i].cb, LV_EVENT_CLICKED, b[i].ud);
-        lv_obj_t * l = lv_label_create(btn);
-        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_text(l, b[i].text);
-        lv_obj_center(l);
         if (out) out[i] = btn;
         left += bw + f->gap;
     }
@@ -510,6 +530,51 @@ lv_obj_t * ui_form_url_qr(ui_form_t * f, int span, int qr_top, const char * scan
 
 /* ---- numbered steps ---- */
 
+/* A text of lines ('\n'); a line "1. ..." gets the blue numbered circle of ui_form_steps(), the others are plain
+ * lines. Placed in `box` (cleaned first) from its top left, w design px wide; returns the height in design px. */
+int ui_text_steps(lv_obj_t * box, int w, const char * text, int font, uint32_t color) {
+    lv_obj_clean(box);
+    if (!text || !text[0]) return 0;
+    int y = 0;
+    const char * p = text;
+    while (*p) {
+        const char * e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        char line[400];
+        if (n >= sizeof line) n = sizeof line - 1;
+        memcpy(line, p, n); line[n] = 0;
+        int num = (line[0] >= '1' && line[0] <= '9' && line[1] == '.' && line[2] == ' ') ? line[0] - '0' : 0;
+        const int ind = num ? 34 : 0;
+        lv_obj_t * t = lv_label_create(box);
+        lv_obj_set_style_text_color(t, lv_color_hex(color), 0);
+        lv_obj_set_style_text_font(t, SF(font), 0);
+        lv_obj_set_width(t, SX(w - ind));
+        lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(t, num ? line + 3 : line);
+        lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(ind), SY(y));
+        int th = measure_h(t);
+        if (num) {
+            const int d = font + 6;                         /* the circle: a little taller than the text */
+            lv_obj_t * b = lv_obj_create(box);
+            lv_obj_remove_style_all(b);
+            lv_obj_set_size(b, SX(d), SX(d));
+            lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_ACCENT), 0);
+            lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+            lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, SY(y) - (SX(d) - SY(font + 4)) / 2);
+            lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_t * nl = lv_label_create(b);
+            lv_obj_set_style_text_color(nl, lv_color_hex(THEME_TEXT_HI), 0);
+            lv_obj_set_style_text_font(nl, SF(font - 2), 0);
+            lv_label_set_text_fmt(nl, "%d", num);
+            lv_obj_center(nl);
+        }
+        y += th + (num ? 10 : 8);                           /* a step is a little apart from the next */
+        p = e ? e + 1 : p + n;
+    }
+    return y;
+}
+
 void ui_form_steps(ui_form_t * f, int span, const char * const * texts, int n) {
     int x, w;
     slot(f, span, 0, &x, &w);
@@ -620,6 +685,7 @@ lv_obj_t * ui_form_modes(ui_form_t * f, const char * label, const char * const *
     if (n > 0 && (w - 110 - (n - 1) * bg) / n < bw) bw = (w - 110 - (n - 1) * bg) / n;
     lv_obj_t * m = lv_obj_create(f->parent);
     lv_obj_set_size(m, SX(n * bw + (n - 1) * bg), SY(UI_FORM_BTN_H));
+    lv_obj_set_ext_click_area(m, SX(bg) / 2);                /* so a tap just above or below reaches the buttons' margin */
     lv_obj_align(m, LV_ALIGN_TOP_LEFT, SX(x + w - (n * bw + (n - 1) * bg)), SY(f->y));
     lv_obj_set_style_bg_opa(m, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(m, 0, 0);
@@ -633,6 +699,7 @@ lv_obj_t * ui_form_modes(ui_form_t * f, const char * label, const char * const *
     for (int i = 0; i < n; i++) {
         lv_obj_t * b = lv_btn_create(m);
         lv_obj_set_size(b, SX(bw), SY(UI_FORM_BTN_H));
+        lv_obj_set_ext_click_area(b, SX(bg) / 2);           /* a near miss counts: half the gap, never the neighbour */
         lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(i * (bw + bg)), 0);
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
         lv_obj_add_event_cb(b, modes_click, LV_EVENT_CLICKED, NULL);
@@ -672,6 +739,7 @@ lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const cha
     lv_obj_remove_style_all(box);
     lv_obj_set_size(box, SX(w), SY(LH + BH));
     lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_set_ext_click_area(box, SX(BG) / 2);              /* the buttons sit at its bottom edge: their margin below */
     lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t * l = lv_label_create(box);
     lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
@@ -681,6 +749,7 @@ lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const cha
     lv_obj_t * m = lv_obj_create(box);
     lv_obj_set_size(m, SX(w), SY(BH));
     lv_obj_align(m, LV_ALIGN_TOP_LEFT, 0, SY(LH));
+    lv_obj_set_ext_click_area(m, SX(BG) / 2);                /* so a tap just above or below reaches the buttons' margin */
     lv_obj_set_style_bg_opa(m, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(m, 0, 0);
     lv_obj_set_style_pad_all(m, 0, 0);
@@ -694,6 +763,7 @@ lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const cha
     for (int i = 0; i < n; i++) {
         lv_obj_t * b = lv_btn_create(m);
         lv_obj_set_size(b, SX(bw), SY(BH));
+        lv_obj_set_ext_click_area(b, SX(BG) / 2);           /* a near miss counts: half the gap, never the neighbour */
         lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(i * (bw + BG)), 0);
         lv_obj_set_style_pad_all(b, 0, 0);
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
@@ -849,13 +919,80 @@ lv_obj_t * ui_form_custom(ui_form_t * f, int span, int h, int * x, int * w) {
     return f->parent;
 }
 
+/* ---- check lines ---- */
+
+/* A transparent box with n rows; row i is a small round dot (child 2i) and a text label (child 2i+1). The
+ * state of a row is kept in the dot's user data. */
+lv_obj_t * ui_form_checks(ui_form_t * f, int span, int n) {
+    if (n < 1) n = 1;
+    if (n > UI_CHECKS_MAX) n = UI_CHECKS_MAX;
+    int x, w;
+    slot(f, span, n * UI_CHECKS_ROW_H, &x, &w);
+    lv_obj_t * box = lv_obj_create(f->parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, SX(w), SY(n * UI_CHECKS_ROW_H));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    const int d = 12;
+    for (int i = 0; i < n; i++) {
+        lv_obj_t * dot = lv_obj_create(box);
+        lv_obj_remove_style_all(dot);
+        lv_obj_set_size(dot, SX(d), SX(d));                 /* round: the same px both ways */
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_align(dot, LV_ALIGN_TOP_LEFT, 0, SY(i * UI_CHECKS_ROW_H + (UI_CHECKS_ROW_H - 2) / 2) - SX(d) / 2);
+        lv_obj_set_user_data(dot, (void *)(intptr_t)UI_CHECK_HIDE);
+        lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_t * l = lv_label_create(box);
+        lv_obj_set_style_text_font(l, SF(16), 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_width(l, SX(w) - SX(d + 10));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_label_set_text(l, "");
+        lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(d + 10), SY(i * UI_CHECKS_ROW_H + 2));
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    }
+    return box;
+}
+
+void ui_form_check_set(lv_obj_t * checks, int i, int state, const char * text) {
+    if (!checks || i < 0 || (uint32_t)(2 * i + 1) >= lv_obj_get_child_cnt(checks)) return;
+    lv_obj_t * dot = lv_obj_get_child(checks, 2 * i), * l = lv_obj_get_child(checks, 2 * i + 1);
+    lv_obj_set_user_data(dot, (void *)(intptr_t)state);
+    if (state == UI_CHECK_HIDE) {
+        lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    uint32_t c = state == UI_CHECK_OK ? UI_OK : state == UI_CHECK_WARN ? UI_AMBER :
+                 state == UI_CHECK_BAD ? UI_BAD : THEME_TEXT_DIM;
+    lv_obj_set_style_bg_color(dot, lv_color_hex(c), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(state == UI_CHECK_WAIT ? THEME_TEXT_DIM : THEME_TEXT_HI), 0);
+    ui_label_set_text(l, text ? text : "");
+    lv_obj_clear_flag(dot, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(l, LV_OBJ_FLAG_HIDDEN);
+}
+
+int ui_form_check_get(lv_obj_t * checks, int i) {
+    if (!checks || i < 0 || (uint32_t)(2 * i + 1) >= lv_obj_get_child_cnt(checks)) return UI_CHECK_HIDE;
+    return (int)(intptr_t)lv_obj_get_user_data(lv_obj_get_child(checks, 2 * i));
+}
+
+const char * ui_form_check_text(lv_obj_t * checks, int i) {
+    if (ui_form_check_get(checks, i) == UI_CHECK_HIDE) return "";
+    return lv_label_get_text(lv_obj_get_child(checks, 2 * i + 1));
+}
+
 /* ---- a block heading with a small button ---- */
 
 ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading, const char * btn_text,
                                   lv_event_cb_t cb, void * ud, lv_obj_t ** btn) {
     ui_form_t g = ui_form_group_begin(f, span, heading);
     lv_obj_t * hl = lv_obj_get_child(g.card, 0);                 /* the heading: leave the right 138 to the button */
-    if (hl && lv_obj_check_type(hl, &lv_label_class)) lv_obj_set_width(hl, lv_obj_get_width(hl) - SX(138));
+    if (hl && lv_obj_check_type(hl, &lv_label_class)) {
+        lv_obj_update_layout(hl);                                /* a fresh label has no width yet: it would go to 0 ("...") */
+        lv_obj_set_width(hl, lv_obj_get_width(hl) - SX(138));
+    }
     lv_obj_t * b = lv_btn_create(g.card);
     lv_obj_set_size(b, SX(130), SY(28));
     lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -SX(UI_FORM_PAD), SY(4));
@@ -987,7 +1124,7 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     lv_obj_set_style_bg_color(eb, lv_color_hex(UI_FORM_BTN_SEC), 0);
     if (s->edit) lv_obj_add_event_cb(eb, s->edit, LV_EVENT_CLICKED, (void *)(intptr_t)id);
     lv_obj_t * et = lv_label_create(eb);
-    lv_obj_set_style_text_color(et, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_color(et, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
     lv_obj_set_style_text_font(et, SF(pencil ? 18 : 14), 0);
     lv_label_set_text(et, pencil ? LV_SYMBOL_EDIT : s->edit_text);
     lv_obj_center(et);
@@ -1177,7 +1314,7 @@ lv_obj_t * ui_form_card_pick(ui_form_t * f, int span, const char * label, const 
     lv_obj_set_style_pad_all(b, 0, 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(UI_FORM_BTN_SEC), 0);
     lv_obj_t * bl = lv_label_create(b);
-    lv_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_color(bl, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
     lv_obj_set_style_text_font(bl, SF(14), 0);
     lv_label_set_text_fmt(bl, LV_SYMBOL_EDIT " %s", btn_text);
     lv_obj_center(bl);
@@ -1295,7 +1432,7 @@ lv_obj_t * ui_form_picklist(ui_form_t * f, int span, int h, const char * empty_t
             lv_obj_set_user_data(b, (void *)(intptr_t)(((int)(unsigned char)lo << 8) | (unsigned char)hi));
             lv_obj_add_event_cb(b, index_click, LV_EVENT_CLICKED, l);
             lv_obj_t * t = lv_label_create(b);
-            lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+            lv_obj_set_style_text_color(t, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
             lv_obj_set_style_text_font(t, SF(12), 0);
             lv_label_set_text(t, g);
             lv_obj_center(t);
@@ -1479,7 +1616,7 @@ lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, 
         lv_obj_add_event_cb(b, stepper_btn, LV_EVENT_SHORT_CLICKED, NULL);
         lv_obj_add_event_cb(b, stepper_btn, LV_EVENT_LONG_PRESSED_REPEAT, NULL);
         lv_obj_t * t = lv_label_create(b);
-        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_color(t, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
         lv_obj_set_style_text_font(t, SF(22), 0);
         lv_label_set_text(t, k ? "+" : "-");
         lv_obj_center(t);
@@ -1547,25 +1684,19 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
     lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
     lv_label_set_text(b, body);
     lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(24), SY(64));
-    lv_obj_t * bn = lv_btn_create(dlg);
-    lv_obj_set_size(bn, SX(270), SY(44));
+    /* Two standard buttons, 270 each. A longer text makes its button wider while both still fit (the other one
+     * keeps what it needs); when even that is too little, the text is cut with "..." (ui_form_button). */
+    int wn = 270, wy = 270;
+    int nn = btn_text_w(no_text) + 40, ny = btn_text_w(yes_text) + 40;
+    if ((nn > 270 || ny > 270) && nn + ny <= 540) {
+        int rest = (540 - nn - ny) / 2;
+        wn = nn + rest; wy = ny + rest;
+    }
+    lv_obj_t * bn = ui_form_button(dlg, no_text, wn, UI_FORM_BTN_SEC, dlg_close, NULL);   /* the "stay" button is a helper button */
     lv_obj_align(bn, LV_ALIGN_BOTTOM_LEFT, SX(24), -SY(20));
-    lv_obj_set_style_bg_color(bn, lv_color_hex(UI_FORM_BTN_SEC), 0);           /* the "stay" button is a helper button */
-    lv_obj_add_event_cb(bn, dlg_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * l1 = lv_label_create(bn);
-    lv_obj_set_style_text_color(l1, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(l1, no_text);
-    lv_obj_center(l1);
-    lv_obj_t * by = lv_btn_create(dlg);
-    lv_obj_set_size(by, SX(270), SY(44));
+    lv_obj_t * by = ui_form_button(dlg, yes_text, wy, yes_col ? yes_col : UI_FORM_BTN_DO, dlg_close, NULL);
     lv_obj_align(by, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20));
-    lv_obj_set_style_bg_color(by, lv_color_hex(yes_col ? yes_col : UI_FORM_BTN_DO), 0);
-    lv_obj_add_event_cb(by, dlg_close, LV_EVENT_CLICKED, NULL);
     if (yes_cb) lv_obj_add_event_cb(by, yes_cb, LV_EVENT_CLICKED, ud);
-    lv_obj_t * l2 = lv_label_create(by);
-    lv_obj_set_style_text_color(l2, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(l2, yes_text);
-    lv_obj_center(l2);
     return bd;
 }
 
@@ -1633,6 +1764,7 @@ void ui_tabs_create(ui_tabs_t * t, lv_obj_t * parent, int x, int y, int w, int h
     t->n = n; t->y = y; t->h = h;
     t->bar = lv_obj_create(parent);
     lv_obj_set_size(t->bar, SX(w), SY(TAB_BAR_H));
+    lv_obj_set_ext_click_area(t->bar, SX(8) / 2);            /* so a tap just above or below reaches the tabs' margin */
     lv_obj_align(t->bar, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
     lv_obj_set_style_bg_opa(t->bar, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(t->bar, 0, 0);
@@ -1643,6 +1775,7 @@ void ui_tabs_create(ui_tabs_t * t, lv_obj_t * parent, int x, int y, int w, int h
     for (int i = 0; i < n; i++) {
         lv_obj_t * b = lv_btn_create(t->bar);
         lv_obj_set_size(b, SX(bw), SY(TAB_BAR_H));
+        lv_obj_set_ext_click_area(b, SX(gap) / 2);          /* a near miss counts: half the gap, never the neighbour */
         lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(i * (bw + gap)), 0);
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
         lv_obj_add_event_cb(b, tab_click, LV_EVENT_CLICKED, t);
@@ -1713,6 +1846,13 @@ void ui_form_gallery(lv_obj_t * body) {
         { tr("Toepassen", "Apply"), 200, NULL, NULL, 0 },
     };
     ui_form_buttons(&f, bt, 3, NULL);
+    {   /* the standard button on its own (ui_form_button), here with a text too long for it: cut with "..." */
+        int cx, cw;
+        lv_obj_t * cp = ui_form_custom(&f, 1, UI_FORM_BTN_H, &cx, &cw);
+        lv_obj_t * sb = ui_form_button(cp, tr("Losse knop met een te lange tekst", "A single button with a text that is too long"),
+                                       220, 0, NULL, NULL);
+        lv_obj_align(sb, LV_ALIGN_TOP_LEFT, SX(cx), SY(f.y));
+    }
 
     static const char * names[4];
     names[0] = tr("Eerste", "First"); names[1] = tr("Tweede", "Second"); names[2] = tr("Derde", "Third");
@@ -1729,6 +1869,15 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_stepper(&p1, 1, tr("Uur (na 23:00 komt 00:00)", "Hour (23:00 is followed by 00:00)"), 0, 23, 18, 1, "%02d:00", NULL, NULL);
     lv_obj_t * st = ui_form_stepper(&p1, 1, tr("Temperatuur (stappen van 0,5)", "Temperature (steps of 0.5)"), 50, 300, 205, 0, "%d.%d \xc2\xb0""C", NULL, NULL);
     ui_form_stepper_cfg(st, 5, 1);
+    /* check lines: a test in plain words, one dot per line */
+    ui_form_cols(&p1, 1);
+    ui_form_t ck = ui_form_group_begin(&p1, 1, tr("CONTROLE", "CHECK"));
+    lv_obj_t * chk = ui_form_checks(&ck, 1, 4);
+    ui_form_check_set(chk, 0, UI_CHECK_OK,   tr("Kastje antwoordt", "The box answers"));
+    ui_form_check_set(chk, 1, UI_CHECK_WARN, tr("Nog niet gecontroleerd", "Not checked yet"));
+    ui_form_check_set(chk, 2, UI_CHECK_BAD,  tr("Geen antwoord van het kastje", "No answer from the box"));
+    ui_form_check_set(chk, 3, UI_CHECK_WAIT, tr("Controleren...", "Checking..."));
+    ui_form_group_end(&ck);
     /* the list of things the user manages, the colour choice, a block heading with a button, a field with a word on its button */
     static const uint32_t pal[16] = { 0x4a90d9, 0x2fb37a, 0xe0a030, 0xd9534f, 0x9b6ad6, 0x20b2c8, 0xe0709a, 0x8a9aa8,
                                       0x1e6bff, 0x00d24f, 0xffe100, 0xff1f1f, 0xb000ff, 0x00e1ff, 0xff7a00, 0xffffff };
@@ -1746,7 +1895,7 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_cols(&p2, 1);
     ui_form_field_btn(&p2, 1, tr("Veld met een woord op de knop", "Field with a word on its button"), tr("Kiezen", "Pick"),
                       NULL, NULL, NULL);
-    ui_form_btn_t mb[2] = { { tr("Annuleren", "Cancel"), 160, NULL, NULL, 0 }, { tr("Toevoegen", "Add"), 180, NULL, NULL, 0 } };
+    ui_form_btn_t mb[2] = { { tr("Terug", "Back"), 160, NULL, NULL, 0 }, { tr("Toevoegen", "Add"), 180, NULL, NULL, 0 } };
     lv_obj_t * ml = ui_form_buttons_msg(&p2, mb, 2, NULL);   /* the button row with a message between */
     lv_label_set_text(ml, tr("Dat is geen geldige link.", "That is not a valid link."));
     /* the card that opens a chooser, the list to pick from, the wheel */

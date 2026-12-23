@@ -121,7 +121,26 @@ fetch() {
                  rm -f "$_f_out.part"; return 1
              fi ;;
     esac
+    # A release asset must match its line in the release's SHA256SUMS (when the release has one and
+    # lists it): a damaged or half download that passed the checks above is refused, and tried again.
+    case "$_f_url" in
+        */releases/download/*/SHA256SUMS) ;;
+        */releases/download/*)
+            if ! sum_matches "$(basename "$_f_url")" "$_f_out.part"; then
+                say "Rejected $(basename "$_f_out"): does not match the release's SHA256SUMS"
+                rm -f "$_f_out.part"; return 1
+            fi ;;
+    esac
     mv -f "$_f_out.part" "$_f_out"
+}
+
+# 0 = <file> has the SHA-256 the release's SHA256SUMS lists for <asset>, or the release has no
+# SHA256SUMS (older than 1.0.36), or does not list it. SUMS is set once it is downloaded.
+sum_matches() {   # <asset> <file>
+    [ -n "${SUMS:-}" ] && [ -f "$SUMS" ] || return 0
+    _sm_want=$(grep -E "^[0-9a-f]{64} [ *]$1\$" "$SUMS" 2>/dev/null | head -n 1 | cut -c1-64)
+    [ -n "$_sm_want" ] || return 0
+    [ "$(sha256sum "$2" 2>/dev/null | cut -c1-64)" = "$_sm_want" ]
 }
 
 # fetch, tried up to 3 times (a slow or flaky link on a Toon 1: one try failing is common).
@@ -736,6 +755,23 @@ retoon_finish() {
     stop_running toonui
 }
 
+# The last FreeToon that worked, for the crash guard (#130): before an update replaces
+# /mnt/data/toonui, keep the running one as /mnt/data/toonui.prev when toonui marked it good
+# (its SHA-256 in /mnt/data/toonui.good, written after it ran 150 s) and there is room: after the
+# copy the update itself still needs room for the new toonui next to the old one, plus 2 MB spare
+# (a Toon 1 has about 10 MB free). One copy only; never fatal.
+keep_prev_toonui() {
+    remote '
+        t=/mnt/data/toonui; g=/mnt/data/toonui.good; p=/mnt/data/toonui.prev
+        [ -f "$t" ] && [ -f "$g" ] || exit 0
+        [ "$(sha256sum "$t" 2>/dev/null | cut -c1-64)" = "$(head -n 1 "$g" | cut -c1-64)" ] || exit 0
+        [ -f "$p" ] && cmp -s "$t" "$p" && exit 0
+        sz=$(wc -c < "$t"); free=$(df -k /mnt/data 2>/dev/null | tail -n 1 | awk "{print \$(NF-2)}")
+        if [ $((sz / 1024 * 2 + 2048)) -ge "${free:-0}" ]; then echo "toonui.prev: not enough room, not kept"; exit 0; fi
+        cp "$t" "$p.new" && chmod 755 "$p.new" && sync && mv -f "$p.new" "$p" && echo "toonui.prev: the running version kept for a rollback"
+    ' || true
+}
+
 do_install() {
     say "Verifying artefacts..."
     check_artefacts
@@ -745,7 +781,11 @@ do_install() {
     echo "@@STEP 5/6: Binary plaatsen"
     say "Installing binaries + scripts to $target_desc..."
     install_file "$INITTAB_EDIT"    /mnt/data/inittab_edit.sh
+    keep_prev_toonui
     install_file "$TOONUI_BIN"      /mnt/data/toonui
+    # which version that is, for the crash guard's message after a rollback (#130); unknown: none
+    if [ -n "${TAG:-}" ]; then remote "echo '$TAG' > /mnt/data/toonui.tag" || true
+    else remote "rm -f /mnt/data/toonui.tag" || true; fi
     install_file "$UI_LAUNCHER"     /mnt/data/ui_launcher.sh
     install_file "$COMPANION_GATE"  /mnt/data/companion_gate.sh
     install_file "$INTEG_INSTALLER" /mnt/data/integrations-install.sh
@@ -1030,7 +1070,7 @@ do_uninstall() {
     # Boiler serial capture (#64): stop it and drop its HCBv2 hook block
     # BEFORE the tap is deleted (a happ_thermstat respawn must not look for it).
     remote "[ -f /mnt/data/ketellog.sh ] && sh /mnt/data/ketellog.sh stop >/dev/null 2>&1; rm -f /qmf/www/freetoon-ketellog.txt /var/volatile/tmp/ketellog.txt /var/volatile/tmp/ketellog.txt.old /mnt/data/ketellog.sh /mnt/data/libttysniff.so; true"
-    remote "rm -f /mnt/data/toonui /mnt/data/inittab_edit.sh /mnt/data/ui_launcher.sh /mnt/data/companion_gate.sh /mnt/data/toonvnc.sh /mnt/data/ot_mode_switch.sh /mnt/data/fbvnc_input /mnt/data/ui_choice /mnt/data/toonvnc.plain"
+    remote "rm -f /mnt/data/toonui /mnt/data/toonui.prev /mnt/data/toonui.good /mnt/data/toonui.tag /mnt/data/toonui_rollback /mnt/data/inittab_edit.sh /mnt/data/ui_launcher.sh /mnt/data/companion_gate.sh /mnt/data/toonvnc.sh /mnt/data/ot_mode_switch.sh /mnt/data/fbvnc_input /mnt/data/ui_choice /mnt/data/toonvnc.plain"
     remote "rm -rf /mnt/data/pwa"
     # FreeToon on ReToon (#121): the boot script in ReToon's folder (ReToon
     # then starts its own UI again), the parked copy and the Z-Wave driver.

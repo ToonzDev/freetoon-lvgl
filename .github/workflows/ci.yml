@@ -11,6 +11,10 @@
 #   - unit tests: make test runs every host-side test under ASan and UBSan.
 #   - TSan soak: the simulator under ThreadSanitizer, so a data race between
 #     the app's threads fails the pipeline.
+#   - taptest / keytest / logtest: greyed controls take no tap, every text field gets a working
+#     keyboard above it, and LVGL logs no warning while the windows are used.
+#   - savetest / time edges / broken network: what a window shows survives a restart; the clock and date
+#     across midnight, summer time, New Year and a leap day; no crash or frozen screen on broken answers.
 #   - layout check: text must not overlap, be cut off or fill its button on Toon 1
 #     and Toon 2 geometry, Dutch and English, dark and light. Known findings are
 #     in scripts/ui_check_allow.txt (the list may only shrink).
@@ -45,13 +49,39 @@ jobs:
         run: |
           for f in install.sh scripts/inittab_edit.sh scripts/ui_launcher.sh \
                    scripts/companion_gate.sh scripts/ot_mode_switch.sh \
-                   toonvnc.sh scripts/integrations-install.sh; do
+                   toonvnc.sh scripts/integrations-install.sh \
+                   scripts/time_edges.sh scripts/net_broken.sh; do
             sh -n "$f" && echo "ok   $f"
           done
 
-  sim:
-    name: Simulator (ASan soak, redraw budget)
+  # The simulator is built once per flavour (ASan, Toon 2 geometry, Toon 1 geometry), side by side, and the test
+  # jobs below download the binaries (.github/actions/sim-bins) instead of building them again. The test jobs run
+  # next to each other, and inside a job independent tests run side by side (scripts/ci_par.sh).
+  build-sim:
+    name: Build simulator (${{ matrix.name }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: ASan
+            id: asan
+            target: sim
+            san: -fsanitize=address -fno-omit-frame-pointer -g
+            builddir: build-sim-asan
+            out: toonui-sim-asan
+          - name: Toon 2 geometry
+            id: sim
+            target: sim
+            san: ""
+            builddir: build-sim
+            out: toonui-sim
+          - name: Toon 1 geometry
+            id: sim1
+            target: sim1
+            san: ""
+            builddir: build-sim1
+            out: toonui-sim1
     steps:
       - uses: actions/checkout@v5
         with:
@@ -67,12 +97,33 @@ jobs:
             echo "apt attempt $i failed, retrying in 20 s"; sleep 20
           done
           exit 1
-      - name: Build sim (ASan)
+      - name: Build sim (${{ matrix.name }})
         working-directory: lvgl_ui_recovered/src
-        run: >
-          make TARGET=sim -j"$(nproc)"
-          SAN="-fsanitize=address -fno-omit-frame-pointer -g"
-          BUILDDIR=../build-sim-asan OUT=toonui-sim-asan
+        env:
+          SAN: ${{ matrix.san }}
+        run: |
+          if [ -n "$SAN" ]; then
+            make TARGET=${{ matrix.target }} -j"$(nproc)" SAN="$SAN" BUILDDIR=../${{ matrix.builddir }} OUT=${{ matrix.out }}
+          else
+            make TARGET=${{ matrix.target }} -j"$(nproc)"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simbin-${{ matrix.id }}
+          path: lvgl_ui_recovered/${{ matrix.builddir }}/${{ matrix.out }}
+          retention-days: 1
+          if-no-files-found: error
+
+  sim:
+    # The name stays as it was (a branch rule may require it); the redraw budget moved to sim-geom.
+    name: Simulator (ASan soak, redraw budget)
+    needs: build-sim
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/sim-bins
       - name: Soak test (30 rounds, ASan, synthetic prices)
         # TOONUI_SIM_PRICES: the price worker gets generated prices instead of
         # the real API, so its merge code runs under ASan on every job, with or
@@ -81,115 +132,127 @@ jobs:
           cd "$(mktemp -d)"
           TOONUI_SIM_PRICES=1 "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" soak 30
       - name: Radar player test (ASan)
+        # uses /tmp/toonui_radar*.gif: not run next to anything else
         run: sh scripts/radar_test.sh lvgl_ui_recovered/build-sim-asan/toonui-sim-asan
-      - name: Home switch test (ASan)
-        # dark home <-> stock home, each switch frees the other home
-        run: SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan home-switch-test
-      - name: Settings windows self-test (ASan)
-        # Nested windows (the second X closes only itself) and the Licht theme picked while
-        # the Scherm window is open (the window recolours at once).
+      - name: Self-tests, side by side (ASan)
+        # home switch (dark home <-> stock home), nested windows, the Settings sidebar, forms (layout per window and
+        # tab, switches, buttons, addresses stored as one string), Update screen, inbox and dim-screen envelope,
+        # Integratie tiles, the page button, the layout editors. The update test writes /tmp/sim_update_* and is the
+        # only one that does.
+        env:
+          B: ${{ github.workspace }}/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan
         run: |
-          cd "$(mktemp -d)"
-          "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" wintest
-      - name: Settings sidebar self-test (ASan)
-        # The open group's tiles are laid out and drawn on the first open (as from the gear),
-        # for every group, after reopening and after a light-mode rebuild.
+          sh scripts/ci_par.sh \
+            '$B home-switch-test' \
+            '$B wintest' \
+            'SIM_LANG=nl $B settingstest' \
+            'SIM_LANG=en $B settingstest' \
+            'SIM_LANG=nl $B formstest' \
+            'SIM_LANG=en $B formstest' \
+            '$B updtest' \
+            '$B inbox-client-test && $B dim-inbox-test' \
+            'SIM_LANG=nl $B ext-color-test' \
+            'SIM_LANG=en $B ext-color-test' \
+            '$B page-btn-test' \
+            'SIM_LANG=nl $B zwavetest' \
+            'SIM_LANG=en $B zwavetest' \
+            'SIM_LANG=nl $B devices-tile-test' \
+            'SIM_LANG=en $B devices-tile-test' \
+            'SIM_LANG=nl $B layouttest' \
+            'SIM_LANG=en $B layouttest'
+
+  sim-ui:
+    # The X always closes, no window scrolls unless allowed, greyed controls take no tap, the keyboard works, a
+    # clean log. Own job: the slowest of the simulator tests.
+    name: Simulator (windows, X, scroll, taps, keyboard; ASan)
+    needs: build-sim
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/sim-bins
+      - name: Windows tests, side by side (ASan)
+        # closetest: every Settings window and full-screen page: random taps, swipes and popups, then the X until
+        # nothing is left. noscrolltest: no window scrolls unless it is on the allow-list in sim.c (k_scroll_ok).
+        # taptest: every greyed-out control is tapped and nothing may change. keytest: every text field opens the
+        # keyboard, stays above it and takes a key. logtest: no LVGL [Warn] / [Error] while windows are opened.
+        env:
+          B: ${{ github.workspace }}/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan
         run: |
-          cd "$(mktemp -d)"
-          SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" settingstest
-          SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" settingstest
-      - name: Settings forms self-test (ASan)
-        # Web access, PIN, Homey, Hue, Client mode, Home Assistant: layout per window and tab, switches and
-        # buttons, and that an address stored as one string survives the IP / port / protocol fields
+          sh scripts/ci_par.sh \
+            'SIM_LANG=nl $B closetest' \
+            'SIM_LANG=en $B noscrolltest' \
+            'SIM_LANG=nl $B taptest' \
+            'SIM_LANG=en $B taptest' \
+            'SIM_LANG=nl $B keytest' \
+            'SIM_LANG=en $B keytest' \
+            'SIM_LANG=nl $B logtest' \
+            'SIM_LANG=en $B logtest'
+
+  sim-toon1:
+    # The Settings tests on the Toon 1 geometry (and the Toon 2 layout test), side by side.
+    name: Simulator (Toon 1 geometry tests)
+    needs: build-sim
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/sim-bins
+      - name: Settings, forms, windows and layout tests (Toon 1 geometry)
+        env:
+          S1: ${{ github.workspace }}/lvgl_ui_recovered/build-sim1/toonui-sim1
+          S2: ${{ github.workspace }}/lvgl_ui_recovered/build-sim/toonui-sim
         run: |
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" formstest
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" formstest
-      - name: The X always closes, windows fit without scrolling (ASan)
-        # every Settings window and full-screen page: random taps, swipes and popups, then the X until nothing is
-        # left; and no window scrolls unless it is on the allow-list in sim.c (k_scroll_ok)
+          sh scripts/ci_par.sh \
+            'SIM_LANG=nl $S1 settingstest' \
+            'SIM_LANG=en $S1 settingstest' \
+            'SIM_LANG=nl $S1 formstest' \
+            'SIM_LANG=en $S1 formstest' \
+            'SIM_LANG=nl $S1 noscrolltest' \
+            'SIM_LANG=en $S1 noscrolltest' \
+            'SIM_LANG=en $S1 closetest' \
+            'SIM_LANG=nl $S1 layouttest' \
+            'SIM_LANG=en $S1 layouttest' \
+            'SIM_LANG=nl $S2 layouttest' \
+            'SIM_LANG=nl $S1 taptest' \
+            'SIM_LANG=nl $S1 keytest' \
+            'SIM_LANG=nl $S1 logtest'
+
+  sim-geom:
+    # Redraw budget, radar, rain block and seasonal effects, one job per geometry (the radar tests use fixed /tmp
+    # files, so the two geometries must not share a machine).
+    name: Simulator (${{ matrix.name }}, redraw, radar, rain, seasons)
+    needs: build-sim
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Toon 2 geometry
+            bin: build-sim/toonui-sim
+            tag: sim
+          - name: Toon 1 geometry
+            bin: build-sim1/toonui-sim1
+            tag: sim1
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/sim-bins
+      - name: Idle redraw budget
+        run: sh scripts/ci_redraw_check.sh lvgl_ui_recovered/${{ matrix.bin }} 5
+      - name: Radar player test
         run: |
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" closetest
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" noscrolltest
-      - name: Update screen test (ASan)
-        # every state of the Update screen, read back from the widgets; buttons, install log, skip, channel
-        run: |
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan updtest
-      - name: Inbox on a client, envelope on the dim screen (ASan)
-        # a client shows its master's messages and its own; the dim screen's envelope: shown, tap wakes + opens the inbox
-        run: |
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan inbox-client-test
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan dim-inbox-test
-      - name: Integratie tiles, colour by on / off (ASan)
-        # Homey / Home Assistant / Domoticz values as on / off, the colour choice per tile, the pill on the
-        # home tile and the dim screen's block, "alleen tonen als aan"
-        run: |
-          for l in nl en; do
-            TOONUI_DATA_DIR="$(mktemp -d)" SIM_ANIM=0 SIM_LANG=$l lvgl_ui_recovered/build-sim-asan/toonui-sim-asan ext-color-test
-          done
-      - name: Home page button (ASan)
-        # the number next to the page dots: a tap goes to the next page, from the last back to the first
-        run: TOONUI_DATA_DIR="$(mktemp -d)" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan page-btn-test
-      - name: Layout editors self-test (ASan)
-        # home and dim editor driven with taps: steps and jumps, Formaat, trash can, tabs, one editing session over
-        # both editors, the close popup, Opslaan grey or not, Kies app and "Geen app gekozen"
-        run: |
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl lvgl_ui_recovered/build-sim-asan/toonui-sim-asan layouttest
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en lvgl_ui_recovered/build-sim-asan/toonui-sim-asan layouttest
-      - name: Build sim (Toon 2 and Toon 1 geometry)
-        working-directory: lvgl_ui_recovered/src
-        run: |
-          make TARGET=sim  -j"$(nproc)"
-          make TARGET=sim1 -j"$(nproc)"
-      - name: Settings sidebar self-test (Toon 1 geometry)
-        run: |
-          cd "$(mktemp -d)"
-          SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" settingstest
-          SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" settingstest
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" formstest
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" formstest
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" noscrolltest
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" noscrolltest
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" closetest
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" layouttest
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" layouttest
-          d="$(mktemp -d)"
-          TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim/toonui-sim" layouttest
-      - name: Idle redraw budget (Toon 2 geometry)
-        run: sh scripts/ci_redraw_check.sh lvgl_ui_recovered/build-sim/toonui-sim 5
-      - name: Idle redraw budget (Toon 1 geometry)
-        run: sh scripts/ci_redraw_check.sh lvgl_ui_recovered/build-sim1/toonui-sim1 5
-      - name: Radar player test (Toon 2 geometry)
-        run: |
-          sh scripts/radar_test.sh lvgl_ui_recovered/build-sim/toonui-sim
-          sh scripts/radar_test.sh lvgl_ui_recovered/build-sim/toonui-sim lvgl_ui_recovered/tests/fixtures/radar_test_19.gif
-      - name: Radar player test (Toon 1 geometry)
-        run: |
-          sh scripts/radar_test.sh lvgl_ui_recovered/build-sim1/toonui-sim1
-          sh scripts/radar_test.sh lvgl_ui_recovered/build-sim1/toonui-sim1 lvgl_ui_recovered/tests/fixtures/radar_test_19.gif
-      - name: Radar frames as stored (Toon 2 geometry)
-        run: sh scripts/radar_golden.sh lvgl_ui_recovered/build-sim/toonui-sim
-      - name: Radar frames as stored (Toon 1 geometry)
-        run: sh scripts/radar_golden.sh lvgl_ui_recovered/build-sim1/toonui-sim1
-      - name: Rain block test (Toon 2 and Toon 1 geometry)
-        run: |
-          sh scripts/rain_graph_test.sh lvgl_ui_recovered/build-sim/toonui-sim "$RUNNER_TEMP/rain_sim"
-          sh scripts/rain_graph_test.sh lvgl_ui_recovered/build-sim1/toonui-sim1 "$RUNNER_TEMP/rain_sim1"
+          sh scripts/radar_test.sh lvgl_ui_recovered/${{ matrix.bin }}
+          sh scripts/radar_test.sh lvgl_ui_recovered/${{ matrix.bin }} lvgl_ui_recovered/tests/fixtures/radar_test_19.gif
+      - name: Radar frames as stored
+        run: sh scripts/radar_golden.sh lvgl_ui_recovered/${{ matrix.bin }}
+      - name: Rain block test
+        run: sh scripts/rain_graph_test.sh lvgl_ui_recovered/${{ matrix.bin }} "$RUNNER_TEMP/rain_${{ matrix.tag }}"
       - name: Seasonal effects test (Sint, Christmas, fireworks, hearts, snow)
-        run: |
-          sh scripts/anim_seasonal_test.sh lvgl_ui_recovered/build-sim/toonui-sim "$RUNNER_TEMP/seasonal_sim"
-          sh scripts/anim_seasonal_test.sh lvgl_ui_recovered/build-sim1/toonui-sim1 "$RUNNER_TEMP/seasonal_sim1"
+        run: sh scripts/anim_seasonal_test.sh lvgl_ui_recovered/${{ matrix.bin }} "$RUNNER_TEMP/seasonal_${{ matrix.tag }}"
 
   # The layout check has its own job, one per geometry, so it runs next to the soak job
   # instead of after it (it was the longest step of that job, 87 s). Each job builds
@@ -361,6 +424,49 @@ jobs:
       - name: make test
         working-directory: lvgl_ui_recovered/src
         run: make test
+      - name: Shell tests, side by side (rollback to the previous toonui, SHA256SUMS check)
+        # rollback_test.sh (#130): install.sh keeps the toonui that worked; ui_launcher.sh and the ReToon boot script
+        # put it back. install_sums_test.sh: install.sh refuses a download that does not match SHA256SUMS.
+        # Each makes its own mktemp -d, so they are safe next to each other.
+        run: |
+          sh scripts/ci_par.sh \
+            'sh $GITHUB_WORKSPACE/lvgl_ui_recovered/tests/rollback_test.sh' \
+            'sh $GITHUB_WORKSPACE/lvgl_ui_recovered/tests/install_sums_test.sh'
+
+  sim-edges:
+    # What a user meets after the screen: a restart (savetest), the clock at midnight, summer time, New Year and a
+    # leap day (scripts/time_edges.sh, libfaketime), and broken answers from every integration
+    # (scripts/net_broken.sh: a fake /usr/bin/curl in its own mount namespace and a local server). Own job, so the
+    # soak job does not get longer. The three run side by side; net_broken in two halves on two ports.
+    name: Simulator (restart, time edges, broken network; ASan)
+    needs: build-sim
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Install host packages
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update -qq -o Acquire::Retries=3 &&
+            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 faketime && exit 0
+            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
+          done
+          exit 1
+      - uses: ./.github/actions/sim-bins
+      - name: Restart, time edges, broken network answers (ASan)
+        # savetest: every Settings window: change everything, close, restart (reload toonui.cfg), the window shows the same
+        env:
+          B: ${{ github.workspace }}/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan
+          CI_PAR_JOBS: 6
+        run: |
+          sh scripts/ci_par.sh \
+            'SIM_LANG=nl $B savetest' \
+            'SIM_LANG=en $B savetest' \
+            'sh $GITHUB_WORKSPACE/scripts/time_edges.sh $B midnight summer_time_on summer_time_off' \
+            'sh $GITHUB_WORKSPACE/scripts/time_edges.sh $B new_year leap_day' \
+            'NET_PORT=18431 sh $GITHUB_WORKSPACE/scripts/net_broken.sh $B empty garbage html truncated wrongtype longstr' \
+            'NET_PORT=18432 sh $GITHUB_WORKSPACE/scripts/net_broken.sh $B nul deep huge okempty error slow'
 
   tsan:
     # ThreadSanitizer reports data races between the app's threads (HTTP,

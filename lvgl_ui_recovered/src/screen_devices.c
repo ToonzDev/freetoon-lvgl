@@ -30,6 +30,7 @@
 #include "efanlamp.h"
 #include "screen_zwave.h"
 #include "layout.h"
+#include "tile_lights.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -53,6 +54,9 @@ typedef struct {
     lv_obj_t * lbl_state;
     lv_obj_t * btn;
     lv_obj_t * btn_lbl;
+    char       ref[TL_REF_LEN + 4];  /* its place reference on the Apparaten tile (tile_lights.h), "" = none */
+    lv_obj_t * pin;          /* "+" or the place number on the tile; NULL without a tile */
+    lv_obj_t * pin_lbl;
 } hub_item_t;
 
 static lv_obj_t   * scr_root   = NULL;
@@ -285,6 +289,23 @@ static hub_item_t * add_item(int src, int ctl, int idx, const char * key,
     snprintf(it->key,  sizeof it->key,  "%s", key  ? key  : "");
     snprintf(it->name, sizeof it->name, "%s", name ? name : "");
     snprintf(it->room, sizeof it->room, "%s", room ? room : "");
+    /* Its reference as a place on the Apparaten tile. Covers are not on the tile (open / stop / close
+     * does not fit a row), nor the fan lamp. */
+    const char * k = it->key;
+    if (ctl != CTL_COVER)
+        switch (src) {
+        case SRC_HUE:    snprintf(it->ref, sizeof it->ref, "hu:%s", k); break;
+        case SRC_HA:     snprintf(it->ref, sizeof it->ref, "ha:%s", k); break;
+        case SRC_DZ:     snprintf(it->ref, sizeof it->ref, "dz:%s", k); break;
+        case SRC_HY:     snprintf(it->ref, sizeof it->ref, "hy:%s", k); break;
+        case SRC_HYFLOW: snprintf(it->ref, sizeof it->ref, "hf:%s", k); break;
+        case SRC_ZW:     snprintf(it->ref, sizeof it->ref, "zw:%s", k); break;
+        case SRC_HWS:
+            if (idx >= 0 && idx < HW_SOCKET_MAX && settings.hw_socket_host[idx][0])
+                snprintf(it->ref, sizeof it->ref, "hs:%s", settings.hw_socket_host[idx]);
+            break;
+        default: break;
+        }
     return it;
 }
 
@@ -343,6 +364,38 @@ static void collect_items(void) {
     }
 }
 
+/* ---- the place button: a device on the Apparaten tile (tile_lights.h) ---- */
+static int          s_have_tile = 0;     /* an Apparaten tile is in the layout: rows get a place button */
+static lv_obj_t   * s_toast = NULL;      /* "the tile is full" for a few seconds */
+static lv_timer_t * s_toast_tmr = NULL;
+
+static void toast_hide(lv_timer_t * t) {
+    (void)t;
+    if (s_toast) lv_obj_add_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
+    s_toast_tmr = NULL;                  /* a one-shot timer deletes itself */
+}
+static void toast_show(const char * txt) {
+    if (!s_toast) return;
+    lv_label_set_text(s_toast, txt);
+    lv_obj_clear_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_toast);
+    if (s_toast_tmr) lv_timer_reset(s_toast_tmr);
+    else { s_toast_tmr = lv_timer_create(toast_hide, 3500, NULL); lv_timer_set_repeat_count(s_toast_tmr, 1); }
+}
+
+/* A tap on "+" puts the device on the tile (the first free place it shows); a tap on its place
+ * number takes it off. A full tile is not changed: the user chooses what to remove. */
+static void on_pin(lv_event_t * e) {
+    hub_item_t * it = ev_item(e);
+    if (!it || !it->ref[0]) return;
+    int on_tile = tl_slot_of(it->ref) >= 0;
+    if (on_tile) tl_pin(it->ref, 0, 0);
+    else if (tl_pin(it->ref, 1, 0) < 0)
+        toast_show(tr("De Apparaten-tegel is vol: haal er eerst iets af, of maak hem groter in de indeling.",
+                      "The Devices tile is full: take something off first, or make it bigger in the layout."));
+    refresh_rows();
+}
+
 /* ---- widgets ---- */
 static lv_obj_t * mk_btn(lv_obj_t * parent, const char * txt, int w, int h,
                          lv_event_cb_t cb, int item) {
@@ -384,6 +437,8 @@ static void build_row(int i) {
     /* room for the controls on the right: cover = 3 buttons of 58 with 4 px between
      * (see below; it said 3 * 52 after the buttons grew, so long names ran under "Open") */
     int ctl_w = it->ctl == CTL_COVER ? 3 * 58 + 2 * 4 : (it->ctl == CTL_RUN ? 84 : 64);
+    int has_pin = s_have_tile && it->ref[0];
+    if (has_pin) ctl_w += 44 + 6;                /* the place button left of the control */
 
     lv_obj_t * nm = lv_label_create(c);
     lv_obj_set_width(nm, lv_pct(100));
@@ -423,6 +478,16 @@ static void build_row(int i) {
         it->btn = mk_btn(c, "--", 64, 38, on_toggle, i);
         it->btn_lbl = lv_obj_get_child(it->btn, 0);
         lv_obj_align(it->btn, LV_ALIGN_RIGHT_MID, 0, 0);
+    }
+    it->pin = it->pin_lbl = NULL;
+    if (has_pin) {                               /* "+" or its place number on the Apparaten tile */
+        int cw = it->ctl == CTL_RUN ? 84 : 64;
+        it->pin = mk_btn(c, LV_SYMBOL_PLUS, 44, 38, on_pin, i);
+        it->pin_lbl = lv_obj_get_child(it->pin, 0);
+        lv_obj_align(it->pin, LV_ALIGN_RIGHT_MID, -(cw + 6), 0);
+        for (uint32_t k = 0; k < lv_obj_get_child_cnt(c); k++)   /* margins: half the 6 px gap, never the neighbour */
+            if (lv_obj_check_type(lv_obj_get_child(c, (int32_t)k), &lv_btn_class))
+                lv_obj_set_ext_click_area(lv_obj_get_child(c, (int32_t)k), 3);
     }
 }
 
@@ -485,6 +550,10 @@ static void rebuild(void) {
     if (!list) return;
     lv_obj_clean(list);
     built_sig = hub_sig();
+    {   /* an Apparaten tile in the layout (any page): rows get a place button */
+        const layout_tile_t * lt = layout_find(LT_LIGHTS);
+        s_have_tile = lt && lt->visible;
+    }
     collect_items();
     build_chips();
 
@@ -671,8 +740,26 @@ static void item_state(const hub_item_t * it, row_state_t * o) {
 }
 
 static void refresh_rows(void) {
+    /* what the tile's places hold, once per refresh (tl_slot_of per row would resolve all eight
+     * places for each of up to HUB_MAX_ITEMS rows) */
+    char places[TL_SLOTS][TL_REF_LEN + 4];
+    int nplaces = 0;
+    if (s_have_tile)
+        for (int k = 0; k < TL_SLOTS; k++, nplaces++) {
+            tl_src_t s = tl_resolve(k);
+            tl_ref(&s, places[k], sizeof places[k]);
+        }
     for (int i = 0; i < item_count; i++) {
         hub_item_t * it = &items[i];
+        if (it->pin) {
+            int at = -1;
+            for (int k = 0; k < nplaces && at < 0; k++) if (!strcmp(places[k], it->ref)) at = k;
+            char t[12];
+            snprintf(t, sizeof t, "%d", at + 1);   /* at < TL_SLOTS */
+            ui_label_set_text(it->pin_lbl, at >= 0 ? t : LV_SYMBOL_PLUS);
+            ui_obj_set_style_bg_color(it->pin, lv_color_hex(at >= 0 ? UI_TILE_LIGHTS : THEME_OFF), 0);
+            ui_obj_set_style_text_color(it->pin_lbl, lv_color_hex(at >= 0 ? 0x101820 : THEME_TEXT_HI), 0);
+        }
         if (!it->lbl_state) continue;
         row_state_t st;
         item_state(it, &st);
@@ -706,7 +793,8 @@ static void on_scr_event(lv_event_t * e) {
         if (refresh_timer) lv_timer_pause(refresh_timer);
     } else if (c == LV_EVENT_DELETE) {
         if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
-        scr_root = list = empty_hint = NULL;
+        if (s_toast_tmr) { lv_timer_del(s_toast_tmr); s_toast_tmr = NULL; }
+        scr_root = list = empty_hint = s_toast = NULL;
         item_count = 0;
     }
 }
@@ -719,8 +807,8 @@ lv_obj_t * screen_devices_create(void) {
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_DELETE,          NULL);
     item_count = 0;
 
-    /* With a Verlichting tile on the home screen: how to choose its two
-     * lights (long press, screen_tile_lights.c). */
+    /* With an Apparaten tile on the home screen: how to put devices on it (the + in each row,
+     * or a long press on the tile: screen_tile_lights.c). */
     const layout_tile_t * lt = layout_find(LT_LIGHTS);
     if (lt && lt->visible) {
         lv_obj_t * tip = lv_label_create(scr_root);
@@ -731,8 +819,8 @@ lv_obj_t * screen_devices_create(void) {
         /* one line between the title and the close button (~100 px + margin) */
         lv_obj_set_width(tip, DISP_HOR - 24 - lv_obj_get_width(pg.title) - 16 - SX(110));
         lv_obj_set_height(tip, lv_font_get_line_height(SF(16)));
-        lv_label_set_text(tip, tr("Tip: houd de Verlichting-tegel ingedrukt om je favoriete lampen te kiezen.",
-                                  "Tip: press and hold the Lighting tile to choose your favourite lights."));
+        lv_label_set_text(tip, tr("Tik op + om een apparaat op de Apparaten-tegel te zetten.",
+                                  "Tap + to put a device on the Devices tile."));
         lv_obj_align_to(tip, pg.title, LV_ALIGN_OUT_RIGHT_BOTTOM, 16, -4);
     }
 
@@ -758,6 +846,21 @@ lv_obj_t * screen_devices_create(void) {
            "No devices yet.\nConnect Philips Hue, Home Assistant, Domoticz, Homey,\nZ-Wave plugs or HomeWizard sockets in Settings."));
     lv_obj_align(empty_hint, LV_ALIGN_CENTER, 0, SY(30));
     lv_obj_add_flag(empty_hint, LV_OBJ_FLAG_HIDDEN);
+
+    /* "the tile is full", over the bottom of the list for a few seconds */
+    s_toast = lv_label_create(scr_root);
+    lv_obj_set_width(s_toast, DISP_HOR - SX(80));
+    lv_label_set_long_mode(s_toast, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(s_toast, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(s_toast, SF(16), 0);
+    lv_obj_set_style_text_color(s_toast, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_bg_color(s_toast, lv_color_hex(0x8a5a1e), 0);
+    lv_obj_set_style_bg_opa(s_toast, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_toast, 10, 0);
+    lv_obj_set_style_pad_all(s_toast, 10, 0);
+    lv_label_set_text(s_toast, "");
+    lv_obj_align(s_toast, LV_ALIGN_BOTTOM_MID, 0, -SY(12));
+    lv_obj_add_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
 
     refresh_timer = lv_timer_create(refresh_cb, 1000, NULL);
     rebuild();

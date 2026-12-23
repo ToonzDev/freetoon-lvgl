@@ -80,6 +80,16 @@ static inline uint32_t theme_mix(uint32_t a, uint32_t b, unsigned t) {
     return (r << 16) | (g << 8) | bl;
 }
 
+/* Text on a button with a fixed colour (such as UI_FORM_BTN_SEC): the theme's own text colour, except
+ * that the light theme's dark text on a dark button becomes white (it could not be read on the
+ * dark-blue helper buttons). The dark themes are left as they were. */
+static inline unsigned theme_luma(uint32_t c) {
+    return (((c >> 16) & 0xff) * 299 + ((c >> 8) & 0xff) * 587 + (c & 0xff) * 114) / 1000;
+}
+static inline uint32_t theme_text_on(uint32_t bg) {
+    return (theme_luma(THEME_TEXT_HI) < 128 && theme_luma(bg) < 128) ? 0xffffff : THEME_TEXT_HI;
+}
+
 /* Kleurrijk: a home tile is filled with its own accent colour, darkened enough for
  * white text (top) and a little deeper at the bottom (vertical gradient); it is
  * mixed towards 0x150f33, the Kleurrijk background. The other themes return

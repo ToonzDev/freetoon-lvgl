@@ -128,9 +128,9 @@ static void rect_event(lv_event_t * e) {
     if (sel != i) select_block(i);
 }
 
-/* The app of the Integratie block, or NULL when none is chosen yet. */
-static const char * integ_app_name(void) {
-    const char * id = tile_slots_binding(TILE_SLOT_DIM);
+/* The app of Integratie block k, or NULL when none is chosen yet. */
+static const char * integ_app_name(int k) {
+    const char * id = tile_slots_binding(tile_slot_dim_k(k));
     if (!id || !id[0]) return NULL;
     const integration_meta_t * m = tile_slots_integration_by_id(id);
     if (m) return tile_slots_integration_name(m);
@@ -138,16 +138,17 @@ static const char * integ_app_name(void) {
         if (!strcmp(tile_slots_local_id(k), id)) return tile_slots_local_label(k);
     return id;
 }
-static void integ_label_update(lv_obj_t * rect) {
+static void integ_label_update(lv_obj_t * rect, int k) {
     lv_obj_t * l = lv_obj_get_child(rect, 1);
     if (!l) return;
-    const char * app = integ_app_name();
+    const char * app = integ_app_name(k);
     lv_label_set_text(l, app ? app : tr("Geen app gekozen", "No app chosen"));
     lv_obj_set_style_text_color(l, lv_color_hex(app ? THEME_TEXT_DIM : UI_AMBER), 0);
 }
 static void integ_tick(lv_timer_t * t) {
     (void)t;
-    if (rects[DB_INTEG]) integ_label_update(rects[DB_INTEG]);
+    for (int k = 0; k < TILE_SLOT_DIM_N; k++)
+        if (rects[dim_integ_block(k)]) integ_label_update(rects[dim_integ_block(k)], k);
 }
 
 static void place_rect(int i) {
@@ -179,12 +180,12 @@ static void create_rect(int i) {
     lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 2, 0);
-    if (i == DB_INTEG) {                          /* the app it shows, under the name */
+    if (dim_integ_index(i) >= 0) {                /* the app it shows, under the name */
         lv_obj_t * l2 = lv_label_create(r);
         lv_label_set_long_mode(l2, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_font(l2, UI_FONT_CAPTION, 0);
         lv_obj_align(l2, LV_ALIGN_TOP_LEFT, 2, lv_font_get_line_height(UI_FONT_BODY) + 2);
-        integ_label_update(r);
+        integ_label_update(r, dim_integ_index(i));
     }
     le_rect_style(r, i == sel ? 1 : 0);
     place_rect(i);
@@ -360,7 +361,7 @@ static void on_hide_sel(lv_event_t * e) {
 /* Gear: which app the Integratie block shows. */
 static void on_app(lv_event_t * e) {
     (void)e;
-    if (sel == DB_INTEG) screen_settings_open_tile_slot_single_modal(TILE_SLOT_DIM);
+    if (dim_integ_index(sel) >= 0) screen_settings_open_tile_slot_single_modal(tile_slot_dim_k(dim_integ_index(sel)));
 }
 static void on_mode(lv_event_t * e) {
     int m = (int)(intptr_t)lv_event_get_user_data(e);
@@ -377,7 +378,7 @@ static void update_sel_label(void) {
     le_mode_style(mode_btn, have, ed_mode);
     le_save_style(save_btn, any_changed());
     le_icon_style(del_btn, have, UI_BAD);
-    le_header_app_style(app_btn, have && sel == DB_INTEG);
+    le_header_app_style(app_btn, have && dim_integ_index(sel) >= 0);
     le_tabs_style(tab_btn, 3);
     if (fx) lv_obj_invalidate(fx);
 }
@@ -489,13 +490,19 @@ static void open_add_modal(lv_event_t * e) {
         }
         sorted[k] = i;
     }
-    int hidden_count = 0;
+    int hidden_count = 0, integ_offered = 0;
     for (int s = 0; s < DB_COUNT; s++) {
         int i = sorted[s];
 #ifdef TOON1
         if (i == DB_CLIMATE) continue;     /* Toon 1 has no humidity / air sensor */
 #endif
         if (edit_dim[i].visible) continue;
+        /* the Integratie blocks: only the first one that is not placed ("Integratie", "Integratie 2", ...
+         * sort in that order), so the list offers one more until all four are on the screen */
+        if (dim_integ_index(i) >= 0) {
+            if (integ_offered) continue;
+            integ_offered = 1;
+        }
         hidden_count++;
         lv_obj_t * btn = lv_btn_create(grid);
         lv_obj_set_size(btn, SX(160), SY(52));
