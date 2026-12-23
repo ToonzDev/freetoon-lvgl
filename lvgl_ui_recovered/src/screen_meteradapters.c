@@ -530,7 +530,9 @@ static void ov_text(const char * title, const char * body, const char * status, 
 static ma_admin_t g_res;   /* last admin result shown */
 
 static int g_launched;           /* opened for one flow from Aansluitingen: back there when it ends */
-static void pop_async(void * u) { (void)u; ui_pop(); }
+static void (*g_done)(void);  /* the caller, when a launched flow ends */
+static void call_done(void) { void (*d)(void) = g_done; g_done = NULL; if (d) d(); }
+static void pop_async(void * u) { (void)u; ui_pop(); call_done(); }
 
 static void flow_set(int f) {
     if (f == F_NONE && g_launched && g_flow != F_NONE) {
@@ -868,6 +870,9 @@ static void tick(lv_timer_t * t) {
 }
 
 #ifdef SIM
+/* The sim test: the flow on show (F_*, 0 = none) and a tap on "Terug" (ends it). */
+int  screen_meteradapters_sim_flow(void) { return g_flow; }
+void screen_meteradapters_sim_back(void) { flow_set(F_NONE); }
 /* Headless sim: BoxTalk can't send, so jump straight to the pulse step for
  * adapter `uuid` with the (mocked) sensor configuration. */
 void screen_meteradapters_sim_pulse(const char * uuid) {
@@ -880,19 +885,22 @@ void screen_meteradapters_sim_pulse(const char * uuid) {
 
 /* ------------------------------------------------------------- screen */
 /* The X: stop a running include/exclude window first, then the page closes as usual. */
+static void done_async(void * u) { (void)u; call_done(); }
 static int close_hook(void * u) {
     (void)u;
     if (g_flow == F_ADD_BUSY) ma_include_stop();
     if (g_flow == F_REM_BUSY) ma_exclude_stop();
     g_launched = 0;                  /* the X closes the page itself: no second pop */
     flow_set(F_NONE);
+    lv_async_call(done_async, NULL); /* after the page is gone */
     return 0;
 }
 static void on_add(lv_event_t * e) { (void)e; flow_set(F_ADD_INTRO); }
 
 /* Aansluitingen > Meteradapter: open this screen for one flow (MA_FLOW_*) on adapter `uuid`; when the flow
  * ends the screen goes back by itself. */
-void screen_meteradapters_flow(int kind, const char * uuid) {
+void screen_meteradapters_flow(int kind, const char * uuid, void (*done)(void)) {
+    g_done = done;
     ui_push(screen_meteradapters_create());
     g_uuid[0] = 0; g_name[0] = 0;
     if (uuid) {

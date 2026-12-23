@@ -4019,6 +4019,17 @@ static int sim_formstest(const char * dir) {
         settings_conn_sim_tab(0); pump(10);
         fo_check(!lv_obj_has_flag(settings_conn_sim_obj(10), LV_OBJ_FLAG_HIDDEN), "connections: no meter adapter: the tab says so", "otbridge");
         fo_layout("otbridge, meter adapter");
+        {   /* "Adapter resetten" opens its popup at once, in view (not under the window), and Terug comes back */
+            extern int  screen_meteradapters_sim_flow(void);
+            extern void screen_meteradapters_sim_back(void);
+            lv_obj_t * win = cur_modal, * before = lv_scr_act();
+            lv_event_send(settings_conn_sim_obj(11), LV_EVENT_CLICKED, NULL); pump(5);
+            fo_check(lv_scr_act() != before && screen_meteradapters_sim_flow() != 0 && win && lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN),
+                     "connections: Adapter resetten shows its popup at once, the window steps aside", "otbridge");
+            screen_meteradapters_sim_back(); pump(10);
+            fo_check(lv_scr_act() == before && win && lv_obj_is_valid(win) && !lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN),
+                     "connections: Terug in the popup comes back to the window", "otbridge");
+        }
         settings.otgw_host[0] = 0;
     }
     screen_settings_close_modals(); pump(10);

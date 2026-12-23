@@ -427,7 +427,7 @@ static void on_c_apply(lv_event_t * e) {
 
 /* ---- the Meteradapter tab ---- */
 
-static lv_obj_t * c_mlist, * c_mempty;
+static lv_obj_t * c_mlist, * c_mempty, * c_reset_btn;
 static int c_mseq = -2;
 static char c_muuid[MA_MAX_DEV][48];
 static int c_mlist_w;
@@ -445,10 +445,23 @@ static const char * c_measure_name(int m) {
     return m == 1 ? tr("slimme meter", "smart meter") : m == 2 ? tr("laser", "laser") : tr("analoog", "analog");
 }
 
-static void on_c_meters(lv_event_t * e) { screen_meteradapters_flow(MA_FLOW_METERS, lv_event_get_user_data(e)); }
-static void on_c_remove(lv_event_t * e) { screen_meteradapters_flow(MA_FLOW_REMOVE, lv_event_get_user_data(e)); }
-static void on_c_add(lv_event_t * e)    { (void)e; screen_meteradapters_flow(MA_FLOW_ADD, NULL); }
-static void on_c_reset(lv_event_t * e)  { (void)e; screen_meteradapters_flow(MA_FLOW_RESET, NULL); }
+/* The window lives on the top layer: a pushed screen would open UNDER it (invisible until the window
+ * closes). Hide the window while the flow runs, show it again (and the fresh list) when it ends. */
+static lv_obj_t * c_hidden_win;
+static void flow_done(void) {
+    if (c_hidden_win && lv_obj_is_valid(c_hidden_win)) lv_obj_clear_flag(c_hidden_win, LV_OBJ_FLAG_HIDDEN);
+    c_hidden_win = NULL;
+    c_mseq = -2;
+}
+static void c_flow(int kind, const char * uuid) {
+    c_hidden_win = cur_modal;
+    if (c_hidden_win) lv_obj_add_flag(c_hidden_win, LV_OBJ_FLAG_HIDDEN);
+    screen_meteradapters_flow(kind, uuid, flow_done);
+}
+static void on_c_meters(lv_event_t * e) { c_flow(MA_FLOW_METERS, lv_event_get_user_data(e)); }
+static void on_c_remove(lv_event_t * e) { c_flow(MA_FLOW_REMOVE, lv_event_get_user_data(e)); }
+static void on_c_add(lv_event_t * e)    { (void)e; c_flow(MA_FLOW_ADD, NULL); }
+static void on_c_reset(lv_event_t * e)  { (void)e; c_flow(MA_FLOW_RESET, NULL); }
 
 static lv_obj_t * c_btn(lv_obj_t * par, const char * txt, int w, uint32_t col, lv_event_cb_t cb, void * ud) {
     lv_obj_t * b = lv_btn_create(par);
@@ -576,7 +589,9 @@ static void build_meter_tab(lv_obj_t * page, int W) {
         { tr("Adapter resetten", "Reset adapter"), 220, on_c_reset, NULL, 0 },
         { tr("Meteradapter toevoegen", "Add meter adapter"), 280, on_c_add, NULL, 0 },
     };
-    ui_form_buttons(&f, b, 2, NULL);
+    lv_obj_t * mb[2];
+    ui_form_buttons(&f, b, 2, mb);
+    c_reset_btn = mb[0];
     ui_form_end(&f);
     c_mseq = -2;
 }
@@ -722,7 +737,7 @@ lv_obj_t * settings_conn_sim_obj(int which) {
     switch (which) {
     case 0: return c_choice;      case 1: return c_toon_checks; case 2: return c_otgw_checks; case 3: return ta_otgw_host;
     case 4: return c_check_btn;   case 5: return c_apply_btn;   case 6: return c_msg;         case 7: return c_toon_card;
-    case 8: return c_otgw_card;   case 9: return c_mlist;       case 10: return c_mempty;
+    case 8: return c_otgw_card;   case 9: return c_mlist;       case 10: return c_mempty;     case 11: return c_reset_btn;
     }
     return NULL;
 }
