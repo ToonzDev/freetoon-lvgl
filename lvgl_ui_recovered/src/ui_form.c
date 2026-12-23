@@ -620,6 +620,7 @@ lv_obj_t * ui_form_modes(ui_form_t * f, const char * label, const char * const *
     if (n > 0 && (w - 110 - (n - 1) * bg) / n < bw) bw = (w - 110 - (n - 1) * bg) / n;
     lv_obj_t * m = lv_obj_create(f->parent);
     lv_obj_set_size(m, SX(n * bw + (n - 1) * bg), SY(UI_FORM_BTN_H));
+    lv_obj_set_ext_click_area(m, SX(bg) / 2);                /* so a tap just above or below reaches the buttons' margin */
     lv_obj_align(m, LV_ALIGN_TOP_LEFT, SX(x + w - (n * bw + (n - 1) * bg)), SY(f->y));
     lv_obj_set_style_bg_opa(m, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(m, 0, 0);
@@ -633,6 +634,7 @@ lv_obj_t * ui_form_modes(ui_form_t * f, const char * label, const char * const *
     for (int i = 0; i < n; i++) {
         lv_obj_t * b = lv_btn_create(m);
         lv_obj_set_size(b, SX(bw), SY(UI_FORM_BTN_H));
+        lv_obj_set_ext_click_area(b, SX(bg) / 2);           /* a near miss counts: half the gap, never the neighbour */
         lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(i * (bw + bg)), 0);
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
         lv_obj_add_event_cb(b, modes_click, LV_EVENT_CLICKED, NULL);
@@ -672,6 +674,7 @@ lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const cha
     lv_obj_remove_style_all(box);
     lv_obj_set_size(box, SX(w), SY(LH + BH));
     lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_set_ext_click_area(box, SX(BG) / 2);              /* the buttons sit at its bottom edge: their margin below */
     lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t * l = lv_label_create(box);
     lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
@@ -681,6 +684,7 @@ lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const cha
     lv_obj_t * m = lv_obj_create(box);
     lv_obj_set_size(m, SX(w), SY(BH));
     lv_obj_align(m, LV_ALIGN_TOP_LEFT, 0, SY(LH));
+    lv_obj_set_ext_click_area(m, SX(BG) / 2);                /* so a tap just above or below reaches the buttons' margin */
     lv_obj_set_style_bg_opa(m, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(m, 0, 0);
     lv_obj_set_style_pad_all(m, 0, 0);
@@ -694,6 +698,7 @@ lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const cha
     for (int i = 0; i < n; i++) {
         lv_obj_t * b = lv_btn_create(m);
         lv_obj_set_size(b, SX(bw), SY(BH));
+        lv_obj_set_ext_click_area(b, SX(BG) / 2);           /* a near miss counts: half the gap, never the neighbour */
         lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(i * (bw + BG)), 0);
         lv_obj_set_style_pad_all(b, 0, 0);
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
@@ -1633,6 +1638,7 @@ void ui_tabs_create(ui_tabs_t * t, lv_obj_t * parent, int x, int y, int w, int h
     t->n = n; t->y = y; t->h = h;
     t->bar = lv_obj_create(parent);
     lv_obj_set_size(t->bar, SX(w), SY(TAB_BAR_H));
+    lv_obj_set_ext_click_area(t->bar, SX(8) / 2);            /* so a tap just above or below reaches the tabs' margin */
     lv_obj_align(t->bar, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
     lv_obj_set_style_bg_opa(t->bar, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(t->bar, 0, 0);
@@ -1643,6 +1649,7 @@ void ui_tabs_create(ui_tabs_t * t, lv_obj_t * parent, int x, int y, int w, int h
     for (int i = 0; i < n; i++) {
         lv_obj_t * b = lv_btn_create(t->bar);
         lv_obj_set_size(b, SX(bw), SY(TAB_BAR_H));
+        lv_obj_set_ext_click_area(b, SX(gap) / 2);          /* a near miss counts: half the gap, never the neighbour */
         lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(i * (bw + gap)), 0);
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
         lv_obj_add_event_cb(b, tab_click, LV_EVENT_CLICKED, t);

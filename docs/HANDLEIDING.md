@@ -151,7 +151,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 | Thermostaat (rond) | Een draaiknop met de gewenste temperatuur. Maak de tegel hoger dan hij breed is, dan komen Comfort / Thuis / Slapen / Weg eronder. |
 | Weer | Verwachting per 3 uur of per dag |
 | Weer nu | Buitentemperatuur met weericoon, in de grootte van de klok |
-| Neerslag | Buienradar-grafiek voor de komende uren |
+| Neerslag | Buienradar-grafiek voor de komende 3 uur. De knop rechtsboven (**24u** of **3u**) wisselt naar de andere periode |
 | Nieuws (ticker) / Nieuws (overzicht) | Lopende nieuwskoppen of een lijst met koppen |
 | Agenda | De eerstvolgende afspraken |
 | Energie, Water, Ventilatie, Familie, Afval | Zoals op het standaard beginscherm |
