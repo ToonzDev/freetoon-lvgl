@@ -715,7 +715,7 @@ void open_connections_modal_tab(int tab) {
     static const char * names[2];
     names[0] = tr("Meteradapter", "Meter adapter");
     names[1] = tr("Keteladapter", "Boiler adapter");
-    ui_tabs_create(&g_c_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 2);
+    ui_tabs_create(&g_c_tabs, p, 4, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 16, names, 2);
     build_meter_tab(g_c_tabs.page[0], W);
     build_ketel_tab(g_c_tabs.page[1], W);
     ui_tabs_select(&g_c_tabs, tab == 1 ? 1 : 0);

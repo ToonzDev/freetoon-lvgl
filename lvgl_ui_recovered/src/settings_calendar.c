@@ -563,7 +563,7 @@ void open_calendar_modal(lv_event_t * e) {
     names[0] = tr("Agenda", "Calendar"); names[1] = tr("Meldingen", "Notifications");
     cal_list = cal_lead = cal_sw_notify = NULL;
     cal_prev_box = cal_prev_cap = cal_prev_lbl = NULL;
-    ui_tabs_create(&g_cal_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 6 - 78, names, 2);   /* the "Open agenda" row fits under the tabs */
+    ui_tabs_create(&g_cal_tabs, p, 4, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 6 - 78, names, 2);   /* the "Open agenda" row fits under the tabs */
     g_cal_page0 = g_cal_tabs.page[0];
     g_cal_w = W;
     forget_on_delete(g_cal_page0, &g_cal_page0);

@@ -577,7 +577,7 @@ void open_waste_modal(lv_event_t * e) {
     static const char * names[2];
     names[0] = tr("Afvalkalender", "Waste calendar"); names[1] = tr("Meldingen ophaaldag", "Pickup alerts");
     w_card = w_msg = w_ch_mode = w_ch_days = w_roller = w_note = NULL;
-    ui_tabs_create(&g_w_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 2);   /* + the window's bottom room: no scrolling (as Scherm) */
+    ui_tabs_create(&g_w_tabs, p, 4, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 16, names, 2);   /* + the window's bottom room: no scrolling (as Scherm) */
     rebuild_tab1();
     build_tab2(g_w_tabs.page[1], W);
 

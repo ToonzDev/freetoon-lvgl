@@ -47,7 +47,8 @@ static int g_water_found = -1;               /* automatic water meter found when
 
 typedef struct { lv_obj_t * dot, * lbl; } it_status_t;
 static it_status_t st_energy, st_water;
-static lv_obj_t * g_tile_example = NULL, * g_meter_text = NULL, * g_meter_fix = NULL, * g_meter_off = NULL;
+static lv_obj_t * g_tile_example = NULL, * g_meter_fix = NULL, * g_meter_off = NULL;
+static lv_obj_t * g_mval[3];               /* Meterstand corrigeren: sensor, correction, tile */
 static lv_obj_t * g_src_strip = NULL, * g_water_strip = NULL;   /* the source choices (sim tests) */
 
 static void forget(lv_event_t * e) { lv_obj_t ** p = (lv_obj_t **)lv_event_get_user_data(e); if (p) *p = NULL; }
@@ -113,15 +114,8 @@ static lv_obj_t * text_at(lv_obj_t * parent, int x, int y, int w, const char * t
     return l;
 }
 static lv_obj_t * btn_at(lv_obj_t * parent, int x, int y, int w, const char * t, uint32_t col, lv_event_cb_t cb, void * ud) {
-    lv_obj_t * b = lv_btn_create(parent);
-    lv_obj_set_size(b, SX(w), SY(UI_FORM_BTN_H));
+    lv_obj_t * b = ui_form_button(parent, t, w, col, cb, ud);   /* the standard button (STYLEGUIDE 9.2) */
     lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
-    lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
-    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
-    lv_obj_t * l = lv_label_create(b);
-    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_text(l, t);
-    lv_obj_center(l);
     return b;
 }
 
@@ -165,14 +159,25 @@ static lv_obj_t * addr_field(ui_form_t * f, int span, const char * label, int wh
     return ta;
 }
 
-/* A card of a source: its heading, at the left a line on what it is plus the status, at the right a field or a
- * button (or nothing). Returns the form of the card; the caller adds the right part and ends it. */
-static ui_form_t source_card(ui_form_t * f, const char * heading, const char * what, it_status_t * st, int two) {
+/* The block of "one source of several" (STYLEGUIDE 9.3): the heading, the buttons of the choice, a thin line, then at
+ * the left one line that says where it comes from plus the status, at the right a field or a button (or nothing).
+ * Returns the form of the block; the caller adds the right part and ends it. *strip gets the choice. */
+static ui_form_t source_block(ui_form_t * f, const char * heading, const char * const * names, int n, int sel,
+                              lv_event_cb_t cb, lv_obj_t ** strip, const char * what, it_status_t * st, int two) {
     ui_form_t g = ui_form_group_begin(f, 1, heading);
-    if (two) ui_form_cols(&g, 2);
+    *strip = ui_form_choice(&g, 1, "", names, n, sel, cb, NULL);
+    forget_on_delete(*strip, strip);
     int x, w;
-    lv_obj_t * par = ui_form_custom(&g, 1, 70, &x, &w);
-    lv_obj_t * t = text_at(par, x, g.y, w, what, THEME_TEXT_DIM, 16);
+    lv_obj_t * par = ui_form_custom(&g, 1, 1, &x, &w);     /* the line between the choice and the source */
+    lv_obj_t * line = lv_obj_create(par);
+    lv_obj_remove_style_all(line);
+    lv_obj_set_size(line, SX(w), 1);
+    lv_obj_set_style_bg_color(line, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+    lv_obj_align(line, LV_ALIGN_TOP_LEFT, SX(x), SY(g.y));
+    if (two) ui_form_cols(&g, 2);
+    par = ui_form_custom(&g, 1, 70, &x, &w);
+    lv_obj_t * t = text_at(par, x, g.y, w, what, THEME_TEXT_HI, 16);
     lv_obj_update_layout(t);
     int th = (int)lv_obj_get_height(t) * DESIGN_VER / DISP_VER + 1;   /* the line may wrap on a Toon 1 */
     status_make(par, x, g.y + th + 8, w, st);
@@ -275,28 +280,22 @@ static void build_energy(lv_obj_t * page) {
     ui_form_t f = ui_form_begin(page, 0, 0, g_it_W);
     static const char * names[4];
     for (int i = 0; i < 4; i++) names[i] = src_name(i);
-    ui_form_t g0 = ui_form_group_begin(&f, 1, tr("ENERGIEBRON: WAAR KOMEN STROOM EN GAS VANDAAN?", "ENERGY SOURCE: WHERE DO POWER AND GAS COME FROM?"));
-    g_src_strip = ui_form_choice(&g0, 1, "", names, 4, settings.energy_source, on_energy_src, NULL);
-    forget_on_delete(g_src_strip, &g_src_strip);
-    ui_form_group_end(&g0);
     int s = settings.energy_source;
-    ui_form_t g;
+    static const char * const what_nl[4] = { "Stroom en gas komen van de meteradapter.", "Stroom en gas komen van HomeWizard P1-meter.",
+                                             "Stroom en gas komen van de SlimmeLezer.", "Stroom en gas komen van Home Assistant." };
+    static const char * const what_en[4] = { "Power and gas come from the meter adapter.", "Power and gas come from the HomeWizard P1 meter.",
+                                             "Power and gas come from the SlimmeLezer.", "Power and gas come from Home Assistant." };
+    const char * what = (settings.language == LANG_EN ? what_en : what_nl)[s >= 0 && s <= 3 ? s : 0];
+    ui_form_t g = source_block(&f, tr("ENERGIEBRON: WAAR KOMEN STROOM EN GAS VANDAAN?", "ENERGY SOURCE: WHERE DO POWER AND GAS COME FROM?"),
+                               names, 4, s, on_energy_src, &g_src_strip, what, &st_energy, s != 0);
     if (s == 1) {
-        g = source_card(&f, tr("HOMEWIZARD P1 (STROOM EN GAS)", "HOMEWIZARD P1 (POWER AND GAS)"),
-                        tr("Stroom en gas komen van deze P1-meter.", "Power and gas come from this P1 meter."), &st_energy, 1);
         addr_field(&g, 1, tr("IP-adres", "IP address"), F_P1, settings.p1_elec_host, sizeof settings.p1_elec_host, 0, "192.168.1.40");
     } else if (s == 2) {
-        g = source_card(&f, tr("ZUIDWIJK / ESPHOME P1 (SLIMMELEZER)", "ZUIDWIJK / ESPHOME P1 (SLIMMELEZER)"),
-                        tr("Stroom en gas komen van de SlimmeLezer.", "Power and gas come from the SlimmeLezer."), &st_energy, 1);
         addr_field(&g, 1, tr("Host of IP-adres", "Host or IP address"), F_ESP, settings.p1esp_host, sizeof settings.p1esp_host, 1, "slimmelezer.local");
     } else if (s == 3) {
-        g = source_card(&f, "HOME ASSISTANT", tr("Stroom en gas uit je Home Assistant-sensoren.", "Power and gas from your Home Assistant sensors."), &st_energy, 1);
         int x, w;
         lv_obj_t * par = ui_form_custom(&g, 1, 70, &x, &w);
-        btn_at(par, x, g.y + 70 - UI_FORM_BTN_H, w, tr("Instellen...", "Set up..."), UI_FORM_BTN_SEC, on_ha_setup, NULL);
-    } else {
-        g = source_card(&f, tr("TOON-METERADAPTER", "TOON METER ADAPTER"),
-                        tr("Stroom en gas komen van de meteradapter.", "Power and gas come from the meter adapter."), &st_energy, 0);
+        btn_at(par, x + w - 260, g.y + 70 - UI_FORM_BTN_H, 260, tr("Instellen...", "Set up..."), UI_FORM_BTN_SEC, on_ha_setup, NULL);
     }
     ui_form_group_end(&g);
     if (!settings.client_mode) {                  /* hcb_rrd is local: a client has no history of its own */
@@ -321,13 +320,13 @@ static void tick_energy(void) {
             if (!settings.p1_elec_host[0]) status_set(&st_energy, THEME_TEXT_DIM, tr("Vul het IP-adres van de P1-meter in.", "Enter the IP address of the P1 meter."));
             else if (hw_state.connected_p1) { fmt_power(p, sizeof p, hw_state.power_w); snprintf(b, sizeof b, tr("Verbonden, nu %s", "Connected, now %s"), p); status_set(&st_energy, UI_OK, b); }
             else if (fresh) status_set(&st_energy, THEME_TEXT_DIM, tr("Controleren...", "Checking..."));
-            else { snprintf(b, sizeof b, tr("Geen antwoord van %s. Klopt het IP-adres?", "No answer from %s. Is the IP address right?"), settings.p1_elec_host); status_set(&st_energy, UI_BAD, b); }
+            else { snprintf(b, sizeof b, tr("Geen antwoord van %s.", "No answer from %s."), settings.p1_elec_host); status_set(&st_energy, UI_BAD, b); }
             break;
         case 2:
             if (!settings.p1esp_host[0]) status_set(&st_energy, THEME_TEXT_DIM, tr("Vul de host of het IP-adres in.", "Enter the host or the IP address."));
             else if (p1esp_state.connected) { fmt_power(p, sizeof p, p1esp_state.power_w); snprintf(b, sizeof b, tr("Verbonden, nu %s", "Connected, now %s"), p); status_set(&st_energy, UI_OK, b); }
             else if (fresh) status_set(&st_energy, THEME_TEXT_DIM, tr("Controleren...", "Checking..."));
-            else { snprintf(b, sizeof b, tr("Geen antwoord van %s. Klopt het adres?", "No answer from %s. Is the address right?"), settings.p1esp_host); status_set(&st_energy, UI_BAD, b); }
+            else { snprintf(b, sizeof b, tr("Geen antwoord van %s.", "No answer from %s."), settings.p1esp_host); status_set(&st_energy, UI_BAD, b); }
             break;
         case 3:
             if (!settings.enable_ha) status_set(&st_energy, UI_AMBER, tr("Home Assistant staat uit. Zet het aan bij Overig.", "Home Assistant is off. Switch it on under Other."));
@@ -394,45 +393,54 @@ static void build_water(lv_obj_t * page) {
     static const char * names[3];
     names[0] = tr("Automatisch", "Automatic"); names[1] = "HomeWizard"; names[2] = "ToonWater";
     int c = water_choice();
-    ui_form_t g0 = ui_form_group_begin(&f, 1, tr("WATERMETER", "WATER METER"));
-    g_water_strip = ui_form_choice(&g0, 1, "", names, 3, c, on_water_src, NULL);
-    forget_on_delete(g_water_strip, &g_water_strip);
-    ui_form_group_end(&g0);
     g_water_found = water_found();
-    ui_form_t g;
-    if (c == 1) {
-        g = source_card(&f, tr("HOMEWIZARD-WATERMETER", "HOMEWIZARD WATER METER"), tr("De watermeter van HomeWizard.", "The HomeWizard water meter."), &st_water, 1);
-        addr_field(&g, 1, tr("IP-adres", "IP address"), F_WATER, settings.p1_water_host, sizeof settings.p1_water_host, 0, "192.168.1.41");
-    } else if (c == 2) {
-        g = source_card(&f, tr("TOONWATER-SENSOR", "TOONWATER SENSOR"), tr("De ToonWater-sensor (oepi-loepi).", "The ToonWater sensor (oepi-loepi)."), &st_water, 1);
-        addr_field(&g, 1, tr("IP-adres", "IP address"), F_TOONWATER, settings.toonwater_host, sizeof settings.toonwater_host, 1, "192.168.1.50");
-    } else {
-        int src = water_source();
-        g = source_card(&f, g_water_found ? tr("WATERMETER GEVONDEN", "WATER METER FOUND") : tr("GEEN WATERMETER GEVONDEN", "NO WATER METER FOUND"),
-                        src == WATER_SRC_ADAPTER ? tr("De Toon gebruikt de watermeter op de meteradapter.", "The Toon uses the water meter on the meter adapter.")
-                        : src == WATER_SRC_ENECO ? tr("De Toon gebruikt de watermeter van Eneco.", "The Toon uses the Eneco water meter.")
-                        : tr("De Toon heeft geen watermeter gevonden.", "The Toon found no water meter."), &st_water, 0);
-    }
+    int src = water_source();
+    const char * what = c == 1 ? tr("Water komt van de HomeWizard-watermeter.", "Water comes from the HomeWizard water meter.")
+                      : c == 2 ? tr("Water komt van de ToonWater-sensor.", "Water comes from the ToonWater sensor.")
+                      : src == WATER_SRC_ADAPTER ? tr("Watermeter gevonden: die op de meteradapter.", "Water meter found: the one on the meter adapter.")
+                      : src == WATER_SRC_ENECO ? tr("Watermeter gevonden: die van Eneco.", "Water meter found: the Eneco one.")
+                      : tr("Geen watermeter gevonden.", "No water meter found.");
+    ui_form_t g = source_block(&f, tr("WATERMETER", "WATER METER"), names, 3, c, on_water_src, &g_water_strip, what, &st_water, c != 0);
+    if (c == 1) addr_field(&g, 1, tr("IP-adres", "IP address"), F_WATER, settings.p1_water_host, sizeof settings.p1_water_host, 0, "192.168.1.41");
+    if (c == 2) addr_field(&g, 1, tr("IP-adres", "IP address"), F_TOONWATER, settings.toonwater_host, sizeof settings.toonwater_host, 1, "192.168.1.50");
     ui_form_group_end(&g);
-    g_tile_example = g_meter_text = g_meter_fix = g_meter_off = NULL;
+    g_tile_example = g_meter_fix = g_meter_off = NULL;
+    for (int i = 0; i < 3; i++) g_mval[i] = NULL;
     if (c != 0 || g_water_found) {
         ui_form_cols(&f, 2);
-        ui_form_t t = ui_form_group_begin(&f, 1, tr("WATERTEGEL", "WATER TILE"));
+        ui_form_t t = ui_form_group_begin(&f, 1, tr("WATERTEGEL TOONT", "THE WATER TILE SHOWS"));
         static const char * tn[2];
         tn[0] = tr("Meterstand", "Meter reading"); tn[1] = tr("Verbruik vandaag", "Use today");
-        ui_form_choice(&t, 1, tr("De tegel toont", "The tile shows"), tn, 2, settings.water_tile_mode ? 1 : 0, on_tile_mode, NULL);
-        g_tile_example = ui_form_note(&t, " ");
+        ui_form_choice(&t, 1, "", tn, 2, settings.water_tile_mode ? 1 : 0, on_tile_mode, NULL);
+        int x, w;
+        lv_obj_t * par = ui_form_custom(&t, 1, 48, &x, &w);
+        text_at(par, x, t.y, w, tr("Zo ziet de tegel eruit:", "The tile looks like this:"), THEME_TEXT_DIM, 14);
+        g_tile_example = text_at(par, x, t.y + 22, w, "", THEME_TEXT_HI, 18);
         forget_on_delete(g_tile_example, &g_tile_example);
         ui_form_group_end(&t);
-        ui_form_t m = ui_form_group_begin(&f, 1, tr("METERSTAND", "METER READING"));
-        g_meter_text = ui_form_note(&m, " \n \n ");
-        forget_on_delete(g_meter_text, &g_meter_text);
-        int x, w;
-        lv_obj_t * par = ui_form_custom(&m, 1, UI_FORM_BTN_H, &x, &w);
+        ui_form_t m = ui_form_group_begin(&f, 1, tr("METERSTAND CORRIGEREN", "CORRECT THE METER READING"));
+        par = ui_form_custom(&m, 1, UI_FORM_BTN_H, &x, &w);   /* the buttons at the top, level with the tile's buttons */
         int bw = (w - 12) / 2;
         g_meter_fix = btn_at(par, x, m.y, bw, tr("Corrigeren...", "Correct..."), UI_FORM_BTN_SEC, on_meter_fix, NULL);
         g_meter_off = btn_at(par, x + bw + 12, m.y, bw, tr("Correctie uit", "Correction off"), UI_BAD_BG, on_meter_off, NULL);
         forget_on_delete(g_meter_fix, &g_meter_fix); forget_on_delete(g_meter_off, &g_meter_off);
+        /* a small sum: what the sensor measures + the correction = what the tile shows */
+        par = ui_form_custom(&m, 1, 74, &x, &w);
+        static const char * lab[3];
+        lab[0] = tr("Sensor meet", "Sensor measures"); lab[1] = tr("Correctie", "Correction"); lab[2] = tr("Tegel toont", "Tile shows");
+        for (int i = 0; i < 3; i++) {
+            int yy = m.y + i * 24 + (i == 2 ? 4 : 0);
+            text_at(par, x, yy, w / 2, lab[i], THEME_TEXT_DIM, 14);
+            g_mval[i] = text_at(par, x + w / 2, yy, w / 2, "", THEME_TEXT_HI, 14);
+            lv_obj_set_style_text_align(g_mval[i], LV_TEXT_ALIGN_RIGHT, 0);
+            forget_on_delete(g_mval[i], &g_mval[i]);
+        }
+        lv_obj_t * line = lv_obj_create(par);
+        lv_obj_remove_style_all(line);
+        lv_obj_set_size(line, SX(w), 1);
+        lv_obj_set_style_bg_color(line, lv_color_hex(THEME_BORDER), 0);
+        lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+        lv_obj_align(line, LV_ALIGN_TOP_LEFT, SX(x), SY(m.y + 49));
         ui_form_group_end(&m);
     }
     ui_form_end(&f);
@@ -451,23 +459,21 @@ static void tick_water(void) {
     } else if (!host[0]) status_set(&st_water, THEME_TEXT_DIM, tr("Vul het IP-adres in.", "Enter the IP address."));
     else if (hw_state.connected_water) { snprintf(b, sizeof b, tr("Verbonden, %s", "Connected, %s"), v); status_set(&st_water, UI_OK, b); }
     else if (now - g_changed[1] < 12) status_set(&st_water, THEME_TEXT_DIM, tr("Controleren...", "Checking..."));
-    else { snprintf(b, sizeof b, tr("Geen antwoord van %s. Klopt het IP-adres?", "No answer from %s. Is the IP address right?"), host); status_set(&st_water, UI_BAD, b); }
+    else { snprintf(b, sizeof b, tr("Geen antwoord van %s.", "No answer from %s."), host); status_set(&st_water, UI_BAD, b); }
     if (g_tile_example) {
         float today = energy_water_today_m3();
         if (settings.water_tile_mode) { if (today < 0) snprintf(v, sizeof v, "--"); else snprintf(v, sizeof v, tr("%.0f L vandaag", "%.0f L today"), (double)today * 1000.0); }
-        snprintf(b, sizeof b, tr("Zo ziet de tegel eruit: %s", "The tile looks like this: %s"), v);
-        if (strcmp(lv_label_get_text(g_tile_example), b)) lv_label_set_text(g_tile_example, b);
+        if (strcmp(lv_label_get_text(g_tile_example), v)) lv_label_set_text(g_tile_example, v);
     }
-    if (g_meter_text) {
+    if (g_mval[0]) {
         double raw = water_raw_m3();
-        char r[40], s[40], o[40];
+        char r[40], s[40], o[48], on[40];
         meter_text(r, sizeof r, raw); meter_text(s, sizeof s, m3);
-        fmt_num(o, sizeof o, settings.water_offset_m3 < 0 ? -settings.water_offset_m3 : settings.water_offset_m3, 3);
-        if (raw <= 0) snprintf(b, sizeof b, "%s", tr("Nog geen meterstand van de watermeter.\n ", "No reading from the water meter yet.\n "));
-        else if (settings.water_offset_m3 != 0) snprintf(b, sizeof b, tr("Gecorrigeerd met %c%s m\xc2\xb3.\nDe tegel toont %s.", "Corrected by %c%s m\xc2\xb3.\nThe tile shows %s."),
-                                                         settings.water_offset_m3 < 0 ? '-' : '+', o, s);
-        else snprintf(b, sizeof b, tr("Geen correctie. De tegel toont de\nteller van de sensor: %s.", "No correction. The tile shows the\nsensor's counter: %s."), r);
-        if (strcmp(lv_label_get_text(g_meter_text), b)) lv_label_set_text(g_meter_text, b);
+        fmt_num(on, sizeof on, settings.water_offset_m3 < 0 ? -settings.water_offset_m3 : settings.water_offset_m3, 3);
+        if (settings.water_offset_m3 != 0) snprintf(o, sizeof o, "%c%s m\xc2\xb3", settings.water_offset_m3 < 0 ? '-' : '+', on);
+        else snprintf(o, sizeof o, "%s", tr("geen", "none"));
+        const char * vals[3] = { r, o, raw > 0 ? s : r };
+        for (int i = 0; i < 3; i++) if (g_mval[i] && strcmp(lv_label_get_text(g_mval[i]), vals[i])) lv_label_set_text(g_mval[i], vals[i]);
         enable_if_changed(g_meter_fix, raw > 0);
         enable_if_changed(g_meter_off, settings.water_offset_m3 != 0);
     }
@@ -511,7 +517,7 @@ static void add_tick(lv_timer_t * t) {
     if (s_probe_state == 2) { s_probe_state = 0; add_done(); return; }
     if (s_probe_state == 3 && s_add_msg) {
         char b[96];
-        snprintf(b, sizeof b, tr("Geen antwoord van %s. Klopt het adres?", "No answer from %s. Is the address right?"), s_probe_ip);
+        snprintf(b, sizeof b, tr("Geen antwoord van %s.", "No answer from %s."), s_probe_ip);
         lv_label_set_text(s_add_msg, b);
         s_probe_state = 0;
     }
@@ -608,10 +614,9 @@ static void build_zon(lv_obj_t * page) {
         char t[64]; snprintf(t, sizeof t, tr("kWh-meter %d\t%s", "kWh meter %d\t%s"), i + 1, ip);
         ui_form_list_add(l, UI_FORM_LIST_NOBAR, t, NULL, i);
     }
-    ui_form_btn_t ab[1] = { { tr("kWh-meter toevoegen", "Add a kWh meter"), 260, on_kwh_add, NULL, 0 } };
-    lv_obj_t * abtn[1];
-    ui_form_buttons(&g, ab, 1, abtn);
-    if (n >= 2) ui_form_enable(abtn[0], 0);
+    for (int i = n; i < 2; i++)                    /* every place shown; the first free one has the add button */
+        ui_form_list_add_slot(l, i == n ? tr("Bij de omvormer van je zonnepanelen", "At the inverter of your solar panels") : NULL,
+                              i == n ? tr("kWh-meter toevoegen", "Add a kWh meter") : NULL, on_kwh_add, NULL);
     ui_form_group_end(&g);
     int ha = settings.enable_ha && settings.ha_solar_entity[0];
     ui_form_cols(&f, 2);
@@ -704,10 +709,9 @@ static void build_sockets(lv_obj_t * page) {
         char t[64]; snprintf(t, sizeof t, "%s\t%s", sock_name(i), settings.hw_socket_host[i]);
         ui_form_list_add(l, UI_FORM_LIST_NOBAR, t, NULL, i);
     }
-    ui_form_btn_t ab[1] = { { tr("Stekker toevoegen", "Add a socket"), 260, on_sock_add, NULL, 0 } };
-    lv_obj_t * abtn[1];
-    ui_form_buttons(&g, ab, 1, abtn);
-    if (first_free_socket() < 0) ui_form_enable(abtn[0], 0);
+    for (int i = n; i < HW_SOCKET_MAX; i++)        /* every place shown; the first free one has the add button */
+        ui_form_list_add_slot(l, i == n ? tr("Een HomeWizard Energy Socket", "A HomeWizard Energy Socket") : NULL,
+                              i == n ? tr("Stekker toevoegen", "Add a socket") : NULL, on_sock_add, NULL);
     ui_form_group_end(&g);
     ui_form_note(&f, tr("Zet 'Lokale API' aan in de HomeWizard Energy-app en geef elke stekker een vast IP-adres in je router. "
                         "Stekkers staan op het Apparaten-scherm.",
@@ -790,7 +794,7 @@ static void it_gone(lv_event_t * e) {
     for (int i = 0; i < UI_TABS_MAX; i++) g_it.page[i] = NULL;
     st_energy.dot = st_energy.lbl = st_water.dot = st_water.lbl = NULL;
 }
-#define IT_PAGE_H 466   /* design px of a tab page, to 12 px above the bottom; Overig keeps its lower part free for the restart line */
+#define IT_PAGE_H (DESIGN_VER - 70 - UI_TABS_OVER - 14)   /* design px of a tab page, to 12 px above the bottom; Overig keeps its lower part free for the restart line */
 void open_integrations_modal(lv_event_t * e) {
     (void)e;
 #ifdef SIM

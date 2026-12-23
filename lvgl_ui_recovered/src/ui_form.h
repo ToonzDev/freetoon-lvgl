@@ -227,6 +227,9 @@ void ui_form_list_clear(lv_obj_t * list);
  * ("Wasmachine\t192.168.1.50") puts the part after it in a grey second column. */
 #define UI_FORM_LIST_NOBAR 0xff000000u
 void ui_form_list_add(lv_obj_t * list, uint32_t color, const char * text, const char * tag, int id);
+/* A free place of a list with a fixed number of places: an outlined row. The first free one gets `hint` (what belongs
+ * there) and the green add button `btn_text` at its right; the others pass NULL, NULL. Returns the button (or NULL). */
+lv_obj_t * ui_form_list_add_slot(lv_obj_t * list, const char * hint, const char * btn_text, lv_event_cb_t cb, void * ud);
 
 /* A colour choice: n swatches (2 rows of 8) and two buttons below, "Automatisch" (-1) and "Geen" (-2).
  * sel is a swatch index, -1 or -2. A tap sends LV_EVENT_VALUE_CHANGED on the returned object; read it with
@@ -287,6 +290,10 @@ const char * ui_form_check_text(lv_obj_t * checks, int i);         /* its text (
 
 /* ---- tabs ---- */
 #define UI_TABS_MAX 6
+/* The tab strip is a standard button high (STYLEGUIDE 9.2 rule 6); the pages start UI_TABS_OVER below the y given to
+ * ui_tabs_create(): the strip plus 10. A window that fills the screen gives its pages DESIGN_VER - y - UI_TABS_OVER - room. */
+#define UI_TABS_BAR_H UI_FORM_BTN_H
+#define UI_TABS_OVER  (UI_TABS_BAR_H + 10)
 typedef struct {
     lv_obj_t * bar;                 /* the strip with the tab buttons */
     lv_obj_t * page[UI_TABS_MAX];   /* one page per tab; only the selected one is shown */

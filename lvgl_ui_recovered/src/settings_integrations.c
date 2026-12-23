@@ -728,7 +728,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     }
 
     /* Save: below the tabs, for every tab at once */
-    ui_form_t fb = ui_form_begin(p, 4, 70 + 50 + HA_PAGE_H + 8, W);
+    ui_form_t fb = ui_form_begin(p, 4, 70 + UI_TABS_OVER + HA_PAGE_H + 8, W);
     ui_form_btn_t sb[1] = { { tr("Opslaan & sluiten", "Save & close"), 240, on_ha_entities_save, NULL, 0 } };
     lv_obj_t * out[1];
     ui_form_buttons(&fb, sb, 1, out);

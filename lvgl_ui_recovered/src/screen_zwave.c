@@ -1355,7 +1355,7 @@ lv_obj_t * screen_zwave_create(void) {
 
     const char * tab_names[2] = { tr("Apparaten", "Devices"), tr("Netwerk", "Network") };
     const int W = 980;
-    ui_tabs_create(&g_tabs, scr_root, 22, 70, W, DESIGN_VER - 70 - 50 - 16, tab_names, 2);
+    ui_tabs_create(&g_tabs, scr_root, 22, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 16, tab_names, 2);
 
     /* --- tab Apparaten: a heading with "Nieuw apparaat", the status line, the list --- */
     lv_obj_t * p0 = g_tabs.page[0];
@@ -1376,7 +1376,7 @@ lv_obj_t * screen_zwave_create(void) {
     lv_obj_center(nl);
 
     list_box = lv_obj_create(p0);
-    lv_obj_set_size(list_box, SX(W), SY(DESIGN_VER - 70 - 50 - 16 - 66 - 8));
+    lv_obj_set_size(list_box, SX(W), SY(DESIGN_VER - 70 - UI_TABS_OVER - 16 - 66 - 8));
     lv_obj_align(list_box, LV_ALIGN_TOP_LEFT, 0, SY(66));
     lv_obj_set_style_bg_opa(list_box, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(list_box, 0, 0);
