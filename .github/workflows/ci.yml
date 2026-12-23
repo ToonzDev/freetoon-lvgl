@@ -458,12 +458,13 @@ jobs:
         # savetest: every Settings window: change everything, close, restart (reload toonui.cfg), the window shows the same
         env:
           B: ${{ github.workspace }}/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan
-          CI_PAR_JOBS: 5
+          CI_PAR_JOBS: 6
         run: |
           sh scripts/ci_par.sh \
             'SIM_LANG=nl $B savetest' \
             'SIM_LANG=en $B savetest' \
-            'sh $GITHUB_WORKSPACE/scripts/time_edges.sh $B' \
+            'sh $GITHUB_WORKSPACE/scripts/time_edges.sh $B midnight summer_time_on summer_time_off' \
+            'sh $GITHUB_WORKSPACE/scripts/time_edges.sh $B new_year leap_day' \
             'NET_PORT=18431 sh $GITHUB_WORKSPACE/scripts/net_broken.sh $B empty garbage html truncated wrongtype longstr' \
             'NET_PORT=18432 sh $GITHUB_WORKSPACE/scripts/net_broken.sh $B nul deep huge okempty error slow'
 
