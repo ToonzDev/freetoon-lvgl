@@ -313,12 +313,31 @@ static void meter_loggers_sync_locked(void) {
     free(cfg);
 }
 
+/* The loggers FreeToon fills with the current settings, one bit each. */
+static unsigned meter_loggers_ours(void) {
+    const energy_loggers_cfg_t own = ENERGY_LOGGERS_CFG();
+    unsigned m = 0;
+    for (size_t i = 0; i < N_METER_LOGGERS; i++)
+        if (energy_logger_is_ours(&own, meter_loggers[i])) m |= 1u << i;
+    return m;
+}
+
+#define SYNC_TICK_S   5         /* look for a settings change (no I/O) */
+#define SYNC_ROUND_S  600       /* also undoes happ_pwrusage re-pointing them */
+
+/* The energy source and the HA sensors can be changed from several screens and
+ * the web app; looking at the outcome here covers them all, off the UI thread. */
 static void * meter_loggers_thread(void * arg) {
     (void)arg;
     sleep(90);                  /* BoxTalk / hcb_config up */
     for (;;) {
+        energy_loggers_watch_t w;
+        w.synced = w.seen = meter_loggers_ours();   /* before the sync: a change during it is seen */
         rrd_meter_loggers_sync();
-        sleep(600);             /* also undoes happ_pwrusage re-pointing them */
+        for (int t = 0; t < SYNC_ROUND_S; t += SYNC_TICK_S) {
+            sleep(SYNC_TICK_S);
+            if (energy_loggers_changed(&w, meter_loggers_ours())) rrd_meter_loggers_sync();
+        }
     }
     return NULL;
 }

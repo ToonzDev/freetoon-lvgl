@@ -18,7 +18,7 @@ void rrd_meter_loggers_sync(void);
 /* hcb_rrd's uuid of logger `name` (= its data file names). 0 = found. */
 #include <stddef.h>
 int  rrd_logger_uuid(const char * name, char * out, size_t outsz);
-int  rrd_meter_loggers_start(void);   /* background: after 90 s, then every 10 min */
+int  rrd_meter_loggers_start(void);   /* background: after 90 s, then every 10 min and soon after a settings change */
 
 /* Device a logger samples: "" (none), "placeholder" or a device uuid.
  * 0 = logger found, -1 = no such logger, -2 = config not readable. */
