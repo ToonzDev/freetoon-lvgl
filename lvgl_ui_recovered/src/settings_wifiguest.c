@@ -298,19 +298,52 @@ static int pk_n, pk_secs, pk_hidden_id;
 static lv_obj_t * pk_list, * pk_status;
 static char pk_own[48];
 
+static void on_pk_row(lv_event_t * e);
+/* One row as on the WiFi screen: name and security at the left, the signal and a standard button at the right. */
+static void pk_row(const char * name, const char * sub, const char * meta, const char * btn, int id) {
+    lv_obj_t * row = lv_obj_create(pk_list);
+    lv_obj_set_size(row, LV_PCT(100), SY(64));
+    lv_obj_set_style_bg_color(row, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_radius(row, 12, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * b = ui_form_button(row, btn, 200, THEME_ACCENT_BLUE, on_pk_row, (void *)(intptr_t)id);
+    lv_obj_align(b, LV_ALIGN_RIGHT_MID, -SX(10), 0);
+    lv_obj_t * n = lv_label_create(row);
+    lv_obj_set_style_text_font(n, SF(20), 0);
+    lv_obj_set_style_text_color(n, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(n, SX(560));
+    lv_label_set_text(n, name);
+    lv_obj_align(n, LV_ALIGN_TOP_LEFT, SX(16), sub[0] ? SY(8) : SY(20));
+    if (sub[0]) {
+        lv_obj_t * s = lv_label_create(row);
+        lv_obj_set_style_text_font(s, SF(14), 0);
+        lv_obj_set_style_text_color(s, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_text(s, sub);
+        lv_obj_align(s, LV_ALIGN_TOP_LEFT, SX(16), SY(36));
+    }
+    if (meta[0]) {
+        lv_obj_t * m = lv_label_create(row);
+        lv_obj_set_style_text_font(m, SF(16), 0);
+        lv_obj_set_style_text_color(m, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_text(m, meta);
+        lv_obj_align(m, LV_ALIGN_RIGHT_MID, -SX(10 + 200 + 16), 0);
+    }
+}
 static void pk_fill(void) {
-    ui_form_picklist_clear(pk_list);
+    lv_obj_clean(pk_list);
     for (int i = 0; i < pk_n; i++) {
-        char nm[64], tag[24];
+        char nm[64], meta[24];
         snprintf(nm, sizeof nm, "%.47s", pk_ap[i].ssid);
         hy_fold_text(nm);
         int s = sec_from_auth(pk_ap[i].auth);
-        snprintf(tag, sizeof tag, "%d %%", pk_ap[i].quality);
-        ui_form_picklist_add(pk_list, nm, s == SEC_OPEN ? tr("open netwerk", "open network")
-                                       : s == SEC_WEP ? "WEP" : "WPA / WPA2 / WPA3", tag, 0, 0, i);
+        snprintf(meta, sizeof meta, "%d %%", pk_ap[i].quality);
+        pk_row(nm, s == SEC_OPEN ? tr("open netwerk", "open network") : s == SEC_WEP ? "WEP" : "WPA / WPA2 / WPA3",
+               meta, tr("Kies", "Pick"), i);
     }
-    ui_form_picklist_add(pk_list, tr("Mijn netwerk is verborgen: zelf invullen", "My network is hidden: enter it myself"),
-                         "", "", 0, 1, pk_hidden_id);
+    pk_row(tr("Mijn netwerk is verborgen", "My network is hidden"), "", "", tr("Zelf invullen", "Enter it myself"), pk_hidden_id);
 }
 static void pk_tick(void) {
     if (!pk_list) return;
@@ -396,12 +429,19 @@ static void on_pick_open(lv_event_t * e) {
     lv_label_set_long_mode(pk_status, LV_LABEL_LONG_WRAP);
     lv_label_set_text(pk_status, tr("Zoeken naar netwerken ...", "Searching for networks ..."));
     lv_obj_align(pk_status, LV_ALIGN_TOP_LEFT, SX(4), SY(74));
-    ui_form_t f = ui_form_begin(p, 4, 104, W);
-    pk_list = ui_form_picklist(&f, 1, DESIGN_VER - 104 - 16, tr("Geen netwerken gevonden", "No networks found"), on_pk_row, NULL);
-    ui_form_end(&f);
+    pk_list = lv_obj_create(p);                          /* the rows, each with its own button; only the list scrolls */
+    lv_obj_remove_style_all(pk_list);
+    lv_obj_set_size(pk_list, SX(W), SY(DESIGN_VER - 104 - 16));
+    lv_obj_align(pk_list, LV_ALIGN_TOP_LEFT, SX(4), SY(104));
+    lv_obj_set_style_pad_row(pk_list, SY(8), 0);
+    lv_obj_set_flex_flow(pk_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_add_flag(pk_list, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(pk_list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(pk_list, LV_SCROLLBAR_MODE_AUTO);
     forget_on_delete(pk_list, &pk_list);
     forget_on_delete(pk_status, &pk_status);
     pk_n = 0; pk_secs = 0; pk_hidden_id = 0;
+    pk_fill();                                            /* "Zelf invullen" is there at once, before the scan answers */
     wifi_poll(NULL, NULL, 0, NULL);                       /* drop an answer still waiting */
     wifi_request_scan();
     modal_tick_fn = pk_tick;
