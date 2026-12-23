@@ -1888,7 +1888,7 @@ static int handle_settings_post(int fd, const char * body) {
     if (extract_int(body, "weather_use_feel", &iv))   settings.weather_use_feel = !!iv;
     if (extract_int(body, "mqtt_port", &iv))          settings.mqtt_port = iv;
     if (extract_int(body, "enable_p1_elec", &iv))     settings.enable_p1_elec = !!iv;
-    if (extract_int(body, "enable_p1_water", &iv))    settings.enable_p1_water = !!iv;
+    if (extract_int(body, "enable_p1_water", &iv))  { settings.enable_p1_water = !!iv; settings.water_src = -1; }   /* follow the web page's choice */
     if (extract_int(body, "enable_vent", &iv))        settings.enable_vent = !!iv;
     if (extract_int(body, "enable_ha", &iv))          settings.enable_ha = !!iv;
     if (extract_int(body, "enable_domoticz", &iv))    settings.enable_domoticz = !!iv;

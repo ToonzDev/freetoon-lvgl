@@ -3108,6 +3108,11 @@ extern lv_obj_t * settings_access_sim_obj(int which);
 extern void       settings_access_sim_click(int which);
 #include "waste_providers.h"
 #include "wastecollection.h"
+extern void settings_integ_sim_tab(int i);
+extern void settings_integ_sim_choose(int tab, int sel);
+extern int  settings_integ_sim_count(int tab);
+extern int  settings_integ_sim_rename(int slot, const char * name);
+extern void settings_integ_sim_remove_socket(int slot);
 extern lv_obj_t * settings_waste_sim_obj(int which);
 extern void       settings_waste_sim_tab(int i);
 extern void       settings_waste_sim_apply(void);
@@ -3566,6 +3571,61 @@ static int sim_formstest(const char * dir) {
         char v[40]; snprintf(v, sizeof v, "formgrid, tab %d", t);
         ui_form_gallery_tab(t); pump(5);
         g_fo_scroll_ok = g_fo_cut_ok = 1; fo_layout(v); g_fo_scroll_ok = g_fo_cut_ok = 0;   /* the gallery is longer than the screen, and shows a cut label, by design */
+    }
+    {   /* the question with a field: under the header, the field and two buttons, gone after a button */
+        uint32_t n0 = lv_obj_get_child_cnt(cur_modal);
+        lv_obj_t * bd = ui_form_gallery_prompt(); pump(5);
+        fo_check(bd && lv_obj_get_parent(bd) == cur_modal && lv_obj_get_child_cnt(cur_modal) == n0 + 1, "the question with a field opens on the window", "formgrid");
+        lv_obj_t * card = bd ? lv_obj_get_child(bd, 0) : NULL;
+        lv_area_t a; if (card) lv_obj_get_coords(card, &a);
+        fo_check(card && a.y2 <= DISP_VER - SY(240), "the question stays above the keyboard", "formgrid");
+        if (card) lv_event_send(lv_obj_get_child(card, (int32_t)lv_obj_get_child_cnt(card) - 2), LV_EVENT_CLICKED, NULL);   /* the stay button */
+        pump(10);
+        fo_check(lv_obj_get_child_cnt(cur_modal) == n0, "the stay button closes the question", "formgrid");
+    }
+
+    /* ---- Integraties: one energy source, one water meter, the lists of meters and sockets ---- */
+    {
+        settings.energy_source = 0; settings.water_src = -1; settings.toonwater_host[0] = 0;
+        settings.enable_p1_water = 1; snprintf(settings.p1_water_host, sizeof settings.p1_water_host, "192.168.1.41");
+        fo_check(water_choice() == 1, "an old config with a HomeWizard water IP reads HomeWizard", "integrations");
+        snprintf(settings.toonwater_host, sizeof settings.toonwater_host, "192.168.1.50");
+        fo_check(water_choice() == 2, "an old config with a ToonWater host reads ToonWater (as before)", "integrations");
+        settings.water_src = 1;
+        fo_check(water_choice() == 1 && water_enabled(), "chosen HomeWizard: the ToonWater host is kept but not read", "integrations");
+        settings.water_src = 0;
+        fo_check(!water_enabled(), "chosen Automatisch: no HomeWizard or ToonWater is read", "integrations");
+        settings.hw_kwh_host[0] = settings.hw_kwh2_host[0] = 0;
+        for (int i = 0; i < HW_SOCKET_MAX; i++) settings.hw_socket_host[i][0] = settings.hw_socket_name[i][0] = 0;
+        snprintf(settings.hw_socket_host[1], sizeof settings.hw_socket_host[1], "192.168.1.51");
+        snprintf(settings.hw_socket_name[1], sizeof settings.hw_socket_name[1], "Droger");
+        fo_open(open_integrations_modal);
+        for (int t = 0; t < 5; t++) {
+            char v[40]; snprintf(v, sizeof v, "integrations, tab %d", t);
+            settings_integ_sim_tab(t); pump(5);
+            fo_layout(v);
+        }
+        settings_integ_sim_choose(0, 1); pump(10);     /* Energie: HomeWizard P1 */
+        fo_check(settings.energy_source == 1 && settings.enable_p1_elec == 1, "choosing HomeWizard P1 makes it the source and reads it", "integrations");
+        settings_integ_sim_tab(0); pump(5); fo_layout("integrations, HomeWizard P1");
+        settings_integ_sim_choose(0, 2); pump(10);
+        fo_check(settings.energy_source == 2 && settings.enable_p1_elec == 0, "choosing ESPHome stops reading the HomeWizard P1", "integrations");
+        settings_integ_sim_choose(0, 3); pump(10); fo_layout("integrations, Home Assistant");
+        settings_integ_sim_choose(1, 2); pump(10);
+        fo_check(settings.water_src == 2 && water_choice() == 2, "Water: ToonWater chosen", "integrations");
+        settings_integ_sim_tab(1); pump(5); fo_layout("integrations, ToonWater");
+        settings_integ_sim_choose(1, 0); pump(10);
+        settings_integ_sim_tab(1); pump(5); fo_layout("integrations, Automatisch");
+        fo_check(settings_integ_sim_count(1) <= 2, "Automatisch without a meter found: no tile or reading block", "integrations");
+        settings_integ_sim_tab(3); pump(5);
+        fo_check(settings_integ_sim_rename(1, "Wasdroger"), "Hernoem opens the question with the name", "integrations");
+        pump(10);
+        fo_check(!strcmp(settings.hw_socket_name[1], "Wasdroger") && !strcmp(settings.hw_socket_host[1], "192.168.1.51"),
+                 "Bewaar nieuwe naam keeps the address and the slot", "integrations");
+        settings_integ_sim_remove_socket(1); pump(10);
+        fo_check(!settings.hw_socket_host[1][0], "Verwijderen empties the slot", "integrations");
+        screen_settings_close_modals(); pump(20);
+        settings.water_src = -1; settings.toonwater_host[0] = 0; settings.energy_source = 0;
     }
 
     /* ---- Agenda: the iCal links in settings (calendar.c), the list, Agenda toevoegen, Agenda aanpassen ---- */
@@ -4954,7 +5014,6 @@ static const struct { const char * name; const char * why; } k_scroll_ok[] = {
     { "win_connections", "Aansluitingen, tab Meteradapter: a row per adapter" },
     /* not rebuilt on ui_form yet (docs/ui-polish/SETTINGS-PLAN.md steps 4 and 5): off this list when rebuilt */
     { "win_weather",      "not rebuilt yet (step 5)" },
-    { "win_integrations", "not rebuilt yet (step 4)" },
     { "win_mqtt",         "the topic switches run below the fold; to fit in a later step" },
     { "win_news",         "not rebuilt yet (step 5)" },
     { "win_sound",        "not rebuilt yet (step 5)" },

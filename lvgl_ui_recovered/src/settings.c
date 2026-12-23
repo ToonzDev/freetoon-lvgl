@@ -78,6 +78,7 @@ settings_t settings = {
     .ui_theme_before_stock = -1,
     .elec_max_w        = 0,
     .notify_quiet_on   = -1,
+    .water_src         = -1,
     .dim_inbox_icon    = 1,
     .weather_location    = "De Bilt",
     .weather_lat         = "",
@@ -549,6 +550,7 @@ void settings_load(void) {
         else if (strcmp(k, "vnc_pass_off")          == 0) settings.vnc_pass_off = iv ? 1 : 0;
         else if (strcmp(k, "ui_theme_before_stock") == 0) settings.ui_theme_before_stock = iv;
         else if (strcmp(k, "elec_max_w")        == 0) settings.elec_max_w = (iv >= 1000 && iv <= 100000) ? iv : 0;
+        else if (strcmp(k, "water_src")             == 0) settings.water_src = (iv >= 0 && iv <= 2) ? iv : -1;
         else if (strcmp(k, "notify_quiet_on")       == 0) settings.notify_quiet_on = iv ? 1 : 0;
         else if (strcmp(k, "dim_inbox_icon")        == 0) settings.dim_inbox_icon = iv ? 1 : 0;
         else if (strcmp(k, "tile_ext_color") == 0) snprintf(settings.tile_ext_color, sizeof settings.tile_ext_color, "%s", v);
@@ -1435,6 +1437,7 @@ static void settings_write_file(void) {
     fprintf(f, "vnc_pass_off=%d\n", settings.vnc_pass_off < 0 ? (settings.vnc_pass[0] ? 0 : 1) : settings.vnc_pass_off);
     if (settings.ui_theme_before_stock >= 0) fprintf(f, "ui_theme_before_stock=%d\n", settings.ui_theme_before_stock);
     fprintf(f, "elec_max_w=%d\n", settings.elec_max_w);
+    fprintf(f, "water_src=%d\n", settings.water_src);
     fprintf(f, "notify_quiet_on=%d\n", settings.notify_quiet_on < 0 ? (settings.notify_quiet_from != settings.notify_quiet_to) : settings.notify_quiet_on);
     fprintf(f, "dim_inbox_icon=%d\n", settings.dim_inbox_icon);
     if (settings.tile_ext_color[0]) fprintf(f, "tile_ext_color=%s\n", settings.tile_ext_color);

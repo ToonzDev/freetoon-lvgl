@@ -266,6 +266,9 @@ Toon 1) is shown greyed with the reason in its label.
    in the button row, left of the "do it" button. A test of no use in the current mode is greyed, like the fields of
    that mode. Better still: the check runs by itself (on opening, after a mode change, 1.5 s after the last key) and
    shows its result as check lines (9.4); the button only runs it again ("Controleer OTGW-verbinding").
+6. **One height** (23 Dec 2026). Every button is the standard height `UI_FORM_BTN_H` (50 design px, 40 to 41 on a Toon 1):
+   the tabs, the buttons of a choice (`ui_form_choice`), the buttons in a list row and the buttons of a form. A list
+   row is 60 so its button has 5 above and below. Lower only where the standard one does not fit, and the code says why.
 
 ### 9.3 Input
 **IP address and port** (17 Dec 2026). Two fields side by side, never one text "ip:port": a wide "IP-adres" (2/3) and a
@@ -297,6 +300,24 @@ the current choice and a pencil button "Wijzigen" (`ui_form_card_pick`) that ope
    proberen". Until it arrives the window opens at once, greyed, with a spinner and "Afvalverwerkers laden..." at the
    top right, and rebuilds when the list is in. When it cannot load, the card still shows what is stored, with an
    orange line and "Opnieuw proberen".
+
+**A field that says "empty = ..."** (23 Dec 2026, Integraties). A placeholder that explains what an empty field means
+("leeg = HomeWizard", "leeg = HA-sensor", "leeg = niet in gebruik") is not used. Instead:
+- sources of which one is read at a time: buttons (`ui_form_choice`), see "One source of several" below;
+- things added one by one up to a maximum (kWh meters, sockets): a list with all its places shown (9.5);
+- a correction that is off when empty: a button that opens a question with a field, and a button that switches it off
+  ("Corrigeren..." / "Correctie uit").
+A placeholder is a real example ("192.168.1.50"), never a rule.
+
+**One source of several** (23 Dec 2026, Integraties: energy and water). The choice and the chosen source are one block:
+the buttons at the top (`ui_form_choice`, no label; the heading says what is chosen: "ENERGIEBRON: WAAR KOMEN STROOM EN
+GAS VANDAAN?"), a thin line, then one line that says it in words ("Stroom en gas komen van HomeWizard P1-meter.",
+"Water komt van de HomeWizard-watermeter.") with the status under it, and the address field or "Instellen..." at the
+right. No heading of its own for the chosen source and no on / off switches: the chosen one is read, what was typed for
+another one is kept. The status is a dot and a line, refreshed every second and redrawn only on a change: green
+"Verbonden, nu 384 W", grey "Controleren..." for 12 s after the address changed, red "Geen antwoord van 192.168.1.41."
+(no advice like "Klopt het IP-adres?": it says nothing new), amber for a half state. A source the Toon finds by itself is
+"Automatisch"; the line says what was found, and blocks that need a meter are only shown when there is one.
 
 **Password with a switch** (18 Dec 2026). A password the user may switch off has a switch "Wachtwoord vereisen" above
 the field. Off: the field is greyed, the stored password kept, an orange line says what it means ("Iedereen in je
@@ -346,6 +367,13 @@ timer (not `modal_timer`, which a nested window's close stops) refreshes it ever
 5. A colour is chosen in the swatches of the Add / Edit window, never by tapping the bar of the row. "Automatisch" lets
    the Toon pick, "Geen" draws no bar. Do not explain the colours.
 6. An **Open ...** button (a shortcut to the thing itself, "Open agenda") is bottom right, under the tabs, in the helper colour.
+
+**A list with a fixed number of places** (23 Dec 2026, Integraties: 2 kWh meters, 4 sockets). All places are shown at
+once, so the user sees how many fit: a filled place is a row (name, a grey second column with the address, the edit
+button and a red bin; no colour bar), a free place is an outlined row. The first free row says what belongs there ("Een
+HomeWizard Energy Socket") and has the green "... toevoegen" at its right; the other free rows are empty. A full list
+has no add button. Toevoegen asks the device first and keeps the Add window open with an orange line when it does not
+answer. Removing empties the place; the others keep their number (tiles use it). `ui_form_list_add_slot()`.
 
 **The X always closes** (20 Dec 2026). The X of a window or page always ends in closing. A popup on a window keeps the
 window's header (title, switch, X) on top, so the X works while the popup is up (`ui_form_dialog` does this). A window
@@ -412,6 +440,8 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | A label with a small button at the right (Klok Studio "Instellen") | `ui_form_row_button()` | `ui_form.c` |
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
 | A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |
+| A question with one field (rename a socket, correct a meter reading): under the header so the keyboard fits, "Behoud Wasmachine" at the left, "Bewaar nieuwe naam" (green) at the right; the field gets the keyboard by itself | `ui_form_prompt()` | `ui_form.c` |
+| A list row without a colour bar and with a grey second column ("Wasmachine\t192.168.1.50"); a free place with the add button | `ui_form_list_add(list, UI_FORM_LIST_NOBAR, ...)`, `ui_form_list_add_slot()` | `ui_form.c` |
 | One standard button placed by the screen itself (list row, block, popup); a too long text is cut with "..." | `ui_form_button()` | `ui_form.c` |
 | A popup for an action that takes time (Z-Wave: add a device, wait for the button, test the connection): title, text, an optional progress bar, one button in the middle (it stops the action) or two (stay / go) | `dlg_open()` in `screen_zwave.c` (to be moved to `ui_form` when a second screen needs it) | `screen_zwave.c` |
 | On / Off of a device as two buttons, the lit one is the state (green Aan, red Uit); never a small switch | `style_choice()` in `screen_zwave.c` | `screen_zwave.c` |

@@ -627,6 +627,12 @@ typedef struct {
     int  src_power;             /* power now and elec_flow */
     int  src_elec;              /* the electricity counters and their history */
     int  src_gas;               /* the gas counter, gas_flow and their history */
+    /* Integraties > Water: which water meter is read. -1 = not chosen in the window yet: it follows the
+     * older fields (a ToonWater host wins, then enable_p1_water with p1_water_host); 0 = automatic (the
+     * meter adapter or Eneco when the Toon finds one); 1 = HomeWizard water meter; 2 = ToonWater sensor.
+     * The IP of the source that is not chosen is kept. water_choice() in homewizard.c. Appended at the
+     * end (plugin ABI). */
+    int  water_src;
 } settings_t;
 
 #define FORECAST_AUTO   0

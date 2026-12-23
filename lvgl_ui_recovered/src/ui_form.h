@@ -200,6 +200,16 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
                           const char * no_text, const char * yes_text, uint32_t yes_col,
                           lv_event_cb_t yes_cb, void * ud);
 
+/* A question with one text field over `parent` (a window): title, an optional grey line under it, the field with
+ * `value`, the "stay" button at the left ("Behoud Wasmachine") and the green "do it" button at the right ("Bewaar
+ * nieuwe naam"). The card sits under the window's header, so the keyboard fits below it. `yes_cb` gets the click
+ * while the field still exists (*ta_out, read it there); both buttons then close the question. The field gets
+ * the on-screen keyboard through ui_form_kb_hook. Returns the backdrop (deleted with its parent). */
+lv_obj_t * ui_form_prompt(lv_obj_t * parent, const char * title, const char * sub, const char * value,
+                          const char * no_text, const char * yes_text, lv_event_cb_t yes_cb, void * ud, lv_obj_t ** ta_out);
+/* Hooks the text fields under `tree` to the on-screen keyboard; set by the Settings screen (modal_attach_kb). */
+extern void (*ui_form_kb_hook)(lv_obj_t * tree);
+
 /* A block with a heading and, at the right of the heading, a small button ("Uit Home Assistant"). Close it
  * with ui_form_group_end(). Returns the block's form; *btn gets the button when btn is not NULL. */
 ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading, const char * btn_text,
@@ -213,6 +223,9 @@ ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading,
 lv_obj_t * ui_form_list(ui_form_t * f, int span, int rows, const char * empty_text, const char * edit_text,
                         lv_event_cb_t edit_cb, lv_event_cb_t del_cb);
 void ui_form_list_clear(lv_obj_t * list);
+/* color UI_FORM_LIST_NOBAR: no colour bar (meters, sockets: things without a colour). A tab in text
+ * ("Wasmachine\t192.168.1.50") puts the part after it in a grey second column. */
+#define UI_FORM_LIST_NOBAR 0xff000000u
 void ui_form_list_add(lv_obj_t * list, uint32_t color, const char * text, const char * tag, int id);
 
 /* A colour choice: n swatches (2 rows of 8) and two buttons below, "Automatisch" (-1) and "Geen" (-2).
@@ -292,6 +305,7 @@ void ui_tabs_select(ui_tabs_t * t, int i);
 /* The gallery of all parts (sim screen "win_formgrid"); fills the body of a modal. */
 void ui_form_gallery(lv_obj_t * body);
 void ui_form_gallery_tab(int i);      /* select a tab of the gallery (sim test) */
+lv_obj_t * ui_form_gallery_prompt(void);   /* open the question with a field of the gallery (sim test); returns its backdrop */
 #endif
 
 #endif /* UI_FORM_H */

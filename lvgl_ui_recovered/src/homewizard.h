@@ -94,6 +94,11 @@ void homewizard_ensure_started(void);
 /* The water meter is on: the HomeWizard water switch, or a ToonWater
  * (oepi-loepi) sensor address filled in (that row has no switch of its own). */
 int  water_enabled(void);
+/* The water meter that is read: 0 none of these (automatic: the meter adapter or Eneco), 1 HomeWizard,
+ * 2 ToonWater (settings.water_src, or from the older fields while it is -1). */
+int  water_choice(void);
+/* 1 when a HomeWizard device answers at ip (GET /api). Blocking: call it on a thread. */
+int  homewizard_probe(const char * ip);
 
 /* Thread safety primitives */
 void homewizard_lock(void);

@@ -302,6 +302,9 @@ static void settings_attach_kb_tree(lv_obj_t * obj) {
 static void settings_attach_kb_async(void * panel) {
     if (lv_obj_is_valid((lv_obj_t *)panel)) settings_attach_kb_tree((lv_obj_t *)panel);
 }
+/* Text fields made after the window opened (a page rebuilt by a choice, a question with a field) get the keyboard
+ * through this. */
+void modal_attach_kb(lv_obj_t * tree) { if (tree) settings_attach_kb_tree(tree); }
 
 /* ============================ modal infra ============================ */
 
@@ -438,6 +441,7 @@ lv_obj_t * modal_open(const char * title, int panel_h) {
     /* After the caller fills this window, wire a pop-up keyboard to every
      * textarea it created (runs on the next LVGL tick). */
     lv_async_call(settings_attach_kb_async, cur_modal);
+    ui_form_kb_hook = modal_attach_kb;          /* a ui_form_prompt() field in a Settings window */
     g_last_pg = pg;
     g_last_body = body;
     return body;

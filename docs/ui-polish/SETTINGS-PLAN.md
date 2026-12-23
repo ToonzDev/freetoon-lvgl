@@ -18,7 +18,7 @@ What was built and how is in the merged PRs; this file keeps the state and what 
 | 2 Form parts | `ui_form.c/.h` and the gallery `win_formgrid` | done; grows per screen |
 | 3 Forms | MQTT, Domoticz, Homey, Hue, Webtoegang, Pincode, Clientmodus, Ketel via Toon, OT Bridge, HA | done |
 | 4 Tabs and blocks | Scherm, Agenda, Afval | done |
-| | Home Assistant (other tabs), Integraties, Telegram, Verwarming | open |
+| | Home Assistant (other tabs), Telegram, Verwarming | open |
 | 5 Small screens | Voorkeuren, Geluid, Meldingen, Weer, Stijl en systeem, Vent Homey | done |
 | | Animaties, Nieuwslezer, Tegelinhoud (still own layout) | open |
 | 6 Full screens | WiFi, WiFi delen, Gastnetwerk instellen | done (PR #134) |
@@ -31,14 +31,14 @@ OT Bridge, Stijl en systeem, Voorkeuren, Tegelinhoud. WiFi has a condition word 
 ## Open points
 - **Z-Wave / Bluetooth**: header switch "Inschakelen" (Z-Wave: "Bediening aan" becomes it, the list stays visible and
   greyed; Bluetooth: replaces "Luisteren"), aan/uit on their Settings tiles. Bluetooth still has two drop-downs.
-- **Drop-downs left** (STYLEGUIDE buttons rule 9): `screen_ble.c` (2), `settings_integrations.c`, `settings_tiles.c`.
+- **Drop-downs left** (STYLEGUIDE buttons rule 9): `screen_ble.c` (2), `settings_tiles.c`.
 - **Old 860 px column**: windows not on `ui_form` yet (Telegram, Nieuwslezer, Animaties, Tegelinhoud) get the full width
   when rebuilt. Same margin left and right in every window.
-- **Scrolling allowed for now** (`k_scroll_ok` in `sim.c`): Weer, Integraties, MQTT (topic ticks), Nieuwslezer, and on purpose
+- **Scrolling allowed for now** (`k_scroll_ok` in `sim.c`): Weer, MQTT (topic ticks), Nieuwslezer, and on purpose
   formgrid, Webtoegang, OT Bridge. Off the list when rebuilt.
 - **Ketel via Toon**: a header switch instead of "empty IP = off"; the field "IP van de kamer-Toon" required on ReToon only
   (`platform_is_retoon()`), optional otherwise. Check on a ReToon and a FreeToon boiler Toon first.
-- **Integraties**: no master switch; per source a switch in its own block, or as now.
+- **Integraties**: done (23 Dec 2026): five tabs, one source by buttons with its status in the block, kWh meters and sockets as lists with all their places (STYLEGUIDE 9.3 and 9.5).
 - **OT Bridge**: the test result lines in plain words (what was tested, OK or not, what to do).
 - **Domoticz**: the long help text shorter, in a block or behind a "?".
 - **MQTT**: the topic ticks get a heading ("Topics om te volgen") and a line on what they are (default: the parcel tracker

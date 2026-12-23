@@ -30,6 +30,7 @@ lv_obj_t * modal_small_btn(lv_obj_t * parent, int w, const char * txt, uint32_t 
 void ft_lan_ip(char * out, size_t n);   /* the LAN address, for "open in a browser" hints (settings_access.c) */
 void ta_make_numeric(lv_obj_t * ta);    /* this text field gets the numeric on-screen keyboard */
 void kb_hide(void);                     /* close the on-screen keyboard */
+void modal_attach_kb(lv_obj_t * tree);  /* text fields made after the window opened get the keyboard */
 
 /* The open window and its live refresh: set modal_tick_fn and create modal_timer
  * (lv_timer_create(modal_timer_cb, ms, NULL)) for a window that updates itself; modal_close()
