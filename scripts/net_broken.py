@@ -11,6 +11,7 @@ One kind of broken answer per run, named by NET_BAD_MODE:
   nul        JSON with NUL bytes inside
   deep       100 000 nested brackets
   huge       3 MB of JSON
+  okempty    a well-formed "ok, nothing new", but at once (a long poll that does not wait)
   error      HTTP 500 (server) or curl exit 22 with no output
   slow       no answer within curl's --max-time (curl exit 28); the server waits 30 s
 
@@ -24,7 +25,8 @@ import random
 import sys
 import time
 
-MODES = ["empty", "garbage", "html", "truncated", "wrongtype", "longstr", "nul", "deep", "huge", "error", "slow"]
+MODES = ["empty", "garbage", "html", "truncated", "wrongtype", "longstr", "nul", "deep", "huge", "okempty", "error",
+         "slow"]
 
 
 def body(mode):
@@ -50,6 +52,8 @@ def body(mode):
         return b'{"state":"on\x00off","result":[\x00],"name":"\x00","ok":true}\x00{"x":1}'
     if mode == "deep":
         return b"[" * 100000 + b'{"a":' * 1000
+    if mode == "okempty":                              # a well-formed "nothing new", but at once (no long poll)
+        return b'{"ok":true,"result":[],"status":"OK","state":"unknown"}'
     if mode == "huge":
         return b'{"result":[' + b",".join(b'{"idx":"%d","Name":"Device %d","Data":"On"}' % (i, i)
                                          for i in range(60000)) + b"]}"
@@ -69,7 +73,7 @@ def curl(args):
     """Act as curl: honour -o FILE, --max-time N and -w (http_code); ignore everything else."""
     mode = os.environ.get("NET_BAD_MODE", "empty")
     urls = [a for a in args if a.startswith(("http://", "https://"))]
-    note("curl", urls[-1].split("?")[0] if urls else "?")
+    note("curl", urls[-1].split("?")[0] if urls else "? " + " ".join(args)[:160])
     out, max_time, wfmt = None, 8, None
     i = 0
     while i < len(args):

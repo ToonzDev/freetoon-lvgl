@@ -45,6 +45,12 @@ for m in $MODES; do
     if [ "$ns" = 0 ] || [ "$nc" = 0 ]; then
       rc=1; echo "net_broken: $m: no request to the server or no curl call: the test looks at nothing"
     fi
+    # About 20 of each in a run. Far more means a fetcher asks again without waiting: on a Toon 1 every curl is a
+    # fork, and Telegram once did 1500 in 20 s on an "ok" answer with nothing in it.
+    if [ "$ns" -gt 150 ] || [ "$nc" -gt 150 ]; then
+      rc=1; echo "net_broken: $m: $ns server and $nc curl requests: a fetcher asks again without waiting"
+      sort "$NET_LOG" | uniq -c | sort -rn | head -3
+    fi
     [ -n "${NET_VERBOSE:-}" ] && sort "$NET_LOG" | uniq -c | sort -rn | head -40
   else
     rc=1
