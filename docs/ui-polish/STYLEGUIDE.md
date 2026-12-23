@@ -282,14 +282,15 @@ timer (not `modal_timer`, which a nested window's close stops) refreshes it ever
 1. The window has the list (`ui_form_list`): a row per thing with its colour, a name, a small tag ("HA"), a **pencil**
    (edit) and a red **bin**. No free input field in the list; a green **Agenda toevoegen** under the list opens the
    Add window. Nothing in the list window needs a Save button: every window applies by itself.
-2. **Add window:** the fields and the colour, **Annuleren** at the left and **Toevoegen** at the right; the X closes it
+2. **Add window:** the fields and the colour, **Terug** at the left and **Toevoegen** at the right; the X closes it
    too. Other sources (Home Assistant, the ToonStore Agenda app) are buttons in a block "Of kies een andere bron": a
    source that does not exist on this Toon is not shown (the ToonStore button only when its settings file exists), a
    source that needs a link-up first says so ("Home Assistant is niet gekoppeld.") with a button to do it.
 3. **Edit window** ("Agenda aanpassen"): name, the full link and the colour; **Verwijderen** (red) at the left and
    **Toepassen** at the right. A wrong value shows an orange line and keeps the window open.
 4. **Removing** (bin or Verwijderen) asks first with `ui_form_dialog`: "De agenda "Werk" verdwijnt van deze Toon. De
-   agenda zelf blijft bestaan." with Annuleren at the left and Verwijderen (red) at the right.
+   agenda zelf blijft bestaan." with **Behoud "Werk"** at the left (**Behoud agenda** when the name is over 14
+   characters) and Verwijderen (red) at the right.
 5. A colour is chosen in the swatches of the Add / Edit window, never by tapping the bar of the row. "Automatisch" lets
    the Toon pick, "Geen" draws no bar. Do not explain the colours.
 6. An **Open ...** button (a shortcut to the thing itself, "Open agenda") is bottom right, under the tabs, in the helper colour.
@@ -304,6 +305,9 @@ question is a `ui_form_dialog`: title "Stoppen met toevoegen?" / "Stoppen met aa
 what is lost, the "stay" button at the left ("Verder met toevoegen" / "Verder met aanpassen"), the "go" button at the
 right in red ("Sluiten zonder toevoegen" / "Sluiten zonder toepassen"). A second X while the question is up closes the
 window. The layout editors ask the same with three buttons: "Wijzigingen toepassen", "Verder bewerken", "Behoud oude indeling".
+
+**No "Annuleren"** (22 Dec 2026). The button that does not go on says what happens instead: "Terug", "Behoud "Werk"",
+"Blijf verbonden met Huis-5G", "Verder met toevoegen".
 
 **Popups** have the size of their content: text and buttons only (add, remove, a confirm) about 700 x 330, as the
 Z-Wave popups; near full screen only for rows to fill in (the meter choice, a keypad). A confirm has the "stay"

@@ -1874,7 +1874,7 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_cols(&p2, 1);
     ui_form_field_btn(&p2, 1, tr("Veld met een woord op de knop", "Field with a word on its button"), tr("Kiezen", "Pick"),
                       NULL, NULL, NULL);
-    ui_form_btn_t mb[2] = { { tr("Annuleren", "Cancel"), 160, NULL, NULL, 0 }, { tr("Toevoegen", "Add"), 180, NULL, NULL, 0 } };
+    ui_form_btn_t mb[2] = { { tr("Terug", "Back"), 160, NULL, NULL, 0 }, { tr("Toevoegen", "Add"), 180, NULL, NULL, 0 } };
     lv_obj_t * ml = ui_form_buttons_msg(&p2, mb, 2, NULL);   /* the button row with a message between */
     lv_label_set_text(ml, tr("Dat is geen geldige link.", "That is not a valid link."));
     /* the card that opens a chooser, the list to pick from, the wheel */
