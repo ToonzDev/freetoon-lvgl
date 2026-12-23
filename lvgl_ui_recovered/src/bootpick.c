@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
 
 /* Drive LVGL + the draw buffer from the REAL panel resolution. Hardcoding
  * 1024x600 told LVGL the Toon 1 panel (800x480) was wider/taller than it is, so
@@ -60,6 +61,13 @@
 #else
 #define BP_WARM_RESTART_S 120.0
 #endif
+
+/* Milliseconds on the monotonic clock (for lv_tick_inc). */
+static uint32_t bp_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000);
+}
 
 static double system_uptime(void) {
     FILE * f = fopen("/proc/uptime", "r");
@@ -318,6 +326,7 @@ int bootpick_run(void) {
         return pick_to_rc(bp_default_choice);
     }
 
+    uint32_t t_start = bp_now_ms();
     fprintf(stderr, "[bootpick] starting (default=%s, %d s timer)\n",
         bp_default_choice == PICK_QTGUI ? "qt-gui" : "freetoon",
         BP_COUNTDOWN_S);
@@ -393,20 +402,26 @@ int bootpick_run(void) {
      * the 1 Hz timer — without this the framebuffer can stay black for
      * a frame and the user sees nothing until the first tick. */
     lv_timer_handler();
+    fprintf(stderr, "[bootpick] first frame after %u ms (uptime %.1f s)\n", (unsigned)(bp_now_ms() - t_start), system_uptime());
 
     bp_cd_timer = lv_timer_create(tick_countdown, 1000, NULL);
 
-    /* Run the LVGL loop until a button fires or the timer expires. */
+    /* Run the LVGL loop until a button fires or the timer expires. The LVGL clock moves by the time that
+     * really passed: a fixed 5 ms per pass let it run at half speed on a Toon 1, where drawing the cards
+     * and the countdown bar takes longer than that (the 10 s countdown took 19 s). */
+    uint32_t last = bp_now_ms();
     while (!bp_done) {
         lv_timer_handler();
         usleep(5000);
-        lv_tick_inc(5);
+        uint32_t now = bp_now_ms();
+        lv_tick_inc(now - last);
+        last = now;
     }
 
-    fprintf(stderr, "[bootpick] picked=%s (%s)\n",
+    fprintf(stderr, "[bootpick] picked=%s (%s) after %u ms\n",
         bp_final_choice == PICK_QTGUI          ? "qt-gui" :
         bp_final_choice == PICK_FREETOON_STOCK ? "freetoon-stock" : "freetoon",
-        bp_user_picked ? "user-tap" : "timeout");
+        bp_user_picked ? "user-tap" : "timeout", (unsigned)(bp_now_ms() - t_start));
 
     /* On an explicit tap, persist the home_theme implied by the freetoon
      * variant the user chose (a timeout leaves their saved theme untouched). */
