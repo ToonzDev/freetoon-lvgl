@@ -4180,7 +4180,7 @@ static int sim_formstest(const char * dir) {
     pump(20);
     settings.ha_host[0] = 0;
 
-    /* ---- Bron per waarde ---- */
+    /* ---- Energiebronnen ---- */
     {
         settings_t keep = settings;
         settings.energy_source = 1; settings.src_power = settings.src_elec = settings.src_gas = 0;
@@ -4200,6 +4200,22 @@ static int sim_formstest(const char * dir) {
         fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 1)), "HomeWizard P1"),
                  "automatic shows the source it follows", "sources");
         settings.enable_ha = 0;        /* a pick must not start the HA client in the test */
+        {   /* the main source: every value follows, except one with its own source */
+            lv_obj_t * dm = settings_integrations_sim_src_obj(0, 3);
+            fo_check(lv_dropdown_get_option_cnt(dm) == 4 && lv_dropdown_get_selected(dm) == 1, "the main source shows energy_source", "sources");
+            fo_check(strstr(lv_label_get_text(settings_integrations_sim_src_obj(0, 4)), "HomeWizard P1") != NULL, "the line names the one source", "sources");
+            settings.src_gas = 1 + ENERGY_SRC_HOMEWIZARD;
+            lv_dropdown_set_selected(dm, ENERGY_SRC_ADAPTER); lv_event_send(dm, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
+            const char * ad = tr("Meteradapter", "Meter adapter");
+            fo_check(settings.energy_source == ENERGY_SRC_ADAPTER, "picking the main source stores it", "sources");
+            fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 1)), ad) &&
+                     !strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_ELEC, 1)), ad) &&
+                     !strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 1)), "HomeWizard P1"),
+                     "the values follow the main source, except the one with its own", "sources");
+            fo_check(strstr(lv_label_get_text(settings_integrations_sim_src_obj(0, 4)), "gas (HomeWizard P1)") != NULL, "the line names the value that differs", "sources");
+            settings.src_gas = 0;
+            lv_dropdown_set_selected(dm, ENERGY_SRC_HOMEWIZARD); lv_event_send(dm, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
+        }
         lv_dropdown_set_selected(dp, 3); lv_event_send(dp, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
         fo_check(settings.src_power == 4 && settings.src_elec == 0 && settings.src_gas == 0, "picking HA for the power changes only the power", "sources");
         fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 1)), "Home Assistant") &&
@@ -4236,6 +4252,32 @@ static int sim_formstest(const char * dir) {
             settings.src_gas = 0; ma_own_set_info(&was);
         }
         if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sources.ppm", dir); dump_ppm(p); }
+        {   /* the longest line: every value from another source */
+            settings.energy_source = ENERGY_SRC_ADAPTER;
+            settings.src_power = settings.src_elec = settings.src_gas = 1 + ENERGY_SRC_HA;
+            fo_open(open_sources_modal);
+            fo_layout("sources, all other"); fo_cut_check("sources, all other");
+            fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "no scrolling needed with the longest line", "sources");
+            if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sources_all.ppm", dir); dump_ppm(p); }
+            settings.energy_source = ENERGY_SRC_HOMEWIZARD;
+            settings.src_power = settings.src_elec = settings.src_gas = 0;
+        }
+        {   /* the button in Integraties follows a pick made in the window on top of it */
+            fo_open(open_integrations_modal);
+            fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(0, 5)), "HomeWizard P1"), "the button shows the source", "sources");
+            open_sources_modal(NULL); pump(10);
+            lv_obj_t * dg = settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 0);
+            lv_dropdown_set_selected(dg, 1); lv_event_send(dg, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
+            fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(0, 5)), tr("Meerdere bronnen", "Several sources")), "the button shows that there are several", "sources");
+            settings.src_gas = 0;
+        }
+        {   /* a client: only the main source, no picks per value */
+            settings.client_mode = 1;
+            fo_open(open_sources_modal);
+            fo_layout("sources, client");
+            fo_check(settings_integrations_sim_src_obj(0, 3) && !settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 0), "a client has no picks per value", "sources");
+            settings.client_mode = 0;
+        }
         screen_settings_close_modals(); pump(20);
         settings = keep; settings_save();
     }
