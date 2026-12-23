@@ -41,7 +41,6 @@
 typedef zwave_dev_t zw_dev_t;
 
 static lv_obj_t * scr_root      = NULL;
-static lv_obj_t * lbl_status    = NULL;
 static lv_obj_t * list_box      = NULL;
 static lv_timer_t * refresh_timer = NULL;
 static void build_rows(void);
@@ -674,6 +673,33 @@ static void dlg_open(dk_t kind, const char * title, const char * body, const cha
 /* ===================================================================== */
 static uint32_t g_status_col_next = 0;     /* colour of the next status text (0 = dim) */
 
+/* Where a message goes (STYLEGUIDE, Z-Wave): a message about a row stands in that row ("zojuist aan gezet"), the answer
+ * of a button stands under that button, and one without a row or a button stands in the page header, left of the X. */
+static lv_obj_t * g_hdr_status = NULL;      /* ui_page_status_create() */
+static time_t     g_hdr_until = 0;
+static char       g_rowmsg_uuid[48] = "";
+static char       g_rowmsg[64] = "";
+static time_t     g_rowmsg_until = 0;
+static lv_obj_t * g_hint1 = NULL, * g_hint2 = NULL;   /* the small texts under "Verbinding verbeteren" and "Verbinding testen" */
+static time_t     g_hint1_until = 0;
+#define HINT1_TXT tr("Zoekt de beste route naar elk apparaat.", "Finds the best route to every device.")
+#define HINT2_TXT tr("Meet het signaal naar de meteradapter (0 tot 10).", "Measures the signal to the meter adapter (0 to 10).")
+static void set_hint(lv_obj_t * l, const char * t, uint32_t col) {
+    if (!l) return;
+    lv_label_set_text(l, t);
+    lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
+}
+static void hdr_show(const char * text, uint32_t col) {
+    if (!g_hdr_status) return;
+    ui_page_status_set(g_hdr_status, text, col, 0);
+    g_hdr_until = text[0] ? time(NULL) + 8 : 0;
+}
+static void rowmsg_set(const char * uuid, const char * msg) {
+    snprintf(g_rowmsg_uuid, sizeof g_rowmsg_uuid, "%s", uuid);
+    snprintf(g_rowmsg, sizeof g_rowmsg, "%s", msg);
+    g_rowmsg_until = time(NULL) + 5;
+}
+
 /* Aan / Uit: two buttons, the lit one is the state. */
 static void style_choice(lv_obj_t * ch, int state) {
     lv_obj_t * a = lv_obj_get_child(ch, 0), * u = lv_obj_get_child(ch, 1);
@@ -687,8 +713,13 @@ static void set_switch(lv_obj_t * btn, int want) {
     g_switch_settle_until = time(NULL) + 5;
     zwave_switch(d->uuid, d->node_id, want);
     style_choice(lv_obj_get_parent(btn), want);
-    char lb[64];
-    snprintf(g_status, sizeof g_status, "%s -> %s", zwave_label(d, lb, sizeof lb), want ? tr("aan", "on") : tr("uit", "off"));
+    rowmsg_set(d->uuid, want ? tr("zojuist aan gezet", "just switched on") : tr("zojuist uit gezet", "just switched off"));
+    lv_obj_t * row = lv_obj_get_parent(lv_obj_get_parent(btn));
+    lv_obj_t * sub = row ? lv_obj_get_child(row, 1) : NULL;               /* add_row(): 0 = name box, 1 = the kind line */
+    if (sub && lv_obj_check_type(sub, &lv_label_class)) {
+        lv_label_set_text_fmt(sub, "%s  -  %s", zw_kind(d), g_rowmsg);
+        lv_obj_set_style_text_color(sub, lv_color_hex(UI_OK), 0);
+    }
     g_poll_ticks = 4;   /* pause polling to let mesh settle */
 }
 static void on_aan(lv_event_t * e) { set_switch(lv_event_get_target(e), 1); }
@@ -728,9 +759,9 @@ static void on_rename_save(lv_event_t * e) {
             break;
         }
     }
+    rowmsg_set(g_rename_uuid, tr("hernoemd", "renamed"));
     build_rows();
 
-    snprintf(g_status, sizeof g_status, tr("Hernoemd naar %s", "Renamed to %s"), clean);
     g_poll_ticks = 3;
     rename_close();
 }
@@ -886,8 +917,7 @@ static void on_force(lv_event_t * e) {
     (void)e;
     if (g_del_uuid[0]) {
         ma_force_remove(g_del_uuid);
-        snprintf(g_status, sizeof g_status, tr("%s is geforceerd verwijderd. Reset het apparaat met de knop erop.",
-                                               "%s was removed by force. Reset the device with the button on it."), g_del_name);
+        snprintf(g_status, sizeof g_status, tr("%s is geforceerd verwijderd.", "%s was removed by force."), g_del_name);
         g_status_col_next = UI_AMBER;
         zwave_request_list();
     }
@@ -921,8 +951,8 @@ static void on_row_delete(lv_event_t * e) { row_delete((zw_dev_t *)lv_event_get_
 static void on_imp_start(lv_event_t * e) {
     (void)e;
     zwave_heal();
-    snprintf(g_status, sizeof g_status, "%s", tr("Verbinding verbeteren loopt: de routes worden op de achtergrond bijgewerkt.",
-                                                 "Improving the connection: the routes are updated in the background."));
+    set_hint(g_hint1, tr("Gestart: de routes worden bijgewerkt.", "Started: the routes are being updated."), UI_OK);
+    g_hint1_until = time(NULL) + 8;
     dlg_open(DK_IMP_BUSY, tr("Verbinding verbeteren", "Improve connection"),
         tr("De Toon zoekt de beste routes. Dit gaat door op de achtergrond.\nJe kunt dit venster sluiten en verder gaan.",
            "The Toon is looking for the best routes. This goes on in the background.\nYou can close this window and carry on."),
@@ -948,6 +978,7 @@ static void on_test_start(lv_event_t * e) {
         return;
     }
     g_health_seq0 = h.seq;
+    set_hint(g_hint2, tr("Bezig met testen...", "Testing..."), THEME_TEXT_DIM);
     dlg_open(DK_TEST_BUSY, tr("Verbinding testen", "Test connection"),
         tr("De Toon meet het signaal naar de meteradapter. Dit duurt een paar minuten. Je kunt dit venster sluiten: de "
            "uitkomst komt hier terug.",
@@ -981,7 +1012,15 @@ static void health_poll(void) {
                                                    "Connection with the meter adapter: weak (%d of 10).\n"
                                                    "Move the repeater closer to the meter adapter or the Toon, tap Improve connection and test again."),
                  h.health);
-    snprintf(g_status, sizeof g_status, "%.190s", g_test_msg);
+    if (!h.ok) {
+        snprintf(g_status, sizeof g_status, "%s", tr("De test gaf geen uitkomst. Probeer het later.", "The test gave no result. Try again later."));
+        g_status_col_next = UI_AMBER;
+        set_hint(g_hint2, HINT2_TXT, THEME_TEXT_DIM);
+    } else {
+        char first[80];
+        snprintf(first, sizeof first, h.health >= MA_HEALTH_GOOD ? tr("Goed: %d van 10.", "Good: %d of 10.") : tr("Zwak: %d van 10.", "Weak: %d of 10."), h.health);
+        set_hint(g_hint2, first, h.health >= MA_HEALTH_GOOD ? UI_OK : UI_AMBER);
+    }
     if (g_dk == DK_NONE || g_dk == DK_TEST_BUSY)
         dlg_open(DK_TEST_DONE, tr("Verbinding testen", "Test connection"), g_test_msg, tr("Klaar", "Done"), NULL, NULL, 0, NULL, 0);
 }
@@ -991,7 +1030,6 @@ static void health_poll(void) {
 /* ===================================================================== */
 static ui_tabs_t  g_tabs;
 static lv_obj_t * rep_box = NULL;        /* the repeaters on the Netwerk tab */
-static lv_obj_t * lbl_status2 = NULL;    /* the status line of the Netwerk tab */
 
 static lv_obj_t * rbtn(lv_obj_t * row, const char * txt, uint32_t col, int w, lv_event_cb_t cb, void * ud, int * xr) {
     lv_obj_t * b = lv_btn_create(row);
@@ -1051,7 +1089,10 @@ static void add_row(lv_obj_t * list, zw_dev_t * d) {
     lv_obj_t * sub = lv_label_create(row);
     lv_obj_set_style_text_font(sub, SF(14), 0);
     lv_obj_set_style_text_color(sub, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_label_set_text(sub, zw_kind(d));
+    if (g_rowmsg_until > time(NULL) && !strcmp(g_rowmsg_uuid, d->uuid)) {
+        lv_label_set_text_fmt(sub, "%s  -  %s", zw_kind(d), g_rowmsg);
+        lv_obj_set_style_text_color(sub, lv_color_hex(UI_OK), 0);
+    } else lv_label_set_text(sub, zw_kind(d));
     lv_obj_align(sub, LV_ALIGN_TOP_LEFT, SX(16), SY(42));
 
     int x = -12;
@@ -1150,13 +1191,10 @@ static void refresh_cb(lv_timer_t * t) {
                 repeater_name(nm, sizeof nm);
                 zwave_rename(a.uuid, nm);
                 rep_remember(a.uuid);
-                snprintf(g_status, sizeof g_status,
-                    tr("Repeater gekoppeld als \"%s\". Zet hem halverwege de Toon en de meteradapter, verbeter de verbinding en test daarna.",
-                       "Repeater linked as \"%s\". Place it halfway between the Toon and the meter adapter, improve the connection and test."), nm);
+                snprintf(g_status, sizeof g_status, tr("%s is gekoppeld.", "%s is linked."), nm);
                 g_status_col_next = UI_OK;
             } else if (was_inc && !strcmp(a.status, "added")) {
-                snprintf(g_status, sizeof g_status, tr("Toegevoegd: %s. Controleren of het een stekker is...",
-                                                       "Added: %s. Checking whether it is a plug..."), a.dev_type);
+                snprintf(g_status, sizeof g_status, tr("Toegevoegd: %s.", "Added: %s."), a.dev_type);
                 snprintf(g_plug_uuid, sizeof g_plug_uuid, "%s", a.uuid);
                 g_plug_deadline = time(NULL) + 45;
                 g_plug_tick = 0;
@@ -1207,9 +1245,7 @@ static void refresh_cb(lv_timer_t * t) {
         int r = ma_zwave_is_plug(g_plug_uuid);
         if (r == 1) {
             ma_enable_plug(g_plug_uuid);
-            snprintf(g_status, sizeof g_status, "%s",
-                     tr("Stekker toegevoegd. Het verbruik verschijnt binnen een uur onder Statistieken > Stekkers.",
-                        "Plug added. Its usage shows up under Statistics > Plugs within an hour."));
+            snprintf(g_status, sizeof g_status, "%s", tr("Stekker toegevoegd.", "Plug added."));
             g_status_col_next = UI_OK;
             g_plug_uuid[0] = 0;
         } else if (time(NULL) > g_plug_deadline) {
@@ -1229,15 +1265,18 @@ static void refresh_cb(lv_timer_t * t) {
         g_poll_ticks--;
     }
 
-    /* The status line (both tabs). */
+    /* The page header: a message without a row or button of its own, for 8 seconds. */
     static char shown[192] = "";
+    time_t now = time(NULL);
     if (strcmp(shown, g_status) != 0) {
         snprintf(shown, sizeof shown, "%s", g_status);
         uint32_t col = g_status_col_next ? g_status_col_next : THEME_TEXT_DIM;
         g_status_col_next = 0;
-        if (lbl_status)  { lv_label_set_text(lbl_status, g_status);  lv_obj_set_style_text_color(lbl_status, lv_color_hex(col), 0); }
-        if (lbl_status2) { lv_label_set_text(lbl_status2, g_status); lv_obj_set_style_text_color(lbl_status2, lv_color_hex(col), 0); }
+        hdr_show(g_status, col);
     }
+    if (g_hdr_until && now > g_hdr_until) { hdr_show("", THEME_TEXT_DIM); g_status[0] = 0; shown[0] = 0; }
+    if (g_rowmsg_until && now > g_rowmsg_until) { g_rowmsg_until = 0; build_rows(); }       /* the kind line comes back */
+    if (g_hint1_until && now > g_hint1_until) { g_hint1_until = 0; set_hint(g_hint1, HINT1_TXT, THEME_TEXT_DIM); }
 }
 
 /* ===================================================================== */
@@ -1268,7 +1307,7 @@ static void on_scr_event(lv_event_t * e) {
 static int scr_light_mode = -1;
 
 /* a button of the Netwerk tab's Verbinding block, with a short text under it */
-static void net_step(lv_obj_t * par, int x, int y, int w, const char * btn, const char * hint, lv_event_cb_t cb) {
+static lv_obj_t * net_step(lv_obj_t * par, int x, int y, int w, const char * btn, const char * hint, lv_event_cb_t cb) {
     lv_obj_t * b = lv_btn_create(par);
     lv_obj_set_size(b, SX(w), SY(UI_FORM_BTN_H));
     lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
@@ -1286,6 +1325,7 @@ static void net_step(lv_obj_t * par, int x, int y, int w, const char * btn, cons
     lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
     lv_label_set_text(h, hint);
     lv_obj_align(h, LV_ALIGN_TOP_LEFT, SX(x), SY(y + UI_FORM_BTN_H + 4));
+    return h;
 }
 
 lv_obj_t * screen_zwave_create(void) {
@@ -1298,11 +1338,12 @@ lv_obj_t * screen_zwave_create(void) {
     g_rows_built = 0;
     g_dlg = NULL; g_dlg_body = NULL; g_dlg_bar = NULL; g_dk = DK_NONE;
     g_rename_modal = NULL; g_rename_ta = NULL;
-    rep_box = NULL; lbl_status = NULL; lbl_status2 = NULL; list_box = NULL;
+    rep_box = NULL; list_box = NULL; g_hdr_status = NULL; g_hint1 = g_hint2 = NULL; g_hdr_until = 0; g_rowmsg_until = 0; g_hint1_until = 0;
 
     ui_page_t pg = ui_page_create("Z-Wave", 0);
     scr_root = pg.root;
     ui_page_set_subtitle(&pg, tr("Apparaten toevoegen en verwijderen", "Add and remove devices"));
+    g_hdr_status = ui_page_status_create(&pg);
     ui_page_set_on_close(&pg, close_hook, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
@@ -1329,17 +1370,9 @@ lv_obj_t * screen_zwave_create(void) {
     lv_label_set_text(nl, tr("Nieuw apparaat", "New device"));
     lv_obj_center(nl);
 
-    lbl_status = lv_label_create(p0);
-    lv_obj_set_style_text_color(lbl_status, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(lbl_status, SF(16), 0);
-    lv_obj_set_width(lbl_status, SX(W));
-    lv_label_set_long_mode(lbl_status, LV_LABEL_LONG_DOT);
-    lv_label_set_text(lbl_status, g_status);
-    lv_obj_align(lbl_status, LV_ALIGN_TOP_LEFT, SX(6), SY(58));
-
     list_box = lv_obj_create(p0);
-    lv_obj_set_size(list_box, SX(W), SY(DESIGN_VER - 70 - 50 - 16 - 88 - 8));
-    lv_obj_align(list_box, LV_ALIGN_TOP_LEFT, 0, SY(88));
+    lv_obj_set_size(list_box, SX(W), SY(DESIGN_VER - 70 - 50 - 16 - 66 - 8));
+    lv_obj_align(list_box, LV_ALIGN_TOP_LEFT, 0, SY(66));
     lv_obj_set_style_bg_opa(list_box, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(list_box, 0, 0);
     lv_obj_set_style_pad_all(list_box, 0, 0);
@@ -1387,19 +1420,8 @@ lv_obj_t * screen_zwave_create(void) {
     lv_obj_set_style_text_font(arrow, SF(22), 0);
     lv_label_set_text(arrow, LV_SYMBOL_RIGHT);
     lv_obj_align(arrow, LV_ALIGN_TOP_LEFT, SX(vx + bw + 10), SY(v.y + 12));
-    net_step(vp, vx, v.y, bw, tr("1  Verbinding verbeteren", "1  Improve connection"),
-             tr("Zoekt de beste route naar elk apparaat.", "Finds the best route to every device."), on_imp);
-    net_step(vp, vx + bw + 40, v.y, bw, tr("2  Verbinding testen", "2  Test connection"),
-             tr("Meet het signaal naar de meteradapter (0 tot 10).", "Measures the signal to the meter adapter (0 to 10)."), on_test);
-    int sx2, sw2;
-    lv_obj_t * sp = ui_form_custom(&v, 1, 22, &sx2, &sw2);
-    lbl_status2 = lv_label_create(sp);
-    lv_obj_set_width(lbl_status2, SX(sw2));
-    lv_label_set_long_mode(lbl_status2, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(lbl_status2, SF(14), 0);
-    lv_obj_set_style_text_color(lbl_status2, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_label_set_text(lbl_status2, g_status);
-    lv_obj_align(lbl_status2, LV_ALIGN_TOP_LEFT, SX(sx2), SY(v.y));
+    g_hint1 = net_step(vp, vx, v.y, bw, tr("1  Verbinding verbeteren", "1  Improve connection"), HINT1_TXT, on_imp);
+    g_hint2 = net_step(vp, vx + bw + 40, v.y, bw, tr("2  Verbinding testen", "2  Test connection"), HINT2_TXT, on_test);
     ui_form_group_end(&v);
     ui_form_end(&f);
 
@@ -1557,6 +1579,7 @@ void zwave_sim_set_local(int n, const zwave_dev_t * src) {
 
 #ifdef SIM
 /* Sim: the Z-Wave screen with its Repeater window open. */
+static lv_obj_t * ft_btn(lv_obj_t * root, const char * text, int nth);
 lv_obj_t * screen_zwave_sim_dlg(void) {      /* SIM_ZW_TAB=0|1, SIM_ZW_DLG=add|rep|del_ask|del_wait|del_fail|imp_ask|imp_busy|test_ask|test_busy|test_done|rename */
     lv_obj_t * s = screen_zwave_create();
     const char * tb = getenv("SIM_ZW_TAB"), * k = getenv("SIM_ZW_DLG");
@@ -1570,6 +1593,9 @@ lv_obj_t * screen_zwave_sim_dlg(void) {      /* SIM_ZW_TAB=0|1, SIM_ZW_DLG=add|r
     else if (w && !strcmp(k, "del_wait")) { row_delete(w); on_del_start(NULL); g_admin_t0 -= 3; }
     else if (w && !strcmp(k, "del_fail")) { row_delete(w); del_fail_open(); }
     else if (w && !strcmp(k, "rename")) rename_open(w);
+    else if (w && !strcmp(k, "msg_row")) { lv_obj_t * u = ft_btn(list_box, tr("Uit", "Off"), 0); if (u) lv_event_send(u, LV_EVENT_CLICKED, NULL); }
+    else if (!strcmp(k, "msg_hdr")) hdr_show(tr("Wasmachine is verwijderd.", "Washing machine was removed."), UI_OK);
+    else if (!strcmp(k, "msg_test")) { set_hint(g_hint2, tr("Goed: 7 van 10.", "Good: 7 of 10."), UI_OK); }
     else if (!strcmp(k, "imp_ask")) on_imp(NULL);
     else if (!strcmp(k, "imp_busy")) on_imp_start(NULL);
     else if (!strcmp(k, "test_ask")) on_test(NULL);
@@ -1646,6 +1672,13 @@ int screen_zwave_selftest(void (*pump)(int), void (*tap)(int, int)) {
         if (uit && aan) {
             lv_event_send(uit, LV_EVENT_CLICKED, NULL); pump(5);
             ZT(w->state == 0, "Uit: the plug is off");
+            {
+                lv_obj_t * row = lv_obj_get_parent(lv_obj_get_parent(uit));
+                lv_obj_t * sub = lv_obj_get_child(row, 1);
+                const char * tx = sub ? lv_label_get_text(sub) : "";
+                ZT(strstr(tx, "zojuist") || strstr(tx, "just"), "Uit: the message stands in the row of the plug");
+                ZT(g_status[0] == 0, "Uit: nothing in the page header");
+            }
             lv_event_send(aan, LV_EVENT_CLICKED, NULL); pump(5);
             ZT(w->state == 1, "Aan: the plug is on");
         } else ZT(0, "Aan and Uit buttons found");
@@ -1697,6 +1730,7 @@ int screen_zwave_selftest(void (*pump)(int), void (*tap)(int, int)) {
 
     /* the Netwerk tab */
     ui_tabs_select(&g_tabs, 1); pump(5);
+    ZT(g_hint2 && !strstr(lv_label_get_text(g_hint2), "Goed") && !strstr(lv_label_get_text(g_hint2), "Good"), "the test has no result yet under its button");
     lv_obj_t * rl = ft_btn(scr_root, tr("Repeater koppelen", "Link repeater"), 0);
     if (rl) {
         lv_event_send(rl, LV_EVENT_CLICKED, NULL); pump(5);
