@@ -58,3 +58,13 @@ OT Bridge, Stijl en systeem, Voorkeuren, Tegelinhoud. WiFi has a condition word 
 take no tap), `keytest` (every field gets a working keyboard), `logtest` (no LVGL warnings), `savetest` (a restart brings every
 value back), `scripts/time_edges.sh`, `scripts/net_broken.sh`.
 Ideas not built: screenshot compare in CI, memory per window after many opens, fast and double taps, a video on a failure.
+
+## Z-Wave (full screen, 23 Dec 2026)
+Built: two tabs, Apparaten and Netwerk. No lock any more (the old "Bediening aan" switch is gone; `settings.enable_zwave` stays in
+the struct for the plugin ABI and nothing reads it). Every action has a popup: Nieuw apparaat, Repeater koppelen, Verwijderen
+(ask, wait for the button on the device, then force), Verbinding verbeteren, Verbinding testen. Aan/Uit are two buttons. The
+meter adapter has "Meetadapters" instead of a bin. Repeaters are remembered by uuid in `toonui_zwave_repeaters.cfg` (the driver
+gives no type for them); a repeater linked before this version shows under Apparaten until it is linked again.
+Sim test: `toonui-sim zwavetest` (in CI). Screens for pictures: `zwave_dlg` with `SIM_ZW_TAB` and `SIM_ZW_DLG`.
+Open: the unpair result names the device that was unpaired, which can be another one than the one asked for (the Toon removes
+what is pressed); not tried on a real Toon.

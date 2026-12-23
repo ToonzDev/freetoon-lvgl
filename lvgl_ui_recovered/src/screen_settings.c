@@ -742,7 +742,7 @@ static void fill_group(int g) {
         tile_st("Philips Hue",                  tr("bridge koppelen & lampen", "bridge pairing & lights"), open_hue, settings.hue_enabled ? 1 : 0);
         sec("Protocollen & sensoren", "Protocols & sensors");
         tile_st("MQTT",                         tr("broker + topics", "broker + topics"),                  open_mqtt_modal, settings.mqtt_enabled ? 1 : 0);
-        tile("Z-Wave",                       tr("ingebouwde apparaten", "built-in devices"),            open_zwave);
+        tile("Z-Wave",                       tr("stekkers en meteradapter", "plugs and meter adapter"),            open_zwave);
         if (blesens_available())     /* ReToon on a Toon 2: the combo chip's Bluetooth */
             tile(tr("Bluetooth-sensoren", "Bluetooth sensors"), tr("temperatuur & knoppen", "temperature & buttons"), open_ble);
         tile(tr("Integraties", "Integrations"), tr("P1 / water / vent / HA", "P1 / water / vent / HA"), open_integrations_modal);
