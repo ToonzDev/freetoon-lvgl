@@ -510,6 +510,51 @@ lv_obj_t * ui_form_url_qr(ui_form_t * f, int span, int qr_top, const char * scan
 
 /* ---- numbered steps ---- */
 
+/* A text of lines ('\n'); a line "1. ..." gets the blue numbered circle of ui_form_steps(), the others are plain
+ * lines. Placed in `box` (cleaned first) from its top left, w design px wide; returns the height in design px. */
+int ui_text_steps(lv_obj_t * box, int w, const char * text, int font, uint32_t color) {
+    lv_obj_clean(box);
+    if (!text || !text[0]) return 0;
+    int y = 0;
+    const char * p = text;
+    while (*p) {
+        const char * e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        char line[400];
+        if (n >= sizeof line) n = sizeof line - 1;
+        memcpy(line, p, n); line[n] = 0;
+        int num = (line[0] >= '1' && line[0] <= '9' && line[1] == '.' && line[2] == ' ') ? line[0] - '0' : 0;
+        const int ind = num ? 34 : 0;
+        lv_obj_t * t = lv_label_create(box);
+        lv_obj_set_style_text_color(t, lv_color_hex(color), 0);
+        lv_obj_set_style_text_font(t, SF(font), 0);
+        lv_obj_set_width(t, SX(w - ind));
+        lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(t, num ? line + 3 : line);
+        lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(ind), SY(y));
+        int th = measure_h(t);
+        if (num) {
+            const int d = font + 6;                         /* the circle: a little taller than the text */
+            lv_obj_t * b = lv_obj_create(box);
+            lv_obj_remove_style_all(b);
+            lv_obj_set_size(b, SX(d), SX(d));
+            lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(b, lv_color_hex(THEME_BTN_ACCENT), 0);
+            lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+            lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, SY(y) - (SX(d) - SY(font + 4)) / 2);
+            lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_t * nl = lv_label_create(b);
+            lv_obj_set_style_text_color(nl, lv_color_hex(THEME_TEXT_HI), 0);
+            lv_obj_set_style_text_font(nl, SF(font - 2), 0);
+            lv_label_set_text_fmt(nl, "%d", num);
+            lv_obj_center(nl);
+        }
+        y += th + (num ? 10 : 8);                           /* a step is a little apart from the next */
+        p = e ? e + 1 : p + n;
+    }
+    return y;
+}
+
 void ui_form_steps(ui_form_t * f, int span, const char * const * texts, int n) {
     int x, w;
     slot(f, span, 0, &x, &w);

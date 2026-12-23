@@ -586,7 +586,7 @@ static void build_meter_tab(lv_obj_t * page, int W) {
     lv_label_set_text(c_mempty, "");
     lv_obj_align(c_mempty, LV_ALIGN_TOP_LEFT, SX(x), SY(f.y + 8));
     ui_form_btn_t b[2] = {
-        { tr("Adapter resetten", "Reset adapter"), 220, on_c_reset, NULL, 0 },
+        { tr("Adapter overnemen", "Take over adapter"), 220, on_c_reset, NULL, 0 },
         { tr("Meteradapter toevoegen", "Add meter adapter"), 280, on_c_add, NULL, 0 },
     };
     lv_obj_t * mb[2];

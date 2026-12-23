@@ -149,6 +149,9 @@ lv_obj_t * ui_form_url_qr(ui_form_t * f, int span, int qr_top, const char * scan
 
 /* Numbered steps: a round number at the left of each wrapped text. */
 void ui_form_steps(ui_form_t * f, int span, const char * const * texts, int n);
+/* The same look for the text of a popup: lines ('\n'), a line "1. ..." gets the blue numbered circle. Fills `box`
+ * (cleaned first) from its top left, w design px wide, font px; returns the height in design px. */
+int ui_text_steps(lv_obj_t * box, int w, const char * text, int font, uint32_t color);
 
 /* A card row with a label at the left and a value at the right (read only). Returns the value label. */
 lv_obj_t * ui_form_info(ui_form_t * f, int span, const char * label, const char * value);
