@@ -142,8 +142,8 @@ UI mode, Presets, Tile slots, Tile assign.
      title names the tile).
 
 ### Not checked yet
-Toon 1 binary size and `abi-check`, the layout checker, idle redraw, a real Toon. A test that the body is
-really gated when the switch is off (taps swallowed) is not written; only checked by eye in the screenshots.
+Toon 1 binary size and `abi-check`, the layout checker, idle redraw, a real Toon. The test that the body is
+really gated when the switch is off (taps swallowed) is `taptest` now (branch `sim-tests`, 23 Dec 2026).
 
 ### Done 18 Dec 2026 (branch `settings-next`): Display window and VNC window
 - **Scherm** is four tabs (Uiterlijk, Dimmen, Dimscherm, Verbruik) on `ui_form`; no setting was removed, VNC moved.
@@ -277,3 +277,23 @@ the connection can deliver.
 - Not done / not tested: a real Toon, the WASM build, the Toon 1 binary with abi-check, the real Homey list and the real Buienradar search
   (the sim answers three fixed places for "utre"), the Bootkiezer picture against the real boot picker, the Originele Toon and ReToon
   buttons on a real Toon.
+
+### Done 23 Dec 2026 (branch `sim-tests`, from main): taptest, keytest, logtest
+- New sim modes in `sim.c`, in CI (ASan Toon 2 NL and EN, Toon 1 NL). Each opens every Settings window and full-screen page, as
+  `closetest` does, and takes a window name to run one.
+  - `taptest`: every clickable control drawn greyed out (by `ui_form_enable()`, the header switch or `LV_STATE_DISABLED`) is
+    tapped in its middle and nothing may change (states, texts, slider values, settings, no restart). Run as opened and once per
+    switch flipped. Only controls the finger really reaches count (not a window under another one).
+  - `keytest`: every text field opens the keyboard, stays above it, takes a key found by its text in the keyboard map, and the
+    keyboard is gone after the X. Run as opened and with every switch that is off turned on.
+  - `logtest`: windows are opened and tapped at random (fixed seed); an LVGL `[Warn]` or `[Error]` line fails. taptest and keytest
+    read the log the same way. Known lines would go in `lg_known[]` (empty).
+- Faults the tests found, fixed:
+  - Integraties: the hint label was used after its window closed (ASan use-after-free), via the Home Assistant window's switch.
+  - Integraties: the question "HomeWizard P1 als energiebron gebruiken?" covered the X (it was on the top layer); it is on the
+    window under its header now.
+  - Keyboard: a window that does not scroll (Afval) made the keyboard scroll the top layer, so the keyboard moved up over the
+    field. The window body scrolls while the keyboard is up instead.
+  - Keyboard: a field that takes only digits (Weer place id) opened the letters; it gets the number pad.
+- Still open: the VNC walk-through and its CI step (Xvfb, xdotool, a screenshot per screen), and the other ideas: screenshot
+  compare in CI, memory per window after many opens, fast and double taps, a video on a failure.

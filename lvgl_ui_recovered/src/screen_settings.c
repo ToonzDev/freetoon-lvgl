@@ -201,6 +201,7 @@ static const lv_btnmatrix_ctrl_t kb_num_ctrl[] = {
 };
 
 static lv_obj_t * s_last_scroll_parent = NULL;
+static lv_obj_t * s_made_scrollable = NULL;   /* a window body that scrolls only while the keyboard is up */
 
 void kb_hide(void) {
     if (g_kb) lv_obj_add_flag(g_kb, LV_OBJ_FLAG_HIDDEN);
@@ -208,6 +209,11 @@ void kb_hide(void) {
         lv_obj_set_style_pad_bottom(s_last_scroll_parent, MODAL_PAD_BOTTOM, 0);
         s_last_scroll_parent = NULL;
     }
+    if (s_made_scrollable && lv_obj_is_valid(s_made_scrollable)) {   /* back as it was, at the top */
+        lv_obj_scroll_to_y(s_made_scrollable, 0, LV_ANIM_OFF);
+        lv_obj_clear_flag(s_made_scrollable, LV_OBJ_FLAG_SCROLLABLE);
+    }
+    s_made_scrollable = NULL;
 }
 
 static void kb_event(lv_event_t * e) {
@@ -232,15 +238,30 @@ static void ta_kb_event(lv_event_t * e) {
             lv_keyboard_set_map(g_kb, LV_KEYBOARD_MODE_NUMBER, (const char **)kb_num_map, kb_num_ctrl);
         }
         lv_keyboard_set_textarea(g_kb, ta);
-        lv_keyboard_set_mode(g_kb, lv_obj_get_user_data(ta) == KB_NUMERIC
+        /* A field that only takes digits (a place id, an IP address) gets the number pad too: on the letters
+         * its keys type nothing until "1#" is found (keytest). */
+        const char * acc = lv_textarea_get_accepted_chars(ta);
+        int digits_only = acc && acc[0] && strspn(acc, "0123456789.:-") == strlen(acc);
+        lv_keyboard_set_mode(g_kb, lv_obj_get_user_data(ta) == KB_NUMERIC || digits_only
                              ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
         lv_obj_clear_flag(g_kb, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(g_kb);
 
-        /* Scroll the textarea up so it is never obscured by the keyboard */
+        /* Scroll the textarea up so it is never obscured by the keyboard. Only inside the window: a window that
+         * does not scroll (Afval, Scherm) used to hand this to the top layer, which then moved the keyboard
+         * up with everything else, over the field (keytest). Such a window body scrolls while the keyboard is up. */
         lv_obj_t * p = lv_obj_get_parent(ta);
-        while (p && !lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE)) {
+        lv_obj_t * body = NULL;
+        for (lv_obj_t * q = ta; q; q = lv_obj_get_parent(q))
+            if (lv_obj_get_parent(q) == cur_modal && cur_modal) { body = lv_obj_get_child(cur_modal, 0); break; }
+        while (p && p != body && p != cur_modal && p != lv_layer_top() && p != lv_scr_act() &&
+               !lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE)) {
             p = lv_obj_get_parent(p);
+        }
+        if (p == cur_modal || p == lv_layer_top() || p == lv_scr_act()) p = body;
+        if (p && !lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE)) {
+            lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+            s_made_scrollable = p;
         }
         if (p) {
             s_last_scroll_parent = p;

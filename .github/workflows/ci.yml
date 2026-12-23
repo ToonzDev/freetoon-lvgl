@@ -11,6 +11,8 @@
 #   - unit tests: make test runs every host-side test under ASan and UBSan.
 #   - TSan soak: the simulator under ThreadSanitizer, so a data race between
 #     the app's threads fails the pipeline.
+#   - taptest / keytest / logtest: greyed controls take no tap, every text field gets a working
+#     keyboard above it, and LVGL logs no warning while the windows are used.
 #   - layout check: text must not overlap, be cut off or fill its button on Toon 1
 #     and Toon 2 geometry, Dutch and English, dark and light. Known findings are
 #     in scripts/ui_check_allow.txt (the list may only shrink).
@@ -113,6 +115,16 @@ jobs:
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" closetest
           d="$(mktemp -d)"
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" noscrolltest
+      - name: Greyed controls take no tap, the keyboard works, a clean log (ASan)
+        # taptest: every greyed-out control in every window is tapped and nothing may change; keytest: every text
+        # field opens the keyboard, stays above it and takes a key; logtest: no LVGL [Warn] / [Error] while the
+        # windows are opened and tapped (taptest and keytest read the log too)
+        run: |
+          for l in nl en; do
+            for m in taptest keytest logtest; do
+              TOONUI_DATA_DIR="$(mktemp -d)" SIM_ANIM=0 SIM_LANG=$l "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim-asan/toonui-sim-asan" $m
+            done
+          done
       - name: Update screen test (ASan)
         # every state of the Update screen, read back from the widgets; buttons, install log, skip, channel
         run: |
@@ -166,6 +178,9 @@ jobs:
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=en "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" layouttest
           d="$(mktemp -d)"
           TOONUI_DATA_DIR="$d" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim/toonui-sim" layouttest
+          for m in taptest keytest logtest; do
+            TOONUI_DATA_DIR="$(mktemp -d)" SIM_ANIM=0 SIM_LANG=nl "$GITHUB_WORKSPACE/lvgl_ui_recovered/build-sim1/toonui-sim1" $m
+          done
       - name: Idle redraw budget (Toon 2 geometry)
         run: sh scripts/ci_redraw_check.sh lvgl_ui_recovered/build-sim/toonui-sim 5
       - name: Idle redraw budget (Toon 1 geometry)
