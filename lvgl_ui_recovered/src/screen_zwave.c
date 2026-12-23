@@ -791,7 +791,7 @@ static void rename_open(zw_dev_t * d) {
 
     lv_obj_t * card = lv_obj_create(g_rename_modal);
     lv_obj_set_size(card, SX(640), SY(200));
-    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, SY(24));
+    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, SY(76));          /* under the header (title, subtitle, X), above the keyboard */
     lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
     lv_obj_set_style_border_width(card, 0, 0);
     lv_obj_set_style_radius(card, 14, 0);
@@ -822,7 +822,11 @@ static void rename_open(zw_dev_t * d) {
     lv_obj_align(keep, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     lv_obj_set_style_bg_color(keep, lv_color_hex(UI_FORM_BTN_SEC), 0);
     lv_obj_add_event_cb(keep, on_rename_cancel, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cl = lv_label_create(keep); lv_label_set_text(cl, tr("Laat zoals het was", "Keep the name"));
+    lv_obj_t * cl = lv_label_create(keep);
+    lv_obj_set_width(cl, SX(246));
+    lv_label_set_long_mode(cl, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(cl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text_fmt(cl, tr("Behoud %s", "Keep %s"), lb);
     lv_obj_center(cl);
 
     lv_obj_t * save = lv_btn_create(card);
@@ -830,7 +834,7 @@ static void rename_open(zw_dev_t * d) {
     lv_obj_align(save, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
     lv_obj_set_style_bg_color(save, lv_color_hex(UI_OK_BG), 0);
     lv_obj_add_event_cb(save, on_rename_save, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * sl = lv_label_create(save); lv_label_set_text(sl, tr("Bewaar naam", "Save name"));
+    lv_obj_t * sl = lv_label_create(save); lv_label_set_text(sl, tr("Bewaar nieuwe naam", "Save new name"));
     lv_obj_center(sl);
 
     lv_obj_t * kb = lv_keyboard_create(g_rename_modal);
@@ -890,11 +894,11 @@ static void repeater_name(char * out, size_t n) {
 }
 
 /* --- remove a device: ask, wait for the button on the device, or force ---- */
+static void del_fail_open(int stopped);
 static void on_del_stop(lv_event_t * e) {
     (void)e;
     if (g_exc_active) { zw_exc(0); g_exc_active = 0; }
-    dlg_close();
-    snprintf(g_status, sizeof g_status, "%s", tr("Verwijderen gestopt.", "Removal stopped."));
+    del_fail_open(1);                    /* stopped waiting: the way to force it is right there */
     g_poll_ticks = 0;
 }
 static void del_text(char * out, size_t n) {
@@ -923,13 +927,14 @@ static void on_force(lv_event_t * e) {
     }
     dlg_close();
 }
-static void del_fail_open(void) {
+static void del_fail_open(int stopped) {
     char title[96], buf[512];
     snprintf(title, sizeof title, tr("%s verwijderen", "Remove %s"), g_del_name);
-    snprintf(buf, sizeof buf, tr("Het ontkoppelen is niet gelukt. Probeer het opnieuw, of verwijder geforceerd.\n"
+    snprintf(buf, sizeof buf, tr("%s Probeer het opnieuw, of verwijder geforceerd.\n"
                                  "Geforceerd: de Toon vergeet %s direct. Reset daarna zelf met de knop erop, anders is opnieuw koppelen niet mogelijk.",
-                                 "Unpairing did not work. Try again, or remove by force.\n"
+                                 "%s Try again, or remove by force.\n"
                                  "By force: the Toon forgets %s at once. Then reset it yourself with the button on it, or it cannot be paired again."),
+             stopped ? tr("Je bent gestopt met wachten.", "You stopped waiting.") : tr("Het ontkoppelen is niet gelukt.", "Unpairing did not work."),
              g_del_the);
     dlg_open(DK_DEL_FAIL, title, buf, tr("Laat staan", "Keep it"), NULL, tr("Forceer verwijderen", "Remove by force"), UI_BAD_BG, on_force, 0);
 }
@@ -1215,10 +1220,10 @@ static void refresh_cb(lv_timer_t * t) {
                 zwave_request_list();
             } else if (was_exc && !strcmp(a.status, "deleted")) {
                 snprintf(g_status, sizeof g_status, "%s", tr("Er is geen apparaat verwijderd.", "No device was removed."));
-                if (dk == DK_DEL_WAIT) { del_fail_open(); dk = DK_NONE; }
+                if (dk == DK_DEL_WAIT) { del_fail_open(0); dk = DK_NONE; }
             } else if (was_inc || was_exc) {
                 snprintf(g_status, sizeof g_status, tr("Niet gelukt (%s).", "Did not work (%s)."), a.status);
-                if (dk == DK_DEL_WAIT) { del_fail_open(); dk = DK_NONE; }
+                if (dk == DK_DEL_WAIT) { del_fail_open(0); dk = DK_NONE; }
             }
             if (dk == DK_ADD || dk == DK_REP || dk == DK_DEL_WAIT) dlg_close();   /* done: the popup goes, the line says what happened */
         }
@@ -1226,7 +1231,7 @@ static void refresh_cb(lv_timer_t * t) {
     /* A removal that nobody answered in time (30 s + a margin): the popup offers to force it. */
     if (g_dk == DK_DEL_WAIT && time(NULL) - g_admin_t0 > 33) {
         if (g_exc_active) { zw_exc(0); g_exc_active = 0; }
-        del_fail_open();
+        del_fail_open(0);
     }
     /* the countdowns of the open popup */
     if (g_dk == DK_DEL_WAIT && g_dlg_body) {
@@ -1591,7 +1596,7 @@ lv_obj_t * screen_zwave_sim_dlg(void) {      /* SIM_ZW_TAB=0|1, SIM_ZW_DLG=add|r
     else if (!strcmp(k, "rep")) add_open(1);
     else if (w && !strcmp(k, "del_ask")) row_delete(w);
     else if (w && !strcmp(k, "del_wait")) { row_delete(w); on_del_start(NULL); g_admin_t0 -= 3; }
-    else if (w && !strcmp(k, "del_fail")) { row_delete(w); del_fail_open(); }
+    else if (w && !strcmp(k, "del_fail")) { row_delete(w); del_fail_open(0); }
     else if (w && !strcmp(k, "rename")) rename_open(w);
     else if (w && !strcmp(k, "msg_row")) { lv_obj_t * u = ft_btn(list_box, tr("Uit", "Off"), 0); if (u) lv_event_send(u, LV_EVENT_CLICKED, NULL); }
     else if (!strcmp(k, "msg_hdr")) hdr_show(tr("Wasmachine is verwijderd.", "Washing machine was removed."), UI_OK);
@@ -1712,8 +1717,11 @@ int screen_zwave_selftest(void (*pump)(int), void (*tap)(int, int)) {
         ZT(ft_btn(g_dlg, tr("Forceer verwijderen", "Remove by force"), 0) == NULL, "no force button while waiting");
         lv_obj_t * stop = ft_btn(g_dlg, tr("Stop met wachten", "Stop waiting"), 0);
         if (stop) { lv_event_send(stop, LV_EVENT_CLICKED, NULL); pump(5); }
-        ZT(g_dk == DK_NONE && !g_exc_active, "Stop met wachten: nothing waits any more");
-        del_fail_open(); pump(5);
+        ZT(!g_exc_active, "Stop met wachten: nothing waits any more");
+        ZT(g_dk == DK_DEL_FAIL && ft_btn(g_dlg, tr("Forceer verwijderen", "Remove by force"), 0) != NULL,
+           "Stop met wachten: at once the popup with Forceer verwijderen (no 30 s to wait)");
+        dlg_close();
+        del_fail_open(0); pump(5);
         ZT(g_dk == DK_DEL_FAIL && ft_btn(g_dlg, tr("Forceer verwijderen", "Remove by force"), 0) != NULL, "after a failure: Forceer verwijderen");
         dlg_close();
     }
