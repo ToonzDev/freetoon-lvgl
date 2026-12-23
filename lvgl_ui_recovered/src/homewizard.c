@@ -31,6 +31,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include "gas_rewrite.h"
+#include "hist_late.h"
 #include "hist_retry.h"
 #include "gas_flow.h"
 
@@ -693,6 +694,12 @@ static int tariff_fix_history(void) {
 
 static gas_rewrite_t s_gas_rewrite;
 
+/* A meter reading for the hour or day that ended at ts; a late one (after a
+ * start) leaves a stored reading alone (hist_late.h). */
+static void put_reading(hist_retry_t * q, long now, const char * series, const char * res, int day, long ts, double v) {
+    if (!hist_late_keep(now, series, res, day, ts, v)) hist_put_retry(q, now, series, res, ts, v);
+}
+
 static void push_to_rrd(void) {
     long now = (long)time(NULL);
     static long last_5min = 0, last_hour = 0, last_day = 0;
@@ -728,23 +735,26 @@ static void push_to_rrd(void) {
            source (or hcb_rrd's meter adapter sampling) for the same bins. */
         if (hw_state.connected_p1 && settings.energy_source == 1) {
             if (s_tariff_ok) {                   /* after the one-time repair above */
-                hist_put_retry(&again, now, "elec_quantity_nt", "5yrhours", bh,
+                put_reading(&again, now, "elec_quantity_nt", "5yrhours", 0, bh,
                          hw_state.kwh_import_t2 * 1000.0);   /* tariff 2 = normal */
-                hist_put_retry(&again, now, "elec_quantity_lt", "5yrhours", bh,
+                put_reading(&again, now, "elec_quantity_lt", "5yrhours", 0, bh,
                          hw_state.kwh_import_t1 * 1000.0);   /* tariff 1 = low (dal) */
             }
-            hist_put("gas_quantity",     "5yrhours", bh,
-                     hw_state.gas_m3 * 1000.0);
             /* refused until hcb_rrd's own sample at +60 s: again at +90 s (gas_rewrite.h) */
-            if (hw_state.gas_m3 > 0)
-                gas_rewrite_arm(&s_gas_rewrite, bh, hw_state.gas_m3 * 1000.0);
+            double gas = hw_state.gas_m3 * 1000.0;
+            if (gas > 0 && !hist_late_keep(now, "gas_quantity", "5yrhours", 0, bh, gas)) {
+                hist_put("gas_quantity", "5yrhours", bh, gas);
+                gas_rewrite_arm(&s_gas_rewrite, bh, gas);
+            }
         }
         if (hw_state.connected_water)
-            hist_put_retry(&again, now, "water_quantity", "10yrhours", bh,
+            put_reading(&again, now, "water_quantity", "10yrhours", 0, bh,
                      hw_state.water_total_m3 * 1000.0);
     }
     if (gas_rewrite_due(&s_gas_rewrite, now)) {
-        hist_put("gas_quantity", "5yrhours", s_gas_rewrite.bin, s_gas_rewrite.value);
+        double v = gas_rewrite_value(&s_gas_rewrite, now, hw_state.connected_p1 ? hw_state.gas_m3 * 1000.0 : 0);
+        hist_put_retry(&again, now, "gas_quantity", "5yrhours", s_gas_rewrite.bin, v);
+        if (gas_rewrite_day(&s_gas_rewrite)) hist_put_retry(&again, now, "gas_quantity", "10yrdays", s_gas_rewrite.bin, v);
         gas_rewrite_done(&s_gas_rewrite);
     }
     if (bd != last_day) {
@@ -753,13 +763,15 @@ static void push_to_rrd(void) {
            for the long-term graphs. */
         if (hw_state.connected_p1) {
             if (s_tariff_ok) {                   /* after the one-time repair above */
-                hist_put_retry(&again, now, "elec_quantity_nt", "10yrdays", bd,
+                put_reading(&again, now, "elec_quantity_nt", "10yrdays", 1, bd,
                          hw_state.kwh_import_t2 * 1000.0);   /* tariff 2 = normal */
-                hist_put_retry(&again, now, "elec_quantity_lt", "10yrdays", bd,
+                put_reading(&again, now, "elec_quantity_lt", "10yrdays", 1, bd,
                          hw_state.kwh_import_t1 * 1000.0);   /* tariff 1 = low (dal) */
             }
-            hist_put_retry(&again, now, "gas_quantity",     "10yrdays", bd,
-                     hw_state.gas_m3 * 1000.0);
+            /* no retry: at midnight gas_rewrite.h writes it, with the newer reading */
+            double gas = hw_state.gas_m3 * 1000.0;
+            if (!hist_late_keep(now, "gas_quantity", "10yrdays", 1, bd, gas))
+                hist_put("gas_quantity", "10yrdays", bd, gas);
         }
     }
 }

@@ -6,9 +6,8 @@
  * its own step just after the mark. The pollers write on their first tick
  * after the mark: when that falls in the same second, the write can come first
  * and the value was lost (seen on a Toon 1: about 1% of the 5-minute power
- * values, now and then an hour or a day). gas_quantity steps 60 s later
- * (sampleOffset, see gas_rewrite.h), so its write of the day was always too
- * early: the day kept hcb_rrd's own sample.
+ * values, now and then an hour or a day). The gas counter steps 60 s later
+ * (sampleOffset) and has its own second write, gas_rewrite.h.
  *
  * So: again 5, 15 and 90 s after the first try, with the same value; then it
  * is dropped. One queue per writing thread, no locking. Header-only; tested by

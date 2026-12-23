@@ -42,6 +42,16 @@ int main(void) {
     CHECK(!gas_rewrite_due(&g, bh + 3600 + 30), "new hour not yet due");
     CHECK(gas_rewrite_due(&g, bh + 3600 + 95) && g.bin == bh + 3600, "new hour due");
 
+    /* the reading of the hour arrives just after it: that one is written */
+    gas_rewrite_arm(&g, bh, 175196.0);
+    CHECK(gas_rewrite_value(&g, bh + 90, 175343.0) == 175343.0, "the newer reading");
+    CHECK(gas_rewrite_value(&g, bh + 90, 175196.0) == 175196.0, "no newer reading");
+    CHECK(gas_rewrite_value(&g, bh + 90, 0) == 175196.0, "no reading now");
+    CHECK(gas_rewrite_value(&g, bh + 1800, 175999.0) == 175196.0, "a late tick: not half an hour's use of the next hour");
+    CHECK(!gas_rewrite_day(&g), "an hour that is not a day's end");
+    gas_rewrite_arm(&g, bh - bh % 86400, 175196.0);
+    CHECK(gas_rewrite_day(&g), "midnight UTC closes the day too");
+
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

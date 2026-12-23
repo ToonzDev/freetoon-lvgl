@@ -33,6 +33,7 @@
 #include "energy_loggers.h"
 #include "gas_flow.h"
 #include "gas_rewrite.h"
+#include "hist_late.h"
 #include "hist_retry.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -75,6 +76,12 @@ static int read_source(int src, reading_t * r) {
         r->kwh_t2 = ha_state.have_elec_t2 ? ha_state.elec_t2_wh / 1000.0 : 0;
     }
     return r->ok;
+}
+
+/* A meter reading for the hour or day that ended at ts; a late one (after a
+ * start) leaves a stored reading alone (hist_late.h). */
+static void put_reading(hist_retry_t * q, long now, const char * series, const char * res, int day, long ts, double v) {
+    if (!hist_late_keep(now, series, res, day, ts, v)) hist_put_retry(q, now, series, res, ts, v);
 }
 
 static void * energy_rrd_thread(void * arg) {
@@ -124,23 +131,30 @@ static void * energy_rrd_thread(void * arg) {
 
         if (bh != last_hour) {
             last_hour = bh;
-            if (r.kwh_t2 > 0) hist_put_retry(&again, now, "elec_quantity_nt", "5yrhours", bh, r.kwh_t2 * 1000.0); /* t2 = normal */
-            if (r.kwh_t1 > 0) hist_put_retry(&again, now, "elec_quantity_lt", "5yrhours", bh, r.kwh_t1 * 1000.0); /* t1 = low */
+            if (r.kwh_t2 > 0) put_reading(&again, now, "elec_quantity_nt", "5yrhours", 0, bh, r.kwh_t2 * 1000.0); /* t2 = normal */
+            if (r.kwh_t1 > 0) put_reading(&again, now, "elec_quantity_lt", "5yrhours", 0, bh, r.kwh_t1 * 1000.0); /* t1 = low */
             if (r.gas_m3 > 0) {
-                hist_put("gas_quantity", "5yrhours", bh, r.gas_m3 * 1000.0);
-                gas_rewrite_arm(&rewrite, bh, r.gas_m3 * 1000.0);
+                double gas = r.gas_m3 * 1000.0;
+                if (!hist_late_keep(now, "gas_quantity", "5yrhours", 0, bh, gas)) {
+                    hist_put("gas_quantity", "5yrhours", bh, gas);
+                    gas_rewrite_arm(&rewrite, bh, gas);
+                }
             }
         }
         if (gas_rewrite_due(&rewrite, now)) {
-            hist_put("gas_quantity", "5yrhours", rewrite.bin, rewrite.value);
+            double v = gas_rewrite_value(&rewrite, now, r.gas_m3 * 1000.0);
+            hist_put_retry(&again, now, "gas_quantity", "5yrhours", rewrite.bin, v);
+            if (gas_rewrite_day(&rewrite)) hist_put_retry(&again, now, "gas_quantity", "10yrdays", rewrite.bin, v);
             gas_rewrite_done(&rewrite);
         }
 
         if (bd != last_day) {
             last_day = bd;
-            if (r.kwh_t2 > 0) hist_put_retry(&again, now, "elec_quantity_nt", "10yrdays", bd, r.kwh_t2 * 1000.0);
-            if (r.kwh_t1 > 0) hist_put_retry(&again, now, "elec_quantity_lt", "10yrdays", bd, r.kwh_t1 * 1000.0);
-            if (r.gas_m3 > 0) hist_put_retry(&again, now, "gas_quantity", "10yrdays", bd, r.gas_m3 * 1000.0);
+            if (r.kwh_t2 > 0) put_reading(&again, now, "elec_quantity_nt", "10yrdays", 1, bd, r.kwh_t2 * 1000.0);
+            if (r.kwh_t1 > 0) put_reading(&again, now, "elec_quantity_lt", "10yrdays", 1, bd, r.kwh_t1 * 1000.0);
+            /* no retry: at midnight gas_rewrite.h writes it, with the newer reading */
+            if (r.gas_m3 > 0 && !hist_late_keep(now, "gas_quantity", "10yrdays", 1, bd, r.gas_m3 * 1000.0))
+                hist_put("gas_quantity", "10yrdays", bd, r.gas_m3 * 1000.0);
         }
     }
     return NULL;
