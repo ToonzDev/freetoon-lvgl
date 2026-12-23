@@ -120,6 +120,7 @@ static tl_src_t parse_ref(const char * r) {
     else if (!strncmp(r, "hu", 2)) { s.kind = TL_HUE; s.hue_i = hue_light_index(v); }
     else if (!strncmp(r, "hg", 2)) { s.kind = TL_HUEG; s.hue_i = hue_group_index(v); }
     else if (!strncmp(r, "hs", 2)) { s.kind = TL_HWS; s.hue_i = hws_index(v); }
+    else if (!strncmp(r, "hf", 2)) { s.kind = TL_HYF; }
     else s.id[0] = 0;
     return s;
 }
@@ -140,6 +141,7 @@ void tl_ref(const tl_src_t * s, char * out, size_t n) {
     case TL_HUE:  snprintf(out, n, "hu:%s", s->id); break;
     case TL_HUEG: snprintf(out, n, "hg:%s", s->id); break;
     case TL_HWS:  snprintf(out, n, "hs:%s", s->id); break;
+    case TL_HYF:  snprintf(out, n, "hf:%s", s->id); break;
     default:      if (n) out[0] = 0;
     }
 }
@@ -253,9 +255,45 @@ int tl_status(const tl_src_t * s, char * name, size_t n, int * on) {
             known = hw_sockets[s->hue_i].connected; o = hw_sockets[s->hue_i].on;
             snprintf(name, n, "%s", homewizard_socket_name(s->hue_i));
         } else snprintf(name, n, "%s", s->id);
+    } else if (s->kind == TL_HYF) {                    /* a flow: known while the Homey lists it */
+        snprintf(name, n, "Homey flow");
+        homey_lock();
+        for (int i = 0; i < homey_state.nflow; i++)
+            if (!strcmp(homey_state.flow[i].id, s->id)) { snprintf(name, n, "%s", homey_state.flow[i].name); known = 1; break; }
+        homey_unlock();
     }
     if (on) *on = o;
     return known;
+}
+
+/* A Homey device that is pressed rather than switched (a scene, a button): no settable onoff. */
+static int hy_is_button(const char * id) {
+    int btn = 0;
+    homey_lock();
+    for (int i = 0; i < homey_state.ndev; i++) {
+        const hy_dev_t * d = &homey_state.dev[i];
+        if (strcmp(d->id, id)) continue;
+        const hy_cap_t * c = hy_dev_cap(d, "onoff");
+        btn = !(c && c->setable) && (hy_dev_cap(d, "play_scene") || hy_dev_cap(d, "button"));
+        break;
+    }
+    homey_unlock();
+    return btn;
+}
+
+int tl_is_run(const tl_src_t * s) {
+    if (s->kind == TL_HYF) return 1;
+    if (s->kind == TL_HA && s->ha_i >= 0 && s->ha_i < ha_device_count)
+        return ha_devices[s->ha_i].type == HADEV_SCENE || ha_devices[s->ha_i].type == HADEV_SCRIPT;
+    if (s->kind == TL_HY) return hy_is_button(s->id);
+    return 0;
+}
+
+/* Run a Start item (tl_is_run). */
+static void run_item(const tl_src_t * s) {
+    if (s->kind == TL_HYF) homey_start_flow(s->id);
+    else if (s->kind == TL_HA && s->ha_i >= 0) ha_device_run_async(ha_devices[s->ha_i].type, ha_devices[s->ha_i].entity_id);
+    else if (s->kind == TL_HY) homey_press(s->id);
 }
 
 int tl_level(const tl_src_t * s) {
@@ -294,7 +332,8 @@ int tl_level(const tl_src_t * s) {
 
 void tl_toggle(int slot) {
     tl_src_t s = tl_resolve(slot);
-    if (s.kind == TL_DZ) domoticz_switch_async(s.dz_idx, "Toggle");
+    if (tl_is_run(&s)) run_item(&s);
+    else if (s.kind == TL_DZ) domoticz_switch_async(s.dz_idx, "Toggle");
     else if (s.kind == TL_HA && s.ha_i >= 0) ha_device_toggle_async(ha_devices[s.ha_i].type, ha_devices[s.ha_i].entity_id);
     else if (s.kind == TL_ZW && s.zw_i >= 0) zwave_toggle_switch(s.zw_i);
     else if (s.kind == TL_HY) {
@@ -334,6 +373,10 @@ tl_src_t tl_parse(const char * ref) { return parse_ref(ref); }
 int tl_set_on_ref(const char * ref, int on) {
     tl_src_t s = parse_ref(ref);
     on = on ? 1 : 0;
+    if (tl_is_run(&s)) {                               /* a flow / scene: "on" runs it, "off" does nothing */
+        if (on) run_item(&s);
+        return on;
+    }
     switch (s.kind) {
     case TL_DZ:   domoticz_switch_async(s.dz_idx, on ? "On" : "Off"); return 1;
     case TL_HA:
@@ -367,16 +410,42 @@ void tl_enumerate(tl_enum_cb cb, void * ctx) {
             cb(ctx, "Home Assistant", ref, d->name, d->available, d->type == HADEV_LIGHT && d->dimmable);
         }
     }
-    if (settings.enable_homey) {
-        homey_lock();
-        for (int i = 0; i < homey_state.ndev; i++) {
-            const hy_dev_t * d = &homey_state.dev[i];
-            if (!homey_switchable(d)) continue;
-            snprintf(ref, sizeof ref, "hy:%s", d->id);
-            const hy_cap_t * dc = hy_dev_cap(d, "dim");
-            cb(ctx, "Homey", ref, d->name, d->available, dc && dc->setable);
+    if (settings.enable_ha) {          /* Start buttons: scenes and scripts */
+        for (int i = 0; i < ha_device_count && i < HA_DEVICE_MAX; i++) {
+            const ha_device_t * d = &ha_devices[i];
+            if (d->type != HADEV_SCENE && d->type != HADEV_SCRIPT) continue;
+            snprintf(ref, sizeof ref, "ha:%s", d->entity_id);
+            cb(ctx, tr("Home Assistant - scenes en scripts", "Home Assistant - scenes and scripts"), ref, d->name, 1, 0);
         }
-        homey_unlock();
+    }
+    if (settings.enable_homey) {
+        /* collected under the lock, reported after it: cb may read Homey again (tl_slot_of). On the heap
+         * (~40 KB): also called from the web server's threads. */
+        typedef struct { char ref[TL_REF_LEN + 4]; char name[48]; int avail, dim, run; } hy_row_t;
+        hy_row_t * hy = malloc(sizeof(hy_row_t) * (HY_MAX_DEV + HY_MAX_FLOW));
+        int nhy = 0;
+        if (hy) homey_lock();
+        for (int i = 0; hy && i < homey_state.ndev && nhy < HY_MAX_DEV; i++) {
+            const hy_dev_t * d = &homey_state.dev[i];
+            int btn = !homey_switchable(d) && !homey_read_only(d) &&
+                      (hy_dev_cap(d, "play_scene") || hy_dev_cap(d, "button"));
+            if (!homey_switchable(d) && !btn) continue;
+            snprintf(hy[nhy].ref, sizeof hy[nhy].ref, "hy:%s", d->id);
+            snprintf(hy[nhy].name, sizeof hy[nhy].name, "%s", d->name);
+            const hy_cap_t * dc = hy_dev_cap(d, "dim");
+            hy[nhy].avail = d->available; hy[nhy].dim = !btn && dc && dc->setable; hy[nhy].run = 0;
+            nhy++;
+        }
+        for (int i = 0; hy && i < homey_state.nflow && nhy < HY_MAX_DEV + HY_MAX_FLOW; i++) {   /* flows started by hand */
+            snprintf(hy[nhy].ref, sizeof hy[nhy].ref, "hf:%s", homey_state.flow[i].id);
+            snprintf(hy[nhy].name, sizeof hy[nhy].name, "%s", homey_state.flow[i].name);
+            hy[nhy].avail = 1; hy[nhy].dim = 0; hy[nhy].run = 1;
+            nhy++;
+        }
+        if (hy) homey_unlock();
+        for (int i = 0; i < nhy; i++)
+            cb(ctx, hy[i].run ? tr("Homey flows", "Homey flows") : "Homey", hy[i].ref, hy[i].name, hy[i].avail, hy[i].dim);
+        free(hy);
     }
     hue_state_t * hs;      /* locked copy, ~10 KB on the heap (also called from web threads) */
     if (settings.hue_enabled && hue_state.connected && (hs = malloc(sizeof *hs)) != NULL) {

@@ -10,6 +10,9 @@
  *   "hu:<light id>"   Philips Hue lamp
  *   "hg:<group id>"   Philips Hue room or zone
  *   "hs:<host>"       HomeWizard Energy Socket (by its IP / host)
+ *   "hf:<flow id>"    Homey flow started by hand (a Start button, no state)
+ *   HA scenes and scripts ("ha:") and Homey scene / button devices ("hy:") are Start buttons too
+ *   (tl_is_run).
  *   ""                empty
  *   "auto"            slots 1 and 2 only, not chosen yet: the pre-chooser
  *                     rule (Domoticz T1/T2, then HA devices flagged Home,
@@ -27,7 +30,7 @@
 #define TL_REF_LEN 72
 #define TL_SLOTS   8
 
-enum { TL_NONE = 0, TL_DZ, TL_HA, TL_ZW, TL_HY, TL_HUE, TL_HUEG, TL_HWS };
+enum { TL_NONE = 0, TL_DZ, TL_HA, TL_ZW, TL_HY, TL_HUE, TL_HUEG, TL_HWS, TL_HYF };
 
 typedef struct {
     int  kind;              /* TL_* */
@@ -63,7 +66,9 @@ int  tl_status(const tl_src_t * s, char * name, size_t n, int * on);
 /* Brightness 0..100 of a dimmable light (its last level while off), or -1
  * when the light can't be dimmed. */
 int  tl_level(const tl_src_t * s);
-/* Toggle the device in a slot. */
+/* 1 = a Start button (a flow, a scene, a script, a Homey button): a tap runs it, it has no on / off. */
+int  tl_is_run(const tl_src_t * s);
+/* Toggle the device in a slot (a Start item: run it). */
 void tl_toggle(int slot);
 /* Dim the light in a slot to pct (1..100; switches it on). */
 void tl_set_level(int slot, int pct);

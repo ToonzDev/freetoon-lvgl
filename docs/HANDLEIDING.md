@@ -155,7 +155,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 | Nieuws (ticker) / Nieuws (overzicht) | Lopende nieuwskoppen of een lijst met koppen |
 | Agenda | De eerstvolgende afspraken |
 | Energie, Water, Ventilatie, Familie, Afval | Zoals op het standaard beginscherm |
-| Verlichting | Tot 8 lampen met aan/uit (en schuifjes waar ze passen) |
+| Apparaten | Tot 8 apparaten uit elk systeem: lampen en stekkers met aan/uit (en schuifjes waar ze passen), Homey flows en Home Assistant-scènes met een knop **START** (heette eerder Verlichting) |
 | Slimme stekker | Een Z-Wave- of HomeWizard-stekker aan/uit met vermogen |
 | Binnenklimaat | Luchtvochtigheid, CO2 en TVOC (alleen Toon 2) |
 | Klok Studio | Een analoge klok met een wijzerplaat naar keuze |
@@ -343,7 +343,7 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 
 **Schakelschema.** Bovenin Apparaten staat **Schakelschema**. Daarmee zet je lampen en stekkers op vaste tijden aan of uit, desgewenst met **Willekeurig ±20 min** (handig als je op vakantie bent). Je kunt dit ook in de browser instellen: `http://<toon>:10081/schema`.
 
-**Verlichting-tegel.** Houd de tegel lang ingedrukt om te kiezen welke lampen erop staan.
+**Apparaten-tegel** (heette eerder Verlichting). Zet een apparaat op de tegel met de **+** naast het apparaat in het scherm Apparaten; het nummer op die knop is zijn plaats op de tegel, en een tik erop haalt het er weer af. Behalve lampen en stekkers kunnen er ook Homey flows en Home Assistant-scènes en -scripts op: die krijgen een knop **START**. Lang drukken op de tegel opent dezelfde keuze per plaats. Hoeveel apparaten erop passen hangt af van de grootte van de tegel (tot 8).
 
 ![Home Assistant](handleiding/30-inst-home-assistant.png)
 

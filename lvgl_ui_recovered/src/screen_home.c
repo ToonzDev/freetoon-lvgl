@@ -2316,6 +2316,12 @@ static void update_tile_lights(void) {
         int known = tl_status(&src[i], name, sizeof name, &on);
         int has_slider = !lv_obj_has_flag(r->slider, LV_OBJ_FLAG_HIDDEN);
         ui_label_set_text_cached(r->name, name, r->name_txt, sizeof r->name_txt);
+        if (tl_is_run(&src[i])) {                  /* a flow / scene / script: a Start button, no state */
+            ui_label_set_text(r->st, known ? tr("START", "RUN") : "--");
+            ui_obj_set_style_bg_color(r->sw, lv_color_hex(known ? 0x2e5e8a : (settings.home_light_mode ? 0xd0d8e2 : 0x283848)), 0);
+            ui_obj_set_style_text_color(r->st, lv_color_hex(known ? 0xffffff : (settings.home_light_mode ? 0x485868 : 0x88aabb)), 0);
+            continue;
+        }
         if (!known)                                ui_label_set_text(r->st, "--");
         else if (on && lvl[i] >= 0 && !has_slider) ui_label_set_text_fmt(r->st, "%d%%", lvl[i] < 1 ? 1 : lvl[i]);
         else                                       ui_label_set_text(r->st, on ? tr("AAN", "ON") : tr("UIT", "OFF"));
@@ -3813,12 +3819,12 @@ lv_obj_t * screen_home_create(void) {
     /* Lights: a placeable button tile that opens the lights screen (the same
      * backend as the retractable side handle). Hidden until added in the editor. */
     tile_t lt;
-    make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Verlichting", "Lighting"), UI_TILE_LIGHTS, on_lights_tile, &lt);
+    make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Apparaten", "Devices"), UI_TILE_LIGHTS, on_lights_tile, &lt);
     lv_obj_add_event_cb(lt.tile, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
     tile_lights_lbl_default = lv_label_create(lt.tile);
     ui_obj_set_style_text_color(tile_lights_lbl_default, lv_color_hex(THEME_TEXT_HI), 0);
     ui_obj_set_style_text_font(tile_lights_lbl_default, SF(28), 0);
-    ui_label_set_text(tile_lights_lbl_default, tr("Lampen", "Lights"));
+    ui_label_set_text(tile_lights_lbl_default, tr("Kies apparaten", "Choose devices"));   /* a tap opens the Apparaten screen: its + puts them here */
     ui_obj_align(tile_lights_lbl_default, LV_ALIGN_CENTER, 0, 6);
 
     /* How many rows / columns fit (the same geometry make_tile used). */

@@ -60,6 +60,7 @@ extern lv_obj_t * screen_zwave_sim_repeater(void);   /* screen_zwave.c (SIM) */
 #include "energy_prices.h"
 #include "homey.h"
 #include "tile_ext.h"
+#include "tile_lights.h"
 #include "radar_view.h"
 #include "loopstat.h"
 #include "doorbell.h"
@@ -6075,6 +6076,70 @@ int main(int argc, char ** argv) {
         ICT(inbox_count == 3, "not a client: the own store as before (all 3, also the stock notice)");
 #undef ICT
         printf("[inbox-client] %s\n", fail ? "FAILED" : "all ok");
+        return fail ? 1 : 0;
+    }
+
+    /* The Apparaten tile (LT_LIGHTS, tile_lights.h): Homey flows as Start places, the + in the Apparaten
+     * screen puts a device on the tile and takes it off, a flow on the tile shows START.
+     * `toonui-sim devices-tile-test [dir]`: 0 = pass; screenshots in dir. */
+    if (!strcmp(mode, "devices-tile-test")) {
+        const char * dir = (argc > 2) ? argv[2] : NULL;
+        int fail = 0;
+#define DTT(c, m) do { int ok_ = (c); printf("[devices-tile] %s %s\n", ok_ ? "ok  " : "FAIL", m); if (!ok_) fail++; } while (0)
+        {   /* a layout with the thermostat, an Apparaten tile (4 x 4) and the forecast strip */
+            const char * dd = getenv("TOONUI_DATA_DIR");
+            char p[300];
+            snprintf(p, sizeof p, "%s/toonui_layout.cfg", dd && dd[0] ? dd : ".");
+            FILE * f = fopen(p, "w");
+            if (f) { fprintf(f, "tile=1,0,0,0,4,6,1,-1\ntile=11,0,4,0,4,6,1,-1\ntile=2,0,0,6,12,2,1,-1\n"); fclose(f); }
+        }
+        layout_load_named("");                         /* the sim loaded the layout at its start */
+        ui_init();
+        sim_ext_color_devices(1);                       /* Homey: "gd" Garagedeur (contact), "lamp" Lamp keuken (on) */
+        homey_lock();
+        homey_state.nflow = 1;
+        snprintf(homey_state.flow[0].id, sizeof homey_state.flow[0].id, "f1");
+        snprintf(homey_state.flow[0].name, sizeof homey_state.flow[0].name, "Screensaver uit");
+        homey_unlock();
+        for (int k = 0; k < TL_SLOTS; k++) tl_set(k, "");
+        pump(60);
+        const layout_tile_t * lt = layout_find(LT_LIGHTS);
+        DTT(lt && lt->visible, "the layout has an Apparaten tile");
+        tl_src_t fs = tl_parse("hf:f1"), ls = tl_parse("hy:lamp");
+        char nm[64]; int on = 0;
+        DTT(fs.kind == TL_HYF && tl_is_run(&fs) && tl_status(&fs, nm, sizeof nm, &on) && !strcmp(nm, "Screensaver uit"),
+            "a Homey flow: a Start place with the flow's name");
+        DTT(ls.kind == TL_HY && !tl_is_run(&ls) && tl_status(&ls, nm, sizeof nm, &on) && on, "the Homey lamp: an on / off place, on");
+        char r2[80]; tl_ref(&fs, r2, sizeof r2);
+        DTT(!strcmp(r2, "hf:f1"), "the flow's reference round-trips");
+        /* the Apparaten screen: a + per device, a tap puts it on the tile */
+        lv_obj_t * hub = screen_devices_create();
+        lv_scr_load(hub); pump(40);
+        lv_obj_t * lamp_name = ect_find_label(hub, "Lamp keuken");
+        lv_obj_t * row = lamp_name ? lv_obj_get_parent(lamp_name) : NULL;
+        lv_obj_t * plus = NULL;
+        for (uint32_t k = 0; row && k < lv_obj_get_child_cnt(row); k++) {
+            lv_obj_t * c = lv_obj_get_child(row, (int32_t)k);
+            if (lv_obj_check_type(c, &lv_btn_class) && lv_obj_get_child_cnt(c) == 1 &&
+                !strcmp(lv_label_get_text(lv_obj_get_child(c, 0)), LV_SYMBOL_PLUS)) plus = c;
+        }
+        DTT(plus != NULL, "Apparaten screen: the lamp's row has a + button");
+        if (plus) { lv_event_send(plus, LV_EVENT_CLICKED, NULL); pump(5); }
+        DTT(tl_slot_of("hy:lamp") == 0, "a tap on +: the lamp is on the tile's first place");
+        DTT(plus && !strcmp(lv_label_get_text(lv_obj_get_child(plus, 0)), "1"), "the button shows its place number (1)");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/devices_hub.ppm", dir); dump_ppm(p); }
+        if (plus) { lv_event_send(plus, LV_EVENT_CLICKED, NULL); pump(5); }
+        DTT(tl_slot_of("hy:lamp") < 0, "a tap on the number: off the tile again");
+        /* on the tile: the lamp ON, the flow START */
+        tl_set(0, "hy:lamp");
+        tl_set(1, "hf:f1");
+        lv_scr_load(screen_home_create()); pump(80);
+        DTT(ect_find_label(lv_scr_act(), tr("START", "RUN")) != NULL, "the tile: the flow has a START button");
+        DTT(ect_find_label(lv_scr_act(), "Screensaver uit") != NULL && ect_find_label(lv_scr_act(), "Lamp keuken") != NULL,
+            "the tile shows the lamp and the flow by name");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/devices_tile.ppm", dir); dump_ppm(p); }
+#undef DTT
+        printf("[devices-tile] %s\n", fail ? "FAILED" : "all ok");
         return fail ? 1 : 0;
     }
 

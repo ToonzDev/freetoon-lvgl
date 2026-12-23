@@ -149,6 +149,9 @@ jobs:
       - name: Home page button (ASan)
         # the number next to the page dots: a tap goes to the next page, from the last back to the first
         run: TOONUI_DATA_DIR="$(mktemp -d)" SIM_ANIM=0 lvgl_ui_recovered/build-sim-asan/toonui-sim-asan page-btn-test
+      - name: Apparaten tile (ASan)
+        # Homey flows as Start places, the + in the Apparaten screen puts a device on the tile and takes it off
+        run: for l in nl en; do TOONUI_DATA_DIR="$(mktemp -d)" SIM_ANIM=0 SIM_LANG=$l lvgl_ui_recovered/build-sim-asan/toonui-sim-asan devices-tile-test; done
       - name: Layout editors self-test (ASan)
         # home and dim editor driven with taps: steps and jumps, Formaat, trash can, tabs, one editing session over
         # both editors, the close popup, Opslaan grey or not, Kies app and "Geen app gekozen"

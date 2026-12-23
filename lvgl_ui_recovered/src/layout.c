@@ -479,7 +479,7 @@ const char * layout_type_name(int type) {
         case LT_VENT:        return tr("Ventilatie", "Ventilation");
         case LT_FAMILY:      return tr("Familie", "Family");
         case LT_WASTE:       return tr("Afval", "Waste");
-        case LT_LIGHTS:      return tr("Verlichting", "Lighting");
+        case LT_LIGHTS:      return tr("Apparaten", "Devices");     /* lamps, plugs, flows and scenes (was "Verlichting") */
         case LT_SLOT:        return tr("Integratie", "Integration");
         case LT_SONOS:       return "Sonos";
         case LT_RAINFALL:    return tr("Neerslag", "Precipitation");
