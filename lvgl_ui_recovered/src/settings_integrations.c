@@ -43,6 +43,7 @@
 #include "update_modal.h"
 #include "app_updates.h"
 #include "homewizard.h"
+#include "ma_admin.h"         /* ma_get_info */
 #include "rrd_repair.h"
 #include "anim_overlay.h"
 #include "clock_studio.h"
@@ -858,6 +859,15 @@ static const char * src_name(int src) {
         default:                    return tr("Meteradapter", "Meter adapter");
     }
 }
+/* Is there no working meter adapter? From the driver's own list, not from
+ * meter_state.connected: that one is also set by the HomeWizard's readings
+ * (appliance recognition). Before the first answer: not known, so 0. */
+static int adapter_missing(void) {
+    ma_info_t in;
+    ma_get_info(&in);
+    for (int i = 0; i < in.n; i++) if (in.dev[i].dev_status == 2) return 0;
+    return in.seq > 0;
+}
 /* Is this source set up for this value? */
 static int src_usable(int val, int src) {
     switch (src) {
@@ -932,13 +942,15 @@ void open_sources_modal(lv_event_t * e) {
     ui_form_cols(&f, 3);
     const char * const head[3] = { tr("STROOM NU", "POWER NOW"), tr("STROOMMETER", "ELECTRICITY METER"), "GAS" };
     for (int v = 0; v < 3; v++) {
-        char opts[128]; size_t o = 0;
+        char opts[160]; size_t o = 0;
         int cur = *src_setting(v), sel = 0;
         g_srcv[v].n = 0;
         for (int k = 0; k <= 4; k++) {                 /* 0 = automatic, else 1 + the source */
             if (k && k != cur && !src_usable(v, k - 1)) continue;
             o += (size_t)snprintf(opts + o, sizeof opts - o, "%s%s", o ? "\n" : "",
-                                  k ? src_name(k - 1) : tr("Automatisch", "Automatic"));
+                                  !k ? tr("Automatisch", "Automatic") :
+                                  k - 1 == ENERGY_SRC_ADAPTER && adapter_missing() ?
+                                      "Adapter (offline)" : src_name(k - 1));
             if (k == cur) sel = g_srcv[v].n;
             g_srcv[v].opt[g_srcv[v].n++] = k;
         }

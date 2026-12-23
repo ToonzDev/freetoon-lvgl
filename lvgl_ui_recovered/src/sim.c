@@ -3996,6 +3996,27 @@ static int sim_formstest(const char * dir) {
         fo_check(lv_dropdown_get_option_cnt(dp) == 4 && lv_dropdown_get_selected(dp) == 3, "the chosen source stays listed when it is switched off", "sources");
         lv_dropdown_set_selected(dp, 0); lv_event_send(dp, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
         fo_check(settings.src_power == 0, "back to automatic", "sources");
+        {   /* the adapter is marked in the list when there is no working one */
+            ma_info_t was, in; char t[64];
+            ma_get_info(&was);
+            memset(&in, 0, sizeof in);
+            in.n = 1; in.dev[0].dev_status = 2; ma_own_set_info(&in);
+            settings.src_gas = 1;
+            fo_open(open_sources_modal);
+            lv_dropdown_get_selected_str(settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 0), t, sizeof t);
+            fo_check(!strcmp(t, tr("Meteradapter", "Meter adapter")), "a connected adapter has its plain name", "sources");
+            in.dev[0].dev_status = 1; ma_own_set_info(&in);
+            fo_open(open_sources_modal);
+            lv_dropdown_get_selected_str(settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 0), t, sizeof t);
+            fo_check(!strcmp(t, "Adapter (offline)"), "an adapter that is not connected is marked", "sources");
+            in.n = 0; memset(in.dev, 0, sizeof in.dev); ma_own_set_info(&in);
+            fo_open(open_sources_modal);
+            lv_dropdown_get_selected_str(settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 0), t, sizeof t);
+            fo_check(!strcmp(t, "Adapter (offline)"), "no adapter at all is marked too", "sources");
+            fo_layout("sources"); fo_cut_check("sources");
+            if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sources_noadapter.ppm", dir); dump_ppm(p); }
+            settings.src_gas = 0; ma_own_set_info(&was);
+        }
         if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sources.ppm", dir); dump_ppm(p); }
         screen_settings_close_modals(); pump(20);
         settings = keep; settings_save();
