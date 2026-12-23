@@ -369,11 +369,17 @@ button at the left and the "go" button at the right.
 **Stijl en besturingssysteem** (21 Dec 2026, changed 23 Dec; tile "Stijl en systeem"): three cards, each with a screenshot,
 a chip in its corner that says whose software it is (freetoon for Tegel-stijl and Oude Toon-stijl, Eneco for the original
 Toon screen, ReToon on ReToon), the name in the middle, and under it "huidige keuze" (the standard button's shape in green,
-nothing to press) or the standard button "Kies dit scherm". Under the cards: a block **Besturingssysteem** (Eneco original or
-ReToon, one line of text) and a block **Toon keuzescherm bij het opstarten** (a switch and one line that says what happens
+nothing to press) or the standard button "Kies dit scherm"; the frame of the current card is an outline, not a border (a
+border moved the buttons 3 px out of line with the other cards). Under the cards: a block **Besturingssysteem op deze
+Toon** (a green box with a check mark says which one runs, "Eneco (Originele Toon) draait nu" or "ReToon (beta) draait nu";
+next to it one standard button starts the other: "Start ReToon (beta)" or "Terug naar Eneco (Originele Toon)"; no text under
+it) and a block **Toon keuzescherm bij het opstarten** (a switch and one line that says what happens
 at start-up, with the name of the current style; not shown on ReToon). The window never scrolls, also not with all three
 blocks on a Toon 1 (formstest checks it). The style popups are the ones the Scherm window had ("Ga naar Oude Toon-stijl?").
-The same screenshots are in the boot picker (`bootpick.c`): one set, made by `tools/gen_ui_thumbs.py` from
+The same screenshots are in the boot picker (`bootpick.c`, "Keuze scherm-stijl"): each card has the chip and, under it, a
+standard button "Start <style>" (the card and the button both start it); the line under the title says "Tegel-stijl start over
+7 seconden" ("1 seconde" for the last one) and after a tap "<style> start nu"; the card that starts by itself has a frame, a
+lit button, the label "Vorige keuze" and the countdown bar. One set of pictures, used by both: one set, made by `tools/gen_ui_thumbs.py` from
 `docs/ui-polish/thumbs/` into `ui_thumbs.c` (indexed images, 214x126 on a Toon 1, about 27 KB each); LVGL cannot zoom them,
 so the window shows them at full size. The name is "keuzescherm" everywhere, not "kiezer" or "boot picker".
 
