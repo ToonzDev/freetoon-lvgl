@@ -134,9 +134,9 @@ static void hl(lv_obj_t * b, int on) {
  * names are the same as in that window. */
 typedef struct { int pick; const lv_img_dsc_t * img; uint32_t bg; } bp_card_t;
 static const bp_card_t bp_cards[3] = {
-    { PICK_FREETOON,       &ui_thumb_big_tegel, 0x2a4060 },
-    { PICK_FREETOON_STOCK, &ui_thumb_big_oud,   0x35506e },
-    { PICK_QTGUI,          &ui_thumb_big_orig,  0x483a2a },
+    { PICK_FREETOON,       &ui_thumb_tegel, 0x2a4060 },
+    { PICK_FREETOON_STOCK, &ui_thumb_oud,   0x35506e },
+    { PICK_QTGUI,          &ui_thumb_orig,  0x483a2a },
 };
 
 static const char * bp_card_name(int i) {
