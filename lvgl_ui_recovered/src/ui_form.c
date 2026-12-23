@@ -730,7 +730,7 @@ void ui_form_modes_set(lv_obj_t * m, int sel) {
 
 lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const char * const * names, int n, int sel,
                           lv_event_cb_t cb, void * ud) {
-    const int BH = 38, BG = 6;
+    const int BH = UI_FORM_BTN_H, BG = 6;                       /* the standard button height (STYLEGUIDE 9.1 rule 10) */
     const int LH = (label && label[0]) ? 24 : 0;                 /* no label: no room for one */
     int x, w;
     if (n > 8) n = 8;
