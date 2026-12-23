@@ -631,7 +631,7 @@ void open_integrations_modal(lv_event_t * e) {
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    int y = 70;
+    int y = DISP_VER < 600 ? 79 : 70;     /* Toon 1: panel_row keeps the first row clear of the title; start there, so the gaps are equal */
 
     lv_obj_t * r;
     r = panel_row(p, y, tr("Energiebron", "Energy source"), NULL);
