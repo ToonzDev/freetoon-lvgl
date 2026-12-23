@@ -165,9 +165,48 @@ zwave_start
 # over FreeToon's screen
 echo 0 > /sys/class/vtconsole/vtcon1/bind 2>/dev/null
 
+# Crash-loop guard, as ui_launcher.sh has on the original software (#130): three
+# exits within 120 s each is a FreeToon that does not start. Then first the
+# previous version, when install.sh kept one that worked (/mnt/data/toonui.prev;
+# toonui tells the user at its next start); when there is none, or that one does
+# not start either, back to ReToon's own screen (the same way as "Terug naar
+# ReToon"). The next boot tries FreeToon again. An intentional restart of
+# toonui (its marker /var/volatile/tmp/toonui_restart) does not count.
+FAILS=0
+rollback_toonui() {
+    p=/mnt/data/toonui.prev
+    [ -f "$p" ] || return 1
+    if cmp -s "$FT" "$p"; then rm -f "$p"; return 1; fi
+    failed=$(head -n 1 /mnt/data/toonui.tag 2>/dev/null)
+    mv -f "$p" "$FT" || return 1
+    chmod 755 "$FT"
+    echo "$failed" > /mnt/data/toonui_rollback
+    rm -f /mnt/data/toonui.tag
+    sync
+    echo "$(date) toonui crash-looped: the previous version put back${failed:+ ($failed failed)}" >> "$LOG"
+    return 0
+}
 while [ ! -e "$MARK" ]; do
+    started=$(date +%s)
     "$FT" >> "$LOG" 2>&1
-    [ -e "$MARK" ] || sleep 2
+    [ -e "$MARK" ] && break
+    if [ -f /var/volatile/tmp/toonui_restart ]; then
+        rm -f /var/volatile/tmp/toonui_restart
+        FAILS=0
+    elif [ $(( $(date +%s) - started )) -lt 120 ]; then
+        FAILS=$((FAILS + 1))
+    else
+        FAILS=0
+    fi
+    if [ "$FAILS" -ge 3 ]; then
+        FAILS=0
+        if ! rollback_toonui; then
+            echo "$(date) toonui crash-looped and there is no previous version that works: back to ReToon's screen" >> "$LOG"
+            touch "$MARK"
+            break
+        fi
+    fi
+    sleep 2
 done
 
 # Back to ReToon: stop the apps (their respawn loops end on the marker),

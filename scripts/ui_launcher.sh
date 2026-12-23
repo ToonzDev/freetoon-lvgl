@@ -417,6 +417,25 @@ if [ -f "$RESTART_MARK" ]; then
     export TOONUI_WARM_RESTART=1
     log "intentional UI restart (marker) — crash counter reset"
 fi
+# Before giving up on FreeToon: the previous version, when install.sh kept one that worked
+# (/mnt/data/toonui.prev, #130). It replaces the failing one (so a second crash loop goes on
+# to qt-gui below); toonui tells the user at its next start (toonui_rollback, toonui_good.c).
+rollback_toonui() {
+    _prev=/mnt/data/toonui.prev
+    [ -f "$_prev" ] || return 1
+    if cmp -s "$TOONUI" "$_prev"; then rm -f "$_prev"; return 1; fi   # the same binary: nothing to go back to
+    _failed=$(head -n 1 /mnt/data/toonui.tag 2>/dev/null || true)
+    mv -f "$_prev" "$TOONUI" || return 1
+    chmod 755 "$TOONUI" 2>/dev/null || true
+    echo "$_failed" > /mnt/data/toonui_rollback
+    rm -f /mnt/data/toonui.tag
+    sync
+    log "toonui crash-looped ($fails fast exits): the previous version put back${_failed:+ ($_failed failed)}"
+    return 0
+}
+if [ "$fails" -ge "$FAIL_LIMIT" ] && [ "$CHOICE" != "qt-gui" ] && rollback_toonui; then
+    fails=0
+fi
 if [ "$fails" -ge "$FAIL_LIMIT" ] && have_qtgui && [ "$CHOICE" != "qt-gui" ]; then
     log "toonui crash-looped ($fails fast exits) → forcing qt-gui fallback"
     : > "$FAILF"     # reset so a later manual switch back to freetoon works

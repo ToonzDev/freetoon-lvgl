@@ -6,6 +6,7 @@
 #include "platform.h"
 #include "retoon_bridge.h"
 #include "msgstore.h"
+#include "toonui_good.h"
 #include "lvgl/lvgl.h"
 #include "fbdev.h"   /* vendored copy: Toon 1 RGB565 mode, video cutout, pan reset (not the submodule's) */
 #include "lv_drivers/indev/evdev.h"
@@ -262,6 +263,7 @@ int main(int argc, char** argv) {
         if (retoon_bridge_start() != 0) fprintf(stderr, "[main] retoon_bridge_start failed\n");
     }
     msgstore_start();               /* ReToon: the Inbox from FreeToon's own file (msgstore.h) */
+    toonui_good_start();            /* report a rollback by the crash guard; mark this version good after 150 s (#130) */
     /* Network, cloud & local smart home integrations — started only when configured and enabled */
     if (settings.enable_vent && settings.vent_host[0]) {
         if (vent_start() != 0) fprintf(stderr, "[main] vent_start failed\n");

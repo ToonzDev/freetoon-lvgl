@@ -717,7 +717,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | Probleem | Wat te doen |
 |---|---|
 | Het scherm reageert niet meer | **Instellingen → UI herstarten**, of houd de Toon even zonder stroom |
-| FreeToon start niet | Na drie mislukte starts schakelt de Toon zelf terug naar de Eneco-interface. Je kunt ook in de bootkiezer **Stock qt-gui** kiezen. |
+| FreeToon start niet | Start een nieuwe versie drie keer achter elkaar niet goed op, dan zet de Toon zelf de vorige versie terug die wel werkte. Je krijgt daarover een bericht in de inbox, en die nieuwe versie wordt bij **Updates** overgeslagen. Lukt ook dat niet (of is er geen vorige versie), dan schakelt de Toon terug naar de Eneco-interface (op ReToon: naar het ReToon-scherm). Je kunt ook in de bootkiezer **Stock qt-gui** kiezen. |
 | Er staat "--" op een tegel | De bron geeft geen gegevens. Controleer het IP-adres en, bij HomeWizard, of de **Lokale API** aan staat. Zie de log via `http://<toon>:10081/logs`. |
 | Een vraag op het forum | Stuur het diagnoserapport mee: `http://<toon>:10081/diag` (er staan geen wachtwoorden in) |
 | Problemen met de ketel | Op de pagina `/logs` kun je een **ketel-log** starten. Die legt 60 minuten de communicatie met de ketel vast, zie [/logs](#logs-logboeken-en-hulp-bij-problemen). |
