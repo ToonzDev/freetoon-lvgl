@@ -510,7 +510,7 @@ static void build_meter_rows(const ma_info_t * inf) {
         lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(dot, lv_color_hex(col), 0);
         lv_obj_align(dot, LV_ALIGN_TOP_LEFT, SX(UI_FORM_PAD), SY(17) - SX(6));
-        const int tx = UI_FORM_PAD + 22, bw = 130 + 12 + 150 + UI_FORM_PAD;
+        const int tx = UI_FORM_PAD + 22, bw = 130 + 12 + 50 + UI_FORM_PAD;
         char name[64];
         if (d->ident[0]) snprintf(name, sizeof name, "%s", d->ident);
         else snprintf(name, sizeof name, tr("Meteradapter %d", "Meter adapter %d"), i + 1);
@@ -561,10 +561,10 @@ static void build_meter_rows(const ma_info_t * inf) {
         lv_label_set_long_mode(ml, LV_LABEL_LONG_DOT);
         lv_label_set_text(ml, m);
         lv_obj_align(ml, LV_ALIGN_TOP_LEFT, SX(tx), SY(56));
-        lv_obj_t * br = c_btn(c, tr("Verwijderen", "Remove"), 150, UI_BAD_BG, on_c_remove, c_muuid[i]);
+        lv_obj_t * br = c_btn(c, LV_SYMBOL_TRASH, 50, UI_BAD_BG, on_c_remove, c_muuid[i]);   /* the red bin, as in the lists */
         lv_obj_align(br, LV_ALIGN_RIGHT_MID, -SX(UI_FORM_PAD), 0);
         lv_obj_t * bm = c_btn(c, tr("Meters", "Meters"), 130, UI_FORM_BTN_SEC, on_c_meters, c_muuid[i]);
-        lv_obj_align(bm, LV_ALIGN_RIGHT_MID, -SX(UI_FORM_PAD + 150 + 12), 0);
+        lv_obj_align(bm, LV_ALIGN_RIGHT_MID, -SX(UI_FORM_PAD + 50 + 12), 0);
     }
 }
 

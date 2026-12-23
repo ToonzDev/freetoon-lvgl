@@ -56,7 +56,7 @@ static int  g_verify_force;      /* F_REM_VERIFY after a force remove (vs exclus
 static time_t g_busy_since;
 static char g_uuid[48];          /* adapter being removed / configured */
 static char g_name[48];
-static lv_obj_t * ov, * ov_title, * ov_body, * ov_status, * ov_btn[3], * ov_btn_lbl[3], * ov_rows;
+static lv_obj_t * ov, * ov_card, * ov_title, * ov_body, * ov_status, * ov_btn[3], * ov_btn_lbl[3], * ov_rows;
 
 static void flow_set(int f);
 
@@ -529,6 +529,24 @@ static void ov_text(const char * title, const char * body, const char * status, 
 
 static ma_admin_t g_res;   /* last admin result shown */
 
+/* The popup: near full screen for the meter choice and the pulse step (rows, a keypad), the size of the
+ * Z-Wave popups for the steps that are only text and buttons (add, remove, reset, results). */
+static void ov_size(int big) {
+    if (!ov_card) return;
+    const int w = big ? DISP_HOR - SX(80) : SX(700), h = big ? DISP_VER - SY(60) : SY(330);
+    const int bw = big ? SX(200) : SX(190);
+    lv_obj_set_size(ov_card, w, h);
+    lv_obj_center(ov_card);
+    lv_obj_set_width(ov_body, w - 36);
+    lv_obj_set_width(ov_status, w - 36);
+    lv_obj_set_style_text_font(ov_title, SF(big ? 24 : 22), 0);
+    for (int i = 0; i < 3; i++) lv_obj_set_width(ov_btn[i], i == 0 && big ? SX(260) : bw);
+    lv_obj_align(ov_btn[0], LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    lv_obj_align(ov_btn[1], LV_ALIGN_BOTTOM_RIGHT, big ? -SX(280) : -(bw + SX(14)), 0);
+    lv_obj_align(ov_btn[2], LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_align(ov_status, LV_ALIGN_BOTTOM_LEFT, 0, big ? SY(-62) : SY(-64));
+}
+
 static int g_launched;           /* opened for one flow from Aansluitingen: back there when it ends */
 static void (*g_done)(void);  /* the caller, when a launched flow ends */
 static void call_done(void) { void (*d)(void) = g_done; g_done = NULL; if (d) d(); }
@@ -545,6 +563,14 @@ static void flow_set(int f) {
     if (ov_rows) lv_obj_align(ov_rows, LV_ALIGN_TOP_LEFT, 0, f == F_CFG_PULSE ? SY(120) : SY(84));
     if (f == F_NONE) { lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_clear_flag(ov, LV_OBJ_FLAG_HIDDEN);
+    ov_size(f == F_CFG_LOADING || f == F_CFG_EDIT || f == F_CFG_SAVING || f == F_CFG_PULSE || f == F_CFG_PSAVING);
+    /* the "do it" button is red where it removes (Verwijderen, Geforceerd, Resetten), else green; the middle one
+     * ("Niet bij de hand", "Geforceerd") is then the secondary blue */
+    int rem = f == F_REM_INTRO || f == F_REM_RESULT || f == F_FORCE_CONFIRM;
+    lv_obj_set_style_bg_color(ov_btn[0], lv_color_hex(rem ? UI_BAD_BG : UI_OK_BG), 0);
+    lv_obj_set_style_bg_color(ov_btn[1], lv_color_hex(rem ? 0x2a4060 : UI_BAD_BG), 0);
+    /* opened for one flow from Aansluitingen: the page behind is not the one the user came from, keep it dark */
+    lv_obj_set_style_bg_opa(ov, g_launched ? LV_OPA_90 : LV_OPA_70, 0);
     lv_obj_add_flag(ov_rows, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(ov_body, LV_OBJ_FLAG_HIDDEN);
     const char * T_ADD = tr("Meteradapter toevoegen", "Add meter adapter");
@@ -909,9 +935,9 @@ void screen_meteradapters_flow(int kind, const char * uuid, void (*done)(void)) 
         for (int i = 0; i < inf.n; i++)
             if (!strcmp(inf.dev[i].uuid, uuid)) snprintf(g_name, sizeof g_name, "%s", inf.dev[i].ident);
     }
+    g_launched = 1;
     flow_set(kind == MA_FLOW_ADD ? F_ADD_INTRO : kind == MA_FLOW_METERS ? F_CFG_LOADING :
              F_REM_INTRO);                         /* MA_FLOW_REMOVE, and MA_FLOW_RESET with no uuid */
-    g_launched = 1;
 }
 static void on_reset(lv_event_t * e) { (void)e; g_uuid[0] = 0; g_name[0] = 0; flow_set(F_REM_INTRO); }
 static void on_scr_event(lv_event_t * e) {
@@ -965,6 +991,7 @@ lv_obj_t * screen_meteradapters_create(void) {
     lv_obj_set_style_radius(ov, 0, 0);
     lv_obj_clear_flag(ov, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t * card = lv_obj_create(ov);
+    ov_card = card;
     lv_obj_set_size(card, DISP_HOR - SX(80), DISP_VER - SY(60));
     lv_obj_center(card);
     lv_obj_set_style_bg_color(card, lv_color_hex(THEME_CARD_BG), 0);
