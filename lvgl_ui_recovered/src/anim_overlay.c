@@ -648,6 +648,9 @@ static void spawn_heart(particle_t * p, int stagger) {
     lv_obj_clear_flag(p->cont, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* Catching up (anim_timer_tick): when the last step ran, and the time not stepped yet (ms). */
+static uint32_t s_step_last = 0, s_step_debt = 0;
+
 static void anim_timer_tick(lv_timer_t * timer) {
     (void)timer;
     if (s_current_effect == ANIM_EFFECT_NONE) return;
@@ -697,6 +700,16 @@ static void anim_timer_tick(lv_timer_t * timer) {
     int steps = ui_is_dimmed() ? DIM_STEPS : 1;
     uint32_t period = (uint32_t)(TICK_MS * steps);
     if (s_timer && s_timer->period != period) lv_timer_set_period(s_timer, period);
+    /* A late frame (a Toon 1 busy drawing Kerstman): take the steps of the time that passed, up
+     * to three times as many, so everything keeps its speed (a little less smooth) instead of
+     * slowing down. More late than that (a stall): the rest is dropped. */
+    uint32_t el = s_step_last ? now - s_step_last : period;
+    s_step_last = now;
+    s_step_debt += el;
+    uint32_t due = s_step_debt / (uint32_t)TICK_MS;
+    if (due > 3u * (uint32_t)steps) { due = 3u * (uint32_t)steps; s_step_debt = 0; }
+    else s_step_debt -= due * (uint32_t)TICK_MS;
+    steps = (int)due;
     s_frame_areas = 0;           /* fireworks and snow: dirty areas of this one frame */
     for (int k = 0; k < steps && s_current_effect != ANIM_EFFECT_NONE; k++) anim_step();
 }
@@ -970,6 +983,8 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
         s_stop_tick = lv_tick_get() + (uint32_t)duration_sec * 1000u;
     }
     s_tick_counter = 0;
+    s_step_last = 0;
+    s_step_debt = 0;
 
     time_t now_sec = anim_now();
     struct tm tm_now;
