@@ -88,6 +88,8 @@ int anim_overlay_xmas_obstacle(int i, int box[4]);
 /* For tests: Santa passes started and presents dropped so far, whether the team flies now, and its box
  * (x1, y1, x2, y2; 0 when not flying). Christmas and Santa effects only, 0 otherwise. */
 void anim_overlay_santa_stats(int * passes, int * gifts, int * flying, int box[4]);
+/* For tests: how often a present bounced on a text, button or picture so far. */
+int anim_overlay_santa_bounces(void);
 
 /* Periodic check for seasonal dates (Sinterklaas, New Year, winter snow, etc.) */
 void anim_overlay_check_seasonal(void);

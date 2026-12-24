@@ -3,8 +3,11 @@
  *
  * - Many small dots fall to the bottom of the screen.
  * - Where a dot lands on the top of something visible, it now and then stays lying: on a text
- *   (the top of its letters), a button, a picture, and - not on the dim screen, where the tiles
- *   cannot be seen - the top of a tile. Most dots fall on, so it keeps snowing.
+ *   (the top of its letters; each line of a text of several lines), a button, a picture, and -
+ *   not on the dim screen, where the tiles cannot be seen - the top of a tile. Most dots fall on,
+ *   so it keeps snowing. Small text, or a line under another one, only gets a thin layer, no
+ *   higher than the room above its letters: it never covers the line above, and when the layer
+ *   is full the dots fall on (it does not break up).
  * - A pile grows in small cells and spreads a little to the sides. When a cell gets too high
  *   (a good deal higher than before), the pile breaks up into many small white dots that swirl
  *   down, faster than the normal snow, and out of the screen; a new pile can start there. When
@@ -25,8 +28,8 @@
 #define SN_BATCH    14
 #endif
 #define SN_AREAS    26                  /* dirty areas per frame, at most (LVGL keeps 32) */
-#define SN_SURF     40
-#define SN_CELLS    1400                /* pile cells for the whole screen */
+#define SN_SURF     80                  /* 40 were full before the last tiles of a busy home screen */
+#define SN_CELLS    2400                /* pile cells for the whole screen */
 #define SN_CELL     GLU(4)              /* a pile cell is this wide */
 #define SN_HMAX     GLU(18)             /* a cell this high: the pile breaks up and falls */
 #define SN_TOTAL    (DISP_HOR * 8)      /* snow lying on the whole screen, at most (sum of cell heights) */
@@ -37,7 +40,7 @@
 #endif
 #define SN_STICK    3                   /* a landing dot stays lying 1 in SN_STICK times */
 
-typedef struct { int16_t x1, x2, y; uint16_t c0, nc; uint8_t keep, tile; } sn_surf_t;
+typedef struct { int16_t x1, x2, y; uint16_t c0, nc; uint8_t keep, tile, hmax; } sn_surf_t;   /* hmax: its pile at most */
 typedef struct { int16_t x, y; int8_t vx; uint8_t vy, sz, used; } sn_spark_t;
 
 static int16_t s_sn_x[SN_DOTS], s_sn_y[SN_DOTS];
@@ -79,7 +82,7 @@ static void sn_dirty(int x1, int y1, int x2, int y2) {
 }
 
 /* ---- the things snow can lie on ---- */
-static void sn_add_surf(int x1, int x2, int y, int tile) {
+static void sn_add_surf_h(int x1, int x2, int y, int tile, int hmax) {
     if (s_sn_nsurf >= SN_SURF || y < GLU(6) || y >= DISP_VER - GLU(4)) return;
     if (x1 < 0) x1 = 0;
     if (x2 >= DISP_HOR) x2 = DISP_HOR - 1;
@@ -88,7 +91,10 @@ static void sn_add_surf(int x1, int x2, int y, int tile) {
     sn_surf_t * s = &s_sn_surf[s_sn_nsurf++];
     s->x1 = (int16_t)x1; s->x2 = (int16_t)(x1 + nc * SN_CELL - 1); s->y = (int16_t)y;
     s->nc = (uint16_t)nc; s->c0 = 0; s->keep = 0; s->tile = (uint8_t)tile;
+    s->hmax = (uint8_t)(hmax < SN_HMAX ? hmax : SN_HMAX);
 }
+
+static void sn_add_surf(int x1, int x2, int y, int tile) { sn_add_surf_h(x1, x2, y, tile, SN_HMAX); }
 
 /* ---- where a picture really has ink: its empty edges carry no snow ---- */
 typedef struct { const void * src; const uint8_t * data; int16_t top, x1, x2; } sn_ink_t;
@@ -157,21 +163,45 @@ static void sn_collect(lv_obj_t * parent, int depth, int dim) {
         if (lv_obj_check_type(o, &lv_label_class)) {
             const char * t = lv_label_get_text(o);
             const lv_font_t * f = lv_obj_get_style_text_font(o, LV_PART_MAIN);
-            if (!t || !t[0] || !f || strchr(t, '\n')) continue;
-            lv_point_t sz;
-            lv_txt_get_size(&sz, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            lv_area_t c;
-            lv_obj_get_content_coords(o, &c);
-            int cw = lv_area_get_width(&c), x0 = c.x1;
-            if (sz.x < cw) {
-                lv_text_align_t al = lv_obj_get_style_text_align(o, LV_PART_MAIN);
-                if (al == LV_TEXT_ALIGN_CENTER) x0 += (cw - sz.x) / 2;
-                else if (al == LV_TEXT_ALIGN_RIGHT) x0 += cw - sz.x;
-            } else sz.x = (lv_coord_t)cw;
+            if (!t || !t[0] || !f) continue;
             lv_font_glyph_dsc_t g;                               /* the top of a digit or capital */
             int cap = lv_font_get_glyph_dsc(f, &g, '0', 0) ? g.box_h : f->line_height * 7 / 10;
-            int top = c.y1 + (f->line_height - f->base_line) - cap;
-            if (cap >= GLU(12)) sn_add_surf(x0 + GLU(2), x0 + sz.x - GLU(2), top, 0);
+            if (cap < GLU(8)) continue;
+            lv_area_t c;
+            lv_obj_get_content_coords(o, &c);
+            int cw = lv_area_get_width(&c), lh = f->line_height;
+            int ls = lv_obj_get_style_text_line_space(o, LV_PART_MAIN);
+            int multi = strchr(t, '\n') != NULL;
+            /* big text on one line: a full pile; smaller text or lines under each other: a thin layer,
+             * the room above the letters (and half the descenders of a line above) */
+            int hmax = SN_HMAX;
+            if (multi || cap < GLU(12)) {
+                hmax = (lh - f->base_line - cap) + ls + f->base_line / 2;
+                if (hmax < GLU(3)) hmax = GLU(3);
+                if (hmax > GLU(8)) hmax = GLU(8);
+            }
+            lv_text_align_t al = lv_obj_get_style_text_align(o, LV_PART_MAIN);
+            const char * p = t;
+            for (int line = 0; line < 8; line++) {               /* each line its own surface */
+                const char * e = strchr(p, '\n');
+                int len = e ? (int)(e - p) : (int)strlen(p);
+                int y0 = c.y1 + line * (lh + ls);
+                if (y0 + lh > c.y2 + 1 && line > 0) break;       /* clipped off the label */
+                if (len > 0) {
+                    char buf[96];
+                    if (len > (int)sizeof buf - 1) len = (int)sizeof buf - 1;
+                    memcpy(buf, p, (size_t)len);
+                    buf[len] = 0;
+                    lv_point_t sz;
+                    lv_txt_get_size(&sz, buf, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+                    int w = sz.x < cw ? sz.x : cw, x0 = c.x1;
+                    if (al == LV_TEXT_ALIGN_CENTER) x0 += (cw - w) / 2;
+                    else if (al == LV_TEXT_ALIGN_RIGHT) x0 += cw - w;
+                    sn_add_surf_h(x0 + GLU(2), x0 + w - GLU(2), y0 + (lh - f->base_line) - cap, 0, hmax);
+                }
+                if (!e) break;
+                p = e + 1;
+            }
         } else if (lv_obj_check_type(o, &lv_img_class)) {
             if (w >= GLU(24) && w < DISP_HOR / 2) sn_img_surface(o, &a);
         } else if (lv_obj_check_type(o, &lv_switch_class) ||
@@ -313,6 +343,7 @@ static int sn_land(int x, int oy, int ny) {
         if (!(oy < ytop && ny >= ytop)) continue;
         if (sn_rand() % (uint32_t)s_sn_stick) return 0;        /* most fall on */
         if (s_sn_total >= SN_TOTAL) return 0;                  /* enough snow lying: keep it readable */
+        if (s->hmax < SN_HMAX && s_sn_h[s->c0 + c] + 2 > s->hmax) return 0;   /* a thin layer that is full */
         uint8_t * h = &s_sn_h[s->c0];
         /* A dot lands as a small heap: the cell gets the most, its neighbours a little. Then the
          * heap settles (a cell is never more than 2 px above its neighbour), so the snow lies as
@@ -329,12 +360,15 @@ static int sn_land(int x, int oy, int ny) {
                 if (h[k] > h[k + 1] + 2) { h[k]--; h[k + 1]++; }
                 else if (h[k + 1] > h[k] + 2) { h[k + 1]--; h[k]++; }
             }
+        if (s->hmax < SN_HMAX)                                   /* a thin layer: never above its room */
+            for (int k = lo; k <= hi; k++)
+                if (h[k] > s->hmax) { add -= h[k] - s->hmax; h[k] = s->hmax; }
         s_sn_total += add;
         int top = 0;
         for (int k = lo; k <= hi; k++) if (h[k] > top) top = h[k];
         if (top > s_sn_maxh) s_sn_maxh = top;
         sn_dirty(s->x1 + lo * SN_CELL, s->y - top, s->x1 + (hi + 1) * SN_CELL - 1, s->y - 1);
-        if (top >= SN_HMAX) sn_release(s, 1);
+        if (s->hmax >= SN_HMAX && top >= SN_HMAX) sn_release(s, 1);   /* a thin layer never breaks up */
         return 1;
     }
     return 0;
@@ -415,7 +449,7 @@ static void sn_step(void) {
     /* LVGL keeps 32 dirty areas; each moving big flake takes two. The snow gets what is left. */
     int flakes = 0;
     for (int i = 0; i < MAX_PARTICLES; i++) flakes += s_particles[i].active;
-    s_sn_budget = 30 - 2 * flakes;
+    s_sn_budget = 30 - 2 * flakes - sa_dirty_areas();        /* and what Santa marks (anim_santa.inc) */
     if (s_sn_budget > SN_AREAS) s_sn_budget = SN_AREAS;
     if (s_sn_budget < 2) s_sn_budget = 2;
     s_sn_budget--;                                          /* one is kept for the box of the rest */

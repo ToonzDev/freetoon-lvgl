@@ -10,10 +10,13 @@
  *   bit later than the one in front of it, and pushes forward and back a little, so a wave runs
  *   along the team; the sleigh follows the last one. The reins are lines that follow them.
  * - Presents: while the sleigh is on the screen, one drops out of the sack every 1.4 to 2.2 s
- *   (up to four a pass) and falls, swaying a little.
+ *   (up to four a pass, two on a Toon 1) and falls. It bounces on the top of the texts, buttons and pictures it
+ *   lands on (the list of the bouncing balls, anim_fun.inc), each time lower, with a push to the
+ *   side; when it hardly bounces any more it slides off the edge and falls on. After 12 s it no
+ *   longer bounces, so none stays behind.
  * - Effect "Kerstman" (ANIM_EFFECT_SANTA): a pass every 3 to 7 s, with a few snowflakes.
- *   Effect "Kerst" (ANIM_EFFECT_CHRISTMAS): Santa flies over the decorations now and then
- *   (the first time after 8 s, then every 2 to 4 minutes).
+ *   Effect "Kerst" (ANIM_EFFECT_CHRISTMAS): Santa flies over the decorations, the first time
+ *   after 8 s, then a pass every 20 s (every 90 s on a Toon 1, which has the snow to draw too).
  *
  * Designs are in half pixels of an 800 px screen (XP() in anim_xmas.inc scales them). */
 
@@ -30,6 +33,11 @@
 #define SA_DEER_PW  136                /* ... 136 x 122 */
 #define SA_DEER_PH  122
 #define SA_WAVE_MS  1400               /* the up and down wave along the team */
+#ifdef TOON1
+#define SA_XMAS_EVERY_MS 90000u        /* Kerst: a pass every 90 s (start to start) */
+#else
+#define SA_XMAS_EVERY_MS 20000u        /* Kerst: a pass every 20 s (start to start) */
+#endif
 #define SA_SWAY_MS  2100               /* the forward and back push */
 static const int SA_DX[SA_DEER] = { 250, 345, 440, 535 };    /* where each reindeer is in the team */
 
@@ -39,16 +47,25 @@ static lv_img_dsc_t * s_sa_box[SA_BOXES];
 static lv_obj_t * s_sa_sleigh = NULL;
 static lv_obj_t * s_sa_deer[SA_DEER];
 static lv_obj_t * s_sa_rein = NULL, * s_sa_trace = NULL;
+/* All of the team in one see-through box: moving the box marks one area to redraw, and the pieces
+ * that move inside it then cost no area of their own (LVGL skips an area inside one it has). The
+ * pieces moved one by one took up to 16 of LVGL's 32 areas per frame; with the snow on top, frames
+ * ran past 32 and LVGL redrew the whole screen (Kerst on a Toon 1). */
+static lv_obj_t * s_sa_team = NULL;
+#define SA_M GLU(12)                   /* the box reaches this far above and below the team: the waves (9, sleigh 6) */
 static lv_point_t s_sa_rein_pts[SA_DEER + 1], s_sa_trace_pts[2];
 static lv_obj_t * s_sa_glow = NULL;                          /* Rudolph's nose */
 static lv_obj_t * s_sa_gift[SA_GIFTS];
 static int s_sa_gift_on[SA_GIFTS];
-static float s_sa_gift_x[SA_GIFTS], s_sa_gift_y[SA_GIFTS], s_sa_gift_vy[SA_GIFTS], s_sa_gift_ph[SA_GIFTS];
+static float s_sa_gift_x[SA_GIFTS], s_sa_gift_y[SA_GIFTS], s_sa_gift_vx[SA_GIFTS], s_sa_gift_vy[SA_GIFTS];
+static int s_sa_gift_w[SA_GIFTS], s_sa_gift_h[SA_GIFTS];
+static uint32_t s_sa_gift_t0[SA_GIFTS];
+#define SA_GIFT_BOUNCE_MS 12000u
 static int s_sa_on = 0, s_sa_flying = 0;
 static int s_sa_deer_shown[SA_DEER];
 static uint32_t s_sa_t0 = 0, s_sa_next = 0, s_sa_next_drop = 0;
 static int s_sa_y0 = 0, s_sa_w = 0, s_sa_h = 0, s_sa_drops = 0, s_sa_x = 0;
-static int s_sa_stat_passes = 0, s_sa_stat_gifts = 0;
+static int s_sa_stat_passes = 0, s_sa_stat_gifts = 0, s_sa_stat_bounces = 0;
 
 /* ---- drawing: design half pixels of the team, less the picture's own origin, to 1/16 pixel ---- */
 static int s_sa_ox = 0, s_sa_oy = 0;
@@ -204,29 +221,34 @@ static lv_img_dsc_t * sa_draw_box(uint32_t box, uint32_t ribbon) {
     return xcv_finish(&c);
 }
 
-static lv_obj_t * sa_img_obj(void) {
-    lv_obj_t * o = lv_img_create(s_overlay);
+static lv_obj_t * sa_img_obj(lv_obj_t * parent) {
+    lv_obj_t * o = lv_img_create(parent);
     lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    if (parent == s_overlay) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);   /* the team's pieces: the box hides them */
     return o;
 }
 
-static lv_obj_t * sa_line_obj(void) {
-    lv_obj_t * o = lv_line_create(s_overlay);
+static lv_obj_t * sa_line_obj(lv_obj_t * parent) {
+    lv_obj_t * o = lv_line_create(parent);
     lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_line_width(o, SA_PX(3) > 1 ? SA_PX(3) : 2, 0);
     lv_obj_set_style_line_color(o, lv_color_hex(0x6b4422), 0);
     lv_obj_set_style_line_rounded(o, true, 0);
-    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
     return o;
 }
 
 static void sa_team_show(int on) {
-    lv_obj_t * all[] = { s_sa_rein, s_sa_trace, s_sa_sleigh, s_sa_deer[0], s_sa_deer[1], s_sa_deer[2], s_sa_deer[3], s_sa_glow };
-    for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++) {
-        if (!all[i]) continue;
-        if (on) lv_obj_clear_flag(all[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(all[i], LV_OBJ_FLAG_HIDDEN);
-    }
+    if (!s_sa_team) return;
+    if (on) lv_obj_clear_flag(s_sa_team, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_sa_team, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* LVGL areas Santa marks per frame now (anim_snow.inc leaves them free): the box's old and new
+ * place while flying, and two per falling present. */
+static int sa_dirty_areas(void) {
+    if (!s_sa_on) return 0;
+    int n = s_sa_flying ? 2 : 0;
+    for (int i = 0; i < SA_GIFTS; i++) n += s_sa_gift_on[i] ? 2 : 0;
+    return n;
 }
 
 static void sa_hide_all(void) {
@@ -257,30 +279,35 @@ static void santa_start(anim_effect_t effect) {
         { 0x2e9e4f, 0xd8262e }, { 0xd8262e, SA_GOLD }, { 0x3f7fe0, 0xf4f4f4 }, { 0x8e44c8, SA_GOLD } };
     for (int i = 0; i < SA_BOXES; i++) s_sa_box[i] = sa_draw_box(BOX[i][0], BOX[i][1]);
     /* made once, in this order: the reins under the sleigh and the reindeer, the presents on top */
-    if (!s_sa_rein) {
-        s_sa_rein = sa_line_obj();
-        s_sa_trace = sa_line_obj();
-        s_sa_sleigh = sa_img_obj();
-        for (int i = 0; i < SA_DEER; i++) s_sa_deer[i] = sa_img_obj();
-        s_sa_glow = lv_obj_create(s_overlay);
+    if (!s_sa_team) {
+        s_sa_team = lv_obj_create(s_overlay);
+        lv_obj_remove_style_all(s_sa_team);
+        lv_obj_clear_flag(s_sa_team, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(s_sa_team, LV_OBJ_FLAG_HIDDEN);
+        s_sa_rein = sa_line_obj(s_sa_team);
+        s_sa_trace = sa_line_obj(s_sa_team);
+        s_sa_sleigh = sa_img_obj(s_sa_team);
+        for (int i = 0; i < SA_DEER; i++) s_sa_deer[i] = sa_img_obj(s_sa_team);
+        s_sa_glow = lv_obj_create(s_sa_team);
         lv_obj_remove_style_all(s_sa_glow);
         lv_obj_clear_flag(s_sa_glow, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_radius(s_sa_glow, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_color(s_sa_glow, lv_color_hex(0xff3030), 0);
-        lv_obj_add_flag(s_sa_glow, LV_OBJ_FLAG_HIDDEN);
-        for (int i = 0; i < SA_GIFTS; i++) s_sa_gift[i] = sa_img_obj();
+        for (int i = 0; i < SA_GIFTS; i++) s_sa_gift[i] = sa_img_obj(s_overlay);
     }
     lv_obj_set_size(s_sa_glow, SA_PX(18), SA_PX(18));
     lv_img_set_src(s_sa_sleigh, s_sa_sleigh_dsc);
     for (int i = 0; i < SA_DEER; i++) s_sa_deer_shown[i] = -1;
     s_sa_w = SA_PX(SA_W);
     s_sa_h = SA_PX(SA_H);
+    lv_obj_set_size(s_sa_team, s_sa_w + GLU(20), s_sa_h + 2 * SA_M);
     sa_hide_all();
     s_sa_on = 1;
     s_sa_flying = 0;
     s_sa_next = effect == ANIM_EFFECT_SANTA ? 300u : 8000u;    /* the tick counter starts again at 0 right after this */
     s_sa_stat_passes = 0;
     s_sa_stat_gifts = 0;
+    s_sa_stat_bounces = 0;
 }
 
 static void sa_pass_begin(uint32_t ms) {
@@ -302,8 +329,11 @@ static void sa_drop_gift(int sx, int sy) {
             s_sa_gift_on[i] = 1;
             s_sa_gift_x[i] = (float)(sx + SA_PX(34));
             s_sa_gift_y[i] = (float)(sy + SA_PX(60));
+            s_sa_gift_vx[i] = 0.8f;                          /* a little of the sleigh's speed */
             s_sa_gift_vy[i] = 0.3f;
-            s_sa_gift_ph[i] = frand(0, (float)(2 * M_PI));
+            s_sa_gift_w[i] = (int)d->header.w;
+            s_sa_gift_h[i] = (int)d->header.h;
+            s_sa_gift_t0[i] = xm_ms();
             lv_img_set_src(s_sa_gift[i], d);
             lv_obj_set_pos(s_sa_gift[i], (lv_coord_t)s_sa_gift_x[i], (lv_coord_t)s_sa_gift_y[i]);
             lv_obj_clear_flag(s_sa_gift[i], LV_OBJ_FLAG_HIDDEN);
@@ -326,16 +356,17 @@ static void sa_team_place(uint32_t t) {
         oy[k] = (int)((float)(k ? GLU(9) : GLU(6)) * sinf(wave - ph));
         ox[k] = k ? (int)((float)GLU(5) * sinf(sway - (float)k * 1.4f)) : 0;
     }
-    lv_obj_set_pos(s_sa_sleigh, x, y + oy[0]);
+    lv_obj_set_pos(s_sa_team, x, y - SA_M);                  /* first the box, then the pieces inside it */
+    lv_obj_set_pos(s_sa_sleigh, 0, SA_M + oy[0]);
     for (int d = 0; d < SA_DEER; d++) {
         int f = (int)(((t / SA_FRAME_MS) + (uint32_t)d) & 1u);
         int rud = d == SA_DEER - 1;
         if (f != s_sa_deer_shown[d]) { lv_img_set_src(s_sa_deer[d], s_sa_deer_dsc[rud][f]); s_sa_deer_shown[d] = f; }
-        lv_obj_set_pos(s_sa_deer[d], x + SA_PX(SA_DX[d] - SA_DEER_X) + ox[d + 1], y + SA_PX(SA_DEER_Y) + oy[d + 1]);
+        lv_obj_set_pos(s_sa_deer[d], SA_PX(SA_DX[d] - SA_DEER_X) + ox[d + 1], SA_M + SA_PX(SA_DEER_Y) + oy[d + 1]);
     }
     /* the reins from Santa's hand along the harnesses, and the traces from the sleigh to the first
-     * reindeer; the line objects sit a margin above the team so no point is above their top */
-    int m = GLU(30), lx = x, ly = y - m;
+     * reindeer; the lines sit at the top of the box, SA_M above the team, so no point is above them */
+    int m = SA_M;
     s_sa_rein_pts[0].x = (lv_coord_t)SA_PX(172);
     s_sa_rein_pts[0].y = (lv_coord_t)(SA_PX(86) + oy[0] + m);
     for (int d = 0; d < SA_DEER; d++) {
@@ -346,18 +377,23 @@ static void sa_team_place(uint32_t t) {
     s_sa_trace_pts[0].y = (lv_coord_t)(SA_PX(104) + oy[0] + m);
     s_sa_trace_pts[1].x = (lv_coord_t)(SA_PX(SA_DX[0] + 8) + ox[1]);
     s_sa_trace_pts[1].y = (lv_coord_t)(SA_PX(92) + oy[1] + m);
-    lv_obj_set_pos(s_sa_rein, lx, ly);
-    lv_obj_set_pos(s_sa_trace, lx, ly);
+    lv_obj_set_pos(s_sa_rein, 0, 0);
+    lv_obj_set_pos(s_sa_trace, 0, 0);
     lv_line_set_points(s_sa_rein, s_sa_rein_pts, SA_DEER + 1);
     lv_line_set_points(s_sa_trace, s_sa_trace_pts, 2);
     /* Rudolph's nose glows */
     int gs = lv_obj_get_width(s_sa_glow);
-    lv_obj_set_pos(s_sa_glow, x + SA_PX(SA_DX[SA_DEER - 1] + 90) + ox[SA_DEER] - gs / 2, y + SA_PX(66) + oy[SA_DEER] - gs / 2);
+    lv_obj_set_pos(s_sa_glow, SA_PX(SA_DX[SA_DEER - 1] + 90) + ox[SA_DEER] - gs / 2, SA_M + SA_PX(66) + oy[SA_DEER] - gs / 2);
     int pulse = (int)((t / 60u) % 20u);
     lv_obj_set_style_bg_opa(s_sa_glow, (lv_opa_t)(40 + (pulse < 10 ? pulse : 20 - pulse) * 9), 0);
     /* presents out of the sack while the sleigh is on the screen, up to four a pass */
     uint32_t ms = s_sa_t0 + t;
-    if (s_sa_drops < 4 && ms >= s_sa_next_drop && x > 0 && x + SA_PX(80) < DISP_HOR) {
+#ifdef TOON1
+    const int max_drops = 2;                                 /* a Toon 1: two a pass (each falling one is drawn) */
+#else
+    const int max_drops = 4;
+#endif
+    if (s_sa_drops < max_drops && ms >= s_sa_next_drop && x > 0 && x + SA_PX(80) < DISP_HOR) {
         sa_drop_gift(x, y + oy[0]);
         s_sa_drops++;
         s_sa_next_drop = ms + 1400u + (uint32_t)rand() % 800u;
@@ -373,26 +409,50 @@ static void santa_step(void) {
         if (t >= SA_PASS_MS) {
             s_sa_flying = 0;
             sa_team_show(0);
-            s_sa_next = ms + (s_current_effect == ANIM_EFFECT_SANTA ? 3000u + (uint32_t)rand() % 4000u
-                                                                     : 120000u + (uint32_t)rand() % 120000u);
+            s_sa_next = s_current_effect == ANIM_EFFECT_SANTA ? ms + 3000u + (uint32_t)rand() % 4000u
+                                                              : s_sa_t0 + SA_XMAS_EVERY_MS;
         } else {
             sa_team_place(t);
         }
     }
-    /* presents: fall faster and faster, drift on a little and sway */
+    /* presents: fall faster and faster and bounce on what they land on. Kerstman reads the texts,
+     * buttons and pictures once a second while a present falls; Kerst does that itself (xmas_step). */
+    int any = 0;
+    for (int i = 0; i < SA_GIFTS; i++) any |= s_sa_gift_on[i];
+    if (any && s_current_effect == ANIM_EFFECT_SANTA &&
+        (lv_scr_act() != s_rect_scr || s_tick_counter % (1000 / TICK_MS) == 2)) balls_refresh_rects();
     for (int i = 0; i < SA_GIFTS; i++) {
         if (!s_sa_gift_on[i]) continue;
+        float oy = s_sa_gift_y[i];
         s_sa_gift_vy[i] += 0.22f * TSCALE;
         if (s_sa_gift_vy[i] > 7.0f) s_sa_gift_vy[i] = 7.0f;
         s_sa_gift_y[i] += s_sa_gift_vy[i] * TSCALE;
-        s_sa_gift_x[i] += 0.8f * TSCALE;
-        if (s_sa_gift_y[i] > (float)DISP_VER) { s_sa_gift_on[i] = 0; lv_obj_add_flag(s_sa_gift[i], LV_OBJ_FLAG_HIDDEN); continue; }
-        float sw = (float)GLU(6) * sinf(s_sa_gift_ph[i] + s_sa_gift_y[i] * 0.03f);
-        lv_obj_set_pos(s_sa_gift[i], (lv_coord_t)(s_sa_gift_x[i] + sw), (lv_coord_t)s_sa_gift_y[i]);
+        s_sa_gift_x[i] += s_sa_gift_vx[i] * TSCALE;
+        if (s_sa_gift_y[i] > (float)DISP_VER || s_sa_gift_x[i] > (float)DISP_HOR || s_sa_gift_x[i] < -(float)s_sa_gift_w[i]) {
+            s_sa_gift_on[i] = 0; lv_obj_add_flag(s_sa_gift[i], LV_OBJ_FLAG_HIDDEN); continue;
+        }
+        if (s_sa_gift_vy[i] > 0 && ms - s_sa_gift_t0[i] < SA_GIFT_BOUNCE_MS) {
+            float h = (float)s_sa_gift_h[i], cx = s_sa_gift_x[i] + (float)s_sa_gift_w[i] * 0.5f;
+            for (int k = 0; k < s_nrects; k++) {
+                const lv_area_t * a = &s_rects[k];
+                if (cx < (float)a->x1 || cx > (float)a->x2) continue;          /* not over this one */
+                float top = (float)a->y1;
+                if (oy + h > top + 1.0f || s_sa_gift_y[i] + h < top) continue;  /* not crossing its top now */
+                s_sa_gift_y[i] = top - h;
+                s_sa_gift_vy[i] = -s_sa_gift_vy[i] * 0.45f;
+                if (s_sa_gift_vy[i] > -1.2f) s_sa_gift_vy[i] = 0;               /* hardly: it rests, and slides */
+                else s_sa_stat_bounces++;
+                if (fabsf(s_sa_gift_vx[i]) < 1.0f)                             /* a push to one side */
+                    s_sa_gift_vx[i] = (rand() & 1 ? 1.0f : -1.0f) * frand(1.2f, 2.2f);
+                break;
+            }
+        }
+        lv_obj_set_pos(s_sa_gift[i], (lv_coord_t)s_sa_gift_x[i], (lv_coord_t)s_sa_gift_y[i]);
     }
 }
 
 /* For tests: passes started, presents dropped, whether the team is on screen now, and its box. */
+int anim_overlay_santa_bounces(void) { return s_sa_on ? s_sa_stat_bounces : 0; }
 void anim_overlay_santa_stats(int * passes, int * gifts, int * flying, int box[4]) {
     if (passes) *passes = s_sa_on ? s_sa_stat_passes : 0;
     if (gifts) *gifts = s_sa_on ? s_sa_stat_gifts : 0;
@@ -400,7 +460,7 @@ void anim_overlay_santa_stats(int * passes, int * gifts, int * flying, int box[4
     if (box) {
         box[0] = box[1] = box[2] = box[3] = 0;
         if (s_sa_on && s_sa_flying && s_sa_sleigh) {
-            box[0] = s_sa_x; box[1] = lv_obj_get_y(s_sa_sleigh);
+            box[0] = s_sa_x; box[1] = lv_obj_get_y(s_sa_team) + SA_M;
             box[2] = box[0] + s_sa_w; box[3] = box[1] + s_sa_h;
         }
     }

@@ -268,9 +268,10 @@ static int seasonal_test(const char * outdir) {
         SEA_CHECK(flying && b1[0] > b0[0], "santa: the team does not move to the right (x %d -> %d)", b0[0], b1[0]);
         for (int i = 0; i < 700; i++) { lv_tick_inc(35); lv_timer_handler(); }   /* ~25 s */
         anim_overlay_santa_stats(&passes, &gifts, NULL, NULL);
-        fprintf(stderr, "[seasonal] santa: %d passes, %d presents dropped\n", passes, gifts);
+        fprintf(stderr, "[seasonal] santa: %d passes, %d presents dropped, %d bounces\n", passes, gifts, anim_overlay_santa_bounces());
         SEA_CHECK(passes >= 2, "santa: only %d passes in ~30 s", passes);
         SEA_CHECK(gifts >= 1, "santa: no present dropped");
+        SEA_CHECK(anim_overlay_santa_bounces() >= 1, "santa: no present bounced on a text, button or picture");
         sea_stop();
         anim_overlay_santa_stats(&passes, NULL, &flying, NULL);
         SEA_CHECK(passes == 0 && !flying, "santa: still there after the stop");
@@ -278,6 +279,13 @@ static int seasonal_test(const char * outdir) {
         for (int i = 0; i < 500; i++) { lv_tick_inc(35); lv_timer_handler(); }   /* past the first fly-over (8 s; a Toon 1 steps every 50 ms) */
         anim_overlay_santa_stats(&passes, NULL, NULL, NULL);
         SEA_CHECK(passes >= 1, "christmas: Santa did not fly over in the first 12 s");
+        for (int i = 0; i < 700; i++) { lv_tick_inc(35); lv_timer_handler(); }   /* ~25 s more: ~42 s in all */
+        anim_overlay_santa_stats(&passes, NULL, NULL, NULL);
+#ifdef TOON1
+        SEA_CHECK(passes == 1, "christmas: %d passes in ~42 s on a Toon 1 (one every 90 s wanted)", passes);
+#else
+        SEA_CHECK(passes == 2, "christmas: %d passes in ~42 s (one every 20 s wanted: 8 s and 28 s)", passes);
+#endif
     }
 
     /* 7. Blocky figures: they walk (the picture changes between two moments), stay on screen, and
