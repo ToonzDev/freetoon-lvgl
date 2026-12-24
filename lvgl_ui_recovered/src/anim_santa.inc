@@ -16,8 +16,10 @@
  *   longer bounces, so none stays behind.
  * - Part of the effect "Kerst" (ANIM_EFFECT_CHRISTMAS). On a Toon 2 Santa flies over the
  *   decorations and the snow, the first time after 8 s, then a pass every 20 s. On a Toon 1 Kerst
- *   is only Santa and a few snowflakes (XMAS_LIGHT, anim_overlay.c): a pass every 3 to 7 s after
- *   the last one, the first at once.
+ *   is the snow of Sneeuw and Santa taking turns (XMAS_LIGHT, anim_overlay.c; user, 24 Dec): it
+ *   snows (6 s at the start, then 10 to 15 s), the snow stops and what still falls falls out (at
+ *   most 20 s), the piles stay as they are, Santa flies by on an empty sky, and when he has gone it
+ *   snows again. Never both moving at once: the Toon 1 draws one or the other.
  *
  * Designs are in half pixels of an 800 px screen (XP() in anim_xmas.inc scales them). */
 
@@ -59,6 +61,12 @@ static int s_sa_gift_w[SA_GIFTS], s_sa_gift_h[SA_GIFTS];
 static uint32_t s_sa_gift_t0[SA_GIFTS];
 #define SA_GIFT_BOUNCE_MS 12000u
 static int s_sa_on = 0, s_sa_flying = 0;
+static int s_sa_hold = 0;                                     /* a Toon 1: the snow stops for Santa */
+static uint32_t s_sa_hold_t0 = 0;
+#define SA_HOLD_MAX_MS 20000u                                 /* waiting for the snow to fall out, at most (the slowest dots take ~17 s) */
+static void sn_pause(int on);                                 /* anim_snow.inc (included after this file) */
+static int sn_dots_falling(void);
+static uint32_t s_sa_parked = 0;                              /* flakes out of the screen while it does */
 static int s_sa_deer_shown[SA_DEER];
 static uint32_t s_sa_t0 = 0, s_sa_next = 0, s_sa_next_drop = 0;
 static int s_sa_y0 = 0, s_sa_w = 0, s_sa_h = 0, s_sa_drops = 0, s_sa_x = 0;
@@ -256,6 +264,8 @@ static void sa_hide_all(void) {
 static void santa_stop(void) {
     s_sa_on = 0;
     s_sa_flying = 0;
+    s_sa_hold = 0;
+    s_sa_parked = 0;
     sa_hide_all();
     /* no picture may point at a frame that is freed */
     if (s_sa_sleigh) lv_img_set_src(s_sa_sleigh, &icon_anim_snowflake);
@@ -301,7 +311,9 @@ static void santa_start(void) {
     sa_hide_all();
     s_sa_on = 1;
     s_sa_flying = 0;
-    s_sa_next = XMAS_LIGHT ? 300u : 8000u;    /* the tick counter starts again at 0 right after this */
+    s_sa_hold = 0;
+    s_sa_parked = 0;
+    s_sa_next = XMAS_LIGHT ? 6000u : 8000u;   /* the tick counter starts again at 0 right after this */
     s_sa_stat_passes = 0;
     s_sa_stat_gifts = 0;
     s_sa_stat_bounces = 0;
@@ -397,16 +409,45 @@ static void sa_team_place(uint32_t t) {
     }
 }
 
+/* A Toon 1 while the snow stops for Santa: a flake that falls out of the screen stays out (the
+ * snow step asks this instead of starting it again at the top). 1 = parked. */
+static int sa_snow_park(int i) {
+    if (!XMAS_LIGHT || !s_sa_on || !s_sa_hold || i < 0 || i >= 32) return 0;
+    s_particles[i].active = 0;
+    if (s_particles[i].cont) lv_obj_add_flag(s_particles[i].cont, LV_OBJ_FLAG_HIDDEN);
+    s_sa_parked |= 1u << i;
+    return 1;
+}
+
 static void santa_step(void) {
     if (!s_sa_on) return;
     uint32_t ms = xm_ms();
-    if (!s_sa_flying && ms >= s_sa_next) sa_pass_begin(ms);
+    if (XMAS_LIGHT) {                                        /* the snow stops first; Santa on an empty sky */
+        if (!s_sa_flying && !s_sa_hold && ms >= s_sa_next) { s_sa_hold = 1; s_sa_hold_t0 = ms; sn_pause(1); }
+        if (s_sa_hold && !s_sa_flying) {
+            int flakes = sn_dots_falling();
+            for (int i = 0; i < MAX_PARTICLES; i++) flakes += s_particles[i].active;
+            if (!flakes || ms - s_sa_hold_t0 >= SA_HOLD_MAX_MS) sa_pass_begin(ms);
+        }
+    } else if (!s_sa_flying && ms >= s_sa_next) sa_pass_begin(ms);
     if (s_sa_flying) {
         uint32_t t = ms - s_sa_t0;
         if (t >= SA_PASS_MS) {
             s_sa_flying = 0;
             sa_team_show(0);
-            s_sa_next = XMAS_LIGHT ? ms + 3000u + (uint32_t)rand() % 4000u : s_sa_t0 + SA_XMAS_EVERY_MS;
+            if (XMAS_LIGHT) {                                /* Santa has gone: it snows again, from the top */
+                s_sa_hold = 0;
+                sn_pause(0);
+                for (int i = 0; i < MAX_PARTICLES && i < 32; i++)
+                    if (s_sa_parked & (1u << i)) {               /* spread out above the screen, as the dots */
+                        spawn_snow(&s_particles[i], 0);
+                        s_particles[i].y = -frand(20, (float)DISP_VER);
+                    }
+                s_sa_parked = 0;
+                s_sa_next = ms + 10000u + (uint32_t)rand() % 5000u;
+            } else {
+                s_sa_next = s_sa_t0 + SA_XMAS_EVERY_MS;
+            }
         } else {
             sa_team_place(t);
         }

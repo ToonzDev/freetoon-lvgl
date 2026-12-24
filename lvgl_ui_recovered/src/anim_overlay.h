@@ -76,6 +76,8 @@ void anim_overlay_fw_load(int n);
 void anim_overlay_snow_stats(int * cells, int * maxh, int * slides, int * drops, int * pieces);
 void anim_overlay_snow_stick(int one_in);
 int anim_overlay_snow_hmax(void);
+/* For tests: small snow dots falling now (0 while the snow is paused for Santa and has fallen out). */
+int anim_overlay_snow_falling(void);
 int anim_overlay_snow_surface(int i, int box[4]);
 /* For tests: the Christmas decorations shown now (0 when another effect plays), and
  * how often the lights changed so far. */

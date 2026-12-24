@@ -42,8 +42,9 @@
 #endif
 static void anim_step(void);
 
-/* Kerst on a Toon 1 (user, 2026-12-24): only Santa with his presents and a few flakes. The lights,
- * ornaments, stars and the snow that piles up were too much for it with Santa on top. */
+/* Kerst on a Toon 1 (user, 2026-12-24): the snow (as Sneeuw: flakes, dots, piles) and Santa take turns,
+ * never both moving at once (anim_santa.inc); no lights, ornaments or stars. All of it at once was too
+ * much for a Toon 1. */
 #ifdef TOON1
 #define XMAS_LIGHT 1
 #else
@@ -760,7 +761,7 @@ static void anim_step(void) {
     }
     else if (s_current_effect == ANIM_EFFECT_SNOW || s_current_effect == ANIM_EFFECT_CHRISTMAS) {
         /* Christmas is the Snow effect (piles included) with the decorations of anim_xmas.inc on top,
-         * and Santa (anim_santa.inc) flying over; on a Toon 1 only the flakes and Santa (XMAS_LIGHT). */
+         * and Santa (anim_santa.inc) flying over; on a Toon 1 the snow and Santa take turns (XMAS_LIGHT). */
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
@@ -776,6 +777,7 @@ static void anim_step(void) {
             snowflake_set_angle(p, angle_tenth_deg);
 
             if (p->y > DISP_VER + SUNI(10)) {
+                if (sa_snow_park(i)) continue;              /* a Toon 1: the snow stops for Santa */
                 spawn_snow(p, 0);
             }
             lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
@@ -981,7 +983,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
     if (effect == ANIM_EFFECT_CHRISTMAS && !XMAS_LIGHT) xmas_start(); else if (s_xm_on) xmas_stop();
     if (effect == ANIM_EFFECT_CHRISTMAS) santa_start(); else if (s_sa_on) santa_stop();
     if (effect != ANIM_EFFECT_FIREWORKS && s_fw_on) fw_stop();
-    if (effect == ANIM_EFFECT_SNOW || (effect == ANIM_EFFECT_CHRISTMAS && !XMAS_LIGHT)) sn_start(); else if (s_sn_on) sn_stop();
+    if (effect == ANIM_EFFECT_SNOW || effect == ANIM_EFFECT_CHRISTMAS) sn_start(); else if (s_sn_on) sn_stop();
     if (effect == ANIM_EFFECT_BALLS) { balls_refresh_rects(); s_hits_tile = s_hits_floor = s_balls_dropped = s_balls_heavy = 0; }
     if (effect == ANIM_EFFECT_EASTER || effect == ANIM_EFFECT_BLOCKS) { plats_refresh(); s_walk_best_top = 100000; s_walk_jumps_up = 0; }
     if (duration_sec < 0) duration_sec = settings.anim_duration_sec > 0 ? settings.anim_duration_sec : 25;

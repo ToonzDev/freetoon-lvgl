@@ -13,7 +13,7 @@
  *   down, faster than the normal snow, and out of the screen; a new pile can start there. When
  *   the screen has as much snow as it may have (it must stay readable), no dot sticks.
  * - Once a second the screen is read again: snow on something that moved or went away falls
- *   straight down out of the screen.
+ *   straight down out of the screen (a thin layer just goes).
  *
  * Cost: one see-through object draws every dot, pile and falling piece; only what changed is
  * marked dirty, and never more than SN_AREAS areas per frame (LVGL redraws the WHOLE screen past
@@ -54,6 +54,10 @@ static lv_obj_t * s_sn_scr = NULL;
 static int s_sn_on = 0, s_sn_next = 0, s_sn_total = 0;
 static uint32_t s_sn_seed = 99;
 static int s_sn_stick = SN_STICK;
+/* Paused (Kerst on a Toon 1, while Santa comes by): no new dots at the top, the falling ones fall out
+ * and wait above the screen (SN_PARKED: never drawn), none sticks, so the piles stay as they are. */
+#define SN_PARKED (-30000)
+static int s_sn_pause = 0;
 /* Tests */
 static int s_sn_slides = 0, s_sn_drops = 0, s_sn_maxh = 0;
 
@@ -309,7 +313,11 @@ static void sn_surfaces_sync(void) {
         if (!kept) {                                            /* gone or moved: its snow falls */
             int any = 0;
             for (int k = 0; k < o->nc; k++) any |= oldh[o->c0 + k];
-            if (any) {
+            if (any && o->hmax < SN_HMAX) {
+                /* a thin layer (small text, a time or a value that changes often): it just goes, no
+                 * falling pieces; those were still swirling seconds later (a check 5 s after waking) */
+                sn_dirty(o->x1, o->y - o->hmax, o->x2, o->y - 1);
+            } else if (any) {
                 int per = o->nc / 4 + 1;
                 for (int c = 0; c < o->nc; c += per) {
                     int top = 0, sum = 0;
@@ -416,8 +424,32 @@ static void sn_draw_cb(lv_event_t * e) {
     }
 }
 
+/* Pause the falling snow (1) or let it snow again (0); the piles stay. The dots come back from up to a
+ * screen height above the top, so the snow thickens over a few seconds (all at the top at once fell as
+ * one band: not like snow). */
+static void sn_pause(int on) {
+    s_sn_pause = on;
+    if (!on)
+        for (int i = 0; i < SN_DOTS; i++)
+            if (s_sn_y[i] <= SN_PARKED) {
+                sn_dot_new(i, 1);
+                s_sn_y[i] = (int16_t)(-2 - (int)(sn_rand() % (uint32_t)DISP_VER));
+            }
+}
+
+/* Dots still falling (0 when the snow is off). */
+static int sn_dots_falling(void) {
+    int n = 0;
+    if (s_sn_on)
+        for (int i = 0; i < SN_DOTS; i++) n += s_sn_y[i] > SN_PARKED;
+    return n;
+}
+
+int anim_overlay_snow_falling(void) { return sn_dots_falling(); }
+
 static void sn_start(void) {
     s_sn_on = 1;
+    s_sn_pause = 0;
     s_sn_seed = 99u + s_tick_counter;
     s_sn_stick = SN_STICK;
     s_sn_nsurf = s_sn_ncells = 0; s_sn_total = 0; s_sn_next = 0;
@@ -462,12 +494,14 @@ static void sn_step(void) {
         int i = s_sn_next;
         s_sn_next = (s_sn_next + 1) % SN_DOTS;
         int ox = s_sn_x[i], oy = s_sn_y[i], z = s_sn_sz[i];
+        if (oy <= SN_PARKED) continue;                      /* paused: waits above the screen */
         int ny = oy + s_sn_sp[i] * every * TICK_MS / 35;
         int nx = ox + (int)(sn_rand() % 3u) - 1;
-        int landed = sn_land(nx + z / 2, oy + z, ny + z);
+        int landed = s_sn_pause ? 0 : sn_land(nx + z / 2, oy + z, ny + z);
         s_sn_x[i] = (int16_t)nx; s_sn_y[i] = (int16_t)ny;
         sn_dirty(ox < nx ? ox : nx, oy, (ox > nx ? ox : nx) + z - 1, ny + z - 1);
-        if (landed || ny > DISP_VER) sn_dot_new(i, 1);
+        if (s_sn_pause && ny > DISP_VER) s_sn_y[i] = (int16_t)SN_PARKED;
+        else if (landed || ny > DISP_VER) sn_dot_new(i, 1);
     }
     if (s_sn_has_ovf) { lv_obj_invalidate_area(s_sn_cv, &s_sn_ovf); s_frame_areas++; s_sn_has_ovf = 0; }
 }

@@ -250,12 +250,13 @@ static int seasonal_test(const char * outdir) {
     SEA_CHECK(sea_diff_px(base) > 100, "balls: the screen shows no balls");
 
     /* 6b. Santa in Kerst: the team flies (on screen, moving left to right), drops presents that bounce,
-     * comes back for more passes (every 20 s on a Toon 2, every 11 to 15 s on a Toon 1), is gone after a stop. */
+     * comes back for more passes, is gone after a stop. A Toon 2: a pass every 20 s. A Toon 1: snow and Santa take
+     * turns: no flake on screen while Santa flies, the snow back when he has gone. */
     {
         int passes, gifts, flying, b0[4], b1[4];
         sea_stop(); sea_set(2028, 12, 24, 12, 0);
         anim_overlay_trigger(ANIM_EFFECT_CHRISTMAS, 0); sea_wait(1);
-        for (int i = 0; i < 500 && !(anim_overlay_santa_stats(NULL, NULL, &flying, NULL), flying); i++) { lv_tick_inc(35); lv_timer_handler(); }
+        for (int i = 0; i < 1000 && !(anim_overlay_santa_stats(NULL, NULL, &flying, NULL), flying); i++) { lv_tick_inc(35); lv_timer_handler(); }
         for (int i = 0; i < 115; i++) { lv_tick_inc(35); lv_timer_handler(); }   /* ~4 s: halfway through the first pass */
         anim_overlay_santa_stats(&passes, &gifts, &flying, b0);
         SEA_CHECK(passes >= 1 && flying, "santa: not flying halfway through the first pass (passes %d)", passes);
@@ -267,12 +268,28 @@ static int seasonal_test(const char * outdir) {
         for (int i = 0; i < 20; i++) { lv_tick_inc(35); lv_timer_handler(); }
         anim_overlay_santa_stats(NULL, NULL, &flying, b1);
         SEA_CHECK(flying && b1[0] > b0[0], "santa: the team does not move to the right (x %d -> %d)", b0[0], b1[0]);
+#ifdef TOON1
+        int c0, c1, c2;
+        anim_overlay_snow_stats(&c0, NULL, NULL, NULL, NULL);
+        SEA_CHECK(anim_overlay_visible_count() == 0 && anim_overlay_snow_falling() == 0,
+                  "santa on a Toon 1: %d flakes and %d dots falling while Santa flies (none wanted)",
+                  anim_overlay_visible_count(), anim_overlay_snow_falling());
+        for (int i = 0; i < 300 && (anim_overlay_santa_stats(NULL, NULL, &flying, NULL), flying); i++) { lv_tick_inc(35); lv_timer_handler(); }
+        anim_overlay_snow_stats(&c1, NULL, NULL, NULL, NULL);
+        SEA_CHECK(c1 == c0, "santa on a Toon 1: the snow lying changed while Santa flew (%d -> %d cells)", c0, c1);
+        for (int i = 0; i < 60; i++) { lv_tick_inc(35); lv_timer_handler(); }    /* 2 s after Santa has gone */
+        SEA_CHECK(anim_overlay_visible_count() > 0 && anim_overlay_snow_falling() > 0, "santa on a Toon 1: the snow did not come back after Santa");
+        for (int i = 0; i < 300; i++) { lv_tick_inc(35); lv_timer_handler(); }   /* 10 s more snow: the piles grow again */
+        anim_overlay_snow_stats(&c2, NULL, NULL, NULL, NULL);
+        SEA_CHECK(c2 > c1, "santa on a Toon 1: the snow does not pile up again after Santa (%d -> %d cells)", c1, c2);
+        for (int i = 0; i < 1300; i++) { lv_tick_inc(35); lv_timer_handler(); }  /* ~45 s: snow, clearing, Santa again */
+        anim_overlay_santa_stats(&passes, &gifts, NULL, NULL);
+        fprintf(stderr, "[seasonal] santa: %d passes, %d presents dropped, %d bounces\n", passes, gifts, anim_overlay_santa_bounces());
+        SEA_CHECK(passes >= 2, "santa on a Toon 1: only %d passes (snow and Santa take turns)", passes);
+#else
         for (int i = 0; i < 800; i++) { lv_tick_inc(35); lv_timer_handler(); }   /* ~28 s more */
         anim_overlay_santa_stats(&passes, &gifts, NULL, NULL);
         fprintf(stderr, "[seasonal] santa: %d passes, %d presents dropped, %d bounces\n", passes, gifts, anim_overlay_santa_bounces());
-#ifdef TOON1
-        SEA_CHECK(passes >= 3, "santa: %d passes in ~32 s on a Toon 1 (every 11 to 15 s wanted)", passes);
-#else
         SEA_CHECK(passes == 2, "santa: %d passes in ~32 s (one every 20 s wanted)", passes);
 #endif
         SEA_CHECK(gifts >= 1, "santa: no present dropped");
@@ -347,7 +364,7 @@ static int seasonal_test(const char * outdir) {
     anim_overlay_trigger(ANIM_EFFECT_CHRISTMAS, 0); sea_wait(1);
     sea_settle();
 #ifdef TOON1
-    {   /* a Toon 1 (XMAS_LIGHT): Kerst is Santa and a few flakes, no decorations, no snow that piles up */
+    {   /* a Toon 1 (XMAS_LIGHT): Kerst is the snow of Sneeuw and Santa taking turns, no decorations */
         int no, nt, nbulb, cells, passes;
         for (int i = 0; i < 30000 / 35; i++) { lv_tick_inc(35); lv_timer_handler(); }
         anim_overlay_xmas_stats(&no, &nt, &nbulb, NULL);
@@ -355,9 +372,9 @@ static int seasonal_test(const char * outdir) {
         anim_overlay_santa_stats(&passes, NULL, NULL, NULL);
         int nf = anim_overlay_visible_count();
         SEA_CHECK(no + nt + nbulb == 0, "christmas on a Toon 1: %d decorations (none wanted)", no + nt + nbulb);
-        SEA_CHECK(cells == 0, "christmas on a Toon 1: %d cells of snow lie (none wanted)", cells);
-        SEA_CHECK(nf >= 1 && nf <= 4, "christmas on a Toon 1: %d flakes (4 wanted)", nf);
-        SEA_CHECK(passes >= 2, "christmas on a Toon 1: only %d Santa passes in 30 s", passes);
+        SEA_CHECK(cells >= 3, "christmas on a Toon 1: after 30 s only %d cells of snow lie (it must pile up as with Snow)", cells);
+        SEA_CHECK(nf <= 4, "christmas on a Toon 1: %d flakes (4 at most)", nf);
+        SEA_CHECK(passes >= 1, "christmas on a Toon 1: %d Santa passes in 30 s (1 at least)", passes);
         snprintf(path, sizeof path, "%s/christmas-piles.ppm", outdir);
         dump_ppm(path);
     }
@@ -457,9 +474,20 @@ static int seasonal_test(const char * outdir) {
         snprintf(path, sizeof path, "%s/snow-dim.ppm", outdir);
         dump_ppm(path);
         ui_wake_now();
+        /* The dim screen's snow falls out within a few seconds. One look at exactly 5 s failed now and
+         * then: a text of the home screen that changes with the real time (the sim does not fake the
+         * UI's clock) can drop its snow just then. So: at most 4 pieces at some moment from 5 to 10 s;
+         * snow that keeps swirling fails all of them. */
         for (int i = 0; i < 5000 / 35; i++) { lv_tick_inc(35); lv_timer_handler(); }
-        anim_overlay_snow_stats(NULL, NULL, NULL, NULL, &pieces);
-        SEA_CHECK(pieces <= 4, "snow: %d falling pieces still on screen 5 s after waking", pieces);
+        int pmin = 1 << 30;
+        for (int k = 0; k <= 10; k++) {
+            anim_overlay_snow_stats(NULL, NULL, NULL, NULL, &pieces);
+            if (pieces < pmin) pmin = pieces;
+            if (pmin <= 4) break;
+            for (int i = 0; i < 500 / 35; i++) { lv_tick_inc(35); lv_timer_handler(); }
+        }
+        pieces = pmin;
+        SEA_CHECK(pieces <= 4, "snow: still %d falling pieces on screen 5 to 10 s after waking", pieces);
     }
     sea_stop();
     {
