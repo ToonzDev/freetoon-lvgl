@@ -24,8 +24,17 @@ release commit.
       in fresh build directories (`build-rel-1.0.N-toon2`, `-toon1`). Pass
       `BUILD_VERSION`, else the binary reports a `git describe` version.
 - [ ] No compiler warnings in either log.
-- [ ] `make abi-check` for both targets: no imports beyond the baseline.
-- [ ] `strings toonui | grep -x 1.0.N` finds the version.
+- [ ] `make abi-check` for both targets, **with the same `BUILD_VERSION=1.0.N` and `BUILDDIR`**:
+      no imports beyond the baseline. Every `make` on a release build directory gets
+      `BUILD_VERSION`: without it the version falls back to `dev` (no git in `~/ftwork`), the
+      Makefile sees a changed version and recompiles the version files (update_check,
+      update_modal, app_updates, pwa_server ...) with `dev` and relinks the binary. That
+      happened to 1.0.46: its update check did not know its own version, so it offered no
+      newer release by itself, and 1.0.47 had to follow the same day.
+- [ ] Right before copying the binaries, in each build directory: `cat .buildver` is
+      `1.0.N`, and `update_check.o` holds `1.0.N`, not `dev`
+      (`grep -c -a '1\.0\.N' update_check.o` is 1 or more; `strings` alone misses `dev`,
+      it skips strings shorter than 4 characters).
 - [ ] `setarch -R make test` (all host tests; `setarch -R` is needed for the TSan test on
       this WSL kernel) and `toonui-sim settingstest`.
 - [ ] Web UI: `BUILD_VERSION=1.0.N sh web/build.sh` (Toon 2 `index.html`, `index.js`,
