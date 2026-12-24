@@ -223,11 +223,14 @@ body that dims nothing, half the width of the form.
      (`ui_form_card_pick()` + `ui_form_picklist()`).
    - On or off: a switch.
 10. **Use the standard button (rule, 23 Dec 2026).** Every button is the standard one: `ui_form_buttons()` in a form,
-    `ui_form_button()` where a screen places a button itself (a list row, a block, a popup). It is `UI_FORM_BTN_H` (50)
-    high with the theme's shape; a text that does not fit is cut with "...", and `ui_form_dialog()` makes a button wider
-    while both still fit. Do not make a plain `lv_btn` with an own height or radius: a lower button looks flatter and rounder
-    than the rest. A smaller button only where the standard one does not fit on the screen (a row of 8 choice buttons), and
-    the code says why.
+    `ui_form_button()` where a screen places a button itself (a list row, a block, a popup), `ui_form_choice()` for a
+    row of fixed values. The height is `UI_FORM_BTN_H`: **52 design px**, the height of the buttons in the update screen
+    (`update_modal.c`), so 41 px on a Toon 1 and 52 px on a Toon 2. It is the height of every button, also the ones in a
+    card or a popup; the theme gives the shape, a text that does not fit is cut with "...", and `ui_form_dialog()` makes
+    a button wider while both still fit. Do not make a plain `lv_btn` with an own height or radius: a lower button looks
+    flatter and rounder than the rest and is harder to hit with a finger. A smaller button only where the standard one
+    really does not fit on the screen (a row of 8 choice buttons, a button in a row with an input field), and the code
+    says why. Before a button gets smaller, make something else smaller: a text, a block heading, a gap.
 
 **Tabs.** Many options: tabs, so every tab fits Toon 1 without scrolling. When the window is switched off, the first
 tab stays selected and the tab bar is dimmed with the body; switching on brings back the tab selected before.
@@ -363,11 +366,22 @@ Z-Wave popups; near full screen only for rows to fill in (the meter choice, a ke
 button at the left and the "go" button at the right.
 
 ### 9.6 Window notes
-**Stijl en besturingssysteem** (21 Dec 2026; tile "Stijl en systeem"): three cards with a small screenshot (Tegel-stijl,
-Oude Toon-stijl, the original Toon screen; on ReToon the ReToon screen), a block **Besturingssysteem** (Eneco original
-or ReToon) and a block **Bootkiezer** with a drawing of the boot picker. The style popups are the ones the Scherm window
-had ("Ga naar Oude Toon-stijl?"). The screenshots are in `docs/ui-polish/thumbs/`; `tools/gen_ui_thumbs.py` turns them
-into `ui_thumbs.c` (indexed images, about 14 KB each on a Toon 1).
+**Stijl en besturingssysteem** (21 Dec 2026, changed 23 Dec; tile "Stijl en systeem"): three cards, each with a screenshot,
+a chip in its corner that says whose software it is (freetoon for Tegel-stijl and Oude Toon-stijl, Eneco for the original
+Toon screen, ReToon on ReToon), the name in the middle, and under it "huidige keuze" (the standard button's shape in green,
+nothing to press) or the standard button "Kies dit scherm"; the frame of the current card is an outline, not a border (a
+border moved the buttons 3 px out of line with the other cards). Under the cards: a block **Besturingssysteem op deze
+Toon** (a green box with a check mark says which one runs, "Eneco (Originele Toon) draait nu" or "ReToon (beta) draait nu";
+next to it one standard button starts the other: "Start ReToon (beta)" or "Terug naar Eneco (Originele Toon)"; no text under
+it) and a block **Toon keuzescherm bij het opstarten** (a switch and one line that says what happens
+at start-up, with the name of the current style; not shown on ReToon). The window never scrolls, also not with all three
+blocks on a Toon 1 (formstest checks it). The style popups are the ones the Scherm window had ("Ga naar Oude Toon-stijl?").
+The same screenshots are in the boot picker (`bootpick.c`, "Keuze scherm-stijl"): each card has the chip and, under it, a
+standard button "Start <style>" (the card and the button both start it); the line under the title says "Tegel-stijl start over
+7 seconden" ("1 seconde" for the last one) and after a tap "<style> start nu"; the card that starts by itself has a frame, a
+lit button, the label "Vorige keuze" and the countdown bar. One set of pictures, used by both: one set, made by `tools/gen_ui_thumbs.py` from
+`docs/ui-polish/thumbs/` into `ui_thumbs.c` (indexed images, 214x126 on a Toon 1, about 27 KB each); LVGL cannot zoom them,
+so the window shows them at full size. The name is "keuzescherm" everywhere, not "kiezer" or "boot picker".
 
 ### 9.7 Components to use (do not write your own)
 Every new or changed `ui_form` part is also added to the gallery (sim `win_formgrid`, `ui_form_gallery()`; tabs

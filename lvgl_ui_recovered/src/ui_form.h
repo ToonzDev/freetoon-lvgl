@@ -53,7 +53,7 @@ typedef struct ui_form {
 #define UI_FORM_GAP      12
 #define UI_FORM_LABEL_H  26   /* label above a field */
 #define UI_FORM_FIELD_H  44   /* one-line input */
-#define UI_FORM_BTN_H    50
+#define UI_FORM_BTN_H    52   /* the standard button height: the one of the update screen (update_modal.c) */
 #define UI_FORM_PAD      14   /* inside a group card */
 #define UI_FORM_BTN_SEC  0x2a4060   /* helper buttons (Test, Discover) */
 #define UI_FORM_BTN_DO   UI_OK_BG   /* the "do it" button (Apply, Save): green */
