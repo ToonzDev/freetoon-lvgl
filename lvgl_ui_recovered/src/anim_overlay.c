@@ -482,6 +482,9 @@ static void spawn_snow(particle_t * p, int stagger) {
     p->flake = 1;
     p->sf_zi = (s_current_effect == ANIM_EFFECT_SNOW || s_current_effect == ANIM_EFFECT_CHRISTMAS || s_current_effect == ANIM_EFFECT_SANTA)
              ? rand() % 2 : rand() % SF_SIZES;   /* snow, Christmas and Santa: the two smaller sizes */
+#ifdef TOON1
+    if (s_current_effect == ANIM_EFFECT_CHRISTMAS) p->sf_zi = 0;   /* Toon 1 Christmas: only the smallest flake */
+#endif
     p->sf_ai = -1;
     int zoom = SF_ZOOM[p->sf_zi];
     p->base_w = (64 * zoom) / 256;
@@ -1008,6 +1011,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
      * much slower CPU (ARM926) than the Toon 2. */
     active_limit /= 2;
     if (active_limit < 4 && effect != ANIM_EFFECT_BALLOONS) active_limit = 4;   /* balloons: 3 on a Toon 1, the garland pays for the 4th */
+    if (effect == ANIM_EFFECT_CHRISTMAS) active_limit = 3;   /* Christmas on a Toon 1: 3 small flakes, the decorations do the rest */
 #endif
 
     /* Initialize particles for chosen effect */

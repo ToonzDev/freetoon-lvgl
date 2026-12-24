@@ -28,6 +28,7 @@
 #define XM_RECTS     64
 #define XM_TILES     16
 #define XM_LABELS    24
+#define XM_FALL_MAX  2                 /* ornaments falling at the same time */
 #define XM_SLOTS     15                /* 10 ball colours, star, bell, heart, gingerbread man, cane */
 
 static const uint32_t XM_BALL[10] = {
@@ -467,14 +468,18 @@ static int xm_orn_add(void) {
     return 0;
 }
 
-/* Once a second, and when the screen changes: let go of what has lost its place, hang new ones. */
+/* Once a second, and when the screen changes: let go of what has lost its place (at most XM_FALL_MAX
+ * at once, the rest wait until one is gone), hang new ones. */
 static void xm_orns_sync(void) {
-    for (int i = 0; i < XM_ORN_MAX; i++) {
+    int falling = 0;                                                  /* at most two at a time: a Toon 1 is too slow for more */
+    for (int i = 0; i < XM_ORN_MAX; i++) falling += s_xorns[i].used && s_xorns[i].fall;
+    for (int i = 0; i < XM_ORN_MAX && falling < XM_FALL_MAX; i++) {
         xorn_t * o = &s_xorns[i];
         if (!o->used || o->fall) continue;
         if (!xm_orn_fits(i, o->sx, o->sy, o->L)) {
             o->fall = 1; o->vy = GLU(2);
             lv_obj_add_flag(o->str, LV_OBJ_FLAG_HIDDEN);              /* the string lets go */
+            falling++;                                                /* the next one waits for the next check */
         }
     }
     int free_slots = 0;

@@ -352,7 +352,7 @@ static int seasonal_test(const char * outdir) {
         SEA_CHECK(nbulb >= 20, "christmas: only %d light bulbs", nbulb);
         int nf = anim_overlay_visible_count();
 #ifdef TOON1
-        SEA_CHECK(nf >= 1 && nf <= 4, "christmas: %d flakes on a Toon 1 (4 wanted)", nf);
+        SEA_CHECK(nf >= 1 && nf <= 3, "christmas: %d flakes on a Toon 1 (3 wanted)", nf);
 #else
         SEA_CHECK(nf >= 1 && nf <= 6, "christmas: %d flakes (6 wanted)", nf);
 #endif
