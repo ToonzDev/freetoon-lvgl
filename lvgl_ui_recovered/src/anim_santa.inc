@@ -14,9 +14,10 @@
  *   lands on (the list of the bouncing balls, anim_fun.inc), each time lower, with a push to the
  *   side; when it hardly bounces any more it slides off the edge and falls on. After 12 s it no
  *   longer bounces, so none stays behind.
- * - Effect "Kerstman" (ANIM_EFFECT_SANTA): a pass every 3 to 7 s, with a few snowflakes.
- *   Effect "Kerst" (ANIM_EFFECT_CHRISTMAS): Santa flies over the decorations, the first time
- *   after 8 s, then a pass every 20 s (every 90 s on a Toon 1, which has the snow to draw too).
+ * - Part of the effect "Kerst" (ANIM_EFFECT_CHRISTMAS). On a Toon 2 Santa flies over the
+ *   decorations and the snow, the first time after 8 s, then a pass every 20 s. On a Toon 1 Kerst
+ *   is only Santa and a few snowflakes (XMAS_LIGHT, anim_overlay.c): a pass every 3 to 7 s after
+ *   the last one, the first at once.
  *
  * Designs are in half pixels of an 800 px screen (XP() in anim_xmas.inc scales them). */
 
@@ -33,11 +34,7 @@
 #define SA_DEER_PW  136                /* ... 136 x 122 */
 #define SA_DEER_PH  122
 #define SA_WAVE_MS  1400               /* the up and down wave along the team */
-#ifdef TOON1
-#define SA_XMAS_EVERY_MS 90000u        /* Kerst: a pass every 90 s (start to start) */
-#else
-#define SA_XMAS_EVERY_MS 20000u        /* Kerst: a pass every 20 s (start to start) */
-#endif
+#define SA_XMAS_EVERY_MS 20000u        /* Kerst on a Toon 2: a pass every 20 s (start to start) */
 #define SA_SWAY_MS  2100               /* the forward and back push */
 static const int SA_DX[SA_DEER] = { 250, 345, 440, 535 };    /* where each reindeer is in the team */
 
@@ -269,7 +266,7 @@ static void santa_stop(void) {
     for (int f = 0; f < SA_BOXES; f++) xm_img_free(&s_sa_box[f]);
 }
 
-static void santa_start(anim_effect_t effect) {
+static void santa_start(void) {
     if (s_sa_on) santa_stop();
     s_sa_sleigh_dsc = sa_draw_sleigh();
     int ok = s_sa_sleigh_dsc != NULL;
@@ -304,7 +301,7 @@ static void santa_start(anim_effect_t effect) {
     sa_hide_all();
     s_sa_on = 1;
     s_sa_flying = 0;
-    s_sa_next = effect == ANIM_EFFECT_SANTA ? 300u : 8000u;    /* the tick counter starts again at 0 right after this */
+    s_sa_next = XMAS_LIGHT ? 300u : 8000u;    /* the tick counter starts again at 0 right after this */
     s_sa_stat_passes = 0;
     s_sa_stat_gifts = 0;
     s_sa_stat_bounces = 0;
@@ -409,17 +406,17 @@ static void santa_step(void) {
         if (t >= SA_PASS_MS) {
             s_sa_flying = 0;
             sa_team_show(0);
-            s_sa_next = s_current_effect == ANIM_EFFECT_SANTA ? ms + 3000u + (uint32_t)rand() % 4000u
-                                                              : s_sa_t0 + SA_XMAS_EVERY_MS;
+            s_sa_next = XMAS_LIGHT ? ms + 3000u + (uint32_t)rand() % 4000u : s_sa_t0 + SA_XMAS_EVERY_MS;
         } else {
             sa_team_place(t);
         }
     }
-    /* presents: fall faster and faster and bounce on what they land on. Kerstman reads the texts,
-     * buttons and pictures once a second while a present falls; Kerst does that itself (xmas_step). */
+    /* presents: fall faster and faster and bounce on what they land on. The decorations read the
+     * texts, buttons and pictures once a second (xmas_step); without them (a Toon 1) it is done here
+     * while a present falls. */
     int any = 0;
     for (int i = 0; i < SA_GIFTS; i++) any |= s_sa_gift_on[i];
-    if (any && s_current_effect == ANIM_EFFECT_SANTA &&
+    if (any && XMAS_LIGHT &&
         (lv_scr_act() != s_rect_scr || s_tick_counter % (1000 / TICK_MS) == 2)) balls_refresh_rects();
     for (int i = 0; i < SA_GIFTS; i++) {
         if (!s_sa_gift_on[i]) continue;

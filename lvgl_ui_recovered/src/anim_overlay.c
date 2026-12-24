@@ -1,6 +1,6 @@
 /*
  * anim_overlay.c: the full-screen effects (balloons, confetti, snow,
- * fireworks, leaves, hearts, Sint, Christmas, Santa, Easter, King's Day, balls,
+ * fireworks, leaves, hearts, Sint, Christmas (with Santa), Easter, King's Day, balls,
  * block figures) drawn on a transparent container over the UI. One LVGL
  * timer steps every particle each ANIM_TICK_MS; on the dim screen only every
  * DIM_STEPS-th step is drawn. Pictures that would be rotated or zoomed while
@@ -41,6 +41,14 @@
 #define DIM_STEPS 3      /* while dimmed: one frame per 3 steps (~10 frames/s) */
 #endif
 static void anim_step(void);
+
+/* Kerst on a Toon 1 (user, 2026-12-24): only Santa with his presents and a few flakes. The lights,
+ * ornaments, stars and the snow that piles up were too much for it with Santa on top. */
+#ifdef TOON1
+#define XMAS_LIGHT 1
+#else
+#define XMAS_LIGHT 0
+#endif
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -480,8 +488,8 @@ static void spawn_snow(particle_t * p, int stagger) {
     p->active = 1;
     /* Crystalline 6-fold snowflake asset: 64x64 native, in four sizes (35px to 60px) */
     p->flake = 1;
-    p->sf_zi = (s_current_effect == ANIM_EFFECT_SNOW || s_current_effect == ANIM_EFFECT_CHRISTMAS || s_current_effect == ANIM_EFFECT_SANTA)
-             ? rand() % 2 : rand() % SF_SIZES;   /* snow, Christmas and Santa: the two smaller sizes */
+    p->sf_zi = (s_current_effect == ANIM_EFFECT_SNOW || s_current_effect == ANIM_EFFECT_CHRISTMAS)
+             ? rand() % 2 : rand() % SF_SIZES;   /* snow and Christmas: the two smaller sizes */
     p->sf_ai = -1;
     int zoom = SF_ZOOM[p->sf_zi];
     p->base_w = (64 * zoom) / 256;
@@ -700,7 +708,7 @@ static void anim_timer_tick(lv_timer_t * timer) {
     int steps = ui_is_dimmed() ? DIM_STEPS : 1;
     uint32_t period = (uint32_t)(TICK_MS * steps);
     if (s_timer && s_timer->period != period) lv_timer_set_period(s_timer, period);
-    /* A late frame (a Toon 1 busy drawing Kerstman): take the steps of the time that passed, up
+    /* A late frame (a Toon 1 busy drawing Santa): take the steps of the time that passed, up
      * to three times as many, so everything keeps its speed (a little less smooth) instead of
      * slowing down. More late than that (a stall): the rest is dropped. */
     uint32_t el = s_step_last ? now - s_step_last : period;
@@ -750,9 +758,9 @@ static void anim_step(void) {
             lv_obj_set_pos(p->cont, (lv_coord_t)p->x, (lv_coord_t)p->y);
         }
     }
-    else if (s_current_effect == ANIM_EFFECT_SNOW || s_current_effect == ANIM_EFFECT_CHRISTMAS || s_current_effect == ANIM_EFFECT_SANTA) {
-        /* Christmas is the Snow effect (piles included) with the decorations of anim_xmas.inc on top;
-         * Santa (anim_santa.inc) flies over it now and then. The Santa effect: a few flakes, no piles. */
+    else if (s_current_effect == ANIM_EFFECT_SNOW || s_current_effect == ANIM_EFFECT_CHRISTMAS) {
+        /* Christmas is the Snow effect (piles included) with the decorations of anim_xmas.inc on top,
+         * and Santa (anim_santa.inc) flying over; on a Toon 1 only the flakes and Santa (XMAS_LIGHT). */
         for (int i = 0; i < MAX_PARTICLES; i++) {
             particle_t * p = &s_particles[i];
             if (!p->active) continue;
@@ -774,7 +782,7 @@ static void anim_step(void) {
         }
         sn_step();
         if (s_current_effect == ANIM_EFFECT_CHRISTMAS) xmas_step();
-        if (s_current_effect == ANIM_EFFECT_CHRISTMAS || s_current_effect == ANIM_EFFECT_SANTA) santa_step();
+        if (s_current_effect == ANIM_EFFECT_CHRISTMAS) santa_step();
     }
     else if (s_current_effect == ANIM_EFFECT_SINT) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
@@ -970,10 +978,10 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
             if (s_particles[i].extra[e]) lv_obj_add_flag(s_particles[i].extra[e], LV_OBJ_FLAG_HIDDEN);
     s_current_effect = effect;
     if (effect == ANIM_EFFECT_BALLOONS) garland_start(); else if (s_gl_on) garland_stop();
-    if (effect == ANIM_EFFECT_CHRISTMAS) xmas_start(); else if (s_xm_on) xmas_stop();
-    if (effect == ANIM_EFFECT_CHRISTMAS || effect == ANIM_EFFECT_SANTA) santa_start(effect); else if (s_sa_on) santa_stop();
+    if (effect == ANIM_EFFECT_CHRISTMAS && !XMAS_LIGHT) xmas_start(); else if (s_xm_on) xmas_stop();
+    if (effect == ANIM_EFFECT_CHRISTMAS) santa_start(); else if (s_sa_on) santa_stop();
     if (effect != ANIM_EFFECT_FIREWORKS && s_fw_on) fw_stop();
-    if (effect == ANIM_EFFECT_SNOW || effect == ANIM_EFFECT_CHRISTMAS) sn_start(); else if (s_sn_on) sn_stop();
+    if (effect == ANIM_EFFECT_SNOW || (effect == ANIM_EFFECT_CHRISTMAS && !XMAS_LIGHT)) sn_start(); else if (s_sn_on) sn_stop();
     if (effect == ANIM_EFFECT_BALLS) { balls_refresh_rects(); s_hits_tile = s_hits_floor = s_balls_dropped = s_balls_heavy = 0; }
     if (effect == ANIM_EFFECT_EASTER || effect == ANIM_EFFECT_BLOCKS) { plats_refresh(); s_walk_best_top = 100000; s_walk_jumps_up = 0; }
     if (duration_sec < 0) duration_sec = settings.anim_duration_sec > 0 ? settings.anim_duration_sec : 25;
@@ -1011,7 +1019,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
         active_limit = 8;                 /* 4 on a Toon 1 */
     } else if (effect == ANIM_EFFECT_EASTER) {
         active_limit = 6;                 /* six bunnies (4 on a Toon 1: halved, at least 4) */
-    } else if (effect == ANIM_EFFECT_SNOW || effect == ANIM_EFFECT_CHRISTMAS || effect == ANIM_EFFECT_SANTA) {
+    } else if (effect == ANIM_EFFECT_SNOW || effect == ANIM_EFFECT_CHRISTMAS) {
         active_limit = 6;                 /* a few big flakes (4 on a Toon 1), all day and started by hand; the dots do the rest */
     } else if (s_stop_tick == 0) {
         if (effect == ANIM_EFFECT_HEARTS) active_limit = 12;
@@ -1033,7 +1041,7 @@ static void anim_overlay_apply_trigger(anim_effect_t effect, int duration_sec) {
         else if (effect == ANIM_EFFECT_EASTER)      spawn_bunny(&s_particles[i], i);
         else if (effect == ANIM_EFFECT_BALLS)       spawn_ball(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_BLOCKS)      spawn_blocks(&s_particles[i], i);
-        else if (effect == ANIM_EFFECT_SNOW || effect == ANIM_EFFECT_CHRISTMAS || effect == ANIM_EFFECT_SANTA) spawn_snow(&s_particles[i], 1);
+        else if (effect == ANIM_EFFECT_SNOW || effect == ANIM_EFFECT_CHRISTMAS) spawn_snow(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_LEAVES)      spawn_leaf(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_HEARTS)      spawn_heart(&s_particles[i], 1);
         else if (effect == ANIM_EFFECT_SINT)        spawn_present(&s_particles[i], 1);
@@ -1106,7 +1114,6 @@ const char * anim_effect_name(anim_effect_t effect) {
         case ANIM_EFFECT_KINGSDAY:  return "kingsday";
         case ANIM_EFFECT_BALLS:     return "balls";
         case ANIM_EFFECT_BLOCKS:    return "blocks";
-        case ANIM_EFFECT_SANTA:     return "santa";
         default:                    return "none";
     }
 }
@@ -1125,7 +1132,6 @@ const char * anim_effect_title(anim_effect_t effect) {
         case ANIM_EFFECT_KINGSDAY:  return tr("Koningsdag", "King's Day");
         case ANIM_EFFECT_BALLS:     return tr("Stuiterballen", "Bouncing balls");
         case ANIM_EFFECT_BLOCKS:    return tr("Pixelcraft", "Pixelcraft");
-        case ANIM_EFFECT_SANTA:     return tr("Kerstman", "Santa");
         default:                    return tr("Geen", "None");
     }
 }
@@ -1146,10 +1152,9 @@ anim_effect_t anim_effect_from_name(const char * name) {
         return ANIM_EFFECT_HEARTS;
     if (strcasecmp(name, "sint") == 0 || strcasecmp(name, "sinterklaas") == 0 || strcasecmp(name, "present") == 0 || strcasecmp(name, "presents") == 0 || strcasecmp(name, "pakjes") == 0)
         return ANIM_EFFECT_SINT;
-    if (strcasecmp(name, "christmas") == 0 || strcasecmp(name, "kerst") == 0 || strcasecmp(name, "xmas") == 0)
+    if (strcasecmp(name, "christmas") == 0 || strcasecmp(name, "kerst") == 0 || strcasecmp(name, "xmas") == 0 ||
+        strcasecmp(name, "santa") == 0 || strcasecmp(name, "kerstman") == 0 || strcasecmp(name, "sleigh") == 0)
         return ANIM_EFFECT_CHRISTMAS;
-    if (strcasecmp(name, "santa") == 0 || strcasecmp(name, "kerstman") == 0 || strcasecmp(name, "sleigh") == 0 || strcasecmp(name, "arrenslee") == 0)
-        return ANIM_EFFECT_SANTA;
     if (strcasecmp(name, "easter") == 0 || strcasecmp(name, "pasen") == 0)
         return ANIM_EFFECT_EASTER;
     if (strcasecmp(name, "kingsday") == 0 || strcasecmp(name, "koningsdag") == 0 || strcasecmp(name, "king") == 0)

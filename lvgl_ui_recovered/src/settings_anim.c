@@ -113,7 +113,7 @@ static void on_anim_dim_change(lv_event_t * e) {
 
 /* Effect buttons: all grey, the one that plays is blue. Kept so a tap can
  * recolour the whole set without rebuilding the page. */
-#define ANIM_BTN_MAX 15   /* 5 x 3 */
+#define ANIM_BTN_MAX 12
 static lv_obj_t * anim_btn[ANIM_BTN_MAX];
 static anim_effect_t anim_btn_eff[ANIM_BTN_MAX];
 static int anim_btn_n = 0;
@@ -178,7 +178,7 @@ void open_anim_modal(lv_event_t * e) {
 
     y += 4;
 
-    /* Effects: 5 x 3, all grey; the playing one is blue. Party first, then play, then the year. */
+    /* Effects: 4 x 3, all grey; the playing one is blue. Party first, then play, then the year. */
     struct { anim_effect_t eff; const char * label; } btns[] = {
         { ANIM_EFFECT_BALLOONS,  tr("Feest", "Party") },
         { ANIM_EFFECT_CONFETTI,  tr("Confetti", "Confetti") },
@@ -191,16 +191,14 @@ void open_anim_modal(lv_event_t * e) {
         { ANIM_EFFECT_LEAVES,    tr("Herfst", "Autumn") },
         { ANIM_EFFECT_SINT,      tr("Sint", "Sint") },
         { ANIM_EFFECT_CHRISTMAS, tr("Kerst", "Christmas") },
-        { ANIM_EFFECT_SANTA,     tr("Kerstman", "Santa") },
         { ANIM_EFFECT_SNOW,      tr("Sneeuw", "Snow") },
     };
     anim_btn_n = (int)(sizeof btns / sizeof btns[0]);
-    if (anim_btn_n > ANIM_BTN_MAX) anim_btn_n = ANIM_BTN_MAX;
-    const int cols = 5, bw = 150, bh = 56, gap = 10;   /* 5 x 150 + 4 x 10 = the 790 of the old 4 x 190 */
+    const int bw = 190, bh = 56, gap = 10;
     for (int i = 0; i < anim_btn_n; i++) {
         lv_obj_t * b = lv_btn_create(p);
         lv_obj_set_size(b, SX(bw), SY(bh));
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(4 + (i % cols) * (bw + gap)), SY(y + (i / cols) * (bh + gap)));
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(4 + (i % 4) * (bw + gap)), SY(y + (i / 4) * (bh + gap)));
         lv_obj_set_style_radius(b, 10, 0);
         lv_obj_set_style_shadow_width(b, 0, 0);
         lv_obj_add_event_cb(b, on_anim_test_click, LV_EVENT_CLICKED, (void *)(intptr_t)btns[i].eff);
