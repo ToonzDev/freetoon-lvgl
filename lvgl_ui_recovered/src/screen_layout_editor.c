@@ -953,7 +953,7 @@ static void preset_row(const char * name, int idx, int deletable) {
     row_btn(btns, tr("Startscherm", "Home"), 0x2e6e3a, on_preset_apply, idx, 130);  /* show on home now */
     row_btn(btns, tr("Bewerk", "Edit"),      0x2a4060, on_preset_load,  idx, 88);   /* edit in editor   */
     if (deletable)
-        row_btn(btns, tr("Verwijder", "Delete"), 0x6e2e2e, on_preset_delete, idx, 96);
+        row_btn(btns, tr("Verwijderen", "Remove"), 0x6e2e2e, on_preset_delete, idx, 120);
 }
 
 static void preset_mgr_refresh(void) {

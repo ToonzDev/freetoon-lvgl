@@ -694,7 +694,7 @@ static void flow_set(int f) {
     case F_CFG_OWN:
         /* own driver, the adapter's model not known (it did not answer the
          * Manufacturer Specific Get): its settings stay as they are */
-        ov_text(T_CFG, tr("FreeToon leest de meteradapter hier zelf uit, zonder de Eneco-software. Het type van "
+        ov_text(T_CFG, tr("FreeToon leest de meteradapter hier zelf uit, zonder de originele Toon-software. Het type van "
                           "deze meteradapter is niet bekend, dus welke meters hij uitleest (slimme meter, analoge "
                           "meter of laser) en de pulsinstellingen blijven zoals ze in de adapter staan.\n\n"
                           "Probeer het later nog eens, of stel de meters in met de originele Toon-software.",

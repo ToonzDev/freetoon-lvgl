@@ -312,7 +312,7 @@ static void ed_open(int idx) {
     b = mk_btn(ed, tr("Annuleren", "Cancel"), fw, bh, THEME_BTN_BG, on_ed_cancel, 0);
     lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -24, -(DISP_VER - fy - bh));
     if (g_ed_idx >= 0) {
-        b = mk_btn(ed, tr("Verwijderen", "Delete"), fw, bh, UI_BAD_BG, on_ed_delete, 0);
+        b = mk_btn(ed, tr("Verwijderen", "Remove"), fw, bh, UI_BAD_BG, on_ed_delete, 0);
         lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, lx, -(DISP_VER - fy - bh));
     }
     ed_refresh();

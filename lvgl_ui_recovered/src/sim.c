@@ -1438,7 +1438,7 @@ static int ut_run(void) {
     UT_CHECK(UP.open, "the screen is open");
     UT_CHECK(!UP.skip_vis && !UP.install_vis && !UP.apps_vis, "no Skip, no Install, no apps button");
     UT_CHECK(!UP.latest_is_skipped, "the row says Latest when nothing is skipped");
-    UT_CHECK(strcmp(UP.current_lbl, "Current freetoon version") == 0 && strcmp(UP.latest_lbl, "Latest freetoon version") == 0,
+    UT_CHECK(strcmp(UP.current_lbl, "Current FreeToon version") == 0 && strcmp(UP.latest_lbl, "Latest FreeToon version") == 0,
              "labels '%s' / '%s'", UP.current_lbl, UP.latest_lbl);
     UT_CHECK(strncmp(UP.status, "Checked today ", 14) == 0, "status '%s'", UP.status);
     UT_CHECK(!UP.hdr_spinner, "no spinner when the check is done");
@@ -1452,7 +1452,7 @@ static int ut_run(void) {
     ut_open("new");
     UT_CHECK(UP.skip_vis && UP.install_vis && !UP.apps_vis, "Skip and Install, no apps button");
     UT_CHECK(strcmp(UP.skip_txt, "Skip 6.3.0") == 0, "skip text '%s'", UP.skip_txt);
-    UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0, "install text '%s'", UP.install_txt);
+    UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0, "install text '%s'", UP.install_txt);
     UT_CHECK(strcmp(UP.latest, "6.3.0") == 0, "latest 6.3.0");
     UT_CHECK(!UP.latest_is_skipped, "the row says Latest");
     UT_CHECK(ut_has(UP.notes_title, "6.3.0") && ut_has(UP.notes_body, "Update screen is full screen"), "notes of 6.3.0 '%s'", UP.notes_title);
@@ -1462,14 +1462,14 @@ static int ut_run(void) {
     fprintf(stderr, "[updtest] skipped, screen reopened\n");
     ut_open("skip");
     UT_CHECK(!UP.skip_vis, "no Skip button for a skipped release");
-    UT_CHECK(UP.install_vis && strcmp(UP.install_txt, "Update freetoon 6.3.0 anyway") == 0, "'%s'", UP.install_txt);
+    UT_CHECK(UP.install_vis && strcmp(UP.install_txt, "Update FreeToon 6.3.0 anyway") == 0, "'%s'", UP.install_txt);
     UT_CHECK(UP.latest_is_skipped && strcmp(UP.latest, "6.3.0") == 0 && strcmp(UP.latest_lbl, "Skipped version") == 0, "the Latest row reads '%s' 6.3.0", UP.latest_lbl);
     ut_layout("skipped");
 
     fprintf(stderr, "[updtest] skipped 6.3.0, now 6.4.0 is out\n");
     ut_open("newer");
     UT_CHECK(UP.skip_vis && strcmp(UP.skip_txt, "Skip 6.4.0") == 0, "Skip 6.4.0 offered ('%s')", UP.skip_txt);
-    UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0 && !UP.latest_is_skipped, "plain Update freetoon, the row says Latest");
+    UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.latest_is_skipped, "plain Update freetoon, the row says Latest");
     UT_CHECK(strcmp(UP.latest, "6.4.0") == 0 && ut_has(UP.notes_title, "6.4.0"), "latest and notes are 6.4.0");
 
     fprintf(stderr, "[updtest] the check\n");
@@ -1516,18 +1516,18 @@ static int ut_run(void) {
 
     fprintf(stderr, "[updtest] freetoon installing\n");
     ut_open("inst");
-    UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0 && UP.install_spinner, "'%s' with a spinner", UP.install_txt);
+    UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0 && UP.install_spinner, "'%s' with a spinner", UP.install_txt);
     UT_CHECK(strcmp(UP.status, "Step 3/6: Verify download") == 0, "status '%s'", UP.status);
     UT_CHECK(UP.skip_dis && UP.seg_dis && UP.sw_freetoon_dis && UP.sw_apps_dis, "Skip, channel and both switches greyed out");
     UT_CHECK(!UP.install_dis && UP.close_enabled, "the busy button stays bright; the X works");
     UT_CHECK(!update_modal_test_click("skip") && !update_modal_test_click("beta") && !update_modal_test_click("sw_ft"), "a greyed-out control does not react");
     settings.language = 0;
     ut_open("inst");
-    UT_CHECK(strcmp(UP.install_txt, "freetoon bijwerken") == 0 && strcmp(UP.status, "Stap 3/6: Download controleren") == 0, "Dutch: '%s' / '%s'", UP.install_txt, UP.status);
+    UT_CHECK(strcmp(UP.install_txt, "FreeToon bijwerken") == 0 && strcmp(UP.status, "Stap 3/6: Download controleren") == 0, "Dutch: '%s' / '%s'", UP.install_txt, UP.status);
     settings.language = 1;
     ut_open("instfail");
     UT_CHECK(ut_has(UP.status, "Failed at step 3: Downloaden van"), "failure shown: '%s'", UP.status);
-    UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis, "buttons are back and usable");
+    UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis, "buttons are back and usable");
     ut_age_log(UPD_AGE_OLD);
     ut_close();
     ut_reopen("new");
@@ -1536,7 +1536,7 @@ static int ut_run(void) {
     ut_age_log(UPD_AGE_OLD);
     ut_close();
     ut_reopen("new");
-    UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0, "a log nobody wrote to for minutes is not an install running");
+    UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0, "a log nobody wrote to for minutes is not an install running");
 
     fprintf(stderr, "[updtest] a finished install log (the UI restarted after the install)\n");
     {
@@ -1552,7 +1552,7 @@ static int ut_run(void) {
         pump(300);                       /* ~5 s: longer than the restart nudge waits */
         update_modal_probe(&UP);
         UT_CHECK(update_modal_test_restarts() == r0, "an old finished log does not restart the UI again");
-        UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis,
+        UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis,
                  "and does not lock the screen ('%s')", UP.install_txt);
         UT_CHECK(!ut_has(UP.status, "Restarting"), "no 'Restarting...' ('%s')", UP.status);
         ut_close();
@@ -1594,17 +1594,17 @@ static int ut_run(void) {
     fprintf(stderr, "[updtest] an installer that died, or never started\n");
     {
         ut_open("inst");                            /* a log at step 3, written just now */
-        UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0, "a fresh running log: busy");
+        UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0, "a fresh running log: busy");
         ut_age_log(60);                             /* quiet for a minute, and the installer's script is gone */
         ut_close();
         ut_reopen("new");
-        UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0 && !UP.install_spinner && !UP.skip_dis,
+        UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.skip_dis,
                  "a dead installer does not lock the screen ('%s')", UP.install_txt);
         ut_close();
         FILE * sf = fopen(UPD_SCRIPT_FILE, "w");    /* the installer's script is there: it is only quiet (a long download) */
         if (sf) fclose(sf);
         ut_reopen("new");
-        UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0 && UP.install_spinner, "a quiet installer that is still there: busy");
+        UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0 && UP.install_spinner, "a quiet installer that is still there: busy");
         unlink(UPD_SCRIPT_FILE);
         ut_close();
 
@@ -1616,7 +1616,7 @@ static int ut_run(void) {
         update_modal_test_age_install(40);
         ut_probe();
         UT_CHECK(ut_has(UP.status, "did not start"), "after the grace time: '%s'", UP.status);
-        UT_CHECK(strcmp(UP.install_txt, "Update freetoon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis,
+        UT_CHECK(strcmp(UP.install_txt, "Update FreeToon") == 0 && !UP.install_spinner && !UP.skip_dis && !UP.seg_dis,
                  "and the buttons are back");
         UT_CHECK(update_modal_test_click("install"), "pressed again");
         ut_probe();
@@ -1644,13 +1644,13 @@ static int ut_run(void) {
         ut_open("dev");
         UT_CHECK(UP.install_vis && !UP.skip_vis, "Install release, no Skip");
         UT_CHECK(strcmp(UP.install_txt, "Install release 6.3.0") == 0, "'%s'", UP.install_txt);
-        UT_CHECK(strcmp(UP.latest, "6.3.0") == 0 && !UP.latest_is_skipped && strcmp(UP.latest_lbl, "Latest freetoon version") == 0,
+        UT_CHECK(strcmp(UP.latest, "6.3.0") == 0 && !UP.latest_is_skipped && strcmp(UP.latest_lbl, "Latest FreeToon version") == 0,
                  "the Latest row shows the release ('%s' '%s')", UP.latest_lbl, UP.latest);
         UT_CHECK(ut_has(UP.notes_title, "6.3.0") && ut_has(UP.notes_body, "Update screen is full screen"), "and its notes");
         ut_layout("dev build");
         UT_CHECK(update_modal_test_click("install"), "Install release pressed");
         ut_probe();
-        UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0 && UP.install_spinner && UP.seg_dis, "then it is a busy button like any update");
+        UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0 && UP.install_spinner && UP.seg_dis, "then it is a busy button like any update");
         ut_close();
         settings.language = 0;
         ut_open("dev");
@@ -1684,7 +1684,7 @@ static int ut_run(void) {
     UT_CHECK(update_modal_test_click("skip"), "Skip pressed");
     ut_probe();
     UT_CHECK(UP.open, "the screen stays open after Skip");
-    UT_CHECK(UP.latest_is_skipped && !UP.skip_vis && strcmp(UP.install_txt, "Update freetoon 6.3.0 anyway") == 0,
+    UT_CHECK(UP.latest_is_skipped && !UP.skip_vis && strcmp(UP.install_txt, "Update FreeToon 6.3.0 anyway") == 0,
              "and at once shows 6.3.0 as skipped ('%s' / '%s')", UP.latest_lbl, UP.install_txt);
     UT_CHECK(!update_modal_test_click("skip"), "Skip is gone: it cannot be pressed twice");
     UT_CHECK(strcmp(update_modal_get_skipped_version(), "6.3.0") == 0, "6.3.0 is remembered");
@@ -1693,7 +1693,7 @@ static int ut_run(void) {
     UT_CHECK(strcmp(settings.update_skipped_version, "6.3.0") == 0, "and it is in the settings file ('%s')", settings.update_skipped_version);
     ut_close();
     ut_reopen("new");
-    UT_CHECK(UP.latest_is_skipped && !UP.skip_vis && strcmp(UP.install_txt, "Update freetoon 6.3.0 anyway") == 0, "reopened: says 6.3.0 is skipped");
+    UT_CHECK(UP.latest_is_skipped && !UP.skip_vis && strcmp(UP.install_txt, "Update FreeToon 6.3.0 anyway") == 0, "reopened: says 6.3.0 is skipped");
     ut_close();
     snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "6.4.0");
     ut_reopen("new");
@@ -1703,7 +1703,7 @@ static int ut_run(void) {
     ut_open("new");
     UT_CHECK(update_modal_test_click("install"), "Install pressed");
     ut_probe();
-    UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0 && UP.install_spinner, "at once: Updating freetoon ('%s')", UP.install_txt);
+    UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0 && UP.install_spinner, "at once: Updating FreeToon ('%s')", UP.install_txt);
     UT_CHECK(strcmp(UP.status, "Starting the install...") == 0, "status '%s'", UP.status);
     UT_CHECK(UP.skip_dis && UP.seg_dis, "the rest is locked");
     upd_write_log("@@STEP 1/6: a\n@@STEP 2/6: b\n");
@@ -1713,14 +1713,14 @@ static int ut_run(void) {
     UT_CHECK(!UP.open, "the screen can be closed during the install");
     upd_write_log("@@STEP 1/6: a\n@@STEP 2/6: b\n@@STEP 3/6: c\n@@SUB 4/12 x\n");
     ut_reopen("new");
-    UT_CHECK(strcmp(UP.install_txt, "Updating freetoon") == 0 && UP.install_spinner, "reopened: still Updating freetoon");
+    UT_CHECK(strcmp(UP.install_txt, "Updating FreeToon") == 0 && UP.install_spinner, "reopened: still Updating FreeToon");
     UT_CHECK(strcmp(UP.status, "Step 3/6: Verify download  4/12") == 0, "reopened: right step ('%s')", UP.status);
     upd_write_log("@@STEP 1/6: a\n@@STEP 2/6: b\n@@FAIL Kon nieuwste versie niet opvragen\n");
     ut_probe();
-    UT_CHECK(ut_has(UP.status, "Failed at step 2") && strcmp(UP.install_txt, "Update freetoon") == 0, "failure while open: '%s'", UP.status);
+    UT_CHECK(ut_has(UP.status, "Failed at step 2") && strcmp(UP.install_txt, "Update FreeToon") == 0, "failure while open: '%s'", UP.status);
     UT_CHECK(update_modal_test_click("install"), "Install again");
     ut_probe();
-    UT_CHECK(!ut_has(UP.status, "Failed") && strcmp(UP.install_txt, "Updating freetoon") == 0, "the old failure is gone: '%s'", UP.status);
+    UT_CHECK(!ut_has(UP.status, "Failed") && strcmp(UP.install_txt, "Updating FreeToon") == 0, "the old failure is gone: '%s'", UP.status);
     ut_close();
 
     ut_open("apps");
@@ -1803,11 +1803,11 @@ static int ut_run(void) {
     fprintf(stderr, "[updtest] Dutch\n");
     settings.language = 0;
     ut_open("new");
-    UT_CHECK(strcmp(UP.skip_txt, "Sla 6.3.0 over") == 0 && strcmp(UP.install_txt, "Update freetoon") == 0, "'%s' / '%s'", UP.skip_txt, UP.install_txt);
+    UT_CHECK(strcmp(UP.skip_txt, "Sla 6.3.0 over") == 0 && strcmp(UP.install_txt, "Update FreeToon") == 0, "'%s' / '%s'", UP.skip_txt, UP.install_txt);
     UT_CHECK(strncmp(UP.status, "Gecontroleerd vandaag ", 22) == 0, "'%s'", UP.status);
-    UT_CHECK(strcmp(UP.current_lbl, "Huidige freetoon versie") == 0 && strcmp(UP.latest_lbl, "Nieuwste freetoon versie") == 0, "'%s' / '%s'", UP.current_lbl, UP.latest_lbl);
+    UT_CHECK(strcmp(UP.current_lbl, "Huidige FreeToon-versie") == 0 && strcmp(UP.latest_lbl, "Nieuwste FreeToon-versie") == 0, "'%s' / '%s'", UP.current_lbl, UP.latest_lbl);
     ut_open("skip");
-    UT_CHECK(strcmp(UP.install_txt, "Update freetoon 6.3.0 toch") == 0 && strcmp(UP.latest_lbl, "Overgeslagen versie") == 0, "'%s' / '%s'", UP.install_txt, UP.latest_lbl);
+    UT_CHECK(strcmp(UP.install_txt, "Update FreeToon 6.3.0 toch") == 0 && strcmp(UP.latest_lbl, "Overgeslagen versie") == 0, "'%s' / '%s'", UP.install_txt, UP.latest_lbl);
     ut_open("apps");
     UT_CHECK(strcmp(UP.apps_txt, "Alle apps bijwerken (2)") == 0, "'%s'", UP.apps_txt);
     settings.language = 1;

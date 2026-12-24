@@ -422,7 +422,7 @@ void uimode_dialog_open(int kind) {
     lv_obj_set_style_text_color(dt, lv_color_hex(0xffcc66), 0);
     lv_label_set_text(dt, kind == UIM_BACK_TO_RETOON ? tr("Terug naar ReToon?", "Back to ReToon?")
                         : kind == UIM_TO_RETOON ? tr("ReToon installeren?", "Install ReToon?")
-                        : tr("Overschakelen naar standaard qt-gui?", "Switch to stock qt-gui?"));
+                        : tr("Overschakelen naar de Originele Toon?", "Switch to the Original Toon?"));
     lv_obj_align(dt, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lbl_uimode_body = lv_label_create(dlg);
@@ -443,13 +443,13 @@ void uimode_dialog_open(int kind) {
            "time this takes a few minutes). Then the Toon restarts and FreeToon starts on "
            "ReToon. Do not unplug the Toon meanwhile."));
     else lv_label_set_text(lbl_uimode_body,
-        tr("De freetoon-UI sluit af en de originele Eneco-UI neemt het "
+        tr("FreeToon sluit af en de Originele Toon neemt het "
            "daarna over. Onze hulpbruggen (p1bridge, "
            "quby_bridge) gaan inactief zodat de standaard meteradapter / "
            "keteladapter de leiding houden. Om terug te komen, tik op de "
            "Tegel-stijl of Oude Toon-stijl in het keuzescherm (of houd rechtsboven 10 s "
            "ingedrukt tijdens het opstarten van qt-gui).",
-           "The freetoon UI will exit and the original Eneco UI takes "
+           "FreeToon will exit and the Original Toon takes "
            "over afterwards. Our companion bridges (p1bridge, "
            "quby_bridge) go idle so stock meteradapter / keteladapter "
            "remain in charge. To come back, tap Tile style or Old Toon style in "
@@ -722,18 +722,18 @@ static void on_style_go(lv_event_t * e) {
     if (stock)
         ui_form_dialog(cur_modal,
             tr("Ga naar Oude Toon-stijl?", "Go to the old Toon style?"),
-            tr("Het hoofdscherm krijgt lichte kaarten, zoals de oude Toon. Dit is nog steeds freetoon.\n\n"
+            tr("Het hoofdscherm krijgt lichte kaarten, zoals de oude Toon. Dit is nog steeds FreeToon.\n\n"
                "Je gaat meteen naar het nieuwe hoofdscherm. Het kleurthema is Licht zolang je de oude stijl gebruikt.",
-               "The home screen gets light cards, like the old Toon. This is still freetoon.\n\n"
+               "The home screen gets light cards, like the old Toon. This is still FreeToon.\n\n"
                "You go to the new home screen at once. The colour theme is Light while you use the old style."),
             tr("Blijf bij Tegel-stijl", "Stay with Tile style"), tr("Ga naar Oude Toon-stijl", "Go to old Toon style"),
             0, on_style_yes, (void *)(intptr_t)1);
     else
         ui_form_dialog(cur_modal,
             tr("Ga naar Tegel-stijl?", "Go to the tile style?"),
-            tr("Het hoofdscherm wordt weer het freetoon-hoofdscherm met tegels. Dit is nog steeds freetoon.\n\n"
+            tr("Het hoofdscherm wordt weer het FreeToon-hoofdscherm met tegels. Dit is nog steeds FreeToon.\n\n"
                "Je gaat meteen naar dat scherm. Je eigen kleurthema komt terug.",
-               "The home screen becomes the freetoon tile home screen again. This is still freetoon.\n\n"
+               "The home screen becomes the FreeToon tile home screen again. This is still FreeToon.\n\n"
                "You go to that screen at once. Your own colour theme comes back."),
             tr("Blijf bij Oude Toon-stijl", "Stay with old Toon style"), tr("Ga naar Tegel-stijl", "Go to tile style"),
             0, on_style_yes, (void *)(intptr_t)0);
@@ -896,8 +896,8 @@ void open_uimode_modal(lv_event_t * e) {
     ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
     ui_form_cols(&f, 3);
     int stock = settings.home_theme == 1;
-    view_card(&f, &ui_thumb_tegel, tr("Tegel-stijl", "Tile style"), "freetoon", UI_CHIP_FREETOON, !stock, on_style_go, (void *)(intptr_t)0);
-    view_card(&f, &ui_thumb_oud, tr("Oude Toon-stijl", "Old Toon style"), "freetoon", UI_CHIP_FREETOON, stock, on_style_go, (void *)(intptr_t)1);
+    view_card(&f, &ui_thumb_tegel, tr("Tegel-stijl", "Tile style"), "FreeToon", UI_CHIP_FREETOON, !stock, on_style_go, (void *)(intptr_t)0);
+    view_card(&f, &ui_thumb_oud, tr("Oude Toon-stijl", "Old Toon style"), "FreeToon", UI_CHIP_FREETOON, stock, on_style_go, (void *)(intptr_t)1);
     if (rt) view_card(&f, &ui_thumb_retoon, tr("ReToon-scherm", "ReToon screen"), "ReToon", UI_CHIP_RETOON, 0, on_uimode_back_retoon, NULL);
     else    view_card(&f, &ui_thumb_orig, tr("Originele Toon", "Original Toon"), "Eneco", UI_CHIP_ENECO, 0, on_uimode_to_qtgui, NULL);
     ui_form_cols(&f, 1);
