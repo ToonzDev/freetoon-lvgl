@@ -249,6 +249,37 @@ static int seasonal_test(const char * outdir) {
     SEA_CHECK(hv >= 1, "balls: none bounced heavily in five minutes");
     SEA_CHECK(sea_diff_px(base) > 100, "balls: the screen shows no balls");
 
+    /* 6b. Santa: the team flies (on screen, moving left to right), drops a present during a pass,
+     * comes back for more passes; with the Christmas decorations it flies over by itself too. */
+    {
+        int passes, gifts, flying, b0[4], b1[4];
+        sea_stop(); sea_set(2028, 12, 24, 12, 0);
+        anim_overlay_trigger(ANIM_EFFECT_SANTA, 0); sea_wait(1);
+        sea_settle();                                           /* ~4 s: halfway through the first pass */
+        anim_overlay_santa_stats(&passes, &gifts, &flying, b0);
+        SEA_CHECK(passes >= 1 && flying, "santa: not flying after 4 s (passes %d)", passes);
+        SEA_CHECK(b0[2] > 0 && b0[0] < DISP_HOR && b0[1] >= 0 && b0[3] <= DISP_VER,
+                  "santa: the team is not on the screen (%d,%d - %d,%d)", b0[0], b0[1], b0[2], b0[3]);
+        SEA_CHECK(sea_diff_px(base) > 3000, "santa: the screen shows no team (%d pixels differ)", sea_diff_px(base));
+        snprintf(path, sizeof path, "%s/santa.ppm", outdir);
+        dump_ppm(path);
+        for (int i = 0; i < 20; i++) { lv_tick_inc(35); lv_timer_handler(); }
+        anim_overlay_santa_stats(NULL, NULL, &flying, b1);
+        SEA_CHECK(flying && b1[0] > b0[0], "santa: the team does not move to the right (x %d -> %d)", b0[0], b1[0]);
+        for (int i = 0; i < 700; i++) { lv_tick_inc(35); lv_timer_handler(); }   /* ~25 s */
+        anim_overlay_santa_stats(&passes, &gifts, NULL, NULL);
+        fprintf(stderr, "[seasonal] santa: %d passes, %d presents dropped\n", passes, gifts);
+        SEA_CHECK(passes >= 2, "santa: only %d passes in ~30 s", passes);
+        SEA_CHECK(gifts >= 1, "santa: no present dropped");
+        sea_stop();
+        anim_overlay_santa_stats(&passes, NULL, &flying, NULL);
+        SEA_CHECK(passes == 0 && !flying, "santa: still there after the stop");
+        anim_overlay_trigger(ANIM_EFFECT_CHRISTMAS, 0); sea_wait(1);
+        for (int i = 0; i < 500; i++) { lv_tick_inc(35); lv_timer_handler(); }   /* past the first fly-over (8 s; a Toon 1 steps every 50 ms) */
+        anim_overlay_santa_stats(&passes, NULL, NULL, NULL);
+        SEA_CHECK(passes >= 1, "christmas: Santa did not fly over in the first 12 s");
+    }
+
     /* 7. Blocky figures: they walk (the picture changes between two moments), stay on screen, and
      * the parts of a figure do not stay behind when another effect follows. */
     sea_stop(); sea_set(2028, 6, 2, 12, 0);

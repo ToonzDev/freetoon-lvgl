@@ -7416,7 +7416,7 @@ int main(int argc, char ** argv) {
         static uint64_t px_sum; static uint32_t refr_n, refr_ms;
         dd.monitor_cb = redrawstat_monitor;
         redrawstat_ptr(&px_sum, &refr_n, &refr_ms);
-        const char * names[] = { "none", "balloons", "confetti", "snow", "fireworks", "leaves", "hearts", "sint", "christmas", "easter", "kingsday", "balls", "blocks" };
+        const char * names[] = { "none", "balloons", "confetti", "snow", "fireworks", "leaves", "hearts", "sint", "christmas", "easter", "kingsday", "balls", "blocks", "santa" };
         for (unsigned n = 0; n < sizeof names / sizeof names[0]; n++) {
             if (n) anim_overlay_trigger_by_name(names[n], (n == 1 || n == 8) ? 0 : 3600);   /* balloons and christmas as their day plays them: all day */
             for (int i = 0; i < 40; i++) { lv_tick_inc(ANIM_TICK_MS); lv_timer_handler(); }   /* warm up (frame caches) */

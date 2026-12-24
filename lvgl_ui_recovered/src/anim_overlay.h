@@ -29,6 +29,7 @@ typedef enum {
     ANIM_EFFECT_KINGSDAY,    /* orange crowns and Dutch flags falling */
     ANIM_EFFECT_BALLS,       /* balls that bounce on texts, buttons, images and the floor */
     ANIM_EFFECT_BLOCKS,      /* blocky pixel figures walking around */
+    ANIM_EFFECT_SANTA,       /* Santa in his sleigh with reindeer flying over, a little snow */
     ANIM_EFFECT_COUNT
 } anim_effect_t;
 
@@ -84,6 +85,9 @@ void anim_overlay_xmas_stats(int * ornaments, int * toppers, int * bulbs, int * 
  * as x1, y1, x2, y2. 0 = none. */
 int anim_overlay_xmas_orn_box(int i, int box[4]);
 int anim_overlay_xmas_obstacle(int i, int box[4]);
+/* For tests: Santa passes started and presents dropped so far, whether the team flies now, and its box
+ * (x1, y1, x2, y2; 0 when not flying). Christmas and Santa effects only, 0 otherwise. */
+void anim_overlay_santa_stats(int * passes, int * gifts, int * flying, int box[4]);
 
 /* Periodic check for seasonal dates (Sinterklaas, New Year, winter snow, etc.) */
 void anim_overlay_check_seasonal(void);
