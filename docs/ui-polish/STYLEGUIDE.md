@@ -450,3 +450,23 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 4. Many options: tabs, each fitting Toon 1 without scrolling (9.1).
 5. Mock a new layout first (Python, `docs/ui-polish/PLAN.md` phase 0) and get a choice.
 6. A pattern two screens need becomes a component in `ui_page.c` / `ui_form.c` or a block (section 7), and a row in 9.7.
+
+## 10. Names (24 Dec 2026)
+One name per thing, in the UI, the code comments, the README and the manual. NL is the label on a Dutch Toon.
+
+| Thing | EN | NL | Not |
+|---|---|---|---|
+| The project and the app | FreeToon | FreeToon | freetoon, Freetoon, "freetoon-UI" (`freetoon-lvgl` only for the repo and file names) |
+| Tile style: FreeToon home with tiles | Tile style | Tegel-stijl | Tiles, Tegels, "stock theme" |
+| Old Toon style: FreeToon home with light cards | Old Toon style | Oude Toon-stijl | classic Toon look, Stock theme, stock thema |
+| Eneco's own screen | Original Toon | Originele Toon | stock qt-gui, standaard qt-gui, Eneco UI, original UI |
+| The same on ReToon | ReToon screen | ReToon-scherm | |
+| The three together | screen style | scherm-stijl | UI mode, UI-modus, theme |
+| Software under the screen | operating system | besturingssysteem | |
+| Window that holds the style choice | Style and operating system (tile: Style and system) | Stijl en besturingssysteem (tegel: Stijl en systeem) | UI mode |
+| Screen at start-up with the three styles | choice screen | keuzescherm | boot picker, picker, bootkiezer, kiezer |
+| First screen after boot and after back-to-home | home screen | hoofdscherm | Startscherm, Beginscherm, Thuisscherm |
+| Screen that dims when idle | dim screen | dimscherm | screensaver, slaapscherm |
+| Chip on a style card | FreeToon, Eneco, ReToon | FreeToon, Eneco, ReToon | freetoon (lower case) |
+
+`qt-gui`, `toonui` and `ui_choice` are program and file names: write them in `code` style, and only in developer text.

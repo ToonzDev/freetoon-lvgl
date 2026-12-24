@@ -1,9 +1,9 @@
 # FreeToon
 
 A new, open screen for the **Eneco Toon 1 and Toon 2** thermostats.
-It replaces the stock Qt interface with a fast LVGL app that runs on the Toon itself: no cloud, no Quby login and no subscription needed.
-The thermostat control, the boiler link and the meter adapter stay the original Toon software, so you can always switch back to Eneco's UI.
-FreeToon also runs on [ReToon](https://github.com/ToonSoftwareCollective), the open kernel and system for the Toon by TheHogNL, next to the original software (Settings > System > UI mode > "Naar FreeToon op ReToon"; manual: [docs/HANDLEIDING-RETOON.md](docs/HANDLEIDING-RETOON.md)).
+It replaces the original Qt interface with a fast LVGL app that runs on the Toon itself: no cloud, no Quby login and no subscription needed.
+The thermostat control, the boiler link and the meter adapter stay the original Toon software, so you can always switch back to the Original Toon.
+FreeToon also runs on [ReToon](https://github.com/ToonSoftwareCollective), the open kernel and system for the Toon by TheHogNL, next to the original software (Settings > System > Style and system > "Start ReToon (beta)"; manual: [docs/HANDLEIDING-RETOON.md](docs/HANDLEIDING-RETOON.md)).
 
 Dutch user manual with every screen and setting: **[docs/HANDLEIDING.md](docs/HANDLEIDING.md)**.
 
@@ -93,20 +93,20 @@ The weekly schedule is edited on the Toon (or in a browser).
 
 *Weekly schedule*
 
-### Devices, settings and boot picker
+### Devices, settings and choice screen
 
 Lights, covers, switches and scripts (Home Assistant, Homey, Domoticz, Hue, Z-Wave).
-Settings has 40+ pages, grouped in a sidebar (Heating, Appearance, Apps, Smart home, System).
+Settings has 40+ pages, grouped in a sidebar (Appearance, Thermostat & energy, Apps, Smart home, System).
 The update screen checks for a new FreeToon version and for app updates.
-At every boot a 10-second picker lets you choose FreeToon, FreeToon with the [classic Toon look](#classic-toon-look-a-separate-home-screen), or the original Eneco UI.
+At every boot a 10-second choice screen lets you pick **Tile style**, [**Old Toon style**](#old-toon-style-a-separate-home-screen) or the **Original Toon** (Eneco).
 
 <img src="docs/screenshots/devices.png" alt="Devices" width="640">
 
 *Devices*
 
-<img src="docs/screenshots/settings-heating.png" alt="Settings: Heating" width="640">
+<img src="docs/screenshots/settings-thermostat.png" alt="Settings: Thermostat & energy" width="640">
 
-*Settings: Heating*
+*Settings: Thermostat & energy*
 
 <img src="docs/screenshots/settings-appearance.png" alt="Settings: Appearance" width="640">
 
@@ -128,9 +128,13 @@ At every boot a 10-second picker lets you choose FreeToon, FreeToon with the [cl
 
 *Update screen: current and latest version, release notes, channel, auto-update and Skip*
 
-<img src="docs/screenshots/boot-picker.png" alt="Boot picker" width="640">
+<img src="docs/screenshots/choice-screen.png" alt="Choice screen at start-up" width="640">
 
-*Boot picker*
+*Choice screen at start-up: Tile style, Old Toon style and Original Toon; the first two are FreeToon, the third is Eneco's software*
+
+<img src="docs/screenshots/style-window.png" alt="Style and operating system" width="640">
+
+*Settings -> System -> Style and system: the same three screens, and the switch for the choice screen*
 
 ### Marketplace
 
@@ -157,35 +161,39 @@ See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**: manifest format, the BoxTa
 More screens: statistics (hour to year, gas, water, solar), energy prices, vent control, calendar, news, crypto, Telegram and push notifications, Z-Wave, BLE sensors.
 See the [manual](docs/HANDLEIDING.md).
 
-## Classic Toon look: a separate home screen
+## Old Toon style: a separate home screen
 
-Besides the tile home above, FreeToon has a second home screen that looks like the original Toon: light cards in four pages, with the thermostat panel on the right.
-It is a separate screen with its own tiles and its own layout.
+FreeToon has three screen styles.
+**Tile style** is the home with tiles shown above.
+**Old Toon style** is a second FreeToon home screen that looks like the original Toon: light cards in four pages, with the thermostat panel on the right.
+**Original Toon** is Eneco's own software (on ReToon: the ReToon screen), not FreeToon.
+Old Toon style is a separate screen with its own tiles and its own layout.
 The tile layout editor and the light/dark tile mode do not apply to it: you change a card with a long press on it.
-The dim screen and every other screen (thermostat, weather, devices, settings) are the same for both homes.
+The dim screen and every other screen (thermostat, weather, devices, settings) are the same for both FreeToon styles.
 
-Switch with **Settings -> Display -> Home screen theme (classic Toon look)**, or pick *Stock theme* in the boot picker.
+Switch with **Settings -> System -> Style and system**, or pick *Old Toon style* in the choice screen.
+Going back to Tile style brings your own colour theme back.
 
-<img src="docs/screenshots/stock-home.png" alt="Classic Toon look home screen" width="640">
+<img src="docs/screenshots/old-toon-style.png" alt="Old Toon style home screen" width="640">
 
-*Classic Toon look*
+*Old Toon style*
 
-This is still FreeToon.
-The original Eneco software is a third, separate choice: *Stock qt-gui* in the boot picker (see below).
+Old Toon style is still FreeToon.
+The original Eneco software is a separate, third choice: *Original Toon* in the choice screen (see below).
 
 ## Switching back and uninstalling
 
 FreeToon never locks you in.
-The stock Eneco software stays untouched on the Toon.
+The original Eneco software stays untouched on the Toon.
 
-* **Switch back and forth:** at every boot a 10-second picker offers *freetoon-lvgl*, *Stock theme* and *Stock qt-gui*.
-  Inside FreeToon, **Settings -> UI mode** switches without SSH.
+* **Switch back and forth:** at every boot a 10-second choice screen offers *Tile style*, *Old Toon style* and *Original Toon*.
+  Inside FreeToon, **Settings -> System -> Style and system** switches without SSH, and has a switch to turn the choice screen off.
   Your choice is stored in `/mnt/data/ui_choice`.
-* **Safety net:** after three failed starts the Toon falls back to the stock UI by itself.
+* **Safety net:** after three failed starts the Toon falls back to the Original Toon by itself.
 * **Uninstall:** tap **Uninstall Freetoon** in the FreeToon app from the ToonStore, or run `install.sh --uninstall` (see below).
-  It stops FreeToon, puts the stock `qt-gui` rows back in `/etc/inittab` and removes FreeToon and its files, the boot picker included.
+  It stops FreeToon, puts the original `qt-gui` rows back in `/etc/inittab` and removes FreeToon and its files, the choice screen included.
   The original software keeps running as before.
-  Choosing *Stock qt-gui* in the boot picker or in Settings only switches the UI; FreeToon and the picker stay.
+  Choosing *Original Toon* in the choice screen or in Settings only switches the screen; FreeToon and the choice screen stay.
 
   `install.sh` is not kept on the Toon, so over SSH download it first:
 
@@ -198,7 +206,7 @@ The stock Eneco software stays untouched on the Toon.
   From a PC with this repository: `TOON_HOST=<ip> ./install.sh --uninstall`.
 
 Uninstall deletes FreeToon's programs, scripts, Marketplace apps, downloads and logs from `/mnt/data`.
-Files of the stock software and of the Toon Software Collective (`/mnt/data/tsc`) are not touched.
+Files of the original software and of the Toon Software Collective (`/mnt/data/tsc`) are not touched.
 Your settings and data stay, both with the app and with `install.sh`, so a reinstall comes back as it was:
 
 * settings: `toonui.cfg`, `toonui_layout.cfg` (layouts), `ha.cfg`, `mqtt.cfg`, `homey.key`, `doorbell.token`, the bridge and device configs (`*.conf`) and the Telegram chats;
@@ -226,9 +234,9 @@ Needs a rooted Toon 1 or Toon 2 with SSH.
   ```
 
 * **From a PC** (in a clone of this repository): `TOON_HOST=<ip> ./install.sh` (re-run to update).
-  `TOON_HOST=<ip> ./install.sh --uninstall` brings back the stock UI.
+  `TOON_HOST=<ip> ./install.sh --uninstall` brings back the Original Toon.
 
-`install.sh` detects Toon 1 or Toon 2, edits `/etc/inittab` with a backup (`/etc/inittab.bak`) and sets up the boot picker.
+`install.sh` detects Toon 1 or Toon 2, edits `/etc/inittab` with a backup (`/etc/inittab.bak`) and sets up the choice screen.
 All integrations (HomeWizard, Itho, Home Assistant, MQTT) are disabled until you enable them in Settings.
 
 ### More install detail
@@ -254,7 +262,7 @@ RELEASE_NOTES_<version>.md
 
 `install.sh` (and the Update screen on the Toon) downloads the newest release over HTTPS, skips files whose `SHA256SUMS` entry matches the installed copy (on the Toon itself), and takes its own helper scripts from the same release tag, never from `main`.
 On the Toon itself: `install.sh` is not kept there, so download it to `/var/volatile/tmp` first (see [Switching back and uninstalling](#switching-back-and-uninstalling)), then `sh install.sh` (or `--download` to force a fresh download); from a PC: `TOON_HOST=<ip> ./install.sh`.
-Re-running it updates; `--uninstall` brings back the stock UI.
+Re-running it updates; `--uninstall` brings back the Original Toon.
 How a release is made: [docs/RELEASE.md](docs/RELEASE.md).
 
 ### Build from source
@@ -368,7 +376,7 @@ Check the binary with `abi-check` and, when you can, on a Toon.
 ```
 
 `toonui` is the only long-running FreeToon process (plus the Marketplace apps and, on ReToon, FreeToon's Z-Wave driver).
-On the original software, `qt-gui` is replaced in `inittab` by a launcher (`ui_launcher.sh`) that starts `toonui` or the stock UI, depending on the boot-picker choice (`/mnt/data/ui_choice`); the thermostat, statistics and meter stay Eneco's programs.
+On the original software, `qt-gui` is replaced in `inittab` by a launcher (`ui_launcher.sh`) that starts `toonui` or the original UI, depending on the choice-screen choice (`/mnt/data/ui_choice`); the thermostat, statistics and meter stay Eneco's programs.
 On ReToon a boot script starts FreeToon; the thermostat is ReToon's, statistics and Z-Wave are FreeToon's own.
 `quby_bridge` is only used for the optional "Via OTGW" boiler link.
 Config is `/mnt/data/toonui.cfg`, the log is `/var/volatile/tmp/toonui.log`.
@@ -434,5 +442,5 @@ FreeToon is an independent alternative UI by **Ierlandfan**, built on the Toon p
 ## License
 
 MIT, see [LICENSE](LICENSE).
-No Eneco / Quby code is included or modified; the stock Toon software stays their property.
+No Eneco / Quby code is included or modified; the original Toon software stays their property.
 Bundled third-party code keeps its own license.
