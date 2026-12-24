@@ -263,6 +263,7 @@ int main(int argc, char** argv) {
         if (retoon_bridge_start() != 0) fprintf(stderr, "[main] retoon_bridge_start failed\n");
     }
     msgstore_start();               /* ReToon: the Inbox from FreeToon's own file (msgstore.h) */
+    { extern void energy_check_start(void); energy_check_start(); }   /* charts after a meter change: the night check */
     toonui_good_start();            /* report a rollback by the crash guard; mark this version good after 150 s (#130) */
     /* Network, cloud & local smart home integrations — started only when configured and enabled */
     if (settings.enable_vent && settings.vent_host[0]) {

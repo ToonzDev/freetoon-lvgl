@@ -1,6 +1,6 @@
 /*
- * settings_integ.c - Settings window "Integraties" (23 Dec 2026, docs/ui-polish/STYLEGUIDE.md): five tabs
- *   Energie   one energy source (buttons), the card of that source with its live status, "Grafieken nakijken"
+ * settings_integ.c - Settings window "Integraties" (23 Dec 2026, docs/ui-polish/STYLEGUIDE.md): four tabs. Where
+ * power and gas come from has its own window, Stroom en gas (settings_meters.c).
  *   Water     one water meter (Automatisch / HomeWizard / ToonWater), the card of that meter, the tile and the reading
  *   Zon       the HomeWizard kWh meters as a list (2 at most), the Home Assistant sensor, what the Zon tile adds up
  *   Stekkers  the HomeWizard Energy Sockets as a list (4 at most), Hernoem and a bin per row
@@ -24,7 +24,6 @@
 #include "homeassistant.h"
 #include "meteradapter.h"
 #include "solar_app.h"
-#include "rrd_repair.h"
 #include "video.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,14 +41,15 @@ static lv_obj_t * g_it_win = NULL;           /* the window (for popups) */
 static lv_timer_t * g_it_timer = NULL;
 static int g_it_restart = 0;                 /* a change that needs a restart: kept while the UI runs */
 static lv_obj_t * g_it_rs_btn = NULL, * g_it_rs_msg = NULL;
-static long g_changed[2];                    /* when the address of the energy / water source changed */
+static long g_changed[2];                    /* [1]: when the address of the water meter changed */
 static int g_water_found = -1;               /* automatic water meter found when the page was built */
 
+enum { TAB_WATER, TAB_ZON, TAB_SOCKETS, TAB_OTHER, TAB_N };
 typedef struct { lv_obj_t * dot, * lbl; } it_status_t;
-static it_status_t st_energy, st_water;
+static it_status_t st_water;
 static lv_obj_t * g_tile_example = NULL, * g_meter_fix = NULL, * g_meter_off = NULL;
 static lv_obj_t * g_mval[3];               /* Meterstand corrigeren: sensor, correction, tile */
-static lv_obj_t * g_src_strip = NULL, * g_water_strip = NULL;   /* the source choices (sim tests) */
+static lv_obj_t * g_water_strip = NULL;    /* the source choice (sim tests) */
 
 static void forget(lv_event_t * e) { lv_obj_t ** p = (lv_obj_t **)lv_event_get_user_data(e); if (p) *p = NULL; }
 static void forget_on_delete(lv_obj_t * o, lv_obj_t ** p) { if (o) lv_obj_add_event_cb(o, forget, LV_EVENT_DELETE, p); }
@@ -67,7 +67,7 @@ static void fmt_power(char * b, size_t n, float w) {
 
 /* ---- the restart line at the bottom of the tab Overig (the switches that need it are there) ---- */
 static void restart_show(void) {
-    int show = g_it_restart && g_it.sel == 4;
+    int show = g_it_restart && g_it.sel == TAB_OTHER;
     if (g_it_rs_btn) { if (show) lv_obj_clear_flag(g_it_rs_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(g_it_rs_btn, LV_OBJ_FLAG_HIDDEN); }
     if (g_it_rs_msg) { const char * t = show ? tr("Herstart nodig om toe te passen.", "Restart needed to apply.") : "";
                        if (strcmp(lv_label_get_text(g_it_rs_msg), t)) lv_label_set_text(g_it_rs_msg, t); }
@@ -189,156 +189,7 @@ static ui_form_t source_block(ui_form_t * f, const char * heading, const char * 
 static void rebuild_async(void * u);
 static void rebuild_later(int tab) { lv_async_call(rebuild_async, (void *)(intptr_t)tab); }
 
-/* ==================== "Grafieken nakijken" (rrd_repair.c) ====================
- * After a switch from the meter adapter to a HomeWizard P1 a chart can show a jump. The window first looks (a dry
- * run, nothing changes) and says what it found; "Herstel de grafieken" only shows when there is something to
- * repair. The work runs on a thread; a timer copies its status into the window. */
-static lv_obj_t * s_fix_dlg = NULL, * s_fix_lbl = NULL, * s_fix_go = NULL, * s_fix_close = NULL;
-static lv_timer_t * s_fix_tmr = NULL;
-static void fix_close(void) {
-    if (s_fix_tmr) { lv_timer_del(s_fix_tmr); s_fix_tmr = NULL; }
-    if (s_fix_dlg) { lv_obj_del_async(s_fix_dlg); s_fix_dlg = NULL; }
-    s_fix_lbl = s_fix_go = s_fix_close = NULL;
-}
-static void on_fix_dlg_delete(lv_event_t * e) {
-    if (lv_event_get_target(e) != s_fix_dlg) return;
-    s_fix_dlg = NULL;
-    fix_close();
-}
-static void on_fix_close(lv_event_t * e) {
-    (void)e;
-    if (rrd_repair_status(NULL, 0, NULL) == RRD_REPAIR_APPLYING) return;    /* let it finish */
-    fix_close();
-}
-static void on_fix_go(lv_event_t * e) { (void)e; rrd_repair_apply_start(); }
-static void fix_tick(lv_timer_t * t) {
-    (void)t;
-    if (!s_fix_lbl) return;
-    static char txt[1024];
-    int have = 0;
-    int st = rrd_repair_status(txt, sizeof txt, &have);
-    lv_label_set_text(s_fix_lbl, txt);
-    int busy = st == RRD_REPAIR_SCANNING || st == RRD_REPAIR_APPLYING;
-    if (st == RRD_REPAIR_SCANNED && have) lv_obj_clear_flag(s_fix_go, LV_OBJ_FLAG_HIDDEN);
-    else                                  lv_obj_add_flag(s_fix_go, LV_OBJ_FLAG_HIDDEN);
-    if (busy) lv_obj_add_flag(s_fix_close, LV_OBJ_FLAG_HIDDEN);
-    else      lv_obj_clear_flag(s_fix_close, LV_OBJ_FLAG_HIDDEN);
-}
-static void open_history_fix(lv_event_t * e) {
-    (void)e;
-    if (s_fix_dlg || !cur_modal) return;
-    /* on the window, under its header: the X of the window still closes it (STYLEGUIDE "The X always closes") */
-    s_fix_dlg = lv_obj_create(cur_modal);
-    lv_obj_add_event_cb(s_fix_dlg, on_fix_dlg_delete, LV_EVENT_DELETE, NULL);
-    lv_obj_remove_style_all(s_fix_dlg);
-    lv_obj_set_size(s_fix_dlg, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_style_bg_color(s_fix_dlg, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(s_fix_dlg, LV_OPA_60, 0);
-    lv_obj_add_flag(s_fix_dlg, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_clear_flag(s_fix_dlg, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t * card = lv_obj_create(s_fix_dlg);
-    lv_obj_set_size(card, SX(680), SY(400));
-    lv_obj_center(card);
-    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_ROW_BG), 0);
-    lv_obj_set_style_border_width(card, 0, 0);
-    lv_obj_set_style_radius(card, 14, 0);
-    lv_obj_set_style_pad_all(card, 0, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    text_at(card, 20, 18, 640, tr("Grafieken nakijken", "Check the charts"), THEME_TEXT_HI, 22);
-    s_fix_lbl = text_at(card, 20, 60, 640, "", THEME_TEXT_HI, 16);
-    s_fix_close = btn_at(card, 20, 400 - 20 - UI_FORM_BTN_H, 220, tr("Sluiten", "Close"), UI_FORM_BTN_SEC, on_fix_close, NULL);
-    s_fix_go = btn_at(card, 680 - 20 - 280, 400 - 20 - UI_FORM_BTN_H, 280, tr("Herstel de grafieken", "Repair the charts"), UI_FORM_BTN_DO, on_fix_go, NULL);
-    lv_obj_add_flag(s_fix_go, LV_OBJ_FLAG_HIDDEN);
-    rrd_repair_scan_start();              /* no-op while a run is busy: shows its status */
-    s_fix_tmr = lv_timer_create(fix_tick, 400, NULL);
-    fix_tick(NULL);
-    ui_page_raise_header(cur_modal);
-}
-
-/* ==================== tab Energie ==================== */
-static const char * src_name(int i) {
-    switch (i) {
-        case 1:  return "HomeWizard P1";
-        case 2:  return "ESPHome P1";
-        case 3:  return "Home Assistant";
-        default: return tr("Toon-adapter", "Toon adapter");
-    }
-}
-static void on_energy_src(lv_event_t * e) {
-    int sel = ui_form_modes_get(lv_event_get_current_target(e));
-    if (sel < 0 || sel > 3 || sel == settings.energy_source) return;
-    settings.energy_source = sel;
-    settings.enable_p1_elec = sel == 1;          /* the chosen source is the one that is read */
-    settings_save();
-    if (sel == 1) homewizard_ensure_started();
-    if (sel == 2) p1esphome_start();
-    g_changed[0] = (long)time(NULL);
-    rebuild_later(0);
-}
 static void on_ha_setup(lv_event_t * e) { (void)e; open_ha_entities_tab(2); }
-static void build_energy(lv_obj_t * page) {
-    ui_form_t f = ui_form_begin(page, 0, 0, g_it_W);
-    static const char * names[4];
-    for (int i = 0; i < 4; i++) names[i] = src_name(i);
-    int s = settings.energy_source;
-    static const char * const what_nl[4] = { "Stroom en gas komen van de meteradapter.", "Stroom en gas komen van HomeWizard P1-meter.",
-                                             "Stroom en gas komen van de SlimmeLezer.", "Stroom en gas komen van Home Assistant." };
-    static const char * const what_en[4] = { "Power and gas come from the meter adapter.", "Power and gas come from the HomeWizard P1 meter.",
-                                             "Power and gas come from the SlimmeLezer.", "Power and gas come from Home Assistant." };
-    const char * what = (settings.language == LANG_EN ? what_en : what_nl)[s >= 0 && s <= 3 ? s : 0];
-    ui_form_t g = source_block(&f, tr("ENERGIEBRON: WAAR KOMEN STROOM EN GAS VANDAAN?", "ENERGY SOURCE: WHERE DO POWER AND GAS COME FROM?"),
-                               names, 4, s, on_energy_src, &g_src_strip, what, &st_energy, s != 0);
-    if (s == 1) {
-        addr_field(&g, 1, tr("IP-adres", "IP address"), F_P1, settings.p1_elec_host, sizeof settings.p1_elec_host, 0, "192.168.1.40");
-    } else if (s == 2) {
-        addr_field(&g, 1, tr("Host of IP-adres", "Host or IP address"), F_ESP, settings.p1esp_host, sizeof settings.p1esp_host, 1, "slimmelezer.local");
-    } else if (s == 3) {
-        int x, w;
-        lv_obj_t * par = ui_form_custom(&g, 1, 70, &x, &w);
-        btn_at(par, x + w - 260, g.y + 70 - UI_FORM_BTN_H, 260, tr("Instellen...", "Set up..."), UI_FORM_BTN_SEC, on_ha_setup, NULL);
-    }
-    ui_form_group_end(&g);
-    if (!settings.client_mode) {                  /* hcb_rrd is local: a client has no history of its own */
-        ui_form_t h = ui_form_group_begin(&f, 1, tr("GRAFIEKEN NAKIJKEN", "CHECK THE CHARTS"));
-        ui_form_cols(&h, 2);
-        int x, w;
-        lv_obj_t * par = ui_form_custom(&h, 1, UI_FORM_BTN_H, &x, &w);
-        text_at(par, x, h.y - 2, w + 120, tr("Springt een grafiek na de overstap naar HomeWizard P1?\nDe Toon zoekt eerst wat er mis is. Er verandert niets.",
-                                             "Does a chart jump after the switch to a HomeWizard P1?\nThe Toon looks first. Nothing changes."), THEME_TEXT_DIM, 14);
-        par = ui_form_custom(&h, 1, UI_FORM_BTN_H, &x, &w);
-        btn_at(par, x + w - 260, h.y, 260, tr("Grafieken nakijken", "Check the charts"), UI_FORM_BTN_SEC, open_history_fix, NULL);
-        ui_form_group_end(&h);
-    }
-    ui_form_end(&f);
-}
-static void tick_energy(void) {
-    char b[160], p[24];
-    long now = (long)time(NULL);
-    int fresh = now - g_changed[0] < 12;
-    switch (settings.energy_source) {
-        case 1:
-            if (!settings.p1_elec_host[0]) status_set(&st_energy, THEME_TEXT_DIM, tr("Vul het IP-adres van de P1-meter in.", "Enter the IP address of the P1 meter."));
-            else if (hw_state.connected_p1) { fmt_power(p, sizeof p, hw_state.power_w); snprintf(b, sizeof b, tr("Verbonden, nu %s", "Connected, now %s"), p); status_set(&st_energy, UI_OK, b); }
-            else if (fresh) status_set(&st_energy, THEME_TEXT_DIM, tr("Controleren...", "Checking..."));
-            else { snprintf(b, sizeof b, tr("Geen antwoord van %s.", "No answer from %s."), settings.p1_elec_host); status_set(&st_energy, UI_BAD, b); }
-            break;
-        case 2:
-            if (!settings.p1esp_host[0]) status_set(&st_energy, THEME_TEXT_DIM, tr("Vul de host of het IP-adres in.", "Enter the host or the IP address."));
-            else if (p1esp_state.connected) { fmt_power(p, sizeof p, p1esp_state.power_w); snprintf(b, sizeof b, tr("Verbonden, nu %s", "Connected, now %s"), p); status_set(&st_energy, UI_OK, b); }
-            else if (fresh) status_set(&st_energy, THEME_TEXT_DIM, tr("Controleren...", "Checking..."));
-            else { snprintf(b, sizeof b, tr("Geen antwoord van %s.", "No answer from %s."), settings.p1esp_host); status_set(&st_energy, UI_BAD, b); }
-            break;
-        case 3:
-            if (!settings.enable_ha) status_set(&st_energy, UI_AMBER, tr("Home Assistant staat uit. Zet het aan bij Overig.", "Home Assistant is off. Switch it on under Other."));
-            else if (ha_state.have_power) { fmt_power(p, sizeof p, ha_state.energy_power_w); snprintf(b, sizeof b, tr("Verbonden, nu %s", "Connected, now %s"), p); status_set(&st_energy, UI_OK, b); }
-            else if (ha_state.connected) status_set(&st_energy, UI_AMBER, tr("Verbonden, maar de stroomsensor geeft nog niets.", "Connected, but the power sensor gives nothing yet."));
-            else status_set(&st_energy, UI_BAD, tr("Geen antwoord van Home Assistant.", "No answer from Home Assistant."));
-            break;
-        default:
-            if (meter_state.connected) { fmt_power(p, sizeof p, meter_state.power_w); snprintf(b, sizeof b, tr("Verbonden, nu %s", "Connected, now %s"), p); status_set(&st_energy, UI_OK, b); }
-            else status_set(&st_energy, UI_BAD, tr("Geen antwoord van de meteradapter.", "No answer from the meter adapter."));
-    }
-}
 
 /* ==================== tab Water ==================== */
 static int water_found(void) { int s = water_source(); return s == WATER_SRC_ADAPTER || s == WATER_SRC_ENECO; }
@@ -350,7 +201,7 @@ static void on_water_src(lv_event_t * e) {
     settings_save();
     homewizard_ensure_started();
     g_changed[1] = (long)time(NULL);
-    rebuild_later(1);
+    rebuild_later(TAB_WATER);
 }
 static void on_tile_mode(lv_event_t * e) {
     settings.water_tile_mode = ui_form_modes_get(lv_event_get_current_target(e)) == 1;
@@ -449,7 +300,7 @@ static void tick_water(void) {
     char b[160], v[40];
     int c = water_choice();
     long now = (long)time(NULL);
-    if (c == 0 && water_found() != g_water_found) { rebuild_later(1); return; }
+    if (c == 0 && water_found() != g_water_found) { rebuild_later(TAB_WATER); return; }
     const char * host = c == 1 ? settings.p1_water_host : settings.toonwater_host;
     double m3 = water_meter_m3();
     meter_text(v, sizeof v, m3);
@@ -510,7 +361,7 @@ static void add_done(void) {
     settings_save();
     homewizard_ensure_started();
     modal_close(NULL);                                   /* the add window; Integraties stays */
-    rebuild_later(s_add_kind == ADD_SOCKET ? 3 : 2);
+    rebuild_later(s_add_kind == ADD_SOCKET ? TAB_SOCKETS : TAB_ZON);
 }
 static void add_tick(lv_timer_t * t) {
     (void)t;
@@ -546,7 +397,7 @@ static void on_add_go(lv_event_t * e) {
 static void kwh_remove(int slot) {
     if (slot) settings.hw_kwh2_host[0] = 0; else settings.hw_kwh_host[0] = 0;
     settings_save();
-    rebuild_later(2);
+    rebuild_later(TAB_ZON);
 }
 static void on_kwh_edit_remove(lv_event_t * e) { (void)e; int s = s_add_slot; modal_close(NULL); kwh_remove(s); }
 static void open_add_window(int kind, int slot) {
@@ -608,7 +459,7 @@ static void on_ha_solar_del_yes(lv_event_t * e) {
     settings.ha_solar_entity[0] = 0;
     settings.ha_solar_total_entity[0] = 0;
     settings_save();
-    rebuild_later(2);
+    rebuild_later(TAB_ZON);
 }
 static void on_ha_solar_del(lv_event_t * e) {
     (void)e;
@@ -683,7 +534,7 @@ static void on_sock_rename_save(lv_event_t * e) {
     if (!a[0]) return;                                     /* an empty name: keep the old one */
     snprintf(settings.hw_socket_name[s_ren_slot], sizeof settings.hw_socket_name[0], "%s", a);
     settings_save();
-    rebuild_later(3);
+    rebuild_later(TAB_SOCKETS);
 }
 /* Rename the socket: the same question as the Z-Wave screen ("Behoud <naam>" / "Bewaar nieuwe naam"). Hernoem only
  * changes the name; a socket with another address is removed and added again. */
@@ -703,7 +554,7 @@ static void on_sock_del_yes(lv_event_t * e) {
     settings.hw_socket_host[i][0] = 0;
     settings.hw_socket_name[i][0] = 0;
     settings_save();
-    rebuild_later(3);
+    rebuild_later(TAB_SOCKETS);
 }
 static void on_sock_del(lv_event_t * e) {
     s_del_slot = (int)(intptr_t)lv_event_get_user_data(e);
@@ -789,11 +640,10 @@ static void build_other(lv_obj_t * page) {
 }
 
 /* ==================== the window ==================== */
-static void (* const k_build[5])(lv_obj_t *) = { build_energy, build_water, build_zon, build_sockets, build_other };
+static void (* const k_build[TAB_N])(lv_obj_t *) = { build_water, build_zon, build_sockets, build_other };
 static void rebuild_tab(int i) {
-    if (i < 0 || i > 4 || !g_it.page[i] || !lv_obj_is_valid(g_it.page[i])) return;
-    if (i == 0) st_energy.dot = st_energy.lbl = NULL;
-    if (i == 1) st_water.dot = st_water.lbl = NULL;
+    if (i < 0 || i >= TAB_N || !g_it.page[i] || !lv_obj_is_valid(g_it.page[i])) return;
+    if (i == TAB_WATER) st_water.dot = st_water.lbl = NULL;
     lv_obj_clean(g_it.page[i]);
     k_build[i](g_it.page[i]);
     modal_attach_kb(g_it.page[i]);                /* the new fields get the keyboard */
@@ -802,15 +652,14 @@ static void rebuild_async(void * u) { if (g_it_win) rebuild_tab((int)(intptr_t)u
 static void it_tick(lv_timer_t * t) {
     (void)t;
     if (!g_it_win) return;
-    if (g_it.sel == 0) tick_energy();
-    if (g_it.sel == 1) tick_water();
+    if (g_it.sel == TAB_WATER) tick_water();
 }
 static void it_gone(lv_event_t * e) {
     (void)e;
     if (g_it_timer) { lv_timer_del(g_it_timer); g_it_timer = NULL; }
     g_it_win = NULL; g_it_rs_btn = g_it_rs_msg = NULL;
     for (int i = 0; i < UI_TABS_MAX; i++) g_it.page[i] = NULL;
-    st_energy.dot = st_energy.lbl = st_water.dot = st_water.lbl = NULL;
+    st_water.dot = st_water.lbl = NULL;
 }
 #define IT_PAGE_H (DESIGN_VER - 70 - UI_TABS_OVER - 14)   /* design px of a tab page, to 12 px above the bottom; Overig keeps its lower part free for the restart line */
 void open_integrations_modal(lv_event_t * e) {
@@ -827,9 +676,7 @@ void open_integrations_modal(lv_event_t * e) {
         }
         settings.enable_ha = 1;
         snprintf(settings.ha_solar_entity, sizeof settings.ha_solar_entity, "sensor.solar_power");
-        if (getenv("SIM_INT_SRC")) settings.energy_source = atoi(getenv("SIM_INT_SRC"));
         if (getenv("SIM_INT_WATER")) { settings.water_src = atoi(getenv("SIM_INT_WATER")); settings.enable_p1_water = 1; }
-        settings.enable_p1_elec = settings.energy_source == 1;
     }
 #endif
     g_modal_wide = 1;                             /* the form uses the whole width (STYLEGUIDE section 9) */
@@ -837,12 +684,12 @@ void open_integrations_modal(lv_event_t * e) {
     g_it_win = cur_modal;
     g_it_W = modal_form_w();
     lv_obj_add_event_cb(p, it_gone, LV_EVENT_DELETE, NULL);
-    static const char * names[5];
-    names[0] = tr("Energie", "Energy"); names[1] = "Water"; names[2] = tr("Zon", "Solar");
-    names[3] = tr("Stekkers", "Sockets"); names[4] = tr("Overig", "Other");
-    ui_tabs_create(&g_it, p, 4, 70, g_it_W, IT_PAGE_H, names, 5);
-    for (int i = 0; i < 5; i++) k_build[i](g_it.page[i]);
-    for (int i = 0; i < 5; i++) lv_obj_add_event_cb(lv_obj_get_child(g_it.bar, i), on_tab_click, LV_EVENT_CLICKED, NULL);
+    static const char * names[TAB_N];
+    names[TAB_WATER] = "Water"; names[TAB_ZON] = tr("Zon", "Solar");
+    names[TAB_SOCKETS] = tr("Stekkers", "Sockets"); names[TAB_OTHER] = tr("Overig", "Other");
+    ui_tabs_create(&g_it, p, 4, 70, g_it_W, IT_PAGE_H, names, TAB_N);
+    for (int i = 0; i < TAB_N; i++) k_build[i](g_it.page[i]);
+    for (int i = 0; i < TAB_N; i++) lv_obj_add_event_cb(lv_obj_get_child(g_it.bar, i), on_tab_click, LV_EVENT_CLICKED, NULL);
     ui_form_t fb = ui_form_begin(p, 4, DESIGN_VER - 12 - UI_FORM_BTN_H, g_it_W);   /* over the free lower part of Overig */
     ui_form_btn_t rb[1] = { { tr("Herstart Toon", "Restart Toon"), 240, open_restart_confirm, NULL, UI_FORM_BTN_RESTART } };
     lv_obj_t * rbtn[1];
@@ -865,7 +712,6 @@ void open_integrations_modal(lv_event_t * e) {
         if (!strcmp(dl, "rename"))   { fake.user_data = (void *)(intptr_t)0; on_sock_rename(&fake); }
         if (!strcmp(dl, "sockdel"))  { fake.user_data = (void *)(intptr_t)0; on_sock_del(&fake); }
         if (!strcmp(dl, "meter"))    on_meter_fix(NULL);
-        if (!strcmp(dl, "history"))  open_history_fix(NULL);
         if (!strcmp(dl, "sockadd"))  open_add_window(ADD_SOCKET, 1);
         if (!strcmp(dl, "kwhadd"))   open_add_window(ADD_KWH, 0);
         if (!strcmp(dl, "kwhedit"))  open_add_window(EDIT_KWH, 0);
@@ -876,14 +722,14 @@ void open_integrations_modal(lv_event_t * e) {
 }
 #ifdef SIM
 void settings_integ_sim_tab(int i) { ui_tabs_select(&g_it, i); it_tick(NULL); restart_show(); }
-/* a tap on button `sel` of the source choice of tab 0 (Energie) or 1 (Water) */
+/* a tap on button `sel` of the water meter choice (tab Water) */
 void settings_integ_sim_choose(int tab, int sel) {
-    lv_obj_t * strip = tab == 0 ? g_src_strip : g_water_strip;
+    lv_obj_t * strip = tab == TAB_WATER ? g_water_strip : NULL;
     if (!strip) return;
     ui_form_modes_set(strip, sel);
     lv_event_send(strip, LV_EVENT_VALUE_CHANGED, NULL);
 }
-int settings_integ_sim_count(int tab) { return (tab >= 0 && tab < 5 && g_it.page[tab]) ? (int)lv_obj_get_child_cnt(g_it.page[tab]) : -1; }
+int settings_integ_sim_count(int tab) { return (tab >= 0 && tab < TAB_N && g_it.page[tab]) ? (int)lv_obj_get_child_cnt(g_it.page[tab]) : -1; }
 int settings_integ_sim_rename(int slot, const char * name) {
     lv_event_t fake; memset(&fake, 0, sizeof fake);
     fake.user_data = (void *)(intptr_t)slot;
@@ -901,5 +747,5 @@ int settings_integ_sim_rename(int slot, const char * name) {
 }
 void settings_integ_sim_remove_socket(int slot) { s_del_slot = slot; on_sock_del_yes(NULL); }
 void settings_integ_sim_ha_solar_del(void) { on_ha_solar_del_yes(NULL); }
-lv_obj_t * settings_integ_sim_page(int i) { return (i >= 0 && i < 5) ? g_it.page[i] : NULL; }
+lv_obj_t * settings_integ_sim_page(int i) { return (i >= 0 && i < TAB_N) ? g_it.page[i] : NULL; }
 #endif

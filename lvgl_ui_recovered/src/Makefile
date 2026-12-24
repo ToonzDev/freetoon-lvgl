@@ -140,7 +140,7 @@ $(shell grep -q has_gct lvgl/src/extra/libs/gif/gifdec.c 2>/dev/null || (cd lvgl
 # Sources
 LVGL_SRC      := $(shell find lvgl/src -name '*.c')
 APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen_home_stock.c screen_thermostat.c \
-                 screen_dim.c screen_settings.c settings_notify.c settings_telegram.c settings_otbridge.c settings_calendar.c settings_integrations.c settings_integ.c settings_tiles.c settings_uimode.c settings_devices.c settings_clients.c settings_news.c settings_anim.c settings_mqtt.c settings_access.c settings_vnc.c settings_waste.c settings_wifiguest.c waste_providers.c settings_display.c settings_heating.c screen_schedule.c \
+                 screen_dim.c screen_settings.c settings_notify.c settings_telegram.c settings_otbridge.c settings_calendar.c settings_integrations.c settings_integ.c settings_meters.c settings_tiles.c settings_uimode.c settings_devices.c settings_clients.c settings_news.c settings_anim.c settings_mqtt.c settings_access.c settings_vnc.c settings_waste.c settings_wifiguest.c waste_providers.c settings_display.c settings_heating.c screen_schedule.c \
                  screen_stats.c screen_forecast.c rain_graph.c stats_curve.c wxblock.c wxicon.c wastekind.c wasteicon.c screen_weather_hourly.c screen_weather14.c screen_inbox.c \
                  screen_heater_advanced.c \
                  screen_vent_remote.c screen_vent_advanced.c \
@@ -149,7 +149,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  screen_dim_layout_editor.c screen_dim_grid.c flame_anim.c thermo_quick.c \
                  screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c ui_page.c ui_state.c ui_form.c ui_thumbs.c hostparse.c layout_move.c \
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
-                 stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c homewizard.c p1esphome.c energy_rrd.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c templogger.c toonui_good.c \
+                 stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c homewizard.c p1esphome.c energy_rrd.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c energy_check.c templogger.c toonui_good.c \
                  wastecollection.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
                  notify.c healthcheck.c pwa_server.c stock_api.c canonical_state.c packages.c mqtt_client.c \
                  schedule.c icons.c backlight.c settings.c bootpick.c update_check.c app_updates.c telegram.c \
@@ -411,6 +411,15 @@ test-energy-loggers:
 	    -o ../build-test/energy_loggers_test ../tests/energy_loggers_test.c
 	../build-test/energy_loggers_test
 
+# Host-side unit test for Stroom en gas (energy_mix.h): every combination of meters and choices, each value from
+# exactly one meter and each history logger written by exactly one side; and the shift of rrd_repair.c.
+.PHONY: test-energy-mix
+test-energy-mix:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer -DRRD_REPAIR_CORE_ONLY \
+	    -I. -o ../build-test/energy_mix_test ../tests/energy_mix_test.c rrd_repair.c -lm
+	../build-test/energy_mix_test
+
 # Host-side unit test for the history of an ESPHome P1 / Home Assistant source (energy_rrd.c), on a fake clock.
 .PHONY: test-energy-rrd
 test-energy-rrd:
@@ -603,4 +612,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove
+test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-layoutmove

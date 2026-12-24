@@ -1893,6 +1893,7 @@ SIM_WIN(open_domoticz)           SIM_WIN(open_homey)               SIM_WIN(open_
 SIM_WIN(open_display_modal)      SIM_WIN(open_weather_modal)       SIM_WIN(open_waste_modal)
 SIM_WIN(open_heating_modal)      SIM_WIN(open_presets_modal)       SIM_WIN(open_vent_homey_modal)
 SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
+SIM_WIN(open_meters_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_otbridge_modal)     SIM_WIN(open_connections_modal)    SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_sources_modal)      SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
@@ -2102,6 +2103,7 @@ static const sim_screen_t SCREENS[] = {
     { "win_presets",      sim_win_open_presets_modal,      SCR_WINDOW, NULL },
     { "win_vent_homey",   sim_win_open_vent_homey_modal,   SCR_WINDOW, NULL },
     { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
+    { "win_meters",       sim_win_open_meters_modal,       SCR_WINDOW, NULL },
     { "win_sources",      sim_win_open_sources_modal,      SCR_WINDOW, NULL },
     { "win_ha",           sim_win_open_ha_entities_modal,  SCR_WINDOW, NULL },
     { "win_mqtt",         sim_win_open_mqtt_modal,         SCR_WINDOW, NULL },
@@ -3601,24 +3603,19 @@ static int sim_formstest(const char * dir) {
         snprintf(settings.hw_socket_host[1], sizeof settings.hw_socket_host[1], "192.168.1.51");
         snprintf(settings.hw_socket_name[1], sizeof settings.hw_socket_name[1], "Droger");
         fo_open(open_integrations_modal);
-        for (int t = 0; t < 5; t++) {
+        for (int t = 0; t < 4; t++) {                  /* Water, Zon, Stekkers, Overig (the energy source: Stroom en gas) */
             char v[40]; snprintf(v, sizeof v, "integrations, tab %d", t);
             settings_integ_sim_tab(t); pump(5);
             fo_layout(v);
         }
-        settings_integ_sim_choose(0, 1); pump(10);     /* Energie: HomeWizard P1 */
-        fo_check(settings.energy_source == 1 && settings.enable_p1_elec == 1, "choosing HomeWizard P1 makes it the source and reads it", "integrations");
-        settings_integ_sim_tab(0); pump(5); fo_layout("integrations, HomeWizard P1");
+        fo_check(settings_integ_sim_count(4) == -1, "Integraties has four tabs: no Energie tab", "integrations");
         settings_integ_sim_choose(0, 2); pump(10);
-        fo_check(settings.energy_source == 2 && settings.enable_p1_elec == 0, "choosing ESPHome stops reading the HomeWizard P1", "integrations");
-        settings_integ_sim_choose(0, 3); pump(10); fo_layout("integrations, Home Assistant");
-        settings_integ_sim_choose(1, 2); pump(10);
         fo_check(settings.water_src == 2 && water_choice() == 2, "Water: ToonWater chosen", "integrations");
-        settings_integ_sim_tab(1); pump(5); fo_layout("integrations, ToonWater");
-        settings_integ_sim_choose(1, 0); pump(10);
-        settings_integ_sim_tab(1); pump(5); fo_layout("integrations, Automatisch");
-        fo_check(settings_integ_sim_count(1) <= 2, "Automatisch without a meter found: no tile or reading block", "integrations");
-        settings_integ_sim_tab(3); pump(5);
+        settings_integ_sim_tab(0); pump(5); fo_layout("integrations, ToonWater");
+        settings_integ_sim_choose(0, 0); pump(10);
+        settings_integ_sim_tab(0); pump(5); fo_layout("integrations, Automatisch");
+        fo_check(settings_integ_sim_count(0) <= 2, "Automatisch without a meter found: no tile or reading block", "integrations");
+        settings_integ_sim_tab(2); pump(5);
         fo_check(settings_integ_sim_rename(1, "Wasdroger"), "Hernoem opens the question with the name", "integrations");
         pump(10);
         fo_check(!strcmp(settings.hw_socket_name[1], "Wasdroger") && !strcmp(settings.hw_socket_host[1], "192.168.1.51"),
@@ -3636,6 +3633,64 @@ static int sim_formstest(const char * dir) {
         settings.ha_power_entity[0] = 0;
         screen_settings_close_modals(); pump(20);
         settings.water_src = -1; settings.toonwater_host[0] = 0; settings.energy_source = 0;
+    }
+    {   /* ---- Stroom en gas (settings_meters.c): a card per meter, voor alles, mixing, the bin ---- */
+        extern void settings_meters_sim_data(int on);
+        extern void settings_meters_sim_mix(int on);
+        extern void settings_meters_sim_pick(int m, int v);
+        extern void settings_meters_sim_save(void);
+        extern void settings_meters_sim_for_all(int m);
+        extern void settings_meters_sim_remove(int m);
+        extern int  settings_meters_sim_cards(void);
+        extern int  settings_meters_sim_cell(int m, int v);
+        enum { C_PLAIN, C_USED, C_DASH, C_NONE };
+        enum { M_AD, M_HW, M_ESP, M_HA };
+        settings_t keep = settings;
+        settings.enable_p1_elec = 1;
+        snprintf(settings.p1_elec_host, sizeof settings.p1_elec_host, "192.168.1.40");
+        snprintf(settings.p1esp_host, sizeof settings.p1esp_host, "slimmelezer.local");
+        settings.enable_ha = 0;
+        settings.ha_power_entity[0] = settings.ha_gas_entity[0] = settings.ha_elec_t1_entity[0] = settings.ha_elec_t2_entity[0] = 0;
+        settings.energy_source = M_HW; settings.src_power = settings.src_elec = settings.src_gas = 1 + M_HW;
+        settings_meters_sim_data(1);
+        fo_open(open_meters_modal); pump(10);
+        fo_layout("meters, two meters"); fo_cut_check("meters, two meters");
+        fo_check(settings_meters_sim_cards() >= 2, "every added meter has a card", "meters");
+        fo_check(settings_meters_sim_cell(M_HW, 0) == C_USED && settings_meters_sim_cell(M_ESP, 0) != C_USED,
+                 "the values in use have the blue frame, the others none", "meters");
+        settings_meters_sim_for_all(M_ESP); pump(10);
+        fo_check(settings.energy_source == M_ESP && settings.src_power == 1 + M_ESP && settings.src_elec == 1 + M_ESP &&
+                 settings.src_gas == 1 + M_ESP, "ESPHome P1 voor alles: all three values, fixed (no automatic)", "meters");
+        settings_meters_sim_mix(1); pump(5);
+        fo_check(settings_meters_sim_cell(M_HW, 0) == C_DASH, "mixing: the values of the other meter get a dashed frame", "meters");
+        fo_layout("meters, mixing"); fo_cut_check("meters, mixing");
+        settings_meters_sim_pick(M_HW, 0);
+        settings_meters_sim_save(); pump(10);
+        fo_check(settings.src_power == 1 + M_HW && settings.src_elec == 1 + M_ESP && settings.src_gas == 1 + M_ESP &&
+                 settings.energy_source == M_ESP, "a picked value is saved, the others stay", "meters");
+        fo_layout("meters, mixed"); fo_cut_check("meters, mixed");
+        settings_meters_sim_remove(M_HW); pump(10);
+        fo_check(!settings.enable_p1_elec && !settings.p1_elec_host[0] && settings.src_power == 1 + M_ESP,
+                 "the bin removes the meter; its value goes to the meter that is left", "meters");
+        setenv("SIM_SG_HA_NOELEC", "1", 1);
+        settings.enable_ha = 1;
+        snprintf(settings.ha_power_entity, sizeof settings.ha_power_entity, "sensor.power");
+        snprintf(settings.ha_gas_entity, sizeof settings.ha_gas_entity, "sensor.gas");
+        snprintf(settings.p1_elec_host, sizeof settings.p1_elec_host, "192.168.1.40"); settings.enable_p1_elec = 1;
+        screen_settings_close_modals(); pump(10);
+        fo_open(open_meters_modal); pump(10);
+        fo_layout("meters, three or four meters"); fo_cut_check("meters, three or four meters");
+        fo_check(settings_meters_sim_cell(M_HA, 1) == -1 || settings_meters_sim_cell(M_HA, 1) == C_NONE,
+                 "Home Assistant without counters: that cell says so", "meters");
+        settings_meters_sim_mix(1); pump(5);
+        fo_layout("meters, mixing three or four meters"); fo_cut_check("meters, mixing three or four meters");
+        settings_meters_sim_pick(M_HA, 1);            /* no sensor: can't be picked */
+        fo_check(settings_meters_sim_cell(M_HA, 1) == C_NONE, "a value without a sensor can't be picked", "meters");
+        settings_meters_sim_mix(0);
+        unsetenv("SIM_SG_HA_NOELEC");
+        settings_meters_sim_data(0);
+        screen_settings_close_modals(); pump(20);
+        settings = keep;
     }
 
     /* ---- Agenda: the iCal links in settings (calendar.c), the list, Agenda toevoegen, Agenda aanpassen ---- */
@@ -4331,15 +4386,6 @@ static int sim_formstest(const char * dir) {
             if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sources_all.ppm", dir); dump_ppm(p); }
             settings.energy_source = ENERGY_SRC_HOMEWIZARD;
             settings.src_power = settings.src_elec = settings.src_gas = 0;
-        }
-        {   /* the button in Integraties follows a pick made in the window on top of it */
-            fo_open(open_integrations_modal);
-            fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(0, 5)), "HomeWizard P1"), "the button shows the source", "sources");
-            open_sources_modal(NULL); pump(10);
-            lv_obj_t * dg = settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 0);
-            lv_dropdown_set_selected(dg, 1); lv_event_send(dg, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
-            fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(0, 5)), tr("Meerdere bronnen", "Several sources")), "the button shows that there are several", "sources");
-            settings.src_gas = 0;
         }
         {   /* a client: only the main source, no picks per value */
             settings.client_mode = 1;
@@ -5059,6 +5105,179 @@ static int sim_noscrolltest(void) {
     }
     fprintf(stderr, "[noscrolltest] %d checks, %d failed\n", n, fail);
     return fail ? 1 : 0;
+}
+
+/* `navtest [group]`: every way in still works after a screen changed. For every Settings tile of every group:
+ *   1. the tile opens something (a window, a page) and the X brings you back to Settings;
+ *   2. in what it opened, every button whose text ends in "..." (the STYLEGUIDE sign for "opens something") opens
+ *      something: a popup, a window or a page appears (the screen has more to show than before the tap);
+ *   3. the named ways into a flow of another screen: Aansluitingen > Ingangen and Stroom en gas > Ingangen...
+ *      open "Ingangen instellen" of the meter adapter (screen_meteradapters_flow).
+ * A button that does nothing in the sim by design goes in nv_known[] with the reason. Exit 1 on a failure. */
+extern int          screen_settings_sim_ntiles(void);
+extern const char * screen_settings_sim_tile_title(int i);
+extern void         screen_settings_sim_select(int g);
+extern int          screen_settings_sim_tile(const char * title);
+extern void         kb_hide(void);
+static const struct { const char * tile, * button, * why; } nv_known[] = {
+    { NULL, NULL, NULL },
+};
+static int nv_n, nv_fail;
+static void nv_check(int ok, const char * what, const char * where) {
+    nv_n++;
+    if (!ok) nv_fail++;
+    if (!ok || getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[navtest] %s %s: %s\n", ok ? "ok  " : "FAIL", where, what);
+}
+static int nv_count(lv_obj_t * o) {                    /* objects on show */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    int n = 1;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) n += nv_count(lv_obj_get_child(o, i));
+    return n;
+}
+static unsigned long nv_sig(void) {                    /* the system layer too: Schoonmaken's lock screen */
+    return (unsigned long)nv_count(lv_layer_top()) * 100003ul + (unsigned long)nv_count(lv_layer_sys()) * 1009ul +
+           (unsigned long)nv_count(lv_scr_act()) * 7ul + (unsigned long)(uintptr_t)lv_scr_act();
+}
+static lv_obj_t * nv_root(void) {                      /* the topmost page: a window on the top layer, else the screen */
+    lv_obj_t * L = lv_layer_top(), * top = NULL;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(L); i++)
+        if (ct_find_x(lv_obj_get_child(L, i))) top = lv_obj_get_child(L, i);
+    return top ? top : lv_scr_act();
+}
+static const char * nv_btn_text(lv_obj_t * b) {
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(b); i++) {
+        lv_obj_t * l = lv_obj_get_child(b, i);
+        if (lv_obj_check_type(l, &lv_label_class)) return lv_label_get_text(l);
+    }
+    return NULL;
+}
+static int nv_buttons(lv_obj_t * o, lv_obj_t ** out, int n, int max) {   /* the "..." buttons under o */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || n >= max) return n;
+    if (lv_obj_check_type(o, &lv_btn_class) && !lv_obj_has_state(o, LV_STATE_DISABLED) && !ui_form_is_off(o)) {
+        const char * t = nv_btn_text(o);
+        size_t l = t ? strlen(t) : 0;
+        if (l > 3 && !strcmp(t + l - 3, "...")) { out[n++] = o; return n; }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o) && n < max; i++) n = nv_buttons(lv_obj_get_child(o, i), out, n, max);
+    return n;
+}
+static lv_obj_t * nv_find_btn(lv_obj_t * o, const char * text) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_check_type(o, &lv_btn_class)) { const char * t = nv_btn_text(o); if (t && !strcmp(t, text)) return o; }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) { lv_obj_t * r = nv_find_btn(lv_obj_get_child(o, i), text); if (r) return r; }
+    return NULL;
+}
+static lv_obj_t * nv_settings;                          /* the Settings screen */
+static void nv_reset(void) {
+    extern void energy_popup_close_all(void);
+    extern void screen_settings_sim_clean_stop(void);
+    energy_popup_close_all();
+    screen_settings_sim_clean_stop();
+    screen_settings_close_modals();
+    screen_waste_close(); screen_calendar_close();
+    kb_hide();
+    pump(10);
+    for (int k = (int)lv_obj_get_child_cnt(lv_layer_top()) - 1; k >= 0; k--) {   /* "UI herstarten": its note stays */
+        lv_obj_t * c = lv_obj_get_child(lv_layer_top(), k);                     /* (the sim does not restart) */
+        if (!lv_obj_check_type(c, &lv_keyboard_class) && !ct_find_x(c)) lv_obj_del(c);
+    }
+    pump(5);
+}
+static int nv_back(void) {                              /* tap the X of the topmost page until Settings shows; 0 = there */
+    for (int k = 0; k < 10; k++) {
+        lv_obj_t * X = ct_top_x(NULL);
+        if (!X && lv_scr_act() != nv_settings) X = ct_find_x(lv_scr_act());
+        if (!X) break;
+        lv_area_t a; lv_obj_get_coords(X, &a);
+        ct_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+        pump(15);
+    }
+    int pages = 0;
+    ct_top_x(&pages);
+    if ((pages || lv_scr_act() != nv_settings) && getenv("SIM_TEST_VERBOSE"))
+        fprintf(stderr, "[navtest]   left: %d pages on top, screen %s Settings (X there: %d)\n", pages,
+                lv_scr_act() == nv_settings ? "is" : "is not", ct_find_x(lv_scr_act()) != NULL);
+    return pages || lv_scr_act() != nv_settings;
+}
+static void nv_open_settings(int g) {
+    nv_reset();
+    ui_go_home(); pump(20);
+    nv_settings = screen_settings_create();
+    if (nv_settings != lv_scr_act()) ui_push(nv_settings);
+    pump(30);
+    screen_settings_sim_select(g); pump(10);
+}
+static int nv_open_tile(int g, const char * title) {   /* 1 = something opened */
+    nv_open_settings(g);
+    unsigned long s0 = nv_sig();
+    if (screen_settings_sim_tile(title) != 0) return 0;
+    pump(40);
+    return nv_sig() != s0;
+}
+static int sim_navtest(const char * only) {
+    extern int sim_no_restart;
+    extern int screen_meteradapters_sim_flow(void);
+    extern void settings_meters_sim_adapter(void);
+    sim_no_restart = 1;
+    ui_init(); pump(60);
+    settings_meters_sim_adapter();                     /* a meter adapter: its flows can be reached */
+    int ng = screen_settings_sim_ngroups();
+    for (int g = 0; g < ng; g++) {
+        nv_open_settings(g);
+        char titles[64][40]; int nt = screen_settings_sim_ntiles();
+        if (nt > 64) nt = 64;
+        for (int i = 0; i < nt; i++) snprintf(titles[i], sizeof titles[i], "%s", screen_settings_sim_tile_title(i));
+        for (int i = 0; i < nt; i++) {
+            if (only && strcasecmp(only, titles[i])) continue;
+            nv_check(nv_open_tile(g, titles[i]), "the tile opens a window or a page", titles[i]);
+            lv_obj_t * btns[16];
+            int nb = nv_buttons(nv_root(), btns, 0, 16);
+            nv_check(nv_back() == 0, "the X brings you back to Settings", titles[i]);
+            for (int k = 0; k < nb; k++) {
+                if (!nv_open_tile(g, titles[i])) break;
+                int n2 = nv_buttons(nv_root(), btns, 0, 16);
+                if (k >= n2) break;
+                char label[64], where[120];
+                snprintf(label, sizeof label, "%s", nv_btn_text(btns[k]));
+                snprintf(where, sizeof where, "%s > %s", titles[i], label);
+                int known = 0;
+                for (size_t q = 0; q < sizeof nv_known / sizeof nv_known[0]; q++)
+                    if (nv_known[q].tile && !strcmp(nv_known[q].tile, titles[i]) && !strcmp(nv_known[q].button, label)) known = 1;
+                unsigned long s0 = nv_sig();
+                lv_event_send(btns[k], LV_EVENT_CLICKED, NULL);
+                pump(40);
+                if (!known) nv_check(nv_sig() != s0, "the button opens something", where);
+                nv_reset();
+                nv_check(nv_back() == 0, "the X brings you back to Settings", where);
+            }
+        }
+    }
+    {   /* the ways into "Ingangen instellen" of the meter adapter */
+        const struct { const char * tile, * button; } ways[] = {
+            { tr("Aansluitingen", "Connections"), tr("Ingangen", "Inputs") },
+            { tr("Stroom en gas", "Power and gas"), tr("Ingangen...", "Inputs...") },
+        };
+        for (size_t w = 0; w < sizeof ways / sizeof ways[0]; w++) {
+            char where[80]; snprintf(where, sizeof where, "%s > %s", ways[w].tile, ways[w].button);
+            if (only && strcasecmp(only, ways[w].tile)) continue;
+            int opened = 0;
+            for (int g = 0; g < ng && !opened; g++) {
+                nv_open_settings(g);
+                for (int i = 0; i < screen_settings_sim_ntiles(); i++)
+                    if (!strcmp(screen_settings_sim_tile_title(i), ways[w].tile)) opened = nv_open_tile(g, ways[w].tile);
+            }
+            lv_obj_t * b = opened ? nv_find_btn(nv_root(), ways[w].button) : NULL;
+            nv_check(b != NULL, "the button is there", where);
+            if (b) {
+                lv_event_send(b, LV_EVENT_CLICKED, NULL); pump(40);
+                nv_check(screen_meteradapters_sim_flow() != 0, "it opens Ingangen instellen", where);
+            }
+            nv_reset();
+            nv_check(nv_back() == 0, "the X brings you back to Settings", where);
+        }
+    }
+    fprintf(stderr, "[navtest] %d checks, %d failed\n", nv_n, nv_fail);
+    return nv_fail ? 1 : 0;
 }
 
 /* ===== taptest, keytest, logtest: the UI as a finger and the log see it =====
@@ -6070,6 +6289,9 @@ int main(int argc, char ** argv) {
         if (getenv("RETOON_MQTT")) retoon_bridge_start();
     }
     msgstore_start();   /* SIM_RETOON=1: the Inbox from $TOONUI_DATA_DIR/freetoon_msgs.json */
+    { extern void energy_check_start(void); energy_check_start(); }
+    if (getenv("SIM_EC_FOUND")) { extern void energy_check_sim_found(int on); energy_check_sim_found(1); }
+    if (getenv("SIM_SG_ADAPTER")) { extern void settings_meters_sim_adapter(void); settings_meters_sim_adapter(); }
     /* Bluetooth sensors (SIM_RETOON=1, sim only, not sim1): SIM_BLE=<hcidump
      * --raw capture> and/or SIM_BLE_SYNTH=1 feed advertisements (blesens.c) */
     { extern void blesens_start(void); blesens_start(); }
@@ -6889,6 +7111,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "closetest")) return sim_closetest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "zwavetest")) { ui_init(); pump(30); return screen_zwave_selftest(pump, sim_tap); }
     if (!strcmp(mode, "noscrolltest")) return sim_noscrolltest();
+    if (!strcmp(mode, "navtest")) return sim_navtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "keytest")) return sim_keytest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "logtest")) return sim_logtest(argc > 2 ? argv[2] : NULL);

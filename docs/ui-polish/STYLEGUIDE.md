@@ -318,6 +318,19 @@ another one is kept. The status is a dot and a line, refreshed every second and 
 (no advice like "Klopt het IP-adres?": it says nothing new), amber for a half state. A source the Toon finds by itself is
 "Automatisch"; the line says what was found, and blocks that need a meter are only shown when there is one.
 
+**Several sources at once** (24 Dec 2026, Stroom en gas). When every added source is read and each value can come from
+another one, show only the sources the user has, one card each, and a dashed row "Een andere ... die je hebt" with the
+green add button (none when all are added). A card shows its values as cells; the cell of a value in use has a blue
+frame and "in gebruik" at the top right (left out where it does not fit); a value the source lacks is a dark cell "geen
+sensor". "<bron> voor alles" puts every value on that source and is also how a mix ends. Mixing happens in place:
+"Meters mengen..." gives the cells that can be picked a dashed frame, a tap picks one per value, the row becomes
+"Terug" / green "Opslaan", and the X asks first when the pick is not saved. With three or more sources the cards get
+smaller (the cells next to the buttons, a source not in use as one line) so four fit without scrolling. No orange for a
+mix: it is a normal state.
+
+**A button that opens something ends in "..."** ("Meter toevoegen...", "Ingangen...", "Grafiek nakijken..."); `navtest`
+taps every such button and fails when nothing opens.
+
 **Password with a switch** (18 Dec 2026). A password the user may switch off has a switch "Wachtwoord vereisen" above
 the field. Off: the field is greyed, the stored password kept, an orange line says what it means ("Iedereen in je
 netwerk kan ..."). On with an empty field: Opslaan does nothing and the line asks for a password (Webtoegang, VNC).
@@ -475,6 +488,8 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | What a window shows survives a restart (change everything, close, reload `toonui.cfg`, open again) | `savetest [window]` | `sim.c` |
 | Clock and date across midnight, summer time on and off, New Year, a leap day | `scripts/time_edges.sh` (`timetest`, libfaketime) | `sim.c` |
 | No crash and no frozen screen (over 1.5 s) on broken answers from every integration | `scripts/net_broken.sh` (`nettest`, fake curl + local server) | `sim.c`, `scripts/net_broken.py` |
+| Every way in still works: each Settings tile opens something and its X brings you back; each button ending in "..." opens something (a popup, a window, a page); named ways into another screen's flow (Aansluitingen > Ingangen, Stroom en gas > Ingangen...) open it. A button that does nothing in the sim by design goes in `nv_known[]` with a reason | `navtest [tile]` | `sim.c` |
+| Stroom en gas for every combination of meters and choices: each value from one meter, each history logger written by one side, the bin moves only its own values, the chart shift | `make test-energy-mix` | `tests/energy_mix_test.c`, `energy_mix.h` |
 
 ### Rules for new screens
 1. An on / off of the whole function is the header switch "Inschakelen", never a row in the body (9.1).

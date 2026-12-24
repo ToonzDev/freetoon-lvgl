@@ -43,6 +43,7 @@
 #include "update_modal.h"
 #include "app_updates.h"
 #include "homewizard.h"
+#include "p1esphome.h"
 #include "ma_admin.h"         /* ma_get_info */
 #include "rrd_repair.h"
 #include "anim_overlay.h"

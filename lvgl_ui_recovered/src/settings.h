@@ -633,6 +633,9 @@ typedef struct {
      * The IP of the source that is not chosen is kept. water_choice() in homewizard.c. Appended at the
      * end (plugin ABI). */
     int  water_src;
+    /* Settings > Stroom en gas: when a counter (electricity or gas) last moved to another meter (time_t, 0 = never).
+     * For some nights after it the Toon looks at the charts for a jump (energy_check.c). Appended at the end. */
+    long energy_switch_at;
 } settings_t;
 
 #define FORECAST_AUTO   0

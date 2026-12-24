@@ -479,6 +479,7 @@ static lv_obj_t * c_btn(lv_obj_t * par, const char * txt, int w, uint32_t col, l
 }
 
 #define C_MROW_H 84
+#define C_USE_H  66      /* the line "In gebruik bij Stroom en gas" with its button */
 static void build_meter_rows(const ma_info_t * inf) {
     if (!c_mlist) return;
     lv_obj_clean(c_mlist);
@@ -510,7 +511,7 @@ static void build_meter_rows(const ma_info_t * inf) {
         lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(dot, lv_color_hex(col), 0);
         lv_obj_align(dot, LV_ALIGN_TOP_LEFT, SX(UI_FORM_PAD), SY(17) - SX(6));
-        const int tx = UI_FORM_PAD + 22, bw = 130 + 12 + 50 + UI_FORM_PAD;
+        const int tx = UI_FORM_PAD + 22, bw = 150 + 12 + 50 + UI_FORM_PAD;
         char name[64];
         if (d->ident[0]) snprintf(name, sizeof name, "%s", d->ident);
         else snprintf(name, sizeof name, tr("Meteradapter %d", "Meter adapter %d"), i + 1);
@@ -553,7 +554,7 @@ static void build_meter_rows(const ma_info_t * inf) {
             const char * mn = c_measure_name(ms);
             if (mn[0] && o < sizeof m) o += (size_t)snprintf(m + o, sizeof m - o, " (%s)", mn);
         }
-        if (!d->n_usage) snprintf(m, sizeof m, "%s", tr("Nog geen meters ingesteld: tik op Meters.", "No meters set yet: tap Meters."));
+        if (!d->n_usage) snprintf(m, sizeof m, "%s", tr("Nog geen ingangen ingesteld: tik op Ingangen.", "No inputs set yet: tap Inputs."));
         lv_obj_t * ml = lv_label_create(c);
         lv_obj_set_style_text_font(ml, SF(16), 0);
         lv_obj_set_style_text_color(ml, lv_color_hex(THEME_TEXT_HI), 0);
@@ -563,8 +564,34 @@ static void build_meter_rows(const ma_info_t * inf) {
         lv_obj_align(ml, LV_ALIGN_TOP_LEFT, SX(tx), SY(56));
         lv_obj_t * br = c_btn(c, LV_SYMBOL_TRASH, 50, UI_BAD_BG, on_c_remove, c_muuid[i]);   /* the red bin, as in the lists */
         lv_obj_align(br, LV_ALIGN_RIGHT_MID, -SX(UI_FORM_PAD), 0);
-        lv_obj_t * bm = c_btn(c, tr("Meters", "Meters"), 130, UI_FORM_BTN_SEC, on_c_meters, c_muuid[i]);
+        lv_obj_t * bm = c_btn(c, tr("Ingangen", "Inputs"), 150, UI_FORM_BTN_SEC, on_c_meters, c_muuid[i]);   /* opens "Ingangen instellen" */
         lv_obj_align(bm, LV_ALIGN_RIGHT_MID, -SX(UI_FORM_PAD + 50 + 12), 0);
+    }
+    /* What Stroom en gas uses the adapter for, and the way there (only with room under the cards). */
+    int n = inf->n < MA_MAX_DEV ? inf->n : MA_MAX_DEV;
+    if (n < MA_MAX_DEV) {
+        lv_obj_t * u = lv_obj_create(c_mlist);
+        lv_obj_set_size(u, SX(W), SY(C_USE_H));
+        lv_obj_align(u, LV_ALIGN_TOP_LEFT, 0, SY(n * (C_MROW_H + UI_FORM_GAP)));
+        lv_obj_set_style_bg_color(u, lv_color_hex(THEME_ROW_BG), 0);
+        lv_obj_set_style_border_width(u, 0, 0);
+        lv_obj_set_style_radius(u, 12, 0);
+        lv_obj_set_style_pad_all(u, 0, 0);
+        lv_obj_clear_flag(u, LV_OBJ_FLAG_SCROLLABLE);
+        char t[96];
+        settings_meters_adapter_use(t, sizeof t);
+        lv_obj_t * l = lv_label_create(u);
+        lv_obj_set_style_text_font(l, SF(16), 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_label_set_text(l, t);
+        lv_obj_align(l, LV_ALIGN_TOP_LEFT, SX(UI_FORM_PAD), SY(10));
+        lv_obj_t * l2 = lv_label_create(u);
+        lv_obj_set_style_text_font(l2, SF(14), 0);
+        lv_obj_set_style_text_color(l2, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_text(l2, tr("Welke meter de Toon gebruikt, kies je daar.", "Which meter the Toon uses, you choose there."));
+        lv_obj_align(l2, LV_ALIGN_TOP_LEFT, SX(UI_FORM_PAD), SY(36));
+        lv_obj_t * b = ui_form_button(u, tr("Stroom en gas...", "Power and gas..."), 240, UI_FORM_BTN_SEC, open_meters_modal, NULL);
+        lv_obj_align(b, LV_ALIGN_RIGHT_MID, -SX(10), 0);
     }
 }
 

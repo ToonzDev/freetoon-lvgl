@@ -699,7 +699,16 @@ static void fill_group(int g) {
         tile(tr("Aansluitingen", "Connections"),
              platform_is_retoon() ? tr("meter & ketel", "meter & boiler")          /* ReToon: no OTGW choice */
                                   : tr("meter, ketel & OTGW", "meter, boiler & OTGW"), open_connections_modal);
-        sec("Historie", "History");
+        sec("Energie", "Energy");
+        {   /* the caption in orange while the night check found a jump in a chart (energy_check.c) */
+            int warn = 0;
+            const char * cap = settings_meters_caption(&warn);
+            lv_obj_t * t = tile_core(tr("Stroom en gas", "Power and gas"), cap, open_meters_modal, -1, NULL);
+            if (warn) {
+                lv_obj_add_flag(t, LV_OBJ_FLAG_USER_1);          /* settings_grid_retheme keeps it orange */
+                lv_obj_set_style_text_color(lv_obj_get_child(t, 1), lv_color_hex(UI_AMBER), 0);
+            }
+        }
         tile(tr("Energie", "Energy"),        tr("grafieken & verbruik", "charts & usage"),              open_energy_stats);
         tile(tr("Temperatuurlog", "Temperature log"), tr("24-uurs grafiek", "24-hour chart"),           open_templogger);
         break;
@@ -749,7 +758,7 @@ static void fill_group(int g) {
         tile("Z-Wave",                       tr("stekkers en meteradapter", "plugs and meter adapter"),            open_zwave);
         if (blesens_available())     /* ReToon on a Toon 2: the combo chip's Bluetooth */
             tile(tr("Bluetooth-sensoren", "Bluetooth sensors"), tr("temperatuur & knoppen", "temperature & buttons"), open_ble);
-        tile(tr("Integraties", "Integrations"), tr("P1 / water / vent / HA", "P1 / water / vent / HA"), open_integrations_modal);
+        tile(tr("Integraties", "Integrations"), tr("water, zon, stekkers", "water, solar, sockets"), open_integrations_modal);
         break;
     case SG_SYSTEM:
         sec("Netwerk & toegang", "Network & access");
@@ -825,7 +834,8 @@ void settings_grid_retheme(void) {
         lv_obj_set_style_bg_color(o, lv_color_hex(THEME_BTN_BG), LV_STATE_PRESSED);
         if (lv_obj_get_child_cnt(o) > 1) {
             lv_obj_set_style_text_color(lv_obj_get_child(o, 0), lv_color_hex(THEME_TEXT_HI), 0);
-            lv_obj_set_style_text_color(lv_obj_get_child(o, 1), lv_color_hex(THEME_TEXT_DIM), 0);
+            lv_obj_set_style_text_color(lv_obj_get_child(o, 1),     /* a caption that warns stays orange */
+                                        lv_color_hex(lv_obj_has_flag(o, LV_OBJ_FLAG_USER_1) ? UI_AMBER : THEME_TEXT_DIM), 0);
         }
         if (lv_obj_get_child_cnt(o) > 2) {                       /* state marker: dot or "uit" */
             ui_state_marker_retheme(lv_obj_get_child(o, 2));
@@ -1027,4 +1037,9 @@ lv_obj_t * screen_settings_sim_pane(void) { return scr_tiles_cont; }
 lv_obj_t * screen_settings_sim_side_btn(int g) { return (g >= 0 && g < SG_N) ? s_side_btn[g] : NULL; }
 int        screen_settings_sim_group(void) { return s_group; }
 int        screen_settings_sim_ngroups(void) { return SG_N; }
+/* navtest: the tiles of the open group, and opening a group */
+int          screen_settings_sim_ntiles(void) { return g_sim_ntiles; }
+const char * screen_settings_sim_tile_title(int i) { return (i >= 0 && i < g_sim_ntiles) ? g_sim_tiles[i].title : NULL; }
+void         screen_settings_sim_select(int g) { if (g >= 0 && g < SG_N) select_group(g); }
+void         screen_settings_sim_clean_stop(void) { clean_finish(); }   /* Schoonmaken's 30 s lock, at once */
 #endif
