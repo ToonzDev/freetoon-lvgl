@@ -21,6 +21,8 @@ static int fails;
 meter_state_t meter_state;
 static float g_flow = NAN;
 void meteradapter_on_flow(float w) { g_flow = w; }
+static long g_now;
+static long pulse_clock(void) { return g_now; }
 int zwave_own_driver(void) { return 1; }
 int zwave_read_status(zwave_node_t * out, int max) { return zwave_own_read_status(out, max); }
 static ma_info_t g_set;
@@ -227,6 +229,36 @@ int main(void) {
     CHECK(strstr(g_last_url, "/rename?node=10&name=Kerstboom") != NULL);
     CHECK(zwave_own_rename("c8802e2c-832d-4739-b6be-000000000012", "x") == -1);   /* unknown: no guess */
     CHECK(zwave_own_rename("zw-d48b470e-004", "Meter") == 0 && strstr(g_last_url, "node=4&"));
+
+    /* a pulse meter on the analog input (v3, input 1 = elec): only a counter, no power. The power comes
+     * from the counter's rise: 500 W at 1000 pulses per kWh is a pulse every 7.2 s, the adapter reports
+     * every 10 s. With no pulses for 10 minutes: 0 W. An adapter that does give W wins. */
+    {
+        meteradapter_own_set_clock(pulse_clock);
+        own_reading_t pr[2];
+        memset(pr, 0, sizeof pr);
+        pr[0].node = 4; pr[0].ep = 2;
+        snprintf(pr[0].type, sizeof pr[0].type, "electric"); snprintf(pr[0].rate, sizeof pr[0].rate, "import");
+        snprintf(pr[0].unit, sizeof pr[0].unit, "kWh"); snprintf(pr[0].role, sizeof pr[0].role, "elec_analog");
+        g_flow = NAN;
+        for (g_now = 1000; g_now <= 1300; g_now += 10) {
+            pr[0].value = 4321.0 + floor((double)(g_now - 1000) / 7.2) * 0.001;
+            memset(&meter_state, 0, sizeof meter_state);
+            CHECK(meteradapter_own_apply(pr, 1) == 1);
+            if (g_now == 1020) CHECK(isnan(g_flow));         /* 20 s of history: not yet */
+        }
+        CHECK(!isnan(g_flow) && fabs(g_flow - 500.0) < 60.0);
+        CHECK(fabs(meter_state.reading_elec_normal_wh - pr[0].value * 1000.0) < 0.5);
+        double last = pr[0].value;
+        for (; g_now <= 2000; g_now += 10) { pr[0].value = last; meteradapter_own_apply(pr, 1); }
+        CHECK(fabs(g_flow) < 0.5);                            /* no pulse for over 10 minutes */
+        /* the same with power from the adapter: that one is used */
+        pr[1] = pr[0]; snprintf(pr[1].unit, sizeof pr[1].unit, "W"); pr[1].value = 777.0;
+        g_now += 10;
+        meteradapter_own_apply(pr, 2);
+        CHECK(fabs(g_flow - 777.0) < 0.5);
+        meteradapter_own_set_clock(NULL);
+    }
 
     printf("zwave_own_test: %s (%d failures)\n", fails ? "FAILED" : "ALL OK", fails);
     return fails != 0;

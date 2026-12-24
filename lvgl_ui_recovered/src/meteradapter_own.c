@@ -75,6 +75,65 @@ int meteradapter_own_parse(const char * json, own_reading_t * out, int max) {
 }
 
 /* the old layout (no roles from the driver) */
+/* ---- a pulse meter: the power from how fast its counter rises ----
+ * A meter adapter's analog input (a pulse / LED sensor on a kWh meter, P2 or P3 = 1) reports its counter
+ * but, as far as seen, no power: Eneco's happ_pwrusage works the power out from the pulses itself
+ * ("analog pulse avgValue"). Without it a Toon on ReToon showed no live power for such a meter (user,
+ * 24 Dec, v3 on a Toon 1), only the gas. So: the counter's rise over a window that holds at least three
+ * pulses (the smallest rise seen is one pulse) and at least 30 s (the adapter reports every ~10 s), at
+ * most 10 minutes; no pulse in 10 minutes gives 0 W. Only when the adapter gives no power of its own. */
+#define PULSE_SAMPLES 80
+#define PULSE_MIN_S   30
+#define PULSE_MAX_S   600
+static struct { long t; double kwh; } s_pulse[PULSE_SAMPLES];
+static int s_pulse_n = 0, s_pulse_head = 0;           /* samples kept, the next slot */
+static double s_pulse_step = 0;                       /* the smallest rise seen: one pulse (kWh) */
+static long (*s_pulse_clock)(void) = NULL;            /* the host test's clock */
+void meteradapter_own_set_clock(long (*fn)(void)) { s_pulse_clock = fn; s_pulse_n = 0; s_pulse_step = 0; }
+
+/* The power (W) for the counter now, or NAN while there is too little history. */
+static double pulse_power(double kwh) {
+    long now = s_pulse_clock ? s_pulse_clock() : (long)time(NULL);
+    int last = (s_pulse_head + PULSE_SAMPLES - 1) % PULSE_SAMPLES;
+    if (s_pulse_n && (kwh < s_pulse[last].kwh - 1e-9 || now < s_pulse[last].t)) s_pulse_n = 0;   /* reset or a new meter */
+    if (s_pulse_n) {
+        double d = kwh - s_pulse[last].kwh;
+        if (d > 1e-9 && (s_pulse_step <= 0 || d < s_pulse_step)) s_pulse_step = d;
+    }
+    if (!s_pulse_n || now > s_pulse[last].t) {
+        s_pulse[s_pulse_head].t = now;
+        s_pulse[s_pulse_head].kwh = kwh;
+        s_pulse_head = (s_pulse_head + 1) % PULSE_SAMPLES;
+        if (s_pulse_n < PULSE_SAMPLES) s_pulse_n++;
+    }
+    double step = s_pulse_step > 0 ? s_pulse_step : 0.001;   /* 1000 pulses per kWh until a rise is seen */
+    for (int k = 1; k < s_pulse_n; k++) {                    /* from the newest back */
+        int j = (s_pulse_head + PULSE_SAMPLES - 1 - k) % PULSE_SAMPLES;
+        long dt = now - s_pulse[j].t;
+        double rise = kwh - s_pulse[j].kwh;
+        if ((dt >= PULSE_MIN_S && rise >= 3 * step - 1e-9) || dt >= PULSE_MAX_S)
+            return rise * 3600000.0 / (double)dt;
+    }
+    int oldest = (s_pulse_head + PULSE_SAMPLES - s_pulse_n) % PULSE_SAMPLES;
+    long dt = now - s_pulse[oldest].t;
+    if (dt >= PULSE_MIN_S) return (kwh - s_pulse[oldest].kwh) * 3600000.0 / (double)dt;   /* the history so far */
+    return NAN;
+}
+
+static int s_pulse_logged = 0;
+static void pulse_flow_log(double p) {
+    if (s_pulse_logged) return;
+    s_pulse_logged = 1;
+    fprintf(stderr, "[meteradapter] pulse meter: the power from its counter (%.0f W; the adapter gives no power)\n", p);
+}
+
+static void pulse_flow(double kwh) {
+    double p = pulse_power(kwh);
+    if (isnan(p)) return;
+    pulse_flow_log(p);
+    meteradapter_on_flow((float)p);
+}
+
 static int apply_legacy(const own_reading_t * r, int n) {
     double kwh[8], w[8], gas_m3 = NAN, gas_m3h = NAN;   /* kwh / w indexed by endpoint 1..7; NAN = none */
     for (int i = 0; i < 8; i++) { kwh[i] = NAN; w[i] = NAN; }
@@ -104,7 +163,8 @@ static int apply_legacy(const own_reading_t * r, int n) {
     /* analog electricity (hdrv_p1's analogElec, configuration P2 = 1) is
      * read on endpoint 2, one counter: as the normal tariff when the smart
      * meter endpoints give nothing (capture .24 2026-12-09) */
-    if (isnan(kwh[4]) && isnan(kwh[6]) && !isnan(kwh[2])) { kwh[4] = kwh[2]; if (isnan(w[4])) w[4] = w[2]; }
+    int pulse = 0;
+    if (isnan(kwh[4]) && isnan(kwh[6]) && !isnan(kwh[2])) { kwh[4] = kwh[2]; if (isnan(w[4])) w[4] = w[2]; pulse = 1; }
     int any = 0;
     if (!isnan(kwh[4])) { meter_state.reading_elec_normal_wh = kwh[4] * 1000.0; any = 1; }
     if (!isnan(kwh[6])) { meter_state.reading_elec_low_wh    = kwh[6] * 1000.0; any = 1; }
@@ -125,6 +185,7 @@ static int apply_legacy(const own_reading_t * r, int n) {
     if (!isnan(w[5])) { net -= w[5]; have_w = 1; }
     if (!isnan(w[7])) { net -= w[7]; have_w = 1; }
     if (have_w) { meteradapter_on_flow((float)net); any = 1; }
+    else if (pulse) pulse_flow(kwh[4]);                     /* a pulse meter without power: from its counter */
     return any;
 }
 
@@ -165,9 +226,11 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
     }
     /* an analog electricity meter: one counter, shown as the normal tariff
      * when there is no smart meter */
+    int pulse = 0;
     if (isnan(kwh[0][0]) && isnan(kwh[0][1]) && !isnan(a_kwh)) {
         kwh[0][0] = a_kwh;
         if (isnan(w[0][0])) w[0][0] = a_w;
+        pulse = 1;
     }
     long now = (long)time(NULL);
     int any = 0;
@@ -194,6 +257,10 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
         if (!isnan(w[1][t])) { net -= w[1][t]; have_w = 1; }
     }
     if (have_w) { meteradapter_on_flow((float)net); any = 1; }
+    else if (pulse) {                                       /* a pulse meter without power: from its counter */
+        double p = pulse_power(kwh[0][0]);
+        if (!isnan(p)) { pulse_flow_log(p); meteradapter_on_flow((float)p); net = p; have_w = 1; }
+    }
     /* an analog solar meter (S0): "Zon nu", and the house's use = grid + solar
      * (as happ_pwrusage's powerUsage value / valueSolar) */
     if (!isnan(s_w)) {

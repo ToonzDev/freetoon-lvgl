@@ -95,6 +95,8 @@ typedef struct {
 } own_reading_t;
 int  meteradapter_own_parse(const char * json, own_reading_t * out, int max);
 int  meteradapter_own_apply(const own_reading_t * r, int n);
+/* host test: the clock the pulse meter's power is worked out with (NULL = time()); also clears its history */
+void meteradapter_own_set_clock(long (*fn)(void));
 
 /* the driver's GET /ma_config: the meter adapter's model and settings */
 typedef struct {
