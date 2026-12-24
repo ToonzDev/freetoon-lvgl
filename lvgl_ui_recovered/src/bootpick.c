@@ -151,8 +151,8 @@ static void bp_mark(int card, int on) {        /* the card that starts: a frame 
  * name. The names are the same as in that window. */
 typedef struct { int pick; const lv_img_dsc_t * img; uint32_t bg; const char * chip; uint32_t chip_bg; uint32_t chip_fg; } bp_card_t;
 static const bp_card_t bp_cards[3] = {
-    { PICK_FREETOON,       &ui_thumb_tegel, 0x2a4060, "freetoon", 0x3d9bff, 0x0a1422 },
-    { PICK_FREETOON_STOCK, &ui_thumb_oud,   0x35506e, "freetoon", 0x3d9bff, 0x0a1422 },
+    { PICK_FREETOON,       &ui_thumb_tegel, 0x2a4060, "FreeToon", 0x3d9bff, 0x0a1422 },
+    { PICK_FREETOON_STOCK, &ui_thumb_oud,   0x35506e, "FreeToon", 0x3d9bff, 0x0a1422 },
     { PICK_QTGUI,          &ui_thumb_orig,  0x483a2a, "Eneco",    0x5a6678, 0xffffff },
 };
 

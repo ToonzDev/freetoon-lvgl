@@ -855,7 +855,7 @@ static void set_version(int row, lv_obj_t * val, lv_obj_t * lbl, const char * t)
 static void apply_facts(const upd_view_t * v, const snap_t * s) {
     /* A skipped release: the row says so (in amber) instead of getting a line of its own. */
     set_text(W.latest_lbl, v->show_skipped_row ? tr("Overgeslagen versie", "Skipped version")
-                                               : tr("Nieuwste freetoon versie", "Latest freetoon version"));
+                                               : tr("Nieuwste FreeToon-versie", "Latest FreeToon version"));
     set_version(0, W.cur_val, W.cur_lbl, BUILD_VERSION);
     set_version(1, W.latest_val, W.latest_lbl, (s->update_available || s->dev_release) ? s->latest : BUILD_VERSION);
     set_color(W.latest_lbl, v->show_skipped_row ? UI_AMBER : THEME_TEXT_DIM);
@@ -922,10 +922,10 @@ static void apply_buttons(const upd_view_t * v, const upd_in_t * in) {
     lv_coord_t right_edge = DISP_HOR - bx;                  /* where the next button on the right ends */
     if (v->show_install_btn) {
         lv_coord_t iw = v->install_anyway ? SX(424) : SX(300);
-        if (v->install_busy) snprintf(t, sizeof t, "%s", tr("freetoon bijwerken", "Updating freetoon"));
-        else if (v->install_anyway) snprintf(t, sizeof t, tr("Update freetoon %s toch", "Update freetoon %s anyway"), in->latest);
+        if (v->install_busy) snprintf(t, sizeof t, "%s", tr("FreeToon bijwerken", "Updating FreeToon"));
+        else if (v->install_anyway) snprintf(t, sizeof t, tr("Update FreeToon %s toch", "Update FreeToon %s anyway"), in->latest);
         else if (v->install_release) snprintf(t, sizeof t, tr("Installeer release %s", "Install release %s"), in->latest);
-        else snprintf(t, sizeof t, "%s", tr("Update freetoon", "Update freetoon"));
+        else snprintf(t, sizeof t, "%s", tr("Update FreeToon", "Update FreeToon"));
         btn_text(W.b_install, W.b_install_lbl, &W.b_install_spin, t, v->install_busy);
         place(W.b_install, right_edge - iw, by, iw, bh);
         set_usable(W.b_install, v->install_busy ? 1 : v->buttons_enabled);
@@ -1118,8 +1118,8 @@ void update_modal_open(lv_obj_t * parent) {
     lv_obj_t * facts = mk_card(root, M, cy, fw, ch, c_card());
     const lv_coord_t pad = SX(20), row = SY(58);
     struct { const char * nl; const char * en; lv_obj_t ** val; lv_obj_t ** lbl; } R[2] = {
-        {"Huidige freetoon versie", "Current freetoon version", &W.cur_val, &W.cur_lbl},
-        {"Nieuwste freetoon versie", "Latest freetoon version", &W.latest_val, &W.latest_lbl},
+        {"Huidige FreeToon-versie", "Current FreeToon version", &W.cur_val, &W.cur_lbl},
+        {"Nieuwste FreeToon-versie", "Latest FreeToon version", &W.latest_val, &W.latest_lbl},
     };
     for (int i = 0; i < 2; i++) {
         lv_obj_t * l = mk_label(facts, SF(16), THEME_TEXT_DIM, tr(R[i].nl, R[i].en));
@@ -1190,7 +1190,7 @@ void update_modal_open(lv_obj_t * parent) {
     const lv_coord_t sy = cy + ch + SY(14), sh = SY(76);
     const lv_coord_t sw1 = (DISP_HOR - 2 * M - SX(16)) / 2;
     W.card_ft = mk_card(root, M, sy, sw1, sh, c_card());
-    lv_obj_t * l1 = mk_label(W.card_ft, SF(20), THEME_TEXT_HI, tr("freetoon automatisch bijwerken", "Auto-update freetoon"));
+    lv_obj_t * l1 = mk_label(W.card_ft, SF(20), THEME_TEXT_HI, tr("FreeToon automatisch bijwerken", "Auto-update FreeToon"));
     lv_obj_align(l1, LV_ALIGN_LEFT_MID, SX(18), 0);
     W.sw_ft = lv_switch_create(W.card_ft);
     lv_obj_align(W.sw_ft, LV_ALIGN_RIGHT_MID, -SX(16), 0);

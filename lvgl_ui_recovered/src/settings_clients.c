@@ -438,7 +438,7 @@ void open_client_modal(lv_event_t * e) {
         lv_textarea_set_text(ta_master_port, pt);
         lv_textarea_set_placeholder_text(ta_master_port, "10081");
     }
-    ui_form_note(&g1, tr("Op de andere Toon hoef je niets in te stellen: het werkt meteen met een freetoon of een gewone Toon.",
+    ui_form_note(&g1, tr("Op de andere Toon hoef je niets in te stellen: het werkt meteen met een FreeToon of een gewone Toon.",
                          "Nothing needs to be set on the other Toon: it works at once with a freetoon or a standard Toon."));
     ui_form_group_end(&g1);
     ui_form_t g2 = ui_form_group_begin(&f, 1, tr("INLOGGEN OP DE ANDERE TOON", "LOGIN ON THE OTHER TOON"));
