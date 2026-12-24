@@ -118,7 +118,7 @@ static void rebuild_list(void) {
         lv_obj_set_style_radius(btn, 10, 0);
         lv_obj_add_event_cb(btn, on_row_delete, LV_EVENT_CLICKED, &row_ud[i]);
         lv_obj_t * btn_lbl = lv_label_create(btn);
-        lv_label_set_text(btn_lbl, tr("Verwijder", "Delete"));
+        lv_label_set_text(btn_lbl, tr("Verwijderen", "Remove"));
         lv_obj_set_style_text_color(btn_lbl, lv_color_hex(0xffffff), 0);
         lv_obj_set_style_text_font(btn_lbl, SF(18), 0);
         lv_obj_center(btn_lbl);

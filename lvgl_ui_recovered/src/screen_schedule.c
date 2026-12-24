@@ -714,7 +714,7 @@ static void show_edit_modal(int idx) {
         lv_obj_align(del, LV_ALIGN_BOTTOM_MID, 0, 0);
         lv_obj_set_style_bg_color(del, lv_color_hex(0xaa3344), 0);
         lv_obj_add_event_cb(del, on_delete, LV_EVENT_CLICKED, NULL);
-        l = lv_label_create(del); lv_label_set_text(l, tr("Verwijderen", "Delete"));
+        l = lv_label_create(del); lv_label_set_text(l, tr("Verwijderen", "Remove"));
         lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
         lv_obj_set_style_text_font(l, is_small ? SF(18) : SF(22), 0);
         lv_obj_center(l);

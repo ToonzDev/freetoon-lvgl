@@ -834,7 +834,7 @@ static void rename_open(zw_dev_t * d) {
     lv_obj_align(save, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
     lv_obj_set_style_bg_color(save, lv_color_hex(UI_OK_BG), 0);
     lv_obj_add_event_cb(save, on_rename_save, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * sl = lv_label_create(save); lv_label_set_text(sl, tr("Bewaar nieuwe naam", "Save new name"));
+    lv_obj_t * sl = lv_label_create(save); lv_label_set_text(sl, tr("Nieuwe naam opslaan", "Save new name"));
     lv_obj_center(sl);
 
     lv_obj_t * kb = lv_keyboard_create(g_rename_modal);
@@ -1110,7 +1110,7 @@ static void add_row(lv_obj_t * list, zw_dev_t * d) {
         return;
     }
     if (zw_is_meter(d)) {                          /* removed in Meetadapters, not here */
-        rbtn(row, tr("Meetadapters", "Meter adapters"), UI_FORM_BTN_SEC, 170, open_meteradapters, NULL, &x);
+        rbtn(row, tr("Meteradapters", "Meter adapters"), UI_FORM_BTN_SEC, 170, open_meteradapters, NULL, &x);
     } else {
         lv_obj_t * tb = rbtn(row, LV_SYMBOL_TRASH, UI_BAD_BG, 64, on_row_delete, d, &x);
         lv_obj_set_ext_click_area(tb, SX(4));
