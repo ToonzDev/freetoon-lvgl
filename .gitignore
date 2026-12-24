@@ -4,6 +4,8 @@ build/
 *.d
 *.a
 *.so
+# the Toon 1 tap, downloaded by scripts/zwave_tap.sh (a user capture; not in the release)
+!ttysniff/libttysniff-toon1.so
 
 # cross-compiled ARM binaries (rebuild via make / build_*.sh on host)
 quby_bridge/quby_bridge*
