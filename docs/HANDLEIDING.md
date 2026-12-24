@@ -570,6 +570,16 @@ Zet je de schakelaar uit, dan kan iedereen in je thuisnetwerk zonder wachtwoord 
 
 ![Webtoegang](handleiding/30-inst-webtoegang.png)
 
+#### Reservekopie (`/api/backup`)
+
+`http://<toon>:10081/api/backup` geeft één bestand (`toon-backup-<datum>.tar.gz`) met alles wat je nodig hebt om een nieuwe Toon met jouw gegevens terug te krijgen: de instellingen, indelingen en geschiedenis van FreeToon, de instellingen van ToonStore-apps, en die van het systeem zelf (onder Eneco de grafiekgeschiedenis van hcb_rrd en Eneco's instellingen; onder ReToon het thermostaatprogramma, de WiFi en de Z-Wave-sleutels). Programma's die opnieuw te downloaden zijn zitten er niet in.
+
+- Alleen bereikbaar vanuit je eigen netwerk. Met **Login vereist** aan: ingelogd in de browser, of met gebruikersnaam en wachtwoord van Webtoegang, zoals een NAS of script dat doet:
+  `curl -u <gebruiker>:<wachtwoord> -o toon-backup.tar.gz http://<toon>:10081/api/backup`
+  Op een Synology kun je dat elke nacht laten lopen met **Configuratiescherm → Taakplanner → Door gebruiker gedefinieerd script**.
+- Het bestand bevat wachtwoorden en sleutels (WiFi, Home Assistant, Z-Wave): bewaar het op je eigen netwerk.
+- Terugzetten op een nieuwe Toon (zelfde systeem, na het installeren van FreeToon): `tar xzf toon-backup.tar.gz -C /` als root, en de Toon herstarten.
+
 Naast de volledige interface heeft de Toon een paar losse pagina's. Die zijn handig voor dingen die op het Toon-toetsenbord lastig zijn, zoals lange links en sleutels. Ze vallen onder dezelfde login. Elke pagina heeft onderaan een knop **Terug naar Toon**.
 
 #### `/agenda`: agenda's

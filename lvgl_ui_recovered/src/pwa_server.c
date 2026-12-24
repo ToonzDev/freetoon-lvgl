@@ -24,6 +24,7 @@
  * under PWA_ROOT (/mnt/data/pwa/) is gone. */
 #define _GNU_SOURCE      /* strcasestr */
 #include "notify_ext.h"
+#include "backup.h"         /* GET /api/backup */
 #include "strutil.h"
 #include "sonos_say.h"
 #include "minijson.h"
@@ -2376,6 +2377,8 @@ static int path_is_public(const char * path) {
     if (!strcmp(path, "/api/notify")) return 1;
     if (!strcmp(path, "/api/doorbell")) return 1;     /* the same checks as /api/notify */
     if (!strcmp(path, "/api/sonos/say")) return 1;    /* the same checks as /api/notify (#127) */
+    /* the backup: a NAS has no session; the handler wants the own network and a session or HTTP Basic */
+    if (!strcmp(path, "/api/backup")) return 1;
     return 0;
 }
 
@@ -4246,6 +4249,80 @@ static int handle_solar_source_post(int fd, const char * body) {
     return send_json_response(fd, 200, "{\"ok\":true,\"slots\":2}");
 }
 
+/* GET /api/backup: one .tar.gz with what a new Toon needs to come back with your data (backup.h: FreeToon's
+ * settings and history, the ToonStore apps, the system's own settings), for a NAS or a browser:
+ *     curl -u <user>:<password> -o toon-backup.tar.gz http://<toon>:10081/api/backup
+ * It holds passwords and keys, so: the own network only (10/8, 172.16/12, 192.168/16, the Toon itself), and
+ * with the web login on a logged-in session or HTTP Basic with the web login's user and password. With the
+ * web login off the whole web page is open to the network, and so is this. One backup at a time. */
+static int handle_backup_get(int fd, const char * req) {
+    struct sockaddr_in peer;
+    socklen_t pl = sizeof peer;
+    if (getpeername(fd, (struct sockaddr *)&peer, &pl) != 0 || peer.sin_family != AF_INET)
+        return send_status(fd, 403, "Forbidden", "{\"err\":\"ipv4 only\"}");
+    uint32_t a = ntohl(peer.sin_addr.s_addr);
+    if (!((a >> 24) == 10 || (a >> 20) == 0xac1 || (a >> 16) == 0xc0a8 || (a >> 24) == 127))
+        return send_status(fd, 403, "Forbidden", "{\"err\":\"own network only\"}");
+    if (settings.pwa_login_enabled && !request_is_authed(req)) {
+        char au[200] = "";
+        if (!req_header(req, "Authorization", au, sizeof au) ||
+            !backup_basic_auth_ok(au, settings.pwa_login_user, settings.pwa_login_pass)) {
+            static const char H[] =
+                "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"FreeToon backup\"\r\n"
+                "Content-Type: text/plain\r\nContent-Length: 61\r\nConnection: close\r\n\r\n"
+                "log in, or HTTP Basic with the web login's user and password\n";
+            return sock_send_all(fd, H, sizeof H - 1);
+        }
+    }
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;  /* a busy flag behind a lock (pthread's try-lock */
+    static int busy = 0;                                   /* would be a new import for the Toons) */
+    pthread_mutex_lock(&mu);
+    int was_busy = busy;
+    busy = 1;
+    pthread_mutex_unlock(&mu);
+    if (was_busy)
+        return send_status(fd, 503, "Service Unavailable", "{\"err\":\"a backup is being made, try again\"}");
+#ifdef SIM
+    const char * list = "/tmp/toon-backup.list";
+#else
+    const char * list = "/var/volatile/tmp/toon-backup.list";
+#endif
+    FILE * lf = fopen(list, "w");
+    if (!lf) { pthread_mutex_lock(&mu); busy = 0; pthread_mutex_unlock(&mu); return send_status(fd, 500, "Internal Server Error", "{\"err\":\"no room for the list\"}"); }
+    int items = backup_write_list(lf, "", platform_is_retoon());
+    fclose(lf);
+    char cmd[200];
+    snprintf(cmd, sizeof cmd, "tar -czf - -C / -T %s 2>/dev/null", list);
+    FILE * tp = popen(cmd, "r");
+    if (!tp) { unlink(list); pthread_mutex_lock(&mu); busy = 0; pthread_mutex_unlock(&mu); return send_status(fd, 500, "Internal Server Error", "{\"err\":\"tar did not start\"}"); }
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    char hdr[300];
+    int hn = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 200 OK\r\nContent-Type: application/gzip\r\n"
+        "Content-Disposition: attachment; filename=\"toon-backup-%04d-%02d-%02d.tar.gz\"\r\n"
+        "Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+        tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    long total = 0;
+    int ok = sock_send_all(fd, hdr, (size_t)hn) == 0;
+    char buf[8192];
+    size_t r;
+    while ((r = fread(buf, 1, sizeof buf, tp)) > 0) {
+        if (ok && sock_send_all(fd, buf, r) != 0) ok = 0;   /* the client left: read tar to its end anyway */
+        total += (long)r;
+    }
+    int rc = pclose(tp);
+    unlink(list);
+    pthread_mutex_lock(&mu);
+    busy = 0;
+    pthread_mutex_unlock(&mu);
+    fprintf(stderr, "[pwa] backup: %d items, %ld bytes to %u.%u.%u.%u%s%s\n", items, total,
+            a >> 24, (a >> 16) & 255, (a >> 8) & 255, a & 255, rc ? " (tar reported an error)" : "",
+            ok ? "" : " (the client left early)");
+    return 0;
+}
+
 /* GET /api/v1/domoticz/device?idx=N: one Domoticz device, fetched with
  * FreeToon's own Domoticz login. Only from the Toon itself: the Omvormers
  * app's Domoticz source asks here when its own (login-less) request finds
@@ -4750,6 +4827,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/api/presets"))       return handle_presets_get(fd);     /* client mode */
         if (!strcmp(path, "/api/plugs"))         return handle_plugs_get(fd);       /* client mode */
         if (!strcmp(path, "/api/settings"))      return handle_settings_get(fd);
+        if (!strcmp(path, "/api/backup"))        return handle_backup_get(fd, req);
         if (!strcmp(path, "/api/update/status")) return handle_update_status(fd);
         if (!strcmp(path, "/logs") || !strcmp(path, "/logs/") || !strcmp(path, "/api/logs"))
             return handle_logs_index_get(fd);
