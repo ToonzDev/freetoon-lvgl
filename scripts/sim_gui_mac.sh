@@ -33,6 +33,6 @@ docker run --rm --name freetoon-sim-gui -p 127.0.0.1:5901:5901 \
     command -v xdotool >/dev/null || { apt-get update -qq && apt-get install -y -qq xvfb x11vnc xdotool >/dev/null; }
     Xvfb :1 -screen 0 ${RES}x24 >/dev/null 2>&1 &
     sleep 1
-    x11vnc -display :1 -forever -passwd freetoon -rfbport 5901 -quiet >/dev/null 2>&1 &
+    x11vnc -display :1 -forever -passwd freetoon -rfbport 5901 -quiet -noxdamage -wait 20 -defer 20 -nap >/dev/null 2>&1 &
     ( sleep 4; DISPLAY=:1 xdotool search --name 'FreeToon Simulator' windowmove 0 0 ) &   # the window opens at +100+100: cut off on this screen
     DISPLAY=:1 $B gui" 2>&1 | grep -v 'WARNING: Error loading config'
