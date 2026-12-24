@@ -582,12 +582,12 @@ static void flow_set(int f) {
     switch (f) {
     case F_ADD_INTRO:
         ov_text(T_ADD, tr("1. Steek de meteradapter in het stopcontact, binnen een paar meter van de Toon.\n"
-                          "2. Tik op Koppelen.\n"
+                          "2. Tik op Toevoegen.\n"
                           "3. Druk daarna een paar keer kort op de knop van de meteradapter.",
                           "1. Plug the meter adapter in, within a few metres of the Toon.\n"
-                          "2. Tap Link.\n"
+                          "2. Tap Add.\n"
                           "3. Then briefly press the button on the meter adapter a few times."), NULL, 0);
-        ov_buttons(tr("Koppelen", "Link"), NULL, tr("Terug", "Back"));
+        ov_buttons(tr("Toevoegen", "Add"), NULL, tr("Terug", "Back"));
         break;
     case F_ADD_BUSY:
         ov_text(T_ADD, tr("Druk nu een paar keer kort op de knop van de meteradapter.",

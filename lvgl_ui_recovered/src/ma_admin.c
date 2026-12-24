@@ -450,7 +450,23 @@ int ma_has_usage(const char * type) {
     pthread_mutex_unlock(&g_mtx);
     return found;
 }
+#ifdef SIM
+static time_t g_sim_admin_t0;   /* sim: no hdrv_zwave, the flow "succeeds" after 3 s */
+#endif
 void ma_get_admin(ma_admin_t * out) {
+#ifdef SIM
+    pthread_mutex_lock(&g_mtx);
+    if (g_admin.busy && time(NULL) - g_sim_admin_t0 >= 3) {
+        g_admin.busy = 0;
+        snprintf(g_admin.status, sizeof g_admin.status, g_admin.op == MA_OP_INCLUDE ? "added" : "deleted");
+        if (g_admin.op == MA_OP_INCLUDE) {
+            snprintf(g_admin.dev_type, sizeof g_admin.dev_type, "HAE_METER_v3");
+            snprintf(g_admin.uuid, sizeof g_admin.uuid, "sim-meter-adapter");
+        }
+        g_admin.seq++;
+    }
+    pthread_mutex_unlock(&g_mtx);
+#endif
     /* the own driver has no reply message: ask it for the outcome while busy
      * (a local request; the screens poll this about once a second) */
     pthread_mutex_lock(&g_mtx);
@@ -512,6 +528,12 @@ static int admin_start(int op, const char * verb, const char * inner) {
     g_admin.busy = 1;
     g_admin.ssa_declined = 0;
     g_admin.status[0] = g_admin.dev_type[0] = g_admin.uuid[0] = 0;
+#ifdef SIM
+    g_sim_admin_t0 = time(NULL);
+    pthread_mutex_unlock(&g_mtx);
+    fprintf(stderr, "[ma] sim: %s started\n", verb);
+    return 0;
+#endif
     /* FreeToon's own driver: its API instead of hdrv_zwave's Administration
      * service; the outcome is fetched in ma_get_admin() */
     int rc = zwave_own_driver() ? zwave_mgmt(op == MA_OP_INCLUDE, 1) : send_admin_locked(verb, inner);
