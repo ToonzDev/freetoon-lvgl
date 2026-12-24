@@ -49,9 +49,9 @@ static inline int energy_mix_count(const int src[3]) {
 /* A choice per value into the settings: energy_source is the meter of most values (the power's on a tie), and
  * every value is fixed to its meter. */
 static inline void energy_mix_store(const int src[3], int * energy_source, int fixed[3]) {
-    int main = src[ENERGY_VAL_POWER];
-    if (src[ENERGY_VAL_ELEC] == src[ENERGY_VAL_GAS] && src[ENERGY_VAL_ELEC] != main) main = src[ENERGY_VAL_ELEC];
-    *energy_source = main;
+    int most = src[ENERGY_VAL_POWER];
+    if (src[ENERGY_VAL_ELEC] == src[ENERGY_VAL_GAS] && src[ENERGY_VAL_ELEC] != most) most = src[ENERGY_VAL_ELEC];
+    *energy_source = most;
     for (int v = 0; v < 3; v++) fixed[v] = 1 + src[v];
 }
 
