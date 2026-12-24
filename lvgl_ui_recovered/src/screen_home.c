@@ -2339,6 +2339,28 @@ static void update_tile_lights(void) {
     tl_pop_refresh();
 }
 
+/* A short value (a temperature) as big as the tile allows, like the app values (render_meta_labels):
+ * 48 px in a tall tile, smaller in a low one, and smaller again until it fits the width. */
+static void set_value_fit(lv_obj_t * mn, const char * txt) {
+    lv_obj_t * pt = lv_obj_get_parent(mn);
+    lv_coord_t th = pt ? lv_obj_get_height(pt) : 0;
+    lv_coord_t avail_w = pt ? lv_obj_get_content_width(pt) - 8 : 0;
+    if (avail_w <= 0) avail_w = SX(200);
+    int start_px = (th >= 150) ? 48 : (th >= 125 ? 36 : (th >= 110 ? 28 : 22));
+    static const int VSTEPS[] = { 48, 36, 28, 22, 18, 14 };
+    const lv_font_t * vf = SF(14);
+    for (unsigned i = 0; i < sizeof VSTEPS / sizeof VSTEPS[0]; i++) {
+        if (VSTEPS[i] > start_px) continue;
+        lv_point_t sz;
+        lv_txt_get_size(&sz, txt, SF(VSTEPS[i]), 0, 0, LV_COORD_MAX, 0);
+        if (sz.x <= avail_w) { vf = SF(VSTEPS[i]); break; }
+    }
+    lv_obj_set_width(mn, LV_SIZE_CONTENT);
+    lv_label_set_long_mode(mn, LV_LABEL_LONG_CLIP);
+    ui_obj_set_style_text_font(mn, vf, 0);
+    ui_label_set_text(mn, txt);
+}
+
 /* An assignable slot (page 2, or an Integratie tile on the home page):
  * the bound local content or integration, or a "tap to assign" placeholder. */
 static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj_t * sb) {
@@ -2425,8 +2447,10 @@ static void render_assignable_slot(int slot, lv_obj_t * t, lv_obj_t * mn, lv_obj
         float r = 0, sp = 0, out = 0;
         templogger_get_latest(&r, &sp, &out);
         if (mn) {
-            if (r > 0.0f) ui_label_set_text_fmt(mn, "%.1f °C", r);
-            else ui_label_set_text(mn, "--.- °C");
+            char v[24];
+            if (r > 0.0f) snprintf(v, sizeof v, "%.1f °C", r);
+            else snprintf(v, sizeof v, "--.- °C");
+            set_value_fit(mn, v);                /* as big as the other tiles' values (was the label's small font) */
         }
         if (sb) {
             if (out > -50.0f && sp > 0.0f)
