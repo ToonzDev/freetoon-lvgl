@@ -738,7 +738,7 @@ void open_display_modal(lv_event_t * e) {
     names[2] = tr("Dimscherm", "Dim screen");  names[3] = tr("Verbruik", "Usage"); names[4] = tr("Schalen", "Scales");
     d_sw_idle = d_ch_idle = d_sw_home = d_ch_home = d_st_act = d_st_dim = d_sw_auto = NULL;
     d_sw_bars = d_sw_vert = d_ch_scale = d_ch_gas = d_ch_pwr = d_ch_elec = d_elec_note = NULL;
-    ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 5);   /* + the window's bottom room: no scrolling */
+    ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 16, names, 5);   /* + the window's bottom room: no scrolling */
     disp_page_look(g_disp_tabs.page[0], W);
     disp_page_dim(g_disp_tabs.page[1], W);
     disp_page_dimscreen(g_disp_tabs.page[2], W);
@@ -938,7 +938,7 @@ void open_weather_modal(lv_event_t * e) {
     static const char * names[2];
     names[0] = tr("Tonen", "Show"); names[1] = tr("Plaats", "Place");
     g_wx_picked = 0;
-    ui_tabs_create(&g_wxw_tabs, p, 4, 70, W, DESIGN_VER - 70 - 50 - 16, names, 2);   /* + the window's bottom room: no scrolling (as Scherm) */
+    ui_tabs_create(&g_wxw_tabs, p, 4, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 16, names, 2);   /* + the window's bottom room: no scrolling (as Scherm) */
     wx_page_show(g_wxw_tabs.page[0], W);
     wx_page_place(g_wxw_tabs.page[1], W);
 }

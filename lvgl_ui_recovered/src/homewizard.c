@@ -487,8 +487,27 @@ static double parse_num_q(const char * json, const char * key, double dflt) {
 /* oepi-loepi's ToonWater sensor: GET http://<host>/water.html →
  *   {"waterflow":"0","waterquantity":"1294748","today":"48",...,"leakdetect":"0"}
  * waterflow in L/min, waterquantity = meter reading in litres. */
+int water_choice(void) {
+    if (settings.water_src >= 0 && settings.water_src <= 2) return settings.water_src;
+    if (settings.toonwater_host[0]) return 2;                 /* not chosen in the window: as it always worked */
+    if (settings.enable_p1_water && settings.p1_water_host[0]) return 1;
+    return 0;
+}
 int water_enabled(void) {
-    return settings.enable_p1_water || settings.toonwater_host[0];
+    switch (water_choice()) {
+        case 1:  return settings.enable_p1_water;
+        case 2:  return settings.toonwater_host[0] != 0;
+        default: return 0;
+    }
+}
+
+/* Does a HomeWizard device answer at ip? GET /api gives {"product_type":...,"api_version":...}. Blocking (a few
+ * seconds at most): for the Integraties window's "Toevoegen", on a thread. */
+int homewizard_probe(const char * ip) {
+    if (!ip || !ip[0]) return 0;
+    static char body[1024];   /* one probe at a time (the window waits for it) */
+    if (http_get(ip, "/api", body, sizeof body) != 0) return 0;
+    return strstr(body, "api_version") != NULL || strstr(body, "product_type") != NULL;
 }
 
 /* Log a ToonWater problem once per kind (not every poll). */
@@ -863,10 +882,10 @@ static void * hw_thread(void * arg) {
         if (tick % 5 == 2) poll_kwh();
         for (int i = 0; i < HW_SOCKET_MAX; i++)
             if (tick % 5 == (unsigned)(i + 1) % 5) poll_socket(i);
-        if (settings.toonwater_host[0]) {
-            if (tick % (TOONWATER_POLL_INTERVAL_S / 2) == 0) poll_toonwater();
-        } else {
-            poll_water();
+        switch (water_choice()) {                  /* one water meter at a time (Integraties > Water) */
+            case 2:  if (tick % (TOONWATER_POLL_INTERVAL_S / 2) == 0) poll_toonwater(); break;
+            case 1:  poll_water(); break;
+            default: water_disconnected(); break;
         }
         tariff_fix_history();                      /* first the old, swapped history (once) */
         push_to_rrd();

@@ -1009,9 +1009,9 @@ ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading,
 
 /* ---- a list of rows with a colour bar, a name and two buttons ---- */
 
-#define LIST_ROW_H 50     /* was 40: rows sat tight; a 40 px button with 5 px above and below */
-#define LIST_BTN_W 44     /* the pencil and the bin: square-ish icon buttons */
-#define LIST_BTN_H 40
+#define LIST_ROW_H (UI_FORM_BTN_H + 10)   /* a standard button with 5 px above and below (STYLEGUIDE 9.2 rule 6) */
+#define LIST_BTN_W 50     /* the pencil and the bin: square icon buttons */
+#define LIST_BTN_H UI_FORM_BTN_H
 typedef struct {
     lv_event_cb_t edit, del;
     char edit_text[24], empty_text[64];
@@ -1079,12 +1079,15 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
         lv_obj_set_style_border_width(row, 1, 0);
         lv_obj_set_style_border_color(row, lv_color_hex(THEME_BORDER), 0);
     }
+    int nobar = color == UI_FORM_LIST_NOBAR;                /* things without a colour (meters, sockets) */
     lv_obj_t * bar = lv_obj_create(row);                    /* the calendar's colour; an empty frame = no colour */
     lv_obj_remove_style_all(bar);
     lv_obj_set_size(bar, SX(8), SY(30));
-    lv_obj_align(bar, LV_ALIGN_TOP_LEFT, SX(10), SY(10));
+    lv_obj_align(bar, LV_ALIGN_TOP_LEFT, SX(10), SY((LIST_ROW_H - 30) / 2));
     lv_obj_set_style_radius(bar, 3, 0);
-    if (color) {
+    if (nobar) {
+        lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+    } else if (color) {
         lv_obj_set_style_bg_color(bar, lv_color_hex(color), 0);
         lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
     } else {
@@ -1096,18 +1099,33 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     int binx = s->w - 8 - LIST_BTN_W, editx = binx - 8 - editw;
     int tagw = (tag && tag[0]) ? 36 : 0;
     int tx = editx - 8 - tagw;
+    int tx0 = nobar ? 14 : 28;
+    char main_txt[96]; const char * second = NULL;          /* "Wasmachine\t192.168.1.50": a grey second column */
+    snprintf(main_txt, sizeof main_txt, "%s", text ? text : "");
+    char * tab = strchr(main_txt, '\t');
+    if (tab) { *tab = 0; second = text + (tab - main_txt) + 1; }
+    int tw = second ? (tx - tx0) / 2 - 8 : tx - tx0;
     lv_obj_t * t = lv_label_create(row);
-    lv_obj_set_size(t, SX(tx - 28), SY(22));
+    lv_obj_set_size(t, SX(tw), SY(22));
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(t, SF(16), 0);
-    lv_label_set_text(t, text ? text : "");
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(28), SY(14));
+    lv_label_set_text(t, main_txt);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(tx0), SY((LIST_ROW_H - 22) / 2));
+    if (second) {
+        lv_obj_t * t2 = lv_label_create(row);
+        lv_obj_set_size(t2, SX(tw), SY(22));
+        lv_label_set_long_mode(t2, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_color(t2, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(t2, SF(16), 0);
+        lv_label_set_text(t2, second);
+        lv_obj_align(t2, LV_ALIGN_TOP_LEFT, SX(tx0 + tw + 16), SY((LIST_ROW_H - 22) / 2));
+    }
     if (tagw) {
         lv_obj_t * c = lv_obj_create(row);
         lv_obj_remove_style_all(c);
         lv_obj_set_size(c, SX(30), SY(18));
-        lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(editx - 8 - 30), SY(16));
+        lv_obj_align(c, LV_ALIGN_TOP_LEFT, SX(editx - 8 - 30), SY((LIST_ROW_H - 18) / 2));
         lv_obj_set_style_radius(c, 4, 0);
         lv_obj_set_style_bg_color(c, lv_color_hex(THEME_BTN_BG), 0);
         lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
@@ -1140,6 +1158,42 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     lv_label_set_text(dt, LV_SYMBOL_TRASH);
     lv_obj_center(dt);
     s->n++;
+}
+
+/* A free place of a list with a fixed number of places (STYLEGUIDE 9.5): an outlined row; the first free one says what
+ * belongs there (hint) and has the green add button at its right (btn_text, cb). */
+lv_obj_t * ui_form_list_add_slot(lv_obj_t * l, const char * hint, const char * btn_text, lv_event_cb_t cb, void * ud) {
+    list_t * s = l ? (list_t *)lv_obj_get_user_data(l) : NULL;
+    if (!s) return NULL;
+    if (s->empty) { lv_obj_del(s->empty); s->empty = NULL; }
+    lv_obj_t * row = lv_obj_create(l);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, SX(s->w - 8), SY(LIST_ROW_H - 6));
+    lv_obj_set_pos(row, SX(4), SY(4 + s->n * LIST_ROW_H + 3));
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_radius(row, 8, 0);
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_border_color(row, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_t * b = NULL;
+    int bw = 0;
+    if (btn_text && btn_text[0]) {
+        bw = btn_text_w(btn_text) + 40;
+        if (bw < 200) bw = 200;
+        b = ui_form_button(row, btn_text, bw, UI_FORM_BTN_DO, cb, ud);
+        lv_obj_set_height(b, SY(LIST_BTN_H));
+        lv_obj_align(b, LV_ALIGN_RIGHT_MID, -SX(1), 0);
+    }
+    if (hint && hint[0]) {
+        lv_obj_t * t = lv_label_create(row);
+        lv_obj_set_width(t, SX(s->w - 8 - 24 - (bw ? bw + 12 : 0)));
+        lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(t, SF(16), 0);
+        lv_label_set_text(t, hint);
+        lv_obj_align(t, LV_ALIGN_LEFT_MID, SX(10), 0);
+    }
+    s->n++;
+    return b;
 }
 
 /* ---- a colour choice: swatches, Automatisch and Geen ---- */
@@ -1700,6 +1754,75 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
     return bd;
 }
 
+/* A question with one field (rename, a meter reading): the card sits at the top, under the header of the window,
+ * so the keyboard fits below it on a Toon 1 too (the Z-Wave rename window). */
+static void prompt_close(lv_event_t * e) {
+    lv_obj_t * bd = (lv_obj_t *)lv_event_get_user_data(e);
+    lv_obj_add_flag(bd, LV_OBJ_FLAG_HIDDEN);
+    lv_async_call(dlg_del_if_alive, bd);
+}
+static lv_obj_t * prompt_btn(lv_obj_t * card, const char * text, uint32_t col, lv_align_t al, int w) {
+    lv_obj_t * b = ui_form_button(card, text, w, col, NULL, NULL);   /* the standard button (STYLEGUIDE 9.2) */
+    lv_obj_align(b, al, 0, 0);
+    return b;
+}
+lv_obj_t * ui_form_prompt(lv_obj_t * parent, const char * title, const char * sub, const char * value,
+                          const char * no_text, const char * yes_text, lv_event_cb_t yes_cb, void * ud, lv_obj_t ** ta_out) {
+    lv_obj_t * bd = lv_obj_create(parent);
+    lv_obj_remove_style_all(bd);
+    lv_obj_set_size(bd, LV_HOR_RES, LV_VER_RES);
+    lv_obj_set_pos(bd, 0, 0);
+    lv_obj_set_style_bg_color(bd, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(bd, LV_OPA_70, 0);
+    lv_obj_clear_flag(bd, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE);          /* taps must not reach the window below */
+    ui_page_raise_header(parent);                        /* ... but the X of the window still closes it */
+    int has_sub = sub && sub[0];
+    int W = 640, H = has_sub ? 204 : 182;
+    lv_obj_t * card = lv_obj_create(bd);
+    lv_obj_set_size(card, SX(W), SY(H));
+    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, SY(68));      /* under the header, above the keyboard */
+    lv_obj_set_style_bg_color(card, lv_color_hex(THEME_ROW_BG), 0);
+    lv_obj_set_style_border_width(card, 0, 0);
+    lv_obj_set_style_radius(card, 14, 0);
+    lv_obj_set_style_pad_all(card, SX(16), 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t * t = lv_label_create(card);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(22), 0);
+    lv_obj_set_width(t, SX(W - 32));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_label_set_text(t, title ? title : "");
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+    int y = 36;
+    if (has_sub) {
+        lv_obj_t * s = lv_label_create(card);
+        lv_obj_set_style_text_color(s, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(s, SF(14), 0);
+        lv_obj_set_width(s, SX(W - 32));
+        lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+        lv_label_set_text(s, sub);
+        lv_obj_align(s, LV_ALIGN_TOP_LEFT, 0, SY(y));
+        y += 22;
+    }
+    lv_obj_t * ta = lv_textarea_create(card);
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_text(ta, value ? value : "");
+    lv_obj_set_size(ta, SX(W - 32), SY(UI_FORM_FIELD_H));
+    lv_obj_align(ta, LV_ALIGN_TOP_LEFT, 0, SY(y));
+    int bw = (W - 32 - 16) / 2;
+    lv_obj_t * bn = prompt_btn(card, no_text, UI_FORM_BTN_SEC, LV_ALIGN_BOTTOM_LEFT, bw);
+    lv_obj_add_event_cb(bn, prompt_close, LV_EVENT_CLICKED, bd);
+    lv_obj_t * by = prompt_btn(card, yes_text, UI_FORM_BTN_DO, LV_ALIGN_BOTTOM_RIGHT, bw);
+    if (yes_cb) lv_obj_add_event_cb(by, yes_cb, LV_EVENT_CLICKED, ud);   /* first: the field is still there */
+    lv_obj_add_event_cb(by, prompt_close, LV_EVENT_CLICKED, bd);
+    if (ta_out) *ta_out = ta;
+    if (ui_form_kb_hook) ui_form_kb_hook(card);          /* the field opens the keyboard (set by the Settings screen) */
+    return bd;
+}
+void (*ui_form_kb_hook)(lv_obj_t * tree) = NULL;
+
 /* ---- enable / dim ---- */
 
 /* Dimming a block must not restyle every button, switch and slider in it: each of those has a theme transition
@@ -1749,7 +1872,7 @@ int ui_form_is_off(lv_obj_t * o) {
 
 /* ---- tabs ---- */
 
-#define TAB_BAR_H 40
+#define TAB_BAR_H UI_TABS_BAR_H   /* the standard height (STYLEGUIDE 9.2 rule 6) */
 
 static void tab_click(lv_event_t * e) {
     ui_tabs_t * t = (ui_tabs_t *)lv_event_get_user_data(e);
@@ -1813,8 +1936,21 @@ void ui_tabs_select(ui_tabs_t * t, int i) {
 #ifdef SIM
 #include "i18n.h"
 static ui_tabs_t g_gal_tabs;
+static lv_obj_t * g_gal_win = NULL;
+static void gal_prompt_open(lv_event_t * e) {
+    (void)e;
+    if (g_gal_win && lv_obj_is_valid(g_gal_win))
+        ui_form_prompt(g_gal_win, tr("Wasmachine hernoemen", "Rename Wasmachine"), NULL, "Wasmachine",
+                       tr("Behoud Wasmachine", "Keep Wasmachine"), tr("Bewaar nieuwe naam", "Save new name"), NULL, NULL, NULL);
+}
+lv_obj_t * ui_form_gallery_prompt(void) {
+    if (!g_gal_win || !lv_obj_is_valid(g_gal_win)) return NULL;
+    return ui_form_prompt(g_gal_win, tr("Wasmachine hernoemen", "Rename Wasmachine"), NULL, "Wasmachine",
+                          tr("Behoud Wasmachine", "Keep Wasmachine"), tr("Bewaar nieuwe naam", "Save new name"), NULL, NULL, NULL);
+}
 
 void ui_form_gallery(lv_obj_t * body) {
+    g_gal_win = lv_obj_get_parent(body);
     ui_form_t f = ui_form_begin(body, 4, 70, 772);
     ui_form_cols(&f, 2);
     ui_form_t a = ui_form_group_begin(&f, 1, tr("GROEP A", "GROUP A"));
@@ -1859,7 +1995,7 @@ void ui_form_gallery(lv_obj_t * body) {
     names[3] = tr("Kaart en stappen", "Card and steps");
     int y = ui_form_end(&f);
     names[2] = tr("Lijst en kleur", "List and colour");
-    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 480, names, 4);
+    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 700, names, 4);   /* the gallery scrolls: room for the longest tab */
     ui_form_t p0 = ui_form_begin(g_gal_tabs.page[0], 0, 0, 772);
     ui_form_cols(&p0, 2);
     ui_form_field(&p0, 1, tr("Veld op tab 1", "Field on tab 1"), 0);
@@ -1878,6 +2014,19 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_check_set(chk, 2, UI_CHECK_BAD,  tr("Geen antwoord van het kastje", "No answer from the box"));
     ui_form_check_set(chk, 3, UI_CHECK_WAIT, tr("Controleren...", "Checking..."));
     ui_form_group_end(&ck);
+    /* a list without colour bars with a word on the edit button and a grey second column; a question with a field */
+    ui_form_t q1 = ui_form_group_begin(&p1, 1, tr("LIJST ZONDER KLEUR", "LIST WITHOUT COLOUR"));
+    lv_obj_t * nl = ui_form_list(&q1, 1, 3, tr("Nog niets", "Nothing yet"), tr("Hernoem", "Rename"), NULL, NULL);
+    ui_form_list_add(nl, UI_FORM_LIST_NOBAR, "Wasmachine\t192.168.1.50", NULL, 0);
+    ui_form_list_add_slot(nl, tr("Een vrije plek", "A free place"), tr("Toevoegen", "Add"), NULL, NULL);
+    ui_form_list_add_slot(nl, NULL, NULL, NULL, NULL);
+    ui_form_group_end(&q1);
+    ui_form_t q2 = ui_form_group_begin(&p1, 1, tr("VRAAG MET EEN VELD", "QUESTION WITH A FIELD"));
+    ui_form_note(&q2, tr("Hernoemen of een meterstand: het veld staat bovenaan, het toetsenbord past eronder.",
+                         "Rename or a meter reading: the field is at the top, the keyboard fits below."));
+    ui_form_btn_t qb[1] = { { tr("Vraag openen...", "Open question..."), 220, gal_prompt_open, NULL, UI_FORM_BTN_SEC } };
+    ui_form_buttons_left(&q2, qb, 1, NULL);
+    ui_form_group_end(&q2);
     /* the list of things the user manages, the colour choice, a block heading with a button, a field with a word on its button */
     static const uint32_t pal[16] = { 0x4a90d9, 0x2fb37a, 0xe0a030, 0xd9534f, 0x9b6ad6, 0x20b2c8, 0xe0709a, 0x8a9aa8,
                                       0x1e6bff, 0x00d24f, 0xffe100, 0xff1f1f, 0xb000ff, 0x00e1ff, 0xff7a00, 0xffffff };

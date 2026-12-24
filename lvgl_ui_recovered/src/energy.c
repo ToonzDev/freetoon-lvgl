@@ -543,8 +543,7 @@ int water_source(void) {
 
 const char * water_source_name(void) {
     switch (water_source()) {
-        case WATER_SRC_HOMEWIZARD: return settings.toonwater_host[0] && !settings.enable_p1_water
-                                          ? "ToonWater" : "HomeWizard";
+        case WATER_SRC_HOMEWIZARD: return water_choice() == 2 ? "ToonWater" : "HomeWizard";
         case WATER_SRC_ADAPTER:    return "meter adapter";
         case WATER_SRC_ENECO:      return "Eneco";
         case WATER_SRC_MASTER:     return "master";

@@ -30,6 +30,8 @@
 #include "plugs.h"
 #include "energy_prices.h"
 #include "stats_curve.h"   /* Nu as a day curve (#136) */
+#include "energy_check.h"  /* Grafiek nakijken, the night check's line */
+#include "ui_form.h"       /* the standard button */
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -396,6 +398,7 @@ static int close_hook(void * u) {
     close_rate_modal();
     meter_modal_close();
     hide_tooltip();
+    energy_popup_close_all();       /* Grafiek nakijken / herstellen: the page stays alive, its popups must not */
     return 0;
 }
 
@@ -2603,8 +2606,24 @@ static void on_rate_gas_click(lv_event_t * e) {
 
 static int scr_light_mode = -1;
 
+/* ---- does a chart jump (energy_check.c)? ---- */
+static lv_obj_t * g_found_box = NULL, * g_found_lbl = NULL;
+static void on_found_delete(lv_event_t * e) { (void)e; g_found_box = g_found_lbl = NULL; }
+static void on_check_open(lv_event_t * e) { (void)e; energy_check_open(scr_root); }
+static void on_fix_open(lv_event_t * e) { (void)e; energy_check_fix_open(scr_root); }
+static void found_refresh(void) {
+    if (!g_found_box) return;
+    char line[128];
+    if (energy_check_found(line, sizeof line) && !settings.client_mode) {
+        lv_label_set_text(g_found_lbl, line);
+        lv_obj_clear_flag(g_found_box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(g_found_box);
+    } else lv_obj_add_flag(g_found_box, LV_OBJ_FLAG_HIDDEN);
+}
+
 lv_obj_t * screen_stats_create(void) {
     if (scr_root && scr_light_mode == THEME_KEY) {
+        found_refresh();
         reload_and_render();
         return scr_root;
     }
@@ -2905,6 +2924,38 @@ lv_obj_t * screen_stats_create(void) {
         lv_label_set_text(g_xlbl[i], "");
         lv_obj_add_flag(g_xlbl[i], LV_OBJ_FLAG_HIDDEN);
     }
+
+    /* "Grafiek nakijken..." at the bottom left (energy_check.c): looks for a jump now. Not on a client: its charts
+     * are its master's. */
+    if (!settings.client_mode) {
+        lv_obj_t * fb = ui_form_button(scr_root, tr("Grafiek nakijken...", "Check the chart..."), 250, UI_FORM_BTN_SEC, on_check_open, NULL);
+        lv_obj_set_height(fb, SY(44));
+        lv_obj_set_pos(fb, SX(30), SY(544));
+    }
+    /* the night check found a jump: a line at the bottom of the chart with "Herstellen..." */
+    g_found_box = lv_obj_create(scr_root);
+    lv_obj_remove_style_all(g_found_box);
+    lv_obj_set_size(g_found_box, SX(640), SY(62));
+    lv_obj_align(g_found_box, LV_ALIGN_TOP_RIGHT, SX(-40), SY(460));
+    lv_obj_set_style_bg_color(g_found_box, lv_color_hex(settings.home_light_mode ? 0xfde7c0 : 0x4a3a1a), 0);
+    lv_obj_set_style_bg_opa(g_found_box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(g_found_box, 10, 0);
+    lv_obj_clear_flag(g_found_box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(g_found_box, LV_OBJ_FLAG_CLICKABLE);      /* taps on it are not taps on the chart */
+    g_found_lbl = lv_label_create(g_found_box);
+    lv_obj_set_style_text_font(g_found_lbl, SF(16), 0);
+    lv_obj_set_style_text_color(g_found_lbl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(g_found_lbl, LV_ALIGN_TOP_LEFT, SX(12), SY(8));
+    lv_obj_t * fl2 = lv_label_create(g_found_box);
+    lv_obj_set_style_text_font(fl2, SF(14), 0);
+    lv_obj_set_style_text_color(fl2, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_label_set_text(fl2, tr("Gevonden bij de controle van vannacht.", "Found by tonight's check."));
+    lv_obj_align(fl2, LV_ALIGN_TOP_LEFT, SX(12), SY(34));
+    lv_obj_t * hb = ui_form_button(g_found_box, tr("Herstellen...", "Repair..."), 200, UI_FORM_BTN_DO, on_fix_open, NULL);
+    lv_obj_set_height(hb, SY(46));
+    lv_obj_align(hb, LV_ALIGN_RIGHT_MID, -SX(8), 0);
+    lv_obj_add_event_cb(g_found_box, on_found_delete, LV_EVENT_DELETE, NULL);
+    found_refresh();
 
     reload_and_render();
     return scr_root;

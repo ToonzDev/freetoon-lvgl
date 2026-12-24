@@ -133,6 +133,11 @@ void rrd_repair_compute(const rrd_pt_t * h, int nh, const rrd_pt_t * d, int nd,
     free(per_day); free(prev);
 }
 
+void rrd_shift_compute(const rrd_pt_t * p, int n, long upto, double off, double * out) {
+    for (int i = 0; i < n; i++)
+        out[i] = (isnan(p[i].v) || p[i].ts > upto) ? p[i].v : p[i].v + off;
+}
+
 #ifndef RRD_REPAIR_CORE_ONLY
 /* ======================= on the Toon ======================= */
 #include "i18n.h"
@@ -173,6 +178,7 @@ static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
 static int  g_state = RRD_REPAIR_IDLE;
 static char g_text[1024];
 static int  g_have_fixes = 0;
+static volatile int g_progress = 0;   /* 0..100 of a repair or a shift */
 static repair_data_t g_data[N_LOGGERS];
 
 static void set_state(int st, const char * text) {
@@ -347,6 +353,7 @@ static void * apply_thread(void * arg) {
         }
         fprintf(stderr, "[rrdfix] %s: wrote daily %d hourly %d, read-back mismatches %d\n",
                 L->logger, wd, wh, bad);
+        g_progress = (l + 1) * 100 / N_LOGGERS;
         if (wd < 0 || wh < 0 || bad) failed = 1;
         o += snprintf(txt + o, sizeof txt - (size_t)o, "- %s: %s\n", tr(L->nl, L->en),
                       (wd < 0 || wh < 0 || bad) ? tr("MISLUKT", "FAILED") : tr("hersteld", "repaired"));
@@ -383,7 +390,82 @@ int rrd_repair_scan_start(void) {
 }
 
 int rrd_repair_apply_start(void) {
+    g_progress = 0;
     return start(apply_thread, RRD_REPAIR_SCANNED, RRD_REPAIR_APPLYING,
                  tr("Bezig met herstellen...", "Repairing..."));
+}
+
+int rrd_repair_progress(void) { return g_progress; }
+
+int rrd_repair_step(int i, long * day_ts, double * size) {
+    if (i < 0 || i >= N_LOGGERS) return 0;
+    pthread_mutex_lock(&g_mtx);
+    int ok = g_state == RRD_REPAIR_SCANNED && g_data[i].ok && g_data[i].fix.step;
+    if (ok) {
+        if (day_ts) *day_ts = g_data[i].fix.step_ts - 86400;   /* a daily sample is stamped at the end of its day */
+        if (size) *size = g_data[i].fix.offset / g_loggers[i].unit;
+    }
+    pthread_mutex_unlock(&g_mtx);
+    return ok;
+}
+
+/* ---- "Sluit de grafiek aan": the old readings get the difference between the two meters ---- */
+static rrd_shift_t g_shift;
+static long g_shift_upto;
+static void * shift_thread(void * arg) {
+    (void)arg;
+    rrd_meter_loggers_sync();                 /* the new source's loggers first: the adapter must not write over it */
+    time_t now = time(NULL);
+    struct tm tm; localtime_r(&now, &tm);
+    char dir[128];
+    snprintf(dir, sizeof dir, RRD_BACKUP_DIR "/%04d%02d%02d-%02d%02d",
+             tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
+    int todo = 0, done = 0, failed = 0;
+    for (int l = 0; l < N_LOGGERS; l++) if (g_shift.off[l] != 0) todo += 2;
+    for (int l = 0; l < N_LOGGERS; l++) {
+        if (g_shift.off[l] == 0) continue;
+        if (!rrd_logger_exists(g_loggers[l].logger)) { done += 2; continue; }
+        if (backup_logger(g_loggers[l].logger, dir) != 0) {
+            set_state(RRD_REPAIR_FAILED, tr("Reservekopie mislukt - niets gewijzigd.", "Backup failed - nothing changed."));
+            return NULL;
+        }
+    }
+    for (int l = 0; l < N_LOGGERS && !failed; l++) {
+        const repair_logger_t * L = &g_loggers[l];
+        if (g_shift.off[l] == 0 || !rrd_logger_exists(L->logger)) continue;
+        char t[160];
+        snprintf(t, sizeof t, tr("%s: oude standen opschuiven ...", "%s: moving the old readings ..."), tr(L->nl, L->en));
+        set_state(RRD_REPAIR_APPLYING, t);
+        static const char * const rra[2] = { "10yrdays", "5yrhours" };
+        for (int a = 0; a < 2 && !failed; a++) {
+            rrd_pt_t * p = NULL; int n = 0;
+            long from = g_shift_upto - (a ? 5L : 10L) * 366 * 86400;
+            if (fetch(L->logger, rra[a], from, g_shift_upto, &p, &n) != 0) { failed = 1; break; }
+            double * nv = malloc(sizeof(double) * (size_t)(n ? n : 1));
+            if (!nv) { free(p); failed = 1; break; }
+            rrd_shift_compute(p, n, g_shift_upto, g_shift.off[l], nv);
+            if (write_changed(L->logger, rra[a], p, nv, n) < 0) failed = 1;
+            fprintf(stderr, "[rrdfix] shift %s/%s by %.0f: %d points%s\n", L->logger, rra[a], g_shift.off[l], n, failed ? " FAILED" : "");
+            free(nv); free(p);
+            g_progress = ++done * 100 / (todo ? todo : 1);
+        }
+    }
+    g_progress = 100;
+    char txt[256];
+    snprintf(txt, sizeof txt, failed ? tr("Aansluiten is niet gelukt. Reservekopie: %s", "Joining failed. Backup: %s")
+                                     : tr("Aangesloten. Reservekopie: %s", "Joined. Backup: %s"), dir);
+    set_state(failed ? RRD_REPAIR_FAILED : RRD_REPAIR_DONE, txt);
+    return NULL;
+}
+int rrd_repair_shift_start(const rrd_shift_t * s, long upto) {
+    if (settings.client_mode || !s) return -1;
+    pthread_mutex_lock(&g_mtx);
+    int busy = g_state == RRD_REPAIR_SCANNING || g_state == RRD_REPAIR_APPLYING;
+    pthread_mutex_unlock(&g_mtx);
+    if (busy) return -1;
+    g_shift = *s;
+    g_shift_upto = upto;
+    g_progress = 0;
+    return start(shift_thread, -1, RRD_REPAIR_APPLYING, tr("Grafiek aansluiten ...", "Joining the chart ..."));
 }
 #endif

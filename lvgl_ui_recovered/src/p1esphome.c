@@ -218,13 +218,18 @@ static void * p1_thread(void * arg) {
     return NULL;
 }
 
+/* One poller for the life of the process: it reads settings.p1esp_host every round, so a host filled in later
+ * (Integraties) only needs the thread to be there, not a restart. */
+static int s_p1_started = 0;
 int p1esphome_start(void) {
+    if (s_p1_started) return 0;
     if (!settings.p1esp_host[0]) {
         fprintf(stderr, "[p1esp] no host configured — not starting poller\n");
         return 0;
     }
     pthread_t th;
     if (pthread_create(&th, NULL, p1_thread, NULL) != 0) return -1;
+    s_p1_started = 1;
     pthread_detach(th);
     fprintf(stderr, "[p1esp] poller started (host=%s)\n", settings.p1esp_host);
     return 0;
