@@ -266,9 +266,8 @@ Toon 1) is shown greyed with the reason in its label.
    in the button row, left of the "do it" button. A test of no use in the current mode is greyed, like the fields of
    that mode. Better still: the check runs by itself (on opening, after a mode change, 1.5 s after the last key) and
    shows its result as check lines (9.4); the button only runs it again ("Controleer OTGW-verbinding").
-6. **One height** (23 Dec 2026). Every button is the standard height `UI_FORM_BTN_H` (50 design px, 40 to 41 on a Toon 1):
-   the tabs, the buttons of a choice (`ui_form_choice`), the buttons in a list row and the buttons of a form. A list
-   row is 60 so its button has 5 above and below. Lower only where the standard one does not fit, and the code says why.
+6. **One height** (23 Dec 2026). The tabs (`UI_TABS_BAR_H`) and the buttons in a list row are the standard height too
+   (rule 10 of 9.1). A list row is `UI_FORM_BTN_H` + 10, so its button has 5 above and below.
 
 ### 9.3 Input
 **IP address and port** (17 Dec 2026). Two fields side by side, never one text "ip:port": a wide "IP-adres" (2/3) and a
@@ -392,6 +391,10 @@ window. The layout editors ask the same with three buttons: "Wijzigingen toepass
 **Popups** have the size of their content: text and buttons only (add, remove, a confirm) about 700 x 330, as the
 Z-Wave popups; near full screen only for rows to fill in (the meter choice, a keypad). A confirm has the "stay"
 button at the left and the "go" button at the right.
+
+**A popup without a choice** (24 Dec 2026) has one button, "Sluiten" (or what it does, "Klaar", "Begrepen"), at the
+bottom right, in the helper colour; the left stays empty. Also while something runs in it ("Grafiek aansluiten"): the
+work goes on after Sluiten.
 
 ### 9.6 Window notes
 **Stijl en besturingssysteem** (21 Dec 2026, changed 23 Dec; tile "Stijl en systeem"): three cards, each with a screenshot,

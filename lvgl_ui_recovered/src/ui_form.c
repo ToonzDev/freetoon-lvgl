@@ -1009,7 +1009,7 @@ ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading,
 
 /* ---- a list of rows with a colour bar, a name and two buttons ---- */
 
-#define LIST_ROW_H 60     /* a standard button (50) with 5 px above and below (STYLEGUIDE 9.2 rule 6) */
+#define LIST_ROW_H (UI_FORM_BTN_H + 10)   /* a standard button with 5 px above and below (STYLEGUIDE 9.2 rule 6) */
 #define LIST_BTN_W 50     /* the pencil and the bin: square icon buttons */
 #define LIST_BTN_H UI_FORM_BTN_H
 typedef struct {
