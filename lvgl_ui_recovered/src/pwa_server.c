@@ -1822,6 +1822,8 @@ static int handle_settings_get(int fd) {
         json_strcpy(kwh, settings.hw_kwh_host, sizeof kwh);
         json_strcpy(kwh2, settings.hw_kwh2_host, sizeof kwh2);
         n--;
+        n += snprintf(body + n, sizeof body - (size_t)n, ",\"src_power\":%d,\"src_elec\":%d,\"src_gas\":%d",
+                      settings.src_power, settings.src_elec, settings.src_gas);
         n += snprintf(body + n, sizeof body - (size_t)n, ",\"hw_kwh_host\":\"%s\",\"hw_kwh2_host\":\"%s\"", kwh, kwh2);
         for (int i = 0; i < HW_SOCKET_MAX && n < (int)sizeof body; i++) {
             char nm[48], ip[48];
@@ -2013,6 +2015,10 @@ static int handle_settings_post(int fd, const char * body) {
     /* 0=meteradapter 1=HomeWizard 2=ESPHome/Zuidwijk 3=HA — not a boolean */
     if (extract_int(body, "energy_source", &iv) && iv >= 0 && iv <= 3)
         settings.energy_source = iv;
+    /* per value: 0 = follow energy_source, else 1 + that number (energy_loggers.h) */
+    if (extract_int(body, "src_power", &iv) && iv >= 0 && iv <= 4) settings.src_power = iv;
+    if (extract_int(body, "src_elec", &iv)  && iv >= 0 && iv <= 4) settings.src_elec  = iv;
+    if (extract_int(body, "src_gas", &iv)   && iv >= 0 && iv <= 4) settings.src_gas   = iv;
     /* Auto-update */
     if (extract_int(body, "auto_update_enabled", &iv))settings.auto_update_enabled = !!iv;
     if (extract_int(body, "auto_update_hour", &iv))   settings.auto_update_hour = (iv < 0 || iv > 23) ? 2 : iv;

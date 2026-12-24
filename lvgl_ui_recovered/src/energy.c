@@ -1,5 +1,5 @@
 /*
- * energy.c: the one place that turns settings.energy_source (and, on a
+ * energy.c: the one place that turns the chosen energy sources (and, on a
  * client Toon, the master's state frame) into live power, gas, electricity,
  * water and solar figures, plus the "today" counters for sources that only
  * give a meter reading. See energy.h for the source numbers.
@@ -7,6 +7,7 @@
 #include "energy.h"
 #include "hist.h"
 #include "settings.h"
+#include "energy_loggers.h"   /* the source of each value */
 #include "meteradapter.h"
 #include "homewizard.h"
 #include "p1esphome.h"
@@ -55,7 +56,7 @@ int energy_connected(void) {
         return master_fresh() || meter_state.connected || hw_state.connected_p1 ||
                (settings.enable_ha && ha_state.have_power);
     }
-    switch (settings.energy_source) {
+    switch (ENERGY_SOURCE_OF(ENERGY_VAL_POWER)) {
         case 1:  return settings.enable_p1_elec && hw_state.connected_p1;
         case 2:  return p1esp_state.connected;
         case 3:  return settings.enable_ha && ha_state.have_power;
@@ -90,7 +91,7 @@ float energy_power_w(void) {
         if (meter_state.connected) return meter_state.power_w;
         if (settings.enable_ha && ha_state.have_power) return ha_state.energy_power_w;
     }
-    switch (settings.energy_source) {
+    switch (ENERGY_SOURCE_OF(ENERGY_VAL_POWER)) {
         case 1:  return hw_state.power_w;
         case 2:  return p1esp_state.power_w;
         case 3:  return ha_state.energy_power_w;
@@ -106,7 +107,7 @@ float energy_gas_m3(void) {
         if (meter_state.gas_m3 > 0) return meter_state.gas_m3;
         if (settings.enable_ha && ha_state.have_gas) return ha_state.energy_gas_m3;
     }
-    switch (settings.energy_source) {
+    switch (ENERGY_SOURCE_OF(ENERGY_VAL_GAS)) {
         case 1:  return hw_state.connected_p1 ? hw_state.gas_m3 : -1.0f;
         case 2:  return p1esp_state.connected ? p1esp_state.gas_m3 : -1.0f;
         case 3:  return ha_state.have_gas ? ha_state.energy_gas_m3 : -1.0f;
@@ -124,7 +125,10 @@ float energy_gas_hour_m3(void) {
         if (meter_state.gas_now_m3h > 0) return meter_state.gas_now_m3h;
         if (meter_state.gas_today_m3 >= 0) return meter_state.gas_today_m3;
     }
-    switch (settings.energy_source) {
+    /* Home Assistant picked for the gas: it has no rate, so the day so far (never the adapter's) */
+    if (ENERGY_FIXED(ENERGY_VAL_GAS) && ENERGY_SOURCE_OF(ENERGY_VAL_GAS) == ENERGY_SRC_HA)
+        return energy_gas_today_m3();
+    switch (ENERGY_SOURCE_OF(ENERGY_VAL_GAS)) {
         case 1:  return hw_state.connected_p1 ? hw_state.gas_hour_m3 : -1.0f;
         case 2:  return p1esp_state.connected ? p1esp_state.gas_hour_m3 : -1.0f;
         default:
@@ -133,37 +137,63 @@ float energy_gas_hour_m3(void) {
     }
 }
 
+/* Which source's registers to show for a value: ENERGY_SRC_*, or -1 for none.
+ * On automatic a P1 that does not answer, and Home Assistant, give the meter
+ * adapter's registers; a picked source is never replaced by another one. */
+static int readings_source(int val) {
+    int src = ENERGY_SOURCE_OF(val);
+    int up = src == ENERGY_SRC_HOMEWIZARD ? hw_state.connected_p1 :
+             src == ENERGY_SRC_ESPHOME    ? p1esp_state.connected :
+             src == ENERGY_SRC_HA         ? settings.enable_ha && ENERGY_FIXED(val) : 1;
+    return up ? src : ENERGY_FIXED(val) ? -1 : ENERGY_SRC_ADAPTER;
+}
+
 int energy_readings(energy_readings_t * r) {
+    static const char * const names[] = { "happ_pwrusage dataset", "HomeWizard P1", "ESPHome P1", "Home Assistant" };
     if (!r) return 0;
     r->elec_normal_wh = r->elec_low_wh = r->prod_normal_wh = r->prod_low_wh = r->gas_l = NAN;
-    r->source = NULL;
     #define POS_OR_NAN(x) ((x) > 0 ? (double)(x) : NAN)
-    if (settings.energy_source == 1 && hw_state.connected_p1) {
-        r->elec_normal_wh = POS_OR_NAN(hw_state.kwh_import_t2) * 1000.0;
-        r->elec_low_wh    = POS_OR_NAN(hw_state.kwh_import_t1) * 1000.0;
-        r->gas_l          = POS_OR_NAN(hw_state.gas_m3) * 1000.0;
-        r->prod_normal_wh = POS_OR_NAN(hw_state.kwh_export_t2) * 1000.0;
-        r->prod_low_wh    = POS_OR_NAN(hw_state.kwh_export_t1) * 1000.0;
-        r->source = "HomeWizard P1";
-    } else if (settings.energy_source == 2 && p1esp_state.connected) {
-        r->elec_normal_wh = POS_OR_NAN(p1esp_state.kwh_import_t2) * 1000.0;
-        r->elec_low_wh    = POS_OR_NAN(p1esp_state.kwh_import_t1) * 1000.0;
-        r->gas_l          = POS_OR_NAN(p1esp_state.gas_m3) * 1000.0;
-        r->prod_normal_wh = POS_OR_NAN(p1esp_state.kwh_export_t2) * 1000.0;
-        r->prod_low_wh    = POS_OR_NAN(p1esp_state.kwh_export_t1) * 1000.0;
-        r->source = "ESPHome P1";
-    } else if (meter_state.reading_elec_normal_wh > 0 || meter_state.reading_elec_low_wh > 0 ||
-               meter_state.reading_gas_l > 0) {
-        r->elec_normal_wh = POS_OR_NAN(meter_state.reading_elec_normal_wh);
-        r->elec_low_wh    = POS_OR_NAN(meter_state.reading_elec_low_wh);
-        r->gas_l          = POS_OR_NAN(meter_state.reading_gas_l);
-        r->prod_normal_wh = POS_OR_NAN(meter_state.reading_prod_normal_wh);
-        r->prod_low_wh    = POS_OR_NAN(meter_state.reading_prod_low_wh);
-        r->source = "happ_pwrusage dataset";
+    int se = readings_source(ENERGY_VAL_ELEC), sg = readings_source(ENERGY_VAL_GAS);
+    switch (se) {
+        case ENERGY_SRC_HOMEWIZARD:
+            r->elec_normal_wh = POS_OR_NAN(hw_state.kwh_import_t2) * 1000.0;
+            r->elec_low_wh    = POS_OR_NAN(hw_state.kwh_import_t1) * 1000.0;
+            r->prod_normal_wh = POS_OR_NAN(hw_state.kwh_export_t2) * 1000.0;
+            r->prod_low_wh    = POS_OR_NAN(hw_state.kwh_export_t1) * 1000.0;
+            break;
+        case ENERGY_SRC_ESPHOME:
+            r->elec_normal_wh = POS_OR_NAN(p1esp_state.kwh_import_t2) * 1000.0;
+            r->elec_low_wh    = POS_OR_NAN(p1esp_state.kwh_import_t1) * 1000.0;
+            r->prod_normal_wh = POS_OR_NAN(p1esp_state.kwh_export_t2) * 1000.0;
+            r->prod_low_wh    = POS_OR_NAN(p1esp_state.kwh_export_t1) * 1000.0;
+            break;
+        case ENERGY_SRC_HA:                     /* import only: no export sensors */
+            if (ha_state.have_elec_t2) r->elec_normal_wh = POS_OR_NAN(ha_state.elec_t2_wh);
+            if (ha_state.have_elec_t1) r->elec_low_wh    = POS_OR_NAN(ha_state.elec_t1_wh);
+            break;
+        case ENERGY_SRC_ADAPTER:
+            /* only an export register: not a meter that reports yet */
+            if (!(meter_state.reading_elec_normal_wh > 0 || meter_state.reading_elec_low_wh > 0 ||
+                  meter_state.reading_gas_l > 0)) break;
+            r->elec_normal_wh = POS_OR_NAN(meter_state.reading_elec_normal_wh);
+            r->elec_low_wh    = POS_OR_NAN(meter_state.reading_elec_low_wh);
+            r->prod_normal_wh = POS_OR_NAN(meter_state.reading_prod_normal_wh);
+            r->prod_low_wh    = POS_OR_NAN(meter_state.reading_prod_low_wh);
+            break;
+        default: break;
+    }
+    switch (sg) {
+        case ENERGY_SRC_HOMEWIZARD: r->gas_l = POS_OR_NAN(hw_state.gas_m3) * 1000.0; break;
+        case ENERGY_SRC_ESPHOME:    r->gas_l = POS_OR_NAN(p1esp_state.gas_m3) * 1000.0; break;
+        case ENERGY_SRC_HA:         if (ha_state.have_gas) r->gas_l = POS_OR_NAN(ha_state.energy_gas_m3) * 1000.0; break;
+        case ENERGY_SRC_ADAPTER:    r->gas_l = POS_OR_NAN(meter_state.reading_gas_l); break;
+        default: break;
     }
     #undef POS_OR_NAN
-    return !isnan(r->elec_normal_wh) || !isnan(r->elec_low_wh) || !isnan(r->gas_l) ||
-           !isnan(r->prod_normal_wh) || !isnan(r->prod_low_wh);
+    int have = !isnan(r->elec_normal_wh) || !isnan(r->elec_low_wh) || !isnan(r->gas_l) ||
+               !isnan(r->prod_normal_wh) || !isnan(r->prod_low_wh);
+    r->source = !have ? NULL : se == sg ? names[se] : "a source per value";
+    return have;
 }
 
 /* --- today's baselines kept over a UI restart --------------------------------
@@ -201,11 +231,11 @@ static int daybase_load(const char * name, int day, double * val, int * exact) {
 
 static void daybase_save(const char * name, int day, double val, int exact) {
     pthread_mutex_lock(&g_dbf_mtx);
-    char lines[8][64]; int nl = 0;
+    char lines[16][64]; int nl = 0;
     FILE * f = fopen(daybase_path(), "r");
     if (f) {                                   /* keep the other meters' lines */
         char n[16]; int d, ex; double v;
-        while (nl < 7 && fscanf(f, "%15s %d %lf %d", n, &d, &v, &ex) == 4)
+        while (nl < 15 && fscanf(f, "%15s %d %lf %d", n, &d, &v, &ex) == 4)
             if (strcmp(n, name)) snprintf(lines[nl++], sizeof lines[0], "%s %d %.4f %d", n, d, v, ex);
         fclose(f);
     }
@@ -220,20 +250,48 @@ static void daybase_save(const char * name, int day, double val, int exact) {
     pthread_mutex_unlock(&g_dbf_mtx);
 }
 
-/* Start of a day (or the first reading after a start): today's baseline from
- * the file when it is plausible for this reading, else this reading. */
+/* Gas and electricity keep a baseline per source ("gas@1": the HomeWizard's),
+ * as two meters can have different readings. The name without a source is a
+ * client's (its master's values) or a file from before this. */
+static const char * daybase_name(char * out, size_t n, const char * what, int src) {
+    if (src < 0) snprintf(out, n, "%s", what);
+    else snprintf(out, n, "%s@%d", what, src);
+    return out;
+}
+
+/* 1 = today has a baseline of `what` for a source other than src: the source
+ * was changed today, before a restart. */
+static int daybase_other_source(const char * what, int src, int day) {
+    char nm[16]; double v; int ex;
+    for (int i = 0; i < 4; i++)
+        if (i != src && daybase_load(daybase_name(nm, sizeof nm, what, i), day, &v, &ex)) return 1;
+    return 0;
+}
+
+/* Start of a day (or the first reading after a start or a change of source):
+ * today's baseline from the file when it is plausible for this reading, else
+ * this reading. `switched`: another source was used today, so without a
+ * baseline of its own this source counts from now (the 00:00 value in the
+ * history is the other meter's). */
 static void daybase_begin(const char * name, int first_call, int day, double cur, double max_day,
-                          int rolled, double * base, int * exact) {
+                          int rolled, int switched, double * base, int * exact) {
     double v; int ex;
-    if (first_call && daybase_load(name, day, &v, &ex) && v <= cur + 0.001 && cur - v <= max_day) {
+    int found = first_call && daybase_load(name, day, &v, &ex);
+    if (first_call && !found && !switched) {       /* a file from before the baselines per source */
+        char old[16];
+        snprintf(old, sizeof old, "%s", name);
+        char * at = strchr(old, '@');
+        if (at) { *at = 0; found = daybase_load(old, day, &v, &ex); }
+    }
+    if (found && v <= cur + 0.001 && cur - v <= max_day) {
         *base = v;
         *exact = ex;
         fprintf(stderr, "[energy] %s: today's baseline %.3f kept from before the restart\n", name, v);
         return;
     }
     *base = cur;
-    *exact = rolled;
-    daybase_save(name, day, cur, rolled);
+    *exact = rolled || switched;
+    daybase_save(name, day, cur, *exact);
 }
 
 /* --- gas used since local midnight, for sources that only give a meter
@@ -246,6 +304,7 @@ static void daybase_begin(const char * name, int first_call, int day, double cur
  * installing) the first reading seen today is the baseline, kept in the
  * daybase file over a UI restart. */
 static pthread_mutex_t g_gb_mtx = PTHREAD_MUTEX_INITIALIZER;
+static char   g_gb_name[16] = "gas";   /* its name in the daybase file */
 static int    g_gb_day = -1;           /* year*1000 + yday of the baseline */
 static double g_gb_m3 = -1;            /* cumulative m3 at 00:00 */
 static int    g_gb_exact = 0;          /* 1 = from hcb_rrd at 00:00 */
@@ -279,12 +338,12 @@ static void * gas_baseline_thread(void * arg) {
             fprintf(stderr, "[energy] gas at 00:00 from hcb_rrd %.3f m3 does not fit current "
                             "reading %.3f m3 (old meter adapter data?): ignored\n", m3, g_gb_cur);
             g_gb_exact = 1;                    /* don't keep asking today */
-            daybase_save("gas", day, g_gb_m3, 1);   /* (nor after a restart) */
+            daybase_save(g_gb_name, day, g_gb_m3, 1);   /* (nor after a restart) */
         } else {
             g_gb_m3 = m3;
             g_gb_exact = 1;
             fprintf(stderr, "[energy] gas at 00:00 from hcb_rrd: %.3f m3\n", g_gb_m3);
-            daybase_save("gas", day, g_gb_m3, 1);
+            daybase_save(g_gb_name, day, g_gb_m3, 1);
         }
     }
     g_gb_busy = 0;
@@ -292,7 +351,17 @@ static void * gas_baseline_thread(void * arg) {
     return NULL;
 }
 
-static float gas_since_midnight(float cum_m3) {
+static int    g_gb_src = -2;            /* the source of the baseline, -1 = a client, -2 = none yet */
+
+/* The meter adapter gives "today" itself; remember that it was the source, so
+ * a change to another one starts a baseline of its own. */
+static void gas_today_from_adapter(void) {
+    pthread_mutex_lock(&g_gb_mtx);
+    g_gb_src = ENERGY_SRC_ADAPTER;
+    pthread_mutex_unlock(&g_gb_mtx);
+}
+
+static float gas_since_midnight(float cum_m3, int src) {
     if (cum_m3 <= 0) return -1.0f;
     time_t now = time(NULL);
     struct tm lt;
@@ -300,14 +369,18 @@ static float gas_since_midnight(float cum_m3) {
     int day = (lt.tm_year + 1900) * 1000 + lt.tm_yday;
     float out;
     pthread_mutex_lock(&g_gb_mtx);
-    if (day != g_gb_day) {                     /* new day (or first call) */
+    int changed = src != g_gb_src && g_gb_src != -2;    /* another source than the previous call */
+    if (day != g_gb_day || changed) {            /* new day, first call or another source */
         /* Running across midnight with a fresh reading (the previous one
          * < 15 min ago): our own first value of the day IS the 00:00
          * reading — no need for hcb_rrd. */
-        int rolled = g_gb_day >= 0 && g_gb_last_seen > 0 && (long)now - g_gb_last_seen < 900;
-        int first = g_gb_day < 0;
+        int rolled = !changed && g_gb_day >= 0 && g_gb_last_seen > 0 && (long)now - g_gb_last_seen < 900;
+        int first = g_gb_day < 0 || changed;
+        int switched = changed || (first && src >= 0 && daybase_other_source("gas", src, day));
+        g_gb_src = src;
+        daybase_name(g_gb_name, sizeof g_gb_name, "gas", src);
         g_gb_day = day;
-        daybase_begin("gas", first, day, cum_m3, GAS_MAX_DAY_M3, rolled, &g_gb_m3, &g_gb_exact);
+        daybase_begin(g_gb_name, first, day, cum_m3, GAS_MAX_DAY_M3, rolled, switched, &g_gb_m3, &g_gb_exact);
         g_gb_last_try = 0;
     }
     g_gb_cur = cum_m3;
@@ -322,7 +395,7 @@ static float gas_since_midnight(float cum_m3) {
                 cum_m3, g_gb_m3);
         g_gb_m3 = cum_m3;
         g_gb_exact = 1;                        /* don't fetch the old 00:00 value again */
-        daybase_save("gas", day, g_gb_m3, 1);
+        daybase_save(g_gb_name, day, g_gb_m3, 1);
     }
     /* look the 00:00 reading up: at once, then every 10 min until found */
     if (!g_gb_exact && !g_gb_busy && !settings.client_mode && (long)now - g_gb_last_try >= 600) {
@@ -388,7 +461,7 @@ static float water_since_midnight(double cum_m3) {
         int rolled = g_wb_day >= 0 && g_wb_last_seen > 0 && (long)now - g_wb_last_seen < 900;
         int first = g_wb_day < 0;
         g_wb_day = day;
-        daybase_begin("water", first, day, cum_m3, WATER_MAX_DAY_M3, rolled, &g_wb_m3, &g_wb_exact);
+        daybase_begin("water", first, day, cum_m3, WATER_MAX_DAY_M3, rolled, 0, &g_wb_m3, &g_wb_exact);
         g_wb_last_try = 0;
     }
     g_wb_cur = cum_m3;
@@ -564,19 +637,23 @@ float energy_gas_today_m3(void) {
     if (settings.client_mode) {
         if (g_master.gas_today_m3 >= 0) return g_master.gas_today_m3;
         if (meter_state.gas_today_m3 >= 0) return meter_state.gas_today_m3;
-        if (hw_state.connected_p1 && hw_state.gas_m3 > 0) return gas_since_midnight(hw_state.gas_m3);
-        if (settings.enable_ha && ha_state.have_gas) return gas_since_midnight(ha_state.energy_gas_m3);
+        if (hw_state.connected_p1 && hw_state.gas_m3 > 0) return gas_since_midnight(hw_state.gas_m3, -1);
+        if (settings.enable_ha && ha_state.have_gas) return gas_since_midnight(ha_state.energy_gas_m3, -1);
     }
-    switch (settings.energy_source) {
-        case 1:  return hw_state.connected_p1 ? gas_since_midnight(hw_state.gas_m3) : -1.0f;
-        case 2:  return p1esp_state.connected ? gas_since_midnight(p1esp_state.gas_m3) : -1.0f;
-        case 3:  return ha_state.have_gas ? gas_since_midnight(ha_state.energy_gas_m3) : -1.0f;
-        default: return meter_state.gas_today_m3 >= 0 ? meter_state.gas_today_m3 : -1.0f;
+    int src = settings.client_mode ? -1 : ENERGY_SOURCE_OF(ENERGY_VAL_GAS);
+    switch (ENERGY_SOURCE_OF(ENERGY_VAL_GAS)) {
+        case 1:  return hw_state.connected_p1 ? gas_since_midnight(hw_state.gas_m3, src) : -1.0f;
+        case 2:  return p1esp_state.connected ? gas_since_midnight(p1esp_state.gas_m3, src) : -1.0f;
+        case 3:  return ha_state.have_gas ? gas_since_midnight(ha_state.energy_gas_m3, src) : -1.0f;
+        default:
+            if (!settings.client_mode) gas_today_from_adapter();
+            return meter_state.gas_today_m3 >= 0 ? meter_state.gas_today_m3 : -1.0f;
     }
 }
 
 /* --- electricity used since local midnight (kWh) --- */
 static pthread_mutex_t g_eb_mtx = PTHREAD_MUTEX_INITIALIZER;
+static char   g_eb_name[16] = "elec";   /* its name in the daybase file */
 static int    g_eb_day = -1;
 static double g_eb_kwh = -1;
 static int    g_eb_exact = 0;
@@ -608,14 +685,24 @@ static void * elec_baseline_thread(void * arg) {
             fprintf(stderr, "[energy] elec at 00:00 from hcb_rrd: %.3f kWh\n", g_eb_kwh);
         }
         g_eb_exact = 1;
-        daybase_save("elec", day, g_eb_kwh, 1);
+        daybase_save(g_eb_name, day, g_eb_kwh, 1);
     }
     g_eb_busy = 0;
     pthread_mutex_unlock(&g_eb_mtx);
     return NULL;
 }
 
-static float elec_since_midnight(double cum_kwh) {
+static int    g_eb_src = -2;            /* the source of the baseline, -1 = a client, -2 = none yet */
+
+/* The meter adapter gives "today" itself; remember that it was the source, so
+ * a change to another one starts a baseline of its own. */
+static void elec_today_from_adapter(void) {
+    pthread_mutex_lock(&g_eb_mtx);
+    g_eb_src = ENERGY_SRC_ADAPTER;
+    pthread_mutex_unlock(&g_eb_mtx);
+}
+
+static float elec_since_midnight(double cum_kwh, int src) {
     if (cum_kwh <= 0) return -1.0f;
     time_t now = time(NULL);
     struct tm lt;
@@ -623,11 +710,15 @@ static float elec_since_midnight(double cum_kwh) {
     int day = (lt.tm_year + 1900) * 1000 + lt.tm_yday;
     float out;
     pthread_mutex_lock(&g_eb_mtx);
-    if (day != g_eb_day) {
-        int rolled = g_eb_day >= 0 && g_eb_last_seen > 0 && (long)now - g_eb_last_seen < 900;
-        int first = g_eb_day < 0;
+    int changed = src != g_eb_src && g_eb_src != -2;    /* another source than the previous call */
+    if (day != g_eb_day || changed) {            /* new day, first call or another source */
+        int rolled = !changed && g_eb_day >= 0 && g_eb_last_seen > 0 && (long)now - g_eb_last_seen < 900;
+        int first = g_eb_day < 0 || changed;
+        int switched = changed || (first && src >= 0 && daybase_other_source("elec", src, day));
+        g_eb_src = src;
+        daybase_name(g_eb_name, sizeof g_eb_name, "elec", src);
         g_eb_day = day;                    /* see gas_since_midnight */
-        daybase_begin("elec", first, day, cum_kwh, ELEC_MAX_DAY_KWH, rolled, &g_eb_kwh, &g_eb_exact);
+        daybase_begin(g_eb_name, first, day, cum_kwh, ELEC_MAX_DAY_KWH, rolled, switched, &g_eb_kwh, &g_eb_exact);
         g_eb_last_try = 0;
     }
     g_eb_cur = cum_kwh;
@@ -638,7 +729,7 @@ static float elec_since_midnight(double cum_kwh) {
                 cum_kwh, g_eb_kwh);
         g_eb_kwh = cum_kwh;
         g_eb_exact = 1;
-        daybase_save("elec", day, g_eb_kwh, 1);
+        daybase_save(g_eb_name, day, g_eb_kwh, 1);
     }
     if (!g_eb_exact && !g_eb_busy && !settings.client_mode && (long)now - g_eb_last_try >= 600) {
         g_eb_busy = 1;
@@ -660,31 +751,37 @@ float energy_elec_today_kwh(void) {
         if (hw_state.connected_p1) {
             double c = hw_state.kwh_import_total > 0 ? hw_state.kwh_import_total
                                                      : (hw_state.kwh_import_t1 + hw_state.kwh_import_t2);
-            if (c > 0) return elec_since_midnight(c);
+            if (c > 0) return elec_since_midnight(c, -1);
         }
     }
-    switch (settings.energy_source) {
+    int src = settings.client_mode ? -1 : ENERGY_SOURCE_OF(ENERGY_VAL_ELEC);
+    switch (ENERGY_SOURCE_OF(ENERGY_VAL_ELEC)) {
         case 1: { /* HomeWizard P1 */
             if (!hw_state.connected_p1) return -1.0f;
             double c = hw_state.kwh_import_total > 0 ? hw_state.kwh_import_total
                                                      : (hw_state.kwh_import_t1 + hw_state.kwh_import_t2);
-            return elec_since_midnight(c);
+            return elec_since_midnight(c, src);
         }
         case 2: { /* ESPHome P1 */
             if (!p1esp_state.connected) return -1.0f;
             double c = p1esp_state.kwh_import_t1 + p1esp_state.kwh_import_t2;
-            return elec_since_midnight(c);
+            return elec_since_midnight(c, src);
         }
-        case 3: { /* Home Assistant */
+        case 3: { /* Home Assistant: its import counters when picked for this value */
+            if (ENERGY_FIXED(ENERGY_VAL_ELEC)) {
+                if (!settings.enable_ha || !ha_state.have_elec_t1 || !ha_state.have_elec_t2) return -1.0f;
+                return elec_since_midnight((ha_state.elec_t1_wh + ha_state.elec_t2_wh) / 1000.0, src);
+            }
             if (meter_state.elec_today_kwh >= 0) return meter_state.elec_today_kwh;
             return -1.0f;
         }
         default: { /* meteradapter / Toon smart meter */
+            if (meter_state.elec_today_kwh >= 0 && !settings.client_mode) elec_today_from_adapter();
             if (meter_state.elec_today_kwh >= 0) return meter_state.elec_today_kwh;
             if (meter_state.reading_elec_normal_wh > 0 || meter_state.reading_elec_low_wh > 0) {
                 double c = ((meter_state.reading_elec_normal_wh > 0 ? meter_state.reading_elec_normal_wh : 0) +
                             (meter_state.reading_elec_low_wh > 0 ? meter_state.reading_elec_low_wh : 0)) / 1000.0;
-                return elec_since_midnight(c);
+                return elec_since_midnight(c, src);
             }
             return -1.0f;
         }
@@ -694,7 +791,7 @@ float energy_elec_today_kwh(void) {
 const char * energy_offline_label(void) {
     if (settings.client_mode)
         return tr("Master offline", "Master offline");
-    switch (settings.energy_source) {
+    switch (ENERGY_SOURCE_OF(ENERGY_VAL_POWER)) {
         case 1:
             return hw_state.polled_p1 ? tr("P1 offline", "P1 offline")
                                       : tr("Initialiseren...", "Initializing...");

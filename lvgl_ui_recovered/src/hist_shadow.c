@@ -34,6 +34,7 @@
 #include "hist_store.h"
 #include "hist.h"
 #include "settings.h"
+#include "energy_loggers.h"   /* the source of each value */
 #include "i18n.h"
 #include "rrd_push.h"
 #include "boxtalk.h"
@@ -1289,16 +1290,21 @@ static void feed_own(long now) {
      * through hist_write, as on stock (same values and tariff mapping as the
      * history imported from hcb_rrd), so they are not sampled here too. */
     int hw_p1 = hw_state.connected_p1;
+    int hw_power = hw_p1 && ENERGY_HW_WRITES(ENERGY_VAL_POWER);   /* per value: it may have another source */
+    int hw_elec  = hw_p1 && ENERGY_HW_WRITES(ENERGY_VAL_ELEC);
+    int hw_gas   = hw_p1 && ENERGY_HW_WRITES(ENERGY_VAL_GAS);
     /* the meter, whatever the other energy source (energy.h): Wh and litres */
     energy_readings_t r;
-    if (!hw_p1 && energy_readings(&r)) {
-        add("elec_quantity_nt", now, r.elec_normal_wh);       /* add() skips NaN */
-        add("elec_quantity_lt", now, r.elec_low_wh);
-        add("elec_quantity_nt_produ", now, r.prod_normal_wh);
-        add("elec_quantity_lt_produ", now, r.prod_low_wh);
-        add("gas_quantity", now, r.gas_l);
+    if ((!hw_elec || !hw_gas) && energy_readings(&r)) {
+        if (!hw_elec) {
+            add("elec_quantity_nt", now, r.elec_normal_wh);       /* add() skips NaN */
+            add("elec_quantity_lt", now, r.elec_low_wh);
+            add("elec_quantity_nt_produ", now, r.prod_normal_wh);
+            add("elec_quantity_lt_produ", now, r.prod_low_wh);
+        }
+        if (!hw_gas) add("gas_quantity", now, r.gas_l);
     }
-    if (!hw_p1 && energy_connected()) {
+    if (!hw_power && energy_connected()) {
         float w = energy_power_w();                  /* net: negative while exporting */
         if (isfinite(w)) add("elec_flow", now, w);
     }

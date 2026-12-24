@@ -43,6 +43,7 @@
 #include "update_modal.h"
 #include "app_updates.h"
 #include "homewizard.h"
+#include "ma_admin.h"         /* ma_get_info */
 #include "rrd_repair.h"
 #include "anim_overlay.h"
 #include "clock_studio.h"
@@ -67,6 +68,8 @@
 #include <net/if.h>
 #include <stdlib.h>
 #include "settings_internal.h"
+#include "energy_loggers.h"
+#include <math.h>
 #include "ui_form.h"
 #include "hostparse.h"
 /* ==================== Integrations modal ====================
@@ -119,7 +122,7 @@ static lv_obj_t * s_hw_enable_sw[2];   /* P1 / water switch, flipped on by an IP
  * switch Energiebron to "HomeWizard P1". Live — the HomeWizard poller and
  * energy.c follow the setting without a restart. */
 static lv_obj_t * s_p1src_dlg = NULL;
-static lv_obj_t * dd_energy_src;   /* defined with the energy-source row below */
+static void energy_src_label(void);   /* the button of the Energiebronnen row, below */
 
 static void p1src_close(void) {
     if (s_p1src_dlg) { lv_obj_del_async(s_p1src_dlg); s_p1src_dlg = NULL; }
@@ -129,8 +132,7 @@ static void on_p1src_yes(lv_event_t * e) {
     settings.energy_source = 1;
     settings_save();
     homewizard_ensure_started();
-    /* the Integraties modal may have been closed meanwhile */
-    if (dd_energy_src && lv_obj_is_valid(dd_energy_src)) lv_dropdown_set_selected(dd_energy_src, 1);
+    energy_src_label();
     p1src_close();
 }
 static void on_p1src_no(lv_event_t * e) { (void)e; p1src_close(); }
@@ -333,12 +335,15 @@ static void on_int_ha(lv_event_t * e) {
  * one through energy.c, so switching is live — but persist it. Changing to/from
  * the ESPHome reader needs a restart to start its poller (it only spawns when a
  * host is configured), hence the dirty hint. */
-static lv_obj_t * dd_energy_src = NULL;
+static lv_obj_t * dd_energy_src = NULL;   /* in the Energiebronnen window */
+static void src_tick(void);
 static void on_int_energy_src(lv_event_t * e) {
     settings.energy_source = (int)lv_dropdown_get_selected(lv_event_get_target(e));
     settings_save();
-    if (settings.energy_source == 1) homewizard_ensure_started();   /* live */
-    if (settings.energy_source == 2) integ_dirty_hint();             /* ESPHome poller: restart */
+    if (settings.energy_source == ENERGY_SRC_HOMEWIZARD) homewizard_ensure_started();   /* live */
+    if (settings.energy_source == ENERGY_SRC_ESPHOME) integ_dirty_hint();                /* ESPHome poller: restart */
+    if (settings.energy_source == ENERGY_SRC_HA && settings.enable_ha) ha_start();       /* reconnect: reads the sensors at once */
+    src_tick();
 }
 /* Unlike the HA modal, Integrations has no Save button to collect textareas on
  * the way out — it's otherwise all switches, which persist as they're flipped.
@@ -627,6 +632,11 @@ void open_energy_stats(lv_event_t * e) {
     ui_push(screen_stats_create());
 }
 
+static lv_obj_t * lbl_energy_src = NULL;
+static void on_energy_src_label_delete(lv_event_t * e) {
+    if (lbl_energy_src == lv_event_get_target(e)) lbl_energy_src = NULL;
+}
+
 void open_integrations_modal(lv_event_t * e) {
     (void)e;
     /* wide, with a free strip right of the rows to scroll (as Scherm): a
@@ -637,19 +647,26 @@ void open_integrations_modal(lv_event_t * e) {
     lv_obj_add_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(p, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_AUTO);
-    int y = 70;
+    int y = DISP_VER < 600 ? 79 : 70;     /* Toon 1: panel_row keeps the first row clear of the title; start there, so the gaps are equal */
 
     lv_obj_t * r;
-    r = panel_row(p, y, tr("Energiebron", "Energy source"), NULL);
-    dd_energy_src = lv_dropdown_create(r);
-    lv_dropdown_set_options(dd_energy_src,
-        tr("Toon meteradapter\nHomeWizard P1\nZuidwijk / ESPHome P1\nHome Assistant",
-           "Toon meteradapter\nHomeWizard P1\nZuidwijk / ESPHome P1\nHome Assistant"));
-    lv_dropdown_set_selected(dd_energy_src, settings.energy_source);
-    lv_obj_set_width(dd_energy_src, SX(300));
-    lv_obj_align(dd_energy_src, LV_ALIGN_RIGHT_MID, SX(-12), 0);
-    lv_obj_add_event_cb(dd_energy_src, on_int_energy_src, LV_EVENT_VALUE_CHANGED, NULL);
-    y += 84;
+    /* One window for the main source and, per value, another one. The button shows what is in use. */
+    r = panel_row(p, y, tr("Energiebronnen", "Energy sources"), NULL);
+    {
+        lv_obj_t * b = lv_btn_create(r);
+        lv_obj_set_size(b, SX(300), SY(44));
+        lv_obj_align(b, LV_ALIGN_RIGHT_MID, SX(-12), 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x2a4a6a), 0);
+        lv_obj_set_style_radius(b, 10, 0);
+        lv_obj_add_event_cb(b, open_sources_modal, LV_EVENT_CLICKED, NULL);
+        lbl_energy_src = lv_label_create(b);
+        lv_obj_set_style_text_color(lbl_energy_src, lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_text_font(lbl_energy_src, SF(18), 0);
+        lv_obj_center(lbl_energy_src);
+        lv_obj_add_event_cb(lbl_energy_src, on_energy_src_label_delete, LV_EVENT_DELETE, NULL);
+        energy_src_label();
+        y += 84;
+    }
 
     /* After a switch from the meter adapter to a P1: repair the jump in the
      * gas/electricity history (rrd_repair.c). Master only — hcb_rrd is local. */
@@ -827,6 +844,182 @@ void open_integrations_modal(lv_event_t * e) {
     lv_obj_set_style_text_color(bhl, lv_color_hex(0xffffff), 0);
     lv_label_set_text(bhl, tr("HA-entiteiten instellen...", "Configure HA entities..."));
     lv_obj_center(bhl);
+}
+
+/* ============== Energy sources ==============
+ * The main source on top (energy_source), and which source gives the power, the electricity
+ * counters and the gas: the main one, or their own. Per value only sources that are set up are listed (and the chosen one,
+ * so a setup that was removed later stays visible). Applies live. */
+static struct {
+    lv_obj_t * dd, * src, * now;
+    int opt[6], n;                       /* the setting's value of each option */
+} g_srcv[3];
+static lv_obj_t * g_src_solar, * g_src_water, * g_src_note;
+
+static int * src_setting(int val) {
+    return val == ENERGY_VAL_POWER ? &settings.src_power :
+           val == ENERGY_VAL_ELEC  ? &settings.src_elec : &settings.src_gas;
+}
+static const char * src_name(int src) {
+    switch (src) {
+        case ENERGY_SRC_HOMEWIZARD: return "HomeWizard P1";
+        case ENERGY_SRC_ESPHOME:    return "ESPHome P1";
+        case ENERGY_SRC_HA:         return "Home Assistant";
+        default:                    return tr("Meteradapter", "Meter adapter");
+    }
+}
+/* Is there no working meter adapter? From the driver's own list, not from
+ * meter_state.connected: that one is also set by the HomeWizard's readings
+ * (appliance recognition). Before the first answer: not known, so 0. */
+static int adapter_missing(void) {
+    ma_info_t in;
+    ma_get_info(&in);
+    for (int i = 0; i < in.n; i++) if (in.dev[i].dev_status == 2) return 0;
+    return in.seq > 0;
+}
+/* Is this source set up for this value? */
+static int src_usable(int val, int src) {
+    switch (src) {
+        case ENERGY_SRC_HOMEWIZARD: return settings.enable_p1_elec && settings.p1_elec_host[0];
+        case ENERGY_SRC_ESPHOME:    return settings.p1esp_host[0] != 0;
+        case ENERGY_SRC_HA:
+            if (!settings.enable_ha) return 0;
+            return val == ENERGY_VAL_POWER ? settings.ha_power_entity[0] != 0 :
+                   val == ENERGY_VAL_GAS   ? settings.ha_gas_entity[0] != 0 :
+                   settings.ha_elec_t1_entity[0] && settings.ha_elec_t2_entity[0];
+        default: return 1;
+    }
+}
+
+static void src_set(lv_obj_t * l, const char * t) {
+    if (l && strcmp(lv_label_get_text(l), t)) lv_label_set_text(l, t);
+}
+/* The source a value really comes from. Automatic with Home Assistant: a value without a sensor
+ * stays with the adapter. */
+static int src_in_use(int v) {
+    int src = ENERGY_SOURCE_OF(v);
+    if (!ENERGY_FIXED(v) && src == ENERGY_SRC_HA && !src_usable(v, src)) src = ENERGY_SRC_ADAPTER;
+    return src;
+}
+static void energy_src_label(void) {
+    int more = 0;
+    for (int v = 0; v < 3 && !settings.client_mode; v++) more |= src_in_use(v) != settings.energy_source;
+    src_set(lbl_energy_src, more ? tr("Meerdere bronnen", "Several sources") : src_name(settings.energy_source));
+}
+/* The line below: everything from one source, or which values differ. */
+static void src_note(void) {
+    const char * const name[3] = { tr("stroom nu", "power now"), tr("stroommeter", "electricity meter"), "gas" };
+    char d[160] = "", b[320];
+    size_t o = 0;
+    for (int v = 0; v < 3; v++) {
+        int src = src_in_use(v);
+        if (src != settings.energy_source)
+            o += (size_t)snprintf(d + o, sizeof d - o, "%s%s (%s)", o ? ", " : "", name[v], src_name(src));
+    }
+    if (settings.client_mode)
+        snprintf(b, sizeof b, "%s", tr("Deze Toon is een client: hij toont de waarden van zijn master.",
+                                       "This Toon is a client: it shows its master's values."));
+    else
+        snprintf(b, sizeof b, "%s %s. %s", o ? tr("Anders dan de Energiebron:", "Other than the main source:")
+                                               : tr("Alles komt van", "Everything comes from"),
+                 o ? d : src_name(settings.energy_source),
+                 tr("Na een wissel begint 'vandaag' opnieuw.", "After a change 'today' starts again."));
+    src_set(g_src_note, b);
+}
+static void src_tick(void) {
+    char t[3][32], b[32];
+    for (int v = 0; v < 3; v++) snprintf(t[v], sizeof t[v], "--");
+    if (energy_connected()) snprintf(t[ENERGY_VAL_POWER], sizeof t[0], "%.0f W", (double)energy_power_w());
+    energy_readings_t r;
+    if (energy_readings(&r) && (!isnan(r.elec_normal_wh) || !isnan(r.elec_low_wh)))
+        snprintf(t[ENERGY_VAL_ELEC], sizeof t[0], "%.1f kWh",
+                 ((isnan(r.elec_normal_wh) ? 0 : r.elec_normal_wh) + (isnan(r.elec_low_wh) ? 0 : r.elec_low_wh)) / 1000.0);
+    float g = energy_gas_m3();
+    if (g > 0) snprintf(t[ENERGY_VAL_GAS], sizeof t[0], "%.1f m³", (double)g);
+    for (int v = 0; v < 3; v++) {
+        src_set(g_srcv[v].src, src_name(src_in_use(v)));
+        src_set(g_srcv[v].now, t[v]);
+    }
+    if (energy_have_solar()) snprintf(b, sizeof b, "%.0f W", (double)energy_solar_w());
+    else snprintf(b, sizeof b, "--");
+    src_set(g_src_solar, b);
+    src_set(g_src_water, water_available() ? water_source_name() : "--");
+    src_note();
+    energy_src_label();
+}
+
+static void on_src_pick(lv_event_t * e) {
+    int v = (int)(intptr_t)lv_event_get_user_data(e);
+    int i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i < 0 || i >= g_srcv[v].n || *src_setting(v) == g_srcv[v].opt[i]) return;
+    *src_setting(v) = g_srcv[v].opt[i];
+    settings_save();
+    int src = ENERGY_SOURCE_OF(v);
+    if (src == ENERGY_SRC_HOMEWIZARD) homewizard_ensure_started();
+    if (src == ENERGY_SRC_HA && settings.enable_ha) ha_start();     /* reconnect: reads the sensor at once */
+    src_tick();
+}
+
+/* An info row in a narrow block: a short label, the room is for the value. */
+static lv_obj_t * src_info(ui_form_t * g, const char * label) {
+    lv_obj_t * v = ui_form_info(g, 1, label, "--");
+    lv_obj_t * l = lv_obj_get_user_data(lv_obj_get_parent(v));
+    if (l) lv_obj_set_width(l, SX(80));
+    return v;
+}
+
+static void on_src_modal_delete(lv_event_t * e) {
+    (void)e;
+    memset(g_srcv, 0, sizeof g_srcv);
+    g_src_solar = g_src_water = g_src_note = dd_energy_src = NULL;
+}
+
+void open_sources_modal(lv_event_t * e) {
+    (void)e;
+    g_modal_wide = 1;
+    lv_obj_t * p = modal_open(tr("Energiebronnen", "Energy sources"), 600);
+    ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
+    char all[128];                                     /* in the order of energy_source */
+    snprintf(all, sizeof all, "%s\nHomeWizard P1\nZuidwijk / ESPHome P1\nHome Assistant",
+             adapter_missing() ? "Toon meteradapter (offline)" : "Toon meteradapter");
+    dd_energy_src = ui_form_dropdown(&f, 1, tr("Energiebron (stroom en gas)", "Main source (electricity and gas)"),
+                                     all, settings.energy_source);
+    lv_obj_add_event_cb(dd_energy_src, on_int_energy_src, LV_EVENT_VALUE_CHANGED, NULL);
+    /* Power, counters and gas can each have another source. Not on a client: it shows its master's. */
+    if (!settings.client_mode) {
+        ui_form_cols(&f, 3);
+        const char * const head[3] = { tr("STROOM NU", "POWER NOW"), tr("STROOMMETER", "ELECTRICITY METER"), "GAS" };
+        for (int v = 0; v < 3; v++) {
+            char opts[160]; size_t o = 0;
+            int cur = *src_setting(v), sel = 0;
+            g_srcv[v].n = 0;
+            for (int k = 0; k <= 4; k++) {                 /* 0 = automatic, else 1 + the source */
+                if (k && k != cur && !src_usable(v, k - 1)) continue;
+                o += (size_t)snprintf(opts + o, sizeof opts - o, "%s%s", o ? "\n" : "",
+                                      !k ? tr("Als Energiebron", "As main source") :
+                                      k - 1 == ENERGY_SRC_ADAPTER && adapter_missing() ?
+                                          "Adapter (offline)" : src_name(k - 1));
+                if (k == cur) sel = g_srcv[v].n;
+                g_srcv[v].opt[g_srcv[v].n++] = k;
+            }
+            ui_form_t g = ui_form_group_begin(&f, 1, head[v]);
+            g_srcv[v].dd = ui_form_dropdown(&g, 1, tr("Keuze", "Choice"), opts, sel);
+            lv_obj_add_event_cb(g_srcv[v].dd, on_src_pick, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)v);
+            g_srcv[v].src = src_info(&g, tr("Bron", "Source"));
+            g_srcv[v].now = src_info(&g, tr("Nu", "Now"));
+            ui_form_group_end(&g);
+        }
+        ui_form_cols(&f, 2);
+        g_src_solar = ui_form_info(&f, 1, tr("Zon (alle bronnen samen)", "Solar (all sources added)"), "--");
+        g_src_water = ui_form_info(&f, 1, tr("Water (kiest zelf)", "Water (picks itself)"), "--");
+    }
+    ui_form_cols(&f, 1);
+    g_src_note = ui_form_note(&f, " ");
+    ui_form_end(&f);
+    lv_obj_add_event_cb(p, on_src_modal_delete, LV_EVENT_DELETE, NULL);
+    src_tick();
+    modal_tick_fn = src_tick;
+    modal_timer = lv_timer_create(modal_timer_cb, 1000, NULL);
 }
 
 /* ============== HA entity configuration modal ============== */
@@ -1039,8 +1232,8 @@ void open_ha_entities_modal(lv_event_t * e) {
     /* --- tab 2: Energie --- */
     {
         ui_form_t f = ui_form_begin(g_ha_tabs.page[2], 0, 0, W);
-        ui_form_note(&f, tr("Stroom/gas worden alleen gebruikt als de energiebron op 'Home Assistant' staat (Integraties). Zon werkt altijd.",
-                            "Power/gas are only used when the energy source is set to 'Home Assistant' (Integrations). Solar always applies."));
+        ui_form_note(&f, tr("Stroom/gas worden alleen gebruikt als Home Assistant daarvoor de bron is (Integraties). Zon werkt altijd.",
+                            "Power/gas are only used when Home Assistant is the source for them (Integrations). Solar always applies."));
         ui_form_cols(&f, 3);
         ui_form_t g1 = ui_form_group_begin(&f, 1, tr("STROOM EN GAS", "POWER AND GAS"));
         ta_ha_power_entity = ha_entity_field(&g1, 1, tr("Stroom nu (W)", "Power now (W)"), "sensor", settings.ha_power_entity, "sensor.power_consumption");
@@ -1112,6 +1305,12 @@ void open_ha_entities_modal(lv_event_t * e) {
 }
 
 #ifdef SIM
+/* sim test hook of the Energiebronnen window; which: 0 the dropdown, 1 the source, 2 the value of `val`,
+ * 3 the main source, 4 the line below, 5 the button's text in Integraties */
+lv_obj_t * settings_integrations_sim_src_obj(int val, int which) {
+    if (which >= 3) return which == 3 ? dd_energy_src : which == 4 ? g_src_note : lbl_energy_src;
+    return which == 0 ? g_srcv[val].dd : which == 1 ? g_srcv[val].src : g_srcv[val].now;
+}
 /* sim test hooks: the fields of the Home Assistant window; which: 0 IP, 1 port, 2 protocol modes, 3 token,
  * 4 save button, 10 + i the page of tab i */
 lv_obj_t * settings_integrations_sim_ha_obj(int which) {

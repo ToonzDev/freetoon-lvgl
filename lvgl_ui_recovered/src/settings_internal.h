@@ -74,6 +74,7 @@ void settings_calendar_sim_tab(int i);
 /* ---- settings_integrations.c: Integraties and its sub-windows ---- */
 void open_integrations_modal(lv_event_t * e);
 void open_ha_entities_modal(lv_event_t * e);
+void open_sources_modal(lv_event_t * e);         /* the energy source per value */
 void open_vent_homey_modal(lv_event_t * e);
 void open_energy_stats(lv_event_t * e);
 

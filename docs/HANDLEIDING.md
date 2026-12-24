@@ -357,13 +357,15 @@ Alles hieronder staat in **Instellingen → Integraties**.
 
 ### Energiebron
 
-Waar komt je stroom- en gasverbruik vandaan?
+Waar komt je stroom- en gasverbruik vandaan? Kies het bij **Integraties → Energiebronnen**; de knop toont de bron die je nu gebruikt.
 - **Toon meteradapter:** de standaard Eneco-meteradapter op de slimme meter.
 - **HomeWizard P1:** vul het IP in en zet de schakelaar aan.
 - **Zuidwijk / ESPHome P1:** een eigen P1-lezer.
 - **Home Assistant:** de sensoren die je in Home Assistant kiest.
 
 Zet in de HomeWizard Energy-app per apparaat **Lokale API** aan, en geef het apparaat een vast IP-adres in je router.
+
+In hetzelfde venster kun je stroom nu, de stroommeter en gas elk een eigen bron geven, bijvoorbeeld de stroom van nu uit Home Assistant en de meterstanden van de meteradapter. **Als Energiebron** volgt de keuze bovenaan. Je ziet per waarde welke bron gebruikt wordt en wat die nu meldt; alleen ingestelde bronnen staan in de lijst. Valt een gekozen bron uit, dan pakt FreeToon geen andere. Na een wissel begint "vandaag" opnieuw. Op een client-Toon staan de keuzes per waarde er niet: die toont de waarden van zijn master.
 
 **Energiegeschiedenis → Controleren / herstellen** repareert de geschiedenis als die na een meterwissel niet klopt.
 

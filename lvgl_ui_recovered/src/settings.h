@@ -621,6 +621,12 @@ typedef struct {
     char tile_slot_ext_more[3][96];
     char tile_ext_color_dim[4];
     int  dim_integ_only_on_more[3];
+    /* The energy source per value (Settings > Integraties > Energiebronnen): 0 = automatic, follow
+     * energy_source; 1 + energy_source's number = always that source (1 meter adapter, 2 HomeWizard
+     * P1, 3 ESPHome P1, 4 Home Assistant). Read through energy_loggers.h. Appended at the end. */
+    int  src_power;             /* power now and elec_flow */
+    int  src_elec;              /* the electricity counters and their history */
+    int  src_gas;               /* the gas counter, gas_flow and their history */
 } settings_t;
 
 #define FORECAST_AUTO   0

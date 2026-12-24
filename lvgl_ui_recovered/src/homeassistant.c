@@ -18,6 +18,7 @@
 #include "http.h"
 #include "notify.h"
 #include "settings.h"
+#include "energy_loggers.h"   /* the source of each value */
 #include "i18n.h"
 #include "shell_util.h"
 #include "sound.h"
@@ -996,10 +997,10 @@ static void poll_ha_energy(const char * entity_id, volatile double * out_wh, vol
 /* Energy + solar sensors. Solar is polled regardless of energy_source: it is a
  * separate reading (gross production), not an alternative to the meter. */
 static void poll_energy(void) {
-    if (settings.energy_source == 3) {
+    if (ENERGY_SOURCE_OF(ENERGY_VAL_POWER) == ENERGY_SRC_HA)
         poll_ha_number(settings.ha_power_entity, &ha_state.energy_power_w, &ha_state.have_power);
+    if (ENERGY_SOURCE_OF(ENERGY_VAL_GAS) == ENERGY_SRC_HA)
         poll_ha_number(settings.ha_gas_entity,   &ha_state.energy_gas_m3,  &ha_state.have_gas);
-    }
     poll_ha_number(settings.ha_solar_entity, &ha_state.solar_w, &ha_state.have_solar);
     if (settings.ha_solar_total_entity[0]) {
         char body[2048];
@@ -1009,9 +1010,9 @@ static void poll_energy(void) {
     } else {
         ha_state.have_solar_total = 0;
     }
-    poll_ha_energy(settings.energy_source == 3 ? settings.ha_elec_t1_entity : "",
+    poll_ha_energy(ENERGY_SOURCE_OF(ENERGY_VAL_ELEC) == ENERGY_SRC_HA ? settings.ha_elec_t1_entity : "",
                    &ha_state.elec_t1_wh, &ha_state.have_elec_t1);
-    poll_ha_energy(settings.energy_source == 3 ? settings.ha_elec_t2_entity : "",
+    poll_ha_energy(ENERGY_SOURCE_OF(ENERGY_VAL_ELEC) == ENERGY_SRC_HA ? settings.ha_elec_t2_entity : "",
                    &ha_state.elec_t2_wh, &ha_state.have_elec_t2);
 }
 
@@ -1525,7 +1526,7 @@ static void seed_all(void) {
     poll_lights();
     poll_devices();     /* unified device list */
     poll_life360();
-    poll_energy();      /* power/gas (when energy_source == HA) + solar */
+    poll_energy();      /* power/gas/counters (each when HA is its source) + solar */
     poll_doorbell();    /* arms the trigger edge-detector */
     poll_tile_entities(0);   /* Integratie tiles showing an HA entity */
 }
@@ -1562,16 +1563,16 @@ static void dispatch_event(const char * msg) {
         apply_ha_number(ns, &ha_state.solar_w, &ha_state.have_solar);
     else if (settings.ha_solar_total_entity[0] && !strcmp(ent, settings.ha_solar_total_entity))
         apply_ha_energy(ns, ent, &ha_state.solar_total_wh, &ha_state.have_solar_total);
-    else if (settings.energy_source == 3 && settings.ha_elec_t1_entity[0] &&
+    else if (ENERGY_SOURCE_OF(ENERGY_VAL_ELEC) == ENERGY_SRC_HA && settings.ha_elec_t1_entity[0] &&
              !strcmp(ent, settings.ha_elec_t1_entity))
         apply_ha_energy(ns, ent, &ha_state.elec_t1_wh, &ha_state.have_elec_t1);
-    else if (settings.energy_source == 3 && settings.ha_elec_t2_entity[0] &&
+    else if (ENERGY_SOURCE_OF(ENERGY_VAL_ELEC) == ENERGY_SRC_HA && settings.ha_elec_t2_entity[0] &&
              !strcmp(ent, settings.ha_elec_t2_entity))
         apply_ha_energy(ns, ent, &ha_state.elec_t2_wh, &ha_state.have_elec_t2);
-    else if (settings.energy_source == 3 && settings.ha_power_entity[0] &&
+    else if (ENERGY_SOURCE_OF(ENERGY_VAL_POWER) == ENERGY_SRC_HA && settings.ha_power_entity[0] &&
              !strcmp(ent, settings.ha_power_entity))
         apply_ha_number(ns, &ha_state.energy_power_w, &ha_state.have_power);
-    else if (settings.energy_source == 3 && settings.ha_gas_entity[0] &&
+    else if (ENERGY_SOURCE_OF(ENERGY_VAL_GAS) == ENERGY_SRC_HA && settings.ha_gas_entity[0] &&
              !strcmp(ent, settings.ha_gas_entity))
         apply_ha_number(ns, &ha_state.energy_gas_m3, &ha_state.have_gas);
     /* Integratie tiles showing this entity (any number of them) */

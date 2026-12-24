@@ -12,6 +12,7 @@
 #include "meteradapter.h"
 #include "hist.h"
 #include "settings.h"
+#include "energy_loggers.h"   /* the source of each value */
 #include "canonical_state.h"
 #include "http.h"
 #include "ma_admin.h"
@@ -192,7 +193,8 @@ void probe_happ_pwrusage(void) {
                         (double)net_w, is_avg ? " (analog pulse avgValue)" : "");
             }
             last_status = 1;
-            meteradapter_on_flow(net_w);
+            /* fetched for the gas only, with the power from another source: leave the power alone */
+            if (ENERGY_SOURCE_OF(ENERGY_VAL_POWER) == ENERGY_SRC_ADAPTER) meteradapter_on_flow(net_w);
         } else {
             if (log_budget > 0 || last_status != 0) {
                 if (log_budget > 0) log_budget--;
@@ -279,8 +281,13 @@ static void *watchdog_thread(void *arg) {
         /* On standalone/master with native meteradapter:
          * If BoxTalk flow notifies haven't arrived in the last 4 seconds,
          * poll happ_pwrusage (enables analog pulse meters and acts as failsafe). */
-        if (!settings.client_mode && settings.energy_source == 0) {
-            if (meter_state.last_flow_s == 0 || (now - meter_state.last_flow_s) >= 4) {
+        int from_power = ENERGY_SOURCE_OF(ENERGY_VAL_POWER) == ENERGY_SRC_ADAPTER;
+        int from_elec  = ENERGY_SOURCE_OF(ENERGY_VAL_ELEC)  == ENERGY_SRC_ADAPTER;
+        int from_gas   = ENERGY_SOURCE_OF(ENERGY_VAL_GAS)   == ENERGY_SRC_ADAPTER;
+        if (!settings.client_mode && (from_power || from_elec || from_gas)) {
+            static int gas_tick = 0;       /* only the gas from the adapter: its rate every 30 s */
+            if (from_power ? meter_state.last_flow_s == 0 || (now - meter_state.last_flow_s) >= 4
+                           : from_gas && ++gas_tick % 6 == 0) {
                 probe_happ_pwrusage();
                 now = time(NULL);
             }
