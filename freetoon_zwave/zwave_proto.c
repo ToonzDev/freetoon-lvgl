@@ -232,29 +232,31 @@ int zw_send_cmd(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id, uint8_
 }
 
 int zw_meter_adapter_setup(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id) {
-    /* its model and settings first (Gets only): a laser on the digital
-     * port must stay, and a v2 gets no parameter 5 */
+    /* its model and settings first (Gets only) */
     int model = zw_ma_identify(ser, ctrl, node_id);
     zw_node_t *nd = &ctrl->nodes[node_id];
     int rc = 0;
-    if (model != ZW_MA_V2) {
-        /* Configuration Set: parameter 5, size 1, value 1 (as hdrv_zwave on
-         * .18); 2 when it reads back as laser */
-        uint8_t port = (nd->cfg[5].valid && nd->cfg[5].value == 2) ? 2 : 1;
-        const uint8_t cfg[5] = { 0x70, 0x04, 0x05, 0x01, port };
-        rc = zw_send_cmd(ser, ctrl, node_id, 0, 1, cfg, sizeof cfg);
-        if (rc == 0 && nd->cfg[5].valid) nd->cfg[5].value = port;
-    }
-    /* Current Data Get, dataset as hdrv_zwave asks it per endpoint: the
-     * smart meter's import endpoints (v2: 3 / 5; v3, v4: 4 / 6) and gas */
+    /* No parameter is written at start: the adapter keeps its settings. hdrv_zwave sets parameter 5 (the
+     * digital port: 0 off, 1 P1, 2 laser) from its own configuration: 1 with a smart meter (.18), 0 with
+     * only a pulse meter (a user's capture, 24 Dec: P3 = 1, P4 = 40000, P1 = 1, P2 = 400, P5 = 0). This
+     * setup used to write 1 always, which on ReToon switched such a pulse meter's power off ("geen live
+     * data", gas fine). Changing a setting is the Meters screen's job (zw_ma_set_sensors). */
+    /* Current Data Get, dataset as hdrv_zwave asks it per endpoint: the smart meter's import endpoints
+     * (v2: 3 / 5; v3, v4: 4 / 6), gas, and the analog input 1 (endpoint 2) when it is set to electricity
+     * or solar (P2 on a v2, P3 on a v3 / v4 = 1 or 2; the capture asks endpoint 2 for counter + power) */
     const uint8_t e1 = model == ZW_MA_V2 ? 3 : 4, e2 = model == ZW_MA_V2 ? 5 : 6;
-    const struct { uint8_t ep, ds; } GET[] = { { e1, 0x11 }, { e2, 0x11 }, { 1, 0x03 } };
-    for (size_t i = 0; i < sizeof GET / sizeof GET[0]; i++) {
+    const int in1 = model == ZW_MA_V2 ? 2 : 3;
+    const int analog = model && nd->cfg[in1].valid && (nd->cfg[in1].value == 1 || nd->cfg[in1].value == 2);
+    struct { uint8_t ep, ds; } GET[4] = { { e1, 0x11 }, { e2, 0x11 }, { 1, 0x03 }, { 2, 0x11 } };
+    size_t ng = analog ? 4 : 3;
+    for (size_t i = 0; i < ng; i++) {
         const uint8_t get[5] = { CC_METER_TBL_MONITOR, 0x0C, GET[i].ds, 0x00, 0x00 };
         if (zw_send_cmd(ser, ctrl, node_id, GET[i].ep, 1, get, sizeof get) != 0) rc = -1;
     }
-    fprintf(stderr, "[zw] meter adapter node %u (%s): configured, data asked (%s)\n", node_id,
-            model ? zw_ma_model_name(model) : "model unknown", rc ? "not all delivered" : "ok");
+    long port = model != ZW_MA_V2 && nd->cfg[5].valid ? (long)nd->cfg[5].value : -1;
+    fprintf(stderr, "[zw] meter adapter node %u (%s, digital port %ld%s): settings kept, data asked (%s)\n", node_id,
+            model ? zw_ma_model_name(model) : "model unknown", port, analog ? ", analog input 1 on" : "",
+            rc ? "not all delivered" : "ok");
     return rc;
 }
 

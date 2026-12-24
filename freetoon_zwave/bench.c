@@ -485,6 +485,18 @@ int zw_run_bench(void) {
     zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, f, fl, &ctrl);
     CHECK(fabs(ctrl.nodes[4].energy_kwh - 7587.046) < 1e-9 && fabs(ctrl.nodes[4].power_w - 399.0) < 1e-6);
     printf("[bench] Meter Table Monitor (meter adapter, .18 frames) OK\n");
+    /* a pulse meter on input 1 (endpoint 2) of a user's v3, under Eneco (capture 24 Dec): dataset 0x11
+     * = counter + power, like the smart meter: 750.896 kWh and 0.385 kW = 385 W */
+    {
+        static const uint8_t pulse[22] = { 0x00, 0x01, 0x11, 0x00, 0x00, 0x07, 0xEB, 0x02, 0x0E, 0x0E, 0x28, 0x3A,
+                                           0x60, 0x00, 0x0B, 0x75, 0x30, 0x67, 0x00, 0x00, 0x01, 0x81 };
+        zw_reading_t pr[4];
+        CHECK(zw_parse_mtm_current(pulse, sizeof pulse, 2, pr, 4) == 2);
+        CHECK(pr[0].ep == 2 && pr[0].meter_type == METER_ELECTRIC && pr[0].rate == 1 && pr[0].scale == 0 &&
+              fabs(pr[0].value - 750.896) < 1e-9);
+        CHECK(pr[1].scale == 2 && fabs(pr[1].value - 385.0) < 1e-6 && !strcmp(zw_reading_unit(&pr[1]), "W"));
+        printf("[bench] Meter Table Monitor: pulse input (user v3) counter + power OK\n");
+    }
 
     /* switching: state only after a delivered transmit status */
     CHECK(zw_send_basic_set(&ser, &ctrl, 3, 1) == 0 && ctrl.nodes[3].state == 1);
@@ -527,18 +539,16 @@ int zw_run_bench(void) {
     mc.nsent = 0;
     ctrl.nodes[4].present = 1;
     CHECK(zw_meter_adapter_setup(&ser, &ctrl, 4) == 0);
-    /* .18: 13 04 09 56 01 70 04 05 01 01 09 f7 25 <cb> */
-    const uint8_t cfg_cap[12] = { 0x04, 0x09, 0x56, 0x01, 0x70, 0x04, 0x05, 0x01, 0x01, 0x09, 0xF7, 0x25 };
-    /* first the model is asked (Manufacturer Specific Get, CRC-16): node 4
-     * does not answer, so the model stays unknown and parameter 5 is set as
-     * hdrv_zwave does */
+    /* first the model is asked (Manufacturer Specific Get, CRC-16): node 4 does not answer, so the
+     * model stays unknown. No parameter is written (hdrv_zwave's parameter 5 depends on its own
+     * configuration; writing .18's 5 = 1 switched a pulse meter's power off), then the data is asked */
     const uint8_t ms_get[8] = { 0x04, 0x06, 0x56, 0x01, 0x72, 0x04, 0x00, 0x00 };
-    CHECK(mc.nsent == 5 && mc.sent_len[0] == 10 && !memcmp(mc.sent[0], ms_get, 6));
+    CHECK(mc.nsent == 4 && mc.sent_len[0] == 10 && !memcmp(mc.sent[0], ms_get, 6));
     CHECK(ctrl.nodes[4].mfr_id == -1);
-    CHECK(mc.sent_len[1] == 13 && !memcmp(mc.sent[1], cfg_cap, 12));
+    CHECK(count_sets(&mc, 0) == 0);
     /* .18: 13 04 0d 56 01 60 0d 00 04 3d 0c 11 00 00 19 40 25 <cb> */
     const uint8_t get_cap[16] = { 0x04, 0x0D, 0x56, 0x01, 0x60, 0x0D, 0x00, 0x04, 0x3D, 0x0C, 0x11, 0x00, 0x00, 0x19, 0x40, 0x25 };
-    CHECK(mc.sent_len[2] == 17 && !memcmp(mc.sent[2], get_cap, 16));
+    CHECK(mc.sent_len[1] == 17 && !memcmp(mc.sent[1], get_cap, 16));
     printf("[bench] controller + meter adapter setup equal to hdrv_zwave's frames OK\n");
 
     /* a secondary controller (included in someone else's network) does not
@@ -971,9 +981,17 @@ int zw_run_bench(void) {
         CHECK(zw_ma_set_sensors(&ser, &ctrl, "laserElec,p1Gas", err, sizeof err) == -2);   /* one port */
         mc.nsent = 0;
         CHECK(zw_meter_adapter_setup(&ser, &ctrl, MA) == 0);
-        fn = cfg_set_frame(fr, 5, 1, 2);
-        CHECK(find_sent(&mc, 0, fr, fn) >= 0 && count_sets(&mc, 0) == 1 && mc.ma_val[5] == 2);
-        printf("[bench] meter adapter v3: 4-byte dividers, solar / heat, laser kept at setup OK\n");
+        CHECK(count_sets(&mc, 0) == 0 && mc.ma_val[5] == 2);                      /* nothing written: laser stays */
+        /* a pulse meter on input 1 (a user's capture, 24 Dec: P3 = 1, P5 = 0): setup writes nothing (it
+         * used to write 5 = 1, the P1 port, which switched the pulse power off) and asks endpoint 2 too */
+        CHECK(zw_ma_set_sensors(&ser, &ctrl, "analogElec,analogGas", err, sizeof err) == 0);
+        CHECK(mc.ma_val[3] == 1 && mc.ma_val[5] == 0);
+        mc.nsent = 0;
+        CHECK(zw_meter_adapter_setup(&ser, &ctrl, MA) == 0);
+        CHECK(count_sets(&mc, 0) == 0 && mc.ma_val[5] == 0);
+        const uint8_t get2[10] = { 0x0D, 0x56, 0x01, 0x60, 0x0D, 0x00, 0x02, 0x3D, 0x0C, 0x11 };
+        CHECK(find_sent(&mc, 0, get2, sizeof get2) >= 0);
+        printf("[bench] meter adapter v3: 4-byte dividers, solar / heat, settings kept at setup, pulse input asked OK\n");
 
         /* ---- v4 ---- */
         mock_adapter_model(&mc, 4);

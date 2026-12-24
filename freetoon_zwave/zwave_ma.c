@@ -236,9 +236,11 @@ int zw_ma_set_sensors(zw_serial_t *ser, zw_controller_t *ctrl, const char *csv, 
         long cur = cfg_val(nd, pm->in2_div);
         w[nw++] = (wr_t){ pm->in2_div, sz, m2 == 1 ? 400 : cur > 0 ? cur : 400 };
     }
-    /* the digital port: laser or P1 (hdrv_zwave sets 1 at every start) */
+    /* the digital port: 2 laser, 1 a P1 smart meter (its electricity or its gas), else 0 (off), as
+     * hdrv_zwave sets it from its configuration (a pulse meter only: 0, a user's capture 24 Dec). 1 for
+     * every choice switched a pulse meter's power off. */
     if (pm->digital >= 0 && nd->cfg[pm->digital].valid)
-        w[nw++] = (wr_t){ pm->digital, param_size(nd, model, pm->digital, 0), le ? 2 : 1 };
+        w[nw++] = (wr_t){ pm->digital, param_size(nd, model, pm->digital, 0), le ? 2 : (pe || pg) ? 1 : 0 };
     for (int i = 0; i < nw; i++)
         if (!fits(w[i].size, w[i].value)) { snprintf(err, en, "parameter %d: value does not fit", w[i].param); return -2; }
 
