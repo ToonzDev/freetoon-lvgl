@@ -1666,7 +1666,7 @@ int screen_zwave_selftest(void (*pump)(int), void (*tap)(int, int)) {
     ZT(lv_obj_get_child_cnt(list_box) == 4, "Apparaten: the controller, the meter adapter and 2 plugs, no repeaters");
     ZT(rep_box && lv_obj_get_child_cnt(rep_box) == 2, "Netwerk: the 2 repeaters");
     ZT(ft_count(list_box, LV_SYMBOL_TRASH) == 2, "a bin on the plugs only (not on the controller or the meter adapter)");
-    ZT(ft_btn(list_box, "Meetadapters", 0) != NULL || ft_btn(list_box, "Meter adapters", 0) != NULL, "the meter adapter has Meetadapters instead of a bin");
+    ZT(ft_btn(list_box, "Meteradapters", 0) != NULL || ft_btn(list_box, "Meter adapters", 0) != NULL, "the meter adapter has Meteradapters instead of a bin");
     ZT(ft_btn(scr_root, "Nieuw apparaat", 0) != NULL || ft_btn(scr_root, "New device", 0) != NULL, "the button Nieuw apparaat is on the page");
 
     /* Aan / Uit */

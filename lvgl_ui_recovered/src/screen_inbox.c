@@ -112,7 +112,7 @@ static void rebuild_list(void) {
 
         /* delete button */
         lv_obj_t * btn = lv_btn_create(row);
-        lv_obj_set_size(btn, SX(130), SY(50));   /* 110 was tight for "Verwijder" on Toon 1 */
+        lv_obj_set_size(btn, SX(150), SY(50));   /* "Verwijderen" fits on a Toon 1 (130 was tight; 110 for "Verwijder") */
         lv_obj_align(btn, LV_ALIGN_RIGHT_MID, 0, 0);
         lv_obj_set_style_bg_color(btn, lv_color_hex(0xaa3344), 0);
         lv_obj_set_style_radius(btn, 10, 0);
