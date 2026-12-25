@@ -355,19 +355,19 @@ Alles hieronder staat in **Instellingen → Integraties**.
 
 ![Integraties](handleiding/30-inst-integraties.png)
 
-### Energiebron
+### Stroom en gas
 
-Waar komt je stroom- en gasverbruik vandaan? Kies het bij **Integraties → Energiebronnen**; de knop toont de bron die je nu gebruikt.
-- **Toon meteradapter:** de standaard Eneco-meteradapter op de slimme meter.
-- **HomeWizard P1:** vul het IP in en zet de schakelaar aan.
-- **Zuidwijk / ESPHome P1:** een eigen P1-lezer.
+Waar komt je stroom- en gasverbruik vandaan? Dat kies je niet hier maar bij **Instellingen → Thermostaat & energie → Stroom en gas**; de tegel toont de meter die je nu gebruikt.
+- **Toon-adapter:** de standaard Eneco-meteradapter op de slimme meter. Met **Ingangen...** stel je in wat hij uitleest.
+- **HomeWizard P1:** voeg hem toe met **Meter toevoegen...** en vul het IP in.
+- **ESPHome P1:** een eigen P1-lezer, zoals de SlimmeLezer.
 - **Home Assistant:** de sensoren die je in Home Assistant kiest.
 
 Zet in de HomeWizard Energy-app per apparaat **Lokale API** aan, en geef het apparaat een vast IP-adres in je router.
 
-In hetzelfde venster kun je stroom nu, de stroommeter en gas elk een eigen bron geven, bijvoorbeeld de stroom van nu uit Home Assistant en de meterstanden van de meteradapter. **Als Energiebron** volgt de keuze bovenaan. Je ziet per waarde welke bron gebruikt wordt en wat die nu meldt; alleen ingestelde bronnen staan in de lijst. Valt een gekozen bron uit, dan pakt FreeToon geen andere. Na een wissel begint "vandaag" opnieuw. Op een client-Toon staan de keuzes per waarde er niet: die toont de waarden van zijn master.
+Elke meter die je toevoegt krijgt een kaart en wordt gelezen. **<meter> voor alles** gebruikt die meter voor stroom nu, meterstand stroom en meterstand gas. Met **Meters mengen...** kies je per waarde een meter, bijvoorbeeld stroom nu uit Home Assistant en de meterstanden van de Toon-adapter. Valt een gekozen meter uit, dan pakt FreeToon geen andere. Na een wissel begint "vandaag" opnieuw.
 
-**Energiegeschiedenis → Controleren / herstellen** repareert de geschiedenis als die na een meterwissel niet klopt.
+Gaat een meterstand naar een andere meter, dan vergelijkt de Toon de twee tellers. Verschillen ze, dan vraagt hij of de grafiek moet aansluiten. De nachten daarna kijkt hij de grafieken na en meldt het als er iets springt. In **Statistieken** zit linksonder **Grafiek nakijken...**.
 
 ### Water
 
