@@ -503,6 +503,9 @@ void ma_get_meter_result(int * seq, int * ok) { pthread_mutex_lock(&g_mtx); *seq
 int ma_set_meter_config(const char * dev_uuid, const char * resource,
                         int meter_type, double divider, int divider_type) {
     if (!safe_token(dev_uuid) || !safe_token(resource) || !(divider > 0)) return -1;
+#ifdef SIM
+    if (sim_ma_set_meter(dev_uuid, resource, meter_type, divider, divider_type)) return 0;
+#endif
     if (zwave_own_driver()) {
         /* elec / solar: input 1's divider in the adapter; gas: kept on the
          * Toon by the driver (as hdrv_p1); meter_type is not needed there */
@@ -717,7 +720,14 @@ int ma_request_caps(const char * dev_uuid) {
     return send_p1("GetMeasureCapabilities", inner, "magmc");
 }
 
+#ifdef SIM
+int sim_ma_set_sensors(const ma_sensconf_t * all);          /* sim.c: the mock adapter remembers it */
+int sim_ma_set_meter(const char * uuid, const char * res, int meter_type, double divider, int divider_type);
+#endif
 int ma_set_sensor_config(const ma_sensconf_t * all) {
+#ifdef SIM
+    if (sim_ma_set_sensors(all)) return 0;
+#endif
     if (zwave_own_driver()) {
         /* one adapter: its sensors as "sensors=a,b" (names are [A-Za-z0-9]) */
         char u[48], q[200];

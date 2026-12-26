@@ -360,6 +360,7 @@ Alles hieronder staat in **Instellingen → Integraties**.
 
 Waar komt je stroom- en gasverbruik vandaan? Dat kies je niet hier maar bij **Instellingen → Thermostaat & energie → Stroom en gas**; de tegel toont de meter die je nu gebruikt.
 - **Toon-adapter:** de standaard Eneco-meteradapter op de slimme meter. Met **Ingangen...** stel je in wat hij uitleest.
+  Het scherm **Ingangen instellen** heeft een rij per ingang (Stroom, Gas, Zon, Water, Warmte). Onder de naam zie je meteen wat de Toon nu binnenkrijgt, bijvoorbeeld 380 W. Kies per ingang slimme meter, analoog of laser. Bij analoog staat rechts het aantal pulsen (bijvoorbeeld 1000 imp/kWh); tik op het potlood om het te veranderen. Een rij die nog niet is opgeslagen zegt **na opslaan**. Na **Opslaan** blijf je op dit scherm en komen de waarden hier binnen; een meterstand kan een paar minuten duren.
 - **HomeWizard P1:** voeg hem toe met **Meter toevoegen...** en vul het IP in.
 - **ESPHome P1:** een eigen P1-lezer, zoals de SlimmeLezer.
 - **Home Assistant:** de sensoren die je in Home Assistant kiest.

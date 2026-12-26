@@ -427,43 +427,93 @@ static void sim_boiler_tick(void) {
  * hdrv_p1 sends on a real Toon 2; the config/caps replies are re-sent every
  * second so a "Meters" request in the sim gets an answer. */
 #include "ma_admin.h"
-/* SIM_MA=solar: the adapter also reads an analog (S0) solar meter, 1000 imp/kWh. */
+/* SIM_MA=solar: the adapter also reads an analog (S0) solar meter, 1000 imp/kWh.
+ * The mock adapter remembers what Ingangen instellen sends (the inputs and the pulses): ma_admin.c hands
+ * SetSensorConfiguration / SetMeterConfiguration to sim_ma_set_sensors() / sim_ma_set_meter() here, which store it,
+ * answer like hdrv_p1 and send the new usageDevicesInfo. */
 static int sim_ma_solar(void) { const char * v = getenv("SIM_MA"); return v && !strcmp(v, "solar"); }
+#define SIM_MA_UUID "a0835b8f-9b1e-439c-9f59-c96019142247"
+static char   sim_ma_sens[MA_MAX_SENS][16];
+static int    sim_ma_ns = -1;
+static double sim_ma_div[3];                       /* elec, gas, solar: the divider the adapter has (0 = none) */
+static int    sim_ma_dtype[3], sim_ma_mtype[3];
+static void sim_ma_init(void) {
+    if (sim_ma_ns >= 0) return;
+    sim_ma_ns = 0;
+    snprintf(sim_ma_sens[sim_ma_ns++], 16, "p1Elec");
+    snprintf(sim_ma_sens[sim_ma_ns++], 16, "p1Gas");
+    if (sim_ma_solar()) { snprintf(sim_ma_sens[sim_ma_ns++], 16, "analogSolar"); sim_ma_div[2] = 1000; sim_ma_mtype[2] = -1; }
+}
+static void sim_ma_usage(void) {                  /* the usageDevicesInfo hdrv_p1 sends: one usage per input */
+    static char xml[2400];
+    static const struct { const char * sensor, * type; int measure, k; } M[] = {
+        { "p1Elec", "elec", 1, -1 }, { "analogElec", "elec", 0, 0 }, { "laserElec", "elec", 2, -1 },
+        { "p1Gas", "gas", 1, -1 }, { "analogGas", "gas", 0, 1 }, { "analogHeat", "heat", 0, -1 },
+        { "analogSolar", "solar", 0, 2 }, { "analogWater", "water", 0, -1 } };
+    size_t o = (size_t)snprintf(xml, sizeof xml, "<action class=\"invoke\"><u:UpdateDataSet><usageDevicesInfo><usageDeviceInfo>");
+    for (int s = 0; s < sim_ma_ns; s++)
+        for (size_t m = 0; m < sizeof M / sizeof M[0]; m++) {
+            if (strcmp(sim_ma_sens[s], M[m].sensor)) continue;
+            o += (size_t)snprintf(xml + o, sizeof xml - o, "<usage><type>%s</type><measureType>%d</measureType><status>1</status>",
+                                  M[m].type, M[m].measure);
+            if (M[m].k >= 0 && sim_ma_div[M[m].k] > 0)
+                o += (size_t)snprintf(xml + o, sizeof xml - o, "<divider>%.10g</divider><dividerType>%d</dividerType>",
+                                      sim_ma_div[M[m].k], sim_ma_dtype[M[m].k]);
+            o += (size_t)snprintf(xml + o, sizeof xml - o, "</usage>");
+        }
+    snprintf(xml + o, sizeof xml - o,
+        "<deviceUuid>" SIM_MA_UUID "</deviceUuid><deviceIdentifier>Meetmodule 1</deviceIdentifier>"
+        "<deviceStatus>2</deviceStatus><showErrorIndicator>0</showErrorIndicator><statusString>Verbonden</statusString>"
+        "</usageDeviceInfo><statusString>Verbonden</statusString><showErrorIndicator>0</showErrorIndicator>"
+        "</usageDevicesInfo></u:UpdateDataSet></action>");
+    ma_handle_action(xml);
+}
 static void sim_ma_replies(lv_timer_t * t) {
     (void)t;
-    ma_handle_action(sim_ma_solar()
-        ? "<action class=\"response\"><u:GetSensorConfigurationResponse><devices>"
-          "<device><sensors><sensor>p1Elec</sensor><sensor>p1Gas</sensor><sensor>analogSolar</sensor></sensors>"
-          "<deviceUuid>a0835b8f-9b1e-439c-9f59-c96019142247</deviceUuid></device>"
-          "</devices></u:GetSensorConfigurationResponse></action>"
-        : "<action class=\"response\"><u:GetSensorConfigurationResponse><devices>"
-          "<device><sensors><sensor>p1Elec</sensor><sensor>p1Gas</sensor></sensors>"
-          "<deviceUuid>a0835b8f-9b1e-439c-9f59-c96019142247</deviceUuid></device>"
-          "</devices></u:GetSensorConfigurationResponse></action>");
-    if (sim_ma_solar())
-        ma_handle_action("<action class=\"response\"><u:SetSensorConfigurationResponse><success>true</success>"
-                         "</u:SetSensorConfigurationResponse></action>");
+    char xml[900];
+    size_t o = (size_t)snprintf(xml, sizeof xml, "<action class=\"response\"><u:GetSensorConfigurationResponse><devices>"
+                                "<device><sensors>");
+    for (int s = 0; s < sim_ma_ns; s++) o += (size_t)snprintf(xml + o, sizeof xml - o, "<sensor>%s</sensor>", sim_ma_sens[s]);
+    snprintf(xml + o, sizeof xml - o, "</sensors><deviceUuid>" SIM_MA_UUID "</deviceUuid></device>"
+             "</devices></u:GetSensorConfigurationResponse></action>");
+    ma_handle_action(xml);
     ma_handle_action("<action class=\"response\"><u:GetMeasureCapabilitiesResponse>"
-        "<device><deviceUuid>a0835b8f-9b1e-439c-9f59-c96019142247</deviceUuid><capabilities>"
+        "<device><deviceUuid>" SIM_MA_UUID "</deviceUuid><capabilities>"
         "<capability>p1Elec</capability><capability>analogElec</capability><capability>laserElec</capability>"
         "<capability>p1Gas</capability><capability>analogGas</capability><capability>analogHeat</capability>"
         "<capability>analogSolar</capability><capability>analogWater</capability>"
         "</capabilities></device></u:GetMeasureCapabilitiesResponse></action>");
 }
+/* Called by ma_set_sensor_config(): 1 = the mock adapter took it. */
+int sim_ma_set_sensors(const ma_sensconf_t * all) {
+    const char * v = getenv("SIM_MA");
+    if (!v || !strcmp(v, "own") || sim_ma_ns < 0) return 0;
+    for (int i = 0; i < all->n; i++) {
+        if (strcmp(all->dev[i].uuid, SIM_MA_UUID)) continue;
+        sim_ma_ns = 0;
+        for (int s = 0; s < all->dev[i].n && sim_ma_ns < MA_MAX_SENS; s++)
+            snprintf(sim_ma_sens[sim_ma_ns++], 16, "%s", all->dev[i].sensor[s]);
+    }
+    ma_handle_action("<action class=\"response\"><u:SetSensorConfigurationResponse><success>true</success>"
+                     "</u:SetSensorConfigurationResponse></action>");
+    sim_ma_usage();
+    return 1;
+}
+/* Called by ma_set_meter_config(): 1 = the mock adapter took it. */
+int sim_ma_set_meter(const char * uuid, const char * res, int meter_type, double divider, int divider_type) {
+    const char * v = getenv("SIM_MA");
+    (void)uuid;
+    if (!v || !strcmp(v, "own") || sim_ma_ns < 0) return 0;
+    int k = !strcmp(res, "elec") ? 0 : !strcmp(res, "gas") ? 1 : !strcmp(res, "solar") ? 2 : -1;
+    if (k >= 0) { sim_ma_div[k] = divider; sim_ma_dtype[k] = divider_type; sim_ma_mtype[k] = meter_type; }
+    ma_handle_action("<action class=\"response\"><u:SetMeterConfigurationResponse><success>true</success>"
+                     "</u:SetMeterConfigurationResponse></action>");
+    sim_ma_usage();
+    return 1;
+}
 static void sim_ma_mock(void) {
-    static char xml[1200];
-    snprintf(xml, sizeof xml,
-        "<action class=\"invoke\"><u:UpdateDataSet><usageDevicesInfo><usageDeviceInfo>"
-        "<usage><type>elec</type><measureType>1</measureType><status>1</status></usage>"
-        "<usage><type>gas</type><measureType>1</measureType><status>1</status></usage>"
-        "%s"
-        "<deviceUuid>a0835b8f-9b1e-439c-9f59-c96019142247</deviceUuid><deviceIdentifier>Meetmodule 1</deviceIdentifier>"
-        "<deviceStatus>2</deviceStatus><showErrorIndicator>0</showErrorIndicator><statusString>Verbonden</statusString>"
-        "</usageDeviceInfo><statusString>Verbonden</statusString><showErrorIndicator>0</showErrorIndicator>"
-        "</usageDevicesInfo></u:UpdateDataSet></action>",
-        sim_ma_solar() ? "<usage><type>solar</type><measureType>0</measureType><status>1</status>"
-                         "<divider>1000</divider><dividerType>0</dividerType></usage>" : "");
-    ma_handle_action(xml);
+    sim_ma_init();
+    sim_ma_usage();
     lv_timer_create(sim_ma_replies, 1000, NULL);
 }
 
@@ -5011,6 +5061,121 @@ static int sim_noscrolltest(void) {
     return fail ? 1 : 0;
 }
 
+/* `ingangtest [dir]` (SIM_MA=1): the window "Ingangen instellen" (screen_meteradapters.c) with the mock adapter of the sim,
+ * which remembers what is sent. Choose an input, see "na opslaan", the pulses and the pencil, type a value on the
+ * number pad, reject a value out of range, a clash of two inputs, save, see the window stay and the adapter keep
+ * the values (open it again). Needs SIM_MA=1; with dir the pictures. */
+static int ig_n, ig_fail;
+static void ig_check(int ok, const char * what) {
+    ig_n++;
+    if (!ok) ig_fail++;
+    if (!ok || getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[ingangtest] %s: %s\n", ok ? "ok  " : "FAIL", what);
+}
+static lv_obj_t * ig(int what, int r) {
+    extern lv_obj_t * screen_meteradapters_sim_obj(int what, int r);
+    return screen_meteradapters_sim_obj(what, r);
+}
+static int ig_shown(lv_obj_t * o) { return o && lv_obj_is_valid(o) && !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN); }
+static int ig_live_is(int r, const char * t) { return ig(1, r) && !strcmp(lv_label_get_text(ig(1, r)), t); }
+static void ig_choose(int r, int idx) {                 /* a tap on choice button idx of resource r */
+    lv_obj_t * bm = ig(0, r);
+    if (!bm) return;
+    lv_btnmatrix_set_btn_ctrl(bm, idx, LV_BTNMATRIX_CTRL_CHECKED);
+    lv_btnmatrix_set_selected_btn(bm, idx);
+    lv_event_send(bm, LV_EVENT_VALUE_CHANGED, NULL);
+    pump(5);
+}
+static void ig_key(const char * key) {                  /* a tap on a key of the number pad */
+    lv_obj_t * kp = ig(12, 0);
+    for (int i = 0; kp && i < 12; i++) {
+        const char * t = lv_btnmatrix_get_btn_text(kp, i);
+        if (t && !strcmp(t, key)) {
+            lv_btnmatrix_set_selected_btn(kp, i);
+            lv_event_send(kp, LV_EVENT_VALUE_CHANGED, NULL);
+            break;
+        }
+    }
+    pump(3);
+}
+static void ig_type(const char * digits) {
+    for (int i = 0; i < 9; i++) ig_key(LV_SYMBOL_BACKSPACE);
+    for (const char * c = digits; *c; c++) { char k[2] = { *c, 0 }; ig_key(k); }
+}
+static void ig_shot(const char * dir, const char * name) {
+    if (!dir) return;
+    char p[300]; snprintf(p, sizeof p, "%s/ingangtest_%s.ppm", dir, name); dump_ppm(p);
+}
+static int sim_ingangtest(const char * dir) {
+    extern int  screen_meteradapters_sim_flow(void);
+    extern void screen_meteradapters_sim_pulse(const char * uuid);
+    extern void screen_meteradapters_sim_back(void);
+    const char * uuid = "a0835b8f-9b1e-439c-9f59-c96019142247";
+    if (!getenv("SIM_MA")) { fprintf(stderr, "[ingangtest] needs SIM_MA=1\n"); return 2; }
+    ui_init(); pump(60);
+    ui_push(screen_meteradapters_create()); pump(40);
+    screen_meteradapters_sim_pulse(uuid); pump(30);          /* the window, as after Ingangen on the adapter card */
+
+    ig_check(ig_shown(ig(9, 0)), "the window is there");
+    ig_check(ig(0, 0) && ig(0, 1) && ig(0, 3) && ig(0, 2), "a row for Stroom, Gas, Zon and Warmte");
+    ig_check(!ig(0, 4), "no row for Water (only the own driver's v4 has it)");
+    ig_check(ig_live_is(3, tr("niet ingesteld", "not set")), "Zon: not set, said at once (no save needed)");
+    ig_check(!ig_shown(ig(3, 3)) && !ig_shown(ig(2, 3)), "Zon: no pencil and no pulses while it is not analog");
+    ig_check(ui_form_is_off(ig(4, 0)), "Opslaan is off while nothing changed");
+    ig_check(!ig_shown(ig(7, 0)), "the number pad is not up");
+    ig_shot(dir, "1_open");
+
+    ig_choose(3, 1);                                        /* Zon: Analoog */
+    ig_check(ig_live_is(3, tr("na opslaan", "after saving")), "Zon analog: the row says it is saved after Opslaan");
+    ig_check(ig_shown(ig(3, 3)) && ig_shown(ig(2, 3)), "Zon analog: the pencil and the pulses are there");
+    ig_check(!strcmp(lv_label_get_text(ig(2, 3)), "10000 imp/kWh"), "Zon analog: the stock default 10000 imp/kWh");
+    ig_check(!ui_form_is_off(ig(4, 0)), "Opslaan is on after a change");
+    ig_shot(dir, "2_zon_analoog");
+
+    ig_choose(0, 2);                                        /* Stroom: Analoog too: the same input as Zon */
+    ig_check(ui_form_is_off(ig(4, 0)), "Stroom and Zon both analog: they share an input, Opslaan is off");
+    ig_check(lv_label_get_text(ig(6, 0))[0] != 0, "... and the line under the rows says why");
+    ig_shot(dir, "3_zelfde_ingang");
+    ig_choose(0, 1);                                        /* Stroom: back to Slimme meter */
+    ig_check(!ui_form_is_off(ig(4, 0)), "Stroom back to the smart meter: Opslaan is on again");
+
+    lv_event_send(ig(3, 3), LV_EVENT_CLICKED, NULL); pump(10);   /* the pencil */
+    ig_check(ig_shown(ig(7, 0)), "the pencil opens the number pad");
+    ig_type("5");
+    lv_event_send(ig(13, 0), LV_EVENT_CLICKED, NULL); pump(5);   /* Klaar with a value out of range */
+    ig_check(ig_shown(ig(7, 0)) && lv_label_get_text(ig(11, 0))[0], "5 imp/kWh is out of range: the pad stays and says so");
+    ig_shot(dir, "4_pad_fout");
+    ig_type("1000");
+    ig_check(!strcmp(lv_textarea_get_text(ig(8, 0)), "1000"), "the keys type 1000");
+    lv_event_send(ig(13, 0), LV_EVENT_CLICKED, NULL); pump(5);
+    ig_check(!ig_shown(ig(7, 0)), "Klaar closes the pad");
+    ig_check(!strcmp(lv_label_get_text(ig(2, 3)), "1000 imp/kWh"), "the row shows 1000 imp/kWh");
+    ig_shot(dir, "5_pulsen");
+
+    lv_event_send(ig(4, 0), LV_EVENT_CLICKED, NULL); pump(160);   /* Opslaan */
+    ig_check(screen_meteradapters_sim_flow() != 0 && ig_shown(ig(9, 0)), "after Opslaan the window stays");
+    ig_check(ui_form_is_off(ig(4, 0)), "nothing left to save: Opslaan is off");
+    ig_check(!ig_live_is(3, tr("na opslaan", "after saving")), "Zon no longer says 'after saving'");
+    ig_check(!strcmp(lv_label_get_text(ig(2, 3)), "1000 imp/kWh"), "the pulses are still there");
+    ig_shot(dir, "6_opgeslagen");
+
+    lv_event_send(ig(5, 0), LV_EVENT_CLICKED, NULL); pump(20);   /* Terug */
+    ig_check(screen_meteradapters_sim_flow() == 0 && !ig_shown(ig(9, 0)), "Terug ends the flow and closes the window");
+
+    screen_meteradapters_sim_pulse(uuid); pump(40);           /* open it again: the adapter kept it */
+    ig_check(ig(0, 3) != NULL && ig_shown(ig(2, 3)) && !strcmp(lv_label_get_text(ig(2, 3)), "1000 imp/kWh"),
+             "opened again: Zon is analog with 1000 imp/kWh (the adapter kept it)");
+    ig_check(ui_form_is_off(ig(4, 0)), "opened again: nothing changed, Opslaan is off");
+    ig_choose(3, 0);                                         /* Zon: Geen */
+    ig_check(!ig_shown(ig(2, 3)) && !ig_shown(ig(3, 3)), "Zon none: the pulses and the pencil go");
+    lv_event_send(ig(4, 0), LV_EVENT_CLICKED, NULL); pump(160);
+    ig_check(ig_live_is(3, tr("niet ingesteld", "not set")), "saved: Zon is not set again");
+    ig_shot(dir, "7_zon_uit");
+    screen_meteradapters_sim_back(); pump(10);
+
+    fprintf(stderr, "[ingangtest] %d checks, %d failed\n", ig_n, ig_fail);
+    return ig_fail ? 1 : 0;
+}
+
 /* `navtest [group]`: every way in still works after a screen changed. For every Settings tile of every group:
  *   1. the tile opens something (a window, a page) and the X brings you back to Settings;
  *   2. in what it opened, every button whose text ends in "..." (the STYLEGUIDE sign for "opens something") opens
@@ -7016,6 +7181,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "zwavetest")) { ui_init(); pump(30); return screen_zwave_selftest(pump, sim_tap); }
     if (!strcmp(mode, "noscrolltest")) return sim_noscrolltest();
     if (!strcmp(mode, "navtest")) return sim_navtest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "ingangtest")) return sim_ingangtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "keytest")) return sim_keytest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "logtest")) return sim_logtest(argc > 2 ? argv[2] : NULL);
