@@ -268,6 +268,12 @@ Toon 1) is shown greyed with the reason in its label.
    shows its result as check lines (9.4); the button only runs it again ("Controleer OTGW-verbinding").
 6. **One height** (23 Dec 2026). The tabs (`UI_TABS_BAR_H`) and the buttons in a list row are the standard height too
    (rule 10 of 9.1). A list row is `UI_FORM_BTN_H` + 10, so its button has 5 above and below.
+7. **The pencil** (26 Dec 2026). "Change this value" is always the same button: a square `UI_FORM_BTN_H` button in
+   the neutral helper colour (`UI_FORM_BTN_SEC`) with the symbol `LV_SYMBOL_EDIT`, no text (`ui_form_list`, the meter
+   cards in Stroom en gas, the pulses in Ingangen instellen). Never a drawn icon, a slash or a font-less picture; a
+   word ("Wijzigen") only where there is room and the pencil would not be understood (`ui_form_card_pick`). A value
+   the pencil changes stands left of it as text, left-aligned in a column with a small grey heading above it; when
+   the value is changed but not saved, the text and the pencil turn orange until Opslaan.
 
 ### 9.3 Input
 **IP address and port** (17 Dec 2026). Two fields side by side, never one text "ip:port": a wide "IP-adres" (2/3) and a
@@ -470,6 +476,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | Check lines with a dot (9.4) | `ui_form_checks(f, span, n)` + `ui_form_check_set(checks, i, UI_CHECK_*, text)` | `ui_form.c` |
 | An address to open in a browser (link colour) | `ui_form_url(f, span, caption, url)`; as a QR code with a scan hint `ui_form_url_qr(f, span, qr_top, hint, caption, url)` | `ui_form.c` |
 | A colour choice: 16 swatches 8 px apart, "Automatisch" and "Geen" 12 px below | `ui_form_colors()`; `ui_form_colors_get()` (swatch, -1 automatic, -2 none) | `ui_form.c` |
+| A pencil button: square, `UI_FORM_BTN_SEC`, `LV_SYMBOL_EDIT` (9.2 rule 7) | `LV_SYMBOL_EDIT` on a `UI_FORM_BTN_H` square button; `BTN_SQ` in `settings_meters.c` | `settings_meters.c`, `ui_form.c` |
 | A card with the current choice and a pencil "Wijzigen" that opens a chooser (not a drop-down: a field looks typeable) | `ui_form_card_pick()`, `ui_form_card_pick_set()` | `ui_form.c` |
 | The chooser: rows (text, second line, tag, tick), finger scroll, letter buttons that jump | `ui_form_picklist()` + `_clear/_add/_jump/_show()`, with a search field and filter buttons (`ui_form_choice` without a label) above | `ui_form.c` |
 | Dim a block because of a switch (9.1) | `ui_form_enable(obj, on)`, ask `ui_form_is_off()` | `ui_form.c` |
