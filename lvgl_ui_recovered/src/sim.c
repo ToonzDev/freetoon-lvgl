@@ -1896,7 +1896,7 @@ SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_
 SIM_WIN(open_meters_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_otbridge_modal)     SIM_WIN(open_connections_modal)    SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
-SIM_WIN(open_sources_modal)      SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
+SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
 /* The Agenda add and edit windows, on top of the Agenda window (as from its buttons). Edit: a link calendar. */
 extern void open_cal_add_modal(lv_event_t * e);
 extern void open_cal_edit_modal(int feed);
@@ -2104,7 +2104,6 @@ static const sim_screen_t SCREENS[] = {
     { "win_vent_homey",   sim_win_open_vent_homey_modal,   SCR_WINDOW, NULL },
     { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
     { "win_meters",       sim_win_open_meters_modal,       SCR_WINDOW, NULL },
-    { "win_sources",      sim_win_open_sources_modal,      SCR_WINDOW, NULL },
     { "win_ha",           sim_win_open_ha_entities_modal,  SCR_WINDOW, NULL },
     { "win_mqtt",         sim_win_open_mqtt_modal,         SCR_WINDOW, NULL },
     { "win_formgrid",     sim_win_formgrid,                SCR_WINDOW, NULL },
@@ -2341,7 +2340,6 @@ static lv_obj_t * wt_find_label(lv_obj_t * o, const char * text) {
 }
 static int wt_same(lv_color_t a, uint32_t hex) { return lv_color_to32(a) == lv_color_to32(lv_color_hex(hex)); }
 extern void open_ha_entities_modal(lv_event_t * e);
-extern void open_sources_modal(lv_event_t * e);
 
 static int sim_wintest(const char * dir) {
     settings.home_light_mode = 0;
@@ -3180,7 +3178,6 @@ extern lv_obj_t * settings_devices_sim_hue_obj(int which);
 extern void       settings_devices_sim_hue_save(void);
 extern lv_obj_t * settings_clients_sim_obj(int which);
 extern lv_obj_t * settings_integrations_sim_ha_obj(int which);
-extern lv_obj_t * settings_integrations_sim_src_obj(int val, int which);
 static lv_obj_t * ct_top_x(int * pages);   /* closetest: the X of the topmost page */
 extern lv_obj_t * cur_modal;
 static int fo_n, fo_fail;
@@ -4304,99 +4301,6 @@ static int sim_formstest(const char * dir) {
     screen_settings_close_modals();
     pump(20);
     settings.ha_host[0] = 0;
-
-    /* ---- Energiebronnen ---- */
-    {
-        settings_t keep = settings;
-        settings.energy_source = 1; settings.src_power = settings.src_elec = settings.src_gas = 0;
-        settings.enable_p1_elec = 1; snprintf(settings.p1_elec_host, sizeof settings.p1_elec_host, "192.168.1.30");
-        settings.p1esp_host[0] = 0; settings.enable_ha = 1;
-        snprintf(settings.ha_power_entity, sizeof settings.ha_power_entity, "sensor.p");
-        snprintf(settings.ha_gas_entity, sizeof settings.ha_gas_entity, "sensor.g");
-        snprintf(settings.ha_elec_t1_entity, sizeof settings.ha_elec_t1_entity, "sensor.t1");
-        settings.ha_elec_t2_entity[0] = 0;
-        fo_open(open_sources_modal);
-        fo_layout("sources"); fo_cut_check("sources");
-        fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "no scrolling needed (also on a Toon 1)", "sources");
-        lv_obj_t * dp = settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 0), * de = settings_integrations_sim_src_obj(ENERGY_VAL_ELEC, 0);
-        fo_check(lv_dropdown_get_option_cnt(dp) == 4 && lv_dropdown_get_selected(dp) == 0,
-                 "power: automatic, adapter, HomeWizard and HA are listed (no ESPHome host)", "sources");
-        fo_check(lv_dropdown_get_option_cnt(de) == 3, "counters: HA is not listed with one of its two sensors", "sources");
-        fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 1)), "HomeWizard P1"),
-                 "automatic shows the source it follows", "sources");
-        settings.enable_ha = 0;        /* a pick must not start the HA client in the test */
-        {   /* the main source: every value follows, except one with its own source */
-            lv_obj_t * dm = settings_integrations_sim_src_obj(0, 3);
-            fo_check(lv_dropdown_get_option_cnt(dm) == 4 && lv_dropdown_get_selected(dm) == 1, "the main source shows energy_source", "sources");
-            fo_check(strstr(lv_label_get_text(settings_integrations_sim_src_obj(0, 4)), "HomeWizard P1") != NULL, "the line names the one source", "sources");
-            settings.src_gas = 1 + ENERGY_SRC_HOMEWIZARD;
-            lv_dropdown_set_selected(dm, ENERGY_SRC_ADAPTER); lv_event_send(dm, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
-            const char * ad = tr("Meteradapter", "Meter adapter");
-            fo_check(settings.energy_source == ENERGY_SRC_ADAPTER, "picking the main source stores it", "sources");
-            fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 1)), ad) &&
-                     !strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_ELEC, 1)), ad) &&
-                     !strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 1)), "HomeWizard P1"),
-                     "the values follow the main source, except the one with its own", "sources");
-            fo_check(strstr(lv_label_get_text(settings_integrations_sim_src_obj(0, 4)), "gas (HomeWizard P1)") != NULL, "the line names the value that differs", "sources");
-            settings.src_gas = 0;
-            lv_dropdown_set_selected(dm, ENERGY_SRC_HOMEWIZARD); lv_event_send(dm, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
-        }
-        lv_dropdown_set_selected(dp, 3); lv_event_send(dp, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
-        fo_check(settings.src_power == 4 && settings.src_elec == 0 && settings.src_gas == 0, "picking HA for the power changes only the power", "sources");
-        fo_check(!strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 1)), "Home Assistant") &&
-                 !strcmp(lv_label_get_text(settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 2)), "--"),
-                 "a picked source that is off shows no value (no silent fallback)", "sources");
-        settings_t saved = settings;
-        settings.src_power = 0; settings_load();
-        fo_check(settings.src_power == 4, "the pick is kept over a restart", "sources");
-        settings = saved;
-        fo_open(open_sources_modal);   /* HA is off now: the pick stays listed */
-        dp = settings_integrations_sim_src_obj(ENERGY_VAL_POWER, 0);
-        fo_check(lv_dropdown_get_option_cnt(dp) == 4 && lv_dropdown_get_selected(dp) == 3, "the chosen source stays listed when it is switched off", "sources");
-        lv_dropdown_set_selected(dp, 0); lv_event_send(dp, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
-        fo_check(settings.src_power == 0, "back to automatic", "sources");
-        {   /* the adapter is marked in the list when there is no working one */
-            ma_info_t was, in; char t[64];
-            ma_get_info(&was);
-            memset(&in, 0, sizeof in);
-            in.n = 1; in.dev[0].dev_status = 2; ma_own_set_info(&in);
-            settings.src_gas = 1;
-            fo_open(open_sources_modal);
-            lv_dropdown_get_selected_str(settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 0), t, sizeof t);
-            fo_check(!strcmp(t, tr("Meteradapter", "Meter adapter")), "a connected adapter has its plain name", "sources");
-            in.dev[0].dev_status = 1; ma_own_set_info(&in);
-            fo_open(open_sources_modal);
-            lv_dropdown_get_selected_str(settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 0), t, sizeof t);
-            fo_check(!strcmp(t, "Adapter (offline)"), "an adapter that is not connected is marked", "sources");
-            in.n = 0; memset(in.dev, 0, sizeof in.dev); ma_own_set_info(&in);
-            fo_open(open_sources_modal);
-            lv_dropdown_get_selected_str(settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 0), t, sizeof t);
-            fo_check(!strcmp(t, "Adapter (offline)"), "no adapter at all is marked too", "sources");
-            fo_layout("sources"); fo_cut_check("sources");
-            if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sources_noadapter.ppm", dir); dump_ppm(p); }
-            settings.src_gas = 0; ma_own_set_info(&was);
-        }
-        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sources.ppm", dir); dump_ppm(p); }
-        {   /* the longest line: every value from another source */
-            settings.energy_source = ENERGY_SRC_ADAPTER;
-            settings.src_power = settings.src_elec = settings.src_gas = 1 + ENERGY_SRC_HA;
-            fo_open(open_sources_modal);
-            fo_layout("sources, all other"); fo_cut_check("sources, all other");
-            fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "no scrolling needed with the longest line", "sources");
-            if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sources_all.ppm", dir); dump_ppm(p); }
-            settings.energy_source = ENERGY_SRC_HOMEWIZARD;
-            settings.src_power = settings.src_elec = settings.src_gas = 0;
-        }
-        {   /* a client: only the main source, no picks per value */
-            settings.client_mode = 1;
-            fo_open(open_sources_modal);
-            fo_layout("sources, client");
-            fo_check(settings_integrations_sim_src_obj(0, 3) && !settings_integrations_sim_src_obj(ENERGY_VAL_GAS, 0), "a client has no picks per value", "sources");
-            settings.client_mode = 0;
-        }
-        screen_settings_close_modals(); pump(20);
-        settings = keep; settings_save();
-    }
 
     /* ---- the other ui_form windows: layout only ---- */
     fo_open(open_domoticz);            fo_layout("domoticz");
