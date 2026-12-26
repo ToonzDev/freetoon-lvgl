@@ -518,3 +518,16 @@ One name per thing, in the UI, the code comments, the README and the manual. NL 
 | Chip on a style card | FreeToon, Eneco, ReToon | FreeToon, Eneco, ReToon | freetoon (lower case) |
 
 `qt-gui`, `toonui` and `ui_choice` are program and file names: write them in `code` style, and only in developer text.
+
+## 11. Thermostat screen (26 Dec 2026)
+Only thermostat things on the screen; the boiler's values are on the Ketel page, the room air is on the climate tile.
+| Part | Rule | Code |
+|---|---|---|
+| Ring | Room temperature big, setpoint small under it ("Streef 19.0"). While the setpoint changes (knob, - or +) the setpoint is big in light blue, the room temperature small ("In huis 20.0"), back after 3 s. No "C" after the degree sign. | `thermo_ring.c` |
+| Boiler state in the ring | Icons above the number: flame + modulation % (heating), red tap + % (hot water), blue tap (cold water runs), amber flame (pre-heating), red circle with a cross (no answer); none at rest. Text between - and +: "Verwarmen", "Warm water", "Koud water", "Voorverwarmen" (with "naar 20.0, 1u30"), "Ketel rust", "Niet bereikbaar". Nothing may cross the ring. The % shows on OpenTherm boilers only. | `thermo_ring.c` |
+| Stands card | "Programma / Handmatig" and the four stands in ONE card (they belong together). A stand shows its colour, name and temperature; the pencil opens a popup with - value +, "Behoud 19.5" (leaves it) and "Opslaan" (greyed until the value changed). "Standaard van de Toon" shows only when the value differs from it. The Settings window "Voorkeurstemperaturen" is gone. | `screen_thermostat.c` |
+| Boost | A bar "Boost +1.0 voor 1 uur", tag "tijdelijk". A tap opens a popup that says what it does, when it stops and where the Toon goes back to. While on: amber bar with the end time, where it goes back to, and "Stop". | `screen_thermostat.c` |
+| Week schedule card | The day as a bar (colours of the stands), a line at now, the next switch, and "Aanpassen" (the week schedule screen). There is no schedule button in the header. | `screen_thermostat.c` |
+| Pages from the screen | Buttons that open a page end in three dots: "Vakantie...", "Ketel...". A running holiday shows "Vakantie tot 2 jan" in amber. | `screen_vacation.c`, `screen_boiler.c` |
+| Water pressure | Green 1.2 to 2.5 bar, amber 1.0 to 1.2 and 2.5 to 3.0, red below 1.0 and above 3.0, always with the text next to the colour (a coloured edge as well). A warm boiler reads 0.3 to 0.5 bar higher, so the green zone is wide. | `screen_boiler.c` |
+| Vacation | A month calendar (Monday first), up to 60 days ahead, the days away in blue, the hour with big - and + (no word in the buttons). | `screen_vacation.c` |

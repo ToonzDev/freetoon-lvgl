@@ -146,7 +146,6 @@ void settings_waste_sim_demo_list(void);
 
 /* ---- settings_heating.c: Verwarming, Verwarmingsinstallatie, preset temperatures ---- */
 void open_heating_modal(lv_event_t * e);
-void open_presets_modal(lv_event_t * e);
 void open_chinst_dialog(lv_event_t * e);
 void chinst_paint(void);                 /* also a sim hook */
 #ifdef SIM

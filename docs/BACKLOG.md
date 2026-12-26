@@ -1233,3 +1233,8 @@
   6. Local clones: `git remote set-url origin https://github.com/ToonSoftwareCollective/<repo>.git` (or GitHub Desktop > Repository settings).
 - **Never afterwards**: create a repo named freetoon-lvgl / freetoon-integrations under ToonzDev, or delete the ToonzDev account. Both break the redirects that not-yet-updated Toons depend on.
 - **Estimate**: the transfer is minutes (user); checks + URL commit + release about two hours (me).
+
+### 144. Round thermostat tile on the home screen: one shared dial with the thermostat screen
+- **Request** (user, 2026-12-26): the new full-screen thermostat (round dial, presets with pencils, boost, weekly schedule) should share one component with the home tile `LT_THERMO_DIAL` (`tile_dial.c`). Small tile: dial only. Wider tile: dial plus the preset buttons. Left out of the thermostat-screen work on purpose: too big a change in one go.
+- **Differences to settle first**: the big number on the tile is the setpoint, on the new screen it is the room temperature; the tile has no modulation bar, no "cold water" state and no pre-heat target/time; the preset letters C/T/S/W on a narrow tile are unclear; no pencils on the home tile.
+- **Status**: open, mockups still to make.

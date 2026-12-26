@@ -156,6 +156,8 @@ lv_obj_t * screen_forecast_create(void);
 lv_obj_t * screen_stats_create(void);
 lv_obj_t * screen_schedule_create(void);
 lv_obj_t * screen_heater_advanced_create(void);
+lv_obj_t * screen_boiler_create(void);          /* thermostat screen > Ketel...: the boiler's values */
+lv_obj_t * screen_vacation_create(void);        /* thermostat screen > Vakantie...: away until a day and hour */
 lv_obj_t * screen_vent_remote_create(void);
 lv_obj_t * screen_vent_advanced_create(void);
 lv_obj_t * screen_lights_create(void);

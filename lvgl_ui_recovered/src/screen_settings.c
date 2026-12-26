@@ -693,7 +693,6 @@ static void fill_group(int g) {
     case SG_HEATING:
         sec("Thermostaat", "Thermostat");
         tile(tr("Verwarming", "Heating"),    tr("voorverwarmen, keteltype", "pre-heating, boiler type"), open_heating_modal);
-        tile(tr("Voorkeuren", "Presets"),    tr("schema-streefwaarden", "scheme setpoints"),            open_presets_modal);
         tile(tr("Weekschema", "Schedule"),   tr("programma thermostaat", "thermostat program"),         open_program_screen);
         sec("Ketel & meter", "Boiler & meter");
         tile(tr("Aansluitingen", "Connections"),
@@ -1007,7 +1006,6 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strncmp(which, "formgrid", 8)) { ui_form_gallery(modal_open("formgrid", 0)); ui_form_gallery_tab(which[8] ? which[8] - '0' : 0); }
     else if (!strcmp(which, "calnote")) { open_calendar_modal(NULL); settings_calendar_sim_tab(1); }
     else if (!strcmp(which, "caldel"))  { open_calendar_modal(NULL); settings_calendar_sim_confirm_remove(1); }
-    else if (!strcmp(which, "presets"))    open_presets_modal(NULL);
     else if (!strcmp(which, "uimode"))     open_uimode_modal(NULL);
     else if (!strcmp(which, "uimodeqt"))   { open_uimode_modal(NULL); uimode_dialog_open(UIM_QTGUI); }
     else if (!strcmp(which, "uimodertninfo")) { open_uimode_modal(NULL); uimode_retoon_info_open(); }

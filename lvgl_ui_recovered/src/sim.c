@@ -1892,7 +1892,7 @@ SIM_WIN(open_web_modal)          SIM_WIN(open_pin_settings_modal)  SIM_WIN(open_
 SIM_WIN(open_calendar_modal)     SIM_WIN(open_boiler_remote_modal) SIM_WIN(open_client_modal)
 SIM_WIN(open_domoticz)           SIM_WIN(open_homey)               SIM_WIN(open_hue)
 SIM_WIN(open_display_modal)      SIM_WIN(open_weather_modal)       SIM_WIN(open_waste_modal)
-SIM_WIN(open_heating_modal)      SIM_WIN(open_presets_modal)       SIM_WIN(open_vent_homey_modal)
+SIM_WIN(open_heating_modal)      SIM_WIN(open_vent_homey_modal)
 SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_meters_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
@@ -2044,6 +2044,8 @@ static const sim_screen_t SCREENS[] = {
     { "home_stock",    screen_home_stock_create,          0,         NULL },
     { "dim",           screen_dim_create,                 0,         NULL },
     { "thermostat",    screen_thermostat_create,          0,         NULL },
+    { "boiler",        screen_boiler_create,              SCR_OWNED, NULL },
+    { "vacation",      screen_vacation_create,            SCR_OWNED, NULL },
     { "settings",      screen_settings_create,            0,         prep_wifi_link },
     { "schedule",      screen_schedule_create,            0,         NULL },
     { "stats",         screen_stats_create,               0,         NULL },
@@ -2101,7 +2103,6 @@ static const sim_screen_t SCREENS[] = {
     { "win_wifi_share_guest", sim_wifi_share_guest,        SCR_WINDOW, NULL },
     { "win_wifi_share_none", sim_wifi_share_none,          SCR_WINDOW, NULL },
     { "win_heating",      sim_win_open_heating_modal,      SCR_WINDOW, NULL },
-    { "win_presets",      sim_win_open_presets_modal,      SCR_WINDOW, NULL },
     { "win_vent_homey",   sim_win_open_vent_homey_modal,   SCR_WINDOW, NULL },
     { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
     { "win_meters",       sim_win_open_meters_modal,       SCR_WINDOW, NULL },
@@ -3153,15 +3154,12 @@ extern int        wq_sim_hit_ok(int mode);
 extern int        wq_sim_shows_qr(void);
 extern void       screen_wifi_sim_link(const char * ssid, int quality, const char * ip, int internet);
 static void open_wifiqr_cb(lv_event_t * e) { (void)e; screen_settings_open_wifiqr_modal(); }
-extern lv_obj_t * settings_presets_sim_obj(int i);
-extern void       settings_presets_sim_default(void);
 extern lv_obj_t * settings_notify_sim_obj(int which);
 extern void       settings_weather_sim_tab(int i);
 extern void       open_weather_picker(lv_event_t * e);
 extern void       open_vent_homey_modal(lv_event_t * e);
 extern void       open_sound_modal(lv_event_t * e);
 extern void       open_notify_modal(lv_event_t * e);
-extern void       open_presets_modal(lv_event_t * e);
 extern void       open_weather_modal(lv_event_t * e);
 extern void       open_uimode_modal(lv_event_t * e);
 extern int        notify_ext_quiet_now(void);
@@ -4422,23 +4420,7 @@ static int sim_formstest(const char * dir) {
         settings.boiler_remote_host[0] = 0; settings.boiler_remote_sender[0] = 0;
         settings.boiler_remote_enabled = -1; settings.boiler_remote_role = -1;
     }
-    /* ---- the small screens: Voorkeurstemperaturen, Geluid, Meldingen, Weer, Stijl en systeem, Ventilatie via Homey ---- */
-    fo_open(open_presets_modal);       fo_layout("presets");
-    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_presets.ppm", dir); dump_ppm(p); }
-    {
-        lv_obj_t * st = settings_presets_sim_obj(0);
-        fo_check(st != NULL, "presets: the - value + control of Comfort exists", "presets");
-        if (st) {
-            int v0 = ui_form_stepper_get(st);
-            ui_form_stepper_step(st, 1);
-            fo_check(ui_form_stepper_get(st) == v0 + 5, "presets: a tap on + is half a degree (5 tenths)", "presets");
-            ui_form_stepper_step(st, -1); ui_form_stepper_step(st, -1);
-            fo_check(ui_form_stepper_get(st) == v0 - 5, "presets: a tap on - is half a degree down", "presets");
-            settings_presets_sim_default();
-            fo_check(ui_form_stepper_get(settings_presets_sim_obj(0)) == 200 && ui_form_stepper_get(settings_presets_sim_obj(3)) == 150,
-                     "presets: Terug naar standaard gives 20.0 and 15.0 degrees", "presets");
-        }
-    }
+    /* ---- the small screens: Geluid, Meldingen, Weer, Stijl en systeem, Ventilatie via Homey ---- */
     fo_open(open_sound_modal);         fo_layout("sound");
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sound.ppm", dir); dump_ppm(p); }
     fo_check(settings_notify_sim_obj(3) && settings_notify_sim_obj(4), "sound: the quiet hours have a from and a to", "sound");
