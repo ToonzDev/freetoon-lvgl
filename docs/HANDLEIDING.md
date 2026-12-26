@@ -205,6 +205,7 @@ Met **Instellingen → Dim indeling** stel je het dimscherm net als het beginsch
 
 Verder naar beneden in hetzelfde venster:
 - **Klok Studio:** wijzerplaten voor de Klok Studio-tegel.
+- **Kleur temperatuur** (tabblad **Uiterlijk**): de kleur van de grote temperatuur van de **Thermostaat** en van **Weer nu**, op het startscherm en op het dimscherm. **Standaard** volgt het kleurthema (zoals voorheen, meestal wit), of kies een van de kleuren van Klok Studio. Het wordt meteen bewaard en is binnen een paar seconden te zien.
 - **Auto-helderheid.**
 - **De verbruiksbalken.**
 - **Thema startscherm** en **Licht thema.**

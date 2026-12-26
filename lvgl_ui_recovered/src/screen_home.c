@@ -2675,6 +2675,9 @@ static void refresh_cb(lv_timer_t * t) {
         const int have_t = toon_state.indoor_temp > 0;
         if (have_t)
             ui_label_set_text_fmt(lbl_t_temp, "%.1f", toon_state.indoor_temp);
+        /* Uiterlijk > Kleur temperatuur (lazy: only when it changed) */
+        ui_obj_set_style_text_color(lbl_t_temp, lv_color_hex(theme_pick(settings.temp_color, THEME_TEXT_HI)), 0);
+        if (lbl_t_temp_unit) ui_obj_set_style_text_color(lbl_t_temp_unit, lv_color_hex(theme_pick(settings.temp_color, THEME_TEXT_HI)), 0);
         int temp_y = (th_is_compact ? 2 : (DISP_VER < 600 ? 6 : 14)) + th_temp_dy;
         const lv_font_t * tfont = lv_obj_get_style_text_font(lbl_t_temp, LV_PART_MAIN);
         lv_coord_t temp_dx = th_dot_center_dx(lv_label_get_text(lbl_t_temp), tfont);

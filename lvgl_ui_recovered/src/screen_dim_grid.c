@@ -1006,6 +1006,7 @@ static void refresh_cb(lv_timer_t * t) {
         ui_label_set_text_fmt(lbl_temp, "%.1f°", toon_state.indoor_temp);
     else
         ui_label_set_text(lbl_temp, "...");
+    ui_obj_set_style_text_color(lbl_temp, lv_color_hex(theme_pick(settings.temp_color, 0xffffff)), 0);   /* Kleur temperatuur */
     lv_obj_update_layout(lbl_temp);
     thermo_place_temp();
 

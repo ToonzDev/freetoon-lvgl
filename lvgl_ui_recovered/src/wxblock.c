@@ -9,6 +9,7 @@
 #include "wxicon.h"
 #include "settings.h"
 #include "theme.h"
+#include "ui_lazy.h"         /* ui_obj_set_style_text_color: only when it changes */
 #include "screens.h"
 #include "weather.h"
 #include "i18n.h"
@@ -453,6 +454,8 @@ wxn_t * wxn_create(lv_obj_t * parent, int x, int y, int w, int h, unsigned flags
 void wxn_set(wxn_t * b, const wxn_data_t * d) {
     if (!b || !d) return;
     int dim = (b->flags & WXN_DIM) != 0;
+    /* Uiterlijk > Kleur temperatuur, before the "nothing changed" return (lazy: only when it changed) */
+    ui_obj_set_style_text_color(b->lbl_temp, lv_color_hex(theme_pick(settings.wx_temp_color, dim ? 0xffffff : THEME_TEXT_HI)), 0);
     int refont = dim && b->big_seen != dim_big_font();      /* thin / bold font setting changed */
     if (refont) { wxn_geom(b); b->has_last = 0; }
     if (b->has_last && !memcmp(&b->last, d, sizeof *d)) return;

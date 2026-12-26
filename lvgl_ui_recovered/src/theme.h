@@ -80,6 +80,12 @@ static inline uint32_t theme_mix(uint32_t a, uint32_t b, unsigned t) {
     return (r << 16) | (g << 8) | bl;
 }
 
+/* A colour the user picked (settings.temp_color, wx_temp_color: 0 = standard, else 0x1000000 | RGB),
+ * or the standard one. */
+static inline uint32_t theme_pick(int chosen, uint32_t standard) {
+    return chosen ? (uint32_t)chosen & 0xffffffu : standard;
+}
+
 /* Text on a button with a fixed colour (such as UI_FORM_BTN_SEC): the theme's own text colour, except
  * that the light theme's dark text on a dark button becomes white (it could not be read on the
  * dark-blue helper buttons). The dark themes are left as they were. */

@@ -636,6 +636,11 @@ typedef struct {
     /* Settings > Stroom en gas: when a counter (electricity or gas) last moved to another meter (time_t, 0 = never).
      * For some nights after it the Toon looks at the charts for a jump (energy_check.c). Appended at the end. */
     long energy_switch_at;
+    /* Settings > Scherm > Uiterlijk > Kleur temperatuur: the colour of the big thermostat temperature
+     * (home tile, dim block) and of the Weer nu temperature (home tile, dim block). 0 = the standard
+     * colour (the theme's), else 0x1000000 | 0xRRGGBB. theme_pick() in theme.h. Appended at the end. */
+    int  temp_color;
+    int  wx_temp_color;
 } settings_t;
 
 #define FORECAST_AUTO   0

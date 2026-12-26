@@ -597,6 +597,84 @@ static void on_d_gas(lv_event_t * e) {
 
 void ui_style_apply_settings(int stock);   /* settings_uimode.c: the home screen style moved to the window Stijl en besturingssysteem */
 
+/* ---- Kleur temperatuur: the colour of the thermostat and Weer nu temperatures ----
+ * "Standaard" (the theme's colour, as before) or one of Klok Studio's colours. The temperatures pick it up
+ * at their next update (theme_pick), on the home screen and the dim screen. */
+static const uint32_t TEMP_SWATCH[] = { 0xffffff, 0x4aa3ff, 0xa77bff, 0xff4d4d, 0xff9f43, 0xffc94d, 0x3ccf7a, 0xff7ad9, 0x8899aa };
+#define TEMP_NSW ((int)(sizeof TEMP_SWATCH / sizeof TEMP_SWATCH[0]))
+typedef struct { int * setting; lv_obj_t * btn[TEMP_NSW + 1]; } temp_row_t;
+static temp_row_t s_temp_rows[2];
+
+static void temp_row_sync(temp_row_t * r) {
+    for (int i = 0; i <= TEMP_NSW; i++) {
+        if (!r->btn[i]) continue;
+        int on = i == 0 ? *r->setting == 0 : *r->setting == (int)(0x1000000 | TEMP_SWATCH[i - 1]);
+        lv_obj_set_style_border_width(r->btn[i], on ? 3 : 1, 0);
+        lv_obj_set_style_border_color(r->btn[i], lv_color_hex(on ? THEME_ACCENT_BLUE : THEME_BORDER), 0);
+    }
+}
+
+static void on_temp_row_deleted(lv_event_t * e) {
+    temp_row_t * r = lv_event_get_user_data(e);
+    for (int i = 0; i <= TEMP_NSW; i++) r->btn[i] = NULL;
+}
+
+static void on_temp_swatch(lv_event_t * e) {
+    lv_obj_t * b = lv_event_get_target(e);
+    temp_row_t * r = lv_obj_get_user_data(lv_obj_get_parent(b));
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (!r) return;
+    *r->setting = i == 0 ? 0 : (int)(0x1000000 | TEMP_SWATCH[i - 1]);
+    settings_save();
+    temp_row_sync(r);
+}
+
+/* One row: the name, "Standaard", then the colours. */
+static void temp_color_row(ui_form_t * g, temp_row_t * r, int * setting, const char * name) {
+    int x, w;
+    lv_obj_t * par = ui_form_custom(g, 1, 44, &x, &w);
+    r->setting = setting;
+    lv_obj_t * box = lv_obj_create(par);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, SX(w), SY(44));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(g->y));
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_user_data(box, r);
+    lv_obj_add_event_cb(box, on_temp_row_deleted, LV_EVENT_DELETE, r);
+    lv_obj_t * l = lv_label_create(box);
+    lv_label_set_text(l, name);
+    lv_obj_set_style_text_font(l, SF(18), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+    const int name_w = 170, std_w = 130, sw = 44, gap = 8;
+    int bx = name_w;
+    for (int i = 0; i <= TEMP_NSW; i++) {
+        lv_obj_t * b = lv_obj_create(box);
+        lv_obj_remove_style_all(b);
+        int bw = i == 0 ? std_w : sw;
+        lv_obj_set_size(b, SX(bw), SY(40));
+        lv_obj_align(b, LV_ALIGN_LEFT_MID, SX(bx), 0);
+        lv_obj_set_style_radius(b, i == 0 ? 10 : LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(i == 0 ? THEME_BTN_BG : TEMP_SWATCH[i - 1]), 0);
+        lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0);
+        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_ext_click_area(b, SX(gap / 2));
+        lv_obj_add_event_cb(b, on_temp_swatch, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        if (i == 0) {
+            lv_obj_t * t = lv_label_create(b);
+            lv_label_set_text(t, tr("Standaard", "Standard"));
+            lv_obj_set_style_text_font(t, SF(16), 0);
+            lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+            lv_obj_center(t);
+        }
+        r->btn[i] = b;
+        bx += bw + gap;
+    }
+    temp_row_sync(r);
+}
+
 static void disp_page_look(lv_obj_t * pg, int W) {
     ui_form_t f = ui_form_begin(pg, 0, 0, W);
     ui_form_cols(&f, 2);
@@ -615,6 +693,11 @@ static void disp_page_look(lv_obj_t * pg, int W) {
     ui_form_choice(&gt, 1, "Taal / Language", lang_names, 2, settings.language == LANG_EN ? 0 : 1, on_language_mode, NULL);
     ui_form_row_button(&gt, 1, tr("Klok Studio", "Clock Studio"), tr("Instellen", "Configure"), on_clockstudio_open, NULL);
     ui_form_group_end(&gt);
+    ui_form_cols(&f, 1);
+    ui_form_t gc = ui_form_group_begin(&f, 1, tr("KLEUR TEMPERATUUR", "TEMPERATURE COLOUR"));
+    temp_color_row(&gc, &s_temp_rows[0], &settings.temp_color, tr("Thermostaat", "Thermostat"));
+    temp_color_row(&gc, &s_temp_rows[1], &settings.wx_temp_color, tr("Weer nu", "Weather now"));
+    ui_form_group_end(&gc);
     ui_form_end(&f);
 }
 
