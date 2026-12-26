@@ -5105,6 +5105,57 @@ static void ig_shot(const char * dir, const char * name) {
     if (!dir) return;
     char p[300]; snprintf(p, sizeof p, "%s/ingangtest_%s.ppm", dir, name); dump_ppm(p);
 }
+/* A button never covers text (STYLEGUIDE 9.2 rule 8). sim_overlaps(root) looks at every visible label under `root` and
+ * every visible button or button matrix there that is not the label's own parent: the text (its real width) may not
+ * touch the button. Returns how many pairs touch; `what` gets the first one. Only call it with the objects that
+ * are on top (a popup or the number pad hides the rest, but does not hide it). */
+static int ov_vis(lv_obj_t * o) {
+    for (; o; o = lv_obj_get_parent(o)) if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
+    return 1;
+}
+static int ov_anc(lv_obj_t * a, lv_obj_t * o) {
+    for (; o; o = lv_obj_get_parent(o)) if (o == a) return 1;
+    return 0;
+}
+static void ov_walk(lv_obj_t * o, lv_obj_t ** lab, int * nl, lv_obj_t ** btn, int * nb) {
+    if (!o || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_check_type(o, &lv_label_class) && lv_label_get_text(o)[0] && *nl < 200) lab[(*nl)++] = o;
+    if ((lv_obj_check_type(o, &lv_btn_class) || lv_obj_check_type(o, &lv_btnmatrix_class)) && *nb < 200) btn[(*nb)++] = o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) ov_walk(lv_obj_get_child(o, i), lab, nl, btn, nb);
+}
+static int sim_overlaps(lv_obj_t * root, char * what, size_t wn) {
+    static lv_obj_t * lab[200], * btn[200];
+    int nl = 0, nb = 0, bad = 0;
+    if (what && wn) what[0] = 0;
+    if (!root || !ov_vis(root)) return 0;
+    lv_obj_update_layout(root);
+    ov_walk(root, lab, &nl, btn, &nb);
+    for (int i = 0; i < nl; i++) {
+        lv_area_t a; lv_obj_get_coords(lab[i], &a);
+        lv_point_t sz;
+        const lv_font_t * f = lv_obj_get_style_text_font(lab[i], LV_PART_MAIN);
+        lv_txt_get_size(&sz, lv_label_get_text(lab[i]), f, lv_obj_get_style_text_letter_space(lab[i], LV_PART_MAIN),
+                        lv_obj_get_style_text_line_space(lab[i], LV_PART_MAIN), lv_obj_get_width(lab[i]) > 0 ? lv_obj_get_width(lab[i]) : LV_COORD_MAX,
+                        LV_TEXT_FLAG_NONE);
+        int tw = sz.x < (a.x2 - a.x1 + 1) ? sz.x : (a.x2 - a.x1 + 1), th = sz.y < (a.y2 - a.y1 + 1) ? sz.y : (a.y2 - a.y1 + 1);
+        for (int j = 0; j < nb; j++) {
+            if (ov_anc(btn[j], lab[i])) continue;                 /* the button's own text */
+            lv_area_t b; lv_obj_get_coords(btn[j], &b);
+            if (a.x1 + tw - 1 >= b.x1 && a.x1 <= b.x2 && a.y1 + th - 1 >= b.y1 && a.y1 <= b.y2) {
+                if (!bad && what) snprintf(what, wn, "\"%.30s\" (%d,%d) under a button (%d,%d)-(%d,%d)", lv_label_get_text(lab[i]), a.x1, a.y1, b.x1, b.y1, b.x2, b.y2);
+                bad++;
+            }
+        }
+    }
+    return bad;
+}
+static void ig_noover(lv_obj_t * root, const char * where) {
+    char w[160];
+    int n = sim_overlaps(root, w, sizeof w);
+    char m[220]; snprintf(m, sizeof m, "no button over text, %s%s%s", where, n ? ": " : "", n ? w : "");
+    ig_check(n == 0, m);
+}
+
 static int sim_ingangtest(const char * dir) {
     extern int  screen_meteradapters_sim_flow(void);
     extern void screen_meteradapters_sim_pulse(const char * uuid);
@@ -5122,6 +5173,7 @@ static int sim_ingangtest(const char * dir) {
     ig_check(!ig_shown(ig(3, 3)) && !ig_shown(ig(2, 3)), "Zon: no pencil and no pulses while it is not analog");
     ig_check(ui_form_is_off(ig(4, 0)), "Opslaan is off while nothing changed");
     ig_check(!ig_shown(ig(7, 0)), "the number pad is not up");
+    ig_noover(ig(9, 0), "the window as it opens");
     ig_shot(dir, "1_open");
 
     ig_choose(3, 1);                                        /* Zon: Analoog */
@@ -5129,11 +5181,13 @@ static int sim_ingangtest(const char * dir) {
     ig_check(ig_shown(ig(3, 3)) && ig_shown(ig(2, 3)), "Zon analog: the pencil and the pulses are there");
     ig_check(!strcmp(lv_label_get_text(ig(2, 3)), "10000 imp/kWh"), "Zon analog: the stock default 10000 imp/kWh");
     ig_check(!ui_form_is_off(ig(4, 0)), "Opslaan is on after a change");
+    ig_noover(ig(9, 0), "Zon analog");
     ig_shot(dir, "2_zon_analoog");
 
     ig_choose(0, 2);                                        /* Stroom: Analoog too: the same input as Zon */
     ig_check(ui_form_is_off(ig(4, 0)), "Stroom and Zon both analog: they share an input, Opslaan is off");
     ig_check(lv_label_get_text(ig(6, 0))[0] != 0, "... and the line under the rows says why");
+    ig_noover(ig(9, 0), "two clashing inputs, the longest texts");
     ig_shot(dir, "3_zelfde_ingang");
     ig_choose(0, 1);                                        /* Stroom: back to Slimme meter */
     ig_check(!ui_form_is_off(ig(4, 0)), "Stroom back to the smart meter: Opslaan is on again");
@@ -5143,13 +5197,24 @@ static int sim_ingangtest(const char * dir) {
     ig_type("5");
     lv_event_send(ig(13, 0), LV_EVENT_CLICKED, NULL); pump(5);   /* Klaar with a value out of range */
     ig_check(ig_shown(ig(7, 0)) && lv_label_get_text(ig(11, 0))[0], "5 imp/kWh is out of range: the pad stays and says so");
+    ig_noover(ig(7, 0), "the number pad with its message");
     ig_shot(dir, "4_pad_fout");
     ig_type("1000");
     ig_check(!strcmp(lv_textarea_get_text(ig(8, 0)), "1000"), "the keys type 1000");
     lv_event_send(ig(13, 0), LV_EVENT_CLICKED, NULL); pump(5);
     ig_check(!ig_shown(ig(7, 0)), "Klaar closes the pad");
     ig_check(!strcmp(lv_label_get_text(ig(2, 3)), "1000 imp/kWh"), "the row shows 1000 imp/kWh");
+    ig_noover(ig(9, 0), "1000 imp/kWh");
     ig_shot(dir, "5_pulsen");
+    lv_event_send(ig(3, 3), LV_EVENT_CLICKED, NULL); pump(10);       /* the longest value: 5 digits */
+    ig_type("10000");
+    lv_event_send(ig(13, 0), LV_EVENT_CLICKED, NULL); pump(5);
+    ig_check(!strcmp(lv_label_get_text(ig(2, 3)), "10000 imp/kWh"), "the row shows 10000 imp/kWh");
+    ig_noover(ig(9, 0), "10000 imp/kWh next to the pencil");
+    ig_shot(dir, "5b_vijf_cijfers");
+    lv_event_send(ig(3, 3), LV_EVENT_CLICKED, NULL); pump(10);       /* and back to 1000 */
+    ig_type("1000");
+    lv_event_send(ig(13, 0), LV_EVENT_CLICKED, NULL); pump(5);
 
     lv_event_send(ig(4, 0), LV_EVENT_CLICKED, NULL); pump(160);   /* Opslaan */
     ig_check(screen_meteradapters_sim_flow() != 0 && ig_shown(ig(9, 0)), "after Opslaan the window stays");

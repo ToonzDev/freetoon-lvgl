@@ -155,6 +155,7 @@ Rules:
 - [ ] Blocks and the components of 9.7 reused; a new repeated part becomes a block or a component.
 - [ ] Section 9 followed: header enable switch, cards with a heading, tabs for many options, buttons bottom-aligned
       with the field, the "do it" button at the right.
+- [ ] No button covers a text, longest values, NL and EN, Toon 1 (9.2 rule 8; `sim_overlaps` in a sim test).
 - [ ] A new layout was mocked first (Python, `docs/ui-polish/PLAN.md` phase 0) and chosen.
 - [ ] `SIM_CHECK=1` and the sim tests of 9.8 show no new finding on Toon 1 and Toon 2, NL and EN.
 - [ ] Idle redraw budget and soak still pass.
@@ -274,6 +275,12 @@ Toon 1) is shown greyed with the reason in its label.
    word ("Wijzigen") only where there is room and the pencil would not be understood (`ui_form_card_pick`). A value
    the pencil changes stands left of it as text, left-aligned in a column with a small grey heading above it; when
    the value is changed but not saved, the text and the pencil turn orange until Opslaan.
+8. **A button never covers text** (26 Dec 2026). A text next to a button has room for its longest value (the pulses:
+   "10000 imp/kWh" in both languages) and is cut with "..." (`LV_LABEL_LONG_DOT`, a fixed width) rather than run under
+   the button; this goes for every button, pencil, bin and switch. Check the longest text, NL and EN, on Toon 1. The
+   sim test helper `sim_overlaps(root, ...)` in `sim.c` finds a visible text whose real width touches a button or a
+   button matrix that is not its own parent; `ingangtest` runs it in every state of Ingangen instellen. A new window
+   with buttons beside values runs it too.
 
 ### 9.3 Input
 **IP address and port** (17 Dec 2026). Two fields side by side, never one text "ip:port": a wide "IP-adres" (2/3) and a

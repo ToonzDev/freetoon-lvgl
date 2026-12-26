@@ -498,7 +498,7 @@ static void cfg_build(void) {
     lv_obj_set_pos(h, SX(190), SY(14));
     h = lv_label_create(cfg_card); lv_label_set_text(h, tr("PULSEN", "PULSES"));
     lv_obj_set_style_text_font(h, SF(14), 0); lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_pos(h, SX(800), SY(14));
+    lv_obj_set_pos(h, SX(786), SY(14));
     int y = 44;
     for (int r = 0; r < NRES; r++) { g_bm[r] = NULL; g_cr_dot[r] = g_cr_live[r] = g_cr_pul[r] = g_cr_pen[r] = NULL; g_sel[r] = 0; }
     for (int ii = 0; ii < NRES; ii++) {
@@ -545,7 +545,7 @@ static void cfg_build(void) {
         lv_btnmatrix_set_btn_ctrl_all(bm, LV_BTNMATRIX_CTRL_CHECKABLE);
         lv_btnmatrix_set_one_checked(bm, true);
         lv_btnmatrix_set_btn_ctrl(bm, checked, LV_BTNMATRIX_CTRL_CHECKED);
-        lv_obj_set_size(bm, SX(nb * 143 + (nb - 1) * 6 + 8), SY(60));
+        lv_obj_set_size(bm, SX(nb * 140 + (nb - 1) * 6 + 8), SY(60));
         lv_obj_set_pos(bm, SX(186), SY(y - 4));
         lv_obj_set_style_text_font(bm, SF(14), 0);
         lv_obj_set_style_pad_all(bm, 4, 0);
@@ -562,7 +562,9 @@ static void cfg_build(void) {
         g_cr_pul[r] = lv_label_create(cfg_card);
         lv_obj_set_style_text_font(g_cr_pul[r], SF(12), 0);
         lv_label_set_text(g_cr_pul[r], "");
-        lv_obj_set_pos(g_cr_pul[r], SX(800), SY(y + 18));
+        lv_label_set_long_mode(g_cr_pul[r], LV_LABEL_LONG_DOT);   /* never runs under the pencil */
+        lv_obj_set_width(g_cr_pul[r], SX(138));
+        lv_obj_set_pos(g_cr_pul[r], SX(786), SY(y + 18));
         g_cr_pen[r] = ui_form_button(cfg_card, LV_SYMBOL_EDIT, 52, 0, on_pen, (void *)(intptr_t)r);
         lv_obj_set_style_text_font(lv_obj_get_child(g_cr_pen[r], 0), SF(18), 0);
         lv_obj_set_pos(g_cr_pen[r], SX(932), SY(y));
