@@ -66,8 +66,8 @@ Rules the host enforces:
 
 - **`tick` runs only while the tile is visible**, at a rate FreeToon chooses: about 20 frames per second
   on the home screen, 5 to 10 while dimmed, none when another page or screen covers it. A plugin never
-  creates its own LVGL timers for animation. That keeps the CPU low: the poster above aims at "max 10%"
-  on the dim screen; FreeToon will measure each plugin's share (loopstat) and show it in the plugin's info.
+  creates its own LVGL timers for animation. That keeps the CPU low; FreeToon will measure each plugin's
+  share (loopstat) and show it in the plugin's info.
 - **`update` gets bits** for what changed (`FT_DATA_WEATHER`, `FT_DATA_THERMOSTAT`, `FT_DATA_ENERGY`,
   `FT_DATA_WASTE`, `FT_DATA_CLOCK` once a minute), so a plugin redraws only when needed.
 - Calls come on the LVGL thread only; a plugin must not block (no network, no sleep). Data comes from the
@@ -77,7 +77,7 @@ Rules the host enforces:
 ## The data API (version 1)
 
 Read-only snapshots, filled by FreeToon from what it already has. The first version holds exactly what
-a scene like the one above needs; more is added at the end of the structs (a `size` field first, so an
+a simple scene needs; more is added at the end of the structs (a `size` field first, so an
 older plugin keeps working with a newer FreeToon and the other way round).
 
 ```c
@@ -188,5 +188,5 @@ keeps the API version keeps every plugin working.
 
 - Is a full-page tile on page 1 enough for a scene home page, or do you need to replace more (for
   example the thermostat buttons, or the settings button)?
-- Which data is missing for what you have built?
+- Which data is missing for what you want to build?
 - Is about 20 frames per second (home) and 5 to 10 (dim) enough for your animations?
