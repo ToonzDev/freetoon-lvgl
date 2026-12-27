@@ -14,20 +14,29 @@ The files are also this script's memory. A station without a file gets its
 history once; after that only the last days are asked, for all stations at once,
 which also picks up KNMI's corrections. A failed or strange answer changes nothing.
 
-Data: KNMI, daily observations (TG), CC BY 4.0. A day runs from 0 to 24 h UTC.
-Stdlib only (the VM's python3, no venv).
+Data: KNMI Data Platform, EDR API, daily validated observations (TG), CC BY 4.0. A
+day runs from 0 to 24 h UTC, and KNMI labels it with its END: "26 Dec 00:00" is
+the 25th.
+
+Key: one line in /etc/freetoon/knmi.key (root only), or the file named in
+KNMI_KEY_FILE. Stdlib only (the VM's python3, no venv).
 
   daytemp.py [output directory]
 """
 
 import datetime
+import json
 import os
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 
-URL = "https://www.daggegevens.knmi.nl/klimatologie/daggegevens?stns={stns}&vars=TG&start={start}&end={end}"
+API = ("https://api.dataplatform.knmi.nl/edr/v1/collections/"
+       "daily-in-situ-meteorological-observations-validated")
+KEY_FILE = "/etc/freetoon/knmi.key"
+BBOX = "3.0,50.6,7.4,53.7"  # the Netherlands: west, south, east, north
 OUT_DIR = "/srv/website/freetoon/daytemp"
 UA = "daytemp/1.0"
 YEARS = 10                  # from 1 January, ten years back: at most 4018 days (the Toon takes 4096)
@@ -43,36 +52,56 @@ def log(msg):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), msg, flush=True)
 
 
-def fetch(stns, start, end):
-    url = URL.format(stns=stns, start=start.strftime("%Y%m%d"), end=end.strftime("%Y%m%d"))
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
+def fetch(path, **query):
+    """GET a part of the collection as JSON."""
+    with open(os.environ.get("KNMI_KEY_FILE", KEY_FILE), encoding="utf-8") as f:
+        key = f.read().strip()
+    url = API + path + ("?" + urllib.parse.urlencode(query) if query else "")
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Authorization": key})
     with urllib.request.urlopen(req, timeout=60) as r:
-        return r.read().decode("utf-8", "replace")
+        return json.loads(r.read().decode("utf-8"))
 
 
-def parse_knmi(text):
-    """KNMI's CSV -> ({station: (lat, lon, name)}, {station: {date: tenths of a degree}})."""
-    places, temps = {}, {}
-    for line in text.splitlines():
-        if line.startswith("#"):                          # "# 260  5.180  52.100  1.90  De Bilt"
-            p = line[1:].split()
-            if len(p) >= 5 and len(p[0]) == 3 and p[0].isdigit():
-                try:
-                    places[int(p[0])] = (float(p[2]), float(p[1]), " ".join(p[4:]))
-                except ValueError:
-                    pass
+def period(start, end):
+    """The query for the days start up to and including end, as KNMI labels them."""
+    return {"parameter-name": "TG",
+            "datetime": "{}T00:00:00Z/{}T00:00:00Z".format(start + DAY, end + DAY)}
+
+
+def parse_places(answer):
+    """KNMI's locations -> {number: (id, lat, lon, name)}, on land in the Netherlands."""
+    places = {}
+    for f in answer.get("features") or []:
+        p = f["properties"]
+        wmo = str(p.get("wmoId") or "")                   # "06260"; the id has no fixed form
+        if len(wmo) != 5 or not wmo.isdigit() or not wmo.startswith("06") or "Platform" in p.get("type", ""):
+            continue                                      # the Caribbean, the sea
+        lon, lat = f["geometry"]["coordinates"][:2]
+        places[int(wmo[2:])] = (f["id"], float(lat), float(lon), " ".join(p["name"].split()))
+    if not places:
+        raise ValueError("no stations in KNMI's answer")
+    return places
+
+
+def parse_temps(answer, places):
+    """KNMI's CoverageJSON -> {number: {date: tenths of a degree}}."""
+    number = {p[0]: s for s, p in places.items()}
+    temps = {}
+    for c in answer.get("coverages") or []:
+        s = number.get(c["eumetnet:locationId"])
+        if s is None:
             continue
-        p = [x.strip() for x in line.split(",")]
-        if len(p) != 3 or not p[2]:                       # no value: this station does not measure it
-            continue
-        try:
-            day = datetime.datetime.strptime(p[1], "%Y%m%d").date()
-            station, t = int(p[0]), int(p[2])
-        except ValueError:
-            continue
-        if -300 <= t <= 400:
-            temps.setdefault(station, {})[day] = t
-    return places, temps
+        labels, values = c["domain"]["axes"]["t"]["values"], c["ranges"]["TG"]["values"]
+        if len(labels) != len(values):
+            raise ValueError(f"station {s}: {len(labels)} days, {len(values)} values")
+        for label, v in zip(labels, values):
+            if v is None or not -30 <= v <= 40:
+                continue
+            if label[10:] != "T00:00:00Z":                # another kind of day than we count with
+                raise ValueError(f"station {s}: a day ends at {label}")
+            day = datetime.datetime.strptime(label[:10], "%Y-%m-%d").date() - DAY
+            temps.setdefault(s, {})[day] = round(v * 10)
+    return temps
 
 
 def format_station(station, temps):
@@ -92,7 +121,7 @@ def parse_station(text):
 
 
 def format_stations(places, stations):
-    rows = ["{} {:.3f} {:.3f} {}\n".format(s, *places[s]) for s in sorted(stations)]
+    rows = ["{} {:.3f} {:.3f} {}\n".format(s, *places[s][1:]) for s in sorted(stations)]
     return "daytemp-stations 1 {}\n{}end\n".format(len(rows), "".join(rows))
 
 
@@ -141,7 +170,8 @@ def update(out_dir, today, get=fetch, pause=PAUSE_S):
     oldest = datetime.date(today.year - YEARS, 1, 1)
     # From the newest day we have, so a server that was off for a month catches up.
     newest = max((max(t) for t in known.values()), default=today)
-    places, recent = parse_knmi(get("ALL", min(newest, today) - REFETCH_DAYS * DAY, today))
+    places = parse_places(get("/locations"))
+    recent = parse_temps(get("/cube", bbox=BBOX, **period(min(newest, today) - REFETCH_DAYS * DAY, today)), places)
     if not recent:
         raise ValueError("no temperatures in KNMI's answer")
 
@@ -149,7 +179,8 @@ def update(out_dir, today, get=fetch, pause=PAUSE_S):
     for i, s in enumerate(new):
         if i:
             time.sleep(pause)
-        known[s] = parse_knmi(get(s, oldest, today))[1].get(s, {})
+        path = "/locations/" + urllib.parse.quote(places[s][0])
+        known[s] = parse_temps(get(path, **period(oldest, today)), places).get(s, {})
     for s, t in recent.items():
         known[s].update(t)
 

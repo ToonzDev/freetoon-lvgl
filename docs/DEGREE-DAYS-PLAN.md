@@ -113,16 +113,16 @@ which has one big advantage: the feature works from day one, for all the gas his
 |---|---|---|
 | KNMI daily data, fetched by each Toon | official, 47 stations, no key, 5 years is 41 KB | KNMI announces that automatic bulk access to this service will stop; the replacement needs a key |
 | Open-Meteo, fetched by each Toon | no key, exact place, up to today | free for non-commercial use only, with a limit per day; gets every user's coordinates |
-| **KNMI through the FreeToon server** | one request a day for all Toons together; a key stays on the server; one place to change when KNMI changes | the feature stops updating when the server is gone |
+| **KNMI through the FreeToon server** | two requests a day for all Toons together; the key stays on the server; one place to change when KNMI changes | the feature stops updating when the server is gone |
 
-**Proposed: KNMI through the FreeToon server**, the one that already makes the English weather report
+**Chosen: KNMI through the FreeToon server**, the one that already makes the English weather report
 (`server/weather-en`). When it is unreachable nothing breaks: the Toon has its own copy, and only the newest
 days are missing. Open-Meteo is the fallback if KNMI or the server ever goes away.
 
 **On the server** (`server/daytemp/`, a daily timer):
 - It fetches the ten years of history from KNMI **once**. After that it asks for the last 14 days only, once a
-  day for all stations together, which also picks up KNMI's later corrections. If KNMI closes this route, the
-  history is already in; only the daily request has to move to the new service, with its key.
+  day for all stations together, which also picks up KNMI's later corrections. It uses the KNMI Data Platform
+  with a free key, which stays on the server.
 - `stations.txt`: number, latitude, longitude and name of every station a Toon can choose: 33 now. A station needs
   two nearly complete years, so one that moved (Arcen to Horst, 2025) drops out and its successor comes in later.
 - `<station>.txt`: the first date, then one number per day in 0.1 °C, ten years in 14 KB.

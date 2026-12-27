@@ -7,7 +7,7 @@ correct gas use for the weather ([docs/DEGREE-DAYS-PLAN.md](../../docs/DEGREE-DA
     http://158.178.156.110/freetoon/daytemp/260.txt
 
 `daytemp.py` runs once a day. A station it has no file for gets its history (ten years) once; after that it
-asks KNMI for the last 14 days only, one request for all stations together. The files are its only memory. A
+asks KNMI for the last 14 days only, for all stations together. The files are its only memory. A
 failed or strange answer from KNMI changes nothing, and the next day it catches up.
 
 ## The files
@@ -39,23 +39,31 @@ reader is `dd_parse_temps()` in `lvgl_ui_recovered/src/degday.c`; it refuses a f
 ## Install on the VM
 
 ```sh
-sudo mkdir -p /opt/freetoon-daytemp
+sudo mkdir -p /opt/freetoon-daytemp /etc/freetoon
 sudo cp daytemp.py /opt/freetoon-daytemp/
 sudo cp freetoon-daytemp.service freetoon-daytemp.timer /etc/systemd/system/
+echo 'YOUR-KNMI-EDR-KEY' | sudo tee /etc/freetoon/knmi.key >/dev/null
+sudo chmod 600 /etc/freetoon/knmi.key
 sudo systemctl daemon-reload
 sudo systemctl start freetoon-daytemp.service      # the first run takes under a minute
 journalctl -u freetoon-daytemp -n 5
 sudo systemctl enable --now freetoon-daytemp.timer
 ```
 
-To try it without touching the website: `python3 daytemp.py /some/directory`. The test needs no network:
+To try it without touching the website: `KNMI_KEY_FILE=/path/to/key python3 daytemp.py /some/directory`. The test needs no network:
 `python3 test_daytemp.py`, or `make test-daytemp` in `lvgl_ui_recovered/src`.
 
 ## The source
 
-KNMI, daily observations (`TG`), licence CC BY 4.0: the Toon names KNMI on the screen.
+[KNMI Data Platform](https://developer.dataplatform.knmi.nl/edr-api), EDR API, collection
+`daily-in-situ-meteorological-observations-validated`, parameter `TG`. Licence CC BY 4.0: the Toon names KNMI on
+the screen.
 
-KNMI writes that this way of fetching data [will stop](https://www.knmi.nl/kennis-en-datacentrum/achtergrond/data-ophalen-vanuit-een-script)
-and refers to the KNMI Data Platform, which needs a (free) key. By then the history is in the files. Only
-`fetch()` and `parse_knmi()` have to change, with the key on the VM, as in `server/weather-en`. The Toons do not
-notice.
+- **Key:** free, from the [API catalogue](https://developer.dataplatform.knmi.nl/apis); choose the EDR API, the
+  Open Data API has another key. The limit is 1000 requests an hour; this script makes two a day.
+- **KNMI labels a day with its end:** "26 Dec 00:00" is the 25th. The files here have the day itself.
+- **Station numbers** are the last three digits of `wmoId`. The `id` has no fixed form (Horst is `0-528-0-06392`).
+- Platforms at sea and the Caribbean are left out.
+
+KNMI's older service without a key (daggegevens.knmi.nl) gives the same values, but
+[will stop](https://www.knmi.nl/kennis-en-datacentrum/achtergrond/data-ophalen-vanuit-een-script).
