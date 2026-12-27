@@ -648,6 +648,8 @@ typedef struct {
      * local midnights or now) Sunday's program is held, preset by preset; 0 = off. Appended at the end. */
     int  sunday_from;
     int  sunday_until;
+    /* Which day's program it follows: Toon day + 1 (1 = Monday .. 7 = Sunday); 0 = Sunday (older files). */
+    int  sunday_day;
 } settings_t;
 
 #define FORECAST_AUTO   0

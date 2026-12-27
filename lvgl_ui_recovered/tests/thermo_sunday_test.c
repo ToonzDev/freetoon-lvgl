@@ -31,6 +31,7 @@ int thermostat_hold_preset(int p) {
 }
 /* Sunday: Sleep (2) until 09:00, Comfort (0) until 23:00, then Sleep */
 int schedule_program_at(int day, int minute) {
+    if (day == 2) return 3;                 /* Wednesday: Away all day */
     if (day != 6) return 1;
     return minute < 9 * 60 ? 2 : minute < 23 * 60 ? 0 : 2;
 }
@@ -145,6 +146,15 @@ int main(void) {
     CHECK(thermo_holiday_start(at(31, 17, 0)) == 0, "holiday starts");
     CHECK(!thermo_sunday_set(), "holiday cleared the Sunday program");
     CHECK(!thermo_sunday_usable(), "not usable during the holiday");
+
+    /* 9. Any day: Monday 10:00, "vandaag als woensdag" holds Away; the chosen day is kept */
+    reset(); now_t = at(28, 10, 0);
+    CHECK(thermo_sunday_start_day(2, now_t, thermo_day_start(1)) == 0, "start as Wednesday");
+    CHECK(thermo_sunday_day() == 2 && settings.sunday_day == 3, "day kept");
+    run_to(at(28, 10, 1));
+    CHECK(last_hold == 3, "holds Wednesday's preset");
+    CHECK(thermo_sunday_start_day(7, now_t, thermo_day_start(1)) != 0, "no day 7");
+    reset(); CHECK(thermo_sunday_day() == 6, "default day is Sunday (older files)");
 
     printf("%s (%d failed)\n", fails ? "FAILED" : "thermo_sunday_test: all passed", fails);
     return fails ? 1 : 0;

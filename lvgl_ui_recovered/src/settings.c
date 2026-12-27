@@ -371,6 +371,7 @@ void settings_load(void) {
         else if (strcmp(k, "holiday_until")      == 0) settings.holiday_until      = iv > 0 ? iv : 0;
         else if (strcmp(k, "sunday_from")        == 0) settings.sunday_from        = iv > 0 ? iv : 0;
         else if (strcmp(k, "sunday_until")       == 0) settings.sunday_until       = iv > 0 ? iv : 0;
+        else if (strcmp(k, "sunday_day")         == 0) settings.sunday_day         = (iv >= 1 && iv <= 7) ? iv : 0;
         else if (strcmp(k, "holiday_prev_mode")  == 0) settings.holiday_prev_mode  = iv;
         else if (strcmp(k, "holiday_prev_centi") == 0) settings.holiday_prev_centi = iv;
         else if (strcmp(k, "dim_center_width")   == 0) settings.dim_center_width   = iv ? 1 : 0;
@@ -1326,6 +1327,7 @@ static void settings_write_file(void) {
     fprintf(f, "holiday_until=%d\n",       settings.holiday_until);
     fprintf(f, "sunday_from=%d\n",         settings.sunday_from);
     fprintf(f, "sunday_until=%d\n",        settings.sunday_until);
+    fprintf(f, "sunday_day=%d\n",           settings.sunday_day);
     fprintf(f, "holiday_prev_mode=%d\n",   settings.holiday_prev_mode);
     fprintf(f, "holiday_prev_centi=%d\n",  settings.holiday_prev_centi);
     fprintf(f, "dim_center_width=%d\n",    settings.dim_center_width);

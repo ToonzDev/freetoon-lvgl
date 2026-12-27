@@ -18,5 +18,8 @@ int    thermo_sunday_usable(void);
 int    thermo_sunday_start(time_t from, time_t until);
 void   thermo_sunday_stop(void);
 time_t thermo_day_start(int days_ahead);
+/* The same for any day (0 = Monday .. 6 = Sunday), and the day the running / chosen program is. */
+int    thermo_sunday_start_day(int day, time_t from, time_t until);
+int    thermo_sunday_day(void);
 void thermo_quick_tick(void);     /* UI idle tick: ends boost / holiday on time */
 #endif

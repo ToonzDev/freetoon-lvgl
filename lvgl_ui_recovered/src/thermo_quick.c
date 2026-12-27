@@ -160,7 +160,10 @@ int thermo_sunday_usable(void) {
     return toon_state.program_state != PROG_MANUAL && !thermo_holiday_active();
 }
 
-int thermo_sunday_start(time_t from, time_t until) {
+int thermo_sunday_day(void) { return settings.sunday_day >= 1 && settings.sunday_day <= 7 ? settings.sunday_day - 1 : SUNDAY_DAY; }
+
+int thermo_sunday_start_day(int day, time_t from, time_t until) {
+    if (day < 0 || day > 6) return -1;
     time_t now = time(NULL);
     if (until <= now || until <= from) return -1;
     if (!thermo_sunday_usable()) return -1;
@@ -168,15 +171,18 @@ int thermo_sunday_start(time_t from, time_t until) {
     if (settings.boost_until) thermo_boost_stop();          /* the Sunday program replaces it */
     settings.sunday_from  = (int)from;
     settings.sunday_until = (int)until;
+    settings.sunday_day   = day + 1;
     settings_save();
     sun_held = -1;                                          /* the tick takes the first hold */
     fprintf(stderr, "[quick] Sunday program %ld .. %ld\n", (long)from, (long)until);
     return 0;
 }
 
+int thermo_sunday_start(time_t from, time_t until) { return thermo_sunday_start_day(SUNDAY_DAY, from, until); }
+
 /* resume: 1 = give the thermostat back to the weekly program (it was holding ours) */
 static void sunday_clear(int resume) {
-    settings.sunday_from = settings.sunday_until = 0;
+    settings.sunday_from = settings.sunday_until = settings.sunday_day = 0;
     settings_save();
     if (resume && sun_held >= 0) thermostat_resume_schedule();
     sun_held = -1;
@@ -212,7 +218,7 @@ static void sunday_tick(time_t now) {
         if (schedule_count <= 0) return;
     }
     struct tm tm; localtime_r(&now, &tm);
-    int p = schedule_program_at(SUNDAY_DAY, tm.tm_hour * 60 + tm.tm_min);
+    int p = schedule_program_at(thermo_sunday_day(), tm.tm_hour * 60 + tm.tm_min);
     if (p < 0 || p > 3) return;
     if (sun_held >= 0 && now >= sun_check_from &&
         (toon_state.program_state != PROG_LOCKEDBASE || toon_state.active_state != sun_held)) {

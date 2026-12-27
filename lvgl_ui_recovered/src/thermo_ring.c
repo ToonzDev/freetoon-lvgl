@@ -32,7 +32,8 @@
 #define COL_COLD   0x4da6ff
 #define COL_ADJ    (settings.home_light_mode ? 0x1d6fd6 : 0x8cc8ff)
 
-static lv_obj_t * g_root, * g_arc, * g_state, * g_sub;
+static int g_lock_last = -1; static lv_obj_t * g_lock_root;     /* thermo_ring_set_locked: only touch the objects when it changes */
+static lv_obj_t * g_root, * g_arc, * g_state, * g_sub, * g_mi, * g_pl;
 static lv_obj_t * g_row, * g_flame, * g_flame_pc, * g_tap, * g_tap_pc, * g_cross;
 static int    g_d;
 static int    g_drag;          /* the knob is being dragged */
@@ -149,7 +150,7 @@ static void swap_cb(void * var, int32_t v);
 static void on_delete(lv_event_t * e) {
     if (lv_event_get_target(e) != g_root) return;
     lv_anim_del(g_root, swap_cb);
-    g_root = g_arc = g_state = g_sub = NULL;
+    g_root = g_arc = g_state = g_sub = g_mi = g_pl = NULL; g_lock_last = -1; g_lock_root = NULL;
     g_row = g_flame = g_flame_pc = g_tap = g_tap_pc = g_cross = NULL;
     memset(g_el, 0, sizeof g_el);
     g_swapping = 0;
@@ -376,6 +377,7 @@ lv_obj_t * thermo_ring_create(lv_obj_t * parent, int d) {
     }
     lv_obj_t * mi = round_btn(g_root, bs, LV_SYMBOL_MINUS, 0);
     lv_obj_t * pl = round_btn(g_root, bs, LV_SYMBOL_PLUS, 1);
+    g_mi = mi; g_pl = pl;
     lv_obj_set_pos(mi, cx - bx - bs / 2, cy + by - bs / 2);
     lv_obj_set_pos(pl, cx + bx - bs / 2, cy + by - bs / 2);
     /* the state text between them: on the line through the middle of the buttons (with a second line: the two around it) */
@@ -403,6 +405,19 @@ static void show_icon(lv_obj_t * o, int on) {
 static void set_pct(lv_obj_t * l, int mod) {
     if (mod > 0 && mod <= 100) { ui_label_set_text_fmt(l, "%d%%", mod); show_icon(l, 1); }
     else show_icon(l, 0);
+}
+
+void thermo_ring_set_locked(int locked) {
+    if (!g_arc || !g_mi || !g_pl) return;
+    if (locked == g_lock_last && g_root == g_lock_root) return;
+    g_lock_last = locked; g_lock_root = g_root;
+    lv_obj_t * o[3] = { g_arc, g_mi, g_pl };
+    for (int i = 0; i < 3; i++) {
+        if (locked) lv_obj_clear_flag(o[i], LV_OBJ_FLAG_CLICKABLE); else lv_obj_add_flag(o[i], LV_OBJ_FLAG_CLICKABLE);
+    }
+    lv_obj_set_style_opa(g_mi, locked ? LV_OPA_40 : LV_OPA_COVER, 0);
+    lv_obj_set_style_opa(g_pl, locked ? LV_OPA_40 : LV_OPA_COVER, 0);
+    lv_obj_set_style_opa(g_arc, locked ? LV_OPA_70 : LV_OPA_COVER, LV_PART_KNOB);
 }
 
 void thermo_ring_update(void) {

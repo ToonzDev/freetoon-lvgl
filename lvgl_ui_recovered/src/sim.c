@@ -793,6 +793,14 @@ static void mock_state(void) {
      * can verify no preset/program highlight leaks through in manual mode. */
     if (getenv("SIM_MANUAL")) { toon_state.program_state = 0; toon_state.active_state = 0; }
     if (getenv("SIM_HOLIDAY")) { settings.holiday_until = (int)(time(NULL) + (long)atoi(getenv("SIM_HOLIDAY")) * 86400); toon_state.active_state = 3; toon_state.program_state = 8; }   /* a holiday running: back in that many days */
+    /* SIM_DAYAS=t5 / m6: "vandaag als zaterdag" / "morgen als zondag" (day 0 = Monday) */
+    if (getenv("SIM_DAYAS") && strlen(getenv("SIM_DAYAS")) >= 2) {
+        const char * v = getenv("SIM_DAYAS"); int tom = v[0] == 'm', day = atoi(v + 1);
+        extern time_t thermo_day_start(int);
+        settings.sunday_from  = (int)(tom ? thermo_day_start(1) : time(NULL));
+        settings.sunday_until = (int)thermo_day_start(tom ? 2 : 1);
+        settings.sunday_day   = day + 1;
+    }
     /* Render an EXACT live device state (verify against real happ data):
      * SIM_PS=<programState> SIM_AS=<activeState>. */
     if (getenv("SIM_PS")) toon_state.program_state = atoi(getenv("SIM_PS"));

@@ -27,4 +27,7 @@ lv_obj_t * thermo_ring_create(lv_obj_t * parent, int d);
 /* Bring the ring up to date with toon_state; call about twice a second. */
 void thermo_ring_update(void);
 
+/* Locked: the knob and the - and + take no tap and are dimmed (a holiday or "vandaag als" runs). */
+void thermo_ring_set_locked(int locked);
+
 #endif
