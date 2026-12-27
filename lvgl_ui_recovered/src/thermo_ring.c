@@ -42,6 +42,13 @@ static int    g_hold_val;      /* tenths */
 static uint32_t g_col = 0xffffffff;
 static uint32_t g_fcol, g_tcol;    /* the colours of the flame and the tap now (set only when they change) */
 static char     g_bigtxt[16];    /* what the big number says now: the labels are placed only when it changes */
+/* The swap of the big number and the small line (room temperature <-> setpoint): the old texts (ghosts) slide up
+ * and fade out while the new ones slide in from below and fade in, 440 ms. Only text opacity and a translate are
+ * animated, with whole numbers: no layer, no float (the Toon 1 has no FPU). */
+#define SWAP_MS 440
+static lv_obj_t * g_big_o, * g_deg_o, * g_small_o;      /* the ghosts */
+static int g_last_adj = -1;                              /* adj of the last update; -1 = none yet */
+static int g_dy;                                         /* how far the texts slide, px */
 
 static void flame_col(uint32_t c) { if (c != g_fcol) { g_fcol = c; lv_obj_set_style_img_recolor(g_flame, lv_color_hex(c), 0); } }
 static void tap_col(uint32_t c)   { if (c != g_tcol) { g_tcol = c; lv_obj_set_style_img_recolor(g_tap, lv_color_hex(c), 0); } }
@@ -95,10 +102,14 @@ static void on_step(lv_event_t * e) {
     thermo_ring_update();
 }
 
+static void swap_cb(void * var, int32_t v);
 static void on_delete(lv_event_t * e) {
     if (lv_event_get_target(e) != g_root) return;
+    lv_anim_del(g_root, swap_cb);
     g_root = g_arc = g_big = g_deg = g_small = g_state = g_sub = NULL;
     g_row = g_flame = g_flame_pc = g_tap = g_tap_pc = g_cross = NULL;
+    g_big_o = g_deg_o = g_small_o = NULL;
+    g_last_adj = -1;
     g_drag = 0;
     g_col = 0xffffffff;
 }
@@ -137,6 +148,55 @@ static lv_obj_t * mk_label(lv_obj_t * par, const lv_font_t * f, uint32_t col) {
     lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
     lv_label_set_text(l, "");
     return l;
+}
+
+/* put the big number and its degree sign where they belong (centred; the sign hangs at the top right) */
+static void place_big(lv_obj_t * big, lv_obj_t * deg) {
+    lv_obj_update_layout(big);
+    lv_obj_align(big, LV_ALIGN_CENTER, -SX(8), -g_d * 3 / 100 - SY(4));
+    lv_obj_align_to(deg, big, LV_ALIGN_OUT_RIGHT_TOP, 0, SY(4));
+}
+
+static void swap_set(lv_obj_t * o, int dy, int opa) {
+    lv_obj_set_style_translate_y(o, dy, 0);
+    lv_obj_set_style_text_opa(o, (lv_opa_t)opa, 0);
+}
+/* v 0..255: the old texts at the top of their slide, the new ones from below */
+static void swap_cb(void * var, int32_t v) {
+    (void)var;
+    if (!g_big) return;
+    int up = -g_dy * v / 255, from_below = g_dy * (255 - v) / 255;
+    swap_set(g_big_o, up, 255 - v);   swap_set(g_deg_o, up, 255 - v);   swap_set(g_small_o, up, 255 - v);
+    swap_set(g_big, from_below, v);   swap_set(g_deg, from_below, v);   swap_set(g_small, from_below, v);
+}
+static void swap_done(lv_anim_t * a) {
+    (void)a;
+    if (!g_big) return;
+    ui_obj_add_flag(g_big_o, LV_OBJ_FLAG_HIDDEN); ui_obj_add_flag(g_deg_o, LV_OBJ_FLAG_HIDDEN); ui_obj_add_flag(g_small_o, LV_OBJ_FLAG_HIDDEN);
+    swap_set(g_big, 0, 255); swap_set(g_deg, 0, 255); swap_set(g_small, 0, 255);
+}
+/* Copy what the main labels say now into the ghosts and start the slide. Call BEFORE the main labels get their new text. */
+static void swap_start(void) {
+    lv_anim_del(g_root, swap_cb);
+    swap_done(NULL);                                   /* a swap still running: finish it at once */
+    lv_label_set_text(g_big_o, lv_label_get_text(g_big));
+    lv_label_set_text(g_deg_o, lv_label_get_text(g_deg));
+    lv_label_set_text(g_small_o, lv_label_get_text(g_small));
+    lv_obj_set_style_text_color(g_big_o, lv_obj_get_style_text_color(g_big, LV_PART_MAIN), 0);
+    lv_obj_set_style_text_color(g_deg_o, lv_obj_get_style_text_color(g_deg, LV_PART_MAIN), 0);
+    lv_obj_set_style_text_color(g_small_o, lv_obj_get_style_text_color(g_small, LV_PART_MAIN), 0);
+    place_big(g_big_o, g_deg_o);
+    lv_obj_clear_flag(g_big_o, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(g_deg_o, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(g_small_o, LV_OBJ_FLAG_HIDDEN);
+    swap_cb(NULL, 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, g_root);
+    lv_anim_set_exec_cb(&a, swap_cb);
+    lv_anim_set_values(&a, 0, 255);
+    lv_anim_set_time(&a, SWAP_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+    lv_anim_set_ready_cb(&a, swap_done);
+    lv_anim_start(&a);
 }
 
 lv_obj_t * thermo_ring_create(lv_obj_t * parent, int d) {
@@ -220,6 +280,13 @@ lv_obj_t * thermo_ring_create(lv_obj_t * parent, int d) {
 
     g_small = mk_label(g_root, SF(22), THEME_TEXT_HI);
     lv_obj_align(g_small, LV_ALIGN_CENTER, 0, d * 17 / 100);
+    /* the ghosts of the swap: same fonts and places, hidden until a swap runs */
+    g_dy = d * 56 / 1000;
+    g_big_o = mk_label(g_root, big, THEME_TEXT_HI);
+    g_deg_o = mk_label(g_root, dim_unit_font(), THEME_TEXT_HI);
+    g_small_o = mk_label(g_root, SF(22), THEME_TEXT_HI);
+    lv_obj_align(g_small_o, LV_ALIGN_CENTER, 0, d * 17 / 100);
+    ui_obj_add_flag(g_big_o, LV_OBJ_FLAG_HIDDEN); ui_obj_add_flag(g_deg_o, LV_OBJ_FLAG_HIDDEN); ui_obj_add_flag(g_small_o, LV_OBJ_FLAG_HIDDEN);
 
     /* -/+ in the open bottom of the ring, the state text between them */
     int bs = d * 21 / 100;
@@ -264,30 +331,30 @@ void thermo_ring_update(void) {
     if (!g_drag && sp >= SP_MIN && sp <= SP_MAX) lv_arc_set_value(g_arc, sp);
     int shown_sp = g_drag ? snap(lv_arc_get_value(g_arc)) : sp;
 
-    /* big number and the small line under it */
+    /* big number and the small line under it: worked out first, put on the labels after the swap started */
     float room = toon_state.indoor_temp;
+    uint32_t bigcol, smallcol;
     if (adj && shown_sp >= SP_MIN) {
         snprintf(c, sizeof c, "%d.%d", shown_sp / 10, shown_sp % 10);
-        ui_label_set_text(g_big, c);
-        ui_obj_set_style_text_color(g_big, lv_color_hex(COL_ADJ), 0);
-        ui_obj_set_style_text_color(g_deg, lv_color_hex(COL_ADJ), 0);
-        if (room > 0) { fmt1(c, sizeof c, room); snprintf(b, sizeof b, tr("In huis %s°", "Indoors %s°"), c); }
+        bigcol = COL_ADJ; smallcol = THEME_TEXT_DIM;
+        if (room > 0) { fmt1(b, sizeof b, room); char t2[48]; snprintf(t2, sizeof t2, tr("In huis %s\xC2\xB0", "Indoors %s\xC2\xB0"), b); snprintf(b, sizeof b, "%s", t2); }
         else snprintf(b, sizeof b, "%s", tr("In huis --", "Indoors --"));
     } else {
         if (room > 0) fmt1(c, sizeof c, room); else snprintf(c, sizeof c, "--.-");
-        ui_label_set_text(g_big, c);
-        ui_obj_set_style_text_color(g_big, lv_color_hex(THEME_TEXT_HI), 0);
-        ui_obj_set_style_text_color(g_deg, lv_color_hex(THEME_TEXT_HI), 0);
-        if (shown_sp >= SP_MIN) snprintf(b, sizeof b, tr("Streef %d.%d°", "Setpoint %d.%d°"), shown_sp / 10, shown_sp % 10);
+        bigcol = THEME_TEXT_HI; smallcol = THEME_TEXT_HI;
+        if (shown_sp >= SP_MIN) snprintf(b, sizeof b, tr("Streef %d.%d\xC2\xB0", "Setpoint %d.%d\xC2\xB0"), shown_sp / 10, shown_sp % 10);
         else snprintf(b, sizeof b, "%s", tr("Streef --", "Setpoint --"));
     }
+    if (g_last_adj >= 0 && g_last_adj != adj) swap_start();      /* room <-> setpoint: slide the old out, the new in */
+    g_last_adj = adj;
+    ui_label_set_text(g_big, c);
+    ui_obj_set_style_text_color(g_big, lv_color_hex(bigcol), 0);
+    ui_obj_set_style_text_color(g_deg, lv_color_hex(bigcol), 0);
     ui_label_set_text(g_small, b);
-    ui_obj_set_style_text_color(g_small, lv_color_hex(adj ? THEME_TEXT_DIM : THEME_TEXT_HI), 0);
+    ui_obj_set_style_text_color(g_small, lv_color_hex(smallcol), 0);
     if (strcmp(g_bigtxt, lv_label_get_text(g_big)) != 0) {      /* place the digits and the degree sign only when the text changed */
         snprintf(g_bigtxt, sizeof g_bigtxt, "%s", lv_label_get_text(g_big));
-        lv_obj_update_layout(g_big);
-        lv_obj_align(g_big, LV_ALIGN_CENTER, -SX(8), -g_d * 3 / 100 - SY(4));
-        lv_obj_align_to(g_deg, g_big, LV_ALIGN_OUT_RIGHT_TOP, 0, SY(4));
+        place_big(g_big, g_deg);
     }
 
     /* boiler state */

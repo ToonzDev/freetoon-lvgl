@@ -8003,6 +8003,33 @@ int main(int argc, char ** argv) {
             }
             continue;
         }
+        /* "film:<prefix>:<n>": n pictures, 30 ms apart in real time (the Toon's frame period), prefixNNN.ppm:
+         * to look at an animation frame by frame (thermo_ring.c's swap) */
+        if (!strncmp(argv[a], "film:", 5)) {
+            char pre[200]; int n = 0;
+            if (sscanf(argv[a] + 5, "%199[^:]:%d", pre, &n) == 2) {
+                for (int i = 0; i < n; i++) {
+                    char p[256]; snprintf(p, sizeof p, "%s%03d.ppm", pre, i);
+                    lv_tick_inc(30); lv_timer_handler(); usleep(30000);
+                    dump_ppm(p);
+                }
+            }
+            continue;
+        }
+        /* "filmtap:<prefix>:<n>:<x>,<y>": press and release there, then film n pictures at once */
+        if (!strncmp(argv[a], "filmtap:", 8)) {
+            char pre[200]; int n = 0, fx = 0, fy = 0;
+            if (sscanf(argv[a] + 8, "%199[^:]:%d:%d,%d", pre, &n, &fx, &fy) == 4) {
+                tap_x = fx; tap_y = fy; tap_pressed = 1; pump(3); tap_pressed = 0; lv_timer_handler(); lv_tick_inc(2);
+                for (int i = 0; i < n; i++) {
+                    char p[256]; snprintf(p, sizeof p, "%s%03d.ppm", pre, i);
+                    lv_tick_inc(30); lv_timer_handler(); usleep(30000);
+                    dump_ppm(p);
+                }
+                taps++;
+            }
+            continue;
+        }
         /* "wait:<ms>": keep the UI running that long (background fetches) */
         if (!strncmp(argv[a], "wait:", 5)) {
             for (int ms = atoi(argv[a] + 5); ms > 0; ms -= 20) { lv_timer_handler(); lv_tick_inc(20); usleep(20000); ep_tick(); }
