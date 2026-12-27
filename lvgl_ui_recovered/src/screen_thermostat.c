@@ -504,20 +504,20 @@ lv_obj_t * screen_thermostat_create(void) {
     th_header_time();
 
     /* ring: left, under the header */
-    int d = MY(250);
+    int d = MY(290);                                         /* the ring: as large as the space under it allows */
     lv_obj_t * ring = thermo_ring_create(scr_root, d);       /* a little larger than the ring: the knob stays whole */
-    lv_obj_set_pos(ring, MX(250) - lv_obj_get_width(ring) / 2, MY(64) + d / 2 - lv_obj_get_height(ring) / 2);
+    lv_obj_set_pos(ring, MX(250) - lv_obj_get_width(ring) / 2, MY(62) + d / 2 - lv_obj_get_height(ring) / 2);
 
     /* right card: mode buttons and the four stands */
-    card_obj(scr_root, 462, 76, 314, 286, THEME_CARD_BG);
+    card_obj(scr_root, 462, 64, 314, 286, THEME_CARD_BG);       /* higher: room for the week schedule card */
     static const char * mode_nl[2] = { "Programma", "Handmatig" };
     static const char * mode_en[2] = { "Programme", "Manual" };
     for (int i = 0; i < 2; i++) {
-        btn_mode[i] = flat_btn(scr_root, 474 + i * 154, 86, 146, 42, TH_IDLE, on_program_tap, i == 0 ? -2 : -1);
+        btn_mode[i] = flat_btn(scr_root, 474 + i * 149, 74, 141, 42, TH_IDLE, on_program_tap, i == 0 ? -2 : -1);   /* the right one ends where the rows end (x 764) */
         btn_text(btn_mode[i], settings.language == LANG_EN ? mode_en[i] : mode_nl[i], THEME_TEXT_HI);
     }
     for (int i = 0; i < 4; i++) {
-        int y = 136 + i * 56;
+        int y = 124 + i * 56;
         row_btn[i] = flat_btn(scr_root, 474, y, 290, 50, TH_IDLE, on_program_tap, i);
         lv_obj_t * bar = lv_obj_create(row_btn[i]);                 /* child 0: the stand's colour */
         lv_obj_remove_style_all(bar);
@@ -552,16 +552,16 @@ lv_obj_t * screen_thermostat_create(void) {
     }
 
     /* week schedule card: the day as a bar, the next switch, and the way to the schedule */
-    lv_obj_t * wk = card_obj(scr_root, 462, 368, 314, 90, THEME_BTN_ACCENT);
+    lv_obj_t * wk = card_obj(scr_root, 462, 356, 314, 102, THEME_BTN_ACCENT);
     wk_title = lv_label_create(wk);
     lv_label_set_text(wk_title, tr("WEEKSCHEMA", "WEEK SCHEDULE"));
     lv_obj_set_style_text_font(wk_title, SF(12), 0);
     lv_obj_set_style_text_color(wk_title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_align(wk_title, LV_ALIGN_TOP_LEFT, MX(14), MY(14));
+    lv_obj_align(wk_title, LV_ALIGN_TOP_LEFT, MX(14), MY(17));
     wk_strip = lv_obj_create(wk);
     lv_obj_remove_style_all(wk_strip);
     lv_obj_set_size(wk_strip, MX(286), MY(14));
-    lv_obj_align(wk_strip, LV_ALIGN_TOP_LEFT, MX(14), MY(46));
+    lv_obj_align(wk_strip, LV_ALIGN_TOP_LEFT, MX(14), MY(56));
     lv_obj_clear_flag(wk_strip, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     wk_now = NULL;
     lv_obj_t * wr = lv_obj_create(wk);                   /* the line under the bar: [Handmatig] + text */
@@ -582,7 +582,7 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_set_style_text_color(wk_next, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_t * wb = lv_btn_create(wk);
     lv_obj_set_size(wb, MX(116), MY(34));
-    lv_obj_align(wb, LV_ALIGN_TOP_RIGHT, -MX(10), MY(6));
+    lv_obj_align(wb, LV_ALIGN_TOP_RIGHT, -MX(12), MY(8));        /* its right edge on the rows' right edge (x 764) */
     lv_obj_set_ext_click_area(wb, 6);
     lv_obj_set_style_radius(wb, 10, 0);
     lv_obj_set_style_shadow_width(wb, 0, 0);

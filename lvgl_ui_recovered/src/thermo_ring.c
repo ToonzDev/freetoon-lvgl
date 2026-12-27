@@ -39,6 +39,8 @@ static int    g_drag;          /* the knob is being dragged */
 static time_t g_adj_until;     /* showing the setpoint big until then */
 static time_t g_hold_until;    /* after a change: keep our value until the thermostat follows */
 static int    g_hold_val;      /* tenths */
+static int    g_pad;           /* tenths: how much wider the range of the arc is than SP_MIN..SP_MAX, at each end */
+static int    g_ignore;        /* a press that did not start on the knob: its moves are undone */
 static uint32_t g_col = 0xffffffff;
 static uint32_t g_fcol, g_tcol;    /* the colours of the flame and the tap now (set only when they change) */
 /* The big number and the small line under it are two "elements": the room temperature and the setpoint. An element is a
@@ -81,16 +83,45 @@ static void down_cb(void * ctx)  { (void)ctx; thermostat_setpoint_decrease(); }
 
 static void hold(int v) { g_hold_val = v; g_hold_until = time(NULL) + HOLD_SECONDS; }
 
+/* Is the press on (or close to) the knob? The ring itself takes no taps: a tap on the track used to jump the knob there,
+ * and a tap near the - or + button on the end of the ring sent it to 6 or 30. Only a drag from the knob moves it. */
+static int press_on_knob(void) {
+    lv_indev_t * in = lv_indev_get_act();
+    if (!in) return 1;
+    lv_point_t p; lv_indev_get_point(in, &p);
+    lv_area_t a; lv_obj_get_coords(g_arc, &a);
+    int w = lv_area_get_width(&a);
+    int aw = lv_obj_get_style_arc_width(g_arc, LV_PART_INDICATOR);
+    int r = w / 2 - aw / 2;
+    int sp = cur_setpoint();
+    if (sp < SP_MIN) sp = SP_MIN; else if (sp > SP_MAX) sp = SP_MAX;
+    int total = SP_MAX - SP_MIN + 2 * g_pad;
+    int ang = 90 + (360 - SWEEP) / 2 + SWEEP * (sp - (SP_MIN - g_pad)) / total;        /* the knob's angle, degrees */
+    int kx = a.x1 + w / 2 + r * lv_trigo_sin(ang + 90) / 32767;
+    int ky = a.y1 + w / 2 + r * lv_trigo_sin(ang) / 32767;
+    int tol = (aw / 2 + aw / 3) * 5 / 2;                                                 /* 2.5 knob radii */
+    long dx = p.x - kx, dy = p.y - ky;
+    return dx * dx + dy * dy <= (long)tol * tol;
+}
+
 static void on_arc(lv_event_t * e) {
     lv_event_code_t c = lv_event_get_code(e);
-    if (c == LV_EVENT_VALUE_CHANGED) {
-        int v = lv_arc_get_value(g_arc);                       /* the ring is a little longer than the range: stop the knob at its ends */
+    if (c == LV_EVENT_PRESSED) {
+        g_ignore = !press_on_knob();
+    } else if (c == LV_EVENT_VALUE_CHANGED) {
+        if (g_ignore) {                                          /* not the knob: put it back where it was */
+            int sp = cur_setpoint();
+            lv_arc_set_value(g_arc, sp < SP_MIN ? SP_MIN : sp > SP_MAX ? SP_MAX : sp);
+            return;
+        }
+        int v = lv_arc_get_value(g_arc);                         /* the ring is a little longer than the range: stop the knob at its ends */
         if (v < SP_MIN) lv_arc_set_value(g_arc, SP_MIN);
         else if (v > SP_MAX) lv_arc_set_value(g_arc, SP_MAX);
         g_drag = 1;
         adjusting();
         thermo_ring_update();
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
+        if (g_ignore) { g_ignore = 0; return; }
         if (!g_drag) return;
         g_drag = 0;
         int v = snap(lv_arc_get_value(g_arc));
@@ -242,7 +273,7 @@ static void swap_start(int new_top) {
 
 lv_obj_t * thermo_ring_create(lv_obj_t * parent, int d) {
     g_d = d;
-    g_drag = 0; g_adj_until = 0; g_hold_until = 0; g_col = 0xffffffff; g_fcol = g_tcol = 0; g_dirty = 0;
+    g_drag = 0; g_adj_until = 0; g_hold_until = 0; g_col = 0xffffffff; g_fcol = g_tcol = 0; g_dirty = 0; g_ignore = 0;
     int aw = d >= 300 ? 20 : 16;                              /* ring width */
     int m = aw / 3 + 8;                                       /* room around the ring for the knob (it is wider than the ring) and its shadow */
     g_root = lv_obj_create(parent);
@@ -340,6 +371,7 @@ lv_obj_t * thermo_ring_create(lv_obj_t * parent, int d) {
         int dist = bs / 2 + rk * 3 / 4;                        /* middle of the knob to the middle of the button */
         int deg = dist * 573 / arc_r / 10;                     /* the same distance along the ring, in degrees */
         int pad = (SP_MAX - SP_MIN) * deg / (SWEEP - 2 * deg); /* ... and in tenths of a degree C */
+        g_pad = pad;
         lv_arc_set_range(g_arc, SP_MIN - pad, SP_MAX + pad);
     }
     lv_obj_t * mi = round_btn(g_root, bs, LV_SYMBOL_MINUS, 0);
