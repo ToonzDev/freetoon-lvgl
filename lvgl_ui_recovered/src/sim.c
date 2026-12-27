@@ -797,9 +797,9 @@ static void mock_state(void) {
     if (getenv("SIM_DAYAS") && strlen(getenv("SIM_DAYAS")) >= 2) {
         const char * v = getenv("SIM_DAYAS"); int tom = v[0] == 'm', day = atoi(v + 1);
         extern time_t thermo_day_start(int);
-        settings.sunday_from  = (int)(tom ? thermo_day_start(1) : time(NULL));
-        settings.sunday_until = (int)thermo_day_start(tom ? 2 : 1);
-        settings.sunday_day   = day + 1;
+        settings.dayas_from  = (int)(tom ? thermo_day_start(1) : time(NULL));
+        settings.dayas_until = (int)thermo_day_start(tom ? 2 : 1);
+        settings.dayas_day   = day;
     }
     /* Render an EXACT live device state (verify against real happ data):
      * SIM_PS=<programState> SIM_AS=<activeState>. */

@@ -197,10 +197,10 @@ static const char * day_lc(int d) {                      /* "zaterdag" (lower ca
 }
 static int day_last = -1;                                 /* the last day chosen: preselected next time (not saved) */
 static int sun_tomorrow(void) {                           /* the choice covers tomorrow */
-    return thermo_sunday_set() && (time_t)settings.sunday_from < thermo_day_start(2) && (time_t)settings.sunday_until > thermo_day_start(1);
+    return thermo_dayas_set() && (time_t)settings.dayas_from < thermo_day_start(2) && (time_t)settings.dayas_until > thermo_day_start(1);
 }
 static const char * stop_text(char * o, size_t n) {       /* "stopt om 00:00" / "stopt di 00:00" */
-    time_t u = (time_t)settings.sunday_until; struct tm tm; localtime_r(&u, &tm);
+    time_t u = (time_t)settings.dayas_until; struct tm tm; localtime_r(&u, &tm);
     if (u <= thermo_day_start(1)) snprintf(o, n, "%s", tr("stopt om 00:00", "stops at 00:00"));
     else snprintf(o, n, tr("stopt %s 00:00", "stops %s 00:00"), i18n_day_short(tm.tm_wday));
     return o;
@@ -219,14 +219,14 @@ static void boost_apply(void * c) {
 }
 static void holiday_stop_apply(void * c) { (void)c; thermo_holiday_stop(); }
 /* Stop on the bar: ends the holiday while one runs (the bar then is the holiday's), else the boost */
-static void sunday_stop_apply(void * c) { (void)c; thermo_sunday_stop(); }
+static void dayas_stop_apply(void * c) { (void)c; thermo_dayas_stop(); }
 static void on_boost_stop(lv_event_t * e)  {
     (void)e;
-    pin_gate(thermo_holiday_active() ? holiday_stop_apply : thermo_sunday_running() ? sunday_stop_apply : boost_apply, NULL);
+    pin_gate(thermo_holiday_active() ? holiday_stop_apply : thermo_dayas_running() ? dayas_stop_apply : boost_apply, NULL);
 }
 static void on_boost(lv_event_t * e) {
     (void)e;
-    if (thermo_holiday_active() || thermo_sunday_running() || thermo_boost_active()) return;   /* those hold the thermostat; Stop stops */
+    if (thermo_holiday_active() || thermo_dayas_running() || thermo_boost_active()) return;   /* those hold the thermostat; Stop stops */
     pin_gate(boost_apply, NULL);                                        /* starts; the bar then says what happens */
 }
 
@@ -241,9 +241,9 @@ static void paint_quick(void) {
         ui_obj_set_style_text_color(boost_l1, lv_color_hex(UI_AMBER), 0);
         ui_obj_set_style_bg_color(boost_bar, lv_color_hex(UI_AMBER_BG), 0);
         ui_obj_set_style_border_width(boost_bar, 2, 0);
-    } else if (thermo_sunday_running()) {      /* "vandaag als": the bar says so and has the Stop button; no boost meanwhile */
+    } else if (thermo_dayas_running()) {      /* "vandaag als": the bar says so and has the Stop button; no boost meanwhile */
         char st[40];
-        ui_label_set_text_fmt(boost_l1, tr("Vandaag als %s", "Today as %s"), day_lc(thermo_sunday_day()));
+        ui_label_set_text_fmt(boost_l1, tr("Vandaag als %s", "Today as %s"), day_lc(thermo_dayas_day()));
         ui_label_set_text(boost_l2, stop_text(st, sizeof st));
         ui_obj_add_flag(boost_tag, LV_OBJ_FLAG_HIDDEN);
         ui_obj_clear_flag(boost_stop, LV_OBJ_FLAG_HIDDEN);
@@ -280,11 +280,11 @@ static void paint_quick(void) {
     ui_label_set_text(lbl_holiday, hol ? tr("Vakantie wijzigen...", "Change holiday...") : tr("Vakantie...", "Holiday..."));
 
     /* the day chip: amber with its status while "morgen als" waits; grey while it cannot be used or "vandaag als" runs */
-    int run = thermo_sunday_running(), set = thermo_sunday_set(), usable = thermo_sunday_usable();
+    int run = thermo_dayas_running(), set = thermo_dayas_set(), usable = thermo_dayas_usable();
     uint32_t bg = TH_IDLE, c1 = THEME_TEXT_HI; int two = 0, click = usable && !run;
     char l1[48] = "", l2[48] = "";
     if (run)         { snprintf(l1, sizeof l1, "%s", tr("Dag wijzigen...", "Change day...")); bg = THEME_ROW_BG; c1 = THEME_TEXT_MUTED; }
-    else if (set)    { snprintf(l1, sizeof l1, tr("Morgen als %s", "Tomorrow as %s"), day_lc(thermo_sunday_day())); stop_text(l2, sizeof l2);
+    else if (set)    { snprintf(l1, sizeof l1, tr("Morgen als %s", "Tomorrow as %s"), day_lc(thermo_dayas_day())); stop_text(l2, sizeof l2);
                        bg = UI_AMBER_BG; c1 = UI_AMBER; two = 1; }
     else             { snprintf(l1, sizeof l1, "%s", tr("Vandaag/morgen als...", "Today/tomorrow as...")); if (!usable) { bg = THEME_ROW_BG; c1 = THEME_TEXT_MUTED; } }
     static char last_sig[100]; static lv_obj_t * last_btn; char sig[100];
@@ -311,7 +311,7 @@ static int dp_own(void) { return toon_day_of(dp_tab); }
 static int dp_default(void) { int own = dp_own(); return (day_last >= 0 && day_last != own) ? day_last : (own == 5 ? 6 : 5); }
 
 static void dp_paint(void) {
-    int own = dp_own(), set = thermo_sunday_set();
+    int own = dp_own(), set = thermo_dayas_set();
     for (int t = 0; t < 2; t++) {
         int on = t == dp_tab;
         lv_obj_set_style_bg_color(dp_seg[t], lv_color_hex(on ? TH_SELECTED : TH_IDLE), 0);
@@ -341,16 +341,16 @@ static void dp_paint(void) {
 }
 static void on_dp_tab(lv_event_t * e) {
     dp_tab = (int)(intptr_t)lv_event_get_user_data(e);
-    if (dp_sel < 0 || (dp_sel == dp_own() && !thermo_sunday_set())) dp_sel = dp_default();
+    if (dp_sel < 0 || (dp_sel == dp_own() && !thermo_dayas_set())) dp_sel = dp_default();
     dp_paint();
 }
 static void on_dp_row(lv_event_t * e) { dp_sel = (int)(intptr_t)lv_event_get_user_data(e); dp_paint(); }
 static void dp_apply(void * c) {
     int v = (int)(intptr_t)c, tab = v >> 4, sel = v & 15;
-    if (thermo_sunday_set()) thermo_sunday_stop();          /* one choice at a time: this one replaces the other */
+    if (thermo_dayas_set()) thermo_dayas_stop();          /* one choice at a time: this one replaces the other */
     if (!(v & 0x100)) {
         day_last = sel;
-        thermo_sunday_start_day(sel, tab ? thermo_day_start(1) : time(NULL), thermo_day_start(tab ? 2 : 1));
+        thermo_dayas_start_day(sel, tab ? thermo_day_start(1) : time(NULL), thermo_day_start(tab ? 2 : 1));
     }
     paint_quick();
 }
@@ -363,11 +363,11 @@ static void on_dp_save(lv_event_t * e) {
 }
 static void on_day_open(lv_event_t * e) {
     (void)e;
-    if (!thermo_sunday_usable() || thermo_sunday_running()) return;
+    if (!thermo_dayas_usable() || thermo_dayas_running()) return;
     if (schedule_count == 0) schedule_load();
-    dp_tab = sun_tomorrow() || !thermo_sunday_set() ? 1 : 0;
-    dp_sel = thermo_sunday_set() ? thermo_sunday_day() : dp_default();
-    if (dp_sel == dp_own() && !thermo_sunday_set()) dp_sel = dp_default();
+    dp_tab = sun_tomorrow() || !thermo_dayas_set() ? 1 : 0;
+    dp_sel = thermo_dayas_set() ? thermo_dayas_day() : dp_default();
+    if (dp_sel == dp_own() && !thermo_dayas_set()) dp_sel = dp_default();
     lv_obj_t * p = pop_open(580, 472);
     lv_obj_t * t = pop_label(p, tr("Dagprogramma", "Day program"), SF(22), THEME_TEXT_HI);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, MX(24), MY(20));
@@ -537,7 +537,7 @@ static void wk_stripes(int on) {
 }
 /* "vandaag als": the next switch of the chosen day's program, "Om 23:00 op Slapen"; after the last one the usual program is back at 00:00 */
 static const char * sun_next_text(char * out, size_t n, const struct tm * tn) {
-    int d = thermo_sunday_day(), nowm = tn->tm_hour * 60 + tn->tm_min, best = 1441, bi = -1;
+    int d = thermo_dayas_day(), nowm = tn->tm_hour * 60 + tn->tm_min, best = 1441, bi = -1;
     for (int i = 0; i < schedule_count; i++) {
         const schedule_entry_t * e = &schedule_entries[i];
         int m = e->start_hour * 60 + e->start_min;
@@ -550,8 +550,8 @@ static const char * sun_next_text(char * out, size_t n, const struct tm * tn) {
 
 static void wk_update(int manual, int holiday) {
     time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
-    int today = (tm.tm_wday + 6) % 7, sr = thermo_sunday_running(), st = sun_tomorrow();
-    int a = sr ? thermo_sunday_day() : today, b = st ? thermo_sunday_day() : (today + 1) % 7;
+    int today = (tm.tm_wday + 6) % 7, sr = thermo_dayas_running(), st = sun_tomorrow();
+    int a = sr ? thermo_dayas_day() : today, b = st ? thermo_dayas_day() : (today + 1) % 7;
     unsigned sig = schedule_signature();
     if (sig != wk_sig || tm.tm_yday != wk_day || a != wk_a || b != wk_b) {
         wk_sig = sig; wk_day = tm.tm_yday; wk_a = a; wk_b = b; wk_build();
@@ -565,7 +565,7 @@ static void wk_update(int manual, int holiday) {
     }
     if (sr || st) {
         char sd[32];
-        snprintf(sd, sizeof sd, "%s %.2s", sr ? tr("vandaag als", "today as") : tr("morgen als", "tomorrow as"), day_lc(thermo_sunday_day()));
+        snprintf(sd, sizeof sd, "%s %.2s", sr ? tr("vandaag als", "today as") : tr("morgen als", "tomorrow as"), day_lc(thermo_dayas_day()));
         ui_label_set_text(wk_side, sd); ui_obj_clear_flag(wk_side, LV_OBJ_FLAG_HIDDEN);
     } else ui_obj_add_flag(wk_side, LV_OBJ_FLAG_HIDDEN);
     int min = tm.tm_hour * 60 + tm.tm_min;
@@ -637,8 +637,8 @@ static void refresh_body(void) {
     int on_schedule = (ps == 1 || ps == 2 || ps == 3 || ps == 8) || (temp_origin >= 0);
     int preset = (toon_state.active_state >= 0 && toon_state.active_state <= 3) ? toon_state.active_state : temp_origin;
     /* While a holiday runs Programma, Handmatig and the stands are grey and take no tap: stop the holiday first. The pencils stay. */
-    int hol = thermo_holiday_active() || thermo_sunday_running();          /* both lock the controls (the holiday has its own bar text) */
-    thermo_ring_set_locked(thermo_sunday_running());
+    int hol = thermo_holiday_active() || thermo_dayas_running();          /* both lock the controls (the holiday has its own bar text) */
+    thermo_ring_set_locked(thermo_dayas_running());
     for (int i = 0; i < 2; i++) {
         int act = !hol && i == (on_schedule ? 0 : 1);
         ui_obj_set_style_border_width(btn_mode[i], act ? 2 : 0, 0);

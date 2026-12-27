@@ -644,12 +644,12 @@ typedef struct {
     /* Settings > Scherm > Verbruik > Energie-tegel: 1 = the hour bars of today behind the watts on the
      * home Energy tile (tile_energy.c), 0 = none. Appended at the end. */
     int  energy_tile_bars;
-    /* Thermostaat > "Als zondag" (thermo_quick.c): from sunday_from to sunday_until (unix time,
+    /* Thermostaat > "Vandaag/morgen als..." (thermo_quick.c): from dayas_from to dayas_until (unix time,
      * local midnights or now) Sunday's program is held, preset by preset; 0 = off. Appended at the end. */
-    int  sunday_from;
-    int  sunday_until;
-    /* Which day's program it follows: Toon day + 1 (1 = Monday .. 7 = Sunday); 0 = Sunday (older files). */
-    int  sunday_day;
+    int  dayas_from;
+    int  dayas_until;
+    /* Which day's program it follows: 0 = Monday .. 6 = Sunday (only meaningful while dayas_until is set). */
+    int  dayas_day;
 } settings_t;
 
 #define FORECAST_AUTO   0
