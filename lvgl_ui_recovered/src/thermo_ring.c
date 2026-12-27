@@ -443,7 +443,10 @@ void thermo_ring_update(void) {
     } else if (toon_state.burner_on) {
         f = 1; col = COL_HEAT; scol = COL_HEAT; txt = tr("Verwarmen", "Heating");
         flame_col(COL_HEAT);
-        if (cold) { t = 1; snprintf(sub, sizeof sub, "%s", tr("en koud water", "and cold water")); }
+        if (toon_state.dhw_on) {                 /* both flags: the burner heats and hot water is asked: both icons */
+            t = 1; snprintf(sub, sizeof sub, "%s", tr("en warm water", "and hot water"));
+            tap_col(COL_HOTTAP);
+        } else if (cold) { t = 1; snprintf(sub, sizeof sub, "%s", tr("en koud water", "and cold water")); }
     } else if (toon_state.dhw_on) {
         t = 1; scol = COL_HOTTAP; txt = tr("Warm water", "Hot water");
         tap_col(COL_HOTTAP);
@@ -454,7 +457,7 @@ void thermo_ring_update(void) {
         txt = tr("Ketel rust", "Boiler idle");
     }
     if (f && toon_state.burner_on && !boxtalk_preheat_shown()) set_pct(g_flame_pc, mod); else show_icon(g_flame_pc, 0);
-    if (t && toon_state.dhw_on) set_pct(g_tap_pc, mod); else show_icon(g_tap_pc, 0);
+    if (t && toon_state.dhw_on && !toon_state.burner_on) set_pct(g_tap_pc, mod); else show_icon(g_tap_pc, 0);      /* one percentage: at the flame when both show */
     if (f && t && !toon_state.dhw_on) tap_col(COL_COLD);
     show_icon(g_flame, f); show_icon(g_tap, t); show_icon(g_cross, x);
     {   /* a long word takes the smaller font, so it fits between the buttons */

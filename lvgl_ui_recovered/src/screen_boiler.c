@@ -84,7 +84,8 @@ static void refresh(lv_timer_t * t) {
         f = 1; col = COL_PRE; txt = tr("Voorverwarmen", "Pre-heating"); desc = tr("De ketel warmt alvast op voor het volgende blok", "The boiler warms up ahead of the next block");
         lv_obj_set_style_img_recolor(st_icon_flame, lv_color_hex(COL_PRE), 0);
     } else if (toon_state.burner_on) {
-        f = 1; col = COL_HEAT; txt = tr("Verwarmen", "Heating"); desc = tr("De brander brandt voor de verwarming", "The burner fires for the heating");
+        f = 1; col = COL_HEAT; txt = tr("Verwarmen", "Heating"); desc = toon_state.dhw_on ? tr("De brander brandt voor de verwarming en het warme water", "The burner fires for the heating and the hot water")
+                                                                                       : tr("De brander brandt voor de verwarming", "The burner fires for the heating");
         lv_obj_set_style_img_recolor(st_icon_flame, lv_color_hex(COL_HEAT), 0);
     } else if (toon_state.dhw_on) {
         tp = 1; col = COL_HOTTAP; txt = tr("Warm water", "Hot water"); desc = tr("De ketel verwarmt water voor de kraan", "The boiler heats water for the tap");

@@ -757,6 +757,8 @@ static void mock_state(void) {
     if (getenv("SIM_MOD")) toon_state.modulation_level = (float)atof(getenv("SIM_MOD"));   /* e.g. SIM_OT=1 SIM_MOD=0 */
     if (getenv("SIM_NO_TEMP")) toon_state.indoor_temp = 0;   /* no room temperature yet ("--.-°C") */
     if (getenv("SIM_DHW")) toon_state.dhw_on = 1;   /* hot water being drawn (faucet + red drop on dim) */
+    if (getenv("SIM_BURNER")) toon_state.burner_on = atoi(getenv("SIM_BURNER"));   /* e.g. SIM_OT=1 SIM_BURNER=0 SIM_DHW=1: hot water with a modulation level */
+    if (getenv("SIM_OFFLINE")) toon_state.connected = 0;   /* the boiler does not answer */
     /* SIM_ZWAVE="uuid:name:node,uuid:name:node": this Toon's Z-Wave switches
      * (on), as hdrv_zwave lists them; SIM_ZWAVE_MASTER: the master's, as its
      * state frames bring them (shown in client mode). A rename lives in
@@ -822,7 +824,7 @@ static void mock_state(void) {
      * It counts as switched on (energy.h water_source asks water_enabled()). */
     if (getenv("SIM_WATER_LPM")) { hw_state.connected_water = 1; hw_state.water_lpm = (float)atof(getenv("SIM_WATER_LPM")); }
     if (getenv("SIM_WATER_M3"))  { hw_state.connected_water = 1; hw_state.water_total_m3 = (float)atof(getenv("SIM_WATER_M3")); }
-    if (getenv("SIM_WATER_LPM") || getenv("SIM_WATER_M3")) settings.enable_p1_water = 1;
+    if (getenv("SIM_WATER_LPM") || getenv("SIM_WATER_M3")) { settings.enable_p1_water = 1; settings.water_src = 1; }   /* water_choice(): a HomeWizard meter */
     /* SIM_WATER_SESSION_L=<litres>: litres of the current / last tap session (Water tile subtitle) */
     if (getenv("SIM_WATER_SESSION_L")) hw_state.water_session_l = (float)atof(getenv("SIM_WATER_SESSION_L"));
     /* SIM_WATER_ENECO="<L/h>,<litres today>[,<meter litres>]": Eneco's own
