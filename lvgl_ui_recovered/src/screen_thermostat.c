@@ -192,7 +192,9 @@ static void boost_apply(void * c) {
     (void)c;
     if (thermo_boost_active()) thermo_boost_stop(); else thermo_boost_start();
 }
-static void on_boost_stop(lv_event_t * e)  { (void)e; pin_gate(boost_apply, NULL); }
+static void holiday_stop_apply(void * c) { (void)c; thermo_holiday_stop(); }
+/* Stop on the bar: ends the holiday while one runs (the bar then is the holiday's), else the boost */
+static void on_boost_stop(lv_event_t * e)  { (void)e; pin_gate(thermo_holiday_active() ? holiday_stop_apply : boost_apply, NULL); }
 static void on_boost(lv_event_t * e) {
     (void)e;
     if (thermo_holiday_active() || thermo_boost_active()) return;       /* the holiday holds Away; Stop stops */
@@ -201,7 +203,16 @@ static void on_boost(lv_event_t * e) {
 
 static void paint_quick(void) {
     int boost = thermo_boost_active(), hol = thermo_holiday_active();
-    if (boost) {
+    if (hol) {          /* boost is not possible in a holiday: the bar says the holiday runs and has the Stop button */
+        struct tm tm; time_t u = (time_t)settings.holiday_until; localtime_r(&u, &tm);
+        ui_label_set_text_fmt(boost_l1, tr("Vakantie tot %d %s %02d:%02d", "Holiday until %d %s %02d:%02d"), tm.tm_mday, i18n_month_long(tm.tm_mon), tm.tm_hour, tm.tm_min);
+        ui_label_set_text(boost_l2, tr("Daarna weer het weekschema", "Then the week schedule again"));
+        ui_obj_add_flag(boost_tag, LV_OBJ_FLAG_HIDDEN);
+        ui_obj_clear_flag(boost_stop, LV_OBJ_FLAG_HIDDEN);
+        ui_obj_set_style_text_color(boost_l1, lv_color_hex(UI_AMBER), 0);
+        ui_obj_set_style_bg_color(boost_bar, lv_color_hex(UI_AMBER_BG), 0);
+        ui_obj_set_style_border_width(boost_bar, 2, 0);
+    } else if (boost) {
         struct tm tm; time_t u = (time_t)settings.boost_until; localtime_r(&u, &tm);
         ui_label_set_text_fmt(boost_l1, tr("Boost aan: %.1f\xC2\xB0 tot %02d:%02d", "Boost on: %.1f\xC2\xB0 to %02d:%02d"),
                               settings.boost_target_centi / 100.0, tm.tm_hour, tm.tm_min);
@@ -227,14 +238,8 @@ static void paint_quick(void) {
         ui_obj_set_style_bg_color(boost_bar, lv_color_hex(THEME_CARD_BG), 0);
         ui_obj_set_style_border_width(boost_bar, 0, 0);
     }
-    if (hol) {
-        struct tm tm; time_t u = (time_t)settings.holiday_until; localtime_r(&u, &tm);
-        ui_label_set_text_fmt(lbl_holiday, tr("Vakantie tot %d %s", "Holiday to %d %s"), tm.tm_mday, i18n_month_short(tm.tm_mon));
-        ui_obj_set_style_bg_color(btn_holiday, lv_color_hex(UI_AMBER_BG), 0);
-    } else {
-        ui_label_set_text(lbl_holiday, tr("Vakantie...", "Holiday..."));
-        ui_obj_set_style_bg_color(btn_holiday, lv_color_hex(TH_IDLE), 0);
-    }
+    /* the chip opens the vacation page: to start a holiday, or (while one runs) to change it; Stop is on the bar above */
+    ui_label_set_text(lbl_holiday, hol ? tr("Vakantie wijzigen...", "Change holiday...") : tr("Vakantie...", "Holiday..."));
 }
 #endif
 

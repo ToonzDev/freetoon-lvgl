@@ -19,7 +19,7 @@
 
 #define SP_MIN 60            /* 6.0 °C, in tenths (the happ's range) */
 #define SP_MAX 300           /* 30.0 °C */
-#define SWEEP  240           /* degrees of the ring; the open part (120) is at the bottom */
+#define SWEEP  260           /* degrees of the ring; the open part (100) is at the bottom */
 #define ADJ_SECONDS 3        /* the setpoint stays big this long after the last change */
 #define HOLD_SECONDS 5       /* our value stays until the thermostat follows */
 
@@ -52,6 +52,8 @@ static elem_t g_el[2];            /* 0 the room temperature, 1 the setpoint */
 static int g_top;                 /* which one is on top and big (the state we are in, or are going to) */
 static int g_from;                /* the one that was on top when a swap started */
 static int g_swapping;
+static int g_tw, g_by;            /* width between the - and + buttons; the height of their middle (from the middle of the ring) */
+static int g_state_big = 1, g_has_sub = -1;   /* the state text in the big or the small font; with or without the second line */
 static int g_dirty;               /* a text changed: place the parts again */
 static int g_yt, g_yb, g_cx;      /* centres of the top slot, the bottom slot, and the ring, in the root */
 static const int STEP_DESIGN[6]  = { 100, 72, 56, 44, 32, 22 };      /* design px of the font of each step (SF()) */
@@ -329,7 +331,8 @@ lv_obj_t * thermo_ring_create(lv_obj_t * parent, int d) {
     /* -/+ in the open bottom of the ring: the ring starts out of them (their middle is on the end of the ring), the state text between them */
     int bs = d * 21 / 100;
     int arc_r = d / 2 - aw / 2;
-    int bx = arc_r * 866 / 1000, by = arc_r / 2;
+    int half_gap = (360 - SWEEP) / 2;                              /* the - and + sit on the ends of the ring */
+    int bx = arc_r * lv_trigo_sin(half_gap) / 32767, by = arc_r * lv_trigo_sin(half_gap + 90) / 32767;
     {   /* The - and + buttons cover the two ends of the ring. The knob must stay at least 3/4 visible there: at the ends
          * of the range its middle is half its radius outside the button. The ring is longer than the range by that much
          * at both ends (the range of the arc is wider; the value is kept inside SP_MIN..SP_MAX in on_arc). */
@@ -343,17 +346,18 @@ lv_obj_t * thermo_ring_create(lv_obj_t * parent, int d) {
     lv_obj_t * pl = round_btn(g_root, bs, LV_SYMBOL_PLUS, 1);
     lv_obj_set_pos(mi, cx - bx - bs / 2, cy + by - bs / 2);
     lv_obj_set_pos(pl, cx + bx - bs / 2, cy + by - bs / 2);
+    /* the state text between them: on the line through the middle of the buttons (with a second line: the two around it) */
     int tw = 2 * (bx - bs / 2) - SX(8);
+    g_tw = tw; g_by = by;
     g_state = mk_label(g_root, SF(18), THEME_TEXT_DIM);
     lv_obj_set_width(g_state, tw);
     lv_label_set_long_mode(g_state, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(g_state, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(g_state, LV_ALIGN_CENTER, 0, d * 34 / 100 - SY(6));
     g_sub = mk_label(g_root, SF(12), THEME_TEXT_DIM);
     lv_obj_set_width(g_sub, tw);
     lv_label_set_long_mode(g_sub, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(g_sub, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(g_sub, LV_ALIGN_CENTER, 0, d * 34 / 100 + SY(14));
+    g_state_big = 1; g_has_sub = -1;
 
     thermo_ring_update();
     return g_root;
@@ -421,6 +425,17 @@ void thermo_ring_update(void) {
     if (t && toon_state.dhw_on) set_pct(g_tap_pc, mod); else show_icon(g_tap_pc, 0);
     if (f && t && !toon_state.dhw_on) tap_col(COL_COLD);
     show_icon(g_flame, f); show_icon(g_tap, t); show_icon(g_cross, x);
+    {   /* a long word takes the smaller font, so it fits between the buttons */
+        const lv_font_t * fb = SF(18);
+        int big = lv_txt_get_width(txt, (uint32_t)strlen(txt), fb, 0, LV_TEXT_FLAG_NONE) <= g_tw;
+        if (big != g_state_big) { g_state_big = big; lv_obj_set_style_text_font(g_state, big ? fb : SF(14), 0); }
+        int has_sub = sub[0] != 0;
+        if (has_sub != g_has_sub) {                 /* one line: on the line of the buttons; two lines: around it */
+            g_has_sub = has_sub;
+            lv_obj_align(g_state, LV_ALIGN_CENTER, 0, g_by - (has_sub ? SY(9) : 0));
+            lv_obj_align(g_sub, LV_ALIGN_CENTER, 0, g_by + SY(10));
+        }
+    }
     ui_label_set_text(g_state, txt);
     ui_obj_set_style_text_color(g_state, lv_color_hex(scol), 0);
     ui_label_set_text(g_sub, sub);
