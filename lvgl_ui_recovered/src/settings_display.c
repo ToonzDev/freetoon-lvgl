@@ -124,6 +124,10 @@ static void on_energy_nilm_change(lv_event_t * e) {
     settings.energy_nilm_label = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
+static void on_energy_tile_bars_change(lv_event_t * e) {
+    settings.energy_tile_bars = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();                       /* the Energy tile follows at its next refresh */
+}
 static void on_forecast_mode_change(lv_event_t * e) {
     int daily = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings.forecast_mode = daily ? FORECAST_DAILY : FORECAST_HOURLY;
@@ -768,6 +772,8 @@ static void disp_page_usage(lv_obj_t * pg, int W) {
                                settings.dim_bars_vertical, on_dim_bars_vertical_change, NULL, 0);
     ui_form_group_end(&g1);
     ui_form_t g2 = ui_form_group_begin(&f, 1, tr("ENERGIE-TEGEL", "ENERGY TILE"));
+    ui_form_toggle(&g2, 1, tr("Uurbalken in de Energie-tegel", "Hour bars in the Energy tile"),
+                   settings.energy_tile_bars, on_energy_tile_bars_change, NULL, 0);
     ui_form_toggle(&g2, 1, tr("Aan/uit-sprongen in het verbruik", "On/off jumps in the usage"),
                    settings.energy_nilm_label, on_energy_nilm_change, NULL, 0);
     ui_form_note(&g2, tr("De Energie-tegel laat even zien hoeveel het verbruik springt: ~120 W AAN of UIT.",

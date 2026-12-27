@@ -141,8 +141,17 @@ void et_tile_update(int slot_active) {
             }
         }
     }
-    hb_fit_below(chart, lbl_energy_w, lbl_energy_today, lbl_energy_gas, 36);   /* under the watts and the price, above the gas line */
-    hb_refresh(chart);
+    if (chart && !slot_active) {
+        /* Scherm > Verbruik > "Uurbalken in de Energie-tegel" (energy_tile_bars): off = no bars, the
+         * watts and the price stand alone (on a low tile the band sat right under the watts) */
+        if (settings.energy_tile_bars) {
+            if (lv_obj_has_flag(chart, LV_OBJ_FLAG_HIDDEN)) ui_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
+            hb_fit_below(chart, lbl_energy_w, lbl_energy_today, lbl_energy_gas, 36);   /* under the watts and the price, above the gas line */
+            hb_refresh(chart);
+        } else if (!lv_obj_has_flag(chart, LV_OBJ_FLAG_HIDDEN)) {
+            ui_obj_add_flag(chart, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
     /* NILM transient device label — visible for 10 s after a step-change event */
     if (lbl_nilm_event) {
         if (settings.energy_nilm_label && meter_state.nilm_event_ts &&
@@ -156,7 +165,7 @@ void et_tile_update(int slot_active) {
 }
 
 void et_slot_own(void) {
-    if (chart) ui_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
+    if (chart && settings.energy_tile_bars) ui_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_today) ui_obj_clear_flag(lbl_energy_today, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_gas) ui_obj_clear_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, g_energy_w_y);

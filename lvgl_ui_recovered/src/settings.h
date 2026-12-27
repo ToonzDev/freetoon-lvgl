@@ -641,6 +641,9 @@ typedef struct {
      * colour (the theme's), else 0x1000000 | 0xRRGGBB. theme_pick() in theme.h. Appended at the end. */
     int  temp_color;
     int  wx_temp_color;
+    /* Settings > Scherm > Verbruik > Energie-tegel: 1 = the hour bars of today behind the watts on the
+     * home Energy tile (tile_energy.c), 0 = none. Appended at the end. */
+    int  energy_tile_bars;
 } settings_t;
 
 #define FORECAST_AUTO   0

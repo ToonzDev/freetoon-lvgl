@@ -50,6 +50,7 @@ settings_t settings = {
     .show_dim_weather  = 1,
     .show_dim_waste    = 1,
     .show_dim_bars     = 1,
+    .energy_tile_bars  = 1,         /* the Energy tile's hour bars: on, as before */
     .show_dim_metrics  = 1,
     .radar_tile_mode = 2,           /* radar tile: animated when rain is expected */
     .radar_dim_mode = 0,            /* radar dim block: still */
@@ -309,6 +310,7 @@ void settings_load(void) {
         else if (strcmp(k, "dim_thin_font")     == 0) settings.dim_thin_font     = iv ? 1 : 0;
         else if (strcmp(k, "dim_fc_min")        == 0) settings.dim_fc_min        = iv ? 1 : 0;
         else if (strcmp(k, "energy_nilm_label") == 0) settings.energy_nilm_label = iv ? 1 : 0;
+        else if (strcmp(k, "energy_tile_bars")  == 0) settings.energy_tile_bars  = iv ? 1 : 0;
         else if (strcmp(k, "vent_homey")        == 0) settings.vent_homey        = iv ? 1 : 0;
         else if (strcmp(k, "vent_hy_low")       == 0) settings.vent_hy_low       = iv & 3;
         else if (strcmp(k, "vent_hy_high")      == 0) settings.vent_hy_high      = iv & 3;
@@ -1269,6 +1271,7 @@ static void settings_write_file(void) {
     fprintf(f, "dim_thin_font=%d\n",     settings.dim_thin_font);
     fprintf(f, "dim_fc_min=%d\n",        settings.dim_fc_min);
     fprintf(f, "energy_nilm_label=%d\n", settings.energy_nilm_label);
+    fprintf(f, "energy_tile_bars=%d\n",  settings.energy_tile_bars);
     fprintf(f, "vent_homey=%d\n",        settings.vent_homey);
     fprintf(f, "vent_hy_r1=%s\n",        settings.vent_hy_r1);
     fprintf(f, "vent_hy_r2=%s\n",        settings.vent_hy_r2);
