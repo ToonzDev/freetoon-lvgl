@@ -226,11 +226,11 @@ Tik op de temperatuur op het beginscherm.
 Hier zie je:
 - **De ring:** de kamertemperatuur groot, de gewenste temperatuur ("Streef") eronder. Sleep de knop of tik op **-** en **+** om de gewenste temperatuur te veranderen. Dan is het grote getal even de gewenste temperatuur (lichtblauw) en staat de kamertemperatuur eronder; na drie seconden is het weer zoals het was.
 - **De ketelstatus** bij de ring: een vlam met het percentage modulatie (verwarmen), een rode kraan (warm water), een blauwe kraan (er loopt koud water), "Voorverwarmen", "Ketel rust", of een rood kruis als de ketel niet antwoordt.
-- **Programma** (het weekschema loopt) of **Handmatig**, en daaronder de vier standen Comfort, Thuis, Slapen en Weg met hun temperatuur. Tik op een stand om hem te kiezen. Met het **potlood** verander je de temperatuur van die stand; **Behoud** laat hem staan, **Standaard van de Toon** zet hem terug.
-- **Boost +1.0° voor 1 uur:** tik voor uitleg en start. De boost is tijdelijk: na een uur gaat de Toon terug naar wat hij deed (het programma, een vastgehouden stand of je eigen temperatuur). **Stop** stopt hem eerder.
-- **Vakantie...** opent een kalender: kies de dag en het uur waarop je terug bent (tot 60 dagen vooruit). Tot die tijd staat de Toon op Weg, daarna volgt hij weer het programma.
+- **Programma** (het weekschema loopt) of **Handmatig**, en daaronder de vier standen Comfort, Thuis, Slapen en Weg met hun temperatuur. Tik op een stand om hem te kiezen. Met het **potlood** verander je de temperatuur van die stand; **Behoud** laat hem staan, **Opslaan** bewaart de nieuwe. In **Handmatig** zijn de standen grijs en doen ze niets; alleen het potlood werkt dan nog.
+- **Boost +1.0° voor 1 uur:** een tik start hem. De balk wordt oranje en zegt tot hoe laat de boost loopt en waar de Toon daarna naar terug gaat (het programma, een vastgehouden stand of je eigen temperatuur). **Stop** stopt hem eerder.
+- **Vakantie...** opent een kalender: kies de dag en het uur waarop je terug bent (tot maximaal 60 dagen vooruit). Tot die tijd staat de Toon op Weg, daarna volgt hij weer het programma.
 - **Ketel...** laat de waterdruk (groen in orde, oranje bijna te laag of wat hoog, rood te laag of te hoog), de aanvoer- en retourtemperatuur en wat de Toon aan de ketel vraagt. Met een OTGW staat er ook **Alle velden**.
-- **Weekschema:** de dag als balk met een streepje bij nu, de volgende wissel, en **Aanpassen** voor het weekschema.
+- **Weekschema:** de dag als balk met een streepje bij nu, de volgende wissel uit het schema ("Straks 23:00: Slapen 15.0°"), en **Aanpassen** voor het weekschema.
 
 Rechts staan drie snelknoppen:
 - **Boost +1°:** een uur lang een graad warmer, daarna weer wat de thermostaat deed.

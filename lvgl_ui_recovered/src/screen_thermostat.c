@@ -130,8 +130,8 @@ static lv_obj_t * pop_open(int w, int h) {
 
 /* ---- the pencil: the temperature of one stand ---- */
 static int pe_idx, pe_start, pe_val;                 /* centi-degrees */
-static lv_obj_t * pe_lbl, * pe_keep, * pe_save, * pe_def;
-static const int PE_DEFAULT[4] = { 2000, 1900, 1600, 1500 };   /* docs/API.md: what a Toon starts with */
+static lv_obj_t * pe_lbl, * pe_keep, * pe_save;
+static const int PE_DEFAULT[4] = { 2000, 1900, 1600, 1500 };   /* docs/API.md: what a Toon starts with; only when a stand's value is not known */
 
 static void pe_paint(void) {
     char b[40];
@@ -141,8 +141,6 @@ static void pe_paint(void) {
     lv_obj_set_style_bg_color(pe_save, lv_color_hex(changed ? UI_OK_BG : THEME_BTN_BG), 0);
     lv_obj_set_style_opa(pe_save, changed ? LV_OPA_COVER : LV_OPA_40, 0);
     if (changed) lv_obj_add_flag(pe_save, LV_OBJ_FLAG_CLICKABLE); else lv_obj_clear_flag(pe_save, LV_OBJ_FLAG_CLICKABLE);
-    if (pe_val != PE_DEFAULT[pe_idx]) lv_obj_clear_flag(pe_def, LV_OBJ_FLAG_HIDDEN);
-    else                              lv_obj_add_flag(pe_def, LV_OBJ_FLAG_HIDDEN);
 }
 static void on_pe_step(lv_event_t * e) {
     int d = (int)(intptr_t)lv_event_get_user_data(e);
@@ -151,7 +149,6 @@ static void on_pe_step(lv_event_t * e) {
     pe_val = v;
     pe_paint();
 }
-static void on_pe_default(lv_event_t * e) { (void)e; pe_val = PE_DEFAULT[pe_idx]; pe_paint(); }
 static void on_pe_save(lv_event_t * e) {
     (void)e;
     if (pe_val != pe_start) thermostat_set_state_value(pe_idx, pe_val);
@@ -162,23 +159,15 @@ static void on_pencil(lv_event_t * e) {
     int v = boxtalk_get_state_value(pe_idx);
     if (v < 500) v = PE_DEFAULT[pe_idx];
     pe_start = pe_val = v;
-    lv_obj_t * p = pop_open(460, 300);
+    lv_obj_t * p = pop_open(460, 250);
     lv_obj_t * t = pop_label(p, preset_name(pe_idx), SF(28), THEME_TEXT_HI);
     lv_obj_align(t, LV_ALIGN_TOP_MID, 0, MY(16));
-    lv_obj_t * h = pop_label(p, tr("Het weekschema gebruikt deze graden ook", "The schedule uses this temperature too"),
-                             SF(14), THEME_TEXT_DIM);
-    lv_obj_align(h, LV_ALIGN_TOP_MID, 0, MY(52));
     lv_obj_t * b = pop_btn(p, LV_SYMBOL_MINUS, MX(100), MY(86), THEME_BTN_ACCENT, on_pe_step, -50);
-    lv_obj_align(b, LV_ALIGN_TOP_LEFT, MX(30), MY(78));
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, MX(30), MY(64));
     b = pop_btn(p, LV_SYMBOL_PLUS, MX(100), MY(86), THEME_BTN_ACCENT, on_pe_step, 50);
-    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -MX(30), MY(78));
+    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -MX(30), MY(64));
     pe_lbl = pop_label(p, "", SF(48), THEME_TEXT_HI);
-    lv_obj_align(pe_lbl, LV_ALIGN_TOP_MID, 0, MY(98));
-    char d[64];
-    snprintf(d, sizeof d, tr("Standaard van de Toon: %d.%d\xC2\xB0", "Toon default: %d.%d\xC2\xB0"),
-             PE_DEFAULT[pe_idx] / 100, (PE_DEFAULT[pe_idx] / 10) % 10);
-    pe_def = pop_btn(p, d, MX(250), MY(34), THEME_BTN_BG, on_pe_default, 0);
-    lv_obj_align(pe_def, LV_ALIGN_TOP_MID, 0, MY(176));
+    lv_obj_align(pe_lbl, LV_ALIGN_TOP_MID, 0, MY(84));
     char k[40];
     snprintf(k, sizeof k, tr("Behoud %d.%d\xC2\xB0", "Keep %d.%d\xC2\xB0"), pe_start / 100, (pe_start / 10) % 10);
     pe_keep = pop_btn(p, k, MX(190), MY(56), THEME_BTN_BG, on_pop_close, 0);
@@ -196,45 +185,11 @@ static void boost_apply(void * c) {
     (void)c;
     if (thermo_boost_active()) thermo_boost_stop(); else thermo_boost_start();
 }
-static void on_boost_start(lv_event_t * e) { (void)e; pop_close(); pin_gate(boost_apply, NULL); }
 static void on_boost_stop(lv_event_t * e)  { (void)e; pin_gate(boost_apply, NULL); }
-
-/* "what happens after": the same choice thermo_boost_stop() makes */
-static void back_text(char * out, size_t n) {
-    int ps = toon_state.program_state, p = toon_state.active_state;
-    if (ps == PROG_MANUAL)
-        snprintf(out, n, tr("je eigen temperatuur (%.1f\xC2\xB0)", "your own temperature (%.1f\xC2\xB0)"), (double)toon_state.setpoint);
-    else if (ps == PROG_LOCKEDBASE && p >= 0 && p <= 3)
-        snprintf(out, n, tr("de vastgehouden stand (%s)", "the held mode (%s)"), preset_name(p));
-    else
-        snprintf(out, n, "%s", tr("het Programma", "the Programme"));
-}
 static void on_boost(lv_event_t * e) {
     (void)e;
     if (thermo_holiday_active() || thermo_boost_active()) return;       /* the holiday holds Away; Stop stops */
-    float now_sp = toon_state.setpoint;
-    char l[5][120], back[80], hm[8];
-    time_t end = time(NULL) + 3600; struct tm tm; localtime_r(&end, &tm);
-    snprintf(hm, sizeof hm, "%02d:%02d", tm.tm_hour, tm.tm_min);
-    back_text(back, sizeof back);
-    snprintf(l[0], sizeof l[0], "%s", tr("Zet de temperatuur 1.0\xC2\xB0 hoger, voor 1 uur.", "Raises the temperature by 1.0\xC2\xB0 for 1 hour."));
-    snprintf(l[1], sizeof l[1], tr("Nu: %.1f\xC2\xB0. Met boost: %.1f\xC2\xB0.", "Now: %.1f\xC2\xB0. With boost: %.1f\xC2\xB0."), (double)now_sp, (double)now_sp + 1.0);
-    snprintf(l[2], sizeof l[2], tr("Stopt om %s, of eerder met Stop.", "Ends at %s, or earlier with Stop."), hm);
-    snprintf(l[3], sizeof l[3], tr("Daarna gaat de Toon terug naar %s.", "Then the Toon goes back to %s."), back);
-    snprintf(l[4], sizeof l[4], "%s", tr("Verander je zelf de temperatuur, dan blijft die staan.", "If you change the temperature yourself, it stays."));
-    lv_obj_t * p = pop_open(560, 330);
-    lv_obj_t * t = pop_label(p, tr("Boost: een uur warmer", "Boost: one hour warmer"), SF(28), THEME_TEXT_HI);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, MX(28), MY(18));
-    for (int i = 0; i < 5; i++) {
-        lv_obj_t * x = pop_label(p, l[i], SF(18), i < 4 ? THEME_TEXT_HI : THEME_TEXT_DIM);
-        lv_label_set_long_mode(x, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(x, MX(504));
-        lv_obj_align(x, LV_ALIGN_TOP_LEFT, MX(28), MY(70 + i * 32));
-    }
-    lv_obj_t * b = pop_btn(p, tr("Terug", "Back"), MX(230), MY(56), THEME_BTN_BG, on_pop_close, 0);
-    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, MX(28), -MY(22));
-    b = pop_btn(p, tr("Start boost", "Start boost"), MX(230), MY(56), UI_AMBER_BG, on_boost_start, 0);
-    lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -MX(28), -MY(22));
+    pin_gate(boost_apply, NULL);                                        /* starts; the bar then says what happens */
 }
 
 static void paint_quick(void) {
@@ -258,7 +213,7 @@ static void paint_quick(void) {
     } else {
         ui_label_set_text(boost_l1, tr("Boost +1.0\xC2\xB0 voor 1 uur", "Boost +1.0\xC2\xB0 for 1 hour"));
         ui_label_set_text(boost_l2, hol ? tr("Niet tijdens de vakantie", "Not during the holiday")
-                                        : tr("Tik voor uitleg en start", "Tap for details and start"));
+                                        : tr("Tik om te starten, stopt na 1 uur", "Tap to start, ends after 1 hour"));
         ui_obj_clear_flag(boost_tag, LV_OBJ_FLAG_HIDDEN);
         ui_obj_add_flag(boost_stop, LV_OBJ_FLAG_HIDDEN);
         ui_obj_set_style_text_color(boost_l1, lv_color_hex(hol ? THEME_TEXT_MUTED : THEME_TEXT_HI), 0);
@@ -317,6 +272,32 @@ static void wk_build(const struct tm * tm) {
     wk_minute = -1;
 }
 
+/* The next switch point of the week program after now: "Straks 23:00: Slapen 15.0", "Morgen 07:00: Thuis 19.5", "Ma 07:00: ..." */
+static const char * next_switch_text(char * out, size_t n, time_t now, const struct tm * tn) {
+    if (schedule_count <= 0) { snprintf(out, n, "%s", tr("Nog geen weekschema", "No week schedule yet")); return out; }
+    const int week = 7 * 1440;
+    int nowm = ((tn->tm_wday + 6) % 7) * 1440 + tn->tm_hour * 60 + tn->tm_min, best = week + 1, bi = -1;
+    for (int i = 0; i < schedule_count; i++) {
+        const schedule_entry_t * e = &schedule_entries[i];
+        int d = e->start_day * 1440 + e->start_hour * 60 + e->start_min - nowm;
+        if (d <= 0) d += week;
+        if (d < best) { best = d; bi = i; }
+    }
+    if (bi < 0) { out[0] = 0; return out; }
+    const schedule_entry_t * e = &schedule_entries[bi];
+    time_t when = now - tn->tm_sec + (time_t)best * 60;
+    struct tm tw; localtime_r(&when, &tw);
+    int v = boxtalk_get_state_value(e->target_state);
+    char t[24] = "";
+    if (v >= 500) snprintf(t, sizeof t, " %d.%d\xC2\xB0", v / 100, (v / 10) % 10);
+    char day[16];
+    if (tw.tm_yday == tn->tm_yday && tw.tm_year == tn->tm_year) snprintf(day, sizeof day, "%s", tr("Straks", "Next"));
+    else if (best < 2 * 1440 && tw.tm_wday == (tn->tm_wday + 1) % 7) snprintf(day, sizeof day, "%s", tr("Morgen", "Tomorrow"));
+    else snprintf(day, sizeof day, "%s", schedule_day_short((tw.tm_wday + 6) % 7));
+    snprintf(out, n, "%s %02d:%02d: %s%s", day, tw.tm_hour, tw.tm_min, preset_name(e->target_state), t);
+    return out;
+}
+
 static void wk_update(void) {
     time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
     unsigned sig = schedule_signature();
@@ -327,14 +308,8 @@ static void wk_update(void) {
         lv_coord_t W = MX(286);
         lv_obj_set_pos(wk_now, W * min / 1440 - 1, -MY(6));
     }
-    if (toon_state.next_time > now && toon_state.next_setpoint > 0) {
-        struct tm nt; time_t t = (time_t)toon_state.next_time; localtime_r(&t, &nt);
-        ui_label_set_text_fmt(wk_next, tr("Straks %02d:%02d: %.1f\xC2\xB0", "Next %02d:%02d: %.1f\xC2\xB0"),
-                              nt.tm_hour, nt.tm_min, (double)toon_state.next_setpoint);
-    } else {
-        ui_label_set_text(wk_next, schedule_count > 0 ? tr("Geen wissel meer", "No more switches")
-                                                      : tr("Nog geen weekschema", "No week schedule yet"));
-    }
+    char nx[64];
+    ui_label_set_text(wk_next, next_switch_text(nx, sizeof nx, now, &tm));
 }
 
 /* ---------------------------------------------------------------- refresh */
@@ -376,13 +351,17 @@ static void refresh_body(void) {
         ui_obj_set_style_bg_color(btn_mode[i], lv_color_hex(act ? TH_SELECTED : TH_IDLE), 0);
         ui_obj_set_style_text_color(lv_obj_get_child(btn_mode[i], 0), lv_color_hex(act ? 0xffffff : TH_TEXT_IDLE), 0);
     }
+    /* Handmatig: the stands do not apply (the Toon holds a temperature), so they are grey and take no tap.
+     * The pencil of each stand stays: it edits the stand's temperature, whatever the mode. */
+    int manual = !on_schedule;
     for (int i = 0; i < 4; i++) {
-        int act = i == preset;
+        int act = !manual && i == preset;
         ui_obj_set_style_border_width(row_btn[i], act ? 2 : 0, 0);
-        ui_obj_set_style_bg_color(row_btn[i], lv_color_hex(act ? TH_SELECTED : TH_IDLE), 0);
+        ui_obj_set_style_bg_color(row_btn[i], lv_color_hex(act ? TH_SELECTED : manual ? THEME_ROW_BG : TH_IDLE), 0);
         lv_obj_t * nm = lv_obj_get_child(row_btn[i], 1);
-        ui_obj_set_style_text_color(nm, lv_color_hex(act ? 0xffffff : (settings.home_light_mode ? 0x1e2838 : THEME_TEXT_HI)), 0);
-        ui_obj_set_style_text_color(row_temp[i], lv_color_hex(act ? 0xffffff : TH_TEXT_IDLE), 0);
+        ui_obj_set_style_text_color(nm, lv_color_hex(act ? 0xffffff : manual ? THEME_TEXT_MUTED : (settings.home_light_mode ? 0x1e2838 : THEME_TEXT_HI)), 0);
+        ui_obj_set_style_text_color(row_temp[i], lv_color_hex(act ? 0xffffff : manual ? THEME_TEXT_MUTED : TH_TEXT_IDLE), 0);
+        if (manual) ui_obj_clear_flag(row_btn[i], LV_OBJ_FLAG_CLICKABLE); else ui_obj_add_flag(row_btn[i], LV_OBJ_FLAG_CLICKABLE);
         int v = boxtalk_get_state_value(i);
         if (v >= 500) ui_label_set_text_fmt(row_temp[i], "%d.%d\xC2\xB0", v / 100, (v / 10) % 10);
         else          ui_label_set_text(row_temp[i], "--");
@@ -447,8 +426,8 @@ lv_obj_t * screen_thermostat_create(void) {
 
     /* ring: left, under the header */
     int d = MY(250);
-    lv_obj_t * ring = thermo_ring_create(scr_root, d);
-    lv_obj_set_pos(ring, MX(250) - d / 2, MY(64));
+    lv_obj_t * ring = thermo_ring_create(scr_root, d);       /* a little larger than the ring: the knob stays whole */
+    lv_obj_set_pos(ring, MX(250) - lv_obj_get_width(ring) / 2, MY(64) + d / 2 - lv_obj_get_height(ring) / 2);
 
     /* right card: mode buttons and the four stands */
     card_obj(scr_root, 462, 76, 314, 286, THEME_CARD_BG);
@@ -499,21 +478,22 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_label_set_text(wt, tr("WEEKSCHEMA", "WEEK SCHEDULE"));
     lv_obj_set_style_text_font(wt, SF(12), 0);
     lv_obj_set_style_text_color(wt, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_align(wt, LV_ALIGN_TOP_LEFT, MX(14), MY(8));
+    lv_obj_align(wt, LV_ALIGN_TOP_LEFT, MX(14), MY(14));
     wk_strip = lv_obj_create(wk);
     lv_obj_remove_style_all(wk_strip);
     lv_obj_set_size(wk_strip, MX(286), MY(14));
-    lv_obj_align(wk_strip, LV_ALIGN_TOP_LEFT, MX(14), MY(32));
+    lv_obj_align(wk_strip, LV_ALIGN_TOP_LEFT, MX(14), MY(46));
     lv_obj_clear_flag(wk_strip, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     wk_now = NULL;
     wk_next = lv_label_create(wk);
     lv_label_set_text(wk_next, "");
     lv_obj_set_style_text_font(wk_next, SF(14), 0);
     lv_obj_set_style_text_color(wk_next, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_align(wk_next, LV_ALIGN_BOTTOM_LEFT, MX(14), -MY(18));
+    lv_obj_align(wk_next, LV_ALIGN_BOTTOM_LEFT, MX(14), -MY(7));
     lv_obj_t * wb = lv_btn_create(wk);
-    lv_obj_set_size(wb, MX(116), MY(36));
-    lv_obj_align(wb, LV_ALIGN_BOTTOM_RIGHT, -MX(10), -MY(6));
+    lv_obj_set_size(wb, MX(116), MY(34));
+    lv_obj_align(wb, LV_ALIGN_TOP_RIGHT, -MX(10), MY(6));
+    lv_obj_set_ext_click_area(wb, 6);
     lv_obj_set_style_radius(wb, 10, 0);
     lv_obj_set_style_shadow_width(wb, 0, 0);
     lv_obj_set_style_bg_color(wb, lv_color_hex(0x3377ccu), 0);

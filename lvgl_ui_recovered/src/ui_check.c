@@ -14,6 +14,9 @@
  *   OFFSCR    the text lies partly outside the screen
  *   TIGHT     the text leaves less than 12 px (both sides together) inside its button
  *   NOGLYPH   the font has no glyph for a character of the text (drawn as an empty box)
+ *   KNOBCUT   the knob of a dial (lv_arc) is partly outside a parent that clips it, or outside the screen:
+ *             the knob is no longer a full circle (a dial's top knob was cut flat, 27 Dec 2026)
+ *   BTNCUT    a round button (radius >= half its size) is partly outside a parent that clips it
  *
  * Text is measured with the real font, so it is only as good as the sim.
  * Objects inside a scrolled list are skipped for OUTSIDE/OFFSCR: a row that
@@ -23,6 +26,8 @@
 #include <string.h>
 #include "lvgl/lvgl.h"
 #include "lvgl/src/widgets/lv_label.h"
+#include "lvgl/src/widgets/lv_arc.h"
+#include <math.h>
 #include "display.h"
 
 #define MAXL 768
@@ -40,6 +45,8 @@ static lab_t labs[MAXL];
 static int   n_labs;
 static lv_obj_t * btns[MAXL];
 static int   n_btns;
+static lv_obj_t * arcs[64];
+static int   n_arcs;
 static int   n_found;
 static const char * g_name;
 
@@ -181,10 +188,56 @@ static void collect(lv_obj_t * o)
         }
     } else if (lv_obj_check_type(o, &lv_btn_class) && n_btns < MAXL) {
         btns[n_btns++] = o;
+    } else if (lv_obj_check_type(o, &lv_arc_class) && n_arcs < 64) {
+        arcs[n_arcs++] = o;
     }
 children:;
     uint32_t n = lv_obj_get_child_cnt(o);
     for (uint32_t i = 0; i < n; i++) collect(lv_obj_get_child(o, i));
+}
+
+/* 1 when the area lies inside every ancestor that clips its children (and the screen). A scrolling
+ * ancestor is skipped: what is half out of view there is normal. */
+static int inside_clips(lv_obj_t * o, const lv_area_t * a)
+{
+    for (lv_obj_t * p = lv_obj_get_parent(o); p; p = lv_obj_get_parent(p)) {
+        if (lv_obj_has_flag(p, LV_OBJ_FLAG_OVERFLOW_VISIBLE)) continue;
+        if (lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE) &&
+            (lv_obj_get_scroll_top(p) > 0 || lv_obj_get_scroll_bottom(p) > 0 ||
+             lv_obj_get_scroll_left(p) > 0 || lv_obj_get_scroll_right(p) > 0)) return 1;
+        lv_area_t pa; lv_obj_get_coords(p, &pa);
+        if (a->x1 < pa.x1 || a->x2 > pa.x2 || a->y1 < pa.y1 || a->y2 > pa.y2) return 0;
+    }
+    return 1;
+}
+
+/* The knob of a dial and the round buttons must be whole circles: not cut by a parent. */
+static void check_round(void)
+{
+    for (int i = 0; i < n_arcs; i++) {
+        lv_obj_t * o = arcs[i];
+        if (lv_obj_get_style_bg_opa(o, LV_PART_KNOB) == LV_OPA_TRANSP) continue;       /* no knob */
+        lv_area_t c; lv_obj_get_coords(o, &c);
+        lv_coord_t w = lv_area_get_width(&c), h = lv_area_get_height(&c);
+        lv_coord_t aw = lv_obj_get_style_arc_width(o, LV_PART_INDICATOR);
+        lv_coord_t kp = lv_obj_get_style_pad_left(o, LV_PART_KNOB);
+        double r = (w < h ? w : h) / 2.0 - aw / 2.0;                  /* the knob's path */
+        lv_arc_t * a = (lv_arc_t *)o;
+        double ang = ((int)a->rotation + (int)a->indic_angle_end) * 3.14159265358979 / 180.0;
+        double kx = c.x1 + w / 2.0 + r * cos(ang), ky = c.y1 + h / 2.0 + r * sin(ang);
+        double half = aw / 2.0 + kp;
+        lv_area_t k = { (lv_coord_t)(kx - half), (lv_coord_t)(ky - half), (lv_coord_t)(kx + half), (lv_coord_t)(ky + half) };
+        lv_area_t scr = { 0, 0, DISP_HOR - 1, DISP_VER - 1 };
+        if (!inside_clips(o, &k) || k.x1 < scr.x1 || k.x2 > scr.x2 || k.y1 < scr.y1 || k.y2 > scr.y2)
+            report("KNOBCUT", o, &k, "the knob is cut off: it is not a whole circle");
+    }
+    for (int i = 0; i < n_btns; i++) {
+        lv_obj_t * b = btns[i];
+        lv_area_t c; lv_obj_get_coords(b, &c);
+        lv_coord_t w = lv_area_get_width(&c), h = lv_area_get_height(&c);
+        if (lv_obj_get_style_radius(b, LV_PART_MAIN) < (w < h ? w : h) / 2) continue;   /* not a round one */
+        if (!inside_clips(b, &c)) report("BTNCUT", b, &c, "a round button is cut off by its parent");
+    }
 }
 
 static int inter(const lv_area_t * a, const lv_area_t * b, lv_area_t * r)
@@ -194,9 +247,11 @@ static int inter(const lv_area_t * a, const lv_area_t * b, lv_area_t * r)
 
 int ui_check_run(lv_obj_t * root, const char * name)
 {
-    g_name = name; n_labs = 0; n_btns = 0; n_found = 0;
+    g_name = name; n_labs = 0; n_btns = 0; n_arcs = 0; n_found = 0;
     lv_obj_update_layout(root);
     collect(root);
+
+    check_round();
 
     lv_area_t scr = { 0, 0, DISP_HOR - 1, DISP_VER - 1 };
 

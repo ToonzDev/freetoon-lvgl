@@ -4,9 +4,6 @@
 # fix the finding and delete its line. Adding a line needs a reason in the PR text.
 # Lines are in the form  [check] <screen> <KIND> "<text>"   (text as the checker prints it).
 
-# Thermostat full screen: the text box of the big temperature reaches 3 px into the box of
-# "Ketel rust" below it (the label sits at 0.8 of the font's line height + 18 px). The digits
-# end well above the label, the ink does not touch (looked at on Toon 1, 11 Dec 2026).
-# Same case as the dim screens. The extreme data mode shows it with "30.5": see
-# ui_check_allow_extreme.txt.
-[check] thermostat OVERLAP "20.0"
+# The lights drawer handle on the stock home sticks out of the left screen edge on purpose (the
+# half-round tab you pull open): a round button that the screen cuts. Not a dial or a normal button.
+[check] home_stock BTNCUT ""

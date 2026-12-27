@@ -20,7 +20,8 @@
 
 #include "lvgl.h"
 
-/* A ring of d x d px (device pixels) on `parent`; the caller positions the returned object. */
+/* A ring of d x d px (device pixels) on `parent`. The returned object is a little larger than the ring (a margin
+ * all round, so the knob is a whole circle); the caller centres it on the spot where the ring should be. */
 lv_obj_t * thermo_ring_create(lv_obj_t * parent, int d);
 
 /* Bring the ring up to date with toon_state; call about twice a second. */

@@ -216,7 +216,7 @@ lv_obj_t * screen_vacation_create(void) {
     for (int i = 0; i < 42; i++)
         cell[i] = mk_btn(scr_root, 26 + (i % 7) * 60, 140 + (i / 7) * 52, 56, 46, THEME_BTN_BG, "", SF(18), on_cell, i, &cell_lbl[i]);
     lv_obj_t * leg = mk_label(scr_root, SF(12), THEME_TEXT_DIM);
-    lv_label_set_text(leg, tr("Blauw: de Toon is weg. Tot 60 dagen vooruit.", "Blue: the Toon is away. Up to 60 days ahead."));
+    lv_label_set_text(leg, tr("Vakantie is tot maximaal 60 dagen vooruit", "A holiday is up to 60 days ahead at most"));
     lv_obj_align(leg, LV_ALIGN_BOTTOM_LEFT, MX(24), -MY(6));
 
     /* the right side: the return time */

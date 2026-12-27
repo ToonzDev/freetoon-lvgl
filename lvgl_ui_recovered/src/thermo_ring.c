@@ -142,17 +142,18 @@ static lv_obj_t * mk_label(lv_obj_t * par, const lv_font_t * f, uint32_t col) {
 lv_obj_t * thermo_ring_create(lv_obj_t * parent, int d) {
     g_d = d;
     g_drag = 0; g_adj_until = 0; g_hold_until = 0; g_col = 0xffffffff; g_fcol = g_tcol = 0; g_bigtxt[0] = 0;
+    int aw = d >= 300 ? 20 : 16;                              /* ring width */
+    int m = aw / 3 + 8;                                       /* room around the ring for the knob (it is wider than the ring) and its shadow */
     g_root = lv_obj_create(parent);
     lv_obj_remove_style_all(g_root);
-    lv_obj_set_size(g_root, d, d);
+    lv_obj_set_size(g_root, d + 2 * m, d + 2 * m);
     lv_obj_clear_flag(g_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(g_root, on_delete, LV_EVENT_DELETE, NULL);
-    int cx = d / 2, cy = d / 2;
-    int aw = d >= 300 ? 20 : 16;                              /* ring width */
+    int cx = d / 2 + m, cy = d / 2 + m;
 
     g_arc = lv_arc_create(g_root);
     lv_obj_set_size(g_arc, d, d);
-    lv_obj_set_pos(g_arc, 0, 0);
+    lv_obj_set_pos(g_arc, m, m);
     lv_arc_set_rotation(g_arc, 90 + (360 - SWEEP) / 2);       /* the gap at the bottom */
     lv_arc_set_bg_angles(g_arc, 0, SWEEP);
     lv_arc_set_range(g_arc, SP_MIN, SP_MAX);
