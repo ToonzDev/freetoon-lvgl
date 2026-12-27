@@ -32,6 +32,7 @@
 #include "stats_curve.h"   /* Nu as a day curve (#136) */
 #include "energy_check.h"  /* Grafiek nakijken, the night check's line */
 #include "ui_form.h"       /* the standard button */
+#include "stats_degday.h"  /* Gas > Per graaddag */
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -393,12 +394,17 @@ static void on_meter_open(lv_event_t * e) {
 static void on_prices_open(lv_event_t * e) { (void)e; ui_push_owned(screen_prices_create()); }
 
 /* The X: close the open dialogs first, then the page closes as usual. */
+static void dd_help_close(void);        /* Per graaddag, screen_stats_dd.inc */
+static int  dd_mode(void);
+static void dd_tooltip(int b, char * buf, size_t sz);
+
 static int close_hook(void * u) {
     (void)u;
     close_rate_modal();
     meter_modal_close();
     hide_tooltip();
     energy_popup_close_all();       /* Grafiek nakijken / herstellen: the page stays alive, its popups must not */
+    dd_help_close();
     return 0;
 }
 
@@ -411,6 +417,7 @@ static int    g_unit_wh = 0;   /* plug bars shown in Wh (tiny kWh values) */
 static char   g_bar_label[64][8];
 static int    g_bar_count = 0;
 static int    g_y_scale = 1;
+static int    g_dd_running = -1;      /* Per graaddag > Winters: the bar of the running winter (transparent) */
 
 /* Teruglevering (Elektriciteit tab): the P1 return-delivery counters
  * (elec_quantity_nt/lt_produ, "Nu" = elec_produ_flow), one value per import
@@ -472,11 +479,13 @@ static void show_tooltip(int b, int bar_screen_x, int bar_screen_y) {
     if (b < 0 || b >= g_bar_count || !scr_root || !chart) return;
 
     const metric_t * m = &metrics[selected_metric];
-    int show_euro = settings.stats_show_euro && metric_has_euro();
+    int show_euro = settings.stats_show_euro && metric_has_euro() && !dd_mode();
     char buf[112];
     double val = g_bar_val[b];
 
-    if (selected_period == PERIOD_THISYEAR) {
+    if (dd_mode()) {
+        dd_tooltip(b, buf, sizeof buf);
+    } else if (selected_period == PERIOD_THISYEAR) {
         /* "mrt • 2026: 312 kWh" + "2025: 340 kWh", or the forecast */
         char a[32], p[32];
         yr_fmt(a, sizeof a, b == g_yr_cm || g_yr_cm < 0 || b < g_yr_cm ? g_yr_cur[b] : g_yr_fc[b]);
@@ -628,6 +637,15 @@ static void on_chart_click(lv_event_t * e) {
     show_tooltip(best_b, coords.x1 + best_pt.x, coords.y1 + best_pt.y);
 }
 
+/* The colour key above the chart ("2026 t.o.v. 2025") in the colours of the bars. As text on the light theme those are
+ * too pale (orange, yellow, light grey): there a darker shade of the same colour. */
+static unsigned key_col_cur(void) {
+    static const uint32_t dark[4] = { 0x6d28d9, 0x854d0e, 0xb0450a, 0x0369a1 };    /* Elektriciteit, Zon, Gas, Water */
+    int m = selected_metric;
+    return (settings.home_light_mode && m >= 0 && m < 4 ? dark[m] : metrics[m].color) & 0xffffff;
+}
+static unsigned key_col_prev(void) { return settings.home_light_mode ? 0x55657a : YR_PREV_COLOR; }
+
 static void update_nav_range_label(long start_t, long end_t) {
     if (!lbl_nav_range) return;
     char buf[96] = "";
@@ -683,8 +701,8 @@ static void update_nav_range_label(long start_t, long end_t) {
             /* the colour key: the year in the metric colour, the year before grey */
             if (g_yr_any_prev)
                 snprintf(buf, sizeof(buf), tr("#%06x %d#  t.o.v.  #%06x %d#%s", "#%06x %d#  vs  #%06x %d#%s"),
-                         (unsigned)(metrics[selected_metric].color & 0xffffff), g_yr_year,
-                         (unsigned)(YR_PREV_COLOR & 0xffffff), g_yr_year - 1,
+                         key_col_cur(), g_yr_year,
+                         key_col_prev(), g_yr_year - 1,
                          g_yr_cm >= 0 ? tr("   (transparant = verwachting)", "   (transparent = forecast)") : "");
             else
                 snprintf(buf, sizeof(buf), "%d", g_yr_year);
@@ -1171,8 +1189,9 @@ static void style_period_tab(int i, int sel) {
     lv_obj_t * lbl = lv_obj_get_child(tab_period_btns[i], 0);
     if (lbl) lv_obj_set_style_text_color(lbl, lv_color_hex(sel ? 0xffffff : THEME_TEXT_HI), 0);
     /* "Dit jaar" needs a year of meter history: not for CV bar / plugs */
-    if (i == PERIOD_THISYEAR)
-        lv_obj_set_style_opa(tab_period_btns[i], metric_has_year() ? LV_OPA_COVER : LV_OPA_40, 0);
+    int can = i != PERIOD_THISYEAR || metric_has_year();
+    if (dd_mode()) can = i == PERIOD_THISYEAR || i == PERIOD_YEARS;     /* a day or a week says too little */
+    lv_obj_set_style_opa(tab_period_btns[i], can ? LV_OPA_COVER : LV_OPA_40, 0);
 }
 
 /* Diff a cumulative series in place to per-sample usage deltas (Wh / litres).
@@ -1301,7 +1320,8 @@ static void chart_draw_event_cb(lv_event_t * e) {
             /* a 0 value is an empty slot, not a hairline bar (lv_chart
              * reuses one rect descriptor for all bars: set it every time) */
             if (dsc->rect_dsc)
-                dsc->rect_dsc->bg_opa = dsc->value <= 0 ? LV_OPA_TRANSP : LV_OPA_COVER;
+                dsc->rect_dsc->bg_opa = dsc->value <= 0 ? LV_OPA_TRANSP
+                                      : (int)dsc->id == g_dd_running ? LV_OPA_40 : LV_OPA_COVER;
         } else if (g_exp_have && dsc->id < (uint32_t)g_bar_count && g_exp_val[dsc->id] > 0) {
             lv_coord_t ev = (lv_coord_t)(g_exp_val[dsc->id] * g_y_scale + 0.5);
             lv_area_t a = *dsc->draw_area;
@@ -1327,7 +1347,7 @@ static void chart_draw_event_cb(lv_event_t * e) {
     }
     if (dsc->part == LV_PART_TICKS && dsc->type == LV_CHART_DRAW_PART_TICK_LABEL && dsc->id == LV_CHART_AXIS_PRIMARY_Y) {
         if (dsc->text) {
-            int show_euro = settings.stats_show_euro && metric_has_euro();
+            int show_euro = settings.stats_show_euro && metric_has_euro() && !dd_mode();
             if (show_euro) {
                 if (dsc->value == 0) {
                     lv_snprintf(dsc->text, dsc->text_length, "€0");
@@ -1351,6 +1371,8 @@ static void chart_draw_event_cb(lv_event_t * e) {
             } else {
                 if (dsc->value == 0) {
                     lv_snprintf(dsc->text, dsc->text_length, "0");
+                } else if (g_y_scale == 1000) {      /* Per graaddag, a house with little gas */
+                    lv_snprintf(dsc->text, dsc->text_length, "%.2f", (float)dsc->value / 1000.0f);
                 } else if (g_y_scale == 100) {
                     float v = (float)dsc->value / 100.0f;
                     if ((dsc->value % 100) == 0)
@@ -1972,8 +1994,10 @@ static int  g_price_news = 0;
 static long g_price_redraw = 0;
 static lv_timer_t * g_price_timer = NULL;
 static void on_price_news(void) { g_price_news = 1; }
+static void dd_tick(void);
 static void price_timer_cb(lv_timer_t * t) {
     (void)t;
+    dd_tick();
     if (!g_price_news || !scr_root || lv_scr_act() != scr_root) return;
     if (!ep_dynamic_any()) { g_price_news = 0; return; }
     long now = (long)time(NULL);
@@ -2123,6 +2147,7 @@ static void render_year(void) {
             if (k == 2) g_yr_have_cur[k] = 0;   /* no data */
             if (k == 6) g_yr_cur[k] = 0;        /* a real 0 */
         }
+        g_yr_any_prev = 1;
     }
 #endif
     for (int k = 0; k < 12; k++) g_yr_fc[k] = 0;
@@ -2330,8 +2355,12 @@ static void on_line_toggle(lv_event_t * e) {
     reload_and_render();
 }
 
+#include "screen_stats_dd.inc"
+
 static void reload_and_render(void) {
     hide_tooltip();
+    dd_layout();
+    if (dd_mode()) { dd_render(); return; }
     line_button_sync();
     if (curve_mode()) {
         render_curve();
@@ -2360,10 +2389,7 @@ static void reload_and_render(void) {
         lv_chart_set_series_color(chart, cs, lv_color_hex(YR_PREV_COLOR));
         lv_chart_set_series_color(chart, g_cs_cur, lv_color_hex(metrics[selected_metric].color));
         render_year();
-        if (btn_mode_uom && btn_mode_euro) {
-            lv_obj_set_style_bg_color(btn_mode_uom, lv_color_hex(settings.stats_show_euro ? THEME_BTN_BG : THEME_ACCENT_BLUE), 0);
-            lv_obj_set_style_bg_color(btn_mode_euro, lv_color_hex(settings.stats_show_euro ? THEME_ACCENT_BLUE : THEME_BTN_BG), 0);
-        }
+        mode_buttons_style();
         update_rate_labels();
         return;
     }
@@ -2393,15 +2419,7 @@ static void reload_and_render(void) {
     render_chart();
     update_legend();
 
-    if (btn_mode_uom && btn_mode_euro) {
-        if (settings.stats_show_euro) {
-            lv_obj_set_style_bg_color(btn_mode_uom, lv_color_hex(THEME_BTN_BG), 0);
-            lv_obj_set_style_bg_color(btn_mode_euro, lv_color_hex(THEME_ACCENT_BLUE), 0);
-        } else {
-            lv_obj_set_style_bg_color(btn_mode_uom, lv_color_hex(THEME_ACCENT_BLUE), 0);
-            lv_obj_set_style_bg_color(btn_mode_euro, lv_color_hex(THEME_BTN_BG), 0);
-        }
-    }
+    mode_buttons_style();
     update_rate_labels();
 }
 
@@ -2412,6 +2430,7 @@ static void on_metric_tap(lv_event_t * e) {
     selected_metric = idx;
     g_time_offset = 0;
     if (selected_period == PERIOD_THISYEAR && !metric_has_year()) selected_period = PERIOD_MONTHS;
+    if (dd_mode() && selected_period != PERIOD_YEARS) selected_period = PERIOD_THISYEAR;
     for (int i = 0; i < N_METRIC; i++) style_metric_tab(i, i == idx);
     for (int i = 0; i < N_PERIOD; i++) style_period_tab(i, i == (int)selected_period);
     reload_and_render();
@@ -2427,6 +2446,7 @@ static void on_period_tap(lv_event_t * e) {
     int idx = (int)(long)lv_event_get_user_data(e);
     if (idx < 0 || idx >= N_PERIOD) return;
     if (idx == PERIOD_THISYEAR && !metric_has_year()) return;
+    if (dd_mode() && idx != PERIOD_THISYEAR && idx != PERIOD_YEARS) return;
     selected_period = (period_t)idx;
     g_time_offset = 0;
     for (int i = 0; i < N_PERIOD; i++) style_period_tab(i, i == idx);
@@ -2582,6 +2602,7 @@ static void open_rate_modal(int target) {
 
 static void on_mode_uom_click(lv_event_t * e) {
     (void)e;
+    dd_set(0);
     settings.stats_show_euro = 0;
     settings_save();
     reload_and_render();
@@ -2589,6 +2610,7 @@ static void on_mode_uom_click(lv_event_t * e) {
 
 static void on_mode_euro_click(lv_event_t * e) {
     (void)e;
+    dd_set(0);
     settings.stats_show_euro = 1;
     settings_save();
     reload_and_render();
@@ -2821,6 +2843,8 @@ lv_obj_t * screen_stats_create(void) {
     lv_label_set_text(lbl_me, tr("Euro", "Euro"));
     lv_obj_set_style_text_font(lbl_me, SF(15), 0);
     lv_obj_center(lbl_me);
+
+    dd_create();                    /* "Per graaddag" (Gas) under them */
 
     /* Rates section */
     lbl_rates_title = lv_label_create(scr_root);

@@ -25,6 +25,7 @@ typedef enum {
 typedef struct {
     daytemp_state_t state;  /* how the last try went; an older copy can still be there: look at temps.n */
     int        busy;        /* a try is running */
+    unsigned   data;        /* changes when the temperatures do */
     int        station;     /* KNMI's number, 0 = none */
     char       name[40];    /* "De Bilt" */
     dd_temps_t temps;       /* temps.n = 0: no temperatures */
@@ -32,10 +33,18 @@ typedef struct {
 
 /* Any thread; returns at once. Call it when a screen that needs the temperatures opens, and while it is open. */
 void daytemp_want(void);
-/* What there is now. buf has room for DD_MAX_DAYS values; out->temps points into it. Any thread. */
+/* What there is now. buf has room for DD_MAX_DAYS values, and out->temps points into it; NULL = only the rest (and
+ * temps.n). Any thread. */
 void daytemp_get(daytemp_t * out, short * buf);
 /* Changes when daytemp_get() would give something else: a screen compares it each second. */
 unsigned daytemp_version(void);
+
+/* ---- for the web version, which cannot fetch by itself: GET /api/daytemp of its Toon (docs/API.md) ----
+ *   daytemp-toon 1 <state> <busy> <station> <name>        then, when there are temperatures, a file as the server's:
+ *   daytemp 1 260 20160101 4012 ... end */
+#define DAYTEMP_TEXT_MAX 32768
+int daytemp_text(char * out, size_t sz);           /* writes it; the length, or -1 when it does not fit */
+int daytemp_from_text(const char * text);          /* takes it over; 0, or -1 when it is not sound (nothing changes) */
 
 /* ---- for the host test ---- */
 /* The station to use from the server's list: `keep` when it is still in the list (0 = none), else the nearest.

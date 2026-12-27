@@ -195,7 +195,8 @@ lv_obj_t * ui_form_custom(ui_form_t * f, int span, int h, int * x, int * w);
 
 /* A confirm dialog over `parent` (a window): title, body text, a secondary button at the left and the
  * "do it" button at the right (green, or `yes_col` when not 0). `yes_cb` gets the click; both buttons
- * close the dialog first. Returns the backdrop (deleted with its parent). */
+ * close the dialog first. no_text NULL: only the button at the right (an explanation: "Sluiten"). Returns the
+ * backdrop (deleted with its parent). */
 lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * body,
                           const char * no_text, const char * yes_text, uint32_t yes_col,
                           lv_event_cb_t yes_cb, void * ud);

@@ -56,6 +56,7 @@
 #include "notify.h"
 #include "update_check.h"
 #include "canonical_state.h"
+#include "daytemp.h"        /* GET /api/daytemp */
 #include "stock_api.h"      /* #138: the original software's HTTP calls */
 #include "otgw.h"
 #include "ha_mqtt.h"
@@ -4737,6 +4738,17 @@ static int send_typed(int fd, int code, const char * ctype, const char * body) {
     return len ? sock_send_all(fd, body, len) : 0;
 }
 
+/* GET /api/daytemp: the daily outdoor temperatures this Toon has (daytemp.h), for Gas > Per graaddag in the browser.
+ * Asking starts a fetch when they are behind; the first line says whether one is running. */
+static int handle_daytemp_get(int fd) {
+    daytemp_want();
+    char * buf = malloc(DAYTEMP_TEXT_MAX);
+    if (!buf || daytemp_text(buf, DAYTEMP_TEXT_MAX) < 0) { free(buf); return send_status(fd, 503, "Busy", "{\"err\":\"oom\"}"); }
+    int rc = send_typed(fd, 200, "text/plain; charset=utf-8", buf);
+    free(buf);
+    return rc;
+}
+
 static int handle_stock_api(int fd, const char * method, const char * path, const char * body) {
     if (!settings.stock_api)
         return send_status(fd, 404, "Not Found", "not found (Instellingen > Webtoegang > Toon-API)");
@@ -4817,6 +4829,7 @@ static int dispatch(int fd, char * req) {
             if (handle_rrd_own(fd, q ? q + 1 : "", &rc)) return rc;   /* #121: own store */
             return handle_rrd_proxy(fd, q ? q + 1 : "");
         }
+        if (!strcmp(path, "/api/daytemp"))       return handle_daytemp_get(fd);      /* Statistieken in the browser */
         if (!strncmp(path, "/api/tile", 9)) {
             const char * q = strchr(path, '?');
             return handle_tile_proxy(fd, q ? q + 1 : "");

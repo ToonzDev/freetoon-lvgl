@@ -4,6 +4,8 @@
  * Threading: a short-lived worker does the file and the network; at most one at a time (S.busy). Everything
  * shared is in S, under g_mtx, which is never held during a fetch or a file write.
  *
+ * In the browser there are no threads and no other servers: daytemp_want() asks the Toon that serves the page.
+ *
  * The copy, <data dir>/freetoon_daytemp.txt:
  *   freetoon-daytemp 1 <station> <lat> <lon> <name>      the station, and the place it was picked for
  *   daytemp 1 260 20160101 4012 ... end                  the server's file as it came
@@ -12,6 +14,9 @@
 #include "bgjob.h"
 #include "http.h"
 #include "weather.h"
+#ifdef WASM_BUILD
+#include "stats.h"            /* stats_web_get() */
+#endif
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -40,7 +45,7 @@ static struct {
     short  t[DD_MAX_DAYS];
     long   tried;                 /* the last fetch */
     int    ok;                    /* it went well */
-    unsigned version;
+    unsigned version, data;       /* data: only the temperatures themselves */
 } S;
 
 static const char * base_url = BASE_URL;
@@ -141,7 +146,7 @@ static void copy_read(char * buf, short * t) {
         S.station = st; S.first = first; S.n = n;
         memcpy(S.name, name, sizeof S.name);
         memcpy(S.t, t, (size_t)n * sizeof *t);
-        S.version++;
+        S.version++; S.data++;
     }
     pthread_mutex_unlock(&g_mtx);
 }
@@ -200,7 +205,7 @@ static void refresh(char * buf, short * t) {
         pthread_mutex_lock(&g_mtx);
         S.placed = 1; S.lat = lat; S.lon = lon;
         S.station = S.n = 0; S.name[0] = 0;
-        S.version++;
+        S.version++; S.data++;
         pthread_mutex_unlock(&g_mtx);
         finish(DAYTEMP_TOO_FAR, 1);
         return;
@@ -221,7 +226,7 @@ static void refresh(char * buf, short * t) {
         S.station = st; S.first = first; S.n = n;
         memcpy(S.name, name, sizeof S.name);
         memcpy(S.t, t, (size_t)n * sizeof *t);
-        S.version++;
+        S.version++; S.data++;
     }
     lat = S.lat; lon = S.lon;
     pthread_mutex_unlock(&g_mtx);
@@ -245,8 +250,70 @@ static void * worker(void * arg) {
     return NULL;
 }
 
+/* ---- for the web version ---- */
+int daytemp_text(char * out, size_t sz) {
+    pthread_mutex_lock(&g_mtx);
+    size_t l = (size_t)snprintf(out, sz, "daytemp-toon 1 %d %d %d %s\n", (int)S.state, S.busy, S.station, S.name[0] ? S.name : "-");
+    if (S.n) {
+        int y, m, d;
+        dd_date(S.first, &y, &m, &d);
+        if (l < sz) l += (size_t)snprintf(out + l, sz - l, "daytemp 1 %d %04d%02d%02d %d\n", S.station, y, m, d, S.n);
+        for (int i = 0; i < S.n && l < sz; i++) {
+            char sep = i % 30 == 29 || i == S.n - 1 ? '\n' : ' ';
+            if (S.t[i] == DD_NO_TEMP) l += (size_t)snprintf(out + l, sz - l, "-%c", sep);
+            else                      l += (size_t)snprintf(out + l, sz - l, "%d%c", S.t[i], sep);
+        }
+        if (l < sz) l += (size_t)snprintf(out + l, sz - l, "end\n");
+    }
+    pthread_mutex_unlock(&g_mtx);
+    return l < sz ? (int)l : -1;
+}
+
+int daytemp_from_text(const char * text) {
+    int state = -1, busy = 0, st = 0, st2 = 0, first = 0, at = 0, n = 0;
+    const char * nl = strchr(text, '\n');
+    if (!nl || sscanf(text, "daytemp-toon 1 %d %d %d %n", &state, &busy, &st, &at) != 3 || at <= 0 || text + at >= nl ||
+        state < DAYTEMP_NONE || state > DAYTEMP_FAILED) return -1;
+    short * t = malloc(DD_MAX_DAYS * sizeof *t);
+    if (!t) return -1;
+    if (nl[1]) {
+        n = dd_parse_temps(nl + 1, t, DD_MAX_DAYS, &first, &st2);
+        if (n < 0 || st2 != st) { free(t); return -1; }
+    }
+    pthread_mutex_lock(&g_mtx);
+    if (S.station != st || S.first != first || S.n != n || (n && memcmp(S.t, t, (size_t)n * sizeof *t) != 0)) S.data++;
+    S.version++;
+    S.state = (daytemp_state_t)state;
+    S.busy = busy != 0;
+    S.station = st; S.first = first; S.n = n;
+    snprintf(S.name, sizeof S.name, "%.*s", (int)(nl - text - at), text + at);
+    memcpy(S.t, t, (size_t)n * sizeof *t);
+    pthread_mutex_unlock(&g_mtx);
+    free(t);
+    return 0;
+}
+
+#ifdef WASM_BUILD
+#define POLL_S 2                  /* the Toon is still fetching them */
+static void want_web(void) {
+    long now = (long)time(NULL), since = now - S.tried;
+    int wait = S.busy || S.state == DAYTEMP_NONE ? POLL_S : S.state == DAYTEMP_OK || S.state == DAYTEMP_TOO_FAR ? AGAIN_S : RETRY_S;
+    if (S.tried && since >= 0 && since < wait) return;
+    S.tried = now;
+    char * buf = malloc(DAYTEMP_TEXT_MAX);
+    if (!buf) return;
+    if (stats_web_get("/api/daytemp", buf, DAYTEMP_TEXT_MAX) != 0 || daytemp_from_text(buf) != 0) {
+        S.busy = 0;
+        finish(DAYTEMP_FAILED, 0);                 /* a Toon with an older FreeToon, or switched off */
+    }
+    free(buf);
+}
+#endif
+
 void daytemp_want(void) {
-#ifndef WASM_BUILD
+#ifdef WASM_BUILD
+    want_web();
+#else
     double lat = 0, lon = 0;
     place(&lat, &lon);
     pthread_mutex_lock(&g_mtx);
@@ -275,7 +342,8 @@ void daytemp_get(daytemp_t * out, short * buf) {
     out->busy = S.busy;
     out->station = S.station;
     memcpy(out->name, S.name, sizeof out->name);
-    memcpy(buf, S.t, (size_t)S.n * sizeof *buf);
+    out->data = S.data;
+    if (buf) memcpy(buf, S.t, (size_t)S.n * sizeof *buf);
     out->temps = (dd_temps_t){ S.first, S.n, buf };
     pthread_mutex_unlock(&g_mtx);
 }

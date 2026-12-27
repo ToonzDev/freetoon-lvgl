@@ -49,6 +49,10 @@ EM_JS(int, wasm_sync_xhr, (const char * url_p, char * out_p, int outsz), {
     return n;
 });
 
+int stats_web_get(const char * path, char * out, size_t outsz) {
+    return wasm_sync_xhr(path, out, (int)outsz) < 0 ? -1 : 0;
+}
+
 static int http_get_body(const char * path_qs, char * out, size_t outsz) {
     const char * qs = strchr(path_qs, '?');
     if (!qs) return -1;

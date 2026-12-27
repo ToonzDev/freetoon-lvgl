@@ -286,6 +286,25 @@ GET /api/rrd?loggerName=gas_quantity&rra=10yrdays&from=1733000000&to=1733900000&
 - On ReToon and on Toons with FreeToon's own history store, FreeToon answers itself.
 - On stock firmware, the request goes to the Toon's `hcb_rrd` unchanged.
 
+### `GET /api/daytemp`
+
+The average outdoor temperature of every day, ten years back, of the KNMI station nearest to the weather location. The
+web version uses it for **Gas → Per graaddag**. Plain text:
+
+```
+daytemp-toon 1 1 0 260 De Bilt
+daytemp 1 260 20160101 4012
+41 54 69 57 68 ...
+end
+```
+
+- First line: version, state, busy, station, name. State: `0` nothing yet, `1` fine, `2` no weather location, `3` no
+  station within 75 km, `4` the server could not be reached. Busy `1`: the Toon is fetching them now, ask again in a
+  few seconds.
+- Then, when there are temperatures: version, station, first day, number of days, and one value per day in 0.1 °C (`-` =
+  none). A day runs from 0 to 24 h UTC.
+- The Toon only fetches them when something asks. Source: KNMI, CC BY 4.0.
+
 ### `GET /api/plugs`
 
 The smart plugs, as the Stats screen lists them:

@@ -328,6 +328,30 @@ Tik op de Energie- of Water-tegel, of kies **Instellingen → Energie**.
 
 ![Dit jaar met waarde](handleiding/12-statistieken-tip.png)
 
+### Gas per graaddag: is je huis zuiniger geworden?
+
+In een zachte winter gebruik je vanzelf minder gas, ook als er in huis niets veranderd is. Met **Gas → Per graaddag** telt het weer niet meer mee. Je ziet hoeveel gas je huis gebruikt voor elke graad dat het buiten kouder is dan 18°, per dag. **Lager is zuiniger.** Zo zie je of isolatie, een andere ketelinstelling of een graadje lager echt helpt.
+
+![Gas per graaddag](handleiding/12b-statistieken-graaddag.png)
+
+- **Deze winter:** oktober t/m april, met deze winter in kleur naast de vorige in grijs. Met het pijltje ga je een winter terug.
+- **Winters:** één staaf per winter. De winter die nog loopt is doorzichtig.
+- **Links:** het getal tot nu toe, en dat van de vorige winter **over dezelfde dagen**. Daaronder staat het verschil:
+  - **"17% zuiniger"** of **"13% minder zuinig"**, vanaf 10% verschil.
+  - **"Ongeveer gelijk"** bij minder dan 10%. Zon, wind, logés of een week weg maken al zoveel verschil.
+  - **"Vergelijken kan na 8 weken"** in het begin van de winter: dan zegt het nog te weinig.
+- **Op een staaf tikken:** toont de getallen erachter.
+- **Het vraagteken:** legt uit wat je ziet.
+
+Goed om te weten:
+- **Warm water en koken** zijn eraf gehaald. De Toon neemt daarvoor je verbruik per dag in juli en augustus.
+- **De buitentemperatuur** komt van het KNMI-weerstation dat het dichtst bij je plaats ligt (**Instellingen → Weer**); de naam staat links. De Toon haalt de temperaturen pas op als je dit scherm opent. Ze lopen ongeveer twee dagen achter.
+- **Je eerdere winters** staan er meteen in, zover je gasgeschiedenis teruggaat.
+- **Hybride warmtepomp:** het getal gaat alleen over het gas, niet over de stroom van de warmtepomp.
+- **Zonder gasmeter** of met stadsverwarming is er niets te zien.
+
+Bron van de temperaturen: KNMI (CC BY 4.0).
+
 ---
 
 ## 8. Apparaten: lampen, stekkers en zonwering

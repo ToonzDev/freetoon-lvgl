@@ -1272,6 +1272,15 @@ static lv_obj_t * sim_wxicons_create(void) {
  * the app must carry SCR_OWNED so the soak covers it. */
 enum { SCR_OWNED = 1, SCR_SELF_PUSH = 2, SCR_WINDOW = 4 };
 typedef struct { const char * name; create_fn fn; unsigned flags; void (*prep)(void); } sim_screen_t;
+/* Statistieken > Gas > Per graaddag (screen_stats_dd.inc), on a made-up house; and plain Statistieken again */
+extern void stats_sim_degday(const char * kind, int winters, int back);
+static void prep_stats(void)          { stats_sim_degday(NULL, 0, 0); }
+static void prep_stats_dd(void)       { stats_sim_degday("full", 0, 0); }
+static void prep_stats_dd_more(void)  { stats_sim_degday("full", 0, 3); }
+static void prep_stats_ddw(void)      { stats_sim_degday("full", 1, 0); }
+static void prep_stats_dd_short(void) { stats_sim_degday("short", 0, 0); }
+static void prep_stats_dd_first(void) { stats_sim_degday("first", 0, 0); }
+static void prep_stats_dd_none(void)  { stats_sim_degday("failed", 0, 0); }
 
 static lv_obj_t * soak_chart(void) { return screen_chart_24h_create(NULL); }
 /* Full-screen agenda (a modal on the top layer): a bare screen to render it on. */
@@ -2046,7 +2055,13 @@ static const sim_screen_t SCREENS[] = {
     { "thermostat",    screen_thermostat_create,          0,         NULL },
     { "settings",      screen_settings_create,            0,         prep_wifi_link },
     { "schedule",      screen_schedule_create,            0,         NULL },
-    { "stats",         screen_stats_create,               0,         NULL },
+    { "stats",         screen_stats_create,               0,         prep_stats },
+    { "stats_dd",       screen_stats_create,              0,         prep_stats_dd },
+    { "stats_dd_more",  screen_stats_create,              0,         prep_stats_dd_more },
+    { "stats_ddw",      screen_stats_create,              0,         prep_stats_ddw },
+    { "stats_dd_short", screen_stats_create,              0,         prep_stats_dd_short },
+    { "stats_dd_first", screen_stats_create,              0,         prep_stats_dd_first },
+    { "stats_dd_none",  screen_stats_create,              0,         prep_stats_dd_none },
     { "prices",        screen_prices_create,              SCR_OWNED, NULL },
     { "eflow",         eflow_sim_page,                    SCR_OWNED, NULL },
     { "clockfaces",    sim_clockfaces_create,             0,         NULL },

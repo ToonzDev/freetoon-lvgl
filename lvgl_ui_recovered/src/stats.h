@@ -55,4 +55,9 @@ int stats_fetch_range(const char * logger_name, const char * rra,
 #include <stddef.h>
 int stats_fetch_raw(const char * path_qs, char * out, size_t outsz);
 
+#ifdef WASM_BUILD
+/* The browser: GET a path of the Toon that serves the page ("/api/daytemp"), the body only. 0 on success. */
+int stats_web_get(const char * path, char * out, size_t outsz);
+#endif
+
 #endif

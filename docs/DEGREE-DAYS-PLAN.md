@@ -1,7 +1,7 @@
 # Gas use corrected for the weather (degree days)
 
-Status: steps 1 (calculation, server) and 2 (the Toon fetches the temperatures) built 28 Dec 2026; no screen uses
-them yet. For FreeToon developers.
+Status: steps 1 to 4 built 27-28 Dec 2026 (calculation, server, the Toon, Statistieken, the manual). Open: step 5, and
+trying it on more houses. For FreeToon developers.
 
 ## Why
 
@@ -31,15 +31,16 @@ In **Statistieken → Gas** a third button next to **Verbruik** and **Euro**: **
 ```
 Gas per graaddag
 Okt t/m 25 dec
-0,38 m³
-[Verbruik] [Euro] [Per graaddag]
-Zelfde periode vorige winter:
-0,40 m³ (-5%)
-Bron temperatuur: KNMI, De Bilt
+0.35 m³                 (?)
+[Verbruik] [Euro]
+[    Per graaddag    ]
+Vorige winter: 0.42 m³
+(zelfde dagen)
+17% zuiniger
+KNMI: De Bilt
 ```
 
-A tap on the figure explains it in one sentence: "Zoveel gas gebruikt je huis voor elke graad dat het
-buiten kouder is dan 18 °C, per dag. Lager is zuiniger."
+The **?** explains the figure. Tapping a bar shows the numbers behind it.
 
 The running winter is always compared with the same dates of last winter, never with the whole of it.
 
@@ -101,8 +102,8 @@ March:
 So "6 % better since 1 December" means nothing after four weeks. Rules that follow from this:
 
 - No figure per day or per week.
-- No percentage until the running winter has 8 weeks of data. Before that: "Nog te kort om te vergelijken".
-- No colours or praise for a difference under 10 %: the text is then "ongeveer gelijk".
+- No percentage until the running winter has 8 weeks of data. Before that: "Vergelijken kan na 8 weken".
+- No percentage and no colour for a difference under 10 %: the text is then "Ongeveer gelijk".
 
 ## Where the temperature comes from
 
@@ -140,11 +141,11 @@ The exact format is in [server/daytemp/README.md](../server/daytemp/README.md).
   +40 °C, no days still to come. A file that fails is dropped and the old one stays.
 - KNMI's data runs about two days behind. The figure is calculated up to the last day that has both a
   temperature and a gas reading, and the screen shows that date.
-- KNMI's licence (CC BY 4.0) asks for its name: "Bron temperatuur: KNMI" on the screen and in the manual.
+- KNMI's licence (CC BY 4.0) asks for its name: "KNMI: De Bilt" on the screen, and a line in the manual.
 
 ## When it is not shown
 
-- **No gas history** (all-electric, district heating): no button.
+- **No gas history** (all-electric, district heating): the view says so.
 - **Hybrid heat pump:** it works, but covers the gas part only. The explanation says so.
 - **No station within 75 km** of the weather location: the button explains why there is no figure.
 - **Less than one winter of history:** the figure is shown, without a comparison.
@@ -174,17 +175,16 @@ The unknown weather is the problem, not the method, and a 14-day forecast covers
    `degday_test <station file> <readings>` on the history of two or three other users who offer theirs.
 2. **On the Toon. Built.** `daytemp.c`: nearest station, fetch, check, store; `make test-daytemp-toon` (also with
    ThreadSanitizer), and `net_broken.sh` asks for the files too.
-3. **Statistieken.** The button, Deze winter and Winters, on Toon 1 and Toon 2. All reading and calculating on a
-   worker thread; the Toon 1 has no FPU, so measure it there.
-   The web version of Statistieken needs the temperatures through the Toon (an endpoint on port 10081).
-4. **Manual**, and a line in the release notes that explains the figure.
+3. **Statistieken. Built.** `stats_degday.c` (reads and calculates, on a worker thread) and `screen_stats_dd.inc` (the
+   view). Ten winters take 0.06 s on a Toon 1. The web version reads the temperatures from its Toon (`GET
+   /api/daytemp`) and calculates by itself. Simulator: `stats_dd`, `stats_ddw`, `stats_dd_short` and so on.
+4. **Manual. Done** (Statistieken → Gas per graaddag). Still to do: a line in the release notes.
 5. **Later, if people use step 3:** "Wat heeft het geholpen?". The user marks a date ("nieuwe ketelinstelling")
    and gets the figure before and after it, but only with 8 weeks on both sides and always with the margin.
 
 No new libraries or imports are needed, so the ABI check should stay as it is.
 
-## Open questions
+## Decided while building
 
-- Is **Per graaddag** clear enough as a button, or is **Weer-gecorrigeerd** better?
-- October to April, or October to March? April has few degree days, but people do heat then.
-- Does the button fit next to Verbruik and Euro on the Toon 1, or does it need a row of its own?
+- The button is called **Per graaddag** and has a row of its own under Verbruik and Euro, on both Toons.
+- October to April: people heat in April, and a month with too few degree days shows no bar anyway.

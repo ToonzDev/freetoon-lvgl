@@ -1741,13 +1741,15 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
     /* Two standard buttons, 270 each. A longer text makes its button wider while both still fit (the other one
      * keeps what it needs); when even that is too little, the text is cut with "..." (ui_form_button). */
     int wn = 270, wy = 270;
-    int nn = btn_text_w(no_text) + 40, ny = btn_text_w(yes_text) + 40;
+    int nn = no_text ? btn_text_w(no_text) + 40 : 0, ny = btn_text_w(yes_text) + 40;
     if ((nn > 270 || ny > 270) && nn + ny <= 540) {
         int rest = (540 - nn - ny) / 2;
         wn = nn + rest; wy = ny + rest;
     }
-    lv_obj_t * bn = ui_form_button(dlg, no_text, wn, UI_FORM_BTN_SEC, dlg_close, NULL);   /* the "stay" button is a helper button */
-    lv_obj_align(bn, LV_ALIGN_BOTTOM_LEFT, SX(24), -SY(20));
+    if (no_text) {
+        lv_obj_t * bn = ui_form_button(dlg, no_text, wn, UI_FORM_BTN_SEC, dlg_close, NULL);   /* the "stay" button is a helper button */
+        lv_obj_align(bn, LV_ALIGN_BOTTOM_LEFT, SX(24), -SY(20));
+    }
     lv_obj_t * by = ui_form_button(dlg, yes_text, wy, yes_col ? yes_col : UI_FORM_BTN_DO, dlg_close, NULL);
     lv_obj_align(by, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20));
     if (yes_cb) lv_obj_add_event_cb(by, yes_cb, LV_EVENT_CLICKED, ud);
