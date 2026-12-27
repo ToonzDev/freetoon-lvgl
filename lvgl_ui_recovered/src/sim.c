@@ -34,6 +34,7 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "platform.h"
 #include "retoon_bridge.h"
 #include "msgstore.h"
+#include "schedule.h"
 #include "settings.h"
 #include "tile_slots.h"
 #include "hourbars.h"     /* SIM_HOURBARS */
@@ -793,6 +794,17 @@ static void mock_state(void) {
      * can verify no preset/program highlight leaks through in manual mode. */
     if (getenv("SIM_MANUAL")) { toon_state.program_state = 0; toon_state.active_state = 0; }
     if (getenv("SIM_HOLIDAY")) { settings.holiday_until = (int)(time(NULL) + (long)atoi(getenv("SIM_HOLIDAY")) * 86400); toon_state.active_state = 3; toon_state.program_state = 8; }   /* a holiday running: back in that many days */
+    /* SIM_SCHED_COMFORT=1: every day Sleep until 07:00, Comfort until 23:00, Sleep: the longest "next switch" text of the week card */
+    if (getenv("SIM_SCHED_COMFORT")) {
+        schedule_entry_t e[21]; int n = 0;
+        for (int d = 0; d < 7; d++) {
+            int dn = (d + 1) % 7;
+            e[n++] = (schedule_entry_t){ 2, 0, 0, d, 0, 7, d };
+            e[n++] = (schedule_entry_t){ 0, 0, 7, d, 0, 23, d };
+            e[n++] = (schedule_entry_t){ 2, 0, 23, d, 0, 0, dn };
+        }
+        schedule_set_all(e, n);
+    }
     /* SIM_DAYAS=t5 / m6: "vandaag als zaterdag" / "morgen als zondag" (day 0 = Monday) */
     if (getenv("SIM_DAYAS") && strlen(getenv("SIM_DAYAS")) >= 2) {
         const char * v = getenv("SIM_DAYAS"); int tom = v[0] == 'm', day = atoi(v + 1);
@@ -4499,7 +4511,6 @@ static int sim_formstest(const char * dir) {
 /* `clientlink` with SIM_CLIENT_API=1: one call per second against the
  * master, each printed with its outcome (#121 step 9). */
 #include "thermostat.h"
-#include "schedule.h"
 #include "plugs.h"
 static void sim_client_api_step(int s) {
     char line[400] = "";

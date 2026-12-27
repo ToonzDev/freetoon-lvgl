@@ -451,8 +451,8 @@ static void bar_fill(lv_obj_t * strip, lv_coord_t W, int day) {
     }
 }
 
-#define WK_W MX(226)                                     /* the two day bars of the card */
-static lv_obj_t * wk_strip2, * wk_lab1, * wk_lab2, * wk_side;
+#define WK_W MX(212)                                     /* the two day bars of the card */
+static lv_obj_t * wk_strip2, * wk_lab1, * wk_lab2;
 static int wk_a = -1, wk_b = -1;                         /* the days the two bars show (0 = Monday) */
 
 static void wk_build(void) {
@@ -541,7 +541,7 @@ static const char * sun_next_text(char * out, size_t n, const struct tm * tn) {
         int m = e->start_hour * 60 + e->start_min;
         if (e->start_day == d && m > nowm && m < best) { best = m; bi = i; }
     }
-    if (bi < 0) { snprintf(out, n, "%s", tr("Om 00:00 weer gewoon", "At 00:00 back to usual")); return out; }
+    if (bi < 0) { snprintf(out, n, "%s", tr("Om 00:00 weer het weekschema", "At 00:00 the week schedule again")); return out; }
     snprintf(out, n, tr("Om %02d:%02d op %s", "At %02d:%02d to %s"), best / 60, best % 60, preset_name(schedule_entries[bi].target_state));
     return out;
 }
@@ -557,15 +557,14 @@ static void wk_update(int manual, int holiday) {
         lv_obj_t * o[2] = { wk_strip, wk_strip2 }; int on[2] = { sr, st };
         lv_obj_t * lab[2] = { wk_lab1, wk_lab2 };
         for (int k = 0; k < 2; k++) {
+            char lt[24];     /* the label of a bar that follows another day says which: "morgen za" */
+            if (on[k]) snprintf(lt, sizeof lt, "%s %s", k ? tr("morgen", "tmrw") : tr("vandaag", "today"), i18n_day_short((thermo_dayas_day() + 1) % 7));
+            else       snprintf(lt, sizeof lt, "%s", k ? tr("morgen", "tomorrow") : tr("vandaag", "today"));
+            lv_label_set_text(lab[k], lt);
             lv_obj_set_style_border_width(o[k], on[k] ? 1 : 0, 0);
             lv_obj_set_style_text_color(lab[k], lv_color_hex(on[k] ? UI_AMBER : THEME_TEXT_HI), 0);
         }
     }
-    if (sr || st) {
-        char sd[32];
-        snprintf(sd, sizeof sd, "%s %.2s", sr ? tr("vandaag als", "today as") : tr("morgen als", "tomorrow as"), day_lc(thermo_dayas_day()));
-        ui_label_set_text(wk_side, sd); ui_obj_clear_flag(wk_side, LV_OBJ_FLAG_HIDDEN);
-    } else ui_obj_add_flag(wk_side, LV_OBJ_FLAG_HIDDEN);
     int min = tm.tm_hour * 60 + tm.tm_min;
     if (min != wk_minute && wk_now) {
         wk_minute = min;
@@ -783,7 +782,7 @@ lv_obj_t * screen_thermostat_create(void) {
         lv_obj_t * so = lv_obj_create(wk);
         lv_obj_remove_style_all(so);
         lv_obj_set_size(so, WK_W, MY(10));
-        lv_obj_align(so, LV_ALIGN_TOP_LEFT, MX(74), MY(50 + k * 15));
+        lv_obj_align(so, LV_ALIGN_TOP_LEFT, MX(88), MY(50 + k * 15));
         lv_obj_set_style_border_color(so, lv_color_hex(UI_AMBER), 0);
         lv_obj_set_style_border_opa(so, LV_OPA_COVER, 0);
         lv_obj_set_style_border_post(so, true, 0);
@@ -792,12 +791,6 @@ lv_obj_t * screen_thermostat_create(void) {
         *strips[k] = so;
     }
     wk_now = NULL; wk_a = wk_b = -1;
-    wk_side = lv_label_create(wk);                       /* amber, right: "vandaag als za" */
-    lv_label_set_text(wk_side, "");
-    lv_obj_set_style_text_font(wk_side, SF(12), 0);
-    lv_obj_set_style_text_color(wk_side, lv_color_hex(UI_AMBER), 0);
-    lv_obj_align(wk_side, LV_ALIGN_BOTTOM_RIGHT, -MX(12), -MY(8));
-    lv_obj_add_flag(wk_side, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t * wr = lv_obj_create(wk);                   /* the line under the bar: [Handmatig] + text */
     lv_obj_remove_style_all(wr);
     lv_obj_set_size(wr, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -813,6 +806,8 @@ lv_obj_t * screen_thermostat_create(void) {
     wk_next = lv_label_create(wr);
     lv_label_set_text(wk_next, "");
     lv_obj_set_style_text_font(wk_next, SF(14), 0);
+    lv_label_set_long_mode(wk_next, LV_LABEL_LONG_DOT);              /* never over the card's edge, whatever the text */
+    lv_obj_set_style_max_width(wk_next, MX(286), 0);
     lv_obj_set_style_text_color(wk_next, lv_color_hex(THEME_TEXT_HI), 0);
     lv_obj_t * wb = lv_btn_create(wk);
     lv_obj_set_size(wb, MX(116), MY(34));

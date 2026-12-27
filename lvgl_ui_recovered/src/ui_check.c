@@ -192,8 +192,16 @@ static void collect(lv_obj_t * o)
         arcs[n_arcs++] = o;
     }
 children:;
-    uint32_t n = lv_obj_get_child_cnt(o);
-    for (uint32_t i = 0; i < n; i++) collect(lv_obj_get_child(o, i));
+    uint32_t n = lv_obj_get_child_cnt(o), first = 0;
+    /* A dimmed full-screen layer that takes taps (a modal's backdrop) covers its earlier siblings: what is under it
+     * is not on show, so it cannot collide with the popup. */
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t * c = lv_obj_get_child(o, i);
+        if (is_hidden(c) || !lv_obj_has_flag(c, LV_OBJ_FLAG_CLICKABLE)) continue;
+        if (lv_obj_get_width(c) >= DISP_HOR * 95 / 100 && lv_obj_get_height(c) >= DISP_VER * 95 / 100 &&
+            lv_obj_get_style_bg_opa(c, 0) > LV_OPA_TRANSP && lv_obj_get_style_bg_opa(c, 0) < LV_OPA_COVER) first = i;
+    }
+    for (uint32_t i = first; i < n; i++) collect(lv_obj_get_child(o, i));
 }
 
 /* 1 when the area lies inside every ancestor that clips its children (and the screen). A scrolling
