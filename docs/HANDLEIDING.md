@@ -219,7 +219,7 @@ Verder naar beneden in hetzelfde venster:
 
 ### Het thermostaatscherm
 
-Tik op de temperatuur op het beginscherm.
+Tik op de temperatuur op het beginscherm, of kies **Instellingen → Thermostaat & energie → Thermostaat**.
 
 ![Thermostaat](handleiding/05-thermostaat.png)
 
@@ -230,7 +230,7 @@ Hier zie je:
 - **Boost +1.0° voor 1 uur:** een tik start hem. De balk wordt oranje en zegt tot hoe laat de boost loopt en waar de Toon daarna naar terug gaat (het programma, een vastgehouden stand of je eigen temperatuur). **Stop** stopt hem eerder.
 - **Vakantie...** opent een kalender: kies de dag en het uur waarop je terug bent (tot maximaal 60 dagen vooruit). Tot die tijd staat de Toon op Weg, daarna volgt hij weer het programma.
 - **Ketel...** laat de waterdruk (groen in orde, oranje bijna te laag of wat hoog, rood te laag of te hoog), de aanvoer- en retourtemperatuur en wat de Toon aan de ketel vraagt. Met een OTGW staat er ook **Alle velden**.
-- **Weekschema:** de dag als balk met een streepje bij nu, de volgende wissel uit het schema ("Straks 23:00: Slapen 15.0°"), en **Aanpassen** voor het weekschema.
+- **Weekschema:** de dag als balk met een streepje bij nu, de volgende wissel uit het schema ("Om 23:00 op Slapen"), en **Aanpassen** voor het weekschema. Staat **Handmatig** aan, dan staat er "WEEKSCHEMA UIT", is de balk gestreept en grijs en zegt de kaart "Handmatig aan, het schema wacht". **Aanpassen** werkt dan nog.
 
 Rechts staan drie snelknoppen:
 - **Boost +1°:** een uur lang een graad warmer, daarna weer wat de thermostaat deed.

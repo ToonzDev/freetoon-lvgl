@@ -44,7 +44,7 @@ static lv_timer_t * refresh_timer = NULL;
 /* mode buttons [0] Programma [1] Handmatig, stand rows [0..3] Comfort / Thuis / Slapen / Weg */
 static lv_obj_t * btn_mode[2];
 static lv_obj_t * row_btn[4], * row_temp[4];
-static lv_obj_t * wk_strip, * wk_now, * wk_next;
+static lv_obj_t * wk_strip, * wk_now, * wk_next, * wk_title, * wk_man, * wk_dim, * wk_hatch;
 static unsigned   wk_sig = 0;
 static int        wk_day = -1, wk_minute = -1;
 
@@ -232,6 +232,15 @@ static void paint_quick(void) {
 #endif
 
 /* ---------------------------------------------------------------- week schedule card */
+/* 8 x 8 alpha map, diagonal stripes: tiled over the day bar while Handmatig holds the temperature */
+#define HATCH_ROW(n) { ((n) % 8) < 2 ? 255 : 0, ((n + 1) % 8) < 2 ? 255 : 0, ((n + 2) % 8) < 2 ? 255 : 0, ((n + 3) % 8) < 2 ? 255 : 0, \
+                       ((n + 4) % 8) < 2 ? 255 : 0, ((n + 5) % 8) < 2 ? 255 : 0, ((n + 6) % 8) < 2 ? 255 : 0, ((n + 7) % 8) < 2 ? 255 : 0 }
+static const uint8_t hatch_map[8][8] = { HATCH_ROW(0), HATCH_ROW(7), HATCH_ROW(6), HATCH_ROW(5), HATCH_ROW(4), HATCH_ROW(3), HATCH_ROW(2), HATCH_ROW(1) };
+static const lv_img_dsc_t hatch_dsc = {
+    .header = { .cf = LV_IMG_CF_ALPHA_8BIT, .always_zero = 0, .reserved = 0, .w = 8, .h = 8 },
+    .data_size = 64, .data = (const uint8_t *)hatch_map,
+};
+
 static void wk_build(const struct tm * tm) {
     lv_obj_clean(wk_strip);
     lv_obj_t * track = lv_obj_create(wk_strip);
@@ -263,6 +272,25 @@ static void wk_build(const struct tm * tm) {
             lv_obj_clear_flag(seg, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
         }
     }
+    wk_dim = lv_obj_create(wk_strip);                    /* Handmatig: the bar is dimmed and striped (shown by wk_update) */
+    lv_obj_remove_style_all(wk_dim);
+    lv_obj_set_size(wk_dim, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(wk_dim, lv_color_hex(THEME_BTN_ACCENT), 0);
+    lv_obj_set_style_bg_opa(wk_dim, LV_OPA_70, 0);
+    lv_obj_set_style_radius(wk_dim, 3, 0);
+    lv_obj_clear_flag(wk_dim, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(wk_dim, LV_OBJ_FLAG_HIDDEN);
+    wk_hatch = lv_obj_create(wk_strip);
+    lv_obj_remove_style_all(wk_hatch);
+    lv_obj_set_size(wk_hatch, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(wk_hatch, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_img_src(wk_hatch, &hatch_dsc, 0);
+    lv_obj_set_style_bg_img_tiled(wk_hatch, true, 0);
+    lv_obj_set_style_bg_img_recolor(wk_hatch, lv_color_black(), 0);
+    lv_obj_set_style_bg_img_recolor_opa(wk_hatch, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_img_opa(wk_hatch, LV_OPA_40, 0);
+    lv_obj_clear_flag(wk_hatch, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(wk_hatch, LV_OBJ_FLAG_HIDDEN);
     wk_now = lv_obj_create(wk_strip);                    /* the white line at "now" */
     lv_obj_remove_style_all(wk_now);
     lv_obj_set_size(wk_now, 3, MY(26));
@@ -272,7 +300,7 @@ static void wk_build(const struct tm * tm) {
     wk_minute = -1;
 }
 
-/* The next switch point of the week program after now: "Straks 23:00: Slapen 15.0", "Morgen 07:00: Thuis 19.5", "Ma 07:00: ..." */
+/* The next switch point of the week program after now: "Om 23:00 op Slapen", "Morgen om 07:00 op Thuis", "Ma om 07:00 op ..." */
 static const char * next_switch_text(char * out, size_t n, time_t now, const struct tm * tn) {
     if (schedule_count <= 0) { snprintf(out, n, "%s", tr("Nog geen weekschema", "No week schedule yet")); return out; }
     const int week = 7 * 1440;
@@ -287,18 +315,15 @@ static const char * next_switch_text(char * out, size_t n, time_t now, const str
     const schedule_entry_t * e = &schedule_entries[bi];
     time_t when = now - tn->tm_sec + (time_t)best * 60;
     struct tm tw; localtime_r(&when, &tw);
-    int v = boxtalk_get_state_value(e->target_state);
-    char t[24] = "";
-    if (v >= 500) snprintf(t, sizeof t, " %d.%d\xC2\xB0", v / 100, (v / 10) % 10);
-    char day[16];
-    if (tw.tm_yday == tn->tm_yday && tw.tm_year == tn->tm_year) snprintf(day, sizeof day, "%s", tr("Straks", "Next"));
-    else if (best < 2 * 1440 && tw.tm_wday == (tn->tm_wday + 1) % 7) snprintf(day, sizeof day, "%s", tr("Morgen", "Tomorrow"));
-    else snprintf(day, sizeof day, "%s", schedule_day_short((tw.tm_wday + 6) % 7));
-    snprintf(out, n, "%s %02d:%02d: %s%s", day, tw.tm_hour, tw.tm_min, preset_name(e->target_state), t);
+    char day[24];
+    if (tw.tm_yday == tn->tm_yday && tw.tm_year == tn->tm_year) snprintf(day, sizeof day, "%s", tr("Om", "At"));
+    else if (best < 2 * 1440 && tw.tm_wday == (tn->tm_wday + 1) % 7) snprintf(day, sizeof day, "%s", tr("Morgen om", "Tomorrow at"));
+    else snprintf(day, sizeof day, "%s %s", schedule_day_short((tw.tm_wday + 6) % 7), tr("om", "at"));
+    snprintf(out, n, tr("%s %02d:%02d op %s", "%s %02d:%02d to %s"), day, tw.tm_hour, tw.tm_min, preset_name(e->target_state));
     return out;
 }
 
-static void wk_update(void) {
+static void wk_update(int manual) {
     time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
     unsigned sig = schedule_signature();
     if (sig != wk_sig || tm.tm_yday != wk_day) { wk_sig = sig; wk_day = tm.tm_yday; wk_build(&tm); }
@@ -308,8 +333,21 @@ static void wk_update(void) {
         lv_coord_t W = MX(286);
         lv_obj_set_pos(wk_now, W * min / 1440 - 1, -MY(6));
     }
-    char nx[64];
-    ui_label_set_text(wk_next, next_switch_text(nx, sizeof nx, now, &tm));
+    /* Handmatig holds the temperature, so no "next switch": the card says the schedule waits */
+    if (manual) {
+        ui_label_set_text(wk_title, tr("WEEKSCHEMA UIT", "WEEK SCHEDULE OFF"));
+        ui_obj_clear_flag(wk_man, LV_OBJ_FLAG_HIDDEN);
+        ui_label_set_text(wk_next, tr(" aan, het schema wacht", " is on, the schedule waits"));
+        ui_obj_set_style_text_opa(wk_next, LV_OPA_80, 0);
+        ui_obj_clear_flag(wk_dim, LV_OBJ_FLAG_HIDDEN); ui_obj_clear_flag(wk_hatch, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        char nx[64];
+        ui_label_set_text(wk_title, tr("WEEKSCHEMA", "WEEK SCHEDULE"));
+        ui_obj_add_flag(wk_man, LV_OBJ_FLAG_HIDDEN);
+        ui_label_set_text(wk_next, next_switch_text(nx, sizeof nx, now, &tm));
+        ui_obj_set_style_text_opa(wk_next, LV_OPA_COVER, 0);
+        ui_obj_add_flag(wk_dim, LV_OBJ_FLAG_HIDDEN); ui_obj_add_flag(wk_hatch, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 /* ---------------------------------------------------------------- refresh */
@@ -369,7 +407,7 @@ static void refresh_body(void) {
 #ifndef WASM_BUILD
     paint_quick();
 #endif
-    wk_update();
+    wk_update(!on_schedule);
 }
 
 /* ---------------------------------------------------------------- build */
@@ -474,22 +512,33 @@ lv_obj_t * screen_thermostat_create(void) {
 
     /* week schedule card: the day as a bar, the next switch, and the way to the schedule */
     lv_obj_t * wk = card_obj(scr_root, 462, 368, 314, 90, THEME_BTN_ACCENT);
-    lv_obj_t * wt = lv_label_create(wk);
-    lv_label_set_text(wt, tr("WEEKSCHEMA", "WEEK SCHEDULE"));
-    lv_obj_set_style_text_font(wt, SF(12), 0);
-    lv_obj_set_style_text_color(wt, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_align(wt, LV_ALIGN_TOP_LEFT, MX(14), MY(14));
+    wk_title = lv_label_create(wk);
+    lv_label_set_text(wk_title, tr("WEEKSCHEMA", "WEEK SCHEDULE"));
+    lv_obj_set_style_text_font(wk_title, SF(12), 0);
+    lv_obj_set_style_text_color(wk_title, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(wk_title, LV_ALIGN_TOP_LEFT, MX(14), MY(14));
     wk_strip = lv_obj_create(wk);
     lv_obj_remove_style_all(wk_strip);
     lv_obj_set_size(wk_strip, MX(286), MY(14));
     lv_obj_align(wk_strip, LV_ALIGN_TOP_LEFT, MX(14), MY(46));
     lv_obj_clear_flag(wk_strip, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     wk_now = NULL;
-    wk_next = lv_label_create(wk);
+    lv_obj_t * wr = lv_obj_create(wk);                   /* the line under the bar: [Handmatig] + text */
+    lv_obj_remove_style_all(wr);
+    lv_obj_set_size(wr, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(wr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(wr, 0, 0);
+    lv_obj_clear_flag(wr, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(wr, LV_ALIGN_BOTTOM_LEFT, MX(14), -MY(7));
+    wk_man = lv_label_create(wr);
+    lv_label_set_text(wk_man, tr("Handmatig", "Manual"));
+    lv_obj_set_style_text_font(wk_man, SF(14), 0);
+    lv_obj_set_style_text_color(wk_man, lv_color_hex(UI_AMBER), 0);
+    lv_obj_add_flag(wk_man, LV_OBJ_FLAG_HIDDEN);
+    wk_next = lv_label_create(wr);
     lv_label_set_text(wk_next, "");
     lv_obj_set_style_text_font(wk_next, SF(14), 0);
     lv_obj_set_style_text_color(wk_next, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_align(wk_next, LV_ALIGN_BOTTOM_LEFT, MX(14), -MY(7));
     lv_obj_t * wb = lv_btn_create(wk);
     lv_obj_set_size(wb, MX(116), MY(34));
     lv_obj_align(wb, LV_ALIGN_TOP_RIGHT, -MX(10), MY(6));

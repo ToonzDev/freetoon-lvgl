@@ -692,6 +692,7 @@ static void fill_group(int g) {
     switch (g) {
     case SG_HEATING:
         sec("Thermostaat", "Thermostat");
+        tile(tr("Thermostaat", "Thermostat"), tr("bediening & stand", "control & mode"),          open_thermostat_screen);
         tile(tr("Verwarming", "Heating"),    tr("voorverwarmen, keteltype", "pre-heating, boiler type"), open_heating_modal);
         tile(tr("Weekschema", "Schedule"),   tr("programma thermostaat", "thermostat program"),         open_program_screen);
         sec("Ketel & meter", "Boiler & meter");

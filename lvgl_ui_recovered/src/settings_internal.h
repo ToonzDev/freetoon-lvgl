@@ -101,6 +101,7 @@ void open_marketplace(lv_event_t * e);
 void open_crypto_picker(lv_event_t * e);
 void open_templogger(lv_event_t * e);
 void open_program_screen(lv_event_t * e);
+void open_thermostat_screen(lv_event_t * e);
 void open_zwave(lv_event_t * e);
 void open_restart_confirm(lv_event_t * e);
 void open_adapters(lv_event_t * e);
