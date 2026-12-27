@@ -617,6 +617,19 @@ test-update-view:
 	    -o ../build-test/update_view_test ../tests/update_view_test.c update_view.c
 	../build-test/update_view_test
 
+# degday.c: gas use corrected for the weather, m3 per degree day (docs/DEGREE-DAYS-PLAN.md). Synthetic data.
+.PHONY: test-degday
+test-degday:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/degday_test ../tests/degday_test.c degday.c -lm
+	../build-test/degday_test
+
+# The server's script that collects the daily temperatures for it, with a made-up KNMI (no network).
+.PHONY: test-daytemp
+test-daytemp:
+	python3 ../../server/daytemp/test_daytemp.py
+
 # layout_move.c: where a tile can go in the layout editors (steps and jumps)
 .PHONY: test-layoutmove
 test-layoutmove:
@@ -627,4 +640,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-thermo-sunday test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-thermo-sunday test-degday test-daytemp test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

@@ -1,0 +1,9 @@
+[Unit]
+Description=FreeToon: daily average temperatures of the KNMI stations
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/freetoon-daytemp/daytemp.py
+# root: writes /srv/website/freetoon

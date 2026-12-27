@@ -1,6 +1,6 @@
 # Gas use corrected for the weather (degree days)
 
-Status: design, nothing built yet (27 Dec 2026). For FreeToon developers.
+Status: step 1 (calculation and server script) built 28 Dec 2026, nothing on the Toon yet. For FreeToon developers.
 
 ## Why
 
@@ -60,12 +60,15 @@ figure = (gas used - baseload x days) / sum of weighted degree days
 ```
 
 - **Baseload** is hot water and cooking: the average gas per day in the July and August before that winter.
-  Without a complete summer in the history it is 0 **for both winters compared**, so the comparison stays fair.
-- **Gas used** is the difference between two readings of `gas_quantity` (`10yrdays`), at the start and end of
-  the period. Days on which the Toon was off then do not matter, as long as both ends have a reading.
+  When that summer is not complete, the nearest one that is. Without any complete summer it is 0 for every winter,
+  so a comparison stays fair.
+- **Gas used** is added up between one meter reading (`gas_quantity`, `10yrdays`) and the next. A stretch only
+  counts when every day in it has a temperature. A gap, or a meter that was replaced, so drops out of the gas
+  **and** the degree days, and does not bend the figure. Days on which the Toon was off do count, as soon as there
+  is a reading after them.
 - **Days line up.** The history's day bins are aligned to UTC, and KNMI's days run from 0 to 24 UT. Each bin
   is labelled with its **end**, so the bin of 26 Dec 00:00 UTC belongs to KNMI's 25 Dec.
-- A month with fewer than 60 weighted degree days, or with a missing reading at either end, shows no bar.
+- A month with fewer than 60 weighted degree days, or of which less than 80 % counts, shows no bar.
 
 ### Checked against real data
 
@@ -120,13 +123,15 @@ days are missing. Open-Meteo is the fallback if KNMI or the server ever goes awa
 - It fetches the ten years of history from KNMI **once**. After that it asks for the last 14 days only, once a
   day for all stations together, which also picks up KNMI's later corrections. If KNMI closes this route, the
   history is already in; only the daily request has to move to the new service, with its key.
-- `stations.txt`: number, latitude, longitude and name of every station with recent, complete temperatures.
-  In a two-week test that was 33 of the 47.
-- `<station>.txt`: the first date, then one number per day in 0.1 °C, ten years in about 15 KB.
+- `stations.txt`: number, latitude, longitude and name of every station a Toon can choose: 33 now. A station needs
+  two nearly complete years, so one that moved (Arcen to Horst, 2025) drops out and its successor comes in later.
+- `<station>.txt`: the first date, then one number per day in 0.1 °C, ten years in 14 KB.
+
+The exact format is in [server/daytemp/README.md](../server/daytemp/README.md).
 
 **On the Toon** (`daytemp.c`):
-- It picks the nearest station itself, from the weather location. Its coordinates are not sent; the server
-  only sees which station is asked for.
+- It picks the station nearest to the weather location itself, and stays with it for as long as the server offers
+  it. Its coordinates are not sent; the server only sees which station is asked for.
 - It fetches the file once a day, on a worker thread, and keeps it as `/mnt/data/freetoon_daytemp.txt`.
 - The answer comes over plain HTTP, so it is checked: dates in order, every value between -30 and +40 °C, no
   more days than expected. A file that fails is dropped and the old one stays.
@@ -140,8 +145,8 @@ days are missing. Open-Meteo is the fallback if KNMI or the server ever goes awa
 - **Hybrid heat pump:** it works, but covers the gas part only. The explanation says so.
 - **No station within 75 km** of the weather location: the button explains why there is no figure.
 - **Less than one winter of history:** the figure is shown, without a comparison.
-- **A jump in the gas counter** after a meter change makes the figure wrong, as it does the m³ chart. "Grafiek
-  nakijken..." repairs both.
+- **A jump in the gas counter** after a meter change is left out when the counter goes down, or up by more than
+  250 m³ a day. A smaller jump up does bend the figure, as it does the m³ chart; "Grafiek nakijken..." repairs both.
 - **A client Toon** reads its master's gas history, as Statistieken does now, and fetches the temperatures itself.
 
 ## Left out on purpose
@@ -159,9 +164,11 @@ The unknown weather is the problem, not the method, and a 14-day forecast covers
 
 ## Steps
 
-1. **Calculation and server.** `degday.c` (only the maths, no LVGL or network) with a host test in `make test`:
-   weights, the day labels, a missing day, a meter jump, a leap year, an incomplete winter. The server script.
-   Try the calculation on the history of two or three other users who offer theirs.
+1. **Calculation and server. Built.** `degday.c` (only the maths, no LVGL or network), host test `make test-degday`;
+   `server/daytemp/daytemp.py`, test `make test-daytemp`. On the history of the test house the C code gives the same
+   nine winters as a separate calculation in Python, and another station (Den Helder, Maastricht, Groningen instead
+   of De Bilt) moves a winter by about 4 % at most. Still to do: install the script on the server, and try
+   `degday_test <station file> <readings>` on the history of two or three other users who offer theirs.
 2. **On the Toon.** `daytemp.c`: nearest station, fetch, check, store. Tests with broken files, as `net_broken.sh`
    does for the other sources.
 3. **Statistieken.** The button, Deze winter and Winters, on Toon 1 and Toon 2. All reading and calculating on a

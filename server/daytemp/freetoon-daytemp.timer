@@ -1,0 +1,10 @@
+[Unit]
+Description=FreeToon: daily average temperatures, once a day
+
+[Timer]
+OnCalendar=*-*-* 09:40:00 UTC
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
