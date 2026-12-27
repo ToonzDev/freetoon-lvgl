@@ -702,6 +702,7 @@ static void mock_state(void) {
     toon_state.water_pressure= 1.8f;/* 1.8 bar */
     toon_state.indoor_temp   = getenv("SIM_IN_TEMP") ? (float)atof(getenv("SIM_IN_TEMP")) : 20.0f;   /* SIM_IN_TEMP=7.0: room temperature */
     toon_state.setpoint      = getenv("SIM_OT") ? 21.0f : 19.5f;   /* SIM_OT: heat demand */
+    if (getenv("SIM_SP")) toon_state.setpoint = (float)atof(getenv("SIM_SP"));   /* e.g. 6 or 30: the ends of the dial */
     toon_state.ch_setpoint   = 55.0f;
     toon_state.humidity      = 53.0f;
     toon_state.eco2          = 650;   /* ppm — Binnenklimaat tile */
@@ -789,6 +790,7 @@ static void mock_state(void) {
      * (PROG_MANUAL) yet activeState still names the value-matching preset, so we
      * can verify no preset/program highlight leaks through in manual mode. */
     if (getenv("SIM_MANUAL")) { toon_state.program_state = 0; toon_state.active_state = 0; }
+    if (getenv("SIM_HOLIDAY")) { settings.holiday_until = (int)(time(NULL) + (long)atoi(getenv("SIM_HOLIDAY")) * 86400); toon_state.active_state = 3; toon_state.program_state = 8; }   /* a holiday running: back in that many days */
     /* Render an EXACT live device state (verify against real happ data):
      * SIM_PS=<programState> SIM_AS=<activeState>. */
     if (getenv("SIM_PS")) toon_state.program_state = atoi(getenv("SIM_PS"));

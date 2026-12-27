@@ -66,7 +66,14 @@ static void on_open_vacation(lv_event_t * e) { (void)e; ui_push_owned(screen_vac
 static void program_tap_apply(void * ctx) {
     int s = (int)(intptr_t)ctx;
     if      (s == -2) thermostat_resume_schedule();
-    else if (s == -1) thermostat_set_manual();
+    else if (s == -1) {
+        /* Programma -> Handmatig: a stand that runs (its own temperature, no +/- on top) stays selected and is held */
+        int p = (toon_state.active_state >= 0 && toon_state.active_state <= 3) ? toon_state.active_state : boxtalk_temp_override_origin();
+        int c = p >= 0 && p <= 3 ? boxtalk_get_state_value(p) : -1;
+        int now_c = (int)(toon_state.setpoint * 100.0f + 0.5f);
+        if (c >= 500 && (c - now_c < 6 && now_c - c < 6)) thermostat_set_manual_preset(p);
+        else                                              thermostat_set_manual();
+    }
     else {
         int ps = toon_state.program_state;
         int on_program = (ps == 1 || ps == 2 || ps == 3 || ps == 8) || (boxtalk_temp_override_origin() >= 0);
@@ -323,7 +330,21 @@ static const char * next_switch_text(char * out, size_t n, time_t now, const str
     return out;
 }
 
-static void wk_update(int manual) {
+/* The stand the week program gives at time t (-1 without a program). */
+static int stand_at(time_t t) {
+    struct tm tt; localtime_r(&t, &tt);
+    int m = ((tt.tm_wday + 6) % 7) * 1440 + tt.tm_hour * 60 + tt.tm_min, week = 7 * 1440;
+    for (int i = 0; i < schedule_count; i++) {
+        const schedule_entry_t * e = &schedule_entries[i];
+        int a = e->start_day * 1440 + e->start_hour * 60 + e->start_min;
+        int b = e->end_day * 1440 + e->end_hour * 60 + e->end_min;
+        if (b <= a) b += week;
+        if ((m >= a && m < b) || (m + week >= a && m + week < b)) return e->target_state;
+    }
+    return -1;
+}
+
+static void wk_update(int manual, int holiday) {
     time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
     unsigned sig = schedule_signature();
     if (sig != wk_sig || tm.tm_yday != wk_day) { wk_sig = sig; wk_day = tm.tm_yday; wk_build(&tm); }
@@ -333,6 +354,19 @@ static void wk_update(int manual) {
         lv_coord_t W = MX(286);
         lv_obj_set_pos(wk_now, W * min / 1440 - 1, -MY(6));
     }
+    /* A holiday: the schedule waits until the return time: the card says what it gives then ("7 januari 17:00 op Comfort") */
+    if (holiday) {
+        time_t u = (time_t)settings.holiday_until; struct tm th; localtime_r(&u, &th);
+        int st = stand_at(u);
+        char nx[64];
+        snprintf(nx, sizeof nx, tr("%d %s %02d:%02d op %s", "%d %s %02d:%02d to %s"), th.tm_mday, i18n_month_long(th.tm_mon), th.tm_hour, th.tm_min,
+                 st >= 0 ? preset_name(st) : tr("het schema", "the schedule"));
+        ui_label_set_text(wk_title, tr("WEEKSCHEMA UIT", "WEEK SCHEDULE OFF"));
+        ui_obj_add_flag(wk_man, LV_OBJ_FLAG_HIDDEN);
+        ui_label_set_text(wk_next, nx);
+        ui_obj_set_style_text_opa(wk_next, LV_OPA_COVER, 0);
+        ui_obj_clear_flag(wk_dim, LV_OBJ_FLAG_HIDDEN); ui_obj_clear_flag(wk_hatch, LV_OBJ_FLAG_HIDDEN);
+    } else
     /* Handmatig holds the temperature, so no "next switch": the card says the schedule waits */
     if (manual) {
         ui_label_set_text(wk_title, tr("WEEKSCHEMA UIT", "WEEK SCHEDULE OFF"));
@@ -383,23 +417,25 @@ static void refresh_body(void) {
     int ps = toon_state.program_state;
     int on_schedule = (ps == 1 || ps == 2 || ps == 3 || ps == 8) || (temp_origin >= 0);
     int preset = (toon_state.active_state >= 0 && toon_state.active_state <= 3) ? toon_state.active_state : temp_origin;
+    /* While a holiday runs Programma, Handmatig and the stands are grey and take no tap: stop the holiday first. The pencils stay. */
+    int hol = thermo_holiday_active();
     for (int i = 0; i < 2; i++) {
-        int act = i == (on_schedule ? 0 : 1);
+        int act = !hol && i == (on_schedule ? 0 : 1);
         ui_obj_set_style_border_width(btn_mode[i], act ? 2 : 0, 0);
-        ui_obj_set_style_bg_color(btn_mode[i], lv_color_hex(act ? TH_SELECTED : TH_IDLE), 0);
-        ui_obj_set_style_text_color(lv_obj_get_child(btn_mode[i], 0), lv_color_hex(act ? 0xffffff : TH_TEXT_IDLE), 0);
+        ui_obj_set_style_bg_color(btn_mode[i], lv_color_hex(act ? TH_SELECTED : hol ? THEME_ROW_BG : TH_IDLE), 0);
+        ui_obj_set_style_text_color(lv_obj_get_child(btn_mode[i], 0), lv_color_hex(act ? 0xffffff : hol ? THEME_TEXT_MUTED : TH_TEXT_IDLE), 0);
+        if (hol) ui_obj_clear_flag(btn_mode[i], LV_OBJ_FLAG_CLICKABLE); else ui_obj_add_flag(btn_mode[i], LV_OBJ_FLAG_CLICKABLE);
     }
-    /* Handmatig: the stands do not apply (the Toon holds a temperature), so they are grey and take no tap.
-     * The pencil of each stand stays: it edits the stand's temperature, whatever the mode. */
-    int manual = !on_schedule;
+    /* The stands take a tap in Handmatig too: the Toon then holds that stand's temperature without the schedule
+     * (thermostat_set_manual_preset). The pencil of each stand edits its temperature in either mode. */
     for (int i = 0; i < 4; i++) {
-        int act = !manual && i == preset;
+        int act = !hol && i == preset;
         ui_obj_set_style_border_width(row_btn[i], act ? 2 : 0, 0);
-        ui_obj_set_style_bg_color(row_btn[i], lv_color_hex(act ? TH_SELECTED : manual ? THEME_ROW_BG : TH_IDLE), 0);
+        ui_obj_set_style_bg_color(row_btn[i], lv_color_hex(act ? TH_SELECTED : hol ? THEME_ROW_BG : TH_IDLE), 0);
         lv_obj_t * nm = lv_obj_get_child(row_btn[i], 1);
-        ui_obj_set_style_text_color(nm, lv_color_hex(act ? 0xffffff : manual ? THEME_TEXT_MUTED : (settings.home_light_mode ? 0x1e2838 : THEME_TEXT_HI)), 0);
-        ui_obj_set_style_text_color(row_temp[i], lv_color_hex(act ? 0xffffff : manual ? THEME_TEXT_MUTED : TH_TEXT_IDLE), 0);
-        if (manual) ui_obj_clear_flag(row_btn[i], LV_OBJ_FLAG_CLICKABLE); else ui_obj_add_flag(row_btn[i], LV_OBJ_FLAG_CLICKABLE);
+        ui_obj_set_style_text_color(nm, lv_color_hex(act ? 0xffffff : hol ? THEME_TEXT_MUTED : (settings.home_light_mode ? 0x1e2838 : THEME_TEXT_HI)), 0);
+        ui_obj_set_style_text_color(row_temp[i], lv_color_hex(act ? 0xffffff : hol ? THEME_TEXT_MUTED : TH_TEXT_IDLE), 0);
+        if (hol) ui_obj_clear_flag(row_btn[i], LV_OBJ_FLAG_CLICKABLE); else ui_obj_add_flag(row_btn[i], LV_OBJ_FLAG_CLICKABLE);
         int v = boxtalk_get_state_value(i);
         if (v >= 500) ui_label_set_text_fmt(row_temp[i], "%d.%d\xC2\xB0", v / 100, (v / 10) % 10);
         else          ui_label_set_text(row_temp[i], "--");
@@ -407,7 +443,7 @@ static void refresh_body(void) {
 #ifndef WASM_BUILD
     paint_quick();
 #endif
-    wk_update(!on_schedule);
+    wk_update(!on_schedule, hol);
 }
 
 /* ---------------------------------------------------------------- build */
