@@ -230,6 +230,11 @@ Hier zie je:
 - de ketelstatus;
 - luchtvochtigheid en CO2 (Toon 2), de waterstand van je watermeter en de aanvoer- en retourtemperatuur van de CV.
 
+Rechts staan drie snelknoppen:
+- **Boost +1°:** een uur lang een graad warmer, daarna weer wat de thermostaat deed.
+- **Vakantie:** **Weg** tot de dag en het uur dat je terug bent, daarna weer het programma.
+- **Als zondag:** het zondagprogramma op een vrije dag, bijvoorbeeld op een feestdag of als je thuiswerkt. Kies **Vandaag**, **Morgen** of **Vandaag en morgen**. De knop wordt groen en toont wat er loopt ("Vandaag zondag", "Morgen zondag"). Om middernacht na de laatste dag gaat het gewone programma weer verder; je weekschema zelf verandert niet. Werkt alleen als de thermostaat op **Programma** staat. Verander je zelf de thermostaat (een programma-knop, + of −, de app), dan stopt het; met de knop en **Stoppen** kan het ook. Tijdens een vakantie kan het niet, en een vakantie die je start vervangt het. Het slim opwarmen van de ketel voor een schakelmoment werkt op die dag niet: de nieuwe stand begint op het schakelmoment zelf.
+
 ### Programma (weekschema)
 
 Via **Programma** rechtsboven of **Instellingen → Programma**. Per dag zie je de blokken Comfort / Thuis / Slapen / Weg.

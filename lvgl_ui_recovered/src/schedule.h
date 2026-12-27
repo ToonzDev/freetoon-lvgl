@@ -88,5 +88,9 @@ int schedule_current_entry_index(void);
 /* Returns 0..3 = the preset the schedule says is active right now (the
  * most-recent past start_time, wrapping the week). -1 if no entries. */
 int schedule_program_now(void);
+/* The preset (0..3) the weekly program has on toon_day (0 = Monday .. 6 = Sunday) at minute
+ * (0..1439), from the program in memory; -1 when there is none. "Vandaag als zondag"
+ * (thermo_quick.c) asks it for day 6. */
+int schedule_program_at(int toon_day, int minute);
 
 #endif

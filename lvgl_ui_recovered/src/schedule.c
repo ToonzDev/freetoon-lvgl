@@ -82,12 +82,8 @@ const char * schedule_day_short(int day) {
 /* Returns the index (0..schedule_count-1) of the entry active right now
  * (the one with the most-recent start time <= now, wrapping around the week).
  * Returns -1 if there are no entries at all. */
-int schedule_current_entry_index(void) {
+static int entry_index_at(int now_mow) {
     if (schedule_count <= 0) return -1;
-    time_t t = time(NULL);
-    struct tm tm; localtime_r(&t, &tm);
-    int toon_day = (tm.tm_wday + 6) % 7;
-    int now_mow  = toon_day * 1440 + tm.tm_hour * 60 + tm.tm_min;
 
     int best_idx = -1, best_mow = -1;
     int latest_idx = -1, latest_mow = -1;
@@ -104,6 +100,19 @@ int schedule_current_entry_index(void) {
         }
     }
     return (best_idx >= 0) ? best_idx : latest_idx;
+}
+
+int schedule_current_entry_index(void) {
+    time_t t = time(NULL);
+    struct tm tm; localtime_r(&t, &tm);
+    int toon_day = (tm.tm_wday + 6) % 7;
+    return entry_index_at(toon_day * 1440 + tm.tm_hour * 60 + tm.tm_min);
+}
+
+int schedule_program_at(int toon_day, int minute) {
+    if (toon_day < 0 || toon_day > 6 || minute < 0 || minute >= 1440) return -1;
+    int idx = entry_index_at(toon_day * 1440 + minute);
+    return (idx >= 0) ? schedule_entries[idx].target_state : -1;
 }
 
 /* Which Comfort/Home/Sleep/Away program does the weekly schedule say is

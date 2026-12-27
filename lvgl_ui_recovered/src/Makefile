@@ -542,6 +542,13 @@ test-ble:
 .PHONY: test-minijson
 # Host-side unit test for the stock HTTP calls on :10081 (#138), with stub
 # thermostat / energy functions. Synthetic values.
+.PHONY: test-thermo-sunday
+test-thermo-sunday:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer -Dtime=fake_time \
+	    -o ../build-test/thermo_sunday_test ../tests/thermo_sunday_test.c -lm
+	../build-test/thermo_sunday_test
+
 .PHONY: test-stock-api
 test-stock-api:
 	@mkdir -p ../build-test
@@ -620,4 +627,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-thermo-sunday test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

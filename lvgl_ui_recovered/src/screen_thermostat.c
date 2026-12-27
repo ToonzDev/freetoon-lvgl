@@ -101,6 +101,7 @@ static lv_obj_t * btn_boost = NULL, * lbl_boost = NULL;
 static lv_obj_t * btn_holiday = NULL, * lbl_holiday = NULL;
 static lv_obj_t * hol_modal = NULL, * hol_lbl_date = NULL;
 static time_t     hol_until = 0;
+static lv_obj_t * btn_sunday = NULL, * lbl_sunday = NULL, * sun_modal = NULL;
 
 #define QUICK_ON_BOOST   0xcc7733   /* as Comfort */
 #define QUICK_ON_HOLIDAY 0x557788   /* as Weg (Away) */
@@ -123,7 +124,19 @@ static void quick_paint(void) {
     } else {
         ui_label_set_text(lbl_boost, "Boost +1\xC2\xB0");
     }
-    quick_style(btn_boost, lbl_boost, boost, !hol, QUICK_ON_BOOST);
+    quick_style(btn_boost, lbl_boost, boost, !hol && !thermo_sunday_running(), QUICK_ON_BOOST);
+    if (lbl_sunday) {
+        int set = thermo_sunday_set();
+        if (!set)                        ui_label_set_text(lbl_sunday, tr("Als zondag", "As Sunday"));
+        else if (!thermo_sunday_running()) ui_label_set_text(lbl_sunday, tr("Morgen zondag", "Sunday tomorrow"));
+        else if (settings.sunday_until > (int)thermo_day_start(1)) {
+            struct tm b; time_t u = (time_t)settings.sunday_until - 1;   /* the last day */
+            localtime_r(&u, &b);
+            ui_label_set_text_fmt(lbl_sunday, tr("Zondag t/m %s", "Sunday to %s"), i18n_day_short(b.tm_wday));
+        }
+        else                             ui_label_set_text(lbl_sunday, tr("Vandaag zondag", "Sunday today"));
+        quick_style(btn_sunday, lbl_sunday, set, set || thermo_sunday_usable(), 0x4f8a5b);
+    }
     if (hol) {
         struct tm tm; time_t u = (time_t)settings.holiday_until;
         localtime_r(&u, &tm);
@@ -261,6 +274,114 @@ static void on_holiday(lv_event_t * e) {
     b = hol_btn(p, active ? tr("Datum opslaan", "Save date") : tr("Vakantie starten", "Start holiday"),
                 bw, THEME_BTN_ACCENT, on_hol_start, 0);
     lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+}
+
+/* "Als zondag": Sunday's program today, tomorrow or both (thermo_quick.c). */
+
+static void sun_close(void) {
+    if (sun_modal) { lv_obj_del_async(sun_modal); sun_modal = NULL; }
+}
+static void sun_apply(void * c) {
+    intptr_t which = (intptr_t)c;                 /* 0 today, 1 tomorrow, 2 both, -1 stop */
+    if (which < 0) thermo_sunday_stop();
+    else thermo_sunday_start(which == 1 ? thermo_day_start(1) : time(NULL),
+                             thermo_day_start(which == 0 ? 1 : 2));
+    quick_paint();
+}
+static void on_sun_pick(lv_event_t * e) {
+    intptr_t which = (intptr_t)lv_event_get_user_data(e);
+    sun_close();
+    pin_gate(sun_apply, (void *)which);
+}
+static void on_sun_cancel(lv_event_t * e) { (void)e; sun_close(); }
+
+static void on_sunday(lv_event_t * e) {
+    (void)e;
+    if (sun_modal || !scr_root) return;
+    int set = thermo_sunday_set(), usable = thermo_sunday_usable();
+    sun_modal = lv_obj_create(scr_root);
+    lv_obj_remove_style_all(sun_modal);
+    lv_obj_set_size(sun_modal, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(sun_modal, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(sun_modal, LV_OPA_60, 0);
+    lv_obj_add_flag(sun_modal, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(sun_modal, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(sun_modal, on_sun_cancel, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t * p = lv_obj_create(sun_modal);
+    lv_obj_set_size(p, SX(600), SY(320));
+    lv_obj_center(p);
+    lv_obj_set_style_bg_color(p, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_color(p, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_radius(p, 16, 0);
+    lv_obj_set_style_pad_all(p, SX(24), 0);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);          /* taps stay in the panel */
+
+    lv_obj_t * t = lv_label_create(p);
+    lv_label_set_text(t, tr("Als zondag", "As Sunday"));
+    lv_obj_set_style_text_font(t, SF(28), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_t * h = lv_label_create(p);
+    lv_obj_set_width(h, SX(552));
+    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+    char ht[200];
+    if (set) {
+        struct tm a, b; time_t f = (time_t)settings.sunday_from, u = (time_t)settings.sunday_until - 1;
+        localtime_r(&f, &a); localtime_r(&u, &b);
+        if (a.tm_yday == b.tm_yday)
+            snprintf(ht, sizeof ht, tr("Zondagprogramma op %s %d %s, daarna weer het gewone programma.",
+                                       "Sunday's program on %s %d %s, then the usual program again."),
+                     i18n_day_short(a.tm_wday), a.tm_mday, i18n_month_short(a.tm_mon));
+        else
+            snprintf(ht, sizeof ht, tr("Zondagprogramma tot en met %s %d %s, daarna weer het gewone programma.",
+                                       "Sunday's program up to and including %s %d %s, then the usual program again."),
+                     i18n_day_short(b.tm_wday), b.tm_mday, i18n_month_short(b.tm_mon));
+    } else if (!usable) {
+        snprintf(ht, sizeof ht, "%s", thermo_holiday_active()
+                 ? tr("Kan niet tijdens de vakantie.", "Not during the holiday.")
+                 : tr("Werkt alleen als de thermostaat op Programma staat.",
+                      "Works only when the thermostat is on Program."));
+    } else {
+        snprintf(ht, sizeof ht, "%s", tr("Volg het zondagprogramma op een vrije dag; daarna weer het gewone programma. Zelf de thermostaat veranderen stopt het.",
+                                         "Follow Sunday's program on a day off; then the usual program again. Changing the thermostat yourself stops it."));
+    }
+    lv_label_set_text(h, ht);
+    lv_obj_set_style_text_font(h, SF(16), 0);
+    lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_align(h, LV_ALIGN_TOP_LEFT, 0, SY(40));
+
+    lv_obj_t * b;
+    if (!set && usable) {
+        time_t now = time(NULL);
+        struct tm tm; localtime_r(&now, &tm);
+        int today_sun = tm.tm_wday == 0, tomorrow_sun = tm.tm_wday == 6;   /* nothing to change there */
+        static const char * nl[3] = { "Vandaag", "Morgen", "Vandaag en morgen" };
+        static const char * en[3] = { "Today", "Tomorrow", "Today and tomorrow" };
+        lv_coord_t w[3] = { SX(150), SX(150), SX(236) }, x = 0;
+        for (int i = 0; i < 3; i++) {
+            int off = (i == 0 && today_sun) || (i == 1 && tomorrow_sun);
+            b = hol_btn(p, tr(nl[i], en[i]), w[i], off ? THEME_CARD_BG : THEME_BTN_BG,
+                        off ? on_sun_cancel : on_sun_pick, i);
+            if (off) {
+                lv_obj_set_style_border_color(b, lv_color_hex(THEME_BORDER), 0);
+                lv_obj_set_style_border_width(b, 1, 0);
+                lv_obj_set_style_text_opa(lv_obj_get_child(b, 0), LV_OPA_40, 0);
+            }
+            lv_obj_align(b, LV_ALIGN_TOP_LEFT, x, SY(140));
+            x += w[i] + SX(8);
+        }
+    }
+    lv_coord_t bw = SX(268);
+    b = hol_btn(p, (set || usable) ? tr("Annuleren", "Cancel") : tr("Sluiten", "Close"),
+                bw, THEME_BTN_BG, on_sun_cancel, 0);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    if (set) {
+        b = hol_btn(p, tr("Stoppen", "Stop"), bw, THEME_BTN_ACCENT, on_sun_pick, -1);
+        lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    }
 }
 
 /* Right column, under "Programma" (and the BoxTalk line under it). */
@@ -505,6 +626,7 @@ lv_obj_t * screen_thermostat_create(void) {
     if (scr_root && scr_light_mode == THEME_KEY) {   /* cached */
 #ifndef WASM_BUILD
         hol_close();                       /* reopened: no holiday dialog left open */
+        sun_close();
 #endif
         return scr_root;
     }
@@ -515,6 +637,7 @@ lv_obj_t * screen_thermostat_create(void) {
 #ifndef WASM_BUILD
     btn_boost = lbl_boost = btn_holiday = lbl_holiday = NULL;   /* went with the old screen */
     hol_modal = hol_lbl_date = NULL;
+    btn_sunday = lbl_sunday = sun_modal = NULL;
 #endif
     scr_light_mode = THEME_KEY;
 
@@ -540,6 +663,7 @@ lv_obj_t * screen_thermostat_create(void) {
     /* Quick actions under it: Boost +1° for an hour, Holiday. */
     btn_boost   = quick_pill(125, on_boost, &lbl_boost);
     btn_holiday = quick_pill(179, on_holiday, &lbl_holiday);
+    btn_sunday  = quick_pill(233, on_sunday, &lbl_sunday);
     quick_paint();
 #endif
 

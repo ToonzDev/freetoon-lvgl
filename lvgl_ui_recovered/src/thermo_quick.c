@@ -1,5 +1,5 @@
 /*
- * thermo_quick.c - two quick thermostat actions on top of the programme.
+ * thermo_quick.c - quick thermostat actions on top of the programme.
  * The idea and the first version are by Lourens Meek (PR #16).
  *
  * Boost: +1 °C for one hour, as a temporary setpoint (the same as tapping +).
@@ -20,6 +20,7 @@
 #include "boxtalk.h"
 #include "thermostat.h"
 #include "settings.h"
+#include "schedule.h"      /* "Als zondag": Sunday's preset at this time */
 #include <stdio.h>
 #include <time.h>
 
@@ -29,6 +30,7 @@
 #define HOLIDAY_GRACE_S 60       /* let the thermostat report the hold first */
 
 static time_t holiday_check_from = 0;   /* no "changed by hand" check before this */
+static void sunday_forget(void);         /* "Als zondag", below */
 
 static int centi_now(void) { return (int)(toon_state.setpoint * 100.0f + 0.5f); }
 
@@ -37,7 +39,7 @@ int thermo_boost_active(void) {
 }
 
 int thermo_boost_start(void) {
-    if (thermo_boost_active() || thermo_holiday_active()) return -1;
+    if (thermo_boost_active() || thermo_holiday_active() || thermo_sunday_running()) return -1;
     int cur = centi_now();
     if (cur < 500) return -1;                       /* no setpoint known yet */
     int target = cur + BOOST_STEP;
@@ -101,6 +103,7 @@ int thermo_holiday_start(time_t until) {
         return -1;
     }
     if (settings.boost_until) settings.boost_until = 0;   /* the holiday replaces it */
+    if (settings.sunday_until) { settings.sunday_from = settings.sunday_until = 0; sunday_forget(); }   /* and this */
     settings.holiday_prev_mode  = was_manual ? PROG_MANUAL : PROG_BASE;
     settings.holiday_prev_centi = prev_centi;
     settings.holiday_until = (int)until;
@@ -123,13 +126,117 @@ void thermo_holiday_stop(void) {
     }
 }
 
+
+/* ---- "Als zondag": Sunday's program on another day ------------------------
+ * From sunday_from to sunday_until (local midnights, or now for "vandaag")
+ * FreeToon holds the preset Sunday's program has at this time of day, and
+ * moves the hold at each of Sunday's switch points. At the end the weekly
+ * program resumes. The program itself is not edited: a restart or a Toon that
+ * is off at midnight cannot leave a wrong week behind. Changing the
+ * thermostat by hand ends it, as with the holiday. Only with the program on
+ * (not Handmatig); not together with the holiday or a boost. */
+#define SUNDAY_DAY 6                    /* Toon convention: 0 = Monday */
+
+static int    sun_held = -1;            /* the preset this run held last, -1 = none yet */
+static time_t sun_check_from = 0;       /* no "changed by hand" check before this */
+static time_t sun_load_at = 0;          /* last schedule_load() try for it */
+static void sunday_forget(void) { sun_held = -1; }
+
+int thermo_sunday_set(void)     { return settings.sunday_until > 0; }
+int thermo_sunday_running(void) {
+    time_t now = time(NULL);
+    return settings.sunday_until > 0 && now >= (time_t)settings.sunday_from && now < (time_t)settings.sunday_until;
+}
+
+time_t thermo_day_start(int days_ahead) {
+    time_t t = time(NULL);
+    struct tm tm; localtime_r(&t, &tm);
+    tm.tm_mday += days_ahead;
+    tm.tm_hour = 0; tm.tm_min = 0; tm.tm_sec = 0; tm.tm_isdst = -1;
+    return mktime(&tm);
+}
+
+int thermo_sunday_usable(void) {
+    return toon_state.program_state != PROG_MANUAL && !thermo_holiday_active();
+}
+
+int thermo_sunday_start(time_t from, time_t until) {
+    time_t now = time(NULL);
+    if (until <= now || until <= from) return -1;
+    if (!thermo_sunday_usable()) return -1;
+    if (from < now) from = now;
+    if (settings.boost_until) thermo_boost_stop();          /* the Sunday program replaces it */
+    settings.sunday_from  = (int)from;
+    settings.sunday_until = (int)until;
+    settings_save();
+    sun_held = -1;                                          /* the tick takes the first hold */
+    fprintf(stderr, "[quick] Sunday program %ld .. %ld\n", (long)from, (long)until);
+    return 0;
+}
+
+/* resume: 1 = give the thermostat back to the weekly program (it was holding ours) */
+static void sunday_clear(int resume) {
+    settings.sunday_from = settings.sunday_until = 0;
+    settings_save();
+    if (resume && sun_held >= 0) thermostat_resume_schedule();
+    sun_held = -1;
+}
+
+void thermo_sunday_stop(void) {
+    if (!settings.sunday_until) return;
+    int ran = time(NULL) >= (time_t)settings.sunday_from;
+    if (ran && sun_held < 0) sun_held = 0;                  /* after a restart: still resume */
+    sunday_clear(ran);
+    fprintf(stderr, "[quick] Sunday program stopped -> %s\n", ran ? "programme" : "not started yet");
+}
+
+static void sunday_tick(time_t now) {
+    if (settings.sunday_until <= 0) return;
+    if (now >= (time_t)settings.sunday_until) {
+        if (sun_held < 0) sun_held = 0;                     /* it ran (maybe before a restart): resume */
+        sunday_clear(1);
+        fprintf(stderr, "[quick] Sunday program over -> programme\n");
+        return;
+    }
+    if (now < (time_t)settings.sunday_from || !toon_state.connected) return;
+    if (sun_held < 0 && toon_state.program_state == PROG_MANUAL) {
+        /* set to Handmatig since it was chosen ("Morgen"): someone who does not want the program now */
+        fprintf(stderr, "[quick] Sunday program not started: the thermostat is on manual\n");
+        sunday_clear(0);
+        return;
+    }
+    if (schedule_count <= 0) {                              /* not loaded since the start: once in 5 min */
+        if (now - sun_load_at < 300) return;
+        sun_load_at = now;
+        schedule_load();
+        if (schedule_count <= 0) return;
+    }
+    struct tm tm; localtime_r(&now, &tm);
+    int p = schedule_program_at(SUNDAY_DAY, tm.tm_hour * 60 + tm.tm_min);
+    if (p < 0 || p > 3) return;
+    if (sun_held >= 0 && now >= sun_check_from &&
+        (toon_state.program_state != PROG_LOCKEDBASE || toon_state.active_state != sun_held)) {
+        fprintf(stderr, "[quick] thermostat changed during the Sunday program (mode %d, preset %d) -> off\n",
+                toon_state.program_state, toon_state.active_state);
+        sun_held = -1;
+        sunday_clear(0);                                    /* leave it as it was set */
+        return;
+    }
+    if (p != sun_held) {
+        if (thermostat_hold_preset(p) != 0) return;         /* try again next tick */
+        fprintf(stderr, "[quick] Sunday program: hold preset %d\n", p);
+        sun_held = p;
+        sun_check_from = now + HOLIDAY_GRACE_S;
+    }
+}
+
 void thermo_quick_tick(void) {
 #ifdef WASM_BUILD
     return;                               /* the Toon keeps the clock, not a browser tab */
 #endif
     static time_t last = 0;
     time_t now = time(NULL);
-    if (now - last < 10) return;          /* every 10 s is plenty */
+    if (now >= last && now - last < 10) return;   /* every 10 s is plenty; a clock set back (NTP) does not stop it */
     last = now;
     if (!holiday_check_from) holiday_check_from = now + HOLIDAY_GRACE_S;   /* after a start-up */
 
@@ -150,4 +257,5 @@ void thermo_quick_tick(void) {
             settings_save();
         }
     }
+    sunday_tick(now);
 }

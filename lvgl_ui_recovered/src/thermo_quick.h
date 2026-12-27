@@ -9,5 +9,14 @@ void thermo_boost_stop(void);
 int  thermo_holiday_active(void);
 int  thermo_holiday_start(time_t until);
 void thermo_holiday_stop(void);
+/* "Als zondag": Sunday's program from `from` to `until` (thermo_day_start(n) = local midnight n days
+ * ahead). set = chosen (maybe still to come), running = now inside it, usable = the program is on
+ * (not Handmatig) and no holiday. */
+int    thermo_sunday_set(void);
+int    thermo_sunday_running(void);
+int    thermo_sunday_usable(void);
+int    thermo_sunday_start(time_t from, time_t until);
+void   thermo_sunday_stop(void);
+time_t thermo_day_start(int days_ahead);
 void thermo_quick_tick(void);     /* UI idle tick: ends boost / holiday on time */
 #endif
