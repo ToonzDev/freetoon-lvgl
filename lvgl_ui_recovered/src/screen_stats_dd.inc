@@ -98,12 +98,12 @@ static void dd_layout(void) {
     DD_SHOW(lbl_rates_title, !on);
     DD_SHOW(btn_rate_elec, !gas);
     DD_SHOW(btn_rate_gas, !on);
-    lv_obj_set_y(lbl_rates_title, SY(gas ? 446 : 410));
-    lv_obj_set_y(btn_rate_gas, SY(gas ? 470 : 474));
+    lv_obj_set_y(lbl_rates_title, SY(gas ? 441 : 403));
+    lv_obj_set_y(btn_rate_gas, SY(462));
     lv_obj_set_width(lbl_metric_name, SX(on ? 250 : 170));
     lv_label_set_recolor(lbl_legend, on);
-    lv_obj_set_y(lbl_legend, SY(on ? 442 : 516));
-    lv_obj_set_width(lbl_legend, SX(on ? 260 : 215));
+    lv_obj_set_y(lbl_legend, SY(on ? 442 : 500));
+    lv_obj_set_width(lbl_legend, SX(on ? 260 : 285));
     if (lbl_dd_msg) lv_obj_add_flag(lbl_dd_msg, LV_OBJ_FLAG_HIDDEN);
     g_dd_running = -1;
     static const int tabs[2] = { PERIOD_THISYEAR, PERIOD_YEARS };

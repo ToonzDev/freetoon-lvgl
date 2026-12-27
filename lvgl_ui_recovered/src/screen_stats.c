@@ -2049,7 +2049,7 @@ static void update_legend(void) {
     uint32_t col = THEME_TEXT_DIM;
     if (selected_metric == 1) {
         snprintf(b, sizeof b, "%s", g_solar_produ
-            ? tr("Bron: teruglevering P1 (geen zonnemeter of omvormer)", "Source: P1 export (no solar meter or inverter)")
+            ? tr("Bron: teruglevering P1\n(zonder zonnemeter)", "Source: P1 export\n(no solar meter)")
             : tr("Bron: opwek (zonnemeter of omvormer)", "Source: production (solar meter or inverter)"));
     } else if (selected_metric == 0 && g_exp_have) {
         double t = 0;
@@ -2142,7 +2142,7 @@ static void render_year(void) {
 #ifdef SIM
     if (getenv("SIM_STATS_FAKE")) {
         for (int k = 0; k < 12; k++) {
-            g_yr_prev[k] = 20.0 + 9.0 * ((k * 5) % 7); g_yr_have_prev[k] = 1;
+            g_yr_prev[k] = 90.0 + 41.0 * ((k * 5) % 7); g_yr_have_prev[k] = 1;   /* a year of four digits */
             g_yr_cur[k] = g_yr_prev[k] * (0.8 + 0.05 * (k % 4)); g_yr_have_cur[k] = 1;
             if (k == 2) g_yr_have_cur[k] = 0;   /* no data */
             if (k == 6) g_yr_cur[k] = 0;        /* a real 0 */
@@ -2237,19 +2237,20 @@ static void render_year(void) {
     else { yr_fmt(b1, sizeof b1, tot); lv_label_set_text(lbl_value, b1); }
 
     if (lbl_legend) {
+        /* two short lines: below them is "Grafiek nakijken...", which covered the last two of four */
         int l = 0;
         txt[0] = 0;
         if (g_yr_any_prev && any_cur && prev_same > 0) {
             yr_fmt(b2, sizeof b2, prev_same);
             double pct = (tot - prev_same) / prev_same * 100.0;
             l += snprintf(txt + l, sizeof txt - (size_t)l,
-                          g_yr_cm >= 0 ? tr("Zelfde periode %d:\n%s (%+.0f%%)", "Same period %d:\n%s (%+.0f%%)")
+                          g_yr_cm >= 0 ? tr("%d t/m nu: %s (%+.0f%%)", "%d to date: %s (%+.0f%%)")
                                        : tr("%d: %s (%+.0f%%)", "%d: %s (%+.0f%%)"),
                           g_yr_year - 1, b2, pct);
         }
         if (g_yr_cm >= 0 && g_yr_any_prev && fc_year > 0) {
             yr_fmt(b2, sizeof b2, fc_year);
-            l += snprintf(txt + l, sizeof txt - (size_t)l, tr("%sVerwachting heel %d:\n~%s", "%sForecast all of %d:\n~%s"),
+            l += snprintf(txt + l, sizeof txt - (size_t)l, tr("%sVerwacht %d: ~%s", "%sExpected %d: ~%s"),
                           l ? "\n" : "", g_yr_year, b2);
         }
         lv_obj_set_style_text_color(lbl_legend, lv_color_hex(THEME_TEXT_DIM), 0);
@@ -2851,13 +2852,13 @@ lv_obj_t * screen_stats_create(void) {
     lv_obj_set_style_text_color(lbl_rates_title, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_style_text_font(lbl_rates_title, SF(13), 0);
     lv_label_set_text(lbl_rates_title, tr("Tarieven (tik = wijzig):", "Rates (tap = edit):"));
-    lv_obj_set_pos(lbl_rates_title, SX(30), SY(410));
+    lv_obj_set_pos(lbl_rates_title, SX(30), SY(403));
 
     btn_rate_elec = lv_btn_create(scr_root);
     /* 250 wide (was 215): "Stroom nu: € 0,25/kWh" (dynamic contract) left less than
      * 12 px padding on Toon 1. The chart's axis starts at x 334, so there is room. */
     lv_obj_set_size(btn_rate_elec, SX(250), SY(34));
-    lv_obj_set_pos(btn_rate_elec, SX(30), SY(434));
+    lv_obj_set_pos(btn_rate_elec, SX(30), SY(424));
     lv_obj_set_style_bg_color(btn_rate_elec, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_border_color(btn_rate_elec, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(btn_rate_elec, 1, 0);
@@ -2871,7 +2872,7 @@ lv_obj_t * screen_stats_create(void) {
 
     btn_rate_gas = lv_btn_create(scr_root);
     lv_obj_set_size(btn_rate_gas, SX(250), SY(34));
-    lv_obj_set_pos(btn_rate_gas, SX(30), SY(474));
+    lv_obj_set_pos(btn_rate_gas, SX(30), SY(462));
     lv_obj_set_style_bg_color(btn_rate_gas, lv_color_hex(THEME_BTN_BG), 0);
     lv_obj_set_style_border_color(btn_rate_gas, lv_color_hex(THEME_BORDER), 0);
     lv_obj_set_style_border_width(btn_rate_gas, 1, 0);
@@ -2915,8 +2916,8 @@ lv_obj_t * screen_stats_create(void) {
     lv_obj_set_style_text_font(lbl_legend, SF(14), 0);
     lv_obj_set_style_text_color(lbl_legend, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_label_set_long_mode(lbl_legend, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(lbl_legend, SX(215));
-    lv_obj_set_pos(lbl_legend, SX(30), SY(516));
+    lv_obj_set_width(lbl_legend, SX(285));
+    lv_obj_set_pos(lbl_legend, SX(30), SY(500));
     lv_label_set_text(lbl_legend, "");
     lv_obj_add_flag(chart, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(chart, on_chart_click, LV_EVENT_CLICKED, NULL);
