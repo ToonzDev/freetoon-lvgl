@@ -196,9 +196,7 @@ static const char * day_lc(int d) {                      /* "zaterdag" (lower ca
     return b;
 }
 static int day_last = -1;                                 /* the last day chosen: preselected next time (not saved) */
-static int sun_tomorrow(void) {                           /* the choice covers tomorrow */
-    return thermo_dayas_set() && (time_t)settings.dayas_from < thermo_day_start(2) && (time_t)settings.dayas_until > thermo_day_start(1);
-}
+static int sun_tomorrow(void) { return thermo_dayas_set() && !thermo_dayas_running(); }   /* one day only: set and not running = tomorrow */
 static const char * stop_text(char * o, size_t n) {       /* "stopt om 00:00" / "stopt di 00:00" */
     time_t u = (time_t)settings.dayas_until; struct tm tm; localtime_r(&u, &tm);
     if (u <= thermo_day_start(1)) snprintf(o, n, "%s", tr("stopt om 00:00", "stops at 00:00"));
@@ -350,7 +348,7 @@ static void dp_apply(void * c) {
     if (thermo_dayas_set()) thermo_dayas_stop();          /* one choice at a time: this one replaces the other */
     if (!(v & 0x100)) {
         day_last = sel;
-        thermo_dayas_start_day(sel, tab ? thermo_day_start(1) : time(NULL), thermo_day_start(tab ? 2 : 1));
+        thermo_dayas_start(sel, tab);
     }
     paint_quick();
 }

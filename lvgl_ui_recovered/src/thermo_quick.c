@@ -162,12 +162,13 @@ int thermo_dayas_usable(void) {
 
 int thermo_dayas_day(void) { return settings.dayas_day >= 0 && settings.dayas_day <= 6 ? settings.dayas_day : SUNDAY_DAY; }
 
-int thermo_dayas_start_day(int day, time_t from, time_t until) {
+/* One day only: tomorrow = 0 today from now, 1 tomorrow from midnight; it ends at the midnight after that day. */
+int thermo_dayas_start(int day, int tomorrow) {
     if (day < 0 || day > 6) return -1;
     time_t now = time(NULL);
+    time_t from = tomorrow ? thermo_day_start(1) : now, until = thermo_day_start(tomorrow ? 2 : 1);
     if (until <= now || until <= from) return -1;
     if (!thermo_dayas_usable()) return -1;
-    if (from < now) from = now;
     if (settings.boost_until) thermo_boost_stop();          /* the Sunday program replaces it */
     settings.dayas_from  = (int)from;
     settings.dayas_until = (int)until;
@@ -177,8 +178,6 @@ int thermo_dayas_start_day(int day, time_t from, time_t until) {
     fprintf(stderr, "[quick] Sunday program %ld .. %ld\n", (long)from, (long)until);
     return 0;
 }
-
-int thermo_dayas_start(time_t from, time_t until) { return thermo_dayas_start_day(SUNDAY_DAY, from, until); }
 
 /* resume: 1 = give the thermostat back to the weekly program (it was holding ours) */
 static void dayas_clear(int resume) {
