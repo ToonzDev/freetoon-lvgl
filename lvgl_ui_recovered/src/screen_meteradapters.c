@@ -209,7 +209,8 @@ int  settings_meters_adapter_offer(const char ** other);
 void settings_meters_use_for_all(int meter, lv_obj_t * popup_parent);
 
 static ui_page_t g_pg;
-static lv_obj_t * cfg, * cfg_card, * cfg_status, * cfg_save, * cfg_back, * cfg_pe;
+static lv_obj_t * cfg, * cfg_card, * cfg_status, * cfg_save, * cfg_back, * cfg_pe, * cfg_load;
+static int g_load_failed;
 static lv_obj_t * g_cr_dot[NRES], * g_cr_live[NRES], * g_cr_pul[NRES], * g_cr_pen[NRES];
 static int    g_saved_sel[NRES], g_saved_pu[NRES], g_pu[NRES];
 static double g_saved_pv[NRES], g_pv[NRES];
@@ -485,10 +486,7 @@ static void cfg_hide(void) {
     ui_page_set_subtitle(&g_pg, NULL);
 }
 
-static void cfg_build(void) {
-    lv_obj_clean(cfg_card);
-    ma_sens_t * d = conf_dev(g_uuid);
-    g_cfg_saved_once = 0; g_ck_asked = 0;
+static void cfg_heads(void) {
     lv_obj_t * h;
     h = lv_label_create(cfg_card); lv_label_set_text(h, tr("INGANG", "INPUT"));
     lv_obj_set_style_text_font(h, SF(14), 0); lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
@@ -499,6 +497,13 @@ static void cfg_build(void) {
     h = lv_label_create(cfg_card); lv_label_set_text(h, tr("PULSEN", "PULSES"));
     lv_obj_set_style_text_font(h, SF(14), 0); lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_obj_set_pos(h, SX(786), SY(14));
+}
+
+static void cfg_build(void) {
+    lv_obj_clean(cfg_card);
+    ma_sens_t * d = conf_dev(g_uuid);
+    g_cfg_saved_once = 0; g_ck_asked = 0;
+    cfg_heads();
     int y = 44;
     for (int r = 0; r < NRES; r++) { g_bm[r] = NULL; g_cr_dot[r] = g_cr_live[r] = g_cr_pul[r] = g_cr_pen[r] = NULL; g_sel[r] = 0; }
     for (int ii = 0; ii < NRES; ii++) {
@@ -574,9 +579,32 @@ static void cfg_build(void) {
     lv_obj_set_pos(cfg_status, SX(18), SY(6 + y + 8 + 14));
 }
 
+/* The window opens at once; while the adapter has not answered it shows "Gegevens ophalen..." at the bottom left, in
+ * orange, next to Terug (no popup first). tick() fills the rows when the answer is there. */
+static void cfg_loading(void) {
+    g_flow = F_CFG_LOADING; g_load_failed = 0;
+    lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN);
+    for (int r = 0; r < NRES; r++) { g_bm[r] = NULL; g_cr_dot[r] = g_cr_live[r] = g_cr_pul[r] = g_cr_pen[r] = NULL; }
+    lv_obj_clean(cfg_card);
+    cfg_heads();
+    lv_obj_set_height(cfg_card, SY(44 + 2 * 64 + 8));
+    lv_obj_add_flag(cfg_status, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(cfg_save, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(cfg_load, tr("Gegevens ophalen...", "Fetching settings..."));
+    lv_obj_set_style_text_color(cfg_load, lv_color_hex(UI_AMBER), 0);
+    lv_obj_clear_flag(cfg_load, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(cfg, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(cfg_pe, LV_OBJ_FLAG_HIDDEN);
+    ui_page_set_title(&g_pg, tr("Ingangen instellen", "Set up inputs"));
+    ui_page_set_subtitle(&g_pg, g_name[0] ? g_name : NULL);
+}
+
 static void cfg_show(int rebuild) {
     g_flow = F_CFG_EDIT;
     lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(cfg_load, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(cfg_status, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(cfg_save, LV_OBJ_FLAG_HIDDEN);
     if (rebuild) cfg_build();
     lv_obj_clear_flag(cfg, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(cfg_pe, LV_OBJ_FLAG_HIDDEN);
@@ -763,8 +791,18 @@ static void flow_set(int f) {
     }
     g_flow = f;
     /* the window "Ingangen instellen" stays under the "Opslaan..." popup; every other flow takes it away */
-    if (f != F_CFG_EDIT && f != F_CFG_SAVING && f != F_CFG_PSAVING) cfg_hide();
+    if (f != F_CFG_EDIT && f != F_CFG_SAVING && f != F_CFG_PSAVING && f != F_CFG_LOADING) cfg_hide();
     if (f == F_CFG_EDIT) { cfg_show(1); return; }
+    if (f == F_CFG_LOADING) {
+        g_conf_seq0 = -1; g_caps_seq0 = -1;
+        { ma_sensconf_t sc; ma_get_sensor_config(&sc); g_conf_seq0 = sc.seq;
+          ma_caps_t cp; ma_get_caps(&cp); g_caps_seq0 = cp.seq; }
+        ma_request_caps(g_uuid);           /* first: the own driver takes the adapter from it */
+        ma_request_sensor_config();
+        g_busy_since = time(NULL);
+        cfg_loading();
+        return;
+    }
     if (f == F_NONE) { lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_clear_flag(ov, LV_OBJ_FLAG_HIDDEN);
     ui_page_raise_header(scr_root);       /* the X over the popup: close_hook stops a running flow (the X always closes) */
@@ -906,16 +944,6 @@ static void flow_set(int f) {
                           "Try again later, or set the meters with the original Toon software."), NULL, 0);
         ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
         break;
-    case F_CFG_LOADING:
-        g_conf_seq0 = -1; g_caps_seq0 = -1;
-        { ma_sensconf_t sc; ma_get_sensor_config(&sc); g_conf_seq0 = sc.seq;
-          ma_caps_t cp; ma_get_caps(&cp); g_caps_seq0 = cp.seq; }
-        ma_request_caps(g_uuid);           /* first: the own driver takes the adapter from it */
-        ma_request_sensor_config();
-        g_busy_since = time(NULL);
-        ov_text(T_CFG, NULL, tr("Gegevens ophalen...", "Fetching settings..."), UI_AMBER);
-        ov_buttons(NULL, NULL, tr("Terug", "Back"));
-        break;
     case F_CFG_SAVING:
     case F_CFG_PSAVING:
         ov_text(T_CFG, NULL, tr("Opslaan...", "Saving..."), UI_AMBER);
@@ -1015,7 +1043,7 @@ static void tick(lv_timer_t * t) {
     }
 
     if (g_flow == F_CFG_EDIT) cfg_tick();
-    if (g_flow == F_CFG_LOADING) {
+    if (g_flow == F_CFG_LOADING && !g_load_failed) {
         ma_sensconf_t sc; ma_get_sensor_config(&sc);
         ma_get_caps(&g_caps);
         int have_conf = sc.seq != g_conf_seq0, have_caps = g_caps.seq != g_caps_seq0;
@@ -1027,9 +1055,9 @@ static void tick(lv_timer_t * t) {
             g_conf = sc;
             flow_set(F_CFG_EDIT);
         } else if (time(NULL) - g_busy_since > (own ? 25 : 10)) {   /* own: it may read the adapter first */
-            ov_text(tr("Ingangen instellen", "Set up inputs"), NULL,
-                    tr("Geen antwoord van de meteradapter-driver.", "No answer from the meter adapter driver."), UI_BAD);
-            g_flow = F_CFG_RESULT; ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
+            g_load_failed = 1;
+            lv_label_set_text(cfg_load, tr("Geen antwoord van de meteradapter-driver.", "No answer from the meter adapter driver."));
+            lv_obj_set_style_text_color(cfg_load, lv_color_hex(UI_BAD), 0);
         }
     } else if (g_flow == F_CFG_SAVING) {
         int seq, ok; ma_get_set_result(&seq, &ok);
@@ -1082,6 +1110,7 @@ lv_obj_t * screen_meteradapters_sim_obj(int what, int r) {
     case 4: return cfg_save;    case 5: return cfg_back;     case 6: return cfg_status;   case 7: return cfg_pe;
     case 8: return pe_ta;       case 9: return cfg;          case 10: return pe_unit;     case 11: return pe_err;
     case 12: return pe_kp;      case 13: return pe_ok;
+    case 14: return ov;         case 15: return cfg_load;
     }
     return NULL;
 }
@@ -1192,6 +1221,11 @@ lv_obj_t * screen_meteradapters_create(void) {
     lv_obj_set_style_text_font(cfg_status, SF(14), 0);
     cfg_back = ui_form_button(cfg, tr("Terug", "Back"), 200, 0, on_cfg_back, NULL);
     lv_obj_align(cfg_back, LV_ALIGN_BOTTOM_LEFT, SX(16), -SY(12));
+    cfg_load = lv_label_create(cfg);
+    lv_obj_set_style_text_font(cfg_load, SF(16), 0);
+    lv_label_set_text(cfg_load, "");
+    lv_obj_align(cfg_load, LV_ALIGN_BOTTOM_LEFT, SX(16 + 200 + 20), -SY(12 + 16));
+    lv_obj_add_flag(cfg_load, LV_OBJ_FLAG_HIDDEN);
     cfg_save = ui_form_button(cfg, tr("Opslaan", "Save"), 200, UI_FORM_BTN_DO, on_cfg_save, NULL);
     lv_obj_align(cfg_save, LV_ALIGN_BOTTOM_RIGHT, -SX(16), -SY(12));
     cfg_pe = lv_obj_create(cfg);                         /* the number pad of the pulses */

@@ -5164,6 +5164,27 @@ static int sim_ingangtest(const char * dir) {
     if (!getenv("SIM_MA")) { fprintf(stderr, "[ingangtest] needs SIM_MA=1\n"); return 2; }
     ui_init(); pump(60);
     ui_push(screen_meteradapters_create()); pump(40);
+    {   /* the way in from the adapter card: the window is there at once, "Gegevens ophalen..." at the bottom left, no popup */
+        extern void screen_meteradapters_flow(int kind, const char * uuid, void (*done)(void));
+        screen_meteradapters_flow(MA_FLOW_METERS, uuid, NULL); pump(2);
+        ig_check(screen_meteradapters_sim_flow() != 0 && ig_shown(ig(9, 0)), "Ingangen: the window opens at once");
+        ig_check(!ig_shown(ig(14, 0)), "Ingangen: no popup in front of it");
+        ig_check(ig_shown(ig(15, 0)) && !strcmp(lv_label_get_text(ig(15, 0)), tr("Gegevens ophalen...", "Fetching settings...")),
+                 "Ingangen: 'Gegevens ophalen...' shows while the adapter has not answered");
+        lv_area_t la, ba;
+        lv_obj_update_layout(ig(9, 0));
+        if (ig(15, 0) && ig(5, 0)) {
+            lv_obj_get_coords(ig(15, 0), &la); lv_obj_get_coords(ig(5, 0), &ba);
+            ig_check(la.x1 > ba.x2 && la.y2 <= ba.y2 + 4 && la.y1 >= ba.y1 - 4 && la.x1 < DISP_HOR / 2,
+                     "Ingangen: it stands at the bottom left, next to Terug");
+        }
+        ig_check(ig_shown(ig(5, 0)) && !ig_shown(ig(4, 0)), "Ingangen: Terug is there, Opslaan not yet");
+        ig_noover(ig(9, 0), "while fetching");
+        ig_shot(dir, "0_ophalen");
+        pump(400);                                           /* the mock answers: the rows come */
+        ig_check(ig_shown(ig(4, 0)) && ig(0, 0) && !ig_shown(ig(15, 0)), "Ingangen: the answer is in: the rows are there, the text is gone");
+        screen_meteradapters_sim_back(); pump(20);
+    }
     screen_meteradapters_sim_pulse(uuid); pump(30);          /* the window, as after Ingangen on the adapter card */
 
     ig_check(ig_shown(ig(9, 0)), "the window is there");
