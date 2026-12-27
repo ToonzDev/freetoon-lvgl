@@ -43,6 +43,7 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "tile_slots.h"
 #include "boxtalk.h"
 #include "weather.h"
+#include "daytemp.h"
 #include "radar_math.h"   /* rp_gif_head_len: radar-test */
 #include "client_link.h"
 #include "wastecollection.h"
@@ -6076,6 +6077,9 @@ static void nt_point_at(const char * hp) {             /* every integration on, 
     snprintf(url, sizeof url, "http://%s/news.rss", hp);
     settings.news_enabled = 1;     snprintf(settings.news_rss_url, sizeof settings.news_rss_url, "%s", url);
     settings.telegram_enabled = 1; snprintf(settings.telegram_token, sizeof settings.telegram_token, "123456:nettest");
+    static char dt[96];                              /* the daily temperatures (daytemp.c); no screen asks for them yet */
+    snprintf(dt, sizeof dt, "http://%s/daytemp/", hp);
+    daytemp_sim(dt, 52.10, 5.18);
 }
 static int sim_nettest(const char * mode) {
     extern int sim_no_restart;
@@ -6096,6 +6100,7 @@ static int sim_nettest(const char * mode) {
     int opened = 0, slow_open = 0;
     double t_end = nt_now_ms() + 20000;
     for (int round = 0; nt_now_ms() < t_end || round == 0; round++) {
+        daytemp_want();
         ui_go_home(); nt_pump(150, "home");
         for (int i = 0; i < N_SCREENS; i++) {
             if (!strcmp(SCREENS[i].name, "dim") && round == 0) {

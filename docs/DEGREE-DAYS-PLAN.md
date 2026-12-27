@@ -1,6 +1,7 @@
 # Gas use corrected for the weather (degree days)
 
-Status: step 1 (calculation and server script) built 28 Dec 2026, nothing on the Toon yet. For FreeToon developers.
+Status: steps 1 (calculation, server) and 2 (the Toon fetches the temperatures) built 28 Dec 2026; no screen uses
+them yet. For FreeToon developers.
 
 ## Why
 
@@ -132,9 +133,11 @@ The exact format is in [server/daytemp/README.md](../server/daytemp/README.md).
 **On the Toon** (`daytemp.c`):
 - It picks the station nearest to the weather location itself, and stays with it for as long as the server offers
   it. Its coordinates are not sent; the server only sees which station is asked for.
-- It fetches the file once a day, on a worker thread, and keeps it as `/mnt/data/freetoon_daytemp.txt`.
-- The answer comes over plain HTTP, so it is checked: dates in order, every value between -30 and +40 °C, no
-  more days than expected. A file that fails is dropped and the old one stays.
+- **Only when a screen asks.** A Toon whose user never opens this view fetches and writes nothing. When the view
+  opens and the copy is behind, it fetches a new one on a worker thread, at most once an hour, and keeps it as
+  `/mnt/data/freetoon_daytemp.txt` (15 KB). The view shows the copy at once.
+- The answer comes over plain HTTP, so it is checked: whole, the right station, every value between -30 and
+  +40 °C, no days still to come. A file that fails is dropped and the old one stays.
 - KNMI's data runs about two days behind. The figure is calculated up to the last day that has both a
   temperature and a gas reading, and the screen shows that date.
 - KNMI's licence (CC BY 4.0) asks for its name: "Bron temperatuur: KNMI" on the screen and in the manual.
@@ -164,15 +167,16 @@ The unknown weather is the problem, not the method, and a 14-day forecast covers
 
 ## Steps
 
-1. **Calculation and server. Built.** `degday.c` (only the maths, no LVGL or network), host test `make test-degday`;
-   `server/daytemp/daytemp.py`, test `make test-daytemp`. On the history of the test house the C code gives the same
-   nine winters as a separate calculation in Python, and another station (Den Helder, Maastricht, Groningen instead
-   of De Bilt) moves a winter by about 4 % at most. Still to do: install the script on the server, and try
+1. **Calculation and server. Built, and running on the server.** `degday.c` (only the maths, no LVGL or network), host test
+   `make test-degday`; `server/daytemp/daytemp.py`, test `make test-daytemp`. On the history of the test house the C
+   code gives the same nine winters as a separate calculation in Python, and another station (Den Helder, Maastricht, Groningen instead
+   of De Bilt) moves a winter by about 4 % at most. Still to do: try
    `degday_test <station file> <readings>` on the history of two or three other users who offer theirs.
-2. **On the Toon.** `daytemp.c`: nearest station, fetch, check, store. Tests with broken files, as `net_broken.sh`
-   does for the other sources.
+2. **On the Toon. Built.** `daytemp.c`: nearest station, fetch, check, store; `make test-daytemp-toon` (also with
+   ThreadSanitizer), and `net_broken.sh` asks for the files too.
 3. **Statistieken.** The button, Deze winter and Winters, on Toon 1 and Toon 2. All reading and calculating on a
    worker thread; the Toon 1 has no FPU, so measure it there.
+   The web version of Statistieken needs the temperatures through the Toon (an endpoint on port 10081).
 4. **Manual**, and a line in the release notes that explains the figure.
 5. **Later, if people use step 3:** "Wat heeft het geholpen?". The user marks a date ("nieuwe ketelinstelling")
    and gets the figure before and after it, but only with 8 weeks on both sides and always with the margin.

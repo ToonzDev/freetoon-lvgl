@@ -29,6 +29,12 @@ void dd_date(int day, int * y, int * m, int * d) {
 }
 
 /* ---- the server's file ---- */
+/* strspn() is not in the Toons' symbol list */
+static const char * skip_space(const char * p) {
+    while (*p == ' ' || *p == '\r' || *p == '\n') p++;
+    return p;
+}
+
 static int next_int(const char ** p, long * v) {
     char * e;
     *v = strtol(*p, &e, 10);
@@ -49,14 +55,14 @@ int dd_parse_temps(const char * text, short * out, int max, int * first, int * s
     dd_date(day, &y2, &m2, &d2);
     if (m < 1 || m > 12 || y2 != y || m2 != m || d2 != d) return -1;   /* 20260231 */
     for (long i = 0; i < n; i++) {
-        p += strspn(p, " \r\n");
+        p = skip_space(p);
         if (*p == '-' && (p[1] == ' ' || p[1] == '\r' || p[1] == '\n' || !p[1])) { out[i] = DD_NO_TEMP; p++; continue; }
         long v;
         if (!next_int(&p, &v) || v < -300 || v > 400) return -1;
         if (*p && !strchr(" \r\n", *p)) return -1;                     /* "12.5", "12x" */
         out[i] = (short)v;
     }
-    p += strspn(p, " \r\n");
+    p = skip_space(p);
     if (strncmp(p, "end", 3) != 0) return -1;                          /* cut off, or not the number of days it says */
     *first = day;
     *station = (int)st;
