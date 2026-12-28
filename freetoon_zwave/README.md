@@ -139,11 +139,12 @@ not from the endpoint number (as ReToon does).
   where parameter 5 exists, water only on a v4, one meter per input / port),
   writes mode then divider per input in hdrv_p1's order (input 1, then
   input 2), switches an input not chosen off (mode 0, unless it reads 0
-  already), and reads every written parameter back (up to three times, the last
-  one after a new Set). The input 1 divider the adapter has stays (4000 when
-  none); gas always gets 400. The v3 on .18 read back 3 = 1 after 3 = 0 (28 Dec
-  2026): mode 1 left on next to the same meter on the P1 port is no error, the
-  smart meter is taken first everywhere.
+  already), and reads every written parameter back. The input 1 divider the
+  adapter has stays (4000 when none); gas always gets 400. The v3 on .18 needs
+  time: 3 still read back 1 within a second of 3 = 0, and 0 at a later look (28
+  Dec 2026). So a parameter is read back up to four times in 6 s, the last time
+  after a new Set. Mode 1 that still reads back next to the same meter on the P1
+  port is no error, the smart meter is taken first everywhere.
 - The sensors `/ma_config` reports, without a save from FreeToon: one electricity
   meter. Input 1 in mode 1 may be left over with nothing connected (.18), so
   with a smart meter that counts it is `p1Elec`, else `analogElec`.

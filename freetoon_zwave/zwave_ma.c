@@ -166,7 +166,11 @@ static void wait_ms(zw_serial_t *ser, long ms) {
         if (zw_serial_poll(ser, 50) < 0) break;
 }
 
-#define CHECK_TRIES 3            /* read back, then twice more, a second apart; the last one after a new Set */
+/* A v3 needs time to take a setting: on .18 (28 Dec) parameter 3 read back its old value within a second
+ * of the Set, and had the new one at the next look. So: read back at once, then after 1, 2 and 3 more
+ * seconds, the last time after a new Set. FreeToon waits 45 s for the answer. */
+#define CHECK_TRIES 4
+int zw_ma_retry_ms = 1000;       /* the bench waits less */
 
 /* write all, then read every one back; 0 / -1 / -3 */
 static int write_and_check(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node, const wr_t *w, int nw,
@@ -181,16 +185,19 @@ static int write_and_check(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node
         long got = -1;
         for (int t = 0; t < CHECK_TRIES && got != w[i].value; t++) {
             if (t == CHECK_TRIES - 1) zw_meter_adapter_config(ser, ctrl, node, w[i].param, w[i].size, w[i].value);
-            if (t) wait_ms(ser, 1000);
+            if (t) wait_ms(ser, (long)t * zw_ma_retry_ms);
             if (zw_config_get(ser, ctrl, node, w[i].param, 2000) != 0) {
                 snprintf(err, en, "parameter %d: no read-back", w[i].param);
                 return -3;
             }
             got = (long)nd->cfg[w[i].param].value;
+            if (t && got == w[i].value)
+                fprintf(stderr, "[zw] meter adapter node %u: parameter %d reads back %ld at look %d of %d\n",
+                        node, w[i].param, got, t + 1, CHECK_TRIES);
         }
         if (got == w[i].value) continue;
         if (w[i].may_stay && got == w[i].may_stay) {
-            fprintf(stderr, "[zw] meter adapter node %u: parameter %d stays %ld (the adapter does not take %ld); "
+            fprintf(stderr, "[zw] meter adapter node %u: parameter %d still reads back %ld, not %ld; "
                     "not used, the smart meter is read\n", node, w[i].param, got, w[i].value);
             continue;
         }
@@ -246,10 +253,10 @@ int zw_ma_set_sensors(zw_serial_t *ser, zw_controller_t *ctrl, const char *csv, 
     int nw = 0;
     /* input 1 (as hdrv_p1: mode, then divider); the divider the adapter has
      * stays (as hdrv_p1 resends its stored one), 4000 = 1000 imp/kWh if none */
-    /* an input not chosen: mode 0 (off), unless it reads back 0 already. The v3 on .18 kept P3 = 1
-     * (28 Dec), which made it impossible to choose the smart meter. Mode 1 (electricity; gas on input 2)
-     * may stay next to the same meter on the P1 port: that one is the meter then (zw_ma_sensors,
-     * zw_ma_gas_factor and FreeToon's meteradapter_own.c all take the smart meter first). */
+    /* an input not chosen: mode 0 (off), unless it reads back 0 already. Mode 1 (electricity; gas on
+     * input 2) that still reads back is no error next to the same meter on the P1 port: that one is the
+     * meter then (zw_ma_sensors, zw_ma_gas_factor and FreeToon's meteradapter_own.c all take the smart
+     * meter first). */
     int m1 = ae ? 1 : as ? 2 : 0;
     if (m1 || cfg_val(nd, pm->in1_mode) != 0)
         w[nw++] = (wr_t){ pm->in1_mode, param_size(nd, model, pm->in1_mode, 0), m1, !m1 && pe };

@@ -57,6 +57,7 @@ int  zw_ma_identify(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node_id);
 int  zw_ma_caps(const zw_node_t *nd, const char **out, int max);
 /* The sensors the adapter reads now: the ones last set here, else what the
  * modes and readings show. Comma separated. */
+extern int zw_ma_retry_ms;   /* zw_ma_set_*: the wait before a parameter is read back again (bench) */
 void zw_ma_sensors(const zw_controller_t *ctrl, const zw_node_t *nd, char *out, size_t n);
 
 /* Set the sensors (comma separated FreeToon names) on the meter adapter:
