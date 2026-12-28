@@ -403,6 +403,14 @@ test-day-balance:
 	    -I. -o ../build-test/day_balance_test ../tests/day_balance_test.c -lm -lpthread
 	../build-test/day_balance_test
 
+# Host-side unit test for the house's own use from five-minute power (use_sun.h) and the average of it (flow_avg.h).
+.PHONY: test-use-sun
+test-use-sun:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -I. -o ../build-test/use_sun_test ../tests/use_sun_test.c -lm
+	../build-test/use_sun_test
+
 # Host-side unit test for the delayed hourly gas write (gas_rewrite.h). Synthetic times.
 .PHONY: test-gas-rewrite
 test-gas-rewrite:
@@ -677,4 +685,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-thermo-sunday test-waterpress test-preset-temps test-degday test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-thermo-sunday test-waterpress test-preset-temps test-degday test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

@@ -18,8 +18,10 @@ typedef struct {
 
 /* Any thread; cheap (no I/O). */
 void day_totals_get(day_totals_t * out);
-/* A client Toon: its master's values, < 0 = not known. */
-void day_totals_master(double sun_kwh, double house_kwh);
+/* A client Toon: its master's values, < 0 = not known; battery: the master has a home battery. */
+void day_totals_master(double sun_kwh, double house_kwh, int battery);
+/* A home battery is chosen in Energiestroom, here or on the master: then what the house uses is not known. */
+int  day_totals_battery(void);
 /* The thread, once at the start (not on a client). 0 = ok. */
 int  day_totals_start(void);
 

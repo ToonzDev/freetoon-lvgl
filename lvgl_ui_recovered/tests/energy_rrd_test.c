@@ -93,6 +93,7 @@ static void reset(int source) {
 static int total(void) { int t = 0; for (int i = 0; i < N_SERIES; i++) t += w[i].n; return t; }
 static int near_(double a, double b) { return a > b - 0.01 && a < b + 0.01; }
 
+static void power_up(void) { p1esp_state.power_w = -500; }
 static void power_to_esp(void)  { settings.src_power = 1 + ENERGY_SRC_ESPHOME; }
 static void gas_to_adapter(void) { settings.src_gas = 1 + ENERGY_SRC_ADAPTER; }
 static void gas_reading(void) { p1esp_state.gas_m3 = 1000.125; }   /* the meter's reading of the hour, 8 s after it */
@@ -117,6 +118,10 @@ int main(void) {
     reset(3); settings.ha_elec_t2_entity[0] = 0; ha_state.have_elec_t2 = 0; run(200, NULL, 0);
     check(w[FLOW].n > 0 && w[GAS_H].n > 0 && w[NT_H].n + w[LT_H].n + w[NT_D].n + w[LT_D].n == 0,
           "Home Assistant with one counter: no electricity counters");
+
+    /* the power is the average of the five minutes: 100 W up to 150 s after the mark, -500 W after it */
+    reset(2); run(320, power_up, 160);
+    check(w[FLOW].bin == g_hour + 300 && w[FLOW].v > -204 && w[FLOW].v < -196, "ESPHome: half 100 W, half -500 W is -200 W");
 
     /* a source per value */
     reset(0); settings.src_power = 1 + ENERGY_SRC_HA; run(4000, NULL, 0);

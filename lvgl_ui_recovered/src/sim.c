@@ -1355,7 +1355,61 @@ enum { SCR_OWNED = 1, SCR_SELF_PUSH = 2, SCR_WINDOW = 4 };
 typedef struct { const char * name; create_fn fn; unsigned flags; void (*prep)(void); } sim_screen_t;
 /* Statistieken > Gas > Per graaddag (screen_stats_dd.inc), on a made-up house; and plain Statistieken again */
 extern void stats_sim_degday(const char * kind, int winters, int back);
-static void prep_stats(void)          { stats_sim_degday(NULL, 0, 0); }
+extern int (*stats_sim_flow)(const char * logger, long d0, int max, hist_pt_t * pts);
+extern lv_obj_t * stats_sim_curve(void);
+extern void stats_sim_uren(int metric, int back);
+static void prep_stats(void)          { stats_sim_flow = NULL; stats_sim_degday(NULL, 0, 0); }
+/* A made-up day for the Lijn view with solar panels (#146), 5-minute averages in W as the history has them. */
+enum { SUN_NET = 0, SUN_SPLIT = 1, SUN_NO_EXPORT = 2, SUN_NO_PANELS = 3 };
+static int g_sun_kind;            /* the meter: one net value (a P1 meter), import and export apart (the adapter), no export, no panels */
+static int g_sun_winter;
+static float sun_bump(float h, float at, float dur, float w) { return h >= at && h < at + dur ? w : 0; }
+static int sun_flow(const char * logger, long d0, int max, hist_pt_t * pts) {
+    int solar = !strcmp(logger, "elec_solar_flow"), prod = !strcmp(logger, "elec_produ_flow");
+    if ((prod && g_sun_kind != SUN_SPLIT) || (solar && g_sun_kind == SUN_NO_PANELS)) return HIST_ENOSERIES;
+    unsigned r = 7;
+    int n = 0;
+    for (int i = 0; i < 288 && n < max; i++) {
+        time_t t = (time_t)(d0 + i * 300L);
+        struct tm tm; localtime_r(&t, &tm);
+        float h = (float)tm.tm_hour + (float)tm.tm_min / 60.0f;
+        r = r * 1103515245u + 12345u;
+        float f = (float)((r >> 16) & 255) / 255.0f;
+        float u = 170 + 40 * f + ((i / 4) % 3 == 0 ? 90 : 0);                                         /* standby, the fridge */
+        u += sun_bump(h, 7.0f, 0.17f, 1900) + sun_bump(h, 7.0f, 1.5f, 260) + sun_bump(h, 8.0f, 0.08f, 1700);
+        u += sun_bump(h, 10.5f, 0.6f, 2050) + sun_bump(h, 11.1f, 1.1f, 280);                          /* the washing machine */
+        u += sun_bump(h, 13.0f, 0.5f, 1850) + sun_bump(h, 14.0f, 0.4f, 1750);                         /* the dishwasher */
+        u += sun_bump(h, 17.8f, 0.9f, 2300 + 500 * f) + sun_bump(h, 17.0f, 6.3f, 330 + 60 * f);       /* cooking, the evening */
+        float x = g_sun_winter ? (h - 12.6f) / 3.9f : (h - 13.6f) / 7.6f;
+        float s = x > -1 && x < 1 ? (g_sun_winter ? 1100 : 3500 * (1 - 0.35f * x * x)) * (1 - x * x) : 0;
+        if ((h > 11.9f && h < 13.1f) || (h > 15.2f && h < 15.8f)) s *= 0.5f + 0.3f * f;               /* clouds */
+        float net = g_sun_kind == SUN_NO_PANELS ? u : u - s;
+        float v = solar ? s : prod ? (net < 0 ? -net : 0) : net < 0 && g_sun_kind != SUN_NET ? 0 : net;
+        pts[n].ts = d0 + (i + 1) * 300L; pts[n++].v = (double)v;
+    }
+    return n;
+}
+/* "stats_sun": SIM_USESUN=winter, SIM_USESUN_SEL=<hour> = tapped at a quarter past that hour */
+static void prep_stats_sun(void) {
+    const char * e = getenv("SIM_USESUN");
+    stats_sim_degday(NULL, 0, 0);
+    g_sun_kind = SUN_NET; g_sun_winter = e && !strcmp(e, "winter");
+    stats_sim_flow = sun_flow;
+    settings.stats_line = 1;
+    stats_sim_uren(0, 0);
+}
+static lv_obj_t * sim_stats_sun_create(void) {
+    lv_obj_t * s = screen_stats_create();
+    const char * sel = getenv("SIM_USESUN_SEL");
+    if (sel) {
+        long d0 = ((long)time(NULL) + 299) / 300 * 300 - 86400L;
+        for (int i = 0; i < 288; i++) {
+            time_t t = (time_t)(d0 + i * 300L); struct tm tm; localtime_r(&t, &tm);
+            if (tm.tm_hour == atoi(sel) && tm.tm_min == 15) sc_select(stats_sim_curve(), i);
+        }
+    }
+    return s;
+}
 static void prep_stats_dd(void)       { stats_sim_degday("full", 0, 0); }
 static void prep_stats_dd_more(void)  { stats_sim_degday("full", 0, 3); }
 static void prep_stats_ddw(void)      { stats_sim_degday("full", 1, 0); }
@@ -2073,6 +2127,91 @@ static lv_obj_t * htt_find_dd(lv_obj_t * obj, const char * pre) {
     }
     return NULL;
 }
+static double nt_now_ms(void);
+/* "stats-sun-test [dir]": Statistieken > Elektriciteit > Uren with Lijn, for a house with solar panels (#146): the house's
+ * own use with the sun, for every kind of meter; and the chart as before without panels, with a home battery or with a
+ * meter that does not measure what goes back. 0 = pass. */
+static int sst_n, sst_fail;
+static void sst_check(int ok, const char * where, const char * what) {
+    sst_n++;
+    if (!ok) { sst_fail++; printf("[stats-sun] FAIL %s: %s\n", where, what); }
+}
+static lv_obj_t * sst_prefix(lv_obj_t * o, const char * pre) {      /* the visible label that starts with pre */
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_check_type(o, &lv_label_class) && !strncmp(lv_label_get_text(o), pre, strlen(pre))) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) { lv_obj_t * r = sst_prefix(lv_obj_get_child(o, (int32_t)i), pre); if (r) return r; }
+    return NULL;
+}
+static void sst_open(int kind, int winter, int metric, int back) {
+    static lv_obj_t * scr;                 /* the page is kept: a new one after deleting it */
+    prep_stats_sun();
+    g_sun_kind = kind; g_sun_winter = winter;
+    stats_sim_uren(metric, back);
+    lv_obj_t * tmp = lv_obj_create(NULL);
+    lv_scr_load(tmp);
+    if (scr) lv_obj_del(scr);
+    scr = screen_stats_create();
+    lv_scr_load(scr); pump(20);
+    lv_obj_del(tmp);
+}
+static int sim_stats_sun_test(const char * dir) {
+    char first[160] = "";
+    const char * huis = tr("Huis ", "Home "), * nu = tr("Huis nu", "Home now");
+    ui_init();
+    static const struct { const char * name; int kind, winter; } M[] = {
+        { "a P1 meter (one net value)", SUN_NET, 0 }, { "import and export apart", SUN_SPLIT, 0 }, { "a winter day", SUN_NET, 1 },
+    };
+    for (int i = 0; i < 3; i++) {
+        sst_open(M[i].kind, M[i].winter, 0, 0);
+        lv_obj_t * s = lv_scr_act(), * c = stats_sim_curve(), * leg = sst_prefix(s, tr("Huis 1", "Home 1"));
+        sst_check(c && !lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_height(c) == SY(280) + SC_KEY_H, M[i].name, "the curve with its key");
+        sst_check(ect_find_label(s, nu) != NULL, M[i].name, "the value is the house's");
+        sst_check(leg != NULL && strstr(lv_label_get_text(leg), tr("zelf gebruikt: ", "used at home: ")), M[i].name, "the totals of the day");
+        if (!leg) continue;
+        lv_area_t a, b; lv_obj_get_coords(leg, &a);
+        lv_obj_t * chk = sst_prefix(s, tr("Grafiek nakijken", "Check the chart"));
+        if (chk) { lv_obj_get_coords(lv_obj_get_parent(chk), &b); sst_check(a.y2 < b.y1, M[i].name, "the totals stay above the button"); }
+        if (!i) snprintf(first, sizeof first, "%s", lv_label_get_text(leg));
+        if (i == 1) sst_check(!strcmp(first, lv_label_get_text(leg)), M[i].name, "the same totals as with one net value");
+        if (i == 2) sst_check(strcmp(first, lv_label_get_text(leg)) != 0, M[i].name, "other totals");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/statssun_%d.ppm", dir, i); dump_ppm(p); }
+        /* a tap on the curve, on the left and on the right */
+        lv_obj_get_coords(c, &a);
+        for (int k = 1; k <= 3; k += 2) {
+            tap_x = a.x1 + lv_area_get_width(&a) * k / 4; tap_y = (a.y1 + a.y2) / 2; tap_pressed = 1; pump(4); tap_pressed = 0; pump(8);
+            if (dir && !i) { char p[300]; snprintf(p, sizeof p, "%s/statssun_tap%d.ppm", dir, k); dump_ppm(p); }
+        }
+        sst_check(lv_scr_act() == s, M[i].name, "a tap stays on the page");
+    }
+    sst_open(SUN_NET, 0, 0, 2);
+    sst_check(ect_find_label(lv_scr_act(), tr("Piek van het huis", "Peak of the home")) != NULL, "two days back", "the house's peak");
+    /* the other charts are as they were */
+    static const struct { const char * name; int kind, metric; } O[] = {
+        { "no panels", SUN_NO_PANELS, 0 }, { "a meter without export", SUN_NO_EXPORT, 0 }, { "the tab Zon", SUN_NET, 1 }, { "a home battery", SUN_NET, 0 },
+    };
+    for (int i = 0; i < 4; i++) {
+        if (i == 3) snprintf(settings.eflow_bat, sizeof settings.eflow_bat, "ha:sensor.battery_power");
+        sst_open(O[i].kind, 0, O[i].metric, 0);
+        lv_obj_t * s = lv_scr_act(), * c = stats_sim_curve();
+        sst_check(c && !lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_height(c) == SY(280), O[i].name, "the curve without a key");
+        sst_check(ect_find_label(s, tr("Huidig", "Current")) != NULL && !ect_find_label(s, nu) && !sst_prefix(s, huis), O[i].name, "nothing about the house");
+    }
+    settings.eflow_bat[0] = 0;
+    /* the drawing time, next to the chart as before (no check: it depends on the computer) */
+    double ms[2];
+    for (int k = 0; k < 2; k++) {
+        sst_open(k ? SUN_NET : SUN_NO_PANELS, 0, 0, 0);
+        double t = nt_now_ms();
+        for (int i = 0; i < 50; i++) { lv_obj_invalidate(stats_sim_curve()); lv_refr_now(NULL); }
+        ms[k] = (nt_now_ms() - t) / 50;
+    }
+    printf("[stats-sun] drawing: %.2f ms, %.2f ms without the sun\n", ms[1], ms[0]);
+    sst_open(SUN_NET, 0, 0, 0);
+    sst_check(ect_find_label(lv_scr_act(), nu) != NULL, "the battery is gone", "the house again");
+    stats_sim_flow = NULL;
+    printf("[stats-sun] %d checks, %d failed\n", sst_n, sst_fail);
+    return sst_fail ? 1 : 0;
+}
 /* "day-totals-test [dir]": today's totals of the house and the panels on the Energie tile (#147), in tiles of several
  * sizes, with and without the gas line, the price and the bars. The line is there when it fits, and then it touches
  * nothing: not the title, the round buttons, the price, the bars or the gas line. 0 = pass. */
@@ -2274,6 +2413,7 @@ static const sim_screen_t SCREENS[] = {
     { "settings",      screen_settings_create,            0,         prep_wifi_link },
     { "schedule",      screen_schedule_create,            0,         NULL },
     { "stats",         screen_stats_create,               0,         prep_stats },
+    { "stats_sun",      sim_stats_sun_create,             0,         prep_stats_sun },
     { "stats_dd",       screen_stats_create,              0,         prep_stats_dd },
     { "stats_dd_more",  screen_stats_create,              0,         prep_stats_dd_more },
     { "stats_ddw",      screen_stats_create,              0,         prep_stats_ddw },
@@ -7205,6 +7345,7 @@ int main(int argc, char ** argv) {
     /* Philips Hue rooms (#148): the + in the Hue screen puts rooms and zones on the Apparaten tile (several, with
      * their place number), says so when the tile is full or not there; the separate Hue tile's room is chosen in
      * Tegelinhoud, which a long press on that tile opens. `toonui-sim hue-tile-test [dir]`: 0 = pass. */
+    if (!strcmp(mode, "stats-sun-test")) return sim_stats_sun_test(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "day-totals-test")) return sim_daytot_test(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "hue-tile-test")) {
         const char * dir = (argc > 2) ? argv[2] : NULL;

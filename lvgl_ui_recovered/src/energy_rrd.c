@@ -11,7 +11,7 @@
  * with the same archives, units and timing:
  *
  *   ESPHome P1 (full DSMR counters):
- *     elec_flow 5min (W), elec_quantity_nt / _lt 5yrhours + 10yrdays (Wh),
+ *     elec_flow 5min (W, the average: flow_avg.h), elec_quantity_nt / _lt 5yrhours + 10yrdays (Wh),
  *     gas_quantity 5yrhours + 10yrdays (m³ x 1000, hourly bin written again
  *     after hcb_rrd's +60 s sample, gas_rewrite.h), gas_flow 5min (L/h)
  *   Home Assistant (power in W, gas counter in m³, and optionally the
@@ -33,6 +33,7 @@
 #include "p1esphome.h"
 #include "homeassistant.h"
 #include "energy_loggers.h"
+#include "flow_avg.h"
 #include "gas_flow.h"
 #include "gas_rewrite.h"
 #include "hist_late.h"
@@ -45,7 +46,6 @@
 
 #define TICK_S 2
 
-static long bin_5min(long ts) { return ts - (ts % 300); }
 static long bin_hour(long ts) { return ts - (ts % 3600); }
 static long bin_day(long ts)  { return ts - (ts % 86400); }
 
@@ -90,7 +90,8 @@ static void put_reading(hist_retry_t * q, long now, const char * series, const c
 static void * energy_rrd_thread(void * arg) {
     (void)arg;
     /* the last bin written, per value */
-    long flow_5min = 0, elec_hour = 0, elec_day = 0, gas_hour = 0, gas_day = 0;
+    flow_avg_t power = {0};
+    long elec_hour = 0, elec_day = 0, gas_hour = 0, gas_day = 0;
     int last[3] = { -1, -1, -1 };
     gas_flow_t flow = {0};
     gas_rewrite_t rewrite = {0};
@@ -104,7 +105,7 @@ static void * energy_rrd_thread(void * arg) {
         for (int v = 0; v < 3; v++) src[v] = energy_value_source(&own, v);
         /* source switched: that value starts over */
         if (src[ENERGY_VAL_POWER] != last[ENERGY_VAL_POWER]) {
-            flow_5min = 0;
+            flow_avg_t z = {0}; power = z;
             hist_retry_drop(&again, "elec_flow");
         }
         if (src[ENERGY_VAL_ELEC]  != last[ENERGY_VAL_ELEC]) {
@@ -130,14 +131,13 @@ static void * energy_rrd_thread(void * arg) {
         if (!energy_logger_is_ours(&own, "gas_quantity")) r.gas_m3 = 0;
 
         long now = (long)time(NULL);
-        long b5 = bin_5min(now), bh = bin_hour(now), bd = bin_day(now);
+        long bh = bin_hour(now), bd = bin_day(now);
         int have_elec = r.kwh_t1 > 0 || r.kwh_t2 > 0;
         hist_retry_run(&again, now);
 
-        if (r.have_power && b5 != flow_5min) {
-            flow_5min = b5;
-            hist_put_retry(&again, now, "elec_flow", "5min", b5, r.power_w);
-        }
+        long fts; double favg;
+        if (flow_avg_feed(&power, now, r.have_power, r.power_w, &fts, &favg))
+            hist_put_retry(&again, now, "elec_flow", "5min", fts, favg);
 
         if (have_elec && bh != elec_hour) {
             elec_hour = bh;

@@ -29,6 +29,7 @@ static double     g_hist_sun = -1;     /* made today according to the history, W
 static int        g_hist_day = -1;
 static float      g_m_sun = -1, g_m_house = -1;   /* the master's (client Toon) */
 static time_t     g_m_at;
+static int        g_m_batt;
 
 static int day_of(time_t t, long * midnight) {
     struct tm tm;
@@ -193,12 +194,21 @@ int day_totals_start(void) {
 }
 
 /* ---- the answer ----------------------------------------------------------------- */
-void day_totals_master(double sun_kwh, double house_kwh) {
+void day_totals_master(double sun_kwh, double house_kwh, int battery) {
     pthread_mutex_lock(&g_mu);
     g_m_sun = sun_kwh >= 0 ? (float)sun_kwh : -1;
     g_m_house = house_kwh >= 0 ? (float)house_kwh : -1;
+    g_m_batt = battery;
     g_m_at = time(NULL);
     pthread_mutex_unlock(&g_mu);
+}
+
+int day_totals_battery(void) {
+    if (tile_ext_kind(TILE_EXT_EBAT) != TEXT_NONE) return 1;
+    pthread_mutex_lock(&g_mu);
+    int b = settings.client_mode && g_m_batt;
+    pthread_mutex_unlock(&g_mu);
+    return b;
 }
 
 void day_totals_get(day_totals_t * out) {
@@ -228,5 +238,5 @@ void day_totals_get(day_totals_t * out) {
     if (isnan(sun) && g_hist_day == day && g_hist_sun >= 0) sun = g_hist_sun;
     pthread_mutex_unlock(&g_mu);
     if (!isnan(sun)) out->sun_kwh = (float)(sun / 1000.0);
-    if (!isnan(house) && tile_ext_kind(TILE_EXT_EBAT) == TEXT_NONE) out->house_kwh = (float)(house / 1000.0);
+    if (!isnan(house) && !day_totals_battery()) out->house_kwh = (float)(house / 1000.0);
 }

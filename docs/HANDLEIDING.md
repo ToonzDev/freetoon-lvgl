@@ -308,6 +308,15 @@ Tik op de Energie- of Water-tegel, of kies **Instellingen → Energie**.
 - **Pijltjes:** ga terug in de tijd.
 - **Op een staaf tikken:** toont de precieze waarde.
 - **Teruglevering:** bij Elektriciteit zie je die als groene staven onder de nullijn.
+- **Lijn** (bij Elektriciteit en Zon, periode **Uren**): het vermogen per 5 minuten als grafiek in plaats van staven, tot 30 dagen terug. Tik in de grafiek voor het tijdstip en de waarde; nog een keer tikken haalt het weg.
+
+**Lijn met zonnepanelen.** Bij Elektriciteit zie je dan wat je huis zelf verbruikt, samen met de zon:
+- **Paars:** stroom die je van het net kocht.
+- **Oranje vlak:** stroom van de zon die je huis zelf gebruikte. Paars en oranje samen is het verbruik van je huis.
+- **Oranje lijn:** de opwek. De ruimte tussen het vlak en de lijn ging terug naar het net.
+- **Links onderaan:** de totalen van die 24 uur, en hoeveel van de zon je zelf gebruikte.
+- Zonder zonnepanelen, met een thuisbatterij (gekozen bij Energiestroom) of met een meter die de teruglevering niet meet, blijft de grafiek zoals hij was: het net omhoog en de teruglevering omlaag.
+- Heb je een HomeWizard- of ESPHome-meter, of komt de stroom uit Home Assistant? Dagen van voor versie 1.0.50 zijn minder precies: toen bewaarde FreeToon per 5 minuten één meting in plaats van het gemiddelde.
 - **Euro:** rekent om naar geld. Tik op de tarieven om ze aan te passen.
   - **Dynamisch contract:** zet in hetzelfde venster **Dynamisch stroom- of gascontract** aan. Dan rekent FreeToon met de echte uurprijzen.
 - **Meterstanden:** toont de huidige standen van je meters.

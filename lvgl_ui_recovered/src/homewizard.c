@@ -35,6 +35,7 @@
 #include "hist_retry.h"
 #include "energy_loggers.h"   /* the source of each value */
 #include "gas_flow.h"
+#include "flow_avg.h"
 
 hw_state_t hw_state = {0};
 
@@ -733,10 +734,16 @@ static void push_to_rrd(void) {
     if (b5 != last_5min) {
         last_5min = b5;
         /* Flow archives — 5-minute live values from HomeWizard. */
-        if (hw_state.connected_p1 && ENERGY_HW_WRITES(ENERGY_VAL_POWER))
-            hist_put_retry(&again, now, "elec_flow",  "5min", b5, hw_state.power_w);
         if (hw_state.connected_water)
             hist_put_retry(&again, now, "water_flow", "5min", b5, hw_state.water_lpm);
+    }
+    {   /* the power: the average of the five minutes (flow_avg.h) */
+        static flow_avg_t power;
+        long fts; double favg;
+        int ours = ENERGY_HW_WRITES(ENERGY_VAL_POWER);
+        if (!ours) memset(&power, 0, sizeof power);
+        else if (flow_avg_feed(&power, now, hw_state.connected_p1, hw_state.power_w, &fts, &favg))
+            hist_put_retry(&again, now, "elec_flow", "5min", fts, favg);
     }
     {   /* gas flow in L/h, one bin per meter reading (gas_flow.h); only with
          * the HomeWizard P1 as energy source, else the meter adapter (0),

@@ -30,6 +30,8 @@
 #include "plugs.h"
 #include "energy_prices.h"
 #include "stats_curve.h"   /* Nu as a day curve (#136) */
+#include "use_sun.h"       /* ... with the house's own use and the sun (#146) */
+#include "day_totals.h"    /* day_totals_battery */
 #include "energy_check.h"  /* Grafiek nakijken, the night check's line */
 #include "ui_form.h"       /* the standard button */
 #include "stats_degday.h"  /* Gas > Per graaddag */
@@ -2274,15 +2276,29 @@ static void line_button_sync(void) {
     if (!btn_line) return;
     if (!line_possible()) { lv_obj_add_flag(btn_line, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_clear_flag(btn_line, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_style_bg_color(btn_line, lv_color_hex(settings.stats_line ? THEME_ACCENT_BLUE : THEME_BTN_BG), 0);
+    uint32_t bg = settings.stats_line ? THEME_ACCENT_BLUE : THEME_BTN_BG;
+    lv_obj_set_style_bg_color(btn_line, lv_color_hex(bg), 0);
+    if (lv_obj_get_child(btn_line, 0)) lv_obj_set_style_text_color(lv_obj_get_child(btn_line, 0), lv_color_hex(theme_text_on(bg)), 0);
 }
 
 /* A day of 5-minute values into slots from d0 (a 5-minute boundary): the bins
  * are labelled with their end. Net power below 0 (a meter adapter on ReToon
  * reports import minus export) counts as export. */
+#ifdef SIM
+/* Made-up history for the Lijn view (sim.c, SIM_USESUN and stats-sun-test): fills pts as hist_read, < 0 = none given */
+int (*stats_sim_flow)(const char * logger, long d0, int max, hist_pt_t * pts);
+lv_obj_t * stats_sim_curve(void) { return g_curve; }
+/* the page opens on Uren of this metric, `back` days ago */
+void stats_sim_uren(int metric, int back) { selected_metric = metric; selected_period = PERIOD_HOURS; g_time_offset = -back; }
+#endif
 static void curve_fetch(const char * logger, long d0, float * use, float * prod) {
     static hist_pt_t pts[SC_MAX_POINTS + 8];
-    int n = hist_read(logger, "5min", d0, d0 + 86400, SC_MAX_POINTS + 8, pts, 0);
+    int n = -1;
+#ifdef SIM
+    if (stats_sim_flow) n = stats_sim_flow(logger, d0, SC_MAX_POINTS + 8, pts);
+    if (!stats_sim_flow)
+#endif
+    n = hist_read(logger, "5min", d0, d0 + 86400, SC_MAX_POINTS + 8, pts, 0);
     for (int k = 0; k < n; k++) {
         if (isnan(pts[k].v)) continue;
         long slot = (pts[k].ts - 300 - d0) / 300;
@@ -2290,6 +2306,19 @@ static void curve_fetch(const char * logger, long d0, float * use, float * prod)
         if (pts[k].v < 0 && prod) { prod[slot] = (float)-pts[k].v; if (isnan(use[slot])) use[slot] = 0; }
         else use[slot] = (float)pts[k].v;
     }
+}
+
+/* With solar panels the power from the grid is not what the house uses. When everything is known, use gets the house's
+ * own power (use_sun.h) and sun the production; 0 = the chart as before: no panels, a home battery (what goes into it
+ * would count as used), or a meter that does not measure what goes back. */
+static int curve_with_sun(long d0, float * use, const float * prod, float * sun, use_sun_t * day) {
+    static float house[SC_MAX_POINTS];
+    if (day_totals_battery()) return 0;
+    for (int i = 0; i < SC_MAX_POINTS; i++) sun[i] = NAN;
+    curve_fetch("elec_solar_flow", d0, sun, NULL);
+    if (!use_sun(use, prod, sun, SC_MAX_POINTS, house, day)) return 0;
+    memcpy(use, house, sizeof house);
+    return 1;
 }
 
 static void render_curve(void) {
@@ -2308,7 +2337,9 @@ static void render_curve(void) {
     long to = (long)nowt + (long)g_time_offset * 86400L;
     long d0 = (to + 299) / 300 * 300 - 86400L;
 
-    static float use[SC_MAX_POINTS], prod[SC_MAX_POINTS];
+    static float use[SC_MAX_POINTS], prod[SC_MAX_POINTS], sun[SC_MAX_POINTS];
+    int with_sun = 0;
+    use_sun_t day = { 0, 0, 0, 0 };
     for (int i = 0; i < SC_MAX_POINTS; i++) use[i] = prod[i] = NAN;
     if (selected_metric == 1) {                         /* solar: the solar meter, else the P1 export */
         curve_fetch(m->flow_logger, d0, use, NULL);
@@ -2320,19 +2351,38 @@ static void render_curve(void) {
     } else {
         curve_fetch(m->flow_logger, d0, use, prod);
         curve_fetch("elec_produ_flow", d0, prod, NULL);   /* the export meter, where there is one */
-        sc_set_colours(g_curve, m->color, EXPORT_COLOR);
-        sc_set(g_curve, use, prod, SC_MAX_POINTS, 300, d0, g_time_offset ? 0 : (long)nowt);
+        with_sun = curve_with_sun(d0, use, prod, sun, &day);
+        if (with_sun) {
+            int light = settings.home_light_mode;       /* the metric colours are too pale there for a thin line */
+            sc_set_colours(g_curve, light ? 0x7a3fe0 : m->color, light ? 0xb86e00 : metrics[1].color);
+            sc_set(g_curve, use, NULL, SC_MAX_POINTS, 300, d0, g_time_offset ? 0 : (long)nowt);
+            sc_set_sun(g_curve, sun);
+        } else {
+            sc_set_colours(g_curve, m->color, EXPORT_COLOR);
+            sc_set(g_curve, use, prod, SC_MAX_POINTS, 300, d0, g_time_offset ? 0 : (long)nowt);
+        }
     }
+    lv_obj_set_height(g_curve, SY(280) + (with_sun ? SC_KEY_H : 0));
 
     /* the left column: now (today) or the day's peak */
     float last = NAN, peak = NAN;
     for (int i = 0; i < SC_MAX_POINTS; i++)
         if (!isnan(use[i])) { last = use[i]; if (isnan(peak) || use[i] > peak) peak = use[i]; }
-    lv_label_set_text(lbl_unit, g_time_offset ? tr("Piek", "Peak") : tr("Huidig", "Current"));
+    if (with_sun) lv_label_set_text(lbl_unit, g_time_offset ? tr("Piek van het huis", "Peak of the home") : tr("Huis nu", "Home now"));
+    else lv_label_set_text(lbl_unit, g_time_offset ? tr("Piek", "Peak") : tr("Huidig", "Current"));
     float v = g_time_offset ? peak : last;
     if (isnan(v)) lv_label_set_text(lbl_value, tr("geen data", "no data"));
     else lv_label_set_text_fmt(lbl_value, "%.0f W", (double)v);
-    if (lbl_legend) lv_label_set_text(lbl_legend, "");
+    if (lbl_legend) {
+        char b[160] = "";
+        if (with_sun && day.known) {
+            snprintf(b, sizeof b, tr("Huis %.1f kWh, zon %.1f kWh\nZon zelf gebruikt: %.1f kWh", "Home %.1f kWh, sun %.1f kWh\nSun used at home: %.1f kWh"),
+                     (double)day.house_kwh, (double)day.sun_kwh, (double)day.own_kwh);
+            if (settings.language != LANG_EN) for (char * c = b; (c = strchr(c, '.')); ) *c = ',';
+        }
+        lv_obj_set_style_text_color(lbl_legend, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_text(lbl_legend, b);
+    }
 
     g_current_start_t = to - 86400L;
     g_current_end_t = to;

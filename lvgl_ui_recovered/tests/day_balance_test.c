@@ -181,13 +181,16 @@ static void other(void) {
     /* a client */
     settings.client_mode = 1;
     CK(got().house_kwh < 0, "a client before its master's first frame");
-    day_totals_master(5.1, 8.4);
+    day_totals_master(5.1, 8.4, 0);
     CK(NEAR(got().sun_kwh, 5.1) && NEAR(got().house_kwh, 8.4), "a client shows its master's totals");
     g_now += 301;
     CK(got().house_kwh < 0, "the master is silent for 5 minutes: nothing");
-    day_totals_master(-1, -1);
+    CK(!day_totals_battery(), "the master has no battery");
+    day_totals_master(-1, -1, 1);
+    CK(day_totals_battery(), "the master has a home battery: the client knows");
     CK(got().sun_kwh < 0 && got().house_kwh < 0, "a master without panels");
     settings.client_mode = 0;
+    CK(!day_totals_battery(), "no client any more: its own setting");
 }
 
 int main(void) {

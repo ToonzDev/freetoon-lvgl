@@ -381,7 +381,7 @@ void client_link_apply_state(const char * j) {
         double ds = -1, dh = -1;                /* made by the panels / used by the house (1.0.50 and later) */
         if (jnum(j, "day_solar", &d)) ds = d;
         if (jnum(j, "day_house", &d)) dh = d;
-        day_totals_master(ds, dh);
+        day_totals_master(ds, dh, jnum(j, "home_batt", &d) && d > 0);
     }
 
     /* ---- the master's water (pwa_server.c: energy.h's one source there;

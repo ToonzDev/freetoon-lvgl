@@ -24,6 +24,15 @@ lv_obj_t * sc_create(lv_obj_t * parent, int w, int h);
 /* n values step_s apart, the first at t0 (unix time; a day starts at local
  * midnight). prod may be NULL. now: points after it are not drawn (today). */
 void sc_set(lv_obj_t * obj, const float * use, const float * prod, int n, int step_s, long t0, long now);
+/* The house's own use and the solar production in one chart (backlog #146): `use` is then what the house uses
+ * (import + solar - export: use_sun.h) and sun the production, both W, both up from 0. The use is filled, the part
+ * that the sun covered in the sun's colour, with the production as a line over it: between the line and the fill is
+ * what goes back to the grid. A key stands under the hours: make the object SC_KEY_H higher. Call after sc_set() with
+ * prod NULL; the next sc_set() takes the sun out again. */
+#define SC_KEY_H SY(30)
+void sc_set_sun(lv_obj_t * obj, const float * sun);
+/* Show sample i as if it was tapped (-1 = none); for the sim. */
+void sc_select(lv_obj_t * obj, int i);
 /* colours (default: electricity purple 0xaa77ff, production orange 0xeeaa22) */
 void sc_set_colours(lv_obj_t * obj, uint32_t use_rgb, uint32_t prod_rgb);
 

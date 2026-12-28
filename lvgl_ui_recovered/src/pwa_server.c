@@ -259,7 +259,8 @@ static int render_state_json(char * body, size_t sz) {
     {
         day_totals_t dt;
         day_totals_get(&dt);
-        if (p < end) p += snprintf(p, end-p, "\"day_solar\":%.3f,\"day_house\":%.3f,", (double)dt.sun_kwh, (double)dt.house_kwh);
+        if (p < end) p += snprintf(p, end-p, "\"day_solar\":%.3f,\"day_house\":%.3f,\"home_batt\":%d,",
+                                   (double)dt.sun_kwh, (double)dt.house_kwh, day_totals_battery());
     }
 
     /* ---- water from energy.h's one source (HomeWizard, the meter adapter,
