@@ -21,5 +21,7 @@ int  airhist_series_range(int which, long from_ts, long to_ts, int max_samples, 
  * with the samples between from_ts and to_ts (<= 0 = open end),
  * stride-downsampled to <= max_samples. 0 if any. */
 int  airhist_pres_series_range(long from_ts, long to_ts, int max_samples, stats_series_t * out);
+/* The same readings since from_ts as plain numbers, oldest first, the newest `max` of them. Returns the count. */
+int  airhist_pres_last(long from_ts, float * out, int max);
 
 #endif

@@ -752,6 +752,13 @@ static void mock_state(void) {
     flame_anim_enabled   = !(getenv("SIM_ANIM") && !strcmp(getenv("SIM_ANIM"), "0"));   /* SIM_ANIM=0: still flame (sheets) */
     toon_state.boiler_type   = getenv("SIM_OT") ? 0 : 1;   /* 1 = on/off; SIM_OT=1: OpenTherm (0) */
     toon_state.water_pressure= 1.8f;/* 1.8 bar */
+    if (getenv("SIM_PRESSURE")) {          /* "1.4,1.1": now, and at rest over the last day */
+        extern void airhist_sim_pressure(float rest);
+        float n = 1.4f, r = 1.1f;
+        sscanf(getenv("SIM_PRESSURE"), "%f,%f", &n, &r);
+        toon_state.water_pressure = n;
+        airhist_sim_pressure(r);
+    }
     toon_state.indoor_temp   = getenv("SIM_IN_TEMP") ? (float)atof(getenv("SIM_IN_TEMP")) : 20.0f;   /* SIM_IN_TEMP=7.0: room temperature */
     toon_state.setpoint      = getenv("SIM_OT") ? 21.0f : 19.5f;   /* SIM_OT: heat demand */
     if (getenv("SIM_SP")) toon_state.setpoint = (float)atof(getenv("SIM_SP"));   /* e.g. 6 or 30: the ends of the dial */

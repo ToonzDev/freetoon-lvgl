@@ -12,9 +12,12 @@
 #include "ui_lazy.h"
 #include "ui_style.h"
 #include "ui_page.h"
+#include "airhist.h"      /* the pressure of the last day */
+#include "waterpress.h"
 #include "icons.h"
 #include "energy.h"
 #include <stdio.h>
+#include <time.h>
 #include <string.h>
 
 #define MX(x) ((lv_coord_t)((x) * DISP_HOR / 800))     /* the mock-ups are drawn on 800 x 480 */
@@ -27,17 +30,18 @@
 #define COL_FLOW   0xff8866
 #define COL_RET    0x66aaff
 
-/* The water pressure (bar). The boiler does not tell whether it is warm or cold (a warm installation
- * reads 0.3 to 0.5 bar higher), so the green range is wide: 1.2 to 2.5. Below 1.0 a boiler blocks itself;
- * a safety valve opens at about 3. Sources: see BACKLOG 144 / the thermostat mock-ups round 91. */
-typedef enum { P_NONE, P_OK, P_LOW_SOON, P_LOW, P_HIGH_A, P_HIGH } press_t;
-static press_t press_class(float bar) {
-    if (bar <= 0.0f) return P_NONE;
-    if (bar < 1.0f)  return P_LOW;
-    if (bar < 1.2f)  return P_LOW_SOON;
-    if (bar <= 2.5f) return P_OK;
-    if (bar <= 3.0f) return P_HIGH_A;
-    return P_HIGH;
+/* The pressure at rest over the last day (waterpress.h), from the hourly history; worked out once a minute. */
+static float pressure_rest(float now_bar) {
+    static float rest, for_bar;
+    static long at;
+    long t = (long)time(NULL);
+    if (at && t >= at && t - at < 60 && for_bar == now_bar) return rest;
+    float s[33];
+    int n = airhist_pres_last(t - 24 * 3600, s, 32);
+    s[n++] = now_bar;
+    rest = n > 3 ? waterpress_rest(s, n) : 0;            /* a Toon that just started to record: not known */
+    at = t; for_bar = now_bar;
+    return rest;
 }
 
 static lv_obj_t * scr_root;
@@ -116,22 +120,29 @@ static void refresh(lv_timer_t * t) {
     if (toon_state.ch_setpoint > 0) ui_label_set_text_fmt(tile_val[2], "%.0f\xC2\xB0", (double)toon_state.ch_setpoint); else ui_label_set_text(tile_val[2], "--");
 
     float bar = toon_state.water_pressure;
-    press_t pc = press_class(bar);
+    float rest = pressure_rest(bar);
+    waterpress_t pc = waterpress_class(bar, rest);
     uint32_t pcol = THEME_TEXT_DIM; const char * psub = tr("niet gemeld door de ketel", "not reported by the boiler");
     switch (pc) {
-    case P_OK:       pcol = UI_OK;   psub = tr("in orde", "fine"); break;
-    case P_LOW_SOON: pcol = UI_AMBER; psub = tr("bijna te laag, vul bij", "nearly too low, top up"); break;
-    case P_LOW:      pcol = UI_BAD;  psub = tr("te laag, vul water bij", "too low, top up"); break;
-    case P_HIGH_A:   pcol = UI_AMBER; psub = tr("wat hoog", "a little high"); break;
-    case P_HIGH:     pcol = UI_BAD;  psub = tr("te hoog", "too high"); break;
+    case WP_OK:        pcol = UI_OK;    psub = tr("in orde", "fine"); break;
+    case WP_LOW_SOON:  pcol = UI_AMBER; psub = tr("bijna te laag, vul bij", "nearly too low, top up"); break;
+    case WP_LOW:       pcol = UI_BAD;   psub = tr("te laag, vul water bij", "too low, top up"); break;
+    case WP_HIGH_SOON: pcol = UI_AMBER; psub = tr("wat hoog", "a little high"); break;
+    case WP_HIGH:      pcol = UI_BAD;   psub = tr("te hoog", "too high"); break;
     default: break;
     }
-    if (pc == P_NONE) ui_label_set_text(tile_val[3], "--"); else ui_label_set_text_fmt(tile_val[3], "%.1f bar", (double)bar);
+    char ptxt[64];
+    if (rest > 0 && pc != WP_NONE && pc != WP_HIGH && pc != WP_HIGH_SOON) {
+        snprintf(ptxt, sizeof ptxt, tr("%s (%.1f in rust)", "%s (%.1f at rest)"),
+                 pc == WP_LOW_SOON || pc == WP_LOW ? tr("vul water bij", "top up") : psub, (double)rest);
+        psub = ptxt;
+    }
+    if (pc == WP_NONE) ui_label_set_text(tile_val[3], "--"); else ui_label_set_text_fmt(tile_val[3], "%.1f bar", (double)bar);
     ui_obj_set_style_text_color(tile_val[3], lv_color_hex(pcol), 0);
     ui_label_set_text(tile_sub[3], psub);
-    ui_obj_set_style_text_color(tile_sub[3], lv_color_hex(pc == P_NONE || pc == P_OK ? THEME_TEXT_DIM : pcol), 0);
-    ui_obj_set_style_text_color(tile_sub[3], lv_color_hex(pc == P_NONE ? THEME_TEXT_DIM : pcol), 0);
-    ui_obj_set_style_border_width(tile[3], (pc == P_NONE || pc == P_OK) ? 0 : 3, 0);
+    ui_obj_set_style_text_color(tile_sub[3], lv_color_hex(pc == WP_NONE || pc == WP_OK ? THEME_TEXT_DIM : pcol), 0);
+    ui_obj_set_style_text_color(tile_sub[3], lv_color_hex(pc == WP_NONE ? THEME_TEXT_DIM : pcol), 0);
+    ui_obj_set_style_border_width(tile[3], (pc == WP_NONE || pc == WP_OK) ? 0 : 3, 0);
     ui_obj_set_style_border_color(tile[3], lv_color_hex(pcol), 0);
 
     int inst = toon_state.ch_inst_valid;

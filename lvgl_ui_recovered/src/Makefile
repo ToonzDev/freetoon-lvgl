@@ -651,6 +651,14 @@ test-preset-temps:
 	    -o ../build-test/preset_temps_test ../tests/preset_temps_test.c -pthread
 	$(shell setarch -R true 2>/dev/null && echo setarch -R) ../build-test/preset_temps_test
 
+# waterpress.h: the water pressure at rest, for the Ketel page.
+.PHONY: test-waterpress
+test-waterpress:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/waterpress_test ../tests/waterpress_test.c -lm
+	../build-test/waterpress_test
+
 # layout_move.c: where a tile can go in the layout editors (steps and jumps)
 .PHONY: test-layoutmove
 test-layoutmove:
@@ -661,4 +669,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-thermo-sunday test-preset-temps test-degday test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-thermo-sunday test-waterpress test-preset-temps test-degday test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

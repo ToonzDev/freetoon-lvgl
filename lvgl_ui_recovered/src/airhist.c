@@ -181,3 +181,21 @@ int airhist_pres_series_range(long from_ts, long to_ts, int max_samples, stats_s
     pthread_mutex_unlock(&ph_mtx);
     return out->n > 0 ? 0 : -1;
 }
+
+int airhist_pres_last(long from_ts, float * out, int max) {
+    int n = 0;
+    pthread_mutex_lock(&ph_mtx);
+    while (n < ph_count && n < max && pring[(ph_head - n - 1 + PH_CAP) % PH_CAP].ts >= from_ts) n++;
+    for (int i = 0; i < n; i++) out[i] = pring[(ph_head - n + i + PH_CAP) % PH_CAP].bar;
+    pthread_mutex_unlock(&ph_mtx);
+    return n;
+}
+#ifdef SIM
+/* A made-up day for the Ketel page: `rest` bar, and 0.3 more every third hour. */
+void airhist_sim_pressure(float rest) {
+    pthread_mutex_lock(&ph_mtx);
+    ph_head = ph_count = 0;
+    for (int h = 23; h >= 1; h--) { pring[ph_head] = (ph_sample_t){ (long)time(NULL) - h * 3600L, rest + (h % 3 ? 0 : 0.3f) }; ph_head++; ph_count++; }
+    pthread_mutex_unlock(&ph_mtx);
+}
+#endif
