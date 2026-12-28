@@ -422,6 +422,12 @@ button at the left and the "go" button at the right.
 bottom right, in the helper colour; the left stays empty. Also while something runs in it ("Grafiek aansluiten"): the
 work goes on after Sluiten.
 
+**Status in a popup** (28 Dec 2026). A popup that shows how an action went (busy, done, failed) puts the status right under
+the title: a round dot (8 px, `SP_S` from the text) and one line in the same colour, `UI_AMBER` while it runs ("Koppelen...
+(max. 2 minuten)"), `UI_OK` when it worked ("Gekoppeld", "Losgekoppeld", "Verwijderd"), `UI_BAD` when it failed ("Niet
+gelukt"). The explanation follows under it in the normal text colour. One word for the result, no sentence, no coloured
+text in the explanation. Same look as the status lines in the Settings windows (dot and line).
+
 ### 9.6 Window notes
 **Stijl en besturingssysteem** (21 Dec 2026, changed 23 Dec; tile "Stijl en systeem"): three cards, each with a screenshot,
 a chip in its corner that says whose software it is (freetoon for Tegel-stijl and Oude Toon-stijl, Eneco for the original
@@ -475,6 +481,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | A list row without a colour bar and with a grey second column ("Wasmachine\t192.168.1.50"); a free place with the add button | `ui_form_list_add(list, UI_FORM_LIST_NOBAR, ...)`, `ui_form_list_add_slot()` | `ui_form.c` |
 | One standard button placed by the screen itself (list row, block, popup); a too long text is cut with "..." | `ui_form_button()` | `ui_form.c` |
 | A popup for an action that takes time (Z-Wave: add a device, wait for the button, test the connection): title, text, an optional progress bar, one button in the middle (it stops the action) or two (stay / go) | `dlg_open()` in `screen_zwave.c` (to be moved to `ui_form` when a second screen needs it) | `screen_zwave.c` |
+| Status in a popup: dot and one coloured line under the title (busy amber, done green, failed red) | `ui_form_popup_status()` (to build; today each popup draws its own coloured line) | `ui_form.c` |
 | On / Off of a device as two buttons, the lit one is the state (green Aan, red Uit); never a small switch | `style_choice()` in `screen_zwave.c` | `screen_zwave.c` |
 | A bin button (red, `LV_SYMBOL_TRASH`) instead of the word "Verwijder"; it always asks first | `add_row()` in `screen_zwave.c` | `screen_zwave.c` |
 | A technical id next to a friendly name: a small grey label "ID 5" after the name | `add_row()` in `screen_zwave.c` | `screen_zwave.c` |
@@ -532,6 +539,7 @@ One name per thing, in the UI, the code comments, the README and the manual. NL 
 | First screen after boot and after back-to-home | home screen | hoofdscherm | Startscherm, Beginscherm, Thuisscherm |
 | Screen that dims when idle | dim screen | dimscherm | screensaver, slaapscherm |
 | Chip on a style card | FreeToon, Eneco, ReToon | FreeToon, Eneco, ReToon | freetoon (lower case) |
+| Pressing a button, in help text and steps | Choose | Kies | Tik, Tik op, Druk op ("Kies Toevoegen", not "Tik op Toevoegen"). Pressing the physical button of a device stays "Druk op de knop" |
 
 `qt-gui`, `toonui` and `ui_choice` are program and file names: write them in `code` style, and only in developer text.
 
