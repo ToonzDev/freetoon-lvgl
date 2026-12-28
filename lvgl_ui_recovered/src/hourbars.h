@@ -24,8 +24,9 @@ enum { HB_ELEC = 0, HB_WATER = 1 };
 lv_obj_t * hb_create(lv_obj_t * parent, int kind, lv_coord_t h);
 /* Place and size the band: from just above `under` (the tile's bottom line, may be
  * NULL) up, at most max_pct of the parent's content, and no higher than the room
- * under labels a / b (either may be NULL). Call after the labels change. */
-void hb_fit_below(lv_obj_t * obj, lv_obj_t * a, lv_obj_t * b, lv_obj_t * under, int max_pct);
+ * under labels a / b (either may be NULL). Returns that room in px (the band itself is at least 12).
+ * Call after the labels change. */
+int hb_fit_below(lv_obj_t * obj, lv_obj_t * a, lv_obj_t * b, lv_obj_t * under, int max_pct);
 /* Take the latest values (cheap; call from the tile's refresh). */
 void hb_refresh(lv_obj_t * obj);
 

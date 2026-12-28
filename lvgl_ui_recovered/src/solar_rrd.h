@@ -11,4 +11,8 @@
  * those loggers itself and nothing here writes. Master only. */
 int solar_rrd_start(void);
 
+/* The running total of all sources now, in Wh (the counter that goes into elec_solar_quantity every hour). 1 = known;
+ * 0 = FreeToon has no source of its own, or the first minutes after a start. Any thread. */
+int solar_rrd_total_wh(double * wh);
+
 #endif

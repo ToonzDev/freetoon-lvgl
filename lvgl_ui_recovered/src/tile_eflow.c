@@ -10,16 +10,13 @@
 #include "energy.h"
 #include "boxtalk.h"
 #include "tile_ext.h"
-#include "hist.h"
+#include "day_totals.h"
 #include "icons.h"
 #include "layout_edit_ui.h"
 #include <math.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-#include <unistd.h>
 
 /* ---- the data ------------------------------------------------------------ */
 enum { N_SUN = 0, N_GRID, N_GAS, N_EV, N_BAT, N_NODES };
@@ -31,39 +28,11 @@ typedef struct {
     float bat_soc;                   /* charge level in %, < 0 = not known */
     float gas_today_m3;
     int   gas_burning;               /* the boiler fires now: gas flows */
-    float sun_today_kwh;             /* < 0 = not known */
+    float sun_today_kwh, house_today_kwh;   /* day_totals.h, < 0 = not known */
     float home_w;                    /* what the rest of the house uses */
     float share_sun, share_bat;      /* 0..1 of the house's power from the sun / the battery */
     char  ev_name[64];
 } ef_data_t;
-
-static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-static double g_sun_today_wh = -1;   /* the solar thread's last answer */
-static int    g_sun_thread;
-
-/* Today's solar production from the own history (elec_solar_quantity, the counter
- * the Zon statistics use), every 5 minutes: on the original software that is an
- * HTTP call to hcb_rrd, so not on the UI thread. */
-static void * sun_today_thread(void * arg) {
-    (void)arg;
-    for (;;) {
-        if (energy_have_solar()) {
-            time_t now = time(NULL);
-            struct tm tm;
-            localtime_r(&now, &tm);
-            tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
-            tm.tm_isdst = -1;
-            long midnight = (long)mktime(&tm);
-            double d = 0;
-            int rc = hist_delta("elec_solar_quantity", "5yrhours", midnight, (long)now, &d, NULL, 0);
-            pthread_mutex_lock(&g_mu);
-            g_sun_today_wh = rc > 0 ? d : (rc == 0 ? 0 : -1);
-            pthread_mutex_unlock(&g_mu);
-        }
-        sleep(300);
-    }
-    return NULL;
-}
 
 /* "1,2 kW" / "850 W" -> watts; NAN when it is not a power. */
 static float parse_power(const char * s) {
@@ -106,6 +75,7 @@ static void ef_read(ef_data_t * d) {
         d->have[N_GAS] = m >= 0; d->gas_today_m3 = m;
         d->gas_burning = b;
         d->sun_today_kwh = s > 0 ? 2.6f : -1;
+        d->house_today_kwh = s > 0 && isnan(bw) ? 8.4f : -1;
         snprintf(d->ev_name, sizeof d->ev_name, "%s", tr("EV laden", "EV charging"));
         goto derive;
     }
@@ -118,9 +88,10 @@ static void ef_read(ef_data_t * d) {
     d->have[N_GAS] = gm >= 0;
     d->gas_today_m3 = gm;
     d->gas_burning = toon_state.burner_on || toon_state.dhw_on;
-    pthread_mutex_lock(&g_mu);
-    d->sun_today_kwh = g_sun_today_wh >= 0 ? (float)(g_sun_today_wh / 1000.0) : -1;
-    pthread_mutex_unlock(&g_mu);
+    day_totals_t t;
+    day_totals_get(&t);
+    d->sun_today_kwh = t.sun_kwh;
+    d->house_today_kwh = t.house_kwh;
     tile_ext_t x;
     if (tile_ext_get(TILE_EXT_EFLOW, &x)) {
         d->have[N_EV] = 1;
@@ -421,8 +392,15 @@ static void ef_draw(lv_event_t * e) {
         lv_area_t la = { (lv_coord_t)(cx - r), (lv_coord_t)top, (lv_coord_t)(cx + r), (lv_coord_t)(top + lh) };
         lv_draw_label(dc, &ld, &la, LV_SYMBOL_HOME, NULL);
         text_at(dc, fh, THEME_TEXT_HI, cx, top + lh - 2, r * 2, b1);
-        if (s->big && !d->have[N_BAT])   /* with a battery its line runs there */
+        if (s->big && !d->have[N_BAT]) {   /* with a battery its line runs there (and the house's total is not known) */
             text_at(dc, fn, THEME_TEXT_DIM, cx, cy + r + SY(8), SX(200), tr("Huis", "Home"));
+            if (d->house_today_kwh >= 0) {
+                char b3[80];
+                fmt_num1(b1, sizeof b1, d->house_today_kwh, "kWh");
+                snprintf(b3, sizeof b3, "%s %s%s", tr("Vandaag:", "Today:"), b1, d->have[N_EV] ? tr(" (met EV)", " (with EV)") : "");
+                text_at(dc, fn, THEME_TEXT_DIM, cx, cy + r + SY(8) + lv_font_get_line_height(fn), SX(300), b3);
+            }
+        }
     }
 }
 
@@ -471,10 +449,6 @@ static void ef_del(lv_event_t * e) {
 }
 
 static lv_obj_t * ef_create(lv_obj_t * parent, int w, int h, int big) {
-    if (!g_sun_thread) {                          /* once: today's solar in the background */
-        pthread_t th;
-        if (pthread_create(&th, NULL, sun_today_thread, NULL) == 0) { pthread_detach(th); g_sun_thread = 1; }
-    }
     lv_obj_t * o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
     lv_obj_set_size(o, w, h);

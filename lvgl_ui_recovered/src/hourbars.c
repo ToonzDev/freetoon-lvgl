@@ -372,8 +372,8 @@ static int shown(lv_obj_t * l) {
     const char * t = lv_label_get_text(l);
     return t && t[0];
 }
-void hb_fit_below(lv_obj_t * obj, lv_obj_t * a, lv_obj_t * b, lv_obj_t * under, int max_pct) {
-    if (!obj) return;
+int hb_fit_below(lv_obj_t * obj, lv_obj_t * a, lv_obj_t * b, lv_obj_t * under, int max_pct) {
+    if (!obj) return 0;
     lv_obj_t * p = lv_obj_get_parent(obj);
     lv_obj_update_layout(p);
     lv_area_t pc;
@@ -393,6 +393,7 @@ void hb_fit_below(lv_obj_t * obj, lv_obj_t * a, lv_obj_t * b, lv_obj_t * under, 
         int room = bottom - la.y2 - 3;
         if (room < h) h = room;
     }
+    int free_h = h;
     if (h < 12) h = 12;                                /* still a band, a little behind the text */
     int off = bottom - pc.y2;                          /* <= 0: up from the content's bottom */
     if (lv_obj_get_height(obj) != h || lv_obj_get_style_align(obj, 0) != LV_ALIGN_BOTTOM_MID ||
@@ -401,4 +402,5 @@ void hb_fit_below(lv_obj_t * obj, lv_obj_t * a, lv_obj_t * b, lv_obj_t * under, 
         lv_obj_align(obj, LV_ALIGN_BOTTOM_MID, 0, off);
         hb_refresh(obj);                               /* the bars' pixel heights follow */
     }
+    return free_h;
 }

@@ -650,6 +650,9 @@ typedef struct {
     int  dayas_until;
     /* Which day's program it follows: 0 = Monday .. 6 = Sunday (only meaningful while dayas_until is set). */
     int  dayas_day;
+    /* Settings > Scherm > Verbruik > Energie-tegel: 1 = today's own use of the house and the solar production under
+     * the watts on the home Energy tile (tile_energy.c, day_totals.h), 0 = not. Appended at the end. */
+    int  energy_tile_totals;
 } settings_t;
 
 #define FORECAST_AUTO   0

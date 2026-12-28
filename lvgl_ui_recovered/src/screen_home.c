@@ -3774,7 +3774,7 @@ lv_obj_t * screen_home_create(void) {
     }
     /* the watts, gas, price and NILM labels (tile_energy.c); watts and gas also show an
      * app bound to this slot */
-    et_tile_build(energy_t.tile, ew, eh, &lbl_energy_w, &lbl_energy_gas);
+    et_tile_build(energy_t.tile, energy_t.title, ew, eh, &lbl_energy_w, &lbl_energy_gas);
 
     /* Vent tile — spinning fan in centre, manual +/- on the sides, live
        % above and rpm below the fan. Tap on the fan itself opens the remote

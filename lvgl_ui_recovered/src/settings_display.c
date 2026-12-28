@@ -128,6 +128,10 @@ static void on_energy_tile_bars_change(lv_event_t * e) {
     settings.energy_tile_bars = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();                       /* the Energy tile follows at its next refresh */
 }
+static void on_energy_tile_totals_change(lv_event_t * e) {
+    settings.energy_tile_totals = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    settings_save();                       /* the Energy tile follows at its next refresh */
+}
 static void on_forecast_mode_change(lv_event_t * e) {
     int daily = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings.forecast_mode = daily ? FORECAST_DAILY : FORECAST_HOURLY;
@@ -516,7 +520,7 @@ static char act_txt[ACT_N][8], dim_txt[DIM_N][8];
 static const char * act_p[ACT_N], * dim_p[DIM_N];
 
 static lv_obj_t * d_sw_idle, * d_ch_idle, * d_sw_home, * d_ch_home;
-static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale, * d_ch_gas, * d_ch_pwr, * d_ch_elec, * d_elec_note;
+static lv_obj_t * d_st_act, * d_st_dim, * d_sw_auto, * d_sw_bars, * d_sw_vert, * d_ch_scale, * d_ch_gas, * d_ch_pwr, * d_ch_elec, * d_elec_note, * d_sw_tot;
 
 static int idx_of(const int * a, int n, int v) {
     for (int i = 0; i < n; i++) if (a[i] == v) return i;
@@ -774,6 +778,10 @@ static void disp_page_usage(lv_obj_t * pg, int W) {
     ui_form_t g2 = ui_form_group_begin(&f, 1, tr("ENERGIE-TEGEL", "ENERGY TILE"));
     ui_form_toggle(&g2, 1, tr("Uurbalken in de Energie-tegel", "Hour bars in the Energy tile"),
                    settings.energy_tile_bars, on_energy_tile_bars_change, NULL, 0);
+    d_sw_tot = ui_form_toggle(&g2, 1, tr("Totaal vandaag: huis en zon", "Today's total: home and sun"),
+                   settings.energy_tile_totals, on_energy_tile_totals_change, NULL, 0);
+    ui_form_note(&g2, tr("Met zonnepanelen: wat het huis vandaag verbruikte en wat de zon opleverde. Alleen op een tegel die hoog genoeg is.",
+                         "With solar panels: what the house used today and what the sun made. Only on a tile that is high enough."));
     ui_form_toggle(&g2, 1, tr("Aan/uit-sprongen in het verbruik", "On/off jumps in the usage"),
                    settings.energy_nilm_label, on_energy_nilm_change, NULL, 0);
     ui_form_note(&g2, tr("De Energie-tegel laat even zien hoeveel het verbruik springt: ~120 W AAN of UIT.",
@@ -826,7 +834,7 @@ void open_display_modal(lv_event_t * e) {
     names[0] = tr("Uiterlijk", "Appearance"); names[1] = tr("Dimmen", "Dimming");
     names[2] = tr("Dimscherm", "Dim screen");  names[3] = tr("Verbruik", "Usage"); names[4] = tr("Schalen", "Scales");
     d_sw_idle = d_ch_idle = d_sw_home = d_ch_home = d_st_act = d_st_dim = d_sw_auto = NULL;
-    d_sw_bars = d_sw_vert = d_ch_scale = d_ch_gas = d_ch_pwr = d_ch_elec = d_elec_note = NULL;
+    d_sw_bars = d_sw_vert = d_ch_scale = d_ch_gas = d_ch_pwr = d_ch_elec = d_elec_note = d_sw_tot = NULL;
     ui_tabs_create(&g_disp_tabs, p, 4, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 16, names, 5);   /* + the window's bottom room: no scrolling */
     disp_page_look(g_disp_tabs.page[0], W);
     disp_page_dim(g_disp_tabs.page[1], W);
@@ -1041,6 +1049,7 @@ lv_obj_t * settings_display_sim_obj(int which) {
     case 8: return d_sw_vert;  case 9: return d_ch_scale;  case 10: return d_ch_elec;  case 11: return d_elec_note;
     case 12: return d_ch_gas;
     case 13: return d_ch_pwr;
+    case 14: return d_sw_tot;
     }
     return NULL;
 }

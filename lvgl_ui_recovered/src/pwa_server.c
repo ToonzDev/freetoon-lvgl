@@ -82,6 +82,7 @@
 #include "solar_app.h"
 #include "app_settings.h"
 #include "energy.h"
+#include "day_totals.h"
 #include "tile_lights.h"
 #include "switch_schedule.h"
 #include "boiler_remote.h"
@@ -253,6 +254,13 @@ static int render_state_json(char * body, size_t sz) {
         (double)energy_elec_today_kwh(), (double)energy_gas_today_m3(),
         energy_have_solar(), energy_have_solar() ? (double)energy_solar_w() : 0.0,
         settings.dim_elec_max_kwh, settings.dim_gas_max_m3, (double)energy_bar_full_w());   /* the bar's full power */
+
+    /* made by the panels / used by the house today, in kWh, for a client Toon (day_totals.h; <0 = unknown) */
+    {
+        day_totals_t dt;
+        day_totals_get(&dt);
+        if (p < end) p += snprintf(p, end-p, "\"day_solar\":%.3f,\"day_house\":%.3f,", (double)dt.sun_kwh, (double)dt.house_kwh);
+    }
 
     /* ---- water from energy.h's one source (HomeWizard, the meter adapter,
      * Eneco's water reader): the names the HomeWizard fields had in

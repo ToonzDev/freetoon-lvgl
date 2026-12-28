@@ -60,6 +60,23 @@ static const char * const XML_FLOW =
 
 static sacc_t g_acc;
 
+/* the total for other threads (solar_rrd_total_wh): < 0 = not known */
+static pthread_mutex_t g_pub_mu = PTHREAD_MUTEX_INITIALIZER;
+static double g_pub = -1;
+static void publish(double wh) {
+    pthread_mutex_lock(&g_pub_mu);
+    g_pub = wh;
+    pthread_mutex_unlock(&g_pub_mu);
+}
+int solar_rrd_total_wh(double * wh) {
+    pthread_mutex_lock(&g_pub_mu);
+    double v = g_pub;
+    pthread_mutex_unlock(&g_pub_mu);
+    if (v < 0) return 0;
+    if (wh) *wh = v;
+    return 1;
+}
+
 /* ---- saved devices of the stock loggers ("name uuid" per line) ---- */
 static void saved_get(const char * name, char * dev, size_t n) {
     dev[0] = 0;
@@ -204,6 +221,7 @@ static void * solar_rrd_thread(void * arg) {
                 last_take = now;
             }
             owned = 0; floored = 0;
+            publish(-1);
             continue;
         }
         if (!owned || now - last_take >= 600) {  /* also undoes happ_pwrusage re-pointing them */
@@ -238,6 +256,7 @@ static void * solar_rrd_thread(void * arg) {
             if (hist_newest(LOGGERS[0], "10yrdays", cd - 60, cd + 60, &x, NULL, HIST_LOCAL) != 1) last_d = 0;
         }
 
+        publish(g_acc.total_wh);
         long b5 = bin(now, 300), bh = bin(now, 3600), bd = bin(now, 86400);
         if (b5 != last_5) {                    /* the 5 minutes that just closed (b5 = its end) */
             if (flow_n > 0) hist_put(LOGGERS[1], "5min", b5, flow_sum / flow_n);

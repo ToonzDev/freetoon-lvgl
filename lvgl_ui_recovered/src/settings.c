@@ -311,6 +311,7 @@ void settings_load(void) {
         else if (strcmp(k, "dim_fc_min")        == 0) settings.dim_fc_min        = iv ? 1 : 0;
         else if (strcmp(k, "energy_nilm_label") == 0) settings.energy_nilm_label = iv ? 1 : 0;
         else if (strcmp(k, "energy_tile_bars")  == 0) settings.energy_tile_bars  = iv ? 1 : 0;
+        else if (strcmp(k, "energy_tile_totals") == 0) settings.energy_tile_totals = iv ? 1 : 0;
         else if (strcmp(k, "vent_homey")        == 0) settings.vent_homey        = iv ? 1 : 0;
         else if (strcmp(k, "vent_hy_low")       == 0) settings.vent_hy_low       = iv & 3;
         else if (strcmp(k, "vent_hy_high")      == 0) settings.vent_hy_high      = iv & 3;
@@ -1275,6 +1276,7 @@ static void settings_write_file(void) {
     fprintf(f, "dim_fc_min=%d\n",        settings.dim_fc_min);
     fprintf(f, "energy_nilm_label=%d\n", settings.energy_nilm_label);
     fprintf(f, "energy_tile_bars=%d\n",  settings.energy_tile_bars);
+    fprintf(f, "energy_tile_totals=%d\n", settings.energy_tile_totals);
     fprintf(f, "vent_homey=%d\n",        settings.vent_homey);
     fprintf(f, "vent_hy_r1=%s\n",        settings.vent_hy_r1);
     fprintf(f, "vent_hy_r2=%s\n",        settings.vent_hy_r2);

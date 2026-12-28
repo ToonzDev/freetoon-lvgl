@@ -9,6 +9,7 @@
 #include "energy_prices.h"   /* ep_* (#44) */
 #include "meteradapter.h"    /* meter_state: NILM events */
 #include "hourbars.h"        /* today per hour, behind the watts */
+#include "day_totals.h"      /* today: the house and the panels (#147) */
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -17,13 +18,87 @@ static lv_obj_t * tile;
 static lv_obj_t * lbl_energy_w;
 static lv_obj_t * lbl_energy_gas;
 static lv_obj_t * lbl_energy_today;
+static lv_obj_t * lbl_energy_tot;    /* "Vandaag: huis 8,4 kWh, zon 5,1 kWh" (energy_tile_totals) */
+static lv_obj_t * lbl_title;
 static lv_obj_t * lbl_nilm_event;
 static lv_obj_t * chart;            /* today per hour: use up, production down (hourbars.c) */
 static int        g_energy_w_y;      /* the watts' y offset from the tile centre */
 static int        g_energy_w_h;      /* line height of the watts' font, px */
+static int        g_no_bars;         /* today's totals took the hour bars' room */
 
-void et_tile_build(lv_obj_t * t, int ew, int eh, lv_obj_t ** main_out, lv_obj_t ** sub_out) {
+/* Today's totals (day_totals.h) in the longest form that fits in w px; 0 = nothing known, or no form fits. */
+static int totals_text(char * out, size_t n, int w) {
+    day_totals_t t;
+    day_totals_get(&t);
+    char form[2][80];
+    int nf = 0;
+    if (t.house_kwh >= 0 && t.sun_kwh >= 0) {
+        snprintf(form[0], sizeof form[0], tr("Vandaag: huis %.1f kWh, zon %.1f kWh", "Today: home %.1f kWh, sun %.1f kWh"), t.house_kwh, t.sun_kwh);
+        snprintf(form[1], sizeof form[1], tr("Huis %.1f | zon %.1f kWh", "Home %.1f | sun %.1f kWh"), t.house_kwh, t.sun_kwh);
+        nf = 2;
+    } else if (t.sun_kwh >= 0) {
+        snprintf(form[0], sizeof form[0], tr("Zon vandaag %.1f kWh", "Sun today %.1f kWh"), t.sun_kwh);
+        nf = 1;
+    }
+    for (int i = 0; i < nf; i++) {
+        if (settings.language != LANG_EN) for (char * c = form[i]; (c = strchr(c, '.')); ) *c = ',';
+        if (lv_txt_get_width(form[i], (uint32_t)strlen(form[i]), SF(14), 0, LV_TEXT_FLAG_NONE) <= w) {
+            snprintf(out, n, "%s", form[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The watts, the price under them (when there is one) and today's totals under those (when there is room): the watts
+ * go up by half of what is under them. The totals are left out when they would touch the gas line or the title. */
+static void place_lines(void) {
+    if (!lbl_energy_w || !tile) return;
+    int lh = lv_font_get_line_height(SF(14));
+    int price = lbl_energy_today && lv_label_get_text(lbl_energy_today)[0];
+    int wy = g_energy_w_y - (price ? lh / 2 + 2 : 0);
+    int y = wy + g_energy_w_h / 2 + 2;                                  /* the next line's top, from the tile's centre */
+    int py = y + lh / 2;
+    if (lbl_energy_tot) {
+        char b[80];
+        /* not under "Initialiseren..." / "P1 offline"; centred, so it may use 6 px of the padding on each side */
+        int show = settings.energy_tile_totals && energy_connected() && totals_text(b, sizeof b, lv_obj_get_content_width(tile) + 12);
+        if (show) {
+            lv_obj_update_layout(tile);
+            int ch = lv_obj_get_content_height(tile);
+            int n = price ? 2 : 1;
+            int two = g_energy_w_y - n * (lh / 2 + 1) - 1;
+            int low = ch / 2;                                           /* the lowest row the lines may use */
+            if (lbl_energy_gas && !lv_obj_has_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN) && lv_label_get_text(lbl_energy_gas)[0])
+                low -= lv_font_get_line_height(lv_obj_get_style_text_font(lbl_energy_gas, 0)) + 4;
+            int most = low - n * lh - 2 - g_energy_w_h / 2;             /* the lowest line just clear of the gas line */
+            /* under the title, and under the round buttons at the top right of the screen (up to four, to y 58:
+             * screen_home.c); the digits start about a fifth of the line below its top */
+            int top = lbl_title ? lv_obj_get_y(lbl_title) + lv_obj_get_height(lbl_title) : 0;
+            lv_area_t c;
+            lv_obj_get_content_coords(tile, &c);
+            if (c.y1 + top < 58 && (c.x1 + c.x2 + lv_obj_get_width(lbl_energy_w)) / 2 > DISP_HOR - 240) top = 58 - c.y1;
+            int least = top - ch / 2 + g_energy_w_h / 2 - g_energy_w_h / 5;
+            show = least <= most;
+            two = two > most ? most : two < least ? least : two;
+            if (show) {
+                wy = two;
+                y = wy + g_energy_w_h / 2 + 2;
+                py = y + lh / 2;
+                ui_obj_align(lbl_energy_tot, LV_ALIGN_CENTER, 0, y + (n - 1) * lh + lh / 2);
+                ui_label_set_text(lbl_energy_tot, b);
+            }
+        }
+        if (show) ui_obj_clear_flag(lbl_energy_tot, LV_OBJ_FLAG_HIDDEN);
+        else      ui_obj_add_flag(lbl_energy_tot, LV_OBJ_FLAG_HIDDEN);
+    }
+    ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, wy);
+    if (price) ui_obj_align(lbl_energy_today, LV_ALIGN_CENTER, 0, py);
+}
+
+void et_tile_build(lv_obj_t * t, lv_obj_t * title, int ew, int eh, lv_obj_t ** main_out, lv_obj_t ** sub_out) {
     tile = t;
+    lbl_title = title;
     /* first: drawn behind the labels. A band along the bottom, a good third of the tile. */
     chart = hb_create(t, HB_ELEC, LV_PCT(36));
     if (chart) ui_obj_align(chart, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -67,6 +142,12 @@ void et_tile_build(lv_obj_t * t, int ew, int eh, lv_obj_t ** main_out, lv_obj_t 
      * buttons when the tile is in the top-right corner. */
     ui_obj_align(lbl_energy_today, LV_ALIGN_CENTER, 0, g_energy_w_y + g_energy_w_h / 2 + 4);
 
+    lbl_energy_tot = lv_label_create(t);
+    ui_obj_set_style_text_color(lbl_energy_tot, lv_color_hex(THEME_TEXT_DIM), 0);
+    ui_obj_set_style_text_font(lbl_energy_tot, SF(14), 0);
+    ui_label_set_text(lbl_energy_tot, "");
+    ui_obj_add_flag(lbl_energy_tot, LV_OBJ_FLAG_HIDDEN);        /* placed at refresh: place_lines() */
+
     /* NILM transient event — device name shown briefly above the watt number. */
     lbl_nilm_event = lv_label_create(t);
     ui_obj_set_style_text_color(lbl_nilm_event, lv_color_hex(0xffffff), 0);
@@ -108,11 +189,6 @@ void et_tile_update(int slot_active) {
                 } else {
                     snprintf(pb, sizeof pb, tr("€ %.2f per kWh", "€ %.2f per kWh"), p);
                 }
-                /* the watts up by half the price line, the price under them */
-                int ph = lv_font_get_line_height(SF(14));
-                int wy = g_energy_w_y - ph / 2 - 2;
-                if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, wy);
-                ui_obj_align(lbl_energy_today, LV_ALIGN_CENTER, 0, wy + g_energy_w_h / 2 + ph / 2 + 2);
                 if (settings.language != LANG_EN) { char * d = strchr(pb, '.'); if (d) *d = ','; }
                 uint32_t c = THEME_TEXT_DIM;
                 if (ep_today_quartiles(&q1, &q3)) {
@@ -123,7 +199,6 @@ void et_tile_update(int slot_active) {
                 ui_label_set_text(lbl_energy_today, pb);
             } else {
                 ui_label_set_text(lbl_energy_today, "");
-                if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, g_energy_w_y);
             }
         }
         /* Gas used today, under the watts. Was removed (CR10) when it showed
@@ -137,17 +212,26 @@ void et_tile_update(int slot_active) {
                 ui_label_set_text(lbl_energy_gas, gb);
                 ui_obj_clear_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN);
             } else {
+                ui_label_set_text(lbl_energy_gas, "");       /* et_slot_own() shows the label again: empty = no line */
                 ui_obj_add_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN);
             }
         }
+        place_lines();
     }
     if (chart && !slot_active) {
         /* Scherm > Verbruik > "Uurbalken in de Energie-tegel" (energy_tile_bars): off = no bars, the
          * watts and the price stand alone (on a low tile the band sat right under the watts) */
         if (settings.energy_tile_bars) {
-            if (lv_obj_has_flag(chart, LV_OBJ_FLAG_HIDDEN)) ui_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
-            hb_fit_below(chart, lbl_energy_w, lbl_energy_today, lbl_energy_gas, 36);   /* under the watts and the price, above the gas line */
-            hb_refresh(chart);
+            /* under the watts, the price and the totals, above the gas line; with the totals on a low tile there is
+             * no room left: then no bars, they would run through that text */
+            int tot = lbl_energy_tot && !lv_obj_has_flag(lbl_energy_tot, LV_OBJ_FLAG_HIDDEN);
+            int room = hb_fit_below(chart, lbl_energy_w, tot ? lbl_energy_tot : lbl_energy_today, lbl_energy_gas, 36);
+            g_no_bars = tot && room < 12;
+            if (g_no_bars) ui_obj_add_flag(chart, LV_OBJ_FLAG_HIDDEN);
+            else {
+                ui_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
+                hb_refresh(chart);
+            }
         } else if (!lv_obj_has_flag(chart, LV_OBJ_FLAG_HIDDEN)) {
             ui_obj_add_flag(chart, LV_OBJ_FLAG_HIDDEN);
         }
@@ -165,21 +249,22 @@ void et_tile_update(int slot_active) {
 }
 
 void et_slot_own(void) {
-    if (chart && settings.energy_tile_bars) ui_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
+    if (chart && settings.energy_tile_bars && !g_no_bars) ui_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_today) ui_obj_clear_flag(lbl_energy_today, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_gas) ui_obj_clear_flag(lbl_energy_gas, LV_OBJ_FLAG_HIDDEN);
-    if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, g_energy_w_y);
     if (lbl_energy_gas) ui_obj_align(lbl_energy_gas, LV_ALIGN_BOTTOM_LEFT, 0, -4);
+    place_lines();
 }
 
 void et_slot_app(void) {
     if (chart) ui_obj_add_flag(chart, LV_OBJ_FLAG_HIDDEN);            /* an app has the tile */
     if (lbl_energy_today) ui_obj_add_flag(lbl_energy_today, LV_OBJ_FLAG_HIDDEN);
+    if (lbl_energy_tot) ui_obj_add_flag(lbl_energy_tot, LV_OBJ_FLAG_HIDDEN);
     if (lbl_nilm_event) ui_obj_add_flag(lbl_nilm_event, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, -10);
     if (lbl_energy_gas) ui_obj_align(lbl_energy_gas, LV_ALIGN_BOTTOM_MID, 0, -10);
 }
 
 void et_tile_forget(void) {
-    tile = lbl_energy_w = lbl_energy_gas = lbl_energy_today = lbl_nilm_event = chart = NULL;
+    tile = lbl_title = lbl_energy_w = lbl_energy_gas = lbl_energy_today = lbl_energy_tot = lbl_nilm_event = chart = NULL;
 }

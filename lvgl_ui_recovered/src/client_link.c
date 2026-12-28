@@ -29,6 +29,7 @@
 #include "homewizard.h"
 #include "meteradapter.h"
 #include "energy.h"
+#include "day_totals.h"
 #include "ventilation.h"
 #include "weather.h"
 #include "wastecollection.h"
@@ -377,6 +378,10 @@ void client_link_apply_state(const char * j) {
         if (jnum(j, "day_kwh", &d) && d >= 0) dk = d;
         if (jnum(j, "day_gas", &d) && d >= 0) dg = d;
         energy_master_today(dk, dg);
+        double ds = -1, dh = -1;                /* made by the panels / used by the house (1.0.50 and later) */
+        if (jnum(j, "day_solar", &d)) ds = d;
+        if (jnum(j, "day_house", &d)) dh = d;
+        day_totals_master(ds, dh);
     }
 
     /* ---- the master's water (pwa_server.c: energy.h's one source there;

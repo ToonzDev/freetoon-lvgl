@@ -86,6 +86,12 @@ Standaard zie je:
 
 De tegels **Energie** en **Water** tonen onderaan een klein staafdiagram van vandaag, per uur (van middernacht tot nu; de staaf van het lopende uur is feller). Een regeltje erboven zegt wat het is en wat het hoogste uur was, bijvoorbeeld "stroom per uur, piek 1,2 kWh". Op de Energie-tegel staat het stroomverbruik van het net omhoog (paars) en de opwek omlaag (oranje): de zonnepanelen als je die gekoppeld hebt, anders de teruglevering. Op de Water-tegel staan de liters per uur (blauw). Na een herstart vult de Toon de eerdere uren van vandaag aan uit de historie; een uur zonder historie blijft leeg. Wil je de staafjes niet op de Energie-tegel, zet dan **Instellingen → Scherm → Verbruik → Uurbalken in de Energie-tegel** uit.
 
+**Wat het huis vandaag verbruikte, en de zon.** Met zonnepanelen is het getal op de Energie-tegel wat er van of naar het net gaat, niet wat je huis gebruikt. Zet **Instellingen → Scherm → Verbruik → Totaal vandaag: huis en zon** aan voor een extra regel, bijvoorbeeld "Vandaag: huis 8,4 kWh, zon 5,1 kWh" (op een smalle tegel korter). *Huis* is alles wat je huis sinds middernacht verbruikte: de stroom van het net plus de opwek, min wat je teruglevert. Een laadpaal telt daarin mee.
+- De regel staat er alleen als hij past. Zie je hem niet, maak de tegel dan een rij hoger. Op een lage tegel verdwijnen de staafjes om er plaats voor te maken.
+- Dezelfde totalen staan op het grote scherm van **Energiestroom** (tik op die tegel), ook als deze schakelaar uit staat.
+- Het totaal van het huis kan de eerste dag ontbreken: de Toon bewaart de meterstanden van middernacht en heeft die pas na de eerste nacht. Dat geldt ook als de Toon rond middernacht uit stond. Zolang staat er alleen "Zon vandaag".
+- Heb je bij Energiestroom een thuisbatterij gekozen, dan is er geen totaal van het huis: wat de batterij in ging zou dan als verbruik meetellen.
+
 ### Wat gebeurt er als je tikt
 
 | Op het scherm | Tikken | Lang ingedrukt houden |

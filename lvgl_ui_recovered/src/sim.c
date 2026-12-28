@@ -2073,6 +2073,132 @@ static lv_obj_t * htt_find_dd(lv_obj_t * obj, const char * pre) {
     }
     return NULL;
 }
+/* "day-totals-test [dir]": today's totals of the house and the panels on the Energie tile (#147), in tiles of several
+ * sizes, with and without the gas line, the price and the bars. The line is there when it fits, and then it touches
+ * nothing: not the title, the round buttons, the price, the bars or the gas line. 0 = pass. */
+static int dtt_n, dtt_fail;
+static void dtt_check(int ok, const char * where, const char * what) {
+    dtt_n++;
+    if (!ok) { dtt_fail++; printf("[day-totals] FAIL %s: %s\n", where, what); }
+}
+static int dtt_shown(lv_obj_t * o) { return o && !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN); }
+/* the visible label on the tile whose text has `part` */
+static lv_obj_t * dtt_label(lv_obj_t * tile, const char * part) {
+    for (uint32_t i = 0; tile && i < lv_obj_get_child_cnt(tile); i++) {
+        lv_obj_t * o = lv_obj_get_child(tile, (int32_t)i);
+        if (lv_obj_check_type(o, &lv_label_class) && dtt_shown(o) && strstr(lv_label_get_text(o), part)) return o;
+    }
+    return NULL;
+}
+static lv_obj_t * dtt_home(const char * tile, int bars, int gas, int price, const char * tot) {
+    const char * dd = getenv("TOONUI_DATA_DIR");
+    char p[300];
+    snprintf(p, sizeof p, "%s/toonui_layout.cfg", dd && dd[0] ? dd : ".");
+    FILE * f = fopen(p, "w");
+    if (f) { fprintf(f, "tile=1,0,0,0,4,6,1,-1\ntile=%d,0,%s,1,-1\ntile=2,0,0,6,12,2,1,-1\n", LT_ENERGY, tile); fclose(f); }
+    layout_load_named("");
+    settings.energy_tile_bars = bars;
+    settings.dyn_elec = price;
+    settings.energy_source = 1;
+    settings.enable_p1_elec = 1;
+    hw_state.connected_p1 = 1;
+    hw_state.power_w = 1412.0f;
+    hw_state.gas_m3 = gas ? 1234.5f : 0;
+    setenv("SIM_DAYTOT", tot, 1);
+    screen_home_destroy();
+    lv_scr_load(screen_home_create()); pump(80);
+    lv_obj_t * t = ect_find_label(lv_scr_act(), tr("Energie", "Energy"));
+    return t ? lv_obj_get_parent(t) : NULL;
+}
+static int dtt_hit(lv_obj_t * a, int cut, lv_obj_t * b) {       /* a (without its top `cut` px) and b share a pixel */
+    if (!dtt_shown(a) || !dtt_shown(b)) return 0;
+    lv_area_t x, y;
+    lv_obj_get_coords(a, &x); lv_obj_get_coords(b, &y);
+    x.y1 += cut;
+    return x.x1 <= y.x2 && y.x1 <= x.x2 && x.y1 <= y.y2 && y.y1 <= x.y2;
+}
+static int sim_daytot_test(const char * dir) {
+#ifdef TOON1
+#define T1T2(a, b) (a)
+#else
+#define T1T2(a, b) (b)
+#endif
+    static const struct { const char * name, * tile; int bars, gas, price, want; } C[] = {
+        { "3x2 with gas",            "9,0,3,2", 1, 1, 0, T1T2(0, 1) },     /* the default place, under the round buttons */
+        { "3x2 without gas",         "9,0,3,2", 1, 0, 0, 1 },
+        { "3x2 gas and price",       "9,0,3,2", 1, 1, 1, 0 },
+        { "3x2 in the second row",   "9,2,3,2", 1, 1, 0, 1 },
+        { "3x3 with gas",            "9,0,3,3", 1, 1, 0, 1 },
+        { "2x2",                     "9,2,2,2", 0, 0, 0, 0 },
+        { "4x3 with everything",     "8,0,4,3", 1, 1, 1, 1 },
+        { "4x3 without bars",        "8,3,4,3", 0, 1, 0, 1 },
+        { "6x4 with everything",     "6,0,6,4", 1, 1, 1, 1 },
+        { "6x1",                     "6,0,6,1", 1, 1, 0, 0 },
+    };
+    const char * word = tr("zon ", "sun ");
+    extern void ep_sim_seed(int extreme);
+    ep_sim_seed(0);
+    settings.energy_tile_totals = 1;
+    settings.energy_nilm_label = 0;
+    float u[24], pr[24];
+    for (int h = 0; h < 24; h++) { u[h] = 0.4f; pr[h] = h > 8 && h < 17 ? 1.2f : 0; }
+    hb_sim_set(HB_V_USE, u); hb_sim_set(HB_V_PROD, pr);
+    ui_init();
+    for (size_t i = 0; i < sizeof C / sizeof C[0]; i++) {
+        lv_obj_t * t = dtt_home(C[i].tile, C[i].bars, C[i].gas, C[i].price, "28.4,15.1");
+        dtt_check(t != NULL, C[i].name, "the Energie tile is there");
+        if (!t) continue;
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/daytot_%d.ppm", dir, (int)i); dump_ppm(p); }
+        lv_obj_t * tot = dtt_label(t, word), * watts = dtt_label(t, " W"), * gas = dtt_label(t, "Gas "), * price = dtt_label(t, "\u20ac");
+        dtt_check(!!tot == C[i].want, C[i].name, C[i].want ? "today's totals are on the tile" : "no room: no totals");
+        dtt_check(watts != NULL && !!gas == C[i].gas && !!price == C[i].price, C[i].name, "the watts, gas and price as set");
+        if (!tot || !watts) continue;
+        lv_area_t a, c, w;
+        lv_obj_get_coords(tot, &a); lv_obj_get_content_coords(t, &c); lv_obj_get_coords(watts, &w);
+        dtt_check(a.x1 >= c.x1 - 6 && a.x2 <= c.x2 + 6 && a.y1 >= c.y1 && a.y2 <= c.y2, C[i].name, "the totals are inside the tile");
+        lv_obj_t * title = ect_find_label(t, tr("Energie", "Energy")), * chart = NULL;
+        for (uint32_t k = 0; k < lv_obj_get_child_cnt(t); k++) {
+            lv_obj_t * o = lv_obj_get_child(t, (int32_t)k);
+            if (!lv_obj_check_type(o, &lv_label_class) && dtt_shown(o) && lv_obj_get_style_align(o, 0) == LV_ALIGN_BOTTOM_MID) { chart = o; break; }
+        }
+        int blank = lv_font_get_line_height(lv_obj_get_style_text_font(watts, 0)) / 5;       /* above the digits */
+        dtt_check(!dtt_hit(tot, 0, gas) && !dtt_hit(tot, 0, price) && !dtt_hit(tot, 0, title), C[i].name, "the totals touch no other line");
+        dtt_check(!dtt_hit(tot, 0, chart), C[i].name, "the bars do not run through the totals");
+        dtt_check(!dtt_hit(watts, blank, title) && w.y1 + blank >= (w.x2 > DISP_HOR - 240 ? 58 : 0), C[i].name, "the watts are clear of the title and the round buttons");
+        pump(60);
+        lv_area_t a2; lv_obj_get_coords(tot, &a2);
+        dtt_check(dtt_shown(tot) && !memcmp(&a, &a2, sizeof a), C[i].name, "they stay where they are");
+    }
+    /* what is said when not everything is known, and off */
+    lv_obj_t * t = dtt_home("6,0,6,4", 1, 1, 0, "8.4,5.1");
+    dtt_check(dtt_label(t, tr("Vandaag: huis 8,4 kWh, zon 5,1 kWh", "Today: home 8.4 kWh, sun 5.1 kWh")) != NULL, "a big tile", "the full text");
+    setenv("SIM_DAYTOT", "-1,5.1", 1); pump(60);
+    dtt_check(dtt_label(t, tr("Zon vandaag 5,1 kWh", "Sun today 5.1 kWh")) != NULL && !dtt_label(t, tr("huis", "home")), "the house is not known", "only the panels");
+    setenv("SIM_DAYTOT", "-1,-1", 1); pump(60);
+    dtt_check(!dtt_label(t, word) && !dtt_label(t, tr("Zon ", "Sun ")), "nothing known", "no line");
+    setenv("SIM_DAYTOT", "8.4,5.1", 1); pump(60);
+    dtt_check(dtt_label(t, word) != NULL, "known again", "the line is back");
+    hw_state.connected_p1 = 0; pump(60);
+    dtt_check(!dtt_label(t, word), "the meter is offline", "no line");
+    hw_state.connected_p1 = 1; pump(60);
+    dtt_check(dtt_label(t, word) != NULL, "the meter is back", "the line too");
+    /* the switch: Scherm > Verbruik */
+    extern lv_obj_t * settings_display_sim_obj(int which);
+    extern void settings_display_sim_tab(int i);
+    extern void settings_display_sim_click(int which);
+    open_display_modal(NULL); pump(5);
+    settings_display_sim_tab(3); pump(5);
+    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/daytot_settings.ppm", dir); dump_ppm(p); }
+    settings_display_sim_click(14);
+    dtt_check(!settings.energy_tile_totals, "Scherm > Verbruik", "the switch turns it off");
+    t = dtt_home("6,0,6,4", 1, 1, 0, "8.4,5.1");
+    dtt_check(t && !dtt_label(t, word), "off", "no line on the tile");
+    settings.energy_tile_totals = 1; settings_save(); settings.energy_tile_totals = 0; settings_load();
+    dtt_check(settings.energy_tile_totals == 1, "the settings file", "the choice is kept");
+#undef T1T2
+    printf("[day-totals] %d checks, %d failed\n", dtt_n, dtt_fail);
+    return dtt_fail ? 1 : 0;
+}
 /* Two fake Homey devices for the Integratie tiles' colour by state (SIM_EXT_COLOR, ext-color-test):
  * "gd" Garagedeur, a contact sensor (open = 1), and "lamp" Lamp keuken (on). Homey is not polled. */
 static void sim_ext_color_devices(int open) {
@@ -7079,6 +7205,7 @@ int main(int argc, char ** argv) {
     /* Philips Hue rooms (#148): the + in the Hue screen puts rooms and zones on the Apparaten tile (several, with
      * their place number), says so when the tile is full or not there; the separate Hue tile's room is chosen in
      * Tegelinhoud, which a long press on that tile opens. `toonui-sim hue-tile-test [dir]`: 0 = pass. */
+    if (!strcmp(mode, "day-totals-test")) return sim_daytot_test(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "hue-tile-test")) {
         const char * dir = (argc > 2) ? argv[2] : NULL;
         int fail = 0;
