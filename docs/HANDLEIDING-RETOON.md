@@ -105,8 +105,8 @@ Hetzelfde bericht of dezelfde melding klinkt maar één keer, en hetzelfde soort
 ## 4. Overstappen: Naar FreeToon op ReToon
 
 1. Open **Instellingen → UI-modus**.
-2. Tik op **Naar FreeToon op ReToon...**. Je ziet eerst een scherm met uitleg: wat er gebeurt, wat het op jouw Toon oplevert en waar je op moet letten. Tik op **Verder**.
-3. Je ziet **ReToon installeren?**. Tik op **Installeren**.
+2. Kies **Naar FreeToon op ReToon...**. Je ziet eerst een scherm met uitleg: wat er gebeurt, wat het op jouw Toon oplevert en waar je op moet letten. Kies **Verder**.
+3. Je ziet **ReToon installeren?**. Kies **Installeren**.
 4. **De statistieken.** FreeToon controleert eerst of al je geschiedenis in de eigen opslag staat.
    - Is dat zo, dan gaat hij meteen door.
    - Is dat nog niet zo, dan begint FreeToon met overzetten en zie je bijvoorbeeld *"De statistieken worden eerst overgezet naar FreeToon's eigen opslag"*. FreeToon gaat vanzelf verder zodra dat klaar is.
@@ -116,7 +116,7 @@ Hetzelfde bericht of dezelfde melding klinkt maar één keer, en hetzelfde soort
 7. **Controleer na de overstap:**
    - **Instellingen → UI-modus** toont *Huidige UI: FreeToon op ReToon*.
    - De **kamertemperatuur** en de **gewenste temperatuur** kloppen.
-   - **Staat de verwarming aan?** ReToon laat de verwarming na de installatie **uit** tot je die zelf aanzet. Dan krijgt de ketel geen warmtevraag, ook al zie je een gewone gewenste temperatuur. FreeToon toont dan een rode melding **Verwarming staat uit in ReToon** op de thermostaat (beginscherm en thermostaatscherm). Tik op **Verwarming aanzetten** en bevestig. Je kunt de verwarming ook aan- en uitzetten via **Instellingen → Verwarming → Verwarming (ReToon)**. Warm water werkt ook als de verwarming uit staat.
+   - **Staat de verwarming aan?** ReToon laat de verwarming na de installatie **uit** tot je die zelf aanzet. Dan krijgt de ketel geen warmtevraag, ook al zie je een gewone gewenste temperatuur. FreeToon toont dan een rode melding **Verwarming staat uit in ReToon** op de thermostaat (beginscherm en thermostaatscherm). Kies **Verwarming aanzetten** en bevestig. Je kunt de verwarming ook aan- en uitzetten via **Instellingen → Verwarming → Verwarming (ReToon)**. Warm water werkt ook als de verwarming uit staat.
    - ReToon heeft een **eigen thermostaatregeling**, die zelf leert hoe snel je huis opwarmt. De eerste dagen kan je huis daardoor wat te vroeg of te laat op temperatuur zijn.
    - Je **statistieken** tonen je oude geschiedenis.
    - Je **stekkers** schakelen en de **meteradapter** geeft standen (Instellingen → Adapters).
@@ -149,7 +149,7 @@ Er zijn twee manieren om terug te gaan. Ze zijn niet hetzelfde.
 
 #### ReToon zelf bekijken
 
-Het eigen scherm van ReToon is handig om de **webinterface van ReToon** te openen. Tik op de **(i)** in de balk onderaan: je ziet het adres, het wachtwoord en een QR-code die de webinterface opent (al ingelogd). Daar stel je in wat van ReToon is: de thermostaat (aan of uit), de temperatuurcorrectie, de verwarmingsinstallatie, en **Always start ReToon**.
+Het eigen scherm van ReToon is handig om de **webinterface van ReToon** te openen. Kies de **(i)** in de balk onderaan: je ziet het adres, het wachtwoord en een QR-code die de webinterface opent (al ingelogd). Daar stel je in wat van ReToon is: de thermostaat (aan of uit), de temperatuurcorrectie, de verwarmingsinstallatie, en **Always start ReToon**.
 
 ### Terug naar de originele software
 
