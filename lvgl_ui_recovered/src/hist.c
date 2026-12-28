@@ -5,14 +5,30 @@
 #include "hist.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
+#include <time.h>
 
 #define DELTA_MAX 64   /* a day of hourly samples, with room to spare */
 
+/* Seconds in a bin of a counter's archive, 0 = not known. */
+static long bin_len(const char * res) {
+    return strstr(res, "hours") ? 3600 : strstr(res, "days") ? 86400 : !strcmp(res, "5min") ? 300 : 0;
+}
+
+/* A bin is labelled with its END, and a ranged read gives the bins that START at or after `from`: asked from 00:00 the
+ * first reading was the one of 01:00, and the first hour of the day was missing in "today". So ask one bin more, and
+ * take the reading at `from` as the start. The bin that is still filling comes back empty in a ranged read; up to now,
+ * its reading so far is asked separately (the current hour was missing too). */
 int hist_delta(const char * series, const char * res, long from, long to,
                double * delta, double * latest, int flags) {
     hist_pt_t pts[DELTA_MAX];
-    int n = hist_read(series, res, from, to, DELTA_MAX, pts, flags);
+    int n = hist_read(series, res, from - bin_len(res), to, DELTA_MAX - 1, pts, flags);
     if (n < 0) return n;
+    if (to >= (long)time(NULL) - 120) {
+        hist_pt_t live;
+        if (hist_last(series, res, &live.v, &live.ts, flags) == 0 && !isnan(live.v) && (!n || live.ts >= pts[n - 1].ts))
+            pts[n++] = live;
+    }
     /* Sum the rises instead of last - first: when the meter is replaced
      * mid-period the counter drops to near 0 and last < first, which would
      * discard the whole period. A drop is skipped; usage after it is still
@@ -21,7 +37,7 @@ int hist_delta(const char * series, const char * res, long from, long to,
     int used = 0;
     for (int i = 0; i < n; i++) {
         double v = pts[i].v;
-        if (isnan(v) || v < 0.0) continue;
+        if (isnan(v) || v < 0.0 || pts[i].ts < from) continue;
         if (first < 0.0) first = v;
         else if (v > last) sum += v - last;
         last = v;

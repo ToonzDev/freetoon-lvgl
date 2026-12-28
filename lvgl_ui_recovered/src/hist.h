@@ -53,6 +53,8 @@ int hist_last(const char * series, const char * res, double * v, long * ts, int 
 
 /* Usage of a meter counter over [from, to]: the sum of its rises (a drop,
  * e.g. a replaced meter, is skipped), in the counter's own unit (Wh, dm3).
+ * From the reading at `from` (00:00 for "today"); with `to` = now up to the
+ * newest reading, the running hour included.
  * *latest gets the newest reading. Returns the number of readings used
  * (0 = none in the period, *delta / *latest untouched) or a HIST_E* code. */
 int hist_delta(const char * series, const char * res, long from, long to,
