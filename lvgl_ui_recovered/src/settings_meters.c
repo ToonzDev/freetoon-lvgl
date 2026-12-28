@@ -100,8 +100,7 @@ static const char * m_sub(int m) {
             static char b[96];
             ma_info_t in; ma_get_info(&in);
             if (in.n > 0)
-                snprintf(b, sizeof b, "%s (%s)", in.dev[0].ident[0] ? in.dev[0].ident : "Meetmodule 1",
-                         in.dev[0].dev_status == 2 ? tr("Verbonden", "Connected") : tr("Geen verbinding", "No connection"));
+                snprintf(b, sizeof b, "%s", in.dev[0].dev_status == 2 ? tr("Verbonden", "Connected") : tr("Geen verbinding", "No connection"));
             else snprintf(b, sizeof b, "%s", tr("in de Toon", "in the Toon"));
             return b;
         }
@@ -358,7 +357,7 @@ static int card_buttons(lv_obj_t * card, int m, int y, const int src[3], int n_p
     if (!used_all && m_has(m) == ENERGY_HAS_ALL && n_present > 1) {
         char t[48];
         /* next to the cells of a small card the name is left out (it is the card's title): the values need the room */
-        if (short_all) snprintf(t, sizeof t, "%s", tr("Voor alles", "For all"));
+        if (short_all || m == ENERGY_SRC_ADAPTER) snprintf(t, sizeof t, "%s", tr("Voor alles", "For all"));   /* the adapter's name is long: the card's title says whose button it is */
         else snprintf(t, sizeof t, tr("%s voor alles", "%s for all"), m_name(m));
         int w = btn_w(t, 160);
         btn(card, x, y, w, t, UI_FORM_BTN_SEC, on_for_all, (void *)(intptr_t)m);
