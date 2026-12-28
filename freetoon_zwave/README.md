@@ -130,17 +130,23 @@ not from the endpoint number (as ReToon does).
 
 **What the driver does with it** (`zwave_ma.c`):
 - At start (and after an include) it asks the adapter's Manufacturer Specific
-  Report and reads that model's parameters (Gets only). A v2 gets no parameter
-  5 (hdrv_zwave sends none there, capture .24); a v3 / v4 gets 5 = 1 as
-  hdrv_zwave does on .18, or keeps 2 when the adapter reads a laser.
+  Report and reads that model's parameters (Gets only). No parameter is
+  written: writing 5 = 1 at every start (until 1.0.47) switched a pulse meter's
+  live power off.
 - `GET /ma_config?sensors=...` takes FreeToon's (stock) sensor names
   (`p1Elec`, `analogElec`, `laserElec`, `p1Gas`, `analogGas`, `analogHeat`,
   `analogSolar`, `analogWater`), checks them against the model (laser only
   where parameter 5 exists, water only on a v4, one meter per input / port),
   writes mode then divider per input in hdrv_p1's order (input 1, then
   input 2), switches an input not chosen off (mode 0, unless it reads 0
-  already), and reads every written parameter back. The input 1 divider the
-  adapter has stays (4000 when none); gas always gets 400.
+  already), and reads every written parameter back (up to three times, the last
+  one after a new Set). The input 1 divider the adapter has stays (4000 when
+  none); gas always gets 400. The v3 on .18 read back 3 = 1 after 3 = 0 (28 Dec
+  2026): mode 1 left on next to the same meter on the P1 port is no error, the
+  smart meter is taken first everywhere.
+- The sensors `/ma_config` reports, without a save from FreeToon: one electricity
+  meter. Input 1 in mode 1 may be left over with nothing connected (.18), so
+  with a smart meter that counts it is `p1Elec`, else `analogElec`.
 - `GET /ma_config?res=elec|solar&divider=D&type=T` writes input 1's divider
   (4 x D, truncated, as hdrv_p1); `res=gas` keeps the divider on the Toon (the
   store's `gas_divider`; taken over from `config_hdrv_p1.xml` at the first

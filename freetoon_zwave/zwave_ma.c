@@ -103,6 +103,14 @@ static void add_name(char *out, size_t n, const char *name) {
     if (o + strlen(name) + 2 < n) snprintf(out + o, n - o, "%s%s", o ? "," : "", name);
 }
 
+/* the highest import counter (kWh) of a role; 0 when it counts nothing or was never read */
+static double counter_of(const zw_node_t *nd, int role) {
+    double v = 0;
+    for (int i = 0; i < nd->nrd; i++)
+        if (nd->rd[i].role == role && nd->rd[i].scale == 0 && nd->rd[i].rate != 2 && nd->rd[i].value > v) v = nd->rd[i].value;
+    return v;
+}
+
 void zw_ma_sensors(const zw_controller_t *ctrl, const zw_node_t *nd, char *out, size_t n) {
     if (!n) return;
     out[0] = 0;
@@ -115,9 +123,14 @@ void zw_ma_sensors(const zw_controller_t *ctrl, const zw_node_t *nd, char *out, 
         if (nd->rd[i].role == ZW_ROLE_ELEC) p1e = 1;
         if (nd->rd[i].role == ZW_ROLE_GAS) gas = 1;
     }
-    if (dig == 2) add_name(out, n, "laserElec");
+    /* one electricity meter only. Input 1 in mode 1 may be left over too, with nothing connected (.18:
+     * P3 = 1 next to a smart meter, endpoint 2 at 0.000 kWh; both were reported, and FreeToon showed
+     * "Analoog"): it counts as the meter only when the smart meter's counters say nothing, or next to a
+     * laser when it has counted something itself. */
+    int an = in1 == 1 && (dig == 2 ? counter_of(nd, ZW_ROLE_ELEC_ANALOG) > 0 : counter_of(nd, ZW_ROLE_ELEC) <= 0);
+    if (an) add_name(out, n, "analogElec");
+    else if (dig == 2) add_name(out, n, "laserElec");
     else if (p1e) add_name(out, n, "p1Elec");
-    if (in1 == 1) add_name(out, n, "analogElec");
     /* gas readings win over input 2 in mode 1: that mode (P0 on a v2, P1 on
      * a v3/v4) may be left over from hdrv_p1 (it never turns it off), so
      * when gas readings arrive they count as the smart meter's; analogGas
@@ -131,7 +144,8 @@ void zw_ma_sensors(const zw_controller_t *ctrl, const zw_node_t *nd, char *out, 
 
 /* ---- writing ------------------------------------------------------------ */
 
-typedef struct { int param, size; long value; } wr_t;
+/* may_stay: a value that does no harm when the adapter keeps it instead (0 = none, see zw_ma_set_sensors) */
+typedef struct { int param, size; long value; long may_stay; } wr_t;
 
 static int fits(int size, long v) {
     return v >= 0 && (size == 1 ? v <= 0xFF : size == 2 ? v <= 0xFFFF : v <= 0x7FFFFFFFL);
@@ -146,6 +160,14 @@ static int param_size(const zw_node_t *nd, int model, int param, int is_div) {
     return is_div ? 0 : 1;
 }
 
+static void wait_ms(zw_serial_t *ser, long ms) {
+    long until = zw_now_ms() + ms;
+    while (zw_now_ms() < until)
+        if (zw_serial_poll(ser, 50) < 0) break;
+}
+
+#define CHECK_TRIES 3            /* read back, then twice more, a second apart; the last one after a new Set */
+
 /* write all, then read every one back; 0 / -1 / -3 */
 static int write_and_check(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node, const wr_t *w, int nw,
                            char *err, size_t en) {
@@ -156,15 +178,24 @@ static int write_and_check(zw_serial_t *ser, zw_controller_t *ctrl, uint8_t node
         }
     zw_node_t *nd = &ctrl->nodes[node];
     for (int i = 0; i < nw; i++) {
-        if (zw_config_get(ser, ctrl, node, w[i].param, 2000) != 0) {
-            snprintf(err, en, "parameter %d: no read-back", w[i].param);
-            return -3;
+        long got = -1;
+        for (int t = 0; t < CHECK_TRIES && got != w[i].value; t++) {
+            if (t == CHECK_TRIES - 1) zw_meter_adapter_config(ser, ctrl, node, w[i].param, w[i].size, w[i].value);
+            if (t) wait_ms(ser, 1000);
+            if (zw_config_get(ser, ctrl, node, w[i].param, 2000) != 0) {
+                snprintf(err, en, "parameter %d: no read-back", w[i].param);
+                return -3;
+            }
+            got = (long)nd->cfg[w[i].param].value;
         }
-        if ((long)nd->cfg[w[i].param].value != w[i].value) {
-            snprintf(err, en, "parameter %d reads back %lu, not %ld", w[i].param,
-                     (unsigned long)nd->cfg[w[i].param].value, w[i].value);
-            return -3;
+        if (got == w[i].value) continue;
+        if (w[i].may_stay && got == w[i].may_stay) {
+            fprintf(stderr, "[zw] meter adapter node %u: parameter %d stays %ld (the adapter does not take %ld); "
+                    "not used, the smart meter is read\n", node, w[i].param, got, w[i].value);
+            continue;
         }
+        snprintf(err, en, "parameter %d reads back %ld, not %ld", w[i].param, got, w[i].value);
+        return -3;
     }
     return 0;
 }
@@ -215,32 +246,35 @@ int zw_ma_set_sensors(zw_serial_t *ser, zw_controller_t *ctrl, const char *csv, 
     int nw = 0;
     /* input 1 (as hdrv_p1: mode, then divider); the divider the adapter has
      * stays (as hdrv_p1 resends its stored one), 4000 = 1000 imp/kWh if none */
-    /* an input not chosen: mode 0 (off), unless it reads back 0 already */
+    /* an input not chosen: mode 0 (off), unless it reads back 0 already. The v3 on .18 kept P3 = 1
+     * (28 Dec), which made it impossible to choose the smart meter. Mode 1 (electricity; gas on input 2)
+     * may stay next to the same meter on the P1 port: that one is the meter then (zw_ma_sensors,
+     * zw_ma_gas_factor and FreeToon's meteradapter_own.c all take the smart meter first). */
     int m1 = ae ? 1 : as ? 2 : 0;
     if (m1 || cfg_val(nd, pm->in1_mode) != 0)
-        w[nw++] = (wr_t){ pm->in1_mode, param_size(nd, model, pm->in1_mode, 0), m1 };
+        w[nw++] = (wr_t){ pm->in1_mode, param_size(nd, model, pm->in1_mode, 0), m1, !m1 && pe };
     if (m1) {
         int sz = param_size(nd, model, pm->in1_div, 1);
         if (!sz) { snprintf(err, en, "size of parameter %d not known", pm->in1_div); return -2; }
         long cur = cfg_val(nd, pm->in1_div);
-        w[nw++] = (wr_t){ pm->in1_div, sz, cur > 0 ? cur : 4000 };
+        w[nw++] = (wr_t){ pm->in1_div, sz, cur > 0 ? cur : 4000, 0 };
     }
     /* input 2: gas always 400 (hdrv_p1; the real divider is applied on the
      * Toon); heat / water keep the adapter's divider, 400 if none */
     int m2 = ag ? 1 : ah ? 2 : aw ? 3 : 0;
     if (m2 || cfg_val(nd, pm->in2_mode) != 0)
-        w[nw++] = (wr_t){ pm->in2_mode, param_size(nd, model, pm->in2_mode, 0), m2 };
+        w[nw++] = (wr_t){ pm->in2_mode, param_size(nd, model, pm->in2_mode, 0), m2, !m2 && pg };
     if (m2) {
         int sz = param_size(nd, model, pm->in2_div, 1);
         if (!sz) { snprintf(err, en, "size of parameter %d not known", pm->in2_div); return -2; }
         long cur = cfg_val(nd, pm->in2_div);
-        w[nw++] = (wr_t){ pm->in2_div, sz, m2 == 1 ? 400 : cur > 0 ? cur : 400 };
+        w[nw++] = (wr_t){ pm->in2_div, sz, m2 == 1 ? 400 : cur > 0 ? cur : 400, 0 };
     }
     /* the digital port: 2 laser, 1 a P1 smart meter (its electricity or its gas), else 0 (off), as
      * hdrv_zwave sets it from its configuration (a pulse meter only: 0, a user's capture 24 Dec). 1 for
      * every choice switched a pulse meter's power off. */
     if (pm->digital >= 0 && nd->cfg[pm->digital].valid)
-        w[nw++] = (wr_t){ pm->digital, param_size(nd, model, pm->digital, 0), le ? 2 : (pe || pg) ? 1 : 0 };
+        w[nw++] = (wr_t){ pm->digital, param_size(nd, model, pm->digital, 0), le ? 2 : (pe || pg) ? 1 : 0, 0 };
     for (int i = 0; i < nw; i++)
         if (!fits(w[i].size, w[i].value)) { snprintf(err, en, "parameter %d: value does not fit", w[i].param); return -2; }
 
@@ -278,7 +312,7 @@ int zw_ma_set_divider(zw_serial_t *ser, zw_controller_t *ctrl, const char *res, 
     if (!(divider >= 30 && divider <= 10000)) { snprintf(err, en, "divider out of range"); return -2; }
     int sz = param_size(nd, model, pm->in1_div, 1);
     if (!sz) { snprintf(err, en, "size of parameter %d not known", pm->in1_div); return -2; }
-    wr_t w = { pm->in1_div, sz, (long)(4.0 * divider) };     /* truncated, as hdrv_p1: 5999.997 -> 5999 */
+    wr_t w = { pm->in1_div, sz, (long)(4.0 * divider), 0 };     /* truncated, as hdrv_p1: 5999.997 -> 5999 */
     if (!fits(w.size, w.value)) { snprintf(err, en, "value does not fit"); return -2; }
     int rc = write_and_check(ser, ctrl, node, &w, 1, err, en);
     fprintf(stderr, "[zw] meter adapter node %u: %s divider %.6g -> parameter %d = %ld: %s\n", node, res,

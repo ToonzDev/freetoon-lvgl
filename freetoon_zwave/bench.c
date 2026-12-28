@@ -56,6 +56,8 @@ typedef struct {
     int ma_has[8], ma_size[8];
     long ma_val[8];
     int ma_no_water;                 /* v3 fw 0.25: mode 3 of input 2 is not stored */
+    int ma_keep;                     /* this parameter never takes 0 (the v3 on .18: P3) */
+    int ma_late, ma_late_n;          /* this parameter's Set is ignored so many times (a slow adapter) */
 } mock_chip_t;
 
 static void mask_set(mock_chip_t *mc, int node, int on) {
@@ -100,6 +102,8 @@ static void mock_adapter(mock_chip_t *mc, const uint8_t *cmd, size_t len) {
         int p = in[2], s = in[3] & 7;
         long v = 0;
         for (int i = 0; i < s && 4 + i < (int)il; i++) v = v << 8 | in[4 + i];
+        if (mc->ma_late_n > 0 && p == mc->ma_late) { mc->ma_late_n--; return; }
+        if (mc->ma_keep && p == mc->ma_keep && v == 0) return;
         if (!(mc->ma_no_water && p == 1 && v == 3)) mc->ma_val[p] = v;
         return;
     } else {
@@ -120,7 +124,7 @@ static void mock_adapter(mock_chip_t *mc, const uint8_t *cmd, size_t len) {
 static void mock_adapter_model(mock_chip_t *mc, int model) {
     memset(mc->ma_has, 0, sizeof mc->ma_has);
     memset(mc->ma_val, 0, sizeof mc->ma_val);
-    mc->ma_no_water = 0;
+    mc->ma_no_water = mc->ma_keep = mc->ma_late = mc->ma_late_n = 0;
     if (model == 2) {
         mc->ma_mfr = 0x0122; mc->ma_type = 0; mc->ma_id = 0;
         const int sz[4] = { 1, 2, 1, 2 };
@@ -992,6 +996,63 @@ int zw_run_bench(void) {
         const uint8_t get2[10] = { 0x0D, 0x56, 0x01, 0x60, 0x0D, 0x00, 0x02, 0x3D, 0x0C, 0x11 };
         CHECK(find_sent(&mc, 0, get2, sizeof get2) >= 0);
         printf("[bench] meter adapter v3: 4-byte dividers, solar / heat, settings kept at setup, pulse input asked OK\n");
+
+        /* .18 (28 Dec): a v3 on a smart meter with input 1 left on (P3 = 1, nothing connected, 0.000 kWh)
+         * that keeps P3 = 1 when 0 is set. The smart meter is the one shown, and it can be chosen. */
+        {
+            static const uint8_t zero[22] = { 0x00, 0x01, 0x11, 0x00, 0x00, 0x07, 0xEB, 0x0B, 0x11, 0x0E, 0x36, 0x02,
+                                              0x60, 0x00, 0x00, 0x00, 0x00, 0x67, 0x00, 0x00, 0x00, 0x00 };
+            static const uint8_t some[22] = { 0x00, 0x01, 0x11, 0x00, 0x00, 0x07, 0xEB, 0x02, 0x0E, 0x0E, 0x28, 0x3A,
+                                              0x60, 0x00, 0x0B, 0x75, 0x30, 0x67, 0x00, 0x00, 0x01, 0x81 };
+            uint8_t zf[64];
+            char ss[128];
+            mock_adapter_model(&mc, 3);
+            mc.ma_val[1] = mc.ma_val[3] = mc.ma_val[5] = 1;
+            mc.ma_val[2] = mc.ma_val[4] = 400;
+            mc.ma_keep = 3;
+            memset(nd->cfg, 0, sizeof nd->cfg);
+            nd->mfr_id = nd->prod_type = nd->prod_id = -1;
+            nd->nrd = 0;
+            ctrl.ma_sensors[0] = 0;
+            CHECK(zw_ma_identify(&ser, &ctrl, MA) == ZW_MA_V3);
+#define FEED(e, pl) do { size_t zl = mtm_frame(zf, MA, (e), 0x01, (pl), sizeof (pl)); \
+                         zw_proto_on_req(FUNC_ID_APPLICATION_COMMAND_HANDLER, zf, zl, &ctrl); } while (0)
+            FEED(2, zero);
+            zw_ma_sensors(&ctrl, nd, ss, sizeof ss);
+            CHECK(!strcmp(ss, "analogElec,analogGas"));        /* only the analog input was heard so far */
+            FEED(4, ep4); FEED(6, zero); FEED(1, ep1);
+            zw_ma_sensors(&ctrl, nd, ss, sizeof ss);
+            CHECK(!strcmp(ss, "p1Elec,p1Gas"));                /* was "p1Elec,analogElec,p1Gas" */
+            CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Elec,p1Gas", err, sizeof err) == 0);
+            CHECK(!strcmp(ctrl.ma_sensors, "p1Elec,p1Gas") && mc.ma_val[3] == 1 && mc.ma_val[1] == 0 && mc.ma_val[5] == 1);
+            /* not harmless: solar not switched off, or no electricity meter chosen while input 1 stays on */
+            CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Gas", err, sizeof err) == -3 && strstr(err, "parameter 3 reads back 1"));
+            CHECK(!strcmp(ctrl.ma_sensors, "p1Elec,p1Gas"));   /* what was saved stays */
+            CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Elec,analogSolar,p1Gas", err, sizeof err) == 0 && mc.ma_val[3] == 2);
+            CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Elec,p1Gas", err, sizeof err) == -3 && strstr(err, "parameter 3 reads back 2"));
+            /* a slow adapter: the first Set is not taken, the one after the read-back is */
+            mc.ma_keep = 0;
+            mc.ma_late = 3; mc.ma_late_n = 1;
+            CHECK(zw_ma_set_sensors(&ser, &ctrl, "p1Elec,p1Gas", err, sizeof err) == 0 && mc.ma_val[3] == 0);
+            /* a pulse meter with the P1 port still on, its counters at 0: the analog input is the meter */
+            nd->nrd = 0;
+            ctrl.ma_sensors[0] = 0;
+            mc.ma_val[3] = 1;
+            CHECK(zw_ma_identify(&ser, &ctrl, MA) == ZW_MA_V3);
+            FEED(4, zero); FEED(6, zero); FEED(2, some);
+            zw_ma_sensors(&ctrl, nd, ss, sizeof ss);
+            CHECK(strstr(ss, "analogElec") && !strstr(ss, "p1Elec"));
+            /* a laser: the analog input only when it counted something */
+            mc.ma_val[5] = 2;
+            CHECK(zw_ma_identify(&ser, &ctrl, MA) == ZW_MA_V3);
+            nd->nrd = 0;
+            FEED(2, zero);
+            zw_ma_sensors(&ctrl, nd, ss, sizeof ss);
+            CHECK(strstr(ss, "laserElec") && !strstr(ss, "analogElec"));
+#undef FEED
+            nd->nrd = 0;
+            printf("[bench] meter adapter v3 on a smart meter, input 1 left on (.18): smart meter shown and chosen OK\n");
+        }
 
         /* ---- v4 ---- */
         mock_adapter_model(&mc, 4);

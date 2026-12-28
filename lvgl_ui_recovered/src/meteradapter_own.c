@@ -225,9 +225,11 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
         }
     }
     /* an analog electricity meter: one counter, shown as the normal tariff
-     * when there is no smart meter */
+     * when there is no smart meter. Not while it is at 0: an input that is on
+     * with nothing connected (.18) reads 0.000, and when it is heard before the
+     * smart meter that is not the meter's reading. */
     int pulse = 0;
-    if (isnan(kwh[0][0]) && isnan(kwh[0][1]) && !isnan(a_kwh)) {
+    if (isnan(kwh[0][0]) && isnan(kwh[0][1]) && !isnan(a_kwh) && a_kwh > 0) {
         kwh[0][0] = a_kwh;
         if (isnan(w[0][0])) w[0][0] = a_w;
         pulse = 1;

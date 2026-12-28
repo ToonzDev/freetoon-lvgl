@@ -257,6 +257,14 @@ int main(void) {
         g_now += 10;
         meteradapter_own_apply(pr, 2);
         CHECK(fabs(g_flow - 777.0) < 0.5);
+        /* an input that is on with nothing connected (.18, next to a smart meter): 0.000 kWh and 0 W. Heard
+         * before the smart meter's first report it must not become the meter's reading. */
+        pr[0].value = 0.0; pr[1].value = 0.0;
+        g_flow = NAN;
+        meter_state.reading_elec_normal_wh = 7733164.0;
+        g_now += 10;
+        CHECK(meteradapter_own_apply(pr, 2) == 0);
+        CHECK(isnan(g_flow) && fabs(meter_state.reading_elec_normal_wh - 7733164.0) < 0.5);
         meteradapter_own_set_clock(NULL);
     }
 
