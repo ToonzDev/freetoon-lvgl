@@ -96,6 +96,8 @@ static void th_header_time(void);
  * header only the X stays above it: the clock, the date and "Ketel..." go until the popup closes. */
 static void pop_header(int open) {
     if (btn_boiler) { if (open) lv_obj_add_flag(btn_boiler, LV_OBJ_FLAG_HIDDEN); else lv_obj_clear_flag(btn_boiler, LV_OBJ_FLAG_HIDDEN); }
+    /* the row itself is clear but as wide as the screen: it took the taps on Vandaag / Morgen / Vandaag en morgen under it */
+    if (open) lv_obj_clear_flag(th_pg.header, LV_OBJ_FLAG_CLICKABLE); else lv_obj_add_flag(th_pg.header, LV_OBJ_FLAG_CLICKABLE);
     if (open) { ui_page_set_title(&th_pg, ""); ui_page_set_subtitle(&th_pg, ""); ui_page_raise_header(scr_root); }
     else      { th_hdr_min = -1; th_header_time(); }
 }
@@ -944,3 +946,22 @@ lv_obj_t * screen_thermostat_create(void) {
     refresh_body();
     return scr_root;
 }
+
+#if defined(SIM) && !defined(WASM_BUILD)
+/* `dagtest` in the simulator taps these for real (sim.c). */
+lv_obj_t * screen_thermostat_sim_obj(int what, int i) {
+    switch (what) {
+    case 0:  return btn_day;                             /* Vandaag/morgen als... */
+    case 1:  return pop_modal ? dp_seg[i] : NULL;
+    case 2:  return pop_modal ? dp_row[i] : NULL;
+    case 3:  return pop_modal ? dp_save : NULL;
+    case 4:  return boost_stop;                          /* Stop nu */
+    case 5:  return th_pg.close;
+    case 6:  return lv_obj_get_child(row_btn[i], 3);     /* the pencil of a stand */
+    case 7:  return pop_modal ? pe_keep : NULL;
+    default: return pop_modal;
+    }
+}
+int screen_thermostat_sim_tab(void) { return dp_tab; }
+int screen_thermostat_sim_sel(void) { return dp_sel; }
+#endif

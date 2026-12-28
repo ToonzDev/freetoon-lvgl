@@ -45,6 +45,7 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "boxtalk.h"
 #include "weather.h"
 #include "daytemp.h"
+#include "thermo_quick.h"
 #include "radar_math.h"   /* rp_gif_head_len: radar-test */
 #include "client_link.h"
 #include "wastecollection.h"
@@ -858,7 +859,6 @@ static void mock_state(void) {
     /* SIM_DAYAS=t5 / m6 / b3: "vandaag als zaterdag" / "morgen als zondag" / both days as Thursday (day 0 = Monday) */
     if (getenv("SIM_DAYAS") && strlen(getenv("SIM_DAYAS")) >= 2) {
         const char * v = getenv("SIM_DAYAS"); int tom = v[0] == 'm', day = atoi(v + 1);
-        extern time_t thermo_day_start(int);
         settings.dayas_from  = (int)(tom ? thermo_day_start(1) : time(NULL));
         settings.dayas_until = (int)thermo_day_start(tom || v[0] == 'b' ? 2 : 1);
         settings.dayas_day   = day;
@@ -5283,6 +5283,62 @@ static int sim_ingangtest(const char * dir) {
     return ig_fail ? 1 : 0;
 }
 
+/* `dagtest`: the thermostat screen's popups with real taps in the middle of each button: what lies over a button takes
+ * the tap, and no picture or layout check shows that (28 Dec 2026: the page header over Vandaag / Morgen). */
+extern lv_obj_t * screen_thermostat_sim_obj(int what, int i);
+extern int screen_thermostat_sim_tab(void), screen_thermostat_sim_sel(void);
+static int dg_n, dg_fail;
+static void dg_check(int ok, const char * what) { dg_n++; if (!ok) { dg_fail++; fprintf(stderr, "[dagtest] FAIL %s\n", what); } }
+static void dg_tap(int what, int i, const char * name) {
+    lv_obj_t * o = screen_thermostat_sim_obj(what, i);
+    if (!o) { dg_check(0, name); return; }
+    lv_obj_update_layout(o);
+    lv_area_t a; lv_obj_get_coords(o, &a);
+    sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+}
+#define DG_POPUP (screen_thermostat_sim_obj(99, 0) != NULL)
+static void dg_open(void) { dg_tap(0, 0, "the button Vandaag/morgen als"); dg_check(DG_POPUP, "Vandaag/morgen als opens the popup"); }
+static int sim_dagtest(void) {
+    ui_init(); pump(60);
+    lv_obj_t * th = screen_thermostat_create();
+    ui_push(th); pump(60);
+    time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
+    int today = (tm.tm_wday + 6) % 7, tomorrow = (today + 1) % 7, other = (today + 3) % 7;
+
+    dg_open();
+    for (int k = 0; k < 6; k++) { int i = (k * 2 + 2) % 3; dg_tap(1, i, "a choice at the top"); dg_check(screen_thermostat_sim_tab() == i, i == 0 ? "Vandaag can be tapped" : i == 1 ? "Morgen can be tapped" : "Vandaag en morgen can be tapped"); }
+    dg_tap(1, 2, "Vandaag en morgen");
+    for (int d = 0; d < 7; d++) { dg_tap(2, d, "a day"); dg_check(screen_thermostat_sim_sel() == d, "every day can be chosen for both days"); }
+    dg_tap(2, other, "a day"); dg_tap(3, 0, "Opslaan"); pump(20);
+    dg_check(!DG_POPUP, "Opslaan closes the popup");
+    dg_check(thermo_dayas_running() && thermo_dayas_tomorrow() && thermo_dayas_day() == other, "both days follow the chosen day");
+    dg_tap(0, 0, "the button"); dg_check(!DG_POPUP, "while it runs the popup stays closed");
+    dg_tap(4, 0, "Stop nu"); pump(40);
+    dg_check(!thermo_dayas_set(), "Stop nu stops it");
+
+    pump(60); dg_open(); dg_tap(1, 1, "Morgen");
+    int was = screen_thermostat_sim_sel();
+    dg_tap(2, tomorrow, "tomorrow's own day"); dg_check(screen_thermostat_sim_sel() == was, "the day itself cannot be chosen");
+    dg_tap(2, other, "a day"); dg_tap(3, 0, "Opslaan"); pump(60);
+    dg_check(thermo_dayas_set() && !thermo_dayas_running() && thermo_dayas_day() == other, "tomorrow follows the chosen day");
+    dg_open(); dg_check(screen_thermostat_sim_sel() == other, "opened again: the choice is shown");
+    dg_tap(2, tomorrow, "(gewoon)"); dg_tap(3, 0, "Opslaan"); pump(60);
+    dg_check(!thermo_dayas_set(), "the day itself (gewoon) switches it off");
+
+    dg_open(); dg_tap(1, 0, "Vandaag"); dg_tap(2, other, "a day"); dg_tap(3, 0, "Opslaan"); pump(60);
+    dg_check(thermo_dayas_running() && !thermo_dayas_tomorrow(), "only today");
+    dg_tap(4, 0, "Stop nu"); pump(60);
+
+    for (int i = 0; i < 4; i++) {
+        dg_tap(6, i, "a pencil"); dg_check(DG_POPUP, "the pencil opens its popup");
+        dg_tap(7, 0, "Behoud"); pump(20); dg_check(!DG_POPUP, "Behoud closes it");
+    }
+    dg_open(); dg_tap(5, 0, "the X"); pump(60);
+    dg_check(lv_scr_act() != th, "the X closes the page with the popup open");
+    fprintf(stderr, "[dagtest] %d checks, %d failed\n", dg_n, dg_fail);
+    return dg_fail ? 1 : 0;
+}
+
 /* `navtest [group]`: every way in still works after a screen changed. For every Settings tile of every group:
  *   1. the tile opens something (a window, a page) and the X brings you back to Settings;
  *   2. in what it opened, every button whose text ends in "..." (the STYLEGUIDE sign for "opens something") opens
@@ -7292,6 +7348,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "zwavetest")) { ui_init(); pump(30); return screen_zwave_selftest(pump, sim_tap); }
     if (!strcmp(mode, "noscrolltest")) return sim_noscrolltest();
     if (!strcmp(mode, "navtest")) return sim_navtest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "dagtest")) return sim_dagtest();
     if (!strcmp(mode, "ingangtest")) return sim_ingangtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "keytest")) return sim_keytest(argc > 2 ? argv[2] : NULL);

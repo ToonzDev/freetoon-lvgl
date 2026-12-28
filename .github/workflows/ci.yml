@@ -152,6 +152,7 @@ jobs:
             'SIM_MA=1 SIM_LANG=nl $B ingangtest' \
             'SIM_MA=1 SIM_LANG=en $B ingangtest' \
             'SIM_LANG=nl $B navtest' \
+            'SIM_LANG=nl $B dagtest' \
             '$B updtest' \
             '$B inbox-client-test && $B dim-inbox-test' \
             'SIM_LANG=nl $B ext-color-test' \
@@ -216,6 +217,7 @@ jobs:
             'SIM_MA=1 SIM_LANG=nl $S1 ingangtest' \
             'SIM_MA=1 SIM_LANG=en $S1 ingangtest' \
             'SIM_LANG=nl $S1 navtest' \
+            'SIM_LANG=nl $S1 dagtest' \
             'SIM_LANG=nl $S1 noscrolltest' \
             'SIM_LANG=en $S1 noscrolltest' \
             'SIM_LANG=en $S1 closetest' \
