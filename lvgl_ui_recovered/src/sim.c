@@ -3928,6 +3928,17 @@ static void ketel_checks(const char * dir) {
     toon_state.boiler_type = keep_ot;
 }
 
+/* A stand-in hcb_netcon config for the wifi share tests: in the run's own data folder, so the NL and EN formstest that CI
+ * runs side by side (scripts/ci_par.sh) do not write the same file. Before, both used /tmp/ft_wifiqr_netcon*.xml and one
+ * run could read the other's file ("guest chosen but not set up: the QR code of the own network is shown" then failed). */
+static const char * fo_netcon_path(const char * name) {
+    static char p[2][320];
+    static int k;
+    const char * d = getenv("TOONUI_DATA_DIR");
+    k ^= 1;
+    snprintf(p[k], sizeof p[k], "%s/%s", d && d[0] ? d : "/tmp", name);
+    return p[k];
+}
 static int sim_formstest(const char * dir) {
     ui_init();
     pump(60);
@@ -4091,9 +4102,10 @@ static int sim_formstest(const char * dir) {
     /* the guest network chosen but not set up (as on a Toon that had it once): the own network is shown, not "no network" */
     snprintf(settings.wifiqr_ssid, sizeof settings.wifiqr_ssid, "%s", "");
     settings.wifiqr_mode = 1;
-    setenv("WIFIQR_NETCON", "/tmp/ft_wifiqr_netcon2.xml", 1);
+    const char * netcon2 = fo_netcon_path("ft_wifiqr_netcon2.xml");
+    setenv("WIFIQR_NETCON", netcon2, 1);
     {
-        FILE * nf = fopen("/tmp/ft_wifiqr_netcon2.xml", "w");
+        FILE * nf = fopen(netcon2, "w");
         if (nf) { fputs("<Config><interfaceSettings><wifi_essid>smartsmart</wifi_essid><wifi_auth>WPA2-PSK</wifi_auth><wifi_key>k</wifi_key></interfaceSettings></Config>", nf); fclose(nf); }
     }
     wq_show_big(); pump(10);
@@ -4107,13 +4119,14 @@ static int sim_formstest(const char * dir) {
 
     /* the test with connecting: the Toon goes to the guest network and back (own network from a stand-in hcb_netcon config) */
     {
-        FILE * nf = fopen("/tmp/ft_wifiqr_netcon.xml", "w");
+        const char * netcon = fo_netcon_path("ft_wifiqr_netcon.xml");
+        FILE * nf = fopen(netcon, "w");
         if (nf) {
             fputs("<Config><interfaceSettings><iface>wlan0</iface><wifi_essid>Huis-5G</wifi_essid><wifi_enc>autodetect</wifi_enc>"
                   "<wifi_auth>WPA2-PSK</wifi_auth><wifi_key>thuis1234</wifi_key><wifi_bssid>BA:8B:A9:28:97:3E</wifi_bssid></interfaceSettings></Config>", nf);
             fclose(nf);
         }
-        setenv("WIFIQR_NETCON", "/tmp/ft_wifiqr_netcon.xml", 1);
+        setenv("WIFIQR_NETCON", netcon, 1);
         settings.wifiqr_ssid[0] = 0;
         fo_open(open_wifiqr_cb);
         settings_wifiguest_sim_open_pick(); pump(5); settings_wifiguest_sim_pick(0); pump(10);
