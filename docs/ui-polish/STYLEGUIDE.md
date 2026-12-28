@@ -465,10 +465,12 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | A choice from a few fixed values: n equal buttons, label above | `ui_form_choice()`; read with `ui_form_modes_get()`; dim with `ui_form_enable(lv_obj_get_parent(strip), on)` | `ui_form.c` |
 | A slider that only stops at allowed values (a tick per stop, its text at the right) | `ui_form_stops()` | `ui_form.c` |
 | A number with - and + (an hour that wraps, a temperature); a held button repeats | `ui_form_stepper()`, `ui_form_stepper_get/set/step()`; 0.5 steps shown as 20.5 with `ui_form_stepper_cfg(step, tenths)` | `ui_form.c` |
+| The same with big buttons (64 high) and a big value, for a value set often with the thumb (the room temperature correction); a minus below zero, a format that starts with a plus shows `+0.3` | `ui_form_stepper_big()`, then as `ui_form_stepper()` | `ui_form.c` |
 | A read-only label with a value at the right | `ui_form_info()`, `ui_form_info_set_label()` | `ui_form.c` |
 | A label with a small button at the right (Klok Studio "Instellen") | `ui_form_row_button()` | `ui_form.c` |
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
 | A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |
+| A confirm popup that explains choices (700 x 330): each term ("OpenTherm", "Aan/Uit") at the left in the accent colour, its text at the right wrapped under itself (a hanging indent), a last paragraph, "Behoud X" at the left and the red "Gebruik Y" at the right. First use: the question before the boiler is driven with another type (window Ketel, tab Regeling) | `ui_form_dialog_terms()` | `ui_form.c` |
 | A question with one field (rename a socket, correct a meter reading): under the header so the keyboard fits, "Behoud Wasmachine" at the left, "Bewaar nieuwe naam" (green) at the right; the field gets the keyboard by itself | `ui_form_prompt()` | `ui_form.c` |
 | A list row without a colour bar and with a grey second column ("Wasmachine\t192.168.1.50"); a free place with the add button | `ui_form_list_add(list, UI_FORM_LIST_NOBAR, ...)`, `ui_form_list_add_slot()` | `ui_form.c` |
 | One standard button placed by the screen itself (list row, block, popup); a too long text is cut with "..." | `ui_form_button()` | `ui_form.c` |
@@ -550,3 +552,25 @@ Only thermostat things on the screen; the boiler's values are on the Ketel page,
 **Whole circles** (27 Dec 2026): the knob of a dial and every round button must be a whole circle, never cut by the object that holds it.
 A dial gets a margin all round (`thermo_ring.c`: the knob is wider than the ring). The layout check (`ui_check.c`, in CI) reports
 `KNOBCUT` (a dial's knob cut by a parent or the screen) and `BTNCUT` (a round button cut by a parent that clips it).
+
+## 10. The window "Ketel" (Instellingen > Thermostaat & energie > Ketel)
+
+Everything about how the Toon works with the boiler, in one window with three tabs (`settings_ketel.c`, `settings_heating.c`).
+The title has a grey line under it: "Ketel en verwarming van deze Toon". The tile says "verbinding & aansturing". Aansluitingen now
+holds the meter adapters only.
+
+- **Verbinding**: Toon-keteladapter or an OTGW box, the checks, Toepassen (the former tab Keteladapter and window OT Bridge).
+- **Regeling**: "Hoe stuurt de Toon de ketel aan?" as a choice OpenTherm / Aan/Uit with a line under it that says what runs now. A tap on the
+  other one does not change it: a popup explains both (`ui_form_dialog_terms`), "Behoud X" leaves it, the red "Gebruik Y" changes it. The
+  popup says nothing is broken by a wrong choice and tells what to do when the heating does not work well afterwards (set it back).
+  After "Gebruik OpenTherm" the Toon looks for the boiler for 35 s and goes back to Aan/Uit when nothing answers. With an OTGW the choice is
+  always OpenTherm: the Aan/Uit button is dim and takes no tap. "Maximale watertemperatuur": Standaard (90 degrees, at most 3 degrees an hour)
+  or Aangepast with two steppers, both sent 1 s after the last tap. An OTGW gets an amber note: the box does not pass this maximum on to the
+  boiler separately (quby_bridge forwards the control setpoint, the room set point and temperature, DHW and CH enable only).
+- **Comfort**: Voorverwarmen with its explanation in the schedule example (19.0 at 7:00), and one block "Door Toon gemeten temperatuur
+  corrigeren": a switch with its line, the big - value + at the left, "De Toon meet 20.5 > Scherm toont 20.8" at the right, and the line
+  "Toon gaat regelen op de temperatuur die het scherm toont." The block stays in view, dimmed, while the switch is off; off writes 0.0, on brings
+  the last value back. A tap is 0.1 degree and is sent 1 s after the last tap. The value is added to the measurement (+1.0 on 18.0 shows 19.0).
+
+Tests: `formstest` (ketel_checks in `sim.c`: layout of every tab, the question, the countdown, the OTGW case, the correction), the gallery
+checks of `ui_form_dialog_terms` and the big stepper. Look at it by hand: `sh /Users/heinjan/.kiro/crew/workspace/toon1/sim-ketel-vnc.sh`.

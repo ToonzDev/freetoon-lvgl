@@ -250,22 +250,14 @@ Via **Aanpassen** op het thermostaatscherm of **Instellingen → Programma**. Pe
 
 ![Programma](handleiding/06-programma.png)
 
-### Verwarming
+### Ketel
 
-**Instellingen → Verwarming:**
-- **Correctie binnentemperatuur:** wijkt de Toon af van een losse thermometer, dan corrigeer je dat hier. Het is dezelfde instelling als in de Eneco-interface.
-- **Voorverwarmen** aan of uit.
-- **Ketelregeling:** OpenTherm of Aan/Uit. Dit schrijft direct naar de ketel; je krijgt eerst een bevestigingsvraag.
+**Instellingen → Thermostaat & energie → Ketel** heeft drie tabbladen:
+- **Verbinding:** hoe de Toon met de ketel praat. Normaal is dat de **Toon-keteladapter**, het kastje bij de ketel. Heb je een OpenTherm Gateway, kies dan **OTGW-kastje (experimenteel)**. De controle loopt vanzelf; **Toepassen** zet de keuze aan.
+- **Regeling:** **OpenTherm** of **Aan/Uit**. Een tik op de andere keuze toont eerst een uitleg; met **Gebruik ...** gaat het naar de ketel. Werkt de verwarming daarna niet goed, zet het dan terug. Met een OTGW is het altijd OpenTherm. Onder **Maximale watertemperatuur** kies je **Standaard** (maximaal 90°, opwarmen maximaal 3° per uur) of **Aangepast**.
+- **Comfort:** **Voorverwarmen** (de Toon begint eerder met stoken, zodat het op tijd warm is) en **Door Toon gemeten temperatuur corrigeren**. Met de schakelaar aan zet je met - en + (0,1° per tik) de gemeten temperatuur hoger of lager. Rechts zie je wat de Toon meet en wat het scherm toont. Het is dezelfde instelling als in de Eneco-interface.
 
-![Verwarming](handleiding/30-inst-verwarming.png)
-
-### OT Bridge (gevorderd)
-
-**Instellingen → OT Bridge** kiest hoe de Toon met de ketel praat:
-- **Direct:** de normale situatie.
-- **Via OTGW:** alleen als je een OpenTherm Gateway hebt.
-
-De testknoppen controleren de OTGW en de keteladapter.
+**Instellingen → Thermostaat & energie → Aansluitingen** gaat nu alleen over de meteradapters.
 
 ### Ketel via een andere Toon
 
@@ -745,7 +737,6 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Meldingen** | Meldingen van buiten, stille uren, sleutel | [11](#11-meldingen-en-telegram) |
 | **MQTT** | Broker, gebruiker, **Topics ontdekken**. Met een broker ingesteld verschijnt de Toon ook vanzelf in Home Assistant (MQTT-discovery): als thermostaat die je kunt bedienen, met ketel- en luchtsensoren. Waarden die de Toon zelf niet meet (CO2, TVOC, luchtvochtigheid, aanvoer- en retourtemperatuur) kun je via MQTT aanleveren, zie [SENSOR-INPUT.md](SENSOR-INPUT.md). | [schermafdruk](handleiding/30-inst-mqtt.png) |
 | **Nieuwslezer** | Nieuwsticker en RSS-feeds | [12](#nieuws) |
-| **OT Bridge** | Direct of via een OpenTherm Gateway | [schermafdruk](handleiding/30-inst-ot-bridge.png) |
 | **Philips Hue** | Bridge koppelen, lampen bekijken | [schermafdruk](handleiding/30-inst-philips-hue.png) |
 | **Pincode** | Een pincode van 4-6 cijfers voor instellingen, voorkeurstemperaturen, + en − en het programma | [schermafdruk](handleiding/30-inst-pincode.png) |
 | **Programma** | Weekschema | [5](#programma-weekschema) |
@@ -757,7 +748,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **UI herstarten** | De interface herstarten, of de hele Toon | [schermafdruk](handleiding/30-inst-ui-herstarten.png) |
 | **UI-modus** | FreeToon of de Eneco-interface, bootkiezer | [1](#terug-naar-de-originele-eneco-interface) |
 | **Update** | Versie, bijwerken, automatisch bijwerken | [1](#bijwerken) |
-| **Verwarming** | Temperatuurcorrectie, voorverwarmen, keteltype | [5](#verwarming) |
+| **Ketel** | Verbinding (keteladapter of OTGW), OpenTherm of Aan/Uit, maximale watertemperatuur, voorverwarmen, temperatuurcorrectie | [5](#ketel) |
 | **Voorkeuren** | Temperatuur per programma | [5](#voorkeurstemperaturen) |
 | **Webtoegang** | Bediening via de browser, login | [13](#in-de-browser-of-op-je-telefoon) |
 | **Weer** | Plaats, weer op het dimscherm | [6](#6-weer) |

@@ -54,10 +54,19 @@ void on_snd_test(lv_event_t * e);
 /* ---- settings_telegram.c: Telegram bot ---- */
 void open_telegram_modal(lv_event_t * e);
 
-/* ---- settings_otbridge.c: OT Bridge ---- */
-void open_otbridge_modal(lv_event_t * e);          /* Aansluitingen, tab Keteladapter */
-void open_connections_modal(lv_event_t * e);       /* Aansluitingen, tab Meteradapter */
-void open_connections_modal_tab(int tab);
+/* ---- settings_otbridge.c: Aansluitingen (the meter adapters) ---- */
+void open_connections_modal(lv_event_t * e);       /* Aansluitingen */
+
+/* ---- settings_ketel.c: Ketel (tabs Verbinding, Regeling, Comfort) ---- */
+void open_ketel_modal(lv_event_t * e);
+void open_ketel_modal_tab(int tab);                /* 0 Verbinding, 1 Regeling, 2 Comfort */
+int  settings_ketel_otgw_running(void);            /* 1 while the Toon talks to the boiler through an OTGW box */
+#ifdef SIM
+lv_obj_t * settings_ketel_sim_obj(int which);      /* the controls of tab Verbinding, for the sim tests */
+void settings_ketel_sim_tab(int i);
+lv_obj_t * settings_conn_sim_obj(int which);       /* the controls of Aansluitingen (the meter list) */
+lv_obj_t * settings_heat_sim_obj(int which);       /* the controls of Regeling and Comfort */
+#endif
 
 /* ---- settings_calendar.c: Agenda ---- */
 void open_calendar_modal(lv_event_t * e);
@@ -145,12 +154,9 @@ void settings_waste_sim_picker(void);
 void settings_waste_sim_demo_list(void);
 #endif
 
-/* ---- settings_heating.c: Verwarming, Verwarmingsinstallatie, preset temperatures ---- */
-void open_heating_modal(lv_event_t * e);
-void open_chinst_dialog(lv_event_t * e);
-void chinst_paint(void);                 /* also a sim hook */
-#ifdef SIM
-void chinst_sim_manual(void);            /* sim hook "chinstman" */
-#endif
+/* ---- settings_heating.c: the tabs Regeling and Comfort of the window Ketel ---- */
+void ketel_regeling_build(lv_obj_t * page, int W);
+void ketel_comfort_build(lv_obj_t * page, int W);
+void ketel_heating_tick(void);           /* called by the window's timer (500 ms) */
 
 #endif

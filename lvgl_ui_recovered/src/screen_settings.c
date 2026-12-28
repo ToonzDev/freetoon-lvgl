@@ -693,12 +693,10 @@ static void fill_group(int g) {
     case SG_HEATING:
         sec("Thermostaat", "Thermostat");
         tile(tr("Thermostaat", "Thermostat"), tr("bediening & stand", "control & mode"),          open_thermostat_screen);
-        tile(tr("Verwarming", "Heating"),    tr("voorverwarmen, keteltype", "pre-heating, boiler type"), open_heating_modal);
         tile(tr("Weekschema", "Schedule"),   tr("programma thermostaat", "thermostat program"),         open_program_screen);
-        sec("Ketel & meter", "Boiler & meter");
-        tile(tr("Aansluitingen", "Connections"),
-             platform_is_retoon() ? tr("meter & ketel", "meter & boiler")          /* ReToon: no OTGW choice */
-                                  : tr("meter, ketel & OTGW", "meter, boiler & OTGW"), open_connections_modal);
+        tile(tr("Ketel", "Boiler"),          tr("verbinding & aansturing", "connection & control"),     open_ketel_modal);
+        sec("Aansluitingen", "Connections");
+        tile(tr("Aansluitingen", "Connections"), tr("meteradapters", "meter adapters"),                 open_connections_modal);
         sec("Energie", "Energy");
         {   /* the caption in orange while the night check found a jump in a chart (energy_check.c) */
             int warn = 0;
@@ -996,9 +994,15 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "notify"))  open_notify_modal(NULL);
     else if (!strcmp(which, "sound"))   open_sound_modal(NULL);
     else if (!strcmp(which, "soundtest")) { open_sound_modal(NULL); on_snd_test(NULL); }
-    else if (!strcmp(which, "heating")) open_heating_modal(NULL);
-    else if (!strcmp(which, "chinst"))  { open_heating_modal(NULL); open_chinst_dialog(NULL); }
-    else if (!strcmp(which, "chinstman")) chinst_sim_manual();
+    else if (!strcmp(which, "ketel"))        open_ketel_modal_tab(0);     /* tab Verbinding */
+    else if (!strcmp(which, "ketelregeling")) open_ketel_modal_tab(1);
+    else if (!strcmp(which, "ketelcomfort"))  open_ketel_modal_tab(2);
+    else if (!strcmp(which, "ketelvraag")) {   /* Regeling with the question open: a tap on the other boiler type */
+        open_ketel_modal_tab(1);
+        lv_obj_t * m = settings_heat_sim_obj(0);
+        ui_form_modes_set(m, toon_state.boiler_type == 1 ? 0 : 1);
+        lv_event_send(m, LV_EVENT_VALUE_CHANGED, NULL);
+    }
     else if (!strcmp(which, "client"))      open_client_modal(NULL);
     else if (!strcmp(which, "clientapply")) on_client_apply(NULL);   /* "Toepassen" in that window */
     else if (!strcmp(which, "caladd"))  { open_calendar_modal(NULL); open_cal_add_modal(NULL); }

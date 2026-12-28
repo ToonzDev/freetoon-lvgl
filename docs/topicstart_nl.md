@@ -78,8 +78,8 @@ alles ook via VNC of touch in te vullen is.
 | **Display** | Auto-dim, dim-timeout, schermhelderheid (actief/dim), temperatuur-offset, weer/afval op het dim-scherm |
 | **Weather** | Stad (zoekt automatisch het Buienradar-id op), forecast-modus (auto/uur/dag) |
 | **Waste** | Afvalkalender: postcode+huisnummer (HVC) **of** een eigen ICS-kalender-URL |
-| **Heating** | Temperatuur-offset, keteltype |
-| **OT Bridge** | OpenTherm-brugmodus: Direct / Via OTGW (experimenteel, alleen met een OpenTherm Gateway) |
+| **Ketel** | Verbinding (Toon-keteladapter / OTGW), OpenTherm of Aan/Uit, maximale watertemperatuur, voorverwarmen, temperatuur-offset |
+| **Aansluitingen** | De meteradapters |
 | **MQTT** | Broker host/poort/gebruiker + topics (banners) |
 | **Presets** | Setpoints per programma (Comfort/Home/Sleep/Away) |
 | **About** | Versie, status, diagnostiek, handmatige update-check |

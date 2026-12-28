@@ -1590,8 +1590,16 @@ static void stepper_free(lv_event_t * e) {
 
 static void stepper_show(stepper_t * s) {
     char b[32];
-    if (s->tenths) snprintf(b, sizeof b, s->fmt, s->val / 10, s->val % 10);
-    else           snprintf(b, sizeof b, s->fmt, s->val);
+    if (s->tenths) {
+        /* a value below zero: "-1.5"; a format that starts with "+" gets a plus for a value above zero ("+1.0", never "+0.0") */
+        const char * fm = s->fmt;
+        const char * sg = s->val < 0 ? "-" : "";
+        if (fm[0] == '+') { fm++; if (s->val > 0) sg = "+"; }
+        int a = s->val < 0 ? -s->val : s->val;
+        char t[24];
+        snprintf(t, sizeof t, fm, a / 10, a % 10);
+        snprintf(b, sizeof b, "%s%s", sg, t);
+    } else         snprintf(b, sizeof b, s->fmt, s->val);
     lv_label_set_text(s->lbl, b);
 }
 
@@ -1628,7 +1636,7 @@ static void stepper_btn(lv_event_t * e) {                 /* a tap, and every re
 
 
 /* Steps of more than 1 and a value in tenths: the value is stored as an integer (200 = 20.0); fmt gets the whole part and
- * the tenth ("%d.%d \xc2\xb0C"). A tap changes the value by `step` (5 = half a degree). */
+ * the tenth ("%d.%d \xc2\xb0C"; below zero a minus is put in front, a format that starts with a plus ("+%d.%d") shows a plus above zero). A tap changes the value by `step` (5 = half a degree). */
 void ui_form_stepper_cfg(lv_obj_t * c, int step, int tenths) {
     stepper_t * s = c ? (stepper_t *)lv_obj_get_user_data(c) : NULL;
     if (!s) return;
@@ -1637,9 +1645,11 @@ void ui_form_stepper_cfg(lv_obj_t * c, int step, int tenths) {
     stepper_show(s);
 }
 
-lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
-                           const char * fmt, lv_event_cb_t cb, void * ud) {
-    const int BH = 44;
+lv_obj_t * ui_form_stepper_big(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
+                               const char * fmt, lv_event_cb_t cb, void * ud);
+static lv_obj_t * stepper_make(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
+                               const char * fmt, lv_event_cb_t cb, void * ud, int big) {
+    const int BH = big ? UI_FORM_STEPPER_BIG_H : 44;
     const int LH = label && label[0] ? UI_FORM_LABEL_H : 0;      /* no label: the control stands alone in a block */
     int x, w;
     slot(f, span, LH + BH, &x, &w);
@@ -1657,7 +1667,7 @@ lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, 
     snprintf(s->fmt, sizeof s->fmt, "%s", fmt && fmt[0] ? fmt : "%d");
     lv_obj_set_user_data(c, s);
     lv_obj_add_event_cb(c, stepper_free, LV_EVENT_DELETE, NULL);
-    const int BW = 60, G = 8;
+    const int BW = big ? UI_FORM_STEPPER_BIG_H + 20 : 60, G = 8;
     int VW = w - 2 * BW - 2 * G;                                  /* the value fills the column */
     if (VW < 100) VW = 100;
     for (int k = 0; k < 2; k++) {                              /* k 0 = minus, 1 = plus */
@@ -1671,7 +1681,7 @@ lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, 
         lv_obj_add_event_cb(b, stepper_btn, LV_EVENT_LONG_PRESSED_REPEAT, NULL);
         lv_obj_t * t = lv_label_create(b);
         lv_obj_set_style_text_color(t, lv_color_hex(theme_text_on(UI_FORM_BTN_SEC)), 0);
-        lv_obj_set_style_text_font(t, SF(22), 0);
+        lv_obj_set_style_text_font(t, SF(big ? 28 : 22), 0);
         lv_label_set_text(t, k ? "+" : "-");
         lv_obj_center(t);
     }
@@ -1686,11 +1696,19 @@ lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, 
     lv_obj_clear_flag(vb, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     s->lbl = lv_label_create(vb);
     lv_obj_set_style_text_color(s->lbl, lv_color_hex(0x282832), 0);
-    lv_obj_set_style_text_font(s->lbl, SF(22), 0);
+    lv_obj_set_style_text_font(s->lbl, SF(big ? 28 : 22), 0);
     lv_obj_center(s->lbl);
     ui_form_stepper_set(c, val);
     if (cb) lv_obj_add_event_cb(c, cb, LV_EVENT_VALUE_CHANGED, ud);
     return c;
+}
+lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
+                           const char * fmt, lv_event_cb_t cb, void * ud) {
+    return stepper_make(f, span, label, lo, hi, val, wrap, fmt, cb, ud, 0);
+}
+lv_obj_t * ui_form_stepper_big(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
+                               const char * fmt, lv_event_cb_t cb, void * ud) {
+    return stepper_make(f, span, label, lo, hi, val, wrap, fmt, cb, ud, 1);
 }
 
 /* ---- confirm dialog ---- */
@@ -1705,9 +1723,9 @@ static void dlg_close(lv_event_t * e) {
     lv_async_call(dlg_del_if_alive, bd);
 }
 
-lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * body,
-                          const char * no_text, const char * yes_text, uint32_t yes_col,
-                          lv_event_cb_t yes_cb, void * ud) {
+/* The frame of a confirm dialog: the backdrop that keeps taps from the window below, the card (dw x dh design px),
+ * its title, and the two buttons ("stay" at the left, "do it" at the right). The caller puts the text in between. */
+static lv_obj_t * dialog_frame(lv_obj_t * parent, const char * title, int dw, int dh, lv_obj_t ** dlg_out) {
     lv_obj_t * bd = lv_obj_create(parent);
     lv_obj_remove_style_all(bd);
     lv_obj_set_size(bd, LV_HOR_RES, LV_VER_RES);
@@ -1718,7 +1736,7 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
     lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE);          /* taps must not reach the window below */
     ui_page_raise_header(parent);                        /* ... but the X of the page still closes it */
     lv_obj_t * dlg = lv_obj_create(bd);
-    lv_obj_set_size(dlg, SX(600), SY(320));
+    lv_obj_set_size(dlg, SX(dw), SY(dh));
     lv_obj_center(dlg);
     lv_obj_set_style_bg_color(dlg, lv_color_hex(THEME_ROW_BG), 0);
     lv_obj_set_style_border_color(dlg, lv_color_hex(THEME_ACCENT_BLUE), 0);
@@ -1731,19 +1749,19 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
     lv_obj_set_style_text_font(t, SF(22), 0);
     lv_label_set_text(t, title);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(24), SY(20));
-    lv_obj_t * b = lv_label_create(dlg);
-    lv_obj_set_style_text_color(b, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(b, SF(16), 0);
-    lv_obj_set_width(b, SX(552));
-    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(b, body);
-    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(24), SY(64));
-    /* Two standard buttons, 270 each. A longer text makes its button wider while both still fit (the other one
-     * keeps what it needs); when even that is too little, the text is cut with "..." (ui_form_button). */
+    *dlg_out = dlg;
+    return bd;
+}
+/* The two buttons, added last (the stay button is the second to last child of the card, the "do it" button the last). */
+static void dialog_buttons(lv_obj_t * dlg, int dw, const char * no_text, const char * yes_text, uint32_t yes_col,
+                           lv_event_cb_t yes_cb, void * ud) {
+    /* Two standard buttons, 270 each (600 wide card). A longer text makes its button wider while both still fit (the
+     * other one keeps what it needs); when even that is too little, the text is cut with "..." (ui_form_button). */
+    const int avail = dw - 60;
     int wn = 270, wy = 270;
     int nn = no_text ? btn_text_w(no_text) + 40 : 0, ny = btn_text_w(yes_text) + 40;
-    if ((nn > 270 || ny > 270) && nn + ny <= 540) {
-        int rest = (540 - nn - ny) / 2;
+    if ((nn > 270 || ny > 270) && nn + ny <= avail) {
+        int rest = (avail - nn - ny) / 2;
         wn = nn + rest; wy = ny + rest;
     }
     if (no_text) {
@@ -1753,6 +1771,60 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
     lv_obj_t * by = ui_form_button(dlg, yes_text, wy, yes_col ? yes_col : UI_FORM_BTN_DO, dlg_close, NULL);
     lv_obj_align(by, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20));
     if (yes_cb) lv_obj_add_event_cb(by, yes_cb, LV_EVENT_CLICKED, ud);
+}
+
+lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * body,
+                          const char * no_text, const char * yes_text, uint32_t yes_col,
+                          lv_event_cb_t yes_cb, void * ud) {
+    lv_obj_t * dlg;
+    lv_obj_t * bd = dialog_frame(parent, title, 600, 320, &dlg);
+    lv_obj_t * b = lv_label_create(dlg);
+    lv_obj_set_style_text_color(b, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(b, SF(16), 0);
+    lv_obj_set_width(b, SX(552));
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(b, body);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(24), SY(64));
+    dialog_buttons(dlg, 600, no_text, yes_text, yes_col, yes_cb, ud);
+    return bd;
+}
+
+/* A confirm dialog that explains choices: each term (a word in the accent colour) stands in a column at the left,
+ * its explanation at the right, wrapped under itself (a hanging indent); `closing` is the last paragraph. 700 x 330. */
+lv_obj_t * ui_form_dialog_terms(lv_obj_t * parent, const char * title, const char * const * terms,
+                                const char * const * texts, int n, const char * closing,
+                                const char * no_text, const char * yes_text, uint32_t yes_col,
+                                lv_event_cb_t yes_cb, void * ud) {
+    lv_obj_t * dlg;
+    lv_obj_t * bd = dialog_frame(parent, title, 700, 330, &dlg);
+    const int TERM_W = 150, TX = 24, TW = 700 - 2 * TX - TERM_W;
+    int y = 64;
+    for (int i = 0; i < n; i++) {
+        lv_obj_t * tl = lv_label_create(dlg);
+        lv_obj_set_style_text_color(tl, lv_color_hex(THEME_ACCENT_BLUE), 0);
+        lv_obj_set_style_text_font(tl, SF(16), 0);
+        lv_label_set_text(tl, terms[i]);
+        lv_obj_align(tl, LV_ALIGN_TOP_LEFT, SX(TX), SY(y));
+        lv_obj_t * xl = lv_label_create(dlg);
+        lv_obj_set_style_text_color(xl, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(xl, SF(16), 0);
+        lv_obj_set_width(xl, SX(TW));
+        lv_label_set_long_mode(xl, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(xl, texts[i]);
+        lv_obj_align(xl, LV_ALIGN_TOP_LEFT, SX(TX + TERM_W), SY(y));
+        lv_obj_update_layout(xl);
+        y += (int)lv_obj_get_height(xl) * DESIGN_VER / DISP_VER + 8;
+    }
+    if (closing && closing[0]) {
+        lv_obj_t * cl = lv_label_create(dlg);
+        lv_obj_set_style_text_color(cl, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_obj_set_style_text_font(cl, SF(16), 0);
+        lv_obj_set_width(cl, SX(700 - 2 * TX));
+        lv_label_set_long_mode(cl, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(cl, closing);
+        lv_obj_align(cl, LV_ALIGN_TOP_LEFT, SX(TX), SY(y + 10));
+    }
+    dialog_buttons(dlg, 700, no_text, yes_text, yes_col, yes_cb, ud);
     return bd;
 }
 
@@ -1945,6 +2017,17 @@ static void gal_prompt_open(lv_event_t * e) {
         ui_form_prompt(g_gal_win, tr("Wasmachine hernoemen", "Rename Wasmachine"), NULL, "Wasmachine",
                        tr("Behoud Wasmachine", "Keep Wasmachine"), tr("Bewaar nieuwe naam", "Save new name"), NULL, NULL, NULL);
 }
+static const char * const gal_terms[2] = { "OpenTherm", "Aan/Uit" };
+static lv_obj_t * gal_terms_make(void) {
+    const char * tx[2] = { tr("de Toon vraagt de ketel om een temperatuur en leest zijn status.", "the Toon asks the boiler for a temperature and reads its state."),
+                           tr("de Toon schakelt de ketel alleen Aan/Uit. Kies dit als je ketel geen OpenTherm heeft.", "the Toon only switches the boiler on and off. Pick this if your boiler has no OpenTherm.") };
+    if (!g_gal_win || !lv_obj_is_valid(g_gal_win)) return NULL;
+    return ui_form_dialog_terms(g_gal_win, tr("Ketel aansturen met Aan/Uit?", "Drive the boiler with On/Off?"), gal_terms, tx, 2,
+                                tr("Werkt de verwarming hierna niet meer goed, zet de instelling dan terug op OpenTherm.", "If the heating does not work well after this, set it back to OpenTherm."),
+                                tr("Behoud OpenTherm", "Keep OpenTherm"), tr("Gebruik Aan/Uit", "Use On/Off"), UI_BAD_BG, NULL, NULL);
+}
+static void gal_terms_open(lv_event_t * e) { (void)e; gal_terms_make(); }
+lv_obj_t * ui_form_gallery_terms(void) { return gal_terms_make(); }
 lv_obj_t * ui_form_gallery_prompt(void) {
     if (!g_gal_win || !lv_obj_is_valid(g_gal_win)) return NULL;
     return ui_form_prompt(g_gal_win, tr("Wasmachine hernoemen", "Rename Wasmachine"), NULL, "Wasmachine",
@@ -2060,6 +2143,10 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_group_end(&ca);
     ui_form_t cb = ui_form_group_begin(&p3, 1, tr("MIN EN PLUS", "MINUS AND PLUS"));
     ui_form_stepper(&cb, 1, tr("Tot hoe laat", "Until what time"), 0, 23, 18, 1, "%02d:00", NULL, NULL);
+    lv_obj_t * bs = ui_form_stepper_big(&cb, 1, tr("Groot, in tienden (correctie)", "Big, in tenths (correction)"), -60, 60, 10, 0, "+%d.%d\xc2\xb0", NULL, NULL);
+    ui_form_stepper_cfg(bs, 1, 1);
+    ui_form_btn_t tb[1] = { { tr("Uitleg-popup...", "Explaining popup..."), 220, gal_terms_open, NULL, UI_FORM_BTN_SEC } };
+    ui_form_buttons_left(&cb, tb, 1, NULL);
     ui_form_group_end(&cb);
     ui_form_cols(&p3, 1);
     ui_form_t cl = ui_form_group_begin(&p3, 1, tr("KEUZELIJST", "PICK LIST"));

@@ -1,5 +1,6 @@
 /* layout_edit_ui.c: the parts the two layout editors share. See layout_edit_ui.h. */
 #include "layout_edit_ui.h"
+#include "ui_page.h"
 #include "display.h"
 #include "layout.h"
 #include "settings.h"
@@ -444,6 +445,7 @@ lv_obj_t * le_popup(lv_obj_t * parent, const char * title, const char * body,
     lv_obj_set_style_border_width(back, 0, 0);
     lv_obj_set_style_radius(back, 0, 0);
     lv_obj_clear_flag(back, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+    ui_page_raise_header(parent);                /* the X of the editor stays on top: a second X closes (STYLEGUIDE 9.5) */
 
     lv_obj_t * card = lv_obj_create(back);
     lv_obj_set_size(card, DISP_HOR * 82 / 100, 190);
