@@ -1013,7 +1013,7 @@ static void health_poll(void) {
                                                    "Connection with the meter adapter: good (%d of 10)."), h.health);
     else
         snprintf(g_test_msg, sizeof g_test_msg, tr("Verbinding met de meteradapter: zwak (%d van 10).\n"
-                                                   "Zet de repeater dichter bij de meteradapter of de Toon, tik op Verbinding verbeteren en test opnieuw.",
+                                                   "Zet de repeater dichter bij de meteradapter of de Toon, kies Verbinding verbeteren en test opnieuw.",
                                                    "Connection with the meter adapter: weak (%d of 10).\n"
                                                    "Move the repeater closer to the meter adapter or the Toon, tap Improve connection and test again."),
                  h.health);
@@ -1160,7 +1160,7 @@ static void build_rows(void) {
         else { add_row(list_box, d); nlist++; }
     }
     if (!nlist)
-        empty_note(list_box, tr("Geen Z-Wave apparaten gekoppeld. Tik op \"Nieuw apparaat\" en start koppelen op het apparaat.",
+        empty_note(list_box, tr("Geen Z-Wave apparaten gekoppeld. Kies \"Nieuw apparaat\" en start koppelen op het apparaat.",
                                 "No Z-Wave devices paired. Tap \"New device\" and start pairing on the device."));
     if (rep_box && !nrep)
         empty_note(rep_box, tr("Nog geen repeaters gekoppeld.", "No repeaters linked yet."));

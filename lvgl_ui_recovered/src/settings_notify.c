@@ -135,7 +135,7 @@ static void on_nx_quiet(lv_event_t * e) {
 static void on_nx_test(lv_event_t * e) {
     (void)e;
     const char * js = tr(
-        "{\"title\":\"Testmelding\",\"text\":\"Zo ziet een melding van buiten eruit.\\nTik op OK om te sluiten.\","
+        "{\"title\":\"Testmelding\",\"text\":\"Zo ziet een melding van buiten eruit.\\nKies OK om te sluiten.\","
         "\"priority\":\"normal\",\"icon\":\"bell\",\"timeout\":20,\"sender\":\"FreeToon\",\"id\":\"test\"}",
         "{\"title\":\"Test notification\",\"text\":\"This is what a notification from outside looks like.\\nTap OK to close.\","
         "\"priority\":\"normal\",\"icon\":\"bell\",\"timeout\":20,\"sender\":\"FreeToon\",\"id\":\"test\"}");

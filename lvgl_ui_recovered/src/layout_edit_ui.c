@@ -131,7 +131,7 @@ const char * le_hint(int selected, int mode, int no_room) {
     if (mode == LE_MODE_MOVE)
         return no_room ? tr("Geen vrije plek voor deze tegel", "No free place for this tile")
                        : tr("Tik een stippel-tegel om te verplaatsen", "Tap a dashed tile to move");
-    return tr("Tik + of - om de grootte te wijzigen", "Tap + or - to change the size");
+    return tr("Kies + of - om de grootte te wijzigen", "Tap + or - to change the size");
 }
 
 void le_set_subtitle(ui_page_t * pg, const char * text) {

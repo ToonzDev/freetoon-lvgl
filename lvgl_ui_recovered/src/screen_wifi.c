@@ -400,7 +400,7 @@ static void build_rows(void) {
     if (!shown) {
         const char * t = g_scanning ? tr("Zoekt netwerken ...", "Searching for networks ...")
                        : g_scanned  ? tr("Geen andere netwerken gevonden.", "No other networks found.")
-                                    : tr("Tik op Zoek opnieuw om netwerken in de buurt te tonen.", "Tap Search again to list the networks nearby.");
+                                    : tr("Kies Zoek opnieuw om netwerken in de buurt te tonen.", "Tap Search again to list the networks nearby.");
         lv_obj_t * l = mk_label(list_box, t, 16, THEME_TEXT_DIM);
         lv_obj_set_style_pad_top(l, SY(6), 0);
     }
