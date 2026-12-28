@@ -2,9 +2,10 @@
  * Philips Hue screen — opened via the home left button / swipe-right from home
  * when Philips Hue is the active backend, or from Settings -> Philips Hue.
  * Lists the rooms / zones and the lights of the local Philips Hue Bridge,
- * with on/off toggles and brightness sliders, a "Tegel" button per room
- * (which group the home Hue tile shows), "Alles uit" / "Alles aan" and,
- * with HomeWizard sockets set up, a way to them ("Stekkers").
+ * with on/off toggles and brightness sliders, a place button per room or zone
+ * (+ = put it on the Apparaten tile, as in the Apparaten screen), "Alles uit" /
+ * "Alles aan" and, with HomeWizard sockets set up, a way to them ("Stekkers").
+ * The room of the separate Hue tile is chosen in Tegelinhoud (settings_tiles.c).
  */
 #include "screens.h"
 #include "display.h"
@@ -14,6 +15,7 @@
 #include "ui_page.h"
 #include "hue.h"
 #include "homewizard.h"
+#include "tile_lights.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -38,10 +40,10 @@ typedef struct {
     lv_obj_t * lbl_state;
     lv_obj_t * btn_toggle;
     lv_obj_t * btn_lbl;
-    lv_obj_t * btn_tile;
-    lv_obj_t * btn_tile_lbl;
+    lv_obj_t * btn_place;              /* + or its place on the Apparaten tile */
+    lv_obj_t * btn_place_lbl;
     lv_obj_t * slider;
-    int        last_any, last_all, last_bri, last_tile;
+    int        last_any, last_all, last_bri, last_place;
 } hue_grow_t;
 
 static lv_obj_t   * scr_root      = NULL;
@@ -100,19 +102,16 @@ static void on_group_slider(lv_event_t * e) {
     lv_obj_t * s = lv_event_get_target(e);
     if (id && s) hue_group_set_bri_async(id, lv_slider_get_value(s));
 }
-/* "Tegel": this group goes on the home Hue tile; tap again = all lamps. */
-static void on_group_tile(lv_event_t * e) {
-    const char * id = (const char *)lv_event_get_user_data(e);
-    if (!id) return;
-    if (strcmp(settings.hue_tile_group, id) == 0) settings.hue_tile_group[0] = 0;
-    else snprintf(settings.hue_tile_group, sizeof settings.hue_tile_group, "%s", id);
-    settings_save();
+static int group_place(tl_refs_t places, const char * id) {
+    char ref[TL_REF_LEN];
+    snprintf(ref, sizeof ref, "hg:%s", id);
+    return tl_ref_at(places, ref);
 }
 
-static void update_group_display(hue_grow_t * R, const hue_group_t * G) {
-    int on_tile = strcmp(settings.hue_tile_group, G->id) == 0;
+/* place = its place on the Apparaten tile, -1 = not on it */
+static void update_group_display(hue_grow_t * R, const hue_group_t * G, int place) {
     R->last_any = G->any_on; R->last_all = G->all_on;
-    R->last_bri = G->bri_pct; R->last_tile = on_tile;
+    R->last_bri = G->bri_pct; R->last_place = place;
     if (R->lbl_state) {
         const char * kind = G->is_zone ? tr("zone", "zone") : tr("ruimte", "room");
         if (G->any_on) {
@@ -132,20 +131,41 @@ static void update_group_display(hue_grow_t * R, const hue_group_t * G) {
         lv_obj_set_style_bg_color(R->btn_toggle, lv_color_hex(G->any_on ? THEME_ACCENT_BLUE : THEME_OFF), 0);
         if (R->btn_lbl) lv_label_set_text(R->btn_lbl, G->any_on ? tr("Aan", "On") : tr("Uit", "Off"));
     }
-    if (R->btn_tile) {
-        lv_obj_set_style_border_color(R->btn_tile, lv_color_hex(THEME_ACCENT_BLUE), 0);
-        lv_obj_set_style_border_width(R->btn_tile, on_tile ? 2 : 0, 0);
-        if (R->btn_tile_lbl) {
-            if (on_tile) lv_label_set_text_fmt(R->btn_tile_lbl, "%s %s", LV_SYMBOL_OK, tr("Tegel", "Tile"));
-            else         lv_label_set_text(R->btn_tile_lbl, tr("Tegel", "Tile"));
-        }
-    }
+    if (R->btn_place) tl_btn_set(R->btn_place, R->btn_place_lbl, place);
     if (R->slider) {
         lv_obj_set_style_bg_color(R->slider, lv_color_hex(G->any_on ? THEME_ACCENT_BLUE : THEME_OFF), LV_PART_INDICATOR);
         if (!lv_obj_has_state(R->slider, LV_STATE_PRESSED) && G->bri_pct > 0 &&
             lv_slider_get_value(R->slider) != G->bri_pct)
             lv_slider_set_value(R->slider, G->bri_pct, LV_ANIM_OFF);
     }
+}
+
+/* The rows that changed, from the snapshot s_hue and what the Apparaten tile holds now. */
+static void refresh_groups(void) {
+    tl_refs_t places;
+    tl_refs(places);
+    for (int i = 0; i < grow_count; i++) {
+        hue_grow_t * R = &grows[i];
+        for (int j = 0; j < s_hue.group_count; j++) {
+            const hue_group_t * G = &s_hue.groups[j];
+            if (strcmp(G->id, R->id) != 0) continue;
+            int place = group_place(places, G->id);
+            if (G->any_on != R->last_any || G->all_on != R->last_all ||
+                G->bri_pct != R->last_bri || place != R->last_place)
+                update_group_display(R, G, place);
+            break;
+        }
+    }
+}
+
+/* "+" or the place number: this room or zone on the Apparaten tile / off it. */
+static void on_group_place(lv_event_t * e) {
+    const char * id = (const char *)lv_event_get_user_data(e);
+    if (!id) return;
+    char ref[TL_REF_LEN];
+    snprintf(ref, sizeof ref, "hg:%s", id);
+    tl_btn_tap(scr_root, ref);
+    refresh_groups();
 }
 
 static void section_header(const char * txt) {
@@ -177,7 +197,10 @@ static void build_group_rows(void) {
     int n = s_hue.group_count;
     g_built_groups = n;
     if (n <= 0) return;
-    section_header(tr("Ruimtes en zones", "Rooms and zones"));
+    section_header(tr("Ruimtes en zones: tik op + om er een op de Apparaten-tegel te zetten",
+                      "Rooms and zones: tap + to put one on the Devices tile"));
+    tl_refs_t places;
+    tl_refs(places);
     for (int i = 0; i < n && i < HUE_MAX_GROUPS; i++) {
         const hue_group_t * G = &s_hue.groups[i];
         hue_grow_t * R = &grows[grow_count++];
@@ -204,7 +227,7 @@ static void build_group_rows(void) {
         lv_obj_align(R->lbl_state, LV_ALIGN_TOP_LEFT, 4, 26);
 
         R->btn_toggle = small_btn(card, 64, -2, on_group_toggle, R->id, THEME_OFF, 0xffffff, &R->btn_lbl);
-        R->btn_tile   = small_btn(card, 92, -74, on_group_tile, R->id, THEME_BTN_BG, THEME_TEXT_HI, &R->btn_tile_lbl);
+        R->btn_place  = small_btn(card, 44, -86, on_group_place, R->id, THEME_OFF, THEME_TEXT_HI, &R->btn_place_lbl);
 
         lv_obj_t * s = lv_slider_create(card);
         R->slider = s;
@@ -217,7 +240,7 @@ static void build_group_rows(void) {
         lv_obj_set_ext_click_area(s, 16);
         lv_obj_add_event_cb(s, on_group_slider, LV_EVENT_RELEASED, R->id);
 
-        update_group_display(R, G);
+        update_group_display(R, G, group_place(places, G->id));
     }
     section_header(tr("Lampen", "Lights"));
 }
@@ -389,18 +412,7 @@ static void refresh_cb(lv_timer_t * tmr) {
         return;
     }
 
-    for (int i = 0; i < grow_count; i++) {
-        hue_grow_t * R = &grows[i];
-        for (int j = 0; j < s_hue.group_count; j++) {
-            const hue_group_t * G = &s_hue.groups[j];
-            if (strcmp(G->id, R->id) != 0) continue;
-            int on_tile = strcmp(settings.hue_tile_group, G->id) == 0;
-            if (G->any_on != R->last_any || G->all_on != R->last_all ||
-                G->bri_pct != R->last_bri || on_tile != R->last_tile)
-                update_group_display(R, G);
-            break;
-        }
-    }
+    refresh_groups();
 
     /* Update existing rows */
     for (int i = 0; i < row_count; i++) {

@@ -2064,6 +2064,15 @@ static lv_obj_t * ect_find_label(lv_obj_t * obj, const char * text) {
     }
     return NULL;
 }
+/* The dropdown under obj whose choices start with `pre` (hue-tile-test). */
+static lv_obj_t * htt_find_dd(lv_obj_t * obj, const char * pre) {
+    if (lv_obj_check_type(obj, &lv_dropdown_class)) return strncmp(lv_dropdown_get_options(obj), pre, strlen(pre)) ? NULL : obj;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(obj); i++) {
+        lv_obj_t * f = htt_find_dd(lv_obj_get_child(obj, (int32_t)i), pre);
+        if (f) return f;
+    }
+    return NULL;
+}
 /* Two fake Homey devices for the Integratie tiles' colour by state (SIM_EXT_COLOR, ext-color-test):
  * "gd" Garagedeur, a contact sensor (open = 1), and "lamp" Lamp keuken (on). Homey is not polled. */
 static void sim_ext_color_devices(int open) {
@@ -7064,6 +7073,154 @@ int main(int argc, char ** argv) {
         if (dir) { char p[300]; snprintf(p, sizeof p, "%s/devices_tile.ppm", dir); dump_ppm(p); }
 #undef DTT
         printf("[devices-tile] %s\n", fail ? "FAILED" : "all ok");
+        return fail ? 1 : 0;
+    }
+
+    /* Philips Hue rooms (#148): the + in the Hue screen puts rooms and zones on the Apparaten tile (several, with
+     * their place number), says so when the tile is full or not there; the separate Hue tile's room is chosen in
+     * Tegelinhoud, which a long press on that tile opens. `toonui-sim hue-tile-test [dir]`: 0 = pass. */
+    if (!strcmp(mode, "hue-tile-test")) {
+        const char * dir = (argc > 2) ? argv[2] : NULL;
+        int fail = 0;
+#define HTT(c, m) do { int ok_ = (c); printf("[hue-tile] %s %s\n", ok_ ? "ok  " : "FAIL", m); if (!ok_) fail++; } while (0)
+#define HSHOT(n) do { if (dir) { char p_[300]; snprintf(p_, sizeof p_, "%s/hue_%s.ppm", dir, n); dump_ppm(p_); } } while (0)
+        {   /* thermostat, an Apparaten tile of 4 x 4, the Energie tile (slot 0, bound to Hue below), the forecast */
+            const char * dd = getenv("TOONUI_DATA_DIR");
+            char p[300];
+            snprintf(p, sizeof p, "%s/toonui_layout.cfg", dd && dd[0] ? dd : ".");
+            FILE * f = fopen(p, "w");
+            if (f) { fprintf(f, "tile=1,0,0,0,4,6,1,-1\ntile=%d,0,4,0,4,6,1,-1\ntile=%d,0,8,0,4,3,1,-1\ntile=2,0,0,6,12,2,1,-1\n",
+                             LT_LIGHTS, LT_ENERGY); fclose(f); }
+        }
+        layout_load_named("");
+        tile_slots_bind(TILE_SLOT_ENERGY, "local:hue");
+        snprintf(settings.hue_tile_group, sizeof settings.hue_tile_group, "7");
+        for (int k = 0; k < TL_SLOTS; k++) tl_set(k, "");
+        ui_init();
+        pump(60);
+        layout_tile_t * lt = (layout_tile_t *)layout_find(LT_LIGHTS);
+        HTT(lt && lt->visible && tl_capacity() >= 2, "the layout has an Apparaten tile with room for two");
+
+        /* ---- the Hue screen ---- */
+        ui_push_owned(screen_hue_create()); pump(40);
+        lv_obj_t * hs = lv_scr_act();
+        lv_obj_t * n1 = ect_find_label(hs, "Woonkamer"), * n7 = ect_find_label(hs, "Woonkamer zonder leeslamp");
+        lv_obj_t * b1 = n1 ? nv_find_btn(lv_obj_get_parent(n1), LV_SYMBOL_PLUS) : NULL;
+        lv_obj_t * b7 = n7 ? nv_find_btn(lv_obj_get_parent(n7), LV_SYMBOL_PLUS) : NULL;
+        HTT(b1 && b7, "the room and the zone have a + button");
+        if (!b1 || !b7) return 1;
+        HSHOT("screen_plus");
+        lv_event_send(b7, LV_EVENT_CLICKED, NULL); lv_event_send(b1, LV_EVENT_CLICKED, NULL); pump(5);
+        HTT(tl_slot_of("hg:7") == 0 && tl_slot_of("hg:1") == 1, "a tap on each +: the zone on place 1, the room on place 2");
+        HTT(!strcmp(nv_btn_text(b7), "1") && !strcmp(nv_btn_text(b1), "2"), "the buttons show the place numbers");
+        HTT(!strcmp(settings.hue_tile_group, "7"), "the separate Hue tile keeps its room");
+        HSHOT("screen_on_tile");
+        lv_event_send(b7, LV_EVENT_CLICKED, NULL); pump(5);
+        HTT(tl_slot_of("hg:7") < 0 && tl_slot_of("hg:1") == 1 && !strcmp(nv_btn_text(b7), LV_SYMBOL_PLUS),
+            "a tap on the number: off the tile, the other room stays");
+
+        /* a full tile, and no tile at all: a message, nothing changes */
+        for (int k = 0; k < TL_SLOTS; k++) { char r[16]; snprintf(r, sizeof r, "hu:9%d", k); tl_set(k, r); }
+        uint32_t nch = lv_obj_get_child_cnt(hs);
+        lv_event_send(b7, LV_EVENT_CLICKED, NULL); pump(5);
+        const char * full = tr("De Apparaten-tegel is vol: haal er eerst iets af, of maak hem groter in de indeling.",
+                               "The Devices tile is full: take something off first, or make it bigger in the layout.");
+        HTT(tl_slot_of("hg:7") < 0 && ect_find_label(hs, full), "a full tile: a message, the room is not put on it");
+        HSHOT("screen_full");
+        for (int k = 0; k < TL_SLOTS; k++) tl_set(k, "");
+        lt->visible = 0;
+        lv_event_send(b7, LV_EVENT_CLICKED, NULL); lv_event_send(b7, LV_EVENT_CLICKED, NULL); pump(5);
+        const char * none = tr("Er staat nog geen Apparaten-tegel op het startscherm. Zet hem erop in Instellingen > Tegelindeling, met + Tegel.",
+                               "There is no Devices tile on the home screen yet. Add it in Settings > Tile layout, with + Tile.");
+        HTT(tl_slot_of("hg:7") < 0 && ect_find_label(hs, none), "no Apparaten tile: a message where to add it");
+        HTT(!ect_find_label(hs, full) && lv_obj_get_child_cnt(hs) == nch + 1, "one message at a time");
+        HSHOT("screen_no_tile");
+        pump(240);
+        HTT(!ect_find_label(hs, none) && lv_obj_get_child_cnt(hs) == nch, "the message goes away by itself");
+        lv_event_send(b7, LV_EVENT_CLICKED, NULL); pump(5);
+        lt->visible = 1;
+        ui_pop(); pump(60);                    /* closed with a message still up */
+
+        /* ---- the rooms on the tile, and the separate Hue tile's room ---- */
+        tl_set(0, "hg:7"); tl_set(1, "hg:1");
+        pump(80);
+        lv_obj_t * home = lv_scr_act();
+        HTT(ect_find_label(home, "Woonkamer") != NULL, "the Apparaten tile shows the room by name");
+        HSHOT("home");
+        lv_area_t ta = { 0, 0, 0, 0 }; int found = 0;
+        for (int i = 0; i < g_layout.count; i++)
+            if (g_layout.tiles[i].type == LT_ENERGY) {
+                const layout_tile_t * t = &g_layout.tiles[i];
+                ta.x1 = DISP_HOR * t->col / LAYOUT_COLS; ta.x2 = DISP_HOR * (t->col + t->w) / LAYOUT_COLS;
+                ta.y1 = DISP_VER * t->row / LAYOUT_ROWS; ta.y2 = DISP_VER * (t->row + t->h) / LAYOUT_ROWS;
+                found = 1;
+            }
+        HTT(found, "the Hue tile is in the layout");
+        tap_x = (ta.x1 + ta.x2) / 2; tap_y = (ta.y1 + ta.y2) / 2; tap_pressed = 1; pump(50); tap_pressed = 0; pump(30);
+        lv_obj_t * dd = htt_find_dd(lv_layer_top(), "Hue: ");
+        HTT(dd != NULL, "a long press on the Hue tile: Tegelinhoud, with the room of the tile");
+        HTT(lv_scr_act() == home, "... and not also the Hue screen");
+        HSHOT("tegelinhoud");
+        if (!dd) return 1;
+        char sel[64];
+        lv_dropdown_get_selected_str(dd, sel, sizeof sel);
+        HTT(!strncmp(sel, "Hue: Woonkamer zonder", 21), "it shows the zone chosen before");
+        HTT(lv_txt_get_width(sel, (uint32_t)strlen(sel), SF(16), 0, LV_TEXT_FLAG_NONE) + 50 < lv_obj_get_width(dd), "... that fits left of the arrow");
+        HTT(lv_dropdown_get_option_cnt(dd) == 3 && !strncmp(lv_dropdown_get_options(dd), tr("Hue: alle lampen\nHue: Woonkamer\n", "Hue: all lights\nHue: Woonkamer\n"),
+                                                            strlen(tr("Hue: alle lampen\nHue: Woonkamer\n", "Hue: all lights\nHue: Woonkamer\n"))), "the choices: all lamps, the room, the zone");
+        lv_dropdown_set_selected(dd, 1); lv_event_send(dd, LV_EVENT_VALUE_CHANGED, NULL);
+        HTT(!strcmp(settings.hue_tile_group, "1"), "the room picked: on the Hue tile");
+        lv_dropdown_set_selected(dd, 0); lv_event_send(dd, LV_EVENT_VALUE_CHANGED, NULL);
+        HTT(!settings.hue_tile_group[0], "all lamps picked");
+        lv_dropdown_open(dd); pump(10); HSHOT("tegelinhoud_open");
+        lv_area_t la; lv_obj_get_coords(lv_dropdown_get_list(dd), &la);
+        HTT(la.x2 < DISP_HOR && la.y2 < DISP_VER, "the open list is on the screen");
+        lv_dropdown_close(dd);
+
+        /* a very long name is cut, a zone called like a room says so; a room the bridge does not list (now) stays chosen */
+        snprintf(hue_state.groups[0].name, sizeof hue_state.groups[0].name, "%s", "Slaapkamer achter naast de grote badkamer (oost)");
+        snprintf(hue_state.groups[1].name, sizeof hue_state.groups[1].name, "%s", hue_state.groups[0].name);
+        snprintf(settings.hue_tile_group, sizeof settings.hue_tile_group, "99");
+        screen_settings_open_tile_map_for(TILE_SLOT_ENERGY); pump(20);
+        lv_obj_t * top = lv_layer_top();       /* the window opened last (over the first one) */
+        for (int i = (int)lv_obj_get_child_cnt(lv_layer_top()) - 1; i >= 0; i--)
+            if (htt_find_dd(lv_obj_get_child(lv_layer_top(), i), "Hue: ")) { top = lv_obj_get_child(lv_layer_top(), i); break; }
+        dd = htt_find_dd(top, "Hue: ");
+        if (dd) lv_dropdown_get_selected_str(dd, sel, sizeof sel);
+        HTT(dd && !strcmp(sel, tr("Hue: (niet gevonden)", "Hue: (not found)")) && !strcmp(settings.hue_tile_group, "99"), "an unknown room is kept, and says so");
+        for (int k = 1; dd && k <= 2; k++) {
+            lv_dropdown_set_selected(dd, (uint16_t)k); lv_dropdown_get_selected_str(dd, sel, sizeof sel);
+            HTT(strstr(sel, "...") && !strstr(sel, " (zone)") == (k == 1) &&
+                lv_txt_get_width(sel, (uint32_t)strlen(sel), SF(16), 0, LV_TEXT_FLAG_NONE) + 50 < lv_obj_get_width(dd),
+                k == 1 ? "a long name: cut, left of the arrow" : "a zone called like a room: (zone) after the cut name");
+        }
+
+        /* Wisselen: the room row in the place of the hint, only with Hue ticked */
+        lv_obj_t * wb = nv_find_btn(top, tr("Wisselen", "Rotate"));
+        if (wb) { lv_event_send(wb, LV_EVENT_CLICKED, NULL); pump(20); }
+        dd = htt_find_dd(top, "Hue: ");
+        lv_obj_t * hint = ect_find_label(top, tr("Vink minstens 2 aan om te wisselen.", "Tick at least 2 to rotate."));
+        HTT(wb && dd && hint && lv_obj_has_flag(dd, LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(hint, LV_OBJ_FLAG_HIDDEN),
+            "Wisselen with one thing: the hint, no room yet");
+        lv_obj_t * cb = NULL, * cbh = NULL, * scr = hint ? lv_obj_get_child(lv_obj_get_parent(hint), 0) : NULL;
+        for (uint32_t i = 0; hint && i < lv_obj_get_child_cnt(lv_obj_get_parent(hint)); i++) {
+            scr = lv_obj_get_child(lv_obj_get_parent(hint), (int32_t)i);
+            for (uint32_t k = 0; k < lv_obj_get_child_cnt(scr); k++) {
+                lv_obj_t * c = lv_obj_get_child(scr, (int32_t)k);
+                if (!lv_obj_check_type(c, &lv_checkbox_class)) continue;
+                if (!strcmp(lv_checkbox_get_text(c), "Philips Hue")) cbh = c;
+                if (!strcmp(lv_checkbox_get_text(c), "Water")) cb = c;
+            }
+        }
+        HTT(cb && cbh && lv_obj_has_state(cbh, LV_STATE_CHECKED), "Hue is ticked: it was on the tile");
+        if (cb && cbh) {
+            lv_obj_add_state(cb, LV_STATE_CHECKED); lv_event_send(cb, LV_EVENT_VALUE_CHANGED, NULL); pump(25);
+            HTT(!lv_obj_has_flag(dd, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(hint, LV_OBJ_FLAG_HIDDEN), "Hue and Water ticked: the room row");
+            HSHOT("tegelinhoud_wisselen");
+        }
+#undef HTT
+#undef HSHOT
+        printf("[hue-tile] %s\n", fail ? "FAILED" : "all ok");
         return fail ? 1 : 0;
     }
 

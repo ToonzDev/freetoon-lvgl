@@ -80,7 +80,7 @@ void hue_group_set_bri_async(const char * id, int pct);   /* 1..100, switches th
 void hue_snapshot(hue_state_t * out);
 int  hue_light_get(const char * id, hue_light_t * out);
 int  hue_group_get(const char * id, hue_group_t * out);
-/* Group shown on the home "Hue" tile (settings.hue_tile_group, "" = all
+/* Group shown on the home "Hue" tile (chosen in Tegelinhoud: settings.hue_tile_group, "" = all
  * lamps): 1 and a copy in *out, or 0 = all lamps (or the group is gone). */
 int  hue_tile_group_get(hue_group_t * out);
 /* Name of the Hue *room* (not zone) that lamp `light_id` belongs to, or NULL.

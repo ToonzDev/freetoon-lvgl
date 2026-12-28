@@ -46,6 +46,11 @@ typedef struct {
 tl_src_t tl_resolve(int slot);
 /* "dz:7" etc. for a resolved source ("" for TL_NONE). */
 void tl_ref(const tl_src_t * s, char * out, size_t n);
+/* What all places show, as refs: for a list that marks its rows (tl_slot_of per row would resolve every place again
+ * for each row). tl_ref_at: the place that holds ref, or -1. */
+typedef char tl_refs_t[TL_SLOTS][TL_REF_LEN + 4];
+void tl_refs(tl_refs_t out);
+int  tl_ref_at(tl_refs_t refs, const char * ref);
 /* Slot that currently shows ref, or -1. */
 int  tl_slot_of(const char * ref);
 /* Put ref ("" = empty) in a slot and save. Slots still on "auto" are fixed

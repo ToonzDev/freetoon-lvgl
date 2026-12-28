@@ -163,6 +163,8 @@ jobs:
             'SIM_LANG=en $B zwavetest' \
             'SIM_LANG=nl $B devices-tile-test' \
             'SIM_LANG=en $B devices-tile-test' \
+            'SIM_LANG=nl $B hue-tile-test' \
+            'SIM_LANG=en $B hue-tile-test' \
             'SIM_LANG=nl $B layouttest' \
             'SIM_LANG=en $B layouttest'
 
@@ -211,6 +213,7 @@ jobs:
           S2: ${{ github.workspace }}/lvgl_ui_recovered/build-sim/toonui-sim
         run: |
           sh scripts/ci_par.sh \
+            'SIM_LANG=nl $S1 hue-tile-test' \
             'SIM_LANG=nl $S1 settingstest' \
             'SIM_LANG=en $S1 settingstest' \
             'SIM_LANG=nl $S1 formstest' \

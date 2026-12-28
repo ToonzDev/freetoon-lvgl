@@ -92,6 +92,10 @@ void ui_page_switch_set(lv_obj_t * sw, int on);
 lv_obj_t * ui_page_status_create(ui_page_t * p);
 void ui_page_status_set(lv_obj_t * status, const char * text, uint32_t color, int spinner);
 
+/* A short message in a brown box over the bottom of the page, for 3.5 seconds. `root` = the page's root. A new
+ * message replaces the one that is still up. */
+void ui_page_toast(lv_obj_t * root, const char * text);
+
 /* What the X does first. `cb` runs when the X is tapped (clean up: timers, modals, a running
  * pairing). Return 0 and the page closes as usual; return 1 and the page leaves the closing to
  * `cb` (it may close the page itself). */

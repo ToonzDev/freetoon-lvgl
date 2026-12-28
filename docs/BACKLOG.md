@@ -1269,7 +1269,9 @@
 - **Idea**: the button in the Hue screen does the same as the **+** in Apparaten: `tl_pin("hg:<id>")`, with the number of the place on it, several rooms possible, a second tap takes it off. No free place: say so, as Apparaten does (screen_devices.c). No Apparaten tile on the home screen: a short message where to add it (Instellingen > Indeling > + Tegel).
 - **The room of the Hue tile** then needs another place: a long press on the Hue tile, or a choice in Instellingen > Tegels. Existing choices (`hue_tile_group`) must stay as they are.
 - **Also**: update the manual, section 8 (it names lamps and plugs, not Hue rooms and zones, and still says "Verlichting-tegel" at the Bliksem-knop; that button also disappears with a Slimme stekker tile).
-- **Status**: open.
+- **Done** (2026-12-28): the Hue screen has the same place button as Apparaten (+ or the place number) at every room and zone; a full tile, or no Apparaten tile at all, gives a message. The room of the Hue tile is chosen in Tegelinhoud, under "Philips Hue" (Vast and Wisselen); a long press on the Hue tile now opens that window (it opened the Hue screen, as a tap does). Existing choices stay. Both screens share the button and the message (`tl_btn_tap`, `tl_btn_set`, `ui_page_toast`). Test: `hue-tile-test`. Manual updated.
+- **Maybe later**: list the Hue rooms in the Apparaten screen itself too; the single lamps in the Hue screen have no + (they do in Apparaten).
+- **Status**: done, in 1.0.50.
 
 ### 149. ReToon: no CO2 / TVOC in Binnenklimaat, and the air-quality word is not shown
 - **Report** (forum user, 2026-12-28): CO2 and TVOC no longer come through on a Toon 2, Binnenklimaat shows no values. Asked whether that Toon runs ReToon or the original software.

@@ -261,6 +261,75 @@ static void tm_build_map(void);
  * button or a tile used to rebuild the whole window: every box went off and on again). */
 static lv_obj_t * tm_secs_btn[4];                       /* the interval buttons of the panel */
 static lv_obj_t * tm_hint = NULL;                       /* "tick at least 2" */
+static lv_obj_t * tm_hue_dd = NULL;                    /* Wisselen: the Hue tile's room, in the place of the hint */
+
+/* ---- the room or zone of the Philips Hue tile (settings.hue_tile_group, "" = all lamps) ---- */
+static char tm_hue_id[HUE_MAX_GROUPS + 2][sizeof settings.hue_tile_group];   /* the dropdown's choices */
+static void tm_on_hue_room(lv_event_t * e) {
+    unsigned k = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (k >= sizeof tm_hue_id / sizeof tm_hue_id[0]) return;
+    snprintf(settings.hue_tile_group, sizeof settings.hue_tile_group, "%s", tm_hue_id[k]);
+    settings_save();
+}
+/* "Hue: " + name + tail, the name cut with "..." when that is wider than max_w: a dropdown does not cut its text, a
+ * long one ran under the arrow and its list off the screen (Toon 1). Whole UTF-8 characters. */
+static void tm_hue_opt(char * out, size_t sz, const char * name, const char * tail, lv_coord_t max_w) {
+    int len = (int)strlen(name);
+    snprintf(out, sz, "Hue: %s%s", name, tail);
+    while (len > 1 && lv_txt_get_width(out, (uint32_t)strlen(out), SF(16), 0, LV_TEXT_FLAG_NONE) > max_w) {
+        do len--; while (len > 1 && ((unsigned char)name[len] & 0xC0) == 0x80);
+        snprintf(out, sz, "Hue: %.*s...%s", len, name, tail);
+    }
+}
+/* The dropdown "Hue: Woonkamer": which room or zone the Hue tile shows. */
+static lv_obj_t * tm_hue_room_dd(lv_obj_t * parent, int w, int h) {
+    static hue_state_t hs;                                /* locked copy, ~10 KB: not on the stack */
+    static char opts[(HUE_MAX_GROUPS + 2) * (sizeof hs.groups[0].name + 20)];
+    hue_snapshot(&hs);
+    int n = 1, sel = 0;
+    size_t o = (size_t)snprintf(opts, sizeof opts, "%s", tr("Hue: alle lampen", "Hue: all lights"));
+    tm_hue_id[0][0] = 0;
+    for (int zone = 0; zone < 2; zone++)                  /* the rooms, then the zones */
+        for (int i = 0; i < hs.group_count && i < HUE_MAX_GROUPS; i++) {
+            const hue_group_t * G = &hs.groups[i];
+            if (!G->is_zone != !zone) continue;
+            int same = 0;                                 /* a room and a zone with the same name: say which is the zone */
+            for (int k = 0; zone && k < hs.group_count && k < HUE_MAX_GROUPS; k++)
+                same |= !hs.groups[k].is_zone && !strcmp(hs.groups[k].name, G->name);
+            if (!strcmp(G->id, settings.hue_tile_group)) sel = n;
+            snprintf(tm_hue_id[n++], sizeof tm_hue_id[0], "%s", G->id);
+            char t[sizeof G->name + 19];
+            tm_hue_opt(t, sizeof t, G->name, same ? " (zone)" : "", w - 56);   /* less the padding and the arrow */
+            o += (size_t)snprintf(opts + o, sizeof opts - o, "\n%s", t);
+        }
+    if (!sel && settings.hue_tile_group[0]) {             /* chosen before, the bridge does not list it (now): keep it */
+        sel = n;
+        snprintf(tm_hue_id[n], sizeof tm_hue_id[0], "%s", settings.hue_tile_group);
+        snprintf(opts + o, sizeof opts - o, "\n%s", tr("Hue: (niet gevonden)", "Hue: (not found)"));
+    }
+    lv_obj_t * dd = lv_dropdown_create(parent);
+    lv_obj_set_size(dd, w, h);
+    lv_obj_set_style_text_font(dd, SF(16), 0);
+    lv_obj_set_style_text_font(lv_dropdown_get_list(dd), SF(16), 0);
+    lv_coord_t pad = (h - lv_font_get_line_height(SF(16))) / 2 - lv_obj_get_style_border_width(dd, 0);
+    lv_obj_set_style_pad_ver(dd, pad > 0 ? pad : 0, 0);   /* the theme's padding put the text too low in a flat one */
+    lv_dropdown_set_options(dd, opts);
+    lv_dropdown_set_selected(dd, (uint16_t)sel);
+    lv_obj_add_event_cb(dd, tm_on_hue_room, LV_EVENT_VALUE_CHANGED, NULL);
+    return dd;
+}
+/* Wisselen, the bottom line: "tick at least 2" until there are two, then the Hue tile's room when it is ticked. */
+static void tm_bottom_line(int slot) {
+    int few = tile_rot_count(slot) < 2;
+    if (tm_hint) {
+        if (few) lv_obj_clear_flag(tm_hint, LV_OBJ_FLAG_HIDDEN);
+        else     lv_obj_add_flag(tm_hint, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (tm_hue_dd) {
+        if (!few && tile_slots_rot_has(slot, "local:hue")) lv_obj_clear_flag(tm_hue_dd, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(tm_hue_dd, LV_OBJ_FLAG_HIDDEN);
+    }
+}
 
 /* A tap on a tile of the map: move the yellow frame, build only the panel. */
 static void tm_select_async(void * ud) {
@@ -392,10 +461,7 @@ static void tm_on_member(lv_event_t * e) {
     const char * id = g_slot_entries[idx].id[0] ? g_slot_entries[idx].id : "-";
     int was = tile_slots_rotating(slot);
     if (!tile_slots_rot_set(slot, id, on)) lv_obj_clear_state(cb, LV_STATE_CHECKED);   /* list full */
-    if (tm_hint) {
-        if (tile_rot_count(slot) < 2) lv_obj_clear_flag(tm_hint, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(tm_hint, LV_OBJ_FLAG_HIDDEN);
-    }
+    tm_bottom_line(slot);
     if (tile_slots_rotating(slot) != was) tm_build_map();   /* the dots of that tile */
 }
 
@@ -430,7 +496,7 @@ static lv_obj_t * tm_label(lv_obj_t * p, const char * txt, int font, uint32_t co
 static void tm_build_panel(void) {
     lv_obj_clean(tm_panel);
     for (int k = 0; k < 4; k++) tm_secs_btn[k] = NULL;
-    tm_hint = NULL;
+    tm_hint = tm_hue_dd = NULL;
     int pw = tm_pw_out - 2 * TM_PAD, ph = tm_ph_out - 2 * TM_PAD;   /* the inner size (set in tm_open) */
     if (tm_sel < 0 || (tm_sel < TM_DIM_SEL && tm_sel >= g_layout.count)) {
         const char * txt = tr("Tik op een tegel om te kiezen wat hij laat zien.", "Tap a tile to choose what it shows.");
@@ -491,6 +557,11 @@ static void tm_build_panel(void) {
         int xk = tile_ext_kind(slot);                         /* the source of the bound device (static text: LVGL keeps the pointer) */
         if (xk) lv_dropdown_set_text(dd, xk == TEXT_HA ? "Home Assistant" : xk == TEXT_DZ ? "Domoticz" : "Homey");
         y += SY(58);
+        const char * raw = tile_slots_binding_raw(slot);
+        if (raw && !strcmp(raw, "local:hue")) {               /* which room the Hue tile shows */
+            lv_obj_align(tm_hue_room_dd(tm_panel, pw, SY(48)), LV_ALIGN_TOP_LEFT, 0, y);
+            y += SY(58);
+        }
         if (slot >= 4) {                                      /* an HA entity, Domoticz or Homey device on the tile, or the WiFi network of a QR tile */
             const char * bnd = tile_slots_binding_raw(slot);
             char cur[140];
@@ -585,7 +656,7 @@ static void tm_build_panel(void) {
     /* The list: A-Z, no upper limit, in two columns so it fits the panel without scrolling
      * (it only scrolls when there are more apps than room). */
     lv_obj_t * sc = lv_obj_create(tm_panel);
-    int sc_h = ph - y - SY(30);                           /* room for the "tick at least 2" line */
+    int sc_h = ph - y - SY(slot < 4 ? 42 : 30);           /* room for the bottom line (tm_bottom_line; Hue: slots 0..3) */
     lv_obj_set_size(sc, pw + 12, sc_h);
     lv_obj_align(sc, LV_ALIGN_TOP_LEFT, -6, y);
     lv_obj_set_style_bg_opa(sc, LV_OPA_TRANSP, 0);
@@ -609,12 +680,16 @@ static void tm_build_panel(void) {
         if (tile_slots_rot_has(slot, id)) lv_obj_add_state(cb, LV_STATE_CHECKED);
         lv_obj_add_event_cb(cb, tm_on_member, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)(slot * 1024 + i));
     }
-    /* always made, hidden while there are 2 or more (tm_on_member shows / hides it) */
+    /* always made, tm_bottom_line shows the one that applies */
     tm_hint = tm_label(tm_panel, tr("Vink minstens 2 aan om te wisselen.", "Tick at least 2 to rotate."), 14, 0xffcc44);
     lv_label_set_long_mode(tm_hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(tm_hint, pw);
     lv_obj_align(tm_hint, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    if (tile_rot_count(slot) >= 2) lv_obj_add_flag(tm_hint, LV_OBJ_FLAG_HIDDEN);
+    if (slot < 4) {
+        tm_hue_dd = tm_hue_room_dd(tm_panel, pw, SY(38));
+        lv_obj_align(tm_hue_dd, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    }
+    tm_bottom_line(slot);
 }
 
 static void tm_build_tabs(void) {

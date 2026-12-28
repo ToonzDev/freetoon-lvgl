@@ -98,7 +98,7 @@ De tegels **Energie** en **Water** tonen onderaan een klein staafdiagram van van
 | **Ventilatie** | Knoppen Laag / Hoog / Auto / Timer | Tegels toewijzen |
 | **Familie** | Kaart met waar iedereen is | Tegels toewijzen |
 | **Weersverwachting** | [Weerscherm](#6-weer) met radar | — |
-| **Bliksem-knop** (rechtsboven) | [Apparaten](#8-apparaten-lampen-stekkers-en-zonwering). De knop verschijnt zodra er een koppeling met lampen of stekkers is, behalve als je al een Verlichting-tegel hebt. | — |
+| **Bliksem-knop** (rechtsboven) | [Apparaten](#8-apparaten-lampen-stekkers-en-zonwering). De knop verschijnt zodra er een koppeling met lampen of stekkers is, behalve als je al een Apparaten-tegel of een tegel Slimme stekker in je indeling hebt. | — |
 | **Envelop met een getal** (rechtsboven) | De inbox: berichten van de Toon, van FreeToon en [meldingen](#11-meldingen-en-telegram). Is er iets ongelezen, dan staat de envelop met het aantal ook rechtsboven op het dimscherm; een tik daarop zet het scherm aan en opent de inbox meteen (uit te zetten in Instellingen > Scherm > Dimscherm). | — |
 | **Tandwiel** (rechtsboven) | [Instellingen](#14-alle-instellingen-van-a-tot-z) | Scherm direct dimmen |
 
@@ -367,7 +367,9 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 
 **Schakelschema.** Bovenin Apparaten staat **Schakelschema**. Daarmee zet je lampen en stekkers op vaste tijden aan of uit, desgewenst met **Willekeurig ±20 min** (handig als je op vakantie bent). Je kunt dit ook in de browser instellen: `http://<toon>:10081/schema`.
 
-**Apparaten-tegel** (heette eerder Verlichting). Zet een apparaat op de tegel met de **+** naast het apparaat in het scherm Apparaten; het nummer op die knop is zijn plaats op de tegel, en een tik erop haalt het er weer af. Behalve lampen en stekkers kunnen er ook Homey flows en Home Assistant-scènes en -scripts op: die krijgen een knop **START**. Lang drukken op de tegel opent dezelfde keuze per plaats. Hoeveel apparaten erop passen hangt af van de grootte van de tegel (tot 8).
+**Apparaten-tegel** (heette eerder Verlichting). Zet een apparaat op de tegel met de **+** naast het apparaat in het scherm Apparaten; het nummer op die knop is zijn plaats op de tegel, en een tik erop haalt het er weer af. **Ruimtes en zones van Philips Hue** kunnen er ook op, zodat je met één knop een hele kamer schakelt of dimt: open **Philips Hue** (de knop bovenin Apparaten) en tik op de **+** achter de ruimte of zone. Dat kan met meer ruimtes tegelijk. Behalve lampen en stekkers kunnen er ook Homey flows en Home Assistant-scènes en -scripts op: die krijgen een knop **START**. Lang drukken op de tegel opent dezelfde keuze per plaats. Hoeveel apparaten erop passen hangt af van de grootte van de tegel (tot 8).
+
+**Philips Hue-tegel.** Dit is een aparte tegel voor één ruimte, één zone of alle lampen. Hij komt in de plaats van de tegel Energie, Water, Ventilatie of Familie: tik in **Instellingen → Tegelinhoud** op zo'n tegel, kies *Philips Hue* en kies in de lijst eronder wat hij toont. Lang drukken op de tegel opent hetzelfde scherm. Tot en met versie 1.0.49 koos je die ruimte met de knop **Tegel** in het Hue-scherm; je keuze blijft staan.
 
 ![Home Assistant](handleiding/30-inst-home-assistant.png)
 

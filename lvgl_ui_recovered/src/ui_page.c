@@ -392,3 +392,27 @@ void ui_page_status_set(lv_obj_t * l, const char * text, uint32_t color, int spi
         lv_obj_set_pos(s->spin, x2 - sz.x - SX(18) - SX(8), lv_obj_get_y(l) + (lv_obj_get_height(l) - SX(18)) / 2);
     }
 }
+
+/* The label deletes itself (and goes with the page): no pointer to keep. The user data marks it as a message. */
+void ui_page_toast(lv_obj_t * root, const char * text) {
+    static char mark;
+    if (!root) return;
+    for (int i = (int)lv_obj_get_child_cnt(root) - 1; i >= 0; i--) {
+        lv_obj_t * c = lv_obj_get_child(root, i);
+        if (lv_obj_get_user_data(c) == &mark) lv_obj_del(c);
+    }
+    lv_obj_t * l = lv_label_create(root);
+    lv_obj_set_user_data(l, &mark);
+    lv_obj_set_width(l, DISP_HOR - SX(80));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(l, SF(16), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_bg_color(l, lv_color_hex(0x8a5a1e), 0);
+    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(l, 10, 0);
+    lv_obj_set_style_pad_all(l, 10, 0);
+    lv_label_set_text(l, text);
+    lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -SY(12));
+    lv_obj_del_delayed(l, 3500);
+}

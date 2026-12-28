@@ -1365,9 +1365,9 @@ static void on_slot_waste_tap(lv_event_t * e) {
 
 /* ---- Philips Hue tile ("local:hue") ------------------------------------
  * Assigned to a free tile slot in Settings -> Tegels, so it never covers
- * another app's control. Shows the room/zone picked with "Tegel" on the Hue
- * screen (settings.hue_tile_group; none = all lamps) with an on/off button;
- * tapping the rest of the tile opens the Hue screen. */
+ * another app's control. Shows the room/zone picked in Tegelinhoud
+ * (settings.hue_tile_group; none = all lamps) with an on/off button; tapping
+ * the rest of the tile opens the Hue screen, a long press Tegelinhoud. */
 typedef struct {
     lv_obj_t * root;
     lv_obj_t * lbl_name;
@@ -1380,6 +1380,13 @@ static slot_hue_view_t * slot_hue[4] = {0};
 static void on_slot_hue_open(lv_event_t * e) {
     (void)e;
     ui_push_owned(screen_hue_create());
+}
+
+/* The overlay covers the tile, so the tile's own long press does not reach it. */
+static void on_slot_hue_longpress(lv_event_t * e) {
+    lv_indev_t * in = lv_indev_get_act();
+    if (in) lv_indev_wait_release(in);          /* no tap on release: that would open the Hue screen / switch the lamps */
+    on_tile_longpress(e);
 }
 
 /* Locked copy of hue_state (hue_snapshot): the Hue poll thread rewrites the
@@ -1400,7 +1407,7 @@ static void on_slot_hue_toggle(lv_event_t * e) {
     }
 }
 
-static slot_hue_view_t * make_slot_hue(lv_obj_t * tile, lv_obj_t * title) {
+static slot_hue_view_t * make_slot_hue(lv_obj_t * tile, lv_obj_t * title, int slot) {
     if (!tile) return NULL;
     slot_hue_view_t * v = calloc(1, sizeof *v);
     if (!v) return NULL;
@@ -1427,6 +1434,7 @@ static slot_hue_view_t * make_slot_hue(lv_obj_t * tile, lv_obj_t * title) {
     ui_obj_clear_flag(v->root, LV_OBJ_FLAG_SCROLLABLE);
     ui_obj_add_flag(v->root, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(v->root, on_slot_hue_open, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(v->root, on_slot_hue_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)slot);
 
     v->lbl_name = lv_label_create(v->root);
     ui_obj_set_style_text_color(v->lbl_name, lv_color_hex(THEME_TEXT_HI), 0);
@@ -1445,6 +1453,7 @@ static slot_hue_view_t * make_slot_hue(lv_obj_t * tile, lv_obj_t * title) {
     lv_obj_set_style_radius(v->btn, 8, 0);
     lv_obj_set_ext_click_area(v->btn, 10);
     lv_obj_add_event_cb(v->btn, on_slot_hue_toggle, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(v->btn, on_slot_hue_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)slot);
     v->btn_lbl = lv_label_create(v->btn);
     ui_obj_set_style_text_color(v->btn_lbl, lv_color_hex(0xffffff), 0);
     ui_obj_set_style_text_font(v->btn_lbl, SF(14), 0);
@@ -3754,7 +3763,7 @@ lv_obj_t * screen_home_create(void) {
     make_slot_text(tile_energy, 0);
     tile_slots_rot_set_hit(rot_hit);          /* a press on a rotating tile pauses the rotation */
     slot_waste[0]  = make_slot_waste(tile_energy, 0x1e3a24);
-    slot_hue[0]    = make_slot_hue(tile_energy, energy_t.title);
+    slot_hue[0]    = make_slot_hue(tile_energy, energy_t.title, TILE_SLOT_ENERGY);
     slot_templogger[0] = make_slot_templogger(tile_energy);
     int ew = 214, eh = 130;
     const layout_tile_t * Len = layout_find(LT_ENERGY);
@@ -3779,7 +3788,7 @@ lv_obj_t * screen_home_create(void) {
     slot_agenda[2] = make_slot_agenda(tile_vent, 0x4477cc);
     make_slot_text(tile_vent, 2);
     slot_waste[2]  = make_slot_waste(tile_vent, 0x1e3a24);
-    slot_hue[2]    = make_slot_hue(tile_vent, vent.title);
+    slot_hue[2]    = make_slot_hue(tile_vent, vent.title, TILE_SLOT_VENT);
     slot_templogger[2] = make_slot_templogger(tile_vent);
 
     /* status line, fan, the four buttons, % / rpm line, offline label (tile_vent.c); the status
@@ -3797,7 +3806,7 @@ lv_obj_t * screen_home_create(void) {
     slot_agenda[1] = make_slot_agenda(tile_family, 0x4477cc);
     make_slot_text(tile_family, 1);
     slot_waste[1]  = make_slot_waste(tile_family, 0x1e3a24);
-    slot_hue[1]    = make_slot_hue(tile_family, family_t.title);
+    slot_hue[1]    = make_slot_hue(tile_family, family_t.title, TILE_SLOT_FAMILY);
     slot_templogger[1] = make_slot_templogger(tile_family);
     /* the three people (tile_family.c); A and B also show an app bound to this slot */
     fam_tile_build(family_t.tile, &lbl_life360_a, &lbl_life360_b);
@@ -4093,7 +4102,7 @@ lv_obj_t * screen_home_create(void) {
     slot_agenda[3] = make_slot_agenda(tile_water, 0x4477cc);
     make_slot_text(tile_water, 3);
     slot_waste[3]  = make_slot_waste(tile_water, 0x1e3a24);
-    slot_hue[3]    = make_slot_hue(tile_water, water_t.title);
+    slot_hue[3]    = make_slot_hue(tile_water, water_t.title, TILE_SLOT_WATER);
     slot_templogger[3] = make_slot_templogger(tile_water);
 
     /* Long-press on any of the four right-column tiles → tile-slots picker.

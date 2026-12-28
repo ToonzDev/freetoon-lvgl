@@ -179,6 +179,12 @@ void screen_meteradapters_flow(int kind, const char * uuid, void (*done)(void));
 lv_obj_t * screen_domoticz_create(void);
 lv_obj_t * screen_hue_create(void);
 lv_obj_t * screen_homey_create(void);     /* Homey devices: dim, sensors, setpoint (#28) */
+/* The place button in a list of devices (Apparaten, Philips Hue): "+", or the number of the device's place on the
+ * Apparaten tile. tl_btn_tap: a tap on it (on the tile / off it; a full tile or no tile: a message on `page`).
+ * tl_btn_set: its look, `at` = the place or -1. tl_tile_shown: an Apparaten tile is in the layout (any page). */
+int        tl_tile_shown(void);
+void       tl_btn_tap(lv_obj_t * page, const char * ref);
+void       tl_btn_set(lv_obj_t * btn, lv_obj_t * lbl, int at);
 lv_obj_t * screen_tile_lights_create(void); /* Verlichting tile: choose its two switches */
 lv_obj_t * screen_switch_schedule_create(void); /* Schakelschema: plugs / lights on and off at set times */
 lv_obj_t * screen_efanlamp_create(void);  /* BLE ceiling fan+light control */

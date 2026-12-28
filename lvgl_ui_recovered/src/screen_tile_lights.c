@@ -25,10 +25,38 @@
 #include "homey.h"
 #include "hue.h"
 #include "screen_zwave.h"
+#include "layout.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
 
+
+/* ---- the place button of the device lists (screens.h) ---- */
+int tl_tile_shown(void) {
+    const layout_tile_t * lt = layout_find(LT_LIGHTS);
+    return lt && lt->visible;
+}
+
+/* "+" puts the device on the first free place the tile shows, a tap on its number takes it off.
+ * A full tile is not changed: the user chooses what to remove. */
+void tl_btn_tap(lv_obj_t * page, const char * ref) {
+    if (!ref || !ref[0]) return;
+    if (tl_slot_of(ref) >= 0) tl_pin(ref, 0, 0);
+    else if (!tl_tile_shown())
+        ui_page_toast(page, tr("Er staat nog geen Apparaten-tegel op het startscherm. Zet hem erop in Instellingen > Tegelindeling, met + Tegel.",
+                               "There is no Devices tile on the home screen yet. Add it in Settings > Tile layout, with + Tile."));
+    else if (tl_pin(ref, 1, 0) < 0)
+        ui_page_toast(page, tr("De Apparaten-tegel is vol: haal er eerst iets af, of maak hem groter in de indeling.",
+                               "The Devices tile is full: take something off first, or make it bigger in the layout."));
+}
+
+void tl_btn_set(lv_obj_t * btn, lv_obj_t * lbl, int at) {
+    char t[12];
+    snprintf(t, sizeof t, "%d", at + 1);         /* at < TL_SLOTS */
+    ui_label_set_text(lbl, at >= 0 ? t : LV_SYMBOL_PLUS);
+    ui_obj_set_style_bg_color(btn, lv_color_hex(at >= 0 ? UI_TILE_LIGHTS : THEME_OFF), 0);
+    ui_obj_set_style_text_color(lbl, lv_color_hex(at >= 0 ? 0x101820 : THEME_TEXT_HI), 0);
+}
 
 /* Room for every source's full list; the 40 spare covers the Z-Wave switches and
  * HomeWizard sockets. */

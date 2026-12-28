@@ -146,6 +146,18 @@ void tl_ref(const tl_src_t * s, char * out, size_t n) {
     }
 }
 
+void tl_refs(tl_refs_t out) {
+    for (int k = 0; k < TL_SLOTS; k++) {
+        tl_src_t s = tl_resolve(k);
+        tl_ref(&s, out[k], sizeof out[k]);
+    }
+}
+int tl_ref_at(tl_refs_t refs, const char * ref) {
+    for (int k = 0; ref && ref[0] && k < TL_SLOTS; k++)
+        if (!strcmp(refs[k], ref)) return k;
+    return -1;
+}
+
 int tl_slot_of(const char * ref) {
     if (!ref || !ref[0]) return -1;
     for (int k = 0; k < TL_SLOTS; k++) {
