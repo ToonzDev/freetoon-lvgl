@@ -819,7 +819,7 @@ lv_obj_t * screen_devices_create(void) {
         /* one line between the title and the close button (~100 px + margin) */
         lv_obj_set_width(tip, DISP_HOR - 24 - lv_obj_get_width(pg.title) - 16 - SX(110));
         lv_obj_set_height(tip, lv_font_get_line_height(SF(16)));
-        lv_label_set_text(tip, tr("Tik op + om een apparaat op de Apparaten-tegel te zetten.",
+        lv_label_set_text(tip, tr("Kies + om een apparaat op de Apparaten-tegel te zetten.",
                                   "Tap + to put a device on the Devices tile."));
         lv_obj_align_to(tip, pg.title, LV_ALIGN_OUT_RIGHT_BOTTOM, 16, -4);
     }

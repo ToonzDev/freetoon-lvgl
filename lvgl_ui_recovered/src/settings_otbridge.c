@@ -486,7 +486,7 @@ static void build_meter_rows(const ma_info_t * inf) {
     if (inf->seq == 0 || inf->n == 0) {
         ui_label_set_text(c_mempty, inf->seq == 0
             ? tr("Wachten op gegevens van de meteradapter...", "Waiting for meter adapter data...")
-            : tr("Geen meteradapter gekoppeld. Tik op Meteradapter toevoegen.", "No meter adapter paired. Tap Add meter adapter."));
+            : tr("Geen meteradapter gekoppeld. Kies Meteradapter toevoegen.", "No meter adapter paired. Tap Add meter adapter."));
         lv_obj_clear_flag(c_mempty, LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -554,7 +554,7 @@ static void build_meter_rows(const ma_info_t * inf) {
             const char * mn = c_measure_name(ms);
             if (mn[0] && o < sizeof m) o += (size_t)snprintf(m + o, sizeof m - o, " (%s)", mn);
         }
-        if (!d->n_usage) snprintf(m, sizeof m, "%s", tr("Nog geen ingangen ingesteld: tik op Ingangen.", "No inputs set yet: tap Inputs."));
+        if (!d->n_usage) snprintf(m, sizeof m, "%s", tr("Nog geen ingangen ingesteld: kies Ingangen.", "No inputs set yet: tap Inputs."));
         lv_obj_t * ml = lv_label_create(c);
         lv_obj_set_style_text_font(ml, SF(16), 0);
         lv_obj_set_style_text_color(ml, lv_color_hex(THEME_TEXT_HI), 0);

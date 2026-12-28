@@ -446,7 +446,7 @@ void uimode_dialog_open(int kind) {
         tr("FreeToon sluit af en de Originele Toon neemt het "
            "daarna over. Onze hulpbruggen (p1bridge, "
            "quby_bridge) gaan inactief zodat de standaard meteradapter / "
-           "keteladapter de leiding houden. Om terug te komen, tik op de "
+           "keteladapter de leiding houden. Om terug te komen, kies de "
            "Tegel-stijl of Oude Toon-stijl in het keuzescherm (of houd rechtsboven 10 s "
            "ingedrukt tijdens het opstarten van qt-gui).",
            "FreeToon will exit and the Original Toon takes "

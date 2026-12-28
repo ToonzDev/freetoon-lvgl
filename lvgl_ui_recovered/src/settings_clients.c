@@ -119,7 +119,7 @@ static void br_tick(void) {
     }
     if (!o) {
         if (!boiler_remote_enabled())
-            snprintf(b, sizeof b, "%s", tr("Uit. Zet Inschakelen aan en tik op Opslaan.", "Off. Turn Enable on and tap Save."));
+            snprintf(b, sizeof b, "%s", tr("Uit. Zet Inschakelen aan en kies Opslaan.", "Off. Turn Enable on and tap Save."));
         else
             snprintf(b, sizeof b, "%s", boiler_remote_role() == 1 ? tr("Nog geen opdracht ontvangen.", "No order received yet.")
                                                                    : tr("Wacht op de eerste meting.", "Waiting for the first reading."));
