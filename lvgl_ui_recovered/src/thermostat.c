@@ -10,6 +10,7 @@
  *     boxtalk_* -> client_link.c.
  */
 #include "thermostat.h"
+#include "preset_temps.h"
 #include "boxtalk.h"
 #include "platform.h"
 #include "retoon_bridge.h"
@@ -42,9 +43,12 @@ int thermostat_set_state_value(int preset, int centi) {
         if (centi > 3000) centi = 3000;
         int rc = schedule_retoon_set_preset(preset, centi);
         retoon_presets_reload();
+        if (rc == 0) preset_temps_note(preset, centi);
         return rc;
     }
-    return boxtalk_set_state_value(preset, centi);
+    int rc = boxtalk_set_state_value(preset, centi);
+    if (rc == 0) preset_temps_note(preset, centi);
+    return rc;
 }
 int thermostat_set_boiler_type(int type)     { return RT ? retoon_set_boiler_type(type) : boxtalk_set_boiler_type(type); }
 /* ReToon: "preheat" in thermostat.json (true/false; ReToon's default when it

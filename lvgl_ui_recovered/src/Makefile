@@ -149,7 +149,7 @@ APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen
                  screen_dim_layout_editor.c screen_dim_grid.c flame_anim.c thermo_quick.c \
                  screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c ui_page.c ui_state.c ui_form.c ui_thumbs.c hostparse.c layout_move.c \
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
-                 stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c degday.c daytemp.c stats_degday.c homewizard.c p1esphome.c energy_rrd.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c energy_check.c templogger.c toonui_good.c \
+                 stats.c hist.c hist_eneco.c hist_store.c hist_shadow.c airhist.c degday.c daytemp.c stats_degday.c preset_temps.c homewizard.c p1esphome.c energy_rrd.c energy.c meteradapter.c domoticz.c hue.c weather.c buienradar_rain.c otgw.c http.c bgjob.c fetchcache.c inbox.c rrd_push.c rrd_repair.c energy_check.c templogger.c toonui_good.c \
                  wastecollection.c ventilation.c homeassistant.c ha_mqtt.c efanlamp.c monocypher.c sha2.c \
                  notify.c healthcheck.c pwa_server.c stock_api.c canonical_state.c packages.c mqtt_client.c \
                  schedule.c icons.c backlight.c settings.c bootpick.c update_check.c app_updates.c telegram.c \
@@ -643,6 +643,14 @@ test-daytemp-toon-tsan:
 	    -o ../build-test/daytemp_toon_tsan ../tests/daytemp_toon_test.c degday.c -lm -pthread
 	$(shell setarch -R true 2>/dev/null && echo setarch -R) ../build-test/daytemp_toon_tsan
 
+# preset_temps.c: the stands' temperatures for the thermostat screen, read in the background; a slow thermostat.
+.PHONY: test-preset-temps
+test-preset-temps:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=thread -Dtime=fake_time -I. -Ilvgl \
+	    -o ../build-test/preset_temps_test ../tests/preset_temps_test.c -pthread
+	$(shell setarch -R true 2>/dev/null && echo setarch -R) ../build-test/preset_temps_test
+
 # layout_move.c: where a tile can go in the layout editors (steps and jumps)
 .PHONY: test-layoutmove
 test-layoutmove:
@@ -653,4 +661,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-thermo-sunday test-degday test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-thermo-sunday test-preset-temps test-degday test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

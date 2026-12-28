@@ -1970,15 +1970,18 @@ int boxtalk_set_setpoint(float temp) {
 /* A client reads its master's four values through the master's :10081 API
  * (#121 step 9: also a master on ReToon); one request serves the four calls
  * a settings screen makes in a row. */
-static time_t g_mp_at;                       /* 0 = read again */
+static volatile time_t g_mp_at;              /* 0 = read again */
 static int master_presets(int state) {
+    static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;     /* preset_temps' worker and the web server */
     static int cache[4];
     time_t now = time(NULL);
-    if (!g_mp_at || now - g_mp_at > 2) {
-        if (client_link_presets_get(cache) != 0) { g_mp_at = 0; return -2; }
-        g_mp_at = now;
-    }
-    return cache[state];
+    pthread_mutex_lock(&mtx);
+    int v = -2;
+    if (g_mp_at && now - g_mp_at <= 2) v = cache[state];
+    else if (client_link_presets_get(cache) == 0) { g_mp_at = now; v = cache[state]; }
+    else g_mp_at = 0;
+    pthread_mutex_unlock(&mtx);
+    return v;
 }
 
 int boxtalk_get_state_value(int state) {
@@ -2016,6 +2019,15 @@ int boxtalk_set_state_value(int state, int centi) {
     if (state < 0 || state > 3) return -1;
     if (centi < 500)  centi = 500;
     if (centi > 3000) centi = 3000;
+#ifdef WASM_BUILD
+    {   /* the browser: through the Toon that serves the page */
+        extern void wasm_push_event(const char *, const char *);
+        char j[64];
+        snprintf(j, sizeof j, "{\"state\":%d,\"centi\":%d}", state, centi);
+        wasm_push_event("/api/presets", j);
+        return 0;
+    }
+#endif
     if (settings.client_mode) {
         g_mp_at = 0;
         if (client_link_preset_set(state, centi) == 0)

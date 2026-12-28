@@ -13,6 +13,7 @@
 #include "ui_page.h"
 #include "pin_modal.h"
 #include "schedule.h"
+#include "preset_temps.h"
 #include "thermo_quick.h"
 #include <stdio.h>
 #include <string.h>
@@ -245,7 +246,7 @@ lv_obj_t * screen_vacation_create(void) {
     lv_obj_align(lbl_hour, LV_ALIGN_TOP_MID, 0, MY(166));
     lbl_note = mk_label(card, SF(12), THEME_TEXT_DIM);
     char n[160];
-    int away_c = boxtalk_get_state_value(3);
+    int away_c = preset_temps_get(3);
     if (away_c < 500) away_c = 1500;
     snprintf(n, sizeof n, tr("De Toon staat zolang op Weg (%.1f\xC2\xB0).\nDaarna volgt hij weer het programma.",
                              "The Toon is on Away (%.1f\xC2\xB0) until then.\nThen it follows the programme again."), away_c / 100.0);

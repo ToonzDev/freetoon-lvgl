@@ -24,6 +24,7 @@
 #include "ui_lazy.h"
 #include "ui_style.h"
 #include "thermo_quick.h"
+#include "preset_temps.h"  /* the stands' temperatures, without waiting for them */
 #include "thermo_ring.h"
 #include "retoon_hvac_ui.h"
 #include "ui_page.h"
@@ -72,7 +73,7 @@ static void program_tap_apply(void * ctx) {
     else if (s == -1) {
         /* Programma -> Handmatig: a stand that runs (its own temperature, no +/- on top) stays selected and is held */
         int p = (toon_state.active_state >= 0 && toon_state.active_state <= 3) ? toon_state.active_state : boxtalk_temp_override_origin();
-        int c = p >= 0 && p <= 3 ? boxtalk_get_state_value(p) : -1;
+        int c = p >= 0 && p <= 3 ? preset_temps_get(p) : -1;
         int now_c = (int)(toon_state.setpoint * 100.0f + 0.5f);
         if (c >= 500 && (c - now_c < 6 && now_c - c < 6)) thermostat_set_manual_preset(p);
         else                                              thermostat_set_manual();
@@ -183,7 +184,7 @@ static void on_pe_save(lv_event_t * e) {
 }
 static void on_pencil(lv_event_t * e) {
     pe_idx = (int)(intptr_t)lv_event_get_user_data(e);
-    int v = boxtalk_get_state_value(pe_idx);
+    int v = preset_temps_get(pe_idx);
     if (v < 500) v = PE_DEFAULT[pe_idx];
     pe_start = pe_val = v;
     lv_obj_t * p = pop_open(460, 250);
@@ -718,7 +719,7 @@ static void refresh_body(void) {
         ui_obj_set_style_text_color(nm, lv_color_hex(act ? 0xffffff : hol ? THEME_TEXT_MUTED : (settings.home_light_mode ? 0x1e2838 : THEME_TEXT_HI)), 0);
         ui_obj_set_style_text_color(row_temp[i], lv_color_hex(act ? 0xffffff : hol ? THEME_TEXT_MUTED : TH_TEXT_IDLE), 0);
         if (hol) ui_obj_clear_flag(row_btn[i], LV_OBJ_FLAG_CLICKABLE); else ui_obj_add_flag(row_btn[i], LV_OBJ_FLAG_CLICKABLE);
-        int v = boxtalk_get_state_value(i);
+        int v = preset_temps_get(i);
         if (v >= 500) ui_label_set_text_fmt(row_temp[i], "%d.%d\xC2\xB0", v / 100, (v / 10) % 10);
         else          ui_label_set_text(row_temp[i], "--");
     }
