@@ -33,10 +33,35 @@ sh "$D/keep.sh" >/dev/null
 check '[ ! -f "$D/toonui.prev" ]' "keep: not marked good: nothing kept"
 good; sh "$D/keep.sh" >/dev/null
 check 'cmp -s "$D/toonui" "$D/toonui.prev"' "keep: marked good: kept as toonui.prev"
-echo "v1-changed" > "$D/toonui"; sh "$D/keep.sh" >/dev/null
+put() { echo "$1" > "$D/toonui.new"; mv -f "$D/toonui.new" "$D/toonui"; }   # a rename, as push() in install.sh
+put "v1-changed"; sh "$D/keep.sh" >/dev/null
 check '[ "$(cat "$D/toonui.prev")" = v1 ]' "keep: a binary whose hash is not the good one does not replace the kept one"
-echo "x" > "$D/toonui.good"; echo "v2" > "$D/toonui"; good; sh "$D/keep.sh" >/dev/null
+echo "x" > "$D/toonui.good"; put "v2"; good; sh "$D/keep.sh" >/dev/null
 check '[ "$(cat "$D/toonui.prev")" = v2 ]' "keep: the next good one replaces the kept one"
+# the update puts the new toonui in place with a rename: the kept one must stay as it was
+put "v3"
+check '[ "$(cat "$D/toonui")" = v3 ] && [ "$(cat "$D/toonui.prev")" = v2 ]' "keep: the kept one stays when the update replaces toonui"
+
+# with little room: df says $FREE_KB; toonui is 1000 KB, so a new kept one needs more
+# than 3048 KB, and a copy (a file system without hard links) more than 4048 KB
+# (functions, not files in PATH: busybox sh runs its own df and ln whatever PATH says)
+FAKE_DF='df() { echo "Filesystem 1K-blocks Used Available Use% Mounted on"; echo "ubi0:rootfs 105508 96640 $FREE_KB 92% /"; }'
+{ echo "$FAKE_DF"; cat "$D/keep.sh"; } > "$D/keep_ln.sh"
+{ echo "$FAKE_DF"; echo 'ln() { return 1; }'; cat "$D/keep.sh"; } > "$D/keep_noln.sh"
+big() { dd if=/dev/zero of="$1" bs=1000 count=1024 2>/dev/null; echo "$2" >> "$1"; }
+keep() { KEEP_OUT=$(FREE_KB=$2 ${TEST_SH:-sh} "$D/keep_$1.sh"); }
+inode() { ls -i "$1" | awk '{print $1}'; }
+reset; big "$D/toonui" v4; good; keep ln 3000
+check '[ ! -f "$D/toonui.prev" ]' "keep: no older one and too little room: not kept"
+check '[ "$KEEP_OUT" = "toonui.prev: not enough room, not kept" ]' "keep: it says so"
+keep ln 3100
+check 'cmp -s "$D/toonui" "$D/toonui.prev" && [ "$(inode "$D/toonui")" = "$(inode "$D/toonui.prev")" ]' "keep: room for the new toonui: kept, as a hard link"
+reset; big "$D/toonui" v5; good; echo "an old one" > "$D/toonui.prev"; echo "left over" > "$D/toonui.prev.new"; keep ln 100
+check 'cmp -s "$D/toonui" "$D/toonui.prev" && [ ! -f "$D/toonui.prev.new" ]' "keep: an older one is replaced, also with little room"
+reset; big "$D/toonui" v6; good; echo "an old one" > "$D/toonui.prev"; keep noln 4000
+check '[ "$(cat "$D/toonui.prev")" = "an old one" ] && [ ! -f "$D/toonui.prev.new" ]' "keep: no hard links and no room for a copy: the older one stays"
+keep noln 4100
+check 'cmp -s "$D/toonui" "$D/toonui.prev" && [ "$(inode "$D/toonui")" != "$(inode "$D/toonui.prev")" ]' "keep: no hard links: a copy"
 
 # ---- rollback_toonui, in both guards
 for g in ui_launcher retoon; do

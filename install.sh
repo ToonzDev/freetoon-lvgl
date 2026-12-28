@@ -757,9 +757,13 @@ retoon_finish() {
 
 # The last FreeToon that worked, for the crash guard (#130): before an update replaces
 # /mnt/data/toonui, keep the running one as /mnt/data/toonui.prev when toonui marked it good
-# (its SHA-256 in /mnt/data/toonui.good, written after it ran 150 s) and there is room: after the
-# copy the update itself still needs room for the new toonui next to the old one, plus 2 MB spare
-# (a Toon 1 has about 10 MB free). One copy only; never fatal.
+# (its SHA-256 in /mnt/data/toonui.good, written after it ran 150 s). One version only; never fatal.
+# A hard link, not a copy: it takes no room, and as push() puts the new toonui in place with a
+# rename, the old file stays as toonui.prev. It replaces an older toonui.prev, which frees that
+# one's room, so then the update never needs more than without it. (Up to 1.0.48 this was a copy
+# that needed 2 x the size + 2 MB: a Toon 1 with less than 10 MB free kept its first one forever.)
+# Without an older one: room for the new toonui next to this one, plus 2 MB spare. A file system
+# without hard links: a copy, with room for that as well.
 keep_prev_toonui() {
     remote '
         t=/mnt/data/toonui; g=/mnt/data/toonui.good; p=/mnt/data/toonui.prev
@@ -767,8 +771,14 @@ keep_prev_toonui() {
         [ "$(sha256sum "$t" 2>/dev/null | cut -c1-64)" = "$(head -n 1 "$g" | cut -c1-64)" ] || exit 0
         [ -f "$p" ] && cmp -s "$t" "$p" && exit 0
         sz=$(wc -c < "$t"); free=$(df -k /mnt/data 2>/dev/null | tail -n 1 | awk "{print \$(NF-2)}")
-        if [ $((sz / 1024 * 2 + 2048)) -ge "${free:-0}" ]; then echo "toonui.prev: not enough room, not kept"; exit 0; fi
-        cp "$t" "$p.new" && chmod 755 "$p.new" && sync && mv -f "$p.new" "$p" && echo "toonui.prev: the running version kept for a rollback"
+        noroom() { echo "toonui.prev: not enough room, not kept"; exit 0; }
+        [ -f "$p" ] || [ $((sz / 1024 + 2048)) -lt "${free:-0}" ] || noroom
+        rm -f "$p.new"
+        if ! ln "$t" "$p.new" 2>/dev/null; then
+            [ $((sz / 1024 * 2 + 2048)) -lt "${free:-0}" ] || noroom
+            cp "$t" "$p.new" || { rm -f "$p.new"; exit 0; }
+        fi
+        chmod 755 "$p.new" && sync && mv -f "$p.new" "$p" && sync && echo "toonui.prev: the running version kept for a rollback"
     ' || true
 }
 
