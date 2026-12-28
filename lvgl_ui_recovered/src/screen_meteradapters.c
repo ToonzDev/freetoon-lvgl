@@ -50,9 +50,8 @@ static int  g_info_seq = -1;
 enum {
     F_NONE, F_ADD_INTRO, F_ADD_BUSY, F_ADD_RESULT,
     F_REM_INTRO, F_REM_BUSY, F_REM_RESULT, F_FORCE_CONFIRM, F_REM_VERIFY,
-    F_CFG_LOADING, F_CFG_EDIT, F_CFG_SAVING, F_CFG_RESULT, F_CFG_PULSE, F_CFG_PSAVING,
-    F_CFG_OWN,         /* own Z-Wave driver, adapter model not known: read-only (see flow_set) */
-    F_CFG_CHECK        /* saved: what comes in per input (check_show) */
+    F_CFG_LOADING, F_CFG_EDIT, F_CFG_SAVING, F_CFG_RESULT, F_CFG_PSAVING,
+    F_CFG_OWN          /* own Z-Wave driver, adapter model not known: read-only (see flow_set) */
 };
 static int  g_flow = F_NONE;
 static int  g_admin_seq;
@@ -60,7 +59,7 @@ static int  g_verify_force;      /* F_REM_VERIFY after a force remove (vs exclus
 static time_t g_busy_since;
 static char g_uuid[48];          /* adapter being removed / configured */
 static char g_name[48];
-static lv_obj_t * ov, * ov_card, * ov_title, * ov_body, * ov_status, * ov_btn[3], * ov_btn_lbl[3], * ov_rows;
+static lv_obj_t * ov, * ov_card, * ov_title, * ov_body, * ov_status, * ov_btn[3], * ov_btn_lbl[3];
 
 static void flow_set(int f);
 
@@ -117,61 +116,6 @@ static ma_sens_t * conf_dev(const char * uuid) {
     memset(d, 0, sizeof *d);
     snprintf(d->uuid, sizeof d->uuid, "%s", uuid);
     return d;
-}
-
-static void on_bm(lv_event_t * e) {
-    int r = (int)(intptr_t)lv_event_get_user_data(e);
-    uint16_t b = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
-    if (b != LV_BTNMATRIX_BTN_NONE) g_sel[r] = g_optmap[r][b];
-}
-
-static void build_editor(void) {
-    lv_obj_clean(ov_rows);
-    ma_sens_t * d = conf_dev(g_uuid);
-    int y = 0;
-    for (int r = 0; r < NRES; r++) {
-        g_bm[r] = NULL;
-        g_sel[r] = 0;
-        if (!res_managed(r)) continue;
-        if (d) for (int s = 0; s < d->n; s++)
-            for (int o = 1; o < RES[r].n; o++)
-                if (!strcmp(d->sensor[s], RES[r].sensor[o])) g_sel[r] = o;
-        int nb = 0, checked = 0;
-        for (int o = 0; o < RES[r].n; o++) {
-            if (o > 0 && !cap_ok(RES[r].sensor[o]) && g_sel[r] != o) continue;
-            if (o == g_sel[r]) checked = nb;
-            g_optmap[r][nb] = o;
-            g_btnmap[r][nb++] = tr(RES[r].opt_nl[o], RES[r].opt_en[o]);
-        }
-        if (nb < 2) continue;            /* nothing to choose for this meter */
-        g_btnmap[r][nb] = "";
-
-        lv_obj_t * l = lv_label_create(ov_rows);
-        lv_obj_set_style_text_font(l, SF(18), 0);
-        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_text(l, tr(RES[r].nl, RES[r].en));
-        lv_obj_set_pos(l, 0, y + SY(12));
-
-        lv_obj_t * bm = lv_btnmatrix_create(ov_rows);
-        lv_btnmatrix_set_map(bm, g_btnmap[r]);
-        lv_btnmatrix_set_btn_ctrl_all(bm, LV_BTNMATRIX_CTRL_CHECKABLE);
-        lv_btnmatrix_set_one_checked(bm, true);
-        lv_btnmatrix_set_btn_ctrl(bm, checked, LV_BTNMATRIX_CTRL_CHECKED);
-        lv_obj_set_size(bm, SX(165) * nb, SY(48));
-        lv_obj_set_pos(bm, SX(170), y);
-        lv_obj_set_style_text_font(bm, SF(16), 0);
-        lv_obj_set_style_pad_all(bm, 4, 0);
-        lv_obj_set_style_pad_column(bm, 6, 0);
-        lv_obj_set_style_bg_opa(bm, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(bm, 0, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(bm, lv_color_hex(THEME_BTN_BG), LV_PART_ITEMS);
-        lv_obj_set_style_text_color(bm, lv_color_hex(THEME_TEXT_HI), LV_PART_ITEMS);
-        lv_obj_set_style_bg_color(bm, lv_color_hex(0x2a7ad8), LV_PART_ITEMS | LV_STATE_CHECKED);
-        lv_obj_set_style_text_color(bm, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_CHECKED);
-        lv_obj_add_event_cb(bm, on_bm, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)r);
-        g_bm[r] = bm;
-        y += SY(58);
-    }
 }
 
 /* Returns NULL when valid, else a message. */
@@ -252,78 +196,46 @@ static void pulse_text(const ma_usage_t * us, char * out, size_t sz) {
     snprintf(out, sz, "%.6g %s", punit_from_divider(u, us->divider), u->name);
 }
 
-/* Pulse step: one row per analog meter the adapter now reads. */
-static int  g_prow_n;
-static int  g_prow_res[NPRES];             /* index into PRES */
-static int  g_prow_unit[NPRES];            /* selected unit index */
-static lv_obj_t * g_prow_ta[NPRES];
-static const char * g_prow_map[NPRES][5];
-static lv_obj_t * g_kb;
+static void ov_text(const char * title, const char * body, const char * status, uint32_t scol);
+static void ov_buttons(const char * b0, const char * b1, const char * b2);
+
+/* ------------------------------------------------- the window "Ingangen instellen" (mockups r89 - r94) ----
+ * One window under the page header (not a popup over it): a row per input (Stroom, Gas, Zon, Water, Warmte) with
+ * the name and, under it, what the Toon gets from it now (a dot and "380 W"), the choice buttons, and for an
+ * analog meter the pulses as text with a pencil. Opslaan sends the choices and the pulses and the window stays: the
+ * values come in on the rows. A row that differs from what is saved says "na opslaan" in orange; Opslaan is off
+ * while nothing changed or the choice clashes (STYLEGUIDE 9.2 rule 4). The pencil opens the number pad (cfg_pe). */
+int  settings_meters_adapter_offer(const char ** other);
+void settings_meters_use_for_all(int meter, lv_obj_t * popup_parent);
+
+static ui_page_t g_pg;
+static lv_obj_t * cfg, * cfg_card, * cfg_status, * cfg_save, * cfg_back, * cfg_pe, * cfg_load;
+static int g_load_failed;
+static lv_obj_t * g_cr_dot[NRES], * g_cr_live[NRES], * g_cr_pul[NRES], * g_cr_pen[NRES];
+static int    g_saved_sel[NRES], g_saved_pu[NRES], g_pu[NRES];
+static double g_saved_pv[NRES], g_pv[NRES];
+static int    g_cfg_saved_once, g_ck_asked;
 static int  g_mc_seq0, g_mc_sent;
+static const int CFG_ORDER[NRES] = { 0, 1, 3, 4, 2 };      /* Stroom, Gas, Zon, Water, Warmte */
+static const int CFG_PRES[NRES]  = { 0, 1, -1, 2, -1 };    /* the pulse meter (PRES) of a resource, -1 = none */
 
-static int conf_has_sensor(const char * uuid, const char * sensor) {
-    for (int i = 0; i < g_conf.n; i++) {
-        if (strcmp(g_conf.dev[i].uuid, uuid)) continue;
-        for (int s = 0; s < g_conf.dev[i].n; s++) if (!strcmp(g_conf.dev[i].sensor[s], sensor)) return 1;
-    }
-    return 0;
+/* The pulse meter of resource r while its chosen option is the analog one, else -1. */
+static int pres_of(int r) {
+    int k = CFG_PRES[r];
+    return (k >= 0 && RES[r].sensor[g_sel[r]] && !strcmp(RES[r].sensor[g_sel[r]], PRES[k].sensor)) ? k : -1;
 }
-static int pulse_rows_wanted(void) {
-    int n = 0;
-    for (int r = 0; r < NPRES; r++) if (conf_has_sensor(g_uuid, PRES[r].sensor)) n++;
-    return n;
-}
-
-static void on_ta(lv_event_t * e) {
-    lv_event_code_t c = lv_event_get_code(e);
-    lv_obj_t * ta = lv_event_get_target(e);
-    if (c == LV_EVENT_FOCUSED || c == LV_EVENT_CLICKED) {
-        lv_keyboard_set_textarea(g_kb, ta);
-        lv_obj_clear_flag(g_kb, LV_OBJ_FLAG_HIDDEN);
-    }
-}
-static void on_kb(lv_event_t * e) {
-    lv_event_code_t c = lv_event_get_code(e);
-    if (c == LV_EVENT_READY || c == LV_EVENT_CANCEL) {
-        lv_obj_add_flag(g_kb, LV_OBJ_FLAG_HIDDEN);
-        lv_keyboard_set_textarea(g_kb, NULL);
-    }
-}
-static void on_punit(lv_event_t * e) {
-    int r = (int)(intptr_t)lv_event_get_user_data(e);
-    uint16_t b = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
-    if (b == LV_BTNMATRIX_BTN_NONE || b == g_prow_unit[r]) return;
-    /* convert what is typed to the new unit, so the meter value stays the
-     * same (1000 imp/kWh <-> 1 Wh/imp) */
-    const pres_t * p = &PRES[g_prow_res[r]];
-    char t[16]; snprintf(t, sizeof t, "%s", lv_textarea_get_text(g_prow_ta[r]));
-    for (char * c = t; *c; c++) if (*c == ',') *c = '.';
-    double v = atof(t);
-    const punit_t * from = &p->u[g_prow_unit[r]], * to = &p->u[b];
-    g_prow_unit[r] = b;
-    if (v > 0 && from->meter_type == to->meter_type) {
-        char vb[24];
-        snprintf(vb, sizeof vb, "%.6g", punit_from_divider(to, punit_to_divider(from, v)));
-        lv_textarea_set_text(g_prow_ta[r], vb);
-    }
-}
-
-static void build_pulse_editor(void) {
-    lv_obj_clean(ov_rows);
-    g_prow_n = 0;
+/* What the driver has for resource r (unit and value), else the stock default of unit 0. */
+static void pulse_load(int r) {
+    int k = CFG_PRES[r];
+    if (k < 0) return;
+    const pres_t * p = &PRES[k];
+    int ui = 0;
+    double val = p->u[0].def;
     ma_info_t inf; ma_get_info(&inf);
-    const ma_dev_t * dev = NULL;
-    for (int i = 0; i < inf.n; i++) if (!strcmp(inf.dev[i].uuid, g_uuid)) dev = &inf.dev[i];
-    int y = 0;
-    for (int r = 0; r < NPRES; r++) {
-        if (!conf_has_sensor(g_uuid, PRES[r].sensor)) continue;
-        const pres_t * p = &PRES[r];
-        int k = g_prow_n++;
-        g_prow_res[k] = r;
-        /* current value from the driver, else the stock default of unit 0 */
-        int ui = 0;
-        double val = p->u[0].def;
-        if (dev) for (int u = 0; u < dev->n_usage; u++) {
+    for (int i = 0; i < inf.n; i++) {
+        if (strcmp(inf.dev[i].uuid, g_uuid)) continue;
+        const ma_dev_t * dev = &inf.dev[i];
+        for (int u = 0; u < dev->n_usage; u++) {
             const ma_usage_t * us = &dev->usage[u];
             if (strcmp(us->type, p->res) || !(us->divider > 0)) continue;
             for (int j = 0; j < p->nu; j++)
@@ -331,78 +243,393 @@ static void build_pulse_editor(void) {
                     (p->u[j].meter_type < 0 || us->meter_type < 0 || p->u[j].meter_type == us->meter_type)) ui = j;
             val = punit_from_divider(&p->u[ui], us->divider);
         }
-        g_prow_unit[k] = ui;
+    }
+    g_pv[r] = val; g_pu[r] = ui;
+}
+static void comma(char * s) { if (settings.language != LANG_EN) for (; *s; s++) if (*s == '.') *s = ','; }
+static void pulse_str(int r, char * b, size_t n) {
+    int k = CFG_PRES[r];
+    snprintf(b, n, "%.6g %s", g_pv[r], k >= 0 ? PRES[k].u[g_pu[r]].name : "");
+    comma(b);
+}
+static int pulse_dirty(int r) { return pres_of(r) >= 0 && (g_pv[r] != g_saved_pv[r] || g_pu[r] != g_saved_pu[r]); }
+static int row_dirty(int r) { return g_sel[r] != g_saved_sel[r] || pulse_dirty(r); }
 
-        lv_obj_t * l = lv_label_create(ov_rows);
-        lv_obj_set_style_text_font(l, SF(18), 0);
+/* What the Toon gets now from the input as saved: text and colour; *in = 1 when it comes in. */
+static void live_text(int r, char * b, size_t n, uint32_t * col, int * in) {
+    const char * wait = tr("wacht op stand", "waiting");
+    int set = g_saved_sel[r] != 0;
+    *in = 0; *col = THEME_TEXT_DIM;
+    snprintf(b, n, "%s", tr("niet ingesteld", "not set"));
+    if (!set) return;
+    snprintf(b, n, "%s", wait);
+    if (r == 0 && meter_state.connected) { snprintf(b, n, "%d W", (int)meteradapter_power_w()); *in = 1; }
+    else if (r == 1 && (meter_state.reading_gas_l > 0 || meter_state.gas_m3 > 0)) {
+        double m3 = meter_state.reading_gas_l > 0 ? meter_state.reading_gas_l / 1000.0 : meter_state.gas_m3;
+        snprintf(b, n, "%.2f m\xc2\xb3", m3); comma(b); *in = 1;
+    } else if (r == 3 && meteradapter_have_solar()) { snprintf(b, n, "%s", tr("binnen", "in")); *in = 1; }
+    else if (r == 4 && water_source() == WATER_SRC_ADAPTER) { snprintf(b, n, "%s", tr("binnen", "in")); *in = 1; }
+    else if (r == 2) snprintf(b, n, "%s", tr("ingesteld", "set"));
+    if (*in) *col = UI_OK;
+}
+
+static void cfg_refresh(void) {
+    if (!cfg) return;
+    int dirty = 0;
+    for (int r = 0; r < NRES; r++) {
+        if (!g_bm[r]) continue;
+        int d = row_dirty(r), a = pres_of(r) >= 0;
+        dirty |= d;
+        char b[64]; uint32_t col; int in;
+        live_text(r, b, sizeof b, &col, &in);
+        if (d) { snprintf(b, sizeof b, "%s", tr("na opslaan", "after saving")); col = UI_AMBER; }
+        lv_label_set_text(g_cr_live[r], b);
+        lv_obj_set_style_text_color(g_cr_live[r], lv_color_hex(col), 0);
+        lv_obj_set_style_bg_color(g_cr_dot[r], lv_color_hex(col), 0);
+        if (a) {
+            char p[48]; pulse_str(r, p, sizeof p);
+            lv_label_set_text(g_cr_pul[r], p);
+            lv_obj_clear_flag(g_cr_pul[r], LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(g_cr_pen[r], LV_OBJ_FLAG_HIDDEN);
+        } else { lv_obj_add_flag(g_cr_pul[r], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(g_cr_pen[r], LV_OBJ_FLAG_HIDDEN); }
+        uint32_t pc = d ? UI_AMBER : THEME_TEXT_HI;
+        lv_obj_set_style_text_color(g_cr_pul[r], lv_color_hex(pc), 0);
+        lv_obj_set_style_bg_color(g_cr_pen[r], lv_color_hex(d ? UI_AMBER_BG : UI_FORM_BTN_SEC), 0);
+    }
+    const char * err = dirty ? editor_apply() : NULL;
+    if (err) {
+        lv_label_set_text(cfg_status, err);
+        lv_obj_set_style_text_color(cfg_status, lv_color_hex(UI_BAD), 0);
+    } else if (g_cfg_saved_once && !dirty) {
+        lv_label_set_text(cfg_status, tr("Opgeslagen. Een meterstand kan een paar minuten duren.",
+                                         "Saved. A meter reading can take a few minutes."));
+        lv_obj_set_style_text_color(cfg_status, lv_color_hex(UI_OK), 0);
+    } else {
+        lv_label_set_text(cfg_status, dirty ? tr("Tik op Opslaan om de wijzigingen door te geven.", "Tap Save to send the changes.")
+                                            : tr("De Toon kijkt elke paar seconden. Een meterstand kan een paar minuten duren.",
+                                                 "The Toon looks every few seconds. A meter reading can take a few minutes."));
+        lv_obj_set_style_text_color(cfg_status, lv_color_hex(THEME_TEXT_DIM), 0);
+    }
+    ui_form_enable(cfg_save, dirty && !err);
+}
+
+static void on_bm(lv_event_t * e) {
+    int r = (int)(intptr_t)lv_event_get_user_data(e);
+    uint16_t b = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
+    if (b == LV_BTNMATRIX_BTN_NONE) return;
+    int was = pres_of(r);
+    g_sel[r] = g_optmap[r][b];
+    if (pres_of(r) >= 0 && was < 0) pulse_load(r);        /* newly analog: what the driver has, else the default */
+    cfg_refresh();
+}
+
+/* ---- the number pad for the pulses ---- */
+static int g_pe_r, g_pe_unit;
+static lv_obj_t * pe_ta, * pe_unit, * pe_err, * pe_kp, * pe_ok;
+static const char * g_pe_umap[5];
+static const char * PE_KEYS[] = { "1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n", "0", ".", LV_SYMBOL_BACKSPACE, "" };
+static void on_pe_key(lv_event_t * e) {
+    lv_obj_t * t = lv_event_get_target(e);
+    uint16_t b = lv_btnmatrix_get_selected_btn(t);
+    if (b == LV_BTNMATRIX_BTN_NONE) return;
+    const char * s = lv_btnmatrix_get_btn_text(t, b);
+    if (!strcmp(s, LV_SYMBOL_BACKSPACE)) lv_textarea_del_char(pe_ta); else lv_textarea_add_text(pe_ta, s);
+    lv_label_set_text(pe_err, "");
+}
+static double pe_value(void) {
+    char t[16]; snprintf(t, sizeof t, "%s", lv_textarea_get_text(pe_ta));
+    for (char * c = t; *c; c++) if (*c == ',') *c = '.';
+    return atof(t);
+}
+static void on_pe_unit(lv_event_t * e) {
+    uint16_t b = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
+    if (b == LV_BTNMATRIX_BTN_NONE || (int)b == g_pe_unit) return;
+    const pres_t * p = &PRES[CFG_PRES[g_pe_r]];
+    const punit_t * from = &p->u[g_pe_unit], * to = &p->u[b];
+    double v = pe_value();
+    g_pe_unit = b;
+    if (v > 0 && from->meter_type == to->meter_type) {        /* keep the meter value: 1000 imp/kWh <-> 1 Wh/imp */
+        char vb[24]; snprintf(vb, sizeof vb, "%.6g", punit_from_divider(to, punit_to_divider(from, v)));
+        lv_textarea_set_text(pe_ta, vb);
+    }
+    lv_label_set_text(pe_err, "");
+}
+/* The driver's range: 30 .. max of the unit. NULL when v is fine, else a message. */
+static const char * pulse_range_err(int r, double v, int unit) {
+    static char err[160];
+    const pres_t * p = &PRES[CFG_PRES[r]];
+    const punit_t * u = &p->u[unit];
+    double div = v > 0 ? punit_to_divider(u, v) : 0;
+    if (div >= 30 && div <= u->max) return NULL;
+    snprintf(err, sizeof err, tr("%s: waarde buiten bereik (%.6g - %.6g %s).", "%s: value out of range (%.6g - %.6g %s)."),
+             tr(p->nl, p->en), punit_from_divider(u, u->divisor ? u->max : 30), punit_from_divider(u, u->divisor ? 30 : u->max), u->name);
+    return err;
+}
+static void on_pe_done(lv_event_t * e) {
+    (void)e;
+    double v = pe_value();
+    const char * err = pulse_range_err(g_pe_r, v, g_pe_unit);
+    if (err) { lv_label_set_text(pe_err, err); return; }
+    g_pv[g_pe_r] = v; g_pu[g_pe_r] = g_pe_unit;
+    lv_obj_add_flag(cfg_pe, LV_OBJ_FLAG_HIDDEN);
+    cfg_refresh();
+}
+static void on_pen(lv_event_t * e) {
+    int r = (int)(intptr_t)lv_event_get_user_data(e);
+    int k = CFG_PRES[r];
+    if (k < 0 || !cfg_pe) return;
+    const pres_t * p = &PRES[k];
+    g_pe_r = r; g_pe_unit = g_pu[r];
+    lv_obj_clean(cfg_pe);
+    lv_obj_t * t = lv_label_create(cfg_pe);
+    char tt[96]; snprintf(tt, sizeof tt, tr("%s: pulsen van de meter", "%s: pulses of the meter"), tr(RES[r].nl, RES[r].en));
+    lv_label_set_text(t, tt);
+    lv_obj_set_style_text_font(t, SF(18), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_pos(t, SX(24), SY(20));
+    pe_ta = lv_textarea_create(cfg_pe);
+    lv_textarea_set_one_line(pe_ta, true);
+    lv_textarea_set_accepted_chars(pe_ta, "0123456789.,");
+    lv_textarea_set_max_length(pe_ta, 8);
+    char vb[24]; snprintf(vb, sizeof vb, "%.6g", g_pv[r]);
+    lv_textarea_set_text(pe_ta, vb);
+    lv_obj_clear_flag(pe_ta, LV_OBJ_FLAG_CLICKABLE);              /* the pad below types, not the system keyboard */
+    lv_obj_set_size(pe_ta, SX(372), SY(72));
+    lv_obj_set_pos(pe_ta, SX(24), SY(56));
+    lv_obj_set_style_text_font(pe_ta, SF(30), 0);
+    lv_obj_set_style_text_align(pe_ta, LV_TEXT_ALIGN_CENTER, 0);
+    for (int j = 0; j < p->nu; j++) g_pe_umap[j] = p->u[j].name;
+    g_pe_umap[p->nu] = "";
+    pe_unit = lv_btnmatrix_create(cfg_pe);
+    lv_btnmatrix_set_map(pe_unit, g_pe_umap);
+    lv_btnmatrix_set_btn_ctrl_all(pe_unit, LV_BTNMATRIX_CTRL_CHECKABLE);
+    lv_btnmatrix_set_one_checked(pe_unit, true);
+    lv_btnmatrix_set_btn_ctrl(pe_unit, g_pu[r], LV_BTNMATRIX_CTRL_CHECKED);
+    lv_obj_set_size(pe_unit, SX(p->nu * 118 + (p->nu - 1) * 9 + 8), SY(60));
+    lv_obj_set_pos(pe_unit, SX(20), SY(140));
+    lv_obj_set_style_text_font(pe_unit, SF(16), 0);
+    lv_obj_set_style_pad_all(pe_unit, 4, 0);
+    lv_obj_set_style_pad_column(pe_unit, 9, 0);
+    lv_obj_set_style_bg_opa(pe_unit, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(pe_unit, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(pe_unit, lv_color_hex(UI_FORM_BTN_SEC), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(pe_unit, lv_color_hex(THEME_TEXT_HI), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(pe_unit, lv_color_hex(0x2a7ad8), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(pe_unit, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_add_event_cb(pe_unit, on_pe_unit, LV_EVENT_VALUE_CHANGED, NULL);
+    pe_err = lv_label_create(cfg_pe);
+    lv_label_set_text(pe_err, "");
+    lv_obj_set_width(pe_err, SX(380));
+    lv_label_set_long_mode(pe_err, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(pe_err, SF(14), 0);
+    lv_obj_set_style_text_color(pe_err, lv_color_hex(UI_BAD), 0);
+    lv_obj_set_pos(pe_err, SX(24), SY(216));
+    lv_obj_t * kp = pe_kp = lv_btnmatrix_create(cfg_pe);
+    lv_btnmatrix_set_map(kp, PE_KEYS);
+    lv_obj_set_size(kp, SX(420), SY(288));
+    lv_obj_set_pos(kp, SX(430), SY(20));
+    lv_obj_set_style_text_font(kp, SF(22), 0);
+    lv_obj_set_style_pad_all(kp, 0, 0);
+    lv_obj_set_style_pad_gap(kp, 8, 0);
+    lv_obj_set_style_bg_opa(kp, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(kp, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(kp, lv_color_hex(UI_FORM_BTN_SEC), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(kp, lv_color_hex(THEME_TEXT_HI), LV_PART_ITEMS);
+    lv_obj_add_event_cb(kp, on_pe_key, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t * ok = pe_ok = ui_form_button(cfg_pe, tr("Klaar", "Done"), 200, UI_FORM_BTN_DO, on_pe_done, NULL);
+    lv_obj_align(ok, LV_ALIGN_BOTTOM_RIGHT, -SX(16), -SY(12));
+    lv_obj_clear_flag(cfg_pe, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* Validate (the choice, then every pulse row), then send the choices; the pulses follow when they are confirmed. */
+static void on_cfg_save(lv_event_t * e) {
+    (void)e;
+    const char * err = editor_apply();
+    for (int r = 0; r < NRES && !err; r++)
+        if (pres_of(r) >= 0) err = pulse_range_err(r, g_pv[r], g_pu[r]);
+    if (err) { lv_label_set_text(cfg_status, err); lv_obj_set_style_text_color(cfg_status, lv_color_hex(UI_BAD), 0); return; }
+    int seq, ok; ma_get_set_result(&seq, &ok); g_set_seq0 = seq;
+    g_busy_since = time(NULL);
+    flow_set(F_CFG_SAVING);
+    if (ma_set_sensor_config(&g_conf) != 0) {
+        ov_text(tr("Ingangen instellen", "Set up inputs"), NULL, tr("Versturen mislukt", "Sending failed"), UI_BAD);
+        g_flow = F_CFG_RESULT; ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
+    }
+}
+static void on_cfg_back(lv_event_t * e) { (void)e; flow_set(F_NONE); }
+
+/* The choices are saved: send the pulses of every analog row that changed. Returns how many were sent. */
+static int send_pulses(void) {
+    int seq, ok; ma_get_meter_result(&seq, &ok); g_mc_seq0 = seq;
+    g_mc_sent = 0;
+    for (int r = 0; r < NRES; r++) {
+        int k = pres_of(r);
+        if (k < 0 || !row_dirty(r)) continue;
+        const pres_t * p = &PRES[k];
+        const punit_t * u = &p->u[g_pu[r]];
+        if (ma_set_meter_config(g_uuid, p->res, u->meter_type, punit_to_divider(u, g_pv[r]), u->id) == 0) g_mc_sent++;
+    }
+    return g_mc_sent;
+}
+
+static void cfg_show(int rebuild);
+static void finish_save(void) {
+    for (int r = 0; r < NRES; r++) { g_saved_sel[r] = g_sel[r]; g_saved_pv[r] = pres_of(r) >= 0 ? g_pv[r] : 0; g_saved_pu[r] = pres_of(r) >= 0 ? g_pu[r] : 0; }
+    g_cfg_saved_once = 1; g_ck_asked = 0;
+    ma_subscribe();                                  /* a fresh usageDevicesInfo with the new values */
+    cfg_show(0);
+}
+
+static void cfg_hide(void) {
+    if (cfg) { lv_obj_add_flag(cfg, LV_OBJ_FLAG_HIDDEN); }
+    if (cfg_pe) lv_obj_add_flag(cfg_pe, LV_OBJ_FLAG_HIDDEN);
+    ui_page_set_title(&g_pg, tr("Meteradapters", "Meter adapters"));
+    ui_page_set_subtitle(&g_pg, NULL);
+}
+
+static void cfg_heads(void) {
+    lv_obj_t * h;
+    h = lv_label_create(cfg_card); lv_label_set_text(h, tr("INGANG", "INPUT"));
+    lv_obj_set_style_text_font(h, SF(14), 0); lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_pos(h, SX(18), SY(14));
+    h = lv_label_create(cfg_card); lv_label_set_text(h, tr("KIES", "CHOOSE"));
+    lv_obj_set_style_text_font(h, SF(14), 0); lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_pos(h, SX(190), SY(14));
+    h = lv_label_create(cfg_card); lv_label_set_text(h, tr("PULSEN", "PULSES"));
+    lv_obj_set_style_text_font(h, SF(14), 0); lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_pos(h, SX(786), SY(14));
+}
+
+static void cfg_build(void) {
+    lv_obj_clean(cfg_card);
+    ma_sens_t * d = conf_dev(g_uuid);
+    g_cfg_saved_once = 0; g_ck_asked = 0;
+    cfg_heads();
+    int y = 44;
+    for (int r = 0; r < NRES; r++) { g_bm[r] = NULL; g_cr_dot[r] = g_cr_live[r] = g_cr_pul[r] = g_cr_pen[r] = NULL; g_sel[r] = 0; }
+    for (int ii = 0; ii < NRES; ii++) {
+        int r = CFG_ORDER[ii];
+        if (!res_managed(r)) continue;
+        if (d) for (int s = 0; s < d->n; s++)
+            for (int o = 1; o < RES[r].n; o++)
+                if (!strcmp(d->sensor[s], RES[r].sensor[o])) g_sel[r] = o;
+        int nb = 0, checked = 0;
+        for (int o = 0; o < RES[r].n; o++) {
+            if (o > 0 && !cap_ok(RES[r].sensor[o]) && g_sel[r] != o) continue;
+            if (o == g_sel[r]) checked = nb;
+            g_optmap[r][nb] = o;
+            g_btnmap[r][nb++] = tr(RES[r].opt_nl[o], RES[r].opt_en[o]);
+        }
+        if (nb < 2) continue;                        /* nothing to choose for this meter */
+        g_btnmap[r][nb] = "";
+        g_saved_sel[r] = g_sel[r];
+        g_pv[r] = 0; g_pu[r] = 0;
+        if (pres_of(r) >= 0) pulse_load(r);
+        g_saved_pv[r] = pres_of(r) >= 0 ? g_pv[r] : 0;
+        g_saved_pu[r] = pres_of(r) >= 0 ? g_pu[r] : 0;
+
+        lv_obj_t * l = lv_label_create(cfg_card);
+        lv_obj_set_style_text_font(l, SF(20), 0);
         lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_text(l, tr(p->nl, p->en));
-        lv_obj_set_pos(l, 0, y + SY(12));
+        lv_label_set_text(l, r == 0 ? tr("Stroom", "Power") : tr(RES[r].nl, RES[r].en));
+        lv_obj_set_pos(l, SX(18), SY(y + 2));
+        g_cr_dot[r] = lv_obj_create(cfg_card);
+        lv_obj_remove_style_all(g_cr_dot[r]);
+        lv_obj_set_size(g_cr_dot[r], SX(10), SX(10));
+        lv_obj_set_style_radius(g_cr_dot[r], LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(g_cr_dot[r], LV_OPA_COVER, 0);
+        lv_obj_set_pos(g_cr_dot[r], SX(18), SY(y + 35));
+        g_cr_live[r] = lv_label_create(cfg_card);
+        lv_obj_set_style_text_font(g_cr_live[r], SF(14), 0);
+        lv_label_set_text(g_cr_live[r], "");
+        lv_label_set_long_mode(g_cr_live[r], LV_LABEL_LONG_DOT);
+        lv_obj_set_width(g_cr_live[r], SX(146));
+        lv_obj_set_pos(g_cr_live[r], SX(36), SY(y + 29));
 
-        lv_obj_t * ta = lv_textarea_create(ov_rows);
-        lv_textarea_set_one_line(ta, true);
-        lv_textarea_set_accepted_chars(ta, "0123456789.,");
-        lv_textarea_set_max_length(ta, 8);
-        char vb[24]; snprintf(vb, sizeof vb, "%.6g", val);
-        lv_textarea_set_text(ta, vb);
-        lv_obj_set_size(ta, SX(150), SY(48));
-        lv_obj_set_pos(ta, SX(170), y);
-        lv_obj_set_style_text_font(ta, SF(18), 0);
-        lv_obj_add_event_cb(ta, on_ta, LV_EVENT_FOCUSED, NULL);
-        lv_obj_add_event_cb(ta, on_ta, LV_EVENT_CLICKED, NULL);
-        g_prow_ta[k] = ta;
-
-        for (int j = 0; j < p->nu; j++) g_prow_map[k][j] = p->u[j].name;
-        g_prow_map[k][p->nu] = "";
-        lv_obj_t * bm = lv_btnmatrix_create(ov_rows);
-        lv_btnmatrix_set_map(bm, g_prow_map[k]);
+        lv_obj_t * bm = lv_btnmatrix_create(cfg_card);
+        lv_btnmatrix_set_map(bm, g_btnmap[r]);
         lv_btnmatrix_set_btn_ctrl_all(bm, LV_BTNMATRIX_CTRL_CHECKABLE);
         lv_btnmatrix_set_one_checked(bm, true);
-        lv_btnmatrix_set_btn_ctrl(bm, ui, LV_BTNMATRIX_CTRL_CHECKED);
-        lv_obj_set_size(bm, SX(140) * p->nu, SY(48));
-        lv_obj_set_pos(bm, SX(335), y);
-        lv_obj_set_style_text_font(bm, SF(16), 0);
+        lv_btnmatrix_set_btn_ctrl(bm, checked, LV_BTNMATRIX_CTRL_CHECKED);
+        lv_obj_set_size(bm, SX(nb * 140 + (nb - 1) * 6 + 8), SY(60));
+        lv_obj_set_pos(bm, SX(186), SY(y - 4));
+        lv_obj_set_style_text_font(bm, SF(14), 0);
         lv_obj_set_style_pad_all(bm, 4, 0);
         lv_obj_set_style_pad_column(bm, 6, 0);
         lv_obj_set_style_bg_opa(bm, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_border_width(bm, 0, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(bm, lv_color_hex(THEME_BTN_BG), LV_PART_ITEMS);
+        lv_obj_set_style_bg_color(bm, lv_color_hex(UI_FORM_BTN_SEC), LV_PART_ITEMS);
         lv_obj_set_style_text_color(bm, lv_color_hex(THEME_TEXT_HI), LV_PART_ITEMS);
         lv_obj_set_style_bg_color(bm, lv_color_hex(0x2a7ad8), LV_PART_ITEMS | LV_STATE_CHECKED);
         lv_obj_set_style_text_color(bm, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_CHECKED);
-        lv_obj_add_event_cb(bm, on_punit, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)k);
-        y += SY(58);
+        lv_obj_add_event_cb(bm, on_bm, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)r);
+        g_bm[r] = bm;
+
+        g_cr_pul[r] = lv_label_create(cfg_card);
+        lv_obj_set_style_text_font(g_cr_pul[r], SF(12), 0);
+        lv_label_set_text(g_cr_pul[r], "");
+        lv_label_set_long_mode(g_cr_pul[r], LV_LABEL_LONG_DOT);   /* never runs under the pencil */
+        lv_obj_set_width(g_cr_pul[r], SX(138));
+        lv_obj_set_pos(g_cr_pul[r], SX(786), SY(y + 18));
+        g_cr_pen[r] = ui_form_button(cfg_card, LV_SYMBOL_EDIT, 52, 0, on_pen, (void *)(intptr_t)r);
+        lv_obj_set_style_text_font(lv_obj_get_child(g_cr_pen[r], 0), SF(18), 0);
+        lv_obj_set_pos(g_cr_pen[r], SX(932), SY(y));
+        y += 64;
     }
+    lv_obj_set_height(cfg_card, SY(y + 8));
+    lv_obj_set_pos(cfg_status, SX(18), SY(6 + y + 8 + 14));
 }
 
-/* Validate all rows, then send one SetMeterConfiguration per meter.
- * Returns NULL when sent, else a message. */
-static const char * pulse_apply(void) {
-    static char err[160];
-    double div[NPRES];
-    for (int k = 0; k < g_prow_n; k++) {
-        const pres_t * p = &PRES[g_prow_res[k]];
-        const punit_t * u = &p->u[g_prow_unit[k]];
-        char t[16]; snprintf(t, sizeof t, "%s", lv_textarea_get_text(g_prow_ta[k]));
-        for (char * c = t; *c; c++) if (*c == ',') *c = '.';
-        double v = atof(t);
-        div[k] = v > 0 ? punit_to_divider(u, v) : 0;
-        if (!(div[k] >= 30 && div[k] <= u->max)) {
-            snprintf(err, sizeof err, tr("%s: waarde buiten bereik (%.6g - %.6g %s).",
-                                         "%s: value out of range (%.6g - %.6g %s)."),
-                     tr(p->nl, p->en),
-                     punit_from_divider(u, u->divisor ? u->max : 30), punit_from_divider(u, u->divisor ? 30 : u->max), u->name);
-            return err;
-        }
+/* The window opens at once; while the adapter has not answered it shows "Gegevens ophalen..." at the bottom left, in
+ * orange, next to Terug (no popup first). tick() fills the rows when the answer is there. */
+static void cfg_loading(void) {
+    g_flow = F_CFG_LOADING; g_load_failed = 0;
+    lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN);
+    for (int r = 0; r < NRES; r++) { g_bm[r] = NULL; g_cr_dot[r] = g_cr_live[r] = g_cr_pul[r] = g_cr_pen[r] = NULL; }
+    lv_obj_clean(cfg_card);
+    cfg_heads();
+    lv_obj_set_height(cfg_card, SY(44 + 2 * 64 + 8));
+    lv_obj_add_flag(cfg_status, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(cfg_save, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(cfg_load, tr("Gegevens ophalen...", "Fetching settings..."));
+    lv_obj_set_style_text_color(cfg_load, lv_color_hex(UI_AMBER), 0);
+    lv_obj_clear_flag(cfg_load, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(cfg, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(cfg_pe, LV_OBJ_FLAG_HIDDEN);
+    ui_page_set_title(&g_pg, tr("Ingangen instellen", "Set up inputs"));
+    ui_page_set_subtitle(&g_pg, g_name[0] ? g_name : NULL);
+}
+
+static void cfg_show(int rebuild) {
+    g_flow = F_CFG_EDIT;
+    lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(cfg_load, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(cfg_status, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(cfg_save, LV_OBJ_FLAG_HIDDEN);
+    if (rebuild) cfg_build();
+    lv_obj_clear_flag(cfg, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(cfg_pe, LV_OBJ_FLAG_HIDDEN);
+    ui_page_set_title(&g_pg, tr("Ingangen instellen", "Set up inputs"));
+    ui_page_set_subtitle(&g_pg, g_name[0] ? g_name : NULL);
+    cfg_refresh();
+}
+
+static void on_ck_adapter(lv_event_t * e) { (void)e; settings_meters_use_for_all(0, scr_root); }
+/* Every half second while the window is up: the values on the rows, and, once saved and both power and gas come
+ * in while Stroom en gas uses another meter for them, the question whether the adapter may take over. */
+static void cfg_tick(void) {
+    cfg_refresh();
+    int in_e = meter_state.connected;
+    int in_g = meter_state.reading_gas_l > 0 || meter_state.gas_m3 > 0;
+    const char * other = NULL;
+    if (g_cfg_saved_once && !g_ck_asked && g_saved_sel[0] && g_saved_sel[1] && in_e && in_g && settings_meters_adapter_offer(&other)) {
+        g_ck_asked = 1;
+        char t[160], keep[64];
+        snprintf(t, sizeof t, tr("Stroom en gas komen nu van %s.\nDe Toon-adapter leest ze nu ook.",
+                                 "Power and gas now come from %s.\nThe Toon adapter reads them now too."), other);
+        snprintf(keep, sizeof keep, tr("Blijf bij %s", "Stay with %s"), other);
+        ui_form_dialog(scr_root, tr("Toon-adapter voor alles gebruiken?", "Use the Toon adapter for everything?"), t,
+                       keep, tr("Toon-adapter voor alles", "Toon adapter for all"), 0, on_ck_adapter, NULL);
     }
-    int seq, ok; ma_get_meter_result(&seq, &ok); g_mc_seq0 = seq;
-    g_mc_sent = 0;
-    for (int k = 0; k < g_prow_n; k++) {
-        const pres_t * p = &PRES[g_prow_res[k]];
-        const punit_t * u = &p->u[g_prow_unit[k]];
-        if (ma_set_meter_config(g_uuid, p->res, u->meter_type, div[k], u->id) == 0) g_mc_sent++;
-    }
-    return g_mc_sent ? NULL : tr("Versturen mislukt.", "Sending failed.");
 }
 
 /* ------------------------------------------------------------- overview */
@@ -552,132 +779,6 @@ static void ov_size(int big) {
     lv_obj_align(ov_status, LV_ALIGN_BOTTOM_LEFT, 0, big ? SY(-62) : SY(-64));
 }
 
-/* ---- after saving: what comes in per input (mockups r88 I4-I6) ----
- * A row per input (Stroom, Gas, Zon, Water; Warmte when set) with a dot and what the Toon gets from it: "binnen: nu
- * 380 W", "wacht op de eerste stand ...", "niet ingesteld". Sluiten at the bottom right (a popup without a choice).
- * Once power and gas both come in while Stroom en gas uses another meter for them, it asks once whether the adapter
- * may take over ("Toon-adapter voor alles gebruiken?"). */
-int  settings_meters_adapter_offer(const char ** other);
-void settings_meters_use_for_all(int meter, lv_obj_t * popup_parent);
-enum { CK_ELEC, CK_GAS, CK_SOLAR, CK_WATER, CK_HEAT, CK_N };
-static lv_obj_t * g_ck_dot[CK_N], * g_ck_val[CK_N];
-static int g_ck_set[CK_N], g_ck_asked;
-static void check_tick(void);
-static const char * ck_how(const char * sensor) {
-    if (!strncmp(sensor, "p1", 2)) return tr("slimme meter", "smart meter");
-    if (!strncmp(sensor, "laser", 5)) return tr("laser", "laser");
-    return tr("analoog", "analog");
-}
-static void check_show(void) {
-    g_flow = F_CFG_CHECK;
-    g_ck_asked = 0;
-    ov_text(tr("Ingangen instellen", "Set up inputs"), NULL, NULL, 0);
-    if (g_name[0]) {                                    /* the adapter under the title */
-        char t[96]; snprintf(t, sizeof t, "%s - %s", tr("Ingangen instellen", "Set up inputs"), g_name);
-        lv_label_set_text(ov_title, t);
-    }
-    lv_obj_add_flag(ov_body, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clean(ov_rows);
-    lv_obj_clear_flag(ov_rows, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_align(ov_rows, LV_ALIGN_TOP_LEFT, 0, SY(50));
-    ma_sens_t * d = conf_dev(g_uuid);
-    static const char * const nl[CK_N] = { "Stroom", "Gas", "Zon", "Water", "Warmte" };
-    static const char * const en[CK_N] = { "Electricity", "Gas", "Solar", "Water", "Heat" };
-    static const char * const key[CK_N] = { "Elec", "Gas", "Solar", "Water", "Heat" };
-    static char names[CK_N][64];
-    for (int i = 0; i < CK_N; i++) {
-        g_ck_set[i] = 0;
-        names[i][0] = 0;
-        for (int s = 0; d && s < d->n; s++)
-            if (strstr(d->sensor[s], key[i])) {
-                g_ck_set[i] = 1;
-                snprintf(names[i], sizeof names[i], "%s (%s)", tr(nl[i], en[i]), ck_how(d->sensor[s]));
-            }
-        if (!names[i][0]) snprintf(names[i], sizeof names[i], "%s", tr(nl[i], en[i]));
-    }
-    lv_obj_t * box = lv_obj_create(ov_rows);
-    lv_obj_remove_style_all(box);
-    int rows = g_ck_set[CK_HEAT] ? CK_N : CK_N - 1;
-    lv_obj_set_size(box, lv_pct(100), SY(44 + rows * 38 + 8));
-    lv_obj_set_style_bg_color(box, lv_color_hex(THEME_ROW_BG), 0);
-    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(box, 12, 0);
-    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t * h = lv_label_create(box);
-    lv_obj_set_style_text_font(h, SF(14), 0);
-    lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_label_set_text(h, tr("OPGESLAGEN: WAT KOMT ER BINNEN?", "SAVED: WHAT COMES IN?"));
-    lv_obj_align(h, LV_ALIGN_TOP_LEFT, SX(14), SY(12));
-    for (int i = 0; i < CK_N; i++) {
-        g_ck_dot[i] = g_ck_val[i] = NULL;
-        if (i == CK_HEAT && !g_ck_set[i]) continue;
-        int y = 44 + i * 38;
-        lv_obj_t * dot = lv_obj_create(box);
-        lv_obj_remove_style_all(dot);
-        lv_obj_set_size(dot, SX(12), SX(12));
-        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(dot, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_align(dot, LV_ALIGN_TOP_LEFT, SX(16), SY(y + 8));
-        lv_obj_t * n = lv_label_create(box);
-        lv_obj_set_style_text_font(n, SF(18), 0);
-        lv_obj_set_style_text_color(n, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_text(n, names[i]);
-        lv_obj_align(n, LV_ALIGN_TOP_LEFT, SX(40), SY(y));
-        lv_obj_t * v = lv_label_create(box);
-        lv_obj_set_style_text_font(v, SF(16), 0);
-        lv_label_set_text(v, "");
-        lv_obj_align(v, LV_ALIGN_TOP_RIGHT, -SX(16), SY(y + 2));
-        g_ck_dot[i] = dot; g_ck_val[i] = v;
-    }
-    lv_label_set_text(ov_status, tr("De Toon kijkt elke paar seconden. Een meterstand kan een paar minuten duren.",
-                                    "The Toon looks every few seconds. A meter reading can take a few minutes."));
-    lv_obj_set_style_text_color(ov_status, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(ov_status, SF(14), 0);
-    ov_buttons(tr("Sluiten", "Close"), NULL, NULL);
-    lv_obj_set_style_bg_color(ov_btn[0], lv_color_hex(0x2a4060), 0);   /* no choice: the helper colour */
-    check_tick();
-}
-static void ck_set(int i, int in, const char * text) {
-    if (!g_ck_val[i]) return;
-    uint32_t col = in ? UI_OK : THEME_TEXT_DIM;
-    if (strcmp(lv_label_get_text(g_ck_val[i]), text)) lv_label_set_text(g_ck_val[i], text);
-    lv_obj_set_style_text_color(g_ck_val[i], lv_color_hex(col), 0);
-    lv_obj_set_style_bg_color(g_ck_dot[i], lv_color_hex(in ? UI_OK : g_ck_set[i] ? 0xb0b8c8 : THEME_TEXT_DIM), 0);
-}
-static void on_ck_adapter(lv_event_t * e) { (void)e; settings_meters_use_for_all(0, scr_root); }
-static void check_tick(void) {
-    char b[64];
-    int in_e = meter_state.connected;
-    int in_g = meter_state.reading_gas_l > 0 || meter_state.gas_m3 > 0;
-    const char * wait = tr("wacht op de eerste stand ...", "waiting for the first reading ...");
-    const char * unset = tr("niet ingesteld", "not set");
-    if (!g_ck_set[CK_ELEC]) ck_set(CK_ELEC, 0, unset);
-    else if (in_e) { snprintf(b, sizeof b, tr("binnen: nu %d W", "in: now %d W"), (int)meteradapter_power_w()); ck_set(CK_ELEC, 1, b); }
-    else ck_set(CK_ELEC, 0, wait);
-    if (!g_ck_set[CK_GAS]) ck_set(CK_GAS, 0, unset);
-    else if (in_g) {
-        double m3 = meter_state.reading_gas_l > 0 ? meter_state.reading_gas_l / 1000.0 : meter_state.gas_m3;
-        snprintf(b, sizeof b, tr("binnen: %.2f m\xc2\xb3", "in: %.2f m\xc2\xb3"), m3);
-        if (settings.language != LANG_EN) for (char * c = b; *c; c++) if (*c == '.') *c = ',';
-        ck_set(CK_GAS, 1, b);
-    } else ck_set(CK_GAS, 0, wait);
-    ck_set(CK_SOLAR, g_ck_set[CK_SOLAR] && meteradapter_have_solar(), !g_ck_set[CK_SOLAR] ? unset : meteradapter_have_solar() ? tr("binnen", "in") : wait);
-    int wa = water_source() == WATER_SRC_ADAPTER;
-    ck_set(CK_WATER, g_ck_set[CK_WATER] && wa, !g_ck_set[CK_WATER] ? unset : wa ? tr("binnen", "in") : wait);
-    ck_set(CK_HEAT, 0, g_ck_set[CK_HEAT] ? tr("ingesteld", "set") : unset);
-    const char * other = NULL;
-    if (!g_ck_asked && g_ck_set[CK_ELEC] && g_ck_set[CK_GAS] && in_e && in_g && settings_meters_adapter_offer(&other)) {
-        g_ck_asked = 1;
-        char t[160], keep[64];
-        snprintf(t, sizeof t, tr("Stroom en gas komen nu van %s.\nDe Toon-adapter leest ze nu ook.",
-                                 "Power and gas now come from %s.\nThe Toon adapter reads them now too."), other);
-        snprintf(keep, sizeof keep, tr("Blijf bij %s", "Stay with %s"), other);
-        ui_form_dialog(scr_root, tr("Toon-adapter voor alles gebruiken?", "Use the Toon adapter for everything?"), t,
-                       keep, tr("Toon-adapter voor alles", "Toon adapter for all"), 0, on_ck_adapter, NULL);
-    }
-}
-
 static int g_launched;           /* opened for one flow from Aansluitingen: back there when it ends */
 static void (*g_done)(void);  /* the caller, when a launched flow ends */
 static void call_done(void) { void (*d)(void) = g_done; g_done = NULL; if (d) d(); }
@@ -689,14 +790,23 @@ static void flow_set(int f) {
         lv_async_call(pop_async, NULL);   /* not from inside the button's own event */
     }
     g_flow = f;
-    if (ov_status) lv_obj_set_style_text_font(ov_status, SF(18), 0);   /* the check list makes it smaller */
-    if (g_kb) { lv_obj_add_flag(g_kb, LV_OBJ_FLAG_HIDDEN); lv_keyboard_set_textarea(g_kb, NULL); }
-    /* the pulse step has a two-line explanation above its rows */
-    if (ov_rows) lv_obj_align(ov_rows, LV_ALIGN_TOP_LEFT, 0, f == F_CFG_PULSE ? SY(120) : SY(84));
+    /* the window "Ingangen instellen" stays under the "Opslaan..." popup; every other flow takes it away */
+    if (f != F_CFG_EDIT && f != F_CFG_SAVING && f != F_CFG_PSAVING && f != F_CFG_LOADING) cfg_hide();
+    if (f == F_CFG_EDIT) { cfg_show(1); return; }
+    if (f == F_CFG_LOADING) {
+        g_conf_seq0 = -1; g_caps_seq0 = -1;
+        { ma_sensconf_t sc; ma_get_sensor_config(&sc); g_conf_seq0 = sc.seq;
+          ma_caps_t cp; ma_get_caps(&cp); g_caps_seq0 = cp.seq; }
+        ma_request_caps(g_uuid);           /* first: the own driver takes the adapter from it */
+        ma_request_sensor_config();
+        g_busy_since = time(NULL);
+        cfg_loading();
+        return;
+    }
     if (f == F_NONE) { lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_clear_flag(ov, LV_OBJ_FLAG_HIDDEN);
     ui_page_raise_header(scr_root);       /* the X over the popup: close_hook stops a running flow (the X always closes) */
-    ov_size(f == F_CFG_LOADING || f == F_CFG_EDIT || f == F_CFG_SAVING || f == F_CFG_PULSE || f == F_CFG_PSAVING);
+    ov_size(0);
     /* the "do it" button is red where it removes (Verwijderen, Geforceerd), else green; the middle one
      * ("Niet bij de hand", "Geforceerd") is then the secondary blue */
     int rem = ((f == F_REM_INTRO || f == F_REM_RESULT) && g_uuid[0]) || f == F_FORCE_CONFIRM;   /* overnemen (no uuid): green */
@@ -704,7 +814,6 @@ static void flow_set(int f) {
     lv_obj_set_style_bg_color(ov_btn[1], lv_color_hex(rem ? 0x2a4060 : UI_BAD_BG), 0);
     /* opened for one flow from Aansluitingen: the page behind is not the one the user came from, keep it dark */
     lv_obj_set_style_bg_opa(ov, g_launched ? LV_OPA_90 : LV_OPA_70, 0);
-    lv_obj_add_flag(ov_rows, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(ov_body, LV_OBJ_FLAG_HIDDEN);
     const char * T_ADD = tr("Meteradapter toevoegen", "Add meter adapter");
     const char * T_REM = tr("Meteradapter verwijderen", "Remove meter adapter");
@@ -835,37 +944,10 @@ static void flow_set(int f) {
                           "Try again later, or set the meters with the original Toon software."), NULL, 0);
         ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
         break;
-    case F_CFG_LOADING:
-        g_conf_seq0 = -1; g_caps_seq0 = -1;
-        { ma_sensconf_t sc; ma_get_sensor_config(&sc); g_conf_seq0 = sc.seq;
-          ma_caps_t cp; ma_get_caps(&cp); g_caps_seq0 = cp.seq; }
-        ma_request_caps(g_uuid);           /* first: the own driver takes the adapter from it */
-        ma_request_sensor_config();
-        g_busy_since = time(NULL);
-        ov_text(T_CFG, NULL, tr("Gegevens ophalen...", "Fetching settings..."), UI_AMBER);
-        ov_buttons(NULL, NULL, tr("Terug", "Back"));
-        break;
-    case F_CFG_EDIT:
-        snprintf(buf, sizeof buf, tr("Welke meters leest %s uit?", "Which meters does %s read?"),
-                 g_name[0] ? g_name : tr("deze meteradapter", "this meter adapter"));
-        ov_text(T_CFG, buf, NULL, 0);
-        lv_obj_clear_flag(ov_rows, LV_OBJ_FLAG_HIDDEN);
-        build_editor();
-        ov_buttons(tr("Opslaan", "Save"), NULL, tr("Terug", "Back"));
-        break;
     case F_CFG_SAVING:
     case F_CFG_PSAVING:
         ov_text(T_CFG, NULL, tr("Opslaan...", "Saving..."), UI_AMBER);
         ov_buttons(NULL, NULL, NULL);
-        break;
-    case F_CFG_PULSE:
-        ov_text(T_CFG, tr("Hoeveel pulsen geeft de meter? Dit staat op de meter of de pulssensor "
-                          "(bijv. 1000 imp/kWh, of bij een draaischijfmeter C = 600 omw/kWh).",
-                          "How many pulses does the meter give? It is printed on the meter or the "
-                          "pulse sensor (e.g. 1000 imp/kWh, or C = 600 rev/kWh on a disc meter)."), NULL, 0);
-        lv_obj_clear_flag(ov_rows, LV_OBJ_FLAG_HIDDEN);
-        build_pulse_editor();
-        ov_buttons(tr("Opslaan", "Save"), NULL, tr("Overslaan", "Skip"));
         break;
     default: break;
     }
@@ -905,27 +987,8 @@ static void on_ov_btn(lv_event_t * e) {
             flow_set(F_REM_VERIFY);
         } else flow_set(F_NONE);
         break;
-    case F_CFG_EDIT:
-        if (i == 0) {
-            const char * err = editor_apply();
-            if (err) { lv_label_set_text(ov_status, err); lv_obj_set_style_text_color(ov_status, lv_color_hex(UI_BAD), 0); break; }
-            int seq, ok; ma_get_set_result(&seq, &ok); g_set_seq0 = seq;
-            g_busy_since = time(NULL);
-            flow_set(F_CFG_SAVING);
-            if (ma_set_sensor_config(&g_conf) != 0) {
-                ov_text(tr("Ingangen instellen", "Set up inputs"), NULL, tr("Versturen mislukt", "Sending failed"), UI_BAD);
-                g_flow = F_CFG_RESULT; ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
-            }
-        } else flow_set(F_NONE);
-        break;
-    case F_CFG_PULSE:
-        if (g_kb) { lv_obj_add_flag(g_kb, LV_OBJ_FLAG_HIDDEN); lv_keyboard_set_textarea(g_kb, NULL); }
-        if (i == 0) {
-            const char * err = pulse_apply();
-            if (err) { lv_label_set_text(ov_status, err); lv_obj_set_style_text_color(ov_status, lv_color_hex(UI_BAD), 0); break; }
-            g_busy_since = time(NULL);
-            flow_set(F_CFG_PSAVING);
-        } else flow_set(F_NONE);
+    case F_CFG_RESULT:                       /* a failed save: back to the window, else the flow ends */
+        if (cfg && !lv_obj_has_flag(cfg, LV_OBJ_FLAG_HIDDEN)) cfg_show(0); else flow_set(F_NONE);
         break;
     default:
         flow_set(F_NONE);
@@ -979,8 +1042,8 @@ static void tick(lv_timer_t * t) {
         }
     }
 
-    if (g_flow == F_CFG_CHECK) check_tick();
-    if (g_flow == F_CFG_LOADING) {
+    if (g_flow == F_CFG_EDIT) cfg_tick();
+    if (g_flow == F_CFG_LOADING && !g_load_failed) {
         ma_sensconf_t sc; ma_get_sensor_config(&sc);
         ma_get_caps(&g_caps);
         int have_conf = sc.seq != g_conf_seq0, have_caps = g_caps.seq != g_caps_seq0;
@@ -992,17 +1055,20 @@ static void tick(lv_timer_t * t) {
             g_conf = sc;
             flow_set(F_CFG_EDIT);
         } else if (time(NULL) - g_busy_since > (own ? 25 : 10)) {   /* own: it may read the adapter first */
-            ov_text(tr("Ingangen instellen", "Set up inputs"), NULL,
-                    tr("Geen antwoord van de meteradapter-driver.", "No answer from the meter adapter driver."), UI_BAD);
-            g_flow = F_CFG_RESULT; ov_buttons(NULL, NULL, tr("Sluiten", "Close"));
+            g_load_failed = 1;
+            lv_label_set_text(cfg_load, tr("Geen antwoord van de meteradapter-driver.", "No answer from the meter adapter driver."));
+            lv_obj_set_style_text_color(cfg_load, lv_color_hex(UI_BAD), 0);
         }
     } else if (g_flow == F_CFG_SAVING) {
         int seq, ok; ma_get_set_result(&seq, &ok);
         /* the own driver writes and reads back each parameter: seconds */
         if (seq != g_set_seq0 || time(NULL) - g_busy_since > (zwave_own_driver() ? 50 : 10)) {
             int done = seq != g_set_seq0 && ok;
-            if (done && pulse_rows_wanted()) { flow_set(F_CFG_PULSE); return; }   /* analog: pulses next */
-            if (done) { check_show(); return; }
+            if (done) {                                  /* the choices are in: now the pulses of the analog rows */
+                if (send_pulses()) { g_busy_since = time(NULL); flow_set(F_CFG_PSAVING); }
+                else finish_save();
+                return;
+            }
             ov_text(tr("Ingangen instellen", "Set up inputs"),
                     done ? tr("Opgeslagen. Het kan een paar minuten duren voor het verbruik binnenkomt.",
                               "Saved. It can take a few minutes before usage comes in.") : NULL,
@@ -1018,7 +1084,7 @@ static void tick(lv_timer_t * t) {
         if (got >= g_mc_sent || time(NULL) - g_busy_since > (zwave_own_driver() ? 50 : 10)) {
             int all = got >= g_mc_sent && ok;
             ma_subscribe();                          /* fresh usageDevicesInfo with the new values */
-            if (all) { check_show(); return; }
+            if (all) { finish_save(); return; }
             ov_text(tr("Ingangen instellen", "Set up inputs"),
                     all ? tr("Opgeslagen. Het kan een paar minuten duren voor het verbruik binnenkomt.",
                              "Saved. It can take a few minutes before usage comes in.")
@@ -1034,6 +1100,20 @@ static void tick(lv_timer_t * t) {
 #ifdef SIM
 /* The sim test: the flow on show (F_*, 0 = none) and a tap on "Terug" (ends it). */
 int  screen_meteradapters_sim_flow(void) { return g_flow; }
+/* ingangtest: the parts of the window "Ingangen instellen" (what: 0 choice buttons of resource r, 1 live text, 2 pulse
+ * text, 3 pencil, 4 Opslaan, 5 Terug, 6 status line, 7 number pad page, 8 its number, 9 the window, 10 its units,
+ * 11 its message, 12 its keys, 13 Klaar). Resource r: 0 Stroom, 1 Gas, 2 Warmte, 3 Zon, 4 Water. */
+lv_obj_t * screen_meteradapters_sim_obj(int what, int r) {
+    if (r < 0 || r >= NRES) r = 0;
+    switch (what) {
+    case 0: return g_bm[r];     case 1: return g_cr_live[r]; case 2: return g_cr_pul[r]; case 3: return g_cr_pen[r];
+    case 4: return cfg_save;    case 5: return cfg_back;     case 6: return cfg_status;   case 7: return cfg_pe;
+    case 8: return pe_ta;       case 9: return cfg;          case 10: return pe_unit;     case 11: return pe_err;
+    case 12: return pe_kp;      case 13: return pe_ok;
+    case 14: return ov;         case 15: return cfg_load;
+    }
+    return NULL;
+}
 void screen_meteradapters_sim_back(void) { flow_set(F_NONE); }
 /* Headless sim: BoxTalk can't send, so jump straight to the pulse step for
  * adapter `uuid` with the (mocked) sensor configuration. */
@@ -1041,7 +1121,7 @@ void screen_meteradapters_sim_pulse(const char * uuid) {
     snprintf(g_uuid, sizeof g_uuid, "%s", uuid);
     snprintf(g_name, sizeof g_name, "Meetmodule 1");
     ma_get_sensor_config(&g_conf);
-    flow_set(F_CFG_PULSE);
+    flow_set(F_CFG_EDIT);
 }
 #endif
 
@@ -1093,6 +1173,7 @@ lv_obj_t * screen_meteradapters_create(void) {
 
     ui_page_t pg = ui_page_create(tr("Meteradapters", "Meter adapters"), 0);
     scr_root = pg.root;
+    g_pg = pg;
     ui_page_set_on_close(&pg, close_hook, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED, NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);
@@ -1116,6 +1197,45 @@ lv_obj_t * screen_meteradapters_create(void) {
     lv_obj_t * rst = mk_btn(scr_root, tr("Adapter overnemen", "Take over adapter"), 0x2a4060, on_reset, NULL, NULL);
     lv_obj_set_width(rst, SX(260));
     lv_obj_align(rst, LV_ALIGN_BOTTOM_LEFT, SX(362), SY(-18));
+
+    /* the window "Ingangen instellen": under the header, over the list, under the popups */
+    cfg = lv_obj_create(scr_root);
+    lv_obj_remove_style_all(cfg);
+    lv_obj_set_size(cfg, DISP_HOR, DISP_VER - SY(70));
+    lv_obj_set_pos(cfg, 0, SY(70));
+    lv_obj_set_style_bg_color(cfg, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(cfg, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(cfg, LV_OBJ_FLAG_SCROLLABLE);
+    cfg_card = lv_obj_create(cfg);
+    lv_obj_set_size(cfg_card, SX(992), SY(380));
+    lv_obj_set_pos(cfg_card, SX(16), SY(6));
+    lv_obj_set_style_bg_color(cfg_card, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_width(cfg_card, settings.home_light_mode ? 1 : 0, 0);
+    lv_obj_set_style_border_color(cfg_card, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_radius(cfg_card, 14, 0);
+    lv_obj_set_style_pad_all(cfg_card, 0, 0);
+    lv_obj_clear_flag(cfg_card, LV_OBJ_FLAG_SCROLLABLE);
+    cfg_status = lv_label_create(cfg);
+    lv_obj_set_width(cfg_status, SX(960));
+    lv_label_set_long_mode(cfg_status, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(cfg_status, SF(14), 0);
+    cfg_back = ui_form_button(cfg, tr("Terug", "Back"), 200, 0, on_cfg_back, NULL);
+    lv_obj_align(cfg_back, LV_ALIGN_BOTTOM_LEFT, SX(16), -SY(12));
+    cfg_load = lv_label_create(cfg);
+    lv_obj_set_style_text_font(cfg_load, SF(16), 0);
+    lv_label_set_text(cfg_load, "");
+    lv_obj_align(cfg_load, LV_ALIGN_BOTTOM_LEFT, SX(16 + 200 + 20), -SY(12 + 16));
+    lv_obj_add_flag(cfg_load, LV_OBJ_FLAG_HIDDEN);
+    cfg_save = ui_form_button(cfg, tr("Opslaan", "Save"), 200, UI_FORM_BTN_DO, on_cfg_save, NULL);
+    lv_obj_align(cfg_save, LV_ALIGN_BOTTOM_RIGHT, -SX(16), -SY(12));
+    cfg_pe = lv_obj_create(cfg);                         /* the number pad of the pulses */
+    lv_obj_remove_style_all(cfg_pe);
+    lv_obj_set_size(cfg_pe, DISP_HOR, DISP_VER - SY(70));
+    lv_obj_set_style_bg_color(cfg_pe, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(cfg_pe, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(cfg_pe, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(cfg_pe, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(cfg, LV_OBJ_FLAG_HIDDEN);
 
     /* overlay for the flows */
     ov = lv_obj_create(scr_root);
@@ -1144,11 +1264,6 @@ lv_obj_t * screen_meteradapters_create(void) {
     lv_obj_set_size(ov_body, DISP_HOR - SX(130), SY(220));
     lv_obj_clear_flag(ov_body, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_align(ov_body, LV_ALIGN_TOP_LEFT, 0, SY(50));
-    ov_rows = lv_obj_create(card);
-    lv_obj_remove_style_all(ov_rows);
-    lv_obj_set_size(ov_rows, DISP_HOR - SX(130), SY(292));   /* up to 5 meter rows (water: own driver, v4) */
-    lv_obj_align(ov_rows, LV_ALIGN_TOP_LEFT, 0, SY(84));
-    lv_obj_clear_flag(ov_rows, LV_OBJ_FLAG_SCROLLABLE);
     ov_status = lv_label_create(card);
     lv_obj_set_style_text_font(ov_status, SF(18), 0);
     lv_obj_set_width(ov_status, DISP_HOR - SX(130));
@@ -1162,14 +1277,6 @@ lv_obj_t * screen_meteradapters_create(void) {
     lv_obj_align(ov_btn[0], LV_ALIGN_BOTTOM_RIGHT, 0, 0);
     lv_obj_align(ov_btn[1], LV_ALIGN_BOTTOM_RIGHT, -SX(280), 0);
     lv_obj_align(ov_btn[2], LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    /* number pad for the pulse step (shown while a value field is active) */
-    g_kb = lv_keyboard_create(ov);
-    lv_keyboard_set_mode(g_kb, LV_KEYBOARD_MODE_NUMBER);
-    lv_obj_set_size(g_kb, DISP_HOR, DISP_VER / 2);
-    lv_obj_align(g_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_add_event_cb(g_kb, on_kb, LV_EVENT_READY, NULL);
-    lv_obj_add_event_cb(g_kb, on_kb, LV_EVENT_CANCEL, NULL);
-    lv_obj_add_flag(g_kb, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(ov, LV_OBJ_FLAG_HIDDEN);
 
     g_info_seq = -1;
