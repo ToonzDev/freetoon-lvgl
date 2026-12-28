@@ -1270,3 +1270,12 @@
 - **The room of the Hue tile** then needs another place: a long press on the Hue tile, or a choice in Instellingen > Tegels. Existing choices (`hue_tile_group`) must stay as they are.
 - **Also**: update the manual, section 8 (it names lamps and plugs, not Hue rooms and zones, and still says "Verlichting-tegel" at the Bliksem-knop; that button also disappears with a Slimme stekker tile).
 - **Status**: open.
+
+### 149. ReToon: no CO2 / TVOC in Binnenklimaat, and the air-quality word is not shown
+- **Report** (forum user, 2026-12-28): CO2 and TVOC no longer come through on a Toon 2, Binnenklimaat shows no values. Asked whether that Toon runs ReToon or the original software.
+- **Original software**: works. The air history (`freetoon_airhist.bin`) of .18 has values up to 17 December and of .16 up to 24 December, the days they went to ReToon; boxtalk.c / sensors.c did not change for this from 1.0.46 to 1.0.49.
+- **ReToon, on purpose**: its docs/status.md lists "Air quality in ppm (eCO2/TVOC): the sensor gives a relative value only". The sensor is a CCS801 (heated metal-oxide gas sensor), read by the Cortex-M4; toon-m4d turns the resistance into a word (good / fair / moderate / poor) against the cleanest air of the last 24 hours, on `retoon/voc`. retoon_bridge.c stores it (`toon_state.voc_quality`, `voc_index`); nothing shows it.
+- **Found in the ReToon source**: `sensor_log2r()` in toon-m4d.c keeps the resistance at 1.6 MOhm above 2.93 V, which is raw 3636 of 4095. Our two Toon 2s read raw 4025-4059 all the time, so always the cap: index 0, "good". .16's stored history (config/air-quality) counts 11,226 minutes (old ones weigh less, so in fact more), all in the first bin, and all 24 hourly maxima are exactly the cap. The word can never change there. On the original software the same sensor did vary (.16: 446-617 ppm). A cold sensor has a very high resistance, so the heater (PWM5) or the moment of sampling is the first suspect; not proven.
+- **Next**: Igor's answer. Showing the word now would always say "Goed", so not before the reading moves. Then: on ReToon the word in the Binnenklimaat tile, the dim block and the dim line instead of "CO2 --  TVOC --" ("warmup" = "Meten..."), and leave out CO2 / TVOC where nothing delivers them.
+- **Done**: the ReToon manual and the tile list in the manual say that CO2 and TVOC are not there on ReToon (2026-12-28).
+- **Status**: open, waiting for Igor.

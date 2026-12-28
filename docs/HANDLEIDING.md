@@ -157,7 +157,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 | Energie, Water, Ventilatie, Familie, Afval | Zoals op het standaard beginscherm |
 | Apparaten | Tot 8 apparaten uit elk systeem: lampen en stekkers met aan/uit (en schuifjes waar ze passen), Homey flows en Home Assistant-scènes met een knop **START** (heette eerder Verlichting) |
 | Slimme stekker | Een Z-Wave- of HomeWizard-stekker aan/uit met vermogen |
-| Binnenklimaat | Luchtvochtigheid, CO2 en TVOC (alleen Toon 2) |
+| Binnenklimaat | Luchtvochtigheid, CO2 en TVOC (alleen Toon 2; op ReToon alleen de luchtvochtigheid) |
 | Klok Studio | Een analoge klok met een wijzerplaat naar keuze |
 | Homey flows | Knoppen die een Homey-flow starten |
 | WiFi QR | QR-code waarmee bezoek op je (gast)WiFi komt |

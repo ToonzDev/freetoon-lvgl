@@ -63,7 +63,8 @@ ReToon staat **naast** de originele software. Er wordt niets van de originele so
   - **Ketel via Toon** (de ketel aan een andere Toon);
   - **OT Bridge** en de knop **Test** voor de keteladapter bij Adapters;
   - de **bootkiezer** en **Naar standaard qt-gui**;
-  - **Verbreken** in het WiFi-scherm (verbinden met een ander netwerk kan wel).
+  - **Verbreken** in het WiFi-scherm (verbinden met een ander netwerk kan wel);
+  - **CO2 en TVOC** van de Toon 2 zelf. ReToon geeft daar geen waarden voor, dus in **Binnenklimaat** en op het dimscherm staan streepjes. De luchtvochtigheid werkt wel. Heb je een eigen CO2-sensor, dan kun je die waarde via MQTT naar de Toon sturen, zie [SENSOR-INPUT.md](SENSOR-INPUT.md).
 - **De meteradapter** stel je in via **Instellingen → Adapters → Beheren**, zoals je gewend bent. FreeToon herkent welk model meteradapter je hebt en biedt alleen aan wat dat model kan. Een **watermeter** op de meteradapter kan alleen met het nieuwste model. Zolang FreeToon het model nog niet kent, kun je de instellingen alleen bekijken.
 - **De statistieken** komen uit FreeToon's eigen opslag. Bij de overstap zet FreeToon je hele geschiedenis daarin over. Daarna houdt FreeToon alles zelf bij: stroom, gas, teruglevering, zon, water, de CV-druk en je stekkers. De **branduren van de ketel** worden op ReToon niet bijgehouden.
 - **Z-Wave** doet FreeToon zelf, met een eigen programma. Gebruik je in ReToon de Z-Wave-koppeling met Home Assistant (Z-Wave JS)? Dan neemt FreeToon de Z-Wave-chip over zolang FreeToon draait. Z-Wave JS werkt dan niet. Zie [Vragen](#vragen).
@@ -195,6 +196,7 @@ FreeToon werkt dan alleen zijn eigen bestanden bij en herstart. ReToon zelf en d
 - **Tweede Toon (clientmodus):** werkt, maar is nog maar op één Toon getest, met een master die FreeToon draait.
 - **Ketel via Toon:** niet op ReToon.
 - **Ketel-log:** niet op ReToon.
+- **CO2 en TVOC (Toon 2):** niet op ReToon, alleen de luchtvochtigheid.
 - **Branduren van de ketel:** worden op ReToon niet bijgehouden.
 - **Z-Wave JS (Home Assistant) en FreeToon** kunnen de Z-Wave-chip niet tegelijk gebruiken.
 - **Een enkele Marketplace-app** die zijn gegevens via de Eneco-software doorgeeft, toont op ReToon niets.
