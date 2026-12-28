@@ -60,6 +60,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <netdb.h>
+#include <strings.h>
 
 /* ===================================================================== */
 /* configuration                                                         */
@@ -70,8 +71,11 @@ static char g_otgw_host[128] = "192.168.99.21";
                                      and actually injects them on the OT wire.
                                      /api/v0/otgw/command on port 80 returns
                                      "Status:0" but never reaches the PIC. */
-#define OTMON_PATH      "/api/v1/otgw/otmonitor"
-#define OTGW_CMD_PATH   "/api/v0/otgw/command"
+/* OTGW-firmware 1.2.0 and later answers /api/v2 only (v0 / v1: HTTP 410); older firmware has no v2. poll_otgw()
+ * asks the generation that worked last and tries the others when the answer holds no otmonitor. */
+static const char * const OTMON_PATHS[3] = { "/api/v2/otgw/otmonitor", "/api/v1/otgw/otmonitor", "/api/v0/otgw/otmonitor" };
+static const char * const OTGW_CMD_PATHS[3] = { "/api/v2/otgw/commands", "/api/v1/otgw/command", "/api/v0/otgw/command" };
+static int g_otmon_gen = 0;           /* index in the two tables: 0 = v2 */
 #define POLL_INTERVAL_S 2
 #define LOGFILE         "/var/volatile/tmp/quby_bridge.log"
 #define PTY_LINK        "/tmp/quby_pty"          /* symlink target in passive/bench */
@@ -272,7 +276,7 @@ static int http_post_json(const char *host, int port, const char *path,
 static void send_otgw_command(const char *cmd) {
     char body[160];
     snprintf(body, sizeof(body), "{\"command\":\"%s\"}", cmd);
-    if (http_post_json(g_otgw_host, OTGW_PORT, OTGW_CMD_PATH, body) != 0)
+    if (http_post_json(g_otgw_host, OTGW_PORT, OTGW_CMD_PATHS[g_otmon_gen], body) != 0)
         logmsg("otgw command send failed: %s", cmd);
 }
 
@@ -342,11 +346,7 @@ static void forward_write_to_otgw(uint8_t did, uint8_t hi, uint8_t lo) {
 /* ===================================================================== */
 /* Extract the value (as string) for a given field name from otmonitor    */
 /* response. Returns 0 on success, -1 if not found.                       */
-static int otm_find(const char *json, const char *name, char *out, size_t outsz) {
-    char needle[64];
-    snprintf(needle, sizeof(needle), "\"name\": \"%s\"", name);
-    const char *p = strstr(json, needle);
-    if (!p) return -1;
+static int otm_value_at(const char *p, char *out, size_t outsz) {     /* p: just after the key; finds the "value": */
     p = strstr(p, "\"value\":");
     if (!p) return -1;
     p += 8;
@@ -356,20 +356,48 @@ static int otm_find(const char *json, const char *name, char *out, size_t outsz)
         size_t i = 0;
         while (*p && *p != '"' && i + 1 < outsz) out[i++] = *p++;
         out[i] = 0;
-    } else {                   /* numeric */
+    } else {                   /* numeric, true, false */
         size_t i = 0;
-        while (*p && (*p == '.' || *p == '-' || (*p >= '0' && *p <= '9')) && i + 1 < outsz)
+        while (*p && *p != ',' && *p != '}' && *p != ' ' && *p != '\n' && i + 1 < outsz)
             out[i++] = *p++;
         out[i] = 0;
     }
     return 0;
 }
 
+static int otm_find1(const char *json, const char *name, char *out, size_t outsz) {
+    char needle[64];
+    /* v2: "name": {"value": ..}   (an object per field) */
+    snprintf(needle, sizeof(needle), "\"%s\"", name);
+    for (const char *p = json; (p = strstr(p, needle)) != NULL; p += strlen(needle)) {
+        const char *q = p + strlen(needle);
+        while (*q == ' ') q++;
+        if (*q != ':') continue;
+        q++;
+        while (*q == ' ' || *q == '\n') q++;
+        if (*q == '{') return otm_value_at(q, out, outsz);
+    }
+    /* v0 / v1: {"name": "name", "value": ..} */
+    snprintf(needle, sizeof(needle), "\"name\": \"%s\"", name);
+    const char *p = strstr(json, needle);
+    if (!p) { snprintf(needle, sizeof(needle), "\"name\":\"%s\"", name); p = strstr(json, needle); }
+    if (!p) return -1;
+    return otm_value_at(p, out, outsz);
+}
+
+/* The modulation level is spelled relmodlvl in one firmware generation and relmodlevel in another. */
+static int otm_find(const char *json, const char *name, char *out, size_t outsz) {
+    if (otm_find1(json, name, out, outsz) == 0) return 0;
+    if (!strcmp(name, "relmodlvl"))   return otm_find1(json, "relmodlevel", out, outsz);
+    if (!strcmp(name, "relmodlevel")) return otm_find1(json, "relmodlvl", out, outsz);
+    return -1;
+}
+
 static int otm_bool(const char *json, const char *name) {
     char v[32];
     if (otm_find(json, name, v, sizeof(v)) != 0) return -1;
-    return (strcmp(v, "On") == 0 || strcmp(v, "true") == 0
-            || strcmp(v, "1") == 0) ? 1 : 0;
+    return (strcasecmp(v, "on") == 0 || strcasecmp(v, "true") == 0
+            || strcmp(v, "1") == 0) ? 1 : 0;          /* "On" (v0, v1) and "ON" (v2) */
 }
 
 /* OpenTherm f8.8 encoder — fixed-point with 8 fractional bits */
@@ -666,9 +694,22 @@ static void publish_to_boxtalk(void) {
 }
 
 static void poll_otgw(void) {
-    if (http_get(g_otgw_host, OTGW_PORT, OTMON_PATH,
-                 g_otm_json, sizeof(g_otm_json)) <= 0) {
-        logmsg("otmonitor GET failed");
+    int got = -1, tries = 0;
+    for (int k = 0; k < 3; k++) {
+        int gen = (g_otmon_gen + k) % 3;
+        got = http_get(g_otgw_host, OTGW_PORT, OTMON_PATHS[gen], g_otm_json, sizeof(g_otm_json));
+        if (got <= 0) break;                         /* no answer: not a version problem */
+        tries++;
+        if (strstr(g_otm_json, "\"otmonitor\"")) {   /* a 410 / 404 answer has no otmonitor in it */
+            if (gen != g_otmon_gen) logmsg("otgw API generation v%d", 2 - gen);
+            g_otmon_gen = gen;
+            break;
+        }
+        got = -1;
+    }
+    if (got <= 0) {
+        logmsg(tries ? "otmonitor: the gateway answers, but no API generation (v2, v1, v0) gives one"
+                     : "otmonitor GET failed");
         return;
     }
     int updated = 0;

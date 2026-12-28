@@ -14,7 +14,7 @@
 #define _GNU_SOURCE
 #include "boxtalk.h"          /* toon_state */
 #include "settings.h"
-#include "http.h"
+#include "otgw_api.h"
 #include "platform.h"         /* platform_is_retoon */
 #include <pthread.h>
 #include <stdio.h>
@@ -22,59 +22,32 @@
 #include <string.h>
 #include <unistd.h>
 
-/* otmonitor is an array of {"name":..,"value":..,..} objects. Find the object
- * for `name` and copy its value. Tolerant of "k": v and "k" : v spacing. */
-static int otmon_val(const char * body, const char * name, char * out, size_t osz) {
-    char needle[64];
-    snprintf(needle, sizeof needle, "\"%s\"", name);
-    const char * p = strstr(body, needle);
-    if (!p) return 0;
-    p = strstr(p, "\"value\"");
-    if (!p) return 0;
-    p = strchr(p, ':');
-    if (!p) return 0;
-    p++;
-    while (*p == ' ' || *p == '"') p++;
-    size_t n = 0;
-    while (*p && *p != '"' && *p != ',' && *p != '}' && n + 1 < osz) out[n++] = *p++;
-    out[n] = 0;
-    return n > 0;
-}
-
 static void poll_otgw(void) {
     if (!settings.otgw_host[0]) return;
-    char url[160];
-    snprintf(url, sizeof url, "http://%s/api/v1/otgw/otmonitor", settings.otgw_host);
-    static char body[16384];
-    if (http_fetch(url, body, sizeof body) != 0) return;
+    static otgw_snap_t snap;                       /* v2, v1 or v0: otgw_api.c reads whichever the firmware speaks */
+    static int logged_api = -1;
+    int rc = otgw_fetch(settings.otgw_host, &snap);
+    if (rc != OTGW_OK) {
+        if (rc == OTGW_NO_API) fprintf(stderr, "[otgw] %s answers, but not with an otmonitor (API v2, v1 and v0 tried)\n", settings.otgw_host);
+        return;
+    }
+    if (snap.api != logged_api) { logged_api = snap.api; fprintf(stderr, "[otgw] using API v%d (%d fields)\n", snap.api, snap.n); }
 
-    char v[32];
+    float f;
     /* Boiler flow (supply) water temp — OT ID 25. happ doesn't surface this in
      * off mode; OTGW does. (boxtalk.h: boiler_out_temp = flow, boiler_in_temp = return) */
-    if (otmon_val(body, "boilertemperature", v, sizeof v)) {
-        float f = (float)atof(v);
-        if (f > 0) toon_state.boiler_out_temp = f;
-    }
+    if (otgw_num(&snap, "boilertemperature", &f) && f > 0) toon_state.boiler_out_temp = f;
     /* Return water temp — OT ID 28 (often 0: many boilers don't report it). */
-    if (otmon_val(body, "returnwatertemperature", v, sizeof v)) {
-        float f = (float)atof(v);
-        if (f > 0) toon_state.boiler_in_temp = f;
-    }
-    /* Modulation + flame come from the boiler too. */
-    if (otmon_val(body, "relmodlevel", v, sizeof v)) {
-        float f = (float)atof(v);
-        if (f >= 0) toon_state.modulation_level = f;
-    }
-    if (otmon_val(body, "flamestatus", v, sizeof v))
-        toon_state.burner_on = (strcmp(v, "On") == 0);
+    if (otgw_num(&snap, "returnwatertemperature", &f) && f > 0) toon_state.boiler_in_temp = f;
+    /* Modulation + flame come from the boiler too ("On" in v0/v1, "ON" in v2). */
+    if (otgw_num(&snap, "relmodlevel", &f) && f >= 0) toon_state.modulation_level = f;
+    int flame = otgw_on(&snap, "flamestatus");
+    if (flame >= 0) toon_state.burner_on = flame;
     /* Pressure: this is the same OpenTherm value happ_thermstat reports over
      * BoxTalk, so both simply write it (last one wins; they agree). It fills
      * the gap when happ reports nothing, and a live OTGW reading also keeps the
      * value from aging out (boxtalk.c). Implausible values are dropped there. */
-    if (otmon_val(body, "chwaterpressure", v, sizeof v)) {
-        float f = (float)atof(v);
-        if (f > 0.05f) boxtalk_set_water_pressure_live(f);   /* same OT data as happ's */
-    }
+    if (otgw_num(&snap, "chwaterpressure", &f) && f > 0.05f) boxtalk_set_water_pressure_live(f);   /* same OT data as happ's */
 }
 
 static void * otgw_thread(void * arg) {

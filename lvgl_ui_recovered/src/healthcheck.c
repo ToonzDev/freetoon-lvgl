@@ -16,6 +16,7 @@
 #include "healthcheck.h"
 #include "notify.h"
 #include "http.h"
+#include "otgw_api.h"
 #include "settings.h"
 #include "i18n.h"
 #include "inbox.h"
@@ -104,9 +105,10 @@ static int probe_ha(void) {
 }
 static int probe_otgw(void) {
     if (!settings.otgw_host[0]) return -1;
-    char url[160];
-    snprintf(url, sizeof(url), "http://%s/api/v0/settings", settings.otgw_host);
-    return http_alive(url);
+    /* Any generation of the otmonitor answers (v2, v1, v0: otgw_api.c); a gateway that answers but gives no
+     * otmonitor is still there. A 429 means it is busy, so it is there too. */
+    int rc = otgw_fetch(settings.otgw_host, NULL);
+    return rc == OTGW_OFFLINE ? -1 : 0;
 }
 static int probe_buienradar(void) { return http_alive("https://data.buienradar.nl/2.0/feed/json"); }
 static int probe_mqtt(void) {
