@@ -246,9 +246,9 @@ void open_restart_confirm(lv_event_t * e) {
     if (cur_modal) ui_page_raise_header(cur_modal);
 }
 
-/* The former Adapters screen: now the Aansluitingen window (settings_otbridge.c). */
+/* The former Adapters screen: the meter adapters are in Stroom en gas now (settings_meters.c). */
 void open_adapters(lv_event_t * e) {
-    open_connections_modal(e);
+    open_meters_modal(e);
 }
 
 /* On-device Domoticz config — host/user/enable can now be set on the Toon

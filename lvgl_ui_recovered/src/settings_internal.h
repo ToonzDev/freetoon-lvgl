@@ -54,9 +54,6 @@ void on_snd_test(lv_event_t * e);
 /* ---- settings_telegram.c: Telegram bot ---- */
 void open_telegram_modal(lv_event_t * e);
 
-/* ---- settings_otbridge.c: Aansluitingen (the meter adapters) ---- */
-void open_connections_modal(lv_event_t * e);       /* Aansluitingen */
-
 /* ---- settings_ketel.c: Ketel (tabs Verbinding, Regeling, Comfort) ---- */
 void open_ketel_modal(lv_event_t * e);
 void open_ketel_modal_tab(int tab);                /* 0 Verbinding, 1 Regeling, 2 Comfort */
@@ -64,7 +61,6 @@ int  settings_ketel_otgw_running(void);            /* 1 while the Toon talks to 
 #ifdef SIM
 lv_obj_t * settings_ketel_sim_obj(int which);      /* the controls of tab Verbinding, for the sim tests */
 void settings_ketel_sim_tab(int i);
-lv_obj_t * settings_conn_sim_obj(int which);       /* the controls of Aansluitingen (the meter list) */
 lv_obj_t * settings_heat_sim_obj(int which);       /* the controls of Regeling and Comfort */
 #endif
 

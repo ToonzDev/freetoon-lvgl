@@ -2040,7 +2040,7 @@ SIM_WIN(open_ketel_modal)         SIM_WIN(open_vent_homey_modal)
 SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_meters_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
-SIM_WIN(open_connections_modal)    SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
+SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
 /* The Agenda add and edit windows, on top of the Agenda window (as from its buttons). Edit: a link calendar. */
 extern void open_cal_add_modal(lv_event_t * e);
@@ -2483,7 +2483,6 @@ static const sim_screen_t SCREENS[] = {
     { "win_news",         sim_win_open_news_modal,         SCR_WINDOW, NULL },
     { "win_notify",       sim_win_open_notify_modal,       SCR_WINDOW, NULL },
     { "win_sound",        sim_win_open_sound_modal,        SCR_WINDOW, NULL },
-    { "win_connections",  sim_win_open_connections_modal,  SCR_WINDOW, NULL },
     { "win_telegram",     sim_win_open_telegram_modal,     SCR_WINDOW, NULL },
     { "win_tile_slots",   sim_win_open_tile_slots_modal,   SCR_WINDOW, NULL },
     { "win_slot",         sim_win_slot,                    SCR_WINDOW, NULL },
@@ -3688,7 +3687,7 @@ static const char * fo_text(lv_obj_t * ta) { return ta ? lv_textarea_get_text(ta
 static int fo_off(lv_obj_t * o) { return o && (lv_obj_has_state(o, LV_STATE_DISABLED) || ui_form_is_off(o)); }
 
 static int sim_overlaps(lv_obj_t * root, char * what, size_t wn);   /* below, with the Ingangen test */
-/* ---- the window Ketel (settings_ketel.c, settings_heating.c) and Aansluitingen (settings_otbridge.c) ---- */
+/* ---- the window Ketel (settings_ketel.c, settings_heating.c) ---- */
 static lv_obj_t * kt_stepper_value_label(lv_obj_t * st) {    /* the label of a ui_form_stepper: its last child is the value box */
     lv_obj_t * vb = st ? lv_obj_get_child(st, lv_obj_get_child_cnt(st) - 1) : NULL;
     return vb ? lv_obj_get_child(vb, 0) : NULL;
@@ -3901,7 +3900,6 @@ static void ketel_comfort_checks(const char * dir, const char * v) {
 }
 
 static void ketel_checks(const char * dir) {
-    extern lv_obj_t * settings_conn_sim_obj(int which);
     const char * v = "ketel";
     int keep_ot = toon_state.boiler_type;
     snprintf(settings.ot_bridge_mode, sizeof settings.ot_bridge_mode, "off");
@@ -3911,20 +3909,6 @@ static void ketel_checks(const char * dir) {
     ketel_otgw_client_checks(dir, v);
     ketel_comfort_checks(dir, v);
 
-    /* Aansluitingen: the meter adapters only, no tabs */
-    fo_open(open_connections_modal);    fo_layout("aansluitingen");
-    extern int  screen_meteradapters_sim_flow(void);
-    extern void screen_meteradapters_sim_back(void);
-    pump(20);
-    fo_check(!lv_obj_has_flag(settings_conn_sim_obj(10), LV_OBJ_FLAG_HIDDEN), "Aansluitingen: no meter adapter: the window says so", v);
-    lv_obj_t * win = cur_modal, * before = lv_scr_act();
-    lv_event_send(settings_conn_sim_obj(11), LV_EVENT_CLICKED, NULL); pump(5);
-    fo_check(lv_scr_act() != before && screen_meteradapters_sim_flow() != 0 && win && lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN),
-             "Aansluitingen: Adapter resetten shows its popup at once, the window steps aside", v);
-    screen_meteradapters_sim_back(); pump(10);
-    fo_check(lv_scr_act() == before && win && lv_obj_is_valid(win) && !lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN),
-             "Aansluitingen: Terug in the popup comes back to the window", v);
-    screen_settings_close_modals(); pump(10);
     toon_state.boiler_type = keep_ot;
 }
 
@@ -4341,6 +4325,40 @@ static int sim_formstest(const char * dir) {
         unsetenv("SIM_SG_HA_NOELEC");
         settings_meters_sim_data(0);
         screen_settings_close_modals(); pump(20);
+        settings = keep;
+    }
+    {   /* ---- Stroom en gas: the Toon meter adapter's own flows (bin, add / take over) ---- */
+        extern void settings_meters_sim_adapter(void);
+        extern void settings_meters_sim_data(int on);
+        extern void settings_meters_sim_dialog(const char * what);
+        extern int  screen_meteradapters_sim_flow(void);
+        extern void screen_meteradapters_sim_back(void);
+        extern lv_obj_t * screen_meteradapters_sim_obj(int what, int r);
+        extern const char * screen_meteradapters_sim_text(int i);
+        settings_t keep = settings;
+        settings_meters_sim_adapter();
+        settings_meters_sim_data(1);
+        fo_open(open_meters_modal); pump(10);
+        fo_layout("meters, the adapter card"); fo_cut_check("meters, the adapter card");
+        lv_obj_t * win = cur_modal;
+        settings_meters_sim_dialog("adapterdel"); pump(10);
+        fo_check(screen_meteradapters_sim_flow() != 0 && win && lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN),
+                 "meters: the bin of the adapter card opens its remove popup, the window steps aside", "meters");
+        screen_meteradapters_sim_back(); pump(10);
+        fo_check(screen_meteradapters_sim_flow() == 0 && win && lv_obj_is_valid(win) && !lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN),
+                 "meters: Terug in the remove popup comes back to the window", "meters");
+        settings_meters_sim_dialog("adapteradd"); pump(10);
+        {   /* one popup for add and take over: Toevoegen, Overnemen and Terug */
+            lv_obj_t * b0 = screen_meteradapters_sim_obj(16, 0), * b1 = screen_meteradapters_sim_obj(17, 0), * b2 = screen_meteradapters_sim_obj(18, 0);
+            const char * t0 = screen_meteradapters_sim_text(19), * t1 = screen_meteradapters_sim_text(20), * t2 = screen_meteradapters_sim_text(21);
+            fo_check(b0 && b1 && b2 && !lv_obj_has_flag(b0, LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(b1, LV_OBJ_FLAG_HIDDEN) &&
+                     !lv_obj_has_flag(b2, LV_OBJ_FLAG_HIDDEN) &&
+                     !strcmp(t0, tr("Toevoegen", "Add")) && !strcmp(t1, tr("Overnemen", "Take over")) && !strcmp(t2, tr("Terug", "Back")),
+                     "meters: add and take over are one popup with Toevoegen, Overnemen and Terug", "meters");
+        }
+        screen_meteradapters_sim_back(); pump(10);
+        screen_settings_close_modals(); pump(20);
+        settings_meters_sim_data(0);
         settings = keep;
     }
 
@@ -4959,7 +4977,7 @@ static int sim_formstest(const char * dir) {
     /* ---- the other ui_form windows: layout only ---- */
     fo_open(open_domoticz);            fo_layout("domoticz");
     fo_open(open_mqtt_modal);          fo_layout("mqtt");
-    ketel_checks(dir);                 /* the window Ketel (3 tabs) and Aansluitingen (the meter adapters) */
+    ketel_checks(dir);                 /* the window Ketel (3 tabs) */
     screen_settings_close_modals(); pump(10);
     fo_open(open_boiler_remote_modal); fo_layout("boiler");
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_room.ppm", dir); dump_ppm(p); }
@@ -5568,7 +5586,6 @@ static int sim_closetest(const char * only) {
 static const struct { const char * name; const char * why; } k_scroll_ok[] = {
     { "win_formgrid",  "the gallery shows every part, longer than a screen" },
     { "win_web",       "the Toon API block is below the fold" },
-    { "win_connections", "Aansluitingen: a row per adapter" },
     /* not rebuilt on ui_form yet (docs/ui-polish/SETTINGS-PLAN.md steps 4 and 5): off this list when rebuilt */
     { "win_weather",      "not rebuilt yet (step 5)" },
     { "win_mqtt",         "the topic switches run below the fold; to fit in a later step" },
@@ -5869,7 +5886,7 @@ static int sim_dagtest(void) {
  *   1. the tile opens something (a window, a page) and the X brings you back to Settings;
  *   2. in what it opened, every button whose text ends in "..." (the STYLEGUIDE sign for "opens something") opens
  *      something: a popup, a window or a page appears (the screen has more to show than before the tap);
- *   3. the named ways into a flow of another screen: Aansluitingen > Ingangen and Stroom en gas > Ingangen...
+ *   3. the named ways into a flow of another screen: Stroom en gas > Ingangen...
  *      open "Ingangen instellen" of the meter adapter (screen_meteradapters_flow).
  * A button that does nothing in the sim by design goes in nv_known[] with the reason. Exit 1 on a failure. */
 extern int          screen_settings_sim_ntiles(void);
@@ -6057,7 +6074,6 @@ static int sim_navtest(const char * only) {
     }
     {   /* the ways into "Ingangen instellen" of the meter adapter */
         const struct { const char * tile, * button; } ways[] = {
-            { tr("Aansluitingen", "Connections"), tr("Ingangen", "Inputs") },
             { tr("Stroom en gas", "Power and gas"), tr("Ingangen...", "Inputs...") },
         };
         for (size_t w = 0; w < sizeof ways / sizeof ways[0]; w++) {

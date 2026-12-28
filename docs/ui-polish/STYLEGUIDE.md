@@ -481,7 +481,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | A list row without a colour bar and with a grey second column ("Wasmachine\t192.168.1.50"); a free place with the add button | `ui_form_list_add(list, UI_FORM_LIST_NOBAR, ...)`, `ui_form_list_add_slot()` | `ui_form.c` |
 | One standard button placed by the screen itself (list row, block, popup); a too long text is cut with "..." | `ui_form_button()` | `ui_form.c` |
 | A popup for an action that takes time (Z-Wave: add a device, wait for the button, test the connection): title, text, an optional progress bar, one button in the middle (it stops the action) or two (stay / go) | `dlg_open()` in `screen_zwave.c` (to be moved to `ui_form` when a second screen needs it) | `screen_zwave.c` |
-| Status in a popup: dot and one coloured line under the title (busy amber, done green, failed red) | `ui_form_popup_status()` (to build; today each popup draws its own coloured line) | `ui_form.c` |
+| Status in a popup: dot and one coloured line under the title (busy amber, done green, failed red) | drawn by the popup itself: `ov_text()` in `screen_meteradapters.c`, `dlg_status()` in `screen_zwave.c` (a shared part when a third screen needs it) | `screen_meteradapters.c`, `screen_zwave.c` |
 | On / Off of a device as two buttons, the lit one is the state (green Aan, red Uit); never a small switch | `style_choice()` in `screen_zwave.c` | `screen_zwave.c` |
 | A bin button (red, `LV_SYMBOL_TRASH`) instead of the word "Verwijder"; it always asks first | `add_row()` in `screen_zwave.c` | `screen_zwave.c` |
 | A technical id next to a friendly name: a small grey label "ID 5" after the name | `add_row()` in `screen_zwave.c` | `screen_zwave.c` |
