@@ -120,6 +120,8 @@ done
 ALLOW_TH=/dev/null
 [ -f "$HERE/ui_check_allow.txt" ] && ALLOW_TH="$HERE/ui_check_allow.txt"
 grep -v -e '^#' -e '^$' "$ALLOW_TH" | sed -E 's/  +/ /g' > "$OUT/allow_thermo.norm"
+# "Vandaag en morgen" in the popup, for this binary's screen (the steps are in pixels of the Toon)
+case "$BIN" in *sim1*) BOTH=580,34;; *) BOTH=742,42;; esac
 for lang in nl en; do
   for light in 0 1; do
     tag="thermostat-$lang-light$light"
@@ -133,10 +135,12 @@ for lang in nl en; do
     run_th rest A=1 --
     run_th vandaag_als SIM_DAYAS=t5 --
     run_th morgen_als SIM_DAYAS=m6 --
+    run_th beide_als SIM_DAYAS=b3 --
     run_th vakantie SIM_HOLIDAY=3 --
     run_th handmatig SIM_MANUAL=1 --
     run_th popup A=1 -- 336,430
     run_th popup_loopt SIM_DAYAS=m6 -- 336,430
+    run_th popup_beide A=1 -- 336,430 $BOTH
     n=$(wc -l < "$OUT/$tag.txt" | tr -d ' ')
     norm < "$OUT/$tag.txt" | grep -v -x -F -f "$OUT/allow_thermo.norm" > "$OUT/$tag.new" || true
     new=$(wc -l < "$OUT/$tag.new" | tr -d ' ')

@@ -37,7 +37,7 @@ int schedule_program_at(int day, int minute) {
 }
 
 static int fails;
-#define CHECK(c, msg) do { if (!(c)) { printf("FAIL %s (line %d)\n", msg, __LINE__); fails++; } } while (0)
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
 
 static time_t at(int mday, int h, int m) {          /* December 2026: 28 = Monday */
     struct tm tm = {0};
@@ -97,6 +97,22 @@ int main(void) {
     run_to(at(30, 0, 1));
     CHECK(resumes == 1 && !thermo_dayas_set(), "program on Wednesday");
 
+    /* 4. Vandaag en morgen: one run over two days, the program on the third */
+    reset(); now_t = at(28, 10, 0);
+    CHECK(thermo_dayas_start(6, DAYAS_BOTH) == 0 && thermo_dayas_running() && thermo_dayas_tomorrow(), "start both");
+    run_to(at(28, 23, 1));
+    CHECK(holds == 2 && last_hold == 2, "Comfort, then Sleep on day one");
+    run_to(at(29, 0, 1));
+    CHECK(thermo_dayas_running() && !thermo_dayas_tomorrow() && resumes == 0 && holds == 2, "midnight: on, now the last day");
+    run_to(at(29, 12, 0));
+    CHECK(holds == 3 && last_hold == 0, "Comfort at 09:00 on day two");
+    run_to(at(30, 0, 1));
+    CHECK(resumes == 1 && !thermo_dayas_set(), "program after day two");
+    reset(); now_t = at(28, 10, 0);
+    CHECK(thermo_dayas_start(6, DAYAS_TODAY) == 0 && !thermo_dayas_tomorrow(), "today only");
+    CHECK(thermo_dayas_start(6, DAYAS_TOMORROW) == 0 && thermo_dayas_tomorrow() && !thermo_dayas_running(), "tomorrow only");
+    CHECK(thermo_dayas_start(6, 3) != 0, "no other choice");
+
     /* 5. Handmatig: not possible; Morgen chosen and Handmatig before midnight: never starts */
     reset(); now_t = at(28, 10, 0);
     toon_state.program_state = PROG_MANUAL;
@@ -146,6 +162,18 @@ int main(void) {
     CHECK(last_hold == 3, "holds Wednesday's preset");
     CHECK(thermo_dayas_start(7, 0) != 0, "no day 7");
     thermo_dayas_stop(); CHECK(!thermo_dayas_set() && settings.dayas_day == 0, "stopped: choice and day cleared");
+
+    /* 9. another date for a holiday that runs in Handmatig: afterwards your own temperature, not Away's */
+    reset(); now_t = at(28, 10, 0);
+    toon_state.program_state = PROG_MANUAL; toon_state.setpoint = 20.5f;
+    CHECK(thermo_holiday_start(at(29, 17, 0)) == 0, "holiday in Handmatig");
+    toon_state.setpoint = 15.0f;                           /* what Away gives */
+    CHECK(thermo_holiday_start(at(30, 17, 0)) == 0 && settings.holiday_until == (int)at(30, 17, 0), "another date");
+    CHECK(settings.holiday_prev_centi == 2050 && settings.holiday_prev_mode == PROG_MANUAL, "still back to 20.5, not %d", settings.holiday_prev_centi);
+    run_to(at(29, 18, 0));
+    CHECK(thermo_holiday_active(), "it runs on past the first date");
+    run_to(at(30, 17, 1));
+    CHECK(!thermo_holiday_active(), "and ends on the new one");
 
     printf("%s (%d failed)\n", fails ? "FAILED" : "thermo_dayas_test: all passed", fails);
     return fails ? 1 : 0;

@@ -645,7 +645,7 @@ typedef struct {
      * home Energy tile (tile_energy.c), 0 = none. Appended at the end. */
     int  energy_tile_bars;
     /* Thermostaat > "Vandaag/morgen als..." (thermo_quick.c): from dayas_from to dayas_until (unix time,
-     * local midnights or now) Sunday's program is held, preset by preset; 0 = off. Appended at the end. */
+     * local midnights or now) the program of dayas_day is held, preset by preset; 0 = off. Appended at the end. */
     int  dayas_from;
     int  dayas_until;
     /* Which day's program it follows: 0 = Monday .. 6 = Sunday (only meaningful while dayas_until is set). */

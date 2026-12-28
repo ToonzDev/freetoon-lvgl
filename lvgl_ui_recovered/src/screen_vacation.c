@@ -139,17 +139,18 @@ static void on_hour(lv_event_t * e) {
     paint();
 }
 
-static void start_apply(void * c) { (void)c; thermo_holiday_start(hol_until); }
-static void stop_apply(void * c)  { (void)c; thermo_holiday_stop(); }
+/* The page closes after the PIN: the PIN prompt is on this page, so closing first took the prompt with it and nothing
+ * happened. */
+static void start_apply(void * c) { (void)c; thermo_holiday_start(hol_until); ui_pop(); }
+static void stop_apply(void * c)  { (void)c; thermo_holiday_stop(); ui_pop(); }
 static void on_right(lv_event_t * e) {            /* Start vakantie / Datum opslaan */
     (void)e;
     pin_gate(start_apply, NULL);
-    ui_pop();
 }
 static void on_left(lv_event_t * e) {             /* Terug / Stop vakantie */
     (void)e;
     if (active) pin_gate(stop_apply, NULL);
-    ui_pop();
+    else        ui_pop();
 }
 
 static void on_delete(lv_event_t * e) {

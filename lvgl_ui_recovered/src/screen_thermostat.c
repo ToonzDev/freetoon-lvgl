@@ -50,6 +50,9 @@ static int        wk_day = -1, wk_minute = -1;
 
 #define TH_IDLE   (settings.home_light_mode ? 0xd0d8e2u : (theme_index() == UI_THEME_BLUE ? 0x243242u : THEME_BTN_BG))
 #define TH_SELECTED (theme_is_colorful() ? THEME_BTN_ACCENT : 0x3377ccu)
+/* text on the amber bar and chip: in the light theme UI_AMBER and UI_AMBER_BG are the same colour */
+#define TH_ON_AMBER  (settings.home_light_mode ? THEME_TEXT_HI : UI_AMBER)
+#define TH_ON_AMBER2 (settings.home_light_mode ? THEME_TEXT_HI : THEME_TEXT_DIM)
 #define TH_TEXT_IDLE (settings.home_light_mode ? 0x1e2838u : THEME_TEXT_DIM)
 
 static const char * preset_name(int i) {
@@ -87,7 +90,16 @@ static void on_program_tap(lv_event_t * e) {
 
 /* ---------------------------------------------------------------- popups */
 static lv_obj_t * pop_modal = NULL;           /* the dimmed layer with a popup, a child of the screen */
-static void pop_close(void) { if (pop_modal) { lv_obj_del_async(pop_modal); pop_modal = NULL; } }
+static lv_obj_t * btn_boiler;                 /* "Ketel..." in the header */
+static void th_header_time(void);
+/* The X closes the page, also with a popup open (ui_page.h). The day popup is nearly as high as the screen, so of the
+ * header only the X stays above it: the clock, the date and "Ketel..." go until the popup closes. */
+static void pop_header(int open) {
+    if (btn_boiler) { if (open) lv_obj_add_flag(btn_boiler, LV_OBJ_FLAG_HIDDEN); else lv_obj_clear_flag(btn_boiler, LV_OBJ_FLAG_HIDDEN); }
+    if (open) { ui_page_set_title(&th_pg, ""); ui_page_set_subtitle(&th_pg, ""); ui_page_raise_header(scr_root); }
+    else      { th_hdr_min = -1; th_header_time(); }
+}
+static void pop_close(void) { if (pop_modal) { lv_obj_del_async(pop_modal); pop_modal = NULL; pop_header(0); } }
 static void on_pop_close(lv_event_t * e) { (void)e; pop_close(); }
 
 static lv_obj_t * pop_btn(lv_obj_t * par, const char * txt, lv_coord_t w, lv_coord_t h, uint32_t bg,
@@ -132,6 +144,7 @@ static lv_obj_t * pop_open(int w, int h) {
     lv_obj_set_style_pad_all(p, 0, 0);
     lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);              /* taps stay in the panel */
+    pop_header(1);
     return p;
 }
 
@@ -156,10 +169,15 @@ static void on_pe_step(lv_event_t * e) {
     pe_val = v;
     pe_paint();
 }
+static void pe_apply(void * c) {
+    int v = (int)(intptr_t)c;
+    thermostat_set_state_value(v >> 16, v & 0xffff);
+}
 static void on_pe_save(lv_event_t * e) {
     (void)e;
-    if (pe_val != pe_start) thermostat_set_state_value(pe_idx, pe_val);
+    int v = (pe_idx << 16) | pe_val, changed = pe_val != pe_start;
     pop_close();
+    if (changed) pin_gate(pe_apply, (void *)(intptr_t)v);      /* it was behind the PIN of Settings (Voorkeuren) */
 }
 static void on_pencil(lv_event_t * e) {
     pe_idx = (int)(intptr_t)lv_event_get_user_data(e);
@@ -196,14 +214,15 @@ static const char * day_lc(int d) {                      /* "zaterdag" (lower ca
     return b;
 }
 static int day_last = -1;                                 /* the last day chosen: preselected next time (not saved) */
-static int sun_tomorrow(void) { return thermo_dayas_set() && !thermo_dayas_running(); }   /* one day only: set and not running = tomorrow */
+static int dayas_waits(void) { return thermo_dayas_set() && !thermo_dayas_running(); }   /* "morgen als": starts at midnight */
 static const char * stop_text(char * o, size_t n) {       /* "stopt om 00:00" / "stopt di 00:00" */
     time_t u = (time_t)settings.dayas_until; struct tm tm; localtime_r(&u, &tm);
     if (u <= thermo_day_start(1)) snprintf(o, n, "%s", tr("stopt om 00:00", "stops at 00:00"));
     else snprintf(o, n, tr("stopt %s 00:00", "stops %s 00:00"), i18n_day_short(tm.tm_wday));
     return o;
 }
-static void bar_fill(lv_obj_t * strip, lv_coord_t W, int day);
+static void bar_fill(lv_obj_t * strip, lv_coord_t W, int day, int letters);
+static lv_obj_t * stand_letter(lv_obj_t * par, int st, const lv_font_t * f);
 
 #ifndef WASM_BUILD
 /* ---- Boost: a temporary +1.0 for an hour (thermo_quick.c) ---- */
@@ -236,16 +255,18 @@ static void paint_quick(void) {
         ui_label_set_text(boost_l2, tr("Daarna weer het weekschema", "Then the week schedule again"));
         ui_obj_add_flag(boost_tag, LV_OBJ_FLAG_HIDDEN);
         ui_obj_clear_flag(boost_stop, LV_OBJ_FLAG_HIDDEN);
-        ui_obj_set_style_text_color(boost_l1, lv_color_hex(UI_AMBER), 0);
+        ui_obj_set_style_text_color(boost_l1, lv_color_hex(TH_ON_AMBER), 0);
+        ui_obj_set_style_text_color(boost_l2, lv_color_hex(TH_ON_AMBER2), 0);
         ui_obj_set_style_bg_color(boost_bar, lv_color_hex(UI_AMBER_BG), 0);
         ui_obj_set_style_border_width(boost_bar, 2, 0);
     } else if (thermo_dayas_running()) {      /* "vandaag als": the bar says so and has the Stop button; no boost meanwhile */
         char st[40];
         ui_label_set_text_fmt(boost_l1, tr("Vandaag als %s", "Today as %s"), day_lc(thermo_dayas_day()));
-        ui_label_set_text(boost_l2, stop_text(st, sizeof st));
+        ui_label_set_text_fmt(boost_l2, "%s%s", thermo_dayas_tomorrow() ? tr("en morgen ook, ", "and tomorrow, ") : "", stop_text(st, sizeof st));
         ui_obj_add_flag(boost_tag, LV_OBJ_FLAG_HIDDEN);
         ui_obj_clear_flag(boost_stop, LV_OBJ_FLAG_HIDDEN);
-        ui_obj_set_style_text_color(boost_l1, lv_color_hex(UI_AMBER), 0);
+        ui_obj_set_style_text_color(boost_l1, lv_color_hex(TH_ON_AMBER), 0);
+        ui_obj_set_style_text_color(boost_l2, lv_color_hex(TH_ON_AMBER2), 0);
         ui_obj_set_style_bg_color(boost_bar, lv_color_hex(UI_AMBER_BG), 0);
         ui_obj_set_style_border_width(boost_bar, 2, 0);
     } else if (boost) {
@@ -261,7 +282,8 @@ static void paint_quick(void) {
         ui_label_set_text(boost_l2, l2);
         ui_obj_add_flag(boost_tag, LV_OBJ_FLAG_HIDDEN);
         ui_obj_clear_flag(boost_stop, LV_OBJ_FLAG_HIDDEN);
-        ui_obj_set_style_text_color(boost_l1, lv_color_hex(UI_AMBER), 0);
+        ui_obj_set_style_text_color(boost_l1, lv_color_hex(TH_ON_AMBER), 0);
+        ui_obj_set_style_text_color(boost_l2, lv_color_hex(TH_ON_AMBER2), 0);
         ui_obj_set_style_bg_color(boost_bar, lv_color_hex(UI_AMBER_BG), 0);
         ui_obj_set_style_border_width(boost_bar, 2, 0);
     } else {
@@ -271,6 +293,7 @@ static void paint_quick(void) {
         ui_obj_clear_flag(boost_tag, LV_OBJ_FLAG_HIDDEN);
         ui_obj_add_flag(boost_stop, LV_OBJ_FLAG_HIDDEN);
         ui_obj_set_style_text_color(boost_l1, lv_color_hex(hol ? THEME_TEXT_MUTED : THEME_TEXT_HI), 0);
+        ui_obj_set_style_text_color(boost_l2, lv_color_hex(THEME_TEXT_DIM), 0);
         ui_obj_set_style_bg_color(boost_bar, lv_color_hex(THEME_CARD_BG), 0);
         ui_obj_set_style_border_width(boost_bar, 0, 0);
     }
@@ -283,7 +306,7 @@ static void paint_quick(void) {
     char l1[48] = "", l2[48] = "";
     if (run)         { snprintf(l1, sizeof l1, "%s", tr("Dag wijzigen...", "Change day...")); bg = THEME_ROW_BG; c1 = THEME_TEXT_MUTED; }
     else if (set)    { snprintf(l1, sizeof l1, tr("Morgen als %s", "Tomorrow as %s"), day_lc(thermo_dayas_day())); stop_text(l2, sizeof l2);
-                       bg = UI_AMBER_BG; c1 = UI_AMBER; two = 1; }
+                       bg = UI_AMBER_BG; c1 = TH_ON_AMBER; two = 1; }
     else             { snprintf(l1, sizeof l1, "%s", tr("Vandaag/morgen als...", "Today/tomorrow as...")); if (!usable) { bg = THEME_ROW_BG; c1 = THEME_TEXT_MUTED; } }
     static char last_sig[100]; static lv_obj_t * last_btn; char sig[100];
     snprintf(sig, sizeof sig, "%s|%s|%d|%u|%d", l1, l2, click, (unsigned)bg, settings.home_light_mode);
@@ -302,18 +325,20 @@ static void paint_quick(void) {
     if (click) ui_obj_add_flag(btn_day, LV_OBJ_FLAG_CLICKABLE); else ui_obj_clear_flag(btn_day, LV_OBJ_FLAG_CLICKABLE);
 }
 
-/* ---- the day popup "Dagprogramma": a segment (today / tomorrow), the seven days with their bar, Terug / Opslaan ---- */
-static int dp_tab, dp_sel;                          /* 0 today, 1 tomorrow; the chosen day (0 = Monday) or -1 */
-static lv_obj_t * dp_seg[2], * dp_row[7], * dp_name[7], * dp_own_txt[7], * dp_bar[7], * dp_note, * dp_save;
-static int dp_own(void) { return toon_day_of(dp_tab); }
+/* ---- the day popup "Dagprogramma": a segment (today / tomorrow / both), the seven days with their bar, Terug / Opslaan ---- */
+static int dp_tab, dp_sel;                          /* DAYAS_xxx; the chosen day (0 = Monday) or -1 */
+static lv_obj_t * dp_seg[3], * dp_row[7], * dp_name[7], * dp_own_txt[7], * dp_bar[7], * dp_note, * dp_save;
+#define DP_BAR_X 176                                /* the bars of the rows, in mock px */
+static int dp_own(void) { return dp_tab == DAYAS_BOTH ? -1 : toon_day_of(dp_tab); }   /* both: two days, so no row is "this day itself" */
 static int dp_default(void) { int own = dp_own(); return (day_last >= 0 && day_last != own) ? day_last : (own == 5 ? 6 : 5); }
 
 static void dp_paint(void) {
     int own = dp_own(), set = thermo_dayas_set();
-    for (int t = 0; t < 2; t++) {
+    for (int t = 0; t < 3; t++) {
         int on = t == dp_tab;
         lv_obj_set_style_bg_color(dp_seg[t], lv_color_hex(on ? TH_SELECTED : TH_IDLE), 0);
         lv_obj_set_style_border_width(dp_seg[t], on ? 2 : 0, 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(dp_seg[t], 0), lv_color_hex(on ? 0xffffff : THEME_TEXT_HI), 0);
     }
     for (int i = 0; i < 7; i++) {
         int grey = (i == own && !set), on = (i == dp_sel);
@@ -328,6 +353,7 @@ static void dp_paint(void) {
     }
     char n[96], st[40];
     if (dp_sel < 0) n[0] = 0;
+    else if (dp_tab == DAYAS_BOTH) snprintf(n, sizeof n, tr("Vandaag en morgen volgen %s. Stopt %s 00:00.", "Today and tomorrow follow %s. Stops %s 00:00."), day_lc(dp_sel), i18n_day_short((toon_day_of(2) + 1) % 7));
     else if (dp_sel == own) snprintf(n, sizeof n, tr("%s volgt %s, het gewone programma.", "%s follows %s, the usual program."), dp_tab ? tr("Morgen", "Tomorrow") : tr("Vandaag", "Today"), day_lc(own));
     else snprintf(n, sizeof n, tr("%s volgt %s. Stopt %s.", "%s follows %s. Stops %s."), dp_tab ? tr("Morgen", "Tomorrow") : tr("Vandaag", "Today"), day_lc(dp_sel),
                   dp_tab ? ((void)snprintf(st, sizeof st, "%s 00:00", i18n_day_short((own + 2) % 7)), st) : tr("om 00:00", "at 00:00"));
@@ -344,7 +370,7 @@ static void on_dp_tab(lv_event_t * e) {
 }
 static void on_dp_row(lv_event_t * e) { dp_sel = (int)(intptr_t)lv_event_get_user_data(e); dp_paint(); }
 static void dp_apply(void * c) {
-    int v = (int)(intptr_t)c, tab = v >> 4, sel = v & 15;
+    int v = (int)(intptr_t)c, tab = v >> 4 & 3, sel = v & 15;
     if (thermo_dayas_set()) thermo_dayas_stop();          /* one choice at a time: this one replaces the other */
     if (!(v & 0x100)) {
         day_last = sel;
@@ -363,25 +389,24 @@ static void on_day_open(lv_event_t * e) {
     (void)e;
     if (!thermo_dayas_usable() || thermo_dayas_running()) return;
     if (schedule_count == 0) schedule_load();
-    dp_tab = sun_tomorrow() || !thermo_dayas_set() ? 1 : 0;
-    dp_sel = thermo_dayas_set() ? thermo_dayas_day() : dp_default();
+    dp_tab = DAYAS_TOMORROW;             /* what waits is always "morgen als"; while today's runs the button is off */
+    dp_sel = dayas_waits() ? thermo_dayas_day() : dp_default();
     if (dp_sel == dp_own() && !thermo_dayas_set()) dp_sel = dp_default();
     lv_obj_t * p = pop_open(580, 472);
     lv_obj_t * t = pop_label(p, tr("Dagprogramma", "Day program"), SF(22), THEME_TEXT_HI);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, MX(24), MY(20));
-    char lb[2][40];
-    snprintf(lb[0], sizeof lb[0], tr("Vandaag (%s) als", "Today (%s) as"), i18n_day_short((toon_day_of(0) + 1) % 7));
-    snprintf(lb[1], sizeof lb[1], tr("Morgen (%s) als", "Tomorrow (%s) as"), i18n_day_short((toon_day_of(1) + 1) % 7));
-    for (int i = 0; i < 2; i++) {
-        dp_seg[i] = pop_btn(p, lb[i], MX(159), MY(42), TH_IDLE, on_dp_tab, i);
+    const char * lb[3] = { tr("Vandaag", "Today"), tr("Morgen", "Tomorrow"), tr("Vandaag en morgen", "Today and tomorrow") };
+    static const int seg_x[3] = { 180, 282, 384 }, seg_w[3] = { 94, 94, 172 };
+    for (int i = 0; i < 3; i++) {
+        dp_seg[i] = pop_btn(p, lb[i], MX(seg_w[i]), MY(42), TH_IDLE, on_dp_tab, i);
         lv_obj_set_style_border_color(dp_seg[i], lv_color_hex(0xffffff), 0);
         lv_obj_set_style_text_font(lv_obj_get_child(dp_seg[i], 0), SF(14), 0);
-        lv_obj_set_pos(dp_seg[i], MX(230 + i * 167), MY(8));
+        lv_obj_set_pos(dp_seg[i], MX(seg_x[i]), MY(8));
     }
     for (int i = 0; i < 7; i++) {
         dp_row[i] = lv_btn_create(p);
-        lv_obj_set_size(dp_row[i], MX(532), MY(38));
-        lv_obj_set_pos(dp_row[i], MX(24), MY(62 + i * 42));
+        lv_obj_set_size(dp_row[i], MX(532), MY(37));
+        lv_obj_set_pos(dp_row[i], MX(24), MY(60 + i * 40));
         lv_obj_set_style_radius(dp_row[i], 10, 0);
         lv_obj_set_style_shadow_width(dp_row[i], 0, 0);
         lv_obj_set_style_border_color(dp_row[i], lv_color_hex(0xffffff), 0);
@@ -389,17 +414,41 @@ static void on_day_open(lv_event_t * e) {
         dp_name[i] = pop_label(dp_row[i], "", SF(16), THEME_TEXT_HI);
         lv_obj_align(dp_name[i], LV_ALIGN_LEFT_MID, MX(6), 0);
         dp_own_txt[i] = pop_label(dp_row[i], tr("is deze dag zelf", "this day itself"), SF(12), THEME_TEXT_MUTED);
-        lv_obj_align(dp_own_txt[i], LV_ALIGN_LEFT_MID, MX(196), 0);
+        lv_obj_align(dp_own_txt[i], LV_ALIGN_LEFT_MID, MX(DP_BAR_X), 0);
         dp_bar[i] = lv_obj_create(dp_row[i]);
         lv_obj_remove_style_all(dp_bar[i]);
-        lv_obj_set_size(dp_bar[i], MX(320), MY(14));
-        lv_obj_align(dp_bar[i], LV_ALIGN_LEFT_MID, MX(196), 0);
+        lv_obj_set_size(dp_bar[i], MX(320), MY(22));
+        lv_obj_align(dp_bar[i], LV_ALIGN_LEFT_MID, MX(DP_BAR_X), 0);
         lv_obj_clear_flag(dp_bar[i], LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_outline_width(dp_bar[i], 1, 0);         /* Slapen is nearly the blue of a chosen row */
+        lv_obj_set_style_outline_color(dp_bar[i], lv_color_hex(0x101820), 0);
+        lv_obj_set_style_outline_opa(dp_bar[i], LV_OPA_60, 0);
         lv_obj_add_flag(dp_bar[i], LV_OBJ_FLAG_EVENT_BUBBLE);
-        bar_fill(dp_bar[i], MX(320), i);
+        bar_fill(dp_bar[i], MX(320), i, 1);
     }
+    /* what the letters and colours are */
+    lv_obj_t * leg = lv_obj_create(p);
+    lv_obj_remove_style_all(leg);
+    lv_obj_set_size(leg, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(leg, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(leg, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(leg, MX(6), 0);
+    lv_obj_clear_flag(leg, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    for (int i = 0; i < 4; i++) {
+        lv_obj_t * c = lv_obj_create(leg);
+        lv_obj_remove_style_all(c);
+        lv_obj_set_size(c, MX(20), MY(18));
+        lv_obj_set_style_bg_color(c, lv_color_hex(schedule_state_color(i)), 0);
+        lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(c, 3, 0);
+        lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        stand_letter(c, i, SF(14));
+        lv_obj_t * nm = pop_label(leg, preset_name(i), SF(14), THEME_TEXT_HI);
+        lv_obj_set_style_pad_right(nm, i < 3 ? MX(16) : 0, 0);
+    }
+    lv_obj_align(leg, LV_ALIGN_TOP_RIGHT, -MX(40), MY(342));
     dp_note = pop_label(p, "", SF(14), THEME_TEXT_DIM);
-    lv_obj_align(dp_note, LV_ALIGN_TOP_LEFT, MX(24), MY(360));
+    lv_obj_align(dp_note, LV_ALIGN_TOP_LEFT, MX(24), MY(367));
     lv_obj_t * b = pop_btn(p, tr("Terug", "Back"), MX(250), MY(50), THEME_BTN_BG, on_pop_close, 0);
     lv_obj_set_pos(b, MX(24), MY(392));
     dp_save = pop_btn(p, tr("Opslaan", "Save"), MX(250), MY(50), UI_OK_BG, on_dp_save, 0);
@@ -419,7 +468,22 @@ static const lv_img_dsc_t hatch_dsc = {
 };
 
 /* One day of the week program as coloured blocks on `strip` (W px wide); also the day rows of the popup. */
-static void bar_fill(lv_obj_t * strip, lv_coord_t W, int day) {
+/* letters: the first letter of the stand in each block that has room for it, so the bar can be read without telling
+ * the colours apart (C T S W, in English C H S A; the popup has the names under the bars). */
+static uint32_t on_stand_color(int st) {                  /* black or white, whichever reads best on it */
+    uint32_t c = schedule_state_color(st);
+    return ((c >> 16 & 255) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114) / 1000 > 150 ? 0x101820 : 0xffffff;
+}
+static lv_obj_t * stand_letter(lv_obj_t * par, int st, const lv_font_t * f) {
+    char b[2] = { preset_name(st)[0], 0 };
+    lv_obj_t * l = lv_label_create(par);
+    lv_label_set_text(l, b);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(on_stand_color(st)), 0);
+    lv_obj_center(l);
+    return l;
+}
+static void bar_fill(lv_obj_t * strip, lv_coord_t W, int day, int letters) {
     lv_obj_t * track = lv_obj_create(strip);
     lv_obj_remove_style_all(track);
     lv_obj_set_size(track, LV_PCT(100), LV_PCT(100));
@@ -447,6 +511,12 @@ static void bar_fill(lv_obj_t * strip, lv_coord_t W, int day) {
             lv_obj_set_style_bg_opa(seg, LV_OPA_COVER, 0);
             lv_obj_clear_flag(seg, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_add_flag(seg, LV_OBJ_FLAG_EVENT_BUBBLE);
+            if (letters && e->target_state >= 0 && e->target_state <= 3) {
+                const lv_font_t * f[2] = { SF(14), SF(12) };
+                char c = preset_name(e->target_state)[0];
+                for (int k = 0; k < 2; k++)
+                    if (lv_font_get_glyph_width(f[k], (uint32_t)c, 0) <= W * (b - a) / 1440 - 1) { stand_letter(seg, e->target_state, f[k]); break; }
+            }
         }
     }
 }
@@ -460,7 +530,7 @@ static void wk_build(void) {
     int day[2] = { wk_a, wk_b };
     for (int k = 0; k < 2; k++) {
         lv_obj_clean(st[k]);
-        bar_fill(st[k], WK_W, day[k]);
+        bar_fill(st[k], WK_W, day[k], 0);
         wk_dim[k] = lv_obj_create(st[k]);                /* Handmatig / holiday: the bar is dimmed and striped (shown by wk_update) */
         lv_obj_remove_style_all(wk_dim[k]);
         lv_obj_set_size(wk_dim[k], LV_PCT(100), LV_PCT(100));
@@ -490,26 +560,31 @@ static void wk_build(void) {
     wk_minute = -1;
 }
 
-/* The next switch point of the week program after now: "Om 23:00 op Slapen", "Morgen om 07:00 op Thuis", "Ma om 07:00 op ..." */
-static const char * next_switch_text(char * out, size_t n, time_t now, const struct tm * tn) {
+/* The next switch point after now: "Om 23:00 op Slapen", "Morgen om 07:00 op Thuis", "Ma om 07:00 op ...". A day that
+ * follows another one ("vandaag/morgen als") counts with that day's program. */
+static const char * next_switch_text(char * out, size_t n, const struct tm * tn) {
     if (schedule_count <= 0) { snprintf(out, n, "%s", tr("Nog geen weekschema", "No week schedule yet")); return out; }
-    const int week = 7 * 1440;
-    int nowm = ((tn->tm_wday + 6) % 7) * 1440 + tn->tm_hour * 60 + tn->tm_min, best = week + 1, bi = -1;
-    for (int i = 0; i < schedule_count; i++) {
-        const schedule_entry_t * e = &schedule_entries[i];
-        int d = e->start_day * 1440 + e->start_hour * 60 + e->start_min - nowm;
-        if (d <= 0) d += week;
-        if (d < best) { best = d; bi = i; }
+    int today = (tn->tm_wday + 6) % 7, nowm = tn->tm_hour * 60 + tn->tm_min, run = thermo_dayas_running(), tom = thermo_dayas_tomorrow();
+        for (int d = 0; d <= 7; d++) {
+        int day = (d == 0 && run) || (d == 1 && tom) ? thermo_dayas_day() : (today + d) % 7, best = 1441, bi = -1;
+        for (int i = 0; i < schedule_count; i++) {
+            const schedule_entry_t * e = &schedule_entries[i];
+            int m = e->start_hour * 60 + e->start_min;
+            if (e->start_day == day && (d > 0 || m > nowm) && m < best) { best = m; bi = i; }
+        }
+        if (bi < 0) {
+            /* "vandaag als" has no switch left: at midnight the usual program is back */
+            if (d == 0 && run && !tom) { snprintf(out, n, "%s", tr("Om 00:00 weer het weekschema", "At 00:00 the week schedule again")); return out; }
+            continue;
+        }
+        char dt[24];
+        if (d == 0)      snprintf(dt, sizeof dt, "%s", tr("Om", "At"));
+        else if (d == 1) snprintf(dt, sizeof dt, "%s", tr("Morgen om", "Tomorrow at"));
+        else             snprintf(dt, sizeof dt, "%s %s", schedule_day_short((today + d) % 7), tr("om", "at"));
+        snprintf(out, n, tr("%s %02d:%02d op %s", "%s %02d:%02d to %s"), dt, best / 60, best % 60, preset_name(schedule_entries[bi].target_state));
+        return out;
     }
-    if (bi < 0) { out[0] = 0; return out; }
-    const schedule_entry_t * e = &schedule_entries[bi];
-    time_t when = now - tn->tm_sec + (time_t)best * 60;
-    struct tm tw; localtime_r(&when, &tw);
-    char day[24];
-    if (tw.tm_yday == tn->tm_yday && tw.tm_year == tn->tm_year) snprintf(day, sizeof day, "%s", tr("Om", "At"));
-    else if (best < 2 * 1440 && tw.tm_wday == (tn->tm_wday + 1) % 7) snprintf(day, sizeof day, "%s", tr("Morgen om", "Tomorrow at"));
-    else snprintf(day, sizeof day, "%s %s", schedule_day_short((tw.tm_wday + 6) % 7), tr("om", "at"));
-    snprintf(out, n, tr("%s %02d:%02d op %s", "%s %02d:%02d to %s"), day, tw.tm_hour, tw.tm_min, preset_name(e->target_state));
+    out[0] = 0;
     return out;
 }
 
@@ -533,26 +608,14 @@ static void wk_stripes(int on) {
         else    { ui_obj_add_flag(wk_dim[k], LV_OBJ_FLAG_HIDDEN);   ui_obj_add_flag(wk_hatch[k], LV_OBJ_FLAG_HIDDEN); }
     }
 }
-/* "vandaag als": the next switch of the chosen day's program, "Om 23:00 op Slapen"; after the last one the usual program is back at 00:00 */
-static const char * sun_next_text(char * out, size_t n, const struct tm * tn) {
-    int d = thermo_dayas_day(), nowm = tn->tm_hour * 60 + tn->tm_min, best = 1441, bi = -1;
-    for (int i = 0; i < schedule_count; i++) {
-        const schedule_entry_t * e = &schedule_entries[i];
-        int m = e->start_hour * 60 + e->start_min;
-        if (e->start_day == d && m > nowm && m < best) { best = m; bi = i; }
-    }
-    if (bi < 0) { snprintf(out, n, "%s", tr("Om 00:00 weer het weekschema", "At 00:00 the week schedule again")); return out; }
-    snprintf(out, n, tr("Om %02d:%02d op %s", "At %02d:%02d to %s"), best / 60, best % 60, preset_name(schedule_entries[bi].target_state));
-    return out;
-}
-
 static void wk_update(int manual, int holiday) {
     time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
-    int today = (tm.tm_wday + 6) % 7, sr = thermo_dayas_running(), st = sun_tomorrow();
+    int today = (tm.tm_wday + 6) % 7, sr = thermo_dayas_running(), st = thermo_dayas_tomorrow();
     int a = sr ? thermo_dayas_day() : today, b = st ? thermo_dayas_day() : (today + 1) % 7;
     unsigned sig = schedule_signature();
-    if (sig != wk_sig || tm.tm_yday != wk_day || a != wk_a || b != wk_b) {
-        wk_sig = sig; wk_day = tm.tm_yday; wk_a = a; wk_b = b; wk_build();
+    static int wk_on = 0;
+    if (sig != wk_sig || tm.tm_yday != wk_day || a != wk_a || b != wk_b || (sr | st << 1) != wk_on) {
+        wk_sig = sig; wk_day = tm.tm_yday; wk_a = a; wk_b = b; wk_on = sr | st << 1; wk_build();
         /* an amber frame on the bar that follows another day */
         lv_obj_t * o[2] = { wk_strip, wk_strip2 }; int on[2] = { sr, st };
         lv_obj_t * lab[2] = { wk_lab1, wk_lab2 };
@@ -594,7 +657,7 @@ static void wk_update(int manual, int holiday) {
         char nx[64];
         ui_label_set_text(wk_title, tr("WEEKSCHEMA", "WEEK SCHEDULE"));
         ui_obj_add_flag(wk_man, LV_OBJ_FLAG_HIDDEN);
-        ui_label_set_text(wk_next, sr ? sun_next_text(nx, sizeof nx, &tm) : next_switch_text(nx, sizeof nx, now, &tm));
+        ui_label_set_text(wk_next, next_switch_text(nx, sizeof nx, &tm));
         ui_obj_set_style_text_opa(wk_next, LV_OPA_COVER, 0);
         wk_stripes(0);
     }
@@ -606,7 +669,7 @@ static void th_header_time(void) {
     struct tm tm;
     localtime_r(&now, &tm);
     long now_min = (long)(now / 60);
-    if (now_min == th_hdr_min) return;
+    if (now_min == th_hdr_min || pop_modal) return;         /* not over a popup */
     th_hdr_min = now_min;
     char clk[16], line[80];
     strftime(clk, sizeof(clk), "%H:%M", &tm);
@@ -714,7 +777,7 @@ lv_obj_t * screen_thermostat_create(void) {
     scr_root = th_pg.root;
     th_hdr_min = -1;
     th_header_time();
-    ui_page_add_button(&th_pg, tr("Ketel...", "Boiler..."), on_open_boiler, NULL);   /* next to the X */
+    btn_boiler = ui_page_add_button(&th_pg, tr("Ketel...", "Boiler..."), on_open_boiler, NULL);   /* next to the X */
 
     /* ring: left, under the header */
     int d = MY(290);                                         /* the ring: as large as the space under it allows */
@@ -820,7 +883,7 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_t * wl = lv_label_create(wb);
     lv_label_set_text(wl, tr("Aanpassen", "Edit"));
     lv_obj_set_style_text_font(wl, SF(16), 0);
-    lv_obj_set_style_text_color(wl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_color(wl, lv_color_hex(0xffffff), 0);     /* on blue in every theme */
     lv_obj_center(wl);
 
 #ifndef WASM_BUILD
