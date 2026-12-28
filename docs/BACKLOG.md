@@ -1245,3 +1245,28 @@
 - **Which fields**: never fully known. It depends on what the boiler answers, the OTGW firmware version, and a field only exists after its message was seen once. So: a table of known names (Dutch label + block), everything else in a block "Overig".
 - **Layout** (mock-ups round 100): the user liked option B (blocks: Status, Tellers, Temperaturen, Druk en modulatie, all on one page with rows of 26 px, no scrolling); "Overig" scrolls only when it has many fields.
 - **Status**: open.
+
+### 146. Statistics: consumption and solar production in one day chart
+- **Request** (forum user, 2026-12-28): as on the original Toon, the current usage and the solar production plotted together as lines, instead of bars.
+- **Today**: Statistieken > Elektriciteit > Uren > **Lijn** (#136) draws grid import up and export down; solar production is its own curve on the Zon tab. Nothing shows the two together, and with solar panels the grid import is not what the house uses.
+- **Idea**: with a solar source (`energy_have_solar()`), the Elektriciteit curve gets the house's own usage (import + solar - export, per 5 minutes) as the filled curve, with the solar production as an orange line over it. Where the orange line is above the usage, power goes to the grid. Without a solar source it stays as it is now.
+- **How**: the data is there: `elec_flow`, `elec_solar_flow` and `elec_produ_flow`, "5min" archive, about 30 days back (`curve_fetch()` in screen_stats.c). stats_curve.c needs a second series that is a line over the fill (now: one up, one down), the tooltip both values, and a legend. Points missing in one series: no usage value there, never a guess.
+- **Watch out**: net power below 0 in `elec_flow` (meter adapter on ReToon) already counts as export; a short clock difference between inverter and meter can give a small negative usage, so clamp at 0. App Omvormers reads some portals only every few minutes: the usage then gets steps. Home battery: leave out at first.
+- **First step**: a sim mock-up with made-up data, Toon 1 and Toon 2, dark and light, for the user to judge.
+- **Status**: open.
+
+### 147. The house's own electricity use today (solar included), and today's solar total in sight
+- **Request** (forum user, 2026-12-28): totals are missed: how much did the panels make today, and how much did the house use apart from the solar panels? Now the Energie tile shows only the net power, and the solar total needs the statistics.
+- **Today**: the tile Energiestroom (tile_eflow.c) shows the house's real power now, and its full page "Vandaag: x kWh" for the sun. No screen shows the house's use over the whole day.
+- **Idea**: own use today = grid import + solar production - export, all since midnight. Show it (a) on the Energiestroom page under "Huis", next to the sun's "Vandaag", and (b) on the Energie tile as an optional line, for example "Vandaag: huis 8,4 kWh, zon 5,1 kWh". The line only with a solar source, off by default or only when the tile is big enough: the tile already has the price, the gas and the hour bars.
+- **How**: day totals from the counters: `elec_quantity_nt` + `_lt`, `elec_solar_quantity`, `elec_quantity_nt_produ` + `_lt_produ`. `sun_today_thread` in tile_eflow.c already reads the solar one every 5 minutes in the background; read the others there too. All three must be known, else show nothing: a missing export counter would make the use too high.
+- **Later, maybe**: the share of the solar power used in the house (own use of solar = production - export), and the same total in Statistieken > Dagen.
+- **Status**: open.
+
+### 148. Philips Hue screen: the "Tegel" button does nothing visible, and rooms are hard to find for the Apparaten tile
+- **Report** (forum user, 2026-12-28): "I can tick Tegel at a room, but nothing happens, and only one room at a time"; the user wants rooms on a tile instead of lamps.
+- **Cause**: "Tegel" (`on_group_tile`, screen_hue.c) picks the one room for the separate Philips Hue tile (`settings.hue_tile_group`). Without that tile on the home screen nothing changes and nothing says so. The Apparaten tile can hold up to 8 rooms (`"hg:"` refs), but only through a long press on that tile: in the Apparaten screen only single lamps have a **+**.
+- **Idea**: the button in the Hue screen does the same as the **+** in Apparaten: `tl_pin("hg:<id>")`, with the number of the place on it, several rooms possible, a second tap takes it off. No free place: say so, as Apparaten does (screen_devices.c). No Apparaten tile on the home screen: a short message where to add it (Instellingen > Indeling > + Tegel).
+- **The room of the Hue tile** then needs another place: a long press on the Hue tile, or a choice in Instellingen > Tegels. Existing choices (`hue_tile_group`) must stay as they are.
+- **Also**: update the manual, section 8 (it names lamps and plugs, not Hue rooms and zones, and still says "Verlichting-tegel" at the Bliksem-knop; that button also disappears with a Slimme stekker tile).
+- **Status**: open.
