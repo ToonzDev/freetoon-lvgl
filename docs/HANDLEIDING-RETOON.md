@@ -154,7 +154,7 @@ Het eigen scherm van ReToon is handig om de **webinterface van ReToon** te opene
 
 ### Terug naar de originele software
 
-- **Herstart de Toon** (**Instellingen → UI herstarten → Toon herstarten**, of even de stroom eraf). Een herstart start de **originele software**, met FreeToon zoals voor de overstap.
+- **Herstart de Toon** (**Instellingen → Herstarten → Toon herstarten**, of even de stroom eraf). Een herstart start de **originele software**, met FreeToon zoals voor de overstap.
 - **Behalve** als **Always start ReToon** aan staat in de webinterface van ReToon (Settings → System → Starting up). Dan start de Toon na een herstart weer ReToon, met FreeToon. Wil je terug naar de originele software, zet die schakelaar dan eerst uit en herstart.
 - **Weer naar ReToon:** gewoon opnieuw **Naar FreeToon op ReToon**. Dan wordt meteen de nieuwste ReToon geïnstalleerd.
 

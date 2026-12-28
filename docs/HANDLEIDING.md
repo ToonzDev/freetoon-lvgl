@@ -754,7 +754,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Tegels** | Wat de vier tegels rechts op het beginscherm tonen | [10](#een-integratie-tegel-koppelen) |
 | **Telegram** | Bot, chats, meldingen | [11](#telegram-bot) |
 | **Temperatuurlog** | Grafiek van kamer, gewenste temperatuur en buiten (24 uur) | [schermafdruk](handleiding/30-inst-temperatuurlog.png) |
-| **UI herstarten** | De interface herstarten, of de hele Toon | [schermafdruk](handleiding/30-inst-ui-herstarten.png) |
+| **Herstarten** | Alleen FreeToon herstarten (ongeveer 10 seconden), of de hele Toon (een paar minuten) | [schermafdruk](handleiding/30-inst-ui-herstarten.png) |
 | **UI-modus** | FreeToon of de Eneco-interface, bootkiezer | [1](#terug-naar-de-originele-eneco-interface) |
 | **Update** | Versie, bijwerken, automatisch bijwerken | [1](#bijwerken) |
 | **Verwarming** | Temperatuurcorrectie, voorverwarmen, keteltype | [5](#verwarming) |
@@ -770,7 +770,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 
 | Probleem | Wat te doen |
 |---|---|
-| Het scherm reageert niet meer | **Instellingen → UI herstarten**, of houd de Toon even zonder stroom |
+| Het scherm reageert niet meer | **Instellingen → Herstarten → Scherm herstarten**, of houd de Toon even zonder stroom |
 | FreeToon start niet | Start een nieuwe versie drie keer achter elkaar niet goed op, dan zet de Toon zelf de vorige versie terug die wel werkte. Je krijgt daarover een bericht in de inbox, en die nieuwe versie wordt bij **Updates** overgeslagen. Lukt ook dat niet (of is er geen vorige versie), dan schakelt de Toon terug naar de Eneco-interface (op ReToon: naar het ReToon-scherm). Je kunt ook in de bootkiezer **Stock qt-gui** kiezen. |
 | Er staat "--" op een tegel | De bron geeft geen gegevens. Controleer het IP-adres en, bij HomeWizard, of de **Lokale API** aan staat. Zie de log via `http://<toon>:10081/logs`. |
 | Een vraag op het forum | Stuur het diagnoserapport mee: `http://<toon>:10081/diag` (er staan geen wachtwoorden in) |

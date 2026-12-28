@@ -418,6 +418,8 @@ window. The layout editors ask the same with three buttons: "Wijzigingen toepass
 Z-Wave popups; near full screen only for rows to fill in (the meter choice, a keypad). A confirm has the "stay"
 button at the left and the "go" button at the right.
 
+**Herstarten window** (29 Dec 2026, was a text popup with three buttons). Two cards with a blue number: 1 "Scherm herstarten" (FreeToon, about 10 seconds, green button) and 2 "Toon herstarten..." (the whole Toon, a few minutes, red button, with "..." because a question follows). Each card says what it does and when it helps. On ReToon (`platform_is_retoon()`) card 2 adds what starts afterwards. "Niet herstarten" sits bottom right in the helper colour. Never call it "UI": the user does not know the word.
+
 **A popup without a choice** (24 Dec 2026) has one button, "Sluiten" (or what it does, "Klaar", "Begrepen"), at the
 bottom right, in the helper colour; the left stays empty. Also while something runs in it ("Grafiek aansluiten"): the
 work goes on after Sluiten.
