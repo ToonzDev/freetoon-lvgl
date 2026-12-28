@@ -87,16 +87,11 @@ jobs:
         with:
           submodules: recursive
       # The runner image usually has the X11 headers already; install only if
-      # missing, with retries (the first CI run lost 5 min on an apt mirror).
+      # missing, with retries and a time limit (scripts/ci_apt.sh; an apt mirror can be slow or hang).
       - name: Install host packages
         run: |
           if [ -f /usr/include/X11/Xlib.h ]; then echo "libx11-dev already present"; exit 0; fi
-          for i in 1 2 3; do
-            sudo apt-get update -qq -o Acquire::Retries=3 &&
-            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 libx11-dev && exit 0
-            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
-          done
-          exit 1
+          sh scripts/ci_apt.sh libx11-dev
       - name: Build sim (${{ matrix.name }})
         working-directory: lvgl_ui_recovered/src
         env:
@@ -302,24 +297,15 @@ jobs:
       - name: Install host packages
         run: |
           if [ -f /usr/include/X11/Xlib.h ]; then echo "libx11-dev already present"; exit 0; fi
-          for i in 1 2 3; do
-            sudo apt-get update -qq -o Acquire::Retries=3 &&
-            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 libx11-dev && exit 0
-            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
-          done
-          exit 1
+          sh scripts/ci_apt.sh libx11-dev
       # ui_check_matrix.sh freezes the clock with faketime so the clock tiles show the same
       # digits on every run. Without it the check still works, on the real clock (it prints a
       # note), so a failed install must not fail the job.
       - name: Install faketime (frozen clock for the layout check)
         run: |
           command -v faketime >/dev/null && { echo "faketime already present"; exit 0; }
-          for i in 1 2 3; do
-            sudo apt-get update -qq -o Acquire::Retries=3 &&
-            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 faketime && exit 0
-            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
-          done
-          echo "::warning::faketime not installed; the layout check runs on the real clock"
+          sh scripts/ci_apt.sh faketime ||
+            echo "::warning::faketime not installed; the layout check runs on the real clock"
       - name: Build sim (${{ matrix.name }})
         working-directory: lvgl_ui_recovered/src
         run: make TARGET=${{ matrix.target }} -j"$(nproc)"
@@ -384,7 +370,7 @@ jobs:
           submodules: recursive
           fetch-depth: 0          # git describe --tags -> BUILD_VERSION
       - name: Install host packages
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
+        run: sh scripts/ci_apt.sh patchelf
       # Only the downloaded tarballs are cached (the Linaro one is no longer
       # on its original server); extracting them is quick.
       - name: Cache toolchain tarballs
@@ -435,13 +421,7 @@ jobs:
         with:
           submodules: recursive
       - name: Install host packages
-        run: |
-          for i in 1 2 3; do
-            sudo apt-get update -qq -o Acquire::Retries=3 &&
-            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 libasan8 libubsan1 && exit 0
-            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
-          done
-          exit 1
+        run: sh scripts/ci_apt.sh libasan8 libubsan1
       - name: make test
         working-directory: lvgl_ui_recovered/src
         run: make test
@@ -467,13 +447,7 @@ jobs:
         with:
           submodules: recursive
       - name: Install host packages
-        run: |
-          for i in 1 2 3; do
-            sudo apt-get update -qq -o Acquire::Retries=3 &&
-            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 faketime && exit 0
-            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
-          done
-          exit 1
+        run: sh scripts/ci_apt.sh faketime
       - uses: ./.github/actions/sim-bins
       - name: Restart, time edges, broken network answers (ASan)
         # savetest: every Settings window: change everything, close, restart (reload toonui.cfg), the window shows the same
@@ -501,13 +475,7 @@ jobs:
         with:
           submodules: recursive
       - name: Install host packages
-        run: |
-          for i in 1 2 3; do
-            sudo apt-get update -qq -o Acquire::Retries=3 &&
-            sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 libtsan2 libx11-dev && exit 0
-            echo "apt attempt $i failed, retrying in 20 s"; sleep 20
-          done
-          exit 1
+        run: sh scripts/ci_apt.sh libtsan2 libx11-dev
       # On Linux kernels 6.x the default address randomisation is too wide for
       # TSan: it stops with "FATAL: ThreadSanitizer: unexpected memory mapping".
       # Lowering it is the known workaround.
