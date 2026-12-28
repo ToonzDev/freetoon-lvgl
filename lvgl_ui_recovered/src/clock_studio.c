@@ -1151,8 +1151,15 @@ static void on_m_face(lv_event_t * e) {
     m_changed();
 }
 
+/* A theme is a whole set of colours: it also takes back the colours chosen one
+ * by one below it. With those kept, the buttons did nothing visible on the dim
+ * screen (no background there: the theme shows in the accent and the second
+ * hand only). The background "Tegel" stays: it follows the other home tiles. */
 static void on_m_theme(lv_event_t * e) {
-    g_cs_cfg[m_which].theme = (int)(intptr_t)lv_event_get_user_data(e);
+    cs_cfg_t * c = &g_cs_cfg[m_which];
+    c->theme = (int)(intptr_t)lv_event_get_user_data(e);
+    for (int i = 0; i < CS_COL_COUNT; i++)
+        if (!(i == CS_COL_BG && c->col[i] == CS_COL_TILE)) c->col[i] = -1;
     m_changed();
     m_build_list_async();
 }

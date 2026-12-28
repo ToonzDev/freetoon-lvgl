@@ -5406,6 +5406,51 @@ static lv_obj_t * nv_find_btn(lv_obj_t * o, const char * text) {
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) { lv_obj_t * r = nv_find_btn(lv_obj_get_child(o, i), text); if (r) return r; }
     return NULL;
 }
+/* "clocktheme-test": Klok Studio, a theme button applies the whole theme. Colours chosen one by one used to win
+ * over it, so on the dim screen (no background) the five buttons did nothing visible. For the home tile and the dim
+ * block: own colours, tap every theme, all colours are the theme's again; the background "Tegel" (-2) stays; the
+ * other configuration is not touched; and it is all in the file after "Klaar". */
+static int sim_clocktheme_test(void) {
+    static const char * const NAMES[CS_THEME_COUNT] = { "Blauw", "Paars", "Wit", "Rood", "Groen" };
+    char dir[] = "/tmp/sim_clockthemeXXXXXX";
+    if (!mkdtemp(dir)) return 1;
+    setenv("TOONUI_DATA_DIR", dir, 1);
+    settings.language = 0;
+    lv_scr_load(lv_obj_create(NULL)); pump(5);
+    int fail = 0, n = 0;
+#define CT_OK(c, ...) do { n++; if (!(c)) { fail++; fprintf(stderr, "[clocktheme-test] FAIL "); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
+    cs_load();
+    for (int w = 0; w < CS_NCFG; w++) {
+        for (int t = 0; t < CS_THEME_COUNT; t++) {
+            cs_cfg_t * c = &g_cs_cfg[w], other = g_cs_cfg[!w];
+            int tile = w == CS_HOME && (t & 1);
+            c->face = CS_FACE_SQUARE; c->seconds = 1; c->theme = (t + 1) % CS_THEME_COUNT;
+            for (int i = 0; i < CS_COL_COUNT; i++) c->col[i] = 0x3ccf7a;
+            if (tile) c->col[CS_COL_BG] = -2;
+            cs_open_settings(w); pump(10);
+            lv_obj_t * b = nv_find_btn(lv_layer_top(), NAMES[t]);
+            CT_OK(b, "cfg %d: no button %s", w, NAMES[t]);
+            if (b) lv_event_send(b, LV_EVENT_CLICKED, NULL);
+            pump(10);
+            b = nv_find_btn(lv_layer_top(), "Klaar");
+            CT_OK(b, "cfg %d: no button Klaar", w);
+            if (b) lv_event_send(b, LV_EVENT_CLICKED, NULL);
+            pump(10);
+            CT_OK(!memcmp(&other, &g_cs_cfg[!w], sizeof other), "cfg %d %s: the other clock changed", w, NAMES[t]);
+            cs_load();                                  /* from the file */
+            CT_OK(c->theme == t, "cfg %d %s: theme %d", w, NAMES[t], c->theme);
+            for (int i = 0; i < CS_COL_COUNT; i++) {
+                int want = (tile && i == CS_COL_BG) ? -2 : -1;
+                CT_OK(c->col[i] == want, "cfg %d %s: colour %d is %d, not %d", w, NAMES[t], i, c->col[i], want);
+            }
+        }
+    }
+#undef CT_OK
+    char p[80]; snprintf(p, sizeof p, "%s/toonui_clockstudio.cfg", dir); unlink(p); rmdir(dir);
+    fprintf(stderr, "[clocktheme-test] %d checks, %d failed\n", n, fail);
+    return fail ? 1 : 0;
+}
+
 static lv_obj_t * nv_settings;                          /* the Settings screen */
 static void nv_reset(void) {
     extern void energy_popup_close_all(void);
@@ -7356,6 +7401,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "noscrolltest")) return sim_noscrolltest();
     if (!strcmp(mode, "navtest")) return sim_navtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "dagtest")) return sim_dagtest();
+    if (!strcmp(mode, "clocktheme-test")) return sim_clocktheme_test();
     if (!strcmp(mode, "ingangtest")) return sim_ingangtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "keytest")) return sim_keytest(argc > 2 ? argv[2] : NULL);
