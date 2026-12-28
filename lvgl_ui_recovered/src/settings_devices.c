@@ -94,6 +94,12 @@ void open_program_screen(lv_event_t * e) {
     ui_push(screen_schedule_create());
 }
 
+/* The thermostat screen (the one the home tile opens): Settings > Thermostaat > Thermostaat. */
+void open_thermostat_screen(lv_event_t * e) {
+    (void)e;
+    ui_push(screen_thermostat_create());
+}
+
 /* Z-Wave tile-tap: push the built-in Z-Wave controller management screen. */
 void open_zwave(lv_event_t * e) {
     (void)e;

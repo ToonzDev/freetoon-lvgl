@@ -114,4 +114,35 @@ for lang in nl en; do
     [ "$new" -gt 0 ] && fail=1
   done
 done
+# Thermostat screen in every state that changes its texts: the week schedule with the longest switch text
+# (Comfort at 07:00), "vandaag als" / "morgen als" running, holiday, Handmatig, and the day popup (SIM_DAYAS,
+# SIM_SCHED_COMFORT, SIM_HOLIDAY, SIM_MANUAL in sim.c). The normal run only sees the thermostat at rest.
+ALLOW_TH=/dev/null
+[ -f "$HERE/ui_check_allow.txt" ] && ALLOW_TH="$HERE/ui_check_allow.txt"
+grep -v -e '^#' -e '^$' "$ALLOW_TH" | sed -E 's/  +/ /g' > "$OUT/allow_thermo.norm"
+for lang in nl en; do
+  for light in 0 1; do
+    tag="thermostat-$lang-light$light"
+    mkdir -p "$OUT/$tag"
+    : > "$OUT/$tag.txt"
+    run_th() {   # name, env..., then the steps after "--"
+      nm=$1; shift; envs=""; while [ "$1" != "--" ]; do envs="$envs $1"; shift; done; shift
+      frozen env $envs SIM_SCHED_COMFORT=1 SIM_ANIM=0 SIM_CHECK=1 SIM_CHECK_NAME=thermostat_$nm SIM_LANG=$lang SIM_LIGHT=$light \
+        "$BIN" thermostat "$OUT/$tag/$nm.ppm" "$@" 2>/dev/null | grep '^\[check\]' >> "$OUT/$tag.txt"
+    }
+    run_th rest A=1 --
+    run_th vandaag_als SIM_DAYAS=t5 --
+    run_th morgen_als SIM_DAYAS=m6 --
+    run_th vakantie SIM_HOLIDAY=3 --
+    run_th handmatig SIM_MANUAL=1 --
+    run_th popup A=1 -- 336,430
+    run_th popup_loopt SIM_DAYAS=m6 -- 336,430
+    n=$(wc -l < "$OUT/$tag.txt" | tr -d ' ')
+    norm < "$OUT/$tag.txt" | grep -v -x -F -f "$OUT/allow_thermo.norm" > "$OUT/$tag.new" || true
+    new=$(wc -l < "$OUT/$tag.new" | tr -d ' ')
+    [ "$new" -gt 0 ] && { echo "[matrix] NEW findings ($tag):"; sed 's/^/    /' "$OUT/$tag.new"; }
+    echo "[matrix] $tag: $n findings, $new not in allow-list"
+    [ "$new" -gt 0 ] && fail=1
+  done
+done
 exit $fail

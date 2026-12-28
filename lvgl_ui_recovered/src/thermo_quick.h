@@ -9,14 +9,16 @@ void thermo_boost_stop(void);
 int  thermo_holiday_active(void);
 int  thermo_holiday_start(time_t until);
 void thermo_holiday_stop(void);
-/* "Als zondag": Sunday's program from `from` to `until` (thermo_day_start(n) = local midnight n days
- * ahead). set = chosen (maybe still to come), running = now inside it, usable = the program is on
- * (not Handmatig) and no holiday. */
-int    thermo_sunday_set(void);
-int    thermo_sunday_running(void);
-int    thermo_sunday_usable(void);
-int    thermo_sunday_start(time_t from, time_t until);
-void   thermo_sunday_stop(void);
+/* "Vandaag/morgen als...": the program of another day, for today (from now) or tomorrow, until the
+ * midnight after. One choice at a time. set = chosen (maybe still tomorrow), running = it is that day now,
+ * usable = the program is on (not Handmatig) and no holiday. A change from outside (app, web) stops it. */
+int    thermo_dayas_set(void);
+int    thermo_dayas_running(void);
+int    thermo_dayas_usable(void);
+int    thermo_dayas_start(int day, int tomorrow);   /* day 0 = Monday .. 6; tomorrow 0/1; -1 when not possible */
+void   thermo_dayas_stop(void);
 time_t thermo_day_start(int days_ahead);
+/* The day whose program it follows (0 = Monday .. 6 = Sunday). */
+int    thermo_dayas_day(void);
 void thermo_quick_tick(void);     /* UI idle tick: ends boost / holiday on time */
 #endif

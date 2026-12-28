@@ -34,6 +34,7 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "platform.h"
 #include "retoon_bridge.h"
 #include "msgstore.h"
+#include "schedule.h"
 #include "settings.h"
 #include "tile_slots.h"
 #include "hourbars.h"     /* SIM_HOURBARS */
@@ -752,6 +753,7 @@ static void mock_state(void) {
     toon_state.water_pressure= 1.8f;/* 1.8 bar */
     toon_state.indoor_temp   = getenv("SIM_IN_TEMP") ? (float)atof(getenv("SIM_IN_TEMP")) : 20.0f;   /* SIM_IN_TEMP=7.0: room temperature */
     toon_state.setpoint      = getenv("SIM_OT") ? 21.0f : 19.5f;   /* SIM_OT: heat demand */
+    if (getenv("SIM_SP")) toon_state.setpoint = (float)atof(getenv("SIM_SP"));   /* e.g. 6 or 30: the ends of the dial */
     toon_state.ch_setpoint   = 55.0f;
     toon_state.humidity      = 53.0f;
     toon_state.eco2          = 650;   /* ppm — Binnenklimaat tile */
@@ -806,6 +808,8 @@ static void mock_state(void) {
     if (getenv("SIM_MOD")) toon_state.modulation_level = (float)atof(getenv("SIM_MOD"));   /* e.g. SIM_OT=1 SIM_MOD=0 */
     if (getenv("SIM_NO_TEMP")) toon_state.indoor_temp = 0;   /* no room temperature yet ("--.-°C") */
     if (getenv("SIM_DHW")) toon_state.dhw_on = 1;   /* hot water being drawn (faucet + red drop on dim) */
+    if (getenv("SIM_BURNER")) toon_state.burner_on = atoi(getenv("SIM_BURNER"));   /* e.g. SIM_OT=1 SIM_BURNER=0 SIM_DHW=1: hot water with a modulation level */
+    if (getenv("SIM_OFFLINE")) toon_state.connected = 0;   /* the boiler does not answer */
     /* SIM_ZWAVE="uuid:name:node,uuid:name:node": this Toon's Z-Wave switches
      * (on), as hdrv_zwave lists them; SIM_ZWAVE_MASTER: the master's, as its
      * state frames bring them (shown in client mode). A rename lives in
@@ -839,6 +843,26 @@ static void mock_state(void) {
      * (PROG_MANUAL) yet activeState still names the value-matching preset, so we
      * can verify no preset/program highlight leaks through in manual mode. */
     if (getenv("SIM_MANUAL")) { toon_state.program_state = 0; toon_state.active_state = 0; }
+    if (getenv("SIM_HOLIDAY")) { settings.holiday_until = (int)(time(NULL) + (long)atoi(getenv("SIM_HOLIDAY")) * 86400); toon_state.active_state = 3; toon_state.program_state = 8; }   /* a holiday running: back in that many days */
+    /* SIM_SCHED_COMFORT=1: every day Sleep until 07:00, Comfort until 23:00, Sleep: the longest "next switch" text of the week card */
+    if (getenv("SIM_SCHED_COMFORT")) {
+        schedule_entry_t e[21]; int n = 0;
+        for (int d = 0; d < 7; d++) {
+            int dn = (d + 1) % 7;
+            e[n++] = (schedule_entry_t){ 2, 0, 0, d, 0, 7, d };
+            e[n++] = (schedule_entry_t){ 0, 0, 7, d, 0, 23, d };
+            e[n++] = (schedule_entry_t){ 2, 0, 23, d, 0, 0, dn };
+        }
+        schedule_set_all(e, n);
+    }
+    /* SIM_DAYAS=t5 / m6: "vandaag als zaterdag" / "morgen als zondag" (day 0 = Monday) */
+    if (getenv("SIM_DAYAS") && strlen(getenv("SIM_DAYAS")) >= 2) {
+        const char * v = getenv("SIM_DAYAS"); int tom = v[0] == 'm', day = atoi(v + 1);
+        extern time_t thermo_day_start(int);
+        settings.dayas_from  = (int)(tom ? thermo_day_start(1) : time(NULL));
+        settings.dayas_until = (int)thermo_day_start(tom ? 2 : 1);
+        settings.dayas_day   = day;
+    }
     /* Render an EXACT live device state (verify against real happ data):
      * SIM_PS=<programState> SIM_AS=<activeState>. */
     if (getenv("SIM_PS")) toon_state.program_state = atoi(getenv("SIM_PS"));
@@ -870,7 +894,7 @@ static void mock_state(void) {
      * It counts as switched on (energy.h water_source asks water_enabled()). */
     if (getenv("SIM_WATER_LPM")) { hw_state.connected_water = 1; hw_state.water_lpm = (float)atof(getenv("SIM_WATER_LPM")); }
     if (getenv("SIM_WATER_M3"))  { hw_state.connected_water = 1; hw_state.water_total_m3 = (float)atof(getenv("SIM_WATER_M3")); }
-    if (getenv("SIM_WATER_LPM") || getenv("SIM_WATER_M3")) settings.enable_p1_water = 1;
+    if (getenv("SIM_WATER_LPM") || getenv("SIM_WATER_M3")) { settings.enable_p1_water = 1; settings.water_src = 1; }   /* water_choice(): a HomeWizard meter */
     /* SIM_WATER_SESSION_L=<litres>: litres of the current / last tap session (Water tile subtitle) */
     if (getenv("SIM_WATER_SESSION_L")) hw_state.water_session_l = (float)atof(getenv("SIM_WATER_SESSION_L"));
     /* SIM_WATER_ENECO="<L/h>,<litres today>[,<meter litres>]": Eneco's own
@@ -1951,7 +1975,7 @@ SIM_WIN(open_web_modal)          SIM_WIN(open_pin_settings_modal)  SIM_WIN(open_
 SIM_WIN(open_calendar_modal)     SIM_WIN(open_boiler_remote_modal) SIM_WIN(open_client_modal)
 SIM_WIN(open_domoticz)           SIM_WIN(open_homey)               SIM_WIN(open_hue)
 SIM_WIN(open_display_modal)      SIM_WIN(open_weather_modal)       SIM_WIN(open_waste_modal)
-SIM_WIN(open_heating_modal)      SIM_WIN(open_presets_modal)       SIM_WIN(open_vent_homey_modal)
+SIM_WIN(open_heating_modal)      SIM_WIN(open_vent_homey_modal)
 SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_meters_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
@@ -2103,6 +2127,8 @@ static const sim_screen_t SCREENS[] = {
     { "home_stock",    screen_home_stock_create,          0,         NULL },
     { "dim",           screen_dim_create,                 0,         NULL },
     { "thermostat",    screen_thermostat_create,          0,         NULL },
+    { "boiler",        screen_boiler_create,              SCR_OWNED, NULL },
+    { "vacation",      screen_vacation_create,            SCR_OWNED, NULL },
     { "settings",      screen_settings_create,            0,         prep_wifi_link },
     { "schedule",      screen_schedule_create,            0,         NULL },
     { "stats",         screen_stats_create,               0,         prep_stats },
@@ -2166,7 +2192,6 @@ static const sim_screen_t SCREENS[] = {
     { "win_wifi_share_guest", sim_wifi_share_guest,        SCR_WINDOW, NULL },
     { "win_wifi_share_none", sim_wifi_share_none,          SCR_WINDOW, NULL },
     { "win_heating",      sim_win_open_heating_modal,      SCR_WINDOW, NULL },
-    { "win_presets",      sim_win_open_presets_modal,      SCR_WINDOW, NULL },
     { "win_vent_homey",   sim_win_open_vent_homey_modal,   SCR_WINDOW, NULL },
     { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
     { "win_meters",       sim_win_open_meters_modal,       SCR_WINDOW, NULL },
@@ -3218,15 +3243,12 @@ extern int        wq_sim_hit_ok(int mode);
 extern int        wq_sim_shows_qr(void);
 extern void       screen_wifi_sim_link(const char * ssid, int quality, const char * ip, int internet);
 static void open_wifiqr_cb(lv_event_t * e) { (void)e; screen_settings_open_wifiqr_modal(); }
-extern lv_obj_t * settings_presets_sim_obj(int i);
-extern void       settings_presets_sim_default(void);
 extern lv_obj_t * settings_notify_sim_obj(int which);
 extern void       settings_weather_sim_tab(int i);
 extern void       open_weather_picker(lv_event_t * e);
 extern void       open_vent_homey_modal(lv_event_t * e);
 extern void       open_sound_modal(lv_event_t * e);
 extern void       open_notify_modal(lv_event_t * e);
-extern void       open_presets_modal(lv_event_t * e);
 extern void       open_weather_modal(lv_event_t * e);
 extern void       open_uimode_modal(lv_event_t * e);
 extern int        notify_ext_quiet_now(void);
@@ -4487,23 +4509,7 @@ static int sim_formstest(const char * dir) {
         settings.boiler_remote_host[0] = 0; settings.boiler_remote_sender[0] = 0;
         settings.boiler_remote_enabled = -1; settings.boiler_remote_role = -1;
     }
-    /* ---- the small screens: Voorkeurstemperaturen, Geluid, Meldingen, Weer, Stijl en systeem, Ventilatie via Homey ---- */
-    fo_open(open_presets_modal);       fo_layout("presets");
-    if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_presets.ppm", dir); dump_ppm(p); }
-    {
-        lv_obj_t * st = settings_presets_sim_obj(0);
-        fo_check(st != NULL, "presets: the - value + control of Comfort exists", "presets");
-        if (st) {
-            int v0 = ui_form_stepper_get(st);
-            ui_form_stepper_step(st, 1);
-            fo_check(ui_form_stepper_get(st) == v0 + 5, "presets: a tap on + is half a degree (5 tenths)", "presets");
-            ui_form_stepper_step(st, -1); ui_form_stepper_step(st, -1);
-            fo_check(ui_form_stepper_get(st) == v0 - 5, "presets: a tap on - is half a degree down", "presets");
-            settings_presets_sim_default();
-            fo_check(ui_form_stepper_get(settings_presets_sim_obj(0)) == 200 && ui_form_stepper_get(settings_presets_sim_obj(3)) == 150,
-                     "presets: Terug naar standaard gives 20.0 and 15.0 degrees", "presets");
-        }
-    }
+    /* ---- the small screens: Geluid, Meldingen, Weer, Stijl en systeem, Ventilatie via Homey ---- */
     fo_open(open_sound_modal);         fo_layout("sound");
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_sound.ppm", dir); dump_ppm(p); }
     fo_check(settings_notify_sim_obj(3) && settings_notify_sim_obj(4), "sound: the quiet hours have a from and a to", "sound");
@@ -4570,7 +4576,6 @@ static int sim_formstest(const char * dir) {
 /* `clientlink` with SIM_CLIENT_API=1: one call per second against the
  * master, each printed with its outcome (#121 step 9). */
 #include "thermostat.h"
-#include "schedule.h"
 #include "plugs.h"
 static void sim_client_api_step(int s) {
     char line[400] = "";
@@ -8284,6 +8289,33 @@ int main(int argc, char ** argv) {
             if (sscanf(argv[a] + 5, "%d,%d", &hx, &hy) == 2) {
                 tap_x = hx; tap_y = hy; tap_pressed = 1; pump(70);
                 tap_pressed = 0; pump(25);
+                taps++;
+            }
+            continue;
+        }
+        /* "film:<prefix>:<n>": n pictures, 30 ms apart in real time (the Toon's frame period), prefixNNN.ppm:
+         * to look at an animation frame by frame (thermo_ring.c's swap) */
+        if (!strncmp(argv[a], "film:", 5)) {
+            char pre[200]; int n = 0;
+            if (sscanf(argv[a] + 5, "%199[^:]:%d", pre, &n) == 2) {
+                for (int i = 0; i < n; i++) {
+                    char p[256]; snprintf(p, sizeof p, "%s%03d.ppm", pre, i);
+                    lv_tick_inc(30); lv_timer_handler(); usleep(30000);
+                    dump_ppm(p);
+                }
+            }
+            continue;
+        }
+        /* "filmtap:<prefix>:<n>:<x>,<y>": press and release there, then film n pictures at once */
+        if (!strncmp(argv[a], "filmtap:", 8)) {
+            char pre[200]; int n = 0, fx = 0, fy = 0;
+            if (sscanf(argv[a] + 8, "%199[^:]:%d:%d,%d", pre, &n, &fx, &fy) == 4) {
+                tap_x = fx; tap_y = fy; tap_pressed = 1; pump(3); tap_pressed = 0; lv_timer_handler(); lv_tick_inc(2);
+                for (int i = 0; i < n; i++) {
+                    char p[256]; snprintf(p, sizeof p, "%s%03d.ppm", pre, i);
+                    lv_tick_inc(30); lv_timer_handler(); usleep(30000);
+                    dump_ppm(p);
+                }
                 taps++;
             }
             continue;

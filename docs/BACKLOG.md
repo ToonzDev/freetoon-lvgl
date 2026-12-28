@@ -1233,3 +1233,15 @@
   6. Local clones: `git remote set-url origin https://github.com/ToonSoftwareCollective/<repo>.git` (or GitHub Desktop > Repository settings).
 - **Never afterwards**: create a repo named freetoon-lvgl / freetoon-integrations under ToonzDev, or delete the ToonzDev account. Both break the redirects that not-yet-updated Toons depend on.
 - **Estimate**: the transfer is minutes (user); checks + URL commit + release about two hours (me).
+
+### 144. Round thermostat tile on the home screen: one shared dial with the thermostat screen
+- **Request** (user, 2026-12-26): the new full-screen thermostat (round dial, presets with pencils, boost, weekly schedule) should share one component with the home tile `LT_THERMO_DIAL` (`tile_dial.c`). Small tile: dial only. Wider tile: dial plus the preset buttons. Left out of the thermostat-screen work on purpose: too big a change in one go.
+- **Differences to settle first**: the big number on the tile is the setpoint, on the new screen it is the room temperature; the tile has no modulation bar, no "cold water" state and no pre-heat target/time; the preset letters C/T/S/W on a narrow tile are unclear; no pencils on the home tile.
+- **Status**: open, mockups still to make.
+
+### 145. Boiler "Alle velden" (screen_heater_advanced.c): OTGW API v2 and a better layout
+- **Request** (user, 2026-12-27): parked for later.
+- **Found**: the screen asks `/api/v1/otgw/otmonitor` and reads `{"name":..,"value":..,"unit":..}` triples. OTGW-firmware 1.2.0 and later removed v0/v1 (HTTP 410) and answers `/api/v2/otgw/otmonitor` as `{"otmonitor": {"flamestatus": {"value","unit","lastupdated"}, ...}}`. With a new OTGW the screen stays empty. Poll at most once per 1.5 s (the gateway answers 429 over that).
+- **Which fields**: never fully known. It depends on what the boiler answers, the OTGW firmware version, and a field only exists after its message was seen once. So: a table of known names (Dutch label + block), everything else in a block "Overig".
+- **Layout** (mock-ups round 100): the user liked option B (blocks: Status, Tellers, Temperaturen, Druk en modulatie, all on one page with rows of 26 px, no scrolling); "Overig" scrolls only when it has many fields.
+- **Status**: open.

@@ -219,36 +219,32 @@ Verder naar beneden in hetzelfde venster:
 
 ### Het thermostaatscherm
 
-Tik op de temperatuur op het beginscherm.
+Tik op de temperatuur op het beginscherm, of kies **Instellingen → Thermostaat & energie → Thermostaat**.
 
 ![Thermostaat](handleiding/05-thermostaat.png)
 
 Hier zie je:
-- de kamertemperatuur en de gewenste temperatuur;
-- **Programma** (het weekschema loopt) of **Handmatig**;
-- de programma-knoppen;
-- de ketelstatus;
-- luchtvochtigheid en CO2 (Toon 2), de waterstand van je watermeter en de aanvoer- en retourtemperatuur van de CV.
+- **De ring:** de kamertemperatuur groot, de gewenste temperatuur ("Streef") eronder. Sleep de knop of tik op **-** en **+** om de gewenste temperatuur te veranderen. De ring begint bij die knoppen. Dan wisselen de twee getallen in twee stappen (eerst de groottes, dan de plaatsen): het grote getal is even de gewenste temperatuur (lichtblauw) en de kamertemperatuur staat eronder; na drie seconden wisselen ze terug.
+- **De ketelstatus** bij de ring: een vlam met het percentage modulatie (verwarmen), een rode kraan (warm water), een blauwe kraan (er loopt koud water), "Voorverwarmen", "Ketel rust", of een rood kruis als de ketel niet antwoordt.
+- **Programma** (het weekschema loopt) of **Handmatig**, en daaronder de vier standen Comfort, Thuis, Slapen en Weg met hun temperatuur. Tik op een stand om hem te kiezen. Met het **potlood** verander je de temperatuur van die stand; **Behoud** laat hem staan, **Opslaan** bewaart de nieuwe. Ook in **Handmatig** kun je een stand kiezen: de Toon houdt dan die temperatuur vast, zonder het weekschema. Ga je van **Programma** naar **Handmatig**, dan blijft de stand die liep geselecteerd. Loopt er een **vakantie**, dan zijn Programma, Handmatig en de standen grijs: zet de vakantie eerst uit.
+- **Boost +1.0° voor 1 uur:** een tik start hem. De balk wordt oranje en zegt tot hoe laat de boost loopt en waar de Toon daarna naar terug gaat (het programma, een vastgehouden stand of je eigen temperatuur). **Stop** stopt hem eerder.
+- **Vakantie...** opent een kalender (loopt er al een vakantie, dan staat er "Vakantie wijzigen..." en toont de oranje balk erboven de vakantie met **Stop**): kies de dag en het uur waarop je terug bent (tot maximaal 60 dagen vooruit). Tot die tijd staat de Toon op Weg, daarna volgt hij weer het programma.
+- **Ketel...** laat de waterdruk (groen in orde, oranje bijna te laag of wat hoog, rood te laag of te hoog), de aanvoer- en retourtemperatuur en wat de Toon aan de ketel vraagt. Met een OTGW staat er ook **Alle velden**.
+- **Weekschema:** de dag als balk met een streepje bij nu, de volgende wissel uit het schema ("Om 23:00 op Slapen"), en **Aanpassen** voor het weekschema. Staat **Handmatig** aan, dan staat er "WEEKSCHEMA UIT", is de balk gestreept en grijs en zegt de kaart "Handmatig aan, het schema wacht". **Aanpassen** werkt dan nog. Loopt er een vakantie, dan is de balk ook gestreept en staat er wanneer het schema terugkomt ("7 januari 17:00 op Comfort").
 
 Rechts staan drie snelknoppen:
 - **Boost +1°:** een uur lang een graad warmer, daarna weer wat de thermostaat deed.
 - **Vakantie:** **Weg** tot de dag en het uur dat je terug bent, daarna weer het programma.
-- **Als zondag:** het zondagprogramma op een vrije dag, bijvoorbeeld op een feestdag of als je thuiswerkt. Kies **Vandaag**, **Morgen** of **Vandaag en morgen**. De knop wordt groen en toont wat er loopt ("Vandaag zondag", "Morgen zondag"). Om middernacht na de laatste dag gaat het gewone programma weer verder; je weekschema zelf verandert niet. Werkt alleen als de thermostaat op **Programma** staat. Verander je zelf de thermostaat (een programma-knop, + of −, de app), dan stopt het; met de knop en **Stoppen** kan het ook. Tijdens een vakantie kan het niet, en een vakantie die je start vervangt het. Het slim opwarmen van de ketel voor een schakelmoment werkt op die dag niet: de nieuwe stand begint op het schakelmoment zelf.
+- **Vandaag/morgen als...:** het dagprogramma van een andere dag, bijvoorbeeld zaterdag op een feestdag of zondag als je thuiswerkt. Tik op de knop onder het dial, kies **Vandaag (..) als** of **Morgen (..) als** en tik de dag aan; **Opslaan** zet het aan. Er loopt maar één keuze tegelijk: een nieuwe keuze vervangt de oude. Je eigen dag is grijs; staat er een keuze aan, dan is hij te kiezen als *(gewoon)* en zet **Opslaan** de keuze uit. De knop wordt amber met wat er loopt ("Morgen als zondag, stopt di 00:00"). Loopt "vandaag als" al, dan staat dat in de balk onder het dial met **Stop nu**; de thermostaat (- +, stand, Programma/Handmatig, Boost) is dan grijs. Om middernacht na de laatste dag gaat het gewone programma weer verder; je weekschema zelf verandert niet. Het weekschemakaartje toont twee balken (vandaag, morgen); de balk die een andere dag volgt heeft een amber kader. Werkt alleen als de thermostaat op **Programma** staat; niet tijdens een vakantie. Verander je de thermostaat van buiten dit scherm (de app, de webpagina), dan stopt een lopende "vandaag als". De laatste dagkeuze staat de volgende keer al aangevinkt (tot de Toon opnieuw start). Het slim opwarmen van de ketel voor een schakelmoment werkt op die dag niet.
 
 ### Programma (weekschema)
 
-Via **Programma** rechtsboven of **Instellingen → Programma**. Per dag zie je de blokken Comfort / Thuis / Slapen / Weg.
+Via **Aanpassen** op het thermostaatscherm of **Instellingen → Programma**. Per dag zie je de blokken Comfort / Thuis / Slapen / Weg.
 - **Wijzig:** een schakelpunt aanpassen.
 - **+ Schakelpunt:** een schakelpunt toevoegen.
 - **Voorverwarmen** (rechtsboven): de Toon begint op tijd met stoken, zodat het bij het begin van een blok al warm is. De Toon leert zelf hoe snel je huis opwarmt.
 
 ![Programma](handleiding/06-programma.png)
-
-### Voorkeurstemperaturen
-
-**Instellingen → Voorkeuren**: de temperatuur voor Comfort, Thuis, Slapen en Weg.
-
-![Voorkeuren](handleiding/30-inst-voorkeuren.png)
 
 ### Verwarming
 

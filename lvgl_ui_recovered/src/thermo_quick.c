@@ -20,7 +20,7 @@
 #include "boxtalk.h"
 #include "thermostat.h"
 #include "settings.h"
-#include "schedule.h"      /* "Als zondag": Sunday's preset at this time */
+#include "schedule.h"      /* "Vandaag/morgen als": Sunday's preset at this time */
 #include <stdio.h>
 #include <time.h>
 
@@ -30,7 +30,7 @@
 #define HOLIDAY_GRACE_S 60       /* let the thermostat report the hold first */
 
 static time_t holiday_check_from = 0;   /* no "changed by hand" check before this */
-static void sunday_forget(void);         /* "Als zondag", below */
+static void dayas_forget(void);         /* "Vandaag/morgen als", below */
 
 static int centi_now(void) { return (int)(toon_state.setpoint * 100.0f + 0.5f); }
 
@@ -39,7 +39,7 @@ int thermo_boost_active(void) {
 }
 
 int thermo_boost_start(void) {
-    if (thermo_boost_active() || thermo_holiday_active() || thermo_sunday_running()) return -1;
+    if (thermo_boost_active() || thermo_holiday_active() || thermo_dayas_running()) return -1;
     int cur = centi_now();
     if (cur < 500) return -1;                       /* no setpoint known yet */
     int target = cur + BOOST_STEP;
@@ -103,7 +103,7 @@ int thermo_holiday_start(time_t until) {
         return -1;
     }
     if (settings.boost_until) settings.boost_until = 0;   /* the holiday replaces it */
-    if (settings.sunday_until) { settings.sunday_from = settings.sunday_until = 0; sunday_forget(); }   /* and this */
+    if (settings.dayas_until) { settings.dayas_from = settings.dayas_until = 0; dayas_forget(); }   /* and this */
     settings.holiday_prev_mode  = was_manual ? PROG_MANUAL : PROG_BASE;
     settings.holiday_prev_centi = prev_centi;
     settings.holiday_until = (int)until;
@@ -127,8 +127,8 @@ void thermo_holiday_stop(void) {
 }
 
 
-/* ---- "Als zondag": Sunday's program on another day ------------------------
- * From sunday_from to sunday_until (local midnights, or now for "vandaag")
+/* ---- "Vandaag/morgen als": Sunday's program on another day ------------------------
+ * From dayas_from to dayas_until (local midnights, or now for "vandaag")
  * FreeToon holds the preset Sunday's program has at this time of day, and
  * moves the hold at each of Sunday's switch points. At the end the weekly
  * program resumes. The program itself is not edited: a restart or a Toon that
@@ -140,12 +140,12 @@ void thermo_holiday_stop(void) {
 static int    sun_held = -1;            /* the preset this run held last, -1 = none yet */
 static time_t sun_check_from = 0;       /* no "changed by hand" check before this */
 static time_t sun_load_at = 0;          /* last schedule_load() try for it */
-static void sunday_forget(void) { sun_held = -1; }
+static void dayas_forget(void) { sun_held = -1; }
 
-int thermo_sunday_set(void)     { return settings.sunday_until > 0; }
-int thermo_sunday_running(void) {
+int thermo_dayas_set(void)     { return settings.dayas_until > 0; }
+int thermo_dayas_running(void) {
     time_t now = time(NULL);
-    return settings.sunday_until > 0 && now >= (time_t)settings.sunday_from && now < (time_t)settings.sunday_until;
+    return settings.dayas_until > 0 && now >= (time_t)settings.dayas_from && now < (time_t)settings.dayas_until;
 }
 
 time_t thermo_day_start(int days_ahead) {
@@ -156,18 +156,23 @@ time_t thermo_day_start(int days_ahead) {
     return mktime(&tm);
 }
 
-int thermo_sunday_usable(void) {
+int thermo_dayas_usable(void) {
     return toon_state.program_state != PROG_MANUAL && !thermo_holiday_active();
 }
 
-int thermo_sunday_start(time_t from, time_t until) {
+int thermo_dayas_day(void) { return settings.dayas_day >= 0 && settings.dayas_day <= 6 ? settings.dayas_day : SUNDAY_DAY; }
+
+/* One day only: tomorrow = 0 today from now, 1 tomorrow from midnight; it ends at the midnight after that day. */
+int thermo_dayas_start(int day, int tomorrow) {
+    if (day < 0 || day > 6) return -1;
     time_t now = time(NULL);
+    time_t from = tomorrow ? thermo_day_start(1) : now, until = thermo_day_start(tomorrow ? 2 : 1);
     if (until <= now || until <= from) return -1;
-    if (!thermo_sunday_usable()) return -1;
-    if (from < now) from = now;
+    if (!thermo_dayas_usable()) return -1;
     if (settings.boost_until) thermo_boost_stop();          /* the Sunday program replaces it */
-    settings.sunday_from  = (int)from;
-    settings.sunday_until = (int)until;
+    settings.dayas_from  = (int)from;
+    settings.dayas_until = (int)until;
+    settings.dayas_day   = day;
     settings_save();
     sun_held = -1;                                          /* the tick takes the first hold */
     fprintf(stderr, "[quick] Sunday program %ld .. %ld\n", (long)from, (long)until);
@@ -175,34 +180,34 @@ int thermo_sunday_start(time_t from, time_t until) {
 }
 
 /* resume: 1 = give the thermostat back to the weekly program (it was holding ours) */
-static void sunday_clear(int resume) {
-    settings.sunday_from = settings.sunday_until = 0;
+static void dayas_clear(int resume) {
+    settings.dayas_from = settings.dayas_until = settings.dayas_day = 0;
     settings_save();
     if (resume && sun_held >= 0) thermostat_resume_schedule();
     sun_held = -1;
 }
 
-void thermo_sunday_stop(void) {
-    if (!settings.sunday_until) return;
-    int ran = time(NULL) >= (time_t)settings.sunday_from;
+void thermo_dayas_stop(void) {
+    if (!settings.dayas_until) return;
+    int ran = time(NULL) >= (time_t)settings.dayas_from;
     if (ran && sun_held < 0) sun_held = 0;                  /* after a restart: still resume */
-    sunday_clear(ran);
+    dayas_clear(ran);
     fprintf(stderr, "[quick] Sunday program stopped -> %s\n", ran ? "programme" : "not started yet");
 }
 
-static void sunday_tick(time_t now) {
-    if (settings.sunday_until <= 0) return;
-    if (now >= (time_t)settings.sunday_until) {
+static void dayas_tick(time_t now) {
+    if (settings.dayas_until <= 0) return;
+    if (now >= (time_t)settings.dayas_until) {
         if (sun_held < 0) sun_held = 0;                     /* it ran (maybe before a restart): resume */
-        sunday_clear(1);
+        dayas_clear(1);
         fprintf(stderr, "[quick] Sunday program over -> programme\n");
         return;
     }
-    if (now < (time_t)settings.sunday_from || !toon_state.connected) return;
+    if (now < (time_t)settings.dayas_from || !toon_state.connected) return;
     if (sun_held < 0 && toon_state.program_state == PROG_MANUAL) {
         /* set to Handmatig since it was chosen ("Morgen"): someone who does not want the program now */
         fprintf(stderr, "[quick] Sunday program not started: the thermostat is on manual\n");
-        sunday_clear(0);
+        dayas_clear(0);
         return;
     }
     if (schedule_count <= 0) {                              /* not loaded since the start: once in 5 min */
@@ -212,14 +217,14 @@ static void sunday_tick(time_t now) {
         if (schedule_count <= 0) return;
     }
     struct tm tm; localtime_r(&now, &tm);
-    int p = schedule_program_at(SUNDAY_DAY, tm.tm_hour * 60 + tm.tm_min);
+    int p = schedule_program_at(thermo_dayas_day(), tm.tm_hour * 60 + tm.tm_min);
     if (p < 0 || p > 3) return;
     if (sun_held >= 0 && now >= sun_check_from &&
         (toon_state.program_state != PROG_LOCKEDBASE || toon_state.active_state != sun_held)) {
         fprintf(stderr, "[quick] thermostat changed during the Sunday program (mode %d, preset %d) -> off\n",
                 toon_state.program_state, toon_state.active_state);
         sun_held = -1;
-        sunday_clear(0);                                    /* leave it as it was set */
+        dayas_clear(0);                                    /* leave it as it was set */
         return;
     }
     if (p != sun_held) {
@@ -257,5 +262,5 @@ void thermo_quick_tick(void) {
             settings_save();
         }
     }
-    sunday_tick(now);
+    dayas_tick(now);
 }
