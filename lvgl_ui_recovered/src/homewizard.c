@@ -53,8 +53,38 @@ hw_socket_t hw_sockets[HW_SOCKET_MAX];
 
 /* Plain HTTP/1.0 to a HomeWizard device (local API v1, port 80). `ip` must be
  * an IPv4 address. `body` NULL = GET, otherwise PUT with a JSON body. */
+#ifdef SIM
+/* Mock meters for the simulator (also the VNC sim): an address 192.168.99.x answers without a network.
+ *   .40 - .49  a HomeWizard water meter (142,386 m3, it rises a little)
+ *   .60 - .69  a HomeWizard kWh meter at an inverter (.60 about 1240 W, .61 about 880 W, others 500 W; it moves)
+ *   others     no answer (to see "Geen antwoord")
+ * Settings > Water and Settings > Zon then work as with real meters: add, the probe, the status, the values. */
+static int sim_mock(const char * ip, const char * path, char * out, size_t outsz) {
+    if (strncmp(ip, "192.168.99.", 11)) return 1;            /* not a mock address: the real network */
+    int o = atoi(ip + 11);
+    long t = (long)time(NULL);
+    const char * hdr = "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n";
+    if (o >= 40 && o <= 49) {
+        if (!strcmp(path, "/api")) snprintf(out, outsz, "%s{\"product_type\":\"HWE-WTR\",\"api_version\":\"v1\"}", hdr);
+        else snprintf(out, outsz, "%s{\"total_liter_m3\":%.3f,\"active_liter_lpm\":%.1f}", hdr,
+                      142.386 + (double)(t % 86400) / 86400.0 * 0.2, (t / 60) % 10 == 0 ? 6.5 : 0.0);
+        return 0;
+    }
+    if (o >= 60 && o <= 69) {
+        double base = o == 60 ? 1240 : o == 61 ? 880 : 500, w = base + (double)((t * 7 + o) % 41) - 20;
+        if (!strcmp(path, "/api")) snprintf(out, outsz, "%s{\"product_type\":\"HWE-KWH1\",\"api_version\":\"v1\"}", hdr);
+        else snprintf(out, outsz, "%s{\"active_power_w\":%.0f,\"total_power_import_kwh\":0.1,\"total_power_export_kwh\":%.3f}", hdr,
+                      -w, 8123.4 + (double)o + (double)(t % 86400) / 3600.0 * base / 1000.0);
+        return 0;
+    }
+    return -1;
+}
+#endif
 static int http_req(const char * ip, const char * path, const char * body,
                     char * out, size_t outsz) {
+#ifdef SIM
+    { int m = sim_mock(ip, path, out, outsz); if (m <= 0) return m; }
+#endif
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
     struct sockaddr_in a = {0};

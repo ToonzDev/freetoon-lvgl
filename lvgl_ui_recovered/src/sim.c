@@ -928,6 +928,8 @@ static void mock_state(void) {
     /* SIM_OTGW_DATA=normaal|meldingen|zonder_tellers|veel|geen_overig|oud|offline|geen_otmonitor|wachten: made-up OTGW values
      * without a server (otgw_api.c); `echo <scenario> > /tmp/sim_otgw_data` changes it in a running simulator (VNC). */
     if ((getenv("SIM_OTGW_DATA") || access("/tmp/sim_otgw_data", F_OK) == 0) && !settings.otgw_host[0]) snprintf(settings.otgw_host, sizeof settings.otgw_host, "sim.otgw");
+    /* SIM_ZW_DATA=1 or a file /tmp/sim_zonwater: mock solar and water meters (settings_zonwater.c, homewizard.c sim_mock()) */
+    { extern void settings_zonwater_sim_setup(void); settings_zonwater_sim_setup(); }
     if (getenv("SIM_HOLIDAY")) { settings.holiday_until = (int)(time(NULL) + (long)atoi(getenv("SIM_HOLIDAY")) * 86400); toon_state.active_state = 3; toon_state.program_state = 8; }   /* a holiday running: back in that many days */
     /* SIM_SCHED_COMFORT=1: every day Sleep until 07:00, Comfort until 23:00, Sleep: the longest "next switch" text of the week card */
     if (getenv("SIM_SCHED_COMFORT")) {
@@ -2156,7 +2158,7 @@ SIM_WIN(open_domoticz)           SIM_WIN(open_homey)               SIM_WIN(open_
 SIM_WIN(open_display_modal)      SIM_WIN(open_weather_modal)       SIM_WIN(open_waste_modal)
 SIM_WIN(open_ketel_modal)         SIM_WIN(open_vent_homey_modal)
 SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
-SIM_WIN(open_meters_modal)
+SIM_WIN(open_meters_modal)       SIM_WIN(open_water_modal)          SIM_WIN(open_zon_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
@@ -2613,6 +2615,8 @@ static const sim_screen_t SCREENS[] = {
     { "win_vent_homey",   sim_win_open_vent_homey_modal,   SCR_WINDOW, NULL },
     { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
     { "win_meters",       sim_win_open_meters_modal,       SCR_WINDOW, NULL },
+    { "win_water",        sim_win_open_water_modal,        SCR_WINDOW, NULL },
+    { "win_zon",          sim_win_open_zon_modal,          SCR_WINDOW, NULL },
     { "win_ha",           sim_win_open_ha_entities_modal,  SCR_WINDOW, NULL },
     { "win_mqtt",         sim_win_open_mqtt_modal,         SCR_WINDOW, NULL },
     { "win_formgrid",     sim_win_formgrid,                SCR_WINDOW, NULL },
@@ -3616,11 +3620,9 @@ extern void       settings_access_sim_click(int which);
 #include "waste_providers.h"
 #include "wastecollection.h"
 extern void settings_integ_sim_tab(int i);
-extern void settings_integ_sim_choose(int tab, int sel);
 extern int  settings_integ_sim_count(int tab);
 extern int  settings_integ_sim_rename(int slot, const char * name);
 extern void settings_integ_sim_remove_socket(int slot);
-extern void settings_integ_sim_ha_solar_del(void);
 extern lv_obj_t * settings_waste_sim_obj(int which);
 extern void       settings_waste_sim_tab(int i);
 extern void       settings_waste_sim_apply(void);
@@ -4537,7 +4539,7 @@ static int sim_formstest(const char * dir) {
         lv_obj_del(st);
     }
 
-    /* ---- Integraties: one energy source, one water meter, the lists of meters and sockets ---- */
+    /* ---- Integraties: Stekkers and Overig (Water and Zon have their own windows, settings_zonwater.c) ---- */
     {
         settings.energy_source = 0; settings.water_src = -1; settings.toonwater_host[0] = 0;
         settings.enable_p1_water = 1; snprintf(settings.p1_water_host, sizeof settings.p1_water_host, "192.168.1.41");
@@ -4548,41 +4550,127 @@ static int sim_formstest(const char * dir) {
         fo_check(water_choice() == 1 && water_enabled(), "chosen HomeWizard: the ToonWater host is kept but not read", "integrations");
         settings.water_src = 0;
         fo_check(!water_enabled(), "chosen Automatisch: no HomeWizard or ToonWater is read", "integrations");
-        settings.hw_kwh_host[0] = settings.hw_kwh2_host[0] = 0;
         for (int i = 0; i < HW_SOCKET_MAX; i++) settings.hw_socket_host[i][0] = settings.hw_socket_name[i][0] = 0;
         snprintf(settings.hw_socket_host[1], sizeof settings.hw_socket_host[1], "192.168.1.51");
         snprintf(settings.hw_socket_name[1], sizeof settings.hw_socket_name[1], "Droger");
         fo_open(open_integrations_modal);
-        for (int t = 0; t < 4; t++) {                  /* Water, Zon, Stekkers, Overig (the energy source: Stroom en gas) */
+        for (int t = 0; t < 2; t++) {                  /* Stekkers, Overig */
             char v[40]; snprintf(v, sizeof v, "integrations, tab %d", t);
             settings_integ_sim_tab(t); pump(5);
             fo_layout(v);
         }
-        fo_check(settings_integ_sim_count(4) == -1, "Integraties has four tabs: no Energie tab", "integrations");
-        settings_integ_sim_choose(0, 2); pump(10);
-        fo_check(settings.water_src == 2 && water_choice() == 2, "Water: ToonWater chosen", "integrations");
-        settings_integ_sim_tab(0); pump(5); fo_layout("integrations, ToonWater");
-        settings_integ_sim_choose(0, 0); pump(10);
-        settings_integ_sim_tab(0); pump(5); fo_layout("integrations, Automatisch");
-        fo_check(settings_integ_sim_count(0) <= 2, "Automatisch without a meter found: no tile or reading block", "integrations");
-        settings_integ_sim_tab(2); pump(5);
+        fo_check(settings_integ_sim_count(2) == -1, "Integraties has two tabs: no Water or Zon tab", "integrations");
+        settings_integ_sim_tab(0); pump(5);
         fo_check(settings_integ_sim_rename(1, "Wasdroger"), "Hernoem opens the question with the name", "integrations");
         pump(10);
         fo_check(!strcmp(settings.hw_socket_name[1], "Wasdroger") && !strcmp(settings.hw_socket_host[1], "192.168.1.51"),
                  "Bewaar nieuwe naam keeps the address and the slot", "integrations");
         settings_integ_sim_remove_socket(1); pump(10);
         fo_check(!settings.hw_socket_host[1][0], "Verwijderen empties the slot", "integrations");
-        settings.enable_ha = 1;
-        snprintf(settings.ha_solar_entity, sizeof settings.ha_solar_entity, "sensor.solar_power");
-        snprintf(settings.ha_solar_total_entity, sizeof settings.ha_solar_total_entity, "sensor.solar_total");
-        snprintf(settings.ha_power_entity, sizeof settings.ha_power_entity, "sensor.power");
-        settings_integ_sim_ha_solar_del(); pump(10);
-        fo_check(!settings.ha_solar_entity[0] && !settings.ha_solar_total_entity[0] && settings.enable_ha &&
-                 !strcmp(settings.ha_power_entity, "sensor.power"),
-                 "the bin at the Home Assistant sensor empties only the two solar entities", "integrations");
-        settings.ha_power_entity[0] = 0;
         screen_settings_close_modals(); pump(20);
         settings.water_src = -1; settings.toonwater_host[0] = 0; settings.energy_source = 0;
+    }
+    {   /* ---- Water and Zon (settings_zonwater.c): a card per meter like Stroom en gas, "Telt mee" per solar source ---- */
+        extern void settings_zonwater_sim_data(int on);
+        extern void settings_zonwater_sim_dialog(const char * what);
+        extern void settings_zonwater_sim_water_cell(int m);
+        extern int  settings_zonwater_sim_water_used(int m);
+        extern void settings_zonwater_sim_water_src(int src, const char * host);
+        extern void settings_zonwater_sim_ip(const char * ip);
+        extern int  settings_zonwater_sim_ip_open(void);
+        extern void settings_zonwater_sim_fix(const char * v);
+        extern void settings_zonwater_sim_switch(int src_bit, int on);
+        extern int  settings_zonwater_sim_zon_cards(void);
+        extern int  settings_zonwater_sim_zon_used(int z);
+        extern const char * settings_zonwater_sim_zon_sum(void);
+        extern void settings_zonwater_sim_remove(int z);
+        enum { Z_KWH1, Z_KWH2, Z_HA };
+        settings_t keep = settings;
+        snprintf(settings.hw_kwh_host, sizeof settings.hw_kwh_host, "192.168.99.60");
+        snprintf(settings.hw_kwh2_host, sizeof settings.hw_kwh2_host, "192.168.99.61");
+        settings.enable_ha = 1;
+        snprintf(settings.ha_solar_entity, sizeof settings.ha_solar_entity, "sensor.solar_power");
+        snprintf(settings.p1_water_host, sizeof settings.p1_water_host, "192.168.99.41");
+        settings.enable_p1_water = 1; settings.water_src = 1; settings.water_offset_m3 = 0.2; settings.water_tile_mode = 0;
+        settings.solar_off = 0;
+        settings_zonwater_sim_data(1);
+        /* Water */
+        fo_open(open_water_modal); pump(10);
+        fo_layout("water, HomeWizard"); fo_cut_check("water, HomeWizard");
+        fo_check(settings_zonwater_sim_water_used(0) == 1 && settings_zonwater_sim_water_used(1) == 0,
+                 "water: the value on the tile has the blue frame", "water");
+        settings_zonwater_sim_water_cell(1); pump(5);
+        fo_check(settings.water_tile_mode == 1 && settings_zonwater_sim_water_used(1) == 1, "water: a tap on Verbruik vandaag puts it on the tile", "water");
+        settings_zonwater_sim_water_cell(0); pump(5);
+        settings_zonwater_sim_dialog("wsrc"); pump(5); fo_layout("water, Waar komt water vandaan?");
+        screen_settings_close_modals(); pump(10);
+        fo_open(open_water_modal); pump(5);
+        settings_zonwater_sim_dialog("whw"); pump(5); fo_layout("water, popup HomeWizard");
+        fo_check(settings_zonwater_sim_ip_open(), "water: HomeWizard asks the IP address in a popup", "water");
+        settings_zonwater_sim_ip("192.168.99.42"); for (int k = 0; k < 20 && settings_zonwater_sim_ip_open(); k++) { usleep(50000); pump(2); }
+        fo_check(!strcmp(settings.p1_water_host, "192.168.99.42") && settings.water_src == 1, "water: Gebruiken saves the address after an answer", "water");
+        settings_zonwater_sim_dialog("whw"); pump(5);
+        settings_zonwater_sim_ip("192.168.99.77"); for (int k = 0; k < 20; k++) { usleep(50000); pump(2); }
+        fo_check(settings_zonwater_sim_ip_open() && !strcmp(settings.p1_water_host, "192.168.99.42"),
+                 "water: no answer, the popup stays and the old address too", "water");
+        screen_settings_close_modals(); pump(10);
+        fo_open(open_water_modal); pump(5);
+        settings_zonwater_sim_dialog("wfix"); pump(5); fo_layout("water, Meterstand corrigeren");
+        screen_settings_close_modals(); pump(10);
+        fo_open(open_water_modal); pump(5);
+        settings_zonwater_sim_fix("142,500");
+        fo_check(water_raw_m3() <= 0 || (settings.water_offset_m3 > 0.11 && settings.water_offset_m3 < 0.12),
+                 "water: the typed reading becomes the correction", "water");
+        settings_zonwater_sim_water_src(2, "192.168.1.50"); pump(10);
+        fo_layout("water, ToonWater"); fo_cut_check("water, ToonWater");
+        settings_zonwater_sim_water_src(0, NULL); pump(10);
+        fo_layout("water, Automatisch"); fo_cut_check("water, Automatisch");
+        screen_settings_close_modals(); pump(20);
+        /* Zon */
+        settings.solar_off = 1 << SOLAR_SRC_KWH2;
+        fo_open(open_zon_modal); pump(10);
+        fo_layout("zon, three sources"); fo_cut_check("zon, three sources");
+        fo_check(settings_zonwater_sim_zon_cards() >= 3, "zon: a card per source", "zon");
+        fo_check(settings_zonwater_sim_zon_used(Z_KWH1) == 1 && settings_zonwater_sim_zon_used(Z_KWH2) == 0,
+                 "zon: a source that counts has the blue frame, one that does not has none", "zon");
+        fo_check(strstr(settings_zonwater_sim_zon_sum(), tr("kWh-meter 1", "kWh meter 1")) && !strstr(settings_zonwater_sim_zon_sum(), tr("kWh-meter 2", "kWh meter 2")),
+                 "zon: the sum names only the sources that count", "zon");
+        fo_check(!solar_counts(SOLAR_SRC_KWH2) && solar_counts(SOLAR_SRC_KWH1), "zon: solar_counts follows the switch", "zon");
+        float w1 = energy_solar_w();
+        settings_zonwater_sim_switch(SOLAR_SRC_KWH2, 1); pump(5);
+        fo_check(energy_solar_w() > w1 + 800, "zon: switched on, kWh-meter 2 adds to the Zon tile", "zon");
+        fo_check(settings_zonwater_sim_zon_used(Z_KWH2) == 1, "zon: switched on, the cell gets the blue frame", "zon");
+        fo_layout("zon, all count"); fo_cut_check("zon, all count");
+        settings_zonwater_sim_switch(SOLAR_SRC_KWH1, 0); settings_zonwater_sim_switch(SOLAR_SRC_KWH2, 0); settings_zonwater_sim_switch(SOLAR_SRC_HA, 0); pump(5);
+        fo_check(energy_solar_w() < 1 && !energy_have_solar(), "zon: nothing counts, the Zon tile has no source", "zon");
+        fo_layout("zon, nothing counts");
+        settings.solar_off = 0;
+        settings_zonwater_sim_dialog("zadd"); pump(5); fo_layout("zon, Zonbron toevoegen");
+        screen_settings_close_modals(); pump(10);
+        fo_open(open_zon_modal); pump(5);
+        settings_zonwater_sim_dialog("kwhedit"); pump(5); fo_layout("zon, kWh-meter aanpassen");
+        screen_settings_close_modals(); pump(10);
+        fo_open(open_zon_modal); pump(5);
+        settings_zonwater_sim_dialog("hadel"); pump(5); fo_layout("zon, Home Assistant-sensor verwijderen?");
+        screen_settings_close_modals(); pump(10);
+        snprintf(settings.ha_power_entity, sizeof settings.ha_power_entity, "sensor.power");
+        settings.solar_off = 1 << SOLAR_SRC_HA;
+        settings_zonwater_sim_remove(Z_HA); pump(5);
+        fo_check(!settings.ha_solar_entity[0] && !settings.ha_solar_total_entity[0] && settings.enable_ha &&
+                 !strcmp(settings.ha_power_entity, "sensor.power") && solar_counts(SOLAR_SRC_HA),
+                 "zon: the bin at Home Assistant empties only the two solar entities (and forgets its switch)", "zon");
+        settings_zonwater_sim_remove(Z_KWH2); pump(5);
+        fo_check(!settings.hw_kwh2_host[0] && !strcmp(settings.hw_kwh_host, "192.168.99.60"), "zon: the bin at kWh-meter 2 keeps kWh-meter 1", "zon");
+        fo_open(open_zon_modal); pump(10);
+        fo_layout("zon, one source"); fo_cut_check("zon, one source");
+        settings.hw_kwh_host[0] = 0;
+        screen_settings_close_modals(); pump(10);
+        fo_open(open_zon_modal); pump(10);
+        fo_layout("zon, empty"); fo_cut_check("zon, empty");
+        fo_check(settings_zonwater_sim_zon_cards() <= 1, "zon: no source, no card (only the meter adapter of the sim)", "zon");
+        screen_settings_close_modals(); pump(20);
+        settings_zonwater_sim_data(0);
+        settings = keep;
     }
     {   /* ---- Stroom en gas (settings_meters.c): a card per meter, voor alles, mixing, the bin ---- */
         extern void settings_meters_sim_data(int on);
@@ -5422,9 +5510,9 @@ static int sim_formstest(const char * dir) {
 
     /* ---- the other settings windows: no text cut off with dots ---- */
     static void (* const sweep[])(lv_event_t *) = { open_pin_settings_modal, open_anim_modal, open_calendar_modal, open_waste_modal,
-        open_ketel_modal, open_integrations_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
+        open_ketel_modal, open_integrations_modal, open_water_modal, open_zon_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
         open_display_modal, open_homey, open_client_modal, open_restart_confirm, open_restart_after_change };
-    static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "ketel", "integrations", "news", "telegram",
+    static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "ketel", "integrations", "water", "zon", "news", "telegram",
         "tile slots", "vnc", "display", "homey", "client", "restart", "restart, after a change" };
     for (size_t k = 0; k < sizeof sweep / sizeof *sweep; k++) { fo_open(sweep[k]); fo_cut_check(sweep_name[k]); }
     screen_settings_close_modals();

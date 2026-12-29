@@ -12,6 +12,8 @@
 # Then: Finder > Go > Connect to Server > vnc://localhost:5901  (password: freetoon).
 # The port is only open on this Mac (127.0.0.1). Stop with Ctrl-C here, or: docker stop freetoon-sim-gui
 # The first run installs a VNC server in the container (needs internet, about a minute).
+# SIM_* variables are passed on to the simulator, for example mock solar and water meters:
+#   SIM_ZW_DATA=1 scripts/sim_gui_mac.sh        (or later: docker exec freetoon-sim-gui touch /tmp/sim_zonwater)
 set -eu
 T=${1:-sim1}
 DATA=${2:-.gui-data}
@@ -25,10 +27,12 @@ mkdir -p "$ROOT/lvgl_ui_recovered/$DATA"
 # build first (same as the other simulator scripts); stays quiet unless it fails
 sh "$ROOT/scripts/sim_docker.sh" "$T" "test -x $B && echo built" >/dev/null || true
 docker rm -f freetoon-sim-gui >/dev/null 2>&1 || true
+SIMENV=""
+for v in $(env | sed -n 's/^\(SIM_[A-Za-z0-9_]*\)=.*/\1/p'); do SIMENV="$SIMENV -e $v"; done
 echo "Starting the $T simulator ($RES). Open vnc://localhost:5901 (Finder > Go > Connect to Server)."
 docker run --rm --name freetoon-sim-gui -p 127.0.0.1:5901:5901 \
   -v "$PARENT":/h -w "/h/$NAME/lvgl_ui_recovered" \
-  -e "TOONUI_DATA_DIR=/h/$NAME/lvgl_ui_recovered/$DATA" freetoon-sim:1 sh -c "
+  -e "TOONUI_DATA_DIR=/h/$NAME/lvgl_ui_recovered/$DATA" $SIMENV freetoon-sim:1 sh -c "
     export DEBIAN_FRONTEND=noninteractive
     command -v xdotool >/dev/null || { apt-get update -qq && apt-get install -y -qq xvfb x11vnc xdotool >/dev/null; }
     Xvfb :1 -screen 0 ${RES}x24 >/dev/null 2>&1 &

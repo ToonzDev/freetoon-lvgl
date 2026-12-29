@@ -25,6 +25,7 @@
 #include "homeassistant.h"
 #include "meteradapter.h"
 #include "boxtalk.h"
+#include "energy.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -146,17 +147,25 @@ static int have_own_source(void) {
 }
 
 /* Feed every source's reading; returns the summed power now (W). */
+/* A source whose switch 'Telt mee' is off (Settings > Zon) is still fed, so its own reading stays current, but what it
+ * adds is taken off again: switched on later it does not bring the production of the time it was off. */
+static void feed(const char * id, int kind, double v, long now, int counts) {
+    double add = sacc_feed(&g_acc, id, kind, v, now);
+    if (!counts) g_acc.total_wh -= add;
+}
 static double feed_sources(long now) {
     double w = 0;
     char id[SACC_ID_LEN];
     const char * hosts[2] = { settings.hw_kwh_host, settings.hw_kwh2_host };
     double totals[2] = { hw_state.kwh1_total_wh, hw_state.kwh2_total_wh };
+    double pw[2] = { hw_state.kwh1_power_w, hw_state.kwh2_power_w };
     for (int i = 0; i < 2; i++) {
         if (!hosts[i][0]) continue;
+        int on = solar_counts(SOLAR_SRC_KWH1 + i);
         snprintf(id, sizeof id, "hw:%s", hosts[i]);
-        if (totals[i] > 0) sacc_feed(&g_acc, id, SACC_LIFETIME, totals[i], now);
+        if (totals[i] > 0) feed(id, SACC_LIFETIME, totals[i], now, on);
+        if (hw_state.connected_kwh && on) w += pw[i];
     }
-    if (hw_state.connected_kwh) w += hw_state.kwh_power_w;
 
     /* Each inverter-app system is its own source. System 1 keeps the id it
      * had before there were two (its running total continues). */
@@ -166,31 +175,33 @@ static double feed_sources(long now) {
         solar_app_get(slot, &st);
         char app[40];
         snprintf(app, sizeof app, slot > 1 ? "%s#%d" : "%s", st.app, slot);
+        int on = solar_counts(SOLAR_SRC_APP1 + slot - 1);
         if (st.total_wh > 0) {
             snprintf(id, sizeof id, "app:%s:%s", app, st.brand);
-            sacc_feed(&g_acc, id, SACC_LIFETIME, st.total_wh, now);
+            feed(id, SACC_LIFETIME, st.total_wh, now, on);
         } else if (st.today_wh >= 0) {
             snprintf(id, sizeof id, "app:%s:%s:today", app, st.brand);
-            sacc_feed(&g_acc, id, SACC_DAILY, st.today_wh, now);
+            feed(id, SACC_DAILY, st.today_wh, now, on);
         }
-        w += solar_app_slot_power_w(slot);
+        if (on) w += solar_app_slot_power_w(slot);
     }
     /* HA: the lifetime total counts when set (the W sensor then only gives
      * the live power, else the same panels would count twice). */
     if (settings.enable_ha && settings.ha_solar_total_entity[0]) {
         if (ha_state.have_solar_total && ha_state.solar_total_wh > 0) {
             snprintf(id, sizeof id, "ha:total:%s", settings.ha_solar_total_entity);
-            sacc_feed(&g_acc, id, SACC_LIFETIME, ha_state.solar_total_wh, now);
+            feed(id, SACC_LIFETIME, ha_state.solar_total_wh, now, solar_counts(SOLAR_SRC_HA));
         }
     } else if (settings.enable_ha && settings.ha_solar_entity[0] && ha_state.have_solar) {
         snprintf(id, sizeof id, "ha:%s", settings.ha_solar_entity);
-        sacc_feed(&g_acc, id, SACC_POWER, ha_state.solar_w, now);
+        feed(id, SACC_POWER, ha_state.solar_w, now, solar_counts(SOLAR_SRC_HA));
     }
-    if (settings.enable_ha && settings.ha_solar_entity[0] && ha_state.have_solar)
+    if (settings.enable_ha && settings.ha_solar_entity[0] && ha_state.have_solar && solar_counts(SOLAR_SRC_HA))
         w += ha_state.solar_w > 0 ? ha_state.solar_w : 0;
     if (meteradapter_have_solar()) {
-        sacc_feed(&g_acc, "meteradapter", SACC_POWER, meter_state.solar_w, now);
-        w += meter_state.solar_w > 0 ? meter_state.solar_w : 0;
+        int on = solar_counts(SOLAR_SRC_ADAPTER);
+        feed("meteradapter", SACC_POWER, meter_state.solar_w, now, on);
+        if (on) w += meter_state.solar_w > 0 ? meter_state.solar_w : 0;
     }
     return w;
 }

@@ -561,6 +561,7 @@ void settings_load(void) {
         else if (strcmp(k, "night_check")           == 0) settings.night_check = iv ? 1 : 0;
         else if (strcmp(k, "night_told_day")        == 0) settings.night_told_day = iv > 0 ? iv : 0;
         else if (strcmp(k, "night_told_w")          == 0) settings.night_told_w = iv > 0 ? iv : 0;
+        else if (strcmp(k, "solar_off")             == 0) settings.solar_off = iv > 0 ? (iv & 0x3f) : 0;
         else if (strcmp(k, "energy_switch_at")      == 0) settings.energy_switch_at = strtol(v, NULL, 10);
         else if (strcmp(k, "temp_color")            == 0) settings.temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
         else if (strcmp(k, "wx_temp_color")         == 0) settings.wx_temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
@@ -1460,6 +1461,7 @@ static void settings_write_file(void) {
     fprintf(f, "night_check=%d\n", settings.night_check);
     fprintf(f, "night_told_day=%d\n", settings.night_told_day);
     fprintf(f, "night_told_w=%d\n", settings.night_told_w);
+    fprintf(f, "solar_off=%d\n", settings.solar_off);
     if (settings.temp_color)    fprintf(f, "temp_color=%06x\n", settings.temp_color & 0xffffff);
     else                        fprintf(f, "temp_color=\n");
     if (settings.wx_temp_color) fprintf(f, "wx_temp_color=%06x\n", settings.wx_temp_color & 0xffffff);

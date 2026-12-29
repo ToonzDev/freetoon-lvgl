@@ -815,17 +815,30 @@ const char * energy_offline_label(void) {
  * a solar meter (S0 pulse sensor) on the Toon's own meter adapter. The Zon
  * statistics use the same sum (solar_rrd.c). Two sources measuring the same
  * panels count twice: the user sets up one of them. */
+int solar_counts(int src) { return src < 0 || src >= SOLAR_SRC_N || !(settings.solar_off & (1 << src)); }
+static int kwh_counts(void) {
+    return (settings.hw_kwh_host[0] && solar_counts(SOLAR_SRC_KWH1)) || (settings.hw_kwh2_host[0] && solar_counts(SOLAR_SRC_KWH2));
+}
+static int app_counts(void) {
+    for (int slot = 1; slot <= SOLAR_APP_SLOTS; slot++)
+        if (solar_app_slot_active(slot) && solar_counts(SOLAR_SRC_APP1 + slot - 1)) return 1;
+    return 0;
+}
 int   energy_have_solar(void) {
-    return solar_app_active() ||
-           ((settings.hw_kwh_host[0] || settings.hw_kwh2_host[0]) && hw_state.connected_kwh) ||
-           (settings.enable_ha && ha_state.have_solar) ||
-           meteradapter_have_solar();
+    return app_counts() ||
+           (kwh_counts() && hw_state.connected_kwh) ||
+           (settings.enable_ha && ha_state.have_solar && solar_counts(SOLAR_SRC_HA)) ||
+           (meteradapter_have_solar() && solar_counts(SOLAR_SRC_ADAPTER));
 }
 float energy_solar_w(void) {
     float w = 0.0f;
-    if (solar_app_active()) w += solar_app_power_w();
-    if ((settings.hw_kwh_host[0] || settings.hw_kwh2_host[0]) && hw_state.connected_kwh) w += hw_state.kwh_power_w;
-    if (settings.enable_ha && ha_state.have_solar && ha_state.solar_w > 0) w += ha_state.solar_w;
-    if (meteradapter_have_solar() && meter_state.solar_w > 0) w += meter_state.solar_w;
+    for (int slot = 1; slot <= SOLAR_APP_SLOTS; slot++)
+        if (solar_app_slot_active(slot) && solar_counts(SOLAR_SRC_APP1 + slot - 1)) w += solar_app_slot_power_w(slot);
+    if (hw_state.connected_kwh) {
+        if (settings.hw_kwh_host[0] && solar_counts(SOLAR_SRC_KWH1)) w += hw_state.kwh1_power_w;
+        if (settings.hw_kwh2_host[0] && solar_counts(SOLAR_SRC_KWH2)) w += hw_state.kwh2_power_w;
+    }
+    if (settings.enable_ha && ha_state.have_solar && ha_state.solar_w > 0 && solar_counts(SOLAR_SRC_HA)) w += ha_state.solar_w;
+    if (meteradapter_have_solar() && meter_state.solar_w > 0 && solar_counts(SOLAR_SRC_ADAPTER)) w += meter_state.solar_w;
     return w;
 }

@@ -705,6 +705,8 @@ static void fill_group(int g) {
                 lv_obj_set_style_text_color(lv_obj_get_child(t, 1), lv_color_hex(UI_AMBER), 0);
             }
         }
+        tile(tr("Zon", "Solar"),             settings_zon_caption(),                                    open_zon_modal);
+        tile("Water",                        settings_water_caption(),                                  open_water_modal);
         sec("Energie", "Energy");
         tile(tr("Energie", "Energy"),        tr("grafieken & verbruik", "charts & usage"),              open_energy_stats);
         tile(tr("Temperatuurlog", "Temperature log"), tr("24-uurs grafiek", "24-hour chart"),           open_templogger);
@@ -755,7 +757,7 @@ static void fill_group(int g) {
         tile("Z-Wave",                       tr("stekkers en meteradapter", "plugs and meter adapter"),            open_zwave);
         if (blesens_available())     /* ReToon on a Toon 2: the combo chip's Bluetooth */
             tile(tr("Bluetooth-sensoren", "Bluetooth sensors"), tr("temperatuur & knoppen", "temperature & buttons"), open_ble);
-        tile(tr("Integraties", "Integrations"), tr("water, zon, stekkers", "water, solar, sockets"), open_integrations_modal);
+        tile(tr("Integraties", "Integrations"), tr("stekkers, ventilatie, HA", "sockets, ventilation, HA"), open_integrations_modal);
         break;
     case SG_SYSTEM:
         sec("Netwerk & toegang", "Network & access");
@@ -990,6 +992,8 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "wifiqr"))  screen_settings_open_wifiqr_modal();
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);
     else if (!strcmp(which, "integrations")) open_integrations_modal(NULL);
+    else if (!strcmp(which, "water"))   open_water_modal(NULL);
+    else if (!strcmp(which, "zon"))     open_zon_modal(NULL);
     else if (!strcmp(which, "notify"))  open_notify_modal(NULL);
     else if (!strcmp(which, "sound"))   open_sound_modal(NULL);
     else if (!strcmp(which, "soundtest")) { open_sound_modal(NULL); on_snd_test(NULL); }
