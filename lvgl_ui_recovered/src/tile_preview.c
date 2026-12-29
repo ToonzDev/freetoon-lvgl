@@ -13,6 +13,10 @@
 #include "tile_family.h"
 #include "tile_wxnow.h"
 #include "tile_wifiqr.h"
+#include "tile_vent.h"
+#include "tile_pinned.h"
+#include "tile_flows.h"
+#include "tile_climate.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -63,6 +67,7 @@ void tile_thumb_px(int wc, int hc, int zoom, int * w, int * h) {
 int tile_preview_real(int type) {
     switch (type) {
     case LT_WASTE: case LT_SONOS: case LT_WATER: case LT_ENERGY: case LT_SMARTPLUG: case LT_FAMILY: case LT_WEATHER_NOW: case LT_WIFIQR:
+    case LT_VENT: case LT_PINNED: case LT_HOMEY_FLOWS: case LT_CLIMATE:
         return 1;
     default:
         return 0;
@@ -80,6 +85,10 @@ static uint32_t accent_of(int type) {
     case LT_FAMILY:      return 0xff8866;
     case LT_WEATHER_NOW: return 0x4488aa;
     case LT_WIFIQR:      return 0x2f8f6f;
+    case LT_VENT:        return 0x66bbdd;
+    case LT_PINNED:      return 0x4a6fa5;
+    case LT_HOMEY_FLOWS: return 0xc062d8;
+    case LT_CLIMATE:     return 0x4fb3a9;
     default:        return 0x778899;
     }
 }
@@ -103,6 +112,10 @@ static lv_img_dsc_t * snap_tile(int type, int wc, int hc, const char * title) {
     case LT_FAMILY:      fam_tile_preview(card); break;
     case LT_WEATHER_NOW: wxn_tile_preview(card, tl); break;
     case LT_WIFIQR:      wq_tile_preview(card, tl); break;
+    case LT_VENT:        vt_tile_preview(card, tl); break;
+    case LT_PINNED:      pn_tile_preview(card, tl); break;
+    case LT_HOMEY_FLOWS: tf_tile_preview(card, tl); break;
+    case LT_CLIMATE:     cl_tile_preview(card); break;
     default: break;
     }
     lv_obj_update_layout(card);

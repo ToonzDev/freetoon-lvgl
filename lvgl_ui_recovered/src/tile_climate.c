@@ -138,4 +138,12 @@ void cl_tile_update(void) {
     }
 }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's labels alone. */
+void cl_tile_preview(lv_obj_t * t) {
+    lv_obj_t * s_tile = tile, * s_hum = lbl_cl_hum, * s_q = lbl_cl_quality, * s_air = lbl_cl_air;
+    int s_wide = cl_wide;
+    cl_tile_build(t);
+    tile = s_tile; lbl_cl_hum = s_hum; lbl_cl_quality = s_q; lbl_cl_air = s_air; cl_wide = s_wide;
+}
+
 void cl_tile_forget(void) { tile = lbl_cl_hum = lbl_cl_quality = lbl_cl_air = NULL; }

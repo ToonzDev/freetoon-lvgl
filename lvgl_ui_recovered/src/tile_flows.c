@@ -121,7 +121,7 @@ static void on_flow_btn(lv_event_t * e) {
 }
 
 static void on_tile_delete(lv_event_t * e) {
-    (void)e;
+    if (lv_event_get_target(e) != g_tile) return;      /* not a preview of the add window */
     g_tile = g_hint = NULL;
     for (int k = 0; k < TF_SLOTS; k++) g_btn[k] = g_lbl[k] = NULL;
     g_cap = 0;
@@ -191,6 +191,20 @@ void tf_tile_build(lv_obj_t * tile, lv_obj_t * title) {
     lv_obj_set_pos(g_hint, 0, top + 4);
     g_hint_txt[0] = 0;
     tf_tile_update();
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's buttons alone. */
+void tf_tile_update(void);
+void tf_tile_preview(lv_obj_t * t, lv_obj_t * title) {
+#define TF_STATE(X) X(g_tile) X(g_hint) X(g_btn) X(g_lbl) X(g_txt) X(g_hint_txt) X(g_cap) X(g_flash_until) X(g_flash_ok)
+#define TF_SAVE(v) __typeof__(v) sv_##v; memcpy(&sv_##v, &v, sizeof v);
+#define TF_LOAD(v) memcpy(&v, &sv_##v, sizeof v);
+    TF_STATE(TF_SAVE)
+    memset(g_flash_until, 0, sizeof g_flash_until);
+    tf_tile_build(t, title);
+    TF_STATE(TF_LOAD)
+#undef TF_SAVE
+#undef TF_LOAD
 }
 
 void tf_tile_update(void) {

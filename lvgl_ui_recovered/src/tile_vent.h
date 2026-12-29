@@ -14,6 +14,7 @@ void vt_tile_update(int slot_active);
 /* The slot shows the ventilation again / an app took it over. */
 void vt_slot_own(void);
 void vt_slot_app(void);
+void vt_tile_preview(lv_obj_t * t, lv_obj_t * title);   /* a picture of the tile for the add window; leaves the home tile alone */
 void vt_tile_forget(void);      /* home screen torn down */
 
 #endif
