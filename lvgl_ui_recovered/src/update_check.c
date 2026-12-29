@@ -280,6 +280,13 @@ void update_check_async(void) {
     pthread_mutex_unlock(&s_run_mutex);
 }
 
+/* 1 = the answer holds a release. An error page (GitHub down: 504 with a page of HTML) or "API rate limit exceeded" does
+ * not, and curl calls those a success too. */
+static int answer_has_release(const char * body) {
+    char tag[UPDATE_VERSION_MAX] = {0};
+    return json_extract_str(body, "tag_name", tag, sizeof tag) && tag[0];
+}
+
 static void update_check_locked(void) {
     if (!settings.update_check_enabled) return;
     /* 512 KB (static: too big for the thread stack): /releases/latest is
@@ -296,28 +303,30 @@ static void update_check_locked(void) {
     /* TLS-verified: this decides which release auto-update installs. */
     int rc = http_fetch_secure(api, body, sizeof body, 20);
     /* http_fetch_secure returns 0 on success (not byte count). Treat anything
-     * non-zero as failure. body[] is also empty after a failure since
-     * we cleared it pre-call. */
-    if (rc != 0 || body[0] == 0) {
+     * non-zero as failure, and an answer without a release too: what an earlier
+     * check found (an update, the version history) then stays as it is. */
+    if (rc != 0 || !answer_has_release(body)) {
         /* The api.github.com fetch failed — but that is NOT proof the Toon is
          * offline. The GitHub *API* host is the flaky one: unauthenticated
          * requests are rate-limited (60/hr → 403/empty), a Pi-Hole/proxy can
          * single it out, and the larger /releases payload can run past the
          * fetch timeout on a slow link. Meanwhile buienradar/news/waste/
-         * domoticz all fetch fine. So only report "check internet" when a real
-         * connectivity probe ALSO fails; otherwise treat it as "couldn't reach
-         * the update server right now" without the false offline banner. */
-        int online = internet_reachable();   /* the network probe runs before the lock is taken */
+         * domoticz all fetch fine. So only report "no internet" when a real
+         * connectivity probe ALSO fails; otherwise the screen says that GitHub
+         * does not answer. Any answer from GitHub means the internet works. */
+        int online = (rc == 0 && body[0]) ? 1 : internet_reachable();   /* the network probe runs before the lock is taken */
         update_state_lock();
-        g_update_state.last_check_ok = online;
+        g_update_state.last_check_net = online;
+        g_update_state.last_check_ok = 0;
         g_update_state.last_check_epoch = (long)time(NULL);   /* after the result: a reader never pairs a new time with an old result */
         update_state_unlock();
-        fprintf(stderr, "[update] github fetch failed (rc=%d), internet=%d\n", rc, online);
+        fprintf(stderr, "[update] no release from GitHub (rc=%d, %d bytes), internet=%d\n", rc, (int)strlen(body), online);
         return;
     }
     /* From here to the end the shared state is rewritten (versions, notes, the changelog): readers
      * on the UI thread take the same lock, so they never see half a string. No network in here. */
     update_state_lock();
+    g_update_state.last_check_net = 1;
     g_update_state.last_check_ok = 1;
     g_update_state.last_check_epoch = (long)time(NULL);
 

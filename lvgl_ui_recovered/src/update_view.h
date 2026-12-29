@@ -16,10 +16,11 @@ typedef enum {
     UPD_CHK_BUSY,      /* a check is running ("Checking...", with a spinner) */
     UPD_CHK_OK,        /* the last check worked ("Checked today 16:40") */
     UPD_CHK_FAIL,      /* the last check failed ("Check failed - no internet") */
+    UPD_CHK_SERVER,    /* the last check failed, but the internet works ("No answer from GitHub, try again later") */
     UPD_CHK_NONE       /* not checked yet since the screen opened (shown as nothing) */
 } upd_chk_t;
 
-upd_chk_t upd_check_kind(int checks_enabled, int checking, long last_epoch, int last_ok, long opened_epoch);
+upd_chk_t upd_check_kind(int checks_enabled, int checking, long last_epoch, int last_ok, int last_net, long opened_epoch);
 
 /* "today 16:40", "yesterday 16:40", "13 Dec 16:40" (nl: "vandaag", "gisteren", "13 dec").
  * `now` and `epoch` are unix times, local time zone. */
@@ -32,6 +33,7 @@ typedef struct {
     int  checking;          /* a check is running */
     long last_epoch;        /* g_update_state.last_check_epoch */
     int  last_ok;           /* g_update_state.last_check_ok */
+    int  last_net;          /* g_update_state.last_check_net */
     long opened_epoch;      /* when the screen opened (a check older than this does not count) */
     int  update_available;  /* a newer release than the running build exists */
     int  dev_release;       /* the build has no release number and a release exists: offer it as a button, not as an update */

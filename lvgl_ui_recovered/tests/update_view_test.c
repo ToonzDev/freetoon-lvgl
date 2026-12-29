@@ -20,15 +20,18 @@ static upd_view_t view(const upd_in_t * in) { upd_view_t v; upd_view_compute(in,
 
 static void test_status_text(void) {
     /* Opened, check not finished yet: "Checking..." with the spinner. */
-    CHECK(upd_check_kind(1, 1, 0, 0, 1000) == UPD_CHK_BUSY, "busy while checking");
-    CHECK(upd_check_kind(1, 1, 2000, 1, 1000) == UPD_CHK_BUSY, "busy wins over an old good result");
-    CHECK(upd_check_kind(1, 0, 2000, 1, 1000) == UPD_CHK_OK, "ok after a good check");
-    CHECK(upd_check_kind(1, 0, 2000, 0, 1000) == UPD_CHK_FAIL, "fail after a failed check");
+    CHECK(upd_check_kind(1, 1, 0, 0, 0, 1000) == UPD_CHK_BUSY, "busy while checking");
+    CHECK(upd_check_kind(1, 1, 2000, 1, 1, 1000) == UPD_CHK_BUSY, "busy wins over an old good result");
+    CHECK(upd_check_kind(1, 0, 2000, 1, 1, 1000) == UPD_CHK_OK, "ok after a good check");
+    CHECK(upd_check_kind(1, 0, 2000, 0, 0, 1000) == UPD_CHK_FAIL, "fail after a failed check");
+    CHECK(upd_check_kind(1, 0, 2000, 0, 1, 1000) == UPD_CHK_SERVER, "the internet works: it was GitHub");
+    CHECK(upd_check_kind(1, 0, 500, 0, 1, 1000) == UPD_CHK_NONE, "an old GitHub failure does not count as this check");
+    CHECK(upd_check_kind(1, 1, 2000, 0, 1, 1000) == UPD_CHK_BUSY, "busy wins over an old GitHub failure");
     /* A result from before the screen opened is not this screen's check. */
-    CHECK(upd_check_kind(1, 0, 500, 1, 1000) == UPD_CHK_NONE, "old result does not count as this check");
-    CHECK(upd_check_kind(1, 0, 0, 0, 1000) == UPD_CHK_NONE, "never checked");
-    CHECK(upd_check_kind(0, 0, 2000, 1, 1000) == UPD_CHK_OFF, "checks switched off");
-    CHECK(upd_check_kind(0, 1, 0, 0, 1000) == UPD_CHK_BUSY, "busy even when the flag turned off meanwhile");
+    CHECK(upd_check_kind(1, 0, 500, 1, 1, 1000) == UPD_CHK_NONE, "old result does not count as this check");
+    CHECK(upd_check_kind(1, 0, 0, 0, 0, 1000) == UPD_CHK_NONE, "never checked");
+    CHECK(upd_check_kind(0, 0, 2000, 1, 1, 1000) == UPD_CHK_OFF, "checks switched off");
+    CHECK(upd_check_kind(0, 1, 0, 0, 0, 1000) == UPD_CHK_BUSY, "busy even when the flag turned off meanwhile");
 }
 
 static void test_up_to_date(void) {

@@ -1316,3 +1316,10 @@
 - **Cause, probably**: each tap sends `toon_state.setpoint` + 0.5 (thermostat.c). ReToon's answer to an earlier tap arrives in between and puts the older setpoint back (retoon_bridge.c, `target`).
 - **Fix**: our own last change counts for 4 seconds; a report that comes in that time is kept aside, and the last one shows when the time is over (setpoint_hold.c). The same code now serves ReToon, the original software, a client Toon and the web page: the last two could lose steps in the same way, because an older state of the other Toon can come in after a tap. Test: `make test-setpoint-hold` replays the log above.
 - **Status**: done, in 1.0.50.
+
+### 152. Update screen: an error from GitHub looked like "no update"
+- **Seen** (2026-12-29, a few hours after 1.0.50 came out; read in the code, not seen on a Toon): for about four minutes GitHub's release pages answered 504 with a page of HTML, for other projects too; its status page showed nothing. A Toon that asks at such a moment says "Gecontroleerd vandaag 16:29" and offers nothing.
+- **Cause**: for curl an error page is a success, and the code took any answer for a release. It also forgot an update that an earlier check had found, and emptied the version history. "API rate limit exceeded" (60 questions an hour for one address) did the same. Without any answer, the check counted as good as long as the internet worked.
+- **Fix**: an answer without a release is a failed check: what was found before stays. The screen says "GitHub antwoordt niet, probeer het later", or "Controle mislukt - geen internet" when that is the reason, and the newest version is "onbekend" instead of the running one. `last_check_ok` in `GET /api/update/status` is 0 in both cases.
+- Tests: `make test-update` (five kinds of bad answers, both channels), `updtest`.
+- **Status**: done, in 1.0.51.

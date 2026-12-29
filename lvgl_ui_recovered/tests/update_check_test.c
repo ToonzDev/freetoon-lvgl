@@ -10,13 +10,19 @@
 
 /* ---- stubs: nothing here touches the network, the settings file or the screen ---- */
 settings_t settings;
+static int  fake_online = 0;               /* what the probe finds */
+static const char * fake_github = NULL;    /* what GitHub answers; NULL = nothing (curl failed) */
 int http_fetch(const char * url, char * out, size_t out_max) {
-    (void)url; (void)out; (void)out_max;
-    return -1;
+    (void)url;
+    if (!fake_online) return -1;
+    snprintf(out, out_max, "success\n");
+    return 0;
 }
 int http_fetch_secure(const char * url, char * out, size_t out_max, int timeout_s) {
-    (void)url; (void)out; (void)out_max; (void)timeout_s;
-    return -1;
+    (void)url; (void)timeout_s;
+    if (!fake_github) return -1;
+    snprintf(out, out_max, "%s", fake_github);
+    return 0;
 }
 int notify_show(const char * type, const char * subType, const char * text) {
     (void)type; (void)subType; (void)text;
@@ -167,6 +173,36 @@ int main(void) {
         CHECK(g_update_state.dev_release == 0, "a tag that is no version is not offered, not even to a dev build");
         release_publish("1.0.36", "u", "n", "1.0.36");
         CHECK(g_update_state.available == 0 && g_update_state.dev_release == 0, "same version: nothing");
+    }
+
+    /* A check that gets no release: whose fault it is, and what an earlier check found stays (29 Dec 2026: GitHub answered
+     * 504 with a page of HTML; the screen said "Checked" and the update was gone). */
+    for (int ch = 0; ch <= 1; ch++) {
+        static const char * const BAD[] = {
+            NULL, "<!DOCTYPE html><html><title>Unicorn!</title>This page is taking too long to load.</html>",
+            "{\"message\":\"API rate limit exceeded\",\"documentation_url\":\"https://docs.github.com/\"}", "[]", "{\"tag_name\":\"\"}" };
+        static const char * const GOOD[] = {
+            "{\"html_url\":\"https://x/9.9.9\",\"tag_name\":\"9.9.9\",\"body\":\"the notes\"}",
+            "[{\"tag_name\":\"9.9.9\",\"body\":\"the notes\"},{\"tag_name\":\"9.9.8\",\"body\":\"older\"}]" };
+        settings.update_check_enabled = 1;
+        settings.update_channel = ch;
+        memset(&g_update_state, 0, sizeof g_update_state);
+        fake_online = 1; fake_github = GOOD[ch];
+        update_check_now();
+        CHECK(g_update_state.last_check_ok && g_update_state.available && !strcmp(g_update_state.latest_version, "9.9.9") &&
+              strstr(g_update_state.changelog, "the notes"), "channel %d: a good answer offers 9.9.9", ch);
+        for (int i = 0; i < 5; i++) for (int on = 0; on <= 1; on++) {
+            fake_online = on; fake_github = BAD[i];
+            g_update_state.last_check_epoch = 0;
+            update_check_now();
+            CHECK(!g_update_state.last_check_ok && g_update_state.last_check_epoch > 0, "channel %d, bad answer %d: the check failed", ch, i);
+            CHECK(g_update_state.last_check_net == (BAD[i] ? 1 : on), "channel %d, bad answer %d, probe %d: internet %d", ch, i, on, g_update_state.last_check_net);
+            CHECK(g_update_state.available && !strcmp(g_update_state.latest_version, "9.9.9") && strstr(g_update_state.changelog, "the notes"),
+                  "channel %d, bad answer %d: the update found before is still there", ch, i);
+        }
+        fake_github = GOOD[ch];
+        update_check_now();
+        CHECK(g_update_state.last_check_ok && g_update_state.last_check_net, "channel %d: a good answer again", ch);
     }
 
     printf("%d/%d checks passed\n", checks - fails, checks);

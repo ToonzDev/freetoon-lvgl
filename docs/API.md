@@ -425,6 +425,8 @@ Home Assistant's `imap_content` event gives it:
 {"build":"1.0.34","available":1,"latest":"1.0.35","channel":0,"last_check_ok":1}
 ```
 
+`last_check_ok` is 1 when the last check got a release from GitHub. When it is 0, `available` and `latest` are from an earlier check.
+
 ### `POST /api/update`
 
 Starts the update to the newest release now, the same as **Update now** on

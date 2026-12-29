@@ -6,12 +6,13 @@
 #include <string.h>
 #include <time.h>
 
-upd_chk_t upd_check_kind(int checks_enabled, int checking, long last_epoch, int last_ok, long opened_epoch) {
+upd_chk_t upd_check_kind(int checks_enabled, int checking, long last_epoch, int last_ok, int last_net, long opened_epoch) {
     if (checking) return UPD_CHK_BUSY;
     if (!checks_enabled) return UPD_CHK_OFF;
     /* A result from before the screen opened is not "this check": the screen always asks again. */
     if (last_epoch <= 0 || last_epoch < opened_epoch) return UPD_CHK_NONE;
-    return last_ok ? UPD_CHK_OK : UPD_CHK_FAIL;
+    if (last_ok) return UPD_CHK_OK;
+    return last_net ? UPD_CHK_SERVER : UPD_CHK_FAIL;
 }
 
 void upd_fmt_when(long epoch, long now, int dutch, char * out, size_t n) {
@@ -33,7 +34,7 @@ void upd_fmt_when(long epoch, long now, int dutch, char * out, size_t n) {
 
 void upd_view_compute(const upd_in_t * in, upd_view_t * v) {
     memset(v, 0, sizeof *v);
-    v->check = upd_check_kind(in->checks_enabled, in->checking, in->last_epoch, in->last_ok, in->opened_epoch);
+    v->check = upd_check_kind(in->checks_enabled, in->checking, in->last_epoch, in->last_ok, in->last_net, in->opened_epoch);
     int skipped_now = in->update_available && in->skipped[0] && strcmp(in->skipped, in->latest) == 0;
     int busy = in->installing || in->apps_updating;
     v->show_skipped_row  = skipped_now;

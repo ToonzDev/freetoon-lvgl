@@ -679,7 +679,7 @@ static void fit_text(const char * src, const lv_font_t * f, lv_coord_t w, int li
 typedef struct {
     int  update_available;                 /* a release newer than the running build */
     int  dev_release;                      /* a dev build and a release to put on it by hand */
-    int  checking, last_ok;
+    int  checking, last_ok, last_net;
     long last_epoch;
     char latest[UPDATE_VERSION_MAX];
     char notes_tag[UPDATE_VERSION_MAX];    /* the release the notes shown are of */
@@ -697,6 +697,7 @@ static void snapshot(snap_t * s) {
     dev_release = g_update_state.dev_release;
     s->checking = update_is_checking();
     s->last_ok = g_update_state.last_check_ok;
+    s->last_net = g_update_state.last_check_net;
     s->last_epoch = g_update_state.last_check_epoch;
     snprintf(s->latest, sizeof s->latest, "%s", g_update_state.latest_version);
     snprintf(release_notes, sizeof release_notes, "%s", g_update_state.release_notes);
@@ -792,6 +793,10 @@ static void status_text(const upd_view_t * v, const snap_t * s, upd_inst_t ph, c
         snprintf(out, n, "%s", tr("Controle mislukt - geen internet", "Check failed - no internet"));
         *col = UI_BAD;
         break;
+    case UPD_CHK_SERVER:
+        snprintf(out, n, "%s", tr("GitHub antwoordt niet, probeer het later", "No answer from GitHub, try again later"));
+        *col = UI_BAD;
+        break;
     case UPD_CHK_OFF:
         snprintf(out, n, "%s", tr("Updatecontrole staat uit", "Update checks are off"));
         break;
@@ -857,7 +862,10 @@ static void apply_facts(const upd_view_t * v, const snap_t * s) {
     set_text(W.latest_lbl, v->show_skipped_row ? tr("Overgeslagen versie", "Skipped version")
                                                : tr("Nieuwste FreeToon-versie", "Latest FreeToon version"));
     set_version(0, W.cur_val, W.cur_lbl, BUILD_VERSION);
-    set_version(1, W.latest_val, W.latest_lbl, (s->update_available || s->dev_release) ? s->latest : BUILD_VERSION);
+    /* The check failed and no earlier one found a newer release: do not call the running version the newest one. */
+    int unknown = v->check == UPD_CHK_FAIL || v->check == UPD_CHK_SERVER;
+    set_version(1, W.latest_val, W.latest_lbl, (s->update_available || s->dev_release) ? s->latest
+                                               : unknown ? tr("onbekend", "unknown") : BUILD_VERSION);
     set_color(W.latest_lbl, v->show_skipped_row ? UI_AMBER : THEME_TEXT_DIM);
     set_color(W.latest_val, v->show_skipped_row ? UI_AMBER : s->update_available ? UI_OK : THEME_TEXT_HI);
 
@@ -999,6 +1007,7 @@ static void refresh(void) {
     in.checking = snap.checking;
     in.last_epoch = snap.last_epoch;
     in.last_ok = snap.last_ok;
+    in.last_net = snap.last_net;
     in.opened_epoch = s_opened_epoch;
     in.update_available = snap.update_available;
     in.dev_release = snap.dev_release;

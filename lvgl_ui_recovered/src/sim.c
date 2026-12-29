@@ -1504,7 +1504,8 @@ static lv_obj_t * sim_calendar_create(void) {
 /* ---- Update screen scenarios (SIM_UPD=<name> for `toonui-sim update`, and the `updtest` run) ----
  *   ok       up to date                    new      6.3.0 is out
  *   skip     6.3.0 is out and skipped      newer    6.3.0 skipped, 6.4.0 is out
- *   busy     the check is running          fail     the check failed
+ *   busy     the check is running          fail     the check failed (no internet)
+ *   server   the check failed at GitHub    srv_new  the same, with 6.3.0 found by an earlier check
  *   off      checks are off                apps     up to date, 2 apps have an update
  *   appsmany up to date, 5 apps            apps_new 6.3.0 and 2 apps
  *   inst     installing, step 3/6          instfail the install failed at step 3
@@ -1542,7 +1543,7 @@ static void upd_scn_pre(const char * sc) {
     app_updates_set_mock(NULL, 0);
     update_modal_test_hooks(1, 0, 1);
     int have_new = !strcmp(sc, "new") || !strcmp(sc, "skip") || !strcmp(sc, "newer") || !strcmp(sc, "apps_new") ||
-                   !strcmp(sc, "inst") || !strcmp(sc, "instfail") || !strcmp(sc, "appsbusy_new") || !strcmp(sc, "dev");
+                   !strcmp(sc, "inst") || !strcmp(sc, "instfail") || !strcmp(sc, "appsbusy_new") || !strcmp(sc, "dev") || !strcmp(sc, "srv_new");
     const char * latest = !strcmp(sc, "newer") ? "6.4.0" : "6.3.0";
     if (have_new) {
         g_update_state.available = strcmp(sc, "dev") != 0;     /* a dev build is offered the release as a button */
@@ -1580,7 +1581,12 @@ static void upd_scn_post(const char * sc) {
     time_t now = time(NULL);
     if (!strcmp(sc, "busy")) { g_update_state.checking = 1; }
     else if (!strcmp(sc, "off")) { }
-    else { g_update_state.last_check_epoch = (long)now; g_update_state.last_check_ok = strcmp(sc, "fail") != 0; }
+    else {
+        int srv = !strcmp(sc, "server") || !strcmp(sc, "srv_new");
+        g_update_state.last_check_epoch = (long)now;
+        g_update_state.last_check_ok = !srv && strcmp(sc, "fail") != 0;
+        g_update_state.last_check_net = strcmp(sc, "fail") != 0;
+    }
     update_modal_tick();
 }
 static lv_obj_t * sim_update_create(void) {
@@ -1708,7 +1714,19 @@ static int ut_run(void) {
     ut_open("busy");
     UT_CHECK(strcmp(UP.status, "Checking...") == 0 && UP.hdr_spinner, "Checking... with a spinner ('%s')", UP.status);
     ut_open("fail");
-    UT_CHECK(strcmp(UP.status, "Check failed - no internet") == 0 && !UP.hdr_spinner, "failed: '%s'", UP.status);
+    UT_CHECK(strcmp(UP.status, "Check failed - no internet") == 0 && !UP.hdr_spinner && strcmp(UP.latest, "unknown") == 0,
+             "failed: '%s', latest '%s'", UP.status, UP.latest);
+    ut_open("server");
+    UT_CHECK(strcmp(UP.status, "No answer from GitHub, try again later") == 0 && !UP.hdr_spinner && strcmp(UP.latest, "unknown") == 0,
+             "error from GitHub: '%s', latest '%s'", UP.status, UP.latest);
+    settings.language = 0;
+    ut_open("server");
+    UT_CHECK(strcmp(UP.status, "GitHub antwoordt niet, probeer het later") == 0 && strcmp(UP.latest, "onbekend") == 0,
+             "in Dutch, not cut off: '%s', latest '%s'", UP.status, UP.latest);
+    settings.language = 1;
+    ut_open("srv_new");
+    UT_CHECK(strcmp(UP.status, "No answer from GitHub, try again later") == 0 && strcmp(UP.latest, "6.3.0") == 0,
+             "error from GitHub, the update found earlier is still there: '%s' '%s'", UP.status, UP.latest);
     ut_open("off");
     UT_CHECK(strcmp(UP.status, "Update checks are off") == 0, "checks off: '%s'", UP.status);
     {
