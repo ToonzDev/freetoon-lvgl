@@ -1511,14 +1511,24 @@ static lv_obj_t * sim_calendar_create(void) {
  *   appsbusy updating the apps */
 #include "update_modal.h"
 #include "app_updates.h"
-static const char * UPD_LOG_FILE = "/tmp/sim_update_log.txt";
-static const char * UPD_SCRIPT_FILE = "/tmp/sim_update_script.sh";
-static const char * UPD_GUARD_FILE = "/tmp/sim_update_restart";
+/* Each simulator its own files (removed at the end): the layout check draws every screen, this one too, and emptied the log
+ * of an update test that ran at the same time (28 Dec 2026). */
+static char UPD_LOG_FILE[64], UPD_SCRIPT_FILE[64], UPD_GUARD_FILE[64];
+static void upd_files_remove(void) { unlink(UPD_LOG_FILE); unlink(UPD_SCRIPT_FILE); unlink(UPD_GUARD_FILE); }
+static void upd_files(void) {
+    if (UPD_LOG_FILE[0]) return;
+    snprintf(UPD_LOG_FILE, sizeof UPD_LOG_FILE, "/tmp/sim_update_log.%d.txt", (int)getpid());
+    snprintf(UPD_SCRIPT_FILE, sizeof UPD_SCRIPT_FILE, "/tmp/sim_update_script.%d.sh", (int)getpid());
+    snprintf(UPD_GUARD_FILE, sizeof UPD_GUARD_FILE, "/tmp/sim_update_restart.%d", (int)getpid());
+    atexit(upd_files_remove);
+}
 static void upd_write_log(const char * txt) {
+    upd_files();
     FILE * f = fopen(UPD_LOG_FILE, "w");
     if (f) { if (txt) fputs(txt, f); fclose(f); }
 }
 static void upd_scn_pre(const char * sc) {
+    upd_files();
     update_modal_close();
     memset(&g_update_state, 0, sizeof g_update_state);
     setenv("TOONUI_UPDATE_LOG", UPD_LOG_FILE, 1);
@@ -6148,6 +6158,145 @@ static int sim_dagtest(void) {
     return dg_fail ? 1 : 0;
 }
 
+/* `dial-tile-test [dir]`: the round thermostat tile (tile_dial.c, thermo_ring.c; BACKLOG 144) with real taps and drags, in
+ * a wide and a tall tile, and together with the ring of the thermostat screen. */
+#include "thermo_ring.h"
+extern lv_obj_t * thermo_ring_sim_obj(lv_obj_t * ring, int what);
+extern void       thermo_ring_sim_knob(lv_obj_t * ring, int tenths, int * x, int * y);
+extern lv_obj_t * td_tile_sim_obj(int what, int i);
+static int dt_n, dt_fail;
+static const char * dt_where = "";
+static void dt_check(int ok, const char * what) { dt_n++; if (!ok) { dt_fail++; printf("[dial-tile] FAIL %s: %s\n", dt_where, what); } }
+#define DT_RING (td_tile_sim_obj(0, 0))
+static void dt_mid(lv_obj_t * o, int * x, int * y) {
+    lv_area_t a; lv_obj_update_layout(o); lv_obj_get_coords(o, &a);
+    *x = (a.x1 + a.x2) / 2; *y = (a.y1 + a.y2) / 2;
+}
+static void dt_tap(lv_obj_t * o) { int x, y; if (!o) { dt_check(0, "an object to tap is missing"); return; } dt_mid(o, &x, &y); sim_tap(x, y); }
+static void dt_drag(lv_obj_t * ring, int from, int to, int release) {        /* along the ring, as a finger does */
+    int x, y;
+    thermo_ring_sim_knob(ring, from, &x, &y); tap_x = x; tap_y = y; tap_pressed = 1; pump(5);
+    for (int k = 1; k <= 12; k++) { thermo_ring_sim_knob(ring, from + (to - from) * k / 12, &x, &y); tap_x = x; tap_y = y; pump(3); }
+    if (release) { tap_pressed = 0; pump(10); }
+}
+static const char * dt_text(lv_obj_t * ring, int what) { lv_obj_t * o = thermo_ring_sim_obj(ring, what); return o ? lv_label_get_text(o) : "(none)"; }
+static int dt_big(lv_obj_t * ring, const char * t) { int ok = !strcmp(dt_text(ring, 4), t); if (!ok) printf("[dial-tile]   big number %s, expected %s\n", dt_text(ring, 4), t); return ok; }
+static int dt_sp(int tenths) { return (int)(toon_state.setpoint * 10.0f + 0.5f) == tenths; }
+static uint32_t dt_bigcol(void) { return lv_color_to32(lv_obj_get_style_text_color(thermo_ring_sim_obj(DT_RING, 4), 0)) & 0xffffff; }
+static void dt_shot(const char * dir, const char * n) { if (dir) { char p[300]; snprintf(p, sizeof p, "%s/%s.ppm", dir, n); dump_ppm(p); } }
+static void dt_home(const char * size) {          /* the home screen with only this tile */
+    const char * dd = getenv("TOONUI_DATA_DIR");
+    char p[300]; snprintf(p, sizeof p, "%s/toonui_layout.cfg", dd && dd[0] ? dd : ".");
+    FILE * f = fopen(p, "w");
+    if (f) { fprintf(f, "tile=20,0,0,0,%s,1,-1\n", size); fclose(f); }
+    layout_load_named("");
+    ui_refresh_home(); pump(60);              /* as after a change in the layout editor or of the theme */
+}
+static void dt_reset(void) { thermo_ring_drop_hold(); toon_state.setpoint = 19.5f; toon_state.indoor_temp = 20.0f; toon_state.program_state = PROG_BASE; toon_state.active_state = 1; pump(60); }
+/* 1 when a tap opened the thermostat screen; goes back to the home screen */
+static int dt_opened(lv_obj_t * home) {
+    pump(30);
+    if (lv_scr_act() == home) return 0;
+    int ok = screen_thermostat_sim_obj(8, 0) != NULL;
+    dt_tap(screen_thermostat_sim_obj(5, 0)); pump(60);
+    dt_check(lv_scr_act() == home, "the X goes back to the home screen");
+    return ok;
+}
+
+static void dt_run(const char * size, int stands, const char * dir) {
+    dt_where = size;
+    dt_home(size); dt_reset();
+    lv_obj_t * home = lv_scr_act(), * g = DT_RING;
+    dt_check(g != NULL, "the tile has its ring"); if (!g) return;
+    dt_check((td_tile_sim_obj(1, 0) != NULL) == stands, stands ? "the four stands are on it" : "no room for the stands");
+
+    dt_check(dt_big(g, "19.5") && !strcmp(dt_text(g, 5), "20.0"), "the setpoint big, the room temperature small");
+    uint32_t calm = dt_bigcol();
+    dt_tap(thermo_ring_sim_obj(g, 2)); dt_check(dt_big(g, "20.0") && dt_sp(200), "+ : half a degree more");
+    dt_check(dt_bigcol() != calm, "blue while you change it");
+    dt_tap(thermo_ring_sim_obj(g, 1)); dt_tap(thermo_ring_sim_obj(g, 1)); dt_check(dt_big(g, "19.0") && dt_sp(190), "- twice: a degree less");
+    dt_drag(g, 190, 220, 0); dt_check(dt_big(g, "22.0") && dt_sp(190), "while dragging: the number follows, nothing is sent yet");
+    tap_pressed = 0; pump(10); dt_check(dt_big(g, "22.0") && dt_sp(220), "released: the setpoint is sent");
+    int x, y;
+    thermo_ring_sim_knob(g, 120, &x, &y); sim_tap(x, y); dt_check(dt_big(g, "22.0") && dt_sp(220), "a tap on the ring beside the knob does nothing");
+    dt_drag(g, 100, 160, 1); dt_check(dt_big(g, "22.0") && dt_sp(220), "a drag that does not start on the knob does nothing");
+    dt_drag(g, 220, 310, 1); dt_check(dt_big(g, "30.0") && dt_sp(300), "to the end: 30");
+    dt_tap(thermo_ring_sim_obj(g, 2)); dt_check(dt_big(g, "30.0") && dt_sp(300), "+ at the end stays 30");
+    static int waited;                             /* the real clock: once is enough */
+    if (!waited++) { time_t t0 = time(NULL); while (time(NULL) - t0 < 5) { usleep(100000); pump(5); } pump(40);
+    dt_check(dt_bigcol() == calm, "a few seconds later: white again"); }
+
+    if (stands) {
+        static const int want[4] = { 205, 195, 150, 170 };
+        static const char * const txt[4] = { "20.5", "19.5", "15.0", "17.0" };
+        dt_reset();
+        for (int i = 3; i >= 0; i--) {
+            dt_tap(thermo_ring_sim_obj(g, 2));                 /* a + just before: the stand must win at once */
+            dt_tap(td_tile_sim_obj(1, i)); pump(60);
+            dt_check(toon_state.active_state == i && dt_sp(want[i]) && dt_big(g, txt[i]), "a stand sets its temperature, shown at once");
+            dt_check(toon_state.program_state != PROG_MANUAL, "with the program on it stays on");
+        }
+        toon_state.program_state = PROG_MANUAL; pump(60);
+        dt_tap(td_tile_sim_obj(1, 2)); pump(60);
+        dt_check(toon_state.active_state == 2 && toon_state.program_state == PROG_MANUAL, "in Handmatig a stand is held, the program stays off");
+    }
+
+    /* the ring of the thermostat screen at the same time */
+    dt_reset();
+    static time_t plus_at;          /* the screen stays in memory: for 3 s after a + there it opens with the setpoint big */
+    while (time(NULL) - plus_at < 4) { usleep(50000); pump(2); }
+    dt_tap(thermo_ring_sim_obj(g, 3)); pump(60);
+    lv_obj_t * s = lv_scr_act() != home ? screen_thermostat_sim_obj(8, 0) : NULL;
+    dt_check(s != NULL, "a tap in the middle opens the thermostat screen");
+    if (s) {
+        dt_check(dt_big(s, "20.0") && !strcmp(dt_text(s, 5), "19.5"), "there the room temperature is the big one");
+        dt_tap(thermo_ring_sim_obj(s, 2)); plus_at = time(NULL); pump(60); dt_check(dt_big(s, "20.0") && dt_sp(200), "+ on the screen");
+        dt_tap(screen_thermostat_sim_obj(5, 0)); pump(60);
+        dt_check(lv_scr_act() == home && dt_big(g, "20.0"), "back: the tile shows the setpoint set on the screen");
+        dt_tap(thermo_ring_sim_obj(g, 1)); dt_check(dt_big(g, "19.5") && dt_sp(195), "and goes on from it");
+    }
+
+    /* "vandaag als" locks the ring and the stands, a holiday only the stands (as on the screen): a tap opens the screen */
+    dt_reset();
+    time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
+    dt_check(thermo_dayas_start((tm.tm_wday + 9) % 7, DAYAS_TODAY) == 0 && thermo_dayas_running(), "vandaag als starts");
+    pump(80); dt_shot(dir, "als");
+    int sp = (int)(toon_state.setpoint * 10.0f + 0.5f);
+    for (int k = 1; k <= 2; k++) { dt_tap(thermo_ring_sim_obj(g, k)); dt_check(dt_opened(home) && dt_sp(sp), "vandaag als: - and + change nothing and open the screen"); }
+    thermo_ring_sim_knob(g, sp, &x, &y); sim_tap(x, y); dt_check(dt_opened(home) && dt_sp(sp), "vandaag als: so does the knob");
+    if (stands) { int a = toon_state.active_state; dt_tap(td_tile_sim_obj(1, 3)); dt_check(dt_opened(home) && toon_state.active_state == a, "vandaag als: so does a stand"); }
+    thermo_dayas_stop(); pump(80);
+    dt_reset();
+    dt_tap(thermo_ring_sim_obj(g, 2)); dt_check(lv_scr_act() == home && dt_sp(200), "stopped: + works again");
+    if (stands) {
+        thermo_holiday_start(time(NULL) + 3 * 86400); pump(80); dt_shot(dir, "vakantie");
+        int a = toon_state.active_state;
+        dt_tap(td_tile_sim_obj(1, 0)); dt_check(dt_opened(home) && toon_state.active_state == a, "a holiday: a stand opens the screen");
+        thermo_holiday_stop(); pump(80);
+        dt_reset(); dt_tap(td_tile_sim_obj(1, 0)); pump(60); dt_check(lv_scr_act() == home && toon_state.active_state == 0, "after the holiday the stands work again");
+    }
+
+    /* the home screen is made again (theme, layout) with a finger on the knob */
+    dt_reset();
+    dt_drag(g, 195, 280, 0);
+    dt_home(size);
+    tap_pressed = 0; pump(40);
+    dt_check(DT_RING != NULL && dt_sp(195) && dt_big(DT_RING, "19.5"), "made again during a drag: nothing sent, the new tile works");
+    dt_tap(thermo_ring_sim_obj(DT_RING, 2)); dt_check(dt_big(DT_RING, "20.0") && dt_sp(200), "and takes a tap");
+}
+
+static int sim_dialtest(const char * dir) {
+    settings.boost_until = 0;
+    ui_init(); pump(40);
+    dt_run("6,4", 1, dir);         /* wide: the stands in a column */
+    dt_run("3,5", 1, NULL);        /* tall: under the ring */
+    dt_run("2,2", 0, NULL);        /* the ring alone, small */
+    dt_run("3,2", 0, NULL);        /* with the state in words */
+    for (int i = 0; i < 6; i++) { dt_home(i & 1 ? "4,3" : "2,3"); }
+    printf("[dial-tile] %d checks, %d failed\n", dt_n, dt_fail);
+    return dt_fail ? 1 : 0;
+}
+
 /* `navtest [group]`: every way in still works after a screen changed. For every Settings tile of every group:
  *   1. the tile opens something (a window, a page) and the X brings you back to Settings;
  *   2. in what it opened, every button whose text ends in "..." (the STYLEGUIDE sign for "opens something") opens
@@ -8362,6 +8511,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "noscrolltest")) return sim_noscrolltest();
     if (!strcmp(mode, "navtest")) return sim_navtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "dagtest")) return sim_dagtest();
+    if (!strcmp(mode, "dial-tile-test")) return sim_dialtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "clocktheme-test")) return sim_clocktheme_test();
     if (!strcmp(mode, "ingangtest")) return sim_ingangtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);

@@ -1237,7 +1237,13 @@
 ### 144. Round thermostat tile on the home screen: one shared dial with the thermostat screen
 - **Request** (user, 2026-12-26): the new full-screen thermostat (round dial, presets with pencils, boost, weekly schedule) should share one component with the home tile `LT_THERMO_DIAL` (`tile_dial.c`). Small tile: dial only. Wider tile: dial plus the preset buttons. Left out of the thermostat-screen work on purpose: too big a change in one go.
 - **Differences to settle first**: the big number on the tile is the setpoint, on the new screen it is the room temperature; the tile has no modulation bar, no "cold water" state and no pre-heat target/time; the preset letters C/T/S/W on a narrow tile are unclear; no pencils on the home tile.
-- **Status**: open, mockups still to make.
+- **Chosen** (user, 2026-12-28, from mock-ups of two variants): on the tile the setpoint stays the big number, with the room temperature under it; the thermostat screen keeps the room temperature big.
+- **Done** (2026-12-28): `thermo_ring.c` draws any number of rings (it was one, in statics): on the thermostat screen as it was (compared picture by picture, 13 states, both Toons), on the tile with `THERMO_RING_TILE`, where the sizes of the parts follow the ring. A change on one ring shows on the other. `tile_dial.c` only does the layout: wide = the stands in a column at the right, wide and low = the boiler and the program in words, tall = the stands under the ring (a row, or two by two), otherwise the ring alone with the running stand between the - and +. The stands have their full names; no pencils on the tile.
+- **New on the tile**: the boiler states of the screen (flame with %, hot and cold water, pre-heating, not reachable), Handmatig / Vakantie / "Als zondag" in amber. During a holiday or "vandaag als" the stands are grey, as on the screen; a tap on what is locked opens the thermostat screen, which says why and has the Stop button. The ring takes a drag from the knob only (a tap on the ring used to send the setpoint there).
+- **Lost**: a tile of 2 x 3 has no stands any more (they were the letters C T S W): full names do not fit. It shows the running stand under the ring.
+- **Found on the way, fixed on both**: a stand tapped within 5 seconds after - or + kept showing the old setpoint until those seconds were over.
+- Tests: `dial-tile-test` (real taps and drags, two rings at once), the dial sizes in `scripts/ui_check_matrix.sh`.
+- **Status**: done, in 1.0.51.
 
 ### 145. Boiler "Alle velden" (screen_heater_advanced.c): OTGW API v2 and a better layout
 - **Request** (user, 2026-12-27): parked for later.

@@ -1,12 +1,13 @@
 /*
- * Round thermostat home tile (LT_THERMO_DIAL): a dial (lv_arc) over the
- * setpoint range with a knob to drag, the setpoint large in the middle,
- * the room temperature and the boiler state, and -/+ buttons in the dial's
- * open bottom. The setpoint is sent when the knob is released (one request,
- * not one per step), through the PIN gate like the other thermostat
- * controls. A tap in the middle opens the thermostat screen.
- * A tile taller than wide (dial still >= 3/4 of the width) gets the four
- * programme buttons (Comfort / Thuis / Slapen / Weg) under the dial.
+ * Round thermostat home tile (LT_THERMO_DIAL): the ring of the thermostat screen (thermo_ring.h) with the setpoint big
+ * and the room temperature under it, and, where they fit, the four stands (Comfort / Thuis / Slapen / Weg).
+ * A tap in the middle opens the thermostat screen.
+ *
+ * What is where follows the size of the tile:
+ *   wide       the ring at the left, the four stands in a column at the right (with their temperatures when there is room)
+ *   wide, low  the ring at the left, the boiler and the program in words at the right
+ *   tall       the ring with the stands under it: four in a row, or two rows of two
+ *   otherwise  the ring alone; the stand that runs is between the - and + buttons
  */
 #ifndef TILE_DIAL_H
 #define TILE_DIAL_H

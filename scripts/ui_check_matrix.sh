@@ -175,4 +175,34 @@ for lang in nl en; do
     [ "$new" -gt 0 ] && fail=1
   done
 done
+# The round thermostat tile (tile_dial.c) at every size that has a layout of its own, in the states that change its
+# texts: heating with a percentage, pre-heating, Handmatig, "vandaag als donderdag" (the longest day) and no answer from
+# the boiler. Five at a time. Findings are named dial_<W>x<H>_<state>.
+DIAL_SIZES=${DIAL_SIZES:-2x2 3x2 4x2 2x3 3x3 4x3 2x4 3x4 4x4 6x4 3x5}
+ALLOW_DI=/dev/null
+[ -f "$HERE/ui_check_allow.txt" ] && ALLOW_DI="$HERE/ui_check_allow.txt"
+grep -v -e '^#' -e '^$' "$ALLOW_DI" | sed -E 's/  +/ /g' > "$OUT/allow_dial.norm"
+for lang in nl en; do
+  for light in 0 1; do
+    tag="dial-$lang-light$light"
+    mkdir -p "$OUT/$tag"
+    for S in $DIAL_SIZES; do
+      for st in "heat SIM_OT=1 SIM_MOD=45" "pre SIM_PREHEAT=2" "manual SIM_MANUAL=1" "als SIM_DAYAS=t3" "off SIM_OFFLINE=1"; do
+        nm=${S}_${st%% *}; LD="$OUT/$tag/layout_$nm"; mkdir -p "$LD"
+        echo "tile=20,0,0,0,${S%x*},${S#*x},1,-1" > "$LD/toonui_layout.cfg"      # LT_THERMO_DIAL in layout.h
+        { frozen env ${st#* } SIM_ANIM=0 SIM_CHECK=1 SIM_CHECK_NAME=dial_$nm SIM_LANG=$lang SIM_LIGHT=$light \
+            TOONUI_SIM_CUSTOM_LAYOUT=1 TOONUI_DATA_DIR="$LD" "$BIN" home "$OUT/$tag/$nm.ppm" > "$OUT/$tag/$nm.txt" 2>/dev/null
+          [ -s "$OUT/$tag/$nm.ppm" ] || echo "[check] dial_$nm NOPICTURE \"the simulator made no picture\" 0,0 0x0 -" >> "$OUT/$tag/$nm.txt"; } &
+      done
+      wait
+    done
+    cat "$OUT/$tag"/*.txt | grep '^\[check\]' > "$OUT/$tag.txt" || true
+    n=$(wc -l < "$OUT/$tag.txt" | tr -d ' ')
+    norm < "$OUT/$tag.txt" | grep -v -x -F -f "$OUT/allow_dial.norm" > "$OUT/$tag.new" || true
+    new=$(wc -l < "$OUT/$tag.new" | tr -d ' ')
+    [ "$new" -gt 0 ] && { echo "[matrix] NEW findings ($tag):"; sed 's/^/    /' "$OUT/$tag.new"; }
+    echo "[matrix] $tag: $n findings, $new not in allow-list"
+    [ "$new" -gt 0 ] && fail=1
+  done
+done
 exit $fail

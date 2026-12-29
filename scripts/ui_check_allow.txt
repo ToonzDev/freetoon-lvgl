@@ -7,3 +7,10 @@
 # The lights drawer handle on the stock home sticks out of the left screen edge on purpose (the
 # half-round tab you pull open): a round button that the screen cuts. Not a dial or a normal button.
 [check] home_stock BTNCUT ""
+
+# Round thermostat tile of 2 x 4 on Toon 1: the four full names in 12 px, 2 px free at both sides of the longest (they were C T S W)
+[check] dial_2x4_heat TIGHT "Comfort"
+[check] dial_2x4_pre TIGHT "Comfort"
+[check] dial_2x4_manual TIGHT "Comfort"
+[check] dial_2x4_als TIGHT "Comfort"
+[check] dial_2x4_off TIGHT "Comfort"

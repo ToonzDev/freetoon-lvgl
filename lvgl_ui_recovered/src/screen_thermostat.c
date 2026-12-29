@@ -39,6 +39,7 @@
 static lv_obj_t * scr_root = NULL;
 static ui_page_t  th_pg;       /* the page frame: clock as title, date as subtitle, X */
 static long       th_hdr_min = -1;
+static lv_obj_t * th_ring;      /* the ring (thermo_ring.h) */
 static lv_obj_t * rt_hvac;      /* "Verwarming staat uit in ReToon" (retoon_hvac_ui.h) */
 static lv_timer_t * refresh_timer = NULL;
 
@@ -49,8 +50,8 @@ static lv_obj_t * wk_strip, * wk_now, * wk_next, * wk_title, * wk_man, * wk_dim[
 static unsigned   wk_sig = 0;
 static int        wk_day = -1, wk_minute = -1;
 
-#define TH_IDLE   (settings.home_light_mode ? 0xd0d8e2u : (theme_index() == UI_THEME_BLUE ? 0x243242u : THEME_BTN_BG))
-#define TH_SELECTED (theme_is_colorful() ? THEME_BTN_ACCENT : 0x3377ccu)
+#define TH_IDLE     THERMO_STAND_BG       /* thermo_ring.h: the home tile has the same buttons */
+#define TH_SELECTED THERMO_STAND_ON
 /* text on the amber bar and chip: in the light theme UI_AMBER and UI_AMBER_BG are the same colour */
 #define TH_ON_AMBER  (settings.home_light_mode ? THEME_TEXT_HI : UI_AMBER)
 #define TH_ON_AMBER2 (settings.home_light_mode ? THEME_TEXT_HI : THEME_TEXT_DIM)
@@ -69,6 +70,7 @@ static void on_open_vacation(lv_event_t * e) { (void)e; ui_push_owned(screen_vac
 
 static void program_tap_apply(void * ctx) {
     int s = (int)(intptr_t)ctx;
+    thermo_ring_drop_hold();
     if      (s == -2) thermostat_resume_schedule();
     else if (s == -1) {
         /* Programma -> Handmatig: a stand that runs (its own temperature, no +/- on top) stays selected and is held */
@@ -691,7 +693,7 @@ static void refresh_cb(lv_timer_t * t) {
 }
 static void refresh_body(void) {
     th_header_time();
-    thermo_ring_update();
+    thermo_ring_update(th_ring);
     rt_hvac_banner_sync(rt_hvac);
 
     /* the mode: on the schedule (also during a +/- override, which ends at the next switch point) or manual */
@@ -701,7 +703,7 @@ static void refresh_body(void) {
     int preset = (toon_state.active_state >= 0 && toon_state.active_state <= 3) ? toon_state.active_state : temp_origin;
     /* While a holiday runs Programma, Handmatig and the stands are grey and take no tap: stop the holiday first. The pencils stay. */
     int hol = thermo_holiday_active() || thermo_dayas_running();          /* both lock the controls (the holiday has its own bar text) */
-    thermo_ring_set_locked(thermo_dayas_running());
+    thermo_ring_set_locked(th_ring, thermo_dayas_running());
     for (int i = 0; i < 2; i++) {
         int act = !hol && i == (on_schedule ? 0 : 1);
         ui_obj_set_style_border_width(btn_mode[i], act ? 2 : 0, 0);
@@ -784,8 +786,8 @@ lv_obj_t * screen_thermostat_create(void) {
 
     /* ring: left, under the header */
     int d = MY(290);                                         /* the ring: as large as the space under it allows */
-    lv_obj_t * ring = thermo_ring_create(scr_root, d);       /* a little larger than the ring: the knob stays whole */
-    lv_obj_set_pos(ring, MX(250) - lv_obj_get_width(ring) / 2, MY(62) + d / 2 - lv_obj_get_height(ring) / 2);
+    th_ring = thermo_ring_create(scr_root, d, 0, NULL);      /* a little larger than the ring: the knob stays whole */
+    if (th_ring) lv_obj_set_pos(th_ring, MX(250) - lv_obj_get_width(th_ring) / 2, MY(62) + d / 2 - lv_obj_get_height(th_ring) / 2);
 
     /* right card: mode buttons and the four stands */
     card_obj(scr_root, 462, 64, 314, 286, THEME_CARD_BG);       /* higher: room for the week schedule card */
@@ -960,6 +962,7 @@ lv_obj_t * screen_thermostat_sim_obj(int what, int i) {
     case 5:  return th_pg.close;
     case 6:  return lv_obj_get_child(row_btn[i], 3);     /* the pencil of a stand */
     case 7:  return pop_modal ? pe_keep : NULL;
+    case 8:  return th_ring;
     default: return pop_modal;
     }
 }

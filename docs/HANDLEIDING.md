@@ -154,7 +154,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 |---|---|
 | Klok / Datum | Klok en datum |
 | Thermostaat | Temperatuur, programma-knoppen, + en − |
-| Thermostaat (rond) | Een draaiknop met de gewenste temperatuur. Maak de tegel hoger dan hij breed is, dan komen Comfort / Thuis / Slapen / Weg eronder. |
+| Thermostaat (rond) | Dezelfde draaiknop als op het thermostaatscherm: groot de ingestelde temperatuur, eronder hoe warm het in huis is. Verslepen doe je met het witte bolletje. Maak de tegel breder of hoger, dan komen Comfort / Thuis / Slapen / Weg ernaast of eronder; op een brede tegel ook met hun temperatuur. Tik in het midden voor het thermostaatscherm. |
 | Weer | Verwachting per 3 uur of per dag |
 | Weer nu | Buitentemperatuur met weericoon, in de grootte van de klok |
 | Neerslag | Buienradar-grafiek voor de komende 3 uur. De knop rechtsboven (**24u** of **3u**) wisselt naar de andere periode |
