@@ -6737,6 +6737,24 @@ static int sim_cameratest(const char * dir) {
             cm_shot(dir, "start");
             cm_check(cm_until_picture(0, 9000), "and there is the picture");
         }
+        {   /* what the Toon makes of HA's answer to an action */
+            extern int ha_sim_call_result(void);
+            static const struct { const char * ent; int want; const char * what; } c[4] = {
+                { "automation.start_deur", 1, "HA answers: done" },
+                { "automation.traag",      2, "HA answers after 8 seconds: sent, no message" },
+                { "automation.fout",       3, "HA answers 400: refused" },
+                { "automation.weg",        4, "HA is not there: not reachable" } };
+            char host[96]; snprintf(host, sizeof host, "%s", settings.ha_host);
+            for (int i = 0; i < 4; i++) {
+                int r = 0;
+                if (i == 3) snprintf(settings.ha_host, sizeof settings.ha_host, "127.0.0.1:9");
+                ha_sim_call_result();
+                ha_run_entity(c[i].ent);
+                for (int t = 0; t < 9000 && !r; t += 100) { cm_live(100); r = ha_sim_call_result(); }
+                cm_check(r == c[i].want, c[i].what);
+            }
+            snprintf(settings.ha_host, sizeof settings.ha_host, "%s", host);
+        }
         ui_dim_now(); pump(120); cm_live(1500);
         before = cm_requests("GET /api/frame") + cm_requests("camera.tuin") + cm_requests("/tuin/");
         cm_live(7000);

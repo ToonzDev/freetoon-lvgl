@@ -308,10 +308,27 @@ int ha_fetch_calendar(const char * entity, const char * start_iso,
 /* POST /api/services/<domain>/<service> with entity_id and optional extra JSON.
  * Returns 0 when HA accepted the call. curl runs with -f: without it a 401
  * (bad token) or 400 (bad data) counted as sent and even cleared the
- * "ha_offline" notice, while nothing happened. extra_json is appended
+ * "ha_offline" notice, while nothing happened.
+ * HA answers when the action is done, and an automation or a script can take
+ * longer than we wait (a Eufy stream that is started: 10 s). A request that
+ * was sent and only got no answer in time counts as carried out: with "HA
+ * niet bereikbaar" there was a message at every start of the camera. curl
+ * tells the two apart: time_pretransfer stays 0 when it never got to sending.
+ * Its answer is not read (-o /dev/null). extra_json is appended
  * INSIDE the body after the entity_id, e.g. extra_json =
  * ",\"brightness_pct\":50". Pass NULL for
  * plain entity-id-only calls. */
+enum { HA_CALL_DONE = 1, HA_CALL_LATE, HA_CALL_REFUSED, HA_CALL_OFFLINE };
+static volatile int g_call_last;       /* how the last call ended (for the test) */
+static int call_result(int curl_exit, const char * w) {
+    double pre = 0;
+    const char * sp = strchr(w, ' ');
+    if (sp) pre = strtod(sp + 1, NULL);
+    if (curl_exit == 0)  return HA_CALL_DONE;
+    if (curl_exit == 22) return HA_CALL_REFUSED;       /* -f: an HTTP error (401 token, 400 data, 404 service) */
+    if (curl_exit == 28 && pre > 0) return HA_CALL_LATE;
+    return HA_CALL_OFFLINE;
+}
 static int ha_call_service(const char * domain, const char * service,
                            const char * entity_id, const char * extra_json) {
     if (!g_token[0] || !ha_id_safe(entity_id) ||
@@ -319,9 +336,9 @@ static int ha_call_service(const char * domain, const char * service,
     /* extra_json is built internally from integers (",\"position\":%d"), but
      * it is spliced inside '...' — refuse a stray quote all the same. */
     if (extra_json && strchr(extra_json, '\'')) return -1;
-    char cmd[1024], out[256], hp[192];
+    char cmd[1024], out[64], hp[192];
     snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -sf %s--max-time 6 --connect-timeout 3 "
+        "/usr/bin/curl -sf -o /dev/null -w '%%{http_code} %%{time_pretransfer}' %s--max-time 6 --connect-timeout 3 "
         "-X POST -H 'Authorization: Bearer %s' "
         "-H 'Content-Type: application/json' "
         "--data '{\"entity_id\":\"%s\"%s}' "
@@ -338,17 +355,23 @@ static int ha_call_service(const char * domain, const char * service,
     size_t n = fread(out, 1, sizeof(out) - 1, p);
     out[n] = 0;
     int rc = pclose(p);
-    int cc = (rc != -1 && WIFEXITED(rc)) ? WEXITSTATUS(rc) : -1;
-    if (cc == 22)          /* -f: HA answered with an HTTP error (401 token, 400 data, 404 service) */
+    int res = call_result((rc != -1 && WIFEXITED(rc)) ? WEXITSTATUS(rc) : -1, out);
+    if (res == HA_CALL_LATE)
+        fprintf(stderr, "[ha] %s.%s %s: sent, no answer within 6 s\n", domain, service, entity_id);
+    if (res == HA_CALL_REFUSED)
         notify_show("system", "ha_offline", tr("HA weigerde de actie - controleer token en entiteit",
                                                 "HA refused the action - check token and entity"));
-    else if (rc != 0 || n == 0)
+    else if (res == HA_CALL_OFFLINE)
         notify_show("system", "ha_offline", tr("HA niet bereikbaar - actie niet uitgevoerd",
                                                 "HA not reachable - action not carried out"));
     else
         notify_clear("system", "ha_offline");
-    return (rc == 0) ? 0 : -1;
+    g_call_last = res;
+    return (res == HA_CALL_DONE || res == HA_CALL_LATE) ? 0 : -1;
 }
+#ifdef SIM
+int ha_sim_call_result(void) { int r = g_call_last; g_call_last = 0; return r; }
+#endif
 
 /* Thin wrappers — keep the old signatures so existing callers don't change. */
 static int ha_call_cover_service_only(const char * action) {

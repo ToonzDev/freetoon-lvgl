@@ -11,6 +11,7 @@
   GET  /stop                        "deur" stops streaming
   GET  /api/camera_proxy/camera.*   Home Assistant's picture (only with a token)
   POST /api/services/...            runs something: the automation of "deur" starts its stream for 60 s
+                                    ("traag" answers after 8 s, "fout" with 400)
 
 Every request is a line in the log. The pictures are drawn (tests/fixtures).
 """
@@ -65,7 +66,9 @@ class H(http.server.BaseHTTPRequestHandler):
         LOG.write("POST %s %s\n" % (self.path, body))
         if "automation.start_deur" in body:
             started = time.time()
-        self.send(200, b"[]", "application/json")
+        if "automation.traag" in body:       # as HA: the answer comes when the automation is done
+            time.sleep(8)
+        self.send(400 if "automation.fout" in body else 200, b"[]", "application/json")
 
 
 class S(http.server.ThreadingHTTPServer):
