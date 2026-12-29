@@ -564,8 +564,8 @@ A dial gets a margin all round (`thermo_ring.c`: the knob is wider than the ring
 ## 10. The window "Ketel" (Instellingen > Thermostaat & energie > Ketel)
 
 Everything about how the Toon works with the boiler, in one window with three tabs (`settings_ketel.c`, `settings_heating.c`).
-The title has a grey line under it: "Ketel en verwarming van deze Toon". The tile says "verbinding & aansturing". Aansluitingen now
-holds the meter adapters only.
+The title has a grey line under it: "Ketel en verwarming van deze Toon". The tile says "verbinding & aansturing". The meter
+adapters are in Stroom en gas.
 
 - **Verbinding**: Toon-keteladapter or an OTGW box, the checks, Toepassen (the former tab Keteladapter and window OT Bridge).
 - **Regeling**: "Hoe stuurt de Toon de ketel aan?" as a choice OpenTherm / Aan/Uit with a line under it that says what runs now. A tap on the

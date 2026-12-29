@@ -96,10 +96,15 @@ static const char * m_sub(int m) {
         case ENERGY_SRC_HOMEWIZARD: return settings.p1_elec_host;
         case ENERGY_SRC_ESPHOME:    return settings.p1esp_host;
         case ENERGY_SRC_HA:         return settings.ha_host;
-        default: {                  /* the adapter: its name and whether it answers, like the Aansluitingen list had */
+        default: {                  /* the adapter: whether it answers; how many when there are more */
             static char b[96];
             ma_info_t in; ma_get_info(&in);
-            if (in.n > 0)
+            if (in.n > 1) {
+                int up = 0;
+                for (int i = 0; i < in.n; i++) up += in.dev[i].dev_status == 2;
+                if (up == in.n) snprintf(b, sizeof b, tr("%d adapters, verbonden", "%d adapters, connected"), in.n);
+                else snprintf(b, sizeof b, tr("%d adapters, %d zonder verbinding", "%d adapters, %d not connected"), in.n, in.n - up);
+            } else if (in.n > 0)
                 snprintf(b, sizeof b, "%s", in.dev[0].dev_status == 2 ? tr("Verbonden", "Connected") : tr("Geen verbinding", "No connection"));
             else snprintf(b, sizeof b, "%s", tr("in de Toon", "in the Toon"));
             return b;
@@ -328,6 +333,7 @@ static void on_edit(lv_event_t * e);
 static void on_del(lv_event_t * e);
 static void on_inputs(lv_event_t * e);
 static void on_adapter_del(lv_event_t * e);
+static void on_adapters(lv_event_t * e);
 static void on_adapter_add(void);
 static void on_mix(lv_event_t * e);
 static void on_mix_back(lv_event_t * e);
@@ -346,7 +352,13 @@ static int card_buttons(lv_obj_t * card, int m, int y, const int src[3], int n_p
         x += BTN_SQ + 12;
     } else {
         ma_info_t in; ma_get_info(&in);
-        if (in.n > 0) {
+        if (in.n > 1) {                              /* more than one: their own page, a bin here would not say which one */
+            char t[32];
+            snprintf(t, sizeof t, tr("Adapters (%d)...", "Adapters (%d)..."), in.n);
+            int w = btn_w(t, 160);
+            btn(card, x, y, w, t, UI_FORM_BTN_SEC, on_adapters, NULL);
+            x += w + 12;
+        } else if (in.n > 0) {
             btn(card, x, y, BTN_SQ, LV_SYMBOL_TRASH, UI_BAD_BG, on_adapter_del, NULL);   /* the remove flow of the adapter */
             x += BTN_SQ + 12;
             int w = btn_w(tr("Ingangen...", "Inputs..."), 140);
@@ -416,7 +428,8 @@ static unsigned signature(void) {
     unsigned s = present_mask() | (unsigned)m_has(ENERGY_SRC_HA) << 4;
     for (int v = 0; v < 3; v++) s |= (unsigned)src[v] << (8 + 2 * v);
     ma_info_t in; ma_get_info(&in);
-    s |= (unsigned)(in.n > 0) << 16;
+    s |= (unsigned)in.n << 16;                       /* and which of them answer: the card says so */
+    for (int i = 0; i < in.n; i++) s |= (unsigned)(in.dev[i].dev_status == 2) << (20 + i);
     return s;
 }
 static void rebuild(void) {
@@ -745,11 +758,18 @@ static void on_add_pick(lv_event_t * e) {
     else if (m == ENERGY_SRC_HOMEWIZARD || m == ENERGY_SRC_ESPHOME) prompt_host(m, 1);   /* -1: Terug */
 }
 static void on_add_gone(lv_event_t * e) { (void)e; g_add_card = NULL; }
+/* What the list offers: 1 = a kind that is not there yet, 2 = one more Toon meter adapter (for solar panels, for example) */
+static int can_add(int m, unsigned pm) {
+    if (!(pm & (1u << m))) return 1;
+    if (m != ENERGY_SRC_ADAPTER) return 0;
+    ma_info_t in; ma_get_info(&in);
+    return in.n > 0 && in.n < MA_MAX_DEV ? 2 : 0;
+}
 static void on_add(lv_event_t * e) {
     (void)e;
     unsigned pm = present_mask();
     int n = 0;
-    for (int m = 0; m < ENERGY_N_METERS; m++) n += !(pm & (1u << m));
+    for (int m = 0; m < ENERGY_N_METERS; m++) n += can_add(m, pm) != 0;
     if (!n || !g_win) return;
     const int pitch = n >= 4 ? 66 : 78, rh = n >= 4 ? 60 : 70;     /* four kinds: smaller rows, they must fit */
     int h = 76 + n * pitch + UI_FORM_BTN_H + 40;
@@ -757,10 +777,12 @@ static void on_add(lv_event_t * e) {
     lv_obj_add_event_cb(g_add_card, on_add_gone, LV_EVENT_DELETE, NULL);
     int y = 68;
     for (int m = 0; m < ENERGY_N_METERS; m++) {
-        if (pm & (1u << m)) continue;
+        int more = can_add(m, pm);
+        if (!more) continue;
         lv_obj_t * r = box(g_add_card, 20, y, 640, rh, THEME_CARD_BG);
-        label(r, PAD, rh - 60 + 10, 380, m_name(m), THEME_TEXT_HI, 18);
-        label(r, PAD, rh - 70 + 40, 640 - 2 * PAD - 170, m_hint(m), THEME_TEXT_DIM, 14);
+        label(r, PAD, rh - 60 + 10, 380, more == 2 ? tr("Nog een Toon-meteradapter", "Another Toon meter adapter") : m_name(m), THEME_TEXT_HI, 18);
+        label(r, PAD, rh - 70 + 40, 640 - 2 * PAD - 170, more == 2 ? tr("Bijvoorbeeld voor je zonnepanelen", "For your solar panels, for example")
+                                                                   : m_hint(m), THEME_TEXT_DIM, 14);
         lv_obj_t * b = ui_form_button(r, tr("Kies deze", "Choose"), 160, UI_FORM_BTN_SEC, on_add_pick, (void *)(intptr_t)m);
         lv_obj_align(b, LV_ALIGN_RIGHT_MID, -SX(10), 0);
         y += pitch;
@@ -795,6 +817,7 @@ static void adapter_flow(int kind, const char * uuid) {
     screen_meteradapters_flow(kind, uuid, inputs_done);
 }
 static void on_adapter_add(void) { adapter_flow(MA_FLOW_ADD, NULL); }
+static void on_adapters(lv_event_t * e) { (void)e; adapter_flow(MA_FLOW_LIST, NULL); }
 static void on_adapter_del(lv_event_t * e) {
     (void)e;
     ma_info_t in; ma_get_info(&in);
@@ -851,14 +874,6 @@ const char * settings_meters_caption(int * warn) {
     snprintf(b, sizeof b, "%s", tr("meters & adapter", "meters & adapter"));     /* the tile sits under AANSLUITINGEN */
     return b;
 }
-/* Aansluitingen > Meteradapter: what Stroom en gas uses the adapter for. */
-void settings_meters_adapter_use(char * b, size_t n) {
-    int src[3]; cur_src(src);
-    int nu = (src[0] == 0) + (src[1] == 0) + (src[2] == 0);
-    if (nu == 3) snprintf(b, n, "%s", tr("In gebruik bij Stroom en gas: voor alles.", "In use for Power and gas: for everything."));
-    else if (!nu) snprintf(b, n, "%s", tr("Staat klaar. Nu niet gebruikt bij Stroom en gas.", "Ready. Not used for Power and gas now."));
-    else snprintf(b, n, "%s", tr("Deels in gebruik bij Stroom en gas.", "Partly in use for Power and gas."));
-}
 /* screen_meteradapters.c: after "Ingangen instellen", may the adapter take over? 1 = it reads power and gas while
  * another meter is in use for them. *other = that meter's name. */
 int settings_meters_adapter_offer(const char ** other) {
@@ -886,6 +901,18 @@ void settings_meters_sim_feed(void) {
     ha_state.have_elec_t1 = ha_state.have_elec_t2 = !getenv("SIM_SG_HA_NOELEC");
     ha_state.elec_t1_wh = 3905400; ha_state.elec_t2_wh = 4812600;
 }
+void settings_meters_sim_adapter2(int up) {       /* SIM_SG_ADAPTER=2: a second one, for solar; up: it answers */
+    ma_info_t in; ma_get_info(&in);
+    if (in.n < 1) return;
+    in.seq++; in.n = 2;
+    ma_dev_t * d = &in.dev[1];
+    memset(d, 0, sizeof *d);
+    snprintf(d->uuid, sizeof d->uuid, "sim-ma-2");
+    snprintf(d->ident, sizeof d->ident, "Meetmodule 2");
+    d->dev_status = up ? 2 : 1; d->n_usage = 1;
+    snprintf(d->usage[0].type, sizeof d->usage[0].type, "solar");
+    ma_own_set_info(&in);
+}
 void settings_meters_sim_adapter(void) {          /* SIM_SG_ADAPTER: a Toon meter adapter that reads power and gas */
     ma_info_t in;
     memset(&in, 0, sizeof in);
@@ -903,6 +930,7 @@ void settings_meters_sim_setup(void) {
     if (done) return;
     done = 1;
     if (getenv("SIM_SG_ADAPTER")) settings_meters_sim_adapter();
+    if (getenv("SIM_SG_ADAPTER") && getenv("SIM_SG_ADAPTER")[0] == '2') settings_meters_sim_adapter2(0);
     if (!ms) return;
     g_sim = 1;
     settings.enable_p1_elec = strstr(ms, "hw") != NULL;
@@ -944,6 +972,7 @@ void settings_meters_sim_dialog(const char * what) {
     if (!strcmp(what, "addesp")) prompt_host(ENERGY_SRC_ESPHOME, 1);
     if (!strcmp(what, "adapteradd")) on_adapter_add();
     if (!strcmp(what, "adapterdel")) on_adapter_del(NULL);
+    if (!strcmp(what, "adapters")) on_adapters(NULL);
     if (!strcmp(what, "quit")) { if (!ask_close()) {} }
     if (!strcmp(what, "jump") || !strcmp(what, "nocompare") || !strcmp(what, "meet")) {   /* the compare at a change */
         energy_switch_t sw = { 1, 1, m_name(0), m_name(1), 1891.0, 2920.0, 1891.4, 2920.5, 1094.1, 1284.512 };

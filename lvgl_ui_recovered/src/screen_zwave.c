@@ -954,11 +954,11 @@ static void del_fail_open(int stopped) {
     char title[96], buf[512];
     snprintf(title, sizeof title, tr("%s verwijderen", "Remove %s"), g_del_name);
     if (!stopped) dlg_status(tr("Niet gelukt", "Failed"), UI_BAD);
-    snprintf(buf, sizeof buf, tr("%s Probeer het opnieuw, of verwijder geforceerd.\n"
+    snprintf(buf, sizeof buf, tr("%sProbeer het opnieuw, of verwijder geforceerd.\n"
                                  "Geforceerd: de Toon vergeet %s direct. Reset daarna zelf met de knop erop, anders is opnieuw koppelen niet mogelijk.",
-                                 "%s Try again, or remove by force.\n"
+                                 "%sTry again, or remove by force.\n"
                                  "By force: the Toon forgets %s at once. Then reset it yourself with the button on it, or it cannot be paired again."),
-             stopped ? tr("Je bent gestopt met wachten.", "You stopped waiting.") : "",
+             stopped ? tr("Je bent gestopt met wachten. ", "You stopped waiting. ") : "",
              g_del_the);
     dlg_open(DK_DEL_FAIL, title, buf, tr("Laat staan", "Keep it"), NULL, tr("Forceer verwijderen", "Remove by force"), UI_BAD_BG, on_force, 0);
 }

@@ -86,7 +86,6 @@ void open_energy_stats(lv_event_t * e);
 /* ---- settings_meters.c: Stroom en gas ---- */
 void open_meters_modal(lv_event_t * e);
 const char * settings_meters_caption(int * warn);              /* the tile's caption; *warn = 1: show it in orange */
-void settings_meters_adapter_use(char * b, size_t n);          /* Aansluitingen: what the adapter is used for */
 int  settings_meters_adapter_offer(const char ** other);       /* after Ingangen instellen: may the adapter take over? */
 void settings_meters_use_for_all(int meter, lv_obj_t * popup_parent);   /* "<meter> voor alles" (ENERGY_SRC_*) */
 

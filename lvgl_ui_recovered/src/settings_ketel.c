@@ -6,7 +6,7 @@
  *   Regeling    OpenTherm or Aan/Uit and the maximum water temperature. settings_heating.c
  *   Comfort     pre-heating and the correction of the measured temperature. settings_heating.c
  *
- * Replaces the window "Verwarming" and the tab "Keteladapter" of "Aansluitingen" (which now holds the meter adapters only).
+ * Replaces the window "Verwarming" and the tab "Keteladapter" of "Aansluitingen" (the meter adapters are in Stroom en gas, settings_meters.c).
  * The shared window helpers are in settings_internal.h.
  */
 #include "screens.h"

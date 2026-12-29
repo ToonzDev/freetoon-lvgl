@@ -738,7 +738,7 @@ static void build_list(const ma_info_t * inf) {
         lv_obj_set_style_text_color(ml, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_obj_set_width(ml, DISP_HOR - SX(320));
         lv_label_set_long_mode(ml, LV_LABEL_LONG_WRAP);
-        lv_label_set_text(ml, m[0] ? m : tr("Geen ingangen ingesteld - tik op Ingangen.", "No inputs set - tap Inputs."));
+        lv_label_set_text(ml, m[0] ? m : tr("Geen ingangen ingesteld. Kies Ingangen.", "No inputs set. Choose Inputs."));
         lv_obj_align(ml, LV_ALIGN_TOP_LEFT, 0, SY(70));
     }
 }
@@ -771,6 +771,15 @@ static void ov_text(const char * title, const char * body, const char * status, 
     }
 }
 
+/* The title of the remove popups. With more than one adapter it says which one goes. */
+static const char * rem_title(void) {
+    static char b[80];
+    ma_info_t inf; ma_get_info(&inf);
+    if (inf.n < 2 || !g_name[0]) return tr("Toon-meteradapter verwijderen", "Remove Toon meter adapter");
+    snprintf(b, sizeof b, tr("%s verwijderen", "Remove %s"), g_name);
+    return b;
+}
+
 static ma_admin_t g_res;   /* last admin result shown */
 
 /* The popup: near full screen for the meter choice and the pulse step (rows, a keypad), the size of the
@@ -792,7 +801,7 @@ static void ov_size(int big) {
     lv_obj_align(ov_status, LV_ALIGN_BOTTOM_LEFT, 0, big ? SY(-62) : SY(-64));
 }
 
-static int g_launched;           /* opened for one flow from Aansluitingen: back there when it ends */
+static int g_launched;           /* opened for one flow from Stroom en gas: back there when it ends */
 static void (*g_done)(void);  /* the caller, when a launched flow ends */
 static void call_done(void) { void (*d)(void) = g_done; g_done = NULL; if (d) d(); }
 static void pop_async(void * u) { (void)u; ui_pop(); call_done(); }
@@ -825,7 +834,7 @@ static void flow_set(int f) {
     int rem = ((f == F_REM_INTRO || f == F_REM_RESULT) && g_uuid[0]) || f == F_FORCE_CONFIRM;   /* overnemen (no uuid): green */
     lv_obj_set_style_bg_color(ov_btn[0], lv_color_hex(rem ? UI_BAD_BG : UI_OK_BG), 0);
     lv_obj_set_style_bg_color(ov_btn[1], lv_color_hex(0x2a4060), 0);
-    /* opened for one flow from Aansluitingen: the page behind is not the one the user came from, keep it dark */
+    /* opened for one flow from Stroom en gas: the page behind is not the one the user came from, keep it dark */
     lv_obj_set_style_bg_opa(ov, g_launched ? LV_OPA_90 : LV_OPA_70, 0);
     lv_obj_clear_flag(ov_body, LV_OBJ_FLAG_HIDDEN);
     /* "Toon-meteradapter" in every text (STYLEGUIDE section 10); "Kies" for a button on the screen (Tik is not used) */
@@ -833,7 +842,7 @@ static void flow_set(int f) {
     const char * T_ADDOVN = tr("Toon-meteradapter toevoegen of overnemen", "Add or take over Toon meter adapter");
     const char * T_OVN = tr("Toon-meteradapter overnemen", "Take over Toon meter adapter");
     const char * T_REM = !g_uuid[0] && (f == F_REM_BUSY || f == F_REM_RESULT) ? T_OVN
-                       : tr("Toon-meteradapter verwijderen", "Remove Toon meter adapter");
+                       : rem_title();
     const char * T_CFG = tr("Ingangen instellen", "Set up inputs");
     char buf[256];
     switch (f) {
@@ -1043,7 +1052,7 @@ static void tick(lv_timer_t * t) {
         if (time(NULL) - last_req >= 5) { last_req = time(NULL); ma_subscribe(); }  /* fresh full set */
         int present = 0;
         for (int i = 0; i < inf.n; i++) if (!strcmp(inf.dev[i].uuid, g_uuid)) present = 1;
-        const char * T_REM = tr("Toon-meteradapter verwijderen", "Remove Toon meter adapter");
+        const char * T_REM = rem_title();
         if (!present) {
             ov_text(T_REM, tr("De Toon-meteradapter is verwijderd.", "The Toon meter adapter has been removed."),
                     tr("Verwijderd", "Removed"), UI_OK);
@@ -1168,8 +1177,8 @@ static int close_hook(void * u) {
 }
 static void on_add(lv_event_t * e) { (void)e; flow_set(F_ADD_INTRO); }
 
-/* Aansluitingen > Meteradapter: open this screen for one flow (MA_FLOW_*) on adapter `uuid`; when the flow
- * ends the screen goes back by itself. */
+/* Stroom en gas: open this screen for one flow (MA_FLOW_*) on adapter `uuid`; when the flow ends the screen goes back by
+ * itself. MA_FLOW_LIST shows the page itself, a card per adapter (a Toon can have more than one): it stays until its X. */
 void screen_meteradapters_flow(int kind, const char * uuid, void (*done)(void)) {
     g_done = done;
     ui_push(screen_meteradapters_create());
@@ -1180,6 +1189,7 @@ void screen_meteradapters_flow(int kind, const char * uuid, void (*done)(void)) 
         for (int i = 0; i < inf.n; i++)
             if (!strcmp(inf.dev[i].uuid, uuid)) snprintf(g_name, sizeof g_name, "%s", inf.dev[i].ident);
     }
+    if (kind == MA_FLOW_LIST) { g_launched = 0; flow_set(F_NONE); return; }
     g_launched = 1;
     flow_set(kind == MA_FLOW_ADD || kind == MA_FLOW_RESET ? F_ADD_INTRO : kind == MA_FLOW_METERS ? F_CFG_LOADING :
              F_REM_INTRO);                         /* MA_FLOW_REMOVE; add and take over are one popup */

@@ -79,7 +79,7 @@ alles ook via VNC of touch in te vullen is.
 | **Weather** | Stad (zoekt automatisch het Buienradar-id op), forecast-modus (auto/uur/dag) |
 | **Waste** | Afvalkalender: postcode+huisnummer (HVC) **of** een eigen ICS-kalender-URL |
 | **Ketel** | Verbinding (Toon-keteladapter / OTGW), OpenTherm of Aan/Uit, maximale watertemperatuur, voorverwarmen, temperatuur-offset |
-| **Aansluitingen** | De meteradapters |
+| **Stroom en gas** | Je meters: Toon-meteradapter, HomeWizard P1, ESPHome P1, Home Assistant |
 | **MQTT** | Broker host/poort/gebruiker + topics (banners) |
 | **Presets** | Setpoints per programma (Comfort/Home/Sleep/Away) |
 | **About** | Versie, status, diagnostiek, handmatige update-check |

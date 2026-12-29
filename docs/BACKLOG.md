@@ -1298,4 +1298,12 @@
 - **Open**: try on a real Toon 1 with a boiler (set the water maximum to 50 and read what the boiler gets); read-only client with a FreeToon master; ReToon (curve text, thermostat switch on tab Comfort) not tried on a device; the handleiding screenshots of the old windows.
 - **Tests**: `formstest` (ketel_checks in sim.c, NL and EN, Toon 1 and Toon 2), gallery checks of the new parts.
 - **After the review** (2026-12-28): a stepper change is sent when the window closes within the second after the tap (it was lost); the correction switch and value stay as chosen for 30 s after a change (ReToon reports the old correction for about 10 s, the switch jumped back on); Aangepast to Standaard, and leaving ReToon's heating curve, ask first; with ReToon's curve neither choice is lit (Standaard was, and could not be chosen); the English question says On/Off.
+- **Meter adapter** (PR #152): it moved from Aansluitingen to Stroom en gas. After the review: with more than one adapter the card has a button "Adapters (2)..." to the page with a card for each (the second one could not be reached), Meter toevoegen offers "Nog een Toon-meteradapter", the remove popup names the adapter when there are more.
+- **Tested** (2026-12-29): by the user on .18 (Toon 2, ReToon, real boiler, meter adapter v3): the three tabs, the questions, the correction with the window closed at once, Stroom en gas with Ingangen and the add popup. Not tested on the original software with a boiler, with an OTGW, or with two meter adapters.
+- **Status**: done, in 1.0.50.
 
+### 151. ReToon: quick taps on + or - of the thermostat, some do not count
+- **Seen** (2026-12-29, log of .18 during the test of #150; older than that change): seven taps on + within a second sent 21.5, 22.0, 22.5, 23.0, 23.5 and then 22.0, 22.5 instead of 24.0, 24.5.
+- **Cause, probably**: each tap sends `toon_state.setpoint` + 0.5 (thermostat.c). ReToon's answer to an earlier tap arrives in between and puts the older setpoint back (retoon_bridge.c, `target`).
+- **Idea**: after an own change, ignore a reported target that is not the last one sent for a few seconds, as the round dial does with its hold (thermo_ring.c). Check the original software and a client Toon too.
+- **Status**: open.

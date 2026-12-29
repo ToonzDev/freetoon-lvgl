@@ -257,7 +257,7 @@ Via **Aanpassen** op het thermostaatscherm of **Instellingen → Programma**. Pe
 - **Regeling:** **OpenTherm** of **Aan/Uit**. Een tik op de andere keuze toont eerst een uitleg; met **Gebruik ...** gaat het naar de ketel. Werkt de verwarming daarna niet goed, zet het dan terug. Met een OTGW is het altijd OpenTherm. Onder **Maximale watertemperatuur** kies je **Standaard** (maximaal 90°, opwarmen maximaal 3° per uur) of **Aangepast**. Ga je van **Aangepast** terug naar **Standaard**, dan vraagt de Toon eerst of je eigen waarden weg mogen.
 - **Comfort:** **Voorverwarmen** (de Toon begint eerder met stoken, zodat het op tijd warm is) en **Door Toon gemeten temperatuur corrigeren**. Met de schakelaar aan zet je met - en + (0,1° per tik) de gemeten temperatuur hoger of lager. Rechts zie je wat de Toon meet en wat het scherm toont. Het is dezelfde instelling als in de Eneco-interface.
 
-**Instellingen → Thermostaat & energie → Aansluitingen** gaat nu alleen over de meteradapters.
+De **Toon-meteradapter** staat bij **Instellingen → Thermostaat & energie → Stroom en gas**.
 
 ### Ketel via een andere Toon
 
@@ -391,7 +391,7 @@ Alles hieronder staat in **Instellingen → Integraties**.
 ### Stroom en gas
 
 Waar komt je stroom- en gasverbruik vandaan? Dat kies je niet hier maar bij **Instellingen → Thermostaat & energie → Stroom en gas**; de tegel toont de meter die je nu gebruikt.
-- **Toon-adapter:** de standaard Eneco-meteradapter op de slimme meter. Met **Ingangen...** stel je in wat hij uitleest.
+- **Toon-meteradapter:** de standaard Eneco-meteradapter op de slimme meter. Met **Ingangen...** stel je in wat hij uitleest, met de rode prullenbak verwijder je hem. Toevoegen, of overnemen van een oude Toon, gaat met **Meter toevoegen...**. Heb je er meer dan één (bijvoorbeeld ook voor je zonnepanelen), dan staan ze samen achter de knop **Adapters**.
   Het scherm **Ingangen instellen** heeft een rij per ingang (Stroom, Gas, Zon, Water, Warmte). Onder de naam zie je meteen wat de Toon nu binnenkrijgt, bijvoorbeeld 380 W. Kies per ingang slimme meter, analoog of laser. Bij analoog staat rechts het aantal pulsen (bijvoorbeeld 1000 imp/kWh); kies het potlood om het te veranderen. Een rij die nog niet is opgeslagen zegt **na opslaan**. Na **Opslaan** blijf je op dit scherm en komen de waarden hier binnen; een meterstand kan een paar minuten duren.
 - **HomeWizard P1:** voeg hem toe met **Meter toevoegen...** en vul het IP in.
 - **ESPHome P1:** een eigen P1-lezer, zoals de SlimmeLezer.

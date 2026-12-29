@@ -3973,6 +3973,63 @@ static void ketel_comfort_checks(const char * dir, const char * v) {
     toon_state.temp_offset = 0.0f; toon_state.indoor_temp = 20.5f;
 }
 
+/* Stroom en gas with two Toon meter adapters: one button to the page with a card for each, no bin or Ingangen that would
+ * pick one by itself. One adapter: the list "Meter toevoegen" offers another one. */
+static lv_obj_t * kt_find(lv_obj_t * o, const char * t) {       /* the first visible label that starts with t */
+    if (!o || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_check_type(o, &lv_label_class) && !strncmp(lv_label_get_text(o), t, strlen(t))) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t * r = kt_find(lv_obj_get_child(o, i), t);
+        if (r) return r;
+    }
+    return NULL;
+}
+static void adapters2_checks(void) {
+    extern void settings_meters_sim_adapter(void);
+    extern void settings_meters_sim_adapter2(int up);
+    extern int  screen_meteradapters_sim_flow(void);
+    extern void screen_meteradapters_sim_back(void);
+    const char * v = "meters, two adapters";
+    settings_meters_sim_adapter();
+    fo_open(open_meters_modal); pump(10);
+    fo_check(kt_find(cur_modal, LV_SYMBOL_TRASH) && kt_find(cur_modal, tr("Ingangen...", "Inputs...")) && !kt_find(cur_modal, "Adapters ("),
+             "one adapter: a bin and Ingangen on the card", v);
+    extern void settings_meters_sim_dialog(const char * what);
+    settings_meters_sim_dialog("add"); pump(10);
+    fo_check(kt_find(cur_modal, tr("Nog een Toon-meteradapter", "Another Toon meter adapter")) != NULL, "one adapter: Meter toevoegen offers another one", v);
+    fo_layout("meters, add another adapter"); fo_cut_check("meters, add another adapter");
+    screen_settings_close_modals(); pump(20);
+    fo_open(open_meters_modal); pump(10);
+    settings_meters_sim_adapter2(0);
+    for (int i = 0; i < 3; i++) pump(40);                        /* the card follows within a second */
+    fo_check(kt_find(cur_modal, "Adapters (2)") != NULL && !kt_find(cur_modal, tr("Ingangen...", "Inputs...")), "two adapters: one button to their page, no Ingangen", v);
+    fo_check(kt_find(cur_modal, tr("2 adapters, 1 zonder verbinding", "2 adapters, 1 not connected")) != NULL, "two adapters: the card says one of them does not answer", v);
+    fo_layout(v); fo_cut_check(v);
+    settings_meters_sim_adapter2(1);
+    for (int i = 0; i < 3; i++) pump(40);
+    fo_check(kt_find(cur_modal, tr("2 adapters, verbonden", "2 adapters, connected")) != NULL, "two adapters: the card follows when it answers again", v);
+    lv_obj_t * win = cur_modal, * before = lv_scr_act();
+    lv_obj_t * bl = kt_find(cur_modal, "Adapters (2)");
+    if (bl) lv_event_send(lv_obj_get_parent(bl), LV_EVENT_CLICKED, NULL);
+    pump(40);
+    fo_check(lv_scr_act() != before && lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN) && screen_meteradapters_sim_flow() == 0 &&
+             kt_find(lv_scr_act(), "Meetmodule 1") && kt_find(lv_scr_act(), "Meetmodule 2"), "the button opens the page with a card for each", v);
+    /* a flow of one of them ends on the page, not in the window */
+    lv_obj_t * n2 = kt_find(lv_scr_act(), "Meetmodule 2");
+    if (n2) lv_event_send(lv_obj_get_child(lv_obj_get_parent(n2), 1), LV_EVENT_CLICKED, NULL);   /* its Verwijderen */
+    pump(10);
+    fo_check(screen_meteradapters_sim_flow() != 0 && kt_find(lv_scr_act(), tr("Meetmodule 2 verwijderen", "Remove Meetmodule 2")),
+             "Verwijderen on the second card names the second adapter", v);
+    screen_meteradapters_sim_back(); pump(20);
+    fo_check(lv_scr_act() != before && lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN), "Terug stays on the page with the adapters", v);
+    lv_obj_t * x = kt_find(lv_scr_act(), LV_SYMBOL_CLOSE);
+    if (x) lv_event_send(lv_obj_get_parent(x), LV_EVENT_CLICKED, NULL);
+    pump(40);
+    fo_check(lv_scr_act() == before && lv_obj_is_valid(win) && !lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN), "the X of the page comes back to Stroom en gas", v);
+    screen_settings_close_modals(); pump(20);
+    settings_meters_sim_adapter();
+}
+
 static void ketel_checks(const char * dir) {
     const char * v = "ketel";
     int keep_ot = toon_state.boiler_type;
@@ -4432,6 +4489,7 @@ static int sim_formstest(const char * dir) {
         }
         screen_meteradapters_sim_back(); pump(10);
         screen_settings_close_modals(); pump(20);
+        adapters2_checks();
         settings_meters_sim_data(0);
         settings = keep;
     }
