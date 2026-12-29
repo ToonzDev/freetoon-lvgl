@@ -431,7 +431,7 @@ Questions and reports: the forum topic, or an issue on GitHub.
 
 ## Acknowledgements
 
-FreeToon is an independent alternative UI by **Ierlandfan**, built on the Toon platform by **Quby / Eneco** and the BoxTalk / Quby protocol work of the Toon community (Tweakers threads, hacktoon, Toon Software Collective).
+FreeToon is an independent alternative UI started by **Ierlandfan** and further developed by Toonz, built on the Toon platform by **Quby / Eneco**.
 
 * **OTGW**: Robert van den Breemen's OpenTherm Gateway firmware
 * **Itho Wifi**: Arjen Hiemstra's add-on and REST API
