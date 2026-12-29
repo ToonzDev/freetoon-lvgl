@@ -244,6 +244,17 @@ void wq_tile_update(void) {
     }
 }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's widgets alone. */
+void wq_tile_preview(lv_obj_t * t, lv_obj_t * title) {
+    lv_obj_t * s_tile = g_tile, * s_box = g_qr_box, * s_qr = g_qr, * s_name = g_name, * s_hint = g_hint;
+    char s_last[sizeof g_last];
+    memcpy(s_last, g_last, sizeof s_last);
+    snprintf(g_last, sizeof g_last, "\x01");            /* the update below must run */
+    wq_tile_build(t, title);
+    g_tile = s_tile; g_qr_box = s_box; g_qr = s_qr; g_name = s_name; g_hint = s_hint;
+    memcpy(g_last, s_last, sizeof g_last);
+}
+
 /* ------------------------------------------ an Integratie tile ("local:wifiqr") */
 /* Slot tiles (home Integratie tiles, pages 2 and 3) bound to "local:wifiqr"
  * get a QR box over their value labels. */

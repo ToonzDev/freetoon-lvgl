@@ -20,6 +20,7 @@ int  wifiqr_own_ap(wifi_ap_t * ap, char * key, size_t kn);
 
 void wq_tile_build(lv_obj_t * tile, lv_obj_t * title);   /* make_tile() result */
 void wq_tile_update(void);                               /* from the home refresh */
+void wq_tile_preview(lv_obj_t * tile, lv_obj_t * title);  /* a picture of the tile for the add window; leaves the home tile alone */
 void wq_tile_forget(void);                               /* home screen torn down */
 
 /* An Integratie tile bound to "local:wifiqr": a QR box over the tile's value

@@ -147,6 +147,14 @@ void fam_tile_update(int slot_active) {
 
 lv_obj_t * fam_tile_label_c(void) { return lbl_life360_c; }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's labels alone. */
+void fam_tile_preview(lv_obj_t * t) {
+    lv_obj_t * a = lbl_life360_a, * b = lbl_life360_b, * c = lbl_life360_c;
+    fam_tile_build(t, NULL, NULL);
+    fam_tile_update(0);
+    lbl_life360_a = a; lbl_life360_b = b; lbl_life360_c = c;
+}
+
 void fam_tile_forget(void) { lbl_life360_a = lbl_life360_b = lbl_life360_c = NULL; }
 
 /* ===================== Life360 location map ===========================

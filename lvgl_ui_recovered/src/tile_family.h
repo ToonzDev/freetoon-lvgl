@@ -11,6 +11,7 @@ void fam_tile_build(lv_obj_t * tile, lv_obj_t ** a_out, lv_obj_t ** b_out);
 /* From the home refresh. slot_active: an app or another tile type is bound to this slot. */
 void fam_tile_update(int slot_active);
 lv_obj_t * fam_tile_label_c(void);      /* person C (the "local:family" slot rendering sets it) */
+void fam_tile_preview(lv_obj_t * t);   /* a picture of the tile for the add window; leaves the home tile alone */
 void fam_tile_forget(void);             /* home screen torn down */
 
 void fam_map_open(void);                /* the Life360 map (no-op when it is already open) */

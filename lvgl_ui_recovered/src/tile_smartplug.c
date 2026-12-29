@@ -154,4 +154,12 @@ void sp_tile_build(lv_obj_t * t, lv_obj_t * title) {
     ui_label_set_text(lbl_lt_sp_power, "--- W");
 }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's widgets alone. */
+void sp_tile_preview(lv_obj_t * t, lv_obj_t * title) {
+    lv_obj_t * s_tile = tile, * s_name = lbl_lt_sp_name, * s_btn = btn_lt_sp_toggle, * s_tog = lbl_lt_sp_toggle, * s_pow = lbl_lt_sp_power;
+    sp_tile_build(t, title);
+    sp_tile_update();
+    tile = s_tile; lbl_lt_sp_name = s_name; btn_lt_sp_toggle = s_btn; lbl_lt_sp_toggle = s_tog; lbl_lt_sp_power = s_pow;
+}
+
 void sp_tile_forget(void) { tile = lbl_lt_sp_name = btn_lt_sp_toggle = lbl_lt_sp_toggle = lbl_lt_sp_power = NULL; }
