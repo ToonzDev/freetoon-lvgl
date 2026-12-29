@@ -8,7 +8,8 @@
  *             ("Door Toon gemeten temperatuur corrigeren"). On ReToon the thermostat switch is here too.
  *
  * happ_thermstat owns all of these values (shared with qt-gui); nothing is stored here. A change is sent
- * at once (the boiler type after the question), or 1 s after the last tap on a - or + (the installation).
+ * at once (the boiler type, and what replaces own values of the installation, after a question), or 1 s after
+ * the last tap on a - or +; a window that closes within that second sends it then (on_regeling_gone).
  * What the values do, read from happ_thermstat on a Toon 1 (docs/BACKLOG.md): the maximum water
  * temperature is a scale in the heating output and in the pre-heating time, not a hard limit; the heating
  * rate is stored and handed on, a calculation that uses it was not found. Moved out of screen_settings.c
@@ -59,6 +60,7 @@ static int offset_range(void) { return ch_retoon() ? 50 : 60; }
 static lv_obj_t * r_mode, * r_status, * r_water, * r_std_note, * r_st_temp, * r_st_rate, * r_adv_note, * r_otgw_note;
 static lv_obj_t * r_dlg;                  /* the question of the boiler type (while it is open) */
 static int  r_y_std, r_y_adv;             /* where the amber OTGW note goes: under the Standaard / Aangepast text */
+static int  r_ch_want;                    /* the installation waiting for the answer: CH_INST_STANDARD / _MANUAL */
 static int  r_pending = -1;               /* the boiler type waiting for the answer: 0 OpenTherm, 1 Aan/Uit */
 static int  r_ot_check = -1;              /* seconds left of the check after a switch to OpenTherm */
 static int  r_ot_err_show;                /* seconds the "put back to Aan/Uit" message stays */
@@ -69,6 +71,7 @@ static int  ch_shown = -2;                /* what the controls show, to repaint 
 static int boiler_now(void) { return toon_state.boiler_type == 1 ? 1 : 0; }
 
 /* The explaining question before the boiler type changes. "Behoud X" leaves it, the red button changes it. */
+static void mode_paint(void);
 static void on_mode_yes(lv_event_t * e) {
     (void)e;
     if (r_pending != 0 && r_pending != 1) return;
@@ -85,6 +88,7 @@ static void on_mode_yes(lv_event_t * e) {
     }
     r_pending = -1;
     r_dlg = NULL;
+    mode_paint();
 }
 
 static void on_mode(lv_event_t * e) {
@@ -95,7 +99,7 @@ static void on_mode(lv_event_t * e) {
     if (want == now || heat_readonly() || !cur_modal) return;
     if (want == 1 && settings_ketel_otgw_running()) return;   /* an OTGW always speaks OpenTherm */
     r_pending = want;
-    static const char * const terms[2] = { "OpenTherm", "Aan/Uit" };
+    const char * terms[2] = { "OpenTherm", tr("Aan/Uit", "On/Off") };
     const char * tx[2];
     tx[0] = tr("de Toon vraagt de ketel om een temperatuur en leest zijn status.",
                "the Toon asks the boiler for a temperature and reads its state.");
@@ -117,6 +121,11 @@ static void on_mode(lv_event_t * e) {
     }
 }
 
+/* Light the running way: 0 Standaard, 1 Aangepast, -1 neither (ReToon's heating curve, or not known yet). */
+static void water_show(int sel) {
+    if (sel < 0) ui_form_modes_none(r_water); else ui_form_modes_set(r_water, sel);
+}
+
 /* The Verwarmingsinstallatie: send what the choice and the steppers say. */
 static void ch_send(void) {
     if (heat_readonly()) return;
@@ -125,22 +134,53 @@ static void ch_send(void) {
     ch_shown = -2;                                        /* repaint from the read-back */
 }
 
-static void on_ch_type(lv_event_t * e) {
-    (void)e;
-    int sel = ui_form_modes_get(r_water);                 /* 0 Standaard, 1 Aangepast */
-    if (heat_readonly()) { ch_shown = -2; return; }
-    int was_man = toon_state.ch_heating_type == CH_INST_MANUAL;
-    ch_type = sel == 1 ? CH_INST_MANUAL : CH_INST_STANDARD;
-    if (ch_type == CH_INST_STANDARD) {
-        ch_temp = ch_retoon() ? 80 : 90;
-        ch_rate = 3;
-    } else if (!was_man) {
-        ch_temp = 80;                                     /* qt-gui's starting point for Handmatig */
-        ch_rate = 3;
-    }
+static void ch_change(int type) {
+    ch_type = type;
+    ch_temp = type == CH_INST_MANUAL || ch_retoon() ? 80 : 90;   /* 80: qt-gui's starting point for Handmatig */
+    ch_rate = 3;
     ui_form_stepper_set(r_st_temp, ch_temp);
     ui_form_stepper_set(r_st_rate, ch_rate);
     ch_send();
+}
+static void on_ch_yes(lv_event_t * e) { (void)e; r_dlg = NULL; ch_change(r_ch_want); }
+
+/* Standaard to Aangepast is sent at once. What would lose something asks first: Aangepast to Standaard forgets the own
+ * values (a low maximum for floor heating becomes 90 degrees), and either of them replaces ReToon's heating curve. */
+static void on_ch_type(lv_event_t * e) {
+    (void)e;
+    int sel = ui_form_modes_get(r_water);                 /* 0 Standaard, 1 Aangepast */
+    int ok = toon_state.ch_inst_valid;
+    int curve = ok && toon_state.ch_heating_type == CH_INST_CURVE;
+    int now = !ok || curve ? -1 : toon_state.ch_heating_type == CH_INST_MANUAL ? 1 : 0;
+    if (sel == now) return;
+    water_show(now);                                      /* it stays as it is until it is sent */
+    if (heat_readonly() || !cur_modal) return;
+    if (!ok) { thermostat_get_ch_settings(); return; }    /* not known yet what would be replaced */
+    r_ch_want = sel == 1 ? CH_INST_MANUAL : CH_INST_STANDARD;
+    if (now == 0) { water_show(sel); ch_change(r_ch_want); return; }
+    char b[320];
+    const char * yes = sel == 1 ? tr("Gebruik Aangepast", "Use Custom") : tr("Gebruik Standaard", "Use Default");
+    if (curve) {
+        char c[48];
+        retoon_ch_curve_text(c, sizeof c);
+        snprintf(b, sizeof b, tr("Nu bepaalt de stooklijn van ReToon (%s) hoe warm het water wordt. Met %s vervalt die.",
+                                 "Now ReToon's heating curve (%s) sets how warm the water gets. %s replaces it."),
+                 c, sel == 1 ? tr("Aangepast", "Custom") : tr("Standaard", "Default"));
+        r_dlg = ui_form_dialog(cur_modal, tr("Stooklijn van ReToon vervangen?", "Replace ReToon's heating curve?"), b,
+                               tr("Behoud stooklijn", "Keep the curve"), yes, UI_BAD_BG, on_ch_yes, NULL);
+        return;
+    }
+    int n = snprintf(b, sizeof b, tr("Nu: water maximaal %d" DEG ", opwarmen maximaal %d" DEG " per uur.\n",
+                                     "Now: water at most %d" DEG ", heating at most %d" DEG " per hour.\n"), ch_temp, ch_rate);
+    snprintf(b + n, sizeof b - (size_t)n, "%s", ch_retoon()
+        ? tr("Met Standaard geldt het maximum van de ketel zelf, en opwarmen met maximaal 3" DEG " per uur. "
+             "Je eigen waarden worden niet bewaard.",
+             "With Default the boiler's own maximum counts, and heating at most 3" DEG " per hour. Your own values are not kept.")
+        : tr("Met Standaard mag het water maximaal 90" DEG " worden, en opwarmen met maximaal 3" DEG " per uur. "
+             "Je eigen waarden worden niet bewaard.",
+             "With Default the water may reach 90" DEG " at most, heating at most 3" DEG " per hour. Your own values are not kept."));
+    r_dlg = ui_form_dialog(cur_modal, tr("Je eigen waarden vervangen?", "Replace your own values?"), b,
+                           tr("Behoud Aangepast", "Keep Custom"), yes, UI_BAD_BG, on_ch_yes, NULL);
 }
 
 static void on_ch_step(lv_event_t * e) {
@@ -172,7 +212,7 @@ static void regeling_paint(void) {
             ui_form_stepper_set(r_st_temp, ch_temp);
             ui_form_stepper_set(r_st_rate, ch_rate);
         }
-        ui_form_modes_set(r_water, !ok || curve ? -1 : man ? 1 : 0);
+        water_show(!ok || curve ? -1 : man ? 1 : 0);
     }
     /* texts of the two ways */
     if (man) { lv_obj_add_flag(r_std_note, LV_OBJ_FLAG_HIDDEN);   lv_obj_clear_flag(r_st_temp, LV_OBJ_FLAG_HIDDEN);
@@ -257,7 +297,13 @@ static void regeling_tick(void) {
     regeling_paint();
 }
 
+/* The window closes (or a new one opens) within the second after a tap: send it now, it would be lost. */
+static void regeling_flush(void) { if (ch_dirty > 0) ch_send(); }
+static void on_regeling_gone(lv_event_t * e) { (void)e; regeling_flush(); }
+
 void ketel_regeling_build(lv_obj_t * page, int W) {
+    regeling_flush();
+    lv_obj_add_event_cb(page, on_regeling_gone, LV_EVENT_DELETE, NULL);
     r_pending = -1; r_ot_check = -1; r_ot_err_show = 0; r_dlg = NULL;
     ch_dirty = 0; ch_shown = -2;
     ui_form_t f = ui_form_begin(page, 0, 0, W);
@@ -307,7 +353,11 @@ static lv_obj_t * c_res_cap1, * c_res_cap2;
 static int  c_on;                       /* the correction switch: on while the value is not 0 or the user switched it on */
 static int  c_last = 0;                 /* the last value that was not 0 (tenths), for switching on again */
 static int  c_corr_dirty;               /* ticks until the stepper value is sent */
-static int  c_hold;                     /* ticks the measured value is kept after a send (the sensor lags) */
+/* After a send the window shows what was sent, not what comes in: the sensor value follows later, and ReToon still reports
+ * the old correction for about 10 s (retoon/climate). In ticks of 500 ms; 0 after a failed send: then the real value shows. */
+#define CORR_HOLD 60
+static int  c_hold;
+static int  c_sent;                     /* the correction that was sent last (tenths) */
 static int  c_raw_x100 = -99999;        /* what the Toon measures, without the correction */
 static int  c_pre_shown = -1;
 
@@ -373,11 +423,12 @@ static void corr_enable(void) {
 }
 
 static void corr_send(void) {
+    c_corr_dirty = 0;
     if (heat_readonly()) return;
     int v = c_on ? ui_form_stepper_get(c_corr_step) : 0;
-    if (v != offset_tenths_now()) thermostat_set_temp_offset(v / 10.0f);
-    c_corr_dirty = 0;
-    c_hold = 20;                              /* the sensor value has not caught up yet: keep the measured value */
+    if (v == (c_hold > 0 ? c_sent : offset_tenths_now())) return;
+    c_sent = v;
+    c_hold = thermostat_set_temp_offset(v / 10.0f) == 0 ? CORR_HOLD : 0;
 }
 
 static void on_corr_switch(lv_event_t * e) {
@@ -422,22 +473,27 @@ static void comfort_tick(void) {
     /* the correction */
     if (c_corr_dirty > 0 && --c_corr_dirty == 0) corr_send();
     if (c_hold > 0) c_hold--;
-    if (c_corr_dirty == 0 && toon_state.temp_offset_valid) {
+    if (c_corr_dirty == 0 && c_hold == 0 && toon_state.temp_offset_valid) {
         int t = offset_tenths_now();
-        if (t != 0 && !c_on) { c_on = 1; }
-        if (c_on && ui_form_stepper_get(c_corr_step) != t && c_hold == 0) {
+        if (t != 0) c_on = 1;
+        if (c_on && ui_form_stepper_get(c_corr_step) != t) {
             ui_form_stepper_set(c_corr_step, t);
             if (t != 0) c_last = t;
         }
         /* what the Toon measures: the screen value minus the correction that is in it */
-        if (c_hold == 0) c_raw_x100 = (int)(toon_state.indoor_temp * 100.0f + (toon_state.indoor_temp < 0 ? -0.5f : 0.5f))
-                                      - offset_tenths_now() * 10;
+        c_raw_x100 = (int)(toon_state.indoor_temp * 100.0f + (toon_state.indoor_temp < 0 ? -0.5f : 0.5f)) - t * 10;
     }
     corr_enable();
     corr_result();
 }
 
+/* As regeling_flush(). The page tells it before its children go, so the stepper can still be read. */
+static void comfort_flush(void) { if (c_corr_dirty > 0) corr_send(); }
+static void on_comfort_gone(lv_event_t * e) { (void)e; comfort_flush(); }
+
 void ketel_comfort_build(lv_obj_t * page, int W) {
+    comfort_flush();
+    lv_obj_add_event_cb(page, on_comfort_gone, LV_EVENT_DELETE, NULL);
     c_pre_shown = -1; c_corr_dirty = 0; c_hold = 0; c_raw_x100 = -99999; c_sw_hvac = NULL; c_pre_label = NULL;
     c_on = toon_state.temp_offset_valid && offset_tenths_now() != 0;
     ui_form_t f = ui_form_begin(page, 0, 0, W);

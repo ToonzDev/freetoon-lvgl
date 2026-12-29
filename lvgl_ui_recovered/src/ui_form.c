@@ -725,6 +725,15 @@ void ui_form_modes_set(lv_obj_t * m, int sel) {
     modes_paint(m);
 }
 
+/* None of the buttons is lit: what runs now is not one of them. A tap on any of them counts as a change; until then
+ * ui_form_modes_get() returns -1. (ui_form_modes_set() ignores a -1.) */
+void ui_form_modes_none(lv_obj_t * m) {
+    modes_t * s = m ? (modes_t *)lv_obj_get_user_data(m) : NULL;
+    if (!s) return;
+    s->sel = -1;
+    modes_paint(m);
+}
+
 
 /* ---- a choice of a few fixed values ---- */
 
@@ -2017,8 +2026,8 @@ static void gal_prompt_open(lv_event_t * e) {
         ui_form_prompt(g_gal_win, tr("Wasmachine hernoemen", "Rename Wasmachine"), NULL, "Wasmachine",
                        tr("Behoud Wasmachine", "Keep Wasmachine"), tr("Bewaar nieuwe naam", "Save new name"), NULL, NULL, NULL);
 }
-static const char * const gal_terms[2] = { "OpenTherm", "Aan/Uit" };
 static lv_obj_t * gal_terms_make(void) {
+    const char * gal_terms[2] = { "OpenTherm", tr("Aan/Uit", "On/Off") };
     const char * tx[2] = { tr("de Toon vraagt de ketel om een temperatuur en leest zijn status.", "the Toon asks the boiler for a temperature and reads its state."),
                            tr("de Toon schakelt de ketel alleen Aan/Uit. Kies dit als je ketel geen OpenTherm heeft.", "the Toon only switches the boiler on and off. Pick this if your boiler has no OpenTherm.") };
     if (!g_gal_win || !lv_obj_is_valid(g_gal_win)) return NULL;

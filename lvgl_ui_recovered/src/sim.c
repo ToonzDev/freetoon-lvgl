@@ -3731,6 +3731,25 @@ static void ketel_verbinding_checks(const char * dir, const char * v) {
     settings.otgw_host[0] = 0;
 }
 
+/* A tap on a stepper is sent 1 s later; a window that closes before that must still send it. Also when the window opens again
+ * at once, before the old one is really gone. */
+static void ch_close_check(const char * v) {
+    extern lv_obj_t * settings_heat_sim_obj(int which);
+    toon_state.ch_heating_type = CH_INST_MANUAL; toon_state.ch_max_temp = 70; toon_state.ch_max_rate = 3;
+    screen_settings_close_modals(); pump(20);
+    open_ketel_modal_tab(1); pump(40);
+    for (int i = 0; i < 10; i++) ui_form_stepper_step(settings_heat_sim_obj(3), -1);
+    pump(5);
+    screen_settings_close_modals(); pump(20);
+    fo_check((int)toon_state.ch_max_temp == 60, "Regeling: closed right after ten taps on -: 60 degrees is sent", v);
+    open_ketel_modal_tab(1); pump(40);
+    ui_form_stepper_step(settings_heat_sim_obj(3), -1);
+    screen_settings_close_modals(); open_ketel_modal_tab(1); pump(20);
+    fo_check((int)toon_state.ch_max_temp == 59 && ui_form_stepper_get(settings_heat_sim_obj(3)) == 59,
+             "Regeling: closed and opened again at once: 59 degrees is sent and shown", v);
+    screen_settings_close_modals(); pump(20);
+}
+
 static void ketel_regeling_checks(const char * dir, const char * v) {
     extern lv_obj_t * settings_heat_sim_obj(int which);
     screen_settings_close_modals(); pump(20);
@@ -3765,9 +3784,41 @@ static void ketel_regeling_checks(const char * dir, const char * v) {
     pump(100);
     fo_check((int)toon_state.ch_max_temp == 75 && (int)toon_state.ch_max_rate == 4, "Regeling: 1 s after the last tap 75 degrees and 4 per hour are sent", v);
     fo_check(kt_text_is(kt_stepper_value_label(st), "75\xc2\xb0") && kt_text_has(kt_stepper_value_label(sr), "4"), "Regeling: the steppers show the values", v);
+    /* the own values would be lost: it asks first */
     kt_tap_mode(water, 0);
-    fo_check(toon_state.ch_heating_type == CH_INST_STANDARD && (int)toon_state.ch_max_temp == 90 && (int)toon_state.ch_max_rate == 3,
-             "Regeling: Standaard sends 90 degrees and 3 per hour again", v);
+    fo_check(settings_heat_sim_obj(8) != NULL && toon_state.ch_heating_type == CH_INST_MANUAL && ui_form_modes_get(water) == 1,
+             "Regeling: Standaard asks first, the own values are still there", v);
+    {
+        char w0[160];
+        lv_obj_t * q = settings_heat_sim_obj(8);
+        fo_check(q && sim_overlaps(lv_obj_get_child(q, 0), w0, sizeof w0) == 0, "Regeling: the question about the own values has no button over text", v);
+        fo_check(q && kt_text_has(lv_obj_get_child(lv_obj_get_child(q, 0), 1), "75") && kt_text_has(lv_obj_get_child(lv_obj_get_child(q, 0), 1), "90"),
+                 "Regeling: the question names the own maximum (75) and the new one (90)", v);
+    }
+    kt_shot(dir, "vraag_standaard");
+    kt_click(settings_heat_sim_obj(9));
+    fo_check(settings_heat_sim_obj(8) == NULL && toon_state.ch_heating_type == CH_INST_MANUAL && (int)toon_state.ch_max_temp == 75 &&
+             ui_form_modes_get(water) == 1, "Regeling: Behoud Aangepast changes nothing", v);
+    kt_tap_mode(water, 0);
+    kt_click(settings_heat_sim_obj(10));
+    fo_check(toon_state.ch_heating_type == CH_INST_STANDARD && (int)toon_state.ch_max_temp == 90 && (int)toon_state.ch_max_rate == 3 &&
+             ui_form_modes_get(water) == 0, "Regeling: Gebruik Standaard sends 90 degrees and 3 per hour again", v);
+    /* ReToon's heating curve: each of the two would replace it, so each asks */
+    for (int k = 0; k < 2; k++) {
+        toon_state.ch_heating_type = CH_INST_CURVE; pump(40);
+        fo_check(ui_form_modes_get(water) == -1, "Regeling: with ReToon's heating curve neither Standaard nor Aangepast is lit", v);
+        kt_tap_mode(water, k);
+        fo_check(settings_heat_sim_obj(8) != NULL && toon_state.ch_heating_type == CH_INST_CURVE && ui_form_modes_get(water) == -1,
+                 "Regeling: a heating curve is only replaced after a question", v);
+        if (k) kt_shot(dir, "vraag_stooklijn");
+        kt_click(settings_heat_sim_obj(k ? 10 : 9));
+        fo_check(toon_state.ch_heating_type == (k ? CH_INST_MANUAL : CH_INST_CURVE), "Regeling: the curve stays, or goes after the red button", v);
+    }
+    /* closed within the second after a tap: the change is sent, not lost */
+    ch_close_check(v);
+    toon_state.ch_heating_type = CH_INST_STANDARD; toon_state.ch_max_temp = 90; toon_state.ch_max_rate = 3;
+    open_ketel_modal_tab(1); pump(30);
+    mode = settings_heat_sim_obj(0); water = settings_heat_sim_obj(2);
 
     /* the question before the boiler type changes */
     kt_tap_mode(mode, 0);                                        /* a tap on OpenTherm */
@@ -3778,6 +3829,8 @@ static void ketel_regeling_checks(const char * dir, const char * v) {
     fo_check(no && yes && kt_text_is(lv_obj_get_child(no, 0), tr("Behoud Aan/Uit", "Keep On/Off")) &&
              kt_text_is(lv_obj_get_child(yes, 0), tr("Gebruik OpenTherm", "Use OpenTherm")),
              "Regeling: the buttons say Behoud Aan/Uit and Gebruik OpenTherm", v);
+    fo_check(dlg && kt_text_is(lv_obj_get_child(lv_obj_get_child(dlg, 0), 3), tr("Aan/Uit", "On/Off")),
+             "Regeling: the question names Aan/Uit in the language of the screen", v);
     char w[160];
     fo_check(dlg && sim_overlaps(lv_obj_get_child(dlg, 0), w, sizeof w) == 0, "Regeling: the question has no button over text", v);
     kt_shot(dir, "vraag_opentherm");
@@ -3875,7 +3928,7 @@ static void ketel_comfort_checks(const char * dir, const char * v) {
     fo_check(toon_state.temp_offset == 0.0f, "Comfort: a tap is not sent yet", v);
     pump(100);
     fo_check(toon_state.temp_offset > 0.29f && toon_state.temp_offset < 0.31f, "Comfort: 1 s after the last tap +0.3 is sent", v);
-    for (int i = 0; i < 40; i++) pump(40);                       /* past the hold: what the Toon measures stays 20.5 */
+    for (int i = 0; i < 50; i++) pump(40);                       /* past the hold (30 s): what the Toon measures stays 20.5 */
     fo_check(kt_text_is(meet, "20.5\xc2\xb0") && kt_text_is(show, "20.8\xc2\xb0"), "Comfort: after the send the measured value is still 20.5", v);
     fo_layout("ketel, Comfort, correction on");
     kt_shot(dir, "comfort_aan");
@@ -3889,6 +3942,27 @@ static void ketel_comfort_checks(const char * dir, const char * v) {
     lv_obj_add_state(cs, LV_STATE_CHECKED); lv_event_send(cs, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
     fo_check(ui_form_stepper_get(cst) == -2, "Comfort: the switch on again brings the last value back (-0.2)", v);
     lv_obj_clear_state(cs, LV_STATE_CHECKED); lv_event_send(cs, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+
+    /* ReToon still reports the old correction for some seconds after a change: the window keeps what the user chose */
+    screen_settings_close_modals(); pump(20);
+    toon_state.temp_offset = 1.0f; toon_state.indoor_temp = 21.5f;
+    open_ketel_modal_tab(2); pump(40);
+    cs = settings_heat_sim_obj(21); cst = settings_heat_sim_obj(22);
+    lv_obj_clear_state(cs, LV_STATE_CHECKED); lv_event_send(cs, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+    toon_state.temp_offset = 1.0f; pump(100);
+    fo_check(!lv_obj_has_state(cs, LV_STATE_CHECKED), "Comfort: switched off, a late report of the old correction does not switch it on again", v);
+    lv_obj_add_state(cs, LV_STATE_CHECKED); lv_event_send(cs, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+    toon_state.temp_offset = 0.0f; pump(100);                    /* on again (+1.0), the report is still 0.0 */
+    fo_check(ui_form_stepper_get(cst) == 10, "Comfort: on again: a late report of 0.0 does not change the +1.0", v);
+    lv_obj_clear_state(cs, LV_STATE_CHECKED); lv_event_send(cs, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+    toon_state.temp_offset = 1.0f;                               /* now a report that stays: the off never arrived */
+    for (int i = 0; i < 50; i++) pump(40);
+    fo_check(lv_obj_has_state(cs, LV_STATE_CHECKED) && ui_form_stepper_get(cst) == 10, "Comfort: after 30 s the window shows what the Toon says", v);
+    /* closed within the second after a tap: sent, not lost */
+    for (int i = 0; i < 5; i++) ui_form_stepper_step(cst, 1);
+    pump(5);
+    screen_settings_close_modals(); pump(20);
+    fo_check(toon_state.temp_offset > 1.49f && toon_state.temp_offset < 1.51f, "Comfort: closed right after five taps on +: +1.5 is sent", v);
 
     /* a correction that is already set shows with the switch on */
     screen_settings_close_modals(); pump(20);

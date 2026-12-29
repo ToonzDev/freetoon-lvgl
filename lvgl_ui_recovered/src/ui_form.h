@@ -168,6 +168,7 @@ lv_obj_t * ui_form_modes(ui_form_t * f, const char * label, const char * const *
                          lv_event_cb_t cb, void * ud);
 int  ui_form_modes_get(lv_obj_t * modes);
 void ui_form_modes_set(lv_obj_t * modes, int sel);   /* does not send the event */
+void ui_form_modes_none(lv_obj_t * modes);           /* none is lit (what runs is not one of them); get() is -1 then */
 
 
 /* A row of n equal buttons (2 to 8) with the label above: a choice from a few fixed values (wait times,

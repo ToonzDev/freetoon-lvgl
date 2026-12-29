@@ -254,7 +254,7 @@ Via **Aanpassen** op het thermostaatscherm of **Instellingen → Programma**. Pe
 
 **Instellingen → Thermostaat & energie → Ketel** heeft drie tabbladen:
 - **Verbinding:** hoe de Toon met de ketel praat. Normaal is dat de **Toon-keteladapter**, het kastje bij de ketel. Heb je een OpenTherm Gateway, kies dan **OTGW-kastje (experimenteel)**. De controle loopt vanzelf; **Toepassen** zet de keuze aan.
-- **Regeling:** **OpenTherm** of **Aan/Uit**. Een tik op de andere keuze toont eerst een uitleg; met **Gebruik ...** gaat het naar de ketel. Werkt de verwarming daarna niet goed, zet het dan terug. Met een OTGW is het altijd OpenTherm. Onder **Maximale watertemperatuur** kies je **Standaard** (maximaal 90°, opwarmen maximaal 3° per uur) of **Aangepast**.
+- **Regeling:** **OpenTherm** of **Aan/Uit**. Een tik op de andere keuze toont eerst een uitleg; met **Gebruik ...** gaat het naar de ketel. Werkt de verwarming daarna niet goed, zet het dan terug. Met een OTGW is het altijd OpenTherm. Onder **Maximale watertemperatuur** kies je **Standaard** (maximaal 90°, opwarmen maximaal 3° per uur) of **Aangepast**. Ga je van **Aangepast** terug naar **Standaard**, dan vraagt de Toon eerst of je eigen waarden weg mogen.
 - **Comfort:** **Voorverwarmen** (de Toon begint eerder met stoken, zodat het op tijd warm is) en **Door Toon gemeten temperatuur corrigeren**. Met de schakelaar aan zet je met - en + (0,1° per tik) de gemeten temperatuur hoger of lager. Rechts zie je wat de Toon meet en wat het scherm toont. Het is dezelfde instelling als in de Eneco-interface.
 
 **Instellingen → Thermostaat & energie → Aansluitingen** gaat nu alleen over de meteradapters.

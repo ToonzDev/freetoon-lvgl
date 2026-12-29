@@ -461,7 +461,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | IP and port fields (one stored "ip:port") | `ui_form_ipport()`; split / join with `hp_split()` / `hp_join()`, for Home Assistant `ha_addr_split()` / `ha_addr_join()` | `ui_form.c`, `hostparse.c` |
 | A field with a small button at its right (HA entity, "Kiezen") | `ui_form_field_btn()` (the button widens for a text over 3 characters); with a short second field `ui_form_ipport_btn()` | `ui_form.c` |
 | A switch row without a card, label may wrap (in a block, a half-width single option) | `ui_form_toggle(f, span, label, on, cb, ud, max_w)`; with a one-line subtitle `ui_form_toggle_sub()` | `ui_form.c` |
-| Mode buttons at the right of a label | `ui_form_modes()`, `ui_form_modes_get/set()` | `ui_form.c` |
+| Mode buttons at the right of a label | `ui_form_modes()`, `ui_form_modes_get/set()`; `ui_form_modes_none()` lights none of them | `ui_form.c` |
 | A choice from a few fixed values: n equal buttons, label above | `ui_form_choice()`; read with `ui_form_modes_get()`; dim with `ui_form_enable(lv_obj_get_parent(strip), on)` | `ui_form.c` |
 | A slider that only stops at allowed values (a tick per stop, its text at the right) | `ui_form_stops()` | `ui_form.c` |
 | A number with - and + (an hour that wraps, a temperature); a held button repeats | `ui_form_stepper()`, `ui_form_stepper_get/set/step()`; 0.5 steps shown as 20.5 with `ui_form_stepper_cfg(step, tenths)` | `ui_form.c` |
@@ -565,7 +565,8 @@ holds the meter adapters only.
   popup says nothing is broken by a wrong choice and tells what to do when the heating does not work well afterwards (set it back).
   After "Gebruik OpenTherm" the Toon looks for the boiler for 35 s and goes back to Aan/Uit when nothing answers. With an OTGW the choice is
   always OpenTherm: the Aan/Uit button is dim and takes no tap. "Maximale watertemperatuur": Standaard (90 degrees, at most 3 degrees an hour)
-  or Aangepast with two steppers, both sent 1 s after the last tap. An OTGW gets an amber note: the box does not pass this maximum on to the
+  or Aangepast with two steppers, both sent 1 s after the last tap, or when the window closes before that. What loses something asks
+  first (`ui_form_dialog`): Aangepast to Standaard forgets the own values, and both replace ReToon's heating curve. An OTGW gets an amber note: the box does not pass this maximum on to the
   boiler separately (quby_bridge forwards the control setpoint, the room set point and temperature, DHW and CH enable only).
 - **Comfort**: Voorverwarmen with its explanation in the schedule example (19.0 at 7:00), and one block "Door Toon gemeten temperatuur
   corrigeren": a switch with its line, the big - value + at the left, "De Toon meet 20.5 > Scherm toont 20.8" at the right, and the line
@@ -573,4 +574,4 @@ holds the meter adapters only.
   the last value back. A tap is 0.1 degree and is sent 1 s after the last tap. The value is added to the measurement (+1.0 on 18.0 shows 19.0).
 
 Tests: `formstest` (ketel_checks in `sim.c`: layout of every tab, the question, the countdown, the OTGW case, the correction), the gallery
-checks of `ui_form_dialog_terms` and the big stepper. Look at it by hand: `sh /Users/heinjan/.kiro/crew/workspace/toon1/sim-ketel-vnc.sh`.
+checks of `ui_form_dialog_terms` and the big stepper.
