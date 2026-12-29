@@ -108,6 +108,7 @@ void open_program_screen(lv_event_t * e);
 void open_thermostat_screen(lv_event_t * e);
 void open_zwave(lv_event_t * e);
 void open_restart_confirm(lv_event_t * e);
+void open_restart_after_change(lv_event_t * e);   /* the same window; its first line says that the change is saved */
 void open_adapters(lv_event_t * e);
 void open_domoticz(lv_event_t * e);
 void open_homey(lv_event_t * e);

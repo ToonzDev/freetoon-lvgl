@@ -9,6 +9,11 @@
 #include <string.h>
 #include <strings.h>
 #include <time.h>
+#include <unistd.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 
 /* ---------------------------------------------------------------- a small JSON reader */
 /* Only what otmonitor needs: objects, arrays, strings, numbers, true/false/null. No allocation. */
@@ -385,21 +390,45 @@ int otgw_fetch(const char * host, otgw_snap_t * out) {
     return r;
 }
 
-/* ---------------------------------------------------------------- commands */
+/* ---------------------------------------------------------------- the connection test */
 
-const char * otgw_command_path(int i) {
-    static const char * p[3] = { "/api/v2/otgw/commands", "/api/v1/otgw/command", "/api/v0/otgw/command" };
-    return (i >= 0 && i < 3) ? p[i] : NULL;
-}
-
-static int has_ci(const char * hay, const char * needle) {     /* strcasestr is a GNU extension */
-    size_t n = strlen(needle);
-    for (; *hay; hay++) if (!strncasecmp(hay, needle, n)) return 1;
-    return 0;
-}
-
-int otgw_command_accepted(const char * body) {
-    if (!body || !body[0]) return 0;
-    if (has_ci(body, "removed") || has_ci(body, "not found") || has_ci(body, "\"error\"") || has_ci(body, "404")) return 0;
+int otgw_probe_request(int i, const char ** method, const char ** path, const char ** body) {
+    static const char * const req[3][3] = {
+        { "POST", "/api/v2/otgw/commands", "{\"command\":\"PR=A\"}" },
+        { "POST", "/api/v1/otgw/command/PR=A", "" },
+        { "GET",  "/api/v0/otgw/0", "" },
+    };
+    if (i < 0 || i > 2) return 0;
+    *method = req[i][0]; *path = req[i][1]; *body = req[i][2];
     return 1;
+}
+
+int otgw_probe_result(int status) {
+    if (status >= 200 && status < 300) return OTGW_PROBE_OK;                        /* 202 in v2, 200 before */
+    if (status == 404 || status == 405 || status == 410) return OTGW_PROBE_NEXT;    /* not in this firmware (any more) */
+    if (status == 401 || status == 403) return OTGW_PROBE_LOGIN;
+    return OTGW_PROBE_FAIL;                                                          /* no answer, no PIC (503), ... */
+}
+
+int otgw_serial_open(const char * host_in) {
+    if (!host_ok(host_in)) return 0;
+    char host[80], port[8];
+    snprintf(host, sizeof host, "%s", host_in);
+    char * c = strchr(host, ':');                      /* "host:port": that port is the web server's */
+    if (c) *c = 0;
+    snprintf(port, sizeof port, "%d", OTGW_SERIAL_PORT);
+    struct addrinfo hints, * res = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, port, &hints, &res) != 0 || !res) return 0;
+    int ok = 0, s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (s >= 0) {
+        struct timeval tv = { .tv_sec = 3, .tv_usec = 0 };
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);      /* on Linux this limits connect() too */
+        ok = connect(s, res->ai_addr, res->ai_addrlen) == 0;
+        close(s);
+    }
+    freeaddrinfo(res);
+    return ok;
 }

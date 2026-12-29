@@ -271,6 +271,7 @@ static unsigned hash_snap(const otgw_snap_t * s, unsigned h) {
     return h * 31u + (unsigned)s->api;
 }
 
+#define ON_RED 0xffffff                                 /* text on UI_BAD_BG, in both themes: that red is dark enough in the light one too */
 static row_t alarm_rows[MAXR];                         /* all messages, for the popup */
 static int   alarm_n;
 static void on_meldingen(lv_event_t * e);
@@ -285,10 +286,12 @@ static int draw_alarm_block(int x, int y, int w, int grey) {
     int h = rows * ROW_H + 6 + (alarm_n > 2 ? BTN_MH + 2 : 0);
     lv_obj_t * card = mk_card(body, x, y + 22, w, h, UI_BAD_BG);
     for (int i = 0; i < rows; i++) {
-        lv_obj_t * l = mk_label(card, alarm_rows[i].l, SF(16), grey ? COL_MUTED : THEME_TEXT_HI);
+        lv_obj_t * l = mk_label(card, alarm_rows[i].l, SF(16), ON_RED);
+        if (grey) lv_obj_set_style_text_opa(l, LV_OPA_60, 0);
         lv_obj_set_pos(l, MX(14), MY(3 + i * ROW_H + 3));
         if (alarm_rows[i].v[0]) {
-            lv_obj_t * v = mk_label(card, alarm_rows[i].v, SF(16), grey ? COL_MUTED : UI_BAD);
+            lv_obj_t * v = mk_label(card, alarm_rows[i].v, SF(16), ON_RED);
+            if (grey) lv_obj_set_style_text_opa(v, LV_OPA_60, 0);
             lv_obj_align(v, LV_ALIGN_TOP_RIGHT, -MX(14), MY(i * ROW_H + 3 + 3));
         }
     }
@@ -436,8 +439,9 @@ static void open_list_popup(const char * title, const char * text, int n, uint32
         if (i % 2 == 0) { lv_obj_set_style_bg_color(row, lv_color_hex(row_col), 0); lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0); lv_obj_set_style_radius(row, 6, 0); }
         lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
-        l = mk_label(row, prow[i].l, SF(16), THEME_TEXT_HI); lv_obj_align(l, LV_ALIGN_LEFT_MID, MX(12), 0);
-        l = mk_label(row, prow[i].v, SF(16), row_col == THEME_ROW_BG ? THEME_TEXT_HI : UI_BAD); lv_obj_align(l, LV_ALIGN_RIGHT_MID, -MX(12), 0);
+        uint32_t txt = (i % 2 == 0 && row_col != THEME_ROW_BG) ? ON_RED : THEME_TEXT_HI;      /* every other row has the red */
+        l = mk_label(row, prow[i].l, SF(16), txt); lv_obj_align(l, LV_ALIGN_LEFT_MID, MX(12), 0);
+        l = mk_label(row, prow[i].v, SF(16), txt); lv_obj_align(l, LV_ALIGN_RIGHT_MID, -MX(12), 0);
     }
     /* the one button: "Sluiten" at the bottom right, in the helper colour */
     lv_obj_t * b = ui_form_button(p, tr("Sluiten", "Close"), 160 * 1024 / 800, UI_FORM_BTN_SEC, on_pop_close, NULL);
@@ -534,6 +538,11 @@ static void on_scr_delete(lv_event_t * e) {
 lv_obj_t * screen_heater_advanced_create(void) {
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
     last_kick_ms = 0; last_sig = 0; last_rc = -99; have_snap = 0; pop_modal = NULL;
+#ifndef WASM_BUILD
+    pthread_mutex_lock(&fetch_mtx);
+    fetch_done = 0;                                    /* an answer that came after the page was closed is old by now */
+    pthread_mutex_unlock(&fetch_mtx);
+#endif
     ui_page_t pg = ui_page_create(tr("Ketel - Alle velden", "Boiler - All fields"), 0);
     scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_delete, LV_EVENT_DELETE, NULL);

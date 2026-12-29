@@ -2120,6 +2120,7 @@ SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_
 SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
 SIM_WIN(open_restart_confirm)
+SIM_WIN(open_restart_after_change)
 extern void settings_restart_sim_ask(void);
 static lv_obj_t * sim_win_restart_ask(void) {   /* the question before a reboot */
     lv_obj_t * s = screen_settings_create(); open_restart_confirm(NULL); settings_restart_sim_ask(); return s;
@@ -2541,6 +2542,7 @@ static const sim_screen_t SCREENS[] = {
     { "win_display",      sim_win_open_display_modal,      SCR_WINDOW, NULL },
     { "win_vnc",          sim_win_open_vnc_modal,          SCR_WINDOW, NULL },
     { "win_restart",      sim_win_open_restart_confirm,    SCR_WINDOW, NULL },
+    { "win_restart_change", sim_win_open_restart_after_change, SCR_WINDOW, NULL },
     { "win_restart_ask",  sim_win_restart_ask,             SCR_WINDOW, NULL },
     { "win_weather",      sim_win_open_weather_modal,      SCR_WINDOW, NULL },
     { "win_weather_place", sim_win_weather_place,           SCR_WINDOW, NULL },
@@ -3768,6 +3770,12 @@ static void fo_open(void (*fn)(lv_event_t *)) {
     pump(30);
 }
 static const char * fo_text(lv_obj_t * ta) { return ta ? lv_textarea_get_text(ta) : "?"; }
+static int fo_find_text(lv_obj_t * o, const char * part) {     /* a label in `o` with `part` in its text */
+    if (!o) return 0;
+    if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), part)) return 1;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) if (fo_find_text(lv_obj_get_child(o, i), part)) return 1;
+    return 0;
+}
 static int fo_off(lv_obj_t * o) { return o && (lv_obj_has_state(o, LV_STATE_DISABLED) || ui_form_is_off(o)); }
 
 static int sim_overlaps(lv_obj_t * root, char * what, size_t wn);   /* below, with the Ingangen test */
@@ -3809,6 +3817,22 @@ static void ketel_verbinding_checks(const char * dir, const char * v) {
              "Verbinding: the box does not answer: Toepassen stays off and the message says why", v);
     fo_layout("ketel, Verbinding, OTGW");
     kt_shot(dir, "verbinding_otgw");
+    /* the box answers, but its port for commands is off (new OTGW firmware): the boiler would never get a heat demand */
+    static const struct { const char * sim; int l0, l1, can; const char * msg, * what, * shot; } ck[] = {
+        { "port",  UI_CHECK_OK,  UI_CHECK_BAD,  0, "25238", "Verbinding: the box answers but port 25238 is off: Toepassen stays off, the message names the port", "verbinding_poort" },
+        { "login", UI_CHECK_BAD, UI_CHECK_HIDE, 0, "admin", "Verbinding: name or password wrong: Toepassen stays off, the message says so", "verbinding_login" },
+        { "ok",    UI_CHECK_OK,  UI_CHECK_OK,   1, "",      "Verbinding: the box answers and takes commands: Toepassen is on", "verbinding_ok" },
+    };
+    for (size_t k = 0; k < sizeof ck / sizeof *ck; k++) {
+        setenv("SIM_OTGW", ck[k].sim, 1);
+        kt_click(settings_ketel_sim_obj(4));
+        for (int i = 0; i < 40 && ui_form_check_get(settings_ketel_sim_obj(2), 0) == UI_CHECK_WAIT; i++) pump(10);
+        fo_check(ui_form_check_get(settings_ketel_sim_obj(2), 0) == ck[k].l0 && ui_form_check_get(settings_ketel_sim_obj(2), 1) == ck[k].l1 &&
+                 ui_form_is_off(ap) == !ck[k].can && kt_text_has(settings_ketel_sim_obj(6), ck[k].msg), ck[k].what, v);
+        fo_layout("ketel, Verbinding, OTGW check");
+        kt_shot(dir, ck[k].shot);
+    }
+    unsetenv("SIM_OTGW");
     ui_form_modes_set(ch, 0); lv_event_send(ch, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
     fo_check(ui_form_is_off(ap), "Verbinding: back to the running mode: Toepassen off again", v);
     settings.otgw_host[0] = 0;
@@ -4283,6 +4307,10 @@ static int sim_formstest(const char * dir) {
         lv_event_send(settings_restart_sim_obj(4), LV_EVENT_CLICKED, NULL);   /* Niet herstarten */
         pump(10);
         fo_check(cur_modal != rw, "restart: Niet herstarten closes the window", "restart");
+        fo_open(open_restart_after_change);
+        fo_layout("restart, after a change");
+        fo_check(fo_find_text(cur_modal, tr("wijziging is bewaard", "change is saved")), "restart after a change: the first line says it is saved", "restart");
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_restart_change.ppm", dir); dump_ppm(p); }
     }
 
     /* ---- WiFi: the guest network window, the list, the test with connecting, the share window, the tile word ---- */
@@ -5345,9 +5373,9 @@ static int sim_formstest(const char * dir) {
     /* ---- the other settings windows: no text cut off with dots ---- */
     static void (* const sweep[])(lv_event_t *) = { open_pin_settings_modal, open_anim_modal, open_calendar_modal, open_waste_modal,
         open_ketel_modal, open_integrations_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
-        open_display_modal, open_homey, open_client_modal, open_restart_confirm };
+        open_display_modal, open_homey, open_client_modal, open_restart_confirm, open_restart_after_change };
     static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "ketel", "integrations", "news", "telegram",
-        "tile slots", "vnc", "display", "homey", "client", "restart" };
+        "tile slots", "vnc", "display", "homey", "client", "restart", "restart, after a change" };
     for (size_t k = 0; k < sizeof sweep / sizeof *sweep; k++) { fo_open(sweep[k]); fo_cut_check(sweep_name[k]); }
     screen_settings_close_modals();
     pump(20);

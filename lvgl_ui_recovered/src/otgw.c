@@ -27,10 +27,12 @@ static void poll_otgw(void) {
     static otgw_snap_t snap;                       /* v2, v1 or v0: otgw_api.c reads whichever the firmware speaks */
     static int logged_api = -1;
     int rc = otgw_fetch(settings.otgw_host, &snap);
+    static int logged_noapi = 0;                   /* once, not every 20 s */
     if (rc != OTGW_OK) {
-        if (rc == OTGW_NO_API) fprintf(stderr, "[otgw] %s answers, but not with an otmonitor (API v2, v1 and v0 tried)\n", settings.otgw_host);
+        if (rc == OTGW_NO_API && !logged_noapi++) fprintf(stderr, "[otgw] %s answers, but not with an otmonitor (API v2, v1 and v0 tried)\n", settings.otgw_host);
         return;
     }
+    logged_noapi = 0;
     if (snap.api != logged_api) { logged_api = snap.api; fprintf(stderr, "[otgw] using API v%d (%d fields)\n", snap.api, snap.n); }
 
     float f;

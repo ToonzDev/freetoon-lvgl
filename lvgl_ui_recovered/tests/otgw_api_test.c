@@ -161,12 +161,17 @@ int main(void) {
     /* 12. A host that is not a host */
     CHECK(otgw_fetch("a b;rm -rf", &s) == OTGW_OFFLINE && otgw_fetch("", &s) == OTGW_OFFLINE, "bad host: refused");
 
-    /* 13. Commands */
-    CHECK(!strcmp(otgw_command_path(0), "/api/v2/otgw/commands") && !strcmp(otgw_command_path(2), "/api/v0/otgw/command") && !otgw_command_path(3), "command paths");
-    CHECK(otgw_command_accepted("{\"status\":\"queued\"}"), "202 queued");
-    CHECK(otgw_command_accepted("Status:0"), "an old answer");
-    CHECK(!otgw_command_accepted("API version removed; use /api/v2"), "410 text is no acceptance");
-    CHECK(!otgw_command_accepted("") && !otgw_command_accepted("404 Not Found"), "empty / not found");
+    /* 13. The connection test: one request per generation */
+    const char * m, * p, * b;
+    CHECK(otgw_probe_request(0, &m, &p, &b) && !strcmp(m, "POST") && !strcmp(p, "/api/v2/otgw/commands") && !strcmp(b, "{\"command\":\"PR=A\"}"), "test v2: JSON body");
+    CHECK(otgw_probe_request(1, &m, &p, &b) && !strcmp(m, "POST") && !strcmp(p, "/api/v1/otgw/command/PR=A") && !b[0], "test v1: the command is in the path");
+    CHECK(otgw_probe_request(2, &m, &p, &b) && !strcmp(m, "GET") && !strcmp(p, "/api/v0/otgw/0") && !b[0], "test v0: reads a value, there are no commands");
+    CHECK(!otgw_probe_request(3, &m, &p, &b) && !otgw_probe_request(-1, &m, &p, &b), "test: no more after v0");
+    CHECK(otgw_probe_result(202) == OTGW_PROBE_OK && otgw_probe_result(200) == OTGW_PROBE_OK, "202 / 200: the gateway took it");
+    CHECK(otgw_probe_result(410) == OTGW_PROBE_NEXT && otgw_probe_result(404) == OTGW_PROBE_NEXT, "410 / 404: another firmware generation");
+    CHECK(otgw_probe_result(401) == OTGW_PROBE_LOGIN, "401: name or password");
+    CHECK(otgw_probe_result(0) == OTGW_PROBE_FAIL && otgw_probe_result(503) == OTGW_PROBE_FAIL, "no answer / no PIC: failed, no other generation is tried");
+    CHECK(!otgw_serial_open("a b;rm -rf") && !otgw_serial_open(""), "serial port: a bad host is refused");
 
     printf("%s (%d failed)\n", fails ? "FAILED" : "otgw_api_test: all passed", fails);
     return fails ? 1 : 0;

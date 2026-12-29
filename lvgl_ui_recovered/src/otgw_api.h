@@ -47,10 +47,20 @@ const otgw_field_t * otgw_find(const otgw_snap_t * s, const char * name);
 int otgw_num(const otgw_snap_t * s, const char * name, float * out);   /* 1 = found and numeric */
 int otgw_on(const otgw_snap_t * s, const char * name);                 /* 1 on, 0 off, -1 missing ("On", "ON", "true", "1") */
 
-/* Paths to try, in order, for a command (POST {"command":"PR=A"}): 0 -> v2, 1 -> v1, 2 -> v0; NULL after that. */
-const char * otgw_command_path(int i);
-/* Did the answer to a command POST mean "accepted"? (202 {"status":"queued"}, or an old "Status:0"; not "removed" / not found) */
-int otgw_command_accepted(const char * body);
+/* The connection test (Settings > Ketel): a harmless request per firmware generation, to try in order.
+ *   0  v2: POST /api/v2/otgw/commands {"command":"PR=A"}   PR=A asks the PIC for its firmware version
+ *   1  v1: POST /api/v1/otgw/command/PR=A                  the command is in the path; a JSON body is not read there
+ *   2  v0: GET  /api/v0/otgw/0                             v0 never took commands: this reads one value
+ * Returns 1 with method, path and body filled in (body "" = none), 0 after the last one. */
+int otgw_probe_request(int i, const char ** method, const char ** path, const char ** body);
+/* What the HTTP status of such a request means (0 = no answer at all). */
+enum { OTGW_PROBE_OK, OTGW_PROBE_NEXT, OTGW_PROBE_LOGIN, OTGW_PROBE_FAIL };
+int otgw_probe_result(int status);
+
+/* 1 = the gateway takes a connection on its serial port (25238, up to 3 s). quby_bridge sends the boiler commands
+ * there; since OTGW-firmware 1.5 that port is off until the user turns it on in the gateway's own settings. */
+#define OTGW_SERIAL_PORT 25238
+int otgw_serial_open(const char * host);
 
 /* Test hook: the clock in ms (default CLOCK_MONOTONIC). */
 void otgw_api_set_clock(unsigned long (*now_ms)(void));

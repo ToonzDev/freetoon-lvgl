@@ -75,52 +75,67 @@
 #include "ui_form.h"
 #include "ma_admin.h"
 #include "ketellog.h"
+#include "otgw_api.h"      /* the OTGW check */
+
+/* What the OTGW check found: all good, no answer, name or password wrong, the serial port is off. */
+enum { CR_OK, CR_NONE, CR_LOGIN, CR_PORT };
 
 /* Text fields of the Keteladapter tab. */
 static lv_obj_t * ta_otgw_host;
 static lv_obj_t * ta_otgw_user;
 static lv_obj_t * ta_otgw_pass;
 
-/* An HTTP request to the OTGW via popen+curl. Returns 0 when curl ran and gave a body (any HTTP status:
- * curl runs without -f) with the body in `out`, -1 otherwise. Host, user and password are spliced into a
- * shell command: the host is validated, the rest quoted. */
-#ifndef SIM
+/* An HTTP request to the OTGW via popen+curl. Returns the HTTP status, 0 when there was no answer. Host, user and
+ * password are spliced into a shell command: the host is validated, the rest quoted. */
 static int otgw_http_call(const char * host_in, const char * user, const char * pass,
-                          const char * method, const char * path,
-                          const char * body, char * out, size_t outsz) {
+                          const char * method, const char * path, const char * body) {
     char host[80], cmd[1400], auth[320] = "";
     snprintf(host, sizeof(host), "%s", host_in);
-    if (!host[0]) return -1;   /* no OTGW host configured */
-    if (!sh_is_hostport(host)) return -1;
-    if (strchr(path, '\'') || strchr(method, '\'')) return -1;
+    if (!host[0]) return 0;    /* no OTGW host configured */
+    if (!sh_is_hostport(host)) return 0;
+    if (strchr(path, '\'') || strchr(method, '\'')) return 0;
     if (user[0]) {
         char up[200], qup[300];
         snprintf(up, sizeof(up), "%s:%s", user, pass);
-        if (!sh_quote(qup, sizeof qup, up)) return -1;
+        if (!sh_quote(qup, sizeof qup, up)) return 0;
         snprintf(auth, sizeof(auth), "-u %s ", qup);
     }
-    if (body) {
+    if (body && body[0]) {
         char qbody[700];
-        if (!sh_quote(qbody, sizeof qbody, body)) return -1;
+        if (!sh_quote(qbody, sizeof qbody, body)) return 0;
         snprintf(cmd, sizeof(cmd),
-            "/usr/bin/curl -s --max-time 5 --connect-timeout 3 %s"
+            "/usr/bin/curl -s -o /dev/null -w '%%{http_code}' --max-time 5 --connect-timeout 3 %s"
             "-X %s -H 'Content-Type: application/json' "
-            "--data %s 'http://%s%s' 2>&1",
+            "--data %s 'http://%s%s' 2>/dev/null",
             auth, method, qbody, host, path);
     } else {
         snprintf(cmd, sizeof(cmd),
-            "/usr/bin/curl -s --max-time 5 --connect-timeout 3 %s"
-            "-X %s 'http://%s%s' 2>&1",
-            auth, method, host, path);
+            "/usr/bin/curl -s -o /dev/null -w '%%{http_code}' --max-time 5 --connect-timeout 3 %s"
+            "-X %s %s'http://%s%s' 2>/dev/null",
+            auth, method, strcmp(method, "POST") ? "" : "--data '' ", host, path);
     }
     FILE * f = popen(cmd, "r");
-    if (!f) { snprintf(out, outsz, "popen failed"); return -1; }
-    size_t n = fread(out, 1, outsz - 1, f);
+    if (!f) return 0;
+    char out[16];
+    size_t n = fread(out, 1, sizeof out - 1, f);
     out[n] = 0;
-    int rc = pclose(f);
-    return (rc == 0 && n > 0) ? 0 : -1;
+    pclose(f);
+    return atoi(out);          /* curl writes "000" when nobody answered */
 }
-#endif
+
+/* The check itself: the request for the newest firmware first, an older one when that says 404 / 410. Then the serial
+ * port: without it quby_bridge cannot send the heat demand and the boiler stays off. */
+static int otgw_check(const char * host, const char * user, const char * pass) {
+    const char * method, * path, * body;
+    int r = OTGW_PROBE_FAIL;
+    for (int i = 0; otgw_probe_request(i, &method, &path, &body); i++) {
+        r = otgw_probe_result(otgw_http_call(host, user, pass, method, path, body));
+        if (r != OTGW_PROBE_NEXT) break;
+    }
+    if (r == OTGW_PROBE_LOGIN) return CR_LOGIN;
+    if (r != OTGW_PROBE_OK) return CR_NONE;
+    return otgw_serial_open(host) ? CR_OK : CR_PORT;
+}
 
 /* ============================ Ketel, tab Verbinding ============================ *
  *
@@ -136,23 +151,23 @@ static int otgw_http_call(const char * host_in, const char * user, const char * 
 
 /* ---- the checks (worker threads) ---- */
 
-/* OTGW: a harmless read command (PR=A, the firmware version). The thread gets its own copy of the
- * address and login as typed, so a check can run before Toepassen. */
+/* OTGW: a harmless read command (PR=A, the firmware version; otgw_probe_request) and the serial port. The thread
+ * gets its own copy of the address and login as typed, so a check can run before Toepassen. */
 static char  c_q_host[80], c_q_user[64], c_q_pass[64];
 static volatile int g_otgw_pending, g_otgw_rc;
 static volatile int g_otgw_busy;
 
 static void * otgw_thread(void * arg) {
     (void)arg;
-    char buf[256];
     int rc;
 #ifdef SIM
-    /* no OTGW in the simulator: SIM_OTGW=ok answers, anything else gets no answer */
-    rc = (getenv("SIM_OTGW") && !strcmp(getenv("SIM_OTGW"), "ok")) ? 0 : -1;
-    (void)buf;
+    /* no OTGW in the simulator: SIM_OTGW=ok answers, "login" and "port" fail in that way, "http" asks the address in
+     * the field for real (scripts/fake_otgw.py), anything else gets no answer */
+    const char * so = getenv("SIM_OTGW");
+    rc = !so ? CR_NONE : !strcmp(so, "ok") ? CR_OK : !strcmp(so, "login") ? CR_LOGIN : !strcmp(so, "port") ? CR_PORT : CR_NONE;
+    if (so && !strcmp(so, "http")) rc = otgw_check(c_q_host, c_q_user, c_q_pass);
 #else
-    rc = otgw_http_call(c_q_host, c_q_user, c_q_pass, "POST", "/api/v0/otgw/command",
-                        "{\"command\":\"PR=A\"}", buf, sizeof(buf));
+    rc = otgw_check(c_q_host, c_q_user, c_q_pass);
 #endif
     g_otgw_rc = rc;
     g_otgw_pending = 1;
@@ -198,7 +213,6 @@ static void * ket_thread(void * arg) {
 /* ---- the window's state ---- */
 
 enum { CK_NONE, CK_BUSY, CK_OK, CK_BAD };
-static ui_tabs_t  g_c_tabs;
 static lv_obj_t * c_choice, * c_note;
 static lv_obj_t * c_toon_card, * c_toon_checks, * c_ketlog_btn;
 static lv_obj_t * c_otgw_card, * c_login_card, * c_otgw_checks;
@@ -233,7 +247,7 @@ static void start_otgw_check(void) {
     g_otgw_busy = 1;
     pthread_t t;
     if (pthread_create(&t, NULL, otgw_thread, NULL) == 0) pthread_detach(t);
-    else { g_otgw_busy = 0; c_otgw = CK_BAD; }
+    else { g_otgw_busy = 0; g_otgw_rc = CR_NONE; c_otgw = CK_BAD; }
 }
 
 static void start_ket_check(void) {
@@ -308,10 +322,16 @@ static void paint_otgw_checks(void) {
     if (!k) return;
     if (!ta_text(ta_otgw_host)[0])  ui_form_check_set(k, 0, UI_CHECK_WARN, tr("Vul het adres van het kastje in", "Enter the address of the box"));
     else if (c_otgw == CK_BUSY)     ui_form_check_set(k, 0, UI_CHECK_WAIT, tr("Controleren...", "Checking..."));
-    else if (c_otgw == CK_OK)       ui_form_check_set(k, 0, UI_CHECK_OK,   tr("OTGW-kastje antwoordt", "The OTGW box answers"));
+    else if (c_otgw == CK_OK || (c_otgw == CK_BAD && g_otgw_rc == CR_PORT))
+                                    ui_form_check_set(k, 0, UI_CHECK_OK,   tr("OTGW-kastje antwoordt", "The OTGW box answers"));
+    else if (c_otgw == CK_BAD && g_otgw_rc == CR_LOGIN)
+                                    ui_form_check_set(k, 0, UI_CHECK_BAD,  tr("Gebruiker of wachtwoord klopt niet", "Wrong user or password"));
     else if (c_otgw == CK_BAD)      ui_form_check_set(k, 0, UI_CHECK_BAD,  tr("Geen antwoord van het kastje", "No answer from the box"));
     else                            ui_form_check_set(k, 0, UI_CHECK_WARN, tr("Nog niet gecontroleerd", "Not checked yet"));
-    ui_form_check_set(k, 1, UI_CHECK_HIDE, NULL);
+    if (!ta_text(ta_otgw_host)[0] || (c_otgw != CK_OK && !(c_otgw == CK_BAD && g_otgw_rc == CR_PORT)))
+                                    ui_form_check_set(k, 1, UI_CHECK_HIDE, NULL);
+    else if (c_otgw == CK_OK)       ui_form_check_set(k, 1, UI_CHECK_OK,   tr("Neemt opdrachten voor de ketel aan", "Takes commands for the boiler"));
+    else                            ui_form_check_set(k, 1, UI_CHECK_BAD,  tr("Poort 25238 staat uit", "Port 25238 is off"));
 }
 
 /* Blocks, button text, Toepassen and the message from the state. */
@@ -354,9 +374,14 @@ static void paint_ketel(void) {
                "The old Proxy bridge still runs. Apply turns it off; the thermostat restarts briefly.");
     else if (can)
         m = tr("De thermostaat start kort opnieuw op.", "The thermostat restarts briefly.");
-    else if (changed && otgw && c_otgw == CK_BAD) {
-        m = tr("Klopt het adres? Staat het kastje aan? Toepassen kan pas als het kastje antwoordt.",
-               "Is the address right? Is the box on? Apply works once the box answers.");
+    else if (otgw && c_otgw == CK_BAD && (changed || g_otgw_rc == CR_PORT || g_otgw_rc == CR_LOGIN)) {   /* these two also when it already runs */
+        m = g_otgw_rc == CR_PORT
+            ? tr("Zet poort 25238 aan in de instellingen van het kastje. Anders gaat de ketel niet branden.",
+                 "Turn on port 25238 in the settings of the box. Otherwise the boiler does not heat.")
+            : g_otgw_rc == CR_LOGIN
+            ? tr("Vul de gebruiker (admin) en het wachtwoord van het kastje in.", "Fill in the user (admin) and password of the box.")
+            : tr("Klopt het adres? Staat het kastje aan? Toepassen kan pas als het kastje antwoordt.",
+                 "Is the address right? Is the box on? Apply works once the box answers.");
         col = UI_AMBER;
     } else if (changed && otgw && !platform_is_retoon())
         m = tr("Toepassen kan pas als het OTGW-kastje antwoordt.", "Apply works once the OTGW box answers.");
@@ -490,7 +515,7 @@ static void build_ketel_tab(lv_obj_t * page, int W) {
 static ui_tabs_t g_k_tabs;
 
 static void ketel_tick(void) {
-    if (g_otgw_pending) { g_otgw_pending = 0; c_otgw = g_otgw_rc == 0 ? CK_OK : CK_BAD; paint_ketel(); }
+    if (g_otgw_pending) { g_otgw_pending = 0; c_otgw = g_otgw_rc == CR_OK ? CK_OK : CK_BAD; paint_ketel(); }
     if (g_ket_pending)  { g_ket_pending = 0; c_ket = CK_OK; paint_ketel(); }
     if (c_debounce > 0 && --c_debounce == 0 && c_sel == 1) { start_otgw_check(); paint_ketel(); }
     if (c_after_apply > 0 && --c_after_apply == 0) {

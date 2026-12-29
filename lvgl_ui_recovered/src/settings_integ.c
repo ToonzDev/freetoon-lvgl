@@ -692,7 +692,7 @@ void open_integrations_modal(lv_event_t * e) {
     for (int i = 0; i < TAB_N; i++) k_build[i](g_it.page[i]);
     for (int i = 0; i < TAB_N; i++) lv_obj_add_event_cb(lv_obj_get_child(g_it.bar, i), on_tab_click, LV_EVENT_CLICKED, NULL);
     ui_form_t fb = ui_form_begin(p, 4, DESIGN_VER - 12 - UI_FORM_BTN_H, g_it_W);   /* over the free lower part of Overig */
-    ui_form_btn_t rb[1] = { { tr("Herstart Toon", "Restart Toon"), 240, open_restart_confirm, NULL, UI_FORM_BTN_RESTART } };
+    ui_form_btn_t rb[1] = { { tr("Herstart Toon", "Restart Toon"), 240, open_restart_after_change, NULL, UI_FORM_BTN_RESTART } };
     lv_obj_t * rbtn[1];
     g_it_rs_msg = ui_form_buttons_msg(&fb, rb, 1, rbtn);
     g_it_rs_btn = rbtn[0];

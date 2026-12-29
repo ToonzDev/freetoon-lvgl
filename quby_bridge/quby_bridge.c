@@ -69,13 +69,14 @@ static char g_otgw_host[128] = "192.168.99.21";
 #define OTGW_PORT       80
 #define OTGW_SERIAL_PORT 25238    /* serial-over-IP — accepts CS=/CH=/TR=/TT=
                                      and actually injects them on the OT wire.
-                                     /api/v0/otgw/command on port 80 returns
-                                     "Status:0" but never reaches the PIC. */
+                                     The only way out for commands: /api/v0 on
+                                     port 80 never had any. OTGW-firmware 1.5
+                                     and later has this port off until the user
+                                     turns it on (FreeToon checks that). */
 /* OTGW-firmware 1.2.0 and later answers /api/v2 only (v0 / v1: HTTP 410); older firmware has no v2. poll_otgw()
- * asks the generation that worked last and tries the others when the answer holds no otmonitor. */
+ * asks the generation that worked last and tries the others when that one is not there. */
 static const char * const OTMON_PATHS[3] = { "/api/v2/otgw/otmonitor", "/api/v1/otgw/otmonitor", "/api/v0/otgw/otmonitor" };
-static const char * const OTGW_CMD_PATHS[3] = { "/api/v2/otgw/commands", "/api/v1/otgw/command", "/api/v0/otgw/command" };
-static int g_otmon_gen = 0;           /* index in the two tables: 0 = v2 */
+static int g_otmon_gen = 0;           /* index in this table: 0 = v2 */
 #define POLL_INTERVAL_S 2
 #define LOGFILE         "/var/volatile/tmp/quby_bridge.log"
 #define PTY_LINK        "/tmp/quby_pty"          /* symlink target in passive/bench */
@@ -234,9 +235,16 @@ static int http_drain(int fd, char *buf, size_t cap) {
     return (int)got;
 }
 
-/* GET <path>, returns body in caller's buffer; -1 on error. */
+/* The status of an HTTP answer ("HTTP/1.1 429 Too Many Requests" -> 429), 0 when it is none. */
+static int http_status_of(const char *raw) {
+    int st = 0;
+    return sscanf(raw, "HTTP/%*d.%*d %d", &st) == 1 ? st : 0;
+}
+
+/* GET <path>, returns body in caller's buffer and the HTTP status in *status; -1 on error. */
 static int http_get(const char *host, int port, const char *path,
-                    char *body, size_t bodysz) {
+                    char *body, size_t bodysz, int *status) {
+    *status = 0;
     int s = tcp_connect(host, port);
     if (s < 0) return -1;
     char req[512];
@@ -248,36 +256,12 @@ static int http_get(const char *host, int port, const char *path,
     int total = http_drain(s, raw, sizeof(raw));
     close(s);
     if (total <= 0) return -1;
+    *status = http_status_of(raw);
     char *bp = strstr(raw, "\r\n\r\n");
     if (!bp) return -1;
     bp += 4;
     snprintf(body, bodysz, "%s", bp);
     return (int)strlen(body);
-}
-
-/* POST <path> with JSON body. Fire-and-forget. */
-static int http_post_json(const char *host, int port, const char *path,
-                          const char *json_body) {
-    int s = tcp_connect(host, port);
-    if (s < 0) return -1;
-    char req[1024];
-    int n = snprintf(req, sizeof(req),
-        "POST %s HTTP/1.0\r\nHost: %s\r\n"
-        "Content-Type: application/json; charset=UTF-8\r\n"
-        "Content-Length: %zu\r\nConnection: close\r\n\r\n%s",
-        path, host, strlen(json_body), json_body);
-    if (send(s, req, n, 0) != n) { close(s); return -1; }
-    char drain[1024];
-    http_drain(s, drain, sizeof(drain));
-    close(s);
-    return 0;
-}
-
-static void send_otgw_command(const char *cmd) {
-    char body[160];
-    snprintf(body, sizeof(body), "{\"command\":\"%s\"}", cmd);
-    if (http_post_json(g_otgw_host, OTGW_PORT, OTGW_CMD_PATHS[g_otmon_gen], body) != 0)
-        logmsg("otgw command send failed: %s", cmd);
 }
 
 /* Send a one-shot command on OTGW's serial-over-IP port (25238). This is
@@ -693,23 +677,35 @@ static void publish_to_boxtalk(void) {
                    "OemDiagCode", (double)v, 1);
 }
 
+/* What to do with an answer to an otmonitor request. */
+enum { OTM_USE, OTM_NEXT_GEN, OTM_BUSY, OTM_FAIL };
+static int otm_answer(int status, const char *body) {
+    if (status == 429) return OTM_BUSY;                        /* asked too soon (its own web page asks too): not a version problem */
+    if (status == 404 || status == 410) return OTM_NEXT_GEN;   /* this generation is not in the firmware (any more) */
+    if (status != 200) return OTM_FAIL;                        /* 500 / 503: short of memory */
+    return strstr(body, "\"otmonitor\"") ? OTM_USE : OTM_NEXT_GEN;
+}
+
 static void poll_otgw(void) {
-    int got = -1, tries = 0;
+    static char answer[sizeof(g_otm_json)];      /* g_otm_json keeps the last good values */
+    int what = OTM_FAIL, tries = 0;
     for (int k = 0; k < 3; k++) {
-        int gen = (g_otmon_gen + k) % 3;
-        got = http_get(g_otgw_host, OTGW_PORT, OTMON_PATHS[gen], g_otm_json, sizeof(g_otm_json));
-        if (got <= 0) break;                         /* no answer: not a version problem */
+        int gen = (g_otmon_gen + k) % 3, status = 0;
+        if (http_get(g_otgw_host, OTGW_PORT, OTMON_PATHS[gen], answer, sizeof(answer), &status) < 0) { what = OTM_FAIL; break; }
         tries++;
-        if (strstr(g_otm_json, "\"otmonitor\"")) {   /* a 410 / 404 answer has no otmonitor in it */
+        what = otm_answer(status, answer);
+        if (what == OTM_USE) {
             if (gen != g_otmon_gen) logmsg("otgw API generation v%d", 2 - gen);
             g_otmon_gen = gen;
-            break;
+            memcpy(g_otm_json, answer, sizeof(answer));
         }
-        got = -1;
+        if (what != OTM_NEXT_GEN) break;
     }
-    if (got <= 0) {
-        logmsg(tries ? "otmonitor: the gateway answers, but no API generation (v2, v1, v0) gives one"
-                     : "otmonitor GET failed");
+    if (what == OTM_BUSY) return;                /* the values of 2 s ago stay; the next poll is 2 s away */
+    if (what != OTM_USE) {
+        logmsg(what == OTM_NEXT_GEN ? "otmonitor: the gateway answers, but no API generation (v2, v1, v0) gives one"
+               : tries              ? "otmonitor: the gateway answers with an error"
+                                    : "otmonitor GET failed");
         return;
     }
     int updated = 0;
@@ -920,12 +916,10 @@ static int handle_frame(const uint8_t f[7], uint8_t resp[7]) {
             int ones = 0;
             while (v) { ones += (int)(v & 1u); v >>= 1; }
             if (ones & 1) frame |= 0x80000000u;
-            char cmd[32];
-            snprintf(cmd, sizeof(cmd), "OT=%08X", frame);
-            send_otgw_command(cmd);       /* HTTP path — kept for parity */
-            forward_write_to_otgw(did, f[4], f[5]);   /* the one that actually
-                                                         injects on the wire */
-            logmsg("OT-Write fwd to OTGW: %s (DID=%u)", cmd, did);
+            /* The frame is for the log only. It must not go to the gateway
+             * as a command: there "OT=" sets the outside temperature. */
+            forward_write_to_otgw(did, f[4], f[5]);
+            logmsg("OT-Write fwd to OTGW: %08X (DID=%u)", frame, did);
             /* Write-through: the master will read this DID back almost
              * immediately to verify the value stuck. Mirror the written
              * data into our cache as MASTER-OWNED so the next OTGW poll

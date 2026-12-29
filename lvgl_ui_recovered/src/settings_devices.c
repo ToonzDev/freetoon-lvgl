@@ -195,15 +195,17 @@ static void restart_step(ui_form_t * f, int n, const char * title, const char * 
 #endif
 }
 
-void open_restart_confirm(lv_event_t * e) {
-    (void)e;
+static void restart_window(int after_change) {
     g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open(tr("Herstarten", "Restart"), 480);
     const int W = modal_form_w();
 
     ui_form_t f = ui_form_begin(p, 4, 70, W);
-    ui_form_note(&f, tr("Doet de Toon iets raars? Probeer deze stappen, in deze volgorde.",
-                        "Is the Toon acting up? Try these steps, in this order."));
+    ui_form_note(&f, after_change
+        ? tr("Je wijziging is bewaard en werkt na een herstart. Stap 1 is genoeg.",
+             "Your change is saved and works after a restart. Step 1 is enough.")
+        : tr("Doet de Toon iets raars? Probeer deze stappen, in deze volgorde.",
+             "Is the Toon acting up? Try these steps, in this order."));
     restart_step(&f, 1, tr("Scherm herstarten", "Restart screen"),
                  tr("Start FreeToon opnieuw. Dit duurt ongeveer 10 seconden. Alle instellingen worden opnieuw ingeladen. "
                     "Handig als het scherm niet meer goed reageert.",
@@ -233,6 +235,9 @@ void open_restart_confirm(lv_event_t * e) {
     ui_form_end(&fb);
     if (cur_modal) ui_page_raise_header(cur_modal);
 }
+
+void open_restart_confirm(lv_event_t * e) { (void)e; restart_window(0); }          /* the tile Herstarten */
+void open_restart_after_change(lv_event_t * e) { (void)e; restart_window(1); }     /* a setting that needs a restart */
 
 #ifdef SIM
 lv_obj_t * settings_restart_sim_obj(int which) {   /* 0/1 text of step 1/2, 2/3 button of step 1/2, 4 Niet herstarten */

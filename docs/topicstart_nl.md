@@ -95,7 +95,7 @@ alles ook via VNC of touch in te vullen is.
 | **Client mode** | Deze Toon als "slave" van een master-Toon (zie verderop) |
 | **Tile content** | Plattegrond van de startpagina's: per tegel **Vast** of **Wisselen** (rouleren langs gekozen integraties, instelbaar interval) |
 | **Newsreader** | RSS-ticker aan/uit + feed-URL (default NOS) met een **Test-knop** die de feed controleert |
-| **Restart UI** | De interface herstarten (leest instellingen opnieuw) |
+| **Herstarten** | Het scherm herstarten (leest de instellingen opnieuw) of de hele Toon |
 
 ---
 

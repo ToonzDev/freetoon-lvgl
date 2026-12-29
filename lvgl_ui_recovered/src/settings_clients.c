@@ -407,7 +407,7 @@ static void client_apply_save(void) {
     }
     platform_retoon_client_set(settings.client_mode);   /* ReToon: kept over restarts */
     settings_save();
-    open_restart_confirm(NULL);   /* takes effect after a UI restart */
+    open_restart_after_change(NULL);   /* takes effect after a restart of the screen */
 }
 void open_client_modal(lv_event_t * e) {
     (void)e;
