@@ -506,6 +506,12 @@ void eflow_tile_build(lv_obj_t * tile, lv_obj_t * title) {
     ef_refresh(g_tile_ef);
 }
 void eflow_tile_update(void) { if (g_tile_ef) ef_refresh(g_tile_ef); }
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile alone. */
+void eflow_tile_preview(lv_obj_t * tile, lv_obj_t * title) {
+    lv_obj_t * s_tile = g_tile, * s_ef = g_tile_ef;
+    eflow_tile_build(tile, title);
+    g_tile = s_tile; g_tile_ef = s_ef;
+}
 void eflow_tile_forget(void) { g_tile = g_tile_ef = NULL; }
 
 /* ---- the full page ---------------------------------------------------------- */

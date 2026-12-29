@@ -220,6 +220,20 @@ static void update_info(void) {
     else ui_obj_add_flag(g_pct, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's widgets alone. */
+void td_tile_preview(lv_obj_t * tile, lv_obj_t * title) {
+#define TD_STATE(X) X(g_tile) X(g_ring) X(g_pre) X(g_name) X(g_temp) X(g_info) X(g_boiler) X(g_pct) X(g_prog) X(g_hvac) X(g_open)
+#define TD_SAVE(v) __typeof__(v) sv_##v; memcpy(&sv_##v, &v, sizeof v);
+#define TD_LOAD(v) memcpy(&v, &sv_##v, sizeof v);
+    TD_STATE(TD_SAVE)
+    g_info = g_boiler = g_pct = g_prog = g_hvac = NULL;
+    memset(g_pre, 0, sizeof g_pre); memset(g_name, 0, sizeof g_name); memset(g_temp, 0, sizeof g_temp);
+    td_tile_build(tile, title, NULL);
+    TD_STATE(TD_LOAD)
+#undef TD_SAVE
+#undef TD_LOAD
+}
+
 void td_tile_update(void) {
     if (!g_tile) return;
     rt_hvac_banner_sync(g_hvac);

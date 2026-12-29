@@ -1030,6 +1030,109 @@ static void on_slot_agenda_tap(lv_event_t * e) {
     screen_calendar_show();
 }
 
+/* The radar tile: the Buienradar map on the whole tile, no title (it says what it is). */
+static void radar_tile_fill(lv_obj_t * tile, lv_obj_t * title) {
+    /* no title: the map says what it is, and gets the whole tile
+     * (as the dim block) */
+    if (title) ui_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(tile);
+    int cw = lv_obj_get_content_width(tile);
+    int ch = lv_obj_get_content_height(tile);
+    lv_obj_t * rv = radar_view_create(tile, cw, ch, 8, THEME_CARD_BG,
+                                      &settings.radar_tile_mode, 0);
+    if (rv) lv_obj_align(rv, LV_ALIGN_TOP_LEFT, 0, 0);
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c). */
+void home_radar_preview(lv_obj_t * tile, lv_obj_t * title) { radar_tile_fill(tile, title); }
+
+/* The camera tile: a video icon and the word Camera, in a column on a tall tile and in a row on a low one. */
+static void camera_tile_fill(lv_obj_t * tile, lv_obj_t * title) {
+    if (title) ui_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(tile);
+    int ch = lv_obj_get_content_height(tile);
+    lv_obj_t * col = lv_obj_create(tile);
+    lv_obj_remove_style_all(col);
+    lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(col, ch >= SY(150) ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_gap(col, SX(10), 0);
+    lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_center(col);
+    lv_obj_t * ic = lv_label_create(col);
+    ui_obj_set_style_text_font(ic, ch >= SY(150) ? &lv_font_montserrat_48 : &lv_font_montserrat_28, 0);
+    ui_obj_set_style_text_color(ic, lv_color_hex(0xb39ddb), 0);
+    ui_label_set_text(ic, LV_SYMBOL_VIDEO);
+    lv_obj_t * tl = lv_label_create(col);
+    ui_obj_set_style_text_font(tl, SF(20), 0);
+    ui_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_HI), 0);
+    ui_label_set_text(tl, tr("Camera", "Camera"));
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c). */
+void home_camera_preview(lv_obj_t * tile, lv_obj_t * title) { camera_tile_fill(tile, title); }
+
+static void fill_agenda_view(lv_obj_t * parent, lv_obj_t * lbl_dates, lv_obj_t * lbl_times, lv_obj_t * lbl_titles, lv_coord_t avail_h);
+
+/* The agenda tile's three columns (dates, times, titles) on a tile made by make_tile(); `title` is the tile's title. */
+static void agenda_tile_build(lv_obj_t * tile, lv_obj_t * title) {
+    tile_cal_title = title;
+    tile_cal_dates = lv_label_create(tile);
+    ui_obj_set_style_text_color(tile_cal_dates, lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0xaad4f5), 0);
+    ui_obj_set_style_text_font(tile_cal_dates, SF(14), 0);
+    lv_label_set_long_mode(tile_cal_dates, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(tile_cal_dates, SX(38));
+    ui_obj_align(tile_cal_dates, LV_ALIGN_TOP_LEFT, 0, SY(38));
+    ui_obj_add_flag(tile_cal_dates, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(tile_cal_dates, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
+    ui_label_set_text(tile_cal_dates, "");
+
+    tile_cal_times = lv_label_create(tile);
+    ui_obj_set_style_text_color(tile_cal_times, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x88ccff), 0);
+    ui_obj_set_style_text_font(tile_cal_times, SF(14), 0);
+    lv_label_set_long_mode(tile_cal_times, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(tile_cal_times, SX(38));
+    ui_obj_align(tile_cal_times, LV_ALIGN_TOP_LEFT, SX(42), SY(38));
+    ui_obj_add_flag(tile_cal_times, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(tile_cal_times, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
+    ui_label_set_text(tile_cal_times, "");
+
+    tile_cal_titles = lv_label_create(tile);
+    ui_obj_set_style_text_color(tile_cal_titles, lv_color_hex(THEME_TEXT_HI), 0);
+    ui_obj_set_style_text_font(tile_cal_titles, SF(14), 0);
+    lv_label_set_long_mode(tile_cal_titles, LV_LABEL_LONG_CLIP);
+    ui_obj_align(tile_cal_titles, LV_ALIGN_TOP_LEFT, SX(86), SY(38));
+    ui_obj_add_flag(tile_cal_titles, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(tile_cal_titles, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
+    ui_label_set_text(tile_cal_titles, "...");
+}
+
+/* Fill the agenda tile from the calendar state (no I/O). */
+static void agenda_tile_refresh(void) {
+    if (!(tile_cal_dates && tile_cal_times && tile_cal_titles)) return;
+    lv_obj_t * p = lv_obj_get_parent(tile_cal_dates);
+    lv_coord_t th = lv_obj_get_height(p);
+    if (th <= 0) th = SY(150);
+    lv_coord_t avail_h = th - SY(46);
+    /* with events the day headers head the list; without, the title says what the tile is */
+    int listing = calendar_configured() && calendar_state.count > 0;
+    if (tile_cal_title) {
+        if (listing) ui_obj_add_flag(tile_cal_title, LV_OBJ_FLAG_HIDDEN);
+        else         ui_obj_clear_flag(tile_cal_title, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (listing) avail_h = th - SY(16);
+    fill_agenda_view(p, tile_cal_dates, tile_cal_times, tile_cal_titles, avail_h);
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile alone. */
+void home_agenda_preview(lv_obj_t * tile, lv_obj_t * title) {
+    lv_obj_t * d = tile_cal_dates, * t = tile_cal_times, * ti = tile_cal_titles, * tt = tile_cal_title;
+    agenda_tile_build(tile, title);
+    agenda_tile_refresh();
+    tile_cal_dates = d; tile_cal_times = t; tile_cal_titles = ti; tile_cal_title = tt;
+}
+
+
 static slot_agenda_view_t * make_slot_agenda(lv_obj_t * tile, uint32_t bg) {
     if (!tile) return NULL;
     slot_agenda_view_t * a = calloc(1, sizeof(*a));
@@ -2257,6 +2360,50 @@ static void home_band_fill(void) {
     }
 }
 
+/* A preview of the weather band (LT_FORECAST) for the "Tegel toevoegen" window (tile_preview.c): the card at w x h px
+ * with one weather block per day, filled like the home band. Leaves the home band's blocks alone. */
+lv_obj_t * home_forecast_preview(lv_obj_t * parent, int w, int h) {
+    lv_obj_t * box = lv_obj_create(parent);
+    lv_obj_set_size(box, w, h);
+    tile_paint(box, 0x2f8fff);
+    lv_obj_set_style_radius(box, 12, 0);
+    ui_obj_set_style_border_width(box, 0, 0);
+    lv_obj_set_style_pad_all(box, 6, 0);
+    ui_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    int pad = 6;
+    int inner_w = w - 2 * pad; if (inner_w < WEATHER_FORECAST_DAYS * 16) inner_w = WEATHER_FORECAST_DAYS * 16;
+    int inner_h = h - 2 * pad; if (inner_h < 36) inner_h = 36;
+    int col_w = inner_w / WEATHER_FORECAST_DAYS;
+    wxb_t * saved[WEATHER_FORECAST_DAYS];
+    memcpy(saved, hb_blk, sizeof saved);
+    for (int i = 0; i < WEATHER_FORECAST_DAYS; i++)
+        hb_blk[i] = wxb_create(box, i * col_w + 2, 0, col_w - 4, inner_h, WXB_AUTO, WXB_LIGHT | WXB_BUBBLE | WXB_TWOTONE);
+    home_band_fill();
+    memcpy(hb_blk, saved, sizeof saved);
+    return box;
+}
+
+/* The same for the rain tile (LT_RAINFALL): the card with the Buienradar graph (3 hours). */
+lv_obj_t * home_rain_preview(lv_obj_t * parent, int w, int h) {
+    lv_obj_t * card = lv_obj_create(parent);
+    lv_obj_set_size(card, w, h);
+    tile_paint(card, 0x2fb5d8);
+    ui_obj_set_style_border_width(card, 0, 0);
+    lv_obj_set_style_radius(card, 18, 0);
+    lv_obj_set_style_pad_all(card, 0, 0);
+    ui_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    int rin = SX(6);
+    rg_t * rg = rg_create(card, w - 2 * rin, h - 2 * rin, RG_HEADER);
+    if (rg) {
+        lv_obj_set_pos(rg_obj(rg), rin, rin);
+        rg_set_bg(rg, THEME_CARD_BG);
+        buienradar_rain_snapshot_t snap;
+        buienradar_rain_get_snapshot(&snap);
+        rg_set_snapshot(rg, &snap, RG_SPAN_3H);
+    }
+    return card;
+}
+
 /* Binnenklimaat tile: "--" for any value the sensor hasn't reported (0). */
 
 
@@ -2547,20 +2694,7 @@ static void refresh_cb(lv_timer_t * t) {
 
     /* Custom-layout info tiles — fill from cached state (no I/O). */
     nw_sum_update();   /* news summary tile (tile_news.c) */
-    if (tile_cal_dates && tile_cal_times && tile_cal_titles) {
-        lv_obj_t * p = lv_obj_get_parent(tile_cal_dates);
-        lv_coord_t th = lv_obj_get_height(p);
-        if (th <= 0) th = SY(150);
-        lv_coord_t avail_h = th - SY(46);
-        /* with events the day headers head the list; without, the title says what the tile is */
-        int listing = calendar_configured() && calendar_state.count > 0;
-        if (tile_cal_title) {
-            if (listing) ui_obj_add_flag(tile_cal_title, LV_OBJ_FLAG_HIDDEN);
-            else         ui_obj_clear_flag(tile_cal_title, LV_OBJ_FLAG_HIDDEN);
-        }
-        if (listing) avail_h = th - SY(16);
-        fill_agenda_view(p, tile_cal_dates, tile_cal_times, tile_cal_titles, avail_h);
-    }
+    agenda_tile_refresh();
 
     so_tile_update();
 
@@ -3379,6 +3513,99 @@ static void open_family_map(lv_event_t * e) {
     fam_map_open();
 }
 
+/* The lights tile's content on a tile made by make_tile(): the "Kies apparaten" text and the TL_SLOTS rows. */
+static void lights_tile_fill(lv_obj_t * tile) {
+    tile_lights_lbl_default = lv_label_create(tile);
+    ui_obj_set_style_text_color(tile_lights_lbl_default, lv_color_hex(THEME_TEXT_HI), 0);
+    ui_obj_set_style_text_font(tile_lights_lbl_default, SF(28), 0);
+    ui_label_set_text(tile_lights_lbl_default, tr("Kies apparaten", "Choose devices"));   /* a tap opens the Apparaten screen: its + puts them here */
+    ui_obj_align(tile_lights_lbl_default, LV_ALIGN_CENTER, 0, 6);
+
+    for (int i = 0; i < TL_SLOTS; i++) {
+        tl_row_t * r = &tl_rows[i];
+        memset(r, 0, sizeof *r);
+        r->slot = -1;
+        r->btn = lv_btn_create(tile);
+        lv_obj_set_size(r->btn, LV_PCT(92), (DISP_VER < 600) ? 32 : SY(38));
+        lv_obj_set_style_radius(r->btn, 8, 0);
+        ui_obj_set_style_bg_color(r->btn, lv_color_hex(settings.home_light_mode ? 0xedf2f7 : 0x1e2838), 0);
+        ui_obj_set_style_border_width(r->btn, 0, 0);
+        lv_obj_set_style_shadow_width(r->btn, 0, 0);
+        lv_obj_set_style_pad_hor(r->btn, 6, 0);
+        lv_obj_set_style_pad_ver(r->btn, 0, 0);
+        ui_obj_clear_flag(r->btn, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_event_cb(r->btn, on_tl_row_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(r->btn, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)(i + 1));
+
+        r->name = lv_label_create(r->btn);
+        ui_obj_set_style_text_font(r->name, SF(16), 0);
+        ui_obj_set_style_text_color(r->name, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_label_set_long_mode(r->name, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(r->name, LV_PCT(60));
+        ui_obj_align(r->name, LV_ALIGN_LEFT_MID, SX(2), 0);
+        ui_label_set_text(r->name, "");
+
+        r->slider = lv_slider_create(r->btn);
+        lv_slider_set_range(r->slider, 1, 100);
+        lv_obj_set_size(r->slider, SX(80), SY(10));
+        lv_obj_set_style_bg_color(r->slider, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x283848), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(r->slider, lv_color_hex(UI_TILE_LIGHTS), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(r->slider, lv_color_hex(0xffffff), LV_PART_KNOB);
+        lv_obj_set_style_pad_all(r->slider, SY(5), LV_PART_KNOB);
+        lv_obj_set_ext_click_area(r->slider, SY(12));
+        lv_obj_add_event_cb(r->slider, on_tl_slider, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(r->slider, on_tl_slider, LV_EVENT_RELEASED, (void *)(intptr_t)i);
+        ui_obj_add_flag(r->slider, LV_OBJ_FLAG_HIDDEN);
+
+        r->sw = lv_obj_create(r->btn);
+        lv_obj_set_size(r->sw, SX(56), SY(28));
+        ui_obj_align(r->sw, LV_ALIGN_RIGHT_MID, SX(-2), 0);
+        lv_obj_set_style_radius(r->sw, 6, 0);
+        ui_obj_set_style_border_width(r->sw, 0, 0);
+        ui_obj_set_style_bg_color(r->sw, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x283848), 0);
+        lv_obj_set_style_pad_all(r->sw, 0, 0);
+        ui_obj_clear_flag(r->sw, LV_OBJ_FLAG_SCROLLABLE);
+        ui_obj_clear_flag(r->sw, LV_OBJ_FLAG_CLICKABLE);
+        ui_obj_add_flag(r->sw, LV_OBJ_FLAG_EVENT_BUBBLE);
+
+        r->st = lv_label_create(r->sw);
+        ui_obj_set_style_text_font(r->st, SF(15), 0);
+        ui_obj_set_style_text_color(r->st, lv_color_hex(settings.home_light_mode ? 0x485868 : 0x88aabb), 0);
+        lv_obj_center(r->st);
+        ui_label_set_text(r->st, "");
+        ui_obj_add_flag(r->btn, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+/* How many rows / columns fit a tile of tw x th px (pad_all 10); the rows are placed by update_tile_lights(). */
+static void lights_tile_geometry(int tw, int th) {
+    int t1 = DISP_VER < 600;
+    tl_cw = tw - 20; tl_ch = th - 20;
+    int rh = t1 ? 32 : SY(38), pitch = t1 ? 36 : SY(44), y0 = t1 ? 40 : SY(40);
+    tl_rows_fit = (tl_ch - y0 - rh) / pitch + 1;
+    if (tl_rows_fit < 1) tl_rows_fit = 1;
+    tl_max_cols = tl_cw >= 2 * (t1 ? 130 : SX(140)) + (t1 ? 6 : SX(8)) ? 2 : 1;
+    tl_geo_sig = 0;
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c): the rows of the places that are set,
+ * with their real state. Leaves the home tile's rows alone. */
+void home_lights_preview(lv_obj_t * tile, lv_obj_t * title) {
+    (void)title;
+    lv_obj_t * s_lbl = tile_lights_lbl_default;
+    tl_row_t s_rows[TL_SLOTS];
+    memcpy(s_rows, tl_rows, sizeof s_rows);
+    int s_fit = tl_rows_fit, s_cols = tl_max_cols, s_cw = tl_cw, s_ch = tl_ch;
+    unsigned s_sig = tl_geo_sig;
+    lights_tile_fill(tile);
+    lv_obj_update_layout(tile);
+    lights_tile_geometry((int)lv_obj_get_width(tile), (int)lv_obj_get_height(tile));
+    update_tile_lights();
+    tile_lights_lbl_default = s_lbl;
+    memcpy(tl_rows, s_rows, sizeof tl_rows);
+    tl_rows_fit = s_fit; tl_max_cols = s_cols; tl_cw = s_cw; tl_ch = s_ch; tl_geo_sig = s_sig;
+}
+
 lv_obj_t * screen_home_create(void) {
     vent_homey_start();
     if (scr_root) return scr_root;
@@ -3853,50 +4080,17 @@ lv_obj_t * screen_home_create(void) {
     nw_sum_build(nt.tile);   /* headline summary (tile_news.c) */
 
     make_tile(scr_root, 0, 0, 200, 150, LT_CALENDAR, tr("Agenda", "Calendar"), 0x4477cc, on_slot_agenda_tap, &ct);
-    tile_cal_title = ct.title;
-    tile_cal_dates = lv_label_create(ct.tile);
-    ui_obj_set_style_text_color(tile_cal_dates, lv_color_hex(settings.home_light_mode ? 0x1d4ed8 : 0xaad4f5), 0);
-    ui_obj_set_style_text_font(tile_cal_dates, SF(14), 0);
-    lv_label_set_long_mode(tile_cal_dates, LV_LABEL_LONG_CLIP);
-    lv_obj_set_width(tile_cal_dates, SX(38));
-    ui_obj_align(tile_cal_dates, LV_ALIGN_TOP_LEFT, 0, SY(38));
-    ui_obj_add_flag(tile_cal_dates, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(tile_cal_dates, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
-    ui_label_set_text(tile_cal_dates, "");
-
-    tile_cal_times = lv_label_create(ct.tile);
-    ui_obj_set_style_text_color(tile_cal_times, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x88ccff), 0);
-    ui_obj_set_style_text_font(tile_cal_times, SF(14), 0);
-    lv_label_set_long_mode(tile_cal_times, LV_LABEL_LONG_CLIP);
-    lv_obj_set_width(tile_cal_times, SX(38));
-    ui_obj_align(tile_cal_times, LV_ALIGN_TOP_LEFT, SX(42), SY(38));
-    ui_obj_add_flag(tile_cal_times, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(tile_cal_times, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
-    ui_label_set_text(tile_cal_times, "");
-
-    tile_cal_titles = lv_label_create(ct.tile);
-    ui_obj_set_style_text_color(tile_cal_titles, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(tile_cal_titles, SF(14), 0);
-    lv_label_set_long_mode(tile_cal_titles, LV_LABEL_LONG_CLIP);
-    ui_obj_align(tile_cal_titles, LV_ALIGN_TOP_LEFT, SX(86), SY(38));
-    ui_obj_add_flag(tile_cal_titles, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(tile_cal_titles, on_slot_agenda_tap, LV_EVENT_CLICKED, NULL);
-    ui_label_set_text(tile_cal_titles, "...");
+    agenda_tile_build(ct.tile, ct.title);
 
     /* Lights: a placeable button tile that opens the lights screen (the same
      * backend as the retractable side handle). Hidden until added in the editor. */
     tile_t lt;
     make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Lampen en scenes", "Lights and scenes"), UI_TILE_LIGHTS, on_lights_tile, &lt);
     lv_obj_add_event_cb(lt.tile, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
-    tile_lights_lbl_default = lv_label_create(lt.tile);
-    ui_obj_set_style_text_color(tile_lights_lbl_default, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_obj_set_style_text_font(tile_lights_lbl_default, SF(28), 0);
-    ui_label_set_text(tile_lights_lbl_default, tr("Kies apparaten", "Choose devices"));   /* a tap opens the Apparaten screen: its + puts them here */
-    ui_obj_align(tile_lights_lbl_default, LV_ALIGN_CENTER, 0, 6);
+    lights_tile_fill(lt.tile);
 
     /* How many rows / columns fit (the same geometry make_tile used). */
     {
-        int t1 = DISP_VER < 600;
         int tw = 200, th = 150, visible = 0;
         const layout_tile_t * Ll = layout_find(LT_LIGHTS);
         if (Ll) {
@@ -3905,68 +4099,9 @@ lv_obj_t * screen_home_create(void) {
             tw -= 8; th -= 8;
             visible = Ll->visible;
         }
-        tl_cw = tw - 20; tl_ch = th - 20;              /* pad_all 10 */
-        int rh = t1 ? 32 : SY(38), pitch = t1 ? 36 : SY(44), y0 = t1 ? 40 : SY(40);
-        tl_rows_fit = (tl_ch - y0 - rh) / pitch + 1;
-        if (tl_rows_fit < 1) tl_rows_fit = 1;
-        tl_max_cols = tl_cw >= 2 * (t1 ? 130 : SX(140)) + (t1 ? 6 : SX(8)) ? 2 : 1;
+        lights_tile_geometry(tw, th);
         int cap = tl_rows_fit * tl_max_cols;
         tl_set_capacity(visible ? (cap > TL_SLOTS ? TL_SLOTS : cap) : 2);
-        tl_geo_sig = 0;
-    }
-    for (int i = 0; i < TL_SLOTS; i++) {
-        tl_row_t * r = &tl_rows[i];
-        memset(r, 0, sizeof *r);
-        r->slot = -1;
-        r->btn = lv_btn_create(lt.tile);
-        lv_obj_set_size(r->btn, LV_PCT(92), (DISP_VER < 600) ? 32 : SY(38));
-        lv_obj_set_style_radius(r->btn, 8, 0);
-        ui_obj_set_style_bg_color(r->btn, lv_color_hex(settings.home_light_mode ? 0xedf2f7 : 0x1e2838), 0);
-        ui_obj_set_style_border_width(r->btn, 0, 0);
-        lv_obj_set_style_shadow_width(r->btn, 0, 0);
-        lv_obj_set_style_pad_hor(r->btn, 6, 0);
-        lv_obj_set_style_pad_ver(r->btn, 0, 0);
-        ui_obj_clear_flag(r->btn, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_event_cb(r->btn, on_tl_row_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_add_event_cb(r->btn, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)(i + 1));
-
-        r->name = lv_label_create(r->btn);
-        ui_obj_set_style_text_font(r->name, SF(16), 0);
-        ui_obj_set_style_text_color(r->name, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_long_mode(r->name, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(r->name, LV_PCT(60));
-        ui_obj_align(r->name, LV_ALIGN_LEFT_MID, SX(2), 0);
-        ui_label_set_text(r->name, "");
-
-        r->slider = lv_slider_create(r->btn);
-        lv_slider_set_range(r->slider, 1, 100);
-        lv_obj_set_size(r->slider, SX(80), SY(10));
-        lv_obj_set_style_bg_color(r->slider, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x283848), LV_PART_MAIN);
-        lv_obj_set_style_bg_color(r->slider, lv_color_hex(UI_TILE_LIGHTS), LV_PART_INDICATOR);
-        lv_obj_set_style_bg_color(r->slider, lv_color_hex(0xffffff), LV_PART_KNOB);
-        lv_obj_set_style_pad_all(r->slider, SY(5), LV_PART_KNOB);
-        lv_obj_set_ext_click_area(r->slider, SY(12));
-        lv_obj_add_event_cb(r->slider, on_tl_slider, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
-        lv_obj_add_event_cb(r->slider, on_tl_slider, LV_EVENT_RELEASED, (void *)(intptr_t)i);
-        ui_obj_add_flag(r->slider, LV_OBJ_FLAG_HIDDEN);
-
-        r->sw = lv_obj_create(r->btn);
-        lv_obj_set_size(r->sw, SX(56), SY(28));
-        ui_obj_align(r->sw, LV_ALIGN_RIGHT_MID, SX(-2), 0);
-        lv_obj_set_style_radius(r->sw, 6, 0);
-        ui_obj_set_style_border_width(r->sw, 0, 0);
-        ui_obj_set_style_bg_color(r->sw, lv_color_hex(settings.home_light_mode ? 0xd0d8e2 : 0x283848), 0);
-        lv_obj_set_style_pad_all(r->sw, 0, 0);
-        ui_obj_clear_flag(r->sw, LV_OBJ_FLAG_SCROLLABLE);
-        ui_obj_clear_flag(r->sw, LV_OBJ_FLAG_CLICKABLE);
-        ui_obj_add_flag(r->sw, LV_OBJ_FLAG_EVENT_BUBBLE);
-
-        r->st = lv_label_create(r->sw);
-        ui_obj_set_style_text_font(r->st, SF(15), 0);
-        ui_obj_set_style_text_color(r->st, lv_color_hex(settings.home_light_mode ? 0x485868 : 0x88aabb), 0);
-        lv_obj_center(r->st);
-        ui_label_set_text(r->st, "");
-        ui_obj_add_flag(r->btn, LV_OBJ_FLAG_HIDDEN);
     }
 
     /* Sonos tile in custom layout */
@@ -4054,15 +4189,7 @@ lv_obj_t * screen_home_create(void) {
         tile_t rd_t;
         make_tile(scr_root, 0, 0, 200, 200, LT_RADAR, "Radar", 0x3a77aa, open_forecast, &rd_t);
         tile_radar = rd_t.tile;
-        /* no title: the map says what it is, and gets the whole tile
-         * (as the dim block) */
-        if (rd_t.title) ui_obj_add_flag(rd_t.title, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_update_layout(tile_radar);
-        int cw = lv_obj_get_content_width(tile_radar);
-        int ch = lv_obj_get_content_height(tile_radar);
-        lv_obj_t * rv = radar_view_create(tile_radar, cw, ch, 8, THEME_CARD_BG,
-                                          &settings.radar_tile_mode, 0);
-        if (rv) lv_obj_align(rv, LV_ALIGN_TOP_LEFT, 0, 0);
+        radar_tile_fill(tile_radar, rd_t.title);
     }
 
     /* Camera tile: tap = start the doorbell camera's stream in HA and open the
@@ -4071,25 +4198,7 @@ lv_obj_t * screen_home_create(void) {
         tile_t cm_t;
         make_tile(scr_root, 0, 0, 200, 100, LT_CAMERA, "Camera", 0x7a5c9e, open_camera, &cm_t);
         tile_camera = cm_t.tile;
-        if (cm_t.title) ui_obj_add_flag(cm_t.title, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_update_layout(tile_camera);
-        int ch = lv_obj_get_content_height(tile_camera);
-        lv_obj_t * col = lv_obj_create(tile_camera);
-        lv_obj_remove_style_all(col);
-        lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(col, ch >= SY(150) ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_gap(col, SX(10), 0);
-        lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_center(col);
-        lv_obj_t * ic = lv_label_create(col);
-        ui_obj_set_style_text_font(ic, ch >= SY(150) ? &lv_font_montserrat_48 : &lv_font_montserrat_28, 0);
-        ui_obj_set_style_text_color(ic, lv_color_hex(0xb39ddb), 0);
-        ui_label_set_text(ic, LV_SYMBOL_VIDEO);
-        lv_obj_t * tl = lv_label_create(col);
-        ui_obj_set_style_text_font(tl, SF(20), 0);
-        ui_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_HI), 0);
-        ui_label_set_text(tl, tr("Camera", "Camera"));
+        camera_tile_fill(tile_camera, cm_t.title);
     }
 
     /* "Weer nu" tile: outside temperature + icon, like the dim screen */

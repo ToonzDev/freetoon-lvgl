@@ -17,6 +17,11 @@
 #include "tile_pinned.h"
 #include "tile_flows.h"
 #include "tile_climate.h"
+#include "tile_news.h"
+#include "tile_eflow.h"
+#include "tile_dial.h"
+#include "tile_clock.h"
+#include "clock_studio.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -68,6 +73,9 @@ int tile_preview_real(int type) {
     switch (type) {
     case LT_WASTE: case LT_SONOS: case LT_WATER: case LT_ENERGY: case LT_SMARTPLUG: case LT_FAMILY: case LT_WEATHER_NOW: case LT_WIFIQR:
     case LT_VENT: case LT_PINNED: case LT_HOMEY_FLOWS: case LT_CLIMATE:
+    case LT_NEWS_SUMMARY: case LT_ENERGYFLOW: case LT_THERMO_DIAL: case LT_CAMERA: case LT_CALENDAR:
+    case LT_CLOCK: case LT_FORECAST: case LT_RAINFALL: case LT_NEWS_TICKER: case LT_CLOCKSTUDIO:
+    case LT_LIGHTS: case LT_RADAR:
         return 1;
     default:
         return 0;
@@ -89,6 +97,13 @@ static uint32_t accent_of(int type) {
     case LT_PINNED:      return 0x4a6fa5;
     case LT_HOMEY_FLOWS: return 0xc062d8;
     case LT_CLIMATE:     return 0x4fb3a9;
+    case LT_NEWS_SUMMARY: return 0x6666aa;
+    case LT_ENERGYFLOW:  return 0xc9a227;
+    case LT_THERMO_DIAL: return 0x3b6fb0;
+    case LT_CAMERA:      return 0x7a5c9e;
+    case LT_CALENDAR:    return 0x4477cc;
+    case LT_LIGHTS:      return 0xddaa44;
+    case LT_RADAR:       return 0x3a77aa;
     default:        return 0x778899;
     }
 }
@@ -98,11 +113,25 @@ static uint32_t accent_of(int type) {
 static lv_img_dsc_t * snap_tile(int type, int wc, int hc, const char * title) {
     int w, h;
     tile_preview_px(wc, hc, &w, &h);
-    const char * name = title && title[0] ? title : (type > 0 ? layout_type_name(type) : "");
-    lv_obj_t * tl = NULL;
-    lv_obj_t * card = home_tile_card(lv_layer_top(), w, h, accent_of(type), name, &tl);
+    const char * name = title && title[0] ? title : type == LT_NEWS_SUMMARY ? tr("Nieuws", "News") : (type > 0 ? layout_type_name(type) : "");
+    lv_obj_t * tl = NULL, * own = NULL;
+    switch (type) {                                   /* tiles with a card of their own: they build all of it */
+    case LT_CLOCK:       own = ck_tile_preview(lv_layer_top(), w, h); break;
+    case LT_FORECAST:    own = home_forecast_preview(lv_layer_top(), w, h); break;
+    case LT_RAINFALL:    own = home_rain_preview(lv_layer_top(), w, h); break;
+    case LT_NEWS_TICKER: own = nw_ticker_preview(lv_layer_top(), w, h); break;
+    case LT_CLOCKSTUDIO: own = cs_create(lv_layer_top(), CS_HOME, CS_CTX_TILE, 0, 0, w, h); break;
+    default: break;
+    }
+    lv_obj_t * card = own ? own : home_tile_card(lv_layer_top(), w, h, accent_of(type), name, &tl);
     if (!card) return NULL;
     lv_obj_set_pos(card, 0, 0);
+    if (own) {
+        lv_obj_update_layout(card);
+        lv_img_dsc_t * s = lv_snapshot_take(card, LV_IMG_CF_TRUE_COLOR_ALPHA);
+        lv_obj_del(card);
+        return s;
+    }
     switch (type) {
     case LT_WASTE:  wst_tile_preview(card, tl); break;
     case LT_SONOS:  so_tile_preview(card); break;
@@ -116,6 +145,13 @@ static lv_img_dsc_t * snap_tile(int type, int wc, int hc, const char * title) {
     case LT_PINNED:      pn_tile_preview(card, tl); break;
     case LT_HOMEY_FLOWS: tf_tile_preview(card, tl); break;
     case LT_CLIMATE:     cl_tile_preview(card); break;
+    case LT_NEWS_SUMMARY: nw_sum_preview(card); break;
+    case LT_ENERGYFLOW:  eflow_tile_preview(card, tl); break;
+    case LT_THERMO_DIAL: td_tile_preview(card, tl); break;
+    case LT_CAMERA:      home_camera_preview(card, tl); break;
+    case LT_CALENDAR:    home_agenda_preview(card, tl); break;
+    case LT_LIGHTS:      home_lights_preview(card, tl); break;
+    case LT_RADAR:       home_radar_preview(card, tl); break;
     default: break;
     }
     lv_obj_update_layout(card);

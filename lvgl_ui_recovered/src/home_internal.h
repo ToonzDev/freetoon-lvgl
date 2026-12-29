@@ -15,4 +15,12 @@ uint32_t home_idle_btn_bg(void);
  * make_tile() gives. For previews of a tile (tile_preview.c). Returns the card; *title_out the title label. */
 lv_obj_t * home_tile_card(lv_obj_t * parent, int w, int h, uint32_t accent, const char * title, lv_obj_t ** title_out);
 
+/* Previews of tiles that are built in screen_home.c itself (tile_preview.c). */
+void home_agenda_preview(lv_obj_t * tile, lv_obj_t * title);
+void home_camera_preview(lv_obj_t * tile, lv_obj_t * title);
+void home_lights_preview(lv_obj_t * tile, lv_obj_t * title);
+void home_radar_preview(lv_obj_t * tile, lv_obj_t * title);
+lv_obj_t * home_forecast_preview(lv_obj_t * parent, int w, int h);   /* a whole card (its own look) */
+lv_obj_t * home_rain_preview(lv_obj_t * parent, int w, int h);
+
 #endif

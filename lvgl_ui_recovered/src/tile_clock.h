@@ -8,6 +8,7 @@
 
 void ck_tile_build(lv_obj_t * parent);  /* creates and places the tile on the home screen root */
 void ck_tile_update(void);              /* from the home refresh: time and date */
+lv_obj_t * ck_tile_preview(lv_obj_t * parent, int w, int h);   /* a picture of the tile for the add window; leaves the home tile alone */
 void ck_tile_forget(void);              /* home screen torn down */
 
 #endif

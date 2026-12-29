@@ -13,23 +13,7 @@ static lv_obj_t * lbl_t_clock_colon = NULL;   /* the ":" between hours and minut
 static lv_obj_t * lbl_t_clock_m = NULL;
 static lv_obj_t * lbl_t_date;
 
-void ck_tile_build(lv_obj_t * parent) {
-    /* --- Clock / Date tile (LT_CLOCK) --- */
-    lv_obj_t * tile_clock = lv_obj_create(parent);
-    lv_obj_set_size(tile_clock, 330, 140);
-    lv_obj_set_pos(tile_clock, 20, 20);
-    const layout_tile_t * Lc = layout_find(LT_CLOCK);
-    if (Lc && Lc->visible) {
-        int x, y, w, h;
-        layout_cell_px(Lc->col, Lc->row, Lc->w, Lc->h, &x, &y, &w, &h);
-        x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
-        lv_obj_set_pos(tile_clock, x, y);
-        lv_obj_set_size(tile_clock, w, h);
-    } else {
-        /* hidden, or not in the layout at all (e.g. replaced by a Klok
-         * Studio tile): don't leave it at its fixed default spot */
-        ui_obj_add_flag(tile_clock, LV_OBJ_FLAG_HIDDEN);
-    }
+static void clock_card_style(lv_obj_t * tile_clock) {
     ui_obj_set_style_bg_color(tile_clock, lv_color_hex(theme_tile_bg(0x5b6cff)), 0);
     if (theme_is_colorful()) {   /* clock: indigo in Kleurrijk */
         lv_obj_set_style_bg_grad_color(tile_clock, lv_color_hex(theme_tile_bg_bottom(0x5b6cff)), 0);
@@ -42,7 +26,9 @@ void ck_tile_build(lv_obj_t * parent) {
     lv_obj_set_flex_flow(tile_clock, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(tile_clock, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(tile_clock, (DISP_VER < 600 ? 2 : 4), 0);
+}
 
+static void clock_fill(lv_obj_t * tile_clock) {
     /* Clock row: Hours : Minutes centered horizontally */
     lv_obj_t * clk_row = lv_obj_create(tile_clock);
     lv_obj_set_size(clk_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -93,6 +79,27 @@ void ck_tile_build(lv_obj_t * parent) {
     ui_label_set_text(lbl_t_date, "");
 }
 
+void ck_tile_build(lv_obj_t * parent) {
+    /* --- Clock / Date tile (LT_CLOCK) --- */
+    lv_obj_t * tile_clock = lv_obj_create(parent);
+    lv_obj_set_size(tile_clock, 330, 140);
+    lv_obj_set_pos(tile_clock, 20, 20);
+    const layout_tile_t * Lc = layout_find(LT_CLOCK);
+    if (Lc && Lc->visible) {
+        int x, y, w, h;
+        layout_cell_px(Lc->col, Lc->row, Lc->w, Lc->h, &x, &y, &w, &h);
+        x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
+        lv_obj_set_pos(tile_clock, x, y);
+        lv_obj_set_size(tile_clock, w, h);
+    } else {
+        /* hidden, or not in the layout at all (e.g. replaced by a Klok
+         * Studio tile): don't leave it at its fixed default spot */
+        ui_obj_add_flag(tile_clock, LV_OBJ_FLAG_HIDDEN);
+    }
+    clock_card_style(tile_clock);
+    clock_fill(tile_clock);
+}
+
 void ck_tile_update(void) {
     /* Clock on clock tile */
     time_t now = time(NULL);
@@ -110,6 +117,19 @@ void ck_tile_update(void) {
         i18n_date_short(dt, sizeof(dt), &tm);   /* localised — strftime is C-locale (always English) */
         ui_label_set_text(lbl_t_date, dt);
     }
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c): the card at w x h px with the time and the
+ * date; leaves the home tile's labels alone. */
+lv_obj_t * ck_tile_preview(lv_obj_t * parent, int w, int h) {
+    lv_obj_t * s_h = lbl_t_clock_h, * s_colon = lbl_t_clock_colon, * s_m = lbl_t_clock_m, * s_date = lbl_t_date;
+    lv_obj_t * card = lv_obj_create(parent);
+    lv_obj_set_size(card, w, h);
+    clock_card_style(card);
+    clock_fill(card);
+    ck_tile_update();
+    lbl_t_clock_h = s_h; lbl_t_clock_colon = s_colon; lbl_t_clock_m = s_m; lbl_t_date = s_date;
+    return card;
 }
 
 void ck_tile_forget(void) {

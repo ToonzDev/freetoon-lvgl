@@ -441,6 +441,48 @@ void nw_ticker_build(lv_obj_t * root) {
     }
 }
 
+/* A preview of the ticker tile (LT_NEWS_TICKER) for the "Tegel toevoegen" window (tile_preview.c): the card at w x h px
+ * with the title and the first headline, still (the home ticker scrolls). */
+lv_obj_t * nw_ticker_preview(lv_obj_t * parent, int w, int h) {
+    lv_obj_t * box = lv_obj_create(parent);
+    lv_obj_set_size(box, w, h);
+    ui_obj_set_style_bg_color(box, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_radius(box, 14, 0);
+    ui_obj_set_style_border_width(box, 0, 0);
+    lv_obj_set_style_pad_all(box, 0, 0);
+    ui_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * tlbl = lv_label_create(box);
+    ui_obj_set_style_text_color(tlbl, lv_color_hex(THEME_TEXT_DIM), 0);
+    ui_obj_set_style_text_font(tlbl, SF(15), 0);
+    ui_label_set_text(tlbl, tr("Nieuws", "News"));
+    lv_obj_t * tk = lv_label_create(box);
+    lv_label_set_long_mode(tk, LV_LABEL_LONG_DOT);
+    ui_obj_set_style_text_color(tk, lv_color_hex(THEME_TEXT_HI), 0);
+    char ti[160] = "";
+    if (news_count() > 0) news_item(0, ti, sizeof ti, NULL, 0);
+    ui_label_set_text(tk, ti[0] ? ti : tr("Geen nieuws", "No news"));
+    if (h < 56) {
+        ui_obj_align(tlbl, LV_ALIGN_LEFT_MID, 10, 0);
+        ui_obj_align(tk, LV_ALIGN_LEFT_MID, 75, 0);
+        lv_obj_set_width(tk, w > 85 ? w - 85 : w);
+        ui_obj_set_style_text_font(tk, SF(16), 0);
+    } else {
+        ui_obj_align(tlbl, LV_ALIGN_TOP_LEFT, 10, 8);
+        ui_obj_align(tk, LV_ALIGN_TOP_LEFT, 10, h >= 80 ? 38 : 28);
+        lv_obj_set_width(tk, w > 20 ? w - 20 : w);
+        ui_obj_set_style_text_font(tk, h >= 80 ? SF(20) : SF(16), 0);
+    }
+    return box;
+}
+
+/* A preview of the summary tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile alone. */
+void nw_sum_preview(lv_obj_t * tile) {
+    lv_obj_t * s_lbl = tile_news_sum_lbl;
+    nw_sum_build(tile);
+    nw_sum_update();
+    tile_news_sum_lbl = s_lbl;
+}
+
 void nw_forget(void) {
     tile_news_sum_lbl = NULL;
     news_box = NULL;
