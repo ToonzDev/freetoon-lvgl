@@ -15,7 +15,7 @@ static lv_obj_t * spinner;      /* turns while water runs */
 static lv_obj_t * chart;        /* litres per hour today (hourbars.c) */
 
 /* The Water tile's big number: the meter reading (with the user's
- * correction), or today's usage in litres (Instellingen > Integraties).
+ * correction), or today's usage in litres (Instellingen > Water).
  * A source without a meter reading (Eneco's water reader may give only the
  * flow and today's use) shows today. */
 static void water_main_text(char * b, size_t n) {

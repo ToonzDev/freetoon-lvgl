@@ -103,7 +103,9 @@ void energy_master_water(int connected, double total_m3, float lpm, float sessio
 int   energy_have_solar(void);
 float energy_solar_w(void);
 /* The solar sources, one bit each in settings.solar_off (Settings > Zon, the switch 'Telt mee'). A source that does
- * not count is still read, but stays out of energy_solar_w(), energy_have_solar() and the Zon statistics. */
+ * not count is still read, but stays out of energy_solar_w(), energy_have_solar() and the Zon statistics.
+ * One exception: the meter adapter as the only source. Then hcb_rrd itself samples the adapter for the statistics
+ * (solar_rrd.c), and that goes on. */
 enum { SOLAR_SRC_KWH1, SOLAR_SRC_KWH2, SOLAR_SRC_HA, SOLAR_SRC_ADAPTER, SOLAR_SRC_APP1, SOLAR_SRC_APP2, SOLAR_SRC_N };
 int   solar_counts(int src);              /* 1 = it counts for the Zon tile */
 

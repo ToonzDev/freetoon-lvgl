@@ -157,17 +157,6 @@ static void cell_make(cell_t * c, lv_obj_t * card, int x, int y, int w, int h, c
         lv_obj_add_flag(c->tag, LV_OBJ_FLAG_HIDDEN);
     }
 }
-/* the name of a card, then its address and a state after it on the same line; returns the state label */
-static lv_obj_t * card_head(lv_obj_t * card, const char * name, const char * sub, int max_w, lv_obj_t ** sub_out) {
-    lv_obj_t * nm = label(card, PAD, 10, 0, name, THEME_TEXT_HI, 20);
-    lv_obj_update_layout(nm);
-    int nw = (int)lv_obj_get_width(nm) * DESIGN_HOR / DISP_HOR;
-    if (nw > max_w) { lv_obj_set_size(nm, SX(max_w), lv_font_get_line_height(SF(20))); lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT); nw = max_w; }
-    (void)sub_out;
-    lv_obj_t * st = label(card, PAD, 44, max_w, sub, THEME_TEXT_DIM, 14);
-    return st;
-}
-
 /* ==================== a popup with an address field ====================
  * At the top under the header (the keyboard fits below), a line of text, "IP-adres", the field and a status line;
  * Terug at the left, the green button at the right. The green button first asks the device (GET /api on a thread,
@@ -336,12 +325,14 @@ static lv_obj_t * g_wstate = NULL, * g_wsum[3] = { NULL }, * g_wfix = NULL;
 static long g_wchanged = 0;
 static int g_wsig = -1;
 
-static int water_found(void) { int s = water_source(); return s == WATER_SRC_ADAPTER || s == WATER_SRC_ENECO; }
+/* a client Toon (settings.client_mode) shows the water of the master Toon: no meter to choose or to correct here */
+static int water_found(void) { int s = water_source(); return settings.client_mode || s == WATER_SRC_ADAPTER || s == WATER_SRC_ENECO; }
+static int water_pick(void) { return settings.client_mode ? 0 : water_choice(); }
 static void water_rebuild(void);
 static void water_tick(lv_timer_t * t);
 static void water_rebuild_async(void * u) { (void)u; if (g_wbody) water_rebuild(); }
 static void water_rebuild_later(void) { lv_async_call(water_rebuild_async, NULL); }
-static int water_sig(void) { return water_choice() * 4 + water_found() + (water_source() == WATER_SRC_ENECO) * 2; }
+static int water_sig(void) { return water_pick() * 4 + water_found() + (water_source() == WATER_SRC_ENECO) * 2; }
 
 static void on_wcell(lv_event_t * e) {
     int m = (int)(intptr_t)lv_event_get_user_data(e);
@@ -477,7 +468,7 @@ static void water_rebuild(void) {
     for (int i = 0; i < 3; i++) g_wsum[i] = NULL;
     for (int i = 0; i < 2; i++) g_wbtn[i] = g_wchosen[i] = NULL;
     g_wsig = water_sig();
-    int c = water_choice(), src = water_source();
+    int c = water_pick(), src = water_source(), client = settings.client_mode;
     int y = 70;
     if (c == 0 && !water_found()) {
         /* nothing found: what Automatisch looks for, then the add row as in Stroom en gas (29 Dec 2026) */
@@ -496,11 +487,12 @@ static void water_rebuild(void) {
         btn(r, PAD, (ROW_H - UI_FORM_BTN_H) / 2, 300, tr("Watermeter toevoegen...", "Add a water meter..."), UI_FORM_BTN_DO, on_wsrc, NULL);
         return;
     }
-    lv_obj_t * card = box(g_wbody, 4, y, g_W, W_CARD_H, THEME_ROW_BG);
-    const char * name = c == 1 ? tr("HomeWizard-watermeter", "HomeWizard water meter")
+    lv_obj_t * card = box(g_wbody, 4, y, g_W, client ? 160 : W_CARD_H, THEME_ROW_BG);
+    const char * name = client ? tr("Water van de master-Toon", "Water from the master Toon")
+                      : c == 1 ? tr("HomeWizard-watermeter", "HomeWizard water meter")
                       : c == 2 ? tr("ToonWater-sensor", "ToonWater sensor")
                       : src == WATER_SRC_ENECO ? tr("Watermeter van Eneco", "Eneco water meter") : tr("Toon-meteradapter", "Toon meter adapter");
-    const char * sub = c == 1 ? settings.p1_water_host : c == 2 ? settings.toonwater_host : tr("Automatisch gevonden", "Found automatically");
+    const char * sub = c == 1 ? settings.p1_water_host : c == 2 ? settings.toonwater_host : client ? settings.master_host : tr("Automatisch gevonden", "Found automatically");
     int bw = 240;
     lv_obj_t * nm = label(card, PAD, 12, 0, name, THEME_TEXT_HI, 20);
     lv_obj_update_layout(nm);
@@ -512,9 +504,10 @@ static void water_rebuild(void) {
     int sx = PAD + nw + 12 + sw + 8;
     int pen = c == 1 || c == 2 ? UI_FORM_BTN_H + 12 : 0;   /* the pencil: the address of the meter in use (STYLEGUIDE 9.2 rule 7) */
     g_wstate = label(card, sx, 17, g_W - sx - PAD - bw - 12 - pen, "", THEME_TEXT_DIM, 14);
-    btn(card, PAD, 10, bw, tr("Andere bron...", "Another source..."), UI_FORM_BTN_SEC, on_wsrc, NULL);
+    if (!client) btn(card, PAD, 10, bw, tr("Andere bron...", "Another source..."), UI_FORM_BTN_SEC, on_wsrc, NULL);
     if (pen) btn(card, PAD + bw + 12, 10, UI_FORM_BTN_H, LV_SYMBOL_EDIT, UI_FORM_BTN_SEC, on_wedit, NULL);
-    label(card, PAD, 50, g_W - 2 * PAD - bw - 12 - pen, tr("Water komt van deze meter.", "Water comes from this meter."), THEME_TEXT_HI, 16);
+    label(card, PAD, 50, g_W - 2 * PAD - bw - 12 - pen, client ? tr("De watermeter stel je in op de master-Toon.", "Set up the water meter on the master Toon.")
+                                                                        : tr("Water komt van deze meter.", "Water comes from this meter."), THEME_TEXT_HI, 16);
     /* the two values, each with its button "Toon op tegel"; the one on the tile has the blue frame and "Op de tegel"
      * (ui_form_chosen, nothing to press) in the place of the button (29 Dec 2026, zw_round146 option C) */
     int cw = (g_W - 2 * PAD - 10) / 2;
@@ -530,14 +523,14 @@ static void water_rebuild(void) {
         g_wchosen[i] = ui_form_chosen(g_wcell[i].box, tr("Op de tegel", "On the tile"), 200);
         lv_obj_align(g_wchosen[i], LV_ALIGN_RIGHT_MID, -SX(7), 0);
     }
+    if (client) { water_tick(NULL); return; }
     /* the sum in small columns under the cells: the word above, the number under it (29 Dec 2026, zw_round144 option 2) */
     int sy = 80 + 66 + 10;
     static const char * nl[3] = { "Sensor", "Correctie", "Tegel" };
     static const char * en[3] = { "Sensor", "Correction", "Tile" };
     int x = PAD + 10;
-    char r[32], o[32], s[32];
+    char s[32];
     fmt_m3(s, sizeof s, 99999.999);                  /* the widest value: room for the columns */
-    (void)fmt_m3;
     for (int i = 0; i < 3; i++) {
         const char * w = settings.language == LANG_EN ? en[i] : nl[i];
         label(card, x, sy + 2, 0, w, THEME_TEXT_DIM, 14);
@@ -547,7 +540,6 @@ static void water_rebuild(void) {
         x += cwid;
         if (i < 2) { label(card, x, sy + 24, 0, i == 0 ? "+" : "=", THEME_TEXT_DIM, 18); x += 26; }
     }
-    (void)r; (void)o;
     g_wfix = btn(card, PAD, sy + 4, bw, tr("Corrigeren...", "Correct..."), UI_FORM_BTN_SEC, on_wfix, NULL);
     water_tick(NULL);                                /* the values at once, not a second later */
 }
@@ -560,11 +552,12 @@ static void water_tick(lv_timer_t * t) {
 #endif
     if (water_sig() != g_wsig) { water_rebuild(); return; }
     if (!g_wstate) return;
-    int c = water_choice();
+    int c = water_pick();
     long now = (long)time(NULL);
     const char * host = c == 1 ? settings.p1_water_host : settings.toonwater_host;
     char b[120];
-    if (c == 0) { set_text(g_wstate, tr("Verbonden", "Connected")); set_col(g_wstate, UI_OK); }
+    if (settings.client_mode && !water_available()) { set_text(g_wstate, tr("Nog geen waarde", "No value yet")); set_col(g_wstate, THEME_TEXT_DIM); }
+    else if (c == 0) { set_text(g_wstate, tr("Verbonden", "Connected")); set_col(g_wstate, UI_OK); }
     else if (!host[0]) { set_text(g_wstate, c == 2 ? tr("Vul het adres in", "Enter the address") : tr("Vul het IP-adres in", "Enter the IP address")); set_col(g_wstate, THEME_TEXT_DIM); }
     else if (hw_state.connected_water) { set_text(g_wstate, tr("Verbonden", "Connected")); set_col(g_wstate, UI_OK); }
     else if (now - g_wchanged < 12) { set_text(g_wstate, tr("Controleren...", "Checking...")); set_col(g_wstate, THEME_TEXT_DIM); }
@@ -627,7 +620,7 @@ static lv_obj_t * g_zbody = NULL;
 static lv_timer_t * g_ztmr = NULL;
 static int g_zorder[Z_N], g_zn;
 static cell_t g_zcell[Z_N];
-static lv_obj_t * g_zstate[Z_N], * g_ztm[Z_N], * g_zsum = NULL, * g_znote = NULL;
+static lv_obj_t * g_zstate[Z_N], * g_ztm[Z_N], * g_zsum = NULL, * g_ztotal = NULL, * g_znote = NULL;
 static void zon_tick(lv_timer_t * t);
 static long g_zchanged[2];
 static unsigned g_zsig = 0;
@@ -700,6 +693,9 @@ static void z_state(int z, char * b, size_t n, uint32_t * col) {
         *col = meteradapter_have_solar() ? UI_OK : THEME_TEXT_DIM; return;
     }
     if (z == Z_HA && !settings.enable_ha) { snprintf(b, n, "%s", tr("staat uit", "is off")); *col = UI_AMBER; return; }
+    if ((z == Z_KWH1 || z == Z_KWH2) && settings.client_mode) {   /* homewizard.c does not run there */
+        snprintf(b, n, "%s", tr("niet gelezen", "not read")); *col = UI_AMBER; return;
+    }
     if ((z == Z_KWH1 || z == Z_KWH2) && (now - g_zchanged[z] < 12 || !hw_state.polled_kwh) && z_power(z) < 0) {
         snprintf(b, n, "%s", tr("Controleren...", "Checking...")); *col = THEME_TEXT_DIM; return;
     }
@@ -819,6 +815,7 @@ static void on_zadd(lv_event_t * e) {
 /* ---- building ---- */
 #define Z_CELL_W 180
 #define Z_SW_W   76
+#define Z_TOTAL_W 170
 static void zon_card(int z, int y, int h) {
     lv_obj_t * card = box(g_zbody, 4, y, g_W, h, THEME_ROW_BG);
     /* from the right: bin, pencil / Instellen... (190), the switch with "Telt mee", the cell "Zon nu" */
@@ -866,7 +863,7 @@ static void zon_rebuild(void) {
     lv_obj_clean(g_zbody);
     memset(g_zcell, 0, sizeof g_zcell);
     for (int z = 0; z < Z_N; z++) g_zstate[z] = g_ztm[z] = NULL;
-    g_zsum = g_znote = NULL;
+    g_zsum = g_ztotal = g_znote = NULL;
     g_zsig = zon_sig();
     g_zn = 0;
     for (int z = 0; z < Z_N; z++) if (z_present(z)) g_zorder[g_zn++] = z;
@@ -896,7 +893,10 @@ static void zon_rebuild(void) {
     } else {                                          /* what the tile adds up */
         lv_obj_t * s = box(g_zbody, 4, y, g_W, 72, THEME_CARD_BG);
         label(s, PAD, 5, 0, tr("ZON OP DE TEGEL", "SOLAR ON THE TILE"), THEME_TEXT_DIM, 14);
-        g_zsum = label(s, PAD, 24, g_W - 2 * PAD, "", THEME_TEXT_HI, 16);
+        g_zsum = label(s, PAD, 24, g_W - 2 * PAD - Z_TOTAL_W - 12, "", THEME_TEXT_HI, 16);
+        /* the total in its own place at the right: four sources filled the line on a Toon 1 and cut it off */
+        g_ztotal = label(s, g_W - PAD - Z_TOTAL_W, 20, Z_TOTAL_W, "", THEME_TEXT_HI, 20);
+        lv_obj_set_style_text_align(g_ztotal, LV_TEXT_ALIGN_RIGHT, 0);
         g_znote = label(s, PAD, 47, g_W - 2 * PAD, "", THEME_TEXT_DIM, 14);
     }
     modal_attach_kb(g_zbody);
@@ -929,14 +929,15 @@ static void zon_tick(lv_timer_t * t) {
         set_col(g_zcell[z].val, counts && w >= 0 ? UI_OK : THEME_TEXT_DIM);
         cell_style(&g_zcell[z], counts, !z_can_count(z));
         if (counts) {
-            const char * nm = z == Z_HA ? tr("Home Assistant-sensor", "Home Assistant sensor") : z_name(z);
+            const char * nm = z == Z_HA ? "Home Assistant" : z == Z_ADAPTER ? tr("meteradapter", "meter adapter") : z_name(z);
             if (o < sizeof b) o += (size_t)snprintf(b + o, sizeof b - o, "%s%s", parts++ ? " + " : "", nm);
             if (w > 0) total += w;
         }
     }
     if (g_zsum) {
-        if (parts) { fmt_power(v, sizeof v, total); if (o < sizeof b) snprintf(b + o, sizeof b - o, tr("  =  nu %s", "  =  now %s"), v); }
-        else snprintf(b, sizeof b, "%s", tr("Geen bron telt mee. De Zon-tegel toont niets.", "No source counts. The Solar tile shows nothing."));
+        if (parts) { char tt[48]; fmt_power(v, sizeof v, total); snprintf(tt, sizeof tt, tr("nu %s", "now %s"), v); set_text(g_ztotal, tt); }
+        else set_text(g_ztotal, "");
+        if (!parts) snprintf(b, sizeof b, "%s", tr("Geen bron telt mee. De Zon-tegel toont niets.", "No source counts. The Solar tile shows nothing."));
         set_text(g_zsum, b);
         set_col(g_zsum, parts ? THEME_TEXT_HI : UI_AMBER);
         set_text(g_znote, parts > 1 ? tr("Meten twee bronnen dezelfde panelen? Zet er dan een uit.", "Do two sources measure the same panels? Then switch one off.")
@@ -950,7 +951,7 @@ static void zon_gone(lv_event_t * e) {
     g_zbody = NULL; g_win = NULL; g_pick = NULL;
     memset(g_zcell, 0, sizeof g_zcell);
     for (int z = 0; z < Z_N; z++) g_zstate[z] = g_ztm[z] = NULL;
-    g_zsum = g_znote = NULL;
+    g_zsum = g_ztotal = g_znote = NULL;
 }
 void open_zon_modal(lv_event_t * e) {
     (void)e;
@@ -1071,5 +1072,6 @@ void settings_zonwater_sim_switch(int src_bit, int on) {
 int  settings_zonwater_sim_zon_cards(void) { return g_zn; }
 int  settings_zonwater_sim_zon_used(int z) { return z >= 0 && z < Z_N && g_zcell[z].box ? g_zcell[z].state : -1; }
 const char * settings_zonwater_sim_zon_sum(void) { return g_zsum ? lv_label_get_text(g_zsum) : ""; }
+const char * settings_zonwater_sim_zon_total(void) { return g_ztotal ? lv_label_get_text(g_ztotal) : ""; }
 void settings_zonwater_sim_remove(int z) { zon_remove(z); if (g_zbody) { zon_rebuild(); zon_tick(NULL); } }
 #endif

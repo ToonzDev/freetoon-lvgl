@@ -4595,6 +4595,7 @@ static int sim_formstest(const char * dir) {
         extern int  settings_zonwater_sim_zon_cards(void);
         extern int  settings_zonwater_sim_zon_used(int z);
         extern const char * settings_zonwater_sim_zon_sum(void);
+        extern const char * settings_zonwater_sim_zon_total(void);
         extern void settings_zonwater_sim_remove(int z);
         enum { Z_KWH1, Z_KWH2, Z_HA };
         settings_t keep = settings;
@@ -4638,6 +4639,14 @@ static int sim_formstest(const char * dir) {
         settings_zonwater_sim_water_src(0, NULL); pump(10);
         fo_layout("water, Automatisch"); fo_cut_check("water, Automatisch");
         screen_settings_close_modals(); pump(20);
+        {   /* a client Toon shows the water of the master Toon: no "no water meter found", no source to choose */
+            settings.client_mode = 1;
+            fo_open(open_water_modal); pump(10);
+            fo_layout("water, client"); fo_cut_check("water, client");
+            fo_check(settings_zonwater_sim_water_used(0) == 1, "water on a client: the two values, one is on the tile", "water");
+            screen_settings_close_modals(); pump(20);
+            settings.client_mode = 0;
+        }
         /* Zon */
         settings.solar_off = 1 << SOLAR_SRC_KWH2;
         fo_open(open_zon_modal); pump(10);
@@ -4653,6 +4662,7 @@ static int sim_formstest(const char * dir) {
         fo_check(energy_solar_w() > w1 + 800, "zon: switched on, kWh-meter 2 adds to the Zon tile", "zon");
         fo_check(settings_zonwater_sim_zon_used(Z_KWH2) == 1, "zon: switched on, the cell gets the blue frame", "zon");
         fo_layout("zon, all count"); fo_cut_check("zon, all count");
+        fo_check(!strcmp(settings_zonwater_sim_zon_total(), tr("nu 3.350 W", "now 3,350 W")), "zon: the total under the cards is the sum of the three", "zon");
         settings_zonwater_sim_switch(SOLAR_SRC_KWH1, 0); settings_zonwater_sim_switch(SOLAR_SRC_KWH2, 0); settings_zonwater_sim_switch(SOLAR_SRC_HA, 0); pump(5);
         fo_check(energy_solar_w() < 1 && !energy_have_solar(), "zon: nothing counts, the Zon tile has no source", "zon");
         fo_layout("zon, nothing counts");

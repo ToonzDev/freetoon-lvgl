@@ -538,7 +538,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     ui_form_end(&fb);
 }
 
-/* The Home Assistant window on one of its tabs (Integraties > Zon: "Instellen..." opens Energie). */
+/* The Home Assistant window on one of its tabs (Settings > Zon: "Instellen..." opens Energie). */
 void open_ha_entities_tab(int tab) { open_ha_entities_modal(NULL); ui_tabs_select(&g_ha_tabs, tab); }
 
 #ifdef SIM

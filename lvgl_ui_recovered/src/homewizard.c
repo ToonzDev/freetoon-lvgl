@@ -919,7 +919,7 @@ static void * hw_thread(void * arg) {
         if (tick % 5 == 2) poll_kwh();
         for (int i = 0; i < HW_SOCKET_MAX; i++)
             if (tick % 5 == (unsigned)(i + 1) % 5) poll_socket(i);
-        switch (water_choice()) {                  /* one water meter at a time (Integraties > Water) */
+        switch (water_choice()) {                  /* one water meter at a time (Settings > Water) */
             case 2:  if (tick % (TOONWATER_POLL_INTERVAL_S / 2) == 0) poll_toonwater(); break;
             case 1:  poll_water(); break;
             default: water_disconnected(); break;
