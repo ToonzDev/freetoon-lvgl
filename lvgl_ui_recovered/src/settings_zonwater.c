@@ -230,7 +230,7 @@ static void on_ip_go(lv_event_t * e) {
     (void)e;
     if (!g_ip_ta || s_probe_state == 1) return;
     char ip[64];
-    clean_host(lv_textarea_get_text(g_ip_ta), ip, sizeof ip, g_ip_probe);
+    clean_host(lv_textarea_get_text(g_ip_ta), ip, sizeof ip, 1);
     if (!ip[0]) { ip_status(THEME_TEXT_DIM, tr("Vul het IP-adres in.", "Enter the IP address.")); return; }
     snprintf(s_probe_ip, sizeof s_probe_ip, "%s", ip);
     if (!g_ip_probe) { g_ip_apply(ip, g_ip_arg); ip_close(); return; }
@@ -272,7 +272,8 @@ static void ip_popup(const char * title, const char * text, const char * value, 
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_max_length(ta, 63);
     lv_textarea_set_placeholder_text(ta, ph);
-    if (probe) { lv_textarea_set_accepted_chars(ta, "0123456789."); ta_make_numeric(ta); }
+    lv_textarea_set_accepted_chars(ta, "0123456789.");   /* an IP address: the numeric keyboard (ToonWater too) */
+    ta_make_numeric(ta);
     lv_textarea_set_text(ta, value ? value : "");
     lv_obj_set_size(ta, SX(380), SY(UI_FORM_FIELD_H));
     lv_obj_align(ta, LV_ALIGN_TOP_LEFT, 0, SY(94));
@@ -334,6 +335,7 @@ static int g_wsig = -1;
 
 static int water_found(void) { int s = water_source(); return s == WATER_SRC_ADAPTER || s == WATER_SRC_ENECO; }
 static void water_rebuild(void);
+static void water_tick(lv_timer_t * t);
 static void water_rebuild_async(void * u) { (void)u; if (g_wbody) water_rebuild(); }
 static void water_rebuild_later(void) { lv_async_call(water_rebuild_async, NULL); }
 static int water_sig(void) { return water_choice() * 4 + water_found() + (water_source() == WATER_SRC_ENECO) * 2; }
@@ -373,7 +375,8 @@ static void on_wsrc(lv_event_t * e) {
     (void)e;
     int c = water_choice();
     pick_row_t r[3] = {
-        { tr("Automatisch", "Automatic"), tr("De Toon zoekt zelf een watermeter", "The Toon looks for a water meter itself"), c == 0 },
+        { tr("Automatisch", "Automatic"), c == 0 && !water_found() ? tr("Nu geen watermeter gevonden", "No water meter found now")
+                                                                 : tr("De Toon zoekt zelf een watermeter", "The Toon looks for a water meter itself"), c == 0 },
         { "HomeWizard", tr("HomeWizard-watermeter, met IP-adres", "HomeWizard water meter, with an IP address"), c == 1 },
         { "ToonWater", tr("ToonWater-sensor, met IP-adres", "ToonWater sensor, with an IP address"), c == 2 },
     };
@@ -469,7 +472,7 @@ static void water_rebuild(void) {
     int y = 70;
     if (c == 0 && !water_found()) {                  /* nothing found: one card that sends to the choice */
         lv_obj_t * card = box(g_wbody, 4, y, g_W, 100, THEME_ROW_BG);
-        label(card, PAD, 14, g_W - 2 * PAD - 260, tr("Geen watermeter", "No water meter"), THEME_TEXT_HI, 20);
+        label(card, PAD, 14, g_W - 2 * PAD - 260, tr("Automatisch: geen watermeter gevonden", "Automatic: no water meter found"), THEME_TEXT_HI, 20);
         lv_obj_t * d = lv_obj_create(card);
         lv_obj_remove_style_all(d);
         lv_obj_set_size(d, SX(12), SX(12));
@@ -520,7 +523,7 @@ static void water_rebuild(void) {
     }
     (void)r; (void)o;
     g_wfix = btn(card, PAD, sy + 4, bw, tr("Corrigeren...", "Correct..."), UI_FORM_BTN_SEC, on_wfix, NULL);
-    lv_obj_t * fx = g_wfix; (void)fx;
+    water_tick(NULL);                                /* the values at once, not a second later */
 }
 static void water_tick(lv_timer_t * t) {
     (void)t;
@@ -592,7 +595,8 @@ static lv_obj_t * g_zbody = NULL;
 static lv_timer_t * g_ztmr = NULL;
 static int g_zorder[Z_N], g_zn;
 static cell_t g_zcell[Z_N];
-static lv_obj_t * g_zstate[Z_N], * g_zsum = NULL, * g_znote = NULL;
+static lv_obj_t * g_zstate[Z_N], * g_ztm[Z_N], * g_zsum = NULL, * g_znote = NULL;
+static void zon_tick(lv_timer_t * t);
 static long g_zchanged[2];
 static unsigned g_zsig = 0;
 
@@ -602,7 +606,6 @@ static int z_bit(int z) {
         case Z_APP1: return SOLAR_SRC_APP1; case Z_APP2: return SOLAR_SRC_APP2; default: return SOLAR_SRC_ADAPTER;
     }
 }
-static int adapter_found(void) { ma_info_t in; ma_get_info(&in); return in.n > 0 || meter_state.connected; }
 static int adapter_solar_set(void) { return ma_has_usage("solar") || meter_state.ds_solar; }
 static int z_present(int z) {
     switch (z) {
@@ -611,7 +614,10 @@ static int z_present(int z) {
         case Z_HA:   return settings.ha_solar_entity[0] != 0 || settings.ha_solar_total_entity[0] != 0;
         case Z_APP1: return solar_app_slot_active(1);
         case Z_APP2: return solar_app_slot_active(2);
-        default:     return adapter_found();
+        default: {                                   /* only when Ingangen... can open its inputs, or it gives solar already */
+            ma_info_t in; ma_get_info(&in);
+            return in.n > 0 || meteradapter_have_solar();
+        }
     }
 }
 /* the source can count: it is there and has a value to give (the adapter: its solar input is set up) */
@@ -675,7 +681,7 @@ static void zon_rebuild(void);
 static void zon_rebuild_async(void * u) { (void)u; if (g_zbody) zon_rebuild(); }
 static void zon_rebuild_later(void) { lv_async_call(zon_rebuild_async, NULL); }
 static unsigned zon_sig(void) {
-    unsigned s = (unsigned)settings.solar_off << 16 | (unsigned)settings.enable_ha << 12;
+    unsigned s = (unsigned)settings.enable_ha << 12;     /* not solar_off: a switch only changes the values (no rebuild) */
     for (int z = 0; z < Z_N; z++) s |= (unsigned)z_present(z) << z | (unsigned)z_can_count(z) << (z + 6);
     return s;
 }
@@ -686,7 +692,8 @@ static void on_zswitch(lv_event_t * e) {
     if (on) settings.solar_off &= ~bit; else settings.solar_off |= bit;
     settings_save();
     fprintf(stderr, "[zon] %s %s\n", z_name(z), on ? "counts" : "does not count");
-    zon_rebuild_later();
+    set_col(g_ztm[z], on ? THEME_TEXT_HI : THEME_TEXT_DIM);
+    zon_tick(NULL);                                  /* the cell and the sum follow at once; nothing is built again */
 }
 /* ---- kWh meters ---- */
 static void kwh_apply(const char * ip, int slot) {
@@ -818,7 +825,7 @@ static void zon_card(int z, int y, int h) {
         if (solar_counts(z_bit(z))) lv_obj_add_state(s, LV_STATE_CHECKED);
         lv_obj_align(s, LV_ALIGN_RIGHT_MID, -SX(sw_r), 0);
         lv_obj_add_event_cb(s, on_zswitch, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)z);
-        lv_obj_t * l = label(card, 0, 0, 0, tm, solar_counts(z_bit(z)) ? THEME_TEXT_HI : THEME_TEXT_DIM, 14);
+        lv_obj_t * l = g_ztm[z] = label(card, 0, 0, 0, tm, solar_counts(z_bit(z)) ? THEME_TEXT_HI : THEME_TEXT_DIM, 14);
         lv_obj_align(l, LV_ALIGN_RIGHT_MID, -SX(lab_r), 0);
     }
 }
@@ -826,7 +833,7 @@ static void zon_rebuild(void) {
     if (!g_zbody) return;
     lv_obj_clean(g_zbody);
     memset(g_zcell, 0, sizeof g_zcell);
-    for (int z = 0; z < Z_N; z++) g_zstate[z] = NULL;
+    for (int z = 0; z < Z_N; z++) g_zstate[z] = g_ztm[z] = NULL;
     g_zsum = g_znote = NULL;
     g_zsig = zon_sig();
     g_zn = 0;
@@ -861,6 +868,7 @@ static void zon_rebuild(void) {
         g_znote = label(s, PAD, 47, g_W - 2 * PAD, "", THEME_TEXT_DIM, 14);
     }
     modal_attach_kb(g_zbody);
+    zon_tick(NULL);                                  /* the values at once, not a second later */
 }
 static void zon_tick(lv_timer_t * t) {
     (void)t;
@@ -909,7 +917,7 @@ static void zon_gone(lv_event_t * e) {
     if (g_ztmr) { lv_timer_del(g_ztmr); g_ztmr = NULL; }
     g_zbody = NULL; g_win = NULL; g_pick = NULL;
     memset(g_zcell, 0, sizeof g_zcell);
-    for (int z = 0; z < Z_N; z++) g_zstate[z] = NULL;
+    for (int z = 0; z < Z_N; z++) g_zstate[z] = g_ztm[z] = NULL;
     g_zsum = g_znote = NULL;
 }
 void open_zon_modal(lv_event_t * e) {
@@ -964,11 +972,13 @@ void settings_zonwater_sim_feed(void) {
 static void sim_tmr(lv_timer_t * t) { (void)t; settings_zonwater_sim_feed(); }
 void settings_zonwater_sim_setup(void) {
     static int done = 0, adapter = 0;             /* once: in the VNC sim a change made in the window stays */
-    if (getenv("SIM_ZW_ADAPTER") && !adapter) {
+    /* SIM_ZW_DATA without SIM_ZW_ADAPTER: an adapter without a solar input, so Ingangen... can be tried */
+    int want = getenv("SIM_ZW_ADAPTER") || getenv("SIM_ZW_DATA") || access("/tmp/sim_zonwater", F_OK) == 0;
+    if (want && !adapter) {
         adapter = 1;
         extern void settings_meters_sim_adapter(void);
         settings_meters_sim_adapter();
-        if (getenv("SIM_ZW_ADAPTER")[0] == '1') {    /* its solar input is set up */
+        if (getenv("SIM_ZW_ADAPTER") && getenv("SIM_ZW_ADAPTER")[0] == '1') {    /* its solar input is set up */
             ma_info_t in; ma_get_info(&in);
             if (in.n && in.dev[0].n_usage < MA_MAX_USAGE) {
                 ma_usage_t * u = &in.dev[0].usage[in.dev[0].n_usage++];
@@ -1008,6 +1018,7 @@ void settings_zonwater_sim_dialog(const char * what) {
     if (!strcmp(what, "kwhedit")) kwh_ask(0, 1);
     if (!strcmp(what, "kwhdel")) { fake.user_data = (void *)(intptr_t)Z_KWH1; on_zdel(&fake); }
     if (!strcmp(what, "hadel")) { fake.user_data = (void *)(intptr_t)Z_HA; on_zdel(&fake); }
+    if (!strcmp(what, "inputs")) on_zinputs(NULL);
 }
 /* the tests: tap a cell / a switch / pick a water source, read what a card shows */
 void settings_zonwater_sim_water_cell(int m) { lv_event_t f; memset(&f, 0, sizeof f); f.user_data = (void *)(intptr_t)m; on_wcell(&f); water_tick(NULL); }
