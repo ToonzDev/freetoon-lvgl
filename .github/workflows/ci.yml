@@ -212,6 +212,7 @@ jobs:
           S2: ${{ github.workspace }}/lvgl_ui_recovered/build-sim/toonui-sim
         run: |
           sh scripts/ci_par.sh \
+            'SIM_LANG=nl $S1 camera-button-test' \
             'SIM_LANG=nl $S1 hue-tile-test' \
             'SIM_LANG=nl $S1 day-totals-test' \
             'SIM_LANG=en $S1 day-totals-test' \

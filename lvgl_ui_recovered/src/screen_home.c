@@ -2738,6 +2738,13 @@ static void refresh_cb(lv_timer_t * t) {
         lv_point_t sz;
         lv_txt_get_size(&sz, buf, lv_obj_get_style_text_font(lbl_t_setpoint, LV_PART_MAIN), 0, 0,
                         LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        char * num = strrchr(buf, ' ');
+        if (sz.x > th_sp_room && num) {             /* "naar 20.5°" does not fit: only the number */
+            memmove(buf, num + 1, strlen(num + 1) + 1);
+            ui_label_set_text(lbl_t_setpoint, buf);
+            lv_txt_get_size(&sz, buf, lv_obj_get_style_text_font(lbl_t_setpoint, LV_PART_MAIN), 0, 0,
+                            LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        }
         if (sz.x > th_sp_room) ui_label_set_text(lbl_t_setpoint, "");
     }
     /* plain "20.5°C": its '.' in the middle too (a "naar ..." text stays centred) */
@@ -3509,6 +3516,9 @@ lv_obj_t * screen_home_create(void) {
     const uint32_t sign_col = settings.home_light_mode ? 0x1e2838 : 0xffffff;
     th_sp_dx = 0;
     th_tiny_tile = th_tiny;
+    /* the camera button left of the "+" (Toon 1, when switched on); a 2x2 tile has no room for it */
+    const int cam_gap = 6;
+    const int th_cam = (!th_tiny && video_button_wanted()) ? btn_sz_w + cam_gap : 0;
 
     lv_obj_t * btn_dn = lv_btn_create(sp_row);
     lv_obj_set_size(btn_dn, btn_sz_w, btn_sz_h);
@@ -3538,8 +3548,18 @@ lv_obj_t * screen_home_create(void) {
         };
         int room = th_w - 2 * (th_is_compact ? 6 : 10) - 2 * (th_inset + btn_sz_w) - 12;
         const char * widest = th_tiny ? "28.8°" : tr("naar 28.8°", "to 28.8°");
-        th_sp_room = room;
         lv_point_t sz;
+        if (th_cam) {
+            /* the setpoint stays in the middle of the tile when it fits there, else in the middle of what is left */
+            lv_txt_get_size(&sz, widest, SF(14), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x <= room - 2 * th_cam) room -= 2 * th_cam;
+            else {
+                room -= th_cam;
+                th_sp_dx = -th_cam / 2;
+                if (sz.x > room) widest = "28.8°";   /* narrow: only the number (refresh_cb drops "naar") */
+            }
+        }
+        th_sp_room = room;
         lv_txt_get_size(&sz, widest, font_sp, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         for (unsigned i = 0; sz.x > room && i < sizeof sp_sizes / sizeof sp_sizes[0]; i++) {
             if (lv_font_get_line_height(sp_sizes[i]) >= lv_font_get_line_height(font_sp)) continue;
@@ -3560,8 +3580,7 @@ lv_obj_t * screen_home_create(void) {
     lv_obj_add_event_cb(btn_up, on_tile_sp_up, LV_EVENT_CLICKED, NULL);
     th_sign_make(btn_up, 1, btn_sz_h * 4 / 10, sign_col);
 
-    /* Camera button if video enabled */
-    video_install_button(th, btn_up);
+    if (th_cam) video_install_button(sp_row, btn_up, cam_gap);
 
     /* Live water-flow indicator */
     tile_img_water = lv_img_create(th);
