@@ -1305,5 +1305,5 @@
 ### 151. ReToon: quick taps on + or - of the thermostat, some do not count
 - **Seen** (2026-12-29, log of .18 during the test of #150; older than that change): seven taps on + within a second sent 21.5, 22.0, 22.5, 23.0, 23.5 and then 22.0, 22.5 instead of 24.0, 24.5.
 - **Cause, probably**: each tap sends `toon_state.setpoint` + 0.5 (thermostat.c). ReToon's answer to an earlier tap arrives in between and puts the older setpoint back (retoon_bridge.c, `target`).
-- **Idea**: after an own change, ignore a reported target that is not the last one sent for a few seconds, as the round dial does with its hold (thermo_ring.c). Check the original software and a client Toon too.
-- **Status**: open.
+- **Fix**: our own last change counts for 4 seconds; a report that comes in that time is kept aside, and the last one shows when the time is over (setpoint_hold.c). The same code now serves ReToon, the original software, a client Toon and the web page: the last two could lose steps in the same way, because an older state of the other Toon can come in after a tap. Test: `make test-setpoint-hold` replays the log above.
+- **Status**: done, in 1.0.50.

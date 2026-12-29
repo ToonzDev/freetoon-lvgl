@@ -3,6 +3,7 @@
 #include "strutil.h"
 #include "sensors.h"
 #include "boxtalk.h"
+#include "setpoint_hold.h"
 #include "canonical_state.h"
 #include "minijson.h"
 #include "platform.h"
@@ -257,7 +258,7 @@ static void on_boiler(const char * js) {
     float f, pressure = -1;
     presets_load();
     boxtalk_lock();
-    if (mj_num(js, "target", &v)) toon_state.setpoint = (float)v;
+    if (mj_num(js, "target", &v)) setpoint_report((float)v);
     if (mj_num(js, "heat", &v))   g_heat_demand = v != 0;
     toon_state.dhw_on = mj_num(js, "hw_active", &v) && v != 0;
     /* One flame at a time, as happ_thermstat's burnerInfo (1 heating, 2 hot
@@ -500,7 +501,7 @@ static void optimistic(int program_state, int preset, float setpoint) {
     boxtalk_lock();
     if (program_state >= 0) toon_state.program_state = program_state;
     if (preset >= -1)       toon_state.active_state = preset;
-    if (setpoint > 0)       toon_state.setpoint = setpoint;
+    if (setpoint > 0)       setpoint_own(setpoint);
     boxtalk_unlock();
     canonical_state_notify(CSTATE_EVT_THERMOSTAT);
 }
@@ -539,7 +540,10 @@ int retoon_set_program(int preset) {
         mode = PROG_TEMPOVERRIDE;
         rc = rt_cmd("preset %s", PRESETS[preset]);
     }
-    if (rc == 0) optimistic(mode, preset, c > 0 ? c / 100.0f : 0);
+    if (rc == 0) {
+        if (c <= 0) setpoint_follow();
+        optimistic(mode, preset, c > 0 ? c / 100.0f : 0);
+    }
     return rc;
 }
 
@@ -553,12 +557,14 @@ int retoon_set_manual_preset(int preset) {
     if (preset < 0 || preset > 3) return -1;
     int c = retoon_preset_centi(preset);
     if (rt_cmd("program off\npreset %s", PRESETS[preset])) return -1;
+    if (c <= 0) setpoint_follow();
     optimistic(PROG_MANUAL, preset, c > 0 ? c / 100.0f : 0);
     return 0;
 }
 
 int retoon_resume_schedule(void) {
     if (rt_cmd("program on\nprogram resume")) return -1;
+    setpoint_follow();
     optimistic(PROG_BASE, -2, 0);
     return 0;
 }

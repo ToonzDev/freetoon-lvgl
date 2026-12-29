@@ -24,6 +24,7 @@
 #include "shell_util.h"
 #include "settings.h"
 #include "boxtalk.h"
+#include "setpoint_hold.h"
 #include "http.h"
 #include "homeassistant.h"
 #include "homewizard.h"
@@ -347,7 +348,9 @@ void client_link_apply_state(const char * j) {
 
     /* ---- scalars: expand state_fields.def with macros that parse JSON ---- */
     #define STATE_NUM(g, f, jname, fmt)  do { double _d; (void)fmt; \
-        if (jnum(j, #jname, &_d)) g.f = (float)_d; } while (0);
+        if (jnum(j, #jname, &_d)) { \
+            if ((const void *)&g.f == (const void *)&toon_state.setpoint) setpoint_report((float)_d); \
+            else g.f = (float)_d; } } while (0);
     #define STATE_INT(g, f, jname)       do { int _v; \
         if (!STATE_OWN(&g.f) && jint(j, #jname, &_v)) g.f = _v; } while (0);
     /* Weather texts are in the language of the Toon that made them: once this Toon has its
@@ -838,7 +841,7 @@ static void poll_stock_master(void) {
             if (ct > 0) toon_state.indoor_temp = ct / 100.0f;
 
             int sp = parse_json_val(buf, "currentSetpoint", 0);
-            if (sp > 0) toon_state.setpoint = sp / 100.0f;
+            if (sp > 0) setpoint_report(sp / 100.0f);
 
             toon_state.program_state = parse_json_val(buf, "programState", toon_state.program_state);
             toon_state.active_state  = parse_json_val(buf, "activeState",  toon_state.active_state);
@@ -1122,8 +1125,7 @@ int client_link_setpoint(float temp) {
         char url[512], buf[256];
         get_stock_url(url, sizeof url, "happ_thermstat?action=roomSetpoint&Setpoint=%d", centi);
         int rc = http_fetch_to(url, buf, sizeof buf, 3);
-        if (rc == 0) toon_state.setpoint = temp;
-        return rc;
+        return rc;                           /* boxtalk_set_setpoint shows it */
     }
     char b[48];
     snprintf(b, sizeof b, "{\"value\":\"%.2f\"}", (double)temp);

@@ -13,6 +13,7 @@
 #include "settings.h"
 #include "backlight.h"
 #include "boxtalk.h"
+#include "setpoint_hold.h"
 #include "calendar.h"
 #include "hist_shadow.h"       /* hist_shadow_stop before a restart */
 #include <stdio.h>
@@ -367,6 +368,7 @@ void ui_idle_tick(void) {
     calendar_apply_pending();
     ep_tick();
     thermo_quick_tick();               /* end Boost / Holiday on time */
+    setpoint_tick();                   /* our own setpoint change: the thermostat follows by now */
 
     /* Process any queued wake first so a touch immediately undims, even
        if the on-screen click handler couldn't run for some reason. */

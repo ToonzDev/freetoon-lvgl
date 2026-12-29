@@ -10,6 +10,7 @@
  * just hunt for attribute values and child-element text via strstr.
  */
 #include "boxtalk.h"
+#include "setpoint_hold.h"
 #include "i18n.h"
 #include "inbox.h"
 #include "msgstore.h"
@@ -568,7 +569,7 @@ static void handle_notify(const char* xml) {
             toon_state.msg_count++;
         }
         if (elem_text_float(xml, "currentSetpoint", &v)) {
-            toon_state.setpoint = v / 100.0f;  /* setpoint is centidegrees */
+            setpoint_report(v / 100.0f);  /* centidegrees */
             toon_state.msg_count++;
         }
         /* burnerInfo is NOT taken from ThermostatInfo notifies: other
@@ -686,7 +687,7 @@ static void handle_query_response(const char* xml) {
     float v;
     if (strcmp(tail, "ThermostatInfo") == 0) {
         if (elem_text_float(xml, "CurrentSetpoint", &v)) {
-            toon_state.setpoint = (v > 100.0f) ? v / 100.0f : v;
+            setpoint_report((v > 100.0f) ? v / 100.0f : v);
             toon_state.msg_count++;
             fprintf(stderr, "[bxt] query response CurrentSetpoint = %.2f\n", v);
             return;
@@ -857,7 +858,7 @@ static void handle_msg(const char* xml) {
             if (elem_text_float(xml, "currentModulationLevel", &v) && v >= 0 && v <= 100)
                 toon_state.modulation_level = v;
             if (elem_text_float(xml, "currentSetpoint", &v) && v > 0)
-                toon_state.setpoint = v / 100.0f;
+                setpoint_report(v / 100.0f);
             /* Pre-heating setting: ONLY published here. The HTTP
              * getThermostatInfo has no maxPreheatTime (checked on a Toon 2),
              * so without this the switch fell back to "off" after a restart.
@@ -891,9 +892,9 @@ static void handle_msg(const char* xml) {
         if (!settings.client_mode && (strstr(xml, "ManualSetpoint") || strstr(xml, "SetSetpoint") || strstr(xml, "Setpoint"))) {
             float v;
             if (elem_text_float(xml, "currentSetpoint", &v) || elem_text_float(xml, "CurrentSetpoint", &v)) {
-                toon_state.setpoint = v / 100.0f;
+                setpoint_report(v / 100.0f);
                 toon_state.msg_count++;
-                fprintf(stderr, "[bxt] action response setpoint=%.2f\n", toon_state.setpoint);
+                fprintf(stderr, "[bxt] action response setpoint=%.2f\n", v / 100.0f);
             }
         }
         /* GetTempOffset response: happ_thermstat's room-temp correction in °C
@@ -1815,7 +1816,7 @@ static void* http_poll_thread(void* arg) {
             /* Also refresh setpoint from the canonical HTTP view in case a
                concurrent client changed it (cloud, web). Value is centi-°C. */
             int sp = parse_json_int(body, "currentSetpoint", 0);
-            if (sp > 0) toon_state.setpoint = sp / 100.0f;
+            if (sp > 0) setpoint_report(sp / 100.0f);
             /* OpenTherm health for the Heating settings modal. */
             toon_state.modulation_level = parse_json_int(body, "currentModulationLevel", toon_state.modulation_level);
             toon_state.ot_comm_error    = parse_json_int(body, "otCommError", toon_state.ot_comm_error);
@@ -1966,12 +1967,12 @@ int boxtalk_set_setpoint(float temp) {
     char body[48];
     snprintf(body, sizeof body, "{\"value\":\"%.2f\"}", (double)(centi/100.0f));
     wasm_push_event("/api/setpoint", body);
-    toon_state.setpoint = centi / 100.0f;
+    setpoint_own(centi / 100.0f);
     return 0;
 #endif
     if (settings.client_mode) {      /* slave: hand the write to the master */
         int rc = client_link_setpoint(centi / 100.0f);
-        if (rc == 0) toon_state.setpoint = centi / 100.0f;
+        if (rc == 0) setpoint_own(centi / 100.0f);
         return rc;
     }
     char q[64];
@@ -1979,7 +1980,7 @@ int boxtalk_set_setpoint(float temp) {
     int rc = http_get_thermstat(q);
     fprintf(stderr, "[bxt] HTTP roomSetpoint=%d rc=%d\n", centi, rc);
     /* optimistic local update so UI feels instant; BoxTalk query will confirm */
-    if (rc == 0) toon_state.setpoint = centi / 100.0f;
+    if (rc == 0) setpoint_own(centi / 100.0f);
     boxtalk_request_setpoint_refresh();
     return rc;
 }
@@ -2086,6 +2087,7 @@ int boxtalk_set_state_value(int state, int centi) {
 
 int boxtalk_set_program(int preset) {
     if (preset < 0 || preset > 3) return -1;   /* preset = comfort level 0..3 */
+    setpoint_follow();
     int mode;
 #ifdef SIM
     /* the sim fakes the thermostat, except as a client (SIM_CLIENT_LINK /
@@ -2145,6 +2147,7 @@ int boxtalk_set_program(int preset) {
 }
 
 int boxtalk_set_manual(void) {
+    setpoint_follow();
 #ifdef SIM
     /* the sim fakes the thermostat, except as a client (SIM_CLIENT_LINK /
      * clientlink): then the master's, as on a Toon */
@@ -2190,6 +2193,7 @@ int boxtalk_set_manual(void) {
 
 int boxtalk_set_manual_preset(int preset) {
     if (preset < 0 || preset > 3) return -1;
+    setpoint_follow();
 #ifdef SIM
     /* the sim fakes the thermostat, except as a client (SIM_CLIENT_LINK /
      * clientlink): then the master's, as on a Toon */
@@ -2232,12 +2236,13 @@ int boxtalk_set_manual_preset(int preset) {
         toon_state.program_state = PROG_MANUAL;
         toon_state.active_state  = preset;
         int centi = boxtalk_get_state_value(preset);
-        if (centi > 0) toon_state.setpoint = centi / 100.0f;
+        if (centi > 0) setpoint_own(centi / 100.0f);
     }
     return rc;
 }
 
 int boxtalk_resume_schedule(void) {
+    setpoint_follow();
     clear_temp_override();
     int now_state = schedule_program_now();
 #ifdef SIM
@@ -2277,6 +2282,7 @@ int boxtalk_resume_schedule(void) {
  * tap does (the toggle logic in boxtalk_set_program). Holiday uses it. */
 int boxtalk_hold_preset(int preset) {
     if (preset < 0 || preset > 3) return -1;
+    setpoint_follow();
     clear_temp_override();
 #ifdef SIM
     /* the sim fakes the thermostat, except as a client (SIM_CLIENT_LINK /

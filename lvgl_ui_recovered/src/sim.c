@@ -43,6 +43,7 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "layout.h"
 #include "tile_slots.h"
 #include "boxtalk.h"
+#include "setpoint_hold.h"
 #include "weather.h"
 #include "daytemp.h"
 #include "thermo_quick.h"
@@ -7661,6 +7662,16 @@ int main(int argc, char ** argv) {
         ICT(inbox_count == 2, "deleting the own message (in the client's store)");
         inbox_set_master(ma, 2);
         ICT(inbox_count == 2, "... and it does not come back with the next sync");
+
+        /* the setpoint on a client (setpoint_hold.h): the master's older frame does not undo our own change */
+        client_link_apply_state("{\"setpoint\":20.0}");
+        ICT(toon_state.setpoint == 20.0f, "client: the master's setpoint shows");
+        setpoint_own(21.0f);
+        client_link_apply_state("{\"setpoint\":20.5}");
+        ICT(toon_state.setpoint == 21.0f, "client: an older frame of the master does not undo a tap");
+        setpoint_follow();
+        client_link_apply_state("{\"setpoint\":18.0}");
+        ICT(toon_state.setpoint == 18.0f, "client: after a preset the master's setpoint counts again");
 
         settings.client_mode = 0;
         inbox_set_all(own, 3);
