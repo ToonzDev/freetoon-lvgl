@@ -265,6 +265,29 @@ int main(void) {
         g_now += 10;
         CHECK(meteradapter_own_apply(pr, 2) == 0);
         CHECK(isnan(g_flow) && fabs(meter_state.reading_elec_normal_wh - 7733164.0) < 0.5);
+        /* the user's v3 with only a pulse meter (750.896 kWh, 385 W; capture 24 Dec): the smart meter's endpoints, asked at
+         * the driver's start, read 0. Just after the start and 11 minutes later, with and without the driver's labels. */
+        for (int k = 0; k < 4; k++) {
+            static const struct { int ep; const char * unit, * role, * tariff; double v; } Z[] = {
+                { 4, "kWh", "elec", "normal", 0 }, { 4, "W", "elec", "normal", 0 }, { 6, "kWh", "elec", "low", 0 }, { 6, "W", "elec", "low", 0 },
+                { 2, "kWh", "elec_analog", "", 750.896 }, { 2, "W", "elec_analog", "", 385 } };
+            own_reading_t z[6];
+            memset(z, 0, sizeof z);
+            for (int i = 0; i < 6; i++) {
+                z[i].node = 3; z[i].ep = Z[i].ep; z[i].value = Z[i].v; z[i].age_s = i < 4 && (k & 1) ? 660 : 3;
+                snprintf(z[i].type, sizeof z[i].type, "electric"); snprintf(z[i].rate, sizeof z[i].rate, "import");
+                snprintf(z[i].unit, sizeof z[i].unit, "%s", Z[i].unit);
+                if (k < 2) { snprintf(z[i].role, sizeof z[i].role, "%s", Z[i].role); snprintf(z[i].tariff, sizeof z[i].tariff, "%s", Z[i].tariff); }
+            }
+            memset(&meter_state, 0, sizeof meter_state);
+            g_flow = NAN;
+            CHECK(meteradapter_own_apply(z, 6) == 1);
+            CHECK(fabs(g_flow - 385.0) < 0.5 && fabs(meter_state.reading_elec_normal_wh - 750896.0) < 0.5);
+            /* a smart meter that counts wins over what is left on the analog input */
+            z[2].value = 7499.868; z[3].value = 612; z[3].age_s = 3;
+            CHECK(meteradapter_own_apply(z, 6) == 1);
+            CHECK(fabs(g_flow - 612.0) < 0.5 && fabs(meter_state.reading_elec_low_wh - 7499868.0) < 0.5);
+        }
         meteradapter_own_set_clock(NULL);
     }
 

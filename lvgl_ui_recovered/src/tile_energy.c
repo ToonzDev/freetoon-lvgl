@@ -8,6 +8,7 @@
 #include "energy.h"          /* energy_connected, energy_power_w, energy_offline_label, energy_gas_today_m3 */
 #include "energy_prices.h"   /* ep_* (#44) */
 #include "meteradapter.h"    /* meter_state: NILM events */
+#include "home_internal.h"   /* fit_font */
 #include "hourbars.h"        /* today per hour, behind the watts */
 #include "day_totals.h"      /* today: the house and the panels (#147) */
 #include <stdio.h>
@@ -24,6 +25,7 @@ static lv_obj_t * lbl_nilm_event;
 static lv_obj_t * chart;            /* today per hour: use up, production down (hourbars.c) */
 static int        g_energy_w_y;      /* the watts' y offset from the tile centre */
 static int        g_energy_w_h;      /* line height of the watts' font, px */
+static const lv_font_t * g_energy_font;   /* the watts' font (a text such as "Initialiseren..." gets a smaller one) */
 static int        g_no_bars;         /* today's totals took the hour bars' room */
 
 /* Today's totals (day_totals.h) in the longest form that fits in w px; 0 = nothing known, or no form fits. */
@@ -111,6 +113,7 @@ void et_tile_build(lv_obj_t * t, lv_obj_t * title, int ew, int eh, lv_obj_t ** m
         font_ew = SF(28);
     }
 
+    g_energy_font = font_ew;
     lbl_energy_w = lv_label_create(t);
     ui_obj_set_style_text_color(lbl_energy_w, lv_color_hex(THEME_TEXT_HI), 0);
     ui_obj_set_style_text_font(lbl_energy_w, font_ew, 0);
@@ -167,10 +170,14 @@ void et_tile_update(int slot_active) {
        marketplace integration has taken over this slot. */
     if (!slot_active) {
         if (lbl_energy_w) {
-            if (energy_connected())
+            if (energy_connected()) {
+                ui_obj_set_style_text_font(lbl_energy_w, g_energy_font, 0);
                 ui_label_set_text_fmt(lbl_energy_w, "%.0f W", energy_power_w());
-            else
-                ui_label_set_text(lbl_energy_w, energy_offline_label());
+            } else {                                /* a text, too wide in the size of the watts */
+                const char * t = energy_offline_label();
+                fit_font(lbl_energy_w, t, lv_obj_get_content_width(tile), 28 * DISP_VER / DESIGN_VER);
+                ui_label_set_text(lbl_energy_w, t);
+            }
         }
         /* Dynamic contract (#44): the current all-in price, under the watts,
          * coloured cheap / normal / expensive against today's quartiles,
@@ -268,3 +275,16 @@ void et_slot_app(void) {
 void et_tile_forget(void) {
     tile = lbl_title = lbl_energy_w = lbl_energy_gas = lbl_energy_today = lbl_energy_tot = lbl_nilm_event = chart = NULL;
 }
+
+#ifdef SIM
+/* home-switch-test: the big line's text and whether it stays inside the tile */
+const char * et_sim_big(int * fits) {
+    if (!lbl_energy_w || !tile) return "";
+    lv_obj_update_layout(tile);
+    lv_area_t a, c;
+    lv_obj_get_coords(lbl_energy_w, &a);
+    lv_obj_get_content_coords(tile, &c);
+    *fits = a.x1 >= c.x1 && a.x2 <= c.x2;
+    return lv_label_get_text(lbl_energy_w);
+}
+#endif

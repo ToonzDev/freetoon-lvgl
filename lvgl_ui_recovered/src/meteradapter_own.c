@@ -74,6 +74,13 @@ int meteradapter_own_parse(const char * json, own_reading_t * out, int max) {
     return n;
 }
 
+/* A smart meter that counted something: one of its two import counters is above 0. The driver asks the smart meter's
+ * endpoints at its start, also on an adapter with only a pulse meter; those then read 0.000 kWh and 0 W, and that
+ * zero hid the pulse meter: "0 W", and nothing any more after READING_MAX_AGE_S (user on ReToon, 29 Dec 2026). */
+static int smart_counts(double normal, double low) {
+    return (!isnan(normal) && normal > 0) || (!isnan(low) && low > 0);
+}
+
 /* the old layout (no roles from the driver) */
 /* ---- a pulse meter: the power from how fast its counter rises ----
  * A meter adapter's analog input (a pulse / LED sensor on a kWh meter, P2 or P3 = 1) reports its counter
@@ -164,7 +171,11 @@ static int apply_legacy(const own_reading_t * r, int n) {
      * read on endpoint 2, one counter: as the normal tariff when the smart
      * meter endpoints give nothing (capture .24 2026-12-09) */
     int pulse = 0;
-    if (isnan(kwh[4]) && isnan(kwh[6]) && !isnan(kwh[2])) { kwh[4] = kwh[2]; if (isnan(w[4])) w[4] = w[2]; pulse = 1; }
+    if (!isnan(kwh[2]) && ((isnan(kwh[4]) && isnan(kwh[6])) || (kwh[2] > 0 && !smart_counts(kwh[4], kwh[6])))) {
+        kwh[4] = kwh[2]; w[4] = w[2];
+        kwh[5] = kwh[6] = kwh[7] = w[5] = w[6] = w[7] = NAN;
+        pulse = 1;
+    }
     int any = 0;
     if (!isnan(kwh[4])) { meter_state.reading_elec_normal_wh = kwh[4] * 1000.0; any = 1; }
     if (!isnan(kwh[6])) { meter_state.reading_elec_low_wh    = kwh[6] * 1000.0; any = 1; }
@@ -225,13 +236,15 @@ int meteradapter_own_apply(const own_reading_t * r, int n) {
         }
     }
     /* an analog electricity meter: one counter, shown as the normal tariff
-     * when there is no smart meter. Not while it is at 0: an input that is on
+     * when there is no smart meter (or its counters are at 0: nothing
+     * connected there, see smart_counts). Not while it is at 0 itself: an input that is on
      * with nothing connected (.18) reads 0.000, and when it is heard before the
      * smart meter that is not the meter's reading. */
     int pulse = 0;
-    if (isnan(kwh[0][0]) && isnan(kwh[0][1]) && !isnan(a_kwh) && a_kwh > 0) {
+    if (!smart_counts(kwh[0][0], kwh[0][1]) && !isnan(a_kwh) && a_kwh > 0) {
         kwh[0][0] = a_kwh;
-        if (isnan(w[0][0])) w[0][0] = a_w;
+        w[0][0] = a_w;
+        kwh[0][1] = kwh[1][0] = kwh[1][1] = w[0][1] = w[1][0] = w[1][1] = NAN;
         pulse = 1;
     }
     long now = (long)time(NULL);

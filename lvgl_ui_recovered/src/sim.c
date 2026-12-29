@@ -9675,6 +9675,17 @@ int main(int argc, char ** argv) {
             HS_CHECK(lv_scr_act() == want, "round %d: home %d is on screen%s", round, settings.home_theme,
                      dim ? " (switched while dimmed)" : "");
         }
+        /* the old Toon style shows that the boiler heats, and the arrow points to the target (a forum user, 29 Dec 2026) */
+        {
+            extern int screen_home_stock_sim_heat(void);
+            settings.home_theme = 1; settings.stock_big_indoor = 1; ui_apply_home_theme();
+            float in = toon_state.indoor_temp, sp = toon_state.setpoint; int bo = toon_state.burner_on;
+            toon_state.indoor_temp = 16.3f; toon_state.setpoint = 17.5f; toon_state.burner_on = 1; pump(250);
+            HS_CHECK(screen_home_stock_sim_heat() == 3, "old Toon style, 16.3 to 17.5, burner on: the radiator is lit, the arrow points up");
+            toon_state.setpoint = 16.0f; toon_state.burner_on = 0; pump(250);
+            HS_CHECK(screen_home_stock_sim_heat() == 0, "16.3 to 16.0, burner off: grey, the arrow points down");
+            toon_state.indoor_temp = in; toon_state.setpoint = sp; toon_state.burner_on = bo;
+        }
         /* a screen over home: the swap must not load the home over it (compared with the
          * pushed screen itself: asking for a home here would build the freed one again) */
         settings.home_theme = 1; ui_apply_home_theme(); pump(150);
@@ -9688,6 +9699,18 @@ int main(int argc, char ** argv) {
         ui_pop();
         pump(10);
         HS_CHECK(lv_scr_act() == screen_home_create(), "back on the dark home after the pop");
+        {   /* no value from the meter adapter yet: the text stays inside the Energie tile, and the watts are big again after it */
+            extern const char * et_sim_big(int * fits);
+            meter_state_t keep = meter_state; hw_state_t hk = hw_state; int es = settings.energy_source, f = 0, f2 = 0;
+            settings.energy_source = 0; hw_state.connected_p1 = 0;
+            meter_state.connected = 0; meter_state.last_flow_s = 0; pump(250);
+            char t[64]; snprintf(t, sizeof t, "%s", et_sim_big(&f));
+            HS_CHECK(!strcmp(t, tr("Initialiseren...", "Initializing...")) && f, "Energie tile: '%s' fits", t);
+            meter_state.last_flow_s = (long)time(NULL); meter_state.connected = 1; meter_state.power_w = 385; pump(250);
+            snprintf(t, sizeof t, "%s", et_sim_big(&f2));
+            HS_CHECK(!strcmp(t, "385 W") && f2, "Energie tile: '%s' after it", t);
+            meter_state = keep; hw_state = hk; settings.energy_source = es;
+        }
         fprintf(stderr, "[home-switch] %s\n", fails ? "FAILED" : "all passed");
         return fails ? 1 : 0;
     }

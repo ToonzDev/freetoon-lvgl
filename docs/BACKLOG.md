@@ -1375,3 +1375,11 @@
 - On a client Toon, Water shows the values of the master Toon (which of the two is on the tile can be chosen there), and a kWh meter says "niet gelezen": only the master Toon reads those.
 - **Known limit**: with the Toon meter adapter as the only source, "Telt mee" off empties the tile, but the statistics go on (hcb_rrd reads the adapter itself).
 - **Status**: done, in 1.0.51 (made by Hein-Jan, pull request 156).
+
+### 158. A pulse meter on ReToon shows 0 W, and the old Toon style does not show that the boiler heats
+- **Report** (forum, 2026-12-29; Toon 1 with ReToon, meter adapter v3 with only a pulse meter): 0 W, after a while "Initialiseren..." in letters too big for the tile. And in the old Toon style the flame stays off, with an arrow down before a target above the room temperature.
+- **Pulse meter**: our Z-Wave driver asks the smart meter's endpoints at its start, also when nothing is connected there. They read 0.000 kWh and 0 W, and that zero hid the pulse meter: 0 W for 10 minutes, then nothing. A smart meter with both import counters at 0 no longer counts when the analog input has counted something (`smart_counts()`, `meteradapter_own.c`). Reproduced with the numbers of the user's capture; that this adapter really answers 0 there was not in the capture (hdrv_zwave does not ask).
+- **Energie tile**: a text in the place of the watts gets a size that fits.
+- **Old Toon style**: the radiator in the header is lit while the boiler heats (it was a fixed grey picture), the arrow points up when it has to get warmer. The heating itself was never different: both styles send the same commands.
+- Tests: `make test-zwave-own`, `home-switch-test`.
+- **Status**: done, in 1.0.51; waits for the user's test on a real pulse meter.
