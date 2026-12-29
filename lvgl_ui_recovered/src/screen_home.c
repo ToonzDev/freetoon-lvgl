@@ -365,6 +365,10 @@ lv_obj_t * home_tile_card(lv_obj_t * parent, int w, int h, uint32_t accent_color
     ui_obj_set_style_text_font(lbl_title, SF(18), 0);
     ui_label_set_text(lbl_title, title);
     ui_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 0, 14);
+    /* a long name on a narrow tile ("Binnenklimaat", "Lampen en scenes" on 2 columns): a smaller font, never wider than the tile */
+    if (title && title[0] && w > 40) {
+        fit_font(lbl_title, title, w - 20, 18);
+    }
     if (title_out) *title_out = lbl_title;
     return t;
 }
@@ -3519,6 +3523,8 @@ static void lights_tile_fill(lv_obj_t * tile) {
     ui_obj_set_style_text_color(tile_lights_lbl_default, lv_color_hex(THEME_TEXT_HI), 0);
     ui_obj_set_style_text_font(tile_lights_lbl_default, SF(28), 0);
     ui_label_set_text(tile_lights_lbl_default, tr("Kies apparaten", "Choose devices"));   /* a tap opens the Apparaten screen: its + puts them here */
+    lv_obj_update_layout(tile);
+    fit_font(tile_lights_lbl_default, tr("Kies apparaten", "Choose devices"), lv_obj_get_content_width(tile), 28);   /* a 2 column tile: smaller */
     ui_obj_align(tile_lights_lbl_default, LV_ALIGN_CENTER, 0, 6);
 
     for (int i = 0; i < TL_SLOTS; i++) {

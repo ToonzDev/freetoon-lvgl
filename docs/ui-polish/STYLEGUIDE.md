@@ -523,6 +523,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | Clock and date across midnight, summer time on and off, New Year, a leap day | `scripts/time_edges.sh` (`timetest`, libfaketime) | `sim.c` |
 | No crash and no frozen screen (over 1.5 s) on broken answers from every integration | `scripts/net_broken.sh` (`nettest`, fake curl + local server) | `sim.c`, `scripts/net_broken.py` |
 | Every way in still works: each Settings tile opens something and its X brings you back; each button ending in "..." opens something (a popup, a window, a page); named ways into another screen's flow (Aansluitingen > Ingangen, Stroom en gas > Ingangen...) open it. A button that does nothing in the sim by design goes in `nv_known[]` with a reason | `navtest [tile]` | `sim.c` |
+| Every home tile on its own, at every size from its minimum (the way the add window builds it): cut or overlapping text, text outside the tile, missing glyphs; with the data modes of `SIM_DATA` and both languages; and the home screen stays whole after every picture (same objects, no memory kept, a home tile still follows its data). Allow-list `scripts/ui_check_allow_tiles.txt` (may only shrink) | `tiletest [dir [allow-list]]` | `sim.c` |
 | Stroom en gas for every combination of meters and choices: each value from one meter, each history logger written by one side, the bin moves only its own values, the chart shift | `make test-energy-mix` | `tests/energy_mix_test.c`, `energy_mix.h` |
 
 ### Rules for new screens

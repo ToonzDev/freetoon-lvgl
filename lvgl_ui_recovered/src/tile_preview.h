@@ -43,4 +43,9 @@ void tile_thumb_cache_clear(void);
 /* How many pictures are waiting or in the making (sim test). */
 int  tile_thumb_pending(void);
 
+#ifdef SIM
+/* sim test: build the tile of `type` at wc x hc cells on the top layer (not photographed); the test deletes it. */
+lv_obj_t * tile_preview_sim_build(int type, int wc, int hc);
+#endif
+
 #endif

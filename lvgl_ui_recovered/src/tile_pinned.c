@@ -189,7 +189,7 @@ void pn_tile_build(lv_obj_t * tile, lv_obj_t * title) {
         lv_obj_set_width(lbl_empty, w);
         ui_label_set_text(lbl_empty, tr("Nog geen favorieten. Tik hier en zet bij een apparaat \"Home\" aan.",
                                         "No favourites yet. Tap here and switch \"Home\" on for a device."));
-        ui_obj_align(lbl_empty, LV_ALIGN_LEFT_MID, 0, title ? SY(10) : 0);
+        ui_obj_align(lbl_empty, LV_ALIGN_TOP_LEFT, 0, y);                 /* under the title (y: where the rows would start) */
     }
 }
 

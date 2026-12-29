@@ -213,9 +213,18 @@ void wq_tile_build(lv_obj_t * tile, lv_obj_t * title) {
     lv_label_set_long_mode(g_hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(g_hint, w);
     lv_obj_set_style_text_align(g_hint, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(g_hint, tr("Geen WiFi-netwerk bekend.\nLang indrukken om in te stellen.",
-                                 "No WiFi network known.\nLong press to set one."));
-    lv_obj_center(g_hint);
+    int small = h < 110 || w < 130;
+    lv_label_set_text(g_hint, small ? tr("Geen WiFi bekend. Lang drukken om in te stellen.", "No WiFi known. Long press to set one.")
+                                    : tr("Geen WiFi-netwerk bekend.\nLang indrukken om in te stellen.",
+                                         "No WiFi network known.\nLong press to set one."));
+    /* under the title; a tile too low for both has the hint alone (the title is not needed to read it) */
+    lv_obj_update_layout(g_hint);
+    if (tl + (int)lv_obj_get_height(g_hint) > h) {
+        if (title) lv_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_align(g_hint, LV_ALIGN_TOP_MID, 0, 0);
+    } else {
+        lv_obj_align(g_hint, LV_ALIGN_TOP_MID, 0, tl);
+    }
     lv_obj_add_flag(g_hint, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(tile, on_tap, LV_EVENT_SHORT_CLICKED, NULL);

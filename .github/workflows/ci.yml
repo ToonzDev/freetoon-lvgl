@@ -235,6 +235,13 @@ jobs:
             'SIM_LANG=nl $S1 layouttest' \
             'SIM_LANG=en $S1 layouttest' \
             'SIM_LANG=nl $S2 layouttest' \
+            'SIM_RAIN=heavy3h SIM_LANG=nl $S1 tiletest . "$GITHUB_WORKSPACE/scripts/ui_check_allow_tiles.txt"' \
+            'SIM_RAIN=heavy3h SIM_LANG=en $S1 tiletest . "$GITHUB_WORKSPACE/scripts/ui_check_allow_tiles.txt"' \
+            'SIM_RAIN=heavy3h SIM_DATA=empty SIM_LANG=nl $S1 tiletest . "$GITHUB_WORKSPACE/scripts/ui_check_allow_tiles.txt"' \
+            'SIM_RAIN=heavy3h SIM_DATA=long SIM_LANG=nl $S1 tiletest . "$GITHUB_WORKSPACE/scripts/ui_check_allow_tiles.txt"' \
+            'SIM_RAIN=heavy3h SIM_DATA=extreme SIM_LANG=nl $S1 tiletest . "$GITHUB_WORKSPACE/scripts/ui_check_allow_tiles.txt"' \
+            'SIM_RAIN=heavy3h SIM_LANG=nl $S2 tiletest . "$GITHUB_WORKSPACE/scripts/ui_check_allow_tiles.txt"' \
+            'SIM_RAIN=heavy3h SIM_DATA=long SIM_LANG=en $S2 tiletest . "$GITHUB_WORKSPACE/scripts/ui_check_allow_tiles.txt"' \
             'SIM_LANG=nl $S1 taptest' \
             'SIM_LANG=nl $S1 keytest' \
             'SIM_LANG=nl $S1 logtest'

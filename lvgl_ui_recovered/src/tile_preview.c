@@ -110,7 +110,7 @@ static uint32_t accent_of(int type) {
 
 /* Build the tile at its size on the top layer, photograph it and delete it again. All in one go (no screen
  * refresh in between, so it is never drawn). NULL when there is no memory. */
-static lv_img_dsc_t * snap_tile(int type, int wc, int hc, const char * title) {
+static lv_obj_t * build_tile(int type, int wc, int hc, const char * title) {
     int w, h;
     tile_preview_px(wc, hc, &w, &h);
     const char * name = title && title[0] ? title : type == LT_NEWS_SUMMARY ? tr("Nieuws", "News") : (type > 0 ? layout_type_name(type) : "");
@@ -126,12 +126,8 @@ static lv_img_dsc_t * snap_tile(int type, int wc, int hc, const char * title) {
     lv_obj_t * card = own ? own : home_tile_card(lv_layer_top(), w, h, accent_of(type), name, &tl);
     if (!card) return NULL;
     lv_obj_set_pos(card, 0, 0);
-    if (own) {
-        lv_obj_update_layout(card);
-        lv_img_dsc_t * s = lv_snapshot_take(card, LV_IMG_CF_TRUE_COLOR_ALPHA);
-        lv_obj_del(card);
-        return s;
-    }
+    lv_obj_update_layout(card);                          /* the tile's size is known to the code that fills it */
+    if (own) return card;
     switch (type) {
     case LT_WASTE:  wst_tile_preview(card, tl); break;
     case LT_SONOS:  so_tile_preview(card); break;
@@ -154,11 +150,26 @@ static lv_img_dsc_t * snap_tile(int type, int wc, int hc, const char * title) {
     case LT_RADAR:       home_radar_preview(card, tl); break;
     default: break;
     }
+    return card;
+}
+
+static lv_img_dsc_t * snap_tile(int type, int wc, int hc, const char * title) {
+    lv_obj_t * card = build_tile(type, wc, hc, title);
+    if (!card) return NULL;
     lv_obj_update_layout(card);
     lv_img_dsc_t * s = lv_snapshot_take(card, LV_IMG_CF_TRUE_COLOR_ALPHA);
     lv_obj_del(card);
     return s;
 }
+
+#ifdef SIM
+/* sim test (`tiletest`): the tile as the add window builds it, left on the top layer for the layout checker. */
+lv_obj_t * tile_preview_sim_build(int type, int wc, int hc) {
+    lv_obj_t * c = build_tile(type, wc, hc, NULL);
+    if (c) lv_obj_update_layout(c);
+    return c;
+}
+#endif
 
 /* ---- shrinking: every output pixel is the average of the source pixels it covers (weighted by alpha) -------- */
 static void shrink_rows(const lv_img_dsc_t * src, uint8_t * out, int sw, int sh, int y0, int y1) {

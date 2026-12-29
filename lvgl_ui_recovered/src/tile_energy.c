@@ -110,6 +110,16 @@ void et_tile_build(lv_obj_t * t, lv_obj_t * title, int ew, int eh, lv_obj_t ** m
     } else {
         font_ew = SF(28);
     }
+    /* a narrow tile (2 columns) cannot hold the big digits: step down until "9999 W" fits the tile's inside */
+    {
+        const lv_font_t * steps[3] = { SF(64), SF(48), SF(28) };
+        for (int k = 0; k < 2; k++) {
+            lv_point_t sz;
+            lv_txt_get_size(&sz, "9999 W", font_ew, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x <= ew - 20) break;
+            for (int j = 0; j < 2; j++) if (font_ew == steps[j]) { font_ew = steps[j + 1]; break; }
+        }
+    }
 
     lbl_energy_w = lv_label_create(t);
     ui_obj_set_style_text_color(lbl_energy_w, lv_color_hex(THEME_TEXT_HI), 0);

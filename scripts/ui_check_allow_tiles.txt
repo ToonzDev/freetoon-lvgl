@@ -1,0 +1,10 @@
+# Findings of `toonui-sim tiletest` (every home tile at every size, tile_preview.c) that are accepted for now.
+# Same form and rule as ui_check_allow.txt: [check] <name> <KIND> "<text>"; position and size of the finding do not matter,
+# the size of the tile is in the name. This file may only SHRINK: fix the finding and delete its line. Adding a line needs
+# a reason in the PR text.
+
+# Round thermostat tile of 2 columns, 4 or more rows on Toon 1: the four full names in 12 px, 2 px free at both sides of the
+# longest (they were C T S W). The same decision as dial_2x4_* in ui_check_allow.txt.
+[check] tile_dial_2x4 TIGHT "Comfort"
+[check] tile_dial_2x6 TIGHT "Comfort"
+[check] tile_dial_2x8 TIGHT "Comfort"

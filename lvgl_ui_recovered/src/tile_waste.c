@@ -128,6 +128,21 @@ void wst_tile_update(void) {
     if (rh > 56) rh = 56;
     int icon = rh - 2; if (icon > 52) icon = 52;
     if (icon < 30) icon = 0;                          /* too low for an icon: text only */
+    /* a narrow tile: when the longest word does not fit beside the icon even in the smallest font, no icon */
+    if (icon) {
+        int worst = 0;
+        for (int r = 0; r < rows; r++) {
+            char wh[32], ty[48];
+            waste_when_text(pickups[r].date, wh, sizeof wh);
+            waste_shorten_label(pickups[r].labels, ty, sizeof ty);
+            lv_point_t sz;
+            lv_txt_get_size(&sz, wh, &lv_font_montserrat_12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x > worst) worst = sz.x;
+            lv_txt_get_size(&sz, ty, &lv_font_montserrat_12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x > worst) worst = sz.x;
+        }
+        if (worst > tw - (icon + 6) - 2 && worst <= tw - 2) icon = 0;
+    }
     const int pad = 0;
     for (int r = 0; r < WST_ROWS; r++) {
         if (r >= rows) {
