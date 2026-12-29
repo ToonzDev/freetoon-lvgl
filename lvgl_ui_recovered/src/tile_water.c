@@ -95,6 +95,14 @@ void wt_tile_update(int slot_active) {
     }
 }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's widgets alone. */
+void wt_tile_preview(lv_obj_t * tile) {
+    lv_obj_t * s_main = lbl_main, * s_sub = lbl_sub, * s_spin = spinner, * s_chart = chart;
+    wt_tile_build(tile, NULL, NULL);
+    wt_tile_update(0);
+    lbl_main = s_main; lbl_sub = s_sub; spinner = s_spin; chart = s_chart;
+}
+
 void wt_tile_forget(void) {
     lbl_main = lbl_sub = spinner = chart = NULL;
 }

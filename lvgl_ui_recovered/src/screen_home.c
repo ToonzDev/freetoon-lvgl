@@ -334,37 +334,19 @@ static void tile_inner_clear(lv_obj_t * o) {
     if (theme_is_colorful()) ui_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
 }
 
-/* Generic tile: w x h pixels, given title, optional click handler.
- * `ltype` is the layout_tile_type_t for this tile: the position/size/visibility
- * come from the grid layout instead of the passed x/y/w/h (a tile absent from
- * the layout is created hidden). LT_NONE tiles use x/y/w/h verbatim. */
-static void make_tile(lv_obj_t * parent, int x, int y, int w, int h, int ltype,
-                      const char * title, uint32_t accent_color,
-                      lv_event_cb_t click_cb, tile_t * out) {
-    int start_hidden = 0;
-    if (ltype != LT_NONE) {
-        const layout_tile_t * L = layout_find(ltype);
-        if (L) {
-            layout_cell_px(L->col, L->row, L->w, L->h, &x, &y, &w, &h);
-            x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
-            if (!L->visible) start_hidden = 1;
-        } else {
-            start_hidden = 1;   /* not in the user's layout → don't show */
-        }
-    }
+/* The card of a home tile: size, colour, corners, padding, the hidden accent bar (child 0) and the title
+ * label (child 1). make_tile() puts a tile on the home screen with it; the "Tegel toevoegen" preview
+ * (tile_preview.c) builds the same card, so a preview looks like the tile. Placing, hiding and the tap
+ * are the caller's. */
+lv_obj_t * home_tile_card(lv_obj_t * parent, int w, int h, uint32_t accent_color, const char * title,
+                          lv_obj_t ** title_out) {
     lv_obj_t * t = lv_obj_create(parent);
     lv_obj_set_size(t, w, h);
-    lv_obj_set_pos(t, x, y);
-    if (start_hidden) ui_obj_add_flag(t, LV_OBJ_FLAG_HIDDEN);
     tile_paint(t, accent_color);
     ui_obj_set_style_border_width(t, 0, 0);
     lv_obj_set_style_radius(t, 14, 0);
     lv_obj_set_style_pad_all(t, 10, 0);
     ui_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
-    if (click_cb) {
-        ui_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(t, tile_click_wrapper, LV_EVENT_CLICKED, (void *)click_cb);
-    }
 
     /* Thin accent bar on top: no longer shown (user: no function, and the
      * round thermostat's dial ran into it). Kept as a hidden first child so
@@ -383,6 +365,36 @@ static void make_tile(lv_obj_t * parent, int x, int y, int w, int h, int ltype,
     ui_obj_set_style_text_font(lbl_title, SF(18), 0);
     ui_label_set_text(lbl_title, title);
     ui_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 0, 14);
+    if (title_out) *title_out = lbl_title;
+    return t;
+}
+
+/* Generic tile: w x h pixels, given title, optional click handler.
+ * `ltype` is the layout_tile_type_t for this tile: the position/size/visibility
+ * come from the grid layout instead of the passed x/y/w/h (a tile absent from
+ * the layout is created hidden). LT_NONE tiles use x/y/w/h verbatim. */
+static void make_tile(lv_obj_t * parent, int x, int y, int w, int h, int ltype,
+                      const char * title, uint32_t accent_color,
+                      lv_event_cb_t click_cb, tile_t * out) {
+    int start_hidden = 0;
+    if (ltype != LT_NONE) {
+        const layout_tile_t * L = layout_find(ltype);
+        if (L) {
+            layout_cell_px(L->col, L->row, L->w, L->h, &x, &y, &w, &h);
+            x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
+            if (!L->visible) start_hidden = 1;
+        } else {
+            start_hidden = 1;   /* not in the user's layout → don't show */
+        }
+    }
+    lv_obj_t * lbl_title;
+    lv_obj_t * t = home_tile_card(parent, w, h, accent_color, title, &lbl_title);
+    lv_obj_set_pos(t, x, y);
+    if (start_hidden) ui_obj_add_flag(t, LV_OBJ_FLAG_HIDDEN);
+    if (click_cb) {
+        ui_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(t, tile_click_wrapper, LV_EVENT_CLICKED, (void *)click_cb);
+    }
 
     out->tile = t;
     out->title = lbl_title;
@@ -3874,7 +3886,7 @@ lv_obj_t * screen_home_create(void) {
     /* Lights: a placeable button tile that opens the lights screen (the same
      * backend as the retractable side handle). Hidden until added in the editor. */
     tile_t lt;
-    make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Apparaten", "Devices"), UI_TILE_LIGHTS, on_lights_tile, &lt);
+    make_tile(scr_root, 0, 0, 200, 150, LT_LIGHTS, tr("Lampen en scenes", "Lights and scenes"), UI_TILE_LIGHTS, on_lights_tile, &lt);
     lv_obj_add_event_cb(lt.tile, on_lights_tile_longpress, LV_EVENT_LONG_PRESSED, NULL);
     tile_lights_lbl_default = lv_label_create(lt.tile);
     ui_obj_set_style_text_color(tile_lights_lbl_default, lv_color_hex(THEME_TEXT_HI), 0);
@@ -3972,7 +3984,7 @@ lv_obj_t * screen_home_create(void) {
     /* Vastgepind tile: the HA devices flagged Home (tile_pinned.c) */
     if (layout_find(LT_PINNED)) {
         tile_t pn_t;
-        make_tile(scr_root, 0, 0, 300, 200, LT_PINNED, tr("Vastgepind", "Pinned"), 0x4a6fa5, pn_tile_tap, &pn_t);
+        make_tile(scr_root, 0, 0, 300, 200, LT_PINNED, tr("HA-favorieten", "HA favourites"), 0x4a6fa5, pn_tile_tap, &pn_t);
         tile_pinned = pn_t.tile;
         pn_tile_build(tile_pinned, pn_t.title);
     }

@@ -8,6 +8,7 @@
 
 void wst_tile_build(lv_obj_t * tile, lv_obj_t * title);   /* make_tile() result; the title is hidden */
 void wst_tile_update(void);             /* from the home refresh */
+void wst_tile_preview(lv_obj_t * t, lv_obj_t * title);   /* a picture of the tile for the add window; leaves the home tile alone */
 void wst_tile_forget(void);             /* home screen torn down */
 
 #endif

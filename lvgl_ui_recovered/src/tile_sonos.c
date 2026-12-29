@@ -51,6 +51,14 @@ void so_tile_update(void) {
     }
 }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's widgets alone. */
+void so_tile_preview(lv_obj_t * t) {
+    lv_obj_t * s_main = lbl_lt_sonos_main, * s_sub = lbl_lt_sonos_sub;
+    so_tile_build(t);
+    so_tile_update();
+    lbl_lt_sonos_main = s_main; lbl_lt_sonos_sub = s_sub;
+}
+
 void so_tile_forget(void) {
     lbl_lt_sonos_main = NULL;
     lbl_lt_sonos_sub = NULL;

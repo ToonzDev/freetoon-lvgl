@@ -71,6 +71,8 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "radar_view.h"
 #include "loopstat.h"
 #include "doorbell.h"
+#include "ui_tile_add.h"
+#include "tile_preview.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -3566,6 +3568,83 @@ static void lt_fit(void) {
     LT_HOME.close(); pump(10);
 }
 
+/* The "Tegel toevoegen" window: free places, tabs, pictures made one by one, the sizes step and the way back. */
+static int lt_wait_pictures(void) {                         /* pump until every picture is made; frames used, -1 = never */
+    for (int k = 0; k < 800; k++) { pump(2); if (!ui_tile_add_pending_sim()) return k; }
+    return -1;
+}
+static void lt_addwin(void) {
+    const char * v = "home";
+    /* the page of the mockups: free places 4x2 (bottom right), 8x1 and 1x2 */
+    const lt_box part[] = { { 0, 0, 4, 3 }, { 4, 0, 4, 3 }, { 8, 0, 4, 4 }, { 0, 3, 3, 2 }, { 4, 3, 4, 2 },
+                            { 8, 4, 4, 2 }, { 0, 6, 5, 2 }, { 5, 6, 3, 2 } };
+    lt_open(&LT_HOME, part, 8);
+    screen_layout_editor_sim_add(); pump(10);
+    lt_check(ui_tile_add_is_open(), "the add window opens", v);
+    int w0 = 0, h0 = 0;
+    lt_check(ui_tile_add_sim_spots(&w0, &h0) == 3 && w0 == 4 && h0 == 2, "three free places, the squarest first (4x2)", v);
+    lt_check(ui_tile_add_sim_step() == 1, "it starts on step 1", v);
+    lt_check(lt_wait_pictures() >= 0, "the pictures of the first tab get made", v);
+    int n0 = ui_tile_add_sim_items();
+    lt_check(n0 > 0, "the first tab has tiles", v);
+    /* only tiles that fit 4x2: Nieuws (ticker) 4x1 yes, Energiestroom 3x3 no */
+    int ticker = 0, eflow = 0;
+    for (int t = 0; t < 5; t++) {
+        ui_tile_add_sim_tab(t); lt_wait_pictures();
+        for (int i = 0; i < ui_tile_add_sim_items(); i++) {
+            if (ui_tile_add_sim_item_type(i) == LT_NEWS_TICKER) ticker = 1;
+            if (ui_tile_add_sim_item_type(i) == LT_ENERGYFLOW) eflow = 1;
+        }
+    }
+    lt_check(ticker && !eflow, "only the tiles that fit the place are offered (4x1 yes, 3x3 no)", v);
+    /* switching tabs drops the pictures of the tab that is gone */
+    ui_tile_add_sim_tab(1); pump(3);
+    ui_tile_add_sim_tab(2); pump(3);
+    lt_check(ui_tile_add_pending_sim() <= ui_tile_add_sim_items(), "after a tab switch only the shown tab is waiting for pictures", v);
+    lt_wait_pictures();
+    /* a tile with more sizes: step 2, back, and Toevoegen puts it on the place */
+    int cnt = screen_layout_editor_sim_count();
+    int found = 0;
+    for (int t = 0; t < 5 && !found; t++) {
+        ui_tile_add_sim_tab(t); lt_wait_pictures();
+        for (int i = 0; i < ui_tile_add_sim_items(); i++)
+            if (ui_tile_add_sim_item_type(i) == LT_WEATHER_NOW) { lv_event_send(ui_tile_add_sim_item(i), LV_EVENT_CLICKED, NULL); found = 1; break; }
+    }
+    pump(5);
+    lt_check(found && ui_tile_add_sim_step() == 2, "Weer nu has more sizes: step 2", v);
+    lt_check(lt_wait_pictures() >= 0, "the pictures of the sizes get made", v);
+    lt_check(ui_tile_add_sim_back() != NULL && ui_tile_add_sim_add() != NULL, "step 2 has its two buttons", v);
+    lv_event_send(ui_tile_add_sim_back(), LV_EVENT_CLICKED, NULL); pump(5);
+    lt_check(ui_tile_add_is_open() && ui_tile_add_sim_step() == 1, "Andere tegel kiezen goes back to step 1", v);
+    lt_wait_pictures();
+    found = 0;
+    for (int t = 0; t < 5 && !found; t++) {
+        ui_tile_add_sim_tab(t); lt_wait_pictures();
+        for (int i = 0; i < ui_tile_add_sim_items(); i++)
+            if (ui_tile_add_sim_item_type(i) == LT_WEATHER_NOW) { lv_event_send(ui_tile_add_sim_item(i), LV_EVENT_CLICKED, NULL); found = 1; break; }
+    }
+    pump(5);
+    lv_event_send(ui_tile_add_sim_add(), LV_EVENT_CLICKED, NULL); pump(10);
+    int c = -1, r = -1, w = 0, h = 0;
+    lt_check(!ui_tile_add_is_open(), "Toevoegen closes the window", v);
+    lt_check(screen_layout_editor_sim_count() == cnt + 1 && lt_home_pos(cnt, &c, &r, &w, &h) && c == 8 && r == 6 && w == 3 && h == 2,
+             "the tile lands on the chosen place (4x2 at the bottom right) at 3x2", v);
+    lt_check(tile_thumb_pending() == 0, "no picture is waiting after the window closed", v);
+    /* Terug closes without adding */
+    screen_layout_editor_sim_add(); pump(10);
+    lv_event_send(ui_tile_add_sim_back(), LV_EVENT_CLICKED, NULL); pump(5);
+    lt_check(!ui_tile_add_is_open() && screen_layout_editor_sim_count() == cnt + 1, "Terug closes the window and adds nothing", v);
+    LT_HOME.close(); pump(10);
+
+    /* a full page: no free place, the window says so and still offers tiles at their smallest size */
+    const lt_box full[] = { { 0, 0, 12, 8 } };
+    lt_open(&LT_HOME, full, 1);
+    screen_layout_editor_sim_add(); pump(10);
+    lt_check(ui_tile_add_sim_spots(&w0, &h0) == 0, "a full page has no free place", v);
+    lt_check(lt_wait_pictures() >= 0, "its pictures get made too", v);
+    LT_HOME.close(); pump(10);
+}
+
 static int sim_layouttest(const char * dir) {
     lt_dir = dir;
     ui_init();
@@ -3579,6 +3658,7 @@ static int sim_layouttest(const char * dir) {
     lt_session();
     lt_dim_only();
     lt_fit();
+    lt_addwin();
     fprintf(stderr, "[layouttest] %d checks, %d failed\n", lt_n, lt_fail);
     return lt_fail ? 1 : 0;
 }
@@ -8544,12 +8624,33 @@ int main(int argc, char ** argv) {
         const char * dir = argc > 2 ? argv[2] : "/tmp";
         char p[300];
         ui_init(); pump(30);
+        /* SIM_ADD_LAYOUT=corner / part: a nearly empty page / the page of the mockups, instead of the default layout */
+        if (getenv("SIM_ADD_LAYOUT")) {
+            static const lt_box corner[] = { { 9, 6, 3, 2 } };
+            static const lt_box part[] = { { 0, 0, 4, 3 }, { 4, 0, 4, 3 }, { 8, 0, 4, 4 }, { 0, 3, 3, 2 }, { 4, 3, 4, 2 },
+                                           { 8, 4, 4, 2 }, { 0, 6, 5, 2 }, { 5, 6, 3, 2 } };
+            if (!strcmp(getenv("SIM_ADD_LAYOUT"), "corner")) lt_home_set(corner, 1); else lt_home_set(part, 8);
+        }
         /* SIM_ADD_PAGE=1 / 2: the list of page 2 / 3 */
         if (getenv("SIM_ADD_PAGE")) screen_layout_editor_show_page(atoi(getenv("SIM_ADD_PAGE")));
         else screen_layout_editor_show();
         pump(30);
         screen_layout_editor_sim_add(); pump(30);
+        if (getenv("SIM_ADD_TAB")) ui_tile_add_sim_tab(atoi(getenv("SIM_ADD_TAB")));
+        for (int k = 0; k < 400 && ui_tile_add_sim_items() >= 0; k++) { pump(5); if (!ui_tile_add_pending_sim()) break; }   /* the pictures are made one by one */
         snprintf(p, sizeof p, "%s/addlist_home.ppm", dir); dump_ppm(p);
+        if (getenv("SIM_ADD_STEP2")) {   /* SIM_ADD_STEP2=<type>: tap that tile (a tile with more sizes goes to step 2) */
+            for (int t = 0; t < 5; t++) {
+                ui_tile_add_sim_tab(t);
+                for (int i = 0; i < ui_tile_add_sim_items(); i++)
+                    if (ui_tile_add_sim_item_type(i) == atoi(getenv("SIM_ADD_STEP2"))) {
+                        lv_event_send(ui_tile_add_sim_item(i), LV_EVENT_CLICKED, NULL);
+                        for (int k = 0; k < 400; k++) { pump(5); if (!ui_tile_add_pending_sim()) break; }
+                        snprintf(p, sizeof p, "%s/addlist_step2.ppm", dir); dump_ppm(p);
+                        t = 99; break;
+                    }
+            }
+        }
         if (getenv("SIM_ADD_PICK")) {          /* SIM_ADD_PICK=<type>: tap it, then the editor */
             screen_layout_editor_sim_pick(atoi(getenv("SIM_ADD_PICK"))); pump(30);
             snprintf(p, sizeof p, "%s/addlist_picked.ppm", dir); dump_ppm(p);

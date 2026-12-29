@@ -11,4 +11,8 @@ void fit_font(lv_obj_t * lbl, const char * txt, lv_coord_t max_w, int base_px);
 /* Colour of an idle (not selected) button on a home tile for the current theme (screen_home.c). */
 uint32_t home_idle_btn_bg(void);
 
+/* The card of a home tile (screen_home.c): same size, colour, corners, padding, hidden bar and title as
+ * make_tile() gives. For previews of a tile (tile_preview.c). Returns the card; *title_out the title label. */
+lv_obj_t * home_tile_card(lv_obj_t * parent, int w, int h, uint32_t accent, const char * title, lv_obj_t ** title_out);
+
 #endif

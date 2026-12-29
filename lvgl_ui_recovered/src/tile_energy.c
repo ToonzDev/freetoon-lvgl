@@ -265,6 +265,19 @@ void et_slot_app(void) {
     if (lbl_energy_gas) ui_obj_align(lbl_energy_gas, LV_ALIGN_BOTTOM_MID, 0, -10);
 }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); w x h is the size the tile will have.
+ * Leaves the home tile's widgets and numbers alone. */
+void et_tile_preview(lv_obj_t * t, lv_obj_t * title, int w, int h) {
+    lv_obj_t * s_tile = tile, * s_w = lbl_energy_w, * s_gas = lbl_energy_gas, * s_today = lbl_energy_today,
+             * s_tot = lbl_energy_tot, * s_title = lbl_title, * s_nilm = lbl_nilm_event, * s_chart = chart;
+    int s_y = g_energy_w_y, s_h = g_energy_w_h, s_nb = g_no_bars;
+    et_tile_build(t, title, w, h, NULL, NULL);
+    et_tile_update(0);
+    tile = s_tile; lbl_energy_w = s_w; lbl_energy_gas = s_gas; lbl_energy_today = s_today;
+    lbl_energy_tot = s_tot; lbl_title = s_title; lbl_nilm_event = s_nilm; chart = s_chart;
+    g_energy_w_y = s_y; g_energy_w_h = s_h; g_no_bars = s_nb;
+}
+
 void et_tile_forget(void) {
     tile = lbl_title = lbl_energy_w = lbl_energy_gas = lbl_energy_today = lbl_energy_tot = lbl_nilm_event = chart = NULL;
 }

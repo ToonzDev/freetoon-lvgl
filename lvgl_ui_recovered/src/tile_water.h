@@ -15,6 +15,7 @@ void wt_tile_build(lv_obj_t * tile, lv_obj_t ** main_out, lv_obj_t ** sub_out);
 /* From the home refresh. slot_active: an app or another tile type is bound to this slot,
  * then the value labels are left alone (the spinner still follows the flow, as before). */
 void wt_tile_update(int slot_active);
+void wt_tile_preview(lv_obj_t * tile);   /* a picture of the tile for the add window; leaves the home tile alone */
 void wt_tile_forget(void);      /* home screen torn down */
 
 #endif

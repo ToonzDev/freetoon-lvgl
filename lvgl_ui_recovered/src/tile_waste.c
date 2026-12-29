@@ -177,6 +177,18 @@ void wst_tile_update(void) {
     }
 }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c): builds the tile on `t` and fills it with
+ * the real pickups, then puts the home tile's own widget pointers back. Same drawing as the home screen, no copy. */
+void wst_tile_preview(lv_obj_t * t, lv_obj_t * title) {
+    lv_obj_t * s_tile = tile, * s_none = lbl_none;
+    lv_obj_t * s_icon[WST_ROWS], * s_when[WST_ROWS], * s_type[WST_ROWS];
+    for (int r = 0; r < WST_ROWS; r++) { s_icon[r] = row_icon[r]; s_when[r] = row_when[r]; s_type[r] = row_type[r]; }
+    wst_tile_build(t, title);
+    wst_tile_update();
+    tile = s_tile; lbl_none = s_none;
+    for (int r = 0; r < WST_ROWS; r++) { row_icon[r] = s_icon[r]; row_when[r] = s_when[r]; row_type[r] = s_type[r]; }
+}
+
 void wst_tile_forget(void) {
     tile = NULL;
     lbl_none = NULL;

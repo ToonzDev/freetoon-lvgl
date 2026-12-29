@@ -24,6 +24,7 @@
 #include "theme.h"
 #include "i18n.h"
 #include "ui_page.h"
+#include "ui_tile_add.h"
 #include "ui_style.h"
 #include "layout_edit_ui.h"
 #include "layout_move.h"
@@ -53,7 +54,6 @@ static le_grid_t G;   /* grid origin and cell size, px */
 #define CELL_H G.ch
 
 static lv_obj_t * modal;
-static lv_obj_t * chooser;      /* the "+ Tegel" size/type palette, when open */
 static lv_obj_t * rects[LAYOUT_MAX_TILES];
 static layout_t   edit;
 static int        sel = -1;
@@ -128,7 +128,6 @@ static const char * tile_label(int i) {
     }
     return layout_type_name(t->type);
 }
-static int        replace_idx = -1;
 static int        edit_page = 0;   /* which page the editor is currently editing */
 #define MODE_MOVE   LE_MODE_MOVE
 #define MODE_RESIZE LE_MODE_RESIZE
@@ -149,19 +148,6 @@ static void build_canvas_rects(void);   /* fwd */
 static void on_copy_p2(lv_event_t * e);  /* fwd */
 static void ed_msg(const char * text);   /* fwd: one line under the title */
 
-/* insert-palette size presets (grid units) */
-/* 0 x 0 = "Passend": every type is offered and gets its own size at a free spot (do_insert_fit). */
-static const struct { const char * name; const char * name_en; int w, h; } SIZES[] = {
-    { "Passend\nautomatisch", "Fit\nautomatic", 0, 0 },
-    { "Klein\n3x2",  "Small\n3x2",  3, 2 },
-    { "Half\n6x2",   "Half\n6x2",   6, 2 },
-    { "Groot\n6x4",  "Large\n6x4",  6, 4 },
-    { "Breed\n12x2", "Wide\n12x2", 12, 2 },
-};
-#define N_SIZES ((int)(sizeof SIZES / sizeof SIZES[0]))
-static int        pick_w = 0, pick_h = 0;   /* currently-selected insert size (0 x 0: Passend) */
-static lv_obj_t * size_btns[N_SIZES];
-static lv_obj_t * type_grid;                 /* palette's type-button container */
 static lv_obj_t * preset_mgr;                /* "Indelingen" preset-manager modal */
 static lv_obj_t * preset_list;               /* scrollable list inside preset_mgr */
 static lv_obj_t * name_modal;                /* keyboard modal for "Opslaan als…" */
@@ -181,16 +167,6 @@ static const int PALETTE[] = {
 #define N_PALETTE ((int)(sizeof PALETTE / sizeof PALETTE[0]))
 static const int PALETTE_P2[] = { LT_SLOT, LT_RAINFALL, LT_ENERGYFLOW };
 #define N_PALETTE_P2 ((int)(sizeof PALETTE_P2 / sizeof PALETTE_P2[0]))
-
-static const uint32_t TYPE_COL[LT_COUNT] = {
-    [LT_CLOCK]=0x2a4466, [LT_THERMOSTAT]=0x335577, [LT_FORECAST]=0x4488aa, [LT_RAINFALL]=0x3a77aa, [LT_NEWS_TICKER]=0x666688,
-    [LT_NEWS_SUMMARY]=0x6666aa, [LT_CALENDAR]=0x4477cc, [LT_ENERGY]=0xaa77ff,
-    [LT_WATER]=0x44aaff, [LT_VENT]=0x66bbdd, [LT_FAMILY]=0xff8866,
-    [LT_WASTE]=0x88dd66, [LT_LIGHTS]=UI_TILE_LIGHTS, [LT_SLOT]=0x778899,
-    [LT_SONOS]=0x2077a0, [LT_SMARTPLUG]=0x3fbf7f, [LT_CLIMATE]=0x4fb3a9, [LT_CLOCKSTUDIO]=0x5577cc,
-    [LT_HOMEY_FLOWS]=UI_TILE_FLOWS, [LT_THERMO_DIAL]=0x3b6fb0, [LT_WIFIQR]=0x2f8f6f, [LT_RADAR]=0x3a77aa, [LT_CAMERA]=0x7a5c9e,
-    [LT_WEATHER_NOW]=0x4488aa, [LT_PINNED]=0x4a6fa5, [LT_ENERGYFLOW]=0xc9a227,
-};
 
 static void place_rect(int i);
 static void create_rect(int i);
@@ -437,6 +413,14 @@ static void fx_draw(lv_event_t * e) {
 
 /* ---- insert palette ("+ Tegel") --------------------------------------- */
 
+/* The place the "Tegel toevoegen" window chose (-1: the first free one). */
+static int ins_pc = -1, ins_pr = -1;
+static int pick_cell(int idx, int w, int h, int * c, int * r) {
+    if (ins_pc >= 0 && ins_pr >= 0 && ins_pc + w <= LAYOUT_COLS && ins_pr + h <= LAYOUT_ROWS &&
+        !would_overlap(idx, ins_pc, ins_pr, w, h)) { *c = ins_pc; *r = ins_pr; return 1; }
+    return find_free_cell(idx, w, h, c, r);
+}
+
 /* Insert a tile of `type` at the picked size: drop it in the first free hole;
  * if the grid is full, place it top-left and push the rest down (re-pack). */
 static void do_insert(int type, int w, int h) {
@@ -451,7 +435,7 @@ static void do_insert(int type, int w, int h) {
             s.tiles[k].w = w;
             s.tiles[k].h = h;
             s.tiles[k].visible = 1;
-            if (find_free_cell(k, w, h, &c, &r)) {
+            if (pick_cell(k, w, h, &c, &r)) {
                 s.tiles[k].col = c;
                 s.tiles[k].row = r;
             } else {
@@ -474,7 +458,7 @@ static void do_insert(int type, int w, int h) {
     int c, r;
     g_bind[i][0] = 0;                          /* a new tile: no app (on_app_pick sets one) */
     rot_set(i, NULL);
-    if (find_free_cell(-1, w, h, &c, &r)) {
+    if (pick_cell(-1, w, h, &c, &r)) {
         edit.tiles[i] = (layout_tile_t){ .type = type, .page = edit_page, .col = c, .row = r,
                                          .w = w, .h = h, .visible = 1, .slot = -1 };
         edit.count++;
@@ -493,261 +477,82 @@ static void do_insert(int type, int w, int h) {
     select_tile(i);
 }
 
-/* "Passend": the usual size (3x2) or what the type needs if that is more (Energiestroom 3x3,
- * Weer 4x2), at the first free place. No free place that size: the type's smallest size.
- * Not even that: as a fixed size, the other tiles move up for it (or "no room"). */
-static void do_insert_fit(int type) {
-    int mw, mh, c, r;
-    layout_type_min(type, &mw, &mh);
-    if (mw < 1) mw = 1;
-    if (mh < 1) mh = 1;
-    int w = mw > 3 ? mw : 3, h = mh > 2 ? mh : 2;
-    if (find_free_cell(-1, w, h, &c, &r)) { do_insert(type, w, h); return; }
-    do_insert(type, mw, mh);
-}
-
-static void close_chooser(void) {
-    replace_idx = -1;
-    if (chooser) { lv_obj_del(chooser); chooser = NULL; type_grid = NULL; }
-}
-
-static void on_type_pick(lv_event_t * e);   /* fwd */
-static void on_app_pick(lv_event_t * e);    /* fwd */
-static char g_pick_ids[MAX_INSTALLED_INTEGRATIONS][INTEG_ID_MAX + 8];   /* the app buttons' ids */
-static int  g_pick_n;
-
-/* (Re)fill the palette's type list with the types that aren't already placed
- * AND whose content fits the currently-picked size (pick_w x pick_h). */
-static void populate_types(void) {
-    if (!type_grid) return;
-    lv_obj_clean(type_grid);
-    int added = 0;
-    int cur_w = (replace_idx >= 0) ? edit.tiles[replace_idx].w : pick_w;
-    int cur_h = (replace_idx >= 0) ? edit.tiles[replace_idx].h : pick_h;
-    const int * pal = edit_page >= 1 ? PALETTE_P2 : PALETTE;
-    int npal = edit_page >= 1 ? N_PALETTE_P2 : N_PALETTE;
-    int slots_here = 0;                      /* visible slot tiles on this page */
+/* The "Tegel toevoegen" window (ui_tile_add.c). It asks whether a type may be offered and calls le_pick() once.
+ * `ud` is the index of the tile whose type is being changed, plus 1 (0: a new tile). */
+static int slots_state(int skip, int * here, int * max) {
+    int n = 0;
     for (int k = 0; k < edit.count; k++)
-        if (edit.tiles[k].type == LT_SLOT && edit.tiles[k].visible &&
-            edit.tiles[k].page == edit_page && k != replace_idx) slots_here++;
-    int slots_max = edit_page == 0 ? TILE_SLOT_HOME_N : edit_page == 1 ? TILE_SLOT_P1_N : TILE_SLOT_P3_N;
-    /* A-Z by the name shown (in the current language), so a type such as
-     * "Thermostaat (rond)" is found next to "Thermostaat" instead of far down
-     * an unsorted list that needs scrolling. */
-    int sorted[N_PALETTE];
-    for (int p = 0; p < npal; p++) {
-        int k = p;
-        while (k > 0 && strcasecmp(layout_type_name(sorted[k - 1]), layout_type_name(pal[p])) > 0) {
-            sorted[k] = sorted[k - 1];
-            k--;
-        }
-        sorted[k] = pal[p];
-    }
-    for (int p = 0; p < npal; p++) {
-        int type = sorted[p];
-        int visible_any = 0;       /* every type but the slot is ONE object on the home screen */
-        int hidden_on_page = 0;
-        for (int k = 0; k < edit.count; k++) {
-            if (replace_idx >= 0 && k == replace_idx) continue;
-            if (edit.tiles[k].type != type) continue;
-            if (edit.tiles[k].visible) visible_any = 1;
-            else if (edit.tiles[k].page == edit_page) hidden_on_page = 1;
-        }
-        if (visible_any && type != LT_SLOT) continue;
-        if (type == LT_SLOT && slots_here >= slots_max) continue;   /* home 4, pages 2 and 3 12 each */
-
-        int mw, mh; layout_type_min(type, &mw, &mh);
-        if (cur_w && (cur_w < mw || cur_h < mh)) continue;   /* too small for this content (Passend: every type) */
-        lv_obj_t * b = lv_btn_create(type_grid);
-        lv_obj_set_size(b, SCR_W * 72 / 100 / 3 - 18, 52);
-        lv_obj_set_style_bg_color(b, lv_color_hex(TYPE_COL[type % LT_COUNT]), 0);
-        lv_obj_add_event_cb(b, on_type_pick, LV_EVENT_CLICKED, (void *)(intptr_t)type);
-        lv_obj_t * l = lv_label_create(b);
-        if (hidden_on_page) {
-            lv_label_set_text_fmt(l, "%s  %s", layout_type_name(type), tr("(verborgen)", "(hidden)"));
-        } else {
-            lv_label_set_text(l, layout_type_name(type));
-        }
-        lv_obj_set_style_text_color(l, lv_color_hex(0x0a121e), 0);
-        lv_obj_center(l);
-        added++;
-    }
-    /* #57: the installed Marketplace apps, by name, as a ready-bound Integratie tile, wherever
-     * an Integratie tile may be added (room for another slot on this page, size fits). */
-    g_pick_n = 0;
-    int slot_ok = slots_here < slots_max;
-    for (int p = 0; p < npal && slot_ok; p++) if (pal[p] == LT_SLOT) slot_ok = 2;
-    int smw, smh; layout_type_min(LT_SLOT, &smw, &smh);
-    if (slot_ok == 2 && (!cur_w || (cur_w >= smw && cur_h >= smh))) {
-        int order[MAX_INSTALLED_INTEGRATIONS];
-        int ni = tile_slots_integration_sorted(order, MAX_INSTALLED_INTEGRATIONS);
-        for (int k = 0; k < ni && g_pick_n < MAX_INSTALLED_INTEGRATIONS; k++) {
-            const integration_meta_t * m = tile_slots_integration_at(order[k]);
-            if (!m || !m->id[0]) continue;
-            if (g_pick_n == 0) {
-                /* The apps as a group of their own under the A-Z types, with a heading
-                 * on a line of its own (full width breaks the wrapping row). */
-                lv_obj_t * h = lv_label_create(type_grid);
-                lv_obj_set_width(h, LV_PCT(100));
-                lv_label_set_text(h, tr("Marketplace-apps", "Marketplace apps"));
-                lv_obj_set_style_text_color(h, lv_color_hex(0xccddee), 0);
-                lv_obj_set_style_pad_top(h, added ? 8 : 0, 0);
-            }
-            snprintf(g_pick_ids[g_pick_n], sizeof g_pick_ids[0], "%s", m->id);
-            lv_obj_t * b = lv_btn_create(type_grid);
-            lv_obj_set_size(b, SCR_W * 72 / 100 / 3 - 18, 52);
-            lv_obj_set_style_bg_color(b, lv_color_hex(TYPE_COL[LT_SLOT]), 0);
-            lv_obj_add_event_cb(b, on_app_pick, LV_EVENT_CLICKED, (void *)(intptr_t)g_pick_n);
-            lv_obj_t * l = lv_label_create(b);
-            lv_label_set_text(l, tile_slots_integration_name(m));
-            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-            lv_obj_set_width(l, SCR_W * 72 / 100 / 3 - 30);
-            lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-            lv_obj_set_style_text_color(l, lv_color_hex(0x0a121e), 0);
-            lv_obj_center(l);
-            g_pick_n++;
-            added++;
-        }
-    }
-    if (!added) {
-        lv_obj_t * l = lv_label_create(type_grid);
-        lv_label_set_text(l, tr("Geen types passen in deze grootte", "No types fit this size"));
-        lv_obj_set_style_text_color(l, lv_color_hex(0xccddee), 0);
-    }
+        if (edit.tiles[k].type == LT_SLOT && edit.tiles[k].visible && edit.tiles[k].page == edit_page && k != skip) n++;
+    int m = edit_page == 0 ? TILE_SLOT_HOME_N : edit_page == 1 ? TILE_SLOT_P1_N : TILE_SLOT_P3_N;
+    if (here) *here = n;
+    if (max) *max = m;
+    return n < m;
 }
 
-static void on_size_pick(lv_event_t * e) {
-    int s = (int)(intptr_t)lv_event_get_user_data(e);
-    pick_w = SIZES[s].w; pick_h = SIZES[s].h;
-    for (int k = 0; k < N_SIZES; k++)
-        lv_obj_set_style_border_width(size_btns[k], k == s ? 3 : 0, 0);
-    populate_types();   /* the eligible type list depends on the picked size */
+static int le_offer(int type, void * ud) {
+    int skip = (int)(intptr_t)ud - 1;
+    int visible_any = 0, hidden_on_page = 0;           /* every type but the slot is ONE object on the home screen */
+    for (int k = 0; k < edit.count; k++) {
+        if (k == skip || edit.tiles[k].type != type) continue;
+        if (edit.tiles[k].visible) visible_any = 1;
+        else if (edit.tiles[k].page == edit_page) hidden_on_page = 1;
+    }
+    if (visible_any && type != LT_SLOT) return 0;
+    if (type == LT_SLOT && !slots_state(skip, NULL, NULL)) return 0;   /* home 4, pages 2 and 3 12 each */
+    return hidden_on_page ? 2 : 1;
 }
-static void on_type_pick(lv_event_t * e) {
-    int type = (int)(intptr_t)lv_event_get_user_data(e);
-    if (replace_idx >= 0 && replace_idx < edit.count) {
-        int i = replace_idx;
-        close_chooser();
-        edit.tiles[i].type = type;
-        g_bind[i][0] = 0;                      /* an empty Integratie tile, or no slot at all */
-        rot_set(i, NULL);
+
+static void le_pick(int type, int w, int h, int col, int row, const char * app, void * ud) {
+    int rep = (int)(intptr_t)ud - 1;
+    if (rep >= 0 && rep < edit.count) {                 /* "Type wijzigen": the selected tile becomes this type */
+        edit.tiles[rep].type = type;
+        if (app) snprintf(g_bind[rep], sizeof g_bind[rep], "%s", app);
+        else { g_bind[rep][0] = 0; rot_set(rep, NULL); }  /* an empty Integratie tile, or no slot at all */
         build_canvas_rects();
-        select_tile(i);
+        select_tile(rep);
         return;
     }
-    close_chooser();
-    if (!pick_w) do_insert_fit(type); else do_insert(type, pick_w, pick_h);
-}
-/* #57: an app from "+ Tegel": an Integratie tile already bound to it (or, when changing the
- * type of the selected tile, that tile becomes one). */
-static void on_app_pick(lv_event_t * e) {
-    int k = (int)(intptr_t)lv_event_get_user_data(e);
-    if (k < 0 || k >= g_pick_n) return;
-    char id[INTEG_ID_MAX + 8];
-    snprintf(id, sizeof id, "%s", g_pick_ids[k]);
-    if (replace_idx >= 0 && replace_idx < edit.count) {
-        int i = replace_idx;
-        close_chooser();
-        edit.tiles[i].type = LT_SLOT;
-        snprintf(g_bind[i], sizeof g_bind[i], "%s", id);
-        build_canvas_rects();
-        select_tile(i);
-        return;
-    }
-    close_chooser();
-    select_tile(-1);                           /* after the insert, the selection is the new tile */
-    if (!pick_w) do_insert_fit(LT_SLOT); else do_insert(LT_SLOT, pick_w, pick_h);
-    if (sel >= 0 && sel < edit.count && edit.tiles[sel].type == LT_SLOT) {
+    select_tile(-1);                                    /* after the insert, the selection is the new tile */
+    ins_pc = col; ins_pr = row;
+    do_insert(type, w, h);
+    ins_pc = ins_pr = -1;
+    if (app && sel >= 0 && sel < edit.count && edit.tiles[sel].type == LT_SLOT) {
         int i = sel;
-        snprintf(g_bind[i], sizeof g_bind[i], "%s", id);
-        build_canvas_rects();                  /* the label shows the app now */
+        snprintf(g_bind[i], sizeof g_bind[i], "%s", app);
+        build_canvas_rects();                           /* the label shows the app now */
         select_tile(i);
     }
 }
-static void on_chooser_close(lv_event_t * e) { (void)e; close_chooser(); }
 
 static void on_add(lv_event_t * e);   /* fwd */
 /* "Type wijzigen": the list of types for the selected tile, at its size (an Integratie tile on page 2
- * can become Energiestroom). The button was lost with the editor rework (#108); the list and its
- * handling (replace_idx) were still there. */
+ * can become Energiestroom). */
+static int g_change_idx = -1;
 static void on_change_type(lv_event_t * e) {
     (void)e;
-    if (sel < 0 || sel >= edit.count || chooser) return;
-    replace_idx = sel;
+    if (sel < 0 || sel >= edit.count || ui_tile_add_is_open()) return;
+    g_change_idx = sel;
     on_add(NULL);
 }
 
 static void on_add(lv_event_t * e) {
     (void)e;
-    if (chooser) return;
-    if (replace_idx < 0 && edit.count >= LAYOUT_MAX_TILES) { ed_msg(tr("Maximum bereikt", "Maximum reached")); return; }
-
-    chooser = lv_obj_create(modal);
-    lv_obj_set_size(chooser, SCR_W * 72 / 100, SCR_H * 84 / 100);
-    lv_obj_center(chooser);
-    lv_obj_set_style_bg_color(chooser, lv_color_hex(0x16263a), 0);
-    lv_obj_set_style_border_color(chooser, lv_color_hex(0x33506e), 0);
-    lv_obj_set_style_border_width(chooser, 2, 0);
-    lv_obj_set_style_radius(chooser, 12, 0);
-    lv_obj_set_style_pad_all(chooser, 12, 0);
-    lv_obj_set_flex_flow(chooser, LV_FLEX_FLOW_COLUMN);
-
-    lv_obj_t * title = lv_label_create(chooser);
-    if (replace_idx >= 0)
-        lv_label_set_text(title, tr("Kies nieuw type voor de geselecteerde tegel", "Pick new type for selected tile"));
-    else
-        lv_label_set_text(title, tr("Tegel toevoegen  -  kies een type", "Add tile  -  pick a type"));
-    lv_obj_set_style_text_color(title, lv_color_hex(0xeaf2ff), 0);
-    lv_obj_set_style_text_font(title, SF(14), 0);
-
-    /* size row (only when adding, not when replacing type) */
-    if (replace_idx < 0) {
-        pick_w = 0; pick_h = 0;                 /* Passend */
-        lv_obj_t * srow = lv_obj_create(chooser);
-        lv_obj_set_width(srow, LV_PCT(100));
-        lv_obj_set_height(srow, 70);
-        lv_obj_set_style_bg_opa(srow, 0, 0);
-        lv_obj_set_style_border_width(srow, 0, 0);
-        lv_obj_set_style_pad_all(srow, 2, 0);
-        lv_obj_clear_flag(srow, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_flex_flow(srow, LV_FLEX_FLOW_ROW);
-        for (int s = 0; s < N_SIZES; s++) {
-            lv_obj_t * b = lv_btn_create(srow);
-            size_btns[s] = b;
-            lv_obj_set_flex_grow(b, 1);
-            lv_obj_set_height(b, 58);
-            lv_obj_set_style_bg_color(b, lv_color_hex(0x2a4060), 0);
-            lv_obj_set_style_border_color(b, lv_color_hex(0xffffff), 0);
-            lv_obj_set_style_border_width(b, (SIZES[s].w == pick_w && SIZES[s].h == pick_h) ? 3 : 0, 0);
-            lv_obj_add_event_cb(b, on_size_pick, LV_EVENT_CLICKED, (void *)(intptr_t)s);
-            lv_obj_t * l = lv_label_create(b);
-            lv_label_set_text(l, tr(SIZES[s].name, SIZES[s].name_en));
-            lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-            lv_obj_center(l);
-        }
-    }
-
-    /* type grid (wraps; scrolls if it overflows) — filled by populate_types(),
-     * which re-runs whenever the picked size changes. */
-    type_grid = lv_obj_create(chooser);
-    lv_obj_set_width(type_grid, LV_PCT(100));
-    lv_obj_set_flex_grow(type_grid, 1);
-    lv_obj_set_style_bg_opa(type_grid, 0, 0);
-    lv_obj_set_style_border_width(type_grid, 0, 0);
-    lv_obj_set_style_pad_all(type_grid, 2, 0);
-    lv_obj_set_flex_flow(type_grid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_scrollbar_mode(type_grid, LV_SCROLLBAR_MODE_AUTO); /* a bar whenever the list is longer than the window */
-    lv_obj_set_scroll_dir(type_grid, LV_DIR_VER);                 /* up and down only: no empty sideways bar */
-    populate_types();
-
-    lv_obj_t * close = lv_btn_create(chooser);
-    lv_obj_set_width(close, LV_PCT(100));
-    lv_obj_set_height(close, 46);
-    lv_obj_set_style_bg_color(close, lv_color_hex(0x444444), 0);
-    lv_obj_add_event_cb(close, on_chooser_close, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * cl = lv_label_create(close);
-    lv_label_set_text(cl, tr("Annuleer", "Cancel"));
-    lv_obj_center(cl);
+    if (ui_tile_add_is_open()) return;
+    int rep = g_change_idx;
+    g_change_idx = -1;
+    if (rep < 0 && edit.count >= LAYOUT_MAX_TILES) { ed_msg(tr("Maximum bereikt", "Maximum reached")); return; }
+    const int * pal = edit_page >= 1 ? PALETTE_P2 : PALETTE;
+    int npal = edit_page >= 1 ? N_PALETTE_P2 : N_PALETTE;
+    int slot_in_pal = 0;
+    for (int p = 0; p < npal; p++) if (pal[p] == LT_SLOT) slot_in_pal = 1;
+    ui_tile_add_cfg_t cfg = {
+        .page = edit_page, .replace = rep >= 0,
+        .cur_w = rep >= 0 ? edit.tiles[rep].w : 0, .cur_h = rep >= 0 ? edit.tiles[rep].h : 0,
+        .tiles = edit.tiles, .n_tiles = edit.count, .palette = pal, .n_palette = npal,
+        .offer = le_offer, .slot_ok = slot_in_pal && slots_state(rep, NULL, NULL),
+        .pick = le_pick, .ud = (void *)(intptr_t)(rep + 1),
+    };
+    ui_tile_add_open(&cfg);
 }
 
 /* Remove tile `i` entirely (not just hide it): frees its grid cell AND its type,
@@ -1061,11 +866,9 @@ static void destroy_ui(void) {
     /* Close the editor and return to the screen underneath. Deleting `modal` also frees every
      * open sub-modal and button (they are its children); NULL the static handles too so a stale
      * pointer can't block a later re-open or get dereferenced after free. */
-    close_chooser();
+    ui_tile_add_close();
     if (modal) { lv_obj_del(modal); modal = NULL; }
     for (int i = 0; i < LAYOUT_MAX_TILES; i++) rects[i] = NULL;
-    for (int i = 0; i < N_SIZES; i++) size_btns[i] = NULL;
-    chooser = type_grid = NULL;
     preset_mgr = preset_list = NULL;
     name_modal = name_ta = NULL;
     close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; type_btn = NULL;
@@ -1234,14 +1037,13 @@ lv_obj_t * screen_layout_editor_create(void) {
 
 static void show_impl(int keep) {
     if (modal) lv_obj_del(modal);
-    modal = NULL; chooser = NULL; type_grid = NULL; sel = -1;
+    modal = NULL; sel = -1;
     for (int i = 0; i < LAYOUT_MAX_TILES; i++) rects[i] = NULL;
-    for (int i = 0; i < N_SIZES; i++) size_btns[i] = NULL;
     preset_mgr = NULL; preset_list = NULL; name_modal = NULL; name_ta = NULL;
     close_modal = NULL; fx = NULL; save_btn = NULL; del_btn = NULL; type_btn = NULL; n_ctl = 0;
     mode_btn[0] = mode_btn[1] = NULL;
     for (int i = 0; i < LAYOUT_PAGES + 1; i++) tab_btn[i] = NULL;
-    edit_page = 0; replace_idx = -1;
+    edit_page = 0; g_change_idx = -1;
     /* Working copy; ensure we have something to edit. */
     if (!(keep && have_copy)) {
         if (g_layout.count == 0) layout_reset_default();
@@ -1334,10 +1136,15 @@ int screen_layout_editor_sim_type(int i) { return modal && i >= 0 && i < edit.co
 void screen_layout_editor_sim_add(void) { if (modal) on_add(NULL); }
 /* For the simulator: pick a type in the open "+ Tegel" list (as a tap on its button). */
 void screen_layout_editor_sim_pick(int type) {
-    if (!chooser) return;
-    lv_event_t e;
-    lv_memset_00(&e, sizeof e);
-    e.user_data = (void *)(intptr_t)type;
-    on_type_pick(&e);
+    if (!ui_tile_add_is_open()) return;
+    for (int tab = 0; tab < 5; tab++) {                  /* find the tile in the tabs, tap it and, when it has more sizes, Toevoegen */
+        ui_tile_add_sim_tab(tab);
+        for (int i = 0; i < ui_tile_add_sim_items(); i++) {
+            if (ui_tile_add_sim_item_type(i) != type) continue;
+            lv_event_send(ui_tile_add_sim_item(i), LV_EVENT_CLICKED, NULL);
+            if (ui_tile_add_is_open() && ui_tile_add_sim_step() == 2) lv_event_send(ui_tile_add_sim_add(), LV_EVENT_CLICKED, NULL);
+            return;
+        }
+    }
 }
 #endif
