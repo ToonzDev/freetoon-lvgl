@@ -235,9 +235,10 @@ int energy_check_after_switch(lv_obj_t * parent, const energy_switch_t * s) {
         lv_obj_t * card = energy_popup(parent, 720, 380, tr("Grafiek laten aansluiten?", "Join the chart?"));
         label(card, 24, 56, 672, tr("De tellers van de twee meters verschillen. Zonder aansluiten springt de grafiek.",
                                     "The counters of the two meters differ. Without joining, the chart jumps."), THEME_TEXT_DIM, 14);
-        lv_obj_t * h = label(card, 330, 104, 170, g_sw_old, THEME_TEXT_DIM, 14);
+        /* the column heads: one line each, also for "Toon-meteradapter" (font 12, a head may be 200 wide, they are right-aligned) */
+        lv_obj_t * h = label(card, 300, 106, 200, g_sw_old, THEME_TEXT_DIM, 12);
         lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_RIGHT, 0);
-        h = label(card, 506, 104, 170, g_sw_new, THEME_TEXT_DIM, 14);
+        h = label(card, 476, 106, 200, g_sw_new, THEME_TEXT_DIM, 12);
         lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_RIGHT, 0);
         int y = 128;
         if (s->moved_elec) { row(card, y, tr("Meterstand stroom", "Electricity reading"), s->old_t1 + s->old_t2, s->new_t1 + s->new_t2, "kWh", 0, je == 1); y += 30; }

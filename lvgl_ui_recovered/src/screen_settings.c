@@ -696,8 +696,6 @@ static void fill_group(int g) {
         tile(tr("Weekschema", "Schedule"),   tr("programma thermostaat", "thermostat program"),         open_program_screen);
         tile(tr("Ketel", "Boiler"),          tr("verbinding & aansturing", "connection & control"),     open_ketel_modal);
         sec("Aansluitingen", "Connections");
-        tile(tr("Aansluitingen", "Connections"), tr("meteradapters", "meter adapters"),                 open_connections_modal);
-        sec("Energie", "Energy");
         {   /* the caption in orange while the night check found a jump in a chart (energy_check.c) */
             int warn = 0;
             const char * cap = settings_meters_caption(&warn);
@@ -707,6 +705,7 @@ static void fill_group(int g) {
                 lv_obj_set_style_text_color(lv_obj_get_child(t, 1), lv_color_hex(UI_AMBER), 0);
             }
         }
+        sec("Energie", "Energy");
         tile(tr("Energie", "Energy"),        tr("grafieken & verbruik", "charts & usage"),              open_energy_stats);
         tile(tr("Temperatuurlog", "Temperature log"), tr("24-uurs grafiek", "24-hour chart"),           open_templogger);
         break;

@@ -569,7 +569,7 @@ static int zw_is_repeater(const zw_dev_t * d) {
 }
 static const char * zw_kind(const zw_dev_t * d) {
     if (d->node_id == 1)  return tr("Controller", "Controller");
-    if (zw_is_meter(d))   return tr("Meteradapter", "Meter adapter");
+    if (zw_is_meter(d))   return tr("Toon-meteradapter", "Toon meter adapter");
     if (zw_is_repeater(d)) return "Repeater";
     if (d->is_switch)     return tr("Stekker", "Plug");
     return d->type;
@@ -579,7 +579,7 @@ static const char * zw_kind(const zw_dev_t * d) {
 /* Popups: one at a time, on the page (the X of the page still closes it) */
 /* ===================================================================== */
 typedef enum { DK_NONE = 0, DK_ADD, DK_REP, DK_DEL_ASK, DK_DEL_WAIT, DK_DEL_FAIL,
-               DK_IMP_ASK, DK_IMP_BUSY, DK_TEST_ASK, DK_TEST_BUSY, DK_TEST_DONE } dk_t;
+               DK_IMP_ASK, DK_IMP_BUSY, DK_TEST_ASK, DK_TEST_BUSY, DK_TEST_DONE, DK_METER } dk_t;
 static dk_t       g_dk = DK_NONE;
 static lv_obj_t * g_dlg = NULL;         /* the backdrop */
 static lv_obj_t * g_dlg_body = NULL;
@@ -589,11 +589,18 @@ static char       g_del_name[64] = "";
 static const char * g_del_the = "";   /* "de stekker" / "het apparaat" (the plug / the device) */
 static char       g_test_msg[256] = "";
 
+/* STYLEGUIDE 9.5 "Status in a popup": set before dlg_open(), a dot and one coloured line under the title */
+static const char * g_dlg_st = NULL;
+static uint32_t     g_dlg_st_col = 0;
+static void dlg_status(const char * text, uint32_t col) { g_dlg_st = text; g_dlg_st_col = col; }
+
 static void dlg_close(void) {
     if (g_dlg) { lv_obj_t * d = g_dlg; g_dlg = NULL; g_dlg_body = NULL; g_dlg_bar = NULL; lv_obj_del(d); }
     g_dk = DK_NONE;
 }
 static void on_dlg_close(lv_event_t * e) { (void)e; dlg_close(); }
+void open_meters_modal(lv_event_t * e);
+static void on_to_meters(lv_event_t * e) { (void)e; dlg_close(); open_meters_modal(NULL); }
 
 /* A popup with a title, a text and one or two buttons (the left one neutral, the right one `rcol`). With one button
  * (right == NULL) it stands in the middle. `bar` adds a progress bar under the text. */
@@ -612,7 +619,9 @@ static void dlg_open(dk_t kind, const char * title, const char * body, const cha
     ui_page_raise_header(scr_root);                      /* the X of the page still closes it */
     g_dlg = bd;
     lv_obj_t * dlg = lv_obj_create(bd);
-    lv_obj_set_size(dlg, SX(600), SY(bar ? 300 : 280));
+    const char * st = g_dlg_st; uint32_t st_col = g_dlg_st_col;
+    g_dlg_st = NULL;
+    lv_obj_set_size(dlg, SX(600), SY(bar ? 300 : st ? 300 : 280));
     lv_obj_center(dlg);
     lv_obj_set_style_bg_color(dlg, lv_color_hex(THEME_ROW_BG), 0);
     lv_obj_set_style_border_color(dlg, lv_color_hex(THEME_ACCENT_BLUE), 0);
@@ -633,8 +642,22 @@ static void dlg_open(dk_t kind, const char * title, const char * body, const cha
     lv_obj_set_width(b, SX(552));
     lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
     lv_label_set_text(b, body);
-    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(24), SY(64));
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(24), SY(st ? 100 : 64));
     g_dlg_body = b;
+    if (st) {
+        lv_obj_t * dot = lv_obj_create(dlg);
+        lv_obj_remove_style_all(dot);
+        lv_obj_set_size(dot, 12, 12);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(dot, lv_color_hex(st_col), 0);
+        lv_obj_align(dot, LV_ALIGN_TOP_LEFT, SX(24), SY(70));
+        lv_obj_t * sl = lv_label_create(dlg);
+        lv_obj_set_style_text_font(sl, SF(18), 0);
+        lv_obj_set_style_text_color(sl, lv_color_hex(st_col), 0);
+        lv_label_set_text(sl, st);
+        lv_obj_align(sl, LV_ALIGN_TOP_LEFT, SX(46), SY(64));
+    }
     if (bar) {
         lv_obj_t * br = lv_bar_create(dlg);
         lv_obj_set_size(br, SX(552), SY(10));
@@ -930,11 +953,12 @@ static void on_force(lv_event_t * e) {
 static void del_fail_open(int stopped) {
     char title[96], buf[512];
     snprintf(title, sizeof title, tr("%s verwijderen", "Remove %s"), g_del_name);
+    if (!stopped) dlg_status(tr("Niet gelukt", "Failed"), UI_BAD);
     snprintf(buf, sizeof buf, tr("%s Probeer het opnieuw, of verwijder geforceerd.\n"
                                  "Geforceerd: de Toon vergeet %s direct. Reset daarna zelf met de knop erop, anders is opnieuw koppelen niet mogelijk.",
                                  "%s Try again, or remove by force.\n"
                                  "By force: the Toon forgets %s at once. Then reset it yourself with the button on it, or it cannot be paired again."),
-             stopped ? tr("Je bent gestopt met wachten.", "You stopped waiting.") : tr("Het ontkoppelen is niet gelukt.", "Unpairing did not work."),
+             stopped ? tr("Je bent gestopt met wachten.", "You stopped waiting.") : "",
              g_del_the);
     dlg_open(DK_DEL_FAIL, title, buf, tr("Laat staan", "Keep it"), NULL, tr("Forceer verwijderen", "Remove by force"), UI_BAD_BG, on_force, 0);
 }
@@ -1052,7 +1076,8 @@ static lv_obj_t * rbtn(lv_obj_t * row, const char * txt, uint32_t col, int w, lv
     return b;
 }
 
-static void open_meteradapters(lv_event_t * e) { (void)e; ui_push(screen_meteradapters_create()); }
+void open_meters_modal(lv_event_t * e);                 /* settings_meters.c: Stroom en gas */
+static void open_meteradapters(lv_event_t * e) { (void)e; open_meters_modal(NULL); }
 
 static void add_row(lv_obj_t * list, zw_dev_t * d) {
     lv_obj_t * row = lv_obj_create(list);
@@ -1110,7 +1135,7 @@ static void add_row(lv_obj_t * list, zw_dev_t * d) {
         return;
     }
     if (zw_is_meter(d)) {                          /* removed in Meetadapters, not here */
-        rbtn(row, tr("Meteradapters", "Meter adapters"), UI_FORM_BTN_SEC, 170, open_meteradapters, NULL, &x);
+        rbtn(row, tr("Stroom en gas...", "Power and gas..."), UI_FORM_BTN_SEC, 190, open_meteradapters, NULL, &x);
     } else {
         lv_obj_t * tb = rbtn(row, LV_SYMBOL_TRASH, UI_BAD_BG, 64, on_row_delete, d, &x);
         lv_obj_set_ext_click_area(tb, SX(4));
@@ -1198,6 +1223,15 @@ static void refresh_cb(lv_timer_t * t) {
                 rep_remember(a.uuid);
                 snprintf(g_status, sizeof g_status, tr("%s is gekoppeld.", "%s is linked."), nm);
                 g_status_col_next = UI_OK;
+            } else if (was_inc && !strcmp(a.status, "added") && ma_is_meter_type(a.dev_type)) {
+                /* a Toon meter adapter: it is set up in Stroom en gas, the popup says so and goes there */
+                dlg_status(tr("Gekoppeld", "Linked"), UI_OK);
+                dlg_open(DK_METER, tr("Nieuw apparaat", "New device"),
+                         tr("Het nieuwe apparaat is een Toon-meteradapter.\nStel nu in welke meters hij uitleest.",
+                            "The new device is a Toon meter adapter.\nNow choose which meters it reads."),
+                         tr("Later", "Later"), NULL, tr("Naar Stroom en gas", "To Power and gas"), UI_FORM_BTN_DO, on_to_meters, 0);
+                dk = DK_NONE;                    /* this popup stays: the line below only closes the add popup */
+                zwave_request_list();
             } else if (was_inc && !strcmp(a.status, "added")) {
                 snprintf(g_status, sizeof g_status, tr("Toegevoegd: %s.", "Added: %s."), a.dev_type);
                 snprintf(g_plug_uuid, sizeof g_plug_uuid, "%s", a.uuid);
@@ -1666,7 +1700,7 @@ int screen_zwave_selftest(void (*pump)(int), void (*tap)(int, int)) {
     ZT(lv_obj_get_child_cnt(list_box) == 4, "Apparaten: the controller, the meter adapter and 2 plugs, no repeaters");
     ZT(rep_box && lv_obj_get_child_cnt(rep_box) == 2, "Netwerk: the 2 repeaters");
     ZT(ft_count(list_box, LV_SYMBOL_TRASH) == 2, "a bin on the plugs only (not on the controller or the meter adapter)");
-    ZT(ft_btn(list_box, "Meteradapters", 0) != NULL || ft_btn(list_box, "Meter adapters", 0) != NULL, "the meter adapter has Meteradapters instead of a bin");
+    ZT(ft_btn(list_box, "Stroom en gas...", 0) != NULL || ft_btn(list_box, "Power and gas...", 0) != NULL, "the meter adapter has Stroom en gas... instead of a bin");
     ZT(ft_btn(scr_root, "Nieuw apparaat", 0) != NULL || ft_btn(scr_root, "New device", 0) != NULL, "the button Nieuw apparaat is on the page");
 
     /* Aan / Uit */
