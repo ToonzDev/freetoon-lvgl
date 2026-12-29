@@ -129,8 +129,11 @@ static void cell_style(cell_t * c, int used, int grey) {
     c->state = st;
     lv_obj_set_style_bg_color(c->box, lv_color_hex(used ? THEME_BTN_ACCENT : THEME_CARD_BG), 0);
     lv_obj_set_style_bg_opa(c->box, grey ? LV_OPA_50 : LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(c->box, used ? 2 : 0, 0);
-    lv_obj_set_style_border_color(c->box, lv_color_hex(THEME_ACCENT_BLUE), 0);
+    /* an outline drawn inside the box, not a border: a border makes the content area smaller, so the text moved 2 px
+     * when the frame came or went (STYLEGUIDE 9.2 rule 11) */
+    lv_obj_set_style_outline_width(c->box, used ? 2 : 0, 0);
+    lv_obj_set_style_outline_pad(c->box, -2, 0);
+    lv_obj_set_style_outline_color(c->box, lv_color_hex(THEME_ACCENT_BLUE), 0);
     if (c->tag) { if (used) lv_obj_clear_flag(c->tag, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(c->tag, LV_OBJ_FLAG_HIDDEN); }
     set_col(c->name, used ? THEME_TEXT_HI : THEME_TEXT_DIM);
 }
@@ -357,13 +360,17 @@ static void water_use(int src, const char * host) {
     water_rebuild_later();
 }
 static void water_apply_ip(const char * ip, int src) { water_use(src, ip); }
-static void water_ask_ip(int src) {
+static void water_ask_ip2(int src, int edit);
+static void water_ask_ip(int src) { water_ask_ip2(src, 0); }
+static void on_wedit(lv_event_t * e) { (void)e; water_ask_ip2(water_choice(), 1); }
+static void water_ask_ip2(int src, int edit) {
+    const char * go = edit ? tr("Toepassen", "Apply") : tr("Gebruiken", "Use");
     if (src == 1) ip_popup(tr("Water van HomeWizard", "Water from HomeWizard"),
                            tr("Vul het IP-adres van de HomeWizard-watermeter in.", "Enter the IP address of the HomeWizard water meter."),
-                           settings.p1_water_host, "192.168.1.41", tr("Gebruiken", "Use"), 1, water_apply_ip, 1);
+                           settings.p1_water_host, "192.168.1.41", go, 1, water_apply_ip, 1);
     else ip_popup(tr("Water van ToonWater", "Water from ToonWater"),
                   tr("Vul de hostnaam of het IP-adres van de ToonWater-sensor in.", "Enter the host name or IP address of the ToonWater sensor."),
-                  settings.toonwater_host, "192.168.1.50", tr("Gebruiken", "Use"), 0, water_apply_ip, 2);
+                  settings.toonwater_host, "192.168.1.50", go, 0, water_apply_ip, 2);
 }
 static void on_wsrc_pick(lv_event_t * e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
@@ -469,18 +476,21 @@ static void water_rebuild(void) {
     g_wsig = water_sig();
     int c = water_choice(), src = water_source();
     int y = 70;
-    if (c == 0 && !water_found()) {                  /* nothing found: one card that sends to the choice */
-        lv_obj_t * card = box(g_wbody, 4, y, g_W, 100, THEME_ROW_BG);
-        label(card, PAD, 14, g_W - 2 * PAD - 260, tr("Automatisch: geen watermeter gevonden", "Automatic: no water meter found"), THEME_TEXT_HI, 20);
-        lv_obj_t * d = lv_obj_create(card);
-        lv_obj_remove_style_all(d);
-        lv_obj_set_size(d, SX(12), SX(12));
-        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(d, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_align(d, LV_ALIGN_TOP_LEFT, SX(PAD), SY(60));
-        label(card, PAD + 22, 54, g_W - 2 * PAD - 22 - 260, tr("Kies HomeWizard of ToonWater om er een te gebruiken.", "Choose HomeWizard or ToonWater to use one."), THEME_TEXT_DIM, 16);
-        btn(card, PAD, (100 - UI_FORM_BTN_H) / 2, 240, tr("Bron kiezen...", "Choose a source..."), UI_FORM_BTN_DO, on_wsrc, NULL);
+    if (c == 0 && !water_found()) {
+        /* nothing found: what Automatisch looks for, then the add row as in Stroom en gas (29 Dec 2026) */
+        lv_obj_t * card = box(g_wbody, 4, y, g_W, 84, THEME_ROW_BG);
+        label(card, PAD, 12, g_W - 2 * PAD, tr("Automatisch: geen watermeter gevonden", "Automatic: no water meter found"), THEME_TEXT_HI, 20);
+        label(card, PAD, 46, g_W - 2 * PAD, tr("De Toon zoekt een watermeter op de Toon-meteradapter en die van Eneco.",
+                                               "The Toon looks for a water meter on the Toon meter adapter and the Eneco one."), THEME_TEXT_DIM, 14);
+        y += 84 + CARD_GAP;
+        lv_obj_t * r = box(g_wbody, 4, y, g_W, ROW_H, THEME_BG);
+        static lv_point_t pts[2][2];
+        lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
+        hline_dashed(r, 0, g_W, pts[0]);
+        hline_dashed(r, ROW_H - 2, g_W, pts[1]);
+        label(r, PAD, 14, g_W - 2 * PAD - 300 - 12, tr("Een watermeter die je hebt", "A water meter you have"), THEME_TEXT_DIM, 16);
+        label(r, PAD, 42, g_W - 2 * PAD - 300 - 12, tr("HomeWizard-watermeter, ToonWater-sensor", "HomeWizard water meter, ToonWater sensor"), THEME_TEXT_DIM, 14);
+        btn(r, PAD, (ROW_H - UI_FORM_BTN_H) / 2, 300, tr("Watermeter toevoegen...", "Add a water meter..."), UI_FORM_BTN_DO, on_wsrc, NULL);
         return;
     }
     lv_obj_t * card = box(g_wbody, 4, y, g_W, W_CARD_H, THEME_ROW_BG);
@@ -497,9 +507,11 @@ static void water_rebuild(void) {
     lv_obj_update_layout(sl);
     int sw = (int)lv_obj_get_width(sl) * DESIGN_HOR / DISP_HOR;
     int sx = PAD + nw + 12 + sw + 8;
-    g_wstate = label(card, sx, 17, g_W - sx - PAD - bw - 12, "", THEME_TEXT_DIM, 14);
+    int pen = c == 1 || c == 2 ? UI_FORM_BTN_H + 12 : 0;   /* the pencil: the address of the meter in use (STYLEGUIDE 9.2 rule 7) */
+    g_wstate = label(card, sx, 17, g_W - sx - PAD - bw - 12 - pen, "", THEME_TEXT_DIM, 14);
     btn(card, PAD, 10, bw, tr("Andere bron...", "Another source..."), UI_FORM_BTN_SEC, on_wsrc, NULL);
-    label(card, PAD, 50, g_W - 2 * PAD - bw - 12, tr("Water komt van deze meter. Kies wat de tegel toont.", "Water comes from this meter. Pick what the tile shows."), THEME_TEXT_HI, 16);
+    if (pen) btn(card, PAD + bw + 12, 10, UI_FORM_BTN_H, LV_SYMBOL_EDIT, UI_FORM_BTN_SEC, on_wedit, NULL);
+    label(card, PAD, 50, g_W - 2 * PAD - bw - 12 - pen, tr("Water komt van deze meter. Kies wat de tegel toont.", "Water comes from this meter. Pick what the tile shows."), THEME_TEXT_HI, 16);
     int cw = (g_W - 2 * PAD - 10) / 2;
     cell_make(&g_wcell[0], card, PAD, 80, cw, 64, tr("Meterstand", "Meter reading"), tr("op de tegel", "on the tile"), on_wcell, (void *)(intptr_t)0);
     cell_make(&g_wcell[1], card, PAD + cw + 10, 80, cw, 64, tr("Verbruik vandaag", "Use today"), tr("op de tegel", "on the tile"), on_wcell, (void *)(intptr_t)1);

@@ -232,6 +232,9 @@ body that dims nothing, half the width of the form.
     flatter and rounder than the rest and is harder to hit with a finger. A smaller button only where the standard one
     really does not fit on the screen (a row of 8 choice buttons, a button in a row with an input field), and the code
     says why. Before a button gets smaller, make something else smaller: a text, a block heading, a gap.
+11. **A frame that comes and goes is an outline** (29 Dec 2026, Zon "Telt mee"). The blue frame of a value cell in use (Stroom
+    en gas, Zon, Water) is an outline drawn inside the box (`outline_pad` -2), not a border: a border makes the content area
+    smaller, so the text in the cell moved 2 px each time the frame came or went. The same for the current card (9.6).
 
 **Tabs.** Many options: tabs, so every tab fits Toon 1 without scrolling. When the window is switched off, the first
 tab stays selected and the tab bar is dimmed with the body; switching on brings back the tab selected before.
