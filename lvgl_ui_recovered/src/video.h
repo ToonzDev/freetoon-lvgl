@@ -17,10 +17,15 @@
 
 #include "lvgl/lvgl.h"
 
-/* Add an icon-only camera button to `parent`, stacked directly above
- * `anchor` (the home-screen "+" setpoint button). Created only when video
- * is enabled (no-op otherwise). Tap opens the video overlay. */
-void video_install_button(lv_obj_t * parent, lv_obj_t * anchor);
+/* 1 when the home screen gets a camera button: switched on in the settings
+ * (Toon 1) and there is something to show: the vpu_stream helper, or a
+ * doorbell stream / camera from Home Assistant. */
+int video_button_wanted(void);
+
+/* Add an icon-only camera button to `parent`, the size of `anchor` (the
+ * home-screen "+" setpoint button) and `gap` px left of it. Tap opens the
+ * video overlay, or the doorbell picture without the vpu_stream helper. */
+void video_install_button(lv_obj_t * parent, lv_obj_t * anchor, int gap);
 
 /* Lifecycle.
  *   video_init()     -- called once during toonui startup, spawns the

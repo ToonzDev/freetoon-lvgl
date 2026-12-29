@@ -431,7 +431,7 @@ Gaat een meterstand naar een andere meter, dan vergelijkt de Toon de twee teller
 ### Overig
 
 - **Home Assistant (gordijnen, Life360):** de gordijnenbalk en de familie-tegel.
-- **Videostream / Camera knop:** voor een deurbel of camera; instellen bij Home Assistant → Deurbel.
+- **Videostream / Camera knop:** voor een deurbel of camera; instellen bij Home Assistant → Deurbel. Op een Toon 1 zet **Camera-knop op het startscherm** een knop naast de **+** van de thermostaat-tegel (niet op een tegel van 2 kolommen breed); een tik toont hetzelfde beeld als wanneer er wordt aangebeld.
 - **Offline tegels volledig verbergen:** tegels zonder gegevens verdwijnen in plaats van "--" te tonen.
 
 ---

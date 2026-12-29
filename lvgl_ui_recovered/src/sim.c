@@ -367,6 +367,77 @@ static void sim_tap(int x, int y) {
     tap_pressed = 0;                          pump(25);
 }
 
+/* The camera button of the thermostat tile: the button whose label is the video symbol. */
+static lv_obj_t * camb_find(lv_obj_t * o) {
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t * c = lv_obj_get_child(o, i);
+        if (lv_obj_check_type(c, &lv_label_class) && !strcmp(lv_label_get_text(c), LV_SYMBOL_VIDEO)) return o;
+        lv_obj_t * r = camb_find(c);
+        if (r) return r;
+    }
+    return NULL;
+}
+/* visible buttons and labels under o that share pixels with cam (its own label aside) */
+static int camb_overlaps(lv_obj_t * o, lv_obj_t * cam) {
+    int n = 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t * c = lv_obj_get_child(o, i);
+        if (c == cam || lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) continue;
+        lv_area_t a, b, both;
+        lv_obj_get_coords(c, &a); lv_obj_get_coords(cam, &b);
+        int text = lv_obj_check_type(c, &lv_label_class) && lv_label_get_text(c)[0];
+        if ((text || lv_obj_check_type(c, &lv_btn_class)) && _lv_area_intersect(&both, &a, &b)) n++;
+        n += camb_overlaps(c, cam);
+    }
+    return n;
+}
+/* camera-button-test: the button is there only when it is switched on and there is a camera, overlaps
+ * nothing at any tile size, and a tap opens the doorbell picture (no vpu_stream helper here). */
+static int sim_camera_button_test(void) {
+    int fails = 0;
+#define CB_CHECK(cond, ...) do { if (cond) fprintf(stderr, "  ok   " __VA_ARGS__); \
+        else { fails++; fprintf(stderr, "  FAIL " __VA_ARGS__); } fputc('\n', stderr); } while (0)
+    static const int size[][2] = { {2,2}, {3,2}, {4,2}, {5,2}, {3,3}, {4,3}, {5,3}, {4,4}, {5,4} };
+    settings.home_theme = 0;
+    settings.video_enabled = 1;
+    settings.doorbell_stream_url[0] = settings.doorbell_camera[0] = settings.doorbell_start[0] = 0;
+    ui_init();
+    pump(10);
+    CB_CHECK(!camb_find(lv_scr_act()), "switched on without a camera: no button");
+    snprintf(settings.doorbell_stream_url, sizeof settings.doorbell_stream_url, "http://127.0.0.1:9/x.mjpeg");
+    for (int b = 0; b < 2; b++) {
+        toon_state.burner_on = b;                       /* heating: the longer "naar 20.5°" */
+        for (unsigned i = 0; i < sizeof size / sizeof size[0]; i++) {
+            for (int t = 0; t < g_layout.count; t++)
+                if (g_layout.tiles[t].type == LT_THERMOSTAT) { g_layout.tiles[t].w = size[i][0]; g_layout.tiles[t].h = size[i][1]; }
+            ui_refresh_home();
+            pump(80);
+            lv_obj_t * cam = camb_find(lv_scr_act());
+            if (size[i][0] == 2) { CB_CHECK(!cam, "%dx%d: no room, no button", size[i][0], size[i][1]); continue; }
+            lv_obj_t * tile = cam ? lv_obj_get_parent(lv_obj_get_parent(cam)) : NULL;
+            CB_CHECK(cam && camb_overlaps(tile, cam) == 0, "%dx%d%s: button, nothing under or over it",
+                     size[i][0], size[i][1], b ? " heating" : "");
+        }
+    }
+    doorbell_ui_init();
+    lv_obj_t * cam = camb_find(lv_scr_act());
+    if (cam) {
+        float sp = toon_state.setpoint;
+        uint32_t before = lv_obj_get_child_cnt(lv_layer_sys());
+        lv_area_t a; lv_obj_get_coords(cam, &a);
+        sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+        pump(80);
+        CB_CHECK(lv_obj_get_child_cnt(lv_layer_sys()) > before, "a tap opens the doorbell picture");
+        CB_CHECK(toon_state.setpoint == sp, "and leaves the setpoint alone");
+    }
+    settings.video_enabled = 0;
+    ui_refresh_home();
+    pump(10);
+    CB_CHECK(!camb_find(lv_scr_act()), "switched off: no button");
+    fprintf(stderr, "[camera-button] %s\n", fails ? "FAILED" : "all passed");
+    return fails ? 1 : 0;
+}
+
 /* Simulate realistic OpenTherm boiler behaviour based on thermostat setpoint vs indoor temp */
 static void sim_boiler_tick(void) {
     if (!toon_state.connected) return;
@@ -8676,6 +8747,7 @@ int main(int argc, char ** argv) {
     /* home-switch-test: switch between the two homes back and forth (ui_apply_home_theme
      * frees the other one each time): the right home is on screen, nothing crashes (run it
      * under ASan: SIM_ASAN builds), also when a screen is pushed over home. */
+    if (!strcmp(mode, "camera-button-test")) return sim_camera_button_test();   /* Toon 1 geometry only */
     if (!strcmp(mode, "home-switch-test")) {
         int fails = 0;
 #define HS_CHECK(cond, ...) do { if (cond) fprintf(stderr, "  ok   " __VA_ARGS__); \

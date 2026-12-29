@@ -605,6 +605,7 @@ static void on_video(lv_event_t * e) {
     settings.video_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
     video_set_enabled(settings.video_enabled);   /* Toon 1: warm pipeline on / off now */
+    ui_refresh_home();                           /* the button comes or goes now, not after a restart */
 }
 static void on_vent_homey(lv_event_t * e) { open_vent_homey_modal(e); }
 static void on_ha_open(lv_event_t * e) { open_ha_entities_modal(e); }
@@ -631,7 +632,7 @@ static void build_other(lv_obj_t * page) {
     ui_form_t d = ui_form_group_begin(&f, 1, tr("CAMERA (ALLEEN TOON 1)", "CAMERA (TOON 1 ONLY)"));
 #endif
     ui_form_toggle(&d, 1, tr("Camera-knop op het startscherm", "Camera button on the home screen"), settings.video_enabled, on_video, NULL, 0);
-    ui_form_note(&d, tr("Een tik toont het live beeld van de deurbelcamera.", "A tap shows the live picture of the doorbell camera."));
+    ui_form_note(&d, tr("Een tik toont het beeld van de deurbelcamera. Stel die in bij Home Assistant > Deurbel; zonder camera komt er geen knop.", "A tap shows the picture of the doorbell camera. Set it up under Home Assistant > Doorbell; without a camera there is no button."));
     ui_form_group_end(&d);
 #ifndef TOON1
     ui_form_enable(d.card, 0);                    /* the video decoder is in a Toon 1 only */

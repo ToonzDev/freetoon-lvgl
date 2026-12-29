@@ -43,12 +43,14 @@ void video_shutdown(void) {}
 void video_open(void)     {}
 void video_close(void)    {}
 void video_set_enabled(int on) { (void)on; }
-void video_install_button(lv_obj_t * parent, lv_obj_t * anchor) { (void)parent; (void)anchor; }
+int  video_button_wanted(void) { return 0; }
+void video_install_button(lv_obj_t * parent, lv_obj_t * anchor, int gap) { (void)parent; (void)anchor; (void)gap; }
 #else
 
 #include "display.h"
 #include "settings.h"
 #include "fbdev.h"
+#include "homeassistant.h"   /* ha_doorbell_open() */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -292,33 +294,41 @@ void video_close(void)
     printf("[video] hidden (vpu_stream still warm)\n");
 }
 
-static void on_tile_tap(lv_event_t * e) { (void)e; video_open(); }
+/* The vpu_stream helper is a separate install; most Toons do not have it. */
+static int have_pipeline(void) { return access(VPU_STREAM_BIN, X_OK) == 0; }
 
-/* Camera button on the home screen — installed only when
- * settings.video_enabled is on. A small icon-only button (fixed 84x56 px,
- * Toon 1 only so not scaled) placed just above `anchor`, the setpoint "+". */
-void video_install_button(lv_obj_t * parent, lv_obj_t * anchor)
+static void on_tile_tap(lv_event_t * e) {
+    (void)e;
+    if (have_pipeline()) video_open();
+    else                 ha_doorbell_open();   /* the same picture as when the doorbell rings, like the Camera tile */
+}
+
+int video_button_wanted(void)
 {
-    /* Only present when video is enabled. */
-    if (!settings.video_enabled) return;
+    return settings.video_enabled &&
+           (have_pipeline() || settings.doorbell_stream_url[0] || settings.doorbell_camera[0]);
+}
 
-    /* Icon-only camera button, styled like the +/- setpoint buttons and
-       stacked directly above the "+" (anchor). No title/subtitle text. */
+/* Camera button on the home screen, in the row of the setpoint: same size and
+ * look as the "+" (`anchor`), `gap` px left of it. The caller keeps that room
+ * free. (It used to be 84x56 px above the "+", under the preset buttons.) */
+void video_install_button(lv_obj_t * parent, lv_obj_t * anchor, int gap)
+{
+    lv_obj_update_layout(anchor);
+    int w = lv_obj_get_width(anchor), h = lv_obj_get_height(anchor);
     lv_obj_t * btn = lv_btn_create(parent);
-    lv_obj_set_size(btn, 84, 56);
-    lv_obj_set_style_bg_color(btn, lv_color_hex(0x335577), 0);   /* COL_TILE_ACCENT */
-    lv_obj_set_style_radius(btn, 12, 0);
-    lv_obj_set_style_border_width(btn, 0, 0);
+    lv_obj_set_size(btn, w, h);
+    lv_obj_set_style_bg_color(btn, lv_obj_get_style_bg_color(anchor, LV_PART_MAIN), 0);
+    lv_obj_set_style_radius(btn, lv_obj_get_style_radius(anchor, LV_PART_MAIN), 0);
     lv_obj_set_style_pad_all(btn, 0, 0);
-    lv_obj_set_ext_click_area(btn, 12);
+    lv_obj_set_ext_click_area(btn, gap / 2);   /* a near miss counts, but never on the "+" */
     lv_obj_add_event_cb(btn, on_tile_tap, LV_EVENT_CLICKED, NULL);
-    /* OUT_TOP_MID + a small gap so it sits just above the "+" button. */
-    if (anchor) lv_obj_align_to(btn, anchor, LV_ALIGN_OUT_TOP_MID, 0, -8);
+    lv_obj_align_to(btn, anchor, LV_ALIGN_OUT_LEFT_MID, -gap, 0);
 
     lv_obj_t * glyph = lv_label_create(btn);
     lv_label_set_text(glyph, LV_SYMBOL_VIDEO);
-    lv_obj_set_style_text_color(glyph, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_text_font(glyph, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(glyph, lv_color_hex(settings.home_light_mode ? 0x1e2838 : 0xffffff), 0);
+    lv_obj_set_style_text_font(glyph, h >= 32 ? &lv_font_montserrat_18 : &lv_font_montserrat_14, 0);
     lv_obj_center(glyph);
 }
 #endif  /*TOON1*/
