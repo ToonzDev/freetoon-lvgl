@@ -364,6 +364,7 @@ Koelkast, modem, televisie op stand-by: ook 's nachts gebruikt je huis stroom, e
 - Het bericht komt als het **vier nachten achter elkaar** meer dan 15% en 25 watt boven normaal is. Ook een kleinere stijging (vanaf 10%) die een paar weken blijft, meldt hij.
 - Je krijgt het hooguit eens per vier weken. Is het weer normaal, dan verdwijnt het bericht vanzelf.
 - Uitzetten kan bij **Instellingen → Meldingen → Als het sluipverbruik stijgt**.
+- Heb je een **tweede Toon als client**, dan zet je het bericht aan of uit op de hoofd-Toon. Het bericht staat op allebei de Toons in **Berichten**.
 
 Goed om te weten:
 - **Je eerdere jaren** staan er meteen in, zover de geschiedenis van je meter teruggaat (hooguit vijf jaar). Is je meter nieuw, dan weet de Toon na drie weken wat normaal is.

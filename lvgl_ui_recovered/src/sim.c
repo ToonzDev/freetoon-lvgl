@@ -6322,6 +6322,14 @@ static int sim_nighttest(const char * dir) {
     if (lb) lv_event_send(lv_obj_get_parent(lb), LV_EVENT_CLICKED, NULL);
     pump(20); nn_check(ect_find_label(lv_layer_top(), "urgent") != NULL, "it explains the kinds"); nn_shot("kinds");
     screen_settings_close_modals(); pump(20);
+    /* a client has no switch: the line says where it is, and the window still fits */
+    settings.client_mode = 1; open_notify_modal(NULL); pump(60); nn_shot("settings_client");
+    nn_check(!ect_find_label(lv_layer_top(), nl ? "Als het sluipverbruik stijgt" : "When the standby use rises"), "no switch on a client");
+    lb = ect_find_label(lv_layer_top(), nl ? "Het bericht over sluipverbruik stel je in op de hoofd-Toon. Het staat ook hier in Berichten."
+                                           : "You set the message about standby use on the main Toon. It is in Messages here too.");
+    nn_check(lb != NULL, "a client says where the switch is");
+    for (lv_obj_t * o = lb; o; o = lv_obj_get_parent(o)) if (lv_obj_get_scroll_bottom(o) > 0) { nn_check(0, "the window fits on a client"); break; }
+    screen_settings_close_modals(); settings.client_mode = 0; settings_save(); pump(20);
 
     /* a tap on it in Berichten opens the chart; another message only becomes read */
     snight_sim("more"); ui_go_home(); pump(40);

@@ -194,16 +194,19 @@ void open_notify_modal(lv_event_t * e) {
     lv_obj_t * sw = modal_add_enable(tr("Van buiten", "From outside"), settings.notify_enabled, on_nx_enable, NULL);
     ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
 
-    if (!settings.client_mode) {                            /* a client gets the message from its master */
-        ui_form_cols(&f, 2);
-        ui_form_t gn = ui_form_group_begin(&f, 1, tr("BERICHT VAN DE TOON ZELF", "MESSAGE FROM THE TOON ITSELF"));
+    ui_form_cols(&f, 2);
+    ui_form_t gn = ui_form_group_begin(&f, 1, tr("BERICHT VAN DE TOON ZELF", "MESSAGE FROM THE TOON ITSELF"));
+    if (settings.client_mode)                               /* the master checks; its message is in Berichten here too */
+        ui_form_note(&gn, tr("Het bericht over sluipverbruik stel je in op de hoofd-Toon. Het staat ook hier in Berichten.",
+                             "You set the message about standby use on the main Toon. It is in Messages here too."));
+    else {
         ui_form_toggle(&gn, 1, tr("Als het sluipverbruik stijgt", "When the standby use rises"),
                        settings.night_check, on_nx_night, NULL, 0);
         ui_form_note(&gn, tr("Je huis gebruikt 's nachts meer stroom dan normaal. Zie Statistieken > Elektriciteit.",
                              "Your house uses more electricity at night than normal. See Statistics > Electricity."));
-        ui_form_group_end(&gn);
-        ui_page_gate_exempt(sw, gn.card);                   /* the header switch is about messages from outside */
     }
+    ui_form_group_end(&gn);
+    ui_page_gate_exempt(sw, gn.card);                       /* the header switch is about messages from outside */
     ui_form_t gk = ui_form_group_begin(&f, 1, tr("SLEUTEL", "TOKEN"));
     nx_key = ui_form_field_btn(&gk, 1, "X-FreeToon-Token", tr("Vernieuw", "Renew"), on_nx_new_token, NULL, NULL);
     lv_textarea_set_one_line(nx_key, true);
