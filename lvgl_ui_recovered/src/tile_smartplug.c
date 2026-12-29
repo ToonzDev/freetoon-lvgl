@@ -90,7 +90,7 @@ static void on_lt_sp_toggle(lv_event_t * e) {
 /* The plug's name in the largest font in which it fits the tile (a 2 column tile is ~105 px). */
 static void sp_name_set(const char * txt) {
     /* a 2 row tile has no room above the button for the large font */
-    fit_font(lbl_lt_sp_name, txt, lv_obj_get_content_width(tile) * 9 / 10, lv_obj_get_content_height(tile) < 110 ? 14 : 18);
+    fit_font_sf(lbl_lt_sp_name, txt, lv_obj_get_content_width(tile) * 9 / 10, lv_obj_get_content_height(tile) < 110 ? 14 : 18);
     lv_obj_set_height(lbl_lt_sp_name, lv_font_get_line_height(lv_obj_get_style_text_font(lbl_lt_sp_name, LV_PART_MAIN)));
     ui_label_set_text(lbl_lt_sp_name, txt);
 }

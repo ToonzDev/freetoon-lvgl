@@ -243,7 +243,7 @@ void tf_tile_update(void) {
         h = tr("Geen startbare flows gevonden.", "No flows that can be started.");
     else if (!shown)
         h = tr("Lang drukken om flows te kiezen.", "Long press to choose flows.");
-    if (h[0]) fit_font(g_hint, h, lv_obj_get_content_width(g_tile), 16);      /* a narrow tile: a smaller font */
+    if (h[0]) fit_font_sf(g_hint, h, lv_obj_get_content_width(g_tile), 16);      /* a narrow tile: a smaller font */
     ui_label_set_text_cached(g_hint, h, g_hint_txt, sizeof g_hint_txt);
     if (h[0]) ui_obj_clear_flag(g_hint, LV_OBJ_FLAG_HIDDEN);
     else ui_obj_add_flag(g_hint, LV_OBJ_FLAG_HIDDEN);

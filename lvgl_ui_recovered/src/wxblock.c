@@ -351,6 +351,7 @@ struct wxn {
     int lh, cap_h, ip, arr;           /* arr: 0 row, caption under icon; 1 row, caption under temp; 2 column */
     int avail, show_desc, place_h, gap;
     int cap_w_max;
+    int forced;                       /* wxn_pick() found no arrangement that fits and took the last one anyway */
 };
 
 lv_obj_t * wxn_obj(wxn_t * b) { return b ? b->root : NULL; }
@@ -361,6 +362,7 @@ static void on_wxn_deleted(lv_event_t * e) { free(lv_event_get_user_data(e)); }
  * big enough (the place line is reserved below it), no best-effort fallback. Returns 1 when something fit. */
 static int wxn_pick(wxn_t * b, int avail, int strict) {
     int dim = (b->flags & WXN_DIM) != 0;
+    b->forced = 0;
     const lv_font_t * list[5]; int n = 0;
     if (dim) list[n++] = dim_big_font();
     list[n++] = SF(64); list[n++] = SF(48); list[n++] = SF(36); list[n++] = SF(28);
@@ -399,7 +401,7 @@ static int wxn_pick(wxn_t * b, int avail, int strict) {
         int tcw = wneg > b->cap_w_max ? wneg : b->cap_w_max;
         if (l + b->cap_h <= avail && ipb >= 24 && tcw + b->gap + ipb <= w) { b->f = c; b->lh = l; b->ip = ipb; b->arr = 1; return 1; }
         if (!below && ipc >= 40 && wneg <= w) { b->f = c; b->lh = l; b->ip = ipc; b->arr = 2; return 1; }
-        if (last) { b->f = c; b->lh = l; b->ip = ip < 24 ? 24 : ip; b->arr = 0; return 1; }
+        if (last) { b->f = c; b->lh = l; b->ip = ip < 24 ? 24 : ip; b->arr = 0; b->forced = 1; return 1; }
     }
     return 0;
 }
@@ -425,6 +427,14 @@ static void wxn_geom(wxn_t * b) {
         if (wxn_pick(b, avail - ph - 8, 1)) { b->place_h = ph; return; }
     }
     wxn_pick(b, avail, 0);
+    /* a narrow tile (2 columns on a Toon 1): nothing fit with the "voelt 18°" caption in its font; a smaller caption does */
+    static const int SMALL_CAP[2] = { 14, 12 };
+    for (int k = 0; !dim && b->forced && k < 2; k++) {
+        b->f_cap = SF(SMALL_CAP[k]);
+        b->cap_h = lh(b->f_cap);
+        b->cap_w_max = tw(tr("voelt -18\xc2\xb0", "actual -18\xc2\xb0"), b->f_cap);
+        wxn_pick(b, avail, 0);
+    }
 }
 
 wxn_t * wxn_create(lv_obj_t * parent, int x, int y, int w, int h, unsigned flags) {

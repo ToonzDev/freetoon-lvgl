@@ -367,7 +367,7 @@ lv_obj_t * home_tile_card(lv_obj_t * parent, int w, int h, uint32_t accent_color
     ui_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 0, 14);
     /* a long name on a narrow tile ("Binnenklimaat", "Lampen en scenes" on 2 columns): a smaller font, never wider than the tile */
     if (title && title[0] && w > 40) {
-        fit_font(lbl_title, title, w - 20, 18);
+        fit_font_sf(lbl_title, title, w - 20, 18);
     }
     if (title_out) *title_out = lbl_title;
     return t;
@@ -794,6 +794,22 @@ void fit_font(lv_obj_t * lbl, const char * txt, lv_coord_t max_w, int base_px) {
     }
     ui_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
 }
+/* Like fit_font(), but in the screen's own font steps: SF(design_px) first (what the tile used before), then smaller design sizes, until the
+ * text fits max_w. fit_font() counts in real pixels, so on a Toon 1 it would make a SF(18) title bigger (18 px against the 16 SF(18) gives). */
+void fit_font_sf(lv_obj_t * lbl, const char * txt, lv_coord_t max_w, int design_px) {
+    static const int STEPS[] = { 24, 22, 20, 18, 16, 14, 12, 11 };
+    if (!lbl || !txt || max_w < 1) return;
+    const lv_font_t * f = SF(design_px);
+    for (int i = -1; i < (int)(sizeof STEPS / sizeof STEPS[0]); i++) {
+        int d = i < 0 ? design_px : STEPS[i];
+        if (i >= 0 && d >= design_px) continue;
+        f = SF(d);
+        lv_point_t sz;
+        lv_txt_get_size(&sz, txt, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (sz.x <= max_w) break;                       /* the smallest step is used when none fits */
+    }
+    ui_obj_set_style_text_font(lbl, f, 0);
+}
 static void open_settings_action(void * ctx) {
     (void)ctx;
     ui_push(screen_settings_create());
@@ -1132,6 +1148,7 @@ static void agenda_tile_refresh(void) {
 void home_agenda_preview(lv_obj_t * tile, lv_obj_t * title) {
     lv_obj_t * d = tile_cal_dates, * t = tile_cal_times, * ti = tile_cal_titles, * tt = tile_cal_title;
     agenda_tile_build(tile, title);
+    lv_obj_update_layout(tile);                 /* the refresh reads the places of the labels */
     agenda_tile_refresh();
     tile_cal_dates = d; tile_cal_times = t; tile_cal_titles = ti; tile_cal_title = tt;
 }
@@ -3524,7 +3541,7 @@ static void lights_tile_fill(lv_obj_t * tile) {
     ui_obj_set_style_text_font(tile_lights_lbl_default, SF(28), 0);
     ui_label_set_text(tile_lights_lbl_default, tr("Kies apparaten", "Choose devices"));   /* a tap opens the Apparaten screen: its + puts them here */
     lv_obj_update_layout(tile);
-    fit_font(tile_lights_lbl_default, tr("Kies apparaten", "Choose devices"), lv_obj_get_content_width(tile), 28);   /* a 2 column tile: smaller */
+    fit_font_sf(tile_lights_lbl_default, tr("Kies apparaten", "Choose devices"), lv_obj_get_content_width(tile), 28);   /* a 2 column tile: smaller */
     ui_obj_align(tile_lights_lbl_default, LV_ALIGN_CENTER, 0, 6);
 
     for (int i = 0; i < TL_SLOTS; i++) {

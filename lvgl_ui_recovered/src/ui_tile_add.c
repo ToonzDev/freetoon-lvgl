@@ -534,17 +534,14 @@ lv_obj_t * ui_tile_add_open(const ui_tile_add_cfg_t * cfg) {
     int tx = 300, tw = 708;
     if (C.replace) {
         tx = 16; tw = 992;
-        label(v1, tr("Kies het nieuwe type", "Pick the new type"), 18, THEME_TEXT_HI, SX(16), SY(84), 0);
     } else {
-        label(v1, tr("1  Kies een plek", "1  Pick a place"), 18, THEME_TEXT_HI, SX(16), SY(84), 0);
-        map1 = box(v1, SX(16), SY(112), SX(260), SY(156), THEME_BG, LV_OPA_COVER, THEME_BORDER, 1, 6);
-        lbl_spot = label(v1, "", 14, THEME_TEXT_HI, SX(16), SY(280), SX(260));
-        lbl_note = label(v1, "", 12, THEME_TEXT_DIM, SX(16), SY(310), SX(260));
+        map1 = box(v1, SX(16), SY(84), SX(260), SY(156), THEME_BG, LV_OPA_COVER, THEME_BORDER, 1, 6);
+        lbl_spot = label(v1, "", 14, THEME_TEXT_HI, SX(16), SY(252), SX(260));
+        lbl_note = label(v1, "", 12, THEME_TEXT_DIM, SX(16), SY(282), SX(260));
         map_fill(map1, 1, 0, 0);
         spot_text();
-        label(v1, tr("2  Kies een tegel", "2  Pick a tile"), 18, THEME_TEXT_HI, SX(tx), SY(84), 0);
     }
-    ui_tabs_create(&tabs, v1, tx, 106, tw, 600 - 106 - UI_TABS_OVER - 76, names, TABS);
+    ui_tabs_create(&tabs, v1, tx, 80, tw, 600 - 80 - UI_TABS_OVER - 76, names, TABS);   /* straight under the header: no captions above the map and the tabs */
     for (int i = 0; i < TABS; i++) lv_obj_add_event_cb(lv_obj_get_child(tabs.bar, i), on_tab, LV_EVENT_CLICKED, NULL);
     /* start on the first tab that has something to offer */
     int first = 0;

@@ -127,7 +127,7 @@ void cl_tile_update(void) {
         char air[48];
         /* a 2 column tile is only ~105 px wide: "VOC" and one space keep both numbers in view */
         snprintf(air, sizeof air, lv_obj_get_width(lbl_cl_air) < SX(150) ? "CO2 %s VOC %s" : "CO2 %s  TVOC %s", co2, voc);
-        fit_font(lbl_cl_air, air, lv_obj_get_width(lbl_cl_air), 14);
+        fit_font_sf(lbl_cl_air, air, lv_obj_get_width(lbl_cl_air), 14);
         ui_label_set_text(lbl_cl_air, air);
     }
     if (lbl_cl_quality) {

@@ -44,7 +44,7 @@ void so_tile_build(lv_obj_t * tile) {
 
 /* The main line in the largest font in which it fits the tile (a long text is cut with "..." only below the smallest). */
 static void so_main_set(const char * txt) {
-    fit_font(lbl_lt_sonos_main, txt, lv_obj_get_width(lbl_lt_sonos_main), 22);
+    fit_font_sf(lbl_lt_sonos_main, txt, lv_obj_get_width(lbl_lt_sonos_main), 22);
     ui_label_set_text(lbl_lt_sonos_main, txt);
 }
 
