@@ -468,8 +468,8 @@ void open_ha_entities_modal(lv_event_t * e) {
     /* --- tab 2: Energie --- */
     {
         ui_form_t f = ui_form_begin(g_ha_tabs.page[2], 0, 0, W);
-        ui_form_note(&f, tr("Stroom/gas worden alleen gebruikt als Home Assistant daarvoor de bron is (Integraties). Zon werkt altijd.",
-                            "Power/gas are only used when Home Assistant is the source for them (Integrations). Solar always applies."));
+        ui_form_note(&f, tr("Stroom/gas worden alleen gebruikt als Home Assistant daarvoor de bron is (Stroom en gas). Zon telt mee als dat bij Zon aan staat.",
+                            "Power/gas are only used when Home Assistant is the source for them (Power and gas). Solar counts when it is on under Solar."));
         ui_form_cols(&f, 3);
         ui_form_t g1 = ui_form_group_begin(&f, 1, tr("STROOM EN GAS", "POWER AND GAS"));
         ta_ha_power_entity = ha_entity_field(&g1, 1, tr("Stroom nu (W)", "Power now (W)"), "sensor", settings.ha_power_entity, "sensor.power_consumption");

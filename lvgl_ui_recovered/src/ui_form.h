@@ -107,6 +107,9 @@ void ui_form_buttons(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** 
  * UI_FORM_BTN_H high, the theme's shape, w design px wide (0 = 200), colour `col` (0 = the helper colour). A text that
  * does not fit is cut with "...". Place it with lv_obj_align(). Use this rather than a plain lv_btn (STYLEGUIDE, buttons rule 10). */
 lv_obj_t * ui_form_button(lv_obj_t * parent, const char * text, int w, uint32_t col, lv_event_cb_t cb, void * ud);
+/* "This is the choice now", where the other choices have a button: the standard button's shape outlined in green, a check
+ * mark before `text`, nothing to press (STYLEGUIDE 9.2 rule 12). Place it with lv_obj_align(). */
+lv_obj_t * ui_form_chosen(lv_obj_t * parent, const char * text, int w);
 
 /* The same, but every button stands at the left in the secondary colour (a row of tests inside a block). */
 void ui_form_buttons_left(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out);

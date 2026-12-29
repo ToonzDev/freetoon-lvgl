@@ -102,5 +102,9 @@ void energy_master_water(int connected, double total_m3, float lpm, float sessio
  * HA production sensor. energy_have_solar() is 0 when it isn't set up. */
 int   energy_have_solar(void);
 float energy_solar_w(void);
+/* The solar sources, one bit each in settings.solar_off (Settings > Zon, the switch 'Telt mee'). A source that does
+ * not count is still read, but stays out of energy_solar_w(), energy_have_solar() and the Zon statistics. */
+enum { SOLAR_SRC_KWH1, SOLAR_SRC_KWH2, SOLAR_SRC_HA, SOLAR_SRC_ADAPTER, SOLAR_SRC_APP1, SOLAR_SRC_APP2, SOLAR_SRC_N };
+int   solar_counts(int src);              /* 1 = it counts for the Zon tile */
 
 #endif

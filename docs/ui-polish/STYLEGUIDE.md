@@ -232,6 +232,13 @@ body that dims nothing, half the width of the form.
     flatter and rounder than the rest and is harder to hit with a finger. A smaller button only where the standard one
     really does not fit on the screen (a row of 8 choice buttons, a button in a row with an input field), and the code
     says why. Before a button gets smaller, make something else smaller: a text, a block heading, a gap.
+11. **A frame that comes and goes is an outline** (29 Dec 2026, Zon "Telt mee"). The blue frame of a value cell in use (Stroom
+    en gas, Zon, Water) is an outline drawn inside the box (`outline_pad` -2), not a border: a border makes the content area
+    smaller, so the text in the cell moved 2 px each time the frame came or went. The same for the current card (9.6).
+12. **"This is the choice now"** (29 Dec 2026). Where the other choices have a button ("Kies dit scherm", "Toon op tegel"),
+    the one that is chosen has `ui_form_chosen()` in its place: the standard button's shape and size, outlined in green, a
+    check mark and the text in green ("huidige keuze", "Op de tegel", "ReToon (beta) draait nu"), nothing to press. Not a
+    lit button: a lit button looks like something to press.
 
 **Tabs.** Many options: tabs, so every tab fits Toon 1 without scrolling. When the window is switched off, the first
 tab stays selected and the tab bar is dimmed with the body; switching on brings back the tab selected before.
@@ -502,6 +509,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | An address to open in a browser (link colour) | `ui_form_url(f, span, caption, url)`; as a QR code with a scan hint `ui_form_url_qr(f, span, qr_top, hint, caption, url)` | `ui_form.c` |
 | A colour choice: 16 swatches 8 px apart, "Automatisch" and "Geen" 12 px below | `ui_form_colors()`; `ui_form_colors_get()` (swatch, -1 automatic, -2 none) | `ui_form.c` |
 | A pencil button: square, `UI_FORM_BTN_SEC`, `LV_SYMBOL_EDIT` (9.2 rule 7) | `LV_SYMBOL_EDIT` on a `UI_FORM_BTN_H` square button; `BTN_SQ` in `settings_meters.c` | `settings_meters.c`, `ui_form.c` |
+| "This is the choice now" in the place of a button: green outline, check mark, nothing to press (9.2 rule 12) | `ui_form_chosen()` | `ui_form.c`; used in `settings_uimode.c`, `settings_zonwater.c` |
 | A card with the current choice and a pencil "Wijzigen" that opens a chooser (not a drop-down: a field looks typeable) | `ui_form_card_pick()`, `ui_form_card_pick_set()` | `ui_form.c` |
 | The chooser: rows (text, second line, tag, tick), finger scroll, letter buttons that jump | `ui_form_picklist()` + `_clear/_add/_jump/_show()`, with a search field and filter buttons (`ui_form_choice` without a label) above | `ui_form.c` |
 | Dim a block because of a switch (9.1) | `ui_form_enable(obj, on)`, ask `ui_form_is_off()` | `ui_form.c` |

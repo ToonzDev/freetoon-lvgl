@@ -4365,16 +4365,18 @@ static const char * solar_source_name(char * buf, size_t n) {
 #define SRC_ADD(...) do { if (o < n) { if (o) o += (size_t)snprintf(buf + o, n - o, " + "); \
                           if (o < n) o += (size_t)snprintf(buf + o, n - o, __VA_ARGS__); } } while (0)
     for (int slot = 1; slot <= SOLAR_APP_SLOTS; slot++) {
-        if (!solar_app_slot_active(slot)) continue;
+        if (!solar_app_slot_active(slot) || !solar_counts(SOLAR_SRC_APP1 + slot - 1)) continue;
         solar_app_state_t a;
         solar_app_get(slot, &a);
         SRC_ADD("Omvormer-app (%s)", a.brand);
     }
-    if ((settings.hw_kwh_host[0] || settings.hw_kwh2_host[0]) && hw_state.connected_kwh)
-        SRC_ADD("HomeWizard kWh-meter%s", settings.hw_kwh_host[0] && settings.hw_kwh2_host[0] ? "s" : "");
-    if (settings.enable_ha && (ha_state.have_solar || ha_state.have_solar_total))
+    {
+        int k1 = settings.hw_kwh_host[0] && solar_counts(SOLAR_SRC_KWH1), k2 = settings.hw_kwh2_host[0] && solar_counts(SOLAR_SRC_KWH2);
+        if ((k1 || k2) && hw_state.connected_kwh) SRC_ADD("HomeWizard kWh-meter%s", k1 && k2 ? "s" : "");
+    }
+    if (settings.enable_ha && (ha_state.have_solar || ha_state.have_solar_total) && solar_counts(SOLAR_SRC_HA))
         SRC_ADD("Home Assistant%s", ha_state.have_solar_total ? " (totaal)" : "");
-    if (meteradapter_have_solar()) SRC_ADD("Zonnesensor op de meteradapter");
+    if (meteradapter_have_solar() && solar_counts(SOLAR_SRC_ADAPTER)) SRC_ADD("Zonnesensor op de meteradapter");
 #undef SRC_ADD
     if (!buf[0]) snprintf(buf, n, "geen");
     return buf;

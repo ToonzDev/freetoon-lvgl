@@ -672,6 +672,11 @@ typedef struct {
     /* A new version on the home screen (screen_home.c): 1 = the green bar, and the Update screen opens once by itself;
      * 0 = only a red number on the gear. */
     int  update_banner;
+
+    /* Settings > Zon: the solar sources that do NOT count for the Zon tile (their switch 'Telt mee' is off), one bit per
+     * source (SOLAR_SRC_* in energy.h). 0 = all count, as before. The source is still read; it is only left out of the
+     * sum (energy_solar_w(), solar_rrd.c). Appended at the end. */
+    int  solar_off;
 } settings_t;
 
 #define FORECAST_AUTO   0

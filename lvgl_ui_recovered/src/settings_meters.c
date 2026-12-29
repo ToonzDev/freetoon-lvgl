@@ -277,8 +277,11 @@ static void cell_style(cell_t * c, int state) {
     int used = state == C_USED, dash = state == C_DASH, none = state == C_NONE;
     lv_obj_set_style_bg_opa(c->box, used || none ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_color(c->box, lv_color_hex(none ? THEME_BG : THEME_BTN_ACCENT), 0);
-    lv_obj_set_style_border_width(c->box, used ? 2 : 0, 0);
-    lv_obj_set_style_border_color(c->box, lv_color_hex(THEME_ACCENT_BLUE), 0);
+    /* an outline drawn inside the box, not a border: a border makes the content area smaller, so the text moved 2 px
+     * when the frame came or went (STYLEGUIDE 9.2 rule 11) */
+    lv_obj_set_style_outline_width(c->box, used ? 2 : 0, 0);
+    lv_obj_set_style_outline_pad(c->box, -2, 0);
+    lv_obj_set_style_outline_color(c->box, lv_color_hex(THEME_ACCENT_BLUE), 0);
     for (int i = 0; i < 4; i++) if (c->dash[i]) { if (dash) lv_obj_clear_flag(c->dash[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(c->dash[i], LV_OBJ_FLAG_HIDDEN); }
     if (c->tag) { if (used) lv_obj_clear_flag(c->tag, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(c->tag, LV_OBJ_FLAG_HIDDEN); }
     set_col(c->name, used ? THEME_TEXT_HI : THEME_TEXT_DIM);

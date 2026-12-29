@@ -571,6 +571,7 @@ void settings_load(void) {
         else if (!strncmp(k, "cam_start_", 10))      { int c = atoi(k + 10); if (c >= 2 && c <= 4) snprintf(settings.cam_start[c - 2], sizeof settings.cam_start[0], "%s", v); }
         else if (!strncmp(k, "cam_tile_secs_", 14))  { int c = atoi(k + 14); if (c >= 1 && c <= 4) settings.cam_tile_secs[c - 1] = iv <= 0 ? 0 : iv < 5 ? 5 : iv > 3600 ? 3600 : iv; }
         else if (!strncmp(k, "cam_tile_start_", 15)) { int c = atoi(k + 15); if (c >= 1 && c <= 4) settings.cam_tile_start[c - 1] = iv ? 1 : 0; }
+        else if (strcmp(k, "solar_off")             == 0) settings.solar_off = iv > 0 ? (iv & 0x3f) : 0;
         else if (strcmp(k, "energy_switch_at")      == 0) settings.energy_switch_at = strtol(v, NULL, 10);
         else if (strcmp(k, "temp_color")            == 0) settings.temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
         else if (strcmp(k, "wx_temp_color")         == 0) settings.wx_temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
@@ -1487,6 +1488,7 @@ static void settings_write_file(void) {
         if (settings.cam_url[c - 1][0])    fprintf(f, "cam_url_%d=%s\n", c + 1, settings.cam_url[c - 1]);
         if (settings.cam_start[c - 1][0])  fprintf(f, "cam_start_%d=%s\n", c + 1, settings.cam_start[c - 1]);
     }
+    fprintf(f, "solar_off=%d\n", settings.solar_off);
     if (settings.temp_color)    fprintf(f, "temp_color=%06x\n", settings.temp_color & 0xffffff);
     else                        fprintf(f, "temp_color=\n");
     if (settings.wx_temp_color) fprintf(f, "wx_temp_color=%06x\n", settings.wx_temp_color & 0xffffff);

@@ -92,6 +92,10 @@ void open_cameras_modal(lv_event_t * e);
 
 /* ---- settings_meters.c: Stroom en gas ---- */
 void open_meters_modal(lv_event_t * e);
+void open_water_modal(lv_event_t * e);       /* settings_zonwater.c: Water */
+void open_zon_modal(lv_event_t * e);         /* settings_zonwater.c: Zon */
+const char * settings_water_caption(void);
+const char * settings_zon_caption(void);
 const char * settings_meters_caption(int * warn);              /* the tile's caption; *warn = 1: show it in orange */
 int  settings_meters_adapter_offer(const char ** other);       /* after Ingangen instellen: may the adapter take over? */
 void settings_meters_use_for_all(int meter, lv_obj_t * popup_parent);   /* "<meter> voor alles" (ENERGY_SRC_*) */
