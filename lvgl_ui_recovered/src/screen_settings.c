@@ -745,7 +745,7 @@ static void fill_group(int g) {
             snprintf(mp_sub, sizeof mp_sub, tr("%d app-update(s) beschikbaar", "%d app update(s) available"), mp_upd);
         else
             snprintf(mp_sub, sizeof mp_sub, "%s", tr("integraties installeren", "install integrations"));
-        tile_upd("Marketplace", mp_sub, open_marketplace, upd_apps());
+        tile_upd(tr("Marktplaats", "Marketplace"), mp_sub, open_marketplace, upd_apps());
         sec("Informatie", "Information");
         tile_st(tr("Agenda", "Calendar"),       tr("HA + iCal-afspraken", "HA + iCal events"),             open_calendar_modal, settings.calendar_enabled ? 1 : 0);
         tile(tr("Nieuwslezer", "Newsreader"),tr("RSS-koppenticker", "RSS headlines ticker"),            open_news_modal);
@@ -756,7 +756,7 @@ static void fill_group(int g) {
 #ifndef WASM_BUILD   /* the bot runs on the Toon; the browser view can't manage it */
         tile_st("Telegram",                     tr("bot & meldingen", "bot & alerts"),                     open_telegram_modal, settings.telegram_enabled ? 1 : 0);
 #endif
-        sec("Geinstalleerd via Marketplace", "Installed from Marketplace");
+        sec("Geinstalleerd via Marktplaats", "Installed from Marketplace");
         if (tile_slots_integration_by_id("crypto") != NULL)
             tile("Crypto",                   tr("kies munten", "pick coins"),                           open_crypto_picker);
         break;

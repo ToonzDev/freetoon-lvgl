@@ -10,6 +10,11 @@
  * via system() in a background thread. An update restarts the UI so the new
  * plugin is loaded. The WASM client has no shell and asks the master instead.
  *
+ * Layout (STYLEGUIDE 9.2): the choices stand in a column at the LEFT (Tonen: Alles / Geinstalleerd /
+ * Beschikbaar; Categorie: Alle + the categories, "Overige" only when an app has none), the apps in a list at the
+ * right. A row has the standard button height + 10, an "Info..." button (a popup with the whole text) and one
+ * action button (Installeren / Verwijderen / Update nu). "Alles updaten (N)" and the fetch status are in the header.
+ *
  * The catalog parse is intentionally brittle (grep + sed-style on the JSON
  * text) because we run on a busybox userland with no jq and don't want to
  * pull in cJSON for a single screen. Catalog shape is fixed enough that
@@ -24,6 +29,9 @@
 #include "theme.h"
 #include "ui_page.h"
 #include "icons.h"
+#include "ui_form.h"
+#include "ui_style.h"
+#include "update_view.h"
 #include "tile_slots.h"
 #include "app_updates.h"
 #include <pthread.h>
@@ -32,9 +40,20 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <strings.h>
+#include <time.h>
 
 #define CATALOG_URL "https://raw.githubusercontent.com/ToonzDev/freetoon-integrations/main/catalog/index.json"
-#define INSTALL_HELPER "/mnt/data/integrations-install.sh"
+#define INSTALL_HELPER_DEFAULT "/mnt/data/integrations-install.sh"
+/* $TOONUI_INSTALL_HELPER: a fake helper for the sim and the tests (tests/fixtures/marketplace/fake-install.sh). */
+static const char * install_helper_path(void) {
+#ifdef SIM
+    const char * h = getenv("TOONUI_INSTALL_HELPER");
+    if (h && *h) return h;
+#endif
+    return INSTALL_HELPER_DEFAULT;
+}
+#define INSTALL_HELPER install_helper_path()
 /* Data an app keeps across a reinstall (ToonChat: its identity key, so the chat id stays);
  * integrations-install.sh "remove <id>" leaves it, "--purge" deletes it. */
 #define INTEG_DATA_DIR "/mnt/data/integrations-data"
@@ -42,24 +61,48 @@
 
 static lv_obj_t * scr_root = NULL;
 static lv_obj_t * list_box = NULL;
-static lv_obj_t * status_lbl = NULL;
-static char       catalog_buf[65536];   /* the catalog is ~6 KB with 17 apps */
+static lv_obj_t * s_status = NULL;       /* ui_page_status_create(): "Ophalen..." / "Bijgewerkt ..." at the top right */
+static lv_obj_t * s_filter_box = NULL;   /* the column of choices at the left */
+static char       catalog_buf[65536];   /* the catalog is ~10 KB with 22 apps */
 static int        catalog_len = 0;
+
+/* Categories. The catalog says which one an app is in ("category": "home" ...); an app whose entry has no such
+ * field (the catalog before the field existed) is placed by its id in g_cat_by_id; the rest is "Overige". */
+enum { CAT_HOME, CAT_CLIMATE, CAT_INFO, CAT_LEISURE, CAT_MONEY, CAT_OTHER, CAT_COUNT };
+static const struct { const char * key; const char * nl; const char * en; } g_cats[CAT_COUNT] = {
+    { "home",    "Slim huis",         "Smart home" },
+    { "climate", "Klimaat & energie", "Climate & energy" },
+    { "info",    "Nieuws & info",     "News & info" },
+    { "leisure", "Vrije tijd",        "Leisure" },
+    { "money",   "Geld",              "Money" },
+    { "other",   "Overige",           "Other" },
+};
+static const struct { const char * id; int cat; } g_cat_by_id[] = {
+    { "homeassistant", CAT_HOME }, { "domoticz", CAT_HOME }, { "matter", CAT_HOME }, { "camera", CAT_HOME },
+    { "daikin", CAT_CLIMATE }, { "radiatoren", CAT_CLIMATE }, { "ventilation", CAT_CLIMATE },
+    { "inverters", CAT_CLIMATE }, { "temperaturelogger", CAT_CLIMATE },
+    { "teletekst", CAT_INFO }, { "verkeer", CAT_INFO }, { "ns", CAT_INFO }, { "nlalert", CAT_INFO },
+    { "p2000", CAT_INFO }, { "postnl", CAT_INFO }, { "agenda", CAT_INFO },
+    { "sonos", CAT_LEISURE }, { "boardgames", CAT_LEISURE }, { "bambuddy", CAT_LEISURE }, { "toonchat", CAT_LEISURE },
+    { "crypto", CAT_MONEY }, { "stocks", CAT_MONEY },
+};
 
 /* One row of the rendered list. */
 typedef struct {
     char id[64];
     char name[64];
-    char description[256];
+    char description[768];      /* the whole text: Omvormers has ~600 characters */
     char version[32];
     char min_toonui[24];        /* catalog "min_toonui"; "" = any toonui */
-    lv_obj_t * row;
-    lv_obj_t * name_lbl;        /* "Name  v<installed>" (+ new catalog version) */
-    lv_obj_t * badge_lbl;
-    lv_obj_t * btn_update;
-    lv_obj_t * btn_update_lbl;
+    char category[24];          /* catalog "category" ("" = not given) */
+    int  cat;                   /* CAT_*, resolved after the catalog is read */
+    lv_obj_t * row;             /* NULL while the app is not in the list (another filter) */
+    lv_obj_t * name_lbl;        /* "Name  v<installed>" */
+    lv_obj_t * desc_lbl;        /* one line: the text, or why the app cannot be updated */
+    lv_obj_t * badge_lbl;       /* the symbol left of Info...: check (installed), refresh (update) */
     lv_obj_t * btn_action;
     lv_obj_t * btn_action_lbl;
+    lv_obj_t * btn_info;        /* "Info...": opens the popup with the whole text */
     volatile int action_status; /* 0=idle, 1=installing, 2=uninstalling, 3=err_install, 4=err_uninstall, 5=restarting */
     int is_installed;
     int is_updating;
@@ -73,15 +116,28 @@ typedef struct {
 #define MAX_INTEGRATIONS 48
 static integration_t entries[MAX_INTEGRATIONS];
 static int           entry_count = 0;
-static char          g_fetch_msg[128] = "";
-static volatile int  g_fetch_dirty = 0;
 static volatile int  s_fetch_active = 0;
+static volatile long s_fetch_ok_epoch = 0;     /* when the catalog last came in whole */
+static volatile int  s_fetch_result = 0;       /* 0 none yet, 1 fetched, 2 failed (the built-in list is shown) */
 static lv_timer_t *  s_refresh_timer = NULL;
 static int           s_prev_count = -1;
+static unsigned      s_prev_sig = 0;           /* installed / update state of every app: a change rebuilds the rows */
 static lv_obj_t *    s_btn_upd_all = NULL;       /* "Alles updaten (N)" */
 static lv_obj_t *    s_btn_upd_all_lbl = NULL;
+static lv_coord_t    s_status_x0 = 0;            /* where the status text sits while there is no "Alles updaten" */
+static int           s_status_x0_set = 0;        /* read at the first refresh, when the layout is done */
 static volatile int  s_update_all_active = 0;
 static int           s_update_all_count = 0;     /* entries[] the update-all thread walks */
+
+/* The choices at the left. */
+enum { SHOW_ALL, SHOW_INSTALLED, SHOW_AVAILABLE, SHOW_COUNT };
+static int s_show = SHOW_ALL;
+static int s_cat = -1;                            /* -1 = every category */
+static lv_obj_t * s_show_btn[SHOW_COUNT];
+static lv_obj_t * s_show_cnt[SHOW_COUNT];
+static lv_obj_t * s_cat_btn[CAT_COUNT + 1];       /* [0] = "Alle", then CAT_* + 1 */
+static lv_obj_t * s_cat_cnt[CAT_COUNT + 1];
+static int        s_has_other = 0;                /* the "Overige" button is there */
 
 /* fetch_thread fills this staging list, never entries[] itself: install and
  * uninstall threads hold a pointer into entries[] and the UI thread reads it.
@@ -178,6 +234,21 @@ static void sanitize_unicode_to_ascii(char * s) {
     *w = '\0';
 }
 
+/* The category of an app: what the catalog says, else the built-in table by id, else Overige. */
+static int resolve_cat(const integration_t * e) {
+    if (e->category[0])
+        for (int c = 0; c < CAT_OTHER; c++)
+            if (strcmp(e->category, g_cats[c].key) == 0) return c;
+    if (!e->category[0])
+        for (size_t i = 0; i < sizeof g_cat_by_id / sizeof g_cat_by_id[0]; i++)
+            if (strcmp(e->id, g_cat_by_id[i].id) == 0) return g_cat_by_id[i].cat;
+    return CAT_OTHER;
+}
+static const char * cat_name(int c) {
+    if (c < 0 || c >= CAT_COUNT) c = CAT_OTHER;
+    return tr(g_cats[c].nl, g_cats[c].en);
+}
+
 /* Parse catalog_buf into s_fetched[]. Tolerant of formatting and missing
  * fields — anything we couldn't find stays as empty string. */
 static void parse_catalog(void) {
@@ -202,7 +273,7 @@ static void parse_catalog(void) {
         }
         /* Search only within this entry's object so a field it lacks (e.g.
          * the optional min_toonui) is not taken from the next entry. */
-        char obj[1024];
+        char obj[2048];   /* one catalog entry: Omvormers has ~700 characters of text */
         const char * open = next;
         while (open > scan && *open != '{') open--;
         const char * end = (*open == '{') ? app_json_obj_end(open) : NULL;
@@ -214,6 +285,7 @@ static void parse_catalog(void) {
         find_json_str(obj, "description", e->description, sizeof e->description);
         find_json_str(obj, "version",     e->version,     sizeof e->version);
         find_json_str(obj, "min_toonui",  e->min_toonui,  sizeof e->min_toonui);
+        find_json_str(obj, "category",    e->category,    sizeof e->category);
         sanitize_unicode_to_ascii(e->name);
         sanitize_unicode_to_ascii(e->description);
         s_fetched_count++;
@@ -226,9 +298,6 @@ static void parse_catalog(void) {
 /* ===================================================================== */
 static void * fetch_thread(void * arg) {
     (void)arg;
-    snprintf(g_fetch_msg, sizeof(g_fetch_msg), "%s", tr("Catalogus ophalen...", "Fetching catalog..."));
-    g_fetch_dirty = 1;
-
     /* Always ensure installed integration metadata is fresh */
     tile_slots_init();
 
@@ -239,6 +308,19 @@ static void * fetch_thread(void * arg) {
     /* Try to fetch online catalog */
     /* TLS-verified: the catalog decides what gets installed as root. */
     int rc = http_fetch_secure(url, catalog_buf, sizeof catalog_buf, 10);
+#ifdef SIM
+    {   /* $SIM_CATALOG: a catalog file for the sim and the tests (all apps, no network): tests/fixtures/marketplace/ */
+        const char * cf = getenv("SIM_CATALOG");
+        FILE * f = (cf && *cf) ? fopen(cf, "rb") : NULL;
+        if (f) {
+            size_t got = fread(catalog_buf, 1, sizeof catalog_buf - 1, f);
+            catalog_buf[got] = 0;
+            fclose(f);
+            rc = got > 0 ? 0 : -1;
+            { const char * sl = getenv("SIM_CATALOG_SLOW"); usleep((sl && *sl) ? 3000000 : 300000); }   /* the status "Ophalen..." is there to see */
+        }
+    }
+#endif
     catalog_len = (int)strlen(catalog_buf);
     if (rc == 0 && catalog_len > 0) {
         parse_catalog();
@@ -302,10 +384,9 @@ static void * fetch_thread(void * arg) {
         s_fetched_count++;
     }
 
-    snprintf(g_fetch_msg, sizeof(g_fetch_msg),
-             tr("%d integraties beschikbaar", "%d integrations available"),
-             s_fetched_count);
-    g_fetch_dirty = 1;
+    for (int i = 0; i < s_fetched_count; i++) s_fetched[i].cat = resolve_cat(&s_fetched[i]);
+    if (online) { s_fetch_ok_epoch = (long)time(NULL); s_fetch_result = 1; }
+    else s_fetch_result = 2;
     __atomic_store_n(&s_fetched_ready, 1, __ATOMIC_RELEASE);   /* list complete: refresh_cb takes it */
     s_fetch_active = 0;
     return NULL;
@@ -317,8 +398,6 @@ static void start_catalog_fetch(void) {
     /* On the UI thread, like the copy in refresh_cb: a list not yet taken is
      * dropped before the new fetch starts rewriting s_fetched[]. */
     __atomic_store_n(&s_fetched_ready, 0, __ATOMIC_RELAXED);
-    snprintf(g_fetch_msg, sizeof(g_fetch_msg), "%s", tr("Catalogus ophalen...", "Fetching catalog..."));
-    g_fetch_dirty = 1;
     pthread_t t;
     if (pthread_create(&t, NULL, fetch_thread, NULL) == 0) {
         pthread_detach(t);
@@ -443,17 +522,8 @@ static void on_rm_ok(lv_event_t * e) {
     if (ent && ent->action_status == 0) start_uninstall(ent, purge);
 }
 static lv_obj_t * rm_dlg_btn(lv_obj_t * parent, const char * text, uint32_t bg, lv_align_t al, lv_event_cb_t cb) {
-    lv_obj_t * b = lv_btn_create(parent);
-    lv_obj_set_size(b, SX(250), SY(60));
+    lv_obj_t * b = ui_form_button(parent, text, 250, bg, cb, NULL);   /* the standard button (STYLEGUIDE 9.1 rule 10) */
     lv_obj_align(b, al, 0, 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
-    lv_obj_set_style_radius(b, 12, 0);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, SF(22), 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-    lv_obj_center(l);
     return b;
 }
 static void rm_dlg_open(integration_t * ent) {
@@ -505,8 +575,8 @@ static void rm_dlg_open(integration_t * ent) {
     lv_obj_set_size(s_rm_sw, SX(84), SY(42));
     lv_obj_align(s_rm_sw, LV_ALIGN_RIGHT_MID, 0, SY(40));
 
-    rm_dlg_btn(p, tr("Annuleren", "Cancel"), 0x44556a, LV_ALIGN_BOTTOM_LEFT, on_rm_cancel);
-    rm_dlg_btn(p, tr("Verwijderen", "Uninstall"), 0xcc5544, LV_ALIGN_BOTTOM_RIGHT, on_rm_ok);
+    rm_dlg_btn(p, tr("Behoud de app", "Keep the app"), UI_FORM_BTN_SEC, LV_ALIGN_BOTTOM_LEFT, on_rm_cancel);
+    rm_dlg_btn(p, tr("Verwijderen", "Uninstall"), UI_BAD_BG, LV_ALIGN_BOTTOM_RIGHT, on_rm_ok);
 }
 
 static int has_data_dir(const char * id) {
@@ -516,55 +586,6 @@ static int has_data_dir(const char * id) {
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 #endif
-
-static void on_action_clicked(lv_event_t * e) {
-    integration_t * ent = (integration_t *)lv_event_get_user_data(e);
-    if (!ent) return;
-    if (ent->action_status != 0) return; /* busy */
-    ent->is_updating = 0;
-
-    int is_inst = (tile_slots_integration_by_id(ent->id) != NULL);
-    if (is_inst) {
-#ifdef WASM_BUILD
-        char payload[96];
-        snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", ent->id);
-        wasm_push_event("/api/uninstall", payload);
-        if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Naar master gestuurd", "Sent to master"));
-#else
-        if (!install_helper_ok()) {
-            if (ent->btn_action_lbl)
-                lv_label_set_text(ent->btn_action_lbl, tr("Helper nodig", "Need helper"));
-            return;
-        }
-        if (has_data_dir(ent->id)) rm_dlg_open(ent);   /* keep or delete its data? */
-        else start_uninstall(ent, 0);
-#endif
-    } else {
-        /* Plugin ABI gate: the loader would refuse this build's plugin. */
-        if (!app_catalog_compatible(ent->min_toonui)) return;
-#ifdef WASM_BUILD
-        char payload[96];
-        snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", ent->id);
-        wasm_push_event("/api/install", payload);
-        if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Naar master gestuurd", "Sent to master"));
-#else
-        if (!install_helper_ok()) {
-            if (ent->btn_action_lbl)
-                lv_label_set_text(ent->btn_action_lbl, tr("Helper nodig", "Need helper"));
-            return;
-        }
-        ent->action_status = 1;
-        if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Installeren...", "Installing..."));
-        if (ent->btn_action)
-            lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
-        pthread_t t;
-        if (pthread_create(&t, NULL, install_thread, ent) == 0)
-            pthread_detach(t);
-        else
-            ent->action_status = 3;
-#endif
-    }
-}
 
 static int semver_cmp(const char * a, const char * b) {
     if (!a && !b) return 0;
@@ -582,10 +603,15 @@ static int semver_cmp(const char * a, const char * b) {
     return strcmp(a, b);
 }
 
-static void on_update_clicked(lv_event_t * e) {
-    integration_t * ent = (integration_t *)lv_event_get_user_data(e);
-    if (!ent) return;
-    if (ent->action_status != 0) return; /* busy */
+/* ===================================================================== */
+/* Actions: what a button does to one app                                */
+/* ===================================================================== */
+static int entry_installed(const integration_t * ent) {
+    return tile_slots_integration_by_id(ent->id) != NULL;
+}
+
+static void do_update(integration_t * ent) {
+    if (!ent || ent->action_status != 0) return; /* busy */
     if (!app_catalog_compatible(ent->min_toonui)) return;
 #ifndef WASM_BUILD
     if (!install_helper_ok()) {
@@ -598,7 +624,6 @@ static void on_update_clicked(lv_event_t * e) {
     ent->action_status = 1;
     if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Updaten...", "Updating..."));
     if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
-    if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
 #ifdef WASM_BUILD
     char payload[96];
     snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", ent->id);
@@ -613,37 +638,114 @@ static void on_update_clicked(lv_event_t * e) {
 #endif
 }
 
+static void do_remove(integration_t * ent) {
+    if (!ent || ent->action_status != 0) return; /* busy */
+    ent->is_updating = 0;
+#ifdef WASM_BUILD
+    char payload[96];
+    snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", ent->id);
+    wasm_push_event("/api/uninstall", payload);
+    if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Naar master gestuurd", "Sent to master"));
+#else
+    if (!install_helper_ok()) {
+        if (ent->btn_action_lbl)
+            lv_label_set_text(ent->btn_action_lbl, tr("Helper nodig", "Need helper"));
+        return;
+    }
+    if (has_data_dir(ent->id)) rm_dlg_open(ent);   /* keep or delete its data? */
+    else start_uninstall(ent, 0);
+#endif
+}
+
+static void do_install(integration_t * ent) {
+    if (!ent || ent->action_status != 0) return; /* busy */
+    ent->is_updating = 0;
+    /* Plugin ABI gate: the loader would refuse this build's plugin. */
+    if (!app_catalog_compatible(ent->min_toonui)) return;
+#ifdef WASM_BUILD
+    char payload[96];
+    snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", ent->id);
+    wasm_push_event("/api/install", payload);
+    if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Naar master gestuurd", "Sent to master"));
+#else
+    if (!install_helper_ok()) {
+        if (ent->btn_action_lbl)
+            lv_label_set_text(ent->btn_action_lbl, tr("Helper nodig", "Need helper"));
+        return;
+    }
+    ent->action_status = 1;
+    if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Installeren...", "Installing..."));
+    if (ent->btn_action)
+        lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
+    pthread_t t;
+    if (pthread_create(&t, NULL, install_thread, ent) == 0)
+        pthread_detach(t);
+    else
+        ent->action_status = 3;
+#endif
+}
+
+static int entry_has_update(const integration_t * ent);
+
+/* The one button of a row: Update nu, Verwijderen or Installeren, whichever the app needs. */
+static void do_primary(integration_t * ent) {
+    if (!ent || ent->action_status != 0) return;
+    if (entry_installed(ent)) {
+        if (entry_has_update(ent) && !ent->gone) do_update(ent);
+        else do_remove(ent);
+    } else {
+        do_install(ent);
+    }
+}
+static void on_action_clicked(lv_event_t * e) { do_primary((integration_t *)lv_event_get_user_data(e)); }
+
+/* ===================================================================== */
+/* One row: its texts and its button follow the state of the app          */
+/* ===================================================================== */
+static void set_text(lv_obj_t * l, const char * t) {
+    if (l && strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
+}
+static void set_bg(lv_obj_t * o, uint32_t hex) {
+    if (!o) return;
+    lv_color_t c = lv_color_hex(hex);
+    if (lv_obj_get_style_bg_color(o, 0).full != c.full) lv_obj_set_style_bg_color(o, c, 0);
+}
+static void set_color(lv_obj_t * l, uint32_t hex) {
+    if (!l) return;
+    lv_color_t c = lv_color_hex(hex);
+    if (lv_obj_get_style_text_color(l, 0).full != c.full) lv_obj_set_style_text_color(l, c, 0);
+}
+/* The action button: its text and its colour (the text colour follows the colour, as ui_form_button does). */
+static void set_action(integration_t * ent, const char * text, uint32_t bg) {
+    set_text(ent->btn_action_lbl, text);
+    set_bg(ent->btn_action, bg);
+    set_color(ent->btn_action_lbl, theme_text_on(bg));
+}
+/* The symbol left of Info...: a green check (installed), an amber refresh (update), nothing. */
+static void set_marker(integration_t * ent, int kind) {
+    if (!ent->badge_lbl) return;
+    set_text(ent->badge_lbl, kind == 1 ? LV_SYMBOL_OK : kind == 2 ? LV_SYMBOL_REFRESH : "");
+    set_color(ent->badge_lbl, kind == 2 ? UI_AMBER : UI_OK);
+}
+static void set_desc(integration_t * ent, const char * text, uint32_t color) {
+    set_text(ent->desc_lbl, text);
+    set_color(ent->desc_lbl, color);
+}
+
 static void update_row_state(integration_t * ent) {
     if (!ent || !ent->row) return;
 
-    if (ent->action_status == 5) {
-        if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
-        if (ent->badge_lbl) lv_label_set_text(ent->badge_lbl, "");
-        if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Herstarten...", "Restarting..."));
-        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
-        return;
-    }
-    if (ent->action_status == 1) {
-        if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
-        if (ent->badge_lbl) lv_label_set_text(ent->badge_lbl, "");
-        if (ent->btn_action_lbl)
-            lv_label_set_text(ent->btn_action_lbl, ent->is_updating ? tr("Updaten...", "Updating...")
-                                                                    : tr("Installeren...", "Installing..."));
-        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
-        return;
-    }
-    if (ent->action_status == 2) {
-        if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
-        if (ent->badge_lbl) lv_label_set_text(ent->badge_lbl, "");
-        if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Verwijderen...", "Removing..."));
-        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
+    if (ent->action_status == 5 || ent->action_status == 1 || ent->action_status == 2) {
+        set_marker(ent, 0);
+        set_action(ent, ent->action_status == 5 ? tr("Herstarten...", "Restarting...")
+                      : ent->action_status == 2 ? tr("Verwijderen...", "Removing...")
+                      : ent->is_updating ? tr("Updaten...", "Updating...") : tr("Installeren...", "Installing..."),
+                   UI_AMBER_BG);
         return;
     }
     if (ent->action_status == 3 || ent->action_status == 4) {
-        if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
-        if (ent->badge_lbl) lv_label_set_text(ent->badge_lbl, "");
-        if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Mislukt", "Failed"));
-        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_BAD_BG), 0);
+        set_marker(ent, 0);
+        set_action(ent, tr("Mislukt", "Failed"), UI_BAD_BG);
         return;
     }
 
@@ -653,98 +755,54 @@ static void update_row_state(integration_t * ent) {
 
     int compatible = app_catalog_compatible(ent->min_toonui);
     int newer = 0;
-    if (is_inst && meta && ent->version[0] && meta->version[0]) {
-        if (semver_cmp(ent->version, meta->version) > 0) {
-            newer = 1;
-        }
-    }
+    if (is_inst && ent->version[0] && meta->version[0] && semver_cmp(ent->version, meta->version) > 0) newer = 1;
     int update_available = newer && compatible;
 
-    /* Title: the INSTALLED version for an installed app (the catalog's when
-     * not installed), plus the catalog's when it is newer. Re-done on every
-     * state refresh so it is right straight after an update. */
+    /* Title: the INSTALLED version for an installed app (the catalog's when not installed). Done on every
+     * refresh so it is right straight after an update. */
     if (ent->name_lbl) {
         const char * shown = (is_inst && meta->version[0]) ? meta->version : ent->version;
-        if (newer)
-            lv_label_set_text_fmt(ent->name_lbl, tr("%s  v%s  (nieuw: v%s)", "%s  v%s  (new: v%s)"),
-                                  ent->name, shown, ent->version);
-        else if (shown[0])
-            lv_label_set_text_fmt(ent->name_lbl, "%s  v%s", ent->name, shown);
-        else
-            lv_label_set_text(ent->name_lbl, ent->name);
+        char t[160];
+        if (shown[0]) snprintf(t, sizeof t, "%s  v%s", ent->name, shown);
+        else snprintf(t, sizeof t, "%s", ent->name);
+        set_text(ent->name_lbl, t);
     }
 
+    uint32_t dim = THEME_TEXT_DIM;
     if (is_inst && ent->gone) {
         /* Taken out of the catalog: not started any more; offer removal only. */
-        if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
-        if (ent->badge_lbl) {
-            lv_obj_clear_flag(ent->badge_lbl, LV_OBJ_FLAG_HIDDEN);
-            lv_label_set_text(ent->badge_lbl, tr("Niet meer in\nde catalogus", "No longer in\nthe catalog"));
-            lv_obj_set_style_text_color(ent->badge_lbl, lv_color_hex(THEME_WARN_ORANGE), 0);
-        }
-        if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Verwijderen", "Uninstall"));
-        if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_BAD_BG), 0);
+        set_marker(ent, 0);
+        set_desc(ent, tr("Niet meer in de catalogus", "No longer in the catalog"), THEME_WARN_ORANGE);
+        set_action(ent, tr("Verwijderen", "Uninstall"), UI_BAD_BG);
         return;
     }
     if (is_inst) {
         if (newer && !compatible) {
-            /* An update exists but needs a newer FreeToon: say so instead of
-             * offering a plugin the loader would refuse. */
-            if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
-            if (ent->badge_lbl) {
-                lv_obj_clear_flag(ent->badge_lbl, LV_OBJ_FLAG_HIDDEN);
-                lv_label_set_text_fmt(ent->badge_lbl, tr("Update vereist\nFreeToon %s", "Update needs\nFreeToon %s"),
-                                      ent->min_toonui);
-                lv_obj_set_style_text_color(ent->badge_lbl, lv_color_hex(THEME_TEXT_DIM), 0);
-            }
-        } else if (update_available) {
-            if (ent->badge_lbl) lv_obj_add_flag(ent->badge_lbl, LV_OBJ_FLAG_HIDDEN);
-            if (ent->btn_update) {
-                lv_obj_clear_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
-                if (ent->btn_update_lbl)
-                    lv_label_set_text_fmt(ent->btn_update_lbl, "%s %s", LV_SYMBOL_REFRESH, tr("Update nu", "Update now"));
-            }
+            /* An update exists but needs a newer FreeToon: say so instead of offering a plugin the loader refuses. */
+            char t[96];
+            snprintf(t, sizeof t, tr("Update vereist FreeToon %s", "Update needs FreeToon %s"), ent->min_toonui);
+            set_desc(ent, t, THEME_WARN_ORANGE);
         } else {
-            if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
-            if (ent->badge_lbl) {
-                lv_obj_clear_flag(ent->badge_lbl, LV_OBJ_FLAG_HIDDEN);
-                lv_label_set_text_fmt(ent->badge_lbl, LV_SYMBOL_OK " %s", tr("Geinstalleerd", "Installed"));
-                lv_obj_set_style_text_color(ent->badge_lbl, lv_color_hex(0x3ec263), 0);
-            }
+            set_desc(ent, ent->description, dim);
         }
-        if (ent->btn_action_lbl) {
-            lv_label_set_text(ent->btn_action_lbl, tr("Verwijderen", "Uninstall"));
-        }
-        if (ent->btn_action) {
-            lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_BAD_BG), 0);
-        }
+        set_marker(ent, update_available ? 2 : 1);
+        if (update_available) set_action(ent, tr("Update nu", "Update now"), UI_FORM_BTN_DO);
+        else                  set_action(ent, tr("Verwijderen", "Uninstall"), UI_FORM_BTN_SEC);
     } else {
-        if (ent->btn_update) lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
-        if (ent->badge_lbl) {
-            lv_label_set_text(ent->badge_lbl, "");
-            lv_obj_add_flag(ent->badge_lbl, LV_OBJ_FLAG_HIDDEN);
-        }
+        set_marker(ent, 0);
+        set_desc(ent, ent->description, dim);
         if (!compatible) {
-            if (ent->btn_action_lbl)
-                lv_label_set_text_fmt(ent->btn_action_lbl, tr("Vereist %s", "Needs %s"), ent->min_toonui);
-            if (ent->btn_action)
-                lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(THEME_BTN_BG), 0);
-            return;
-        }
-        if (ent->btn_action_lbl) {
-            lv_label_set_text(ent->btn_action_lbl,
-                              install_helper_ok() ? tr("Installeren", "Install")
-                                                  : tr("Geen helper", "No helper"));
-        }
-        if (ent->btn_action) {
-            lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(0x2a4060), 0);
+            char t[48];
+            snprintf(t, sizeof t, tr("Vereist %s", "Needs %s"), ent->min_toonui);
+            set_action(ent, t, UI_FORM_BTN_SEC);
+        } else if (!install_helper_ok()) {
+            set_action(ent, tr("Geen helper", "No helper"), UI_FORM_BTN_SEC);
+        } else {
+            set_action(ent, tr("Installeren", "Install"), UI_FORM_BTN_DO);
         }
     }
 }
 
-/* ===================================================================== */
-/* Screen build                                                          */
-/* ===================================================================== */
 static int entry_has_update(const integration_t * ent) {
     if (!ent) return 0;
     const integration_meta_t * meta = tile_slots_integration_by_id(ent->id);
@@ -756,121 +814,341 @@ static int entry_has_update(const integration_t * ent) {
     return 0;
 }
 
-static void sort_entries_updates_first(void) {
-    integration_t sorted[MAX_INTEGRATIONS];
-    int count = 0;
 
-    for (int i = 0; i < entry_count && count < MAX_INTEGRATIONS; i++) {
-        if (entry_has_update(&entries[i])) {
-            sorted[count++] = entries[i];
-        }
-    }
+/* ===================================================================== */
+/* The choices at the left, the list at the right                         */
+/* ===================================================================== */
+#define COL_X   16      /* design px */
+#define COL_W   262
+#define COL_TOP 76
+#define COL_H   (DESIGN_VER - COL_TOP - 8)
+#define LIST_X  (COL_X + COL_W + 12)
+#define LIST_W  (DESIGN_HOR - LIST_X - 14)
+#define ROW_H   (UI_FORM_BTN_H + 10)          /* a list row: the standard button + 5 above and below (rule 6 of 9.2) */
+#define BTN_ACT_W  160
+#define BTN_INFO_W 112
 
-    for (int i = 0; i < entry_count && count < MAX_INTEGRATIONS; i++) {
-        if (!entry_has_update(&entries[i])) {
-            sorted[count++] = entries[i];
-        }
-    }
-
-    for (int i = 0; i < count; i++) {
-        entries[i] = sorted[i];
-    }
-    entry_count = count;
+static int entry_visible(const integration_t * ent) {
+    int inst = entry_installed(ent);
+    if (s_show == SHOW_INSTALLED && !inst) return 0;
+    if (s_show == SHOW_AVAILABLE && inst) return 0;
+    if (s_cat >= 0 && ent->cat != s_cat) return 0;
+    return 1;
 }
 
-static void build_rows(void) {
-    /* Wipe any previous rows */
+/* The order of the list: apps with an update first, then by name. Indexes only: entries[] is not moved
+ * (a thread may hold a pointer into it). */
+static int order_cmp(const void * a, const void * b) {
+    const integration_t * x = &entries[*(const int *)a], * y = &entries[*(const int *)b];
+    int ux = entry_has_update(x), uy = entry_has_update(y);
+    if (ux != uy) return uy - ux;
+    return strcasecmp(x->name, y->name);
+}
+
+static void on_info_clicked(lv_event_t * e);
+
+static void build_rows(int keep_scroll) {
+    lv_coord_t sy = (keep_scroll && list_box) ? lv_obj_get_scroll_y(list_box) : 0;
+    for (int i = 0; i < MAX_INTEGRATIONS; i++) {          /* the old rows go: no pointer into them stays */
+        entries[i].row = NULL; entries[i].name_lbl = NULL; entries[i].desc_lbl = NULL; entries[i].badge_lbl = NULL;
+        entries[i].btn_action = NULL; entries[i].btn_action_lbl = NULL; entries[i].btn_info = NULL;
+    }
     lv_obj_clean(list_box);
 
-    /* Place apps with an available update on top of the list */
-    sort_entries_updates_first();
+    int order[MAX_INTEGRATIONS], n = 0;
+    for (int i = 0; i < entry_count; i++) if (entry_visible(&entries[i])) order[n++] = i;
+    qsort(order, (size_t)n, sizeof order[0], order_cmp);
 
-    for (int i = 0; i < entry_count; i++) {
-        integration_t * ent = &entries[i];
+    if (n == 0 && entry_count > 0) {                        /* while the catalog comes in the status says it */
+        lv_obj_t * l = lv_label_create(list_box);
+        lv_obj_set_style_text_font(l, SF(18), 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_text(l, tr("Geen apps in deze keuze", "No apps in this choice"));
+    }
+    const int right = 8 + BTN_ACT_W + 8 + BTN_INFO_W + 8 + 30;     /* what the buttons and the symbol take at the right */
+    for (int k = 0; k < n; k++) {
+        integration_t * ent = &entries[order[k]];
         ent->row = lv_obj_create(list_box);
-        lv_obj_set_size(ent->row, SX(940), SY(90));
+        lv_obj_set_size(ent->row, SX(LIST_W - 12), SY(ROW_H));
         lv_obj_set_style_bg_color(ent->row, lv_color_hex(THEME_CARD_BG), 0);
         lv_obj_set_style_border_color(ent->row, lv_color_hex(THEME_BORDER), 0);
         lv_obj_set_style_border_width(ent->row, settings.home_light_mode ? 1 : 0, 0);
         lv_obj_set_style_radius(ent->row, 12, 0);
-        lv_obj_set_style_pad_all(ent->row, 10, 0);
+        lv_obj_set_style_pad_all(ent->row, 0, 0);
         lv_obj_clear_flag(ent->row, LV_OBJ_FLAG_SCROLLABLE);
 
-        /* Name + version on top row */
-        lv_obj_t * lbl = lv_label_create(ent->row);
-        lv_obj_set_style_text_font(lbl, SF(22), 0);
-        lv_obj_set_style_text_color(lbl, lv_color_hex(THEME_TEXT_HI), 0);
-        if (ent->version[0])
-            lv_label_set_text_fmt(lbl, "%s  v%s", ent->name, ent->version);
-        else
-            lv_label_set_text(lbl, ent->name);
-        lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, SX(4), 0);
-        ent->name_lbl = lbl;   /* update_row_state() shows the installed version */
+        /* Name and version on the top line, the text under it: both cut with "..." before they reach a button
+         * (rule 8 of 9.2). The whole text is in the Info... popup. */
+        ent->name_lbl = lv_label_create(ent->row);
+        lv_obj_set_style_text_font(ent->name_lbl, SF(20), 0);
+        lv_obj_set_style_text_color(ent->name_lbl, lv_color_hex(THEME_TEXT_HI), 0);
+        lv_label_set_long_mode(ent->name_lbl, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(ent->name_lbl, SX(LIST_W - 12 - 14 - right));
+        lv_obj_set_height(ent->name_lbl, lv_font_get_line_height(SF(20)));   /* one line: "..." only comes with a fixed height */
+        lv_label_set_text(ent->name_lbl, ent->name);
+        lv_obj_align(ent->name_lbl, LV_ALIGN_TOP_LEFT, SX(14), SY(6));
 
-        /* Description, scrolling if long */
-        lv_obj_t * desc = lv_label_create(ent->row);
-        lv_obj_set_style_text_font(desc, SF(18), 0);
-        lv_obj_set_style_text_color(desc, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_set_width(desc, SX(560));
-        lv_label_set_long_mode(desc, LV_LABEL_LONG_WRAP);
-        lv_label_set_text(desc, ent->description);
-        lv_obj_align(desc, LV_ALIGN_TOP_LEFT, SX(4), SY(30));
-        /* A long description wraps to a third line (e.g. the inverters app's
-         * set-up page) that the fixed 90 px row cut off: grow the row to fit. */
-        {
-            lv_point_t ts;
-            const lv_font_t * f = lv_obj_get_style_text_font(desc, 0);
-            lv_txt_get_size(&ts, ent->description, f, lv_obj_get_style_text_letter_space(desc, 0),
-                            lv_obj_get_style_text_line_space(desc, 0), SX(560), LV_TEXT_FLAG_NONE);
-            lv_coord_t need = SY(30) + ts.y + 2 * 10 + SY(4);   /* text top + text + pad_all + margin */
-            if (need > SY(90)) lv_obj_set_height(ent->row, need);
-        }
+        ent->desc_lbl = lv_label_create(ent->row);
+        lv_obj_set_style_text_font(ent->desc_lbl, SF(14), 0);
+        lv_obj_set_style_text_color(ent->desc_lbl, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_long_mode(ent->desc_lbl, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(ent->desc_lbl, SX(LIST_W - 12 - 14 - right));
+        lv_obj_set_height(ent->desc_lbl, lv_font_get_line_height(SF(14)));
+        lv_obj_add_flag(ent->desc_lbl, UI_CUT_OK_FLAG);           /* cut on purpose: Info... has the whole text */
+        lv_label_set_text(ent->desc_lbl, ent->description);
+        lv_obj_align(ent->desc_lbl, LV_ALIGN_TOP_LEFT, SX(14), SY(34));
 
-        /* Status badge (e.g. "✓ Geïnstalleerd") */
-        ent->badge_lbl = lv_label_create(ent->row);
-        lv_obj_set_style_text_font(ent->badge_lbl, SF(18), 0);
-        lv_obj_align(ent->badge_lbl, LV_ALIGN_RIGHT_MID, SX(-180), 0);
-
-        /* Update button (shown when an update is available) */
-        ent->btn_update = lv_btn_create(ent->row);
-        lv_obj_set_size(ent->btn_update, SX(150), SY(52));
-        lv_obj_align(ent->btn_update, LV_ALIGN_RIGHT_MID, SX(-180), 0);
-        lv_obj_set_style_radius(ent->btn_update, 10, 0);
-        lv_obj_set_style_bg_color(ent->btn_update, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x2a5d96), 0);
-        lv_obj_add_event_cb(ent->btn_update, on_update_clicked, LV_EVENT_CLICKED, ent);
-
-        ent->btn_update_lbl = lv_label_create(ent->btn_update);
-        lv_obj_set_style_text_color(ent->btn_update_lbl, lv_color_hex(0xffffff), 0);
-        lv_obj_set_style_text_font(ent->btn_update_lbl, SF(17), 0);
-        lv_label_set_text_fmt(ent->btn_update_lbl, "%s %s", LV_SYMBOL_REFRESH, tr("Update nu", "Update now"));
-        lv_obj_center(ent->btn_update_lbl);
-        lv_obj_add_flag(ent->btn_update, LV_OBJ_FLAG_HIDDEN);
-
-        /* Action button (Install or Uninstall) */
-        ent->btn_action = lv_btn_create(ent->row);
-        lv_obj_set_size(ent->btn_action, SX(160), SY(52));
+        ent->btn_action = ui_form_button(ent->row, "", BTN_ACT_W, UI_FORM_BTN_SEC, on_action_clicked, ent);
         lv_obj_align(ent->btn_action, LV_ALIGN_RIGHT_MID, SX(-8), 0);
-        lv_obj_set_style_radius(ent->btn_action, 10, 0);
-        lv_obj_add_event_cb(ent->btn_action, on_action_clicked,
-                            LV_EVENT_CLICKED, ent);
+        ent->btn_action_lbl = lv_obj_get_child(ent->btn_action, 0);
 
-        ent->btn_action_lbl = lv_label_create(ent->btn_action);
-        lv_obj_set_style_text_color(ent->btn_action_lbl,
-                                    lv_color_hex(0xffffff), 0);
-        lv_obj_set_style_text_font(ent->btn_action_lbl,
-                                    SF(19), 0);
-        lv_obj_center(ent->btn_action_lbl);
+        ent->btn_info = ui_form_button(ent->row, tr("Info...", "Info..."), BTN_INFO_W, UI_FORM_BTN_SEC, on_info_clicked, ent);
+        lv_obj_align(ent->btn_info, LV_ALIGN_RIGHT_MID, SX(-(8 + BTN_ACT_W + 8)), 0);
+
+        ent->badge_lbl = lv_label_create(ent->row);
+        lv_obj_set_style_text_font(ent->badge_lbl, SF(20), 0);
+        lv_label_set_text(ent->badge_lbl, "");
+        lv_obj_align(ent->badge_lbl, LV_ALIGN_RIGHT_MID, SX(-(8 + BTN_ACT_W + 8 + BTN_INFO_W + 10)), 0);
 
         update_row_state(ent);
     }
+    lv_obj_update_layout(list_box);
+    lv_obj_scroll_to_y(list_box, sy, LV_ANIM_OFF);
 }
 
+/* ---- the column of choices ---- */
+static void style_filters(void) {
+    for (int i = 0; i < SHOW_COUNT; i++) {
+        if (!s_show_btn[i]) continue;
+        uint32_t bg = (s_show == i) ? THEME_BTN_ACCENT : THEME_BTN_BG;   /* as ui_form_choice: the chosen one lit */
+        set_bg(s_show_btn[i], bg);
+        set_color(lv_obj_get_child(s_show_btn[i], 0), theme_text_on(bg));
+        set_color(s_show_cnt[i], (s_show == i) ? theme_text_on(bg) : THEME_TEXT_DIM);
+    }
+    for (int i = 0; i <= CAT_COUNT; i++) {
+        if (!s_cat_btn[i]) continue;
+        uint32_t bg = (s_cat == i - 1) ? THEME_BTN_ACCENT : THEME_BTN_BG;
+        set_bg(s_cat_btn[i], bg);
+        set_color(lv_obj_get_child(s_cat_btn[i], 0), theme_text_on(bg));
+        set_color(s_cat_cnt[i], (s_cat == i - 1) ? theme_text_on(bg) : THEME_TEXT_DIM);
+    }
+}
+
+static void count_filters(void) {
+    int show[SHOW_COUNT] = {0}, cat[CAT_COUNT + 1] = {0};
+    for (int i = 0; i < entry_count; i++) {
+        int inst = entry_installed(&entries[i]);
+        show[SHOW_ALL]++;
+        show[inst ? SHOW_INSTALLED : SHOW_AVAILABLE]++;
+        cat[0]++;
+        cat[entries[i].cat + 1]++;
+    }
+    char t[16];
+    for (int i = 0; i < SHOW_COUNT; i++) if (s_show_cnt[i]) { snprintf(t, sizeof t, "%d", show[i]); set_text(s_show_cnt[i], t); }
+    for (int i = 0; i <= CAT_COUNT; i++) if (s_cat_cnt[i]) { snprintf(t, sizeof t, "%d", cat[i]); set_text(s_cat_cnt[i], t); }
+}
+
+static void refilter(void) {
+    style_filters();
+    s_prev_sig = 0;                  /* the rows are built right here; the next refresh must not do it again */
+    build_rows(0);
+    if (list_box) lv_obj_scroll_to_y(list_box, 0, LV_ANIM_OFF);
+}
+static void on_show_clicked(lv_event_t * e) { s_show = (int)(intptr_t)lv_event_get_user_data(e); refilter(); }
+static void on_cat_clicked(lv_event_t * e)  { s_cat = (int)(intptr_t)lv_event_get_user_data(e) - 1; refilter(); }
+
+/* One choice button: the standard shape, the name at the left and the number of apps at the right. */
+static lv_obj_t * filter_btn(int y, int h, const char * text, lv_event_cb_t cb, intptr_t ud, lv_obj_t ** cnt) {
+    lv_obj_t * b = ui_form_button(s_filter_box, "", COL_W, UI_FORM_BTN_SEC, cb, (void *)ud);
+    lv_obj_set_height(b, SY(h));
+    lv_obj_set_style_pad_all(b, 0, 0);                  /* the text and the number have the whole button */
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, SY(y));
+    lv_obj_t * l = lv_obj_get_child(b, 0);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, SF(16), 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(l, SX(COL_W - 64));
+    lv_obj_set_height(l, lv_font_get_line_height(SF(16)));
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, SX(14), 0);
+    lv_obj_t * c = lv_label_create(b);
+    lv_obj_set_style_text_font(c, SF(16), 0);
+    lv_label_set_text(c, "");
+    lv_obj_align(c, LV_ALIGN_RIGHT_MID, SX(-14), 0);
+    *cnt = c;
+    return b;
+}
+
+/* Tonen (3), a line, Categorie (Alle + 5, Overige only when an app has no category). The buttons are the standard
+ * height (UI_FORM_BTN_H = 52) when they fit: 9 do. With Overige there are 10, and 10 x 52 do not fit the 600 px
+ * of the screen: then they are as high as they can be (46), the heading words of the mockups are not there. */
+static void build_filters(void) {
+    if (!s_filter_box) return;
+    lv_obj_clean(s_filter_box);
+    memset(s_show_btn, 0, sizeof s_show_btn); memset(s_show_cnt, 0, sizeof s_show_cnt);
+    memset(s_cat_btn, 0, sizeof s_cat_btn);   memset(s_cat_cnt, 0, sizeof s_cat_cnt);
+    s_has_other = 0;
+    for (int i = 0; i < entry_count; i++) if (entries[i].cat == CAT_OTHER) s_has_other = 1;
+    if (!s_has_other && s_cat == CAT_OTHER) s_cat = -1;
+    const int GAP = 4, SEP = 12;
+    int n = SHOW_COUNT + 1 + CAT_OTHER + (s_has_other ? 1 : 0);
+    int h = (COL_H - SEP - (n - 1) * GAP) / n;
+    if (h > UI_FORM_BTN_H) h = UI_FORM_BTN_H;
+    const char * show_names[SHOW_COUNT] = { tr("Alles", "All"), tr("Geinstalleerd", "Installed"), tr("Beschikbaar", "Available") };
+    int y = 0;
+    for (int i = 0; i < SHOW_COUNT; i++) {
+        s_show_btn[i] = filter_btn(y, h, show_names[i], on_show_clicked, i, &s_show_cnt[i]);
+        y += h + GAP;
+    }
+    y += SEP - GAP;
+    s_cat_btn[0] = filter_btn(y, h, tr("Alle", "All"), on_cat_clicked, 0, &s_cat_cnt[0]);
+    y += h + GAP;
+    for (int c = 0; c < CAT_COUNT; c++) {
+        if (c == CAT_OTHER && !s_has_other) continue;
+        s_cat_btn[c + 1] = filter_btn(y, h, cat_name(c), on_cat_clicked, c + 1, &s_cat_cnt[c + 1]);
+        y += h + GAP;
+    }
+    style_filters();
+    count_filters();
+}
+
+/* ===================================================================== */
+/* The Info... popup: the whole text, the version, what the app needs      */
+/* ===================================================================== */
+static lv_obj_t *      s_info_dlg = NULL;
+static integration_t * s_info_ent = NULL;
+
+static void info_close(void) {
+    if (s_info_dlg) lv_obj_del_async(s_info_dlg);   /* from inside one of its buttons' handlers */
+    s_info_dlg = NULL; s_info_ent = NULL;
+}
+static void on_info_close(lv_event_t * e) { (void)e; info_close(); }
+static void on_info_remove(lv_event_t * e) { (void)e; integration_t * ent = s_info_ent; info_close(); do_remove(ent); }
+static void on_info_action(lv_event_t * e) {
+    (void)e;
+    integration_t * ent = s_info_ent;
+    info_close();
+    if (!ent) return;
+    if (entry_installed(ent) && entry_has_update(ent) && !ent->gone) do_update(ent);
+    else if (!entry_installed(ent)) do_install(ent);
+}
+
+static void info_open(integration_t * ent) {
+    if (s_info_dlg || !scr_root || !ent) return;
+    s_info_ent = ent;
+    const integration_meta_t * meta = tile_slots_integration_by_id(ent->id);
+    int inst = meta != NULL;
+    int compat = app_catalog_compatible(ent->min_toonui);
+    int upd = inst && entry_has_update(ent) && !ent->gone;
+
+    /* a backdrop over the whole screen, on the screen itself (it goes with it), eats the taps behind it */
+    s_info_dlg = lv_obj_create(scr_root);
+    lv_obj_remove_style_all(s_info_dlg);
+    lv_obj_set_size(s_info_dlg, DISP_HOR, DISP_VER);
+    lv_obj_set_pos(s_info_dlg, 0, 0);
+    lv_obj_set_style_bg_color(s_info_dlg, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_info_dlg, LV_OPA_60, 0);
+    lv_obj_add_flag(s_info_dlg, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(s_info_dlg, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t * p = lv_obj_create(s_info_dlg);
+    lv_obj_set_size(p, SX(700), SY(440));
+    lv_obj_align(p, LV_ALIGN_CENTER, 0, SY(30));
+    lv_obj_set_style_bg_color(p, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_border_color(p, lv_color_hex(THEME_BORDER), 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_radius(p, 16, 0);
+    lv_obj_set_style_pad_all(p, SX(20), 0);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t * t = lv_label_create(p);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(t, SX(660));
+    {
+        const char * shown = (inst && meta->version[0]) ? meta->version : ent->version;
+        if (shown[0]) lv_label_set_text_fmt(t, "%s   v%s", ent->name, shown);
+        else lv_label_set_text(t, ent->name);
+    }
+    lv_obj_set_style_text_font(t, SF(26), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    lv_obj_t * chip = lv_label_create(p);                  /* the category, as a small pill */
+    lv_label_set_text(chip, cat_name(ent->cat));
+    lv_obj_set_style_text_font(chip, SF(14), 0);
+    lv_obj_set_style_text_color(chip, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_bg_color(chip, lv_color_hex(THEME_BTN_BG), 0);
+    lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(chip, 14, 0);
+    lv_obj_set_style_pad_hor(chip, SX(12), 0);
+    lv_obj_set_style_pad_ver(chip, SY(4), 0);
+    lv_obj_align(chip, LV_ALIGN_TOP_LEFT, 0, SY(42));
+
+    /* the whole text: it scrolls when it is long (Omvormers) */
+    lv_obj_t * box = lv_obj_create(p);
+    lv_obj_set_size(box, SX(660), SY(206));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, 0, SY(84));
+    lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(box, 0, 0);
+    lv_obj_set_style_pad_all(box, 0, 0);
+    lv_obj_set_style_pad_right(box, SX(14), 0);
+    lv_obj_set_scroll_dir(box, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(box, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_t * d = lv_label_create(box);
+    lv_obj_set_width(d, SX(640));
+    lv_label_set_long_mode(d, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(d, ent->description);
+    lv_obj_set_style_text_font(d, SF(18), 0);
+    lv_obj_set_style_text_color(d, lv_color_hex(THEME_TEXT_DIM), 0);
+
+    /* what the user must know before the button: a new version, a FreeToon that is too old, a catalog without it */
+    lv_obj_t * x = lv_label_create(p);
+    char xs[128];
+    uint32_t xc = THEME_TEXT_DIM;
+    if (inst && ent->gone)            { snprintf(xs, sizeof xs, "%s", tr("Niet meer in de catalogus", "No longer in the catalog")); xc = THEME_WARN_ORANGE; }
+    else if (upd)                     { snprintf(xs, sizeof xs, tr("Nieuw: v%s (nu v%s)", "New: v%s (now v%s)"), ent->version, meta->version); xc = UI_AMBER; }
+    else if (inst && !compat && ent->version[0] && meta->version[0] && semver_cmp(ent->version, meta->version) > 0)
+                                      { snprintf(xs, sizeof xs, tr("Update vereist FreeToon %s", "Update needs FreeToon %s"), ent->min_toonui); xc = THEME_WARN_ORANGE; }
+    else if (!inst && !compat)        { snprintf(xs, sizeof xs, tr("Vereist FreeToon %s", "Needs FreeToon %s"), ent->min_toonui); xc = THEME_WARN_ORANGE; }
+    else if (inst)                    { snprintf(xs, sizeof xs, LV_SYMBOL_OK " %s", tr("Geinstalleerd", "Installed")); xc = UI_OK; }
+    else                              { snprintf(xs, sizeof xs, "%s", tr("Nog niet geinstalleerd", "Not installed yet")); }
+    lv_label_set_text(x, xs);
+    lv_obj_set_style_text_font(x, SF(16), 0);
+    lv_obj_set_style_text_color(x, lv_color_hex(xc), 0);
+    lv_obj_align(x, LV_ALIGN_TOP_LEFT, 0, SY(298));
+
+    /* the buttons: Sluiten at the left (nothing changes), the action at the right, Verwijderen next to it */
+    lv_obj_t * b = ui_form_button(p, tr("Sluiten", "Close"), 160, UI_FORM_BTN_SEC, on_info_close, NULL);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    int aw = 190;
+    if (upd)              b = ui_form_button(p, tr("Update nu", "Update now"), aw, UI_FORM_BTN_DO, on_info_action, NULL);
+    else if (!inst && compat && install_helper_ok())
+                          b = ui_form_button(p, tr("Installeren", "Install"), aw, UI_FORM_BTN_DO, on_info_action, NULL);
+    else if (!inst && !compat) {
+        char vb[48];
+        snprintf(vb, sizeof vb, tr("Vereist %s", "Needs %s"), ent->min_toonui);
+        b = ui_form_button(p, vb, aw, UI_FORM_BTN_SEC, NULL, NULL);
+    }
+    else if (!inst)       b = ui_form_button(p, tr("Geen helper", "No helper"), aw, UI_FORM_BTN_SEC, NULL, NULL);
+    else                  b = NULL;
+    if (b) lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    if (inst) {
+        lv_obj_t * r = ui_form_button(p, tr("Verwijderen", "Uninstall"), 190, UI_BAD_BG, on_info_remove, NULL);
+        lv_obj_align(r, LV_ALIGN_BOTTOM_RIGHT, SX(b ? -(aw + 12) : 0), 0);
+    }
+    ui_page_raise_header(scr_root);                          /* the X of the window still works */
+}
+static void on_info_clicked(lv_event_t * e) { info_open((integration_t *)lv_event_get_user_data(e)); }
+
+/* ===================================================================== */
+/* Refresh timer, header, screen                                          */
+/* ===================================================================== */
 /* Something still points into entries[]: a single install/uninstall/update
  * thread (status 1/2/5; checked over the whole array, since reopening the
  * screen sets entry_count to 0 while such a thread may still run), the
- * update-all thread, or the open uninstall dialog (s_rm_ent). */
+ * update-all thread, or an open popup (s_rm_ent, s_info_ent). */
 static int entries_busy(void) {
     if (s_update_all_active) return 1;
+    if (s_info_dlg) return 1;
 #ifndef WASM_BUILD
     if (s_rm_dlg) return 1;
 #endif
@@ -881,10 +1159,27 @@ static int entries_busy(void) {
     return 0;
 }
 
+/* The status at the top right, as the Update screen has it. */
+static void status_refresh(void) {
+    if (!s_status) return;
+    if (s_fetch_active) {
+        ui_page_status_set(s_status, tr("Ophalen...", "Fetching..."), THEME_TEXT_DIM, 1);
+    } else if (s_fetch_result == 2) {
+        ui_page_status_set(s_status, tr("Ophalen mislukt", "Fetch failed"), UI_BAD, 0);
+    } else if (s_fetch_result == 1) {
+        char when[48], buf[80];
+        upd_fmt_when(s_fetch_ok_epoch, (long)time(NULL), settings.language == LANG_NL, when, sizeof when);
+        snprintf(buf, sizeof buf, tr("Bijgewerkt %s", "Updated %s"), when);
+        ui_page_status_set(s_status, buf, THEME_TEXT_DIM, 0);
+    } else {
+        ui_page_status_set(s_status, "", THEME_TEXT_DIM, 0);
+    }
+}
+
 /* Called by the periodic refresh timer (every 500 ms). */
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
-    /* Take a finished catalog fetch, unless a thread or the dialog still holds
+    /* Take a finished catalog fetch, unless a thread or a popup still holds
      * an entry: then wait for a later tick. */
     if (__atomic_load_n(&s_fetched_ready, __ATOMIC_ACQUIRE) && !entries_busy()) {
         memcpy(entries, s_fetched, sizeof entries);
@@ -892,30 +1187,48 @@ static void refresh_cb(lv_timer_t * t) {
         __atomic_store_n(&s_fetched_ready, 0, __ATOMIC_RELAXED);
         s_prev_count = -1;   /* rebuild the rows, even when the count is the same */
     }
-    if (g_fetch_dirty) {
-        if (status_lbl) lv_label_set_text(status_lbl, g_fetch_msg);
-        g_fetch_dirty = 0;
-    }
-    if (entry_count != s_prev_count) {
-        build_rows();
-        s_prev_count = entry_count;
-    }
+    status_refresh();
+
     int n_upd = 0;
+    unsigned sig = 0;
     for (int i = 0; i < entry_count; i++) {
-        update_row_state(&entries[i]);
-        if (entry_has_update(&entries[i])) n_upd++;
+        int inst = entry_installed(&entries[i]), upd = entry_has_update(&entries[i]);
+        sig = sig * 5u + (unsigned)(inst ? 1 : 0) + (upd ? 2u : 0);
+        if (upd) n_upd++;
     }
-    /* "Alles updaten (N)" — only while there is something to update and no
-     * update-all run is in progress. Compare-before-set: this runs 2x/s. */
+    int has_other = 0;
+    for (int i = 0; i < entry_count; i++) if (entries[i].cat == CAT_OTHER) has_other = 1;
+    if (entry_count != s_prev_count) {
+        build_filters();
+        build_rows(0);
+        s_prev_count = entry_count;
+        s_prev_sig = sig;
+    } else if (has_other != s_has_other) {
+        build_filters();
+    } else if (sig != s_prev_sig) {
+        build_rows(1);       /* an app was installed or removed: it may move to another list; the scroll stays */
+        s_prev_sig = sig;
+    }
+    for (int i = 0; i < entry_count; i++) update_row_state(&entries[i]);
+    count_filters();
+
+    /* "Alles updaten (N)": only while there is something to update and no update-all run is in progress.
+     * The status text makes room for it (it sits left of the button). Compare-before-set: this runs 2x/s. */
+    int show_btn = (n_upd > 0 && !s_update_all_active);
     if (s_btn_upd_all && s_btn_upd_all_lbl) {
-        if (n_upd > 0 && !s_update_all_active) {
-            char t[48];
-            snprintf(t, sizeof t, tr("Alles updaten (%d)", "Update all (%d)"), n_upd);
-            if (strcmp(lv_label_get_text(s_btn_upd_all_lbl), t) != 0) lv_label_set_text(s_btn_upd_all_lbl, t);
+        if (show_btn) {
+            char tx[48];
+            snprintf(tx, sizeof tx, tr("Alles updaten (%d)", "Update all (%d)"), n_upd);
+            set_text(s_btn_upd_all_lbl, tx);
             lv_obj_clear_flag(s_btn_upd_all, LV_OBJ_FLAG_HIDDEN);
         } else {
             lv_obj_add_flag(s_btn_upd_all, LV_OBJ_FLAG_HIDDEN);
         }
+    }
+    if (s_status && !s_status_x0_set) { lv_obj_update_layout(scr_root); s_status_x0 = lv_obj_get_x(s_status); s_status_x0_set = 1; }
+    if (s_status) {
+        lv_coord_t x = show_btn ? lv_obj_get_x(s_btn_upd_all) - SX(8) - lv_obj_get_width(s_status) : s_status_x0;
+        if (lv_obj_get_x(s_status) != x) lv_obj_set_x(s_status, x);
     }
 }
 
@@ -977,20 +1290,20 @@ static void on_scr_deleted(lv_event_t * e) {
     }
     scr_root = NULL;
     list_box = NULL;
-    status_lbl = NULL;
+    s_status = NULL;
+    s_filter_box = NULL;
     s_btn_upd_all = NULL;
-#ifndef WASM_BUILD
-    s_rm_dlg = NULL; s_rm_sw = NULL; s_rm_ent = NULL;   /* deleted with the screen */
-#endif
     s_btn_upd_all_lbl = NULL;
-}
-
-static void on_marketplace_refresh(lv_event_t * e) {
-    (void)e;
-    if (s_update_all_active) return;   /* don't rebuild entries[] under the update-all thread */
-    tile_slots_init();
-    s_prev_count = -1;
-    start_catalog_fetch();
+    s_info_dlg = NULL; s_info_ent = NULL;               /* deleted with the screen */
+#ifndef WASM_BUILD
+    s_rm_dlg = NULL; s_rm_sw = NULL; s_rm_ent = NULL;
+#endif
+    memset(s_show_btn, 0, sizeof s_show_btn); memset(s_show_cnt, 0, sizeof s_show_cnt);
+    memset(s_cat_btn, 0, sizeof s_cat_btn);   memset(s_cat_cnt, 0, sizeof s_cat_cnt);
+    for (int i = 0; i < MAX_INTEGRATIONS; i++) {         /* no row exists any more */
+        entries[i].row = NULL; entries[i].name_lbl = NULL; entries[i].desc_lbl = NULL; entries[i].badge_lbl = NULL;
+        entries[i].btn_action = NULL; entries[i].btn_action_lbl = NULL; entries[i].btn_info = NULL;
+    }
 }
 
 lv_obj_t * screen_marketplace_create(void) {
@@ -999,35 +1312,37 @@ lv_obj_t * screen_marketplace_create(void) {
         scr_root = NULL;
     }
 
-    /* ui_page: title left, X right (ui_pop). Refresh and "Alles updaten" are header buttons
-     * left of the X; the first call is the rightmost. */
+    /* ui_page: title left, X right (ui_pop). The status (like the Update screen) and "Alles updaten" are left of
+     * the X; there is no refresh button: the catalog is fetched when the window opens. */
     ui_page_t pg = ui_page_create(tr("Marktplaats", "Marketplace"), 0);
     scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_deleted, LV_EVENT_DELETE, NULL);
 
-    ui_page_add_button_ex(&pg, LV_SYMBOL_REFRESH, on_marketplace_refresh, NULL,
-                          UI_PAGE_BTN_NEUTRAL, 70);
+    s_status = ui_page_status_create(&pg);
+    s_status_x0_set = 0;
 
-    /* "Alles updaten (N)" left of refresh: text and visibility are set by refresh_cb */
-    s_btn_upd_all = ui_page_add_button_ex(&pg, "", on_update_all, NULL, UI_PAGE_BTN_ACCENT, 230);
+    /* "Alles updaten (N)" next to the X: text and visibility are set by refresh_cb */
+    s_btn_upd_all = ui_page_add_button_ex(&pg, "", on_update_all, NULL, UI_PAGE_BTN_ACCENT, 220);
     s_btn_upd_all_lbl = lv_obj_get_child(s_btn_upd_all, 0);
     lv_obj_add_flag(s_btn_upd_all, LV_OBJ_FLAG_HIDDEN);
 
-    /* Status line shown above the list while we fetch + report errors. */
-    status_lbl = lv_label_create(scr_root);
-    lv_obj_set_style_text_color(status_lbl, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(status_lbl, SF(18), 0);
-    lv_label_set_text(status_lbl, tr("Catalogus ophalen...", "Fetching catalog..."));
-    lv_obj_align(status_lbl, LV_ALIGN_TOP_LEFT, SX(22), SY(80));
+    /* the choices at the left */
+    s_filter_box = lv_obj_create(scr_root);
+    lv_obj_remove_style_all(s_filter_box);
+    lv_obj_set_size(s_filter_box, SX(COL_W), SY(COL_H));
+    lv_obj_align(s_filter_box, LV_ALIGN_TOP_LEFT, SX(COL_X), SY(COL_TOP));
+    lv_obj_clear_flag(s_filter_box, LV_OBJ_FLAG_SCROLLABLE);
+    s_show = SHOW_ALL;
+    s_cat = -1;
 
-    /* Scrollable container for the rows */
+    /* the list at the right */
     list_box = lv_obj_create(scr_root);
-    lv_obj_set_size(list_box, SX(980), SY(470));
-    lv_obj_align(list_box, LV_ALIGN_TOP_LEFT, SX(22), SY(110));
+    lv_obj_set_size(list_box, SX(LIST_W), SY(COL_H));
+    lv_obj_align(list_box, LV_ALIGN_TOP_LEFT, SX(LIST_X), SY(COL_TOP));
     lv_obj_set_style_bg_opa(list_box, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(list_box, 0, 0);
-    lv_obj_set_style_pad_all(list_box, 4, 0);
-    lv_obj_set_style_pad_row(list_box, 10, 0);
+    lv_obj_set_style_pad_all(list_box, 0, 0);
+    lv_obj_set_style_pad_row(list_box, SY(4), 0);
     lv_obj_set_flex_flow(list_box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(list_box, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list_box, LV_SCROLLBAR_MODE_AUTO);
@@ -1036,6 +1351,10 @@ lv_obj_t * screen_marketplace_create(void) {
     catalog_len = 0;
     entry_count = 0;
     s_prev_count = -1;
+    s_prev_sig = 0;
+    s_fetch_result = 0;
+    build_filters();
+    build_rows(0);
     start_catalog_fetch();
 
     if (s_refresh_timer) lv_timer_del(s_refresh_timer);
@@ -1043,3 +1362,52 @@ lv_obj_t * screen_marketplace_create(void) {
 
     return scr_root;
 }
+
+#ifdef SIM
+/* For the sim test (sim.c markttest): the parts of the window. */
+lv_obj_t * screen_marketplace_sim_obj(int what, int i) {
+    switch (what) {
+    case 0: return list_box;
+    case 1: return s_status;
+    case 2: return (i >= 0 && i < SHOW_COUNT) ? s_show_btn[i] : NULL;
+    case 3: return (i >= 0 && i <= CAT_COUNT) ? s_cat_btn[i] : NULL;      /* 0 = all, then CAT_* + 1 */
+    case 4: return s_btn_upd_all;
+    case 5: return s_info_dlg;
+    case 6: return scr_root;
+    case 7: return (i >= 0 && i <= CAT_COUNT) ? s_cat_cnt[i] : NULL;
+    default: return NULL;
+    }
+}
+/* The entry whose row is the n-th in the list (the order on the screen). */
+static integration_t * sim_entry_at(int n) {
+    if (!list_box) return NULL;
+    int k = 0;
+    for (uint32_t c = 0; c < lv_obj_get_child_cnt(list_box); c++) {
+        lv_obj_t * r = lv_obj_get_child(list_box, c);
+        for (int i = 0; i < entry_count; i++)
+            if (entries[i].row == r) { if (k++ == n) return &entries[i]; break; }
+    }
+    return NULL;
+}
+/* The n-th row: part 0 row, 1 name, 2 text, 3 action button, 4 Info... button, 5 symbol. */
+lv_obj_t * screen_marketplace_sim_row(int n, int part) {
+    integration_t * e = sim_entry_at(n);
+    if (!e) return NULL;
+    switch (part) {
+    case 0: return e->row;
+    case 1: return e->name_lbl;
+    case 2: return e->desc_lbl;
+    case 3: return e->btn_action;
+    case 4: return e->btn_info;
+    default: return e->badge_lbl;
+    }
+}
+/* How many rows are in the list; row n's app id and category (CAT_*). */
+int screen_marketplace_sim_rows(void) { int k = 0; for (int i = 0; i < entry_count; i++) if (entries[i].row) k++; return k; }
+const char * screen_marketplace_sim_row_id(int n, int * cat) {
+    integration_t * e = sim_entry_at(n);
+    if (cat) *cat = e ? e->cat : 0;
+    return e ? e->id : "";
+}
+int screen_marketplace_sim_entries(void) { return entry_count; }
+#endif

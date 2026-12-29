@@ -92,6 +92,39 @@ for lang in nl en; do
     [ "$new" -gt 0 ] && fail=1
   done
 done
+# Marktplaats with all apps of tests/fixtures/marketplace (SIM_CATALOG, no network): the list, the "Overige" filter
+# and the Info... popup of an app with a long text. The normal run has no catalog and sees an empty list.
+# The taps are in design px (1024x600) and scaled to this binary's screen.
+ALLOW_MK=/dev/null
+[ -f "$HERE/ui_check_allow.txt" ] && ALLOW_MK="$HERE/ui_check_allow.txt"
+grep -v -e '^#' -e '^$' "$ALLOW_MK" | sed -E 's/  +/ /g' > "$OUT/allow_market.norm"
+MKF="$HERE/../lvgl_ui_recovered/tests/fixtures/marketplace"
+case "$BIN" in *sim1*) MS=0.78125;; *) MS=1;; esac
+pt() { awk -v x="$1" -v y="$2" -v s="$MS" 'BEGIN{printf "%d,%d", x*s, y*s}'; }
+for lang in nl en; do
+  for light in 0 1; do
+    tag="marktplaats-$lang-light$light"
+    mkdir -p "$OUT/$tag"
+    : > "$OUT/$tag.txt"
+    rm -rf "$OUT/$tag/integ"; sh "$MKF/make-integrations.sh" "$OUT/$tag/integ"
+    run_mk() {   # name, then the steps
+      nm=$1; shift
+      frozen env SIM_CATALOG="$MKF/catalog.json" TOONUI_INTEG_ROOT="$OUT/$tag/integ" TOONUI_INSTALL_HELPER="$MKF/fake-install.sh" \
+        SIM_ANIM=0 SIM_CHECK=1 SIM_CHECK_NAME=marktplaats_$nm SIM_LANG=$lang SIM_LIGHT=$light \
+        "$BIN" marketplace "$OUT/$tag/$nm.ppm" wait:1500 "$@" wait:200 2>/dev/null | grep '^\[check\]' >> "$OUT/$tag.txt"
+    }
+    run_mk alles
+    run_mk overige "$(pt 147 557)"
+    run_mk geinstalleerd "$(pt 147 135)"
+    run_mk info "$(pt 764 107)"
+    n=$(wc -l < "$OUT/$tag.txt" | tr -d ' ')
+    norm < "$OUT/$tag.txt" | grep -v -x -F -f "$OUT/allow_market.norm" > "$OUT/$tag.new" || true
+    new=$(wc -l < "$OUT/$tag.new" | tr -d ' ')
+    [ "$new" -gt 0 ] && { echo "[matrix] NEW findings ($tag):"; sed 's/^/    /' "$OUT/$tag.new"; }
+    echo "[matrix] $tag: $n findings, $new not in allow-list"
+    [ "$new" -gt 0 ] && fail=1
+  done
+done
 # Settings: each group of the sidebar page on its own (the normal run only sees the first one),
 # including the pane of every group at both languages and themes. Same allow-list.
 ALLOW_ST=/dev/null

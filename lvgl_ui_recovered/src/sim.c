@@ -6260,6 +6260,160 @@ static int sim_ingangtest(const char * dir) {
     return ig_fail ? 1 : 0;
 }
 
+/* `markttest [dir]`: the Marktplaats window with all apps of tests/fixtures/marketplace (scripts/test_marketplace.sh sets
+ * SIM_CATALOG, TOONUI_INTEG_ROOT and TOONUI_INSTALL_HELPER). Real taps: the choices at the left (Tonen, Categorie), the
+ * list, Info... and its popup, Installeren and Verwijderen through the fake helper, the status and "Alles updaten" at
+ * the top right, the standard button height, no button over a text. With dir: pictures. */
+extern lv_obj_t * screen_marketplace_sim_obj(int what, int i);
+extern lv_obj_t * screen_marketplace_sim_row(int n, int part);
+extern int screen_marketplace_sim_rows(void), screen_marketplace_sim_entries(void);
+extern const char * screen_marketplace_sim_row_id(int n, int * cat);
+static int mk_n, mk_fail;
+static void mk_check(int ok, const char * what) {
+    mk_n++;
+    if (!ok) mk_fail++;
+    if (!ok || getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[markttest] %s: %s\n", ok ? "ok  " : "FAIL", what);
+}
+static void mk_tap(lv_obj_t * o, const char * name) {
+    if (!o || !lv_obj_is_valid(o)) { mk_check(0, name); return; }
+    lv_obj_update_layout(o);
+    lv_area_t a; lv_obj_get_coords(o, &a);
+    sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+}
+static const char * mk_txt(lv_obj_t * o) { return (o && lv_obj_is_valid(o) && lv_obj_check_type(o, &lv_label_class)) ? lv_label_get_text(o) : ""; }
+static const char * mk_cnt(lv_obj_t * btn) { return btn ? mk_txt(lv_obj_get_child(btn, 1)) : ""; }   /* the number of apps at its right */
+static int mk_ids(const char * want) {          /* the list shows exactly these ids (comma separated, in order) */
+    char got[400] = ""; int n = screen_marketplace_sim_rows();
+    for (int i = 0; i < n; i++) { strncat(got, i ? "," : "", sizeof got - strlen(got) - 1); strncat(got, screen_marketplace_sim_row_id(i, NULL), sizeof got - strlen(got) - 1); }
+    if (strcmp(got, want)) fprintf(stderr, "[markttest]   list is: %s\n", got);
+    return !strcmp(got, want);
+}
+static void mk_shot(const char * dir, const char * name) {
+    if (!dir) return;
+    char p[300]; snprintf(p, sizeof p, "%s/markttest_%s.ppm", dir, name); dump_ppm(p);
+}
+static lv_obj_t * mk_find_btn(lv_obj_t * root, const char * text) {   /* a button whose label says `text` */
+    if (!root) return NULL;
+    if (lv_obj_check_type(root, &lv_btn_class) && lv_obj_get_child_cnt(root) && !strcmp(mk_txt(lv_obj_get_child(root, 0)), text)) return root;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(root); i++) { lv_obj_t * f = mk_find_btn(lv_obj_get_child(root, i), text); if (f) return f; }
+    return NULL;
+}
+static void mk_noover(const char * where) {
+    char w[160];
+    lv_obj_t * top = screen_marketplace_sim_obj(5, 0);        /* a popup hides the rest: only it is looked at */
+    int n = sim_overlaps(top ? top : screen_marketplace_sim_obj(6, 0), w, sizeof w);
+    char m[220]; snprintf(m, sizeof m, "no button over text, %s%s%s", where, n ? ": " : "", n ? w : "");
+    mk_check(n == 0, m);
+}
+static int sim_markttest(const char * dir) {
+    if (!getenv("SIM_CATALOG") || !getenv("TOONUI_INTEG_ROOT") || !getenv("TOONUI_INSTALL_HELPER")) {
+        fprintf(stderr, "[markttest] needs SIM_CATALOG, TOONUI_INTEG_ROOT and TOONUI_INSTALL_HELPER (scripts/test_marketplace.sh)\n");
+        return 2;
+    }
+    setenv("FAKE_INSTALL_SECS", "0", 1);
+    ui_init(); pump(60);
+    ui_push(screen_marketplace_create()); pump(40);
+    mk_check(!strcmp(mk_txt(screen_marketplace_sim_obj(1, 0)), tr("Ophalen...", "Fetching...")), "while the catalog comes in: 'Ophalen...' at the top right");
+    {   /* the status stands at the top right, left of the X, also while there is no 'Alles updaten' */
+        lv_obj_t * st = screen_marketplace_sim_obj(1, 0); lv_area_t sa; lv_obj_update_layout(st); lv_obj_get_coords(st, &sa);
+        mk_check(sa.x1 > DISP_HOR / 3 && sa.x2 < DISP_HOR, "the status text is at the top right, next to the X (not next to the title)");
+    }
+    mk_shot(dir, "0_ophalen");
+    for (int i = 0; i < 300 && screen_marketplace_sim_rows() == 0; i++) pump(20);
+    pump(60);
+    mk_check(screen_marketplace_sim_entries() == 24, "24 apps: 23 of the catalog and one that is no longer in it");
+    mk_check(strstr(mk_txt(screen_marketplace_sim_obj(1, 0)), tr("Bijgewerkt", "Updated")) != NULL, "after the fetch: 'Bijgewerkt ...' at the top right");
+    lv_obj_t * ua = screen_marketplace_sim_obj(4, 0);
+    mk_check(ua && !lv_obj_has_flag(ua, LV_OBJ_FLAG_HIDDEN) && !strcmp(mk_txt(lv_obj_get_child(ua, 0)), tr("Alles updaten (2)", "Update all (2)")),
+             "'Alles updaten (2)' is in the header (Sonos and AEX)");
+    {   /* the status sits left of that button, and neither touches the X */
+        lv_obj_t * st = screen_marketplace_sim_obj(1, 0); lv_area_t sa, ba;
+        lv_obj_update_layout(ua); lv_obj_get_coords(st, &sa); lv_obj_get_coords(ua, &ba);
+        mk_check(sa.x2 < ba.x1, "the status is left of 'Alles updaten'");
+    }
+    mk_check(!strcmp(mk_cnt(screen_marketplace_sim_obj(2, 0)), "24") && !strcmp(mk_cnt(screen_marketplace_sim_obj(2, 1)), "8")
+             && !strcmp(mk_cnt(screen_marketplace_sim_obj(2, 2)), "16"), "Tonen: Alles 24, Geinstalleerd 8, Beschikbaar 16");
+    {   /* Categorie: Alle, Slim huis 4, Klimaat & energie 5, Nieuws & info 7, Vrije tijd 4, Geld 2, Overige 2 */
+        const char * want[7] = { "24", "4", "5", "7", "4", "2", "2" };
+        int ok = 1;
+        for (int i = 0; i < 7; i++) if (strcmp(mk_cnt(screen_marketplace_sim_obj(3, i)), want[i])) ok = 0;
+        mk_check(ok, "Categorie: 24 / Slim huis 4 / Klimaat 5 / Nieuws 7 / Vrije tijd 4 / Geld 2 / Overige 2");
+    }
+    /* the standard button height, in the list and (when it fits) in the column */
+    lv_obj_t * act = screen_marketplace_sim_row(0, 3), * inf = screen_marketplace_sim_row(0, 4);
+    lv_obj_update_layout(act);
+    mk_check(act && lv_obj_get_height(act) == SY(UI_FORM_BTN_H) && inf && lv_obj_get_height(inf) == SY(UI_FORM_BTN_H),
+             "the buttons in the list have the standard height (UI_FORM_BTN_H)");
+    mk_check(lv_obj_get_height(screen_marketplace_sim_obj(3, 1)) >= SY(46), "the choice buttons are at least 46 design px high (Overige makes ten)");
+    mk_noover("the list as it opens");
+    mk_shot(dir, "1_alles");
+
+    mk_check(!strcmp(screen_marketplace_sim_row_id(0, NULL), "stocks") && !strcmp(screen_marketplace_sim_row_id(1, NULL), "sonos"),
+             "the apps with an update are on top (AEX, Sonos), then by name");
+    mk_check(!strcmp(mk_txt(screen_marketplace_sim_row(0, 3) ? lv_obj_get_child(screen_marketplace_sim_row(0, 3), 0) : NULL), tr("Update nu", "Update now")),
+             "an app with an update: the button says Update nu");
+
+    mk_tap(screen_marketplace_sim_obj(2, 1), "Geinstalleerd");
+    mk_check(screen_marketplace_sim_rows() == 8, "Geinstalleerd: 8 apps");
+    mk_check(!strcmp(mk_txt(lv_obj_get_child(screen_marketplace_sim_row(2, 3), 0)), tr("Verwijderen", "Uninstall")), "an installed app: the button says Verwijderen");
+    mk_shot(dir, "2_geinstalleerd");
+    mk_tap(screen_marketplace_sim_obj(2, 2), "Beschikbaar");
+    mk_check(screen_marketplace_sim_rows() == 16, "Beschikbaar: 16 apps");
+    mk_tap(screen_marketplace_sim_obj(3, 4), "Vrije tijd");
+    mk_check(mk_ids("bambuddy,boardgames,toonchat"), "Beschikbaar + Vrije tijd: 3D-printer, Bordspellen, ToonChat");
+    mk_shot(dir, "3_beschikbaar_vrije_tijd");
+    mk_tap(screen_marketplace_sim_obj(2, 0), "Alles");
+    mk_check(screen_marketplace_sim_rows() == 4, "Alles + Vrije tijd: 4 apps");
+    mk_tap(screen_marketplace_sim_obj(3, 6), "Overige");
+    mk_check(mk_ids("oudeapp,zonnescherm"), "Overige: the app without a category and the app that left the catalog");
+    mk_check(!strcmp(mk_txt(lv_obj_get_child(screen_marketplace_sim_row(0, 3), 0)), tr("Verwijderen", "Uninstall")) &&
+             strstr(mk_txt(screen_marketplace_sim_row(0, 2)), tr("Niet meer in de catalogus", "No longer in the catalog")) != NULL,
+             "an app that left the catalog says so and can only be removed");
+    mk_shot(dir, "4_overige");
+    mk_tap(screen_marketplace_sim_obj(3, 0), "Alle");
+    mk_check(screen_marketplace_sim_rows() == 24, "Alle: all apps again");
+
+    /* Info...: the popup with the whole text */
+    mk_tap(screen_marketplace_sim_obj(2, 2), "Beschikbaar");
+    mk_tap(screen_marketplace_sim_obj(3, 2), "Klimaat & energie");
+    mk_check(mk_ids("daikin,ventilation,radiatoren"), "Beschikbaar + Klimaat & energie: 3 apps");
+    mk_tap(screen_marketplace_sim_row(0, 4), "Info...");
+    pump(10);
+    lv_obj_t * dlg = screen_marketplace_sim_obj(5, 0);
+    mk_check(dlg != NULL, "Info... opens the popup");
+    mk_check(mk_find_btn(dlg, tr("Sluiten", "Close")) && mk_find_btn(dlg, tr("Installeren", "Install")), "the popup has Sluiten and Installeren");
+    mk_noover("the popup");
+    mk_shot(dir, "5_info");
+    mk_tap(mk_find_btn(dlg, tr("Sluiten", "Close")), "Sluiten"); pump(20);
+    mk_check(screen_marketplace_sim_obj(5, 0) == NULL, "Sluiten closes the popup");
+
+    /* Installeren through the fake helper: the app leaves 'Beschikbaar' and comes to 'Geinstalleerd' */
+    const char * id0 = screen_marketplace_sim_row_id(0, NULL); char first[64]; snprintf(first, sizeof first, "%s", id0);
+    mk_tap(screen_marketplace_sim_row(0, 3), "Installeren");
+    for (int i = 0; i < 300 && screen_marketplace_sim_rows() == 3; i++) pump(20);
+    pump(60);
+    mk_check(screen_marketplace_sim_rows() == 2 && strcmp(screen_marketplace_sim_row_id(0, NULL), first) != 0, "after Installeren the app is no longer under Beschikbaar");
+    mk_tap(screen_marketplace_sim_obj(2, 1), "Geinstalleerd");
+    mk_check(!strcmp(mk_cnt(screen_marketplace_sim_obj(2, 1)), "9") && !strcmp(mk_cnt(screen_marketplace_sim_obj(2, 2)), "15"), "the counts follow: Geinstalleerd 9, Beschikbaar 15");
+    mk_tap(screen_marketplace_sim_obj(3, 0), "Alle");
+
+    /* Verwijderen from the popup */
+    mk_tap(screen_marketplace_sim_row(1, 4), "Info...");   /* the second row of Geinstalleerd */
+    pump(10);
+    dlg = screen_marketplace_sim_obj(5, 0);
+    mk_check(dlg && mk_find_btn(dlg, tr("Verwijderen", "Uninstall")), "the popup of an installed app has Verwijderen");
+    mk_shot(dir, "6_info_geinstalleerd");
+    char gone[64]; snprintf(gone, sizeof gone, "%s", screen_marketplace_sim_row_id(1, NULL));
+    mk_tap(mk_find_btn(dlg, tr("Verwijderen", "Uninstall")), "Verwijderen");
+    for (int i = 0; i < 300 && !strcmp(screen_marketplace_sim_row_id(1, NULL), gone); i++) pump(20);
+    pump(60);
+    mk_check(strcmp(screen_marketplace_sim_row_id(1, NULL), gone) != 0, "after Verwijderen the app is gone from Geinstalleerd");
+
+    ui_pop(); pump(20);
+    fprintf(stderr, "[markttest] %d checks, %d failed\n", mk_n, mk_fail);
+    return mk_fail ? 1 : 0;
+}
+
 /* `dagtest`: the thermostat screen's popups with real taps in the middle of each button: what lies over a button takes
  * the tap, and no picture or layout check shows that (28 Dec 2026: the page header over Vandaag / Morgen). */
 extern lv_obj_t * screen_thermostat_sim_obj(int what, int i);
@@ -9210,6 +9364,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "update-notice-test")) return sim_updnotice(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "clocktheme-test")) return sim_clocktheme_test();
     if (!strcmp(mode, "ingangtest")) return sim_ingangtest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "markttest")) return sim_markttest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "keytest")) return sim_keytest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "logtest")) return sim_logtest(argc > 2 ? argv[2] : NULL);

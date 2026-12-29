@@ -21,7 +21,7 @@ Deze handleiding legt uit hoe je FreeToon bedient en instelt. De schermafdrukken
 7. [Statistieken](#7-statistieken)
 8. [Apparaten: lampen, stekkers en zonwering](#8-apparaten-lampen-stekkers-en-zonwering)
 9. [Energie, water en zon koppelen](#9-energie-water-en-zon-koppelen)
-10. [Integratie-tegels en de Marketplace](#10-integratie-tegels-en-de-marketplace)
+10. [Integratie-tegels en de Marktplaats](#10-integratie-tegels-en-de-marktplaats)
 11. [Meldingen en Telegram](#11-meldingen-en-telegram)
 12. [Agenda, afval, nieuws, familie en animaties](#12-agenda-afval-nieuws-familie-en-animaties)
 13. [Op afstand: browser, telefoon, tweede Toon en VNC](#13-op-afstand-browser-telefoon-tweede-toon-en-vnc)
@@ -55,12 +55,12 @@ Het script doet het volgende:
 ### Bijwerken
 
 - **Melding:** FreeToon kijkt één keer per dag of er een nieuwe versie is. Is die er, dan opent het updatescherm één keer vanzelf en staat er een groene balk op het beginscherm. Sluit je het updatescherm, dan wordt de balk een klein groen icoon naast het tandwiel. Een tik daarop opent het updatescherm weer.
-- **Liever geen grote melding?** Zet in **Instellingen → Systeem → Update** de schakelaar **Grote melding op beginscherm** uit. Er opent dan niets meer vanzelf en er komt geen balk; je ziet alleen een rood cijfer op het tandwiel. In Instellingen staat datzelfde cijfer op de tegel **Update**. Ook updates van apps tellen mee, die vind je bij **Apps → Marketplace**.
+- **Liever geen grote melding?** Zet in **Instellingen → Systeem → Update** de schakelaar **Grote melding op beginscherm** uit. Er opent dan niets meer vanzelf en er komt geen balk; je ziet alleen een rood cijfer op het tandwiel. In Instellingen staat datzelfde cijfer op de tegel **Update**. Ook updates van apps tellen mee, die vind je bij **Apps → Marktplaats**.
 - **Een versie overslaan:** tik in het updatescherm op **Sla ... over**. De melding blijft weg tot de volgende versie. Je kunt de overgeslagen versie later alsnog installeren.
 - **Zelf kijken:** via **Instellingen → Systeem → Update**. Het scherm controleert bij het openen of er iets nieuws is. In hetzelfde scherm:
   - **Kanaal:** *Stabiel* of *Beta*. Met Beta krijg je ook testversies aangeboden. Kies Stabiel als je een stabiele Toon wilt.
   - **FreeToon automatisch bijwerken:** installeert een nieuwe versie 's nachts rond 02:00 vanzelf.
-  - **Apps automatisch bijwerken:** werkt ook de apps uit de Marketplace vanzelf bij.
+  - **Apps automatisch bijwerken:** werkt ook de apps uit de Marktplaats vanzelf bij.
 - **Tijdens de update** zie je de voortgang in stappen. Aan het eind herstart de interface: het scherm toont even het FreeToon-logo en daarna het beginscherm.
 
 ![Update](handleiding/30-inst-update.png)
@@ -118,7 +118,7 @@ De stipjes rechtsonder laten zien op welke pagina je bent. Ernaast staat het num
 
 ### Pagina 2 en 3
 
-Pagina 2 (en een optionele pagina 3) bevat **Integratie-tegels**. Dat zijn tegels die je zelf koppelt aan een app uit de Marketplace, een apparaat uit Home Assistant, Domoticz of Homey, of de WiFi-QR-code. Een lege tegel toont **"Tik om te koppelen"**. Daarnaast kunnen op pagina 2 en 3 de tegels **Neerslag** en **Energiestroom** staan (elk één keer, op een pagina naar keuze).
+Pagina 2 (en een optionele pagina 3) bevat **Integratie-tegels**. Dat zijn tegels die je zelf koppelt aan een app uit de Marktplaats, een apparaat uit Home Assistant, Domoticz of Homey, of de WiFi-QR-code. Een lege tegel toont **"Tik om te koppelen"**. Daarnaast kunnen op pagina 2 en 3 de tegels **Neerslag** en **Energiestroom** staan (elk één keer, op een pagina naar keuze).
 
 Met het **potlood** rechtsboven open je de [indeling](#3-de-indeling-aanpassen) van die pagina.
 
@@ -144,7 +144,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 - **Een tegel selecteren:** tik erop. Sleep hem daarna naar een andere plek.
 - **Knoppen onderaan:**
   - **W− / W+ / H− / H+:** smaller, breder, lager of hoger.
-  - **+ Tegel:** kies het type. Met **Passend** (staat al aan) krijgt de tegel zelf de grootte die hij nodig heeft (meestal 3x2, Energiestroom 3x3, Weer 4x2) op de eerste vrije plek; past dat nergens, dan zijn kleinste grootte. Wil je meteen een grote tegel, kies dan eerst Klein 3x2, Half 6x2, Groot 6x4 of Breed 12x2. Is er geen ruimte, dan schuiven de andere tegels op. De types staan op alfabet, de Marketplace-apps eronder.
+  - **+ Tegel:** kies het type. Met **Passend** (staat al aan) krijgt de tegel zelf de grootte die hij nodig heeft (meestal 3x2, Energiestroom 3x3, Weer 4x2) op de eerste vrije plek; past dat nergens, dan zijn kleinste grootte. Wil je meteen een grote tegel, kies dan eerst Klein 3x2, Half 6x2, Groot 6x4 of Breed 12x2. Is er geen ruimte, dan schuiven de andere tegels op. De types staan op alfabet, de Marktplaats-apps eronder.
   - **Verberg** en **Verwijder:** een tegel tijdelijk of definitief weghalen.
   - **Pagina:** wisselt tussen pagina 1, 2 en 3.
   - **Indelingen:** bewaar verschillende indelingen onder een naam en wissel ertussen.
@@ -170,8 +170,8 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 | Homey flows | Knoppen die een Homey-flow starten |
 | WiFi QR | QR-code waarmee bezoek op je (gast)WiFi komt |
 | Camera, Camera 2, 3 en 4 | Het beeld van een camera, steeds ververst. Een tik toont hem op het hele scherm. Zie [Camera's](#cameras) |
-| Sonos | Bediening van een Sonos-speler (app uit de Marketplace) |
-| Integratie | Een vrij te koppelen tegel, zie [hoofdstuk 10](#10-integratie-tegels-en-de-marketplace) |
+| Sonos | Bediening van een Sonos-speler (app uit de Marktplaats) |
+| Integratie | Een vrij te koppelen tegel, zie [hoofdstuk 10](#10-integratie-tegels-en-de-marktplaats) |
 
 **Tegels rechts op het standaard beginscherm.** Wat de vier tegels rechts tonen (Energie, Familie, Ventilatie, Water), kies je ook via **Instellingen → Tegels**, of door een van die tegels lang ingedrukt te houden.
 
@@ -470,7 +470,7 @@ Elke bron heeft een kaart met wat hij nu levert. Onderaan staat wat de tegel Zon
 
 ![Zon](handleiding/31-inst-zon.png)
 
-- **Een omvormer direct uitlezen:** installeer de app **Omvormers** uit de Marketplace. Die ondersteunt onder meer:
+- **Een omvormer direct uitlezen:** installeer de app **Omvormers** uit de Marktplaats. Die ondersteunt onder meer:
   - Enphase, SolarEdge (ook de cloud), Solis en Growatt;
   - Huawei, Hoymiles, Fronius, SMA, Kostal, SAJ, Zeversolar, OpenDTU en SolaX;
   - PVOutput en Domoticz;
@@ -494,18 +494,25 @@ Elke bron heeft een kaart met wat hij nu levert. Onderaan staat wat de tegel Zon
 
 ---
 
-## 10. Integratie-tegels en de Marketplace
+## 10. Integratie-tegels en de Marktplaats
 
-### Marketplace
+### Marktplaats
 
-**Instellingen → Marketplace** toont apps die je met één tik installeert. Voorbeelden:
-- Temperatuur Logger, Crypto Tracker, AEX & Aandelen;
-- Sonos, Domoticz, Teletekst, Verkeer;
-- Omvormers.
+**Instellingen → Marktplaats** toont de apps die je met één tik installeert. Het zijn er meer dan twintig, bijvoorbeeld Home Assistant, Sonos, Omvormers, Verkeer, NS Vertrektijden en Bordspellen.
 
-Zijn er updates voor je apps, dan staat dat onder de Marketplace-tegel ("1 app-update(s) beschikbaar").
+Links kies je wat je ziet:
+- **Tonen:** Alles, Geinstalleerd of Beschikbaar.
+- **Categorie:** Slim huis, Klimaat & energie, Nieuws & info, Vrije tijd en Geld. **Overige** staat er alleen als een app geen categorie heeft. Achter elke keuze staat het aantal apps.
 
-![Marketplace](handleiding/30-inst-marketplace.png)
+Rechts staat de lijst. Een app met een update staat bovenaan. Per app zie je de naam, de versie en de eerste regel van de uitleg, en twee knoppen:
+- **Info...** opent een venster met de hele uitleg, de categorie en wat de app nodig heeft (bijvoorbeeld een nieuwere FreeToon). Daar kun je ook installeren, bijwerken of verwijderen.
+- **Installeren**, **Update nu** of **Verwijderen**, afhankelijk van de app. Een groen vinkje betekent: geïnstalleerd. Twee pijltjes betekenen: er is een update.
+
+Rechtsboven staat of de lijst net is opgehaald ("Ophalen..." of "Bijgewerkt vandaag 13:42"). Is er een update, dan staat daar ook **Alles updaten (2)**. De lijst wordt opgehaald als je het scherm opent; een herlaadknop is er niet.
+
+Zijn er updates voor je apps, dan staat dat onder de Marktplaats-tegel ("1 app-update(s) beschikbaar").
+
+![Marktplaats](handleiding/30-inst-marketplace.png)
 
 ### Een Integratie-tegel koppelen
 
@@ -707,7 +714,7 @@ Voor een **Homey Pro (2023)**.
 #### `/solar`: zonnepanelen en de app Omvormers
 
 - **Bovenaan:** de **bron** van de zonnestroom en het vermogen **nu**. Met de app Omvormers ook wat de omvormer meldt: vermogen, opbrengst vandaag en totaal, en hoe lang geleden.
-- **Zonder de app:** de pagina zegt dat je eerst **Omvormers** uit de Marketplace installeert.
+- **Zonder de app:** de pagina zegt dat je eerst **Omvormers** uit de Marktplaats installeert.
 - **Met de app:** het instelformulier van de app:
   - **Merk:** kies je omvormer of portal. Er zijn lokale koppelingen en cloud-koppelingen:
     - **lokaal:** Enphase Envoy, Solis/Omnik-wifistick, Fronius, SMA, Kostal, ZeverSolar, SAJ, FP4ALL, openDTU;
@@ -793,7 +800,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Stroom en gas**, **Zon**, **Water** | Welke meter de Toon leest en wat er op de tegel staat | [9](#9-energie-water-en-zon-koppelen) |
 | **Integraties** | Stekkers, ventilatie, Home Assistant, Camera-knop | [9](#9-energie-water-en-zon-koppelen) |
 | **Ketel via Toon** | De ketel hangt aan een andere Toon | [5](#ketel-via-een-andere-toon) |
-| **Marketplace** | Apps installeren en bijwerken | [10](#marketplace) |
+| **Marktplaats** | Apps installeren en bijwerken | [10](#marktplaats) |
 | **Meldingen** | Meldingen van buiten, stille uren, sleutel, bericht bij meer sluipverbruik | [11](#11-meldingen-en-telegram) |
 | **MQTT** | Broker, gebruiker, **Topics ontdekken**. Met een broker ingesteld verschijnt de Toon ook vanzelf in Home Assistant (MQTT-discovery): als thermostaat die je kunt bedienen, met ketel- en luchtsensoren. Waarden die de Toon zelf niet meet (CO2, TVOC, luchtvochtigheid, aanvoer- en retourtemperatuur) kun je via MQTT aanleveren, zie [SENSOR-INPUT.md](SENSOR-INPUT.md). | [schermafdruk](handleiding/30-inst-mqtt.png) |
 | **Nieuwslezer** | Nieuwsticker en RSS-feeds | [12](#nieuws) |

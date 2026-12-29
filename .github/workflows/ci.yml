@@ -146,6 +146,7 @@ jobs:
             'SIM_LANG=en $B formstest' \
             'SIM_MA=1 SIM_LANG=nl $B ingangtest' \
             'SIM_MA=1 SIM_LANG=en $B ingangtest' \
+            'sh ${{ github.workspace }}/scripts/test_marketplace.sh $B' \
             'SIM_LANG=nl $B navtest' \
             'SIM_LANG=nl $B dagtest' \
             'SIM_LANG=nl $B dial-tile-test' \
@@ -228,6 +229,7 @@ jobs:
             'SIM_LANG=en $S1 formstest' \
             'SIM_MA=1 SIM_LANG=nl $S1 ingangtest' \
             'SIM_MA=1 SIM_LANG=en $S1 ingangtest' \
+            'sh ${{ github.workspace }}/scripts/test_marketplace.sh $S1' \
             'SIM_LANG=nl $S1 navtest' \
             'SIM_LANG=nl $S1 dagtest' \
             'SIM_LANG=en $S1 dial-tile-test' \

@@ -46,7 +46,7 @@ ReToon staat **naast** de originele software. Er wordt niets van de originele so
 - De thermostaat: de gewenste temperatuur, **Comfort / Thuis / Slapen / Weg**, het weekprogramma en de voorkeurstemperaturen. Een wijziging gaat binnen een paar seconden naar ReToon.
 - Weer, agenda, afval, nieuws, meldingen, Telegram, animaties.
 - Alle koppelingen: Home Assistant, Homey, Domoticz, Philips Hue, HomeWizard, MQTT.
-- De **Marketplace** en je apps.
+- De **Marktplaats** en je apps.
 - De statistieken, met al je oude geschiedenis (zie hieronder).
 - Je slimme stekkers en de meteradapter. Je hoeft niets opnieuw te koppelen.
 - Bediening in de browser (`http://<toon>:10081/`) en het bijwerken van FreeToon.
@@ -97,7 +97,7 @@ Hetzelfde bericht of dezelfde melding klinkt maar één keer, en hetzelfde soort
   df -h /mnt/data
   ```
 
-  Staat er bij *Avail* minder dan 15 MB? Verwijder dan eerst wat je niet meer gebruikt, bijvoorbeeld een app uit de Marketplace. Een Toon 2 heeft ruimte genoeg.
+  Staat er bij *Avail* minder dan 15 MB? Verwijder dan eerst wat je niet meer gebruikt, bijvoorbeeld een app uit de Marktplaats. Een Toon 2 heeft ruimte genoeg.
 - **Je statistieken overgezet.** Dat doet FreeToon zelf bij de overstap (zie hieronder). Het kan een paar minuten duren.
 - **Een tweede Toon (Clientmodus)** blijft op ReToon een client van zijn master: hij toont en bedient de thermostaat, het programma en de energie van de master, en regelt zelf geen ketel. Zet je op ReToon de clientmodus aan of uit (**Instellingen → Systeem → Clientmodus**), dan blijft dat zo, ook na een herstart. (Vóór FreeToon 1.0.40 kon dat alleen met het bestand `/mnt/data/freetoon_retoon_client`.)
 
@@ -199,7 +199,7 @@ FreeToon werkt dan alleen zijn eigen bestanden bij en herstart. ReToon zelf en d
 - **CO2 en TVOC (Toon 2):** niet op ReToon, alleen de luchtvochtigheid.
 - **Branduren van de ketel:** worden op ReToon niet bijgehouden.
 - **Z-Wave JS (Home Assistant) en FreeToon** kunnen de Z-Wave-chip niet tegelijk gebruiken.
-- **Een enkele Marketplace-app** die zijn gegevens via de Eneco-software doorgeeft, toont op ReToon niets.
+- **Een enkele Marktplaats-app** die zijn gegevens via de Eneco-software doorgeeft, toont op ReToon niets.
 - **ReToon is nog in ontwikkeling.** Lees ook de documentatie van ReToon: <https://github.com/ToonSoftwareCollective/ReToon>.
 
 ---
