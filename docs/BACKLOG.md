@@ -1343,11 +1343,11 @@
 - **The picture** (`tile_camera.c`): one thread fetches for all tiles, one after another, every 5 s to 1 minute (`cam_tile_secs_N`, 0 = only the icon). Only while the tile is on show: not on a dimmed screen, on another page or under another screen. A picture that took long to make is followed by a pause of three times that, so a Toon 1 keeps time for the rest (measured there: 0.4 to 0.6 s for a drawn 1280x720 JPEG).
 - **Small pictures**: go2rtc gets `w=` and Home Assistant `width=`; what is still too large is halved by the JPEG decoder and then averaged (`cam_pic.c`, no floats). It fills the tile when that cuts off at most a third, else it is shown whole (an upright doorbell picture in a wide tile).
 - **Cameras that stream on request** (Eufy with go2rtc: an empty answer until an automation in Home Assistant has started it): with "Ook starten voor de tegel" (`cam_tile_start_N`, off by default because of batteries) the tile starts it when there is no picture, once a minute at most.
-- **An old picture does not pass for a new one**: older than a minute it shows its time in yellow, after an hour the icon returns. With go2rtc there is no fall-back to Home Assistant's picture (for a Eufy that is the last ring). The full-screen view no longer starts with the last frame of an earlier time.
+- **An old picture does not pass for a new one**: when the feed stops the tile says "Geen beeld sinds 20:36" with the icon instead of the last picture (asked for by the maintainer after trying it with a Eufy). Not at the first request that fails: 10 s after a new picture was due, 30 s for a camera that the tile may start again ("Camera wordt gestart"); the first three failures are tried again after 4 s. A picture older than a minute without a failure (the screen was dimmed) has its time in yellow. With go2rtc there is no fall-back to Home Assistant's picture (for a Eufy that is the last ring). The full-screen view no longer starts with the last frame of an earlier time.
 - **Not in the browser version**: there the tiles show the icon; the addresses of the cameras stay on the Toon.
 - **Known limits**: baseline JPEG only (the decoder in LVGL), no video on the tile.
 - Tests: `make test-camera` (addresses, streams, scaling, damaged files, both colour depths), `scripts/camera_tile_test.sh` (tiles, window, full screen, with a fake go2rtc and Home Assistant).
-- **Status**: built, to be tried with a real camera.
+- **Status**: done, in 1.0.51. Works with a real Eufy doorbell (go2rtc).
 
 ### 155. More home screens: every tile on every page, and quick switching between saved layouts
 - **Request** (a user, 2026-12-29): more "homescreens"; pages 2 and 3 only take a few of the tiles of page 1. Idea of the maintainer: save several layout files and switch between them quickly.
@@ -1356,3 +1356,11 @@
 - **Step 2**: quick switching between saved layouts, for example by holding the page dots; later perhaps by itself (Weg, Slapen, a time, Home Assistant). A switch builds the home screen again. What an Integratie tile shows is in the settings, not in the layout file: decide whether it goes along.
 - **To check first**: the memory and the time the home screen takes with five full pages on a Toon 1; tiles that refresh while their page is hidden; the page 1 parts that are no tile (gear, envelope, update banner); the web version; Tegelinhoud (`tm_tab`) and the editor's tabs with five pages.
 - **Status**: open, not started.
+
+### 156. A smaller notice for a new version
+- **Request** (forum, 2026-12-29): the green update bar covers the top of the tile under it (the waste calendar) and the people at home do not dare to touch it; a red number on the gear would do.
+- **A fault of ours**: until 1.0.36 closing the Update screen folded the bar into a small green icon beside the gear. The full-screen Update screen (1.0.37) closes through `ui_page`, and nothing set `s_update_minimized` any more, so the bar stayed until the version was installed or skipped. The X does it again (`ui_page_set_on_close`).
+- **Built**: a switch in the Update screen, "Grote melding op beginscherm" (`update_banner`, on by default). Off: no bar, no icon, and the Update screen does not open by itself; the gear gets a red number (FreeToon and the apps with an update together). In both cases Instellingen shows the numbers: on the group and on the tiles Update ("1.0.51 beschikbaar") and Marketplace. Opening the Marketplace counts as seen for the app updates, as a tap on the bar did.
+- `ui_count_badge()` (`ui_state.c`) is the red number, also on the envelope; `update_modal_offered()` is the one place that says whether a release is news.
+- Test: `update-notice-test` (home screen, Update screen, Instellingen, real taps).
+- **Status**: done, in 1.0.51.

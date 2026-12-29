@@ -210,6 +210,7 @@ settings_t settings = {
     .tile_flows          = "auto",
     .rate_elec_kwh       = 0.30f,
     .night_check         = 1,
+    .update_banner       = 1,
     .cam_tile_secs       = { 10, 10, 10, 10 },
     .notify_quiet_from   = 23,
     .notify_quiet_to     = 7,
@@ -560,6 +561,7 @@ void settings_load(void) {
         else if (strcmp(k, "elec_max_w")        == 0) settings.elec_max_w = (iv >= 1000 && iv <= 100000) ? iv : 0;
         else if (strcmp(k, "water_src")             == 0) settings.water_src = (iv >= 0 && iv <= 2) ? iv : -1;
         else if (strcmp(k, "night_check")           == 0) settings.night_check = iv ? 1 : 0;
+        else if (strcmp(k, "update_banner")         == 0) settings.update_banner = iv ? 1 : 0;
         else if (strcmp(k, "night_told_day")        == 0) settings.night_told_day = iv > 0 ? iv : 0;
         else if (strcmp(k, "night_told_w")          == 0) settings.night_told_w = iv > 0 ? iv : 0;
         /* the cameras, cam_name_1 .. cam_tile_start_4; camera 1's address is doorbell_* */
@@ -1473,6 +1475,7 @@ static void settings_write_file(void) {
     fprintf(f, "water_src=%d\n", settings.water_src);
     fprintf(f, "energy_switch_at=%ld\n", settings.energy_switch_at);
     fprintf(f, "night_check=%d\n", settings.night_check);
+    fprintf(f, "update_banner=%d\n", settings.update_banner);
     fprintf(f, "night_told_day=%d\n", settings.night_told_day);
     fprintf(f, "night_told_w=%d\n", settings.night_told_w);
     for (int c = 0; c < 4; c++) {               /* the cameras; camera 1's address is doorbell_* */

@@ -54,11 +54,13 @@ Het script doet het volgende:
 
 ### Bijwerken
 
-- **Melding:** FreeToon kijkt één keer per dag of er een nieuwe versie is. Is die er, dan krijg je een melding met **Installeer nu**.
-- **Zelf kijken:** via **Instellingen → Update → Controleer**. In hetzelfde venster:
-  - **Auto-update 's nachts (~02:00):** installeert een nieuwe versie 's nachts vanzelf.
-  - **Beta / dev:** ook testversies aanbieden. Laat dit uit als je een stabiele Toon wilt.
-  - **Apps ook automatisch:** werkt ook de apps uit de Marketplace vanzelf bij.
+- **Melding:** FreeToon kijkt één keer per dag of er een nieuwe versie is. Is die er, dan opent het updatescherm één keer vanzelf en staat er een groene balk op het beginscherm. Sluit je het updatescherm, dan wordt de balk een klein groen icoon naast het tandwiel. Een tik daarop opent het updatescherm weer.
+- **Liever geen grote melding?** Zet in **Instellingen → Systeem → Update** de schakelaar **Grote melding op beginscherm** uit. Er opent dan niets meer vanzelf en er komt geen balk; je ziet alleen een rood cijfer op het tandwiel. In Instellingen staat datzelfde cijfer op de tegel **Update**. Ook updates van apps tellen mee, die vind je bij **Apps → Marketplace**.
+- **Een versie overslaan:** tik in het updatescherm op **Sla ... over**. De melding blijft weg tot de volgende versie. Je kunt de overgeslagen versie later alsnog installeren.
+- **Zelf kijken:** via **Instellingen → Systeem → Update**. Het scherm controleert bij het openen of er iets nieuws is. In hetzelfde scherm:
+  - **Kanaal:** *Stabiel* of *Beta*. Met Beta krijg je ook testversies aangeboden. Kies Stabiel als je een stabiele Toon wilt.
+  - **FreeToon automatisch bijwerken:** installeert een nieuwe versie 's nachts rond 02:00 vanzelf.
+  - **Apps automatisch bijwerken:** werkt ook de apps uit de Marketplace vanzelf bij.
 - **Tijdens de update** zie je de voortgang in stappen. Aan het eind herstart de interface: het scherm toont even het FreeToon-logo en daarna het beginscherm.
 
 ![Update](handleiding/30-inst-update.png)
@@ -424,8 +426,9 @@ Goed om te weten:
 
 - **Camera 1 is de camera van de deurbel.** Gaat de deurbel, dan zie je die op het hele scherm. Wat de deurbel laat afgaan, stel je in bij **Home Assistant → Deurbel**.
 - **Alleen als je kijkt.** De Toon haalt geen beeld op als het scherm gedimd is of als je een ander scherm open hebt.
-- **Oud beeld** herken je aan de tijd: is een beeld ouder dan een minuut (bij "elke minuut": ouder dan twee), dan staat er in het geel bij hoe laat het gemaakt is. Na een uur zonder nieuw beeld komt het icoon terug.
-- **Geen beeld?** Alleen gewone (*baseline*) JPEG-beelden werken. H.264, RTSP en HEVC kan de Toon niet zelf tonen; go2rtc of Frigate maakt er JPEG van.
+- **Geen beeld sinds 20:36:** de camera geeft geen beeld meer. De tegel toont dan het icoon met de tijd van het laatste beeld. Dat gebeurt 10 seconden nadat er een nieuw beeld had moeten zijn. Staat *Ook starten voor de tegel* aan, dan krijgt de camera 30 seconden om weer op gang te komen.
+- **Een tijd in het geel** op het beeld: het is ouder dan een minuut (bij "elke minuut": ouder dan twee), bijvoorbeeld omdat het scherm net weer aan is.
+- **Nooit beeld?** Alleen gewone (*baseline*) JPEG-beelden werken. H.264, RTSP en HEVC kan de Toon niet zelf tonen; go2rtc of Frigate maakt er JPEG van.
 
 ---
 

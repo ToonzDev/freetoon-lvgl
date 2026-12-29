@@ -166,6 +166,7 @@ lv_obj_t * screen_lights_create(void);
 lv_obj_t * screen_devices_create(void);   /* Devices hub: all backends, by room (#53) */
 int        devices_hub_available(void);   /* any device backend configured (home button) */
 lv_obj_t * screen_marketplace_create(void);
+void       settings_updates_refresh(void);   /* the updates that Settings shows may have changed (screen_settings.c) */
 lv_obj_t * screen_zwave_create(void);
 lv_obj_t * screen_wifi_create(void);
 /* The Settings tile "WiFi" shows the link in one word (screen_wifi.c): ask for it every few seconds, then read it. The state is

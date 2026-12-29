@@ -6,6 +6,7 @@
 #include "cam_pic.h"
 #include "camera.h"
 #include "homeassistant.h"
+#include "home_internal.h"  /* fit_font */
 #include "settings.h"
 #include "screens.h"        /* ui_is_dimmed */
 #include "theme.h"
@@ -25,6 +26,8 @@
 #define CT_START_MS   60000        /* a camera is started for its tile at most this often ... */
 #define CT_WAKE_MS    25000        /* ... and gets this long to come up, tried every CT_WAKE_TRY_MS */
 #define CT_WAKE_TRY_MS 2000
+#define CT_RETRY_MS   4000         /* no picture: the first CT_RETRIES times it is asked for again this soon */
+#define CT_RETRIES    3
 
 typedef struct {
     /* UI thread */
@@ -35,7 +38,7 @@ typedef struct {
     cam_pic_t pic;                 /* on show; kept when the home screen is built again */
     int pic_room_w, pic_room_h;
     uint32_t pic_top;
-    time_t at;                     /* when it was taken */
+    time_t at;                     /* when it was taken; stays when the picture goes ("no picture since ...") */
     lv_img_dsc_t dsc;
     /* shared, under g_mtx */
     int want;                      /* the tile is on show and wants pictures */
@@ -43,6 +46,7 @@ typedef struct {
     cam_pic_t fresh;               /* a new picture for the UI */
     time_t fresh_at;
     int fails;                     /* in a row */
+    int starts;                    /* times its stream was started for the tile since the last picture */
     long long next, started;       /* ms: when to fetch again; when its stream was started for the tile */
 } view_t;
 
@@ -71,7 +75,7 @@ static void fetch(int k, int w, int h, uint32_t top, uint32_t bottom, int full, 
 #else
     snprintf(path, sizeof path, "/tmp/toonui_cam%d.jpg", k + 1);
 #endif
-    long long t0 = now_ms();
+    long long t0 = now_ms(), was_started = started;
     int frame_url = cam_url_still(cam_url(k), 0, url, sizeof url) == CAM_URL_FRAME;
     if (!frame_url && may_start(k) && (!started || t0 - started >= CT_START_MS)) { camera_start_stream(k); started = t0; }
     /* wide enough to fill the room with a 16:9 picture */
@@ -91,11 +95,14 @@ static void fetch(int k, int w, int h, uint32_t top, uint32_t bottom, int full, 
     pthread_mutex_lock(&g_mtx);
     long long wait = settings.cam_tile_secs[k] * 1000LL;
     if (!ok && started && t2 - started < CT_WAKE_MS) wait = CT_WAKE_TRY_MS;
+    else if (!ok && fails < CT_RETRIES && wait > CT_RETRY_MS) wait = CT_RETRY_MS;     /* a hiccup, or is the feed gone? */
     if (wait < 3 * (t2 - t1)) wait = 3 * (t2 - t1);  /* a slow Toon keeps time for the rest */
     if (gen == v->gen) {
+        v->starts += started != was_started;
         v->started = started;
         v->next = t2 + wait;
         if (ok) {
+            v->starts = 0;
             if (v->fails || !v->fresh_at)
                 fprintf(stderr, "[camera] %d: picture for the tile, %dx%d, fetched in %lld ms, made in %lld ms\n",
                         k + 1, p.w, p.h, t1 - t0, t2 - t1);
@@ -153,6 +160,9 @@ static int on_show(lv_obj_t * tile) {
 /* Older than this many seconds: with its time; not shown at all. With a new picture every minute one of 61 s is not old. */
 static int old_after(int k)  { int s = settings.cam_tile_secs[k]; return s < 30 ? 60 : 2 * s + 10; }
 static int gone_after(int k) { int s = settings.cam_tile_secs[k]; return s < 1200 ? 3600 : 3 * s; }
+/* The feed stopped: this long after the last picture it makes place for "Geen beeld". Not at the first request that
+ * fails, and a camera that is being started again gets the time to come up. */
+static int lost_after(int k) { return settings.cam_tile_secs[k] + (may_start(k) ? 30 : 10); }
 
 static void show_if(lv_obj_t * o, int on) {
     if (on) ui_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN); else ui_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
@@ -186,24 +196,47 @@ static void put_line(lv_obj_t * l, const char * text, int max) {
     ui_label_set_text(l, text);
 }
 
+/* What the tile says when a configured camera gives no picture; "" = nothing yet. */
+static const char * no_picture(int k, char * out, size_t n) {
+    view_t * v = &g_view[k];
+    pthread_mutex_lock(&g_mtx);
+    int fails = v->fails, starting = fails && v->starts == 1 && now_ms() - v->started < CT_WAKE_MS;
+    pthread_mutex_unlock(&g_mtx);
+    out[0] = 0;
+    if (starting) snprintf(out, n, "%s", tr("Camera wordt gestart", "Starting the camera"));
+    else if (fails >= CT_RETRIES || (fails && v->at)) {
+        time_t now = time(NULL);
+        struct tm at, today;
+        localtime_r(&v->at, &at); localtime_r(&now, &today);
+        if (v->at && at.tm_yday == today.tm_yday && at.tm_year == today.tm_year)
+            snprintf(out, n, tr("Geen beeld sinds %02d:%02d", "No picture since %02d:%02d"), at.tm_hour, at.tm_min);
+        else snprintf(out, n, "%s", tr("Geen beeld", "No picture"));
+    }
+    return out;
+}
+
 static void texts(int k) {
     view_t * v = &g_view[k];
-    char title[32], line[48];
+    char title[32], line[48], none[48];
     int have = v->pic.px != NULL;
+    int room = v->h >= SY(80), small = 0;            /* room for a line under the name */
     cam_title(k, title, sizeof title);
-    put_line(v->name, title, v->text_w);
     const char * sub = "";
 #ifndef WASM_BUILD                     /* the browser does not know the Toon's camera settings */
     if (!cam_configured(k)) sub = tr("Tik om in te stellen", "Tap to set up");
     else if (settings.cam_tile_secs[k] > 0) {
-        pthread_mutex_lock(&g_mtx);
-        int bad = v->fails >= 3 && !(v->started && now_ms() - v->started < CT_WAKE_MS);
-        pthread_mutex_unlock(&g_mtx);
-        if (bad) sub = tr("Geen beeld", "No picture");
+        sub = no_picture(k, none, sizeof none);
+        if (sub[0] && !room) {                       /* in the place of the name, which then stands on its picture */
+            snprintf(title, sizeof title, "%s", tr("Geen beeld", "No picture"));
+            small = 1;
+        }
     }
 #endif
+    if (small) fit_font(v->name, title, v->text_w - 1, 16);
+    else       ui_obj_set_style_text_font(v->name, SF(20), 0);
+    put_line(v->name, title, v->text_w);
     ui_label_set_text(v->sub, sub);
-    show_if(v->sub, sub[0] && v->h >= SY(80));
+    show_if(v->sub, sub[0] && room);
     /* on the picture: the name when the user gave one, and the time of an old picture */
     int old = have && time(NULL) - v->at > old_after(k);
     line[0] = 0;
@@ -230,6 +263,7 @@ static void tick(lv_timer_t * t) {
         cam_pic_t p = { 0 };
         pthread_mutex_lock(&g_mtx);
         v->want = want;
+        int fails = v->fails;
         if (show && v->fresh.px) {
             p = v->fresh;
             v->at = v->fresh_at;
@@ -245,7 +279,8 @@ static void tick(lv_timer_t * t) {
             put_picture(v);
             free(was);
         }
-        if (v->pic.px && (time(NULL) - v->at > gone_after(k) || settings.cam_tile_secs[k] <= 0)) drop_picture(v);
+        long age = (long)(time(NULL) - v->at);
+        if (v->pic.px && (age > gone_after(k) || settings.cam_tile_secs[k] <= 0 || (fails && age >= lost_after(k)))) drop_picture(v);
         texts(k);
     }
 }
@@ -339,12 +374,13 @@ void camtile_reset(int k) {
     view_t * v = &g_view[k];
     pthread_mutex_lock(&g_mtx);
     v->gen++;
-    v->fails = 0;
+    v->fails = v->starts = 0;
     v->next = v->started = 0;
     free(v->fresh.px);
     memset(&v->fresh, 0, sizeof v->fresh);
     pthread_mutex_unlock(&g_mtx);
     drop_picture(v);
+    v->at = 0;
     if (v->tile) texts(k);
 }
 
@@ -357,6 +393,9 @@ void camtile_sim_put(int k, const char * jpg, int age_s) {
         cam_pic_round(&v->pic, CT_RADIUS, v->top, v->bottom, (v->full - v->pic.h) / 2, v->full);
         v->pic_room_w = v->w; v->pic_room_h = v->h; v->pic_top = v->top;
         v->at = time(NULL) - age_s;
+        pthread_mutex_lock(&g_mtx);
+        v->gen++; v->fails = 0; v->next = now_ms() + 3600000;      /* the test says what happens now, not the worker */
+        pthread_mutex_unlock(&g_mtx);
         put_picture(v);
     } else fprintf(stderr, "[camera] sim: cannot show %s\n", jpg);
     texts(k);

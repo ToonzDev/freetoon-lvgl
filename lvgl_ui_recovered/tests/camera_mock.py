@@ -8,6 +8,7 @@
   GET  /api/frame.jpeg?src=tuin     always a picture
   GET  /api/frame.jpeg?src=weg      404
   GET  /tuin/stream.mjpeg           an MJPEG stream of 3 pictures
+  GET  /stop                        "deur" stops streaming
   GET  /api/camera_proxy/camera.*   Home Assistant's picture (only with a token)
   POST /api/services/...            runs something: the automation of "deur" starts its stream for 60 s
 
@@ -36,9 +37,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        global started
         p = self.path
         LOG.write("GET %s\n" % p)
-        if p.startswith("/api/frame.jpeg?src=deur"):
+        if p == "/stop":
+            started = 0.0
+            self.send(200, b"ok", "text/plain")
+        elif p.startswith("/api/frame.jpeg?src=deur"):
             self.send(200, PIC["door"] if time.time() - started < 60 else b"")
         elif p.startswith("/api/frame.jpeg?src=tuin"):
             self.send(200, PIC["garden"])

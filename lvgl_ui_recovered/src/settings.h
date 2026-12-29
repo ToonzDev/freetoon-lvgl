@@ -668,6 +668,10 @@ typedef struct {
     char cam_start[3][64];
     int  cam_tile_secs[4];      /* a new picture every so many seconds while the tile is on show; 0 = only the icon */
     int  cam_tile_start[4];     /* 1 = also run the start entity for the tile (not for a camera on a battery) */
+
+    /* A new version on the home screen (screen_home.c): 1 = the green bar, and the Update screen opens once by itself;
+     * 0 = only a red number on the gear. */
+    int  update_banner;
 } settings_t;
 
 #define FORECAST_AUTO   0

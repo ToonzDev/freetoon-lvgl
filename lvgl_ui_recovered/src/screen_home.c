@@ -61,6 +61,7 @@
 #include "vent_homey.h"
 #include "energy_prices.h"
 #include "update_check.h"
+#include "ui_state.h"   /* ui_count_badge */
 #include "pin_modal.h"
 #include "update_modal.h"
 #include "app_updates.h"
@@ -198,7 +199,6 @@ static lv_obj_t * forecast_box;
 static wxb_t * hb_blk[WEATHER_FORECAST_DAYS];   /* the forecast band: one weather block per column */
 static lv_obj_t * envelope_btn;
 static lv_obj_t * envelope_badge;
-static lv_obj_t * envelope_badge_lbl;
 static lv_obj_t * lbl_forecast_city = NULL;
 static lv_obj_t * lbl_life360_a = NULL;
 static lv_obj_t * lbl_life360_b = NULL;
@@ -269,7 +269,8 @@ static int        g_hs_count;
  * with the release notes + the one-line install command. */
 static lv_obj_t * update_banner     = NULL;
 static lv_obj_t * update_banner_lbl = NULL;
-static lv_obj_t * update_env_btn   = NULL; /* minimized-update envelope (top-right) */
+static lv_obj_t * update_env_btn   = NULL; /* the small icon the bar folds into (top-right) */
+static lv_obj_t * gear_badge       = NULL; /* settings.update_banner = 0: the number of updates on the gear */
 
 /* Smaller tile widgets */
 static lv_obj_t * lbl_humid_val;       /* removed widget — kept as NULL for old refs */
@@ -2618,31 +2619,31 @@ static void refresh_cb(lv_timer_t * t) {
     /* Update-available banner — toggled live so the user sees it within
      * a refresh tick of the background checker finding a new release. */
     if (update_banner && update_banner_lbl) {
-        const char * sk = update_modal_get_skipped_version();
-        int skipped = (sk[0] && strcmp(sk, g_update_state.latest_version) == 0);
-        int relevant = g_update_state.available && !skipped && !update_modal_already_installed();
+        char ver[UPDATE_VERSION_MAX];
+        int relevant = update_modal_offered(ver, sizeof ver), big = settings.update_banner;
+        int n = app_updates_banner_wanted() ? app_updates_get(NULL, 0) : 0;
         if (!relevant) update_modal_set_minimized(false);
 
         /* Auto-warn on newly detected release by popping up the FT update modal once */
         static char s_warned_version[UPDATE_VERSION_MAX] = "";
-        if (relevant && strcmp(s_warned_version, g_update_state.latest_version) != 0) {
-            snprintf(s_warned_version, sizeof s_warned_version, "%s", g_update_state.latest_version);
-            update_modal_open(scr_root);
+        if (relevant && strcmp(s_warned_version, ver) != 0) {
+            snprintf(s_warned_version, sizeof s_warned_version, "%s", ver);
+            if (big) update_modal_open(scr_root);
         }
 
-        /* Banner when relevant + not minimized; envelope when minimized.
+        /* Banner when relevant + not minimized; the small icon when minimized.
          * With no FreeToon update to show, the same banner announces
          * marketplace app updates (tap = Marketplace, hides it until the set
-         * of updates changes). */
+         * of updates changes). With update_banner off there is only the
+         * number on the gear, for both. */
         s_banner_is_apps = 0;
-        if (relevant && !update_modal_is_minimized()) {
+        if (big && relevant && !update_modal_is_minimized()) {
             ui_label_set_text_fmt(update_banner_lbl,
                                   tr("%s beschikbaar  -  tik voor details",
                                      "%s available  -  tap for details"),
-                                  g_update_state.latest_version);
+                                  ver);
             ui_obj_clear_flag(update_banner, LV_OBJ_FLAG_HIDDEN);
-        } else if (!relevant && app_updates_banner_wanted()) {
-            int n = app_updates_get(NULL, 0);
+        } else if (big && !relevant && n > 0) {
             s_banner_is_apps = 1;
             if (n == 1)
                 ui_label_set_text(update_banner_lbl, tr("1 app-update  -  tik voor Marktplaats",
@@ -2655,28 +2656,19 @@ static void refresh_cb(lv_timer_t * t) {
             ui_obj_add_flag(update_banner, LV_OBJ_FLAG_HIDDEN);
         }
         if (update_env_btn) {
-            if (relevant && update_modal_is_minimized()) ui_obj_clear_flag(update_env_btn, LV_OBJ_FLAG_HIDDEN);
-            else                                         ui_obj_add_flag(update_env_btn, LV_OBJ_FLAG_HIDDEN);
+            if (big && relevant && update_modal_is_minimized()) ui_obj_clear_flag(update_env_btn, LV_OBJ_FLAG_HIDDEN);
+            else                                                ui_obj_add_flag(update_env_btn, LV_OBJ_FLAG_HIDDEN);
         }
+        ui_count_badge_set(gear_badge, big ? 0 : relevant + n);
     }
 
     /* Inbox envelope — show it whenever happ_usermsg has messages; the red
      * badge carries the unread count. The inbox model is fed live by the
      * BoxTalk notifications subscription (msg_eneco_dataset). */
-    if (envelope_btn && envelope_badge && envelope_badge_lbl) {
-        if (inbox_count > 0) {
-            ui_obj_clear_flag(envelope_btn, LV_OBJ_FLAG_HIDDEN);
-            if (inbox_unread > 0) {
-                if (inbox_unread > 9) ui_label_set_text(envelope_badge_lbl, "9+");
-                else                  ui_label_set_text_fmt(envelope_badge_lbl, "%d", inbox_unread);
-                ui_obj_clear_flag(envelope_badge, LV_OBJ_FLAG_HIDDEN);
-            } else {
-                ui_obj_add_flag(envelope_badge, LV_OBJ_FLAG_HIDDEN);
-            }
-        } else {
-            ui_obj_add_flag(envelope_btn,   LV_OBJ_FLAG_HIDDEN);
-            ui_obj_add_flag(envelope_badge, LV_OBJ_FLAG_HIDDEN);
-        }
+    if (envelope_btn) {
+        if (inbox_count > 0) ui_obj_clear_flag(envelope_btn, LV_OBJ_FLAG_HIDDEN);
+        else                 ui_obj_add_flag(envelope_btn, LV_OBJ_FLAG_HIDDEN);
+        ui_count_badge_set(envelope_badge, inbox_count > 0 ? inbox_unread : 0);
     }
 
     /* Update/About modal tick */
@@ -3321,6 +3313,7 @@ void screen_home_reset_to_main(void) {
 void screen_home_force_page(int n) { home_show_page(n); }
 #ifdef SIM
 lv_obj_t * screen_home_sim_camera(int k) { return tile_camera[k]; }
+lv_obj_t * screen_home_sim_update(int which) { return which == 0 ? update_banner : which == 1 ? update_env_btn : gear_badge; }
 #endif
 int screen_home_page(void) { return home_tile_page; }
 /* The page button (bottom right): the next page, after the last the first. */
@@ -4357,9 +4350,9 @@ lv_obj_t * screen_home_create(void) {
     lv_obj_center(update_banner_lbl);
     ui_obj_add_flag(update_banner, LV_OBJ_FLAG_HIDDEN);
 
-    /* Minimized-update envelope — shown (green) when the user dismisses the
-     * update banner; tap re-opens the update modal. Sits left of the inbox
-     * envelope. Hidden until dismissed. */
+    /* The small green icon: what the bar becomes when the user closes the
+     * Update screen; tap re-opens it. Sits left of the inbox envelope.
+     * Hidden until then. */
     update_env_btn = lv_btn_create(scr_root);
     lv_obj_set_size(update_env_btn, 54, 54);   /* same size as the gear */
     ui_obj_align(update_env_btn, LV_ALIGN_TOP_RIGHT, -118, 4);
@@ -4387,22 +4380,9 @@ lv_obj_t * screen_home_create(void) {
     ui_obj_set_style_text_font(env_lbl, &lv_font_montserrat_24, 0);
     lv_obj_center(env_lbl);
 
-    envelope_badge = lv_obj_create(scr_root);
-    lv_obj_set_size(envelope_badge, 20, 20);
+    envelope_badge = ui_count_badge(scr_root);
     ui_obj_align(envelope_badge, LV_ALIGN_TOP_RIGHT, -60, 2);
-    ui_obj_set_style_bg_color(envelope_badge, lv_color_hex(0xff3344), 0);
-    lv_obj_set_style_radius(envelope_badge, 10, 0);
-    ui_obj_set_style_border_width(envelope_badge, 2, 0);
-    ui_obj_set_style_border_color(envelope_badge, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_pad_all(envelope_badge, 0, 0);
-    ui_obj_clear_flag(envelope_badge, LV_OBJ_FLAG_SCROLLABLE);
-    envelope_badge_lbl = lv_label_create(envelope_badge);
-    ui_obj_set_style_text_color(envelope_badge_lbl, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_text_font(envelope_badge_lbl, SF(14), 0);
-    ui_label_set_text(envelope_badge_lbl, "0");
-    lv_obj_center(envelope_badge_lbl);
-    ui_obj_add_flag(envelope_btn,   LV_OBJ_FLAG_HIDDEN);
-    ui_obj_add_flag(envelope_badge, LV_OBJ_FLAG_HIDDEN);
+    ui_obj_add_flag(envelope_btn, LV_OBJ_FLAG_HIDDEN);
 
     /* Devices button (#53) — replaces the old left-edge lights handle, which
      * overlapped the thermostat tile. Round button right next to the gear;
@@ -4517,6 +4497,8 @@ lv_obj_t * screen_home_create(void) {
 
     /* Ensure gear is always in the foreground so nothing intercepts touches */
     lv_obj_move_foreground(gear);
+    gear_badge = ui_count_badge(scr_root);
+    ui_obj_align(gear_badge, LV_ALIGN_TOP_RIGHT, -2, 2);
     home_set_dot(home_tile_page);   /* the page dots over every tile built after them */
 
     if (!refresh_timer) refresh_timer = lv_timer_create(refresh_cb, 500, NULL);
@@ -4590,10 +4572,10 @@ void screen_home_destroy(void) {
         }
         envelope_btn = NULL;
         envelope_badge = NULL;
-        envelope_badge_lbl = NULL;
         update_banner = NULL;
         update_banner_lbl = NULL;
         update_env_btn = NULL;
+        gear_badge = NULL;
         lbl_forecast_city = NULL;
         lbl_life360_a = NULL;
         lbl_life360_b = NULL;

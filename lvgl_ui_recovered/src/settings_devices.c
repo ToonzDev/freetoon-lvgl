@@ -74,6 +74,7 @@
  * thread, so this returns immediately. */
 void open_marketplace(lv_event_t * e) {
     (void)e;
+    if (app_updates_banner_wanted()) app_updates_dismiss_banner();     /* seen */
     ui_push(screen_marketplace_create());
 }
 

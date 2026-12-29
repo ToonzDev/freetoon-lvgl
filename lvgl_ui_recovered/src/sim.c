@@ -6621,9 +6621,40 @@ static int sim_cameratest(const char * dir) {
     cm_check(camtile_sim_state(0) == 1 && camtile_sim_state(1) == 1, "the home screen is made again: the pictures stay");
     camtile_sim_put(0, cm_pic("garden"), 3700); pump(120);
     cm_check(camtile_sim_state(0) == 0, "an hour old: the icon again");
-    camtile_sim_fails(0, 5); pump(5);
-    cm_check(!strcmp(camtile_sim_text(0, 1), "Voordeur") && camtile_sim_text(0, 2)[0], "no answer: the icon with Geen beeld");
+    /* the feed stops: every 5 seconds a picture, so 15 seconds after the last one */
+    camtile_sim_put(0, cm_pic("garden"), 13); camtile_sim_fails(0, 2); pump(120);
+    cm_check(camtile_sim_state(0) == 1, "two requests failed, 13 seconds: the picture stays");
+    camtile_sim_put(0, cm_pic("garden"), 20); pump(120);
+    cm_check(camtile_sim_state(0) == 1, "20 seconds, nothing failed (a slow camera): the picture stays");
+    camtile_sim_put(0, cm_pic("garden"), 20);
+    {
+        char want[48]; time_t at = time(NULL) - 20, now = time(NULL); struct tm a, n;
+        localtime_r(&at, &a); localtime_r(&now, &n);
+        snprintf(want, sizeof want, tr("Geen beeld sinds %02d:%02d", "No picture since %02d:%02d"), a.tm_hour, a.tm_min);
+        if (a.tm_yday != n.tm_yday) snprintf(want, sizeof want, "%s", tr("Geen beeld", "No picture"));
+        camtile_sim_fails(0, 1); pump(120);
+        cm_check(camtile_sim_state(0) == 0 && !strcmp(camtile_sim_text(0, 1), "Voordeur") && !strcmp(camtile_sim_text(0, 2), want),
+                 "20 seconds and no answer: Geen beeld sinds, with the time of the last picture");
+        cm_check(!camtile_sim_text(0, 0)[0], "and nothing of the old picture");
+    }
     cm_shot(dir, "geen");
+    camtile_sim_put(0, cm_pic("garden"), 90000); camtile_sim_fails(0, 5); pump(120);
+    cm_check(camtile_sim_state(0) == 0 && !strcmp(camtile_sim_text(0, 2), tr("Geen beeld", "No picture")), "yesterday's: without a time");
+    settings.cam_tile_start[0] = 1;
+    camtile_sim_put(0, cm_pic("garden"), 30); camtile_sim_fails(0, 2); pump(120);
+    cm_check(camtile_sim_state(0) == 1, "a camera that is started for the tile gets 30 seconds");
+    camtile_sim_put(0, cm_pic("garden"), 40); camtile_sim_fails(0, 2); pump(120);
+    cm_check(camtile_sim_state(0) == 0 && camtile_sim_text(0, 2)[0], "after that: Geen beeld");
+    settings.cam_tile_start[0] = 0;
+    {   /* a tile of one row has no second line: it says so in the place of the name */
+        char was[256]; snprintf(was, sizeof was, "%s", settings.cam_url[2]);
+        snprintf(settings.cam_url[2], sizeof settings.cam_url[2], "http://127.0.0.1:9/x.jpg");
+        camtile_sim_put(3, cm_pic("garden"), 7200); camtile_sim_fails(3, 3); pump(120);
+        camtile_sim_put(3, cm_pic("garden"), 20000); camtile_sim_fails(3, 3); pump(120);
+        cm_check(camtile_sim_state(3) == 0 && !strcmp(camtile_sim_text(3, 1), tr("Geen beeld", "No picture")), "a small tile says Geen beeld");
+        cm_shot(dir, "geen_klein");
+        snprintf(settings.cam_url[2], sizeof settings.cam_url[2], "%s", was); camtile_reset(3);
+    }
     camtile_sim_put(0, cm_pic("garden"), 0); settings.cam_tile_secs[0] = 0; pump(120);
     cm_check(camtile_sim_state(0) == 0 && !camtile_sim_text(0, 2)[0] && !camtile_sim_wants(0), "Uit: only the icon, nothing is fetched");
     settings.cam_tile_secs[0] = secs[0];
@@ -6687,6 +6718,25 @@ static int sim_cameratest(const char * dir) {
         cm_check(got >= 1 && got <= 3, "every 5 seconds a new one");
         cm_check(cm_requests("start_deur") == runs + 1, "still one start");
         cm_shot(dir, "echt");
+        {   /* the doorbell stops streaming */
+            char c[128]; snprintf(c, sizeof c, "curl -s -o /dev/null http://127.0.0.1:%s/stop", port);
+            settings.cam_tile_start[0] = 0; settings.cam_tile_secs[0] = 1;
+            cm_live(2500);
+            cm_check(camtile_sim_state(0) == 1 && system(c) == 0, "it streams");
+            cm_live(4000);
+            cm_check(camtile_sim_state(0) == 1, "4 seconds without it: still the picture");
+            int gone = 0;
+            for (int t = 0; t < 12000 && !gone; t += 200) { cm_live(200); gone = camtile_sim_state(0) == 0; }
+            cm_check(gone && !strncmp(camtile_sim_text(0, 2), tr("Geen beeld", "No picture"), 10), "then Geen beeld");
+            cm_check(camtile_sim_state(1) == 1, "the other camera goes on");
+            cm_shot(dir, "gestopt");
+            settings.cam_tile_start[0] = 1; settings.cam_tile_secs[0] = secs[0]; camtile_reset(0);
+            int said = 0;
+            for (int t = 0; t < 6000 && !said; t += 50) { cm_live(50); said = !strcmp(camtile_sim_text(0, 2), tr("Camera wordt gestart", "Starting the camera")); }
+            cm_check(said, "started again: it says so");
+            cm_shot(dir, "start");
+            cm_check(cm_until_picture(0, 9000), "and there is the picture");
+        }
         ui_dim_now(); pump(120); cm_live(1500);
         before = cm_requests("GET /api/frame") + cm_requests("camera.tuin") + cm_requests("/tuin/");
         cm_live(7000);
@@ -6701,6 +6751,117 @@ static int sim_cameratest(const char * dir) {
     }
     fprintf(stderr, "[camera-tile] %d checks, %d failed\n", cm_n, cm_fail);
     return cm_fail ? 1 : 0;
+}
+
+/* `update-notice-test [dir]`: how a new version shows on the home screen and in Settings: the green bar, the small icon it
+ * folds into, and with "Grote melding op beginscherm" off only a red number on the gear. */
+static int un_n, un_fail;
+static void un_check(int ok, const char * what) {
+    un_n++;
+    if (!ok) un_fail++;
+    if (!ok || getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[update-notice] %s %s\n", ok ? "ok  " : "FAIL", what);
+}
+static int un_open(void) { update_modal_probe_t p; return update_modal_probe(&p) && p.open; }
+static const char * un_text(lv_obj_t * o) {           /* the text of a bar or a badge on show, else "" */
+    if (!o || !lv_obj_is_visible(o)) return "";
+    lv_obj_t * l = lv_obj_get_child(o, 0);
+    return l ? lv_label_get_text(l) : "";
+}
+static void un_release(const char * ver) {
+    update_state_lock();
+    g_update_state.available = ver[0] != 0;
+    snprintf(g_update_state.latest_version, sizeof g_update_state.latest_version, "%s", ver);
+    update_state_unlock();
+    pump(150);
+}
+static void un_tap(lv_obj_t * o) { lv_area_t a; lv_obj_get_coords(o, &a); sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); pump(80); }
+static int sim_updnotice(const char * dir) {
+    extern lv_obj_t * screen_home_sim_update(int which);
+    extern lv_obj_t * screen_settings_sim_badge(int apps);
+    extern void screen_settings_sim_select(int g);
+    extern int  screen_settings_sim_tile(const char * title);
+    static const app_upd_info_t apps[2] = { {"Sonos Player", "1.0.8", "1.0.9"}, {"NOS Teletekst", "1.0.6", "1.0.7"} };
+#define BAR   un_text(screen_home_sim_update(0))
+#define ICON  lv_obj_is_visible(screen_home_sim_update(1))
+#define GEAR  un_text(screen_home_sim_update(2))
+    upd_scn_pre("ok");
+    settings.enable_ha = 0; settings.home_theme = 0; settings.pin_enabled = 0;
+    un_check(settings.update_banner == 1, "the big notice is on when nothing was set");
+    ui_init(); pump(150);
+    un_check(!BAR[0] && !ICON && !GEAR[0] && !un_open(), "no update: nothing");
+
+    /* ---- the big notice ---- */
+    un_release("6.3.0");
+    un_check(un_open(), "a new version: the Update screen opens by itself");
+    un_check(strstr(BAR, "6.3.0") && !ICON && !GEAR[0], "with the green bar behind it");
+    cm_shot(dir, "update");
+    un_check(update_modal_test_click("close"), "the X"); pump(150);
+    un_check(!un_open() && !BAR[0] && ICON && !GEAR[0], "closed: the bar is the small icon now");
+    cm_shot(dir, "icoon");
+    pump(400);
+    un_check(!un_open(), "it does not open again");
+    un_tap(screen_home_sim_update(1));
+    un_check(un_open(), "a tap on the icon opens it");
+    un_check(update_modal_test_click("close"), "the X"); pump(150);
+    un_check(ICON && !BAR[0], "still the icon");
+    ui_refresh_home(); pump(150);
+    un_check(ICON && !BAR[0], "also when the home screen is made again");
+    app_updates_set_mock(apps, 2); un_release("");
+    un_check(BAR[0] == '2' && !ICON, "only app updates: the bar says so");
+    cm_shot(dir, "balk_apps");
+    un_release("6.4.0");
+    un_check(un_open() && strstr(BAR, "6.4.0"), "the next version: the Update screen and the bar again");
+    cm_shot(dir, "update2");
+
+    /* ---- the switch off ---- */
+    un_check(update_modal_test_click("sw_banner") && !settings.update_banner, "the switch off");
+    { settings.update_banner = 1; settings_load(); un_check(settings.update_banner == 0, "it is in toonui.cfg"); }
+    un_check(update_modal_test_click("close"), "the X"); pump(150);
+    un_check(!BAR[0] && !ICON && !strcmp(GEAR, "3"), "no bar, no icon: a 3 on the gear (FreeToon and two apps)");
+    cm_shot(dir, "tandwiel");
+    ui_refresh_home(); pump(150);
+    un_check(!strcmp(GEAR, "3"), "also when the home screen is made again");
+    lv_obj_t * home = lv_scr_act();
+    un_release("6.5.0");
+    un_check(!un_open() && !BAR[0] && !strcmp(GEAR, "3"), "a newer version: nothing opens by itself");
+    un_tap(screen_home_sim_update(2));
+    un_check(lv_scr_act() != home && !un_open(), "a tap on the number opens Settings");
+    lv_obj_t * sett = lv_scr_act();
+    un_check(!strcmp(un_text(screen_settings_sim_badge(0)), "1") && !strcmp(un_text(screen_settings_sim_badge(1)), "2"), "numbers on Systeem and Apps");
+    screen_settings_sim_select(4); pump(60);
+    un_check(cm_find(sett, tr("6.5.0 beschikbaar", "6.5.0 available")) != NULL, "the Update tile names the version");
+    cm_shot(dir, "inst_systeem");
+    screen_settings_sim_select(2); pump(60);
+    cm_shot(dir, "inst_apps");
+    screen_settings_sim_tile("Marketplace"); pump(80);
+    un_check(lv_scr_act() != sett, "the Marketplace opens");
+    ui_pop(); pump(120);
+    un_check(lv_scr_act() == sett && !un_text(screen_settings_sim_badge(1))[0], "seen: no number on Apps any more");
+    screen_settings_sim_select(4); pump(60);
+    screen_settings_sim_tile("Update"); pump(80);
+    un_check(un_open(), "the Update tile opens the Update screen");
+    cm_shot(dir, "schakelaar_uit");
+    un_check(update_modal_test_click("skip"), "Sla over");
+    un_check(update_modal_test_click("close"), "the X"); pump(120);
+    un_check(!un_text(screen_settings_sim_badge(0))[0] && !cm_find(sett, "6.5.0"), "skipped: nothing on the Update tile");
+    ui_pop(); pump(150);
+    un_check(lv_scr_act() == home && !GEAR[0] && !BAR[0] && !ICON, "nor on the gear");
+    app_updates_set_mock(NULL, 0);
+    un_release("6.6.0");
+    un_check(!strcmp(GEAR, "1") && !un_open(), "the version after it: a 1 on the gear");
+    cm_shot(dir, "tandwiel1");
+    screen_home_force_page(1); pump(120); cm_shot(dir, "tandwiel_p2"); screen_home_force_page(0); pump(120);
+
+    /* ---- and on again ---- */
+    settings.update_banner = 1; pump(150);
+    un_check(strstr(BAR, "6.6.0") && !GEAR[0] && !un_open(), "on again: the bar, and no window for a version that was already there");
+    un_release(BUILD_VERSION);
+    un_check(!BAR[0] && !ICON && !GEAR[0], "installed: nothing");
+#undef BAR
+#undef ICON
+#undef GEAR
+    fprintf(stderr, "[update-notice] %d checks, %d failed\n", un_n, un_fail);
+    return un_fail ? 1 : 0;
 }
 
 /* `navtest [group]`: every way in still works after a screen changed. For every Settings tile of every group:
@@ -8921,6 +9082,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "night-test")) return sim_nighttest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "dial-tile-test")) return sim_dialtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "camera-tile-test")) return sim_cameratest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "update-notice-test")) return sim_updnotice(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "clocktheme-test")) return sim_clocktheme_test();
     if (!strcmp(mode, "ingangtest")) return sim_ingangtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
