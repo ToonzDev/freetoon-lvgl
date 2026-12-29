@@ -16,7 +16,7 @@
 
 #define MAX_SPOTS 6
 #define MAX_ITEMS 64
-#define MAX_SIZES 4
+#define MAX_SIZES 12
 #define TABS      5
 
 typedef struct { int col, row, w, h; } spot_t;
@@ -25,7 +25,8 @@ typedef struct {
     int hidden;                  /* hidden on this page now */
     char name[40];
     char app[INTEG_ID_MAX + 4];  /* the app's id, for type -1 and for the Integratie tile bound to nothing: "" */
-    int nsz, w[MAX_SIZES], h[MAX_SIZES];   /* the sizes that fit the chosen place; [0] is the smallest */
+    int grey;                    /* 0 fits the chosen place, 1 does not fit it, 2 is on the page already: shown, not to be picked */
+    int nsz, w[MAX_SIZES], h[MAX_SIZES], ok[MAX_SIZES];   /* the sizes (smallest first) and whether each fits the chosen place */
     lv_obj_t * obj;              /* the tappable item */
 } item_t;
 
@@ -104,35 +105,44 @@ static int tab_of(int type) {
     }
 }
 
-/* The sizes `type` can get on the chosen place, smallest first: its own minimum, then the sizes the old window had. */
+/* The sizes of a tile, smallest first: its own minimum, then steps up the ladder of widths 1 2 3 4 6 8 12 and heights 1 2 3 4 6 8 (the
+ * first three or four of each, the last of them well beyond the minimum), so a wide, a tall and a big shape are all there. Every
+ * size is listed; ok[] says whether it fits the chosen place (the others are shown grey). */
 static void sizes_for(item_t * x) {
-    static const int pre[][2] = { { 3, 2 }, { 6, 2 }, { 6, 4 }, { 12, 2 } };
+    static const int LW[] = { 1, 2, 3, 4, 6, 8, 12 }, LH[] = { 1, 2, 3, 4, 6, 8 };
     int mw = 2, mh = 2;
     layout_type_min(x->type < 0 ? LT_SLOT : x->type, &mw, &mh);
     if (mw < 1) mw = 1;
     if (mh < 1) mh = 1;
     x->nsz = 0;
-    if (C.replace) { x->w[0] = C.cur_w; x->h[0] = C.cur_h; x->nsz = 1; return; }
-    int maxw = nspots ? spots[cur_spot].w : mw, maxh = nspots ? spots[cur_spot].h : mh;
-    x->w[0] = mw; x->h[0] = mh; x->nsz = 1;
-    if (!nspots) return;                                   /* no free place: the smallest size, the others move */
-    for (unsigned k = 0; k < sizeof pre / sizeof pre[0] && x->nsz < MAX_SIZES; k++) {
-        int w = pre[k][0], h = pre[k][1];
-        if (w < mw || h < mh || (w == mw && h == mh) || w > maxw || h > maxh) continue;
-        x->w[x->nsz] = w; x->h[x->nsz] = h; x->nsz++;
+    if (C.replace || !nspots) {                            /* the size is the tile's own, or the others make room */
+        x->w[0] = C.replace ? C.cur_w : mw; x->h[0] = C.replace ? C.cur_h : mh;
+        x->ok[0] = !C.replace || (C.cur_w >= mw && C.cur_h >= mh);
+        x->nsz = 1;
+        return;
     }
-}
-
-static int fits_place(int type) {
-    int mw = 2, mh = 2;
-    layout_type_min(type, &mw, &mh);
-    if (C.replace) return C.cur_w >= mw && C.cur_h >= mh;
-    if (!nspots) return 1;                                 /* the others will move for it */
-    return spots[cur_spot].w >= mw && spots[cur_spot].h >= mh;
+    int cw[8], ncw = 0, ch[8], nch = 0, wl[4], nw = 0, hl[3], nh = 0;
+    for (unsigned k = 0; k < sizeof LW / sizeof LW[0]; k++) if (LW[k] >= mw) cw[ncw++] = LW[k];
+    for (unsigned k = 0; k < sizeof LH / sizeof LH[0]; k++) if (LH[k] >= mh) ch[nch++] = LH[k];
+    static const int IW[4] = { 0, 1, 2, 4 }, IH[3] = { 0, 1, 3 };
+    if (ncw <= 4) for (int k = 0; k < ncw; k++) wl[nw++] = cw[k];
+    else for (int k = 0; k < 4; k++) wl[nw++] = cw[IW[k]];
+    if (nch <= 3) for (int k = 0; k < nch; k++) hl[nh++] = ch[k];
+    else for (int k = 0; k < 3; k++) hl[nh++] = ch[IH[k]];
+    for (int j = 0; j < nh; j++)
+        for (int i = 0; i < nw && x->nsz < MAX_SIZES; i++) { x->w[x->nsz] = wl[i]; x->h[x->nsz] = hl[j]; x->nsz++; }
+    for (int i = 1; i < x->nsz; i++) {                     /* smallest area first (an insertion sort: at most 12) */
+        int w = x->w[i], h = x->h[i], k = i - 1;
+        while (k >= 0 && x->w[k] * x->h[k] > w * h) { x->w[k + 1] = x->w[k]; x->h[k + 1] = x->h[k]; k--; }
+        x->w[k + 1] = w; x->h[k + 1] = h;
+    }
+    for (int i = 0; i < x->nsz; i++) x->ok[i] = x->w[i] <= spots[cur_spot].w && x->h[i] <= spots[cur_spot].h;
 }
 
 static int by_name(const void * a, const void * b) {
-    return strcasecmp(((const item_t *)a)->name, ((const item_t *)b)->name);
+    const item_t * x = a, * y = b;
+    if ((x->grey != 0) != (y->grey != 0)) return (x->grey != 0) - (y->grey != 0);   /* what can be picked first */
+    return strcasecmp(x->name, y->name);
 }
 
 static void collect(int tab) {
@@ -143,16 +153,16 @@ static void collect(int tab) {
         int o = C.offer ? C.offer(type, C.ud) : 1;
         if (!o) continue;
         if (type == LT_SLOT && !C.slot_ok) continue;
-        if (!fits_place(type)) continue;
         item_t * x = &it[nit++];
         memset(x, 0, sizeof *x);
         x->type = type; x->hidden = (o == 2);
         snprintf(x->name, sizeof x->name, "%s", layout_type_name(type));
         sizes_for(x);
+        x->grey = o == 3 ? 2 : !x->ok[0];
     }
-    if (tab != 4) { qsort(it, (size_t)nit, sizeof it[0], by_name); return; }
     /* Apps: the Integratie tile first, then every installed Marketplace app by name, as a tile bound to it */
-    if (C.slot_ok && fits_place(LT_SLOT)) {
+    int apps_from = nit;
+    if (tab == 4 && C.slot_ok) {
         int order[MAX_INSTALLED_INTEGRATIONS];
         int ni = tile_slots_integration_sorted(order, MAX_INSTALLED_INTEGRATIONS);
         for (int k = 0; k < ni && nit < MAX_ITEMS; k++) {
@@ -164,8 +174,11 @@ static void collect(int tab) {
             snprintf(x->name, sizeof x->name, "%s", tile_slots_integration_name(m));
             snprintf(x->app, sizeof x->app, "%s", m->id);
             sizes_for(x);
+            x->grey = !x->ok[0];
         }
     }
+    qsort(it, (size_t)apps_from, sizeof it[0], by_name);
+    if (nit > apps_from) qsort(it + apps_from, (size_t)(nit - apps_from), sizeof it[0], by_name);
 }
 
 /* ---- closing ----------------------------------------------------------------------------------------------- */
@@ -291,7 +304,10 @@ static void on_item(lv_event_t * e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     if (i < 0 || i >= nit) return;
     item_t x = it[i];
-    if (x.nsz <= 1) finish(&x, x.w[0], x.h[0]);
+    int nfit = 0;
+    for (int k = 0; k < x.nsz; k++) nfit += x.ok[k];
+    if (x.grey) return;
+    if (nfit <= 1) { for (int k = 0; k < x.nsz; k++) if (x.ok[k]) { finish(&x, x.w[k], x.h[k]); return; } }
     else open_step2(&x);
 }
 
@@ -305,7 +321,7 @@ static void tab_fill(int tab) {
     lv_obj_set_scroll_dir(page, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_AUTO);
     if (!nit) {
-        label(page, tr("Geen tegels die hier passen.", "No tiles fit here."), 16, THEME_TEXT_DIM, 4, 8, 0);
+        label(page, tr("Geen tegels in deze tab.", "No tiles in this tab."), 16, THEME_TEXT_DIM, 4, 8, 0);
         return;
     }
     const int zoom = tile_thumb_zoom(65);
@@ -316,7 +332,9 @@ static void tab_fill(int tab) {
         item_t * a = &it[i];
         int tw, th;
         tile_thumb_px(a->w[0], a->h[0], zoom, &tw, &th);
-        const int stack = a->nsz > 1 ? SX(6) : 0;
+        int nfit = 0;
+        for (int k = 0; k < a->nsz; k++) nfit += a->ok[k];
+        const int stack = nfit > 1 ? SX(6) : 0;
         int iw = tw + stack; if (iw < SX(132)) iw = SX(132);
         const int capH = lv_font_get_line_height(SF(14)) * 2 + lv_font_get_line_height(SF(12)) + 6;
         const int ih = th + stack + capH;
@@ -326,8 +344,12 @@ static void tab_fill(int tab) {
         lv_obj_set_pos(o, x, y);
         lv_obj_set_size(o, iw, ih);
         lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
-        lv_obj_add_event_cb(o, on_item, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        if (!a->grey) {
+            lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+            lv_obj_add_event_cb(o, on_item, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        } else {
+            lv_obj_set_style_opa(o, LV_OPA_60, 0);               /* it exists, but it cannot be picked here */
+        }
         a->obj = o;
         const int ox = (iw - tw - stack) / 2;
         if (stack) {   /* cards behind: this tile has more sizes */
@@ -340,11 +362,15 @@ static void tab_fill(int tab) {
         lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
         lv_obj_set_height(n, lv_font_get_line_height(SF(14)) * 2);
-        char s[48];
-        if (a->hidden) snprintf(s, sizeof s, "%s", tr("(verborgen)", "(hidden)"));
-        else if (a->nsz > 1) snprintf(s, sizeof s, tr("%dx%d tot %dx%d", "%dx%d to %dx%d"), a->w[0], a->h[0], a->w[a->nsz - 1], a->h[a->nsz - 1]);
+        char s[56];
+        int lo = -1, hi = -1;
+        for (int k = 0; k < a->nsz; k++) if (a->ok[k]) { if (lo < 0) lo = k; hi = k; }
+        if (a->grey == 2) snprintf(s, sizeof s, "%s", tr("staat al op de pagina", "already on the page"));
+        else if (a->grey) snprintf(s, sizeof s, tr("past niet (nodig %dx%d)", "does not fit (needs %dx%d)"), a->w[0], a->h[0]);
+        else if (a->hidden) snprintf(s, sizeof s, "%s", tr("(verborgen)", "(hidden)"));
+        else if (hi > lo) snprintf(s, sizeof s, tr("%dx%d tot %dx%d", "%dx%d to %dx%d"), a->w[lo], a->h[lo], a->w[hi], a->h[hi]);
         else snprintf(s, sizeof s, "%dx%d", a->w[0], a->h[0]);
-        lv_obj_t * z = label(o, s, 12, a->nsz > 1 ? THEME_ACCENT_BLUE : THEME_TEXT_DIM, 0, th + stack + 4 + lv_font_get_line_height(SF(14)) * 2, iw);
+        lv_obj_t * z = label(o, s, 12, a->grey ? THEME_WARN_ORANGE : hi > lo ? THEME_ACCENT_BLUE : THEME_TEXT_DIM, 0, th + stack + 4 + lv_font_get_line_height(SF(14)) * 2, iw);
         lv_obj_set_style_text_align(z, LV_TEXT_ALIGN_CENTER, 0);
         x += iw + gap; if (ih > rowh) rowh = ih;
     }
@@ -371,7 +397,7 @@ static void size_text(void) {
 
 static void on_size(lv_event_t * e) {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (i < 0 || i >= chosen.nsz) return;
+    if (i < 0 || i >= chosen.nsz || !chosen.ok[i]) return;
     sel_size = i;
     for (int k = 0; k < chosen.nsz; k++)
         if (size_item[k]) lv_obj_set_style_border_width(size_item[k], k == i ? 3 : 0, 0);
@@ -397,8 +423,10 @@ static void open_step2(const item_t * x) {
     chosen = *x;
     chosen.obj = NULL;
     /* the usual size first: 3x2, or what the type needs if that is more */
-    sel_size = 0;
-    for (int k = 0; k < chosen.nsz; k++) if (chosen.w[k] >= 3 && chosen.h[k] >= 2) { sel_size = k; break; }
+    sel_size = -1;
+    for (int k = 0; k < chosen.nsz; k++) if (chosen.ok[k] && chosen.w[k] >= 3 && chosen.h[k] >= 2) { sel_size = k; break; }
+    for (int k = 0; sel_size < 0 && k < chosen.nsz; k++) if (chosen.ok[k]) sel_size = k;
+    if (sel_size < 0) sel_size = 0;
     tile_thumb_cancel_all();
     lv_obj_clean(v2);
     char t[80];
@@ -416,11 +444,16 @@ static void open_step2(const item_t * x) {
     lv_obj_update_layout(area);
     lv_obj_add_flag(area, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(area, LV_DIR_VER);
-    const int zoom = tile_thumb_zoom(40), gap = SX(16), PW = (int)lv_obj_get_width(area);
+    const int gap = SX(12), PW = (int)lv_obj_get_width(area);
+    const int boxw = SX(110), boxh = SY(72);                 /* every size is drawn to fit this box: the shape is what you compare */
     int x0 = 0, y0 = 0, rowh = 0;
     memset(size_item, 0, sizeof size_item);
     for (int k = 0; k < chosen.nsz; k++) {
-        int tw, th;
+        int pw, ph, tw, th;
+        tile_preview_px(chosen.w[k], chosen.h[k], &pw, &ph);
+        int zoom = boxw * 256 / pw < boxh * 256 / ph ? boxw * 256 / pw : boxh * 256 / ph;
+        if (zoom > 256) zoom = 256;
+        if (zoom < 8) zoom = 8;
         tile_thumb_px(chosen.w[k], chosen.h[k], zoom, &tw, &th);
         const int pad = 4, capH = lv_font_get_line_height(SF(14)) + 6;
         int iw = tw + 2 * pad, ih = th + 2 * pad + capH;
@@ -430,17 +463,21 @@ static void open_step2(const item_t * x) {
         lv_obj_set_pos(o, x0, y0);
         lv_obj_set_size(o, iw, ih);
         lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
         lv_obj_set_style_border_color(o, lv_color_hex(THEME_ACCENT_BLUE), 0);
         lv_obj_set_style_border_width(o, k == sel_size ? 3 : 0, 0);
         lv_obj_set_style_radius(o, 10, 0);
-        lv_obj_add_event_cb(o, on_size, LV_EVENT_CLICKED, (void *)(intptr_t)k);
+        if (chosen.ok[k]) {
+            lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+            lv_obj_add_event_cb(o, on_size, LV_EVENT_CLICKED, (void *)(intptr_t)k);
+        } else {
+            lv_obj_set_style_opa(o, LV_OPA_60, 0);               /* a size that does not fit the place: shown, grey */
+        }
         size_item[k] = o;
         lv_obj_t * th_o = tile_thumb_create(o, chosen.type, chosen.w[k], chosen.h[k], zoom, chosen.type < 0 ? chosen.name : NULL);
         lv_obj_set_pos(th_o, pad, pad);
-        char s[16];
+        char s[24];
         snprintf(s, sizeof s, "%dx%d", chosen.w[k], chosen.h[k]);
-        lv_obj_t * z = label(o, s, 14, THEME_TEXT_HI, 0, th + 2 * pad + 2, iw);
+        lv_obj_t * z = label(o, s, 14, chosen.ok[k] ? THEME_TEXT_HI : THEME_WARN_ORANGE, 0, th + 2 * pad + 2, iw);
         lv_obj_set_style_text_align(z, LV_TEXT_ALIGN_CENTER, 0);
         x0 += iw + gap; if (ih > rowh) rowh = ih;
     }
@@ -531,6 +568,13 @@ int ui_tile_add_sim_spots(int * w0, int * h0) {
 int ui_tile_add_sim_items(void) { return g_open ? nit : 0; }
 lv_obj_t * ui_tile_add_sim_item(int i) { return (g_open && i >= 0 && i < nit) ? it[i].obj : NULL; }
 int ui_tile_add_sim_item_type(int i) { return (i >= 0 && i < nit) ? it[i].type : -2; }
+int ui_tile_add_sim_item_grey(int i) { return (i >= 0 && i < nit) ? it[i].grey : -1; }
+int ui_tile_add_sim_sizes(int * fitting) {
+    int n = 0;
+    if (fitting) { *fitting = 0; for (int k = 0; k < chosen.nsz; k++) *fitting += chosen.ok[k]; }
+    n = chosen.nsz;
+    return g_step == 2 ? n : 0;
+}
 void ui_tile_add_sim_tab(int i) {
     if (!g_open || i < 0 || i >= TABS) return;
     ui_tabs_select(&tabs, i);

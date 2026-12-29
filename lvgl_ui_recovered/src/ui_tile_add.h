@@ -3,7 +3,7 @@
 /* ui_tile_add: the "Tegel toevoegen" window of the home layout editor (and "Type wijzigen": the same list for the
  * selected tile).
  *
- *   step 1  A map of the page with the free places (tap one), and the tiles that fit there, in five tabs
+ *   step 1  A map of the page with the free places (tap one), and the tiles for it in five tabs; what does not fit, or is on the page already, is shown grey
  *           (Tijd en weer, Huis, Info, Energie, Apps). Each tile is a small picture made by tile_preview.c, only for
  *           the tab that is shown. A tile with more than one size is drawn as a stack and says "2x2 tot 6x4".
  *   step 2  Only for such a tile: its sizes side by side (each one a picture), the map shows where it lands.
@@ -22,7 +22,8 @@ typedef struct {
     int n_tiles;
     const int * palette;         /* the types this page can show */
     int n_palette;
-    /* May `type` be offered? 0 no, 1 yes, 2 yes, but it is hidden on this page now (picking it shows it again). */
+    /* May `type` be offered? 0 not at all, 1 yes, 2 yes, but it is hidden on this page now (picking it shows it again),
+     * 3 it is on this page already (shown grey, not to be picked). */
     int (*offer)(int type, void * ud);
     int slot_ok;                 /* an Integratie tile, and the Marketplace apps as tiles, may be added */
     /* The user picked: type (and app_id for a Marketplace app, else NULL), the size, and the place (col, row; -1: the
@@ -41,6 +42,8 @@ int        ui_tile_add_sim_spots(int * w0, int * h0);     /* count; size of the 
 int        ui_tile_add_sim_items(void);                   /* items in the shown tab */
 lv_obj_t * ui_tile_add_sim_item(int i);                   /* the tappable item i */
 int        ui_tile_add_sim_item_type(int i);
+int        ui_tile_add_sim_item_grey(int i);              /* 0 can be picked, 1 does not fit the place, 2 is on the page already */
+int        ui_tile_add_sim_sizes(int * fitting);          /* step 2: the sizes shown, and how many of them fit */
 void       ui_tile_add_sim_tab(int i);                    /* as a tap on tab i */
 int        ui_tile_add_pending_sim(void);                 /* pictures still being made */
 int        ui_tile_add_sim_step(void);                    /* 1 or 2 */

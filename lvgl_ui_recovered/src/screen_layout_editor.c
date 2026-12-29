@@ -497,7 +497,7 @@ static int le_offer(int type, void * ud) {
         if (edit.tiles[k].visible) visible_any = 1;
         else if (edit.tiles[k].page == edit_page) hidden_on_page = 1;
     }
-    if (visible_any && type != LT_SLOT) return 0;
+    if (visible_any && type != LT_SLOT) return 3;                      /* shown grey: it is there already */
     if (type == LT_SLOT && !slots_state(skip, NULL, NULL)) return 0;   /* home 4, pages 2 and 3 12 each */
     return hidden_on_page ? 2 : 1;
 }

@@ -3588,15 +3588,18 @@ static void lt_addwin(void) {
     int n0 = ui_tile_add_sim_items();
     lt_check(n0 > 0, "the first tab has tiles", v);
     /* only tiles that fit 4x2: Nieuws (ticker) 4x1 yes, Energiestroom 3x3 no */
-    int ticker = 0, eflow = 0;
+    int ticker = -1, eflow = -1, placed_grey = 0;
     for (int t = 0; t < 5; t++) {
         ui_tile_add_sim_tab(t); lt_wait_pictures();
         for (int i = 0; i < ui_tile_add_sim_items(); i++) {
-            if (ui_tile_add_sim_item_type(i) == LT_NEWS_TICKER) ticker = 1;
-            if (ui_tile_add_sim_item_type(i) == LT_ENERGYFLOW) eflow = 1;
+            if (ui_tile_add_sim_item_type(i) == LT_NEWS_TICKER) ticker = ui_tile_add_sim_item_grey(i);
+            if (ui_tile_add_sim_item_type(i) == LT_ENERGYFLOW) eflow = ui_tile_add_sim_item_grey(i);
+            if (ui_tile_add_sim_item_grey(i) == 2) placed_grey++;
         }
     }
-    lt_check(ticker && !eflow, "only the tiles that fit the place are offered (4x1 yes, 3x3 no)", v);
+    lt_check(ticker == 0, "a tile that fits the place (the 4x1 ticker) can be picked", v);
+    lt_check(eflow == 1, "a tile that does not fit the place (Energiestroom 3x3) is there, grey", v);
+    lt_check(placed_grey == 0, "no tile of this page is grey for being placed twice here (the mock page uses Integratie tiles only)", v);
     /* switching tabs drops the pictures of the tab that is gone */
     ui_tile_add_sim_tab(1); pump(3);
     ui_tile_add_sim_tab(2); pump(3);
