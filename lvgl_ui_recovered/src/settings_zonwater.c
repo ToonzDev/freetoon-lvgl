@@ -230,8 +230,8 @@ static void on_ip_go(lv_event_t * e) {
     (void)e;
     if (!g_ip_ta || s_probe_state == 1) return;
     char ip[64];
-    clean_host(lv_textarea_get_text(g_ip_ta), ip, sizeof ip, 1);
-    if (!ip[0]) { ip_status(THEME_TEXT_DIM, tr("Vul het IP-adres in.", "Enter the IP address.")); return; }
+    clean_host(lv_textarea_get_text(g_ip_ta), ip, sizeof ip, g_ip_probe);   /* HomeWizard: an IP address; ToonWater: a host name too */
+    if (!ip[0]) { ip_status(THEME_TEXT_DIM, g_ip_probe ? tr("Vul het IP-adres in.", "Enter the IP address.") : tr("Vul de hostnaam of het IP-adres in.", "Enter the host name or IP address.")); return; }
     snprintf(s_probe_ip, sizeof s_probe_ip, "%s", ip);
     if (!g_ip_probe) { g_ip_apply(ip, g_ip_arg); ip_close(); return; }
     ip_status(THEME_TEXT_DIM, tr("Controleren...", "Checking..."));
@@ -267,13 +267,12 @@ static void ip_popup(const char * title, const char * text, const char * value, 
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
     label(card, 0, 0, W - 32, title, THEME_TEXT_HI, 22);
     label(card, 0, 38, W - 32, text, THEME_TEXT_HI, 16);
-    label(card, 0, 70, W - 32, tr("IP-adres", "IP address"), THEME_TEXT_DIM, 14);
+    label(card, 0, 70, W - 32, probe ? tr("IP-adres", "IP address") : tr("Hostnaam of IP-adres", "Host name or IP address"), THEME_TEXT_DIM, 14);
     lv_obj_t * ta = lv_textarea_create(card);
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_max_length(ta, 63);
     lv_textarea_set_placeholder_text(ta, ph);
-    lv_textarea_set_accepted_chars(ta, "0123456789.");   /* an IP address: the numeric keyboard (ToonWater too) */
-    ta_make_numeric(ta);
+    if (probe) { lv_textarea_set_accepted_chars(ta, "0123456789."); ta_make_numeric(ta); }   /* ToonWater: the normal keyboard, a host name may be typed */
     lv_textarea_set_text(ta, value ? value : "");
     lv_obj_set_size(ta, SX(380), SY(UI_FORM_FIELD_H));
     lv_obj_align(ta, LV_ALIGN_TOP_LEFT, 0, SY(94));
@@ -363,7 +362,7 @@ static void water_ask_ip(int src) {
                            tr("Vul het IP-adres van de HomeWizard-watermeter in.", "Enter the IP address of the HomeWizard water meter."),
                            settings.p1_water_host, "192.168.1.41", tr("Gebruiken", "Use"), 1, water_apply_ip, 1);
     else ip_popup(tr("Water van ToonWater", "Water from ToonWater"),
-                  tr("Vul het IP-adres van de ToonWater-sensor in.", "Enter the IP address of the ToonWater sensor."),
+                  tr("Vul de hostnaam of het IP-adres van de ToonWater-sensor in.", "Enter the host name or IP address of the ToonWater sensor."),
                   settings.toonwater_host, "192.168.1.50", tr("Gebruiken", "Use"), 0, water_apply_ip, 2);
 }
 static void on_wsrc_pick(lv_event_t * e) {
@@ -539,7 +538,7 @@ static void water_tick(lv_timer_t * t) {
     const char * host = c == 1 ? settings.p1_water_host : settings.toonwater_host;
     char b[120];
     if (c == 0) { set_text(g_wstate, tr("Verbonden", "Connected")); set_col(g_wstate, UI_OK); }
-    else if (!host[0]) { set_text(g_wstate, tr("Vul het IP-adres in", "Enter the IP address")); set_col(g_wstate, THEME_TEXT_DIM); }
+    else if (!host[0]) { set_text(g_wstate, c == 2 ? tr("Vul het adres in", "Enter the address") : tr("Vul het IP-adres in", "Enter the IP address")); set_col(g_wstate, THEME_TEXT_DIM); }
     else if (hw_state.connected_water) { set_text(g_wstate, tr("Verbonden", "Connected")); set_col(g_wstate, UI_OK); }
     else if (now - g_wchanged < 12) { set_text(g_wstate, tr("Controleren...", "Checking...")); set_col(g_wstate, THEME_TEXT_DIM); }
     else { set_text(g_wstate, tr("Geen antwoord", "No answer")); set_col(g_wstate, UI_BAD); }
