@@ -85,6 +85,7 @@ lv_obj_t * screen_black_create(void);      /* pure black standby screen when Sla
 lv_obj_t * screen_settings_create(void);
 lv_obj_t * screen_schedule_create(void);
 lv_obj_t * screen_stats_create(void);
+void screen_stats_open_night(void);      /* Statistieken > Elektriciteit > Sluipverbruik (a tap on its message) */
 lv_obj_t * screen_prices_create(void);   /* dynamic contract: hourly energy prices (#44) */
 lv_obj_t * screen_forecast_create(void);
 void screen_weather_hourly_show(int day_idx);
@@ -150,6 +151,7 @@ void screen_ha_picker_open(const char * domain, lv_obj_t * target_ta);  /* sets 
 void screen_ha_picker_open_add(const char * domain, int dev_type);      /* add-mode: pick -> ha_device_add */
 void screen_ext_picker_open_tile(int slot, int src);  /* Integratie tile: pick an HA entity (0) / Domoticz device (1) / Homey device (2) */
 void screen_settings_open_wifiqr_modal(void);   /* WiFi QR tile settings (guest network) */
+void open_cameras_tab(int k);   /* the window Camera's (settings_camera.c) on the tab of camera k */
 lv_obj_t * screen_ha_devices_create(void);      /* Settings -> Devices manager (add/remove/pin) */
 lv_obj_t * screen_crypto_create(void);           /* crypto tile-tap -> price-history graphs */
 lv_obj_t * screen_forecast_create(void);
@@ -164,6 +166,7 @@ lv_obj_t * screen_lights_create(void);
 lv_obj_t * screen_devices_create(void);   /* Devices hub: all backends, by room (#53) */
 int        devices_hub_available(void);   /* any device backend configured (home button) */
 lv_obj_t * screen_marketplace_create(void);
+void       settings_updates_refresh(void);   /* the updates that Settings shows may have changed (screen_settings.c) */
 lv_obj_t * screen_zwave_create(void);
 lv_obj_t * screen_wifi_create(void);
 /* The Settings tile "WiFi" shows the link in one word (screen_wifi.c): ask for it every few seconds, then read it. The state is

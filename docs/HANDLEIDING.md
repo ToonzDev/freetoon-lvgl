@@ -54,11 +54,13 @@ Het script doet het volgende:
 
 ### Bijwerken
 
-- **Melding:** FreeToon kijkt één keer per dag of er een nieuwe versie is. Is die er, dan krijg je een melding met **Installeer nu**.
-- **Zelf kijken:** via **Instellingen → Update → Controleer**. In hetzelfde venster:
-  - **Auto-update 's nachts (~02:00):** installeert een nieuwe versie 's nachts vanzelf.
-  - **Beta / dev:** ook testversies aanbieden. Laat dit uit als je een stabiele Toon wilt.
-  - **Apps ook automatisch:** werkt ook de apps uit de Marketplace vanzelf bij.
+- **Melding:** FreeToon kijkt één keer per dag of er een nieuwe versie is. Is die er, dan opent het updatescherm één keer vanzelf en staat er een groene balk op het beginscherm. Sluit je het updatescherm, dan wordt de balk een klein groen icoon naast het tandwiel. Een tik daarop opent het updatescherm weer.
+- **Liever geen grote melding?** Zet in **Instellingen → Systeem → Update** de schakelaar **Grote melding op beginscherm** uit. Er opent dan niets meer vanzelf en er komt geen balk; je ziet alleen een rood cijfer op het tandwiel. In Instellingen staat datzelfde cijfer op de tegel **Update**. Ook updates van apps tellen mee, die vind je bij **Apps → Marketplace**.
+- **Een versie overslaan:** tik in het updatescherm op **Sla ... over**. De melding blijft weg tot de volgende versie. Je kunt de overgeslagen versie later alsnog installeren.
+- **Zelf kijken:** via **Instellingen → Systeem → Update**. Het scherm controleert bij het openen of er iets nieuws is. In hetzelfde scherm:
+  - **Kanaal:** *Stabiel* of *Beta*. Met Beta krijg je ook testversies aangeboden. Kies Stabiel als je een stabiele Toon wilt.
+  - **FreeToon automatisch bijwerken:** installeert een nieuwe versie 's nachts rond 02:00 vanzelf.
+  - **Apps automatisch bijwerken:** werkt ook de apps uit de Marketplace vanzelf bij.
 - **Tijdens de update** zie je de voortgang in stappen. Aan het eind herstart de interface: het scherm toont even het FreeToon-logo en daarna het beginscherm.
 
 ![Update](handleiding/30-inst-update.png)
@@ -167,6 +169,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 | Klok Studio | Een analoge klok met een wijzerplaat naar keuze |
 | Homey flows | Knoppen die een Homey-flow starten |
 | WiFi QR | QR-code waarmee bezoek op je (gast)WiFi komt |
+| Camera, Camera 2, 3 en 4 | Het beeld van een camera, steeds ververst. Een tik toont hem op het hele scherm. Zie [Camera's](#cameras) |
 | Sonos | Bediening van een Sonos-speler (app uit de Marketplace) |
 | Integratie | Een vrij te koppelen tegel, zie [hoofdstuk 10](#10-integratie-tegels-en-de-marketplace) |
 
@@ -348,6 +351,27 @@ Goed om te weten:
 - **Warm water en koken** zijn eraf gehaald. De Toon neemt daarvoor je verbruik per dag in juli en augustus.
 - **De buitentemperatuur** komt van het KNMI-weerstation dat het dichtst bij je plaats ligt (**Instellingen → Weer**); de naam staat links. De Toon haalt de temperaturen pas op als je dit scherm opent. Ze lopen ongeveer twee dagen achter.
 - **Je eerdere winters** staan er meteen in, zover je gasgeschiedenis teruggaat.
+
+### Sluipverbruik: wat gebruikt je huis als iedereen slaapt?
+
+Koelkast, modem, televisie op stand-by: ook 's nachts gebruikt je huis stroom, elk uur van het jaar. Met **Elektriciteit → Sluipverbruik** zie je hoeveel dat is. De Toon neemt van elke nacht het zuinigste uur tussen 0 en 6 uur (met zonnepanelen tussen 0 en 5 uur).
+
+![Sluipverbruik](handleiding/12c-statistieken-sluipverbruik.png)
+
+- **Nachten:** één staaf per nacht. De stippellijn is wat **normaal** is voor jouw huis. Met het pijltje ga je 30 nachten terug.
+- **Dit jaar:** elke maand naast dezelfde maand van vorig jaar.
+- **Links:** de afgelopen nacht in watt, wat dat ongeveer per jaar kost, wat normaal is, en het verschil. Bijvoorbeeld **"42% meer, sinds 22 dec"**.
+- **Op een staaf tikken:** toont de waarde. Een nacht zonder staaf is niet gemeten.
+
+**De Toon waarschuwt je** met een bericht als je huis 's nachts ineens meer gebruikt: *"Je huis gebruikt 's nachts 40 W meer dan normaal, sinds 22 december. Staat er iets aan?"* Tik op het bericht om de grafiek te zien.
+- Het bericht komt als het **vier nachten achter elkaar** meer dan 15% en 25 watt boven normaal is. Ook een kleinere stijging (vanaf 10%) die een paar weken blijft, meldt hij.
+- Je krijgt het hooguit eens per vier weken. Is het weer normaal, dan verdwijnt het bericht vanzelf.
+- Uitzetten kan bij **Instellingen → Meldingen → Als het sluipverbruik stijgt**.
+- Heb je een **tweede Toon als client**, dan zet je het bericht aan of uit op de hoofd-Toon. Het bericht staat op allebei de Toons in **Berichten**.
+
+Goed om te weten:
+- **Je eerdere jaren** staan er meteen in, zover de geschiedenis van je meter teruggaat (hooguit vijf jaar). Is je meter nieuw, dan weet de Toon na drie weken wat normaal is.
+- **Laad je 's nachts een auto, of heb je een warmtepomp of thuisbatterij,** dan klopt het minder. Zet het bericht dan uit als het je niet helpt.
 - **Hybride warmtepomp:** het getal gaat alleen over het gas, niet over de stroom van de warmtepomp.
 - **Zonder gasmeter** of met stadsverwarming is er niets te zien.
 
@@ -379,6 +403,32 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 **Philips Hue-tegel.** Dit is een aparte tegel voor één ruimte, één zone of alle lampen. Hij komt in de plaats van de tegel Energie, Water, Ventilatie of Familie: tik in **Instellingen → Tegelinhoud** op zo'n tegel, kies *Philips Hue* en kies in de lijst eronder wat hij toont. Lang drukken op de tegel opent hetzelfde scherm. Tot en met versie 1.0.49 koos je die ruimte met de knop **Tegel** in het Hue-scherm; je keuze blijft staan.
 
 ![Home Assistant](handleiding/30-inst-home-assistant.png)
+
+### Camera's
+
+Je kunt tot vier camera's op het scherm zetten. Elke camera heeft een eigen tegel met een klein beeld dat steeds ververst; een tik toont die camera op het hele scherm.
+
+![Beginscherm met twee camera's](handleiding/16-cameras.png)
+
+**Instellen** doe je in **Instellingen → Smart home → Camera's**, met een tabblad per camera:
+
+- **Naam:** staat op de tegel, bijvoorbeeld *Voordeur*.
+- **Camera in Home Assistant:** kies met de knop een camera uit Home Assistant. **Of het adres** van de camera zelf: een adres dat een foto (JPEG) of een MJPEG-beeld geeft. Is het adres ingevuld, dan gaat dat voor. Voor een camera in go2rtc is `http://<go2rtc>:1984/api/stream.mjpeg?src=<naam>` goed.
+- **Nieuw beeld op de tegel:** elke 5, 10 of 30 seconden, elke minuut, of uit (dan staat er alleen een icoon).
+- **Eerst starten (als dat nodig is):** sommige camera's, zoals die van Eufy, sturen pas beeld als je erom vraagt. Kies hier de automatisering, het script of de knop in Home Assistant die het beeld start. Bij een tik op de tegel gebeurt dat vanzelf.
+- **Ook starten voor de tegel:** laat de Toon de camera ook starten voor het kleine beeld. Doe dat niet bij een camera op een batterij: die raakt er snel leeg van.
+
+![Camera's instellen](handleiding/30-inst-cameras.png)
+
+**De tegels** zet je neer in **Instellingen → Tegelindeling** met **+ Tegel**: *Camera*, *Camera 2*, *Camera 3* en *Camera 4*. Camera 2 staat pas in die lijst als camera 1 is ingesteld, en zo verder. De tegels mogen op alle drie de pagina's staan.
+
+Goed om te weten:
+
+- **Camera 1 is de camera van de deurbel.** Gaat de deurbel, dan zie je die op het hele scherm. Wat de deurbel laat afgaan, stel je in bij **Home Assistant → Deurbel**.
+- **Alleen als je kijkt.** De Toon haalt geen beeld op als het scherm gedimd is of als je een ander scherm open hebt.
+- **Geen beeld sinds 20:36:** de camera geeft geen beeld meer. De tegel toont dan het icoon met de tijd van het laatste beeld. Dat gebeurt 10 seconden nadat er een nieuw beeld had moeten zijn. Staat *Ook starten voor de tegel* aan, dan krijgt de camera 30 seconden om weer op gang te komen.
+- **Een tijd in het geel** op het beeld: het is ouder dan een minuut (bij "elke minuut": ouder dan twee), bijvoorbeeld omdat het scherm net weer aan is.
+- **Nooit beeld?** Alleen gewone (*baseline*) JPEG-beelden werken. H.264, RTSP en HEVC kan de Toon niet zelf tonen; go2rtc of Frigate maakt er JPEG van.
 
 ---
 
@@ -431,7 +481,7 @@ Gaat een meterstand naar een andere meter, dan vergelijkt de Toon de twee teller
 ### Overig
 
 - **Home Assistant (gordijnen, Life360):** de gordijnenbalk en de familie-tegel.
-- **Videostream / Camera knop:** voor een deurbel of camera; instellen bij Home Assistant → Deurbel. Op een Toon 1 zet **Camera-knop op het startscherm** een knop naast de **+** van de thermostaat-tegel (niet op een tegel van 2 kolommen breed); een tik toont hetzelfde beeld als wanneer er wordt aangebeld.
+- **Camera-knop:** toont camera 1; instellen bij [Camera's](#cameras). Op een Toon 1 zet **Camera-knop op het startscherm** een knop naast de **+** van de thermostaat-tegel (niet op een tegel van 2 kolommen breed); een tik toont hetzelfde beeld als wanneer er wordt aangebeld.
 - **Offline tegels volledig verbergen:** tegels zonder gegevens verdwijnen in plaats van "--" te tonen.
 
 ---
@@ -505,7 +555,7 @@ Home Assistant, Homey, Node-RED, een script, MQTT of Telegram kunnen een grote m
 
 **Inbox:** elke melding komt ook in de inbox.
 
-**Aanzetten:** in **Instellingen → Meldingen**. Daar staan ook je **sleutel**, de **stille uren** en de knop **Testmelding**.
+**Aanzetten:** in **Instellingen → Meldingen**, met de schakelaar **Van buiten**. Daar staan ook je **sleutel**, de **stille uren** en de knoppen **Testmelding** en **Soorten melding**. De schakelaar **Als het sluipverbruik stijgt** hoort bij een bericht van de Toon zelf: zie [Sluipverbruik](#sluipverbruik-wat-gebruikt-je-huis-als-iedereen-slaapt).
 
 ![Meldingen](handleiding/30-inst-meldingen.png)
 
@@ -724,17 +774,18 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Afval** | Afvalverwerker, waarschuwing op het dimscherm | [12](#afval) |
 | **Agenda** | iCal-links, Home Assistant-agenda, herinneringen | [12](#agenda) |
 | **Animaties** | Feestelijke effecten | [12](#animaties) |
+| **Camera's** | Tot vier camera's, met een beeld op de tegel | [8](#cameras) |
 | **Clientmodus** | Deze Toon als kopie van een andere Toon | [13](#een-tweede-toon-clientmodus) |
 | **Dim indeling** | Je eigen dimscherm | [4](#4-het-dimscherm) |
 | **Domoticz** | Host, gebruiker en wachtwoord (een eigen Domoticz-gebruiker beperkt welke apparaten de Toon ziet), **Licht/zonwering** | [schermafdruk](handleiding/30-inst-domoticz.png) |
 | **Energie** | Opent de statistieken | [7](#7-statistieken) |
-| **Home Assistant** | Host, token, apparaten, energie-sensoren, deurbel/camera, trackers, agenda | [8](#8-apparaten-lampen-stekkers-en-zonwering) |
+| **Home Assistant** | Host, token, apparaten, energie-sensoren, deurbel, trackers, agenda | [8](#8-apparaten-lampen-stekkers-en-zonwering) |
 | **Homey** | IP-adres en API-sleutel (maak die in de Homey-webapp: Instellingen > API-sleutels) | [schermafdruk](handleiding/30-inst-homey.png) |
 | **Indeling** | Het beginscherm indelen | [3](#3-de-indeling-aanpassen) |
 | **Integraties** | Energiebron, water, zon, ventilatie, stekkers | [9](#9-energie-water-en-zon-koppelen) |
 | **Ketel via Toon** | De ketel hangt aan een andere Toon | [5](#ketel-via-een-andere-toon) |
 | **Marketplace** | Apps installeren en bijwerken | [10](#marketplace) |
-| **Meldingen** | Meldingen van buiten, stille uren, sleutel | [11](#11-meldingen-en-telegram) |
+| **Meldingen** | Meldingen van buiten, stille uren, sleutel, bericht bij meer sluipverbruik | [11](#11-meldingen-en-telegram) |
 | **MQTT** | Broker, gebruiker, **Topics ontdekken**. Met een broker ingesteld verschijnt de Toon ook vanzelf in Home Assistant (MQTT-discovery): als thermostaat die je kunt bedienen, met ketel- en luchtsensoren. Waarden die de Toon zelf niet meet (CO2, TVOC, luchtvochtigheid, aanvoer- en retourtemperatuur) kun je via MQTT aanleveren, zie [SENSOR-INPUT.md](SENSOR-INPUT.md). | [schermafdruk](handleiding/30-inst-mqtt.png) |
 | **Nieuwslezer** | Nieuwsticker en RSS-feeds | [12](#nieuws) |
 | **Philips Hue** | Bridge koppelen, lampen bekijken | [schermafdruk](handleiding/30-inst-philips-hue.png) |

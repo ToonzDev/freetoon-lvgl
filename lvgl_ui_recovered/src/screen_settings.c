@@ -657,6 +657,21 @@ static void tile(const char * title, const char * caption, lv_event_cb_t cb) {
     tile_st(title, caption, cb, -1);
 }
 
+/* The updates that wait: a red number on the group and on the tile where they are, as on the gear of the home screen. */
+static lv_obj_t * s_side_badge[SG_N];
+static char s_upd_shown[64];                        /* what the numbers were made from */
+static int  upd_apps(void) { return app_updates_banner_wanted() ? app_updates_get(NULL, 0) : 0; }
+static void upd_state(char * out, size_t n) {
+    char ver[32];
+    int ft = update_modal_offered(ver, sizeof ver);
+    snprintf(out, n, "%s %d %d", ft ? ver : "", upd_apps(), app_updates_get(NULL, 0));
+}
+static void tile_upd(const char * title, const char * caption, lv_event_cb_t cb, int count) {
+    lv_obj_t * b = ui_count_badge(tile_core(title, caption, cb, -1, NULL));
+    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 0, 0);
+    ui_count_badge_set(b, count);
+}
+
 /* The WiFi tile has no on / off (WiFi is always there): it shows how the link is, in one word and a colour (STYLEGUIDE, "On / off").
  * A timer asks for the link while the grid is on screen; it goes with the tile. */
 static lv_obj_t * g_wifi_tile = NULL;
@@ -728,7 +743,7 @@ static void fill_group(int g) {
             snprintf(mp_sub, sizeof mp_sub, tr("%d app-update(s) beschikbaar", "%d app update(s) available"), mp_upd);
         else
             snprintf(mp_sub, sizeof mp_sub, "%s", tr("integraties installeren", "install integrations"));
-        tile("Marketplace", mp_sub, open_marketplace);
+        tile_upd("Marketplace", mp_sub, open_marketplace, upd_apps());
         sec("Informatie", "Information");
         tile_st(tr("Agenda", "Calendar"),       tr("HA + iCal-afspraken", "HA + iCal events"),             open_calendar_modal, settings.calendar_enabled ? 1 : 0);
         tile(tr("Nieuwslezer", "Newsreader"),tr("RSS-koppenticker", "RSS headlines ticker"),            open_news_modal);
@@ -753,6 +768,9 @@ static void fill_group(int g) {
         sec("Protocollen & sensoren", "Protocols & sensors");
         tile_st("MQTT",                         tr("broker + topics", "broker + topics"),                  open_mqtt_modal, settings.mqtt_enabled ? 1 : 0);
         tile("Z-Wave",                       tr("stekkers en meteradapter", "plugs and meter adapter"),            open_zwave);
+#ifndef WASM_BUILD   /* the cameras' addresses stay on the Toon */
+        tile(tr("Camera's", "Cameras"),      tr("tot 4 camera's", "up to 4 cameras"),                      open_cameras_modal);
+#endif
         if (blesens_available())     /* ReToon on a Toon 2: the combo chip's Bluetooth */
             tile(tr("Bluetooth-sensoren", "Bluetooth sensors"), tr("temperatuur & knoppen", "temperature & buttons"), open_ble);
         tile(tr("Integraties", "Integrations"), tr("water, zon, stekkers", "water, solar, sockets"), open_integrations_modal);
@@ -773,7 +791,13 @@ static void fill_group(int g) {
         sec("Software", "Software");
         tile(tr("Stijl en systeem", "Style and system"),
              tr("scherm en software", "screen and software"),                         open_uimode_modal);
-        tile("Update",                       tr("versie & bijwerken", "version & update"),              open_about_modal);
+        {
+            char ver[32], cap[64];
+            int n = update_modal_offered(ver, sizeof ver);
+            if (n) snprintf(cap, sizeof cap, tr("%s beschikbaar", "%s available"), ver);
+            else   snprintf(cap, sizeof cap, "%s", tr("versie & bijwerken", "version & update"));
+            tile_upd("Update", cap, open_about_modal, n);
+        }
         tile(tr("Herstarten", "Restart"), tr("scherm of Toon", "screen or Toon"),      open_restart_confirm);
         break;
     }
@@ -834,7 +858,7 @@ void settings_grid_retheme(void) {
             lv_obj_set_style_text_color(lv_obj_get_child(o, 1),     /* a caption that warns stays orange */
                                         lv_color_hex(lv_obj_has_flag(o, LV_OBJ_FLAG_USER_1) ? UI_AMBER : THEME_TEXT_DIM), 0);
         }
-        if (lv_obj_get_child_cnt(o) > 2) {                       /* state marker: dot or "uit" */
+        if (lv_obj_get_child_cnt(o) > 2 && lv_obj_check_type(lv_obj_get_child(o, 2), &lv_label_class)) {   /* state marker, not a red number */
             ui_state_marker_retheme(lv_obj_get_child(o, 2));
         }
     }
@@ -868,9 +892,21 @@ static void select_group(int g) {
     L.headh = SY(SETT_HEAD_H);
     L.col = 0; L.y = 0; L.head = NULL;
     fill_group(g);
+    ui_count_badge_set(s_side_badge[SG_SYSTEM], update_modal_offered(NULL, 0));
+    ui_count_badge_set(s_side_badge[SG_APPS], upd_apps());
+    upd_state(s_upd_shown, sizeof s_upd_shown);
     lv_obj_scroll_to_y(scr_tiles_cont, 0, LV_ANIM_OFF);
     settings_grid_retheme();
 }
+
+void settings_updates_refresh(void) {
+    char now[sizeof s_upd_shown];
+    if (!scr_tiles_cont) return;
+    upd_state(now, sizeof now);
+    if (strcmp(now, s_upd_shown)) lv_async_call(settings_grid_refresh_async, NULL);
+}
+/* Settings on screen (again): back from the Marketplace, or a release was found in the meantime. */
+static void on_settings_shown(lv_event_t * e) { if (lv_event_get_target(e) == scr_root) settings_updates_refresh(); }
 
 static void on_group(lv_event_t * e) {
     select_group((int)(intptr_t)lv_event_get_user_data(e));
@@ -883,7 +919,7 @@ static void on_settings_delete(lv_event_t * e) {
     s_divider = NULL;
     s_title_lbl = NULL;
     s_close_btn = NULL;
-    for (int g = 0; g < SG_N; g++) s_side_btn[g] = NULL;
+    for (int g = 0; g < SG_N; g++) s_side_btn[g] = s_side_badge[g] = NULL;
 }
 
 lv_obj_t * screen_settings_create(void) {
@@ -899,6 +935,7 @@ lv_obj_t * screen_settings_create(void) {
     ui_page_t pg = ui_page_create(tr("Instellingen", "Settings"), 0);
     scr_root     = pg.root;
     lv_obj_add_event_cb(scr_root, on_settings_delete, LV_EVENT_DELETE, NULL);
+    lv_obj_add_event_cb(scr_root, on_settings_shown, LV_EVENT_SCREEN_LOAD_START, NULL);
     s_title_lbl  = pg.title;
     s_close_btn  = pg.close;
 
@@ -931,6 +968,8 @@ lv_obj_t * screen_settings_create(void) {
         lv_obj_set_width(l, side_w - SX(24) - sym_w);
         lv_label_set_text(l, group_name(g));
         lv_obj_align(l, LV_ALIGN_LEFT_MID, sym_w, 0);
+        s_side_badge[g] = ui_count_badge(scr_root);
+        lv_obj_set_pos(s_side_badge[g], side_x + side_w - 26, y + 6);
     }
 
     /* Thin divider between the sidebar and the pane */
@@ -966,6 +1005,7 @@ lv_obj_t * screen_settings_create(void) {
 }
 
 #ifdef SIM
+lv_obj_t * screen_settings_sim_badge(int apps) { return s_side_badge[apps ? SG_APPS : SG_SYSTEM]; }
 /* Sim: open a settings modal directly ("smodal:<name>" argument). */
 void screen_settings_sim_modal(const char * which) {
     if (!strcmp(which, "venthomey"))    open_vent_homey_modal(NULL);
@@ -989,6 +1029,7 @@ void screen_settings_sim_modal(const char * which) {
     }
     else if (!strcmp(which, "wifiqr"))  screen_settings_open_wifiqr_modal();
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);
+    else if (!strcmp(which, "cameras")) open_cameras_modal(NULL);
     else if (!strcmp(which, "integrations")) open_integrations_modal(NULL);
     else if (!strcmp(which, "notify"))  open_notify_modal(NULL);
     else if (!strcmp(which, "sound"))   open_sound_modal(NULL);

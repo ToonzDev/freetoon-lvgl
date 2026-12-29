@@ -26,6 +26,7 @@
 #include "ventilation.h"
 #include "homeassistant.h"
 #include "doorbell.h"
+#include "camera.h"
 #include "video.h"
 #include "ui_cmd.h"
 #include "anim_overlay.h"
@@ -267,6 +268,7 @@ int main(int argc, char** argv) {
     }
     msgstore_start();               /* ReToon: the Inbox from FreeToon's own file (msgstore.h) */
     { extern void energy_check_start(void); energy_check_start(); }   /* charts after a meter change: the night check */
+    { extern void snight_start(void); snight_start(); }               /* more electricity at night: a message (stats_night.c) */
     toonui_good_start();            /* report a rollback by the crash guard; mark this version good after 150 s (#130) */
     /* Network, cloud & local smart home integrations — started only when configured and enabled */
     if (settings.enable_vent && settings.vent_host[0]) {
@@ -279,7 +281,7 @@ int main(int argc, char** argv) {
     }
     /* the doorbell frame worker: also with only a camera URL and no HA
      * (the overlay is then opened through POST /api/doorbell) */
-    doorbell_worker_start();
+    camera_worker_start();
     if (settings.enable_ha && settings.ha_host[0]) {
         if (ha_start() != 0) fprintf(stderr, "[main] ha_start failed\n");
         extern int ha_mqtt_start(void);

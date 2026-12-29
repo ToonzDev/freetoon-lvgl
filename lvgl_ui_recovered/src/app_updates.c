@@ -329,6 +329,8 @@ void app_updates_set_mock(const app_upd_info_t * list, int n) {
         snprintf(s_upd[i].name, sizeof s_upd[i].name, "%s", list[i].name);
         snprintf(s_upd[i].version, sizeof s_upd[i].version, "%s", list[i].version);
         snprintf(s_installed[i], sizeof s_installed[0], "%s", list[i].installed);
+        size_t sl = strlen(s_sig);
+        snprintf(s_sig + sl, sizeof s_sig - sl, "%s=%s;", s_upd[i].id, s_upd[i].version);
         s_upd_n++;
     }
     pthread_mutex_unlock(&s_lock);

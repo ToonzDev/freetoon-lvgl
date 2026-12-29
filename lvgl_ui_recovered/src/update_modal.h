@@ -25,7 +25,11 @@ void update_modal_tick(void);
 /* True if the currently running build already matches latest_version. */
 bool update_modal_already_installed(void);
 
-/* Minimize / dismissal state for the home screen banner. */
+/* 1 when there is a newer release to offer: not the running one and not skipped. ver (may be NULL) gets its name. */
+int update_modal_offered(char * ver, size_t n);
+
+/* The green bar on the home screen is folded into the small icon beside the gear: closing the Update screen does that,
+ * until the next start. */
 bool update_modal_is_minimized(void);
 void update_modal_set_minimized(bool min);
 
@@ -58,7 +62,7 @@ int update_modal_probe(update_modal_probe_t * out);
  * apps_updating = 1/0: pretend "Update all apps" is running (-1 leaves it).
  * no_spawn = 1: Install and Update all apps do not start the installer or the apps thread. */
 void update_modal_test_hooks(int no_check, int apps_updating, int no_spawn);
-/* Press a button: skip install apps stable beta more appscard close sw_ft sw_apps. Returns 1 when it was pressed
+/* Press a button: skip install apps stable beta more appscard close sw_ft sw_apps sw_banner. Returns 1 when it was pressed
  * (0: no such button, hidden, or greyed out). */
 int update_modal_test_click(const char * what);
 /* How often the screen asked for a check since the start (when the checks are on). */

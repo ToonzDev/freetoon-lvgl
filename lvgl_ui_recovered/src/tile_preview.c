@@ -73,7 +73,7 @@ int tile_preview_real(int type) {
     switch (type) {
     case LT_WASTE: case LT_SONOS: case LT_WATER: case LT_ENERGY: case LT_SMARTPLUG: case LT_FAMILY: case LT_WEATHER_NOW: case LT_WIFIQR:
     case LT_VENT: case LT_PINNED: case LT_HOMEY_FLOWS: case LT_CLIMATE:
-    case LT_NEWS_SUMMARY: case LT_ENERGYFLOW: case LT_THERMO_DIAL: case LT_CAMERA: case LT_CALENDAR:
+    case LT_NEWS_SUMMARY: case LT_ENERGYFLOW: case LT_THERMO_DIAL: case LT_CAMERA: case LT_CAMERA2: case LT_CAMERA3: case LT_CAMERA4: case LT_CALENDAR:
     case LT_CLOCK: case LT_FORECAST: case LT_RAINFALL: case LT_NEWS_TICKER: case LT_CLOCKSTUDIO:
     case LT_LIGHTS: case LT_RADAR:
         return 1;
@@ -100,7 +100,7 @@ static uint32_t accent_of(int type) {
     case LT_NEWS_SUMMARY: return 0x6666aa;
     case LT_ENERGYFLOW:  return 0xc9a227;
     case LT_THERMO_DIAL: return 0x3b6fb0;
-    case LT_CAMERA:      return 0x7a5c9e;
+    case LT_CAMERA: case LT_CAMERA2: case LT_CAMERA3: case LT_CAMERA4: return 0x7a5c9e;
     case LT_CALENDAR:    return 0x4477cc;
     case LT_LIGHTS:      return 0xddaa44;
     case LT_RADAR:       return 0x3a77aa;
@@ -144,7 +144,7 @@ static lv_obj_t * build_tile(int type, int wc, int hc, const char * title) {
     case LT_NEWS_SUMMARY: nw_sum_preview(card); break;
     case LT_ENERGYFLOW:  eflow_tile_preview(card, tl); break;
     case LT_THERMO_DIAL: td_tile_preview(card, tl); break;
-    case LT_CAMERA:      home_camera_preview(card, tl); break;
+    case LT_CAMERA: case LT_CAMERA2: case LT_CAMERA3: case LT_CAMERA4: home_camera_preview(card, tl); break;
     case LT_CALENDAR:    home_agenda_preview(card, tl); break;
     case LT_LIGHTS:      home_lights_preview(card, tl); break;
     case LT_RADAR:       home_radar_preview(card, tl); break;

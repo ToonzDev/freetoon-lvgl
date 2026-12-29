@@ -149,6 +149,9 @@ jobs:
             'SIM_LANG=nl $B navtest' \
             'SIM_LANG=nl $B dagtest' \
             'SIM_LANG=nl $B dial-tile-test' \
+            'SIM_LANG=nl $B night-test' \
+            'SIM_LANG=nl sh $GITHUB_WORKSPACE/scripts/camera_tile_test.sh $B' \
+            'SIM_LANG=nl $B update-notice-test' \
             '$B clocktheme-test' \
             '$B updtest' \
             '$B inbox-client-test && $B dim-inbox-test' \
@@ -228,6 +231,9 @@ jobs:
             'SIM_LANG=nl $S1 navtest' \
             'SIM_LANG=nl $S1 dagtest' \
             'SIM_LANG=en $S1 dial-tile-test' \
+            'SIM_LANG=en $S1 night-test' \
+            'SIM_LANG=en sh $GITHUB_WORKSPACE/scripts/camera_tile_test.sh $S1' \
+            'SIM_LANG=en $S1 update-notice-test' \
             '$S1 clocktheme-test' \
             'SIM_LANG=nl $S1 noscrolltest' \
             'SIM_LANG=en $S1 noscrolltest' \

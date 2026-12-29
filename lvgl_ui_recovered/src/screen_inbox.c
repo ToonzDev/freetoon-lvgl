@@ -37,9 +37,14 @@ static void rebuild_list(void);  /* fwd */
 static void on_row_tap(lv_event_t * e) {
     row_ud_t * ud = (row_ud_t *)lv_event_get_user_data(e);
     if (!ud || ud->idx < 0 || ud->idx >= inbox_count) return;
+    int night = !strcmp(inbox_msgs[ud->idx].sub_type, "night_use");      /* stats_night.c: show it in the chart */
     if (!inbox_msgs[ud->idx].read) {
         inbox_mark_read(inbox_msgs[ud->idx].uuid);
-        rebuild_list();
+        if (!night) rebuild_list();
+    }
+    if (night) {
+        inbox_close_hook(NULL);
+        screen_stats_open_night();
     }
 }
 static void on_row_delete(lv_event_t * e) {
@@ -75,7 +80,8 @@ static void rebuild_list(void) {
         lv_obj_set_style_border_color(row, lv_color_hex(THEME_BORDER), 0);
         lv_obj_set_style_border_width(row, settings.home_light_mode ? 1 : 0, 0);
         lv_obj_set_style_radius(row, 10, 0);
-        lv_obj_set_style_pad_all(row, 12, 0);
+        lv_obj_set_style_pad_hor(row, 12, 0);
+        lv_obj_set_style_pad_ver(row, SY(10), 0);       /* two lines of text fit, on a Toon 1 too */
         lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, on_row_tap, LV_EVENT_CLICKED, &row_ud[i]);

@@ -93,7 +93,7 @@ static int tab_of(int type) {
     case LT_CLOCK: case LT_CLOCKSTUDIO: case LT_FORECAST: case LT_WEATHER_NOW: case LT_RAINFALL: case LT_RADAR:
         return 0;
     case LT_THERMOSTAT: case LT_THERMO_DIAL: case LT_VENT: case LT_LIGHTS: case LT_SMARTPLUG: case LT_HOMEY_FLOWS:
-    case LT_CAMERA: case LT_CLIMATE:
+    case LT_CAMERA: case LT_CAMERA2: case LT_CAMERA3: case LT_CAMERA4: case LT_CLIMATE:
         return 1;
     case LT_NEWS_TICKER: case LT_NEWS_SUMMARY: case LT_CALENDAR: case LT_WASTE: case LT_FAMILY: case LT_SONOS:
     case LT_WIFIQR: case LT_PINNED:

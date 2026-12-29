@@ -116,7 +116,7 @@ static const char * notes_fit(const char * src, const lv_font_t * f, lv_coord_t 
 
 /* ------------------------------------------------------------------------- state */
 
-static bool s_update_minimized = false;       /* the home banner is folded into the envelope */
+static bool s_update_minimized = false;       /* the home banner is folded into the small icon */
 
 static ui_page_t   s_pg;                      /* s_pg.root == NULL: the screen is not open */
 static lv_timer_t *s_timer = NULL;
@@ -128,6 +128,7 @@ static struct {
     lv_obj_t * retoon_lbl, * retoon_val;
     lv_obj_t * seg, * seg_stable, * seg_beta;
     lv_obj_t * notes_title, * notes_body, * more_btn;
+    lv_obj_t * sw_banner;
     lv_obj_t * card_ft, * sw_ft, * card_apps, * sw_apps, * apps_line, * apps_chev;
     lv_obj_t * b_skip, * b_skip_lbl, * b_apps, * b_apps_lbl, * b_install, * b_install_lbl;
     lv_obj_t * b_retoon, * b_retoon_lbl;
@@ -295,6 +296,16 @@ bool update_modal_already_installed(void) {
     snprintf(t, sizeof t, "%s", g_update_state.latest_version);
     update_state_unlock();
     return tag_is_running_build(t);
+}
+
+int update_modal_offered(char * ver, size_t n) {
+    char t[UPDATE_VERSION_MAX];
+    update_state_lock();
+    int avail = g_update_state.available;
+    snprintf(t, sizeof t, "%s", g_update_state.latest_version);
+    update_state_unlock();
+    if (ver) snprintf(ver, n, "%s", t);
+    return avail && !tag_is_running_build(t) && !(t[0] && !strcmp(t, settings.update_skipped_version));
 }
 
 bool update_modal_is_minimized(void) { return s_update_minimized; }
@@ -477,7 +488,13 @@ static void * apps_thread(void * arg) {
     return NULL;
 }
 
-static void on_close_event(lv_event_t * e) { (void)e; update_modal_close(); }
+/* The X (ui_page closes the page itself after this). */
+static int on_page_close(void * ud) {
+    (void)ud;
+    if (update_modal_offered(NULL, 0)) s_update_minimized = true;      /* seen: the bar becomes the small icon */
+    settings_updates_refresh();       /* opened from Settings: the number on its tile */
+    return 0;
+}
 
 static void on_skip(lv_event_t * e) {
     (void)e;
@@ -552,6 +569,11 @@ static void on_auto_update_apps_toggle(lv_event_t * e) {
     lv_obj_t * sw = lv_event_get_target(e);
     settings.auto_update_apps = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0;
     ensure_checker(settings.auto_update_apps);
+    settings_save();
+}
+
+static void on_banner_toggle(lv_event_t * e) {
+    settings.update_banner = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
 }
 
@@ -1103,6 +1125,7 @@ void update_modal_open(lv_obj_t * parent) {
 
     s_pg = ui_page_create(tr("Update", "Update"), UI_PAGE_OVERLAY);
     lv_obj_add_event_cb(s_pg.root, on_root_delete, LV_EVENT_DELETE, NULL);
+    ui_page_set_on_close(&s_pg, on_page_close, NULL);
     ui_page_set_subtitle(&s_pg, tr("Versie en updates", "Version and updates"));
     lv_obj_t * root = s_pg.root;
     const lv_coord_t M = SX(24);
@@ -1156,6 +1179,16 @@ void update_modal_open(lv_obj_t * parent) {
         lv_obj_align(W.retoon_val, LV_ALIGN_TOP_RIGHT, -pad, SY(16) + 2 * row + SY(6));
         lv_obj_t * ln = mk_card(facts, pad, SY(16) + 2 * row + SY(42), fw - 2 * pad, 1, THEME_BORDER);
         lv_obj_set_style_radius(ln, 0, 0);
+    }
+    /* a new version on the home screen: the green bar, or only a number on the gear */
+    {
+        const lv_coord_t y = SY(16) + (platform_is_retoon() ? 3 : 2) * row;
+        lv_obj_t * l = mk_label(facts, SF(16), THEME_TEXT_DIM, tr("Grote melding op beginscherm", "Large notice on home screen"));
+        lv_obj_align(l, LV_ALIGN_TOP_LEFT, pad, y + SY(6));
+        W.sw_banner = lv_switch_create(facts);
+        lv_obj_align(W.sw_banner, LV_ALIGN_TOP_RIGHT, -pad, y + SY(6) + (lv_font_get_line_height(SF(16)) - lv_obj_get_style_height(W.sw_banner, 0)) / 2);
+        if (settings.update_banner) lv_obj_add_state(W.sw_banner, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(W.sw_banner, on_banner_toggle, LV_EVENT_VALUE_CHANGED, NULL);
     }
     /* channel toggle: Stable | Beta */
     lv_obj_t * chl = mk_label(facts, SF(16), THEME_TEXT_DIM, tr("Kanaal", "Channel"));
@@ -1270,9 +1303,10 @@ int update_modal_test_click(const char * what) {
     else if (!strcmp(what, "close")) o = s_pg.close;
     else if (!strcmp(what, "sw_ft")) o = W.sw_ft;
     else if (!strcmp(what, "sw_apps")) o = W.sw_apps;
+    else if (!strcmp(what, "sw_banner")) o = W.sw_banner;
     if (!o || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return 0;
     if (lv_obj_has_state(o, LV_STATE_DISABLED)) return 0;
-    if (!strcmp(what, "sw_ft") || !strcmp(what, "sw_apps")) {      /* a switch: flip it, then send what it sends */
+    if (!strncmp(what, "sw_", 3)) {      /* a switch: flip it, then send what it sends */
         if (lv_obj_has_state(o, LV_STATE_CHECKED)) lv_obj_clear_state(o, LV_STATE_CHECKED);
         else lv_obj_add_state(o, LV_STATE_CHECKED);
         lv_event_send(o, LV_EVENT_VALUE_CHANGED, NULL);

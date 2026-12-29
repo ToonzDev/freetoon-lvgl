@@ -263,12 +263,14 @@ void layout_cell_px(int col, int row, int w, int h,
 }
 
 /* Page 1 (0) shows every type (an LT_SLOT there is a home Integratie tile); pages 2
- * and 3 (1, 2) show integration slots and the rain tile (built on the page's
- * overlay) only. Each other type is one object on page 1, placed from
+ * and 3 (1, 2) show integration slots, the rain tile, Energiestroom and the
+ * cameras only (on the page's overlay). Each other type is one object on page 1, placed from
  * layout_find(). */
 int layout_type_fits_page(int type, int page) {
     if (page == 0) return 1;            /* LT_SLOT too: home Integratie tiles (TILE_SLOT_HOME_*) */
-    if (page == 1 || page == 2) return type == LT_SLOT || type == LT_RAINFALL || type == LT_ENERGYFLOW;
+    if (page == 1 || page == 2)
+        return type == LT_SLOT || type == LT_RAINFALL || type == LT_ENERGYFLOW || type == LT_CAMERA ||
+               (type >= LT_CAMERA2 && type <= LT_CAMERA4);
     return 0;
 }
 
@@ -457,7 +459,7 @@ void layout_type_min(int type, int * min_w, int * min_h) {
         case LT_WIFIQR:       w = 2; h = 2; break;
         case LT_WEATHER_NOW:  w = 2; h = 2; break;
         case LT_RADAR:        w = 2; h = 2; break;
-        case LT_CAMERA:       w = 2; h = 1; break;
+        case LT_CAMERA: case LT_CAMERA2: case LT_CAMERA3: case LT_CAMERA4: w = 2; h = 1; break;
         case LT_PINNED:       w = 3; h = 2; break;
         case LT_ENERGYFLOW:   w = 3; h = 3; break;   /* room for "1,2 kW" in the circles */
         default:              w = 0; h = 0; break;
@@ -492,6 +494,9 @@ const char * layout_type_name(int type) {
         case LT_WEATHER_NOW: return tr("Weer nu", "Weather now");
         case LT_RADAR:       return "Radar";
         case LT_CAMERA:      return "Camera";
+        case LT_CAMERA2:     return "Camera 2";
+        case LT_CAMERA3:     return "Camera 3";
+        case LT_CAMERA4:     return "Camera 4";
         case LT_PINNED:      return tr("HA-favorieten", "HA favourites");   /* was "Vastgepind" */
         case LT_ENERGYFLOW:  return tr("Energiestroom", "Energy flow");
         default:             return "?";

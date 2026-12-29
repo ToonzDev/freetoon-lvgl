@@ -209,6 +209,9 @@ settings_t settings = {
     .ha_elec_t2_entity   = "",
     .tile_flows          = "auto",
     .rate_elec_kwh       = 0.30f,
+    .night_check         = 1,
+    .update_banner       = 1,
+    .cam_tile_secs       = { 10, 10, 10, 10 },
     .notify_quiet_from   = 23,
     .notify_quiet_to     = 7,
     .rate_gas_m3         = 1.35f,
@@ -557,6 +560,17 @@ void settings_load(void) {
         else if (strcmp(k, "ui_theme_before_stock") == 0) settings.ui_theme_before_stock = iv;
         else if (strcmp(k, "elec_max_w")        == 0) settings.elec_max_w = (iv >= 1000 && iv <= 100000) ? iv : 0;
         else if (strcmp(k, "water_src")             == 0) settings.water_src = (iv >= 0 && iv <= 2) ? iv : -1;
+        else if (strcmp(k, "night_check")           == 0) settings.night_check = iv ? 1 : 0;
+        else if (strcmp(k, "update_banner")         == 0) settings.update_banner = iv ? 1 : 0;
+        else if (strcmp(k, "night_told_day")        == 0) settings.night_told_day = iv > 0 ? iv : 0;
+        else if (strcmp(k, "night_told_w")          == 0) settings.night_told_w = iv > 0 ? iv : 0;
+        /* the cameras, cam_name_1 .. cam_tile_start_4; camera 1's address is doorbell_* */
+        else if (!strncmp(k, "cam_name_", 9))        { int c = atoi(k + 9);  if (c >= 1 && c <= 4) snprintf(settings.cam_name[c - 1], sizeof settings.cam_name[0], "%s", v); }
+        else if (!strncmp(k, "cam_entity_", 11))     { int c = atoi(k + 11); if (c >= 2 && c <= 4) snprintf(settings.cam_entity[c - 2], sizeof settings.cam_entity[0], "%s", v); }
+        else if (!strncmp(k, "cam_url_", 8))         { int c = atoi(k + 8);  if (c >= 2 && c <= 4) snprintf(settings.cam_url[c - 2], sizeof settings.cam_url[0], "%s", v); }
+        else if (!strncmp(k, "cam_start_", 10))      { int c = atoi(k + 10); if (c >= 2 && c <= 4) snprintf(settings.cam_start[c - 2], sizeof settings.cam_start[0], "%s", v); }
+        else if (!strncmp(k, "cam_tile_secs_", 14))  { int c = atoi(k + 14); if (c >= 1 && c <= 4) settings.cam_tile_secs[c - 1] = iv <= 0 ? 0 : iv < 5 ? 5 : iv > 3600 ? 3600 : iv; }
+        else if (!strncmp(k, "cam_tile_start_", 15)) { int c = atoi(k + 15); if (c >= 1 && c <= 4) settings.cam_tile_start[c - 1] = iv ? 1 : 0; }
         else if (strcmp(k, "energy_switch_at")      == 0) settings.energy_switch_at = strtol(v, NULL, 10);
         else if (strcmp(k, "temp_color")            == 0) settings.temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
         else if (strcmp(k, "wx_temp_color")         == 0) settings.wx_temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
@@ -1125,6 +1139,13 @@ static void sanitize_all_strings(void) {
     for (int i = 0; i < 12; i++) settings_sanitize_str(settings.tile_slot_page3[i]);
     for (int i = 0; i < 33; i++) settings_sanitize_str(settings.tile_slot_ext[i]);
     for (int i = 0; i < 3; i++) { settings_sanitize_str(settings.tile_slot_ext_more[i]); settings_sanitize_str(settings.tile_slot_dim_more[i]); }
+    for (int i = 0; i < 4; i++) {
+        settings_sanitize_str(settings.cam_name[i]);
+        if (i == 3) break;
+        settings_sanitize_str(settings.cam_entity[i]);
+        settings_sanitize_str(settings.cam_url[i]);
+        settings_sanitize_str(settings.cam_start[i]);
+    }
     settings_sanitize_str(settings.eflow_ev);
     settings_sanitize_str(settings.eflow_bat);
     settings_sanitize_str(settings.eflow_soc);
@@ -1453,6 +1474,19 @@ static void settings_write_file(void) {
     fprintf(f, "elec_max_w=%d\n", settings.elec_max_w);
     fprintf(f, "water_src=%d\n", settings.water_src);
     fprintf(f, "energy_switch_at=%ld\n", settings.energy_switch_at);
+    fprintf(f, "night_check=%d\n", settings.night_check);
+    fprintf(f, "update_banner=%d\n", settings.update_banner);
+    fprintf(f, "night_told_day=%d\n", settings.night_told_day);
+    fprintf(f, "night_told_w=%d\n", settings.night_told_w);
+    for (int c = 0; c < 4; c++) {               /* the cameras; camera 1's address is doorbell_* */
+        if (settings.cam_name[c][0]) fprintf(f, "cam_name_%d=%s\n", c + 1, settings.cam_name[c]);
+        fprintf(f, "cam_tile_secs_%d=%d\n", c + 1, settings.cam_tile_secs[c]);
+        fprintf(f, "cam_tile_start_%d=%d\n", c + 1, settings.cam_tile_start[c]);
+        if (c == 0) continue;
+        if (settings.cam_entity[c - 1][0]) fprintf(f, "cam_entity_%d=%s\n", c + 1, settings.cam_entity[c - 1]);
+        if (settings.cam_url[c - 1][0])    fprintf(f, "cam_url_%d=%s\n", c + 1, settings.cam_url[c - 1]);
+        if (settings.cam_start[c - 1][0])  fprintf(f, "cam_start_%d=%s\n", c + 1, settings.cam_start[c - 1]);
+    }
     if (settings.temp_color)    fprintf(f, "temp_color=%06x\n", settings.temp_color & 0xffffff);
     else                        fprintf(f, "temp_color=\n");
     if (settings.wx_temp_color) fprintf(f, "wx_temp_color=%06x\n", settings.wx_temp_color & 0xffffff);

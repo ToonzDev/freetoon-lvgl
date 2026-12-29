@@ -632,7 +632,7 @@ static void build_other(lv_obj_t * page) {
     ui_form_t d = ui_form_group_begin(&f, 1, tr("CAMERA (ALLEEN TOON 1)", "CAMERA (TOON 1 ONLY)"));
 #endif
     ui_form_toggle(&d, 1, tr("Camera-knop op het startscherm", "Camera button on the home screen"), settings.video_enabled, on_video, NULL, 0);
-    ui_form_note(&d, tr("Een tik toont het beeld van de deurbelcamera. Stel die in bij Home Assistant > Deurbel; zonder camera komt er geen knop.", "A tap shows the picture of the doorbell camera. Set it up under Home Assistant > Doorbell; without a camera there is no button."));
+    ui_form_note(&d, tr("Een tik toont camera 1. Stel die in bij Smart home > Camera's; zonder camera komt er geen knop.", "A tap shows camera 1. Set it up under Smart home > Cameras; without a camera there is no button."));
     ui_form_group_end(&d);
 #ifndef TOON1
     ui_form_enable(d.card, 0);                    /* the video decoder is in a Toon 1 only */

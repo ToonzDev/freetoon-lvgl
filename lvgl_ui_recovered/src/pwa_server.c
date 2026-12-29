@@ -33,6 +33,7 @@
 #include "boxtalk.h"
 #include "thermostat.h"
 #include "homeassistant.h"
+#include "camera.h"
 #include "schedule.h"
 #include "settings.h"
 #include "i18n.h"
@@ -4187,10 +4188,9 @@ static int ext_push_auth(int fd, const char * req, const char * body, int * sent
 static int handle_doorbell_post(int fd, const char * req, const char * body) {
     int sent;
     if (ext_push_auth(fd, req, body, &sent) != 0) return sent;
-    if (!settings.doorbell_stream_url[0] && !settings.doorbell_camera[0])
+    if (!cam_configured(0))
         return send_json_response(fd, 409, "{\"error\":\"no camera set (Instellingen > Home Assistant > deurbel)\"}");
-    doorbell_worker_start();
-    ha_doorbell_open();        /* starts the camera's stream in HA if set, opens the overlay */
+    camera_open(0);            /* starts the camera's stream in HA if set, opens the overlay */
     fprintf(stderr, "[doorbell] ring via /api/doorbell\n");
     return send_json_response(fd, 200, "{\"ok\":true}");
 }

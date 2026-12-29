@@ -35,6 +35,7 @@
 #include "energy_check.h"  /* Grafiek nakijken, the night check's line */
 #include "ui_form.h"       /* the standard button */
 #include "stats_degday.h"  /* Gas > Per graaddag */
+#include "stats_night.h"   /* Elektriciteit > Sluipverbruik */
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -399,6 +400,9 @@ static void on_prices_open(lv_event_t * e) { (void)e; ui_push_owned(screen_price
 static void dd_help_close(void);        /* Per graaddag, screen_stats_dd.inc */
 static int  dd_mode(void);
 static void dd_tooltip(int b, char * buf, size_t sz);
+static int  sl_mode(void);              /* Sluipverbruik, screen_stats_sl.inc */
+static void sl_tooltip(int b, char * buf, size_t sz);
+static void on_sl_line_draw(lv_event_t * e);
 
 static int close_hook(void * u) {
     (void)u;
@@ -481,12 +485,14 @@ static void show_tooltip(int b, int bar_screen_x, int bar_screen_y) {
     if (b < 0 || b >= g_bar_count || !scr_root || !chart) return;
 
     const metric_t * m = &metrics[selected_metric];
-    int show_euro = settings.stats_show_euro && metric_has_euro() && !dd_mode();
+    int show_euro = settings.stats_show_euro && metric_has_euro() && !dd_mode() && !sl_mode();
     char buf[112];
     double val = g_bar_val[b];
 
     if (dd_mode()) {
         dd_tooltip(b, buf, sizeof buf);
+    } else if (sl_mode()) {
+        sl_tooltip(b, buf, sizeof buf);
     } else if (selected_period == PERIOD_THISYEAR) {
         /* "mrt • 2026: 312 kWh" + "2025: 340 kWh", or the forecast */
         char a[32], p[32];
@@ -1193,6 +1199,7 @@ static void style_period_tab(int i, int sel) {
     /* "Dit jaar" needs a year of meter history: not for CV bar / plugs */
     int can = i != PERIOD_THISYEAR || metric_has_year();
     if (dd_mode()) can = i == PERIOD_THISYEAR || i == PERIOD_YEARS;     /* a day or a week says too little */
+    if (sl_mode()) can = i == PERIOD_THISYEAR || i == PERIOD_DAYS;
     lv_obj_set_style_opa(tab_period_btns[i], can ? LV_OPA_COVER : LV_OPA_40, 0);
 }
 
@@ -1349,7 +1356,7 @@ static void chart_draw_event_cb(lv_event_t * e) {
     }
     if (dsc->part == LV_PART_TICKS && dsc->type == LV_CHART_DRAW_PART_TICK_LABEL && dsc->id == LV_CHART_AXIS_PRIMARY_Y) {
         if (dsc->text) {
-            int show_euro = settings.stats_show_euro && metric_has_euro() && !dd_mode();
+            int show_euro = settings.stats_show_euro && metric_has_euro() && !dd_mode() && !sl_mode();
             if (show_euro) {
                 if (dsc->value == 0) {
                     lv_snprintf(dsc->text, dsc->text_length, "€0");
@@ -1997,16 +2004,18 @@ static long g_price_redraw = 0;
 static lv_timer_t * g_price_timer = NULL;
 static void on_price_news(void) { g_price_news = 1; }
 static void dd_tick(void);
+static void sl_tick(void);
 static void price_timer_cb(lv_timer_t * t) {
     (void)t;
     dd_tick();
+    sl_tick();
     if (!g_price_news || !scr_root || lv_scr_act() != scr_root) return;
     if (!ep_dynamic_any()) { g_price_news = 0; return; }
     long now = (long)time(NULL);
     if (ep_busy() && now - g_price_redraw < 10) return;
     g_price_news = 0;
     g_price_redraw = now;
-    if (settings.stats_show_euro && metric_has_euro()) reload_and_render();
+    if ((settings.stats_show_euro && metric_has_euro()) || sl_mode()) reload_and_render();
     else update_rate_labels();
 }
 
@@ -2407,11 +2416,13 @@ static void on_line_toggle(lv_event_t * e) {
 }
 
 #include "screen_stats_dd.inc"
+#include "screen_stats_sl.inc"
 
 static void reload_and_render(void) {
     hide_tooltip();
     dd_layout();
     if (dd_mode()) { dd_render(); return; }
+    if (sl_mode()) { sl_render(); return; }
     line_button_sync();
     if (curve_mode()) {
         render_curve();
@@ -2482,6 +2493,7 @@ static void on_metric_tap(lv_event_t * e) {
     g_time_offset = 0;
     if (selected_period == PERIOD_THISYEAR && !metric_has_year()) selected_period = PERIOD_MONTHS;
     if (dd_mode() && selected_period != PERIOD_YEARS) selected_period = PERIOD_THISYEAR;
+    if (sl_mode() && selected_period != PERIOD_THISYEAR) selected_period = PERIOD_DAYS;
     for (int i = 0; i < N_METRIC; i++) style_metric_tab(i, i == idx);
     for (int i = 0; i < N_PERIOD; i++) style_period_tab(i, i == (int)selected_period);
     reload_and_render();
@@ -2498,6 +2510,7 @@ static void on_period_tap(lv_event_t * e) {
     if (idx < 0 || idx >= N_PERIOD) return;
     if (idx == PERIOD_THISYEAR && !metric_has_year()) return;
     if (dd_mode() && idx != PERIOD_THISYEAR && idx != PERIOD_YEARS) return;
+    if (sl_mode() && idx != PERIOD_THISYEAR && idx != PERIOD_DAYS) return;
     selected_period = (period_t)idx;
     g_time_offset = 0;
     for (int i = 0; i < N_PERIOD; i++) style_period_tab(i, i == idx);
@@ -2654,6 +2667,7 @@ static void open_rate_modal(int target) {
 static void on_mode_uom_click(lv_event_t * e) {
     (void)e;
     dd_set(0);
+    sl_set(0);
     settings.stats_show_euro = 0;
     settings_save();
     reload_and_render();
@@ -2662,6 +2676,7 @@ static void on_mode_uom_click(lv_event_t * e) {
 static void on_mode_euro_click(lv_event_t * e) {
     (void)e;
     dd_set(0);
+    sl_set(0);
     settings.stats_show_euro = 1;
     settings_save();
     reload_and_render();
@@ -2895,7 +2910,7 @@ lv_obj_t * screen_stats_create(void) {
     lv_obj_set_style_text_font(lbl_me, SF(15), 0);
     lv_obj_center(lbl_me);
 
-    dd_create();                    /* "Per graaddag" (Gas) under them */
+    dd_create();                    /* "Per graaddag" (Gas) or "Sluipverbruik" (Elektriciteit) under them */
 
     /* Rates section */
     lbl_rates_title = lv_label_create(scr_root);
@@ -2961,6 +2976,7 @@ lv_obj_t * screen_stats_create(void) {
                              LV_CHART_AXIS_PRIMARY_Y);
     lv_obj_add_event_cb(chart, chart_draw_event_cb, LV_EVENT_DRAW_PART_BEGIN, NULL);
     lv_obj_add_event_cb(chart, chart_draw_event_cb, LV_EVENT_DRAW_PART_END, NULL);
+    lv_obj_add_event_cb(chart, on_sl_line_draw, LV_EVENT_DRAW_POST_BEGIN, NULL);
 
     lbl_legend = lv_label_create(scr_root);
     lv_obj_set_style_text_font(lbl_legend, SF(14), 0);

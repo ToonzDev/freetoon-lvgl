@@ -17,6 +17,7 @@
 #include "lvgl/lvgl.h"
 #include "screens.h"
 #include "display.h"   /* SF()/SX()/SY() scaling for Toon 1 */
+#include "camera.h"
 #include "layout.h"
 #include "tile_rot.h"
 #include "tile_slots.h"   /* TILE_SLOT_P1_N */
@@ -154,18 +155,19 @@ static lv_obj_t * name_modal;                /* keyboard modal for "Opslaan alsâ
 static lv_obj_t * name_ta;                   /* its text area */
 
 /* Tile types offerable in the insert palette, per page. Pages 2 and 3 only render
- * integration slots, the rain tile and Energiestroom (layout_type_fits_page):
+ * integration slots, the rain tile, Energiestroom and the cameras (layout_type_fits_page):
  * offering e.g. the news ticker there put it on page 1, over the page-1 tiles. */
 static const int PALETTE[] = {
     LT_CLOCK, LT_THERMOSTAT, LT_FORECAST, LT_RAINFALL, LT_NEWS_TICKER, LT_NEWS_SUMMARY, LT_CALENDAR,
     LT_ENERGY, LT_WATER, LT_VENT, LT_FAMILY, LT_WASTE, LT_LIGHTS, LT_SONOS, LT_SMARTPLUG,
     LT_CLOCKSTUDIO, LT_HOMEY_FLOWS, LT_THERMO_DIAL, LT_WIFIQR, LT_WEATHER_NOW, LT_RADAR, LT_CAMERA, LT_PINNED, LT_ENERGYFLOW, LT_SLOT,
+    LT_CAMERA2, LT_CAMERA3, LT_CAMERA4,
 #ifndef TOON1
     LT_CLIMATE,     /* Toon 1 has no humidity / air-quality sensor */
 #endif
 };
 #define N_PALETTE ((int)(sizeof PALETTE / sizeof PALETTE[0]))
-static const int PALETTE_P2[] = { LT_SLOT, LT_RAINFALL, LT_ENERGYFLOW };
+static const int PALETTE_P2[] = { LT_SLOT, LT_RAINFALL, LT_ENERGYFLOW, LT_CAMERA, LT_CAMERA2, LT_CAMERA3, LT_CAMERA4 };
 #define N_PALETTE_P2 ((int)(sizeof PALETTE_P2 / sizeof PALETTE_P2[0]))
 
 static void place_rect(int i);
@@ -498,6 +500,12 @@ static int le_offer(int type, void * ud) {
         else if (edit.tiles[k].page == edit_page) hidden_on_page = 1;
     }
     if (visible_any && type != LT_SLOT) return 3;                      /* shown grey: it is there already */
+    {
+        int cam = cam_of_tile(type);                 /* camera 2..4: the ones in use, and the next one */
+#ifndef WASM_BUILD                                   /* the browser does not know the camera settings: it offers all four */
+        if (cam > 0 && !cam_configured(cam) && !cam_configured(cam - 1)) return 0;
+#endif
+    }
     if (type == LT_SLOT && !slots_state(skip, NULL, NULL)) return 0;   /* home 4, pages 2 and 3 12 each */
     return hidden_on_page ? 2 : 1;
 }

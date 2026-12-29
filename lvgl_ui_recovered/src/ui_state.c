@@ -6,6 +6,8 @@
 #include "theme.h"
 #include "i18n.h"
 #include "ui_style.h"
+#include "ui_lazy.h"
+#include <stdio.h>
 
 /* A word, not a dot: "aan" (green) and "uit" (dim) read the same way, and a word needs no legend. */
 static uint32_t marker_colour(int st) {
@@ -38,6 +40,36 @@ void ui_state_marker_set(lv_obj_t * m, int state, const char * text)
     lv_label_set_text(m, text);
     lv_obj_set_user_data(m, (void *)(intptr_t)state);
     lv_obj_set_style_text_color(m, lv_color_hex(marker_colour(state)), 0);
+}
+
+lv_obj_t * ui_count_badge(lv_obj_t * parent)
+{
+    lv_obj_t * b = lv_obj_create(parent);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, 20, 20);
+    lv_obj_set_style_radius(b, 10, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0xff3344), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(b, 2, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(THEME_BG), 0);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t * l = lv_label_create(b);
+    lv_obj_set_style_text_font(l, SF(14), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_label_set_text(l, "");
+    lv_obj_center(l);
+    return b;
+}
+
+void ui_count_badge_set(lv_obj_t * b, int n)
+{
+    if (!b) return;
+    if (n <= 0) { ui_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN); return; }
+    char t[8];
+    if (n > 9) snprintf(t, sizeof t, "9+"); else snprintf(t, sizeof t, "%d", n);
+    ui_label_set_text(lv_obj_get_child(b, 0), t);
+    ui_obj_clear_flag(b, LV_OBJ_FLAG_HIDDEN);
 }
 
 void ui_state_marker_retheme(lv_obj_t * m)

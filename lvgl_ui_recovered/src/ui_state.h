@@ -23,6 +23,11 @@ enum { UI_STATE_OFF = 0, UI_STATE_ON = 1, UI_STATE_WARN = 2, UI_STATE_BAD = 3 };
 lv_obj_t * ui_state_marker_text(lv_obj_t * parent, int state, const char * text, lv_align_t align, lv_coord_t x_off, lv_coord_t y_off);
 void ui_state_marker_set(lv_obj_t * marker, int state, const char * text);   /* change the word and colour later */
 
+/* The red number in the corner of a button or a tile: something is waiting there (messages, updates). Made hidden;
+ * the caller places it. 0 hides it, more than 9 reads "9+". A tap goes to what is under it. */
+lv_obj_t * ui_count_badge(lv_obj_t * parent);
+void ui_count_badge_set(lv_obj_t * badge, int n);
+
 /* Colours again after the light / dark mode changed. */
 void ui_state_marker_retheme(lv_obj_t * marker);
 

@@ -44,6 +44,8 @@
 #include "tile_climate.h"
 #include "tile_wxnow.h"
 #include "tile_eflow.h"
+#include "tile_camera.h"
+#include "camera.h"
 #include "tile_smartplug.h"
 #include "tile_sonos.h"
 #include "tile_clock.h"
@@ -59,6 +61,7 @@
 #include "vent_homey.h"
 #include "energy_prices.h"
 #include "update_check.h"
+#include "ui_state.h"   /* ui_count_badge */
 #include "pin_modal.h"
 #include "update_modal.h"
 #include "app_updates.h"
@@ -185,7 +188,7 @@ static lv_obj_t * tile_clockstudio = NULL;
 static lv_obj_t * tile_hflows = NULL;
 static lv_obj_t * tile_wifiqr = NULL;        /* WiFi QR (LT_WIFIQR, tile_wifiqr.c) */
 static lv_obj_t * tile_radar = NULL;         /* Radar (LT_RADAR, radar_view.c) */
-static lv_obj_t * tile_camera = NULL;        /* Camera (LT_CAMERA): ha_doorbell_open() */
+static lv_obj_t * tile_camera[CAM_MAX];      /* Camera, Camera 2..4 (tile_camera.c) */
 static lv_obj_t * tile_tdial = NULL;         /* round thermostat (LT_THERMO_DIAL, tile_dial.c) */
 static void on_clockstudio_click(lv_event_t * e) { (void)e; cs_open_fullscreen(); }
 
@@ -196,7 +199,6 @@ static lv_obj_t * forecast_box;
 static wxb_t * hb_blk[WEATHER_FORECAST_DAYS];   /* the forecast band: one weather block per column */
 static lv_obj_t * envelope_btn;
 static lv_obj_t * envelope_badge;
-static lv_obj_t * envelope_badge_lbl;
 static lv_obj_t * lbl_forecast_city = NULL;
 static lv_obj_t * lbl_life360_a = NULL;
 static lv_obj_t * lbl_life360_b = NULL;
@@ -267,7 +269,8 @@ static int        g_hs_count;
  * with the release notes + the one-line install command. */
 static lv_obj_t * update_banner     = NULL;
 static lv_obj_t * update_banner_lbl = NULL;
-static lv_obj_t * update_env_btn   = NULL; /* minimized-update envelope (top-right) */
+static lv_obj_t * update_env_btn   = NULL; /* the small icon the bar folds into (top-right) */
+static lv_obj_t * gear_badge       = NULL; /* settings.update_banner = 0: the number of updates on the gear */
 
 /* Smaller tile widgets */
 static lv_obj_t * lbl_humid_val;       /* removed widget — kept as NULL for old refs */
@@ -828,9 +831,16 @@ static void open_stats(lv_event_t * e) {
     if (check_slot_integration_open(0)) return;
     ui_push(screen_stats_create());
 }
-static void open_camera(lv_event_t * e) {
-    (void)e;
-    ha_doorbell_open();               /* start the stream, then the doorbell overlay */
+static void camera_setup(void * ctx) { open_cameras_tab((int)(intptr_t)ctx); }
+static void open_camera(lv_event_t * e) {        /* full screen; without a camera its settings */
+    lv_obj_t * t = lv_event_get_current_target(e);
+    for (int k = 0; k < CAM_MAX; k++) {
+        if (tile_camera[k] != t) continue;
+#ifndef WASM_BUILD
+        if (!cam_configured(k)) { pin_gate(camera_setup, (void *)(intptr_t)k); return; }
+#endif
+        camera_open(k);
+    }
 }
 static void open_eflow(lv_event_t * e) { (void)e; eflow_open_page(); }
 
@@ -2776,31 +2786,31 @@ static void refresh_cb(lv_timer_t * t) {
     /* Update-available banner — toggled live so the user sees it within
      * a refresh tick of the background checker finding a new release. */
     if (update_banner && update_banner_lbl) {
-        const char * sk = update_modal_get_skipped_version();
-        int skipped = (sk[0] && strcmp(sk, g_update_state.latest_version) == 0);
-        int relevant = g_update_state.available && !skipped && !update_modal_already_installed();
+        char ver[UPDATE_VERSION_MAX];
+        int relevant = update_modal_offered(ver, sizeof ver), big = settings.update_banner;
+        int n = app_updates_banner_wanted() ? app_updates_get(NULL, 0) : 0;
         if (!relevant) update_modal_set_minimized(false);
 
         /* Auto-warn on newly detected release by popping up the FT update modal once */
         static char s_warned_version[UPDATE_VERSION_MAX] = "";
-        if (relevant && strcmp(s_warned_version, g_update_state.latest_version) != 0) {
-            snprintf(s_warned_version, sizeof s_warned_version, "%s", g_update_state.latest_version);
-            update_modal_open(scr_root);
+        if (relevant && strcmp(s_warned_version, ver) != 0) {
+            snprintf(s_warned_version, sizeof s_warned_version, "%s", ver);
+            if (big) update_modal_open(scr_root);
         }
 
-        /* Banner when relevant + not minimized; envelope when minimized.
+        /* Banner when relevant + not minimized; the small icon when minimized.
          * With no FreeToon update to show, the same banner announces
          * marketplace app updates (tap = Marketplace, hides it until the set
-         * of updates changes). */
+         * of updates changes). With update_banner off there is only the
+         * number on the gear, for both. */
         s_banner_is_apps = 0;
-        if (relevant && !update_modal_is_minimized()) {
+        if (big && relevant && !update_modal_is_minimized()) {
             ui_label_set_text_fmt(update_banner_lbl,
                                   tr("%s beschikbaar  -  tik voor details",
                                      "%s available  -  tap for details"),
-                                  g_update_state.latest_version);
+                                  ver);
             ui_obj_clear_flag(update_banner, LV_OBJ_FLAG_HIDDEN);
-        } else if (!relevant && app_updates_banner_wanted()) {
-            int n = app_updates_get(NULL, 0);
+        } else if (big && !relevant && n > 0) {
             s_banner_is_apps = 1;
             if (n == 1)
                 ui_label_set_text(update_banner_lbl, tr("1 app-update  -  tik voor Marktplaats",
@@ -2813,28 +2823,19 @@ static void refresh_cb(lv_timer_t * t) {
             ui_obj_add_flag(update_banner, LV_OBJ_FLAG_HIDDEN);
         }
         if (update_env_btn) {
-            if (relevant && update_modal_is_minimized()) ui_obj_clear_flag(update_env_btn, LV_OBJ_FLAG_HIDDEN);
-            else                                         ui_obj_add_flag(update_env_btn, LV_OBJ_FLAG_HIDDEN);
+            if (big && relevant && update_modal_is_minimized()) ui_obj_clear_flag(update_env_btn, LV_OBJ_FLAG_HIDDEN);
+            else                                                ui_obj_add_flag(update_env_btn, LV_OBJ_FLAG_HIDDEN);
         }
+        ui_count_badge_set(gear_badge, big ? 0 : relevant + n);
     }
 
     /* Inbox envelope — show it whenever happ_usermsg has messages; the red
      * badge carries the unread count. The inbox model is fed live by the
      * BoxTalk notifications subscription (msg_eneco_dataset). */
-    if (envelope_btn && envelope_badge && envelope_badge_lbl) {
-        if (inbox_count > 0) {
-            ui_obj_clear_flag(envelope_btn, LV_OBJ_FLAG_HIDDEN);
-            if (inbox_unread > 0) {
-                if (inbox_unread > 9) ui_label_set_text(envelope_badge_lbl, "9+");
-                else                  ui_label_set_text_fmt(envelope_badge_lbl, "%d", inbox_unread);
-                ui_obj_clear_flag(envelope_badge, LV_OBJ_FLAG_HIDDEN);
-            } else {
-                ui_obj_add_flag(envelope_badge, LV_OBJ_FLAG_HIDDEN);
-            }
-        } else {
-            ui_obj_add_flag(envelope_btn,   LV_OBJ_FLAG_HIDDEN);
-            ui_obj_add_flag(envelope_badge, LV_OBJ_FLAG_HIDDEN);
-        }
+    if (envelope_btn) {
+        if (inbox_count > 0) ui_obj_clear_flag(envelope_btn, LV_OBJ_FLAG_HIDDEN);
+        else                 ui_obj_add_flag(envelope_btn, LV_OBJ_FLAG_HIDDEN);
+        ui_count_badge_set(envelope_badge, inbox_count > 0 ? inbox_unread : 0);
     }
 
     /* Update/About modal tick */
@@ -3255,11 +3256,11 @@ static void home_show_page(int n) {
             else ui_obj_add_flag(tile_radar, LV_OBJ_FLAG_HIDDEN);
         }
     }
-    if (tile_camera) {
-        const layout_tile_t * Lc = layout_find(LT_CAMERA);
+    for (int k = 0; k < CAM_MAX; k++) {
+        const layout_tile_t * Lc = tile_camera[k] ? layout_find(cam_tile_type(k)) : NULL;
         if (Lc && Lc->page == 0) {
-            if (n == 0 && Lc->visible) ui_obj_clear_flag(tile_camera, LV_OBJ_FLAG_HIDDEN);
-            else ui_obj_add_flag(tile_camera, LV_OBJ_FLAG_HIDDEN);
+            if (n == 0 && Lc->visible) ui_obj_clear_flag(tile_camera[k], LV_OBJ_FLAG_HIDDEN);
+            else ui_obj_add_flag(tile_camera[k], LV_OBJ_FLAG_HIDDEN);
         }
     }
     if (tile_hflows) {
@@ -3477,6 +3478,10 @@ void screen_home_reset_to_main(void) {
 }
 /* Headless-sim helper: page 2 is gesture-only, so the sim can't swipe to it. */
 void screen_home_force_page(int n) { home_show_page(n); }
+#ifdef SIM
+lv_obj_t * screen_home_sim_camera(int k) { return tile_camera[k]; }
+lv_obj_t * screen_home_sim_update(int which) { return which == 0 ? update_banner : which == 1 ? update_env_btn : gear_badge; }
+#endif
 int screen_home_page(void) { return home_tile_page; }
 /* The page button (bottom right): the next page, after the last the first. */
 static void on_home_pg_btn(lv_event_t * e) {
@@ -4215,13 +4220,14 @@ lv_obj_t * screen_home_create(void) {
         radar_tile_fill(tile_radar, rd_t.title);
     }
 
-    /* Camera tile: tap = start the doorbell camera's stream in HA and open the
-     * doorbell overlay (Instellingen > Home Assistant > Deurbel) */
-    if (layout_find(LT_CAMERA)) {
+    /* Camera tiles: the camera's picture (tile_camera.c); tap = full screen, after starting its stream in HA */
+    for (int k = 0; k < CAM_MAX; k++) {
+        if (!layout_find(cam_tile_type(k))) continue;
         tile_t cm_t;
-        make_tile(scr_root, 0, 0, 200, 100, LT_CAMERA, "Camera", 0x7a5c9e, open_camera, &cm_t);
-        tile_camera = cm_t.tile;
-        camera_tile_fill(tile_camera, cm_t.title);
+        make_tile(scr_root, 0, 0, 200, 100, cam_tile_type(k), "Camera", 0x7a5c9e, open_camera, &cm_t);
+        tile_camera[k] = cm_t.tile;
+        if (cm_t.title) ui_obj_add_flag(cm_t.title, LV_OBJ_FLAG_HIDDEN);
+        camtile_build(k, tile_camera[k], 0x7a5c9e);
     }
 
     /* "Weer nu" tile: outside temperature + icon, like the dim screen */
@@ -4347,6 +4353,10 @@ lv_obj_t * screen_home_create(void) {
     if (Lr3 && Lr3->page == 2 && Lr3->visible) rain3 = 1;
     const layout_tile_t * Le3 = layout_find(LT_ENERGYFLOW);       /* Energiestroom may live on page 3 too */
     if (Le3 && Le3->page == 2 && Le3->visible) rain3 = 1;
+    for (int k = 0; k < CAM_MAX; k++) {                           /* and so may the cameras */
+        const layout_tile_t * Lc3 = layout_find(cam_tile_type(k));
+        if (Lc3 && Lc3->page == 2 && Lc3->visible) rain3 = 1;
+    }
     if (g_p3_count > 0 || rain3) {
         home_page2 = lv_obj_create(scr_root);
         ui_obj_set_style_border_width(home_page2, 0, 0);
@@ -4502,9 +4512,9 @@ lv_obj_t * screen_home_create(void) {
     lv_obj_center(update_banner_lbl);
     ui_obj_add_flag(update_banner, LV_OBJ_FLAG_HIDDEN);
 
-    /* Minimized-update envelope — shown (green) when the user dismisses the
-     * update banner; tap re-opens the update modal. Sits left of the inbox
-     * envelope. Hidden until dismissed. */
+    /* The small green icon: what the bar becomes when the user closes the
+     * Update screen; tap re-opens it. Sits left of the inbox envelope.
+     * Hidden until then. */
     update_env_btn = lv_btn_create(scr_root);
     lv_obj_set_size(update_env_btn, 54, 54);   /* same size as the gear */
     ui_obj_align(update_env_btn, LV_ALIGN_TOP_RIGHT, -118, 4);
@@ -4532,22 +4542,9 @@ lv_obj_t * screen_home_create(void) {
     ui_obj_set_style_text_font(env_lbl, &lv_font_montserrat_24, 0);
     lv_obj_center(env_lbl);
 
-    envelope_badge = lv_obj_create(scr_root);
-    lv_obj_set_size(envelope_badge, 20, 20);
+    envelope_badge = ui_count_badge(scr_root);
     ui_obj_align(envelope_badge, LV_ALIGN_TOP_RIGHT, -60, 2);
-    ui_obj_set_style_bg_color(envelope_badge, lv_color_hex(0xff3344), 0);
-    lv_obj_set_style_radius(envelope_badge, 10, 0);
-    ui_obj_set_style_border_width(envelope_badge, 2, 0);
-    ui_obj_set_style_border_color(envelope_badge, lv_color_hex(THEME_BG), 0);
-    lv_obj_set_style_pad_all(envelope_badge, 0, 0);
-    ui_obj_clear_flag(envelope_badge, LV_OBJ_FLAG_SCROLLABLE);
-    envelope_badge_lbl = lv_label_create(envelope_badge);
-    ui_obj_set_style_text_color(envelope_badge_lbl, lv_color_hex(0xffffff), 0);
-    ui_obj_set_style_text_font(envelope_badge_lbl, SF(14), 0);
-    ui_label_set_text(envelope_badge_lbl, "0");
-    lv_obj_center(envelope_badge_lbl);
-    ui_obj_add_flag(envelope_btn,   LV_OBJ_FLAG_HIDDEN);
-    ui_obj_add_flag(envelope_badge, LV_OBJ_FLAG_HIDDEN);
+    ui_obj_add_flag(envelope_btn, LV_OBJ_FLAG_HIDDEN);
 
     /* Devices button (#53) — replaces the old left-edge lights handle, which
      * overlapped the thermostat tile. Round button right next to the gear;
@@ -4598,15 +4595,16 @@ lv_obj_t * screen_home_create(void) {
     lv_obj_add_event_cb(tile_rain, open_forecast, LV_EVENT_CLICKED, NULL);
     if (!rt_show) ui_obj_add_flag(tile_rain, LV_OBJ_FLAG_HIDDEN);
 
-    /* Energiestroom on page 2 or 3: it was built on the screen (before the page overlays
-     * exist); move it onto its page, at the same place (the overlays cover the whole screen),
+    /* Energiestroom and the cameras on page 2 or 3: they were built on the screen (before the page overlays
+     * exist); move them onto their page, at the same place (the overlays cover the whole screen),
      * under the page's pencil. */
-    {
-        const layout_tile_t * Le = layout_find(LT_ENERGYFLOW);
-        lv_obj_t * ep = !tile_eflow || !Le ? NULL
+    for (int k = -1; k < CAM_MAX; k++) {
+        const layout_tile_t * Le = layout_find(k < 0 ? LT_ENERGYFLOW : cam_tile_type(k));
+        lv_obj_t * t = k < 0 ? tile_eflow : tile_camera[k];
+        lv_obj_t * ep = !t || !Le ? NULL
                       : Le->page == 1 ? home_page1 : (Le->page == 2 ? home_page2 : NULL);
         if (ep) {
-            lv_obj_set_parent(tile_eflow, ep);
+            lv_obj_set_parent(t, ep);
             if (Le->page < LAYOUT_PAGES && page_edit_btn[Le->page]) lv_obj_move_foreground(page_edit_btn[Le->page]);
         }
     }
@@ -4661,6 +4659,8 @@ lv_obj_t * screen_home_create(void) {
 
     /* Ensure gear is always in the foreground so nothing intercepts touches */
     lv_obj_move_foreground(gear);
+    gear_badge = ui_count_badge(scr_root);
+    ui_obj_align(gear_badge, LV_ALIGN_TOP_RIGHT, -2, 2);
     home_set_dot(home_tile_page);   /* the page dots over every tile built after them */
 
     if (!refresh_timer) refresh_timer = lv_timer_create(refresh_cb, 500, NULL);
@@ -4712,7 +4712,7 @@ void screen_home_destroy(void) {
         tile_tdial = NULL;
         tile_wifiqr = NULL;
         tile_radar = NULL;
-        tile_camera = NULL;
+        memset(tile_camera, 0, sizeof tile_camera); camtile_forget();
         tile_wxnow = NULL; wxn_tile_forget();
         tile_eflow = NULL; eflow_tile_forget();
         wq_tile_forget();
@@ -4734,10 +4734,10 @@ void screen_home_destroy(void) {
         }
         envelope_btn = NULL;
         envelope_badge = NULL;
-        envelope_badge_lbl = NULL;
         update_banner = NULL;
         update_banner_lbl = NULL;
         update_env_btn = NULL;
+        gear_badge = NULL;
         lbl_forecast_city = NULL;
         lbl_life360_a = NULL;
         lbl_life360_b = NULL;

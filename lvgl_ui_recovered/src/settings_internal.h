@@ -81,7 +81,14 @@ void settings_calendar_sim_tab(int i);
 void open_integrations_modal(lv_event_t * e);
 void open_ha_entities_modal(lv_event_t * e);
 void open_vent_homey_modal(lv_event_t * e);
+struct ui_form;
+/* a text field for a Home Assistant entity, with the button that picks one of `domain` ("sensor", "camera", "a,b") */
+lv_obj_t * ha_entity_field(struct ui_form * f, int span, const char * label, const char * domain,
+                           const char * value, const char * placeholder);
 void open_energy_stats(lv_event_t * e);
+
+/* ---- settings_camera.c: Camera's (open_cameras_tab() is in screens.h) ---- */
+void open_cameras_modal(lv_event_t * e);
 
 /* ---- settings_meters.c: Stroom en gas ---- */
 void open_meters_modal(lv_event_t * e);

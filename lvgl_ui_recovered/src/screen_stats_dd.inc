@@ -14,6 +14,9 @@ static unsigned   g_dd_seen;
 static lv_obj_t * btn_mode_dd = NULL, * btn_dd_help = NULL, * lbl_dd_msg = NULL, * g_dd_dlg = NULL;
 
 static int dd_mode(void) { return g_dd && selected_metric == 2; }
+static int sl_mode(void);                       /* Sluipverbruik, screen_stats_sl.inc */
+static const char * sl_help_text(void);
+static void sl_set(int on);
 
 static void dd_set(int on) {
     if (g_dd == on) return;
@@ -22,10 +25,10 @@ static void dd_set(int on) {
     if (on && selected_period != PERIOD_YEARS) selected_period = PERIOD_THISYEAR;
 }
 
-/* Verbruik, Euro, Per graaddag: the chosen one blue. The letters follow: white on light grey was not to be read. */
+/* Verbruik, Euro, and Per graaddag or Sluipverbruik: the chosen one blue. The letters follow: white on light grey was not to be read. */
 static void mode_buttons_style(void) {
     lv_obj_t * b[3] = { btn_mode_uom, btn_mode_euro, btn_mode_dd };
-    int sel = dd_mode() ? 2 : settings.stats_show_euro ? 1 : 0;
+    int sel = dd_mode() || sl_mode() ? 2 : settings.stats_show_euro ? 1 : 0;
     for (int i = 0; i < 3; i++) {
         if (!b[i]) continue;
         lv_obj_set_style_bg_color(b[i], lv_color_hex(i == sel ? THEME_ACCENT_BLUE : THEME_BTN_BG), 0);
@@ -41,7 +44,8 @@ static void on_dd_help(lv_event_t * e) {
     (void)e;
     if (g_dd_dlg || !scr_root) return;
     hide_tooltip();
-    g_dd_dlg = ui_form_dialog(scr_root, tr("Gas per graaddag", "Gas per degree day"),
+    g_dd_dlg = ui_form_dialog(scr_root, sl_mode() ? tr("Sluipverbruik", "Standby use") : tr("Gas per graaddag", "Gas per degree day"),
+        sl_mode() ? sl_help_text() :
         tr("Hoeveel gas je huis gebruikt voor elke graad dat het buiten kouder is dan 18°, per dag. Zo telt een koude "
            "of zachte winter niet mee, en zie je of je huis echt zuiniger is geworden. Lager is zuiniger.\n"
            "Warm water en koken zijn eraf gehaald. Zon, wind en een week weg maken ook verschil: kijk naar de hele "
@@ -56,7 +60,7 @@ static void on_dd_help(lv_event_t * e) {
 
 static void on_mode_dd_click(lv_event_t * e) {
     (void)e;
-    dd_set(1);
+    if (selected_metric == 0) sl_set(1); else dd_set(1);
     reload_and_render();
 }
 
@@ -68,7 +72,7 @@ static void dd_create(void) {
     lv_obj_set_style_radius(btn_mode_dd, 6, 0);
     lv_obj_add_event_cb(btn_mode_dd, on_mode_dd_click, LV_EVENT_CLICKED, NULL);
     lv_obj_t * l = lv_label_create(btn_mode_dd);
-    lv_label_set_text(l, tr("Per graaddag", "Per degree day"));
+    lv_label_set_text(l, "");                   /* dd_layout() */
     lv_obj_set_style_text_font(l, SF(15), 0);
     lv_obj_center(l);
 
@@ -88,32 +92,35 @@ static void dd_create(void) {
     lbl_dd_msg = NULL;                          /* made over the chart when there is something to say */
 }
 
-/* Everything this view moves or renames, for whatever is chosen now. */
+/* Everything this view and Sluipverbruik (screen_stats_sl.inc) move or rename, for whatever is chosen now. */
 static void dd_layout(void) {
-    int gas = selected_metric == 2, on = dd_mode();
+    int gas = selected_metric == 2, elec = selected_metric == 0, dd = dd_mode(), sl = sl_mode(), on = dd || sl;
     #define DD_SHOW(o, yes) do { if (o) { if (yes) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); } } while (0)
-    DD_SHOW(btn_mode_dd, gas);
+    DD_SHOW(btn_mode_dd, gas || elec);
+    lv_label_set_text(lv_obj_get_child(btn_mode_dd, 0), gas ? tr("Per graaddag", "Per degree day") : tr("Sluipverbruik", "Standby use"));
     DD_SHOW(btn_dd_help, on);
-    /* on Gas the third button takes the place of the electricity rate; the view itself has no use for rates */
+    /* the third button takes the place of the other rate; the view itself has no use for rates */
     DD_SHOW(lbl_rates_title, !on);
-    DD_SHOW(btn_rate_elec, !gas);
-    DD_SHOW(btn_rate_gas, !on);
-    lv_obj_set_y(lbl_rates_title, SY(gas ? 441 : 403));
+    DD_SHOW(btn_rate_elec, !gas && !on);
+    DD_SHOW(btn_rate_gas, !elec && !on);
+    lv_obj_set_y(lbl_rates_title, SY(gas || elec ? 441 : 403));
+    lv_obj_set_y(btn_rate_elec, SY(elec ? 462 : 424));
     lv_obj_set_y(btn_rate_gas, SY(462));
     lv_obj_set_width(lbl_metric_name, SX(on ? 250 : 170));
     lv_label_set_recolor(lbl_legend, on);
     lv_obj_set_y(lbl_legend, SY(on ? 442 : 500));
-    lv_obj_set_width(lbl_legend, SX(on ? 260 : 285));
+    lv_obj_set_width(lbl_legend, SX(dd ? 260 : 285));
     if (lbl_dd_msg) lv_obj_add_flag(lbl_dd_msg, LV_OBJ_FLAG_HIDDEN);
     g_dd_running = -1;
-    static const int tabs[2] = { PERIOD_THISYEAR, PERIOD_YEARS };
-    const char * txt[2] = { on ? tr("Deze winter", "This winter") : tr("Dit jaar", "This year"),
-                            on ? tr("Winters", "Winters") : tr("Jaren", "Years") };
-    for (int i = 0; i < 2; i++) {
+    static const int tabs[3] = { PERIOD_THISYEAR, PERIOD_YEARS, PERIOD_DAYS };
+    const char * txt[3] = { dd ? tr("Deze winter", "This winter") : tr("Dit jaar", "This year"),
+                            dd ? tr("Winters", "Winters") : tr("Jaren", "Years"),
+                            sl ? tr("Nachten", "Nights") : tr("Dagen", "Days") };
+    for (int i = 0; i < 3; i++) {
         lv_obj_t * l = tab_period_btns[tabs[i]] ? lv_obj_get_child(tab_period_btns[tabs[i]], 0) : NULL;
         if (!l) continue;
         lv_label_set_text(l, txt[i]);
-        lv_obj_set_style_text_font(l, SF(on ? 15 : 17), 0);      /* "Deze winter" on a Toon 1 */
+        lv_obj_set_style_text_font(l, SF(dd ? 15 : 17), 0);      /* "Deze winter" on a Toon 1 */
     }
     for (int i = 0; i < N_PERIOD; i++) style_period_tab(i, i == (int)selected_period);
     mode_buttons_style();
@@ -223,6 +230,40 @@ static void dd_nav(void) {
     }
 }
 
+/* The second row of bars, as in "Dit jaar" (see the x_points note in reload_and_render): grey before, colour now. */
+static void chart_pair(int pair, uint32_t col) {
+    if (pair && !g_cs_cur) {
+        g_cs_cur = lv_chart_add_series(chart, lv_color_hex(col), LV_CHART_AXIS_PRIMARY_Y);
+        if (g_cs_cur) { g_cs_cur->x_points = NULL; g_cs_cur->x_ext_buf_assigned = 0; }
+    } else if (!pair && g_cs_cur) {
+        lv_chart_remove_series(chart, g_cs_cur);
+        g_cs_cur = NULL;
+    }
+    if (g_cs_cur) lv_chart_set_series_color(chart, g_cs_cur, lv_color_hex(col));
+    lv_chart_set_series_color(chart, cs, lv_color_hex(pair ? YR_PREV_COLOR : col));
+    g_yr_cm = -1;                               /* no forecast bars */
+    g_exp_have = 0;
+    g_unit_wh = 0;
+}
+
+/* A text over the empty chart. */
+static void chart_message(const char * msg) {
+    if (!lbl_dd_msg) {
+        lbl_dd_msg = lv_label_create(scr_root);
+        lv_obj_set_style_text_font(lbl_dd_msg, SF(18), 0);
+        lv_obj_set_style_text_align(lbl_dd_msg, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(lbl_dd_msg, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(lbl_dd_msg, SX(500));
+        lv_obj_set_style_bg_opa(lbl_dd_msg, LV_OPA_COVER, 0);      /* no grid lines through it */
+        lv_obj_set_style_pad_ver(lbl_dd_msg, SY(8), 0);
+    }
+    lv_obj_set_style_bg_color(lbl_dd_msg, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_text_color(lbl_dd_msg, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_text(lbl_dd_msg, msg);
+    lv_obj_align_to(lbl_dd_msg, chart, LV_ALIGN_CENTER, SX(10), 0);
+    lv_obj_clear_flag(lbl_dd_msg, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void dd_render(void) {
     sdd_want();
     g_dd_seen = sdd_version();
@@ -238,20 +279,7 @@ static void dd_render(void) {
     if (btn_plug_next) lv_obj_add_flag(btn_plug_next, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
     mode_buttons_style();
-
-    /* the second row of bars, as in "Dit jaar" (see the x_points note in reload_and_render) */
-    if (pair && !g_cs_cur) {
-        g_cs_cur = lv_chart_add_series(chart, lv_color_hex(col), LV_CHART_AXIS_PRIMARY_Y);
-        if (g_cs_cur) { g_cs_cur->x_points = NULL; g_cs_cur->x_ext_buf_assigned = 0; }
-    } else if (!pair && g_cs_cur) {
-        lv_chart_remove_series(chart, g_cs_cur);
-        g_cs_cur = NULL;
-    }
-    if (g_cs_cur) lv_chart_set_series_color(chart, g_cs_cur, lv_color_hex(col));
-    lv_chart_set_series_color(chart, cs, lv_color_hex(pair ? YR_PREV_COLOR : col));
-    g_yr_cm = -1;                               /* no forecast bars */
-    g_exp_have = 0;
-    g_unit_wh = 0;
+    chart_pair(pair, col);
 
     double val[SDD_MAX], prev[SDD_MAX], hi = 0;
     g_bar_count = !w ? 0 : pair ? DD_WINTER_MONTHS : g_ddv.n;
@@ -301,22 +329,7 @@ static void dd_render(void) {
     dd_nav();
     dd_left(w);
 
-    if (msg) {
-        if (!lbl_dd_msg) {
-            lbl_dd_msg = lv_label_create(scr_root);
-            lv_obj_set_style_text_font(lbl_dd_msg, SF(18), 0);
-            lv_obj_set_style_text_align(lbl_dd_msg, LV_TEXT_ALIGN_CENTER, 0);
-            lv_label_set_long_mode(lbl_dd_msg, LV_LABEL_LONG_WRAP);
-            lv_obj_set_width(lbl_dd_msg, SX(500));
-            lv_obj_set_style_bg_opa(lbl_dd_msg, LV_OPA_COVER, 0);      /* no grid lines through it */
-            lv_obj_set_style_pad_ver(lbl_dd_msg, SY(8), 0);
-        }
-        lv_obj_set_style_bg_color(lbl_dd_msg, lv_color_hex(THEME_CARD_BG), 0);
-        lv_obj_set_style_text_color(lbl_dd_msg, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_label_set_text(lbl_dd_msg, msg);
-        lv_obj_align_to(lbl_dd_msg, chart, LV_ALIGN_CENTER, SX(10), 0);
-        lv_obj_clear_flag(lbl_dd_msg, LV_OBJ_FLAG_HIDDEN);
-    }
+    if (msg) chart_message(msg);
 }
 
 /* Every second: ask on, and draw again when there is something new. */

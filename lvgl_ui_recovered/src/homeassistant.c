@@ -13,6 +13,7 @@
  */
 
 #include "homeassistant.h"
+#include "camera.h"
 #include "strutil.h"
 #include "tile_ext.h"
 #include "http.h"
@@ -307,10 +308,27 @@ int ha_fetch_calendar(const char * entity, const char * start_iso,
 /* POST /api/services/<domain>/<service> with entity_id and optional extra JSON.
  * Returns 0 when HA accepted the call. curl runs with -f: without it a 401
  * (bad token) or 400 (bad data) counted as sent and even cleared the
- * "ha_offline" notice, while nothing happened. extra_json is appended
+ * "ha_offline" notice, while nothing happened.
+ * HA answers when the action is done, and an automation or a script can take
+ * longer than we wait (a Eufy stream that is started: 10 s). A request that
+ * was sent and only got no answer in time counts as carried out: with "HA
+ * niet bereikbaar" there was a message at every start of the camera. curl
+ * tells the two apart: time_pretransfer stays 0 when it never got to sending.
+ * Its answer is not read (-o /dev/null). extra_json is appended
  * INSIDE the body after the entity_id, e.g. extra_json =
  * ",\"brightness_pct\":50". Pass NULL for
  * plain entity-id-only calls. */
+enum { HA_CALL_DONE = 1, HA_CALL_LATE, HA_CALL_REFUSED, HA_CALL_OFFLINE };
+static volatile int g_call_last;       /* how the last call ended (for the test) */
+static int call_result(int curl_exit, const char * w) {
+    double pre = 0;
+    const char * sp = strchr(w, ' ');
+    if (sp) pre = strtod(sp + 1, NULL);
+    if (curl_exit == 0)  return HA_CALL_DONE;
+    if (curl_exit == 22) return HA_CALL_REFUSED;       /* -f: an HTTP error (401 token, 400 data, 404 service) */
+    if (curl_exit == 28 && pre > 0) return HA_CALL_LATE;
+    return HA_CALL_OFFLINE;
+}
 static int ha_call_service(const char * domain, const char * service,
                            const char * entity_id, const char * extra_json) {
     if (!g_token[0] || !ha_id_safe(entity_id) ||
@@ -318,9 +336,9 @@ static int ha_call_service(const char * domain, const char * service,
     /* extra_json is built internally from integers (",\"position\":%d"), but
      * it is spliced inside '...' — refuse a stray quote all the same. */
     if (extra_json && strchr(extra_json, '\'')) return -1;
-    char cmd[1024], out[256], hp[192];
+    char cmd[1024], out[64], hp[192];
     snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -sf %s--max-time 6 --connect-timeout 3 "
+        "/usr/bin/curl -sf -o /dev/null -w '%%{http_code} %%{time_pretransfer}' %s--max-time 6 --connect-timeout 3 "
         "-X POST -H 'Authorization: Bearer %s' "
         "-H 'Content-Type: application/json' "
         "--data '{\"entity_id\":\"%s\"%s}' "
@@ -337,17 +355,23 @@ static int ha_call_service(const char * domain, const char * service,
     size_t n = fread(out, 1, sizeof(out) - 1, p);
     out[n] = 0;
     int rc = pclose(p);
-    int cc = (rc != -1 && WIFEXITED(rc)) ? WEXITSTATUS(rc) : -1;
-    if (cc == 22)          /* -f: HA answered with an HTTP error (401 token, 400 data, 404 service) */
+    int res = call_result((rc != -1 && WIFEXITED(rc)) ? WEXITSTATUS(rc) : -1, out);
+    if (res == HA_CALL_LATE)
+        fprintf(stderr, "[ha] %s.%s %s: sent, no answer within 6 s\n", domain, service, entity_id);
+    if (res == HA_CALL_REFUSED)
         notify_show("system", "ha_offline", tr("HA weigerde de actie - controleer token en entiteit",
                                                 "HA refused the action - check token and entity"));
-    else if (rc != 0 || n == 0)
+    else if (res == HA_CALL_OFFLINE)
         notify_show("system", "ha_offline", tr("HA niet bereikbaar - actie niet uitgevoerd",
                                                 "HA not reachable - action not carried out"));
     else
         notify_clear("system", "ha_offline");
-    return (rc == 0) ? 0 : -1;
+    g_call_last = res;
+    return (res == HA_CALL_DONE || res == HA_CALL_LATE) ? 0 : -1;
 }
+#ifdef SIM
+int ha_sim_call_result(void) { int r = g_call_last; g_call_last = 0; return r; }
+#endif
 
 /* Thin wrappers — keep the old signatures so existing callers don't change. */
 static int ha_call_cover_service_only(const char * action) {
@@ -668,22 +692,13 @@ void ha_device_run_async(int type, const char * entity_id) {
     ha_service_async(type == HADEV_SCENE ? "scene" : "script", "turn_on", entity_id);
 }
 
-/* Camera tile: open the doorbell overlay by hand. First start the camera's
- * stream in HA (settings.doorbell_start; a Eufy doorbell only streams when
- * asked, as the ring automation does), then show the overlay as on a ring:
- * its live loop fetches the frames while it is up. UI thread. */
-void ha_doorbell_open(void) {
-    const char * e = settings.doorbell_start;
-    if (e[0]) {
-        char dom[24];
-        snprintf(dom, sizeof dom, "%.*s", (int)strcspn(e, "."), e);
-        const char * svc = !strcmp(dom, "automation") ? "trigger"
-                         : !strcmp(dom, "button") || !strcmp(dom, "input_button") ? "press"
-                         : "turn_on";                  /* script, scene, input_boolean, switch */
-        fprintf(stderr, "[ha] camera tile: %s.%s %s\n", dom, svc, e);
-        ha_service_async(dom, svc, e);
-    }
-    ha_state.doorbell_seq++;                           /* the overlay opens (doorbell.c) */
+/* Run an entity of any kind once: the start entity of a camera (camera.c). A Eufy doorbell only streams when asked. */
+void ha_run_entity(const char * e) {
+    char dom[24];
+    snprintf(dom, sizeof dom, "%.*s", (int)strcspn(e, "."), e);
+    ha_service_async(dom, !strcmp(dom, "automation") ? "trigger"
+                        : !strcmp(dom, "button") || !strcmp(dom, "input_button") ? "press"
+                        : "turn_on", e);                  /* script, scene, input_boolean, switch */
 }
 
 /* ---- list editing (settings device manager) ---- */
@@ -1029,199 +1044,30 @@ static void poll_life360(void) {
                          &ha_state.lat_c, &ha_state.lon_c, 2);
 }
 
-/* curl options for the doorbell camera URL. -k: cameras on the LAN with
- * https mostly have a self-signed certificate (as wget --no-check-certificate).
- * --anyauth: user:password@ in the URL works with Basic and Digest login
- * (Dafang Hacks' lighttpd asks for Digest; curl only sends Basic unasked). */
-#define CAM_CURL_OPTS CURL_NOVERIFY "--anyauth "
-
-/* Fetch a fresh snapshot of the configured doorbell camera into
- * DOORBELL_SNAP_PATH (JPEG). Returns 0 on success. */
-static int fetch_doorbell_snapshot(void) {
-    if (settings.doorbell_stream_url[0]) {
-        char snap_url[350];
-        snprintf(snap_url, sizeof(snap_url), "%s", settings.doorbell_stream_url);
-        /* go2rtc: its player page (stream.html) and its MJPEG stream
-         * (api/stream.mjpeg, which stays empty when go2rtc cannot transcode
-         * the camera's H.264) both have a single-frame form, api/frame.jpeg */
-        static const char * const G2R[] = { "/stream.html?src=", "/api/stream.mjpeg?src=" };
-        for (size_t k = 0; k < sizeof G2R / sizeof G2R[0]; k++) {
-            char * h = strstr(snap_url, G2R[k]);
-            if (!h) continue;
-            char rest[128];
-            snprintf(rest, sizeof(rest), "%s", h + strlen(G2R[k]));
-            snprintf(h, sizeof(snap_url) - (h - snap_url), "/api/frame.jpeg?src=%s", rest);
-            break;
-        }
-        if (strstr(snap_url, "frame.jpeg") || strstr(snap_url, ".jpg") || strstr(snap_url, ".jpeg")) {
-            char cmd[1024], tmp[160], qurl[720];
-            snprintf(tmp, sizeof(tmp), "%s.tmp", DOORBELL_SNAP_PATH);
-            if (!sh_is_http_url(snap_url) || !sh_quote(qurl, sizeof qurl, snap_url)) return -1;
-            /* 8 s: go2rtc starts a transcoder per frame request (~2 s seen) */
-            snprintf(cmd, sizeof(cmd),
-                "/usr/bin/curl -s " CAM_CURL_OPTS "--max-time 8 --connect-timeout 2 -o '%s' %s 2>/dev/null",
-                tmp, qurl);
-            time_t t0 = time(NULL);
-            int rc = system(cmd);
-            struct stat st;
-            long sz = (stat(tmp, &st) == 0) ? (long)st.st_size : -1;
-            if (rc != 0 || sz <= 100)   /* e.g. 0 bytes while the camera's stream starts */
-                fprintf(stderr, "[doorbell] frame request: no frame (rc=%d, %ld bytes, %ld s)\n",
-                        rc, sz, (long)(time(NULL) - t0));
-            if (rc == 0 && sz > 100) {
-                rename(tmp, DOORBELL_SNAP_PATH);
-                return 0;
-            }
-            unlink(tmp);
-            /* No fall-back to HA's camera snapshot here: for a camera that
-             * streams on request (Eufy) that is the picture of the last
-             * ring, which replaced the live frames after one slow request. */
-            return -1;
-        }
-        /* Any other http URL (not an MJPEG stream): a camera's still image
-         * such as .../current.cgi or .../snapshot.cgi, fetched again ~1x/s
-         * while the overlay is up. Only a real JPEG (FF D8) is used; an HTML
-         * page or a multipart stream falls back to HA's camera snapshot, as
-         * before this was added. user:password@ in the URL is passed on. */
-        if (!strstr(snap_url, ".mjpeg") && sh_is_http_url(snap_url)) {
-            char cmd[1024], tmp[160], qurl[720];
-            snprintf(tmp, sizeof(tmp), "%s.tmp", DOORBELL_SNAP_PATH);
-            if (sh_quote(qurl, sizeof qurl, snap_url)) {
-                snprintf(cmd, sizeof(cmd),
-                    "/usr/bin/curl -s " CAM_CURL_OPTS "--max-time 6 --connect-timeout 2 -o '%s' %s 2>/dev/null",
-                    tmp, qurl);
-                int rc = system(cmd);
-                unsigned char magic[2] = { 0, 0 };
-                FILE * f = rc == 0 ? fopen(tmp, "rb") : NULL;
-                size_t got = f ? fread(magic, 1, 2, f) : 0;
-                if (f) fclose(f);
-                if (got == 2 && magic[0] == 0xFF && magic[1] == 0xD8) {
-                    rename(tmp, DOORBELL_SNAP_PATH);
-                    return 0;
-                }
-                unlink(tmp);
-                static int warned;
-                if (!warned) {
-                    warned = 1;
-                    fprintf(stderr, "[doorbell] camera URL gave no JPEG (rc=%d): HA camera instead, if set\n", rc);
-                }
-            }
-        }
-    }
-    if (!g_token[0] || !ha_id_safe(settings.doorbell_camera)) return -1;
-    char cmd[1024], hp[192], tmp[160];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", DOORBELL_SNAP_PATH);
-    snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s %s--max-time 4 --connect-timeout 2 "
+/* The picture of a Home Assistant camera, as a JPEG in the file `path`. w, h > 0: Home Assistant makes it smaller,
+ * to at least that size (it does not always; a larger one is fine too). Blocks up to 4 s. 0 = ok. */
+int ha_camera_picture(const char * entity, int w, int h, const char * path) {
+    if (!g_token[0] || !ha_id_safe(entity)) return -1;
+    char cmd[1024], hp[192], tmp[160], size[48] = "";
+    if (w > 0 && h > 0) snprintf(size, sizeof size, "?width=%d&height=%d", w, h);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    snprintf(cmd, sizeof cmd,
+        "/usr/bin/curl -s -f %s--max-time 4 --connect-timeout 2 "
         "-H 'Authorization: Bearer %s' "
-        "-o '%s' '%s://%s/api/camera_proxy/%s' 2>/dev/null",
+        "-o '%s' '%s://%s/api/camera_proxy/%s%s' 2>/dev/null",
         ha_tls_opt(), g_token, tmp,
-        ha_scheme(), ha_hostport(hp, sizeof hp), settings.doorbell_camera);
+        ha_scheme(), ha_hostport(hp, sizeof hp), entity, size);
     int rc = system(cmd);
-    if (rc == 0) {
-        struct stat st;
-        if (stat(tmp, &st) == 0 && st.st_size > 100) {
-            rename(tmp, DOORBELL_SNAP_PATH);
-            return 0;
-        }
-        unlink(tmp);
-    }
+    struct stat st;
+    if (rc == 0 && stat(tmp, &st) == 0 && st.st_size > 100) return rename(tmp, path);
+    unlink(tmp);
     return -1;
 }
 
-/* Stream an MJPEG (multipart/x-mixed-replace) feed while the overlay is up,
- * writing each JPEG frame to DOORBELL_SNAP_PATH and bumping doorbell_frame so
- * the UI redraws it. Server-transcoded MJPEG (e.g. a Frigate/go2rtc resized
- * stream) keeps the Toon's job to cheap JPEG decode. Runs in the poll thread;
- * returns when doorbell_live clears or the stream drops. */
-static int stream_doorbell_mjpeg(void) {   /* frames written */
-    char cmd[1024], qurl[720];
-    if (!sh_is_http_url(settings.doorbell_stream_url) ||
-        !sh_quote(qurl, sizeof qurl, settings.doorbell_stream_url)) return 0;
-    snprintf(cmd, sizeof(cmd),
-        "/usr/bin/curl -s " CAM_CURL_OPTS "--max-time 120 %s 2>/dev/null", qurl);
-    FILE * p = popen(cmd, "r");
-    if (!p) return 0;
-
-    /* Accumulate bytes, split on JPEG SOI(FFD8FF)/EOI(FFD9). We don't parse the
-     * MIME boundary — scanning for JPEG markers is simpler and boundary-agnostic.
-     * read() (not fread, which waits until the whole buffer is full) hands
-     * over what has arrived; the buffer grows up to DB_MJPEG_MAX, as a frame
-     * of a 2K camera (go2rtc MJPEG of a Eufy doorbell) is well over 256 KB:
-     * the old fixed 256 KB buffer dropped every frame and only the first
-     * snapshot showed. */
-    #define DB_MJPEG_MAX (2 * 1024 * 1024)
-    static unsigned char * buf = NULL;
-    static size_t cap = 0;
-    if (!buf) { cap = 512 * 1024; buf = malloc(cap); if (!buf) { cap = 0; pclose(p); return 0; } }
-    size_t len = 0, eoi_from = 2;          /* EOI search resumes here (big frames) */
-    int have_soi = 0, logged = 0, frames = 0;
-    char tmp[160];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", DOORBELL_SNAP_PATH);
-    int fd = fileno(p);
-
-    while (ha_state.doorbell_live) {
-        if (len == cap) {                  /* a frame larger than the buffer: grow */
-            unsigned char * nb = cap < DB_MJPEG_MAX ? realloc(buf, cap * 2) : NULL;
-            if (nb) { buf = nb; cap *= 2; }
-            else {
-                fprintf(stderr, "[doorbell] MJPEG frame over %d KB dropped\n", DB_MJPEG_MAX / 1024);
-                len = 0; have_soi = 0; eoi_from = 2;
-            }
-        }
-        ssize_t n = read(fd, buf + len, cap - len);
-        if (n <= 0) break;                 /* stream ended / timed out */
-        len += (size_t)n;
-
-        for (;;) {
-            if (!have_soi) {
-                size_t i;
-                for (i = 0; i + 2 < len; i++)
-                    if (buf[i] == 0xFF && buf[i+1] == 0xD8 && buf[i+2] == 0xFF) break;
-                if (i + 2 >= len) {         /* no SOI yet — keep last 2 bytes */
-                    if (len > 2) { memmove(buf, buf + len - 2, 2); len = 2; }
-                    break;
-                }
-                memmove(buf, buf + i, len - i);   /* drop pre-SOI junk */
-                len -= i;
-                have_soi = 1;
-                eoi_from = 2;
-            }
-            /* find EOI (FFD9) after the SOI */
-            size_t j;
-            for (j = eoi_from; j + 1 < len; j++)
-                if (buf[j] == 0xFF && buf[j+1] == 0xD9) break;
-            if (j + 1 >= len) {             /* incomplete frame: read more (grows above) */
-                eoi_from = j > 2 ? j : 2;   /* the last byte may start FFD9 */
-                break;
-            }
-            size_t framelen = j + 2;
-            if (!logged) { logged = 1; fprintf(stderr, "[doorbell] MJPEG stream: first frame %zu KB\n", framelen / 1024); }
-            FILE * fo = fopen(tmp, "wb");
-            if (fo) {
-                fwrite(buf, 1, framelen, fo);
-                fclose(fo);
-                rename(tmp, DOORBELL_SNAP_PATH);
-                ha_state.doorbell_frame++;
-                frames++;
-            }
-            memmove(buf, buf + framelen, len - framelen);
-            len -= framelen;
-            have_soi = 0;
-            eoi_from = 2;
-        }
-    }
-    pclose(p);
-    return frames;
-}
-
 /* Edge-detect the doorbell trigger entity from a state object (REST body or
- * WS new_state). On off->on, bump ha_state.doorbell_seq so the UI shows the
- * overlay fullscreen, ring, and ask doorbell_thread for a first camera
- * snapshot. That fetch (a curl of up to 8 s) used to run right here, on the
- * WebSocket thread, and held up every other HA event meanwhile. */
-static int g_bell_started;             /* doorbell_thread runs (doorbell_worker_start) */
-static volatile int g_bell_snap_req;   /* a ring: doorbell_thread fetches a first frame */
+ * WS new_state). On off->on: ring, and camera 1 full screen (camera.c, which
+ * fetches the pictures in a thread of its own: not here, on the WebSocket
+ * thread, where it held up every other HA event). */
 static void apply_doorbell(const char * body) {
     static int armed = 0;     /* 1 once we've seen the entity "off" — avoids
                                  firing if it's already on at startup */
@@ -1232,18 +1078,12 @@ static void apply_doorbell(const char * body) {
     if (!on) { armed = 1; return; }
     if (!armed) return;           /* was already on — ignore */
     armed = 0;                    /* re-arm only after it returns to off */
-    /* Signal the UI immediately so the doorbell overlay appears right away */
-    ha_state.doorbell_seq++;
+    camera_ring();                /* at once: the overlay appears, the picture follows */
     {   /* the ring itself (not the Camera tile): ding-dong on ReToon (sound.h) */
         char key[16];
         snprintf(key, sizeof key, "%d", ha_state.doorbell_seq);
         sound_play(SOUND_DOORBELL, key);
     }
-    /* Also attempt to fetch initial snapshot if camera is already awake */
-    if (g_bell_started)
-        g_bell_snap_req = 1;
-    else if (fetch_doorbell_snapshot() == 0)   /* no worker thread: as before */
-        ha_state.doorbell_frame++;
 }
 
 static void poll_doorbell(void) {
@@ -1579,50 +1419,6 @@ static void dispatch_event(const char * msg) {
     /* Legacy ha_lights array (old Lights screen — kept until migrated). */
     for (int i = 0; i < ha_light_count; i++)
         if (!strcmp(ent, ha_lights[i].entity_id)) { apply_light(&ha_lights[i], ns); break; }
-}
-
-/* Doorbell live footage runs on its own thread so it never blocks the event
- * stream: when the overlay is up, stream MJPEG or re-fetch the still ~1x/s. */
-static void * doorbell_thread(void * arg) {
-    (void)arg;
-    int was_live = 0, mjpeg_dead = 0;
-    while (1) {
-        if (ha_state.doorbell_live) {
-            g_bell_snap_req = 0;                                /* the loop below fetches frames */
-            if (!was_live) { was_live = 1; mjpeg_dead = 0; }   /* the overlay just opened */
-            int streamed = 0;
-            if (!mjpeg_dead && settings.doorbell_stream_url[0] &&
-                (strstr(settings.doorbell_stream_url, "stream.mjpeg") ||
-                 strstr(settings.doorbell_stream_url, ".mjpeg"))) {
-                if (stream_doorbell_mjpeg() > 0) {
-                    streamed = 1;
-                } else {
-                    /* no frame at all (go2rtc gives an empty MJPEG stream when
-                     * it cannot transcode the camera's H.264): frames one by
-                     * one for the rest of this overlay (fetch_doorbell_snapshot
-                     * turns go2rtc's stream.mjpeg into frame.jpeg) */
-                    mjpeg_dead = 1;
-                    fprintf(stderr, "[doorbell] MJPEG stream gave no frame - single frames instead\n");
-                }
-            }
-            if (!streamed) {
-                if (fetch_doorbell_snapshot() == 0) {
-                    ha_state.doorbell_frame++;
-                    usleep(200 * 1000);        /* a frame request itself takes ~2 s (go2rtc) */
-                } else {
-                    usleep(800 * 1000);
-                }
-            }
-        } else if (g_bell_snap_req) {
-            g_bell_snap_req = 0;               /* a ring (apply_doorbell): the first frame */
-            was_live = 0;
-            if (fetch_doorbell_snapshot() == 0) ha_state.doorbell_frame++;
-        } else {
-            was_live = 0;
-            usleep(100 * 1000);
-        }
-    }
-    return NULL;
 }
 
 /* ---- HA areas for the Devices hub ----------------------------------------
@@ -2002,18 +1798,8 @@ int ha_discover_entities(const char * domain_prefix,
     return 0;
 }
 
-/* The doorbell frame worker (doorbell_thread): with Home Assistant, or with
- * only a camera URL (no HA: the overlay is opened through /api/doorbell).
- * Started once. */
-void doorbell_worker_start(void) {
-    if (g_bell_started) return;
-    if (!settings.doorbell_entity[0] && !settings.doorbell_camera[0] && !settings.doorbell_stream_url[0]) return;
-    pthread_t d;
-    if (pthread_create(&d, NULL, doorbell_thread, NULL) == 0) { pthread_detach(d); g_bell_started = 1; }
-}
-
 int ha_start(void) {
-    doorbell_worker_start();               /* also when HA itself stays off */
+    camera_worker_start();                 /* also when HA itself stays off */
     if (!settings.enable_ha) {
         fprintf(stderr, "[ha] integration disabled — not starting poller\n");
         return 0;
@@ -2040,7 +1826,5 @@ int ha_start(void) {
         g_ha_reconnect = 1;
         fprintf(stderr, "[ha] settings changed — reconnecting (host=%s)\n", HA_HOST);
     }
-    /* Doorbell live-footage runs separately so it never blocks the WS stream. */
-    doorbell_worker_start();
     return 0;
 }

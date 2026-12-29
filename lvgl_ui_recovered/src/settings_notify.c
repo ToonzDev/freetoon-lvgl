@@ -13,6 +13,7 @@
 #include "settings.h"
 #include "energy.h"   /* water_meter_m3 */
 #include "notify_ext.h"
+#include "stats_night.h"  /* Sluipverbruik */
 #include "theme.h"
 #include "i18n.h"
 #include "domoticz.h"
@@ -149,6 +150,22 @@ static void on_nx_example(lv_event_t * e) {
     ui_form_dialog(cur_modal, tr("Een melding sturen", "Sending a notification"), nx_example_text(),
                    tr("Sluiten", "Close"), tr("Testmelding", "Test"), 0, on_nx_test, NULL);
 }
+static void on_nx_kinds(lv_event_t * e) {
+    (void)e;
+    static const char * const terms[3] = { "info", "normal", "urgent" };
+    const char * tx[3] = { tr("Alleen als het scherm aan is.", "Only while the screen is on."),
+                           tr("Maakt het scherm wakker, behalve in de stille uren.", "Wakes the screen, except in the quiet hours."),
+                           tr("Altijd, en blijft staan tot je op OK tikt.", "Always, and stays until you tap OK.") };
+    ui_form_dialog_terms(cur_modal, tr("Soorten melding", "Kinds of notification"), terms, tx, 3,
+                         tr("Alles komt ook in Berichten.", "Everything also goes to Messages."),
+                         NULL, tr("Sluiten", "Close"), 0, NULL, NULL);
+}
+/* The Toon's own message: the house uses more electricity at night than it did (stats_night.c). */
+static void on_nx_night(lv_event_t * e) {
+    settings.night_check = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
+    if (!settings.night_check && settings.night_told_w > 0) { snight_message_clear(); settings.night_told_w = 0; }
+    settings_save();
+}
 static void on_nx_modal_delete(lv_event_t * e) { (void)e; nx_lbl_test = nx_key = nx_quiet_from = nx_quiet_to = NULL; }
 
 /* A block "quiet hours": a switch and the two times as - and +. wide: from and to side by side (a block as wide as the
@@ -174,25 +191,22 @@ void open_notify_modal(lv_event_t * e) {
     g_modal_wide = 1;                                       /* the form uses the whole width (STYLEGUIDE section 9) */
     lv_obj_t * p = modal_open(tr("Meldingen", "Notifications"), 480);
     lv_obj_add_event_cb(p, on_nx_modal_delete, LV_EVENT_DELETE, NULL);
-    modal_add_enable(tr("Inschakelen", "Enable"), settings.notify_enabled, on_nx_enable, NULL);
-    modal_set_subtitle(tr("Van buiten", "From outside"));
+    lv_obj_t * sw = modal_add_enable(tr("Van buiten", "From outside"), settings.notify_enabled, on_nx_enable, NULL);
     ui_form_t f = ui_form_begin(p, 4, 70, modal_form_w());
 
-    qh_block(&f, 1, tr("STILLE UREN VOOR MELDINGEN", "QUIET HOURS FOR NOTIFICATIONS"), 1, nx_quiet_is_on(),
-             settings.notify_quiet_from, settings.notify_quiet_to, on_nx_quiet_on, NULL, on_nx_quiet,
-             (void *)(intptr_t)0, (void *)(intptr_t)1, &nx_quiet_from, &nx_quiet_to, NULL);
-
     ui_form_cols(&f, 2);
-    ui_form_t gs = ui_form_group_begin(&f, 1, tr("SOORTEN MELDING", "KINDS OF NOTIFICATION"));
-    ui_form_note(&gs, tr("info: alleen als het scherm aan is.\n"
-                         "normal: maakt het scherm wakker, behalve in de stille uren.\n"
-                         "urgent: altijd, blijft staan tot OK.\n"
-                         "Alles komt ook in de inbox.",
-                         "info: only while the screen is on.\n"
-                         "normal: wakes the screen, except in the quiet hours.\n"
-                         "urgent: always, stays until OK.\n"
-                         "Everything also goes to the inbox."));
-    ui_form_group_end(&gs);
+    ui_form_t gn = ui_form_group_begin(&f, 1, tr("BERICHT VAN DE TOON ZELF", "MESSAGE FROM THE TOON ITSELF"));
+    if (settings.client_mode)                               /* the master checks; its message is in Berichten here too */
+        ui_form_note(&gn, tr("Het bericht over sluipverbruik stel je in op de hoofd-Toon. Het staat ook hier in Berichten.",
+                             "You set the message about standby use on the main Toon. It is in Messages here too."));
+    else {
+        ui_form_toggle(&gn, 1, tr("Als het sluipverbruik stijgt", "When the standby use rises"),
+                       settings.night_check, on_nx_night, NULL, 0);
+        ui_form_note(&gn, tr("Je huis gebruikt 's nachts meer stroom dan normaal. Zie Statistieken > Elektriciteit.",
+                             "Your house uses more electricity at night than normal. See Statistics > Electricity."));
+    }
+    ui_form_group_end(&gn);
+    ui_page_gate_exempt(sw, gn.card);                       /* the header switch is about messages from outside */
     ui_form_t gk = ui_form_group_begin(&f, 1, tr("SLEUTEL", "TOKEN"));
     nx_key = ui_form_field_btn(&gk, 1, "X-FreeToon-Token", tr("Vernieuw", "Renew"), on_nx_new_token, NULL, NULL);
     lv_textarea_set_one_line(nx_key, true);
@@ -206,11 +220,16 @@ void open_notify_modal(lv_event_t * e) {
         ui_form_note(&gk, t);
     }
     ui_form_group_end(&gk);
-
     ui_form_cols(&f, 1);
-    ui_form_btn_t bt[2] = { { tr("Testmelding", "Test"), 200, on_nx_test, NULL, 0 },
-                            { tr("Toon voorbeeld JSON", "Show example JSON"), 250, on_nx_example, NULL, 0 } };
-    ui_form_buttons_left(&f, bt, 2, NULL);
+
+    qh_block(&f, 1, tr("STILLE UREN VOOR MELDINGEN", "QUIET HOURS FOR NOTIFICATIONS"), 1, nx_quiet_is_on(),
+             settings.notify_quiet_from, settings.notify_quiet_to, on_nx_quiet_on, NULL, on_nx_quiet,
+             (void *)(intptr_t)0, (void *)(intptr_t)1, &nx_quiet_from, &nx_quiet_to, NULL);
+
+    ui_form_btn_t bt[3] = { { tr("Testmelding", "Test"), 200, on_nx_test, NULL, 0 },
+                            { tr("Toon voorbeeld JSON", "Show example JSON"), 250, on_nx_example, NULL, 0 },
+                            { tr("Soorten melding", "Kinds"), 220, on_nx_kinds, NULL, 0 } };
+    ui_form_buttons_left(&f, bt, 3, NULL);
     nx_lbl_test = ui_form_note(&f, "");
     lv_obj_set_style_text_color(nx_lbl_test, lv_color_hex(UI_AMBER), 0);
     ui_form_end(&f);
