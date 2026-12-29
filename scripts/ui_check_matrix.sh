@@ -149,4 +149,30 @@ for lang in nl en; do
     [ "$new" -gt 0 ] && fail=1
   done
 done
+# Boiler "Alle velden" (OTGW): every scenario of the simulator's made-up values (otgw_api.c), and the Overig popup.
+# The values arrive from a worker thread, so the page is filmed for a while before the check looks at it.
+ALLOW_OG=/dev/null
+[ -f "$HERE/ui_check_allow.txt" ] && ALLOW_OG="$HERE/ui_check_allow.txt"
+grep -v -e '^#' -e '^$' "$ALLOW_OG" | sed -E 's/  +/ /g' > "$OUT/allow_otgw.norm"
+for lang in nl en; do
+  for light in 0 1; do
+    tag="otgw-$lang-light$light"
+    mkdir -p "$OUT/$tag"
+    : > "$OUT/$tag.txt"
+    for sc in normaal meldingen zonder_tellers veel geen_overig oud geen_otmonitor wachten; do
+      frozen env SIM_OTGW_DATA=$sc SIM_ANIM=0 SIM_CHECK=1 SIM_CHECK_NAME=otgw_$sc SIM_LANG=$lang SIM_LIGHT=$light \
+        "$BIN" heater "$OUT/$tag/$sc.ppm" film:"$OUT/$tag/f_$sc":60 2>/dev/null | grep '^\[check\]' >> "$OUT/$tag.txt"
+    done
+    frozen env SIM_OTGW_DATA=veel SIM_ANIM=0 SIM_CHECK=1 SIM_CHECK_NAME=otgw_popup SIM_LANG=$lang SIM_LIGHT=$light \
+      "$BIN" heater "$OUT/$tag/popup.ppm" film:"$OUT/$tag/f_p":60 648,32 film:"$OUT/$tag/f_q":20 2>/dev/null | grep '^\[check\]' >> "$OUT/$tag.txt"
+    frozen env SIM_OTGW_DATA=meldingen SIM_ANIM=0 SIM_CHECK=1 SIM_CHECK_NAME=otgw_meldingen_popup SIM_LANG=$lang SIM_LIGHT=$light \
+      "$BIN" heater "$OUT/$tag/mpopup.ppm" film:"$OUT/$tag/f_m":60 200,316 film:"$OUT/$tag/f_n":20 2>/dev/null | grep '^\[check\]' >> "$OUT/$tag.txt"
+    n=$(wc -l < "$OUT/$tag.txt" | tr -d ' ')
+    norm < "$OUT/$tag.txt" | grep -v -x -F -f "$OUT/allow_otgw.norm" > "$OUT/$tag.new" || true
+    new=$(wc -l < "$OUT/$tag.new" | tr -d ' ')
+    [ "$new" -gt 0 ] && { echo "[matrix] NEW findings ($tag):"; sed 's/^/    /' "$OUT/$tag.new"; }
+    echo "[matrix] $tag: $n findings, $new not in allow-list"
+    [ "$new" -gt 0 ] && fail=1
+  done
+done
 exit $fail

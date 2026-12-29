@@ -923,6 +923,11 @@ static void mock_state(void) {
      * (PROG_MANUAL) yet activeState still names the value-matching preset, so we
      * can verify no preset/program highlight leaks through in manual mode. */
     if (getenv("SIM_MANUAL")) { toon_state.program_state = 0; toon_state.active_state = 0; }
+    /* SIM_OTGW_HOST=127.0.0.1:8099: an OTGW to talk to (scripts/fake_otgw.py): the Ketel page button, "Alle velden", the telemetry poller */
+    if (getenv("SIM_OTGW_HOST")) snprintf(settings.otgw_host, sizeof settings.otgw_host, "%s", getenv("SIM_OTGW_HOST"));
+    /* SIM_OTGW_DATA=normaal|meldingen|zonder_tellers|veel|geen_overig|oud|offline|geen_otmonitor|wachten: made-up OTGW values
+     * without a server (otgw_api.c); `echo <scenario> > /tmp/sim_otgw_data` changes it in a running simulator (VNC). */
+    if ((getenv("SIM_OTGW_DATA") || access("/tmp/sim_otgw_data", F_OK) == 0) && !settings.otgw_host[0]) snprintf(settings.otgw_host, sizeof settings.otgw_host, "sim.otgw");
     if (getenv("SIM_HOLIDAY")) { settings.holiday_until = (int)(time(NULL) + (long)atoi(getenv("SIM_HOLIDAY")) * 86400); toon_state.active_state = 3; toon_state.program_state = 8; }   /* a holiday running: back in that many days */
     /* SIM_SCHED_COMFORT=1: every day Sleep until 07:00, Comfort until 23:00, Sleep: the longest "next switch" text of the week card */
     if (getenv("SIM_SCHED_COMFORT")) {

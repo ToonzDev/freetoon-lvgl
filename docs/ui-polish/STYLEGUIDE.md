@@ -430,6 +430,12 @@ the title: a round dot (8 px, `SP_S` from the text) and one line in the same col
 gelukt"). The explanation follows under it in the normal text colour. One word for the result, no sentence, no coloured
 text in the explanation. Same look as the status lines in the Settings windows (dot and line).
 
+**Rule (28 Dec 2026): a popup that only has a close button has "Sluiten" at the bottom right.** Not in the middle, not at
+the left, not a self-made `lv_btn`: `ui_form_button(p, tr("Sluiten", "Close"), w, UI_FORM_BTN_SEC, cb, NULL)` aligned
+`LV_ALIGN_BOTTOM_RIGHT`. This holds for a popup with a list as well (Boiler > Alle velden: "Overig (n)" and
+"Meldingen"; the list may scroll, the button stays). The popup closes with that button, with a tap beside the panel and
+with the X of the page under it.
+
 ### 9.6 Window notes
 **Stijl en besturingssysteem** (21 Dec 2026, changed 23 Dec; tile "Stijl en systeem"): three cards, each with a screenshot,
 a chip in its corner that says whose software it is (freetoon for Tegel-stijl and Oude Toon-stijl, Eneco for the original
@@ -479,6 +485,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | Something drawn by hand inside a block (colour swatches, a title with a tag) | `ui_form_custom()` gives the parent, x and width | `ui_form.c` |
 | A confirm popup: title, text, "stay" button at the left, "go" button at the right | `ui_form_dialog()` | `ui_form.c` |
 | A confirm popup that explains choices (700 x 330): each term ("OpenTherm", "Aan/Uit") at the left in the accent colour, its text at the right wrapped under itself (a hanging indent), a last paragraph, "Behoud X" at the left and the red "Gebruik Y" at the right. First use: the question before the boiler is driven with another type (window Ketel, tab Regeling) | `ui_form_dialog_terms()` | `ui_form.c` |
+| A popup with a list and only "Sluiten" (bottom right, helper colour); the list may scroll | `open_list_popup()` in `screen_heater_advanced.c` (to be moved to `ui_form` when a second screen needs it) | `screen_heater_advanced.c` |
 | A question with one field (rename a socket, correct a meter reading): under the header so the keyboard fits, "Behoud Wasmachine" at the left, "Bewaar nieuwe naam" (green) at the right; the field gets the keyboard by itself | `ui_form_prompt()` | `ui_form.c` |
 | A list row without a colour bar and with a grey second column ("Wasmachine\t192.168.1.50"); a free place with the add button | `ui_form_list_add(list, UI_FORM_LIST_NOBAR, ...)`, `ui_form_list_add_slot()` | `ui_form.c` |
 | One standard button placed by the screen itself (list row, block, popup); a too long text is cut with "..." | `ui_form_button()` | `ui_form.c` |

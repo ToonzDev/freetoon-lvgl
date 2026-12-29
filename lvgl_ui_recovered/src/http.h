@@ -21,6 +21,10 @@
    `out_max-1` bytes. `out` is NUL-terminated. */
 int http_fetch(const char * url, char * out, size_t out_max);
 
+/* The HTTP status the last http_fetch on THIS thread got from a plain http:// server (200, 404, 410, 429, ...);
+   0 = no answer (host down, no route) or not known (https, curl path). http_fetch itself only says 0 or -1. */
+int http_last_status(void);
+
 /* As http_fetch, but with a caller-chosen curl --max-time (seconds). Use a
    longer timeout for large payloads such as a full iCal feed. */
 int http_fetch_to(const char * url, char * out, size_t out_max, int timeout_s);

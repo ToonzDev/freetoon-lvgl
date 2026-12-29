@@ -49,6 +49,9 @@ static void basic_auth_b64(const char * ui, char * out, size_t osz) {
 /* Plain http:// GET over a socket. 0 = body in out; -1 = let curl try
  * (bad URL shape or a 3xx redirect, which curl -L follows); -2 = give up
  * (lookup, connect or send failed, no header end seen, or another non-200 status). */
+static __thread int g_http_status;       /* HTTP status of the last plain-http fetch on this thread (0 = none) */
+int http_last_status(void) { return g_http_status; }
+
 static int socket_http_fetch(const char * url, char * out, size_t out_max, int timeout_s) {
     const char * p = url + 7;
     const char * slash = strchr(p, '/');
@@ -155,11 +158,13 @@ static int socket_http_fetch(const char * url, char * out, size_t out_max, int t
     int status = 0;
     if (sscanf(hdr_buf, "HTTP/%*d.%*d %d", &status) != 1 || status != 200) {
         close(s);
+        if (status > 0) g_http_status = status;
         /* If 3xx redirect, return -1 so curl -L can follow it */
         if (status >= 300 && status < 400) return -1;
         return -2;
     }
 
+    g_http_status = 200;
     size_t body_pre = hdr_got - (size_t)(body_start - hdr_buf);
     size_t to_copy = body_pre;
     if (to_copy >= out_max - 1) to_copy = out_max - 1;
@@ -177,6 +182,7 @@ static int socket_http_fetch(const char * url, char * out, size_t out_max, int t
 }
 
 static int curl_fetch(const char * url, char * out, size_t out_max, int timeout_s, int verify_tls) {
+    g_http_status = 0;
     if (!url || !out || out_max < 16) return -1;
     if (timeout_s < 1) timeout_s = 8;
 

@@ -1244,7 +1244,7 @@
 - **Found**: the screen asks `/api/v1/otgw/otmonitor` and reads `{"name":..,"value":..,"unit":..}` triples. OTGW-firmware 1.2.0 and later removed v0/v1 (HTTP 410) and answers `/api/v2/otgw/otmonitor` as `{"otmonitor": {"flamestatus": {"value","unit","lastupdated"}, ...}}`. With a new OTGW the screen stays empty. Poll at most once per 1.5 s (the gateway answers 429 over that).
 - **Which fields**: never fully known. It depends on what the boiler answers, the OTGW firmware version, and a field only exists after its message was seen once. So: a table of known names (Dutch label + block), everything else in a block "Overig".
 - **Layout** (mock-ups round 100): the user liked option B (blocks: Status, Tellers, Temperaturen, Druk en modulatie, all on one page with rows of 26 px, no scrolling); "Overig" scrolls only when it has many fields.
-- **Status**: open.
+- **Status**: built (2026-12-28, branch otgw-alle-velden): `otgw_api.c` reads v2 with v1 / v0 as fallback (also used by the telemetry poller `otgw.c`, the health check and `quby_bridge`); the page has the blocks Status, Meldingen, Tellers, Temperaturen, Druk en modulatie, and "Overig (n)" as a button with a popup (the popup may scroll). Simulator: `SIM_OTGW_DATA=<scenario>` or `echo <scenario> > /tmp/sim_otgw_data` (scenarios in `otgw_api.c`), or `scripts/fake_otgw.py`. Still open: the OTGW test button (Settings > Ketel, #150) asks `/api/v0/otgw/command`; it should loop over `otgw_command_path()` once #150 is merged.
 
 ### 146. Statistics: consumption and solar production in one day chart
 - **Request** (forum user, 2026-12-28): as on the original Toon, the current usage and the solar production plotted together as lines, instead of bars.
