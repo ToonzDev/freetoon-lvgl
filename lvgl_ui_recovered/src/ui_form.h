@@ -201,6 +201,13 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
                           const char * no_text, const char * yes_text, uint32_t yes_col,
                           lv_event_cb_t yes_cb, void * ud);
 
+/* A confirm dialog that explains choices: each of the n terms ("OpenTherm") stands at the left in the accent colour, its
+ * text at the right wrapped under itself (a hanging indent); `closing` is a last paragraph under them (NULL: none).
+ * Buttons as in ui_form_dialog(). 700 x 330 design px. Returns the backdrop (deleted with its parent). */
+lv_obj_t * ui_form_dialog_terms(lv_obj_t * parent, const char * title, const char * const * terms,
+                                const char * const * texts, int n, const char * closing,
+                                const char * no_text, const char * yes_text, uint32_t yes_col,
+                                lv_event_cb_t yes_cb, void * ud);
 /* A question with one text field over `parent` (a window): title, an optional grey line under it, the field with
  * `value`, the "stay" button at the left ("Behoud Wasmachine") and the green "do it" button at the right ("Bewaar
  * nieuwe naam"). The card sits under the window's header, so the keyboard fits below it. `yes_cb` gets the click
@@ -266,6 +273,11 @@ void ui_form_picklist_show(lv_obj_t * list, int show);             /* the list a
  * ui_form_stepper_get(); dim all of it with ui_form_enable(). */
 lv_obj_t * ui_form_stepper(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
                            const char * fmt, lv_event_cb_t cb, void * ud);
+/* The same with bigger buttons and value (UI_FORM_STEPPER_BIG_H high), for a value that is set often and with the thumb
+ * (the room temperature correction). Read and set it like any stepper. */
+#define UI_FORM_STEPPER_BIG_H 64
+lv_obj_t * ui_form_stepper_big(ui_form_t * f, int span, const char * label, int lo, int hi, int val, int wrap,
+                               const char * fmt, lv_event_cb_t cb, void * ud);
 int  ui_form_stepper_get(lv_obj_t * stepper);
 void ui_form_stepper_set(lv_obj_t * stepper, int v);               /* does not send the event */
 void ui_form_stepper_step(lv_obj_t * stepper, int delta);          /* as a tap on - (-1) or + (+1) */
@@ -314,6 +326,7 @@ void ui_tabs_select(ui_tabs_t * t, int i);
 void ui_form_gallery(lv_obj_t * body);
 void ui_form_gallery_tab(int i);      /* select a tab of the gallery (sim test) */
 lv_obj_t * ui_form_gallery_prompt(void);   /* open the question with a field of the gallery (sim test); returns its backdrop */
+lv_obj_t * ui_form_gallery_terms(void);    /* open the explaining popup of the gallery (sim test); returns its backdrop */
 #endif
 
 #endif /* UI_FORM_H */

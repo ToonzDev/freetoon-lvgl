@@ -1190,6 +1190,11 @@ int boxtalk_get_boiler_type(void) {
 
 int boxtalk_set_boiler_type(int type) {
     if (type != 0 && type != 1) return -1;
+#ifdef SIM
+    toon_state.boiler_type = type;       /* no happ_thermstat in the simulator: the setting is kept here */
+    fprintf(stderr, "[bxt] SetBoilerType ot=%d (sim)\n", type);
+    return 0;
+#endif
     if (!s_therm_settings_uuid[0]) bt_seed_thermostat_settings_uuid();
     const char * dest = s_therm_settings_uuid[0] ? s_therm_settings_uuid : (g_therm_pub[0] ? g_therm_pub : THERMD_UUID);
     char buf[512];
@@ -1240,6 +1245,11 @@ int boxtalk_set_preheating(int enable) {
         if (rc == 0) toon_state.preheating_enabled = enable;
         return rc;
     }
+#ifdef SIM
+    toon_state.preheating_enabled = enable;
+    fprintf(stderr, "[bxt] SetPreheating enable=%d (sim)\n", enable);
+    return 0;
+#endif
     char buf[512];
     snprintf(buf, sizeof(buf),
         "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
@@ -1283,6 +1293,10 @@ void boxtalk_preheat_eta(char * buf, int len) {
  * </measuredTemp>, AdjustTempOffset(<offset>) sets the absolute offset. */
 int boxtalk_get_temp_offset(void) {
     if (platform_is_retoon()) return 0;          /* ReToon publishes it in retoon/climate */
+#ifdef SIM
+    toon_state.temp_offset_valid = 1;            /* the simulator keeps the value itself */
+    return 0;
+#endif
     char buf[512];
     snprintf(buf, sizeof(buf),
         "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "
@@ -1308,6 +1322,13 @@ int boxtalk_set_temp_offset(float deg) {
         if (rc == 0) toon_state.temp_offset = tenths / 10.0f;
         return rc;
     }
+#ifdef SIM
+    toon_state.indoor_temp += tenths / 10.0f - toon_state.temp_offset;   /* the sensor value carries the correction, as on a Toon */
+    toon_state.temp_offset = tenths / 10.0f;
+    toon_state.temp_offset_valid = 1;
+    fprintf(stderr, "[bxt] AdjustTempOffset offset=%s (sim)\n", val);
+    return 0;
+#endif
     char buf[512];
     snprintf(buf, sizeof(buf),
         "<action class=\"invoke\" uuid=\"%s\" destuuid=\"%s\" "

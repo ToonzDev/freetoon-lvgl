@@ -2036,11 +2036,11 @@ SIM_WIN(open_web_modal)          SIM_WIN(open_pin_settings_modal)  SIM_WIN(open_
 SIM_WIN(open_calendar_modal)     SIM_WIN(open_boiler_remote_modal) SIM_WIN(open_client_modal)
 SIM_WIN(open_domoticz)           SIM_WIN(open_homey)               SIM_WIN(open_hue)
 SIM_WIN(open_display_modal)      SIM_WIN(open_weather_modal)       SIM_WIN(open_waste_modal)
-SIM_WIN(open_heating_modal)      SIM_WIN(open_vent_homey_modal)
+SIM_WIN(open_ketel_modal)         SIM_WIN(open_vent_homey_modal)
 SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_meters_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
-SIM_WIN(open_otbridge_modal)     SIM_WIN(open_connections_modal)    SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
+SIM_WIN(open_connections_modal)    SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
 /* The Agenda add and edit windows, on top of the Agenda window (as from its buttons). Edit: a link calendar. */
 extern void open_cal_add_modal(lv_event_t * e);
@@ -2473,7 +2473,7 @@ static const sim_screen_t SCREENS[] = {
     { "win_wifi_share",   sim_wifi_share_own,              SCR_WINDOW, NULL },
     { "win_wifi_share_guest", sim_wifi_share_guest,        SCR_WINDOW, NULL },
     { "win_wifi_share_none", sim_wifi_share_none,          SCR_WINDOW, NULL },
-    { "win_heating",      sim_win_open_heating_modal,      SCR_WINDOW, NULL },
+    { "win_ketel",        sim_win_open_ketel_modal,        SCR_WINDOW, NULL },
     { "win_vent_homey",   sim_win_open_vent_homey_modal,   SCR_WINDOW, NULL },
     { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
     { "win_meters",       sim_win_open_meters_modal,       SCR_WINDOW, NULL },
@@ -2483,7 +2483,6 @@ static const sim_screen_t SCREENS[] = {
     { "win_news",         sim_win_open_news_modal,         SCR_WINDOW, NULL },
     { "win_notify",       sim_win_open_notify_modal,       SCR_WINDOW, NULL },
     { "win_sound",        sim_win_open_sound_modal,        SCR_WINDOW, NULL },
-    { "win_otbridge",     sim_win_open_otbridge_modal,     SCR_WINDOW, NULL },
     { "win_connections",  sim_win_open_connections_modal,  SCR_WINDOW, NULL },
     { "win_telegram",     sim_win_open_telegram_modal,     SCR_WINDOW, NULL },
     { "win_tile_slots",   sim_win_open_tile_slots_modal,   SCR_WINDOW, NULL },
@@ -3688,6 +3687,258 @@ static void fo_open(void (*fn)(lv_event_t *)) {
 static const char * fo_text(lv_obj_t * ta) { return ta ? lv_textarea_get_text(ta) : "?"; }
 static int fo_off(lv_obj_t * o) { return o && (lv_obj_has_state(o, LV_STATE_DISABLED) || ui_form_is_off(o)); }
 
+static int sim_overlaps(lv_obj_t * root, char * what, size_t wn);   /* below, with the Ingangen test */
+/* ---- the window Ketel (settings_ketel.c, settings_heating.c) and Aansluitingen (settings_otbridge.c) ---- */
+static lv_obj_t * kt_stepper_value_label(lv_obj_t * st) {    /* the label of a ui_form_stepper: its last child is the value box */
+    lv_obj_t * vb = st ? lv_obj_get_child(st, lv_obj_get_child_cnt(st) - 1) : NULL;
+    return vb ? lv_obj_get_child(vb, 0) : NULL;
+}
+static int kt_text_is(lv_obj_t * l, const char * t) { return l && !strcmp(lv_label_get_text(l), t); }
+static int kt_text_has(lv_obj_t * l, const char * t) { return l && strstr(lv_label_get_text(l), t) != NULL; }
+static void kt_tap_mode(lv_obj_t * strip, int idx) {          /* a tap on button idx of a choice strip */
+    ui_form_modes_set(strip, idx);
+    lv_event_send(strip, LV_EVENT_VALUE_CHANGED, NULL);
+    pump(5);
+}
+static void kt_click(lv_obj_t * b) { if (b) lv_event_send(b, LV_EVENT_CLICKED, NULL); pump(10); }
+static void kt_shot(const char * dir, const char * name) {
+    if (!dir) return;
+    char p[300]; snprintf(p, sizeof p, "%s/formstest_ketel_%s.ppm", dir, name); dump_ppm(p);
+}
+
+static void ketel_verbinding_checks(const char * dir, const char * v) {
+    extern lv_obj_t * settings_ketel_sim_obj(int which);
+    fo_open(open_ketel_modal);          fo_layout("ketel, Verbinding");
+    lv_obj_t * ch = settings_ketel_sim_obj(0), * ap = settings_ketel_sim_obj(5);
+    pump(20);
+    fo_check(ui_form_check_get(settings_ketel_sim_obj(1), 0) == UI_CHECK_OK, "Verbinding: the Toon-keteladapter check ran by itself and is green", v);
+    fo_check(ui_form_is_off(ap), "Verbinding: Toepassen is off while nothing changed", v);
+    ui_form_modes_set(ch, 1); lv_event_send(ch, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
+    fo_check(lv_obj_has_flag(settings_ketel_sim_obj(7), LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(settings_ketel_sim_obj(8), LV_OBJ_FLAG_HIDDEN),
+             "Verbinding: OTGW-kastje shows the OTGW blocks, not the Toon-keteladapter block", v);
+    fo_check(ui_form_is_off(ap), "Verbinding: OTGW without an address: Toepassen stays off", v);
+    lv_textarea_set_text(settings_ketel_sim_obj(3), "192.168.1.20");   /* sends VALUE_CHANGED: the check follows in 1.5 s */
+    pump(10);
+    fo_check(ui_form_check_get(settings_ketel_sim_obj(2), 0) == UI_CHECK_WARN, "Verbinding: right after typing: not checked yet", v);
+    for (int i = 0; i < 40 && ui_form_check_get(settings_ketel_sim_obj(2), 0) != UI_CHECK_BAD; i++) pump(10);
+    fo_check(ui_form_check_get(settings_ketel_sim_obj(2), 0) == UI_CHECK_BAD, "Verbinding: 1.5 s after typing the box is checked (no box here: red)", v);
+    fo_check(ui_form_is_off(ap) && lv_label_get_text(settings_ketel_sim_obj(6))[0],
+             "Verbinding: the box does not answer: Toepassen stays off and the message says why", v);
+    fo_layout("ketel, Verbinding, OTGW");
+    kt_shot(dir, "verbinding_otgw");
+    ui_form_modes_set(ch, 0); lv_event_send(ch, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
+    fo_check(ui_form_is_off(ap), "Verbinding: back to the running mode: Toepassen off again", v);
+    settings.otgw_host[0] = 0;
+}
+
+static void ketel_regeling_checks(const char * dir, const char * v) {
+    extern lv_obj_t * settings_heat_sim_obj(int which);
+    screen_settings_close_modals(); pump(20);
+    toon_state.boiler_type = 1;                                  /* Aan/Uit, as a Toon without OpenTherm */
+    toon_state.ot_comm_error = 0;
+    toon_state.ch_inst_valid = 0;                                /* the sim answers GetChSettings with Standaard, 90, 3 */
+    open_ketel_modal_tab(1); pump(30);
+    fo_layout("ketel, Regeling");
+    lv_obj_t * mode = settings_heat_sim_obj(0), * water = settings_heat_sim_obj(2);
+    lv_obj_t * st = settings_heat_sim_obj(3), * sr = settings_heat_sim_obj(4);
+    fo_check(ui_form_modes_get(mode) == 1 && kt_text_is(settings_heat_sim_obj(1), tr("Nu: Aan/Uit.", "Now: On/Off.")),
+             "Regeling: the boiler is Aan/Uit and the line under the choice says so", v);
+    fo_check(ui_form_modes_get(water) == 0 && !lv_obj_has_flag(settings_heat_sim_obj(5), LV_OBJ_FLAG_HIDDEN) &&
+             lv_obj_has_flag(st, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(sr, LV_OBJ_FLAG_HIDDEN),
+             "Regeling: Standaard shows its text, not the steppers", v);
+    fo_check(kt_text_has(settings_heat_sim_obj(5), "90") && kt_text_has(settings_heat_sim_obj(5), "3"),
+             "Regeling: the Standaard text says 90 and 3 degrees per hour", v);
+    fo_check(lv_obj_has_flag(settings_heat_sim_obj(7), LV_OBJ_FLAG_HIDDEN), "Regeling: no OTGW note without an OTGW", v);
+
+    /* Aangepast: the steppers come, the values are sent, a tap on - or + is sent 1 s after the last one */
+    kt_tap_mode(water, 1);
+    fo_check(toon_state.ch_heating_type == CH_INST_MANUAL && (int)toon_state.ch_max_temp == 80 && (int)toon_state.ch_max_rate == 3,
+             "Regeling: Aangepast is sent at once, starting at 80 degrees and 3 per hour", v);
+    fo_check(!lv_obj_has_flag(st, LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(sr, LV_OBJ_FLAG_HIDDEN) &&
+             lv_obj_has_flag(settings_heat_sim_obj(5), LV_OBJ_FLAG_HIDDEN),
+             "Regeling: Aangepast shows the two steppers, not the Standaard text", v);
+    fo_layout("ketel, Regeling, Aangepast");
+    kt_shot(dir, "regeling_aangepast");
+    for (int i = 0; i < 5; i++) ui_form_stepper_step(st, -1);
+    ui_form_stepper_step(sr, 1);
+    fo_check((int)toon_state.ch_max_temp == 80, "Regeling: a tap is not sent yet (it waits 1 s for the next tap)", v);
+    pump(100);
+    fo_check((int)toon_state.ch_max_temp == 75 && (int)toon_state.ch_max_rate == 4, "Regeling: 1 s after the last tap 75 degrees and 4 per hour are sent", v);
+    fo_check(kt_text_is(kt_stepper_value_label(st), "75\xc2\xb0") && kt_text_has(kt_stepper_value_label(sr), "4"), "Regeling: the steppers show the values", v);
+    kt_tap_mode(water, 0);
+    fo_check(toon_state.ch_heating_type == CH_INST_STANDARD && (int)toon_state.ch_max_temp == 90 && (int)toon_state.ch_max_rate == 3,
+             "Regeling: Standaard sends 90 degrees and 3 per hour again", v);
+
+    /* the question before the boiler type changes */
+    kt_tap_mode(mode, 0);                                        /* a tap on OpenTherm */
+    lv_obj_t * dlg = settings_heat_sim_obj(8);
+    fo_check(dlg != NULL, "Regeling: a tap on OpenTherm opens the question", v);
+    fo_check(toon_state.boiler_type == 1 && ui_form_modes_get(mode) == 1, "Regeling: nothing changed before the answer, the choice stays on Aan/Uit", v);
+    lv_obj_t * no = settings_heat_sim_obj(9), * yes = settings_heat_sim_obj(10);
+    fo_check(no && yes && kt_text_is(lv_obj_get_child(no, 0), tr("Behoud Aan/Uit", "Keep On/Off")) &&
+             kt_text_is(lv_obj_get_child(yes, 0), tr("Gebruik OpenTherm", "Use OpenTherm")),
+             "Regeling: the buttons say Behoud Aan/Uit and Gebruik OpenTherm", v);
+    char w[160];
+    fo_check(dlg && sim_overlaps(lv_obj_get_child(dlg, 0), w, sizeof w) == 0, "Regeling: the question has no button over text", v);
+    kt_shot(dir, "vraag_opentherm");
+    kt_click(no);
+    fo_check(settings_heat_sim_obj(8) == NULL && toon_state.boiler_type == 1, "Regeling: Behoud Aan/Uit closes the question and changes nothing", v);
+    kt_tap_mode(mode, 0);
+    kt_click(settings_heat_sim_obj(10));
+    fo_check(toon_state.boiler_type == 0 && ui_form_modes_get(mode) == 0, "Regeling: Gebruik OpenTherm switches to OpenTherm", v);
+    fo_check(kt_text_has(settings_heat_sim_obj(1), tr("OpenTherm-ketel zoeken", "Looking for an OpenTherm boiler")),
+             "Regeling: the line says it is looking for the boiler", v);
+    /* no answer from the boiler: after about 35 s the Toon goes back to Aan/Uit and says so */
+    toon_state.ot_comm_error = 1;
+    for (int i = 0; i < 90 && toon_state.boiler_type == 0; i++) pump(40);
+    fo_check(toon_state.boiler_type == 1, "Regeling: no answer from the boiler: back to Aan/Uit by itself", v);
+    fo_check(kt_text_has(settings_heat_sim_obj(1), tr("teruggezet naar Aan/Uit", "set back to On/Off")), "Regeling: the line says why", v);
+    for (int i = 0; i < 12; i++) pump(40);                       /* the message stays 6 s */
+    toon_state.ot_comm_error = 0;
+    /* with an answer it stays on OpenTherm */
+    kt_tap_mode(mode, 0);
+    kt_click(settings_heat_sim_obj(10));
+    pump(40);                                                    /* the line follows on the next tick */
+    for (int i = 0; i < 90 && kt_text_has(settings_heat_sim_obj(1), tr("zoeken", "Looking")); i++) pump(40);
+    fo_check(toon_state.boiler_type == 0 && kt_text_has(settings_heat_sim_obj(1), tr("Nu: OpenTherm", "Now: OpenTherm")),
+             "Regeling: the boiler answers: it stays on OpenTherm and the line says so", v);
+    /* the way back: the question has the other texts */
+    kt_tap_mode(mode, 1);
+    yes = settings_heat_sim_obj(10); no = settings_heat_sim_obj(9);
+    fo_check(yes && no && kt_text_is(lv_obj_get_child(yes, 0), tr("Gebruik Aan/Uit", "Use On/Off")) &&
+             kt_text_is(lv_obj_get_child(no, 0), tr("Behoud OpenTherm", "Keep OpenTherm")),
+             "Regeling: the question for Aan/Uit says Behoud OpenTherm and Gebruik Aan/Uit", v);
+    kt_shot(dir, "vraag_aan_uit");
+    kt_click(yes);
+    fo_check(toon_state.boiler_type == 1, "Regeling: Gebruik Aan/Uit switches back", v);
+}
+
+static void ketel_otgw_client_checks(const char * dir, const char * v) {
+    extern lv_obj_t * settings_heat_sim_obj(int which);
+    /* with an OTGW: always OpenTherm */
+    screen_settings_close_modals(); pump(20);
+    snprintf(settings.ot_bridge_mode, sizeof settings.ot_bridge_mode, "wireless");
+    toon_state.boiler_type = 0;
+    open_ketel_modal_tab(1); pump(40);
+    fo_layout("ketel, Regeling, OTGW");
+    lv_obj_t * mode = settings_heat_sim_obj(0);
+    lv_obj_t * off = lv_obj_get_child(mode, 1);
+    fo_check(off && !lv_obj_has_flag(off, LV_OBJ_FLAG_CLICKABLE) && lv_obj_get_style_opa(off, LV_PART_MAIN) < LV_OPA_COVER,
+             "Regeling, OTGW: the Aan/Uit button is dim and takes no tap", v);
+    fo_check(kt_text_has(settings_heat_sim_obj(1), "OTGW"), "Regeling, OTGW: the line explains that it is always OpenTherm", v);
+    fo_check(!lv_obj_has_flag(settings_heat_sim_obj(7), LV_OBJ_FLAG_HIDDEN) && kt_text_has(settings_heat_sim_obj(7), "OTGW"),
+             "Regeling, OTGW: the amber note says the maximum is not passed on separately", v);
+    kt_tap_mode(mode, 1);
+    fo_check(settings_heat_sim_obj(8) == NULL && toon_state.boiler_type == 0, "Regeling, OTGW: a tap on Aan/Uit does nothing", v);
+    kt_tap_mode(settings_heat_sim_obj(2), 1);
+    fo_check(!lv_obj_has_flag(settings_heat_sim_obj(7), LV_OBJ_FLAG_HIDDEN), "Regeling, OTGW: the amber note stays under Aangepast", v);
+    fo_layout("ketel, Regeling, OTGW, Aangepast");
+    kt_shot(dir, "regeling_otgw");
+    kt_tap_mode(settings_heat_sim_obj(2), 0);
+    snprintf(settings.ot_bridge_mode, sizeof settings.ot_bridge_mode, "off");
+
+    /* a client of a stock master: the values are shown, not changed */
+    screen_settings_close_modals(); pump(20);
+    settings.client_mode = 1;
+    toon_state.ch_inst_valid = 0; toon_state.temp_offset_valid = 0;   /* a master that sends no heating values: read only */
+    open_ketel_modal_tab(1); pump(30);
+    fo_check(kt_text_is(settings_heat_sim_obj(5), tr("Beheerd door Master", "Managed by Master")) && ui_form_is_off(settings_heat_sim_obj(2)),
+             "Regeling, client: the installation is read only, the text says who manages it", v);
+    settings.client_mode = 0;
+    toon_state.temp_offset_valid = 1;
+}
+
+static void ketel_comfort_checks(const char * dir, const char * v) {
+    extern lv_obj_t * settings_heat_sim_obj(int which);
+    screen_settings_close_modals(); pump(20);
+    toon_state.indoor_temp = 20.5f; toon_state.temp_offset = 0.0f; toon_state.temp_offset_valid = 1; toon_state.preheating_enabled = 0;
+    open_ketel_modal_tab(2); pump(40);
+    fo_layout("ketel, Comfort");
+    lv_obj_t * pre = settings_heat_sim_obj(20), * cs = settings_heat_sim_obj(21), * cst = settings_heat_sim_obj(22);
+    lv_obj_t * meet = settings_heat_sim_obj(23), * show = settings_heat_sim_obj(24);
+    kt_shot(dir, "comfort_uit");
+    fo_check(!lv_obj_has_state(pre, LV_STATE_CHECKED) && !lv_obj_has_state(cs, LV_STATE_CHECKED), "Comfort: pre-heating and the correction are off", v);
+    fo_check(ui_form_is_off(cst), "Comfort: the correction stays in view, dimmed, while it is off", v);
+    fo_check(kt_text_is(meet, "20.5\xc2\xb0") && kt_text_is(show, "20.5\xc2\xb0"), "Comfort: off, what the Toon measures is what the screen shows", v);
+    lv_obj_add_state(pre, LV_STATE_CHECKED); lv_event_send(pre, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+    fo_check(toon_state.preheating_enabled == 1, "Comfort: the pre-heating switch turns pre-heating on", v);
+    lv_obj_clear_state(pre, LV_STATE_CHECKED); lv_event_send(pre, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+    fo_check(toon_state.preheating_enabled == 0, "Comfort: and off again", v);
+
+    lv_obj_add_state(cs, LV_STATE_CHECKED); lv_event_send(cs, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+    fo_check(!ui_form_is_off(cst) && ui_form_stepper_get(cst) == 0, "Comfort: the switch on: the buttons work, the value is still 0.0", v);
+    for (int i = 0; i < 3; i++) ui_form_stepper_step(cst, 1);
+    pump(2);
+    fo_check(kt_text_is(kt_stepper_value_label(cst), "+0.3\xc2\xb0"), "Comfort: three taps on + give +0.3 (a tap is 0.1)", v);
+    fo_check(kt_text_is(meet, "20.5\xc2\xb0") && kt_text_is(show, "20.8\xc2\xb0"),
+             "Comfort: the Toon measures 20.5, the screen will show 20.8 (the correction is added)", v);
+    fo_check(toon_state.temp_offset == 0.0f, "Comfort: a tap is not sent yet", v);
+    pump(100);
+    fo_check(toon_state.temp_offset > 0.29f && toon_state.temp_offset < 0.31f, "Comfort: 1 s after the last tap +0.3 is sent", v);
+    for (int i = 0; i < 40; i++) pump(40);                       /* past the hold: what the Toon measures stays 20.5 */
+    fo_check(kt_text_is(meet, "20.5\xc2\xb0") && kt_text_is(show, "20.8\xc2\xb0"), "Comfort: after the send the measured value is still 20.5", v);
+    fo_layout("ketel, Comfort, correction on");
+    kt_shot(dir, "comfort_aan");
+    for (int i = 0; i < 5; i++) ui_form_stepper_step(cst, -1);
+    pump(2);
+    fo_check(kt_text_is(kt_stepper_value_label(cst), "-0.2\xc2\xb0") && kt_text_is(show, "20.3\xc2\xb0"), "Comfort: below zero: -0.2, the screen shows 20.3", v);
+    pump(100);
+    fo_check(toon_state.temp_offset < -0.19f && toon_state.temp_offset > -0.21f, "Comfort: the negative value is sent", v);
+    lv_obj_clear_state(cs, LV_STATE_CHECKED); lv_event_send(cs, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+    fo_check(toon_state.temp_offset == 0.0f && ui_form_is_off(cst), "Comfort: the switch off sets the correction back to 0.0 and dims the buttons", v);
+    lv_obj_add_state(cs, LV_STATE_CHECKED); lv_event_send(cs, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+    fo_check(ui_form_stepper_get(cst) == -2, "Comfort: the switch on again brings the last value back (-0.2)", v);
+    lv_obj_clear_state(cs, LV_STATE_CHECKED); lv_event_send(cs, LV_EVENT_VALUE_CHANGED, NULL); pump(5);
+
+    /* a correction that is already set shows with the switch on */
+    screen_settings_close_modals(); pump(20);
+    toon_state.temp_offset = 1.0f; toon_state.indoor_temp = 21.5f;
+    open_ketel_modal_tab(2); pump(40);
+    fo_check(lv_obj_has_state(settings_heat_sim_obj(21), LV_STATE_CHECKED) && ui_form_stepper_get(settings_heat_sim_obj(22)) == 10 &&
+             kt_text_is(settings_heat_sim_obj(23), "20.5\xc2\xb0") && kt_text_is(settings_heat_sim_obj(24), "21.5\xc2\xb0"),
+             "Comfort: a correction of +1.0 on a screen value of 21.5: the Toon measures 20.5", v);
+    toon_state.temp_offset = 0.0f; toon_state.indoor_temp = 20.5f;
+}
+
+static void ketel_checks(const char * dir) {
+    extern lv_obj_t * settings_conn_sim_obj(int which);
+    const char * v = "ketel";
+    int keep_ot = toon_state.boiler_type;
+    snprintf(settings.ot_bridge_mode, sizeof settings.ot_bridge_mode, "off");
+    settings.client_mode = 0;
+    ketel_verbinding_checks(dir, v);
+    ketel_regeling_checks(dir, v);
+    ketel_otgw_client_checks(dir, v);
+    ketel_comfort_checks(dir, v);
+
+    /* Aansluitingen: the meter adapters only, no tabs */
+    fo_open(open_connections_modal);    fo_layout("aansluitingen");
+    extern int  screen_meteradapters_sim_flow(void);
+    extern void screen_meteradapters_sim_back(void);
+    pump(20);
+    fo_check(!lv_obj_has_flag(settings_conn_sim_obj(10), LV_OBJ_FLAG_HIDDEN), "Aansluitingen: no meter adapter: the window says so", v);
+    lv_obj_t * win = cur_modal, * before = lv_scr_act();
+    lv_event_send(settings_conn_sim_obj(11), LV_EVENT_CLICKED, NULL); pump(5);
+    fo_check(lv_scr_act() != before && screen_meteradapters_sim_flow() != 0 && win && lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN),
+             "Aansluitingen: Adapter resetten shows its popup at once, the window steps aside", v);
+    screen_meteradapters_sim_back(); pump(10);
+    fo_check(lv_scr_act() == before && win && lv_obj_is_valid(win) && !lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN),
+             "Aansluitingen: Terug in the popup comes back to the window", v);
+    screen_settings_close_modals(); pump(10);
+    toon_state.boiler_type = keep_ot;
+}
+
+/* A stand-in hcb_netcon config for the wifi share tests: in the run's own data folder, so the NL and EN formstest that CI
+ * runs side by side (scripts/ci_par.sh) do not write the same file. Before, both used /tmp/ft_wifiqr_netcon*.xml and one
+ * run could read the other's file ("guest chosen but not set up: the QR code of the own network is shown" then failed). */
+static const char * fo_netcon_path(const char * name) {
+    static char p[2][320];
+    static int k;
+    const char * d = getenv("TOONUI_DATA_DIR");
+    k ^= 1;
+    snprintf(p[k], sizeof p[k], "%s/%s", d && d[0] ? d : "/tmp", name);
+    return p[k];
+}
 static int sim_formstest(const char * dir) {
     ui_init();
     pump(60);
@@ -3851,9 +4102,10 @@ static int sim_formstest(const char * dir) {
     /* the guest network chosen but not set up (as on a Toon that had it once): the own network is shown, not "no network" */
     snprintf(settings.wifiqr_ssid, sizeof settings.wifiqr_ssid, "%s", "");
     settings.wifiqr_mode = 1;
-    setenv("WIFIQR_NETCON", "/tmp/ft_wifiqr_netcon2.xml", 1);
+    const char * netcon2 = fo_netcon_path("ft_wifiqr_netcon2.xml");
+    setenv("WIFIQR_NETCON", netcon2, 1);
     {
-        FILE * nf = fopen("/tmp/ft_wifiqr_netcon2.xml", "w");
+        FILE * nf = fopen(netcon2, "w");
         if (nf) { fputs("<Config><interfaceSettings><wifi_essid>smartsmart</wifi_essid><wifi_auth>WPA2-PSK</wifi_auth><wifi_key>k</wifi_key></interfaceSettings></Config>", nf); fclose(nf); }
     }
     wq_show_big(); pump(10);
@@ -3867,13 +4119,14 @@ static int sim_formstest(const char * dir) {
 
     /* the test with connecting: the Toon goes to the guest network and back (own network from a stand-in hcb_netcon config) */
     {
-        FILE * nf = fopen("/tmp/ft_wifiqr_netcon.xml", "w");
+        const char * netcon = fo_netcon_path("ft_wifiqr_netcon.xml");
+        FILE * nf = fopen(netcon, "w");
         if (nf) {
             fputs("<Config><interfaceSettings><iface>wlan0</iface><wifi_essid>Huis-5G</wifi_essid><wifi_enc>autodetect</wifi_enc>"
                   "<wifi_auth>WPA2-PSK</wifi_auth><wifi_key>thuis1234</wifi_key><wifi_bssid>BA:8B:A9:28:97:3E</wifi_bssid></interfaceSettings></Config>", nf);
             fclose(nf);
         }
-        setenv("WIFIQR_NETCON", "/tmp/ft_wifiqr_netcon.xml", 1);
+        setenv("WIFIQR_NETCON", netcon, 1);
         settings.wifiqr_ssid[0] = 0;
         fo_open(open_wifiqr_cb);
         settings_wifiguest_sim_open_pick(); pump(5); settings_wifiguest_sim_pick(0); pump(10);
@@ -3952,6 +4205,37 @@ static int sim_formstest(const char * dir) {
         if (card) lv_event_send(lv_obj_get_child(card, (int32_t)lv_obj_get_child_cnt(card) - 2), LV_EVENT_CLICKED, NULL);   /* the stay button */
         pump(10);
         fo_check(lv_obj_get_child_cnt(cur_modal) == n0, "the stay button closes the question", "formgrid");
+    }
+    {   /* the explaining popup: terms at the left (a hanging indent), the closing text, a stay and a red button, 700 x 330 */
+        uint32_t n0 = lv_obj_get_child_cnt(cur_modal);
+        lv_obj_t * bd = ui_form_gallery_terms(); pump(5);
+        fo_check(bd && lv_obj_get_parent(bd) == cur_modal && lv_obj_get_child_cnt(cur_modal) == n0 + 1, "the explaining popup opens on the window", "formgrid");
+        lv_obj_t * dlg = bd ? lv_obj_get_child(bd, 0) : NULL;
+        lv_area_t a; if (dlg) lv_obj_get_coords(dlg, &a);
+        fo_check(dlg && abs((a.x2 - a.x1 + 1) - SX(700)) <= 1 && abs((a.y2 - a.y1 + 1) - SY(330)) <= 1, "the explaining popup is 700 x 330", "formgrid");
+        char w[160]; int bad = dlg ? sim_overlaps(dlg, w, sizeof w) : 1;
+        fo_check(bad == 0, "the explaining popup: no button over text", "formgrid");
+        uint32_t nc = dlg ? lv_obj_get_child_cnt(dlg) : 0;
+        fo_check(nc >= 8, "the explaining popup: title, two terms with their text, the closing text and two buttons", "formgrid");
+        if (nc >= 2) lv_event_send(lv_obj_get_child(dlg, nc - 2), LV_EVENT_CLICKED, NULL);   /* the stay button */
+        pump(10);
+        fo_check(lv_obj_get_child_cnt(cur_modal) == n0, "the stay button closes the explaining popup", "formgrid");
+        /* the big stepper: a minus below zero, a plus above zero, none at zero; the buttons are the big height */
+        ui_form_t sf = ui_form_begin(lv_obj_get_child(cur_modal, 0), 4, 2000, 300);
+        lv_obj_t * st = ui_form_stepper_big(&sf, 1, NULL, -60, 60, 0, 0, "+%d.%d\xc2\xb0", NULL, NULL);
+        ui_form_stepper_cfg(st, 1, 1);
+        lv_obj_t * vb = lv_obj_get_child(st, lv_obj_get_child_cnt(st) - 1);
+        lv_obj_t * vl = vb ? lv_obj_get_child(vb, 0) : NULL;
+        pump(2);
+        fo_check(vl && !strcmp(lv_label_get_text(vl), "0.0\xc2\xb0"), "big stepper: zero shows 0.0 without a sign", "formgrid");
+        ui_form_stepper_step(st, 1); ui_form_stepper_step(st, 1); ui_form_stepper_step(st, 1);
+        fo_check(vl && !strcmp(lv_label_get_text(vl), "+0.3\xc2\xb0"), "big stepper: above zero a plus", "formgrid");
+        for (int i = 0; i < 5; i++) ui_form_stepper_step(st, -1);
+        fo_check(vl && !strcmp(lv_label_get_text(vl), "-0.2\xc2\xb0") && ui_form_stepper_get(st) == -2, "big stepper: below zero a minus (-0.2)", "formgrid");
+        lv_obj_t * b0 = lv_obj_get_child(st, 0);
+        lv_area_t ba; if (b0) lv_obj_get_coords(b0, &ba);
+        fo_check(b0 && (ba.y2 - ba.y1 + 1) >= SY(UI_FORM_STEPPER_BIG_H) - 1, "big stepper: the buttons are the big height", "formgrid");
+        lv_obj_del(st);
     }
 
     /* ---- Integraties: one energy source, one water meter, the lists of meters and sockets ---- */
@@ -4675,46 +4959,7 @@ static int sim_formstest(const char * dir) {
     /* ---- the other ui_form windows: layout only ---- */
     fo_open(open_domoticz);            fo_layout("domoticz");
     fo_open(open_mqtt_modal);          fo_layout("mqtt");
-    fo_open(open_otbridge_modal);      fo_layout("otbridge");
-    {   /* Aansluitingen, tab Keteladapter: the check runs by itself, Toepassen only after a change that can work */
-        extern lv_obj_t * settings_conn_sim_obj(int which);
-        extern void settings_conn_sim_tab(int i);
-        lv_obj_t * ch = settings_conn_sim_obj(0), * ap = settings_conn_sim_obj(5);
-        pump(20);
-        fo_check(ui_form_check_get(settings_conn_sim_obj(1), 0) == UI_CHECK_OK,
-                 "connections: the Toon-keteladapter check ran by itself and is green", "otbridge");
-        fo_check(ui_form_is_off(ap), "connections: Toepassen is off while nothing changed", "otbridge");
-        ui_form_modes_set(ch, 1); lv_event_send(ch, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
-        fo_check(lv_obj_has_flag(settings_conn_sim_obj(7), LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(settings_conn_sim_obj(8), LV_OBJ_FLAG_HIDDEN),
-                 "connections: OTGW-kastje shows the OTGW blocks, not the Toon-keteladapter block", "otbridge");
-        fo_check(ui_form_is_off(ap), "connections: OTGW without an address: Toepassen stays off", "otbridge");
-        lv_textarea_set_text(settings_conn_sim_obj(3), "192.168.1.20");   /* sends VALUE_CHANGED: the check follows in 1.5 s */
-        pump(10);
-        fo_check(ui_form_check_get(settings_conn_sim_obj(2), 0) == UI_CHECK_WARN, "connections: right after typing: not checked yet", "otbridge");
-        for (int i = 0; i < 40 && ui_form_check_get(settings_conn_sim_obj(2), 0) != UI_CHECK_BAD; i++) pump(10);
-        fo_check(ui_form_check_get(settings_conn_sim_obj(2), 0) == UI_CHECK_BAD, "connections: 1.5 s after typing the box is checked (no box here: red)", "otbridge");
-        fo_check(ui_form_is_off(ap) && lv_label_get_text(settings_conn_sim_obj(6))[0],
-                 "connections: the box does not answer: Toepassen stays off and the message says why", "otbridge");
-        fo_layout("otbridge, OTGW");
-        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_otbridge_otgw.ppm", dir); dump_ppm(p); }
-        ui_form_modes_set(ch, 0); lv_event_send(ch, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
-        fo_check(ui_form_is_off(ap), "connections: back to the running mode: Toepassen off again", "otbridge");
-        settings_conn_sim_tab(0); pump(10);
-        fo_check(!lv_obj_has_flag(settings_conn_sim_obj(10), LV_OBJ_FLAG_HIDDEN), "connections: no meter adapter: the tab says so", "otbridge");
-        fo_layout("otbridge, meter adapter");
-        {   /* "Adapter resetten" opens its popup at once, in view (not under the window), and Terug comes back */
-            extern int  screen_meteradapters_sim_flow(void);
-            extern void screen_meteradapters_sim_back(void);
-            lv_obj_t * win = cur_modal, * before = lv_scr_act();
-            lv_event_send(settings_conn_sim_obj(11), LV_EVENT_CLICKED, NULL); pump(5);
-            fo_check(lv_scr_act() != before && screen_meteradapters_sim_flow() != 0 && win && lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN),
-                     "connections: Adapter resetten shows its popup at once, the window steps aside", "otbridge");
-            screen_meteradapters_sim_back(); pump(10);
-            fo_check(lv_scr_act() == before && win && lv_obj_is_valid(win) && !lv_obj_has_flag(win, LV_OBJ_FLAG_HIDDEN),
-                     "connections: Terug in the popup comes back to the window", "otbridge");
-        }
-        settings.otgw_host[0] = 0;
-    }
+    ketel_checks(dir);                 /* the window Ketel (3 tabs) and Aansluitingen (the meter adapters) */
     screen_settings_close_modals(); pump(10);
     fo_open(open_boiler_remote_modal); fo_layout("boiler");
     if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_boiler_room.ppm", dir); dump_ppm(p); }
@@ -4843,9 +5088,9 @@ static int sim_formstest(const char * dir) {
 
     /* ---- the other settings windows: no text cut off with dots ---- */
     static void (* const sweep[])(lv_event_t *) = { open_pin_settings_modal, open_anim_modal, open_calendar_modal, open_waste_modal,
-        open_heating_modal, open_integrations_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
+        open_ketel_modal, open_integrations_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
         open_display_modal, open_homey, open_client_modal };
-    static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "heating", "integrations", "news", "telegram",
+    static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "ketel", "integrations", "news", "telegram",
         "tile slots", "vnc", "display", "homey", "client" };
     for (size_t k = 0; k < sizeof sweep / sizeof *sweep; k++) { fo_open(sweep[k]); fo_cut_check(sweep_name[k]); }
     screen_settings_close_modals();
@@ -5323,8 +5568,7 @@ static int sim_closetest(const char * only) {
 static const struct { const char * name; const char * why; } k_scroll_ok[] = {
     { "win_formgrid",  "the gallery shows every part, longer than a screen" },
     { "win_web",       "the Toon API block is below the fold" },
-    { "win_otbridge",  "Aansluitingen, tab Keteladapter: the mode, the checks, Toepassen" },
-    { "win_connections", "Aansluitingen, tab Meteradapter: a row per adapter" },
+    { "win_connections", "Aansluitingen: a row per adapter" },
     /* not rebuilt on ui_form yet (docs/ui-polish/SETTINGS-PLAN.md steps 4 and 5): off this list when rebuilt */
     { "win_weather",      "not rebuilt yet (step 5)" },
     { "win_mqtt",         "the topic switches run below the fold; to fit in a later step" },

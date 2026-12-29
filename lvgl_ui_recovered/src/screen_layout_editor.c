@@ -1126,7 +1126,7 @@ static void show_close_popup(void) {
 /* The X of the page: close at once when nothing changed, else ask. */
 static int on_page_close(void * ud) {
     (void)ud;
-    if (close_modal) return 1;
+    if (close_modal) { on_cancel(NULL); return 1; }   /* a second X while the question is up closes: "Behoud oude indeling" (STYLEGUIDE 9.5) */
     if (!any_changed()) { on_cancel(NULL); return 1; }
     show_close_popup();
     return 1;
