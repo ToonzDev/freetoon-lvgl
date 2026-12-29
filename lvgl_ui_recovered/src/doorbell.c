@@ -1,5 +1,5 @@
-/* See doorbell.h. The snapshot JPEG is fetched by homeassistant.c into
- * DOORBELL_SNAP_PATH; here we render it on lv_layer_sys() so it appears over
+/* See doorbell.h. The snapshot JPEG is fetched by camera.c into
+ * camera_frame_path(); here we render it on lv_layer_sys() so it appears over
  * any screen, and tear it down on tap or after a timeout.
  *
  * HA / Frigate camera snapshots are full-resolution JPEGs (e.g. 1920x1080).
@@ -18,6 +18,7 @@
 #include "doorbell.h"
 #include "i18n.h"
 #include "homeassistant.h"
+#include "camera.h"
 #include "settings.h"
 #include "backlight.h"
 #include "screens.h"
@@ -32,7 +33,7 @@ static lv_timer_t * dismiss_timer = NULL;
 static lv_color_t * cur_px = NULL;    /* buffer currently shown by the canvas */
 static lv_obj_t *   err_label = NULL;   /* "connecting" text until the first frame decodes */
 
-/* ---- TJpgDec glue: decode DOORBELL_SNAP_PATH at a screen-fitting scale ---- */
+/* ---- TJpgDec glue: decode camera_frame_path() at a screen-fitting scale ---- */
 typedef struct { FILE * fp; lv_color_t * out; int ow; int oh; } jdev_t;
 
 static size_t jd_in(JDEC * jd, uint8_t * buf, size_t n) {
@@ -60,7 +61,7 @@ static lv_color_t * decode_snapshot(int * ow, int * oh) {
     static uint8_t work[4096];
     JDEC jd;
     jdev_t dev = { 0 };
-    dev.fp = fopen(DOORBELL_SNAP_PATH, "rb");
+    dev.fp = fopen(camera_frame_path(), "rb");
     if (!dev.fp) return NULL;
     if (jd_prepare(&jd, jd_in, work, sizeof(work), &dev) != JDR_OK) { fclose(dev.fp); return NULL; }
     lv_coord_t sw = lv_disp_get_hor_res(NULL), sh = lv_disp_get_ver_res(NULL);
@@ -162,7 +163,12 @@ static void show_overlay(void) {
     lv_obj_set_style_bg_opa(lbl, LV_OPA_50, 0);
     lv_obj_set_style_pad_all(lbl, 8, 0);
     lv_obj_set_style_radius(lbl, 8, 0);
-    lv_label_set_text(lbl, tr(LV_SYMBOL_BELL "  Deurbel - tik om te sluiten", LV_SYMBOL_BELL "  Doorbell - tap to dismiss"));
+    if (camera_live_rang()) lv_label_set_text(lbl, tr(LV_SYMBOL_BELL "  Deurbel - tik om te sluiten", LV_SYMBOL_BELL "  Doorbell - tap to dismiss"));
+    else {                              /* opened by hand: which camera it is */
+        char name[32];
+        lv_label_set_text_fmt(lbl, tr(LV_SYMBOL_VIDEO "  %s - tik om te sluiten", LV_SYMBOL_VIDEO "  %s - tap to dismiss"),
+                              cam_title(camera_live(), name, sizeof name));
+    }
     lv_obj_align(lbl, LV_ALIGN_TOP_MID, 0, 12);
 
     /* Ask the poll thread to stream fresh frames while we're up. */

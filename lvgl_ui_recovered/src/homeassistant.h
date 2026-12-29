@@ -32,11 +32,11 @@ typedef struct {
     volatile float lat_a, lon_a;
     volatile float lat_b, lon_b;
     volatile float lat_c, lon_c;
-    /* Doorbell — doorbell_seq is bumped once when the trigger goes off->on
-     * (opens the overlay). While the overlay is up the UI sets doorbell_live=1,
-     * which makes the poll thread re-fetch the camera snapshot ~1x/s and bump
-     * doorbell_frame; the UI redraws the canvas on each new frame for near-live
-     * footage. The UI clears doorbell_live when the overlay closes. */
+    /* A camera full screen (camera.c, doorbell.c): doorbell_seq is bumped by a
+     * ring and by a tap on a Camera tile (opens the overlay). While the overlay
+     * is up the UI sets doorbell_live=1, which makes camera.c's worker fetch
+     * frames and bump doorbell_frame; the UI redraws the canvas on each new
+     * frame. The UI clears doorbell_live when the overlay closes. */
     volatile int   doorbell_seq;
     volatile int   doorbell_frame;
     volatile int   doorbell_live;
@@ -65,9 +65,7 @@ typedef struct {
     volatile int    have_elec_t1, have_elec_t2;
 } ha_state_t;
 
-/* Where poll_doorbell() writes the fetched JPEG (LVGL stdio drive 'S'). */
-#define DOORBELL_SNAP_PATH "/tmp/toonui_doorbell.jpg"
-#define DOORBELL_SNAP_LV   "S:" DOORBELL_SNAP_PATH
+/* Where camera.c writes the frame for the overlay (LVGL stdio drive 'S'). */
 
 extern ha_state_t ha_state;
 
@@ -149,10 +147,9 @@ void ha_device_toggle_async(int type, const char * entity_id);      /* light/swi
 void ha_device_set_on_async(int type, const char * entity_id, int on); /* light/switch: turn_on / turn_off */
 void ha_device_cover_async(const char * entity_id, const char * cmd); /* "open"/"stop"/"close" */
 void ha_device_run_async(int type, const char * entity_id);          /* script/scene */
-/* Start the doorbell frame worker (also without Home Assistant, with only a
- * camera URL). Safe to call more than once. */
-void doorbell_worker_start(void);
-void ha_doorbell_open(void);   /* Camera tile: start the stream (doorbell_start), open the doorbell overlay */
+/* For the cameras (camera.c): run an entity once (async), and fetch a camera's picture (blocks, see the .c). */
+void ha_run_entity(const char * entity_id);
+int  ha_camera_picture(const char * entity, int w, int h, const char * path);
 
 /* List editing for the settings device manager (each persists ha_devices.conf).
  * ha_device_add returns the new index, or -1 if rejected (list full / unsafe

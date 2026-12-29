@@ -1336,3 +1336,23 @@
 - **Also changed**: Instellingen > Meldingen was full, so the text about info / normal / urgent moved to a popup behind the button "Soorten melding", and the header switch is called "Van buiten"; at Elektriciteit only the rate of electricity is shown (as Gas did already with its own); in Berichten a message of two lines fits on a Toon 1.
 - Tests: `make test-nightuse`, `make test-stats-night` (and with ThreadSanitizer), `night-test` (real taps).
 - **Status**: done, in 1.0.51.
+
+### 154. Cameras: the picture on the tile, and up to four of them
+- **Request** (forum, 2026-12-29): the Camera tile only had an icon, and there was one camera. ReToon shows the picture on its tile.
+- **Built**: four cameras (`camera.h`). Camera 1 is the doorbell's, with the settings it always had (`doorbell_camera`, `doorbell_stream_url`, `doorbell_start`); cameras 2 to 4 have their own (`cam_entity_2`, `cam_url_2`, `cam_start_2` ...). Each has a name and its own tile (LT_CAMERA, LT_CAMERA2..4), on any of the three pages. Window Instellingen > Smart home > Camera's (`settings_camera.c`); in the Home Assistant window only what rings the doorbell is left.
+- **The picture** (`tile_camera.c`): one thread fetches for all tiles, one after another, every 5 s to 1 minute (`cam_tile_secs_N`, 0 = only the icon). Only while the tile is on show: not on a dimmed screen, on another page or under another screen. A picture that took long to make is followed by a pause of three times that, so a Toon 1 keeps time for the rest (measured there: 0.4 to 0.6 s for a drawn 1280x720 JPEG).
+- **Small pictures**: go2rtc gets `w=` and Home Assistant `width=`; what is still too large is halved by the JPEG decoder and then averaged (`cam_pic.c`, no floats). It fills the tile when that cuts off at most a third, else it is shown whole (an upright doorbell picture in a wide tile).
+- **Cameras that stream on request** (Eufy with go2rtc: an empty answer until an automation in Home Assistant has started it): with "Ook starten voor de tegel" (`cam_tile_start_N`, off by default because of batteries) the tile starts it when there is no picture, once a minute at most.
+- **An old picture does not pass for a new one**: older than a minute it shows its time in yellow, after an hour the icon returns. With go2rtc there is no fall-back to Home Assistant's picture (for a Eufy that is the last ring). The full-screen view no longer starts with the last frame of an earlier time.
+- **Not in the browser version**: there the tiles show the icon; the addresses of the cameras stay on the Toon.
+- **Known limits**: baseline JPEG only (the decoder in LVGL), no video on the tile.
+- Tests: `make test-camera` (addresses, streams, scaling, damaged files, both colour depths), `scripts/camera_tile_test.sh` (tiles, window, full screen, with a fake go2rtc and Home Assistant).
+- **Status**: built, to be tried with a real camera.
+
+### 155. More home screens: every tile on every page, and quick switching between saved layouts
+- **Request** (a user, 2026-12-29): more "homescreens"; pages 2 and 3 only take a few of the tiles of page 1. Idea of the maintainer: save several layout files and switch between them quickly.
+- **What there is**: saved layouts exist (the button Indelingen in the layout editor, `layout_load_named()`, `settings.active_layout`), but only there. Pages 2 and 3 take Integratie, Neerslag, Energiestroom and the cameras (`layout_type_fits_page()`).
+- **Proposal, step 1**: every tile on every page, and pages 4 and 5 (`LAYOUT_PAGES`). The tiles are built on the screen of page 1; Energiestroom and the cameras are then moved onto the overlay of their page (`lv_obj_set_parent`, screen_home.c). Do that for all of them, with an overlay for page 1 too: then `home_show_page()` shows one page and hides the others, instead of the block per tile it has now. Each tile exists once (one set of pointers per tile); the same tile on two pages is a job of its own.
+- **Step 2**: quick switching between saved layouts, for example by holding the page dots; later perhaps by itself (Weg, Slapen, a time, Home Assistant). A switch builds the home screen again. What an Integratie tile shows is in the settings, not in the layout file: decide whether it goes along.
+- **To check first**: the memory and the time the home screen takes with five full pages on a Toon 1; tiles that refresh while their page is hidden; the page 1 parts that are no tile (gear, envelope, update banner); the web version; Tegelinhoud (`tm_tab`) and the editor's tabs with five pages.
+- **Status**: open, not started.

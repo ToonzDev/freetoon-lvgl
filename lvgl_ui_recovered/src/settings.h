@@ -490,7 +490,7 @@ typedef struct {
      * in Domoticz's own lists but used on a room plan), shown without the
      * '$'. 0/1, default 0. */
     int  domoticz_show_hidden;
-    /* Camera tile (LT_CAMERA): opens the doorbell overlay by hand. First
+    /* Camera 1: opens the doorbell overlay by hand (its tile, LT_CAMERA). First
      * this HA entity is run to start the camera's stream (a Eufy doorbell
      * only streams when asked): automation.* is triggered, script.* /
      * scene.* turned on, button.* pressed. "" = only open the overlay. */
@@ -659,6 +659,15 @@ typedef struct {
     int  night_check;
     int  night_told_day;
     int  night_told_w;
+
+    /* The cameras (camera.h, BACKLOG 154). Camera 1 is the doorbell's: doorbell_camera, doorbell_stream_url and
+     * doorbell_start above; [k - 1] here is camera k + 1. cam_tile_*[k]: the picture on its home tile. */
+    char cam_name[4][24];
+    char cam_entity[3][64];
+    char cam_url[3][256];
+    char cam_start[3][64];
+    int  cam_tile_secs[4];      /* a new picture every so many seconds while the tile is on show; 0 = only the icon */
+    int  cam_tile_start[4];     /* 1 = also run the start entity for the tile (not for a camera on a battery) */
 } settings_t;
 
 #define FORECAST_AUTO   0

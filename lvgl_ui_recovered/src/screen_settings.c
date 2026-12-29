@@ -753,6 +753,9 @@ static void fill_group(int g) {
         sec("Protocollen & sensoren", "Protocols & sensors");
         tile_st("MQTT",                         tr("broker + topics", "broker + topics"),                  open_mqtt_modal, settings.mqtt_enabled ? 1 : 0);
         tile("Z-Wave",                       tr("stekkers en meteradapter", "plugs and meter adapter"),            open_zwave);
+#ifndef WASM_BUILD   /* the cameras' addresses stay on the Toon */
+        tile(tr("Camera's", "Cameras"),      tr("tot 4 camera's", "up to 4 cameras"),                      open_cameras_modal);
+#endif
         if (blesens_available())     /* ReToon on a Toon 2: the combo chip's Bluetooth */
             tile(tr("Bluetooth-sensoren", "Bluetooth sensors"), tr("temperatuur & knoppen", "temperature & buttons"), open_ble);
         tile(tr("Integraties", "Integrations"), tr("water, zon, stekkers", "water, solar, sockets"), open_integrations_modal);
@@ -989,6 +992,7 @@ void screen_settings_sim_modal(const char * which) {
     }
     else if (!strcmp(which, "wifiqr"))  screen_settings_open_wifiqr_modal();
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);
+    else if (!strcmp(which, "cameras")) open_cameras_modal(NULL);
     else if (!strcmp(which, "integrations")) open_integrations_modal(NULL);
     else if (!strcmp(which, "notify"))  open_notify_modal(NULL);
     else if (!strcmp(which, "sound"))   open_sound_modal(NULL);

@@ -17,6 +17,7 @@
 #include "lvgl/lvgl.h"
 #include "screens.h"
 #include "display.h"   /* SF()/SX()/SY() scaling for Toon 1 */
+#include "camera.h"
 #include "layout.h"
 #include "tile_rot.h"
 #include "tile_slots.h"   /* TILE_SLOT_P1_N */
@@ -168,18 +169,19 @@ static lv_obj_t * name_modal;                /* keyboard modal for "Opslaan alsâ
 static lv_obj_t * name_ta;                   /* its text area */
 
 /* Tile types offerable in the insert palette, per page. Pages 2 and 3 only render
- * integration slots, the rain tile and Energiestroom (layout_type_fits_page):
+ * integration slots, the rain tile, Energiestroom and the cameras (layout_type_fits_page):
  * offering e.g. the news ticker there put it on page 1, over the page-1 tiles. */
 static const int PALETTE[] = {
     LT_CLOCK, LT_THERMOSTAT, LT_FORECAST, LT_RAINFALL, LT_NEWS_TICKER, LT_NEWS_SUMMARY, LT_CALENDAR,
     LT_ENERGY, LT_WATER, LT_VENT, LT_FAMILY, LT_WASTE, LT_LIGHTS, LT_SONOS, LT_SMARTPLUG,
     LT_CLOCKSTUDIO, LT_HOMEY_FLOWS, LT_THERMO_DIAL, LT_WIFIQR, LT_WEATHER_NOW, LT_RADAR, LT_CAMERA, LT_PINNED, LT_ENERGYFLOW, LT_SLOT,
+    LT_CAMERA2, LT_CAMERA3, LT_CAMERA4,
 #ifndef TOON1
     LT_CLIMATE,     /* Toon 1 has no humidity / air-quality sensor */
 #endif
 };
 #define N_PALETTE ((int)(sizeof PALETTE / sizeof PALETTE[0]))
-static const int PALETTE_P2[] = { LT_SLOT, LT_RAINFALL, LT_ENERGYFLOW };
+static const int PALETTE_P2[] = { LT_SLOT, LT_RAINFALL, LT_ENERGYFLOW, LT_CAMERA, LT_CAMERA2, LT_CAMERA3, LT_CAMERA4 };
 #define N_PALETTE_P2 ((int)(sizeof PALETTE_P2 / sizeof PALETTE_P2[0]))
 
 static const uint32_t TYPE_COL[LT_COUNT] = {
@@ -189,6 +191,7 @@ static const uint32_t TYPE_COL[LT_COUNT] = {
     [LT_WASTE]=0x88dd66, [LT_LIGHTS]=UI_TILE_LIGHTS, [LT_SLOT]=0x778899,
     [LT_SONOS]=0x2077a0, [LT_SMARTPLUG]=0x3fbf7f, [LT_CLIMATE]=0x4fb3a9, [LT_CLOCKSTUDIO]=0x5577cc,
     [LT_HOMEY_FLOWS]=UI_TILE_FLOWS, [LT_THERMO_DIAL]=0x3b6fb0, [LT_WIFIQR]=0x2f8f6f, [LT_RADAR]=0x3a77aa, [LT_CAMERA]=0x7a5c9e,
+    [LT_CAMERA2]=0x7a5c9e, [LT_CAMERA3]=0x7a5c9e, [LT_CAMERA4]=0x7a5c9e,
     [LT_WEATHER_NOW]=0x4488aa, [LT_PINNED]=0x4a6fa5, [LT_ENERGYFLOW]=0xc9a227,
 };
 
@@ -554,6 +557,10 @@ static void populate_types(void) {
             else if (edit.tiles[k].page == edit_page) hidden_on_page = 1;
         }
         if (visible_any && type != LT_SLOT) continue;
+        int cam = cam_of_tile(type);         /* camera 2..4: the ones in use, and the next one */
+#ifndef WASM_BUILD                       /* the browser does not know the camera settings: it offers all four */
+        if (cam > 0 && !cam_configured(cam) && !cam_configured(cam - 1)) continue;
+#endif
         if (type == LT_SLOT && slots_here >= slots_max) continue;   /* home 4, pages 2 and 3 12 each */
 
         int mw, mh; layout_type_min(type, &mw, &mh);

@@ -278,10 +278,7 @@ static lv_obj_t * ta_blinds_entity      = NULL;
 static lv_obj_t * ta_blinds_bat_a       = NULL;
 static lv_obj_t * ta_blinds_bat_b       = NULL;
 static lv_obj_t * ta_doorbell_entity    = NULL;
-static lv_obj_t * ta_doorbell_camera    = NULL;
 static lv_obj_t * ta_doorbell_seconds   = NULL;
-static lv_obj_t * ta_doorbell_stream    = NULL;
-static lv_obj_t * ta_doorbell_start     = NULL;   /* Camera tile: HA entity to start the stream */
 static lv_obj_t * ta_life360_a_entity   = NULL;
 static lv_obj_t * ta_life360_a_name     = NULL;
 static lv_obj_t * ta_life360_b_entity   = NULL;
@@ -324,7 +321,7 @@ static struct ha_browse_ctx * ha_ctx_new(const char * domain) {
     if (ctx) { ctx->ta = NULL; snprintf(ctx->domain, sizeof(ctx->domain), "%s", domain); }
     return ctx;
 }
-static lv_obj_t * ha_entity_field(ui_form_t * f, int span, const char * label, const char * domain,
+lv_obj_t * ha_entity_field(struct ui_form * f, int span, const char * label, const char * domain,
                                   const char * value, const char * placeholder) {
     struct ha_browse_ctx * ctx = ha_ctx_new(domain);
     lv_obj_t * btn = NULL;
@@ -371,9 +368,6 @@ static void on_ha_entities_save(lv_event_t * e) {
     SAVE_TA(ta_blinds_bat_a,       settings.blinds_bat_a);
     SAVE_TA(ta_blinds_bat_b,       settings.blinds_bat_b);
     SAVE_TA(ta_doorbell_entity,    settings.doorbell_entity);
-    SAVE_TA(ta_doorbell_camera,    settings.doorbell_camera);
-    SAVE_TA(ta_doorbell_stream,    settings.doorbell_stream_url);
-    SAVE_TA(ta_doorbell_start,     settings.doorbell_start);
     SAVE_TA(ta_life360_a_entity,   settings.life360_a_entity);
     SAVE_TA(ta_life360_a_name,     settings.life360_a_name);
     SAVE_TA(ta_life360_b_entity,   settings.life360_b_entity);
@@ -498,19 +492,17 @@ void open_ha_entities_modal(lv_event_t * e) {
         ui_form_cols(&f, 2);
         ui_form_t g1 = ui_form_group_begin(&f, 1, tr("DEURBEL", "DOORBELL"));
         ta_doorbell_entity = ha_entity_field(&g1, 1, tr("Trigger-entiteit", "Trigger entity"), "binary_sensor", settings.doorbell_entity, "binary_sensor.deurbel");
-        ta_doorbell_camera = ha_entity_field(&g1, 1, tr("Camera-entiteit", "Camera entity"), "camera", settings.doorbell_camera, "camera.voordeur");
-        ui_form_note(&g1, tr("Wat de deurbel laat afgaan en welke camera je ziet.", "What rings the doorbell and which camera you see."));
-        ui_form_group_end(&g1);
-        ui_form_t g2 = ui_form_group_begin(&f, 1, tr("CAMERA", "CAMERA"));
-        ta_doorbell_stream = ui_form_field(&g2, 1, tr("Camera-URL (MJPEG of JPEG)", "Camera URL (MJPEG or JPEG)"), 0);
-        lv_textarea_set_placeholder_text(ta_doorbell_stream, tr("http://.../stream.mjpeg of .../current.cgi", "http://.../stream.mjpeg or .../current.cgi"));
-        lv_textarea_set_text(ta_doorbell_stream, settings.doorbell_stream_url);
-        /* Camera tile: the HA automation / script / button that starts the stream before the overlay
-         * opens (a Eufy camera streams on request) */
-        ta_doorbell_start = ha_entity_field(&g2, 1, tr("Start bij openen", "Start on open"), "automation", settings.doorbell_start, "automation.doorbell_start_p2p_stream");
-        ta_doorbell_seconds = ui_form_field(&g2, 1, tr("Seconden (3-300)", "Seconds (3-300)"), 220);
+        ta_doorbell_seconds = ui_form_field(&g1, 1, tr("Seconden (3-300)", "Seconds (3-300)"), 220);
         { char sec_str[8]; snprintf(sec_str, sizeof sec_str, "%d", settings.doorbell_seconds); lv_textarea_set_text(ta_doorbell_seconds, sec_str); }
         ta_make_numeric(ta_doorbell_seconds);
+        ui_form_note(&g1, tr("Wat de deurbel laat afgaan, en hoe lang je het beeld ziet.", "What rings the doorbell, and how long you see the picture."));
+        ui_form_group_end(&g1);
+        ui_form_t g2 = ui_form_group_begin(&f, 1, tr("CAMERA", "CAMERA"));
+        ui_form_note(&g2, tr("De deurbel laat camera 1 zien.", "The doorbell shows camera 1."));
+#ifndef WASM_BUILD                       /* the cameras' addresses stay on the Toon */
+        ui_form_btn_t cb[1] = { { tr("Camera's instellen...", "Set up cameras..."), 280, open_cameras_modal, NULL, 0 } };
+        ui_form_buttons_left(&g2, cb, 1, NULL);
+#endif
         ui_form_group_end(&g2);
         ui_form_end(&f);
     }

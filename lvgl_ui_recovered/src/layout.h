@@ -46,9 +46,12 @@ typedef enum {
     LT_WIFIQR,          /* QR code of a (guest) WiFi network (tile_wifiqr.c) */
     LT_WEATHER_NOW,     /* "Weer nu": outside temperature + weather icon (as DB_WEATHER on the dim screen) */
     LT_RADAR,           /* Buienradar radar map, still or animated (radar_view.c) */
-    LT_CAMERA,          /* doorbell camera: tap = start the stream + the doorbell overlay */
+    LT_CAMERA,          /* camera 1: its picture (tile_camera.c); a tap opens it full screen */
     LT_PINNED,          /* "Vastgepind": HA devices flagged Home, as the old layout's strips (tile_pinned.c) */
     LT_ENERGYFLOW,      /* "Energiestroom": sun, grid, gas and EV around the house, moving dots (tile_eflow.c) */
+    LT_CAMERA2,         /* cameras 2..4 (camera.h: cam_tile_type); camera 1, the doorbell's, is LT_CAMERA */
+    LT_CAMERA3,
+    LT_CAMERA4,
     LT_COUNT
 } layout_tile_type_t;
 

@@ -50,7 +50,7 @@ void video_install_button(lv_obj_t * parent, lv_obj_t * anchor, int gap) { (void
 #include "display.h"
 #include "settings.h"
 #include "fbdev.h"
-#include "homeassistant.h"   /* ha_doorbell_open() */
+#include "camera.h"          /* camera_open() */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -300,7 +300,7 @@ static int have_pipeline(void) { return access(VPU_STREAM_BIN, X_OK) == 0; }
 static void on_tile_tap(lv_event_t * e) {
     (void)e;
     if (have_pipeline()) video_open();
-    else                 ha_doorbell_open();   /* the same picture as when the doorbell rings, like the Camera tile */
+    else                 camera_open(0);       /* the same picture as when the doorbell rings, like the Camera tile */
 }
 
 int video_button_wanted(void)

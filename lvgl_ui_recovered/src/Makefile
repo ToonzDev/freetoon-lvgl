@@ -140,12 +140,12 @@ $(shell grep -q has_gct lvgl/src/extra/libs/gif/gifdec.c 2>/dev/null || (cd lvgl
 # Sources
 LVGL_SRC      := $(shell find lvgl/src -name '*.c')
 APP_SRC       := $(ENTRY) $(GLIBC_SRC) boxtalk.c ui_stack.c screen_home.c screen_home_stock.c screen_thermostat.c \
-                 screen_dim.c screen_settings.c settings_notify.c settings_telegram.c settings_ketel.c settings_calendar.c settings_integrations.c settings_integ.c settings_meters.c settings_tiles.c settings_uimode.c settings_devices.c settings_clients.c settings_news.c settings_anim.c settings_mqtt.c settings_access.c settings_vnc.c settings_waste.c settings_wifiguest.c waste_providers.c settings_display.c settings_heating.c screen_schedule.c \
+                 screen_dim.c screen_settings.c settings_notify.c settings_telegram.c settings_ketel.c settings_calendar.c settings_integrations.c settings_integ.c settings_camera.c settings_meters.c settings_tiles.c settings_uimode.c settings_devices.c settings_clients.c settings_news.c settings_anim.c settings_mqtt.c settings_access.c settings_vnc.c settings_waste.c settings_wifiguest.c waste_providers.c settings_display.c settings_heating.c screen_schedule.c \
                  screen_stats.c screen_forecast.c rain_graph.c stats_curve.c wxblock.c wxicon.c wastekind.c wasteicon.c screen_weather_hourly.c screen_weather14.c screen_inbox.c \
                  screen_heater_advanced.c screen_boiler.c screen_vacation.c thermo_ring.c \
                  screen_vent_remote.c screen_vent_advanced.c \
                  screen_lights.c screen_devices.c screen_marketplace.c screen_zwave.c screen_wifi.c wifi_eneco.c msgstore.c msg_eneco.c msg_local.c sensors.c zwave.c zwave_eneco.c zwave_own.c meteradapter_own.c thermostat.c setpoint_hold.c retoon_bridge.c retoon_hvac_ui.c retoon_wifi.c schedule_retoon.c \
-                 ketellog.c homey.c homey_parse.c screen_homey.c tile_lights.c screen_tile_lights.c tile_flows.c tile_dial.c tile_wifiqr.c tile_water.c tile_energy.c hourbars.c tile_family.c tile_vent.c tile_waste.c tile_climate.c tile_wxnow.c tile_eflow.c tile_smartplug.c tile_sonos.c tile_clock.c tile_news.c tile_pinned.c radar_view.c radar_player.c radar_math.c notify_ext.c backup.c sonos_say.c sound.c vent_homey.c logstamp.c switch_sched_core.c switch_schedule.c screen_switch_schedule.c boiler_remote.c minijson.c platform.c solar_app.c solar_acc.c solar_rrd.c day_totals.c app_settings.c screen_meteradapters.c ma_admin.c plugs.c screen_domoticz.c screen_hue.c screen_calendar.c screen_layout_editor.c layout_edit_ui.c screen_efanlamp.c \
+                 ketellog.c homey.c homey_parse.c screen_homey.c tile_lights.c screen_tile_lights.c tile_flows.c tile_dial.c tile_wifiqr.c tile_water.c tile_energy.c hourbars.c tile_family.c tile_vent.c tile_waste.c tile_climate.c tile_wxnow.c tile_eflow.c tile_camera.c cam_pic.c camera.c tile_smartplug.c tile_sonos.c tile_clock.c tile_news.c tile_pinned.c radar_view.c radar_player.c radar_math.c notify_ext.c backup.c sonos_say.c sound.c vent_homey.c logstamp.c switch_sched_core.c switch_schedule.c screen_switch_schedule.c boiler_remote.c minijson.c platform.c solar_app.c solar_acc.c solar_rrd.c day_totals.c app_settings.c screen_meteradapters.c ma_admin.c plugs.c screen_domoticz.c screen_hue.c screen_calendar.c screen_layout_editor.c layout_edit_ui.c screen_efanlamp.c \
                  screen_dim_layout_editor.c screen_dim_grid.c flame_anim.c thermo_quick.c \
                  screen_crypto_picker.c screen_crypto.c screen_ha_picker.c screen_ha_devices.c ui_page.c ui_state.c ui_form.c ui_thumbs.c hostparse.c layout_move.c \
                  screen_chart_24h.c screen_waste.c plugin_loader.c \
@@ -386,6 +386,17 @@ test-radar:
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
 	    -o ../build-test/radar_math_test ../tests/radar_math_test.c radar_math.c
 	../build-test/radar_math_test ../tests/fixtures
+
+# Host-side unit test for the cameras (BACKLOG 154): addresses, a JPEG in a stream, a picture made to fit a tile, in
+# the colour depth of both Toons. The pictures in the fixtures are drawn.
+.PHONY: test-camera
+test-camera:
+	@mkdir -p ../build-test
+	for d in "" "-DTOON1"; do \
+	    gcc -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined -fno-omit-frame-pointer $$d -DSIM -DLV_CONF_INCLUDE_SIMPLE -I. -Ilvgl \
+	        -o ../build-test/camera_test ../tests/camera_test.c cam_pic.c lvgl/src/extra/libs/sjpg/tjpgd.c -lm -lpthread && \
+	    ../build-test/camera_test ../tests/fixtures || exit 1; \
+	done
 
 # Host-side unit test for the solar accumulator (BACKLOG #60). Synthetic values.
 .PHONY: test-solar
@@ -729,4 +740,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-quby-otm test-otgw-api test-thermo-sunday test-waterpress test-preset-temps test-degday test-nightuse test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-quby-otm test-otgw-api test-thermo-sunday test-waterpress test-preset-temps test-degday test-nightuse test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

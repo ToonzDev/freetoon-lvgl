@@ -167,6 +167,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 | Klok Studio | Een analoge klok met een wijzerplaat naar keuze |
 | Homey flows | Knoppen die een Homey-flow starten |
 | WiFi QR | QR-code waarmee bezoek op je (gast)WiFi komt |
+| Camera, Camera 2, 3 en 4 | Het beeld van een camera, steeds ververst. Een tik toont hem op het hele scherm. Zie [Camera's](#cameras) |
 | Sonos | Bediening van een Sonos-speler (app uit de Marketplace) |
 | Integratie | Een vrij te koppelen tegel, zie [hoofdstuk 10](#10-integratie-tegels-en-de-marketplace) |
 
@@ -401,6 +402,31 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 
 ![Home Assistant](handleiding/30-inst-home-assistant.png)
 
+### Camera's
+
+Je kunt tot vier camera's op het scherm zetten. Elke camera heeft een eigen tegel met een klein beeld dat steeds ververst; een tik toont die camera op het hele scherm.
+
+![Beginscherm met twee camera's](handleiding/16-cameras.png)
+
+**Instellen** doe je in **Instellingen → Smart home → Camera's**, met een tabblad per camera:
+
+- **Naam:** staat op de tegel, bijvoorbeeld *Voordeur*.
+- **Camera in Home Assistant:** kies met de knop een camera uit Home Assistant. **Of het adres** van de camera zelf: een adres dat een foto (JPEG) of een MJPEG-beeld geeft. Is het adres ingevuld, dan gaat dat voor. Voor een camera in go2rtc is `http://<go2rtc>:1984/api/stream.mjpeg?src=<naam>` goed.
+- **Nieuw beeld op de tegel:** elke 5, 10 of 30 seconden, elke minuut, of uit (dan staat er alleen een icoon).
+- **Eerst starten (als dat nodig is):** sommige camera's, zoals die van Eufy, sturen pas beeld als je erom vraagt. Kies hier de automatisering, het script of de knop in Home Assistant die het beeld start. Bij een tik op de tegel gebeurt dat vanzelf.
+- **Ook starten voor de tegel:** laat de Toon de camera ook starten voor het kleine beeld. Doe dat niet bij een camera op een batterij: die raakt er snel leeg van.
+
+![Camera's instellen](handleiding/30-inst-cameras.png)
+
+**De tegels** zet je neer in **Instellingen → Tegelindeling** met **+ Tegel**: *Camera*, *Camera 2*, *Camera 3* en *Camera 4*. Camera 2 staat pas in die lijst als camera 1 is ingesteld, en zo verder. De tegels mogen op alle drie de pagina's staan.
+
+Goed om te weten:
+
+- **Camera 1 is de camera van de deurbel.** Gaat de deurbel, dan zie je die op het hele scherm. Wat de deurbel laat afgaan, stel je in bij **Home Assistant → Deurbel**.
+- **Alleen als je kijkt.** De Toon haalt geen beeld op als het scherm gedimd is of als je een ander scherm open hebt.
+- **Oud beeld** herken je aan de tijd: is een beeld ouder dan een minuut (bij "elke minuut": ouder dan twee), dan staat er in het geel bij hoe laat het gemaakt is. Na een uur zonder nieuw beeld komt het icoon terug.
+- **Geen beeld?** Alleen gewone (*baseline*) JPEG-beelden werken. H.264, RTSP en HEVC kan de Toon niet zelf tonen; go2rtc of Frigate maakt er JPEG van.
+
 ---
 
 ## 9. Energie, water en zon koppelen
@@ -452,7 +478,7 @@ Gaat een meterstand naar een andere meter, dan vergelijkt de Toon de twee teller
 ### Overig
 
 - **Home Assistant (gordijnen, Life360):** de gordijnenbalk en de familie-tegel.
-- **Videostream / Camera knop:** voor een deurbel of camera; instellen bij Home Assistant → Deurbel. Op een Toon 1 zet **Camera-knop op het startscherm** een knop naast de **+** van de thermostaat-tegel (niet op een tegel van 2 kolommen breed); een tik toont hetzelfde beeld als wanneer er wordt aangebeld.
+- **Camera-knop:** toont camera 1; instellen bij [Camera's](#cameras). Op een Toon 1 zet **Camera-knop op het startscherm** een knop naast de **+** van de thermostaat-tegel (niet op een tegel van 2 kolommen breed); een tik toont hetzelfde beeld als wanneer er wordt aangebeld.
 - **Offline tegels volledig verbergen:** tegels zonder gegevens verdwijnen in plaats van "--" te tonen.
 
 ---
@@ -745,11 +771,12 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Afval** | Afvalverwerker, waarschuwing op het dimscherm | [12](#afval) |
 | **Agenda** | iCal-links, Home Assistant-agenda, herinneringen | [12](#agenda) |
 | **Animaties** | Feestelijke effecten | [12](#animaties) |
+| **Camera's** | Tot vier camera's, met een beeld op de tegel | [8](#cameras) |
 | **Clientmodus** | Deze Toon als kopie van een andere Toon | [13](#een-tweede-toon-clientmodus) |
 | **Dim indeling** | Je eigen dimscherm | [4](#4-het-dimscherm) |
 | **Domoticz** | Host, gebruiker en wachtwoord (een eigen Domoticz-gebruiker beperkt welke apparaten de Toon ziet), **Licht/zonwering** | [schermafdruk](handleiding/30-inst-domoticz.png) |
 | **Energie** | Opent de statistieken | [7](#7-statistieken) |
-| **Home Assistant** | Host, token, apparaten, energie-sensoren, deurbel/camera, trackers, agenda | [8](#8-apparaten-lampen-stekkers-en-zonwering) |
+| **Home Assistant** | Host, token, apparaten, energie-sensoren, deurbel, trackers, agenda | [8](#8-apparaten-lampen-stekkers-en-zonwering) |
 | **Homey** | IP-adres en API-sleutel (maak die in de Homey-webapp: Instellingen > API-sleutels) | [schermafdruk](handleiding/30-inst-homey.png) |
 | **Indeling** | Het beginscherm indelen | [3](#3-de-indeling-aanpassen) |
 | **Integraties** | Energiebron, water, zon, ventilatie, stekkers | [9](#9-energie-water-en-zon-koppelen) |

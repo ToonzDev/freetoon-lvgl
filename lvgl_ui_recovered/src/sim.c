@@ -64,6 +64,8 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "hue.h"
 #include "domoticz.h"
 #include "calendar.h"
+#include "camera.h"
+#include "tile_camera.h"
 #include "energy_prices.h"
 #include "homey.h"
 #include "tile_ext.h"
@@ -2155,7 +2157,7 @@ SIM_WIN(open_calendar_modal)     SIM_WIN(open_boiler_remote_modal) SIM_WIN(open_
 SIM_WIN(open_domoticz)           SIM_WIN(open_homey)               SIM_WIN(open_hue)
 SIM_WIN(open_display_modal)      SIM_WIN(open_weather_modal)       SIM_WIN(open_waste_modal)
 SIM_WIN(open_ketel_modal)         SIM_WIN(open_vent_homey_modal)
-SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
+SIM_WIN(open_cameras_modal)      SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_meters_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
@@ -2614,6 +2616,7 @@ static const sim_screen_t SCREENS[] = {
     { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
     { "win_meters",       sim_win_open_meters_modal,       SCR_WINDOW, NULL },
     { "win_ha",           sim_win_open_ha_entities_modal,  SCR_WINDOW, NULL },
+    { "win_cameras",      sim_win_open_cameras_modal,      SCR_WINDOW, NULL },
     { "win_mqtt",         sim_win_open_mqtt_modal,         SCR_WINDOW, NULL },
     { "win_formgrid",     sim_win_formgrid,                SCR_WINDOW, NULL },
     { "win_news",         sim_win_open_news_modal,         SCR_WINDOW, NULL },
@@ -5293,6 +5296,14 @@ static int sim_formstest(const char * dir) {
     /* ---- the other ui_form windows: layout only ---- */
     fo_open(open_domoticz);            fo_layout("domoticz");
     fo_open(open_mqtt_modal);          fo_layout("mqtt");
+    for (int k = 0; k < 4; k++) {      /* Camera's: every tab */
+        screen_settings_close_modals(); pump(10);
+        open_cameras_tab(k); pump(20);
+        snprintf(m, sizeof m, "cameras, tab %d", k + 1);
+        fo_layout(m);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_cameras%d.ppm", dir, k + 1); dump_ppm(p); }
+        fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "no scrolling needed", m);
+    }
     ketel_checks(dir);                 /* the window Ketel (3 tabs) */
     screen_settings_close_modals(); pump(10);
     fo_open(open_boiler_remote_modal); fo_layout("boiler");
@@ -6489,6 +6500,207 @@ static int sim_dialtest(const char * dir) {
     for (int i = 0; i < 6; i++) { dt_home(i & 1 ? "4,3" : "2,3"); }
     printf("[dial-tile] %d checks, %d failed\n", dt_n, dt_fail);
     return dt_fail ? 1 : 0;
+}
+
+/* `camera-tile-test [dir]`: the Camera tiles (tile_camera.c), the window Camera's (settings_camera.c) and the camera full
+ * screen (camera.c, doorbell.c). Run it with scripts/camera_tile_test.sh, which gives it a fake go2rtc and Home Assistant
+ * (SIM_CAM_PORT, SIM_CAM_LOG) and drawn pictures (SIM_CAM_PICS). With dir the pictures of the screens. */
+static int cm_n, cm_fail;
+static void cm_check(int ok, const char * what) {
+    cm_n++;
+    if (!ok) cm_fail++;
+    if (!ok || getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[camera-tile] %s %s\n", ok ? "ok  " : "FAIL", what);
+}
+static void cm_shot(const char * dir, const char * n) { if (dir) { char p[300]; snprintf(p, sizeof p, "%s/%s.ppm", dir, n); dump_ppm(p); } }
+static void cm_home(const char * tiles) {             /* the home screen with these layout lines */
+    char p[300]; snprintf(p, sizeof p, "%s/toonui_layout.cfg", getenv("TOONUI_DATA_DIR") ? getenv("TOONUI_DATA_DIR") : ".");
+    FILE * f = fopen(p, "w");
+    if (f) { fputs(tiles, f); fclose(f); }
+    layout_load_named("");
+    ui_refresh_home(); pump(60);
+}
+static const char * cm_pic(const char * n) { static char p[300]; snprintf(p, sizeof p, "%s/cam_%s.jpg", getenv("SIM_CAM_PICS") ? getenv("SIM_CAM_PICS") : ".", n); return p; }
+/* a label on show under o with this text in it */
+static lv_obj_t * cm_find(lv_obj_t * o, const char * part) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), part)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) { lv_obj_t * r = cm_find(lv_obj_get_child(o, i), part); if (r) return r; }
+    return NULL;
+}
+static int cm_requests(const char * part) {           /* lines with this text in the mock's log */
+    int c = 0; char l[600];
+    FILE * f = fopen(getenv("SIM_CAM_LOG") ? getenv("SIM_CAM_LOG") : "", "r");
+    while (f && fgets(l, sizeof l, f)) c += strstr(l, part) != NULL;
+    if (f) fclose(f);
+    return c;
+}
+static void cm_live(int ms) { for (int t = 0; t < ms; t += 50) { usleep(50000); pump(10); } }       /* the worker runs on the real clock */
+static int cm_until_picture(int k, int ms) {
+    for (int t = 0; t < ms; t += 50) { if (camtile_sim_state(k) == 1) return 1; usleep(50000); pump(10); }
+    return 0;
+}
+static void cm_tap(int k) {                           /* a tap in the middle of the tile */
+    extern lv_obj_t * screen_home_sim_camera(int k);
+    lv_area_t a; lv_obj_get_coords(screen_home_sim_camera(k), &a);
+    sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); pump(60);
+}
+static int sim_cameratest(const char * dir) {
+    extern lv_obj_t * settings_camera_sim_obj(int k, int which);
+    extern lv_obj_t * cur_modal;
+    char l[600], url[128];
+    const char * port = getenv("SIM_CAM_PORT");
+    settings.enable_ha = 0;
+    settings.home_theme = 0;                          /* the tiles stay where the layout has them */
+    ui_init(); doorbell_ui_init(); pump(40);
+
+    /* ---- without a camera ---- */
+    snprintf(l, sizeof l, "tile=%d,0,0,0,4,3,1,-1\ntile=%d,0,4,0,4,3,1,-1\ntile=%d,0,0,3,3,2,1,-1\ntile=%d,0,4,3,2,1,1,-1\n",
+             LT_CAMERA, LT_CAMERA2, LT_CAMERA3, LT_CAMERA4);
+    cm_home(l);
+    for (int k = 0; k < 4; k++) cm_check(camtile_sim_state(k) == 0, "no camera set: the icon");
+    cm_check(!strcmp(camtile_sim_text(0, 1), "Camera") && !strcmp(camtile_sim_text(2, 1), "Camera 3"), "the names Camera, Camera 3");
+    cm_check(camtile_sim_text(0, 2)[0] && camtile_sim_text(2, 2)[0], "Tik om in te stellen");
+    cm_check(!camtile_sim_wants(0) && !camtile_sim_wants(3), "nothing is fetched");
+    cm_shot(dir, "leeg");
+    cm_tap(1);
+    lv_obj_t * pg = settings_camera_sim_obj(1, 7);
+    cm_check(cur_modal && pg && !lv_obj_has_flag(pg, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(settings_camera_sim_obj(0, 7), LV_OBJ_FLAG_HIDDEN),
+             "a tap on camera 2 opens the window Camera's on its tab");
+    if (!cur_modal) return 1;
+
+    /* ---- the window ---- */
+    lv_textarea_set_text(settings_camera_sim_obj(0, 0), "Voordeur");
+    lv_textarea_set_text(settings_camera_sim_obj(1, 0), "Achtertuin bij de schuur");   /* the field takes 20 characters */
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/api/stream.mjpeg?src=deur", port ? port : "9");
+    lv_textarea_set_text(settings_camera_sim_obj(0, 2), url);
+    lv_textarea_set_text(settings_camera_sim_obj(0, 3), "automation.start_deur");
+    lv_textarea_set_text(settings_camera_sim_obj(1, 1), "camera.tuin");
+    lv_dropdown_set_selected(settings_camera_sim_obj(0, 4), 1);
+    lv_dropdown_set_selected(settings_camera_sim_obj(1, 4), 1);
+    snprintf(url, sizeof url, "http://127.0.0.1:%s/tuin/stream.mjpeg", port ? port : "9");
+    lv_textarea_set_text(settings_camera_sim_obj(2, 2), url);
+    pump(10);
+    cm_shot(dir, "venster");
+    lv_event_send(settings_camera_sim_obj(0, 6), LV_EVENT_CLICKED, NULL); pump(60);
+    cm_check(!cur_modal, "Opslaan closes it");
+    snprintf(settings.cam_name[3], sizeof settings.cam_name[3], "Schuur en de fiets"); settings_save(); pump(120);
+    cm_check(!strcmp(settings.cam_name[0], "Voordeur") && strstr(settings.doorbell_stream_url, "src=deur") && !strcmp(settings.doorbell_start, "automation.start_deur"),
+             "camera 1 is the doorbell's");
+    cm_check(!strcmp(settings.cam_entity[0], "camera.tuin") && strstr(settings.cam_url[1], "/tuin/") && settings.cam_tile_secs[0] == 5 && settings.cam_tile_secs[2] == 10,
+             "cameras 2 and 3 in their own settings");
+    cm_check(!strcmp(settings.cam_name[1], "Achtertuin bij de sc"), "a long name is cut off");
+    cm_check(!strcmp(camtile_sim_text(1, 1), "Achtertuin bij de sc"), "and fits its tile");
+    cm_shot(dir, "lang");
+    {   /* through the file and back */
+        settings_t was = settings;
+        memset(settings.cam_name, 0, sizeof settings.cam_name); memset(settings.cam_url, 0, sizeof settings.cam_url);
+        memset(settings.cam_entity, 0, sizeof settings.cam_entity); memset(settings.cam_tile_secs, 0, sizeof settings.cam_tile_secs);
+        settings_load();
+        cm_check(!memcmp(was.cam_name, settings.cam_name, sizeof was.cam_name) && !memcmp(was.cam_url, settings.cam_url, sizeof was.cam_url) &&
+                 !memcmp(was.cam_entity, settings.cam_entity, sizeof was.cam_entity) && !memcmp(was.cam_tile_secs, settings.cam_tile_secs, sizeof was.cam_tile_secs),
+                 "all of it is in toonui.cfg");
+    }
+    snprintf(settings.cam_name[1], sizeof settings.cam_name[1], "Achtertuin");
+
+    /* ---- pictures, no network: a camera that does not answer ---- */
+    int secs[4]; memcpy(secs, settings.cam_tile_secs, sizeof secs);
+    char keep[256]; snprintf(keep, sizeof keep, "%s", settings.doorbell_stream_url);
+    snprintf(settings.doorbell_stream_url, sizeof settings.doorbell_stream_url, "http://127.0.0.1:9/x.jpg");
+    for (int k = 1; k < 4; k++) settings.cam_tile_secs[k] = 3600;
+    camtile_reset(0); pump(60);
+    camtile_sim_put(0, cm_pic("garden"), 0);
+    cm_check(camtile_sim_state(0) == 1 && !strcmp(camtile_sim_text(0, 0), "Voordeur"), "a picture with the name on it");
+    camtile_sim_put(0, cm_pic("garden"), 125); pump(120);
+    cm_check(camtile_sim_state(0) == 1 && !strncmp(camtile_sim_text(0, 0), "Voordeur  ", 10) && strchr(camtile_sim_text(0, 0), ':'), "two minutes old: with its time");
+    settings.cam_tile_secs[0] = 60; camtile_sim_put(0, cm_pic("garden"), 100); pump(120);
+    cm_check(!strcmp(camtile_sim_text(0, 0), "Voordeur"), "with one every minute 100 seconds is not old");
+    settings.cam_tile_secs[0] = secs[0]; camtile_sim_put(0, cm_pic("garden"), 125); pump(120);
+    camtile_sim_put(1, cm_pic("door"), 0);
+    cm_shot(dir, "beeld");
+    cm_home(l);
+    cm_check(camtile_sim_state(0) == 1 && camtile_sim_state(1) == 1, "the home screen is made again: the pictures stay");
+    camtile_sim_put(0, cm_pic("garden"), 3700); pump(120);
+    cm_check(camtile_sim_state(0) == 0, "an hour old: the icon again");
+    camtile_sim_fails(0, 5); pump(5);
+    cm_check(!strcmp(camtile_sim_text(0, 1), "Voordeur") && camtile_sim_text(0, 2)[0], "no answer: the icon with Geen beeld");
+    cm_shot(dir, "geen");
+    camtile_sim_put(0, cm_pic("garden"), 0); settings.cam_tile_secs[0] = 0; pump(120);
+    cm_check(camtile_sim_state(0) == 0 && !camtile_sim_text(0, 2)[0] && !camtile_sim_wants(0), "Uit: only the icon, nothing is fetched");
+    settings.cam_tile_secs[0] = secs[0];
+
+    /* ---- only while it is on show ---- */
+    pump(120);
+    cm_check(camtile_sim_wants(0) == 1, "on show: it wants pictures");
+    lv_obj_t * home = lv_scr_act();
+    ui_dim_now(); pump(120);  cm_check(!camtile_sim_wants(0), "dimmed: not");
+    ui_wake_now(); ui_idle_tick(); pump(120); cm_check(lv_scr_act() == home && camtile_sim_wants(0), "awake: again");
+    ui_push(screen_settings_create()); pump(120); cm_check(!camtile_sim_wants(0), "another screen: not");
+    ui_pop(); pump(120); cm_check(camtile_sim_wants(0), "back: again");
+    snprintf(l, sizeof l, "tile=%d,0,0,0,4,3,1,-1\ntile=%d,1,0,0,4,3,1,-1\ntile=%d,2,0,0,4,3,1,-1\n", LT_CAMERA, LT_CAMERA2, LT_CAMERA3);
+    cm_home(l);
+    for (int pgn = 0; pgn < 3; pgn++) {
+        screen_home_force_page(pgn); pump(120);
+        cm_check(camtile_sim_wants(0) == (pgn == 0) && camtile_sim_wants(1) == (pgn == 1) && camtile_sim_wants(2) == (pgn == 2), "on pages 1, 2 and 3: the camera of the page on show");
+        if (pgn == 1) { camtile_sim_put(1, cm_pic("garden"), 0); cm_shot(dir, "pagina2"); }
+        if (pgn == 2) cm_check(camtile_sim_state(2) >= 0, "camera 3 is on page 3");
+    }
+    screen_home_force_page(0); pump(60);
+
+    /* ---- full screen ---- */
+    lv_obj_t * sys = lv_layer_sys();
+    cm_tap(0); pump(120);
+    cm_check(ha_state.doorbell_live && cm_find(sys, "Voordeur - "), "a tap: full screen, with the name");
+    cm_check(!camtile_sim_wants(0), "meanwhile the tile fetches nothing");
+    cm_shot(dir, "volledig");
+    sim_tap(DISP_HOR / 2, DISP_VER / 2); pump(120);
+    cm_check(!ha_state.doorbell_live && !cm_find(sys, "Voordeur - "), "a tap closes it");
+    camera_ring(); pump(120);
+    cm_check(ha_state.doorbell_live && cm_find(sys, settings.language == LANG_EN ? "Doorbell - " : "Deurbel - ") && camera_live() == 0, "a ring: camera 1, as Deurbel");
+    sim_tap(DISP_HOR / 2, DISP_VER / 2); pump(60);
+    camera_open(1); pump(120);
+    cm_check(camera_live() == 1 && cm_find(sys, "Achtertuin - "), "camera 2 full screen");
+    sim_tap(DISP_HOR / 2, DISP_VER / 2); pump(60);
+
+    /* ---- the fake go2rtc and Home Assistant ---- */
+    if (port) {
+        snprintf(l, sizeof l, "tile=%d,0,0,0,4,3,1,-1\ntile=%d,0,4,0,4,3,1,-1\ntile=%d,0,0,3,3,2,1,-1\n", LT_CAMERA, LT_CAMERA2, LT_CAMERA3);
+        snprintf(settings.doorbell_stream_url, sizeof settings.doorbell_stream_url, "%s", keep);
+        memcpy(settings.cam_tile_secs, secs, sizeof secs);
+        settings.enable_ha = 1;
+        snprintf(settings.ha_host, sizeof settings.ha_host, "127.0.0.1:%s", port);
+        ha_start();
+        int runs = cm_requests("start_deur");
+        cm_home(l);
+        for (int k = 0; k < 3; k++) camtile_reset(k);
+        cm_check(cm_until_picture(1, 8000), "camera 2: Home Assistant's picture");
+        cm_check(cm_requests("/api/camera_proxy/camera.tuin?width=") > 0, "asked for in the size of the tile");
+        cm_check(cm_until_picture(2, 8000), "camera 3: a picture out of an MJPEG stream");
+        cm_live(1500);
+        cm_check(camtile_sim_state(0) == 0 && cm_requests("frame.jpeg?src=deur&w=") > 0, "camera 1 has not been started: no picture");
+        cm_check(cm_requests("start_deur") == runs, "and the tile does not start it by itself");
+        settings.cam_tile_start[0] = 1; camtile_reset(0);
+        cm_check(cm_until_picture(0, 9000), "Ook starten voor de tegel: a picture");
+        cm_check(cm_requests("start_deur") == runs + 1, "after one start");
+        int before = cm_requests("camera.tuin");
+        cm_live(11000);
+        int got = cm_requests("camera.tuin") - before;
+        cm_check(got >= 1 && got <= 3, "every 5 seconds a new one");
+        cm_check(cm_requests("start_deur") == runs + 1, "still one start");
+        cm_shot(dir, "echt");
+        ui_dim_now(); pump(120); cm_live(1500);
+        before = cm_requests("GET /api/frame") + cm_requests("camera.tuin") + cm_requests("/tuin/");
+        cm_live(7000);
+        cm_check(cm_requests("GET /api/frame") + cm_requests("camera.tuin") + cm_requests("/tuin/") == before, "dimmed: not one request");
+        ui_wake_now(); ui_idle_tick(); pump(60);
+        cm_tap(0);
+        int frame = ha_state.doorbell_frame;
+        cm_live(3000);
+        cm_check(ha_state.doorbell_frame > frame, "full screen: frames come in");
+        cm_shot(dir, "volledig_echt");
+        sim_tap(DISP_HOR / 2, DISP_VER / 2); pump(60);
+    }
+    fprintf(stderr, "[camera-tile] %d checks, %d failed\n", cm_n, cm_fail);
+    return cm_fail ? 1 : 0;
 }
 
 /* `navtest [group]`: every way in still works after a screen changed. For every Settings tile of every group:
@@ -8708,6 +8920,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "dagtest")) return sim_dagtest();
     if (!strcmp(mode, "night-test")) return sim_nighttest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "dial-tile-test")) return sim_dialtest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "camera-tile-test")) return sim_cameratest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "clocktheme-test")) return sim_clocktheme_test();
     if (!strcmp(mode, "ingangtest")) return sim_ingangtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "taptest")) return sim_taptest(argc > 2 ? argv[2] : NULL);
@@ -8824,7 +9037,7 @@ int main(int argc, char ** argv) {
                 pump(20);
             }
             else if (sscanf(argv[a], "%d,%d", &x, &y) == 2) sim_tap(x, y);
-            else if (!strcmp(argv[a], "doorbell")) {   /* ring: popup with the JPEG at DOORBELL_SNAP_PATH */
+            else if (!strcmp(argv[a], "doorbell")) {   /* ring: popup with the JPEG at /tmp/toonui_doorbell.jpg */
                 static int db_init = 0;
                 extern void doorbell_ui_init(void);
                 if (!db_init && !(settings.enable_ha && settings.ha_host[0])) { doorbell_ui_init(); db_init = 1; }

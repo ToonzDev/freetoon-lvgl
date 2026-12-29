@@ -26,6 +26,7 @@
 #include "ventilation.h"
 #include "homeassistant.h"
 #include "doorbell.h"
+#include "camera.h"
 #include "video.h"
 #include "ui_cmd.h"
 #include "anim_overlay.h"
@@ -280,7 +281,7 @@ int main(int argc, char** argv) {
     }
     /* the doorbell frame worker: also with only a camera URL and no HA
      * (the overlay is then opened through POST /api/doorbell) */
-    doorbell_worker_start();
+    camera_worker_start();
     if (settings.enable_ha && settings.ha_host[0]) {
         if (ha_start() != 0) fprintf(stderr, "[main] ha_start failed\n");
         extern int ha_mqtt_start(void);
