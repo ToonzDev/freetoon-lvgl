@@ -774,7 +774,7 @@ static void fill_group(int g) {
         tile(tr("Stijl en systeem", "Style and system"),
              tr("scherm en software", "screen and software"),                         open_uimode_modal);
         tile("Update",                       tr("versie & bijwerken", "version & update"),              open_about_modal);
-        tile(tr("UI herstarten", "Restart UI"), tr("UI of Toon herstarten", "restart UI or Toon"),      open_restart_confirm);
+        tile(tr("Herstarten", "Restart"), tr("scherm of Toon", "screen or Toon"),      open_restart_confirm);
         break;
     }
 }

@@ -2114,6 +2114,11 @@ SIM_WIN(open_meters_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
+SIM_WIN(open_restart_confirm)
+extern void settings_restart_sim_ask(void);
+static lv_obj_t * sim_win_restart_ask(void) {   /* the question before a reboot */
+    lv_obj_t * s = screen_settings_create(); open_restart_confirm(NULL); settings_restart_sim_ask(); return s;
+}
 /* The Agenda add and edit windows, on top of the Agenda window (as from its buttons). Edit: a link calendar. */
 extern void open_cal_add_modal(lv_event_t * e);
 extern void open_cal_edit_modal(int feed);
@@ -2530,6 +2535,8 @@ static const sim_screen_t SCREENS[] = {
     { "win_hue",          sim_win_open_hue,                SCR_WINDOW, NULL },
     { "win_display",      sim_win_open_display_modal,      SCR_WINDOW, NULL },
     { "win_vnc",          sim_win_open_vnc_modal,          SCR_WINDOW, NULL },
+    { "win_restart",      sim_win_open_restart_confirm,    SCR_WINDOW, NULL },
+    { "win_restart_ask",  sim_win_restart_ask,             SCR_WINDOW, NULL },
     { "win_weather",      sim_win_open_weather_modal,      SCR_WINDOW, NULL },
     { "win_weather_place", sim_win_weather_place,           SCR_WINDOW, NULL },
     { "win_sound_on",     sim_win_sound_on,                SCR_WINDOW, NULL },
@@ -4251,6 +4258,28 @@ static int sim_formstest(const char * dir) {
     fo_check(!lv_obj_has_state(settings_vnc_sim_obj(0), LV_STATE_CHECKED), "no password asked: the window opens with the switch off", "vnc");
     fo_check(fo_off(settings_vnc_sim_obj(1)), "no password asked: the field opens dimmed", "vnc");
 
+    /* ---- Herstarten: two steps, the reboot asks first, Niet herstarten closes ---- */
+    {
+        extern lv_obj_t * settings_restart_sim_obj(int which);
+        extern int platform_is_retoon(void);
+        fo_open(open_restart_confirm);
+        fo_layout("restart");
+        lv_obj_t * rw = cur_modal;
+        fo_check(rw && settings_restart_sim_obj(0) && settings_restart_sim_obj(3) && settings_restart_sim_obj(4), "restart: both steps and Niet herstarten are there", "restart");
+        fo_check(strstr(lv_label_get_text(settings_restart_sim_obj(0)), "10") != NULL, "restart: step 1 says it takes about 10 seconds", "restart");
+        fo_check((strstr(lv_label_get_text(settings_restart_sim_obj(1)), "ReToon") != NULL) == (platform_is_retoon() != 0),
+                 "restart: the ReToon sentence is there on ReToon only", "restart");
+        int kids = (int)lv_obj_get_child_cnt(rw);
+        lv_event_send(settings_restart_sim_obj(3), LV_EVENT_CLICKED, NULL);   /* Toon herstarten... */
+        pump(10);
+        fo_check((int)lv_obj_get_child_cnt(rw) > kids && cur_modal == rw, "restart: Toon herstarten... asks first, the window stays", "restart");
+        fo_open(open_restart_confirm);
+        rw = cur_modal;
+        lv_event_send(settings_restart_sim_obj(4), LV_EVENT_CLICKED, NULL);   /* Niet herstarten */
+        pump(10);
+        fo_check(cur_modal != rw, "restart: Niet herstarten closes the window", "restart");
+    }
+
     /* ---- WiFi: the guest network window, the list, the test with connecting, the share window, the tile word ---- */
     settings.wifiqr_ssid[0] = 0; settings.wifiqr_pass[0] = 0; settings.wifiqr_sec = 0; settings.wifiqr_hidden = 0; settings.wifiqr_mode = 0;
     fo_open(open_wifiqr_cb);
@@ -5311,9 +5340,9 @@ static int sim_formstest(const char * dir) {
     /* ---- the other settings windows: no text cut off with dots ---- */
     static void (* const sweep[])(lv_event_t *) = { open_pin_settings_modal, open_anim_modal, open_calendar_modal, open_waste_modal,
         open_ketel_modal, open_integrations_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
-        open_display_modal, open_homey, open_client_modal };
+        open_display_modal, open_homey, open_client_modal, open_restart_confirm };
     static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "ketel", "integrations", "news", "telegram",
-        "tile slots", "vnc", "display", "homey", "client" };
+        "tile slots", "vnc", "display", "homey", "client", "restart" };
     for (size_t k = 0; k < sizeof sweep / sizeof *sweep; k++) { fo_open(sweep[k]); fo_cut_check(sweep_name[k]); }
     screen_settings_close_modals();
     pump(20);

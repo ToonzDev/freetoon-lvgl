@@ -106,145 +106,140 @@ void open_zwave(lv_event_t * e) {
     ui_push(screen_zwave_create());
 }
 
-/* Restart the freetoon UI from within the UI, or fully reboot the Toon device.
- * UI restart: ui_request_restart() (restart marker + _exit(0)) → ui_launcher.sh
- * respawns toonui (re-reading toonui.cfg).
- * Toon reboot: ui_request_reboot(), sync + /sbin/reboot. Confirm-gated to avoid
- * an accidental tap. */
-static lv_obj_t * g_restart_modal = NULL;
-static lv_obj_t * g_restart_lbl = NULL;
-static lv_obj_t * g_restart_btn_cancel = NULL;
-static lv_obj_t * g_restart_btn_ui = NULL;
-static lv_obj_t * g_restart_btn_reboot = NULL;
+/* Herstarten: a window with two steps. 1 "Scherm herstarten" restarts FreeToon (ui_request_restart(): restart marker
+ * + _exit(0), ui_launcher.sh respawns toonui and it re-reads toonui.cfg). 2 "Toon herstarten" reboots the device
+ * (ui_request_reboot(): sync + /sbin/reboot) and asks first. "Niet herstarten" at the bottom right closes the window.
+ * On ReToon the text of step 2 says what starts afterwards (platform_is_retoon()). */
 
-static void restart_dismiss(void) {
-    if (g_restart_modal) {
-        lv_obj_del(g_restart_modal);
-        g_restart_modal = NULL;
-        g_restart_lbl = NULL;
-        g_restart_btn_cancel = NULL;
-        g_restart_btn_ui = NULL;
-        g_restart_btn_reboot = NULL;
-    }
-}
-static void on_restart_no(lv_event_t * e)  { (void)e; restart_dismiss(); }
-/* Deleted with its window (the X): forget it. */
-static void on_restart_modal_delete(lv_event_t * e) {
-    if (lv_event_get_target(e) != g_restart_modal) return;
-    g_restart_modal = g_restart_lbl = g_restart_btn_cancel = g_restart_btn_ui = g_restart_btn_reboot = NULL;
+/* The whole screen says what happens until the restart takes over. On the top layer: the window is going away. */
+static void restart_busy(const char * title, const char * text) {
+    lv_obj_t * cover = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(cover);
+    lv_obj_set_size(cover, LV_HOR_RES, LV_VER_RES);
+    lv_obj_set_style_bg_color(cover, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(cover, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(cover, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * t = lv_label_create(cover);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(t, SF(28), 0);
+    lv_label_set_text(t, title);
+    lv_obj_align(t, LV_ALIGN_CENTER, 0, SY(-24));
+    lv_obj_t * s = lv_label_create(cover);
+    lv_obj_set_style_text_color(s, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(s, SF(18), 0);
+    lv_label_set_text(s, text);
+    lv_obj_align(s, LV_ALIGN_CENTER, 0, SY(24));
+    lv_refr_now(NULL);
 }
 
 static void on_restart_ui(lv_event_t * e) {
     (void)e;
-    if (g_restart_btn_cancel) lv_obj_add_flag(g_restart_btn_cancel, LV_OBJ_FLAG_HIDDEN);
-    if (g_restart_btn_ui)     lv_obj_add_flag(g_restart_btn_ui, LV_OBJ_FLAG_HIDDEN);
-    if (g_restart_btn_reboot) lv_obj_add_flag(g_restart_btn_reboot, LV_OBJ_FLAG_HIDDEN);
-    if (g_restart_lbl) {
-        lv_label_set_text(g_restart_lbl, tr("freetoon-UI wordt herstart...\n\nEven geduld.",
-                                            "Restarting freetoon UI...\nPlease wait."));
-        lv_obj_set_style_text_color(g_restart_lbl, lv_color_hex(0xffcc66), 0);
-    }
-    lv_refr_now(NULL);
+    restart_busy(tr("Scherm wordt herstart...", "Restarting the screen..."),
+                 tr("Even geduld. Dit duurt ongeveer 10 seconden.", "Please wait. This takes about 10 seconds."));
     settings_save();
     fprintf(stderr, "[settings] user requested UI restart — exiting\n");
     ui_request_restart();
 }
 
-static void on_restart_reboot(lv_event_t * e) {
+static void on_restart_reboot_yes(lv_event_t * e) {
     (void)e;
-    if (g_restart_btn_cancel) lv_obj_add_flag(g_restart_btn_cancel, LV_OBJ_FLAG_HIDDEN);
-    if (g_restart_btn_ui)     lv_obj_add_flag(g_restart_btn_ui, LV_OBJ_FLAG_HIDDEN);
-    if (g_restart_btn_reboot) lv_obj_add_flag(g_restart_btn_reboot, LV_OBJ_FLAG_HIDDEN);
-    if (g_restart_lbl) {
-        lv_label_set_text(g_restart_lbl, tr("Toon wordt herstart...\n\nHet apparaat start opnieuw op.",
-                                            "Rebooting Toon...\nThe device is restarting."));
-        lv_obj_set_style_text_color(g_restart_lbl, lv_color_hex(0xffcc66), 0);
-    }
-    lv_refr_now(NULL);
+    restart_busy(tr("Toon wordt herstart...", "Rebooting the Toon..."),
+                 tr("Dit duurt een paar minuten. Haal de stroom er niet af.", "This takes a few minutes. Do not unplug it."));
     settings_save();
     fprintf(stderr, "[settings] user requested device reboot — rebooting\n");
     ui_request_reboot();
 }
 
+static void on_restart_reboot(lv_event_t * e) {
+    (void)e;
+    ui_form_dialog(cur_modal ? cur_modal : lv_layer_top(), tr("Toon herstarten?", "Reboot the Toon?"),
+                   tr("De Toon is een paar minuten niet te gebruiken.", "The Toon cannot be used for a few minutes."),
+                   tr("Niet herstarten", "Do not restart"), tr("Toon herstarten", "Reboot Toon"), UI_BAD_BG,
+                   on_restart_reboot_yes, NULL);
+}
+
+/* One step: a card with a round number, the title, the text and the button at the bottom right. */
+#ifdef SIM
+static lv_obj_t * g_rs_note[2], * g_rs_btn[2], * g_rs_no;   /* sim.c formstest */
+#endif
+static void restart_step(ui_form_t * f, int n, const char * title, const char * text, const char * btn_text,
+                         uint32_t col, lv_event_cb_t cb) {
+    ui_form_t g = ui_form_group_begin(f, 1, NULL);
+    lv_obj_t * badge = lv_obj_create(g.card);
+    lv_obj_remove_style_all(badge);
+    lv_obj_set_size(badge, SX(30), SX(30));
+    lv_obj_set_style_radius(badge, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(badge, lv_color_hex(THEME_BTN_ACCENT), 0);
+    lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+    lv_obj_align(badge, LV_ALIGN_TOP_LEFT, SX(UI_FORM_PAD), SY(UI_FORM_PAD));
+    lv_obj_clear_flag(badge, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t * nl = lv_label_create(badge);
+    lv_obj_set_style_text_color(nl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(nl, SF(18), 0);
+    lv_label_set_text_fmt(nl, "%d", n);
+    lv_obj_center(nl);
+    lv_obj_t * tl = lv_label_create(g.card);
+    lv_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_obj_set_style_text_font(tl, SF(22), 0);
+    lv_label_set_text(tl, title);
+    lv_obj_align(tl, LV_ALIGN_TOP_LEFT, SX(UI_FORM_PAD + 44), SY(UI_FORM_PAD));
+    ui_form_space(&g, 36);
+    lv_obj_t * note = ui_form_note(&g, text);
+    lv_obj_set_style_text_color(note, lv_color_hex(THEME_TEXT_HI), 0);
+    ui_form_btn_t b[1] = { { btn_text, 260, cb, NULL, col } };
+    lv_obj_t * bo[1];
+    ui_form_buttons(&g, b, 1, bo);
+    ui_form_group_end(&g);
+#ifdef SIM
+    g_rs_note[n - 1] = note; g_rs_btn[n - 1] = bo[0];
+#endif
+}
+
 void open_restart_confirm(lv_event_t * e) {
     (void)e;
-    /* Parent to the TOP LAYER, not scr_root: scr_root is vertically
-     * scrollable, so a modal placed there at (0,0) renders at the top of the
-     * scrolled content — off-screen when the user has scrolled down to (e.g.)
-     * the news section, which looked like "Apply did nothing". The top layer
-     * is viewport-fixed and always covers the screen. */
-    /* From a window (Clientmodus "Toepassen & herstarten"): on that window, under its header, so the X of the
-     * window still closes it (STYLEGUIDE "The X always closes"). */
-    g_restart_modal = lv_obj_create(cur_modal ? cur_modal : lv_layer_top());
-    lv_obj_add_event_cb(g_restart_modal, on_restart_modal_delete, LV_EVENT_DELETE, NULL);
-    lv_obj_set_size(g_restart_modal, LV_HOR_RES, LV_VER_RES);
-    lv_obj_set_pos(g_restart_modal, 0, 0);
-    lv_obj_set_style_bg_color(g_restart_modal, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(g_restart_modal, LV_OPA_70, 0);
-    lv_obj_set_style_border_width(g_restart_modal, 0, 0);
-    lv_obj_clear_flag(g_restart_modal, LV_OBJ_FLAG_SCROLLABLE);
+    g_modal_wide = 1;                    /* the form uses the whole width (STYLEGUIDE section 9) */
+    lv_obj_t * p = modal_open(tr("Herstarten", "Restart"), 480);
+    const int W = modal_form_w();
 
-    lv_obj_t * card = lv_obj_create(g_restart_modal);
-    lv_obj_set_size(card, SX(640), SY(320));
-    lv_obj_center(card);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x16243a), 0);
-    lv_obj_set_style_border_width(card, 0, 0);
-    lv_obj_set_style_radius(card, 14, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    ui_form_t f = ui_form_begin(p, 4, 70, W);
+    ui_form_note(&f, tr("Doet de Toon iets raars? Probeer deze stappen, in deze volgorde.",
+                        "Is the Toon acting up? Try these steps, in this order."));
+    restart_step(&f, 1, tr("Scherm herstarten", "Restart screen"),
+                 tr("Start FreeToon opnieuw. Dit duurt ongeveer 10 seconden. Alle instellingen worden opnieuw ingeladen. "
+                    "Handig als het scherm niet meer goed reageert.",
+                    "Restarts FreeToon. This takes about 10 seconds. All settings are loaded again. "
+                    "Useful when the screen no longer responds well."),
+                 tr("Scherm herstarten", "Restart screen"), UI_FORM_BTN_DO, on_restart_ui);
+    char t2[420];
+    snprintf(t2, sizeof t2, "%s%s",
+             tr("Start de hele Toon opnieuw. Dit duurt een paar minuten. "
+                "Handig als Scherm herstarten niet helpt, of als de Toon niet goed blijft reageren.",
+                "Restarts the whole Toon. This takes a few minutes. "
+                "Useful when Restart screen does not help, or when the Toon keeps responding badly."),
+             platform_is_retoon()
+                 ? tr(" Daarna start de originele software, met FreeToon. Staat in ReToon \"Always start ReToon\" aan, dan start ReToon weer.",
+                      " After that the original software starts, with FreeToon. If \"Always start ReToon\" is on in ReToon, ReToon starts again.")
+                 : "");
+    restart_step(&f, 2, tr("Toon herstarten", "Reboot Toon"), t2, tr("Toon herstarten...", "Reboot Toon..."), UI_BAD_BG, on_restart_reboot);   /* "..." : a question follows */
+    ui_form_end(&f);
 
-    g_restart_lbl = lv_label_create(card);
-    lv_obj_set_style_text_color(g_restart_lbl, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_text_font(g_restart_lbl, SF(20), 0);
-    lv_obj_set_width(g_restart_lbl, SX(600));
-    lv_label_set_long_mode(g_restart_lbl, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(g_restart_lbl, tr(
-        "Herstarten\n\n"
-        "• freetoon-UI herstarten: herlaadt instellingen uit toonui.cfg en start de interface opnieuw.\n"
-        "• Toon herstarten: herstart het Toon-apparaat volledig (reboot).",
-        "Restart\n\n"
-        "• Restart freetoon UI: reloads settings from toonui.cfg and restarts the interface.\n"
-        "• Reboot Toon: fully reboots the Toon device."
-    ));
-    lv_obj_align(g_restart_lbl, LV_ALIGN_TOP_LEFT, SX(16), SY(16));
-
-    /* Button 1: Cancel (left) */
-    g_restart_btn_cancel = lv_btn_create(card);
-    lv_obj_set_size(g_restart_btn_cancel, SX(180), SY(52));
-    lv_obj_align(g_restart_btn_cancel, LV_ALIGN_BOTTOM_LEFT, SX(16), SY(-16));
-    lv_obj_set_style_bg_color(g_restart_btn_cancel, lv_color_hex(0x3a4658), 0);
-    lv_obj_add_event_cb(g_restart_btn_cancel, on_restart_no, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * nl = lv_label_create(g_restart_btn_cancel);
-    lv_label_set_text(nl, tr("Annuleren", "Cancel"));
-    lv_obj_set_style_text_font(nl, SF(18), 0);
-    lv_obj_center(nl);
-
-    /* Button 2: Restart UI (middle) */
-    g_restart_btn_ui = lv_btn_create(card);
-    lv_obj_set_size(g_restart_btn_ui, SX(185), SY(52));
-    lv_obj_align(g_restart_btn_ui, LV_ALIGN_BOTTOM_MID, 0, SY(-16));
-    lv_obj_set_style_bg_color(g_restart_btn_ui, lv_color_hex(0x2e6e3a), 0);
-    lv_obj_add_event_cb(g_restart_btn_ui, on_restart_ui, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * yl = lv_label_create(g_restart_btn_ui);
-    lv_label_set_text(yl, tr("UI herstarten", "Restart UI"));
-    lv_obj_set_style_text_font(yl, SF(18), 0);
-    lv_obj_center(yl);
-
-    /* Button 3: Reboot Toon device (right) */
-    g_restart_btn_reboot = lv_btn_create(card);
-    lv_obj_set_size(g_restart_btn_reboot, SX(185), SY(52));
-    lv_obj_align(g_restart_btn_reboot, LV_ALIGN_BOTTOM_RIGHT, SX(-16), SY(-16));
-    lv_obj_set_style_bg_color(g_restart_btn_reboot, lv_color_hex(0x9e382b), 0);
-    lv_obj_add_event_cb(g_restart_btn_reboot, on_restart_reboot, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * rl = lv_label_create(g_restart_btn_reboot);
-    lv_label_set_text(rl, tr("Toon herstarten", "Reboot Toon"));
-    lv_obj_set_style_text_font(rl, SF(18), 0);
-    lv_obj_center(rl);
-
-    lv_obj_set_ext_click_area(g_restart_btn_cancel, (DISP_VER < 600) ? 8 : 4);
-    lv_obj_set_ext_click_area(g_restart_btn_ui, (DISP_VER < 600) ? 8 : 4);
-    lv_obj_set_ext_click_area(g_restart_btn_reboot, (DISP_VER < 600) ? 8 : 4);
+    ui_form_t fb = ui_form_begin(p, 4, DESIGN_VER - 12 - UI_FORM_BTN_H, W);   /* bottom right, under the steps */
+    ui_form_btn_t nb[1] = { { tr("Niet herstarten", "Do not restart"), 200, modal_close, NULL, UI_FORM_BTN_SEC } };
+    lv_obj_t * no[1];
+    ui_form_buttons(&fb, nb, 1, no);
+#ifdef SIM
+    g_rs_no = no[0];
+#endif
+    ui_form_end(&fb);
     if (cur_modal) ui_page_raise_header(cur_modal);
 }
+
+#ifdef SIM
+lv_obj_t * settings_restart_sim_obj(int which) {   /* 0/1 text of step 1/2, 2/3 button of step 1/2, 4 Niet herstarten */
+    return which < 2 ? g_rs_note[which] : which < 4 ? g_rs_btn[which - 2] : g_rs_no;
+}
+void settings_restart_sim_ask(void) { on_restart_reboot(NULL); }   /* sim.c: the question before a reboot */
+#endif
 
 /* The former Adapters screen: the meter adapters are in Stroom en gas now (settings_meters.c). */
 void open_adapters(lv_event_t * e) {
