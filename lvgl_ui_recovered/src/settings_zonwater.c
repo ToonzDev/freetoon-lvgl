@@ -331,6 +331,7 @@ static lv_obj_t * g_wbody = NULL;
 static int g_W;
 static lv_timer_t * g_wtmr = NULL;
 static cell_t g_wcell[2];
+static lv_obj_t * g_wbtn[2], * g_wchosen[2];      /* "Toon op tegel" / "Op de tegel" in each cell */
 static lv_obj_t * g_wstate = NULL, * g_wsum[3] = { NULL }, * g_wfix = NULL;
 static long g_wchanged = 0;
 static int g_wsig = -1;
@@ -348,6 +349,7 @@ static void on_wcell(lv_event_t * e) {
     settings.water_tile_mode = m;
     settings_save();
     ui_refresh_home();
+    water_tick(NULL);                                /* the frame and the buttons swap at once */
 }
 /* ---- the source ---- */
 static void water_use(int src, const char * host) {
@@ -466,13 +468,14 @@ static void on_wfix(lv_event_t * e) {
     if (ui_form_kb_hook) ui_form_kb_hook(card);
 }
 /* ---- the card ---- */
-#define W_CARD_H  230
+#define W_CARD_H  232
 static void water_rebuild(void) {
     if (!g_wbody) return;
     lv_obj_clean(g_wbody);
     memset(g_wcell, 0, sizeof g_wcell);
     g_wstate = g_wfix = NULL;
     for (int i = 0; i < 3; i++) g_wsum[i] = NULL;
+    for (int i = 0; i < 2; i++) g_wbtn[i] = g_wchosen[i] = NULL;
     g_wsig = water_sig();
     int c = water_choice(), src = water_source();
     int y = 70;
@@ -511,12 +514,24 @@ static void water_rebuild(void) {
     g_wstate = label(card, sx, 17, g_W - sx - PAD - bw - 12 - pen, "", THEME_TEXT_DIM, 14);
     btn(card, PAD, 10, bw, tr("Andere bron...", "Another source..."), UI_FORM_BTN_SEC, on_wsrc, NULL);
     if (pen) btn(card, PAD + bw + 12, 10, UI_FORM_BTN_H, LV_SYMBOL_EDIT, UI_FORM_BTN_SEC, on_wedit, NULL);
-    label(card, PAD, 50, g_W - 2 * PAD - bw - 12 - pen, tr("Water komt van deze meter. Kies wat de tegel toont.", "Water comes from this meter. Pick what the tile shows."), THEME_TEXT_HI, 16);
+    label(card, PAD, 50, g_W - 2 * PAD - bw - 12 - pen, tr("Water komt van deze meter.", "Water comes from this meter."), THEME_TEXT_HI, 16);
+    /* the two values, each with its button "Toon op tegel"; the one on the tile has the blue frame and "Op de tegel"
+     * (ui_form_chosen, nothing to press) in the place of the button (29 Dec 2026, zw_round146 option C) */
     int cw = (g_W - 2 * PAD - 10) / 2;
-    cell_make(&g_wcell[0], card, PAD, 80, cw, 64, tr("Meterstand", "Meter reading"), tr("op de tegel", "on the tile"), on_wcell, (void *)(intptr_t)0);
-    cell_make(&g_wcell[1], card, PAD + cw + 10, 80, cw, 64, tr("Verbruik vandaag", "Use today"), tr("op de tegel", "on the tile"), on_wcell, (void *)(intptr_t)1);
+    static const char * cn[2][2] = { { "Meterstand", "Meter reading" }, { "Verbruik vandaag", "Use today" } };
+    for (int i = 0; i < 2; i++) {
+        int cx = PAD + i * (cw + 10);
+        cell_make(&g_wcell[i], card, cx, 80, cw, 66, settings.language == LANG_EN ? cn[i][1] : cn[i][0], NULL, on_wcell, (void *)(intptr_t)i);
+        lv_obj_set_style_text_font(g_wcell[i].val, SF(18), 0);
+        lv_obj_set_width(g_wcell[i].name, SX(cw - 20 - 200 - 8));
+        lv_obj_set_width(g_wcell[i].val, SX(cw - 20 - 200 - 8));
+        g_wbtn[i] = ui_form_button(g_wcell[i].box, tr("Toon op tegel", "Show on tile"), 200, UI_FORM_BTN_SEC, on_wcell, (void *)(intptr_t)i);
+        lv_obj_align(g_wbtn[i], LV_ALIGN_RIGHT_MID, -SX(7), 0);
+        g_wchosen[i] = ui_form_chosen(g_wcell[i].box, tr("Op de tegel", "On the tile"), 200);
+        lv_obj_align(g_wchosen[i], LV_ALIGN_RIGHT_MID, -SX(7), 0);
+    }
     /* the sum in small columns under the cells: the word above, the number under it (29 Dec 2026, zw_round144 option 2) */
-    int sy = 80 + 64 + 12;
+    int sy = 80 + 66 + 10;
     static const char * nl[3] = { "Sensor", "Correctie", "Tegel" };
     static const char * en[3] = { "Sensor", "Correction", "Tile" };
     int x = PAD + 10;
@@ -559,7 +574,12 @@ static void water_tick(lv_timer_t * t) {
     fmt_m3(b, sizeof b, m3); set_text(g_wcell[0].val, b);
     if (today < 0) snprintf(b, sizeof b, "--"); else snprintf(b, sizeof b, "%.0f L", (double)today * 1000.0);
     set_text(g_wcell[1].val, b);
-    for (int i = 0; i < 2; i++) cell_style(&g_wcell[i], settings.water_tile_mode == i, 0);
+    for (int i = 0; i < 2; i++) {
+        int on = settings.water_tile_mode == i;
+        cell_style(&g_wcell[i], on, 0);
+        if (g_wbtn[i]) { if (on) lv_obj_add_flag(g_wbtn[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_clear_flag(g_wbtn[i], LV_OBJ_FLAG_HIDDEN); }
+        if (g_wchosen[i]) { if (on) lv_obj_clear_flag(g_wchosen[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(g_wchosen[i], LV_OBJ_FLAG_HIDDEN); }
+    }
     char r[32], o[32], s[32], on[32];
     if (raw > 0) fmt_num(r, sizeof r, raw, 3); else snprintf(r, sizeof r, "--");
     double off = settings.water_offset_m3;
@@ -576,6 +596,7 @@ static void water_gone(lv_event_t * e) {
     g_wbody = NULL; g_win = NULL; g_pick = NULL;
     g_wstate = g_wfix = NULL;
     for (int i = 0; i < 3; i++) g_wsum[i] = NULL;
+    for (int i = 0; i < 2; i++) g_wbtn[i] = g_wchosen[i] = NULL;
     memset(g_wcell, 0, sizeof g_wcell);
 }
 void open_water_modal(lv_event_t * e) {

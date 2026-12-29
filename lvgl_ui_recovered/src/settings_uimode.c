@@ -747,18 +747,6 @@ static void on_uimode_reboot_yes(lv_event_t * e)   { (void)e; ui_request_reboot(
 #define UI_CHIP_FREETOON 0x3d9bff   /* the chips on the cards: freetoon blue, Eneco grey, ReToon purple */
 #define UI_CHIP_ENECO    0x5a6678
 #define UI_CHIP_RETOON   0x7a5ac8
-/* The standard button's shape, outlined in green, with a check mark: it says what is the choice now and has nothing to press. */
-static lv_obj_t * status_button(lv_obj_t * parent, const char * text, int w) {
-    lv_obj_t * b = ui_form_button(parent, text, w, 0, NULL, NULL);
-    lv_obj_clear_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_color(b, lv_color_hex(UI_OK), 0);
-    lv_obj_set_style_border_width(b, 2, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_t * bl = lv_obj_get_child(b, 0);
-    if (bl) lv_obj_set_style_text_color(bl, lv_color_hex(UI_OK), 0);
-    return b;
-}
 #define CARD_IMG_H  165     /* the picture, design px (shared with the boot picker, bootpick.c) */
 static void view_card(ui_form_t * f, const lv_img_dsc_t * img, const char * title, const char * chip, uint32_t chip_col,
                       int active, lv_event_cb_t cb, void * ud) {
@@ -803,7 +791,7 @@ static void view_card(ui_form_t * f, const lv_img_dsc_t * img, const char * titl
     lv_obj_align(t, LV_ALIGN_TOP_MID, 0, SY(10 + CARD_IMG_H + 6));
     const int by = 10 + CARD_IMG_H + 6 + 22 + 4;
     if (active) {       /* the standard button's shape, outlined in green: nothing to press, it is the choice now */
-        lv_obj_t * b = status_button(c, settings.language == LANG_EN ? LV_SYMBOL_OK "  current choice" : LV_SYMBOL_OK "  huidige keuze", w - 24);
+        lv_obj_t * b = ui_form_chosen(c, tr("huidige keuze", "current choice"), w - 24);
         lv_obj_align(b, LV_ALIGN_TOP_LEFT, SX(12), SY(by));
     } else {
         lv_obj_t * b = ui_form_button(c, tr("Kies dit scherm", "Choose this screen"), w - 24, 0, cb, ud);
@@ -828,11 +816,8 @@ static void os_row(ui_form_t * g, int rt) {
     int x, w;
     lv_obj_t * par = ui_form_custom(g, 1, UI_FORM_BTN_H, &x, &w);
     const int hw = (w - 8) / 2;
-    char txt[96];
-    snprintf(txt, sizeof txt, LV_SYMBOL_OK "  %s",
-             rt ? tr("ReToon (beta) draait nu", "ReToon (beta) is running")
-                : tr("Eneco (Originele Toon) draait nu", "Eneco (Original Toon) is running"));
-    lv_obj_t * st = status_button(par, txt, hw);
+    lv_obj_t * st = ui_form_chosen(par, rt ? tr("ReToon (beta) draait nu", "ReToon (beta) is running")
+                                           : tr("Eneco (Originele Toon) draait nu", "Eneco (Original Toon) is running"), hw);
     lv_obj_align(st, LV_ALIGN_TOP_LEFT, SX(x), SY(g->y));
     lv_obj_t * ac = ui_form_button(par, rt ? tr("Terug naar Eneco (Originele Toon)", "Back to Eneco (Original Toon)")
                                            : tr("Start ReToon (beta)", "Start ReToon (beta)"),

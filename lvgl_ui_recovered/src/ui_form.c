@@ -245,6 +245,22 @@ lv_obj_t * ui_form_button(lv_obj_t * parent, const char * text, int w, uint32_t 
     return btn;
 }
 
+/* "This is the choice now": the standard button's shape, outlined in green, a check mark and the text in green, nothing to
+ * press (STYLEGUIDE 9.2 rule 12). Stands where the other choices have a button ("Kies dit scherm", "Toon op tegel"). */
+lv_obj_t * ui_form_chosen(lv_obj_t * parent, const char * text, int w) {
+    char t[96];
+    snprintf(t, sizeof t, LV_SYMBOL_OK "  %s", text ? text : "");
+    lv_obj_t * b = ui_form_button(parent, t, w, 0, NULL, NULL);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(UI_OK), 0);
+    lv_obj_set_style_border_width(b, 2, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_t * bl = lv_obj_get_child(b, 0);
+    if (bl) lv_obj_set_style_text_color(bl, lv_color_hex(UI_OK), 0);
+    return b;
+}
+
 static void buttons_impl(ui_form_t * f, const ui_form_btn_t * b, int n, lv_obj_t ** out, int all_left) {
     int x, w;
     slot(f, f->cols, UI_FORM_BTN_H, &x, &w);
@@ -2082,6 +2098,8 @@ void ui_form_gallery(lv_obj_t * body) {
         lv_obj_t * sb = ui_form_button(cp, tr("Losse knop met een te lange tekst", "A single button with a text that is too long"),
                                        220, 0, NULL, NULL);
         lv_obj_align(sb, LV_ALIGN_TOP_LEFT, SX(cx), SY(f.y));
+        lv_obj_t * ch = ui_form_chosen(cp, tr("Op de tegel", "On the tile"), 220);   /* "this is the choice now" */
+        lv_obj_align(ch, LV_ALIGN_TOP_LEFT, SX(cx + 220 + 12), SY(f.y));
     }
 
     static const char * names[4];

@@ -4538,6 +4538,15 @@ static int sim_formstest(const char * dir) {
         fo_check(b0 && (ba.y2 - ba.y1 + 1) >= SY(UI_FORM_STEPPER_BIG_H) - 1, "big stepper: the buttons are the big height", "formgrid");
         lv_obj_del(st);
     }
+    {   /* ui_form_chosen: the standard button's size, nothing to press, a check mark before the text */
+        lv_obj_t * ch = ui_form_chosen(lv_scr_act(), "Op de tegel", 200);
+        lv_obj_update_layout(ch);
+        lv_obj_t * cl = lv_obj_get_child(ch, 0);
+        fo_check(!lv_obj_has_flag(ch, LV_OBJ_FLAG_CLICKABLE) && lv_obj_get_height(ch) == SY(UI_FORM_BTN_H) &&
+                 cl && !strncmp(lv_label_get_text(cl), LV_SYMBOL_OK, strlen(LV_SYMBOL_OK)),
+                 "ui_form_chosen: the standard height, a check mark, nothing to press", "formgrid");
+        lv_obj_del(ch);
+    }
 
     /* ---- Integraties: Stekkers and Overig (Water and Zon have their own windows, settings_zonwater.c) ---- */
     {
