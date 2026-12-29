@@ -1435,7 +1435,8 @@ extern void stats_sim_degday(const char * kind, int winters, int back);
 extern int (*stats_sim_flow)(const char * logger, long d0, int max, hist_pt_t * pts);
 extern lv_obj_t * stats_sim_curve(void);
 extern void stats_sim_uren(int metric, int back);
-static void prep_stats(void)          { stats_sim_flow = NULL; stats_sim_degday(NULL, 0, 0); }
+extern void stats_sim_night(const char * kind, int year, int back);
+static void prep_stats(void)          { stats_sim_flow = NULL; stats_sim_degday(NULL, 0, 0); stats_sim_night(NULL, 0, 0); }
 /* A made-up day for the Lijn view with solar panels (#146), 5-minute averages in W as the history has them. */
 enum { SUN_NET = 0, SUN_SPLIT = 1, SUN_NO_EXPORT = 2, SUN_NO_PANELS = 3 };
 static int g_sun_kind;            /* the meter: one net value (a P1 meter), import and export apart (the adapter), no export, no panels */
@@ -1469,7 +1470,7 @@ static int sun_flow(const char * logger, long d0, int max, hist_pt_t * pts) {
 /* "stats_sun": SIM_USESUN=winter, SIM_USESUN_SEL=<hour> = tapped at a quarter past that hour */
 static void prep_stats_sun(void) {
     const char * e = getenv("SIM_USESUN");
-    stats_sim_degday(NULL, 0, 0);
+    stats_sim_degday(NULL, 0, 0); stats_sim_night(NULL, 0, 0);
     g_sun_kind = SUN_NET; g_sun_winter = e && !strcmp(e, "winter");
     stats_sim_flow = sun_flow;
     settings.stats_line = 1;
@@ -1493,6 +1494,18 @@ static void prep_stats_ddw(void)      { stats_sim_degday("full", 1, 0); }
 static void prep_stats_dd_short(void) { stats_sim_degday("short", 0, 0); }
 static void prep_stats_dd_first(void) { stats_sim_degday("first", 0, 0); }
 static void prep_stats_dd_none(void)  { stats_sim_degday("failed", 0, 0); }
+/* Statistieken > Elektriciteit > Sluipverbruik (screen_stats_sl.inc), on a made-up house. The price is set too: the euros
+ * are on the screen. */
+static void sl_prep(const char * kind, int year, int back) { settings.stats_show_euro = 0; settings.rate_elec_kwh = 0.30f; stats_sim_degday(NULL, 0, 0); stats_sim_night(kind, year, back); }
+static void prep_stats_sl(void)       { sl_prep("more", 0, 0); }
+static void prep_stats_sl_last(void)  { sl_prep("lasting", 0, 0); }
+static void prep_stats_sl_less(void)  { sl_prep("less", 0, 0); }
+static void prep_stats_sl_back(void)  { sl_prep("same", 0, 2); }
+static void prep_stats_sl_year(void)  { sl_prep("same", 1, 0); }
+static void prep_stats_sl_y2(void)    { sl_prep("same", 1, 2); }
+static void prep_stats_sl_new(void)   { sl_prep("new", 0, 0); }
+static void prep_stats_sl_bat(void)   { sl_prep("battery", 0, 0); }
+static void prep_stats_sl_fail(void)  { sl_prep("failed", 1, 0); }
 
 static lv_obj_t * soak_chart(void) { return screen_chart_24h_create(NULL); }
 /* Full-screen agenda (a modal on the top layer): a bare screen to render it on. */
@@ -2531,6 +2544,15 @@ static const sim_screen_t SCREENS[] = {
     { "stats_dd_short", screen_stats_create,              0,         prep_stats_dd_short },
     { "stats_dd_first", screen_stats_create,              0,         prep_stats_dd_first },
     { "stats_dd_none",  screen_stats_create,              0,         prep_stats_dd_none },
+    { "stats_sl",       screen_stats_create,              0,         prep_stats_sl },
+    { "stats_sl_last",  screen_stats_create,              0,         prep_stats_sl_last },
+    { "stats_sl_less",  screen_stats_create,              0,         prep_stats_sl_less },
+    { "stats_sl_back",  screen_stats_create,              0,         prep_stats_sl_back },
+    { "stats_sl_year",  screen_stats_create,              0,         prep_stats_sl_year },
+    { "stats_sl_y2",    screen_stats_create,              0,         prep_stats_sl_y2 },
+    { "stats_sl_new",   screen_stats_create,              0,         prep_stats_sl_new },
+    { "stats_sl_bat",   screen_stats_create,              0,         prep_stats_sl_bat },
+    { "stats_sl_fail",  screen_stats_create,              0,         prep_stats_sl_fail },
     { "prices",        screen_prices_create,              SCR_OWNED, NULL },
     { "eflow",         eflow_sim_page,                    SCR_OWNED, NULL },
     { "clockfaces",    sim_clockfaces_create,             0,         NULL },
@@ -6176,6 +6198,152 @@ static int sim_dagtest(void) {
     return dg_fail ? 1 : 0;
 }
 
+void open_notify_modal(lv_event_t * e);
+/* `night-test [dir]`: Statistieken > Elektriciteit > Sluipverbruik and its message (BACKLOG 153) with real taps. */
+#include "stats_night.h"
+#include "inbox.h"
+extern lv_obj_t * stats_sim_obj(int what, int i);
+extern int stats_sim_period(void), stats_sim_bar(int b, int * x, int * y);
+static int nn_n, nn_fail;
+static const char * nn_dir;
+static void nn_check(int ok, const char * what) { nn_n++; if (!ok) { nn_fail++; printf("[night-test] FAIL %s\n", what); } }
+static int nn_shown(int what, int i) { lv_obj_t * o = stats_sim_obj(what, i); return o && lv_obj_is_visible(o); }
+static const char * nn_text(int what) { lv_obj_t * o = stats_sim_obj(what, 0); return o ? lv_label_get_text(o) : "(none)"; }
+static int nn_has(int what, const char * t) { int ok = strstr(nn_text(what), t) != NULL; if (!ok) printf("[night-test]   \"%s\" is not in \"%s\"\n", t, nn_text(what)); return ok; }
+static void nn_tap(int what, int i) {
+    lv_obj_t * o = stats_sim_obj(what, i);
+    if (!o || !lv_obj_is_visible(o)) { printf("[night-test]   nothing to tap: %d %d\n", what, i); nn_check(0, "a button is missing"); return; }
+    lv_area_t a; lv_obj_update_layout(o); lv_obj_get_coords(o, &a);
+    sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); pump(20);
+}
+static void nn_bar(int b) { int x = 0, y = 0; stats_sim_bar(b, &x, &y); sim_tap(x, y); pump(10); }
+static void nn_shot(const char * n) { if (nn_dir) { char p[300]; snprintf(p, sizeof p, "%s/%s.ppm", nn_dir, n); dump_ppm(p); } }
+static int sim_nighttest(const char * dir) {
+    int nl = settings.language != LANG_EN, days = -1, year = -1, x, y;
+    nn_dir = dir;
+    settings.stats_show_euro = 0; settings.rate_elec_kwh = 0.30f; settings.dyn_elec = 0;
+    ui_init(); pump(60);
+    lv_obj_t * home = lv_scr_act();
+
+    /* the button is only there at Elektriciteit, and Gas keeps its own */
+    prep_stats(); snight_sim("more");
+    lv_obj_t * s = screen_stats_create(); ui_push(s); pump(40);
+    nn_check(nn_shown(0, 0) && nn_shown(8, 0) && !nn_shown(8, 1), "Elektriciteit: the button, and its own rate");
+    nn_tap(2, 2); nn_check(nn_shown(0, 0) && !nn_shown(8, 0) && nn_shown(8, 1), "Gas: Per graaddag, and its own rate");
+    nn_tap(2, 1); nn_check(!nn_shown(0, 0) && nn_shown(8, 0) && nn_shown(8, 1), "Zon: no third button, both rates");
+    nn_tap(2, 0); nn_tap(0, 0);
+    days = stats_sim_period();
+    nn_check(nn_has(16, nl ? "Sluipverbruik" : "Standby use") && stats_sim_bar(0, &x, &y) == 30, "the view opens with 30 nights");
+    nn_check(!nn_shown(8, 0) && !nn_shown(8, 1) && nn_shown(3, 0), "no rates in the view, a ?");
+
+    /* the texts of a house that uses more since a week */
+    nn_check(nn_has(11, nl ? "Afgelopen nacht" : "Last night") && nn_has(12, nl ? "Normaal: 1" : "Normal: 1"), "the last night, and what is normal");
+    nn_check(nn_has(12, nl ? "meer, sinds 22 dec" : "more, since 22 Dec"), "more, since the 22nd");
+    int w = atoi(nn_text(10)); char eur[32]; snprintf(eur, sizeof eur, "€ %.0f ", w * 8.76 * 0.30);
+    nn_check(w > 130 && w < 160 && nn_has(12, eur), "what it costs in a year");
+    nn_shot("nights");
+
+    /* the bars: a night, a night without a reading */
+    nn_bar(29); nn_check(stats_sim_obj(15, 0) && nn_has(15, nl ? "29 dec" : "29 Dec") && nn_has(15, nn_text(10)), "a tap on the last bar: the same night");
+    nn_bar(16); nn_check(stats_sim_obj(15, 0) && nn_has(15, nl ? "geen meting" : "no reading"), "a night without a reading");
+    nn_shot("tap");
+
+    /* the periods: only Nachten and Dit jaar */
+    for (int i = 0; stats_sim_obj(1, i); i++) {
+        int was = stats_sim_period(); nn_tap(1, i);
+        if (stats_sim_period() != was) year = i;
+        nn_check(stats_sim_period() == i || (i != days && i != year), "a period that can be chosen");
+    }
+    nn_tap(1, year); nn_check(year >= 0 && stats_sim_period() == year && stats_sim_bar(0, &x, &y) == 12, "Dit jaar: twelve months");
+    nn_check(nn_has(13, "2026") && nn_has(13, "2025") && nn_has(12, nl ? "Vorig jaar: 1" : "Last year: 1"), "next to the year before it");
+    nn_bar(2); nn_check(stats_sim_obj(15, 0) && nn_has(15, "2026: 1") && nn_has(15, "2025: 1"), "a tap on March: both years");
+    nn_shot("year");
+    nn_tap(4, 0); nn_check(nn_has(13, "2025") && nn_has(11, "2025") && !strstr(nn_text(13), "2026"), "a year back");
+    nn_tap(4, 0); nn_check(nn_has(13, "2024"), "two years back");
+    nn_check(!lv_obj_has_flag(stats_sim_obj(4, 0), LV_OBJ_FLAG_CLICKABLE), "there is nothing before 2024");
+    nn_tap(4, 1); nn_tap(4, 1); nn_check(nn_has(13, "2026"), "and forward again");
+    nn_tap(1, days); nn_tap(4, 0);
+    nn_check(nn_has(11, nl ? "Gemiddeld" : "Average") && nn_has(13, nl ? "31 okt t/m 29 nov" : "31 Oct to 29 Nov"), "30 nights back");
+    nn_shot("back");
+    nn_tap(4, 1);
+
+    /* the explanation; and away and back: the view stays, the other metric is as it was */
+    nn_tap(3, 0); nn_check(stats_sim_obj(7, 0) != NULL, "? opens the explanation"); nn_shot("help");
+    lv_obj_del(stats_sim_obj(7, 0)); pump(20); nn_check(stats_sim_obj(7, 0) == NULL, "and it closes");
+    nn_tap(2, 1); nn_check(!nn_shown(3, 0), "Zon has no ?");
+    nn_tap(2, 0); nn_check(nn_has(16, nl ? "Sluipverbruik" : "Standby use") && stats_sim_period() == days, "back at Elektriciteit it is still chosen");
+    nn_tap(5, 0); nn_check(!strstr(nn_text(16), nl ? "Sluipverbruik" : "Standby use") && nn_shown(8, 0), "Verbruik goes back to the ordinary chart");
+    nn_tap(0, 0); nn_tap(5, 1); nn_check(settings.stats_show_euro == 1 && nn_shown(8, 0), "Euro too"); nn_tap(5, 0);
+
+    /* the reasons why there is nothing to see */
+    static const char * const why[4][3] = { { "failed", "niet te lezen", "cannot be read" }, { "loading", "Berekenen", "Working it out" },
+        { "battery", "thuisbatterij", "home battery" }, { "new", "", "" } };
+    nn_tap(0, 0);
+    for (int i = 0; i < 4; i++) {
+        snight_sim(why[i][0]); screen_stats_create(); pump(20);
+        if (i < 3) nn_check(nn_shown(14, 0) && nn_has(14, why[i][nl ? 1 : 2]) && !strcmp(nn_text(10), "--"), why[i][0]);
+        else       nn_check(!nn_shown(14, 0) && nn_has(12, nl ? "na 3 weken" : "after 3 weeks"), "a new house: bars, no line yet");
+    }
+
+    /* the message: told once, gone when it is over */
+    char msg[200]; nu_state_t st;
+    settings.night_told_day = settings.night_told_w = 0;
+    snight_sim("same"); nn_check(snight_sim_morning() == 0, "nothing to tell");
+    snight_sim("more"); nn_check(snight_sim_morning() == 1 && settings.night_told_w > 90 && settings.night_told_w < 115, "a message");
+    nn_check(snight_sim_morning() == 0, "not again");
+    static snight_t sn; snight_get(&sn); nu_nights_t t = snight_nights(&sn); nu_judge(&t, sn.last, &st); snight_message(&st, msg, sizeof msg);
+    nn_check(strstr(msg, nl ? "sinds 22 december" : "since 22 December") && strstr(msg, " W ") && strlen(msg) < 125, msg);
+    settings.night_check = 1; settings_save(); int told = settings.night_told_day; settings.night_told_day = 0; settings.night_check = 0; settings_load();
+    nn_check(settings.night_told_day == told && settings.night_check == 1, "the settings file keeps it");
+    snight_sim("same"); nn_check(snight_sim_morning() == -1 && !settings.night_told_w && settings.night_told_day == told, "back to normal: the message goes");
+    settings.night_told_day = 0;
+    snight_sim("lasting"); nn_check(snight_sim_morning() == 1, "a small rise that lasts");
+    snight_get(&sn); t = snight_nights(&sn); nu_judge(&t, sn.last, &st); snight_message(&st, msg, sizeof msg);
+    nn_check(st.alarm == NU_SLOW && strstr(msg, nl ? "al een paar weken" : "for a few weeks") && strlen(msg) < 125, msg);
+
+    /* its switch in Instellingen > Meldingen works while messages from outside are off (the rest is grey then) */
+    settings.notify_enabled = 0; settings.night_check = 1; settings.night_told_w = 100;
+    open_notify_modal(NULL); pump(60); nn_shot("settings");
+    lv_obj_t * lb = ect_find_label(lv_layer_top(), nl ? "Als het sluipverbruik stijgt" : "When the standby use rises"), * nsw = NULL;
+    for (uint32_t i = 0; lb && i < lv_obj_get_child_cnt(lv_obj_get_parent(lb)); i++) {
+        lv_obj_t * c = lv_obj_get_child(lv_obj_get_parent(lb), (int32_t)i);
+        if (lv_obj_check_type(c, &lv_switch_class)) nsw = c;
+    }
+    nn_check(nsw != NULL, "the switch in Meldingen");
+    if (nsw) {
+        lv_area_t a; lv_obj_get_coords(nsw, &a);
+        sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); pump(20);
+        nn_check(!settings.night_check && !settings.night_told_w, "off: and the message goes");
+        sim_tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); pump(20);
+        nn_check(settings.night_check == 1, "on again");
+    }
+    lb = ect_find_label(lv_layer_top(), nl ? "Soorten melding" : "Kinds");
+    nn_check(lb != NULL, "the button Soorten melding");
+    if (lb) lv_event_send(lv_obj_get_parent(lb), LV_EVENT_CLICKED, NULL);
+    pump(20); nn_check(ect_find_label(lv_layer_top(), "urgent") != NULL, "it explains the kinds"); nn_shot("kinds");
+    screen_settings_close_modals(); pump(20);
+
+    /* a tap on it in Berichten opens the chart; another message only becomes read */
+    snight_sim("more"); ui_go_home(); pump(40);
+    nn_check(lv_scr_act() == home, "home");
+    memset(inbox_msgs, 0, 2 * sizeof inbox_msgs[0]);
+    for (int i = 0; i < 2; i++) {
+        snprintf(inbox_msgs[i].uuid, sizeof inbox_msgs[i].uuid, "sim-n%d", i);
+        snprintf(inbox_msgs[i].type, sizeof inbox_msgs[i].type, "energy");
+        snprintf(inbox_msgs[i].sub_type, sizeof inbox_msgs[i].sub_type, "%s", i ? "usage" : "night_use");
+        snprintf(inbox_msgs[i].text, sizeof inbox_msgs[i].text, "%s", msg);
+    }
+    inbox_count = 2;
+    extern int screen_inbox_is_open(void);
+    screen_inbox_show(); pump(20); nn_shot("message");
+    sim_tap(SX(300), SY(76 + 145)); pump(20); nn_check(screen_inbox_is_open() && lv_scr_act() == home, "another message stays in the list");
+    sim_tap(SX(300), SY(76 + 45)); pump(40);
+    nn_check(!screen_inbox_is_open() && lv_scr_act() == s && nn_has(12, nl ? "sinds 22 dec" : "since 22 Dec"), "a tap on the message opens the chart");
+    prep_stats(); inbox_count = 0;
+    printf("[night-test] %d checks, %d failed\n", nn_n, nn_fail);
+    return nn_fail ? 1 : 0;
+}
+
 /* `dial-tile-test [dir]`: the round thermostat tile (tile_dial.c, thermo_ring.c; BACKLOG 144) with real taps and drags, in
  * a wide and a tall tile, and together with the ring of the thermostat screen. */
 #include "thermo_ring.h"
@@ -7546,6 +7714,7 @@ int main(int argc, char ** argv) {
     }
     msgstore_start();   /* SIM_RETOON=1: the Inbox from $TOONUI_DATA_DIR/freetoon_msgs.json */
     { extern void energy_check_start(void); energy_check_start(); }
+    { extern void snight_start(void); snight_start(); }
     if (getenv("SIM_EC_FOUND")) { extern void energy_check_sim_found(int on); energy_check_sim_found(1); }
     if (getenv("SIM_SG_ADAPTER")) { extern void settings_meters_sim_adapter(void); settings_meters_sim_adapter(); }
     /* Bluetooth sensors (SIM_RETOON=1, sim only, not sim1): SIM_BLE=<hcidump
@@ -8529,6 +8698,7 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "noscrolltest")) return sim_noscrolltest();
     if (!strcmp(mode, "navtest")) return sim_navtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "dagtest")) return sim_dagtest();
+    if (!strcmp(mode, "night-test")) return sim_nighttest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "dial-tile-test")) return sim_dialtest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "clocktheme-test")) return sim_clocktheme_test();
     if (!strcmp(mode, "ingangtest")) return sim_ingangtest(argc > 2 ? argv[2] : NULL);

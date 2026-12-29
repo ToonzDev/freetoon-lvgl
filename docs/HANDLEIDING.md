@@ -348,6 +348,26 @@ Goed om te weten:
 - **Warm water en koken** zijn eraf gehaald. De Toon neemt daarvoor je verbruik per dag in juli en augustus.
 - **De buitentemperatuur** komt van het KNMI-weerstation dat het dichtst bij je plaats ligt (**Instellingen → Weer**); de naam staat links. De Toon haalt de temperaturen pas op als je dit scherm opent. Ze lopen ongeveer twee dagen achter.
 - **Je eerdere winters** staan er meteen in, zover je gasgeschiedenis teruggaat.
+
+### Sluipverbruik: wat gebruikt je huis als iedereen slaapt?
+
+Koelkast, modem, televisie op stand-by: ook 's nachts gebruikt je huis stroom, elk uur van het jaar. Met **Elektriciteit → Sluipverbruik** zie je hoeveel dat is. De Toon neemt van elke nacht het zuinigste uur tussen 0 en 6 uur (met zonnepanelen tussen 0 en 5 uur).
+
+![Sluipverbruik](handleiding/12c-statistieken-sluipverbruik.png)
+
+- **Nachten:** één staaf per nacht. De stippellijn is wat **normaal** is voor jouw huis. Met het pijltje ga je 30 nachten terug.
+- **Dit jaar:** elke maand naast dezelfde maand van vorig jaar.
+- **Links:** de afgelopen nacht in watt, wat dat ongeveer per jaar kost, wat normaal is, en het verschil. Bijvoorbeeld **"42% meer, sinds 22 dec"**.
+- **Op een staaf tikken:** toont de waarde. Een nacht zonder staaf is niet gemeten.
+
+**De Toon waarschuwt je** met een bericht als je huis 's nachts ineens meer gebruikt: *"Je huis gebruikt 's nachts 40 W meer dan normaal, sinds 22 december. Staat er iets aan?"* Tik op het bericht om de grafiek te zien.
+- Het bericht komt als het **vier nachten achter elkaar** meer dan 15% en 25 watt boven normaal is. Ook een kleinere stijging (vanaf 10%) die een paar weken blijft, meldt hij.
+- Je krijgt het hooguit eens per vier weken. Is het weer normaal, dan verdwijnt het bericht vanzelf.
+- Uitzetten kan bij **Instellingen → Meldingen → Als het sluipverbruik stijgt**.
+
+Goed om te weten:
+- **Je eerdere jaren** staan er meteen in, zover de geschiedenis van je meter teruggaat (hooguit vijf jaar). Is je meter nieuw, dan weet de Toon na drie weken wat normaal is.
+- **Laad je 's nachts een auto, of heb je een warmtepomp of thuisbatterij,** dan klopt het minder. Zet het bericht dan uit als het je niet helpt.
 - **Hybride warmtepomp:** het getal gaat alleen over het gas, niet over de stroom van de warmtepomp.
 - **Zonder gasmeter** of met stadsverwarming is er niets te zien.
 
@@ -505,7 +525,7 @@ Home Assistant, Homey, Node-RED, een script, MQTT of Telegram kunnen een grote m
 
 **Inbox:** elke melding komt ook in de inbox.
 
-**Aanzetten:** in **Instellingen → Meldingen**. Daar staan ook je **sleutel**, de **stille uren** en de knop **Testmelding**.
+**Aanzetten:** in **Instellingen → Meldingen**, met de schakelaar **Van buiten**. Daar staan ook je **sleutel**, de **stille uren** en de knoppen **Testmelding** en **Soorten melding**. De schakelaar **Als het sluipverbruik stijgt** hoort bij een bericht van de Toon zelf: zie [Sluipverbruik](#sluipverbruik-wat-gebruikt-je-huis-als-iedereen-slaapt).
 
 ![Meldingen](handleiding/30-inst-meldingen.png)
 
@@ -734,7 +754,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Integraties** | Energiebron, water, zon, ventilatie, stekkers | [9](#9-energie-water-en-zon-koppelen) |
 | **Ketel via Toon** | De ketel hangt aan een andere Toon | [5](#ketel-via-een-andere-toon) |
 | **Marketplace** | Apps installeren en bijwerken | [10](#marketplace) |
-| **Meldingen** | Meldingen van buiten, stille uren, sleutel | [11](#11-meldingen-en-telegram) |
+| **Meldingen** | Meldingen van buiten, stille uren, sleutel, bericht bij meer sluipverbruik | [11](#11-meldingen-en-telegram) |
 | **MQTT** | Broker, gebruiker, **Topics ontdekken**. Met een broker ingesteld verschijnt de Toon ook vanzelf in Home Assistant (MQTT-discovery): als thermostaat die je kunt bedienen, met ketel- en luchtsensoren. Waarden die de Toon zelf niet meet (CO2, TVOC, luchtvochtigheid, aanvoer- en retourtemperatuur) kun je via MQTT aanleveren, zie [SENSOR-INPUT.md](SENSOR-INPUT.md). | [schermafdruk](handleiding/30-inst-mqtt.png) |
 | **Nieuwslezer** | Nieuwsticker en RSS-feeds | [12](#nieuws) |
 | **Philips Hue** | Bridge koppelen, lampen bekijken | [schermafdruk](handleiding/30-inst-philips-hue.png) |

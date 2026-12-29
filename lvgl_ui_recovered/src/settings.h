@@ -653,6 +653,12 @@ typedef struct {
     /* Settings > Scherm > Verbruik > Energie-tegel: 1 = today's own use of the house and the solar production under
      * the watts on the home Energy tile (tile_energy.c, day_totals.h), 0 = not. Appended at the end. */
     int  energy_tile_totals;
+    /* Settings > Meldingen > Sluipverbruik: 1 = a message in Berichten when the house starts to use more at night
+     * (stats_night.c), 0 = not. night_told_day: the night of the last one (a day number, 0 = never); night_told_w: what
+     * was normal then in W (0 = the message is gone). Appended at the end. */
+    int  night_check;
+    int  night_told_day;
+    int  night_told_w;
 } settings_t;
 
 #define FORECAST_AUTO   0

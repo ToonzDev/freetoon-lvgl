@@ -209,6 +209,7 @@ settings_t settings = {
     .ha_elec_t2_entity   = "",
     .tile_flows          = "auto",
     .rate_elec_kwh       = 0.30f,
+    .night_check         = 1,
     .notify_quiet_from   = 23,
     .notify_quiet_to     = 7,
     .rate_gas_m3         = 1.35f,
@@ -557,6 +558,9 @@ void settings_load(void) {
         else if (strcmp(k, "ui_theme_before_stock") == 0) settings.ui_theme_before_stock = iv;
         else if (strcmp(k, "elec_max_w")        == 0) settings.elec_max_w = (iv >= 1000 && iv <= 100000) ? iv : 0;
         else if (strcmp(k, "water_src")             == 0) settings.water_src = (iv >= 0 && iv <= 2) ? iv : -1;
+        else if (strcmp(k, "night_check")           == 0) settings.night_check = iv ? 1 : 0;
+        else if (strcmp(k, "night_told_day")        == 0) settings.night_told_day = iv > 0 ? iv : 0;
+        else if (strcmp(k, "night_told_w")          == 0) settings.night_told_w = iv > 0 ? iv : 0;
         else if (strcmp(k, "energy_switch_at")      == 0) settings.energy_switch_at = strtol(v, NULL, 10);
         else if (strcmp(k, "temp_color")            == 0) settings.temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
         else if (strcmp(k, "wx_temp_color")         == 0) settings.wx_temp_color = v[0] ? (int)(0x1000000 | (strtol(v, NULL, 16) & 0xffffff)) : 0;
@@ -1453,6 +1457,9 @@ static void settings_write_file(void) {
     fprintf(f, "elec_max_w=%d\n", settings.elec_max_w);
     fprintf(f, "water_src=%d\n", settings.water_src);
     fprintf(f, "energy_switch_at=%ld\n", settings.energy_switch_at);
+    fprintf(f, "night_check=%d\n", settings.night_check);
+    fprintf(f, "night_told_day=%d\n", settings.night_told_day);
+    fprintf(f, "night_told_w=%d\n", settings.night_told_w);
     if (settings.temp_color)    fprintf(f, "temp_color=%06x\n", settings.temp_color & 0xffffff);
     else                        fprintf(f, "temp_color=\n");
     if (settings.wx_temp_color) fprintf(f, "wx_temp_color=%06x\n", settings.wx_temp_color & 0xffffff);

@@ -1323,3 +1323,16 @@
 - **Fix**: an answer without a release is a failed check: what was found before stays. The screen says "GitHub antwoordt niet, probeer het later", or "Controle mislukt - geen internet" when that is the reason, and the newest version is "onbekend" instead of the running one. `last_check_ok` in `GET /api/update/status` is 0 in both cases.
 - Tests: `make test-update` (five kinds of bad answers, both channels), `updtest`.
 - **Status**: done, in 1.0.51.
+
+### 153. Sluipverbruik: what the house uses at night, and a message when it rises
+- **Request** (idea, chosen by the user on a mock-up, 2026-12-29): Statistieken > Elektriciteit gets a third button, in the place where Gas has Per graaddag.
+- **A night** = the lowest hourly rise of the meter (`elec_quantity_nt` + `elec_quantity_lt`, "5yrhours") between 0:00 and 6:00 local time, called after its morning. With solar panels or export until 5:00, all year: in summer the sun is up before six. An hour of exactly 0 is no reading (a meter that is not read stands still; so does one with a home battery); at most one hour may be missing.
+- **Normal** = the highest of the medians of the last three blocks of 28 nights. The highest, because with one block every holiday is followed by a false alarm.
+- **Quick check**: the last four nights all more than 15 % and 25 W above normal. **Slow check**: the last 28 nights, and the last 14 of them, more than 10 % and 25 W above the three blocks before them. The slow one was added after a replay on five years of a real house: the quick one gave three messages there, and missed a rise of 13 % that stayed. With it there is exactly one more, two weeks after that rise. One block fewer, or 8 %, gave a message for every autumn.
+- **Message**: every morning after seven (`snight_start`), key `energy` / `night_use`, once in 28 days (slow: 56). It goes when the last four nights are back at what was normal then. Not on a client: its master tells it. A tap on it in Berichten opens the chart. Switch: Instellingen > Meldingen, `night_check`, on by default; `night_told_day` and `night_told_w` remember the last one.
+- **Files**: `nightuse.c` (the calculation, whole numbers), `stats_night.c` (worker thread: the last 150 nights first, then the years before them, 100 nights per question), `screen_stats_sl.inc` (the view, shares the third button, the "?" and the text over the chart with `screen_stats_dd.inc`).
+- **Costs per year** = W x 8.76 x the fixed rate; with a dynamic contract the average all-in price of the last 28 days, all hours alike.
+- **Known limits**: a car that charges the whole night, a heat pump and a home battery (said in the "?" text). Away for more than seven weeks: the first normal nights after it can give a message.
+- **Also changed**: Instellingen > Meldingen was full, so the text about info / normal / urgent moved to a popup behind the button "Soorten melding", and the header switch is called "Van buiten"; at Elektriciteit only the rate of electricity is shown (as Gas did already with its own); in Berichten a message of two lines fits on a Toon 1.
+- Tests: `make test-nightuse`, `make test-stats-night` (and with ThreadSanitizer), `night-test` (real taps).
+- **Status**: done, in 1.0.51.
