@@ -121,18 +121,19 @@ static volatile int  s_fetch_active = 0;
 static volatile long s_fetch_ok_epoch = 0;     /* when the catalog last came in whole */
 static volatile int  s_fetch_result = 0;       /* 0 none yet, 1 fetched, 2 failed (the built-in list is shown), 3 failed (the list of the last good fetch stays) */
 static int           s_have_cache = 0;         /* the list on the screen came from the cache (fetchcache.h) */
-#define CATALOG_CACHE "marketplace_catalog"   /* RAM cache of the last good catalog: shown at once, then refreshed */
+/* RAM cache of the last good catalog: shown at once, then refreshed. */
 #ifdef SIM
-static const char * cache_key(void) {      /* the sim and the tests have their own catalog files: each its own cache */
-    static char k[300];
+/* With $SIM_CATALOG (the fixture catalog) the cache has a file of its own: tests that run side by side open the window
+ * too, fetch the real catalog and would otherwise replace the fixture's cache under a running test. */
+static const char * cache_name(void) {
     const char * cf = getenv("SIM_CATALOG");
-    snprintf(k, sizeof k, "v1:%.250s", (cf && *cf) ? cf : "");
-    return k;
+    return (cf && *cf) ? "marketplace_catalog_fixture" : "marketplace_catalog";
 }
-#define CATALOG_CACHE_KEY cache_key()
+#define CATALOG_CACHE cache_name()
 #else
-#define CATALOG_CACHE_KEY "v1"
+#define CATALOG_CACHE "marketplace_catalog"
 #endif
+#define CATALOG_CACHE_KEY "v1"
 #define CATALOG_CACHE_MAX_AGE (30L * 86400L)
 static lv_timer_t *  s_refresh_timer = NULL;
 static int           s_prev_count = -1;
@@ -392,11 +393,12 @@ static void * fetch_thread(void * arg) {
 
     /* Try to fetch online catalog */
     /* TLS-verified: the catalog decides what gets installed as root. */
-    int rc = http_fetch_secure(url, catalog_buf, sizeof catalog_buf, 10);
+    int rc = -1;
 #ifdef SIM
     {   /* $SIM_CATALOG: a catalog file for the sim and the tests (all apps, no network): tests/fixtures/marketplace/ */
         const char * cf = getenv("SIM_CATALOG");
         FILE * f = (cf && *cf) ? fopen(cf, "rb") : NULL;
+        if (!f) rc = http_fetch_secure(url, catalog_buf, sizeof catalog_buf, 10);
         if (f) {
             size_t got = fread(catalog_buf, 1, sizeof catalog_buf - 1, f);
             catalog_buf[got] = 0;
@@ -409,6 +411,8 @@ static void * fetch_thread(void * arg) {
             usleep(300000);
         }
     }
+#else
+    rc = http_fetch_secure(url, catalog_buf, sizeof catalog_buf, 10);
 #endif
     if (rc != 0 && s_have_cache) {                         /* no answer: the list of the last good fetch stays */
         s_fetch_result = 3;

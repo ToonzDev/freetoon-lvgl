@@ -6312,7 +6312,7 @@ static int sim_markttest(const char * dir) {
         return 2;
     }
     setenv("FAKE_INSTALL_SECS", "0", 1);
-    unlink("/tmp/ftcache_marketplace_catalog");           /* the RAM cache of the sim: this run starts without one */
+    unlink("/tmp/ftcache_marketplace_catalog_fixture");           /* the RAM cache of the sim: this run starts without one */
     ui_init(); pump(60);
     ui_push(screen_marketplace_create()); pump(40);
     mk_check(screen_marketplace_sim_rows() == 0, "no cache yet: the list is empty while the catalog comes in");
@@ -7170,7 +7170,7 @@ static int sim_updnotice(const char * dir) {
     cm_shot(dir, "inst_systeem");
     screen_settings_sim_select(2); pump(60);
     cm_shot(dir, "inst_apps");
-    screen_settings_sim_tile("Marketplace"); pump(80);
+    screen_settings_sim_tile(tr("Marktplaats", "Marketplace")); pump(80);
     un_check(lv_scr_act() != sett, "the Marketplace opens");
     ui_pop(); pump(120);
     un_check(lv_scr_act() == sett && !un_text(screen_settings_sim_badge(1))[0], "seen: no number on Apps any more");
