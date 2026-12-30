@@ -80,8 +80,8 @@ static int is_primary(const char * uuid) {
     return prim[0] && uuid && strcmp(uuid, prim) == 0;
 }
 
-/* Saturation vapour pressure in hPa (Magnus) */
-static float svp(float t) { return 6.112f * expf(17.62f * t / (243.12f + t)); }
+/* Saturation vapour pressure in hPa (Magnus). pow, not exp: the Toon builds import it already (abi-baseline) */
+static float svp(float t) { return (float)(6.112 * pow(10.0, 7.6523 * t / (243.12 + t))); }
 
 float sensors_restate_humidity(float pct, float t_chip, float t_room) {
     if (!(t_room > 0.0f && t_room < 50.0f) || !(t_chip > 0.0f && t_chip < 70.0f)) return 0.0f;
