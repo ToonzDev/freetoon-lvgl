@@ -272,7 +272,7 @@ void app_updates_rewire_missing(void) {
     if (!d) return;
     struct dirent * e;
     while ((e = readdir(d)) != NULL) {
-        char path[320], cmd[256];
+        char path[320], cmd[320];
         if (!sh_is_ident(e->d_name, 32) || app_inittab_has(tab, e->d_name)) continue;
         snprintf(path, sizeof path, "%s/%s/manifest.json", integ_root(), e->d_name);
         if (access(path, R_OK) != 0) continue;
