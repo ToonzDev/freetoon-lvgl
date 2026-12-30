@@ -396,6 +396,7 @@ static void on_ha_entities_save(lv_event_t * e) {
     ha_start();
     if (settings.enable_ha && settings.ha_host[0] && !settings.client_mode)
         ha_mqtt_start();                  /* once; as main.c does at boot */
+    if (settings.enable_ha) settings_meters_adopt();   /* a sensor for power or gas while no other meter gives it: used at once */
     modal_close(e);                       /* persists settings, closes sub-modal, restores parent */
 }
 

@@ -67,6 +67,7 @@ double water_meter_m3(void);
 /* Water used since local midnight in m³, <0 when unavailable. */
 float energy_water_today_m3(void);
 float energy_elec_today_kwh(void);   /* today's electricity in kWh, or <0 when unavailable */
+int energy_adapter_absent(void);     /* 1 = this Toon has no meter adapter (not linked, never a value, up for a minute) */
 const char * energy_offline_label(void);   /* "P1 offline" / "Initializing..." etc */
 
 /* The meter's own registers (what the stock "Meterstanden" pop-up shows),

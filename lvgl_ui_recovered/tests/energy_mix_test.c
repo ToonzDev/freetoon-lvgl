@@ -102,6 +102,30 @@ int main(void) {
         check(src[0] == 2, "the power of a removed meter goes to the meter in use for most values");
     }
 
+    /* a value of a meter that is not there: every set of meters, every choice, every Home Assistant set */
+    int ok_ad = 1, ok_stay = 1, ok_cnt = 1;
+    for (unsigned pm = 0; pm < 16; pm++) for (int hh = 0; hh < 8; hh++)
+    for (int a = 0; a < 4; a++) for (int b = 0; b < 4; b++) for (int g = 0; g < 4; g++) {
+        int has[4] = { ENERGY_HAS_ALL, ENERGY_HAS_ALL, ENERGY_HAS_ALL, hh };
+        int src[3] = { a, b, g }, before[3] = { a, b, g }, moved = energy_mix_adopt(src, pm, has), m2 = 0;
+        for (int v = 0; v < 3; v++) {
+            m2 += src[v] != before[v];
+            int any = 0;
+            for (int m = 0; m < 4; m++) if ((pm & (1u << m)) && (has[m] & (1 << v))) any = 1;
+            if ((pm & (1u << before[v])) || !any) { if (src[v] != before[v]) ok_stay = 0; }
+            else if (!(pm & (1u << src[v])) || !(has[src[v]] & (1 << v))) ok_ad = 0;
+        }
+        if (moved != m2) ok_cnt = 0;
+    }
+    check(ok_ad,   "a value of a meter that is not there goes to one that is there and has it");
+    check(ok_stay, "a value of a meter that is there stays, and so does one no meter has");
+    check(ok_cnt,  "the number of moved values is right");
+    {
+        int has[4] = { 7, 7, 7, 1 << ENERGY_VAL_POWER | 1 << ENERGY_VAL_GAS }, src[3] = { 0, 0, 3 };
+        check(energy_mix_adopt(src, 1u << ENERGY_SRC_HA, has) == 1 && src[0] == ENERGY_SRC_HA && src[1] == 0 && src[2] == ENERGY_SRC_HA,
+              "adapter removed, Home Assistant with power and gas: the power goes to Home Assistant");
+    }
+
     /* the compare at the change */
     check(energy_mix_jump(1094.1, 1284.5, 0.5) == 1,  "gas 1094,1 against 1284,5: the chart would jump");
     check(energy_mix_jump(1284.50, 1284.512, 0.5) == 0, "readings a few litres apart meet");

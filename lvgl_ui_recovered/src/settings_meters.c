@@ -339,10 +339,16 @@ static void on_adapter_del(lv_event_t * e);
 static void on_adapters(lv_event_t * e);
 static void on_adapter_add(void);
 static void on_mix(lv_event_t * e);
+static void on_use(lv_event_t * e);
 static void on_mix_back(lv_event_t * e);
 static void on_mix_save(lv_event_t * e);
 static void on_add(lv_event_t * e);
 
+/* does this meter have a value that now comes from another one? */
+static int can_use(int m, const int src[3]) {
+    for (int v = 0; v < 3; v++) if ((m_has(m) & (1 << v)) && src[v] != m) return 1;
+    return 0;
+}
 /* the right-hand buttons of a meter card; returns their width */
 static int card_buttons(lv_obj_t * card, int m, int y, const int src[3], int n_present, int short_all) {
     if (g_mixing) return 0;
@@ -377,6 +383,12 @@ static int card_buttons(lv_obj_t * card, int m, int y, const int src[3], int n_p
         int w = btn_w(t, 160);
         btn(card, x, y, w, t, UI_FORM_BTN_SEC, on_for_all, (void *)(intptr_t)m);
         x += w + 12;
+    }
+    /* the only meter: without this button there was no way to use it (the others need a second meter) */
+    if (n_present == 1 && can_use(m, src)) {
+        int bw = btn_w(tr("Gebruiken", "Use"), 160);
+        btn(card, x, y, bw, tr("Gebruiken", "Use"), UI_FORM_BTN_DO, on_use, (void *)(intptr_t)m);
+        x += bw + 12;
     }
     w = x - PAD;
     return w;
@@ -548,6 +560,9 @@ static void tick(lv_timer_t * t) {
             snprintf(b, sizeof b, "%s", !full ? tr("- Gebruikt voor alles", "- Used for everything")
                                     : g_n == 1 ? tr("Stroom en gas komen van deze meter.", "Power and gas come from this meter.")
                                                : tr("Gebruikt voor stroom nu, meterstand stroom en meterstand gas.", "Used for power now, the electricity reading and the gas reading."));
+        else if (g_n == 1 && can_use(m, use))
+            snprintf(b, sizeof b, "%s", nu ? tr("Deels in gebruik. Kies Gebruiken voor de rest.", "Partly in use. Choose Use for the rest.")
+                                           : tr("Staat klaar. Kies Gebruiken voor stroom en gas.", "Ready. Choose Use for power and gas."));
         else if (nu)
             snprintf(b, sizeof b, "%s", full ? tr("Deels in gebruik.", "Partly in use.") : tr("- Deels in gebruik", "- Partly in use"));
         else if (has != ENERGY_HAS_ALL)
@@ -582,6 +597,48 @@ static void start_readers(const int src[3]) {
         if (src[v] == ENERGY_SRC_HOMEWIZARD) homewizard_ensure_started();
         if (src[v] == ENERGY_SRC_ESPHOME) p1esphome_start();
     }
+}
+/* store where each value comes from; no question about the counters, the night check looks at them */
+static void move_values(const int src[3]) {
+    int es, fx[3];
+    energy_mix_store(src, &es, fx);
+    settings.energy_source = es;
+    settings.src_power = fx[0]; settings.src_elec = fx[1]; settings.src_gas = fx[2];
+    if (!settings.client_mode) settings.energy_switch_at = (long)time(NULL);
+    settings_save();
+    start_readers(src);
+    fprintf(stderr, "[meters] power %s, electricity %s, gas %s\n", m_name(src[0]), m_name(src[1]), m_name(src[2]));
+}
+/* the only meter: every value it has comes from it */
+static void on_use(lv_event_t * e) {
+    int m = (int)(intptr_t)lv_event_get_user_data(e), src[3];
+    cur_src(src);
+    for (int v = 0; v < 3; v++) if (m_has(m) & (1 << v)) src[v] = m;
+    move_values(src);
+    rebuild_later();
+}
+/* A meter was added (here, or the sensors in the Home Assistant window): a value of a meter that is not there goes to
+ * it. Nothing moves while the adapter may still answer (energy_adapter_absent). */
+int settings_meters_adopt(void) {
+    if (settings.client_mode) return 0;
+    int src[3], has[ENERGY_N_METERS];
+    cur_src(src);
+    unsigned pm = present_mask();
+    if (!energy_adapter_absent()) pm |= 1u << ENERGY_SRC_ADAPTER;
+    for (int k = 0; k < ENERGY_N_METERS; k++) has[k] = m_has(k);
+    if (!energy_mix_adopt(src, pm, has)) return 0;
+    move_values(src);
+    if (g_win) rebuild_later();
+    return 1;
+}
+/* screen_meteradapters.c: the last adapter has left the list */
+void settings_meters_adapter_removed(void) {
+    meteradapter_forget();
+    if (settings.client_mode) return;
+    int src[3], has[ENERGY_N_METERS];
+    cur_src(src);
+    for (int k = 0; k < ENERGY_N_METERS; k++) has[k] = m_has(k);
+    if (energy_mix_adopt(src, present_mask() & ~(1u << ENERGY_SRC_ADAPTER), has)) move_values(src);
 }
 /* store a choice per value; compare the counters that moved (energy_check.c) */
 static void apply(const int nsrc[3], lv_obj_t * popup_parent) {
@@ -667,6 +724,7 @@ static int set_host(int m, const char * v) {
     settings_save();
     g_changed[m] = (long)time(NULL);
     if (m == ENERGY_SRC_HOMEWIZARD) homewizard_ensure_started(); else p1esphome_start();
+    settings_meters_adopt();
     return 1;
 }
 static void on_edit_save(lv_event_t * e) {
@@ -712,16 +770,8 @@ static void remove_meter(int m) {
         settings.ha_power_entity[0] = settings.ha_gas_entity[0] = 0;
         settings.ha_elec_t1_entity[0] = settings.ha_elec_t2_entity[0] = 0;
     }
-    int es, fx[3];
-    energy_mix_store(src, &es, fx);
-    settings.energy_source = es;
-    settings.src_power = fx[0]; settings.src_elec = fx[1]; settings.src_gas = fx[2];
-    settings_save();
-    start_readers(src);
     fprintf(stderr, "[meters] removed %s\n", m_name(m));
-    if (settings.client_mode) return;
-    settings.energy_switch_at = (long)time(NULL);   /* the counters moved: the night check looks */
-    settings_save();
+    move_values(src);
 }
 static void on_del_yes(lv_event_t * e) { (void)e; remove_meter(g_del_m); rebuild_later(); }
 static void on_del(lv_event_t * e) {

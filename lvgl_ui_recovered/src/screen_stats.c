@@ -1904,6 +1904,9 @@ static void render_chart(void) {
             cur = hourly_gas ? stats_now_average(g_bar_val, g_bar_count)
                              : stats_now_average(series.samples, series.n);
             if (selected_metric == 2 && !hourly_gas) cur /= 1000.0;
+        } else if (selected_metric == 0) {
+            /* the power now or "--": never the last stored 5 minutes, which looks like a value that hangs when the
+             * meter is gone (user report: 1105 W) */
         } else if (isnan(cur) || cur == 0) {
             if (selected_metric == 2 && g_gas_now_hourly_fallback && g_bar_count > 0) {
                 cur = g_bar_val[g_bar_count - 1];

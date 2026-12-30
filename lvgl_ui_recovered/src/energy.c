@@ -9,6 +9,7 @@
 #include "settings.h"
 #include "energy_loggers.h"   /* the source of each value */
 #include "meteradapter.h"
+#include "ma_admin.h"        /* is there a meter adapter at all */
 #include "homewizard.h"
 #include "p1esphome.h"
 #include "homeassistant.h"
@@ -787,6 +788,22 @@ float energy_elec_today_kwh(void) {
     }
 }
 
+#define ADAPTER_WAIT_S 60            /* after a start: the list of adapters and the first value may still come */
+int energy_adapter_absent(void) {
+    static volatile long t0 = 0;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    if (!t0) t0 = (long)ts.tv_sec + 1;
+    long up = (long)ts.tv_sec + 1 - t0;
+#ifdef SIM
+    if (getenv("SIM_UP_S")) up = atol(getenv("SIM_UP_S"));
+#endif
+    if (up < ADAPTER_WAIT_S || meter_state.connected || meter_state.last_flow_s) return 0;
+    ma_info_t in;
+    ma_get_info(&in);
+    return in.n == 0;
+}
+
 const char * energy_offline_label(void) {
     if (settings.client_mode)
         return tr("Master offline", "Master offline");
@@ -802,6 +819,8 @@ const char * energy_offline_label(void) {
                 return tr("Geen sensor gekozen", "No sensor selected");
             return tr("HA offline", "HA offline");
         default:
+            if (energy_adapter_absent())      /* it was removed, or there never was one */
+                return tr("Geen meter gekozen", "No meter selected");
             /* meteradapter: last_flow_s == 0 means no notify has arrived yet */
             return meter_state.last_flow_s ? tr("meter offline", "meter offline")
                                            : tr("Initialiseren...", "Initializing...");

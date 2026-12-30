@@ -499,7 +499,11 @@ Waar komt je stroom- en gasverbruik vandaan? Dat kies je bij **Stroom en gas**; 
 
 Zet in de HomeWizard Energy-app per apparaat **Lokale API** aan, en geef het apparaat een vast IP-adres in je router.
 
-Elke meter die je toevoegt krijgt een kaart en wordt gelezen. **<meter> voor alles** gebruikt die meter voor stroom nu, meterstand stroom en meterstand gas. Met **Meters mengen...** kies je per waarde een meter, bijvoorbeeld stroom nu uit Home Assistant en de meterstanden van de Toon-adapter. Valt een gekozen meter uit, dan pakt FreeToon geen andere. Na een wissel begint "vandaag" opnieuw.
+Elke meter die je toevoegt krijgt een kaart en wordt gelezen. **<meter> voor alles** gebruikt die meter voor stroom nu, meterstand stroom en meterstand gas. Met **Meters mengen...** kies je per waarde een meter, bijvoorbeeld stroom nu uit Home Assistant en de meterstanden van de Toon-adapter. Valt een gekozen meter uit, dan pakt FreeToon geen andere.
+
+Heb je maar één meter, dan gebruikt de Toon die meteen als je hem toevoegt. Staat er op de kaart nog **Gebruiken**, kies dat dan: de Toon neemt dan alles van die meter wat hij geeft. Verwijder je de Toon-meteradapter, dan gaan zijn waarden naar de meter die overblijft. Staat er **Geen meter gekozen** op de tegel Energie, dan is er geen meter voor stroom nu.
+
+Na een wissel begint "vandaag" opnieuw.
 
 Gaat een meterstand naar een andere meter, dan vergelijkt de Toon de twee tellers. Verschillen ze, dan vraagt hij of de grafiek moet aansluiten. De nachten daarna kijkt hij de grafieken na en meldt het als er iets springt. In **Statistieken** zit linksonder **Grafiek nakijken...**.
 

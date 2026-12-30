@@ -10,6 +10,7 @@
  *                        energy_source says (energy_value_hw_writes), and an added meter that is not in use
  *                        must not write anything.
  *   energy_mix_after_remove()  where each value goes when a meter is removed.
+ *   energy_mix_adopt()   a value that comes from a meter that is not there goes to one that is there and has it.
  *   energy_mix_jump()    did a counter value move to a meter with another reading (the chart would jump)?
  *
  * Header-only, no I/O. Tested by tests/energy_mix_test.c (make test-energy-mix in src/).
@@ -71,6 +72,21 @@ static inline void energy_mix_after_remove(int src[3], int gone, unsigned presen
         }
         src[v] = best >= 0 ? best : ENERGY_SRC_ADAPTER;
     }
+}
+
+/* Every value of a meter that is not there goes to a meter that is there and has it, as energy_mix_after_remove()
+ * picks it; without such a meter the value stays where it was. Returns how many values moved. */
+static inline int energy_mix_adopt(int src[3], unsigned present, const int has[ENERGY_N_METERS]) {
+    int moved = 0;
+    for (int v = 0; v < 3; v++) {
+        int was = src[v], t[3] = { src[0], src[1], src[2] };
+        if (present & (1u << was)) continue;
+        energy_mix_after_remove(t, was, present, has);
+        if (!(present & (1u << t[v]))) continue;
+        src[v] = t[v];
+        moved++;
+    }
+    return moved;
 }
 
 /* A counter value moved from one meter to another: does its reading differ enough to make a jump in the chart?

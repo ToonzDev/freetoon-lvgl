@@ -207,6 +207,7 @@ static void ov_buttons(const char * b0, const char * b1, const char * b2);
  * while nothing changed or the choice clashes (STYLEGUIDE 9.2 rule 4). The pencil opens the number pad (cfg_pe). */
 int  settings_meters_adapter_offer(const char ** other);
 void settings_meters_use_for_all(int meter, lv_obj_t * popup_parent);
+void settings_meters_adapter_removed(void);
 
 static ui_page_t g_pg;
 static lv_obj_t * cfg, * cfg_card, * cfg_status, * cfg_save, * cfg_back, * cfg_pe, * cfg_load;
@@ -1054,6 +1055,7 @@ static void tick(lv_timer_t * t) {
         for (int i = 0; i < inf.n; i++) if (!strcmp(inf.dev[i].uuid, g_uuid)) present = 1;
         const char * T_REM = rem_title();
         if (!present) {
+            if (inf.n == 0) settings_meters_adapter_removed();       /* power and gas go to another meter, if there is one */
             ov_text(T_REM, tr("De Toon-meteradapter is verwijderd.", "The Toon meter adapter has been removed."),
                     tr("Verwijderd", "Removed"), UI_OK);
             g_flow = F_CFG_RESULT; ov_buttons(NULL, NULL, tr("Sluiten", "Close"));

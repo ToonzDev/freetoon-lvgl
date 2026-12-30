@@ -4579,6 +4579,57 @@ static void adapters2_checks(void) {
     settings_meters_sim_adapter();
 }
 
+/* Home Assistant (or a P1) as the only meter, while the values still come from an adapter that is gone (user report). */
+static void only_meter_checks(void) {
+    extern int  settings_meters_adopt(void);
+    extern void settings_meters_adapter_removed(void);
+    extern void settings_meters_sim_adapter(void), settings_meters_sim_data(int on);
+    const char * v = "meters, the only meter";
+    settings_t keep = settings; meter_state_t mk = meter_state;
+    enum { AD, HW, ESP, HA };
+    ma_info_t none; memset(&none, 0, sizeof none);
+    settings.client_mode = 0;
+    settings.enable_p1_elec = 0; settings.p1_elec_host[0] = settings.p1esp_host[0] = 0;
+    settings.enable_ha = 1;
+    snprintf(settings.ha_power_entity, sizeof settings.ha_power_entity, "sensor.power");
+    snprintf(settings.ha_gas_entity, sizeof settings.ha_gas_entity, "sensor.gas");
+    settings.ha_elec_t1_entity[0] = settings.ha_elec_t2_entity[0] = 0;
+    /* the adapter is there: nothing moves by itself */
+    settings.energy_source = AD; settings.src_power = settings.src_elec = 1 + AD; settings.src_gas = 1 + HA;
+    settings_meters_sim_adapter();
+    setenv("SIM_UP_S", "61", 1);
+    fo_check(!settings_meters_adopt() && settings.src_power == 1 + AD, "the adapter is there: a new meter takes nothing over", v);
+    /* it is gone: the only meter has a button */
+    ma_own_set_info(&none);
+    meter_state.connected = 0; meter_state.last_flow_s = 0;
+    fo_open(open_meters_modal); pump(10);
+    lv_obj_t * b = kt_find(cur_modal, tr("Gebruiken", "Use"));
+    fo_check(b != NULL, "partly in use: a button Gebruiken", v);
+    fo_layout(v); fo_cut_check(v);
+    if (b) lv_event_send(lv_obj_get_parent(b), LV_EVENT_CLICKED, NULL);
+    pump(20);
+    fo_check(settings.src_power == 1 + HA && settings.src_gas == 1 + HA && settings.src_elec == 1 + AD,
+             "Gebruiken: power and gas from Home Assistant, the reading it does not have stays", v);
+    fo_check(!kt_find(cur_modal, tr("Gebruiken", "Use")), "all it has is in use: no button any more", v);
+    screen_settings_close_modals(); pump(20);
+    /* added while there is no adapter: used at once; not in the first minute */
+    settings.energy_source = AD; settings.src_power = settings.src_elec = settings.src_gas = 0;
+    setenv("SIM_UP_S", "10", 1);
+    fo_check(!settings_meters_adopt() && settings.src_power == 0, "just started: the adapter may still come, nothing moves", v);
+    setenv("SIM_UP_S", "61", 1);
+    fo_check(settings_meters_adopt() && settings.src_power == 1 + HA && settings.src_gas == 1 + HA, "a meter added without an adapter is used at once", v);
+    /* the adapter removed on its own page: its values go to the meter that is left */
+    settings.energy_source = AD; settings.src_power = settings.src_elec = 1 + AD; settings.src_gas = 1 + HA;
+    settings_meters_sim_adapter();
+    meter_state.connected = 1; meter_state.last_flow_s = (long)time(NULL); meter_state.power_w = 1105;
+    settings_meters_adapter_removed();
+    fo_check(settings.src_power == 1 + HA && settings.src_gas == 1 + HA && !meter_state.connected,
+             "the adapter removed: the power goes to Home Assistant, no old value stays", v);
+    unsetenv("SIM_UP_S");
+    settings_meters_sim_adapter();
+    settings = keep; meter_state = mk;
+}
+
 static void ketel_checks(const char * dir) {
     const char * v = "ketel";
     int keep_ot = toon_state.boiler_type;
@@ -5221,6 +5272,7 @@ static int sim_formstest(const char * dir) {
         screen_settings_close_modals(); pump(20);
         adapters2_checks();
         settings_meters_sim_data(0);
+        only_meter_checks();
         settings = keep;
     }
 
@@ -10603,6 +10655,14 @@ int main(int argc, char ** argv) {
             meter_state.connected = 0; meter_state.last_flow_s = 0; pump(250);
             char t[64]; snprintf(t, sizeof t, "%s", et_sim_big(&f));
             HS_CHECK(!strcmp(t, tr("Initialiseren...", "Initializing...")) && f, "Energie tile: '%s' fits", t);
+            {   /* a minute later and no adapter at all: it says so, and does not wait for ever */
+                ma_info_t mk, none; ma_get_info(&mk); memset(&none, 0, sizeof none);
+                ma_own_set_info(&none);
+                setenv("SIM_UP_S", "61", 1); pump(250);
+                snprintf(t, sizeof t, "%s", et_sim_big(&f));
+                HS_CHECK(!strcmp(t, tr("Geen meter gekozen", "No meter selected")) && f, "Energie tile without an adapter: '%s' fits", t);
+                ma_own_set_info(&mk); unsetenv("SIM_UP_S");
+            }
             meter_state.last_flow_s = (long)time(NULL); meter_state.connected = 1; meter_state.power_w = 385; pump(250);
             snprintf(t, sizeof t, "%s", et_sim_big(&f2));
             HS_CHECK(!strcmp(t, "385 W") && f2, "Energie tile: '%s' after it", t);

@@ -1462,3 +1462,16 @@
 - **Who notices**: only scripts that use this call. The web pages (/agenda and so on) have their own calls and work.
 - **To do**: escape the line breaks in GET, read `\n` in POST, a test with two feeds.
 - **Status**: open.
+
+### 171. The only meter could not be used after the Toon meter adapter was removed
+- **User report** (2026-12-30): Home Assistant linked, the meter adapter removed; the gas was right, the power stayed at 1105 W in Statistieken and the Energie tile said "Initialiseren..." for ever.
+- **Cause**: the power still came from the removed adapter. "<meter> voor alles" and "Meters mengen..." only showed with two or more meters, so with Home Assistant (or a P1) as the only one there was no way to choose it; in every release from 1.0.46. The 1105 W was the last stored 5 minutes, shown as "Huidig".
+- **Done**: the only meter has a button "Gebruiken" while not everything it has is in use; a meter that is added (or a sensor in the Home Assistant window) gets the values of a meter that is not there; removing the last adapter moves its values to the meter that is left; "Huidig" of the electricity is the power now or "--"; the tile says "Geen meter gekozen" after a minute without an adapter.
+- Nothing moves by itself while an adapter is linked, in the first minute after a start, or on a client Toon.
+- Test: `formstest` (only_meter_checks), `home-switch-test`, `make test-energy-mix`.
+- **Status**: done, for 1.0.52.
+
+### 172. The power from Home Assistant stays on the screen when Home Assistant is off
+- **Found** in the code while working on #171: `ha_state.have_power` is never cleared, so with Home Assistant down (or the sensor "unavailable") the last watts stay on the tile and go into the history as if they were new.
+- **To do**: no value after about two minutes without a connection ("HA offline" on the tile, a gap in the chart), and the same for "unavailable"; a sensor that simply does not change is fine and must stay.
+- **Status**: open.

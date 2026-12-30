@@ -279,6 +279,12 @@ float meteradapter_power_w(void) {
     return meter_state.power_w;
 }
 
+void meteradapter_forget(void) {
+    meter_state.connected   = 0;
+    meter_state.last_flow_s = 0;
+    meter_state.power_w     = 0;
+}
+
 /* 1 = a notify came in, the power is taken from this adapter, and the last question was not just now */
 static int poke_due(long now) {
     if (!g_poke || settings.client_mode || ENERGY_SOURCE_OF(ENERGY_VAL_POWER) != ENERGY_SRC_ADAPTER) return 0;

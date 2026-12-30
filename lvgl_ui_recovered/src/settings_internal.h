@@ -101,6 +101,8 @@ const char * settings_water_caption(void);
 const char * settings_zon_caption(void);
 const char * settings_meters_caption(int * warn);              /* the tile's caption; *warn = 1: show it in orange */
 int  settings_meters_adapter_offer(const char ** other);       /* after Ingangen instellen: may the adapter take over? */
+int  settings_meters_adopt(void);                              /* a meter was added: it gets the values of a meter that is not there */
+void settings_meters_adapter_removed(void);                    /* the last Toon meter adapter was removed: its values move */
 void settings_meters_use_for_all(int meter, lv_obj_t * popup_parent);   /* "<meter> voor alles" (ENERGY_SRC_*) */
 
 /* ---- settings_tiles.c: Tegels (and the single-slot picker, public in screens.h) ---- */
