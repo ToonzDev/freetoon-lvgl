@@ -1410,16 +1410,15 @@ void telegram_status(char * out, int n) {
         case ST_DISABLED:  snprintf(out, n, "%s", tr("Uitgeschakeld", "Disabled")); break;
         case ST_NO_TOKEN:  snprintf(out, n, "%s%s%s", tr("Geen bot-token ingesteld", "No bot token set"),
                                     g_import_note[0] ? " - " : "", g_import_note); break;
-        case ST_TOKEN_FORMAT: snprintf(out, n, "%s", tr("Token heeft een ongeldig formaat (verwacht 123456789:AAH...)",
-                                                        "Token has an invalid format (expected 123456789:AAH...)")); break;
+        case ST_TOKEN_FORMAT: snprintf(out, n, "%s", tr("Ongeldig token", "Invalid token")); break;
         case ST_CONNECTING:snprintf(out, n, "%s", tr("Verbinden met Telegram...", "Connecting to Telegram...")); break;
         case ST_OK:        snprintf(out, n, tr("Verbonden als @%s", "Connected as @%s"), user); break;
-        case ST_BAD_TOKEN: snprintf(out, n, "%s", tr("Token geweigerd door Telegram - controleer de token",
-                                                     "Token rejected by Telegram - check the token")); break;
-        case ST_CONFLICT:  snprintf(out, n, "%s", tr("Conflict: een andere app (ToonBot?) gebruikt deze bot al",
-                                                     "Conflict: another app (ToonBot?) is already using this bot")); break;
-        default:           snprintf(out, n, "%s", tr("Geen verbinding met Telegram, opnieuw proberen...",
-                                                     "Can't reach Telegram, retrying...")); break;
+        case ST_BAD_TOKEN: snprintf(out, n, "%s", tr("Telegram weigert dit token",
+                                                     "Telegram rejects this token")); break;
+        case ST_CONFLICT:  snprintf(out, n, "%s", tr("Een andere app gebruikt deze bot",
+                                                     "Another app uses this bot")); break;
+        default:           snprintf(out, n, "%s", tr("Geen verbinding, we proberen opnieuw",
+                                                     "No connection, retrying")); break;
     }
 }
 
