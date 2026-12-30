@@ -7048,6 +7048,31 @@ static int sim_markttest(const char * dir) {
     mk_shot(dir, "3_vrije_tijd");
     mk_tap(screen_marketplace_sim_obj(2, 0), "Alle apps");
     mk_check(screen_marketplace_sim_rows() == 24, "Alle apps: everything again");
+    for (int i = 0; i < screen_marketplace_sim_rows(); i++) {   /* only_toon in the catalog: matter is for a Toon 2, camera for a Toon 1 */
+        const char * id = screen_marketplace_sim_row_id(i, NULL);
+        const char * other = !strcmp(id, "matter") ? "2" : !strcmp(id, "camera") ? "1" : NULL;
+        if (!other) continue;
+        char want[32], msg[96];
+#ifdef TOON1
+        int mine = other[0] == '1';
+#else
+        int mine = other[0] == '2';
+#endif
+        if (mine) snprintf(want, sizeof want, "%s", tr("Installeren", "Install"));
+        else snprintf(want, sizeof want, tr("Vereist Toon %s", "Needs Toon %s"), other);
+        snprintf(msg, sizeof msg, "%s: the button says '%s'", id, want);
+        mk_check(!strcmp(mk_txt(lv_obj_get_child(screen_marketplace_sim_row(i, 3), 0)), want), msg);
+        if (!mine) {
+            lv_obj_scroll_to_view(screen_marketplace_sim_row(i, 0), LV_ANIM_OFF);
+            mk_tap(screen_marketplace_sim_row(i, 4), "Info... of an app for the other Toon"); pump(20);
+            mk_check(screen_marketplace_sim_obj(5, 0) != NULL, "Info... opens its popup");
+            mk_noover("the popup of an app for the other Toon");
+            mk_check(!mk_find_btn(screen_marketplace_sim_obj(5, 0), tr("Installeren", "Install")), "no Installeren in its popup");
+            mk_shot(dir, "4b_andere_toon");
+            mk_tap(mk_find_btn(screen_marketplace_sim_obj(5, 0), tr("Sluiten", "Close")), "Sluiten"); pump(20);
+            lv_obj_scroll_to_view(screen_marketplace_sim_row(0, 0), LV_ANIM_OFF);
+        }
+    }
     mk_tap(screen_marketplace_sim_obj(3, 5), "Overige");
     mk_check(mk_ids("oudeapp,zonnescherm"), "Overige: the app that left the catalog and the app without a category");
     mk_check(!strcmp(mk_txt(lv_obj_get_child(screen_marketplace_sim_row(0, 3), 0)), tr("Verwijderen...", "Uninstall...")) &&

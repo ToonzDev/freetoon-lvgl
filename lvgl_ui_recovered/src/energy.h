@@ -29,6 +29,7 @@ float energy_gas_m3(void);           /* cumulative m³, or <0 when unavailable *
 float energy_gas_hour_m3(void);      /* trailing hour m³, or <0 when unavailable; the meter
                                       * adapter and a client fall back to today's gas when
                                       * there is no hourly rate */
+float energy_gas_rate_m3h(void);      /* the rate itself, or <0 when only the day total is known */
 float energy_gas_today_m3(void);     /* today's gas in m³, or <0 when unavailable */
 /* ---- water: one source for every consumer ---------------------------------
  * The water tiles, the dim-screen tap, the thermostat screen, Stats' live

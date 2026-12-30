@@ -30,6 +30,7 @@ int notify_show(const char * type, const char * subType, const char * text) {
 }
 /* The app check is what update_check_async() runs second: count its calls and see that two never overlap. */
 static volatile int apps_checks = 0, apps_in_flight = 0, apps_overlap = 0;
+void app_updates_rewire_missing(void) { }
 void app_updates_check_now(void) {
     if (__sync_add_and_fetch(&apps_in_flight, 1) > 1) __atomic_store_n(&apps_overlap, 1, __ATOMIC_SEQ_CST);
     usleep(2000);

@@ -1487,3 +1487,18 @@
   - a client Toon that shows the dates of its main Toon follows the choice there.
 - **Also in the ToonStore app** (user, 2026-12-30): the same choice in the app `wastecollection` for the original screen (github.com/ToonSoftwareCollective/wastecollection, QML), with its own settings screen, a new version and its line in ToonRepo.xml. Not looked at yet; there is no local clone.
 - **Status**: open, both parts (FreeToon and the ToonStore app).
+
+### 174. Matter Bridge: the marketplace app installs the bridge itself
+- **Reported** (2026-12-30, .16 with ReToon): app installed, tile placed, "Matter Bridge niet gevonden". The app was only the screen; the bridge came from the ToonStore app, which cannot be installed on ReToon. A forum user has the ToonStore bridge and sees "Matter Bridge staat uit": version 0.2.1 stops by itself (their log not seen).
+- **App 1.1.0** (freetoon-integrations): installs the bridge on a Toon 2 with either firmware, repairs the ToonStore's, own pairing code per Toon, no open web page on port 8283, reasons on the screen. A Toon 1 cannot run it.
+- **FreeToon** (needed by the app, so `min_toonui` 1.0.53):
+  - removing an app runs its `uninstall.sh` (`integrations-install.sh`);
+  - the Toon API answers programs on the Toon itself, also with the switch off;
+  - an app installed on ReToon gets its row in inittab after a switch to the original firmware (checked 90 s after a start);
+  - catalog field `only_toon`: the Marketplace on the other Toon shows "Vereist Toon 2" instead of Installeren (user: why build it for a Toon 1?); also for the Toon 1 app `camera`;
+  - `gasUsage.value` of the Toon API gave the day total where there is no rate (a client Toon): now null.
+- **Found on the way**: "Koppeling wissen" never worked (also in 1.0.0): the `--reset` of Matterbridge says "done" but leaves the pairing on disk. The app now deletes it itself.
+- **Tested on .16**: installed, removed, installed again, ToonStore version repaired, paired with a test controller (matter.js) that read the temperature and the power, pairing removed.
+- **Not tested**: the original firmware, Apple Home / Google Home, setting a temperature.
+- Test: `install_sums_test.sh` (uninstall.sh), `make test` in the app.
+- **Status**: built, for 1.0.53. Publish the app together with that release.

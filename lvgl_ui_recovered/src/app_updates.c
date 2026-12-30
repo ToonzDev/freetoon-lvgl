@@ -108,8 +108,19 @@ static int json_str_in(const char * src, const char * end, const char * key,
     return 0;
 }
 
+void app_catalog_only_toon(const char * only_toon, char * min_toonui, size_t n) {
+#ifdef TOON1
+    const char * me = "1";
+#else
+    const char * me = "2";
+#endif
+    if ((!strcmp(only_toon, "1") || !strcmp(only_toon, "2")) && strcmp(only_toon, me) != 0)
+        snprintf(min_toonui, n, "Toon %s", only_toon);
+}
+
 int app_catalog_compatible(const char * min_toonui) {
     if (!min_toonui || !min_toonui[0]) return 1;
+    if (!strncmp(min_toonui, "Toon ", 5)) return 0;      /* for the other Toon, see app_catalog_only_toon() */
     /* A build without a version tag ("dev") can't be compared; let it try —
      * the plugin loader's ABI gate is still the final word. */
     int a, b, c;
@@ -153,6 +164,9 @@ static int parse_catalog(const char * buf, cat_entry_t * out, int max) {
             json_str_in(obj, end, "name",       e->name,       sizeof e->name);
             json_str_in(obj, end, "version",    e->version,    sizeof e->version);
             json_str_in(obj, end, "min_toonui", e->min_toonui, sizeof e->min_toonui);
+            char only[4] = "";
+            json_str_in(obj, end, "only_toon", only, sizeof only);
+            app_catalog_only_toon(only, e->min_toonui, sizeof e->min_toonui);
             n++;
         }
         scan = end + 1;
@@ -231,6 +245,42 @@ void app_catalog_save_ids(const char * const * ids, int n) {
         else unlink(tmp);
     }
     pthread_mutex_unlock(&mu);
+}
+
+int app_inittab_has(const char * inittab, const char * id) {
+    char pat[80];
+    int len = snprintf(pat, sizeof pat, "integrations-install.sh run %s", id);
+    for (const char * p = inittab; (p = strstr(p, pat)) != NULL; p += len) {
+        const char * bol = p;
+        while (bol > inittab && bol[-1] != '\n') bol--;
+        char after = p[len];
+        if (*bol != '#' && (after == 0 || after == '\n' || after == '\r' || after == ' ')) return 1;
+    }
+    return 0;
+}
+
+void app_updates_rewire_missing(void) {
+    if (access("/etc/retoon-version", F_OK) == 0 || access(INSTALL_HELPER, X_OK) != 0) return;
+    static char tab[16384];
+    FILE * f = fopen("/etc/inittab", "r");
+    if (!f) return;
+    size_t n = fread(tab, 1, sizeof tab - 1, f);
+    fclose(f);
+    tab[n] = 0;
+    if (n == 0 || n == sizeof tab - 1) return;          /* unreadable or not all of it: leave it */
+    DIR * d = opendir(integ_root());
+    if (!d) return;
+    struct dirent * e;
+    while ((e = readdir(d)) != NULL) {
+        char path[320], cmd[256];
+        if (!sh_is_ident(e->d_name, 32) || app_inittab_has(tab, e->d_name)) continue;
+        snprintf(path, sizeof path, "%s/%s/manifest.json", integ_root(), e->d_name);
+        if (access(path, R_OK) != 0) continue;
+        fprintf(stderr, "[apps] %s has no inittab row (installed on ReToon?): adding it\n", e->d_name);
+        snprintf(cmd, sizeof cmd, "%s rewire %s", INSTALL_HELPER, e->d_name);
+        if (bg_system(cmd) != 0) fprintf(stderr, "[apps] rewire of %s failed\n", e->d_name);
+    }
+    closedir(d);
 }
 
 void app_updates_check_now(void) {

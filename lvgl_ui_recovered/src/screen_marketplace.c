@@ -303,6 +303,9 @@ static void parse_catalog(void) {
         find_json_str(obj, "description", e->description, sizeof e->description);
         find_json_str(obj, "version",     e->version,     sizeof e->version);
         find_json_str(obj, "min_toonui",  e->min_toonui,  sizeof e->min_toonui);
+        char only[4] = "";
+        find_json_str(obj, "only_toon",   only,           sizeof only);
+        app_catalog_only_toon(only, e->min_toonui, sizeof e->min_toonui);
         find_json_str(obj, "category",    e->category,    sizeof e->category);
         sanitize_unicode_to_ascii(e->name);
         sanitize_unicode_to_ascii(e->description);
@@ -684,6 +687,11 @@ static int entry_installed(const integration_t * ent) {
     return tile_slots_integration_by_id(ent->id) != NULL;
 }
 
+/* "Vereist FreeToon 1.0.53", but "Vereist Toon 2" for an app that is for the other Toon */
+static const char * needs_what(const integration_t * ent) {
+    return strncmp(ent->min_toonui, "Toon ", 5) ? "FreeToon " : "";
+}
+
 static void do_update(integration_t * ent) {
     if (!ent || ent->action_status != 0) return; /* busy */
     if (!app_catalog_compatible(ent->min_toonui)) return;
@@ -825,7 +833,7 @@ static void update_row_state(integration_t * ent) {
         if (newer && !compatible) {
             /* An update exists but needs a newer FreeToon: say so instead of offering a plugin the loader refuses. */
             char t[96];
-            snprintf(t, sizeof t, tr("Update vereist FreeToon %s", "Update needs FreeToon %s"), ent->min_toonui);
+            snprintf(t, sizeof t, tr("Update vereist %s%s", "Update needs %s%s"), needs_what(ent), ent->min_toonui);
             set_desc(ent, t, THEME_WARN_ORANGE);
         } else {
             set_desc(ent, ent->description, dim);
@@ -1138,8 +1146,8 @@ static void info_open(integration_t * ent) {
     if (inst && ent->gone)            { snprintf(xs, sizeof xs, "%s", tr("Niet meer in de catalogus", "No longer in the catalog")); xc = THEME_WARN_ORANGE; }
     else if (upd)                     { snprintf(xs, sizeof xs, tr("Nieuw: v%s (nu v%s)", "New: v%s (now v%s)"), ent->version, meta->version); xc = UI_AMBER; }
     else if (inst && !compat && ent->version[0] && meta->version[0] && semver_cmp(ent->version, meta->version) > 0)
-                                      { snprintf(xs, sizeof xs, tr("Update vereist FreeToon %s", "Update needs FreeToon %s"), ent->min_toonui); xc = THEME_WARN_ORANGE; }
-    else if (!inst && !compat)        { snprintf(xs, sizeof xs, tr("Vereist FreeToon %s", "Needs FreeToon %s"), ent->min_toonui); xc = THEME_WARN_ORANGE; }
+                                      { snprintf(xs, sizeof xs, tr("Update vereist %s%s", "Update needs %s%s"), needs_what(ent), ent->min_toonui); xc = THEME_WARN_ORANGE; }
+    else if (!inst && !compat)        { snprintf(xs, sizeof xs, tr("Vereist %s%s", "Needs %s%s"), needs_what(ent), ent->min_toonui); xc = THEME_WARN_ORANGE; }
     else if (inst)                    { snprintf(xs, sizeof xs, LV_SYMBOL_OK " %s", tr("Geinstalleerd", "Installed")); xc = UI_OK; }
     else                              { snprintf(xs, sizeof xs, "%s", tr("Nog niet geinstalleerd", "Not installed yet")); }
     lv_label_set_text(x, xs);

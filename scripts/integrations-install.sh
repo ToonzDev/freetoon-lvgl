@@ -144,6 +144,18 @@ RETOON=0
 [ -e /etc/retoon-version ] && RETOON=1
 LOOP_MARK="/run/freetoon-app-loop.$ID"
 
+# An app that put more on the Toon than its own folder (the Matter Bridge:
+# Node.js) brings an uninstall.sh, which takes that off again. Called after
+# the app's processes are stopped and before its folder goes; its result does
+# not stop the removal.
+run_uninstall_hook() {
+    _h="$INTEGRATIONS_DIR/$ID/uninstall.sh"
+    [ -f "$_h" ] || return 0
+    log "running uninstall.sh of '$ID'"
+    if [ "$PURGE" = 1 ]; then set -- --purge; else set --; fi
+    ( cd / && sh "$_h" "$@" ) >> "$LOG" 2>&1 </dev/null || log "uninstall.sh of '$ID' failed - going on"
+}
+
 # ReToon: the app's own respawn loop, for an app installed after boot
 start_retoon_loop() {
     [ -e "$LOOP_MARK" ] && return 0          # the boot script's loop runs it
@@ -166,6 +178,7 @@ if [ "$ACTION" = "remove" ] && [ "$RETOON" = 1 ]; then
     rm -f "$INTEGRATIONS_DIR/$ID/manifest.json"   # ends its respawn loop
     kill_cmdline "$RUN_PAT"
     kill_cmdline "$OWN_DIR"
+    run_uninstall_hook
     rm -rf "$INTEGRATIONS_DIR/$ID"
     rm -f "/var/volatile/tmp/integration-$ID.log"
     if [ "$PURGE" = 1 ]; then rm -rf "$DATA_DIR/$ID"; log "removed the data of '$ID' too"; fi
@@ -178,6 +191,7 @@ if [ "$ACTION" = "remove" ]; then
     kill_cmdline "$RUN_PAT"
     kill_cmdline "$OWN_DIR"
     kill -HUP 1 2>/dev/null || telinit q 2>/dev/null || true
+    run_uninstall_hook
     rm -rf "$INTEGRATIONS_DIR/$ID"
     rm -f "/var/volatile/tmp/integration-$ID.log"
     if [ "$PURGE" = 1 ]; then rm -rf "$DATA_DIR/$ID"; log "removed the data of '$ID' too"; fi

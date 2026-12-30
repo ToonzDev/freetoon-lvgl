@@ -74,6 +74,7 @@
    "version": "1.0.0",
    "description": "Alleen voor live video op een Toon 1 (oude videoroute); werkt niet op een Toon 2. Voor de deurbelpopup met camerabeeld is geen app nodig: die zit in FreeToon zelf (Instellingen > Home Assistant > deurbel, of POST /api/doorbell).",
    "url": "https://example.invalid/packages/camera.tgz",
+   "only_toon": "1",
    "category": "home"
   },
   {
@@ -154,6 +155,7 @@
    "version": "1.0.0",
    "description": "Koppelscherm voor de Matter Bridge (Apple Woning, Google Home). Vereist de Matter Bridge-service (Toon 2).",
    "url": "https://example.invalid/packages/matter.tgz",
+   "only_toon": "2",
    "min_toonui": "1.0.12",
    "category": "home"
   },

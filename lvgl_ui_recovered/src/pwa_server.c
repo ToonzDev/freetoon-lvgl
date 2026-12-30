@@ -4890,13 +4890,15 @@ static int handle_month_get(int fd, const char * query) {
 }
 
 static int handle_stock_api(int fd, const char * method, const char * path, const char * body) {
-    if (!settings.stock_api)
-        return send_status(fd, 404, "Not Found", "not found (Instellingen > Webtoegang > Toon-API)");
     struct sockaddr_in peer;
     socklen_t pl = sizeof peer;
     if (getpeername(fd, (struct sockaddr *)&peer, &pl) != 0 || peer.sin_family != AF_INET)
         return send_status(fd, 403, "Forbidden", "ipv4 only");
     uint32_t a = ntohl(peer.sin_addr.s_addr);
+    /* The switch is about the home network. Programs on the Toon itself (the
+     * Matter Bridge app on ReToon) may always ask. */
+    if (!settings.stock_api && (a >> 24) != 127)
+        return send_status(fd, 404, "Not Found", "not found (Instellingen > Webtoegang > Toon-API)");
     if (!((a >> 24) == 10 || (a >> 20) == 0xac1 || (a >> 16) == 0xc0a8 || (a >> 24) == 127))
         return send_status(fd, 403, "Forbidden", "LAN only");
     static char out[16384];                   /* one call at a time; the device list with 24 plugs */

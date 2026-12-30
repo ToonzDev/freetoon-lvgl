@@ -68,6 +68,8 @@ An integration is a **gzipped tarball** containing at minimum:
 manifest.json     # metadata + tile mapping (required)
 <your binary>     # the daemon named in manifest.binary (required)
 README.md         # optional, recommended
+uninstall.sh      # optional: run by FreeToon (1.0.53+) when the app is removed, for
+                  # what it put outside its own folder; "--purge" = the data too
 ```
 
 On install it lands in `/mnt/data/integrations/<id>/` on the Toon.
@@ -273,6 +275,9 @@ Scripts work too: a `#!/bin/sh` or Python file the Toon can run is a valid
      an ABI that older toonui builds don't have. Older Toons then show "Needs
      1.0.8" instead of offering the install, and the daily app-update check
      doesn't announce or auto-install it.
+   - `only_toon` (optional, from FreeToon 1.0.53): `"1"` or `"2"` for an app that
+     works on one kind of Toon only. The other Toon shows "Vereist Toon 2" and
+     does not install it.
    - Bump `version` for every new package: installed Toons compare it with
      their `manifest.json` once a day and show "N app updates" on the home
      screen.

@@ -349,7 +349,7 @@ static int current_usage(char * out, size_t sz) {
     int conn = energy_connected();
     float p = conn ? energy_power_w() : NAN;
     float day = energy_elec_today_kwh();
-    float gh = energy_gas_hour_m3();
+    float gh = energy_gas_rate_m3h();
     char use[24], prod[24], mr[24], mrl[24], mp[24], mpl[24], du[24], dl[24], g[24], gm[24];
     jnum(use, sizeof use, isnan(p) ? NAN : (p > 0 ? p : 0));
     jnum(prod, sizeof prod, isnan(p) ? NAN : (p < 0 ? -p : 0));
@@ -359,7 +359,7 @@ static int current_usage(char * out, size_t sz) {
     jnum(mpl, sizeof mpl, r.prod_low_wh);
     jnum(du, sizeof du, day >= 0 ? day * 1000.0 : NAN);
     jnum(dl, sizeof dl, day >= 0 ? 0 : NAN);
-    jnum(g, sizeof g, gh >= 0 ? gh * 1000.0 : NAN);     /* litres in the last hour ~ L/h */
+    jnum(g, sizeof g, gh >= 0 ? gh * 1000.0 : NAN);     /* L/h; null: only the day total is known */
     jnum(gm, sizeof gm, r.gas_l);
     snprintf(out, sz,
         "{\"result\":\"ok\",\n"

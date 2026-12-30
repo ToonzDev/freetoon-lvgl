@@ -54,6 +54,18 @@ touch "$W/ui/index.wasm" "$W/ui/mine.html" "$W/photo.jpg"
 drop_old_web_copy
 check '[ ! -e "$W/ui/index.wasm" ] && [ -f "$W/ui/mine.html" ] && [ -f "$W/photo.jpg" ]' "files of the user stay"
 
+
+# integrations-install.sh, run_uninstall_hook: an app's own uninstall.sh runs when the app is removed
+{ echo 'log() { :; }'; sed -n '/^run_uninstall_hook() {/,/^}/p' "$ROOT/scripts/integrations-install.sh"; } > "$D/h.sh"
+. "$D/h.sh"
+INTEGRATIONS_DIR="$D/apps"; ID=demo; PURGE=0; LOG="$D/hook.log"
+mkdir -p "$D/apps/demo"
+check 'run_uninstall_hook' "an app without uninstall.sh: nothing happens"
+echo "echo \"args:\$#:\${1:-}\" > $D/hook.out; exit 3" > "$D/apps/demo/uninstall.sh"
+check 'run_uninstall_hook && [ "$(cat "$D/hook.out")" = "args:0:" ]' "uninstall.sh runs, and its failure does not stop the removal"
+PURGE=1
+check 'run_uninstall_hook && [ "$(cat "$D/hook.out")" = "args:1:--purge" ]' "--purge is passed on"
+
 rm -rf "$D"
 echo "install_sums_test: $n checks, $failed failed"
 [ "$failed" = 0 ]

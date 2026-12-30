@@ -23,11 +23,23 @@
 /* 1 when an entry with this min_toonui value may be installed on the
  * running build ("" / missing = always). Shared with screen_marketplace.c. */
 int  app_catalog_compatible(const char * min_toonui);
+/* A catalog entry may say "only_toon": "1" or "2". On the other Toon its
+ * min_toonui becomes "Toon <n>", which app_catalog_compatible() never accepts:
+ * the Marketplace then shows "Vereist Toon 2" and no update is offered. */
+void app_catalog_only_toon(const char * only_toon, char * min_toonui, size_t n);
 /* After a successful catalog fetch: the ids in it, for integrations-install.sh
  * "run", which does not start an installed app that left the catalog. Kept
  * in /mnt/data/integrations-catalog.ids. Refused (log only) when the list
  * looks broken: fewer than 5 apps, or more than 3 fewer than last time. */
 void app_catalog_save_ids(const char * const * ids, int n);
+
+/* Original firmware: gives every installed app that has no row in /etc/inittab
+ * one (integrations-install.sh rewire). /mnt/data is shared with ReToon, which
+ * has no rows, so an app installed there would not start after a switch back.
+ * Does nothing on ReToon. Blocking. */
+void app_updates_rewire_missing(void);
+/* 1 when the text of inittab has the row that runs this app. */
+int  app_inittab_has(const char * inittab, const char * id);
 
 /* Matching '}' of the JSON object starting at `open` ('{'), skipping nested
  * objects and strings; NULL when unterminated. */

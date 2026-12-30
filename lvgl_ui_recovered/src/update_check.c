@@ -476,6 +476,7 @@ static void * update_thread(void * arg) {
      * calendar, waste, radar, news). At most 10 minutes. */
     bg_thread_begin(BG_PRIO_UPDATE);
     bg_wait_idle(90, 15, 600);
+    app_updates_rewire_missing();   /* before the network: apps installed on ReToon start here too */
     update_check_now();
     app_updates_check_now();      /* marketplace apps, same daily cadence */
     long last_check = (long)time(NULL);

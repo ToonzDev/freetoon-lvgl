@@ -39,7 +39,7 @@ int   energy_connected(void) { return g_conn; }
 float energy_power_w(void) { return g_p; }
 static float g_day = -1, g_gash = -1;
 float energy_elec_today_kwh(void) { return g_day; }
-float energy_gas_hour_m3(void) { return g_gash; }
+float energy_gas_rate_m3h(void) { return g_gash; }
 /* Z-Wave: plug "Tuin" on node 2 (so the meter takes node 3), a master's
  * plug (client mode, not listed) and a non-switch */
 static zwave_dev_t g_dev[] = {

@@ -138,6 +138,19 @@ float energy_gas_hour_m3(void) {
     }
 }
 
+/* The rate itself, m3/h, for the Toon API: -1 when there is none (a client and
+ * Home Assistant only know the day total), 0 when nothing flows. */
+float energy_gas_rate_m3h(void) {
+    if (settings.client_mode && g_master.gas_today_m3 >= 0) return -1.0f;
+    if (!settings.client_mode) {
+        int src = ENERGY_SOURCE_OF(ENERGY_VAL_GAS);
+        if (src == ENERGY_SRC_HA) return -1.0f;
+        if (src == 1 || src == 2) return energy_gas_hour_m3();
+    } else if (hw_state.connected_p1) return hw_state.gas_hour_m3;
+    if (meter_state.gas_now_m3h > 0) return meter_state.gas_now_m3h;
+    return meter_state.gas_today_m3 >= 0 ? 0.0f : -1.0f;
+}
+
 /* Which source's registers to show for a value: ENERGY_SRC_*, or -1 for none.
  * On automatic a P1 that does not answer, and Home Assistant, give the meter
  * adapter's registers; a picked source is never replaced by another one. */
