@@ -189,6 +189,14 @@ lv_obj_t * ui_form_choice(ui_form_t * f, int span, const char * label, const cha
 lv_obj_t * ui_form_stops(ui_form_t * f, int span, const char * label, const char * const * texts, int n, int sel,
                          lv_event_cb_t cb, void * ud);
 
+/* `in` cut with "..." so it is at most w_px wide (screen px) in font f. Use it with a label that does not wrap (LV_LABEL_LONG_CLIP)
+ * for an address or a path: LVGL's DOT mode wraps at "." and "/" first and cuts the text after its first piece. */
+void ui_text_fit(const lv_font_t * f, int w_px, const char * in, char * out, size_t n);
+
+/* Two captions on the row of the label of a ui_form_stops(): `left` at the left end, `right` at the right end ("Langzaam",
+ * "Snel"). Pass label "" and texts "" to ui_form_stops() when the ends say it all. */
+void ui_form_stops_ends(lv_obj_t * slider, const char * left, const char * right);
+
 /* Label at the left, a small button at the right (Klok Studio "Instellen"). Returns the button. */
 lv_obj_t * ui_form_row_button(ui_form_t * f, int span, const char * label, const char * btn_text,
                               lv_event_cb_t cb, void * ud);
@@ -204,6 +212,12 @@ lv_obj_t * ui_form_custom(ui_form_t * f, int span, int h, int * x, int * w);
 lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * body,
                           const char * no_text, const char * yes_text, uint32_t yes_col,
                           lv_event_cb_t yes_cb, void * ud);
+
+/* An empty popup with the look of ui_form_dialog() (backdrop, framed card, title at the top left) for a popup that has its own
+ * content, such as a status line that changes: add labels and ui_form_button()s to *panel (w x h design px). The X of the
+ * window stays on top. Close it with ui_form_popup_close(), which is safe inside one of its own button callbacks. */
+lv_obj_t * ui_form_popup(lv_obj_t * parent, const char * title, int w, int h, lv_obj_t ** panel);
+void ui_form_popup_close(lv_obj_t * backdrop);
 
 /* A confirm dialog that explains choices: each of the n terms ("OpenTherm") stands at the left in the accent colour, its
  * text at the right wrapped under itself (a hanging indent); `closing` is a last paragraph under them (NULL: none).
@@ -239,6 +253,17 @@ void ui_form_list_clear(lv_obj_t * list);
  * ("Wasmachine\t192.168.1.50") puts the part after it in a grey second column. */
 #define UI_FORM_LIST_NOBAR 0xff000000u
 void ui_form_list_add(lv_obj_t * list, uint32_t color, const char * text, const char * tag, int id);
+/* Mark the row that ui_form_slot_row() made (pass its button) as "list full": the hint in amber, the add button greyed but still there. */
+void ui_form_slot_row_full(lv_obj_t * add_btn);
+/* A list whose rows have a switch left of the pencil (the news feeds: shown or hidden). Call ui_form_list_on_switch() once
+ * after ui_form_list(); `cb` gets LV_EVENT_VALUE_CHANGED with the row's id in the user data, the target is the switch.
+ * A row that is off has its text in the dim colour. Rows added with ui_form_list_add() have no switch. */
+void ui_form_list_on_switch(lv_obj_t * list, lv_event_cb_t cb);
+void ui_form_list_add_sw(lv_obj_t * list, const char * text, int on, int id);
+/* A row with a dashed outline that is an item of the form (not of a list), so it stays in view under a list that scrolls:
+ * `hint` at the left, the green add button `btn_text` at the right (NULL: no button, only the hint, as when the list is
+ * full). Returns the button. */
+lv_obj_t * ui_form_slot_row(ui_form_t * f, int span, const char * hint, const char * btn_text, lv_event_cb_t cb, void * ud);
 /* A free place of a list with a fixed number of places: an outlined row. The first free one gets `hint` (what belongs
  * there) and the green add button `btn_text` at its right; the others pass NULL, NULL. Returns the button (or NULL). */
 lv_obj_t * ui_form_list_add_slot(lv_obj_t * list, const char * hint, const char * btn_text, lv_event_cb_t cb, void * ud);

@@ -17,6 +17,7 @@ lv_obj_t * modal_open(const char * title, int panel_h);
 lv_obj_t * modal_add_enable(const char * label, int on, lv_event_cb_t cb, void * user_data);   /* header enable switch of the window just opened */
 void modal_set_subtitle(const char * text);
 void modal_set_close_ask(int (*ask)(void));   /* the X of the window just opened asks first (1 = asked); a second X closes */
+lv_obj_t * modal_add_button(const char * text, lv_event_cb_t cb, void * user_data);   /* a header button of the window just opened */
 lv_obj_t * modal_status_create(void);   /* the status text at the top right of the window just opened (ui_page_status_set) */
 void modal_close(lv_event_t * e);      /* close the topmost window (e may be NULL) and save */
 extern int g_modal_wide;     /* set just before modal_open(): a near screen-wide content column */

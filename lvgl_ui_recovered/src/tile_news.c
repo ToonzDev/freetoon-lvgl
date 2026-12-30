@@ -9,6 +9,9 @@
 #include "ui_lazy.h"
 #include "ui_page.h"
 #include "i18n.h"
+#include "ui_form.h"
+#include "ui_style.h"
+#include <time.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -16,7 +19,6 @@
 
 /* The news page in the colour theme (backlog #133). Blauw and Licht keep
  * about their old fixed colours; Donker and Kleurrijk follow their palette. */
-static uint32_t news_pane_bg(void)   { return settings.home_light_mode ? THEME_ROW_BG : THEME_BG; }
 /* article text: between the bright and the dim text */
 static uint32_t news_body_text(void) { return theme_mix(THEME_TEXT_HI, THEME_TEXT_DIM, 60); }
 /* feed headers: the theme's accent, lightened on the dark themes */
@@ -33,16 +35,23 @@ static lv_obj_t * news_ticker    = NULL;
 static char       news_last_first[NEWS_TITLE_MAX] = "";
 static int        news_last_nn   = 0;
 static lv_obj_t * news_box       = NULL;
-static lv_obj_t * news_modal     = NULL;
-static lv_obj_t * news_pane      = NULL;   /* scrollable right reading pane */
-static lv_obj_t * news_body_lbl  = NULL;   /* reading pane article text */
-static lv_obj_t * news_body_title = NULL;
-static lv_obj_t * news_list      = NULL;   /* collapsible per-feed headline list */
-static bool       news_collapsed[NEWS_MAX_FEEDS];  /* per-feed collapse state */
+static lv_obj_t * news_modal     = NULL;   /* the list page */
+static lv_obj_t * news_list      = NULL;   /* the headlines, in sections per feed */
+static ui_page_t  news_pg;                 /* the frame of the list page */
+static lv_obj_t * news_status    = NULL;   /* "Bijgewerkt 13:42" at the top right of the list page */
+static lv_obj_t * news_art       = NULL;   /* the article page (on top of the list page) */
+static ui_page_t  news_art_pg;
+static lv_obj_t * news_art_title = NULL, * news_art_body = NULL, * news_art_prev = NULL, * news_art_next = NULL, * news_art_qr = NULL;
+static lv_obj_t * news_card      = NULL;   /* the scrolling card of the article */
+static lv_obj_t * news_qr_pop    = NULL;   /* the QR popup of the article page */
+static int        news_art_i     = 0;
+static char       news_art_link[NEWS_LINK_MAX] = "";
+static char       news_art_head[NEWS_TITLE_MAX] = "";
 static int        news_modal_seq = -1;     /* last news_seq() rendered in news_modal */
-static int        news_had_items = 0;      /* whether news_modal had items on last render */
 static void news_list_rebuild(void);
-static void news_show_body(int i);
+static void news_art_fill(int i);
+static void news_art_close(void);
+void open_news_modal(lv_event_t * e);   /* settings_news.c: the Nieuwslezer window */
 
 /* The news ticker scrolls only while it can be seen. A covered (dim screen,
  * sub-screen) or hidden (page 2) ticker kept LVGL's animation timer at its
@@ -132,14 +141,21 @@ void nw_ticker_update(int home_page) {
     }
 }
 
+static void news_status_update(void) {
+    if (!news_status) return;
+    time_t u = news_last_update();
+    if (!u) { ui_page_status_set(news_status, tr("Nog niet opgehaald", "Not fetched yet"), THEME_TEXT_DIM, 0); return; }
+    struct tm tm; localtime_r(&u, &tm);
+    char b[48];
+    snprintf(b, sizeof b, tr("Bijgewerkt %02d:%02d", "Updated %02d:%02d"), tm.tm_hour, tm.tm_min);
+    ui_page_status_set(news_status, b, THEME_TEXT_DIM, 0);
+}
+
 void nw_modal_update(void) {
     if (!(news_modal && news_seq() != news_modal_seq)) return;
     news_modal_seq = news_seq();
     news_list_rebuild();
-    if (!news_had_items && news_count() > 0) {
-        news_had_items = 1;
-        news_show_body(0);
-    }
+    news_status_update();
 }
 
 void nw_ticker_page0(void) {
@@ -163,22 +179,18 @@ void nw_ticker_hide(void) {
 }
 
 void nw_modal_dismiss(void) {
+    news_art_close();
     if (news_modal) {
         lv_obj_del_async(news_modal);
         news_modal = NULL;
+        news_list = NULL;
+        news_status = NULL;
     }
 }
 
 static void news_modal_close(lv_event_t * e) {
     if (e) lv_event_stop_bubbling(e);
-    if (news_modal) {
-        lv_obj_del_async(news_modal);
-        news_modal = NULL;
-        news_pane = NULL;
-        news_body_lbl = NULL;
-        news_body_title = NULL;
-        news_list = NULL;
-    }
+    nw_modal_dismiss();
 }
 /* The page's X: close it our way (clears the statics) and tell ui_page we did (1). */
 static int news_close_hook(void * ud) {
@@ -186,26 +198,7 @@ static int news_close_hook(void * ud) {
     news_modal_close(NULL);
     return 1;
 }
-/* Show the i-th article's title + summary in the reading pane. */
-static void news_show_body(int i) {
-    if (news_pane) lv_obj_scroll_to_y(news_pane, 0, LV_ANIM_OFF);
-    if (news_count() == 0) {
-        if (news_body_title) ui_label_set_text(news_body_title, tr("Geen artikelen geladen", "No articles loaded"));
-        if (news_body_lbl)   ui_label_set_text(news_body_lbl,
-            tr("Er zijn nog geen nieuwsberichten opgehaald.\n\nControleer of de Toon verbinding heeft met internet en of de RSS-feed URL klopt in Instellingen -> Nieuwslezer.",
-               "No news articles loaded yet.\n\nCheck if Toon is connected to the internet and verify the RSS feed URL in Settings -> Newsreader."));
-        return;
-    }
-    char title[NEWS_TITLE_MAX] = "", body[NEWS_BODY_MAX] = "";
-    news_item(i, title, sizeof title, NULL, 0);
-    news_body(i, body, sizeof body);
-    if (news_body_title) ui_label_set_text(news_body_title, title);
-    if (news_body_lbl)   ui_label_set_text(news_body_lbl,
-                             body[0] ? body : tr("(geen samenvatting beschikbaar)", "(no summary available)"));
-}
-static void on_news_item(lv_event_t * e) {
-    news_show_body((int)(intptr_t)lv_event_get_user_data(e));
-}
+
 /* Live ticker scroll-speed change from Settings (px/sec). */
 void screen_home_set_ticker_speed(int spd) {
     if (!news_ticker) return;
@@ -221,63 +214,253 @@ void screen_home_set_ticker_speed(int spd) {
     lv_label_set_long_mode(news_ticker, LV_LABEL_LONG_SCROLL_CIRCULAR);
 }
 
-/* Tap a feed header → toggle that feed's section collapsed/expanded. */
-static void on_news_feed_toggle(lv_event_t * e) {
-    int f = (int)(intptr_t)lv_event_get_user_data(e);
-    if (f >= 0 && f < NEWS_MAX_FEEDS) news_collapsed[f] = !news_collapsed[f];
-    news_list_rebuild();
+/* ---- the news screen: the headlines in sections per feed; a tap opens the article on its own page ---- */
+#define NEWS_ROW_H  UI_FORM_BTN_H        /* a standard button high: a row is a button */
+
+static void on_news_settings(lv_event_t * e) {
+    (void)e;
+    news_modal_close(NULL);
+    open_news_modal(NULL);
 }
 
-/* Add one tappable headline row (article i) to the list. */
+/* "Bijgewerkt" and "Instellen..." in the header of both pages, as the other windows that fetch have them. */
+static lv_obj_t * news_header_extras(ui_page_t * pg) {
+    ui_page_add_button_ex(pg, tr("Instellen...", "Settings..."), on_news_settings, NULL, UI_PAGE_BTN_NEUTRAL, 0);
+    return ui_page_status_create(pg);
+}
+
+/* ---- the article page ---- */
+static void news_art_close(void) {
+    if (news_art) {
+        lv_obj_del_async(news_art);
+        news_art = NULL;
+        news_art_title = news_art_body = news_art_prev = news_art_next = news_art_qr = news_card = NULL;
+        news_qr_pop = NULL;
+    }
+}
+static int news_art_close_hook(void * ud) {
+    (void)ud;
+    news_art_close();
+    return 1;
+}
+
+static void on_qr_close(lv_event_t * e) {
+    (void)e;
+    ui_form_popup_close(news_qr_pop);
+    news_qr_pop = NULL;
+}
+static void news_qr_open(void);
+static void on_qr_open(lv_event_t * e) { (void)e; if (!news_qr_pop) news_qr_open(); }
+
+static void on_art_step(lv_event_t * e) {
+    int d = (int)(intptr_t)lv_event_get_user_data(e);
+    int i = news_art_i + d;
+    if (i >= 0 && i < news_count()) news_art_fill(i);
+}
+
+static void news_art_build(lv_obj_t * root) {
+    int mx = SX(12), top = SY(70), bh = SY(UI_FORM_BTN_H), gap = SY(12);
+    lv_obj_t * st = news_header_extras(&news_art_pg);
+    if (st) {
+        time_t u = news_last_update();
+        struct tm tm; char b[48] = "";
+        if (u) { localtime_r(&u, &tm); snprintf(b, sizeof b, tr("Bijgewerkt %02d:%02d", "Updated %02d:%02d"), tm.tm_hour, tm.tm_min); }
+        ui_page_status_set(st, b, THEME_TEXT_DIM, 0);
+    }
+    news_card = lv_obj_create(root);
+    lv_obj_set_size(news_card, LV_HOR_RES - 2 * mx, LV_VER_RES - top - gap - bh - gap);
+    lv_obj_set_pos(news_card, mx, top);
+    lv_obj_set_style_bg_color(news_card, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_set_style_bg_opa(news_card, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(news_card, 0, 0);
+    lv_obj_set_style_radius(news_card, 12, 0);
+    lv_obj_set_style_pad_all(news_card, SX(14), 0);
+    lv_obj_set_style_pad_row(news_card, SY(10), 0);
+    lv_obj_set_flex_flow(news_card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_add_flag(news_card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(news_card, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(news_card, LV_SCROLLBAR_MODE_AUTO);
+    news_art_title = lv_label_create(news_card);
+    lv_obj_set_style_text_font(news_art_title, SF(22), 0);
+    lv_obj_set_style_text_color(news_art_title, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_long_mode(news_art_title, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(news_art_title, lv_pct(100));
+    news_art_body = lv_label_create(news_card);
+    lv_obj_set_style_text_font(news_art_body, SF(16), 0);
+    lv_obj_set_style_text_color(news_art_body, lv_color_hex(news_body_text()), 0);
+    lv_obj_set_style_text_line_space(news_art_body, SY(4), 0);
+    lv_label_set_long_mode(news_art_body, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(news_art_body, lv_pct(100));
+
+    news_art_prev = ui_form_button(root, tr("Vorige", "Previous"), 150, UI_FORM_BTN_SEC, on_art_step, (void *)(intptr_t)-1);
+    lv_obj_align(news_art_prev, LV_ALIGN_BOTTOM_LEFT, mx, -gap);
+    news_art_next = ui_form_button(root, tr("Volgende", "Next"), 150, UI_FORM_BTN_SEC, on_art_step, (void *)(intptr_t)1);
+    lv_obj_align(news_art_next, LV_ALIGN_BOTTOM_RIGHT, -mx, -gap);
+    news_art_qr = ui_form_button(root, tr("Lees op je telefoon...", "Read on your phone..."), 330, UI_FORM_BTN_SEC, on_qr_open, NULL);
+    lv_obj_align(news_art_qr, LV_ALIGN_BOTTOM_MID, 0, -gap);
+}
+
+/* A greyed button takes no tap; the others look as usual. */
+static void news_btn_on(lv_obj_t * b, int on) {
+    if (!b) return;
+    if (on) lv_obj_clear_state(b, LV_STATE_DISABLED); else lv_obj_add_state(b, LV_STATE_DISABLED);
+    lv_obj_set_style_opa(b, on ? LV_OPA_COVER : LV_OPA_40, 0);
+}
+
+static void news_art_fill(int i) {
+    int n = news_count();
+    if (!news_art || i < 0 || i >= n) return;
+    news_art_i = i;
+    static char body[NEWS_BODY_MAX];
+    char title[NEWS_TITLE_MAX] = "";
+    news_art_link[0] = 0; body[0] = 0;
+    news_item(i, title, sizeof title, news_art_link, sizeof news_art_link);
+    news_body(i, body, sizeof body);
+    char fname[64] = "";
+    int f = news_item_feed(i);
+    if (f >= 0) news_feed_name(f, fname, sizeof fname);
+    snprintf(news_art_head, sizeof news_art_head, "%s", title);
+    ui_page_set_title(&news_art_pg, fname[0] ? fname : tr("Nieuws", "News"));
+    char sub[64];
+    snprintf(sub, sizeof sub, tr("artikel %d van %d", "article %d of %d"), i + 1, n);
+    ui_page_set_subtitle(&news_art_pg, sub);
+    ui_label_set_text(news_art_title, title);
+    ui_label_set_text(news_art_body, body[0] ? body : tr("(geen samenvatting beschikbaar)", "(no summary available)"));
+    lv_obj_scroll_to_y(news_card, 0, LV_ANIM_OFF);
+    news_btn_on(news_art_prev, i > 0);
+    news_btn_on(news_art_next, i < n - 1);
+    news_btn_on(news_art_qr, news_art_link[0] != 0);
+}
+
+/* The QR popup: the link of the article as a QR code, so it opens on the phone. */
+static void news_qr_open(void) {
+    lv_obj_t * panel;
+    news_qr_pop = ui_form_popup(news_art, tr("Lees op je telefoon", "Read on your phone"), 640, 330, &panel);
+    const int qd = 190;                                          /* the white box, design px */
+    lv_obj_t * box = lv_obj_create(panel);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, SX(qd), SX(qd));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(24), SY(66));
+    lv_obj_set_style_bg_color(box, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(box, 8, 0);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t * q = lv_qrcode_create(box, SX(qd) - SX(20), lv_color_hex(0x000000), lv_color_hex(0xffffff));
+    lv_qrcode_update(q, news_art_link, (uint32_t)strlen(news_art_link));
+    lv_obj_center(q);
+    lv_obj_clear_flag(q, LV_OBJ_FLAG_CLICKABLE);
+
+    const int tx = 24 + qd + 28, tw = 640 - tx - 24;
+    lv_obj_t * col = lv_obj_create(panel);
+    lv_obj_remove_style_all(col);
+    lv_obj_set_size(col, SX(tw), SY(190));
+    lv_obj_align(col, LV_ALIGN_TOP_LEFT, SX(tx), SY(66));
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(col, SY(6), 0);
+    lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t * h = lv_label_create(col);
+    lv_obj_set_style_text_font(h, SF(22), 0);
+    lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(h, lv_pct(100));
+    lv_label_set_text(h, tr("Scan de QR-code met je telefoon", "Scan the QR code with your phone"));
+    lv_obj_t * cap = lv_label_create(col);
+    lv_obj_set_style_text_font(cap, SF(12), 0);
+    lv_obj_set_style_text_color(cap, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_label_set_text(cap, tr("Artikel", "Article"));
+    lv_obj_t * t = lv_label_create(col);
+    lv_obj_set_style_text_font(t, SF(16), 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(t, SX(tw), 2 * lv_font_get_line_height(SF(16)));
+    lv_label_set_text(t, news_art_head);
+    lv_obj_t * u = lv_label_create(col);
+    lv_obj_set_style_text_font(u, SF(14), 0);
+    lv_obj_set_style_text_color(u, lv_color_hex(THEME_ACCENT_BLUE), 0);
+    lv_label_set_long_mode(u, LV_LABEL_LONG_CLIP);
+    lv_obj_set_size(u, SX(tw), lv_font_get_line_height(SF(14)));
+    const char * shown = news_art_link;
+    if (!strncmp(shown, "https://", 8)) shown += 8; else if (!strncmp(shown, "http://", 7)) shown += 7;
+    char fitu[NEWS_LINK_MAX];
+    ui_text_fit(SF(14), SX(tw), shown, fitu, sizeof fitu);
+    lv_label_set_text(u, fitu);
+
+    lv_obj_t * b = ui_form_button(panel, tr("Sluiten", "Close"), 200, UI_FORM_BTN_SEC, on_qr_close, NULL);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20));
+}
+
+/* ---- the list page ---- */
+static void on_news_item(lv_event_t * e) {
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (!news_art) {
+        ui_page_t pg = ui_page_create("", UI_PAGE_OVERLAY);
+        news_art_pg = pg;
+        news_art = pg.root;
+        ui_page_set_on_close(&news_art_pg, news_art_close_hook, NULL);
+        news_art_build(pg.root);
+        lv_obj_move_foreground(news_art);
+    }
+    news_art_fill(i);
+}
+
+static void news_add_heading(const char * name) {
+    lv_obj_t * h = lv_label_create(news_list);
+    lv_obj_set_style_text_font(h, SF(14), 0);
+    lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_pad_top(h, SY(6), 0);
+    char up[96]; size_t k = 0;
+    for (; name[k] && k + 1 < sizeof up; k++) up[k] = (name[k] >= 'a' && name[k] <= 'z') ? name[k] - 32 : name[k];
+    up[k] = 0;
+    lv_label_set_text(h, up);
+}
+
 static void news_add_item_row(int i) {
     char ti[NEWS_TITLE_MAX];
     if (news_item(i, ti, sizeof ti, NULL, 0) != 0) return;
-    lv_obj_t * b = lv_list_add_btn(news_list, NULL, ti);
-    ui_obj_set_style_border_color(b, lv_color_hex(THEME_BORDER), 0);
-    ui_obj_set_style_text_font(b, SF(16), 0);
-    ui_obj_set_style_bg_color(b, lv_color_hex(THEME_CARD_BG), 0);
+    lv_obj_t * b = lv_obj_create(news_list);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, lv_pct(100), SY(NEWS_ROW_H));
+    lv_obj_set_style_bg_color(b, lv_color_hex(THEME_ROW_BG), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(b, 8, 0);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_add_event_cb(b, on_news_item, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-    lv_obj_t * bl = lv_obj_get_child(b, lv_obj_get_child_cnt(b) - 1);
-    if (bl) {
-        lv_label_set_long_mode(bl, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(bl, lv_pct(100));
-        ui_obj_set_style_text_color(bl, lv_color_hex(THEME_TEXT_HI), 0);
-    }
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(l, lv_pct(94));
+    lv_obj_set_style_text_font(l, SF(16), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_text(l, ti);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, SX(14), 0);
 }
 
-/* Rebuild the headline list grouped by feed, honouring per-feed collapse. */
 static void news_list_rebuild(void) {
     if (!news_list) return;
     lv_obj_clean(news_list);
     int nf = news_feed_count();
     int n  = news_count();
+    char sub[64];
     if (n == 0) {
-        lv_obj_t * empty = lv_list_add_text(news_list, tr("Geen artikelen geladen", "No articles loaded"));
-        ui_obj_set_style_text_font(empty, SF(16), 0);
-        ui_obj_set_style_text_color(empty, lv_color_hex(THEME_TEXT_DIM), 0);
-        ui_obj_set_style_bg_opa(empty, LV_OPA_TRANSP, 0);
+        ui_page_set_subtitle(&news_pg, "");
+        lv_obj_t * empty = lv_label_create(news_list);
+        lv_obj_set_style_text_font(empty, SF(16), 0);
+        lv_obj_set_style_text_color(empty, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_label_set_long_mode(empty, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(empty, lv_pct(100));
+        lv_label_set_text(empty, tr("Geen artikelen geladen. Controleer de verbinding en de feeds in Instellen...",
+                                    "No articles loaded. Check the connection and the feeds in Settings..."));
         return;
     }
+    snprintf(sub, sizeof sub, nf > 0 ? tr("%d artikelen uit %d feeds", "%d articles from %d feeds") : "%d", n, nf);
+    ui_page_set_subtitle(&news_pg, sub);
     for (int f = 0; f < nf; f++) {
         char fname[64]; news_feed_name(f, fname, sizeof fname);
-        int cnt = 0;
-        for (int i = 0; i < n; i++) if (news_item_feed(i) == f) cnt++;
-        char hdr[128];
-        snprintf(hdr, sizeof hdr, "%s  %s  (%d)",
-                 news_collapsed[f] ? LV_SYMBOL_RIGHT : LV_SYMBOL_DOWN, fname, cnt);
-        lv_obj_t * h = lv_list_add_btn(news_list, NULL, hdr);
-        ui_obj_set_style_border_color(h, lv_color_hex(THEME_BORDER), 0);
-        ui_obj_set_style_text_font(h, SF(16), 0);
-        ui_obj_set_style_bg_color(h, lv_color_hex(THEME_BTN_BG), 0);
-        ui_obj_set_style_bg_opa(h, LV_OPA_COVER, 0);
-        ui_obj_set_style_text_color(h, lv_color_hex(news_head_text()), 0);
-        lv_obj_add_event_cb(h, on_news_feed_toggle, LV_EVENT_CLICKED, (void *)(intptr_t)f);
-        if (news_collapsed[f]) continue;
+        news_add_heading(fname);
         for (int i = 0; i < n; i++)
             if (news_item_feed(i) == f) news_add_item_row(i);
     }
-    /* No feed grouping (e.g. pre-upgrade data) → flat list. */
-    if (nf == 0)
+    if (nf == 0)                                   /* no feed grouping (pre-upgrade data): a flat list */
         for (int i = 0; i < n; i++) news_add_item_row(i);
 }
 
@@ -286,60 +469,26 @@ void nw_tap(lv_event_t * e) {
     if (news_modal) return;
     if (news_count() == 0) news_wake_fetch();
     news_modal_seq = news_seq();
-    news_had_items = (news_count() > 0);
     /* The frame (title, X top right) is a ui_page overlay on lv_layer_top(), like the other
      * full pages; the X runs news_close_hook() so our statics are cleared too. */
-    ui_page_t pg = ui_page_create(tr("Nieuws", "News"), UI_PAGE_OVERLAY);
-    ui_page_set_on_close(&pg, news_close_hook, NULL);
-    news_modal = pg.root;
-    lv_obj_t * card = pg.root;
+    news_pg = ui_page_create(tr("Nieuws", "News"), UI_PAGE_OVERLAY);
+    ui_page_set_on_close(&news_pg, news_close_hook, NULL);
+    news_modal = news_pg.root;
+    news_status = news_header_extras(&news_pg);
+    news_status_update();
 
-    int margin_x = SX(12);
-    int top_y    = SY(70);   /* under the page header */
-    int bot_pad  = SY(12);
-    int avail_w  = LV_HOR_RES - (margin_x * 3);
-    int list_w   = (avail_w * 44) / 100;
-    int pane_w   = avail_w - list_w;
-    int content_h = LV_VER_RES - top_y - bot_pad;
-
-    news_list = lv_list_create(card);
-    lv_obj_set_size(news_list, list_w, content_h);
-    lv_obj_set_pos(news_list, margin_x, top_y);
-    ui_obj_set_style_bg_color(news_list, lv_color_hex(news_pane_bg()), 0);
-    ui_obj_set_style_border_color(news_list, lv_color_hex(THEME_BORDER), 0);
-    /* Start with every feed expanded; headers collapse/expand on tap. */
-    for (int f = 0; f < NEWS_MAX_FEEDS; f++) news_collapsed[f] = false;
+    int mx = SX(12), top = SY(70), bot = SY(12);
+    news_list = lv_obj_create(news_modal);
+    lv_obj_remove_style_all(news_list);
+    lv_obj_set_size(news_list, LV_HOR_RES - 2 * mx, LV_VER_RES - top - bot);
+    lv_obj_set_pos(news_list, mx, top);
+    lv_obj_set_flex_flow(news_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(news_list, SY(6), 0);
+    lv_obj_set_style_pad_right(news_list, SX(8), 0);
+    lv_obj_add_flag(news_list, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(news_list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(news_list, LV_SCROLLBAR_MODE_AUTO);
     news_list_rebuild();
-
-    /* Reading pane (right) — full-height vertically scrollable column holding
-       both the selected article's title and full body text. */
-    news_pane = lv_obj_create(card);
-    lv_obj_set_size(news_pane, pane_w, content_h);
-    lv_obj_set_pos(news_pane, margin_x + list_w + margin_x, top_y);
-    ui_obj_set_style_bg_color(news_pane, lv_color_hex(news_pane_bg()), 0);
-    ui_obj_set_style_border_width(news_pane, 0, 0);
-    lv_obj_set_style_radius(news_pane, 10, 0);
-    lv_obj_set_style_pad_all(news_pane, SX(12), 0);
-    lv_obj_set_style_pad_row(news_pane, SY(10), 0);
-    lv_obj_set_flex_flow(news_pane, LV_FLEX_FLOW_COLUMN);
-    ui_obj_add_flag(news_pane, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(news_pane, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(news_pane, LV_SCROLLBAR_MODE_AUTO);
-
-    news_body_title = lv_label_create(news_pane);
-    ui_obj_set_style_text_font(news_body_title, SF(20), 0);
-    ui_obj_set_style_text_color(news_body_title, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_label_set_long_mode(news_body_title, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(news_body_title, lv_pct(100));
-
-    news_body_lbl = lv_label_create(news_pane);
-    ui_obj_set_style_text_font(news_body_lbl, SF(16), 0);
-    ui_obj_set_style_text_color(news_body_lbl, lv_color_hex(news_body_text()), 0);
-    lv_obj_set_style_text_line_space(news_body_lbl, SY(4), 0);
-    lv_label_set_long_mode(news_body_lbl, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(news_body_lbl, lv_pct(100));
-
-    news_show_body(0);
     lv_obj_move_foreground(news_modal);
 }
 
@@ -490,3 +639,25 @@ void nw_forget(void) {
     news_last_first[0] = '\0';
     news_last_nn = 0;
 }
+
+#ifdef SIM
+/* which: 0 Vorige, 1 Volgende, 2 "Lees op je telefoon...", 3 the QR popup, 4 the article's title label */
+lv_obj_t * nw_sim_obj(int which) {
+    switch (which) { case 0: return news_art_prev; case 1: return news_art_next; case 2: return news_art_qr;
+                     case 3: return news_qr_pop; case 4: return news_art_title; }
+    return NULL;
+}
+/* The sim shows the article page (and its QR popup) without taps. */
+void nw_sim_article(int i, int qr) {
+    nw_tap(NULL);
+    lv_obj_t * fake = NULL; (void)fake;
+    ui_page_t pg = ui_page_create("", UI_PAGE_OVERLAY);
+    news_art_pg = pg;
+    news_art = pg.root;
+    ui_page_set_on_close(&news_art_pg, news_art_close_hook, NULL);
+    news_art_build(pg.root);
+    news_art_fill(i);
+    lv_obj_move_foreground(news_art);
+    if (qr) news_qr_open();
+}
+#endif

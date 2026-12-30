@@ -21,4 +21,9 @@ void nw_modal_update(void);                   /* from the home refresh: rebuild 
 void nw_modal_dismiss(void);                  /* screen_home_dismiss_modals() */
 void nw_forget(void);                         /* home screen torn down */
 
+#ifdef SIM
+lv_obj_t * nw_sim_obj(int which);              /* sim test: the buttons, the QR popup and the title of the article page */
+void nw_sim_article(int i, int qr);           /* sim: the article page, with its QR popup when qr */
+#endif
+
 #endif

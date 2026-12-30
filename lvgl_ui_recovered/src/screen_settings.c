@@ -384,6 +384,10 @@ void modal_set_close_ask(int (*ask)(void)) { ui_page_set_on_close(&g_last_pg, mo
 /* One line of small dim text under the title of the window just opened. */
 void modal_set_subtitle(const char * text) { ui_page_set_subtitle(&g_last_pg, text); }
 lv_obj_t * modal_status_create(void) { return ui_page_status_create(&g_last_pg); }
+/* A neutral button in the header of the window just opened, left of the X (and of the status). */
+lv_obj_t * modal_add_button(const char * text, lv_event_cb_t cb, void * user_data) {
+    return ui_page_add_button_ex(&g_last_pg, text, cb, user_data, UI_PAGE_BTN_NEUTRAL, 0);
+}
 
 lv_obj_t * modal_open(const char * title, int panel_h) {
     /* On the TOP LAYER (UI_PAGE_OVERLAY), not lv_scr_act(): the Settings grid scrolls, and a

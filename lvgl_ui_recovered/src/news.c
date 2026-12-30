@@ -11,6 +11,7 @@
  */
 #define _GNU_SOURCE
 #include "news.h"
+#include <time.h>
 #include "http.h"   /* CURL_NOVERIFY */
 #include "bgjob.h"
 #include "settings.h"
@@ -86,6 +87,7 @@ static char            g_feeds[NEWS_MAX_FEEDS][64];  /* feed display names */
 static int             g_feed_n = 0;
 static int             g_seq = 0;
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
+static time_t g_last_update = 0;   /* when the feeds were last committed (0 = not yet) */
 
 /* Staging buffers used by fetch_thread so g_items is swapped atomically
  * once all enabled feeds have been fetched and parsed. */
@@ -343,6 +345,7 @@ static void * fetch_thread(void * arg) {
                 g_count  = total;
                 g_feed_n = s_feed_n;
                 g_seq++;
+                g_last_update = time(NULL);
                 pthread_mutex_unlock(&g_mtx);
                 fprintf(stderr, "[news] committed %d headlines (seq=%d)\n", total, g_seq);
             }
@@ -420,6 +423,13 @@ int news_count(void) {
     return c;
 }
 
+time_t news_last_update(void) {
+    pthread_mutex_lock(&g_mtx);
+    time_t t = g_last_update;
+    pthread_mutex_unlock(&g_mtx);
+    return t;
+}
+
 int news_seq(void) {
     pthread_mutex_lock(&g_mtx);
     int s = g_seq;
@@ -471,6 +481,15 @@ int news_body(int i, char * body, size_t bsz) {
     }
     pthread_mutex_unlock(&g_mtx);
     return rc;
+}
+
+/* Set the display name of feed f (the sim seeds names with it; a client Toon could take them from its master). */
+void news_set_feed_name(int f, const char * name) {
+    if (f < 0 || f >= NEWS_MAX_FEEDS) return;
+    pthread_mutex_lock(&g_mtx);
+    snprintf(g_feeds[f], sizeof g_feeds[f], "%s", name ? name : "");
+    if (f >= g_feed_n) g_feed_n = f + 1;
+    pthread_mutex_unlock(&g_mtx);
 }
 
 int news_feed_count(void) {

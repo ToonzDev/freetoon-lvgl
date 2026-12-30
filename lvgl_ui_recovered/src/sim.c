@@ -2163,7 +2163,7 @@ SIM_WIN(open_display_modal)      SIM_WIN(open_weather_modal)       SIM_WIN(open_
 SIM_WIN(open_ketel_modal)         SIM_WIN(open_vent_homey_modal)
 SIM_WIN(open_cameras_modal)      SIM_WIN(open_stekkers_modal) SIM_WIN(open_ventilatie_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_meters_modal)       SIM_WIN(open_water_modal)          SIM_WIN(open_zon_modal)
-SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
+SIM_WIN(open_news_modal)         SIM_WIN(open_news_add_modal)   SIM_WIN(open_news_known_modal)   SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
 SIM_WIN(open_uimode_modal)         SIM_WIN(open_vnc_modal)
 SIM_WIN(open_restart_confirm)
@@ -2510,6 +2510,8 @@ static lv_obj_t * sim_win_slot(void) {
 /* The news reader (an overlay on lv_layer_top) over a blank screen; no feeds in the sim, so
  * it shows its "nothing loaded" text. */
 static lv_obj_t * sim_news_overlay(void) { lv_obj_t * s = lv_obj_create(NULL); nw_tap(NULL); return s; }
+static lv_obj_t * sim_news_art(void) { lv_obj_t * s = lv_obj_create(NULL); nw_sim_article(0, 0); return s; }
+static lv_obj_t * sim_news_qr(void) { lv_obj_t * s = lv_obj_create(NULL); nw_sim_article(0, 1); return s; }
 /* The messages page sits on the current screen: load a blank one first, with two fake
  * messages (one unread). */
 extern void screen_inbox_show(void);
@@ -2583,6 +2585,8 @@ static const sim_screen_t SCREENS[] = {
     /* Before ha_devices: that screen hides lv_layer_top() and nothing in `all` shows it
      * again, so a top-layer overlay after it renders blank (waste and calendar do today). */
     { "news",          sim_news_overlay,                  0,         NULL },
+    { "news_art",      sim_news_art,                      0,         NULL },
+    { "news_qr",       sim_news_qr,                       0,         NULL },
     { "inbox",         sim_inbox_overlay,                 0,         NULL },
     { "win_web",          sim_win_open_web_modal,          SCR_WINDOW, NULL },
     { "win_pin",          sim_win_open_pin_settings_modal, SCR_WINDOW, NULL },
@@ -2627,6 +2631,8 @@ static const sim_screen_t SCREENS[] = {
     { "win_mqtt",         sim_win_open_mqtt_modal,         SCR_WINDOW, NULL },
     { "win_formgrid",     sim_win_formgrid,                SCR_WINDOW, NULL },
     { "win_news",         sim_win_open_news_modal,         SCR_WINDOW, NULL },
+    { "win_news_add",     sim_win_open_news_add_modal,     SCR_WINDOW, NULL },
+    { "win_news_known",   sim_win_open_news_known_modal,   SCR_WINDOW, NULL },
     { "win_notify",       sim_win_open_notify_modal,       SCR_WINDOW, NULL },
     { "win_sound",        sim_win_open_sound_modal,        SCR_WINDOW, NULL },
     { "win_telegram",     sim_win_open_telegram_modal,     SCR_WINDOW, NULL },
@@ -5190,6 +5196,117 @@ static int sim_formstest(const char * dir) {
     fo_check(calendar_ics_count() == 8 && calendar_ics_add("https://example.org/full.ics") == CAL_ICS_FULL, "at most 8 links", "calendar");
     settings.calendar_ics_url[0] = 0; settings.calendar_feed_style[0] = 0;
 
+    /* ---- Nieuwslezer: the feed list with a switch per row, the add window with its test, the article page ---- */
+    {
+        extern lv_obj_t * settings_news_sim_obj(int which);
+        extern void settings_news_sim_tab(int t);
+        extern void open_news_add_modal(lv_event_t * e);
+        snprintf(settings.news_rss_url, sizeof settings.news_rss_url,
+                 "https://feeds.nos.nl/nosnieuwsalgemeen\nhttps://www.nu.nl/rss/Algemeen\n#https://feeds.feedburner.com/tweakers/nieuws");
+        settings.news_enabled = 0;
+        fo_open(open_news_modal);
+        fo_layout("news, tab Feeds, three feeds");
+        fo_check(lv_obj_get_child_cnt(settings_news_sim_obj(0)) == 3, "news: a row per feed", "news");
+        lv_obj_t * row = lv_obj_get_child(settings_news_sim_obj(0), 2), * sw = NULL;
+        for (uint32_t i = 0; row && i < lv_obj_get_child_cnt(row); i++) {
+            lv_obj_t * c = lv_obj_get_child(row, i);
+            if (lv_obj_check_type(c, &lv_switch_class)) sw = c;
+        }
+        fo_check(sw && !lv_obj_has_state(sw, LV_STATE_CHECKED), "news: a hidden feed has its switch off", "news");
+        if (sw) { lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL); pump(10); }
+        fo_check(!strchr(settings.news_rss_url, '#') && settings.news_enabled == 1, "news: the switch shows the feed, and news is on", "news");
+        fo_check(lv_obj_get_child_cnt(settings_news_sim_obj(0)) == 3, "news: the list is built again with three rows", "news");
+        settings_news_sim_tab(1); pump(5);
+        fo_layout("news, tab Snelheid ticker");
+        settings.news_rss_url[0] = 0;
+        for (int i = 0; i < 12; i++) {
+            size_t used = strlen(settings.news_rss_url);
+            snprintf(settings.news_rss_url + used, sizeof settings.news_rss_url - used, "%shttps://example.org/f%d.xml", i ? "\n" : "", i);
+        }
+        fo_open(open_news_modal);
+        fo_layout("news, tab Feeds, twelve feeds (the add row says why it has no button)");
+        fo_check(lv_obj_get_child_cnt(settings_news_sim_obj(0)) == 12, "news: twelve feeds, twelve rows", "news");
+        extern void open_news_known_modal(lv_event_t * e);
+        fo_open(open_news_known_modal);
+        fo_check(settings_news_sim_obj(14) && lv_obj_has_state(settings_news_sim_obj(14), LV_STATE_DISABLED),
+                 "known feeds: with twelve feeds the Toevoegen buttons are greyed", "news");
+        fo_layout("news known feeds, list full");
+        screen_settings_close_modals(); pump(10);
+        /* eleven feeds: adding the twelfth from the list of known feeds closes the windows for adding, the Feeds tab says "full" */
+        settings.news_rss_url[0] = 0;
+        for (int i = 0; i < 11; i++) {
+            size_t used = strlen(settings.news_rss_url);
+            snprintf(settings.news_rss_url + used, sizeof settings.news_rss_url - used, "%shttps://example.org/g%d.xml", i ? "\n" : "", i);
+        }
+        fo_open(open_news_modal);
+        open_news_add_modal(NULL); pump(10);
+        lv_event_send(settings_news_sim_obj(3), LV_EVENT_CLICKED, NULL); pump(10);
+        lv_event_send(settings_news_sim_obj(14), LV_EVENT_CLICKED, NULL); pump(30);        /* NOS Nieuws: the twelfth */
+        fo_check(settings_news_sim_obj(1) == NULL && settings_news_sim_obj(13) == NULL && settings_news_sim_obj(0) != NULL,
+                 "news: the twelfth feed closes Bekende feeds and Feed toevoegen", "news");
+        fo_check(lv_obj_get_child_cnt(settings_news_sim_obj(0)) == 12, "news: the Feeds tab shows twelve feeds", "news");
+        fo_layout("news, tab Feeds, list full");
+        snprintf(settings.news_rss_url, sizeof settings.news_rss_url, "https://feeds.nos.nl/nosnieuwsalgemeen");
+        fo_open(open_news_add_modal);
+        fo_layout("news add");
+        lv_textarea_set_text(settings_news_sim_obj(1), "ftp://x");
+        lv_event_send(settings_news_sim_obj(4), LV_EVENT_CLICKED, NULL); pump(10);
+        fo_check(ui_form_check_get(settings_news_sim_obj(2), 0) == UI_CHECK_BAD && !settings_news_sim_obj(5), "news add: a wrong address is said so, no test starts", "news");
+        lv_event_send(settings_news_sim_obj(3), LV_EVENT_CLICKED, NULL); pump(10);
+        fo_check(settings_news_sim_obj(13) != NULL, "news add: Kies een bekende feed opens the list of known feeds", "news");
+        fo_layout("news known feeds");
+        lv_event_send(settings_news_sim_obj(13), LV_EVENT_CLICKED, NULL); pump(5);       /* NU.nl */
+        fo_check(strstr(settings.news_rss_url, "https://www.nu.nl/rss/Algemeen") != NULL && settings.news_enabled == 1,
+                 "known feeds: Toevoegen adds the feed", "news");
+        fo_check(lv_obj_has_flag(settings_news_sim_obj(13), LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(settings_news_sim_obj(15), LV_OBJ_FLAG_HIDDEN),
+                 "known feeds: the row says Toegevoegd and the button is gone", "news");
+        modal_close(NULL); pump(10);
+        fo_check(settings_news_sim_obj(1) != NULL, "known feeds: the X goes back to the add window", "news");
+        lv_event_send(settings_news_sim_obj(4), LV_EVENT_CLICKED, NULL); pump(10);
+        fo_check(ui_form_check_get(settings_news_sim_obj(2), 0) == UI_CHECK_BAD, "news add: a feed that is in the list already is said so", "news");
+        lv_textarea_set_text(settings_news_sim_obj(1), "https://example.invalid/feed.xml");
+        lv_event_send(settings_news_sim_obj(4), LV_EVENT_CLICKED, NULL); pump(10);
+        fo_check(settings_news_sim_obj(5) != NULL, "news add: Toevoegen on an address not tested opens the test popup", "news");
+        fo_layout("news add, test popup");
+        screen_settings_close_modals(); pump(20);
+        snprintf(settings.news_rss_url, sizeof settings.news_rss_url, "https://feeds.nos.nl/nosnieuwsalgemeen\nhttps://www.nu.nl/rss/Algemeen");
+        fo_open(open_news_modal);
+        extern void open_news_edit_modal(int idx);
+        open_news_edit_modal(0); pump(10);
+        fo_check(settings_news_sim_obj(8) != NULL && lv_obj_has_state(settings_news_sim_obj(10), LV_STATE_DISABLED),
+                 "news edit: the popup opens with Toepassen greyed (nothing changed)", "news");
+        fo_layout("news edit popup");
+        lv_event_send(settings_news_sim_obj(9), LV_EVENT_VALUE_CHANGED, NULL); pump(2);
+        fo_check(lv_obj_has_state(settings_news_sim_obj(10), LV_STATE_DISABLED), "news edit: the same address keeps Toepassen greyed", "news");
+        lv_textarea_set_text(settings_news_sim_obj(9), "ftp://x"); lv_event_send(settings_news_sim_obj(9), LV_EVENT_VALUE_CHANGED, NULL); pump(2);
+        fo_check(!lv_obj_has_state(settings_news_sim_obj(10), LV_STATE_DISABLED), "news edit: a changed address enables Toepassen", "news");
+        lv_event_send(settings_news_sim_obj(10), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(settings_news_sim_obj(8) != NULL && lv_label_get_text(settings_news_sim_obj(12))[0] &&
+                 !strncmp(settings.news_rss_url, "https://feeds.nos.nl/nosnieuwsalgemeen", 38),
+                 "news edit: a wrong address is said so, the popup stays and the old address stays", "news");
+        lv_event_send(settings_news_sim_obj(11), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(settings_news_sim_obj(8) == NULL, "news edit: Behoud oude URL closes the popup", "news");
+        /* the news screen: a list per feed, an article page with Vorige / Volgende and the QR popup */
+        extern void news_set_count(int n);
+        extern void news_set_item_data(int i, const char * title, const char * link, const char * body, int feed);
+        extern void news_set_feed_name(int f, const char * name);
+        news_set_feed_name(0, "NOS Nieuws");
+        news_set_item_data(0, "Eerste kop", "https://example.org/1", "Tekst een.", 0);
+        news_set_item_data(1, "Tweede kop", "https://example.org/2", "Tekst twee.", 0);
+        news_set_item_data(2, "Derde kop zonder link", "", "Tekst drie.", 0);
+        news_set_count(3);
+        nw_sim_article(0, 0); pump(10);
+        fo_check(lv_obj_has_state(nw_sim_obj(0), LV_STATE_DISABLED) && !lv_obj_has_state(nw_sim_obj(1), LV_STATE_DISABLED),
+                 "article: Vorige is greyed on the first article", "news");
+        lv_event_send(nw_sim_obj(1), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(!strcmp(lv_label_get_text(nw_sim_obj(4)), "Tweede kop") && !lv_obj_has_state(nw_sim_obj(0), LV_STATE_DISABLED),
+                 "article: Volgende shows the next article", "news");
+        lv_event_send(nw_sim_obj(2), LV_EVENT_CLICKED, NULL); pump(10);
+        fo_check(nw_sim_obj(3) != NULL, "article: Lees op je telefoon opens the QR popup", "news");
+        lv_event_send(nw_sim_obj(1), LV_EVENT_CLICKED, NULL); pump(5);
+        fo_check(lv_obj_has_state(nw_sim_obj(2), LV_STATE_DISABLED), "article: no link, no QR button", "news");
+        nw_modal_dismiss(); pump(20);
+    }
     fo_open(open_calendar_modal);
     fo_layout("calendar, tab Agenda, nothing yet");
     fo_check(lv_obj_get_child_cnt(settings_calendar_sim_obj(0)) == 1, "no calendars: the list shows only its empty text", "calendar");
@@ -8876,6 +8993,24 @@ int main(int argc, char ** argv) {
                 news_set_item_data(i, t, "https://example.org/n", "", 0);
             }
             news_set_count(12);
+        }
+        /* TOONUI_SIM_NEWS=feeds: 3 feeds with 3 articles each, with a text and a link, for the news screen */
+        if (!strcmp(getenv("TOONUI_SIM_NEWS"), "feeds")) {
+            extern void news_set_feed_name(int f, const char * name);
+            static const char * const fn[3] = { "NOS Nieuws", "NU.nl", "Tweakers" };
+            static const char * const tt[9] = {
+                "Kabinet bereikt akkoord over nieuwe woningbouwplannen", "Storm trekt over het noorden, code geel voor Friesland",
+                "Nederlandse schaatsers pakken goud op de teamsprint", "Winkels verwachten drukke eerste week van de uitverkoop",
+                "Spoorwegen testen nieuwe reisplanner in de app", "Steeds meer mensen kopen een elektrische fiets",
+                "Nieuwe firmware voor populaire slimme thermostaten", "Review: zes zuinige mini-pcs met elkaar vergeleken",
+                "Home Assistant brengt nieuwe release uit" };
+            static const char * const body =
+                "De coalitiepartijen hebben vanochtend een akkoord gesloten over de bouw van extra woningen. Volgens betrokkenen gaat het om een pakket van maatregelen voor sneller vergunningen verlenen en meer geld voor gemeentes.\n\n"
+                "Het kabinet wil de komende jaren duizenden woningen laten bouwen, vooral in en rond de grote steden. De Tweede Kamer bespreekt de plannen volgende week.\n\n"
+                "Bouwers en gemeentes reageren voorzichtig positief, maar vragen om duidelijke afspraken over stikstof en netaansluitingen.";
+            for (int f = 0; f < 3; f++) news_set_feed_name(f, fn[f]);
+            for (int i = 0; i < 9; i++) news_set_item_data(i, tt[i], "https://www.nos.nl/artikel/2540123-kabinet-bereikt-akkoord", body, i / 3);
+            news_set_count(9);
         }
     }
     /* Sim-only: $TOONUI_SIM_STOCK_TILES sets the stock-theme tile layout so the
