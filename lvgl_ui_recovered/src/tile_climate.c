@@ -1,5 +1,6 @@
 /* tile_climate.c - see tile_climate.h. Moved unchanged out of screen_home.c (#104, step 2). */
 #include "tile_climate.h"
+#include "home_internal.h"   /* fit_font */
 #include "screens.h"
 #include "wxblock.h"
 #include "flame_anim.h"
@@ -77,22 +78,25 @@ void cl_tile_build(lv_obj_t * t) {
     lbl_cl_hum = lv_label_create(tile);
     ui_obj_set_style_text_color(lbl_cl_hum, lv_color_hex(THEME_TEXT_HI), 0);
     ui_obj_set_style_text_font(lbl_cl_hum, SF(28), 0);
-    ui_obj_align(lbl_cl_hum, LV_ALIGN_TOP_LEFT, 0, SY(40));
+    ui_obj_align(lbl_cl_hum, LV_ALIGN_TOP_LEFT, 0, SY(44));   /* clear of the title's line */
     ui_label_set_text(lbl_cl_hum, "--%");
 
     lv_obj_t * cap = lv_label_create(tile);
     ui_obj_set_style_text_color(cap, lv_color_hex(THEME_TEXT_DIM), 0);
     ui_obj_set_style_text_font(cap, SF(14), 0);
-    ui_label_set_text(cap, tr("luchtvochtigheid", "humidity"));
-    ui_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, SY(72));
+    ui_label_set_text(cap, lv_obj_get_content_width(tile) < SX(150) ? tr("vochtigheid", "humidity") : tr("luchtvochtigheid", "humidity"));   /* a 2 column tile is ~105 px wide */
+    ui_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, SY(74));
 
     /* Quality word right-aligned on the humidity row: the 2x2 minimum is
      * too low for a separate line. "Lucht:" prefix only on wider tiles. */
     lv_obj_update_layout(tile);
+    /* A low tile (2x2) has no room for the caption above the CO2 line: the % and that line say enough */
+    int lh = lv_font_get_line_height(SF(14));
+    if (SY(74) + lh > lv_obj_get_content_height(tile) - lh) ui_obj_add_flag(cap, LV_OBJ_FLAG_HIDDEN);
     cl_wide = lv_obj_get_content_width(tile) >= SX(200);
     lbl_cl_quality = lv_label_create(tile);
     ui_obj_set_style_text_font(lbl_cl_quality, SF(16), 0);
-    ui_obj_align(lbl_cl_quality, LV_ALIGN_TOP_RIGHT, 0, SY(48));
+    ui_obj_align(lbl_cl_quality, LV_ALIGN_TOP_RIGHT, 0, SY(52));
     ui_label_set_text(lbl_cl_quality, "");
 
     lbl_cl_air = lv_label_create(tile);
@@ -100,8 +104,10 @@ void cl_tile_build(lv_obj_t * t) {
     ui_obj_set_style_text_font(lbl_cl_air, SF(14), 0);
     lv_obj_set_width(lbl_cl_air, LV_PCT(100));
     lv_label_set_long_mode(lbl_cl_air, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(lbl_cl_air, lh);                 /* one line (a long text is cut, not wrapped over the caption) */
     ui_obj_align(lbl_cl_air, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     ui_label_set_text(lbl_cl_air, "CO2 --  TVOC --");
+    lv_obj_update_layout(tile);                /* the width is known before the text is fitted */
     cl_tile_update();
 }
 
@@ -118,7 +124,11 @@ void cl_tile_update(void) {
         char co2[16] = "--", voc[16] = "--";
         if (eco2 > 0) snprintf(co2, sizeof co2, "%d", eco2);
         if (tvoc > 0) snprintf(voc, sizeof voc, "%d", tvoc);
-        ui_label_set_text_fmt(lbl_cl_air, "CO2 %s  TVOC %s", co2, voc);
+        char air[48];
+        /* a 2 column tile is only ~105 px wide: "VOC" and one space keep both numbers in view */
+        snprintf(air, sizeof air, lv_obj_get_width(lbl_cl_air) < SX(150) ? "CO2 %s VOC %s" : "CO2 %s  TVOC %s", co2, voc);
+        fit_font_sf(lbl_cl_air, air, lv_obj_get_width(lbl_cl_air), 14);
+        ui_label_set_text(lbl_cl_air, air);
     }
     if (lbl_cl_quality) {
         const char * q = air_quality_label(eco2, tvoc);   /* English word or "" */
@@ -136,6 +146,14 @@ void cl_tile_update(void) {
         else               ui_label_set_text(lbl_cl_quality, t);
         ui_obj_set_style_text_color(lbl_cl_quality, lv_color_hex(air_quality_color(eco2, tvoc)), 0);
     }
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's labels alone. */
+void cl_tile_preview(lv_obj_t * t) {
+    lv_obj_t * s_tile = tile, * s_hum = lbl_cl_hum, * s_q = lbl_cl_quality, * s_air = lbl_cl_air;
+    int s_wide = cl_wide;
+    cl_tile_build(t);
+    tile = s_tile; lbl_cl_hum = s_hum; lbl_cl_quality = s_q; lbl_cl_air = s_air; cl_wide = s_wide;
 }
 
 void cl_tile_forget(void) { tile = lbl_cl_hum = lbl_cl_quality = lbl_cl_air = NULL; }

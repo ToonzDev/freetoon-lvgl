@@ -73,6 +73,8 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "radar_view.h"
 #include "loopstat.h"
 #include "doorbell.h"
+#include "ui_tile_add.h"
+#include "tile_preview.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -3595,6 +3597,349 @@ static void lt_fit(void) {
     LT_HOME.close(); pump(10);
 }
 
+/* The "Tegel toevoegen" window: free places, tabs, pictures made one by one, the sizes step and the way back. */
+static int lt_wait_pictures(void) {                         /* pump until every picture is made; frames used, -1 = never */
+    for (int k = 0; k < 800; k++) { pump(2); if (!ui_tile_add_pending_sim()) return k; }
+    return -1;
+}
+static void lt_addwin(void) {
+    const char * v = "home";
+    /* the page of the mockups: free places 4x2 (bottom right), 8x1 and 1x2 */
+    const lt_box part[] = { { 0, 0, 4, 3 }, { 4, 0, 4, 3 }, { 8, 0, 4, 4 }, { 0, 3, 3, 2 }, { 4, 3, 4, 2 },
+                            { 8, 4, 4, 2 }, { 0, 6, 5, 2 }, { 5, 6, 3, 2 } };
+    lt_open(&LT_HOME, part, 8);
+    screen_layout_editor_sim_add(); pump(10);
+    lt_check(ui_tile_add_is_open(), "the add window opens", v);
+    int w0 = 0, h0 = 0;
+    lt_check(ui_tile_add_sim_spots(&w0, &h0) == 3 && w0 == 4 && h0 == 2, "three free places, the squarest first (4x2)", v);
+    lt_check(ui_tile_add_sim_step() == 1, "it starts on step 1", v);
+    lt_check(lt_wait_pictures() >= 0, "the pictures of the first tab get made", v);
+    int n0 = ui_tile_add_sim_items();
+    lt_check(n0 > 0, "the first tab has tiles", v);
+    /* only tiles that fit 4x2: Nieuws (ticker) 4x1 yes, Energiestroom 3x3 no */
+    int ticker = -1, eflow = -1, placed_grey = 0;
+    for (int t = 0; t < 5; t++) {
+        ui_tile_add_sim_tab(t); lt_wait_pictures();
+        for (int i = 0; i < ui_tile_add_sim_items(); i++) {
+            if (ui_tile_add_sim_item_type(i) == LT_NEWS_TICKER) ticker = ui_tile_add_sim_item_grey(i);
+            if (ui_tile_add_sim_item_type(i) == LT_ENERGYFLOW) eflow = ui_tile_add_sim_item_grey(i);
+            if (ui_tile_add_sim_item_grey(i) == 2) placed_grey++;
+        }
+    }
+    lt_check(ticker == 0, "a tile that fits the place (the 4x1 ticker) can be picked", v);
+    lt_check(eflow == 1, "a tile that does not fit the place (Energiestroom 3x3) is there, grey", v);
+    lt_check(placed_grey == 0, "no tile of this page is grey for being placed twice here (the mock page uses Integratie tiles only)", v);
+    /* switching tabs drops the pictures of the tab that is gone */
+    ui_tile_add_sim_tab(1); pump(3);
+    ui_tile_add_sim_tab(2); pump(3);
+    lt_check(ui_tile_add_pending_sim() <= ui_tile_add_sim_items(), "after a tab switch only the shown tab is waiting for pictures", v);
+    lt_wait_pictures();
+    /* a tile with more sizes: step 2, back, and Toevoegen puts it on the place */
+    int cnt = screen_layout_editor_sim_count();
+    int found = 0;
+    for (int t = 0; t < 5 && !found; t++) {
+        ui_tile_add_sim_tab(t); lt_wait_pictures();
+        for (int i = 0; i < ui_tile_add_sim_items(); i++)
+            if (ui_tile_add_sim_item_type(i) == LT_WEATHER_NOW) { lv_event_send(ui_tile_add_sim_item(i), LV_EVENT_CLICKED, NULL); found = 1; break; }
+    }
+    pump(5);
+    lt_check(found && ui_tile_add_sim_step() == 2, "Weer nu has more sizes: step 2", v);
+    lt_check(lt_wait_pictures() >= 0, "the pictures of the sizes get made", v);
+    lt_check(ui_tile_add_sim_back() != NULL && ui_tile_add_sim_add() != NULL, "step 2 has its two buttons", v);
+    lv_event_send(ui_tile_add_sim_back(), LV_EVENT_CLICKED, NULL); pump(5);
+    lt_check(ui_tile_add_is_open() && ui_tile_add_sim_step() == 1, "Andere tegel kiezen goes back to step 1", v);
+    lt_wait_pictures();
+    found = 0;
+    for (int t = 0; t < 5 && !found; t++) {
+        ui_tile_add_sim_tab(t); lt_wait_pictures();
+        for (int i = 0; i < ui_tile_add_sim_items(); i++)
+            if (ui_tile_add_sim_item_type(i) == LT_WEATHER_NOW) { lv_event_send(ui_tile_add_sim_item(i), LV_EVENT_CLICKED, NULL); found = 1; break; }
+    }
+    pump(5);
+    lv_event_send(ui_tile_add_sim_add(), LV_EVENT_CLICKED, NULL); pump(10);
+    int c = -1, r = -1, w = 0, h = 0;
+    lt_check(!ui_tile_add_is_open(), "Toevoegen closes the window", v);
+    lt_check(screen_layout_editor_sim_count() == cnt + 1 && lt_home_pos(cnt, &c, &r, &w, &h) && c == 8 && r == 6 && w == 3 && h == 2,
+             "the tile lands on the chosen place (4x2 at the bottom right) at 3x2", v);
+    lt_check(tile_thumb_pending() == 0, "no picture is waiting after the window closed", v);
+    /* Terug closes without adding */
+    screen_layout_editor_sim_add(); pump(10);
+    lv_event_send(ui_tile_add_sim_back(), LV_EVENT_CLICKED, NULL); pump(5);
+    lt_check(!ui_tile_add_is_open() && screen_layout_editor_sim_count() == cnt + 1, "Terug closes the window and adds nothing", v);
+    LT_HOME.close(); pump(10);
+
+    /* a full page: no free place, the window says so and still offers tiles at their smallest size */
+    const lt_box full[] = { { 0, 0, 12, 8 } };
+    lt_open(&LT_HOME, full, 1);
+    screen_layout_editor_sim_add(); pump(10);
+    lt_check(ui_tile_add_sim_spots(&w0, &h0) == 0, "a full page has no free place", v);
+    lt_check(lt_wait_pictures() >= 0, "its pictures get made too", v);
+    LT_HOME.close(); pump(10);
+}
+
+/* `tiletest [dir [allow-list]]`: the home tiles one by one (tile_preview.c builds each of them on its own, the way the
+ * "Tegel toevoegen" window does).
+ *   1. every tile type at every size from its minimum up (layout_type_min), checked by the layout checker (ui_check.c):
+ *      cut or overlapping text, text outside the tile, missing glyphs. A finding is compared by name + kind + text, as
+ *      scripts/ui_check_matrix.sh does, with the allow-list scripts/ui_check_allow_tiles.txt (it may only shrink).
+ *      Run it with SIM_DATA=normal / full / empty / long / extreme for the other data (see mock_state()).
+ *   2. the home screen stays whole: building and deleting every picture changes nothing on the home screen (same
+ *      objects, same places, no memory kept), and the home tile still follows its data afterwards (each preview puts
+ *      the tile's own widget pointers back: one that is left out makes a home tile dead, or crashes).
+ * Exit 1 when a check fails. */
+#include <malloc.h>
+#include "tile_preview.h"
+
+static int tt_n, tt_fail;
+static void tt_check(int ok, const char * what) {
+    tt_n++;
+    if (!ok) tt_fail++;
+    if (!ok || getenv("SIM_TEST_VERBOSE")) fprintf(stderr, "[tiletest] %s %s\n", ok ? "ok  " : "FAIL", what);
+}
+
+/* [check] <name> <KIND> "<text>" x,y WxH  detail   ->   [check] <name> <KIND> "<text>"   (and single spaces) */
+static void tt_norm(const char * in, char * out, size_t n) {
+    size_t len = strlen(in), cut = len;
+    for (size_t i = 0; i + 1 < len; i++) {
+        int a, b, c, d;
+        if (in[i] == '"' && in[i + 1] == ' ' && sscanf(in + i + 2, "%d,%d %dx%d", &a, &b, &c, &d) == 4) cut = i + 1;
+    }
+    size_t k = 0;
+    for (size_t i = 0; i < cut && k + 1 < n; i++) {
+        if (in[i] == ' ' && k && out[k - 1] == ' ') continue;
+        if (in[i] == '\n') continue;
+        out[k++] = in[i];
+    }
+    out[k] = 0;
+}
+
+static char (*tt_allow)[200];
+static int tt_nallow;
+static void tt_load_allow(const char * path) {
+    if (!path) return;
+    FILE * f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "[tiletest] allow-list %s not found\n", path); return; }
+    tt_allow = calloc(400, sizeof *tt_allow);
+    char line[400];
+    while (tt_nallow < 400 && fgets(line, sizeof line, f)) {
+        if (line[0] == '#' || line[0] == '\n') continue;
+        tt_norm(line, tt_allow[tt_nallow], sizeof tt_allow[0]);
+        /* an allow-list line has no coordinates: keep it as it is, single-spaced */
+        size_t k = 0; char * o = tt_allow[tt_nallow];
+        for (char * p = line; *p && k + 1 < sizeof tt_allow[0]; p++) {
+            if (*p == '\n') continue;
+            if (*p == ' ' && k && o[k - 1] == ' ') continue;
+            o[k++] = *p;
+        }
+        o[k] = 0;
+        tt_nallow++;
+    }
+    fclose(f);
+}
+static int tt_allowed(const char * norm) {
+    for (int i = 0; i < tt_nallow; i++) if (!strcmp(tt_allow[i], norm)) return 1;
+    return 0;
+}
+
+/* A label whose box sticks out of the tile is cut by the tile's edge (ui_check.c compares with the label's parent, which is
+ * wider than the tile's inside, so it let "Kies apparaten" through on a 2x2 tile). Prints like ui_check.c (kind CUT). */
+static void tt_cut_check(lv_obj_t * o, const char * name, const lv_area_t * card) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        const char * t = lv_label_get_text(o);
+        if (t && t[0] && (a.x1 < card->x1 - 1 || a.x2 > card->x2 + 1 || a.y1 < card->y1 - 1 || a.y2 > card->y2 + 1)) {
+            char buf[48]; size_t k = 0;
+            for (; t[k] && k < sizeof buf - 1; k++) buf[k] = t[k] == '\n' ? ' ' : t[k];
+            if (t[k]) while (k > 0 && ((unsigned char)t[k] & 0xC0) == 0x80) k--;
+            buf[k] = 0;
+            printf("[check] %-12s %-8s \"%s\" %d,%d %dx%d  the label sticks out of the tile\n", name, "CUT", buf,
+                   (int)a.x1, (int)a.y1, (int)lv_area_get_width(&a), (int)lv_area_get_height(&a));
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) tt_cut_check(lv_obj_get_child(o, i), name, card);
+}
+
+/* run the checker on `card`, with what it prints (stdout) caught in a file; returns the findings that are not on the
+ * allow-list (each printed as a [tiletest] line) */
+static int tt_run_check(lv_obj_t * card, const char * name, int is_min) {
+    fflush(stdout);
+    int saved = dup(1);
+    FILE * tf = tmpfile();
+    if (!tf || saved < 0) return 0;
+    dup2(fileno(tf), 1);
+    ui_check_run(card, name);
+    lv_area_t ca;
+    lv_obj_get_coords(card, &ca);
+    tt_cut_check(card, name, &ca);
+    fflush(stdout);
+    dup2(saved, 1);
+    close(saved);
+    rewind(tf);
+    char line[600], norm[200];
+    int bad = 0;
+    while (fgets(line, sizeof line, tf)) {
+        if (strncmp(line, "[check]", 7)) continue;
+        tt_norm(line, norm, sizeof norm);
+        if (tt_allowed(norm)) continue;
+        bad++;
+        fprintf(stderr, "[tiletest] NEW%s %s", is_min ? " (at the minimum size)" : "", line);
+    }
+    fclose(tf);
+    return bad;
+}
+
+static const char * tt_type_id(int t) {
+    static const char * const id[LT_COUNT] = {
+        [LT_NONE] = "none", [LT_THERMOSTAT] = "thermostat", [LT_FORECAST] = "forecast", [LT_NEWS_TICKER] = "ticker",
+        [LT_NEWS_SUMMARY] = "newssum", [LT_CALENDAR] = "calendar", [LT_ENERGY] = "energy", [LT_WATER] = "water",
+        [LT_VENT] = "vent", [LT_FAMILY] = "family", [LT_WASTE] = "waste", [LT_LIGHTS] = "lights", [LT_SLOT] = "slot",
+        [LT_SONOS] = "sonos", [LT_CLOCK] = "clock", [LT_RAINFALL] = "rain", [LT_SMARTPLUG] = "plug",
+        [LT_CLIMATE] = "climate", [LT_CLOCKSTUDIO] = "clockstudio", [LT_HOMEY_FLOWS] = "flows", [LT_THERMO_DIAL] = "dial",
+        [LT_WIFIQR] = "wifiqr", [LT_WEATHER_NOW] = "wxnow", [LT_RADAR] = "radar", [LT_CAMERA] = "camera",
+        [LT_PINNED] = "pinned", [LT_ENERGYFLOW] = "eflow", [LT_CAMERA2] = "camera2", [LT_CAMERA3] = "camera3", [LT_CAMERA4] = "camera4",
+    };
+    return id[t] ? id[t] : "?";
+}
+
+/* the objects of the home screen as a number: class, place, size, hidden, children and the text of a label (a text
+ * with a ':' is a time or a date and moves on: skipped) */
+static uint64_t tt_fp_obj(lv_obj_t * o, uint64_t h) {
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    int v[8] = { (int)a.x1, (int)a.y1, (int)a.x2, (int)a.y2, lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN),
+                 (int)lv_obj_get_child_cnt(o), (int)(intptr_t)lv_obj_get_class(o) & 0xffff, 0 };
+    for (int i = 0; i < 8; i++) h = (h ^ (uint64_t)(unsigned)v[i]) * 1099511628211ull;
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char * t = lv_label_get_text(o);
+        if (t && !strchr(t, ':'))
+            for (; *t; t++) h = (h ^ (uint8_t)*t) * 1099511628211ull;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) h = tt_fp_obj(lv_obj_get_child(o, i), h);
+    return h;
+}
+static int tt_find_text(lv_obj_t * o, const char * txt) {
+    if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), txt)) return 1;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) if (tt_find_text(lv_obj_get_child(o, i), txt)) return 1;
+    return 0;
+}
+
+static int sim_tiletest(const char * dir, const char * allow) {
+    (void)dir;
+    tt_load_allow(allow);
+    /* the default layout plus a Weer nu tile: the home tile whose data the last check follows */
+    layout_reset_default();
+    g_layout.tiles[g_layout.count++] = (layout_tile_t){ .type = LT_WEATHER_NOW, .page = 0, .col = 0, .row = 6, .w = 3, .h = 2, .visible = 1, .slot = -1 };
+    ui_init();
+    pump(60);
+
+    /* TILETEST_SHEET=<prefix>: every tile at its minimum size on two sheets (<prefix>1.ppm, <prefix>2.ppm), to look at */
+    if (getenv("TILETEST_SHEET")) {
+        for (int sheet = 0; sheet < 2; sheet++) {
+            int x = 0, y = 0, rowh = 0;
+            lv_obj_t * cards[LT_COUNT];
+            int nc = 0;
+            lv_obj_t * back = lv_obj_create(lv_layer_top());           /* the home screen is not part of the picture */
+            lv_obj_remove_style_all(back);
+            lv_obj_set_size(back, DISP_HOR, DISP_VER);
+            lv_obj_set_style_bg_color(back, lv_color_hex(THEME_BG), 0);
+            lv_obj_set_style_bg_opa(back, LV_OPA_COVER, 0);
+            for (int type = 1 + sheet * 13; type < LT_COUNT && type < 14 + sheet * 13; type++) {
+                int mw = 2, mh = 2;
+                layout_type_min(type, &mw, &mh);
+                lv_obj_t * c = tile_preview_sim_build(type, mw < 1 ? 1 : mw, mh < 1 ? 1 : mh);
+                if (!c) continue;
+                int w, h;
+                tile_preview_px(mw < 1 ? 1 : mw, mh < 1 ? 1 : mh, &w, &h);
+                if (x + w > DISP_HOR) { x = 0; y += rowh + 6; rowh = 0; }
+                lv_obj_set_pos(c, x, y);
+                x += w + 6; if (h > rowh) rowh = h;
+                cards[nc++] = c;
+            }
+            pump(5);
+            char p[300];
+            snprintf(p, sizeof p, "%s%d.ppm", getenv("TILETEST_SHEET"), sheet + 1);
+            dump_ppm(p);
+            for (int i = 0; i < nc; i++) lv_obj_del(cards[i]);
+            lv_obj_del(back);
+            pump(2);
+        }
+    }
+
+    /* 1. every tile at every size */
+    int builds = 0, tiles_bad = 0, bad_min = 0;
+    for (int type = 1; type < LT_COUNT; type++) {
+        int mw = 2, mh = 2;
+        layout_type_min(type, &mw, &mh);
+        if (mw < 1) mw = 1;
+        if (mh < 1) mh = 1;
+        int wl[7] = { mw, mw + 1, 3, 4, 6, 8, 12 }, hl[7] = { mh, mh + 1, 2, 3, 4, 6, 8 };
+        int done[13][9] = {{0}};
+        for (int iw = 0; iw < 7; iw++)
+            for (int ih = 0; ih < 7; ih++) {
+                int w = wl[iw], h = hl[ih];
+                if (w < mw || h < mh || w > 12 || h > 8 || done[w][h]) continue;
+                done[w][h] = 1;
+                lv_obj_t * card = tile_preview_sim_build(type, w, h);
+                char name[40];
+                snprintf(name, sizeof name, "tile_%s_%dx%d", tt_type_id(type), w, h);
+                tt_n++;
+                builds++;
+                if (!card) { tt_fail++; fprintf(stderr, "[tiletest] FAIL %s: no card\n", name); continue; }
+                int min = (w == mw && h == mh);
+                int bad = tt_run_check(card, name, min);
+                lv_obj_del(card);
+                if (bad) { tt_fail++; tiles_bad++; if (min) bad_min++; }
+                pump(1);
+            }
+    }
+    fprintf(stderr, "[tiletest] %d tile builds, %d with findings that are not allow-listed (%d at the minimum size), %d allow-listed lines\n",
+            builds, tiles_bad, bad_min, tt_nallow);
+
+    /* 2. the home screen stays whole */
+    lv_obj_t * home = lv_scr_act();
+    pump(80);                                                    /* the home refresh has run */
+    uint64_t fp0 = tt_fp_obj(home, 1469598103934665603ull);
+    struct mallinfo2 mi0 = mallinfo2();
+    for (int round = 0; round < 3; round++) {
+        for (int type = 1; type < LT_COUNT; type++) {
+            int mw = 2, mh = 2;
+            layout_type_min(type, &mw, &mh);
+            lv_obj_t * card = tile_preview_sim_build(type, mw < 3 ? 3 : mw, mh < 2 ? 2 : mh);
+            if (card) lv_obj_del(card);
+        }
+    }
+    /* and through the window's own path: thumbnails, the pictures made one by one, then everything dropped */
+    lv_obj_t * box = lv_obj_create(lv_layer_top());
+    for (int type = 1; type < LT_COUNT; type++) tile_thumb_create(box, type, 3, 2, tile_thumb_zoom(60), NULL);
+    for (int k = 0; k < 2000 && tile_thumb_pending(); k++) pump(1);
+    tt_check(tile_thumb_pending() == 0, "all pictures get made");
+    lv_obj_del(box);
+    tile_thumb_cancel_all();
+    tile_thumb_cache_clear();
+    pump(80);                                                    /* the home refresh runs again */
+    uint64_t fp1 = tt_fp_obj(home, 1469598103934665603ull);
+    struct mallinfo2 mi1 = mallinfo2();
+    tt_check(fp0 == fp1, "the home screen is the same after every picture (objects, places, sizes, texts)");
+    long grew = (long)mi1.uordblks - (long)mi0.uordblks;
+    char b[120];
+    snprintf(b, sizeof b, "no memory is kept by the pictures (%ld bytes more in use)", grew);
+    tt_check(grew < 262144, b);
+    /* the home tile still follows its data: the Weer nu title is rewritten by the home refresh when the place changes */
+    char keep[sizeof settings.weather_location];
+    memcpy(keep, settings.weather_location, sizeof keep);
+    snprintf(settings.weather_location, sizeof settings.weather_location, "Teststad");
+    pump(120);
+    tt_check(tt_find_text(home, "Teststad"), "a home tile still follows its data after the pictures (Weer nu: the place)");
+    memcpy(settings.weather_location, keep, sizeof keep);
+    pump(40);
+
+    fprintf(stderr, "[tiletest] %d checks, %d failed\n", tt_n, tt_fail);
+    return tt_fail ? 1 : 0;
+}
+
+
 static int sim_layouttest(const char * dir) {
     lt_dir = dir;
     ui_init();
@@ -3608,6 +3953,7 @@ static int sim_layouttest(const char * dir) {
     lt_session();
     lt_dim_only();
     lt_fit();
+    lt_addwin();
     fprintf(stderr, "[layouttest] %d checks, %d failed\n", lt_n, lt_fail);
     return lt_fail ? 1 : 0;
 }
@@ -9217,17 +9563,39 @@ int main(int argc, char ** argv) {
     if (!strcmp(mode, "timetest")) return sim_timetest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "nettest")) return sim_nettest(argc > 2 ? argv[2] : NULL);
     if (!strcmp(mode, "layouttest")) return sim_layouttest(argc > 2 ? argv[2] : NULL);
+    if (!strcmp(mode, "tiletest")) return sim_tiletest(argc > 2 ? argv[2] : NULL, argc > 3 ? argv[3] : NULL);
     /* `toonui-sim addlist <dir>`: the "+ Tegel" list of the home and the dim editor, as pictures. */
     if (!strcmp(mode, "addlist")) {
         const char * dir = argc > 2 ? argv[2] : "/tmp";
         char p[300];
         ui_init(); pump(30);
+        /* SIM_ADD_LAYOUT=corner / part: a nearly empty page / the page of the mockups, instead of the default layout */
+        if (getenv("SIM_ADD_LAYOUT")) {
+            static const lt_box corner[] = { { 9, 6, 3, 2 } };
+            static const lt_box part[] = { { 0, 0, 4, 3 }, { 4, 0, 4, 3 }, { 8, 0, 4, 4 }, { 0, 3, 3, 2 }, { 4, 3, 4, 2 },
+                                           { 8, 4, 4, 2 }, { 0, 6, 5, 2 }, { 5, 6, 3, 2 } };
+            if (!strcmp(getenv("SIM_ADD_LAYOUT"), "corner")) lt_home_set(corner, 1); else lt_home_set(part, 8);
+        }
         /* SIM_ADD_PAGE=1 / 2: the list of page 2 / 3 */
         if (getenv("SIM_ADD_PAGE")) screen_layout_editor_show_page(atoi(getenv("SIM_ADD_PAGE")));
         else screen_layout_editor_show();
         pump(30);
         screen_layout_editor_sim_add(); pump(30);
+        if (getenv("SIM_ADD_TAB")) ui_tile_add_sim_tab(atoi(getenv("SIM_ADD_TAB")));
+        for (int k = 0; k < 400 && ui_tile_add_sim_items() >= 0; k++) { pump(5); if (!ui_tile_add_pending_sim()) break; }   /* the pictures are made one by one */
         snprintf(p, sizeof p, "%s/addlist_home.ppm", dir); dump_ppm(p);
+        if (getenv("SIM_ADD_STEP2")) {   /* SIM_ADD_STEP2=<type>: tap that tile (a tile with more sizes goes to step 2) */
+            for (int t = 0; t < 5; t++) {
+                ui_tile_add_sim_tab(t);
+                for (int i = 0; i < ui_tile_add_sim_items(); i++)
+                    if (ui_tile_add_sim_item_type(i) == atoi(getenv("SIM_ADD_STEP2"))) {
+                        lv_event_send(ui_tile_add_sim_item(i), LV_EVENT_CLICKED, NULL);
+                        for (int k = 0; k < 400; k++) { pump(5); if (!ui_tile_add_pending_sim()) break; }
+                        snprintf(p, sizeof p, "%s/addlist_step2.ppm", dir); dump_ppm(p);
+                        t = 99; break;
+                    }
+            }
+        }
         if (getenv("SIM_ADD_PICK")) {          /* SIM_ADD_PICK=<type>: tap it, then the editor */
             screen_layout_editor_sim_pick(atoi(getenv("SIM_ADD_PICK"))); pump(30);
             snprintf(p, sizeof p, "%s/addlist_picked.ppm", dir); dump_ppm(p);

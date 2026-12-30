@@ -213,9 +213,18 @@ void wq_tile_build(lv_obj_t * tile, lv_obj_t * title) {
     lv_label_set_long_mode(g_hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(g_hint, w);
     lv_obj_set_style_text_align(g_hint, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(g_hint, tr("Geen WiFi-netwerk bekend.\nLang indrukken om in te stellen.",
-                                 "No WiFi network known.\nLong press to set one."));
-    lv_obj_center(g_hint);
+    int small = h < 110 || w < 130;
+    lv_label_set_text(g_hint, small ? tr("Geen WiFi bekend. Lang drukken om in te stellen.", "No WiFi known. Long press to set one.")
+                                    : tr("Geen WiFi-netwerk bekend.\nLang indrukken om in te stellen.",
+                                         "No WiFi network known.\nLong press to set one."));
+    /* under the title; a tile too low for both has the hint alone (the title is not needed to read it) */
+    lv_obj_update_layout(g_hint);
+    if (tl + (int)lv_obj_get_height(g_hint) > h) {
+        if (title) lv_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_align(g_hint, LV_ALIGN_TOP_MID, 0, 0);
+    } else {
+        lv_obj_align(g_hint, LV_ALIGN_TOP_MID, 0, tl);
+    }
     lv_obj_add_flag(g_hint, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(tile, on_tap, LV_EVENT_SHORT_CLICKED, NULL);
@@ -242,6 +251,17 @@ void wq_tile_update(void) {
         lv_obj_add_flag(g_name, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(g_hint, LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's widgets alone. */
+void wq_tile_preview(lv_obj_t * t, lv_obj_t * title) {
+    lv_obj_t * s_tile = g_tile, * s_box = g_qr_box, * s_qr = g_qr, * s_name = g_name, * s_hint = g_hint;
+    char s_last[sizeof g_last];
+    memcpy(s_last, g_last, sizeof s_last);
+    snprintf(g_last, sizeof g_last, "\x01");            /* the update below must run */
+    wq_tile_build(t, title);
+    g_tile = s_tile; g_qr_box = s_box; g_qr = s_qr; g_name = s_name; g_hint = s_hint;
+    memcpy(g_last, s_last, sizeof g_last);
 }
 
 /* ------------------------------------------ an Integratie tile ("local:wifiqr") */

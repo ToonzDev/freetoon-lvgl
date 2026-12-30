@@ -8,6 +8,7 @@
 const char * wxn_tile_title(void);                         /* the place, or "Buiten" */
 void wxn_tile_build(lv_obj_t * tile, lv_obj_t * title);    /* make_tile() result */
 void wxn_tile_update(void);                                /* from the home refresh */
+void wxn_tile_preview(lv_obj_t * t, lv_obj_t * title);      /* a picture of the tile for the add window; leaves the home tile alone */
 void wxn_tile_forget(void);                                /* home screen torn down */
 
 #endif

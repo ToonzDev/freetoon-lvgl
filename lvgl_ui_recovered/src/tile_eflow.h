@@ -14,6 +14,7 @@
 
 void eflow_tile_build(lv_obj_t * tile, lv_obj_t * title);   /* make_tile() result */
 void eflow_tile_update(void);                               /* from the home refresh */
+void eflow_tile_preview(lv_obj_t * tile, lv_obj_t * title);   /* a picture of the tile for the add window */
 void eflow_tile_forget(void);                               /* home screen torn down */
 void eflow_open_page(void);                                 /* the full page (tap) */
 

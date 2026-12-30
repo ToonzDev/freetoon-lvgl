@@ -481,7 +481,7 @@ const char * layout_type_name(int type) {
         case LT_VENT:        return tr("Ventilatie", "Ventilation");
         case LT_FAMILY:      return tr("Familie", "Family");
         case LT_WASTE:       return tr("Afval", "Waste");
-        case LT_LIGHTS:      return tr("Apparaten", "Devices");     /* lamps, plugs, flows and scenes (was "Verlichting") */
+        case LT_LIGHTS:      return tr("Lampen en scenes", "Lights and scenes");   /* lamps, plugs, flows and scenes (was "Verlichting", then "Apparaten") */
         case LT_SLOT:        return tr("Integratie", "Integration");
         case LT_SONOS:       return "Sonos";
         case LT_RAINFALL:    return tr("Neerslag", "Precipitation");
@@ -497,7 +497,7 @@ const char * layout_type_name(int type) {
         case LT_CAMERA2:     return "Camera 2";
         case LT_CAMERA3:     return "Camera 3";
         case LT_CAMERA4:     return "Camera 4";
-        case LT_PINNED:      return tr("Vastgepind", "Pinned");
+        case LT_PINNED:      return tr("HA-favorieten", "HA favourites");   /* was "Vastgepind" */
         case LT_ENERGYFLOW:  return tr("Energiestroom", "Energy flow");
         default:             return "?";
     }

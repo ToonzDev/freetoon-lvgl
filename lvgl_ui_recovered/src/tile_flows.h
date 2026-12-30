@@ -32,6 +32,7 @@ int  tf_capacity(void);
  * buttons; long press anywhere opens the chooser. Update once a second. */
 void tf_tile_build(lv_obj_t * tile, lv_obj_t * title);
 void tf_tile_update(void);
+void tf_tile_preview(lv_obj_t * tile, lv_obj_t * title);   /* a picture of the tile for the add window; leaves the home tile alone */
 
 /* The chooser screen (ui_push_owned). */
 lv_obj_t * screen_tile_flows_create(void);

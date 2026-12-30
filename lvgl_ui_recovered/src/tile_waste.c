@@ -128,6 +128,21 @@ void wst_tile_update(void) {
     if (rh > 56) rh = 56;
     int icon = rh - 2; if (icon > 52) icon = 52;
     if (icon < 30) icon = 0;                          /* too low for an icon: text only */
+    /* a narrow tile: when the longest word does not fit beside the icon even in the smallest font, no icon */
+    if (icon) {
+        int worst = 0;
+        for (int r = 0; r < rows; r++) {
+            char wh[32], ty[48];
+            waste_when_text(pickups[r].date, wh, sizeof wh);
+            waste_shorten_label(pickups[r].labels, ty, sizeof ty);
+            lv_point_t sz;
+            lv_txt_get_size(&sz, wh, &lv_font_montserrat_12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x > worst) worst = sz.x;
+            lv_txt_get_size(&sz, ty, &lv_font_montserrat_12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x > worst) worst = sz.x;
+        }
+        if (worst > tw - (icon + 6) - 2 && worst <= tw - 2) icon = 0;
+    }
     const int pad = 0;
     for (int r = 0; r < WST_ROWS; r++) {
         if (r >= rows) {
@@ -175,6 +190,18 @@ void wst_tile_update(void) {
         ui_obj_align(row_type[r], LV_ALIGN_TOP_LEFT, tx, top + hw);
         ui_obj_clear_flag(row_type[r], LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c): builds the tile on `t` and fills it with
+ * the real pickups, then puts the home tile's own widget pointers back. Same drawing as the home screen, no copy. */
+void wst_tile_preview(lv_obj_t * t, lv_obj_t * title) {
+    lv_obj_t * s_tile = tile, * s_none = lbl_none;
+    lv_obj_t * s_icon[WST_ROWS], * s_when[WST_ROWS], * s_type[WST_ROWS];
+    for (int r = 0; r < WST_ROWS; r++) { s_icon[r] = row_icon[r]; s_when[r] = row_when[r]; s_type[r] = row_type[r]; }
+    wst_tile_build(t, title);
+    wst_tile_update();
+    tile = s_tile; lbl_none = s_none;
+    for (int r = 0; r < WST_ROWS; r++) { row_icon[r] = s_icon[r]; row_when[r] = s_when[r]; row_type[r] = s_type[r]; }
 }
 
 void wst_tile_forget(void) {

@@ -187,9 +187,9 @@ void pn_tile_build(lv_obj_t * tile, lv_obj_t * title) {
         ui_obj_set_style_text_font(lbl_empty, SF(14), 0);
         lv_label_set_long_mode(lbl_empty, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(lbl_empty, w);
-        ui_label_set_text(lbl_empty, tr("Nog niets vastgepind. Tik hier en zet bij een apparaat \"Home\" aan.",
-                                        "Nothing pinned yet. Tap here and switch \"Home\" on for a device."));
-        ui_obj_align(lbl_empty, LV_ALIGN_LEFT_MID, 0, title ? SY(10) : 0);
+        ui_label_set_text(lbl_empty, tr("Nog geen favorieten. Tik hier en zet bij een apparaat \"Home\" aan.",
+                                        "No favourites yet. Tap here and switch \"Home\" on for a device."));
+        ui_obj_align(lbl_empty, LV_ALIGN_TOP_LEFT, 0, y);                 /* under the title (y: where the rows would start) */
     }
 }
 
@@ -242,6 +242,18 @@ void pn_tile_update(void) {
         }
         /* script/scene: static label + run button, nothing to refresh */
     }
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's rows alone. */
+void pn_tile_preview(lv_obj_t * t, lv_obj_t * title) {
+    pin_row_t s_rows[PN_MAX];
+    memcpy(s_rows, rows, sizeof s_rows);
+    int s_count = row_count;
+    lv_obj_t * s_empty = lbl_empty;
+    pn_tile_build(t, title);
+    pn_tile_update();
+    memcpy(rows, s_rows, sizeof rows);
+    row_count = s_count; lbl_empty = s_empty;
 }
 
 void pn_tile_forget(void) {

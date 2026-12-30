@@ -112,6 +112,16 @@ void et_tile_build(lv_obj_t * t, lv_obj_t * title, int ew, int eh, lv_obj_t ** m
     } else {
         font_ew = SF(28);
     }
+    /* a narrow tile (2 columns) cannot hold the big digits: step down until "9999 W" fits the tile's inside */
+    {
+        const lv_font_t * steps[3] = { SF(64), SF(48), SF(28) };
+        for (int k = 0; k < 2; k++) {
+            lv_point_t sz;
+            lv_txt_get_size(&sz, "9999 W", font_ew, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x <= ew - 20) break;
+            for (int j = 0; j < 2; j++) if (font_ew == steps[j]) { font_ew = steps[j + 1]; break; }
+        }
+    }
 
     g_energy_font = font_ew;
     lbl_energy_w = lv_label_create(t);
@@ -270,6 +280,19 @@ void et_slot_app(void) {
     if (lbl_nilm_event) ui_obj_add_flag(lbl_nilm_event, LV_OBJ_FLAG_HIDDEN);
     if (lbl_energy_w) ui_obj_align(lbl_energy_w, LV_ALIGN_CENTER, 0, -10);
     if (lbl_energy_gas) ui_obj_align(lbl_energy_gas, LV_ALIGN_BOTTOM_MID, 0, -10);
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); w x h is the size the tile will have.
+ * Leaves the home tile's widgets and numbers alone. */
+void et_tile_preview(lv_obj_t * t, lv_obj_t * title, int w, int h) {
+    lv_obj_t * s_tile = tile, * s_w = lbl_energy_w, * s_gas = lbl_energy_gas, * s_today = lbl_energy_today,
+             * s_tot = lbl_energy_tot, * s_title = lbl_title, * s_nilm = lbl_nilm_event, * s_chart = chart;
+    int s_y = g_energy_w_y, s_h = g_energy_w_h, s_nb = g_no_bars;
+    et_tile_build(t, title, w, h, NULL, NULL);
+    et_tile_update(0);
+    tile = s_tile; lbl_energy_w = s_w; lbl_energy_gas = s_gas; lbl_energy_today = s_today;
+    lbl_energy_tot = s_tot; lbl_title = s_title; lbl_nilm_event = s_nilm; chart = s_chart;
+    g_energy_w_y = s_y; g_energy_w_h = s_h; g_no_bars = s_nb;
 }
 
 void et_tile_forget(void) {

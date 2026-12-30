@@ -7,6 +7,7 @@
 
 void cl_tile_build(lv_obj_t * tile);    /* make_tile() result */
 void cl_tile_update(void);              /* from the home refresh */
+void cl_tile_preview(lv_obj_t * tile);   /* a picture of the tile for the add window; leaves the home tile alone */
 void cl_tile_forget(void);              /* home screen torn down */
 
 #endif

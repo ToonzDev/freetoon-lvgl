@@ -8,7 +8,9 @@
 #include "lvgl/lvgl.h"
 
 void nw_tap(lv_event_t * e);                  /* ticker / summary tap: open the news reader */
-void nw_sum_build(lv_obj_t * tile);           /* LT_NEWS_SUMMARY make_tile() result */
+void nw_sum_build(lv_obj_t * tile);
+void nw_sum_preview(lv_obj_t * tile);
+lv_obj_t * nw_ticker_preview(lv_obj_t * parent, int w, int h);   /* a whole card (its own look) for the add window */   /* a picture of the summary tile for the add window; leaves the home tile alone */           /* LT_NEWS_SUMMARY make_tile() result */
 void nw_sum_update(void);                     /* from the home refresh */
 void nw_ticker_build(lv_obj_t * root);        /* the ticker, on the home screen root */
 void nw_ticker_update(int home_page);         /* from the home refresh: text + visibility */

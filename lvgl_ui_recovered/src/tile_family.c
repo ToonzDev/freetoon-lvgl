@@ -72,6 +72,9 @@ static lv_obj_t * lbl_life360_c = NULL;
 static lv_obj_t * map_modal      = NULL;
 
 void fam_tile_build(lv_obj_t * tile, lv_obj_t ** a_out, lv_obj_t ** b_out) {
+    lv_obj_update_layout(tile);
+    int lw = lv_obj_get_content_width(tile);          /* the labels are as wide as the tile, at most 194 px (the home tile's) */
+    if (lw > 194 || lw <= 0) lw = 194;
     /* Scrolling labels (one per person) — the formatted address ("City > Street > Num")
      * almost always exceeds the 194-px tile width, so we use
      * SCROLL_CIRCULAR to slide the full string through the label area
@@ -84,7 +87,7 @@ void fam_tile_build(lv_obj_t * tile, lv_obj_t ** a_out, lv_obj_t ** b_out) {
     lbl_life360_a = lv_label_create(tile);
     ui_obj_set_style_text_color(lbl_life360_a, lv_color_hex(settings.home_light_mode ? 0x2563eb : 0x88aaff), 0);
     ui_obj_set_style_text_font(lbl_life360_a, SF(16), 0);
-    lv_obj_set_width(lbl_life360_a, 194);
+    lv_obj_set_width(lbl_life360_a, lw);
     lv_label_set_long_mode(lbl_life360_a, LV_LABEL_LONG_SCROLL_CIRCULAR);
     ui_label_set_text(lbl_life360_a, "?");
     ui_obj_align(lbl_life360_a, LV_ALIGN_TOP_LEFT, 0, 40);
@@ -93,7 +96,7 @@ void fam_tile_build(lv_obj_t * tile, lv_obj_t ** a_out, lv_obj_t ** b_out) {
     lbl_life360_b = lv_label_create(tile);
     ui_obj_set_style_text_color(lbl_life360_b, lv_color_hex(settings.home_light_mode ? 0xd946ef : 0xff88cc), 0);
     ui_obj_set_style_text_font(lbl_life360_b, SF(16), 0);
-    lv_obj_set_width(lbl_life360_b, 194);
+    lv_obj_set_width(lbl_life360_b, lw);
     lv_label_set_long_mode(lbl_life360_b, LV_LABEL_LONG_SCROLL_CIRCULAR);
     ui_label_set_text(lbl_life360_b, "?");
     ui_obj_align(lbl_life360_b, LV_ALIGN_TOP_LEFT, 0, 68);
@@ -102,10 +105,18 @@ void fam_tile_build(lv_obj_t * tile, lv_obj_t ** a_out, lv_obj_t ** b_out) {
     lbl_life360_c = lv_label_create(tile);
     ui_obj_set_style_text_color(lbl_life360_c, lv_color_hex(settings.home_light_mode ? 0x16a34a : 0x66cc88), 0);
     ui_obj_set_style_text_font(lbl_life360_c, SF(16), 0);
-    lv_obj_set_width(lbl_life360_c, 194);
+    lv_obj_set_width(lbl_life360_c, lw);
     lv_label_set_long_mode(lbl_life360_c, LV_LABEL_LONG_SCROLL_CIRCULAR);
     ui_label_set_text(lbl_life360_c, "");
     ui_obj_align(lbl_life360_c, LV_ALIGN_TOP_LEFT, 0, 96);
+    /* a one-row tile has no room under the title: the first person takes the title's place, the others are left out */
+    if (lv_obj_get_content_height(tile) < 60) {
+        lv_obj_t * ttl = lv_obj_get_child(tile, 1);        /* make_tile(): child 0 the accent bar, child 1 the title */
+        if (ttl) ui_obj_add_flag(ttl, LV_OBJ_FLAG_HIDDEN);
+        ui_obj_align(lbl_life360_a, LV_ALIGN_LEFT_MID, 0, 0);
+        ui_obj_add_flag(lbl_life360_b, LV_OBJ_FLAG_HIDDEN);
+        ui_obj_add_flag(lbl_life360_c, LV_OBJ_FLAG_HIDDEN);
+    }
     if (a_out) *a_out = lbl_life360_a;
     if (b_out) *b_out = lbl_life360_b;
 }
@@ -146,6 +157,14 @@ void fam_tile_update(int slot_active) {
 }
 
 lv_obj_t * fam_tile_label_c(void) { return lbl_life360_c; }
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's labels alone. */
+void fam_tile_preview(lv_obj_t * t) {
+    lv_obj_t * a = lbl_life360_a, * b = lbl_life360_b, * c = lbl_life360_c;
+    fam_tile_build(t, NULL, NULL);
+    fam_tile_update(0);
+    lbl_life360_a = a; lbl_life360_b = b; lbl_life360_c = c;
+}
 
 void fam_tile_forget(void) { lbl_life360_a = lbl_life360_b = lbl_life360_c = NULL; }
 

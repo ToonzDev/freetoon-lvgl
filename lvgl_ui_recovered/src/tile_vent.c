@@ -435,6 +435,23 @@ void vt_slot_app(void) {
     if (lbl_boiler_pressure) ui_obj_align(lbl_boiler_pressure, LV_ALIGN_BOTTOM_MID, 0, -10);
 }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c): builds and fills it, then puts the home
+ * tile's own widget pointers and numbers back (every static of this file the build touches). */
+#define VT_STATE(X) X(tile) X(title) X(lbl_boiler_state) X(lbl_boiler_pressure) X(vent_fan_img) X(vent_narrow) \
+    X(lbl_vent_offline) X(vent_anim_period_ms) X(vent_timer_lbl) X(vent_btn_low) X(vent_btn_high) X(vent_btn_auto) \
+    X(vent_btn_timer) X(vent_timer_step) X(lbl_vent_val) X(vent_short) X(vent_has_btns) X(vent_cw) \
+    X(pres_align) X(pres_x) X(pres_y) X(val_align) X(val_x) X(val_y)
+void vt_tile_preview(lv_obj_t * t, lv_obj_t * title_lbl) {
+#define VT_SAVE(v) __typeof__(v) sv_##v = v;
+#define VT_LOAD(v) v = sv_##v;
+    VT_STATE(VT_SAVE)
+    vt_tile_build(t, title_lbl, NULL, NULL);
+    vt_tile_update(0);
+    VT_STATE(VT_LOAD)
+#undef VT_SAVE
+#undef VT_LOAD
+}
+
 void vt_tile_forget(void) {
     tile = title = lbl_boiler_state = lbl_boiler_pressure = NULL;
     vent_fan_img = NULL;

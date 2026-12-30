@@ -144,4 +144,15 @@ void wxn_tile_update(void) {
     wxn_set(wxn_blk, &d);
 }
 
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's block alone. */
+void wxn_tile_preview(lv_obj_t * t, lv_obj_t * title) {
+    lv_obj_t * s_tile = tile, * s_title = wxn_title;
+    wxn_t * s_blk = wxn_blk;
+    char s_txt[sizeof wxn_title_txt];
+    memcpy(s_txt, wxn_title_txt, sizeof s_txt);
+    wxn_tile_build(t, title);
+    tile = s_tile; wxn_blk = s_blk; wxn_title = s_title;
+    memcpy(wxn_title_txt, s_txt, sizeof s_txt);
+}
+
 void wxn_tile_forget(void) { tile = NULL; wxn_blk = NULL; wxn_title = NULL; }

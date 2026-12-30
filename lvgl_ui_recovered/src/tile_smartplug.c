@@ -87,13 +87,21 @@ static void on_lt_sp_toggle(lv_event_t * e) {
     sp_tile_update();
 }
 
+/* The plug's name in the largest font in which it fits the tile (a 2 column tile is ~105 px). */
+static void sp_name_set(const char * txt) {
+    /* a 2 row tile has no room above the button for the large font */
+    fit_font_sf(lbl_lt_sp_name, txt, lv_obj_get_content_width(tile) * 9 / 10, lv_obj_get_content_height(tile) < 110 ? 14 : 18);
+    lv_obj_set_height(lbl_lt_sp_name, lv_font_get_line_height(lv_obj_get_style_text_font(lbl_lt_sp_name, LV_PART_MAIN)));
+    ui_label_set_text(lbl_lt_sp_name, txt);
+}
+
 void sp_tile_update(void) {
     if (!tile) return;
     zwave_dev_t d;
     /* the tile shows one plug: the first Z-Wave switch in the list */
     if (zwave_get_switch(0, &d)) {
         char lb[64];
-        if (lbl_lt_sp_name) ui_label_set_text(lbl_lt_sp_name, zwave_label(&d, lb, sizeof lb));
+        if (lbl_lt_sp_name) sp_name_set(zwave_label(&d, lb, sizeof lb));
         int on = (d.state == 1);
         if (lbl_lt_sp_toggle) ui_label_set_text(lbl_lt_sp_toggle, on ? tr("AAN", "ON") : tr("UIT", "OFF"));
         if (btn_lt_sp_toggle) {
@@ -112,7 +120,7 @@ void sp_tile_update(void) {
             }
         }
     } else {
-        if (lbl_lt_sp_name) ui_label_set_text(lbl_lt_sp_name, tr("Geen stekker", "No plug"));
+        if (lbl_lt_sp_name) sp_name_set(tr("Geen stekker", "No plug"));
         if (lbl_lt_sp_toggle) ui_label_set_text(lbl_lt_sp_toggle, "--");
         if (lbl_lt_sp_power) ui_label_set_text(lbl_lt_sp_power, "");
     }
@@ -131,6 +139,7 @@ void sp_tile_build(lv_obj_t * t, lv_obj_t * title) {
     ui_obj_set_style_text_font(lbl_lt_sp_name, SF(18), 0);
     lv_label_set_long_mode(lbl_lt_sp_name, LV_LABEL_LONG_DOT);
     lv_obj_set_width(lbl_lt_sp_name, LV_PCT(90));
+    lv_obj_set_height(lbl_lt_sp_name, lv_font_get_line_height(SF(18)));   /* one line: a long name is cut with "...", not wrapped over the button */
     ui_obj_align(lbl_lt_sp_name, LV_ALIGN_TOP_LEFT, 0, SY(26));
     ui_label_set_text(lbl_lt_sp_name, tr("Stekker", "Plug"));
 
@@ -152,6 +161,14 @@ void sp_tile_build(lv_obj_t * t, lv_obj_t * title) {
     ui_obj_set_style_text_font(lbl_lt_sp_power, SF(19), 0);
     ui_obj_align(lbl_lt_sp_power, LV_ALIGN_BOTTOM_MID, 0, -SY(4));
     ui_label_set_text(lbl_lt_sp_power, "--- W");
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's widgets alone. */
+void sp_tile_preview(lv_obj_t * t, lv_obj_t * title) {
+    lv_obj_t * s_tile = tile, * s_name = lbl_lt_sp_name, * s_btn = btn_lt_sp_toggle, * s_tog = lbl_lt_sp_toggle, * s_pow = lbl_lt_sp_power;
+    sp_tile_build(t, title);
+    sp_tile_update();
+    tile = s_tile; lbl_lt_sp_name = s_name; btn_lt_sp_toggle = s_btn; lbl_lt_sp_toggle = s_tog; lbl_lt_sp_power = s_pow;
 }
 
 void sp_tile_forget(void) { tile = lbl_lt_sp_name = btn_lt_sp_toggle = lbl_lt_sp_toggle = lbl_lt_sp_power = NULL; }

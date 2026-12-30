@@ -496,6 +496,8 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | A question with one field (rename a socket, correct a meter reading): under the header so the keyboard fits, "Behoud Wasmachine" at the left, "Bewaar nieuwe naam" (green) at the right; the field gets the keyboard by itself | `ui_form_prompt()` | `ui_form.c` |
 | A list row without a colour bar and with a grey second column ("Wasmachine\t192.168.1.50"); a free place with the add button | `ui_form_list_add(list, UI_FORM_LIST_NOBAR, ...)`, `ui_form_list_add_slot()` | `ui_form.c` |
 | One standard button placed by the screen itself (list row, block, popup); a too long text is cut with "..." | `ui_form_button()` | `ui_form.c` |
+| A small picture of a home tile (add window, later the tile list in Tegelinhoud), made when needed from the tile's own build code: built off-screen at its size, photographed, shrunk by averaging, one step per timer tick; only for what is on the screen; kept in a cache until the window closes | `tile_thumb_create()` (`tile_preview.h`); a tile gets a real picture by a `xx_tile_preview()` that builds and updates it and puts the home tile's own widget pointers back (every type except the main thermostat tile, which is built inline in `screen_home.c`; types with a card of their own return the whole card from a `*_preview()` function) | `tile_preview.c` |
+| The window "Tegel toevoegen" / "Type wijzigen" of the home layout editor: map of the free places, five tabs (Tijd en weer, Huis, Info, Energie, Apps), sizes step for a tile with more sizes, "Terug" at the bottom left (not "Annuleren") | `ui_tile_add_open()` | `ui_tile_add.c` |
 | A popup for an action that takes time (Z-Wave: add a device, wait for the button, test the connection): title, text, an optional progress bar, one button in the middle (it stops the action) or two (stay / go) | `dlg_open()` in `screen_zwave.c` (to be moved to `ui_form` when a second screen needs it) | `screen_zwave.c` |
 | Status in a popup: dot and one coloured line under the title (busy amber, done green, failed red) | drawn by the popup itself: `ov_text()` in `screen_meteradapters.c`, `dlg_status()` in `screen_zwave.c` (a shared part when a third screen needs it) | `screen_meteradapters.c`, `screen_zwave.c` |
 | On / Off of a device as two buttons, the lit one is the state (green Aan, red Uit); never a small switch | `style_choice()` in `screen_zwave.c` | `screen_zwave.c` |
@@ -529,6 +531,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | Clock and date across midnight, summer time on and off, New Year, a leap day | `scripts/time_edges.sh` (`timetest`, libfaketime) | `sim.c` |
 | No crash and no frozen screen (over 1.5 s) on broken answers from every integration | `scripts/net_broken.sh` (`nettest`, fake curl + local server) | `sim.c`, `scripts/net_broken.py` |
 | Every way in still works: each Settings tile opens something and its X brings you back; each button ending in "..." opens something (a popup, a window, a page); named ways into another screen's flow (Aansluitingen > Ingangen, Stroom en gas > Ingangen...) open it. A button that does nothing in the sim by design goes in `nv_known[]` with a reason | `navtest [tile]` | `sim.c` |
+| Every home tile on its own, at every size from its minimum (the way the add window builds it): cut or overlapping text, text outside the tile, missing glyphs; with the data modes of `SIM_DATA` and both languages; and the home screen stays whole after every picture (same objects, no memory kept, a home tile still follows its data). Allow-list `scripts/ui_check_allow_tiles.txt` (may only shrink) | `tiletest [dir [allow-list]]` | `sim.c` |
 | Stroom en gas for every combination of meters and choices: each value from one meter, each history logger written by one side, the bin moves only its own values, the chart shift | `make test-energy-mix` | `tests/energy_mix_test.c`, `energy_mix.h` |
 
 ### Rules for new screens
@@ -546,6 +549,8 @@ One name per thing, in the UI, the code comments, the README and the manual. NL 
 |---|---|---|---|
 | The project and the app | FreeToon | FreeToon | freetoon, Freetoon, "freetoon-UI" (`freetoon-lvgl` only for the repo and file names) |
 | Tile style: FreeToon home with tiles | Tile style | Tegel-stijl | Tiles, Tegels, "stock theme" |
+| The lamps/plugs/flows/scenes home tile (LT_LIGHTS) | Lights and scenes | Lampen en scenes | Apparaten, Verlichting ("Apparaten" is the hub screen) |
+| The Home Assistant pinned devices home tile (LT_PINNED) | HA favourites | HA-favorieten | Vastgepind, Pinned |
 | Old Toon style: FreeToon home with light cards | Old Toon style | Oude Toon-stijl | classic Toon look, Stock theme, stock thema |
 | Eneco's own screen | Original Toon | Originele Toon | stock qt-gui, standaard qt-gui, Eneco UI, original UI |
 | The same on ReToon | ReToon screen | ReToon-scherm | |

@@ -1,5 +1,6 @@
 /* "Homey flows" home tile and its chooser: see tile_flows.h. */
 #include "tile_flows.h"
+#include "home_internal.h"   /* fit_font */
 #include "screens.h"
 #include "display.h"
 #include "i18n.h"
@@ -121,7 +122,7 @@ static void on_flow_btn(lv_event_t * e) {
 }
 
 static void on_tile_delete(lv_event_t * e) {
-    (void)e;
+    if (lv_event_get_target(e) != g_tile) return;      /* not a preview of the add window */
     g_tile = g_hint = NULL;
     for (int k = 0; k < TF_SLOTS; k++) g_btn[k] = g_lbl[k] = NULL;
     g_cap = 0;
@@ -189,8 +190,27 @@ void tf_tile_build(lv_obj_t * tile, lv_obj_t * title) {
     lv_obj_set_width(g_hint, cw);
     lv_label_set_text(g_hint, "");
     lv_obj_set_pos(g_hint, 0, top + 4);
+    if (ch < 60) {                           /* a one row tile: one line, cut with "..." when it is too long */
+        lv_label_set_long_mode(g_hint, LV_LABEL_LONG_DOT);
+        lv_obj_set_height(g_hint, lv_font_get_line_height(SF(16)));
+        lv_obj_set_pos(g_hint, 0, top);
+    }
     g_hint_txt[0] = 0;
     tf_tile_update();
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's buttons alone. */
+void tf_tile_update(void);
+void tf_tile_preview(lv_obj_t * t, lv_obj_t * title) {
+#define TF_STATE(X) X(g_tile) X(g_hint) X(g_btn) X(g_lbl) X(g_txt) X(g_hint_txt) X(g_cap) X(g_flash_until) X(g_flash_ok)
+#define TF_SAVE(v) __typeof__(v) sv_##v; memcpy(&sv_##v, &v, sizeof v);
+#define TF_LOAD(v) memcpy(&v, &sv_##v, sizeof v);
+    TF_STATE(TF_SAVE)
+    memset(g_flash_until, 0, sizeof g_flash_until);
+    tf_tile_build(t, title);
+    TF_STATE(TF_LOAD)
+#undef TF_SAVE
+#undef TF_LOAD
 }
 
 void tf_tile_update(void) {
@@ -216,11 +236,14 @@ void tf_tile_update(void) {
     }
     const char * h = "";
     if (!settings.enable_homey || !settings.homey_host[0])
-        h = tr("Homey is niet ingesteld (Instellingen > Homey).", "Homey is not set up (Settings > Homey).");
+        h = lv_obj_get_content_height(g_tile) < 60  ? tr("Geen Homey", "No Homey")                   /* a one row tile */
+                                                   : lv_obj_get_content_height(g_tile) < 110 ? tr("Homey niet ingesteld", "Homey not set up")
+                                                   : tr("Homey is niet ingesteld (Instellingen > Homey).", "Homey is not set up (Settings > Homey).");
     else if (!shown && homey_state.nflow == 0)
         h = tr("Geen startbare flows gevonden.", "No flows that can be started.");
     else if (!shown)
         h = tr("Lang drukken om flows te kiezen.", "Long press to choose flows.");
+    if (h[0]) fit_font_sf(g_hint, h, lv_obj_get_content_width(g_tile), 16);      /* a narrow tile: a smaller font */
     ui_label_set_text_cached(g_hint, h, g_hint_txt, sizeof g_hint_txt);
     if (h[0]) ui_obj_clear_flag(g_hint, LV_OBJ_FLAG_HIDDEN);
     else ui_obj_add_flag(g_hint, LV_OBJ_FLAG_HIDDEN);

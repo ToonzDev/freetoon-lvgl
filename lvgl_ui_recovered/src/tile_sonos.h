@@ -8,6 +8,7 @@
 void so_tile_tap(lv_event_t * e);   /* make_tile() tap: the Sonos app's screen */
 void so_tile_build(lv_obj_t * tile); /* make_tile() result */
 void so_tile_update(void);          /* from the home refresh */
+void so_tile_preview(lv_obj_t * t); /* a picture of the tile for the add window; leaves the home tile alone */
 void so_tile_forget(void);          /* home screen torn down */
 
 #endif

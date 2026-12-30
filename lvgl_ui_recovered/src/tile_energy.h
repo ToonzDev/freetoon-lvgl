@@ -20,6 +20,7 @@ void et_tile_update(int slot_active);
  * extra labels and place the shared ones. */
 void et_slot_own(void);
 void et_slot_app(void);
+void et_tile_preview(lv_obj_t * t, lv_obj_t * title, int w, int h);   /* a picture of the tile for the add window */
 void et_tile_forget(void);      /* home screen torn down */
 
 #endif
