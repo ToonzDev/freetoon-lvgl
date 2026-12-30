@@ -83,6 +83,11 @@ publish the same build as the next stable release. A withdrawn release keeps its
 a new build must get a new version number, never re-use one that may have been
 downloaded.
 
+A pre-release is not a small test: every Toon is on the Beta channel unless its user
+chose Stabiel, so it is offered to nearly everybody, and installed at night where
+automatic updates are on. A first installation also takes the newest release,
+pre-release or not. When it is good: untick "pre-release", the same build stays.
+
 ## 7. If a release breaks something
 
 - Withdraw it on GitHub (Toons then see the previous release as the newest).
