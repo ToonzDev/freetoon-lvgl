@@ -921,6 +921,24 @@ lv_obj_t * ui_form_stops(ui_form_t * f, int span, const char * label, const char
     return s;
 }
 
+void ui_form_stops_ends(lv_obj_t * s, const char * left, const char * right) {
+    lv_obj_t * box = s ? lv_obj_get_parent(s) : NULL;
+    if (!box) return;
+    for (int i = 0; i < 2; i++) {                    /* the empty label and value text of the slider would only lie under the captions */
+        lv_obj_t * o = lv_obj_get_child(box, i);
+        if (o && lv_obj_check_type(o, &lv_label_class) && !lv_label_get_text(o)[0]) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    }
+    const char * txt[2] = { left, right };
+    for (int i = 0; i < 2; i++) {
+        if (!txt[i] || !txt[i][0]) continue;
+        lv_obj_t * l = lv_label_create(box);
+        lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(l, SF(14), 0);
+        lv_label_set_text(l, txt[i]);
+        lv_obj_align(l, i ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, 0, SY(2));
+    }
+}
+
 /* ---- a row with a label and a small button ---- */
 
 lv_obj_t * ui_form_row_button(ui_form_t * f, int span, const char * label, const char * btn_text,
@@ -1041,13 +1059,31 @@ ui_form_t ui_form_group_begin_btn(ui_form_t * f, int span, const char * heading,
     return g;
 }
 
+/* A text that fits w_px in font f, cut with "..." when it is too wide. LVGL's own DOT mode wraps at "." and "/" first, so an
+ * address was cut after its first piece ("feeds.nos..."): cut it ourselves and use a label that does not wrap. */
+void ui_text_fit(const lv_font_t * f, int w_px, const char * in, char * out, size_t n) {
+    if (!n) return;
+    snprintf(out, n, "%s", in ? in : "");
+    if (lv_txt_get_width(out, (uint32_t)strlen(out), f, 0, LV_TEXT_FLAG_NONE) <= w_px) return;
+    size_t len = strlen(out);
+    while (len > 0) {
+        len--;
+        while (len > 0 && ((unsigned char)out[len] & 0xC0) == 0x80) len--;      /* back to the start of a UTF-8 letter */
+        if (len + 4 >= n) continue;
+        memcpy(out + len, "...", 4);
+        if (lv_txt_get_width(out, (uint32_t)strlen(out), f, 0, LV_TEXT_FLAG_NONE) <= w_px) return;
+        out[len] = 0;
+    }
+    snprintf(out, n, "...");
+}
+
 /* ---- a list of rows with a colour bar, a name and two buttons ---- */
 
 #define LIST_ROW_H (UI_FORM_BTN_H + 10)   /* a standard button with 5 px above and below (STYLEGUIDE 9.2 rule 6) */
 #define LIST_BTN_W 50     /* the pencil and the bin: square icon buttons */
 #define LIST_BTN_H UI_FORM_BTN_H
 typedef struct {
-    lv_event_cb_t edit, del;
+    lv_event_cb_t edit, del, sw;
     char edit_text[24], empty_text[64];
     int n, w;                 /* rows so far, width in design px */
     lv_obj_t * empty;         /* the "nothing yet" text while there are no rows */
@@ -1099,7 +1135,7 @@ lv_obj_t * ui_form_list(ui_form_t * f, int span, int rows, const char * empty_te
     return l;
 }
 
-void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const char * tag, int id) {
+static void list_add_row(lv_obj_t * l, uint32_t color, const char * text, const char * tag, int id, int sw_state) {
     list_t * s = l ? (list_t *)lv_obj_get_user_data(l) : NULL;
     if (!s) return;
     if (s->empty) { lv_obj_del(s->empty); s->empty = NULL; }
@@ -1132,7 +1168,9 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     int editw = pencil ? LIST_BTN_W : 112;
     int binx = s->w - 8 - LIST_BTN_W, editx = binx - 8 - editw;
     int tagw = (tag && tag[0]) ? 36 : 0;
-    int tx = editx - 8 - tagw;
+    const int swW = 52, swH = 28;
+    int swx = editx - 12 - swW;                              /* the switch of a row that has one */
+    int tx = (sw_state >= 0 ? swx : editx) - 8 - tagw;
     int tx0 = nobar ? 14 : 28;
     char main_txt[96]; const char * second = NULL;          /* "Wasmachine\t192.168.1.50": a grey second column */
     snprintf(main_txt, sizeof main_txt, "%s", text ? text : "");
@@ -1140,20 +1178,25 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     if (tab) { *tab = 0; second = text + (tab - main_txt) + 1; }
     int tw = second ? (tx - tx0) / 2 - 8 : tx - tx0;
     lv_obj_t * t = lv_label_create(row);
-    lv_obj_set_size(t, SX(tw), SY(22));
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_HI), 0);
+    const int lh = lv_font_get_line_height(SF(16));        /* exactly one line high: higher, LVGL's DOT mode wraps and cuts the text early */
+    lv_obj_set_size(t, SX(tw), lh);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_color(t, lv_color_hex(sw_state == 0 ? THEME_TEXT_DIM : THEME_TEXT_HI), 0);
     lv_obj_set_style_text_font(t, SF(16), 0);
-    lv_label_set_text(t, main_txt);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(tx0), SY((LIST_ROW_H - 22) / 2));
+    char fit1[96];
+    ui_text_fit(SF(16), SX(tw), main_txt, fit1, sizeof fit1);
+    lv_label_set_text(t, fit1);
+    lv_obj_align(t, LV_ALIGN_TOP_LEFT, SX(tx0), (SY(LIST_ROW_H) - lh) / 2);
     if (second) {
         lv_obj_t * t2 = lv_label_create(row);
-        lv_obj_set_size(t2, SX(tw), SY(22));
-        lv_label_set_long_mode(t2, LV_LABEL_LONG_DOT);
+        lv_obj_set_size(t2, SX(tw), lh);
+        lv_label_set_long_mode(t2, LV_LABEL_LONG_CLIP);
         lv_obj_set_style_text_color(t2, lv_color_hex(THEME_TEXT_DIM), 0);
         lv_obj_set_style_text_font(t2, SF(16), 0);
-        lv_label_set_text(t2, second);
-        lv_obj_align(t2, LV_ALIGN_TOP_LEFT, SX(tx0 + tw + 16), SY((LIST_ROW_H - 22) / 2));
+        char fit2[96];
+        ui_text_fit(SF(16), SX(tw), second, fit2, sizeof fit2);
+        lv_label_set_text(t2, fit2);
+        lv_obj_align(t2, LV_ALIGN_TOP_LEFT, SX(tx0 + tw + 16), (SY(LIST_ROW_H) - lh) / 2);
     }
     if (tagw) {
         lv_obj_t * c = lv_obj_create(row);
@@ -1168,6 +1211,13 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
         lv_obj_set_style_text_font(ct, SF(12), 0);
         lv_label_set_text(ct, tag);
         lv_obj_center(ct);
+    }
+    if (sw_state >= 0) {
+        lv_obj_t * sw = lv_switch_create(row);
+        lv_obj_set_size(sw, SX(swW), SY(swH));
+        lv_obj_align(sw, LV_ALIGN_TOP_LEFT, SX(swx), SY((LIST_ROW_H - swH) / 2));
+        if (sw_state) lv_obj_add_state(sw, LV_STATE_CHECKED);
+        if (s->sw) lv_obj_add_event_cb(sw, s->sw, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)id);
     }
     lv_obj_t * eb = lv_btn_create(row);
     lv_obj_set_size(eb, SX(editw), SY(LIST_BTN_H));
@@ -1192,6 +1242,17 @@ void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const cha
     lv_label_set_text(dt, LV_SYMBOL_TRASH);
     lv_obj_center(dt);
     s->n++;
+}
+
+void ui_form_list_add(lv_obj_t * l, uint32_t color, const char * text, const char * tag, int id) {
+    list_add_row(l, color, text, tag, id, -1);
+}
+void ui_form_list_add_sw(lv_obj_t * l, const char * text, int on, int id) {
+    list_add_row(l, UI_FORM_LIST_NOBAR, text, NULL, id, on ? 1 : 0);
+}
+void ui_form_list_on_switch(lv_obj_t * l, lv_event_cb_t cb) {
+    list_t * s = l ? (list_t *)lv_obj_get_user_data(l) : NULL;
+    if (s) s->sw = cb;
 }
 
 /* A free place of a list with a fixed number of places (STYLEGUIDE 9.5): an outlined row; the first free one says what
@@ -1228,6 +1289,64 @@ lv_obj_t * ui_form_list_add_slot(lv_obj_t * l, const char * hint, const char * b
     }
     s->n++;
     return b;
+}
+
+/* A dashed outline: four dashed lines on the edge of the object. */
+static void slot_dash_draw(lv_event_t * e) {
+    lv_draw_ctx_t * dc = lv_event_get_draw_ctx(e);
+    lv_obj_t * o = lv_event_get_target(e);
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color = lv_color_hex(THEME_TEXT_DIM); d.width = 1; d.opa = LV_OPA_COVER; d.dash_width = 6; d.dash_gap = 4;
+    lv_point_t p[4] = { { a.x1, a.y1 }, { a.x2, a.y1 }, { a.x2, a.y2 }, { a.x1, a.y2 } };
+    for (int i = 0; i < 4; i++) lv_draw_line(dc, &d, &p[i], &p[(i + 1) % 4]);
+}
+
+/* A row with a dashed outline as an item of the form (STYLEGUIDE 9.5): it stays in view under a list that scrolls. */
+lv_obj_t * ui_form_slot_row(ui_form_t * f, int span, const char * hint, const char * btn_text, lv_event_cb_t cb, void * ud) {
+    int x, w;
+    slot(f, span, LIST_ROW_H, &x, &w);
+    lv_obj_t * row = lv_obj_create(f->parent);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, SX(w), SY(LIST_ROW_H));
+    lv_obj_align(row, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y));
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_radius(row, 8, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(THEME_BG), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_50, 0);
+    lv_obj_add_event_cb(row, slot_dash_draw, LV_EVENT_DRAW_POST, NULL);
+    lv_obj_t * b = NULL;
+    int bw = 0;
+    if (btn_text && btn_text[0]) {
+        bw = btn_text_w(btn_text) + 40;
+        if (bw < 200) bw = 200;
+        b = ui_form_button(row, btn_text, bw, UI_FORM_BTN_DO, cb, ud);
+        lv_obj_align(b, LV_ALIGN_RIGHT_MID, -SX(8), 0);
+    }
+    if (hint && hint[0]) {
+        lv_obj_t * t = lv_label_create(row);
+        lv_obj_set_width(t, SX(w - 24 - (bw ? bw + 12 : 0)));
+        lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_color(t, lv_color_hex(THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(t, SF(16), 0);
+        lv_label_set_text(t, hint);
+        lv_obj_align(t, LV_ALIGN_LEFT_MID, SX(12), 0);
+    }
+    return b;
+}
+
+/* The row of ui_form_slot_row() when the list is full: the hint in amber, the add button greyed (it stays, so the user sees why). */
+void ui_form_slot_row_full(lv_obj_t * add_btn) {
+    lv_obj_t * row = add_btn ? lv_obj_get_parent(add_btn) : NULL;
+    if (!row) return;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(row); i++) {
+        lv_obj_t * o = lv_obj_get_child(row, i);
+        if (lv_obj_check_type(o, &lv_label_class)) lv_obj_set_style_text_color(o, lv_color_hex(UI_AMBER), 0);
+    }
+    lv_obj_add_state(add_btn, LV_STATE_DISABLED);
+    lv_obj_set_style_opa(add_btn, LV_OPA_40, 0);
 }
 
 /* ---- a colour choice: swatches, Automatisch and Geen ---- */
@@ -1808,6 +1927,19 @@ static void dialog_buttons(lv_obj_t * dlg, int dw, const char * no_text, const c
     if (yes_cb) lv_obj_add_event_cb(by, yes_cb, LV_EVENT_CLICKED, ud);
 }
 
+/* An empty popup of the same look as ui_form_dialog(): the caller adds its own content and buttons to *panel. */
+lv_obj_t * ui_form_popup(lv_obj_t * parent, const char * title, int w, int h, lv_obj_t ** panel) {
+    lv_obj_t * dlg;
+    lv_obj_t * bd = dialog_frame(parent, title, w, h, &dlg);
+    if (panel) *panel = dlg;
+    return bd;
+}
+void ui_form_popup_close(lv_obj_t * backdrop) {
+    if (!backdrop || !lv_obj_is_valid(backdrop)) return;
+    lv_obj_add_flag(backdrop, LV_OBJ_FLAG_HIDDEN);
+    lv_async_call(dlg_del_if_alive, backdrop);
+}
+
 lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * body,
                           const char * no_text, const char * yes_text, uint32_t yes_col,
                           lv_event_cb_t yes_cb, void * ud) {
@@ -2117,7 +2249,7 @@ void ui_form_gallery(lv_obj_t * body) {
     names[3] = tr("Kaart en stappen", "Card and steps");
     int y = ui_form_end(&f);
     names[2] = tr("Lijst en kleur", "List and colour");
-    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 700, names, 4);   /* the gallery scrolls: room for the longest tab */
+    ui_tabs_create(&g_gal_tabs, body, 4, y, 772, 1300, names, 4);   /* the gallery scrolls: room for the longest tab */
     ui_form_t p0 = ui_form_begin(g_gal_tabs.page[0], 0, 0, 772);
     ui_form_cols(&p0, 2);
     ui_form_field(&p0, 1, tr("Veld op tab 1", "Field on tab 1"), 0);
@@ -2143,6 +2275,21 @@ void ui_form_gallery(lv_obj_t * body) {
     ui_form_list_add_slot(nl, tr("Een vrije plek", "A free place"), tr("Toevoegen", "Add"), NULL, NULL);
     ui_form_list_add_slot(nl, NULL, NULL, NULL, NULL);
     ui_form_group_end(&q1);
+    /* a list with a switch per row, a dashed add row under it that stays in view, a slider with only its two ends named */
+    ui_form_t q3 = ui_form_group_begin(&p1, 1, tr("LIJST MET SCHAKELAAR", "LIST WITH SWITCH"));
+    lv_obj_t * sl3 = ui_form_list(&q3, 1, 2, tr("Nog niets", "Nothing yet"), NULL, NULL, NULL);
+    ui_form_list_on_switch(sl3, NULL);
+    ui_form_list_add_sw(sl3, "NOS Nieuws\tfeeds.nos.nl/nosnieuwsalgemeen", 1, 0);
+    ui_form_list_add_sw(sl3, "Tweakers\tfeeds.feedburner.com/tweakers/nieuws", 0, 1);
+    ui_form_slot_row(&q3, 1, tr("Een andere RSS-feed", "Another RSS feed"), tr("Feed toevoegen...", "Add feed..."), NULL, NULL);
+    ui_form_slot_row_full(ui_form_slot_row(&q3, 1, tr("Lijst vol (12 van 12). Verwijder een feed.", "List full (12 of 12). Remove a feed."),
+                                           tr("Feed toevoegen...", "Add feed..."), NULL, NULL));
+    ui_form_group_end(&q3);
+    static const char * const gal_none[3] = { "", "", "" };
+    ui_form_t q4 = ui_form_group_begin(&p1, 1, tr("SLIDER MET TWEE EINDEN", "SLIDER WITH TWO ENDS"));
+    lv_obj_t * sl4 = ui_form_stops(&q4, 1, "", gal_none, 3, 1, NULL, NULL);
+    ui_form_stops_ends(sl4, tr("Langzaam", "Slow"), tr("Snel", "Fast"));
+    ui_form_group_end(&q4);
     ui_form_t q2 = ui_form_group_begin(&p1, 1, tr("VRAAG MET EEN VELD", "QUESTION WITH A FIELD"));
     ui_form_note(&q2, tr("Hernoemen of een meterstand: het veld staat bovenaan, het toetsenbord past eronder.",
                          "Rename or a meter reading: the field is at the top, the keyboard fits below."));

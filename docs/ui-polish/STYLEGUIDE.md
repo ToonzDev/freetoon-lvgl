@@ -407,6 +407,21 @@ HomeWizard Energy Socket") and has the green "... toevoegen" at its right; the o
 has no add button. Toevoegen asks the device first and keeps the Add window open with an orange line when it does not
 answer. Removing empties the place; the others keep their number (tiles use it). `ui_form_list_add_slot()`.
 
+**A list that can grow, with a switch per row** (30 Dec 2026, Nieuwslezer feeds). A list the user adds to (up to a maximum) shows
+about four rows and scrolls inside its card when there are more. Under it, outside the scrolling part, stands a row with a
+dashed outline: what belongs there at the left ("Een andere RSS-feed") and the green add button at the right ("Feed
+toevoegen..."), so the button never scrolls out of view (`ui_form_slot_row()`). At the maximum the row only says why there is
+no button ("Je hebt 12 feeds. Verwijder er een om een andere toe te voegen."). A thing that can be hidden without removing it
+has a switch left of its pencil (`ui_form_list_add_sw()`); a row that is off has its text in the dim colour. The card heading
+counts: "FEEDS (4 VAN 12)". No separate on / off switch for the whole function: the function runs while one row is on.
+
+**Test before add** (30 Dec 2026, Feed toevoegen). An address that is added is tested, but the user does not have to press Test
+first. "Test" in the window shows the result as a check line under the field (9.4) and a later "Toevoegen" adds at once. "Toevoegen"
+on an address that was not tested opens a popup "Feed testen": a dot and "Testen..." (amber) with "Stoppen" while it runs; when it works
+(green, "De feed werkt", the number found) "Terug" and "Toevoegen"; when it fails (red, "Niet gelukt", what is wrong in plain words)
+"Terug" and "Opnieuw". The test runs on a thread and the window stays usable (the X closes). A change in the field clears the result.
+"Feed aanpassen" (the pencil) is a popup under the header with the address, "Behoud oude URL" at the left and "Toepassen" at the right: Toepassen is greyed while the address is as it was, tests the new address in the same popup ("Testen..." amber, a red line when it fails and the popup stays) and applies it only when the feed works. No remove button there: the bin of the row removes.
+
 **The X always closes** (20 Dec 2026). The X of a window or page always ends in closing. A popup on a window keeps the
 window's header (title, switch, X) on top, so the X works while the popup is up (`ui_form_dialog` does this). A window
 opened from a window closes one level per X (a real stack in `modal_open`). Checked by `closetest`.
@@ -485,6 +500,17 @@ without it is placed by id from a table in `screen_marketplace.c`, else it is Ov
 shows the window with all apps of `tests/fixtures/marketplace/` (no network, fake installed apps, a fake install helper);
 `markttest` (`scripts/test_marketplace.sh`) taps through it.
 
+**Nieuwslezer and the news screen** (30 Dec 2026). Settings window "Nieuwslezer": header button "Open nieuws" and the status "Bijgewerkt
+13:42" (or "Ophalen..." while a fetch runs); two tabs, **Feeds** (list with a switch, a pencil and a bin per feed, the dashed add row under it)
+and **Snelheid ticker** (a slider with nine stops, "Langzaam" and "Snel" as the only text, a preview line that scrolls at the chosen speed, a note
+that the ticker is on the home screen when the tile Nieuwsticker is). "Feed toevoegen" is a window of its own: the address, a block
+"Of kies een bekende feed" (one button, "Kies een bekende feed...", that opens the window **Bekende feeds**: a tab per category with a count, a row per feed with its host, and its own "Toevoegen" button at the right that adds at once; a tap on the rest of the row does nothing, so a scroll never adds; a feed that is in the list says "Toegevoegd" in the place of the button, and with a full list the buttons are greyed; the feeds are tested by `scripts/check_news_feeds.py`, weekly in CI), Terug / Test / Toevoegen. The news is read while at least one feed is on;
+`settings.news_enabled` follows the list, so there is no switch for it. News screen: a full-width list of headlines in sections per feed
+(the feed name in small caps), a tap opens the article on its own page (the feed name as title, "artikel 3 van 9" under it); the X of the article
+returns to the list. The article page has Vorige and Volgende, and "Lees op je telefoon..." in the middle: a popup with the article's link as a
+QR code (190 design px, white box), "Scan de QR-code met je telefoon", the article's title and the link in the link colour, "Sluiten" bottom
+right. Both pages have "Instellen..." and the status in the header. The ticker tile and the Nieuws tile open the same screen.
+
 ### 9.7 Components to use (do not write your own)
 Every new or changed `ui_form` part is also added to the gallery (sim `win_formgrid`, `ui_form_gallery()`; tabs
 First / Second / List and colour / Card and steps), to this table and to the `formstest` checks, in the same change.
@@ -529,6 +555,11 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | A technical id next to a friendly name: a small grey label "ID 5" after the name | `add_row()` in `screen_zwave.c` | `screen_zwave.c` |
 | A block heading with a small button at its right ("Toon import") | `ui_form_group_begin_btn()` | `ui_form.c` |
 | A list of things the user manages (calendars): colour bar, name, small tag, a pencil and a red bin per row (rows 50 px); grows downwards (build it again with rows = count, at least 3) | `ui_form_list()` (edit_text NULL = pencil) + `ui_form_list_clear()` / `ui_form_list_add()` | `ui_form.c` |
+| A list row with a switch left of the pencil (shown / hidden); `ui_form_list_on_switch()` once, the row's id in the event's user data | `ui_form_list_add_sw()` | `ui_form.c` |
+| A dashed row as an item of the form, under a list that scrolls: a hint at the left, the green add button at the right (no button: only the hint) | `ui_form_slot_row()` | `ui_form.c` |
+| Two captions at the ends of a `ui_form_stops()` slider ("Langzaam" / "Snel") when the ends say it all (pass label "" and texts "") | `ui_form_stops_ends()` | `ui_form.c` |
+| A popup with its own content and buttons (a status that changes), the look of `ui_form_dialog()`; close it with `ui_form_popup_close()` | `ui_form_popup()` | `ui_form.c` |
+| A button of the window just opened, left of the X, with the status text left of it | `modal_add_button()` + `modal_status_create()` (the button first) | `screen_settings.c` |
 | Button row with an orange message line between the left buttons and the "do it" button (an error beside the button that caused it) | `ui_form_buttons_msg()` | `ui_form.c` |
 | Numbered steps with blue numbers (9.4) | `ui_form_steps(f, span, texts, n)`; in a popup text `ui_text_steps(box, w, text, font, color)` | `ui_form.c` |
 | Check lines with a dot (9.4) | `ui_form_checks(f, span, n)` + `ui_form_check_set(checks, i, UI_CHECK_*, text)` | `ui_form.c` |

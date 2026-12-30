@@ -358,6 +358,8 @@ lv_obj_t * ui_page_status_create(ui_page_t * p) {
     lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
     lv_label_set_text(l, "");
     lv_coord_t right = DISP_HOR - SX(PAGE_EDGE_GAP) - x_w - SX(PAGE_BTN_GAP) - SX(8);   /* right edge of the text */
+    page_state_t * ps = state_of(p);
+    if (ps && ps->n_buttons > 0) right = ps->left_x - SX(PAGE_BTN_GAP);   /* header buttons were added first: the text stands left of them */
     lv_coord_t y = SY(PAGE_EDGE_GAP) + (btn_h() - lv_font_get_line_height(SF(14))) / 2;
     lv_obj_set_pos(l, right - SX(STATUS_W), y);
     pstatus_t * s = (pstatus_t *)lv_mem_alloc(sizeof *s);

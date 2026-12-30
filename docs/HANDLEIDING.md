@@ -639,8 +639,10 @@ Lange iCal-links plak je makkelijker in de browser: `http://<toon>:10081/agenda`
 ### Nieuws
 
 **Instellingen → Nieuwslezer:**
-- **Ticker:** de nieuwsticker op het beginscherm, met je eigen RSS-feeds en de snelheid.
-- **Lijst:** tik op de ticker voor de koppen. Bij elk artikel staat een QR-code, zodat je het op je telefoon leest.
+- **Feeds:** de RSS-feeds waar het nieuws vandaan komt (maximaal 12). Met de schakelaar zet je een feed aan of uit zonder hem te verwijderen. Het potlood past het adres aan: de Toon test het nieuwe adres en past het pas toe als de feed werkt (**Behoud oude URL** laat alles zoals het was). De prullenbak verwijdert de feed. Onder de lijst kies je **Feed toevoegen...**: typ het adres, of kies **Kies een bekende feed...** voor een lijst met landelijke en regionale nieuwssites, sport, tech en buitenland. Daar voeg je een feed toe met de knop **Toevoegen** bij de feed; een tik ergens anders op de rij doet niets, zodat scrollen nooit iets toevoegt. **Test** laat zien of de feed werkt. Kies je **Toevoegen** zonder te testen, dan test de Toon het adres eerst zelf. Het nieuws wordt opgehaald zolang minstens één feed aan staat; een schakelaar voor het nieuws zelf is er niet.
+- **Snelheid ticker:** hoe snel de koppen over het beginscherm lopen, van langzaam tot snel. De ticker staat op het beginscherm als je de tegel **Nieuwsticker** toevoegt. Met **Open nieuws** (rechtsboven) lees je het nieuws direct.
+
+**Het nieuws lezen:** tik op de ticker of op de tegel **Nieuws**. Je ziet de koppen per feed. Een tik op een kop opent het artikel; met **Vorige** en **Volgende** blader je verder en de X brengt je terug naar de lijst. **Lees op je telefoon...** toont een QR-code met de link naar het artikel. Scan hem met de camera van je telefoon. Rechtsboven brengt **Instellen...** je naar de instellingen van de nieuwslezer.
 
 ![Nieuwslezer](handleiding/30-inst-nieuwslezer.png)
 
