@@ -78,7 +78,8 @@ void settings_calendar_sim_tab(int i);
 #endif        /* "Agenda aanpassen" for feed 0 (Home Assistant) or 1.. (iCal link) */
 
 /* ---- settings_integrations.c: Integraties and its sub-windows ---- */
-void open_integrations_modal(lv_event_t * e);
+void open_stekkers_modal(lv_event_t * e);       /* settings_integ.c */
+void open_ventilatie_modal(lv_event_t * e);
 void open_ha_entities_modal(lv_event_t * e);
 void open_vent_homey_modal(lv_event_t * e);
 struct ui_form;

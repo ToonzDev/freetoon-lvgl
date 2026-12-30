@@ -394,7 +394,7 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 | Domoticz | Instellingen → Domoticz (host, eventueel gebruiker en wachtwoord). Tip: maak in Domoticz een gebruiker die alleen de apparaten deelt die je op de Toon wilt (Setup > Users > Set Devices); dan blijft de lijst op de Toon kort. |
 | Philips Hue | Instellingen → Philips Hue: IP van de bridge, dan **Koppelen met Bridge** en de knop op de bridge indrukken |
 | Z-Wave (ingebouwd in de Toon) | Instellingen → Z-Wave: apparaten toevoegen, verwijderen en hernoemen; met **Repeater...** een repeater koppelen en daarna de verbinding met de meteradapter testen (goed vanaf 3 van 10) |
-| HomeWizard-stekkers | Instellingen → Integraties → **Stekkers** (tot 4, met IP-adres en naam) |
+| HomeWizard-stekkers | Instellingen → **Stekkers** (tot 4, met IP-adres en naam) |
 
 **Schakelschema.** Bovenin Apparaten staat **Schakelschema**. Daarmee zet je lampen en stekkers op vaste tijden aan of uit, desgewenst met **Willekeurig ±20 min** (handig als je op vakantie bent). Je kunt dit ook in de browser instellen: `http://<toon>:10081/schema`.
 
@@ -434,7 +434,7 @@ Goed om te weten:
 
 ## 9. Energie, water en zon koppelen
 
-Stroom en gas, zon en water hebben elk een eigen tegel in **Instellingen → Thermostaat & energie**, onder *Aansluitingen*. Stekkers, ventilatie en de rest staan in **Instellingen → Integraties**.
+Stroom en gas, zon en water hebben elk een eigen tegel in **Instellingen → Thermostaat & energie**, onder *Aansluitingen*. **Stekkers** en **Ventilatie** hebben elk een eigen tegel in **Instellingen → Smart home**.
 
 ### Stroom en gas
 
@@ -481,15 +481,13 @@ Elke bron heeft een kaart met wat hij nu levert. Onderaan staat wat de tegel Zon
 
 ### Ventilatie
 
-- **Itho-ventilatie:** NRG-Itho-WiFi.
+- **Itho WiFi-module:** NRG-Itho-WiFi. Zet **Inschakelen** aan en vul het IP-adres in; herstart daarna de Toon.
 - **Ventilatie via Homey (Shelly):** een ventilatiebox die je met twee relais schakelt, bijvoorbeeld met een Shelly Plus 2PM. Via **Instellen** kies je welke relais Laag en Hoog geven.
 
 ### Overig
 
-![Integraties](handleiding/30-inst-integraties.png)
-
-- **Home Assistant (gordijnen, Life360):** de gordijnenbalk en de familie-tegel.
-- **Camera-knop:** toont camera 1; instellen bij [Camera's](#cameras). Op een Toon 1 zet **Camera-knop op het startscherm** een knop naast de **+** van de thermostaat-tegel (niet op een tegel van 2 kolommen breed); een tik toont hetzelfde beeld als wanneer er wordt aangebeld.
+- **Home Assistant (gordijnen, Life360):** de gordijnenbalk en de familie-tegel. De schakelaar **Inschakelen** staat rechtsboven in het Home Assistant-venster.
+- **Camera-knop:** toont camera 1; instellen bij [Camera's](#cameras), tab **Hoofdscherm**. Op een Toon 1 zet **Camera-knop tonen** een knop naast de **+** van de thermostaat-tegel (niet op een tegel van 2 kolommen breed); een tik toont hetzelfde beeld als wanneer er wordt aangebeld.
 - **Offline tegels volledig verbergen:** tegels zonder gegevens verdwijnen in plaats van "--" te tonen.
 
 ---
@@ -791,7 +789,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Homey** | IP-adres en API-sleutel (maak die in de Homey-webapp: Instellingen > API-sleutels) | [schermafdruk](handleiding/30-inst-homey.png) |
 | **Indeling** | Het beginscherm indelen | [3](#3-de-indeling-aanpassen) |
 | **Stroom en gas**, **Zon**, **Water** | Welke meter de Toon leest en wat er op de tegel staat | [9](#9-energie-water-en-zon-koppelen) |
-| **Integraties** | Stekkers, ventilatie, Home Assistant, Camera-knop | [9](#9-energie-water-en-zon-koppelen) |
+| **Stekkers**, **Ventilatie** | HomeWizard-stekkers, Itho en Homey | [9](#9-energie-water-en-zon-koppelen) |
 | **Ketel via Toon** | De ketel hangt aan een andere Toon | [5](#ketel-via-een-andere-toon) |
 | **Marketplace** | Apps installeren en bijwerken | [10](#marketplace) |
 | **Meldingen** | Meldingen van buiten, stille uren, sleutel, bericht bij meer sluipverbruik | [11](#11-meldingen-en-telegram) |
