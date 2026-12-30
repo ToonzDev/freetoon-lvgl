@@ -69,6 +69,9 @@ To apply them by hand:
   The letter é (U+00E9, a Telegram chat name such as "Jan (privé)") in the same seven sizes as 0006, made the same way
   (`lv_font_conv` 1.5.3 with `-r ...,0xEB,0xE9`, then `scripts/font_add_glyphs.py`: "all 160 stock glyphs unchanged" for each size).
 
+- **`lvgl-0008-font-western-accents-in-montserrat.patch`**
+  All Western accents in the same seven sizes: the Latin-1 letters U+00C0 to U+00FF (without the signs U+00D7 and U+00F7), oe (U+0152, U+0153), S and Z with caron (U+0160, U+0161, U+017D, U+017E) and Y with diaeresis (U+0178). Names from Telegram, Home Assistant, the agenda and the weather can have any of them. Made like 0006 and 0007, with `-r ...,0xEB,0xE9,0xC0-0xD6,0xD8-0xE8,0xEA,0xEC-0xF6,0xF8-0xFF,0x152,0x153,0x160,0x161,0x178,0x17D,0x17E`. So many neighbouring letters make `lv_font_conv` split the character map in more ranges: `scripts/font_add_glyphs.py` now takes the whole character mapping (the lists and the cmap table) from the converted file, and still checks that every stock glyph is byte for byte the same ("all 161 stock glyphs unchanged" for each size).
+
 0002 and 0003 were first committed inside the submodule itself (2026-11),
 which made the superproject point at a commit that exists only on one PC: a
 fresh clone could not build. Never commit inside the submodule; add a patch
