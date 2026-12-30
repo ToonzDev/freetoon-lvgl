@@ -192,10 +192,10 @@ static void tg_build_chats(void) {
             lv_obj_add_event_cb(sw, tg_on_chat_sw, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
             lv_obj_t * al = lv_label_create(row);
             lv_obj_set_style_text_color(al, lv_color_hex(THEME_TEXT_HI), 0);
-            lv_label_set_text(al, tr("Meldingen", "Alerts"));
+            lv_label_set_text(al, tr("Krijgt meldingen", "Gets alerts"));
             lv_obj_align_to(al, sw, LV_ALIGN_OUT_LEFT_MID, -SX(10), 0);
             left = al;
-            used = TG_BIN_W + 14 + 64 + 10 + 110 + 5;
+            used = TG_BIN_W + 14 + 64 + 10 + 190 + 5;
         } else {
             /* denied: a grey "Toch toestaan" (not a green invitation) and the bin */
             lv_obj_t * bin = tg_row_btn(row, LV_SYMBOL_TRASH, TG_BIN_W, UI_BAD_BG, i, TG_ACT_REMOVE, NULL);
@@ -220,7 +220,8 @@ static void tg_build_chats(void) {
         lv_obj_set_style_text_font(sub, UI_FONT_CAPTION, 0);
         lv_obj_set_width(sub, SX(tw));
         lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
-        lv_label_set_text_fmt(sub, "%lld  -  %s", c->id, st);
+        if (c->state == TG_CHAT_ALLOWED) lv_label_set_text_fmt(sub, "%lld", c->id);
+        else                             lv_label_set_text_fmt(sub, "%lld  -  %s", c->id, st);
         lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, SX(12), -SY(6));
     }
 }
@@ -292,22 +293,41 @@ static void tg_on_modal_delete(lv_event_t * e) {
 static void tg_build_bot(lv_obj_t * page, int W) {
     ui_form_t f = ui_form_begin(page, 0, 0, W);
     ui_form_t g = ui_form_group_begin(&f, 1, tr("BOT-TOKEN", "BOT TOKEN"));
+    /* the QR code at the left, the scan hint, the field with Opslaan, the check lines and the address at its right */
+    char ip[40], url[80];
+    ft_lan_ip(ip, sizeof ip);
+    snprintf(url, sizeof url, "http://%s:10081/telegram", ip[0] ? ip : "<toon-ip>");
+    int box_d = 0;
+    const int y0 = g.y;
+    ui_form_qr(g.parent, g.x, y0, url, &box_d);
+    ui_form_t r = ui_form_begin(g.parent, g.x + box_d + 14, y0, g.w - box_d - 14);
+    lv_obj_t * hint = ui_form_note(&r, tr("Scan de code: op je telefoon plak je het token makkelijker.",
+                                          "Scan the code: on your phone you paste the token more easily."));
+    lv_obj_set_style_text_font(hint, UI_FONT_BODY, 0);
     lv_obj_t * save = NULL;
-    tg_ta_token = ui_form_field_btn(&g, 1, tr("Token van @BotFather", "Token from @BotFather"), tr("Opslaan", "Save"),
+    ui_form_newline(&r);
+    tg_ta_token = ui_form_field_btn(&r, 1, tr("Of typ het token hier", "Or type the token here"), tr("Opslaan", "Save"),
                                     tg_on_save_token, NULL, &save);
     lv_textarea_set_one_line(tg_ta_token, true);
     lv_textarea_set_max_length(tg_ta_token, 63);
     lv_textarea_set_placeholder_text(tg_ta_token, "123456789:AAH...");
     lv_obj_set_style_bg_color(save, lv_color_hex(UI_FORM_BTN_DO), 0);       /* the "do it" button is green */
-    tg_tok_checks = ui_form_checks(&g, 1, 2);
+    tg_tok_checks = ui_form_checks(&r, 1, 2);
     ui_form_check_set(tg_tok_checks, 1, UI_CHECK_HIDE, NULL);
+    lv_obj_t * addr = ui_form_note(&r, url);
+    lv_obj_set_style_text_color(addr, lv_color_hex(THEME_ACCENT_BLUE), 0);
+    lv_obj_set_style_text_font(addr, UI_FONT_BODY, 0);
+    int ry = ui_form_end(&r);
+    int h = ry - y0;
+    if (h < box_d) h = box_d;
+    ui_form_custom(&g, 1, h, NULL, NULL);                                   /* the block is as high as the taller side */
     ui_form_group_end(&g);
     int y = ui_form_end(&f);
 
     /* the steps and the status side by side, under the token block */
-    ui_form_t r = ui_form_begin(page, 0, y, W);
-    ui_form_cols(&r, 2);
-    ui_form_t gs = ui_form_group_begin(&r, 1, tr("ZO MAAK JE EEN BOT", "HOW TO MAKE A BOT"));
+    ui_form_t row = ui_form_begin(page, 0, y, W);
+    ui_form_cols(&row, 2);
+    ui_form_t gs = ui_form_group_begin(&row, 1, tr("ZO MAAK JE EEN BOT", "HOW TO MAKE A BOT"));
     const char * steps[3] = {
         tr("Open @BotFather in Telegram", "Open @BotFather in Telegram"),
         tr("Stuur /newbot en kies een naam", "Send /newbot and choose a name"),
@@ -315,16 +335,21 @@ static void tg_build_bot(lv_obj_t * page, int W) {
     };
     ui_form_steps(&gs, 1, steps, 3);
     ui_form_group_end(&gs);
-    ui_form_t gt = ui_form_group_begin(&r, 1, tr("STATUS", "STATUS"));
+    ui_form_t gt = ui_form_group_begin(&row, 1, tr("STATUS", "STATUS"));
     tg_stat_checks = ui_form_checks(&gt, 1, 3);
     ui_form_group_end(&gt);
-    ui_form_end(&r);
+    ui_form_end(&row);
     tg_show_token();
 }
 
 static void tg_build_chats_tab(lv_obj_t * page, int W) {
     ui_form_t f = ui_form_begin(page, 0, 0, W);
     ui_form_t g = ui_form_group_begin(&f, 1, tr("CHATS", "CHATS"));
+    lv_obj_t * ex = ui_form_note(&g, tr("Een toegestane chat mag de Toon bedienen (/info, /energie). Met de schakelaar krijgt die chat ook "
+                                        "meldingen van de Toon (storing, waterdruk).",
+                                        "An allowed chat may control the Toon (/info, /energie). The switch also gives that chat "
+                                        "alerts from the Toon (fault, water pressure)."));
+    lv_obj_set_style_text_font(ex, UI_FONT_BODY, 0);
     int x, w;
     const int h = 4 * TG_ROW_H + 3 * 6;        /* four rows; more scroll inside the block */
     lv_obj_t * parent = ui_form_custom(&g, 1, h, &x, &w);
@@ -394,7 +419,7 @@ void open_telegram_modal(lv_event_t * e) {
     modal_add_enable(tr("Inschakelen", "Enable"), settings.telegram_enabled, tg_on_enabled, NULL);
 
     static const char * names[3];
-    names[0] = "Bot";
+    names[0] = tr("Koppel Bot", "Link bot");
     names[1] = "Chats";
     names[2] = tr("Meldingen", "Alerts");
     ui_tabs_create(&tg_tabs, p, 4, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 26, names, 3);

@@ -146,6 +146,9 @@ lv_obj_t * ui_form_toggle_sub(ui_form_t * f, int span, const char * label, const
 /* An address people open in a browser: a small caption and, under it, the address in the link
  * colour (SF 22). The caption wraps. Returns the address label. */
 lv_obj_t * ui_form_url(ui_form_t * f, int span, const char * caption, const char * url);
+/* Only the QR code: the white box with the code of `url` at (x, y) design px in `parent` (a block that places its own
+ * text beside it, as the Telegram window does). *d gets the size of the box in design px. */
+lv_obj_t * ui_form_qr(lv_obj_t * parent, int x, int y, const char * url, int * d);
 /* The same address as a QR code (STYLEGUIDE section 9, "Address and QR code"): for a group card.
  * The QR code sits at the top left, `qr_top` design px below the top of the row (so it lines up with a
  * field in the card next to it), with `scan_hint` at its right; the caption and the address are
