@@ -1475,3 +1475,14 @@
 - **Found** in the code while working on #171: `ha_state.have_power` is never cleared, so with Home Assistant down (or the sensor "unavailable") the last watts stay on the tile and go into the history as if they were new.
 - **To do**: no value after about two minutes without a connection ("HA offline" on the tile, a gap in the chart), and the same for "unavailable"; a sensor that simply does not change is fine and must stay.
 - **Status**: open.
+
+### 173. Afval: choose which kinds of waste you want to see
+- **Asked by the user** (2026-12-30): the calendar of an address also holds kinds you do not have (no paper bin, no garden waste). You then get the icon on the dim screen while there is nothing to put out.
+- **Idea**: Instellingen > Apps > Afval gets a list "Welke bakken heb je?" with the kinds that are in your own calendar, each with its icon and a switch; all on by default. A kind that is off is left out everywhere: the dim screen, the Afval tile, the home screens, the Afval screen and the web page.
+- **To settle when building**:
+  - filter where the dates are read (`wastecollection.c`), not per screen: there are only four places for the kinds (`WASTE_TYPES`), so a hidden kind must not take one;
+  - two kinds on one day: only the kinds that are on, no icon when all of them are off;
+  - remember the kinds by the name in the calendar, not by icon: an unknown name gets the icon of Restafval, and switching that off must not hide the real one;
+  - a new kind in the calendar (Kerstbomen in January) starts on, so nothing is missed;
+  - a client Toon that shows the dates of its main Toon follows the choice there.
+- **Status**: open.
