@@ -38,6 +38,7 @@ typedef struct {
     lv_img_dsc_t dsc;       /* the finished picture (data: malloc'd) */
     int ref;                /* thumbnails that show it */
     int used;
+    int stale;              /* dropped by tile_thumb_cache_clear() while still shown: freed with its last thumbnail */
 } tp_pic_t;
 static tp_pic_t g_cache[TP_CACHE];
 
@@ -206,7 +207,7 @@ static void shrink_rows(const lv_img_dsc_t * src, uint8_t * out, int sw, int sh,
 static tp_pic_t * cache_find(int type, int wc, int hc, int zoom, const char * title) {
     for (int i = 0; i < TP_CACHE; i++) {
         tp_pic_t * c = &g_cache[i];
-        if (c->used && c->type == type && c->wc == wc && c->hc == hc && c->zoom == zoom && !strcmp(c->title, title ? title : ""))
+        if (c->used && !c->stale && c->type == type && c->wc == wc && c->hc == hc && c->zoom == zoom && !strcmp(c->title, title ? title : ""))
             return c;
     }
     return NULL;
@@ -219,8 +220,14 @@ static tp_pic_t * cache_slot(void) {
 }
 void tile_thumb_cache_clear(void) {
     for (int i = 0; i < TP_CACHE; i++)
-        if (g_cache[i].used && g_cache[i].ref == 0) { free((void *)g_cache[i].dsc.data); g_cache[i].used = 0; }
+        if (g_cache[i].used) {
+            if (g_cache[i].ref == 0) { free((void *)g_cache[i].dsc.data); g_cache[i].used = 0; }
+            else g_cache[i].stale = 1;
+        }
 }
+#ifdef SIM
+int tile_thumb_cached(void) { int n = 0; for (int i = 0; i < TP_CACHE; i++) n += g_cache[i].used; return n; }
+#endif
 
 /* ---- the thumbnail object ------------------------------------------------------------------------------- */
 typedef struct { tp_pic_t * pic; } th_t;
@@ -231,7 +238,13 @@ static void thumb_deleted(lv_event_t * e) {
     lv_obj_t * o = lv_event_get_target(e);
     th_t * t = lv_event_get_user_data(e);
     for (int i = 0; i < TP_JOBS; i++) if (g_jobs[i].obj == o) g_jobs[i].obj = NULL;
-    if (t) { if (t->pic && t->pic->ref > 0) t->pic->ref--; free(t); }
+    if (!t) return;
+    tp_pic_t * p = t->pic;
+    if (p && p->ref > 0 && --p->ref == 0 && p->stale) {
+        lv_obj_clean(o);                       /* the image object goes before its pixels */
+        free((void *)p->dsc.data); p->used = 0;
+    }
+    free(t);
 }
 
 static void thumb_show(lv_obj_t * o, tp_pic_t * pic) {

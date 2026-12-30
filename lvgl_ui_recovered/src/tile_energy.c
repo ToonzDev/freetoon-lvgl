@@ -288,11 +288,12 @@ void et_tile_preview(lv_obj_t * t, lv_obj_t * title, int w, int h) {
     lv_obj_t * s_tile = tile, * s_w = lbl_energy_w, * s_gas = lbl_energy_gas, * s_today = lbl_energy_today,
              * s_tot = lbl_energy_tot, * s_title = lbl_title, * s_nilm = lbl_nilm_event, * s_chart = chart;
     int s_y = g_energy_w_y, s_h = g_energy_w_h, s_nb = g_no_bars;
+    const lv_font_t * s_font = g_energy_font;
     et_tile_build(t, title, w, h, NULL, NULL);
     et_tile_update(0);
     tile = s_tile; lbl_energy_w = s_w; lbl_energy_gas = s_gas; lbl_energy_today = s_today;
     lbl_energy_tot = s_tot; lbl_title = s_title; lbl_nilm_event = s_nilm; chart = s_chart;
-    g_energy_w_y = s_y; g_energy_w_h = s_h; g_no_bars = s_nb;
+    g_energy_w_y = s_y; g_energy_w_h = s_h; g_no_bars = s_nb; g_energy_font = s_font;
 }
 
 void et_tile_forget(void) {

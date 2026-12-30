@@ -1383,3 +1383,10 @@
 - **Old Toon style**: the radiator in the header is lit while the boiler heats (it was a fixed grey picture), the arrow points up when it has to get warmer. The heating itself was never different: both styles send the same commands.
 - Tests: `make test-zwave-own`, `home-switch-test`.
 - **Status**: done, in 1.0.51; waits for the user's test on a real pulse meter.
+
+### 159. "Tegel toevoegen": a window with the free places, five tabs and pictures of the real tiles
+- Made by Hein-Jan (pull request 157): `ui_tile_add.c` (map of the free places, five tabs, step 2 "Kies de grootte"), `tile_preview.c` (a small picture of each tile, drawn by the tile's own code, nothing stored in the binary) and the test `tiletest` (every tile at every size, and the home screen stays whole).
+- New names: the lamps tile is **Lampen en scenes** (was Apparaten), the pinned tile is **HA-favorieten** (was Vastgepind).
+- Fixed in the merge: a picture of a small Energie tile changed the letter size of the watts on the home screen (together with #158); the pictures stayed in memory after the window closed, so the next time showed old values and, after another style, old colours; the frame of the chosen size ran through its text; Radar had an empty picture (its map is built in steps), now an icon with its name.
+- **Still open**: the big Thermostaat tile has no picture yet; the Dimscherm editor keeps its old "Tegel toevoegen" popup.
+- **Status**: done, in 1.0.51 (made by Hein-Jan, pull request 157).

@@ -1073,11 +1073,8 @@ static void radar_tile_fill(lv_obj_t * tile, lv_obj_t * title) {
     if (rv) lv_obj_align(rv, LV_ALIGN_TOP_LEFT, 0, 0);
 }
 
-/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c). */
-void home_radar_preview(lv_obj_t * tile, lv_obj_t * title) { radar_tile_fill(tile, title); }
-
-/* The camera tile: a video icon and the word Camera, in a column on a tall tile and in a row on a low one. */
-static void camera_tile_fill(lv_obj_t * tile, lv_obj_t * title) {
+/* A stand-in for a tile whose picture comes later: an icon and a word, in a column on a tall tile and in a row on a low one. */
+static void icon_word_fill(lv_obj_t * tile, lv_obj_t * title, const char * icon, uint32_t color, const char * word) {
     if (title) ui_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
     lv_obj_update_layout(tile);
     int ch = lv_obj_get_content_height(tile);
@@ -1091,16 +1088,18 @@ static void camera_tile_fill(lv_obj_t * tile, lv_obj_t * title) {
     lv_obj_center(col);
     lv_obj_t * ic = lv_label_create(col);
     ui_obj_set_style_text_font(ic, ch >= SY(150) ? &lv_font_montserrat_48 : &lv_font_montserrat_28, 0);
-    ui_obj_set_style_text_color(ic, lv_color_hex(0xb39ddb), 0);
-    ui_label_set_text(ic, LV_SYMBOL_VIDEO);
+    ui_obj_set_style_text_color(ic, lv_color_hex(color), 0);
+    ui_label_set_text(ic, icon);
     lv_obj_t * tl = lv_label_create(col);
     ui_obj_set_style_text_font(tl, SF(20), 0);
     ui_obj_set_style_text_color(tl, lv_color_hex(THEME_TEXT_HI), 0);
-    ui_label_set_text(tl, tr("Camera", "Camera"));
+    ui_label_set_text(tl, word);
 }
 
-/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c). */
-void home_camera_preview(lv_obj_t * tile, lv_obj_t * title) { camera_tile_fill(tile, title); }
+/* Previews of the camera and the radar tile for the "Tegel toevoegen" window (tile_preview.c). Not the real picture: a camera
+ * has to be fetched, and the radar map is built in steps by a timer, so at the moment of the photo both are still empty. */
+void home_camera_preview(lv_obj_t * tile, lv_obj_t * title) { icon_word_fill(tile, title, LV_SYMBOL_VIDEO, 0xb39ddb, "Camera"); }
+void home_radar_preview(lv_obj_t * tile, lv_obj_t * title)  { icon_word_fill(tile, title, LV_SYMBOL_GPS, 0x3a77aa, "Radar"); }
 
 static void fill_agenda_view(lv_obj_t * parent, lv_obj_t * lbl_dates, lv_obj_t * lbl_times, lv_obj_t * lbl_titles, lv_coord_t avail_h);
 

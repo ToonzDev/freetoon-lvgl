@@ -3662,6 +3662,11 @@ static void lt_addwin(void) {
     lt_check(screen_layout_editor_sim_count() == cnt + 1 && lt_home_pos(cnt, &c, &r, &w, &h) && c == 8 && r == 6 && w == 3 && h == 2,
              "the tile lands on the chosen place (4x2 at the bottom right) at 3x2", v);
     lt_check(tile_thumb_pending() == 0, "no picture is waiting after the window closed", v);
+    lt_check(tile_thumb_cached() == 0, "no picture is kept after the window closed (the next time shows today's data)", v);
+    screen_layout_editor_sim_add(); pump(10); lt_wait_pictures();
+    lt_check(tile_thumb_cached() > 0, "the window makes its pictures again", v);
+    lv_event_send(ui_tile_add_sim_back(), LV_EVENT_CLICKED, NULL); pump(5);
+    lt_check(tile_thumb_cached() == 0, "Terug drops the pictures it showed", v);
     /* Terug closes without adding */
     screen_layout_editor_sim_add(); pump(10);
     lv_event_send(ui_tile_add_sim_back(), LV_EVENT_CLICKED, NULL); pump(5);
@@ -3813,6 +3818,7 @@ static uint64_t tt_fp_obj(lv_obj_t * o, uint64_t h) {
     for (int i = 0; i < 8; i++) h = (h ^ (uint64_t)(unsigned)v[i]) * 1099511628211ull;
     if (lv_obj_check_type(o, &lv_label_class)) {
         const char * t = lv_label_get_text(o);
+        h = (h ^ (uint64_t)lv_font_get_line_height(lv_obj_get_style_text_font(o, LV_PART_MAIN))) * 1099511628211ull;
         if (t && !strchr(t, ':'))
             for (; *t; t++) h = (h ^ (uint8_t)*t) * 1099511628211ull;
     }
@@ -3867,6 +3873,10 @@ static int sim_tiletest(const char * dir, const char * allow) {
         }
     }
 
+    lv_obj_t * home = lv_scr_act();
+    pump(80);                                                    /* the home refresh has run */
+    uint64_t fp00 = tt_fp_obj(home, 1469598103934665603ull);
+
     /* 1. every tile at every size */
     int builds = 0, tiles_bad = 0, bad_min = 0;
     for (int type = 1; type < LT_COUNT; type++) {
@@ -3898,9 +3908,9 @@ static int sim_tiletest(const char * dir, const char * allow) {
             builds, tiles_bad, bad_min, tt_nallow);
 
     /* 2. the home screen stays whole */
-    lv_obj_t * home = lv_scr_act();
     pump(80);                                                    /* the home refresh has run */
     uint64_t fp0 = tt_fp_obj(home, 1469598103934665603ull);
+    tt_check(fp00 == fp0, "the home screen is the same after every tile at every size (also the fonts)");
     struct mallinfo2 mi0 = mallinfo2();
     for (int round = 0; round < 3; round++) {
         for (int type = 1; type < LT_COUNT; type++) {

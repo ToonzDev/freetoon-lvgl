@@ -37,7 +37,8 @@ lv_obj_t * tile_thumb_create(lv_obj_t * parent, int type, int wc, int hc, int zo
 /* Stop the pictures that are still waiting (a tab was left, the window closed). Thumbnails keep what they have. */
 void tile_thumb_cancel_all(void);
 
-/* Forget every finished picture nobody shows (the window closed). */
+/* Forget every finished picture (the window closed). One that is still shown is freed with its last thumbnail:
+ * LVGL tells a window that it is being deleted before its children go. */
 void tile_thumb_cache_clear(void);
 
 /* How many pictures are waiting or in the making (sim test). */
@@ -46,6 +47,7 @@ int  tile_thumb_pending(void);
 #ifdef SIM
 /* sim test: build the tile of `type` at wc x hc cells on the top layer (not photographed); the test deletes it. */
 lv_obj_t * tile_preview_sim_build(int type, int wc, int hc);
+int  tile_thumb_cached(void);   /* finished pictures in memory */
 #endif
 
 #endif

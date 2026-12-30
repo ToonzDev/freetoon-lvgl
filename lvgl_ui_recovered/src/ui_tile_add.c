@@ -400,7 +400,7 @@ static void on_size(lv_event_t * e) {
     if (i < 0 || i >= chosen.nsz || !chosen.ok[i]) return;
     sel_size = i;
     for (int k = 0; k < chosen.nsz; k++)
-        if (size_item[k]) lv_obj_set_style_border_width(size_item[k], k == i ? 3 : 0, 0);
+        if (size_item[k]) lv_obj_set_style_border_opa(size_item[k], k == i ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     size_text();
 }
 
@@ -455,8 +455,9 @@ static void open_step2(const item_t * x) {
         if (zoom > 256) zoom = 256;
         if (zoom < 8) zoom = 8;
         tile_thumb_px(chosen.w[k], chosen.h[k], zoom, &tw, &th);
+        const int bw = 3;                                     /* the frame of the chosen size; always there (see-through), so nothing moves */
         const int pad = 4, capH = lv_font_get_line_height(SF(14)) + 6;
-        int iw = tw + 2 * pad, ih = th + 2 * pad + capH;
+        int iw = tw + 2 * (pad + bw), ih = th + 2 * (pad + bw) + capH;
         if (x0 + iw > PW && x0 > 0) { x0 = 0; y0 += rowh + gap; rowh = 0; }
         lv_obj_t * o = lv_obj_create(area);
         lv_obj_remove_style_all(o);
@@ -464,7 +465,8 @@ static void open_step2(const item_t * x) {
         lv_obj_set_size(o, iw, ih);
         lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_border_color(o, lv_color_hex(THEME_ACCENT_BLUE), 0);
-        lv_obj_set_style_border_width(o, k == sel_size ? 3 : 0, 0);
+        lv_obj_set_style_border_width(o, bw, 0);
+        lv_obj_set_style_border_opa(o, k == sel_size ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         lv_obj_set_style_radius(o, 10, 0);
         if (chosen.ok[k]) {
             lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
@@ -477,7 +479,7 @@ static void open_step2(const item_t * x) {
         lv_obj_set_pos(th_o, pad, pad);
         char s[24];
         snprintf(s, sizeof s, "%dx%d", chosen.w[k], chosen.h[k]);
-        lv_obj_t * z = label(o, s, 14, chosen.ok[k] ? THEME_TEXT_HI : THEME_WARN_ORANGE, 0, th + 2 * pad + 2, iw);
+        lv_obj_t * z = label(o, s, 14, chosen.ok[k] ? THEME_TEXT_HI : THEME_WARN_ORANGE, 0, th + 2 * pad, tw + 2 * pad);
         lv_obj_set_style_text_align(z, LV_TEXT_ALIGN_CENTER, 0);
         x0 += iw + gap; if (ih > rowh) rowh = ih;
     }
