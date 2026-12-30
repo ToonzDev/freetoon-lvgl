@@ -591,8 +591,11 @@ X-FreeToon-Token: <sleutel>
 
 Met **Instellingen → Telegram** bedien je de Toon via Telegram:
 
-1. Maak een bot via **@BotFather** in Telegram en vul het bot-token in.
-2. Stuur `/start` naar je bot. Keur de chat daarna goed op de Toon.
+1. Maak een bot via **@BotFather** in Telegram. Je krijgt dan een bot-token.
+2. Scan op de Toon de QR-code op het tabblad **Koppel Bot** en plak het token op je telefoon. Je kunt ook `http://<toon>:10081/telegram` openen, of het token op de Toon typen. Tik op **Opslaan**.
+3. Stuur `/start` naar je bot. Keur de chat daarna goed, op de Toon bij **Chats** of op de webpagina.
+
+Een goedgekeurde chat mag de Toon bedienen. Met de schakelaar **Krijgt meldingen** krijgt die chat ook meldingen.
 
 **Commando's:**
 
@@ -659,7 +662,7 @@ Lange iCal-links plak je makkelijker in de browser: `http://<toon>:10081/agenda`
 
 ### In de browser of op je telefoon
 
-Open `http://<ip-van-de-toon>:10081/` op je telefoon, tablet of pc. Je krijgt dezelfde FreeToon-interface als op de Toon, met alle schermen en ook **Instellingen**: je kunt dus alles ook in de browser instellen, met een gewoon toetsenbord. Alleen de Telegram-bot stel je op de Toon zelf in. Op een telefoon kun je de pagina **aan je beginscherm toevoegen**.
+Open `http://<ip-van-de-toon>:10081/` op je telefoon, tablet of pc. Je krijgt dezelfde FreeToon-interface als op de Toon, met alle schermen en ook **Instellingen**: je kunt dus alles ook in de browser instellen, met een gewoon toetsenbord. De Telegram-bot stel je in op de webpagina `/telegram` (tandwiel → **Telegram**). Op een telefoon kun je de pagina **aan je beginscherm toevoegen**.
 
 In de browser tik je met de muis. Lang indrukken (bijvoorbeeld om een tegel toe te wijzen) doe je door de muisknop even ingedrukt te houden.
 
@@ -762,6 +765,10 @@ Zet stekkers en lampen op vaste tijden aan of uit. Dit is hetzelfde schema als *
   - **Willekeurig ±20 min:** elke dag een ander tijdstip, zodat het lijkt alsof er iemand thuis is.
   - **Actief.**
 - **Tweede Toon (clientmodus):** het schema draait op de hoofd-Toon. Stel het daar in.
+
+#### `/telegram`: de Telegram-bot
+
+Dezelfde keuzes als **Instellingen → Telegram** op de Toon: het bot-token, welke meldingen de bot stuurt, chats goedkeuren of weigeren, en een testmelding. Het token wordt nooit teruggestuurd: je ziet alleen het begin en de laatste vier tekens.
 
 #### `/logs`: logboeken en hulp bij problemen
 

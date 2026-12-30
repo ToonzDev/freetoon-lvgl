@@ -29,6 +29,9 @@ static lv_obj_t *  tg_stat_checks = NULL;   /* line 0: the bot, line 1: allowed 
 static lv_obj_t *  tg_chats_cont = NULL;
 static lv_obj_t *  tg_lbl_log    = NULL;
 static lv_obj_t *  tg_lbl_result = NULL;
+static lv_obj_t *  tg_sw         = NULL;    /* the header switch */
+static lv_obj_t *  tg_sw_alert[3];          /* the alert switches, in the order of k_alert_bit */
+static const int   k_alert_bit[3] = { TG_ALERT_BOILER, TG_ALERT_PRESSURE, TG_ALERT_OFFLINE };
 static unsigned    tg_ui_ver     = 0;
 static tg_chat_t   tg_ui_chats[TG_MAX_CHATS];
 static int         tg_ui_nchats  = 0;
@@ -92,7 +95,25 @@ static void tg_on_test(lv_event_t * e) {
     else       lv_label_set_text(tg_lbl_result, tr("Geen goedgekeurde chat met meldingen aan.", "No approved chat with alerts on."));
 }
 
+/* The token, the bot and the alerts can also be set on the web page /telegram (the QR code) while this window is open:
+ * show what is set now. */
+static void tg_sync(void) {
+    tg_show_token();
+    int on = settings.telegram_enabled != 0;
+    if (tg_sw && lv_obj_has_state(tg_sw, LV_STATE_CHECKED) != on) ui_page_switch_set(tg_sw, on);
+    for (int i = 0; i < 3; i++) {
+        if (!tg_sw_alert[i]) continue;
+        if (settings.telegram_alerts & k_alert_bit[i]) lv_obj_add_state(tg_sw_alert[i], LV_STATE_CHECKED);
+        else                                           lv_obj_clear_state(tg_sw_alert[i], LV_STATE_CHECKED);
+    }
+}
+
 /* ---- the chat rows ---- */
+
+static void tg_on_remove_yes(lv_event_t * e) {
+    (void)e;
+    telegram_chat_remove(tg_rm_id);
+}
 
 static void tg_on_chat_btn(lv_event_t * e) {
     int v = (int)(intptr_t)lv_event_get_user_data(e);
@@ -113,17 +134,11 @@ static void tg_on_chat_btn(lv_event_t * e) {
                                            "The chat \"%s\" leaves the list and gets no more alerts. If it writes to the bot "
                                            "again, you have to approve it again."), c->name);
             snprintf(stay, sizeof stay, strlen(c->name) > 14 ? tr("Behoud chat", "Keep chat") : tr("Behoud \"%s\"", "Keep \"%s\""), c->name);
-            extern void tg_on_remove_yes(lv_event_t * e);
             ui_form_dialog(cur_modal, title, body, stay, tr("Verwijderen", "Remove"), UI_BAD_BG, tg_on_remove_yes, NULL);
             break;
         }
     }
     /* The list is rebuilt by tg_tick() (not here: we're inside one of its buttons). */
-}
-
-void tg_on_remove_yes(lv_event_t * e) {
-    (void)e;
-    telegram_chat_remove(tg_rm_id);
 }
 
 static void tg_on_chat_sw(lv_event_t * e) {
@@ -226,6 +241,14 @@ static void tg_build_chats(void) {
     }
 }
 
+/* The first `max` bytes of s, never half a letter (an accent is two bytes). */
+static int tg_cut(const char * s, int max) {
+    int n = (int)strlen(s);
+    if (n <= max) return n;
+    while (max > 0 && ((unsigned char)s[max] & 0xC0) == 0x80) max--;
+    return max;
+}
+
 static void tg_build_log(void) {
     if (!tg_lbl_log) return;
     tg_log_t log[TG_LOG_MAX];
@@ -239,8 +262,9 @@ static void tg_build_log(void) {
     for (int i = 0; i < n && o < sizeof buf; i++) {
         struct tm tm;
         localtime_r(&log[i].t, &tm);
-        o += (size_t)snprintf(buf + o, sizeof buf - o, "%s%02d:%02d  %.12s: %.22s  (%.10s)",
-                              i ? "\n" : "", tm.tm_hour, tm.tm_min, log[i].who, log[i].text, log[i].result);
+        o += (size_t)snprintf(buf + o, sizeof buf - o, "%s%02d:%02d  %.*s: %.*s  (%.*s)",
+                              i ? "\n" : "", tm.tm_hour, tm.tm_min, tg_cut(log[i].who, 12), log[i].who,
+                              tg_cut(log[i].text, 22), log[i].text, tg_cut(log[i].result, 10), log[i].result);
     }
     lv_label_set_text(tg_lbl_log, buf);
 }
@@ -277,6 +301,7 @@ static void tg_tick(void) {
     unsigned v = telegram_version();
     if (v != tg_ui_ver) {
         tg_ui_ver = v;
+        tg_sync();
         tg_build_chats();
         tg_build_log();
     }
@@ -285,7 +310,8 @@ static void tg_tick(void) {
 
 static void tg_on_modal_delete(lv_event_t * e) {
     (void)e;
-    tg_ta_token = tg_tok_checks = tg_stat_checks = tg_chats_cont = tg_lbl_log = tg_lbl_result = NULL;
+    tg_ta_token = tg_tok_checks = tg_stat_checks = tg_chats_cont = tg_lbl_log = tg_lbl_result = tg_sw = NULL;
+    memset(tg_sw_alert, 0, sizeof tg_sw_alert);
 }
 
 /* ---- the tabs ---- */
@@ -312,6 +338,7 @@ static void tg_build_bot(lv_obj_t * page, int W) {
     lv_textarea_set_max_length(tg_ta_token, 63);
     lv_textarea_set_placeholder_text(tg_ta_token, "123456789:AAH...");
     lv_obj_set_style_bg_color(save, lv_color_hex(UI_FORM_BTN_DO), 0);       /* the "do it" button is green */
+    lv_obj_set_style_text_color(lv_obj_get_child(save, 0), lv_color_hex(0xffffff), 0);
     tg_tok_checks = ui_form_checks(&r, 1, 2);
     ui_form_check_set(tg_tok_checks, 1, UI_CHECK_HIDE, NULL);
     lv_obj_t * addr = ui_form_note(&r, url);
@@ -371,11 +398,11 @@ static void tg_build_alerts_tab(lv_obj_t * page, int W) {
     ui_form_t f = ui_form_begin(page, 0, 0, W);
     ui_form_cols(&f, 2);
     ui_form_t g = ui_form_group_begin(&f, 1, tr("MELDINGEN STUREN BIJ", "SEND ALERTS FOR"));
-    ui_form_toggle(&g, 1, tr("Ketelstoring (OpenTherm)", "Boiler fault (OpenTherm)"), (settings.telegram_alerts & TG_ALERT_BOILER) != 0,
+    tg_sw_alert[0] = ui_form_toggle(&g, 1, tr("Ketelstoring (OpenTherm)", "Boiler fault (OpenTherm)"), (settings.telegram_alerts & TG_ALERT_BOILER) != 0,
                    tg_on_alert_sw, (void *)(intptr_t)TG_ALERT_BOILER, 0);
-    ui_form_toggle(&g, 1, tr("Lage waterdruk (< 0,8 bar)", "Low water pressure (< 0.8 bar)"), (settings.telegram_alerts & TG_ALERT_PRESSURE) != 0,
+    tg_sw_alert[1] = ui_form_toggle(&g, 1, tr("Lage waterdruk (< 0,8 bar)", "Low water pressure (< 0.8 bar)"), (settings.telegram_alerts & TG_ALERT_PRESSURE) != 0,
                    tg_on_alert_sw, (void *)(intptr_t)TG_ALERT_PRESSURE, 0);
-    ui_form_toggle(&g, 1, tr("Thermostaat niet bereikbaar", "Thermostat unreachable"), (settings.telegram_alerts & TG_ALERT_OFFLINE) != 0,
+    tg_sw_alert[2] = ui_form_toggle(&g, 1, tr("Thermostaat niet bereikbaar", "Thermostat unreachable"), (settings.telegram_alerts & TG_ALERT_OFFLINE) != 0,
                    tg_on_alert_sw, (void *)(intptr_t)TG_ALERT_OFFLINE, 0);
     ui_form_btn_t bt = { tr("Testmelding sturen", "Send test alert"), 240, tg_on_test, NULL, 0 };
     ui_form_buttons_left(&g, &bt, 1, NULL);
@@ -399,7 +426,7 @@ static void tg_build_alerts_tab(lv_obj_t * page, int W) {
     int y = ui_form_end(&f);
     ui_form_t n = ui_form_begin(page, 0, y, W);
     lv_obj_t * hint = ui_form_note(&n, tr("Commando's zijn gelijk aan ToonBot: /info, /energie, /prog_c|t|s|w, /auto_a|u, /therm_xx. "
-                                          "Gebruik ToonBot en deze bot niet tegelijk met dezelfde token.",
+                                          "Gebruik ToonBot en deze bot niet tegelijk met hetzelfde token.",
                                           "Commands match ToonBot: /info, /energie, /prog_c|t|s|w, /auto_a|u, /therm_xx. "
                                           "Don't run ToonBot and this bot on the same token."));
     lv_obj_set_style_text_font(hint, UI_FONT_BODY, 0);
@@ -416,7 +443,7 @@ void open_telegram_modal(lv_event_t * e) {
     lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_OFF);
 
-    modal_add_enable(tr("Inschakelen", "Enable"), settings.telegram_enabled, tg_on_enabled, NULL);
+    tg_sw = modal_add_enable(tr("Inschakelen", "Enable"), settings.telegram_enabled, tg_on_enabled, NULL);
 
     static const char * names[3];
     names[0] = tr("Koppel Bot", "Link bot");
@@ -442,5 +469,6 @@ lv_obj_t * screen_settings_open_telegram(void) {
 }
 
 #ifdef SIM
+lv_obj_t * settings_telegram_sim_switch(int i) { return i < 0 ? tg_sw : tg_sw_alert[i]; }     /* -1 = the header */
 void settings_telegram_sim_tab(int i) { ui_tabs_select(&tg_tabs, i); }
 #endif

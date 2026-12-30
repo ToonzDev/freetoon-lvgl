@@ -4579,6 +4579,35 @@ static void ketel_checks(const char * dir) {
     toon_state.boiler_type = keep_ot;
 }
 
+/* The window Telegram stays open while the token goes in on the phone (web page /telegram, the QR code): it follows. */
+static void telegram_checks(const char * dir) {
+    extern lv_obj_t * settings_telegram_sim_switch(int i);
+    extern void settings_telegram_sim_tab(int i), open_telegram_modal(lv_event_t * e);
+    extern void telegram_set_token(const char * t), telegram_set_enabled(int on);
+    const char * v = "telegram";
+    char keep[sizeof settings.telegram_token];
+    int keep_on = settings.telegram_enabled, keep_al = settings.telegram_alerts;
+    snprintf(keep, sizeof keep, "%s", settings.telegram_token);
+    settings.telegram_token[0] = 0; settings.telegram_enabled = 0; settings.telegram_alerts = 7;
+    fo_open(open_telegram_modal); pump(20);
+    fo_check(kt_find(cur_modal, tr("Nog geen token ingesteld", "No token set yet")) != NULL, "no token yet", v);
+    settings.telegram_alerts = 5;                                       /* as handle_telegram_post() */
+    telegram_set_token("123456789:AAHnotarealtokenk3Qz");
+    telegram_set_enabled(1);
+    for (int i = 0; i < 4; i++) pump(40);
+    fo_check(kt_find(cur_modal, tr("Token ingesteld: 123456789:****k3Qz", "Token set: 123456789:****k3Qz")) != NULL, "the token of the phone is shown", v);
+    fo_check(lv_obj_has_state(settings_telegram_sim_switch(-1), LV_STATE_CHECKED), "the switch follows", v);
+    fo_check(lv_obj_has_state(settings_telegram_sim_switch(0), LV_STATE_CHECKED) && !lv_obj_has_state(settings_telegram_sim_switch(1), LV_STATE_CHECKED),
+             "the alert switches follow", v);
+    for (int k = 0; k < 3; k++) {
+        settings_telegram_sim_tab(k); pump(10); fo_layout(v);
+        if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_telegram%d.ppm", dir, k + 1); dump_ppm(p); }
+    }
+    screen_settings_close_modals(); pump(10);
+    snprintf(settings.telegram_token, sizeof settings.telegram_token, "%s", keep);
+    settings.telegram_enabled = keep_on; settings.telegram_alerts = keep_al;
+}
+
 /* A stand-in hcb_netcon config for the wifi share tests: in the run's own data folder, so the NL and EN formstest that CI
  * runs side by side (scripts/ci_par.sh) do not write the same file. Before, both used /tmp/ft_wifiqr_netcon*.xml and one
  * run could read the other's file ("guest chosen but not set up: the QR code of the own network is shown" then failed). */
@@ -5792,6 +5821,7 @@ static int sim_formstest(const char * dir) {
         if (dir) { char p[300]; snprintf(p, sizeof p, "%s/formstest_cameras%d.ppm", dir, k + 1); dump_ppm(p); }
         fo_check(lv_obj_get_scroll_bottom(lv_obj_get_child(cur_modal, 0)) <= 0, "no scrolling needed", m);
     }
+    telegram_checks(dir);
     ketel_checks(dir);                 /* the window Ketel (3 tabs) */
     screen_settings_close_modals(); pump(10);
     fo_open(open_boiler_remote_modal); fo_layout("boiler");

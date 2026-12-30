@@ -1434,3 +1434,9 @@
 - Test: `make test-meter-notify`.
 - **Status**: done, in 1.0.51; found in the code, no such meter here: waits for the user's test.
 
+### 167. Telegram on the styleguide, a web page for the bot token, and all Western accents
+- Made by Hein-Jan (pull requests 161 and 162): the Settings window Telegram with three tabs (Koppel Bot, Chats, Meldingen), a QR code to the new web page `/telegram` where the token can be pasted, and the Western accents in the Montserrat fonts 12 to 24 (patches `lvgl-0007` and `lvgl-0008`; 48 KB). A name such as "Renée" showed an empty box before.
+- Fixed in the merge: the window on the Toon did not follow what was set on the phone (it kept saying "Nog geen token ingesteld", with the switch off); a name or text cut in the middle of an accent in "Laatste berichten"; white letters on the green "Opslaan" in the light theme; `/telegram` in the gear menu of the web page, the manual and docs/API.md.
+- Test: `formstest` (telegram_checks in `sim.c`).
+- **Still open**: the numbers fonts from 28 up have no accents (they show no names).
+- **Status**: done, in 1.0.51 (made by Hein-Jan).
