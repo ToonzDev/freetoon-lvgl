@@ -166,7 +166,7 @@ Via **Instellingen → Weergave → Tegelindeling** of het potlood op pagina 2 e
 
 | Type | Wat het toont |
 |---|---|
-| Klok / Datum | Klok en datum |
+| Klok / Datum | Klok en datum. De tijd wordt zo groot als de tegel toelaat. De datum staat eronder als er ruimte is: uitgeschreven (Woensdag 30 december) als dat past, anders kort (wo 30 dec). |
 | Thermostaat | Temperatuur, programma-knoppen, + en − |
 | Thermostaat (rond) | Dezelfde draaiknop als op het thermostaatscherm: groot de ingestelde temperatuur, eronder hoe warm het in huis is. Verslepen doe je met het witte bolletje. Maak de tegel breder of hoger, dan komen Comfort / Thuis / Slapen / Weg ernaast of eronder; op een brede tegel ook met hun temperatuur. Tik in het midden voor het thermostaatscherm. |
 | Weer | Verwachting per 3 uur of per dag |
