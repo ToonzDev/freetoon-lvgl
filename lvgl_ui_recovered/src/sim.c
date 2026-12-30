@@ -6521,7 +6521,6 @@ static const struct { const char * name; const char * why; } k_scroll_ok[] = {
     /* not rebuilt on ui_form yet (docs/ui-polish/SETTINGS-PLAN.md steps 4 and 5): off this list when rebuilt */
     { "win_weather",      "not rebuilt yet (step 5)" },
     { "win_mqtt",         "the topic switches run below the fold; to fit in a later step" },
-    { "win_news",         "not rebuilt yet (step 5)" },
     { "win_sound",        "not rebuilt yet (step 5)" },
     { "win_telegram",     "not rebuilt yet (step 4)" },
 };
