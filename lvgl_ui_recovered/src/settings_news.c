@@ -10,7 +10,8 @@
  * on an address that was not tested yet tests it first, in a popup (testing, works, failed). The test runs on a thread.
  *
  * There is no on / off switch for the news: the feeds are read as soon as one feed is shown (settings.news_enabled
- * follows the list), and the ticker is on the home screen when the tile Nieuwsticker is.
+ * follows the list), and the ticker is on the home screen when the tile Nieuwsticker is. A Toon where the old switch
+ * was off has feeds without a '#' and news_enabled 0: every feed then shows as off, and the first one switched on is on alone.
  */
 #include "screens.h"
 #include "strutil.h"
@@ -51,7 +52,7 @@ static int feeds_read(feed_t * f, int max) {
         while (len > 0 && (u[len - 1] == ' ' || u[len - 1] == '\r' || u[len - 1] == '\t')) len--;
         if (!len) continue;
         if (len >= sizeof f[n].url) len = sizeof f[n].url - 1;
-        memcpy(f[n].url, u, len); f[n].url[len] = 0; f[n].off = off;
+        memcpy(f[n].url, u, len); f[n].url[len] = 0; f[n].off = off || !settings.news_enabled;
         n++;
     }
     return n;
@@ -67,11 +68,12 @@ static void feeds_write(const feed_t * f, int n) {
 }
 static int feeds_active(const feed_t * f, int n) { int a = 0; for (int i = 0; i < n; i++) if (!f[i].off) a++; return a; }
 
-/* 1 for an address the fetcher accepts: http(s), no spaces or characters a shell would act on. */
+/* 1 for an address the fetcher accepts (url_ok() in news.c): http(s), no spaces, quotes or backslash. The address stands
+ * between single quotes on curl's command line, so a & ("?id=1&type=rss") is fine. */
 static int url_valid(const char * u) {
     if (strncmp(u, "http://", 7) && strncmp(u, "https://", 8)) return 0;
     if (strlen(u) < 12) return 0;
-    for (; *u; u++) if ((unsigned char)*u <= ' ' || strchr("'\"\\`$;|&<>", *u)) return 0;
+    for (; *u; u++) if ((unsigned char)*u <= ' ' || strchr("'\"\\`", *u)) return 0;
     return 1;
 }
 /* the text of a field without the spaces around it */
@@ -101,11 +103,9 @@ static int g_wait_seq = -1;        /* news_seq() when a fetch was asked for; the
 static time_t g_wait_t = 0;
 static void news_changed(const feed_t * f, int n) {
     feeds_write(f, n);
-    int was = settings.news_enabled;
     settings.news_enabled = feeds_active(f, n) > 0;
     settings_save();
     if (settings.news_enabled) { g_wait_seq = news_seq(); g_wait_t = time(NULL); news_wake_fetch(); }
-    (void)was;
 }
 
 /* ---- the window ---- */
@@ -116,6 +116,7 @@ static lv_obj_t *  g_list = NULL;
 static lv_obj_t *  g_preview = NULL;     /* the scrolling line of the speed tab */
 static lv_timer_t * g_timer = NULL;
 static int g_w = 0;
+static int g_shown_seq = -1;             /* news_seq() of the names in the list */
 
 static void nullify_on_delete(lv_event_t * e) {
     lv_obj_t ** slot = (lv_obj_t **)lv_event_get_user_data(e);
@@ -129,8 +130,14 @@ static void page_feeds(lv_obj_t * page, int W);
 static void rebuild_feeds_cb(void * ud) {
     (void)ud;
     if (!g_page0 || !lv_obj_is_valid(g_page0)) return;
+    lv_coord_t y = g_list ? lv_obj_get_scroll_y(g_list) : 0;       /* the list stays where it was ... */
+    uint32_t rows = g_list ? lv_obj_get_child_cnt(g_list) : 0;
     lv_obj_clean(g_page0);
     page_feeds(g_page0, g_w);
+    if (!g_list) return;
+    if (rows && lv_obj_get_child_cnt(g_list) > rows) y = 4000;     /* ... a new feed is at the bottom: show it */
+    lv_obj_update_layout(g_list);
+    lv_obj_scroll_to_y(g_list, y, LV_ANIM_OFF);
 }
 static void rebuild_feeds(void) { lv_async_call(rebuild_feeds_cb, NULL); }   /* never inside the event of a row that is deleted */
 
@@ -141,7 +148,8 @@ static void status_tick(lv_timer_t * t) {
         if (g_timer) { lv_timer_del(g_timer); g_timer = NULL; }
         return;
     }
-    int waiting = g_wait_seq >= 0 && news_seq() == g_wait_seq && time(NULL) - g_wait_t < 25;
+    if (news_seq() != g_shown_seq) { g_shown_seq = news_seq(); rebuild_feeds(); }     /* fetched: the feeds have their names now */
+    int waiting = g_wait_seq >= 0 && news_seq() == g_wait_seq && time(NULL) - g_wait_t < 60;     /* twelve feeds take a while */
     if (waiting) { ui_page_status_set(g_status, tr("Ophalen...", "Fetching..."), THEME_TEXT_DIM, 1); return; }
     time_t u = news_last_update();
     if (!u) { ui_page_status_set(g_status, tr("Nog niet opgehaald", "Not fetched yet"), THEME_TEXT_DIM, 0); return; }
@@ -152,10 +160,7 @@ static void status_tick(lv_timer_t * t) {
 }
 
 static void on_open_news(lv_event_t * e) {
-    feed_t f[FEEDS_READ_MAX];
-    int n = feeds_read(f, FEEDS_READ_MAX);
-    if (!settings.news_enabled && feeds_active(f, n) > 0) { settings.news_enabled = 1; settings_save(); }
-    news_wake_fetch();
+    if (settings.news_enabled) news_wake_fetch();
     modal_close(e);
     screen_home_open_news();
 }
@@ -210,13 +215,10 @@ static void page_feeds(lv_obj_t * page, int W) {
     g_list = ui_form_list(&g, 1, rows, tr("Nog geen feed toegevoegd", "No feed added yet"), NULL, on_feed_edit, on_feed_del);
     forget_on_delete(g_list, &g_list);
     ui_form_list_on_switch(g_list, on_feed_switch);
-    /* the names the fetcher read from the feeds, when every shown feed gave one (else the host) */
-    int act = feeds_active(f, n), known = news_feed_count() == act;
-    int j = 0;
+    g_shown_seq = news_seq();
     for (int i = 0; i < n; i++) {
         char nm[64] = "", row[160];
-        if (!f[i].off) { if (known) news_feed_name(j, nm, sizeof nm); j++; }
-        if (!nm[0]) host_of(f[i].url, nm, sizeof nm);
+        if (news_name_of_url(f[i].url, nm, sizeof nm) != 0) host_of(f[i].url, nm, sizeof nm);
         snprintf(row, sizeof row, "%.40s\t%.80s", nm, no_scheme(f[i].url));
         ui_form_list_add_sw(g_list, row, !f[i].off, i);
     }
@@ -286,8 +288,8 @@ static void page_speed(lv_obj_t * page, int W) {
     lv_obj_set_style_text_font(g_preview, SF(16), 0);
     lv_obj_align(g_preview, LV_ALIGN_LEFT_MID, SX(12), 0);
     preview_apply();
-    ui_form_note(&g, tr("De ticker staat op het hoofdscherm als je de tegel Nieuwsticker toevoegt. Tik op de ticker om het nieuws te lezen.",
-                        "The ticker is on the home screen when you add the News ticker tile. Tap the ticker to read the news."));
+    ui_form_note(&g, tr("De ticker staat op het hoofdscherm als je de tegel \"Nieuws (ticker)\" toevoegt en er een feed aan staat. Tik op de ticker om het nieuws te lezen.",
+                        "The ticker is on the home screen when you add the tile \"News (ticker)\" and a feed is on. Tap the ticker to read the news."));
     ui_form_group_end(&g);
     ui_form_end(&fm);
 }
@@ -301,6 +303,7 @@ void open_news_modal(lv_event_t * e) {
             "www.trouw.nl/nieuws/rss.xml", "www.parool.nl/nieuws/rss.xml", "www.gld.nl/rss/nieuws", "l1.nl/rss/nieuws" };
         int k = atoi(getenv("SIM_NEWS_FEEDS"));
         settings.news_rss_url[0] = 0;
+        settings.news_enabled = 1;
         for (int i = 0; i < k && i < 12; i++) {
             size_t used = strlen(settings.news_rss_url);
             snprintf(settings.news_rss_url + used, sizeof settings.news_rss_url - used, "%s%shttps://%s", i ? "\n" : "", i == 3 ? "#" : "", u[i]);
@@ -382,16 +385,17 @@ static const known_t k_known[] = {
 /* ---- the test, on a thread (curl takes seconds): start, then a timer reads the answer ---- */
 static struct { volatile int state; int gen; char url[300]; int n; char msg[160]; } T;   /* state 0 idle, 1 running, 2 done */
 static int g_gen = 0;               /* a test whose generation is not this one is not wanted any more */
+static char g_next[300];            /* an address to test when the one that runs is done (its answer is not wanted) */
+static int  g_next_gen;
 static lv_timer_t * g_ttimer = NULL;
 
 static void * test_thread(void * arg) {
-    int gen = (int)(intptr_t)arg;
+    (void)arg;
     char url[300], msg[160];
     snprintf(url, sizeof url, "%s", T.url);
     int n = news_test_feed(url, msg, sizeof msg);
     T.n = n;
     snprintf(T.msg, sizeof T.msg, "%s", msg);
-    T.gen = gen;
     T.state = 2;
     return NULL;
 }
@@ -405,7 +409,9 @@ static void test_done(void) {
     int ok = n > 0;
     if (ok) { snprintf(g_tested_url, sizeof g_tested_url, "%s", T.url); g_tested_n = n; }
     else g_tested_url[0] = 0;
-    if (ad_check) {
+    char now[300] = "";
+    if (ad_url) trim_into(now, sizeof now, lv_textarea_get_text(ad_url));
+    if (ad_check && !strcmp(now, T.url)) {                 /* not when the address was changed meanwhile */
         char b[160];
         if (ok) snprintf(b, sizeof b, tr("De feed werkt: %d artikelen.", "The feed works: %d articles."), n);
         else if (n == 0) snprintf(b, sizeof b, "%s", tr("Geen nieuws gevonden op dit adres.", "No news found at this address."));
@@ -415,21 +421,37 @@ static void test_done(void) {
     if (g_pop) pop_show(ok ? 1 : 2);
     ep_result(n);
 }
+static int test_run(const char * url) {
+    snprintf(T.url, sizeof T.url, "%s", url);
+    T.state = 1; T.gen = g_gen;
+    pthread_t th;
+    if (pthread_create(&th, NULL, test_thread, NULL) != 0) {        /* say "failed" instead of "Testen..." for ever */
+        T.n = -1; snprintf(T.msg, sizeof T.msg, "%s", tr("De test start niet. Probeer het opnieuw.", "The test does not start. Try again."));
+        T.state = 2;
+        return 0;
+    }
+    pthread_detach(th);
+    return 1;
+}
 static void test_poll(lv_timer_t * t) {
     (void)t;
     if (T.state == 2) {
+        if (g_next[0] && g_next_gen == g_gen) {            /* the next one waited for this */
+            char u[300];
+            snprintf(u, sizeof u, "%s", g_next);
+            g_next[0] = 0;
+            if (test_run(u)) return;
+        }
         if (g_ttimer) { lv_timer_del(g_ttimer); g_ttimer = NULL; }
         test_done();
     }
 }
 static void test_start(const char * url) {
-    if (T.state == 1) return;                              /* one at a time (the fetch uses one buffer) */
-    snprintf(T.url, sizeof T.url, "%s", url);
-    T.state = 1; T.gen = 0;
-    g_gen++;
-    pthread_t th;
-    if (pthread_create(&th, NULL, test_thread, (void *)(intptr_t)g_gen) != 0) { T.state = 0; return; }
-    pthread_detach(th);
+    if (!(T.state == 1 && T.gen == g_gen && !strcmp(T.url, url))) {        /* else this address is being tested already */
+        g_gen++;
+        if (T.state == 1) { snprintf(g_next, sizeof g_next, "%s", url); g_next_gen = g_gen; }   /* one at a time (one buffer) */
+        else { g_next[0] = 0; test_run(url); }
+    }
     if (!g_ttimer) g_ttimer = lv_timer_create(test_poll, 200, NULL);
     if (ad_check) ui_form_check_set(ad_check, 0, UI_CHECK_WAIT, tr("Testen...", "Testing..."));
 }
@@ -658,9 +680,7 @@ static void kn_refresh(void) {
             if (added) { lv_obj_add_flag(kn_btn[t][r], LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(kn_ch[t][r], LV_OBJ_FLAG_HIDDEN); }
             else {
                 lv_obj_clear_flag(kn_btn[t][r], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(kn_ch[t][r], LV_OBJ_FLAG_HIDDEN);
-                int full = n >= FEEDS_MAX_SHOWN;
-                if (full) lv_obj_add_state(kn_btn[t][r], LV_STATE_DISABLED); else lv_obj_clear_state(kn_btn[t][r], LV_STATE_DISABLED);
-                lv_obj_set_style_opa(kn_btn[t][r], full ? LV_OPA_40 : LV_OPA_COVER, 0);
+                ui_form_button_usable(kn_btn[t][r], n < FEEDS_MAX_SHOWN);
             }
         }
 }
@@ -778,14 +798,9 @@ void open_news_known_modal(lv_event_t * e) {
 
 /* ---- Feed aanpassen: a popup with the address; Toepassen tests it first (nothing is applied that does not work) ---- */
 static lv_obj_t * ep_bd = NULL, * ep_ta = NULL, * ep_dot = NULL, * ep_stat = NULL, * ep_keep = NULL, * ep_apply = NULL;
-static int  ep_idx = 0;
+static int  ep_idx = 0, ep_gen = -1;     /* ep_gen: the test this popup asked for */
 static char ep_old[300];
 
-static void ep_btn_on(lv_obj_t * b, int on) {            /* a greyed button takes no tap */
-    if (!b) return;
-    if (on) lv_obj_clear_state(b, LV_STATE_DISABLED); else lv_obj_add_state(b, LV_STATE_DISABLED);
-    lv_obj_set_style_opa(b, on ? LV_OPA_COVER : LV_OPA_50, 0);
-}
 static void ep_status(int st, const char * text) {       /* st: 0 none, 1 testing (amber), 2 failed (red) */
     if (!ep_stat) return;
     uint32_t col = st == 1 ? UI_AMBER : UI_BAD;
@@ -811,25 +826,25 @@ static void ep_apply_url(const char * url) {
 }
 /* the answer of the test, for the popup (test_done() calls this) */
 static void ep_result(int n) {
-    if (!ep_bd) return;
-    char url[300];
-    trim_into(url, sizeof url, lv_textarea_get_text(ep_ta));
+    if (!ep_bd || T.gen != ep_gen) return;               /* a test of the add window that was still running */
+    const char * url = T.url;
     if (n > 0) {
         feed_t f[FEEDS_READ_MAX];
         int c = feeds_read(f, FEEDS_READ_MAX);
-        if (ep_idx >= 0 && ep_idx < c) { snprintf(f[ep_idx].url, sizeof f[ep_idx].url, "%s", url); if (!feeds_fit(f, c)) { ep_status(2, add_err_text(-3)); ep_btn_on(ep_apply, 1); return; } }
+        if (ep_idx >= 0 && ep_idx < c) { snprintf(f[ep_idx].url, sizeof f[ep_idx].url, "%s", url); if (!feeds_fit(f, c)) { ep_status(2, add_err_text(-3)); ui_form_button_usable(ep_apply, 1); return; } }
         ep_apply_url(url); ep_close(); return;
     }
     ep_status(2, n == 0 ? tr("Geen nieuws gevonden op dit adres.", "No news found at this address.") : T.msg);
-    ep_btn_on(ep_apply, 1);
+    ui_form_button_usable(ep_apply, 1);
 }
 static void on_ep_keep(lv_event_t * e) { (void)e; g_gen++; ep_close(); }      /* the old address stays; a test that runs is not wanted */
 static void on_ep_changed(lv_event_t * e) {
     (void)e;
     char url[300];
     trim_into(url, sizeof url, lv_textarea_get_text(ep_ta));
+    if (ep_gen == g_gen) g_gen++;                        /* another address: the answer of the test that runs is not wanted */
     ep_status(0, "");
-    ep_btn_on(ep_apply, T.state != 1 && strcmp(url, ep_old) != 0);
+    ui_form_button_usable(ep_apply, strcmp(url, ep_old) != 0);
 }
 static void on_ep_apply(lv_event_t * e) {
     (void)e;
@@ -842,16 +857,16 @@ static void on_ep_apply(lv_event_t * e) {
     for (int i = 0; i < n && !bad; i++) if (i != ep_idx && !strcmp(f[i].url, url)) bad = tr("Deze feed staat al in de lijst.", "This feed is already in the list.");
     if (bad) { ep_status(2, bad); return; }
     if (!strcmp(url, g_tested_url)) { ep_apply_url(url); ep_close(); return; }      /* tested in the add window: it works */
-    if (T.state == 1) { ep_status(2, tr("Er loopt nog een test. Probeer het zo opnieuw.", "A test is still running. Try again in a moment.")); return; }
-    ep_btn_on(ep_apply, 0);
+    ui_form_button_usable(ep_apply, 0);
     ep_status(1, tr("Testen...", "Testing..."));
     test_start(url);
+    ep_gen = g_gen;
 }
 void open_news_edit_modal(int idx) {
     feed_t f[FEEDS_READ_MAX];
     int n = feeds_read(f, FEEDS_READ_MAX);
     if (idx < 0 || idx >= n || ep_bd) return;
-    ep_idx = idx;
+    ep_idx = idx; ep_gen = -1;
     snprintf(ep_old, sizeof ep_old, "%s", f[idx].url);
     lv_obj_t * panel;
     ep_bd = ui_form_popup(cur_modal, tr("Feed aanpassen", "Edit feed"), 640, 262, &panel);
@@ -886,13 +901,13 @@ void open_news_edit_modal(int idx) {
     lv_obj_align(ep_keep, LV_ALIGN_BOTTOM_LEFT, SX(24), -SY(20));
     ep_apply = ui_form_button(panel, tr("Toepassen", "Apply"), 290, UI_FORM_BTN_DO, on_ep_apply, NULL);
     lv_obj_align(ep_apply, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20));
-    ep_btn_on(ep_apply, 0);                                  /* nothing changed yet */
+    ui_form_button_usable(ep_apply, 0);                                  /* nothing changed yet */
     if (ui_form_kb_hook) ui_form_kb_hook(panel);             /* the field opens the keyboard */
 #ifdef SIM
     if (getenv("SIM_NEWS_EDIT")) {                          /* 1 testing, 2 failed: an address that was changed */
         int st = atoi(getenv("SIM_NEWS_EDIT"));
         lv_textarea_set_text(ep_ta, "https://feeds.nos.nl/nosnieuwsalgemeen/rss");
-        ep_btn_on(ep_apply, st == 2);
+        ui_form_button_usable(ep_apply, st == 2);
         ep_status(st, st == 1 ? tr("Testen...", "Testing...") : tr("Geen nieuws gevonden op dit adres.", "No news found at this address."));
     }
 #endif
@@ -906,9 +921,12 @@ lv_obj_t * settings_news_sim_obj(int which) {
     case 0: return g_list;     case 1: return ad_url;     case 2: return ad_check;   case 3: return ad_known;
     case 4: return ad_btn[2];  case 5: return g_pop;      case 6: return ad_btn[1];  case 7: return g_tabs.bar;
     case 8: return ep_bd;      case 9: return ep_ta;      case 10: return ep_apply;  case 11: return ep_keep;   case 12: return ep_stat;
+    case 16: return g_pop_stat;
     case 13: return kn_btn[0][1];   case 14: return kn_btn[0][0];   case 15: return kn_ch[0][0];
     }
     return NULL;
 }
+void settings_news_sim_stop(void) { on_pop_stop(NULL); }
+int settings_news_sim_testing(void) { return T.state != 0; }
 void settings_news_sim_tab(int t) { ui_tabs_select(&g_tabs, t); }
 #endif

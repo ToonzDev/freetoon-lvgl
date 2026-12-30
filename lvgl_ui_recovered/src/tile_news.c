@@ -300,13 +300,6 @@ static void news_art_build(lv_obj_t * root) {
     lv_obj_align(news_art_qr, LV_ALIGN_BOTTOM_MID, 0, -gap);
 }
 
-/* A greyed button takes no tap; the others look as usual. */
-static void news_btn_on(lv_obj_t * b, int on) {
-    if (!b) return;
-    if (on) lv_obj_clear_state(b, LV_STATE_DISABLED); else lv_obj_add_state(b, LV_STATE_DISABLED);
-    lv_obj_set_style_opa(b, on ? LV_OPA_COVER : LV_OPA_40, 0);
-}
-
 static void news_art_fill(int i) {
     int n = news_count();
     if (!news_art || i < 0 || i >= n) return;
@@ -327,9 +320,9 @@ static void news_art_fill(int i) {
     ui_label_set_text(news_art_title, title);
     ui_label_set_text(news_art_body, body[0] ? body : tr("(geen samenvatting beschikbaar)", "(no summary available)"));
     lv_obj_scroll_to_y(news_card, 0, LV_ANIM_OFF);
-    news_btn_on(news_art_prev, i > 0);
-    news_btn_on(news_art_next, i < n - 1);
-    news_btn_on(news_art_qr, news_art_link[0] != 0);
+    ui_form_button_usable(news_art_prev, i > 0);
+    ui_form_button_usable(news_art_next, i < n - 1);
+    ui_form_button_usable(news_art_qr, news_art_link[0] != 0);
 }
 
 /* The QR popup: the link of the article as a QR code, so it opens on the phone. */

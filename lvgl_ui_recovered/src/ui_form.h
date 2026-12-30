@@ -222,6 +222,10 @@ lv_obj_t * ui_form_dialog(lv_obj_t * parent, const char * title, const char * bo
 lv_obj_t * ui_form_popup(lv_obj_t * parent, const char * title, int w, int h, lv_obj_t ** panel);
 void ui_form_popup_close(lv_obj_t * backdrop);
 
+/* A ui_form_button() that can or cannot be used now ("Vorige" on the first article): greyed, it takes no tap. In the light
+ * theme its text turns dark, as white on a faded button cannot be read. */
+void ui_form_button_usable(lv_obj_t * btn, int usable);
+
 /* A confirm dialog that explains choices: each of the n terms ("OpenTherm") stands at the left in the accent colour, its
  * text at the right wrapped under itself (a hanging indent); `closing` is a last paragraph under them (NULL: none).
  * Buttons as in ui_form_dialog(). 700 x 330 design px. Returns the backdrop (deleted with its parent). */

@@ -487,7 +487,7 @@ static int render_state_json(char * body, size_t sz) {
     /* ---- news ticker (title + link + body + feed index)
      * Body is the RSS <description> (HTML-stripped, up to ~900 chars). Without
      * it the article-card view shows "geen samenvatting beschikbaar" on the
-     * WASM slave. Each item adds up to ~1.5 KB, and NEWS_MAX_ITEMS allows 96,
+     * WASM slave. Each item adds up to ~1.5 KB, and NEWS_MAX_ITEMS allows 144,
      * which would overrun the 64 KB frame — so stop adding items while 16 KB
      * is still free for the sections that follow. */
     if (p < end) p += snprintf(p, end-p, "\"news\":[");

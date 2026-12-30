@@ -245,6 +245,18 @@ lv_obj_t * ui_form_button(lv_obj_t * parent, const char * text, int w, uint32_t 
     return btn;
 }
 
+void ui_form_button_usable(lv_obj_t * btn, int usable) {
+    if (!btn || !usable == !!lv_obj_has_state(btn, LV_STATE_DISABLED)) return;      /* as it is already */
+    const int light = settings.home_light_mode;
+    if (usable) lv_obj_clear_state(btn, LV_STATE_DISABLED); else lv_obj_add_state(btn, LV_STATE_DISABLED);
+    lv_obj_set_style_opa(btn, usable ? LV_OPA_COVER : light ? LV_OPA_50 : LV_OPA_40, 0);
+    lv_obj_set_style_color_filter_opa(btn, LV_OPA_TRANSP, LV_STATE_DISABLED);        /* not LVGL's own grey over it as well */
+    lv_obj_t * l = lv_obj_get_child(btn, 0);
+    if (!l || !lv_obj_check_type(l, &lv_label_class)) return;
+    uint32_t bg = lv_color_to32(lv_obj_get_style_bg_color(btn, 0)) & 0xffffff;
+    lv_obj_set_style_text_color(l, lv_color_hex(!usable && light ? THEME_TEXT_HI : theme_text_on(bg)), 0);
+}
+
 /* "This is the choice now": the standard button's shape, outlined in green, a check mark and the text in green, nothing to
  * press (STYLEGUIDE 9.2 rule 12). Stands where the other choices have a button ("Kies dit scherm", "Toon op tegel"). */
 lv_obj_t * ui_form_chosen(lv_obj_t * parent, const char * text, int w) {
@@ -1345,8 +1357,7 @@ void ui_form_slot_row_full(lv_obj_t * add_btn) {
         lv_obj_t * o = lv_obj_get_child(row, i);
         if (lv_obj_check_type(o, &lv_label_class)) lv_obj_set_style_text_color(o, lv_color_hex(UI_AMBER), 0);
     }
-    lv_obj_add_state(add_btn, LV_STATE_DISABLED);
-    lv_obj_set_style_opa(add_btn, LV_OPA_40, 0);
+    ui_form_button_usable(add_btn, 0);
 }
 
 /* ---- a colour choice: swatches, Automatisch and Geen ---- */

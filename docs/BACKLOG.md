@@ -1440,3 +1440,9 @@
 - Test: `formstest` (telegram_checks in `sim.c`).
 - **Still open**: the numbers fonts from 28 up have no accents (they show no names).
 - **Status**: done, in 1.0.51 (made by Hein-Jan).
+
+### 168. Nieuwslezer and the news screen on the styleguide
+- Made by Hein-Jan (pull request 163): the window with the tabs Feeds and Snelheid ticker, up to 12 feeds (was 8), a switch per feed, 33 known feeds in categories, a test before a feed is added; the news screen with a page per article and a QR code to read it on a phone. `scripts/check_news_feeds.py` checks the known feeds every week on GitHub.
+- Fixed in the merge: a test started right after "Stoppen" stayed on "Testen..."; a test of the add window could change the feed that was being edited; on a Toon where the news was off the feeds showed as on (they now show as off, `news_enabled` 0); a name stayed with its place in the list instead of its address, and came only after opening the window again; the list jumped to its top after a switch; an address with a & was refused; the text of greyed buttons could not be read in the light theme (`ui_form_button_usable()`); the layout check on GitHub (`ui_check.c` now leaves out a page that lies under another page).
+- Test: `formstest`.
+- **Status**: done, in 1.0.51 (made by Hein-Jan).

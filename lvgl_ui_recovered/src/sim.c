@@ -5232,7 +5232,7 @@ static int sim_formstest(const char * dir) {
         extern void open_news_add_modal(lv_event_t * e);
         snprintf(settings.news_rss_url, sizeof settings.news_rss_url,
                  "https://feeds.nos.nl/nosnieuwsalgemeen\nhttps://www.nu.nl/rss/Algemeen\n#https://feeds.feedburner.com/tweakers/nieuws");
-        settings.news_enabled = 0;
+        settings.news_enabled = 1;
         fo_open(open_news_modal);
         fo_layout("news, tab Feeds, three feeds");
         fo_check(lv_obj_get_child_cnt(settings_news_sim_obj(0)) == 3, "news: a row per feed", "news");
@@ -5245,6 +5245,38 @@ static int sim_formstest(const char * dir) {
         if (sw) { lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL); pump(10); }
         fo_check(!strchr(settings.news_rss_url, '#') && settings.news_enabled == 1, "news: the switch shows the feed, and news is on", "news");
         fo_check(lv_obj_get_child_cnt(settings_news_sim_obj(0)) == 3, "news: the list is built again with three rows", "news");
+        /* a Toon where the old "Nieuws" switch was off: no feed shows as on; the one switched on is on alone */
+        settings.news_enabled = 0;
+        fo_open(open_news_modal);
+        int on_n = 0; sw = NULL;
+        for (int r = 0; r < 3; r++) {
+            row = lv_obj_get_child(settings_news_sim_obj(0), r);
+            for (uint32_t i = 0; row && i < lv_obj_get_child_cnt(row); i++) {
+                lv_obj_t * c = lv_obj_get_child(row, i);
+                if (!lv_obj_check_type(c, &lv_switch_class)) continue;
+                on_n += lv_obj_has_state(c, LV_STATE_CHECKED) ? 1 : 0;
+                if (r == 1) sw = c;
+            }
+        }
+        fo_check(on_n == 0, "news was off: every feed shows as off", "news");
+        if (sw) { lv_obj_add_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL); pump(10); }
+        fo_check(settings.news_enabled == 1 && !strncmp(settings.news_rss_url, "#https://feeds.nos.nl/nosnieuwsalgemeen\nhttps://www.nu.nl/rss/Algemeen\n#https", 77),
+                 "news was off: the feed switched on is on alone", "news");
+        {   /* the name goes with the address, not with the place in the list */
+            extern void news_set_feed_name(int f, const char * name);
+            extern void news_set_feed_url(int f, const char * url);
+            news_set_feed_name(0, "NU.nl"); news_set_feed_url(0, "https://www.nu.nl/rss/Algemeen");
+            fo_open(open_news_modal);
+            const char * ab[2] = { "", "" };
+            for (int r = 0; r < 2; r++) {
+                row = lv_obj_get_child(settings_news_sim_obj(0), r);
+                for (uint32_t i = 0; row && i < lv_obj_get_child_cnt(row) && !ab[r][0]; i++)
+                    if (lv_obj_check_type(lv_obj_get_child(row, i), &lv_label_class)) ab[r] = lv_label_get_text(lv_obj_get_child(row, i));
+            }
+            const char * a = ab[0], * b = ab[1];
+            fo_check(!strcmp(a, "feeds.nos.nl") && !strcmp(b, "NU.nl"), "news: a feed not fetched shows its site, the other its own name", b);
+            news_set_feed_name(0, ""); news_set_feed_url(0, "");
+        }
         settings_news_sim_tab(1); pump(5);
         fo_layout("news, tab Snelheid ticker");
         settings.news_rss_url[0] = 0;
@@ -5252,8 +5284,16 @@ static int sim_formstest(const char * dir) {
             size_t used = strlen(settings.news_rss_url);
             snprintf(settings.news_rss_url + used, sizeof settings.news_rss_url - used, "%shttps://example.org/f%d.xml", i ? "\n" : "", i);
         }
+        settings.news_enabled = 1;
         fo_open(open_news_modal);
         fo_layout("news, tab Feeds, twelve feeds (the add row says why it has no button)");
+        lv_obj_scroll_to_y(settings_news_sim_obj(0), 4000, LV_ANIM_OFF);
+        lv_coord_t sy = lv_obj_get_scroll_y(settings_news_sim_obj(0));
+        row = lv_obj_get_child(settings_news_sim_obj(0), 11);
+        for (uint32_t i = 0; row && i < lv_obj_get_child_cnt(row); i++)
+            if (lv_obj_check_type(lv_obj_get_child(row, i), &lv_switch_class)) sw = lv_obj_get_child(row, i);
+        lv_obj_clear_state(sw, LV_STATE_CHECKED); lv_event_send(sw, LV_EVENT_VALUE_CHANGED, NULL); pump(10);
+        fo_check(sy > 0 && lv_obj_get_scroll_y(settings_news_sim_obj(0)) == sy, "news: the list stays where it was after a switch", "news");
         fo_check(lv_obj_get_child_cnt(settings_news_sim_obj(0)) == 12, "news: twelve feeds, twelve rows", "news");
         extern void open_news_known_modal(lv_event_t * e);
         fo_open(open_news_known_modal);
@@ -5297,7 +5337,35 @@ static int sim_formstest(const char * dir) {
         lv_event_send(settings_news_sim_obj(4), LV_EVENT_CLICKED, NULL); pump(10);
         fo_check(settings_news_sim_obj(5) != NULL, "news add: Toevoegen on an address not tested opens the test popup", "news");
         fo_layout("news add, test popup");
+        /* Stoppen, another address (with a & in it) and Toevoegen at once: the first test still runs, the second waits for it */
+        extern void settings_news_sim_stop(void);
+        settings_news_sim_stop(); pump(5);
+        lv_textarea_set_text(settings_news_sim_obj(1), "http://127.0.0.1:9/feed.xml?a=1&b=2");
+        lv_event_send(settings_news_sim_obj(4), LV_EVENT_CLICKED, NULL); pump(10);
+        fo_check(settings_news_sim_obj(5) != NULL, "news add: an address with a & is accepted", "news");
+        const char * st = "";
+        for (int i = 0; i < 900 && settings_news_sim_obj(16); i++) {
+            st = lv_label_get_text(settings_news_sim_obj(16));
+            if (strncmp(st, "Test", 4)) break;
+            usleep(20000); pump(2);
+        }
+        fo_check(!strcmp(st, tr("Niet gelukt", "Failed")), "news add: a test after Stoppen gives an answer", st);
         screen_settings_close_modals(); pump(20);
+        /* Test in the add window, close it, then edit a feed: the answer of that test is not for the edit popup */
+        fo_open(open_news_add_modal);
+        lv_textarea_set_text(settings_news_sim_obj(1), "http://127.0.0.1:9/other.xml");
+        lv_event_send(settings_news_sim_obj(6), LV_EVENT_CLICKED, NULL); pump(1);
+        screen_settings_close_modals(); pump(5);
+        {
+            extern void open_news_edit_modal(int idx);
+            extern int settings_news_sim_testing(void);
+            fo_open(open_news_modal);
+            open_news_edit_modal(0); pump(5);
+            for (int i = 0; i < 900 && settings_news_sim_testing(); i++) { usleep(20000); pump(2); }
+            pump(10);
+            fo_check(settings_news_sim_obj(8) && !lv_label_get_text(settings_news_sim_obj(12))[0], "news edit: the answer of another test does not come here", "news");
+            screen_settings_close_modals(); pump(20);
+        }
         snprintf(settings.news_rss_url, sizeof settings.news_rss_url, "https://feeds.nos.nl/nosnieuwsalgemeen\nhttps://www.nu.nl/rss/Algemeen");
         fo_open(open_news_modal);
         extern void open_news_edit_modal(int idx);
@@ -9037,7 +9105,9 @@ int main(int argc, char ** argv) {
                 "De coalitiepartijen hebben vanochtend een akkoord gesloten over de bouw van extra woningen. Volgens betrokkenen gaat het om een pakket van maatregelen voor sneller vergunningen verlenen en meer geld voor gemeentes.\n\n"
                 "Het kabinet wil de komende jaren duizenden woningen laten bouwen, vooral in en rond de grote steden. De Tweede Kamer bespreekt de plannen volgende week.\n\n"
                 "Bouwers en gemeentes reageren voorzichtig positief, maar vragen om duidelijke afspraken over stikstof en netaansluitingen.";
-            for (int f = 0; f < 3; f++) news_set_feed_name(f, fn[f]);
+            extern void news_set_feed_url(int f, const char * url);
+            static const char * const fu[3] = { "https://feeds.nos.nl/nosnieuwsalgemeen", "https://www.nu.nl/rss/Algemeen", "https://tweakers.net/feeds/mixed.xml" };
+            for (int f = 0; f < 3; f++) { news_set_feed_name(f, fn[f]); news_set_feed_url(f, fu[f]); }
             for (int i = 0; i < 9; i++) news_set_item_data(i, tt[i], "https://www.nos.nl/artikel/2540123-kabinet-bereikt-akkoord", body, i / 3);
             news_set_count(9);
         }

@@ -194,13 +194,13 @@ static void collect(lv_obj_t * o)
     }
 children:;
     uint32_t n = lv_obj_get_child_cnt(o), first = 0;
-    /* A dimmed full-screen layer that takes taps (a modal's backdrop) covers its earlier siblings: what is under it
-     * is not on show, so it cannot collide with the popup. */
+    /* A full-screen layer that takes taps, dimmed (a popup's backdrop) or opaque (a page on top of another page), covers
+     * its earlier siblings: what is under it is not on show, so it cannot collide with what is on top. */
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t * c = lv_obj_get_child(o, i);
         if (is_hidden(c) || !lv_obj_has_flag(c, LV_OBJ_FLAG_CLICKABLE)) continue;
         if (lv_obj_get_width(c) >= DISP_HOR * 95 / 100 && lv_obj_get_height(c) >= DISP_VER * 95 / 100 &&
-            lv_obj_get_style_bg_opa(c, 0) > LV_OPA_TRANSP && lv_obj_get_style_bg_opa(c, 0) < LV_OPA_COVER) first = i;
+            lv_obj_get_style_bg_opa(c, 0) > LV_OPA_TRANSP) first = i;
     }
     for (uint32_t i = first; i < n; i++) collect(lv_obj_get_child(o, i));
 }

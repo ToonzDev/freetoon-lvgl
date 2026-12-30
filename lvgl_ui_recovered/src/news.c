@@ -84,6 +84,7 @@ static void strip_html(char * s) {
 static news_item_t     g_items[NEWS_MAX_ITEMS];
 static int             g_count = 0;
 static char            g_feeds[NEWS_MAX_FEEDS][64];  /* feed display names */
+static char            g_furl[NEWS_MAX_FEEDS][300];  /* and the address each came from */
 static int             g_feed_n = 0;
 static int             g_seq = 0;
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -93,6 +94,7 @@ static time_t g_last_update = 0;   /* when the feeds were last committed (0 = no
  * once all enabled feeds have been fetched and parsed. */
 static news_item_t     s_items[NEWS_MAX_ITEMS];
 static char            s_feeds[NEWS_MAX_FEEDS][64];
+static char            s_furl[NEWS_MAX_FEEDS][300];
 static int             s_feed_n = 0;
 
 static int url_ok(const char * raw) {
@@ -334,7 +336,12 @@ static void * fetch_thread(void * arg) {
                     char fname[64];
                     feed_title(buf, got, fname, sizeof fname);
                     if (!fname[0]) url_host(u, fname, sizeof fname);
+                    int before = total ? s_feed_n : 0;
                     total = parse_feed_staged(buf, got, total, fname, per_feed);
+                    if (s_feed_n > before) {             /* it gave articles, so it has a place: remember the address */
+                        snprintf(s_furl[s_feed_n - 1], sizeof s_furl[0], "%s", u);
+                        s_furl[s_feed_n - 1][strcspn(s_furl[s_feed_n - 1], " \t\r")] = 0;
+                    }
                     did = 1;
                 }
             }
@@ -342,6 +349,7 @@ static void * fetch_thread(void * arg) {
                 pthread_mutex_lock(&g_mtx);
                 memcpy(g_items, s_items, (size_t)total * sizeof(news_item_t));
                 memcpy(g_feeds, s_feeds, sizeof(g_feeds));
+                memcpy(g_furl, s_furl, sizeof(g_furl));
                 g_count  = total;
                 g_feed_n = s_feed_n;
                 g_seq++;
@@ -490,6 +498,23 @@ void news_set_feed_name(int f, const char * name) {
     snprintf(g_feeds[f], sizeof g_feeds[f], "%s", name ? name : "");
     if (f >= g_feed_n) g_feed_n = f + 1;
     pthread_mutex_unlock(&g_mtx);
+}
+
+void news_set_feed_url(int f, const char * url) {
+    if (f < 0 || f >= NEWS_MAX_FEEDS) return;
+    pthread_mutex_lock(&g_mtx);
+    snprintf(g_furl[f], sizeof g_furl[f], "%s", url ? url : "");
+    pthread_mutex_unlock(&g_mtx);
+}
+
+/* By address, not by place in the list: the list in Settings changes before the next fetch does. */
+int news_name_of_url(const char * url, char * name, size_t nsz) {
+    int rc = -1;
+    pthread_mutex_lock(&g_mtx);
+    for (int f = 0; f < g_feed_n; f++)
+        if (!strcmp(g_furl[f], url)) { snprintf(name, nsz, "%s", g_feeds[f]); rc = name[0] ? 0 : -1; break; }
+    pthread_mutex_unlock(&g_mtx);
+    return rc;
 }
 
 int news_feed_count(void) {

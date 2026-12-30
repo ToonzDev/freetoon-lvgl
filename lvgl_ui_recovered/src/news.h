@@ -37,6 +37,8 @@ void news_set_item_data(int i, const char * title, const char * link,
 
 /* Per-feed grouping for the detailed reader. */
 void news_set_feed_name(int f, const char * name);   /* set the display name of feed f */
+void news_set_feed_url(int f, const char * url);      /* and its address (the sim) */
+int  news_name_of_url(const char * url, char * name, size_t nsz); /* the name the feed at this address gave itself; 0 = found */
 int  news_feed_count(void);                          /* number of distinct feeds */
 int  news_feed_name(int f, char * name, size_t nsz); /* feed f's channel title */
 int  news_item_feed(int i);                          /* feed index of item i, or -1 */
