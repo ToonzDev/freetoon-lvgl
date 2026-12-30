@@ -333,15 +333,11 @@ void on_uimode_confirm_yes(lv_event_t * e) {
         if (sim_no_restart) { sim_restarts++; uimode_confirm_dismiss(); return; }
     }
 #endif
-    if (b_uimode_no)    lv_obj_add_flag(b_uimode_no, LV_OBJ_FLAG_HIDDEN);
-    if (b_uimode_yes)   lv_obj_add_flag(b_uimode_yes, LV_OBJ_FLAG_HIDDEN);
-    if (sw_uimode_dbg)  lv_obj_add_flag(sw_uimode_dbg, LV_OBJ_FLAG_HIDDEN);
-    if (lbl_uimode_dbg) lv_obj_add_flag(lbl_uimode_dbg, LV_OBJ_FLAG_HIDDEN);
-    if (lbl_uimode_body) {
-        lv_label_set_text(lbl_uimode_body, tr("Bezig met overschakelen naar qt-gui...\nEven geduld.",
-                                              "Switching to qt-gui...\nPlease wait."));
-        lv_obj_set_style_text_color(lbl_uimode_body, lv_color_hex(0xffcc66), 0);
-    }
+    /* The question closed itself on the tap; the work below blocks the screen, so say so first. */
+    ui_form_dialog(cur_modal, tr("Naar de Originele Toon", "Switching to the Original Toon"),
+                   tr("Bezig met overschakelen...\nDit kan enkele minuten duren.",
+                      "Switching...\nThis can take a few minutes."),
+                   NULL, tr("Sluiten", "Close"), UI_FORM_BTN_SEC, NULL, NULL);
     lv_refr_now(NULL);
 
     qtlog_apply(g_qtgui_debug);          /* enable/disable stock-UI logging for this boot */
@@ -390,9 +386,46 @@ static void on_uimode_confirm_no(lv_event_t * e) {
     uimode_confirm_dismiss();
 }
 
+/* The question before leaving FreeToon for the Original Toon (STYLEGUIDE 9.5: terms at the left, text at the
+ * right; "stay" says which style stays, the orange button restarts something). The log switch is a row under the
+ * terms, so the card is higher than the standard 330. */
+static void uimode_qt_question(void) {
+    const char * terms[4] = { tr("Wat stopt", "What stops"), tr("Adapters", "Adapters"),
+                              tr("Duur", "Duration"), tr("Terugkomen", "Coming back") };
+    const char * tx[4] = {
+        tr("FreeToon sluit af. De Originele Toon neemt het scherm over.",
+           "FreeToon closes. The Original Toon takes over the screen."),
+        tr("FreeToon geeft de meteradapter en keteladapter terug aan de Originele Toon.",
+           "FreeToon hands the meter adapter and boiler adapter back to the Original Toon."),
+        tr("Dit kan enkele minuten duren.", "This can take a few minutes."),
+        tr("Kies bij het opstarten Tegel-stijl of Oude Toon-stijl in het keuzescherm. Of houd 10 seconden "
+           "rechtsboven ingedrukt.",
+           "At start-up, pick Tile style or Old Toon style on the choice screen. Or hold the top right for "
+           "10 seconds.") };
+    const char * stay = settings.home_theme == 1 ? tr("Blijf bij Oude Toon-stijl", "Stay with old Toon style")
+                                                 : tr("Blijf bij Tegel-stijl", "Stay with Tile style");
+    lv_obj_t * bd = ui_form_dialog_terms(cur_modal, tr("Naar de Originele Toon?", "Switch to the Original Toon?"),
+                                         terms, tx, 4, NULL, stay, tr("Naar Originele Toon", "To Original Toon"),
+                                         UI_FORM_BTN_RESTART, on_uimode_confirm_yes, NULL);
+    lv_obj_t * dlg = lv_obj_get_child(bd, 0);
+    lv_obj_set_size(dlg, SX(700), SY(440));
+    lv_obj_center(dlg);
+    g_qtgui_debug = qtlog_enabled();
+    lv_obj_t * dl = lv_label_create(dlg);
+    lv_obj_set_style_text_font(dl, SF(16), 0);
+    lv_obj_set_style_text_color(dl, lv_color_hex(THEME_TEXT_HI), 0);
+    lv_label_set_text(dl, tr("Logboek bewaren (voor ontwikkelaars)", "Keep a log (for developers)"));
+    lv_obj_align(dl, LV_ALIGN_BOTTOM_LEFT, SX(24), -SY(20 + UI_FORM_BTN_H + 18));
+    lv_obj_t * sw = lv_switch_create(dlg);
+    lv_obj_set_size(sw, SX(64), SY(30));
+    lv_obj_align(sw, LV_ALIGN_BOTTOM_RIGHT, -SX(24), -SY(20 + UI_FORM_BTN_H + 14));
+    if (g_qtgui_debug) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, on_qtgui_debug_toggle, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
 void uimode_dialog_open(int kind) {
     g_uimode_kind = kind;
-    int qt = kind == UIM_QTGUI;      /* only qt-gui has the logging switch */
+    if (kind == UIM_QTGUI) { uimode_qt_question(); return; }
     /* Layered modal — same shape as the boiler-type confirm dialog so the
      * UX matches. Red border + warning tone since flipping out of
      * freetoon mid-session is disruptive. */
@@ -442,40 +475,7 @@ void uimode_dialog_open(int kind) {
            "FreeToon fetches ReToon's installer and installs the newest ReToon (the first "
            "time this takes a few minutes). Then the Toon restarts and FreeToon starts on "
            "ReToon. Do not unplug the Toon meanwhile."));
-    else lv_label_set_text(lbl_uimode_body,
-        tr("FreeToon sluit af en de Originele Toon neemt het "
-           "daarna over. Onze hulpbruggen (p1bridge, "
-           "quby_bridge) gaan inactief zodat de standaard meteradapter / "
-           "keteladapter de leiding houden. Om terug te komen, kies de "
-           "Tegel-stijl of Oude Toon-stijl in het keuzescherm (of houd rechtsboven 10 s "
-           "ingedrukt tijdens het opstarten van qt-gui).",
-           "FreeToon will exit and the Original Toon takes "
-           "over afterwards. Our companion bridges (p1bridge, "
-           "quby_bridge) go idle so stock meteradapter / keteladapter "
-           "remain in charge. To come back, tap Tile style or Old Toon style in "
-           "the choice screen (or hold the touch top-right for 10 s during "
-           "the qt-gui boot)."));
     lv_obj_align(lbl_uimode_body, LV_ALIGN_TOP_LEFT, 0, SY(56));
-
-    /* Developer aid: capture stock qt-gui output to /var/log/qt for this boot.
-     * Persists via /mnt/data/qtlog (read by ui_launcher.sh), so it isn't wiped
-     * by a freetoon update. Off by default. */
-    g_qtgui_debug = qtlog_enabled();
-    lbl_uimode_dbg = lv_label_create(dlg);
-    lv_obj_set_style_text_font(lbl_uimode_dbg, SF(18), 0);
-    lv_obj_set_style_text_color(lbl_uimode_dbg, lv_color_hex(0xffcc66), 0);
-    lv_label_set_text(lbl_uimode_dbg, tr("qt-gui debug-logging (/var/log/qt)",
-                                         "qt-gui debug logging (/var/log/qt)"));
-    lv_obj_align(lbl_uimode_dbg, LV_ALIGN_BOTTOM_LEFT, 0, SY(-84));
-    sw_uimode_dbg = lv_switch_create(dlg);
-    lv_obj_set_size(sw_uimode_dbg, SX(84), SY(42));
-    lv_obj_align(sw_uimode_dbg, LV_ALIGN_BOTTOM_RIGHT, 0, SY(-80));
-    if (g_qtgui_debug) lv_obj_add_state(sw_uimode_dbg, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw_uimode_dbg, on_qtgui_debug_toggle, LV_EVENT_VALUE_CHANGED, NULL);
-    if (!qt) {                      /* qt-gui logging means nothing for ReToon */
-        lv_obj_add_flag(lbl_uimode_dbg, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(sw_uimode_dbg, LV_OBJ_FLAG_HIDDEN);
-    }
 
     b_uimode_no = lv_btn_create(dlg);
     lv_obj_set_size(b_uimode_no, SX(220), SY(64));
@@ -491,12 +491,11 @@ void uimode_dialog_open(int kind) {
     b_uimode_yes = lv_btn_create(dlg);
     lv_obj_set_size(b_uimode_yes, SX(300), SY(64));
     lv_obj_align(b_uimode_yes, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-    lv_obj_set_style_bg_color(b_uimode_yes, lv_color_hex(qt ? 0xcc5544 : 0x2a6a9a), 0);
+    lv_obj_set_style_bg_color(b_uimode_yes, lv_color_hex(0x2a6a9a), 0);
     lv_obj_set_style_radius(b_uimode_yes, 12, 0);
     lv_obj_add_event_cb(b_uimode_yes, on_uimode_confirm_yes, LV_EVENT_CLICKED, NULL);
     lv_obj_t * b_yes_l = lv_label_create(b_uimode_yes);
-    lv_label_set_text(b_yes_l, qt ? tr("Naar qt-gui", "Switch to qt-gui")
-                             : kind == UIM_TO_RETOON ? tr("Installeren", "Install") : tr("Naar ReToon", "To ReToon"));
+    lv_label_set_text(b_yes_l, kind == UIM_TO_RETOON ? tr("Installeren", "Install") : tr("Naar ReToon", "To ReToon"));
     lv_obj_set_style_text_font(b_yes_l, SF(22), 0);
     lv_obj_center(b_yes_l);
     ui_page_raise_header(cur_modal);    /* the X of the window still closes it (STYLEGUIDE "The X always closes") */

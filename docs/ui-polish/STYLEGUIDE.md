@@ -427,6 +427,8 @@ button at the left and the "go" button at the right.
 
 **Herstarten window** (29 Dec 2026, was a text popup with three buttons). Two cards with a blue number: 1 "Scherm herstarten" (FreeToon, about 10 seconds, green button) and 2 "Toon herstarten..." (the whole Toon, a few minutes, red button, with "..." because a question follows). Each card says what it does and when it helps. On ReToon (`platform_is_retoon()`) card 2 adds what starts afterwards. "Niet herstarten" sits bottom right in the helper colour. Never call it "UI": the user does not know the word.
 
+**Naar de Originele Toon?** (30 Dec 2026, was a red popup of its own). `ui_form_dialog_terms` with four terms (Wat stopt, Adapters, Duur, Terugkomen), the card 440 design px high for the row "Logboek bewaren (voor ontwikkelaars)" with its switch above the buttons. The "stay" button names the style that stays ("Blijf bij Tegel-stijl" / "Blijf bij Oude Toon-stijl"); the "go" button is orange ("Naar Originele Toon") because it restarts something. No "qt-gui" or bridge names in the text. After the tap a busy popup says it can take a few minutes.
+
 **A popup without a choice** (24 Dec 2026) has one button, "Sluiten" (or what it does, "Klaar", "Begrepen"), at the
 bottom right, in the helper colour; the left stays empty. Also while something runs in it ("Grafiek aansluiten"): the
 work goes on after Sluiten.
