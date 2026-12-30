@@ -1499,6 +1499,10 @@
   - `gasUsage.value` of the Toon API gave the day total where there is no rate (a client Toon): now null.
 - **Found on the way**: "Koppeling wissen" never worked (also in 1.0.0): the `--reset` of Matterbridge says "done" but leaves the pairing on disk. The app now deletes it itself.
 - **Tested on .16**: installed, removed, installed again, ToonStore version repaired, paired with a test controller (matter.js) that read the temperature and the power, pairing removed.
-- **Not tested**: the original firmware, Apple Home / Google Home, setting a temperature.
+- **App 1.1.1** (2026-12-30, found by the test on the original firmware):
+  - after a restart the bridge could keep stopping: "Storage is locked by another process". The lock file of before the restart held a process number that now belonged to `hcb_comm`. Can happen after any restart or power cut; the start script removes such a lock;
+  - the figures come from FreeToon first, from the original firmware (port 80) only when FreeToon has not answered for a minute. Port 80 gave 0 W and the wrong target on a client Toon, and would do so for power from a HomeWizard or Home Assistant.
+- **Tested on .16 with the original firmware**: inittab row made 90 s after the start, bridge starts by itself, the pairing made on ReToon still works, 325 MB of memory left without swap, figures as on the screen.
+- **Not tested**: Apple Home / Google Home, setting a temperature.
 - Test: `install_sums_test.sh` (uninstall.sh), `make test` in the app.
 - **Status**: built, for 1.0.53. Publish the app together with that release.
