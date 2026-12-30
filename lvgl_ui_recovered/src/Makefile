@@ -743,7 +743,7 @@ test-preset-temps:
 test-humidity:
 	@mkdir -p ../build-test
 	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
-	    -o ../build-test/humidity_test ../tests/humidity_test.c sensors.c
+	    -Dfopen=fopen_test -D_GNU_SOURCE -o ../build-test/humidity_test ../tests/humidity_test.c sensors.c -lm
 	../build-test/humidity_test
 
 # waterpress.h: the water pressure at rest, for the Ketel page.

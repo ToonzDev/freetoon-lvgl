@@ -17,19 +17,25 @@
  */
 
 /* Humidity comes from several places at once on stock firmware, and they do not
- * agree: hdrv_sensory reports each of its two chips (inside the warm Toon, so
- * about 10 points too low) and its own estimate for the room
- * (temperatureHumidityAmbient). The best one that still reports is used; taking
- * them all made the number jump up and down (user report, 2026-12-30). */
+ * agree. hdrv_sensory reports its two chips, both inside the warm Toon, so both
+ * too low (.16: 45 % and 36 %, 56 % in the room); happ_thermstat passes on the
+ * first one. The best source that still reports is used; taking them all made
+ * the number jump up and down (user report, 2026-12-30). */
 enum { HUM_OUTSIDE,      /* MQTT input: only for a Toon without a value */
-       HUM_CHIP,         /* one chip, or a device we do not know */
+       HUM_CHIP,         /* a chip as it is */
        HUM_THERMOSTAT,   /* happ_thermstat's thermostatInfo */
-       HUM_ROOM };       /* the estimate for the room: hdrv_sensory's, ReToon's */
+       HUM_ROOM };       /* for the room's temperature: from the first chip, or ReToon's */
 #define HUM_GONE_S 600   /* a better source counts until it has been silent this long */
 /* Relative humidity in %; values outside 0 < v <= 100 are ignored. */
 void sensors_humidity(float pct, int rank, const char * src);
-/* The rank of a HumiditySensor notify, by the uuid of the device that sent it */
-int  sensors_humidity_rank(const char * uuid);
+/* A TemperatureSensor / HumiditySensor notify of the device with this uuid. The
+ * humidity of hdrv_sensory's first chip (temperatureHumidityPrimary) is restated
+ * for the room temperature on the screen, as ReToon does. */
+void sensors_chip_temp(const char * uuid, float t);
+void sensors_chip_humidity(const char * uuid, float pct);
+/* The same amount of water in air of t_room instead of t_chip: its relative
+ * humidity in %, or 0 when the temperatures cannot be right. */
+float sensors_restate_humidity(float pct, float t_chip, float t_room);
 /* The uuid of the first <device> with this <type> in a config_*.xml. 0 = found. */
 int  sensors_device_uuid(const char * xml, const char * type, char * out, int n);
 /* eCO2 in ppm and TVOC in ppb; a value < 0 is "not in this reading". */

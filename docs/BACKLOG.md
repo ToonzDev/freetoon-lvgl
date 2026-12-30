@@ -1509,7 +1509,8 @@
 
 ### 175. Humidity jumps between two values (stock firmware)
 - **Reported** (2026-12-30, forum user on 1.0.52): the humidity "keeps dancing between 2 values".
-- **Cause**: Eneco's `hdrv_sensory` reports humidity for three devices: two chips inside the warm Toon (`temperatureHumidityPrimary`, `temperatureHumidityCompensation`) and its own estimate for the room (`temperatureHumidityAmbient`). FreeToon subscribed to all of them, and also reads happ_thermstat's value; the last one to report was shown. A chip reads too low, as it is warmer than the room. Not on ReToon: one source there.
-- **Fix**: `sensors.c` ranks the sources. The room estimate wins, then the thermostat, then a chip, then the MQTT input; a lower one is only used when the better ones have been silent for 10 minutes. The device is found in `config_hdrv_sensory.xml`. The log names each source once, with its value.
-- **Test**: `make test-humidity`.
-- **Status**: built, for 1.0.53. To check on .16 with the original firmware.
+- **Cause**: Eneco's `hdrv_sensory` reports the humidity of its two chips (`temperatureHumidityPrimary`, `temperatureHumidityCompensation`), and FreeToon showed whichever came last. Measured on .16 with the original firmware: 45 % and 36 %, each every 5 to 10 seconds. Its third device, `temperatureHumidityAmbient` (the estimate for the room), reports only a temperature. happ_thermstat, and so Eneco's own tile, passes on the first chip's 45 %. Not on ReToon: one source there.
+- **Fix** (`sensors.c`): the first chip's humidity, restated for the room temperature on the screen, as ReToon does: the chip is warmer than the room (24.9 against 20.4 C), so its own figure is too low. The other sources are ranked and only used when a better one has been silent for 10 minutes: happ_thermstat, a chip as it is, the MQTT input.
+- **For the release notes**: on the original firmware the humidity is now about 10 points higher than on Eneco's own screen.
+- **Tested**: `make test-humidity`; the code with the live messages on .16 (original firmware): a steady 58 %. Not on a master Toon's screen with the original firmware: .16 is a client and shows the master's value.
+- **Status**: built, for 1.0.53.

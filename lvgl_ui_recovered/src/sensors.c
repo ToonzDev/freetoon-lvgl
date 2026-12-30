@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <math.h>
 
 /* Log each source the first time it delivers (several take turns, e.g.
  * humidity from a notify, a dataset and an HTTP poll). Sources are string
@@ -58,24 +59,56 @@ int sensors_device_uuid(const char * xml, const char * type, char * out, int n) 
     return 0;
 }
 
-int sensors_humidity_rank(const char * uuid) {
-    static char room[64];
+/* 1 = this uuid is hdrv_sensory's first chip, the one away from the electronics */
+static int is_primary(const char * uuid) {
+    static char prim[64];
     static int tries;
-    if (!room[0] && tries < 20) {            /* the file is written at Eneco's first start */
+    if (!prim[0] && tries < 20) {            /* the file is written at Eneco's first start */
         static const char * const paths[] = { "/qmf/config/config_hdrv_sensory.xml",
                                               "/mnt/data/qmf/config/config_hdrv_sensory.xml" };
         tries++;
-        for (int i = 0; i < 2 && !room[0]; i++) {
+        for (int i = 0; i < 2 && !prim[0]; i++) {
             static char xml[16384];
             FILE * f = fopen(paths[i], "r");
             if (!f) continue;
             size_t n = fread(xml, 1, sizeof xml - 1, f);
             fclose(f);
             xml[n] = 0;
-            sensors_device_uuid(xml, "temperatureHumidityAmbient", room, sizeof room);
+            sensors_device_uuid(xml, "temperatureHumidityPrimary", prim, sizeof prim);
         }
     }
-    return room[0] && uuid && strcmp(uuid, room) == 0 ? HUM_ROOM : HUM_CHIP;
+    return prim[0] && uuid && strcmp(uuid, prim) == 0;
+}
+
+/* Saturation vapour pressure in hPa (Magnus) */
+static float svp(float t) { return 6.112f * expf(17.62f * t / (243.12f + t)); }
+
+float sensors_restate_humidity(float pct, float t_chip, float t_room) {
+    if (!(t_room > 0.0f && t_room < 50.0f) || !(t_chip > 0.0f && t_chip < 70.0f)) return 0.0f;
+    if (t_chip - t_room > 15.0f || t_chip - t_room < -5.0f) return 0.0f;
+    float h = pct * svp(t_chip) / svp(t_room);
+    return h > 100.0f ? 100.0f : h;
+}
+
+static float g_chip_t;                       /* the first chip's temperature, 0 = not yet */
+
+void sensors_chip_temp(const char * uuid, float t) {
+    if (is_primary(uuid)) g_chip_t = t;
+}
+
+void sensors_chip_humidity(const char * uuid, float pct) {
+    if (!is_primary(uuid)) { sensors_humidity(pct, HUM_CHIP, "HumiditySensor (other chip)"); return; }
+    sensors_humidity(pct, HUM_CHIP, "HumiditySensor (first chip)");
+    if (!(pct > 0.0f && pct <= 100.0f)) return;
+    float h = sensors_restate_humidity(pct, g_chip_t, toon_state.indoor_temp);
+    if (h <= 0.0f) return;
+    /* a new reading every 5 to 10 seconds: smoothed, so the whole % does not flicker */
+    static float avg;
+    static long at;
+    long now = mono_s() + 1;
+    avg = at && now - at < HUM_GONE_S ? avg + (h - avg) * 0.15f : h;
+    at = now;
+    sensors_humidity(avg, HUM_ROOM, "first chip, for the room temperature");
 }
 
 void sensors_air(int eco2, int tvoc, const char * src) {

@@ -521,6 +521,7 @@ static void handle_notify(const char* xml) {
              * (e.g. ambient display sensor running warm from internal SoC/screen heat).
              * Calibrated room temperature is published exclusively by happ_thermstat
              * via ThermostatInfo and the thermostatInfo dataset. Do NOT assign indoor_temp here. */
+            sensors_chip_temp(src_uuid, v);       /* only for the humidity */
             if (strcmp(src_uuid, UUID_BOILER) == 0 || strstr(src_uuid, "boiler")) {
                 toon_state.boiler_temp = v;
                 toon_state.msg_count++;
@@ -529,8 +530,7 @@ static void handle_notify(const char* xml) {
     } else if (strcmp(tail, "HumiditySensor") == 0) {
         float v;
         if (elem_text_float(xml, "CurrentHumidity", &v)) {
-            int rank = sensors_humidity_rank(src_uuid);
-            sensors_humidity(v, rank, rank == HUM_ROOM ? "HumiditySensor (room)" : "HumiditySensor (chip)");
+            sensors_chip_humidity(src_uuid, v);
         }
     } else if (strcmp(tail, "vocSensor") == 0) {
         float v;

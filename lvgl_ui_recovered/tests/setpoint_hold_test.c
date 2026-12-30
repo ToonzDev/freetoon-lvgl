@@ -14,7 +14,8 @@ void boxtalk_unlock(void) {}
 void boxtalk_set_water_pressure_live(float bar) { (void)bar; }
 void canonical_state_notify(uint32_t mask) { (void)mask; }
 void sensors_humidity(float pct, int rank, const char * src) { (void)pct; (void)rank; (void)src; }
-int sensors_humidity_rank(const char * uuid) { (void)uuid; return 0; }
+void sensors_chip_temp(const char * uuid, float t) { (void)uuid; (void)t; }
+void sensors_chip_humidity(const char * uuid, float pct) { (void)uuid; (void)pct; }
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
