@@ -15,7 +15,11 @@ int fake_usleep(unsigned us) { g_slept += (int)(us / 1000); return 0; }
 /* ---- the house ---- */
 static int H_sun, H_water, H_fail, H_no_gas, H_first, H_gap0, H_gap1, H_new_meter, H_no_temp, H_busy;
 static int wave(int day, int mod) { return (day * 7919 % 101) * mod / 101; }            /* the same every run */
+static int H_frost;                                                                     /* a made-up November with frost */
 static int temp_of(int day) {                                                           /* 0.1 degrees */
+    static const short nov[30] = { 90, 100, 80, 70, 60, 50, 40, 60, 70, 50, 40, 50, 60, 50, 40, 60, 80, 90, 70, 50, 30, 20, 10, 0, -10, -20, -30, 0, 20, 40 };
+    int n = day - dd_day(2026, 11, 1);
+    if (H_frost && n >= 0 && n < 30) return nov[n];
     double y = cos((day - dd_day(2026, 1, 20)) / 365.25 * 2 * 3.14159265);
     return (int)(110 - 75 * y) + wave(day, 60) - 30 - (day >= dd_day(2026, 7, 1) ? 10 : 0);
 }
@@ -202,6 +206,19 @@ int main(void) {
     CHECK(fabs(r1 - r0 - g) < 0.01, "readings %f, days %f", r1 - r0, g);
     HAS(h, "<th>1 november</th><th>1 december</th>");
     free(h);
+
+    /* frost: 0 degrees is a line of its own, and it is told where */
+    house();
+    H_frost = 1;
+    h = get(NULL, "vorst");
+    HAS(h, "class=\"gr ze\"");
+    HAS(h, ">0&deg;</text>");
+    HAS(h, ">-10&deg;</text>");
+    HAS(h, ">10&deg;</text>");
+    HAS(h, "<title>27 november: -3,0&deg;</title>");
+    HAS(h, "gemiddeld <b>4,4&deg;</b> buiten");
+    free(h);
+    H_frost = 0;
 
     /* everything: solar panels, delivered back, water */
     house();

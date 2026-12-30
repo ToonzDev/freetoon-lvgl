@@ -282,17 +282,27 @@ static void chart_temp(sb_t * b, const mon_t * m, const dd_temps_t * t, int h) {
         if (v < lo) lo = v;
         if (v > hi) hi = v;
     }
-    lo = (int)floor(lo / 50.0) * 50;                            /* steps of 5 degrees */
-    hi = -(int)floor(-hi / 50.0) * 50;
-    if (hi == lo) hi += 50;
+    /* a line every 5 degrees, every 10 when it differs more; so 0 is one of them, and it is darker */
+    int step = 50;
+    if (floor(hi / 50.0) - floor(lo / 50.0) >= 3) step = 100;
+    lo = (int)floor(lo / (double)step) * step;
+    hi = -(int)floor(-hi / (double)step) * step;
+    if (hi == lo) hi += step;
     put(b, "<svg viewBox=\"0 0 %d %d\" role=\"img\">", CW, h + 12);
-    for (int g = 0; g < 2; g++)
-        put(b, "<line x1=\"%d\" x2=\"%d\" y1=\"%d\" y2=\"%d\" class=\"gr\"/><text x=\"%d\" y=\"%d\" class=\"ax\" text-anchor=\"end\">%d&deg;</text>",
-            CL, CW, 6 + h * g, 6 + h * g, CL - 6, 10 + h * g, (g ? lo : hi) / 10);
+    for (int g = lo; g <= hi; g += step) {
+        double y = 6 + h * (double)(hi - g) / (hi - lo);
+        put(b, "<line x1=\"%d\" x2=\"%d\" y1=\"%.1f\" y2=\"%.1f\" class=\"%s\"/><text x=\"%d\" y=\"%.1f\" class=\"ax\" text-anchor=\"end\">%d&deg;</text>",
+            CL, CW, y, y, g ? "gr" : "gr ze", CL - 6, y + 4, g / 10);
+    }
     put(b, "<polyline fill=\"none\" stroke=\"%s\" stroke-width=\"2\" stroke-linejoin=\"round\" points=\"", COL_TEMP);
     for (int k = 0; k < m->cnt; k++)
         put(b, "%.1f,%.1f ", day_x(m, k), 6 + h * (double)(hi - t->t[m->first + k - t->first]) / (hi - lo));
-    put(b, "\"/></svg>");
+    put(b, "\"/>");
+    double slot = (double)(CW - CL - 4) / m->days;              /* point at a day: its temperature */
+    for (int k = 0; k < m->cnt; k++)
+        put(b, "<rect x=\"%.1f\" y=\"0\" width=\"%.1f\" height=\"%d\" fill=\"transparent\"><title>%d %s: %s&deg;</title></rect>",
+            day_x(m, k) - slot / 2, slot, h + 12, k + 1, month_name(m->month), num(t->t[m->first + k - t->first] / 10.0, 1).s);
+    put(b, "</svg>");
 }
 
 /* One line of the table: this month, the month before and the difference, last year and the difference. */
@@ -407,7 +417,7 @@ static void page(sb_t * b, const mon_t * m, const hist_pt_t * const * r, const i
            "th{color:#64748b;font-size:12.5px;vertical-align:bottom}td:first-child,th:first-child{text-align:left;padding-left:0}td.p{color:#64748b;text-align:left;width:46px;font-size:12.5px}"
            "tr.b td{font-weight:600}.l td{text-align:left}.l td:first-child{color:#64748b;width:150px;vertical-align:top}"
            ".key{color:#475569;font-size:12.5px;margin:0 0 2px}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 5px 0 0}.key span{margin-right:16px}"
-           "svg{display:block;width:100%%;height:auto}.ax{font-size:11px;fill:#64748b}.gr{stroke:#e2e8f0;stroke-width:1}.note{color:#64748b;font-size:12px;margin:6px 0 0}"
+           "svg{display:block;width:100%%;height:auto}.ax{font-size:11px;fill:#64748b}.gr{stroke:#e2e8f0;stroke-width:1}.gr.ze{stroke:#94a3b8}.note{color:#64748b;font-size:12px;margin:6px 0 0}"
            "@media(max-width:600px){.ax{font-size:20px}body{padding:8px}.sheet{padding:16px 12px}table{font-size:12px}td,th{padding:4px 3px}td.p{width:34px;font-size:11px}.l td:first-child{width:90px}}"
            "@page{size:A4;margin:11mm 13mm}"
            "@media print{body{background:#fff;padding:0;font-size:11.5px;line-height:1.25}.bar{display:none}.sheet{max-width:none;padding:0;border-radius:0}h1{font-size:20px}.short{font-size:12.5px;padding:6px 12px;margin:8px 0 2px}.short p{margin:1px 0}"
@@ -485,7 +495,7 @@ static void page(sb_t * b, const mon_t * m, const hist_pt_t * const * r, const i
         chart_bars(b, a, a->use[U_GAS], COL_GAS, "gas", NULL, NULL, NULL, "m&sup3;", 80);
         if (a->gd >= 0) {
             put(b, "<p class=\"key\">%s</p>", tr("Buitentemperatuur, gemiddeld per dag", "Outdoor temperature, average of the day"));
-            chart_temp(b, a, t, 38);
+            chart_temp(b, a, t, 60);
         }
     }
     if (a->have[U_IN]) {
