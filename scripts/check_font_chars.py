@@ -69,7 +69,7 @@ def bad_chars(b, opensans=False):
         if opensans:
             if 0xC0 <= o <= 0xFF or 0xF000 <= o <= 0xF8FF:   # symbols: drawn with a Montserrat label there
                 continue
-        elif o in (0xB3, 0x2022, 0x20AC, 0xEB) or 0xF000 <= o <= 0xF8FF:
+        elif o in (0xB3, 0x2022, 0x20AC, 0xEB, 0xE9) or 0xF000 <= o <= 0xF8FF:
             continue
         found.append(ch)
     return found

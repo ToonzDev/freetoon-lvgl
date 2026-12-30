@@ -489,21 +489,19 @@ static int qr_modules(int len) {
     return 0;
 }
 
-lv_obj_t * ui_form_url_qr(ui_form_t * f, int span, int qr_top, const char * scan_hint,
-                          const char * caption, const char * url) {
-    int x, w;
+/* The white box with the QR code of `url` at (x, y) design px in `parent`; *d gets its size in design px. */
+lv_obj_t * ui_form_qr(lv_obj_t * parent, int x, int y, const char * url, int * d) {
     int mods = qr_modules((int)strlen(url));
     int mod = SX(4) < 3 ? 3 : SX(4);                       /* px per module on this display (>= 3) */
     int box_px = (mods + 4) * mod;                         /* white box with a border of 2 modules */
-    int box_d = box_px * DESIGN_VER / DISP_VER + 1;        /* the same in design px, for the layout */
-    slot(f, span, qr_top + box_d + 10 + 52, &x, &w);
-    lv_obj_t * box = lv_obj_create(f->parent);
+    if (d) *d = box_px * DESIGN_VER / DISP_VER + 1;        /* the same in design px, for the layout */
+    lv_obj_t * box = lv_obj_create(parent);
     lv_obj_remove_style_all(box);
     lv_obj_set_size(box, box_px, box_px);
     lv_obj_set_style_bg_color(box, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(box, 4, 0);
-    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(f->y + qr_top));
+    lv_obj_align(box, LV_ALIGN_TOP_LEFT, SX(x), SY(y));
     lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     if (mods) {
         lv_obj_t * qr = lv_qrcode_create(box, mods * mod, lv_color_hex(0x000000), lv_color_hex(0xffffff));
@@ -511,6 +509,17 @@ lv_obj_t * ui_form_url_qr(ui_form_t * f, int span, int qr_top, const char * scan
         lv_obj_clear_flag(qr, LV_OBJ_FLAG_CLICKABLE);
         lv_qrcode_update(qr, url, (uint32_t)strlen(url));
     }
+    return box;
+}
+
+lv_obj_t * ui_form_url_qr(ui_form_t * f, int span, int qr_top, const char * scan_hint,
+                          const char * caption, const char * url) {
+    int x, w, box_d;
+    int mods = qr_modules((int)strlen(url));
+    int mod = SX(4) < 3 ? 3 : SX(4);
+    box_d = ((mods + 4) * mod) * DESIGN_VER / DISP_VER + 1;
+    slot(f, span, qr_top + box_d + 10 + 52, &x, &w);
+    lv_obj_t * box = ui_form_qr(f->parent, x, f->y + qr_top, url, NULL);
     if (scan_hint && scan_hint[0]) {
         lv_obj_t * h = lv_label_create(f->parent);
         lv_obj_set_style_text_color(h, lv_color_hex(THEME_TEXT_DIM), 0);

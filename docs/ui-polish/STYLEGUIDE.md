@@ -179,7 +179,7 @@ side by side.
    row (`ui_form` does it), so their bottoms line up.
 3. Short values (port, interval, IP octets) get a short field.
 4. The actions sit in one row under the cards, a result text under that.
-5. Candidates still to move: Domoticz, Home Assistant, Homey, Hue, Telegram, Webtoegang, Afval address, Clientmodus,
+5. Candidates still to move: Domoticz, Home Assistant, Homey, Hue, Webtoegang, Afval address, Clientmodus,
    Ketel via andere Toon.
 
 **Enable switch in the header.** A window that switches a whole function on or off has its switch in the header,
@@ -532,6 +532,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | Button row with an orange message line between the left buttons and the "do it" button (an error beside the button that caused it) | `ui_form_buttons_msg()` | `ui_form.c` |
 | Numbered steps with blue numbers (9.4) | `ui_form_steps(f, span, texts, n)`; in a popup text `ui_text_steps(box, w, text, font, color)` | `ui_form.c` |
 | Check lines with a dot (9.4) | `ui_form_checks(f, span, n)` + `ui_form_check_set(checks, i, UI_CHECK_*, text)` | `ui_form.c` |
+| Only the QR code, the block places its own text beside it (Telegram, tab Koppel Bot) | `ui_form_qr(parent, x, y, url, &d)` | `ui_form.c` |
 | An address to open in a browser (link colour) | `ui_form_url(f, span, caption, url)`; as a QR code with a scan hint `ui_form_url_qr(f, span, qr_top, hint, caption, url)` | `ui_form.c` |
 | A colour choice: 16 swatches 8 px apart, "Automatisch" and "Geen" 12 px below | `ui_form_colors()`; `ui_form_colors_get()` (swatch, -1 automatic, -2 none) | `ui_form.c` |
 | A pencil button: square, `UI_FORM_BTN_SEC`, `LV_SYMBOL_EDIT` (9.2 rule 7) | `LV_SYMBOL_EDIT` on a `UI_FORM_BTN_H` square button; `BTN_SQ` in `settings_meters.c` | `settings_meters.c`, `ui_form.c` |
@@ -631,3 +632,5 @@ adapters are in Stroom en gas.
 
 Tests: `formstest` (ketel_checks in `sim.c`: layout of every tab, the question, the countdown, the OTGW case, the correction), the gallery
 checks of `ui_form_dialog_terms` and the big stepper.
+
+**Telegram window** (30 Dec 2026): header switch "Inschakelen", three tabs. **Koppel Bot**: one block "Bot-token" with the QR code of `/telegram` at the left (`ui_form_qr()`), the scan hint, the field "Of typ het token hier" with a green "Opslaan", the check line ("Token ingesteld: 123456789:****k3Qz") and the address at its right (a token cannot be pasted on the Toon, so the web page is the easy way); under it the steps to make a bot with blue numbers (step 3 "Plaats het token hierboven") and the Status block (the bot, chats approved, chats waiting). **Chats**: a line says what the words mean: an allowed chat may control the Toon (/info, /energie), the switch "Krijgt meldingen" also gives that chat alerts from the Toon. One row per chat (`UI_FORM_BTN_H` + 10 high) with the name and the id; waiting: red "Weigeren" and green "Toestaan"; allowed: the switch and the red bin; denied: a grey "Toch toestaan" and the bin. The bin asks first ("Behoud "Gezin Thuis"" / red "Verwijderen"). **Meldingen**: the three alert switches, "Testmelding sturen" and the last messages. The window does not scroll; the chat list scrolls inside its block after four rows. The web page `/telegram` (`pwa_server.c`) has the same choices and never sends the token back.

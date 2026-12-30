@@ -65,6 +65,10 @@ To apply them by hand:
   the same; the script prints "all 159 stock glyphs unchanged" for each size. Another letter that the Dutch UI needs (é, ï)
   is the same recipe with one more code point; add it to `scripts/check_font_chars.py` too.
 
+- **`lvgl-0007-font-e-acute-in-montserrat.patch`**
+  The letter é (U+00E9, a Telegram chat name such as "Jan (privé)") in the same seven sizes as 0006, made the same way
+  (`lv_font_conv` 1.5.3 with `-r ...,0xEB,0xE9`, then `scripts/font_add_glyphs.py`: "all 160 stock glyphs unchanged" for each size).
+
 0002 and 0003 were first committed inside the submodule itself (2026-11),
 which made the superproject point at a commit that exists only on one PC: a
 fresh clone could not build. Never commit inside the submodule; add a patch

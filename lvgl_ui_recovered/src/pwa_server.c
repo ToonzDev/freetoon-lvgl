@@ -24,6 +24,7 @@
  * under PWA_ROOT (/mnt/data/pwa/) is gone. */
 #define _GNU_SOURCE      /* strcasestr */
 #include "notify_ext.h"
+#include "telegram.h"
 #include "backup.h"         /* GET /api/backup */
 #include "strutil.h"
 #include "sonos_say.h"
@@ -3863,6 +3864,137 @@ static int handle_afval_post(int fd, const char * req, const char * body) {
 }
 
 
+/* ---------------------------------------------------------------- /telegram
+ * The Telegram settings on a phone or computer: the bot token cannot be pasted on the Toon, so it is typed or pasted here.
+ * The same choices as the window "Telegram" (settings_telegram.c); the QR code in its tab Bot points here. The token is
+ * never sent back to the browser: the page shows the bot id and the last four characters, as the window does. */
+
+static int handle_telegram_get(int fd, const char * msg) {
+    const size_t cap = 24000;
+    char * body = (char *)malloc(cap);
+    if (!body) return send_status(fd, 500, "Internal Server Error", "out of memory");
+    size_t pos = 0;
+#define TP(...) do { if (pos < cap) { int r_ = snprintf(body + pos, cap - pos, __VA_ARGS__); if (r_ > 0) pos += (size_t)r_; } } while (0)
+    char st[200], se[260];
+    telegram_status(st, sizeof st);
+    html_text_esc(se, sizeof se, st);
+    char tok[96];
+    {
+        const char * t = settings.telegram_token;
+        const char * colon = strchr(t, ':');
+        size_t len = strlen(t);
+        if (!t[0]) snprintf(tok, sizeof tok, "Nog geen token ingesteld.");
+        else snprintf(tok, sizeof tok, "Token ingesteld: %.*s:****%s", colon ? (int)(colon - t) : 0, t, len > 4 ? t + len - 4 : "");
+    }
+    TP("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+       "<title>FreeToon - Telegram</title><style>"
+       "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1a2a;color:#e2e8f0;margin:0;padding:24px;line-height:1.5}"
+       ".card{max-width:720px;margin:0 auto;background:#1e293b;border-radius:12px;padding:24px}"
+       "h1{margin-top:0;font-size:22px;color:#38bdf8}h2{font-size:16px;color:#38bdf8;margin:26px 0 0}p{color:#94a3b8;font-size:14px}"
+       "label{display:block;margin:14px 0 4px;font-size:14px}label.c{display:flex;gap:10px;align-items:center}"
+       "input[type=text],input[type=password]{width:100%%;box-sizing:border-box;padding:9px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:14px}"
+       ".btn{background:#2563eb;color:#fff;border:0;padding:9px 18px;border-radius:6px;font-size:14px;cursor:pointer;margin-top:12px;text-decoration:none;display:inline-block}"
+       ".btn-sec{background:#334155;color:#e2e8f0}.btn-ok{background:#2e6e3a}.btn-bad{background:#7f2a2a}"
+       ".st{background:#0f172a;border-radius:8px;padding:10px 14px;margin-top:18px}.msg{color:#fbbf24}"
+       ".chat{background:#0f172a;border-radius:8px;padding:10px 14px;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}"
+       ".chat .n{flex:1;min-width:160px}.chat small{display:block;color:#94a3b8}.chat form{margin:0}.chat .btn{margin:0;padding:7px 12px}"
+       "</style></head><body><div class=\"card\"><h1>Telegram</h1>"
+       "<p>Bedien de Toon en krijg meldingen via een Telegram-bot. Maak de bot met @BotFather in Telegram en zet het token hieronder.</p>");
+    if (msg) { char e[300]; html_text_esc(e, sizeof e, msg); TP("<p class=\"msg\">%s</p>", e); }
+    TP("<form method=\"post\" action=\"/telegram\"><input type=\"hidden\" name=\"action\" value=\"save\">"
+       "<label class=\"c\"><input type=\"checkbox\" name=\"on\" value=\"1\"%s> Inschakelen</label>"
+       "<label>Token van @BotFather</label><input type=\"password\" name=\"token\" placeholder=\"123456789:AAH...\" autocomplete=\"off\">"
+       "<p>%s Laat het veld leeg om het token te houden.</p>"
+       "<h2>Meldingen sturen bij</h2>"
+       "<label class=\"c\"><input type=\"checkbox\" name=\"a1\" value=\"1\"%s> Ketelstoring (OpenTherm)</label>"
+       "<label class=\"c\"><input type=\"checkbox\" name=\"a2\" value=\"1\"%s> Lage waterdruk (&lt; 0,8 bar)</label>"
+       "<label class=\"c\"><input type=\"checkbox\" name=\"a4\" value=\"1\"%s> Thermostaat niet bereikbaar</label>"
+       "<button class=\"btn\">Opslaan</button></form>",
+       settings.telegram_enabled ? " checked" : "", tok,
+       (settings.telegram_alerts & TG_ALERT_BOILER) ? " checked" : "",
+       (settings.telegram_alerts & TG_ALERT_PRESSURE) ? " checked" : "",
+       (settings.telegram_alerts & TG_ALERT_OFFLINE) ? " checked" : "");
+    tg_chat_t chats[TG_MAX_CHATS];
+    int n = telegram_get_chats(chats, TG_MAX_CHATS);
+    TP("<h2>Chats</h2>");
+    if (n == 0) TP("<p>Nog geen chats. Stuur /start naar je bot in Telegram: de chat verschijnt hier om goed te keuren.</p>");
+    for (int pass = 0; pass < 3; pass++)
+        for (int i = 0; i < n; i++) {
+            int want = pass == 0 ? TG_CHAT_PENDING : pass == 1 ? TG_CHAT_ALLOWED : TG_CHAT_DENIED;
+            if (chats[i].state != want) continue;
+            char nm[160];
+            html_text_esc(nm, sizeof nm, chats[i].name);
+            const char * stt = want == TG_CHAT_PENDING ? "wacht op goedkeuring" : want == TG_CHAT_ALLOWED ? (chats[i].alerts ? "toegestaan, meldingen aan" : "toegestaan, meldingen uit") : "geweigerd";
+            TP("<div class=\"chat\"><div class=\"n\">%s<small>%lld - %s</small></div>", nm, chats[i].id, stt);
+#define CB(act, cls, txt) TP("<form method=\"post\" action=\"/telegram\"><input type=\"hidden\" name=\"action\" value=\"chat\">" \
+                             "<input type=\"hidden\" name=\"id\" value=\"%lld\"><input type=\"hidden\" name=\"do\" value=\"" act "\">" \
+                             "<button class=\"btn " cls "\">" txt "</button></form>", chats[i].id)
+            if (want == TG_CHAT_PENDING) { CB("deny", "btn-bad", "Weigeren"); CB("allow", "btn-ok", "Toestaan"); }
+            else if (want == TG_CHAT_ALLOWED) {
+                if (chats[i].alerts) CB("alerts_off", "btn-sec", "Meldingen uit"); else CB("alerts_on", "btn-sec", "Meldingen aan");
+                CB("remove", "btn-bad", "Verwijderen");
+            } else { CB("allow", "btn-sec", "Toch toestaan"); CB("remove", "btn-bad", "Verwijderen"); }
+#undef CB
+            TP("</div>");
+        }
+    TP("<form method=\"post\" action=\"/telegram\"><input type=\"hidden\" name=\"action\" value=\"test\"><button class=\"btn btn-sec\">Testmelding sturen</button></form>"
+       "<div class=\"st\"><b>Status:</b> %s</div>"
+       "<p style=\"margin-top:20px;text-align:center\"><a href=\"/\" class=\"btn btn-sec\">&larr; Terug naar Toon</a></p></div></body></html>", se);
+#undef TP
+    if (pos >= cap) { free(body); return send_status(fd, 500, "Internal Server Error", "page too large"); }
+    char hdr[200];
+    int hn = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\n"
+        "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n", (int)pos);
+    int rc = sock_send_all(fd, hdr, hn);
+    if (rc >= 0) rc = sock_send_all(fd, body, (int)pos);
+    free(body);
+    return rc;
+}
+
+static int handle_telegram_post(int fd, const char * req, const char * body) {
+    if (!homey_same_origin(req))
+        return send_status(fd, 403, "Forbidden", "cross-site request refused");
+    char action[16] = "";
+    form_get(body, "action", action, sizeof action);
+    if (!strcmp(action, "save")) {
+        char token[96] = "", on[4] = "", a1[4] = "", a2[4] = "", a4[4] = "";
+        form_get(body, "token", token, sizeof token);
+        form_get(body, "on", on, sizeof on);
+        form_get(body, "a1", a1, sizeof a1); form_get(body, "a2", a2, sizeof a2); form_get(body, "a4", a4, sizeof a4);
+        if (!afval_clean(token) || strchr(token, ' '))
+            return handle_telegram_get(fd, "Het token bevat een teken dat daar niet in hoort.");
+        if (token[0] && (!strchr(token, ':') || strlen(token) >= sizeof settings.telegram_token))
+            return handle_telegram_get(fd, "Vul het hele token in, bijvoorbeeld 123456789:AAH...");
+        settings.telegram_alerts = (a1[0] ? TG_ALERT_BOILER : 0) | (a2[0] ? TG_ALERT_PRESSURE : 0) | (a4[0] ? TG_ALERT_OFFLINE : 0);
+        if (token[0]) { telegram_set_token(token); if (!on[0] && !settings.telegram_enabled) on[0] = '1'; }
+        telegram_set_enabled(on[0] ? 1 : 0);
+        settings_save();
+        fprintf(stderr, "[pwa] telegram settings saved via web (%s)\n", token[0] ? "new token" : "token kept");
+        return send_redirect(fd, "/telegram?saved", NULL);
+    }
+    if (!strcmp(action, "chat")) {
+        char id[24] = "", dd[16] = "";
+        form_get(body, "id", id, sizeof id);
+        form_get(body, "do", dd, sizeof dd);
+        long long cid = strtoll(id, NULL, 10);
+        if (cid == 0) return handle_telegram_get(fd, "Onbekende chat.");
+        if (!strcmp(dd, "allow")) telegram_chat_set_state(cid, TG_CHAT_ALLOWED);
+        else if (!strcmp(dd, "deny")) telegram_chat_set_state(cid, TG_CHAT_DENIED);
+        else if (!strcmp(dd, "alerts_on")) telegram_chat_set_alerts(cid, 1);
+        else if (!strcmp(dd, "alerts_off")) telegram_chat_set_alerts(cid, 0);
+        else if (!strcmp(dd, "remove")) telegram_chat_remove(cid);
+        else return handle_telegram_get(fd, "Onbekende actie.");
+        return send_redirect(fd, "/telegram?done", NULL);
+    }
+    if (!strcmp(action, "test")) {
+        int n = telegram_send_test();
+        return send_redirect(fd, n > 0 ? "/telegram?tested" : "/telegram?notested", NULL);
+    }
+    return handle_telegram_get(fd, "Onbekende actie.");
+}
+
+
 /* ---------------------------------------------------------------- /postnl
  * PostNL & DHL settings page — lets the user paste credentials from a
  * browser/password manager into /mnt/data/integrations/postnl/postnl.conf.
@@ -4880,6 +5012,11 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/agenda"))       return handle_agenda_get(fd, NULL);
         if (!strcmp(path, "/afval"))        return handle_afval_get(fd, NULL);
         if (!strcmp(path, "/afval?saved"))  return handle_afval_get(fd, "Opgeslagen. De Toon haalt de ophaaldagen nu op.");
+        if (!strcmp(path, "/telegram"))        return handle_telegram_get(fd, NULL);
+        if (!strcmp(path, "/telegram?saved"))  return handle_telegram_get(fd, "Opgeslagen.");
+        if (!strcmp(path, "/telegram?done"))   return handle_telegram_get(fd, "Gedaan.");
+        if (!strcmp(path, "/telegram?tested")) return handle_telegram_get(fd, "Testmelding gestuurd.");
+        if (!strcmp(path, "/telegram?notested")) return handle_telegram_get(fd, "Geen goedgekeurde chat met meldingen aan.");
         if (!strcmp(path, "/agenda?saved")) return handle_agenda_get(fd, "Opgeslagen. De Toon haalt de agenda nu op.");
         if (!strcmp(path, "/postnl"))       return handle_postnl_get(fd, NULL);
         if (!strcmp(path, "/postnl?saved")) return handle_postnl_get(fd, "Opgeslagen. PostNL & DHL worden nu opnieuw opgehaald.");
@@ -4933,6 +5070,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/ha"))             return handle_ha_post(fd, req, body);
         if (!strcmp(path, "/agenda"))         return handle_agenda_post(fd, req, body);
         if (!strcmp(path, "/afval"))          return handle_afval_post(fd, req, body);
+        if (!strcmp(path, "/telegram"))       return handle_telegram_post(fd, req, body);
         if (!strcmp(path, "/postnl"))         return handle_postnl_post(fd, req, body);
         if (!strcmp(path, "/solar"))          return handle_solar_post(fd, req, body);
         if (!strcmp(path, "/schema"))         return handle_schema_post(fd, req, body);
