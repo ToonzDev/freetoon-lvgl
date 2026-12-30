@@ -198,7 +198,7 @@ lv_obj_t * marketplace_button(lv_obj_t * parent) {
     lv_obj_set_style_bg_color(b, lv_color_hex(0x2e6e3a), 0);
     lv_obj_add_event_cb(b, on_modal_to_marketplace, LV_EVENT_CLICKED, NULL);
     lv_obj_t * l = lv_label_create(b);
-    lv_label_set_text_fmt(l, LV_SYMBOL_DOWNLOAD "  %s", tr("Marketplace openen", "Open Marketplace"));
+    lv_label_set_text_fmt(l, LV_SYMBOL_DOWNLOAD "  %s", tr("Marktplaats openen", "Open Marketplace"));
     lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
     lv_obj_center(l);
     return b;

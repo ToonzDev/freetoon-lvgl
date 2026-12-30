@@ -1,0 +1,183 @@
+{
+ "integrations": [
+  {
+   "id": "temperaturelogger",
+   "name": "Temperatuur Logger",
+   "version": "1.0.0",
+   "description": "24-uurs temperatuurlogger met grafiek (kamer, setpoint, buiten).",
+   "url": "https://example.invalid/packages/temperaturelogger.tgz",
+   "category": "climate"
+  },
+  {
+   "id": "crypto",
+   "name": "Crypto Tracker",
+   "version": "1.0.1",
+   "description": "Live crypto koersen en 24h verandering via CoinGecko API.",
+   "url": "https://example.invalid/packages/crypto.tgz"
+  },
+  {
+   "id": "stocks",
+   "name": "AEX & Aandelen",
+   "version": "1.0.6",
+   "description": "Actuele koersen van AEX en aandelen met grafiek en aandeelselectie.",
+   "url": "https://example.invalid/packages/stocks.tgz"
+  },
+  {
+   "id": "sonos",
+   "name": "Sonos Player",
+   "version": "1.1.3",
+   "description": "Native Sonos UPnP / SOAP controller met favorieten, radio en volume, en Audiobericht: een speaker leest een getypte tekst voor (S2-speakers).",
+   "url": "https://example.invalid/packages/sonos.tgz"
+  },
+  {
+   "id": "domoticz",
+   "name": "Domoticz Home Automation",
+   "version": "1.0.0",
+   "description": "Schakelaars, dimmers en zonwering via Domoticz HTTP JSON API.",
+   "url": "https://example.invalid/packages/domoticz.tgz",
+   "category": "home"
+  },
+  {
+   "id": "homeassistant",
+   "name": "Home Assistant",
+   "version": "1.0.0",
+   "description": "Verbindt FreeToon met Home Assistant via REST & WebSocket (gordijnen, verlichting, sensoren).",
+   "url": "https://example.invalid/packages/homeassistant.tgz",
+   "category": "home"
+  },
+  {
+   "id": "agenda",
+   "name": "Agenda & Kalender",
+   "version": "1.0.0",
+   "description": "Synchroniseert afspraken uit Home Assistant en iCal/Google Calendar.",
+   "url": "https://example.invalid/packages/agenda.tgz"
+  },
+  {
+   "id": "ventilation",
+   "name": "Itho Ventilatie",
+   "version": "1.0.0",
+   "description": "Itho CVE-S ventilatieregeling via MQTT en virtuele afstandsbediening.",
+   "url": "https://example.invalid/packages/ventilation.tgz",
+   "category": "climate"
+  },
+  {
+   "id": "teletekst",
+   "name": "NOS Teletekst",
+   "version": "1.0.7",
+   "description": "Actueel nieuws, sport, weer en verkeer via NOS Teletekst.",
+   "url": "https://example.invalid/packages/teletekst.tgz",
+   "category": "info"
+  },
+  {
+   "id": "camera",
+   "name": "Deurbel & Camera",
+   "version": "1.0.0",
+   "description": "Alleen voor live video op een Toon 1 (oude videoroute); werkt niet op een Toon 2. Voor de deurbelpopup met camerabeeld is geen app nodig: die zit in FreeToon zelf (Instellingen > Home Assistant > deurbel, of POST /api/doorbell).",
+   "url": "https://example.invalid/packages/camera.tgz",
+   "category": "home"
+  },
+  {
+   "id": "inverters",
+   "name": "Omvormers",
+   "version": "0.7.1",
+   "description": "Zonnepanelen via de omvormer: Enphase Envoy, Solis (SolisCloud), Omnik, Fronius, SMA, Kostal Piko, ZeverSolar, SAJ, FP4ALL, openDTU, Domoticz, SolarEdge (cloud), GoodWe (SEMS+), Growatt, Huawei FusionSolar, Hoymiles, PVOutput, SolaxCloud, SunSpec via Modbus TCP (SolarEdge, SMA, Fronius, Kostal), Huawei, Sungrow, Growatt. Twee installaties tegelijk (bijv. SolarEdge + GoodWe) vanaf FreeToon 1.0.26. Domoticz met gebruiker en wachtwoord vanaf FreeToon 1.0.30. Instellen op de webpagina :10081/solar.",
+   "url": "https://example.invalid/packages/inverters.tgz",
+   "min_toonui": "1.0.22",
+   "category": "climate"
+  },
+  {
+   "id": "verkeer",
+   "name": "Verkeer",
+   "version": "0.1.2",
+   "description": "Actuele files en afsluitingen in Nederland (NDW open data), met je eigen wegen bovenaan.",
+   "url": "https://example.invalid/packages/verkeer.tgz",
+   "category": "info"
+  },
+  {
+   "id": "nlalert",
+   "name": "NL-Alert",
+   "version": "1.0.3",
+   "description": "Actuele NL-Alert meldingen uit de officiele Public Warning API, met regiofiltering op basis van coordinaten.",
+   "url": "https://example.invalid/packages/nlalert.tgz",
+   "category": "info"
+  },
+  {
+   "id": "daikin",
+   "name": "Daikin Airco",
+   "version": "1.0.4",
+   "description": "Bedien en monitor tot 4 Daikin airco-units via de lokale WiFi API (aan/uit, modus, temperatuur, ventilator en swing).",
+   "url": "https://example.invalid/packages/daikin.tgz",
+   "category": "climate"
+  },
+  {
+   "id": "p2000",
+   "name": "P2000 Meldingen",
+   "version": "1.0.1",
+   "description": "Actuele 112/P2000 hulpdiensten-meldingen per gemeente of landelijk (via Sirenes.app / Alarmeringen.nl RSS).",
+   "url": "https://example.invalid/packages/p2000.tgz"
+  },
+  {
+   "id": "postnl",
+   "name": "PostNL & DHL Pakketten",
+   "version": "1.2.1",
+   "description": "Volg inkomende en verstuurde PostNL- en inkomende DHL-pakketten via uw Mijn PostNL- en Mijn DHL-accounts (van elk maximaal twee, in te stellen op de webpagina :10081/postnl), inclusief bezorgtijdvak en meldingen.",
+   "url": "https://example.invalid/packages/postnl.tgz",
+   "min_toonui": "1.0.34"
+  },
+  {
+   "id": "boardgames",
+   "name": "Bordspellen",
+   "version": "2.0.1",
+   "description": "Dammen, schaken, vier op een rij en reversi: tegen Toon, met z'n tweeen op het scherm, tegen een andere Toon of online via de server (ook willekeurige tegenstanders en meespelen op je telefoon).",
+   "url": "https://example.invalid/packages/boardgames.tgz",
+   "min_toonui": "1.0.22"
+  },
+  {
+   "id": "toonchat",
+   "name": "ToonChat (E2EE)",
+   "version": "1.0.6",
+   "description": "End-to-end versleutelde tekstberichten tussen Toons via de VM-relay (X25519 + XChaCha20-Poly1305 + Ed25519), met opt-in bijnaamgids en blokkeeroptie.",
+   "url": "https://example.invalid/packages/toonchat.tgz"
+  },
+  {
+   "id": "radiatoren",
+   "name": "Radiatoren",
+   "version": "0.3.2",
+   "description": "Per kamer een comfort-/ecotemperatuur en weekschema; Home Assistant stuurt de radiatorknoppen in de ruimte met dezelfde naam.",
+   "url": "https://example.invalid/packages/radiatoren.tgz",
+   "min_toonui": "1.0.12",
+   "category": "climate"
+  },
+  {
+   "id": "matter",
+   "name": "Matter Bridge",
+   "version": "1.0.0",
+   "description": "Koppelscherm voor de Matter Bridge (Apple Woning, Google Home). Vereist de Matter Bridge-service (Toon 2).",
+   "url": "https://example.invalid/packages/matter.tgz",
+   "min_toonui": "1.0.12",
+   "category": "home"
+  },
+  {
+   "id": "bambuddy",
+   "name": "3D-printer (BamBuddy)",
+   "version": "1.0.0",
+   "description": "Printerstatus uit BamBuddy: voortgang, resterende tijd, temperaturen, AMS en een miniatuur.",
+   "url": "https://example.invalid/packages/bambuddy.tgz"
+  },
+  {
+   "id": "ns",
+   "name": "NS Vertrektijden",
+   "version": "1.0.0",
+   "description": "De eerstvolgende treinen vanaf je station met vertraging en spoorwijziging (eigen NS API-sleutel).",
+   "url": "https://example.invalid/packages/ns.tgz",
+   "category": "info"
+  },
+  {
+   "id": "zonnescherm",
+   "name": "Zonnescherm Besturing",
+   "version": "0.1.0",
+   "description": "Een nieuwe app zonder categorie in de catalogus: die staat onder Overige.",
+   "url": "https://example.invalid/packages/zonnescherm.tgz"
+  }
+ ]
+}

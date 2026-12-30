@@ -174,6 +174,7 @@ static void collect(lv_obj_t * o)
         if (t && t[0] && n_labs < MAXL) {
             int tr, wc; lv_area_t a;
             text_area(o, &a, &tr, &wc);
+            if (tr && lv_obj_has_flag(o, UI_CUT_OK_FLAG)) tr = 0;   /* cut on purpose (display.h) */
             if (!text_visible(o, &a)) goto children;
             lab_t * L = &labs[n_labs++];
             L->o = o; L->t = a; L->scrolled = in_scroll(o);

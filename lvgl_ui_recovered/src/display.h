@@ -54,6 +54,11 @@
  * a full GIF, with a forecast to play. */
 #define RADAR_STILL_FRAMES (RADAR_HISTORY + 1)
 
+/* A label whose text is cut with "..." on purpose, because the whole text is one tap away (the one line of an app in
+ * the Marktplaats list, the whole text is in Info...). The layout checker (ui_check.c) does not report such a label as
+ * TRUNC. Not for a text that should fit. */
+#define UI_CUT_OK_FLAG LV_OBJ_FLAG_USER_3
+
 /* Map a design-space X/Y onto the active panel (identity on Toon 2). */
 #define SX(x)   ((lv_coord_t)(((int)(x) * DISP_HOR) / DESIGN_HOR))
 #define SY(y)   ((lv_coord_t)(((int)(y) * DISP_VER) / DESIGN_VER))
