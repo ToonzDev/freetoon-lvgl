@@ -6406,7 +6406,6 @@ static const struct { const char * name; const char * why; } k_scroll_ok[] = {
     { "win_mqtt",         "the topic switches run below the fold; to fit in a later step" },
     { "win_news",         "not rebuilt yet (step 5)" },
     { "win_sound",        "not rebuilt yet (step 5)" },
-    { "win_telegram",     "not rebuilt yet (step 4)" },
 };
 static int sim_noscrolltest(void) {
     extern lv_obj_t * cur_modal;

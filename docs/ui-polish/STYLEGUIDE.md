@@ -179,7 +179,7 @@ side by side.
    row (`ui_form` does it), so their bottoms line up.
 3. Short values (port, interval, IP octets) get a short field.
 4. The actions sit in one row under the cards, a result text under that.
-5. Candidates still to move: Domoticz, Home Assistant, Homey, Hue, Telegram, Webtoegang, Afval address, Clientmodus,
+5. Candidates still to move: Domoticz, Home Assistant, Homey, Hue, Webtoegang, Afval address, Clientmodus,
    Ketel via andere Toon.
 
 **Enable switch in the header.** A window that switches a whole function on or off has its switch in the header,
@@ -631,3 +631,5 @@ adapters are in Stroom en gas.
 
 Tests: `formstest` (ketel_checks in `sim.c`: layout of every tab, the question, the countdown, the OTGW case, the correction), the gallery
 checks of `ui_form_dialog_terms` and the big stepper.
+
+**Telegram window** (30 Dec 2026): header switch "Inschakelen", three tabs. Bot: the token with a green "Opslaan" at its right and a check line ("Token ingesteld: 123456789:****k3Qz"), the steps to make a bot with blue numbers (step 3 "Plaats het token hierboven": a token cannot be pasted on the Toon), and the status lines. Chats: one row per chat (`UI_FORM_BTN_H` + 10 high) with the name, the id and the state; waiting: red "Weigeren" and green "Toestaan"; allowed: a "Meldingen" switch and the red bin; denied: a grey "Toch toestaan" and the bin. The bin asks first ("Behoud "Gezin Thuis"" / red "Verwijderen"). Meldingen: the three alert switches, "Testmelding sturen" and the last messages. The window does not scroll; the chat list scrolls inside its block after four rows.

@@ -1,99 +1,60 @@
 /*
- * settings_telegram.c - Settings window "Telegram" (bot token, chats, alerts). Moved out of
- * screen_settings.c (#104); the shared window helpers are in settings_internal.h.
+ * settings_telegram.c - Settings window "Telegram" (bot token, chats, alerts), on the styleguide (30 Dec 2026):
+ * header switch "Inschakelen", three tabs (Bot, Chats, Meldingen), standard buttons, no scrolling window.
+ * Moved out of screen_settings.c (#104); the shared window helpers are in settings_internal.h.
  */
 #include "screens.h"
-#include "strutil.h"
-#include "shell_util.h"
-#include "boiler_remote.h"
-#include "platform.h"
-#include "ui_lazy.h"
-#include "display.h"
 #include "settings.h"
-#include "energy.h"   /* water_meter_m3 */
-#include "notify_ext.h"
 #include "theme.h"
 #include "i18n.h"
-#include "domoticz.h"
-#include "homey.h"
-#include "otgw.h"
-#include "ventilation.h"
-#include "ha_mqtt.h"
-#include "video.h"
-#include "hue.h"
-#include "homeassistant.h"
-#include "calendar.h"
-#include "weather.h"
-#include "backlight.h"
-#include "boxtalk.h"
-#include "thermostat.h"
-#include "wifi.h"
-#include "icons.h"
-#include "wxicon.h"
-#include "tile_slots.h"
-#include "tile_ext.h"
-#include "tile_wifiqr.h"
-#include "pin_modal.h"      /* pin_gate */
-#include "homey_parse.h"   /* hy_fold_text */
-#include "news.h"
-#include "wastecollection.h"
-#include "update_check.h"
-#include "update_modal.h"
-#include "app_updates.h"
-#include "homewizard.h"
-#include "rrd_repair.h"
-#include "anim_overlay.h"
-#include "clock_studio.h"
 #include "telegram.h"
-#include "pwa_server.h"
-#include "retoon_bridge.h"   /* retoon_hvac */
-#include "retoon_hvac_ui.h"
-#include "sound.h"           /* Geluid (ReToon) */
-#include "blesens.h"
+#include "ui_form.h"
+#include "ui_style.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <ctype.h>
-#include <unistd.h>
-#include <pthread.h>
-#include "client_link.h"   /* client_link_check_master */
-#include <sys/stat.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <net/if.h>
-#include <stdlib.h>
+#include <time.h>
 #include "settings_internal.h"
-/* ============================ Telegram bot ============================
- * Settings → Telegram: token, on/off, the chat allow-list (approve chats that
- * messaged the bot), push-alert switches and the last commands. The bot runs
- * in telegram.c; this screen only talks to it through telegram_*(). */
-static lv_obj_t * tg_lbl_status = NULL;
-static lv_obj_t * tg_lbl_token  = NULL;
-static lv_obj_t * tg_ta_token   = NULL;
-static lv_obj_t * tg_chats_cont = NULL;
-static lv_obj_t * tg_lbl_log    = NULL;
-static lv_obj_t * tg_lbl_result = NULL;
-static unsigned   tg_ui_ver     = 0;
-static tg_chat_t  tg_ui_chats[TG_MAX_CHATS];
-static int        tg_ui_nchats  = 0;
 
-enum { TG_ACT_ALLOW, TG_ACT_DENY, TG_ACT_ALERTS, TG_ACT_REMOVE };
+/* ============================ Telegram bot ============================
+ * Settings -> Telegram: token, on/off, the chat allow-list (approve chats that messaged the bot), push-alert
+ * switches and the last commands. The bot runs in telegram.c; this window only talks to it through telegram_*().
+ *   Tab Bot:       token + Opslaan, how to make a bot (blue steps), status lines
+ *   Tab Chats:     one row per chat: Weigeren / Toestaan, a Meldingen switch + bin, or Toch toestaan (grey) + bin
+ *   Tab Meldingen: the alert switches, Testmelding sturen, the last messages */
+static ui_tabs_t   tg_tabs;
+static lv_obj_t *  tg_ta_token   = NULL;
+static lv_obj_t *  tg_tok_checks = NULL;    /* line 0: the token that is set, line 1: the result of Opslaan */
+static lv_obj_t *  tg_stat_checks = NULL;   /* line 0: the bot, line 1: allowed chats, line 2: waiting chats */
+static lv_obj_t *  tg_chats_cont = NULL;
+static lv_obj_t *  tg_lbl_log    = NULL;
+static lv_obj_t *  tg_lbl_result = NULL;
+static unsigned    tg_ui_ver     = 0;
+static tg_chat_t   tg_ui_chats[TG_MAX_CHATS];
+static int         tg_ui_nchats  = 0;
+static int         tg_cont_w     = 0;       /* design px width of the chat list */
+static long long   tg_rm_id      = 0;       /* the chat the question "Verwijderen?" is about */
+
+enum { TG_ACT_ALLOW, TG_ACT_DENY, TG_ACT_REMOVE };
 
 static void tg_show_token(void) {
-    if (!tg_lbl_token) return;
+    if (!tg_tok_checks) return;
     const char * t = settings.telegram_token;
     if (!t[0]) {
-        lv_label_set_text(tg_lbl_token, tr("Nog geen token ingesteld. Maak een bot via @BotFather in Telegram.",
-                                           "No token set yet. Create a bot with @BotFather in Telegram."));
+        ui_form_check_set(tg_tok_checks, 0, UI_CHECK_WARN, tr("Nog geen token ingesteld", "No token set yet"));
         return;
     }
     /* Show only the bot id and the last 4 characters. */
     const char * colon = strchr(t, ':');
     size_t len = strlen(t);
-    lv_label_set_text_fmt(tg_lbl_token, tr("Ingestelde token: %.*s:****%s", "Token set: %.*s:****%s"),
-                          colon ? (int)(colon - t) : 0, t, len > 4 ? t + len - 4 : "");
+    char b[96];
+    snprintf(b, sizeof b, tr("Token ingesteld: %.*s:****%s", "Token set: %.*s:****%s"),
+             colon ? (int)(colon - t) : 0, t, len > 4 ? t + len - 4 : "");
+    ui_form_check_set(tg_tok_checks, 0, UI_CHECK_OK, b);
+}
+
+static void tg_set_result(int state, const char * text) {
+    if (tg_tok_checks) ui_form_check_set(tg_tok_checks, 1, state, text);
 }
 
 static void tg_on_enabled(lv_event_t * e) {
@@ -104,17 +65,16 @@ static void tg_on_save_token(lv_event_t * e) {
     (void)e;
     const char * t = tg_ta_token ? lv_textarea_get_text(tg_ta_token) : "";
     if (!t || !*t || !strchr(t, ':')) {
-        if (tg_lbl_result) lv_label_set_text(tg_lbl_result,
-            tr("Vul de volledige token in, bv. 123456789:AAH...", "Enter the full token, e.g. 123456789:AAH..."));
+        tg_set_result(UI_CHECK_BAD, tr("Vul de hele token in, bijvoorbeeld 123456789:AAH...",
+                                       "Enter the whole token, for example 123456789:AAH..."));
         return;
     }
     telegram_set_token(t);
     if (!settings.telegram_enabled) telegram_set_enabled(1);
     lv_textarea_set_text(tg_ta_token, "");
     tg_show_token();
-    if (tg_lbl_result) lv_label_set_text(tg_lbl_result,
-        tr("Token opgeslagen. Stuur nu /start naar je bot en keur de chat hieronder goed.",
-           "Token saved. Now send /start to your bot and approve the chat below."));
+    tg_set_result(UI_CHECK_OK, tr("Opgeslagen. Stuur /start naar je bot en keur de chat goed bij Chats.",
+                                  "Saved. Send /start to your bot and approve the chat under Chats."));
 }
 
 static void tg_on_alert_sw(lv_event_t * e) {
@@ -128,36 +88,58 @@ static void tg_on_test(lv_event_t * e) {
     (void)e;
     int n = telegram_send_test();
     if (!tg_lbl_result) return;
-    if (n > 0) lv_label_set_text_fmt(tg_lbl_result, tr("Testmelding verstuurd naar %d chat(s).", "Test alert sent to %d chat(s)."), n);
+    if (n > 0) lv_label_set_text_fmt(tg_lbl_result, tr("Testmelding gestuurd naar %d chat(s).", "Test alert sent to %d chat(s)."), n);
     else       lv_label_set_text(tg_lbl_result, tr("Geen goedgekeurde chat met meldingen aan.", "No approved chat with alerts on."));
 }
 
+/* ---- the chat rows ---- */
+
 static void tg_on_chat_btn(lv_event_t * e) {
     int v = (int)(intptr_t)lv_event_get_user_data(e);
-    int idx = v / 4, act = v % 4;          /* packed as idx * 4 + act by tg_small_btn */
+    int idx = v / 4, act = v % 4;          /* packed as idx * 4 + act */
     if (idx < 0 || idx >= tg_ui_nchats) return;
-    /* idx indexes tg_ui_chats (sorted pending / allowed / denied), the copy the
-     * buttons were built from, not telegram.c's own list */
+    /* idx indexes tg_ui_chats (sorted pending / allowed / denied), the copy the rows were built from */
     const tg_chat_t * c = &tg_ui_chats[idx];
     switch (act) {
         case TG_ACT_ALLOW:  telegram_chat_set_state(c->id, TG_CHAT_ALLOWED); break;
         case TG_ACT_DENY:   telegram_chat_set_state(c->id, TG_CHAT_DENIED); break;
-        case TG_ACT_ALERTS: telegram_chat_set_alerts(c->id, !c->alerts); break;
-        case TG_ACT_REMOVE: telegram_chat_remove(c->id); break;
+        case TG_ACT_REMOVE: {
+            /* removing asks first: "Behoud <name>" at the left, the red "Verwijderen" at the right */
+            tg_rm_id = c->id;
+            char title[96], body[200], stay[64];
+            snprintf(title, sizeof title, "%s", tr("Chat verwijderen?", "Remove chat?"));
+            snprintf(body, sizeof body, tr("De chat \"%s\" verdwijnt uit de lijst en krijgt geen meldingen meer. "
+                                           "Schrijft die chat de bot weer aan, dan moet je hem opnieuw goedkeuren.",
+                                           "The chat \"%s\" leaves the list and gets no more alerts. If it writes to the bot "
+                                           "again, you have to approve it again."), c->name);
+            snprintf(stay, sizeof stay, strlen(c->name) > 14 ? tr("Behoud chat", "Keep chat") : tr("Behoud \"%s\"", "Keep \"%s\""), c->name);
+            extern void tg_on_remove_yes(lv_event_t * e);
+            ui_form_dialog(cur_modal, title, body, stay, tr("Verwijderen", "Remove"), UI_BAD_BG, tg_on_remove_yes, NULL);
+            break;
+        }
     }
     /* The list is rebuilt by tg_tick() (not here: we're inside one of its buttons). */
 }
 
-static lv_obj_t * tg_small_btn(lv_obj_t * parent, const char * txt, uint32_t color, int idx, int act) {
-    lv_obj_t * b = lv_btn_create(parent);
-    lv_obj_set_size(b, SX(150), SY(46));
-    lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(b, 10, 0);
-    lv_obj_add_event_cb(b, tg_on_chat_btn, LV_EVENT_CLICKED, (void *)(intptr_t)(idx * 4 + act));
-    lv_obj_t * l = lv_label_create(b);
-    lv_obj_set_style_text_font(l, SF(16), 0);
-    lv_label_set_text(l, txt);
-    lv_obj_center(l);
+void tg_on_remove_yes(lv_event_t * e) {
+    (void)e;
+    telegram_chat_remove(tg_rm_id);
+}
+
+static void tg_on_chat_sw(lv_event_t * e) {
+    int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    if (idx < 0 || idx >= tg_ui_nchats) return;
+    telegram_chat_set_alerts(tg_ui_chats[idx].id, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+#define TG_ROW_H (UI_FORM_BTN_H + 10)    /* a list row is a standard button plus 5 above and below (9.2 rule 6) */
+#define TG_BTN_W 130
+#define TG_BIN_W UI_FORM_BTN_H
+
+static lv_obj_t * tg_row_btn(lv_obj_t * row, const char * txt, int w, uint32_t col, int idx, int act, lv_obj_t * left_of) {
+    lv_obj_t * b = ui_form_button(row, txt, w, col, tg_on_chat_btn, (void *)(intptr_t)(idx * 4 + act));
+    if (left_of) lv_obj_align_to(b, left_of, LV_ALIGN_OUT_LEFT_MID, -SX(8), 0);
+    else         lv_obj_align(b, LV_ALIGN_RIGHT_MID, -SX(5), 0);
     return b;
 }
 
@@ -177,55 +159,69 @@ static void tg_build_chats(void) {
     if (tg_ui_nchats == 0) {
         lv_obj_t * l = lv_label_create(tg_chats_cont);
         lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_DIM), 0);
-        lv_obj_set_style_text_font(l, SF(16), 0);
-        lv_obj_set_width(l, SX(780));
+        lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
+        lv_obj_set_width(l, SX(tg_cont_w));
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-        lv_label_set_text(l, tr("Nog geen chats. Stuur /start naar je bot in Telegram; de chat verschijnt hier om goed te keuren.",
-                                "No chats yet. Send /start to your bot in Telegram; the chat shows up here for approval."));
+        lv_label_set_text(l, tr("Nog geen chats. Stuur /start naar je bot in Telegram: de chat verschijnt hier om goed te keuren.",
+                                "No chats yet. Send /start to your bot in Telegram: the chat shows up here for approval."));
         return;
     }
     for (int i = 0; i < tg_ui_nchats; i++) {
         const tg_chat_t * c = &tg_ui_chats[i];
         lv_obj_t * row = lv_obj_create(tg_chats_cont);
-        lv_obj_set_size(row, SX(800), SY(68));
-        lv_obj_set_style_bg_color(row, lv_color_hex(c->state == TG_CHAT_PENDING ? (settings.home_light_mode ? 0xfdecc8 : 0x5a4410) : THEME_ROW_BG), 0);
+        lv_obj_set_size(row, SX(tg_cont_w), SY(TG_ROW_H));
+        lv_obj_set_style_bg_color(row, lv_color_hex(THEME_ROW_BG_ALT), 0);
         lv_obj_set_style_border_width(row, 0, 0);
         lv_obj_set_style_radius(row, 12, 0);
-        lv_obj_set_style_pad_all(row, 8, 0);
+        lv_obj_set_style_pad_all(row, 0, 0);
         lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
+        /* the buttons first, so the name knows how much room it has */
+        lv_obj_t * left;
+        int used;
+        if (c->state == TG_CHAT_PENDING) {
+            lv_obj_t * b2 = tg_row_btn(row, tr("Toestaan", "Allow"), TG_BTN_W, UI_FORM_BTN_DO, i, TG_ACT_ALLOW, NULL);
+            left = tg_row_btn(row, tr("Weigeren", "Deny"), TG_BTN_W, UI_BAD_BG, i, TG_ACT_DENY, b2);
+            used = 2 * TG_BTN_W + 8 + 5;
+        } else if (c->state == TG_CHAT_ALLOWED) {
+            lv_obj_t * bin = tg_row_btn(row, LV_SYMBOL_TRASH, TG_BIN_W, UI_BAD_BG, i, TG_ACT_REMOVE, NULL);
+            lv_obj_t * sw = lv_switch_create(row);
+            lv_obj_set_size(sw, SX(64), SY(30));
+            lv_obj_align_to(sw, bin, LV_ALIGN_OUT_LEFT_MID, -SX(14), 0);
+            if (c->alerts) lv_obj_add_state(sw, LV_STATE_CHECKED);
+            lv_obj_add_event_cb(sw, tg_on_chat_sw, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
+            lv_obj_t * al = lv_label_create(row);
+            lv_obj_set_style_text_color(al, lv_color_hex(THEME_TEXT_HI), 0);
+            lv_label_set_text(al, tr("Meldingen", "Alerts"));
+            lv_obj_align_to(al, sw, LV_ALIGN_OUT_LEFT_MID, -SX(10), 0);
+            left = al;
+            used = TG_BIN_W + 14 + 64 + 10 + 110 + 5;
+        } else {
+            /* denied: a grey "Toch toestaan" (not a green invitation) and the bin */
+            lv_obj_t * bin = tg_row_btn(row, LV_SYMBOL_TRASH, TG_BIN_W, UI_BAD_BG, i, TG_ACT_REMOVE, NULL);
+            left = tg_row_btn(row, tr("Toch toestaan", "Allow anyway"), 170, UI_OFFLINE, i, TG_ACT_ALLOW, bin);
+            used = TG_BIN_W + 8 + 170 + 5;
+        }
+        (void)left;
+
+        int tw = tg_cont_w - used - 24;
         lv_obj_t * nm = lv_label_create(row);
         lv_obj_set_style_text_color(nm, lv_color_hex(THEME_TEXT_HI), 0);
-        lv_obj_set_style_text_font(nm, SF(20), 0);
-        lv_obj_set_width(nm, SX(410));
+        lv_obj_set_width(nm, SX(tw));
         lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
         lv_label_set_text(nm, c->name);
-        lv_obj_align(nm, LV_ALIGN_TOP_LEFT, 0, 0);
+        lv_obj_align(nm, LV_ALIGN_TOP_LEFT, SX(12), SY(6));
 
         const char * st = c->state == TG_CHAT_PENDING ? tr("wacht op goedkeuring", "awaiting approval")
-                        : c->state == TG_CHAT_ALLOWED ? (c->alerts ? tr("toegestaan, meldingen aan", "allowed, alerts on")
-                                                                   : tr("toegestaan, meldingen uit", "allowed, alerts off"))
+                        : c->state == TG_CHAT_ALLOWED ? tr("toegestaan", "allowed")
                         : tr("geweigerd", "denied");
         lv_obj_t * sub = lv_label_create(row);
-        lv_obj_set_style_text_color(sub, lv_color_hex(c->state == TG_CHAT_PENDING ? THEME_WARN_ORANGE : THEME_TEXT_DIM), 0);
-        lv_obj_set_style_text_font(sub, SF(15), 0);
+        lv_obj_set_style_text_color(sub, lv_color_hex(c->state == TG_CHAT_PENDING ? UI_AMBER : THEME_TEXT_DIM), 0);
+        lv_obj_set_style_text_font(sub, UI_FONT_CAPTION, 0);
+        lv_obj_set_width(sub, SX(tw));
+        lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
         lv_label_set_text_fmt(sub, "%lld  -  %s", c->id, st);
-        lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-
-        lv_obj_t * b1, * b2;
-        if (c->state == TG_CHAT_PENDING) {
-            b1 = tg_small_btn(row, tr("Toestaan", "Allow"), 0x2e6e3a, i, TG_ACT_ALLOW);
-            b2 = tg_small_btn(row, tr("Weigeren", "Deny"), 0x8a2a2a, i, TG_ACT_DENY);
-        } else if (c->state == TG_CHAT_ALLOWED) {
-            b1 = tg_small_btn(row, c->alerts ? tr("Meldingen uit", "Alerts off") : tr("Meldingen aan", "Alerts on"),
-                              0x2a4060, i, TG_ACT_ALERTS);
-            b2 = tg_small_btn(row, tr("Verwijderen", "Remove"), 0x8a2a2a, i, TG_ACT_REMOVE);
-        } else {
-            b1 = tg_small_btn(row, tr("Toestaan", "Allow"), 0x2e6e3a, i, TG_ACT_ALLOW);
-            b2 = tg_small_btn(row, tr("Verwijderen", "Remove"), 0x8a2a2a, i, TG_ACT_REMOVE);
-        }
-        lv_obj_align(b2, LV_ALIGN_RIGHT_MID, 0, 0);
-        lv_obj_align_to(b1, b2, LV_ALIGN_OUT_LEFT_MID, -SX(8), 0);
+        lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, SX(12), -SY(6));
     }
 }
 
@@ -242,163 +238,170 @@ static void tg_build_log(void) {
     for (int i = 0; i < n && o < sizeof buf; i++) {
         struct tm tm;
         localtime_r(&log[i].t, &tm);
-        o += (size_t)snprintf(buf + o, sizeof buf - o, "%s%02d:%02d  %s: %s  (%s)",
+        o += (size_t)snprintf(buf + o, sizeof buf - o, "%s%02d:%02d  %.12s: %.22s  (%.10s)",
                               i ? "\n" : "", tm.tm_hour, tm.tm_min, log[i].who, log[i].text, log[i].result);
     }
     lv_label_set_text(tg_lbl_log, buf);
 }
 
-static void tg_tick(void) {
-    if (tg_lbl_status) {
-        char s[160];
-        telegram_status(s, sizeof s);
-        if (strcmp(lv_label_get_text(tg_lbl_status), s) != 0) lv_label_set_text(tg_lbl_status, s);
+static void tg_paint_status(void) {
+    if (!tg_stat_checks) return;
+    char s[160];
+    telegram_status(s, sizeof s);
+    if (!settings.telegram_token[0])           /* the own short text: the long one (with an import note) would be cut */
+        snprintf(s, sizeof s, "%s", settings.telegram_enabled ? tr("Geen token, de bot draait niet", "No token, the bot is not running")
+                                                              : tr("Uitgeschakeld", "Disabled"));
+    int st = strchr(s, '@') ? UI_CHECK_OK : strstr(s, "...") ? UI_CHECK_WAIT
+           : (settings.telegram_enabled && settings.telegram_token[0]) ? UI_CHECK_BAD : UI_CHECK_WARN;
+    if (strcmp(ui_form_check_text(tg_stat_checks, 0) ? ui_form_check_text(tg_stat_checks, 0) : "", s) != 0)
+        ui_form_check_set(tg_stat_checks, 0, st, s);
+    int allowed = 0, pending = 0;
+    tg_chat_t all[TG_MAX_CHATS];
+    int n = telegram_get_chats(all, TG_MAX_CHATS);
+    for (int i = 0; i < n; i++) { if (all[i].state == TG_CHAT_ALLOWED) allowed++; else if (all[i].state == TG_CHAT_PENDING) pending++; }
+    char b[96];
+    snprintf(b, sizeof b, allowed == 1 ? tr("%d chat goedgekeurd", "%d chat approved") : tr("%d chats goedgekeurd", "%d chats approved"), allowed);
+    if (strcmp(ui_form_check_text(tg_stat_checks, 1) ? ui_form_check_text(tg_stat_checks, 1) : "", b) != 0)
+        ui_form_check_set(tg_stat_checks, 1, allowed ? UI_CHECK_OK : UI_CHECK_WARN, b);
+    if (pending) {
+        snprintf(b, sizeof b, pending == 1 ? tr("%d chat wacht op goedkeuring", "%d chat waits for approval")
+                                           : tr("%d chats wachten op goedkeuring", "%d chats wait for approval"), pending);
+        ui_form_check_set(tg_stat_checks, 2, UI_CHECK_WARN, b);
+    } else {
+        ui_form_check_set(tg_stat_checks, 2, UI_CHECK_HIDE, NULL);
     }
+}
+
+static void tg_tick(void) {
     unsigned v = telegram_version();
     if (v != tg_ui_ver) {
         tg_ui_ver = v;
         tg_build_chats();
         tg_build_log();
     }
+    tg_paint_status();
 }
 
 static void tg_on_modal_delete(lv_event_t * e) {
     (void)e;
-    tg_lbl_status = tg_lbl_token = tg_ta_token = tg_chats_cont = tg_lbl_log = tg_lbl_result = NULL;
+    tg_ta_token = tg_tok_checks = tg_stat_checks = tg_chats_cont = tg_lbl_log = tg_lbl_result = NULL;
 }
 
-static lv_obj_t * tg_section_label(lv_obj_t * parent, const char * txt) {
-    lv_obj_t * l = lv_label_create(parent);
-    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(l, SF(22), 0);
-    lv_obj_set_style_pad_top(l, SY(10), 0);
-    lv_label_set_text(l, txt);
-    return l;
+/* ---- the tabs ---- */
+
+static void tg_build_bot(lv_obj_t * page, int W) {
+    ui_form_t f = ui_form_begin(page, 0, 0, W);
+    ui_form_t g = ui_form_group_begin(&f, 1, tr("BOT-TOKEN", "BOT TOKEN"));
+    lv_obj_t * save = NULL;
+    tg_ta_token = ui_form_field_btn(&g, 1, tr("Token van @BotFather", "Token from @BotFather"), tr("Opslaan", "Save"),
+                                    tg_on_save_token, NULL, &save);
+    lv_textarea_set_one_line(tg_ta_token, true);
+    lv_textarea_set_max_length(tg_ta_token, 63);
+    lv_textarea_set_placeholder_text(tg_ta_token, "123456789:AAH...");
+    lv_obj_set_style_bg_color(save, lv_color_hex(UI_FORM_BTN_DO), 0);       /* the "do it" button is green */
+    tg_tok_checks = ui_form_checks(&g, 1, 2);
+    ui_form_check_set(tg_tok_checks, 1, UI_CHECK_HIDE, NULL);
+    ui_form_group_end(&g);
+    int y = ui_form_end(&f);
+
+    /* the steps and the status side by side, under the token block */
+    ui_form_t r = ui_form_begin(page, 0, y, W);
+    ui_form_cols(&r, 2);
+    ui_form_t gs = ui_form_group_begin(&r, 1, tr("ZO MAAK JE EEN BOT", "HOW TO MAKE A BOT"));
+    const char * steps[3] = {
+        tr("Open @BotFather in Telegram", "Open @BotFather in Telegram"),
+        tr("Stuur /newbot en kies een naam", "Send /newbot and choose a name"),
+        tr("Plaats het token hierboven", "Put the token above"),
+    };
+    ui_form_steps(&gs, 1, steps, 3);
+    ui_form_group_end(&gs);
+    ui_form_t gt = ui_form_group_begin(&r, 1, tr("STATUS", "STATUS"));
+    tg_stat_checks = ui_form_checks(&gt, 1, 3);
+    ui_form_group_end(&gt);
+    ui_form_end(&r);
+    tg_show_token();
 }
 
-static void tg_alert_row(lv_obj_t * parent, const char * txt, int bit) {
-    lv_obj_t * row = lv_obj_create(parent);
-    lv_obj_set_size(row, SX(800), SY(56));
-    lv_obj_set_style_bg_color(row, lv_color_hex(THEME_ROW_BG), 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_style_radius(row, 12, 0);
-    lv_obj_set_style_pad_hor(row, 12, 0);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t * l = lv_label_create(row);
-    lv_obj_set_style_text_color(l, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(l, SF(20), 0);
-    lv_label_set_text(l, txt);
-    lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_t * sw = lv_switch_create(row);
-    lv_obj_set_size(sw, SX(64), SY(30));
-    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
-    if (settings.telegram_alerts & bit) lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw, tg_on_alert_sw, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)bit);
+static void tg_build_chats_tab(lv_obj_t * page, int W) {
+    ui_form_t f = ui_form_begin(page, 0, 0, W);
+    ui_form_t g = ui_form_group_begin(&f, 1, tr("CHATS", "CHATS"));
+    int x, w;
+    const int h = 4 * TG_ROW_H + 3 * 6;        /* four rows; more scroll inside the block */
+    lv_obj_t * parent = ui_form_custom(&g, 1, h, &x, &w);
+    tg_cont_w = w;
+    tg_chats_cont = lv_obj_create(parent);
+    lv_obj_remove_style_all(tg_chats_cont);
+    lv_obj_set_size(tg_chats_cont, SX(w), SY(h));
+    lv_obj_align(tg_chats_cont, LV_ALIGN_TOP_LEFT, SX(x), SY(g.y));
+    lv_obj_set_flex_flow(tg_chats_cont, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(tg_chats_cont, SY(6), 0);
+    lv_obj_add_flag(tg_chats_cont, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(tg_chats_cont, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(tg_chats_cont, LV_SCROLLBAR_MODE_AUTO);
+    ui_form_group_end(&g);
+    ui_form_end(&f);
+}
+
+static void tg_build_alerts_tab(lv_obj_t * page, int W) {
+    ui_form_t f = ui_form_begin(page, 0, 0, W);
+    ui_form_cols(&f, 2);
+    ui_form_t g = ui_form_group_begin(&f, 1, tr("MELDINGEN STUREN BIJ", "SEND ALERTS FOR"));
+    ui_form_toggle(&g, 1, tr("Ketelstoring (OpenTherm)", "Boiler fault (OpenTherm)"), (settings.telegram_alerts & TG_ALERT_BOILER) != 0,
+                   tg_on_alert_sw, (void *)(intptr_t)TG_ALERT_BOILER, 0);
+    ui_form_toggle(&g, 1, tr("Lage waterdruk (< 0,8 bar)", "Low water pressure (< 0.8 bar)"), (settings.telegram_alerts & TG_ALERT_PRESSURE) != 0,
+                   tg_on_alert_sw, (void *)(intptr_t)TG_ALERT_PRESSURE, 0);
+    ui_form_toggle(&g, 1, tr("Thermostaat niet bereikbaar", "Thermostat unreachable"), (settings.telegram_alerts & TG_ALERT_OFFLINE) != 0,
+                   tg_on_alert_sw, (void *)(intptr_t)TG_ALERT_OFFLINE, 0);
+    ui_form_btn_t bt = { tr("Testmelding sturen", "Send test alert"), 240, tg_on_test, NULL, 0 };
+    ui_form_buttons_left(&g, &bt, 1, NULL);
+    tg_lbl_result = ui_form_note(&g, " ");
+    lv_obj_set_style_text_color(tg_lbl_result, lv_color_hex(UI_AMBER), 0);
+    lv_obj_set_style_text_font(tg_lbl_result, UI_FONT_BODY, 0);
+    lv_label_set_text(tg_lbl_result, "");
+    ui_form_group_end(&g);
+    ui_form_t g2 = ui_form_group_begin(&f, 1, tr("LAATSTE BERICHTEN", "LAST MESSAGES"));
+    int x, w;
+    const int lh = TG_LOG_MAX * 20;
+    lv_obj_t * parent = ui_form_custom(&g2, 1, lh, &x, &w);
+    tg_lbl_log = lv_label_create(parent);
+    lv_obj_set_style_text_color(tg_lbl_log, lv_color_hex(THEME_TEXT_DIM), 0);
+    lv_obj_set_style_text_font(tg_lbl_log, UI_FONT_CAPTION, 0);
+    lv_obj_set_width(tg_lbl_log, SX(w));
+    lv_label_set_long_mode(tg_lbl_log, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(tg_lbl_log, SY(lh));
+    lv_obj_align(tg_lbl_log, LV_ALIGN_TOP_LEFT, SX(x), SY(g2.y));
+    ui_form_group_end(&g2);
+    int y = ui_form_end(&f);
+    ui_form_t n = ui_form_begin(page, 0, y, W);
+    lv_obj_t * hint = ui_form_note(&n, tr("Commando's zijn gelijk aan ToonBot: /info, /energie, /prog_c|t|s|w, /auto_a|u, /therm_xx. "
+                                          "Gebruik ToonBot en deze bot niet tegelijk met dezelfde token.",
+                                          "Commands match ToonBot: /info, /energie, /prog_c|t|s|w, /auto_a|u, /therm_xx. "
+                                          "Don't run ToonBot and this bot on the same token."));
+    lv_obj_set_style_text_font(hint, UI_FONT_BODY, 0);
+    ui_form_end(&n);
 }
 
 void open_telegram_modal(lv_event_t * e) {
     (void)e;
-    lv_obj_t * p = modal_open("Telegram", 900);
+    g_modal_wide = 1;
+    lv_obj_t * p = modal_open("Telegram", 600);
+    modal_set_subtitle(tr("Bediening en meldingen via een Telegram-bot", "Control and alerts through a Telegram bot"));
     lv_obj_add_event_cb(p, tg_on_modal_delete, LV_EVENT_DELETE, NULL);
-    int is_t1 = (DISP_VER < 600);
-    int y = is_t1 ? 60 : 70;
+    const int W = modal_form_w();
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollbar_mode(p, LV_SCROLLBAR_MODE_OFF);
 
     modal_add_enable(tr("Inschakelen", "Enable"), settings.telegram_enabled, tg_on_enabled, NULL);
 
-    tg_lbl_status = lv_label_create(p);
-    lv_obj_set_style_text_color(tg_lbl_status, lv_color_hex(THEME_ACCENT_BLUE), 0);
-    lv_obj_set_style_text_font(tg_lbl_status, SF(18), 0);
-    lv_obj_set_width(tg_lbl_status, SX(780));
-    lv_label_set_long_mode(tg_lbl_status, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(tg_lbl_status, "");
-    lv_obj_align(tg_lbl_status, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += is_t1 ? 32 : 40;
-
-    lv_obj_t * lh = lv_label_create(p);
-    lv_obj_set_style_text_color(lh, lv_color_hex(THEME_TEXT_HI), 0);
-    lv_obj_set_style_text_font(lh, SF(22), 0);
-    lv_label_set_text(lh, tr("Bot-token:", "Bot token:"));
-    lv_obj_align(lh, LV_ALIGN_TOP_LEFT, SX(4), y + (is_t1 ? 2 : 4));
-    tg_ta_token = lv_textarea_create(p);
-    lv_obj_set_size(tg_ta_token, SX(440), SY(44));
-    lv_obj_align(tg_ta_token, LV_ALIGN_TOP_LEFT, SX(170), y);
-    lv_textarea_set_one_line(tg_ta_token, true);
-    lv_textarea_set_max_length(tg_ta_token, 63);
-    lv_textarea_set_placeholder_text(tg_ta_token, "123456789:AAH...");
-    lv_obj_t * b_save = lv_btn_create(p);
-    lv_obj_set_size(b_save, SX(180), SY(44));
-    lv_obj_align(b_save, LV_ALIGN_TOP_LEFT, SX(620), y);
-    lv_obj_set_style_bg_color(b_save, lv_color_hex(0x2e6e3a), 0);
-    lv_obj_add_event_cb(b_save, tg_on_save_token, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * ls = lv_label_create(b_save); lv_obj_set_style_text_font(ls, SF(20), 0);
-    lv_label_set_text(ls, tr("Opslaan", "Save")); lv_obj_center(ls);
-    y += is_t1 ? 50 : 58;
-
-    tg_lbl_token = lv_label_create(p);
-    lv_obj_set_style_text_color(tg_lbl_token, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(tg_lbl_token, SF(16), 0);
-    lv_obj_set_width(tg_lbl_token, SX(780));
-    lv_label_set_long_mode(tg_lbl_token, LV_LABEL_LONG_WRAP);
-    lv_obj_align(tg_lbl_token, LV_ALIGN_TOP_LEFT, SX(4), y);
-    tg_show_token();
-    y += is_t1 ? 28 : 34;
-
-    tg_lbl_result = lv_label_create(p);
-    lv_obj_set_style_text_color(tg_lbl_result, lv_color_hex(THEME_WARN_ORANGE), 0);
-    lv_obj_set_style_text_font(tg_lbl_result, SF(16), 0);
-    lv_obj_set_width(tg_lbl_result, SX(780));
-    lv_label_set_long_mode(tg_lbl_result, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(tg_lbl_result, "");
-    lv_obj_align(tg_lbl_result, LV_ALIGN_TOP_LEFT, SX(4), y);
-    y += is_t1 ? 26 : 32;
-
-    /* Everything below grows with the chat list, so it lives in one
-     * flex column instead of fixed y offsets. */
-    lv_obj_t * flow = lv_obj_create(p);
-    lv_obj_remove_style_all(flow);
-    lv_obj_set_width(flow, SX(810));
-    lv_obj_set_height(flow, LV_SIZE_CONTENT);
-    lv_obj_align(flow, LV_ALIGN_TOP_LEFT, 0, y);
-    lv_obj_set_flex_flow(flow, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(flow, SY(8), 0);
-    lv_obj_set_style_pad_left(flow, SX(4), 0);
-    lv_obj_clear_flag(flow, LV_OBJ_FLAG_SCROLLABLE);
-
-    tg_section_label(flow, tr("Chats", "Chats"));
-    tg_chats_cont = lv_obj_create(flow);
-    lv_obj_remove_style_all(tg_chats_cont);
-    lv_obj_set_width(tg_chats_cont, SX(805));
-    lv_obj_set_height(tg_chats_cont, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(tg_chats_cont, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(tg_chats_cont, SY(6), 0);
-    lv_obj_clear_flag(tg_chats_cont, LV_OBJ_FLAG_SCROLLABLE);
-
-    tg_section_label(flow, tr("Meldingen", "Alerts"));
-    tg_alert_row(flow, tr("Ketelstoring (OpenTherm)", "Boiler fault (OpenTherm)"), TG_ALERT_BOILER);
-    tg_alert_row(flow, tr("Lage waterdruk (< 0,8 bar)", "Low water pressure (< 0.8 bar)"), TG_ALERT_PRESSURE);
-    tg_alert_row(flow, tr("Thermostaat niet bereikbaar", "Thermostat unreachable"), TG_ALERT_OFFLINE);
-    lv_obj_t * b_test = lv_btn_create(flow);
-    lv_obj_set_size(b_test, SX(260), SY(46));
-    lv_obj_set_style_bg_color(b_test, lv_color_hex(0x2a4060), 0);
-    lv_obj_add_event_cb(b_test, tg_on_test, LV_EVENT_CLICKED, NULL);
-    lv_obj_t * lt = lv_label_create(b_test); lv_label_set_text(lt, tr("Testmelding sturen", "Send test alert")); lv_obj_center(lt);
-
-    tg_section_label(flow, tr("Laatste berichten", "Recent messages"));
-    tg_lbl_log = lv_label_create(flow);
-    lv_obj_set_style_text_color(tg_lbl_log, lv_color_hex(THEME_TEXT_DIM), 0);
-    lv_obj_set_style_text_font(tg_lbl_log, SF(16), 0);
-    lv_obj_set_width(tg_lbl_log, SX(790));
-    lv_label_set_long_mode(tg_lbl_log, LV_LABEL_LONG_WRAP);
-
-    lv_obj_t * hint = lv_label_create(flow);
-    lv_obj_set_style_text_color(hint, lv_color_hex(THEME_TEXT_MUTED), 0);
-    lv_obj_set_style_text_font(hint, SF(15), 0);
-    lv_obj_set_width(hint, SX(790));
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(hint, tr("Commando's zijn gelijk aan ToonBot: /info, /energie, /prog_c|t|s|w, /auto_a|u, /therm_xx. "
-                               "Gebruik ToonBot en deze bot niet tegelijk met dezelfde token.",
-                               "Commands match ToonBot: /info, /energie, /prog_c|t|s|w, /auto_a|u, /therm_xx. "
-                               "Don't run ToonBot and this bot on the same token."));
+    static const char * names[3];
+    names[0] = "Bot";
+    names[1] = "Chats";
+    names[2] = tr("Meldingen", "Alerts");
+    ui_tabs_create(&tg_tabs, p, 4, 70, W, DESIGN_VER - 70 - UI_TABS_OVER - 26, names, 3);
+    tg_build_bot(tg_tabs.page[0], W);
+    tg_build_chats_tab(tg_tabs.page[1], W);
+    tg_build_alerts_tab(tg_tabs.page[2], W);
+    ui_tabs_select(&tg_tabs, 0);
 
     tg_ui_ver = telegram_version() - 1;   /* force the first build */
     tg_tick();
@@ -406,9 +409,13 @@ void open_telegram_modal(lv_event_t * e) {
     modal_timer = lv_timer_create(modal_timer_cb, 1000, NULL);
 }
 
-/* Open Settings → Telegram directly (sim renders; future inbox deep link).
+/* Open Settings -> Telegram directly (sim renders; future inbox deep link).
  * Returns the modal's scrollable body. */
 lv_obj_t * screen_settings_open_telegram(void) {
     open_telegram_modal(NULL);
     return cur_modal;
 }
+
+#ifdef SIM
+void settings_telegram_sim_tab(int i) { ui_tabs_select(&tg_tabs, i); }
+#endif

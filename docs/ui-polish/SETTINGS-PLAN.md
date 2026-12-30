@@ -18,7 +18,7 @@ What was built and how is in the merged PRs; this file keeps the state and what 
 | 2 Form parts | `ui_form.c/.h` and the gallery `win_formgrid` | done; grows per screen |
 | 3 Forms | MQTT, Domoticz, Homey, Hue, Webtoegang, Pincode, Clientmodus, Ketel via Toon, OT Bridge, HA | done |
 | 4 Tabs and blocks | Scherm, Agenda, Afval | done |
-| | Home Assistant (other tabs), Telegram, Verwarming | open |
+| | Home Assistant (other tabs), Verwarming (Telegram: done 30 Dec 2026) | open |
 | 5 Small screens | Voorkeuren, Geluid, Meldingen, Weer, Stijl en systeem, Vent Homey | done |
 | | Animaties, Nieuwslezer, Tegelinhoud (still own layout) | open |
 | 6 Full screens | WiFi, WiFi delen, Gastnetwerk instellen | done (PR #134) |
@@ -32,7 +32,7 @@ OT Bridge, Stijl en systeem, Voorkeuren, Tegelinhoud. WiFi has a condition word 
 - **Z-Wave / Bluetooth**: header switch "Inschakelen" (Z-Wave: "Bediening aan" becomes it, the list stays visible and
   greyed; Bluetooth: replaces "Luisteren"), aan/uit on their Settings tiles. Bluetooth still has two drop-downs.
 - **Drop-downs left** (STYLEGUIDE buttons rule 9): `screen_ble.c` (2), `settings_tiles.c`.
-- **Old 860 px column**: windows not on `ui_form` yet (Telegram, Nieuwslezer, Animaties, Tegelinhoud) get the full width
+- **Old 860 px column**: windows not on `ui_form` yet (Nieuwslezer, Animaties, Tegelinhoud) get the full width
   when rebuilt. Same margin left and right in every window.
 - **Scrolling allowed for now** (`k_scroll_ok` in `sim.c`): Weer, MQTT (topic ticks), Nieuwslezer, and on purpose
   formgrid, Webtoegang, OT Bridge. Off the list when rebuilt.

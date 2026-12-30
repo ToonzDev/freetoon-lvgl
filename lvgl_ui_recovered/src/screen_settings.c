@@ -1040,6 +1040,14 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "notify"))  open_notify_modal(NULL);
     else if (!strcmp(which, "sound"))   open_sound_modal(NULL);
     else if (!strcmp(which, "soundtest")) { open_sound_modal(NULL); on_snd_test(NULL); }
+    else if (!strncmp(which, "telegram", 8)) {      /* telegram<tab>: 0 Bot, 1 Chats, 2 Meldingen */
+        extern int telegram_start(void);
+        extern void settings_telegram_sim_tab(int);
+        settings.telegram_enabled = 1;               /* shown switched on, not dimmed */
+        telegram_start();                            /* loads the chats file of TOONUI_DATA_DIR */
+        open_telegram_modal(NULL);
+        settings_telegram_sim_tab(atoi(which + 8));
+    }
     else if (!strcmp(which, "ketel"))        open_ketel_modal_tab(0);     /* tab Verbinding */
     else if (!strcmp(which, "ketelregeling")) open_ketel_modal_tab(1);
     else if (!strcmp(which, "ketelcomfort"))  open_ketel_modal_tab(2);
