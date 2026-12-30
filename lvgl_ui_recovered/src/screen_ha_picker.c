@@ -314,7 +314,7 @@ static void load_entities(void) {
         pthread_detach(th);
         lv_timer_create(load_poll_cb, 200, j);
     } else {
-        load_worker(j);          /* no thread (e.g. the web build): fetch inline, as before */
+        load_worker(j);          /* no thread could be started: fetch inline, as before */
         job_finish(j);
     }
 }

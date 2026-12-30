@@ -21,7 +21,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <time.h>
-#include <sys/time.h>       /* struct timeval (not implied on Emscripten) */
+#include <sys/time.h>       /* struct timeval */
 #include <pthread.h>
 #include <sys/socket.h>
 #include <netinet/in.h>

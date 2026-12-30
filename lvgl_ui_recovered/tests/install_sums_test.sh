@@ -1,5 +1,6 @@
 #!/bin/sh
-# Host test: install.sh refuses a release download that does not match the release's SHA256SUMS.
+# Host test: install.sh refuses a release download that does not match the release's SHA256SUMS,
+# and removes the old browser copy of the UI (at the end).
 # fetch() and sum_matches() are taken from install.sh itself and "download" from a fake release folder
 # through file:// URLs (the path has /releases/download/<tag>/ in it, as on GitHub).
 # Run from the repository root: sh lvgl_ui_recovered/tests/install_sums_test.sh
@@ -36,6 +37,22 @@ check '[ ! -f "$D/dl/helper" ] && [ ! -f "$D/dl/helper.part" ]' "... and nothing
 printf 'old copy\n' > "$D/dl/helper"
 fetch "$URL/helper" "$D/dl/helper" 1 "" 10
 check '[ "$(cat "$D/dl/helper")" = "old copy" ]' "a refused download keeps the file that was there"
+
+# drop_old_web_copy (#169): FreeToon's own files of the old browser copy go, anything else stays
+sed -n '/^drop_old_web_copy() {/,/^}/p' "$ROOT/install.sh" | sed "s#/mnt/data#$D/data#" > "$D/w.sh"
+remote() { sh -c "$1"; }
+. "$D/w.sh"
+W="$D/data/pwa"
+drop_old_web_copy
+check '[ ! -e "$D/data" ]' "no old copy: nothing happens"
+mkdir -p "$W/ui"
+touch "$W/ui/index.html" "$W/ui/index.js" "$W/ui/index.wasm" "$W/ui/index.wasm.new" "$W/index.html.staticbak" "$W/sw.js"
+drop_old_web_copy
+check '[ -d "$D/data" ] && [ ! -e "$W" ]' "the old copy and its folders are gone"
+mkdir -p "$W/ui"
+touch "$W/ui/index.wasm" "$W/ui/mine.html" "$W/photo.jpg"
+drop_old_web_copy
+check '[ ! -e "$W/ui/index.wasm" ] && [ -f "$W/ui/mine.html" ] && [ -f "$W/photo.jpg" ]' "files of the user stay"
 
 rm -rf "$D"
 echo "install_sums_test: $n checks, $failed failed"

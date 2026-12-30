@@ -8,7 +8,7 @@
  * Install path: tap "Install" → runs `/mnt/data/integrations-install.sh <id>`
  * Uninstall path: tap "Verwijderen" → runs `/mnt/data/integrations-install.sh remove <id>`
  * via system() in a background thread. An update restarts the UI so the new
- * plugin is loaded. The WASM client has no shell and asks the master instead.
+ * plugin is loaded.
  *
  * Layout (STYLEGUIDE 9.6): the choices stand in a column at the LEFT (Alle apps, Geinstalleerd, then the
  * categories; "Overige" only when an app has none; one is lit), the apps in a list at the right. A row has the standard button height + 10, an "Info..." button (a popup with the whole text) and one
@@ -477,10 +477,6 @@ static int install_helper_ok(void) {
     return stat(INSTALL_HELPER, &st) == 0 && (st.st_mode & S_IXUSR);
 }
 
-#ifdef WASM_BUILD
-/* WASM client has no shell — route through master Toon */
-extern void wasm_push_event(const char * topic, const char * payload);
-#endif
 
 /* The action button while an app installs, updates, removes or restarts: no text (a word does not fit on a Toon 1), a
  * spinner like the one of the fetch status at the top right. */
@@ -507,13 +503,6 @@ static void busy_look(integration_t * ent, int on) {
 static void * install_thread(void * arg) {
     integration_t * e = (integration_t *)arg;
     int is_upd = e->is_updating;
-#ifdef WASM_BUILD
-    char payload[96];
-    snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", e->id);
-    wasm_push_event("/api/install", payload);
-    e->action_status = 0;
-    return NULL;
-#else
     if (!sh_is_ident(e->id, 32)) { e->action_status = 3; return NULL; }
     char cmd[256];
     snprintf(cmd, sizeof cmd, "%s %s", INSTALL_HELPER, e->id);
@@ -533,18 +522,10 @@ static void * install_thread(void * arg) {
         e->action_status = 3;
     }
     return NULL;
-#endif
 }
 
 static void * uninstall_thread(void * arg) {
     integration_t * e = (integration_t *)arg;
-#ifdef WASM_BUILD
-    char payload[96];
-    snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", e->id);
-    wasm_push_event("/api/uninstall", payload);
-    e->action_status = 0;
-    return NULL;
-#else
     if (!sh_is_ident(e->id, 32)) { e->action_status = 3; return NULL; }
     char cmd[256];
     snprintf(cmd, sizeof cmd, "%s remove %s%s", INSTALL_HELPER, e->id, e->purge ? " --purge" : "");
@@ -572,10 +553,8 @@ static void * uninstall_thread(void * arg) {
         e->action_status = 4;
     }
     return NULL;
-#endif
 }
 
-#ifndef WASM_BUILD
 static void start_uninstall(integration_t * ent, int purge) {
     ent->purge = purge;
     ent->action_status = 2;
@@ -593,7 +572,6 @@ static int has_data_dir(const char * id) {
     snprintf(path, sizeof path, "%s/%s", INTEG_DATA_DIR, id);
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
-#endif
 
 /* ---- "Verwijderen...": the question before an app goes. Left "Behoud <app>", right the red "Verwijder". An app with a
  * data folder also gets a switch: keep the data (the default) or delete it too. ---- */
@@ -612,15 +590,7 @@ static void on_rm_ok(lv_event_t * e) {
     int purge = s_rm_sw && lv_obj_has_state(s_rm_sw, LV_STATE_CHECKED);
     rm_dlg_close();
     if (!ent || ent->action_status != 0) return;
-#ifdef WASM_BUILD
-    (void)purge;
-    char payload[96];
-    snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", ent->id);
-    wasm_push_event("/api/uninstall", payload);
-    if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Naar master gestuurd", "Sent to master"));
-#else
     start_uninstall(ent, purge);
-#endif
 }
 static lv_obj_t * rm_dlg_btn(lv_obj_t * parent, const char * text, int w, uint32_t bg, lv_align_t al, lv_event_cb_t cb) {
     lv_obj_t * b = ui_form_button(parent, text, w, bg, cb, NULL);   /* the standard button (STYLEGUIDE 9.1 rule 10) */
@@ -717,43 +687,30 @@ static int entry_installed(const integration_t * ent) {
 static void do_update(integration_t * ent) {
     if (!ent || ent->action_status != 0) return; /* busy */
     if (!app_catalog_compatible(ent->min_toonui)) return;
-#ifndef WASM_BUILD
     if (!install_helper_ok()) {
         if (ent->btn_action_lbl)
             lv_label_set_text(ent->btn_action_lbl, tr("Helper nodig", "Need helper"));
         return;
     }
-#endif
     ent->is_updating = 1;
     ent->action_status = 1;
     busy_look(ent, 1);
-#ifdef WASM_BUILD
-    char payload[96];
-    snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", ent->id);
-    wasm_push_event("/api/install", payload);
-    ent->action_status = 0;
-#else
     pthread_t t;
     if (pthread_create(&t, NULL, install_thread, ent) == 0)
         pthread_detach(t);
     else
         ent->action_status = 3;
-#endif
 }
 
 static void do_remove(integration_t * ent) {
     if (!ent || ent->action_status != 0) return; /* busy */
     ent->is_updating = 0;
-#ifdef WASM_BUILD
-    rm_dlg_open(ent, 0);                           /* the question first; the master does the work */
-#else
     if (!install_helper_ok()) {
         if (ent->btn_action_lbl)
             lv_label_set_text(ent->btn_action_lbl, tr("Helper nodig", "Need helper"));
         return;
     }
     rm_dlg_open(ent, has_data_dir(ent->id));       /* the question first; with data: keep it or delete it too */
-#endif
 }
 
 static void do_install(integration_t * ent) {
@@ -761,12 +718,6 @@ static void do_install(integration_t * ent) {
     ent->is_updating = 0;
     /* Plugin ABI gate: the loader would refuse this build's plugin. */
     if (!app_catalog_compatible(ent->min_toonui)) return;
-#ifdef WASM_BUILD
-    char payload[96];
-    snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", ent->id);
-    wasm_push_event("/api/install", payload);
-    if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Naar master gestuurd", "Sent to master"));
-#else
     if (!install_helper_ok()) {
         if (ent->btn_action_lbl)
             lv_label_set_text(ent->btn_action_lbl, tr("Helper nodig", "Need helper"));
@@ -779,7 +730,6 @@ static void do_install(integration_t * ent) {
         pthread_detach(t);
     else
         ent->action_status = 3;
-#endif
 }
 
 static int entry_has_update(const integration_t * ent);
@@ -1316,7 +1266,6 @@ static void refresh_cb(lv_timer_t * t) {
  * restarts the UI once so the new plugins are loaded. */
 static void * update_all_thread(void * arg) {
     (void)arg;
-#ifndef WASM_BUILD
     int ok = 0;
     for (int i = 0; i < s_update_all_count && i < MAX_INTEGRATIONS; i++) {
         integration_t * e = &entries[i];
@@ -1334,7 +1283,6 @@ static void * update_all_thread(void * arg) {
         usleep(700000);
         ui_request_restart();
     }
-#endif
     s_update_all_active = 0;
     return NULL;
 }

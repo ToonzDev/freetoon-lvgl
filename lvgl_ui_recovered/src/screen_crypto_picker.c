@@ -203,9 +203,7 @@ static void save_and_reload(void) {
     fclose(out);
     /* reload the daemon (init respawns it) so it picks up the new coins.
      * Not pkill: it does not exist on Toon 1, where this silently did nothing. */
-#ifndef WASM_BUILD
     proc_kill_cmdline("/mnt/data/integrations/crypto/", SIGTERM);
-#endif
 }
 
 static void on_save(lv_event_t * e) { (void)e; save_and_reload(); ui_pop(); }

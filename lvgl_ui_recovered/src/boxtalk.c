@@ -36,7 +36,7 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <sys/socket.h>
-#include <sys/time.h>       /* struct timeval (glibc pulls it in, Emscripten does not) */
+#include <sys/time.h>       /* struct timeval */
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <errno.h>
@@ -1956,18 +1956,6 @@ int boxtalk_set_setpoint(float temp) {
         return 0;
     }
 #endif
-#ifdef WASM_BUILD
-    /* WASM client: same /api/setpoint endpoint the slave bridge already
-     * has, just routed through the JS fetch shim (wasm_push_event) instead
-     * of popen("curl"). Optimistically update local toon_state so the UI
-     * reacts instantly; the next SSE frame will overwrite with the truth. */
-    extern void wasm_push_event(const char *, const char *);
-    char body[48];
-    snprintf(body, sizeof body, "{\"value\":\"%.2f\"}", (double)(centi/100.0f));
-    wasm_push_event("/api/setpoint", body);
-    setpoint_own(centi / 100.0f);
-    return 0;
-#endif
     if (settings.client_mode) {      /* slave: hand the write to the master */
         int rc = client_link_setpoint(centi / 100.0f);
         if (rc == 0) setpoint_own(centi / 100.0f);
@@ -2039,15 +2027,6 @@ int boxtalk_set_state_value(int state, int centi) {
     if (state < 0 || state > 3) return -1;
     if (centi < 500)  centi = 500;
     if (centi > 3000) centi = 3000;
-#ifdef WASM_BUILD
-    {   /* the browser: through the Toon that serves the page */
-        extern void wasm_push_event(const char *, const char *);
-        char j[64];
-        snprintf(j, sizeof j, "{\"state\":%d,\"centi\":%d}", state, centi);
-        wasm_push_event("/api/presets", j);
-        return 0;
-    }
-#endif
     if (settings.client_mode) {
         g_mp_at = 0;
         if (client_link_preset_set(state, centi) == 0)
@@ -2103,15 +2082,6 @@ int boxtalk_set_program(int preset) {
         canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_BOILER);
         return 0;
     }
-#endif
-#ifdef WASM_BUILD
-    /* WASM client: POST the preset to the master, which runs the mode logic. */
-    extern void wasm_push_event(const char *, const char *);
-    char body[24];
-    snprintf(body, sizeof body, "{\"state\":%d}", preset);
-    wasm_push_event("/api/program", body);
-    toon_state.active_state = preset;   /* activeState = the live comfort preset */
-    return 0;
 #endif
     if (settings.client_mode) {      /* slave: hand the preset to the master */
         int rc = client_link_program(preset);
@@ -2206,15 +2176,6 @@ int boxtalk_set_manual_preset(int preset) {
         return 0;
     }
 #endif
-#ifdef WASM_BUILD
-    extern void wasm_push_event(const char *, const char *);
-    char body[48];
-    snprintf(body, sizeof body, "{\"mode\":0,\"state\":%d}", preset);
-    wasm_push_event("/api/program", body);
-    toon_state.program_state = PROG_MANUAL;
-    toon_state.active_state  = preset;
-    return 0;
-#endif
     if (settings.client_mode) {
         int rc = client_link_manual_preset(preset);
         if (rc == 0) {
@@ -2294,14 +2255,6 @@ int boxtalk_hold_preset(int preset) {
         canonical_state_notify(CSTATE_EVT_THERMOSTAT | CSTATE_EVT_BOILER);
         return 0;
     }
-#endif
-#ifdef WASM_BUILD
-    extern void wasm_push_event(const char *, const char *);
-    char body[24];
-    snprintf(body, sizeof body, "{\"hold\":%d}", preset);
-    wasm_push_event("/api/program", body);
-    toon_state.active_state = preset;
-    return 0;
 #endif
     if (settings.client_mode) {
         extern int client_link_hold_preset(int);

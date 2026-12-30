@@ -11,9 +11,6 @@
 #include "inbox.h"
 #include "boxtalk.h"
 #include "thermostat.h"
-#ifdef WASM_BUILD
-#  include <emscripten.h>   /* EM_JS (Life360 map JS-fetch path) */
-#endif
 #include "icons.h"
 #include "homewizard.h"
 #include "energy.h"
@@ -196,17 +193,10 @@ static volatile int g_map_mx = 256, g_map_my = 256;  /* marker px in the 512 box
 static volatile int g_map_gen = 0;
 
 /* Where the map tiles go. On a Toon /var/volatile/tmp (RAM; the /tmp
- * symlink is broken on some Toons); the simulator may not have it, and the
- * web build writes /tmp in its own in-memory file system. */
-#ifndef WASM_BUILD
+ * symlink is broken on some Toons); the simulator may not have it. */
 #include <unistd.h>
-#endif
 static const char * map_dir(void) {
-#ifdef WASM_BUILD
-    return "/tmp";
-#else
     return access("/var/volatile/tmp", W_OK) == 0 ? "/var/volatile/tmp" : "/tmp";
-#endif
 }
 
 static void * map_fetch_thread(void * arg) {
@@ -305,36 +295,6 @@ static void start_map_fetch(int person) {
     }
     if (map_status) ui_label_set_text(map_status, tr("Kaart laden...", "Loading map..."));
     g_map_ready = 0;
-#ifdef WASM_BUILD
-    /* WASM: no pthread + no system("curl"). Compute the 4 tile coords here
-     * and hand them to wasm_map_kick (defined via EM_JS below), which fetches
-     * the four OSM tiles in parallel and writes them into MEMFS at the same
-     * /tmp/map_*.png paths map_tick reads (map_dir() is /tmp here). wasm_map_done() flips
-     * g_map_ready so map_tick paints them. */
-    {
-        int z = g_map_zoom, n = 1 << z;
-        double latrad = lat * M_PI / 180.0;
-        double fx = (lon + 180.0) / 360.0 * n;
-        double fy = (1.0 - asinh(tan(latrad)) / M_PI) / 2.0 * n;
-        int left = (int)floor(fx - 0.5), topp = (int)floor(fy - 0.5);
-        g_map_mx = (int)((fx - left) * 256.0);
-        g_map_my = (int)((fy - topp) * 256.0);
-        int tx[4], ty[4];
-        for (int i = 0; i < 4; i++) {
-            int rr = i / 2, cc = i % 2;
-            int t  = ((left + cc) % n + n) % n;
-            int v  = topp + rr;
-            if (v < 0) v = 0; if (v >= n) v = n - 1;
-            tx[i] = t; ty[i] = v;
-        }
-        extern void wasm_map_kick(int z,
-            int tx0, int ty0, int tx1, int ty1,
-            int tx2, int ty2, int tx3, int ty3);
-        wasm_map_kick(z, tx[0],ty[0], tx[1],ty[1], tx[2],ty[2], tx[3],ty[3]);
-    }
-    if (!map_timer) map_timer = lv_timer_create(map_tick, 300, NULL);
-    return;
-#endif
     map_req_t * r = malloc(sizeof *r);
     if (!r) return;
     r->lat = lat; r->lon = lon; r->zoom = g_map_zoom;
@@ -345,32 +305,6 @@ static void start_map_fetch(int person) {
     if (!map_timer) map_timer = lv_timer_create(map_tick, 300, NULL);
 }
 
-#ifdef WASM_BUILD
-/* JS callback when the 4 OSM tile fetches finish (+1) or any fail (-1). */
-EMSCRIPTEN_KEEPALIVE
-void wasm_map_done(int rc) { g_map_ready = rc; }
-
-/* JS-defined fetcher (EM_JS handles arbitrary commas in the body — EM_ASM
- * doesn't because the C preprocessor splits its args at top-level commas).
- * Goes through pwa_server's /api/tile proxy so the tile fetch is same-origin
- * (browsers block direct cross-origin fetches to tile.openstreetmap.org). */
-EM_JS(void, wasm_map_kick, (int z,
-                            int tx0, int ty0, int tx1, int ty1,
-                            int tx2, int ty2, int tx3, int ty3), {
-    var coords = [[tx0,ty0],[tx1,ty1],[tx2,ty2],[tx3,ty3]];
-    Promise.all(coords.map(function(c, i) {
-        var url  = '/api/tile?z=' + z + '&x=' + c[0] + '&y=' + c[1];
-        var path = '/tmp/map_' + i + '.png';
-        return fetch(url)
-            .then(function(r) { return r.ok ? r.arrayBuffer() : Promise.reject(r.status); })
-            .then(function(buf) {
-                try { FS.unlink(path); } catch(e) {}
-                FS.writeFile(path, new Uint8Array(buf));
-            });
-    })).then(function()  { Module._wasm_map_done(1); })
-       .catch(function(e) { console.warn('[map] fetch fail:', e); Module._wasm_map_done(-1); });
-});
-#endif
 
 /* Stop the map timer and forget every map widget. Must run whenever the
  * modal goes away: map_tick paints into map_imgs/map_status, so a timer

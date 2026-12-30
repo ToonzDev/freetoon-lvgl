@@ -139,11 +139,9 @@ static void * worker(void * arg) {
 }
 
 static void worker_start(void) {
-#ifndef WASM_BUILD                     /* the browser shows the icon: the pictures are on the Toon */
     static int started = 0;
     pthread_t t;
     if (!started && pthread_create(&t, NULL, worker, NULL) == 0) { pthread_detach(t); started = 1; }
-#endif
 }
 
 /* ---- the tile ---- */
@@ -222,7 +220,6 @@ static void texts(int k) {
     int room = v->h >= SY(80), small = 0;            /* room for a line under the name */
     cam_title(k, title, sizeof title);
     const char * sub = "";
-#ifndef WASM_BUILD                     /* the browser does not know the Toon's camera settings */
     if (!cam_configured(k)) sub = tr("Tik om in te stellen", "Tap to set up");
     else if (settings.cam_tile_secs[k] > 0) {
         sub = no_picture(k, none, sizeof none);
@@ -231,7 +228,6 @@ static void texts(int k) {
             small = 1;
         }
     }
-#endif
     if (small) fit_font(v->name, title, v->text_w - 1, 16);
     else       ui_obj_set_style_text_font(v->name, SF(20), 0);
     put_line(v->name, title, v->text_w);

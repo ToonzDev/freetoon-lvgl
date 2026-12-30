@@ -88,7 +88,6 @@ static inline int sh_is_http_url(const char * s) {
     return 1;
 }
 
-#ifndef WASM_BUILD
 #include <dirent.h>
 #include <signal.h>
 #include <stdio.h>
@@ -123,6 +122,5 @@ static inline int proc_kill_cmdline(const char * needle, int sig) {
     closedir(d);
     return n;
 }
-#endif
 
 #endif

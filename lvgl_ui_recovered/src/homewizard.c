@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <time.h>
 #include <math.h>
-#include <sys/time.h>   /* struct timeval — not transitively pulled in by sys/socket.h under musl/emscripten */
+#include <sys/time.h>   /* struct timeval */
 #include <pthread.h>
 #include <sys/socket.h>
 #include <netinet/in.h>

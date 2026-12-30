@@ -20,8 +20,7 @@
  *   - small HTML settings pages (/homey, /ha, /client, /agenda, /postnl,
  *     /solar, /schema, /logs, /diag, ...);
  *   - the web login (/login, /set-password), enforced by auth_gate().
- * The full list is dispatch(). Other paths answer 404: the old static web UI
- * under PWA_ROOT (/mnt/data/pwa/) is gone. */
+ * The full list is dispatch(). Other paths answer 404. */
 #define _GNU_SOURCE      /* strcasestr */
 #include "notify_ext.h"
 #include "telegram.h"
@@ -98,7 +97,6 @@
 #include "retoon_hvac_ui.h"
 
 #define PWA_PORT  10081
-#define PWA_ROOT  "/mnt/data/pwa"
 
 static int sock_send_all(int fd, const char * buf, size_t n) {
     size_t off = 0;
@@ -121,7 +119,7 @@ static int send_status(int fd, int code, const char * status, const char * body)
 }
 
 /* The remote-control page (remote/index.html), compiled in by the Makefile.
- * Builds without the generated header (the WASM bundle) get a stub. */
+ * Builds without the generated header get a stub. */
 #if defined(__has_include)
 #  if __has_include("remote_page.h")
 #    include "remote_page.h"
@@ -143,12 +141,6 @@ static int handle_remote_page(int fd) {
         "X-Frame-Options: DENY\r\nConnection: close\r\n\r\n", (unsigned)len);
     if (sock_send_all(fd, hdr, n) < 0) return -1;
     return sock_send_all(fd, REMOTE_PAGE, len);
-}
-
-/* Other static files: none (the old /mnt/data/pwa web UI was removed). */
-static int serve_static(int fd, const char * path) {
-    (void)path;
-    return send_status(fd, 404, "Not Found", "Not Found");
 }
 
 /* Is "<prefix><id>" on one of the Verlichting tile's places? */
@@ -486,8 +478,7 @@ static int render_state_json(char * body, size_t sz) {
 
     /* ---- news ticker (title + link + body + feed index)
      * Body is the RSS <description> (HTML-stripped, up to ~900 chars). Without
-     * it the article-card view shows "geen samenvatting beschikbaar" on the
-     * WASM slave. Each item adds up to ~1.5 KB, and NEWS_MAX_ITEMS allows 144,
+     * it the article page of a client Toon has no text. Each item adds up to ~1.5 KB, and NEWS_MAX_ITEMS allows 144,
      * which would overrun the 64 KB frame — so stop adding items while 16 KB
      * is still free for the sections that follow. */
     if (p < end) p += snprintf(p, end-p, "\"news\":[");
@@ -510,9 +501,9 @@ static int render_state_json(char * body, size_t sz) {
 
     /* ---- installed marketplace integrations (registry + live values) ----
      * Sends each integration's manifest fields + latest_value / latest_subtitle
-     * so the WASM slave can mirror the registry without scanning a local
+     * so a client Toon can mirror the registry without scanning a local
      * /mnt/data/integrations. New install on the master => next SSE frame
-     * carries it => WASM client renders the new tile, no rebuild. */
+     * carries it => the client renders the new tile, no rebuild. */
     if (p < end) p += snprintf(p, end-p, "\"integrations\":[");
     for (int i = 0, ni = tile_slots_integration_count(); i < ni; i++) {
         const integration_meta_t * M = tile_slots_integration_at(i);
@@ -553,7 +544,7 @@ static int render_state_json(char * body, size_t sz) {
 
     /* ---- packages: delivery banner queue ----
      * The home + dim screens render the head of this queue as a banner.
-     * Mirroring it makes the same notifications pop on every browser. */
+     * Mirroring it makes the same notifications pop on every client Toon. */
     if (p < end) p += snprintf(p, end-p, "\"pkg_banners\":[");
     {
         int nb = packages_banner_count();
@@ -662,11 +653,10 @@ static int handle_state(int fd) {
     return rc;
 }
 
-/* Proxy /api/tile?z=Z&x=X&y=Y to OpenStreetMap. The WASM client's Life360
- * map needs PNG tiles, but a browser fetch direct to tile.openstreetmap.org
- * gets blocked by cross-origin / referrer-policy / OSM tile-usage rules. The
- * master fetches them itself (server-to-server, OSM is happy with a sane
- * User-Agent) and serves them at /api/tile, same-origin to the WASM client. */
+/* Proxy /api/tile?z=Z&x=X&y=Y to OpenStreetMap, for a map on a web page: a
+ * browser fetch direct to tile.openstreetmap.org gets blocked by cross-origin
+ * / referrer-policy / OSM tile-usage rules. The Toon fetches the PNG tiles
+ * itself (OSM is happy with a sane User-Agent) and serves them here. */
 static int handle_tile_proxy(int fd, const char * query) {
     int z = -1, x = -1, y = -1;
     if (query) {
@@ -735,7 +725,7 @@ static int handle_rrd_own(int fd, const char * query, int * rc) {
 }
 /* ==== end #121 history ==== */
 
-/* Proxy /api/rrd?<qs> to local hcb_rrd's /hcb_rrd?<qs>. Lets the WASM client's
+/* Proxy /api/rrd?<qs> to local hcb_rrd's /hcb_rrd?<qs>. Lets a client Toon's
  * stats screen pull historical RRD archives — energy/water/gas/temps — without
  * needing localhost/raw sockets. The reply body (date-keyed JSON) is forwarded
  * unchanged so stats.c's existing parser works on both sides. */
@@ -786,10 +776,8 @@ static int handle_rrd_proxy(int fd, const char * query) {
 }
 
 /* Serve the cached Buienradar radar GIF the weather thread writes to
- * /tmp/toonui_radar.gif. The WASM client's JS shim fetches this on boot
- * and on a refresh interval, dropping the bytes into Emscripten's MEMFS so
- * the forecast screen's lv_gif_set_src("S:/tmp/toonui_radar.gif") binds;
- * the PWA's radar card every 5 minutes while it is on show.
+ * /tmp/toonui_radar.gif. The web page's radar card fetches it every
+ * 5 minutes while it is on show.
  * The weather thread only fetches the GIF while something shows it: a
  * request here counts (the moving map, for WEATHER_RADAR_WANT_WEB_S: until
  * the page's next look). What is on disk goes out at once — an old GIF too
@@ -930,7 +918,7 @@ static int handle_setpoint(int fd, const char * body) {
 }
 
 /* -------- ventilation vremote command bridge ---------------------------
- * Slave/WASM clients POST {"cmd":"low|medium|high|auto|timer1|timer2|timer3"}
+ * The web page and scripts POST {"cmd":"low|medium|high|auto|timer1|timer2|timer3"}
  * to /api/vent and the master forwards it to the local Itho via the existing
  * vent_send_vremote() (which can reach the Itho on the master's LAN). */
 static int handle_vent_post(int fd, const char * body) {
@@ -954,12 +942,12 @@ static int handle_vent_post(int fd, const char * body) {
  * POST /api/install {"id":"<integration-id>"}   → run the install helper
  * POST /api/uninstall {"id":"<integration-id>"} → run helper with "remove"
  *
- * Lets a WASM/PWA client install on the master without shell access. The
+ * Lets a web client install apps without shell access. The
  * helper is the same `/mnt/data/integrations-install.sh` the Marketplace
  * screen on the Toon's own panel uses; we just give it an HTTP wrapper.
  * Both forks are detached so the request returns immediately — the next
  * SSE frame after install carries the new entry in `"integrations":[…]`
- * and the WASM client shows the new tile. */
+ * and the clients show the new tile. */
 /* Install / remove a marketplace app for the web Marketplace, then do what the Toon's own
  * Marketplace screen does afterwards (screen_marketplace.c install_thread / uninstall_thread):
  * rescan the installed apps, so a new app's tile posts are taken in at once (before, they were
@@ -1859,7 +1847,7 @@ static int handle_settings_get(int fd) {
 
 static int handle_settings_post(int fd, const char * body) {
     int iv; char sv[1024];
-    /* MQTT before the update: the web client re-sends these on every save,
+    /* MQTT before the update: a client may re-send these on every save,
      * so only a real change may rewrite mqtt.cfg and reconnect (see below). */
     char mq_before[sizeof settings.mqtt_host + sizeof settings.mqtt_user + sizeof settings.mqtt_pass + 32];
     snprintf(mq_before, sizeof mq_before, "%s|%s|%s|%d|%d", settings.mqtt_host, settings.mqtt_user,
@@ -1928,16 +1916,12 @@ static int handle_settings_post(int fd, const char * body) {
     if (extract_int(body, "update_check_enabled", &iv))settings.update_check_enabled = !!iv;
     if (extract_int(body, "update_channel", &iv))      settings.update_channel = !!iv;
     if (extract_int(body, "mqtt_enabled", &iv))       settings.mqtt_enabled = !!iv;
-    /* WASM slave Settings posts these via settings_save() → fetch /api/settings;
-     * accepting them here keeps the slave UI in sync with the master cfg. */
     if (extract_int(body, "pwa_login_enabled", &iv))  settings.pwa_login_enabled = !!iv;
     if (extract_str(body, "pwa_login_user", sv, sizeof sv) && sv[0])
         str_copy(settings.pwa_login_user, sizeof settings.pwa_login_user, sv);
-    /* Only accept a NON-EMPTY password here. The WASM slave always includes
-     * pwa_login_pass in its settings_save() blob (empty when it has none), so
-     * accepting "" would wipe a password just set via /set-password — which is
-     * exactly what made the login never stick. The password is set/cleared only
-     * through the dedicated /set-password flow, never a routine slave sync. */
+    /* Only accept a NON-EMPTY password here: a client that sends all its
+     * fields has none to send, and "" would wipe the password. It is cleared
+     * only through the /set-password flow. */
     if (extract_str(body, "pwa_login_pass", sv, sizeof sv) && sv[0])
         str_copy(settings.pwa_login_pass, sizeof settings.pwa_login_pass, sv);
     if (extract_int(body, "pin_enabled", &iv))        settings.pin_enabled = !!iv;
@@ -2076,7 +2060,7 @@ static int handle_settings_post(int fd, const char * body) {
     settings_save();
 
     /* Apply what changed now, like the device's own Settings screens do —
-     * the web client ignores the "restart" note below, so values used to sit
+     * a client may ignore the "restart" note below, so values used to sit
      * unused until the next UI restart (backlog #36). Each call is a no-op
      * or a start-once/wake, so re-sending unchanged fields is harmless. */
     if (strstr(body, "\"waste_") || strstr(body, "\"show_dim_waste\""))
@@ -4882,7 +4866,7 @@ static int send_typed(int fd, int code, const char * ctype, const char * body) {
     return len ? sock_send_all(fd, body, len) : 0;
 }
 
-/* GET /api/daytemp: the daily outdoor temperatures this Toon has (daytemp.h), for Gas > Per graaddag in the browser.
+/* GET /api/daytemp: the daily outdoor temperatures this Toon has (daytemp.h), as text.
  * Asking starts a fetch when they are behind; the first line says whether one is running. */
 static int handle_daytemp_get(int fd) {
     daytemp_want();
@@ -4985,7 +4969,7 @@ static int dispatch(int fd, char * req) {
             if (handle_rrd_own(fd, q ? q + 1 : "", &rc)) return rc;   /* #121: own store */
             return handle_rrd_proxy(fd, q ? q + 1 : "");
         }
-        if (!strcmp(path, "/api/daytemp"))       return handle_daytemp_get(fd);      /* Statistieken in the browser */
+        if (!strcmp(path, "/api/daytemp"))       return handle_daytemp_get(fd);
         if (!strncmp(path, "/api/tile", 9)) {
             const char * q = strchr(path, '?');
             return handle_tile_proxy(fd, q ? q + 1 : "");
@@ -5031,7 +5015,7 @@ static int dispatch(int fd, char * req) {
         if (!strcmp(path, "/solar?saved")) return handle_solar_get(fd, req, "Opgeslagen. De app leest de omvormer binnen enkele seconden opnieuw uit.");
         if (!strcmp(path, "/") || !strcmp(path, "/index.html") || !strncmp(path, "/?", 2))
             return handle_remote_page(fd);
-        return serve_static(fd, path);
+        return send_status(fd, 404, "Not Found", "Not Found");
     }
     if (!strcmp(method, "POST")) {
         /* ---- /api/v1 Actions ---- */
@@ -5189,8 +5173,8 @@ static void * pwa_thread(void * arg) {
         sleep(5);
     }
     listen(srv, 8);
-    fprintf(stderr, "[pwa] listening on :%d  root=%s (max %d clients)\n",
-            PWA_PORT, PWA_ROOT, PWA_MAX_CLIENTS);
+    fprintf(stderr, "[pwa] listening on :%d (max %d clients)\n",
+            PWA_PORT, PWA_MAX_CLIENTS);
 
     pthread_attr_t at;
     pthread_attr_init(&at);

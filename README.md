@@ -17,7 +17,7 @@ FreeToon keeps the thermostat doing what it is good at (running OpenTherm, modul
 | Lost piece          | Replacement                                              |
 |---------------------|----------------------------------------------------------|
 | Eneco cloud UI      | LVGL app on the framebuffer, with an LVGL "dim" screen   |
-| Mobile app          | The same UI as WebAssembly in any browser, from the Toon |
+| Mobile app          | A web page on the Toon with your home screen tiles, live |
 | Weather forecast    | Direct Buienradar pull, with radar and 14-day forecast   |
 | Energy graphs       | Meter adapter or P1 dongle, statistics and prices on the Toon |
 | Package tracking    | PostNL & DHL Marketplace app, tile on the home screen   |
@@ -253,7 +253,6 @@ Every [release](https://github.com/ToonzDev/freetoon-lvgl/releases) has its file
 
 ```
 toonui, toonui-toon1                 the UI (Toon 2, Toon 1)
-index.html, index.js, index.wasm     the same UI in the browser (port 10081)
 wastefetch(-toon1)                   waste calendar helper
 freetoon_zwave(-toon1)               FreeToon's own Z-Wave driver (used on ReToon)
 p1bridge(-toon1), quby_bridge(-toon1), libttysniff.so, fbvnc_input, x11vnc(-toon1)
@@ -285,7 +284,7 @@ Use this if you want to modify the UI or the bridges.
    ./scripts/setup-toolchains.sh
    ```
 
-   That pulls the Linaro armhf compiler (Toon 2), the Bootlin armv5 soft-float one (Toon 1), and — only if you want the browser/PWA bundle — emsdk.
+   That pulls the Linaro armhf compiler (Toon 2) and the Bootlin armv5 soft-float one (Toon 1).
    It's idempotent, so re-running is harmless.
 
 3. Cross-compile for ARMv7 hardfloat.
@@ -300,12 +299,6 @@ Use this if you want to modify the UI or the bridges.
    **Run `abi-check`.** The Toon's glibc is 2.21 and the toolchains are much newer, so it is easy to link something the device cannot load — the binary builds cleanly and then dies at startup.
    `abi-check` fails the build if any glibc symbol newer than 2.21, or any symbol missing from the Toon 1's firmware, is imported.
    It is the thing that makes a different-but-equivalent toolchain safe to use.
-
-   For the browser/PWA (WASM) bundle:
-
-   ```bash
-   web/build.sh     # sources scripts/build-env.sh itself if emcc isn't on PATH
-   ```
 
    Native desktop build with the SDL2 driver is also wired up — useful for previewing UI changes without a Toon on the desk.
    See `lvgl_ui_recovered/src/Makefile` for the `sdl` target.
@@ -399,7 +392,6 @@ quby_bridge/             Quby-protocol bridge to keteladapter
 p1bridge/                HomeWizard P1 readings into the Toon's RRD files
 boxtalk_proxy/           BoxTalk proxy
 integrations/            example Marketplace integration
-web/                     the UI compiled to WebAssembly (browser, port 10081)
 scripts/                 install, toolchains, simulator, UI check, CI helpers
 docs/                    manual (Dutch), integration guide, notes
 ```

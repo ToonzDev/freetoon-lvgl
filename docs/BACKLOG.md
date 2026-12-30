@@ -1446,3 +1446,12 @@
 - Fixed in the merge: a test started right after "Stoppen" stayed on "Testen..."; a test of the add window could change the feed that was being edited; on a Toon where the news was off the feeds showed as on (they now show as off, `news_enabled` 0); a name stayed with its place in the list instead of its address, and came only after opening the window again; the list jumped to its top after a switch; an address with a & was refused; the text of greyed buttons could not be read in the light theme (`ui_form_button_usable()`); the layout check on GitHub (`ui_check.c` now leaves out a page that lies under another page).
 - Test: `formstest`.
 - **Status**: done, in 1.0.51 (made by Hein-Jan).
+
+### 169. The old copy of the whole UI for the browser (/ui) is gone
+- **What it was**: the UI compiled to WebAssembly (`web/`), 5.4 MB in every update and in /mnt/data/pwa/ui. toonui has answered "Not Found" for it since 0.9.75 (2026-10-25); the web page on :10081 is another page (`remote/index.html`, compiled into toonui).
+- **Found on the way**: that copy sent its factory settings to the Toon as soon as it started (`settings_save()` on the first start posted them to /api/settings): MQTT, weather location, brightness, PIN. Harmless now (it could not be opened), and one more reason not to bring it back as it was.
+- **Removed**: `web/`, the `WASM_BUILD` parts of 29 source files (the preprocessed sources for Toon 1, Toon 2 and the sim were identical before and after), the CI job (#128), emsdk in `setup-toolchains.sh`, `build-env.sh`, the three release files. `install.sh` deletes FreeToon's own files in /mnt/data/pwa before it copies the new toonui (`drop_old_web_copy`), files of the user stay.
+- **Kept**: the API calls it used (docs/API.md) and the `wasm` choice of `toon_setup.sh` (the original screen plus FreeToon's web page).
+- The manual said that everything can be set in the browser: corrected.
+- Test: `install_sums_test.sh`.
+- **Status**: done, in 1.0.51.

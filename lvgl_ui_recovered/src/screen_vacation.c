@@ -1,7 +1,6 @@
 /* Vacation page (thermostat screen > "Vakantie..."): the Toon goes to Away (held) until a day and hour,
  * then the weekly program takes over again (thermo_quick.c). A month calendar picks the day (up to
- * 60 days ahead), - and + step the hour. The days the Toon is away are blue.
- * Not in the web build: the end time is kept by the Toon itself. */
+ * 60 days ahead), - and + step the hour. The days the Toon is away are blue. */
 #include "screens.h"
 #include "i18n.h"
 #include "display.h"

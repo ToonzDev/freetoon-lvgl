@@ -149,11 +149,7 @@ static void on_pwa_apply_click(lv_event_t * e) {
 /* "I forgot the web password": clear pwa_login_pass and persist, so the next browser visit hits
  * /set-password and the user can mint a new one. The switch "choose the password at the next visit"
  * goes on, the field is emptied and this button is dimmed (there is nothing left to reset). Username
- * is left alone (you reset the password you forgot, not the username).
- *
- * In WASM build the user is sitting in a logged-in browser session: the cleared password only matters
- * at the auth gate on the next visit. Kick the session by navigating to /logout so the user
- * immediately sees the set-password form: visible confirmation that the reset took effect. */
+ * is left alone (you reset the password you forgot, not the username). */
 static void on_pwa_reset_click(lv_event_t * e) {
     (void)e;
     settings.pwa_login_pass[0] = 0;
@@ -162,13 +158,6 @@ static void on_pwa_reset_click(lv_event_t * e) {
     pwa_refresh();
     settings_save();
     pwa_sessions_clear();
-#ifdef WASM_BUILD
-    /* Defer the navigation a tick so the POST in settings_save() has time
-     * to actually flush over the wire before the page reloads and tears
-     * down the fetch. 250 ms is well above the round-trip on a LAN. */
-    extern void wasm_redirect_after(const char * url, int ms);
-    wasm_redirect_after("/logout", 250);
-#endif
 }
 /* Primary LAN IPv4 of this Toon — so the Web Access modal can spell out the
  * real browser URL instead of letting users guess.

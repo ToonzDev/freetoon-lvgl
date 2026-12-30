@@ -9,7 +9,7 @@
  * On a Toon 1 a fifth tab "Hoofdscherm" has the switch of the camera button on the home screen (it acts at once). The
  * video decoder for it is in a Toon 1 only, so a Toon 2 does not get the tab.
  * "Opslaan & sluiten" saves the four tabs at once. Camera 1 is the one a ring of the doorbell opens; what rings is set
- * in Home Assistant > Deurbel. Not in the web version: the browser does not get the cameras' addresses.
+ * in Home Assistant > Deurbel.
  */
 #include "screens.h"
 #include "settings.h"

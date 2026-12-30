@@ -244,14 +244,6 @@ resolve_artefacts() {
     if [ "$IS_TOON1" != 1 ]; then
         TTYSNIFF_LIB="$(pick "${TTYSNIFF_LIB:-}" "$DL_DIR/libttysniff.so" "$(find_cand libttysniff.so "$HERE/libttysniff.so" "$HERE/ttysniff/libttysniff.so")")"
     fi
-
-    PWA_DIR="${PWA_DIR:-}"
-    if [ -z "$PWA_DIR" ]; then
-        for d in "$DL_DIR/pwa/ui" "$HERE/pwa/ui" "$HERE/web/build" "$HERE/build"; do
-            if [ -f "$d/index.wasm" ]; then PWA_DIR="$d"; break; fi
-        done
-        : "${PWA_DIR:=$HERE/web/build}"
-    fi
 }
 
 # Download matching release binaries & assets from GitHub (ToonzDev repository)
@@ -349,7 +341,7 @@ download_artefacts() {
         fi
     done
     if [ "$IS_TOON1" = 1 ]; then _sfx="-toon1"; else _sfx=""; fi
-    for a in "wastefetch$_sfx" "quby_bridge$_sfx" "p1bridge$_sfx" "freetoon_zwave$_sfx" fbvnc_input index.wasm; do
+    for a in "wastefetch$_sfx" "quby_bridge$_sfx" "p1bridge$_sfx" "freetoon_zwave$_sfx" fbvnc_input; do
         has_asset "$a" && _sub_t=$((_sub_t + 1))
     done
     if [ "$IS_TOON1" != 1 ] && has_asset "libttysniff.so"; then _sub_t=$((_sub_t + 1)); fi
@@ -461,30 +453,6 @@ download_artefacts() {
         fi
     fi
 
-    # WASM bundle for phone/browser UI
-    if has_asset "index.wasm"; then
-        sub "web UI"
-        if same_installed index.html /mnt/data/pwa/ui/index.html && same_installed index.js /mnt/data/pwa/ui/index.js \
-                && same_installed index.wasm /mnt/data/pwa/ui/index.wasm; then
-            keep web-ui
-        else
-        say "Fetching WASM bundle..."
-        mkdir -p "$DL_DIR/pwa/ui"
-        # All three or none: a new index.js with an old/partial index.wasm
-        # breaks the phone UI.
-        _pwa_ok=1
-        for f in index.html index.wasm index.js; do
-            fetch "$BASE/$f" "$DL_DIR/pwa/ui/$f" 1 "" 60 || _pwa_ok=0
-        done
-        if [ "$_pwa_ok" = 1 ]; then
-            PWA_DIR="$DL_DIR/pwa/ui"
-        else
-            say "Warning: WASM bundle incomplete - keeping the installed phone UI"
-            rm -rf "$DL_DIR/pwa"
-        fi
-        fi
-    fi
-
     # Bundled x11vnc if needed (not on ReToon: nothing starts VNC there)
     if [ "$IS_RETOON" != 1 ] && [ ! -x /usr/bin/x11vnc ] && ! which x11vnc >/dev/null 2>&1 && [ ! -x /mnt/data/x11vnc-bundle/bin/x11vnc ]; then
         if has_asset "x11vnc-bundle.tgz"; then
@@ -576,19 +544,22 @@ install_file() {
     exit 4
 }
 
-# install_web_file <src> <dest>: the web app (index.html / .js / .wasm under /mnt/data/pwa/ui).
-# The Toon itself does not need it, so a full disk must not stop the update: when the .new copy
-# does not fit next to the old file (index.wasm is 4 MB; a Toon 1 test Toon with ReToon leftovers
-# ran out on 1.0.35), the old file is removed first and the copy tried again. If even that fails,
-# only the web page (:10081) is missing until the next update.
-install_web_file() {
-    [ -n "$1" ] && [ -e "$1" ] || return 0
-    push "$1" "$2" && return 0
-    say "Not enough room for $2 next to the old one - replacing it in place"
-    remote "rm -f $2 && sync" || true
-    push "$1" "$2" && return 0
-    say "WARNING: could not install $2 (disk full?) - the web page on port 10081 will not work until the next update"
-    return 0
+# drop_old_web_copy: up to 1.0.50 a release also had a copy of the whole UI for the browser (5.4 MB in
+# /mnt/data/pwa), which toonui has not served since 0.9.75 (#169). Only the files FreeToon put there go, and the
+# folders when they are empty then; anything else in them stays. The web page on :10081 is part of toonui.
+drop_old_web_copy() {
+    remote '
+        d=/mnt/data/pwa
+        [ -d "$d" ] || exit 0
+        for p in "$d/ui" "$d"; do
+            for f in index.html index.js index.wasm app.js sw.js manifest.json icon-192.png; do
+                rm -f "$p/$f" "$p/$f.new" "$p/$f.bak" "$p/$f.staticbak"
+            done
+            rmdir "$p" 2>/dev/null
+        done
+        sync
+        exit 0
+    ' || true
 }
 
 TOON_ROW="toon:2345:respawn:/mnt/data/ui_launcher.sh >> /var/volatile/tmp/toonui.log 2>&1"
@@ -790,6 +761,7 @@ do_install() {
     if [ "$IS_LOCAL" = 1 ]; then target_desc="local Toon"; fi
     echo "@@STEP 5/6: Binary plaatsen"
     say "Installing binaries + scripts to $target_desc..."
+    drop_old_web_copy          # first: it frees room for the new toonui on a full Toon 1
     install_file "$INITTAB_EDIT"    /mnt/data/inittab_edit.sh
     keep_prev_toonui
     install_file "$TOONUI_BIN"      /mnt/data/toonui
@@ -838,22 +810,6 @@ do_install() {
         say "Note: ReToon boot script not in this release - ReToon pieces not updated"
     fi
 
-    echo "[3/5] Setting up WASM slave UI bundle..."
-    if is_kept web-ui; then
-        echo "  (web UI unchanged)"
-    elif [ -n "$PWA_DIR" ] && [ -d "$PWA_DIR" ] && [ -f "$PWA_DIR/index.wasm" ]; then
-        remote "mkdir -p /mnt/data/pwa/ui"
-        for f in index.html index.js index.wasm; do
-            [ -f "$PWA_DIR/$f" ] || continue
-            install_web_file "$PWA_DIR/$f" "/mnt/data/pwa/ui/$f"
-        done
-        remote '[ -s /mnt/data/pwa/ui/index.wasm ] && cd /mnt/data/pwa && rm -f \
-            app.js sw.js manifest.json icon-192.png index.html index.js index.wasm \
-            index.html.bak index.html.staticbak index.js.bak index.wasm.bak || true'
-    else
-        echo "  (skipping WASM bundle — not found or not built)"
-    fi
-
     if [ "$IS_RETOON" = 1 ]; then
         retoon_finish
         return 0
@@ -862,7 +818,7 @@ do_install() {
     # script folder gets FreeToon's boot script, unless a newer one is there.
     remote "H=/mnt/data/freetoon-retoon/freetoon-retoon.sh; [ -f \$H ] && sh \$H place --if-toon-os; true" || true
 
-    echo "[4/5] Seeding default config..."
+    echo "Seeding default config..."
     # Default UI on first install is FreeToon on both Toon 1 and Toon 2. (Toon 1
     # used to default to qt-gui while its 800x480 layout was unfinished; users
     # then saw the old GUI come back right after "Installed successfully".)
@@ -882,7 +838,7 @@ enable_vent=0
 enable_ha=0
 CFG
 
-    echo "[5/5] Wiring inittab + firewall + restart..."
+    echo "Wiring inittab + firewall + restart..."
     # Open PWA (10081) and VNC (5900) ports in stock Toon firewall
     if [ "$IS_LOCAL" = 1 ]; then
         FW=/etc/default/iptables.conf

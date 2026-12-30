@@ -31,9 +31,7 @@
 #include <stdlib.h>
 #include <strings.h>
 #include <time.h>
-#ifndef WASM_BUILD
 #include <pthread.h>
-#endif
 
 #define MX(x) ((lv_coord_t)((x) * DISP_HOR / 800))     /* the mock-ups are drawn on 800 x 480 */
 #define MY(y) ((lv_coord_t)((y) * DISP_VER / 480))
@@ -59,7 +57,6 @@ static volatile int   fetch_busy = 0;                  /* worker running */
 static volatile int   fetch_done = 0;                  /* a result waits */
 static int            fetch_rc = 0;
 static uint32_t       last_kick_ms = 0;
-#ifndef WASM_BUILD
 static pthread_mutex_t fetch_mtx = PTHREAD_MUTEX_INITIALIZER;
 
 static void * fetch_worker(void * arg) {
@@ -75,7 +72,6 @@ static void * fetch_worker(void * arg) {
     pthread_mutex_unlock(&fetch_mtx);
     return NULL;
 }
-#endif
 
 /* ---------------------------------------------------------------- what we know about the fields */
 typedef struct { const char * key, * nl, * en; } def_t;
@@ -486,7 +482,6 @@ static void on_refresh(lv_timer_t * t) {
         return;
     }
     if (last_rc == OTGW_LIMITED) render();             /* the "n s geleden" moves on */
-#ifndef WASM_BUILD
     /* Pick up a finished fetch. */
     int got = 0, rc = 0;
     pthread_mutex_lock(&fetch_mtx);
@@ -514,17 +509,6 @@ static void on_refresh(lv_timer_t * t) {
             fetch_busy = 0;
         }
     }
-#else
-    {
-        uint32_t now = lv_tick_get();
-        if (last_kick_ms && now - last_kick_ms < FETCH_EVERY_MS) return;
-        last_kick_ms = now ? now : 1;
-        otgw_snap_t s;
-        int rc = otgw_fetch(settings.otgw_host, &s);
-        if (rc == OTGW_OK) { last_snap = s; have_snap = 1; last_ok = time(NULL); }
-        on_result(rc);
-    }
-#endif
 }
 
 /* Built per open; the stack deletes it when it leaves (ui_push_owned). A fetch still in flight only writes
@@ -538,11 +522,9 @@ static void on_scr_delete(lv_event_t * e) {
 lv_obj_t * screen_heater_advanced_create(void) {
     if (refresh_timer) { lv_timer_del(refresh_timer); refresh_timer = NULL; }
     last_kick_ms = 0; last_sig = 0; last_rc = -99; have_snap = 0; pop_modal = NULL;
-#ifndef WASM_BUILD
     pthread_mutex_lock(&fetch_mtx);
     fetch_done = 0;                                    /* an answer that came after the page was closed is old by now */
     pthread_mutex_unlock(&fetch_mtx);
-#endif
     ui_page_t pg = ui_page_create(tr("Ketel - Alle velden", "Boiler - All fields"), 0);
     scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_delete, LV_EVENT_DELETE, NULL);

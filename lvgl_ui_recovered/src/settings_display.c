@@ -321,7 +321,7 @@ static void on_weather_apply(lv_event_t * e) {
         pthread_detach(t);
         lv_timer_create(wx_poll_cb, 200, NULL);
     } else {
-        wx_lookup_thread(NULL);   /* no thread (e.g. the web build): look up inline, as before */
+        wx_lookup_thread(NULL);   /* no thread could be started: look up inline, as before */
         g_wx_done = 0;
         wx_apply_finish();
     }
@@ -934,7 +934,7 @@ static void ps_search(void) {
         pthread_detach(t);
         lv_timer_create(ps_poll_cb, 200, NULL);
     } else {
-        ps_thread(NULL);                 /* no thread (the web build): search inline */
+        ps_thread(NULL);                 /* no thread could be started: search inline */
         g_ps_done = 0; g_ps_busy = 0;
         ps_show();
     }

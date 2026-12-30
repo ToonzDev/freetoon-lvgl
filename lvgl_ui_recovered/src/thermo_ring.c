@@ -652,7 +652,7 @@ static void ring_update(ring_t * r) {
     }
 }
 
-#if defined(SIM) && !defined(WASM_BUILD)
+#ifdef SIM
 /* `dial-tile-test` in the simulator (sim.c): 0 the ring, 1 -, 2 +, 3 the middle, 4 the big number, 5 the small one,
  * 6 the text; and where the knob stands for a setpoint. */
 lv_obj_t * thermo_ring_sim_obj(lv_obj_t * ring, int what) {

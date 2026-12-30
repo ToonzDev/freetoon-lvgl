@@ -39,7 +39,7 @@ typedef struct {
     gd_GIF *  g;                /* the decoder (owned by whoever decodes) */
     int       n;                /* frames decoded so far */
     int       first, last;      /* hand over frames first..last */
-    int       inline_decode;    /* no thread (the web build): the UI steps decode */
+    int       inline_decode;    /* no thread could be started: the UI steps decode */
     int       err;              /* 1: the decoder failed on a frame, 2: the GIF did not open */
     uint8_t * data;             /* the whole GIF, read in one go (gifdec decodes from memory) */
     rp_file_id_t src;           /* the file that was read: the one the frames come from */
@@ -427,11 +427,9 @@ rp_builder_t * rp_build_start(const rp_cfg_t * cfg) {
     j->first = cfg->first;
     j->last = cfg->last;
     int threaded = 0;
-#ifndef __EMSCRIPTEN__
     pthread_t th;
-    threaded = pthread_create(&th, NULL, rp_job_thread, j) == 0;   /* the web build has no threads */
+    threaded = pthread_create(&th, NULL, rp_job_thread, j) == 0;
     if (threaded) pthread_detach(th);
-#endif
     if (!threaded) {
         j->alive = 0;
         j->inline_decode = 1;

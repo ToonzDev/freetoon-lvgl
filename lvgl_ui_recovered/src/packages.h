@@ -34,9 +34,9 @@ typedef struct {
 int  packages_banner_count(void);
 int  packages_banner_at(int i, packages_banner_t * out);
 
-/* Slave/WASM bridge: replace the entire queue with `n` entries from `src`.
+/* Client mode: replace the entire queue with `n` entries from `src`.
  * Idempotent; called from client_link_apply_state on each SSE frame so the
- * WASM client's banner widget shows what the master is queuing. */
+ * client's banner widget shows what the master is queuing. */
 void packages_set_banners_from_remote(int n, const packages_banner_t * src);
 
 #endif

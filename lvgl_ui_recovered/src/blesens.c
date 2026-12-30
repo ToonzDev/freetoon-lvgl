@@ -17,8 +17,8 @@
 #include <unistd.h>
 
 /* The raw HCI part: only on a Toon 2 build (a Toon 1 has no Bluetooth; the
- * sims and the web build feed captures instead). */
-#if !defined(SIM) && !defined(WASM_BUILD) && !defined(__EMSCRIPTEN__) && !defined(TOON1)
+ * sims feed captures instead). */
+#if !defined(SIM) && !defined(TOON1)
 #define BLESENS_HCI 1
 #include <poll.h>
 #include <sys/ioctl.h>

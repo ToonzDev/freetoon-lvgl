@@ -245,9 +245,6 @@ static void dayas_tick(time_t now) {
 }
 
 void thermo_quick_tick(void) {
-#ifdef WASM_BUILD
-    return;                               /* the Toon keeps the clock, not a browser tab */
-#endif
     static time_t last = 0;
     time_t now = time(NULL);
     if (now >= last && now - last < 10) return;   /* every 10 s is plenty; a clock set back (NTP) does not stop it */

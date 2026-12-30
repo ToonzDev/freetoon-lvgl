@@ -1472,10 +1472,8 @@ lv_obj_t * screen_zwave_create(void) {
 
 
 /* ---- master↔slave bridge -------------------------------------------------
- * The Toon's controller talks Z-Wave over BoxTalk on the master. On the WASM
- * slave we don't have a controller at all; the master serialises its current
- * g_dev[] into the SSE frame and the slave applies it here so the admin
- * screen's list view (build_rows() → g_dev) shows the same nodes. */
+ * The Toon's controller talks Z-Wave over BoxTalk on the master. It
+ * serialises its current g_dev[] into the SSE frame for the client Toons. */
 int zwave_dev_count(void) { return g_dev_count; }
 /* ---- own and master switches (client mode) -------------------------------
  * On a Toon, g_dev[] is this Toon's own controller (hdrv_zwave on 127.0.0.1,
@@ -1483,13 +1481,7 @@ int zwave_dev_count(void) { return g_dev_count; }
  * state frames (client_link.c) and lives in g_rdev[]: the tiles list this
  * Toon's switches first, then the master's. A master switch is switched
  * through the master (POST /api/zwave/switch); this Toon's controller does
- * not know it. The web build has no controller: there the master's list is
- * g_dev[] itself, as before. */
-#ifdef WASM_BUILD
-#define ZW_SPLIT 0
-#else
-#define ZW_SPLIT 1
-#endif
+ * not know it. */
 static zw_dev_t g_rdev[MAX_ZW_DEV];
 static int      g_rdev_count = 0;
 /* a master switch just switched here: its old state may still come in with
@@ -1498,7 +1490,7 @@ static char     g_rsettle_uuid[40];
 static int      g_rsettle_state;
 static time_t   g_rsettle_until;
 
-static int zw_rcount(void) { return (ZW_SPLIT && settings.client_mode) ? g_rdev_count : 0; }
+static int zw_rcount(void) { return settings.client_mode ? g_rdev_count : 0; }
 
 /* Load the own list when it is empty, at most every 30 s: a client without
  * Z-Wave devices of its own keeps an empty list while the master's switches
@@ -1585,11 +1577,6 @@ int zwave_set_switch_uuid(const char * uuid, int on) {
 void zwave_set_devices_from_remote(int n, const zwave_dev_t * src) {
     if (n < 0) n = 0;
     if (n > MAX_ZW_DEV) n = MAX_ZW_DEV;
-    if (!ZW_SPLIT) {                       /* web build: the master's list is the list */
-        for (int i = 0; i < n; i++) g_dev[i] = src[i];
-        g_dev_count = n;
-        return;
-    }
     int settle = time(NULL) < g_rsettle_until;
     int sw = 0;
     for (int i = 0; i < n; i++) {

@@ -89,14 +89,12 @@ static void work(void) {
     free(d);
 }
 
-#ifndef WASM_BUILD
 static void * worker(void * arg) {
     (void)arg;
     bg_thread_begin(BG_PRIO_USER);                              /* a screen is waiting for it */
     work();
     return NULL;
 }
-#endif
 
 void sdd_want(void) {
 #ifdef SIM
@@ -112,9 +110,6 @@ void sdd_want(void) {
     if (go) g_busy = 1;
     pthread_mutex_unlock(&g_mtx);
     if (!go) return;
-#ifdef WASM_BUILD
-    work();                                                     /* the browser: no threads, and fast enough */
-#else
     pthread_t th;
     pthread_attr_t at;
     pthread_attr_init(&at);
@@ -127,7 +122,6 @@ void sdd_want(void) {
         pthread_mutex_unlock(&g_mtx);
     }
     pthread_attr_destroy(&at);
-#endif
 }
 
 void sdd_get(sdd_t * out) {

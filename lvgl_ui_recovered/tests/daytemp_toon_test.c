@@ -200,32 +200,22 @@ static void test_place(void) {
     CHECK(want() == 2 && G.state == DAYTEMP_OK, "clock set");
 }
 
-/* what the browser gets from its Toon, and back again */
+/* what GET /api/daytemp answers: the state line, then a file as the server's */
 static void test_text(void) {
-    static char x[DAYTEMP_TEXT_MAX], y[DAYTEMP_TEXT_MAX];
+    static char x[DAYTEMP_TEXT_MAX], y[5000];
     static short b2[DD_MAX_DAYS];
     want();
     S.t[7] = DD_NO_TEMP;
     daytemp_get(&G, B);
     int l = daytemp_text(x, sizeof x);
     CHECK(l > 10000 && l == (int)strlen(x), "text of %d", l);
-    CHECK(daytemp_text(y, 5000) == -1, "does not fit");
+    CHECK(daytemp_text(y, sizeof y) == -1, "does not fit");
+    CHECK(!strncmp(x, "daytemp-toon 1 1 0 260 De Bilt\n", 31), "the state line: %.40s", x);
+    int first = 0, st = 0, n = dd_parse_temps(strchr(x, '\n') + 1, b2, DD_MAX_DAYS, &first, &st);
+    CHECK(st == 260 && n == G.temps.n && first == G.temps.first && !memcmp(b2, B, (size_t)n * sizeof *B), "the same values: %d", n);
     restart();
-    CHECK(daytemp_from_text(x) == 0, "taken over");
-    daytemp_t g;
-    daytemp_get(&g, b2);
-    CHECK(g.state == DAYTEMP_OK && g.station == 260 && !strcmp(g.name, "De Bilt") && g.temps.n == G.temps.n &&
-          g.temps.first == G.temps.first && !memcmp(b2, B, (size_t)g.temps.n * sizeof *B), "the same");
-    CHECK(daytemp_text(y, sizeof y) == l && !strcmp(x, y), "and the same text again");
-    unsigned d = g.data;
-    CHECK(daytemp_from_text(x) == 0 && (daytemp_get(&g, NULL), g.data == d), "nothing new: no new calculation");
-    static const char * bad[] = { "", "<html>", "daytemp-toon 1 9 0 260 De Bilt\n", "daytemp-toon 1 1 0 260\n", "daytemp-toon 1 1 0 260 De Bilt",
-        "daytemp-toon 1 1 0 260 De Bilt\ndaytemp 1 215 20260101 1\n5\nend\n", "daytemp-toon 1 1 0 260 De Bilt\ndaytemp 1 260 20260101 2\n5\nend\n" };
-    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) CHECK(daytemp_from_text(bad[i]) == -1, "bad text %u", i);
-    daytemp_get(&g, b2);
-    CHECK(g.temps.n == G.temps.n, "a bad text changes nothing");
-    restart();
-    CHECK(daytemp_text(x, sizeof x) > 0 && daytemp_from_text(x) == 0 && (daytemp_get(&g, b2), g.state == DAYTEMP_NONE && !g.temps.n), "nothing yet: '%s'", x);
+    l = daytemp_text(x, sizeof x);
+    CHECK(l > 0 && !strncmp(x, "daytemp-toon 1 0 ", 17) && strchr(x, '\n') == x + l - 1, "nothing yet: '%s'", x);
     restart();
 }
 

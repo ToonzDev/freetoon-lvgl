@@ -3,7 +3,7 @@
  * interface (hist.h: hcb_rrd, or FreeToon's own store) into a stats_series_t
  * with display labels. Below that, the plain HTTP GET to this Toon's (or, in
  * client mode, the master's) hcb_rrd / hdrv_* that hist_eneco.c and others use
- * (stats_http_get*). The web build does the GET with a synchronous XHR.
+ * (stats_http_get*).
  */
 #include "stats.h"
 #include "hist.h"
@@ -20,55 +20,6 @@
 #include <netdb.h>
 #include <sys/time.h>
 
-#ifdef WASM_BUILD
-#include <emscripten.h>
-/* Synchronous XHR (yes, deprecated but still works on main thread in Firefox
- * + Chromium) is the simplest way to keep stats_fetch synchronous in WASM.
- * emscripten_fetch's SYNCHRONOUS mode doesn't work on the main thread even
- * with ASYNCIFY unless we spin up a fetch worker, and that's a bigger config
- * change. For our few-hundred-KB RRD JSON fetched once per stats-open the
- * UI stall is <500 ms on LAN — acceptable. */
-EM_JS(int, wasm_sync_xhr, (const char * url_p, char * out_p, int outsz), {
-    var url = UTF8ToString(url_p);
-    var xhr = new XMLHttpRequest();
-    try {
-        xhr.open('GET', url, false);            // false = synchronous
-        xhr.send();
-    } catch(e) {
-        console.warn('[stats] xhr open/send failed:', e);
-        return -1;
-    }
-    if (xhr.status !== 200) {
-        console.warn('[stats] xhr status', xhr.status, 'for', url);
-        return -1;
-    }
-    var body = xhr.responseText;
-    var n = lengthBytesUTF8(body);
-    if (n + 1 > outsz) n = outsz - 1;
-    stringToUTF8(body, out_p, outsz);
-    return n;
-});
-
-int stats_web_get(const char * path, char * out, size_t outsz) {
-    return wasm_sync_xhr(path, out, (int)outsz) < 0 ? -1 : 0;
-}
-
-static int http_get_body(const char * path_qs, char * out, size_t outsz) {
-    const char * qs = strchr(path_qs, '?');
-    if (!qs) return -1;
-    char url[768];
-    snprintf(url, sizeof url, "/api/rrd?%s", qs + 1);
-    /* Synthesise the HTTP framing the rest of stats.c expects so its
-     * strstr("\r\n\r\n") body-split still finds the body start. */
-    const char hdr[] = "HTTP/1.0 200 OK\r\n\r\n";
-    size_t hlen = sizeof hdr - 1;
-    if (hlen + 1 >= outsz) return -1;
-    memcpy(out, hdr, hlen);
-    int n = wasm_sync_xhr(url, out + hlen, (int)(outsz - hlen));
-    if (n <= 0) { out[hlen] = 0; return -1; }
-    return 0;
-}
-#else
 /* #121: a FreeToon master answers history reads on its PWA port
  * (/api/rrd?<getRrdData query>): from its own store on ReToon, where there
  * is no hcb_rrd nor lighttpd, else proxied to its hcb_rrd. 0 = a 200 answer
@@ -223,7 +174,6 @@ static int http_get_body_at(const char * path_qs, char * out, size_t outsz, int 
 static int http_get_body(const char * path_qs, char * out, size_t outsz) {
     return http_get_body_at(path_qs, out, outsz, 0, 4);
 }
-#endif
 
 /* Raw hcb_rrd GET ("hcb_rrd?action=..."), headers included. Reentrant
  * (no static buffers), so usable from a worker thread. */
@@ -310,15 +260,11 @@ int stats_http_get(const char * path_qs, char * out, size_t outsz) {
 }
 
 /* As stats_http_get, but always this Toon itself, also in client mode
- * (a client's own hdrv_zwave). The web build has only the one host. */
+ * (a client's own hdrv_zwave). */
 int stats_http_get_local(const char * path_qs, char * out, size_t outsz) {
     if (!out || outsz < 2) return -1;
     out[0] = 0;
-#ifdef WASM_BUILD
-    return http_get_body(path_qs, out, outsz);
-#else
     return http_get_body_at(path_qs, out, outsz, 1, 4);
-#endif
 }
 
 /* As stats_http_get / stats_http_get_local, with the socket timeout in
@@ -327,10 +273,5 @@ int stats_http_get_local(const char * path_qs, char * out, size_t outsz) {
 int stats_http_get_timeout(const char * path_qs, char * out, size_t outsz, int local, int timeout_s) {
     if (!out || outsz < 2) return -1;
     out[0] = 0;
-#ifdef WASM_BUILD
-    (void)local; (void)timeout_s;
-    return http_get_body(path_qs, out, outsz);
-#else
     return http_get_body_at(path_qs, out, outsz, local, timeout_s);
-#endif
 }

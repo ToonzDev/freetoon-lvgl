@@ -1,7 +1,7 @@
 #!/bin/sh
 # WASM-host gate. An inittab row runs this so the headless toonui (data daemons
 # + pwa_server, NO framebuffer) runs ONLY in the dedicated "wasm" UI mode —
-# stock qt-gui on the panel, freetoon serving the WASM slave UI + /api on :10081.
+# stock qt-gui on the panel, freetoon serving the web page + /api on :10081.
 #
 # In normal freetoon mode the full on-screen toonui already serves the PWA, so a
 # second headless one would be redundant (and fight over :10081) — we idle.

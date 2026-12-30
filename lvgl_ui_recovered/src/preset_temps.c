@@ -1,9 +1,6 @@
 /* preset_temps: see preset_temps.h. Host test: make test-preset-temps. */
 #include "preset_temps.h"
 #include "boxtalk.h"
-#ifdef WASM_BUILD
-#include "stats.h"          /* stats_web_get() */
-#endif
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,16 +17,10 @@ static void read_all(void) {
     pthread_mutex_lock(&g_mtx);
     int gen = g_gen;
     pthread_mutex_unlock(&g_mtx);
-#ifdef WASM_BUILD
-    char b[128];                                 /* {"presets":[2050,1950,1500,1700]} */
-    const char * p = stats_web_get("/api/presets", b, sizeof b) == 0 ? strchr(b, '[') : NULL;
-    if (p) sscanf(p, "[%d,%d,%d,%d]", &v[0], &v[1], &v[2], &v[3]);
-#else
     for (int i = 0; i < 4; i++) {
         v[i] = boxtalk_get_state_value(i);
         if (i == 0 && v[0] < 0) break;           /* not reachable: do not wait three more times */
     }
-#endif
     pthread_mutex_lock(&g_mtx);
     if (gen == g_gen)
         for (int i = 0; i < 4; i++) if (v[i] >= 500) { g_v[i] = v[i]; ok = 1; }   /* what cannot be read stays */
@@ -38,7 +29,7 @@ static void read_all(void) {
     pthread_mutex_unlock(&g_mtx);
 }
 
-#if !defined(WASM_BUILD) && !defined(SIM)
+#ifndef SIM
 static void * worker(void * arg) { (void)arg; read_all(); return NULL; }
 #endif
 
@@ -50,8 +41,8 @@ int preset_temps_get(int state) {
     if (go) g_busy = 1;
     pthread_mutex_unlock(&g_mtx);
     if (go) {
-#if defined(WASM_BUILD) || defined(SIM)
-        read_all();                              /* no threads in the browser; the simulator has them at hand */
+#ifdef SIM
+        read_all();                              /* the simulator has them at hand */
 #else
         pthread_t th;
         pthread_attr_t at;

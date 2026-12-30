@@ -8,7 +8,7 @@
  *
  * FreeToon: the stock lv_drivers template; only USE_FBDEV and USE_EVDEV are on
  * (the Toon's /dev/fb0 and its touchscreen). The headless sims leave the
- * drivers out (Makefile); the web build turns USE_SDL on (web/CMakeLists.txt).
+ * drivers out (Makefile).
  */
 
 /* clang-format off */

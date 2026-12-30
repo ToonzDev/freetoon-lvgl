@@ -20,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <sys/time.h>       /* struct timeval (not implied on Emscripten) */
+#include <sys/time.h>       /* struct timeval */
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>

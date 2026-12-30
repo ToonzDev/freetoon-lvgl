@@ -37,15 +37,12 @@ release commit.
       it skips strings shorter than 4 characters).
 - [ ] `setarch -R make test` (all host tests; `setarch -R` is needed for the TSan test on
       this WSL kernel) and `toonui-sim settingstest`.
-- [ ] Web UI: `BUILD_VERSION=1.0.N sh web/build.sh` (Toon 2 `index.html`, `index.js`,
-      `index.wasm`).
 
 ## 3. Assemble `release_v1.0.N/`
 
 The folder is not committed (`release_*/` is in `.gitignore`).
 
 - [ ] `toonui`, `toonui-toon1`: from this build.
-- [ ] `index.html`, `index.js`, `index.wasm`: from `web/build`.
 - [ ] Helpers: rebuild only the ones whose source changed since the last release,
       otherwise copy them unchanged from `release_v1.0.(N-1)/` (identical hashes let the
       installer skip them):

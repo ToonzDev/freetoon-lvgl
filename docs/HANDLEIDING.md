@@ -664,9 +664,12 @@ Lange iCal-links plak je makkelijker in de browser: `http://<toon>:10081/agenda`
 
 ### In de browser of op je telefoon
 
-Open `http://<ip-van-de-toon>:10081/` op je telefoon, tablet of pc. Je krijgt dezelfde FreeToon-interface als op de Toon, met alle schermen en ook **Instellingen**: je kunt dus alles ook in de browser instellen, met een gewoon toetsenbord. De Telegram-bot stel je in op de webpagina `/telegram` (tandwiel → **Telegram**). Op een telefoon kun je de pagina **aan je hoofdscherm toevoegen**.
+Open `http://<ip-van-de-toon>:10081/` op je telefoon, tablet of pc. Je ziet een webpagina met de tegels van je hoofdscherm, in dezelfde indeling als op de Toon. Alles loopt live mee.
+- **Bedienen:** de temperatuur, het programma, de ventilatie en het gordijn. De andere tegels, zoals energie, water, lampen en het weer, laten de stand zien.
+- **Het tandwiel** opent het **Maandoverzicht** en de pagina's met instellingen die in een browser makkelijker gaan dan op de Toon, zoals lange links en sleutels: Agenda, Afval, Schakelschema, Zonnepanelen, Homey, Home Assistant, PostNL & DHL, Telegram en Clientmodus. Ook de logbestanden vind je hier. De belangrijkste pagina's staan hieronder uitgelegd.
+- **De andere instellingen** staan alleen op de Toon zelf. Wil je het hele scherm van de Toon op je pc zien en bedienen, gebruik dan [VNC](#vnc).
 
-In de browser tik je met de muis. Lang indrukken (bijvoorbeeld om een tegel toe te wijzen) doe je door de muisknop even ingedrukt te houden.
+Op een telefoon kun je de pagina **aan je beginscherm toevoegen**.
 
 #### Inloggen
 
@@ -689,7 +692,7 @@ Zet je de schakelaar uit, dan kan iedereen in je thuisnetwerk zonder wachtwoord 
 - Het bestand bevat wachtwoorden en sleutels (WiFi, Home Assistant, Z-Wave): bewaar het op je eigen netwerk.
 - Terugzetten op een nieuwe Toon (zelfde systeem, na het installeren van FreeToon): `tar xzf toon-backup.tar.gz -C /` als root, en de Toon herstarten.
 
-Naast de volledige interface heeft de Toon een paar losse pagina's. Die zijn handig voor dingen die op het Toon-toetsenbord lastig zijn, zoals lange links en sleutels. Ze vallen onder dezelfde login. Elke pagina heeft onderaan een knop **Terug naar Toon**.
+De losse pagina's vallen onder dezelfde login. Elke pagina heeft onderaan een knop **Terug naar Toon**.
 
 #### `/agenda`: agenda's
 

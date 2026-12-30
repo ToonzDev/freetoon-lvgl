@@ -229,7 +229,6 @@ static const char * stop_text(char * o, size_t n) {       /* "stopt om 00:00" / 
 static void bar_fill(lv_obj_t * strip, lv_coord_t W, int day, int letters);
 static lv_obj_t * stand_letter(lv_obj_t * par, int st, const lv_font_t * f);
 
-#ifndef WASM_BUILD
 /* ---- Boost: a temporary +1.0 for an hour (thermo_quick.c) ---- */
 static lv_obj_t * boost_bar, * boost_l1, * boost_l2, * boost_tag, * boost_stop, * btn_holiday, * lbl_holiday;
 static lv_obj_t * boost_stop_lbl, * btn_day, * day_l1, * day_l2;
@@ -460,7 +459,6 @@ static void on_day_open(lv_event_t * e) {
     lv_obj_set_pos(dp_save, MX(306), MY(392));
     dp_paint();
 }
-#endif
 
 /* ---------------------------------------------------------------- week schedule card */
 /* 8 x 8 alpha map, diagonal stripes: tiled over the day bar while Handmatig holds the temperature */
@@ -725,9 +723,7 @@ static void refresh_body(void) {
         if (v >= 500) ui_label_set_text_fmt(row_temp[i], "%d.%d\xC2\xB0", v / 100, (v / 10) % 10);
         else          ui_label_set_text(row_temp[i], "--");
     }
-#ifndef WASM_BUILD
     paint_quick();
-#endif
     wk_update(!on_schedule, thermo_holiday_active());
 }
 
@@ -891,7 +887,6 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_obj_set_style_text_color(wl, lv_color_hex(0xffffff), 0);     /* on blue in every theme */
     lv_obj_center(wl);
 
-#ifndef WASM_BUILD
     /* boost bar */
     boost_bar = flat_btn(scr_root, 24, 340, 412, 58, THEME_CARD_BG, on_boost, 0);
     lv_obj_set_style_border_color(boost_bar, lv_color_hex(UI_AMBER), 0);
@@ -935,7 +930,6 @@ lv_obj_t * screen_thermostat_create(void) {
     lv_label_set_text(day_l2, "");
     lv_obj_set_style_text_font(day_l2, SF(12), 0);
     lv_obj_set_style_text_color(day_l2, lv_color_hex(THEME_TEXT_HI), 0);
-#endif
 
     /* ReToon's thermostat off: in the header, between the clock and the X */
     rt_hvac = NULL;
@@ -950,7 +944,7 @@ lv_obj_t * screen_thermostat_create(void) {
     return scr_root;
 }
 
-#if defined(SIM) && !defined(WASM_BUILD)
+#ifdef SIM
 /* `dagtest` in the simulator taps these for real (sim.c). */
 lv_obj_t * screen_thermostat_sim_obj(int what, int i) {
     switch (what) {

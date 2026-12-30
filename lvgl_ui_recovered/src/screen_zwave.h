@@ -4,7 +4,7 @@
 /* Public bridge surface for the Z-Wave admin screen. The screen create
  * function itself stays declared via screens.h — this header only exposes
  * what the master↔slave bridge needs (g_dev list accessors + a slave-side
- * setter so the WASM client can mirror the master's controller device list). */
+ * setter so a client Toon can mirror the master's controller device list). */
 
 #define ZWAVE_DEV_MAX 24
 
@@ -35,9 +35,8 @@ int  zwave_get_custom_name(const char * uuid, int node_id, char * out, size_t ou
  * hdrv_zwave's (name, or type). Cached; UI thread only. Returns `out`. */
 const char * zwave_label(const zwave_dev_t * d, char * out, size_t outsz);
 
-/* Slave-side setter — replace the screen's internal device list with the
- * master's. Idempotent; the next refresh of the Z-Wave admin screen on the
- * WASM client reads the mirrored data. */
+/* Slave-side setter — the master's device list, kept next to this Toon's own
+ * (client mode). Idempotent. */
 void zwave_set_devices_from_remote(int n, const zwave_dev_t * src);
 #ifdef SIM
 void zwave_sim_set_local(int n, const zwave_dev_t * src);   /* sim: own list */

@@ -447,7 +447,7 @@ int news_seq(void) {
 
 /* Client bridge (client_link.c): replace the in-memory
  * list with the master's. A client only does this while its own news is off
- * (own_source), and then the local fetch thread fetches nothing, so there's
+ * (client_link.c), and then the local fetch thread fetches nothing, so there's
  * no race with it. */
 void news_set_count(int n) {
     if (n < 0) n = 0;

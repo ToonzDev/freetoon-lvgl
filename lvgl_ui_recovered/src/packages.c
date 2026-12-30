@@ -193,7 +193,7 @@ static void banner_dismiss(void) {
 /* ---- master↔slave bridge: queue read + atomic replace --------------------
  * Read accessors used by pwa_server's render_state_json to walk the queue.
  * packages_set_banners_from_remote is the slave-side setter (client_link.c) —
- * it replaces the queue of a client Toon or the WASM browser screen with what
+ * it replaces the queue of a client Toon with what
  * the master is currently showing, so package banners appear there too. */
 int packages_banner_count(void) {
     pthread_mutex_lock(&g_banner_mtx);

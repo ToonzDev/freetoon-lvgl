@@ -30,7 +30,7 @@
 #include "layout_edit_ui.h"
 #include "layout_move.h"
 #include <stdio.h>
-#include <stdlib.h>   /* free() for the rotation texts (the web build does not get it from lvgl.h) */
+#include <stdlib.h>   /* free() for the rotation texts */
 #include <string.h>
 #include <strings.h>
 #include <stdint.h>
@@ -502,9 +502,7 @@ static int le_offer(int type, void * ud) {
     if (visible_any && type != LT_SLOT) return 3;                      /* shown grey: it is there already */
     {
         int cam = cam_of_tile(type);                 /* camera 2..4: the ones in use, and the next one */
-#ifndef WASM_BUILD                                   /* the browser does not know the camera settings: it offers all four */
         if (cam > 0 && !cam_configured(cam) && !cam_configured(cam - 1)) return 0;
-#endif
     }
     if (type == LT_SLOT && !slots_state(skip, NULL, NULL)) return 0;   /* home 4, pages 2 and 3 12 each */
     return hidden_on_page ? 2 : 1;

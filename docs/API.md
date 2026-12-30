@@ -288,8 +288,8 @@ GET /api/rrd?loggerName=gas_quantity&rra=10yrdays&from=1733000000&to=1733900000&
 
 ### `GET /api/daytemp`
 
-The average outdoor temperature of every day, ten years back, of the KNMI station nearest to the weather location. The
-web version uses it for **Gas → Per graaddag**. Plain text:
+The average outdoor temperature of every day, ten years back, of the KNMI station nearest to the weather location (the Toon uses
+them for **Gas → Per graaddag** and the monthly report). Plain text:
 
 ```
 daytemp-toon 1 1 0 260 De Bilt

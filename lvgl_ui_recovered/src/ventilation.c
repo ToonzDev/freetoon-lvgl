@@ -23,7 +23,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/socket.h>
-#include <sys/time.h>       /* struct timeval (not implied on Emscripten) */
+#include <sys/time.h>       /* struct timeval */
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
 #include <netdb.h>
@@ -263,16 +263,6 @@ void vent_send_vremote_async(const char * cmd) {
          * rpm on the next MQTT push ("fast then drops to slow"). Let it track
          * the honest rpm instead. */
     }
-#ifdef WASM_BUILD
-    /* WASM client: bridge via the master Toon's POST /api/vent — the master
-     * then runs the real http_fetch against the Itho on its own LAN. No
-     * pthread or raw sockets needed (and neither would work here anyway). */
-    extern void wasm_push_event(const char *, const char *);
-    char body[64];
-    snprintf(body, sizeof body, "{\"cmd\":\"%s\"}", cmd ? cmd : "");
-    wasm_push_event("/api/vent", body);
-    return;
-#endif
     pthread_t t;
     char * dup = strdup(cmd ? cmd : "");
     if (!dup) return;
@@ -336,15 +326,6 @@ void vent_set_speed_async(int pwm) {
     vent_state.exh_fan_pct = pct;
     vent_state.speed_pct   = pct;   /* optimistic; MQTT corrects in ~seconds */
     /* No optimistic fan_rpm — spinner tracks real rpm (see vent_send_vremote_async). */
-#ifdef WASM_BUILD
-    /* Slave/WASM client: forward to the master Toon, which owns the Itho LAN
-     * link. handle_vent_post understands {"speed":N}. */
-    extern void wasm_push_event(const char *, const char *);
-    char body[48];
-    snprintf(body, sizeof body, "{\"speed\":%d}", pwm);
-    wasm_push_event("/api/vent", body);
-    return;
-#endif
     int * dup = malloc(sizeof(int));
     if (!dup) return;
     *dup = pwm;

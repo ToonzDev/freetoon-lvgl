@@ -318,7 +318,7 @@ static void dz_test_start(void) {
     g_dz_test_busy = 1;
     pthread_t t;
     if (pthread_create(&t, NULL, dz_test_thread, NULL) == 0) pthread_detach(t);
-    else dz_test_thread(NULL);   /* no thread (e.g. the web build): test inline, as before */
+    else dz_test_thread(NULL);   /* no thread could be started: test inline, as before */
 }
 static void dz_tick(void) {
     if (!__atomic_load_n(&g_dz_test_done, __ATOMIC_ACQUIRE)) return;
@@ -754,7 +754,7 @@ static void hue_job_start(int kind) {
     g_hue_job_busy = 1;
     pthread_t t;
     if (pthread_create(&t, NULL, hue_job_thread, NULL) == 0) pthread_detach(t);
-    else hue_job_thread(NULL);   /* no thread (e.g. the web build): run inline, as before */
+    else hue_job_thread(NULL);   /* no thread could be started: run inline, as before */
 }
 
 static void hue_show_test(int rc) {

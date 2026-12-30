@@ -143,13 +143,11 @@ static void work(int all) {
     free(d);
 }
 
-#ifndef WASM_BUILD
 static void * worker(void * arg) {
     bg_thread_begin(BG_PRIO_USER);                                  /* a screen is waiting for it */
     work(arg != NULL);
     return NULL;
 }
-#endif
 
 void snight_want(int all) {
 #ifdef SIM
@@ -163,9 +161,6 @@ void snight_want(int all) {
     if (go) g_busy = 1;
     pthread_mutex_unlock(&g_mtx);
     if (!go) return;
-#ifdef WASM_BUILD
-    work(all);                                                      /* the browser: no threads, and fast enough */
-#else
     pthread_t th;
     pthread_attr_t at;
     pthread_attr_init(&at);
@@ -178,7 +173,6 @@ void snight_want(int all) {
         pthread_mutex_unlock(&g_mtx);
     }
     pthread_attr_destroy(&at);
-#endif
 }
 
 void snight_get(snight_t * out) {

@@ -26,22 +26,6 @@
 
 #include <stdio.h>
 #include <string.h>
-
-#ifdef WASM_BUILD
-/* The browser UI is a remote view of the Toon; the bot runs on the Toon. */
-int  telegram_start(void) { return 0; }
-void telegram_set_token(const char * t) { (void)t; }
-void telegram_set_enabled(int on) { (void)on; }
-void telegram_status(char * out, int n) { if (out && n > 0) snprintf(out, n, "-"); }
-unsigned telegram_version(void) { return 0; }
-int  telegram_get_chats(tg_chat_t * o, int m) { (void)o; (void)m; return 0; }
-int  telegram_get_log(tg_log_t * o, int m) { (void)o; (void)m; return 0; }
-void telegram_chat_set_state(long long id, int s) { (void)id; (void)s; }
-void telegram_chat_set_alerts(long long id, int on) { (void)id; (void)on; }
-void telegram_chat_remove(long long id) { (void)id; }
-int  telegram_send_test(void) { return 0; }
-#else
-
 #include <stdlib.h>
 #include <ctype.h>
 #include <errno.h>
@@ -1524,4 +1508,3 @@ int telegram_send_test(void) {
     return n;
 }
 
-#endif /* !WASM_BUILD */

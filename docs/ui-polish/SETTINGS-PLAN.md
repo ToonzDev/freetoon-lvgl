@@ -9,7 +9,7 @@ What was built and how is in the merged PRs; this file keeps the state and what 
 - Integer maths only; no new fonts; every label in NL and EN.
 - Settings keys and saved values stay the same (no migration); a new key goes at the end of the struct (plugin ABI).
 - Every new or changed `ui_form` part: in the gallery `win_formgrid`, in the STYLEGUIDE table and in `formstest`.
-- Tests: the sim tests below pass, the WASM build, a Toon 1 binary (Bootlin) with `abi-check`.
+- Tests: the sim tests below pass, a Toon 1 binary (Bootlin) with `abi-check`.
 
 ## Status per step
 | Step | Screens | State |

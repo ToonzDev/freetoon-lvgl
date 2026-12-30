@@ -248,7 +248,7 @@ void td_tile_update(void) {
     }
 }
 
-#if defined(SIM) && !defined(WASM_BUILD)
+#ifdef SIM
 /* `dial-tile-test` in the simulator (sim.c). */
 lv_obj_t * td_tile_sim_obj(int what, int i) { return what == 0 ? g_ring : what == 1 ? g_pre[i] : g_info; }
 #endif

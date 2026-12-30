@@ -500,10 +500,8 @@ void open_ha_entities_modal(lv_event_t * e) {
         ui_form_group_end(&g1);
         ui_form_t g2 = ui_form_group_begin(&f, 1, tr("CAMERA", "CAMERA"));
         ui_form_note(&g2, tr("De deurbel laat camera 1 zien.", "The doorbell shows camera 1."));
-#ifndef WASM_BUILD                       /* the cameras' addresses stay on the Toon */
         ui_form_btn_t cb[1] = { { tr("Camera's instellen...", "Set up cameras..."), 280, open_cameras_modal, NULL, 0 } };
         ui_form_buttons_left(&g2, cb, 1, NULL);
-#endif
         ui_form_group_end(&g2);
         ui_form_end(&f);
     }

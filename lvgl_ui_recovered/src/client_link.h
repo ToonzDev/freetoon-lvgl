@@ -46,9 +46,7 @@ int client_link_inbox_delete(const char * uuid, const char * type, const char * 
 int client_link_plugs(plug_t * out, int max);
 
 /* Parse one /api/state JSON snapshot and merge it into toon_state + ha_state.
- * Same implementation the reader thread uses on each SSE frame, exposed so the
- * WASM build (no curl, no thread — JS does the EventSource) can feed frames in
- * from the JS bridge via wasm_push_state(). */
+ * The reader thread uses it on each SSE frame. */
 void client_link_apply_state(const char * json);
 
 #endif

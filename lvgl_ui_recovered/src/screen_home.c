@@ -17,9 +17,6 @@
 #include "inbox.h"
 #include "boxtalk.h"
 #include "thermostat.h"
-#ifdef WASM_BUILD
-#  include <emscripten.h>   /* EM_ASM (Life360 map JS-fetch path) */
-#endif
 #include "icons.h"
 #include "homewizard.h"
 #include "energy.h"
@@ -836,9 +833,7 @@ static void open_camera(lv_event_t * e) {        /* full screen; without a camer
     lv_obj_t * t = lv_event_get_current_target(e);
     for (int k = 0; k < CAM_MAX; k++) {
         if (tile_camera[k] != t) continue;
-#ifndef WASM_BUILD
         if (!cam_configured(k)) { pin_gate(camera_setup, (void *)(intptr_t)k); return; }
-#endif
         camera_open(k);
     }
 }

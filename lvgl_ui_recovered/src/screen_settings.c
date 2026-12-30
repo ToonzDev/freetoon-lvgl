@@ -757,9 +757,7 @@ static void fill_group(int g) {
         tile(tr("Afval", "Waste"),           tr("ophaalmeldingen", "pickup alerts"),                    open_waste_modal);
         sec("Berichten", "Messages");
         tile_st(tr("Meldingen", "Notifications"), tr("grote meldingen van buiten", "notifications from outside"), open_notify_modal, settings.notify_enabled ? 1 : 0);
-#ifndef WASM_BUILD   /* the bot runs on the Toon; the browser view can't manage it */
         tile_st("Telegram",                     tr("bot & meldingen", "bot & alerts"),                     open_telegram_modal, settings.telegram_enabled ? 1 : 0);
-#endif
         sec("Geinstalleerd via Marktplaats", "Installed from Marketplace");
         if (tile_slots_integration_by_id("crypto") != NULL)
             tile("Crypto",                   tr("kies munten", "pick coins"),                           open_crypto_picker);
@@ -774,9 +772,7 @@ static void fill_group(int g) {
         sec("Protocollen & sensoren", "Protocols & sensors");
         tile_st("MQTT",                         tr("broker + topics", "broker + topics"),                  open_mqtt_modal, settings.mqtt_enabled ? 1 : 0);
         tile("Z-Wave",                       tr("stekkers en meteradapter", "plugs and meter adapter"),            open_zwave);
-#ifndef WASM_BUILD   /* the cameras' addresses stay on the Toon */
         tile(tr("Camera's", "Cameras"),      tr("tot 4 camera's", "up to 4 cameras"),                      open_cameras_modal);
-#endif
         if (blesens_available())     /* ReToon on a Toon 2: the combo chip's Bluetooth */
             tile(tr("Bluetooth-sensoren", "Bluetooth sensors"), tr("temperatuur & knoppen", "temperature & buttons"), open_ble);
         tile(tr("Stekkers", "Sockets"),       tr("HomeWizard, tot 4", "HomeWizard, up to 4"),            open_stekkers_modal);

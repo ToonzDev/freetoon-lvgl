@@ -24,7 +24,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <sys/socket.h>
-#include <sys/time.h>       /* struct timeval (not implied on Emscripten) */
+#include <sys/time.h>       /* struct timeval */
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
