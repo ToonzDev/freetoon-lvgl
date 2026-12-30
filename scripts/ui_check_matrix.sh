@@ -114,9 +114,10 @@ for lang in nl en; do
         "$BIN" marketplace "$OUT/$tag/$nm.ppm" wait:1500 "$@" wait:200 2>/dev/null | grep '^\[check\]' >> "$OUT/$tag.txt"
     }
     run_mk alles
-    run_mk overige "$(pt 147 557)"
-    run_mk geinstalleerd "$(pt 147 135)"
+    run_mk overige "$(pt 147 502)"
+    run_mk geinstalleerd "$(pt 147 158)"
     run_mk info "$(pt 764 107)"
+    run_mk vraag "$(pt 147 158)" "$(pt 910 239)"      # Geinstalleerd, then Verwijderen... of the third app (Agenda)
     n=$(wc -l < "$OUT/$tag.txt" | tr -d ' ')
     norm < "$OUT/$tag.txt" | grep -v -x -F -f "$OUT/allow_market.norm" > "$OUT/$tag.new" || true
     new=$(wc -l < "$OUT/$tag.new" | tr -d ' ')

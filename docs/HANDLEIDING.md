@@ -500,13 +500,15 @@ Elke bron heeft een kaart met wat hij nu levert. Onderaan staat wat de tegel Zon
 
 **Instellingen → Marktplaats** toont de apps die je met één tik installeert. Het zijn er meer dan twintig, bijvoorbeeld Home Assistant, Sonos, Omvormers, Verkeer, NS Vertrektijden en Bordspellen.
 
-Links kies je wat je ziet:
-- **Tonen:** Alles, Geinstalleerd of Beschikbaar.
-- **Categorie:** Slim huis, Klimaat & energie, Nieuws & info, Vrije tijd en Geld. **Overige** staat er alleen als een app geen categorie heeft. Achter elke keuze staat het aantal apps.
+Links kies je wat je ziet. Er is steeds één keuze tegelijk:
+- **Alle apps** of **Geinstalleerd**;
+- een categorie: Slim huis, Klimaat & energie, Nieuws & info, Vrije tijd of Geld. **Overige** staat er alleen als een app geen categorie heeft.
+
+Achter elke keuze staat het aantal apps. Kies **Alle apps** om weer alles te zien.
 
 Rechts staat de lijst. Een app met een update staat bovenaan. Per app zie je de naam, de versie en de eerste regel van de uitleg, en twee knoppen:
 - **Info...** opent een venster met de hele uitleg, de categorie en wat de app nodig heeft (bijvoorbeeld een nieuwere FreeToon). Daar kun je ook installeren, bijwerken of verwijderen.
-- **Installeren**, **Update nu** of **Verwijderen**, afhankelijk van de app. Een groen vinkje betekent: geïnstalleerd. Twee pijltjes betekenen: er is een update.
+- **Installeren**, **Update nu** of **Verwijderen...**, afhankelijk van de app. Een groen vinkje betekent: geïnstalleerd. Twee pijltjes betekenen: er is een update. **Verwijderen...** vraagt eerst "Verwijder <app>?". Kies **Behoud <app>** om niets te doen.
 
 Rechtsboven staat of de lijst net is opgehaald ("Ophalen..." of "Bijgewerkt vandaag 13:42"). Is er een update, dan staat daar ook **Alles updaten (2)**. De lijst wordt opgehaald als je het scherm opent; een herlaadknop is er niet.
 

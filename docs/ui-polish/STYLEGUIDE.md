@@ -462,23 +462,26 @@ lit button, the label "Vorige keuze" and the countdown bar. One set of pictures,
 so the window shows them at full size. The name is "keuzescherm" everywhere, not "kiezer" or "boot picker".
 
 **Marktplaats** (29 Dec 2026; the model for a list with choices): the choices stand in a column at the LEFT, the list at the
-right. Left: **Tonen** (Alles, Geinstalleerd, Beschikbaar) and **Categorie** (Alle, Slim huis, Klimaat & energie, Nieuws & info,
-Vrije tijd, Geld; **Overige** only when an app has no category), each with the number of apps at the right of its name, the
-chosen one lit like `ui_form_choice`, a gap between the two groups and no heading words. The buttons are `UI_FORM_BTN_H` (52)
-high when they fit (nine do); with Overige there are ten and they are 46, because ten of 52 do not fit 600 px (the code
-says so). Right: a list row is `UI_FORM_BTN_H` + 10 with the name and version, one line of text cut with "..." on purpose
-(`UI_CUT_OK_FLAG`: the checker does not report it) and two standard buttons: **Info...** (opens a popup with the whole text, the
-category and what the app needs; the "..." says a popup comes) and the action (**Installeren** / **Update nu**, green, or
-**Verwijderen**, neutral). A green check or an amber refresh symbol stands left of Info.... Apps with an update are on top,
-then by name. At the top right, left of the X, the fetch status of the Update screen ("Ophalen...", "Bijgewerkt vandaag
-13:42", red "Ophalen mislukt") and, only when there is an update, **Alles updaten (N)**, also for one; the status moves
-left to make room. There is no refresh button: the catalog is fetched when the window opens. The popup: name and version,
-the category as a pill, the whole text (it scrolls when it is long), one line for what matters (new version, FreeToon too
-old, left the catalog), **Sluiten** at the left and the action buttons at the right (Verwijderen in red). The category
-comes from the catalog (`"category": "home" | "climate" | "info" | "leisure" | "money"`); an entry without it is placed by id from a table in
-`screen_marketplace.c`, else it is Overige. Sim: `scripts/sim_marketplace.sh` shows the window with all apps of
-`tests/fixtures/marketplace/` (no network, fake installed apps, a fake install helper); `markttest` (`scripts/test_marketplace.sh`)
-taps through it.
+right. Left: **Alle apps**, **Geinstalleerd**, a gap, then the categories (Slim huis, Klimaat & energie, Nieuws & info,
+Vrije tijd, Geld; **Overige** only when an app has no category), each with the number of apps at the right of its name.
+One of them is lit (like `ui_form_choice`); a tap on another one replaces it, a tap on Alle apps shows everything again.
+They are not combined: Geinstalleerd and a category are two choices, not two filters. There are no heading words and
+every button is `UI_FORM_BTN_H` (52): eight of them fit 600 px. A list row is `UI_FORM_BTN_H` + 10 with the name and
+version, one line of text cut with "..." on purpose (`UI_CUT_OK_FLAG`: the checker does not report it) and two standard
+buttons: **Info...** (opens a popup with the whole text, the category and what the app needs; the "..." says a popup
+comes) and the action: **Installeren** / **Update nu** (green) or **Verwijderen...** (neutral; the "..." says a question
+comes). A green check or an amber refresh symbol stands left of Info.... Apps with an update are on top, then by name.
+At the top right, left of the X, the fetch status of the Update screen ("Ophalen...", "Bijgewerkt vandaag 13:42", red
+"Ophalen mislukt") and, only when there is an update, **Alles updaten (N)**, also for one; the status moves left to make
+room. There is no refresh button: the catalog is fetched when the window opens. The Info popup: name and version, the
+category as a pill, the whole text (it scrolls when it is long), one line for what matters (new version, FreeToon too
+old, left the catalog), **Sluiten** at the left and the action buttons at the right (**Verwijderen...** in red).
+**Verwijderen...** always asks first: "Verwijder <app>?", one short line, **Behoud <app>** at the left (nothing changes)
+and the red **Verwijder** at the right; an app with a data folder (ToonChat) also has the switch "Ook mijn gegevens
+wissen". The category comes from the catalog (`"category": "home" | "climate" | "info" | "leisure" | "money"`); an entry
+without it is placed by id from a table in `screen_marketplace.c`, else it is Overige. Sim: `scripts/sim_marketplace.sh`
+shows the window with all apps of `tests/fixtures/marketplace/` (no network, fake installed apps, a fake install helper);
+`markttest` (`scripts/test_marketplace.sh`) taps through it.
 
 ### 9.7 Components to use (do not write your own)
 Every new or changed `ui_form` part is also added to the gallery (sim `win_formgrid`, `ui_form_gallery()`; tabs
@@ -548,7 +551,7 @@ First / Second / List and colour / Card and steps), to this table and to the `fo
 | Clock and date across midnight, summer time on and off, New Year, a leap day | `scripts/time_edges.sh` (`timetest`, libfaketime) | `sim.c` |
 | No crash and no frozen screen (over 1.5 s) on broken answers from every integration | `scripts/net_broken.sh` (`nettest`, fake curl + local server) | `sim.c`, `scripts/net_broken.py` |
 | Every way in still works: each Settings tile opens something and its X brings you back; each button ending in "..." opens something (a popup, a window, a page); named ways into another screen's flow (Aansluitingen > Ingangen, Stroom en gas > Ingangen...) open it. A button that does nothing in the sim by design goes in `nv_known[]` with a reason | `navtest [tile]` | `sim.c` |
-| Marktplaats with all apps (tests/fixtures/marketplace): the choices at the left, the list, Info... and its popup, Installeren and Verwijderen through a fake helper, the status and Alles updaten at the top right, standard button height, no button over text; nl and en, dark and light | `scripts/test_marketplace.sh <sim>` (`markttest`) | `sim.c`, `screen_marketplace.c` |
+| Marktplaats with all apps (tests/fixtures/marketplace): the choices at the left (one lit), the list, Info... and its popup, Installeren and Verwijderen... (with its question) through a fake helper, the status and Alles updaten at the top right, standard button height, no button over text; nl and en, dark and light | `scripts/test_marketplace.sh <sim>` (`markttest`) | `sim.c`, `screen_marketplace.c` |
 | Stroom en gas for every combination of meters and choices: each value from one meter, each history logger written by one side, the bin moves only its own values, the chart shift | `make test-energy-mix` | `tests/energy_mix_test.c`, `energy_mix.h` |
 
 ### Rules for new screens
