@@ -447,6 +447,15 @@ test-energy-mix:
 	    -I. -o ../build-test/energy_mix_test ../tests/energy_mix_test.c rrd_repair.c -lm
 	../build-test/energy_mix_test
 
+# Home Assistant away, "unavailable" or silent (BACKLOG 172): the real client (homeassistant.c) against a small Home
+# Assistant in the test, with short times. About 15 s; needs /usr/bin/curl.
+.PHONY: test-ha-gone
+test-ha-gone:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -fsanitize=address,undefined -fno-omit-frame-pointer -DSIM -DLV_CONF_INCLUDE_SIMPLE -I. -Ilvgl \
+	    -o ../build-test/ha_gone_test ../tests/ha_gone_test.c -lm -lpthread
+	../build-test/ha_gone_test
+
 # Host-side unit test for the history of an ESPHome P1 / Home Assistant source (energy_rrd.c), on a fake clock.
 .PHONY: test-energy-rrd
 test-energy-rrd:
@@ -764,4 +773,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-ha-gone test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

@@ -429,8 +429,12 @@ static void refresh_slot(slot_t * s) {
         else lv_label_set_text(s->val, "--%");
         break;
     case TT_POWER: {
-        float w = cur_power_w(); if (w < 0) w = 0;
-        snprintf(b, sizeof b, "%.0f Watt", cur_power_w()); lv_label_set_text(s->val, b);
+        int up = energy_connected();             /* no value: "-- Watt" and an empty bar, not the last one */
+        float w = up ? cur_power_w() : 0;
+        if (up) snprintf(b, sizeof b, "%.0f Watt", w);
+        else    snprintf(b, sizeof b, "-- Watt");
+        lv_label_set_text(s->val, b);
+        if (w < 0) w = 0;
         /* scale = "Volle balk stroom nu", else the connection (Scherm > Schalen), square root; orange from 60 %, red from 85 % */
         int lit = energy_bar_lit(w, N_ESEG);
         for (int i = 0; i < N_ESEG; i++) {

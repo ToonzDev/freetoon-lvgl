@@ -90,7 +90,7 @@ static void * seed_worker(void * arg) {
     for (int k = 0; k < HB_V_N; k++) for (int h = 0; h < 24; h++) j->v[k][h] = NAN;
     int a = seed_series("elec_quantity_nt", "5yrhours", j->m0, now, j->v[HB_V_USE], 0.001);
     int b = seed_series("elec_quantity_lt", "5yrhours", j->m0, now, j->v[HB_V_USE], 0.001);
-    if (energy_have_solar()) {
+    if (energy_solar_set()) {
         seed_series("elec_solar_quantity", "5yrhours", j->m0, now, j->v[HB_V_PROD], 0.001);
     } else {
         seed_series("elec_quantity_nt_produ", "5yrhours", j->m0, now, j->v[HB_V_PROD], 0.001);
@@ -162,7 +162,7 @@ static void tick(lv_timer_t * t) {
     if (energy_have_solar()) {
         float s = energy_solar_w();
         add(HB_V_PROD, h, s > 0 ? s * dt / 3.6e6 : 0);
-    } else {
+    } else if (!energy_solar_set()) {                 /* not while the panels' own source is away: the export is another figure */
         energy_readings_t r;
         if (energy_readings(&r) && !isnan(r.prod_normal_wh) && !isnan(r.prod_low_wh))
             counter(HB_V_PROD, h, (r.prod_normal_wh + r.prod_low_wh) / 1000.0, 50.0);

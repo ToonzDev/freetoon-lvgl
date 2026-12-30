@@ -2066,7 +2066,10 @@ static void render_local_into(const char * id, lv_obj_t * title,
     }
     if (!strcmp(id, "local:energy")) {
         if (title) ui_label_set_text(title, tr("Energie", "Energy"));
-        if (main)  ui_label_set_text_fmt(main, "%.0f W", energy_power_w());
+        if (main) {
+            if (energy_connected()) ui_label_set_text_fmt(main, "%.0f W", energy_power_w());
+            else                    ui_label_set_text(main, "-- W");
+        }
     } else if (!strcmp(id, "local:water")) {
         if (title) ui_label_set_text(title, tr("Water", "Water"));
         if (water_available()) {

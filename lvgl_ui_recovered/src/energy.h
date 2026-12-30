@@ -103,6 +103,7 @@ void energy_master_water(int connected, double total_m3, float lpm, float sessio
  * net export, never gross production, so this always comes from the configured
  * HA production sensor. energy_have_solar() is 0 when it isn't set up. */
 int   energy_have_solar(void);
+int   energy_solar_set(void);             /* a source that counts is set up, also while it gives no value */
 float energy_solar_w(void);
 /* The solar sources, one bit each in settings.solar_off (Settings > Zon, the switch 'Telt mee'). A source that does
  * not count is still read, but stays out of energy_solar_w(), energy_have_solar() and the Zon statistics.

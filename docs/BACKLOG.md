@@ -1474,7 +1474,15 @@
 ### 172. The power from Home Assistant stays on the screen when Home Assistant is off
 - **Found** in the code while working on #171: `ha_state.have_power` is never cleared, so with Home Assistant down (or the sensor "unavailable") the last watts stay on the tile and go into the history as if they were new.
 - **To do**: no value after about two minutes without a connection ("HA offline" on the tile, a gap in the chart), and the same for "unavailable"; a sensor that simply does not change is fine and must stay.
-- **Status**: open.
+- **Also found**: a Home Assistant whose machine loses its power or network never closed the connection, and FreeToon waited on it for ever (it did not look whether its own pings were answered). Everything from Home Assistant then stood still, also after it was back.
+- **Built** (`homeassistant.c`):
+  - power and solar power go after 2 minutes without a sign of life of Home Assistant, or 2 minutes "unavailable" / "unknown"; a restart of Home Assistant is not seen on the screen. The counters (kWh, gas) keep their last reading;
+  - no answer to a ping for 40 s: connect again. Connecting has a limit of 15 s;
+  - a solar sensor that is "unavailable" at night is 0 W (inverters that sleep);
+  - the tile says "HA offline", or "Geen waarde" when only the sensor has nothing; the Energie tile in the original style and on an Integratie tile say "--" for every meter that is away (they kept the last watts);
+  - the hour bars no longer take the export of the meter for the production while the panels' own source is away.
+- Test: `make test-ha-gone` (the real client against a small Home Assistant).
+- **Status**: done, for 1.0.53.
 
 ### 173. Afval: choose which kinds of waste you want to see
 - **Asked by the user** (2026-12-30): the calendar of an address also holds kinds you do not have (no paper bin, no garden waste). You then get the icon on the dim screen while there is nothing to put out.

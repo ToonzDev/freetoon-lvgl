@@ -495,7 +495,7 @@ Waar komt je stroom- en gasverbruik vandaan? Dat kies je bij **Stroom en gas**; 
   Het scherm **Ingangen instellen** heeft een rij per ingang (Stroom, Gas, Zon, Water, Warmte). Onder de naam zie je meteen wat de Toon nu binnenkrijgt, bijvoorbeeld 380 W. Kies per ingang slimme meter, analoog of laser. Bij analoog staat rechts het aantal pulsen (bijvoorbeeld 1000 imp/kWh); kies het potlood om het te veranderen. Een rij die nog niet is opgeslagen zegt **na opslaan**. Na **Opslaan** blijf je op dit scherm en komen de waarden hier binnen; een meterstand kan een paar minuten duren.
 - **HomeWizard P1:** voeg hem toe met **Meter toevoegen...** en vul het IP in.
 - **ESPHome P1:** een eigen P1-lezer, zoals de SlimmeLezer.
-- **Home Assistant:** de sensoren die je in Home Assistant kiest.
+- **Home Assistant:** de sensoren die je in Home Assistant kiest. Is Home Assistant langer dan twee minuten weg, dan staat er **HA offline** op de tegel; geeft alleen de sensor niets door, dan **Geen waarde**. De grafiek van het vermogen heeft dan een gat.
 
 Zet in de HomeWizard Energy-app per apparaat **Lokale API** aan, en geef het apparaat een vast IP-adres in je router.
 

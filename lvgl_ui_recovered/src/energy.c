@@ -830,7 +830,8 @@ const char * energy_offline_label(void) {
         case 3:
             if (!settings.ha_power_entity[0])
                 return tr("Geen sensor gekozen", "No sensor selected");
-            return tr("HA offline", "HA offline");
+            return ha_state.connected ? tr("Geen waarde", "No value")      /* the sensor is "unavailable" */
+                                      : tr("HA offline", "HA offline");
         default:
             if (energy_adapter_absent())      /* it was removed, or there never was one */
                 return tr("Geen meter gekozen", "No meter selected");
@@ -861,6 +862,10 @@ int   energy_have_solar(void) {
            (kwh_counts() && hw_state.connected_kwh) ||
            (settings.enable_ha && ha_state.have_solar && solar_counts(SOLAR_SRC_HA)) ||
            (meteradapter_have_solar() && solar_counts(SOLAR_SRC_ADAPTER));
+}
+int   energy_solar_set(void) {
+    return energy_have_solar() || kwh_counts() ||
+           (settings.enable_ha && settings.ha_solar_entity[0] && solar_counts(SOLAR_SRC_HA));
 }
 float energy_solar_w(void) {
     float w = 0.0f;

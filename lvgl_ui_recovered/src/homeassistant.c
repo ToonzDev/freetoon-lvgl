@@ -23,6 +23,7 @@
 #include "i18n.h"
 #include "shell_util.h"
 #include "sound.h"
+#include "icons.h"            /* is_daytime_now() */
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,7 +89,13 @@ static int ha_token_safe(const char * t) {
     }
     return 1;
 }
+#ifndef HA_POLL_S           /* the test (tests/ha_gone_test.c) makes these shorter */
 #define HA_POLL_S 10
+#define HA_PING_S 20        /* a ping on the WebSocket this often */
+#define HA_SILENT_S 40      /* no answer to it for so long: the connection is dead */
+#define HA_IO_S 15          /* connecting, or half a message: longer than this is a failure */
+#define HA_GONE_S 120       /* a power without news for so long is not "now" any more */
+#endif
 #define HA_TOKEN_PATH "/mnt/data/ha.cfg"
 /* Last good GPS fix per tracker, persisted so a tag drop-out (unknown/
  * unavailable) or a UI restart still shows the last known location instead
@@ -994,6 +1001,61 @@ static int apply_ha_energy(const char * json, const char * entity,
     return 0;
 }
 
+/* The power and the solar power are values of this moment (BACKLOG 172): when Home Assistant is away, or says
+ * "unavailable" itself, the last watts are kept for HA_GONE_S (a restart of HA, a short dip), and then there is no
+ * value: the tile says so and the history gets a gap. A sensor that just does not change stays. The counters (kWh, gas)
+ * keep their last value: that is still the reading. */
+typedef struct {
+    int  bad;                   /* HA answers, but not with a number: 1, or 2 = "unavailable" / "unknown" */
+    long good_at;               /* mono_s() of the last moment the value was known to be right, 0 = never read */
+} now_val_t;
+static now_val_t g_now_power, g_now_solar;
+
+static long mono_s(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long)ts.tv_sec + 1;
+}
+
+static void apply_ha_now(const char * json, volatile float * out, volatile int * have, now_val_t * nv) {
+    if (apply_ha_number(json, out, have) == 0) {
+        nv->bad = 0;
+        nv->good_at = mono_s();
+        return;
+    }
+    char st[32] = "";
+    extract_str(json, "state", st, sizeof st);
+    nv->bad = !strcmp(st, "unavailable") || !strcmp(st, "unknown") ? 2 : 1;
+}
+
+static void poll_ha_now(const char * entity_id, volatile float * out, volatile int * have, now_val_t * nv) {
+    char body[1024];
+    if (!entity_id[0]) { *have = 0; nv->bad = 0; nv->good_at = 0; return; }
+    if (ha_get_state(entity_id, body, sizeof body) == 0) apply_ha_now(body, out, have, nv);
+}
+
+static void now_value_check(const char * what, volatile int * have, now_val_t * nv, long heard) {
+    if (!nv->good_at) return;                                   /* never read: nothing to take away */
+    if (!nv->bad && heard > nv->good_at) nv->good_at = heard;
+    if (*have && mono_s() - nv->good_at >= HA_GONE_S) {
+        *have = 0;
+        fprintf(stderr, "[ha] %s: no value for %d s (%s)\n", what, HA_GONE_S,
+                nv->bad ? "the sensor has none" : "no connection");
+    }
+}
+
+/* heard: mono_s() of the last sign of life of HA, 0 = none now. Called every few seconds by ha_thread. */
+static void now_values_check(long heard) {
+    /* An inverter that sleeps at night is "unavailable" in HA until the morning: that is 0 W, not "no data". */
+    if (heard && g_now_solar.bad == 2 && settings.ha_solar_entity[0] && !is_daytime_now()) {
+        ha_state.solar_w = 0;
+        ha_state.have_solar = 1;
+        g_now_solar.good_at = heard;
+    }
+    now_value_check("power", &ha_state.have_power, &g_now_power, heard);
+    now_value_check("solar power", &ha_state.have_solar, &g_now_solar, heard);
+}
+
 static int poll_ha_number(const char * entity_id, volatile float * out, volatile int * have) {
     char body[1024];
     if (!entity_id[0]) { *have = 0; return -1; }
@@ -1014,9 +1076,9 @@ static void poll_ha_energy(const char * entity_id, volatile double * out_wh, vol
 static void poll_energy(void) {
     /* Every sensor that is set is read, also while another meter is in use: Settings > Stroom en gas shows the
      * values of every meter. What is used (and written to the history) is chosen by energy_loggers.h. */
-    poll_ha_number(settings.ha_power_entity, &ha_state.energy_power_w, &ha_state.have_power);
+    poll_ha_now(settings.ha_power_entity, &ha_state.energy_power_w, &ha_state.have_power, &g_now_power);
     poll_ha_number(settings.ha_gas_entity,   &ha_state.energy_gas_m3,  &ha_state.have_gas);
-    poll_ha_number(settings.ha_solar_entity, &ha_state.solar_w, &ha_state.have_solar);
+    poll_ha_now(settings.ha_solar_entity, &ha_state.solar_w, &ha_state.have_solar, &g_now_solar);
     if (settings.ha_solar_total_entity[0]) {
         char body[2048];
         if (ha_get_state(settings.ha_solar_total_entity, body, sizeof body) == 0)
@@ -1188,7 +1250,8 @@ static int ws_send(int fd, int opcode, const unsigned char * data, size_t len) {
     }
     return 0;
 }
-/* Receive one (possibly fragmented) message; replies to pings. */
+/* Receive one (possibly fragmented) message; replies to pings. 0 = only a ping or a pong came: back to the caller,
+ * which waits with a limit. (Waiting here for the next message kept FreeToon on a dead connection for ever.) */
 static int ws_recv_msg(int fd, char * buf, size_t bufsz) {
     size_t total = 0;
     for (;;) {
@@ -1207,8 +1270,12 @@ static int ws_recv_msg(int fd, char * buf, size_t bufsz) {
             if (ws_read_n(fd, j, d) < 0) return -1;
             drop -= d; }
         if (opcode == 0x8) return -1;                         /* close */
-        if (opcode == 0x9) { ws_send(fd, 0xA, NULL, 0); continue; }  /* ping→pong */
-        if (opcode == 0xA) continue;                          /* pong */
+        if (opcode == 0x9 || opcode == 0xA) {                 /* ping→pong; pong */
+            if (opcode == 0x9) ws_send(fd, 0xA, NULL, 0);
+            if (total) continue;                              /* between the parts of a message */
+            buf[0] = 0;
+            return 0;
+        }
         total += take;
         if (fin) { buf[total] = 0; return (int)total; }
     }
@@ -1234,6 +1301,9 @@ static int ws_connect(void) {
     if (getaddrinfo(host, port, &hints, &res) != 0 || !res) return -1;
     int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (fd < 0) { freeaddrinfo(res); return -1; }
+    struct timeval lim = { .tv_sec = HA_IO_S, .tv_usec = 0 };     /* also for connect(): it waited two minutes for a machine that is off */
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &lim, sizeof lim);
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &lim, sizeof lim);
     int rc = connect(fd, res->ai_addr, res->ai_addrlen);
     freeaddrinfo(res);
     if (rc < 0) { close(fd); return -1; }
@@ -1398,7 +1468,7 @@ static void dispatch_event(const char * msg) {
     /* Energy/solar sensors — without this they would only ever hold the value
      * seed_all() read at connect, since the WS path never re-polls. */
     else if (settings.ha_solar_entity[0] && !strcmp(ent, settings.ha_solar_entity))
-        apply_ha_number(ns, &ha_state.solar_w, &ha_state.have_solar);
+        apply_ha_now(ns, &ha_state.solar_w, &ha_state.have_solar, &g_now_solar);
     else if (settings.ha_solar_total_entity[0] && !strcmp(ent, settings.ha_solar_total_entity))
         apply_ha_energy(ns, ent, &ha_state.solar_total_wh, &ha_state.have_solar_total);
     else if (settings.ha_elec_t1_entity[0] && !strcmp(ent, settings.ha_elec_t1_entity))   /* read while not in use too */
@@ -1406,7 +1476,7 @@ static void dispatch_event(const char * msg) {
     else if (settings.ha_elec_t2_entity[0] && !strcmp(ent, settings.ha_elec_t2_entity))
         apply_ha_energy(ns, ent, &ha_state.elec_t2_wh, &ha_state.have_elec_t2);
     else if (settings.ha_power_entity[0] && !strcmp(ent, settings.ha_power_entity))
-        apply_ha_number(ns, &ha_state.energy_power_w, &ha_state.have_power);
+        apply_ha_now(ns, &ha_state.energy_power_w, &ha_state.have_power, &g_now_power);
     else if (settings.ha_gas_entity[0] && !strcmp(ent, settings.ha_gas_entity))
         apply_ha_number(ns, &ha_state.energy_gas_m3, &ha_state.have_gas);
     /* Integratie tiles showing this entity (any number of them) */
@@ -1513,6 +1583,7 @@ static void * ha_thread(void * arg) {
     srand((unsigned)time(NULL) ^ (unsigned)getpid());
     static char msg[64 * 1024];
     while (1) {
+        now_values_check(0);
         if (!settings.enable_ha) {          /* switched off in Settings: ask nothing until it is on again */
             ha_state.connected = 0;
             sleep(1);
@@ -1536,7 +1607,7 @@ static void * ha_thread(void * arg) {
                 rest_up = up;
             }
             ha_state.connected = up;
-            if (up) { seed_all(); maybe_fetch_device_areas(); }
+            if (up) { seed_all(); now_values_check(mono_s()); maybe_fetch_device_areas(); }
             sleep(HA_POLL_S);
             continue;
         }
@@ -1554,19 +1625,25 @@ static void * ha_thread(void * arg) {
         if (ws_send(fd, 0x1, (unsigned char *)sub, strlen(sub)) < 0) { close(fd); continue; }
         fprintf(stderr, "[ha] WebSocket connected + subscribed to state_changed\n");
         ha_state.connected = 1;            /* (was only set by the curtain / REST pollers) */
-        time_t last_ping = time(NULL);
+        long heard = mono_s(), last_ping = heard, asked = 0;   /* asked: a ping without an answer yet */
         g_ha_reconnect = 0;
         while (!g_ha_reconnect) {
             fd_set rs; FD_ZERO(&rs); FD_SET(fd, &rs);
             /* 2 s wake-ups so a Settings save (g_ha_reconnect) is picked up
-             * quickly; the keep-alive ping below still goes every ~20 s. */
+             * quickly; the ping goes every HA_PING_S. */
             struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
             int s = select(fd + 1, &rs, NULL, NULL, &tv);
             if (s < 0) { if (errno == EINTR) continue; break; }
+            now_values_check(heard);
             if (s == 0) {
-                if (time(NULL) - last_ping >= 20) {
+                if (asked && mono_s() - asked >= HA_SILENT_S) {
+                    fprintf(stderr, "[ha] no answer for %d s: connecting again\n", HA_SILENT_S);
+                    break;
+                }
+                if (mono_s() - last_ping >= HA_PING_S) {
                     if (ws_send(fd, 0x9, NULL, 0) < 0) break;
-                    last_ping = time(NULL);
+                    last_ping = mono_s();
+                    if (!asked) asked = last_ping;
                 }
                 maybe_fetch_device_areas();   /* list edited in Settings / 30-min refresh */
                 poll_tile_entities(1);        /* a tile bound just now: its first value */
@@ -1574,8 +1651,10 @@ static void * ha_thread(void * arg) {
             }
             int n = ws_recv_msg(fd, msg, sizeof msg);
             if (n < 0) break;
+            heard = mono_s();
+            asked = 0;
             if (strstr(msg, "state_changed")) dispatch_event(msg);
-            if (time(NULL) - last_ping > 40) { if (ws_send(fd, 0x9, NULL, 0) < 0) break; last_ping = time(NULL); }
+            if (mono_s() - last_ping > 2 * HA_PING_S) { if (ws_send(fd, 0x9, NULL, 0) < 0) break; last_ping = mono_s(); }
         }
         close(fd);
         ha_state.connected = 0;
