@@ -43,11 +43,11 @@ void tl_btn_tap(lv_obj_t * page, const char * ref) {
     if (!ref || !ref[0]) return;
     if (tl_slot_of(ref) >= 0) tl_pin(ref, 0, 0);
     else if (!tl_tile_shown())
-        ui_page_toast(page, tr("Er staat nog geen Apparaten-tegel op het startscherm. Zet hem erop in Instellingen > Tegelindeling, met + Tegel.",
-                               "There is no Devices tile on the home screen yet. Add it in Settings > Tile layout, with + Tile."));
+        ui_page_toast(page, tr("Er staat nog geen tegel Lampen en scenes op het hoofdscherm. Zet hem erop in Instellingen > Tegelindeling, met + Tegel.",
+                               "There is no Lights and scenes tile on the home screen yet. Add it in Settings > Tile layout, with + Tile."));
     else if (tl_pin(ref, 1, 0) < 0)
-        ui_page_toast(page, tr("De Apparaten-tegel is vol: haal er eerst iets af, of maak hem groter in de indeling.",
-                               "The Devices tile is full: take something off first, or make it bigger in the layout."));
+        ui_page_toast(page, tr("De tegel Lampen en scenes is vol: haal er eerst iets af, of maak hem groter in de indeling.",
+                               "The Lights and scenes tile is full: take something off first, or make it bigger in the layout."));
 }
 
 void tl_btn_set(lv_obj_t * btn, lv_obj_t * lbl, int at) {
@@ -288,7 +288,7 @@ static void on_scr_event(lv_event_t * e) {
 
 lv_obj_t * screen_tile_lights_create(void) {
     int is_t1 = DISP_VER < 600;
-    ui_page_t pg = ui_page_create(tr("Apparaten-tegel", "Devices tile"), 0);
+    ui_page_t pg = ui_page_create(tr("Lampen en scenes", "Lights and scenes"), 0);
     scr_root = pg.root;
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_LOADED,   NULL);
     lv_obj_add_event_cb(scr_root, on_scr_event, LV_EVENT_SCREEN_UNLOADED, NULL);

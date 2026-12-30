@@ -459,7 +459,7 @@ void open_ha_entities_modal(lv_event_t * e) {
     {
         ui_form_t f = ui_form_begin(g_ha_tabs.page[1], 0, 0, W);
         ui_form_t g = ui_form_group_begin(&f, 1, tr("APPARATEN", "DEVICES"));
-        ui_form_note(&g, tr("Lampen, zonwering, schakelaars, scripts en scenes - te zien achter de Apparaten-knop op start.",
+        ui_form_note(&g, tr("Lampen, zonwering, schakelaars, scripts en scenes - te zien achter de knop Apparaten op het hoofdscherm.",
                             "Lights, covers, switches, scripts and scenes - shown behind the home Devices button."));
         ui_form_btn_t bt[1] = { { tr("Apparaten beheren...", "Manage devices..."), 280, on_manage_devices, NULL, 0 } };
         ui_form_buttons_left(&g, bt, 1, NULL);

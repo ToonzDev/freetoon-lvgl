@@ -3,7 +3,7 @@
  *
  * A full page (ui_page overlay: title, Opslaan and the X in the header) that edits a working
  * copy of the grid tiles of the home pages (layout.c). The tabs at the bottom switch page
- * (Beginscherm, Pagina 2, Pagina 3) or go to the dim screen editor.
+ * (Hoofdscherm, Pagina 2, Pagina 3) or go to the dim screen editor.
  *
  * Select a tile, then pick what a touch does with the Verplaats | Formaat switch in the header
  * (grey while no tile is selected):
@@ -703,7 +703,7 @@ static void on_preset_load(lv_event_t * e) {
     preset_mgr_close();
     show_impl(0);                     /* re-open the editor on the loaded layout */
 }
-/* "Startscherm" — make this preset the one shown on home, right now: persist it
+/* "Hoofdscherm" — make this preset the one shown on home, right now: persist it
  * as the active layout, enable custom layout, and restart so home boots from it.
  * No edit/save round-trip. */
 static void on_preset_apply(lv_event_t * e) {
@@ -735,7 +735,7 @@ static void row_btn(lv_obj_t * parent, const char * txt, uint32_t col,
 }
 
 /* One preset row: name (+ ✓ if it's the active/home one) and the three actions —
- * Startscherm (show on home now), Bewerk (edit), Verwijder (delete, named only). */
+ * Hoofdscherm (show on home now), Bewerk (edit), Verwijder (delete, named only). */
 static void preset_row(const char * name, int idx, int deletable) {
     lv_obj_t * row = lv_obj_create(preset_list);
     lv_obj_set_size(row, LV_PCT(100), 52);
@@ -763,7 +763,7 @@ static void preset_row(const char * name, int idx, int deletable) {
     lv_obj_clear_flag(btns, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(btns, LV_FLEX_FLOW_ROW);
 
-    row_btn(btns, tr("Startscherm", "Home"), 0x2e6e3a, on_preset_apply, idx, 130);  /* show on home now */
+    row_btn(btns, tr("Hoofdscherm", "Home"), 0x2e6e3a, on_preset_apply, idx, 130);  /* show on home now */
     row_btn(btns, tr("Bewerk", "Edit"),      0x2a4060, on_preset_load,  idx, 88);   /* edit in editor   */
     if (deletable)
         row_btn(btns, tr("Verwijderen", "Remove"), 0x6e2e2e, on_preset_delete, idx, 120);
@@ -793,7 +793,7 @@ static void open_preset_mgr(lv_event_t * e) {
     lv_obj_t * title = lv_label_create(preset_mgr);
     lv_obj_set_style_text_color(title, lv_color_hex(0xeaf2ff), 0);
     lv_obj_set_style_text_font(title, SF(18), 0);
-    lv_label_set_text(title, tr("Indelingen  -  Startscherm = tonen op home, Bewerk = aanpassen", "Layouts  -  Home = show on home, Edit = change"));
+    lv_label_set_text(title, tr("Indelingen  -  Hoofdscherm = nu tonen, Bewerk = aanpassen", "Layouts  -  Home = show on home, Edit = change"));
 
     preset_list = lv_obj_create(preset_mgr);
     lv_obj_set_width(preset_list, LV_PCT(100));

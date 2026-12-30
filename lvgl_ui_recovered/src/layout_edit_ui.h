@@ -18,7 +18,7 @@ enum { LE_D_RIGHT = 0, LE_D_LEFT, LE_D_BOTTOM, LE_D_TOP };
 #define LE_TILE_R   8     /* corner radius of a tile and of the dashed outline */
 #define LE_BOT_H    56    /* bottom row: 48 px buttons and the margin */
 #define LE_EDGE_X   12    /* side margin of the grid */
-#define LE_TABS     4     /* Beginscherm, Pagina 2, Pagina 3, Dimscherm */
+#define LE_TABS     4     /* Hoofdscherm, Pagina 2, Pagina 3, Dimscherm */
 
 /* The grid area between the page header and the bottom row. */
 typedef struct { int x0, y0, cw, ch; } le_grid_t;

@@ -1183,7 +1183,7 @@ void update_modal_open(lv_obj_t * parent) {
     /* a new version on the home screen: the green bar, or only a number on the gear */
     {
         const lv_coord_t y = SY(16) + (platform_is_retoon() ? 3 : 2) * row;
-        lv_obj_t * l = mk_label(facts, SF(16), THEME_TEXT_DIM, tr("Grote melding op beginscherm", "Large notice on home screen"));
+        lv_obj_t * l = mk_label(facts, SF(16), THEME_TEXT_DIM, tr("Grote melding op hoofdscherm", "Large notice on home screen"));
         lv_obj_align(l, LV_ALIGN_TOP_LEFT, pad, y + SY(6));
         W.sw_banner = lv_switch_create(facts);
         lv_obj_align(W.sw_banner, LV_ALIGN_TOP_RIGHT, -pad, y + SY(6) + (lv_font_get_line_height(SF(16)) - lv_obj_get_style_height(W.sw_banner, 0)) / 2);

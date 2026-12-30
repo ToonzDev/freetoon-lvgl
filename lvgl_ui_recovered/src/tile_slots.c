@@ -53,7 +53,7 @@ const char * tile_slot_label(int slot) {
         return buf;
     }
     if (slot >= TILE_SLOT_HOME_0 && slot < TILE_SLOT_HOME_0 + TILE_SLOT_HOME_N) {
-        snprintf(buf, sizeof buf, "%s %d", tr("Startscherm - Integratie", "Home - Integration"), slot - TILE_SLOT_HOME_0 + 1);
+        snprintf(buf, sizeof buf, "%s %d", tr("Hoofdscherm - Integratie", "Home - Integration"), slot - TILE_SLOT_HOME_0 + 1);
         return buf;
     }
     if (slot == TILE_SLOT_DIM) return tr("Dimscherm - Integratie", "Dim screen - Integration");

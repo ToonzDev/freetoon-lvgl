@@ -510,7 +510,7 @@ static void page_notify(lv_obj_t * page, int W) {
     cal_sw_notify = ui_form_toggle_sub(&g, 1, tr("Melding op de Toon", "Notification on the Toon"),
                                        tr("Voor elke afspraak met een tijd", "For every appointment with a time"),
                                        settings.calendar_notify_enabled, on_cal_notify_change, NULL);
-    ui_form_note(&g, tr("De melding staat in je Inbox (de envelop op het startscherm) en als balk op het dimscherm. "
+    ui_form_note(&g, tr("De melding staat in je Inbox (de envelop op het hoofdscherm) en als balk op het dimscherm. "
                         "Het scherm wordt niet vol. Afspraken van een hele dag krijgen geen melding.",
                         "The notification appears in your Inbox (the envelope on the home screen) and as a bar on the dim "
                         "screen. It does not fill the screen. All-day appointments get no notification."));
@@ -557,7 +557,7 @@ void open_calendar_modal(lv_event_t * e) {
 
     sw_cal = modal_add_enable(tr("Inschakelen", "Enable"), settings.calendar_enabled, on_cal_enabled_change, NULL);
     forget_on_delete(sw_cal, &sw_cal);
-    modal_set_subtitle(tr("Afspraken op het startscherm en de dimschermen", "Appointments on the home screen and the dim screens"));
+    modal_set_subtitle(tr("Afspraken op het hoofdscherm en de dimschermen", "Appointments on the home screen and the dim screens"));
 
     static const char * names[2];
     names[0] = tr("Agenda", "Calendar"); names[1] = tr("Meldingen", "Notifications");

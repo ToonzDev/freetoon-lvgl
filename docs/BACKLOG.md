@@ -1401,7 +1401,7 @@
 
 ### 162. Todo: one word for the home screen
 - STYLEGUIDE says **hoofdscherm** (not Startscherm, Beginscherm, Thuisscherm). The app still has about 16 texts with "startscherm" and the layout editor has the tab "Beginscherm" (`layout_edit_ui.c`); HANDLEIDING also has "startscherm" and "beginscherm" in a few places. Change them all to "hoofdscherm" (EN: "home screen") in one commit, with the formstest checks that match the texts.
-- **Status**: todo.
+- **Status**: done (2026-12-30), in 1.0.51. The messages that still said "Apparaten-tegel" now name the tile as it is called since 1.0.51: Lampen en scenes.
 
 ### 163. Marktplaats: a choice per category at the left, and the question "Naar de Originele Toon?"
 - Made by Hein-Jan (pull requests 159 and 160). Marktplaats: the apps by category (field `category` in the catalog, freetoon-integrations pull request 7), Info... with the whole text, the list of last time while the new one is fetched. The question before leaving for the Original Toon is a standard dialog now.

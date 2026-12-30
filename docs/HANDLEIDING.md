@@ -13,7 +13,7 @@ Deze handleiding legt uit hoe je FreeToon bedient en instelt. De schermafdrukken
 ## Inhoud
 
 1. [Installeren, bijwerken en terug naar Eneco](#1-installeren-bijwerken-en-terug-naar-eneco)
-2. [Het beginscherm](#2-het-beginscherm)
+2. [Het hoofdscherm](#2-het-hoofdscherm)
 3. [De indeling aanpassen](#3-de-indeling-aanpassen)
 4. [Het dimscherm](#4-het-dimscherm)
 5. [Thermostaat, programma en ketel](#5-thermostaat-programma-en-ketel)
@@ -54,14 +54,14 @@ Het script doet het volgende:
 
 ### Bijwerken
 
-- **Melding:** FreeToon kijkt één keer per dag of er een nieuwe versie is. Is die er, dan opent het updatescherm één keer vanzelf en staat er een groene balk op het beginscherm. Sluit je het updatescherm, dan wordt de balk een klein groen icoon naast het tandwiel. Een tik daarop opent het updatescherm weer.
-- **Liever geen grote melding?** Zet in **Instellingen → Systeem → Update** de schakelaar **Grote melding op beginscherm** uit. Er opent dan niets meer vanzelf en er komt geen balk; je ziet alleen een rood cijfer op het tandwiel. In Instellingen staat datzelfde cijfer op de tegel **Update**. Ook updates van apps tellen mee, die vind je bij **Apps → Marktplaats**.
+- **Melding:** FreeToon kijkt één keer per dag of er een nieuwe versie is. Is die er, dan opent het updatescherm één keer vanzelf en staat er een groene balk op het hoofdscherm. Sluit je het updatescherm, dan wordt de balk een klein groen icoon naast het tandwiel. Een tik daarop opent het updatescherm weer.
+- **Liever geen grote melding?** Zet in **Instellingen → Systeem → Update** de schakelaar **Grote melding op hoofdscherm** uit. Er opent dan niets meer vanzelf en er komt geen balk; je ziet alleen een rood cijfer op het tandwiel. In Instellingen staat datzelfde cijfer op de tegel **Update**. Ook updates van apps tellen mee, die vind je bij **Apps → Marktplaats**.
 - **Een versie overslaan:** tik in het updatescherm op **Sla ... over**. De melding blijft weg tot de volgende versie. Je kunt de overgeslagen versie later alsnog installeren.
 - **Zelf kijken:** via **Instellingen → Systeem → Update**. Het scherm controleert bij het openen of er iets nieuws is. In hetzelfde scherm:
   - **Kanaal:** *Stabiel* of *Beta*. Met Beta krijg je ook testversies aangeboden. Kies Stabiel als je een stabiele Toon wilt.
   - **FreeToon automatisch bijwerken:** installeert een nieuwe versie 's nachts rond 02:00 vanzelf.
   - **Apps automatisch bijwerken:** werkt ook de apps uit de Marktplaats vanzelf bij.
-- **Tijdens de update** zie je de voortgang in stappen. Aan het eind herstart de interface: het scherm toont even het FreeToon-logo en daarna het beginscherm.
+- **Tijdens de update** zie je de voortgang in stappen. Aan het eind herstart de interface: het scherm toont even het FreeToon-logo en daarna het hoofdscherm.
 
 ![Update](handleiding/30-inst-update.png)
 
@@ -76,9 +76,9 @@ Het script doet het volgende:
 
 ---
 
-## 2. Het beginscherm
+## 2. Het hoofdscherm
 
-![Beginscherm](handleiding/01-home.png)
+![Hoofdscherm](handleiding/01-home.png)
 
 Standaard zie je:
 - **links:** de klok en de thermostaat;
@@ -106,7 +106,7 @@ De tegels **Energie** en **Water** tonen onderaan een klein staafdiagram van van
 | **Ventilatie** | Knoppen Laag / Hoog / Auto / Timer | Tegels toewijzen |
 | **Familie** | Kaart met waar iedereen is | Tegels toewijzen |
 | **Weersverwachting** | [Weerscherm](#6-weer) met radar | — |
-| **Bliksem-knop** (rechtsboven) | [Apparaten](#8-apparaten-lampen-stekkers-en-zonwering). De knop verschijnt zodra er een koppeling met lampen of stekkers is, behalve als je al een Apparaten-tegel of een tegel Slimme stekker in je indeling hebt. | — |
+| **Bliksem-knop** (rechtsboven) | [Apparaten](#8-apparaten-lampen-stekkers-en-zonwering). De knop verschijnt zodra er een koppeling met lampen of stekkers is, behalve als je al een tegel Lampen en scenes of een tegel Slimme stekker in je indeling hebt. | — |
 | **Envelop met een getal** (rechtsboven) | De inbox: berichten van de Toon, van FreeToon en [meldingen](#11-meldingen-en-telegram). Is er iets ongelezen, dan staat de envelop met het aantal ook rechtsboven op het dimscherm; een tik daarop zet het scherm aan en opent de inbox meteen (uit te zetten in Instellingen > Scherm > Dimscherm). | — |
 | **Tandwiel** (rechtsboven) | [Instellingen](#14-alle-instellingen-van-a-tot-z) | Scherm direct dimmen |
 
@@ -114,7 +114,7 @@ De tegels **Energie** en **Water** tonen onderaan een klein staafdiagram van van
 - **naar links:** naar pagina 2 (en pagina 3, als je die hebt);
 - **naar rechts:** op de eerste pagina opent dit Apparaten.
 
-De stipjes rechtsonder laten zien op welke pagina je bent. Ernaast staat het nummer van de volgende pagina (bijvoorbeeld **2 >**): tik rechtsonder om meteen naar die pagina te gaan, zonder te vegen. Op de laatste pagina brengt die tik je terug naar het startscherm. Handig als je bij het vegen per ongeluk een tegel aantikt.
+De stipjes rechtsonder laten zien op welke pagina je bent. Ernaast staat het nummer van de volgende pagina (bijvoorbeeld **2 >**): tik rechtsonder om meteen naar die pagina te gaan, zonder te vegen. Op de laatste pagina brengt die tik je terug naar het hoofdscherm. Handig als je bij het vegen per ongeluk een tegel aantikt.
 
 ### Pagina 2 en 3
 
@@ -124,10 +124,10 @@ Met het **potlood** rechtsboven open je de [indeling](#3-de-indeling-aanpassen) 
 
 ![Pagina 2](handleiding/02-home-pagina2.png)
 
-### Licht thema en Stock thema
+### Licht thema en Oude Toon-stijl
 
-- **Licht thema:** **Instellingen → Scherm → Licht thema** maakt alle schermen licht.
-- **Stock thema:** **Thema startscherm** geeft het beginscherm de look van de originele Toon. Je kiest het ook in de bootkiezer.
+- **Licht thema:** kies **Licht** bij **Instellingen → Scherm → Uiterlijk → Kleurthema**. Alle schermen worden dan licht. De andere kleurthema's zijn Blauw, Donker en Kleurrijk.
+- **Oude Toon-stijl:** met **Instellingen → Systeem → Stijl en systeem** geef je het hoofdscherm de look van de originele Toon. Je kiest het ook in het keuzescherm bij het opstarten.
 
 ![Licht thema](handleiding/01b-home-licht.png)
 
@@ -148,7 +148,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
   - **Verberg** en **Verwijder:** een tegel tijdelijk of definitief weghalen.
   - **Pagina:** wisselt tussen pagina 1, 2 en 3.
   - **Indelingen:** bewaar verschillende indelingen onder een naam en wissel ertussen.
-- **Opslaan** zet de nieuwe indeling op het beginscherm.
+- **Opslaan** zet de nieuwe indeling op het hoofdscherm.
 
 **Tegeltypes:**
 
@@ -162,7 +162,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 | Neerslag | Buienradar-grafiek voor de komende 3 uur. De knop rechtsboven (**24u** of **3u**) wisselt naar de andere periode |
 | Nieuws (ticker) / Nieuws (overzicht) | Lopende nieuwskoppen of een lijst met koppen |
 | Agenda | De eerstvolgende afspraken |
-| Energie, Water, Ventilatie, Familie, Afval | Zoals op het standaard beginscherm |
+| Energie, Water, Ventilatie, Familie, Afval | Zoals op het standaard hoofdscherm |
 | Apparaten | Tot 8 apparaten uit elk systeem: lampen en stekkers met aan/uit (en schuifjes waar ze passen), Homey flows en Home Assistant-scènes met een knop **START** (heette eerder Verlichting) |
 | Slimme stekker | Een Z-Wave- of HomeWizard-stekker aan/uit met vermogen |
 | Binnenklimaat | Luchtvochtigheid, CO2 en TVOC (alleen Toon 2; op ReToon alleen de luchtvochtigheid) |
@@ -173,7 +173,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 | Sonos | Bediening van een Sonos-speler (app uit de Marktplaats) |
 | Integratie | Een vrij te koppelen tegel, zie [hoofdstuk 10](#10-integratie-tegels-en-de-marktplaats) |
 
-**Tegels rechts op het standaard beginscherm.** Wat de vier tegels rechts tonen (Energie, Familie, Ventilatie, Water), kies je ook via **Instellingen → Tegels**, of door een van die tegels lang ingedrukt te houden.
+**Tegels rechts op het standaard hoofdscherm.** Wat de vier tegels rechts tonen (Energie, Familie, Ventilatie, Water), kies je ook via **Instellingen → Tegels**, of door een van die tegels lang ingedrukt te houden.
 
 ---
 
@@ -185,7 +185,7 @@ Na een tijdje zonder aanraking dimt de Toon. Je ziet dan een rustig scherm met g
 
 ### Je eigen dimscherm
 
-Met **Instellingen → Dim indeling** stel je het dimscherm net als het beginscherm in met blokken. Je zet het zo aan. De blokken zijn:
+Met **Instellingen → Dim indeling** stel je het dimscherm net als het hoofdscherm in met blokken. Je zet het zo aan. De blokken zijn:
 - Klok, Datum, Klok Studio
 - Thermostaat, Thermostaat (rond), Ketel
 - Weer nu, Weer strip, Neerslag
@@ -214,10 +214,10 @@ Met **Instellingen → Dim indeling** stel je het dimscherm net als het beginsch
 
 Verder naar beneden in hetzelfde venster:
 - **Klok Studio:** wijzerplaten voor de Klok Studio-tegel en voor de klok op het dimscherm, elk met eigen instellingen. Een **Thema** (Blauw, Paars, Wit, Rood, Groen) kleurt de hele klok; daaronder kies je losse kleuren, bijvoorbeeld een rode secondewijzer. Kies je daarna een ander thema, dan vervallen de losse kleuren.
-- **Kleur temperatuur** (tabblad **Uiterlijk**): de kleur van de grote temperatuur van de **Thermostaat** en van **Weer nu**, op het startscherm en op het dimscherm. **Standaard** volgt het kleurthema (zoals voorheen, meestal wit), of kies een van de kleuren van Klok Studio. Het wordt meteen bewaard en is binnen een paar seconden te zien.
+- **Kleur temperatuur** (tabblad **Uiterlijk**): de kleur van de grote temperatuur van de **Thermostaat** en van **Weer nu**, op het hoofdscherm en op het dimscherm. **Standaard** volgt het kleurthema (zoals voorheen, meestal wit), of kies een van de kleuren van Klok Studio. Het wordt meteen bewaard en is binnen een paar seconden te zien.
 - **Auto-helderheid.**
 - **De verbruiksbalken.**
-- **Thema startscherm** en **Licht thema.**
+- **Kleurthema** (tabblad **Uiterlijk**): Licht, Blauw, Donker of Kleurrijk.
 - **VNC.**
 
 ![Scherm, onderste deel](handleiding/32-inst-scherm-onder.png)
@@ -228,7 +228,7 @@ Verder naar beneden in hetzelfde venster:
 
 ### Het thermostaatscherm
 
-Tik op de temperatuur op het beginscherm, of kies **Instellingen → Thermostaat & energie → Thermostaat**.
+Tik op de temperatuur op het hoofdscherm, of kies **Instellingen → Thermostaat & energie → Thermostaat**.
 
 ![Thermostaat](handleiding/05-thermostaat.png)
 
@@ -272,7 +272,7 @@ Heb je twee Toons en hangt de ketel aan de Toon in een andere ruimte? Dan bepaal
 
 ## 6. Weer
 
-Tik op de weersverwachting op het beginscherm. Je ziet de Buienradar-kaart (Radar, 3 uur, 24 uur) en de verwachting per 3 uur. **14 dagen** toont een grafiek voor de komende twee weken; tik op een dag voor de details.
+Tik op de weersverwachting op het hoofdscherm. Je ziet de Buienradar-kaart (Radar, 3 uur, 24 uur) en de verwachting per 3 uur. **14 dagen** toont een grafiek voor de komende twee weken; tik op een dag voor de details.
 
 ![Weer](handleiding/08-weer.png)
 
@@ -381,7 +381,7 @@ Bron van de temperaturen: KNMI (CC BY 4.0).
 
 ## 8. Apparaten: lampen, stekkers en zonwering
 
-De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent **Apparaten**: alle lampen, stekkers en zonwering uit al je koppelingen in één lijst, per ruimte.
+De **bliksem-knop** rechtsboven (of naar rechts vegen op het hoofdscherm) opent **Apparaten**: alle lampen, stekkers en zonwering uit al je koppelingen in één lijst, per ruimte.
 
 ![Apparaten](handleiding/15-apparaten.png)
 
@@ -408,7 +408,7 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 
 Je kunt tot vier camera's op het scherm zetten. Elke camera heeft een eigen tegel met een klein beeld dat steeds ververst; een tik toont die camera op het hele scherm.
 
-![Beginscherm met twee camera's](handleiding/16-cameras.png)
+![Hoofdscherm met twee camera's](handleiding/16-cameras.png)
 
 **Instellen** doe je in **Instellingen → Smart home → Camera's**, met een tabblad per camera (en op een Toon 1 een tabblad **Hoofdscherm**):
 
@@ -528,7 +528,7 @@ Tik op een lege Integratie-tegel, of houd een tegel lang ingedrukt. Dan kies je 
 - **WiFi QR-code:** zie hieronder;
 - **Ingebouwd:** Energie, Water, Ventilatie, Familie of Agenda.
 
-In **Tegelinhoud** zie je een plattegrond van het startscherm (tabs voor Startscherm, Pagina 2 en Pagina 3). Tik op een tegel en kies **Vast** (één ding) of **Wisselen**: vink aan welke dingen om de beurt getoond worden (A-Z, geen maximum) en stel het interval in (3 tot 120 seconden). Elke tegel kan zijn eigen set hebben; een tegel die wisselt heeft stipjes in de plattegrond en op het startscherm (de stip van de inhoud die je ziet is wit). Elke tegel kan ook de **Klok**, **Weer nu** of de **Thermostaat** tonen, in een compacte versie (alleen lezen; een tik opent het scherm daarvan). Raak je het scherm aan, dan staan alle wisselende tegels 20 seconden stil, op wat je zag (de stippen zijn dan oranje); zo verandert een tegel niet onder je vinger. Tegels waarvan de inhoud vast ligt (klok, thermostaat, nieuws, weer, ...) staan grijs en zeggen dat de inhoud niet te kiezen is. De tab **Dimscherm** laat de blokken van het dimscherm zien; het blok Integratie kies je daar op dezelfde manier. Heeft een tegel een Home Assistant-, Domoticz- of Homey-apparaat, of een WiFi-QR-code, dan staan de knoppen daarvoor in hetzelfde paneel (met **Ontkoppel**). Een Homey-apparaat laat zijn belangrijkste waarde zien (aan/uit met dimstand, temperatuur, vermogen, open/dicht, ...); een tik zet een schakelaar of lamp aan of uit, of start een scene. Lang drukken op een tegel, of tikken op een lege tegel, opent dit scherm met die tegel gekozen.
+In **Tegelinhoud** zie je een plattegrond van het hoofdscherm (tabs voor Hoofdscherm, Pagina 2 en Pagina 3). Tik op een tegel en kies **Vast** (één ding) of **Wisselen**: vink aan welke dingen om de beurt getoond worden (A-Z, geen maximum) en stel het interval in (3 tot 120 seconden). Elke tegel kan zijn eigen set hebben; een tegel die wisselt heeft stipjes in de plattegrond en op het hoofdscherm (de stip van de inhoud die je ziet is wit). Elke tegel kan ook de **Klok**, **Weer nu** of de **Thermostaat** tonen, in een compacte versie (alleen lezen; een tik opent het scherm daarvan). Raak je het scherm aan, dan staan alle wisselende tegels 20 seconden stil, op wat je zag (de stippen zijn dan oranje); zo verandert een tegel niet onder je vinger. Tegels waarvan de inhoud vast ligt (klok, thermostaat, nieuws, weer, ...) staan grijs en zeggen dat de inhoud niet te kiezen is. De tab **Dimscherm** laat de blokken van het dimscherm zien; het blok Integratie kies je daar op dezelfde manier. Heeft een tegel een Home Assistant-, Domoticz- of Homey-apparaat, of een WiFi-QR-code, dan staan de knoppen daarvoor in hetzelfde paneel (met **Ontkoppel**). Een Homey-apparaat laat zijn belangrijkste waarde zien (aan/uit met dimstand, temperatuur, vermogen, open/dicht, ...); een tik zet een schakelaar of lamp aan of uit, of start een scene. Lang drukken op een tegel, of tikken op een lege tegel, opent dit scherm met die tegel gekozen.
 
 ![Tegels toewijzen](handleiding/30-inst-tegels.png)
 
@@ -664,7 +664,7 @@ Lange iCal-links plak je makkelijker in de browser: `http://<toon>:10081/agenda`
 
 ### In de browser of op je telefoon
 
-Open `http://<ip-van-de-toon>:10081/` op je telefoon, tablet of pc. Je krijgt dezelfde FreeToon-interface als op de Toon, met alle schermen en ook **Instellingen**: je kunt dus alles ook in de browser instellen, met een gewoon toetsenbord. De Telegram-bot stel je in op de webpagina `/telegram` (tandwiel → **Telegram**). Op een telefoon kun je de pagina **aan je beginscherm toevoegen**.
+Open `http://<ip-van-de-toon>:10081/` op je telefoon, tablet of pc. Je krijgt dezelfde FreeToon-interface als op de Toon, met alle schermen en ook **Instellingen**: je kunt dus alles ook in de browser instellen, met een gewoon toetsenbord. De Telegram-bot stel je in op de webpagina `/telegram` (tandwiel → **Telegram**). Op een telefoon kun je de pagina **aan je hoofdscherm toevoegen**.
 
 In de browser tik je met de muis. Lang indrukken (bijvoorbeeld om een tegel toe te wijzen) doe je door de muisknop even ingedrukt te houden.
 
@@ -824,7 +824,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Energie** | Opent de statistieken | [7](#7-statistieken) |
 | **Home Assistant** | Host, token, apparaten, energie-sensoren, deurbel, trackers, agenda | [8](#8-apparaten-lampen-stekkers-en-zonwering) |
 | **Homey** | IP-adres en API-sleutel (maak die in de Homey-webapp: Instellingen > API-sleutels) | [schermafdruk](handleiding/30-inst-homey.png) |
-| **Indeling** | Het beginscherm indelen | [3](#3-de-indeling-aanpassen) |
+| **Indeling** | Het hoofdscherm indelen | [3](#3-de-indeling-aanpassen) |
 | **Stroom en gas**, **Zon**, **Water** | Welke meter de Toon leest en wat er op de tegel staat | [9](#9-energie-water-en-zon-koppelen) |
 | **Stekkers**, **Ventilatie** | HomeWizard-stekkers, Itho en Homey | [9](#9-energie-water-en-zon-koppelen) |
 | **Ketel via Toon** | De ketel hangt aan een andere Toon | [5](#ketel-via-een-andere-toon) |
@@ -837,7 +837,7 @@ Het tandwiel rechtsboven opent **Instellingen**.
 | **Programma** | Weekschema | [5](#programma-weekschema) |
 | **Scherm** | Dimmen, helderheid, scherm uit, thema's, Klok Studio, VNC | [4](#4-het-dimscherm) |
 | **Schoonmaken** | Het scherm 30 seconden op slot om het schoon te vegen | [schermafdruk](handleiding/30-inst-schoonmaken.png) |
-| **Tegels** | Wat de vier tegels rechts op het beginscherm tonen | [10](#een-integratie-tegel-koppelen) |
+| **Tegels** | Wat de vier tegels rechts op het hoofdscherm tonen | [10](#een-integratie-tegel-koppelen) |
 | **Telegram** | Bot, chats, meldingen | [11](#telegram-bot) |
 | **Temperatuurlog** | Grafiek van kamer, gewenste temperatuur en buiten (24 uur) | [schermafdruk](handleiding/30-inst-temperatuurlog.png) |
 | **Herstarten** | Alleen FreeToon herstarten (ongeveer 10 seconden), of de hele Toon (een paar minuten) | [schermafdruk](handleiding/30-inst-ui-herstarten.png) |

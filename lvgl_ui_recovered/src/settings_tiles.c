@@ -748,7 +748,7 @@ static void tm_open(int slot) {
     lv_obj_add_event_cb(tm_map, tm_on_del, LV_EVENT_DELETE, &tm_map);
 
     for (int k = 0; k <= LAYOUT_PAGES; k++) {
-        const char * nm = k == 0 ? tr("Startscherm", "Home") : (k == 1 ? tr("Pagina 2", "Page 2")
+        const char * nm = k == 0 ? tr("Hoofdscherm", "Home") : (k == 1 ? tr("Pagina 2", "Page 2")
                         : (k == 2 ? tr("Pagina 3", "Page 3") : tr("Dimscherm", "Dim screen")));
         tm_tab[k] = modal_small_btn(p, SX(130), nm, 0x33445a, tm_on_tab, k);
         lv_obj_set_height(tm_tab[k], SY(46));

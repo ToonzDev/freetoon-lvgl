@@ -186,7 +186,7 @@ lv_obj_t * le_bot_btn(lv_obj_t * row, const char * txt, lv_event_cb_t cb, void *
 
 void le_tabs_build(lv_obj_t * row, lv_obj_t * tab[LE_TABS], lv_event_cb_t cb) {
     const char * names[LE_TABS] = {
-        tr("Beginscherm", "Home screen"), tr("Pagina 2", "Page 2"), tr("Pagina 3", "Page 3"), tr("Dimscherm", "Dim screen") };
+        tr("Hoofdscherm", "Home screen"), tr("Pagina 2", "Page 2"), tr("Pagina 3", "Page 3"), tr("Dimscherm", "Dim screen") };
     for (int i = 0; i < LE_TABS; i++) tab[i] = le_bot_btn(row, names[i], cb, (void *)(intptr_t)i);
 }
 

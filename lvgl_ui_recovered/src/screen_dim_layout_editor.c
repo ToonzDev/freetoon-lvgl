@@ -612,7 +612,7 @@ static void on_reset(lv_event_t * e) {
     if (close_modal || reset_modal || !modal) return;
     reset_modal = le_popup(modal, tr("Standaard dim-indeling?", "Default dim layout?"),
                            screen_layout_editor_changed()
-                               ? tr("De dim-indeling wordt teruggezet, je wijzigingen op het startscherm worden toegepast en de app start opnieuw.",
+                               ? tr("De dim-indeling wordt teruggezet, je wijzigingen op het hoofdscherm worden toegepast en de app start opnieuw.",
                                     "The dim layout is reset, your home screen changes are applied and the app restarts.")
                                : tr("De dim-indeling wordt teruggezet en de app start opnieuw.", "The dim layout is reset and the app restarts."),
                            tr("Annuleer", "Cancel"), on_reset_no,

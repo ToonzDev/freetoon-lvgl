@@ -734,7 +734,7 @@ static void fill_group(int g) {
         sec("Scherm", "Screen");
         tile(tr("Scherm", "Display"),        tr("scherminstellingen", "display settings"),              open_display_modal);
         tile(tr("Schoonmaken", "Clean"),     tr("30 s schermvergrendeling", "30 s screen lock"),        open_clean_modal);
-        sec("Startscherm", "Home screen");
+        sec("Hoofdscherm", "Home screen");
         tile(tr("Tegelindeling", "Tile layout"),   tr("tegelindeling bewerken", "tile layout editor"),  open_layout_editor);
         tile(tr("Tegelinhoud", "Tile content"),    tr("inhoud kiezen, wisselen", "choose, rotate"), open_tile_slots_modal);
         tile_st(tr("Animaties", "Animations"),        tr("effecten & feest", "effects & party"),           open_anim_modal, settings.anim_enabled ? 1 : 0);

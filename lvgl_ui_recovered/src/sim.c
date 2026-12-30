@@ -3190,7 +3190,7 @@ typedef struct {
     const char * (*sub)(void);
     lv_obj_t * (*popup)(int);
     void (*set)(const lt_box *, int);
-    int tab_home, tab_dim;                                 /* obj() numbers of the Beginscherm and Dimscherm tabs */
+    int tab_home, tab_dim;                                 /* obj() numbers of the Hoofdscherm and Dimscherm tabs */
 } lt_ed_t;
 static int lt_home_pos(int i, int * c, int * r, int * w, int * h) { return screen_layout_editor_sim_tile(i, c, r, w, h); }
 static int lt_dim_pos(int i, int * c, int * r, int * w, int * h) { return screen_dim_layout_editor_sim_block(i, c, r, w, h) > 0; }
@@ -3431,9 +3431,9 @@ static void lt_session(void) {
     lt_check(!lt_off(screen_dim_layout_editor_sim_obj(3)), "the dim editor's Opslaan is active (the home edit counts)", v);
     lt_check(!screen_dim_layout_editor_changed(), "nothing changed in the dim layout itself", v);
     screen_dim_layout_editor_sim_geo(&lt_x0, &lt_y0, &lt_cw, &lt_ch);
-    lt_tap_obj(screen_dim_layout_editor_sim_obj(4)); pump(30);                  /* the Beginscherm tab */
-    lt_check(screen_layout_editor_sim_obj(8) != NULL && screen_dim_layout_editor_sim_obj(8) == NULL, "Beginscherm tab: back in the home editor", v);
-    lt_check(screen_layout_editor_sim_obj(9) == NULL, "Beginscherm tab: no popup", v);
+    lt_tap_obj(screen_dim_layout_editor_sim_obj(4)); pump(30);                  /* the Hoofdscherm tab */
+    lt_check(screen_layout_editor_sim_obj(8) != NULL && screen_dim_layout_editor_sim_obj(8) == NULL, "Hoofdscherm tab: back in the home editor", v);
+    lt_check(screen_layout_editor_sim_obj(9) == NULL, "Hoofdscherm tab: no popup", v);
     lt_check(lt_at(&LT_HOME, 2, 5, 3), "back in the home editor: the moved tile is still moved", v);
     /* a change in the dim editor is kept too, and counts in the home editor */
     lt_tap_obj(screen_layout_editor_sim_obj(7)); pump(30);
@@ -3445,7 +3445,7 @@ static void lt_session(void) {
     lt_check(screen_layout_editor_sim_obj(10 + 2) == NULL, "page 2: the tiles of page 1 are not there", v);
     lt_check(screen_layout_editor_changed(), "page 2: the edit of page 1 is kept", v);
     lt_tap_obj(screen_layout_editor_sim_obj(4)); pump(30);
-    lt_check(screen_layout_editor_sim_page() == 0 && lt_at(&LT_HOME, 2, 5, 3), "Beginscherm: page 1, the move is still there", v);
+    lt_check(screen_layout_editor_sim_page() == 0 && lt_at(&LT_HOME, 2, 5, 3), "Hoofdscherm: page 1, the move is still there", v);
     /* the X asks, and Behoud oude indeling drops both */
     lt_tap_obj(screen_layout_editor_sim_obj(8)); pump(20);
     lt_check(screen_layout_editor_sim_obj(9) != NULL, "X: the popup", v);
@@ -7707,7 +7707,7 @@ static int sim_cameratest(const char * dir) {
 }
 
 /* `update-notice-test [dir]`: how a new version shows on the home screen and in Settings: the green bar, the small icon it
- * folds into, and with "Grote melding op beginscherm" off only a red number on the gear. */
+ * folds into, and with "Grote melding op hoofdscherm" off only a red number on the gear. */
 static int un_n, un_fail;
 static void un_check(int ok, const char * what) {
     un_n++;
@@ -9617,15 +9617,15 @@ int main(int argc, char ** argv) {
         for (int k = 0; k < TL_SLOTS; k++) { char r[16]; snprintf(r, sizeof r, "hu:9%d", k); tl_set(k, r); }
         uint32_t nch = lv_obj_get_child_cnt(hs);
         lv_event_send(b7, LV_EVENT_CLICKED, NULL); pump(5);
-        const char * full = tr("De Apparaten-tegel is vol: haal er eerst iets af, of maak hem groter in de indeling.",
-                               "The Devices tile is full: take something off first, or make it bigger in the layout.");
+        const char * full = tr("De tegel Lampen en scenes is vol: haal er eerst iets af, of maak hem groter in de indeling.",
+                               "The Lights and scenes tile is full: take something off first, or make it bigger in the layout.");
         HTT(tl_slot_of("hg:7") < 0 && ect_find_label(hs, full), "a full tile: a message, the room is not put on it");
         HSHOT("screen_full");
         for (int k = 0; k < TL_SLOTS; k++) tl_set(k, "");
         lt->visible = 0;
         lv_event_send(b7, LV_EVENT_CLICKED, NULL); lv_event_send(b7, LV_EVENT_CLICKED, NULL); pump(5);
-        const char * none = tr("Er staat nog geen Apparaten-tegel op het startscherm. Zet hem erop in Instellingen > Tegelindeling, met + Tegel.",
-                               "There is no Devices tile on the home screen yet. Add it in Settings > Tile layout, with + Tile.");
+        const char * none = tr("Er staat nog geen tegel Lampen en scenes op het hoofdscherm. Zet hem erop in Instellingen > Tegelindeling, met + Tegel.",
+                               "There is no Lights and scenes tile on the home screen yet. Add it in Settings > Tile layout, with + Tile.");
         HTT(tl_slot_of("hg:7") < 0 && ect_find_label(hs, none), "no Apparaten tile: a message where to add it");
         HTT(!ect_find_label(hs, full) && lv_obj_get_child_cnt(hs) == nch + 1, "one message at a time");
         HSHOT("screen_no_tile");

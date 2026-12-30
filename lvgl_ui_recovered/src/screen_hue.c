@@ -197,8 +197,8 @@ static void build_group_rows(void) {
     int n = s_hue.group_count;
     g_built_groups = n;
     if (n <= 0) return;
-    section_header(tr("Ruimtes en zones: tik op + om er een op de Apparaten-tegel te zetten",
-                      "Rooms and zones: tap + to put one on the Devices tile"));
+    section_header(tr("Ruimtes en zones: tik op + om er een op de tegel Lampen en scenes te zetten",
+                      "Rooms and zones: tap + to put one on the Lights and scenes tile"));
     tl_refs_t places;
     tl_refs(places);
     for (int i = 0; i < n && i < HUE_MAX_GROUPS; i++) {

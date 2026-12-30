@@ -275,7 +275,7 @@ static void open_actions(int pick) {
             y += 56;
         }
         lv_obj_t * n = wrap_label(card, tr("Boost en Programma schakelen aan en uit; een voorkeur werkt als de knop "
-                                           "op het startscherm.",
+                                           "op het hoofdscherm.",
                                            "Boost and Program toggle; a preset works like the button on the home "
                                            "screen."), 14, THEME_TEXT_DIM, 860);
         lv_obj_set_pos(n, 0, SY(y));

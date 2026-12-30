@@ -990,7 +990,7 @@ static void wx_page_show(lv_obj_t * pg, int W) {
     ui_form_group_end(&g1);
     ui_form_t g2 = ui_form_group_begin(&f, 1, tr("RADAR", "RADAR"));
     int mt = settings.radar_tile_mode, md = settings.radar_dim_mode;
-    ui_form_choice(&g2, 1, tr("Radar op het thuisscherm", "Radar on the home screen"), rn, 3, mt >= 0 && mt <= 2 ? mt : 0,
+    ui_form_choice(&g2, 1, tr("Radar op het hoofdscherm", "Radar on the home screen"), rn, 3, mt >= 0 && mt <= 2 ? mt : 0,
                    on_radar_mode, &settings.radar_tile_mode);
     ui_form_choice(&g2, 1, tr("Radar op het dimscherm", "Radar on the dim screen"), rn, 3, md >= 0 && md <= 2 ? md : 0,
                    on_radar_mode, &settings.radar_dim_mode);
