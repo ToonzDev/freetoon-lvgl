@@ -2514,10 +2514,32 @@ static lv_obj_t * sim_win_slot(void) {
     lv_obj_t * s = screen_settings_create();
     screen_settings_open_tile_slot_single_modal(getenv("SIM_SLOT") ? atoi(getenv("SIM_SLOT")) : 0); return s;
 }
+/* Made-up news: four sources, one of them without articles. longn: names as long as some feeds have. */
+static void sim_news_sources(int longn) {
+    extern void news_set_count(int n);
+    extern void news_set_item_data(int i, const char * title, const char * link, const char * body, int feed);
+    extern void news_set_feed_name(int f, const char * name);
+    static const char * const nm[2][4] = { { "NOS Nieuws", "NOS Sport", "Leeg", "Tweakers" },
+        { "NOS Nieuws Algemeen", "NU.nl - Het laatste nieuws het eerst", "Leeg", "Tweakers Mixed RSS Feed" } };
+    static const int cnt[4] = { 12, 3, 0, 5 };
+    int n = 0;
+    for (int f = 0; f < 4; f++) {
+        news_set_feed_name(f, nm[longn][f]);
+        for (int k = 0; k < cnt[f]; k++) {
+            char t[120];
+            snprintf(t, sizeof t, "%s kop %d", nm[0][f], k + 1);
+            news_set_item_data(n++, t, "https://example.org/artikel", "Een korte samenvatting van het artikel.", f);
+        }
+    }
+    news_set_count(n);
+}
+static lv_obj_t * sim_news_src(void)   { lv_obj_t * s = lv_obj_create(NULL); sim_news_sources(0); nw_tap(NULL); return s; }
+static lv_obj_t * sim_news_long(void)  { lv_obj_t * s = lv_obj_create(NULL); sim_news_sources(1); nw_tap(NULL); return s; }
+static lv_obj_t * sim_news_artsrc(void){ lv_obj_t * s = lv_obj_create(NULL); sim_news_sources(0); nw_sim_article(12, 0); return s; }
 /* The news reader (an overlay on lv_layer_top) over a blank screen; no feeds in the sim, so
  * it shows its "nothing loaded" text. */
 static lv_obj_t * sim_news_overlay(void) { lv_obj_t * s = lv_obj_create(NULL); nw_tap(NULL); return s; }
-static lv_obj_t * sim_news_art(void) { lv_obj_t * s = lv_obj_create(NULL); nw_sim_article(0, 0); return s; }
+static lv_obj_t * sim_news_art(void) { extern void news_set_count(int n); lv_obj_t * s = lv_obj_create(NULL); news_set_count(0); nw_sim_article(0, 0); return s; }
 static lv_obj_t * sim_news_qr(void) { lv_obj_t * s = lv_obj_create(NULL); nw_sim_article(0, 1); return s; }
 /* The messages page sits on the current screen: load a blank one first, with two fake
  * messages (one unread). */
@@ -2592,6 +2614,9 @@ static const sim_screen_t SCREENS[] = {
     /* Before ha_devices: that screen hides lv_layer_top() and nothing in `all` shows it
      * again, so a top-layer overlay after it renders blank (waste and calendar do today). */
     { "news",          sim_news_overlay,                  0,         NULL },
+    { "news_src",      sim_news_src,                      0,         NULL },
+    { "news_long",     sim_news_long,                     0,         NULL },
+    { "news_artsrc",   sim_news_artsrc,                   0,         NULL },
     { "news_art",      sim_news_art,                      0,         NULL },
     { "news_qr",       sim_news_qr,                       0,         NULL },
     { "inbox",         sim_inbox_overlay,                 0,         NULL },
@@ -5479,7 +5504,40 @@ static int sim_formstest(const char * dir) {
         fo_check(nw_sim_obj(3) != NULL, "article: Lees op je telefoon opens the QR popup", "news");
         lv_event_send(nw_sim_obj(1), LV_EVENT_CLICKED, NULL); pump(5);
         fo_check(lv_obj_has_state(nw_sim_obj(2), LV_STATE_DISABLED), "article: no link, no QR button", "news");
+        fo_check(lv_obj_has_flag(nw_sim_obj(9), LV_OBJ_FLAG_HIDDEN), "article: one source, no button to the next", "news");
         nw_modal_dismiss(); pump(20);
+        /* the button to the next source: NOS Nieuws > NOS Sport > Tweakers > NOS Nieuws (user request) */
+        nw_tap(NULL); pump(10);
+        fo_check(lv_obj_has_flag(nw_sim_obj(5), LV_OBJ_FLAG_HIDDEN) && !strcmp(lv_label_get_text(nw_sim_obj(7)), "NOS Nieuws"),
+                 "news: one source, its name and no button", "news");
+        nw_modal_dismiss(); pump(20);
+        sim_news_sources(0);
+        nw_tap(NULL); pump(10);
+        {
+            const char * want[] = { "NOS Nieuws", "NOS Sport", "Tweakers", "NOS Nieuws" };
+            const int rows[] = { 12, 3, 5, 12 };          /* source 2 of the 4 has no articles: skipped */
+            lv_coord_t x = lv_obj_get_x(nw_sim_obj(5)), w = lv_obj_get_width(nw_sim_obj(5));
+            lv_obj_update_layout(nw_sim_obj(5));
+            fo_check(lv_obj_get_y(nw_sim_obj(5)) + lv_obj_get_height(nw_sim_obj(5)) <= SY(70), "news: the button is above the list", "news");
+            for (int k = 0; k < 4; k++) {
+                const char * nx = want[k < 3 ? k + 1 : 1];
+                fo_check(!strcmp(lv_label_get_text(nw_sim_obj(7)), want[k]) && !strncmp(lv_label_get_text(nw_sim_obj(6)), nx, strlen(nx)),
+                         "news: the source's name, and the next one on the button", want[k]);
+                fo_check((int)lv_obj_get_child_cnt(nw_sim_obj(8)) == rows[k] && lv_obj_get_scroll_y(nw_sim_obj(8)) == 0,
+                         "news: only this source's articles, from the top", want[k]);
+                fo_check(lv_obj_get_x(nw_sim_obj(5)) == x && lv_obj_get_width(nw_sim_obj(5)) == w, "news: the button stays in its place", want[k]);
+                lv_obj_scroll_to_y(nw_sim_obj(8), 100, LV_ANIM_OFF);
+                if (k < 3) { lv_event_send(nw_sim_obj(5), LV_EVENT_CLICKED, NULL); pump(5); }
+            }
+            /* an article of NOS Nieuws, then the next source on the article page; the list behind it follows */
+            lv_event_send(lv_obj_get_child(nw_sim_obj(8), 1), LV_EVENT_CLICKED, NULL); pump(5);
+            fo_check(!strcmp(lv_label_get_text(nw_sim_obj(4)), "NOS Nieuws kop 2"), "article: opened from the list", lv_label_get_text(nw_sim_obj(4)));
+            lv_event_send(nw_sim_obj(9), LV_EVENT_CLICKED, NULL); pump(5);
+            fo_check(!strcmp(lv_label_get_text(nw_sim_obj(4)), "NOS Sport kop 1") && !strcmp(lv_label_get_text(nw_sim_obj(10)), "NOS Sport")
+                     && !strcmp(lv_label_get_text(nw_sim_obj(7)), "NOS Sport"), "article: next source, and the list with it", lv_label_get_text(nw_sim_obj(4)));
+        }
+        nw_modal_dismiss(); pump(20);
+        news_set_count(0);
     }
     fo_open(open_calendar_modal);
     fo_layout("calendar, tab Agenda, nothing yet");

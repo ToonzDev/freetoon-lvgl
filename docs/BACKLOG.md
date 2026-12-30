@@ -1514,3 +1514,9 @@
 - **For the release notes**: on the original firmware the humidity is now about 10 points higher than on Eneco's own screen.
 - **Tested**: `make test-humidity`; the code with the live messages on .16 (original firmware): a steady 58 %. Not on a master Toon's screen with the original firmware: .16 is a client and shows the master's value.
 - **Status**: built, for 1.0.53.
+
+### 176. News: a button to the next source
+- **Request** (user, 2026-12-30): right of the title a button that goes straight to the next source (NOS Nieuws > NOS Sport > Tweakers > NOS Nieuws), for less scrolling.
+- **Built** (`tile_news.c`): the news screen shows one source at a time, its name as the title; it was one long list with a small heading per source. The button has the same place and width for every source, so tapping on goes through them all. A source without articles is skipped; with one source there is no button. The article page has it too: the first article of the next source, and the list behind it follows. "Bijgewerkt" moved from the right of the header to the line under the title of the list.
+- **Test**: `formstest` (news); scenes `news_src`, `news_long`, `news_artsrc`.
+- **Status**: built, for 1.0.53.
