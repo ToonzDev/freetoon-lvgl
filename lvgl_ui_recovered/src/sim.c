@@ -2824,8 +2824,8 @@ static void render_one(create_fn fn, const char * out) {
 
 /* `wintest [dir]`: self-test of the Settings windows (modal_open, ui_page overlays).
  *   1. Nested: Ventilatie, then Home Assistant from it. The second window lies above the
- *      first; its X closes only itself and Integraties is the current window again; the
- *      X of Integraties then leaves the top layer as it was.
+ *      first; its X closes only itself and Ventilatie is the current window again; the
+ *      X of Ventilatie then leaves the top layer as it was.
  *   2. Light mode switched inside the open Scherm window: the window, its header, the X
  *      and the title take the light colours at once (settings_apply_theme()).
  * With a dir, it writes the shots wintest_*.ppm there. Exit 1 when a check fails. */
@@ -3996,6 +3996,7 @@ extern void       settings_access_sim_click(int which);
 #include "waste_providers.h"
 #include "wastecollection.h"
 extern int  settings_integ_sim_count(void);
+extern void integ_vent_homey_changed(void);
 extern int  settings_integ_sim_rename(int slot, const char * name);
 extern void settings_integ_sim_remove_socket(int slot);
 extern lv_obj_t * settings_waste_sim_obj(int which);
@@ -4947,8 +4948,13 @@ static int sim_formstest(const char * dir) {
         settings_integ_sim_remove_socket(1); pump(10);
         fo_check(!settings.hw_socket_host[1][0], "Verwijderen empties the slot", "integrations");
         screen_settings_close_modals(); pump(20);
+        settings.vent_homey = 0;
         fo_open(open_ventilatie_modal); pump(5);
         fo_layout("ventilatie");
+        fo_check(tt_find_text(cur_modal, tr("Staat uit.", "Is off.")), "ventilation via Homey says off", "ventilatie");
+        settings.vent_homey = 1; integ_vent_homey_changed();
+        fo_check(tt_find_text(cur_modal, tr("Staat aan.", "Is on.")), "ventilation via Homey switched on: the window below says so", "ventilatie");
+        settings.vent_homey = 0;
         screen_settings_close_modals(); pump(20);
         settings.water_src = -1; settings.toonwater_host[0] = 0; settings.energy_source = 0;
     }
@@ -5773,7 +5779,12 @@ static int sim_formstest(const char * dir) {
     /* ---- the other ui_form windows: layout only ---- */
     fo_open(open_domoticz);            fo_layout("domoticz");
     fo_open(open_mqtt_modal);          fo_layout("mqtt");
-    for (int k = 0; k < 4; k++) {      /* Camera's: every tab */
+#ifdef TOON1
+    const int cam_tabs = 5;            /* the camera button switch (tab Hoofdscherm) is there on a Toon 1 only */
+#else
+    const int cam_tabs = 4;
+#endif
+    for (int k = 0; k < cam_tabs; k++) {      /* Camera's: every tab */
         screen_settings_close_modals(); pump(10);
         open_cameras_tab(k); pump(20);
         snprintf(m, sizeof m, "cameras, tab %d", k + 1);
@@ -6682,7 +6693,9 @@ static int sim_markttest(const char * dir) {
         return 2;
     }
     setenv("FAKE_INSTALL_SECS", "0", 1);
-    unlink("/tmp/ftcache_marketplace_catalog_fixture");           /* the RAM cache of the sim: this run starts without one */
+    char cache[80];                      /* the RAM cache of this run (screen_marketplace.c): it starts without one */
+    snprintf(cache, sizeof cache, "/tmp/ftcache_marketplace_catalog_fixture%d", (int)getpid());
+    unlink(cache);
     ui_init(); pump(60);
     ui_push(screen_marketplace_create()); pump(40);
     mk_check(screen_marketplace_sim_rows() == 0, "no cache yet: the list is empty while the catalog comes in");
@@ -6856,6 +6869,7 @@ static int sim_markttest(const char * dir) {
     unsetenv("SIM_CATALOG_FAIL");
 
     ui_pop(); pump(20);
+    unlink(cache);
     fprintf(stderr, "[markttest] %d checks, %d failed\n", mk_n, mk_fail);
     return mk_fail ? 1 : 0;
 }

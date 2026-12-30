@@ -93,8 +93,6 @@ static lv_obj_t * confirm_uimode = NULL;
 static lv_obj_t * b_uimode_no = NULL;
 static lv_obj_t * b_uimode_yes = NULL;
 static lv_obj_t * lbl_uimode_body = NULL;
-static lv_obj_t * sw_uimode_dbg = NULL;
-static lv_obj_t * lbl_uimode_dbg = NULL;
 static lv_obj_t * lbl_uimode_no = NULL;
 static lv_obj_t * lbl_uimode_title = NULL;
 /* What the confirm dialog does */
@@ -137,8 +135,6 @@ static void uimode_confirm_dismiss(void) {
     b_uimode_no = NULL;
     b_uimode_yes = NULL;
     lbl_uimode_body = NULL;
-    sw_uimode_dbg = NULL;
-    lbl_uimode_dbg = NULL;
     lbl_uimode_no = NULL;
     lbl_uimode_title = NULL;
 }
@@ -337,7 +333,7 @@ void on_uimode_confirm_yes(lv_event_t * e) {
     ui_form_dialog(cur_modal, tr("Naar de Originele Toon", "Switching to the Original Toon"),
                    tr("Bezig met overschakelen...\nDit kan enkele minuten duren.",
                       "Switching...\nThis can take a few minutes."),
-                   NULL, tr("Sluiten", "Close"), UI_FORM_BTN_SEC, NULL, NULL);
+                   NULL, NULL, 0, NULL, NULL);      /* no button: it could do nothing now */
     lv_refr_now(NULL);
 
     qtlog_apply(g_qtgui_debug);          /* enable/disable stock-UI logging for this boot */
@@ -398,10 +394,10 @@ static void uimode_qt_question(void) {
         tr("FreeToon geeft de meteradapter en keteladapter terug aan de Originele Toon.",
            "FreeToon hands the meter adapter and boiler adapter back to the Original Toon."),
         tr("Dit kan enkele minuten duren.", "This can take a few minutes."),
-        tr("Kies bij het opstarten Tegel-stijl of Oude Toon-stijl in het keuzescherm. Of houd 10 seconden "
-           "rechtsboven ingedrukt.",
+        tr("Kies bij het opstarten Tegel-stijl of Oude Toon-stijl in het keuzescherm. Of houd "
+           "rechtsboven 10 seconden ingedrukt terwijl de Originele Toon opstart.",
            "At start-up, pick Tile style or Old Toon style on the choice screen. Or hold the top right for "
-           "10 seconds.") };
+           "10 seconds while the Original Toon starts.") };
     const char * stay = settings.home_theme == 1 ? tr("Blijf bij Oude Toon-stijl", "Stay with old Toon style")
                                                  : tr("Blijf bij Tegel-stijl", "Stay with Tile style");
     lv_obj_t * bd = ui_form_dialog_terms(cur_modal, tr("Naar de Originele Toon?", "Switch to the Original Toon?"),

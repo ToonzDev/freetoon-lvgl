@@ -533,7 +533,7 @@ int water_enabled(void) {
 }
 
 /* Does a HomeWizard device answer at ip? GET /api gives {"product_type":...,"api_version":...}. Blocking (a few
- * seconds at most): for the Integraties window's "Toevoegen", on a thread. */
+ * seconds at most): for the Stekkers window's "Toevoegen", on a thread. */
 int homewizard_probe(const char * ip) {
     if (!ip || !ip[0]) return 0;
     static char body[1024];   /* one probe at a time (the window waits for it) */

@@ -66,8 +66,8 @@ static lv_obj_t * s_filter_box = NULL;   /* the column of choices at the left */
 static char       catalog_buf[65536];   /* the catalog is ~10 KB with 22 apps */
 static int        catalog_len = 0;
 
-/* Categories. The catalog says which one an app is in ("category": "home" ...); an app whose entry has no such
- * field (the catalog before the field existed) is placed by its id in g_cat_by_id; the rest is "Overige". */
+/* Categories. The catalog says which one an app is in ("category": "home" ...); an app without that
+ * field (the built-in list for when there is no internet, a catalog kept from before) is placed by its id in g_cat_by_id; the rest is "Overige". */
 enum { CAT_HOME, CAT_CLIMATE, CAT_INFO, CAT_LEISURE, CAT_MONEY, CAT_OTHER, CAT_COUNT };
 static const struct { const char * key; const char * nl; const char * en; } g_cats[CAT_COUNT] = {
     { "home",    "Slim huis",         "Smart home" },
@@ -123,11 +123,14 @@ static volatile int  s_fetch_result = 0;       /* 0 none yet, 1 fetched, 2 faile
 static int           s_have_cache = 0;         /* the list on the screen came from the cache (fetchcache.h) */
 /* RAM cache of the last good catalog: shown at once, then refreshed. */
 #ifdef SIM
-/* With $SIM_CATALOG (the fixture catalog) the cache has a file of its own: tests that run side by side open the window
- * too, fetch the real catalog and would otherwise replace the fixture's cache under a running test. */
+/* With $SIM_CATALOG (the fixture catalog) each run has a cache file of its own: tests that run side by side would
+ * otherwise find or replace each other's cache. */
 static const char * cache_name(void) {
+    static char own[48];
     const char * cf = getenv("SIM_CATALOG");
-    return (cf && *cf) ? "marketplace_catalog_fixture" : "marketplace_catalog";
+    if (!cf || !*cf) return "marketplace_catalog";
+    snprintf(own, sizeof own, "marketplace_catalog_fixture%d", (int)getpid());
+    return own;
 }
 #define CATALOG_CACHE cache_name()
 #else

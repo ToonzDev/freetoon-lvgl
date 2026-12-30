@@ -260,8 +260,8 @@ static void rebuild_rows(void) {
             settings.enable_ha
                 ? tr("Nog geen apparaten.\nVoeg lampen, schermen, schakelaars of scripts toe in\nInstellingen  >  Apparaten.",
                      "No devices yet.\nAdd lights, covers, switches or scripts in\nSettings  >  Devices.")
-                : tr("Home Assistant is uitgeschakeld.\nSchakel het in bij Instellingen  >  Integraties.",
-                     "Home Assistant is disabled.\nEnable it in Settings  >  Integrations."));
+                : tr("Home Assistant is uitgeschakeld.\nSchakel het in bij Instellingen  >  Home Assistant.",
+                     "Home Assistant is disabled.\nEnable it in Settings  >  Home Assistant."));
         return;
     }
 

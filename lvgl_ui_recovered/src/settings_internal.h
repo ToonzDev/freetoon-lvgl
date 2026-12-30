@@ -77,9 +77,10 @@ void settings_calendar_sim_remove(int feed);
 void settings_calendar_sim_tab(int i);
 #endif        /* "Agenda aanpassen" for feed 0 (Home Assistant) or 1.. (iCal link) */
 
-/* ---- settings_integrations.c: Integraties and its sub-windows ---- */
+/* ---- settings_integrations.c: Stekkers, Ventilatie, Home Assistant and their sub-windows ---- */
 void open_stekkers_modal(lv_event_t * e);       /* settings_integ.c */
 void open_ventilatie_modal(lv_event_t * e);
+void integ_vent_homey_changed(void);            /* ventilation via Homey went on or off: the window Ventilatie shows it */
 void open_ha_entities_modal(lv_event_t * e);
 void open_vent_homey_modal(lv_event_t * e);
 struct ui_form;

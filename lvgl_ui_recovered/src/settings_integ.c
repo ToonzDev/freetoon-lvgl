@@ -1,7 +1,7 @@
 /*
  * settings_integ.c - the Settings windows "Stekkers" and "Ventilatie" (30 Dec 2026, docs/ui-polish/STYLEGUIDE.md). They were
- * the tabs of Integraties. Home Assistant on / off is the header switch of the Home Assistant window; the camera button
- * switch is in the Camera's window, tab Hoofdscherm (settings_camera.c).
+ * the tabs of Integraties. Home Assistant on / off is the header switch of the Home Assistant window (it works at once);
+ * the camera button switch is in the Camera's window, tab Hoofdscherm (settings_camera.c).
  *   Stekkers    the HomeWizard Energy Sockets as a list (4 at most), Hernoem and a bin per row
  *   Ventilatie  two blocks: the Itho WiFi module (switch + address) and ventilation via Homey (status + Instellen...)
  * A change that only works after a restart (Itho) shows "Herstart nodig" with an orange button at the bottom of Ventilatie.
@@ -20,6 +20,7 @@
 #include "homewizard.h"
 #include "p1esphome.h"
 #include "homeassistant.h"
+#include "ha_mqtt.h"
 #include "meteradapter.h"
 #include "solar_app.h"
 #include <stdio.h>
@@ -35,9 +36,9 @@ void open_ha_entities_tab(int tab);          /* settings_integrations.c */
 static lv_obj_t * g_page = NULL;             /* the content of the Stekkers window (rebuilt after a change) */
 static int g_it_W;
 static lv_obj_t * g_it_win = NULL;           /* the window (for popups) */
-static lv_timer_t * g_it_timer = NULL;
 static int g_it_restart = 0;                 /* a change that needs a restart: kept while the UI runs */
 static lv_obj_t * g_it_rs_btn = NULL, * g_it_rs_msg = NULL;
+static lv_obj_t * g_vh_note = NULL;           /* "Staat aan." of ventilation via Homey */
 
 static lv_obj_t * g_prompt_ta = NULL;
 
@@ -51,7 +52,7 @@ static void restart_show(void) {
     if (g_it_rs_msg) { const char * t = show ? tr("Herstart nodig om toe te passen.", "Restart needed to apply.") : "";
                        if (strcmp(lv_label_get_text(g_it_rs_msg), t)) lv_label_set_text(g_it_rs_msg, t); }
 }
-void integ_note_restart(void) { g_it_restart = 1; restart_show(); }
+static void integ_note_restart(void) { g_it_restart = 1; restart_show(); }
 
 /* ---- an address field that commits when it loses focus or its window closes ---- */
 typedef struct { char * dst; size_t sz; int kind; } it_field_t;   /* kind: 0 IP, 1 host, 2 Itho */
@@ -255,8 +256,12 @@ static void on_vent(lv_event_t * e) {
 void settings_integ_on_ha(lv_event_t * e) {
     settings.enable_ha = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     settings_save();
-    integ_note_restart();
+    ha_start();                                  /* at once: connects, or drops the connection */
+    if (settings.enable_ha && settings.ha_host[0] && !settings.client_mode) ha_mqtt_start();   /* once; as main.c does at boot */
 }
+/* Ventilation via Homey went on or off in its own window, on top of this one. */
+static const char * vh_note_text(void) { return settings.vent_homey ? tr("Staat aan.", "Is on.") : tr("Staat uit.", "Is off."); }
+void integ_vent_homey_changed(void) { if (g_vh_note) lv_label_set_text(g_vh_note, vh_note_text()); }
 static void on_vent_homey(lv_event_t * e) { open_vent_homey_modal(e); }
 static void build_vent(lv_obj_t * page) {
     ui_form_t f = ui_form_begin(page, 0, 0, g_it_W);
@@ -267,7 +272,8 @@ static void build_vent(lv_obj_t * page) {
     ui_form_group_end(&a);
     ui_form_t b = ui_form_group_begin(&f, 1, tr("VENTILATIE VIA HOMEY", "VENTILATION VIA HOMEY"));
     ui_form_note(&b, tr("Een ventilator op twee Homey-relais, bijvoorbeeld een Shelly.", "A fan on two Homey relays, for example a Shelly."));
-    ui_form_note(&b, settings.vent_homey ? tr("Staat aan.", "Is on.") : tr("Staat uit.", "Is off."));
+    g_vh_note = ui_form_note(&b, vh_note_text());
+    forget_on_delete(g_vh_note, &g_vh_note);
     ui_form_btn_t vb[1] = { { tr("Instellen...", "Set up..."), 240, on_vent_homey, NULL, UI_FORM_BTN_SEC } };
     ui_form_buttons_left(&b, vb, 1, NULL);
     ui_form_group_end(&b);

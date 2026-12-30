@@ -1,5 +1,5 @@
 /*
- * settings_integrations.c - Settings window "Integraties" (P1 / water / ventilation / HA
+ * settings_integrations.c - the windows behind Stekkers, Ventilatie and Home Assistant (P1 / water / ventilation / HA
  * sources) with its sub-windows: Home Assistant entities, ventilation via Homey, energy
  * statistics and "Energiegeschiedenis herstellen". Moved out of screen_settings.c (#104); the
  * shared window helpers are in settings_internal.h.
@@ -73,7 +73,7 @@
 #include <math.h>
 #include "ui_form.h"
 #include "hostparse.h"
-/* The Integraties window itself is in settings_integ.c. */
+/* The windows Stekkers and Ventilatie are in settings_integ.c. */
 void settings_integ_on_ha(lv_event_t * e);   /* settings_integ.c: Home Assistant on / off */
 
 /* ============== Ventilation via Homey (vent_homey.c) ============== */
@@ -91,6 +91,7 @@ static void vh_save(void) { settings_save(); }
 static void on_vh_enable(lv_event_t * e) {
     settings.vent_homey = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
     vh_save();
+    integ_vent_homey_changed();          /* the window Ventilatie below this one says on or off */
 }
 /* The two relays are chosen from the switchable devices Homey knows. A drop-down is no good on a Toon, so each relay is a
  * field with a "Kiezen" button; that opens a list on its own screen (vh_pick), the same way the Home Assistant entities are

@@ -144,7 +144,7 @@ Via **Instellingen → Indeling** of het potlood op pagina 2 en 3. Het scherm is
 - **Een tegel selecteren:** tik erop. Sleep hem daarna naar een andere plek.
 - **Knoppen onderaan:**
   - **W− / W+ / H− / H+:** smaller, breder, lager of hoger.
-  - **+ Tegel:** opent het venster **Tegel toevoegen**. Links staat een kaartje van de pagina met de **vrije plekken** (met hun maat, bijvoorbeeld 4x2); tik een plek om te zien welke tegels erin passen. Rechts kies je een tegel in vijf tabs: **Tijd en weer**, **Huis**, **Info**, **Energie** en **Apps** (Integratie en de Marketplace-apps). Elke tegel staat er als een klein plaatje, door de Toon zelf getekend met je eigen gegevens (zoals je afvalkalender of je stroomverbruik); de plaatjes verschijnen een voor een, alleen voor de tab die je ziet. Een tegel die meer maten kent, staat gestapeld en zegt bijvoorbeeld "2x2 tot 6x4": tik hem en kies de grootte, elk als eigen plaatje, met **Toevoegen**; **Andere tegel kiezen** brengt je terug. Een tegel met maar één maat voeg je met een tik toe. De tegel komt op de gekozen plek. Is er geen vrije plek, dan staat er "Geen vrije plek" en schuiven de andere tegels op. **Terug** (of het kruisje) sluit het venster zonder iets toe te voegen. **Type wijzigen** gebruikt dezelfde lijst voor de geselecteerde tegel, op zijn eigen maat.
+  - **+ Tegel:** opent het venster **Tegel toevoegen**. Links staat een kaartje van de pagina met de **vrije plekken** (met hun maat, bijvoorbeeld 4x2); tik een plek om te zien welke tegels erin passen. Rechts kies je een tegel in vijf tabs: **Tijd en weer**, **Huis**, **Info**, **Energie** en **Apps** (Integratie en de apps van Marktplaats). Elke tegel staat er als een klein plaatje, door de Toon zelf getekend met je eigen gegevens (zoals je afvalkalender of je stroomverbruik); de plaatjes verschijnen een voor een, alleen voor de tab die je ziet. Een tegel die meer maten kent, staat gestapeld en zegt bijvoorbeeld "2x2 tot 6x4": tik hem en kies de grootte, elk als eigen plaatje, met **Toevoegen**; **Andere tegel kiezen** brengt je terug. Een tegel met maar één maat voeg je met een tik toe. De tegel komt op de gekozen plek. Is er geen vrije plek, dan staat er "Geen vrije plek" en schuiven de andere tegels op. **Terug** (of het kruisje) sluit het venster zonder iets toe te voegen. **Type wijzigen** gebruikt dezelfde lijst voor de geselecteerde tegel, op zijn eigen maat.
   - **Verberg** en **Verwijder:** een tegel tijdelijk of definitief weghalen.
   - **Pagina:** wisselt tussen pagina 1, 2 en 3.
   - **Indelingen:** bewaar verschillende indelingen onder een naam en wissel ertussen.
@@ -410,7 +410,7 @@ Je kunt tot vier camera's op het scherm zetten. Elke camera heeft een eigen tege
 
 ![Beginscherm met twee camera's](handleiding/16-cameras.png)
 
-**Instellen** doe je in **Instellingen → Smart home → Camera's**, met een tabblad per camera en een tabblad **Hoofdscherm**:
+**Instellen** doe je in **Instellingen → Smart home → Camera's**, met een tabblad per camera (en op een Toon 1 een tabblad **Hoofdscherm**):
 
 - **Naam:** staat op de tegel, bijvoorbeeld *Voordeur*.
 - **Camera in Home Assistant:** kies met de knop een camera uit Home Assistant. **Of het adres** van de camera zelf: een adres dat een foto (JPEG) of een MJPEG-beeld geeft. Is het adres ingevuld, dan gaat dat voor. Voor een camera in go2rtc is `http://<go2rtc>:1984/api/stream.mjpeg?src=<naam>` goed.

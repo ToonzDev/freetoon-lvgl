@@ -1782,6 +1782,7 @@ static void dialog_buttons(lv_obj_t * dlg, int dw, const char * no_text, const c
                            lv_event_cb_t yes_cb, void * ud) {
     /* Two standard buttons, 270 each (600 wide card). A longer text makes its button wider while both still fit (the
      * other one keeps what it needs); when even that is too little, the text is cut with "..." (ui_form_button). */
+    if (!yes_text) return;               /* a message while the screen is busy: no buttons */
     const int avail = dw - 60;
     int wn = 270, wy = 270;
     int nn = no_text ? btn_text_w(no_text) + 40 : 0, ny = btn_text_w(yes_text) + 40;

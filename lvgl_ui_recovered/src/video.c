@@ -194,7 +194,7 @@ void video_init(void)
     s_life_timer = lv_timer_create(video_init_poll_cb, 2000, NULL);
 }
 
-/* Settings > Integraties video switch (LVGL thread): start the warm pipeline
+/* Settings > Camera's > Hoofdscherm, the camera button switch (LVGL thread): start the warm pipeline
  * now, or stop it and free the VPU, without a UI restart. */
 void video_set_enabled(int on)
 {

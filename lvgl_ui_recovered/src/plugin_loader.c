@@ -96,7 +96,7 @@ static void show_plugin_refused(const char * id) {
     char msg[192];
     snprintf(msg, sizeof msg,
              tr("De app '%s' is niet compatibel met deze FreeToon-versie.\n"
-                "Werk de app bij via de Marketplace.",
+                "Werk de app bij via Marktplaats.",
                 "The app '%s' is not compatible with this FreeToon version.\n"
                 "Update it from the Marketplace."), id);
     lv_obj_t * mb = lv_msgbox_create(NULL, tr("App bijwerken", "Update app"), msg, NULL, true);

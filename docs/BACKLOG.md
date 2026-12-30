@@ -1394,10 +1394,32 @@
 ### 161. Integraties falls apart: Stekkers and Ventilatie tiles, the camera switch in Camera's
 - **Request** (user, 2026-12-30, mock-ups round143 and round144): Integraties had two tabs left. HomeWizard sockets become the Settings tile **Stekkers** (`open_stekkers_modal`), ventilation the tile **Ventilatie** (`open_ventilatie_modal`: two blocks, the Itho WiFi module with a switch and the address, and ventilation via Homey with its status and "Instellen..."). Both in `settings_integ.c`. The tile Integraties is gone.
 - **Home Assistant** "Inschakelen" is gone from the old Integraties; it is the header switch of the Home Assistant window.
-- **Camera button switch** (`video_enabled`): the fifth tab **Hoofdscherm** of the Camera's window (`settings_camera.c`), "Camera-knop tonen", acts at once. Toon 1 only (greyed out elsewhere).
+- **Camera button switch** (`video_enabled`): the fifth tab **Hoofdscherm** of the Camera's window (`settings_camera.c`), "Camera-knop tonen", acts at once. Toon 1 only: a Toon 2 does not get the tab.
 - Tests: formstest (Stekkers, Ventilatie, nested Ventilatie > Home Assistant).
-- **Status**: built, not tested on a real Toon.
+- Changed in the merge: the Home Assistant switch works at once, on and off (it asked for a restart, and that line would have come up under Ventilatie); "Staat aan" of ventilation via Homey follows its own window; the lights screen no longer sends you to Integraties.
+- **Status**: done, in 1.0.51 (made by Hein-Jan, pull request 158).
 
 ### 162. Todo: one word for the home screen
 - STYLEGUIDE says **hoofdscherm** (not Startscherm, Beginscherm, Thuisscherm). The app still has about 16 texts with "startscherm" and the layout editor has the tab "Beginscherm" (`layout_edit_ui.c`); HANDLEIDING also has "startscherm" and "beginscherm" in a few places. Change them all to "hoofdscherm" (EN: "home screen") in one commit, with the formstest checks that match the texts.
 - **Status**: todo.
+
+### 163. Marktplaats: a choice per category at the left, and the question "Naar de Originele Toon?"
+- Made by Hein-Jan (pull requests 159 and 160). Marktplaats: the apps by category (field `category` in the catalog, freetoon-integrations pull request 7), Info... with the whole text, the list of last time while the new one is fetched. The question before leaving for the Original Toon is a standard dialog now.
+- Changed in the merge: opened again while a fetch runs that then fails, Marktplaats was empty; the kept list is there at once and no longer shares its buffer with the running fetch; a choice builds the list once. The question says again that holding the top right works while the Original Toon starts; "Bezig met overschakelen" has no button that does nothing.
+- **Status**: done, in 1.0.51.
+
+### 164. Idea: print from the Toon (a screen, or a monthly report)
+- **Request** (user, 2026-12-30): send a print of the screen to a network printer. Only an idea, nothing decided.
+- **How**: most network printers since about 2010 speak IPP (AirPrint): an HTTP POST with a picture, no driver. PWG raster is simple enough to write without a library, line by line. A field for the printer's IP address in Settings.
+- **Cost, estimated**: one screen in memory while printing (about 2.4 MB on a Toon 2, 1.5 MB on a Toon 1), a second of work in the background, nothing on flash.
+- **Watch out**: always print in the light theme (ink); printers without IPP; the button must not be in the way.
+- **Perhaps better**: a monthly report on one A4 (gas, electricity, solar, degree days) by the same way.
+- **Status**: idea.
+
+### 165. Idea: a picture behind the dim screen (a gallery on GitHub, or your own photo)
+- **Request** (user, 2026-12-30): choose wallpapers from GitHub for the dim screen and / or the home screen. Only an idea, nothing decided.
+- **How**: a repository with about ten pictures and an index with small previews, like the app catalog; the Toon downloads only the picture chosen, to `/mnt/data`. Your own photo goes through the Toon's web page and stays on the Toon. JPEG and PNG decoders are in the app.
+- **Dim screen first**: much empty space, only the clock is redrawn. Needs a "darker" setting so that the clock stays readable and the room dark at night. On the home screen the tiles cover nearly everything; see-through tiles cost reading ease and drawing time, most on a Toon 1.
+- **Cost, estimated**: the decoded picture in memory while it is in use (about 2.4 MB on a Toon 2, 1.5 MB on a Toon 1; `LV_IMG_CACHE_DEF_SIZE` is 0, so decode it once ourselves), 100 to 200 KB on flash per picture.
+- **Watch out**: only our own pictures or ones with a free licence in a public gallery.
+- **Status**: idea.

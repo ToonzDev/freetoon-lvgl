@@ -6,7 +6,8 @@
  *   Camera in Home Assistant   [entity]      Beeld op de tegel          [Elke 10 seconden]
  *   Camera-URL (MJPEG of JPEG)               Ook starten voor de tegel  (switch)
  *
- * The fifth tab "Hoofdscherm" has the switch of the camera button on the home screen (Toon 1; it acts at once).
+ * On a Toon 1 a fifth tab "Hoofdscherm" has the switch of the camera button on the home screen (it acts at once). The
+ * video decoder for it is in a Toon 1 only, so a Toon 2 does not get the tab.
  * "Opslaan & sluiten" saves the four tabs at once. Camera 1 is the one a ring of the doorbell opens; what rings is set
  * in Home Assistant > Deurbel. Not in the web version: the browser does not get the cameras' addresses.
  */
@@ -19,6 +20,11 @@
 #include "i18n.h"
 #include "ui_form.h"
 #include "video.h"
+#ifdef TOON1
+#define CAM_TABS (CAM_MAX + 1)
+#else
+#define CAM_TABS CAM_MAX
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,6 +80,7 @@ static void on_save(lv_event_t * e) {
     if (had != has) ui_refresh_home();    /* the camera button in the thermostat tile (video.c) */
 }
 
+#ifdef TOON1
 /* tab Hoofdscherm: the camera button next to the "+" of the thermostat tile (video.c). Acts at once, like before. */
 static void on_video(lv_event_t * e) {
     settings.video_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) ? 1 : 0;
@@ -83,20 +90,14 @@ static void on_video(lv_event_t * e) {
 }
 static void tab_home_build(int W) {
     ui_form_t f = ui_form_begin(g_tabs.page[CAM_MAX], 0, 0, W);
-#ifdef TOON1
     ui_form_t d = ui_form_group_begin(&f, 1, tr("CAMERA-KNOP OP HET HOOFDSCHERM", "CAMERA BUTTON ON THE HOME SCREEN"));
-#else
-    ui_form_t d = ui_form_group_begin(&f, 1, tr("CAMERA-KNOP OP HET HOOFDSCHERM (ALLEEN TOON 1)", "CAMERA BUTTON ON THE HOME SCREEN (TOON 1 ONLY)"));
-#endif
     ui_form_toggle(&d, 1, tr("Camera-knop tonen", "Show the camera button"), settings.video_enabled, on_video, NULL, 0);
     ui_form_note(&d, tr("Een tik op de knop toont camera 1. Zonder camera komt er geen knop. De camera-tegels hebben deze knop niet nodig.",
                         "A tap on the button shows camera 1. Without a camera there is no button. The camera tiles do not need this button."));
     ui_form_group_end(&d);
-#ifndef TOON1
-    ui_form_enable(d.card, 0);                    /* the video decoder is in a Toon 1 only */
-#endif
     ui_form_end(&f);
 }
+#endif
 
 static void tab_build(int k, int W) {
     char head[40];
@@ -136,9 +137,11 @@ void open_cameras_modal(lv_event_t * e) {
     g_modal_wide = 1;
     lv_obj_t * p = modal_open(tr("Camera's", "Cameras"), 980);
     const int W = modal_form_w();
-    static const char * names[CAM_MAX + 1] = { "Camera 1", "Camera 2", "Camera 3", "Camera 4" };
+    static const char * names[CAM_TABS] = { "Camera 1", "Camera 2", "Camera 3", "Camera 4" };
+#ifdef TOON1
     names[CAM_MAX] = tr("Hoofdscherm", "Home screen");
-    ui_tabs_create(&g_tabs, p, 4, 70, W, CAMS_PAGE_H, names, CAM_MAX + 1);
+#endif
+    ui_tabs_create(&g_tabs, p, 4, 70, W, CAMS_PAGE_H, names, CAM_TABS);
 #ifdef SIM
     if (getenv("SIM_CAM_DATA")) {                 /* screenshots: camera 1 filled in */
         snprintf(settings.cam_name[0], sizeof settings.cam_name[0], "Voordeur");
@@ -149,7 +152,9 @@ void open_cameras_modal(lv_event_t * e) {
     }
 #endif
     for (int k = 0; k < CAM_MAX; k++) tab_build(k, W);
+#ifdef TOON1
     tab_home_build(W);
+#endif
 #ifdef SIM
     if (getenv("SIM_CAM_TAB")) ui_tabs_select(&g_tabs, atoi(getenv("SIM_CAM_TAB")));   /* screenshots */
 #endif
@@ -161,7 +166,7 @@ void open_cameras_modal(lv_event_t * e) {
 
 void open_cameras_tab(int k) {
     open_cameras_modal(NULL);
-    if (k > 0 && k < CAM_MAX) ui_tabs_select(&g_tabs, k);
+    if (k > 0 && k < CAM_TABS) ui_tabs_select(&g_tabs, k);
 }
 
 #ifdef SIM

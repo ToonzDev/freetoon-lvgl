@@ -1513,6 +1513,11 @@ static void * ha_thread(void * arg) {
     srand((unsigned)time(NULL) ^ (unsigned)getpid());
     static char msg[64 * 1024];
     while (1) {
+        if (!settings.enable_ha) {          /* switched off in Settings: ask nothing until it is on again */
+            ha_state.connected = 0;
+            sleep(1);
+            continue;
+        }
         int fd = ws_connect();
         if (fd < 0) {
             /* No live push — but everything the UI shows is REST underneath, so
@@ -1799,8 +1804,10 @@ int ha_discover_entities(const char * domain_prefix,
 }
 
 int ha_start(void) {
+    static int ws_started = 0;
     camera_worker_start();                 /* also when HA itself stays off */
     if (!settings.enable_ha) {
+        if (ws_started) g_ha_reconnect = 1;   /* a running client drops its connection and waits */
         fprintf(stderr, "[ha] integration disabled — not starting poller\n");
         return 0;
     }
@@ -1817,7 +1824,6 @@ int ha_start(void) {
     }
     /* Called at start-up and again on every Settings save: start each worker
      * once; a running client is told to reconnect (it re-reads host + token). */
-    static int ws_started = 0;
     if (!ws_started) {
         pthread_t t;
         if (pthread_create(&t, NULL, ha_thread, NULL) == 0) { pthread_detach(t); ws_started = 1; }

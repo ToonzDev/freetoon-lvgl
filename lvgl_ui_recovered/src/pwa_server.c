@@ -2989,7 +2989,7 @@ static int handle_logs_index_get(int fd) {
             }
         if (nn)
             pos += snprintf(body + pos, sizeof(body) - pos,
-                "</ul><p style=\"margin-top:20px\">Apps uit de Marketplace:</p><ul>");
+                "</ul><p style=\"margin-top:20px\">Apps uit Marktplaats:</p><ul>");
         for (int i = 0; i < nn && pos < (int)sizeof(body) - 600; i++) {
             char fp[128];
             struct stat st;
@@ -4480,7 +4480,7 @@ static int handle_solar_get(int fd, const char * req, const char * msg) {
     } else {
         pos += snprintf(body + pos, cap - pos,
             "<h2>Omvormer</h2><p>Wil je je omvormer rechtstreeks uitlezen (Enphase, Solis, Omnik)? "
-            "Installeer dan de app <b>Omvormers</b> via de Marketplace op de Toon. "
+            "Installeer dan de app <b>Omvormers</b> via Marktplaats op de Toon. "
             "Daarna stel je hem hier in.</p>");
     }
     pos += snprintf(body + pos, cap - pos,
