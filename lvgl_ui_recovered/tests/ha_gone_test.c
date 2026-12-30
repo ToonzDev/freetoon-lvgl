@@ -30,11 +30,15 @@ static volatile int s_silent;              /* 1 = takes everything, answers noth
 static volatile int s_lfd = -1, s_ws = -1; /* listening socket; the WebSocket after "subscribe" */
 static char s_power[24] = "300", s_solar[24] = "800";
 
+/* one frame at a time: an answer to a ping between the two parts of an event would garble it (GitHub, 30 Dec) */
+static pthread_mutex_t s_tx = PTHREAD_MUTEX_INITIALIZER;
 static void ws_text(int fd, const char * t) {
     unsigned char h[4]; size_t n = strlen(t); int k = 0;
     h[k++] = 0x81;
     if (n < 126) h[k++] = (unsigned char)n; else { h[k++] = 126; h[k++] = n >> 8; h[k++] = n & 255; }
+    pthread_mutex_lock(&s_tx);
     if (send(fd, h, k, MSG_NOSIGNAL) < 0 || send(fd, t, n, MSG_NOSIGNAL) < 0) {}
+    pthread_mutex_unlock(&s_tx);
 }
 static int rd(int fd, void * b, size_t n) {
     char * p = b;
@@ -62,7 +66,12 @@ static void * serve(void * a) {
             if (len == 126) { if (rd(fd, e, 2)) break; len = e[0] << 8 | e[1]; }
             if (rd(fd, mask, 4) || len > sizeof b || rd(fd, b, len)) break;
             if (s_silent) continue;
-            if ((h[0] & 15) == 9) { unsigned char pong[2] = { 0x8a, 0 }; if (send(fd, pong, 2, MSG_NOSIGNAL) < 0) {} }
+            if ((h[0] & 15) == 9) {
+                unsigned char pong[2] = { 0x8a, 0 };
+                pthread_mutex_lock(&s_tx);
+                if (send(fd, pong, 2, MSG_NOSIGNAL) < 0) {}
+                pthread_mutex_unlock(&s_tx);
+            }
             else if ((h[0] & 15) == 1 && ++m == 1) ws_text(fd, "{\"type\":\"auth_ok\"}");
             else if (m == 2) s_ws = fd;
         }
