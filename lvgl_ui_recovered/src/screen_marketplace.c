@@ -31,6 +31,7 @@
 #include "ui_form.h"
 #include "ui_style.h"
 #include "update_view.h"
+#include "fetchcache.h"
 #include "tile_slots.h"
 #include "app_updates.h"
 #include <pthread.h>
@@ -102,6 +103,7 @@ typedef struct {
     lv_obj_t * btn_action;
     lv_obj_t * btn_action_lbl;
     lv_obj_t * btn_info;        /* "Info...": opens the popup with the whole text */
+    lv_obj_t * spin;            /* the spinner in the action button while it installs, updates or removes */
     volatile int action_status; /* 0=idle, 1=installing, 2=uninstalling, 3=err_install, 4=err_uninstall, 5=restarting */
     int is_installed;
     int is_updating;
@@ -117,7 +119,21 @@ static integration_t entries[MAX_INTEGRATIONS];
 static int           entry_count = 0;
 static volatile int  s_fetch_active = 0;
 static volatile long s_fetch_ok_epoch = 0;     /* when the catalog last came in whole */
-static volatile int  s_fetch_result = 0;       /* 0 none yet, 1 fetched, 2 failed (the built-in list is shown) */
+static volatile int  s_fetch_result = 0;       /* 0 none yet, 1 fetched, 2 failed (the built-in list is shown), 3 failed (the list of the last good fetch stays) */
+static int           s_have_cache = 0;         /* the list on the screen came from the cache (fetchcache.h) */
+#define CATALOG_CACHE "marketplace_catalog"   /* RAM cache of the last good catalog: shown at once, then refreshed */
+#ifdef SIM
+static const char * cache_key(void) {      /* the sim and the tests have their own catalog files: each its own cache */
+    static char k[300];
+    const char * cf = getenv("SIM_CATALOG");
+    snprintf(k, sizeof k, "v1:%.250s", (cf && *cf) ? cf : "");
+    return k;
+}
+#define CATALOG_CACHE_KEY cache_key()
+#else
+#define CATALOG_CACHE_KEY "v1"
+#endif
+#define CATALOG_CACHE_MAX_AGE (30L * 86400L)
 static lv_timer_t *  s_refresh_timer = NULL;
 static int           s_prev_count = -1;
 static unsigned      s_prev_sig = 0;           /* installed / update state of every app: a change rebuilds the rows */
@@ -294,31 +310,10 @@ static void parse_catalog(void) {
 /* ===================================================================== */
 /* Background fetcher                                                    */
 /* ===================================================================== */
-static void * fetch_thread(void * arg) {
-    (void)arg;
-    /* Always ensure installed integration metadata is fresh */
-    tile_slots_init();
-
-    /* Append cache-busting timestamp query param to bypass CDN caching */
-    char url[256];
-    snprintf(url, sizeof url, "%s?t=%ld", CATALOG_URL, (long)time(NULL));
-
-    /* Try to fetch online catalog */
-    /* TLS-verified: the catalog decides what gets installed as root. */
-    int rc = http_fetch_secure(url, catalog_buf, sizeof catalog_buf, 10);
-#ifdef SIM
-    {   /* $SIM_CATALOG: a catalog file for the sim and the tests (all apps, no network): tests/fixtures/marketplace/ */
-        const char * cf = getenv("SIM_CATALOG");
-        FILE * f = (cf && *cf) ? fopen(cf, "rb") : NULL;
-        if (f) {
-            size_t got = fread(catalog_buf, 1, sizeof catalog_buf - 1, f);
-            catalog_buf[got] = 0;
-            fclose(f);
-            rc = got > 0 ? 0 : -1;
-            { const char * sl = getenv("SIM_CATALOG_SLOW"); usleep((sl && *sl) ? 3000000 : 300000); }   /* the status "Ophalen..." is there to see */
-        }
-    }
-#endif
+/* catalog_buf holds a catalog (rc 0): parse it, merge the built-in list (offline only) and the installed apps, resolve the
+ * categories. Fills s_fetched[]. Returns 1 when the catalog came in whole ("online"). from_cache: the catalog is the one of
+ * the last good fetch, not a new one (the ids for the installer are saved from a new one only). */
+static int build_list(int rc, int from_cache) {
     catalog_len = (int)strlen(catalog_buf);
     if (rc == 0 && catalog_len > 0) {
         parse_catalog();
@@ -328,7 +323,7 @@ static void * fetch_thread(void * arg) {
      * is not added, installed apps missing from it are marked gone, and the
      * ids go to integrations-install.sh, which no longer starts those. */
     int online = (rc == 0 && s_fetched_count >= 5);
-    if (online) {
+    if (online && !from_cache) {
         const char * ids[MAX_INTEGRATIONS];
         for (int i = 0; i < s_fetched_count; i++) ids[i] = s_fetched[i].id;
         app_catalog_save_ids(ids, s_fetched_count);
@@ -383,11 +378,65 @@ static void * fetch_thread(void * arg) {
     }
 
     for (int i = 0; i < s_fetched_count; i++) s_fetched[i].cat = resolve_cat(&s_fetched[i]);
-    if (online) { s_fetch_ok_epoch = (long)time(NULL); s_fetch_result = 1; }
-    else s_fetch_result = 2;
+    return online;
+}
+
+static void * fetch_thread(void * arg) {
+    (void)arg;
+    /* Always ensure installed integration metadata is fresh */
+    tile_slots_init();
+
+    /* Append cache-busting timestamp query param to bypass CDN caching */
+    char url[256];
+    snprintf(url, sizeof url, "%s?t=%ld", CATALOG_URL, (long)time(NULL));
+
+    /* Try to fetch online catalog */
+    /* TLS-verified: the catalog decides what gets installed as root. */
+    int rc = http_fetch_secure(url, catalog_buf, sizeof catalog_buf, 10);
+#ifdef SIM
+    {   /* $SIM_CATALOG: a catalog file for the sim and the tests (all apps, no network): tests/fixtures/marketplace/ */
+        const char * cf = getenv("SIM_CATALOG");
+        FILE * f = (cf && *cf) ? fopen(cf, "rb") : NULL;
+        if (f) {
+            size_t got = fread(catalog_buf, 1, sizeof catalog_buf - 1, f);
+            catalog_buf[got] = 0;
+            fclose(f);
+            rc = got > 0 ? 0 : -1;
+            { const char * sl = getenv("SIM_CATALOG_SLOW"); usleep((sl && *sl) ? 3000000 : 300000); }   /* the status "Ophalen..." is there to see */
+        }
+        if (getenv("SIM_CATALOG_FAIL")) {      /* the fetch gets no answer (test of the cache: the old list stays) */
+            catalog_buf[0] = 0; rc = -1;
+            usleep(300000);
+        }
+    }
+#endif
+    if (rc != 0 && s_have_cache) {                         /* no answer: the list of the last good fetch stays */
+        s_fetch_result = 3;
+        s_fetch_active = 0;
+        return NULL;
+    }
+    int online = build_list(rc, 0);
+    if (online) {
+        fc_save(CATALOG_CACHE, CATALOG_CACHE_KEY, catalog_buf, strlen(catalog_buf));   /* the next opening shows it at once */
+        s_fetch_ok_epoch = (long)time(NULL); s_fetch_result = 1;
+    } else s_fetch_result = 2;
     __atomic_store_n(&s_fetched_ready, 1, __ATOMIC_RELEASE);   /* list complete: refresh_cb takes it */
     s_fetch_active = 0;
     return NULL;
+}
+
+/* The last good catalog from the RAM cache: the list is there at once, the fetch then replaces it. UI thread, before the
+ * fetch thread starts (it shares s_fetched[] and catalog_buf). */
+static void load_cached_catalog(void) {
+    s_have_cache = 0;
+    time_t mt = 0;
+    long n = fc_load(CATALOG_CACHE, CATALOG_CACHE_KEY, catalog_buf, sizeof catalog_buf, CATALOG_CACHE_MAX_AGE, &mt);
+    if (n <= 0) return;
+    tile_slots_init();
+    if (!build_list(0, 1)) return;                          /* not a whole catalog: do not show it */
+    s_have_cache = 1;
+    s_fetch_ok_epoch = (long)mt;
+    __atomic_store_n(&s_fetched_ready, 1, __ATOMIC_RELEASE);
 }
 
 static void start_catalog_fetch(void) {
@@ -396,6 +445,7 @@ static void start_catalog_fetch(void) {
     /* On the UI thread, like the copy in refresh_cb: a list not yet taken is
      * dropped before the new fetch starts rewriting s_fetched[]. */
     __atomic_store_n(&s_fetched_ready, 0, __ATOMIC_RELAXED);
+    load_cached_catalog();
     pthread_t t;
     if (pthread_create(&t, NULL, fetch_thread, NULL) == 0) {
         pthread_detach(t);
@@ -416,6 +466,28 @@ static int install_helper_ok(void) {
 /* WASM client has no shell — route through master Toon */
 extern void wasm_push_event(const char * topic, const char * payload);
 #endif
+
+/* The action button while an app installs, updates, removes or restarts: no text (a word does not fit on a Toon 1), a
+ * spinner like the one of the fetch status at the top right. */
+static void busy_look(integration_t * ent, int on) {
+    if (!ent || !ent->btn_action) return;
+    if (!on) {
+        if (ent->spin) { lv_obj_del(ent->spin); ent->spin = NULL; }
+        return;
+    }
+    if (ent->btn_action_lbl && strcmp(lv_label_get_text(ent->btn_action_lbl), "") != 0) lv_label_set_text(ent->btn_action_lbl, "");
+    lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_FORM_BTN_SEC), 0);
+    if (ent->spin) return;
+    ent->spin = lv_spinner_create(ent->btn_action, 1000, 60);
+    lv_obj_set_size(ent->spin, SX(32), SX(32));
+    lv_obj_set_style_arc_width(ent->spin, 4, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(ent->spin, 4, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(ent->spin, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(ent->spin, LV_OPA_20, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(ent->spin, lv_color_hex(UI_OK), LV_PART_INDICATOR);
+    lv_obj_clear_flag(ent->spin, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_center(ent->spin);
+}
 
 static void * install_thread(void * arg) {
     integration_t * e = (integration_t *)arg;
@@ -492,9 +564,7 @@ static void * uninstall_thread(void * arg) {
 static void start_uninstall(integration_t * ent, int purge) {
     ent->purge = purge;
     ent->action_status = 2;
-    if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Wordt verwijderd", "Being removed"));
-    if (ent->btn_action)
-        lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
+    busy_look(ent, 1);
     pthread_t t;
     if (pthread_create(&t, NULL, uninstall_thread, ent) == 0)
         pthread_detach(t);
@@ -641,8 +711,7 @@ static void do_update(integration_t * ent) {
 #endif
     ent->is_updating = 1;
     ent->action_status = 1;
-    if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Updaten...", "Updating..."));
-    if (ent->btn_action) lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
+    busy_look(ent, 1);
 #ifdef WASM_BUILD
     char payload[96];
     snprintf(payload, sizeof payload, "{\"id\":\"%s\"}", ent->id);
@@ -689,9 +758,7 @@ static void do_install(integration_t * ent) {
         return;
     }
     ent->action_status = 1;
-    if (ent->btn_action_lbl) lv_label_set_text(ent->btn_action_lbl, tr("Installeren...", "Installing..."));
-    if (ent->btn_action)
-        lv_obj_set_style_bg_color(ent->btn_action, lv_color_hex(UI_AMBER_BG), 0);
+    busy_look(ent, 1);
     pthread_t t;
     if (pthread_create(&t, NULL, install_thread, ent) == 0)
         pthread_detach(t);
@@ -752,12 +819,10 @@ static void update_row_state(integration_t * ent) {
 
     if (ent->action_status == 5 || ent->action_status == 1 || ent->action_status == 2) {
         set_marker(ent, 0);
-        set_action(ent, ent->action_status == 5 ? tr("Herstarten...", "Restarting...")
-                      : ent->action_status == 2 ? tr("Wordt verwijderd", "Being removed")
-                      : ent->is_updating ? tr("Updaten...", "Updating...") : tr("Installeren...", "Installing..."),
-                   UI_AMBER_BG);
+        busy_look(ent, 1);                        /* a spinner, no text: it installs, updates, removes or restarts */
         return;
     }
+    busy_look(ent, 0);
     if (ent->action_status == 3 || ent->action_status == 4) {
         set_marker(ent, 0);
         set_action(ent, tr("Mislukt", "Failed"), UI_BAD_BG);
@@ -865,7 +930,7 @@ static void build_rows(int keep_scroll) {
     lv_coord_t sy = (keep_scroll && list_box) ? lv_obj_get_scroll_y(list_box) : 0;
     for (int i = 0; i < MAX_INTEGRATIONS; i++) {          /* the old rows go: no pointer into them stays */
         entries[i].row = NULL; entries[i].name_lbl = NULL; entries[i].desc_lbl = NULL; entries[i].badge_lbl = NULL;
-        entries[i].btn_action = NULL; entries[i].btn_action_lbl = NULL; entries[i].btn_info = NULL;
+        entries[i].btn_action = NULL; entries[i].btn_action_lbl = NULL; entries[i].btn_info = NULL; entries[i].spin = NULL;
     }
     lv_obj_clean(list_box);
 
@@ -1165,6 +1230,8 @@ static void status_refresh(void) {
         ui_page_status_set(s_status, tr("Ophalen...", "Fetching..."), THEME_TEXT_DIM, 1);
     } else if (s_fetch_result == 2) {
         ui_page_status_set(s_status, tr("Ophalen mislukt", "Fetch failed"), UI_BAD, 0);
+    } else if (s_fetch_result == 3) {
+        ui_page_status_set(s_status, tr("Ophalen mislukt, oude lijst", "Fetch failed, old list"), UI_BAD, 0);
     } else if (s_fetch_result == 1) {
         char when[48], buf[80];
         upd_fmt_when(s_fetch_ok_epoch, (long)time(NULL), settings.language == LANG_NL, when, sizeof when);
@@ -1299,7 +1366,7 @@ static void on_scr_deleted(lv_event_t * e) {
     memset(s_cat_btn, 0, sizeof s_cat_btn); memset(s_cat_cnt, 0, sizeof s_cat_cnt);
     for (int i = 0; i < MAX_INTEGRATIONS; i++) {         /* no row exists any more */
         entries[i].row = NULL; entries[i].name_lbl = NULL; entries[i].desc_lbl = NULL; entries[i].badge_lbl = NULL;
-        entries[i].btn_action = NULL; entries[i].btn_action_lbl = NULL; entries[i].btn_info = NULL;
+        entries[i].btn_action = NULL; entries[i].btn_action_lbl = NULL; entries[i].btn_info = NULL; entries[i].spin = NULL;
     }
 }
 

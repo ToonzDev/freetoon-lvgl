@@ -508,9 +508,9 @@ Achter elke keuze staat het aantal apps. Kies **Alle apps** om weer alles te zie
 
 Rechts staat de lijst. Een app met een update staat bovenaan. Per app zie je de naam, de versie en de eerste regel van de uitleg, en twee knoppen:
 - **Info...** opent een venster met de hele uitleg, de categorie en wat de app nodig heeft (bijvoorbeeld een nieuwere FreeToon). Daar kun je ook installeren, bijwerken of verwijderen.
-- **Installeren**, **Update nu** of **Verwijderen...**, afhankelijk van de app. Een groen vinkje betekent: geïnstalleerd. Twee pijltjes betekenen: er is een update. **Verwijderen...** vraagt eerst "Verwijder <app>?". Kies **Behoud <app>** om niets te doen.
+- **Installeren**, **Update nu** of **Verwijderen...**, afhankelijk van de app. Een groen vinkje betekent: geïnstalleerd. Twee pijltjes betekenen: er is een update. Tijdens het installeren, bijwerken of verwijderen draait er een wieltje in de knop. **Verwijderen...** vraagt eerst "Verwijder <app>?". Kies **Behoud <app>** om niets te doen.
 
-Rechtsboven staat of de lijst net is opgehaald ("Ophalen..." of "Bijgewerkt vandaag 13:42"). Is er een update, dan staat daar ook **Alles updaten (2)**. De lijst wordt opgehaald als je het scherm opent; een herlaadknop is er niet.
+Rechtsboven staat of de lijst net is opgehaald ("Ophalen..." of "Bijgewerkt vandaag 13:42"). Is er een update, dan staat daar ook **Alles updaten (2)**. De lijst wordt opgehaald als je het scherm opent; een herlaadknop is er niet. Je ziet meteen de lijst van de vorige keer, die daarna wordt vernieuwd. Lukt het ophalen niet, dan blijft die oude lijst staan en zie je "Ophalen mislukt, oude lijst".
 
 Zijn er updates voor je apps, dan staat dat onder de Marktplaats-tegel ("1 app-update(s) beschikbaar").
 

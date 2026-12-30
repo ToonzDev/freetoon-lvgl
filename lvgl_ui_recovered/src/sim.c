@@ -6312,8 +6312,10 @@ static int sim_markttest(const char * dir) {
         return 2;
     }
     setenv("FAKE_INSTALL_SECS", "0", 1);
+    unlink("/tmp/ftcache_marketplace_catalog");           /* the RAM cache of the sim: this run starts without one */
     ui_init(); pump(60);
     ui_push(screen_marketplace_create()); pump(40);
+    mk_check(screen_marketplace_sim_rows() == 0, "no cache yet: the list is empty while the catalog comes in");
     mk_check(!strcmp(mk_txt(screen_marketplace_sim_obj(1, 0)), tr("Ophalen...", "Fetching...")), "while the catalog comes in: 'Ophalen...' at the top right");
     {   /* the status stands at the top right, left of the X, also while there is no 'Alles updaten' */
         lv_obj_t * st = screen_marketplace_sim_obj(1, 0); lv_area_t sa; lv_obj_update_layout(st); lv_obj_get_coords(st, &sa);
@@ -6394,10 +6396,26 @@ static int sim_markttest(const char * dir) {
     mk_check(screen_marketplace_sim_obj(5, 0) == NULL, "Sluiten closes the popup");
 
     /* Installeren through the fake helper: the app stays in its category and now offers Verwijderen... */
+    setenv("FAKE_INSTALL_SECS", "1", 1);                  /* slow enough to see the spinner */
     mk_tap(screen_marketplace_sim_row(0, 3), "Installeren");
+    pump(20);
+    {   /* no text in the button (it does not fit on a Toon 1), a spinner instead */
+        lv_obj_t * b = screen_marketplace_sim_row(0, 3);
+        int sp = 0;
+        for (uint32_t i = 0; b && i < lv_obj_get_child_cnt(b); i++) if (lv_obj_check_type(lv_obj_get_child(b, i), &lv_spinner_class)) sp++;
+        mk_check(sp == 1 && !strcmp(mk_txt(lv_obj_get_child(b, 0)), ""), "while it installs: a spinner in the button and no text");
+        mk_shot(dir, "5b_installeert");
+    }
     for (int i = 0; i < 300 && strcmp(mk_cnt(screen_marketplace_sim_obj(2, 1)), "9"); i++) pump(20);
     pump(60);
+    setenv("FAKE_INSTALL_SECS", "0", 1);
     mk_check(!strcmp(mk_cnt(screen_marketplace_sim_obj(2, 1)), "9"), "after Installeren: Geinstalleerd counts 9");
+    {   /* the spinner is gone again */
+        lv_obj_t * b = screen_marketplace_sim_row(0, 3);
+        int sp = 0;
+        for (uint32_t i = 0; b && i < lv_obj_get_child_cnt(b); i++) if (lv_obj_check_type(lv_obj_get_child(b, i), &lv_spinner_class)) sp++;
+        mk_check(sp == 0, "when it is done the spinner is gone");
+    }
     mk_check(!strcmp(mk_txt(lv_obj_get_child(screen_marketplace_sim_row(0, 3), 0)), tr("Verwijderen...", "Uninstall...")), "the app now says Verwijderen...");
 
     /* Verwijderen... asks first: Behoud changes nothing, Verwijder removes it */
@@ -6434,6 +6452,20 @@ static int sim_markttest(const char * dir) {
     mk_tap(mk_find_btn(dlg, tr("Verwijderen...", "Uninstall...")), "Verwijderen...");
     pump(10);
     mk_check(screen_marketplace_sim_obj(5, 0) == NULL && screen_marketplace_sim_obj(8, 0) != NULL, "that closes the popup and asks the question");
+
+    /* The cache: the screen opened again shows the last good list at once; when the fetch gets no answer it stays */
+    ui_pop(); pump(20);
+    setenv("SIM_CATALOG_FAIL", "1", 1);
+    ui_push(screen_marketplace_create()); pump(40);
+    mk_check(screen_marketplace_sim_rows() == 24, "opened again: the old list (24 apps) is there at once, from the cache");
+    mk_check(!strcmp(mk_txt(screen_marketplace_sim_obj(1, 0)), tr("Ophalen...", "Fetching...")), "and the status says it is fetching");
+    mk_shot(dir, "8_cache");
+    for (int i = 0; i < 300 && strstr(mk_txt(screen_marketplace_sim_obj(1, 0)), tr("mislukt", "failed")) == NULL; i++) pump(20);
+    pump(40);
+    mk_check(strstr(mk_txt(screen_marketplace_sim_obj(1, 0)), tr("oude lijst", "old list")) != NULL, "no answer: the status says 'Ophalen mislukt, oude lijst'");
+    mk_check(screen_marketplace_sim_rows() == 24, "and the old list stays (not the short built-in list)");
+    mk_shot(dir, "9_cache_mislukt");
+    unsetenv("SIM_CATALOG_FAIL");
 
     ui_pop(); pump(20);
     fprintf(stderr, "[markttest] %d checks, %d failed\n", mk_n, mk_fail);

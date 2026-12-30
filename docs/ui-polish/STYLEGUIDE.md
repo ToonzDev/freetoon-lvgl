@@ -470,10 +470,10 @@ every button is `UI_FORM_BTN_H` (52): eight of them fit 600 px. A list row is `U
 version, one line of text cut with "..." on purpose (`UI_CUT_OK_FLAG`: the checker does not report it) and two standard
 buttons: **Info...** (opens a popup with the whole text, the category and what the app needs; the "..." says a popup
 comes) and the action: **Installeren** / **Update nu** (green) or **Verwijderen...** (neutral; the "..." says a question
-comes). A green check or an amber refresh symbol stands left of Info.... Apps with an update are on top, then by name.
+comes). While an app installs, updates or is removed the action button has a spinner and no text (a word does not fit on a Toon 1), like the fetch status. A green check or an amber refresh symbol stands left of Info.... Apps with an update are on top, then by name.
 At the top right, left of the X, the fetch status of the Update screen ("Ophalen...", "Bijgewerkt vandaag 13:42", red
 "Ophalen mislukt") and, only when there is an update, **Alles updaten (N)**, also for one; the status moves left to make
-room. There is no refresh button: the catalog is fetched when the window opens. The Info popup: name and version, the
+room. There is no refresh button: the catalog is fetched when the window opens. The last good catalog is kept in the RAM cache (`fetchcache.h`, no flash writes): the next opening shows it at once while the status says "Ophalen...", and when the fetch gets no answer the old list stays with the red status "Ophalen mislukt, oude lijst". The Info popup: name and version, the
 category as a pill, the whole text (it scrolls when it is long), one line for what matters (new version, FreeToon too
 old, left the catalog), **Sluiten** at the left and the action buttons at the right (**Verwijderen...** in red).
 **Verwijderen...** always asks first: "Verwijder <app>?", one short line, **Behoud <app>** at the left (nothing changes)
