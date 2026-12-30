@@ -20,6 +20,7 @@
 #include "ui_form.h"
 #include "video.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CAMS_PAGE_H 330                   /* design px of a tab: three fields in a block, as in the Home Assistant window */
@@ -138,8 +139,20 @@ void open_cameras_modal(lv_event_t * e) {
     static const char * names[CAM_MAX + 1] = { "Camera 1", "Camera 2", "Camera 3", "Camera 4" };
     names[CAM_MAX] = tr("Hoofdscherm", "Home screen");
     ui_tabs_create(&g_tabs, p, 4, 70, W, CAMS_PAGE_H, names, CAM_MAX + 1);
+#ifdef SIM
+    if (getenv("SIM_CAM_DATA")) {                 /* screenshots: camera 1 filled in */
+        snprintf(settings.cam_name[0], sizeof settings.cam_name[0], "Voordeur");
+        snprintf(settings.doorbell_camera, sizeof settings.doorbell_camera, "camera.voordeur");
+        snprintf(settings.doorbell_stream_url, sizeof settings.doorbell_stream_url, "http://192.168.1.20:1984/api/stream.mjpeg?src=voordeur");
+        snprintf(settings.doorbell_start, sizeof settings.doorbell_start, "automation.start_voordeur");
+        settings.cam_tile_start[0] = 1;
+    }
+#endif
     for (int k = 0; k < CAM_MAX; k++) tab_build(k, W);
     tab_home_build(W);
+#ifdef SIM
+    if (getenv("SIM_CAM_TAB")) ui_tabs_select(&g_tabs, atoi(getenv("SIM_CAM_TAB")));   /* screenshots */
+#endif
     ui_form_t fb = ui_form_begin(p, 4, 70 + UI_TABS_OVER + CAMS_PAGE_H + 8, W);
     ui_form_btn_t sb[1] = { { tr("Opslaan & sluiten", "Save & close"), 240, on_save, NULL, 0 } };
     ui_form_buttons(&fb, sb, 1, &g_save);

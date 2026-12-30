@@ -394,7 +394,7 @@ De **bliksem-knop** rechtsboven (of naar rechts vegen op het beginscherm) opent 
 | Domoticz | Instellingen → Domoticz (host, eventueel gebruiker en wachtwoord). Tip: maak in Domoticz een gebruiker die alleen de apparaten deelt die je op de Toon wilt (Setup > Users > Set Devices); dan blijft de lijst op de Toon kort. |
 | Philips Hue | Instellingen → Philips Hue: IP van de bridge, dan **Koppelen met Bridge** en de knop op de bridge indrukken |
 | Z-Wave (ingebouwd in de Toon) | Instellingen → Z-Wave: apparaten toevoegen, verwijderen en hernoemen; met **Repeater...** een repeater koppelen en daarna de verbinding met de meteradapter testen (goed vanaf 3 van 10) |
-| HomeWizard-stekkers | Instellingen → **Stekkers** (tot 4, met IP-adres en naam) |
+| HomeWizard-stekkers | Instellingen → **Stekkers** (tot 4, met IP-adres en naam). Voeg toe met **Stekker toevoegen** |
 
 **Schakelschema.** Bovenin Apparaten staat **Schakelschema**. Daarmee zet je lampen en stekkers op vaste tijden aan of uit, desgewenst met **Willekeurig ±20 min** (handig als je op vakantie bent). Je kunt dit ook in de browser instellen: `http://<toon>:10081/schema`.
 
@@ -410,7 +410,7 @@ Je kunt tot vier camera's op het scherm zetten. Elke camera heeft een eigen tege
 
 ![Beginscherm met twee camera's](handleiding/16-cameras.png)
 
-**Instellen** doe je in **Instellingen → Smart home → Camera's**, met een tabblad per camera:
+**Instellen** doe je in **Instellingen → Smart home → Camera's**, met een tabblad per camera en een tabblad **Hoofdscherm**:
 
 - **Naam:** staat op de tegel, bijvoorbeeld *Voordeur*.
 - **Camera in Home Assistant:** kies met de knop een camera uit Home Assistant. **Of het adres** van de camera zelf: een adres dat een foto (JPEG) of een MJPEG-beeld geeft. Is het adres ingevuld, dan gaat dat voor. Voor een camera in go2rtc is `http://<go2rtc>:1984/api/stream.mjpeg?src=<naam>` goed.
@@ -419,6 +419,10 @@ Je kunt tot vier camera's op het scherm zetten. Elke camera heeft een eigen tege
 - **Ook starten voor de tegel:** laat de Toon de camera ook starten voor het kleine beeld. Doe dat niet bij een camera op een batterij: die raakt er snel leeg van.
 
 ![Camera's instellen](handleiding/30-inst-cameras.png)
+
+**Camera-knop (alleen Toon 1):** in het tabblad **Hoofdscherm** zet **Camera-knop tonen** een knop naast de **+** van de thermostaat-tegel. Een tik toont camera 1. Zonder camera komt er geen knop.
+
+![Camera-knop instellen](handleiding/30-inst-cameras-hoofdscherm.png)
 
 **De tegels** zet je neer in **Instellingen → Tegelindeling** met **+ Tegel**: *Camera*, *Camera 2*, *Camera 3* en *Camera 4*. Camera 2 staat pas in die lijst als camera 1 is ingesteld, en zo verder. De tegels mogen op alle drie de pagina's staan.
 
@@ -481,13 +485,14 @@ Elke bron heeft een kaart met wat hij nu levert. Onderaan staat wat de tegel Zon
 
 ### Ventilatie
 
-- **Itho WiFi-module:** NRG-Itho-WiFi. Zet **Inschakelen** aan en vul het IP-adres in; herstart daarna de Toon.
+![Ventilatie](handleiding/30-inst-ventilatie.png)
+
+- **Itho WiFi-module:** NRG-Itho-WiFi. Zet **Inschakelen** aan, vul het IP-adres in en herstart de Toon.
 - **Ventilatie via Homey (Shelly):** een ventilatiebox die je met twee relais schakelt, bijvoorbeeld met een Shelly Plus 2PM. Via **Instellen** kies je welke relais Laag en Hoog geven.
 
 ### Overig
 
 - **Home Assistant (gordijnen, Life360):** de gordijnenbalk en de familie-tegel. De schakelaar **Inschakelen** staat rechtsboven in het Home Assistant-venster.
-- **Camera-knop:** toont camera 1; instellen bij [Camera's](#cameras), tab **Hoofdscherm**. Op een Toon 1 zet **Camera-knop tonen** een knop naast de **+** van de thermostaat-tegel (niet op een tegel van 2 kolommen breed); een tik toont hetzelfde beeld als wanneer er wordt aangebeld.
 - **Offline tegels volledig verbergen:** tegels zonder gegevens verdwijnen in plaats van "--" te tonen.
 
 ---
