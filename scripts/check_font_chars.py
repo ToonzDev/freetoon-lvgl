@@ -57,8 +57,12 @@ def unescape_bytes(lit):
     return bytes(out)
 
 
+# The Western accents the Montserrat fonts have (patches 0006 to 0008): Latin-1 letters, oe, S and Z with caron, Y with diaeresis
+WESTERN = set(range(0xC0, 0x100)) - {0xD7, 0xF7} | {0x152, 0x153, 0x160, 0x161, 0x178, 0x17D, 0x17E}
+
+
 def bad_chars(b, opensans=False):
-    """Characters the fonts lack. Montserrat (the UI): ASCII, degree, superscript 3, bullet, euro, e-diaeresis,
+    """Characters the fonts lack. Montserrat (the UI): ASCII, degree, superscript 3, bullet, euro, the Western accents (WESTERN),
     LVGL symbols. OpenSans (the old-style home, fonts_opensans.h): ASCII, degree, Latin-1 letters."""
     found = []
     s = b.decode("utf-8", "replace")
@@ -69,7 +73,7 @@ def bad_chars(b, opensans=False):
         if opensans:
             if 0xC0 <= o <= 0xFF or 0xF000 <= o <= 0xF8FF:   # symbols: drawn with a Montserrat label there
                 continue
-        elif o in (0xB3, 0x2022, 0x20AC, 0xEB, 0xE9) or 0xF000 <= o <= 0xF8FF:
+        elif o in (0xB3, 0x2022, 0x20AC) or o in WESTERN or 0xF000 <= o <= 0xF8FF:
             continue
         found.append(ch)
     return found

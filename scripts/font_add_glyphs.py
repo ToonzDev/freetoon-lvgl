@@ -98,10 +98,17 @@ put('glyph_bitmap', '\n'.join(bm_lines))
 put('glyph_dsc', '\n'.join(dsc_lines))
 put('kern_left_class_mapping', u8lines(kl))
 put('kern_right_class_mapping', u8lines(kr))
-put('unicode_list_1', block(R, r'unicode_list_1\[\] =').group(1))
-ll = re.search(r'\.unicode_list = unicode_list_1,[^\n]*\.list_length = (\d+)', R).group(1)
-out = re.sub(r'(\.unicode_list = unicode_list_1,[^\n]*\.list_length = )\d+', lambda m: m.group(1) + ll, out)
-# the cmap glyph_id_start values must not move (the new glyphs are all in the sparse list)
+def cmap_section(t):
+    """Everything between the CHARACTER MAPPING heading and the end of cmaps[]: the lists and the cmap table."""
+    m = re.search(r'\*  CHARACTER MAPPING\n \*-+\*/\n\n(.*?static const lv_font_fmt_txt_cmap_t cmaps\[\] =\s*\{.*?\n\};\n)', t, re.S)
+    if not m: sys.exit('character mapping section not found')
+    return m
+# The code points map to glyph ids in the regenerated order, so the whole mapping (the sparse lists and the cmap table,
+# which may be split in more ranges when many contiguous letters were added) comes from the regenerated file.
+ms, mr = cmap_section(out), cmap_section(R)
+out = out[:ms.start(1)] + mr.group(1) + out[ms.end(1):]
+cn = re.search(r'\.cmap_num = (\d+)', R).group(1)
+out = re.sub(r'\.cmap_num = \d+', '.cmap_num = ' + cn, out, count=1)
 cm = lambda t: re.findall(r'\.range_start = (\d+), \.range_length = (\d+), \.glyph_id_start = (\d+)', t)
 if cm(out) != cm(R): sys.exit(f'cmap mismatch: {cm(out)} vs {cm(R)}')
 out = out.replace(' * Opts: ', ' * Stock LVGL font; glyphs ' + ', '.join(f'U+{c:04X}' for c in added)
