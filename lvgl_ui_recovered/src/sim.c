@@ -10321,6 +10321,8 @@ int main(int argc, char ** argv) {
             HS_CHECK(screen_home_stock_sim_heat() == 3, "old Toon style, 16.3 to 17.5, burner on: the radiator is lit, the arrow points up");
             toon_state.setpoint = 16.0f; toon_state.burner_on = 0; pump(250);
             HS_CHECK(screen_home_stock_sim_heat() == 0, "16.3 to 16.0, burner off: grey, the arrow points down");
+            toon_state.setpoint = 16.3f; toon_state.burner_on = 1; pump(250);
+            HS_CHECK(screen_home_stock_sim_heat() == 5, "16.3 to 16.3, burner still on: lit, the arrow points to the right (as the Original Toon)");
             toon_state.indoor_temp = in; toon_state.setpoint = sp; toon_state.burner_on = bo;
         }
         /* a screen over home: the swap must not load the home over it (compared with the

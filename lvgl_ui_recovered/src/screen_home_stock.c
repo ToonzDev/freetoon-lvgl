@@ -951,9 +951,10 @@ static void refresh_cb(lv_timer_t * t) {
     snprintf(big, sizeof big, "%.1f°", big_v); comma(big); lv_label_set_text(lbl_setpoint, big);
     snprintf(lo,  sizeof lo,  "%.1f°", lo_v);  comma(lo);  lv_label_set_text(lbl_setpoint_lo, lo);
     ui_obj_set_style_img_recolor(img_heat, lv_color_hex(toon_state.burner_on ? C_ACCENT : C_SECOND), 0);
-    /* up when the small number is the target and the room is colder */
-    int up = settings.stock_big_indoor && (int)(toon_state.setpoint * 10 + 0.5f) > (int)(toon_state.indoor_temp * 10 + 0.5f);
-    ui_label_set_text(lbl_arrow, up ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);
+    /* When the small number is the target: up when the room is colder, down when it is warmer, to the right when it is
+     * there, as the Original Toon does (ThermostatSidePanel.qml). The radiator says whether the boiler heats. */
+    int diff = settings.stock_big_indoor ? (int)(toon_state.setpoint * 10 + 0.5f) - (int)(toon_state.indoor_temp * 10 + 0.5f) : -1;
+    ui_label_set_text(lbl_arrow, diff > 0 ? LV_SYMBOL_UP : diff == 0 ? LV_SYMBOL_RIGHT : LV_SYMBOL_DOWN);
     int manual = (toon_state.program_state == 0);
     lv_label_set_text(lbl_prog, manual ? tr("Programma uit", "Program off") : tr("Programma aan", "Program on"));
     /* The switch was never synced: it always started off, also next to
@@ -1211,10 +1212,11 @@ void screen_home_stock_destroy(void) {
 }
 
 #ifdef SIM
-/* home-switch-test: is the radiator lit (1), and does the arrow point up (2)? */
+/* home-switch-test: is the radiator lit (1), and does the arrow point up (2) or to the right (4)? */
 int screen_home_stock_sim_heat(void) {
     if (!img_heat) return -1;
     lv_color_t c = lv_obj_get_style_img_recolor(img_heat, LV_PART_MAIN), a = lv_color_hex(C_ACCENT);
-    return (c.full == a.full) + 2 * !strcmp(lv_label_get_text(lbl_arrow), LV_SYMBOL_UP);
+    const char * t = lv_label_get_text(lbl_arrow);
+    return (c.full == a.full) + 2 * !strcmp(t, LV_SYMBOL_UP) + 4 * !strcmp(t, LV_SYMBOL_RIGHT);
 }
 #endif
