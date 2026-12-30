@@ -3808,22 +3808,33 @@ static const char * tt_type_id(int t) {
     return id[t] ? id[t] : "?";
 }
 
-/* the objects of the home screen as a number: class, place, size, hidden, children and the text of a label (a text
- * with a ':' is a time or a date and moves on: skipped) */
-static uint64_t tt_fp_obj(lv_obj_t * o, uint64_t h) {
+/* The objects of the home screen as text, a line per object: class, place, size, hidden, children, and of a label its
+ * text and the height of its font (a text with a ':' is a time or a date and moves on: left out). */
+typedef struct { char * s; size_t n, cap; } tt_snap_t;
+static void tt_snap_obj(tt_snap_t * b, lv_obj_t * o, int depth) {
     lv_area_t a;
     lv_obj_get_coords(o, &a);
-    int v[8] = { (int)a.x1, (int)a.y1, (int)a.x2, (int)a.y2, lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN),
-                 (int)lv_obj_get_child_cnt(o), (int)(intptr_t)lv_obj_get_class(o) & 0xffff, 0 };
-    for (int i = 0; i < 8; i++) h = (h ^ (uint64_t)(unsigned)v[i]) * 1099511628211ull;
-    if (lv_obj_check_type(o, &lv_label_class)) {
-        const char * t = lv_label_get_text(o);
-        h = (h ^ (uint64_t)lv_font_get_line_height(lv_obj_get_style_text_font(o, LV_PART_MAIN))) * 1099511628211ull;
-        if (t && !strchr(t, ':'))
-            for (; *t; t++) h = (h ^ (uint8_t)*t) * 1099511628211ull;
+    int label = lv_obj_check_type(o, &lv_label_class);
+    const char * t = label ? lv_label_get_text(o) : "";
+    if (b->n + 400 > b->cap) { b->cap = b->cap * 2 + 65536; b->s = realloc(b->s, b->cap); if (!b->s) abort(); }
+    b->n += (size_t)snprintf(b->s + b->n, 400, "%d %p %d,%d-%d,%d hid%d ch%d font%d ", depth, (void *)lv_obj_get_class(o),
+                             (int)a.x1, (int)a.y1, (int)a.x2, (int)a.y2, lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) ? 1 : 0,
+                             (int)lv_obj_get_child_cnt(o), label ? (int)lv_font_get_line_height(lv_obj_get_style_text_font(o, LV_PART_MAIN)) : 0);
+    if (!strchr(t, ':'))
+        for (int i = 0; t[i] && i < 200; i++) b->s[b->n++] = t[i] == '\n' ? '|' : t[i];
+    b->s[b->n++] = '\n'; b->s[b->n] = 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) tt_snap_obj(b, lv_obj_get_child(o, i), depth + 1);
+}
+static char * tt_snap(lv_obj_t * o) { tt_snap_t b = {0}; tt_snap_obj(&b, o, 0); return b.s; }
+/* the same? else print the first lines that differ */
+static int tt_snap_same(const char * a, const char * b) {
+    if (!strcmp(a, b)) return 1;
+    for (int shown = 0; *a && *b && shown < 6; ) {
+        size_t la = strcspn(a, "\n"), lb = strcspn(b, "\n");
+        if (la != lb || memcmp(a, b, la)) { fprintf(stderr, "[tiletest]   was: %.*s\n[tiletest]   now: %.*s\n", (int)la, a, (int)lb, b); shown++; }
+        a += la + 1; b += lb + 1;
     }
-    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) h = tt_fp_obj(lv_obj_get_child(o, i), h);
-    return h;
+    return 0;
 }
 static int tt_find_text(lv_obj_t * o, const char * txt) {
     if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), txt)) return 1;
@@ -3873,9 +3884,13 @@ static int sim_tiletest(const char * dir, const char * allow) {
         }
     }
 
+    /* The clock tile of the home screen shows the minutes: a run over a minute change would see "17" become "18". The
+     * comparison takes a few seconds, so in the last 20 seconds of a minute wait for the next one. */
+    int left = 60 - (int)(time(NULL) % 60);
+    if (left <= 20) sleep((unsigned)left + 1);
     lv_obj_t * home = lv_scr_act();
     pump(80);                                                    /* the home refresh has run */
-    uint64_t fp00 = tt_fp_obj(home, 1469598103934665603ull);
+    char * snap0 = tt_snap(home);
 
     /* 1. every tile at every size */
     int builds = 0, tiles_bad = 0, bad_min = 0;
@@ -3909,8 +3924,8 @@ static int sim_tiletest(const char * dir, const char * allow) {
 
     /* 2. the home screen stays whole */
     pump(80);                                                    /* the home refresh has run */
-    uint64_t fp0 = tt_fp_obj(home, 1469598103934665603ull);
-    tt_check(fp00 == fp0, "the home screen is the same after every tile at every size (also the fonts)");
+    char * snap1 = tt_snap(home);
+    tt_check(tt_snap_same(snap0, snap1), "the home screen is the same after every tile at every size (also the fonts)");
     struct mallinfo2 mi0 = mallinfo2();
     for (int round = 0; round < 3; round++) {
         for (int type = 1; type < LT_COUNT; type++) {
@@ -3929,9 +3944,10 @@ static int sim_tiletest(const char * dir, const char * allow) {
     tile_thumb_cancel_all();
     tile_thumb_cache_clear();
     pump(80);                                                    /* the home refresh runs again */
-    uint64_t fp1 = tt_fp_obj(home, 1469598103934665603ull);
     struct mallinfo2 mi1 = mallinfo2();
-    tt_check(fp0 == fp1, "the home screen is the same after every picture (objects, places, sizes, texts)");
+    char * snap2 = tt_snap(home);
+    tt_check(tt_snap_same(snap1, snap2), "the home screen is the same after every picture (objects, places, sizes, texts)");
+    free(snap0); free(snap1); free(snap2);
     long grew = (long)mi1.uordblks - (long)mi0.uordblks;
     char b[120];
     snprintf(b, sizeof b, "no memory is kept by the pictures (%ld bytes more in use)", grew);
