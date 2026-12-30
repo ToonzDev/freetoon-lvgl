@@ -330,7 +330,7 @@ static void on_climate(const char * js) {
     double v;
     boxtalk_lock();
     if (mj_num(js, "temperature", &v)) toon_state.indoor_temp = (float)v;
-    if (mj_num(js, "humidity", &v))    sensors_humidity((float)v, "retoon/climate");   /* sensors.h */
+    if (mj_num(js, "humidity", &v))    sensors_humidity((float)v, HUM_ROOM, "retoon/climate");   /* sensors.h */
     if (mj_num(js, "temp_offset", &v)) { toon_state.temp_offset = (float)v; toon_state.temp_offset_valid = 1; }
     toon_state.msg_count++;
     boxtalk_unlock();

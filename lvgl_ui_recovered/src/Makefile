@@ -738,6 +738,14 @@ test-preset-temps:
 	    -o ../build-test/preset_temps_test ../tests/preset_temps_test.c -pthread
 	$(shell setarch -R true 2>/dev/null && echo setarch -R) ../build-test/preset_temps_test
 
+# sensors.c: one humidity source at a time (stock firmware has three that differ).
+.PHONY: test-humidity
+test-humidity:
+	@mkdir -p ../build-test
+	gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
+	    -o ../build-test/humidity_test ../tests/humidity_test.c sensors.c
+	../build-test/humidity_test
+
 # waterpress.h: the water pressure at rest, for the Ketel page.
 .PHONY: test-waterpress
 test-waterpress:
@@ -756,4 +764,4 @@ test-layoutmove:
 
 # Every host-side unit test, under ASan and UBSan. CI runs this in the "unit" job.
 .PHONY: test
-test: test-quby-otm test-otgw-api test-thermo-sunday test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove
+test: test-quby-otm test-otgw-api test-thermo-sunday test-humidity test-waterpress test-preset-temps test-degday test-nightuse test-month-report test-meter-notify test-stats-night test-stats-night-tsan test-daytemp test-daytemp-toon test-daytemp-toon-tsan test-wastefetch test-fetchcache test-homey test-solar test-day-balance test-use-sun test-gas-rewrite test-gas-flow test-stats-now test-energy-loggers test-energy-mix test-energy-rrd test-hist-retry test-hist-late test-schedule test-hist test-zwave-own test-retoon-json test-setpoint-hold test-tiles test-tile-rot test-msgs test-sound test-minijson test-update test-update-tsan test-update-view test-ble test-radar test-camera test-sonos-say test-stock-api test-hostparse test-backup test-layoutmove

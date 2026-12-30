@@ -16,8 +16,22 @@
  * change of source).
  */
 
+/* Humidity comes from several places at once on stock firmware, and they do not
+ * agree: hdrv_sensory reports each of its two chips (inside the warm Toon, so
+ * about 10 points too low) and its own estimate for the room
+ * (temperatureHumidityAmbient). The best one that still reports is used; taking
+ * them all made the number jump up and down (user report, 2026-12-30). */
+enum { HUM_OUTSIDE,      /* MQTT input: only for a Toon without a value */
+       HUM_CHIP,         /* one chip, or a device we do not know */
+       HUM_THERMOSTAT,   /* happ_thermstat's thermostatInfo */
+       HUM_ROOM };       /* the estimate for the room: hdrv_sensory's, ReToon's */
+#define HUM_GONE_S 600   /* a better source counts until it has been silent this long */
 /* Relative humidity in %; values outside 0 < v <= 100 are ignored. */
-void sensors_humidity(float pct, const char * src);
+void sensors_humidity(float pct, int rank, const char * src);
+/* The rank of a HumiditySensor notify, by the uuid of the device that sent it */
+int  sensors_humidity_rank(const char * uuid);
+/* The uuid of the first <device> with this <type> in a config_*.xml. 0 = found. */
+int  sensors_device_uuid(const char * xml, const char * type, char * out, int n);
 /* eCO2 in ppm and TVOC in ppb; a value < 0 is "not in this reading". */
 void sensors_air(int eco2, int tvoc, const char * src);
 

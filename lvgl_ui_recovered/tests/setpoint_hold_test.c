@@ -13,7 +13,8 @@ void boxtalk_lock(void) {}
 void boxtalk_unlock(void) {}
 void boxtalk_set_water_pressure_live(float bar) { (void)bar; }
 void canonical_state_notify(uint32_t mask) { (void)mask; }
-void sensors_humidity(float pct, const char * src) { (void)pct; (void)src; }
+void sensors_humidity(float pct, int rank, const char * src) { (void)pct; (void)rank; (void)src; }
+int sensors_humidity_rank(const char * uuid) { (void)uuid; return 0; }
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)

@@ -315,7 +315,7 @@ static void ext_set(int i, float v) {
     switch (i) {
     case EXT_CO2:  if (v > 0) sensors_air((int)(v + 0.5f), -1, "MQTT input"); else toon_state.eco2 = 0; break;
     case EXT_TVOC: if (v > 0) sensors_air(-1, (int)(v + 0.5f), "MQTT input"); else toon_state.tvoc = 0; break;
-    case EXT_HUM:  if (v > 0) sensors_humidity(v, "MQTT input"); else toon_state.humidity = 0; break;
+    case EXT_HUM:  if (v > 0) sensors_humidity(v, HUM_OUTSIDE, "MQTT input"); else toon_state.humidity = 0; break;
     case EXT_FLOW: toon_state.boiler_out_temp = v; break;
     default:       toon_state.boiler_in_temp = v; break;
     }

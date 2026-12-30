@@ -528,8 +528,10 @@ static void handle_notify(const char* xml) {
         }
     } else if (strcmp(tail, "HumiditySensor") == 0) {
         float v;
-        if (elem_text_float(xml, "CurrentHumidity", &v))
-            sensors_humidity(v, "HumiditySensor");
+        if (elem_text_float(xml, "CurrentHumidity", &v)) {
+            int rank = sensors_humidity_rank(src_uuid);
+            sensors_humidity(v, rank, rank == HUM_ROOM ? "HumiditySensor (room)" : "HumiditySensor (chip)");
+        }
     } else if (strcmp(tail, "vocSensor") == 0) {
         float v;
         int eco2 = -1, tvoc = -1;
@@ -849,7 +851,7 @@ static void handle_msg(const char* xml) {
                 toon_state.msg_count++;
             }
             if (elem_text_float(xml, "currentHumidity", &v))
-                sensors_humidity(v, "happ_thermstat");
+                sensors_humidity(v, HUM_THERMOSTAT, "happ_thermstat");
             /* Burner state + modulation: the stock flame icon's source. */
             if (elem_text_float(xml, "burnerInfo", &v))
                 update_burner_state((int)v);
@@ -1810,7 +1812,7 @@ static void* http_poll_thread(void* arg) {
                 toon_state.msg_count++;
             }
             int hum = parse_json_int(body, "currentHumidity", 0);
-            if (hum > 0) sensors_humidity((float)hum, "happ_thermstat (HTTP)");
+            if (hum > 0) sensors_humidity((float)hum, HUM_THERMOSTAT, "happ_thermstat (HTTP)");
             /* Also refresh setpoint from the canonical HTTP view in case a
                concurrent client changed it (cloud, web). Value is centi-°C. */
             int sp = parse_json_int(body, "currentSetpoint", 0);

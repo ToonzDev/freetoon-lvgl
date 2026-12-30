@@ -1506,3 +1506,10 @@
 - **Not tested**: Apple Home / Google Home, setting a temperature.
 - Test: `install_sums_test.sh` (uninstall.sh), `make test` in the app.
 - **Status**: built, for 1.0.53. Publish the app together with that release.
+
+### 175. Humidity jumps between two values (stock firmware)
+- **Reported** (2026-12-30, forum user on 1.0.52): the humidity "keeps dancing between 2 values".
+- **Cause**: Eneco's `hdrv_sensory` reports humidity for three devices: two chips inside the warm Toon (`temperatureHumidityPrimary`, `temperatureHumidityCompensation`) and its own estimate for the room (`temperatureHumidityAmbient`). FreeToon subscribed to all of them, and also reads happ_thermstat's value; the last one to report was shown. A chip reads too low, as it is warmer than the room. Not on ReToon: one source there.
+- **Fix**: `sensors.c` ranks the sources. The room estimate wins, then the thermostat, then a chip, then the MQTT input; a lower one is only used when the better ones have been silent for 10 minutes. The device is found in `config_hdrv_sensory.xml`. The log names each source once, with its value.
+- **Test**: `make test-humidity`.
+- **Status**: built, for 1.0.53. To check on .16 with the original firmware.
