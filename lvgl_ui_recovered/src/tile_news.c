@@ -649,8 +649,6 @@ lv_obj_t * nw_sim_obj(int which) {
 }
 /* The sim shows the article page (and its QR popup) without taps. */
 void nw_sim_article(int i, int qr) {
-    nw_tap(NULL);
-    lv_obj_t * fake = NULL; (void)fake;
     ui_page_t pg = ui_page_create("", UI_PAGE_OVERLAY);
     news_art_pg = pg;
     news_art = pg.root;
