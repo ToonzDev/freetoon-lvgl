@@ -2689,6 +2689,165 @@ static void on_home_root_deleted(lv_event_t * e) {
     scr_root = NULL;
 }
 
+/* The texts, colours and icons of the thermostat tile (thermo_tile_build) from the state of now. */
+static void thermo_tile_refresh(void) {
+    /* also the "--.-°C" placeholder: th_temp_dy (font grown or digits moved
+     * up in a low tile) applies to it too, else it sits on the preset row */
+    {
+        const int have_t = toon_state.indoor_temp > 0;
+        if (have_t)
+            ui_label_set_text_fmt(lbl_t_temp, "%.1f", toon_state.indoor_temp);
+        /* Uiterlijk > Kleur temperatuur (lazy: only when it changed) */
+        ui_obj_set_style_text_color(lbl_t_temp, lv_color_hex(theme_pick(settings.temp_color, THEME_TEXT_HI)), 0);
+        if (lbl_t_temp_unit) ui_obj_set_style_text_color(lbl_t_temp_unit, lv_color_hex(theme_pick(settings.temp_color, THEME_TEXT_HI)), 0);
+        int temp_y = (th_is_compact ? 2 : (DISP_VER < 600 ? 6 : 14)) + th_temp_dy;
+        const lv_font_t * tfont = lv_obj_get_style_text_font(lbl_t_temp, LV_PART_MAIN);
+        lv_coord_t temp_dx = th_dot_center_dx(lv_label_get_text(lbl_t_temp), tfont);
+        if (th_tiny_tile) {
+            /* 2x2: digits and degree sign together in the middle of the space above the preset row */
+            lv_point_t us;
+            lv_txt_get_size(&us, "°", th_unit_font(tfont), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            temp_dx = -(us.x + 4) / 2;
+            temp_y = (th_tiny_area - th_digit_h(tfont)) / 2 - th_digit_top(tfont) - 2;   /* a little up */
+        }
+        ui_obj_align(lbl_t_temp, LV_ALIGN_TOP_MID, temp_dx, temp_y);
+        /* the unit hangs small at the top right of the number, outside the
+         * centring, so the '.' stays in the middle */
+        if (lbl_t_temp_unit) {
+            if (have_t) {
+                const lv_font_t * uf = th_unit_font(tfont);
+                ui_obj_set_style_text_font(lbl_t_temp_unit, uf, 0);
+                ui_obj_clear_flag(lbl_t_temp_unit, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_update_layout(lbl_t_temp);
+                lv_obj_update_layout(lbl_t_temp_unit);
+                int dy = dim_unit_dy(tfont, uf), top = lbl_t_temp->coords.y1 - lv_obj_get_parent(lbl_t_temp)->coords.y1 + dy;
+                if (top < 0) dy -= top;   /* low tile: the box of the "°" stays inside the tile */
+                lv_obj_align_to(lbl_t_temp_unit, lbl_t_temp, LV_ALIGN_OUT_RIGHT_TOP, 4, dy);
+            } else {
+                ui_obj_add_flag(lbl_t_temp_unit, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+    }
+    /* Setpoint visible at all times; the "to" prefix only when the CH
+     * burner is actively heating toward it (idle just shows the target
+     * temperature, no arrow). */
+    if (toon_state.setpoint > 0) {
+        /* Pre-heating: the target is the NEXT block's setpoint (as qt-gui's
+         * "To 20.0° in 1h30"); the countdown is left out here because the
+         * label sits between the -/+ buttons. */
+        if (th_tiny_tile)
+            ui_label_set_text_fmt(lbl_t_setpoint, "%.1f°", toon_state.setpoint);
+        else if (boxtalk_preheat_shown())
+            ui_label_set_text_fmt(lbl_t_setpoint, tr("naar %.1f°", "to %.1f°"), boxtalk_preheat_target());
+        else if (toon_state.burner_on)
+            ui_label_set_text_fmt(lbl_t_setpoint, tr("naar %.1f°", "to %.1f°"), toon_state.setpoint);
+        else
+            ui_label_set_text_fmt(lbl_t_setpoint, "%.1f°", toon_state.setpoint);
+    } else {
+        ui_label_set_text(lbl_t_setpoint, "");
+    }
+    /* a tile too narrow for the text between - and + (2x2): only the buttons */
+    if (th_sp_room > 0) {
+        char buf[32];
+        snprintf(buf, sizeof buf, "%s", lv_label_get_text(lbl_t_setpoint));
+        lv_point_t sz;
+        lv_txt_get_size(&sz, buf, lv_obj_get_style_text_font(lbl_t_setpoint, LV_PART_MAIN), 0, 0,
+                        LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        char * num = strrchr(buf, ' ');
+        if (sz.x > th_sp_room && num) {             /* "naar 20.5°" does not fit: only the number */
+            memmove(buf, num + 1, strlen(num + 1) + 1);
+            ui_label_set_text(lbl_t_setpoint, buf);
+            lv_txt_get_size(&sz, buf, lv_obj_get_style_text_font(lbl_t_setpoint, LV_PART_MAIN), 0, 0,
+                            LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        }
+        if (sz.x > th_sp_room) ui_label_set_text(lbl_t_setpoint, "");
+    }
+    /* plain "20.5°C": its '.' in the middle too (a "naar ..." text stays centred) */
+    {
+        const char * st = lv_label_get_text(lbl_t_setpoint);
+        lv_coord_t dx = (st && st[0] >= '0' && st[0] <= '9')
+            ? th_dot_center_dx(st, lv_obj_get_style_text_font(lbl_t_setpoint, LV_PART_MAIN)) : 0;
+        ui_obj_align(lbl_t_setpoint, LV_ALIGN_CENTER, dx + th_sp_dx, 0);
+    }
+
+    /* Mirror the stock UI's setActiveProgramState() (Toon mobile.js, the HCB web
+     * app — the authoritative reference). Two INDEPENDENT things:
+     *   1. the active preset (activeState 0..3) is highlighted ALWAYS — even in
+     *      Manual (stock adds 'ui-btn-sel' to activeState regardless of mode);
+     *   2. the Manual/Program toggle reflects programState only: "program" for
+     *      BASE/TEMPOVERRIDE/PROGOVERRIDE/LOCKEDBASE (1/2/3/8), "manual" for
+     *      MANUAL/HOLIDAY (0/4/5). */
+    int ps = toon_state.program_state;
+    int temp_origin = boxtalk_temp_override_origin();
+    int on_program = (ps == 1 || ps == 2 || ps == 3 || ps == 8) || (temp_origin >= 0);
+
+    if (tile_btn_mode_manual) {
+        ui_obj_set_style_border_width(tile_btn_mode_manual, on_program ? 0 : 2, 0);
+        ui_obj_set_style_bg_color(tile_btn_mode_manual, lv_color_hex(on_program ? idle_btn_bg(TH_ACCENT) : 0x6a5424), 0);
+        lv_obj_t * ml = lv_obj_get_child(tile_btn_mode_manual, 0);
+        if (ml) ui_obj_set_style_text_color(ml, lv_color_hex(on_program ? THEME_TEXT_DIM : 0xffffff), 0);
+    }
+    if (tile_btn_mode_program) {
+        ui_obj_set_style_border_width(tile_btn_mode_program, on_program ? 2 : 0, 0);
+        ui_obj_set_style_bg_color(tile_btn_mode_program, lv_color_hex(on_program ? 0x2f6b6b : idle_btn_bg(TH_ACCENT)), 0);
+        if (lbl_t_program) {
+            ui_label_set_text(lbl_t_program, tr("Programma", "Program"));
+            ui_obj_set_style_text_color(lbl_t_program, lv_color_hex(on_program ? 0xffffff : THEME_TEXT_DIM), 0);
+        }
+    }
+
+    /* Preset row: selected preset in full colour with white border when in program mode,
+     * or highlighted border only (without inner background color) when in manual mode.
+     * Unselected presets in dark background. All 4 buttons remain visible (CR3). */
+    {
+        static const uint32_t preset_cols[4] = {0xcc7733, 0x3377cc, 0x553388, 0x557788};
+        int temp_origin = boxtalk_temp_override_origin();
+        int hi;
+        if (toon_state.active_state >= 0 && toon_state.active_state <= 3) {
+            hi = toon_state.active_state;
+        } else if (temp_origin >= 0 && temp_origin <= 3) {
+            hi = temp_origin;
+        } else {
+            hi = -1;
+        }
+        uint32_t border_col = settings.home_light_mode ? 0x1e2838 : 0xffffff;
+        for (int i = 0; i < 4; i++) {
+            if (!tile_btn_preset[i]) continue;
+            ui_obj_clear_flag(tile_btn_preset[i], LV_OBJ_FLAG_HIDDEN);
+            int is_active = (i == hi);
+            if (is_active) {
+                ui_obj_set_style_border_width(tile_btn_preset[i], 2, 0);
+                ui_obj_set_style_border_color(tile_btn_preset[i], lv_color_hex(border_col), 0);
+                if (on_program) {
+                    /* Program mode: solid preset background */
+                    ui_obj_set_style_bg_color(tile_btn_preset[i], lv_color_hex(preset_cols[i]), 0);
+                } else {
+                    /* Manual mode: highlighted border ONLY, no inner background color */
+                    ui_obj_set_style_bg_color(tile_btn_preset[i],
+                                              lv_color_hex(idle_btn_bg(TH_ACCENT)), 0);
+                }
+                lv_obj_t * bl = lv_obj_get_child(tile_btn_preset[i], 0);
+                if (bl) {
+                    ui_obj_set_style_text_color(bl, lv_color_hex(settings.home_light_mode ? 0x223344 : 0xffffff), 0);
+                }
+            } else {
+                /* Inactive button */
+                ui_obj_set_style_border_width(tile_btn_preset[i], 0, 0);
+                ui_obj_set_style_bg_color(tile_btn_preset[i],
+                                          lv_color_hex(idle_btn_bg(TH_ACCENT)), 0);
+                lv_obj_t * bl = lv_obj_get_child(tile_btn_preset[i], 0);
+                if (bl) {
+                    ui_obj_set_style_text_color(bl, lv_color_hex(settings.home_light_mode ? 0x223344 : THEME_TEXT_DIM), 0);
+                }
+            }
+            ui_obj_set_style_opa(tile_btn_preset[i], LV_OPA_COVER, 0);
+        }
+    }
+
+    if (lbl_t_burner) ui_label_set_text(lbl_t_burner, "");
+    th_status_update();
+}
+
 static void refresh_cb(lv_timer_t * t) {
     (void)t;
     nw_ticker_anim_sync(scr_root);
@@ -2840,159 +2999,7 @@ static void refresh_cb(lv_timer_t * t) {
 
     ck_tile_update();   /* clock tile time + date (tile_clock.c) */
 
-    /* also the "--.-°C" placeholder: th_temp_dy (font grown or digits moved
-     * up in a low tile) applies to it too, else it sits on the preset row */
-    {
-        const int have_t = toon_state.indoor_temp > 0;
-        if (have_t)
-            ui_label_set_text_fmt(lbl_t_temp, "%.1f", toon_state.indoor_temp);
-        /* Uiterlijk > Kleur temperatuur (lazy: only when it changed) */
-        ui_obj_set_style_text_color(lbl_t_temp, lv_color_hex(theme_pick(settings.temp_color, THEME_TEXT_HI)), 0);
-        if (lbl_t_temp_unit) ui_obj_set_style_text_color(lbl_t_temp_unit, lv_color_hex(theme_pick(settings.temp_color, THEME_TEXT_HI)), 0);
-        int temp_y = (th_is_compact ? 2 : (DISP_VER < 600 ? 6 : 14)) + th_temp_dy;
-        const lv_font_t * tfont = lv_obj_get_style_text_font(lbl_t_temp, LV_PART_MAIN);
-        lv_coord_t temp_dx = th_dot_center_dx(lv_label_get_text(lbl_t_temp), tfont);
-        if (th_tiny_tile) {
-            /* 2x2: digits and degree sign together in the middle of the space above the preset row */
-            lv_point_t us;
-            lv_txt_get_size(&us, "°", th_unit_font(tfont), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            temp_dx = -(us.x + 4) / 2;
-            temp_y = (th_tiny_area - th_digit_h(tfont)) / 2 - th_digit_top(tfont) - 2;   /* a little up */
-        }
-        ui_obj_align(lbl_t_temp, LV_ALIGN_TOP_MID, temp_dx, temp_y);
-        /* the unit hangs small at the top right of the number, outside the
-         * centring, so the '.' stays in the middle */
-        if (lbl_t_temp_unit) {
-            if (have_t) {
-                const lv_font_t * uf = th_unit_font(tfont);
-                ui_obj_set_style_text_font(lbl_t_temp_unit, uf, 0);
-                ui_obj_clear_flag(lbl_t_temp_unit, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_update_layout(lbl_t_temp);
-                lv_obj_update_layout(lbl_t_temp_unit);
-                lv_obj_align_to(lbl_t_temp_unit, lbl_t_temp, LV_ALIGN_OUT_RIGHT_TOP, 4, dim_unit_dy(tfont, uf));
-            } else {
-                ui_obj_add_flag(lbl_t_temp_unit, LV_OBJ_FLAG_HIDDEN);
-            }
-        }
-    }
-    /* Setpoint visible at all times; the "to" prefix only when the CH
-     * burner is actively heating toward it (idle just shows the target
-     * temperature, no arrow). */
-    if (toon_state.setpoint > 0) {
-        /* Pre-heating: the target is the NEXT block's setpoint (as qt-gui's
-         * "To 20.0° in 1h30"); the countdown is left out here because the
-         * label sits between the -/+ buttons. */
-        if (th_tiny_tile)
-            ui_label_set_text_fmt(lbl_t_setpoint, "%.1f°", toon_state.setpoint);
-        else if (boxtalk_preheat_shown())
-            ui_label_set_text_fmt(lbl_t_setpoint, tr("naar %.1f°", "to %.1f°"), boxtalk_preheat_target());
-        else if (toon_state.burner_on)
-            ui_label_set_text_fmt(lbl_t_setpoint, tr("naar %.1f°", "to %.1f°"), toon_state.setpoint);
-        else
-            ui_label_set_text_fmt(lbl_t_setpoint, "%.1f°", toon_state.setpoint);
-    } else {
-        ui_label_set_text(lbl_t_setpoint, "");
-    }
-    /* a tile too narrow for the text between - and + (2x2): only the buttons */
-    if (th_sp_room > 0) {
-        char buf[32];
-        snprintf(buf, sizeof buf, "%s", lv_label_get_text(lbl_t_setpoint));
-        lv_point_t sz;
-        lv_txt_get_size(&sz, buf, lv_obj_get_style_text_font(lbl_t_setpoint, LV_PART_MAIN), 0, 0,
-                        LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        char * num = strrchr(buf, ' ');
-        if (sz.x > th_sp_room && num) {             /* "naar 20.5°" does not fit: only the number */
-            memmove(buf, num + 1, strlen(num + 1) + 1);
-            ui_label_set_text(lbl_t_setpoint, buf);
-            lv_txt_get_size(&sz, buf, lv_obj_get_style_text_font(lbl_t_setpoint, LV_PART_MAIN), 0, 0,
-                            LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        }
-        if (sz.x > th_sp_room) ui_label_set_text(lbl_t_setpoint, "");
-    }
-    /* plain "20.5°C": its '.' in the middle too (a "naar ..." text stays centred) */
-    {
-        const char * st = lv_label_get_text(lbl_t_setpoint);
-        lv_coord_t dx = (st && st[0] >= '0' && st[0] <= '9')
-            ? th_dot_center_dx(st, lv_obj_get_style_text_font(lbl_t_setpoint, LV_PART_MAIN)) : 0;
-        ui_obj_align(lbl_t_setpoint, LV_ALIGN_CENTER, dx + th_sp_dx, 0);
-    }
-
-    /* Mirror the stock UI's setActiveProgramState() (Toon mobile.js, the HCB web
-     * app — the authoritative reference). Two INDEPENDENT things:
-     *   1. the active preset (activeState 0..3) is highlighted ALWAYS — even in
-     *      Manual (stock adds 'ui-btn-sel' to activeState regardless of mode);
-     *   2. the Manual/Program toggle reflects programState only: "program" for
-     *      BASE/TEMPOVERRIDE/PROGOVERRIDE/LOCKEDBASE (1/2/3/8), "manual" for
-     *      MANUAL/HOLIDAY (0/4/5). */
-    int ps = toon_state.program_state;
-    int temp_origin = boxtalk_temp_override_origin();
-    int on_program = (ps == 1 || ps == 2 || ps == 3 || ps == 8) || (temp_origin >= 0);
-
-    if (tile_btn_mode_manual) {
-        ui_obj_set_style_border_width(tile_btn_mode_manual, on_program ? 0 : 2, 0);
-        ui_obj_set_style_bg_color(tile_btn_mode_manual, lv_color_hex(on_program ? idle_btn_bg(TH_ACCENT) : 0x6a5424), 0);
-        lv_obj_t * ml = lv_obj_get_child(tile_btn_mode_manual, 0);
-        if (ml) ui_obj_set_style_text_color(ml, lv_color_hex(on_program ? THEME_TEXT_DIM : 0xffffff), 0);
-    }
-    if (tile_btn_mode_program) {
-        ui_obj_set_style_border_width(tile_btn_mode_program, on_program ? 2 : 0, 0);
-        ui_obj_set_style_bg_color(tile_btn_mode_program, lv_color_hex(on_program ? 0x2f6b6b : idle_btn_bg(TH_ACCENT)), 0);
-        if (lbl_t_program) {
-            ui_label_set_text(lbl_t_program, tr("Programma", "Program"));
-            ui_obj_set_style_text_color(lbl_t_program, lv_color_hex(on_program ? 0xffffff : THEME_TEXT_DIM), 0);
-        }
-    }
-
-    /* Preset row: selected preset in full colour with white border when in program mode,
-     * or highlighted border only (without inner background color) when in manual mode.
-     * Unselected presets in dark background. All 4 buttons remain visible (CR3). */
-    {
-        static const uint32_t preset_cols[4] = {0xcc7733, 0x3377cc, 0x553388, 0x557788};
-        int temp_origin = boxtalk_temp_override_origin();
-        int hi;
-        if (toon_state.active_state >= 0 && toon_state.active_state <= 3) {
-            hi = toon_state.active_state;
-        } else if (temp_origin >= 0 && temp_origin <= 3) {
-            hi = temp_origin;
-        } else {
-            hi = -1;
-        }
-        uint32_t border_col = settings.home_light_mode ? 0x1e2838 : 0xffffff;
-        for (int i = 0; i < 4; i++) {
-            if (!tile_btn_preset[i]) continue;
-            ui_obj_clear_flag(tile_btn_preset[i], LV_OBJ_FLAG_HIDDEN);
-            int is_active = (i == hi);
-            if (is_active) {
-                ui_obj_set_style_border_width(tile_btn_preset[i], 2, 0);
-                ui_obj_set_style_border_color(tile_btn_preset[i], lv_color_hex(border_col), 0);
-                if (on_program) {
-                    /* Program mode: solid preset background */
-                    ui_obj_set_style_bg_color(tile_btn_preset[i], lv_color_hex(preset_cols[i]), 0);
-                } else {
-                    /* Manual mode: highlighted border ONLY, no inner background color */
-                    ui_obj_set_style_bg_color(tile_btn_preset[i],
-                                              lv_color_hex(idle_btn_bg(TH_ACCENT)), 0);
-                }
-                lv_obj_t * bl = lv_obj_get_child(tile_btn_preset[i], 0);
-                if (bl) {
-                    ui_obj_set_style_text_color(bl, lv_color_hex(settings.home_light_mode ? 0x223344 : 0xffffff), 0);
-                }
-            } else {
-                /* Inactive button */
-                ui_obj_set_style_border_width(tile_btn_preset[i], 0, 0);
-                ui_obj_set_style_bg_color(tile_btn_preset[i],
-                                          lv_color_hex(idle_btn_bg(TH_ACCENT)), 0);
-                lv_obj_t * bl = lv_obj_get_child(tile_btn_preset[i], 0);
-                if (bl) {
-                    ui_obj_set_style_text_color(bl, lv_color_hex(settings.home_light_mode ? 0x223344 : THEME_TEXT_DIM), 0);
-                }
-            }
-            ui_obj_set_style_opa(tile_btn_preset[i], LV_OPA_COVER, 0);
-        }
-    }
-
-    if (lbl_t_burner) ui_label_set_text(lbl_t_burner, "");
-    th_status_update();
+    thermo_tile_refresh();
 
     if (lbl_t_pressure) {
         if (toon_state.water_pressure > 0.1f)
@@ -3628,67 +3635,9 @@ void home_lights_preview(lv_obj_t * tile, lv_obj_t * title) {
     tl_rows_fit = s_fit; tl_max_cols = s_cols; tl_cw = s_cw; tl_ch = s_ch; tl_geo_sig = s_sig;
 }
 
-lv_obj_t * screen_home_create(void) {
-    vent_homey_start();
-    if (scr_root) return scr_root;
-
-    /* Once, after the update that removed the old fixed home layout: a Toon 2 that still
-     * showed it gets a tile layout that looks like it, its pinned devices in a Vastgepind
-     * tile. Saving the settings drops the old key, so this runs only once. */
-    if (settings_legacy_layout) {
-        settings_legacy_layout = 0;
-        int pins = pn_pinned_count();
-        layout_migrate_legacy(settings.calendar_enabled, pins > 0);
-        layout_save_named(settings.active_layout);
-        settings_save();
-        fprintf(stderr, "[home] old fixed layout -> tile layout (calendar %d, %d pinned)\n",
-                settings.calendar_enabled, pins);
-    }
-
-    scr_root = lv_obj_create(NULL);
-    lv_obj_add_event_cb(scr_root, on_home_root_deleted, LV_EVENT_DELETE, NULL);
-    ui_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
-    if (theme_is_colorful()) {   /* a little depth behind the tiles */
-        lv_obj_set_style_bg_grad_color(scr_root, lv_color_hex(0x0a0820), 0);
-        lv_obj_set_style_bg_grad_dir(scr_root, LV_GRAD_DIR_VER, 0);
-    }
-    ui_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(scr_root, on_home_gesture, LV_EVENT_GESTURE, NULL);
-    lv_obj_add_event_cb(scr_root, on_home_screen_change, LV_EVENT_SCREEN_LOADED, NULL);
-    lv_obj_add_event_cb(scr_root, on_home_screen_change, LV_EVENT_SCREEN_UNLOADED, NULL);
-
-    /* Top-of-screen package banner (hidden when queue is empty). Tap
-     * dismisses the top entry. Receives from MQTT via packages.c. */
-    packages_banner_attach(scr_root);
-
-    /* Layout: every tile's place and size comes from the layout (layout_find() +
-     * layout_cell_px(), 4 px inter-tile margin). A tile that is not in the layout
-     * is built at its old fixed default spot and hidden. (The fixed 1024x600
-     * layout that used to be sketched here is gone; see the migration above.) */
-
-    /* --- Clock / Date tile (LT_CLOCK, tile_clock.c) --- */
-    ck_tile_build(scr_root);
-
-    /* --- Compact Thermostat Tile (LT_THERMOSTAT) ---
-     * Shows indoor temperature + flame icon next to it, setpoint, and +/- buttons.
-     * Tapping the tile opens the full thermostat detail screen. */
-    lv_obj_t * th = lv_obj_create(scr_root);
-    lv_obj_set_size(th, 330, 210);
-    lv_obj_set_pos(th, 20, 175);
-    int th_w = 330, th_h = 210;
-    const layout_tile_t * L = layout_find(LT_THERMOSTAT);
-    if (L && L->visible) {
-        int x, y, w, h;
-        layout_cell_px(L->col, L->row, L->w, L->h, &x, &y, &w, &h);
-        x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
-        th_w = w; th_h = h;
-        lv_obj_set_pos(th, x, y);
-        lv_obj_set_size(th, w, h);
-    } else if (L || layout_find(LT_THERMO_DIAL)) {
-        /* hidden in the layout, or replaced by the round thermostat
-         * (without either, the classic tile stays: never no thermostat) */
-        ui_obj_add_flag(th, LV_OBJ_FLAG_HIDDEN);
-    }
+/* The inside of the thermostat tile th (th_w x th_h px): temperature, presets, - setpoint +. preview: for a picture
+ * (home_thermostat_preview), without the camera button, ReToon's banner and the moving flame. */
+static void thermo_tile_build(lv_obj_t * th, int th_w, int th_h, int preview) {
     th_is_compact = (th_h <= 210 || th_w <= 270);
     /* 4x3: a narrow tile 3 rows high gets a smaller bottom part (setpoint row, 2x2 presets), so the temperature can be larger */
     const int th_narrow = (th_w < DISP_HOR * 310 / 800);   /* 4 columns or fewer */
@@ -3742,7 +3691,7 @@ lv_obj_t * screen_home_create(void) {
     ui_obj_set_style_img_recolor_opa(tile_img_flame, 255, 0);
     lv_obj_align_to(tile_img_flame, lbl_t_temp, LV_ALIGN_OUT_BOTTOM_MID, 0, th_is_compact ? 2 : 4);
     ui_obj_add_flag(tile_img_flame, LV_OBJ_FLAG_HIDDEN);
-    flame_anim_attach(tile_img_flame);
+    if (!preview) flame_anim_attach(tile_img_flame);
 
     tile_img_faucet = lv_img_create(th);
     ui_img_set_src(tile_img_faucet, &icon_faucet);
@@ -3779,7 +3728,7 @@ lv_obj_t * screen_home_create(void) {
     th_tiny_tile = th_tiny;
     /* the camera button left of the "+" (Toon 1, when switched on); a 2x2 tile has no room for it */
     const int cam_gap = 6;
-    const int th_cam = (!th_tiny && video_button_wanted()) ? btn_sz_w + cam_gap : 0;
+    const int th_cam = (!preview && !th_tiny && video_button_wanted()) ? btn_sz_w + cam_gap : 0;
 
     lv_obj_t * btn_dn = lv_btn_create(sp_row);
     lv_obj_set_size(btn_dn, btn_sz_w, btn_sz_h);
@@ -3877,7 +3826,7 @@ lv_obj_t * screen_home_create(void) {
     ui_obj_add_flag(pressure_banner_lbl, LV_OBJ_FLAG_EVENT_BUBBLE);
 
     /* ReToon's thermostat off: over the pressure banner (created after it) */
-    if (rt_hvac_ui_active()) {
+    if (!preview && rt_hvac_ui_active()) {
         rt_hvac_banner = rt_hvac_banner_create_ex(th, 0, th_is_compact ? 14 : 16, 1);   /* the whole tile */
         ui_obj_align(rt_hvac_banner, LV_ALIGN_TOP_MID, 0, 0);
     }
@@ -4007,6 +3956,91 @@ lv_obj_t * screen_home_create(void) {
             }
         }
     }
+}
+
+/* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c): the tile's own code on another card. The home
+ * tile's objects and measures are put back after it. */
+lv_obj_t * home_thermostat_preview(lv_obj_t * parent, int w, int h) {
+#define TH_STATE(X) X(lbl_t_temp) X(lbl_t_temp_unit) X(lbl_t_setpoint) X(tile_btn_preset) X(tile_img_flame) X(tile_img_faucet) \
+    X(tile_img_drop) X(tile_img_water) X(tile_lbl_water) X(pressure_banner) X(pressure_banner_lbl) X(th_is_compact) X(th_tile_h) \
+    X(th_icons_below) X(th_temp_dy) X(th_sp_room) X(th_sp_dx) X(th_tiny_area) X(th_tiny_tile)
+#define TH_SAVE(v) __typeof__(v) sv_##v; memcpy(&sv_##v, &v, sizeof v);
+#define TH_LOAD(v) memcpy(&v, &sv_##v, sizeof v);
+    TH_STATE(TH_SAVE)
+    lv_obj_t * th = lv_obj_create(parent);
+    lv_obj_set_size(th, w, h);
+    thermo_tile_build(th, w, h, 1);
+    lv_obj_update_layout(th);
+    thermo_tile_refresh();
+    TH_STATE(TH_LOAD)
+#undef TH_SAVE
+#undef TH_LOAD
+#undef TH_STATE
+    return th;
+}
+
+lv_obj_t * screen_home_create(void) {
+    vent_homey_start();
+    if (scr_root) return scr_root;
+
+    /* Once, after the update that removed the old fixed home layout: a Toon 2 that still
+     * showed it gets a tile layout that looks like it, its pinned devices in a Vastgepind
+     * tile. Saving the settings drops the old key, so this runs only once. */
+    if (settings_legacy_layout) {
+        settings_legacy_layout = 0;
+        int pins = pn_pinned_count();
+        layout_migrate_legacy(settings.calendar_enabled, pins > 0);
+        layout_save_named(settings.active_layout);
+        settings_save();
+        fprintf(stderr, "[home] old fixed layout -> tile layout (calendar %d, %d pinned)\n",
+                settings.calendar_enabled, pins);
+    }
+
+    scr_root = lv_obj_create(NULL);
+    lv_obj_add_event_cb(scr_root, on_home_root_deleted, LV_EVENT_DELETE, NULL);
+    ui_obj_set_style_bg_color(scr_root, lv_color_hex(THEME_BG), 0);
+    if (theme_is_colorful()) {   /* a little depth behind the tiles */
+        lv_obj_set_style_bg_grad_color(scr_root, lv_color_hex(0x0a0820), 0);
+        lv_obj_set_style_bg_grad_dir(scr_root, LV_GRAD_DIR_VER, 0);
+    }
+    ui_obj_clear_flag(scr_root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(scr_root, on_home_gesture, LV_EVENT_GESTURE, NULL);
+    lv_obj_add_event_cb(scr_root, on_home_screen_change, LV_EVENT_SCREEN_LOADED, NULL);
+    lv_obj_add_event_cb(scr_root, on_home_screen_change, LV_EVENT_SCREEN_UNLOADED, NULL);
+
+    /* Top-of-screen package banner (hidden when queue is empty). Tap
+     * dismisses the top entry. Receives from MQTT via packages.c. */
+    packages_banner_attach(scr_root);
+
+    /* Layout: every tile's place and size comes from the layout (layout_find() +
+     * layout_cell_px(), 4 px inter-tile margin). A tile that is not in the layout
+     * is built at its old fixed default spot and hidden. (The fixed 1024x600
+     * layout that used to be sketched here is gone; see the migration above.) */
+
+    /* --- Clock / Date tile (LT_CLOCK, tile_clock.c) --- */
+    ck_tile_build(scr_root);
+
+    /* --- Compact Thermostat Tile (LT_THERMOSTAT) ---
+     * Shows indoor temperature + flame icon next to it, setpoint, and +/- buttons.
+     * Tapping the tile opens the full thermostat detail screen. */
+    lv_obj_t * th = lv_obj_create(scr_root);
+    lv_obj_set_size(th, 330, 210);
+    lv_obj_set_pos(th, 20, 175);
+    int th_w = 330, th_h = 210;
+    const layout_tile_t * L = layout_find(LT_THERMOSTAT);
+    if (L && L->visible) {
+        int x, y, w, h;
+        layout_cell_px(L->col, L->row, L->w, L->h, &x, &y, &w, &h);
+        x += 4; y += 4; w -= 8; h -= 8;     /* inter-tile margin */
+        th_w = w; th_h = h;
+        lv_obj_set_pos(th, x, y);
+        lv_obj_set_size(th, w, h);
+    } else if (L || layout_find(LT_THERMO_DIAL)) {
+        /* hidden in the layout, or replaced by the round thermostat
+         * (without either, the classic tile stays: never no thermostat) */
+        ui_obj_add_flag(th, LV_OBJ_FLAG_HIDDEN);
+    }
+    thermo_tile_build(th, th_w, th_h, 0);
 
     /* Clean up unused legacy tile widgets */
     tile_btn_mode_manual  = NULL;

@@ -76,7 +76,7 @@ int tile_preview_real(int type) {
     case LT_VENT: case LT_PINNED: case LT_HOMEY_FLOWS: case LT_CLIMATE:
     case LT_NEWS_SUMMARY: case LT_ENERGYFLOW: case LT_THERMO_DIAL: case LT_CAMERA: case LT_CAMERA2: case LT_CAMERA3: case LT_CAMERA4: case LT_CALENDAR:
     case LT_CLOCK: case LT_FORECAST: case LT_RAINFALL: case LT_NEWS_TICKER: case LT_CLOCKSTUDIO:
-    case LT_LIGHTS: case LT_RADAR:
+    case LT_LIGHTS: case LT_RADAR: case LT_THERMOSTAT:
         return 1;
     default:
         return 0;
@@ -118,6 +118,7 @@ static lv_obj_t * build_tile(int type, int wc, int hc, const char * title) {
     lv_obj_t * tl = NULL, * own = NULL;
     switch (type) {                                   /* tiles with a card of their own: they build all of it */
     case LT_CLOCK:       own = ck_tile_preview(lv_layer_top(), w, h); break;
+    case LT_THERMOSTAT:  own = home_thermostat_preview(lv_layer_top(), w, h); break;
     case LT_FORECAST:    own = home_forecast_preview(lv_layer_top(), w, h); break;
     case LT_RAINFALL:    own = home_rain_preview(lv_layer_top(), w, h); break;
     case LT_NEWS_TICKER: own = nw_ticker_preview(lv_layer_top(), w, h); break;

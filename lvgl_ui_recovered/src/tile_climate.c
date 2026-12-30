@@ -72,6 +72,22 @@ static lv_obj_t * lbl_cl_hum = NULL;       /* big "45%" */
 static lv_obj_t * lbl_cl_quality = NULL;   /* air-quality word, coloured */
 static lv_obj_t * lbl_cl_air = NULL;       /* "CO2 650  TVOC 120" */
 static int        cl_wide = 0;             /* tile wide enough for "Lucht: Goed" */
+static int        cl_low = 0;              /* no room for the caption: it stands in the CO2 line's place when there is no CO2 / TVOC */
+
+void cl_air_text(char * out, size_t n, const char * co2_fmt, const char * sep, const char * voc_fmt) {
+    int eco2 = toon_state.eco2, tvoc = toon_state.tvoc;
+    size_t l = 0;
+    out[0] = 0;
+    if (eco2 > 0) l = (size_t)snprintf(out, n, co2_fmt, eco2);
+    if (tvoc > 0 && l < n) {
+        if (l) l += (size_t)snprintf(out + l, n - l, "%s", sep);
+        if (l < n) snprintf(out + l, n - l, voc_fmt, tvoc);
+    }
+}
+
+static const char * cl_caption(int w) {
+    return w < SX(150) ? tr("vochtigheid", "humidity") : tr("luchtvochtigheid", "humidity");   /* a 2 column tile is ~105 px wide */
+}
 
 void cl_tile_build(lv_obj_t * t) {
     tile = t;
@@ -84,7 +100,7 @@ void cl_tile_build(lv_obj_t * t) {
     lv_obj_t * cap = lv_label_create(tile);
     ui_obj_set_style_text_color(cap, lv_color_hex(THEME_TEXT_DIM), 0);
     ui_obj_set_style_text_font(cap, SF(14), 0);
-    ui_label_set_text(cap, lv_obj_get_content_width(tile) < SX(150) ? tr("vochtigheid", "humidity") : tr("luchtvochtigheid", "humidity"));   /* a 2 column tile is ~105 px wide */
+    ui_label_set_text(cap, cl_caption(lv_obj_get_content_width(tile)));
     ui_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, SY(74));
 
     /* Quality word right-aligned on the humidity row: the 2x2 minimum is
@@ -92,7 +108,8 @@ void cl_tile_build(lv_obj_t * t) {
     lv_obj_update_layout(tile);
     /* A low tile (2x2) has no room for the caption above the CO2 line: the % and that line say enough */
     int lh = lv_font_get_line_height(SF(14));
-    if (SY(74) + lh > lv_obj_get_content_height(tile) - lh) ui_obj_add_flag(cap, LV_OBJ_FLAG_HIDDEN);
+    cl_low = SY(74) + lh > lv_obj_get_content_height(tile) - lh;
+    if (cl_low) ui_obj_add_flag(cap, LV_OBJ_FLAG_HIDDEN);
     cl_wide = lv_obj_get_content_width(tile) >= SX(200);
     lbl_cl_quality = lv_label_create(tile);
     ui_obj_set_style_text_font(lbl_cl_quality, SF(16), 0);
@@ -106,7 +123,7 @@ void cl_tile_build(lv_obj_t * t) {
     lv_label_set_long_mode(lbl_cl_air, LV_LABEL_LONG_DOT);
     lv_obj_set_height(lbl_cl_air, lh);                 /* one line (a long text is cut, not wrapped over the caption) */
     ui_obj_align(lbl_cl_air, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    ui_label_set_text(lbl_cl_air, "CO2 --  TVOC --");
+    ui_label_set_text(lbl_cl_air, "");
     lv_obj_update_layout(tile);                /* the width is known before the text is fitted */
     cl_tile_update();
 }
@@ -120,14 +137,13 @@ void cl_tile_update(void) {
         else            ui_label_set_text(lbl_cl_hum, "--%");
     }
     if (lbl_cl_air) {
-        /* One line, no units, so it fits the 2x2 minimum (ppm / ppb). */
-        char co2[16] = "--", voc[16] = "--";
-        if (eco2 > 0) snprintf(co2, sizeof co2, "%d", eco2);
-        if (tvoc > 0) snprintf(voc, sizeof voc, "%d", tvoc);
+        /* One line, no units, so it fits the 2x2 minimum (ppm / ppb). A 2 column tile is only ~105 px wide: "VOC"
+         * and one space keep both numbers in view. ReToon has no CO2 / TVOC (#149): nothing then. */
         char air[48];
-        /* a 2 column tile is only ~105 px wide: "VOC" and one space keep both numbers in view */
-        snprintf(air, sizeof air, lv_obj_get_width(lbl_cl_air) < SX(150) ? "CO2 %s VOC %s" : "CO2 %s  TVOC %s", co2, voc);
-        fit_font_sf(lbl_cl_air, air, lv_obj_get_width(lbl_cl_air), 14);
+        int w = lv_obj_get_width(lbl_cl_air);
+        cl_air_text(air, sizeof air, "CO2 %d", w < SX(150) ? " " : "  ", w < SX(150) ? "VOC %d" : "TVOC %d");
+        if (!air[0] && cl_low) snprintf(air, sizeof air, "%s", cl_caption(w));
+        fit_font_sf(lbl_cl_air, air, w, 14);
         ui_label_set_text(lbl_cl_air, air);
     }
     if (lbl_cl_quality) {
@@ -151,9 +167,9 @@ void cl_tile_update(void) {
 /* A preview of the tile for the "Tegel toevoegen" window (tile_preview.c); leaves the home tile's labels alone. */
 void cl_tile_preview(lv_obj_t * t) {
     lv_obj_t * s_tile = tile, * s_hum = lbl_cl_hum, * s_q = lbl_cl_quality, * s_air = lbl_cl_air;
-    int s_wide = cl_wide;
+    int s_wide = cl_wide, s_low = cl_low;
     cl_tile_build(t);
-    tile = s_tile; lbl_cl_hum = s_hum; lbl_cl_quality = s_q; lbl_cl_air = s_air; cl_wide = s_wide;
+    tile = s_tile; lbl_cl_hum = s_hum; lbl_cl_quality = s_q; lbl_cl_air = s_air; cl_wide = s_wide; cl_low = s_low;
 }
 
 void cl_tile_forget(void) { tile = lbl_cl_hum = lbl_cl_quality = lbl_cl_air = NULL; }

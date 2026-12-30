@@ -56,6 +56,7 @@ extern lv_obj_t * screen_zwave_sim_dlg(void);        /* screen_zwave.c (SIM): SI
 #include "meteradapter.h"
 #include "inbox.h"
 #include "tile_news.h"
+#include "tile_climate.h"
 #include "tile_eflow.h"
 #include "sound.h"
 #include "ventilation.h"
@@ -602,7 +603,7 @@ static void sim_ma_mock(void) {
  *   normal   (default) the usual mock
  *   full     lists filled where the default mock leaves them empty or "(laden)": wifi networks,
  *            Itho settings, hourly energy prices, Domoticz devices (also on in long and extreme)
- *   empty    no lists: no lights, devices, events, waste dates
+ *   empty    no lists: no lights, devices, events, waste dates; no CO2 / TVOC (as on ReToon)
  *   long     very long names in every list (tests wrapping, clipping, truncation)
  *   extreme  largest and smallest numbers (tests number width)
  * Only the sim reads this; nothing in the app changes. */
@@ -677,6 +678,7 @@ static void apply_data_mode(void) {
     if (!m || !strcmp(m, "normal") || !strcmp(m, "full")) return;
     static const char LONG[] = "Woonkamer plafondlamp boven de eettafel links";
     if (!strcmp(m, "empty")) {
+        toon_state.eco2 = 0; toon_state.tvoc = 0;
         hue_state.count = 0; hue_state.group_count = 0;
         ha_device_count = 0;
         domoticz_state.count = 0;
@@ -1251,14 +1253,19 @@ static void mock_state(void) {
         vent_state.exh_fan_pct = 31;
         snprintf(settings.life360_a_name, sizeof settings.life360_a_name, "Anna");
         snprintf(settings.life360_b_name, sizeof settings.life360_b_name, "Tom");
-        snprintf(ha_state.loc_a, sizeof ha_state.loc_a, "Home");
-        snprintf(ha_state.loc_b, sizeof ha_state.loc_b, "Work");
+        snprintf(ha_state.loc_a, sizeof ha_state.loc_a, "%s", settings.language ? "Home" : "Thuis");
+        snprintf(ha_state.loc_b, sizeof ha_state.loc_b, "%s", settings.language ? "Work" : "Werk");
         hw_state.connected_water = 1;                        /* water tile: flow now, usage today */
         hw_state.water_lpm = 0.0f;
         hw_state.water_total_m3 = 312.4f;
         settings.enable_p1_water = 1;
         snprintf(vent_state.last_source, sizeof vent_state.last_source, "vremote");   /* "via API" under the vent speed */
     }
+    /* SIM_TEMPLOG=1: the temperature log runs (templogger.c), with the day in its files
+     * (/mnt/data/actualTemp*24H.txt); it takes its first sample after 5 s. */
+    if (getenv("SIM_TEMPLOG")) { extern void templogger_start(void); templogger_start(); usleep(5500000); }
+    /* SIM_TELEGRAM=1: the bot runs, against $TOONUI_TELEGRAM_API (a stand-in), so the Telegram window has a status */
+    if (getenv("SIM_TELEGRAM")) { extern int telegram_start(void); telegram_start(); usleep(2500000); }
     /* SIM_CAL_FEEDS=1: three calendars (the HA one of SIM_DEMO plus two iCal
      * URLs, never fetched in the sim), so the agenda shows its colour bars;
      * the mock events use feeds 1..3. */
@@ -4625,7 +4632,25 @@ static const char * fo_netcon_path(const char * name) {
     snprintf(p[k], sizeof p[k], "%s/%s", d && d[0] ? d : "/tmp", name);
     return p[k];
 }
+/* CO2 / TVOC in Binnenklimaat and on the dim screen: only what is measured (#149) */
+static void fo_air_text(void) {
+    int c = toon_state.eco2, v = toon_state.tvoc;
+    char t[48];
+    toon_state.eco2 = 650; toon_state.tvoc = 120; cl_air_text(t, sizeof t, "CO2 %d", "  ", "TVOC %d");
+    fo_check(!strcmp(t, "CO2 650  TVOC 120"), "both values", "climate");
+    toon_state.tvoc = 0; cl_air_text(t, sizeof t, "CO2 %d ppm", "  ", "TVOC %d ppb");
+    fo_check(!strcmp(t, "CO2 650 ppm"), "only CO2", "climate");
+    toon_state.eco2 = 0; toon_state.tvoc = 120; cl_air_text(t, sizeof t, "CO2 %d", "  ", "TVOC %d");
+    fo_check(!strcmp(t, "TVOC 120"), "only TVOC", "climate");
+    toon_state.tvoc = 0; cl_air_text(t, sizeof t, "CO2 %d", "  ", "TVOC %d");
+    fo_check(!t[0], "no sensor: nothing", "climate");
+    toon_state.eco2 = 650; toon_state.tvoc = 120; cl_air_text(t, 12, "CO2 %d", "  ", "TVOC %d");
+    fo_check(strlen(t) == 11, "a short buffer is not overrun", "climate");
+    toon_state.eco2 = c; toon_state.tvoc = v;
+}
+
 static int sim_formstest(const char * dir) {
+    fo_air_text();
     ui_init();
     pump(60);
     ui_push(screen_settings_create());

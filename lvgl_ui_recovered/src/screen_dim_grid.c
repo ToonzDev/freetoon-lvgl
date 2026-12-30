@@ -35,6 +35,7 @@
 #include "rain_graph.h"
 #include "tile_slots.h"      /* Integratie block: an app's tile value */
 #include "tile_ext.h"
+#include "tile_climate.h"    /* cl_air_text() */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -696,14 +697,15 @@ static void dim_climate_update(void) {
     int eco2 = toon_state.eco2, tvoc = toon_state.tvoc;
     if (hum > 0.5f) ui_label_set_text_fmt(dim_cl_hum, "%d%%", (int)(hum + 0.5f));
     else            ui_label_set_text(dim_cl_hum, "--%");
-    char co2[16] = "--", voc[16] = "--";
-    if (eco2 > 0) snprintf(co2, sizeof co2, "%d", eco2);
-    if (tvoc > 0) snprintf(voc, sizeof voc, "%d", tvoc);
-    if (dim_cl_wide) ui_label_set_text_fmt(dim_cl_air, "CO2 %s ppm   TVOC %s ppb", co2, voc);
-    else             ui_label_set_text_fmt(dim_cl_air, "CO2 %s  TVOC %s", co2, voc);
+    char air[64];
+    cl_air_text(air, sizeof air, dim_cl_wide ? "CO2 %d ppm" : "CO2 %d", dim_cl_wide ? "   " : "  ", dim_cl_wide ? "TVOC %d ppb" : "TVOC %d");
+    ui_label_set_text(dim_cl_air, air);
     const char * t = aq_word(air_quality_label(eco2, tvoc));
     if (*t) ui_label_set_text_fmt(dim_cl_q, "%s %s", tr("Lucht:", "Air:"), t);
     else    ui_label_set_text(dim_cl_q, "");
+    /* no CO2 / TVOC (ReToon, #149): their two lines go, so the humidity stays in the middle of the block */
+    if (air[0]) { ui_obj_clear_flag(dim_cl_air, LV_OBJ_FLAG_HIDDEN); ui_obj_clear_flag(dim_cl_q, LV_OBJ_FLAG_HIDDEN); }
+    else        { ui_obj_add_flag(dim_cl_air, LV_OBJ_FLAG_HIDDEN);   ui_obj_add_flag(dim_cl_q, LV_OBJ_FLAG_HIDDEN); }
     ui_obj_set_style_text_color(dim_cl_q, lv_color_hex(air_quality_color(eco2, tvoc)), 0);
 }
 
@@ -1038,8 +1040,8 @@ static void refresh_cb(lv_timer_t * t) {
             ui_obj_add_flag(lbl_metrics, LV_OBJ_FLAG_HIDDEN);
         } else {
             /* TVOC / eCO2 ppm / CH water pressure / air-quality badge on one
-               greyed row. Missing inputs collapse to "--" so the strip layout
-               stays stable. AQ label is appended only when we actually have
+               greyed row. TVOC / CO2 are left out where nothing measures them
+               (ReToon, #149); no pressure shows "--". AQ label is appended only when we actually have
                air-quality data to classify. */
             char buf[200];
             char bar[24];
@@ -1049,19 +1051,13 @@ static void refresh_cb(lv_timer_t * t) {
 #ifndef TOON1
             /* TVOC / eCO2 / air-quality come from the eCO2/TVOC air sensor
                that only Toon 2 has -- on Toon 1 the row is just CH pressure. */
-            char tvoc[24] = "TVOC --";
-            char co2[24]  = "CO2 --";
-            if (toon_state.tvoc)
-                snprintf(tvoc, sizeof tvoc, "TVOC %d ppb", toon_state.tvoc);
-            if (toon_state.eco2)
-                snprintf(co2,  sizeof co2,  "CO2 %d ppm", toon_state.eco2);
+            char air[64];
+            cl_air_text(air, sizeof air, "CO2 %d ppm", "  ", "TVOC %d ppb");
             const char * aql = air_quality_label(toon_state.eco2, toon_state.tvoc);
             if (*aql)
-                snprintf(buf, sizeof buf, tr("%s  %s  %s  Lucht: %s",
-                                              "%s  %s  %s  Air: %s"),
-                         tvoc, co2, bar, aq_word(aql));
+                snprintf(buf, sizeof buf, tr("%s  %s  Lucht: %s", "%s  %s  Air: %s"), air, bar, aq_word(aql));
             else
-                snprintf(buf, sizeof buf, "%s  %s  %s", tvoc, co2, bar);
+                snprintf(buf, sizeof buf, "%s", bar);
 #else
             snprintf(buf, sizeof buf, "%s", bar);
 #endif

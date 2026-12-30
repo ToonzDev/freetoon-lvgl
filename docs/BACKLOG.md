@@ -1296,7 +1296,7 @@
 - **How the original did it** (hdrv_sensory 1.235, read 2026-12-28): one raw value a second from the M4; the same resistance formula and the same cap (1.6 MOhm above 2.93 V) as ReToon; then the sensor maker's library (ccs801lib): a correction for temperature and humidity (from temperatureHumidityPrimary; about +0.055 halvings per degree and +0.0085 per % RH around 25 C / 50 %; ReToon has 0 for both), a baseline (the highest corrected resistance, kept in config_hdrv_sensory.xml as `<snapshot>`), and with d = halvings below the baseline: eCO2 = 400 x 2^(4.3 d), TVOC = 0.152 x (eCO2 - 400) (other lines above 1500 ppm and 1000 ppb); the mean of 10 values. The TVOC formula fits our stored history within 2 ppb. So "CO2" was never measured: both numbers come from one gas sensor.
 - **On our Toons those numbers were probably not air quality either**: .16's saved baseline is 21158 (1024 = one halving), 54 above the cap (21104), so the sensor was at the cap there too when the air was cleanest. All stored values (.18: 402-758 ppm in a week, .16: 446-617) are in the range that the temperature and humidity correction alone gives for a sensor at the cap. Not proven: no humidity history from those days. That makes a worn or insensitive sensor as likely as the heater.
 - **Next**: a test on .16 or .18: something with alcohol near the Toon while `raw` on `retoon/voc` is logged. Raw goes below 3636: the sensor works. Then FreeToon could even compute eCO2 / TVOC as the original did, from `lr`, `tempC` and `rh` on `retoon/voc`. Raw stays at 4025-4059: no numbers and no word, they would mean nothing. Also Igor's answer. Showing the word now would always say "Goed", so not before the reading moves. Then: on ReToon the word in the Binnenklimaat tile, the dim block and the dim line instead of "CO2 --  TVOC --" ("warmup" = "Meten..."), and leave out CO2 / TVOC where nothing delivers them.
-- **Done**: the ReToon manual and the tile list in the manual say that CO2 and TVOC are not there on ReToon (2026-12-28).
+- **Done**: the ReToon manual and the tile list in the manual say that CO2 and TVOC are not there on ReToon (2026-12-28). Where nothing delivers CO2 / TVOC, the Binnenklimaat tile, the dim block and the line on the dim screen leave them out instead of showing "--" (2026-12-30, in 1.0.51; `cl_air_text()`).
 - **Status**: open, waiting for Igor.
 
 ### 150. Window "Ketel": heating settings and boiler connection in one place
@@ -1388,7 +1388,8 @@
 - Made by Hein-Jan (pull request 157): `ui_tile_add.c` (map of the free places, five tabs, step 2 "Kies de grootte"), `tile_preview.c` (a small picture of each tile, drawn by the tile's own code, nothing stored in the binary) and the test `tiletest` (every tile at every size, and the home screen stays whole).
 - New names: the lamps tile is **Lampen en scenes** (was Apparaten), the pinned tile is **HA-favorieten** (was Vastgepind).
 - Fixed in the merge: a picture of a small Energie tile changed the letter size of the watts on the home screen (together with #158); the pictures stayed in memory after the window closed, so the next time showed old values and, after another style, old colours; the frame of the chosen size ran through its text; Radar had an empty picture (its map is built in steps), now an icon with its name.
-- **Still open**: the big Thermostaat tile has no picture yet; the Dimscherm editor keeps its old "Tegel toevoegen" popup.
+- **The big Thermostaat tile** has a picture too (2026-12-30): its code in `screen_home.c` moved into `thermo_tile_build()` / `thermo_tile_refresh()`, and `home_thermostat_preview()` draws it with the real values.
+- **Still open**: the Dimscherm editor keeps its old "Tegel toevoegen" popup.
 - **Status**: done, in 1.0.51 (made by Hein-Jan, pull request 157).
 
 ### 161. Integraties falls apart: Stekkers and Ventilatie tiles, the camera switch in Camera's
@@ -1455,3 +1456,9 @@
 - The manual said that everything can be set in the browser: corrected.
 - Test: `install_sums_test.sh`.
 - **Status**: done, in 1.0.51.
+
+### 170. `/api/settings`: broken JSON with more than one news feed or calendar link
+- **Found** (2026-12-30, while checking the old browser copy): GET `/api/settings` puts the line breaks between the feeds (`news_feeds`) and the calendar links in the JSON as they are, so a strict reader refuses it; POST glues the lines together into one address.
+- **Who notices**: only scripts that use this call. The web pages (/agenda and so on) have their own calls and work.
+- **To do**: escape the line breaks in GET, read `\n` in POST, a test with two feeds.
+- **Status**: open.

@@ -10,4 +10,8 @@ void cl_tile_update(void);              /* from the home refresh */
 void cl_tile_preview(lv_obj_t * tile);   /* a picture of the tile for the add window; leaves the home tile alone */
 void cl_tile_forget(void);              /* home screen torn down */
 
+/* CO2 and TVOC as one text, only what there is: "CO2 650  TVOC 120", "" when nothing measures them (ReToon, #149).
+ * The formats have one %d each, e.g. "CO2 %d ppm"; sep stands between the two. Also for the dim screen. */
+void cl_air_text(char * out, size_t n, const char * co2_fmt, const char * sep, const char * voc_fmt);
+
 #endif

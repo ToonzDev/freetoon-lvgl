@@ -23,6 +23,7 @@ void home_camera_preview(lv_obj_t * tile, lv_obj_t * title);
 void home_lights_preview(lv_obj_t * tile, lv_obj_t * title);
 void home_radar_preview(lv_obj_t * tile, lv_obj_t * title);
 lv_obj_t * home_forecast_preview(lv_obj_t * parent, int w, int h);   /* a whole card (its own look) */
+lv_obj_t * home_thermostat_preview(lv_obj_t * parent, int w, int h);
 lv_obj_t * home_rain_preview(lv_obj_t * parent, int w, int h);
 
 #endif
