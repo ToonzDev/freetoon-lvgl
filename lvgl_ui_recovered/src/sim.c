@@ -2161,7 +2161,7 @@ SIM_WIN(open_calendar_modal)     SIM_WIN(open_boiler_remote_modal) SIM_WIN(open_
 SIM_WIN(open_domoticz)           SIM_WIN(open_homey)               SIM_WIN(open_hue)
 SIM_WIN(open_display_modal)      SIM_WIN(open_weather_modal)       SIM_WIN(open_waste_modal)
 SIM_WIN(open_ketel_modal)         SIM_WIN(open_vent_homey_modal)
-SIM_WIN(open_cameras_modal)      SIM_WIN(open_integrations_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
+SIM_WIN(open_cameras_modal)      SIM_WIN(open_stekkers_modal) SIM_WIN(open_ventilatie_modal) SIM_WIN(open_ha_entities_modal)   SIM_WIN(open_mqtt_modal)
 SIM_WIN(open_meters_modal)       SIM_WIN(open_water_modal)          SIM_WIN(open_zon_modal)
 SIM_WIN(open_news_modal)         SIM_WIN(open_notify_modal)        SIM_WIN(open_sound_modal)
 SIM_WIN(open_telegram_modal)      SIM_WIN(open_tile_slots_modal)
@@ -2617,7 +2617,8 @@ static const sim_screen_t SCREENS[] = {
     { "win_wifi_share_none", sim_wifi_share_none,          SCR_WINDOW, NULL },
     { "win_ketel",        sim_win_open_ketel_modal,        SCR_WINDOW, NULL },
     { "win_vent_homey",   sim_win_open_vent_homey_modal,   SCR_WINDOW, NULL },
-    { "win_integrations", sim_win_open_integrations_modal, SCR_WINDOW, NULL },
+    { "win_stekkers", sim_win_open_stekkers_modal, SCR_WINDOW, NULL },
+    { "win_ventilatie", sim_win_open_ventilatie_modal, SCR_WINDOW, NULL },
     { "win_meters",       sim_win_open_meters_modal,       SCR_WINDOW, NULL },
     { "win_water",        sim_win_open_water_modal,        SCR_WINDOW, NULL },
     { "win_zon",          sim_win_open_zon_modal,          SCR_WINDOW, NULL },
@@ -2822,7 +2823,7 @@ static void render_one(create_fn fn, const char * out) {
 }
 
 /* `wintest [dir]`: self-test of the Settings windows (modal_open, ui_page overlays).
- *   1. Nested: Integraties, then Home Assistant from it. The second window lies above the
+ *   1. Nested: Ventilatie, then Home Assistant from it. The second window lies above the
  *      first; its X closes only itself and Integraties is the current window again; the
  *      X of Integraties then leaves the top layer as it was.
  *   2. Light mode switched inside the open Scherm window: the window, its header, the X
@@ -2865,10 +2866,10 @@ static int sim_wintest(const char * dir) {
     uint32_t top0 = lv_obj_get_child_cnt(lv_layer_top());
 
     /* 1. nested windows */
-    open_integrations_modal(NULL);
+    open_ventilatie_modal(NULL);
     pump(20);
     lv_obj_t * a = cur_modal;
-    wt_check(a && lv_obj_get_parent(a) == lv_layer_top(), "Integraties opens as a window on the top layer");
+    wt_check(a && lv_obj_get_parent(a) == lv_layer_top(), "Ventilatie opens as a window on the top layer");
     open_ha_entities_modal(NULL);
     pump(20);
     lv_obj_t * b = cur_modal;
@@ -2879,13 +2880,13 @@ static int sim_wintest(const char * dir) {
     wt_check(xb && lv_obj_check_type(xb, &lv_btn_class), "the second window has its X");
     if (xb) lv_event_send(xb, LV_EVENT_CLICKED, NULL);
     pump(20);
-    wt_check(cur_modal == a, "its X closes it; Integraties is the current window again");
+    wt_check(cur_modal == a, "its X closes it; Ventilatie is the current window again");
     wt_check(!lv_obj_is_valid(b) && lv_obj_is_valid(a), "only the second window is gone");
     wt_shot(dir, "nested_back");
     lv_obj_t * xa = wt_x(a);
     if (xa) lv_event_send(xa, LV_EVENT_CLICKED, NULL);
     pump(20);
-    wt_check(cur_modal == NULL && !lv_obj_is_valid(a), "the X of Integraties closes it too");
+    wt_check(cur_modal == NULL && !lv_obj_is_valid(a), "the X of Ventilatie closes it too");
     wt_check(lv_obj_get_child_cnt(lv_layer_top()) == top0, "the top layer is as before");
 
     /* 2. the Licht theme picked while the Scherm window is open */
@@ -3994,8 +3995,7 @@ extern lv_obj_t * settings_access_sim_obj(int which);
 extern void       settings_access_sim_click(int which);
 #include "waste_providers.h"
 #include "wastecollection.h"
-extern void settings_integ_sim_tab(int i);
-extern int  settings_integ_sim_count(int tab);
+extern int  settings_integ_sim_count(void);
 extern int  settings_integ_sim_rename(int slot, const char * name);
 extern void settings_integ_sim_remove_socket(int slot);
 extern lv_obj_t * settings_waste_sim_obj(int which);
@@ -4923,7 +4923,7 @@ static int sim_formstest(const char * dir) {
         lv_obj_del(ch);
     }
 
-    /* ---- Integraties: Stekkers and Overig (Water and Zon have their own windows, settings_zonwater.c) ---- */
+    /* ---- Stekkers and Ventilatie (were Integraties; Water and Zon have their own windows, settings_zonwater.c) ---- */
     {
         settings.energy_source = 0; settings.water_src = -1; settings.toonwater_host[0] = 0;
         settings.enable_p1_water = 1; snprintf(settings.p1_water_host, sizeof settings.p1_water_host, "192.168.1.41");
@@ -4937,20 +4937,18 @@ static int sim_formstest(const char * dir) {
         for (int i = 0; i < HW_SOCKET_MAX; i++) settings.hw_socket_host[i][0] = settings.hw_socket_name[i][0] = 0;
         snprintf(settings.hw_socket_host[1], sizeof settings.hw_socket_host[1], "192.168.1.51");
         snprintf(settings.hw_socket_name[1], sizeof settings.hw_socket_name[1], "Droger");
-        fo_open(open_integrations_modal);
-        for (int t = 0; t < 2; t++) {                  /* Stekkers, Overig */
-            char v[40]; snprintf(v, sizeof v, "integrations, tab %d", t);
-            settings_integ_sim_tab(t); pump(5);
-            fo_layout(v);
-        }
-        fo_check(settings_integ_sim_count(2) == -1, "Integraties has two tabs: no Water or Zon tab", "integrations");
-        settings_integ_sim_tab(0); pump(5);
+        fo_open(open_stekkers_modal); pump(5);
+        fo_layout("stekkers");
+        fo_check(settings_integ_sim_count() > 0, "Stekkers has its list", "stekkers");
         fo_check(settings_integ_sim_rename(1, "Wasdroger"), "Hernoem opens the question with the name", "integrations");
         pump(10);
         fo_check(!strcmp(settings.hw_socket_name[1], "Wasdroger") && !strcmp(settings.hw_socket_host[1], "192.168.1.51"),
                  "Bewaar nieuwe naam keeps the address and the slot", "integrations");
         settings_integ_sim_remove_socket(1); pump(10);
         fo_check(!settings.hw_socket_host[1][0], "Verwijderen empties the slot", "integrations");
+        screen_settings_close_modals(); pump(20);
+        fo_open(open_ventilatie_modal); pump(5);
+        fo_layout("ventilatie");
         screen_settings_close_modals(); pump(20);
         settings.water_src = -1; settings.toonwater_host[0] = 0; settings.energy_source = 0;
     }
@@ -5912,9 +5910,9 @@ static int sim_formstest(const char * dir) {
 
     /* ---- the other settings windows: no text cut off with dots ---- */
     static void (* const sweep[])(lv_event_t *) = { open_pin_settings_modal, open_anim_modal, open_calendar_modal, open_waste_modal,
-        open_ketel_modal, open_integrations_modal, open_water_modal, open_zon_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
+        open_ketel_modal, open_stekkers_modal, open_ventilatie_modal, open_water_modal, open_zon_modal, open_news_modal, open_telegram_modal, open_tile_slots_modal, open_vnc_modal,
         open_display_modal, open_homey, open_client_modal, open_restart_confirm, open_restart_after_change };
-    static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "ketel", "integrations", "water", "zon", "news", "telegram",
+    static const char * const sweep_name[] = { "pin", "anim", "calendar", "waste", "ketel", "stekkers", "ventilatie", "water", "zon", "news", "telegram",
         "tile slots", "vnc", "display", "homey", "client", "restart", "restart, after a change" };
     for (size_t k = 0; k < sizeof sweep / sizeof *sweep; k++) { fo_open(sweep[k]); fo_cut_check(sweep_name[k]); }
     screen_settings_close_modals();

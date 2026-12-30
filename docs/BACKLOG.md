@@ -1390,3 +1390,14 @@
 - Fixed in the merge: a picture of a small Energie tile changed the letter size of the watts on the home screen (together with #158); the pictures stayed in memory after the window closed, so the next time showed old values and, after another style, old colours; the frame of the chosen size ran through its text; Radar had an empty picture (its map is built in steps), now an icon with its name.
 - **Still open**: the big Thermostaat tile has no picture yet; the Dimscherm editor keeps its old "Tegel toevoegen" popup.
 - **Status**: done, in 1.0.51 (made by Hein-Jan, pull request 157).
+
+### 161. Integraties falls apart: Stekkers and Ventilatie tiles, the camera switch in Camera's
+- **Request** (user, 2026-12-30, mock-ups round143 and round144): Integraties had two tabs left. HomeWizard sockets become the Settings tile **Stekkers** (`open_stekkers_modal`), ventilation the tile **Ventilatie** (`open_ventilatie_modal`: two blocks, the Itho WiFi module with a switch and the address, and ventilation via Homey with its status and "Instellen..."). Both in `settings_integ.c`. The tile Integraties is gone.
+- **Home Assistant** "Inschakelen" is gone from the old Integraties; it is the header switch of the Home Assistant window.
+- **Camera button switch** (`video_enabled`): the fifth tab **Hoofdscherm** of the Camera's window (`settings_camera.c`), "Camera-knop tonen", acts at once. Toon 1 only (greyed out elsewhere).
+- Tests: formstest (Stekkers, Ventilatie, nested Ventilatie > Home Assistant).
+- **Status**: built, not tested on a real Toon.
+
+### 162. Todo: one word for the home screen
+- STYLEGUIDE says **hoofdscherm** (not Startscherm, Beginscherm, Thuisscherm). The app still has about 16 texts with "startscherm" and the layout editor has the tab "Beginscherm" (`layout_edit_ui.c`); HANDLEIDING also has "startscherm" and "beginscherm" in a few places. Change them all to "hoofdscherm" (EN: "home screen") in one commit, with the formstest checks that match the texts.
+- **Status**: todo.

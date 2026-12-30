@@ -775,7 +775,8 @@ static void fill_group(int g) {
 #endif
         if (blesens_available())     /* ReToon on a Toon 2: the combo chip's Bluetooth */
             tile(tr("Bluetooth-sensoren", "Bluetooth sensors"), tr("temperatuur & knoppen", "temperature & buttons"), open_ble);
-        tile(tr("Integraties", "Integrations"), tr("stekkers, ventilatie, HA", "sockets, ventilation, HA"), open_integrations_modal);
+        tile(tr("Stekkers", "Sockets"),       tr("HomeWizard, tot 4", "HomeWizard, up to 4"),            open_stekkers_modal);
+        tile_st(tr("Ventilatie", "Ventilation"), tr("Itho en Homey", "Itho and Homey"),                  open_ventilatie_modal, (settings.enable_vent || settings.vent_homey) ? 1 : 0);
         break;
     case SG_SYSTEM:
         sec("Netwerk & toegang", "Network & access");
@@ -1032,7 +1033,8 @@ void screen_settings_sim_modal(const char * which) {
     else if (!strcmp(which, "wifiqr"))  screen_settings_open_wifiqr_modal();
     else if (!strcmp(which, "calendar")) open_calendar_modal(NULL);
     else if (!strcmp(which, "cameras")) open_cameras_modal(NULL);
-    else if (!strcmp(which, "integrations")) open_integrations_modal(NULL);
+    else if (!strcmp(which, "stekkers")) open_stekkers_modal(NULL);
+    else if (!strcmp(which, "ventilatie")) open_ventilatie_modal(NULL);
     else if (!strcmp(which, "water"))   open_water_modal(NULL);
     else if (!strcmp(which, "zon"))     open_zon_modal(NULL);
     else if (!strcmp(which, "notify"))  open_notify_modal(NULL);
