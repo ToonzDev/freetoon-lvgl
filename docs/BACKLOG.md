@@ -1485,4 +1485,5 @@
   - remember the kinds by the name in the calendar, not by icon: an unknown name gets the icon of Restafval, and switching that off must not hide the real one;
   - a new kind in the calendar (Kerstbomen in January) starts on, so nothing is missed;
   - a client Toon that shows the dates of its main Toon follows the choice there.
-- **Status**: open.
+- **Also in the ToonStore app** (user, 2026-12-30): the same choice in the app `wastecollection` for the original screen (github.com/ToonSoftwareCollective/wastecollection, QML), with its own settings screen, a new version and its line in ToonRepo.xml. Not looked at yet; there is no local clone.
+- **Status**: open, both parts (FreeToon and the ToonStore app).
